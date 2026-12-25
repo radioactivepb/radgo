@@ -200,7 +200,12 @@ func (c *Unlocked[K, V]) setDeadline(e *entry[K, V], ttl time.Duration, now time
 
 // add is Add and AddTTL; ttl 0 means no expiry.
 func (c *Unlocked[K, V]) add(key K, value V, ttl time.Duration) bool {
+	// Now and Cost are the caller's: before anything changes, as they may
+	// panic.
 	now := c.expire()
+	if ttl > 0 && now.IsZero() {
+		now = c.now()
+	}
 	if c.onChange != nil {
 		c.onChange(key, false)
 	}

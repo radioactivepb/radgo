@@ -129,3 +129,80 @@ func TestGetOrLoadGoexit(t *testing.T) {
 		t.Error("value stored")
 	}
 }
+
+// A panic in Cost, in Now or for a key that cannot be hashed does not leave
+// the cache locked: whoever recovers, as net/http does, goes on using it.
+func TestPanicLeavesCacheUsable(t *testing.T) {
+	type cache = Cache[any, int]
+	ctx := context.Background()
+	load := func(context.Context, any) (int, error) { return 1, nil }
+	slice := []byte("a slice")
+	calls := map[string]func(c *cache, bad *bool){
+		"Cost in Add":    func(c *cache, bad *bool) { *bad = true; c.Add("new", 1) },
+		"Cost, replaced": func(c *cache, bad *bool) { *bad = true; c.Add("k", 2) },
+		"Now in AddTTL":  func(c *cache, bad *bool) { *bad = true; c.AddTTL("new", 1, time.Hour) },
+		"key of Get":     func(c *cache, _ *bool) { c.Get(slice) },
+		"key of Peek":    func(c *cache, _ *bool) { c.Peek(slice) },
+		"of Contains":    func(c *cache, _ *bool) { c.Contains(slice) },
+		"of Add":         func(c *cache, _ *bool) { c.Add(slice, 1) },
+		"of AddTTL":      func(c *cache, _ *bool) { c.AddTTL(slice, 1, time.Hour) },
+		"of Remove":      func(c *cache, _ *bool) { c.Remove(slice) },
+		"of GetOrLoad":   func(c *cache, _ *bool) { c.GetOrLoad(ctx, slice, load) },
+	}
+	for name, call := range calls {
+		var bad bool
+		cost := func(any, int) int64 {
+			if bad && name != "Now in AddTTL" {
+				panic("Cost")
+			}
+			return 1
+		}
+		now := func() time.Time {
+			if bad {
+				panic("Now")
+			}
+			return time.Unix(1, 0)
+		}
+		c := New(10, &Options[any, int]{MaxCost: 10, Cost: cost, Now: now})
+		c.Add("k", 1)
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s: no panic", name)
+				}
+			}()
+			call(c, &bad)
+		}()
+		bad = false
+		if !c.mu.TryLock() {
+			t.Errorf("%s: left the cache locked", name)
+			continue
+		}
+		c.mu.Unlock()
+		if v, ok := c.Get("k"); !ok || v != 1 || c.Len() != 1 || c.Cost() != 1 {
+			t.Errorf("%s: then k is %d, %v; %d entries, cost %d", name, v, ok, c.Len(), c.Cost())
+		}
+		if v, err := c.GetOrLoad(ctx, "new", load); v != 1 || err != nil || c.Len() != 2 {
+			t.Errorf("%s: then GetOrLoad gives %d, %v; %d entries", name, v, err, c.Len())
+		}
+	}
+}
+
+// Cost may end the load's goroutine, as t.FailNow does.
+func TestGetOrLoadCostGoexit(t *testing.T) {
+	c := New(10, &Options[int, int]{MaxCost: 10, Cost: func(k, _ int) int64 {
+		if k == 1 {
+			runtime.Goexit()
+		}
+		return 1
+	}})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	v, err := c.GetOrLoad(ctx, 1, func(context.Context, int) (int, error) { return 5, nil })
+	if v != 5 || err != nil {
+		t.Errorf("GetOrLoad = %d, %v", v, err)
+	}
+	if !c.Add(2, 2) || c.Len() != 1 {
+		t.Error("the cache is not usable")
+	}
+}

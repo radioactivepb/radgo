@@ -333,9 +333,9 @@ type CodeEditor struct {
 	restAt     gfx.Point
 	resting    bool
 	// viewHook is called when the lines in view change (viewhook.go), and
-	// viewSeen is the first and last of them at its last call.
+	// viewSeen is what was in view at its last call.
 	viewHook func()
-	viewSeen [2]int
+	viewSeen codeSeen
 }
 
 // codeRow is one line laid out for display.

@@ -2035,7 +2035,7 @@ const (
 Mods is a set of modifier keys.
 
 ```go
-type Mods uint8
+type Mods uint32
 ```
 
 <a name="ModShift"></a>Mods values.

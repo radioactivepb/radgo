@@ -151,6 +151,12 @@ What breaks:
   | `PageSetup["Width"]`, `"Height"`, `"Name"`, `"DisplayName"`, `"PPDName"` | `Paper.Width`, `Height`, `Name`, `DisplayName`, `PPDName` |
   | `PageSetup["MarginTop"]`, `"MarginBottom"`, `"MarginLeft"`, `"MarginRight"` | `Margins.Top`, `Bottom`, `Left`, `Right` (`Margins` can be nil) |
   | any other key | `Portal.Settings[key]`, `Portal.PageSetup[key]` (`Portal` can be nil) |
+- **radui/window and radui/a11y, wider sets:** `window.Mods` is a `uint32` in place of a `uint8`, and `a11y.State` a `uint64` in place of a `uint32`, so that there is room for more flags. Code that only uses the constants and `Has` is as before. Where you keep one as a number, widen it: `uint8(e.Mods)` still compiles and would drop a later modifier, so write `uint32(e.Mods)`, and `uint32(n.States)` is `uint64(n.States)`.
+- **radui/a11y** (`RequestKinds` was Experimental): it is a `uint64` in place of a `uint16`. `uint16(n.Refuses)` is `uint64(n.Refuses)`.
+- **radui/widget** (`TextFormat` was Experimental): it is a `uint32` in place of a `uint8`. `uint8(e.Format())` is `uint32(e.Format())`, and "every format" is `^widget.TextFormat(0)`, not `0xff`.
+- **radui/widget** (`TextRenderingHost` was Experimental): `TextRendering` returns a struct, `widget.TextRendering`, in place of three values. A host with the old method still compiles and is no longer asked, so its text is drawn unhinted in grey. Before: `func (h *host) TextRendering() (text.Hinting, text.Subpixel, text.LCDFilter) { return text.HintingSlight, text.SubpixelRGB, text.LCDFilterLight }`. Now: `func (h *host) TextRendering() widget.TextRendering { return widget.TextRendering{Hinting: text.HintingSlight, Subpixel: text.SubpixelRGB, LCDFilter: text.LCDFilterLight} }`.
+- **radui/a11y** (`Node.Row` and `Rows` were Experimental): they are `Node.Pos` and `SetSize`, with the same meaning. `a11y.Node{Row: 3, Rows: 10}` is `a11y.Node{Pos: 3, SetSize: 10}`. `Cell` and `Grid` keep their `Row` and `Rows`.
+- **radui/widget** (`ToolWindowOptions` was Experimental): `X` and `Y` are `ScreenX` and `ScreenY`, as in `window.Options`. `widget.ToolWindowOptions{X: 30, Y: 40, Positioned: true}` is `widget.ToolWindowOptions{ScreenX: 30, ScreenY: 40, Positioned: true}`.
 - **Deprecated names are gone** (13 of them):
   - `dxf.Options` is `dxf.WriteOptions` (the new name exists since 0.5).
   - `woff.ErrTooBig` and `gifanim.ErrTooBig` are `ErrTooLarge`. `woff.DecodeMetadata(b, n)` is `woff.DecodeOptions(b, &woff.Options{MaxSize: n})`.

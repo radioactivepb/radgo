@@ -1430,7 +1430,7 @@ func (it *docItem) Access(c *AccessContext) {
 		n.Text, n.Refuses = tx, a11y.KindsOf(a11y.SetSelection)
 	}
 	n.Role, n.Level = a11y.RoleListItem, 0
-	n.Row, n.Rows = it.pos, it.count
+	n.Pos, n.SetSize = it.pos, it.count
 }
 
 // AccessRequest follows a link in the item's first paragraph, or selects

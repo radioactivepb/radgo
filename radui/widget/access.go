@@ -446,8 +446,8 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 		}
 		if row.Name == "" && (!r.accMore || len(row.Children) == 0) {
 			// Its widget has nothing to say: the row's number, which is
-			// its key in a GridView, whose items have no Row on macOS.
-			n := row.Row
+			// its key in a GridView, whose items have no Pos on macOS.
+			n := row.Pos
 			if n == 0 {
 				n = int(uint32(row.ID))
 			}
@@ -1142,7 +1142,7 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 		n := c.Virtual(k, b)
 		n.Role = role
 		n.Name = name(i)
-		n.Row, n.Rows = i+1, total
+		n.Pos, n.SetSize = i+1, total
 		// A row's widgets go under its item. (Those of a table with Row
 		// widgets stay beside its rows, which hold their cells.)
 		if w := l.rows[i]; w != nil && (c.root.accMore || l.table == nil) {
@@ -1195,7 +1195,7 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 	if sticky >= 0 && (sticky < first || sticky >= last) && !slices.Contains(ends, sticky) {
 		n := c.Virtual(key(sticky), sr)
 		n.Role, n.Level, n.Name = a11y.RoleHeading, 2, name(sticky)
-		n.Row, n.Rows = sticky+1, total
+		n.Pos, n.SetSize = sticky+1, total
 	}
 }
 

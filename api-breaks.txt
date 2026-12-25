@@ -69,6 +69,8 @@ radlib/image/jpegmeta: DecodeMax: removed; use Decoder.Decode — v0.7.0 — dep
 radlib/sys/assoc: Register and Unregister: removed; use RegisterContext and UnregisterContext — v0.7.0 — deprecated name, removed with the last breaking release before 1.0
 radui/widget: ModCommand and PlatformShortcut: removed; use window.ModPrimary and "Primary+" in MenuItem.Shortcut — v0.7.0 — deprecated name, removed with the last breaking release before 1.0
 radui/platform/wayland/staging: Activation and ActivationToken and WmDialog and Dialog: removed; use the types of package wayland — v0.7.0 — deprecated name, removed with the last breaking release before 1.0
+radui/window: Mods: became a uint32 instead of a uint8 — v0.7.0 — two bits were left, and no other release can widen it; code that keeps a Mods in a uint8 needs a conversion
+radui/a11y: State: became a uint64 instead of a uint32 — v0.7.0 — eight bits were left, and no other release can widen it; code that keeps a State in a uint32 needs a conversion
 
 # radgo 0.7: changes of behaviour in Stable packages.
 radlib/doc/odf: Sheet.Rows: each row now goes on to its last cell with content or a look (Cell.Style), not only content, so rows can be longer and there can be more of them; a look that reaches column 1,024 or row 65,536 is given only as far as the rest of the sheet reaches — v0.7.0 — coloured empty cells were lost when a spreadsheet was read and written again (#503)

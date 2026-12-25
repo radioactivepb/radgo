@@ -339,8 +339,20 @@ func (s *Screen) rowTurns() {
 	}
 	n := s.hist.total + int64(s.cur.y) - p.at.Line
 	if t := &p.turn; x > 0 || t.set && t.below != n {
-		*t = rowTurn{set: x > 0 && n >= 0, below: n, row: append(t.row[:0], s.primary.lines[s.cur.y]...), x: x}
+		*t = rowTurn{set: x > 0 && n >= 0 && s.fullRow(x), below: n, row: append(t.row[:0], s.primary.lines[s.cur.y]...), x: x}
 	}
+}
+
+// fullRow reports whether what the shell has written, up to column x of the
+// cursor's row, fills its rows and has one space more. Other shells go back to
+// the first column too, fish each time it places its cursor.
+func (s *Screen) fullRow(x int) bool {
+	n, here := x, s.hist.total+int64(s.cur.y)
+	for a := s.cur.y - 1; a >= 0 && here > s.prompt.at.Line && wrappedLine(s.buf.lines[a]); a-- {
+		n += textEnd(s.buf.lines[a])
+		here--
+	}
+	return n%s.prompt.forCols == 1 && blankRow(s.buf.lines[s.cur.y][x-1:x])
 }
 
 // turnDraws is called before a character is printed. At the turn it is the
@@ -634,7 +646,6 @@ func (s *Screen) guessedDraws() {
 		}
 		p.at, p.lfs, p.moved, p.breaks, p.lower = Pos{Line: s.hist.total + int64(s.cur.y)}, p.own, false, 0, false
 		p.drawn = true
-		s.promptDrawn()
 	case cr && p.moved && here > p.at.Line:
 		p.lower = true
 	}

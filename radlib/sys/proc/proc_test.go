@@ -165,7 +165,9 @@ func procReadPIDs(t *testing.T, r io.Reader) []int {
 // procAlive reports whether pid is a live (non-zombie) process.
 func procAlive(pid int) bool {
 	p, err := Find(pid)
-	return err == nil && !p.Zombie
+	// macOS tells nothing but the PID of a zombie, which is what an ended
+	// helper is until this process has collected it.
+	return err == nil && !p.Zombie && !(runtime.GOOS == "darwin" && p.Start.IsZero())
 }
 
 // procStartGroup starts a helper tree in a Group and returns it with

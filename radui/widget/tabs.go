@@ -84,8 +84,6 @@ func (t *Tabs) Select(i int) {
 // values outside the pages are ignored), and the user's switches set v
 // before OnChange is called. Binding again (or BindSelected(nil)) ends
 // the previous binding. See Bind.
-//
-// Experimental: see Value.
 func (t *Tabs) BindSelected(v *Value[int]) (unbind func()) {
 	return t.bound.bind(v, t.Select)
 }

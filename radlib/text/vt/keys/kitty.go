@@ -6,7 +6,7 @@ import "unicode/utf8"
 // (https://sw.kovidgoyal.net/kitty/keyboard-protocol/): programs turn on
 // "progressive enhancements" and then get keys as CSI u sequences that say
 // exactly which key and modifiers, and optionally repeats, releases, the
-// alternate keys and the text. EncodeKitty follows what kitty itself sends.
+// alternate keys and the text. encodeKitty follows what kitty itself sends.
 
 // The protocol's enhancement flags (the same values as vt.Key*).
 const (
@@ -31,86 +31,86 @@ const (
 // kitty's own; the ones up to F12 never appear on the wire (functionalForm
 // has what is sent for them), the others are sent as they are.
 const (
-	KittyEscape rune = 57344 + iota
-	KittyEnter
-	KittyTab
-	KittyBackspace
-	KittyInsert
-	KittyDelete
-	KittyLeft
-	KittyRight
-	KittyUp
-	KittyDown
-	KittyPageUp
-	KittyPageDown
-	KittyHome
-	KittyEnd
-	KittyCapsLock
-	KittyScrollLock
-	KittyNumLock
-	KittyPrintScreen
-	KittyPause
-	KittyMenu
-	KittyF1 // F2-F35 follow
+	kittyEscape rune = 57344 + iota
+	kittyEnter
+	kittyTab
+	kittyBackspace
+	kittyInsert
+	kittyDelete
+	kittyLeft
+	kittyRight
+	kittyUp
+	kittyDown
+	kittyPageUp
+	kittyPageDown
+	kittyHome
+	kittyEnd
+	kittyCapsLock
+	kittyScrollLock
+	kittyNumLock
+	kittyPrintScreen
+	kittyPause
+	kittyMenu
+	kittyF1 // F2-F35 follow
 )
 
 const (
-	KittyF13      = KittyF1 + 12
-	KittyF35      = KittyF1 + 34
-	KittyKP0 rune = 57399 // KP_1-KP_9 follow
+	kittyF13      = kittyF1 + 12
+	kittyF35      = kittyF1 + 34
+	kittyKP0 rune = 57399 // KP_1-KP_9 follow
 )
 
 const (
-	KittyKPDecimal rune = 57409 + iota
-	KittyKPDivide
-	KittyKPMultiply
-	KittyKPSubtract
-	KittyKPAdd
-	KittyKPEnter
-	KittyKPEqual
-	KittyKPSeparator
-	KittyKPLeft
-	KittyKPRight
-	KittyKPUp
-	KittyKPDown
-	KittyKPPageUp
-	KittyKPPageDown
-	KittyKPHome
-	KittyKPEnd
-	KittyKPInsert
-	KittyKPDelete
-	KittyKPBegin
-	KittyMediaPlay
-	KittyMediaPause
-	KittyMediaPlayPause
-	KittyMediaReverse
-	KittyMediaStop
-	KittyMediaFastForward
-	KittyMediaRewind
-	KittyMediaTrackNext
-	KittyMediaTrackPrevious
-	KittyMediaRecord
-	KittyLowerVolume
-	KittyRaiseVolume
-	KittyMuteVolume
-	KittyLeftShift
-	KittyLeftControl
-	KittyLeftAlt
-	KittyLeftSuper
-	KittyLeftHyper
-	KittyLeftMeta
-	KittyRightShift
-	KittyRightControl
-	KittyRightAlt
-	KittyRightSuper
-	KittyRightHyper
-	KittyRightMeta
-	KittyISOLevel3Shift
-	KittyISOLevel5Shift
+	kittyKPDecimal rune = 57409 + iota
+	kittyKPDivide
+	kittyKPMultiply
+	kittyKPSubtract
+	kittyKPAdd
+	kittyKPEnter
+	kittyKPEqual
+	kittyKPSeparator
+	kittyKPLeft
+	kittyKPRight
+	kittyKPUp
+	kittyKPDown
+	kittyKPPageUp
+	kittyKPPageDown
+	kittyKPHome
+	kittyKPEnd
+	kittyKPInsert
+	kittyKPDelete
+	kittyKPBegin
+	kittyMediaPlay
+	kittyMediaPause
+	kittyMediaPlayPause
+	kittyMediaReverse
+	kittyMediaStop
+	kittyMediaFastForward
+	kittyMediaRewind
+	kittyMediaTrackNext
+	kittyMediaTrackPrevious
+	kittyMediaRecord
+	kittyLowerVolume
+	kittyRaiseVolume
+	kittyMuteVolume
+	kittyLeftShift
+	kittyLeftControl
+	kittyLeftAlt
+	kittyLeftSuper
+	kittyLeftHyper
+	kittyLeftMeta
+	kittyRightShift
+	kittyRightControl
+	kittyRightAlt
+	kittyRightSuper
+	kittyRightHyper
+	kittyRightMeta
+	kittyISOLevel3Shift
+	kittyISOLevel5Shift
 )
 
-// Key is a key event for EncodeKitty.
-type Key struct {
+// Key is a key event for encodeKitty.
+type kittyKey struct {
 	// Code is the key: for a character key the character it types
 	// without modifiers in the current layout, in lower case; otherwise
 	// one of the Kitty* constants. Zero means text with no known key (a
@@ -133,32 +133,32 @@ var functionalForm = map[rune]struct {
 	n     int
 	final byte
 }{
-	KittyEscape: {27, 'u'}, KittyEnter: {13, 'u'}, KittyTab: {9, 'u'}, KittyBackspace: {127, 'u'},
-	KittyInsert: {2, '~'}, KittyDelete: {3, '~'}, KittyPageUp: {5, '~'}, KittyPageDown: {6, '~'},
-	KittyLeft: {1, 'D'}, KittyRight: {1, 'C'}, KittyUp: {1, 'A'}, KittyDown: {1, 'B'},
-	KittyHome: {1, 'H'}, KittyEnd: {1, 'F'}, KittyKPBegin: {1, 'E'},
+	kittyEscape: {27, 'u'}, kittyEnter: {13, 'u'}, kittyTab: {9, 'u'}, kittyBackspace: {127, 'u'},
+	kittyInsert: {2, '~'}, kittyDelete: {3, '~'}, kittyPageUp: {5, '~'}, kittyPageDown: {6, '~'},
+	kittyLeft: {1, 'D'}, kittyRight: {1, 'C'}, kittyUp: {1, 'A'}, kittyDown: {1, 'B'},
+	kittyHome: {1, 'H'}, kittyEnd: {1, 'F'}, kittyKPBegin: {1, 'E'},
 	// F3 is not CSI R: that is a cursor position report.
-	KittyF1: {1, 'P'}, KittyF1 + 1: {1, 'Q'}, KittyF1 + 2: {13, '~'}, KittyF1 + 3: {1, 'S'},
-	KittyF1 + 4: {15, '~'}, KittyF1 + 5: {17, '~'}, KittyF1 + 6: {18, '~'}, KittyF1 + 7: {19, '~'},
-	KittyF1 + 8: {20, '~'}, KittyF1 + 9: {21, '~'}, KittyF1 + 10: {23, '~'}, KittyF1 + 11: {24, '~'},
+	kittyF1: {1, 'P'}, kittyF1 + 1: {1, 'Q'}, kittyF1 + 2: {13, '~'}, kittyF1 + 3: {1, 'S'},
+	kittyF1 + 4: {15, '~'}, kittyF1 + 5: {17, '~'}, kittyF1 + 6: {18, '~'}, kittyF1 + 7: {19, '~'},
+	kittyF1 + 8: {20, '~'}, kittyF1 + 9: {21, '~'}, kittyF1 + 10: {23, '~'}, kittyF1 + 11: {24, '~'},
 }
 
 // keypadPlain maps keypad keys to the main-block keys they double, for
 // programs that did not ask to tell them apart.
 var keypadPlain = map[rune]rune{
-	KittyKPDecimal: '.', KittyKPDivide: '/', KittyKPMultiply: '*', KittyKPSubtract: '-', KittyKPAdd: '+',
-	KittyKPEqual: '=', KittyKPSeparator: ',', KittyKPEnter: KittyEnter,
-	KittyKPLeft: KittyLeft, KittyKPRight: KittyRight, KittyKPUp: KittyUp, KittyKPDown: KittyDown,
-	KittyKPPageUp: KittyPageUp, KittyKPPageDown: KittyPageDown, KittyKPHome: KittyHome, KittyKPEnd: KittyEnd,
-	KittyKPInsert: KittyInsert, KittyKPDelete: KittyDelete,
+	kittyKPDecimal: '.', kittyKPDivide: '/', kittyKPMultiply: '*', kittyKPSubtract: '-', kittyKPAdd: '+',
+	kittyKPEqual: '=', kittyKPSeparator: ',', kittyKPEnter: kittyEnter,
+	kittyKPLeft: kittyLeft, kittyKPRight: kittyRight, kittyKPUp: kittyUp, kittyKPDown: kittyDown,
+	kittyKPPageUp: kittyPageUp, kittyKPPageDown: kittyPageDown, kittyKPHome: kittyHome, kittyKPEnd: kittyEnd,
+	kittyKPInsert: kittyInsert, kittyKPDelete: kittyDelete,
 }
 
-func kittyFunctional(code rune) bool { return code >= KittyEscape && code <= KittyISOLevel5Shift }
+func kittyFunctional(code rune) bool { return code >= kittyEscape && code <= kittyISOLevel5Shift }
 
-// KittyModifier reports whether code is a modifier or lock key.
-func KittyModifier(code rune) bool {
-	return code >= KittyLeftShift && code <= KittyISOLevel5Shift ||
-		code == KittyCapsLock || code == KittyScrollLock || code == KittyNumLock
+// kittyModifier reports whether code is a modifier or lock key.
+func kittyModifier(code rune) bool {
+	return code >= kittyLeftShift && code <= kittyISOLevel5Shift ||
+		code == kittyCapsLock || code == kittyScrollLock || code == kittyNumLock
 }
 
 // typedText returns s if it is text a key can be said to type: not empty
@@ -185,16 +185,16 @@ func kittyMods(m Mods) int {
 	return n
 }
 
-// EncodeKitty returns what a key event sends under the kitty keyboard
+// encodeKitty returns what a key event sends under the kitty keyboard
 // protocol with the given flags. ok is false when the protocol leaves the
-// key to the legacy encoding (Encode, EncodeRune and so on), which is
+// key to the legacy encoding (legacy, encodeRune and so on), which is
 // always so without one of KittyDisambiguate, KittyEventTypes and
 // KittyAllKeys. With ok true, an empty result means the event sends
 // nothing: a release nobody asked for, a modifier key.
 //
 // Cursor key mode (DECCKM) and application keypad mode play no part: under
 // the protocol the arrows are always CSI A-D.
-func EncodeKitty(k Key, flags uint8) (out []byte, ok bool) {
+func encodeKitty(k kittyKey, flags uint8) (out []byte, ok bool) {
 	all := flags&KittyAllKeys != 0
 	disambiguate := flags&KittyDisambiguate != 0 || all
 	events := flags&KittyEventTypes != 0
@@ -219,12 +219,12 @@ func EncodeKitty(k Key, flags uint8) (out []byte, ok bool) {
 		}
 		return []byte(text), true
 	}
-	if KittyModifier(code) && !all {
+	if kittyModifier(code) && !all {
 		return nil, true
 	}
 	if !disambiguate {
-		if code >= KittyKP0 && code <= KittyKP0+9 {
-			code = '0' + code - KittyKP0
+		if code >= kittyKP0 && code <= kittyKP0+9 {
+			code = '0' + code - kittyKP0
 		} else if c, isKP := keypadPlain[code]; isKP {
 			code = c
 		}
@@ -262,11 +262,11 @@ func EncodeKitty(k Key, flags uint8) (out []byte, ok bool) {
 		if mods&^locks == 0 {
 			legacy := ""
 			switch code {
-			case KittyEnter:
+			case kittyEnter:
 				legacy = "\r"
-			case KittyTab:
+			case kittyTab:
 				legacy = "\t"
-			case KittyBackspace:
+			case kittyBackspace:
 				legacy = "\x7f"
 			}
 			if legacy != "" {
@@ -276,7 +276,7 @@ func EncodeKitty(k Key, flags uint8) (out []byte, ok bool) {
 				return []byte(legacy), true
 			}
 		}
-		if code == KittyEscape && !disambiguate && mods == 0 && k.Event != Release {
+		if code == kittyEscape && !disambiguate && mods == 0 && k.Event != Release {
 			return []byte{0x1b}, true
 		}
 	}

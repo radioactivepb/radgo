@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/sys/autostart"
 
 Package autostart starts a program when the user logs in.
 
-On Linux it writes an XDG autostart entry (\~/.config/autostart/\<id\>.desktop) or, inside a Flatpak or Snap sandbox, asks the Background portal, which may ask the user. On macOS it installs a launchd agent (\~/Library/LaunchAgents/\<id\>.plist) that runs at login. On Windows it writes a value named after the ID under the current user's Run key (HKCU\Software\Microsoft\Windows\CurrentVersion\Run).
+On Linux it writes an XDG autostart entry (\~/.config/autostart/\<id\>.desktop) or, inside a Flatpak or Snap sandbox, asks the Background portal, which may ask the user. On macOS it installs a launchd agent (\~/Library/LaunchAgents/\<id\>.plist) that runs at login. On Windows it writes a value named after the ID under the current user's Run key (HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run).
 
 ```
 err := autostart.Enable(ctx, autostart.App{
@@ -24,7 +24,7 @@ autostart opens a program once at login, with no supervision. For a background p
 
 ### Windows
 
-The Run value holds the command line: the program, quoted when it holds a space, then the arguments quoted as syscall.EscapeArg quotes them. A command line over 260 characters is an error, as Windows does not run longer ones at login. Task Manager and Settings list the entry under Startup apps with the program's own name and icon (App.Name, Icon and Reason are not used). When the user turns the entry off there, Windows records it under Explorer\StartupApproved\Run: Enabled then reports false, Enable turns it back on (the user asked again, through the app), and Disable removes both values. Packaged (MSIX) apps and Startup folder shortcuts are not supported.
+The Run value holds the command line: the program, quoted when it holds a space, then the arguments quoted as syscall.EscapeArg quotes them. A command line over 260 characters is an error, as Windows does not run longer ones at login. Task Manager and Settings list the entry under Startup apps with the program's own name and icon (App.Name, Icon and Reason are not used). When the user turns the entry off there, Windows records it under Explorer\\StartupApproved\\Run: Enabled then reports false, Enable turns it back on (the user asked again, through the app), and Disable removes both values. Packaged (MSIX) apps and Startup folder shortcuts are not supported.
 
 ### Status
 

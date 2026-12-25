@@ -91,7 +91,7 @@ func TestGoldenKeys(t *testing.T) {
 				want = *r.app
 			}
 			for i, gm := range goldenMods {
-				got := string(Encode(r.key, gm.m, Modes{AppCursor: app == 1}))
+				got := string(legacy(r.key, gm.m, Modes{AppCursor: app == 1}))
 				if got != want[i] {
 					t.Errorf("%s %s app=%v: got %q, want %q", gm.name, r.name, app == 1, got, want[i])
 				}
@@ -99,7 +99,7 @@ func TestGoldenKeys(t *testing.T) {
 		}
 	}
 	// Alt+Shift+Tab.
-	if got := string(Encode(KeyTab, Mods{Alt: true, Shift: true}, Modes{})); got != "\x1b\x1b[Z" {
+	if got := string(legacy(KeyTab, Mods{Alt: true, Shift: true}, Modes{})); got != "\x1b\x1b[Z" {
 		t.Errorf("alt+shift tab: got %q", got)
 	}
 }
@@ -111,10 +111,10 @@ func TestGoldenKeypad(t *testing.T) {
 		KeyKPEnter: "\x1bOM", KeyKPMultiply: "\x1bOj", KeyKPAdd: "\x1bOk", KeyKPSubtract: "\x1bOm",
 		KeyKPDecimal: "\x1bOn", KeyKPDivide: "\x1bOo", KeyKPEqual: "\x1bOX", KeyKPSeparator: "\x1bOl",
 	} {
-		if got := string(EncodeKeypad(key, Mods{}, app)); got != want {
+		if got := string(encodeKeypad(key, Mods{}, app)); got != want {
 			t.Errorf("key %d: got %q, want %q", key, got, want)
 		}
-		if got := EncodeKeypad(key, Mods{Shift: true}, app); string(got) != want {
+		if got := encodeKeypad(key, Mods{Shift: true}, app); string(got) != want {
 			t.Errorf("shift key %d: got %q, want %q", key, got, want)
 		}
 		// Normal keypad mode, NumLock on (#364), or Ctrl/Alt held: the
@@ -123,14 +123,14 @@ func TestGoldenKeypad(t *testing.T) {
 			m Mods
 			o Modes
 		}{{Mods{}, Modes{}}, {Mods{Num: true}, app}, {Mods{Ctrl: true}, app}, {Mods{Alt: true}, app}} {
-			if got := EncodeKeypad(key, c.m, c.o); got != nil {
+			if got := encodeKeypad(key, c.m, c.o); got != nil {
 				t.Errorf("key %d %+v %+v: got %q, want nil", key, c.m, c.o, got)
 			}
 		}
 	}
 	// NumLock off: KP_Home and KP_Up keep their cursor-key meaning.
 	for _, key := range []Code{KeyKPHome, KeyKPUp, KeyKPBegin, Key1} {
-		if got := EncodeKeypad(key, Mods{}, app); got != nil {
+		if got := encodeKeypad(key, Mods{}, app); got != nil {
 			t.Errorf("key %d: got %q, want nil", key, got)
 		}
 	}

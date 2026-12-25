@@ -67,8 +67,6 @@ func (l *Label) SetText(s string) {
 // way; for a value of another type, use Bind with a function that
 // formats it. Binding again (or BindText(nil)) ends the previous
 // binding.
-//
-// Experimental: see Value.
 func (l *Label) BindText(v *Value[string]) (unbind func()) {
 	return l.bound.bind(v, l.SetText)
 }

@@ -17,6 +17,9 @@ import (
 // Widgets that don't (layout containers, spacers) are left out of the
 // accessibility tree and their children take their place.
 type Accessible interface {
+	// Access fills in c.Node, and adds the widget's parts that are not
+	// widgets with c.Virtual. It runs on the UI goroutine while the tree
+	// for assistive technologies is built.
 	Access(c *AccessContext)
 }
 
@@ -24,6 +27,8 @@ type Accessible interface {
 // is -1 for the widget itself, or the key of one of its virtual nodes.
 // It reports whether it handled the request.
 type AccessActor interface {
+	// AccessRequest carries out r and reports whether it did. It runs on
+	// the UI goroutine.
 	AccessRequest(key int, r a11y.Request) bool
 }
 

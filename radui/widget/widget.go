@@ -223,6 +223,8 @@ func (b *Base) SetThemeFunc(f func(inherited *Theme) *Theme) {
 // SetDirection on the Owner of its layer (or an ancestor of the Owner).
 // The widget's measured size is discarded at the same time.
 type ThemeChanger interface {
+	// ThemeChanged drops what the widget cached. It must not assume that
+	// anything did change.
 	ThemeChanged()
 }
 
@@ -419,6 +421,7 @@ func (b *Base) detachChild(c Widget) {
 // widget's descendants are attached, so Root and Theme work in it. Drop
 // theme-derived caches in ThemeChanged instead.
 type Attacher interface {
+	// Attached is called each time the widget has joined a Root's tree.
 	Attached()
 }
 
@@ -483,6 +486,7 @@ func detach(w Widget, r *Root) {
 // widget moved within its tree leaves it and joins it again, so
 // Detached is followed by Attacher's Attached.
 type Detacher interface {
+	// Detached is called each time the widget has left a Root's tree.
 	Detached()
 }
 
@@ -559,7 +563,10 @@ func (b *Base) Hovered() bool { return b.hovered }
 // Hovered. The root repaints them when the pointer enters or leaves
 // them; other widgets keep their pixels, so a container under the
 // pointer does not cost a full repaint.
-type HoverPainter interface{ PaintsHover() bool }
+type HoverPainter interface {
+	// PaintsHover reports whether hovering changes the widget's look now.
+	PaintsHover() bool
+}
 
 // Pressed reports whether a pointer button went down on the widget and
 // is still held.
@@ -750,29 +757,49 @@ type (
 	// ChildOffsetter is implemented by containers that move their
 	// children's content, such as scroll views: ChildOffset is how far,
 	// in logical pixels. Hit testing and painting apply it.
-	ChildOffsetter interface{ ChildOffset() gfx.Point }
+	ChildOffsetter interface {
+		// ChildOffset returns how far the children's content is moved.
+		ChildOffset() gfx.Point
+	}
 	// Overflower is implemented by widgets that draw outside their
 	// rectangle (focus rings, shadows), up to 32 logical pixels, so the
 	// root does not cut them off or miss their damage.
-	Overflower interface{ Overflows() bool }
+	Overflower interface {
+		// Overflows reports whether the widget may draw outside its
+		// rectangle now.
+		Overflows() bool
+	}
 	// OverPainter is implemented by containers that draw over their
 	// children after them (scroll bars, drop indicators). A view that
 	// scrolls inside such a container is repainted whole on every
 	// scroll instead of having its pixels copied, as only the
 	// container knows where it draws (a ScrollView's bars are known).
-	OverPainter interface{ PaintOver(*Painter) }
+	OverPainter interface {
+		// PaintOver draws what goes over the children, once they are
+		// painted, in the coordinates of Paint.
+		PaintOver(*Painter)
+	}
 	// HitTester is implemented by widgets that are not solid rectangles:
 	// HitTest reports whether p, relative to the widget's top left, is
 	// on it; presses elsewhere go to what is behind.
-	HitTester interface{ HitTest(p gfx.Point) bool }
+	HitTester interface {
+		// HitTest reports whether p is on the widget.
+		HitTest(p gfx.Point) bool
+	}
 	// Interceptor is implemented by containers that take some presses
 	// themselves instead of passing them to the child under the pointer
 	// (a split view's divider, a list's drag handle); p is relative to
 	// the container's top left.
-	Interceptor interface{ Intercepts(p gfx.Point) bool }
+	Interceptor interface {
+		// Intercepts reports whether the container takes a press at p.
+		Intercepts(p gfx.Point) bool
+	}
 	// Cursorer is implemented by widgets that show their own pointer
 	// shape (a text cursor over text, a resize arrow over a divider).
-	Cursorer interface{ Cursor() window.Cursor }
+	Cursorer interface {
+		// Cursor returns the pointer's shape over the widget now.
+		Cursor() window.Cursor
+	}
 )
 
 // childOffset is how far a widget moves its children's content, for

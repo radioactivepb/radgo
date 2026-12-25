@@ -85,7 +85,7 @@ type AppOptions struct {
 	// UI goroutine: m.Args and m.Dir to open files, m.Data for a remote
 	// command. r is the Root of the app's active window (App.Active),
 	// so OnOpen can also open a window of its own with
-	// r.App().OpenWindow (experimental). It returns whether to show and
+	// r.App().OpenWindow. It returns whether to show and
 	// raise r's window; a nil OnOpen raises it for every message. After
 	// it returns the sender gets an empty reply, unless OnOpen answered
 	// with m.Reply.
@@ -96,8 +96,8 @@ type AppOptions struct {
 	// running with no window: on macOS only, as Mac apps do
 	// (KeepRunningOnMacOS), or everywhere (KeepRunning), as an app
 	// with a tray icon does. To end an app that keeps running, cancel
-	// the ctx given to RunApp, which then returns ctx.Err(); App.Quit,
-	// which is experimental, makes it return nil instead. Quit in the
+	// the ctx given to RunApp, which then returns ctx.Err(); App.Quit
+	// makes it return nil instead. Quit in the
 	// macOS app menu ends it too, once every window has closed, and
 	// from 0.6 so do Quit in the Dock menu and a log out (see
 	// window.QuitEvent).
@@ -110,9 +110,6 @@ type AppOptions struct {
 	// and raise the active one (App.Active), or, when no window is
 	// open, open a new one as RunApp opened the first, with Window and
 	// build. Other platforms do not report reopens.
-	//
-	// Experimental: it takes the App, which is experimental. What a nil
-	// OnReopen does is stable.
 	OnReopen func(a *App, visible bool)
 }
 

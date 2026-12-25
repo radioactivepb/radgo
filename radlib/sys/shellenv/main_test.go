@@ -1,25 +1,22 @@
 package shellenv
 
 import (
-	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
+
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // TestMain keeps every test, and every Example, away from the user's real
-// shell and start-up files: SHELL names a stand-in that fails, HOME is an
-// empty temporary directory, and the passwd lookup reads nothing.
-// Tests that run a shell write their own stand-in with shellenvFake.
+// shell, start-up files and desktop: SHELL names a stand-in that fails,
+// HOME and the passwd lookup name a folder that is not there, and the
+// session is cut off (testutil.IsolatedMain). Tests that run a shell write
+// their own stand-in with shellenvFake.
 func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "shellenv-test")
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	os.Setenv("HOME", dir)
-	os.Setenv("SHELL", dir+"/no-such-shell")
-	shellenvNoPasswd(dir)
-	code := m.Run()
-	os.RemoveAll(dir)
-	os.Exit(code)
+	none := filepath.Join(os.TempDir(), "shellenv-test-no-home")
+	os.Setenv("HOME", none)
+	os.Setenv("SHELL", none+"/no-such-shell")
+	shellenvNoPasswd(none)
+	testutil.IsolatedMain(m)
 }

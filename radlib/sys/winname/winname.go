@@ -1,11 +1,31 @@
 // Package winname checks the names of files that are to be written on
-// Windows. It is pure, so a build on any system refuses what the install
-// on Windows would: app/install checks Options.Files with it, and
-// internal/setuppack the payload of a setup program.
+// Windows. It is pure, so a program on any system can refuse what Windows
+// would not keep as written: an archive about to be unpacked, a folder to
+// be synced or the files of a setup program.
 //
 // Windows reads some names as something else than a file of that name (a
 // stream after ":", a device such as NUL, a trailing dot that is
 // dropped), and it takes names that differ only in case for one file.
+//
+//	if err := winname.Path("data/readme.txt"); err != nil {
+//		return err // not safe to write on Windows
+//	}
+//
+//	var set winname.Set // finds names that collide
+//	for _, f := range files {
+//		if err := set.Add(f.Name, f.IsDir); err != nil {
+//			return err
+//		}
+//	}
+//
+// The functions are safe for concurrent use; use a Set from one goroutine.
+//
+// # Status
+//
+// Experimental: new in 0.7. Letter case is compared with Go's upper-case
+// mapping, which is not the table that an NTFS volume holds, so a few rare
+// letters may be judged differently. The names are not checked against a
+// Windows machine by the tests.
 package winname
 
 import (
@@ -41,10 +61,10 @@ func Reserved(name string) bool {
 // most MaxPath bytes, and each of its names must be one Windows keeps as
 // written.
 func Path(p string) error {
-	bad := func(why string) error { return fmt.Errorf("file name %q: %s", p, why) }
+	bad := func(why string) error { return fmt.Errorf("winname: file name %q: %s", p, why) }
 	switch {
 	case len(p) > MaxPath:
-		return fmt.Errorf("file name of %d bytes, the limit is %d", len(p), MaxPath)
+		return fmt.Errorf("winname: file name of %d bytes, the limit is %d", len(p), MaxPath)
 	case p == "." || !fs.ValidPath(p):
 		return bad("not a relative slash path")
 	}
@@ -113,11 +133,11 @@ func (s *Set) Add(p string, dir bool) error {
 			n = setNode{id: len(s.nodes) + 1, name: name, dir: isDir}
 			s.nodes[k] = n
 		case n.name != name:
-			return fmt.Errorf("file name %q: %q and %q differ only in case", p, n.name, name)
+			return fmt.Errorf("winname: file name %q: %q and %q differ only in case", p, n.name, name)
 		case n.dir != isDir:
-			return fmt.Errorf("file name %q: %q is a file and a folder", p, name)
+			return fmt.Errorf("winname: file name %q: %q is a file and a folder", p, name)
 		case !isDir:
-			return fmt.Errorf("file name %q is there twice", p)
+			return fmt.Errorf("winname: file name %q is there twice", p)
 		}
 		if !more {
 			return nil

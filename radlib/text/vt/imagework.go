@@ -110,7 +110,7 @@ const (
 	waitWork     = 4 * workPerSec         // for a second of it past that: at most a quarter of the time is spent waiting
 )
 
-// fileWait is how long Write waits for a file. A variable for tests.
+// fileWait is how long a file is waited for. A variable for tests.
 var fileWait = time.Second
 
 // resolveMedium is the first to look at a path. A variable for tests.
@@ -119,15 +119,19 @@ var resolveMedium = filepath.EvalSymlinks
 // fileReads counts the goroutines that are still at a file.
 type fileReads struct{ late *atomic.Int32 }
 
-// inTime runs f, which works with files, on a goroutine of its own, and
-// reports whether it came back in time. If not, or if too many before it
-// have not come back either, the caller must not look at what f sets.
-func (s *Screen) inTime(f func()) bool {
-	r := &s.gfx.reads
+func (r *fileReads) counter() *atomic.Int32 {
 	if r.late == nil {
 		r.late = new(atomic.Int32)
 	}
-	late := r.late // not s, which would stay for as long as f takes
+	return r.late
+}
+
+// inTime runs f, which works with files, on a goroutine of its own, and
+// reports whether it came back in time. If not, or if too many before it
+// have not come back either, the caller must not look at what f sets. If
+// Write waits for it (holds), waiting is work.
+func (l *kittyLoader) inTime(f func()) bool {
+	late := l.reads // not l, which would stay for as long as f takes
 	if late.Load() >= maxLateReads {
 		return false
 	}
@@ -147,19 +151,21 @@ func (s *Screen) inTime(f func()) bool {
 		ok = true
 	case <-limit.C:
 	}
-	s.addWork(int64(max(time.Since(start)-freeWait, 0).Seconds() * waitWork))
+	if l.holds {
+		l.c.work += int64(max(time.Since(start)-freeWait, 0).Seconds() * waitWork)
+	}
 	return ok
 }
 
-// readMediumInTime is readMedium with a time limit, for it and for consume.
-func (s *Screen) readMediumInTime(c *kittyCmd, name string, limit int64) ([]byte, func(used int) bool, error) {
+// readMedium is readMedium with a time limit, for it and for consume.
+func (l *kittyLoader) readMedium(name string, limit int64) ([]byte, func(used int) bool, error) {
 	type result struct {
 		data    []byte
 		consume func(int) bool
 		err     error
 	}
-	r, cmd := new(result), *c // the read may outlast this call
-	if !s.inTime(func() { r.data, r.consume, r.err = readMedium(&cmd, name, limit) }) {
+	r, cmd := new(result), l.c // the read may outlast this call
+	if !l.inTime(func() { r.data, r.consume, r.err = readMedium(&cmd, name, limit) }) {
 		return nil, nil, errMedium
 	}
 	if r.err != nil {
@@ -167,6 +173,26 @@ func (s *Screen) readMediumInTime(c *kittyCmd, name string, limit int64) ([]byte
 	}
 	return r.data, func(used int) bool {
 		removed := new(bool)
-		return s.inTime(func() { *removed = r.consume(used) }) && *removed
+		return l.inTime(func() { *removed = r.consume(used) }) && *removed
 	}, nil
+}
+
+// workCount counts work that is done beside the screen, which adds it to
+// what is owed afterwards.
+type workCount struct {
+	done, left int64
+}
+
+// workCount returns one that has all the work left that the screen has.
+func (s *Screen) workCount() workCount { return workCount{left: s.workLimit() - s.gfx.work.debt} }
+
+func (w *workCount) add(n int64) { w.done += n }
+
+// charge is Screen.chargeWork.
+func (w *workCount) charge(n int64) bool {
+	if n > 0 && w.done+n > w.left {
+		return false
+	}
+	w.done += n
+	return true
 }

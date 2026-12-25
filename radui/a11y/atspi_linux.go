@@ -1045,7 +1045,7 @@ func (a *Adapter) interfaces(t target) []string {
 		return []string{ifAcc, ifApp}
 	}
 	out := []string{ifAcc, ifComp}
-	if len(t.n.Actions) > 0 {
+	if len(a.actionNames(t)) > 0 {
 		out = append(out, ifAction)
 	}
 	if t.n.Value != nil {
@@ -1204,7 +1204,7 @@ func (a *Adapter) property(t target, iface, name string) (any, bool) {
 	case ifApp + ".Id":
 		return a.appID.Load(), true
 	case ifAction + ".NActions":
-		return int32(len(t.n.Actions)), true
+		return int32(len(a.actionNames(t))), true
 	case ifValue + ".MinimumValue":
 		return t.n.Value.Min, true
 	case ifValue + ".MaximumValue":
@@ -1314,7 +1314,7 @@ func (a *Adapter) accessible(t target, member string, vs []any) (string, []any, 
 	case "GetIndexInParent":
 		return "i", []any{a.indexInParent(t)}, nil, true
 	case "GetRelationSet":
-		return "a(ua(so))", []any{[]any{}}, nil, true
+		return "a(ua(so))", []any{a.relations(t)}, nil, true
 	case "GetRole":
 		return "u", []any{atspiRole(t)}, nil, true
 	case "GetRoleName", "GetLocalizedRoleName":
@@ -1598,25 +1598,25 @@ func (a *Adapter) hit(t target, x, y float64) uint64 {
 // --- Action ---
 
 func (a *Adapter) action(t target, member string, vs []any) (string, []any, *Request, bool) {
-	acts := t.n.Actions
+	acts, names := t.n.Actions, a.actionNames(t)
 	i := int(arg[int32](vs, 0))
-	valid := i >= 0 && i < len(acts)
+	valid := i >= 0 && i < len(names)
 	switch member {
 	case "GetName", "GetLocalizedName":
 		if !valid {
 			return "s", []any{""}, nil, true
 		}
-		return "s", []any{acts[i].String()}, nil, true
+		return "s", []any{names[i]}, nil, true
 	case "GetDescription", "GetKeyBinding":
 		return "s", []any{""}, nil, true
 	case "GetActions":
-		out := make([]any, len(acts))
-		for j, ac := range acts {
-			out[j] = []any{ac.String(), "", ""}
+		out := make([]any, len(names))
+		for j, name := range names {
+			out[j] = []any{name, "", ""}
 		}
 		return "a(sss)", []any{out}, nil, true
 	case "DoAction":
-		if !valid {
+		if !valid || i >= len(acts) { // a link that can't be followed
 			return "b", []any{false}, nil, true
 		}
 		return "b", []any{true}, &Request{Window: t.win, Node: t.n.ID, Kind: DoAction, Action: acts[i]}, true

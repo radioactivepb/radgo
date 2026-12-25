@@ -851,8 +851,8 @@ useful under a headless compositor.
 ## Windows
 
 Windows is supported on amd64, arm64 and 32-bit x86: the tests run on
-GitHub's Windows machines, and the parts below were tried on Windows 11
-PCs. A part that is Experimental may change in a minor release; a part
+GitHub's Windows machines on all three, and parts were tried on Windows
+11 PCs, as the table says. A part that is Experimental may change in a minor release; a part
 that is untried may work, and nobody has seen it work.
 
 | Part | On Windows |
@@ -866,11 +866,13 @@ that is untried may work, and nobody has seen it work.
 | Tray icon (`widget/tray`) | Supported. The count and progress bar on the task bar (`NewBadge`) ran on a PC by test; nobody has looked at them |
 | Graphics card drawing (`gfx/gpu`) | Experimental, and off unless the app asks for it |
 | Terminal (`widget/terminal`) | Experimental, as on every system |
-| Screen readers (`a11y`) | Experimental: Narrator was heard reading a document and following typing, and in a scripted check it read a checkbox, a password field and a list as it reads Windows' own. The rest of a11y/NARRATOR_CHECKLIST.md, NVDA and Accessibility Insights are untried |
+| Screen readers (`a11y`) | Experimental: Narrator was heard reading a document and following typing. In scripted checks it read buttons, checkboxes, radio buttons, a slider, text and password fields, a dropdown and a list (checkbox, password field and list much as Windows' own), and a terminal only in part. Menus, tables, the other steps of a11y/NARRATOR_CHECKLIST.md, NVDA and Accessibility Insights are untried |
 | Printing (`widget/print`) | Experimental, and untried on a PC |
 | Input methods | Untried with a real input method; tested with stand-ins |
 | Touch, pen and touchpad gestures | Untried with devices |
-| Pointer lock, window icon, size limits | Supported: checked by script on a PC |
+| Pointer lock | Experimental, as on every system: checked by script on a PC |
+| Custom cursors | Experimental, as on every system: untried on a PC |
+| Window icon, size limits | Supported: checked by script on a PC |
 | The attention flash | Run on a PC by test; nobody has looked at it |
 | A second screen, sleep and wake | Untried |
 
@@ -907,10 +909,9 @@ that is untried may work, and nobody has seen it work.
   compose inline at the caret in windows that called `EnableTextInput`
   (IMM32, issue #50), untested on real Windows. There is no primary
   selection outside the app. Accessibility (UI Automation) is
-  experimental. On Windows 11 (x64) Narrator was heard reading a
-  document and following typing in text fields; the rest of
-  a11y/NARRATOR_CHECKLIST.md, NVDA and Accessibility Insights have not
-  been tried. Native popups are served from their own windows (#36),
+  experimental. [Windows](#windows) says what Narrator was checked with
+  on Windows 11 (x64); NVDA and Accessibility Insights have not been
+  tried. Native popups are served from their own windows (#36),
   checked against a fake UI Automation and on GitHub's Windows machines,
   not with a screen reader. Content is redrawn during a live resize or
   move (the windows run on their own UI thread); this was checked by

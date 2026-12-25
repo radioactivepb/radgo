@@ -447,3 +447,29 @@ func TestTouchScrollsPopupLists(t *testing.T) {
 		}
 	})
 }
+
+// A vertical swipe over something that scrolls only sideways scrolls the
+// page it is in, and nothing sideways.
+func TestTouchSwipeOverSidewaysStrip(t *testing.T) {
+	row := Row()
+	for range 20 {
+		row.Add(WithSize(NewLabel("x"), 60, 60))
+	}
+	strip := NewScrollView(row)
+	strip.SetAxes(true, false)
+	page := scrollPage(WithSize(strip, 280, 80))
+	r, _ := newTestRoot(t, 300, 300, page)
+	f := &fingers{r: r}
+	x, y := pointIn(strip, 0.5, 0.5)
+	swipeTouch(f, 1, x, y, x-3, y-30)
+	if strip.s.off.X != 0 || page.s.off.Y < 20 {
+		t.Errorf("vertical: strip %v, page %v", strip.s.off.X, page.s.off.Y)
+	}
+	r.stopGlide()
+	page.s.jump(gfx.Point{})
+	r.Layout()
+	swipeTouch(f, 2, x, y, x-100, y-3)
+	if strip.s.off.X < 90 {
+		t.Errorf("sideways: strip %v", strip.s.off.X)
+	}
+}

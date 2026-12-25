@@ -580,16 +580,30 @@ func (s *scrollState) onThumb(p gfx.Point) bool {
 	return p.Y >= th.Y && p.Y < th.Y+th.H
 }
 
+// fingerScroll is the scroll event that moves w by a finger's motion d.
+// Only up and down moves what scrolls only sideways nowhere: a wheel
+// would, turned sideways (scrollState.event).
+func fingerScroll(w Widget, p, d gfx.Point) PointerEvent {
+	if x, y := panAxes(w); x && !y {
+		d.Y = 0
+	}
+	return PointerEvent{Kind: PointerScroll, Pos: p, Scroll: gfx.Point{X: -d.X / 10, Y: -d.Y / 10}, Precise: true}
+}
+
 // panStart scrolls the innermost panning widget at or above w that can
-// scroll by a finger's motion d, and returns it, or nil.
+// scroll the way a finger's motion d mostly goes, else one that can
+// scroll by it at all, and returns it, or nil.
 func (r *Root) panStart(w Widget, p, d gfx.Point) Widget {
-	e := PointerEvent{Kind: PointerScroll, Pos: p, Scroll: gfx.Point{X: -d.X / 10, Y: -d.Y / 10}, Precise: true}
-	for ; w != nil; w = w.WidgetBase().parent {
-		if x, y := panAxes(w); !x && !y {
-			continue
-		}
-		if r.pointerEvent(w, e) {
-			return w
+	side := math.Abs(d.Y) < math.Abs(d.X)
+	for _, along := range [2]bool{true, false} {
+		for q := w; q != nil; q = q.WidgetBase().parent {
+			x, y := panAxes(q)
+			if !x && !y || along && !(side && x || !side && y) {
+				continue
+			}
+			if r.pointerEvent(q, fingerScroll(q, p, d)) {
+				return q
+			}
 		}
 	}
 	return nil
@@ -617,8 +631,7 @@ func (r *Root) panBy(d gfx.Point) bool {
 	if t.panner == nil || (d.X == 0 && d.Y == 0) {
 		return false
 	}
-	return r.pointerEvent(t.panner, PointerEvent{Kind: PointerScroll, Pos: r.pointer,
-		Scroll: gfx.Point{X: -d.X / 10, Y: -d.Y / 10}, Precise: true})
+	return r.pointerEvent(t.panner, fingerScroll(t.panner, r.pointer, d))
 }
 
 // startGlide keeps a lifted finger's pan going, slowing down.

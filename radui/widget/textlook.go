@@ -22,9 +22,8 @@ import (
 // always on Windows and never on macOS, and asks which subpixels the
 // screen has (window.Window.Subpixel). Without either,
 // as in tests with an offscreen host, text is drawn unhinted in grey.
-//
-// Experimental: new in 0.4.
 type TextRenderingHost interface {
+	// TextRendering returns how to draw text now.
 	TextRendering() (text.Hinting, text.Subpixel, text.LCDFilter)
 }
 

@@ -16,6 +16,7 @@ import (
 
 // Object is a protocol object known to a Conn.
 type Object interface {
+	// ID returns the object's protocol id.
 	ID() uint32
 	// Dispatch handles one event addressed to the object.
 	Dispatch(opcode uint16, d *Decoder) error
@@ -563,8 +564,6 @@ func (c *Conn) Roundtrip() error {
 // Sync sends wl_display.sync: OnDone of the returned Callback runs when the
 // server has processed every request sent before it. It is Roundtrip for a
 // program that has its own Dispatch loop.
-//
-// Experimental: new in 0.6.
 func (c *Conn) Sync() (*Callback, error) { return c.display.Sync() }
 
 // Close closes the socket and any received file descriptors nobody

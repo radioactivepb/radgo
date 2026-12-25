@@ -335,8 +335,6 @@ WordsOptions is [Words](<#Words>) with options. A nil o is the same as Words.
 
 With a Dictionary, start at a place where a word must start, such as the start of the line: from the middle of a Thai word, the words found are not those of the whole text. Segments are found as the loop asks for them, so stopping early saves the rest of the work.
 
-Experimental: new in 0.4.
-
 <details><summary>Example</summary>
 <p>
 
@@ -376,8 +374,6 @@ func main() {
 ## type Dictionary
 
 Dictionary finds word boundaries inside a run of complex\-context text (Line\_Break class SA: Thai, Lao, Khmer, Myanmar and similar scripts), which UAX \#29 leaves to the implementation. It has the method of linebreak.Dictionary, so one value serves both packages. A Dictionary must be safe for concurrent use.
-
-Experimental: new in 0.4.
 
 ```go
 type Dictionary interface {
@@ -476,8 +472,6 @@ A value that is not a valid code point (a surrogate, a negative value or one pas
 ## type Options
 
 Options adjusts word segmentation. A nil \*Options means all defaults, the behaviour of [Words](<#Words>).
-
-Experimental: new in 0.4.
 
 ```go
 type Options struct {

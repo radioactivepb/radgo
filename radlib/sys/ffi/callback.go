@@ -12,7 +12,7 @@ import (
 	"unsafe"
 )
 
-// Callbacks from C into Go (EXPERIMENTAL; design in CALLBACKS.md).
+// Callbacks from C into Go (design in CALLBACKS.md).
 //
 // C never runs Go code. A callback's address is an assembly entry point
 // that copies the argument registers into a request on the calling

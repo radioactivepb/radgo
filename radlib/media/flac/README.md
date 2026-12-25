@@ -52,7 +52,7 @@ Memory does not depend on what the file claims: a Reader keeps the input of one 
 
 ### Status
 
-Experimental: new in 0.4. Checked against the flac 1.4.3 tool, ffmpeg and the decoder testbench of the IETF; the interfaces in media/audio may still change.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Checked against the flac 1.4.3 tool, ffmpeg and the decoder testbench of the IETF.
 
 <details><summary>Example</summary>
 <p>
@@ -308,7 +308,7 @@ ReadInt32 implements audio.IntSource. Like ReadFloat32 it gives samples of one F
 func (d *Reader) SeekFrame(frame int64) error
 ```
 
-SeekFrame moves to a position in samples per channel, counted from 0. A position past the end is the end. It returns an error that matches audio.ErrNotSeekable, and changes nothing, when the input cannot seek. A stream whose frames are not numbered in a way it understands gives an error that matches ErrUnsupported, except for position 0.
+SeekFrame moves to a position in samples per channel, counted from 0. A position past the end is the end. It returns an error that matches audio.ErrNotSeekable, and changes nothing, when the input cannot seek. A stream whose frames are not numbered in a way it understands gives an error that matches ErrUnsupported, except for position 0. A negative position is an error and changes nothing.
 
 It searches the file for the frame, with the help of the SEEKTABLE when there is one and it is right.
 

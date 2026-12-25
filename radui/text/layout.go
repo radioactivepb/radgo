@@ -776,8 +776,6 @@ func (l *Layout) lineAtY(y float64) *Line {
 // the end of the line. Where Index finds the caret position nearest to a
 // point, which on the far half of a character is behind it, ClusterAt finds
 // the character itself, in text of both directions.
-//
-// Experimental: new in 0.4.
 func (l *Layout) ClusterAt(x, y float64) (start, end int, ok bool) {
 	ln := l.lineAtY(y)
 	vis := trimNewline(l.Text, ln.Start, ln.End)

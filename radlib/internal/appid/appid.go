@@ -11,7 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"git.radon.win/radon/radgo/radlib/internal/winname"
+	"git.radon.win/radon/radgo/radlib/sys/winname"
 )
 
 // ID checks a reverse-DNS app ID ("org.example.Pad"): letters, digits,

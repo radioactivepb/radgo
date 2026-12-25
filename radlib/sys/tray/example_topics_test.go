@@ -2,8 +2,10 @@ package tray_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/tray"
 )
@@ -38,6 +40,23 @@ func ExampleTray_SetStatus() {
 	t.SetIcon("mail-unread")
 	t.SetTooltip("3 new messages")
 	t.SetStatus(tray.NeedsAttention)
+}
+
+// A program started at login waits for the panel or taskbar to come up,
+// but not for ever: a desktop may have no tray at all.
+func ExampleOptions_waitForHost() {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	t, err := tray.New(ctx, &tray.Options{ID: "org.example.App", Title: "Example", Icon: "mail-read", WaitForHost: true})
+	if errors.Is(err, tray.ErrUnavailable) {
+		log.Print("no system tray; carry on without one")
+		return
+	}
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer t.Close()
 }
 
 // Run the tray with a click handler; Poll must be called from the main

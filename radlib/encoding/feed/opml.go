@@ -25,11 +25,14 @@ type OPML struct {
 type Outline struct {
 	// Text is what a reader shows. OPML requires it; WriteTo writes
 	// Title, else XMLURL, when it is empty.
-	Text        string
-	Title       string
-	Type        string // "rss" for a subscription (also for Atom and JSON feeds)
-	XMLURL      string // the feed's URL
-	HTMLURL     string // the site's URL
+	Text  string
+	Title string
+	Type  string // "rss" for a subscription (also for Atom and JSON feeds)
+	// XMLURL is the feed's URL and HTMLURL the site's. Both come from the
+	// file and may have any scheme, javascript: included: check them
+	// before use.
+	XMLURL      string
+	HTMLURL     string
 	Description string
 	Language    string
 	// Attrs holds the other attributes in no namespace, as read, and is

@@ -99,9 +99,9 @@
 // a program that stores what it decodes needs its own limit.
 //
 // What a Reader fills in for jumps in all, counted over all channels, is
-// limited to 2^28 samples (47 minutes of stereo) and 1,024 more for each byte
-// of the input read so far, far more than pauses and lost pages of a real
-// recording take. A jump past that is left out: a read gives an error that
+// limited to 2^28 samples (47 minutes of stereo) and 8,192 more for each byte
+// of the input read so far, more than the pauses and lost pages of a real
+// recording take, even of a microphone that is muted for hours. A jump past that is left out: a read gives an error that
 // matches audio.ErrDamaged and ErrTooLarge, and the reads after it go on with
 // the packet behind the jump. SeekFrame starts the count again.
 //

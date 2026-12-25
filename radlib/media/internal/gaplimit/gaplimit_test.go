@@ -34,3 +34,17 @@ func TestFill(t *testing.T) {
 		t.Error("a place near the largest int64")
 	}
 }
+
+// TestMuted: a call with a muted microphone, which has a packet of Opus every
+// 400 ms and nothing between them, is filled in to its end. In Matroska a
+// packet of one byte takes 8 bytes at least.
+func TestMuted(t *testing.T) {
+	var l Limit
+	const packets = 12 * 3600 * 1000 / 400
+	for i := range int64(packets) {
+		l.Read(i*8+7, 1)
+		if !l.Fill(380*48, 2) {
+			t.Fatalf("cut off after %d minutes", i*400/60000)
+		}
+	}
+}

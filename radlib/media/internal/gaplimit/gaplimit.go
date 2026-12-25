@@ -3,16 +3,18 @@
 // channel, some 22 s, so without a limit 1 MB of them is days of sound.
 //
 // The samples that may be filled in, counted over all channels, are 2^28
-// (47 minutes of stereo at 48 kHz) and 1,024 more for each byte of the input
-// read so far. Ordinary packets can give as much: 120 ms of Opus take a few
-// bytes. Real recordings with pauses stay far below. At 6 kbit/s, about the
-// least there is for speech, a byte is 64 samples, so 15 of every 16 seconds
-// could be gaps.
+// (47 minutes of stereo at 48 kHz) and 8,192 more for each byte of the input
+// read so far. Ordinary packets can give as much: a byte is up to 4,096
+// samples of each channel in Vorbis, and 120 ms take a few bytes in Opus. Real
+// recordings with pauses stay below. The one with the most is a call with a
+// muted microphone: Opus then sends a packet of a byte or so every 400 ms, and
+// the rest is filled in. In Matroska that is some 10 bytes for 36,480 samples
+// of stereo, half of what is allowed.
 package gaplimit
 
 const (
 	free    = 1 << 28
-	perByte = 1 << 10
+	perByte = 1 << 13
 )
 
 // Limit counts for one decoder. The zero value is ready for use.
@@ -34,7 +36,7 @@ func (l *Limit) Read(pos int64, n int) {
 // Fill reports whether n more samples of each channel may be filled in, and
 // counts them if so.
 func (l *Limit) Fill(n int64, channels int) bool {
-	read := min(max(l.end, l.data), 1<<50)
+	read := min(max(l.end, l.data), 1<<48)
 	total := l.filled + n*int64(channels)
 	if total > free+perByte*read {
 		return false

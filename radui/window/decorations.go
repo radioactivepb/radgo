@@ -28,8 +28,6 @@ func (w *Window) neverDecorated() bool {
 // SetDecorated and, in a window with Options.PreferSystemTitleBar, when the
 // desktop takes the title bar over or gives it up. Package widget's TitleBar
 // follows it.
-//
-// Experimental: new in 0.6.
 type TitleBarEvent struct {
 	// Window is the window the event concerns; Custom is what its
 	// CustomTitleBar has changed to. After several changes in one go only
@@ -55,8 +53,6 @@ func (e TitleBarEvent) Target() *Window { return e.Window }
 // has any. A Wayland compositor or a window manager on X11 may ignore the
 // request. On macOS the window keeps its shadow and its round corners, and
 // can still be resized at its edges; Windows 11 may round the corners.
-//
-// Experimental: new in 0.6.
 func (w *Window) SetDecorated(on bool) bool {
 	if w.closed || w.parent != nil || w.neverDecorated() {
 		return false
@@ -75,8 +71,6 @@ func (w *Window) SetDecorated(on bool) bool {
 // Decorated reports whether the window is to have a title bar and border:
 // what Options.Undecorated or the last SetDecorated said. It is false for a
 // popup and a macOS sheet.
-//
-// Experimental: new in 0.6.
 func (w *Window) Decorated() bool {
 	return !w.undecorated && w.parent == nil && !w.neverDecorated()
 }

@@ -20,6 +20,10 @@ type fakeShell struct {
 	menus     [][]shellEntry
 	choose    func([]shellEntry) uint32
 	destroyed int
+
+	shown     []shellEntry // the open menu, as refresh left it
+	refreshed []bool       // each refresh's repaint
+	ended     int          // endMenu calls
 }
 
 func newFakeShell() *fakeShell { return &fakeShell{live: map[win32.HICON]string{}, nextIcon: 100} }
@@ -59,10 +63,27 @@ func (f *fakeShell) destroyIcon(h win32.HICON) {
 
 func (f *fakeShell) popup(m []shellEntry, x, y int32) uint32 {
 	f.menus = append(f.menus, m)
+	f.shown = m
+	defer func() { f.shown = nil }()
 	if f.choose == nil {
 		return 0
 	}
 	return f.choose(m)
+}
+
+func (f *fakeShell) refresh(m []shellEntry, repaint bool) {
+	if f.shown == nil {
+		panic("refresh without an open menu")
+	}
+	f.shown = m
+	f.refreshed = append(f.refreshed, repaint)
+}
+
+func (f *fakeShell) endMenu() {
+	if f.shown == nil {
+		panic("endMenu without an open menu")
+	}
+	f.ended++
 }
 
 func tip(n *win32.NotifyIconData) string {
@@ -318,8 +339,9 @@ func TestShellToggles(t *testing.T) {
 	}
 }
 
-// A choice from a menu that SetMenu replaced while it showed runs the
-// item the user saw, never one of the new menu (#390, #339).
+// A choice from a menu that SetMenu replaced while it showed, and could
+// not change where it is, runs the item the user saw, never one of the
+// new menu (#390, #339).
 func TestShellReplacedWhileShown(t *testing.T) {
 	var log []any
 	old := []*MenuItem{
@@ -331,7 +353,7 @@ func TestShellReplacedWhileShown(t *testing.T) {
 	for pick := range old {
 		st, f := newShellTray(t, Options{Menu: old})
 		f.choose = func(m []shellEntry) uint32 {
-			st.setMenu(copyMenu([]*MenuItem{{Label: "A", OnClick: wrong}, {Label: "B", OnClick: wrong}, {Label: "C", OnClick: wrong}}))
+			st.setMenu(copyMenu([]*MenuItem{{Label: "A", OnClick: wrong}, {Label: "B", OnClick: wrong}}))
 			return m[pick].id
 		}
 		callback(st, win32.WM_CONTEXTMENU, 0, 0)
@@ -339,5 +361,225 @@ func TestShellReplacedWhileShown(t *testing.T) {
 	want := []any{"quit", "R1", false, "R2", true}
 	if !reflect.DeepEqual(log, want) {
 		t.Fatalf("got %v, want %v", log, want)
+	}
+}
+
+// menuLog is a menu and an OnMenu that write what runs to one log.
+type menuLog []string
+
+func (l *menuLog) item(label string) *MenuItem {
+	return &MenuItem{Label: label, OnClick: func() { *l = append(*l, label) }}
+}
+
+func (l *menuLog) onMenu(open bool) {
+	*l = append(*l, map[bool]string{true: "open", false: "closed"}[open])
+}
+
+func (l *menuLog) check(t *testing.T, want ...string) {
+	t.Helper()
+	if !reflect.DeepEqual([]string(*l), want) {
+		t.Errorf("ran %q, want %q", *l, want)
+	}
+	*l = nil
+}
+
+func labels(m []shellEntry) []string {
+	var out []string
+	for _, e := range m {
+		out = append(out, e.label)
+	}
+	return out
+}
+
+func TestShellOnMenu(t *testing.T) {
+	var log menuLog
+	box := &MenuItem{Label: "Box", Check: Checkbox, OnToggle: func(bool) { log = append(log, "toggled") }}
+	st, f := newShellTray(t, Options{OnMenu: log.onMenu, Menu: []*MenuItem{log.item("Item"), box}})
+	f.choose = func(m []shellEntry) uint32 {
+		log = append(log, "popup")
+		return m[0].id
+	}
+	callback(st, win32.WM_CONTEXTMENU, 1, 1)
+	log.check(t, "open", "popup", "closed", "Item")
+	f.choose = func(m []shellEntry) uint32 { return m[1].id }
+	callback(st, win32.NIN_SELECT, 1, 1)
+	log.check(t, "open", "closed", "toggled")
+	f.choose = nil // dismissed
+	callback(st, win32.WM_CONTEXTMENU, 1, 1)
+	log.check(t, "open", "closed")
+	// Without a menu OnMenu does not run.
+	st.setMenu(nil)
+	callback(st, win32.WM_CONTEXTMENU, 1, 1)
+	callback(st, win32.NIN_SELECT, 1, 1)
+	log.check(t)
+}
+
+// What SetMenu is given in OnMenu(true) is in the menu that opens,
+// whatever its shape.
+func TestShellSetMenuAsItOpens(t *testing.T) {
+	var log menuLog
+	var st *shellTray
+	var next []*MenuItem
+	st, f := newShellTray(t, Options{Menu: []*MenuItem{log.item("Old")}, OnMenu: func(open bool) {
+		log.onMenu(open)
+		if open {
+			st.pending.put(copyMenu(next)) // as SetMenu does
+		}
+	}})
+	next = []*MenuItem{log.item("New"), {Separator: true}, log.item("More")}
+	f.choose = func(m []shellEntry) uint32 { return m[2].id }
+	callback(st, win32.WM_CONTEXTMENU, 1, 1)
+	if len(f.menus) != 1 || !reflect.DeepEqual(labels(f.menus[0]), []string{"New", "", "More"}) {
+		t.Fatalf("menus %+v", f.menus)
+	}
+	log.check(t, "open", "closed", "More")
+	if len(f.refreshed) != 0 {
+		t.Errorf("refreshed %v", f.refreshed)
+	}
+	st.applyPending() // the posted function finds nothing left
+
+	// Nothing left to show: no popup.
+	next = []*MenuItem{{Label: "Gone", Hidden: true}}
+	callback(st, win32.WM_CONTEXTMENU, 1, 1)
+	log.check(t, "open", "closed")
+	if len(f.menus) != 1 {
+		t.Errorf("menus %+v", f.menus)
+	}
+}
+
+// A menu of the same shape changes the open one, and its items run.
+func TestShellRefresh(t *testing.T) {
+	var log menuLog
+	menu := func(prefix, mid string) []*MenuItem {
+		return []*MenuItem{
+			log.item(prefix + "1"),
+			{Separator: true},
+			{Label: "Sub", Submenu: []*MenuItem{log.item(mid)}},
+		}
+	}
+	st, f := newShellTray(t, Options{Menu: menu("a", "deep a")})
+	var first, last uint32
+	f.choose = func(m []shellEntry) uint32 {
+		first = m[2].sub[0].id
+		st.setMenu(copyMenu(menu("b", "deep b")))
+		if got := f.shown[0].label + " " + f.shown[2].sub[0].label; got != "b1 deep b" {
+			t.Errorf("shown %q", got)
+		}
+		st.setMenu(copyMenu(menu("b", "deep b"))) // the same again: only new IDs
+		last = f.shown[2].sub[0].id
+		return last
+	}
+	callback(st, win32.WM_CONTEXTMENU, 1, 1)
+	log.check(t, "deep b")
+	if !reflect.DeepEqual(f.refreshed, []bool{true, false}) {
+		t.Errorf("refreshes repaint %v, want true, false", f.refreshed)
+	}
+	if first == last {
+		t.Error("IDs not renewed")
+	}
+	// Once the menu is closed, SetMenu only keeps the menu.
+	st.setMenu(copyMenu(menu("c", "deep c")))
+	if len(f.refreshed) != 2 {
+		t.Errorf("refreshed %v", f.refreshed)
+	}
+}
+
+// A menu of another shape leaves the open one; a click runs what the user
+// sees, which may be a menu that replaced the first one shown.
+func TestShellRefreshOtherShape(t *testing.T) {
+	var log menuLog
+	a := []*MenuItem{log.item("a")}
+	b := []*MenuItem{log.item("b")}
+	others := [][]*MenuItem{
+		{log.item("c"), log.item("c2")},
+		{{Label: "c", Submenu: []*MenuItem{log.item("c2")}}},
+		{{Separator: true}},
+		nil,
+	}
+	for _, c := range others {
+		for _, shown := range [][]*MenuItem{a, b} {
+			st, f := newShellTray(t, Options{Menu: a})
+			f.choose = func(m []shellEntry) uint32 {
+				st.setMenu(copyMenu(shown))
+				st.setMenu(copyMenu(c))
+				return f.shown[0].id
+			}
+			callback(st, win32.WM_CONTEXTMENU, 1, 1)
+			log.check(t, shown[0].Label)
+			if len(f.refreshed) != 1 {
+				t.Errorf("refreshed %v", f.refreshed)
+			}
+		}
+	}
+	// A submenu that gains an item is another shape.
+	sub := func(n int) []*MenuItem {
+		it := &MenuItem{Label: "Sub"}
+		for range n {
+			it.Submenu = append(it.Submenu, log.item("x"))
+		}
+		return []*MenuItem{it}
+	}
+	st, f := newShellTray(t, Options{Menu: sub(1)})
+	f.choose = func([]shellEntry) uint32 {
+		st.setMenu(copyMenu(sub(2)))
+		return 0
+	}
+	callback(st, win32.WM_CONTEXTMENU, 1, 1)
+	if len(f.refreshed) != 0 {
+		t.Errorf("refreshed %v", f.refreshed)
+	}
+}
+
+func TestShellCloseMenu(t *testing.T) {
+	var log menuLog
+	st, f := newShellTray(t, Options{OnMenu: log.onMenu, Menu: []*MenuItem{log.item("Item")}})
+	st.closeMenu() // nothing shows
+	f.choose = func([]shellEntry) uint32 {
+		st.closeMenu()
+		return 0
+	}
+	callback(st, win32.WM_CONTEXTMENU, 1, 1)
+	st.closeMenu()
+	if f.ended != 1 {
+		t.Errorf("endMenu ran %d times", f.ended)
+	}
+	log.check(t, "open", "closed")
+}
+
+// Close while the menu shows closes it, and nothing runs afterwards.
+func TestShellRemoveWhileShown(t *testing.T) {
+	var log menuLog
+	st, f := newShellTray(t, Options{OnMenu: log.onMenu, Menu: []*MenuItem{log.item("Item")}})
+	f.choose = func(m []shellEntry) uint32 {
+		st.remove()
+		return m[0].id
+	}
+	callback(st, win32.WM_CONTEXTMENU, 1, 1)
+	log.check(t, "open")
+	if f.ended != 1 {
+		t.Errorf("endMenu ran %d times", f.ended)
+	}
+}
+
+// Another click on the icon while the menu shows, or while OnMenu runs a
+// message loop, opens no second menu: OnMenu's calls take turns.
+func TestShellOneMenuAtATime(t *testing.T) {
+	var log menuLog
+	var st *shellTray
+	st, f := newShellTray(t, Options{Menu: []*MenuItem{log.item("Item")}, OnMenu: func(open bool) {
+		log.onMenu(open)
+		if open {
+			callback(st, win32.WM_CONTEXTMENU, 1, 1)
+		}
+	}})
+	f.choose = func([]shellEntry) uint32 {
+		f.choose = nil
+		callback(st, win32.WM_CONTEXTMENU, 1, 1)
+		return 0
+	}
+	callback(st, win32.WM_CONTEXTMENU, 1, 1)
+	log.check(t, "open", "closed")
+	if len(f.menus) != 1 {
+		t.Errorf("%d menus", len(f.menus))
 	}
 }

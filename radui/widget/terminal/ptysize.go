@@ -168,18 +168,26 @@ func interactive(args []string) bool {
 	return true
 }
 
+// startsShells reports whether the process pid is a shell that someone types
+// in: a shell it started is one inside another. The View looks only when the
+// size changes, so it may not have seen the outer one.
+func startsShells(pid int) bool {
+	p, err := proc.Find(pid)
+	return err == nil && (kindOf(p.Name) != notShell || strings.TrimPrefix(p.Name, "-") == "fish") && interactive(p.Args)
+}
+
 // shellEditing looks at which program is in the foreground of the
 // terminal now, and tells the screen when it is a known shell at its
 // prompt and how that shell's redraw starts. It is the foreground program that counts,
 // not the one that was started: a shell can run another shell, or
 // replace itself with another program (exec).
 func (v *View) shellEditing() bool {
-	kind, pg := notShell, 0
+	kind, pg, parent := notShell, 0, 0
 	if v.ptyF != nil && !v.exitd {
 		var err error
 		if pg, err = pty.ForegroundPgrp(v.ptyF); err == nil && pg > 0 {
 			if p, err := proc.Find(pg); err == nil && interactive(p.Args) {
-				kind = kindOf(p.Name)
+				kind, parent = kindOf(p.Name), p.PPID
 			}
 		}
 	}
@@ -194,9 +202,10 @@ func (v *View) shellEditing() bool {
 		}
 	}
 	if kind != notShell && pg != v.sz.shell {
-		// Not for the first one seen: it may be in a function of its
-		// own that reads keys, with bracketed paste off for that.
-		if v.sz.shell != 0 {
+		// Not for the first one seen, if no other shell started it: it
+		// may be in a function of its own that reads keys, with
+		// bracketed paste off for that.
+		if v.sz.shell != 0 || startsShells(parent) {
 			v.c.scr.ShellChanged() // a shell started from the shell, or back
 		}
 		v.sz.shell = pg

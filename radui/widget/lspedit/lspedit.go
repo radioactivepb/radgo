@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"git.radon.win/radon/radgo/internal/undojoin"
 	"git.radon.win/radon/radgo/radlib/net/lsp"
 	"git.radon.win/radon/radgo/radlib/text/buffer"
 	"git.radon.win/radon/radgo/radlib/text/highlight"
@@ -492,9 +493,20 @@ func (b *Binding) completed(w widget.CompletionItem) {
 		return
 	}
 	it := li.it
+	// The other edits are one undo step with the item's own, unless the
+	// text was edited between.
+	buf := b.ed.Buffer()
+	accepted := buf.Version()
 	edit := func(v int32, es []lsp.TextEdit) {
-		if err := b.doc.Apply(v, es); err != nil {
-			b.toast("The completion's other edits were not made: " + errText(err))
+		apply := func() {
+			if err := b.doc.Apply(v, es); err != nil {
+				b.toast("The completion's other edits were not made: " + errText(err))
+			}
+		}
+		if buf.Version() == accepted {
+			undojoin.Last(buf, apply)
+		} else {
+			apply()
 		}
 	}
 	// Edits that came with the list are complete, and are for the text the

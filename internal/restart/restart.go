@@ -1,8 +1,9 @@
-// Package restart ends the processes that the library itself has started
-// before app/update puts a new program in the place of the running one. That
-// keeps the process and with it the children, but doesn't know of them:
-// nobody would wait for them, and each would stay in the system's list of
-// processes until the new program ends.
+// Package restart ends the helper processes of radui/gfx/gpu before
+// app/update puts a new program in the place of the running one. The process
+// stays the same then and keeps its children, which the new program doesn't
+// know of: nobody would wait for them, and each would stay in the system's
+// list of processes until that program ends too. It is for processes that an
+// app doesn't see; what it has started itself is its own to end.
 package restart
 
 import (

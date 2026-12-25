@@ -256,7 +256,6 @@ func TestCloseCutsOff(t *testing.T) {
 	}
 }
 
-// Closing while others use the process gives them errors, no more.
 // An app that starts itself anew in the same process leaves no helper to the
 // new program, which wouldn't know of it.
 func TestRestartEndsHelper(t *testing.T) {
@@ -279,6 +278,7 @@ func TestRestartEndsHelper(t *testing.T) {
 	libc(t, startTest(t, Options{}), "sleep")
 }
 
+// Closing while others use the process gives them errors, no more.
 func TestCloseRace(t *testing.T) {
 	for range 40 {
 		p, err := Start(Options{Memory: 1 << 20})

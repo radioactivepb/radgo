@@ -256,7 +256,7 @@ func (s *Server) open(r *Reader) {
 	if err == nil {
 		s.dev = d
 		i := d.Info()
-		b.Text(i.Name)
+		b.Text(cut(i.Name))
 		b.Bool(i.Software)
 		b.Int(i.MaxTexture)
 		b.Bool(i.DualSource)

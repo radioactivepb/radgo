@@ -385,7 +385,7 @@ func (d *Device) lose(err error) {
 		return
 	}
 	d.err = err
-	if errors.Is(err, ErrEnded) {
+	if errors.Is(err, ErrEnded) && !d.proc.dismissed.Load() {
 		failed.Store(true)
 	}
 	close(d.lost)

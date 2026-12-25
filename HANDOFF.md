@@ -140,7 +140,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 Run from the repo root; everything is one module.
 - `gofmt -l .` prints nothing. `CGO_ENABLED=0 go build ./...` and `go vet ./...` pass.
 - `go test -short ./...` passes. `CGO_ENABLED=1 go test -race` passes on touched packages. `GOARCH=386 go test -short` passes on touched packages. The RadUI widget race run takes about 7 minutes, so use `-timeout 30m`.
-- **apicompat:** `go run ./radlib/internal/apicompat -only-breaks` from the root covers RadLib and RadUI together. The allowlist is the root `api-breaks.txt`.
+- **apicompat:** `go run ./radlib/internal/apicompat -only-breaks` from the root covers RadLib and RadUI together. The allowlist is the root `api-breaks.txt`. A new name of a Stable package needs an `Experimental:` mark or a line in the root `api-new.txt`. At each release tag, delete the lines of both files that the tag ships.
 - After a change to `radlib/image/gfx`, run `go generate ./radui/gfx/`: a stale `radui/gfx/alias.go` fails CI. There is no re-pin step any more: RadUI always builds against the RadLib in the same tree.
 - Test the combined merge before pushing.
 - **CI has two sides.** Forgejo (`.forgejo/workflows/`, runs as root without CAP_SYS_ADMIN) runs the quick Linux gates on every push: gofmt, build, vet, 386 `-short`, ffi-live, desktop builds, X11, apicompat, govulncheck. Its `-race` jobs run only on a manual dispatch. `mirror.yml` pushes a cleaned copy of radgo to the public `github.com/radioactivepb/radgo`, where `.github/workflows/ci-desktop.yml` runs on every branch: Linux amd64/arm64 (`-race`) and 386, macOS arm64 (Intel Macs are only compiled, by Forgejo), Windows amd64/386/arm64, with the interop tools from `scripts/ci-install-tools.sh`. Read both with `scripts/ci-status.sh <commit>` (needs `RADON_GIT_TOKEN`, and `RADON_GH_TOKEN` or a signed-in `gh`). Never push to GitHub by hand; fix on Forgejo.
@@ -153,7 +153,7 @@ Run from the repo root; everything is one module.
 |---|---|
 | `radlib/`, `radui/` | The code. Their README.md files are the package catalogues ([radlib/README.md](radlib/README.md), [radui/README.md](radui/README.md)). |
 | [README.md](README.md), [MIGRATING.md](MIGRATING.md) | What radgo is; how apps move from radlib-go/radui-go v2. |
-| [API.md](API.md), `api-breaks.txt` | API style and stability policy; the apicompat allowlist. |
+| [API.md](API.md), `api-breaks.txt`, `api-new.txt` | API style and stability policy; the apicompat allowlist and accepted new names. |
 | [CHANGELOG.md](CHANGELOG.md), `release/` | Changes by version; release notes for radgo versions. Old notes are in `release/archive/radlib/` and `release/archive/radui/`. |
 | [TASKS.md](TASKS.md), [TEAM.md](TEAM.md), [PROJECT.md](PROJECT.md), [SECURITY.md](SECURITY.md), [SUPPORT.md](SUPPORT.md) | Process and policy files, one set for the module. `team/` has the role skill texts. |
 | `LICENSE`, `NOTICE`, `LICENSES/` | MIT; the Hunspell and libhyphen ports are MPL-2.0 per file. |

@@ -54,6 +54,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		newRef     = fs.String("new", "", "new git `ref` (default: the working tree)")
 		platsFlag  = fs.String("platforms", "", "comma-separated GOOS/GOARCH `list` (default linux/amd64,linux/386,darwin/arm64,windows/amd64)")
 		allowPath  = fs.String("allow", "", "allowlist `file` (default <dir>/api-breaks.txt, optional)")
+		acceptPath = fs.String("accept", "", "`file` of accepted new names (default <dir>/api-new.txt, optional)")
 		onlyBreaks = fs.Bool("only-breaks", false, "do not list compatible additions")
 		jsonOut    = fs.Bool("json", false, "write the report as JSON")
 		verbose    = fs.Bool("v", false, "log where trees and dependencies come from to stderr")
@@ -181,7 +182,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return fail(err)
 	}
 
-	r, err := check(oldT, newT, plats, allow)
+	np, newMustExist := *acceptPath, true
+	if np == "" {
+		np, newMustExist = filepath.Join(dir, newFile), false
+	}
+	accept, err := readNewNames(np, newMustExist)
+	if err != nil {
+		return fail(err)
+	}
+
+	r, err := check(oldT, newT, plats, allow, accept)
 	if err != nil {
 		return fail(err)
 	}
@@ -200,7 +210,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	} else {
 		r.writeText(stdout)
 	}
-	if r.Failing > 0 {
+	if r.Failing+r.NewNames > 0 {
 		return exitBreak
 	}
 	return exitOK
@@ -228,10 +238,19 @@ type Report struct {
 	// checker records but cannot verify.
 	Behaviour int `json:"behaviourLines"`
 
+	// UnusedNew lists names of the accepted-names file that matched no
+	// new name.
+	UnusedNew []UnusedAllow `json:"unusedNew,omitempty"`
+
 	Failing      int `json:"failing"`
 	Allowed      int `json:"allowed"`
 	Experimental int `json:"experimental"`
 	Compatible   int `json:"compatible"`
+	// NewNames counts the new unmarked names of Stable packages that are
+	// not accepted; like Failing, more than none fails the check.
+	NewNames  int `json:"newNames"`
+	Accepted  int `json:"accepted"`
+	Graduated int `json:"graduated"`
 }
 
 // UnusedAllow is an API line of the allowlist that matched no break.
@@ -241,16 +260,19 @@ type UnusedAllow struct {
 }
 
 // check loads both trees on every platform (platforms in parallel), diffs
-// them, and classifies each change against the allowlist and the
-// experimental markers.
-func check(oldT, newT *tree, plats []platform, allow []*allowEntry) (*Report, error) {
+// them, and classifies each change against the allowlist, the accepted new
+// names and the experimental markers.
+func check(oldT, newT *tree, plats []platform, allow []*allowEntry, accept []*newEntry) (*Report, error) {
 	for _, e := range allow {
 		e.used = false
 	}
+	for _, e := range accept {
+		e.used = false
+	}
 	type platResult struct {
-		changes []Change
-		exp     map[string]bool
-		err     error
+		changes  []Change
+		old, new map[string]*pkgAPI
+		err      error
 	}
 	results := make([]platResult, len(plats))
 	var wg sync.WaitGroup
@@ -270,15 +292,7 @@ func check(oldT, newT *tree, plats []platform, allow []*allowEntry) (*Report, er
 				r.err = fmt.Errorf("new tree %s: %w", newT.Label, err)
 				return
 			}
-			// The old tree's marker counts: it is the released promise.
-			// A package made experimental only now still fails on its
-			// breaks; one that left experimental status does not.
-			r.exp = map[string]bool{}
-			for path, a := range oldAPI {
-				if a.Experimental {
-					r.exp[path] = true
-				}
-			}
+			r.old, r.new = oldAPI, newAPI
 			r.changes = diffAPIs(p.String(), oldAPI, newAPI)
 		}(i, p)
 	}
@@ -286,33 +300,45 @@ func check(oldT, newT *tree, plats []platform, allow []*allowEntry) (*Report, er
 
 	rep := &Report{Module: majorBase(newT.Root.Path), Old: oldT.Label, New: newT.Label}
 	var perPlat [][]Change
-	experimental := map[string]bool{}
+	old, new := newTreeNames(), newTreeNames()
 	for i, r := range results {
 		if r.err != nil {
 			return nil, r.err
 		}
 		rep.Platforms = append(rep.Platforms, plats[i].String())
 		perPlat = append(perPlat, r.changes)
-		for p := range r.exp {
-			experimental[p] = true
-		}
+		old.add(r.old)
+		new.add(r.new)
 	}
 	rep.Changes = mergeChanges(perPlat, rep.Platforms)
+	rep.Changes = append(rep.Changes, statusChanges(old, new, rep.Platforms)...)
+	mod := majorBase(newT.Root.Path)
 	for i := range rep.Changes {
 		c := &rep.Changes[i]
 		var e, hint *allowEntry
 		if !c.Compatible {
-			e, hint = matchAllow(allow, majorBase(newT.Root.Path), c)
+			e, hint = matchAllow(allow, mod, c)
 		}
 		if hint != nil {
 			c.BehaviourLine = hint.Line
 		}
+		// The old tree's marks count: they are the released promise. A
+		// name or package marked only now still fails on its breaks; one
+		// that lost its mark does not.
 		switch {
+		case c.Compatible && isNewName(old, new, c):
+			// "-" stands for the names of a package that had no
+			// promise to add to: a new or an Experimental one.
+			whole := c.Kind == KindPackageAdded || old.experimental[c.Package]
+			c.Status = StatusNew
+			if accepts(accept, relPackage(mod, c.Package), c.Ident, whole) {
+				c.Status = StatusAccepted
+			}
 		case c.Compatible:
 			c.Status = StatusCompatible
 		case e != nil:
 			c.Status, c.Reason, c.Release, c.AllowLine = StatusAllowed, e.Reason, e.Version, e.Line
-		case experimental[c.Package]:
+		case c.Kind != KindDemoted && (old.experimental[c.Package] || markedBefore(old, c)):
 			c.Status = StatusExperimental
 		default:
 			c.Status = StatusBreak
@@ -327,11 +353,16 @@ func check(oldT, newT *tree, plats []platform, allow []*allowEntry) (*Report, er
 			rep.Unused = append(rep.Unused, UnusedAllow{e.Line, e.Text})
 		}
 	}
+	for _, e := range accept {
+		if !e.used {
+			rep.UnusedNew = append(rep.UnusedNew, UnusedAllow{e.Line, e.Package + ": " + e.Name})
+		}
+	}
 	rep.count()
 	return rep, nil
 }
 
-var statusOrder = map[string]int{StatusBreak: 0, StatusAllowed: 1, StatusExperimental: 2, StatusCompatible: 3}
+var statusOrder = map[string]int{StatusBreak: 0, StatusNew: 1, StatusAllowed: 2, StatusAccepted: 3, StatusExperimental: 4, StatusCompatible: 5}
 
 // sortChanges orders changes by package, status (failing first),
 // identifier, kind and message: the output is deterministic.
@@ -359,7 +390,12 @@ func sortChanges(cs []Change) {
 
 func (r *Report) count() {
 	r.Failing, r.Allowed, r.Experimental, r.Compatible = 0, 0, 0, 0
+	r.NewNames, r.Accepted, r.Graduated = 0, 0, 0
 	for _, c := range r.Changes {
+		if c.Kind == KindGraduated {
+			r.Graduated++
+			continue
+		}
 		switch c.Status {
 		case StatusBreak:
 			r.Failing++
@@ -369,6 +405,10 @@ func (r *Report) count() {
 			r.Experimental++
 		case StatusCompatible:
 			r.Compatible++
+		case StatusNew:
+			r.NewNames++
+		case StatusAccepted:
+			r.Accepted++
 		}
 	}
 }
@@ -376,7 +416,7 @@ func (r *Report) count() {
 func (r *Report) hideCompatible() {
 	kept := r.Changes[:0]
 	for _, c := range r.Changes {
-		if c.Status != StatusCompatible {
+		if c.Status != StatusCompatible && c.Status != StatusAccepted {
 			kept = append(kept, c)
 		}
 	}
@@ -393,6 +433,7 @@ func (r *Report) writeText(w io.Writer) {
 	all := strings.Join(r.Platforms, ",")
 	label := map[string]string{
 		StatusBreak: "BREAK", StatusAllowed: "allowed", StatusExperimental: "experimental (not failing)", StatusCompatible: "compatible",
+		StatusNew: "NEW, not accepted", StatusAccepted: "accepted",
 	}
 	pkg := ""
 	for _, c := range r.Changes {
@@ -418,10 +459,44 @@ func (r *Report) writeText(w io.Writer) {
 			fmt.Fprintf(w, "warning: allowlist line %d is an API line but matches no break: %s\n", u.Line, u.Text)
 		}
 	}
+	r.writeNewNames(w)
 	fmt.Fprintf(w, "\nsummary: %d failing, %d allowed, %d experimental (not failing), %d compatible",
 		r.Failing, r.Allowed, r.Experimental, r.Compatible)
+	if r.NewNames+r.Accepted+r.Graduated > 0 {
+		fmt.Fprintf(w, "; new unmarked names: %d not accepted, %d accepted; %d graduated", r.NewNames, r.Accepted, r.Graduated)
+	}
 	if r.Allowlist != "" {
 		fmt.Fprintf(w, "; allowlist: %d behaviour-only lines (not checked), %d unused API lines", r.Behaviour, len(r.Unused))
 	}
 	fmt.Fprintln(w)
+}
+
+// writeNewNames ends the report with the warnings about the accepted names
+// and, when new names are not accepted, the lines that would accept them.
+func (r *Report) writeNewNames(w io.Writer) {
+	if len(r.UnusedNew) > 0 {
+		fmt.Fprintln(w)
+		for _, u := range r.UnusedNew {
+			fmt.Fprintf(w, "warning: %s line %d matches no new name: %s\n", newFile, u.Line, u.Text)
+		}
+	}
+	var pkgs []string
+	names := map[string][]string{}
+	for _, c := range r.Changes {
+		if c.Status != StatusNew {
+			continue
+		}
+		p := relPackage(r.Module, c.Package)
+		if names[p] == nil {
+			pkgs = append(pkgs, p)
+		}
+		names[p] = append(names[p], c.Ident)
+	}
+	if len(pkgs) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "\nNew names in Stable packages have no \"Experimental:\" mark. Mark them, or\npromise them by adding to %s:\n", newFile)
+	for _, p := range pkgs {
+		fmt.Fprintf(w, "%s: %s\n", p, strings.Join(names[p], ", "))
+	}
 }

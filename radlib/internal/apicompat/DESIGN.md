@@ -31,6 +31,19 @@ gaps. This file records the choices behind it (2026-12-09).
   Known gaps in doc.go; matching the kind to the wording is deferred
   until after v0.5.0 (Library Manager review, 2026-12-09).
 - Experimental status comes from the old tree only (the released promise).
+- Marks on names (2026-12-25, for 1.0): status is read from doc comments by
+  position of the declaring identifier (types.Object.Pos), so promoted and
+  instantiated members resolve to their own declaration. The mark pattern is
+  looser than the "line starts with" rule of new marks because released
+  tags, which are the old tree, cannot be edited. For the same reason a mark
+  heading a run of lines covers the run: radui/window's cursor constants,
+  widget.PointerEvent.Momentum and window.DragEndEvent.ScreenKnown are
+  released that way, and explicit marks added later would read as demotions.
+  Demotion is a failing break, so a run that swallows a promised neighbour
+  in a new tree is caught.
+- New names fail until listed, in a file (api-new.txt) rather than a flag or
+  a comment in the source: adding to the promise shows up in a diff, and the
+  file is merged by union, so branches that both add lines do not collide.
 - Tests: testdata/breaks has a module pair with one package per break kind
   and compatible addition plus an allowlist; testdata/dep checks a
   constraint from a required module (the radui-go case); TestRun builds a

@@ -8,7 +8,7 @@ import "unicode/utf8"
 // exactly which key and modifiers, and optionally repeats, releases, the
 // alternate keys and the text. encodeKitty follows what kitty itself sends.
 
-// The protocol's enhancement flags (the same values as vt.Key*).
+// The protocol's enhancement flags.
 const (
 	KittyDisambiguate uint8 = 1 << iota // Esc, Ctrl+key, Alt+key as CSI u
 	KittyEventTypes                     // repeats and releases

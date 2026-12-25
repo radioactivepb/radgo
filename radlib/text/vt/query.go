@@ -4,6 +4,8 @@ import (
 	"math"
 	"strconv"
 	"time"
+
+	"git.radon.win/radon/radgo/radlib/text/vt/keys"
 )
 
 // Colors are the theme colours programs may ask about (OSC 4, 10-12, 17, 19),
@@ -138,13 +140,13 @@ func (s *Screen) modeState(mode int, private bool) int {
 	case 1004:
 		return b(s.modes.FocusReport)
 	case 1006:
-		return b(s.modes.MouseEncoding == MouseSGREnc)
+		return b(s.modes.MouseEncoding == keys.FormatSGR)
 	case 1005:
-		return b(s.modes.MouseEncoding == MouseUTF8)
+		return b(s.modes.MouseEncoding == keys.FormatUTF8)
 	case 1015:
-		return b(s.modes.MouseEncoding == MouseURXVT)
+		return b(s.modes.MouseEncoding == keys.FormatURXVT)
 	case 1016:
-		return b(s.modes.MouseEncoding == MouseSGRPixels)
+		return b(s.modes.MouseEncoding == keys.FormatSGRPixels)
 	case 1007:
 		return b(s.modes.AltScroll)
 	case 2004:

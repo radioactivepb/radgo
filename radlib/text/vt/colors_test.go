@@ -1,6 +1,10 @@
 package vt
 
-import "testing"
+import (
+	"testing"
+
+	"git.radon.win/radon/radgo/radlib/text/vt/keys"
+)
 
 func TestParseColorSpec(t *testing.T) {
 	tests := []struct {
@@ -42,7 +46,7 @@ func TestSetAndResetColors(t *testing.T) {
 	feed(s, "\x1b]11;#000000\a\x1b]4;1;rgb:00/ff/00;200;#123456\a\x1b]12;red\x1b\\")
 	o, gen := s.ColorOverrides()
 	if o == nil || !o.HasBackground || o.Background != 0 || !o.HasPalette[1] || o.Palette[1] != 0x00ff00 ||
-		!o.HasPalette[200] || o.Palette[200] != 0x123456 || !o.HasCur || o.Cursor != 0xff0000 || o.HasForeground {
+		!o.HasPalette[200] || o.Palette[200] != 0x123456 || !o.HasCursor || o.Cursor != 0xff0000 || o.HasForeground {
 		t.Fatalf("overrides %+v", o)
 	}
 	// Queries report what was set.
@@ -135,10 +139,10 @@ func TestMouseEncodingModes(t *testing.T) {
 	}
 	for _, tt := range []struct {
 		seq  string
-		want MouseEncoding
+		want keys.MouseFormat
 	}{
-		{"\x1b[?1006h", MouseSGREnc}, {"\x1b[?1016h", MouseSGRPixels}, {"\x1b[?1006l", MouseSGRPixels},
-		{"\x1b[?1016l", MouseX10}, {"\x1b[?1005h", MouseUTF8}, {"\x1b[?1015h", MouseURXVT},
+		{"\x1b[?1006h", keys.FormatSGR}, {"\x1b[?1016h", keys.FormatSGRPixels}, {"\x1b[?1006l", keys.FormatSGRPixels},
+		{"\x1b[?1016l", keys.FormatX10}, {"\x1b[?1005h", keys.FormatUTF8}, {"\x1b[?1015h", keys.FormatURXVT},
 	} {
 		feed(s, tt.seq)
 		if got := s.Modes().MouseEncoding; got != tt.want {

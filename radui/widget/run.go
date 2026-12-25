@@ -131,8 +131,9 @@ func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error
 		if accessOpensAtOnce && acc != nil && acc.listening() {
 			// A window not drawn yet gets its first frame and tree before
 			// the Poll in which Windows asks for them (#317).
-			for _, r := range s.roots {
-				if !r.stepped {
+			// By index: a Step may open a window, which needs its own.
+			for i := 0; i < len(s.roots); i++ {
+				if r := s.roots[i]; !r.stepped {
 					if err := r.Step(nil); err != nil {
 						return err
 					}
@@ -225,6 +226,9 @@ func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error
 //	acc := widget.StartAccess(ctx, app, nil)
 //	defer acc.Close()
 //	acc.Add(root)
+//	if err := root.Step(nil); err != nil { // the first frame, before a screen reader asks
+//		return err
+//	}
 //	for app.Running() {
 //		for ev := range app.PollTimeout(root.Deadline()) {
 //			root.Step(ev) // handle only

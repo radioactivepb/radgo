@@ -164,9 +164,9 @@ func (c *Catalog) addPingFang(root string) {
 		if !ok {
 			continue
 		}
-		// Mapped, not read: the file has 78 MB, and most users never
-		// show a character of it. Kept in c.files for open.
-		b, err := mapFile(path)
+		// The file has 78 MB, and most users never show a character of
+		// it: fontFile maps it. Kept in c.files for open.
+		b, err := fontFile(path)
 		if err != nil {
 			continue
 		}

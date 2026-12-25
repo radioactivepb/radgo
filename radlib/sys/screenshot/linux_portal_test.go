@@ -17,6 +17,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/internal/testutil"
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
+	"git.radon.win/radon/radgo/radlib/sys/portal"
 )
 
 const (
@@ -177,8 +178,17 @@ func TestPortal(t *testing.T) {
 			t.Errorf("%s (pick %v): %v, want %v", tc.parent, tc.pick, err, tc.want)
 		}
 	}
-	if _, err := Pick(ctx, &Options{Parent: "refuse"}); err == nil || errors.Is(err, ErrPermission) {
-		t.Errorf("refused Pick: %v", err)
+	// GNOME 46 answers a picker closed with Escape with response 2, as
+	// recorded from xdg-desktop-portal-gnome; elsewhere that is a failure.
+	for desktop, cancelled := range map[string]bool{"GNOME": true, "ubuntu:GNOME": true, "KDE": false, "": false} {
+		t.Setenv("XDG_CURRENT_DESKTOP", desktop)
+		_, err := Pick(ctx, &Options{Parent: "refuse"})
+		if err == nil || errors.Is(err, ErrPermission) || errors.Is(err, ErrCancelled) != cancelled || !errors.Is(err, portal.ErrFailed) {
+			t.Errorf("refused Pick on %q: %v", desktop, err)
+		}
+		if _, err := Screen(ctx, &Options{Parent: "refuse"}); !errors.Is(err, ErrPermission) {
+			t.Errorf("refused Screen on %q: %v", desktop, err)
+		}
 	}
 	if _, err := Screen(ctx, &Options{Parent: "http"}); err == nil {
 		t.Error("http URI accepted")

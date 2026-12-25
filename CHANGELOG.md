@@ -19,6 +19,14 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### RadLib
 - **Became Stable:** crypto/age, text/editorconfig, sys/trash, sys/term, sys/objc, sys/ffi (not its `Stub` names, and not on Linux), sys/serial, sys/sound, app/settings, app/logging, app/crash, encoding/terminfo, media/audio, media/wav, media/flac, media/mp3, media/vorbis and media/opus. In packages that were Stable, most names marked Experimental lost the mark (app/pack, app/instance, sys/assoc, text/buffer, font/sfnt, unicode/emoji, unicode/segment). 50 missing doc comments are written.
 - text/vt/keys (#546, breaking; the package is Experimental): a key is a `keys.Code` everywhere, never an X11 keysym, with a constant for every key and codes of their own for the keypad's navigation keys. `EncodeRune` and `USText` take `Mods`.
+- sys/proc (#518, #515, #412, Experimental): `Ancestors` lists what a process descends from. `End` ends a process only if it is still the one the caller saw. `CleanEnviron` is the environment without what the AppImage runtime set for this program, for programs it starts. `Holders` tells which of your processes have a file open, their working folder or a mapped file below a folder (Linux, macOS).
+- sys/atomicfile (#517, Experimental): `RenameNoReplace` renames a file or folder and never overwrites.
+- sys/tray (#516, Experimental): `Options.WaitForHost` makes `New` wait for the panel or taskbar to appear, as at login, on Linux and Windows.
+- sys/msix (#413, new, Experimental): for Windows packaged apps: `PackageIdentity`, `AppDataRedirected`, `FindPackage`.
+- sys/winname, sys/sandbox (#519, new, Experimental): check file names for Windows, and tell whether the program is a Flatpak or Snap app.
+- text/vt (#449, Experimental): with `Options.OnResume` a large picture is decoded beside the terminal instead of holding up `Write` (`Screen.Resume`, `Waiting`, `CancelWait`).
+- text/vt (#386, #389, Experimental): `Screen.MainText` is the main screen's text while a full-screen program shows. `Screen.SetTracer` reports what the screen reads, for an inspector.
+- internal/apicompat: a change to a name marked Experimental no longer fails the release check; marking a released name does. A new unmarked name of a Stable package fails until api-new.txt lists it.
 - app/pack (#514): `App.AdHocSign` signs a macOS .app ad hoc on any system.
 - cad/drawing (538): `Text.Backwards` and `Text.UpsideDown` for mirrored text. cad/dxf and cad/dwg read and write them, and cad/render draws them. Code that makes a `Text` without field names must change.
 - app/pack: two `Programs` with one file name are an error; one overwrote the other.
@@ -31,6 +39,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### RadUI
 - **Became Stable:** most names marked Experimental in window, widget, a11y, text and widget/spellcheck.
 - widget/terminal/keymap (#546, new, Experimental): turns window's key events into the keys that radlib/text/vt/keys encodes.
+- window: pointer lock and custom cursors (`Window.LockPointer`, `App.NewCursor` and what belongs to them) are marked Experimental by name; the package's documentation has said so all along.
+- widget/terminal (#449): `View` and `Output` go on drawing and taking keys while a large picture in the output is decoded.
 - widget: `CaretRect` of a widget outside a `Root` no longer panics.
 - pdfcanvas: text masks made for LCD screens are drawn.
 - gfx/gpu (Windows): opening a window while another App's window with the same `Renderer` draws no longer uses the graphics card from two threads at once, which Direct3D doesn't allow.

@@ -12,20 +12,12 @@
 #   go run ./radlib/internal/apicompat -only-breaks
 # It must report 0 failing before a release is tagged.
 #
-# The lines below were radlib-go's and radui-go's api-breaks.txt at v2.0.0
-# (old 2.0.0 = radgo 0.2.0), with PACKAGE moved under radlib/ or radui/. They
-# list the breaks of v2.0.0 against v1.0.1; VERSION keeps the old v2.0.0.
-# Until v0.2.1 is tagged, check against that release with:
-#   go run ./radlib/internal/apicompat -only-breaks \
-#     -oldsub radlib=legacy/radlib-go/v2.0.0 -oldsub radui=legacy/radui-go/v2.0.0
-# Those v2.0.0 lines match no break there and are reported as unused.
+# API lines whose break has been released are deleted at the next release:
+# they would allow the same break again. What stays below are changes of
+# behaviour, which the checker does not see. v2.0.0 is the old radlib-go and
+# radui-go 2.0.0 (radgo 0.2.0).
 
 # radlib (was radlib-go)
-radlib/sys/notify: New: takes (context.Context, *Options) instead of (Options) (nil options mean all defaults; ctx bounds the D-Bus setup calls) — v2.0.0 — API.md constructors take ctx first and *Options; matches keyring.Open, fswatch.New, serial.Open, mpris.New (#192)
-radlib/sys/tray: New: takes (context.Context, *Options) instead of (Options) (nil options mean all defaults; ctx bounds the D-Bus registration calls) — v2.0.0 — API.md constructors take ctx first and *Options; matches keyring.Open, fswatch.New, serial.Open, mpris.New (#192)
-radlib/text/atom: -: package removed, renamed to text/intern (same API; import "git.radon.win/radon/radlib-go/v2/text/intern") — v2.0.0 — the name suggested the Atom feed format (RFC 4287), not string interning (issue #195)
-radlib/sys/keyring: RecommendedCallTimeout: renamed DefaultCallTimeout (same value, 25 s; now the bound a zero CallTimeout gives) — v2.0.0 — API.md: Default… names what zero gives; zero CallTimeout now means this default (#222)
-radlib/sys/notify: RecommendedCallTimeout: renamed DefaultCallTimeout (same value, 25 s; now the bound a zero CallTimeout gives) — v2.0.0 — API.md: Default… names what zero gives; zero CallTimeout now means this default (#222)
 radlib/sys/keyring: Options.CallTimeout: zero (and nil Options) now means DefaultCallTimeout (25 s per request to the service) instead of no bound; negative means no bound; a deadline on the caller's ctx still replaces it; the wait for an unlock or create prompt stays bounded only by ctx — v2.0.0 — keyring.Open(ctx, nil) with context.Background() hung on a stuck service (radfeed #196); API.md: zero is the default and defaults are safe (#222)
 radlib/sys/notify: Options.CallTimeout: zero (and nil Options) now means DefaultCallTimeout (25 s) for Send, Withdraw and Capabilities instead of no bound (New keeps 1.x's 5 s bound on each backend attempt); negative means no bound; a deadline on the caller's ctx still replaces it — v2.0.0 — same as sys/keyring, kept the same in both packages (#222)
 radlib/sys/fswatch: Watcher.Remove: on a recursive root it also ends the watches of paths given to Add below the root and of recursive roots below it, and it goes by what is watched, not by what is on disk — v2.0.0 — a directory renamed below the root stayed watched under its old name after Remove (#523)
@@ -34,23 +26,9 @@ radlib/text/highlight: Grammar.TokenizeLine, Grammar.Tokenize and WriteHTML: a l
 radlib/auth/jose: Encrypt: an empty, non-nil EncryptOptions.AAD now means no AAD (no "aad" member, compact serialization allowed) instead of authenticating protected + "." — v2.0.0 — RFC 7516 section 7.2.1; the serialized token left out "aad":"" and failed to decrypt (#531)
 
 # radui (was radui-go)
-radui/widget: Tree.Label: field removed (use Tree.RowLabel for node names; Tree.Label is now Base.Label, the tree's accessible name, settable with SetLabel) — v2.0.0 — the deprecated func(N) string field hid Base.Label, so tree.Label = "Feeds" did not compile (issue #97)
 radui: -: now requires git.radon.win/radon/radlib-go/v2 instead of radlib-go v1; the radlib types in the API (gfx aliases, markdown.Node, html.Node, buffer.Buffer, locale.Tag, sfnt) are radlib-go/v2 types, so apps import radlib-go/v2 beside radui-go/v2 — v2.0.0 — two radlib copies in one app would have types that do not match (#119)
-radui/widget: Grid.Grow: renamed ColGrow (same []float64 column weights); grid.Grow is now Base.Grow, the grid's flex share like every widget's — v2.0.0 — the []float64 field hid Base.Grow, so grid.Grow = 1 did not compile (#120, same defect as #97)
-radui/widget: NewDialog: takes (title string, body Widget) instead of (title string, body Widget, buttons ...*Button); buttons come only from Dialog.AddButton and AddCancelButton, which close the dialog — v2.0.0 — buttons passed to NewDialog did not close it, so NewDialog("T", body, NewButton("OK", nil)) was a modal nothing could close (radfeed #95, #121)
-radui/platform/wayland: ContentHintHidden: value changed from 0x80 to 0x40 (now the protocol's hidden_text) — v2.0.0 — the two constants had each other's values, so a password field asked the compositor for the wrong hint (#208)
-radui/platform/wayland: ContentHintSensitive: value changed from 0x40 to 0x80 (now the protocol's sensitive_data) — v2.0.0 — same swap as ContentHintHidden (#208)
-
-# radgo 0.4: symbols marked Experimental in packages that are Stable.
-radlib/doc/xlsx: Rule.Operator: field type changed: string -> Operator — v0.4.0 — Experimental (new in 0.3) field; a named string type, settled before the rules and validation API graduates (#101)
-radlib/doc/xlsx: Threshold.Type: field type changed: string -> ThresholdType — v0.4.0 — Experimental (new in 0.3) field; a named string type, settled before the rules and validation API graduates (#101)
-radlib/doc/xlsx: Validation.Type: field type changed: string -> ValidationType — v0.4.0 — Experimental (new in 0.3) field; a named string type, settled before the rules and validation API graduates (#101)
-radlib/doc/xlsx: Validation.Operator: field type changed: string -> Operator — v0.4.0 — Experimental (new in 0.3) field; a named string type, settled before the rules and validation API graduates (#101)
-radlib/doc/xlsx: Validation.ErrorStyle: field type changed: string -> ErrorStyle — v0.4.0 — Experimental (new in 0.3) field; a named string type, settled before the rules and validation API graduates (#101)
 
 # radgo 0.4: the last look at API that was Experimental in 0.3 before it froze.
-radlib/text/glob: SyntaxError.Pos: field renamed Offset (same meaning) — v0.4.0 — Experimental (new in 0.3); the same name as the offset in jsonc, msgpack and semver, settled before the package graduates (#220)
-radui/widget: CodeEditor.ShowInfo: takes (name, offset, w, opt *InfoOptions) instead of (name, offset, w, above, hover bool); nil options put the info below its text, taking no input — v0.4.0 — Experimental (new in 0.3) method; API.md asks for an options struct rather than adjacent bools (#220)
 radlib/text/diff: LimitError.Limit: holds the bare field name ("MaxElements") instead of "Options.MaxElements" and the like, and Error's message follows — v0.4.0 — Experimental (new in 0.3); as jsonc's LimitError.Limit (#220)
 radlib/text/diff: Options and ApplyOptions and ParseOptions: a negative limit means no limit instead of the default — v0.4.0 — Experimental (new in 0.3); as most packages (#220)
 radlib/text/glob: Options and IgnoreOptions: a negative limit means no limit instead of the default — v0.4.0 — Experimental (new in 0.3); as most packages (#220)

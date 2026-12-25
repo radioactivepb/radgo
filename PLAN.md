@@ -11,7 +11,7 @@ Everything finished (the old 0.x and 1.x history of both libraries, 0.2.0 harden
 | v2.0.1 | v0.2.1 | `main` |
 | v2.1.0 | v0.3.0 | `main` |
 | v2.2.0 | v0.4.0 | none any more |
-| none | v0.5.2 | `main` |
+| none | v0.5.3 | `main` |
 
 Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570). [docs/issue-map.md](docs/issue-map.md) gives the radgo number for each issue that was open at the cutover. Sizes: S under 1k lines, M 1-5k, L 5-20k.
 
@@ -46,6 +46,7 @@ Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570).
 
 - **v0.5.1** has fixes only: [release/v0.5.1-notes.md](release/v0.5.1-notes.md).
 - **v0.5.2** has fixes only: [release/v0.5.2-notes.md](release/v0.5.2-notes.md).
+- **v0.5.3** has fixes only: [release/v0.5.3-notes.md](release/v0.5.3-notes.md).
 - **v0.5.0** has the GPU renderer for Linux and all of milestone v0.5.0. Features: [CHANGELOG.md](CHANGELOG.md). Bug fixes only from here, on `fix/...` branches off `main`; 0.4.x ended with it.
 - Not tried on real machines: see the end of the [release notes](release/v0.5.0-notes.md).
 

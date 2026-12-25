@@ -1,13 +1,13 @@
-# Upgrading from radgo 0.2.1 to 0.5
+# Upgrading from radgo 0.2.1 to 0.6
 
-For an app that requires `git.radon.win/radon/radgo v0.2.1`. From 0.3, only [0.4](#04) and [0.5](#05) apply; from 0.4, only 0.5. Coming from radlib-go or radui-go, start with [upgrading-from-0.5.md](upgrading-from-0.5.md) (0.5) or [MIGRATING.md](../MIGRATING.md) (2.0).
+For an app that requires `git.radon.win/radon/radgo v0.2.1`. Read the sections for the versions after yours: [0.3](#03), [0.4](#04), [0.5](#05), [0.6](#06). Coming from radlib-go or radui-go, start with [upgrading-from-0.5.md](upgrading-from-0.5.md) (0.5) or [MIGRATING.md](../MIGRATING.md) (2.0).
 
 ## Steps
 
 Import paths do not change.
 
 ```bash
-go get git.radon.win/radon/radgo@v0.5.0 && go mod tidy
+go get git.radon.win/radon/radgo@v0.6.0 && go mod tidy
 go vet ./...
 ```
 
@@ -84,3 +84,16 @@ No API was removed. One change can stop a build: `cad/drawing.Layer` (Experiment
 - **CAD layers:** to give a layer that was read another colour, reset its `ACI` too; changing `Color` alone no longer does it.
 - **PDF files:** `LoadFont` and `AddFont` refuse fonts whose license forbids embedding, with `ErrNotEmbeddable`.
 - **Windows:** a copy of a single-instance app run as administrator is an instance of its own.
+
+## 0.6
+
+No Stable API was removed. The [0.6.0 release notes](../release/v0.6.0-notes.md#what-behaves-differently) list what behaves differently. Check these first:
+
+- **Struct literals without field names** stop a build where the struct has new fields, such as `window.ScrollEvent`, `widget.PointerEvent`, `widget.KeyEvent` and `pack.App`. Name the fields.
+- **app/build:** `ForgejoRelease` is `Release`, `Checksums` takes options before its steps (pass nil), and the `Default...` names for runtimes are functions. File names of releases have only ASCII letters, digits and `. _ + -`: look at your download links and zsync patterns.
+- **widget/dock:** `Options{NoFloat: true}` is `Options{Floating: dock.FloatNone}`.
+- **See-through windows:** an app that sets `Options.Translucent` now is see-through on Windows and macOS too.
+- **Touchpads:** a scroll ends in a `ScrollEvent` whose `DX` and `DY` usually are 0. Code that steps by their sign must check for zero.
+- **Quitting on Macs:** a program without windows has to end on a `QuitEvent`, which now also comes from the Dock and at log out.
+- **Screen reader tests:** an item of a list in a document is `"• first item"`, where it was `"first item"`.
+- **Pasting on Linux:** `Paste` can return before the text is in.

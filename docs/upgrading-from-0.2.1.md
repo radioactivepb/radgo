@@ -109,3 +109,4 @@ What breaks:
   - From a window: `radui/widget/terminal/keymap.Key(event)`, with the text of the `TextEvent` in `Text`.
 - **cad/drawing** (Experimental): `Text` has two new fields, `Backwards` and `UpsideDown`. A `Text` made without field names stops compiling.
 - **sys/hotkey** (Experimental): `Register` takes `*Options`. Write `&hotkey.Options{...}` where you passed `hotkey.Options{...}`, or `nil` for `hotkey.Options{}`.
+- **sys/portal** (Experimental): `Open` takes a context and `OpenContext` is gone: `portal.OpenContext(ctx)` and `portal.Open()` are both `portal.Open(ctx)` (pass `context.Background()` if you have none). `OpenFile(ctx, o, multiple)` is `OpenFile(ctx, o)`, with `multiple` as `FileOptions.Multiple`; `OpenFolder` honours it too, so clear it if you reuse one `FileOptions` for both. `OpenFile`, `OpenFolder`, `SaveFile`, `Screenshot` and `RequestBackground` take a pointer to their options: write `&portal.FileOptions{...}`, or nil for the zero value.

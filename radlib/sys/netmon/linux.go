@@ -14,7 +14,7 @@ import (
 )
 
 func openSource(ctx context.Context) (source, error) {
-	if p, err := portal.Open(); err == nil {
+	if p, err := portal.Open(ctx); err == nil {
 		if _, err := p.NetworkStatus(ctx); err == nil {
 			return &portalSource{p: p}, nil
 		}

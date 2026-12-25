@@ -72,6 +72,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 #### Fixed
 
+- window, gfx/gpu: a window whose graphics card failed five times in a row tries it again every ten minutes. Before, it stayed with the CPU until it was closed.
 - widget/terminal: while pictures are switched off, programs that ask are told that there are none, and one sent without asking leaves no blank space.
 
 ## 0.7.1 (2026-12-25)

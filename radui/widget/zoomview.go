@@ -321,7 +321,8 @@ func (v *ZoomView) fitZoom(f Fit) float64 {
 	return min(b.W/s.W, b.H/s.H)
 }
 
-// zoomUnsized is the least zoom while the widget has no size.
+// zoomUnsized is the least zoom while the widget or its content has no
+// size.
 const zoomUnsized = 1e-6
 
 // zoomRange returns the zoom bounds in force.
@@ -332,9 +333,9 @@ func (v *ZoomView) zoomRange() (lo, hi float64) {
 		switch {
 		case fc > 0:
 			lo = min(fc, 1)
-		case v.rect.Empty():
+		case v.rect.Empty() || v.size.W <= 0 || v.size.H <= 0:
 			// The fit is not known yet: a zoom set now, to restore a
-			// saved view, is kept for Arrange to clamp.
+			// saved view, is kept for Arrange to clamp once it is.
 			lo = zoomUnsized
 		default:
 			lo = 1

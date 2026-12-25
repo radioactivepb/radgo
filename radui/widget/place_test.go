@@ -204,3 +204,25 @@ func TestCodeLensesDoNotMoveTheView(t *testing.T) {
 		t.Errorf("offset %v after a resize, was %v", got, off)
 	}
 }
+
+// A read-only log at its end stays at its end, also when a line in view
+// was clicked: an app that adds lines while the end shows goes on so.
+func TestRewrapKeepsLogAtEnd(t *testing.T) {
+	h := widgettest.New(t, nil, &widgettest.Options{Width: 800, Height: 600})
+	a := NewTextArea()
+	a.SetText(numberedDoc(600))
+	a.SetReadOnly(true)
+	h.Root().SetContent(a)
+	h.Frame()
+	a.ScrollTo(gfx.Point{Y: 1e9})
+	h.Frame()
+	h.Click(100, 30)
+	for _, c := range relayouts {
+		c.do(h)
+		off := a.Offset()
+		a.ScrollTo(gfx.Point{Y: 1e9})
+		if got := a.Offset(); got != off {
+			t.Errorf("%s: at %v, the end is %v", c.name, off, got)
+		}
+	}
+}

@@ -3,11 +3,14 @@ package svg
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/xml"
+	"errors"
 	"image"
 	_ "image/gif" // <image> formats
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"slices"
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
@@ -51,6 +54,7 @@ type nesting struct {
 	chars  *int       // text characters left
 	tc     *textCache // fonts, outlines and text path limits, shared
 	depth  int        // how many SVG images enclose this one
+	w, h   float64    // the size of a document that has none
 }
 
 // loaded is a resolved <image> reference.
@@ -59,6 +63,11 @@ type loaded struct {
 	svg    *Document
 	// cost is what drawing svg again takes from the node budget.
 	cost int
+
+	// data is the source of an SVG image, whose tree is made for each
+	// view of it. free means that it has no size of its own.
+	data        []byte
+	free, shown bool
 }
 
 // treeCost counts the nodes a rendering of g goes through, with nested
@@ -109,9 +118,23 @@ func (c *conv) image(e *Element, s *cascade.Style, out *Group) {
 	if !ok {
 		return
 	}
-	src := c.loadImage(strings.TrimSpace(href))
+	w, wOK := c.geomLength(e, s, "width", axisX)
+	h, hOK := c.geomLength(e, s, "height", axisY)
+	// An SVG image without a size of its own takes that of the element,
+	// and the size that CSS has for such cases where there is none.
+	freeW, freeH := 300.0, 150.0
+	if wOK {
+		freeW = w
+	}
+	if hOK {
+		freeH = h
+	}
+	src := c.loadImage(strings.TrimSpace(href), freeW, freeH)
 	if src == nil {
 		return
+	}
+	if src.free {
+		w, h, wOK, hOK = freeW, freeH, true, true
 	}
 	var iw, ih float64
 	if src.svg != nil {
@@ -123,10 +146,8 @@ func (c *conv) image(e *Element, s *cascade.Style, out *Group) {
 	if iw <= 0 || ih <= 0 {
 		return
 	}
-	x := c.imageLength(e, s, "x", axisX)
-	y := c.imageLength(e, s, "y", axisY)
-	w, wOK := c.imageSize(e, s, "width", axisX)
-	h, hOK := c.imageSize(e, s, "height", axisY)
+	x := c.geom(e, s, "x", axisX, 0)
+	y := c.geom(e, s, "y", axisY, 0)
 	switch {
 	case !wOK && !hOK:
 		w, h = iw, ih
@@ -169,30 +190,14 @@ func (c *conv) image(e *Element, s *cascade.Style, out *Group) {
 	out.Children = append(out.Children, g)
 }
 
-// imageLength reads x or y, as a property or an attribute.
-func (c *conv) imageLength(e *Element, s *cascade.Style, name string, ax axis) float64 {
-	return c.length(e, name, s, ax, 0)
-}
-
-// imageSize reads width or height; false means auto.
-func (c *conv) imageSize(e *Element, s *cascade.Style, name string, ax axis) (float64, bool) {
-	v, ok := e.attr(name)
-	if !ok || strings.EqualFold(strings.TrimSpace(v), "auto") {
-		return 0, false
-	}
-	f, ok := c.attrLength(v, s, ax)
-	if !ok {
-		return 0, false
-	}
-	return f, true
-}
-
 // resolveURL resolves a reference against the document's address.
-func (c *conv) resolveURL(ref string) string {
-	if c.opts.BaseURL == "" {
+func (c *conv) resolveURL(ref string) string { return c.opts.resolveURL(ref) }
+
+func (o *Options) resolveURL(ref string) string {
+	if o.BaseURL == "" {
 		return ref
 	}
-	base, err := url.Parse(c.opts.BaseURL)
+	base, err := url.Parse(o.BaseURL)
 	if err != nil {
 		return ref
 	}
@@ -203,44 +208,79 @@ func (c *conv) resolveURL(ref string) string {
 	return u.StringNoFragment()
 }
 
-// loadImage fetches and decodes an image, caching it by URL. It
-// returns nil for anything that fails to load or decode.
-func (c *conv) loadImage(ref string) *loaded {
+// loadImage fetches and decodes an image, caching it by URL. An SVG image
+// without a size of its own is made w by h. It returns nil for anything
+// that fails to load or decode.
+func (c *conv) loadImage(ref string, w, h float64) *loaded {
+	ref, view, _ := strings.Cut(ref, "#")
 	u := c.resolveURL(ref)
-	if im, ok := c.images[u]; ok {
-		// The tree is shared, but drawn again.
-		if im != nil && im.svg != nil && !c.spendN(im.cost) {
-			return nil
+	im, ok := c.images[u]
+	if !ok {
+		if c.images == nil {
+			c.images = map[string]*loaded{}
 		}
+		c.images[u] = nil // a reference to itself while loading fails
+		im = c.decodeImage(u)
+		c.images[u] = im
+	}
+	if im == nil || im.raster != nil {
 		return im
 	}
-	if c.images == nil {
-		c.images = map[string]*loaded{}
+	k := svgView{u: u, view: view}
+	if im.free {
+		k.w, k.h = w, h
 	}
-	c.images[u] = nil // a reference to itself while loading fails
-	im := c.decodeImage(u)
-	c.images[u] = im
-	return im
+	if v, ok := c.views[k]; ok {
+		// The tree is shared, but drawn again.
+		if v != nil && !c.spendN(v.cost) {
+			return nil
+		}
+		return v
+	}
+	if c.views == nil {
+		c.views = map[svgView]*loaded{}
+	}
+	c.views[k] = nil
+	// The first reading was paid for when the image was loaded.
+	if im.shown && !spend(&c.img.bytes, int64(len(im.data))) {
+		return nil
+	}
+	im.shown = true
+	v := c.svgImage(im, k)
+	c.views[k] = v
+	return v
 }
 
-func (c *conv) decodeImage(u string) *loaded {
-	var data []byte
-	mime := ""
+// An svgView is one way to show an SVG image: the part that the fragment
+// of its address names, and the size for a document without one.
+type svgView struct {
+	u, view string
+	w, h    float64
+}
+
+var errNoLoad = errors.New("svg: no Load function")
+
+// fetch gets a resource: from Load, or out of a data: URL, which says what
+// type it has.
+func (o *Options) fetch(u string) (data []byte, mime string, err error) {
 	if strings.HasPrefix(strings.ToLower(u), "data:") {
 		d, err := dataurl.Parse(u)
 		if err != nil {
-			return nil
+			return nil, "", err
 		}
-		data = d.Body
-		mime = d.MIMEType.Essence()
-	} else {
-		if c.opts.Load == nil {
-			return nil
-		}
-		var err error
-		if data, err = c.opts.Load(u); err != nil {
-			return nil
-		}
+		return d.Body, d.MIMEType.Essence(), nil
+	}
+	if o.Load == nil {
+		return nil, "", errNoLoad
+	}
+	data, err = o.Load(u)
+	return data, "", err
+}
+
+func (c *conv) decodeImage(u string) *loaded {
+	data, mime, err := c.opts.fetch(u)
+	if err != nil {
+		return nil
 	}
 	if len(data) > 2 && data[0] == 0x1f && data[1] == 0x8b {
 		// svgz
@@ -254,7 +294,7 @@ func (c *conv) decodeImage(u string) *loaded {
 		if err != nil || !spend(&c.img.bytes, int64(len(data))) {
 			return nil
 		}
-		return c.svgImage(u, data)
+		return svgSource(data)
 	}
 	if !spend(&c.img.bytes, int64(len(data))) {
 		return nil
@@ -270,7 +310,7 @@ func (c *conv) decodeImage(u string) *loaded {
 		return &loaded{raster: img}
 	}
 	if mime == "image/svg+xml" || looksLikeSVG(data) {
-		return c.svgImage(u, data)
+		return svgSource(data)
 	}
 	return nil
 }
@@ -284,11 +324,29 @@ func looksLikeSVG(data []byte) bool {
 	return bytes.Contains(head, []byte("<svg"))
 }
 
+// svgSource reads what has to be known about an SVG image before it is
+// drawn.
+func svgSource(data []byte) *loaded {
+	root, err := parseXML(bytes.NewReader(data))
+	if err != nil || !root.is("svg") {
+		return nil
+	}
+	free := false
+	if _, ok := root.attr("viewBox"); !ok {
+		for _, name := range []string{"width", "height"} {
+			if v, ok := root.attr(name); !ok || strings.HasSuffix(strings.TrimSpace(v), "%") {
+				free = true
+			}
+		}
+	}
+	return &loaded{data: data, free: free}
+}
+
 // svgImage resolves an SVG document used as an image. Like a browser's
 // SVG-in-<img>, it gets no style sheets from the referencing document
 // and loads nothing but data: URLs, which also keeps a document from
 // showing itself.
-func (c *conv) svgImage(u string, data []byte) *loaded {
+func (c *conv) svgImage(im *loaded, k svgView) *loaded {
 	n := c.opts.nest
 	if n == nil {
 		n = &nesting{budget: c.budget, img: c.img, chars: c.textChars, tc: c.textCache()}
@@ -296,18 +354,73 @@ func (c *conv) svgImage(u string, data []byte) *loaded {
 	if n.depth >= maxImageDepth {
 		return nil
 	}
+	w, h := k.w, k.h
+	if !(w > 0) || !(h > 0) {
+		w, h = 100, 100
+	}
 	sub := &Options{
-		BaseURL:   u,
+		BaseURL:   k.u,
 		Languages: c.opts.Languages,
 		Fonts:     c.opts.Fonts,
-		nest:      &nesting{budget: n.budget, img: n.img, chars: n.chars, tc: n.tc, depth: n.depth + 1},
+		nest:      &nesting{budget: n.budget, img: n.img, chars: n.chars, tc: n.tc, depth: n.depth + 1, w: w, h: h},
 	}
-	if strings.HasPrefix(strings.ToLower(u), "data:") {
+	if strings.HasPrefix(strings.ToLower(k.u), "data:") {
 		sub.BaseURL = ""
 	}
-	doc, err := ParseString(string(data), sub)
+	root, err := parseXML(bytes.NewReader(im.data))
 	if err != nil {
 		return nil
 	}
-	return &loaded{svg: doc, cost: treeCost(doc.Root)}
+	if k.view != "" {
+		setView(root, k.view)
+	}
+	doc, err := Build(root, sub)
+	if err != nil {
+		return nil
+	}
+	return &loaded{svg: doc, cost: treeCost(doc.Root), free: im.free}
+}
+
+// setView shows the part of a document that the fragment of its address
+// names: a <view> element, or svgView(viewBox(...)).
+func setView(root *Element, view string) {
+	view = string(url.PercentDecode(view))
+	set := func(name, value string) {
+		for i, a := range root.Attr {
+			if a.Name.Space == "" && a.Name.Local == name {
+				root.Attr = slices.Delete(root.Attr, i, i+1)
+				break
+			}
+		}
+		root.Attr = append(root.Attr, xml.Attr{Name: xml.Name{Local: name}, Value: value})
+	}
+	attrs := []string{"viewBox", "preserveAspectRatio"}
+	if list, ok := strings.CutPrefix(view, "svgView("); ok {
+		for _, part := range strings.Split(strings.TrimSuffix(list, ")"), ";") {
+			name, value, _ := strings.Cut(strings.TrimSpace(part), "(")
+			if slices.Contains(attrs, name) {
+				set(name, strings.TrimSuffix(value, ")"))
+			}
+		}
+		return
+	}
+	var find func(e *Element) *Element
+	find = func(e *Element) *Element {
+		if e.ID() == view {
+			return e
+		}
+		for _, ch := range e.Children {
+			if f := find(ch); f != nil {
+				return f
+			}
+		}
+		return nil
+	}
+	if v := find(root); v.is("view") {
+		for _, name := range attrs {
+			if value, ok := v.attr(name); ok {
+				set(name, value)
+			}
+		}
+	}
 }

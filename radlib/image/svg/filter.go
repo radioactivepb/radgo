@@ -137,12 +137,13 @@ func (c *conv) filterFunction(v css.Value, s *cascade.Style) (func(box gfx.Rect)
 	}
 	// one makes a filter of one op whose result stays inside grow(box).
 	one := func(op fg.Op, grow func(box gfx.Rect) gfx.Rect) func(gfx.Rect) *Filter {
+		if grow == nil {
+			grow = func(box gfx.Rect) gfx.Rect { return box }
+		}
 		return func(box gfx.Rect) *Filter {
-			r := box
-			if grow != nil {
-				r = grow(box)
-			}
-			return &Filter{Rect: r, Graph: &fg.Graph{Region: r, Nodes: []fg.Node{{Op: op, In: fg.Input{Kind: fg.SourceGraphic}}}}}
+			f := &Filter{grow: grow, Graph: &fg.Graph{Nodes: []fg.Node{{Op: op, In: fg.Input{Kind: fg.SourceGraphic}}}}}
+			f.moveTo(box)
+			return f
 		}
 	}
 	linear := func(slope, intercept float64) fg.Transfer {
@@ -618,7 +619,7 @@ func (pc *primConv) node(e *Element) (fg.Node, bool) {
 		n.Op = fg.Merge{Inputs: ins}
 	case "feBlend":
 		mode := gfx.SrcOver
-		if m, ok := blendModes[attrOr(e, "mode", "normal")]; ok {
+		if m, ok := blendModes[attrOr(e, "mode", "normal")]; ok && m != gfx.Plus {
 			mode = m
 		}
 		n.Op = fg.Blend{Mode: mode}
@@ -859,7 +860,7 @@ func (pc *primConv) image(e *Element, sub gfx.Rect) fg.Op {
 			return fg.Flood{}
 		}
 		root := &Group{Transform: gfx.Translate(box.X, box.Y), Opacity: 1}
-		c.element(ref, c.docStyle(ref.parent), root)
+		c.withoutContext(func() { c.element(ref, c.docStyle(ref.parent), root) })
 		if len(root.Children) == 0 {
 			return fg.Flood{}
 		}
@@ -869,7 +870,7 @@ func (pc *primConv) image(e *Element, sub gfx.Rect) fg.Op {
 		pc.images[pc.index] = root
 		return fg.Image{Draw: func(cv gfx.Canvas) { RenderNode(cv, root) }}
 	}
-	src := c.loadImage(href)
+	src := c.loadImage(href, box.W, box.H)
 	if src == nil {
 		return fg.Flood{}
 	}

@@ -23,7 +23,13 @@ for y := range 24 {
 }
 ```
 
-A Screen is not safe for concurrent use: feed it and read it from one goroutine, or under one lock. Callbacks (OnReply, the clipboard handler, PointerShapeKnown) run inside Write.
+A Screen is not safe for concurrent use: feed it and read it from one goroutine, or under one lock. Callbacks (OnReply, the clipboard handler, PointerShapeKnown) run inside Write or [Screen.Resume](<#Screen.Resume>); only OnResume comes from another goroutine.
+
+Decoding a large image takes long: a PNG of 4K a third of a second. With [Options.OnResume] Write does not wait for it. The screen then keeps the output that comes after the image until the front end calls [Screen.Resume](<#Screen.Resume>):
+
+```
+OnResume: func() { ui.Post(func() { s.Resume(); redraw() }) },
+```
 
 Grapheme clusters and character widths come from unicode/segment and unicode/width, and sixel decoding from image/sixel.
 
@@ -43,6 +49,8 @@ Everything Write receives is untrusted: a program on another machine (over ssh) 
 - An OSC string over 8 MiB, and a DCS or APC string over about 85 MiB (64 MiB of image data in base64), is dropped whole. Only a kitty command for a larger image as plain pixels (f=24, f=32), within Options.MaxImageBytes, may have as much as those pixels take. An image sent in chunks can hold what came before, up to the same limit, and one more string. Of a kitty command's control data at most 64 KiB is read; one with more is ignored. The parser lets go of a big string's buffer once the string ends or is too long. An OSC with an iTerm2 image may have 85 MiB too, and an iTerm2 image sent in parts 64 MiB once decoded from base64.
 - Images: at most [DefaultMaxImageBytes](<#DefaultMaxImageBytes>) (64 MiB) of decoded pixels a screen ([Options.MaxImageBytes]), 4096 images, 4096 placements and 4096 virtual placements, 1000 frames an image, and 1000 cells either way for one placement. The oldest images and placements are dropped first. One image may take at most that whole budget as RGBA (4 bytes a pixel); its size is checked before it is decoded and a larger one is refused (kitty: EFBIG; sixel: drawing past the limit is dropped; iTerm2: not shown), so decoding one allocates at most a few times that. A zlib stream that inflates past 64 MiB (Options.MaxImageBytes if that is less), or the size of the pixels asked for if that is more, is refused too. Sixel drawing is bounded in work (pixels painted over and over stop being drawn).
 - Work on images: decoding, reading files, copying frames and scrolling rows for a tall image is counted as bytes of pixels, a PNG two to four times, a JPEG, GIF or TIFF about the same and a sixel twice. A JPEG counts for each of its scans, and may have 4, or 30 if it is progressive. After an allowance of 256 MiB (four times Options.MaxImageBytes if that is more), each byte written pays for 256 bytes and each second for 256 MiB. Past that a kitty command gets EBUSY and a sixel or iTerm2 image is not drawn. Data in shared memory or a temporary file that is removed after reading counts as written.
+- A file is waited for for a second, as it can be on a network mount whose server is gone. While two such files are still without an answer others are refused.
+- With [Options.OnResume], one image is decoded at a time, and at most 8 MiB of output, and one Write, are kept meanwhile. Past that Write waits for the image.
 - Titles, notifications, user variables, colour, title and pointer stacks, prompt marks and command events are each bounded; history is [Options.Scrollback] lines.
 
 Replies never echo a control character from the request, so a query cannot type a command into the shell. Images are read from files only when [Options.FileMedia] allows it, and then only regular files outside /proc, /sys and /dev.
@@ -142,6 +150,7 @@ func main() {
   - [func (s \*Screen) Base(r rune) rune](<#Screen.Base>)
   - [func (s \*Screen) CachedHistory() int](<#Screen.CachedHistory>)
   - [func (s \*Screen) CancelResize()](<#Screen.CancelResize>)
+  - [func (s \*Screen) CancelWait()](<#Screen.CancelWait>)
   - [func (s \*Screen) Cell(x, y int) Cell](<#Screen.Cell>)
   - [func (s \*Screen) CellText(c Cell) string](<#Screen.CellText>)
   - [func (s \*Screen) ClearDirty()](<#Screen.ClearDirty>)
@@ -178,6 +187,7 @@ func main() {
   - [func (s \*Screen) Resize(cols, rows int, track ...\*Pos)](<#Screen.Resize>)
   - [func (s \*Screen) ResizeAtRedraw(cols, rows int, track ...\*Pos)](<#Screen.ResizeAtRedraw>)
   - [func (s \*Screen) ResizePending() bool](<#Screen.ResizePending>)
+  - [func (s \*Screen) Resume()](<#Screen.Resume>)
   - [func (s \*Screen) SetCellPixels(w, h int)](<#Screen.SetCellPixels>)
   - [func (s \*Screen) SetClearKeeps(on bool)](<#Screen.SetClearKeeps>)
   - [func (s \*Screen) SetClipboardHandler(f func(ClipboardRequest))](<#Screen.SetClipboardHandler>)
@@ -210,6 +220,7 @@ func main() {
   - [func (s \*Screen) UserVars() map[string]string](<#Screen.UserVars>)
   - [func (s \*Screen) ViewLine(y, offset int) []Cell](<#Screen.ViewLine>)
   - [func (s \*Screen) ViewToPos(x, y, offset int) Pos](<#Screen.ViewToPos>)
+  - [func (s \*Screen) Waiting() bool](<#Screen.Waiting>)
   - [func (s \*Screen) WordAt(p Pos) (Pos, Pos)](<#Screen.WordAt>)
   - [func (s \*Screen) WorkingDir() (host, path string, ok bool)](<#Screen.WorkingDir>)
   - [func (s \*Screen) Write(p []byte) (int, error)](<#Screen.Write>)
@@ -688,6 +699,20 @@ type Options struct {
     // renders output.
     OnReply func(reply []byte)
 
+    // OnResume lets Write leave a picture that takes long to decode, a PNG
+    // of 4K for example, to another goroutine, so that the front end can take
+    // keys and draw meanwhile. Write then returns, and the screen keeps what
+    // is written to it until the front end calls Screen.Resume. OnResume is
+    // called on the other goroutine when it is time for that: have the
+    // goroutine that owns the Screen call Resume then. It can come before the
+    // Write that found the picture has returned, and once more after the
+    // Screen is no longer used. It must not call the Screen itself.
+    //
+    // Nil, the default, has Write decode every picture before it returns.
+    //
+    // Experimental: new in 0.7.
+    OnResume func()
+
     // Scrollback is how many lines of history the primary screen keeps.
     // Zero means none; SetScrollback changes it later.
     Scrollback int
@@ -984,6 +1009,17 @@ func (s *Screen) CancelResize()
 ```
 
 CancelResize forgets the size given to ResizeAtRedraw, if it has not been taken yet.
+
+<a name="Screen.CancelWait"></a>
+### func (\*Screen) CancelWait
+
+```go
+func (s *Screen) CancelWait()
+```
+
+CancelWait gives up the picture that the screen waits for, as if it had been refused, and goes on with the output that came after it. Other pictures in that output are refused too, so the screen does not wait afterwards. It is for a user who does not want to wait, as when they reset the terminal.
+
+Experimental: new in 0.7.
 
 <a name="Screen.Cell"></a>
 ### func (\*Screen) Cell
@@ -1315,6 +1351,17 @@ func (s *Screen) ResizePending() bool
 
 ResizePending reports whether a size given to ResizeAtRedraw has not been taken yet.
 
+<a name="Screen.Resume"></a>
+### func (\*Screen) Resume
+
+```go
+func (s *Screen) Resume()
+```
+
+Resume shows the picture the screen has waited for and goes on with the output that came after it. Call it after OnResume, on the goroutine that owns the Screen, and then look at all that is looked at after a Write: notifications, events, the bell and so on. The output can hold another picture that takes long: then the screen waits again (Waiting) and OnResume comes once more. Resume does nothing while the picture is not ready, and when the screen does not wait.
+
+Experimental: new in 0.7.
+
 <a name="Screen.SetCellPixels"></a>
 ### func (\*Screen) SetCellPixels
 
@@ -1605,6 +1652,17 @@ func (s *Screen) ViewToPos(x, y, offset int) Pos
 
 ViewToPos converts a screen cell under a scrolled view into a Pos.
 
+<a name="Screen.Waiting"></a>
+### func (\*Screen) Waiting
+
+```go
+func (s *Screen) Waiting() bool
+```
+
+Waiting reports whether the screen waits for a picture that is being decoded (Options.OnResume). It keeps what is written meanwhile, for Resume. A front end can as well leave the output in the pty, or in a buffer of its own: more than 8 MiB is not kept, and Write then waits for the picture.
+
+Experimental: new in 0.7.
+
 <a name="Screen.WordAt"></a>
 ### func (\*Screen) WordAt
 
@@ -1630,7 +1688,7 @@ WorkingDir is the directory the shell last reported with OSC 7, and the host it 
 func (s *Screen) Write(p []byte) (int, error)
 ```
 
-Write feeds program output into the terminal.
+Write feeds program output into the terminal. It takes all of p and never fails. With Options.OnResume it can return before all of it is shown: see Waiting.
 
 <a name="SizeAlign"></a>
 ## type SizeAlign

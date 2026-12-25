@@ -249,7 +249,7 @@ func validate(t *testing.T, label string, b []byte) {
 							fail("duplicate %s name %q", table, ps[j].val)
 						}
 						m[k] = true
-						if strings.ContainsAny(uEsc.ReplaceAllString(ps[j].val, "_"), "<>/\\\":;?*|=`") || ps[j].val == "" || strings.TrimSpace(ps[j].val) != ps[j].val || len(ps[j].val) > 255 {
+						if strings.ContainsAny(uEsc.ReplaceAllString(ps[j].val, "_"), "<>/\\\":;?*|,=`") || ps[j].val == "" || strings.TrimSpace(ps[j].val) != ps[j].val || len(ps[j].val) > 255 {
 							fail("illegal %s name %q", table, ps[j].val)
 						}
 						break

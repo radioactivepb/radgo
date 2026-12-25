@@ -177,8 +177,13 @@ func (f *TextField) pickSuggest(i int) {
 	}
 	it := s.items[i]
 	f.closeSuggest()
-	if f.OnSuggestion != nil && (!f.OnSuggestion(it) || f.ed.readOnly) {
-		return
+	if f.OnSuggestion != nil {
+		if !f.OnSuggestion(it) || f.ed.readOnly {
+			return
+		}
+		// A list OnSuggestion opened holds ranges of the text as it
+		// was before the insertion.
+		f.closeSuggest()
 	}
 	ins := it.Insert
 	if ins == "" {

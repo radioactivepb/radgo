@@ -38,3 +38,19 @@ func TestFlexBorder(t *testing.T) {
 	check("the theme's width", 0, red)
 	check("the theme's width", th.BorderWidth+1, green)
 }
+
+// A border thicker than its container stays inside it.
+func TestFlexBorderSqueezed(t *testing.T) {
+	red := gfx.RGB(200, 0, 0)
+	line := Row()
+	line.BorderColor, line.BorderWidth = red, 10
+	r, h := newTestRoot(t, 100, 80, Column(box(10, 20), WithSize(line, 50, 2), box(10, 20)))
+	th := r.theme
+	fb := frameOf(r, h)
+	o := line.WindowRect()
+	for _, y := range []float64{o.Y - 3, o.Y + o.H + 3} {
+		if c := pixelAt(fb, o.X+20, y); colorDist(c, th.Window) > 6 {
+			t.Errorf("pixel at %v, outside %v, is %v, want the window's %v", y, o, c, th.Window)
+		}
+	}
+}

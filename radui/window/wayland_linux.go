@@ -388,6 +388,9 @@ type wlWindow struct {
 	// made it, or the popup since it was opened. xdg-shell treats an unmapped parent as none, so an owner
 	// sends set_parent again to its owned windows when it maps.
 	mapped bool
+	// geomWaits means the window geometry was sent and the frame of that
+	// size has not been committed (commitState).
+	geomWaits bool
 
 	// Popups.
 	popup          *wayland.Popup
@@ -544,8 +547,7 @@ func (ww *wlWindow) applyConfigure() {
 	w.setState(WindowState{Maximized: ww.maximized, Fullscreen: ww.fullscreen, Tiled: ww.tiled})
 	ww.sendMinSize()
 	ww.sendMaxSize()
-	m := ww.marginW()
-	ww.xsurf.SetWindowGeometry(int32(m), int32(m), int32(w.width), int32(w.height+ww.titleH()))
+	ww.sendGeometry(w.width, w.height)
 }
 
 func (ww *wlWindow) sendMinSize() {
@@ -576,8 +578,7 @@ func (ww *wlWindow) updateScale() {
 		w.scale = s
 		if nw, nh := ww.fitScale(w.width, w.height, s); ww.top != nil && (nw < w.width || nh < w.height) { // only shrinks
 			w.width, w.height = nw, nh
-			m := ww.marginW()
-			ww.xsurf.SetWindowGeometry(int32(m), int32(m), int32(nw), int32(nh+ww.titleH()))
+			ww.sendGeometry(nw, nh)
 		}
 		ww.b.app.push(ScaleEvent{w, s})
 		fw, fh := w.FramebufferSize()
@@ -736,6 +737,27 @@ func (ww *wlWindow) present(damage []gfx.Rect) error {
 	return ww.commitFrame(damage, image.Rect(v[0], v[1], v[0]+v[2], v[1]+v[3]), sb.w, sb.h)
 }
 
+// sendGeometry sends the window geometry for a content of w by h. It is
+// applied with the next commit, which must bring the frame of that size
+// (commitState).
+func (ww *wlWindow) sendGeometry(w, h int) error {
+	ww.geomWaits = true
+	m := ww.marginW()
+	return ww.xsurf.SetWindowGeometry(int32(m), int32(m), int32(w), int32(h+ww.titleH()))
+}
+
+// commitState commits state that needs no new frame, such as an icon. A
+// commit applies everything sent before it. So while the window has had
+// no frame, or its geometry waits for one, this leaves the state to that
+// frame's commit: Mutter drops a geometry that comes before the first
+// buffer, and then opens the window larger by the shadow's margins.
+func (ww *wlWindow) commitState() error {
+	if !ww.mapped || ww.geomWaits {
+		return nil
+	}
+	return ww.surface.Commit()
+}
+
 // commitFrame shows the buffer that was attached, of bw x bh pixels with
 // the content at at. damage is as for present.
 func (ww *wlWindow) commitFrame(damage []gfx.Rect, at image.Rectangle, bw, bh int) error {
@@ -782,6 +804,7 @@ func (ww *wlWindow) commitFrame(damage []gfx.Rect, at image.Rectangle, bw, bh in
 	if err := s.Commit(); err != nil {
 		return err
 	}
+	ww.geomWaits = false
 	if !ww.mapped {
 		ww.mapped = true
 		if ww.top != nil {

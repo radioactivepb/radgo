@@ -82,13 +82,15 @@ func (b *builder) writeSheets() {
 }
 
 // tabEntries are the entries of the layout dictionary, sorted by name as
-// AutoCAD sorts them.
+// AutoCAD sorts them: by the characters in lower case, which puts "Plan_2"
+// before "PlanB" (PROVENANCE.md).
 func (b *builder) tabEntries() []dictEntry {
 	es := []dictEntry{{"Model", b.h.layoutModel}}
 	for _, s := range b.sheets {
 		es = append(es, dictEntry{string(s.name), s.layout})
 	}
-	slices.SortFunc(es, func(x, y dictEntry) int { return cmp.Compare(strings.ToUpper(x.name), strings.ToUpper(y.name)) })
+	sortKey := func(name string) string { return strings.ToLower(decodeString(name)) }
+	slices.SortFunc(es, func(x, y dictEntry) int { return cmp.Compare(sortKey(x.name), sortKey(y.name)) })
 	return es
 }
 

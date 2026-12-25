@@ -266,7 +266,7 @@ func (e *RichEditor) key(ev *KeyEvent, esc bool) bool {
 		return false
 	case enter && plain == window.ModPrimary && !shift && e.OnSubmit != nil:
 		e.OnSubmit()
-	case enter && plain == ModCommand && e.tickCaret():
+	case enter && plain == window.ModPrimary && e.tickCaret():
 	case enter && m == 0:
 		f := e.ParagraphFormat()
 		if e.OnSubmit != nil && f.Kind != BlockItem && f.Kind != BlockCode && !f.Source {

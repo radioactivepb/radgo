@@ -7,9 +7,12 @@
 // filepath.IsLocal and files are created through an os.Root, so ".."
 // components, absolute paths and symlinks that point outside are refused.
 // Symlinks are skipped unless Options.Symlinks is set, and then only ones
-// that stay inside are created. Limits on total size and file count stop
-// decompression bombs; they are on by default (DefaultMaxBytes,
-// DefaultMaxFiles), and only a negative Options value turns one off.
+// that stay inside are created. On Windows a symlink whose path or target
+// has a name that Windows does not keep as written (one that ends in a
+// dot or a space, for example) is refused too. Limits on total size and
+// file count stop decompression bombs; they are on by default
+// (DefaultMaxBytes, DefaultMaxFiles), and only a negative Options value
+// turns one off. A path of more than 255 names fails with ErrTooMany.
 //
 // # Quick start
 //
@@ -38,6 +41,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -46,6 +50,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/compress/lz4"
 	"git.radon.win/radon/radgo/radlib/compress/xz"
 	"git.radon.win/radon/radgo/radlib/compress/zstd"
+	"git.radon.win/radon/radgo/radlib/internal/winname"
 )
 
 // Default limits, used when Options.MaxBytes or Options.MaxFiles is zero
@@ -70,10 +75,11 @@ type Options struct {
 	// many. Archive entries count, including directories, links and
 	// entries OnEntry skips; 7z anti-items, a single compressed file and
 	// directories created implicitly for an entry's deep path do not
-	// (one entry can create many). Zero means DefaultMaxFiles; a
-	// negative value means no limit. For 7z it also bounds the entries
-	// the archive's header may declare (anti-items included), checked
-	// before any entry is read.
+	// (one entry can create many): those have a count of their own, which
+	// stops with ErrTooMany after MaxFiles or DefaultMaxFiles, whichever
+	// is larger. Zero means DefaultMaxFiles; a negative value means no
+	// limit. For 7z it also bounds the entries the archive's header may
+	// declare (anti-items included), checked before any entry is read.
 	MaxFiles  int
 	Overwrite bool // replace existing files instead of failing
 	Symlinks  bool // create symlinks that stay inside the destination
@@ -87,7 +93,12 @@ type Options struct {
 var (
 	defaultMaxBytes = DefaultMaxBytes
 	defaultMaxFiles = DefaultMaxFiles
+	windowsNames    = runtime.GOOS == "windows"
 )
+
+// maxDepth is how many names an entry's path may have. os.Root opens a
+// path name by name, so the work for one entry grows with its depth.
+const maxDepth = 255
 
 // Errors.
 var (
@@ -282,10 +293,11 @@ func stream(dst string, r io.Reader, name string, opt *Options) error {
 // extractor writes entries under one os.Root and enforces the limits.
 type extractor struct {
 	root    *os.Root
-	dir     string
+	dst     string
 	opt     Options
 	written int64
 	count   int
+	implied int // directories made that have no entry of their own
 }
 
 func newExtractor(dst string, opt *Options) (*extractor, error) {
@@ -296,7 +308,7 @@ func newExtractor(dst string, opt *Options) (*extractor, error) {
 	if err != nil {
 		return nil, err
 	}
-	x := &extractor{root: root, dir: dst}
+	x := &extractor{root: root, dst: dst}
 	if opt != nil {
 		x.opt = *opt
 	}
@@ -321,7 +333,19 @@ func clean(name string) (string, error) {
 	if !filepath.IsLocal(filepath.FromSlash(c)) {
 		return "", fmt.Errorf("%w: %q", ErrUnsafePath, name)
 	}
+	if n := strings.Count(c, "/") + 1; n > maxDepth {
+		return "", fmt.Errorf("%w: a path of %d names, the limit is %d", ErrTooMany, n, maxDepth)
+	}
 	return c, nil
+}
+
+// sameByPath reports whether the slash path name, joined to the
+// destination, names the same file to the os functions that take a path
+// as it does to the os.Root. Windows drops a dot or space at the end of a
+// name, but not in a path that starts with \\?\, while os.Root always
+// drops it: with such a destination the two can mean different files.
+func sameByPath(name string) bool {
+	return !windowsNames || name == "." || winname.Path(name) == nil
 }
 
 func (x *extractor) admit(name string, mode fs.FileMode) (string, bool, error) {
@@ -339,32 +363,78 @@ func (x *extractor) admit(name string, mode fs.FileMode) (string, bool, error) {
 	return c, true, nil
 }
 
+// mkdirAll makes the directory name and its parents, none of which has an
+// entry of its own. It starts from the deepest one, so that parents that
+// exist already are not looked at one by one.
 func (x *extractor) mkdirAll(name string) error {
 	if name == "." || name == "" {
 		return nil
 	}
-	cur := ""
-	for _, part := range strings.Split(name, "/") {
-		if cur == "" {
-			cur = part
-		} else {
-			cur += "/" + part
-		}
-		err := x.root.Mkdir(cur, 0o755)
-		if err != nil && !errors.Is(err, fs.ErrExist) {
-			return err
+	var missing []string
+	for cur := name; cur != "."; cur = path.Dir(cur) {
+		made, err := x.mkdir(cur)
+		if errors.Is(err, fs.ErrNotExist) {
+			missing = append(missing, cur)
+			continue
 		}
 		if err != nil {
-			st, serr := x.root.Lstat(cur)
-			if serr != nil {
-				return serr
-			}
-			if !st.IsDir() && st.Mode()&fs.ModeSymlink == 0 {
-				return fmt.Errorf("extract: %s exists and is not a directory", cur)
-			}
+			return err
+		}
+		if err := x.imply(made); err != nil {
+			return err
+		}
+		break
+	}
+	for i := len(missing) - 1; i >= 0; i-- {
+		made, err := x.mkdir(missing[i])
+		if err != nil {
+			return err
+		}
+		if err := x.imply(made); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// imply counts a directory that mkdirAll made.
+func (x *extractor) imply(made bool) error {
+	if made {
+		x.implied++
+	}
+	if x.opt.MaxFiles > 0 && x.implied > max(x.opt.MaxFiles, defaultMaxFiles) {
+		return ErrTooMany
+	}
+	return nil
+}
+
+// mkdir makes one directory in a parent that exists, and reports whether
+// it did. A directory or a symlink that is there already is fine.
+func (x *extractor) mkdir(name string) (bool, error) {
+	err := x.root.Mkdir(name, 0o755)
+	if err == nil || !errors.Is(err, fs.ErrExist) {
+		return err == nil, err
+	}
+	st, err := x.root.Lstat(name)
+	if err != nil {
+		return false, err
+	}
+	if !st.IsDir() && st.Mode()&fs.ModeSymlink == 0 {
+		return false, fmt.Errorf("extract: %s exists and is not a directory", name)
+	}
+	return false, nil
+}
+
+// dir makes the directory of a directory entry.
+func (x *extractor) dir(name string) error {
+	if name == "." {
+		return nil
+	}
+	if err := x.mkdirAll(path.Dir(name)); err != nil {
+		return err
+	}
+	_, err := x.mkdir(name)
+	return err
 }
 
 type limitWriter struct {
@@ -405,8 +475,8 @@ func (x *extractor) file(name string, mode fs.FileMode, mtime time.Time, r io.Re
 	if err != nil {
 		return fmt.Errorf("extract: %s: %w", name, err)
 	}
-	if !mtime.IsZero() {
-		os.Chtimes(filepath.Join(x.dir, filepath.FromSlash(name)), mtime, mtime)
+	if !mtime.IsZero() && sameByPath(name) {
+		os.Chtimes(filepath.Join(x.dst, filepath.FromSlash(name)), mtime, mtime)
 	}
 	return nil
 }
@@ -434,30 +504,51 @@ func (x *extractor) symlink(name, target string) error {
 			down = true
 		}
 	}
+	if !sameByPath(name) || !sameByPath(path.Join(path.Dir(name), t)) {
+		return fmt.Errorf("%w: symlink %s -> %s: Windows changes the name", ErrUnsafePath, name, target)
+	}
 	if err := x.mkdirAll(path.Dir(name)); err != nil {
 		return err
 	}
 	// No parent may itself be a symlink: the lexical check above assumes
 	// the link lives where its name says.
-	cur := ""
-	for _, part := range strings.Split(path.Dir(name), "/") {
-		if part == "." {
-			break
-		}
-		if cur == "" {
-			cur = part
-		} else {
-			cur += "/" + part
-		}
-		if st, err := x.root.Lstat(cur); err != nil || st.Mode()&fs.ModeSymlink != 0 {
-			return fmt.Errorf("%w: symlink %s under another symlink", ErrUnsafePath, name)
-		}
+	if !x.realDir(path.Dir(name)) {
+		return fmt.Errorf("%w: symlink %s under another symlink", ErrUnsafePath, name)
 	}
-	p := filepath.Join(x.dir, filepath.FromSlash(name))
+	p := filepath.Join(x.dst, filepath.FromSlash(name))
 	if x.opt.Overwrite {
 		x.root.Remove(name)
 	}
 	return os.Symlink(filepath.FromSlash(t), p)
+}
+
+// realDir reports whether name is a directory that no symlink leads to.
+// It opens one directory in the other, so that the work grows with the
+// depth and not with its square.
+func (x *extractor) realDir(name string) bool {
+	if name == "." {
+		return true
+	}
+	r := x.root
+	defer func() {
+		if r != x.root {
+			r.Close()
+		}
+	}()
+	for part := range strings.SplitSeq(name, "/") {
+		if st, err := r.Lstat(part); err != nil || !st.IsDir() {
+			return false
+		}
+		sub, err := r.OpenRoot(part)
+		if err != nil {
+			return false
+		}
+		if r != x.root {
+			r.Close()
+		}
+		r = sub
+	}
+	return true
 }
 
 func extractTar(dst string, tr *tar.Reader, opt *Options) error {
@@ -484,7 +575,7 @@ func extractTar(dst string, tr *tar.Reader, opt *Options) error {
 		}
 		switch h.Typeflag {
 		case tar.TypeDir:
-			err = x.mkdirAll(name)
+			err = x.dir(name)
 		case tar.TypeReg, tar.TypeRegA, tar.TypeGNUSparse:
 			err = x.file(name, mode, h.ModTime, tr)
 		case tar.TypeSymlink:
@@ -534,7 +625,7 @@ func extractZip(dst string, z *zip.Reader, opt *Options) error {
 			continue
 		}
 		if strings.HasSuffix(f.Name, "/") || mode.IsDir() {
-			if err := x.mkdirAll(name); err != nil {
+			if err := x.dir(name); err != nil {
 				return err
 			}
 			continue
@@ -582,7 +673,7 @@ func extract7z(dst string, z *sevenzip.Reader, opt *Options) error {
 			continue
 		}
 		if f.IsDir {
-			if err := x.mkdirAll(name); err != nil {
+			if err := x.dir(name); err != nil {
 				return err
 			}
 			continue

@@ -41,6 +41,16 @@ func checkSize(w, h, maxPx int) error {
 // regular file of at most maxFile bytes, in PNG, with at most
 // maxPx pixels (checked from the header, before decoding).
 func decodeFile(ctx context.Context, path string, maxPx int) (*image.RGBA, error) {
+	data, err := readImage(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	return decodeBytes(data, maxPx)
+}
+
+// readImage returns the bytes of the regular file at path, of at most
+// maxFile bytes.
+func readImage(ctx context.Context, path string) ([]byte, error) {
 	// Refuse a device or FIFO before opening it: opening some devices
 	// has effects. This is best effort: a file swapped for another
 	// between the two calls is opened, then refused by the check below.
@@ -77,14 +87,16 @@ func decodeFile(ctx context.Context, path string, maxPx int) (*image.RGBA, error
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return decodeBytes(data, maxPx)
+	return data, nil
 }
 
-func decodeBytes(data []byte, maxPx int) (*image.RGBA, error) {
+// checkFile reads a PNG's header and refuses one with too many pixels
+// for maxPx, before anything is decoded.
+func checkFile(data []byte, maxPx int) (image.Config, error) {
 	// png directly, so no other registered decoder reads the file.
 	cfg, err := png.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("screenshot: image file: %w", err)
+		return cfg, fmt.Errorf("screenshot: image file: %w", err)
 	}
 	// Decoding and converting to RGBA may take at most as much memory
 	// as two RGBA images of maxPx pixels (8 bytes a pixel). Most files
@@ -98,7 +110,12 @@ func decodeBytes(data []byte, maxPx int) (*image.RGBA, error) {
 	} else {
 		maxPx /= 2
 	}
-	if err := checkSize(cfg.Width, cfg.Height, maxPx); err != nil {
+	return cfg, checkSize(cfg.Width, cfg.Height, maxPx)
+}
+
+func decodeBytes(data []byte, maxPx int) (*image.RGBA, error) {
+	cfg, err := checkFile(data, maxPx)
+	if err != nil {
 		return nil, err
 	}
 	src, err := png.Decode(bytes.NewReader(data))

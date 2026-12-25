@@ -18,9 +18,14 @@ var (
 	// ErrUnknownIndex reports a Query or GetBy that names an index the
 	// schema does not declare.
 	ErrUnknownIndex = errors.New("table: unknown index")
-	// ErrNewerSchema reports a collection last written by a schema with
-	// more migrations than this one: a newer version of the program.
+	// ErrNewerSchema reports a collection last written by a newer version of
+	// the program: by a schema with more migrations than this one, by one
+	// with a unique index that this one does not declare as such, or by a
+	// later version of this package that lays it out differently.
 	ErrNewerSchema = errors.New("table: collection was written by a newer schema")
+	// ErrAfter reports a Query.After that is not from a page of the same
+	// index as it is now.
+	ErrAfter = errors.New("table: page is no longer valid")
 	// ErrInconsistent is wrapped by the errors of Check and of reads that
 	// find an index entry without its record.
 	ErrInconsistent = errors.New("table: index and records disagree")
@@ -50,6 +55,8 @@ type Index[T any] struct {
 	// Name identifies the index in queries and in the file: 1 to 128
 	// bytes. To change what an index holds, give it a new name: the old
 	// index is dropped and the new one built when the collection opens.
+	// A unique index is dropped, or made one that is not unique, only
+	// together with a new migration (see New).
 	Name string
 	// Unique makes Put fail with a *DuplicateError when another record
 	// already has the value.
@@ -112,6 +119,7 @@ const (
 	recPrefix = 'r' // 'r' + primary key -> encoded record
 	idxPrefix = 'i' // 'i' + uvarint(id) + Tuple(value) [+ primary key]
 	metaVer   = "mv"
+	metaFmt   = "mf" // the layout's version; not written while it is the first
 	metaNext  = "mn"
 	metaIdx   = "mx" // + name -> uvarint(id) + flags
 )
@@ -123,9 +131,16 @@ const maxIndexName = 128
 // indexes from the stored records, rebuilds any whose Unique flag changed
 // and drops those the schema no longer declares; if a unique index cannot
 // be built because two records share a value, nothing changes and New
-// returns a *DuplicateError. On a read-only DB the collection must already
-// be up to date. Do not call it inside a write transaction of db: it waits
-// for that one for ever.
+// returns a *DuplicateError.
+//
+// A unique index that the schema does not declare as unique is not dropped,
+// since an older version of the program would then let in records that the
+// newer one's index refuses: New returns ErrNewerSchema. To give up a unique
+// index, append a Migration, which may return every record as it is: all
+// indexes are built anew after one, and older versions stay out.
+//
+// On a read-only DB the collection must already be up to date. Do not call
+// New inside a write transaction of db: it waits for that one for ever.
 func New[T any](db *kv.DB, s Schema[T]) (*Collection[T], error) {
 	c, err := newCollection(s, db.Stats().PageSize/8)
 	if err != nil {

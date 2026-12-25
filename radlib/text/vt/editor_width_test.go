@@ -55,6 +55,7 @@ func TestLineEditorWidth(t *testing.T) {
 		{"output", legacy + markA + end + flag, appleZsh, 2, []uint8{1, 1}},
 		{"next prompt", legacy + markA + end + "\x1b]133;D\a" + markA + flag, appleZsh, 4, []uint8{2, 2}},
 		{"other screen", legacy + markA + "\x1b[?1049h" + flag, appleZsh, 2, []uint8{1, 1}},
+		{"a common letter", legacy + markA + "\u00e9\u6f22", func(r rune) int { return 3 - uw.Rune(r) }, 3, []uint8{2, 1}},
 		{"after a reset", legacy + markA + "\x1bc" + legacy + flag, appleZsh, 2, []uint8{1, 1}},
 	} {
 		s := NewScreen(20, 4, &Options{LineEditorWidth: c.fn})

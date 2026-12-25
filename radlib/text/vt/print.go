@@ -47,7 +47,7 @@ func aloneWidth(r rune) int {
 // a row that has room for it, with no mode on that changes how it goes in.
 // It returns false, with nothing done, for any other.
 func (s *Screen) printAlone(r rune) bool {
-	if s.gb != segment.GraphemePlain || s.insert || s.cur.wrapNext || s.cur.ss != 0 || s.sized.any {
+	if s.gb != segment.GraphemePlain || s.insert || s.cur.wrapNext || s.cur.ss != 0 || s.sized.any || s.editorWidth != nil && s.atEditor {
 		return false
 	}
 	w := aloneWidth(r)

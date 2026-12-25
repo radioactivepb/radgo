@@ -154,12 +154,16 @@ const maxGap = 1 << 20
 // with NewReader or NewTrackReader; the zero value is not usable. Use it
 // from one goroutine at a time.
 type Reader struct {
-	dm      media.Demuxer
-	id      int   // of the track
-	scale   int64 // its Timescale
-	exact   bool  // the times are in samples
-	blind   bool  // the times are of no use, see sameModes
-	group   []int // the tracks that belong to the same part of a chained file
+	dm    media.Demuxer
+	id    int   // of the track
+	scale int64 // its Timescale
+	exact bool  // the times are in samples
+	blind bool  // the times are of no use, see sameModes
+	// group has the tracks that belong to the parts of a chained file that were
+	// opened: the first grouped ones of the container, the last one lastID.
+	group   map[int]bool
+	grouped int
+	lastID  int
 	chained bool
 	// headless is what Headless of media/ogg said last: the streams of a
 	// chained file that it left out.

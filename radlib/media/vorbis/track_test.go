@@ -429,6 +429,30 @@ func TestChainedHeaders(t *testing.T) {
 	}
 }
 
+// TestManyStreams: a stream of a chained file cost a look at every one
+// before it, which took 18 s here.
+func TestManyStreams(t *testing.T) {
+	setups := make([]func(*synth) []byte, 40000)
+	for i := range setups {
+		setups[i] = largeSetup(4, 0)
+	}
+	file := chain(t, 2, setups...)
+	start := time.Now()
+	r, err := NewReader(bytes.NewReader(file), &Options{Chained: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	samples, buf := 0, make([]float32, 8192)
+	for err == nil {
+		var n int
+		n, err = r.ReadFloat32(buf)
+		samples += n
+	}
+	if d := time.Since(start); err != io.EOF || samples != len(setups)*128 || d > 12*time.Second {
+		t.Errorf("%d samples, %v after %v", samples, err, d)
+	}
+}
+
 // TestCodecDelay hides samples at the start.
 func TestCodecDelay(t *testing.T) {
 	track, ps := newSynth(5100, 2).stream(t, 40)

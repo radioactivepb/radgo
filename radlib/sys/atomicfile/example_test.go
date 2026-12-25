@@ -1,11 +1,15 @@
 package atomicfile_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 )
@@ -67,4 +71,32 @@ func ExampleOptions_backup() {
 	old, _ := os.ReadFile(path + "~")
 	fmt.Print(string(old))
 	// Output: buy milk
+}
+
+// Move a finished file to a free name, never over one that is there.
+func ExampleRenameNoReplace() {
+	dir, _ := os.MkdirTemp("", "atomicfile-example")
+	defer os.RemoveAll(dir)
+	os.WriteFile(filepath.Join(dir, "report.pdf"), []byte("old report"), 0o644)
+	download := filepath.Join(dir, "download.part")
+	os.WriteFile(download, []byte("new report"), 0o644)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, name := range []string{"report.pdf", "report (2).pdf"} {
+		err := atomicfile.RenameNoReplace(ctx, download, filepath.Join(dir, name))
+		if errors.Is(err, fs.ErrExist) {
+			fmt.Println(name, "is taken")
+			continue
+		}
+		if err != nil {
+			// errors.ErrUnsupported: this file system cannot do it.
+			log.Fatal(err)
+		}
+		fmt.Println("saved as", name)
+		break
+	}
+	// Output:
+	// report.pdf is taken
+	// saved as report (2).pdf
 }

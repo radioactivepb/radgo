@@ -260,9 +260,11 @@ func (c *CodeEditor) dropInfoOf(in *codeInfo) {
 	}
 }
 
-// detachHook closes the infos while their Root is known, and stops the
-// rest timer: the editor left the tree.
+// detachHook closes the completion list, which cannot be drawn without
+// the editor's theme (#435), and the infos while their Root is known,
+// and stops the rest timer: the editor left the tree.
 func (c *CodeEditor) detachHook() {
+	c.CloseCompletions()
 	c.restStop()
 	c.resting = false
 	c.closeInfos(false)

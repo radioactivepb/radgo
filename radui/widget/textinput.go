@@ -1150,7 +1150,7 @@ func (a *TextArea) sync(reveal bool) {
 		a.s.content = Size{max(a.rect.W, l.Width+2*a.pad()+barWide), l.Height + 2*a.pad() + barWide}
 	}
 	a.s.clampNow()
-	if reveal {
+	if reveal && a.root != nil { // OnScroll may have removed it
 		cr := a.ed.caretRect()
 		x, w := 0.0, 1.0
 		if a.noWrap {

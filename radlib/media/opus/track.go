@@ -26,6 +26,7 @@ const (
 type track struct {
 	dm      media.Demuxer
 	exact   bool // the container has the time of each sample, and no pauses
+	late    bool // the container's duration counts from 0, not from the first packet
 	links   []link
 	cur     int  // in links
 	chained bool // go on with streams that begin behind the end
@@ -86,7 +87,9 @@ func (t *track) add(tr *media.Track, h *head) {
 		}
 		switch t.dm.(type) {
 		case *ogg.Reader, *oggin.Reader:
-			t.exact = true
+			t.exact, t.late = true, true
+		case *matroska.Reader:
+			t.late = true
 		}
 	} else {
 		last := t.link()
@@ -184,8 +187,14 @@ func (t *track) take(p *media.Packet) {
 	if !l.started {
 		l.zero, l.started = p.PTS, true
 		l.first, l.sum, l.settled = p.PTS, 0, t.exact
-		if t.cur == 0 && t.exact && t.length > 0 && l.zero > 0 {
-			t.length = max(t.length-l.zero, 0) // a recording of a broadcast
+		if t.cur == 0 && t.late && t.length > 0 {
+			// A recording of a broadcast begins later than 0, and a file
+			// that was cut before. If the end is not after the start, the
+			// duration is one from the start.
+			if n := t.length - l.samples(l.zero); n > 0 {
+				t.length = n
+			}
+			t.late = false // only once: a seek can come here again
 		}
 	}
 	if !l.settled {

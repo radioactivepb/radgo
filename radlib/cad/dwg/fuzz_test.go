@@ -2,6 +2,7 @@ package dwg
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"math"
@@ -154,18 +155,7 @@ func FuzzWrite(f *testing.F) {
 func fuzzWrite(t *testing.T, b []byte, v Version) {
 	d := fuzzDrawing(b)
 	var buf bytes.Buffer
-	write := func() error { return Write(&buf, d, &Options{Version: v}) }
-	if v >= r2007 { // which Write refuses
-		write = func() error {
-			if err := check(d); err != nil {
-				return err
-			}
-			b, err := buildNewer(d, v, false)
-			buf.Write(b)
-			return err
-		}
-	}
-	if err := write(); err != nil {
+	if err := Write(&buf, d, &Options{Version: v}); err != nil {
 		if !errors.Is(err, ErrInvalid) {
 			t.Fatalf("unexpected error %v", err)
 		}
@@ -189,6 +179,21 @@ func fuzzWrite(t *testing.T, b []byte, v Version) {
 		t.Fatalf("%d layouts, want %d", len(got.Layouts), len(d.Layouts))
 	}
 	want := fuzzDrawing(b)
+	for _, e := range want.Entities { // Write works out where aligned text starts
+		if e, ok := e.(*drawing.Text); ok {
+			ts, width := drawing.TextStyle{Name: "Standard", FontFile: "arial.ttf"}, e.WidthScale
+			for _, s := range want.TextStyles {
+				if equalFold(s.Name, cmp.Or(e.TextStyle, "Standard")) {
+					ts = s
+				}
+			}
+			if width == 0 {
+				width = 1
+			}
+			p := placeText(e, ts, width)
+			e.Insert, e.Height, e.WidthScale, e.Rotation = p.start, p.height, p.width, p.rotation
+		}
+	}
 	normalizeAs(want, v)
 	// got is in stored form already: normalizing it again would take a
 	// near-full-turn ARC (end just below start) for a circle.

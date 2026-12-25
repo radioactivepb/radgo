@@ -23,8 +23,9 @@ import (
 //   - Moving the pointer, scrolling and releases go through until there is
 //     something to hold; from then on all input is held. Resizing,
 //     drawing, timers and a drag from another program always go through.
-//   - Input is held for at most pasteHold. If the paste is not there by
-//     then it is given up, and the input goes on without it. With no
+//   - Input is held for at most pasteHold, counted anew when a paste came
+//     and the next is asked for. If the paste is not there by then it is
+//     given up, and the input goes on without it. With no
 //     input waiting, a paste may take as long as RequestClipboard gives it.
 //   - The paste goes where the caret of its widget is when it comes, which
 //     only the program can have moved meanwhile; an edit by the program
@@ -147,6 +148,7 @@ func (r *Root) applyPastes() {
 		p.answer = nil
 		var again []string
 		if p.isLate {
+			r.pasteCame = r.now()
 			r.asInput(func() {
 				r.hold()
 				defer r.release()
@@ -255,7 +257,7 @@ func (r *Root) playHeld() {
 		}
 		r.applyPastes()
 		if len(r.pastes) > 0 {
-			if len(r.held) == 0 || r.now().Sub(r.held[0].at) < pasteHold {
+			if len(r.held) == 0 || r.now().Before(r.heldUntil()) {
 				break
 			}
 			r.pastes[0].cancel()
@@ -315,12 +317,22 @@ func (r *Root) playInput(h heldInput) {
 	}
 }
 
+// heldUntil is when the input that waits goes on without the paste: pasteHold
+// after the oldest came, or after the last paste that was answered.
+func (r *Root) heldUntil() time.Time {
+	from := r.held[0].at
+	if r.pasteCame.After(from) {
+		from = r.pasteCame
+	}
+	return from.Add(pasteHold)
+}
+
 // wakeForHeld has the loop wake up, for Frame to look, when the oldest
 // held input has waited long enough.
 func (r *Root) wakeForHeld() {
 	var due time.Time
 	if len(r.held) > 0 {
-		due = r.held[0].at.Add(pasteHold)
+		due = r.heldUntil()
 	}
 	if due.Equal(r.heldDue) {
 		return

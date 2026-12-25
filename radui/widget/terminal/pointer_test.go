@@ -39,8 +39,10 @@ func TestPointerShape(t *testing.T) {
 	check(osc22(">wait"), window.CursorWait)
 	check(osc22("<"), window.CursorHelp)
 	check("\x1bc", window.CursorText)
-	// The screen keeps the shape over the alternate screen and back.
-	check(osc22("wait")+"\x1b[?1049h", window.CursorWait)
+	// The alternate screen has a shape of its own: what a full-screen
+	// program leaves behind does not stay over the shell.
+	check(osc22("wait")+"\x1b[?1049h", window.CursorText)
+	check(osc22("none"), window.CursorHidden)
 	check("\x1b[?1049l", window.CursorWait)
 
 	// The program's shape is also shown while it takes the mouse,

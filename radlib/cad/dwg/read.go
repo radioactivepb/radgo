@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/internal/expand"
 	"git.radon.win/radon/radgo/radlib/cad/internal/ocs"
 	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
 	"git.radon.win/radon/radgo/radlib/text/textenc"
@@ -111,8 +112,10 @@ type ReadOptions struct {
 	//
 	// Still left out are hatches bounded by edges instead of polylines, as in
 	// cad/dxf, and, unlike there, LWPOLYLINEs without points, hatch paths of
-	// fewer than two, rational splines, and splines that the file stores as fit
-	// points only. So are curve-fit POLYLINEs; cad/dxf reads no POLYLINE.
+	// fewer than two, and rational splines. A spline that the file stores as fit
+	// points only reads as the cubic through them, also where it may miss them
+	// by a tolerance. Left out too are curve-fit POLYLINEs; cad/dxf reads POLYLINEs with
+	// its Expand only.
 	//
 	// A damaged file is still ErrFormat, and what
 	// concerns the whole file still ErrUnsupported: its version,
@@ -121,11 +124,34 @@ type ReadOptions struct {
 	//
 	// Experimental: may change or be removed in a minor release.
 	SkipUnsupported bool
+	// Expand also reads what CAD programs keep in blocks and in entity types
+	// that cad/drawing doesn't model, as entities that it does model: see
+	// "Expanding" at [Read]. The result is that of cad/dxf's Read with its
+	// Expand, but for what is said there.
+	//
+	// Expand includes SkipUnsupported: what cannot be shown even so is left
+	// out and counted in Skipped, and setting both is the same as Expand
+	// alone. It is off by default because the drawing then no longer says
+	// what was a block or a dimension.
+	//
+	// Every copy of a block counts, with all in it, against MaxEntities and
+	// MaxVertices. MaxEntities also limits the blocks that are read, with their
+	// entities, and the work: a file whose copies hold more than four times as
+	// many things to look at is ErrTooLarge even if they give no entity. The
+	// cap on vertices that grows with the file limits what is read from it,
+	// not the copies.
+	//
+	// Experimental: may change or be removed in a minor release.
+	Expand bool
 	// Skipped, if not nil, is where Read puts how many entities
-	// SkipUnsupported left out, by the name of their type in DXF
+	// SkipUnsupported or Expand left out, by the name of their type in DXF
 	// ("INSERT", "MTEXT", "HATCH"; a type that the file does not name is
 	// "type" and its number): a new map, or nil if there were none.
-	// A POLYLINE counts once, without its vertices.
+	// A POLYLINE counts once, without its vertices. With Expand, entities in
+	// blocks count once for each copy of the block, invisible entities and
+	// attribute definitions in blocks do not count, DIMENSION stands for all
+	// kinds of dimension, and a file with more than 256 types has the rest
+	// under "other".
 	// Read sets it only when it returns a drawing, so set it to nil before
 	// Read uses the options again, and do not use options with Skipped in two
 	// calls at once. The names of types that other programs made come from
@@ -147,9 +173,8 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 
 // Read reads a DWG file of AutoCAD 2000 (AC1015), 2004 (AC1018), 2007
 // (AC1021), 2010 (AC1024), 2013 (AC1027) or 2018 (AC1032) into a drawing; the
-// file says which it is. It reads what [Write] stores, also in the versions that Write
-// does not make, so that files can be checked, for example against the
-// DXF of the same drawing: the model
+// file says which it is. It reads what [Write] stores, so that files can be
+// checked, for example against the DXF of the same drawing: the model
 // space LINE, CIRCLE, ARC, 2D POLYLINE (with its VERTEX and SEQEND
 // entities), LWPOLYLINE, ELLIPSE, SPLINE, TEXT and solid HATCH entities, the LAYER,
 // LTYPE and STYLE tables, the INSUNITS, EXTMIN and EXTMAX header
@@ -174,8 +199,9 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // in the last bits), and a TEXT width factor of 0, which Write stores
 // as 1, reads as 1. A polyline's constant width is kept in
 // Style.LineWidth. Up to R2004 bytes outside ASCII,
-// which Write never stores, are read as Windows-1252; from R2007 on the
-// strings of a file are Unicode. Escapes have four
+// which Write never stores, are read by the code page the file names, if
+// that is 1250, 1251 or 1252, and as Windows-1252 otherwise; from R2007 on
+// the strings of a file are Unicode. Escapes have four
 // hex digits, with characters beyond U+FFFF as surrogate pairs, as
 // cad/dxf and Write store them.
 //
@@ -222,7 +248,8 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // a non-default extrusion, a hatch with a gradient, or an encrypted file. Files from
 // other programs commonly hold some of these;
 // [ReadOptions].SkipUnsupported projects such entities on the XY plane, simplifies
-// them or leaves them out instead, as cad/dxf's Read does. Read returns an error
+// them or leaves them out instead, as cad/dxf's Read does, and Expand also reads
+// blocks and more types. Read returns an error
 // wrapping ErrFormat for a malformed file (including a NaN or infinite
 // coordinate, size, angle, knot or dash, which cad/dxf's Read refuses
 // too, and an object of a file from R2004 on that two blocks or polylines, or one
@@ -251,12 +278,68 @@ func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error) {
 // from R2007 on). The pages decompress to 64 times the
 // file size plus 4 MiB at most, and never to more than MaxFileSize, so for
 // untrusted files on a small machine lower MaxFileSize: 8 MiB, say, keeps
-// Read under about 250 MB.
+// Read under about 250 MB. With Expand, copies of blocks and short lines of MTEXT
+// cost more, up to about 400 bytes for each byte; MaxEntities and
+// MaxVertices bound it.
 //
 // The header, entity and object CRCs are checked (the spec gives their
 // seeds), and every checksum of the pages of a file from R2004 on; the object map CRCs,
 // and the class section CRC of R2000, are not, because the
 // spec does not give theirs (see PROVENANCE.md).
+//
+// # Expanding
+//
+// With [ReadOptions].Expand, Read also takes the following, in the place
+// they have in the file, as cad/dxf's Read does with its Expand:
+//
+//   - INSERT and MINSERT: the entities of the block, with the insert's scales
+//     (which may differ in x and y), rotation, mirroring, array and nested
+//     blocks, and its ATTRIB texts. ByBlock colours, linetypes and lineweights
+//     become the insert's, and entities on layer 0 come on the insert's
+//     layer. If that layer is frozen, all of the block comes on it.
+//     The clipping of an insert (XCLIP) is not looked at: all of the
+//     block shows. Inserts of an external reference are left out.
+//   - All kinds of dimension, and tables: the block that holds their picture.
+//   - MTEXT, and from R2018 on attributes of several lines: one Text for
+//     each line. The height, width, slant and colour codes at the start of a line
+//     count for all of it; other formatting is dropped, fractions read as
+//     1/2, and columns as one. Where the text wraps by itself, Read
+//     estimates the breaks, because it has no fonts.
+//   - POLYLINE, in two dimensions with bulges and in three as its
+//     projection, also with a curve fit, as the points of the curve;
+//     meshes are left out.
+//   - LEADER: its line, without the arrowhead, and straight also where it
+//     is a spline.
+//   - SOLID and TRACE: a solid Hatch. 3DFACE: its visible edges.
+//   - POINT: a Line without length.
+//   - ATTDEF outside of blocks: its tag, as CAD programs show it.
+//   - HATCH with a boundary of lines and circular arcs, if it is solid. A
+//     hatch with a pattern, which SkipUnsupported alone reads as if it were
+//     solid, is left out.
+//   - Rational SPLINEs, without their weights, as in cad/dxf.
+//
+// Invisible entities are skipped. Left out are, among others, XLINE and
+// RAY, which have no end, MULTILEADER, MLINE, images, solids and everything
+// in a tilted plane where the projection cannot be kept, such as inserts and
+// text, and polylines and hatch paths of fewer than two points, which cad/dxf
+// gives as they are. The variable ATTMODE, which hides or shows all attributes, is not
+// looked at.
+//
+// The same drawing saved as DXF gives the same entities, but for what only
+// one of the files holds: the short last line of a LEADER beside its text is
+// in the DXF; a SPLINE that passes its fit points at a distance, within a
+// tolerance, goes through them here; the size of the text in table cells can differ,
+// because the DWG says it more exactly; and the start of aligned text and the
+// width of fitted text are what the program that saved the file worked out.
+//
+// A block is read when something shows it, so damage in one that nothing
+// shows is not noticed, and it does not count against MaxEntities. An
+// insert that names no block is left out; one whose block is no block of the file
+// is ErrFormat. In R2000 and R2004 files Expand also takes common fields that
+// are ErrUnsupported otherwise, because they come with blocks: counts of
+// inserts, entities linked in short form or by relative handles, proxy
+// graphics and plot style handles. These follow the specification and have
+// not been tried on R2000 files that AutoCAD saved.
 //
 // Read reads all of r into memory first. It is safe for concurrent
 // use.
@@ -365,6 +448,7 @@ func readLimits(opt *ReadOptions) ReadOptions {
 	o.MaxObjects = limit(o.MaxObjects, DefaultMaxObjects)
 	o.MaxEntities = limit(o.MaxEntities, DefaultMaxEntities)
 	o.MaxVertices = limit(o.MaxVertices, DefaultMaxVertices)
+	o.SkipUnsupported = o.SkipUnsupported || o.Expand
 	return o
 }
 
@@ -458,7 +542,8 @@ type rdFile struct {
 	omap     map[uint64]int
 	recs     map[int][2]int // section locators: number -> offset, size
 	imageAt  int
-	template []byte // for the strict test reader
+	template []byte            // for the strict test reader
+	page     *textenc.Encoding // of the text before R2007; nil is Windows-1252
 	// longSizes: the sizes of the header and classes sections have 64 bits
 	// (§9 p. 70, §10.2 p. 85).
 	longSizes bool
@@ -503,6 +588,7 @@ func parseFile(b []byte, lim ReadOptions, strict bool) (*rdFile, error) {
 		return nil, formatErr("file too short")
 	}
 	f.ver = Version(b[:6]) // Read has checked it
+	f.page = codePages[int(b[0x13])|int(b[0x14])<<8]
 	f.longSizes = f.ver >= r2018 || f.ver >= r2010 && b[0x0B] > 3
 	var header, classes, omap []byte
 	var err error
@@ -856,7 +942,7 @@ func (f *rdFile) readObject(at int) (*rdObj, error) {
 		return nil, formatErr("object CRC")
 	}
 	data := b[start:end]
-	r := &bitReader{b: data}
+	r := &bitReader{b: data, page: f.page}
 	o := &rdObj{at: at, size: int(size), main: r, f: f}
 	if f.ver >= r2010 {
 		o.typ = r.ot()
@@ -1370,10 +1456,9 @@ func (f *rdFile) readHeaderVars(d []byte) (map[string]any, error) {
 	}
 	if wide {
 		f.viewVars(r, hs)
-	} else {
-		for i := 0; i < 4; i++ {
-			r.bs()
-		}
+	}
+	for i := 0; i < 4 && (!wide || f.strict); i++ {
+		hs.bs() // unknown; from R2007 on after the handles
 	}
 	if err := cmp.Or(r.err, hs.err); err != nil {
 		return nil, formatErr("header variables: %v", err)
@@ -1486,6 +1571,7 @@ type tables struct {
 	ltypes      map[uint64]string
 	styles      map[uint64]string
 	styleHeight map[uint64]float64
+	looks       map[string]expand.Style // with Expand only: by upper-case name
 }
 
 // toDrawing decodes the header values, the tables and the model space
@@ -1599,8 +1685,7 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		shape := m.bit()
 		m.bit() // vertical
 		height := m.bd()
-		m.bd() // width factor
-		m.bd() // oblique
+		look := expand.Style{Height: max(height, 0), Width: m.bd(), Oblique: deg(m.bd())}
 		m.rc() // generation
 		m.bd() // last height
 		ts.FontFile = m.tv()
@@ -1615,6 +1700,18 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		t.styles[h] = ts.Name
 		if !shape {
 			t.styleHeight[h] = height
+		}
+		if u := strings.ToUpper(ts.Name); f.lim.Expand && !shape && u != "" {
+			if !finite(look.Height, look.Width, look.Oblique) {
+				return nil, formatErr("style %q: non-finite number", ts.Name)
+			}
+			if _, ok := t.looks[u]; !ok {
+				if t.looks == nil {
+					t.looks = map[string]expand.Style{}
+				}
+				look.SHX = expand.SHXFont(ts.FontFile)
+				t.looks[u] = look
+			}
 		}
 		if ts.Name == "" || shape || strings.EqualFold(ts.Name, "Standard") {
 			continue
@@ -1712,6 +1809,12 @@ func (f *rdFile) toDrawing() (*drawing.Drawing, error) {
 		return nil, err
 	}
 	var skipped map[string]int
+	if f.lim.Expand {
+		if d.Entities, skipped, err = f.expand(ms, t, d.Layers); err != nil {
+			return nil, err
+		}
+		ms = rdBlock{}
+	}
 	err = f.walk(ms, func(o *rdObj) error {
 		h := o.handle
 		if !o.entity || o.mode != 2 {
@@ -1816,7 +1919,7 @@ func (f *rdFile) styleEED(o *rdObj, ts *drawing.TextStyle) error {
 				}
 			}
 		} else if len(p) >= 4 && p[0] == 0 && len(p) >= 4+int(p[1])+5 && p[4+int(p[1])] == 71 {
-			ts.Family = decodeString(trimZero(p[4 : 4+int(p[1])]))
+			ts.Family = expandEscapes(pageText(trimZero(p[4:4+int(p[1])]), f.page))
 			fl := le32(p[5+int(p[1]):])
 			ts.Bold = fl&0x2000000 != 0
 			ts.Italic = fl&0x1000000 != 0
@@ -1857,6 +1960,8 @@ type rdBlock struct {
 	name                             string
 	blk, first, last, endblk, layout uint64
 	owned                            []uint64 // R2004: all its entities, in place of first and last
+	base                             [3]float64
+	xref                             bool // with Expand only: it is in another file
 }
 
 // walk calls fn for the objects of the block b in their order: those that
@@ -1919,8 +2024,8 @@ func (o *rdObj) owned(n int) []uint64 {
 	return hs
 }
 
-// blockRecord reads the BLOCK HEADER h of model or paper space (§20.4.52
-// pp. 158-160).
+// blockRecord reads the BLOCK HEADER h of model or paper space, or with Expand
+// of any block (§20.4.52 pp. 158-160).
 func (f *rdFile) blockRecord(h uint64) (b rdBlock, err error) {
 	br, err := f.obj(h, typeBlockHeader)
 	if err != nil {
@@ -1933,32 +2038,33 @@ func (f *rdFile) blockRecord(h uint64) (b rdBlock, err error) {
 	xref := m.bit()
 	overlaid := m.bit()
 	m.bit() // loaded
+	b.xref = (xref || overlaid) && f.lim.Expand
 	// An external reference has none of its own (§20.4.52 pp. 158-160).
 	owned := 0
 	if f.ver >= R2004 && !xref && !overlaid {
 		owned = int(m.bl())
 	}
-	m.bd3r() // base point
+	b.base = m.bd3r()
 	m.text() // xref path
 	inserts := 0
 	for m.rc() != 0 && m.err == nil {
 		inserts++
 	}
 	m.text() // description
-	m.raw(int(m.bl()))
+	m.skip(int(m.bl()))
 	if f.ver >= r2007 {
 		m.bs()  // insert units
 		m.bit() // explodable
 		m.rc()  // scaling
 	}
-	if inserts != 0 && m.err == nil && f.ver < r2007 {
+	if inserts != 0 && m.err == nil && f.ver < r2007 && !f.lim.Expand {
 		return b, unsupported("block record %X with insert count", h)
 	}
 	br.ref(5) // NULL
 	b.blk = br.ref(3).h
 	if f.ver >= R2004 {
 		b.owned = br.owned(owned)
-	} else {
+	} else if !b.xref {
 		b.first = br.ref(4).h
 		b.last = br.ref(4).h
 	}
@@ -2187,14 +2293,45 @@ func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 		}
 		e = &drawing.Ellipse{Style: st, Center: drawing.Point{X: c[0], Y: c[1]}, MajorAxis: drawing.Point{X: ax[0], Y: ax[1]}, Ratio: m.bd(), StartParam: m.bd(), EndParam: m.bd()}
 	case o.typ == typeSpline:
-		// §20.4.40 pp. 136-138, scenario 1.
-		sc := m.bl()
+		// §20.4.40 pp. 136-138, scenario 1, or 2 with only fit points.
+		sc, param := m.bl(), knotChord
 		if f.ver >= r2013 {
 			// The scenario is always 1 here. Fit points follow if the spline
 			// was made from them and its knots are not custom ones (15).
 			if flags, knots := m.bl(), m.bl(); flags&1 != 0 && knots != 15 {
-				sc = 2
+				sc, param = 2, int(knots)
 			}
+		}
+		if sc == 2 && loose && m.err == nil {
+			if deg := m.bl(); deg != 3 && m.err == nil {
+				return nil, unsupported("SPLINE of degree %d through points", deg)
+			}
+			m.bd() // fit tolerance
+			start, end := m.bd3r(), m.bd3r()
+			n := int(m.bl())
+			if m.err != nil {
+				break
+			}
+			if n < 0 || n > m.left()/6 {
+				return nil, formatErr("spline fit points %d", n)
+			}
+			// n+2 control points and n+6 knots.
+			if err := f.take(2*n + 8); err != nil {
+				return nil, err
+			}
+			pts := make([][3]float64, n)
+			for i := range pts {
+				pts[i] = m.bd3r()
+			}
+			if m.err != nil {
+				break
+			}
+			ctrl, knots, ok := fitSpline(pts, start, end, param)
+			if !ok {
+				return nil, unsupported("SPLINE through fewer than two points")
+			}
+			e = &drawing.Spline{Style: st, Degree: 3, ControlPoints: ctrl, Knots: knots}
+			break
 		}
 		if sc != 1 && m.err == nil {
 			return nil, unsupported("SPLINE scenario %d", sc)
@@ -2210,7 +2347,7 @@ func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 		if m.err != nil {
 			break
 		}
-		if rational || weights {
+		if (rational || weights) && !f.lim.Expand {
 			return nil, unsupported("rational SPLINE")
 		}
 		if nk < 0 || nc < 0 || nk > m.left()/2 || nc > m.left()/6 {
@@ -2230,6 +2367,9 @@ func (f *rdFile) entity(o *rdObj, t *tables) (drawing.Entity, error) {
 				return nil, unsupported("SPLINE out of the XY plane")
 			}
 			s.ControlPoints = append(s.ControlPoints, drawing.Point{X: p[0], Y: p[1]})
+			if weights {
+				m.bd()
+			}
 		}
 		e = s
 	case o.typ == typeText:
@@ -2539,10 +2679,10 @@ func (f *rdFile) lwpolyline(o *rdObj, st drawing.Style, at *plane) (*drawing.Pol
 		return nil, unsupported("LWPOLYLINE with vertex identifiers")
 	case (planar(thickness, at.ext) != nil || at.z != 0) && !loose:
 		return nil, unsupported("LWPOLYLINE out of the XY plane")
-	case n == 0:
+	case n == 0 && !f.lim.Expand:
 		return nil, unsupported("LWPOLYLINE without vertices")
 	// The first point takes 128 bits, each other one 4 or more.
-	case n < 0 || n-1 > (o.end-m.p-128)/4:
+	case n < 0 || n > 0 && n-1 > (o.end-m.p-128)/4:
 		return nil, formatErr("LWPOLYLINE of %d vertices", n)
 	case bulges != 0 && bulges != n || widths != 0 && widths != n || ids != 0 && ids != n:
 		return nil, formatErr("LWPOLYLINE of %d vertices, %d bulges, %d identifiers and %d widths", n, bulges, ids, widths)
@@ -2640,6 +2780,9 @@ func (f *rdFile) hatch(o *rdObj, st drawing.Style, at *plane) (*drawing.Hatch, e
 	if at.ext != worldZ && !loose {
 		return nil, unsupported("HATCH out of the XY plane")
 	}
+	if !solid && f.lim.Expand {
+		return nil, unsupported("pattern-filled HATCH")
+	}
 	if (!solid || assoc) && !loose {
 		return nil, unsupported("pattern-filled or associative HATCH")
 	}
@@ -2655,7 +2798,21 @@ func (f *rdFile) hatch(o *rdObj, st drawing.Style, at *plane) (*drawing.Hatch, e
 	for i := 0; i < np && m.err == nil; i++ {
 		fl := m.bl()
 		if fl&2 == 0 && m.err == nil { // what follows has another form
-			return nil, unsupported("HATCH path with edges")
+			if !f.lim.Expand {
+				return nil, unsupported("HATCH path with edges")
+			}
+			loop, err := f.hatchEdges(m)
+			if err != nil {
+				return nil, err
+			}
+			nb, err := f.hatchSources(o, bounds)
+			if err != nil {
+				return nil, err
+			}
+			bounds += nb
+			pixel = pixel || fl&4 != 0
+			h.Loops = append(h.Loops, loop)
+			continue
 		}
 		bulges := m.bit()
 		closed := m.bit()
@@ -2670,7 +2827,7 @@ func (f *rdFile) hatch(o *rdObj, st drawing.Style, at *plane) (*drawing.Hatch, e
 		if ns < 0 || ns > m.left()/128 {
 			return nil, formatErr("hatch path segments %d", ns)
 		}
-		if ns < 2 {
+		if ns < 2 && !f.lim.Expand {
 			// Write never stores one; refusing it also keeps the
 			// path count from costing memory the data does not.
 			return nil, unsupported("HATCH path with %d vertices", ns)
@@ -2688,13 +2845,9 @@ func (f *rdFile) hatch(o *rdObj, st drawing.Style, at *plane) (*drawing.Hatch, e
 			}
 			loop = append(loop, v)
 		}
-		nb := int(m.bl())
-		if nb != 0 && !loose && m.err == nil {
-			return nil, unsupported("HATCH with boundary objects")
-		}
-		// Each is a handle, 8 bits or more.
-		if nb < 0 || nb > o.hs.left()/8-bounds {
-			return nil, formatErr("hatch path with %d boundary objects", nb)
+		nb, err := f.hatchSources(o, bounds)
+		if err != nil {
+			return nil, err
 		}
 		bounds += nb
 		pixel = pixel || fl&4 != 0
@@ -2724,6 +2877,20 @@ func (f *rdFile) hatch(o *rdObj, st drawing.Style, at *plane) (*drawing.Hatch, e
 	return h, nil
 }
 
+// hatchSources reads the count of the objects that a path of a HATCH comes
+// from; before is how many the paths before it have.
+func (f *rdFile) hatchSources(o *rdObj, before int) (int, error) {
+	n := int(o.main.bl())
+	if n != 0 && !f.lim.SkipUnsupported && o.main.err == nil {
+		return 0, unsupported("HATCH with boundary objects")
+	}
+	// Each is a handle, 8 bits or more.
+	if n < 0 || n > o.hs.left()/8-before {
+		return 0, formatErr("hatch path with %d boundary objects", n)
+	}
+	return n, nil
+}
+
 // skipPattern skips the pattern of a HATCH that is not solid (§20.4.75
 // p. 190).
 func (r *bitReader) skipPattern() {
@@ -2743,25 +2910,31 @@ func (r *bitReader) skipPattern() {
 // cp1252 decodes the bytes outside ASCII; Write never stores any.
 var cp1252 = textenc.Lookup("windows-1252")
 
-// decodeString decodes a stored string: bytes outside ASCII as
+// codePages has the numbers of the code pages in a file header (§3.2.5 p. 20)
+// that are known from drawings, see PROVENANCE.md.
+var codePages = map[int]*textenc.Encoding{
+	28: textenc.Lookup("windows-1250"),
+	29: textenc.Lookup("windows-1251"),
+	30: cp1252,
+}
+
+// decodeString decodes a string as Write stores it: bytes outside ASCII as
 // Windows-1252, then \U+XXXX escapes (four hex digits, with surrogate
 // pairs joined), as cad/dxf reads R2000 strings.
-func decodeString(v string) string {
-	ascii := true
+func decodeString(v string) string { return expandEscapes(pageText(v, nil)) }
+
+// pageText decodes the bytes of a stored string by the code page, nil for
+// Windows-1252.
+func pageText(v string, page *textenc.Encoding) string {
 	for i := 0; i < len(v); i++ {
 		if v[i] >= utf8.RuneSelf {
-			ascii = false
-			break
+			if page = cmp.Or(page, cp1252); page != nil {
+				return page.DecodeString([]byte(v))
+			}
+			return strings.ToValidUTF8(v, "\uFFFD")
 		}
 	}
-	if !ascii {
-		if cp1252 != nil {
-			v = cp1252.DecodeString([]byte(v))
-		} else {
-			v = strings.ToValidUTF8(v, "�")
-		}
-	}
-	return expandEscapes(v)
+	return v
 }
 
 // expandEscapes replaces the \U+XXXX escapes in v.

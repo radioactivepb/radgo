@@ -1,20 +1,19 @@
 // Package dwg writes AutoCAD DWG files from the model in cad/drawing,
 // and reads them back.
 //
-// [Write] produces R2000 files (version AC1015), or on request R2004 files
-// (AC1018), holding LINE, CIRCLE,
-// ARC, polylines with bulges and constant width, ELLIPSE, SPLINE, TEXT
-// and solid HATCH entities in model space, with the layer, linetype and
-// text style tables they use, and a layout tab for each
-// [drawing.Layout] that shows its window of the model. Its interface mirrors cad/dxf, so an
-// application can choose the format with a flag:
+// [Write] produces R2000 files (version AC1015), or on request those of
+// AutoCAD 2004, 2007, 2010, 2013 and 2018, holding LINE, CIRCLE, ARC,
+// polylines with bulges and constant width, ELLIPSE, SPLINE, TEXT and solid
+// HATCH entities in model space, with the layer, linetype and text style tables
+// they use, and a layout tab for each [drawing.Layout] that shows its window of
+// the model. Its interface mirrors cad/dxf, so an application can choose the
+// format with a flag:
 //
 //	var d drawing.Drawing
 //	d.Entities = append(d.Entities, &drawing.Line{P2: drawing.Point{X: 10}})
 //	err := dwg.Write(w, &d, nil)
 //
-// [Read] reads files of both versions, and those of AutoCAD 2007, 2010, 2013
-// and 2018, into a drawing: everything Write
+// [Read] reads files of all these versions into a drawing: everything Write
 // stores, in the form cad/dxf's Read gives for the same drawing written
 // as DXF, so a DWG file can be checked against the DXF of the same
 // drawing (but for where aligned text starts and how wide it is, which
@@ -29,17 +28,19 @@
 // (blocks, MTEXT, 3D entities, pattern hatches and so on) returns an
 // error wrapping ErrUnsupported. When [ReadOptions].SkipUnsupported is set, Read
 // does as cad/dxf's Read instead: entities at a height or in another plane are
-// projected on the XY plane, and what it does not know is left out and counted. Its default limits ([ReadOptions]) are
+// projected on the XY plane, and what it does not know is left out and counted.
+// [ReadOptions].Expand also reads blocks, dimensions, MTEXT, tables and more, as
+// the entities that show the same. Its default limits ([ReadOptions]) are
 // safe for untrusted input; a negative limit, which means no limit, is
 // not.
 //
 // Polylines are stored as 2D POLYLINE entities with VERTEX and SEQEND
-// entities in R2000, and as LWPOLYLINE, as AutoCAD does, in R2004; Read takes
-// both. Colours are colour indexes in R2000; R2004 has true colours
-// too ([drawing.Style] and [drawing.Layer], TrueColor). In both,
-// strings are ASCII, with other characters written as \U+XXXX escapes
-// (a surrogate pair of them beyond U+FFFF), as cad/dxf does for R2000. The
-// strings of the later versions are Unicode, which Read takes as it is.
+// entities in R2000, and as LWPOLYLINE, as AutoCAD does, from R2004 on; Read
+// takes both. Colours are colour indexes in R2000; the later versions have true
+// colours too ([drawing.Style] and [drawing.Layer], TrueColor). In R2000 and
+// R2004, strings are ASCII, with other characters written as \U+XXXX escapes
+// (a surrogate pair of them beyond U+FFFF), as cad/dxf does for R2000. From
+// R2007 on they are Unicode.
 // Output is deterministic: the same drawing gives the same bytes, dated
 // 2000-01-01.
 //
@@ -78,18 +79,27 @@
 // 2004 opens what Write makes of the same kinds of drawing: every entity,
 // true colours, 3,300 entities, 12 sheets. No other version has been tried.
 // Text that is not left-aligned started at its alignment point in files of
-// radgo 0.5.0 and before, until it was edited; [Write] tells how its place is
+// radgo 0.5.1 and before, until it was edited; [Write] tells how its place is
 // found now. Read is not tested on R2000 files that AutoCAD wrote.
 //
-// R2007, R2010, R2013 and R2018 (AC1021, AC1024, AC1027 and AC1032) are read,
-// not written.
+// R2007, R2010, R2013 and R2018 (AC1021, AC1024, AC1027 and AC1032): files
+// that Write makes have not yet been opened in AutoCAD, or in any other program,
+// because no AutoCAD newer than 2004 was at hand. They follow drawings that
+// AutoCAD saved in these versions, as far as they could be compared;
+// PROVENANCE.md lists what is still different and why. Check one before you
+// depend on them, or use R2000 or R2004, which later versions of AutoCAD are
+// made to open too.
+//
 // Read has been tried on drawings that AutoCAD saved in them: every object
 // this package knows, in every block, decodes to its exact end, and what it
 // holds is what cad/dxf's Read gives for the DXF files beside them, but for the
 // extents and a few small things (see "Drawings of AutoCAD 2007 and later" in
 // PROVENANCE.md). About
 // two in three hold something else in model space, such as MTEXT or an INSERT,
-// for which Read returns ErrUnsupported unless SkipUnsupported is set.
+// for which Read returns ErrUnsupported unless SkipUnsupported or Expand is
+// set. With Expand the 58 of them that have a DXF file beside them, and the
+// four of R2004, give what cad/dxf's Read gives with its Expand, but for what
+// [Read] lists.
 //
 // # Lineweights
 //
@@ -104,7 +114,7 @@
 // # Layers
 //
 // Layers keep their colour index, lineweight, linetype, and whether they
-// are off, frozen, locked or not plotted. A layer's true colour is stored in
-// R2004 only, in place of its index: it reads back with the nearest index.
+// are off, frozen, locked or not plotted. A layer's true colour is stored from
+// R2004 on, in place of its index: it reads back with the nearest index.
 // That a layer is frozen in new viewports is not stored.
 package dwg

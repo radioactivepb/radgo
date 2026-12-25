@@ -38,7 +38,12 @@ func writeHeaderVars(w *bitWriter, v *headerVars) *bitWriter {
 	w.bd(1)
 	w.bd(1)
 	w.bd(1)
-	for i := 0; i < 4; i++ {
+	if wide {
+		w.text([]byte("m")) // observed
+	} else {
+		w.text(nil)
+	}
+	for i := 0; i < 3; i++ {
 		w.text(nil)
 	}
 	if r2004 {
@@ -59,7 +64,7 @@ func writeHeaderVars(w *bitWriter, v *headerVars) *bitWriter {
 		true,  // REGENMODE
 		true,  // FILLMODE
 		false, // QTEXTMODE
-		true,  // PSLTSCALE
+		false, // PSLTSCALE: dashes in drawing units on a sheet too, as cad/dxf writes
 		false, // LIMCHECK
 	} {
 		w.bit(b)
@@ -97,6 +102,10 @@ func writeHeaderVars(w *bitWriter, v *headerVars) *bitWriter {
 	if r2004 {
 		w.unknown3() // p. 72
 	}
+	maxActive := int16(48) // MAXACTVP
+	if wide {
+		maxActive = 64
+	}
 	for _, s := range []int16{
 		0, 0, 0, 0, 0, // USERI1-5
 		8,  // SPLINESEGS
@@ -109,7 +118,7 @@ func writeHeaderVars(w *bitWriter, v *headerVars) *bitWriter {
 		3,  // SHADEDGE
 		70, // SHADEDIF
 		0,  // UNITMODE
-		48, // MAXACTVP
+		maxActive,
 		4,  // ISOLINES
 		0,  // CMLJUST
 		50, // TEXTQLTY
@@ -158,7 +167,7 @@ func writeHeaderVars(w *bitWriter, v *headerVars) *bitWriter {
 	hs.handle(hardPointer, v.textStd)
 	hs.handle(hardPointer, h.ltByLayer) // CELTYPE
 	if wide {
-		hs.handle(hardPointer, 0) // CMATERIAL
+		hs.handle(hardPointer, h.materials[1]) // CMATERIAL: ByLayer
 	}
 	hs.handle(hardPointer, h.dimstyle)
 	hs.handle(hardPointer, h.mlineStd)
@@ -265,7 +274,7 @@ func writeHeaderVars(w *bitWriter, v *headerVars) *bitWriter {
 		hs.handle(hardPointer, h.dictColors)
 	}
 	if wide {
-		hs.handle(hardPointer, 0) // visual styles
+		hs.handle(hardPointer, h.dictVisuals)
 	}
 	if w.ver >= r2013 {
 		hs.handle(hardPointer, 0) // unknown
@@ -279,17 +288,21 @@ func writeHeaderVars(w *bitWriter, v *headerVars) *bitWriter {
 	w.text([]byte(v.guidFP))
 	w.text([]byte(v.guidVer))
 	if r2004 {
+		var clip byte
+		if w.ver >= r2013 {
+			clip = 2 // shown, not plotted: observed; before R2010 0 or 1 only
+		}
 		// P. 79; values from the Autodesk DXF Reference (HEADER).
-		w.rc(127) // SORTENTS: sort for everything
-		w.rc(0)   // INDEXCTL: no indexes
-		w.rc(1)   // HIDETEXT: text hides and is hidden
-		w.rc(0)   // XCLIPFRAME
-		w.rc(2)   // DIMASSOC: associative dimensions
-		w.rc(0)   // HALOGAP
-		w.bs(257) // OBSCUREDCOLOR: ByEntity
-		w.bs(257) // INTERSECTIONCOLOR: ByEntity
-		w.rc(0)   // OBSCUREDLTYPE: off
-		w.rc(0)   // INTERSECTIONDISPLAY: off
+		w.rc(127)  // SORTENTS: sort for everything
+		w.rc(0)    // INDEXCTL: no indexes
+		w.rc(1)    // HIDETEXT: text hides and is hidden
+		w.rc(clip) // XCLIPFRAME
+		w.rc(2)    // DIMASSOC: associative dimensions
+		w.rc(0)    // HALOGAP
+		w.bs(257)  // OBSCUREDCOLOR: ByEntity
+		w.bs(257)  // INTERSECTIONCOLOR: ByEntity
+		w.rc(0)    // OBSCUREDLTYPE: off
+		w.rc(0)    // INTERSECTIONDISPLAY: off
 		w.text(nil)
 	}
 	hs.handle(hardPointer, h.psRecord)
@@ -299,11 +312,11 @@ func writeHeaderVars(w *bitWriter, v *headerVars) *bitWriter {
 	hs.handle(hardPointer, h.ltContinuous)
 	if wide {
 		w.viewVars(hs)
-		return hs
 	}
-	// Four unknown shorts (R14+, p. 80, "do not seem to be required").
+	// Four unknown shorts (R14+, p. 80, "do not seem to be required"). From
+	// R2007 on they are after the handles (PROVENANCE.md).
 	for i := 0; i < 4; i++ {
-		w.bs(0)
+		hs.bs(0)
 	}
 	return hs
 }

@@ -42,17 +42,17 @@ func TestPinnedLayers(t *testing.T) {
 	}
 	var b bytes.Buffer
 	err := Write(&b, oldLayers(), nil)
-	pin("DWG", "1c260e08fde6c1d843cd7ea9a0ec99d3e41942894b1b379cb925721fe70b4ad7", b.Bytes(), err)
+	pin("DWG", "b72d5505bdc355ec634ef0d6a87a48900dbefeed0731b78a2053f8c03b02245c", b.Bytes(), err)
 	b.Reset()
 	err = Write(&b, sample(), nil)
-	pin("DWG sample", "b03d1964e7644861e071cea5a3bf73edc85d18524af54f637e4074ca35bee864", b.Bytes(), err)
+	pin("DWG sample", "97e052263445223815750025c0d79d67599eecffbac5ca907c82fa59f9ef2740", b.Bytes(), err)
 	for _, v := range []struct {
 		v    dxf.Version
 		want string
 	}{
-		{dxf.R2000, "ef0ce9a81a84b5715ca93c28c031341042a7c9dfa5a31fb0c57e144ff561515b"},
-		{dxf.R2004, "994d04e374319163dcea6ad67be36462b979312e44936e81ae3475006bcc8b0a"},
-		{dxf.R2013, "6139b2e3ea7523a3ce1bcaa014e24b06d5bf19f70d8db1df341b961c57b37bb1"},
+		{dxf.R2000, "a79c930fe4870013af43a4ac3bf61d55cf19bc1e29005fc14e6ed9701b365262"},
+		{dxf.R2004, "4b7d91efc4e05ecd95bb86326d7f94049cd97cdd38ecf1fd541441b94a817d69"},
+		{dxf.R2013, "fd6171c53fc8b2e5dc94520c35d6456ca85c93eed69a11c4c5b38952e35f6bde"},
 	} {
 		b.Reset()
 		err := dxf.Write(&b, oldLayers(), &dxf.WriteOptions{Version: v.v})

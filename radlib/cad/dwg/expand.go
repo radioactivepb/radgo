@@ -73,7 +73,7 @@ func (f *rdFile) expand(ms rdBlock, t *tables, layers []drawing.Layer) ([]drawin
 	case errors.Is(err, expand.ErrEntities):
 		return nil, nil, tooLarge("more than %d entities with the copies of blocks", f.lim.MaxEntities)
 	case errors.Is(err, expand.ErrVertices):
-		return nil, nil, tooLarge("more than %d vertices with the copies of blocks", f.lim.MaxVertices)
+		return nil, nil, tooLarge("more than %d vertices, long strings among them, with the copies of blocks", f.lim.MaxVertices)
 	case err != nil:
 		return nil, nil, err
 	}

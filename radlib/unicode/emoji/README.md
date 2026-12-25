@@ -46,7 +46,7 @@ An [Emoji](<#Emoji>) is one fully\-qualified RGI emoji or emoji component (ED\-2
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what is marked Experimental. The data is checked against emoji\-test.txt and CLDR's JSON at generation and in the tests; the search ranking is this package's own and may change. Shortcodes cover the emoji gemoji 4.1.0 knows (Emoji 15.0 and earlier, base emoji only); newer emoji have none. Names for emoji newer than the CLDR data fall back to the English name from emoji\-test.txt.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). The data is checked against emoji\-test.txt and CLDR's JSON at generation and in the tests; the search ranking is this package's own and may change. Shortcodes cover the emoji gemoji 4.1.0 knows (Emoji 15.0 and earlier, base emoji only); newer emoji have none. Names for emoji newer than the CLDR data fall back to the English name from emoji\-test.txt.
 
 ## Index
 
@@ -661,8 +661,6 @@ func (g *Group) NameIn(tag string) (name string, ok bool)
 NameIn returns g's name in the language of a BCP 47 locale tag, with the first letter in upper case as for a heading, such as "Essen & Trinken" for "Food & Drink" in "de". ok is false, and the name is the English [Group.Name](<#Group.Name>), when CLDR has no name for g there, and when tag is not a valid locale tag. See "Group names" in the package doc.
 
 The locale is found as the annotations package's Load finds it: de\-AT uses de, zh\-TW uses zh\-Hant, nb uses no. English locales give g.Name() and true. The "Component" group has no other names. NameIn is safe for concurrent use.
-
-Experimental: new in 0.4.
 
 <details><summary>Example</summary>
 <p>

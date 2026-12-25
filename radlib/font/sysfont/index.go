@@ -205,8 +205,6 @@ func (x *Index) Match(r rune, families []string, weight int, italic bool) (Font,
 // hides, such as ZWJ, ZWNJ, variation selectors, bidi marks, the soft
 // hyphen and the byte order mark. An s that is empty or has only such
 // characters is in every font.
-//
-// Experimental: new in 0.5.
 func (x *Index) MatchText(s string, families []string, weight int, italic bool) (Font, bool) {
 	return x.match(drawn(s), families, weight, italic)
 }

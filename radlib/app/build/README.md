@@ -801,7 +801,7 @@ The step fails if a module outside the program's module and its go.work has no l
 func (b *Builder) MacApp(name string, exe *Step, app *pack.App, opt *MacAppOptions) *Step
 ```
 
-MacApp adds a step that writes OutDir/Name.app from exe's darwin builds: one build is used as is, several (amd64 and arm64) are merged into a universal binary first (pack.Universal). The bundle is ad\-hoc signed by the Go linker, which runs locally; Developer ID signing and notarization need Apple's tools on a Mac, in MacAppOptions.Sign. app is copied and completed as for [Builder.AppImage](<#Builder.AppImage>) when the step is made; the step depends on exe and is cacheable like [Builder.AppImage](<#Builder.AppImage>). It panics if exe has no darwin target, and like [Builder.Step](<#Builder.Step>).
+MacApp adds a step that writes OutDir/Name.app from exe's darwin builds: one build is used as is, several (amd64 and arm64) are merged into a universal binary first (pack.Universal). With app.AdHocSign the bundle is signed ad hoc, on any system; Developer ID signing and notarization need Apple's tools on a Mac, in MacAppOptions.Sign. app is copied and completed as for [Builder.AppImage](<#Builder.AppImage>) when the step is made; the step depends on exe and is cacheable like [Builder.AppImage](<#Builder.AppImage>). It panics if exe has no darwin target, and like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.MacZip"></a>
 ### func (\*Builder) MacZip

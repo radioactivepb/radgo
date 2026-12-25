@@ -133,6 +133,9 @@ type WindowChain interface {
 	// Close. That takes longer if the driver hangs in another process, and
 	// until then whoever draws on the window waits for the driver too.
 	Gone() <-chan struct{}
+	// Late reports whether the driver, in another process, hasn't answered
+	// for a while. It may hang, and drawing on the window then waits for it.
+	Late() bool
 }
 
 // Shader names a program that draws instances. All of them use the type

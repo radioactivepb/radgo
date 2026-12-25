@@ -37,4 +37,7 @@ type WindowsWindow interface {
 	// comes later than Close. Until then GDI would wait for the driver, which
 	// may hang.
 	Gone() <-chan struct{}
+	// Late reports whether the driver may hang. It is no use then to draw on
+	// the window with GDI, which would wait for it.
+	Late() bool
 }

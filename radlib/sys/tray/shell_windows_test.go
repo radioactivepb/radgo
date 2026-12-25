@@ -53,6 +53,26 @@ func TestWindowsTray(t *testing.T) {
 	}
 }
 
+// TestWindowsTrayWaitForHost adds a real icon, waiting for a taskbar if
+// there is none yet.
+func TestWindowsTrayWaitForHost(t *testing.T) {
+	if testing.Short() {
+		t.Skip("shows a real tray icon")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	tr, err := New(ctx, &Options{Title: "radlib test", WaitForHost: true})
+	if err != nil {
+		if !errors.Is(err, ErrUnavailable) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(err)
+		}
+		t.Skip("no taskbar")
+	}
+	if err := tr.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestMenuItemInfoSize(t *testing.T) {
 	want := uintptr(48)
 	if unsafe.Sizeof(uintptr(0)) == 8 {

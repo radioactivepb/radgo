@@ -64,7 +64,10 @@
 //
 // # Status
 //
-// Experimental: new in v0.3. Tested on Linux (crashes in a child process:
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// Tested on Linux (crashes in a child process:
 // panics in goroutines, a fatal error, crash.Go). The same tests, the
 // Windows file claim (CreateFile without sharing) among them, run on
 // GitHub's Windows and macOS machines; neither has been tried on a real

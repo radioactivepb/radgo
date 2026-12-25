@@ -28,6 +28,18 @@ const (
 // ended because it hung: a driver has failed.
 var ErrEnded = errors.New("the process with the graphics driver has ended")
 
+var errChanged = errors.New("the program was changed since it was started")
+
+// program is the file that the app was started from.
+var program os.FileInfo
+
+// Remember notes which file that is. It is for the start of the app.
+func Remember() {
+	if exe, err := os.Executable(); err == nil {
+		program, _ = os.Stat(exe)
+	}
+}
+
 // version is what the app and the helper have to have in common. The
 // program's file may be another one than the app was started from.
 func version() string {
@@ -57,6 +69,13 @@ func start(limit time.Duration) (*process, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return nil, err
+	}
+	// Another version of the program may not know of helpers, and would come
+	// up as a second app.
+	if now, err := os.Stat(exe); err != nil {
+		return nil, err
+	} else if program != nil && (!os.SameFile(program, now) || program.Size() != now.Size() || !program.ModTime().Equal(now.ModTime())) {
+		return nil, errChanged
 	}
 	p := &process{text: &errorText{}, ended: make(chan struct{})}
 	p.cmd = &exec.Cmd{
@@ -113,7 +132,7 @@ func (p *process) hello(limit time.Duration) error {
 		if err != nil {
 			err = fmt.Errorf("it ended at once: %s", p.how(err))
 		} else if op != sayHello || r.Text() != version() {
-			err = errors.New("the program was changed since it was started")
+			err = errChanged
 		}
 		said <- err
 	}()
@@ -170,7 +189,7 @@ func (p *process) how(err error) string {
 	return how
 }
 
-// errorText keeps the first of what a helper writes to its standard error:
+// errorText keeps the last of what a helper writes to its standard error:
 // Go says there why a program crashed.
 type errorText struct {
 	mu sync.Mutex
@@ -181,7 +200,10 @@ func (t *errorText) Write(b []byte) (int, error) {
 	const enough = 64 << 10
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.b = append(t.b, b[:min(len(b), enough-min(len(t.b), enough))]...)
+	t.b = append(t.b, b...)
+	if len(t.b) > 2*enough {
+		t.b = append(t.b[:0], t.b[len(t.b)-enough:]...)
+	}
 	return len(b), nil
 }
 

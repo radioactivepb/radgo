@@ -224,5 +224,9 @@ func (c *Chain) Close() {
 	close(c.gone)
 }
 
+// Late is false: nobody waits for a driver in the same process but the calls
+// of it.
+func (c *Chain) Late() bool { return false }
+
 // Gone is closed by Close.
 func (c *Chain) Gone() <-chan struct{} { return c.gone }

@@ -14,6 +14,7 @@ import (
 	"math/bits"
 
 	"git.radon.win/radon/radgo/radlib/internal/ccitt"
+	"git.radon.win/radon/radgo/radlib/internal/jpegrecode"
 )
 
 func init() {
@@ -549,7 +550,10 @@ func (f *File) decodeJPEG(p *Page, l layout) (image.Image, error) {
 			if cfg.Width < w || cfg.Height < h || int64(cfg.Width)*int64(cfg.Height) > int64(p.TileWidth)*int64(p.TileHeight) {
 				return nil, formatErr("JPEG strip or tile %d is %dx%d, want %dx%d", n, cfg.Width, cfg.Height, w, h)
 			}
-			m, err := jpeg.Decode(bytes.NewReader(src))
+			m, err := decodeStream(src, cfg, cost, &work)
+			if errors.Is(err, ErrTooLarge) {
+				return nil, fmt.Errorf("%w: the scans of JPEG strips or tiles cover more than %d bytes in all", ErrTooLarge, l.workBound)
+			}
 			if err != nil {
 				return nil, fmt.Errorf("%w: JPEG strip or tile %d: %w", ErrFormat, n, err)
 			}
@@ -557,6 +561,52 @@ func (f *File) decodeJPEG(p *Page, l layout) (image.Image, error) {
 		}
 	}
 	return dst, nil
+}
+
+// freeScans is how many scans of a JPEG strip or tile its decoded samples
+// pay for. A progressive JPEG has about ten.
+const freeScans = 16
+
+// decodeStream decodes one strip or tile, whose samples (cfg's pixels times
+// its components) the caller has taken from *work. It takes there what the
+// stream costs beyond that, and gives ErrTooLarge when that runs out.
+func decodeStream(src []byte, cfg image.Config, samples int64, work *int64) (image.Image, error) {
+	charge := func(n int64) error {
+		if n > *work {
+			return ErrTooLarge
+		}
+		*work -= n
+		return nil
+	}
+	// A scan of a few bytes can pass over the whole image. 0xff is never
+	// followed by 0xda in coded data, so this counts every scan. Each works
+	// on whole units, of up to 32 x 32 pixels.
+	if scans := int64(bytes.Count(src, []byte{0xff, 0xda})); scans > freeScans {
+		area := int64(cfg.Width+31) &^ 31 * (int64(cfg.Height+31) &^ 31)
+		if err := charge(satMul(scans-freeScans, area)); err != nil {
+			return nil, err
+		}
+	}
+	// image/jpeg goes first, so that whatever it decodes stays as it is, also
+	// where the restart interval is counted wrongly, as image/jpeg does.
+	m, err := jpeg.Decode(bytes.NewReader(src))
+	if err == nil || !jpegrecode.Needed(src) {
+		return m, err
+	}
+	// Recode takes a stream that lost its end; here that is damage.
+	if bytes.LastIndex(src, []byte{0xff, 0xd9}) < bytes.LastIndex(src, []byte{0xff, 0xda}) {
+		return nil, err
+	}
+	// Valid, but image/jpeg fails on it (#144): another pass over the stream
+	// and its samples.
+	if err := charge(satAdd(int64(len(src)), samples)); err != nil {
+		return nil, err
+	}
+	out, err := jpegrecode.Recode(src, int64(cfg.Width)*int64(cfg.Height))
+	if err != nil {
+		return nil, err
+	}
+	return jpeg.Decode(bytes.NewReader(out))
 }
 
 // jpegComponents is the number of components image/jpeg decodes for a

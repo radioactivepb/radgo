@@ -281,8 +281,10 @@ func rssItem(c *ctx, n *node) *Item {
 				})
 			}
 		case k.ns == nsContent && k.local == "encoded":
-			if !encoded {
-				it.Content, encoded = k.rssHTML(), true
+			// An empty one says nothing: it neither replaces
+			// xhtml:body nor hides a later one.
+			if s := k.rssHTML(); s != "" && !encoded {
+				it.Content, encoded = s, true
 			}
 		case k.ns == nsDC:
 			switch k.local {

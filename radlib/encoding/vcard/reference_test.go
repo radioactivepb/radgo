@@ -135,3 +135,67 @@ func TestDataURI(t *testing.T) {
 		}
 	}
 }
+
+// What WriteTo writes is UTF-8, so a CHARSET parameter that would read it
+// as something else is not kept.
+func TestCharsetOfWrittenBytes(t *testing.T) {
+	for _, tc := range []struct{ version, charset, value, want string }{
+		{"2.1", "ISO-8859-1", "é", "NOTE;CHARSET=UTF-8:é\r\n"},
+		{"2.1", "windows-1251", "Ж", "NOTE;CHARSET=UTF-8:Ж\r\n"},
+		{"2.1", "ISO-8859-1", "é\nx", "NOTE;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:=C3=A9=0D=0Ax\r\n"},
+		{"2.1", "", "é", "NOTE;CHARSET=UTF-8:é\r\n"},
+		{"2.1", "utf-8", "é", "NOTE;CHARSET=utf-8:é\r\n"},
+		{"2.1", "ISO-8859-1", "e", "NOTE;CHARSET=ISO-8859-1:e\r\n"},
+		{"3.0", "ISO-8859-1", "é", "NOTE:é\r\n"},
+		{"4.0", "ISO-8859-1", "é", "NOTE:é\r\n"},
+	} {
+		c := New(tc.version)
+		p := &Property{Name: "NOTE", Value: tc.value}
+		if tc.charset != "" {
+			p.Params = Params{"CHARSET": {tc.charset}}
+		}
+		c.Add(p)
+		b, err := c.Bytes()
+		if err != nil || !strings.Contains(string(b), tc.want) {
+			t.Errorf("%s %s %q: wrote %q, %v", tc.version, tc.charset, tc.value, b, err)
+			continue
+		}
+		cs, err := Parse(b, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cs[0].Get("NOTE").Value; got != tc.value {
+			t.Errorf("%s %s: %q read back as %q", tc.version, tc.charset, tc.value, got)
+		}
+		if tc.charset != "" && p.Params.Get("CHARSET") != tc.charset {
+			t.Errorf("writing changed the card: %v", p.Params)
+		}
+	}
+}
+
+// vCard 2.1 writes backslashes as they are, so a value with a backslash
+// that escapes nothing is such text, and its \n is not a line break.
+func TestBackslashN21(t *testing.T) {
+	for _, value := range []string{`C:\new\dir`, `\\host\new\x`, `C:\new\`, "C:\\new\\dir\nsecond"} {
+		c := New("2.1")
+		c.Add(&Property{Name: "NOTE", Value: value})
+		b, err := c.Bytes()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cs, err := Parse(b, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cs[0].Get("NOTE").Value; got != value {
+			t.Errorf("%q: wrote %q, read back %q", value, b, got)
+		}
+	}
+	// With nothing but escapes, as AddText writes, \n is a line break.
+	c := New("2.1")
+	c.Add(&Property{Name: "NOTE", Value: `a\\b\, c\; d\: e\nf\Ng`})
+	b, err := c.Bytes()
+	if want := `NOTE;ENCODING=QUOTED-PRINTABLE:a\\b\, c\; d\: e=0D=0Af=0D=0Ag` + "\r\n"; err != nil || !strings.Contains(string(b), want) {
+		t.Errorf("wrote %q, %v; want %q", b, err, want)
+	}
+}

@@ -135,3 +135,31 @@ func TestParseDateForms(t *testing.T) {
 		}
 	}
 }
+
+// An empty content:encoded is no content: it neither wipes xhtml:body nor
+// hides a later content:encoded.
+func TestEmptyContentEncoded(t *testing.T) {
+	const empty = `<content:encoded></content:encoded>`
+	const blank = `<content:encoded><![CDATA[  ]]></content:encoded>`
+	const body = `<body xmlns="http://www.w3.org/1999/xhtml"><p>body</p></body>`
+	const full = `<content:encoded>full</content:encoded>`
+	for _, tc := range []struct{ item, want string }{
+		{body + empty, "<p>body</p>"},
+		{empty + body, "<p>body</p>"},
+		{body + blank, "<p>body</p>"},
+		{empty + full, "full"},
+		{full + empty, "full"},
+		{body + full, "full"},
+		{full + body, "full"},
+	} {
+		doc := `<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><item>` +
+			tc.item + `</item></channel></rss>`
+		f, err := Parse([]byte(doc), nil)
+		if err != nil || len(f.Items) != 1 {
+			t.Fatalf("%s: %v", tc.item, err)
+		}
+		if got := f.Items[0].Content; got != tc.want {
+			t.Errorf("%s: content %q, want %q", tc.item, got, tc.want)
+		}
+	}
+}

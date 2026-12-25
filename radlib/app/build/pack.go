@@ -248,6 +248,11 @@ func secureClient(c *http.Client) *http.Client {
 		if err := secureURL(req.URL.String()); err != nil {
 			return fmt.Errorf("redirect: %w", err)
 		}
+		// A 301, 302 or 303 makes a GET of a POST: nothing would be
+		// uploaded, and the GET's answer would pass for success.
+		if req.Method != via[0].Method {
+			return fmt.Errorf("redirect to %s turns %s into %s; use the server's and repository's current address", req.URL.Redacted(), via[0].Method, req.Method)
+		}
 		if check != nil {
 			return check(req, via)
 		}
@@ -313,7 +318,8 @@ type FlatpakOptions struct {
 	// Target is the build to package. Zero means linux/amd64.
 	Target Target
 	// Dir is where the manifest and its files go, relative to the
-	// project root. Empty means OutDir/flatpak.
+	// project root. Empty means OutDir/flatpak. The folder app in it is
+	// replaced; Run fails if it has files that no Flatpak step wrote.
 	Dir string
 	// Runtime, RuntimeVersion and Permissions are passed to
 	// pack.FlatpakOptions; empty means pack's defaults.
@@ -490,6 +496,20 @@ func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step {
 // zip or tar.gz at out, chosen by its extension. The first nexec files are
 // programs; see archiveMode for the modes.
 func writeArchive(out, folder string, files []string, nexec int, mtime time.Time) error {
+	// Unpacking would leave one of two files of one name, which could
+	// replace the program. Windows and macOS do not tell case apart.
+	fold := filepath.Ext(out) == ".zip" || strings.Contains(filepath.Base(out), "-darwin-")
+	seen := map[string]string{}
+	for _, p := range files {
+		n := filepath.Base(p)
+		if fold {
+			n = strings.ToLower(n)
+		}
+		if q, ok := seen[n]; ok && q != p {
+			return fmt.Errorf("archive: %s and %s would both be %s", q, p, filepath.Base(p))
+		}
+		seen[n] = p
+	}
 	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 		return err
 	}

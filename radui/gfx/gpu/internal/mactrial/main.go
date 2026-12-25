@@ -37,12 +37,18 @@ import (
 
 const nameVar = "RADGO_TRIAL_PORT"
 
+func init() { runtime.LockOSThread() } // AppKit wants the first thread
+
 func main() {
 	ways := flag.String("ways", "inside,helper", "what to try")
 	serving := flag.Bool("serve", false, "be the helper")
 	flag.Parse()
-	var err error
-	if *serving {
+	err := objc.Load() // both processes call the system's functions with it
+	if err == nil {
+		err = objc.Framework("IOSurface")
+	}
+	if err != nil {
+	} else if *serving {
 		err = serve()
 	} else if list := strings.Split(*ways, ","); len(list) > 1 {
 		err = each(list)
@@ -248,12 +254,18 @@ func (p *painter) draw(o order) error {
 	if err != nil {
 		return err
 	}
+	var used []device.Texture // until the frame is sent off
+	defer func() {
+		for _, t := range used {
+			t.Free()
+		}
+	}()
 	fill := func(at image.Rectangle, c uint32) error {
 		t, err := p.d.NewTexture(device.BGRA8, at.Dx(), at.Dy(), true)
 		if err != nil {
 			return err
 		}
-		defer t.Free()
+		used = append(used, t)
 		f.Pass(t, device.Clear, [4]float32{float32(c>>16&255) / 255, float32(c>>8&255) / 255, float32(c&255) / 255, float32(c>>24) / 255})
 		f.Copy(to, at.Min, t, image.Rectangle{Max: at.Size()})
 		return nil
@@ -284,12 +296,6 @@ func (p *painter) draw(o order) error {
 
 // serve is the helper. It makes no window and never talks to AppKit.
 func serve() error {
-	if err := objc.Load(); err != nil {
-		return err
-	}
-	if err := objc.Framework("IOSurface"); err != nil {
-		return err
-	}
 	name := append([]byte(os.Getenv(nameVar)), 0)
 	var app uint32
 	if err := mach("bootstrap_look_up", global32("bootstrap_port"), uintptr(unsafe.Pointer(&name[0])), uintptr(unsafe.Pointer(&app))); err != nil {
@@ -465,6 +471,7 @@ type trial struct {
 	shows    int
 	waits    int // for the screen to give a picture back
 	most     int // pictures at once
+	lost     int // pictures that the screen didn't give back
 }
 
 func (t *trial) say(format string, args ...any) {
@@ -504,7 +511,12 @@ func (t *trial) next() (*picture, error) {
 			break
 		}
 		if time.Now().After(until) {
-			return nil, errors.New("the screen gives no picture back")
+			// As the renderer does: leave the oldest to the screen.
+			old := slices.MinFunc(t.pictures, func(a, b *picture) int { return a.shown - b.shown })
+			old.Release()
+			t.pictures = slices.DeleteFunc(t.pictures, func(p *picture) bool { return p == old })
+			t.lost++
+			break
 		}
 		t.waits++
 		t.pump(time.Millisecond)
@@ -650,7 +662,7 @@ func (t *trial) speed() error {
 		what string
 		op   op
 	}{{"a frame, taken over by the driver", opSend}, {"a frame, drawn", opDraw}} {
-		l, t.waits, t.most = nil, 0, 0
+		l, t.waits, t.most, t.lost = nil, 0, 0, 0
 		for range 240 {
 			begin := time.Now()
 			if err := t.frame(k.op, blue); err != nil {
@@ -659,7 +671,7 @@ func (t *trial) speed() error {
 			l = append(l, time.Since(begin))
 			t.pump(max(time.Second/60-time.Since(begin), 0)) // as an app that animates
 		}
-		t.say("time  %s: %s; at most %d pictures, waited %d times for one", k.what, times(l), t.most, t.waits)
+		t.say("time  %s: %s; at most %d pictures, waited %d times for one, %d never came back", k.what, times(l), t.most, t.waits, t.lost)
 	}
 	// Every size needs new pictures.
 	l = nil
@@ -698,6 +710,11 @@ func (t *trial) crashes() error {
 		what string
 		op   op
 	}{{"killed at rest", -1}, {"killed while it draws", -2}, {"ends right after sending a frame off", opEndDraw}, {"hangs", opHang}} {
+		if len(t.pictures) == 0 { // a failure before this
+			if err := t.frame(opSend, blue); err != nil {
+				return err
+			}
+		}
 		begin := time.Now()
 		last := order{Op: int32(opSend), N: t.pictures[len(t.pictures)-1].n, Line: line, Color: blue, Edge: yellow}
 		var err error
@@ -743,7 +760,6 @@ func (t *trial) crashes() error {
 }
 
 func run(way string) error {
-	runtime.LockOSThread()
 	t := &trial{way: way}
 	time.AfterFunc(90*time.Second, func() {
 		t.say("FAILED it takes too long")

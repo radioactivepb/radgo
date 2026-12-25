@@ -1,6 +1,7 @@
 package filesync
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -10,7 +11,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -929,6 +932,43 @@ func TestLeftovers(t *testing.T) {
 	}
 }
 
+// pausedFolder is a local folder whose process stops just before the n-th
+// change to a tree, says so, and waits to be killed there.
+type pausedFolder struct {
+	*localFolder
+	left *atomic.Int32
+}
+
+func (f pausedFolder) open() (tree, error) {
+	t, err := f.localFolder.open()
+	return pausedTree{t, f.left}, err
+}
+
+type pausedTree struct {
+	tree
+	left *atomic.Int32
+}
+
+func (t pausedTree) hold() {
+	if t.left.Add(-1) == 0 {
+		fmt.Println("held")
+		time.Sleep(time.Hour)
+	}
+}
+
+func (t pausedTree) create(p string, perm fs.FileMode, exact bool) (sink, error) {
+	t.hold()
+	return t.tree.create(p, perm, exact)
+}
+func (t pausedTree) move(from, to string) error { t.hold(); return t.tree.move(from, to) }
+func (t pausedTree) swap(a, b string) error     { t.hold(); return t.tree.swap(a, b) }
+func (t pausedTree) remove(p string) error      { t.hold(); return t.tree.remove(p) }
+func (t pausedTree) rmdir(p string) error       { t.hold(); return t.tree.rmdir(p) }
+func (t pausedTree) mkdir(p string, perm fs.FileMode) error {
+	t.hold()
+	return t.tree.mkdir(p, perm)
+}
+
 // TestKill kills a process in the middle of a sync, many times.
 func TestKill(t *testing.T) {
 	if dir := os.Getenv("FILESYNC_KILL"); dir != "" {
@@ -949,8 +989,15 @@ func TestKill(t *testing.T) {
 		for range 12 {
 			w.act(Side(w.r.Intn(2)), "")
 		}
+		// Every other time the sync stops at a chosen change and is killed
+		// there, however fast the disk is. The other times it is killed
+		// when the clock says, which also lands inside a write.
+		hold := 0
+		if i%2 == 0 {
+			hold = 1 + w.r.Intn(6)
+		}
 		cmd := exec.Command(exe, "-test.run=^TestKill$")
-		cmd.Env = append(os.Environ(), "FILESYNC_KILL="+dir)
+		cmd.Env = append(os.Environ(), "FILESYNC_KILL="+dir, fmt.Sprint("FILESYNC_HOLD=", hold))
 		out, err := cmd.StdoutPipe()
 		if err != nil {
 			t.Fatal(err)
@@ -958,8 +1005,15 @@ func TestKill(t *testing.T) {
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
-		out.Read(make([]byte, 1)) // it has started
-		time.Sleep(time.Duration(w.r.Intn(4000)) * time.Microsecond)
+		lines := bufio.NewScanner(out)
+		lines.Scan() // it has started
+		if hold == 0 {
+			time.Sleep(time.Duration(w.r.Intn(4000)) * time.Microsecond)
+		} else {
+			// Until it holds still, or ends with fewer changes.
+			for lines.Scan() && lines.Text() != "held" {
+			}
+		}
 		cmd.Process.Kill()
 		if cmd.Wait() != nil {
 			killed++
@@ -982,6 +1036,13 @@ func killChild(t *testing.T, dir string) {
 		var err error
 		if f[i], err = Dir(filepath.Join(dir, n), nil); err != nil {
 			t.Fatal(err)
+		}
+	}
+	if n, _ := strconv.Atoi(os.Getenv("FILESYNC_HOLD")); n > 0 {
+		left := new(atomic.Int32)
+		left.Store(int32(n))
+		for i := range f {
+			f[i] = pausedFolder{f[i].(*localFolder), left}
 		}
 	}
 	s, err := New(f[A], f[B], filepath.Join(dir, "state"), &Options{MaxDeletes: -1})

@@ -131,7 +131,7 @@ func (e *Editor) searchKey(in keys.Input) bool {
 			return true
 		}
 		e.find(e.searchStart())
-	case in.Key == keys.KeyEsc && in.Mods == (keys.Mods{}):
+	case in.Key == keys.KeyEscape && in.Mods == (keys.Mods{}):
 		e.endSearch(true)
 	case in.Key == 0 && !in.Mods.Ctrl && !in.Mods.Alt && in.Reply == nil && !in.Pasted && in.Rune >= 0x20:
 		s.query += string(in.Rune)

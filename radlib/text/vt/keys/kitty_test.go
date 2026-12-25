@@ -223,29 +223,6 @@ func TestGoldenKitty(t *testing.T) {
 	}
 }
 
-func TestKittyCodeForSym(t *testing.T) {
-	for sym, want := range map[uint32]rune{
-		0xff1b: KittyEscape, 0xfe20: KittyTab, 0xffbe: KittyF1, 0xffc9: KittyF1 + 11, 0xffca: KittyF13,
-		0xffe0: KittyF35, 0xffb0: KittyKP0, 0xffb9: KittyKP0 + 9, 0xff8d: KittyKPEnter, 0xff9d: KittyKPBegin,
-		0xffe1: KittyLeftShift, 0xffec: KittyRightSuper, 0xfe03: KittyISOLevel3Shift,
-		0x1008ff12: KittyMuteVolume, 'a': 0, 0: 0,
-	} {
-		if got := KittyCodeForSym(sym); got != want {
-			t.Errorf("sym %#x: code %d, want %d", sym, got, want)
-		}
-	}
-	// The numbers the protocol's table gives.
-	for code, want := range map[rune]int{
-		KittyCapsLock: 57358, KittyMenu: 57363, KittyF13: 57376, KittyF35: 57398, KittyKP0: 57399,
-		KittyKPDecimal: 57409, KittyKPBegin: 57427, KittyMediaPlay: 57428, KittyMuteVolume: 57440,
-		KittyLeftShift: 57441, KittyRightMeta: 57452, KittyISOLevel5Shift: 57454,
-	} {
-		if int(code) != want {
-			t.Errorf("code %d, want %d", code, want)
-		}
-	}
-}
-
 func TestKittyKeypadText(t *testing.T) {
 	for code, want := range map[rune]string{
 		KittyKP0: "0", KittyKP0 + 9: "9", KittyKPDecimal: ".", KittyKPAdd: "+", KittyKPSeparator: ",",
@@ -259,7 +236,7 @@ func TestKittyKeypadText(t *testing.T) {
 
 func TestKittyKey(t *testing.T) {
 	for _, tt := range []struct {
-		key  uint32
+		key  Code
 		m    Mods
 		want Key
 	}{
@@ -274,7 +251,7 @@ func TestKittyKey(t *testing.T) {
 		{KeyF1 + 2, Mods{}, Key{Code: KittyF1 + 2}},
 		{KeyF12, Mods{}, Key{Code: KittyF1 + 11}},
 		{KeyF24, Mods{}, Key{Code: KittyF13 + 11}},
-		{KeyLeftMeta, Mods{}, Key{Code: KittyLeftSuper}},
+		{KeyLeftSuper, Mods{}, Key{Code: KittyLeftSuper}},
 		{79, Mods{}, Key{Code: KittyKP0 + 1, Text: "1"}},
 		{78, Mods{Alt: true}, Key{Code: KittyKPAdd}},
 		{KeyKPEnter, Mods{}, Key{Code: KittyKPEnter}},
@@ -338,11 +315,24 @@ func TestEncodeRuneShifted(t *testing.T) {
 	for r, want := range map[rune]string{
 		'^': "\x1e", '~': "\x1e", '_': "\x1f", '{': "\x1b", '|': "\x1c", '}': "\x1d", '?': "\x7f", '@': "\x00",
 	} {
-		if got := string(EncodeRune(r, true, false)); got != want {
+		if got := string(EncodeRune(r, Mods{Ctrl: true})); got != want {
 			t.Errorf("Ctrl+%c: %q, want %q", r, got, want)
 		}
 	}
-	if got := EncodeRune('#', true, false); got != nil {
+	if got := EncodeRune('#', Mods{Ctrl: true}); got != nil {
 		t.Errorf("Ctrl+#: %q, want nil", got)
+	}
+}
+
+// The numbers the protocol's table gives.
+func TestKittyNumbers(t *testing.T) {
+	for code, want := range map[rune]int{
+		KittyCapsLock: 57358, KittyMenu: 57363, KittyF13: 57376, KittyF35: 57398, KittyKP0: 57399,
+		KittyKPDecimal: 57409, KittyKPBegin: 57427, KittyMediaPlay: 57428, KittyMuteVolume: 57440,
+		KittyLeftShift: 57441, KittyRightMeta: 57452, KittyISOLevel5Shift: 57454,
+	} {
+		if int(code) != want {
+			t.Errorf("code %d, want %d", code, want)
+		}
 	}
 }

@@ -136,7 +136,8 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error) {
 // widths of the characters of Arial, the font of the Standard style, up to
 // U+00FF, and guesses those of other fonts. For another font, set
 // Text.Insert to the true start or WidthScale to the true factor: one that
-// is within half as much again of the guess, for a start on the right
+// is within half as much again of what the text may be in a font of fixed
+// pitch or in one of narrow and wide characters, for a start on the right
 // baseline too, is kept. A WidthScale of 0 or 1 is always replaced. After a
 // change of such a text's Value or font, set Insert to Align again, or
 // WidthScale to 0.
@@ -156,6 +157,9 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error) {
 // to -10-1e-14) is stored as a circle, and an arc that sweeps nothing or
 // a sliver whose stored angles round to equal (10 to 10, -1e-15 to 0)
 // is stored as an arc with equal angles.
+//
+// An entity whose linetype the drawing does not list is written as ByLayer,
+// as [drawing.Style] says.
 //
 // Layers "0" and DEFPOINTS follow the rules in [drawing.Layer]: set ACI to
 // colour layer "0". A layer's linetype that the drawing does not list is

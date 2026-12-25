@@ -59,10 +59,7 @@ func normalize(d *drawing.Drawing) {
 		}
 		st.TrueColor = false
 		if st.Lineweight > 0 {
-			st.Lineweight = drawing.Lineweights()[lwIndex(st.Lineweight)]
-			if st.Lineweight == 0 {
-				st.Lineweight, st.Hairline = 0, true
-			}
+			st.Lineweight = drawing.NearestLineweight(float64(st.Lineweight) / 100)
 		} else if st.Lineweight < -2 {
 			st.Lineweight, st.Hairline = 0, false // the default weight
 		}
@@ -186,8 +183,9 @@ func TestImplicitTables(t *testing.T) {
 	if len(got.Layers) != 2 || got.Layers[1].Name != "NEW" {
 		t.Errorf("layers %+v", got.Layers)
 	}
-	if len(got.Linetypes) != 1 || got.Linetypes[0].Name != "HIDDEN" {
-		t.Errorf("linetypes %+v", got.Linetypes)
+	// A linetype that is not listed means ByLayer, as in cad/dxf.
+	if len(got.Linetypes) != 0 || got.Entities[0].EntityStyle().Linetype != "" {
+		t.Errorf("linetypes %+v, entity 0 has %q", got.Linetypes, got.Entities[0].EntityStyle().Linetype)
 	}
 	if got.Entities[1].EntityStyle().Layer != "NEW" || got.Entities[1].EntityStyle().Linetype != "ByBlock" {
 		t.Errorf("entity 1 style %+v", got.Entities[1].EntityStyle())

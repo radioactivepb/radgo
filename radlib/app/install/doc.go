@@ -167,6 +167,8 @@
 // worked, and uninstalling left the Desktop shortcut and the file type's
 // key; both are fixed since and not tried by hand again. macOS is tested
 // on CI runners in temporary folders and with a real bundle, without
-// translocation; on a real Mac only an earlier build has run, whose
-// registration failed.
+// translocation. On a real Mac (Apple silicon, macOS 27) the tests in
+// temporary folders pass too, with stand-ins for Launch Services and the
+// Trash; installing a real bundle was tried there only with an earlier
+// build, whose registration failed.
 package install

@@ -27,7 +27,7 @@ On Windows there is no login shell to ask: programs already inherit the user's e
 
 ### Status
 
-Experimental: tested with stand\-in shells only, on Linux and GitHub's Macs. Real bash, zsh and fish start\-up files are untested, on macOS (where this matters most) too. Shells that do not take \-l \-i \-c (csh, tcsh, nushell) fail with an error and the caller keeps its own environment. The command run needs env \-0, which older macOS releases may lack (unverified). On macOS /etc/passwd does not list ordinary users, so with \$SHELL unset /bin/sh is used.
+Experimental: tested with stand\-in shells only, on Linux, GitHub's Macs and a real Mac (Apple silicon, macOS 27). Real bash, zsh and fish start\-up files are untested, on macOS (where this matters most) too. Shells that do not take \-l \-i \-c (csh, tcsh, nushell) fail with an error and the caller keeps its own environment. The command run needs env \-0, which older macOS releases may lack (unverified). On macOS /etc/passwd does not list ordinary users, so with \$SHELL unset /bin/sh is used.
 
 ## Index
 

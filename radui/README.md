@@ -30,7 +30,8 @@ framebuffer, text on top of both, or the widgets.
 Linux on Wayland works today: used on KDE Plasma, and tested without a
 screen on GNOME's Mutter, sway and Weston. On sessions without Wayland, `window` falls back to a pure-Go X11 backend (input methods through IBus, drag and drop); by decision it is covered only by automated tests and is untested on real machines. macOS support is **experimental**: it ran on macOS 27
 (Apple silicon) with input methods and drag and drop, its tests run on
-GitHub's Macs, and its accessibility adapter (NSAccessibility) is
+GitHub's Macs and passed on a real one (Apple silicon) before 0.7.0, the
+clipboard test apart, and its accessibility adapter (NSAccessibility) is
 tested in-process and has been tried with VoiceOver in parts only (see
 Known gaps). Windows support is **experimental** too: it is tested on
 GitHub's Windows machines and has had little time on real Windows.
@@ -914,7 +915,8 @@ useful under a headless compositor.
   the Windows and macOS input code has not been tried with real devices.
   On Windows and macOS the rich clipboard was tried by hand only in part,
   and the window size, icon and monitor calls not at all (see the package
-  doc). Dialogs are drawn inside the
+  doc); tests set window sizes on a real Mac, but not the icon or the
+  monitor calls. Dialogs are drawn inside the
   window unless the app calls `Root.ShowDialogWindow` or sets
   `Root.DialogWindows`, which open them in windows of their own (new in
   0.3, tried by hand on Windows 11 and macOS only). Popups on macOS are dismissed

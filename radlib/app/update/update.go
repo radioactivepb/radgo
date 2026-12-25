@@ -70,7 +70,9 @@
 // Testing: the tests run on Linux. The Windows swap and rollback (the
 // running executable moved aside first) and the macOS .app bundle swap
 // are exercised there through the move-aside path and a bundle
-// fixture, not on real Windows or macOS machines.
+// fixture, not on a real Windows machine. The tests, the bundle fixture
+// among them, have also passed on a real Mac (Apple silicon, macOS 27);
+// updating an installed app has not been tried there.
 //
 // # Status
 //

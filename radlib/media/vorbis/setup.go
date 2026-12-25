@@ -39,7 +39,6 @@ type setup struct {
 	residues []residue
 	mappings []mapping
 	modes    []mode
-	work     int // what it took to read this: codebook entries, or as much
 }
 
 type mapping struct {
@@ -62,46 +61,53 @@ type mode struct {
 const maxSetup = 1 << 20
 
 // parseSetup reads the setup header. left is how much its codebooks may have.
-func parseSetup(p []byte, channels int, left budget) (*setup, error) {
+// work is what reading it took, also when it failed: codebook entries, or as
+// much.
+func parseSetup(p []byte, channels int, left budget) (s *setup, work int, err error) {
 	if len(p) > maxSetup {
-		return nil, fmt.Errorf("%w: setup header of %d bytes", ErrTooLarge, len(p))
+		return nil, 0, fmt.Errorf("%w: setup header of %d bytes", ErrTooLarge, len(p))
 	}
 	if len(p) < 7 || p[0] != 5 || string(p[1:7]) != "vorbis" {
-		return nil, badSetup("no setup header")
+		return nil, 0, badSetup("no setup header")
 	}
 	var r bitReader
 	r.reset(p[7:])
-	s, had := &setup{}, left
+	had, books := left, 0
+	defer func() {
+		work = had.entries - max(left.entries, 0) + (had.vectors-left.vectors)/4 + books<<fastBits/4
+	}()
+	s = &setup{}
 	for range r.read(8) + 1 {
+		books++
 		b, err := readCodebook(&r, &left)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		s.books = append(s.books, b)
 	}
 	for range r.read(6) + 1 {
 		if r.read(16) != 0 {
-			return nil, badSetup("unknown time domain transform")
+			return nil, 0, badSetup("unknown time domain transform")
 		}
 	}
 	for range r.read(6) + 1 {
 		f, err := s.readFloor(&r)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		s.floors = append(s.floors, f)
 	}
 	for range r.read(6) + 1 {
 		x, err := s.readResidue(&r)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		s.residues = append(s.residues, x)
 	}
 	for range r.read(6) + 1 {
 		m, err := s.readMapping(&r, channels)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		s.mappings = append(s.mappings, m)
 	}
@@ -110,15 +116,14 @@ func parseSetup(p []byte, channels int, left budget) (*setup, error) {
 		window, transform := r.read(16), r.read(16)
 		m.mapping = int(r.read(8))
 		if window != 0 || transform != 0 || m.mapping >= len(s.mappings) {
-			return nil, badSetup("wrong mode")
+			return nil, 0, badSetup("wrong mode")
 		}
 		s.modes = append(s.modes, m)
 	}
 	if !r.flag() || r.end {
-		return nil, errSetupEnd
+		return nil, 0, errSetupEnd
 	}
-	s.work = had.entries - left.entries + (had.vectors-left.vectors)/4 + len(s.books)<<fastBits/4
-	return s, nil
+	return s, 0, nil
 }
 
 func (s *setup) readMapping(r *bitReader, channels int) (m mapping, err error) {

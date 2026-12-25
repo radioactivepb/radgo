@@ -865,8 +865,10 @@ func (l *List) Event(e Event) bool {
 				l.pressRow, l.dnd.pressX = i, e.Pos.X
 			}
 			// A press on a row of a multiple selection may start a drag
-			// of all of them, so it picks only on release.
-			deferPick := l.usesDrag() && l.selected[i] && len(l.selected) > 1 && e.Mods&(window.ModShift|window.ModPrimary) == 0
+			// of all of them, so it picks only on release, also with Ctrl
+			// (Command on macOS), which would take the row out.
+			deferPick := l.usesDrag() && l.selected[i] && len(l.selected) > 1 && !e.Mods.Has(window.ModShift)
+			l.dnd.deferred = deferPick && e.Button == window.ButtonLeft
 			// Another button picks an unselected row, for its context
 			// menu, unless picking a row runs it.
 			if (e.Button == window.ButtonLeft || !l.selected[i] && !l.leftPickOnly) && !deferPick {
@@ -903,8 +905,8 @@ func (l *List) Event(e Event) bool {
 		case PointerUp:
 			if l.dragging {
 				l.finishDrag(true)
-			} else if l.pressRow >= 0 && l.selected[l.pressRow] && len(l.selected) > 1 && l.pressMods&(window.ModShift|window.ModPrimary) == 0 {
-				l.pick(l.pressRow, 0, false)
+			} else if l.pressRow >= 0 && l.dnd.deferred && l.selected[l.pressRow] {
+				l.pick(l.pressRow, l.pressMods, l.pressMods.Has(window.ModPrimary))
 			}
 			l.pressRow = -1
 			return true
@@ -919,6 +921,7 @@ func (l *List) Event(e Event) bool {
 		m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
 		if l.dragging && e.Key == window.KeyEscape {
 			l.finishDrag(false)
+			l.pressRow = -1 // further motion with the button down must not restart the drag
 			return true
 		}
 		if l.Reorderable && m == window.ModAlt && (e.Key == window.KeyUp || e.Key == window.KeyDown) {
@@ -1012,7 +1015,7 @@ func (l *List) moved(i int) []int {
 // dragTo follows the pointer during a reorder drag.
 func (l *List) dragTo(pos gfx.Point) {
 	if !l.dragging {
-		if math.Abs(pos.Y+l.s.off.Y-l.pressY) < 5 {
+		if math.Abs(pos.Y+l.s.off.Y-l.pressY) < l.Root().slop() {
 			return
 		}
 		l.dragging = true

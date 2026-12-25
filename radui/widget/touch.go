@@ -318,8 +318,8 @@ func (r *Root) touchEvent(e window.TouchEvent, p gfx.Point) {
 }
 
 // claimTouch takes the primary finger away from the pointer: the press
-// it started is cancelled, and its emulated pointer events are dropped
-// from now on.
+// it started is cancelled, as is a drag it started (BeginDrag), and its
+// emulated pointer events are dropped from now on.
 func (r *Root) claimTouch() {
 	t := &r.touch
 	if t.claimed {
@@ -336,6 +336,17 @@ func (r *Root) claimTouch() {
 		c.WidgetBase().pressed = false
 		c.WidgetBase().Invalidate()
 	}
+	r.cancelDrag() // its release would be dropped with the rest
+}
+
+// slop is how far the pointer moves with the button held before a press
+// becomes a drag. A finger gets as far as it does before it pans, so that
+// a swipe starts no drag.
+func (r *Root) slop() float64 {
+	if r != nil && r.touch.emu {
+		return touchSlop
+	}
+	return dragSlop
 }
 
 // touchPanner is implemented by the widgets a finger pans: those that

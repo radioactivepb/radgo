@@ -18,6 +18,27 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 Release notes: [release/v0.6.3-notes.md](release/v0.6.3-notes.md).
 
+### Security
+From an audit of the whole module. Nearly all of these are in earlier versions too, so please update.
+- image/svg: the 16 MB limit on entity expansion holds for every way to write the DOCTYPE; a small file could take about 1 GB of memory. Entities with markup in them work in all of them.
+- text/vt: replies no longer repeat names the terminal doesn't know, which could put text on the shell's command line. OSC 21 answers an unknown key with `unknown=` and the key in base64, as kitty does. `OSC 22 ; ?__current__` names only shapes that `Options.PointerShapeKnown` knows. XTGETTCAP and OSC 52 leave out what isn't valid.
+- text/vt: `WorkingDir` no longer gives a network share as a directory of this machine. OSC 8 links whose URI has control, bidirectional or line-separating characters or invalid UTF-8 are not made into links.
+- sys/assoc (Windows): `Open` percent-encodes quotes, spaces and a trailing backslash in URLs, and refuses control characters and quotes in paths, and a file without an extension when a program of the same name is beside it.
+- sys/elevate (Windows): a `Start` that gives up keeps its pipe names until the helper has ended. On Linux the helper leaves the terminal of the program that started it, so Ctrl-C there no longer ends it in the middle of a command.
+- net/download: a partial download is resumed only from the URL it came from (the query does not count), so partial files of earlier versions start over. `ToDir` never replaces a file or follows a link that appears while it downloads. Files of other users in shared folders such as /tmp are not used.
+- net/ssh: `KnownHosts.Check` returns a `KeyMismatchError`, not a `KeyUnknownError`, when a host with recorded keys presents a key of a type not recorded for it. A connection whose server never re-keys ends before a packet number would repeat under the same keys.
+- net/dtls: a server with `RequestClientCert` or `VerifyClientCertIfGiven` calls `VerifyPeerCertificate` with an empty list when the client sends no certificate, as crypto/tls does. The callback must check the length.
+- net/netrc: a value may start with "#", a keyword without a value no longer takes the next entry's words, and a quoted value ends with its line at the latest, so no entry returns another one's credentials.
+- archive/extract: a path of more than 255 names fails with `ErrTooMany`, folders that no entry names have a limit of their own, and the time for an entry no longer grows with the square of its depth. On Windows, symlinks with names that Windows does not keep as written are refused.
+- app/update: a `Checker` no longer offers or installs a release older than the update that is installed and waits for a restart.
+- app/update, app/build, net/download, net/doh, net/sse, net/websocket, web/pagemeta: a password in a URL no longer appears in error messages or the build log.
+- app/instance: `XDG_RUNTIME_DIR` is used only when it belongs to the user and nobody else can write to it. A lock file that is a link is refused.
+- net/lsp: `FindRoot` passes over a marker that another user put in a folder open to everyone, and `ServerConfig.Start` leaves relative folders out of the server's PATH. `Options.MaxItems` applies before a list is decoded, and many edits on one long line no longer take a minute.
+- net/jsonrpc: `MaxQueuedBytes` also counts what each waiting request takes beside its text.
+- widget/lspedit: on Windows a file URI from a server counts as local only when it names a path on a drive. A server's edit of an open file is also refused when it names the file through a link and "..".
+- sys/thumbnail, widget (`ImageCache`): pictures are opened only when they are regular files; a named pipe no longer blocks the load.
+- sys/notify (macOS): the text of a notification is no longer in the arguments of osascript, which other users can read.
+
 ### RadUI
 - window (#556, Wayland): a window with `SessionOwnSize` that comes back maximized, fullscreen or tiled returns to the app's size when it leaves that state; on KDE it stayed as large as the screen. Found and fixed by RadTerm.
 - window (#496): Ctrl and the "+" key of German, Nordic, Spanish and Portuguese keyboard layouts is Ctrl++ (`KeyEqual`); it was `KeyUnknown`, so zooming in did nothing.

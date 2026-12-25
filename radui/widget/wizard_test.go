@@ -481,8 +481,7 @@ func TestWizardFocusReturnsToNextAfterWork(t *testing.T) {
 	r, _ := newTestRoot(t, 500, 300, w)
 	r.SetFocus(w.next)
 	press(r, window.KeyEnter, 0)
-	<-w.task.Done()
-	r.Frame()
+	wizardFrameUntil(t, r, w)
 	if w.Busy() || r.Focus() != Widget(w.next) || w.Focusable() {
 		t.Fatalf("after the work: busy %v, focus %T, wizard focusable %v", w.Busy(), r.Focus(), w.Focusable())
 	}

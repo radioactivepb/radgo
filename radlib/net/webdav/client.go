@@ -505,10 +505,16 @@ func (c *Client) refOf(u *url.URL) string {
 	return v.String()
 }
 
+// notQuery escapes "?" and "#" in an href. A resource has no query or
+// fragment, so they are part of a name that the server wrote raw, as Cyrus
+// does with "?". Read as a query it would name another resource.
+var notQuery = strings.NewReplacer("?", "%3F", "#", "%23")
+
 // resolveHref resolves an href from a response against base. It returns
 // false when the href cannot be read or is on an origin the Client does
 // not trust.
 func (c *Client) resolveHref(base *url.URL, href string) (*url.URL, bool) {
+	href = notQuery.Replace(href)
 	if !rawSegmentsOK(href) {
 		return nil, false
 	}

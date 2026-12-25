@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"runtime"
@@ -85,16 +86,16 @@ func OpenHistory(path string, opt *HistoryOptions) (*History, error) {
 		return h, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("lineedit: %w", err)
 	}
 	defer f.Close()
 	if err := flock.Lock(f, flock.Shared); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("lineedit: %w", err)
 	}
 	entries, n, err := readHistory(f, h.max, h.maxLine)
 	flock.Unlock(f)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("lineedit: %w", err)
 	}
 	h.entries, h.added = entries, n
 	return h, nil
@@ -204,7 +205,10 @@ func (h *History) Add(line string) error {
 	if h.path == "" || h.closed {
 		return nil
 	}
-	return h.appendFile(line)
+	if err := h.appendFile(line); err != nil {
+		return fmt.Errorf("lineedit: %w", err)
+	}
+	return nil
 }
 
 // appendFile appends one entry under an exclusive lock and trims the
@@ -237,7 +241,7 @@ func (h *History) appendFile(line string) error {
 		}
 		return err
 	}
-	return errors.New("lineedit: history file keeps changing")
+	return errors.New("history file keeps changing")
 }
 
 func (h *History) appendLocked(f *os.File, line string) error {

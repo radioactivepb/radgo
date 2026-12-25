@@ -348,7 +348,7 @@ func TestTableModel(t *testing.T) {
 		return u
 	}
 	for round := range rounds {
-		next := maps(model)
+		next := tableClone(model)
 		rollback := rng.Intn(4) == 0
 		err := db.Update(func(tx *kv.Tx) error {
 			for range 1 + rng.Intn(8) {
@@ -394,7 +394,7 @@ func TestTableModel(t *testing.T) {
 	}
 }
 
-func maps(m map[string]tableUser) map[string]tableUser {
+func tableClone(m map[string]tableUser) map[string]tableUser {
 	out := make(map[string]tableUser, len(m))
 	for k, v := range m {
 		out[k] = v

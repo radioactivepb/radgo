@@ -102,8 +102,6 @@ type AppSpec struct {
 	// and the release. With Icon and no Icons of its own, the setup
 	// program has the drawn icon. It has no effect without a Windows
 	// target.
-	//
-	// Experimental: new in 0.4.
 	WindowsInstaller *WindowsInstallerOptions
 	// FlatpakBundle, when not nil, adds the "flatpak-bundle" step, which
 	// makes a .flatpak file of the Flatpak manifest (see
@@ -145,8 +143,6 @@ type AppSteps struct {
 	Archives       *Step // "archives": tar.gz per target, zip for Windows
 	// WindowsInstaller is "setup": a setup program per Windows target; nil
 	// without AppSpec.WindowsInstaller.
-	//
-	// Experimental: new in 0.4.
 	WindowsInstaller *Step
 	Checksums        *Step // "checksums": SHA256SUMS of every file that is released
 	Package          *Step // "package": every package, archive and the checksums

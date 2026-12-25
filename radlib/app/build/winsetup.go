@@ -25,8 +25,6 @@ import (
 // WindowsInstallerOptions configure [Builder.WindowsInstaller]. The zero
 // value installs the program alone, with the app's icons, and is not
 // signed.
-//
-// Experimental: new in 0.4.
 type WindowsInstallerOptions struct {
 	// Icons are the setup program's icon, as PNG or ICO files (see
 	// WinResources.Icons), relative to the project root. Nil means
@@ -99,8 +97,6 @@ func main() { setup.Main() }
 // target, and like [Builder.Step]. An App.ID, App.Name or version that
 // app/install would refuse makes [Builder.Run] fail when the step is to
 // run.
-//
-// Experimental: new in 0.4.
 func (b *Builder) WindowsInstaller(name string, exe *Step, app *pack.App, opt *WindowsInstallerOptions) *Step {
 	o := WindowsInstallerOptions{}
 	if opt != nil {

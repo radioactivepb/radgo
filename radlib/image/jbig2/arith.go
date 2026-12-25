@@ -36,6 +36,21 @@ type arithDecoder struct {
 	p    int
 	c, a uint32
 	ct   int
+
+	past int    // bytes made up after the end
+	cut  func() // called once there are too many of them
+}
+
+// maxPast is how many bytes may be made up after the end. A coder writes all
+// that count, but for a few at the very end that would be ones; the decoder
+// reads two or three ahead.
+const maxPast = 8
+
+// arith starts to decode b, and notes a fault if b ends much too early.
+func (d *decoder) arith(b []byte) *arithDecoder {
+	a := newArith(b)
+	a.cut = func() { d.note("the data of a region ends too early") }
+	return a
 }
 
 // newArith starts to decode b. Past its end there are only ones.
@@ -61,6 +76,9 @@ func (d *arithDecoder) byteIn() {
 		if next := d.byteAt(d.p + 1); next > 0x8F {
 			d.c += 0xFF00
 			d.ct = 8
+			if d.past++; d.past == maxPast && d.cut != nil {
+				d.cut()
+			}
 		} else {
 			d.p++
 			d.c += uint32(next) << 9

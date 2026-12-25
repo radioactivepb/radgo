@@ -595,8 +595,9 @@ var errRowEOL = fmt.Errorf("%w: EOL inside a row", ErrFormat)
 // DecodeMMR decodes rows rows of Group 4 data as JBIG2 has it (ITU-T T.88
 // 6.2.6): black is 1, the data need not end with an end-of-block code, and
 // other data may follow it. used is the number of bytes read, with an
-// end-of-block code after the last row if there is one. Data that ends before
-// the last row is ErrFormat. The caller bounds columns times rows.
+// end-of-block code after the last row if there is one. Damaged data, and data
+// that ends before the last row, is ErrFormat, with the whole rows until
+// there. The caller bounds columns times rows.
 func DecodeMMR(data []byte, columns, rows int) (out []byte, used int, err error) {
 	if columns <= 0 || columns > MaxColumns || rows <= 0 {
 		return nil, 0, fmt.Errorf("%w: %d columns, %d rows", ErrFormat, columns, rows)
@@ -604,15 +605,17 @@ func DecodeMMR(data []byte, columns, rows int) (out []byte, used int, err error)
 	d := &decoder{r: bitReader{data: data}, p: Params{K: -1, Columns: columns, Rows: rows, BlackIs1: true}, max: math.MaxInt64}
 	d.stride = (columns + 7) / 8
 	d.ref = append(d.ref, columns, columns)
-	if err := d.run(); err != nil {
-		return nil, 0, err
+	err = d.run()
+	if d.cut {
+		d.rows--
+		d.out = d.out[:d.rows*d.stride]
 	}
-	if d.rows < rows || d.cut {
-		return nil, 0, fmt.Errorf("%w: %d of %d rows", ErrFormat, d.rows, rows)
+	if err == nil && d.rows < rows {
+		err = fmt.Errorf("%w: %d of %d rows", ErrFormat, d.rows, rows)
 	}
-	if d.r.peek(24) == 0x001001 {
+	if err == nil && d.r.peek(24) == 0x001001 {
 		d.r.skip(24)
 	}
 	d.r.align()
-	return d.out, int(min(d.r.pos/8, int64(len(data)))), nil
+	return d.out, int(min(d.r.pos/8, int64(len(data)))), err
 }

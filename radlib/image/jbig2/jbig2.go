@@ -22,9 +22,9 @@
 //
 // Not supported (ErrUnsupported): files with a header of their own (.jb2),
 // data of more than one page, and what the second edition added: the generic
-// template with twelve adaptive pixels, and colour. A symbol dictionary or
-// pattern dictionary in MMR coding whose symbols of one height are more than
-// 2^17 pixels wide together is ErrFormat. There is no encoder.
+// template with twelve adaptive pixels, and colour. MMR coding more than 2^17
+// pixels wide is ErrFormat, be it a region, the symbols of one height or the
+// patterns of a dictionary. There is no encoder.
 //
 // # Limits
 //
@@ -33,12 +33,14 @@
 //     data describes and each region may have at most twice the pixels of
 //     the picture plus 2^20.
 //   - Memory: a byte for each pixel of the page, of the region that is being
-//     decoded and of the symbols and patterns kept for later segments,
-//     together at most about seven for each pixel of the picture plus
-//     70 MiB (ErrTooLarge).
-//   - Time: 40 steps for each pixel of the picture plus 2^26. Coded pixels
-//     count as 8 steps, refined ones as 24, copied ones as one; the picture
-//     itself, coded once, takes about 9. Data that needs more is ErrTooLarge.
+//     decoded and of the symbols and patterns kept for later segments, four
+//     for each cell of a halftone, 64 for each line of a Huffman table:
+//     together at most about six for each pixel of the picture plus 70 MiB
+//     (ErrTooLarge).
+//   - Time: 40 steps for each pixel of the picture, plus 1024 for each byte
+//     of data and 2^20, these two at most 2^26. Coded pixels count as 8
+//     steps, refined ones as 24, copied ones as one; the picture itself,
+//     coded once, takes about 9. Data that needs more is ErrTooLarge.
 //
 // # Concurrency
 //
@@ -52,7 +54,8 @@
 //
 // Written from the text of ITU-T T.88 alone. Pictures of every segment type
 // above, made by the encoder in the tests, were given to PDFium, which
-// decodes them to the same pixels.
+// decodes them to the same pixels, but for the refinement of a part of the
+// page: PDFium looks at some pixels around that part, this package at none.
 package jbig2
 
 import (
@@ -70,6 +73,7 @@ import (
 
 var (
 	// ErrFormat reports data that is damaged, cut short or no JBIG2 page.
+	// The format has no checksums, so damage can also go unnoticed.
 	ErrFormat = errors.New("jbig2: invalid data")
 	// ErrTooLarge reports a picture over Options.MaxPixels, or data that
 	// needs more memory or time than such a picture may take.
@@ -123,9 +127,17 @@ const (
 
 type decoder struct {
 	maxPixels, work int64
-	kept            int64 // pixels that may still be kept for later segments
+	room            int64 // bytes that may still be taken
 	segments        map[uint32]*segment
 	page            *bitmap
+	fault           error // the first one that did not end the decoding
+}
+
+// note remembers a fault after which decoding goes on.
+func (d *decoder) note(what string) {
+	if d.fault == nil {
+		d.fault = fmt.Errorf("%w: %s", ErrFormat, what)
+	}
 }
 
 // spend counts work: about one for each pixel that is painted, and eight for
@@ -136,13 +148,20 @@ func (d *decoder) spend(n int64) {
 	}
 }
 
-// keep counts the pixels of a bitmap that stays in memory.
-func (d *decoder) keep(b *bitmap) { d.hold(int64(len(b.pix)) + 64) }
-
-// hold counts bytes that stay in memory for later segments.
+// hold counts n bytes of memory, before they are taken.
 func (d *decoder) hold(n int64) {
-	if d.kept -= n; d.kept < 0 {
-		tooLarge("the symbols take too much memory")
+	if d.room -= n; d.room < 0 {
+		tooLarge("it takes too much memory")
+	}
+}
+
+// drop gives back what newBitmap counted for bitmaps that nothing uses any
+// longer.
+func (d *decoder) drop(bs ...*bitmap) {
+	for _, b := range bs {
+		if b != nil {
+			d.room += b.bytes()
+		}
 	}
 }
 
@@ -169,17 +188,22 @@ const (
 	segEndOfPage = 49
 	segStripe    = 50
 	segEndOfFile = 51
+	segProfiles  = 52
 	segTables    = 53
+	segPalette   = 54
+	segExtension = 62
 )
 
 // Decode decodes the page in data, segments without a file header. In the
 // picture's palette 0 is white and 1 is black; a PDF's JBIG2Decode filter
 // gives samples the other way round, with 0 for black.
 //
-// If the data is damaged after the start of the page, Decode returns what it
-// decoded until then, with an error: the picture is not nil, and what is
-// missing in it is white. All errors wrap ErrFormat, ErrTooLarge or
-// ErrUnsupported.
+// If the data is damaged or cut short after the start of the page, Decode
+// returns what it decoded, with an error: the picture is not nil, and what is
+// missing in it has the colour of the empty page, mostly white. A region that
+// is cut short may end in noise. After the end of the page only a second page
+// is an error; before it, up to ten bytes of zeros and line ends may follow the
+// last segment. All errors wrap ErrFormat, ErrTooLarge or ErrUnsupported.
 func Decode(data []byte, opt *Options) (*image.Paletted, error) {
 	if opt == nil {
 		opt = &Options{}
@@ -190,6 +214,9 @@ func Decode(data []byte, opt *Options) (*image.Paletted, error) {
 	d := &decoder{segments: map[uint32]*segment{}}
 	w, h := opt.Width, opt.Height
 	err := d.try(func() { d.decode(data, opt, &w, &h) })
+	if err == nil {
+		err = d.fault
+	}
 	if d.page == nil {
 		return nil, err
 	}
@@ -216,8 +243,8 @@ func (d *decoder) try(f func()) (err error) {
 
 // decode decodes a page into d.page. It sets w and h where they are zero.
 func (d *decoder) decode(data []byte, opt *Options, w, h *int) {
-	segments := readSegments(opt.Globals)
-	segments = append(segments[:len(segments):len(segments)], readSegments(data)...)
+	segments := d.readSegments(opt.Globals)
+	segments = append(segments, d.readSegments(data)...)
 	pageSize(segments, w, h)
 	most := int64(DefaultMaxPixels)
 	switch {
@@ -234,7 +261,9 @@ func (d *decoder) decode(data []byte, opt *Options, w, h *int) {
 	}
 	// Shared segments and the page may be a little larger than what is seen.
 	n := int64(*w) * int64(*h)
-	d.maxPixels, d.kept, d.work = 2*n+1<<20, 2*n+1<<26, 40*n+1<<26
+	d.maxPixels, d.room = 2*n+1<<20, min(5*n+1<<26, math.MaxInt)
+	// A small picture has little to decode, but its shared symbols may be many.
+	d.work = 40*n + min(1<<26, 1<<20+1<<10*int64(len(data)+len(opt.Globals)))
 	ended := false
 	for _, s := range segments {
 		switch {
@@ -294,58 +323,72 @@ func (d *decoder) result(w, h int) []uint8 {
 
 // readSegments splits data that has the headers of the segments and their
 // data by turns. At a fault it ends early: what came before may be the page.
-func readSegments(b []byte) (out []*segment) {
-	r := &bitReader{b: b}
-	defer func() {
-		if e := recover(); e != nil {
-			if _, ok := e.(failure); !ok {
-				panic(e)
+// Faults after the end of the page do not matter.
+func (d *decoder) readSegments(b []byte) (out []*segment) {
+	ended := false
+	err := d.try(func() {
+		r := &bitReader{b: b}
+		for refs := 0; len(r.rest()) >= 11; {
+			s, whole := readSegment(r)
+			if refs += len(s.refs); refs > 4*maxSegments || len(out) == maxSegments {
+				tooLarge("too many segments")
+			}
+			out = append(out, s)
+			if ended = ended || s.kind == segEndOfPage; !whole {
+				fail("the data ends too early")
 			}
 		}
-	}()
-	refs := 0
-	for len(r.rest()) >= 11 && len(out) < maxSegments {
-		s := &segment{number: r.bits(32)}
-		flags := int(r.bits(8))
-		s.kind = flags & 63
-		n := int(r.bits(3))
-		if n == 7 {
-			n = int(r.bits(29))
-			r.take((n + 8) / 8)
-		} else {
-			r.bits(5)
+		if len(bytes.Trim(r.rest(), "\x00\r\n")) > 0 {
+			fail("the data ends inside a segment")
 		}
-		if refs += n; refs > 4*maxSegments {
-			return out
-		}
-		size := 32
-		if s.number <= 256 {
-			size = 8
-		} else if s.number <= 65536 {
-			size = 16
-		}
-		for range n {
-			s.refs = append(s.refs, r.bits(size))
-		}
-		if flags&0x40 != 0 {
-			r.bits(32)
-		} else {
-			r.bits(8)
-		}
-		length := r.bits(32)
-		switch {
-		case length == 0xFFFFFFFF && s.kind == 38:
-			s.data, s.open = r.take(openLength(r.rest())), true
-		case int64(length) > int64(len(r.rest())):
-			s.data = r.rest() // cut off: what there is may be most of it
-			out = append(out, s)
-			return out
-		default:
-			s.data = r.take(int(length))
-		}
-		out = append(out, s)
+	})
+	if err != nil && !ended && d.fault == nil {
+		d.fault = err
 	}
 	return out
+}
+
+// readSegment reads the header of a segment, 7.2, and takes its data; whole is
+// false if some of that is missing.
+func readSegment(r *bitReader) (s *segment, whole bool) {
+	s = &segment{number: r.bits(32)}
+	flags := int(r.bits(8))
+	s.kind = flags & 63
+	n := int(r.bits(3))
+	if n == 7 {
+		n = int(r.bits(29))
+		r.take((n + 8) / 8)
+	} else {
+		r.bits(5)
+	}
+	size := 32
+	if s.number <= 256 {
+		size = 8
+	} else if s.number <= 65536 {
+		size = 16
+	}
+	if n > 4*maxSegments {
+		tooLarge("too many segments")
+	}
+	for range n {
+		s.refs = append(s.refs, r.bits(size))
+	}
+	if flags&0x40 != 0 {
+		r.bits(32)
+	} else {
+		r.bits(8)
+	}
+	length := r.bits(32)
+	switch {
+	case length == 0xFFFFFFFF && s.kind == 38:
+		s.data, s.open = r.take(openLength(r.rest())), true
+	case int64(length) > int64(len(r.rest())):
+		s.data = r.rest() // what there is may be most of it
+		return s, false
+	default:
+		s.data = r.take(int(length))
+	}
+	return s, true
 }
 
 // openLength finds the end of a generic region whose length is not stored,
@@ -354,16 +397,18 @@ func openLength(b []byte) int {
 	if len(b) < 19 {
 		fail("the data ends too early")
 	}
-	end := [2]byte{0xFF, 0xAC}
+	// The adaptive pixels come first, and may look like the end.
+	end, from := [2]byte{0xFF, 0xAC}, 18+2*len(templates[b[17]>>1&3].at)
 	if b[17]&1 != 0 {
-		end = [2]byte{0, 0}
+		end, from = [2]byte{0, 0}, 18
 	}
-	for i := 18; i+6 <= len(b); i++ {
+	for i := from; i+6 <= len(b); i++ {
 		if b[i] == end[0] && b[i+1] == end[1] {
 			return i + 6
 		}
 	}
-	return len(b)
+	fail("a region has no end")
+	return 0
 }
 
 func (d *decoder) segment(s *segment, h int) {
@@ -374,7 +419,7 @@ func (d *decoder) segment(s *segment, h int) {
 	case segPatterns:
 		d.patternDict(s)
 	case segTables:
-		s.table = readTable(s.data)
+		s.table = d.readTable(s.data)
 	case segPage:
 		if d.page != nil {
 			refuse("more than one page")
@@ -394,6 +439,9 @@ func (d *decoder) segment(s *segment, h int) {
 		}
 	case 4, 6, 7, 20, 22, 23, 36, 38, 39, 40, 42, 43:
 		d.region(s)
+	case segEndOfPage, segStripe, segEndOfFile, segProfiles, segPalette, segExtension:
+	default:
+		d.note("a segment of an unknown type")
 	}
 	s.data = nil
 }
@@ -431,12 +479,15 @@ func (d *decoder) region(s *segment) {
 		tmpl := flags >> 1 & 3
 		switch {
 		case flags&1 != 0:
-			b = d.mmr(r, w, h)
+			var err error
+			if b, err = d.mmr(r, w, h); err != nil {
+				d.note(err.Error())
+			}
 		case flags&16 != 0:
 			refuse("twelve adaptive pixels")
 		default:
 			at := readAT(r, len(templates[tmpl].at))
-			b = d.generic(newArith(r.rest()), genericContexts(), w, h, tmpl, at, flags&8 != 0, nil)
+			b = d.generic(d.arith(r.rest()), genericContexts(), w, h, tmpl, at, flags&8 != 0, nil)
 		}
 	default:
 		flags := int(r.bits(8))
@@ -444,8 +495,7 @@ func (d *decoder) region(s *segment) {
 		if flags&1 == 0 {
 			at = readRefineAT(r)
 		}
-		var ref *bitmap
-		dx, dy := 0, 0
+		var ref, part *bitmap
 		for _, k := range s.refs {
 			if q := d.segments[k]; q != nil && q.region != nil {
 				ref = q.region
@@ -455,16 +505,21 @@ func (d *decoder) region(s *segment) {
 			if d.page == nil {
 				fail("there is no page")
 			}
-			ref, dx, dy = d.page, -x, -y
+			// The part of the page where the region lies, 7.4.7.5: what is
+			// around it does not count.
+			ref = d.newBitmap(w, h)
+			d.lay(ref, d.page, -x, -y, opReplace)
+			part = ref
 		}
-		b = d.refine(newArith(r.rest()), refineContexts(), w, h, flags&1, ref, dx, dy, at, flags&2 != 0)
+		b = d.refine(d.arith(r.rest()), refineContexts(), w, h, flags&1, ref, 0, 0, at, flags&2 != 0)
+		d.drop(part)
 	}
 	if s.kind&3 == 0 {
-		d.keep(b)
 		s.region = b
 		return
 	}
 	d.lay(d.page, b, x, y, op)
+	d.drop(b)
 }
 
 // textSegment reads the header of a text region segment, 7.4.3, and decodes
@@ -472,7 +527,7 @@ func (d *decoder) region(s *segment) {
 func (d *decoder) textSegment(s *segment, r *bitReader, w, h int) *bitmap {
 	flags := int(r.bits(16))
 	t := &textRegion{refine: flags&2 != 0, w: w, h: h, logStrips: flags >> 2 & 3, corner: flags >> 4 & 3,
-		transposed: flags&64 != 0, op: flags >> 7 & 3, black: flags&512 != 0,
+		transposed: flags&64 != 0, alone: true, op: flags >> 7 & 3, black: flags&512 != 0,
 		offset: int(int8((flags>>10&31)<<3)) >> 3, template: flags >> 15 & 1, symbols: d.symbolsOf(s)}
 	huff := flags&1 != 0
 	hflags := 0
@@ -485,7 +540,7 @@ func (d *decoder) textSegment(s *segment, r *bitReader, w, h int) *bitmap {
 	t.instances = r.size()
 	t.codeLen = codeLen(len(t.symbols))
 	if !huff {
-		t.a, t.cx = newArith(r.rest()), newTextContexts(t.codeLen)
+		t.a, t.cx = d.arith(r.rest()), newTextContexts(t.codeLen)
 		return d.text(t)
 	}
 	tables := d.tablesOf(s)
@@ -500,6 +555,8 @@ func (d *decoder) textSegment(s *segment, r *bitReader, w, h int) *bitmap {
 		rsize: tables.pick((hflags>>14&1)*3, 1),
 	}
 	d.spend(64 * int64(len(t.symbols)))
+	d.hold(lineBytes * int64(len(t.symbols)))
+	defer func() { d.room += lineBytes * int64(len(t.symbols)) }()
 	t.tab.id = readSymbolCodes(r, len(t.symbols))
 	t.huff, t.cx = r, newTextContexts(0)
 	return d.text(t)
@@ -558,23 +615,34 @@ func (l *tableList) pick(choice int, numbers ...int) *huffTable {
 }
 
 // mmr decodes a bitmap in MMR coding, 6.2.6, from r, and takes whole bytes.
-func (d *decoder) mmr(r *bitReader, w, h int) *bitmap {
+// With an error it has the rows until the fault.
+func (d *decoder) mmr(r *bitReader, w, h int) (*bitmap, error) {
 	b := d.newBitmap(w, h)
 	if w == 0 || h == 0 {
-		return b
+		return b, nil
 	}
+	packed := area(w, h) / 8
 	d.spend(2 * area(w, h))
+	d.hold(packed)
 	data, used, err := ccitt.DecodeMMR(r.rest(), w, h)
-	if err != nil {
-		fail(err.Error())
-	}
+	d.room += packed
+	d.spend(16 * int64(used)) // many short codes for few pixels
 	r.take(used)
 	stride := (w + 7) / 8
-	for y := range h {
+	for y := range len(data) / stride {
 		from := data[y*stride:][:stride]
 		for x := range b.row(y) {
 			b.pix[y*w+x] = from[x>>3] >> (7 - x&7) & 1
 		}
+	}
+	return b, err
+}
+
+// allMMR is mmr where only the whole bitmap is of use.
+func (d *decoder) allMMR(r *bitReader, w, h int) *bitmap {
+	b, err := d.mmr(r, w, h)
+	if err != nil {
+		fail(err.Error())
 	}
 	return b
 }

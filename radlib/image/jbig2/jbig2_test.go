@@ -2,14 +2,17 @@ package jbig2
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
+	"math/bits"
 	"math/rand/v2"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -193,6 +196,31 @@ func refineSamples() (out []sample) {
 			}))
 		}
 	}
+	// A part of the page. What lies around it on the page is not looked at.
+	const px, py = 30, 20
+	old, part := newTestBitmap(90, 70), newTestBitmap(90, 70)
+	for y := range old.h {
+		copy(old.row(y), pic.row(y + py)[px:])
+	}
+	copy(part.pix, near(old, 6).pix)
+	all := newTestBitmap(testW, testH)
+	copy(all.pix, pic.pix)
+	for y := range part.h {
+		copy(all.row(y + py)[px:], part.row(y))
+	}
+	for tmpl := range 2 {
+		e := newEncoder()
+		at := [][2]int{{-1, -1}, {-1, -1}}
+		e.refine(refineContexts(), part, old, 0, 0, tmpl, at, false)
+		head := append(regionInfo(part.w, part.h, px, py, opReplace), byte(tmpl))
+		if tmpl == 0 {
+			head = append(head, atBytes(at)...)
+		}
+		out = append(out, onePage(fmt.Sprintf("refinement of a part %d", tmpl), all, func(f *file) {
+			f.add(38, genericSegment(pic, 0, 0, opOr, 0, defaultAT(0), false))
+			f.add(42, append(head, e.flush()...))
+		}))
+	}
 	return out
 }
 
@@ -213,7 +241,7 @@ type textCase struct {
 	refine     bool
 	rtmpl      int
 	huff       bool
-	choice     int // of the Huffman tables
+	choice     int // of the Huffman tables: 0 and 1, 2 for the rest of them, 3 for own ones
 	symHuff    int // the symbols: 0 arithmetic, 1 Huffman with MMR, 2 without
 	symRefine  bool
 	kept       bool // the second dictionary goes on with the contexts of the first
@@ -237,6 +265,9 @@ var textCases = []textCase{
 	{name: "huffman refined", huff: true, symHuff: 1, refine: true, choice: 1, corner: 1},
 	{name: "huffman refined 1", huff: true, symHuff: 2, refine: true, rtmpl: 1, logStrips: 1, corner: 3},
 	{name: "huffman symbols, arithmetic text", symHuff: 1, corner: 1},
+	{name: "huffman other tables", huff: true, symHuff: 1, refine: true, choice: 2, corner: 1},
+	{name: "huffman own tables", huff: true, symHuff: 2, refine: true, choice: 3, corner: 1, logStrips: 1},
+	{name: "huffman refined symbols", huff: true, symHuff: 1, symRefine: true, corner: 1},
 }
 
 // size is the size of symbol i along the line, and across it.
@@ -249,6 +280,9 @@ func (c *textCase) advance(b *bitmap) int {
 
 func textSample(c textCase) sample {
 	syms := marks()
+	if c.choice == 2 { // tables B.2 and B.4 are for symbols in the order of their size
+		slices.SortStableFunc(syms, func(a, b *bitmap) int { return cmp.Or(a.h-b.h, a.w-b.w) })
+	}
 	r := rand.New(rand.NewPCG(7, 9))
 	want := newTestBitmap(testW, testH)
 	rat := [][2]int{{-2, -1}, {1, 1}}
@@ -322,11 +356,27 @@ func textSample(c textCase) sample {
 			flags |= 64
 		}
 		d := append(regionInfo(testW, testH, 0, 0, opOr), byte(flags>>8), byte(flags))
-		tab := textTables{fs: standard(6 + c.choice), ds: standard(8 + 2*c.choice), dt: standard(11 + 2*c.choice), rdw: standard(14 + c.choice),
-			rdh: standard(14 + c.choice), rdx: standard(15), rdy: standard(15), rsize: standard(1)}
+		// The numbers of the tables, and how the flags name them.
+		nums, choice := [...]int{6, 8, 11, 14, 14, 15, 15, 1}, []int{0, 0, 0, 0, 0, 1, 1, 0}
+		switch c.choice {
+		case 1:
+			nums, choice = [...]int{7, 10, 13, 15, 15, 15, 15, 1}, []int{1, 2, 2, 1, 1, 1, 1, 0}
+		case 2:
+			nums, choice = [...]int{7, 9, 12, 14, 14, 15, 15, 1}, []int{1, 1, 1, 0, 0, 1, 1, 0}
+		case 3:
+			nums, choice = [...]int{7, 10, 12, 14, 15, 14, 15, 1}, []int{3, 3, 3, 3, 3, 3, 3, 1}
+			for _, n := range nums {
+				dict = append(dict, f.add(segTables, tableSegment(standardLines[n-1])))
+			}
+		}
+		std := func(i int) *huffTable { return standard(nums[i]) }
+		tab := textTables{fs: std(0), ds: std(1), dt: std(2), rdw: std(3), rdh: std(4), rdx: std(5), rdy: std(6), rsize: std(7)}
 		if c.huff {
-			k := c.choice
-			d = binary.BigEndian.AppendUint16(d, uint16(k|2*k<<2|2*k<<4|k<<6|k<<8|1<<10|1<<12))
+			k := 0
+			for i, v := range choice {
+				k |= v << (2 * i)
+			}
+			d = binary.BigEndian.AppendUint16(d, uint16(k))
 		}
 		if c.refine && c.rtmpl == 0 {
 			d = append(d, atBytes(rat)...)
@@ -456,6 +506,17 @@ func (c *textCase) dict(f *file, syms []*bitmap, rat [][2]int) []uint32 {
 		}
 		return []uint32{f.add(0, arithDict(syms[:4], 0, 0, 0, cx)), f.add(0, arithDict(syms[4:], 2, 0, 0, genericContexts()))}
 	}
+	if c.symRefine && c.symHuff > 0 {
+		var olds []*bitmap
+		for i, b := range syms {
+			olds = append(olds, near(b, uint64(40+i)))
+		}
+		k := f.add(0, arithDict(olds, 1, 0, 0, genericContexts()))
+		cx := newTextContexts(0) // the second goes on with those of the first
+		first := f.add(0, huffRefinedDict(olds, syms[:5], 0, 1<<9, rat, cx), k)
+		all := append(slices.Clone(olds), syms[:5]...)
+		return []uint32{first, f.add(0, huffRefinedDict(all, syms[5:], 5, 1<<8, rat, cx), k, first)}
+	}
 	if c.symRefine {
 		// The symbols of a first dictionary, changed: some from one, and
 		// one put together from two.
@@ -468,16 +529,33 @@ func (c *textCase) dict(f *file, syms []*bitmap, rat [][2]int) []uint32 {
 	}
 	w := &bitWriter{}
 	h := 0
+	flags, tabH, tabW, tabSize := 1|1<<2|1<<4, standard(5), standard(3), standard(1)
+	var refs []uint32
+	switch c.choice {
+	case 2:
+		flags, tabH, tabW = 1, standard(4), standard(2)
+	case 3:
+		flags = 1 | 3<<2 | 3<<4 | 1<<6
+		for _, n := range []int{5, 3, 1} {
+			refs = append(refs, f.add(segTables, tableSegment(standardLines[n-1])))
+		}
+		// A height with no symbols, one more than the first and taken back.
+		w.integer(tabH, 1)
+		w.integer(tabW, oob)
+		w.integer(tabSize, 0)
+		w.align()
+		h = 1
+	}
 	for i := 0; i < len(syms); {
-		w.integer(standard(5), int64(syms[i].h-h))
+		w.integer(tabH, int64(syms[i].h-h))
 		h = syms[i].h
 		width, total, j := 0, 0, i
 		for ; j < len(syms) && syms[j].h == h; j++ {
-			w.integer(standard(3), int64(syms[j].w-width))
+			w.integer(tabW, int64(syms[j].w-width))
 			width = syms[j].w
 			total += width
 		}
-		w.integer(standard(3), oob)
+		w.integer(tabW, oob)
 		row := newTestBitmap(total, h)
 		x := 0
 		for ; i < j; i++ {
@@ -489,10 +567,10 @@ func (c *textCase) dict(f *file, syms []*bitmap, rat [][2]int) []uint32 {
 		if c.symHuff == 1 {
 			m := &bitWriter{}
 			m.mmr(row)
-			w.integer(standard(1), int64(len(m.b)))
+			w.integer(tabSize, int64(len(m.b)))
 			w.bytes(m.b)
 		} else {
-			w.integer(standard(1), 0)
+			w.integer(tabSize, 0)
 			w.align()
 			for y := range h {
 				for _, v := range row.row(y) {
@@ -504,9 +582,95 @@ func (c *textCase) dict(f *file, syms []*bitmap, rat [][2]int) []uint32 {
 	}
 	w.integer(standard(1), 0)
 	w.integer(standard(1), int64(len(syms)))
-	d := []byte{0, 1 | 1<<2 | 1<<4}
+	d := []byte{0, byte(flags)}
 	d = append(append(d, u32(len(syms))...), u32(len(syms))...)
-	return []uint32{f.add(0, append(d, w.b...))}
+	return []uint32{f.add(0, append(d, w.b...), refs...)}
+}
+
+// tableSegment holds a table whose ranges follow on each other, B.2.
+func tableSegment(lines []huffLine) []byte {
+	var ranges []huffLine
+	low, high, out := huffLine{}, huffLine{}, huffLine{}
+	for _, l := range lines {
+		switch {
+		case l.kind == below:
+			low = l
+		case l.kind == outOfBand:
+			out = l
+		case l.bits == 32:
+			high = l
+		default:
+			ranges = append(ranges, l)
+		}
+	}
+	last := ranges[len(ranges)-1]
+	w := &bitWriter{}
+	w.bits(uint64(3<<1|4<<4|b2i(out.prefix > 0)), 8) // 4 bits for the prefixes, 5 for the ranges
+	w.bits(uint64(uint32(ranges[0].low)), 32)
+	w.bits(uint64(uint32(last.low+1<<last.bits)), 32)
+	for _, l := range ranges {
+		w.bits(uint64(l.prefix), 4)
+		w.bits(uint64(l.bits), 5)
+	}
+	w.bits(uint64(low.prefix), 4)
+	w.bits(uint64(high.prefix), 4)
+	if out.prefix > 0 {
+		w.bits(uint64(out.prefix), 4)
+	}
+	return w.b
+}
+
+// huffRefinedDict makes syms from olds in Huffman coding, symbol i from
+// olds[from+i], and exports only them.
+func huffRefinedDict(olds, syms []*bitmap, from, flags int, rat [][2]int, cx *textContexts) []byte {
+	w := &bitWriter{}
+	n := lenOf(len(olds) + len(syms))
+	refined := func(b, ref *bitmap, dx, dy int) {
+		e := newEncoder()
+		e.refine(cx.refine, b, ref, dx, dy, 0, rat, false)
+		data := e.flush()
+		w.integer(standard(1), int64(len(data)))
+		w.bytes(data)
+	}
+	h := 0
+	for i, b := range syms {
+		w.integer(standard(5), int64(b.h-h))
+		h = b.h
+		w.integer(standard(3), int64(b.w))
+		if i%2 == 0 {
+			w.integer(standard(1), 1)
+			w.bits(uint64(from+i), n)
+			w.integer(standard(15), 1)
+			w.integer(standard(15), -1)
+			refined(b, olds[from+i], 1, -1)
+			w.integer(standard(3), oob)
+			continue
+		}
+		// Two: the old one refined to all of the new one, and once more.
+		w.integer(standard(1), 2)
+		w.integer(standard(11), 1) // starts a line above
+		w.integer(standard(11), 1)
+		w.integer(standard(6), 0)
+		for k := range 2 {
+			if k > 0 {
+				w.integer(standard(8), int64(-(b.w - 1)))
+			}
+			w.bits(uint64(from+i), n)
+			w.bits(1, 1)
+			for range 4 {
+				w.integer(standard(15), 0)
+			}
+			refined(b, olds[from+i], 0, 0)
+		}
+		w.integer(standard(8), oob)
+		w.integer(standard(3), oob)
+	}
+	w.integer(standard(1), int64(len(olds)))
+	w.integer(standard(1), int64(len(syms)))
+	flags |= 1 | 2 | 1<<2 | 1<<4
+	d := append([]byte{byte(flags >> 8), byte(flags)}, atBytes(rat)...)
+	d = append(append(d, u32(len(syms))...), u32(len(syms))...)
+	return append(d, w.b...)
 }
 
 // arithDict is a dictionary of syms, a class of height for each. It exports
@@ -691,8 +855,8 @@ func samples() []sample {
 	return append(out, halftoneSamples()...)
 }
 
-// The samples cover every kind of segment. PDFium 5.15 (pypdfium2) reads all of
-// them as the same pictures, and so does poppler but for its handling of typical
+// The samples cover every kind of segment. PDFium 5.15 (pypdfium2) reads
+// them as the same pictures (TestSamplesAsChecked), and so does poppler but for its handling of typical
 // refinement, MMR and some halftones (2026-12-25); set JBIG2_SAMPLES to a folder
 // to try others.
 func TestDecode(t *testing.T) {
@@ -762,7 +926,7 @@ func TestDecodeParts(t *testing.T) {
 		t.Fatal(len(f.b))
 	}
 	// The dictionaries first, then the page and the text.
-	seg := readSegments(s.data)
+	seg := (&decoder{}).readSegments(s.data)
 	at := pageLen
 	for _, q := range seg[1:3] {
 		at += 11 + len(q.data)
@@ -828,7 +992,7 @@ func TestReadTable(t *testing.T) {
 	}
 	w.bits(0, 3)
 	w.bits(3, 3)
-	got, want := readTable(w.b), standard(1)
+	got, want := (&decoder{work: 1 << 20, room: 1 << 20}).readTable(w.b), standard(1)
 	if !slices.Equal(got.lines, want.lines) || got.count != want.count {
 		t.Errorf("%v, want %v", got, want)
 	}
@@ -977,7 +1141,7 @@ func TestEmptyBitmapsAreCounted(t *testing.T) {
 }
 
 func TestSymbolsPassedOnAreCounted(t *testing.T) {
-	const n = 1 << 16
+	const n = 1 << 13
 	at := atBytes(templates[0].at)
 	dict := func(flags, news int, runs ...int64) []byte {
 		e := newEncoder()
@@ -1007,11 +1171,187 @@ func TestSymbolsPassedOnAreCounted(t *testing.T) {
 		if _, err := decode(f.b, nil, 64, 64); err != nil {
 			t.Fatal(err)
 		}
-		for range 200 { // 100 MB of pointers, in 7 KB
+		for range 200 { // 13 MB of pointers, in 7 KB
 			more(f, first)
 		}
 		if _, err := decode(f.b, nil, 64, 64); err == nil {
 			t.Errorf("%s of 200 dictionaries: no error", name)
+		}
+	}
+}
+
+// The encoder of these tests uses the tables of the decoder, so an error in
+// them would not show. PDFium (pypdfium2 5.15) decodes the samples of this
+// sum to the same pictures, but for "refinement of a part": there it looks at
+// some of the page around the region, and not at all of it. If the sum changes,
+// have PDFium decode them again (JBIG2_SAMPLES).
+func TestSamplesAsChecked(t *testing.T) {
+	h := sha256.New()
+	for _, s := range samples() {
+		h.Write(s.data)
+		h.Write(s.want.pix)
+	}
+	if got := fmt.Sprintf("%x", h.Sum(nil)); got != samplesSum {
+		t.Errorf("the samples have changed: %s", got)
+	}
+}
+
+const samplesSum = "ef21a67b17ffb455d5955ffcc02e25134b5870d37a6a2778216cbbbdebd3c70a"
+
+// Data that is cut short is never taken for whole.
+func TestCutShort(t *testing.T) {
+	for _, s := range samples() {
+		ends := map[int]bool{}
+		at := 0
+		for _, q := range (&decoder{}).readSegments(s.data) {
+			if at += 11 + len(q.refs) + len(q.data); len(q.refs) > 4 {
+				at += 3 + (len(q.refs)+8)/8
+			}
+			for i := range 4 { // the next one starts with three zeros
+				ends[at+i] = true
+			}
+		}
+		if at != len(s.data) {
+			t.Fatalf("%s: segments of %d bytes, not %d", s.name, at, len(s.data))
+		}
+		step := 7
+		if testing.Short() {
+			step = 97
+		}
+		for n := 1; n < len(s.data); n += step {
+			if _, err := decode(s.data[:n], nil, testW, testH); err == nil && !ends[n] {
+				t.Errorf("%s: %d of %d bytes: no error", s.name, n, len(s.data))
+			}
+		}
+	}
+
+	// The segment is as long as it says, but the coded data is not.
+	pic := testPicture()
+	for _, cut := range []int{20, 100, 200} {
+		d := genericSegment(pic, 0, 0, opOr, 0, defaultAT(0), false)
+		s := onePage("", pic, func(f *file) { f.add(38, d[:len(d)-cut]); f.add(segEndOfPage, nil) })
+		pix, err := decode(s.data, nil, testW, testH)
+		if !errors.Is(err, ErrFormat) || !bytes.Equal(pix[:20*testW], pic.pix[:20*testW]) {
+			t.Errorf("%d bytes less: %v", cut, err)
+		}
+	}
+	// MMR coding: the rows before the end are there.
+	w := &bitWriter{}
+	w.mmr(pic)
+	s := onePage("", pic, func(f *file) {
+		f.add(38, append(append(regionInfo(testW, testH, 0, 0, opOr), 1), w.b[:len(w.b)-5]...))
+	})
+	pix, err := decode(s.data, nil, testW, testH)
+	if !errors.Is(err, ErrFormat) || !bytes.Equal(pix[:110*testW], pic.pix[:110*testW]) {
+		t.Errorf("MMR: %v", err)
+	}
+}
+
+// What may follow the last segment, and what not.
+func TestAfterTheSegments(t *testing.T) {
+	pic := testPicture()
+	s := onePage("", pic, func(f *file) { f.add(38, genericSegment(pic, 0, 0, opOr, 0, defaultAT(0), false)) })
+	for tail, good := range map[string]bool{"": true, "\r\n": true, "\x00\x00\x00": true, "abc": false, "not a segment at all": false} {
+		pix, err := decode(append(bytes.Clone(s.data), tail...), nil, testW, testH)
+		if (err == nil) != good || !known(err) || !bytes.Equal(pix, pic.pix) {
+			t.Errorf("%q: %v", tail, err)
+		}
+	}
+}
+
+// Regions of unknown length whose data holds what looks like the end, and one
+// in MMR coding.
+func TestOpenLength(t *testing.T) {
+	pic := testPicture()
+	at := [][2]int{{3, -1}, {-84, -1}, {2, -2}, {-2, -2}} // the bytes FF AC
+	w := &bitWriter{}
+	w.mmr(pic)
+	for name, d := range map[string][]byte{
+		"adaptive pixels": genericSegment(pic, 0, 0, opOr, 0, at, false),
+		"MMR":             append(append(append(regionInfo(testW, testH, 0, 0, opOr), 1), w.b...), 0, 0),
+	} {
+		f := &file{}
+		f.page(testW, testH, 0)
+		start := len(f.b)
+		f.add(38, d)
+		copy(f.b[start+7:], []byte{255, 255, 255, 255})
+		f.b = append(f.b, u32(testH)...)
+		f.add(segEndOfPage, nil)
+		if pix, err := decode(f.b, nil, testW, testH); err != nil || !bytes.Equal(pix, pic.pix) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// Some coders leave out the end of the last strip.
+func TestTextWithoutEnd(t *testing.T) {
+	c := textCase{name: "text", huff: true, symHuff: 1, corner: 1}
+	s := textSample(c)
+	segs := (&decoder{}).readSegments(s.data)
+	last := segs[len(segs)-1]
+	// The end is the code 01 in the last byte, before zeros that fill it.
+	b := bytes.Clone(s.data)
+	end := b[len(b)-1]
+	k := bits.TrailingZeros8(end)
+	b[len(b)-1] = end &^ (1 << k) // now 00: no longer the end
+	if len(last.data) == 0 {
+		t.Fatal("no text")
+	}
+	if pix, err := decode(b, nil, testW, testH); err != nil || !bytes.Equal(pix, s.want.pix) {
+		t.Errorf("%v", err)
+	}
+}
+
+// Small data that asks for much memory or time is refused before it has it.
+func TestBombs(t *testing.T) {
+	table := make([]byte, 9+1<<14+1)
+	table[0] = 0 // a bit for each prefix and range
+	copy(table[5:], u32(1<<16))
+	big := func(side int, add func(f *file)) []byte {
+		f := &file{}
+		f.page(side, side, 0)
+		add(f)
+		return f.b
+	}
+	symbols := func(f *file) { // of 5800 x 5800 pixels, each made of no others
+		e := newEncoder()
+		var dh, dw, ai intContext
+		e.integer(&dh, 5800)
+		for i := range 8 {
+			e.integer(&dw, int64(b2i(i == 0)*5800))
+			e.integer(&ai, 0)
+			e.integer(&newTextContexts(0).dt, 0)
+		}
+		d := append([]byte{0, 2}, atBytes(defaultAT(0))...)
+		d = append(append(d, atBytes(refineAT)...), u32(8)...)
+		f.add(segSymbols, slices.Concat(d, u32(8), e.flush()))
+	}
+	cells := func(f *file) {
+		k := f.add(segPatterns, append([]byte{1, 1, 1, 0, 0, 0, 1}, 0xFF))
+		d := append(regionInfo(4096, 4096, 0, 0, 0), 0)
+		for _, v := range []int{8192, 4096, 0, 0, 0} {
+			d = append(d, u32(v)...)
+		}
+		f.add(22, append(d, 0xFF, 0xAC), k)
+	}
+	for _, c := range []struct {
+		name, why string
+		data      []byte
+	}{
+		{"tables", "", big(1, func(f *file) {
+			for range 100 {
+				f.add(segTables, table)
+			}
+		})},
+		{"symbols of one height", "it takes too much memory", big(4096, symbols)},
+		{"cells", "it takes too much memory", big(4096, cells)},
+		{"a tiny page", "it takes too long to decode", big(1, func(f *file) {
+			f.add(38, slices.Concat(regionInfo(1000, 1000, 0, 0, 0), []byte{0}, atBytes(defaultAT(0))))
+		})},
+	} {
+		_, err := Decode(c.data, nil)
+		if !errors.Is(err, ErrTooLarge) || !strings.Contains(err.Error(), c.why) {
+			t.Errorf("%s, %d bytes: %v", c.name, len(c.data), err)
 		}
 	}
 }

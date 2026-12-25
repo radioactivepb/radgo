@@ -20,13 +20,13 @@ black := img.Pix[y*img.Stride+x] == 1
 
 Decoded: generic regions (arithmetic coding with all four templates and adaptive pixels anywhere, and MMR), refinement regions, symbol dictionaries and text regions (arithmetic and Huffman coding, the standard tables and own ones, refined and aggregated symbols), pattern dictionaries and halftone regions; pages in stripes and of unknown height; regions of unknown length; all combination operators.
 
-Not supported (ErrUnsupported): files with a header of their own (.jb2), data of more than one page, and what the second edition added: the generic template with twelve adaptive pixels, and colour. A symbol dictionary or pattern dictionary in MMR coding whose symbols of one height are more than 2^17 pixels wide together is ErrFormat. There is no encoder.
+Not supported (ErrUnsupported): files with a header of their own (.jb2), data of more than one page, and what the second edition added: the generic template with twelve adaptive pixels, and colour. MMR coding more than 2^17 pixels wide is ErrFormat, be it a region, the symbols of one height or the patterns of a dictionary. There is no encoder.
 
 ### Limits
 
 - [DefaultMaxPixels](<#DefaultMaxPixels>): a picture of at most 2^26 pixels, checked before its memory is taken; Options.MaxPixels changes it. The page that the data describes and each region may have at most twice the pixels of the picture plus 2^20.
-- Memory: a byte for each pixel of the page, of the region that is being decoded and of the symbols and patterns kept for later segments, together at most about seven for each pixel of the picture plus 70 MiB (ErrTooLarge).
-- Time: 40 steps for each pixel of the picture plus 2^26. Coded pixels count as 8 steps, refined ones as 24, copied ones as one; the picture itself, coded once, takes about 9. Data that needs more is ErrTooLarge.
+- Memory: a byte for each pixel of the page, of the region that is being decoded and of the symbols and patterns kept for later segments, four for each cell of a halftone, 64 for each line of a Huffman table: together at most about six for each pixel of the picture plus 70 MiB (ErrTooLarge).
+- Time: 40 steps for each pixel of the picture, plus 1024 for each byte of data and 2^20, these two at most 2^26. Coded pixels count as 8 steps, refined ones as 24, copied ones as one; the picture itself, coded once, takes about 9. Data that needs more is ErrTooLarge.
 
 ### Concurrency
 
@@ -36,7 +36,7 @@ Decode may be called from many goroutines. The returned image belongs to the cal
 
 Experimental: new in 0.7; may change in any release (API.md, "Stability and experimental packages").
 
-Written from the text of ITU\-T T.88 alone. Pictures of every segment type above, made by the encoder in the tests, were given to PDFium, which decodes them to the same pixels.
+Written from the text of ITU\-T T.88 alone. Pictures of every segment type above, made by the encoder in the tests, were given to PDFium, which decodes them to the same pixels, but for the refinement of a part of the page: PDFium looks at some pixels around that part, this package at none.
 
 ## Index
 
@@ -61,6 +61,7 @@ const DefaultMaxPixels = 1 << 26
 ```go
 var (
     // ErrFormat reports data that is damaged, cut short or no JBIG2 page.
+    // The format has no checksums, so damage can also go unnoticed.
     ErrFormat = errors.New("jbig2: invalid data")
     // ErrTooLarge reports a picture over Options.MaxPixels, or data that
     // needs more memory or time than such a picture may take.
@@ -80,7 +81,7 @@ func Decode(data []byte, opt *Options) (*image.Paletted, error)
 
 Decode decodes the page in data, segments without a file header. In the picture's palette 0 is white and 1 is black; a PDF's JBIG2Decode filter gives samples the other way round, with 0 for black.
 
-If the data is damaged after the start of the page, Decode returns what it decoded until then, with an error: the picture is not nil, and what is missing in it is white. All errors wrap ErrFormat, ErrTooLarge or ErrUnsupported.
+If the data is damaged or cut short after the start of the page, Decode returns what it decoded, with an error: the picture is not nil, and what is missing in it has the colour of the empty page, mostly white. A region that is cut short may end in noise. After the end of the page only a second page is an error; before it, up to ten bytes of zeros and line ends may follow the last segment. All errors wrap ErrFormat, ErrTooLarge or ErrUnsupported.
 
 <details><summary>Example</summary>
 <p>

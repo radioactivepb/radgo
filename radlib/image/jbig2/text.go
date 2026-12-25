@@ -33,9 +33,10 @@ type textRegion struct {
 	black      bool
 	op         int
 	transposed bool
-	corner     int // 0 lower left, 1 upper left, 2 lower right, 3 upper right
-	offset     int // SBDSOFFSET
-	template   int // of refinements
+	alone      bool // a segment: nothing follows its last instance
+	corner     int  // 0 lower left, 1 upper left, 2 lower right, 3 upper right
+	offset     int  // SBDSOFFSET
+	template   int  // of refinements
 	at         [][2]int
 
 	// One of these is set.
@@ -93,6 +94,9 @@ func (d *decoder) text(t *textRegion) *bitmap {
 		s := first
 		for n := 0; ; n++ {
 			d.spend(64)
+			if done == t.instances && t.alone {
+				break // some coders leave out the end of the last strip
+			}
 			if n > 0 {
 				ds, ok := t.integer(&cx.ds, t.tab.ds)
 				if !ok {
@@ -112,7 +116,7 @@ func (d *decoder) text(t *textRegion) *bitmap {
 					at += t.must(&cx.it, nil)
 				}
 			}
-			sym := d.instance(t, cx)
+			sym, own := d.instance(t, cx)
 			w, h := sym.w, sym.h
 			left, upper := t.corner < 2, t.corner&1 == 1
 			// The pen moves by the size of the symbol, before or after it is
@@ -135,6 +139,9 @@ func (d *decoder) text(t *textRegion) *bitmap {
 				y -= h - 1
 			}
 			d.lay(b, sym, x, y, t.op)
+			if own {
+				d.drop(sym)
+			}
 			if after {
 				s = place(s + size)
 			}
@@ -143,8 +150,9 @@ func (d *decoder) text(t *textRegion) *bitmap {
 	return b
 }
 
-// instance reads which symbol comes next, and how it differs.
-func (d *decoder) instance(t *textRegion, cx *textContexts) *bitmap {
+// instance reads which symbol comes next, and how it differs; own is true for
+// one that was made for this place.
+func (d *decoder) instance(t *textRegion, cx *textContexts) (sym *bitmap, own bool) {
 	id := 0
 	switch {
 	case t.huff == nil:
@@ -157,22 +165,22 @@ func (d *decoder) instance(t *textRegion, cx *textContexts) *bitmap {
 	if id >= len(t.symbols) || t.symbols[id] == nil {
 		fail("no such symbol")
 	}
-	sym := t.symbols[id]
+	sym = t.symbols[id]
 	if !t.refine {
-		return sym
+		return sym, false
 	}
 	if t.huff != nil {
 		if t.huff.bits(1) == 0 {
-			return sym
+			return sym, false
 		}
 	} else if t.must(&cx.ri, nil) == 0 {
-		return sym
+		return sym, false
 	}
 	rdw, rdh := t.must(&cx.rdw, t.tab.rdw), t.must(&cx.rdh, t.tab.rdh)
 	rdx, rdy := t.must(&cx.rdx, t.tab.rdx), t.must(&cx.rdy, t.tab.rdy)
 	a := t.a
 	if t.huff != nil {
-		a = newArith(t.huff.take(t.must(nil, t.tab.rsize)))
+		a = d.arith(t.huff.take(t.must(nil, t.tab.rsize)))
 	}
-	return d.refine(a, cx.refine, sym.w+rdw, sym.h+rdh, t.template, sym, rdw>>1+rdx, rdh>>1+rdy, t.at, false)
+	return d.refine(a, cx.refine, sym.w+rdw, sym.h+rdh, t.template, sym, rdw>>1+rdx, rdh>>1+rdy, t.at, false), true
 }

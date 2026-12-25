@@ -476,15 +476,17 @@ func TestDecodeMMR(t *testing.T) {
 	for name, c := range map[string]struct {
 		data          []byte
 		columns, rows int
+		good          int // rows, of a byte each
 	}{
-		"cut short":  {pack(rows)[:1], 8, 3},
-		"ends early": {pack("11" + eofb), 8, 3},
-		"no data":    {nil, 8, 1},
-		"no columns": {pack(rows), 0, 3},
-		"no rows":    {pack(rows), 8, 0},
-		"too wide":   {pack(rows), MaxColumns + 1, 3},
+		"cut short":  {pack(rows)[:1], 8, 3, 2},
+		"ends early": {pack("11" + eofb), 8, 3, 2},
+		"damaged":    {pack("1" + "0000000001"), 8, 3, 1},
+		"no data":    {nil, 8, 1, 0},
+		"no columns": {pack(rows), 0, 3, 0},
+		"no rows":    {pack(rows), 8, 0, 0},
+		"too wide":   {pack(rows), MaxColumns + 1, 3, 0},
 	} {
-		if out, _, err := DecodeMMR(c.data, c.columns, c.rows); !errors.Is(err, ErrFormat) || out != nil {
+		if out, _, err := DecodeMMR(c.data, c.columns, c.rows); !errors.Is(err, ErrFormat) || len(out) != c.good {
 			t.Errorf("%s: %x, %v", name, out, err)
 		}
 	}

@@ -9,14 +9,20 @@ type bitmap struct {
 // maxSide bounds the sides of a bitmap, so that places can be added up.
 const maxSide = 1 << 26
 
-// newBitmap makes a white bitmap, and counts its pixels as work.
+// newBitmap makes a white bitmap, and counts its pixels as work and memory.
 func (d *decoder) newBitmap(w, h int) *bitmap {
 	if w < 0 || h < 0 || w > maxSide || h > maxSide || int64(w)*int64(h) > d.maxPixels {
 		tooLarge("a bitmap has too many pixels")
 	}
 	d.spend(area(w, h))
+	d.hold(int64(w)*int64(h) + bitmapBytes)
 	return &bitmap{w, h, make([]uint8, w*h)}
 }
+
+// bitmapBytes is about what a bitmap takes besides its pixels.
+const bitmapBytes = 64
+
+func (b *bitmap) bytes() int64 { return int64(len(b.pix)) + bitmapBytes }
 
 // area is about how many pixels it takes time to go over: one with no width
 // has rows all the same, and up to maxSide of them.

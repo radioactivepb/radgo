@@ -10,16 +10,16 @@ func (d *decoder) patternDict(s *segment) {
 	}
 	var all *bitmap
 	if flags&1 != 0 {
-		all = d.mmr(r, (most+1)*w, h)
+		all = d.allMMR(r, (most+1)*w, h)
 	} else {
 		tmpl := flags >> 1 & 3
 		at := append([][2]int{{-w, 0}}, templates[0].at[1:]...)[:len(templates[tmpl].at)]
-		all = d.generic(newArith(r.rest()), genericContexts(), (most+1)*w, h, tmpl, at, false, nil)
+		all = d.generic(d.arith(r.rest()), genericContexts(), (most+1)*w, h, tmpl, at, false, nil)
 	}
 	for i := range most + 1 {
 		s.patterns = append(s.patterns, d.cut(all, i*w, w))
-		d.keep(s.patterns[i])
 	}
+	d.drop(all)
 }
 
 // halftone decodes a halftone region, 6.6 and 7.4.5.
@@ -64,6 +64,8 @@ func (d *decoder) halftone(s *segment, r *bitReader, w, h int) *bitmap {
 	}
 	// The gray values, a plane for each bit, the highest first and each
 	// changed by the one before, annex C.
+	cells := 4 * int64(gw) * int64(gh)
+	d.hold(cells)
 	values := make([]uint32, gw*gh)
 	var a *arithDecoder
 	var cx []context
@@ -72,18 +74,19 @@ func (d *decoder) halftone(s *segment, r *bitReader, w, h int) *bitmap {
 		at[0][0] = 2
 	}
 	if flags&1 == 0 {
-		a, cx = newArith(r.rest()), genericContexts()
+		a, cx = d.arith(r.rest()), genericContexts()
 	}
 	for range codeLen(len(patterns)) {
 		var plane *bitmap
 		if a == nil {
-			plane = d.mmr(r, gw, gh)
+			plane = d.allMMR(r, gw, gh)
 		} else {
 			plane = d.generic(a, cx, gw, gh, tmpl, at, false, skip)
 		}
 		for i, v := range plane.pix {
 			values[i] = values[i]<<1 | (values[i]&1 ^ uint32(v))
 		}
+		d.drop(plane)
 	}
 	for m := range gh {
 		for n := range gw {
@@ -91,5 +94,7 @@ func (d *decoder) halftone(s *segment, r *bitReader, w, h int) *bitmap {
 			d.lay(b, patterns[min(int(values[m*gw+n]), len(patterns)-1)], x, y, op)
 		}
 	}
+	d.drop(skip)
+	d.room += cells
 	return b
 }

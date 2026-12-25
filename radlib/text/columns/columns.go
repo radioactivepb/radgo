@@ -32,7 +32,8 @@ var ErrTooLarge = errors.New("columns: table too large")
 // defaults.
 type Options struct {
 	// Padding is the number of spaces between two columns. Zero (or less)
-	// means DefaultPadding.
+	// means DefaultPadding. It and MinWidth count as 1<<30 when they are
+	// more.
 	Padding int
 	// MinWidth is the least width of a column in cells, padding not
 	// included. Zero means none.
@@ -70,6 +71,11 @@ type Options struct {
 // minLast is the least room, in cells, that the last cell is wrapped to.
 const minLast = 10
 
+// maxSpace caps Options.Padding and Options.MinWidth, so that the widths
+// of MaxColumns columns add up in an int64. A table that needs more
+// spaces than this is over any MaxSize below it anyway.
+const maxSpace = 1 << 30
+
 // Writer lines up the cells written to it. Make one with NewWriter. It is
 // for one goroutine at a time.
 type Writer struct {
@@ -98,7 +104,8 @@ func NewWriter(w io.Writer, opt *Options) *Writer {
 	if o.MaxSize <= 0 {
 		o.MaxSize = DefaultMaxSize
 	}
-	o.MinWidth = max(o.MinWidth, 0)
+	o.Padding = min(o.Padding, maxSpace)
+	o.MinWidth = min(max(o.MinWidth, 0), maxSpace)
 	o.MaxWidth = max(o.MaxWidth, 0)
 	return t
 }
@@ -300,9 +307,9 @@ func (l *liner) text(s string, w int) {
 	pad := int64(0)
 	if w > 0 {
 		pad, l.pad = l.pad, 0
-		if l.o.Truncate && l.o.MaxWidth > 0 {
+		if m := int64(l.o.MaxWidth); l.o.Truncate && m > 0 && pad > m {
 			// Whatever is past MaxWidth is cut anyway.
-			pad = min(pad, int64(l.o.MaxWidth)+1)
+			pad = m + 1
 		}
 	}
 	if l.charge(pad + int64(len(s))) {

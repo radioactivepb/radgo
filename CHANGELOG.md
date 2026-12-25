@@ -127,6 +127,7 @@ Branch `main`: fixes only.
 
 ### RadUI
 - a11y (#317, Windows): Narrator says the finished word and the deleted letter in a text field. UI Automation now asks to be served on the window's UI thread, so a program that draws all the time may answer a screen reader slowly, and one that stops polling leaves it waiting.
+- window (#498, Wayland): under GNOME a window opened 20 units too wide and high when `SetMinSize`, `SetMaxSize` or `SetIcon` was called before its first frame, as for every widget dialog in a window of its own.
 
 ## 0.5.2 (2026-12-24)
 

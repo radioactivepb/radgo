@@ -205,7 +205,9 @@ func (d *Dialog) Event(e Event) bool {
 			return false
 		}
 		if (e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) && d.Default != nil {
-			d.Default.Click()
+			if !e.Repeat { // a held key answers one dialog, not the next
+				d.Default.Click()
+			}
 			return true
 		}
 		return d.scrollBody(e)
@@ -455,14 +457,19 @@ func (d *Dropdown) open() {
 		checked := i == d.sel
 		items[i] = &MenuItem{Label: o, Checked: &checked, Action: func() { d.pick(i) }}
 	}
-	wr := d.WindowRect()
 	d.menuOpen = true
 	d.Invalidate()
 	// Below the box, over the message under it.
-	m := d.Root().pushMenu(d, items, gfx.Rect{X: wr.X, Y: wr.Y - 2, W: wr.W, H: d.boxH() + 4}, window.PopupBelow, func() {
+	below := func() gfx.Rect {
+		wr := d.WindowRect()
+		return gfx.Rect{X: wr.X, Y: wr.Y - 2, W: wr.W, H: d.boxH() + 4}
+	}
+	r := d.Root()
+	m := r.pushMenu(d, items, below(), window.PopupBelow, func() {
 		d.menuOpen = false
 		d.Invalidate()
 	})
+	r.reanchor(m.layer, d, below)
 	m.typed, m.from = &typeSearch{}, d.sel
 	// Start at the choice, so that Down and Up go on from it.
 	if d.sel >= 0 && d.sel < len(items) {

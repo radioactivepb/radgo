@@ -19,7 +19,9 @@ type Sparkline struct {
 	widget.Base
 
 	s      *Series
-	cancel func()
+	cancel func() // the series watcher, while attached
+	unhook func() // drops the unwatching at the window's close
+	closed bool   // the window it is in has closed
 	span   float64
 	fixed  bool
 	lo, hi float64
@@ -40,12 +42,9 @@ func NewSparkline(s *Series) *Sparkline {
 
 // SetSeries changes the series shown. Nil shows nothing.
 func (l *Sparkline) SetSeries(s *Series) {
-	if l.cancel != nil {
-		l.cancel()
-		l.cancel = nil
-	}
+	l.unwatch()
 	l.s = s
-	if s != nil && l.Root() != nil {
+	if s != nil && l.Root() != nil && !l.closed {
 		l.watch()
 	}
 	l.Invalidate()
@@ -78,13 +77,17 @@ func (l *Sparkline) SetColor(c gfx.Color) { l.color = c; l.Invalidate() }
 
 // Attached starts watching the series (widget.Attacher).
 func (l *Sparkline) Attached() {
-	if l.cancel != nil {
-		l.cancel()
-		l.cancel = nil
-	}
+	l.unhookClose()
+	l.unwatch()
+	l.closed = false
 	if l.s != nil {
 		l.watch()
 	}
+	// A closed window's widgets are not detached.
+	l.unhook = l.Root().AfterClose(func() {
+		l.closed = true
+		l.unwatch()
+	})
 }
 
 // Detached stops watching the series, so a series that outlives the
@@ -92,6 +95,18 @@ func (l *Sparkline) Attached() {
 //
 // Experimental: new in 0.3.
 func (l *Sparkline) Detached() {
+	l.unhookClose()
+	l.unwatch()
+}
+
+func (l *Sparkline) unhookClose() {
+	if l.unhook != nil {
+		l.unhook()
+		l.unhook = nil
+	}
+}
+
+func (l *Sparkline) unwatch() {
 	if l.cancel != nil {
 		l.cancel()
 		l.cancel = nil

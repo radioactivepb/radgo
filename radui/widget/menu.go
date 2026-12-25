@@ -420,18 +420,27 @@ func (m *menu) openSub(i int, focusFirst bool) {
 		if len(m.rowY) <= i+1 {
 			return
 		}
-		wr := m.WindowRect()
 		c := &menu{items: sub, hover: -1, parent: m, onDone: m.onDone}
 		// Beside the item, overlapping the menu by its padding so the
 		// first item lines up with this one. Right to left the layer
 		// mirrors PopupRight and the submenu opens to the left.
-		row := gfx.Rect{X: wr.X, Y: wr.Y + m.rowY[i] - menuPad, W: wr.W - 4, H: m.rowY[i+1] - m.rowY[i] + 2*menuPad}
-		if m.rtl() {
-			row.X += 4
+		row := func() gfx.Rect {
+			wr := m.WindowRect()
+			if i+1 >= len(m.rowY) {
+				return c.layer.Anchor
+			}
+			a := gfx.Rect{X: wr.X, Y: wr.Y + m.rowY[i] - menuPad, W: wr.W - 4, H: m.rowY[i+1] - m.rowY[i] + 2*menuPad}
+			if m.rtl() {
+				a.X += 4
+			}
+			return a
 		}
-		c.layer = &Layer{Widget: c, Anchor: row, Side: window.PopupRight, Dismiss: m.onDone, Owner: m}
+		c.layer = &Layer{Widget: c, Side: window.PopupRight, Dismiss: m.onDone, Owner: m}
+		c.layer.Anchor = row()
 		m.child, m.childAt = c, i
-		m.Root().Push(c.layer)
+		r := m.Root()
+		r.Push(c.layer)
+		r.reanchor(c.layer, m, row)
 	}
 	if focusFirst {
 		m.child.move(1)
@@ -949,16 +958,21 @@ func (b *MenuBar) openMenu(i int) {
 		b.open = -1
 		return
 	}
-	wr := b.WindowRect()
-	tr := b.titleRect(i)
-	title := gfx.Rect{X: wr.X + tr.X, Y: wr.Y, W: tr.W, H: wr.H - 1}
-	b.close = b.Root().popupMenu(b, b.menus[i], title, window.PopupBelow, func() {
+	title := func() gfx.Rect {
+		wr := b.WindowRect()
+		tr := b.titleRect(i)
+		return gfx.Rect{X: wr.X + tr.X, Y: wr.Y, W: tr.W, H: wr.H - 1}
+	}
+	r := b.Root()
+	m := r.pushMenu(b, b.menus[i], title(), window.PopupBelow, func() {
 		if b.open == i {
 			b.open = -1
 			b.close = nil
 			b.Invalidate()
 		}
 	})
+	r.reanchor(m.layer, b, title)
+	b.close = m.onDone
 }
 
 // Event handles an input event for the MenuBar and reports whether it used it (Widget).

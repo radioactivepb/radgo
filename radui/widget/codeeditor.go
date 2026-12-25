@@ -105,6 +105,9 @@ type LazyStyler interface {
 // lines; they are not part of the text. Code lenses (SetCodeLenses) are
 // small lines of text above a line, which can be clicked.
 //
+// When a font change makes the lines taller or shorter, the line at the
+// top of the view stays there, and the caret stays in view if it was.
+//
 // Not supported: a minimap, multiple cursors, soft wrapping, and
 // right-to-left lines beyond what the text layout does on its own (each
 // line is laid out left to right). In a right-to-left layout the gutter
@@ -265,6 +268,7 @@ type CodeEditor struct {
 	// revealDue is a scroll to the caret asked for before there was a
 	// layout to do it in.
 	revealDue bool
+	place     codePlace // the reader's place, kept across a font change
 	idleStop  func()
 	idleOn    *Root // whose timer idleStop stops
 	// chunks holds the laid-out chunks of long lines by content (see
@@ -647,6 +651,7 @@ func (c *CodeEditor) ThemeChanged() {
 	c.rows, c.pool, c.rowFace, c.chunks, c.laidOut = nil, nil, nil, nil, nil
 	c.digits = [10]*text.Layout{}
 	c.ellipsis = nil
+	c.sizeCompletions() // an open list's rows are as tall as the lines
 }
 
 // --- text helpers ---
@@ -1478,7 +1483,14 @@ func (c *CodeEditor) sync(reveal bool) {
 		ln = c.buf.LineOf(p)
 		x = c.cursorX(ln) // lays the line out, so its width is known
 	}
-	c.scrollRange()
+	was := c.s.view
+	c.setScrollSize()
+	if p, ok := c.restorePlace(was); ok {
+		c.s.jump(p)
+		c.place.held.off = c.s.off
+	} else {
+		c.s.clampNow()
+	}
 	if reveal && c.root != nil { // OnScroll may have removed it
 		m := 2 * c.cellW()
 		up := c.lensAbove(ln) // its lenses come into view with it
@@ -1489,8 +1501,14 @@ func (c *CodeEditor) sync(reveal bool) {
 	c.selMoved()
 }
 
-// scrollRange sets the scrolled view's size and the text's.
+// scrollRange sets the scrolled view's size and the text's, and clamps
+// the offset to them.
 func (c *CodeEditor) scrollRange() {
+	c.setScrollSize()
+	c.s.clampNow()
+}
+
+func (c *CodeEditor) setScrollSize() {
 	c.s.view = Size{c.rect.W, c.rect.H}
 	cols := max(c.maxCols, c.hintCols) + 2
 	if c.nClosed > 0 {
@@ -1503,7 +1521,6 @@ func (c *CodeEditor) scrollRange() {
 		W: c.textLeft() + max(float64(cols)*c.cellW(), c.lensRight) + barWide,
 		H: c.textHeight() + 2*c.pad() + barWide,
 	}
-	c.s.clampNow()
 }
 
 func (c *CodeEditor) selMoved() {

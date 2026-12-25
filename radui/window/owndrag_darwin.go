@@ -46,6 +46,7 @@ type ownDrag struct {
 	over     *cocoaWindow // the window under the pointer, or nil
 	x, y     float64      // where in over's content
 	accepted string       // the type over takes, "" for none
+	mods     Mods         // held at the pointer
 	at       darwin.Point // the pointer, in AppKit's screen coordinates
 	// restAt is when AppKit gets the drag unless the pointer moves on from
 	// restPos, zero while it is not outside the app's windows.
@@ -127,7 +128,7 @@ func (b *cocoaBackend) startOwnDrag(cw *cocoaWindow, data map[string][]byte) boo
 	o := &ownDrag{src: cw, data: data, offer: ownOffer(data), private: onlyOurs(data)}
 	o.picture.open(data, sp)
 	b.dnd.own = o
-	b.moveOwnDrag(sp)
+	b.moveOwnDrag(sp, b.mods)
 	b.shareOwnDrag()
 	return true
 }
@@ -144,7 +145,7 @@ func (b *cocoaBackend) startLateDrag(cw *cocoaWindow, data map[string][]byte, up
 		println("radui dnd: drag started after its release")
 	}
 	b.dnd.own = &ownDrag{src: cw, data: data, offer: ownOffer(data)}
-	b.moveOwnDrag(up.at)
+	b.moveOwnDrag(up.at, b.mods)
 	b.endOwnDrag(DragEndDropped)
 	return true
 }
@@ -379,7 +380,7 @@ func (b *cocoaBackend) ownDragEvent(ev darwin.ID, typ uint64) bool {
 	}
 	switch typ {
 	case evLeftDragged, evLeftUp:
-		b.moveOwnDrag(eventPoint(ev))
+		b.moveOwnDrag(eventPoint(ev), modsFromFlags(ev.SendUint("modifierFlags")))
 		if typ == evLeftUp && b.shareAtRelease(ev) {
 			return true
 		}
@@ -391,6 +392,8 @@ func (b *cocoaBackend) ownDragEvent(ev darwin.ID, typ uint64) bool {
 			b.shareOwnDrag()
 		}
 		return true
+	case evFlagsChanged:
+		b.moveOwnDrag(o.at, modsFromFlags(ev.SendUint("modifierFlags"))) // the key is the app's too
 	case evMouseEntered, evMouseExited:
 		// The drag has the pointer: it is not back in the window.
 		b.nsapp.Send("sendEvent:", ev)
@@ -419,11 +422,12 @@ func (b *cocoaBackend) ownDragEvent(ev darwin.ID, typ uint64) bool {
 	return false
 }
 
-// moveOwnDrag moves the drag to screen point sp and tells the windows it
-// leaves, enters or moves over.
-func (b *cocoaBackend) moveOwnDrag(sp darwin.Point) {
+// moveOwnDrag moves the drag to screen point sp, with mods held, and tells
+// the windows it leaves, enters or moves over.
+func (b *cocoaBackend) moveOwnDrag(sp darwin.Point, mods Mods) {
 	o := b.dnd.own
-	o.at = sp
+	changed := mods != o.mods
+	o.at, o.mods = sp, mods
 	o.picture.move(sp)
 	over, x, y := b.dropWindowAt(sp)
 	switch {
@@ -432,9 +436,9 @@ func (b *cocoaBackend) moveOwnDrag(sp darwin.Point) {
 		if over != nil {
 			o.enter(over, x, y)
 		}
-	case over != nil && (x != o.x || y != o.y):
+	case over != nil && (x != o.x || y != o.y || changed):
 		o.x, o.y = x, y
-		b.app.push(DropEvent{Window: over.w, Kind: DropMove, X: x, Y: y})
+		b.app.push(DropEvent{Window: over.w, Kind: DropMove, X: x, Y: y, Mods: mods, ModsKnown: true})
 	}
 }
 
@@ -466,7 +470,7 @@ func (o *ownDrag) enter(cw *cocoaWindow, x, y float64) {
 		println("radui dnd: over window", cw.win.Send("title").GoString())
 	}
 	o.over, o.x, o.y = cw, x, y
-	cw.b.app.push(DropEvent{Window: cw.w, Kind: DropEnter, X: x, Y: y, Mimes: slices.Sorted(maps.Keys(o.offer))})
+	cw.b.app.push(DropEvent{Window: cw.w, Kind: DropEnter, X: x, Y: y, Mimes: slices.Sorted(maps.Keys(o.offer)), Mods: o.mods, ModsKnown: true})
 }
 
 // leave tells the window under the drag that it left.
@@ -511,7 +515,7 @@ func (b *cocoaBackend) finishOwnDrag() bool {
 	end := DragEndEvent{Kind: o.end}
 	if o.end == DragEndDropped && o.over != nil && o.accepted != "" {
 		end.Action = DragCopy
-		b.app.push(DropEvent{Window: o.over.w, Kind: DropDrop, X: o.x, Y: o.y, Mime: o.accepted, Data: slices.Clone(o.offer[o.accepted]), Action: DragCopy})
+		b.app.push(DropEvent{Window: o.over.w, Kind: DropDrop, X: o.x, Y: o.y, Mime: o.accepted, Data: slices.Clone(o.offer[o.accepted]), Action: DragCopy, Mods: o.mods, ModsKnown: true})
 	} else {
 		o.leave()
 	}

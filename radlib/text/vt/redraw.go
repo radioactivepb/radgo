@@ -674,8 +674,12 @@ func (s *Screen) heldDrawn() bool {
 
 // ShellChanged says that another shell edits at the terminal than the
 // one before: whether the last one used bracketed paste says nothing
-// about this one.
-func (s *Screen) ShellChanged() { s.pasteSeen = s.modes.BracketedPaste }
+// about this one. One that was started from a shell with integration runs as
+// a command there (OSC 133 C), and its prompt is no output all the same.
+func (s *Screen) ShellChanged() {
+	s.pasteSeen = s.modes.BracketedPaste
+	s.innerShell = s.outputState == 1
+}
 
 // heldMax is how many rows are held back at most. A prompt and a typed
 // line have fewer.

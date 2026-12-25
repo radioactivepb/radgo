@@ -107,10 +107,11 @@ func TestSessionEnviron(t *testing.T) {
 		t.Fatal(err)
 	}
 	// In the order of SessionVariables; the runtime folder and the type come
-	// from logind, and the address of the bus is the caller's own.
+	// from logind, and the address is that of the bus that answered.
 	want := []string{
 		"DISPLAY=:1", "WAYLAND_DISPLAY=wayland-0", "XAUTHORITY=/run/user/1/x=y", "XDG_RUNTIME_DIR=" + f.runtimeDir,
 		"XDG_SESSION_TYPE=wayland", "XDG_CURRENT_DESKTOP=KDE", "KDE_SESSION_VERSION=6",
+		"DBUS_SESSION_BUS_ADDRESS=" + os.Getenv(testutil.SessionBusEnv),
 	}
 	if !slices.Equal(env, want) {
 		t.Errorf("%q\nwant %q", env, want)
@@ -139,6 +140,29 @@ func TestSessionEnvironPrefersTheUsersBus(t *testing.T) {
 	}
 	if !slices.Equal(env, want) {
 		t.Errorf("%q\nwant %q", env, want)
+	}
+}
+
+// A session is there before its desktop has said where its display is.
+func TestSessionEnvironNoDisplayYet(t *testing.T) {
+	for name, tc := range map[string]struct {
+		kind string
+		env  []string
+	}{
+		"nothing yet":         {"wayland", []string{"HOME=/home/u"}},
+		"x11 without DISPLAY": {"x11", []string{"WAYLAND_DISPLAY=wayland-0", "XDG_CURRENT_DESKTOP=KDE"}},
+		"an empty display":    {"wayland", []string{"WAYLAND_DISPLAY=", "DISPLAY="}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := graphical(t)
+			f.kind = tc.kind
+			startLogind(t, f)
+			testutil.StartBus(t, testutil.SessionBusEnv)
+			startSystemd(t, tc.env)
+			if env, err := SessionEnviron(context.Background()); !errors.Is(err, ErrNoSession) {
+				t.Error(env, err)
+			}
+		})
 	}
 }
 
@@ -199,6 +223,13 @@ func TestLiveSession(t *testing.T) {
 	if os.Getenv("SHELLENV_SESSION") == "" {
 		t.Skip("set SHELLENV_SESSION")
 	}
+	// What TestMain took away, as it was when the tests started.
+	for name, value := range startedWith {
+		t.Setenv(name, value)
+		if value == "" {
+			os.Unsetenv(name)
+		}
+	}
 	env, err := SessionEnviron(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -207,4 +238,10 @@ func TestLiveSession(t *testing.T) {
 	for _, kv := range env {
 		t.Log(kv)
 	}
+}
+
+var startedWith = map[string]string{
+	"DBUS_SESSION_BUS_ADDRESS": os.Getenv("DBUS_SESSION_BUS_ADDRESS"),
+	"DBUS_SYSTEM_BUS_ADDRESS":  os.Getenv("DBUS_SYSTEM_BUS_ADDRESS"),
+	"XDG_RUNTIME_DIR":          os.Getenv("XDG_RUNTIME_DIR"),
 }

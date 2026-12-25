@@ -50,7 +50,11 @@ func SessionVariables() []string {
 // With two graphical sessions open for one user the user manager holds the
 // variables of whichever set them last.
 //
-// It returns ErrNoSession when the user has no graphical session, an error
+// It returns an error matching ErrNoSession when the user has no graphical
+// session, and also while a session is starting, before its desktop has
+// told systemd where the display is, so a service that runs at login may
+// try again. A desktop that never tells systemd, as with some bare window
+// managers, always gets it. SessionEnviron returns an error
 // matching errors.ErrUnsupported outside Linux and on a system without
 // logind or a systemd user manager, and the context's error when it ends
 // first. A context without a deadline is given 10 seconds.

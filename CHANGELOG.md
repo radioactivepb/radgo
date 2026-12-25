@@ -60,6 +60,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - text/vt (#386, #389, Experimental): `Screen.MainText` is the main screen's text while a full-screen program shows. `Screen.SetTracer` reports what the screen reads, for an inspector.
 - text/vt (#570, Experimental): `Screen.SetLineEditorWidth` gives the widths that the shell's line editor counts with, where they differ from the terminal's, as in zsh on macOS with flags.
 - text/vt: coloured text, cursor movement and Unicode text take 25 to 50% less time.
+- sys/fileop (macOS, #597): on a drive formatted as HFS+, two sources whose names differ only in how their accents are written no longer replace one another; a `Move` lost the first file.
 - sys/fileop (Windows): a `Move` between drives keeps a source that was replaced during the copy by a file of the same size and time (`ErrSourceChanged`).
 - sys/proc (Windows, documentation): `EndTree` and `Group.Stop` can close a console window, which ends every program in it; the package now says so. `End` leaves consoles open.
 - text/vt: from public terminal test suites: tab stops that a program has set survive a new size of the window; a tab after a full row no longer has the next character replace the row's last one; pictures in a scroll region are cut at its edge; pictures can be deleted by a range of ids, and chunks encoded one by one need no padding; the alternate screen keeps its content with mode 47, as in xterm.

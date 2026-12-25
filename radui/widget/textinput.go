@@ -299,7 +299,7 @@ func (f *TextField) Selection() (start, end int) { return f.ed.selection() }
 
 // Select sets the selection (anchor, caret), as byte offsets.
 func (f *TextField) Select(anchor, caret int) {
-	f.ed.anchor, f.ed.caret = f.ed.snap(anchor), f.ed.snap(caret)
+	f.ed.anchor, f.ed.caret, f.ed.after = f.ed.snap(anchor), f.ed.snap(caret), 0
 	f.Invalidate()
 	f.reveal()
 }
@@ -558,7 +558,7 @@ func (f *TextField) buttonEvent(e *PointerEvent) bool {
 func (f *TextField) pressButton(b fieldButton) {
 	switch b {
 	case clearButton:
-		f.ed.preedit, f.ed.held = "", ""
+		f.ed.finishPreedit()
 		f.ed.replace(0, len(f.ed.text), "", kindNone)
 		f.reveal()
 	case revealButton:
@@ -599,17 +599,14 @@ func (f *TextField) reveal() {
 	}
 	in := f.inner()
 	l := f.ed.layout(Inf)
-	cx := f.ed.caretRect().X
-	if f.ed.preedit != "" {
-		cx, _, _ = l.Caret(f.ed.toDisplay(f.ed.caret) + len(f.ed.preedit))
-	}
+	cx, _, _ := f.ed.cursorIn(l)
 	switch {
 	case cx-f.scrollX > in.W-2:
 		f.scrollX = cx - in.W + 2
 	case cx-f.scrollX < 0:
 		f.scrollX = max(0, cx-in.W/3)
 	}
-	f.scrollX = clamp(f.scrollX, 0, max(0, l.Width-in.W+2))
+	f.scrollX = clamp(f.scrollX, 0, max(0, f.extent(l)-in.W+2))
 	f.Invalidate()
 }
 
@@ -673,6 +670,9 @@ func (f *TextField) Event(e Event) bool {
 			return true
 		}
 		if e.Pressed && (e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) {
+			if f.ed.finishPreedit() {
+				return true
+			}
 			if f.OnSubmit != nil {
 				f.OnSubmit(f.ed.text)
 				return true
@@ -1001,7 +1001,7 @@ func (a *TextArea) MaxLength() int { return a.ed.maxLen }
 
 // Select sets the selection (anchor, caret), as byte offsets.
 func (a *TextArea) Select(anchor, caret int) {
-	a.ed.anchor, a.ed.caret = a.ed.snap(anchor), a.ed.snap(caret)
+	a.ed.anchor, a.ed.caret, a.ed.after = a.ed.snap(anchor), a.ed.snap(caret), 0
 	a.ed.hasPrefer = false // Up and Down go from here
 	a.sync(true)
 	a.selMoved()
@@ -1166,17 +1166,19 @@ func (a *TextArea) sync(reveal bool) {
 	l := a.ed.layout(a.textWidth())
 	a.s.view = Size{a.rect.W, a.rect.H}
 	a.s.content = Size{a.rect.W, l.Height + 2*a.pad()}
+	cx, top, bot := a.ed.cursorIn(l)
 	if a.noWrap {
-		a.s.content = Size{max(a.rect.W, l.Width+2*a.pad()+barWide), l.Height + 2*a.pad() + barWide}
+		// Width leaves out the spaces that end a line; the caret may be
+		// past them.
+		a.s.content = Size{max(a.rect.W, max(l.Width, cx)+2*a.pad()+barWide), l.Height + 2*a.pad() + barWide}
 	}
 	a.s.clampNow()
 	if reveal && a.root != nil { // OnScroll may have removed it
-		cr := a.ed.caretRect()
 		x, w := 0.0, 1.0
 		if a.noWrap {
-			x, w = cr.X, cr.W+2*a.pad()+barWide
+			x, w = cx, 1+2*a.pad()+barWide
 		}
-		a.s.reveal(gfx.Rect{X: x, Y: cr.Y, W: w, H: cr.H + 2*a.pad()})
+		a.s.reveal(gfx.Rect{X: x, Y: top, W: w, H: bot - top + 2*a.pad()})
 	}
 	a.Invalidate()
 	a.selMoved()

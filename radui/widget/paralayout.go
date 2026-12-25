@@ -30,7 +30,8 @@ type paraBox struct {
 	start int // byte offset of the paragraph in Text
 	y     float64
 	// x shifts the paragraph right: a rich paragraph's start-side
-	// indent when it runs left to right (richPara.indent).
+	// indent when it runs left to right (richPara.indent), and in an
+	// unwrapped text the white space that ends a right-to-left one.
 	x float64
 }
 
@@ -282,10 +283,21 @@ func (c *paraCache) layout(f *text.Face, s string, o text.Options, st *paraStyle
 			}
 		}
 		x := 0.0
+		if o.MaxWidth <= 0 {
+			// The white space at the end of a right-to-left paragraph hangs
+			// off its left edge (text.Line.Width leaves it out). At the left
+			// of an unwrapped text nothing could scroll there, so the
+			// paragraph makes room for it.
+			for k := range lay.Lines {
+				for _, r := range lay.Lines[k].Runs {
+					x = max(x, -(lay.Lines[k].X + r.X))
+				}
+			}
+		}
 		if rp != nil && (o.MaxWidth <= 0 || len(lay.Lines) == 0 || !lay.Lines[0].RTL) {
 			// A right-to-left paragraph is laid out narrower and set at
 			// the right (AlignStart), so its indent is on the right.
-			x = rp.indent
+			x += rp.indent
 		}
 		pl.paras = append(pl.paras, paraBox{paraEntry: e, start: start, y: y, x: x})
 		pl.Height = y + lay.Height

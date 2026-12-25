@@ -30,19 +30,19 @@ func TestFind(t *testing.T) {
 		{`machine a login x password "" machine b login y password z`, "b", Entry{"y", "z", ""}, true},
 		{`machine a login x password ""`, "a", Entry{"x", "", ""}, true},
 		{"machine a login x", "b", Entry{}, false},
-		// a default before the machine does not win over it
-		{"default login d\nmachine a login x", "a", Entry{"x", "", ""}, true},
+		// a default before the machine applies to it, as in curl
+		{"default login d\nmachine a login x", "a", Entry{"d", "", ""}, true},
 		// the entry ends at the next machine: its tokens do not leak in
 		{"machine a login x\nmachine b password p", "a", Entry{"x", "", ""}, true},
 		// tokens before any machine are ignored
 		{"login stray password s\nmachine a login x", "a", Entry{"x", "", ""}, true},
 		// a comment only starts a token
 		{"machine a login x#y password p # note\n", "a", Entry{"x#y", "p", ""}, true},
-		// unterminated quote runs to the end
-		{`machine a login "x y`, "a", Entry{"x y", "", ""}, true},
+		// an unterminated quote is a broken file
+		{`machine a login "x y`, "a", Entry{}, false},
 		{"machine a\tlogin\r\nx", "a", Entry{"x", "", ""}, true},
 		// keyword at the end of the input
-		{"machine a login", "a", Entry{}, true},
+		{"machine a login", "a", Entry{}, false},
 		{"", "a", Entry{}, false},
 	}
 	for _, c := range cases {

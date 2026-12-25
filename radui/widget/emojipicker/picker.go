@@ -11,6 +11,7 @@ import (
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/internal/treehook"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -90,6 +91,7 @@ type Picker struct {
 // New returns a picker set up by opt; nil means all defaults.
 func New(opt *Options) *Picker {
 	p := &Picker{stale: true}
+	treehook.Outlive(p) // a pick is reported also with the target gone
 	if opt != nil {
 		p.opt = *opt
 	}

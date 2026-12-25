@@ -124,6 +124,9 @@ type Base struct {
 	parked *parkState
 	onPark func()
 	moving bool
+	// outlives keeps a popover showing this widget open when the widget
+	// it belongs to is gone (treehook.Outlive).
+	outlives bool
 
 	// measure cache
 	mcOK bool

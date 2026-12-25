@@ -153,6 +153,7 @@ What compiles and behaves differently:
 - **doc/odf**: `Sheet.Rows` also has cells with a look and no content. Rows can be longer and there can be more of them, so skip a `Cell` whose `Text`, `Value` and `Formula` are empty where you count content.
 - **doc/docx, doc/xlsx, doc/odf**: files whose zip entries overlap are refused, and limits on what a small file can unpack hold in all: a document with very much repeated text or pictures can end with `ErrTooLarge`.
 - **net/netrc**: files are read as curl 8.23 reads them. A `default` entry that stands first hides the machines after it, and a file with a quoted value that never ends gives nothing (`Lookup` returns `ErrSyntax`).
+- **radui/widget**: `WizardPage.Next` is called for every frame, so that the button can follow the choice on the page; keep it quick and without side effects. A reorder inside a list gives its drag's `OnEnd` a `DragNone`.
 - **radui/widget**: a character typed into a text field runs no menu or action shortcut that is only a character, such as "N". Menus and popovers close when the widget they belong to is removed or hidden. Whole-word search counts letters outside ASCII.
 - **radui/window** on Windows: signing out or shutting down sends a `QuitEvent` and a `CloseEvent` per window. An app that shows a window when it gets them holds up the sign-out until the user decides; one that shows none has 4 seconds to end.
 - **radui/a11y** on Windows and macOS: the output of a focused terminal is read by screen readers. An app that announced it itself should stop, or it is heard twice.

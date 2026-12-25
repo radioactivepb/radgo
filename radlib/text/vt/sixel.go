@@ -26,7 +26,7 @@ func (s *Screen) dcs(data []byte) {
 		s.unknown()
 		return
 	}
-	if !s.workLeft() {
+	if s.noPictures || !s.workLeft() {
 		s.unknown()
 		return
 	}

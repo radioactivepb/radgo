@@ -171,6 +171,7 @@ func newCore(self widget.Widget, base *widget.Base, opt *Options, vopt *vt.Optio
 	}
 	o.FileMedia = false
 	o.TextSizing = c.opt.TextSizing
+	o.NoPictures = !c.opt.Pictures.shows()
 	o.OnResume = c.resumeDue
 	c.scr = vt.NewScreen(c.cols, c.rows, &o)
 	c.scr.SetWordSeparators(c.opt.WordSeparators)

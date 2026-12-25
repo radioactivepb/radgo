@@ -49,8 +49,9 @@ type Options struct {
 	// Experimental: new in 0.6.
 	TextSizing bool
 	// Pictures says whether to draw the pictures that programs show with
-	// kitty's graphics protocol, sixel or iTerm2's inline images. Where
-	// they are not drawn their place is blank.
+	// kitty's graphics protocol, sixel or iTerm2's inline images. Without
+	// them programs that ask are told that there are none, and those that
+	// come all the same are ignored: see vt.Options.NoPictures.
 	//
 	// Experimental: new in 0.7.
 	Pictures PictureMode

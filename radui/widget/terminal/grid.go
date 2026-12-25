@@ -4,6 +4,7 @@ import (
 	"image"
 	"math"
 	"strings"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/text/vt"
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -84,6 +85,14 @@ func (c *core) viewPx(x, y float64) (origin image.Point, view image.Rectangle) {
 // what a partial repaint draws must match the rest of the window, so
 // everything that changes the picture calls refresh.
 func (c *core) paint(p *widget.Painter) {
+	if c.opt.Pictures.shows() {
+		start := time.Now()
+		defer func() {
+			if c.ps.device { // not for a printer or a file
+				c.pics.paint = time.Since(start)
+			}
+		}()
+	}
 	c.metrics()
 	ps := &c.ps
 	*ps = paintState{w: c.cellPx[0], h: c.cellPx[1], thick: lineThick(c.cellPx[1])}

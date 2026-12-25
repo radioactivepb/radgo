@@ -40,7 +40,7 @@ func Key(e window.KeyEvent) keys.Key
 
 Key returns the key event e for keys.Encode, but for its Text: that comes with the TextEvent after it.
 
-A key of the keypad that navigates now (see window.KeyEvent.NavKey) is that navigation key, KeyKPHome for the 7 and KeyKPBegin for the 5: see Nav. On macOS Option chooses characters, so with a press it is among the modifiers used up; a terminal that sends it as Alt clears Used.Alt.
+A key of the keypad that navigates now (see window.KeyEvent.NavKey) is that navigation key, KeyKPHome for the 7 and KeyKPBegin for the 5: see Nav. On macOS Option chooses characters, so with a press it is among the modifiers used up, unless e.Layout says that it made no difference. That is so while the window has Option act as Alt (window.Window.SetOptionAsAlt).
 
 <a name="Mods"></a>
 ## func Mods

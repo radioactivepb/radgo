@@ -10,7 +10,7 @@ Opus decoder was read.
 
 The code of appendix A is under the BSD licence in
 [LICENSES/Opus-RFC6716.txt](../../../LICENSES/Opus-RFC6716.txt). NOTICE,
-section 24, says so too.
+section 25, says so too.
 
 Programs were used as black boxes only: the decoder of appendix A to compare
 the output, and FFmpeg and libopus 1.4 to make streams.

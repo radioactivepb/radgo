@@ -63,7 +63,7 @@ func sends(e *widget.KeyEvent) bool {
 // typedKey returns e with a key of the keypad as the character it types, also
 // where it navigates.
 func typedKey(e *widget.KeyEvent) keys.Key {
-	k := keymap.Key(windowEvent(e))
+	k := keymap.Key(windowEvent(e), "")
 	if navigates(e.Key) {
 		k.Code, k.Mods = keymap.Code(e.Key), keymap.Mods(e.Mods)
 	}

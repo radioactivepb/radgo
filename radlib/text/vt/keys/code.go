@@ -200,6 +200,19 @@ var keypadMain = func() map[Code]Code {
 	return m
 }()
 
+// Main returns the key of the main block that does the same as a key of the
+// keypad that navigates: KeyHome for KeyKPHome, KeyLeft for KeyKPLeft. Any
+// other key is returned as it is, also KeyKPBegin, which has none, and keys
+// that type. It is for shortcuts, which are to work with either.
+//
+// Experimental: new in 1.0.
+func (c Code) Main() Code {
+	if main, ok := keypadMain[c]; ok {
+		return main
+	}
+	return c
+}
+
 // Nav returns what a digit or the decimal key of the keypad is with Num
 // Lock off: KeyKPHome for KeyKP7, KeyKPBegin for KeyKP5, KeyKPDelete for
 // KeyKPDecimal. Any other key is returned as it is.

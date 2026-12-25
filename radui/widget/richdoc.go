@@ -507,9 +507,8 @@ func (d *richDoc) linkAt(i int) (target any, a, b int, ok bool) {
 func (d *richDoc) setParas(text string, pa, pb int, fn func(f *ParagraphFormat)) {
 	for p := pa; p <= pb && p < len(d.paras); p++ {
 		f := d.paras[p]
-		wasSrc := f.Source
 		fn(&f)
-		if wasSrc {
+		if f != d.paras[p] && d.paras[p].Source {
 			f.Source = false // a format turns kept source into plain text
 		}
 		d.paras[p] = f

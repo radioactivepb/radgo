@@ -805,3 +805,79 @@ func TestRichEditorEditNoteDefinedTwice(t *testing.T) {
 		t.Errorf("Markdown %q", md)
 	}
 }
+
+// Tab, Shift+Tab, IndentList and OutdentList over a list and the table
+// after it change the items and leave the table kept as source.
+func TestRichEditorListCommandsKeepTable(t *testing.T) {
+	const table = "\n| a | b |\n| --- | --- |\n| 1 | 2 |"
+	src := "- one\n- two\n" + table + "\n"
+	for _, c := range []struct {
+		name string
+		do   func(e *RichEditor, r *Root)
+		want string
+	}{
+		{"Tab", func(e *RichEditor, r *Root) { press(r, window.KeyTab, 0) }, "- one\n  - two\n" + table},
+		{"Shift+Tab", func(e *RichEditor, r *Root) { press(r, window.KeyTab, window.ModShift) }, "- one\n\ntwo\n" + table},
+		{"IndentList", func(e *RichEditor, r *Root) { e.IndentList() }, "- one\n  - two\n" + table},
+		{"OutdentList", func(e *RichEditor, r *Root) { e.OutdentList() }, "- one\n\ntwo\n" + table},
+	} {
+		e, r := richEditorRoot(t, src)
+		e.Select(len(e.Text()), strings.Index(e.Text(), "two")) // caret on the item
+		c.do(e, r)
+		if got := e.Markdown(); got != c.want+"\n" {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want+"\n")
+		}
+		richCheck(t, e)
+	}
+}
+
+// A format command that changes nothing makes no undo step: the redo
+// steps stay, OnChange is not called and nothing is announced.
+func TestRichEditorNoChangeNoUndoStep(t *testing.T) {
+	for _, c := range []struct {
+		name, src, sel string
+		do             func(e *RichEditor, r *Root)
+	}{
+		{"Ctrl+B in code", "text\n\n```\ncode\n```\n", "code", func(e *RichEditor, r *Root) { press(r, window.KeyB, window.ModPrimary) }},
+		{"SetLink(nil) without a link", "text\n\nplain\n", "plain", func(e *RichEditor, r *Root) { e.SetLink(nil) }},
+		{"SetLink to the same address", "text\n\n[link](u \"Tip\")\n", "link", func(e *RichEditor, r *Root) { e.SetLink("u") }},
+		{"SetLink to an uncomparable target again", "text\n\nlink\n", "link", func(e *RichEditor, r *Root) {}},
+	} {
+		e, r := richEditorRoot(t, c.src)
+		if strings.Contains(c.name, "uncomparable") {
+			i := strings.Index(e.Text(), c.sel)
+			e.Select(i, i+len(c.sel))
+			e.SetLink([]int{1})
+			c.do = func(e *RichEditor, r *Root) { e.SetLink([]int{1}) }
+		}
+		e.Select(0, 0)
+		typeText(r, "A")
+		e.Undo()
+		i := strings.Index(e.Text(), c.sel)
+		e.Select(i, i+len(c.sel))
+		changes := 0
+		e.OnChange = func() { changes++ }
+		md, undo := e.Markdown(), e.CanUndo()
+		c.do(e, r)
+		if e.Markdown() != md {
+			t.Fatalf("%s: changed to %q", c.name, e.Markdown())
+		}
+		if !e.CanRedo() || e.CanUndo() != undo || changes != 0 {
+			t.Errorf("%s: CanRedo=%v CanUndo=%v OnChange calls=%d", c.name, e.CanRedo(), e.CanUndo(), changes)
+		}
+	}
+}
+
+// Ctrl+B with the caret in code, where it does nothing, leaves the Bold
+// action unchecked.
+func TestRichEditorBoldInCodeStaysUnchecked(t *testing.T) {
+	e, r := richEditorRoot(t, "```\ncode\n```\n")
+	bold := e.FormatActions()[0]
+	for _, sel := range [][2]int{{2, 2}, {0, 4}} {
+		e.Select(sel[0], sel[1])
+		press(r, window.KeyB, window.ModPrimary)
+		if bold.Checked() {
+			t.Errorf("selection %v: Bold is checked in a code block after Ctrl+B", sel)
+		}
+	}
+}

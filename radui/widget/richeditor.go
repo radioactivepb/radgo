@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -975,6 +977,7 @@ func (e *RichEditor) Format() TextFormat {
 func (e *RichEditor) ToggleFormat(f TextFormat) {
 	a, b := e.Selection()
 	if e.ReadOnly() || a == b && e.inCode(a) {
+		e.syncActions() // Action.Run has ticked the action already
 		return
 	}
 	on := e.Format()&f != f
@@ -991,19 +994,18 @@ func (e *RichEditor) ToggleFormat(f TextFormat) {
 		}
 		e.typing, e.typingAt = &r, a
 		e.autoLast = nil
-	} else {
-		before := e.doc.state()
-		e.applyText(a, b, func(r *richRun) {
-			if r.img != nil || r.raw {
-				return
-			}
-			if on {
-				r.f |= f
-			} else {
-				r.f &^= f
-			}
-		})
-		e.area.ed.stateStep(before)
+	} else if !e.formatStep(a, b, func(r *richRun) {
+		if r.img != nil || r.raw {
+			return
+		}
+		if on {
+			r.f |= f
+		} else {
+			r.f &^= f
+		}
+	}) {
+		e.syncActions()
+		return
 	}
 	e.syncActions()
 	e.announceFormat(f, on)
@@ -1038,6 +1040,29 @@ func (e *RichEditor) announce(s string) {
 	}
 }
 
+// formatStep changes the runs of [a, b) with fn (applyText) as one undo
+// step, and reports whether it changed anything: when nothing did, the
+// history, the redo steps included, stays as it was.
+func (e *RichEditor) formatStep(a, b int, fn func(r *richRun)) bool {
+	before := e.doc.state()
+	e.applyText(a, b, fn)
+	if slices.EqualFunc(before.(*richState).runs, e.doc.runs, sameRun) {
+		return false
+	}
+	e.area.ed.stateStep(before)
+	return true
+}
+
+// sameRun reports whether r and o are the same run. An app's link target
+// that == cannot compare is compared deeply.
+func sameRun(r, o richRun) bool {
+	if !linkEq(r.link, o.link) && !reflect.DeepEqual(r.link, o.link) {
+		return false
+	}
+	r.link, o.link = nil, nil
+	return r == o
+}
+
 // LinkAt returns the link around byte offset i and its range.
 func (e *RichEditor) LinkAt(i int) (target any, start, end int, ok bool) {
 	return e.doc.linkAt(i)
@@ -1046,8 +1071,9 @@ func (e *RichEditor) LinkAt(i int) (target any, start, end int, ok bool) {
 // SetLink links the selection (or, at a bare caret inside a link, the
 // whole link) to target; nil removes the link. Markdown writes a string
 // target as the link's destination and any other target as plain text.
-// Code blocks and kept source take no links. One undo step; nothing in
-// a read-only editor.
+// Code blocks and kept source take no links. A link title read from
+// Markdown stays while the destination does. One undo step, none when
+// nothing changes; nothing in a read-only editor.
 func (e *RichEditor) SetLink(target any) {
 	a, b := e.Selection()
 	if e.ReadOnly() {
@@ -1060,9 +1086,18 @@ func (e *RichEditor) SetLink(target any) {
 		}
 		a, b = la, lb
 	}
-	before := e.doc.state()
-	e.applyText(a, b, func(r *richRun) { r.link, r.title = target, "" })
-	e.area.ed.stateStep(before)
+	title := e.linkTitle(a, b, target)
+	e.formatStep(a, b, func(r *richRun) { r.link, r.title = target, title })
+}
+
+// linkTitle is the title a link in [a, b) to target has, or "".
+func (e *RichEditor) linkTitle(a, b int, target any) string {
+	for _, r := range e.doc.runsIn(a, b) {
+		if r.title != "" && linkEq(r.link, target) {
+			return r.title
+		}
+	}
+	return ""
 }
 
 // InsertLink inserts label, linked to target, at the caret. An empty
@@ -1120,9 +1155,12 @@ func (e *RichEditor) setParas(fn func(f *ParagraphFormat)) {
 	same := true
 	for p := ka; p <= kb && p < len(e.doc.paras); p++ {
 		f := e.doc.paras[p]
-		wasSrc := f.Source
 		fn(&f)
-		f.Source = f.Source && !wasSrc
+		// A format turns kept source into plain text; one that fn
+		// leaves as it was keeps it.
+		if f != e.doc.paras[p] && e.doc.paras[p].Source {
+			f.Source = false
+		}
 		next = append(next, f)
 		same = same && f.normal() == e.doc.paras[p]
 		x, y := e.bounds(p)
@@ -1148,7 +1186,7 @@ func (e *RichEditor) setParas(fn func(f *ParagraphFormat)) {
 
 // IndentList moves the selection's list items a level deeper, at most one
 // below the item before: Markdown has no deeper form, so the first item of
-// a list stays where it is.
+// a list stays where it is. Kept source in the selection stays as it is.
 func (e *RichEditor) IndentList() {
 	a, _ := e.Selection()
 	var prev ParagraphFormat // the paragraph before, as it will be
@@ -1156,7 +1194,7 @@ func (e *RichEditor) IndentList() {
 		prev = e.doc.paras[k-1]
 	}
 	e.setParas(func(f *ParagraphFormat) {
-		if f.Kind == BlockItem || f.Continue {
+		if !f.Source && (f.Kind == BlockItem || f.Continue) {
 			deepest := 0
 			if (prev.Kind == BlockItem || prev.Continue) && prev.Quote == f.Quote {
 				deepest = prev.Indent
@@ -1171,11 +1209,11 @@ func (e *RichEditor) IndentList() {
 }
 
 // OutdentList moves the selection's list items a level out; a top-level
-// item becomes a paragraph.
+// item becomes a paragraph. Kept source in the selection stays as it is.
 func (e *RichEditor) OutdentList() {
 	e.setParas(func(f *ParagraphFormat) {
 		switch {
-		case f.Kind != BlockItem && !f.Continue:
+		case f.Source, f.Kind != BlockItem && !f.Continue:
 		case f.Indent > 0:
 			f.Indent--
 		case f.Kind == BlockItem:

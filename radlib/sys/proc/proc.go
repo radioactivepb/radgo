@@ -278,6 +278,10 @@ func WaitExit(ctx context.Context, pid int) error {
 // signalling anything (on Unix, kill(0) and kill(-n) would address whole
 // process groups).
 //
+// On Windows only visible windows are asked, so a program that has none
+// showing, such as one in the notification area, is forced after grace;
+// ask it with sys/appctl.AskQuit first, which also lets it refuse.
+//
 // EndTree checks each process's start time before it signals, so a PID
 // that has been recycled is left alone. Ending another user's processes
 // needs the rights to; those it may not signal are reported as an error

@@ -118,6 +118,13 @@ Branch `v0.6`.
 - gfx/gpu (#263): the graphics card draws windows on macOS too, through Metal, on Macs with Apple silicon, when the app sets `Options.Renderer`. Intel Macs keep the CPU renderer.
 - window (#450): on macOS 14 and later frames are drawn at the screen's refresh rate; animations ran at about 50 frames a second on a 60 Hz screen.
 
+## Unreleased (0.5.3)
+
+Branch `main`: fixes only.
+
+### RadUI
+- a11y (#317, Windows): Narrator says the finished word and the deleted letter in a text field. UI Automation now asks to be served on the window's UI thread, so a program that draws all the time may answer a screen reader slowly, and one that stops polling leaves it waiting.
+
 ## 0.5.2 (2026-12-24)
 
 Release notes: [release/v0.5.2-notes.md](release/v0.5.2-notes.md).

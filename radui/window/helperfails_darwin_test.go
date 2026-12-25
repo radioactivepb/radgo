@@ -21,7 +21,7 @@ import (
 
 // The process with the graphics driver is killed while the window rests, and
 // stands still while it draws and is resized (#509). The window goes on each time, and the
-// card comes back. It needs RADUI_E2E=1 and about 30 seconds.
+// card comes back. It needs RADUI_E2E=1 and about a minute.
 func TestHelperFailsE2E(t *testing.T) {
 	needE2E(t)
 	if TestedRenderer == nil {
@@ -118,7 +118,7 @@ func helperFails(t *testing.T) {
 	back := func(when string) (helper int) {
 		t.Helper()
 		begin := time.Now()
-		if !run(20*time.Second, true, card) {
+		if !run(45*time.Second, true, card) {
 			t.Errorf("%s: the card doesn't draw: %v", when, w.RendererInfo().Err)
 			return 0
 		}

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/chelper"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/paint"
 )
@@ -92,6 +93,46 @@ func TestStaysInFlight(t *testing.T) {
 	k.sent = k.sent.Add(-d.lim.frame)
 	if _, err := d.NewFrame(); err == nil || !strings.Contains(err.Error(), "didn't draw") {
 		t.Errorf("NewFrame = %v", err)
+	}
+}
+
+// A frame that was drawn long ago, while nobody looked, isn't a slow one
+// because the fence of the next frame follows a moment late.
+func TestLateFence(t *testing.T) {
+	d := open(t)
+	f, g, h := newFrame(t, d), newFrame(t, d), newFrame(t, d)
+	for _, k := range []*device.Frame{f, g, h} {
+		if !submit(t, d, k).Wait(10 * time.Second) {
+			t.Fatal("a frame isn't drawn")
+		}
+	}
+	b := d.p.NewBatch()
+	defer b.Free()
+	p, info := chelper.New[fenceCreateInfo](b)
+	*info = fenceCreateInfo{SType: 8} // not signalled
+	q, made := chelper.New[uint64](b)
+	b.Call(d.dv.CreateFence, d.dev, uint64(p), 0, uint64(q)).Check()
+	if err := d.run(b, 0); err != nil {
+		t.Fatal(err)
+	}
+	open := *made
+	old, late := f.Private.(*frame), g.Private.(*frame)
+	old.sent = old.sent.Add(-2 * d.lim.frame)
+	open, late.fence = late.fence, open
+	if idle, err := d.Idle(); idle || err != nil {
+		t.Fatalf("Idle = %v, %v", idle, err)
+	}
+	if len(d.flying) != 2 || d.flying[0] != late {
+		t.Errorf("%d frames in flight, want the late one and the one after it", len(d.flying))
+	}
+	open, late.fence = late.fence, open
+	if idle, err := d.Idle(); !idle || err != nil {
+		t.Errorf("Idle = %v, %v later", idle, err)
+	}
+	b.Reset()
+	b.Call(d.dv.DestroyFence, d.dev, open, 0)
+	if err := d.run(b, 0); err != nil {
+		t.Error(err)
 	}
 }
 

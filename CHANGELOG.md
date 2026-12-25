@@ -95,6 +95,7 @@ Fixes only: no name of the API is new, changed or gone.
 
 - a11y (macOS): a program with several windows no longer crashes now and then after one of them is closed.
 - gfx/gpu: pictures that weren't drawn for 30 seconds give the card's memory back, except for the last ones, and a series of large pictures of one size uses the same memory again.
+- gfx/gpu (Linux): a graphics card is no longer taken for hung when a fence comes late after a rest, and a window at rest with large pictures no longer wakes the program.
 
 ## 0.7.1 (2026-12-25)
 

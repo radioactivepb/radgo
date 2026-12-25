@@ -1240,8 +1240,12 @@ func (e *RichEditor) kindName(f ParagraphFormat) string {
 			return str.RichHeading2
 		case 3:
 			return str.RichHeading3
+		case 4:
+			return str.RichHeading4
+		case 5:
+			return str.RichHeading5
 		}
-		return str.RichHeading3
+		return str.RichHeading6
 	case f.Kind == BlockCode:
 		return str.RichCodeBlock
 	case f.Kind == BlockItem && f.Task:

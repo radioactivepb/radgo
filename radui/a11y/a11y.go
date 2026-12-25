@@ -120,7 +120,8 @@
 // the keyboard is on, where that cursor can jump to. A List whose rows are
 // widgets then has a RoleListItem for each row, with the widgets under it
 // while it is in view, and only its text (List.Text) or number else; on the
-// other systems its rows are the widgets alone.
+// other systems it has them for the rows in view, named by that text, else
+// by what the row's widgets say.
 //
 // The macOS adapter shows a RoleList as a table of one column, called a
 // list, if its items have Node.Rows, because VoiceOver goes past the last

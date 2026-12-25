@@ -14,6 +14,44 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## Unreleased
+
+### RadLib
+
+#### Changed
+
+- image/gfx (#522, Experimental, breaking): drawing on a `Surface`, `Set` and `CopyFrom` end the promise of `Freeze` by themselves; only writes to `Pix` stay with the caller. `Surface.Frozen` is gone, only the renderer needed it.
+
+#### Added
+
+- image/jbig2 (new, Experimental): decodes JBIG2, the coding of many black and white scans in PDFs. doc/pdf: `Reader.DecodeImage` decodes JBIG2Decode images with it; it returned `*UnsupportedFilterError` for them.
+
+#### Fixed
+
+- sys/hotkey (macOS, #596): global shortcuts arrive on `Events` by themselves in a program with radui windows, which never got them before, and registering keys that the program holds already gives `ErrInUse`.
+- app/update: on Linux and macOS, `Restart` no longer leaves the graphics card's ended helper as a zombie process of the new program.
+
+### RadUI
+
+#### Changed
+
+- Windows is a supported platform of RadUI; [radui/README.md](radui/README.md#windows) lists the parts that are Experimental or untried there.
+- widget (touch screens): lists, tables, trees, tabs, sliders and the like no longer act as the finger lands, but when it lifts or drags, so a swipe that scrolls selects and changes nothing.
+
+#### Added
+
+- gfx/gpu (Windows, #510, Experimental): a Direct3D 12 renderer, off unless asked for; see gfx/gpu/DESIGN.md.
+
+#### Fixed
+
+- widget (touch screens): long menus, drop-down lists, suggestions, `DiffView`, a full `TabBar` and the terminal scroll with the finger, and a swipe up or down over a sideways strip scrolls the page around it. Sliders, seek bars, dividers, column edges and text selection can be dragged inside a view that scrolls, also after the finger has rested on them. Double taps register, holding a spin arrow repeats, tapping a gliding list only stops it, a tap that jitters is not taken for a drag, and tabs can be dragged out of a tab bar that scrolls.
+- widget (touch screens): swiping or tapping outside an open menu closes it, a tap near the bottom of a menu title no longer picks the first item, and a tap right after a flick to a list's end is no longer lost.
+- widget: a widget that opens a menu on a press gets a `PointerCancel` when the release picks from the menu.
+- widget (#595): a change that is scrolled out of view no longer repaints the whole window, and an animation that shows nothing no longer keeps the processor busy.
+- window (Wayland): menus and lists opened by touch grab with the touch's serial, so the compositor no longer has cause to close them at once.
+- a11y (macOS, #550): `Options.OnActive` is called when VoiceOver or Switch Control starts or stops while the app waits for events; before, a window stayed empty for it until another event came.
+- gfx/gpu (Windows, macOS): the app takes at most 1 MiB per message from its graphics helper instead of 256 MiB.
+
 ## 0.7.0 (2026-12-25)
 
 Release notes: [release/v0.7.0-notes.md](release/v0.7.0-notes.md).
@@ -57,7 +95,6 @@ Release notes: [release/v0.7.0-notes.md](release/v0.7.0-notes.md).
 - net/netrc: files are read as curl 8.23 reads them: a `default` that stands first wins over the machines after it, entries without a login and password are skipped, and keywords count in any case. A quoted value without its end quote gives the new `ErrSyntax`. Host names are compared as ASCII, so a look-alike Unicode name no longer gets another host's password.
 - encoding/ics: a time in a daylight saving gap or repeat is read as RFC 5545 says (02:30 on a spring-forward night is 03:30, not 01:30), and written so that it reads back the same; `Occurrences` adds a duration's days as calendar days; an empty RDATE or EXDATE no longer hides an event; a huge `Interval` is an error, not a panic; a read error between calendars is no longer lost; calendars with very many time zones expand much faster (one of 4 MB in 2 s instead of 36 s).
 - net/retry: a `Limiter` wait that was cancelled no longer lets later callers exceed the rate, and a burst of `math.MaxInt` no longer panics. auth/sasl: OAUTHBEARER refuses a NUL in a name. text/ansi: BEL ends only an OSC sequence, and `Wrap` closes a line that holds only escape sequences. text/columns: huge `Padding`, `MinWidth` or `MaxWidth` no longer panic.
-- image/jbig2 (new, Experimental): decodes JBIG2, the coding of many black and white scans in PDFs. doc/pdf: `Reader.DecodeImage` decodes JBIG2Decode images with it; it returned `*UnsupportedFilterError` for them.
 - sys/atomicfile (#517, Experimental): `RenameNoReplace` renames a file or folder and never overwrites.
 - sys/tray (#516, Experimental): `Options.WaitForHost` makes `New` wait for the panel or taskbar to appear, as at login, on Linux and Windows.
 - sys/msix (#413, new, Experimental): for Windows packaged apps: `PackageIdentity`, `AppDataRedirected`, `FindPackage`.

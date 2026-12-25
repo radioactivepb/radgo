@@ -828,6 +828,13 @@ func (ww *winWindow) paint(dc win32.HDC) {
 	if !ww.presented || ww.memDC == 0 || ww.surf == nil {
 		return
 	}
+	if !ww.free() {
+		if ww.gpu.r == nil { // else its frame comes next, and mustn't be overtaken
+			ww.gpu.aside = true
+			ww.keep()
+		}
+		return
+	}
 	win32.BitBlt(dc, 0, 0, int32(ww.fbW), int32(ww.fbH), ww.memDC, 0, 0, win32.SRCCOPY)
 	rc, err := win32.GetClientRect(ww.hwnd)
 	if err != nil {
@@ -1015,11 +1022,7 @@ func (ww *winWindow) framebuffer() (*gfx.Surface, error) {
 		}
 		ww.memDC = dc
 	}
-	bi := win32.BitmapInfo{Header: win32.BitmapInfoHeader{
-		Size: uint32(unsafe.Sizeof(win32.BitmapInfoHeader{})), Width: int32(fw), Height: -int32(fh),
-		Planes: 1, BitCount: 32, Compression: win32.BI_RGB,
-	}}
-	dib, bits, err := win32.CreateDIBSection(ww.memDC, &bi, win32.DIB_RGB_COLORS)
+	dib, bits, err := newDIB(ww.memDC, fw, fh)
 	if err != nil {
 		return nil, fmt.Errorf("window: CreateDIBSection %dx%d: %w", fw, fh, err)
 	}
@@ -1029,6 +1032,15 @@ func (ww *winWindow) framebuffer() (*gfx.Surface, error) {
 	ww.fbW, ww.fbH = fw, fh
 	ww.presented = false
 	return ww.surf, nil
+}
+
+// newDIB makes a bitmap with the first row at the top.
+func newDIB(dc win32.HDC, w, h int) (win32.HBITMAP, []byte, error) {
+	bi := win32.BitmapInfo{Header: win32.BitmapInfoHeader{
+		Size: uint32(unsafe.Sizeof(win32.BitmapInfoHeader{})), Width: int32(w), Height: -int32(h),
+		Planes: 1, BitCount: 32, Compression: win32.BI_RGB,
+	}}
+	return win32.CreateDIBSection(dc, &bi, win32.DIB_RGB_COLORS)
 }
 
 func (ww *winWindow) freeDIB() {
@@ -1073,6 +1085,18 @@ func (ww *winWindow) present(damage []gfx.Rect) error {
 		return err
 	}
 	win32.GdiFlush()
+	if !ww.free() {
+		ww.gpu.aside, ww.presented = true, true
+		ww.keep()
+	} else if err := ww.copyOut(damage); err != nil {
+		return err
+	}
+	ww.pace.wait(&ww.b.refreshes)
+	return nil
+}
+
+// copyOut copies the framebuffer to the window.
+func (ww *winWindow) copyOut(damage []gfx.Rect) error {
 	if ww.applyEffects() {
 		damage = nil
 	}
@@ -1096,7 +1120,7 @@ func (ww *winWindow) present(damage []gfx.Rect) error {
 	}
 	win32.ReleaseDC(ww.hwnd, dc)
 	ww.presented, ww.gpu.fresh, ww.gpu.shown = true, false, false
-	ww.pace.wait(&ww.b.refreshes)
+	ww.gpu.kept, ww.gpu.aside = false, false
 	return nil
 }
 

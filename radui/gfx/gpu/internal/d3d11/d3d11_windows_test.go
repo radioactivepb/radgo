@@ -683,11 +683,11 @@ func TestNewChainLocksContext(t *testing.T) {
 	}
 	defer user.Proc("DestroyWindow").Call(h)
 	d.mu.Lock() // as Submit has it while it uses the context
-	var c *Chain
+	var c device.WindowChain
 	made := make(chan error, 1)
 	go func() {
 		var err error
-		c, err = d.NewChain(win32.HWND(h), image.Pt(200, 100))
+		c, err = d.NewChain(h, image.Pt(200, 100), nil)
 		made <- err // before Close, which takes the lock too
 	}()
 	select {
@@ -707,7 +707,7 @@ func TestNewChainLocksContext(t *testing.T) {
 // A window that no chain can be made for leaves the lock free.
 func TestNewChainFails(t *testing.T) {
 	d := open(t)
-	if c, err := d.NewChain(0, image.Pt(200, 100)); err == nil {
+	if c, err := d.NewChain(0, image.Pt(200, 100), nil); err == nil {
 		c.Close()
 		t.Fatal("a chain without a window")
 	}

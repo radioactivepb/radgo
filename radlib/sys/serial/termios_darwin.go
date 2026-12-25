@@ -13,6 +13,7 @@ const (
 	ioctlDrain   = syscall.TIOCDRAIN
 	ioctlFlush   = syscall.TIOCFLUSH
 	ioctlExcl    = syscall.TIOCEXCL
+	ioctlNoExcl  = syscall.TIOCNXCL
 	ioctlMGET    = syscall.TIOCMGET
 	ioctlMBIS    = syscall.TIOCMBIS
 	ioctlMBIC    = syscall.TIOCMBIC

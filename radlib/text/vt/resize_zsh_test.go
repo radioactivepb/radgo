@@ -293,3 +293,42 @@ func TestJobGoesUpAfterResize(t *testing.T) {
 		}
 	}
 }
+
+// The mark that zsh writes before a prompt goes over the end of the row in a
+// window that has become narrower since zsh has looked, as a new one can. It
+// must not stay above the prompt.
+func TestZshEndMarkInNarrowerWindow(t *testing.T) {
+	const (
+		mark = "\x1b[1m\x1b[7m%\x1b[27m\x1b[1m\x1b[0m"
+		back = "\r \r"
+		next = "\r" + zshPrompt + "\r\n~/out%"
+	)
+	pad := strings.Repeat(" ", 40) // zsh believes in 41 columns
+	tests := []struct {
+		name, out string
+		cols      int
+		want      []string
+	}{
+		{"as wide", mark + pad + back + next, 41, []string{"one", "", "~/out%"}},
+		{"one narrower", mark + pad + back + next, 40, []string{"one", "", "~/out%"}},
+		{"narrower", mark + pad + back + next, 34, []string{"one", "", "~/out%"}},
+		{"several rows", mark + pad + back + next, 9, []string{"one", "", "~/out%"}},
+		{"OSC 133 marks", mark + pad + back + "\x1b]133;D;0\a" + next, 34, []string{"one", "", "~/out%"}},
+		{"after output without a line break", "two" + mark + pad + back + next, 34, []string{"one", "two%", "~/out%"}},
+		{"a line of a program", "\x1b[7m%\x1b[0m" + pad + mark + pad + back + next, 34,
+			[]string{"one", "%" + pad + "%", "~/out%"}},
+		{"not in reverse", "%" + pad + back + next, 34, []string{"one", "%", "~/out%"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, _ := newTest(tt.cols, 12)
+			feed(s, "\x1b]133;C\aone\r\n"+tt.out)
+			if got := logicalLines(s); !slices.Equal(got, tt.want) {
+				t.Errorf("lines are %q, want %q", got, tt.want)
+			}
+			if out, end := s.output[1], s.hist.total+int64(s.cur.y)-1; s.outputState == 2 && out.Line != end {
+				t.Errorf("the output ends on line %d, want %d", out.Line, end)
+			}
+		})
+	}
+}

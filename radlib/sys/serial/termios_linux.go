@@ -14,6 +14,7 @@ const (
 	ioctlTCSBRK  = 0x5409 // TCSBRK; a nonzero argument makes it tcdrain
 	ioctlFlush   = 0x540b // TCFLSH
 	ioctlExcl    = 0x540c // TIOCEXCL
+	ioctlNoExcl  = 0x540d // TIOCNXCL
 	ioctlMGET    = 0x5415 // TIOCMGET
 	ioctlMBIS    = 0x5416 // TIOCMBIS
 	ioctlMBIC    = 0x5417 // TIOCMBIC

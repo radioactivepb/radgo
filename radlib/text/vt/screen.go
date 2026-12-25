@@ -217,6 +217,7 @@ func (s *Screen) decscusr(ps int) {
 	case ps >= 1 && ps <= 6:
 		s.look = cursorLook{shape: CursorShape((ps - 1) / 2), set: true, blink: int8(1 - 2*((ps-1)%2))}
 	default:
+		s.unknown()
 		return
 	}
 	s.applyCursorLook()

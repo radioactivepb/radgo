@@ -23,17 +23,21 @@ func (s *Screen) dcs(data []byte) {
 		i++
 	}
 	if i >= len(data) || data[i] != 'q' {
+		s.unknown()
 		return
 	}
 	if !s.workLeft() {
+		s.unknown()
 		return
 	}
 	opt := &sixel.Options{MaxSide: maxImageSide, MaxPixels: int(s.imageLimit() / 4)}
 	var img *image.RGBA
 	s.besides(func() { img = sixel.DecodeOptions(data[i+1:], opt) }, func(ok bool) {
-		if ok && img != nil {
-			s.showSixel(img)
+		if !ok || img == nil {
+			s.unknown()
+			return
 		}
+		s.showSixel(img)
 	})
 }
 

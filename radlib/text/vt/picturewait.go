@@ -153,7 +153,11 @@ func (s *Screen) resume(ok bool) {
 	w.job = nil
 	w.quick = quickWait
 	s.payWorkTime()
-	first := func() { then(ok) }
+	first := func() {
+		s.parser.unknown = false
+		then(ok)
+		s.parser.traceResumed(ok)
+	}
 	for w.job == nil && (first != nil || len(w.kept) > 0) {
 		var k keptOutput
 		if len(w.kept) > 0 {

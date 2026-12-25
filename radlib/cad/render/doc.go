@@ -60,9 +60,9 @@
 // picture, and by the longest entity. Time is bounded too. What is out of the
 // view is cut off, and after some four million dashes the rest of the lines
 // are solid. Painting has an allowance of a few seconds, which grows with the
-// picture and the number of entities: a small file can stand for so many
-// lines on top of each other that they would take many minutes. What goes
-// beyond it is left out, and so is, after some eight million bytes of long
+// picture and the number of entities and their points: a small file can stand
+// for so many lines on top of each other that they would take many minutes.
+// What goes beyond it is left out, and so is, after some eight million bytes of long
 // texts, the lettering of the rest, which are grey bars. In both cases the
 // error wraps [ErrTooLarge]. A deadline on ctx ends a drawing sooner, between
 // two entities, and within long ones, though not while the canvas paints one

@@ -64,8 +64,10 @@ func (c *CodeEditor) cmdLine(off int) (int, int) {
 // just outside the selection or at its two ends, it takes them off
 // instead, so the same button toggles. With nothing selected it inserts
 // before+placeholder+after and selects placeholder, ready to type over
-// (an empty placeholder leaves the caret between the markers). It is
-// one undo step and does nothing on a read-only area.
+// (an empty placeholder leaves the caret between the markers). A "*" or
+// "_" marker is not found in "**" or "__" (bold), so Italic on bold
+// text adds to it. It is one undo step and does nothing on a read-only
+// area.
 func (a *TextArea) WrapSelection(before, after, placeholder string) {
 	wrapSelection(a, before, after, placeholder)
 }
@@ -125,8 +127,25 @@ func wrapSelection(t textCmdTarget, before, after, placeholder string) {
 	n := t.cmdLen()
 	lb, la := len(before), len(after)
 	sel := t.cmdSlice(s, e)
+	// Two of a single emphasis marker are bold, not two of it: an odd
+	// number on both sides holds the one to take off.
+	outside, inside := true, true
+	if before == after && (before == "*" || before == "_") {
+		c := before[0]
+		left, right := 0, 0
+		for i := s; i > 0 && t.cmdSlice(i-1, i)[0] == c; i-- {
+			left++
+		}
+		for i := e; i < n && t.cmdSlice(i, i+1)[0] == c; i++ {
+			right++
+		}
+		outside = min(left, right)%2 == 1
+		m := string(c)
+		lead, trail := len(sel)-len(strings.TrimLeft(sel, m)), len(sel)-len(strings.TrimRight(sel, m))
+		inside = min(lead, trail)%2 == 1
+	}
 	switch {
-	case s >= lb && e+la <= n && t.cmdSlice(s-lb, s) == before && t.cmdSlice(e, e+la) == after &&
+	case outside && s >= lb && e+la <= n && t.cmdSlice(s-lb, s) == before && t.cmdSlice(e, e+la) == after &&
 		(sel != "" || before != after):
 		// The markers sit just outside the selection: take them off. A
 		// bare caret between two equal markers ("**|**" is not "|") is
@@ -135,7 +154,7 @@ func wrapSelection(t textCmdTarget, before, after, placeholder string) {
 			return
 		}
 		t.Select(s-lb, e-lb)
-	case sel != "" && len(sel) >= lb+la && strings.HasPrefix(sel, before) && strings.HasSuffix(sel, after):
+	case inside && sel != "" && len(sel) >= lb+la && strings.HasPrefix(sel, before) && strings.HasSuffix(sel, after):
 		inner := sel[lb : len(sel)-la]
 		if !cmdReplace(t, s, e, inner) {
 			return

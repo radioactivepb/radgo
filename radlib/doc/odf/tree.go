@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"strings"
+
+	"git.radon.win/radon/radgo/radlib/doc/internal/opc"
 )
 
 // node is an XML element or, with name "", a text node.
@@ -21,11 +23,11 @@ var errTooComplex = errors.New("odf: XML nested too deeply or too large")
 const maxSpaceBudget = 16 << 20
 
 func parseTree(r io.Reader, maxNodes int) (*node, error) {
-	d := xml.NewDecoder(r)
+	d := xml.NewDecoder(opc.GuardXML(r))
 	d.Strict = false
 	root := &node{}
 	stack := []*node{root}
-	n := 0
+	n, attrs := 0, 0
 	budget := maxSpaceBudget // total spaces text:s elements may expand to
 	for {
 		tok, err := d.Token()
@@ -39,7 +41,11 @@ func parseTree(r io.Reader, maxNodes int) (*node, error) {
 		switch t := tok.(type) {
 		case xml.StartElement:
 			n++
-			if len(stack) > 512 || n > maxNodes {
+			// Attributes are bounded too: they take as much memory as
+			// elements. A formula cell has five, or six with a currency,
+			// in two elements.
+			attrs += len(t.Attr)
+			if len(stack) > 512 || n > maxNodes || attrs > 3*maxNodes+1024 {
 				return nil, errTooComplex
 			}
 			e := &node{space: t.Name.Space, name: t.Name.Local, attrs: t.Attr}

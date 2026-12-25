@@ -20,6 +20,7 @@ import (
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/internal/clipwait"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/internal/treehook"
 	"git.radon.win/radon/radgo/radui/widget/terminal/keymap"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -45,7 +46,9 @@ var isMac = runtime.GOOS == "darwin"
 //
 // Every key goes to the program except these: Ctrl+Shift+C and
 // Ctrl+Shift+V copy and paste (Command+C and Command+V on macOS),
-// Shift+Page Up and Shift+Page Down scroll the history, Primary+Shift+F
+// Shift+Page Up and Shift+Page Down scroll the history, Ctrl+Shift+Page Up
+// and Ctrl+Shift+Page Down (Command+Up and Command+Down on macOS) go from
+// prompt to prompt if the shell has integration (OSC 133), Primary+Shift+F
 // is left for a widget.FindBar around the View, and on macOS other
 // Command shortcuts are left to the app. While the program takes the
 // mouse, Shift+drag still selects. The middle button pastes the primary
@@ -70,7 +73,9 @@ var isMac = runtime.GOOS == "darwin"
 //
 // Make one with NewView; the zero View is not usable. The callbacks run
 // on the UI goroutine. Call Close when the View is removed for good: a
-// View out of a window takes no output, so its program would block.
+// View out of a window takes no output, so its program would block. In a
+// background or auto-hidden tab of a dock.Dock it is still in the window:
+// the program's output is taken and its queries are answered.
 type View struct {
 	widget.Base
 	// OnTitle is called when the program sets the window title (at
@@ -160,6 +165,11 @@ func NewView(opt *Options) *View {
 	v.c.onPixels = v.pixelsChanged
 	v.c.afterWrite = v.afterWrite
 	v.c.scr.SetClipboardHandler(v.clipboard)
+	treehook.OnPark(v, func() {
+		if r := v.c.parked(); r != nil {
+			v.q.attached(r)
+		}
+	})
 	v.SetLabel("Terminal")
 	return v
 }
@@ -353,6 +363,7 @@ func (v *View) Paste(s string) {
 		s = "\x1b[200~" + s + "\x1b[201~"
 	}
 	v.input()
+	v.c.typed.Key() // readers don't echo it
 	v.Send([]byte(s))
 }
 
@@ -463,7 +474,7 @@ func (v *View) clipboard(req vt.ClipboardRequest) {
 	if !v.clipOK {
 		return
 	}
-	r := v.Root()
+	r := v.c.root()
 	if r == nil {
 		return
 	}
@@ -527,7 +538,9 @@ func (v *View) Cursor() window.Cursor {
 }
 
 // Access describes the View as an editable terminal: its visible rows,
-// one line per row, with the caret at the cursor.
+// one line per row, with the caret at the cursor. While the View has the
+// keyboard, screen readers say what the program prints (package a11y,
+// "Terminals").
 func (v *View) Access(ac *widget.AccessContext) { v.c.access(ac, true) }
 
 // AccessRequest carries out an assistive technology request
@@ -549,6 +562,7 @@ func (v *View) TextInputSpec() window.TextInputSpec {
 func (v *View) IME(e window.IMEEvent) {
 	if e.Commit != "" {
 		v.input()
+		v.c.typed.Text(e.Commit)
 		v.Send([]byte(e.Commit))
 	}
 	if e.Preedit != v.c.preedit {
@@ -582,6 +596,7 @@ func (v *View) Event(e widget.Event) bool {
 			return true
 		}
 		v.input()
+		v.c.typed.Text(e.Text)
 		v.Send([]byte(e.Text))
 		return true
 	case *widget.FocusEvent:
@@ -626,6 +641,11 @@ func (v *View) sendHeld(text string) {
 	}
 	if len(b) > 0 {
 		v.input()
+		if text != "" {
+			v.c.typed.Text(text)
+		} else {
+			v.c.typed.Key()
+		}
 		v.Send(b)
 	}
 }
@@ -659,6 +679,9 @@ func (v *View) key(e *widget.KeyEvent) bool {
 		return true
 	case nav.Shortcut(window.ModShift, window.KeyPageDown):
 		v.c.scrollLines(page)
+		return true
+	case v.c.promptKey(&nav) != 0:
+		v.c.scrollToPrompt(v.c.promptKey(&nav))
 		return true
 	case e.Shortcut(window.ModPrimary|window.ModShift, window.KeyF):
 		return false // the FindBar's
@@ -700,6 +723,17 @@ func (v *View) key(e *widget.KeyEvent) bool {
 	v.dropText = isChar(e) || typesText(k.Code) // b stands for it
 	v.input()
 	v.c.clearSel()
+	switch {
+	case isModKey(e.Key): // sent in a kitty mode, and types nothing
+	case e.Mods&(window.ModCtrl|window.ModAlt|window.ModSuper) != 0:
+		v.c.typed.Key()
+	case e.Key == window.KeyEnter, e.Key == window.KeyKPEnter:
+		v.c.typed.Enter()
+	case e.Key == window.KeyTab:
+		v.c.typed.Tab()
+	default:
+		v.c.typed.Key()
+	}
 	v.Send(b)
 	return true
 }

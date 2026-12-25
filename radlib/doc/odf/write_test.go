@@ -22,6 +22,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/doc/docx"
 	"git.radon.win/radon/radgo/radlib/doc/internal/soffice"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 var smokeDir = flag.String("smokedir", "", "write the smoke-test files to this directory (TestSmokeFiles)")
@@ -749,7 +750,7 @@ func TestWriteTextManyStyles(t *testing.T) {
 		&docx.Paragraph{Style: "a b"}, &docx.Paragraph{Style: "a_20_b"}, &docx.Paragraph{Style: "a_20_b_2"})
 	start := time.Now()
 	got := readODT(t, writeODT(t, &docx.Document{Blocks: blocks}))
-	if d := time.Since(start); d > 20*time.Second {
+	if d := time.Since(start); d > testutil.Scale(20*time.Second) {
 		t.Errorf("took %v", d)
 	}
 	n := len(got.Blocks)

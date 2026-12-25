@@ -11,6 +11,7 @@ import (
 
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/internal/treehook"
 	"git.radon.win/radon/radgo/radui/widget/widgettest"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -132,6 +133,23 @@ func (z *linkedFuzz) check() {
 		}
 		if d.Root() != z.roots[i] {
 			z.fatalf("dock %d is in another window", i)
+		}
+		for id, p := range d.panels {
+			// In the tree, or parked for the window it is in.
+			b := p.Content.WidgetBase()
+			on, _ := treehook.WorkRoot(p.Content).(*widget.Root)
+			var want *widget.Root
+			if n := d.m.group(id); n != nil {
+				if want = d.rootOf(n); want == nil {
+					want = d.Root()
+				}
+			}
+			switch {
+			case b.Root() == nil && b.Parent() != nil:
+				z.fatalf("%s in dock %d is out of the tree, but in a %T", id, i, b.Parent())
+			case on != want:
+				z.fatalf("%s in dock %d works on the wrong window (closed: %v)", id, i, d.m.closed[id])
+			}
 		}
 		for n, g := range d.groups {
 			if g.tabs == nil || d.m.group(n.sel) != n {

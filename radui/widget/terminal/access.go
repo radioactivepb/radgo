@@ -25,6 +25,7 @@ func (c *core) access(ac *widget.AccessContext, editable bool) {
 	text := c.accessRows(!editable)
 	t := &a11y.Text{Value: text}
 	if editable {
+		t.Typed = c.typed
 		// The caret at the cursor: its row's start plus the bytes before
 		// its column.
 		cx, cy := c.scr.Cursor()

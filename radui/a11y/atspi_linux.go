@@ -74,16 +74,6 @@ type Adapter struct {
 	activeMu sync.Mutex
 }
 
-// terminalHold is how long a terminal's text events wait for more output.
-// Orca reads new text only when the caret is at its end, and asks for the
-// caret some milliseconds after the event. A command's output and the
-// prompt after it often come as two updates 1 ms apart: Orca would find
-// the caret behind the prompt and leave the output out (radgo #259). It
-// is counted from the first change, so output that goes on is told of
-// this often, and is too short to be noticed. Typed letters don't
-// wait (isOutput): Orca echoes them one by one.
-const terminalHold = 50 * time.Millisecond
-
 type heldText struct {
 	win uint32
 	id  uint64
@@ -358,7 +348,7 @@ func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 	}
 	a.desktop, _ = vs[0].([]any)
 	if len(a.desktop) != 2 {
-		a.desktop = nullRef()
+		a.desktop = a.nullRef()
 	}
 	// Assistive technologies set org.a11y.Status; follow it.
 	a.session.callCtx(ctx, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s",
@@ -774,7 +764,10 @@ func cleanList[T any](vs []T, f func(T) (T, bool)) ([]T, bool) {
 	return vs, false
 }
 
-func nullRef() []any { return []any{"", nullPath} }
+// nullRef is the reference to no object. It names this program, as ATK's
+// bridge does: libatspi aborts its caller (Orca) on an empty name in a
+// Hyperlink's reference.
+func (a *Adapter) nullRef() []any { return []any{a.bus.c.Name, nullPath} }
 
 func (a *Adapter) ref(win uint32, id uint64) []any {
 	return []any{a.bus.c.Name, nodePath(win, id)}
@@ -807,13 +800,6 @@ var stateEvents = []struct {
 	{Focused, "focused"}, {Checked, "checked"}, {Mixed, "indeterminate"}, {Selected, "selected"},
 	{Expanded, "expanded"}, {Pressed, "pressed"}, {Busy, "busy"}, {Active, "active"},
 	{Editable, "editable"}, {ReadOnly, "read-only"}, {Invalid, "invalid-entry"},
-}
-
-// activeWindow reports whether t is the tree of a window that has the
-// keyboard.
-func activeWindow(t *Tree) bool {
-	r := t.Nodes[t.Root]
-	return r != nil && r.Role == RoleWindow && r.States&Active != 0
 }
 
 // diff reports the changes between old and w to listeners, looking at
@@ -935,18 +921,14 @@ func (a *Adapter) textEvents(path string, o, n *Text, terminal bool) {
 		if !terminal {
 			at, del, ins = textChange(o.Value, n.Value)
 		} else {
-			ov, oc := o.Value, o.Caret
-			if gone := scrolledOff(ov, n.Value); gone != "" && !clearedAbove(ov[len(gone):], n.Value, n.Caret) {
+			var gone string
+			gone, at, del, ins = terminalEdit(o, n)
+			if gone != "" {
 				a.emit(path, evObject, "TextChanged", "delete", 0, int32(utf8.RuneCountInString(gone)), dbus.Variant{Sig: "s", Value: eventText(gone)})
-				ov, oc = ov[len(gone):], max(0, oc-len(gone))
 			}
-			at, del, ins = terminalChange(ov, n.Value, oc, n.Caret)
 		}
 		if del != "" {
 			a.emit(path, evObject, "TextChanged", "delete", int32(at), int32(utf8.RuneCountInString(del)), dbus.Variant{Sig: "s", Value: eventText(del)})
-		}
-		if terminal {
-			ins = cutAtCaret(ins, at, runes(n.Value, n.Caret))
 		}
 		if ins != "" {
 			a.emit(path, evObject, "TextChanged", "insert", int32(at), int32(utf8.RuneCountInString(ins)), dbus.Variant{Sig: "s", Value: eventText(ins)})
@@ -1066,7 +1048,7 @@ func (a *Adapter) interfaces(t target) []string {
 		return []string{ifAcc, ifApp}
 	}
 	out := []string{ifAcc, ifComp}
-	if len(t.n.Actions) > 0 {
+	if len(a.actionNames(t)) > 0 {
 		out = append(out, ifAction)
 	}
 	if t.n.Value != nil {
@@ -1225,7 +1207,7 @@ func (a *Adapter) property(t target, iface, name string) (any, bool) {
 	case ifApp + ".Id":
 		return a.appID.Load(), true
 	case ifAction + ".NActions":
-		return int32(len(t.n.Actions)), true
+		return int32(len(a.actionNames(t))), true
 	case ifValue + ".MinimumValue":
 		return t.n.Value.Min, true
 	case ifValue + ".MaximumValue":
@@ -1297,7 +1279,7 @@ func (a *Adapter) parentRef(t target) []any {
 	if id, _, ok := t.parent(); ok {
 		return a.ref(t.win, id)
 	}
-	return nullRef()
+	return a.nullRef()
 }
 
 func (a *Adapter) indexInParent(t target) int32 {
@@ -1327,7 +1309,7 @@ func (a *Adapter) accessible(t target, member string, vs []any) (string, []any, 
 		cs := a.children(t)
 		i := arg[int32](vs, 0)
 		if i < 0 || int(i) >= len(cs) {
-			return "(so)", []any{nullRef()}, nil, true
+			return "(so)", []any{a.nullRef()}, nil, true
 		}
 		return "(so)", []any{cs[i]}, nil, true
 	case "GetChildren":
@@ -1335,7 +1317,7 @@ func (a *Adapter) accessible(t target, member string, vs []any) (string, []any, 
 	case "GetIndexInParent":
 		return "i", []any{a.indexInParent(t)}, nil, true
 	case "GetRelationSet":
-		return "a(ua(so))", []any{[]any{}}, nil, true
+		return "a(ua(so))", []any{a.relations(t)}, nil, true
 	case "GetRole":
 		return "u", []any{atspiRole(t)}, nil, true
 	case "GetRoleName", "GetLocalizedRoleName":
@@ -1567,7 +1549,7 @@ func (a *Adapter) component(t target, member string, vs []any) (string, []any, *
 		}
 		hit := a.hit(t, px, py)
 		if hit == 0 {
-			return "(so)", []any{nullRef()}, nil, true
+			return "(so)", []any{a.nullRef()}, nil, true
 		}
 		return "(so)", []any{a.ref(t.win, hit)}, nil, true
 	case "GetLayer":
@@ -1619,25 +1601,25 @@ func (a *Adapter) hit(t target, x, y float64) uint64 {
 // --- Action ---
 
 func (a *Adapter) action(t target, member string, vs []any) (string, []any, *Request, bool) {
-	acts := t.n.Actions
+	acts, names := t.n.Actions, a.actionNames(t)
 	i := int(arg[int32](vs, 0))
-	valid := i >= 0 && i < len(acts)
+	valid := i >= 0 && i < len(names)
 	switch member {
 	case "GetName", "GetLocalizedName":
 		if !valid {
 			return "s", []any{""}, nil, true
 		}
-		return "s", []any{acts[i].String()}, nil, true
+		return "s", []any{names[i]}, nil, true
 	case "GetDescription", "GetKeyBinding":
 		return "s", []any{""}, nil, true
 	case "GetActions":
-		out := make([]any, len(acts))
-		for j, ac := range acts {
-			out[j] = []any{ac.String(), "", ""}
+		out := make([]any, len(names))
+		for j, name := range names {
+			out[j] = []any{name, "", ""}
 		}
 		return "a(sss)", []any{out}, nil, true
 	case "DoAction":
-		if !valid {
+		if !valid || i >= len(acts) { // a link that can't be followed
 			return "b", []any{false}, nil, true
 		}
 		return "b", []any{true}, &Request{Window: t.win, Node: t.n.ID, Kind: DoAction, Action: acts[i]}, true

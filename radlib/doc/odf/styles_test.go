@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/doc/docx"
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // flatODT is a flat XML text document; unlike mfODT it declares fo.
@@ -45,7 +46,7 @@ func TestLongSharedStyles(t *testing.T) {
 				t.Fatal(err)
 			}
 			// Parsing them each time takes half a minute or more.
-			if took := time.Since(start); took > 8*time.Second {
+			if took := time.Since(start); took > testutil.Scale(8*time.Second) {
 				t.Errorf("reading took %v", took)
 			}
 			if len(d.Blocks) != items {

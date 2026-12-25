@@ -211,6 +211,10 @@ type List struct {
 	clickRow int
 	// clickLost is how many rows SetCount took away on balance since.
 	clickLost int
+	// accPointed says that the arrow keys of the widget that keeps the
+	// keyboard from the list moved its highlight: a screen reader's focus
+	// is on that row then (accListKeyer).
+	accPointed bool
 }
 
 // NewList returns a list of n rows labeled by label.

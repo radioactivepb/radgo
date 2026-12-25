@@ -316,6 +316,17 @@ func (e *RichEditor) insertDoc(s string, d *richDoc) {
 	// The first paragraph's own format goes when the paste starts it
 	// and it was empty or wholly replaced, or the paste brings one.
 	first := a == pa && (b >= pae && pae > pa || !plainPara(paras[0]))
+	// What goes into a paragraph that keeps its format has to fit that.
+	if !first {
+		end := strings.IndexByte(s, '\n')
+		if end < 0 {
+			end = len(s)
+		}
+		s, runs = fitPart(s, runs, 0, end, e.doc.paras[ka])
+	}
+	if n > 1 && b < pb && plainPara(paras[n-1]) {
+		s, runs = fitPart(s, runs, strings.LastIndexByte(s, '\n')+1, len(s), tail)
+	}
 	if !e.area.ed.fitsStrict(a, b, s) {
 		// Cut at the max length, the text goes in plain, with the
 		// pictures' text for the pictures.
@@ -323,6 +334,10 @@ func (e *RichEditor) insertDoc(s string, d *richDoc) {
 		e.userEdit(a, b, alt.altText(s, 0, len(s)), &richRun{}, nil)
 		return
 	}
+	// The text after the paste goes into the paragraph pasted into only
+	// here; otherwise it keeps its own format.
+	e.exact = first || n > 1
+	defer func() { e.exact = false }()
 	e.userEdit(a, b, s, &richRun{}, func(t string, at int, _ string) {
 		for _, r := range runs {
 			r.start += at
@@ -564,7 +579,14 @@ func (m *blkIn) blocks(bs []Block, f ParagraphFormat, depth int) {
 		case BlockHeading:
 			g.Kind, g.Level = BlockHeading, b.Level
 			m.para(g)
-			m.spans(b.Spans)
+			ss := b.Spans
+			if oneLineHeading(g) {
+				ss = append([]Span(nil), ss...)
+				for i := range ss {
+					ss[i].Text = oneLine(ss[i].Text)
+				}
+			}
+			m.spans(ss)
 		case BlockCode:
 			g.Kind, g.Lang, g.first = BlockCode, oneLine(cleanInput(b.Lang)), true
 			for _, line := range strings.Split(strings.TrimSuffix(cleanInput(b.Code), "\n"), "\n") {

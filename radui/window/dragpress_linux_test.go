@@ -155,3 +155,19 @@ func TestHideReleasesButton(t *testing.T) {
 		}
 	}
 }
+
+// What the compositor sent for a popup before it knew that the popup was
+// dismissed.
+func TestDismissedPopupPointer(t *testing.T) {
+	f, _, _ := dragFixture(t)
+	b := f.ww.b
+	pw := &wlWindow{w: &Window{app: f.a, width: 100, height: 100, scale: 1, parent: f.w}, b: b, parent: f.ww, dismissed: true}
+	b.ptrFocus, b.ptrX, b.ptrY = pw, 10, 10
+	f.a.queue = nil
+	pw.pointerMoved()
+	pw.pointerButton(9, wayland.BtnLeft, true)
+	for _, e := range f.a.queue {
+		t.Errorf("%T%+v for the dismissed popup", e, e)
+	}
+	b.ptrFocus, f.a.queue = nil, nil
+}

@@ -81,7 +81,11 @@ func (ww *wlWindow) decoConfigured(mode uint32) {
 	}
 	ww.csd = mode != wayland.DecorationServerSide
 	f.bare, f.asked = ww.w.undecorated, 0
+	was := ww.w.customTitle
 	ww.w.setSystemTitleBar(!ww.csd)
+	if ww.w.customTitle != was {
+		ww.titleAreasChanged() // the areas started or stopped applying
+	}
 	ww.b.sendTextInput(ww) // the title bar's height is in it
 }
 

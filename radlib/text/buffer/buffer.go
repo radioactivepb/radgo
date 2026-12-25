@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"slices"
+
+	"git.radon.win/radon/radgo/internal/undojoin"
 )
 
 var (
@@ -47,6 +49,7 @@ type Buffer struct {
 	group    *step
 	depth    int
 	sealed   bool
+	join     bool // the next step pushed goes into the one on top (internal/undojoin)
 	marks    []*Mark
 	watchers []watcher
 	nextID   int
@@ -104,6 +107,17 @@ type watcher struct {
 type editWatcher struct {
 	id int
 	f  func([]Change)
+}
+
+func init() {
+	undojoin.Last = func(buf any, f func()) {
+		b := buf.(*Buffer)
+		b.join = b.depth == 0
+		defer func() { b.join = false }()
+		// Not by growing the step on top as typing does: push joins.
+		b.sealed = true
+		f()
+	}
 }
 
 // New returns a buffer holding text. The buffer takes ownership of text:
@@ -306,6 +320,13 @@ func (b *Buffer) record(before *node, c Change, kind stepKind) {
 }
 
 func (b *Buffer) push(s step) {
+	if join := b.join; join && len(b.undo) > 0 {
+		b.join = false
+		top := &b.undo[len(b.undo)-1]
+		top.after, top.kind = s.after, kindOther
+		top.changes = append(slices.Clip(top.changes), s.changes...)
+		return
+	}
 	b.undo = append(b.undo, s)
 	if b.UndoLimit > 0 && len(b.undo) > b.UndoLimit {
 		k := len(b.undo) - b.UndoLimit

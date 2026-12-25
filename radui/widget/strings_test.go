@@ -172,7 +172,7 @@ func TestStringsSwatchesTaskDatePicker(t *testing.T) {
 	cp := NewColorPicker(gfx.RGB(10, 20, 30), nil)
 	cp.SetSwatches([]gfx.Color{gfx.RGB(255, 0, 0)})
 	dv := NewDocView(Block{Kind: BlockList, Children: []Block{
-		{Kind: BlockItem, Task: true, Children: []Block{{Kind: BlockParagraph, Spans: []Span{Plain("Buy milk")}}}},
+		{Kind: BlockItem, Task: true}, // no text to be named after
 	}})
 	dp := NewDatePicker(time.Time{}, nil)
 	own := NewDatePicker(time.Time{}, nil)

@@ -15,10 +15,14 @@ import (
 // change is made between two frames.
 
 const (
-	// A Renderer that failed on a window gets it back after a while, but
-	// not for ever.
+	// A Renderer that failed on a window gets it back after a while, which
+	// doubles each time, but not for ever. Windows can need a minute after it
+	// has reset a graphics driver until that works again.
 	renderPause = 5 * time.Second
-	renderFails = 3
+	renderFails = 4
+	// A card that has too much to do is tried again for ever, but not more
+	// often than that in the end.
+	renderLongest = time.Minute
 	// Failures count only if they come this soon after each other. A card
 	// that is lost whenever a laptop sleeps comes back every time.
 	renderForgive = 5 * time.Minute
@@ -49,6 +53,7 @@ type renderTrouble struct {
 	err   error // of the last failure, until the Renderer is back
 	never bool  // don't try it again
 	fails int
+	busy  int       // failures that don't count, but cost time too
 	after time.Time // of the last failure, when to try again
 }
 
@@ -107,13 +112,19 @@ func renderFailed(h renderHost, err error) {
 	stopRender(h)
 	z, now := h.troubles(), time.Now()
 	if now.Sub(z.after) > renderForgive {
-		z.fails = 0
+		z.fails, z.busy = 0, 0
 	}
+	pause := renderPause
 	if !errors.Is(err, render.ErrBusy) {
 		z.fails++
+		pause <<= z.fails - 1
+	} else if had {
+		// It took so long that the window stood still.
+		z.busy++
+		pause = min(pause<<min(z.busy-1, 10), renderLongest)
 	}
 	z.err, z.never = err, z.fails > renderFails || errors.Is(err, render.ErrUnsupported)
-	z.after = now.Add(renderPause)
+	z.after = now.Add(pause)
 	if had {
 		// What was drawn last may never have been shown.
 		h.redraw()
@@ -135,6 +146,21 @@ func renderReady(h renderHost) bool {
 	}
 	g.waiting = !ok
 	return ok
+}
+
+// renderPoll looks after the Renderer between frames. It reports whether a
+// picture is there now that the window has waited for.
+func renderPoll(h renderHost) bool {
+	g := h.rendering()
+	if g.waiting {
+		return renderReady(h)
+	}
+	if g.r != nil && g.canvas == nil {
+		if err := g.r.Err(); err != nil {
+			renderFailed(h, err)
+		}
+	}
+	return false
 }
 
 // beginRender begins a frame of the Renderer. It returns nil if the next one
@@ -210,9 +236,9 @@ func staleRender(h renderHost) bool {
 
 // renderInfo is Window.RendererInfo. presents says whether the window has
 // shown a frame.
-func renderInfo(h renderHost, card string, presents bool) RendererInfo {
+func renderInfo(h renderHost, card render.Card, presents bool) RendererInfo {
 	g := h.rendering()
-	i := RendererInfo{GPU: g.r != nil, Err: h.troubles().err, Card: card}
+	i := RendererInfo{GPU: g.r != nil, Err: h.troubles().err, Card: card.Name, NoHelper: card.NoHelper}
 	if g.r != nil {
 		i.Err = nil
 	} else if i.Err == nil && !g.wanted && !g.asked && presents {
@@ -223,7 +249,7 @@ func renderInfo(h renderHost, card string, presents bool) RendererInfo {
 
 // renderDisplay is what a Renderer's display has on every system.
 type renderDisplay interface {
-	Card() string
+	Card() render.Card
 	Close()
 }
 
@@ -268,12 +294,12 @@ func (m renderDisplays[D]) close() {
 	}
 }
 
-// card returns the name of r's graphics card, or "".
-func (m renderDisplays[D]) card(r Renderer) string {
+// card returns what is known of r's graphics card.
+func (m renderDisplays[D]) card(r Renderer) render.Card {
 	if d, ok := m[r.WindowRenderer()]; ok && any(d) != nil {
 		return d.Card()
 	}
-	return ""
+	return render.Card{}
 }
 
 // errRendererSystem is for a Renderer that has no way in for this system.

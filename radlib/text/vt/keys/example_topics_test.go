@@ -8,9 +8,9 @@ import (
 
 // Arrow keys change with the terminal's application-cursor mode.
 func ExampleEncode() {
-	fmt.Printf("%q\n", keys.Encode(keys.KeyUp, keys.Mods{}, keys.Modes{}))
-	fmt.Printf("%q\n", keys.Encode(keys.KeyUp, keys.Mods{}, keys.Modes{AppCursor: true}))
-	fmt.Printf("%q\n", keys.Encode(keys.KeyEnter, keys.Mods{}, keys.Modes{Newline: true}))
+	fmt.Printf("%q\n", keys.Encode(keys.Key{Code: keys.KeyUp}, keys.Modes{}))
+	fmt.Printf("%q\n", keys.Encode(keys.Key{Code: keys.KeyUp}, keys.Modes{AppCursor: true}))
+	fmt.Printf("%q\n", keys.Encode(keys.Key{Code: keys.KeyEnter}, keys.Modes{Newline: true}))
 	// Output:
 	// "\x1b[A"
 	// "\x1bOA"
@@ -27,11 +27,16 @@ func ExampleEncodeMouse() {
 	// "\x1b[<0;11;6m"
 }
 
-// The kitty keyboard protocol, with the disambiguate flag.
-func ExampleEncodeKitty() {
-	k := keys.KittyKey(keys.KeyEscape, keys.Mods{})
-	out, ok := keys.EncodeKitty(k, keys.KittyDisambiguate)
-	fmt.Printf("%q %v\n", out, ok)
+// A key as the front end has it from its window, here "ü" on a German
+// keyboard, first alone and then with Ctrl, for a program that uses the kitty
+// keyboard protocol.
+func ExampleKey() {
+	modes := keys.Modes{KittyFlags: keys.KittyDisambiguate | keys.KittyAlternates}
+	k := keys.Key{Position: keys.KeyLeftBracket, Plain: 'ü', Shifted: 'Ü', Typed: 'ü', Text: "ü"}
+	fmt.Printf("%q\n", keys.Encode(k, modes))
+	k.Mods.Ctrl, k.Text = true, ""
+	fmt.Printf("%q\n", keys.Encode(k, modes))
 	// Output:
-	// "\x1b[27u" true
+	// "ü"
+	// "\x1b[252::91;5u"
 }

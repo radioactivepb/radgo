@@ -100,7 +100,7 @@ func (c *chain) Show(t device.Ticket, dirty []image.Rectangle) error {
 	c.shows++
 	n := c.shows
 	c.d.ask(opShow, b, c.wasShown)
-	if c.resized {
+	if c.resized && !c.d.stuck {
 		c.d.await(func() bool { return c.shown >= n }, inStep)
 	}
 	c.resized = false
@@ -164,27 +164,52 @@ func (c *chain) Close() {
 		c.texture.freed = true
 		var b Body
 		b.U32(c.id)
-		c.d.ask(opClose, b, func(_ *Reader, err error) {
-			if err == nil {
+		c.d.ask(opClose, b, func(r *Reader, _ error) {
+			if r != nil { // the helper says so. It may never have had the chain
 				close(closed)
 			}
 		})
 		c.d.forget(c.texture)
 	}
+	patience := inStep
+	if c.d.stuck {
+		patience = 0 // another window has waited already
+	}
+	c.d.mu.Unlock()
+	if c.over(closed, patience) {
+		close(c.gone)
+		return
+	}
+	c.d.mu.Lock()
+	c.d.stuck = true
 	c.d.mu.Unlock()
 	go func() {
 		select {
 		case <-closed:
-		case <-c.d.proc.ended: // and the chain with it
+		case <-c.d.proc.ended:
 		}
 		close(c.gone)
 	}()
-	t := time.NewTimer(inStep)
+}
+
+// over reports whether the chain is gone, or is so soon.
+func (c *chain) over(closed <-chan struct{}, patience time.Duration) bool {
+	t := time.NewTimer(patience)
 	defer t.Stop()
 	select {
-	case <-c.gone:
+	case <-closed:
+	case <-c.d.proc.ended: // and the chain with it
 	case <-t.C:
+		return false
 	}
+	return true
+}
+
+// Late reports whether the helper has owed something for a while.
+func (c *chain) Late() bool {
+	c.d.mu.Lock()
+	defer c.d.mu.Unlock()
+	return c.d.stuck || c.d.quiet > 0
 }
 
 func (c *chain) Gone() <-chan struct{} { return c.gone }

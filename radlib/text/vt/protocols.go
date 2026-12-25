@@ -35,6 +35,7 @@ func (s *Screen) osc94(p []byte) {
 	parts := strings.Split(string(p), ";")
 	st, err := strconv.Atoi(parts[0])
 	if err != nil || st < 0 || st > 4 {
+		s.unknown()
 		return
 	}
 	pr := Progress{State: ProgressState(st)}
@@ -72,6 +73,7 @@ func (s *Screen) PointerShape() string { return s.pointerShape }
 func (s *Screen) osc22(p []byte) {
 	v := string(p)
 	if len(v) > 64 {
+		s.unknown()
 		return
 	}
 	switch {
@@ -115,16 +117,19 @@ func (s *Screen) osc1337(p []byte) {
 	}
 	key, val, ok := strings.Cut(string(p), "=")
 	if !ok {
+		s.unknown()
 		return
 	}
 	switch key {
 	case "SetUserVar":
 		name, enc, ok := strings.Cut(val, "=")
 		if !ok || name == "" || len(name) > 64 || len(enc) > 4096 {
+			s.unknown()
 			return
 		}
 		b, err := base64.StdEncoding.DecodeString(enc)
 		if err != nil {
+			s.unknown()
 			return
 		}
 		if s.userVars == nil {
@@ -138,7 +143,11 @@ func (s *Screen) osc1337(p []byte) {
 	case "CurrentDir":
 		if strings.HasPrefix(val, "/") {
 			s.cwdHost, s.cwdPath = "", val
+		} else {
+			s.unknown()
 		}
+	default:
+		s.unknown()
 	}
 }
 

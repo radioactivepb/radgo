@@ -12,9 +12,6 @@ const maxValuePasses = 1000
 // On... callback and a setter binds with Bind, so one Value can drive
 // several widgets and the application's own logic at once.
 //
-// Experimental: new in 0.3; the binding API may change before it is
-// declared stable.
-//
 // A Value is used like a widget, from the UI goroutine only (see
 // Threading in the package doc): Get, Set and Subscribe, and the
 // subscribers, run there. PostSet is the one method that is safe from
@@ -58,9 +55,9 @@ type valueSub[T any] struct {
 // view model that is updated from other goroutines can be given its
 // Root, or in tests anything that runs the functions in order on one
 // goroutine.
-//
-// Experimental: new in 0.3, with Value.
 type Poster interface {
+	// Post arranges for fn to run on the UI goroutine and returns without
+	// waiting for it. It is safe to call from any goroutine.
 	Post(fn func())
 }
 
@@ -69,8 +66,6 @@ type Poster interface {
 // you want (time.Time, which compares the location and monotonic
 // reading; a float that may be NaN, which never equals itself and so
 // always notifies), use NewValueFunc.
-//
-// Experimental: see Value.
 func NewValue[T comparable](x T) *Value[T] {
 	return &Value[T]{v: x, equal: func(a, b T) bool { return a == b }}
 }
@@ -79,8 +74,6 @@ func NewValue[T comparable](x T) *Value[T] {
 // equal(old, new) reports true. A nil equal makes every Set notify,
 // which suits slices and structs that are replaced, not changed in
 // place (slices.Equal is a good equal for a []T of comparable T).
-//
-// Experimental: see Value.
 func NewValueFunc[T any](x T, equal func(a, b T) bool) *Value[T] {
 	return &Value[T]{v: x, equal: equal}
 }
@@ -148,9 +141,9 @@ func (v *Value[T]) set(x T, from *valueSub[T]) {
 
 // Subscribe calls fn with the new value each time the value changes,
 // until cancel is called. fn is not called with the current value (Bind
-// does that). Cancel may be called more than once, and from fn itself;
-// a subscriber added or cancelled while subscribers are being called
-// is first called, or no longer called, from the next change.
+// does that). cancel may be called more than once, and from fn itself.
+// A subscriber cancelled while subscribers are being called is not
+// called any more; one added then is first called at the next change.
 func (v *Value[T]) Subscribe(fn func(T)) (cancel func()) {
 	s := v.subscribe(fn, false)
 	return func() { v.unsubscribe(s) }
@@ -238,8 +231,6 @@ func (v *Value[T]) PostSet(p Poster, x T) {
 //
 // The binding holds the view through v until unbind: it does not end
 // when the widget leaves the tree. Use it on the UI goroutine, like v.
-//
-// Experimental: see Value.
 func Bind[T any](v *Value[T], apply func(T)) (edited func(T), unbind func()) {
 	b := newBinding(v, apply, nil)
 	return b.edited, b.unbind

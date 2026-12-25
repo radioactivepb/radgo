@@ -76,8 +76,6 @@ type TabBar struct {
 	// reorder (OnReorder is not called). Returning nil keeps reordering,
 	// and OnDragOut is asked again when the pointer next moves out that
 	// far.
-	//
-	// Experimental: new in 0.3.
 	OnDragOut func(i int) *Drag
 
 	tabs       []tabItem
@@ -312,8 +310,6 @@ func (t *TabBar) reveal(i int) {
 // TabRect returns tab i's bounds in the bar's own coordinates, as last
 // laid out (scrolled, and mirrored in a right-to-left bar); an empty
 // rectangle for i outside [0, Len) or before the bar was laid out.
-//
-// Experimental: new in 0.3.
 func (t *TabBar) TabRect(i int) gfx.Rect {
 	if i < 0 || i+1 >= len(t.tabX) || i >= len(t.tabs) {
 		return gfx.Rect{}

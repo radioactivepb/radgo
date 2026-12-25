@@ -161,8 +161,6 @@ func (a *Action) SetChecked(on bool) {
 // OnRun is called. Binding again (or BindChecked(nil)) ends the
 // previous binding. See Bind. Use it from the goroutine of the Roots
 // that show the action.
-//
-// Experimental: see Value.
 func (a *Action) BindChecked(v *Value[bool]) (unbind func()) {
 	return a.bound.bind(v, a.SetChecked)
 }

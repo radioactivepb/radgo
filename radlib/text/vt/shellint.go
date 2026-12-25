@@ -24,10 +24,12 @@ func (s *Screen) oscCwd(data []byte) {
 	case strings.HasPrefix(u, "kitty-shell-cwd://"):
 		u, raw = u[len("kitty-shell-cwd://"):], true
 	default:
+		s.unknown()
 		return
 	}
 	host, path, ok := strings.Cut(u, "/")
 	if !ok || len(u) > 4096 {
+		s.unknown()
 		return
 	}
 	path = "/" + path
@@ -37,6 +39,7 @@ func (s *Screen) oscCwd(data []byte) {
 		}
 	}
 	if strings.ContainsRune(path, 0) {
+		s.unknown()
 		return
 	}
 	s.cwdHost, s.cwdPath = host, path
@@ -87,6 +90,9 @@ type promptInfo struct {
 // finished).
 func (s *Screen) oscPrompt(data []byte) {
 	if len(data) == 0 || s.buf != s.primary {
+		if len(data) == 0 {
+			s.unknown()
+		}
 		return
 	}
 	s.repaintSettle()
@@ -149,6 +155,7 @@ func (s *Screen) oscPrompt(data []byte) {
 		}
 		s.prompt.marked = true
 	default:
+		s.unknown()
 		return
 	}
 	s.inputSet = false

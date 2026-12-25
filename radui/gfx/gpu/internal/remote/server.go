@@ -38,6 +38,7 @@ type Server struct {
 	memories map[uint32]*memory
 	tickets  chan device.Ticket // of frames that the card hasn't drawn yet
 	last     device.Ticket
+	lost     sync.Once // has been said
 }
 
 // Serve is the helper. It ends the process when the app has ended or has no
@@ -45,9 +46,9 @@ type Server struct {
 func Serve(sys System) {
 	if err := serve(sys); err != nil {
 		fmt.Fprintln(os.Stderr, "radgo gpu helper:", err)
-		os.Exit(1)
+		exit(1)
 	}
-	os.Exit(0)
+	exit(0)
 }
 
 func serve(sys System) error {
@@ -74,7 +75,7 @@ func serve(sys System) error {
 			// The app is gone or wants no more. Nothing keeps the helper
 			// here, not even a driver that hangs.
 			time.Sleep(endLimit / 2)
-			os.Exit(0)
+			exit(0)
 		}()
 		for {
 			op, body, err := readMessage(in)
@@ -212,7 +213,22 @@ func (s *Server) do(o order) error {
 	if r.Over {
 		return fmt.Errorf("order %d says too little", o.op)
 	}
+	if s.dev != nil {
+		// The app has the error of its order, but only this says that all
+		// others will fail too.
+		if err := s.dev.Err(); err != nil {
+			s.sayLost(err)
+		}
+	}
 	return nil
+}
+
+func (s *Server) sayLost(err error) {
+	s.lost.Do(func() {
+		var b Body
+		b.Err(err, nil)
+		s.say(sayLost, b)
+	})
 }
 
 func (s *Server) open(r *Reader) {
@@ -301,9 +317,7 @@ func (s *Server) watch() {
 			_, err = d.Drawn(t, s, nil) // which also looks how it went
 		}
 		if err != nil {
-			var b Body
-			b.Err(err, nil)
-			s.say(sayLost, b)
+			s.sayLost(err)
 			return
 		}
 		s.say(sayDrawn, nil)

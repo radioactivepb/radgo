@@ -104,8 +104,6 @@ func (b *Base) ShowPopover(content Widget, side window.PopupSide, onClose func()
 // rectangle in window coordinates, such as a text caret, instead of
 // next to the widget. The panel still belongs to the widget: it takes
 // the widget's theme and layout direction.
-//
-// Experimental: new in 0.3; it may change in 0.4.
 func (b *Base) ShowPopoverNear(content Widget, anchor gfx.Rect, side window.PopupSide, onClose func()) (close func()) {
 	if b.root == nil || b.self == nil {
 		return func() {}

@@ -15,4 +15,5 @@ func init() {
 	if remote.Wanted() {
 		remote.Serve(system)
 	}
+	remote.Remember()
 }

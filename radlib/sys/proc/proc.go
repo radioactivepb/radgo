@@ -47,7 +47,10 @@
 // Graceful means SIGTERM on Linux and macOS. On Windows, which has no
 // such signal, it means WM_CLOSE to each process's visible top-level
 // windows and, for a Group, CTRL_BREAK_EVENT to its console process
-// group; console programs started some other way only end when forced.
+// group. EndTree and Group.Stop close the window of a console too if it
+// belongs to one of their processes. Windows then ends every program in that
+// console, also one that is not part of the tree. End leaves consoles open, so
+// a console program only ends when forced.
 // Forced means SIGKILL, or TerminateProcess and TerminateJobObject with
 // exit code 1.
 //

@@ -173,6 +173,11 @@ func absolutePATH(env []string) []string {
 // up wins over a nearer go.mod. When no folder holds any marker, it
 // returns dir and false.
 //
+// On Unix a marker does not count in a folder that every user may write to,
+// such as /tmp, when it belongs to somebody else than this user, root or the
+// folder's owner: any user could put it there to have the files below taken
+// for a project of theirs.
+//
 // Experimental: new in 0.4.
 func FindRoot(dir string, markers ...string) (root string, ok bool) {
 	if abs, err := filepath.Abs(dir); err == nil {
@@ -180,7 +185,7 @@ func FindRoot(dir string, markers ...string) (root string, ok bool) {
 	}
 	for _, m := range markers {
 		for d := dir; ; {
-			if _, err := os.Stat(filepath.Join(d, m)); err == nil {
+			if _, err := os.Stat(filepath.Join(d, m)); err == nil && !planted(d, m) {
 				return d, true
 			}
 			up := filepath.Dir(d)

@@ -89,12 +89,18 @@ func ampTooLarge(t *testing.T, what string, err error) {
 
 func TestRepeatedTextCopies(t *testing.T) {
 	cell := `<table:table-cell table:number-columns-repeated="64"><text:p>` + strings.Repeat("a", 64<<10) + `</text:p></table:table-cell>`
-	ampTooLarge(t, "64 KiB cell repeated 6400 times in text", ampText(t,
-		ampODF(t, "text", "", `<table:table><table:table-row table:number-rows-repeated="100">`+cell+`</table:table-row></table:table>`, nil), nil))
+	b := ampODF(t, "text", "", `<table:table><table:table-row table:number-rows-repeated="100">`+cell+`</table:table-row></table:table>`, nil)
+	ampTooLarge(t, "64 KiB cell repeated 6400 times in text", ampText(t, b, nil))
+	if err := ampText(t, b, &Options{MaxPartSize: -1}); err != nil {
+		t.Errorf("repeated cells in text, no limit: %v", err)
+	}
 
 	cell = `<table:table-cell table:number-columns-repeated="16000" office:value-type="string"><text:p>` + strings.Repeat("a", 64<<10) + `</text:p></table:table-cell>`
-	ampTooLarge(t, "64 KiB cell repeated 16000 times in a sheet", ampSheet(t,
-		ampODF(t, "spreadsheet", "", `<table:table table:name="a"><table:table-row>`+cell+`</table:table-row></table:table>`, nil)))
+	b = ampODF(t, "spreadsheet", "", `<table:table table:name="a"><table:table-row>`+cell+`</table:table-row></table:table>`, nil)
+	ampTooLarge(t, "64 KiB cell repeated 16000 times in a sheet", ampSheet(t, b))
+	if _, err := ReadSpreadsheet(bytes.NewReader(b), int64(len(b)), &Options{MaxPartSize: -1}); err != nil {
+		t.Errorf("repeated cells in a sheet, no limit: %v", err)
+	}
 }
 
 func TestSpannedColumnsCounted(t *testing.T) {
@@ -131,9 +137,13 @@ func TestLongStyleNameCost(t *testing.T) {
 
 func TestRepeatedLinkTarget(t *testing.T) {
 	url := "http://x/" + strings.Repeat("a", 1<<20)
-	ampTooLarge(t, "a 1 MiB link split by 100 pictures", ampText(t, ampODF(t, "text", "",
+	b := ampODF(t, "text", "",
 		`<text:p><text:a xlink:href="`+url+`">`+strings.Repeat(`a<draw:frame><draw:image xlink:href="p.png"/></draw:frame>`, 100)+`</text:a></text:p>`,
-		map[string]string{"p.png": "x"}), nil))
+		map[string]string{"p.png": "x"})
+	ampTooLarge(t, "a 1 MiB link split by 100 pictures", ampText(t, b, nil))
+	if err := ampText(t, b, &Options{MaxPartSize: -1}); err != nil {
+		t.Errorf("no limit: %v", err)
+	}
 }
 
 func ampPictures(n int, href string) string {

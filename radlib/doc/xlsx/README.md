@@ -714,7 +714,9 @@ type Options struct {
     // have the same limit on what they decompress to far past their
     // compressed sizes: see Open and Sheet.Images. A negative value means
     // no limit, for trusted files only: a zip entry of a few KiB can then
-    // decompress to more bytes than memory holds.
+    // decompress to more bytes than memory holds. It also lifts the
+    // totals on long and shared formulas (Sheet.Rows), on formatted text
+    // (ReadAll) and on comments and drawings that sheets share.
     MaxPartSize int64
     // NoImages makes Sheet.Images and Sheet.CellImages skip loading image
     // data (Image.Data and CellImage.Data stay nil).
@@ -1031,7 +1033,7 @@ Images returns the sheet's pictures, in drawing order. Only pictures placed dire
 func (s *Sheet) ReadAll() ([][]string, error)
 ```
 
-ReadAll reads a whole sheet as displayed (Cell.String): one slice per row from the first row, each as long as its last non\-empty cell, with empty rows as nil. It gives ErrTooLarge for sheets whose padded grid would exceed MaxReadAllCells, or whose number formats would make more than 256 MiB of text, not counting 64 bytes for each cell.
+ReadAll reads a whole sheet as displayed (Cell.String): one slice per row from the first row, each as long as its last non\-empty cell, with empty rows as nil. It gives ErrTooLarge for sheets whose padded grid would exceed MaxReadAllCells, or, unless Options.MaxPartSize is negative, whose number formats would make more than 256 MiB of text, not counting 64 bytes for each cell.
 
 <a name="Sheet.Rows"></a>
 ### func (\*Sheet) Rows
@@ -1040,7 +1042,7 @@ ReadAll reads a whole sheet as displayed (Cell.String): one slice per row from t
 func (s *Sheet) Rows() (*Rows, error)
 ```
 
-Rows starts reading the sheet's rows. Reading stops with ErrTooLarge on a sheet whose formulas over 8,192 bytes add up to more than 64 MiB, or whose shared formulas add up to more than 512 MiB, counting only what each cell's formula has past 512 bytes.
+Rows starts reading the sheet's rows. Unless Options.MaxPartSize is negative, reading stops with ErrTooLarge on a sheet whose formulas over 8,192 bytes add up to more than 64 MiB, or whose shared formulas add up to more than 512 MiB, counting only what each cell's formula has past 512 bytes.
 
 <details><summary>Example</summary>
 <p>

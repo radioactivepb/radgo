@@ -233,3 +233,60 @@ func TestTrace1pxAmongWider(t *testing.T) {
 		}
 	}
 }
+
+// A tint of fine lines must not cost the drawing: with each of its lines Trace
+// had more shapes than it accepts, and the whole page was an error.
+func TestTrace1pxTint(t *testing.T) {
+	for _, every := range []int{5, 9} {
+		const w, h = 1500, 1000
+		g := blank(w, h)
+		for y := 60; y < h-60; y++ {
+			for x := 60; x < 900; x++ {
+				if (x+y)%every == 0 {
+					g.Pix[y*w+x] = 0
+				}
+			}
+		}
+		for x := 1000; x < 1400; x++ { // a dimension line beside it
+			g.Pix[500*w+x] = 0
+		}
+		for i := range 12 {
+			c := 50 + 80*float64(i)
+			inkSeg(g, Point{40, c}, Point{960, c}, 4)
+			inkSeg(g, Point{c, 40}, Point{c, 940}, 4)
+		}
+		res, err := Trace(g, &Options{StrokeWidth: 4, MaxShapes: 1000})
+		if err != nil {
+			t.Errorf("a line every %d px: %v", every, err)
+			continue
+		}
+		long := false
+		for _, s := range res.Shapes {
+			long = long || s.Kind == Line && s.P0.X > 990 && s.P1.X > 990 && s.Length() > 390
+		}
+		if !long {
+			t.Errorf("a line every %d px: the line beside the tint is not drawn", every)
+		}
+	}
+}
+
+// Dust bends, a drawn stroke does not.
+func TestTrace1pxDust(t *testing.T) {
+	const w, h = 600, 400
+	g := blank(w, h)
+	inkSeg(g, Point{20, 20.5}, Point{580, 20.5}, 4)
+	for y := 60; y < 380; y += 20 {
+		for x := 40; x < 560; x += 40 {
+			for k := range 28 { // a hook, 14 px down and 14 across
+				g.Pix[(y+min(k, 14))*w+x+max(k, 14)] = 0
+			}
+		}
+	}
+	res, err := Trace(g, &Options{StrokeWidth: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Shapes) != 1 {
+		t.Errorf("%d shapes, want the one line", len(res.Shapes))
+	}
+}

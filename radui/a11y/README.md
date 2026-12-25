@@ -22,7 +22,7 @@ Experimental, new in 0.7: a run also says where a picture is in the text (TextRu
 
 ### Lists
 
-A RoleListItem's Row and Rows are its place in its list, from 1, and the list's size: Windows serves them as PositionInSet and SizeOfSet and Linux as the posinset and setsize attributes; the macOS adapter shows only a list to pick from by them, as a table (see below), and does not say a document's item's place. A list that takes no focus and has nothing to pick, such as a document's bulleted list, is AT\-SPI's list, and others its list box. A list item may have a Text, which then begins with its marker, as a DocView's does. This was heard with Orca and VoiceOver, not with Narrator yet.
+A RoleListItem's Pos and SetSize are its place in its list, from 1, and the list's size: Windows serves them as PositionInSet and SizeOfSet and Linux as the posinset and setsize attributes; the macOS adapter shows only a list to pick from by them, as a table (see below), and does not say a document's item's place. A list that takes no focus and has nothing to pick, such as a document's bulleted list, is AT\-SPI's list, and others its list box. A list item may have a Text, which then begins with its marker, as a DocView's does. This was heard with Orca and VoiceOver, not with Narrator yet.
 
 On Linux a link's words stay in the text they are in, as in GTK. So that Orca reads them once in flat review, the link node is related to that text as its label (AT\-SPI's label\-for), unless the text is a RoleLabel with a name, which Orca does not look inside, or has the link as a picture (U\+FFFC). A link's click action is named "jump" and every link in a text has it, also one that can't be followed, as Orca says a link without it as static text. A check box followed by a RoleLabel with the same name, or in a RoleListItem whose text is that name, is labelled by it, so that the name is not read twice; a link in such a list item is the label for the box. Orca releases before these rules (46, for one) still repeat the words in flat review.
 
@@ -32,7 +32,7 @@ Node.Scroll, Node.Grid and Node.Cell say how far a node is scrolled and where a 
 
 Package widget adds nodes for table cells only while the Windows or the macOS adapter is attached, so a Linux tree has rows without cells. For the macOS adapter it also adds the rows of a list, tree or table that are up to a page out of view, with the state Offscreen: VoiceOver's cursor goes from row to row, and would stop at the last one in view. A tree, a table and a list also have their first and last row and the one the keyboard is on, where that cursor can jump to. A List whose rows are widgets then has a RoleListItem for each row, with the widgets under it while it is in view, and only its text (List.Text) or number else; on the other systems it has them for the rows in view, named by that text, else by what the row's widgets say.
 
-The macOS adapter shows a RoleList as a table of one column, called a list, if its items have Node.Rows, because VoiceOver goes past the last child of a native list only where that is a table. A list whose items don't say how many they are, or have a Text, stays a list.
+The macOS adapter shows a RoleList as a table of one column, called a list, if its items have Node.SetSize, because VoiceOver goes past the last child of a native list only where that is a table. A list whose items don't say how many they are, or have a Text, stays a list.
 
 ### Opening and the context
 
@@ -348,13 +348,13 @@ type Node struct {
     Value    *Value // sliders and progress bars
     Text     *Text  // text to go through (never set for RolePassword's content)
     Level    int    // heading level, or tree item depth from 1
-    // Row is which row of a list, tree or table the node is, from 1, and
-    // Rows how many there are, also counting those with no node because
-    // they are out of view; 0 when not known. The macOS adapter uses them
-    // for trees, tables and lists (see "Scrolling and tables"), and the
-    // Windows and Linux adapters give a list item's as its position in the
-    // list.
-    Row, Rows int
+    // Pos is the node's place in its list, tree or table, from 1, and
+    // SetSize how many there are, also counting those with no node
+    // because they are out of view; 0 when not known. The macOS adapter
+    // uses them for trees, tables and lists (see "Scrolling and tables"),
+    // and the Windows and Linux adapters give a list item's as its
+    // position in the list.
+    Pos, SetSize int
 
     // Refuses are the requests this node can't carry out although its
     // role, states and content suggest them. A client that asks is told
@@ -591,7 +591,7 @@ const (
 RequestKinds is a set of RequestKind values. The zero value is the empty set.
 
 ```go
-type RequestKinds uint16
+type RequestKinds uint64
 ```
 
 <a name="KindsOf"></a>
@@ -710,7 +710,7 @@ type Scroll struct {
 State is a set of state flags.
 
 ```go
-type State uint32
+type State uint64
 ```
 
 <a name="Focusable"></a>State values.

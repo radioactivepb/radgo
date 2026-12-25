@@ -1608,6 +1608,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 - [type TextInputHost](<#TextInputHost>)
 - [type TextInserter](<#TextInserter>)
 - [type TextLink](<#TextLink>)
+- [type TextRendering](<#TextRendering>)
 - [type TextRenderingHost](<#TextRenderingHost>)
 - [type TextResetter](<#TextResetter>)
 - [type TextStyle](<#TextStyle>)
@@ -23148,7 +23149,7 @@ Valid reports whether the field shows no error (a FieldWarning counts as valid).
 TextFormat is a set of inline formats of a RichEditor's text.
 
 ```go
-type TextFormat uint8
+type TextFormat uint32
 ```
 
 <a name="FormatBold"></a>Inline formats.
@@ -23219,17 +23220,30 @@ type TextLink struct {
 }
 ```
 
+<a name="TextRendering"></a>
+## type TextRendering
+
+TextRendering says how text should be fitted to a screen's pixels: values for text.Renderer's fields of the same names. The zero value is unhinted grey text. More fields may be added.
+
+```go
+type TextRendering struct {
+    Hinting   text.Hinting   // as text.Renderer.Hinting
+    Subpixel  text.Subpixel  // as text.Renderer.Subpixel
+    LCDFilter text.LCDFilter // as text.Renderer.LCDFilter
+}
+```
+
 <a name="TextRenderingHost"></a>
 ## type TextRenderingHost
 
-TextRenderingHost is implemented by hosts that say how text should be fitted to their screen's pixels: the values for text.Renderer's fields of the same names. The Root asks before each frame and repaints everything when the answer changes. The subpixel order is used only for what Frame paints into the host's own framebuffer.
+TextRenderingHost is implemented by hosts that say how text should be fitted to their screen's pixels. The Root asks before each frame and repaints everything when the answer changes. The subpixel order is used only for what Frame paints into the host's own framebuffer.
 
 A \*window.Window needs no such method: for one the Root follows the desktop's text settings on Linux and the BSDs (sysfont.Rendering), hints always on Windows and never on macOS, and asks which subpixels the screen has (window.Window.Subpixel). Without either, as in tests with an offscreen host, text is drawn unhinted in grey.
 
 ```go
 type TextRenderingHost interface {
     // TextRendering returns how to draw text now.
-    TextRendering() (text.Hinting, text.Subpixel, text.LCDFilter)
+    TextRendering() TextRendering
 }
 ```
 
@@ -24079,10 +24093,11 @@ type ToolWindowOptions struct {
     // owner's window; zero means the content's natural size, at most
     // the owner's monitor work area.
     Width, Height int
-    // X and Y, with Positioned, are the frame's top left on the desktop
-    // (window.Options.ScreenX and ScreenY); ignored on Wayland.
-    X, Y       int
-    Positioned bool
+    // ScreenX and ScreenY, with Positioned, are the frame's top left on
+    // the desktop, as window.Options.ScreenX and ScreenY; ignored on
+    // Wayland.
+    ScreenX, ScreenY int
+    Positioned       bool
     // OnClose is called when the user presses the window's close
     // button. Nil closes the window; with OnClose set the window stays
     // open unless OnClose closes it (Root.Window().Close()).

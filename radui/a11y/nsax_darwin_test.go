@@ -581,7 +581,7 @@ func TestTableCellsE2E(t *testing.T) {
 		for i, name := range []string{"src", "main.go", "util.go"} {
 			id := uint64(10 * (i + 1))
 			b := gfx.Rect{Y: float64(20 * (i + 1)), W: 200, H: 20}
-			row := &a11y.Node{ID: id, Role: a11y.RoleTableRow, Name: name + ", 1 KB", Level: min(i+1, 2), Row: 41 + i, Rows: 100, Bounds: b, Children: []uint64{id + 1, id + 2}}
+			row := &a11y.Node{ID: id, Role: a11y.RoleTableRow, Name: name + ", 1 KB", Level: min(i+1, 2), Pos: 41 + i, SetSize: 100, Bounds: b, Children: []uint64{id + 1, id + 2}}
 			if i == 0 {
 				row.States, row.Actions = a11y.Expandable|a11y.Expanded, []a11y.Action{a11y.Collapse}
 			}
@@ -664,7 +664,7 @@ func TestTableCellsE2E(t *testing.T) {
 		for i := range 50 {
 			for k := range 3 {
 				row := *nodes[uint64(10*(k+1))]
-				row.Row, row.Rows = 5000+i+k, 100_000
+				row.Pos, row.SetSize = 5000+i+k, 100_000
 				nodes[row.ID] = &row
 			}
 			ad.Update(1, &a11y.Tree{Root: 1, Nodes: nodes})
@@ -729,7 +729,7 @@ func TestListRowsE2E(t *testing.T) {
 			for i := 41; i <= 43 && i <= total; i++ {
 				id := uint64(i * 10)
 				b := gfx.Rect{Y: float64(20 * (i - 41)), W: 200, H: 20}
-				n := &a11y.Node{ID: id, Role: a11y.RoleListItem, Name: fmt.Sprint("Task ", i), Row: i, Rows: total, Bounds: b, Actions: []a11y.Action{a11y.Click}}
+				n := &a11y.Node{ID: id, Role: a11y.RoleListItem, Name: fmt.Sprint("Task ", i), Pos: i, SetSize: total, Bounds: b, Actions: []a11y.Action{a11y.Click}}
 				if i == 41 {
 					n.Role, n.Level, n.Actions = a11y.RoleHeading, 2, nil
 				} else if i >= first && i < last {

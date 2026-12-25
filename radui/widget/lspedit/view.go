@@ -96,20 +96,42 @@ func keepsLine(snap buffer.Snapshot, r lsp.FoldingRange) bool {
 // --- inlay hints ---
 
 // askHints asks for the inlay hints of the lines in view and a view above
-// and below, at least semMinLines lines.
+// and below, at least semMinLines lines, but not those in closed folds.
 func (b *Binding) askHints() {
 	x := &b.ext
-	x.hintCover, x.hintVer = b.viewSpan(1), b.doc.Version()
-	pull(b, &x.hint, b.doc.InlayHints(x.hintCover.Start, x.hintCover.End), func(hs []lsp.InlayHint) {
-		out := make([]widget.InlayHint, 0, len(hs))
-		for i := range hs {
-			out = append(out, inlayHint(&hs[i]))
+	runs := b.askRuns()
+	if n := len(runs); n > 1 && x.hintWhole && !x.hintSplit {
+		runs = []lsp.Span{{Start: runs[0].Start, End: runs[n-1].End}}
+	}
+	x.hintCover, x.hintVer = runs, b.doc.Version()
+	ps := make([]*lsp.Pending[[]lsp.InlayHint], len(runs))
+	for i, sp := range runs {
+		ps[i] = b.doc.InlayHints(sp.Start, sp.End)
+	}
+	pullAll(b, &x.hint, ps, func(answers [][]lsp.InlayHint) {
+		out := []widget.InlayHint{}
+		for k, hs := range answers {
+			for i := range hs {
+				// With several runs, one must not give what is another's.
+				o := hs[i].Offset
+				if len(runs) == 1 || o >= runs[k].Start && o <= runs[k].End {
+					out = append(out, inlayHint(&hs[i]))
+				} else if k > 0 && o < runs[k-1].End || k+1 < len(runs) && o > runs[k+1].Start {
+					x.hintWhole = true
+				}
+			}
 		}
 		if len(out) == 0 && !b.hintsSet {
 			return
 		}
 		b.hintsSet = true
 		b.ed.SetInlayHints(out)
+	}, func() bool {
+		if !x.hintWhole || x.hintSplit {
+			return false
+		}
+		x.hintSplit = true
+		return true
 	})
 }
 
@@ -132,9 +154,10 @@ func inlayHint(h *lsp.InlayHint) widget.InlayHint {
 	return out
 }
 
-// viewScrolled follows a scroll, a moment later: hints for the lines that
-// have come into view, and the titles of their lenses. It does nothing at
-// once, as the editor can scroll while it lays itself out.
+// viewScrolled follows a scroll, or lines that have come into view in
+// another way, a moment later: hints for them, and the titles of their
+// lenses. It does nothing at once, as the editor can call it while it lays
+// itself out.
 func (b *Binding) viewScrolled() {
 	x := &b.ext
 	if x.scrollTimer != nil || x.hint.ask == nil && x.lens.ask == nil {
@@ -153,9 +176,8 @@ func (b *Binding) hintsInView() {
 	if x.hint.ask == nil || b.doc == nil || x.hintVer != b.doc.Version() {
 		return // off, or an edit has set the timer
 	}
-	v := b.viewSpan(0)
 	switch {
-	case v.Start >= x.hintCover.Start && v.End <= x.hintCover.End:
+	case covered(x.hintCover, b.shownRuns(0)):
 	case x.hint.busy:
 		x.hint.again = true
 	default:
@@ -260,8 +282,9 @@ func (b *Binding) lensClick(cmd lsp.Command) func() {
 	return nil
 }
 
-// resolveLenses asks for the titles of the lenses in view and a view above
-// and below that have none, those in view first, lensResolves at a time.
+// resolveLenses asks for the titles of the lenses on the shown lines in
+// view and a view above and below that have none, those in view first,
+// lensResolves at a time.
 func (b *Binding) resolveLenses() {
 	x := &b.ext
 	if b.doc == nil || x.lens.ask == nil || x.listVer != b.doc.Version() || !b.c.Capabilities().CodeLensResolve {
@@ -270,10 +293,10 @@ func (b *Binding) resolveLenses() {
 	if len(x.resolving) >= lensResolves {
 		return
 	}
-	for _, view := range []lsp.Span{b.viewSpan(0), b.viewSpan(1)} {
+	for _, view := range [][]lsp.Span{b.shownRuns(0), b.shownRuns(1)} {
 		for i := range x.list {
 			l := &x.list[i]
-			if l.Command != nil || x.resolving[i] != nil || l.Span.End < view.Start || l.Span.Start > view.End {
+			if l.Command != nil || x.resolving[i] != nil || !inRuns(view, l.Span.Start) {
 				continue
 			}
 			b.resolveLens(i)
@@ -282,6 +305,12 @@ func (b *Binding) resolveLenses() {
 			}
 		}
 	}
+}
+
+// inRuns reports whether off is in one of runs, which are in order.
+func inRuns(runs []lsp.Span, off int) bool {
+	i, _ := slices.BinarySearchFunc(runs, off, func(r lsp.Span, off int) int { return r.End - off })
+	return i < len(runs) && runs[i].Start <= off
 }
 
 // resolveLens asks for the title of lens i.

@@ -65,6 +65,7 @@ Branch `v0.6`.
 - app/build, app/pack (#479): spaces in .zsync URLs, programs below bin/ in AppImages, a changed `RuntimeURL`, relative `App.Icons`, and metainfo without a date.
 - doc/odf (#95): comment replies (`docx.Comment.Parent`) and resolved comments (`Done`) are written and read, as LibreOffice's extension attributes; a reply no run marks was dropped.
 - Windows on ARM, 32-bit programs (#47): closing a COM-backed object, the setup window or the app's windows no longer ends the program now and then. This works around golang/go#84216.
+- net/lsp: `Document.InlayHints` works in files with more than `Options.MaxItems` hints when the server answers for the whole file, as gopls does.
 
 ### RadUI
 - window (#281): new `SuspendEvent` and `Window.Suspended` say when nothing of a window can be seen, so that an app can stop animations, blinking and polling and start them again later. Wayland reports what the compositor marks suspended, macOS the window's occlusion state, X11 `_NET_WM_STATE_HIDDEN` (minimized) and Windows minimized windows only; there covered windows, other desktops and a locked screen are not reported. `Window.State` is as before, and package widget passes the event to `Root.OnEvent`. Tested against a fake Wayland compositor and a fake X server; untested on Windows, macOS and real desktops.
@@ -105,6 +106,8 @@ Branch `v0.6`.
 - widget/terminal: the pointer over a View takes the shape the program asks for with OSC 22. text/vt: the main and the alternate screen each have a shape of their own. (#393)
 - window: on Wayland a drop no longer stops the window while the other program sends its data; it may now take as long as it keeps sending. `DropEvent.Released` comes with every accepted drop there. (#392)
 - widget, terminal: pasting into text fields, editors and the terminal no longer stops the window on Linux while another program sends the text; what is typed meanwhile follows the paste, after at most 2 seconds. `Paste` of TextArea, CodeEditor and RichEditor can return before the text is in. (#391)
+- widget/lspedit (#483): lines that come into view without a scroll, as in a taller window, get their semantic colours. Code lenses, inlay hints and semantic colours follow folding and a changing view height, and lines hidden in closed folds are not asked about.
+- widget/lspedit: a snippet's `TM_CURRENT_LINE` and `TM_CURRENT_WORD` no longer put half a character into the file when the line or word is over 4096 bytes.
 
 ## Unreleased (0.5.2)
 

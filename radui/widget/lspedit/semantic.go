@@ -12,6 +12,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/text/highlight/themes"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/internal/viewhook"
 )
 
 const (
@@ -21,6 +22,7 @@ const (
 	semRetries     = 3                      // asks after failures in a row, before giving up
 	semBigFile     = 1000                   // lines from which the lines in view are asked for first
 	semMinLines    = 200                    // the fewest lines a range ask covers
+	maxRuns        = 32                     // the most requests one ask of the lines in view makes
 	semMaxKinds    = 4096                   // kinds kept; tokens of others get no look
 	// semMaxWork bounds the tokens times the changes since the ask that
 	// an answer is moved through on the UI goroutine (about 50 ms). A
@@ -78,9 +80,9 @@ type semantic struct {
 	tooMuch bool
 	retry   bool
 
-	// For semView: the last range that was asked for, in the text of
-	// coverVer, and whether the text changed since.
-	cover    lsp.Span
+	// For semView: the last runs of lines that were asked for, in the
+	// text of coverVer, and whether the text changed since.
+	cover    []lsp.Span
 	coverVer int32
 	stale    bool
 
@@ -182,6 +184,21 @@ func (b *Binding) scrolled(p gfx.Point) {
 	if b.saved.onScroll != nil {
 		b.saved.onScroll(p)
 	}
+	b.follow()
+}
+
+// viewChanged is called when other lines have come into view, by a scroll
+// or anything else, such as a taller editor. It can be called during
+// layout.
+func (b *Binding) viewChanged() {
+	if b.onView != nil {
+		b.onView()
+	}
+	b.follow()
+}
+
+// follow asks, a moment later, about the lines that have come into view.
+func (b *Binding) follow() {
 	if b.sem.mode == semView {
 		b.semLater(semScrollDelay, false)
 	}
@@ -218,21 +235,18 @@ func (b *Binding) semAsk() {
 	case semTooBig:
 		return
 	case semView:
-		if view := b.viewSpan(0); !s.stale {
-			from, to, ok := b.span(s.coverVer, s.cover)
-			if ok && from <= view.Start && view.End <= to {
-				return
-			}
+		if !s.stale && b.semCovered() {
+			return
 		}
 		s.stale = false
-		s.cover, s.coverVer = b.viewSpan(1), b.doc.Version()
-		b.semWait(b.semAskRange(s.cover, b.semDone))
+		s.cover, s.coverVer = b.askRuns(), b.doc.Version()
+		b.semWait(b.semAskRuns(s.cover, b.semDone))
 		return
 	}
 	if !s.earlyOn && caps.SemanticTokensRange && b.ed.Buffer().LineCount() >= semBigFile {
 		// The whole of a large file may take the server a while: show
 		// the lines in view first.
-		s.early = b.semAskRange(b.viewSpan(1), nil)
+		s.early = b.semAskRuns(b.askRuns(), nil)
 	}
 	s.earlyOn, s.askLen = true, b.ed.Buffer().Len()
 	p, changes := b.doc.SemanticTokensDelta(s.prev), s.changes
@@ -275,27 +289,61 @@ func (b *Binding) semWait(cancel func()) {
 	})
 }
 
-// semAskRange asks for the tokens of sp and puts them in place of those
-// shown there, and returns what cancels that. done runs after it; nil
-// means the request goes with one for the whole, which ends it.
-func (b *Binding) semAskRange(sp lsp.Span, done func(error)) (cancel func()) {
-	p, v, changes := b.doc.SemanticTokensRange(sp.Start, sp.End), b.doc.Version(), b.sem.changes
-	wait(b, p, func(r *lsp.SemanticTokens, err error) {
-		if done == nil && b.sem.early == nil {
-			return // the whole came first
+// semCovered reports whether the lines in view are among those last asked
+// for.
+func (b *Binding) semCovered() bool {
+	cover := make([]lsp.Span, len(b.sem.cover))
+	for i, sp := range b.sem.cover {
+		from, to, ok := b.span(b.sem.coverVer, sp)
+		if !ok {
+			return false
 		}
-		if from, to, ok := b.span(v, sp); err == nil && ok {
-			if toks, ok := b.semTokens(r, p.Version(), b.sem.changes-changes); ok {
-				b.ed.SetTokens(joinTokens(b.ed.Tokens(), toks, from, to), b.semLook)
+		cover[i] = lsp.Span{Start: from, End: to}
+	}
+	return covered(cover, b.shownRuns(0))
+}
+
+// semAskRuns asks for the tokens of each of runs and puts them in place of
+// those shown there, and returns what cancels that. done runs once all
+// have been answered, with the first error; nil means the requests go with
+// one for the whole, which ends them.
+func (b *Binding) semAskRuns(runs []lsp.Span, done func(error)) (cancel func()) {
+	early, left := done == nil, len(runs)
+	var failed error
+	cancels := make([]func(), 0, len(runs))
+	for _, sp := range runs {
+		p, v, changes := b.doc.SemanticTokensRange(sp.Start, sp.End), b.doc.Version(), b.sem.changes
+		cancels = append(cancels, p.Cancel)
+		wait(b, p, func(r *lsp.SemanticTokens, err error) {
+			if early && b.sem.early == nil {
+				return // the whole came first
 			}
+			if from, to, ok := b.span(v, sp); err == nil && ok {
+				if toks, ok := b.semTokens(r, p.Version(), b.sem.changes-changes); ok {
+					old := b.ed.Tokens()
+					if len(old)+len(toks) > semMaxTokens {
+						old = b.tokensIn(old, v, runs)
+					}
+					b.ed.SetTokens(joinTokens(old, toks, from, to), b.semLook)
+				}
+			}
+			if failed == nil {
+				failed = err
+			}
+			switch left--; {
+			case left > 0:
+			case early:
+				b.sem.early = nil
+			default:
+				done(failed)
+			}
+		})
+	}
+	return func() {
+		for _, cancel := range cancels {
+			cancel()
 		}
-		if done != nil {
-			done(err)
-		} else {
-			b.sem.early = nil
-		}
-	})
-	return p.Cancel
+	}
 }
 
 // semDone follows an answer: it asks again when the text changed since or
@@ -357,17 +405,127 @@ func (b *Binding) semDone(err error) {
 	}
 }
 
-// viewSpan returns the lines in view and as many as more views above and
-// below, at least semMinLines lines when more is not 0.
-func (b *Binding) viewSpan(more int) lsp.Span {
+// viewLines returns the first and last of the lines in view and as many as
+// more views above and below, at least semMinLines lines when more is not
+// 0.
+func (b *Binding) viewLines(more int) (first, last int) {
 	snap := b.ed.Buffer().Snapshot()
 	h := b.ed.Bounds().H
-	first := snap.LineOf(b.ed.OffsetAt(gfx.Point{Y: -h * float64(more)}))
-	last := snap.LineOf(b.ed.OffsetAt(gfx.Point{Y: h * float64(1+more)}))
+	first = snap.LineOf(b.ed.OffsetAt(gfx.Point{Y: -h * float64(more)}))
+	last = snap.LineOf(b.ed.OffsetAt(gfx.Point{Y: h * float64(1+more)}))
 	if more > 0 {
 		last = max(last, min(first+semMinLines, snap.LineCount())-1)
 	}
-	return lsp.Span{Start: snap.LineStart(first), End: snap.LineEnd(last)}
+	return first, last
+}
+
+// shownRuns returns the lines of viewLines(more) that no closed fold
+// hides, as runs in order.
+func (b *Binding) shownRuns(more int) []lsp.Span {
+	first, last := b.viewLines(more)
+	return b.lineSpans(viewhook.Shown(b.ed, first, last))
+}
+
+// askRuns returns what to ask about for the view: the shown lines in it and
+// a view above and below, in at most maxRuns runs.
+func (b *Binding) askRuns() []lsp.Span {
+	first, last := b.viewLines(1)
+	runs := viewhook.Shown(b.ed, first, last)
+	if len(runs) > maxRuns {
+		first, last = b.viewLines(0)
+		runs = fewerRuns(runs, first, last)
+	}
+	return b.lineSpans(runs)
+}
+
+// lineSpans is the text of runs of lines.
+func (b *Binding) lineSpans(runs [][2]int) []lsp.Span {
+	snap := b.ed.Buffer().Snapshot()
+	out := make([]lsp.Span, len(runs))
+	for i, r := range runs {
+		out[i] = lsp.Span{Start: snap.LineStart(r[0]), End: snap.LineEnd(r[1])}
+	}
+	return out
+}
+
+// fewerRuns brings runs of shown lines, in order, down to maxRuns: those
+// farthest from the view, lines first to last, are left out, and then those
+// with the fewest hidden lines between them are joined.
+func fewerRuns(runs [][2]int, first, last int) [][2]int {
+	before, after := 0, 0 // the runs outside the view
+	for _, r := range runs {
+		switch {
+		case r[1] < first:
+			before++
+		case r[0] > last:
+			after++
+		}
+	}
+	for len(runs) > maxRuns && before+after > 0 {
+		if before >= after {
+			runs, before = runs[1:], before-1
+		} else {
+			runs, after = runs[:len(runs)-1], after-1
+		}
+	}
+	join := len(runs) - maxRuns
+	if join <= 0 {
+		return runs
+	}
+	gaps := make([]int, len(runs)-1) // the run after each gap, smallest first
+	for i := range gaps {
+		gaps[i] = i + 1
+	}
+	slices.SortStableFunc(gaps, func(i, j int) int {
+		return (runs[i][0] - runs[i-1][1]) - (runs[j][0] - runs[j-1][1])
+	})
+	joined := make([]bool, len(runs))
+	for _, i := range gaps[:join] {
+		joined[i] = true
+	}
+	out := make([][2]int, 0, maxRuns)
+	for i, r := range runs {
+		if joined[i] {
+			out[len(out)-1][1] = r[1]
+		} else {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// covered reports whether each run of view lies in one of cover; both are
+// in order.
+func covered(cover, view []lsp.Span) bool {
+	i := 0
+	for _, v := range view {
+		for i < len(cover) && cover[i].End < v.End {
+			i++
+		}
+		if i == len(cover) || cover[i].Start > v.Start {
+			return false
+		}
+	}
+	return true
+}
+
+// tokensIn returns those of toks, which are in order, that are in one of
+// runs, spans in the text of version v.
+func (b *Binding) tokensIn(toks []widget.CodeToken, v int32, runs []lsp.Span) []widget.CodeToken {
+	var out []widget.CodeToken
+	i := 0
+	for _, r := range runs {
+		from, to, ok := b.span(v, r)
+		if !ok {
+			return nil
+		}
+		for ; i < len(toks) && toks[i].Start < to; i++ {
+			if toks[i].End > from {
+				out = append(out, toks[i])
+			}
+		}
+	}
+	return out
 }
 
 // joinTokens puts toks, the tokens of [from, to) and some near it, in

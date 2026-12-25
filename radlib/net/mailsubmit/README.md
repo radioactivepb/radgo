@@ -27,7 +27,7 @@ return c.Quit(ctx)
 
 The zero [TLSMode](<#TLSMode>) is safe: implicit TLS on port 465 and required STARTTLS on any other port. There is no mode that uses STARTTLS only when the server offers it, since an attacker on the path can remove the offer; plain text must be asked for by name with [NoTLS](<#TLSDefault>).
 
-Supported extensions: PIPELINING (RFC 2920), SIZE (RFC 1870), 8BITMIME (RFC 6152), SMTPUTF8 (RFC 6531), ENHANCEDSTATUSCODES (RFC 2034 and RFC 3463) and AUTH with PLAIN, LOGIN, CRAM\-MD5, XOAUTH2 and OAUTHBEARER. For OAuth, [Options.TokenSource] takes an auth/oauth2 TokenSource and Dial asks it for a fresh access token. Connections go through [Options.Dial], so a SOCKS dialer such as net/socks's Dialer.DialContext can carry them.
+Supported extensions: PIPELINING (RFC 2920), SIZE (RFC 1870), 8BITMIME (RFC 6152), SMTPUTF8 (RFC 6531), ENHANCEDSTATUSCODES (RFC 2034 and RFC 3463) and AUTH with PLAIN, LOGIN, CRAM\-MD5, XOAUTH2 and OAUTHBEARER. For OAuth, [Options.TokenSource](<#Options>) takes an auth/oauth2 TokenSource and Dial asks it for a fresh access token. Connections go through [Options.Dial](<#Options>), so a SOCKS dialer such as net/socks's Dialer.DialContext can carry them.
 
 A reply the command did not expect is a \*[ReplyError](<#ReplyError>) with the code, the enhanced code and the text; a refused recipient makes Send return a \*[RecipientError](<#RecipientError>) and send nothing. Network, TLS and context errors are returned wrapped.
 
@@ -35,13 +35,13 @@ Not supported: delivery on port 25 (MX lookup, MTA\-STS, DANE), DSN (RFC 3461), 
 
 ### Security
 
-Credentials are only sent over TLS, or in plain text to a loopback address (reached with the default dialer) or when [Options.AllowInsecureAuth] is set; without TLS, CRAM\-MD5 is preferred when the server offers it. TLS certificates are checked with crypto/tls's defaults against the system roots. After STARTTLS, any data the server sent along with its reply is refused (it arrived before TLS, so an attacker could have added it), and EHLO is asked again over TLS. Addresses and the EHLO name with control characters, spaces, '\<' or '\>' are refused, so an argument cannot add a command or parameter. The message data has its line ends made CRLF and its leading dots doubled, so a bare LF or CR in it cannot end the data early (the "SMTP smuggling" class of December 2023). Server replies are bounded by [Options.MaxReplySize] and must be well\-formed; a malformed one makes the Client unusable. [Options.OnCommand] shows AUTH data as "\*\*\*\*"; the error of a refused AUTH has no secrets in it, only the server's text.
+Credentials are only sent over TLS, or in plain text to a loopback address (reached with the default dialer) or when [Options.AllowInsecureAuth](<#Options>) is set; without TLS, CRAM\-MD5 is preferred when the server offers it. TLS certificates are checked with crypto/tls's defaults against the system roots. After STARTTLS, any data the server sent along with its reply is refused (it arrived before TLS, so an attacker could have added it), and EHLO is asked again over TLS. Addresses and the EHLO name with control characters, spaces, '\<' or '\>' are refused, so an argument cannot add a command or parameter. The message data has its line ends made CRLF and its leading dots doubled, so a bare LF or CR in it cannot end the data early (the "SMTP smuggling" class of December 2023). Server replies are bounded by [Options.MaxReplySize](<#Options>) and must be well\-formed; a malformed one makes the Client unusable. [Options.OnCommand](<#Options>) shows AUTH data as "\*\*\*\*"; the error of a refused AUTH has no secrets in it, only the server's text.
 
 The EHLO name is "localhost" by default, so the machine's name and address are not sent to the provider.
 
 ### Status
 
-Experimental: new in 0.3. Tested against an in\-process fake server and against aiosmtpd 1.4.6 (STARTTLS, implicit TLS, AUTH PLAIN and LOGIN, SMTPUTF8; see radlib/internal/interop). The checks against a real provider (run with the internal/mailsmoke tool) are on the 0.3 smoke list. XOAUTH2 and OAUTHBEARER have not been tested against a real server.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Tried against Postfix 3.8.6 (with Cyrus SASL 2.1.28 and with Dovecot 2.3.21 authentication), Dovecot 2.3.21's submission server and aiosmtpd 1.4.6, each with STARTTLS and implicit TLS, beside swaks and curl: AUTH PLAIN, LOGIN and CRAM\-MD5, XOAUTH2 and OAUTHBEARER with Keycloak 26.8.4 tokens checked by Dovecot, PIPELINING, SIZE, SMTPUTF8 and refusals. Not run against a hosted provider such as Gmail or Microsoft 365 (the internal/mailsmoke tool is for that).
 
 <details><summary>Example</summary>
 <p>
@@ -488,7 +488,7 @@ func main() {
 <details><summary>Example (Xoauth2)</summary>
 <p>
 
-Send through Gmail with XOAUTH2. The token source refreshes the access token; a refresh token comes from a first sign\-in with the device or loopback flow of auth/oauth2. (Not yet tested against a real server.)
+Send through Gmail with XOAUTH2. The token source refreshes the access token; a refresh token comes from a first sign\-in with the device or loopback flow of auth/oauth2. (Not tried against Gmail.)
 
 ```go
 package main

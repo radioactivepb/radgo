@@ -110,7 +110,7 @@ func start(ctx context.Context, o *Options) (*Helper, error) {
 	}
 	if sr.err != nil {
 		if errors.Is(sr.err, syscall.Errno(win32.ERROR_CANCELLED)) {
-			return nil, ErrCanceled
+			return nil, ErrCancelled
 		}
 		return nil, fmt.Errorf("elevate: starting the helper: %w", sr.err)
 	}

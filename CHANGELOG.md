@@ -14,6 +14,23 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## 0.7.2 (unreleased)
+
+Fixes only: no name of the API is new, changed or gone.
+
+### RadLib
+
+#### Fixed
+
+- text/vt: a stray "%" no longer stays at the top of a new terminal window when the window gets its size while zsh is still starting.
+- sys/serial (Linux, macOS, #637): a virtual port (a pseudo-terminal, as socat makes them) can be opened again after `Close`; the exclusive use lasted until its other end was closed.
+
+### RadUI
+
+#### Fixed
+
+- gfx/gpu (macOS, #632): the graphics helper process costs much less: scrolling took 9 to 58% less energy on an M5, because the helper no longer waits for the card at every frame. Windows has the same change, not measured there.
+
 ## 0.7.1 (2026-12-25)
 
 Release notes: [release/v0.7.1-notes.md](release/v0.7.1-notes.md).

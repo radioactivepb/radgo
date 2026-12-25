@@ -240,6 +240,57 @@ func TestFrozenPicture(t *testing.T) {
 	}
 }
 
+// A frozen picture is drawn as it is, also after its page of the atlas was
+// emptied for others or freed.
+func TestFrozenPictureMoves(t *testing.T) {
+	for _, z := range []struct {
+		name        string
+		cache       int
+		size        int // of the frozen one
+		n, w, h, of int // others are drawn n times, of a frame
+	}{{"emptied", 64 << 20, 128, 700, 128, 128, 50}, {"freed", 40 << 20, 32, 8, 1500, 1400, 1}} {
+		t.Run(z.name, func(t *testing.T) {
+			p := New(open(t), z.cache)
+			defer p.Close()
+			c := newCanvas(t, p, 128, 128)
+			defer c.Close()
+			s := noise(z.size, z.size, 1)
+			s.Freeze()
+			draw := func(ss ...*gfx.Surface) {
+				t.Helper()
+				begin(t, c)
+				for _, s := range ss {
+					c.DrawImage(s, gfx.Rect{W: float64(s.W), H: float64(s.H)})
+				}
+				end(t, c)
+			}
+			for range 4 {
+				draw(s)
+			}
+			for i := 0; i < z.n; i += z.of {
+				var ss []*gfx.Surface
+				for j := range z.of {
+					ss = append(ss, noise(z.w, z.h, uint64(i+j+2)))
+				}
+				draw(ss...)
+				draw(ss...)
+			}
+			draw(s)
+			got, wrong := read(t, c), 0
+			for y := range s.H {
+				for x := range s.W {
+					if got.At(x, y) != s.At(x, y) {
+						wrong++
+					}
+				}
+			}
+			if wrong > 0 {
+				t.Errorf("%d of %d pixels are wrong", wrong, s.W*s.H)
+			}
+		})
+	}
+}
+
 // Only what is drawn of a large picture is read, and one that changes in
 // the same frame is drawn each time as it is then.
 func TestLargePictureTiles(t *testing.T) {

@@ -130,9 +130,9 @@ Branch `v0.6`.
 - widget (#97): `CodeEditor.SetFolded` may be called before the fold ranges are set, as before a language server has sent them.
 - gfx/gpu (#511): a window goes back to the graphics card also when that was away for longer than 15 seconds, as during an update of its driver on Windows.
 
-## Unreleased (0.5.3)
+## 0.5.3 (2026-12-25)
 
-Branch `main`: fixes only.
+Release notes: [release/v0.5.3-notes.md](release/v0.5.3-notes.md).
 
 NOTICE had left out the notices of X.Org's keysym headers, whose names and values every RadUI program on Linux includes. Ship the new NOTICE with your program.
 

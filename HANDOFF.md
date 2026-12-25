@@ -42,7 +42,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 | 2.0.1 | 0.2.1 | `v0.2.1`, the first radgo tag | none any more |
 | 2.1.x | 0.3.x | `v0.3.2` | none any more |
 | 2.2.x | 0.4.x | `v0.4.3` | none any more |
-| none | 0.5.x | `v0.5.2` | `main` |
+| none | 0.5.x | `v0.5.3` | `main` |
 
 - **`main` = the 0.5.x line: bug fixes only.** Fixes go on small `fix/...` branches off `main`, merged with `git merge --no-ff`.
 - **`v0.6` = the 0.6.0 integration line, cut from `main` right after v0.5.0 (Dec 24, 2026).** Work branches are `v0.6-<issue>-<slug>`, cut from `v0.6`, merged back with `--no-ff`, and `main` is merged forward into it (`git merge --no-ff origin/main`). The branches `v0.3`, `v0.4` and `v0.5` ended with their releases.
@@ -84,7 +84,8 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 ### 0.5.x (`main`)
 
 - **v0.5.1 released Dec 24, 2026** with Josh's yes (9:41 AM CT: "Yes, release it when it's green"). Notes: [release/v0.5.1-notes.md](release/v0.5.1-notes.md).
-- **v0.5.2 released Dec 24, 2026** with Josh's yes (7:44 PM CT: "go ahead with release when green"). Notes: [release/v0.5.2-notes.md](release/v0.5.2-notes.md). Fixes for 0.5.3 go to `main`.
+- **v0.5.2 released Dec 24, 2026** with Josh's yes (7:44 PM CT: "go ahead with release when green"). Notes: [release/v0.5.2-notes.md](release/v0.5.2-notes.md).
+- **v0.5.3 released Dec 25, 2026** with Josh's yes (Dec 24, 10:33 PM CT: "release 0.5.3 when green"). Notes: [release/v0.5.3-notes.md](release/v0.5.3-notes.md).
 - **v0.5.0 released Dec 24, 2026** with Josh's yes (Dec 23, 11:34 PM CT; Dec 24, 8:12 AM CT: "prioritize 0.5 release asap"). Notes: [release/v0.5.0-notes.md](release/v0.5.0-notes.md); their "Untested on real machines" lists what nobody has tried by hand.
 - The GPU renderer is on Linux only and an app turns it on. Josh saw the samples with it on his desktop: no difference. How it works: `radui/gfx/gpu/DESIGN.md`.
 - The release review found nothing that blocks; its small leftovers are #344.

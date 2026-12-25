@@ -10,18 +10,22 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"git.radon.win/radon/radgo/radlib/net/webdav/internal/davxml"
 )
 
 // Errors that methods return, wrapped or inside a *StatusError, for the
 // conditions callers branch on. Test with errors.Is.
 var (
 	// ErrNotFound: the resource does not exist (404 or 410), or a parent
-	// collection is missing (409 from MKCOL or PUT). It also matches
-	// fs.ErrNotExist.
-	ErrNotFound = &davError{"webdav: not found", fs.ErrNotExist}
-	// ErrExists: MKCOL or MKCALENDAR found something at the path (405).
-	// It also matches fs.ErrExist.
-	ErrExists = &davError{"webdav: already exists", fs.ErrExist}
+	// collection is missing (409 from MKCOL, MKCALENDAR, PUT, COPY, MOVE or
+	// LOCK that names no DAV, CalDAV or CardDAV precondition). It also
+	// matches fs.ErrNotExist.
+	ErrNotFound error = &davError{"webdav: not found", fs.ErrNotExist}
+	// ErrExists: MKCOL or MKCALENDAR found something at the path (405, or
+	// any status with DAV:resource-must-be-null). It also matches
+	// fs.ErrExist.
+	ErrExists error = &davError{"webdav: already exists", fs.ErrExist}
 	// ErrPreconditionFailed: an If-Match, If-None-Match or If condition
 	// failed (412), so nothing was changed.
 	ErrPreconditionFailed = errors.New("webdav: precondition failed")
@@ -29,11 +33,11 @@ var (
 	// lock token (423).
 	ErrLocked = errors.New("webdav: locked")
 	// ErrUnauthorized: the server wants credentials, or refused the ones
-	// sent (401).
-	ErrUnauthorized = &davError{"webdav: unauthorized", fs.ErrPermission}
+	// sent (401). It also matches fs.ErrPermission.
+	ErrUnauthorized error = &davError{"webdav: unauthorized", fs.ErrPermission}
 	// ErrForbidden: the server refused the request (403). It also matches
 	// fs.ErrPermission.
-	ErrForbidden = &davError{"webdav: forbidden", fs.ErrPermission}
+	ErrForbidden error = &davError{"webdav: forbidden", fs.ErrPermission}
 	// ErrInsufficientStorage: the server is out of space or quota (507).
 	ErrInsufficientStorage = errors.New("webdav: insufficient storage")
 	// ErrSyncTokenInvalid: the server no longer accepts the sync token;
@@ -43,14 +47,18 @@ var (
 	// resource (200), so the range cannot be read this way.
 	ErrNoRange = errors.New("webdav: server does not support range requests")
 	// ErrNotDAV: the server does not support the WebDAV method or report
-	// (405 or 501 to a WebDAV method, 403 with DAV:supported-report, or a
-	// plain 200 to PROPFIND or REPORT).
+	// (405 or 501 to a WebDAV method, any status with DAV:supported-report,
+	// or a plain 200 to PROPFIND or REPORT).
 	ErrNotDAV = errors.New("webdav: WebDAV method or report not supported")
 	// ErrInsecureAuth: credentials would go over plain http to a host
 	// other than loopback, and Options.AllowInsecureAuth is false.
 	ErrInsecureAuth = errors.New("webdav: refusing to send credentials over plain http")
 	// ErrTooLarge: a response went over one of the limits in Options.
 	ErrTooLarge = errors.New("webdav: response too large")
+	// ErrTruncated: the server marked a query or multiget of caldav or
+	// carddav as cut short (507 for the collection), so what came with the
+	// error is not everything.
+	ErrTruncated = errors.New("webdav: server returned only part of the result")
 	// ErrBadResponse: the server's answer could not be read: malformed
 	// XML, a missing or foreign href, a wrong Content-Range.
 	ErrBadResponse = errors.New("webdav: bad response")
@@ -75,9 +83,9 @@ type StatusError struct {
 	Path string
 	// StatusCode is the HTTP status, such as 404.
 	StatusCode int
-	// Condition is the first child of a DAV:error body (RFC 4918 section
-	// 16), such as {DAV:, lock-token-submitted}; zero when the body had
-	// none.
+	// Condition is the first DAV, CalDAV or CardDAV element of a DAV:error
+	// body (RFC 4918 section 16), or else its first child, such as
+	// {DAV:, lock-token-submitted}; zero when the body had none.
 	Condition xml.Name
 	// Body is up to the first 1 KiB of the response body, as text.
 	Body string
@@ -86,7 +94,11 @@ type StatusError struct {
 }
 
 func (e *StatusError) Error() string {
-	s := fmt.Sprintf("webdav: %s %s: %d %s", e.Method, printable(e.Path), e.StatusCode, http.StatusText(e.StatusCode))
+	what := e.Method
+	if e.Path != "" { // "" is the endpoint itself
+		what += " " + printable(e.Path)
+	}
+	s := fmt.Sprintf("webdav: %s: %d %s", what, e.StatusCode, http.StatusText(e.StatusCode))
 	if e.Condition.Local != "" {
 		s += " (" + condString(e.Condition) + ")"
 	}
@@ -128,8 +140,11 @@ func statusSentinels(method string, code int, cond xml.Name, sync bool) []error 
 	if cond.Space == "DAV:" && cond.Local == "valid-sync-token" {
 		return []error{ErrSyncTokenInvalid}
 	}
-	if cond.Space == "DAV:" && cond.Local == "supported-report" && code == http.StatusForbidden {
+	if cond.Space == "DAV:" && cond.Local == "supported-report" {
 		return []error{ErrNotDAV}
+	}
+	if cond.Space == "DAV:" && cond.Local == "resource-must-be-null" {
+		return []error{ErrExists} // Radicale answers 409, Cyrus 403
 	}
 	switch code {
 	case http.StatusNotFound:
@@ -140,7 +155,15 @@ func statusSentinels(method string, code int, cond xml.Name, sync bool) []error 
 		}
 		return []error{ErrNotFound}
 	case http.StatusConflict:
-		if method == "MKCOL" || method == "MKCALENDAR" || method == http.MethodPut {
+		// A CalDAV server answers 409 for a broken precondition too, such
+		// as a UID that another object has. Others, SabreDAV for one, add
+		// an element of their own to a missing parent's 409.
+		switch cond.Space {
+		case davxml.NSDAV, davxml.NSCalDAV, davxml.NSCardDAV:
+			return nil
+		}
+		switch method {
+		case "MKCOL", "MKCALENDAR", http.MethodPut, "COPY", "MOVE", "LOCK":
 			return []error{ErrNotFound}
 		}
 	case http.StatusMethodNotAllowed:
@@ -186,9 +209,9 @@ type PathStatus struct {
 	Description string
 }
 
-// MultiStatusError is a DELETE, COPY, MOVE or PROPPATCH that the server
-// answered with 207 Multi-Status naming members or properties that
-// failed. errors.Is matches the sentinel of any failed entry (ErrLocked
+// MultiStatusError is a write (DELETE, COPY, MOVE, PROPPATCH, PUT, MKCOL
+// or LOCK) that the server answered with 207 Multi-Status, or 424 with a
+// multistatus body (Apache), naming members or properties that failed. errors.Is matches the sentinel of any failed entry (ErrLocked
 // when one member was locked).
 type MultiStatusError struct {
 	// Method is the HTTP method, such as "DELETE".

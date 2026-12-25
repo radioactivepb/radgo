@@ -8,5 +8,6 @@
 // is top-level, it gets broadcasts such as WM_POWERBROADCAST.
 //
 // It also holds the AppUserModelID rules and property that sys/notify,
-// sys/nowplaying and app/install share.
+// sys/nowplaying and app/install share, and tells a console's window from
+// a program's own (IsConsole) for sys/proc and sys/appctl.
 package winshell

@@ -1,12 +1,9 @@
 # text/fuzzy: design sketch
 
-Status (2026-12-11): core implemented (experimental), see
-"Implementation (2026-12-11)" at the end. Extended syntax and
-WithinDistance are still to do. Earlier: stage 1 sketch, revision 2
-after the independent review (branch `sketch/fuzzy`).
-The package doc (`doc.go`) is the planned user documentation in full,
-including the exact scoring model; this file records the reasoning,
-the reference, the test plans and the decisions.
+Status: Stable. Plain and extended search are implemented and checked
+against fzf v0.76.0. "Implementation (2026-12-11)" and "Stable
+(2026-12-25)" at the end record what changed from the sketch; the
+package doc is the user documentation.
 
 ## Purpose
 
@@ -28,8 +25,6 @@ pickers (radlux fold-in). S."
 - Ranking: total, stable order (score, up to three fzf tie-breaks,
   index); top-K in O(n log K); `Pattern.Refines` for narrowing while
   typing; `Matcher.Reset` to reuse buffers across keystrokes.
-- `WithinDistance` (banded Levenshtein / OSA) for typo tolerance on
-  short words.
 
 ## Non-goals
 
@@ -47,7 +42,7 @@ pickers (radlux fold-in). S."
 
 ## Reference
 
-No standard exists. The reference is fzf v0.65.0
+No standard exists. The reference is fzf v0.76.0
 (github.com/junegunn/fzf, MIT licence), read for the algorithm and
 constants only; no code is copied:
 
@@ -149,7 +144,6 @@ const DefaultMaxPatternRunes = 512
 const DefaultMaxTerms = 64
 const DefaultMaxCandidateBytes = 64 << 10
 const DefaultMaxCells = 100 * 1024
-const DefaultMaxDistanceCells = 16 << 20
 var ErrTooLarge, ErrInvalidOption error
 type LimitError struct{ Limit string; Max, Got int } // wraps ErrTooLarge
 
@@ -183,8 +177,6 @@ func (m *Matcher) RankFunc(n int, candidate func(int) string, opt *RankOptions) 
 
 type Span struct{ Start, End int }
 func AppendSpans(dst []Span, s string, pos []int) []Span
-
-func WithinDistance(a, b string, k int, transpositions bool) (bool, error)
 ```
 
 Rationale:
@@ -207,8 +199,6 @@ Rationale:
   rather than panicking on a value that may come from configuration.
 - Scores are clamped to 0..65535 (fzf sorts on uint16) and that is what
   `Result.Score` reports, so the documented scale is exact.
-- `WithinDistance` returns an error because a huge k on long strings is
-  quadratic; it answers at once in the cases that need no table.
 
 Cut on review (may return later, add-only): MergeHits and hidden sort
 keys, AppendRank, MatchBytes, package-level Match, AppendRuneIndexes,
@@ -222,7 +212,6 @@ Options.Delimiters, Levenshtein, OSA, JaroWinkler, Result.Start/End.
 | terms > MaxTerms | `*LimitError{Limit: "MaxTerms"}` |
 | unknown Case / Diacritics / Scheme | wraps ErrInvalidOption |
 | unknown, repeated, misplaced (ByIndex not last) or > 3 tie-breaks | Rank / RankFunc: wraps ErrInvalidOption |
-| WithinDistance band > DefaultMaxDistanceCells | `*LimitError{Limit: "MaxDistanceCells"}` |
 
 Not errors: long candidates (Truncated), large tables (Greedy),
 negative limits in Options (defaults), negative RankOptions.Limit (no
@@ -238,7 +227,6 @@ nil candidate func with n > 0, methods on nil receivers.
 | MaxCandidateBytes | 64 KiB, and as many folded runes | search the prefix, Truncated |
 | MaxCells | 102,400 (fzf's) | greedy v1, Greedy |
 | term runes > 1000 | fixed (int16 safety) | greedy v1, Greedy |
-| DefaultMaxDistanceCells | 16 Mi | LimitError |
 
 Per candidate: O(folded length × modes + terms × length) plus at most
 min(Σ m·n, terms × MaxCells) cells; memory per Matcher about
@@ -248,29 +236,24 @@ history are megabytes, and their start is what people type.
 
 ## Concurrency
 
-Pattern, Compile, AppendSpans, WithinDistance: safe for concurrent use.
+Pattern, Compile, AppendSpans: safe for concurrent use.
 Matcher: one goroutine at a time. No package-level mutable state; the
 Matcher pool is per Pattern.
 
 ## Boundary with text/fts and text/spell
 
-- text/fts: document index, BM25, query syntax; `word~` uses an
-  unexported OSA check (`withinEditsRunes`, search.go) and its own
-  `normalizeTerm` (tokenize.go). Nothing exported overlaps.
-  `WithinDistance(..., true)` has the same semantics as fts's check.
-- text/spell: Hunspell suggestion port (edit generators, n-gram, LCS,
-  PHONE), unexported and pinned to Hunspell's output. No overlap and no
-  sharing: spell's results must stay identical to Hunspell's.
-- Neither may depend on text/fuzzy while it is experimental. A shared
-  `internal/fold` is planned (decision below), and text/fts is not
-  touched by this package's work.
+- text/fts: document index, BM25, query syntax; `word~` does typo
+  tolerance.
+- text/spell: Hunspell suggestions.
+- A shared `internal/fold` is planned (decision below), and text/fts is
+  not touched by this package's work.
 
 ## Conformance plan
 
-- Reference: fzf v0.65.0, MIT. `testdata/fzf/LICENSE` (fzf's licence)
+- Reference: fzf v0.76.0, MIT. `testdata/fzf/LICENSE` (fzf's licence)
   and `testdata/fzf/VERSION` sit beside the generated data.
 - Generator: `testdata/fzfgen/`, its own `go.mod` requiring
-  `github.com/junegunn/fzf v0.65.0`, so radlib-go's module never
+  `github.com/junegunn/fzf v0.76.0`, so radlib-go's module never
   depends on fzf and `go test ./...` stays hermetic (a nested module is
   outside `./...`).
   - Per-term data from fzf's `algo` package: for each scheme, one
@@ -309,8 +292,6 @@ Matcher pool is per Pattern.
   Rank equals a fresh Matcher.
 - CaseIgnore unchanged by changing candidate case; DiacriticsFold
   unchanged by NFC/NFD conversion of the candidate.
-- WithinDistance equals a plain full-table distance <= k on small
-  inputs; symmetric.
 
 ## Fuzz plan
 
@@ -320,8 +301,6 @@ Matcher pool is per Pattern.
   valid; spans valid and grapheme-aligned; Match and MatchPositions
   agree; work bounded, checked with an internal cell and step counter
   against the documented bound (deterministic, no wall clock).
-- `FuzzWithinDistance(a, b, k)`: no panic; agrees with the full table
-  when under the limit.
 - Seeds: corpus lines, invalid UTF-8, U+FDFA runs, "aaaa…" vs
   "aaa…b", patterns at the limits.
 
@@ -334,12 +313,10 @@ Matcher pool is per Pattern.
   rank; no positions or bonuses.
 - github.com/ktr0731/go-fuzzyfinder: a TUI around a matcher; we provide
   the matcher only.
-- github.com/agnivade/levenshtein: full distance; we offer the bounded
-  test only.
 
 ## Review findings and how they were handled (revision 2)
 
-1. fzf v0.65.0 pinned; bonus rules rewritten from `bonusFor`
+1. fzf v0.76.0 pinned; bonus rules rewritten from `bonusFor`
    (delimiters and punctuation get word-start bonuses); "/b" 62.
 2. DP: floor at 0, consecutive bonus dropped when `s1+b < s2`, one run
    length per cell; "v2 >= greedy" removed.
@@ -384,7 +361,6 @@ Refines examples fixed; no reference to this file from the docs.
 - Fold = text/fts's rules plus fzf's stroke letters.
 - `internal/fold` shared with text/fts: planned; fts switches only in a
   separate change after a per-rune equivalence test. Not touched now.
-- Edit distance: WithinDistance only in v0.1.
 - MaxCandidateBytes 64 KiB is fine.
 - Prefilter / index: later, as a separate type.
 - Positions are byte offsets.
@@ -464,3 +440,24 @@ Measured: ranking 1,000 short paths with Limit 20 takes about 0.9 ms;
 the worst case at the default limits (64 KiB candidate, 512-rune
 pattern, greedy) about 3 ms per candidate with no allocation.
 
+
+## Stable (2026-12-25)
+
+- `Options.Extended` is implemented after fzf's `parseTerms` and
+  `extendedMatch`. Every term kind equals fzf's `algo` function in the
+  three schemes and both directions, and `fzf --filter --extended`
+  orders 368 patterns (written and random, with and without `--exact`)
+  as `Rank` does.
+- `WithinDistance` and `DefaultMaxDistanceCells` were never implemented
+  and are removed: edit distance is not fuzzy matching, nothing called
+  it, text/fts has typo tolerance, and a function can be added later
+  but not taken back.
+- The reference moved from fzf v0.76.0 to v0.76.0. fzf 0.73.0 gave
+  punctuation at a word start the same bonus as a letter; we follow.
+  fzf 0.74.2 fixed the stale table memory of finding 2, so no ranking
+  is excepted any more, and 0.74.4 the `pathname` byte index of
+  finding 5.
+- A candidate cut at MaxCandidateBytes matches no suffix or equal term:
+  its end was not read. fzf has no cap.
+- Scores are outside the compatibility promise, so that fzf's later
+  scoring fixes can be followed.

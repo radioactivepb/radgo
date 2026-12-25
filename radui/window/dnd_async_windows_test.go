@@ -280,8 +280,8 @@ func (d *asyncDrag) proxy(s *asyncSource) uintptr {
 }
 
 // drop drags data over the window and drops it as a text/uri-list if the
-// window takes it. It returns the effect of the drop, or of the drag if
-// it was refused.
+// window takes it, with Control held (end checks that the app hears so). It
+// returns the effect of the drop, or of the drag if it was refused.
 func (d *asyncDrag) drop(data uintptr) uint32 {
 	eff := new(uint32)
 	var x, y int32
@@ -290,17 +290,17 @@ func (d *asyncDrag) drop(data uintptr) uint32 {
 		p := win32.ClientToScreen(d.ww.hwnd, win32.Point{X: 10, Y: 10})
 		x, y = p.X, p.Y
 		*eff = dropEffectCopy
-		targetEnter(d.ww.drop.obj, data, 0, x, y, uintptr(unsafe.Pointer(eff)))
+		targetEnter(d.ww.drop.obj, data, mkControl, x, y, uintptr(unsafe.Pointer(eff)))
 		d.ww.acceptDrop(mimeURIList)
 		*eff = dropEffectCopy
-		targetOver(d.ww.drop.obj, 0, x, y, uintptr(unsafe.Pointer(eff)))
+		targetOver(d.ww.drop.obj, mkControl, x, y, uintptr(unsafe.Pointer(eff)))
 		if *eff == dropEffectNone {
 			targetLeave(d.ww.drop.obj)
 			return
 		}
 		*eff = dropEffectCopy
 		start := time.Now()
-		targetDrop(d.ww.drop.obj, data, 0, x, y, uintptr(unsafe.Pointer(eff)))
+		targetDrop(d.ww.drop.obj, data, mkControl, x, y, uintptr(unsafe.Pointer(eff)))
 		if took := time.Since(start); took > 5*time.Second {
 			d.t.Errorf("Drop took %v", took)
 		}
@@ -318,6 +318,9 @@ func (d *asyncDrag) end(limit time.Duration) *DropEvent {
 	for stop := time.Now().Add(limit); time.Now().Before(stop); {
 		for ev := range d.a.PollTimeout(10 * time.Millisecond) {
 			if e, ok := ev.(DropEvent); ok && (e.Kind == DropDrop || e.Kind == DropLeave) {
+				if e.Kind == DropDrop && (e.Mods != ModCtrl || !e.ModsKnown) {
+					d.t.Errorf("modifiers %v (known: %v) at the drop, want Control", e.Mods, e.ModsKnown)
+				}
 				return &e
 			}
 		}

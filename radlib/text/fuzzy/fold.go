@@ -21,7 +21,7 @@ const (
 	numClasses
 )
 
-// Score constants, fzf v0.65.0 (src/algo/algo.go).
+// Score constants, fzf v0.76.0 (src/algo/algo.go).
 const (
 	scoreMatch        = 16
 	scoreGapStart     = -3
@@ -90,7 +90,7 @@ func newScheme(white, delim int16, delims string, initial charClass, tb []Tiebre
 
 // bonusFor is fzf's bonusFor.
 func bonusFor(prev, class charClass, white, delim int16) int16 {
-	if class > charNonWord {
+	if class >= charNonWord {
 		switch prev {
 		case charWhite:
 			return white

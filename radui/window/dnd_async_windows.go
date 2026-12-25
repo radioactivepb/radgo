@@ -179,6 +179,7 @@ func (b *winBackend) lateDropsDone() {
 		ev := DropEvent{Window: ww.w, Kind: DropLeave, X: t.x, Y: t.y}
 		if l.ok {
 			ev.Kind, ev.Mime, ev.Data, ev.Action = DropDrop, mimeURIList, l.list, DragCopy
+			ev.Mods, ev.ModsKnown = t.mods, true // no drag came over t since: busy
 		}
 		b.app.push(ev)
 	}

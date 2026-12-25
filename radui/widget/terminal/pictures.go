@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sync"
 	"time"
+	"weak"
 
 	"git.radon.win/radon/radgo/radlib/text/vt"
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -49,14 +50,20 @@ func (m PictureMode) shows() bool {
 
 const (
 	// maxPictureNow is about how many source and drawn pixels are worked on
-	// within a frame: 5 to 10 ms.
+	// within a frame (see pictureWork): 5 to 10 ms.
 	maxPictureNow = 1 << 20
+	// maxPictureWait is the same for a canvas that is painted once. What
+	// comes after is left out: a second or more has gone by then.
+	maxPictureWait = 256 << 20
 	// maxPictureJobs is how many copies are made at once.
 	maxPictureJobs = 2
-	// maxPictureBytes bounds the copies in pixels of the screen. What does
-	// not fit is drawn from the picture as the program sent it, of which
-	// the screen has at most vt.DefaultMaxImageBytes.
+	// maxPictureBytes bounds all copies together. To make room, those drawn
+	// least recently go first. A picture that does not fit in the size of the
+	// screen is drawn from a copy of its own size, and one that does not fit
+	// so either is left out.
 	maxPictureBytes = 128 << 20
+	// pictureCost is what a copy takes besides its pixels, at most.
+	pictureCost = 512
 	// maxPictureArea is how many pixels of pictures, one above the other,
 	// are painted for each pixel of the view. Pictures below that are left
 	// out.
@@ -84,8 +91,13 @@ type pictures struct {
 	lastID uint64
 	jobs   int   // copies that other goroutines make now
 	wait   bool  // make all copies now
-	work   int   // the pixels worked on in this syncPictures
-	inView int64 // the bytes of the copies in view
+	work   int64 // the pixels worked on in this syncPictures
+	inView int64 // the bytes of the copies that this syncPictures wants
+	held   int64 // the bytes of all copies, also of those being made
+
+	old     []*picture     // see room
+	oldGen  uint64         // pictures.gen of old
+	running sync.WaitGroup // the jobs
 
 	mu   sync.Mutex
 	done []*picture // made by another goroutine, to be taken over
@@ -104,12 +116,16 @@ type pictureView struct {
 }
 
 // pictureKey says what a copy is made from: the pixels, which vt never
-// changes, the part of them that is shown, and its size on the screen.
+// changes, the part of them that is shown, and the copy's size. It does not
+// keep pixels in memory that vt has let go of.
 type pictureKey struct {
-	pix  *image.RGBA
+	pix  weak.Pointer[image.RGBA]
 	src  image.Rectangle
 	w, h int
 }
+
+// bytes is how much memory the copy takes.
+func (k pictureKey) bytes() int64 { return 4*int64(k.w)*int64(k.h) + pictureCost }
 
 // picturePlace is a place on the screen and the size of the picture there. A
 // virtual placement has line -1, and its ids for x and y.
@@ -128,33 +144,23 @@ type standIn struct {
 
 // picture is a copy of a picture.
 type picture struct {
-	key   pictureKey
-	id    uint64
-	place picturePlace
-	// s is nil until the copy is made. It has the size of key, or that of
-	// key.src when whole is set.
-	s       *gfx.Surface
-	whole   bool
-	opaque  bool // nothing shows through it
-	started bool // another goroutine makes it
+	key     pictureKey
+	id      uint64
+	place   picturePlace
+	s       *gfx.Surface // nil unless ready
+	opaque  bool         // nothing shows through it
+	started bool         // another goroutine makes it
 	ready   bool
 	used    uint64 // pictures.gen when it was last in view
+	wanted  uint64 // pictures.gen when it was last counted in inView
 }
 
-// bytes is how much memory p holds, with the program's picture.
-func (p *picture) bytes() int {
-	n := len(p.key.pix.Pix)
-	if p.whole {
-		return n + 4*p.key.src.Dx()*p.key.src.Dy()
-	}
-	return n + 4*p.key.w*p.key.h
-}
-
-// make makes the copy.
-func (p *picture) make() {
-	s := surfaceOf(p.key.pix, p.key.src)
-	if w, h := p.key.w, p.key.h; !p.whole && (s.W != w || s.H != h) {
-		s = gfx.Resize(s, w, h, gfx.ResampleArea)
+// make makes the copy, from the program's picture.
+func (p *picture) make(pix *image.RGBA) {
+	s := surfaceOf(pix, p.key.src)
+	steps, n := resizeSteps(image.Pt(s.W, s.H), image.Pt(p.key.w, p.key.h))
+	for _, z := range steps[:n] {
+		s = gfx.Resize(s, z.X, z.Y, gfx.ResampleArea)
 	}
 	p.s, p.opaque = s, true
 	for y := 0; y < s.H && p.opaque; y++ {
@@ -166,6 +172,34 @@ func (p *picture) make() {
 			}
 		}
 	}
+}
+
+// resizeSteps returns the n sizes that a picture is brought to, one after the
+// other, to get from one size to another. gfx.Resize reads whole rows of the
+// source for each row it makes, so a picture that gets narrower and taller
+// gets narrower first where that is much to read.
+func resizeSteps(from, to image.Point) (steps [2]image.Point, n int) {
+	if from == to {
+		return steps, 0
+	}
+	if to.X < from.X && to.Y > from.Y && int64(from.X)*int64(to.Y) > maxPictureNow {
+		return [2]image.Point{{X: to.X, Y: from.Y}, to}, 2
+	}
+	return [2]image.Point{to}, 1
+}
+
+// pictureWork is about how many pixels are read and written to make a copy.
+func pictureWork(from, to image.Point) int64 {
+	steps, n := resizeSteps(from, to)
+	if n == 0 {
+		return int64(from.X) * int64(from.Y)
+	}
+	work := int64(0)
+	for _, z := range steps[:n] {
+		work += int64(from.X)*int64(max(from.Y, z.Y)) + int64(z.X)*int64(z.Y)
+		from = z
+	}
+	return work
 }
 
 // surfaceOf copies the part r of p, whose pixels are premultiplied.
@@ -193,6 +227,9 @@ func (c *core) syncPictures(wait bool) {
 	ps := &c.pics
 	ps.gen++
 	ps.wait, ps.work, ps.inView = wait, 0, 0
+	if wait {
+		ps.running.Wait()
+	}
 	ps.takeDone()
 	c.syncFrames()
 	clear(ps.views)
@@ -229,7 +266,7 @@ next:
 			break
 		}
 		at := picturePlace{line: line, x: x, y: v.Y, w: v.W, h: v.H}
-		pic := c.picture(pictureKey{v.Image.Pix, v.Src, v.W, v.H}, at)
+		pic := c.picture(pictureKey{weak.Make(v.Image.Pix), v.Src, v.W, v.H}, at)
 		if pic == nil {
 			continue
 		}
@@ -243,49 +280,63 @@ next:
 }
 
 // picture returns the copy for k, or what stands for it at the place until
-// it is ready, which can be nil.
+// it is ready. It is nil if there is none yet, or no room for it.
 func (c *core) picture(k pictureKey, at picturePlace) *picture {
 	ps := &c.pics
-	p := ps.cached[k]
-	if p == nil || ps.wait && p.started {
-		if k.w <= 0 || k.h <= 0 || k.src.Empty() {
+	pix := k.pix.Value()
+	if pix == nil || k.w <= 0 || k.h <= 0 || k.src.Empty() {
+		return nil
+	}
+	view := int64(c.cols*c.cellPx[0]) * int64(c.rows*c.cellPx[1])
+	if int64(k.w)*int64(k.h) > 4*view || !ps.fits(k) {
+		if k.w, k.h = k.src.Dx(), k.src.Dy(); !ps.fits(k) {
 			return nil
 		}
+	}
+	p := ps.cached[k]
+	if p == nil {
 		ps.lastID++
 		p = &picture{key: k, id: ps.lastID, place: at}
-		size := 4 * int64(k.w) * int64(k.h)
-		view := 4 * int64(c.cols*c.cellPx[0]) * int64(c.rows*c.cellPx[1])
-		p.whole = size > 4*view || ps.inView+size > maxPictureBytes
 		if ps.cached == nil {
-			ps.cached, ps.places = map[pictureKey]*picture{}, map[picturePlace]standIn{}
+			ps.cached = map[pictureKey]*picture{}
+		}
+		if ps.places == nil {
+			ps.places = map[picturePlace]standIn{}
 		}
 		ps.cached[k] = p
 	}
-	if p.used != ps.gen {
-		p.used = ps.gen
-		if !p.whole {
-			ps.inView += 4 * int64(k.w) * int64(k.h)
-		}
+	if p.used = ps.gen; p.wanted != ps.gen {
+		p.wanted = ps.gen
+		ps.inView += k.bytes()
 	}
 	if !p.ready && !p.started {
-		work := k.src.Dx() * k.src.Dy()
-		if !p.whole && k.src.Size() != image.Pt(k.w, k.h) {
-			work += k.w * k.h
-		}
+		work := pictureWork(k.src.Size(), image.Pt(k.w, k.h))
 		root := c.base.Root()
+		now := ps.wait || root == nil
+		most := int64(maxPictureNow)
+		if now {
+			most = maxPictureWait
+		}
+		inTime := ps.work+work <= most
 		switch {
-		case ps.wait || root == nil || ps.work+work <= maxPictureNow:
+		case !inTime && (now || ps.jobs >= maxPictureJobs):
+		case !ps.room(k.bytes()): // until a job ends
+		case inTime:
 			ps.work += work
-			p.make()
+			ps.held += k.bytes()
+			p.make(pix)
 			p.ready = true
-		case ps.jobs < maxPictureJobs:
+		default:
 			ps.jobs++
+			ps.held += k.bytes()
 			p.started = true
+			ps.running.Add(1)
 			go func() {
-				p.make()
+				p.make(pix)
 				ps.mu.Lock()
 				ps.done = append(ps.done, p)
 				ps.mu.Unlock()
+				ps.running.Done()
 				root.Post(c.refresh)
 			}()
 		}
@@ -297,11 +348,53 @@ func (c *core) picture(k pictureKey, at picturePlace) *picture {
 		}
 		return p
 	}
-	if last.pic != nil {
-		last.pic.used = ps.gen
-		ps.places[at] = standIn{last.pic, ps.gen}
+	if last.pic == nil || !last.pic.ready {
+		return nil
 	}
+	last.pic.used = ps.gen
+	ps.places[at] = standIn{last.pic, ps.gen}
 	return last.pic
+}
+
+// fits reports whether the copy for k fits with those wanted before it.
+func (ps *pictures) fits(k pictureKey) bool {
+	p := ps.cached[k]
+	return p != nil && p.wanted == ps.gen || ps.inView+k.bytes() <= maxPictureBytes
+}
+
+// room lets go of copies not in view until there is room for n bytes, and
+// reports whether there is.
+func (ps *pictures) room(n int64) bool {
+	if ps.held+n > maxPictureBytes && ps.oldGen != ps.gen {
+		ps.oldGen, ps.old = ps.gen, ps.unused(ps.gen)
+	}
+	for ps.held+n > maxPictureBytes && len(ps.old) > 0 {
+		if p := ps.old[0]; p.used < ps.gen { // or it is in view after all
+			ps.drop(p)
+		}
+		ps.old = ps.old[1:]
+	}
+	return ps.held+n <= maxPictureBytes
+}
+
+// unused returns the copies last in view before gen, the least recent first.
+func (ps *pictures) unused(gen uint64) (old []*picture) {
+	for _, p := range ps.cached {
+		if p.ready && p.used < gen {
+			old = append(old, p)
+		}
+	}
+	slices.SortFunc(old, func(a, b *picture) int {
+		return cmp.Or(cmp.Compare(a.used, b.used), cmp.Compare(a.id, b.id))
+	})
+	return old
+}
+
+// drop lets go of a copy that is ready.
+func (ps *pictures) drop(p *picture) {
+	delete(ps.cached, p.key)
+	ps.held -= p.key.bytes()
+	p.s, p.ready = nil, false // places can still have it
 }
 
 // takeDone takes over the copies made by other goroutines, and lets go of
@@ -311,13 +404,18 @@ func (ps *pictures) takeDone() {
 	done := ps.done
 	ps.done = nil
 	ps.mu.Unlock()
+	ps.old = nil
 	for _, p := range done {
 		ps.jobs--
 		p.started, p.ready = false, true
+		if ps.cached[p.key] != p { // dropPictures was called meanwhile
+			ps.held -= p.key.bytes()
+			continue
+		}
 		// Even if it is not the latest any more, so that a film that is
 		// too fast still moves.
-		if last := ps.places[p.place]; ps.places != nil && (last.pic == nil || last.pic.id < p.id) {
-			p.used = ps.gen
+		if last := ps.places[p.place]; last.pic == nil || last.pic.id < p.id {
+			p.used = ps.gen - 1
 			ps.places[p.place] = standIn{p, ps.gen - 1}
 		}
 	}
@@ -326,12 +424,25 @@ func (ps *pictures) takeDone() {
 			delete(ps.places, at)
 		}
 	}
-	idle := 0
+	idle := int64(0)
 	for k, p := range ps.cached {
-		if p.used+1 < ps.gen {
-			if idle += p.bytes(); idle > maxIdlePictures || p.used+maxIdleSyncs < ps.gen {
-				delete(ps.cached, k)
+		switch {
+		case p.started || p.used+1 >= ps.gen:
+		case !p.ready:
+			delete(ps.cached, k)
+		case p.used+maxIdleSyncs < ps.gen:
+			ps.drop(p)
+		default:
+			idle += k.bytes()
+		}
+	}
+	if idle > maxIdlePictures {
+		for _, p := range ps.unused(ps.gen - 1) {
+			if idle <= maxIdlePictures {
+				break
 			}
+			idle -= p.key.bytes()
+			ps.drop(p)
 		}
 	}
 }
@@ -364,7 +475,12 @@ func (c *core) syncFrames() {
 // dropPictures lets go of all copies and stops animations.
 func (c *core) dropPictures() {
 	ps := &c.pics
-	ps.views, ps.cached, ps.places = nil, nil, nil
+	for _, p := range ps.cached {
+		if p.ready {
+			ps.drop(p)
+		}
+	}
+	ps.views, ps.cached, ps.places, ps.old = nil, nil, nil, nil
 	if ps.stop != nil {
 		ps.stop()
 		ps.stop = nil
@@ -410,7 +526,7 @@ func (c *core) picturesKey(ln int64) (h uint64) {
 func (c *core) placeholder(p *vt.Placement) (*picture, image.Rectangle) {
 	w, h, x, y := vt.FitPlaceholder(p, c.cellPx[0], c.cellPx[1])
 	at := picturePlace{line: -1, x: int(p.Image.ID), y: int(p.ID), w: w, h: h}
-	return c.picture(pictureKey{p.Image.Pix, p.Src, w, h}, at), image.Rect(x, y, x+w, y+h)
+	return c.picture(pictureKey{weak.Make(p.Image.Pix), p.Src, w, h}, at), image.Rect(x, y, x+w, y+h)
 }
 
 // paintPictures draws what line ln, whose top is at y, shows of the pictures

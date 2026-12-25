@@ -1,0 +1,68 @@
+foo bar
+bar foo
+'foo
+'foo bar
+'foo'
+'fo'
+'_'
+^git
+^git pull
+pull$
+.go$
+^src .go$
+^src .go$ !test
+^readme.md$
+^abc$
+!test
+!^src
+!.go$
+!'fbr
+!foo !bar
+abc | xyz
+.go$ | .md$
+^git | ^cargo
+git | !pull
+!pull | git
+a | b c
+a b | c d
+| foo
+foo |
+foo | | bar
+a || b
+$
+!
+^
+'
+''
+^$
+!$
+'abc$
+^'abc
+!!a
+foo\ bar
+^foo\ bar$
+^\ foo
+bar\ $
+  foo  
+Foo
+fooBar
+^Read
+cafe | café
+café
+^Con
+!Eclair
+'éclair'
+'the'
+'fox'
+'src'
+'go'
+'main'
+'config'
+'log'
+'log' !tmp
+x | y | z
+' '
+\ 
+a$ b$
+^a ^b
+1 | 2 3 | 4

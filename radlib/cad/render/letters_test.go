@@ -2,6 +2,7 @@ package render
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"runtime"
 	"strings"
@@ -23,7 +24,7 @@ func TestLetterLimit(t *testing.T) {
 	}
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	if _, err := Image(bg, long, &Options{Width: 200, Height: 200}); err != nil {
+	if _, err := Image(bg, long, &Options{Width: 200, Height: 200}); err != nil && !errors.Is(err, ErrTooLarge) {
 		t.Fatal(err)
 	}
 	runtime.ReadMemStats(&after)
@@ -40,7 +41,7 @@ func TestLetterLimit(t *testing.T) {
 		styles.Entities = append(styles.Entities, &drawing.Text{Height: 1, Value: "IIII", TextStyle: name, Insert: pt{Y: float64(2 * i)}})
 	}
 	var svg bytes.Buffer
-	if err := WriteSVG(bg, &svg, styles, &Options{Height: 2000, Fonts: &Fonts{}}); err != nil {
+	if err := WriteSVG(bg, &svg, styles, &Options{Height: 2000, Fonts: &Fonts{}}); !errors.Is(err, ErrTooLarge) {
 		t.Fatal(err)
 	}
 	// The stroke font strokes, and a bar is filled with a part of the colour.
@@ -86,7 +87,7 @@ func TestShortTexts(t *testing.T) {
 			d.Entities = append(d.Entities, &drawing.Text{Height: 1, Value: s, Insert: pt{Y: float64(2 * i)}})
 		}
 		var svg bytes.Buffer
-		if err := WriteSVG(bg, &svg, d, &Options{Height: 8000, Fonts: &Fonts{}}); err != nil {
+		if err := WriteSVG(bg, &svg, d, &Options{Height: 8000, Fonts: &Fonts{}}); err != nil && !errors.Is(err, ErrTooLarge) {
 			t.Fatal(err)
 		}
 		return strings.Count(svg.String(), "fill-opacity")

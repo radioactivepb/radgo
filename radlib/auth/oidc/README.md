@@ -15,12 +15,12 @@ p, err := oidc.Discover(ctx, "https://accounts.example.com")
 cfg := p.OAuth2Config(clientID, secret, redirectURL, "openid", "email")
 // ... authorization code flow with a nonce, then:
 idt, err := p.Verifier(clientID).Verify(ctx, tok.IDToken)
-err = idt.CheckNonce(nonce)
+err = idt.VerifyNonce(nonce)
 ```
 
 ### Status
 
-Experimental: checked with the OIDC Core at\_hash/c\_hash examples and an in\-repo fake provider only, not yet against real providers or the OpenID conformance suite. The API may still change.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Checked with the OIDC Core at\_hash/c\_hash examples and tried against Keycloak 26.8.4 and Dex (the module of December 2026), each run locally: discovery, ID tokens signed with RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512 and EdDSA (Ed25519) from Keycloak and RS256 from Dex, tampered, unsigned, expired and misdirected tokens, Dex's key rotation, UserInfo and Keycloak's logout. Not run against Google, Microsoft or another hosted provider, nor the OpenID conformance suite; back\-channel logout and signed or encrypted ID tokens and UserInfo (JWE) are not supported.
 
 <details><summary>Example</summary>
 <p>
@@ -65,7 +65,7 @@ func main() {
 		}
 		idt, err := verifier.Verify(r.Context(), tok.IDToken)
 		if err == nil {
-			err = idt.CheckNonce(nonce)
+			err = idt.VerifyNonce(nonce)
 		}
 		if err != nil {
 			http.Error(w, err.Error(), 401)
@@ -89,14 +89,15 @@ func main() {
 - [func HalfHash(alg, value string) (string, error)](<#HalfHash>)
 - [func MaxAgeOption(d time.Duration) oauth2.AuthCodeOption](<#MaxAgeOption>)
 - [func NonceOption(nonce string) oauth2.AuthCodeOption](<#NonceOption>)
+- [type EndSessionOptions](<#EndSessionOptions>)
 - [type IDToken](<#IDToken>)
-  - [func (t \*IDToken) CheckNonce(nonce string) error](<#IDToken.CheckNonce>)
   - [func (t \*IDToken) Claims(v any) error](<#IDToken.Claims>)
   - [func (t \*IDToken) VerifyAccessToken(accessToken string) error](<#IDToken.VerifyAccessToken>)
   - [func (t \*IDToken) VerifyCode(code string) error](<#IDToken.VerifyCode>)
+  - [func (t \*IDToken) VerifyNonce(nonce string) error](<#IDToken.VerifyNonce>)
 - [type Provider](<#Provider>)
   - [func Discover(ctx context.Context, issuer string) (\*Provider, error)](<#Discover>)
-  - [func (p \*Provider) EndSessionURL(idTokenHint, clientID, postLogoutRedirect, state string) (string, error)](<#Provider.EndSessionURL>)
+  - [func (p \*Provider) EndSessionURL(opt \*EndSessionOptions) (string, error)](<#Provider.EndSessionURL>)
   - [func (p \*Provider) OAuth2Config(clientID, clientSecret, redirectURL string, scopes ...string) \*oauth2.Config](<#Provider.OAuth2Config>)
   - [func (p \*Provider) UserInfo(ctx context.Context, src oauth2.TokenSource, idt \*IDToken) (\*UserInfo, error)](<#Provider.UserInfo>)
   - [func (p \*Provider) Verifier(clientID string) \*Verifier](<#Provider.Verifier>)
@@ -176,7 +177,7 @@ MaxAgeOption adds max\_age to the authorization request.
 func NonceOption(nonce string) oauth2.AuthCodeOption
 ```
 
-NonceOption returns an oauth2 option that adds a nonce to the authorization request. Generate the nonce with oauth2.GenerateState and keep it in the session for CheckNonce.
+NonceOption returns an oauth2 option that adds a nonce to the authorization request. Generate the nonce with oauth2.GenerateState and keep it in the session for VerifyNonce.
 
 <details><summary>Example</summary>
 <p>
@@ -202,7 +203,7 @@ func main() {
 	p.AuthorizationEndpoint = "https://accounts.example.com/authorize"
 	cfg := p.OAuth2Config("client-id", "", "https://app.example.com/callback", "openid")
 
-	nonce := oauth2.GenerateState() // keep it in the session for IDToken.CheckNonce
+	nonce := oauth2.GenerateState() // keep it in the session for IDToken.VerifyNonce
 	u, err := url.Parse(cfg.AuthCodeURL("state-1", oidc.NonceOption(nonce), oidc.MaxAgeOption(5*time.Minute)))
 	if err != nil {
 		log.Fatal(err)
@@ -220,6 +221,26 @@ true 300 client-id
 
 </p>
 </details>
+
+<a name="EndSessionOptions"></a>
+## type EndSessionOptions
+
+EndSessionOptions are the parameters of a logout request, all optional.
+
+```go
+type EndSessionOptions struct {
+    // IDTokenHint is the ID token of the session to end. Providers ask
+    // the user to confirm without it.
+    IDTokenHint string
+    // ClientID names the client, for a request without IDTokenHint.
+    ClientID string
+    // PostLogoutRedirectURL is where the provider sends the browser
+    // afterwards; it must be registered with the provider.
+    PostLogoutRedirectURL string
+    // State comes back with that redirect.
+    State string
+}
+```
 
 <a name="IDToken"></a>
 ## type IDToken
@@ -245,15 +266,6 @@ type IDToken struct {
     // contains filtered or unexported fields
 }
 ```
-
-<a name="IDToken.CheckNonce"></a>
-### func (\*IDToken) CheckNonce
-
-```go
-func (t *IDToken) CheckNonce(nonce string) error
-```
-
-CheckNonce compares the nonce claim with the one sent in the authorization request. Always call it when you sent a nonce.
 
 <a name="IDToken.Claims"></a>
 ### func (\*IDToken) Claims
@@ -281,6 +293,15 @@ func (t *IDToken) VerifyCode(code string) error
 ```
 
 VerifyCode checks c\_hash against an authorization code (hybrid flow).
+
+<a name="IDToken.VerifyNonce"></a>
+### func (\*IDToken) VerifyNonce
+
+```go
+func (t *IDToken) VerifyNonce(nonce string) error
+```
+
+VerifyNonce compares the nonce claim with the one sent in the authorization request. Always call it when you sent a nonce. An ID token from a refresh has none (OpenID Connect Core section 12.2).
 
 <a name="Provider"></a>
 ## type Provider
@@ -314,10 +335,10 @@ Discover fetches the provider's configuration from \<issuer\>/.well\-known/openi
 ### func (\*Provider) EndSessionURL
 
 ```go
-func (p *Provider) EndSessionURL(idTokenHint, clientID, postLogoutRedirect, state string) (string, error)
+func (p *Provider) EndSessionURL(opt *EndSessionOptions) (string, error)
 ```
 
-EndSessionURL builds an RP\-initiated logout URL (OpenID Connect RP\-Initiated Logout 1.0). Empty arguments are left out.
+EndSessionURL builds an RP\-initiated logout URL (OpenID Connect RP\-Initiated Logout 1.0). A nil opt sends no parameters.
 
 <details><summary>Example</summary>
 <p>
@@ -336,7 +357,10 @@ import (
 
 func main() {
 	p := &oidc.Provider{EndSessionEndpoint: "https://accounts.example.com/logout"}
-	u, err := p.EndSessionURL("id-token", "client-id", "https://app.example.com/bye", "s1")
+	u, err := p.EndSessionURL(&oidc.EndSessionOptions{
+		IDTokenHint: "id-token", ClientID: "client-id",
+		PostLogoutRedirectURL: "https://app.example.com/bye", State: "s1",
+	})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -369,7 +393,7 @@ OAuth2Config returns an oauth2.Config for this provider.
 func (p *Provider) UserInfo(ctx context.Context, src oauth2.TokenSource, idt *IDToken) (*UserInfo, error)
 ```
 
-UserInfo calls the UserInfo endpoint with the token. When idt is not nil, the response's sub must match the ID token's (Core 5.3.2). Signed or encrypted UserInfo responses are not supported.
+UserInfo calls the UserInfo endpoint with the token. When idt is not nil, the response's sub must match the ID token's (Core 5.3.2). Signed or encrypted UserInfo responses are not supported. A refusal wraps an \*oauth2.Error with the status and, when the provider says it, the code, such as "invalid\_token".
 
 <a name="Provider.Verifier"></a>
 ### func (\*Provider) Verifier
@@ -383,9 +407,9 @@ Verifier returns an ID token verifier for clientID that uses the provider's keys
 <a name="RemoteKeySet"></a>
 ## type RemoteKeySet
 
-RemoteKeySet is a provider's JWK Set fetched over HTTPS and cached. It refetches when a token names a "kid" it does not have (key rotation), at most once per MinRefresh, and when the cache's max\-age runs out.
+RemoteKeySet is a provider's JWK Set fetched over HTTPS and cached. It refetches when a token names a "kid" it does not have (key rotation), at most once per MinRefresh, and when the cache's max\-age runs out. Only refetches for an unknown kid, and failed fetches, count against MinRefresh (10 seconds by default): a key that rotates in just after the cache was filled is found at once.
 
-A fetch runs in its own goroutine, detached from the ctx of the caller that started it: callers only wait for it (see KeySet), so one caller giving up neither stops the fetch nor decides its outcome. At most one fetch runs at a time per RemoteKeySet. It is bounded by Client.Timeout, or by DefaultFetchTimeout when the client has none, and every fetch, successful or not, counts as an attempt for MinRefresh.
+A fetch runs in its own goroutine, detached from the ctx of the caller that started it: callers only wait for it (see KeySet), so one caller giving up neither stops the fetch nor decides its outcome. At most one fetch runs at a time per RemoteKeySet. It is bounded by Client.Timeout, or by DefaultFetchTimeout when the client has none.
 
 ```go
 type RemoteKeySet struct {
@@ -393,8 +417,11 @@ type RemoteKeySet struct {
     // Client makes the JWKS requests (default http.DefaultClient). Its
     // Timeout, when set, bounds each fetch instead of DefaultFetchTimeout.
     Client *http.Client
-    // MinRefresh limits refetches triggered by unknown kids (default one
-    // minute), so forged tokens cannot make us hammer the provider.
+    // MinRefresh limits refetches triggered by unknown kids, so forged
+    // tokens cannot make us hammer the provider. A longer one also delays
+    // the discovery of a rotated key. Zero means 10 seconds; negative
+    // means no limit, except that after a failed refresh the next still
+    // waits 10 seconds.
     MinRefresh time.Duration
     // MaxAge is used when the response has no Cache-Control max-age
     // (default one hour).
@@ -430,7 +457,7 @@ func (r *RemoteKeySet) KeySet(ctx context.Context) (*jose.KeySet, error)
 
 KeySet returns the cached keys, fetching them if the cache is empty or stale.
 
-When the cache has expired but holds keys, KeySet returns those keys at once and refreshes them in the background, so a slow or hung provider does not fail callers while usable keys are cached. A token whose kid is not among them waits for that refresh (Verifier.Verify does this), so key rotation still works; a token without a kid signed with a just\-rotated key can fail until the refresh ends (OpenID Connect Core section 10.1 requires a kid once a set has several keys). A failed refresh keeps serving the old keys for another MinRefresh.
+When the cache has expired but holds keys, KeySet returns those keys at once and refreshes them in the background, so a slow or hung provider does not fail callers while usable keys are cached. A token whose kid is not among them waits for that refresh (Verifier.Verify does this), so key rotation still works; a token without a kid signed with a just\-rotated key can fail until the refresh ends (OpenID Connect Core section 10.1 requires a kid once a set has several keys). A failed refresh keeps serving the old keys for another MinRefresh (10 seconds when that is zero or negative).
 
 With no keys cached, KeySet waits for the fetch, but only until ctx is done, and then returns an error wrapping ctx.Err(). At most one fetch runs at a time, and it runs detached from ctx, so it goes on after the caller gives up and its result is cached for later callers.
 
@@ -441,8 +468,10 @@ UserInfo is a UserInfo response. Common claims are fields; Claims decodes the re
 
 ```go
 type UserInfo struct {
-    Subject       string `json:"sub"`
-    Email         string `json:"email,omitempty"`
+    Subject string `json:"sub"`
+    Email   string `json:"email,omitempty"`
+    // EmailVerified is the email_verified claim; the strings "true" and
+    // "false", which some providers send, count as the booleans.
     EmailVerified bool   `json:"email_verified,omitempty"`
     Name          string `json:"name,omitempty"`
     Picture       string `json:"picture,omitempty"`
@@ -472,16 +501,21 @@ type Verifier struct {
     Keys *RemoteKeySet
     // Algorithms lists accepted signing algorithms.
     Algorithms []string
-    // Leeway is the allowed clock skew (default one minute).
+    // Leeway is the allowed clock skew. Zero means one minute; negative
+    // means none.
     Leeway time.Duration
     // Now returns the current time; nil means time.Now.
     Now func() time.Time
     // MaxAge, when non-zero, requires auth_time and rejects
     // authentications older than this (the max_age request parameter).
     MaxAge time.Duration
-    // SkipClientIDCheck skips the audience check (for tokens meant for
-    // other clients, which is rarely right).
+    // SkipClientIDCheck skips the audience and azp checks (for tokens
+    // meant for other clients, which is rarely right).
     SkipClientIDCheck bool
+    // AuthorizedParties lists other clients accepted in azp, such as a
+    // phone app that asks for ID tokens for this backend; nil means only
+    // ClientID. The audience must still contain ClientID.
+    AuthorizedParties []string
 }
 ```
 
@@ -492,7 +526,7 @@ type Verifier struct {
 func (v *Verifier) Verify(ctx context.Context, rawIDToken string) (*IDToken, error)
 ```
 
-Verify checks an ID token's signature and claims (OpenID Connect Core section 3.1.3.7) and returns them. The token must be a compact JWS signed with one of Algorithms (RS256 when empty) by a key from Keys; ctx bounds any JWKS fetch. iss must equal Issuer exactly, sub must be present, aud must contain ClientID (unless SkipClientIDCheck), and with several audiences azp must be ClientID. exp and iat are required; exp, iat and auth\_time are NumericDates in seconds since the Unix epoch, and values outside years 1 to 9999 are refused. Expiry, issued\-in\-the\-future and MaxAge checks allow Leeway (one minute when zero). The nonce is not checked here: call IDToken.CheckNonce.
+Verify checks an ID token's signature and claims (OpenID Connect Core section 3.1.3.7) and returns them. The token must be a compact JWS signed with one of Algorithms (RS256 when empty) by a key from Keys; ctx bounds any JWKS fetch. iss must equal Issuer exactly, sub must be present and aud must contain ClientID; azp, when present, must be ClientID or one of AuthorizedParties, and a token with several audiences must have one (SkipClientIDCheck leaves out these audience and azp checks). A token whose "typ" header says it is an access token (at\+jwt, RFC 9068) or a logout token (logout\+jwt) is refused; another typ, or none, is accepted. exp and iat are required; exp, iat and auth\_time are NumericDates in seconds since the Unix epoch, and values outside years 1 to 9999 are refused. Expiry, issued\-in\-the\-future and MaxAge checks allow Leeway (one minute when zero). The nonce is not checked here: call IDToken.VerifyNonce.
 
 ctx bounds how long Verify waits for a JWKS fetch (see RemoteKeySet.KeySet); once it is done, Verify stops and returns an error wrapping ctx.Err(). The fetch itself runs on, detached. A token with no "kid" is checked against every key of its algorithm's type in the set, at most jose.DefaultMaxCandidateKeys of them; with more, Verify fails with an error wrapping jose.ErrTooLarge (OpenID Connect Core section 10.1 requires a "kid" when the set has several keys).
 

@@ -126,13 +126,14 @@ type View struct {
 	ended  bool // the reader is done (under q.mu)
 	exitd  bool // OnExit has run
 
-	title    string
-	pointed  string  // the last OSC 22 pointer shape seen
-	dropText bool    // drop the next TextEvent: its key was encoded
-	mouseBtn int     // the button held for mouse reports, -1 none
-	wheelAcc float64 // touchpad scrolling not yet a whole line
-	clipData string  // the last OSC 52 text decided in this write
-	clipOK   bool    // and the decision
+	title     string
+	pointed   string           // the last OSC 22 pointer shape seen
+	dropText  bool             // drop the next TextEvent: its key was encoded
+	mouseBtn  keys.MouseButton // the button of mouse reports, while mouseHeld
+	mouseHeld bool
+	wheelAcc  float64 // touchpad scrolling not yet a whole line
+	clipData  string  // the last OSC 52 text decided in this write
+	clipOK    bool    // and the decision
 	// exitAt is set (UnixNano) once a started program has exited.
 	exitAt  atomic.Int64
 	blocked time.Duration // reader time spent waiting on the screen after exitAt
@@ -149,7 +150,7 @@ type View struct {
 
 // NewView returns a View with no program. opt may be nil.
 func NewView(opt *Options) *View {
-	v := &View{mouseBtn: -1}
+	v := &View{}
 	v.c = newCore(v, &v.Base, opt, &vt.Options{
 		OnReply: func(b []byte) { v.Send(b) },
 		PointerShapeKnown: func(name string) bool {

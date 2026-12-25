@@ -519,14 +519,28 @@ func (c *Client) auth(ctx context.Context) error {
 		return fmt.Errorf("mailsubmit: %w", err)
 	}
 	line := "AUTH " + mech
+	var held []byte // an initial response too long for the command
 	if ir != nil {
-		line += " " + encodeIR(ir)
+		if enc := encodeIR(ir); len(line)+1+len(enc)+2 <= maxCommandLine {
+			line += " " + enc
+		} else {
+			// RFC 4954 section 4: send it as the answer to the server's
+			// first, empty, challenge instead. OAuth access tokens are
+			// often this long, and Dovecot answers "500 Line too long".
+			held = ir
+		}
 	}
 	c.inAuth = true
 	defer func() { c.inAuth = false }()
 	r, err := c.cmd(line)
 	var detail string // an error report sent as a challenge
 	for err == nil && r.Code == 334 {
+		if held != nil {
+			resp := held
+			held = nil
+			r, err = c.cmd(base64.StdEncoding.EncodeToString(resp))
+			continue
+		}
 		var ch []byte
 		ch, err = decodeChallenge(r.Text)
 		if err != nil {
@@ -559,6 +573,10 @@ func (c *Client) auth(ctx context.Context) error {
 	}
 	return nil
 }
+
+// maxCommandLine is the longest command line, CRLF included, that SMTP
+// promises to carry (RFC 5321 section 4.5.3.1.4).
+const maxCommandLine = 512
 
 // encodeIR returns a SASL initial response in base64, "=" when empty
 // (RFC 4954 section 4).

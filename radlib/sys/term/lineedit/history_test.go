@@ -1,6 +1,8 @@
 package lineedit
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -188,5 +190,21 @@ func TestOnlyCtrlC(t *testing.T) {
 		if got := onlyCtrlC([]byte(in)); got != want {
 			t.Errorf("onlyCtrlC(%q) = %v", in, got)
 		}
+	}
+}
+
+// Errors of the file say which package they are from and keep their
+// cause.
+func TestHistoryErrorPrefix(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := OpenHistory(dir, nil); err == nil || !strings.HasPrefix(err.Error(), "lineedit: ") {
+		t.Errorf("open a folder: %v", err)
+	}
+	h, err := OpenHistory(filepath.Join(dir, "no", "history"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Add("x"); !errors.Is(err, fs.ErrNotExist) || !strings.HasPrefix(err.Error(), "lineedit: ") {
+		t.Errorf("add without the folder: %v", err)
 	}
 }

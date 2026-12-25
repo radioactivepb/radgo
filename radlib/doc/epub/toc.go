@@ -1,7 +1,6 @@
 package epub
 
 import (
-	"bytes"
 	"encoding/xml"
 	"io"
 	"strings"
@@ -41,10 +40,7 @@ func (n *node) attr(local string) string {
 }
 
 func parseTree(data []byte) (*node, error) {
-	d := xml.NewDecoder(bytes.NewReader(data))
-	d.Strict = false
-	d.Entity = xml.HTMLEntity
-	d.CharsetReader = charsetReader
+	d := newDecoder(data)
 	root := &node{}
 	stack := []*node{root}
 	for count := 0; ; count++ {
@@ -103,9 +99,14 @@ func (n *node) find(f func(*node) bool) *node {
 	return nil
 }
 
-func (b *Book) readTOC() {
+// readTOC reads the table of contents. A missing or broken one is left
+// empty; it returns an error only for one past a limit.
+func (b *Book) readTOC() error {
 	if nav := b.findNav(); nav != nil {
 		if data, err := b.readRaw(nav.Path); err == nil {
+			if err := b.check(data); err != nil {
+				return err
+			}
 			if root, _ := parseTree(data); root != nil {
 				n := root.find(func(n *node) bool {
 					return n.name == "nav" && strings.Contains(" "+n.attr("type")+" ", " toc ")
@@ -121,24 +122,28 @@ func (b *Book) readTOC() {
 			}
 		}
 		if len(b.TOC) > 0 {
-			return
+			return nil
 		}
 	}
 	if b.ncxPath == "" {
-		return
+		return nil
 	}
 	data, err := b.readRaw(b.ncxPath)
 	if err != nil {
-		return
+		return nil
+	}
+	if err := b.check(data); err != nil {
+		return err
 	}
 	root, _ := parseTree(data)
 	if root == nil {
-		return
+		return nil
 	}
 	navMap := root.find(func(n *node) bool { return n.name == "navmap" })
 	if navMap != nil {
 		b.TOC = ncxPoints(navMap, b.ncxPath, 0)
 	}
+	return nil
 }
 
 func navList(ol *node, base string, depth int) []*TOCEntry {

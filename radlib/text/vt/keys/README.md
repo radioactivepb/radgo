@@ -14,7 +14,9 @@ The other direction, from the bytes a terminal sends to keys, is [Decoder](<#Dec
 
 ### Status
 
-Experimental: contributed from RadTerm (internal/keys) with package vt. Key and Encode for a whole key event are new in 0.7.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
+The package comes from RadTerm (internal/keys) with package vt, and widget/terminal and sys/term/lineedit use it too. [Key](<#Key>) and [Encode](<#Encode>) for a whole key event are new in 0.7.
 
 <details><summary>Example</summary>
 <p>
@@ -148,8 +150,6 @@ func EncodeMouse(m Mouse, f MouseFormat) []byte
 ```
 
 EncodeMouse returns the report of m in format f, or nil if there is none. The SGR formats tell releases apart by their final byte and have no size limit. The others report every release as button 3, have none for the wheel, and the byte formats can't express positions past 223 (2015 in UTF\-8). No format has positions left of or above the screen.
-
-Experimental: new in 0.7.
 
 <details><summary>Example</summary>
 <p>
@@ -539,8 +539,6 @@ type Input struct {
 
 Key is a key event, with what the key means on the keyboard layout in use. What is not known can be left out; USKey makes one without a keyboard.
 
-Experimental: new in 0.7.
-
 ```go
 type Key struct {
     // Code is the key by what is printed on it, as shortcuts take it: KeyQ is
@@ -622,14 +620,10 @@ func USKey(code Code, m Mods) Key
 
 USKey returns the press of a key with m held on a US keyboard, with the text it types there: for a key that comes from no keyboard, such as one that the user has bound to another.
 
-Experimental: new in 0.7.
-
 <a name="KittyFlags"></a>
 ## type KittyFlags
 
 KittyFlags are the enhancements of the kitty keyboard protocol that a program has turned on, or'ed together.
-
-Experimental: new in 0.7.
 
 ```go
 type KittyFlags uint32
@@ -689,8 +683,6 @@ type Mods struct {
 
 Mouse is something that a mouse did: a button that was pressed or released, a step of the wheel, or a movement.
 
-Experimental: new in 0.7.
-
 ```go
 type Mouse struct {
     Button MouseButton // for a movement the one held, or MouseNone
@@ -709,8 +701,6 @@ type Mouse struct {
 ## type MouseButton
 
 MouseButton is a button of a mouse, or a step of its wheel, by the number that xterm reports.
-
-Experimental: new in 0.7.
 
 ```go
 type MouseButton uint8

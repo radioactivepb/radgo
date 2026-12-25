@@ -185,8 +185,10 @@
 // change with the shells they follow.
 //
 // The package comes from RadTerm (internal/vt), where it is the terminal
-// every window runs. It is checked against RadTerm's own tests and daily
-// use, not against xterm's or kitty's test suites; sixel and kitty graphics,
-// reflow and the shell integration heuristics are the least checked parts.
-// How it takes a sequence may still get closer to what xterm does.
+// every window runs. Besides RadTerm's own tests and daily use it is checked
+// with the public test suites esctest and vttest and with kitty's own tests:
+// what differs is not supported or on purpose, and listed under "Differences
+// from xterm and kitty". They don't cover sixel and iTerm2 pictures, the
+// shell integration, and most of reflow, which are the least checked parts.
+// How a sequence is taken may still get closer to what xterm does.
 package vt

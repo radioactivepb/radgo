@@ -36,7 +36,7 @@ type frame struct {
 	blocks [numStreams]*block
 	old    []*block // what the streams have outgrown
 	err    error    // no memory for a stream
-	small  int      // uses in a row that needed little of the memory
+	small  int      // frames in a row that needed little of the memory
 }
 
 // grow is a stream's Grow. The frame is the caller's then.
@@ -56,27 +56,47 @@ func (f *frame) grow(stream, n int) []byte {
 // recycle puts the frame back for the next use. The card is done with it.
 // d.mu is held.
 func (f *frame) recycle() {
-	const large, often = 4 << 20, 100
 	f.taken = false
-	need, have := 0, 0
+	need := 0
 	for _, s := range streams(f.f) {
 		need += s.Len()
-		have += s.Cap()
 	}
-	if need > have/16 {
+	if need > f.held()/16 {
 		f.small = 0
 	} else {
 		f.small++
 	}
 	f.f.Reset()
-	if f.err != nil || f.d.released || have > large && f.small > often {
+	if f.err != nil || f.d.released {
 		f.release()
 	} else {
 		f.releaseOld()
 	}
-	if !f.d.released {
-		f.d.free = append(f.d.free, f)
+	if f.d.released {
+		return
 	}
+	// The frame that comes back last is used first, so after a while with
+	// many frames under way the others only lie there.
+	f.d.free = append(f.d.free, f)
+	for _, r := range f.d.free {
+		if r != f {
+			r.small++
+		}
+		if r.small > often && r.held() > large {
+			r.release()
+		}
+	}
+}
+
+// A frame that held more than large and needed little of it so often gives
+// it back.
+const large, often = 4 << 20, 100
+
+func (f *frame) held() (n int) {
+	for _, s := range streams(f.f) {
+		n += s.Cap()
+	}
+	return n
 }
 
 func (f *frame) release() {

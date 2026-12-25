@@ -46,6 +46,10 @@ func (d *Device) NewChain(hwnd uintptr, size image.Point, _ func()) (device.Wind
 func (d *Device) newChain(hwnd win32.HWND, size image.Point) (*Chain, error) {
 	d.life.RLock()
 	defer d.life.RUnlock()
+	// Other windows' frames use the immediate context meanwhile, and most of
+	// DXGI may not be used beside it.
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if err := d.Err(); err != nil {
 		return nil, err
 	}
@@ -73,7 +77,7 @@ func (d *Device) newChain(hwnd win32.HWND, size image.Point) (*Chain, error) {
 	// this fails there.
 	_ = factory.try("MakeWindowAssociation", factoryMakeWindowAssociation, uintptr(hwnd), noWindowChanges|noAltEnter)
 	if err = c.buffer(); err != nil {
-		c.Close()
+		c.chain.release() // Close would take d.mu again
 		return nil, d.lost(err)
 	}
 	return c, nil

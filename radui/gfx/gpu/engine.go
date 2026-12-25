@@ -24,11 +24,19 @@ func unsupported(err error) error {
 
 // turnedOff returns an error if the user has turned the package off.
 func turnedOff() error {
-	switch strings.ToLower(os.Getenv("RADUI_GPU")) {
-	case "off", "no", "false", "0":
+	if isOff(os.Getenv("RADUI_GPU")) {
 		return unsupported(errors.New("it is turned off by RADUI_GPU"))
 	}
 	return nil
+}
+
+// isOff reports whether an environment variable turns something off.
+func isOff(v string) bool {
+	switch strings.ToLower(v) {
+	case "off", "no", "false", "0":
+		return true
+	}
+	return false
 }
 
 // screen is where the windows of a display are shown. Each system has its

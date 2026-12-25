@@ -143,7 +143,7 @@ func ExamplePortal_Screenshot() {
 		return
 	}
 	defer p.Close()
-	path, err := p.Screenshot(ctx, "", &portal.ScreenshotOptions{Interactive: true})
+	path, err := p.Screenshot(ctx, &portal.ScreenshotOptions{Interactive: true})
 	if err != nil {
 		log.Print(err) // portal.ErrCancelled when the user closes the dialog
 		return

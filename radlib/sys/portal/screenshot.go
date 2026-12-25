@@ -26,12 +26,14 @@ type ScreenshotOptions struct {
 	// portal's modal option set to false). False keeps the portal's
 	// default, a modal dialog.
 	NotModal bool
+	// Parent identifies the window the dialog belongs to, as
+	// FileOptions.Parent does; empty means none.
+	Parent string
 }
 
 // Screenshot asks the desktop for a screenshot (Screenshot portal) and
 // returns the absolute path of the image file the desktop wrote,
-// usually a PNG. parent identifies the window the dialog belongs to, as
-// FileOptions.Parent does; empty means none.
+// usually a PNG.
 //
 // The file belongs to the desktop: some desktops write it into the
 // user's Pictures folder, others into a temporary folder. Screenshot
@@ -43,7 +45,7 @@ type ScreenshotOptions struct {
 // screenshot the user has not allowed), ErrUnavailable (wrapped in the
 // D-Bus error) when no Screenshot portal runs, and an error when the
 // portal answers with anything but a local file: URI.
-func (p *Portal) Screenshot(ctx context.Context, parent string, o *ScreenshotOptions) (path string, err error) {
+func (p *Portal) Screenshot(ctx context.Context, o *ScreenshotOptions) (path string, err error) {
 	if o == nil {
 		o = &ScreenshotOptions{}
 	}
@@ -51,7 +53,7 @@ func (p *Portal) Screenshot(ctx context.Context, parent string, o *ScreenshotOpt
 	if o.NotModal {
 		opts["modal"] = false
 	}
-	res, err := p.request(ctx, ifScreenshot, "Screenshot", "sa{sv}", opts, parent)
+	res, err := p.request(ctx, ifScreenshot, "Screenshot", "sa{sv}", opts, o.Parent)
 	if err != nil {
 		return "", err
 	}

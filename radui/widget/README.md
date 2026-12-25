@@ -15730,7 +15730,7 @@ HTML returns the content as an HTML fragment, as markdown.RenderHTML writes it w
 func (e *RichEditor) IndentList()
 ```
 
-IndentList moves the selection's list items a level deeper.
+IndentList moves the selection's list items a level deeper. Kept source in the selection stays as it is.
 
 <a name="RichEditor.InsertImage"></a>
 ### func (\*RichEditor) InsertImage
@@ -15822,7 +15822,7 @@ Measure returns the size the editor wants (Widget).
 func (e *RichEditor) OutdentList()
 ```
 
-OutdentList moves the selection's list items a level out; a top\-level item becomes a paragraph.
+OutdentList moves the selection's list items a level out; a top\-level item becomes a paragraph. Kept source in the selection stays as it is.
 
 <a name="RichEditor.Paint"></a>
 ### func (\*RichEditor) Paint

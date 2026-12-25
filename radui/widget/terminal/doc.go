@@ -33,9 +33,10 @@
 // like any other, a block of it always whole, and the cursor covers the
 // block it is on. Text too wide for its block is made smaller.
 //
-// Pictures that programs show with kitty's graphics protocol, sixel or
-// iTerm2's inline images are drawn, with kitty's layers (z), animations and
-// Unicode placeholders, and they scroll with the text. After a change of the
+// With Options.Pictures set to PicturesShown the widgets draw the pictures
+// that programs show with kitty's graphics protocol, sixel or iTerm2's inline
+// images, with kitty's layers (z), animations and Unicode placeholders, and
+// they scroll with the text. Otherwise their cells are blank. After a change of the
 // font or the scale they still cover the same cells. A large one is decoded
 // and brought to its size on other goroutines, and what the program prints
 // after it shows once it is decoded; the window goes on meanwhile. An

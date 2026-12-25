@@ -96,7 +96,7 @@ func randomPicture(rng *rand.Rand, cols, rows int) string {
 // pictureRig is a grid of the given size in cells, with 1 device pixel to
 // the logical one.
 func pictureRig(t testing.TB, scheme widget.Scheme) (*gridW, *widgettest.Harness) {
-	g := newGridW(nil)
+	g := newGridW(&Options{Pictures: PicturesShown})
 	h := harness(t, g, 420, 260, scheme)
 	return g, h
 }
@@ -137,6 +137,21 @@ func TestPicturesShown(t *testing.T) {
 	bg := g.at(s, 20, 8, 0, 0)
 	if got := g.at(s, 5, 1, 0, 0); got != bg {
 		t.Errorf("beside the picture: %v, want %v", got, bg)
+	}
+}
+
+// TestPicturesHidden checks that without the option the place of a picture is
+// blank.
+func TestPicturesHidden(t *testing.T) {
+	for _, m := range []PictureMode{defaultPictures, PicturesHidden} {
+		g := newGridW(&Options{Pictures: m})
+		h := harness(t, g, 420, 260, widget.Dark)
+		g.c.write([]byte("\x1b[2;3H" + kitty(gradient(40, 40, 90, 255), "a=T,i=1")))
+		h.Frame()
+		s := h.Image()
+		if got, bg := g.at(s, 3, 1, 0, 5), g.at(s, 20, 8, 0, 0); m.shows() != (got != bg) {
+			t.Errorf("mode %d: shows %v, the background is %v", m, got, bg)
+		}
 	}
 }
 
@@ -181,7 +196,7 @@ func TestPictureLayers(t *testing.T) {
 // TestPictureScroll scrolls a picture off at the top and back, by parts of
 // a row too.
 func TestPictureScroll(t *testing.T) {
-	v := NewView(nil)
+	v := NewView(&Options{Pictures: PicturesShown})
 	host := &bufHost{w: 300, h: 200, scale: 1, bufs: make([]*gfx.Surface, 2), keep: true}
 	r := newDirtyRig(t, v, v.c, host, widget.Dark)
 	c := v.c

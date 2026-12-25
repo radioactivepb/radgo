@@ -25,6 +25,28 @@ import (
 // goroutine does it. Until it is ready the picture shown before at the same
 // place stays, as when a program plays a film, or the place stays empty.
 
+// PictureMode says whether pictures are drawn: see Options.Pictures.
+//
+// Experimental: new in 0.7.
+type PictureMode uint8
+
+const (
+	PicturesDefault PictureMode = iota // as the package has it: hidden for now
+	PicturesShown
+	PicturesHidden
+)
+
+// defaultPictures is what PicturesDefault stands for.
+const defaultPictures = PicturesHidden
+
+// shows reports whether pictures are drawn.
+func (m PictureMode) shows() bool {
+	if m == PicturesDefault {
+		m = defaultPictures
+	}
+	return m == PicturesShown
+}
+
 const (
 	// maxPictureNow is about how many source and drawn pixels are worked on
 	// within a frame: 5 to 10 ms.
@@ -165,6 +187,9 @@ func surfaceOf(p *image.RGBA, r image.Rectangle) *gfx.Surface {
 // needed to show them. With wait it does not return before all of them are
 // ready, for a canvas that is painted once.
 func (c *core) syncPictures(wait bool) {
+	if !c.opt.Pictures.shows() {
+		return
+	}
 	ps := &c.pics
 	ps.gen++
 	ps.wait, ps.work, ps.inView = wait, 0, 0
@@ -354,6 +379,9 @@ func mix64(h, v uint64) uint64 {
 
 // picturesKey says what line ln shows of pictures, 0 for nothing.
 func (c *core) picturesKey(ln int64) (h uint64) {
+	if !c.opt.Pictures.shows() {
+		return 0
+	}
 	ch := c.cellPx[1]
 	for i := range c.pics.views {
 		v := &c.pics.views[i]
@@ -405,6 +433,9 @@ func (c *core) paintPictures(p *widget.Painter, ps *paintState, ln int64, y int,
 // paintPlaceholders draws the pieces of pictures that the cells of a row at y
 // stand for.
 func (c *core) paintPlaceholders(p *widget.Painter, ps *paintState, line []vt.Cell, y int) {
+	if !c.opt.Pictures.shows() {
+		return
+	}
 	cells := c.scr.Placeholders(line)
 	for i := 0; i < len(cells); {
 		a, n := cells[i], 1

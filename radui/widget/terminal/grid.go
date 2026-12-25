@@ -313,7 +313,7 @@ func (c *core) drawCell(p *widget.Painter, ps *paintState, cell vt.Cell, col, y 
 	}
 	// (A cell can have no text: one left at the end of a row where a block
 	// of sized text did not fit.)
-	if s := c.scr.CellText(cell); s != "" && !strings.HasPrefix(s, string(rune(vt.PlaceholderRune))) {
+	if s := c.scr.CellText(cell); s != "" && !(c.opt.Pictures.shows() && strings.HasPrefix(s, string(rune(vt.PlaceholderRune)))) {
 		c.drawText(p, ps, s, bold, x, y, w, fg)
 	}
 }

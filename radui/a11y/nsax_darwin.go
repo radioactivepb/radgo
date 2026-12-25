@@ -781,17 +781,17 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 	}
 	kids := a.children(win, w, n, inner, n.Bounds, seen)
 	if p.text {
-		// The links' elements exist only now.
-		links := map[uint64]darwin.ID{}
-		for _, l := range textLinks(n.Text) {
+		// The links' and pictures' elements exist only now.
+		parts := map[uint64]darwin.ID{}
+		for _, l := range textParts(n.Text) {
 			// Only a child of this tree: another may be released soon.
 			if c := w.elems[l.id]; c != nil && seen[l.id] && c.parent == e.obj {
-				links[l.id] = c.obj
+				parts[l.id] = c.obj
 			}
 		}
-		if v, ok := axTexts.Load(e.obj); ok && len(links) > 0 {
+		if v, ok := axTexts.Load(e.obj); ok && len(parts) > 0 {
 			shown := *v.(*axShown)
-			shown.links = links
+			shown.parts = parts
 			axTexts.Store(e.obj, &shown)
 		}
 	}
@@ -1054,7 +1054,7 @@ func propsOf(n *Node, pb gfx.Rect) axProps {
 		// VoiceOver reads and steps a number; the text attributes still
 		// describe the field.
 		// So does a heading its level.
-		// A list item with more in it than its text's links is a group,
+		// A list item with more in it than its text's links and pictures is a group,
 		// named by that text: a value as well would be read twice.
 		if n.Value == nil && p.valueKind != valNumber && !(n.Role == RoleListItem && p.role == "AXGroup") {
 			p.valueKind, p.str = valString, t.Value
@@ -1122,7 +1122,7 @@ func axRole(n *Node) (role, subrole string, static bool) {
 	case RoleList:
 		return "AXList", "", false
 	case RoleListItem:
-		if len(n.Children) == 0 || onlyTextLinks(n) {
+		if len(n.Children) == 0 || onlyTextParts(n) {
 			return "AXStaticText", "", true
 		}
 		return "AXGroup", "", false

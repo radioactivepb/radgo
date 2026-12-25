@@ -85,6 +85,17 @@
 // heard with Orca, Narrator or VoiceOver yet. Package widget's
 // RichEditor gives its text this way.
 //
+// Experimental, new in 0.7: a run also says where a picture is in the
+// text (TextRun.Image), and each such picture is a child node
+// (RoleImage) of the text's node, tied to its place as a link is. Linux
+// lists it in Hypertext with the links, Windows gives it as a child of
+// the ranges that hold it and as their enclosing element when they hold
+// nothing else, and macOS puts it in attributed strings as the
+// attachment of its characters. No screen reader check of this has run
+// yet. Orca decides what it says: 50.3 does not replace U+FFFC when it
+// reads a line of a native program, and 48 and earlier say "link" after
+// every Hypertext entry, a picture too.
+//
 // # Lists
 //
 // A RoleListItem's Row and Rows are its place in its list, from 1, and
@@ -484,6 +495,14 @@ type TextRun struct {
 	// Link is the ID of the RoleLink node, a child of the text's node,
 	// that the run is part of, or 0.
 	Link uint64
+	// Image is the ID of the RoleImage node, a child of the text's
+	// node, for the picture that the run stands for, or 0. The run is
+	// what holds the picture's place in Value, such as U+FFFC, and the
+	// node's name says what the picture shows. A run has a Link or an
+	// Image: with both, only the Link counts.
+	//
+	// Experimental: new in 0.7.
+	Image uint64
 }
 
 // TextLine is one visual line of a Text. Offsets are bytes of Value.

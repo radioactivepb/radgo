@@ -44,7 +44,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 | 2.2.x | 0.4.x | `v0.4.3` | none any more |
 | none | 0.5.x | `v0.5.3` | none any more |
 | none | 0.6.x | `v0.6.3` | none any more |
-| none | 0.7.x | `v0.7.1` | `main` |
+| none | 0.7.x | `v0.7.2` | `main` |
 
 - **`main` = the 0.7.x line: bug fixes only, and what 1.0 needs.** Fixes go on small `fix/...` branches off `main`, merged with `git merge --no-ff`.
 - The integration branches `v0.3` to `v0.7` ended with their releases. Work for 1.0 goes on short-lived branches off `main`, merged back with `--no-ff`.

@@ -14,7 +14,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
-## 0.7.2 (unreleased)
+## 0.7.2 (2026-12-25)
+
+Release notes: [release/v0.7.2-notes.md](release/v0.7.2-notes.md).
 
 Fixes only: no name of the API is new, changed or gone.
 
@@ -28,7 +30,8 @@ Fixes only: no name of the API is new, changed or gone.
 
 #### Fixed
 
-- a11y (macOS): a program with several windows no longer crashes now and then after one of them is closed.
+- a11y (macOS, #639): a program with several windows no longer crashes now and then after one of them is closed.
+- window (macOS, #640): closed windows, dialogs, menus and tooltips no longer stay in memory, each with a few Mach ports, until the program ends.
 - gfx/gpu: pictures that weren't drawn for 30 seconds give the card's memory back, except for the last ones, and a series of large pictures of one size uses the same memory again.
 - gfx/gpu (Linux): a graphics card is no longer taken for hung when a fence comes late after a rest, and a window at rest with large pictures no longer wakes the program.
 

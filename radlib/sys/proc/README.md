@@ -241,7 +241,7 @@ EndTree ends the process with the given PID and its descendants: it signals them
 
 On Windows only visible windows are asked, so a program that has none showing, such as one in the notification area, is forced after grace; ask it with sys/appctl.AskQuit first, which also lets it refuse.
 
-EndTree checks each process's start time before it signals, so a PID that has been recycled is left alone. Ending another user's processes needs the rights to; those it may not signal are reported as an error matching fs.ErrPermission once the rest have ended.
+EndTree takes the process that has pid when it is called. A PID that was noted earlier may be another program's by then: where that matters, keep the Process from Find, and End it, which checks that it is still the same one (End ends that process only, not its descendants). From then on EndTree checks each process's start time before it signals, so a PID recycled during the call is left alone. Ending another user's processes needs the rights to; those it may not signal are reported as an error matching fs.ErrPermission once the rest have ended.
 
 <a name="StartDetached"></a>
 ## func StartDetached

@@ -61,12 +61,14 @@ type StatusError struct {
 	// StatusCode is the response's status code, such as 404.
 	StatusCode int
 	// Status is the response's status line text, such as "404 Not Found".
+	// Its words are the server's own, so Error leaves it out.
 	Status string
 }
 
-// Error returns "download: unexpected status " and the status.
+// Error returns "download: unexpected status ", the status code and
+// Go's text for it.
 func (e *StatusError) Error() string {
-	return "download: unexpected status " + e.Status
+	return strings.TrimSpace(fmt.Sprintf("download: unexpected status %d %s", e.StatusCode, http.StatusText(e.StatusCode)))
 }
 
 // Options configure File and ToDir. A nil *Options means all defaults.

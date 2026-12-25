@@ -398,8 +398,13 @@ func (rd *reader) hdrFtrPart(part string) []Block {
 		rd.hfNodes = maxHdrFtrNodes
 	}
 	rd.hdrFtrCache[key] = nil
-	// All header and footer parts share one node budget, so many
-	// large parts cannot multiply what one part may use.
+	// All header and footer parts share one budget of XML bytes and one
+	// of nodes, so many large parts cannot multiply what one part may use.
+	size := rd.pkg.Size(part) + rd.pkg.RelsSize(part)
+	if size > rd.hfBytes || size < 0 {
+		return nil
+	}
+	rd.hfBytes -= size
 	root, err := rd.treeBudget(part, &rd.hfNodes)
 	if err != nil {
 		return nil

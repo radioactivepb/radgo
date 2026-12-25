@@ -1183,8 +1183,10 @@ func (g *GridView) keyEvent(e *KeyEvent) bool {
 }
 
 // Access describes the GridView to assistive technology (Accessible):
-// a list whose visible tiles are list items, or, when tiles are
-// widgets (Tile), those widgets.
+// a list whose visible tiles are list items, which say which are
+// selected, where the cursor is and how many tiles there are. Tiles that
+// are widgets (Tile) have those widgets under their items, named by Text,
+// else by the names of what is in them.
 func (g *GridView) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleList
 	if g.Multi {
@@ -1192,9 +1194,6 @@ func (g *GridView) Access(c *AccessContext) {
 	}
 	g.accessSections(c)
 	c.Node.Scroll = g.s.access(g.tileH() + g.gap())
-	if g.Tile != nil {
-		return
-	}
 	shown := g.shownTiles()
 	for _, i := range shown {
 		r := g.tileRect(i)
@@ -1204,11 +1203,23 @@ func (g *GridView) Access(c *AccessContext) {
 		if g.Text != nil {
 			n.Name = g.Text(i)
 		}
+		if !c.root.accMore {
+			// The place in the set. Not on macOS (accMore): its adapter
+			// makes a table of a list whose items say it, and a grid of
+			// tiles stays a list there.
+			n.Row, n.Rows = i+1, g.count
+		}
 		n.States |= a11y.Selectable
 		if g.selected[i] {
 			n.States |= a11y.Selected
 		}
 		n.Actions = []a11y.Action{a11y.Click}
+		if w := g.tiles[i]; w != nil {
+			if c.rowOf == nil {
+				c.rowOf = map[Widget]*a11y.Node{}
+			}
+			c.rowOf[w] = n
+		}
 	}
 	if _, in := slices.BinarySearch(shown, g.cursor); in {
 		c.FocusVirtual(g.cursor)

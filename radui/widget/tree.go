@@ -32,6 +32,11 @@ import (
 // indented to the depth the drop goes in, and DropPlace says which
 // node's children a drop between rows goes among.
 //
+// In a Reorderable tree a node cannot be moved into itself: neither a
+// drag nor Alt+Up and Alt+Down offers a place among what is in a moved
+// node, and Alt+Down on an open node goes past all of it. (OnDragOver may
+// still take such a place for a copy, window.DragCopy.)
+//
 // With Checkable set each row has a check box after its arrow, for
 // choosing parts of the hierarchy (components to install, folders to
 // back up). Checking a node checks everything inside it, loaded or not;
@@ -113,6 +118,12 @@ func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string
 		return out
 	}
 	t.byNode = true
+	t.parentHook = func(i int) int {
+		if i < 0 || i >= len(t.flat) {
+			return -1
+		}
+		return t.flat[i].parent
+	}
 	t.followHook = func(rows []int, to, _ int) func() (int, bool) { return t.followMove(rows, to) }
 	t.dropIndentHook = func(gap int) float64 {
 		if gap < 0 || gap >= len(t.flat) {
@@ -534,15 +545,32 @@ func (t *Tree[N]) Expanded(n N) bool { return t.expanded[n] }
 
 // SetExpanded expands or collapses n, keeping the keyboard cursor on
 // the same node. Unlike most setters it calls OnExpand, when the state
-// changes.
-func (t *Tree[N]) SetExpanded(n N, open bool) {
-	if t.expanded[n] == open {
-		return
+// changes. For many nodes at once use SetExpandedNodes.
+func (t *Tree[N]) SetExpanded(n N, open bool) { t.SetExpandedNodes([]N{n}, open) }
+
+// SetExpandedNodes is SetExpanded for many nodes, as an "Expand All" or
+// "Collapse All" menu item needs: the rows are rebuilt once, not once
+// for each node, which takes seconds with thousands of them. A node
+// need not be visible: one inside a closed node shows open when that is
+// opened. OnExpand is called, after the rows are rebuilt, for each node
+// whose state changed, in the order of nodes.
+//
+// Experimental: new in 0.7.
+func (t *Tree[N]) SetExpandedNodes(nodes []N, open bool) {
+	var changed []N
+	for _, n := range nodes {
+		if t.expanded[n] == open {
+			continue
+		}
+		if open {
+			t.expanded[n] = true
+		} else {
+			delete(t.expanded, n)
+		}
+		changed = append(changed, n)
 	}
-	if open {
-		t.expanded[n] = true
-	} else {
-		delete(t.expanded, n)
+	if len(changed) == 0 {
+		return
 	}
 	// Refresh keeps the cursor and the anchor on their nodes. A collapse
 	// that hides the cursor's node leaves the cursor on its row.
@@ -554,8 +582,10 @@ func (t *Tree[N]) SetExpanded(n N, open bool) {
 	if t.rowOf(anc) < 0 {
 		t.anchor = t.cursor
 	}
-	if t.OnExpand != nil {
-		t.OnExpand(n, open)
+	for _, n := range changed {
+		if t.OnExpand != nil {
+			t.OnExpand(n, open)
+		}
 	}
 }
 
@@ -702,7 +732,9 @@ func (t *Tree[N]) Event(e Event) bool {
 			case window.KeyRight:
 				if row.kids && !t.expanded[row.node] {
 					t.SetExpanded(row.node, true)
-				} else if row.kids && t.cursor+1 < len(t.flat) {
+				} else if t.cursor+1 < len(t.flat) && t.flat[t.cursor+1].parent == t.cursor {
+					// A folder without children, or still loading them,
+					// has nowhere to go to.
 					t.pick(t.cursor+1, 0, false)
 				}
 				return true

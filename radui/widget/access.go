@@ -435,7 +435,15 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 		}
 	}
 	for _, row := range c.rowOf {
-		if row.Name == "" && len(row.Children) == 0 {
+		if row.Name != "" {
+			continue
+		}
+		// VoiceOver reads what is in a row. NVDA and Narrator go by the
+		// focused item's own name.
+		if !r.accMore {
+			row.Name = strings.Join(accNames(t, row, nil), ", ")
+		}
+		if row.Name == "" && (!r.accMore || len(row.Children) == 0) {
 			row.Name = strconv.Itoa(row.Row) // its widget has nothing to say
 		}
 	}
@@ -472,6 +480,21 @@ func (r *Root) accessWalk(t *a11y.Tree, parent *a11y.Node, w Widget, at gfx.Poin
 		}
 	}
 	return nc.focus
+}
+
+// accNames appends the names of what is in n, the outermost named nodes,
+// to names.
+func accNames(t *a11y.Tree, n *a11y.Node, names []string) []string {
+	for _, id := range n.Children {
+		switch c := t.Nodes[id]; {
+		case c == nil:
+		case c.Name != "":
+			names = append(names, c.Name)
+		default:
+			names = accNames(t, c, names)
+		}
+	}
+	return names
 }
 
 // accessPut adds a node a widget made.
@@ -1021,9 +1044,11 @@ func (a *TextArea) AccessRequest(key int, r a11y.Request) bool {
 	return ok
 }
 
-// Access describes the List to assistive technology (Accessible). Rows drawn
-// by the list itself become virtual list items; rows that are widgets
-// are exposed as those widgets, on macOS each in a virtual list item.
+// Access describes the List to assistive technology (Accessible). Its rows
+// are virtual list items, which say which are selected, where the cursor
+// is and how many there are; rows that are widgets have those widgets
+// under their items. A row of widgets is named by Text, else (but on
+// macOS, which reads what is in it) by the names of what is in it.
 func (l *List) Access(c *AccessContext) {
 	if t := l.table; t != nil {
 		// The rows of a table: the table node holds the header.
@@ -1039,9 +1064,6 @@ func (l *List) Access(c *AccessContext) {
 		c.Node.States |= a11y.MultiSelect
 	}
 	c.Node.Scroll = l.s.access(l.accStep())
-	if l.Row != nil && !c.root.accMore {
-		return
-	}
 	l.accessRows(c, a11y.RoleListItem, func(i int) string {
 		if l.Text != nil {
 			return l.Text(i)
@@ -1100,7 +1122,9 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 		n.Role = role
 		n.Name = name(i)
 		n.Row, n.Rows = i+1, total
-		if w := l.rows[i]; w != nil && c.root.accMore {
+		// A row's widgets go under its item. (Those of a table with Row
+		// widgets stay beside its rows, which hold their cells.)
+		if w := l.rows[i]; w != nil && (c.root.accMore || l.table == nil) {
 			if c.rowOf == nil {
 				c.rowOf = map[Widget]*a11y.Node{}
 			}
@@ -1129,7 +1153,7 @@ func (l *List) accessRows(c *AccessContext, role a11y.Role, name func(int) strin
 			cells(i, k, n, b)
 		}
 	}
-	if sticky >= 0 && l.rows[sticky] != nil && c.root.accMore {
+	if sticky >= 0 && l.rows[sticky] != nil && (c.root.accMore || l.table == nil) {
 		ends = append(ends, sticky) // its widget needs the row
 		slices.Sort(ends)
 	}

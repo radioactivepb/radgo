@@ -192,6 +192,9 @@ type Layer struct {
 	// top layer taking the keyboard, and reset by focusing a widget: the
 	// focus was cleared on purpose, so Pop does not restore it.
 	cleared bool
+	// popped, if set, runs once when Pop has removed the layer
+	// (menuTookFocus).
+	popped func()
 }
 
 // Root binds a widget tree to a window. Make one with NewRoot; the zero
@@ -916,6 +919,10 @@ func (r *Root) Pop(l *Layer) {
 	r.publishTitleBar()
 	if !l.passive { // a tooltip is never under the pointer
 		r.updateHover()
+	}
+	if done := l.popped; done != nil {
+		l.popped = nil
+		done()
 	}
 }
 

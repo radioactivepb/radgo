@@ -119,6 +119,13 @@ func FuzzOccurrences(f *testing.F) {
 	}
 	f.Add([]byte(occurCal))
 	f.Add([]byte("BEGIN:VCALENDAR\n" + vtzBerlin + "\nBEGIN:VEVENT\nDTSTART;TZID=W. Europe Standard Time:20260329T023000\nRRULE:FREQ=DAILY;COUNT=3\nEND:VEVENT\nEND:VCALENDAR\n"))
+	// Ranges that move across a daylight saving change and into another
+	// kind of time, with periods.
+	f.Add([]byte("BEGIN:VCALENDAR\n" + vtzBerlin + "\nBEGIN:VEVENT\nUID:r\nDTSTART;TZID=W. Europe Standard Time:20260327T000000\n" +
+		"RRULE:FREQ=HOURLY;COUNT=60\nRDATE;VALUE=PERIOD:20260401T000000Z/PT2H,20260402T000000Z/20260403T000000Z\nEND:VEVENT\n" +
+		"BEGIN:VEVENT\nUID:r\nRECURRENCE-ID;RANGE=THISANDFUTURE;TZID=W. Europe Standard Time:20260327T030000\n" +
+		"DTSTART;TZID=W. Europe Standard Time:20260329T020500\nDURATION:P1D\nEND:VEVENT\n" +
+		"BEGIN:VEVENT\nUID:r\nRECURRENCE-ID;RANGE=THISANDFUTURE:20260328T030000Z\nDTSTART;VALUE=DATE:20260301\nEND:VEVENT\nEND:VCALENDAR\n"))
 	opt := &Options{MaxLineLength: 4096, MaxSize: 1 << 16, MaxProperties: 200, MaxParams: 400, MaxComponents: 50, MaxDepth: 6, MaxCalendars: 4}
 	f.Fuzz(func(t *testing.T, b []byte) {
 		cals, _ := Parse(b, opt)

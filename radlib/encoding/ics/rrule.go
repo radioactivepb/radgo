@@ -147,6 +147,9 @@ func ParseRule(s string) (Rule, error) {
 	}
 	seen := map[string]bool{}
 	for _, part := range strings.Split(s, ";") {
+		if strings.TrimSpace(part) == "" {
+			continue // a ";" too many, as some programs write
+		}
 		name, val, ok := strings.Cut(part, "=")
 		if !ok {
 			return bad("part " + quote(part) + " has no =")

@@ -42,6 +42,9 @@ type resolver interface {
 // redirect out of the start URL's path is refused, which most well-known
 // URLs need: pass the server's URL instead of an address or domain. Every
 // start URL tried, the SRV target included, gets the credentials.
+//
+// Experimental: its DNS lookups have been tried only with a fake resolver,
+// and how it treats a server on another domain may change.
 func DiscoverService(ctx context.Context, service, input string, opt *Options) (*Client, error) {
 	if service != "caldav" && service != "carddav" {
 		return nil, fmt.Errorf("webdav: DiscoverService: unknown service %q", service)

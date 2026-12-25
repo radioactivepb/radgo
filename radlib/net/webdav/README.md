@@ -319,6 +319,9 @@ var (
     // ErrTruncated: the server marked a query or multiget of caldav or
     // carddav as cut short (507 for the collection), so what came with the
     // error is not everything.
+    //
+    // Experimental: only net/webdav/caldav and carddav return it, and they are
+    // Experimental.
     ErrTruncated = errors.New("webdav: server returned only part of the result")
     // ErrBadResponse: the server's answer could not be read: malformed
     // XML, a missing or foreign href, a wrong Content-Range.
@@ -349,6 +352,8 @@ DiscoverService finds the CalDAV or CardDAV server for input (RFC 6764) and retu
 For an email address or domain it looks up the \_caldavs.\_tcp (or \_carddavs.\_tcp) SRV record and its TXT "path=" record, then tries https://\<domain\>/.well\-known/caldav. Each candidate is checked with a PROPFIND for DAV:current\-user\-principal; the first that answers with 207 wins, and its URL after redirects becomes the endpoint. opt configures the probing Client and the returned one.
 
 Only TLS is used: the plain \_caldav.\_tcp record is not. An SRV target whose registrable domain differs from the input's is skipped, because DNS answers are not authenticated and the credentials would go there (RFC 6764 section 8); pass the server's URL directly for a provider that hosts a custom domain. A well\-known redirect to another site is refused for the same reason. With Options.LimitAuthToEndpoint any redirect out of the start URL's path is refused, which most well\-known URLs need: pass the server's URL instead of an address or domain. Every start URL tried, the SRV target included, gets the credentials.
+
+Experimental: its DNS lookups have been tried only with a fake resolver, and how it treats a server on another domain may change.
 
 <a name="New"></a>
 ### func New
@@ -935,6 +940,8 @@ type MkcolOptions struct {
     Props []Prop
     // Calendar sends MKCALENDAR (RFC 4791 section 5.3.1) instead of MKCOL,
     // with Props in its body; leave DAV:resourcetype out.
+    //
+    // Experimental: it is there for net/webdav/caldav, which is Experimental.
     Calendar bool
     // Cond are preconditions, such as the token of a locked parent
     // collection with its LockPath.

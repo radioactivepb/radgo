@@ -20,3 +20,15 @@ radlib/net/webdav/carddav: -: became Experimental — v1.0.0 — how to ask for 
 radlib/sys/ffi: -: became Experimental — v1.0.0 — it calls C through parts of the Go runtime that are not public, and its Linux backend is not finished
 radlib/sys/objc: -: became Experimental — v1.0.0 — it is built on sys/ffi, which is Experimental, and AddArgs takes that package's Frame
 radui/widget/tray: -: became Experimental — v1.0.0 — no app uses it yet, and it has not been tried with a real system tray
+radlib/auth/oauth2: Config.PasswordCredentials: became Experimental — v1.0.0 — it may be removed, as RFC 9700 says that this grant must not be used
+radlib/auth/oauth2: ParseRedirect: became Experimental — v1.0.0 — its arguments may move into an options struct, so that a missing "iss" can be refused
+radlib/media/opus: Decoder, DecoderOptions, NewDecoder: became Experimental — v1.0.0 — no program has received Opus over a network with it yet, and in-band FEC is missing
+radlib/net/ftp: Options.ListHidden: became Experimental — v1.0.0 — it may move into options of List
+radlib/net/netrc: Options.Path: became Experimental — v1.0.0 — a file named here that does not exist may become an error
+radlib/net/webdav: DiscoverService: became Experimental — v1.0.0 — its DNS lookups have been tried only with a fake resolver
+radlib/net/webdav: ErrTruncated and MkcolOptions.Calendar: became Experimental — v1.0.0 — only net/webdav/caldav and carddav use them, and they are Experimental
+radlib/storage/lru: Cache.AddTTL and Unlocked.AddTTL: became Experimental — v1.0.0 — what a ttl of zero or less means may change
+radlib/sys/serial: Port.Drain and ErrDrainStalled: became Experimental — v1.0.0 — Drain has no context, and gives up on Windows only
+radlib/sys/tray: Options.OnScroll: became Experimental — v1.0.0 — panels disagree on the unit and direction of delta
+radlib/sys/tray: Status, Active, Passive, NeedsAttention, Options.Status, Tray.SetStatus: became Experimental — v1.0.0 — not seen on a real desktop, and Passive hides the icon on Windows and macOS
+radlib/sys/tray: Options.AttentionIcon, Options.AttentionImage, Tray.SetAttention: became Experimental — v1.0.0 — not seen on a real desktop

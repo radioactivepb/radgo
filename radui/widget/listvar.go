@@ -640,11 +640,12 @@ func (l *List) scrollToVar(i int) {
 		est := l.estH()
 		top, h := v.top(i, est), v.height(i, est)
 		y := l.s.off.Y
+		above := l.pinnedAbove(i) // kept clear for the pinned header
 		switch {
-		case top < y:
-			y = top
+		case top-above < y:
+			y = top - above
 		case top+h > y+l.s.view.H:
-			y = min(top, top+h-l.s.view.H)
+			y = min(top-above, top+h-l.s.view.H)
 		case k > 0:
 			return // shown
 		}

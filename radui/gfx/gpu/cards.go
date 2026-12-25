@@ -15,7 +15,7 @@ import (
 // A lost card is opened again so many times, unless it worked for a good
 // while.
 const (
-	reopenings = 2
+	reopenings = 4
 	goodWhile  = 5 * time.Minute
 )
 

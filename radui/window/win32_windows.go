@@ -817,6 +817,10 @@ func (ww *winWindow) paint(dc win32.HDC) {
 	if !ww.presented || ww.memDC == 0 || ww.surf == nil {
 		return
 	}
+	if ww.stuck() {
+		ww.gpu.kept = true
+		return
+	}
 	win32.BitBlt(dc, 0, 0, int32(ww.fbW), int32(ww.fbH), ww.memDC, 0, 0, win32.SRCCOPY)
 	rc, err := win32.GetClientRect(ww.hwnd)
 	if err != nil {
@@ -1062,6 +1066,17 @@ func (ww *winWindow) present(damage []gfx.Rect) error {
 		return err
 	}
 	win32.GdiFlush()
+	if ww.stuck() {
+		ww.gpu.kept, ww.presented = true, true
+	} else if err := ww.copyOut(damage); err != nil {
+		return err
+	}
+	ww.pace.wait(&ww.b.refreshes)
+	return nil
+}
+
+// copyOut copies the framebuffer to the window.
+func (ww *winWindow) copyOut(damage []gfx.Rect) error {
 	if ww.applyEffects() {
 		damage = nil
 	}
@@ -1084,8 +1099,7 @@ func (ww *winWindow) present(damage []gfx.Rect) error {
 		}
 	}
 	win32.ReleaseDC(ww.hwnd, dc)
-	ww.presented, ww.gpu.fresh, ww.gpu.shown = true, false, false
-	ww.pace.wait(&ww.b.refreshes)
+	ww.presented, ww.gpu.fresh, ww.gpu.shown, ww.gpu.kept = true, false, false, false
 	return nil
 }
 

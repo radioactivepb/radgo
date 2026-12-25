@@ -54,6 +54,13 @@ type RendererInfo struct {
 	GPU bool
 	// Card is the name of the graphics card, once it is known.
 	Card string
+	// NoHelper says why the card's driver runs inside the app, once the
+	// card is known. It is nil when it runs in a process of its own, as it
+	// should: then a driver that crashes or hangs doesn't harm the app. An
+	// app may want to log it.
+	//
+	// Experimental: new in 0.7.
+	NoHelper error
 	// Err says why the window's Renderer doesn't draw it. It is nil when it
 	// does, while it is being readied, and for a window without a Renderer.
 	// It is ErrNoBeginFrame if the app doesn't ask for canvases.

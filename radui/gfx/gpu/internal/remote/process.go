@@ -60,7 +60,8 @@ func start(limit time.Duration) (*process, error) {
 	}
 	p := &process{text: &errorText{}, ended: make(chan struct{})}
 	p.cmd = &exec.Cmd{
-		Path: exe, Args: []string{exe}, Dir: filepath.Dir(exe), Stderr: p.text,
+		Path: exe, Args: []string{exe, "gpu-helper"}, // for lists of processes
+		Dir: filepath.Dir(exe), Stderr: p.text,
 		// Whatever the app wants for itself, a helper that crashes only says
 		// so.
 		Env:       append(os.Environ(), "GOTRACEBACK=single"),

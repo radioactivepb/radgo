@@ -744,11 +744,11 @@ func TestDisplayOpening(t *testing.T) {
 	if w != nil || err != nil {
 		t.Fatalf("NewWindow = %v, %v while the card opens", w, err)
 	}
-	if f.d.Card() != "" {
+	if f.d.Card().Name != "" {
 		t.Errorf("Card = %q while opening", f.d.Card())
 	}
 	s := f.window(render.WindowOptions{})
-	if f.d.Card() == "" {
+	if f.d.Card().Name == "" {
 		t.Error("no name of the card")
 	}
 	if f.d.opens() != 1 {

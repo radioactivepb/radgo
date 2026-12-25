@@ -12,8 +12,8 @@
 //
 // On Windows, with a card for Direct3D 11 (feature level 11.0, which cards
 // have had since about 2010). On Macs with Apple silicon. On Linux with
-// Wayland, on 64-bit x86 and Arm, with a driver for Vulkan 1.3. Elsewhere, and when anything goes wrong,
-// windows are drawn by the CPU renderer as without this package, so an app
+// Wayland, on 64-bit x86 and Arm, with a driver for Vulkan 1.3. Elsewhere, and
+// when anything goes wrong, windows are drawn by the CPU renderer as without this package, so an app
 // needs no fallback of its own. Menus and other popups are drawn with the
 // card on Linux and macOS; on Windows the CPU draws them.
 // [window.Window.RendererInfo] says which one draws and why. Setting the
@@ -33,19 +33,20 @@
 //
 // Nothing is linked in or shipped with the app, which remains one file.
 //
-// On Windows the package calls Direct3D, a part of the system, inside the
-// app. If the driver stops or is updated, the window goes on with the CPU
-// renderer. A driver that crashes the process takes the app along, as it
-// does with every app that draws with the card. On a Mac it is the same with
-// Metal.
+// The graphics driver, which is part of the system, runs in a process of its
+// own, a helper that the app starts and shares memory with. If the driver
+// crashes or hangs, the helper ends and the window goes on with the CPU
+// renderer. The helper also ends when the last window closes, and with the
+// app. It protects from drivers that fail, not from hostile ones: it runs
+// with the rights of the user, as the app does.
 //
-// On Linux the system's Vulkan driver is written in C and runs in a process of
-// its own, a helper of a few hundred bytes of machine code that the app
-// starts through the system's program loader. The two share memory. If a
-// driver crashes, the helper dies and the window goes on with the CPU
-// renderer. The helper ends when the last window closes, or with the app.
-// It protects from drivers that crash or hang, not from hostile ones: it
-// runs with the rights of the user, as the app does.
+// On Linux the helper is a few hundred bytes of machine code that load the
+// system's Vulkan driver. On Windows and on Macs it is the app's own program,
+// started a second time, which calls Direct3D or Metal and never gets to
+// main. See the next section for what that means for an app. Should it not
+// start there, because something on the computer forbids it, say, the driver
+// runs inside the app, and one that crashes takes the app along;
+// RendererInfo.NoHelper has the reason.
 //
 // A window that lost the card goes back to it by itself after some seconds,
 // unless that happens again and again in a short time. While there is no card
@@ -55,9 +56,25 @@
 // The card is opened in the background when the first window appears, so an
 // app starts as fast as without it; the CPU renderer draws until then.
 //
+// # The app's program as the helper
+//
+// On Windows and on Macs with Apple silicon, a program that imports this
+// package is started once more when its first window with a Renderer appears.
+// This package's init function takes that second process over: it draws for
+// the app and ends there. But Go sets up packages in the order of what they
+// import and then of their import paths, so package variables and init
+// functions of others can run in it before. They run at each start anyway;
+// what matters is that they don't change anything outside the process, such
+// as a file, a lock or a log. That belongs in main or in what main calls.
+//
+// The second process shows up beside the app in the system's list of
+// processes, with the app's name and the argument "gpu-helper". It has no
+// window and no icon in the taskbar or the Dock.
+//
 // # Status
 //
-// Experimental: new in 0.5, on Windows and macOS in 0.6.
+// Experimental: new in 0.5, on Windows and macOS in 0.6, with a helper
+// there in 0.7.
 package gpu
 
 import (

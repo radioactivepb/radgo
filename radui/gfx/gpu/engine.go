@@ -77,7 +77,7 @@ type display struct {
 	number     uint64   // of the card that was opened
 	recheck    bool     // the screen may be another card's now
 	err        error
-	name       string
+	about      render.Card
 }
 
 // engine draws with an open card. When that is lost, windows change to
@@ -146,14 +146,15 @@ func (d *display) open() error {
 		}
 	}
 	if card != nil {
-		d.opening, d.name = nil, card.Info().Name
+		i := card.Info()
+		d.opening, d.about = nil, render.Card{Name: i.Name, NoHelper: i.NoHelper}
 		d.engine = &engine{card: card, display: d, painter: paint.New(card, d.cacheBytes), users: 1}
 		card.remember(d.engine)
 	}
 	return nil
 }
 
-func (d *display) Card() string { return d.name }
+func (d *display) Card() render.Card { return d.about }
 
 func (d *display) Close() {
 	if d.opening != nil {

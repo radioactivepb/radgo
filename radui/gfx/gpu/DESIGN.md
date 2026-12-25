@@ -13,7 +13,9 @@ package documentation (README.md).
 | `internal/vulkan` | `device.Device` with Vulkan 1.3. |
 | `internal/d3d11` | `device.Device` with Direct3D 11, and the swap chain of a window. |
 | `internal/metal` | `device.Device` with Metal, for Apple silicon. |
-| `internal/chelper` | Calls C functions without cgo, in a helper process. |
+| `internal/remote` | `device.Device` whose driver runs in a helper process, on Windows and macOS: both sides of it. |
+| `internal/helper` | Turns the app's program into that helper. |
+| `internal/chelper` | Calls C functions without cgo, in the helper process on Linux. |
 | `internal/present` | Hands pictures to the Wayland compositor (`zwp_linux_dmabuf_v1`, `wp_linux_drm_syncobj_v1`). |
 | `internal/stale` | What each of a window's pictures lacks. |
 | `internal/wintest`, `internal/showtest` | Programs that test real windows and a compositor on a machine with a card. |
@@ -39,19 +41,58 @@ a system call.
   CPU renderer and tries the card again later, a few times.
 - What the driver allocates stays in the helper.
 
+## The helper on Windows and macOS
+
+There Go can call the system's libraries without cgo, but a driver that
+crashes would still take the app along, and one that hangs would hold the UI
+thread for as long as it likes: after a reset that can be a minute. So the
+app starts its own program again (`internal/helper`), and `internal/remote`
+stands for the card in the app. It is a `device.Device` like the others:
+nothing above it knows of the helper.
+
+- **`internal/helper` serves in its `init`**, before `main`. It imports
+  little, but Go may set up other packages first (see README.md). The
+  environment variable `RADGO_GPU_HELPER` makes the process a helper; it
+  carries the numbers of two pipes' ends and is not passed on.
+- **The first messages compare the versions of both sides**, since the
+  program's file may have been replaced since the app started. Different ones
+  don't work together: the driver runs inside the app then, as it does
+  whenever no helper can be started. `RendererInfo.NoHelper` has the reason.
+- **What a frame draws goes through shared memory, orders go through the
+  pipes.** The app makes the memory, so it never waits for the helper to get
+  more. The helper has the card read it directly if the driver can
+  (`device.Importer`), or copies it.
+- **The app doesn't wait for a frame.** `Submit` sends it off, and two
+  answers come later: that the driver has taken it, and that it is drawn. An
+  error in between counts as the loss of the card. The app does wait where it
+  needs an answer: for a new texture or chain, pixels it reads, and up to
+  100 ms for the first picture of a new size.
+- **A hung driver is found by its silence.** The helper owes an answer to
+  everything it gets. If it owes one and says nothing for four seconds (30
+  with a software driver), the app ends it. The time is counted in short
+  steps, so that a computer that slept doesn't look like a hung driver.
+- **Any end of the helper is a loss of the card**: the window goes on with
+  the CPU renderer and tries again later, as on Linux. A window at rest is
+  woken for that, since on Windows its picture may have gone with the helper.
+- `RADUI_GPU_HELPER=off` opens the driver inside the app, to compare.
+  `RADUI_GPU_REMOTE=1` makes the tests of `gpu` and `internal/paint` draw
+  through a helper, also on Linux, where apps never do.
+
 ## Windows
 
-Direct3D is part of the system and Go can call the system's libraries
-without cgo, so there is no helper: `internal/d3d11` calls the methods of
-the COM objects inside the app.
+`internal/d3d11` calls the methods of Direct3D's COM objects in the helper
+process. The swap chain is made there too, on the app's window: Windows allows
+that for another process's window.
 
 - **The swap chain is of the old kind** (bitblt model), for one reason: the
   CPU renderer has to be able to take over between two frames, and Windows
   never lets GDI draw again on a window that has had a chain of the newer
   kind (flip model). The price is one copy a frame on the card. `Present`
   doesn't wait for the screen; `radui/window/frameclock.go` times frames.
-- **All calls of a chain are made on the UI thread**, since DXGI sends the
-  window messages.
+- **The helper leaves the app's messages alone.** DXGI can't hook the window
+  procedure of another process, so what it does about Alt+Enter otherwise
+  doesn't happen. Inside the app all calls of a chain are made on the UI
+  thread, since DXGI sends the window messages.
 - **Frames in flight** (`frame.go`, `ticket.go`): a frame's memory is used
   again once the card has drawn it, which an event for each frame says. A
   window is at most two frames ahead of the card. A card that doesn't

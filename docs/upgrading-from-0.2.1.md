@@ -100,6 +100,8 @@ No Stable API was removed. The [0.6.0 release notes](../release/v0.6.0-notes.md#
 
 ## 0.7
 
+From 0.6.2 or older, also read "Upgrading" in the [0.6.3 release notes](../release/v0.6.3-notes.md#upgrading).
+
 What breaks:
 
 - **text/vt/keys** (Experimental, #546): a key is a `keys.Code` in place of a `uint32`, in `IsModifier`, `USRune`, `KeyForRune`, `KeyForRuneShifted` and `Input.Key`. `KeyEsc` is `KeyEscape`, and `KeyLeftMeta` and `KeyRightMeta` are `KeyLeftSuper` and `KeyRightSuper`.
@@ -198,10 +200,10 @@ What compiles and behaves differently:
 - **text/vt**: `Screen.SetCellPixels` scales the images on the screen with the cells. A front end that scaled them itself has to stop.
 - **cad, media/mp4**: after about 8 MiB of long texts in one drawing, the rest show as grey bars. A small mp4 file whose tables name the same data again and again is refused with `ErrTooLarge`.
 - **radui/widget**: a character typed into a text field runs no menu or action shortcut that is only a character, such as "N". Menus and popovers close when the widget they belong to is removed or hidden. A modal dialog closes an open popover, except the one it was opened from. Enter in a `SpinBox` also clicks the dialog's default button. A password field with `TextField.Suggest` set no longer calls it. A `Slider` reaches `Max` also when that is not a multiple of `Step`. Whole-word search counts letters outside ASCII.
-- **radui/widget/lspedit**: a language server's rename, quick fix or edit that names a file in a `.git`, `.hg` or `.svn` folder is refused as a whole.
+- **radui/widget/lspedit**: a language server's rename, quick fix or edit that names a file in a `.git`, `.hg` or `.svn` folder is refused as a whole. The whole path counts, so a project which itself lies below such a folder (a worktree under `.git`) takes no rename or quick fix at all.
 - **radui/window, experimental names**: `App.NewCursor`, `App.ReleaseCursor`, `Window.LockPointer`, `Window.UnlockPointer`, `Window.PointerLocked`, `PointerLockEvent` and `RelativeMotionEvent` are marked Experimental now. There is nothing to write instead: they work as before, but may change before 1.0.
 - **Screen reader tests:** headings of level 4 to 6 in `RichEditor` are read with their level, its checklist items have check boxes, and the check box of a task in a `DocView` is named after the task.
-- **radui/window**: a hidden window stays hidden when it is minimized (Windows, macOS), maximized or made fullscreen (Windows), as on Linux. Call `Show` to show it.
+- **radui/window**: on Windows and macOS too, a hidden window stays hidden when it is minimized, maximized or made fullscreen. Call `Show` to show it.
 - **doc/pdf**: a fax image whose `Rows` is less than its `Height` is read to `Height` rows, unless `EndOfBlock` is false. A memory budget worked out from `Rows` is too low now.
 - **storage/kv/table**: times are stored to the nanosecond with their offset, and a record with a year outside 0 to 9999 is refused.
 - **text/fuzzy**: scores follow fzf 0.76.0, so hits can come in a slightly different order.

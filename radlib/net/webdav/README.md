@@ -319,6 +319,9 @@ var (
     // ErrTruncated: the server marked a query or multiget of caldav or
     // carddav as cut short (507 for the collection), so what came with the
     // error is not everything.
+    //
+    // Experimental: only net/webdav/caldav and carddav return it, and they are
+    // Experimental.
     ErrTruncated = errors.New("webdav: server returned only part of the result")
     // ErrBadResponse: the server's answer could not be read: malformed
     // XML, a missing or foreign href, a wrong Content-Range.
@@ -349,6 +352,8 @@ DiscoverService finds the CalDAV or CardDAV server for input (RFC 6764) and retu
 For an email address or domain it looks up the \_caldavs.\_tcp (or \_carddavs.\_tcp) SRV record and its TXT "path=" record, then tries https://\<domain\>/.well\-known/caldav. Each candidate is checked with a PROPFIND for DAV:current\-user\-principal; the first that answers with 207 wins, and its URL after redirects becomes the endpoint. opt configures the probing Client and the returned one.
 
 Only TLS is used: the plain \_caldav.\_tcp record is not. An SRV target whose registrable domain differs from the input's is skipped, because DNS answers are not authenticated and the credentials would go there (RFC 6764 section 8); pass the server's URL directly for a provider that hosts a custom domain. A well\-known redirect to another site is refused for the same reason. With Options.LimitAuthToEndpoint any redirect out of the start URL's path is refused, which most well\-known URLs need: pass the server's URL instead of an address or domain. Every start URL tried, the SRV target included, gets the credentials.
+
+Experimental: its DNS lookups have been tried only with a fake resolver, and how it treats a server on another domain may change.
 
 <a name="New"></a>
 ### func New
@@ -499,6 +504,8 @@ func (c *Client) Get(ctx context.Context, p string) (io.ReadCloser, *Resource, e
 
 Get starts downloading p. The Resource holds what the response headers say: Path, ETag, Size (\-1 when unknown), Modified and ContentType. The caller closes the body; ctx bounds the whole download. The resource is asked for as stored (Accept\-Encoding: identity): a compressed answer has another ETag (Apache appends "\-gzip") that If\-Match would refuse.
 
+Experimental: it may take options, such as for a conditional GET.
+
 <a name="Client.GetRange"></a>
 ### func (\*Client) GetRange
 
@@ -507,6 +514,8 @@ func (c *Client) GetRange(ctx context.Context, p string, off, n int64, etag stri
 ```
 
 GetRange reads n bytes of p from byte offset off (n \<= 0: to the end) with a Range request. A non\-empty etag, as Resource.ETag has it, makes a resource that changed fail with ErrPreconditionFailed: it is sent as If\-Match and compared with the ETag of the answer, because some servers (Radicale, Xandikos) ignore If\-Match on GET. A weak ETag, as Apache gives for a file just written, cannot be sent and is only compared. It returns ErrNoRange when the server sends the whole resource instead, and a \*StatusError with status 416 when off is at or past the end. The caller closes the body.
+
+Experimental: its arguments may move into options, and n == 0 may come to mean no bytes.
 
 <a name="Client.List"></a>
 ### func (\*Client) List
@@ -754,6 +763,9 @@ type Conditions struct {
     IfMatch string
     // IfNoneMatch makes the write happen only if nothing exists at the
     // path yet (If-None-Match: *), so a create never overwrites.
+    //
+    // Experimental: it may be renamed MustNotExist, as a conditional GET
+    // wants IfNoneMatch to be an ETag.
     IfNoneMatch bool
     // LockToken is a token from Lock, sent in an If header so a locked
     // resource can be written.
@@ -928,6 +940,8 @@ type MkcolOptions struct {
     Props []Prop
     // Calendar sends MKCALENDAR (RFC 4791 section 5.3.1) instead of MKCOL,
     // with Props in its body; leave DAV:resourcetype out.
+    //
+    // Experimental: it is there for net/webdav/caldav, which is Experimental.
     Calendar bool
     // Cond are preconditions, such as the token of a locked parent
     // collection with its LockPath.

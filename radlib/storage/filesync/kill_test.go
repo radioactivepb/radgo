@@ -302,7 +302,7 @@ func (w *killWorld) act(side Side) {
 		if p := w.pick(side, true); p != "" {
 			q := w.newPath(side)
 			// It does not replace a folder with something in it, or a file.
-			w.logf("%v: rename folder %q to %q: %v", side, p, q, os.Rename(w.at(side, p), w.at(side, q)))
+			w.logf("%v: rename folder %q to %q: %v", side, p, q, renameFolder(w.at(side, p), w.at(side, q)))
 		}
 	case k == 17:
 		if p := w.pick(side, true); p != "" && w.r.Intn(3) == 0 {

@@ -43,7 +43,9 @@ A Client is safe for concurrent use.
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Tried against Radicale 3.1.8 and 3.9.4, Xandikos 0.4.11, Cyrus IMAP 3.8.2 and SabreDAV 1.8.12 (which has no sync\-collection, and fails a whole multiget with 404 when one of its paths is missing). Xandikos 0.2.10, as Ubuntu 24.04 ships it, is not good enough: it drops a new calendar's description, color and component set and answers 500 to some queries and to a bad sync token. Not tried against Nextcloud, Baikal, current SabreDAV (4.x), iCloud, Fastmail or Google; sync against any SabreDAV server is untested.
+Experimental: its objects are encoding/ics types, and that package is not Stable yet.
+
+Tried against Radicale 3.1.8 and 3.9.4, Xandikos 0.4.11, Cyrus IMAP 3.8.2 and SabreDAV 1.8.12 (which has no sync\-collection, and fails a whole multiget with 404 when one of its paths is missing). Xandikos 0.2.10, as Ubuntu 24.04 ships it, is not good enough: it drops a new calendar's description, color and component set and answers 500 to some queries and to a bad sync token. Not tried against Nextcloud, Baikal, current SabreDAV (4.x), iCloud, Fastmail or Google; sync against any SabreDAV server is untested.
 
 <details><summary>Example</summary>
 <p>

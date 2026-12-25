@@ -352,7 +352,7 @@ type BlendMode = gfx.BlendMode
 <a name="Canvas"></a>
 ## type Canvas
 
-Canvas is the drawing interface apps program against. \*Surface is the CPU implementation; a GPU renderer can implement the same interface later without apps changing.
+Canvas is the drawing interface apps program against. \*Surface is the CPU implementation, radui's gfx/gpu draws on the graphics card and gfx/pdfcanvas into a PDF page. The methods of Surface say in detail what each call draws.
 
 It is an alias of [gfx.Canvas](<#Canvas>).
 
@@ -585,7 +585,7 @@ It calls [gfx.Sepia](<#Sepia>).
 
 FilterStep is one step of a Filter that does something, as Filter.Steps tells it: a colour matrix, a blur, or a drop shadow.
 
-Experimental: new in 0.5.
+Experimental: made for gfx/gpu, and may change with it.
 
 It is an alias of [gfx.FilterStep](<#FilterStep>).
 
@@ -598,7 +598,7 @@ type FilterStep = gfx.FilterStep
 
 GradientTable holds the premultiplied colours that a gradient is painted with: a pixel at t, from 0 to 1, gets entry int(t\*1023 \+ 0.5). It is for canvases that paint elsewhere, such as on a GPU, and are to look the same as a Surface.
 
-Experimental: new in 0.5.
+Experimental: made for gfx/gpu, and may change with it.
 
 It is an alias of [gfx.GradientTable](<#GradientTable>).
 
@@ -615,7 +615,7 @@ func NewGradientTable(stops []Stop, opt *GradientTableOptions) *GradientTable
 
 NewGradientTable returns the colours of a gradient with these stops. A nil opt stands for a gradient that sets neither field. It returns nil when there are no stops, as such a gradient paints nothing.
 
-Experimental: new in 0.5.
+Experimental: made for gfx/gpu, and may change with it.
 
 It calls [gfx.NewGradientTable](<#NewGradientTable>).
 
@@ -624,7 +624,7 @@ It calls [gfx.NewGradientTable](<#NewGradientTable>).
 
 GradientTableOptions are the fields of a gradient, such as a [LinearGradient](<#LinearGradient>), that a GradientTable depends on besides the stops.
 
-Experimental: new in 0.5.
+Experimental: made for gfx/gpu, and may change with it.
 
 It is an alias of [gfx.GradientTableOptions](<#GradientTableOptions>).
 

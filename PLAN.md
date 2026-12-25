@@ -70,6 +70,6 @@ Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570).
 - **Needs Josh:** radui #20 (HiDPI keys on real KDE at 125%/150%, Windows and macOS).
 - **Coordination issues:** radlib #128 and radui #40 (RadTerm team PRs).
 - **Browser readiness (niton).** Josh's direction of 2026-12-08: own JS engine, Stage 1 web engine (HTML, DOM, CSS, block and inline layout, forms, images), macOS and Linux first, GPU rendering. Huge browser features stay paused (Josh, 2026-12-09). Decisions, build order and gap tables: archive, radlib section "Browser readiness", and "JS engine performance goal".
-- **Toolkit roadmap candidates** not built yet (net/imap, net/mqtt, net/ntp, math/spatial, math/decimal, math/stats, sys/sandbox, sys/usb and sys/hid, among others): archive, radlib section "Toolkit roadmap". Several have since become 0.3 issues (charts, terminal view, WebDAV, geometry).
+- **Toolkit roadmap candidates** not built yet (net/imap, net/mqtt, net/ntp, math/spatial, math/decimal, math/stats, sys/usb and sys/hid, among others): archive, radlib section "Toolkit roadmap". Several have since become 0.3 issues (charts, terminal view, WebDAV, geometry).
 - **app/build, not built on purpose or later if wanted:** watch mode, a CI workflow generator, zipping a .app for release upload: archive, radlib section "app/build".
 - **radui later:** sign placement by locale for right-to-left layouts (the old plan says it is open on radui #27, which is closed now; refile if still wanted), other platforms if wanted: archive, radui section "Later".

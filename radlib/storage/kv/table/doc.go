@@ -97,8 +97,9 @@
 //
 // # Status
 //
-// Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages").
+// Experimental: no app uses it yet; what New does with indexes it does not
+// know, and the form of migrations, may change. The file layout may change
+// too, but later versions read what this one writes.
 //
 // Checked with random operations against a Go map, and with a writer process
 // that is killed again and again, also while it builds indexes and migrates

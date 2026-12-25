@@ -44,8 +44,10 @@
 //
 // # Status
 //
-// Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages"). Tried against Radicale 3.1.8 and 3.9.4,
+// Experimental: how to ask for a vCard version, and the options of Sync,
+// are not settled.
+//
+// Tried against Radicale 3.1.8 and 3.9.4,
 // Xandikos 0.4.11, Cyrus IMAP 3.8.2 and SabreDAV 1.8.12 (which has no
 // sync-collection, and fails a whole multiget with 404 when one of its
 // paths is missing). Xandikos 0.2.10, as Ubuntu 24.04 ships it, is not
@@ -484,6 +486,8 @@ type SyncResult struct {
 // return, or returns with another error status or without card data, is
 // in Changed with Err wrapping ErrNoData. See the package doc for the
 // other errors to expect.
+//
+// Experimental: it may take options, such as to read only hrefs and ETags.
 func (c *Client) Sync(ctx context.Context, book, token string) (*SyncResult, error) {
 	changed, removed, tok, err := davsync.Collect(ctx, c.dav, book, token)
 	if err != nil {

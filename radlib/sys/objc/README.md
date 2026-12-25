@@ -40,7 +40,7 @@ AddArgs panics on an argument of an unsupported type (the supported ones are ID,
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+Experimental: it is built on sys/ffi, which is Experimental, and its AddArgs takes that package's Frame.
 
 The live smoke tests in objc\_darwin\_test.go run on GitHub's Macs, arm64 and amd64. The package is empty on other systems.
 
@@ -78,6 +78,506 @@ func main() {
 
 ## Index
 
+- [func AddArgs(f \*ffi.Frame, args ...any)](<#AddArgs>)
+- [func CallFunc(name string, args ...any) (uintptr, error)](<#CallFunc>)
+- [func Framework(name string) error](<#Framework>)
+- [func Func(name string) uintptr](<#Func>)
+- [func Load() error](<#Load>)
+- [func PoolPop(p uintptr)](<#PoolPop>)
+- [func PoolPush() uintptr](<#PoolPush>)
+- [type Collector](<#Collector>)
+  - [func NewCollector() \*Collector](<#NewCollector>)
+  - [func (c \*Collector) Drain() []ID](<#Collector.Drain>)
+  - [func (c \*Collector) Free()](<#Collector.Free>)
+  - [func (c \*Collector) ID() ID](<#Collector.ID>)
+  - [func (c \*Collector) Sel() SEL](<#Collector.Sel>)
+- [type ID](<#ID>)
+  - [func Class(name string) ID](<#Class>)
+  - [func Data(b []byte) ID](<#Data>)
+  - [func FileURL(path string) ID](<#FileURL>)
+  - [func Global(name string) ID](<#Global>)
+  - [func New(cls string) ID](<#New>)
+  - [func NoopBlock() ID](<#NoopBlock>)
+  - [func String(s string) ID](<#String>)
+  - [func URL(s string) ID](<#URL>)
+  - [func (id ID) Bytes() []byte](<#ID.Bytes>)
+  - [func (id ID) Count() int](<#ID.Count>)
+  - [func (id ID) Format(s fmt.State, verb rune)](<#ID.Format>)
+  - [func (id ID) GoString() string](<#ID.GoString>)
+  - [func (id ID) Index(i int) ID](<#ID.Index>)
+  - [func (id ID) Items() []ID](<#ID.Items>)
+  - [func (id ID) Release()](<#ID.Release>)
+  - [func (id ID) RespondsTo(sel string) bool](<#ID.RespondsTo>)
+  - [func (id ID) Retain() ID](<#ID.Retain>)
+  - [func (id ID) Send(sel string, args ...any) ID](<#ID.Send>)
+  - [func (id ID) SendBool(sel string, args ...any) bool](<#ID.SendBool>)
+  - [func (id ID) SendFloat(sel string, args ...any) float64](<#ID.SendFloat>)
+  - [func (id ID) SendPoint(sel string, args ...any) Point](<#ID.SendPoint>)
+  - [func (id ID) SendRect(sel string, args ...any) Rect](<#ID.SendRect>)
+  - [func (id ID) SendSize(sel string, args ...any) Size](<#ID.SendSize>)
+  - [func (id ID) SendUint(sel string, args ...any) uint64](<#ID.SendUint>)
+- [type Point](<#Point>)
+- [type Rect](<#Rect>)
+- [type SEL](<#SEL>)
+  - [func Sel(name string) SEL](<#Sel>)
+- [type Size](<#Size>)
 
+
+<a name="AddArgs"></a>
+## func AddArgs
+
+```go
+func AddArgs(f *ffi.Frame, args ...any)
+```
+
+AddArgs appends message or function arguments to f following the C calling convention for each type. Supported: ID, SEL, uintptr, int, int32, uint32, int64, uint64, bool, float64, unsafe.Pointer, Point, Size, Rect.
+
+<a name="CallFunc"></a>
+## func CallFunc
+
+```go
+func CallFunc(name string, args ...any) (uintptr, error)
+```
+
+CallFunc calls the C function name with the given arguments (see AddArgs) and returns its integer result. It returns an error if no loaded image has the symbol.
+
+<a name="Framework"></a>
+## func Framework
+
+```go
+func Framework(name string) error
+```
+
+Framework opens /System/Library/Frameworks/\<name\>.framework (AppKit, UserNotifications, IOKit, ...) so its classes and symbols can be used.
+
+<details><summary>Example</summary>
+<p>
+
+Load another framework before using its classes.
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radgo/radlib/sys/objc"
+)
+
+func main() {
+	if err := objc.Load(); err != nil {
+		log.Print(err)
+		return
+	}
+	if err := objc.Framework("AppKit"); err != nil {
+		log.Print(err)
+		return
+	}
+	pool := objc.PoolPush()
+	defer objc.PoolPop(pool)
+	name := objc.Class("NSProcessInfo").Send("processInfo").Send("hostName")
+	fmt.Println(name.GoString())
+}
+```
+
+</p>
+</details>
+
+<a name="Func"></a>
+## func Func
+
+```go
+func Func(name string) uintptr
+```
+
+Func returns the address of an exported C symbol (a function or a global's storage) in any loaded image, or 0.
+
+<a name="Load"></a>
+## func Load
+
+```go
+func Load() error
+```
+
+Load opens libobjc, CoreFoundation and Foundation. Every other function needs it to have succeeded; it is cheap to call again.
+
+<a name="PoolPop"></a>
+## func PoolPop
+
+```go
+func PoolPop(p uintptr)
+```
+
+PoolPop drains the pool started by PoolPush and undoes its thread lock.
+
+<a name="PoolPush"></a>
+## func PoolPush
+
+```go
+func PoolPush() uintptr
+```
+
+PoolPush starts an autorelease pool; pass its result to PoolPop on the same goroutine. An autorelease pool belongs to the thread that pushed it, so PoolPush locks the goroutine to its OS thread (see runtime.LockOSThread; locks nest) until the matching PoolPop. Without that, a goroutine moved to another thread in between would pop a pool that is not that thread's, which the Objective\-C runtime treats as corruption, and its autoreleased objects could be released by another goroutine's pool on the first thread while still in use.
+
+<a name="Collector"></a>
+## type Collector
+
+Collector is an NSMutableArray used as a callback\-free receiver: set it as the target of an action, or the observer of a notification, with the selector "addObject:", and the sender or the NSNotification lands in the array for Drain to collect. An NSMutableArray is not safe for concurrent use: call Drain on the thread the messages arrive on, which for AppKit is the main thread.
+
+```go
+type Collector struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewCollector"></a>
+### func NewCollector
+
+```go
+func NewCollector() *Collector
+```
+
+NewCollector makes a Collector. It holds a retained array; call Free when done.
+
+<a name="Collector.Drain"></a>
+### func (\*Collector) Drain
+
+```go
+func (c *Collector) Drain() []ID
+```
+
+Drain returns what was collected since the last call, each retained (Release them), and empties the array.
+
+<a name="Collector.Free"></a>
+### func (\*Collector) Free
+
+```go
+func (c *Collector) Free()
+```
+
+Free releases the array.
+
+<a name="Collector.ID"></a>
+### func (\*Collector) ID
+
+```go
+func (c *Collector) ID() ID
+```
+
+ID returns the array, to pass as a target or observer.
+
+<a name="Collector.Sel"></a>
+### func (\*Collector) Sel
+
+```go
+func (c *Collector) Sel() SEL
+```
+
+Sel is the selector to pair with the Collector: addObject:.
+
+<a name="ID"></a>
+## type ID
+
+ID is an Objective\-C object pointer. The zero ID is nil.
+
+```go
+type ID uintptr
+```
+
+<a name="Class"></a>
+### func Class
+
+```go
+func Class(name string) ID
+```
+
+Class returns the class with the given name, or 0.
+
+<a name="Data"></a>
+### func Data
+
+```go
+func Data(b []byte) ID
+```
+
+Data returns an autoreleased NSData holding a copy of b.
+
+<a name="FileURL"></a>
+### func FileURL
+
+```go
+func FileURL(path string) ID
+```
+
+FileURL returns an autoreleased file NSURL for a path.
+
+<a name="Global"></a>
+### func Global
+
+```go
+func Global(name string) ID
+```
+
+Global returns the value of an exported pointer\-sized C global, such as an NSString constant, from a loaded framework.
+
+<a name="New"></a>
+### func New
+
+```go
+func New(cls string) ID
+```
+
+New returns [[cls alloc] init], owned by the caller (Release it).
+
+<a name="NoopBlock"></a>
+### func NoopBlock
+
+```go
+func NoopBlock() ID
+```
+
+NoopBlock returns a global block that does nothing when called, for APIs that require a completion handler. Its invoke function is libSystem's getpid, which ignores whatever arguments it gets. It must only stand in for blocks whose return value is unused.
+
+<a name="String"></a>
+### func String
+
+```go
+func String(s string) ID
+```
+
+String returns an autoreleased NSString with the text of s. Each run of bytes in s that are not valid UTF\-8 becomes one U\+FFFD, as with strings.ToValidUTF8: NSString would otherwise refuse the whole string and return nil, which many AppKit methods reject with an exception that ends the process.
+
+<a name="URL"></a>
+### func URL
+
+```go
+func URL(s string) ID
+```
+
+URL returns an autoreleased NSURL for a URL string, or 0 if it is not a valid URL.
+
+<details><summary>Example</summary>
+<p>
+
+Build a URL and ask for its parts.
+
+```go
+package main
+
+import (
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radgo/radlib/sys/objc"
+)
+
+func main() {
+	if err := objc.Load(); err != nil {
+		log.Print(err)
+		return
+	}
+	pool := objc.PoolPush()
+	defer objc.PoolPop(pool)
+
+	u := objc.URL("https://example.com/a/b")
+	fmt.Println(u.Send("host").GoString(), u.Send("path").GoString())
+}
+```
+
+</p>
+</details>
+
+<a name="ID.Bytes"></a>
+### func (ID) Bytes
+
+```go
+func (id ID) Bytes() []byte
+```
+
+Bytes copies the contents of an NSData.
+
+<a name="ID.Count"></a>
+### func (ID) Count
+
+```go
+func (id ID) Count() int
+```
+
+Count is [id count], for NSArray, NSSet and NSDictionary.
+
+<a name="ID.Format"></a>
+### func (ID) Format
+
+```go
+func (id ID) Format(s fmt.State, verb rune)
+```
+
+Format prints the address, as for a uintptr, whatever the verb. Without it package fmt would call GoString for %\#v, and so end the process for every object that is not an NSString.
+
+<a name="ID.GoString"></a>
+### func (ID) GoString
+
+```go
+func (id ID) GoString() string
+```
+
+GoString converts an NSString to a Go string. It must only be called on an NSString: any other object ends the process.
+
+<a name="ID.Index"></a>
+### func (ID) Index
+
+```go
+func (id ID) Index(i int) ID
+```
+
+Index is [id objectAtIndex:i].
+
+<a name="ID.Items"></a>
+### func (ID) Items
+
+```go
+func (id ID) Items() []ID
+```
+
+Items returns the elements of an NSArray.
+
+<a name="ID.Release"></a>
+### func (ID) Release
+
+```go
+func (id ID) Release()
+```
+
+Release sends release.
+
+<a name="ID.RespondsTo"></a>
+### func (ID) RespondsTo
+
+```go
+func (id ID) RespondsTo(sel string) bool
+```
+
+RespondsTo reports whether the object answers sel. A name with a NUL byte names no selector, so the answer is false (Sel would panic).
+
+<a name="ID.Retain"></a>
+### func (ID) Retain
+
+```go
+func (id ID) Retain() ID
+```
+
+Retain sends retain.
+
+<a name="ID.Send"></a>
+### func (ID) Send
+
+```go
+func (id ID) Send(sel string, args ...any) ID
+```
+
+Send sends a message and returns an object (or any integer\-sized) result. Sending to nil returns 0, as in Objective\-C.
+
+<a name="ID.SendBool"></a>
+### func (ID) SendBool
+
+```go
+func (id ID) SendBool(sel string, args ...any) bool
+```
+
+SendBool is Send for a BOOL result.
+
+<a name="ID.SendFloat"></a>
+### func (ID) SendFloat
+
+```go
+func (id ID) SendFloat(sel string, args ...any) float64
+```
+
+SendFloat is Send for a double (CGFloat) result.
+
+<a name="ID.SendPoint"></a>
+### func (ID) SendPoint
+
+```go
+func (id ID) SendPoint(sel string, args ...any) Point
+```
+
+SendPoint is Send for an NSPoint result.
+
+<a name="ID.SendRect"></a>
+### func (ID) SendRect
+
+```go
+func (id ID) SendRect(sel string, args ...any) Rect
+```
+
+SendRect is Send for an NSRect result: four floating\-point registers on arm64, and objc\_msgSend\_stret with a hidden result pointer on amd64.
+
+<a name="ID.SendSize"></a>
+### func (ID) SendSize
+
+```go
+func (id ID) SendSize(sel string, args ...any) Size
+```
+
+SendSize is Send for an NSSize result.
+
+<a name="ID.SendUint"></a>
+### func (ID) SendUint
+
+```go
+func (id ID) SendUint(sel string, args ...any) uint64
+```
+
+SendUint is Send for an integer result.
+
+<a name="Point"></a>
+## type Point
+
+Point, Size and Rect are NSPoint, NSSize and NSRect (CGFloat is a double on every 64\-bit Mac).
+
+```go
+type Point struct{ X, Y float64 }
+```
+
+<a name="Rect"></a>
+## type Rect
+
+Point, Size and Rect are NSPoint, NSSize and NSRect (CGFloat is a double on every 64\-bit Mac).
+
+```go
+type Rect struct {
+    Origin Point
+    Size   Size
+}
+```
+
+<a name="SEL"></a>
+## type SEL
+
+SEL is a registered selector.
+
+```go
+type SEL uintptr
+```
+
+<a name="Sel"></a>
+### func Sel
+
+```go
+func Sel(name string) SEL
+```
+
+Sel returns the selector with the given name. It panics if name contains a NUL byte, which would otherwise name a different selector.
+
+<a name="Size"></a>
+## type Size
+
+Point, Size and Rect are NSPoint, NSSize and NSRect (CGFloat is a double on every 64\-bit Mac).
+
+```go
+type Size struct{ W, H float64 }
+```
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

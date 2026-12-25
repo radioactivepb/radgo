@@ -266,6 +266,9 @@ func Cwd(pid int) (string, error) {
 // A PID recycled by a new process while WaitExit polls is told apart by
 // its start time. To wait for a child the caller started, prefer
 // exec.Cmd.Wait or Group.Wait, which also collect its exit status.
+//
+// Experimental: it may take a Process, as End does, instead of a PID that
+// may be reused.
 func WaitExit(ctx context.Context, pid int) error {
 	if pid <= 0 {
 		return nil
@@ -310,6 +313,9 @@ func WaitExit(ctx context.Context, pid int) error {
 // before it signals, so a PID recycled during the call is left alone. Ending another user's processes
 // needs the rights to; those it may not signal are reported as an error
 // matching fs.ErrPermission once the rest have ended.
+//
+// Experimental: it may take a Process, as End does, instead of a PID that
+// may be reused.
 func EndTree(ctx context.Context, pid int, grace time.Duration) error {
 	if pid <= 0 {
 		return nil

@@ -314,6 +314,9 @@ func (c *Config) ClientCredentials(ctx context.Context, opts ...AuthCodeOption) 
 
 // PasswordCredentials uses the resource owner password grant. It is
 // deprecated by OAuth 2.1 and only here for legacy servers.
+//
+// Experimental: it may be removed, as RFC 9700 section 2.4 says that this
+// grant must not be used.
 func (c *Config) PasswordCredentials(ctx context.Context, username, password string, opts ...AuthCodeOption) (*Token, error) {
 	v := url.Values{"grant_type": {"password"}, "username": {username}, "password": {password}}
 	if len(c.Scopes) > 0 {
@@ -586,6 +589,9 @@ type RefreshingSource struct {
 	// used. It is called one token at a time, on the refresh's own
 	// goroutine, before any caller gets the token; it must not call back
 	// into the source.
+	//
+	// Experimental: it may take a context and return an error, so that a
+	// failed save of the token can be reported.
 	OnRefresh func(*Token)
 
 	cache tokenCache
@@ -896,6 +902,9 @@ var ErrStateMismatch = errors.New("oauth2: state mismatch in redirect")
 // empty, reports an error response as *Error, and, when issuer is not empty, checks the RFC 9207
 // "iss" parameter against it (a mix-up attack defence). A redirect
 // without "iss" is accepted, since many servers send none.
+//
+// Experimental: its arguments may move into an options struct, so that a
+// missing "iss" can be refused (RFC 9207 section 2.4).
 func ParseRedirect(u *url.URL, state, issuer string) (string, error) {
 	q := u.Query()
 	if state == "" {

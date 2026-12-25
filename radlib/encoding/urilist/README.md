@@ -145,6 +145,8 @@ FilePath returns the local path a file URI names, unescaped. The scheme is match
 
 Security: on Windows, opening or even stat\-ing a UNC path makes the system connect to that host and offer the user's NTLM credentials. The host comes from whoever supplied the URI, and a drag source is not trusted, so callers handling untrusted URIs should refuse paths that start with \\\\ or use ParseClipboard, which skips non\-local hosts, or FilePathWith with LocalOnly.
 
+Experimental: remote hosts may come to be refused unless allowed, as their UNC paths on Windows send the user's credentials.
+
 <a name="FilePathWith"></a>
 ## func FilePathWith
 
@@ -153,6 +155,8 @@ func FilePathWith(uri string, opt *PathOptions) (string, error)
 ```
 
 FilePathWith is FilePath with options. Set LocalOnly for URIs from an untrusted source such as a drag, so the URI's host cannot name a server (see PathOptions.LocalOnly for what that does and does not cover). Errors are as for FilePath.
+
+Experimental: remote hosts may come to be refused unless allowed, as their UNC paths on Windows send the user's credentials.
 
 <details><summary>Example</summary>
 <p>
@@ -319,6 +323,8 @@ type Options struct {
 ## type PathOptions
 
 PathOptions configures FilePathWith. A nil \*PathOptions means all defaults, which is what FilePath does.
+
+Experimental: remote hosts may come to be refused unless allowed, as their UNC paths on Windows send the user's credentials.
 
 ```go
 type PathOptions struct {

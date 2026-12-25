@@ -28,7 +28,7 @@ if cerr := r.Close(); err == nil {
 }
 ```
 
-Transfers are binary (TYPE I); listings are sent as ASCII (TYPE A) and returned as lines. Data connections are passive by default (EPSV, then PASV when the server refuses EPSV), or active (EPRT, then PORT) with [Options.Active](<#Options>). Connections go through [Options.Dial](<#Options>), so a SOCKS dialer such as net/socks's Dialer.DialContext can carry both the control and the passive data connections.
+Transfers are binary (TYPE I); listings are sent as ASCII (TYPE A) and returned as lines. Data connections are passive by default (EPSV, then PASV when the server refuses EPSV), or active (EPRT, then PORT) with [Options.Active]. Connections go through [Options.Dial], so a SOCKS dialer such as net/socks's Dialer.DialContext can carry both the control and the passive data connections.
 
 A server reply that a command did not expect is returned as a \*[ReplyError](<#ReplyError>) with the reply code; network, TLS and context errors are returned wrapped.
 
@@ -38,7 +38,7 @@ Not supported: ASCII\-mode file transfers (line end conversion), MLSD machine li
 
 ### Security
 
-Without TLS, FTP sends the password and all data in clear text: use [ExplicitTLS](<#NoTLS>) or [ImplicitTLS](<#NoTLS>) for anything private. With TLS, data connections are protected too (PROT P), and a server that refuses that fails the login. Passive data connections go to the control connection's server, not to the address in the PASV reply (which a hostile server could point at another host), unless [Options.UsePASVAddress](<#Options>) is set. Paths and commands containing CR, LF or NUL are refused, so a caller's path cannot add a command. Server replies are bounded by [Options.MaxReplySize](<#Options>) and listings by [Options.MaxListSize](<#Options>); file downloads are not bounded (wrap the reader in an io.LimitReader).
+Without TLS, FTP sends the password and all data in clear text: use [ExplicitTLS](<#NoTLS>) or [ImplicitTLS](<#NoTLS>) for anything private. With TLS, data connections are protected too (PROT P), and a server that refuses that fails the login. Passive data connections go to the control connection's server, not to the address in the PASV reply (which a hostile server could point at another host), unless [Options.UsePASVAddress] is set. Paths and commands containing CR, LF or NUL are refused, so a caller's path cannot add a command. Server replies are bounded by [Options.MaxReplySize] and listings by [Options.MaxListSize]; file downloads are not bounded (wrap the reader in an io.LimitReader).
 
 A download can end early without an error: crypto/tls reports a TCP close at a record boundary like a TLS close\_notify, and many FTP servers send none, so an attacker on the path can cut a TLS data connection short, and the server may still answer 226 since it wrote everything. Plain FTP has the same weakness. Check the length with [Conn.Size](<#Conn.Size>) when it matters.
 
@@ -267,6 +267,8 @@ List returns the lines of a directory listing (LIST) of path, or of the current 
 
 A path that starts with "\-" is sent as "./\-...", so that the server does not read it as options of ls (see Options.ListHidden for the one that is useful). Many servers expand wildcards in path, and Pure\-FTPd also splits it at spaces: for a directory with such a name, ChangeDir to it and list "".
 
+Experimental: it may be renamed ListLines, which leaves List for a parsed listing.
+
 <a name="Conn.MakeDir"></a>
 ### func (\*Conn) MakeDir
 
@@ -293,6 +295,8 @@ func (c *Conn) NameList(ctx context.Context, path string) ([]string, error)
 ```
 
 NameList returns the names in a directory (NLST) of path, or of the current directory when path is empty, with the same rules as List. With a path, servers usually give each name with the path in front of it, as in "path/name"; Pure\-FTPd adds "path/." and "path/.." too. Some leave out directories or broken links.
+
+Experimental: it may be renamed or changed together with List.
 
 <a name="Conn.Quit"></a>
 ### func (\*Conn) Quit
@@ -438,6 +442,8 @@ type Options struct {
     // ListHidden makes List and NameList ask for hidden files too, with
     // the ls option -a, which vsftpd, ProFTPD and Pure-FTPd understand and
     // leave out otherwise. The listing may then have "." and ".." entries.
+    //
+    // Experimental: it may move into options of List.
     ListHidden bool
     // DisableEPSV makes passive mode use only PASV.
     DisableEPSV bool

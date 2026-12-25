@@ -153,6 +153,9 @@ import (
 )
 
 // Status is how prominently the item shows.
+//
+// Experimental: not seen on a real desktop, and Passive hides the icon
+// altogether on Windows and macOS.
 type Status string
 
 const (
@@ -214,11 +217,20 @@ type Options struct {
 	Template bool
 	// AttentionIcon and AttentionImage show while Status is
 	// NeedsAttention (Linux, Windows).
+	//
+	// Experimental: not seen on a real desktop, and there is no way to say
+	// whether the picture is a macOS template.
 	AttentionIcon  string
 	AttentionImage image.Image
-	Tooltip        string
-	Status         Status // empty is Active
-	Menu           []*MenuItem
+	// Tooltip is the text shown while the pointer rests on the icon.
+	Tooltip string
+	// Status is how prominently the item shows; see the Status type.
+	//
+	// Experimental: not seen on a real desktop, and Passive hides the icon
+	// altogether on Windows and macOS.
+	Status Status // empty is Active
+	// Menu holds the entries of the item's menu.
+	Menu []*MenuItem
 
 	// OnActivate runs on a primary click (Linux and Windows; on macOS
 	// only when the item has no menu). OnSecondaryActivate runs on a
@@ -226,7 +238,10 @@ type Options struct {
 	// the icon (Linux), with the delta as the panel sends it.
 	OnActivate          func()
 	OnSecondaryActivate func()
-	OnScroll            func(delta int, horizontal bool)
+	// Experimental: panels disagree on the unit and the direction of delta
+	// (Plasma sends 120 a notch, GNOME 1, with opposite signs), and no real one
+	// was tried.
+	OnScroll func(delta int, horizontal bool)
 
 	// OnMenu runs with true when the menu opens and with false once it
 	// has closed. The two take turns, starting with true. It must return

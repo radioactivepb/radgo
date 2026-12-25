@@ -136,6 +136,8 @@ ParseManifest returns the icons of a web app manifest (the "icons" member), with
 
 As browsers do, it accepts a byte order mark, reads member names case\-sensitively and ignores what has the wrong type (a number for sizes, an entry that is not an object) rather than the whole manifest. Only data that is not a JSON object is an error.
 
+Experimental: it returns only the icons; it may come to return a manifest with the name and colors too.
+
 <a name="Link"></a>
 ## type Link
 

@@ -19072,6 +19072,7 @@ type Slider struct {
     // until it is next set.
     Min, Max float64
     // Step rounds values to multiples of Step from Min; 0 is continuous.
+    // Max can be picked even when it is no such multiple.
     // Right, Up and Page Up move the value toward Max, also when Max is
     // below Min.
     Step float64

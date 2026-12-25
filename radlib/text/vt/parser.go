@@ -128,8 +128,8 @@ func newParser(h handler) *parser { return &parser{h: h} }
 // fastPath handles what most output is made of without a step for each
 // byte: runs of printable ASCII go to the handler in one call, and
 // characters, controls and CSI sequences that are whole in the data given
-// to write are read in one go. Tests turn it off to compare with the byte
-// at a time path.
+// to write are read in one go, and REP counts rows instead of printing each
+// (see rep.go). Tests turn it off to compare with a step at a time.
 var fastPath = true
 
 // write takes data apart and returns how much of it, which is less than all

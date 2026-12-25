@@ -273,6 +273,9 @@ func (r *Root) touchEvent(e window.TouchEvent, p gfx.Point) {
 			if w := r.panStart(t.target, p, d); w != nil {
 				t.panning, t.panner = true, w
 				r.claimTouch()
+			} else if w := panEnd(t.target, d); w != nil {
+				t.panning, t.panner = true, w // it pans if the finger turns back
+				r.claimTouch()
 			} else {
 				t.held = true // nothing scrolls: the finger stays a pointer drag
 			}
@@ -318,8 +321,8 @@ func (r *Root) touchEvent(e window.TouchEvent, p gfx.Point) {
 }
 
 // claimTouch takes the primary finger away from the pointer: the press
-// it started is cancelled, and its emulated pointer events are dropped
-// from now on.
+// it started is cancelled, as is a drag it started (BeginDrag), and its
+// emulated pointer events are dropped from now on.
 func (r *Root) claimTouch() {
 	t := &r.touch
 	if t.claimed {
@@ -336,6 +339,17 @@ func (r *Root) claimTouch() {
 		c.WidgetBase().pressed = false
 		c.WidgetBase().Invalidate()
 	}
+	r.cancelDrag() // its release would be dropped with the rest
+}
+
+// slop is how far the pointer moves with the button held before a press
+// becomes a drag. A finger gets as far as it does before it pans, so that
+// a swipe starts no drag.
+func (r *Root) slop() float64 {
+	if r != nil && r.touch.emu {
+		return touchSlop
+	}
+	return dragSlop
 }
 
 // touchPanner is implemented by the widgets a finger pans: those that
@@ -357,6 +371,34 @@ func (r *Root) panStart(w Widget, p, d gfx.Point) Widget {
 			continue
 		}
 		if r.pointerEvent(w, e) {
+			return w
+		}
+	}
+	return nil
+}
+
+// panEnd returns the view that a finger's motion d, up or down on rows or
+// tiles that drag, would scroll if it were not at its end already; nil if
+// there is none. Such a swipe must not drag the rows: the user pulls at
+// the end of a list without looking where it is. Where nothing scrolls up
+// or down, and sideways, a finger does drag them; and one on the scroll
+// bar drags that.
+func panEnd(w Widget, d gfx.Point) Widget {
+	if math.Abs(d.Y) < math.Abs(d.X) {
+		return nil
+	}
+	drags := false
+	for ; w != nil; w = w.WidgetBase().parent {
+		var s *scrollState
+		switch v := w.(type) {
+		case *List:
+			s, drags = &v.s, drags || v.usesDrag() && v.pressRow >= 0
+		case *GridView:
+			s, drags = &v.s, drags || v.OnDragStart != nil && v.dnd.press >= 0
+		case *ScrollView:
+			s = &v.s
+		}
+		if s != nil && drags && s.v && s.content.H > s.view.H && !w.WidgetBase().Disabled() {
 			return w
 		}
 	}

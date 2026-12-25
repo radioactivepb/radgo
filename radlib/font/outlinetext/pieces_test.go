@@ -232,11 +232,12 @@ func TestTouchBounded(t *testing.T) {
 		}
 		polys = append(polys, Poly{Rings: [][]drawing.Point{o, in}, Key: "k", Tag: i})
 	}
-	start := time.Now()
-	if _, err := rz.Recognize(polys); err != nil {
-		t.Fatal(err)
-	}
-	if d := time.Since(start); d > testutil.Scale(10*time.Second) {
+	d := testutil.Cost(func() {
+		if _, err := rz.Recognize(polys); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if d > testutil.Scale(10*time.Second) {
 		t.Errorf("3,000 nested rings took %v", d)
 	}
 }

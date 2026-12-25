@@ -142,7 +142,7 @@ func followMoved(ws []Widget) {
 		done = append(done, r)
 		tops := slices.Clone(ws)
 		for _, l := range r.layers {
-			if l.Owner == nil || l.follow != nil || l.Center || l.Place != nil {
+			if l.Owner == nil || l.follow != nil && !l.anchored || l.Center || l.Place != nil {
 				continue
 			}
 			in := l.Owner
@@ -153,6 +153,10 @@ func followMoved(ws []Widget) {
 				continue
 			}
 			tops = append(tops, l.Widget) // for a submenu's layer
+			if l.anchored {
+				l.moved = true // it knows where to hang from now
+				continue
+			}
 			ob, a := l.Owner.WidgetBase(), l.Anchor
 			at := ob.WindowRect()
 			a.X, a.Y = a.X-at.X, a.Y-at.Y

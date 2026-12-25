@@ -19,8 +19,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### RadLib
 - **Became Stable:** crypto/age, text/editorconfig, sys/trash, sys/term, sys/objc, sys/ffi (not its `Stub` names, and not on Linux), sys/serial, sys/sound, app/settings, app/logging, app/crash, encoding/terminfo, media/audio, media/wav, media/flac, media/mp3, media/vorbis, media/opus, sys/proc, sys/tray, image/tiff, image/xcursor, encoding/urilist, intl/po, storage/lru, net/netrc, net/retry, auth/sasl, text/ansi (not `Cut`) and text/columns. In packages that were Stable, most names marked Experimental lost the mark (app/pack, app/instance, sys/assoc, text/buffer, font/sfnt, unicode/emoji, unicode/segment). 50 missing doc comments are written.
 - cad/dxf, font/woff, image/gifanim, image/jpegmeta, sys/assoc (and widget and platform/wayland/staging in RadUI) (breaking): the 13 deprecated names are gone; the upgrade guide has what to write instead.
-- text/vt/keys (#546, breaking; the package is Experimental): `Encode` takes a whole key event, a `Key` with the `Code`, what it types on the layout in use, its text and its modifiers, and does the work of `EncodeKitty`, `EncodeKeypad`, `EncodeModifyOther` and `EncodeRune`, which are gone. A key is a `keys.Code` everywhere, never an X11 keysym, with a constant for every key. `USKey` makes a `Key` of a US layout, and `vt.Modes.Keys` fills the modes.
-- text/vt, text/vt/keys (#547, breaking): names that were there twice are there once: `vt.Modes.MouseEncoding` is a `keys.MouseFormat`, `keys.EncodeMouse` takes the format (it was `EncodeMouseAs`), the kitty flags are only `keys.Kitty…`, `vt.Modes.MouseSGR` is gone, and `ColorOverrides.HasCur` is `HasCursor`.
+- text/vt/keys (#546, breaking; the package is Experimental): `Encode` takes a whole key event, a `Key` with the `Code`, what it types on the layout in use, its text and its modifiers, and does the work of `EncodeKitty`, `EncodeKeypad`, `EncodeModifyOther` and `EncodeRune`, which are gone. A key is a `keys.Code` everywhere, never an X11 keysym, with a constant for every key. `USKey` makes a `Key` of a US layout, and `vt.Modes.Keys` fills the modes. Without the kitty protocol, Ctrl+Shift with 3, 4, 5, 7, 8, `` ` `` and / sends what xterm sends, other bytes than in 0.6.3.
+- text/vt, text/vt/keys (#547, breaking): names that were there twice are there once: `vt.Modes.MouseEncoding` is a `keys.MouseFormat`, `vt.Modes.MouseSGR` is gone, the kitty keyboard flags are a `keys.KittyFlags` and `vt.Modes.KeyFlags` is `vt.Modes.KittyFlags`, and `ColorOverrides.HasCur` is `HasCursor`.
+- text/vt/keys (breaking): `EncodeMouse(Mouse, MouseFormat)` takes a struct with the button, modifiers, motion, release, cell and pixel, in place of `EncodeMouse` and `EncodeMouseAs`; `MouseButton` is a type, and `MouseShift`, `MouseAlt`, `MouseCtrl` and `MouseMotion` are gone. Positions left of or above the screen give no report.
 - text/vt (#548, breaking): `Screen.SetShell(ShellBash | ShellZsh | ShellOther)` says which shell is at the prompt, in place of `SetEraseStartsPrompt` and `SetRedrawSign`.
 - sys/portal (Experimental, breaking): `Open` takes a context and `OpenContext` is gone; option structs are passed by pointer; `OpenFile`'s `multiple` is now `FileOptions.Multiple`; `Screenshot`'s parent is now `ScreenshotOptions.Parent`.
 - sys/elevate (Experimental, breaking): `ErrCanceled` is `ErrCancelled`.
@@ -50,8 +51,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - sys/winname, sys/sandbox (#519, new, Experimental): check file names for Windows, and tell whether the program is a Flatpak or Snap app.
 - text/vt (#449, Experimental): with `Options.OnResume` a large picture is decoded beside the terminal instead of holding up `Write` (`Screen.Resume`, `Waiting`, `CancelWait`).
 - text/vt (#386, #389, Experimental): `Screen.MainText` is the main screen's text while a full-screen program shows. `Screen.SetTracer` reports what the screen reads, for an inspector.
-- text/vt (#570, Experimental): `Options.LineEditorWidth` gives the widths that the shell's line editor counts with, where they differ from the terminal's, as in zsh on macOS with flags.
+- text/vt (#570, Experimental): `Screen.SetLineEditorWidth` gives the widths that the shell's line editor counts with, where they differ from the terminal's, as in zsh on macOS with flags.
 - text/vt: coloured text, cursor movement and Unicode text take 25 to 50% less time.
+- sys/fileop (Windows): a `Move` between drives keeps a source that was replaced during the copy by a file of the same size and time (`ErrSourceChanged`).
+- sys/proc (Windows, documentation): `EndTree` and `Group.Stop` can close a console window, which ends every program in it; the package now says so. `End` leaves consoles open.
+- text/vt: from public terminal test suites: tab stops that a program has set survive a new size of the window; a tab after a full row no longer has the next character replace the row's last one; pictures in a scroll region are cut at its edge; pictures can be deleted by a range of ids, and chunks encoded one by one need no padding; the alternate screen keeps its content with mode 47, as in xterm.
 - text/vt (#528): fish no longer loses lines of output above its prompt when a window is resized slowly. The first part was found and fixed by RadTerm.
 - text/vt (#504): `Screen.SetCellPixels` scales the images on the screen with the cells, so that after a change of the font or the scale they still cover the same text. Front ends that scaled them on their own can stop.
 - internal/apicompat: a change to a name marked Experimental no longer fails the release check; marking a released name does. A new unmarked name of a Stable package fails until api-new.txt lists it.
@@ -72,6 +76,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - doc/docx, doc/odf, doc/rtf: edits of `Section.Page` on a document that was read are no longer lost on writing, and neither are zero or uneven margins and header distances of an ODT file.
 - doc/xlsx: `Rule.Priority` is honoured when writing, so copied conditional formats keep which rule wins; a refused format no longer uses up rule numbers.
 - doc/odf (#503): `Sheet.Rows` has the cells with a look and no content too, such as coloured empty ones, so rewriting a spreadsheet keeps them. Rows can be longer, and there can be more of them.
+- doc/pdf (558): a fax image whose `Rows` is less than its `Height` is read to its last row. Found and fixed by RadTrace. Errors from broken Flate data say what is wrong with it and wrap the cause (574).
 - doc/xlsx (#585): `Validation.NoErrorMessage` and `NoInputMessage` (Experimental) say that a cell's message is switched off, and `AddValidation` writes them.
 - doc/xlsx: `Validations` reads lists whose items hold commas; `Threads` keeps replies with their comment; `_xHHHH_` escapes in validation texts and authors are read and written; errors for a part that is too large match `ErrTooLarge` too.
 - doc/docx: margins and header distances of 0 are kept, and a text box no longer gets an alignment of the other axis. doc/odf: a style can set alignment and colour back to automatic. doc/pdf: errors for damaged Flate data match `ErrMalformed`.
@@ -82,6 +87,12 @@ Small files made to cost a program minutes or gigabytes no longer do; no file wa
 - doc/docx, doc/xlsx, doc/odf (#583): limits on what a small file can unpack or repeat. Files whose zip entries overlap are refused with `ErrFormat`, a second sheet that names the same worksheet part is left out, repeated spreadsheet cells may hold 128 MiB of text in all, and all images of a document count together against `Options.MaxPartSize`.
 - cad/dxf, cad/dwg, cad/render (#582): long names and texts that many entities share no longer make reading, writing or drawing take hours. After about 8 MiB of long texts in one drawing the rest of them show as grey bars.
 - media/ogg, media/opus, media/vorbis, media/matroska, media/mp4 (#581): chains of very many streams, damaged pages and repeated headers are read in time that grows with the file. A small mp4 whose tables name the same data again and again is refused with `ErrTooLarge`. Sound made up for a long loss in Opus ends in silence after 2 s.
+- cad/dxf, cad/dwg: with `Expand` a small file can't stand for hundreds of MB of entities any more; set `MaxEntities` and `MaxVertices` to read one that does.
+- cad/render: a drawing that would take minutes to paint is drawn in part, with an error that wraps `ErrTooLarge`; huge dashed circles and very wide lines are drawn quickly.
+- media/mp4: a file whose tables claim millions of samples, such as PCM audio, no longer takes 56 bytes of memory for each, and opening and seeking it are much faster. The decode time of a track no longer passes the presentation time when only its first sample has a negative offset.
+- media/opus, media/vorbis: a small file whose times jump again and again no longer gives days of silence: past a limit that grows with the size of the file, a read reports `ErrTooLarge` and `audio.ErrDamaged` and goes on behind the jump.
+- doc/docx, doc/odf, doc/xlsx, doc/epub: a small file of millions of XML elements, or of many parts that decompress far past their size, is refused with `ErrTooLarge`. doc/epub: `Text` returns it for a document that it reads only in part. doc/xlsx: a picture shown on many sheets is read once.
+- text/vt (#555): a few KB of REP (`CSI b`) no longer keep `Write` busy for seconds. Found by RadTerm.
 
 ### RadUI
 - **Became Stable:** most names marked Experimental in window, widget, a11y, text and widget/spellcheck, and widget/tray but for its badge names and `NotifyEvents`.
@@ -92,7 +103,9 @@ Small files made to cost a program minutes or gigabytes no longer do; no file wa
 - widget/terminal: `View` sends the Alt too for Alt with a digit of the keypad that types without Num Lock, and a held key of that kind repeats for programs that ask for repeats.
 - window: pointer lock and custom cursors (`Window.LockPointer`, `App.NewCursor` and what belongs to them) are marked Experimental by name; the package's documentation has said so all along.
 - widget/terminal (#504, #99, Experimental): with `Options.Pictures` set to `PicturesShown`, `View` and `Output` draw the pictures that programs show with kitty's graphics protocol, sixel or iTerm2's inline images, with kitty's layers, animations and Unicode placeholders. Off by default.
+- widget/terminal (#504, Experimental): the copies made of pictures stay within 128 MiB together, and a picture shown much narrower and taller than it is no longer holds up the window. A picture for which there is no room is not drawn.
 - widget/terminal (#99, Experimental): in a shell with integration, from prompt to prompt, select all output of a command, and marks in the scroll bar (`Options.PromptMarks`, off by default).
+- widget/terminal (macOS): Option with an arrow, Backspace or Enter is sent as Alt, so that Option+Left goes back a word and Option+Backspace deletes one. Option was dropped with these keys.
 - widget/terminal (#449): `View` and `Output` go on drawing and taking keys while a large picture in the output is decoded.
 - widget/lspedit: a language server's rename, quick fix or edit that names a file in a .git, .hg or .svn folder is refused as a whole.
 - pdfcanvas: text masks made for LCD screens are drawn.
@@ -108,6 +121,8 @@ Small files made to cost a program minutes or gigabytes no longer do; no file wa
 - window, widget (macOS, #399, Experimental): `window.NewAppWithOptions` and `widget.AppOptions.App` can turn off the system's window tab items and its own "Enter Full Screen" menu item.
 - window (macOS, #273): a drop from another application that is let go right after the pointer came from a part of the window that takes nothing, such as a toolbar, onto one that takes it is no longer lost. The first time in a drag that the pointer comes onto a widget that can take drops but refuses this one, it may show the copy sign for about a frame. It holds for windows built with package widget, and not within one widget that refuses the drag at one place and takes it at another.
 - platform/darwin, window (#586): apps start in the macOS App Sandbox, which the App Store requires; before, they ended at once.
+- window (Windows, #592): an app goes on when a drag begins and the mouse is held still; it stood still until the mouse moved or the button went up.
+- window (Windows, macOS, #572): `Minimize`, `SetMaximized` and `SetFullscreen` leave a hidden window hidden until `Show`, as on Linux. Hiding or minimizing a window with a mouse button held gives the release and a leave.
 - window (Wayland, #590): a window that leaves fullscreen and has its title bar turned off or on at once gets its earlier size back instead of keeping the screen's.
 - window (X11, #591): a window that is uncovered while it draws is no longer sent twice, and leaves nothing in memory.
 - a11y, widget/terminal (Windows and macOS, #544, #545): screen readers say what the program in a terminal prints, and VoiceOver reads the letter at its cursor. An app that announced output itself should stop. `Text.Typed` and `TypedKeys` (Experimental) let a terminal tell how much was typed, so that a name completed with Tab is read.
@@ -164,7 +179,7 @@ From a bug hunt.
 - RichEditor no longer turns pasted VS Code no-break spaces into no-break spaces in code.
 
 #### Widgets
-From a second round of the same hunt: rich editor, lists, tables, trees, popups, dialogs and forms.
+From two more rounds of the same hunt: rich editor, lists, tables, trees, popups, dialogs and forms, then dragging, charts, views, resizing and zoom.
 - RichEditor: a format or link command that changes nothing no longer drops the redo history.
 - RichEditor: Bold, Italic and the like no longer stay pressed after their shortcut in code.
 - RichEditor: the link editor keeps a link's title and target when its address is left as it was.
@@ -213,6 +228,29 @@ From a second round of the same hunt: rich editor, lists, tables, trees, popups,
 - A reorderable Tree no longer offers to move a folder into itself by dragging or Alt+Down.
 - Calendar and DatePicker: with Max years back or Min far ahead, the month arrows, wheel and Page keys now go to the range instead of doing nothing.
 - RichEditor: indenting a list no longer turns a table below it into plain text.
+- A branching Wizard no longer finishes from a button that reads Next: the button and step list follow the choice on the page as it is made.
+- A Wizard keeps the keyboard while a page's Work runs, so Escape cancels and Enter means Next again afterwards.
+- Holding Enter no longer walks a Wizard through its pages or answers the next Dialog.
+- Editors and Markdown views keep your place when the window is resized, zoomed or the font changes.
+- A scrolled TabBar no longer jumps back to the selected tab when something else in the window changes or a background tab is closed.
+- A right click on a TabBar tab opens the context menu.
+- ScrollSync no longer puts the preview one block ahead of Hebrew or Arabic text.
+- Open menus, pickers and completion lists follow a font, size or zoom change.
+- Charts no longer keep closed windows in memory through a shared series.
+- A live BarChart's tooltip shows the bar's new value.
+- A picture that changed while it was loading no longer stays stale after Reload or ImageCache.Remove.
+- Screen readers announce the change a DiffView steps to.
+- Opening a DiffView at a given change scrolls to it.
+- A DiffView keeps your place when the font size changes.
+- A restored zoom below 100% is no longer raised to 100%.
+- The copy key works when dragging between two windows of an app and with files from other programs, so a copy no longer becomes a move.
+- window.DropEvent has Mods and ModsKnown (Experimental), the modifier keys held over the window.
+- Swiping rows that can be dragged on a touch screen no longer leaves a drag that the next tap drops.
+- Ctrl+drag (Command on macOS) of several selected items takes all of them.
+- Reordering a list no longer reports a move to its drag's OnEnd.
+- Tabs and tree folders spring open for every drag.
+- Escape cancels a reorder or rubber band wherever the focus is.
+- Swiping a reorderable list past its end on a touch screen no longer moves the row under the finger.
 
 ## 0.6.3 (2026-12-25)
 

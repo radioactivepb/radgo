@@ -39,6 +39,11 @@ const (
 	far         = float64(1e60) // larger coordinates are taken for damage
 )
 
+// baseWork is how much work one drawing may take to paint, beside 16 for
+// each pixel of the picture and 64 for each entity: a few seconds. See
+// pen.work for what counts. A variable for the tests.
+var baseWork int64 = 1 << 27
+
 // Options say what is drawn and how. Nil and the zero Options draw the whole
 // model in its own colours on white, fitted to the canvas, with lineweights
 // for 96 dots per inch. Lengths are in canvas units: the coordinates of the
@@ -407,7 +412,11 @@ func plan(ctx context.Context, d *drawing.Drawing, o *Options) (View, *page, err
 // Values that can't be drawn, such as NaN, are left out without an error, as
 // are entities that are nil or of a type that cad/drawing doesn't have. The
 // error is one of ctx, when it ended while drawing, which leaves the picture
-// half done, or wraps [ErrOption].
+// half done, or wraps [ErrOption] or [ErrTooLarge]. ErrTooLarge says that a
+// limit cut something off: the drawing takes too much work to paint and is
+// drawn only in part, or some of its long texts are grey bars. Either takes a
+// drawing far beyond what CAD programs make; see the package's section on
+// untrusted drawings.
 func Draw(ctx context.Context, c gfx.Canvas, d *drawing.Drawing, opt *Options) error {
 	o, err := options(d, opt)
 	if err != nil {
@@ -434,7 +443,9 @@ func Draw(ctx context.Context, c gfx.Canvas, d *drawing.Drawing, opt *Options) e
 
 // Image draws d into a new surface, which is an image.Image: image/png's
 // Encode writes it. The size is rounded up to whole pixels. The errors are
-// those of [Draw], and one that wraps [ErrTooLarge].
+// those of [Draw], and one that wraps [ErrTooLarge] for a picture of more
+// than MaxPixels. Where [Draw] would give ErrTooLarge for the drawing, Image
+// returns the picture, as far as it goes, along with the error.
 func Image(ctx context.Context, d *drawing.Drawing, opt *Options) (*gfx.Surface, error) {
 	o, err := options(d, opt)
 	if err != nil {
@@ -464,10 +475,11 @@ func Image(ctx context.Context, d *drawing.Drawing, opt *Options) (*gfx.Surface,
 		s.Clear(o.Background)
 		o.Transparent = true // not to paint it again
 	}
-	if err := draw(ctx, s, d, &o, v, pg, 1); err != nil {
+	err = draw(ctx, s, d, &o, v, pg, 1)
+	if err != nil && !errors.Is(err, ErrTooLarge) {
 		return nil, err
 	}
-	return s, nil
+	return s, err // with ErrTooLarge, the picture as far as it goes
 }
 
 // target is the part of gfx.Canvas that drawing needs.
@@ -520,5 +532,17 @@ func draw(ctx context.Context, c target, d *drawing.Drawing, o *Options, v View,
 		p.view = r
 	}
 	p.pen.c = c
+	p.pen.view = p.view
+	if _, svg := c.(*svgWriter); svg { // not painted here, but written out
+		p.pen.each = 8
+	} else {
+		p.pen.each, p.pen.dev = 1, dev
+	}
+	px := v.Width * v.Height
+	if p.pen.dev > 0 {
+		px *= dev * dev
+	}
+	work := float64(baseWork) + 16*px + 64*float64(len(d.Entities))
+	p.maxWork = int64(min(work, 1<<62))
 	return p.all()
 }

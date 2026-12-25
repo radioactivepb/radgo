@@ -140,6 +140,7 @@ func (p *plotter) text(e *drawing.Text) {
 		return
 	}
 	rough, head := !p.spend(e.Value), e.Value
+	over := rough
 	if rough {
 		head = head[:min(len(head), 256)] // it can be long
 	}
@@ -147,7 +148,9 @@ func (p *plotter) text(e *drawing.Text) {
 		return
 	}
 	ts := p.st.textStyle(e.TextStyle)
-	rough = rough || !p.spendStyle(ts)
+	if !rough && !p.spendStyle(ts) {
+		rough, over = true, true
+	}
 	var letters []letter
 	var width float64
 	if rough {
@@ -192,6 +195,9 @@ func (p *plotter) text(e *drawing.Text) {
 		// Too small to read, or too much of it: a grey bar.
 		if along.Len()*width*p.dev < 0.5 {
 			return
+		}
+		if over && high*p.dev >= 1.5 {
+			p.barred++ // it would have been letters
 		}
 		b := brush{fill: true, color: k.color.WithAlpha(110)}
 		p.pen.set(b)

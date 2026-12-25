@@ -98,15 +98,15 @@ func feed(t *testing.T, h *widgettest.Harness, p *pipeRW, v *View, s string) {
 
 // TestKeyTable checks the logical-key table against vt/keys: every
 // letter, digit and punctuation key types its US character, and the
-// named keys have their evdev codes.
+// named keys have their codes.
 func TestKeyTable(t *testing.T) {
 	for k := window.KeyA; k <= window.KeyZ; k++ {
-		if r := keys.USRune(evdevOf(k)); r != rune('a'+(k-window.KeyA)) {
+		if r := keys.USRune(codeOf(k)); r != rune('a'+(k-window.KeyA)) {
 			t.Errorf("%v types %q", k, r)
 		}
 	}
 	for k := window.Key0; k <= window.Key9; k++ {
-		if r := keys.USRune(evdevOf(k)); r != rune('0'+(k-window.Key0)) {
+		if r := keys.USRune(codeOf(k)); r != rune('0'+(k-window.Key0)) {
 			t.Errorf("%v types %q", k, r)
 		}
 	}
@@ -116,12 +116,12 @@ func TestKeyTable(t *testing.T) {
 		window.KeyLeftBracket: '[', window.KeyBackslash: '\\', window.KeyRightBracket: ']', window.KeyGrave: '`',
 	}
 	for k, want := range punct {
-		if r := keys.USRune(evdevOf(k)); r != want {
+		if r := keys.USRune(codeOf(k)); r != want {
 			t.Errorf("%v types %q, want %q", k, r, want)
 		}
 	}
-	named := map[window.Key]uint32{
-		window.KeyEscape: keys.KeyEsc, window.KeyBackspace: keys.KeyBackspace, window.KeyTab: keys.KeyTab,
+	named := map[window.Key]keys.Code{
+		window.KeyEscape: keys.KeyEscape, window.KeyBackspace: keys.KeyBackspace, window.KeyTab: keys.KeyTab,
 		window.KeyEnter: keys.KeyEnter, window.KeyF1: keys.KeyF1, window.KeyF10: keys.KeyF10,
 		window.KeyF11: keys.KeyF11, window.KeyF12: keys.KeyF12, window.KeyHome: keys.KeyHome,
 		window.KeyUp: keys.KeyUp, window.KeyPageUp: keys.KeyPageUp, window.KeyLeft: keys.KeyLeft,
@@ -131,10 +131,10 @@ func TestKeyTable(t *testing.T) {
 		window.KeyLeftCtrl: keys.KeyLeftCtrl, window.KeyRightCtrl: keys.KeyRightCtrl,
 		window.KeyLeftShift: keys.KeyLeftShift, window.KeyRightShift: keys.KeyRightShift,
 		window.KeyLeftAlt: keys.KeyLeftAlt, window.KeyRightAlt: keys.KeyRightAlt,
-		window.KeyLeftSuper: keys.KeyLeftMeta, window.KeyRightSuper: keys.KeyRightMeta,
+		window.KeyLeftSuper: keys.KeyLeftSuper, window.KeyRightSuper: keys.KeyRightSuper,
 	}
 	for k, want := range named {
-		if got := evdevOf(k); got != want {
+		if got := codeOf(k); got != want {
 			t.Errorf("%v = %d, want %d", k, got, want)
 		}
 	}

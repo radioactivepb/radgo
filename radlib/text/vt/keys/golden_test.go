@@ -38,7 +38,7 @@ func TestGoldenKeys(t *testing.T) {
 	}
 	type row struct {
 		name string
-		key  uint32
+		key  Code
 		want [6]string
 		app  *[6]string // differs in application cursor mode
 	}
@@ -82,7 +82,7 @@ func TestGoldenKeys(t *testing.T) {
 		{"enter", KeyEnter, [6]string{"\r", "\r", "\r", "\x1b\r", "\r", "\x1b\r"}, nil},
 		{"kp enter", KeyKPEnter, [6]string{"\r", "\r", "\r", "\x1b\r", "\r", "\x1b\r"}, nil},
 		{"backspace", KeyBackspace, [6]string{"\x7f", "\x7f", "\x08", "\x1b\x7f", "\x08", "\x1b\x08"}, nil},
-		{"escape", KeyEsc, [6]string{"\x1b", "\x1b", "\x1b", "\x1b\x1b", "\x1b", "\x1b\x1b"}, nil},
+		{"escape", KeyEscape, [6]string{"\x1b", "\x1b", "\x1b", "\x1b\x1b", "\x1b", "\x1b\x1b"}, nil},
 	}
 	for _, r := range rows {
 		for app := 0; app < 2; app++ {
@@ -106,16 +106,16 @@ func TestGoldenKeys(t *testing.T) {
 
 func TestGoldenKeypad(t *testing.T) {
 	app := Modes{AppKeypad: true}
-	for sym, want := range map[uint32]string{
-		0xffb0: "\x1bOp", 0xffb5: "\x1bOu", 0xffb9: "\x1bOy",
-		0xff8d: "\x1bOM", 0xffaa: "\x1bOj", 0xffab: "\x1bOk", 0xffad: "\x1bOm",
-		0xffae: "\x1bOn", 0xffaf: "\x1bOo", 0xffbd: "\x1bOX",
+	for key, want := range map[Code]string{
+		KeyKP0: "\x1bOp", KeyKP5: "\x1bOu", KeyKP9: "\x1bOy",
+		KeyKPEnter: "\x1bOM", KeyKPMultiply: "\x1bOj", KeyKPAdd: "\x1bOk", KeyKPSubtract: "\x1bOm",
+		KeyKPDecimal: "\x1bOn", KeyKPDivide: "\x1bOo", KeyKPEqual: "\x1bOX", KeyKPSeparator: "\x1bOl",
 	} {
-		if got := string(EncodeKeypad(sym, Mods{}, app)); got != want {
-			t.Errorf("keysym %#x: got %q, want %q", sym, got, want)
+		if got := string(EncodeKeypad(key, Mods{}, app)); got != want {
+			t.Errorf("key %d: got %q, want %q", key, got, want)
 		}
-		if got := EncodeKeypad(sym, Mods{Shift: true}, app); string(got) != want {
-			t.Errorf("shift keysym %#x: got %q, want %q", sym, got, want)
+		if got := EncodeKeypad(key, Mods{Shift: true}, app); string(got) != want {
+			t.Errorf("shift key %d: got %q, want %q", key, got, want)
 		}
 		// Normal keypad mode, NumLock on (#364), or Ctrl/Alt held: the
 		// caller's usual path.
@@ -123,15 +123,15 @@ func TestGoldenKeypad(t *testing.T) {
 			m Mods
 			o Modes
 		}{{Mods{}, Modes{}}, {Mods{Num: true}, app}, {Mods{Ctrl: true}, app}, {Mods{Alt: true}, app}} {
-			if got := EncodeKeypad(sym, c.m, c.o); got != nil {
-				t.Errorf("keysym %#x %+v %+v: got %q, want nil", sym, c.m, c.o, got)
+			if got := EncodeKeypad(key, c.m, c.o); got != nil {
+				t.Errorf("key %d %+v %+v: got %q, want nil", key, c.m, c.o, got)
 			}
 		}
 	}
 	// NumLock off: KP_Home and KP_Up keep their cursor-key meaning.
-	for _, sym := range []uint32{0xff95, 0xff97, 0x0031} {
-		if got := EncodeKeypad(sym, Mods{}, app); got != nil {
-			t.Errorf("keysym %#x: got %q, want nil", sym, got)
+	for _, key := range []Code{KeyKPHome, KeyKPUp, KeyKPBegin, Key1} {
+		if got := EncodeKeypad(key, Mods{}, app); got != nil {
+			t.Errorf("key %d: got %q, want nil", key, got)
 		}
 	}
 }

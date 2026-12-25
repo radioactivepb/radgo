@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"git.radon.win/radon/radgo/internal/restart"
 )
 
 // variable is the environment variable that makes the program a helper. It
@@ -116,7 +118,7 @@ func start(limit time.Duration) (*process, error) {
 	p.in, p.out = in, out
 	if p.link, err = prepare(p.cmd); err == nil {
 		p.cmd.Env = append(p.cmd.Env, variable+"="+inherit(p.cmd, theirs, theirs2))
-		if err = p.cmd.Start(); err != nil {
+		if err = restart.Start(p.cmd.Start, p.kill, p.ended); err != nil {
 			p.link.close()
 		}
 	}
@@ -144,7 +146,7 @@ func (p *process) hello(limit time.Duration) error {
 	until := time.Now().Add(limit)
 	said := make(chan error, 1)
 	go func() {
-		op, body, err := readMessage(p.out)
+		op, body, err := readMessage(p.out, maxSaid)
 		r := &Reader{b: body}
 		if err != nil {
 			err = fmt.Errorf("it ended at once: %s", p.how(err))

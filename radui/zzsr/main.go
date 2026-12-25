@@ -1,6 +1,7 @@
 // Command zzsr is a throwaway window for checking a screen reader: -mode
 // controls shows plain controls, -mode terminal a terminal with a small
-// built-in shell, so that what is printed is always the same.
+// built-in shell, so that what is printed is always the same, -mode probe
+// a few controls and -mode native the same as native Win32 ones.
 // Not for committing.
 package main
 
@@ -115,14 +116,39 @@ func controls() widget.Widget {
 	)
 }
 
+// probe is -mode native's window in radgo's widgets: save gets the focus
+// at the start, as it has there.
+func probe() (w widget.Widget, save *widget.Button) {
+	fruit := []string{"Apple", "Banana", "Cherry"}
+	save = widget.NewButton("Save file", func() {})
+	return widget.Column(
+		save,
+		widget.NewCheckbox("Wrap lines", nil),
+		widget.NewLabel("Secret word"),
+		widget.NewPasswordField("Secret word"),
+		widget.Grow(widget.NewList(len(fruit), func(i int) string { return fruit[i] }), 1),
+	), save
+}
+
 func main() {
-	mode := flag.String("mode", "terminal", "controls or terminal")
+	mode := flag.String("mode", "terminal", "controls, terminal, probe or native")
 	flag.Parse()
+	if *mode == "native" {
+		if err := runNative(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	err := widget.RunApp(context.Background(), &widget.AppOptions{
 		Window: window.Options{Title: "Reader " + *mode, Width: 700, Height: 480},
 	}, func(r *widget.Root) widget.Widget {
 		if *mode == "controls" {
 			return controls()
+		}
+		if *mode == "probe" {
+			w, save := probe()
+			r.Post(save.Focus)
+			return w
 		}
 		v := terminal.NewView(nil)
 		s := &shell{out: make(chan string, 1024)}

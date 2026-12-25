@@ -1,0 +1,12 @@
+# Every step is only noted. The window starts with the focus on "Save file".
+# The first Up is on a list with nothing selected: the row with the focus
+# becomes selected, in the native list too (its Down would pass it over).
+probe | tab | 3 | | Tab to the checkbox
+probe | space | 3 | | Space checks it
+probe | tab | 3 | | Tab to the password field
+probe | z | 3 | | a password letter
+probe | tab | 3 | | Tab to the list, nothing selected
+probe | up | 3 | | the first row becomes selected, the focus stays on it
+probe | down | 3 | | second row
+probe | down | 3 | | third row
+probe | up | 3 | | back to the second row

@@ -220,6 +220,7 @@ func (ad *uiaAdapter) events(w *uiaWin, old, s *uiaSnap, first bool) []uiaEv {
 			continue
 		}
 		props := []propChange{
+			zzSelected(n, o), // zzprobe
 			{n.Name != o.Name, uiaNamePropertyID, pStr(n.Name)},
 			{n.Description != o.Description, uiaHelpTextPropertyID, pStr(n.Description)},
 			{n.States&Disabled != o.States&Disabled, uiaIsEnabledPropertyID, pBool(n.States&Disabled == 0)},
@@ -294,6 +295,9 @@ func (ad *uiaAdapter) events(w *uiaWin, old, s *uiaSnap, first bool) []uiaEv {
 		add(evStructure, obj(s.tree.Root), structureChangeChildrenInvalidated)
 	}
 	focus()
+	if zzRefocus(old, s) { // zzprobe
+		add(evAutomation, obj(s.tree.Focus), uiaAutomationFocusChangedEventID)
+	}
 	return evs
 }
 

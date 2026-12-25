@@ -1,0 +1,356 @@
+//go:build amd64 || arm64
+
+package d3d12
+
+import (
+	"errors"
+	"image"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+	"unsafe"
+
+	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device/devicetest"
+)
+
+// RADUI_GPU_TEST=need says that there must be a card or Microsoft's program
+// that stands for one. Another value is a part of the name of the card to use.
+var need = os.Getenv("RADUI_GPU_TEST")
+
+// open opens the first card, or the program that stands for one. What the
+// debug layer finds is an error, where it is installed.
+func open(t testing.TB) *Device {
+	t.Helper()
+	o := Options{Software: true}
+	if need != "need" {
+		o.Name = need
+	}
+	var mu sync.Mutex
+	o.Log = func(s string) { mu.Lock(); t.Error(s); mu.Unlock() }
+	d, err := Open(o)
+	if err != nil {
+		if need != "" {
+			t.Fatal(err)
+		}
+		t.Skip(err)
+	}
+	t.Cleanup(d.Close)
+	return d
+}
+
+func TestDevice(t *testing.T) {
+	d := open(t)
+	t.Logf("%+v, debug layer %v", d.Info(), d.messages != 0)
+	devicetest.Run(t, func(t testing.TB) device.Device { return open(t) })
+}
+
+// A frame that was large once gives its memory back, and frames are used
+// again.
+func TestShrink(t *testing.T) {
+	d := open(t)
+	f := devicetest.Frame(t, d)
+	f.Texels.Append(20 << 20)
+	f.Paints.Append(5 << 20)
+	d.Drop(f)
+	large := f
+	for i := range 210 {
+		f := devicetest.Frame(t, d)
+		if f != large {
+			t.Fatal("not the same frame again")
+		}
+		if n := f.Texels.Cap(); (n >= 20<<20) != (i <= 101) && i != 101 {
+			t.Fatalf("%d bytes after %d small frames", n, i)
+		}
+		if k := devicetest.Submit(t, d, f); !k.Wait(10 * time.Second) {
+			t.Fatal("a frame takes too long")
+		}
+	}
+	if n := len(large.Private.(*frame).streams[paints].mem); n >= 5<<20 {
+		t.Errorf("%d bytes of paints are kept", n)
+	}
+}
+
+// Memory of textures goes back when the card is done with them, and is used
+// for the next ones, whose pixels are what the frame draws all the same.
+func TestTextureMemory(t *testing.T) {
+	d := open(t)
+	for i := range 60 {
+		var list []device.Texture
+		f := devicetest.Frame(t, d)
+		for k := range 12 {
+			// Targets and others, large and small.
+			x := devicetest.Texture(t, d, device.BGRA8, 100+90*k, 300, k%2 == 0)
+			c := gfx.RGB(uint8(i), uint8(k), 7)
+			if k%2 == 0 {
+				p := f.Pass(x, device.Keep, [4]float32{})
+				devicetest.Fill(f, p, devicetest.Whole(x), devicetest.Whole(x), c, device.Replace)
+			} else {
+				up := f.Upload(x, devicetest.Whole(x), k%4 == 1)
+				for at := 0; at < len(up); at += 4 {
+					up[at], up[at+1], up[at+2], up[at+3] = c.B, c.G, c.R, c.A
+				}
+			}
+			list = append(list, x)
+		}
+		devicetest.Submit(t, d, f)
+		if i%20 == 19 {
+			for k, x := range list {
+				s := devicetest.Read(t, d, x)
+				for _, at := range []image.Point{{0, 0}, {s.W - 1, 0}, {50, 150}, {s.W - 1, s.H - 1}} {
+					if got, want := s.Pixel(at.X, at.Y), gfx.RGB(uint8(i), uint8(k), 7); got != want {
+						t.Fatalf("round %d, texture %d at %v: %v, want %v", i, k, at, got, want)
+					}
+				}
+			}
+		}
+		for _, x := range list {
+			x.Free()
+			x.Free()
+		}
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.idle(d.last, 10*time.Second) {
+		t.Fatal("the card isn't done")
+	}
+	if err := d.collect(); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.graves) > 0 || len(d.live) > 0 {
+		t.Errorf("%d textures wait to be freed, %d are in use", len(d.graves), len(d.live))
+	}
+	for _, a := range []*arena{&d.textures, &d.targets} {
+		if len(a.blocks) != 1 || !a.blocks[0].empty() {
+			t.Errorf("%d heaps are left, want an empty one", len(a.blocks))
+		}
+	}
+	if n := len(d.views.free) + 1 + len(d.free); n%256 != 0 { // each frame has one
+		t.Errorf("%d descriptors are free or in use", n)
+	}
+}
+
+// stall has the card wait until the function that it returns is called.
+func stall(t testing.TB, d *Device) (release func()) {
+	t.Helper()
+	x, err := d.newFence(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.queue.try("Wait", cmdWait, uintptr(x), 1); err != nil {
+		t.Fatal(err)
+	}
+	var once sync.Once
+	release = func() { once.Do(func() { x.call(fenceSignal, 1) }) }
+	t.Cleanup(func() { release(); x.release() })
+	return release
+}
+
+// With many frames in flight Ready says that the next should wait. With some
+// more NewFrame waits, and gives up after a while. Others can use the device
+// meanwhile.
+func TestBusy(t *testing.T) {
+	d := open(t)
+	d.lim.slot = 200 * time.Millisecond
+	release := stall(t, d)
+	var list []device.Ticket
+	for i := range maxFlying + extra {
+		if ok, err := d.Ready(nil, nil); ok != (i < maxFlying) || err != nil {
+			t.Fatalf("Ready = %v, %v with %d frames in flight", ok, err, len(d.flying))
+		}
+		list = append(list, devicetest.Submit(t, d, devicetest.Frame(t, d)))
+	}
+	if list[0].Done() || list[0].Wait(10*time.Millisecond) {
+		t.Fatal("a frame is done that the card can't have drawn")
+	}
+	woken := make(chan int, 4)
+	for i, caller := range []int{1, 2, 1} { // the third call replaces the first
+		if ok, err := d.Ready(caller, func() { woken <- i }); ok || err != nil {
+			t.Fatalf("Ready = %v, %v with all frames in flight", ok, err)
+		}
+	}
+	if ok, err := d.Drawn(list[1], 1, func() { woken <- 4 }); ok || err != nil {
+		t.Fatalf("Drawn = %v, %v", ok, err)
+	}
+	start := time.Now()
+	others := make(chan time.Duration)
+	go func() {
+		time.Sleep(d.lim.slot / 4)
+		start := time.Now()
+		if _, err := d.Ready(3, nil); err != nil {
+			t.Error(err)
+		}
+		others <- time.Since(start)
+	}()
+	_, err := d.NewFrame()
+	if took := <-others; took > d.lim.slot/2 {
+		t.Errorf("another caller had to wait for %v", took)
+	}
+	if took := time.Since(start); !errors.Is(err, device.ErrBusy) || took < d.lim.slot || took > 2*time.Second {
+		t.Errorf("NewFrame = %v after %v", err, took)
+	}
+	for sum := 0; sum < 1+2+4; {
+		select {
+		case i := <-woken:
+			if i == 0 {
+				t.Error("a function that was replaced is called")
+			}
+			sum += i
+		case <-time.After(5 * time.Second):
+			t.Fatal("not everybody is told when to ask again")
+		}
+	}
+	release()
+	for _, k := range list {
+		if !k.Wait(10 * time.Second) {
+			t.Fatal("a frame isn't drawn")
+		}
+	}
+	if ok, err := d.Ready(nil, nil); !ok || err != nil {
+		t.Errorf("Ready = %v, %v when the frames are done", ok, err)
+	}
+	if ok, err := d.Drawn(list[1], 1, nil); !ok || err != nil {
+		t.Errorf("Drawn = %v, %v when the frames are done", ok, err)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(d.wakers) > 0 || len(d.flying) > 0 {
+		t.Errorf("%d wakers and %d frames are left", len(d.wakers), len(d.flying))
+	}
+}
+
+// A card that never finishes a frame is a lost one. Closing it doesn't take
+// away what it may still use.
+func TestSlow(t *testing.T) {
+	d := open(t)
+	stall(t, d)
+	k := devicetest.Submit(t, d, devicetest.Frame(t, d))
+	d.lim.frame, d.lim.slot = time.Millisecond, 50*time.Millisecond
+	time.Sleep(5 * time.Millisecond)
+	if _, err := d.Drawn(k, nil, nil); err == nil || !strings.Contains(err.Error(), "didn't draw") || d.Err() == nil {
+		t.Errorf("Drawn = %v, Err = %v", err, d.Err())
+	}
+	d.Close()
+	if d.fence == 0 {
+		t.Error("the device is released while the card may use it")
+	}
+}
+
+// When the card is gone everything returns an error, and nobody waits for
+// it any more.
+func TestLost(t *testing.T) {
+	d := open(t)
+	x := devicetest.Texture(t, d, device.BGRA8, 10, 10, true)
+	pending := devicetest.Frame(t, d)
+	pending.Pass(x, device.Discard, [4]float32{})
+	release := stall(t, d)
+	var list []device.Ticket
+	for range maxFlying {
+		list = append(list, devicetest.Submit(t, d, devicetest.Frame(t, d)))
+	}
+	woken := make(chan bool, 1)
+	if ok, err := d.Ready(nil, func() { woken <- true }); ok || err != nil {
+		t.Fatalf("Ready = %v, %v", ok, err)
+	}
+	time.AfterFunc(50*time.Millisecond, func() { d.Lose(errors.New("the test took it")) })
+	start := time.Now()
+	if !list[0].Wait(10 * time.Second) {
+		t.Error("the frames of a lost device aren't done")
+	}
+	<-woken
+	if took := time.Since(start); took > 900*time.Millisecond {
+		t.Errorf("found out after %v", took)
+	}
+	if !list[1].Done() {
+		t.Error("the frames of a lost device aren't done")
+	}
+	if _, err := d.Submit(pending); err == nil {
+		t.Error("Submit worked")
+	}
+	if _, err := d.NewFrame(); err == nil {
+		t.Error("NewFrame worked")
+	}
+	if _, err := d.NewTexture(device.R8, 1, 1, false); err == nil {
+		t.Error("NewTexture worked")
+	}
+	if err := d.Read(x, devicetest.Whole(x), make([]byte, 400), 40); err == nil {
+		t.Error("Read worked")
+	}
+	if ok, err := d.Ready(nil, nil); ok || err == nil || !strings.Contains(err.Error(), "the test took it") {
+		t.Errorf("Ready = %v, %v", ok, err)
+	}
+	d.Drop(pending)
+	release()
+	d.Close()
+	d.Close()
+	x.Free()
+	if !list[1].Done() || !list[2].Wait(time.Second) {
+		t.Error("the frames of a closed device aren't done")
+	}
+}
+
+// Devices can be closed while others use them.
+func TestCloseBusy(t *testing.T) {
+	for range 5 {
+		d := open(t)
+		var wg sync.WaitGroup
+		for range 3 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for {
+					x, err := d.NewTexture(device.BGRA8, 20, 20, true)
+					if err != nil {
+						return
+					}
+					f, err := d.NewFrame()
+					if err != nil {
+						return
+					}
+					devicetest.Fill(f, f.Pass(x, device.Discard, [4]float32{}), devicetest.Whole(x), devicetest.Whole(x), gfx.RGB(1, 2, 3), device.Over)
+					if k, err := d.Submit(f); err != nil {
+						return
+					} else {
+						k.Wait(time.Second)
+					}
+					x.Free()
+				}
+			}()
+		}
+		time.Sleep(20 * time.Millisecond)
+		d.Close()
+		wg.Wait()
+	}
+}
+
+func TestOpen(t *testing.T) {
+	if _, err := Open(Options{Software: true, Name: "no such card"}); err == nil || !strings.Contains(err.Error(), "no such card") {
+		t.Errorf("Open = %v", err)
+	}
+}
+
+// The structs are as large as Direct3D's.
+func TestLayout(t *testing.T) {
+	for _, x := range []struct {
+		name      string
+		got, want uintptr
+	}{
+		{"D3D12_RESOURCE_DESC", unsafe.Sizeof(resourceDesc{}), 56},
+		{"D3D12_HEAP_DESC", unsafe.Sizeof(heapDesc{}), 48},
+		{"D3D12_RESOURCE_BARRIER", unsafe.Sizeof(barrier{}), 32},
+		{"D3D12_TEXTURE_COPY_LOCATION", unsafe.Sizeof(copyLocation{}), 48},
+		{"D3D12_ROOT_PARAMETER", unsafe.Sizeof(rootParameter{}), 32},
+		{"D3D12_ROOT_SIGNATURE_DESC", unsafe.Sizeof(rootSignatureDesc{}), 40},
+		{"D3D12_SHADER_RESOURCE_VIEW_DESC", unsafe.Sizeof(resourceView{}), 40},
+		{"D3D12_GRAPHICS_PIPELINE_STATE_DESC", unsafe.Sizeof(pipelineDesc{}), 656},
+		{"D3D12_INPUT_ELEMENT_DESC", unsafe.Sizeof(inputElement{}), 32},
+		{"D3D12_INFO_QUEUE_FILTER", unsafe.Sizeof(infoFilter{}), 96},
+	} {
+		if x.got != x.want {
+			t.Errorf("%s has %d bytes, want %d", x.name, x.got, x.want)
+		}
+	}
+}

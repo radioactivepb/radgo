@@ -54,12 +54,12 @@ func TestAXMarkdownLinks(t *testing.T) {
 	walk(tr.Root)
 	items := 0
 	for _, n := range tr.Nodes {
-		// The list's item stays one, with its Text, which marks a
-		// document's list, and no name to be read twice.
+		// The list's item stays one, with its name and its Text, which
+		// marks a document's list.
 		if n.Role == a11y.RoleListItem {
 			items++
-			if n.Name != "" || n.Text == nil || len(n.Children) != 3 {
-				t.Errorf("the list item is %q, text %v, with %d nodes, want no name, its text, 3", n.Name, n.Text != nil, len(n.Children))
+			if n.Name != "• read the guide first" || n.Text == nil || len(n.Children) != 3 {
+				t.Errorf("the list item is %q, text %v, with %d nodes, want its name, its text, 3", n.Name, n.Text != nil, len(n.Children))
 			}
 		}
 	}

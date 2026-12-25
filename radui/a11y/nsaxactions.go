@@ -273,8 +273,10 @@ func dialogText(t *Tree, d *Node, kind string) string {
 				continue
 			}
 			seen[id] = true
-			// A document's list items hold its text too.
-			if (c.Role == RoleLabel || c.Role == RoleListItem && c.Text != nil) && c.Name != "" {
+			// A document's list items hold its text too, and may hold the
+			// pieces of it between links, which are then not said again.
+			part := n.Role == RoleListItem && c.Role == RoleLabel && strings.Contains(n.Name, c.Name)
+			if (c.Role == RoleLabel || c.Role == RoleListItem && c.Text != nil) && c.Name != "" && !part {
 				labels = append(labels, c.Name)
 			}
 			form = form || c.States&Focusable != 0 && c.Role != RoleButton

@@ -18,6 +18,10 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ### RadLib
 
+#### Added
+
+- app/update (Experimental): `Forge` finds the newest release of a repository on GitHub, Forgejo or Gitea for a program that only says a newer version is out, and `NewForgeChecker` runs it on the Checker's schedule with Skip and Later. Nothing is signed or installed. `radui/widget/updateprompt` offers "Open release page" instead of "Install" for a release with no download.
+
 #### Changed
 
 - image/svg (breaking): elements are edited with `SetAttrib`, `AppendChild`, `Remove` and others; `Children` and `Content` are iterators and `Attr` is gone. With `Options.Parent` an SVG inside a web page inherits from the page. `Render` no longer uses the canvas's opacity and blend mode, and documents over 256 MB give `ErrTooLarge`.

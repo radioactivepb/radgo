@@ -36,6 +36,8 @@ if err == nil && rel != nil && rel.Version != settings.SkippedVersion {
 }
 ```
 
+A release with no download, as update.Forge finds, is not installed: when Options.Install is nil and the release has no Asset.URL but an https Page, the offer has "Open release page" in place of Install. It opens Page in the browser and then counts as Later; if the browser cannot be opened the Flow is Failed, and Retry tries again. Such a release is not signed: see update.Forge.
+
 The Flow moves through the States Available, Downloading, Ready and Failed, and to Dismissed when the user picks Skip or Later. Install downloads, verifies and applies the release with Release.Install (through Root.Go, so the window stays responsive and the download is cancelled when the window closes); Restart then calls update.Restart, which replaces the process. Close files and single\-instance locks first: set Options.Restart to do that and then call update.Restart.
 
 The user's choices are reported to Options.Checker and through OnSkip and OnLater only when the user makes them (a button, Escape, the banner's close button); the Flow's Skip and Later methods, called by the program, dismiss the flow without reporting.
@@ -44,7 +46,7 @@ All methods and callbacks run on the UI goroutine, except Watch's checks.
 
 ### Status
 
-Experimental: new in 0.3, the API may change before it is marked stable. The flow is tested with a stand\-in for Release.Install, and Watch and Checker.Install with a manifest and release served from memory into a temporary directory; Restart and the real network are app/update's and are not exercised here, nor on real Windows or macOS machines. Screen reader output for the dialogs and the banner is Dialog's and Banner's.
+Experimental: new in 0.3, the API may change before it is marked stable. Opening a release page is tested with a stand\-in, not with a real browser. The flow is tested with a stand\-in for Release.Install, and Watch and Checker.Install with a manifest and release served from memory into a temporary directory; Restart and the real network are app/update's and are not exercised here, nor on real Windows or macOS machines. Screen reader output for the dialogs and the banner is Dialog's and Banner's.
 
 <details><summary>Example</summary>
 <p>
@@ -304,7 +306,7 @@ Err returns why the flow is Failed, else nil. A release that a package manager u
 func (f *Flow) Install()
 ```
 
-Install starts the download and install, in state Available or Failed (where it retries); otherwise it does nothing. The flow is Downloading until it ends in Ready or Failed; Cancel stops it. When it was Restart that failed, the update is already installed, and Install retries Restart instead of downloading again.
+Install starts the download and install, in state Available or Failed (where it retries); otherwise it does nothing. The flow is Downloading until it ends in Ready or Failed; Cancel stops it. When it was Restart that failed, the update is already installed, and Install retries Restart instead of downloading again. For a release with no download (see the package doc) it opens the release's page instead.
 
 <a name="Flow.Later"></a>
 ### func (\*Flow) Later
@@ -475,6 +477,8 @@ type Strings struct {
     FailedTitle   string // "Update failed"
     ReleaseNotes  string // "Release notes"
     WhatsNew      string // "What's new in version %s"
+    OpenPage      string // "Open release page"
+    OpenFailed    string // "The release page could not be opened: " (the error follows)
 }
 ```
 

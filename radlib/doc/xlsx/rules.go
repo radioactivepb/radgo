@@ -296,6 +296,12 @@ type Validation struct {
 	PromptTitle, Prompt, ErrorTitle, Error string
 	// ErrorStyle is how a refused value is treated; "" means "stop".
 	ErrorStyle ErrorStyle
+	// NoErrorMessage turns the refusal off: any value can be typed, and
+	// no error is shown. NoInputMessage keeps PromptTitle and Prompt
+	// from being shown. The texts are kept either way.
+	//
+	// Experimental: new in 0.7.
+	NoErrorMessage, NoInputMessage bool
 }
 
 // maxRules bounds the conditional formatting rules, validations and
@@ -661,6 +667,9 @@ func readValidation(d *xml.Decoder, se xml.StartElement, budget, items *int) (v 
 		PromptTitle: unescapeX(attr(se, "promptTitle")), Prompt: unescapeX(attr(se, "prompt")),
 		ErrorTitle: unescapeX(attr(se, "errorTitle")), Error: unescapeX(attr(se, "error")),
 		ErrorStyle: ErrorStyle(attr(se, "errorStyle")),
+		// Both are off when the file does not say.
+		NoErrorMessage: !xmlBool(attr(se, "showErrorMessage")),
+		NoInputMessage: !xmlBool(attr(se, "showInputMessage")),
 	}
 	v.Ranges, cut = parseSqref(attr(se, "sqref"), budget)
 	if v.Type == "none" {
@@ -1336,7 +1345,12 @@ func (s *SheetWriter) AddValidation(v Validation) error {
 	if v.NoDropdown {
 		b.WriteString(` showDropDown="1"`)
 	}
-	b.WriteString(` showInputMessage="1" showErrorMessage="1"`)
+	if !v.NoInputMessage {
+		b.WriteString(` showInputMessage="1"`)
+	}
+	if !v.NoErrorMessage {
+		b.WriteString(` showErrorMessage="1"`)
+	}
 	for _, a := range [][2]string{{"errorTitle", v.ErrorTitle}, {"error", v.Error}, {"promptTitle", v.PromptTitle}, {"prompt", v.Prompt}} {
 		if a[1] != "" {
 			fmt.Fprintf(&b, ` %s="%s"`, a[0], opc.Escape(escapeXString(a[1])))

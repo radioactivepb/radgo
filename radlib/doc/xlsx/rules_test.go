@@ -533,3 +533,43 @@ func TestValidationX12acList(t *testing.T) {
 		}
 	}
 }
+
+// A validation whose messages are off stays off when copied: with
+// showErrorMessage off Excel takes any value.
+func TestValidationMessagesOff(t *testing.T) {
+	val := func(attrs string) string {
+		return `<dataValidation type="whole" sqref="A1"` + attrs + `><formula1>1</formula1><formula2>2</formula2></dataValidation>`
+	}
+	tail := `<dataValidations>` + val(``) + val(` showInputMessage="1" showErrorMessage="1"`) +
+		val(` showInputMessage="true" showErrorMessage="0"`) + val(` showInputMessage="false" showErrorMessage="true"`) + `</dataValidations>`
+	vals, err := openBytes(t, excelFiles(t, tail, "", "", nil)).Sheets[0].Validations()
+	if err != nil || len(vals) != 4 {
+		t.Fatalf("%+v, %v", vals, err)
+	}
+	var b bytes.Buffer
+	w := NewWriter(&b, nil)
+	s, err := w.NewSheet("S")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range vals {
+		if err := s.AddValidation(v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	copied, err := openBytes(t, b.Bytes()).Sheets[0].Validations()
+	if err != nil || len(copied) != 4 {
+		t.Fatalf("%+v, %v", copied, err)
+	}
+	// The error message and the input message off, per validation.
+	for i, want := range [][2]bool{{true, true}, {false, false}, {true, false}, {false, true}} {
+		for _, v := range []Validation{vals[i], copied[i]} {
+			if got := [2]bool{v.NoErrorMessage, v.NoInputMessage}; got != want {
+				t.Errorf("validation %d: off %v, want %v", i, got, want)
+			}
+		}
+	}
+}

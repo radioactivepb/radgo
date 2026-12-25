@@ -550,26 +550,35 @@ func create(p *opc.Writer, name, ct string, data []byte) error {
 	return err
 }
 
-// escapeCellText escapes text and encodes characters XML cannot hold
-// (control characters) as _xHHHH_, as Excel does; a literal "_x" that
-// looks like an escape is protected.
-func escapeCellText(t string) string {
+// escapeCellText encodes text as escapeXString does and escapes it for
+// XML.
+func escapeCellText(t string) string { return opc.Escape(escapeXString(t)) }
+
+// escapeXString encodes characters XML cannot hold (control characters)
+// as _xHHHH_, as Excel does in the texts the format calls ST_Xstring; a
+// literal "_x" that looks like an escape is protected. unescapeX is its
+// inverse.
+func escapeXString(t string) string {
 	var b strings.Builder
+	done := 0 // bytes of t already in b
 	for i, r := range t {
+		var esc string
 		switch {
 		case r == '_' && i+7 <= len(t) && t[i+1] == 'x' && t[i+6] == '_' && isHex4(t[i+2:i+6]):
-			b.WriteString("_x005F_")
+			esc = "_x005F_"
 		case r < 0x20 && r != '\t' && r != '\n' && r != '\r', r == 0xFFFE, r == 0xFFFF:
-			fmt.Fprintf(&b, "_x%04X_", r)
-		case r == '\r':
-			// A raw CR would be normalized to LF by XML parsers.
-			b.WriteString("&#13;")
-		case r == '\t' || r == '\n':
-			b.WriteRune(r)
+			esc = fmt.Sprintf("_x%04X_", r)
 		default:
-			b.WriteString(opc.Escape(string(r)))
+			continue
 		}
+		b.WriteString(t[done:i])
+		b.WriteString(esc)
+		done = i + utf8.RuneLen(r)
 	}
+	if done == 0 {
+		return t
+	}
+	b.WriteString(t[done:])
 	return b.String()
 }
 

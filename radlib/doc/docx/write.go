@@ -181,7 +181,7 @@ type docWriter struct {
 	numList   [][2]int       // in numId order
 	numStart  [][9]int       // per numId and level: the first number
 	media     []media
-	mediaIdx  map[*Image]string
+	mediaIdx  map[mediaKey]*mediaUse
 	drawingID int
 	bookmarks map[string]bool
 	bmID      int
@@ -217,6 +217,19 @@ type docWriter struct {
 type media struct {
 	name, ct string
 	data     []byte
+}
+
+// A picture that many runs show has one part, and its size is read from the
+// data once.
+type mediaKey struct {
+	data dataKey
+	ct   string
+}
+
+type mediaUse struct {
+	name  string
+	w, h  float64 // the pixel size in points, 0 when unknown
+	sized bool
 }
 
 func twips(pt float64) int { return int(math.Round(pt * 20)) }
@@ -255,11 +268,8 @@ func (dw *docWriter) sectionTextWidth(s *Section) float64 {
 	} else if s.Page.Landscape && page.Height > page.Width {
 		page.Width, page.Height = page.Height, page.Width
 	}
-	if m := s.Page.Margins; m != (PageMargins{}) {
-		m = m.valid()
-		return page.Width - m.Left - m.Right - m.Gutter
-	}
-	return page.Width - 2*dw.margin
+	m := s.Page.margins(dw.margin)
+	return page.Width - m.Left - m.Right - m.Gutter
 }
 
 func (dw *docWriter) blocks(b *bytes.Buffer, blocks []Block) {
@@ -587,25 +597,30 @@ func (dw *docWriter) image(b *bytes.Buffer, img *Image, rpr string) {
 		return
 	}
 	if dw.mediaIdx == nil {
-		dw.mediaIdx = map[*Image]string{}
+		dw.mediaIdx = map[mediaKey]*mediaUse{}
 	}
-	name, ok := dw.mediaIdx[img]
-	if !ok {
-		ct := img.ContentType
-		ext := imageExt[ct]
-		if ext == "" {
-			ext, ct = "png", "image/png"
-		}
-		name = fmt.Sprintf("word/media/image%d.%s", len(dw.media)+1, ext)
-		dw.media = append(dw.media, media{name, ct, img.Data})
-		dw.mediaIdx[img] = name
+	ct := img.ContentType
+	ext := imageExt[ct]
+	if ext == "" {
+		ext, ct = "png", "image/png"
 	}
-	id := dw.pkg.AddRel(dw.part, opc.RelImage, name, false)
+	key := mediaKey{keyOf(img.Data), ct}
+	use := dw.mediaIdx[key]
+	if use == nil {
+		use = &mediaUse{name: fmt.Sprintf("word/media/image%d.%s", len(dw.media)+1, ext)}
+		dw.media = append(dw.media, media{use.name, ct, img.Data})
+		dw.mediaIdx[key] = use
+	}
+	id := dw.pkg.AddRel(dw.part, opc.RelImage, use.name, false)
 	w, h := img.Width, img.Height
 	if w <= 0 || h <= 0 {
-		if cfg, _, err := image.DecodeConfig(bytes.NewReader(img.Data)); err == nil {
-			w, h = float64(cfg.Width)*0.75, float64(cfg.Height)*0.75 // 96 dpi
-		} else {
+		if !use.sized {
+			use.sized = true
+			if cfg, _, err := image.DecodeConfig(bytes.NewReader(img.Data)); err == nil {
+				use.w, use.h = float64(cfg.Width)*0.75, float64(cfg.Height)*0.75 // 96 dpi
+			}
+		}
+		if w, h = use.w, use.h; w <= 0 || h <= 0 {
 			w, h = 144, 144
 		}
 	}

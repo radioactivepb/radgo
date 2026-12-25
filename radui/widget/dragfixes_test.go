@@ -401,3 +401,60 @@ func TestTreeReorderEscapeWithFocusElsewhere(t *testing.T) {
 		t.Errorf("moved %d times after Escape", moved)
 	}
 }
+
+// A finger that pulls a list past its end moves no rows; where the list
+// has nothing to scroll it still drags them, and turning back scrolls.
+func TestTouchPullAtListEndMovesNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		rows  int
+		moves int
+	}{{"scrolls", 100, 0}, {"fits", 5, 1}} {
+		l := NewList(tc.rows, func(i int) string { return fmt.Sprint("row ", i) })
+		l.Reorderable = true
+		moves := 0
+		l.OnMove = func([]int, int) { moves++ }
+		r, _ := newTestRoot(t, 300, 300, l)
+		f := &fingers{r: r}
+		f.down_(1, 50, 40)
+		for y := 44.0; y <= 120; y += 4 {
+			f.move(1, 50, y)
+		}
+		f.up(1, 50, 120)
+		if moves != tc.moves {
+			t.Errorf("%s: pulled down at the top: %d moves, want %d", tc.name, moves, tc.moves)
+		}
+		f.down_(2, 50, 100)
+		f.move(2, 50, 120)
+		for y := 116.0; y >= 20; y -= 4 {
+			f.move(2, 50, y)
+		}
+		if tc.rows == 100 && l.s.off.Y == 0 {
+			t.Error("turning back does not scroll")
+		}
+		f.up(2, 50, 20)
+	}
+}
+
+// A finger still drags the scroll bar of a reorderable list from the top.
+func TestTouchDragsListScrollBar(t *testing.T) {
+	l := NewList(100, func(i int) string { return fmt.Sprint("row ", i) })
+	l.Reorderable = true
+	r, _ := newTestRoot(t, 300, 300, l)
+	_, thumb, ok := l.s.thumb(1)
+	if !ok {
+		t.Fatal("no scroll bar")
+	}
+	x, y := thumb.X+thumb.W/2, thumb.Y+thumb.H/2
+	f := &fingers{r: r}
+	f.down_(1, x, y)
+	// The first report is past the slop, before the bar has moved: slower
+	// ones move it, and then the finger pans instead (known, not wanted).
+	for i := 1; i <= 5; i++ {
+		f.move(1, x, y+float64(16*i))
+	}
+	f.up(1, x, y+80)
+	if l.s.off.Y < 500 {
+		t.Errorf("the bar dragged by 80 scrolled to %v", l.s.off.Y)
+	}
+}

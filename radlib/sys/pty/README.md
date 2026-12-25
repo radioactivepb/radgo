@@ -40,7 +40,7 @@ The controller is one end of a private named pipe, which refuses remote clients 
 
 ### Status
 
-Experimental: the Pty type is new in 0.7, in place of an \*os.File. It has run on a Mac (macOS, Apple silicon) and on Windows. [Winsize](<#Winsize>), which the Stable sys/term uses, stays as it is.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). The Pty type is new in 0.7, in place of an \*os.File. It has run on a Mac (macOS, Apple silicon) and on Windows 11.
 
 The package comes from RadTerm (radterm \#32, \#52), where the Linux code runs every shell. Before 0.7, with the \*os.File API, the tests, Close unblocking a pending Read among them, ran on GitHub's Macs and passed on a real Mac, and the Windows ConPTY backend was tested on the GitHub Windows runners and tried by hand on Windows 11 through widget/terminal (0.3).
 

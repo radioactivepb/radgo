@@ -373,7 +373,7 @@ type AppImageOptions struct {
 	// AppImageUpdate, such as
 	// "gh-releases-zsync|owner|repo|latest|Notes-*x86_64.AppImage.zsync".
 	UpdateInfo string
-	// Compression of the image; zero means Zstd.
+	// Compression of the image; zero means Zstd, at level 19.
 	Compression squashfs.Compression
 	// ModTime fixes every timestamp, for reproducible builds.
 	ModTime time.Time
@@ -410,7 +410,14 @@ func (a *App) AppImage(out string, opt *AppImageOptions) error {
 	}
 	_, err = f.Write(rt)
 	if err == nil {
-		err = squashfs.Write(f, appDirFS{os.DirFS(root), root}, &squashfs.Options{Compression: opt.Compression, ModTime: opt.ModTime})
+		o := &squashfs.Options{Compression: opt.Compression, ModTime: opt.ModTime}
+		if o.Compression == 0 || o.Compression == squashfs.Zstd {
+			// Above squashfs's own 15: at the same level compress/zstd
+			// gives a larger result than libzstd, which other AppImage
+			// tools use (#537).
+			o.Level = 19
+		}
+		err = squashfs.Write(f, appDirFS{os.DirFS(root), root}, o)
 	}
 	if cerr := f.Close(); err == nil {
 		err = cerr

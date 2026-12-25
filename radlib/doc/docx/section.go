@@ -400,7 +400,7 @@ func (rd *reader) hdrFtrPart(part string) []Block {
 	rd.hdrFtrCache[key] = nil
 	// All header and footer parts share one budget of XML bytes and one
 	// of nodes, so many large parts cannot multiply what one part may use.
-	size := rd.pkg.Size(part) + rd.pkg.RelsSize(part)
+	size := rd.pkg.Inflation(part) + rd.pkg.RelsInflation(part)
 	if size > rd.hfBytes || size < 0 {
 		return nil
 	}

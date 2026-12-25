@@ -21,8 +21,9 @@ type elem struct {
 var errTooComplex = errors.New("docx: XML nested too deeply or too large")
 
 // parseTree reads an XML document into a tree, bounded in depth, node
-// count and attributes (twice the nodes, and a little for a small budget's
-// namespace declarations).
+// count and attributes: three times the nodes (a plain paragraph with
+// Word's revision IDs has eight in three elements), and a little for a small
+// budget's namespace declarations.
 func parseTree(r io.Reader, maxNodes int) (*elem, error) {
 	t, _, err := parseTreeCount(r, maxNodes)
 	return t, err
@@ -66,7 +67,7 @@ func parseTreeCount(r io.Reader, maxNodes int) (_ *elem, nodes int, _ error) {
 		case xml.StartElement:
 			nodes++
 			attrs += len(t.Attr)
-			if len(stack) > 256 || nodes > maxNodes || attrs > 2*maxNodes+1024 {
+			if len(stack) > 256 || nodes > maxNodes || attrs > 3*maxNodes+1024 {
 				return nil, nodes, errTooComplex
 			}
 			e := &elem{space: t.Name.Space, name: t.Name.Local, attrs: t.Attr}

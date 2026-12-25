@@ -42,9 +42,10 @@ func parseTree(r io.Reader, maxNodes int) (*node, error) {
 		case xml.StartElement:
 			n++
 			// Attributes are bounded too: they take as much memory as
-			// elements.
+			// elements. A formula cell has five, or six with a currency,
+			// in two elements.
 			attrs += len(t.Attr)
-			if len(stack) > 512 || n > maxNodes || attrs > 2*maxNodes+1024 {
+			if len(stack) > 512 || n > maxNodes || attrs > 3*maxNodes+1024 {
 				return nil, errTooComplex
 			}
 			e := &node{space: t.Name.Space, name: t.Name.Local, attrs: t.Attr}

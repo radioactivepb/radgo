@@ -257,3 +257,45 @@ func TestDeepWrappersCost(t *testing.T) {
 	b := ampDoc(t, strings.Repeat(`<w:customXml>`, 250)+strings.Repeat(`<w:p/>`, 100000)+strings.Repeat(`</w:customXml>`, 250), "", nil)
 	ampCost(t, 200, 10*time.Second, func() { ampMustRead(t, b) })
 }
+
+// A document may hold any amount of pictures that take as much of the file.
+func TestImagesTotalCountsInflation(t *testing.T) {
+	noise := make([]byte, 1<<20) // does not compress
+	rand.NewChaCha8([32]byte{}).Read(noise)
+	var body, rels strings.Builder
+	extra := map[string]string{}
+	for i := range 10 {
+		id := "i" + string(rune('a'+i))
+		body.WriteString(strings.Replace(ampDrawing(1), `"i"`, `"`+id+`"`, 1))
+		rels.WriteString(ampRel(id, "image", "media/"+id+".png", ""))
+		extra["word/media/"+id+".png"] = "\x89PNG\r\n\x1a\n" + string(noise)
+	}
+	d, err := ampRead(ampDoc(t, body.String(), rels.String(), extra), &Options{MaxPartSize: 2 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range d.Blocks {
+		if r := b.(*Paragraph).Runs; len(r) != 1 || r[0].Image == nil || len(r[0].Image.Data) < 1<<20 {
+			t.Error("a picture is missing")
+		}
+	}
+}
+
+// Word allows 253 characters in a style name, 759 bytes in Chinese.
+func TestLongestStyleNameKept(t *testing.T) {
+	name := strings.Repeat("样", 253)
+	styles := `<w:styles ` + ampW + `><w:style w:type="paragraph" w:styleId="s"><w:name w:val="` + name + `"/></w:style></w:styles>`
+	d := ampMustRead(t, ampDoc(t, `<w:p><w:pPr><w:pStyle w:val="s"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>`,
+		ampRel("s", "styles", "styles.xml", ""), map[string]string{"word/styles.xml": styles}))
+	if got := d.Blocks[0].(*Paragraph).StyleName; got != name {
+		t.Errorf("a style name of %d bytes came back with %d", len(name), len(got))
+	}
+}
+
+// Word gives each plain paragraph eight attributes in three elements.
+func TestAttributeBoundAllowsRevisionIDs(t *testing.T) {
+	p := `<p a="" b="" c="" d="" e="" f=""><r a=""><t a="">x</t></r></p>`
+	if _, err := parseTree(strings.NewReader(`<b>`+strings.Repeat(p, 10000)+`</b>`), 30001); err != nil {
+		t.Error(err)
+	}
+}

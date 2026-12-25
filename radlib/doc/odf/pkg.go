@@ -11,6 +11,8 @@ import (
 	"os"
 	"path"
 	"strings"
+
+	"git.radon.win/radon/radgo/radlib/doc/internal/opc"
 )
 
 // ErrFormat reports a file that is not a readable OpenDocument file of
@@ -31,8 +33,9 @@ func (e flatTooLarge) Unwrap() []error { return []error{ErrTooLarge, ErrFormat} 
 // Options configure reading.
 type Options struct {
 	// MaxPartSize limits the decompressed size of each part (content,
-	// styles, images), of all the images together and of a flat XML
-	// file, in bytes; 0 means 256 MiB.
+	// styles, images), and of a flat XML file, in bytes; 0 means 256 MiB.
+	// All the images together have the same limit, for which only what an
+	// image has beyond 32 times its compressed size counts.
 	// A negative value or math.MaxInt64 means no limit, for trusted files
 	// only: a zip entry of a few KiB can then decompress to more bytes
 	// than memory holds.
@@ -57,8 +60,8 @@ type pkg struct {
 	opt      Options
 	// images caches package image files by name, nil for one that cannot
 	// be read, so a file that many draw:image elements refer to is read
-	// and retained once. imageLeft is the bytes all of them may still
-	// have, and imagesTooLarge that there were more.
+	// and retained once. imageLeft is what they may still decompress to
+	// (see imageFile), and imagesTooLarge that there were more.
 	images         map[string][]byte
 	imageLeft      int64
 	imagesTooLarge bool
@@ -108,6 +111,9 @@ func openPkg(r io.ReaderAt, size int64, opt *Options) (*pkg, error) {
 	zr, err := zip.NewReader(r, size)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+	}
+	if opc.Overlapping(zr.File) {
+		return nil, fmt.Errorf("%w: zip entries overlap", ErrFormat)
 	}
 	p.files = map[string]*zip.File{}
 	for _, f := range zr.File {
@@ -183,8 +189,9 @@ func (p *pkg) image(img *node) ([]byte, string) {
 }
 
 // imageFile returns the bytes of a picture in the package, or nil for one
-// that cannot be read. All of a document's pictures together have at most
-// MaxPartSize bytes: past that the document is refused.
+// that cannot be read. All of a document's pictures together may
+// decompress to MaxPartSize bytes more than their compressed sizes explain:
+// past that the document is refused.
 func (p *pkg) imageFile(name string) []byte {
 	if data, ok := p.images[name]; ok {
 		return data
@@ -198,15 +205,15 @@ func (p *pkg) imageFile(name string) []byte {
 		return nil
 	}
 	// Reading gives no more than the size the ZIP directory states.
-	switch size := f.UncompressedSize64; {
-	case size > uint64(p.opt.MaxPartSize):
+	if f.UncompressedSize64 > uint64(p.opt.MaxPartSize) {
 		return nil // over the limit of a part
-	case size > uint64(p.imageLeft):
+	}
+	n := opc.Inflation(f)
+	if n > p.imageLeft {
 		p.imagesTooLarge, p.imageLeft = true, 0
 		return nil
-	default:
-		p.imageLeft -= int64(size)
 	}
+	p.imageLeft -= n
 	data, err := p.read(name)
 	if err != nil {
 		return nil

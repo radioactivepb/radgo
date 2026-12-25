@@ -15538,9 +15538,11 @@ RichEditor edits styled text: bold, italic, strikethrough and code, links and pi
 
 The editing text (Text) holds the paragraphs joined by '\\n', hard line breaks as U\+2028 and each picture as U\+FFFC. All offsets are bytes into it. Markdown the editor cannot show as formats (a table, raw HTML, a footnote, a list deeper than MaxRichIndent) is kept as source: it shows in monospace on a tinted band, is edited as plain Markdown and is written back as it was while unchanged. Emphasis Markdown has no delimiters for, such as bold "(b)" in "a(b)", is written as \<strong\>, \<em\> or \<del\> tags, which the editor reads as the formats.
 
-Keys: Enter splits the paragraph; on an empty list item it outdents, and at the top level ends the list; on an empty last code line it leaves the code block. Shift\+Enter inserts a line break. Backspace at a paragraph's start first takes its format off (list marker, quote, heading), then joins it to the paragraph before. Tab and Shift\+Tab indent and outdent list items and insert a tab in code; elsewhere they move the focus, as they always do after Escape. The format actions' shortcuts (FormatActions) work while the editor has the focus. Primary\+click follows a link; clicking a task box ticks it.
+A code block holds no pictures: where a paragraph with one becomes or joins code, its alternative text stands in. A heading of level 3 to 6 is one line, as Markdown writes it: its line breaks become spaces.
 
-Copy puts Markdown (text/markdown), HTML and plain text on the clipboard. Paste takes Markdown first, then HTML (converted with markdown.FromHTML), then a picture (OnPasteImage), then plain text. Inside a code block a paste is always plain text. From Word, Word Online and Google Docs it keeps bold, italic and struck text, text in a typewriter font as code, links, headings, lists with their levels and numbers, checklists and tables; comments and hidden text are left out.
+Keys: Enter splits the paragraph; on an empty list item it outdents, and at the top level ends the list; on an empty last code line it leaves the code block. Shift\+Enter inserts a line break (in a heading of level 3 to 6 it splits the paragraph, as Enter does). Backspace at a paragraph's start first takes its format off (list marker, quote, heading), then joins it to the paragraph before. Tab and Shift\+Tab indent and outdent list items and insert a tab in code; elsewhere they move the focus, as they always do after Escape. The format actions' shortcuts (FormatActions) work while the editor has the focus. Primary\+click follows a link; clicking a task box ticks it.
+
+Copy puts Markdown (text/markdown), HTML and plain text on the clipboard. Paste takes Markdown first, then HTML (converted with markdown.FromHTML), then a picture (OnPasteImage), then plain text. Inside a code block a paste is always plain text. From Word, Word Online and Google Docs it keeps bold, italic and struck text, text in a typewriter font as code, links, headings, lists with their levels and numbers, checklists and tables; comments and hidden text are left out. Text whose white space the HTML keeps (white\-space: pre or pre\-wrap) keeps its line breaks and indentation, and a block of it in a typewriter font, as code editors copy code, is pasted as code.
 
 Markdown typed in the text becomes formats (Autoformat). SetStyler takes a spellcheck.Checker to underline misspelled words, and its MenuFor gives the suggestions for ContextMenu.
 
@@ -15732,7 +15734,7 @@ HTML returns the content as an HTML fragment, as markdown.RenderHTML writes it w
 func (e *RichEditor) IndentList()
 ```
 
-IndentList moves the selection's list items a level deeper.
+IndentList moves the selection's list items a level deeper, at most one below the item before: Markdown has no deeper form, so the first item of a list stays where it is.
 
 <a name="RichEditor.InsertImage"></a>
 ### func (\*RichEditor) InsertImage
@@ -22601,7 +22603,7 @@ Wrap reports whether long lines wrap (see SetWrap).
 func (a *TextArea) WrapSelection(before, after, placeholder string)
 ```
 
-WrapSelection puts before and after around the selection, as a Bold or Code button does ("\*\*", "\*\*"). When the markers are already there, just outside the selection or at its two ends, it takes them off instead, so the same button toggles. With nothing selected it inserts before\+placeholder\+after and selects placeholder, ready to type over (an empty placeholder leaves the caret between the markers). It is one undo step and does nothing on a read\-only area.
+WrapSelection puts before and after around the selection, as a Bold or Code button does ("\*\*", "\*\*"). When the markers are already there, just outside the selection or at its two ends, it takes them off instead, so the same button toggles. With nothing selected it inserts before\+placeholder\+after and selects placeholder, ready to type over (an empty placeholder leaves the caret between the markers). A "\*" or "\_" marker is not found in "\*\*" or "\_\_" (bold), so Italic on bold text adds to it. It is one undo step and does nothing on a read\-only area.
 
 <details><summary>Example</summary>
 <p>

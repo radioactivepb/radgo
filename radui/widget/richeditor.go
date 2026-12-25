@@ -40,9 +40,14 @@ type RichEditorOptions struct {
 // delimiters for, such as bold "(b)" in "a(b)", is written as <strong>,
 // <em> or <del> tags, which the editor reads as the formats.
 //
+// A code block holds no pictures: where a paragraph with one becomes or
+// joins code, its alternative text stands in. A heading of level 3 to 6
+// is one line, as Markdown writes it: its line breaks become spaces.
+//
 // Keys: Enter splits the paragraph; on an empty list item it outdents,
 // and at the top level ends the list; on an empty last code line it
-// leaves the code block. Shift+Enter inserts a line break. Backspace at
+// leaves the code block. Shift+Enter inserts a line break (in a heading
+// of level 3 to 6 it splits the paragraph, as Enter does). Backspace at
 // a paragraph's start first takes its format off (list marker, quote,
 // heading), then joins it to the paragraph before. Tab and Shift+Tab
 // indent and outdent list items and insert a tab in code; elsewhere
@@ -57,7 +62,9 @@ type RichEditorOptions struct {
 // Online and Google Docs it keeps bold, italic and struck text, text in
 // a typewriter font as code, links, headings, lists with their levels
 // and numbers, checklists and tables; comments and hidden text are left
-// out.
+// out. Text whose white space the HTML keeps (white-space: pre or
+// pre-wrap) keeps its line breaks and indentation, and a block of it in
+// a typewriter font, as code editors copy code, is pasted as code.
 //
 // Markdown typed in the text becomes formats (Autoformat). SetStyler
 // takes a spellcheck.Checker to underline misspelled words, and its
@@ -138,6 +145,9 @@ type RichEditor struct {
 	// runs after the model follows that edit (inside the undo step).
 	ins  *richRun
 	post func(text string, at int, s string)
+	// exact makes the next edit go in as it is (see fit): its post sets
+	// the formats.
+	exact bool
 
 	acts    []*Action
 	actFor  map[string]*Action
@@ -168,6 +178,8 @@ func NewRichEditor(opt *RichEditorOptions) *RichEditor {
 	a.ed.rich = &richHook{
 		para:    e.para,
 		changed: e.changed,
+		fit:     e.fit,
+		plain:   func(a, b int) string { return e.doc.plainText(e.Text(), a, b) },
 		access:  e.access,
 		follow:  e.accessFollow,
 		state:   func() any { return e.doc.state() },
@@ -1098,9 +1110,30 @@ func (e *RichEditor) setParas(fn func(f *ParagraphFormat)) {
 	}
 	a, b := e.Selection()
 	t := e.Text()
-	before := e.doc.state()
-	e.doc.setParas(t, richParaOf(t, a), richParaOf(t, b), fn)
-	e.area.ed.stateStep(before)
+	ka, kb := richParaOf(t, a), richParaOf(t, b)
+	// fn once for each paragraph, then what the new formats cannot hold.
+	var next []ParagraphFormat
+	var edits []richEdit
+	for p := ka; p <= kb && p < len(e.doc.paras); p++ {
+		f := e.doc.paras[p]
+		wasSrc := f.Source
+		fn(&f)
+		f.Source = f.Source && !wasSrc
+		next = append(next, f)
+		x, y := e.bounds(p)
+		edits = append(edits, e.doc.unfit(t, x, y, f.normal())...)
+	}
+	set := func(t string) {
+		i := 0
+		e.doc.setParas(t, ka, kb, func(f *ParagraphFormat) { *f = next[i]; i++ })
+	}
+	if len(edits) > 0 {
+		e.replaceMany(edits, set)
+	} else {
+		before := e.doc.state()
+		set(t)
+		e.area.ed.stateStep(before)
+	}
 	e.area.sync(true)
 	e.syncActions()
 	e.kindNow = e.kindName(e.ParagraphFormat())

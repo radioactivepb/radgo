@@ -981,8 +981,9 @@ that is untried may work, and nobody has seen it work.
 - **Accessibility.** AT-SPI on Linux and NSAccessibility on macOS
   (tested in-process). On macOS 27, before 0.7.0, a run with VoiceOver
   read controls, text fields, tables, tabs, headings, links, a picture in
-  a rich editor and a Markdown preview; in a terminal typing was read, but
-  whole lines of new output could go unsaid (#544). Trees, calendar days
+  a rich editor and a Markdown preview; in a terminal typing was read. Whole lines of new
+  output went unsaid in that run; they are read since (#544, tried on
+  macOS 27). Trees, calendar days
   and long lists were checked earlier, by a script that read VoiceOver's
   caption panel. Text exposes characters, words, sentences and visual lines
   (soft wraps included), with character extents and offset-at-point

@@ -52,6 +52,6 @@
 // Intel Macs (amd64) are compiled and vetted only. Package a11y's
 // NSAccessibility adapter uses this package; it is tested in-process and
 // with VoiceOver on macOS 27: a run before 0.7.0 of controls, text,
-// tables, tabs, headings, links and a terminal, where whole lines of new
-// output could go unsaid (#544).
+// tables, tabs, headings, links and a terminal. Whole lines of new
+// terminal output went unsaid then and are read since (#544).
 package darwin

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 	"git.radon.win/radon/radgo/radlib/net/jsonrpc"
 	"git.radon.win/radon/radgo/radlib/net/lsp/internal/fakeserver"
 )
@@ -26,7 +27,8 @@ func TestMain(m *testing.M) {
 		helperServer(mode)
 		return
 	}
-	os.Exit(m.Run())
+	// The package reaches sys/dbus through sys/shellenv.
+	testutil.IsolatedMain(m)
 }
 
 func helperServer(mode string) {

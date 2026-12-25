@@ -545,10 +545,12 @@ type TooLargeError struct {
 	fields bool
 }
 
+// Error gives the message's size.
 func (e *TooLargeError) Error() string {
 	return fmt.Sprintf("dbus: message too large (%d bytes)", e.Size)
 }
 
+// Unwrap returns ErrTooLarge.
 func (e *TooLargeError) Unwrap() error { return ErrTooLarge }
 
 // Read reads the next message. A message whose body or header fields

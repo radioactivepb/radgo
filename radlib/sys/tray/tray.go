@@ -120,6 +120,9 @@
 // tried on Windows 11, macOS 27 and KDE Plasma 6.8. GNOME was not tried:
 // what it sends was read in the source of its AppIndicator extension 57.
 //
+// Options.WaitForHost is new in 0.7. It is tested against a fake watcher
+// and a fake shell, not at a real login.
+//
 // # Windows limits
 //
 // Icon names a program icon resource ("APP", or "#101" for a numeric
@@ -127,11 +130,14 @@
 // the system's application icon. Template, OnScroll (the notification
 // area reports no wheel) and the Image and Icon of menu items are not
 // used. Tooltips show at most 127 UTF-16 units. If no taskbar runs when
-// New is called, New returns ErrUnavailable rather than waiting for one.
+// New is called, New returns ErrUnavailable; set Options.WaitForHost to
+// wait for one.
 package tray
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"image"
 )
 
@@ -218,10 +224,43 @@ type Options struct {
 	//
 	// Experimental: new in 0.6.
 	OnMenu func(open bool)
+
+	// WaitForHost makes New wait for the tray to appear instead of
+	// returning ErrUnavailable, for a program started at login, before
+	// the panel or taskbar is up. On Linux and the BSDs New waits for a
+	// StatusNotifierWatcher and for a host registered with it; on
+	// Windows it waits while the shell refuses the icon. macOS ignores
+	// the field.
+	//
+	// New waits until its context ends: the 5 seconds it otherwise
+	// allows a context without a deadline do not apply. With a context
+	// that never ends, such as context.Background(), New waits for ever
+	// on a desktop without a tray (GNOME without the AppIndicator
+	// extension, for instance). When the context ends during the wait,
+	// New returns an error that matches both ErrUnavailable and the
+	// context's error with errors.Is. New blocks while it waits, so on
+	// Linux and Windows a program with a window of its own calls it on
+	// another goroutine (on macOS it does not wait, and must be on the
+	// main thread). On Linux and the BSDs, New does not wait for a
+	// session bus: without one it returns ErrUnavailable at once.
+	//
+	// Experimental: new in 0.7.
+	WaitForHost bool
 }
 
 // ErrUnavailable is returned when the desktop has no tray: on Linux,
 // when no StatusNotifierWatcher runs (GNOME without the AppIndicator
 // extension, for instance); on Windows, when the shell refuses the icon
-// (no taskbar, as in a service).
+// (no taskbar, as in a service). Options.WaitForHost waits for a tray
+// instead.
 var ErrUnavailable = errors.New("tray: no system tray")
+
+// unavailableAfterWait makes the error of a New that waited for a host
+// (Options.WaitForHost) and whose ctx ended match ErrUnavailable as well as
+// ctx.Err().
+func unavailableAfterWait(ctx context.Context, err error) error {
+	if cerr := ctx.Err(); err != nil && cerr != nil && !errors.Is(err, ErrUnavailable) {
+		return fmt.Errorf("%w: %w", ErrUnavailable, cerr)
+	}
+	return err
+}

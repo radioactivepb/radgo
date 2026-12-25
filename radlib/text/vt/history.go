@@ -2,6 +2,7 @@ package vt
 
 import (
 	"encoding/binary"
+	"math"
 	"strings"
 	"unsafe"
 )
@@ -671,15 +672,18 @@ func (s *Screen) PosToView(p Pos, offset int) int {
 }
 
 // AbsLine returns the line with stable number n, or nil if it is gone.
-func (s *Screen) AbsLine(n int64) []Cell {
+func (s *Screen) AbsLine(n int64) []Cell { return s.absLine(s.buf, n) }
+
+// absLine is AbsLine while screen b shows.
+func (s *Screen) absLine(b *buffer, n int64) []Cell {
 	rel := n - s.hist.total
 	if rel >= 0 {
 		if rel < int64(s.rows) {
-			return s.buf.lines[rel]
+			return b.lines[rel]
 		}
 		return nil
 	}
-	if s.buf != s.primary {
+	if b != s.primary {
 		return nil
 	}
 	hi := int64(s.hist.n) + rel
@@ -730,9 +734,47 @@ func (s *Screen) Text(a, b Pos) string {
 	if b.Less(a) {
 		a, b = b, a
 	}
+	return s.text(s.buf, a, b)
+}
+
+// MainText returns the text of the last rows rows of the main screen and its
+// history, also while a program shows the alternate screen: to save a
+// session, for example, or to show the output before a full-screen program.
+// The blank rows at the end are left out and do not count. 0 or less means
+// all rows. The text is as from Text: lines that were soft-wrapped come whole
+// and trailing blanks are dropped. It starts in the middle of a line when the
+// first of the rows does.
+//
+// Experimental: new in 0.7.
+func (s *Screen) MainText(rows int) string {
+	first, last := s.hist.total-int64(s.hist.n), s.LastLine()
+	for last >= first && blankText(s.absLine(s.primary, last)) {
+		last--
+	}
+	if last < first {
+		return ""
+	}
+	if rows > 0 {
+		first = max(first, last-int64(rows)+1)
+	}
+	return s.text(s.primary, Pos{Line: first}, Pos{Line: last, Col: math.MaxInt})
+}
+
+// blankText reports whether l has no text but spaces.
+func blankText(l []Cell) bool {
+	for i := range l {
+		if r := l[i].Rune; r != 0 && r != ' ' {
+			return false
+		}
+	}
+	return true
+}
+
+// text is Text while screen buf shows; a is not after b.
+func (s *Screen) text(buf *buffer, a, b Pos) string {
 	var out strings.Builder
 	for n := a.Line; n <= b.Line; n++ {
-		line := s.AbsLine(n)
+		line := s.absLine(buf, n)
 		from, to := 0, len(line)-1
 		if n == a.Line {
 			from = a.Col

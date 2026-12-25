@@ -17,13 +17,52 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## Unreleased (0.7)
 
 ### RadLib
-- text/vt/keys (#546, breaking; the package is Experimental): a key is a `keys.Code` everywhere, never an X11 keysym, with a constant for every key and codes of their own for the keypad's navigation keys. `EncodeRune` and `USText` take `Mods`.
+- **Became Stable:** crypto/age, text/editorconfig, sys/trash, sys/term, sys/objc, sys/ffi (not its `Stub` names, and not on Linux), sys/serial, sys/sound, app/settings, app/logging, app/crash, encoding/terminfo, media/audio, media/wav, media/flac, media/mp3, media/vorbis and media/opus. In packages that were Stable, most names marked Experimental lost the mark (app/pack, app/instance, sys/assoc, text/buffer, font/sfnt, unicode/emoji, unicode/segment). 50 missing doc comments are written.
+- text/vt/keys (#546, breaking; the package is Experimental): `Encode` takes a whole key event, a `Key` with the `Code`, what it types on the layout in use, its text and its modifiers, and does the work of `EncodeKitty`, `EncodeKeypad`, `EncodeModifyOther` and `EncodeRune`, which are gone. A key is a `keys.Code` everywhere, never an X11 keysym, with a constant for every key. `USKey` makes a `Key` of a US layout, and `vt.Modes.Keys` fills the modes.
+- sys/proc (#518, #515, #412, Experimental): `Ancestors` lists what a process descends from. `End` ends a process only if it is still the one the caller saw. `CleanEnviron` is the environment without what the AppImage runtime set for this program, for programs it starts. `Holders` tells which of your processes have a file open, their working folder or a mapped file below a folder (Linux, macOS).
+- sys/atomicfile (#517, Experimental): `RenameNoReplace` renames a file or folder and never overwrites.
+- sys/tray (#516, Experimental): `Options.WaitForHost` makes `New` wait for the panel or taskbar to appear, as at login, on Linux and Windows.
+- sys/msix (#413, new, Experimental): for Windows packaged apps: `PackageIdentity`, `AppDataRedirected`, `FindPackage`.
+- sys/appctl (#411, new, Experimental): `AskQuit` asks another running program to quit, `BringToFront` brings its window to the front.
+- sys/shellenv (#414, Experimental): `SessionEnviron` returns the graphical session's variables to a program started over ssh or by a service.
+- sys/winname, sys/sandbox (#519, new, Experimental): check file names for Windows, and tell whether the program is a Flatpak or Snap app.
+- text/vt (#449, Experimental): with `Options.OnResume` a large picture is decoded beside the terminal instead of holding up `Write` (`Screen.Resume`, `Waiting`, `CancelWait`).
+- text/vt (#386, #389, Experimental): `Screen.MainText` is the main screen's text while a full-screen program shows. `Screen.SetTracer` reports what the screen reads, for an inspector.
+- internal/apicompat: a change to a name marked Experimental no longer fails the release check; marking a released name does. A new unmarked name of a Stable package fails until api-new.txt lists it.
 - app/pack (#514): `App.AdHocSign` signs a macOS .app ad hoc on any system.
 - cad/drawing (538): `Text.Backwards` and `Text.UpsideDown` for mirrored text. cad/dxf and cad/dwg read and write them, and cad/render draws them. Code that makes a `Text` without field names must change.
+- app/pack: two `Programs` with one file name are an error; one overwrote the other.
+- app/settings: an empty map entry is kept.
+- media/opus: a seek to before the start is an error.
+- media/ogg: a file that is cut in a page header ends with `io.EOF`.
+- sys/objc: `%#v` of an `ID` can't crash the program (new method `ID.Format`).
 - image/vectorize (532): `Trace` takes about a third of the time on dense sheets, with the same result.
 
 ### RadUI
-- widget/terminal/keymap (#546, new, Experimental): turns window's key events into the keys that radlib/text/vt/keys encodes.
+- **Became Stable:** most names marked Experimental in window, widget, a11y, text and widget/spellcheck.
+- widget/terminal/keymap (#546, new, Experimental): turns window's key events into the `keys.Key` that radlib/text/vt/keys encodes.
+- widget/terminal: `View` sends the Alt too for Alt with a digit of the keypad that types without Num Lock, and a held key of that kind repeats for programs that ask for repeats.
+- window: pointer lock and custom cursors (`Window.LockPointer`, `App.NewCursor` and what belongs to them) are marked Experimental by name; the package's documentation has said so all along.
+- widget/terminal (#449): `View` and `Output` go on drawing and taking keys while a large picture in the output is decoded.
+- widget: `CaretRect` of a widget outside a `Root` no longer panics.
+- pdfcanvas: text masks made for LCD screens are drawn.
+
+## 0.6.3 (2026-12-25)
+
+Release notes: [release/v0.6.3-notes.md](release/v0.6.3-notes.md).
+
+### RadUI
+- window (#556, Wayland): a window with `SessionOwnSize` that comes back maximized, fullscreen or tiled returns to the app's size when it leaves that state; on KDE it stayed as large as the screen. Found and fixed by RadTerm.
+- window (#496): Ctrl and the "+" key of German, Nordic, Spanish and Portuguese keyboard layouts is Ctrl++ (`KeyEqual`); it was `KeyUnknown`, so zooming in did nothing.
+- window (#552, X11): a program that runs for weeks no longer stops opening menus and windows when its 2 million resource ids are used up.
+- platform/wayland (#551): menus, tooltips and dialogs closed before their first frame was shown no longer stay in memory.
+- gfx/gpu (macOS): two or more windows that move at the same time no longer keep a processor core busy while they wait for the screen.
+- gfx/gpu (Windows): opening a window while another App's window with the same `Renderer` draws no longer uses the graphics card from two threads at once, which Direct3D doesn't allow.
+- gfx/gpu: after several very large frames in a row, the memory they needed is given back. All but one kept it until the `Renderer` was closed.
+
+### RadLib
+- sys/notify (#553, Linux): after the notification server restarts, `Send` and `Withdraw` no longer touch other programs' notifications, and the old ones are reported closed.
+- sys/fswatch (#562, Windows): a watcher no longer keeps an entry for every watched folder that was deleted.
 
 ## 0.6.2 (2026-12-25)
 

@@ -24,42 +24,47 @@ import (
 // offscreen ones. The Root also looks for the optional interfaces below
 // (Clipboarder, TextInputHost, AgedHost, ...) with type assertions.
 type Host interface {
-	// Size is the content size in logical pixels and Scale the device
-	// pixels per logical pixel. Framebuffer returns the surface to draw
-	// the next frame into, Size times Scale in device pixels, and
-	// Present shows it. FramePending reports that a presented frame is
-	// not yet on screen, so the Root waits before drawing another.
-	// SetCursor sets the pointer shape.
+	// Size returns the content size in logical pixels.
 	Size() (w, h int)
+	// Scale returns the device pixels per logical pixel.
 	Scale() float64
+	// Framebuffer returns the surface to draw the next frame into, Size
+	// times Scale in device pixels.
 	Framebuffer() *gfx.Surface
+	// Present shows what was drawn into the Framebuffer. Root.Frame
+	// returns its error.
 	Present() error
+	// FramePending reports whether a presented frame is not yet on the
+	// screen; the Root waits for it before it draws another.
 	FramePending() bool
+	// SetCursor sets the pointer's shape over the content.
 	SetCursor(window.Cursor)
 }
 
 // Clipboarder is implemented by hosts with a system clipboard.
 type Clipboarder interface {
-	// SetClipboard puts text on the clipboard; Clipboard returns its
-	// text and whether it holds any.
+	// SetClipboard puts text on the clipboard.
 	SetClipboard(s string)
+	// Clipboard returns the clipboard's text and whether it holds any.
 	Clipboard() (string, bool)
 }
 
 // PrimarySelector is implemented by hosts with a primary selection (the
 // middle-click paste of Linux desktops).
 type PrimarySelector interface {
-	// SetPrimarySelection sets the primary selection; PrimarySelection
-	// returns it and whether there is one.
+	// SetPrimarySelection sets the primary selection's text.
 	SetPrimarySelection(s string)
+	// PrimarySelection returns the primary selection's text and whether
+	// there is any.
 	PrimarySelection() (string, bool)
 }
 
 // TextInputHost is implemented by hosts that talk to input methods.
 type TextInputHost interface {
 	// EnableTextInput turns the input method on for a field, or updates
-	// where it is; DisableTextInput turns it off.
+	// where the field is.
 	EnableTextInput(window.TextInputSpec)
+	// DisableTextInput turns the input method off.
 	DisableTextInput()
 }
 
@@ -76,20 +81,18 @@ type TextInputClient interface {
 // Dragger is implemented by hosts that take part in drag and drop.
 type Dragger interface {
 	// AcceptDrop tells the desktop which type a drop over the window
-	// would take ("" for none). StartDrag starts dragging data (MIME
-	// type to contents) out of the window and reports whether the drag
-	// began. Each drag that began ends with one window.DragEndEvent, and
-	// in the order they began: one still open when the next begins ends
-	// first.
+	// would take ("" for none).
 	AcceptDrop(mime string)
+	// StartDrag starts dragging data (MIME type to contents) out of the
+	// window and reports whether the drag began. Each drag that began
+	// ends with one window.DragEndEvent, and in the order they began:
+	// one still open when the next begins ends first.
 	StartDrag(data map[string][]byte) bool
 }
 
 // ShortcutCapturer is implemented by hosts whose system takes some key
 // presses before the app sees them, as the macOS menu bar does. A
 // ShortcutEditor turns the capture on while it records.
-//
-// Experimental: this interface may change in a later release.
 type ShortcutCapturer interface {
 	// SetShortcutCapture, while on, has every key press reach the app;
 	// it reports whether the system takes any otherwise.
@@ -254,7 +257,7 @@ type Root struct {
 	// windows of their own (ShowDialogWindow) where it can, and as a
 	// layer in the window where it cannot: the host is not a window,
 	// the window is fullscreen, or the dialog's window does not open.
-	// The zero value keeps in-window dialogs. Experimental.
+	// The zero value keeps in-window dialogs.
 	DialogWindows bool
 	// DialogSheets shows the Root's dialog windows (ShowDialogWindow,
 	// and so every ShowDialog while DialogWindows is on) as macOS
@@ -266,7 +269,7 @@ type Root struct {
 	// inside the window. Dialogs shown from a sheet are sheets on it.
 	// Off by default.
 	//
-	// Experimental: new in 0.6.
+	// Experimental: new in 0.6, as is window.Options.Sheet, which it sets.
 	DialogSheets bool
 	// Dialog windows (dialogwindow.go): the factory that opens them (nil
 	// where the host cannot), whether they can be sheets there, the Roots
@@ -2321,14 +2324,15 @@ type FrameInfo struct {
 	Painted []gfx.Rect
 }
 
-// CanvasHost hosts can have a frame drawn on a canvas of their own, such as
-// the graphics card's (window.Window.BeginFrame). BeginFrame returns it, or
+// CanvasHost hosts can have a frame drawn on a canvas that isn't their
+// Framebuffer, such as the graphics card's: BeginFrame returns the one it
+// got from window.Window.BeginFrame, which only package window makes, or
 // nil if this frame is for the Framebuffer. A host that has a
 // *window.Window embedded is one by that; if its Framebuffer isn't the
 // window's, its BeginFrame must return nil.
-//
-// Experimental: new in 0.5.
 type CanvasHost interface {
+	// BeginFrame returns the canvas to draw the next frame on, or nil to
+	// have it drawn into the Framebuffer.
 	BeginFrame() window.FrameCanvas
 }
 
@@ -2350,6 +2354,9 @@ func beginFrame(h any) window.FrameCanvas {
 // (window.Window.FramebufferAge), so the root can repaint only what
 // changed since.
 type AgedHost interface {
+	// FramebufferAge says what the surface that Framebuffer just returned
+	// holds: 1 is the frame presented last, 2 the one before it, and so
+	// on; 0 means nothing that can be used.
 	FramebufferAge() int
 }
 
@@ -2358,6 +2365,8 @@ type AgedHost interface {
 // coordinates. The Root calls it instead of Present when less than the
 // whole window changed.
 type DamagePresenter interface {
+	// PresentDamage is Present for a frame in which only rs changed; with no
+	// rs nothing did.
 	PresentDamage(rs ...gfx.Rect) error
 }
 
@@ -2844,6 +2853,8 @@ func (r *Root) followAppearance(e window.AppearanceEvent) {
 // ShowFileDialog shows one and returns an id, and the answer comes
 // later as a window.FileDialogEvent with that id, through Root.Handle.
 type FileDialoger interface {
+	// ShowFileDialog shows the dialog, without waiting for the answer,
+	// and returns its id.
 	ShowFileDialog(window.FileDialog) int
 }
 

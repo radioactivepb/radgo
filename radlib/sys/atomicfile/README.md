@@ -28,6 +28,8 @@ os.WriteFile truncates the file and then writes it, so a crash in between loses 
 
 A file that is written over a longer time and must survive a restart first, such as a download's ".part" file, is published with Rename, which does the same steps for a file the caller wrote itself.
 
+To move a file or folder to a name only if nothing is there yet, use RenameNoReplace, which never overwrites.
+
 ### What is kept
 
 When the target exists, the new file gets its permission bits (on Windows, only the read\-only flag counts and a read\-only target cannot be replaced) and, on Unix, its owner and group when the process may set them (as root, or a group the user belongs to). When the old group cannot be kept, the new file's group bits are set from its "other" bits, so a file that only its group could read does not become readable by the user's own group. The setuid, setgid and sticky bits are dropped. Other metadata is not kept: hard links to the old file keep the old contents, and extended attributes, ACLs and the creation time belong to the old file. A new target gets Options.Perm (0o666 by default), less the umask, as with os.WriteFile.
@@ -40,6 +42,8 @@ With Options.Backup the old contents are kept as "name\~" next to the target (th
 
 On Unix the rename is rename(2) and the file and folder are synced with fsync (on macOS, os.File.Sync is F\_FULLFSYNC, which also flushes the drive's cache). On Windows the rename is MoveFileEx with MOVEFILE\_REPLACE\_EXISTING and MOVEFILE\_WRITE\_THROUGH, which returns only once the move is on disk; Windows has no folder sync. A rename that Windows refuses with a sharing violation or access denied, as it does while a virus scanner or the search indexer briefly holds the target open, is retried for up to about one second.
 
+RenameNoReplace needs a rename that refuses to replace: renameat2(RENAME\_NOREPLACE) on Linux, renamex\_np(RENAME\_EXCL) on macOS and MoveFileEx without MOVEFILE\_REPLACE\_EXISTING on Windows. On other systems it returns errors.ErrUnsupported.
+
 Temporary files are named ".name.tmp\-" plus random hex in the target's folder; only a killed process or a power cut leaves one behind.
 
 ### Status
@@ -50,6 +54,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 
 - [Variables](<#variables>)
 - [func Rename(src, name string, o \*Options) error](<#Rename>)
+- [func RenameNoReplace(ctx context.Context, src, dst string) error](<#RenameNoReplace>)
 - [func WriteFile(name string, data []byte, o \*Options) error](<#WriteFile>)
 - [type File](<#File>)
   - [func Create(name string, o \*Options) (\*File, error)](<#Create>)
@@ -80,6 +85,81 @@ func Rename(src, name string, o *Options) error
 Rename puts the finished file src in place of the file name atomically, as Commit does for a File: it syncs src, gives it the permissions (and owner, on Unix, where allowed) of an existing name, makes the backup if o asks for one, renames src over name and syncs the folder. It is for files that must outlive the process before they are published, such as a download's ".part" file that a later run resumes; for anything else Create is simpler. src must be a regular file on the same file system as name (after following symbolic links at name), usually in the same folder; otherwise the rename fails and nothing changes; a symbolic link at src is refused. o.Perm is not used: src keeps its own permissions when name does not exist.
 
 When Rename returns nil, src is gone and name has its contents, on disk. When it returns an error, name is unchanged (unless the error is from the final folder sync) and src is left where it was. Rename returns ErrNotRegular if name exists and is not a regular file.
+
+<a name="RenameNoReplace"></a>
+## func RenameNoReplace
+
+```go
+func RenameNoReplace(ctx context.Context, src, dst string) error
+```
+
+RenameNoReplace renames the file or folder src to dst, only if there is nothing at dst. It never replaces what is there, not a file, not an empty folder and not a symbolic link, even one that appears while it runs: the file system does the test and the rename in one step. It is for claiming a name, such as putting a finished download or an unpacked folder in place without overwriting one the user has.
+
+Symbolic links are not followed: a link at src is moved itself, and a link at dst, also one that points to nothing, counts as something there. src and dst must be on the same file system; a move to another one is an error and nothing is copied. A change of letter case only ("a" to "A") works on Windows and on macOS; on Linux file systems that ignore case it gives fs.ErrExist.
+
+The error matches fs.ErrExist when something is at dst, fs.ErrNotExist when src or the folder for dst is missing, and errors.ErrUnsupported where the system or the file system cannot rename without replacing (a BSD, an old Linux kernel, many network file systems). RenameNoReplace then does nothing: it does not look first and rename afterwards, which could overwrite, and a program that accepts that risk must do so itself. On Linux a file system refuses the request with "invalid argument", so a name it does not allow can be reported as unsupported too.
+
+On Windows a file or folder that another program has open often cannot be renamed. RenameNoReplace tries again while Windows reports a sharing violation or access denied, until ctx ends; the error then matches both ctx.Err() and Windows's error. A program running from inside a folder keeps it busy for as long as it runs, and a permission that is missing looks the same, so give ctx a deadline. Elsewhere there is nothing to wait for, and ctx is only checked before the rename.
+
+When RenameNoReplace returns nil, dst has what was at src and, as for Rename, the folders are synced so that the move is on disk (the contents of a file are not: sync a file you wrote yourself first). When it returns an error nothing was moved, except for an error from that final folder sync.
+
+Experimental: new in 0.7.
+
+<details><summary>Example</summary>
+<p>
+
+Move a finished file to a free name, never over one that is there.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"os"
+	"path/filepath"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
+)
+
+func main() {
+	dir, _ := os.MkdirTemp("", "atomicfile-example")
+	defer os.RemoveAll(dir)
+	os.WriteFile(filepath.Join(dir, "report.pdf"), []byte("old report"), 0o644)
+	download := filepath.Join(dir, "download.part")
+	os.WriteFile(download, []byte("new report"), 0o644)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, name := range []string{"report.pdf", "report (2).pdf"} {
+		err := atomicfile.RenameNoReplace(ctx, download, filepath.Join(dir, name))
+		if errors.Is(err, fs.ErrExist) {
+			fmt.Println(name, "is taken")
+			continue
+		}
+		if err != nil {
+			// errors.ErrUnsupported: this file system cannot do it.
+			log.Fatal(err)
+		}
+		fmt.Println("saved as", name)
+		break
+	}
+}
+```
+
+#### Output
+
+```
+report.pdf is taken
+saved as report (2).pdf
+```
+
+</p>
+</details>
 
 <a name="WriteFile"></a>
 ## func WriteFile

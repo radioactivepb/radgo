@@ -1,11 +1,10 @@
 // Package keys turns key presses into the bytes a terminal sends to the
 // program running in it.
 //
-// A key is a [Code], one of the Key... constants, on every system. Where a
-// function works with characters too, it takes them from the caller, who
-// knows the keyboard layout (EncodeRune, EncodeModifyOther, Key), or it
-// takes a US keyboard, and says so. Modes, passed by value, are the
-// terminal modes in force at the key press.
+// [Encode] takes a [Key]: which key it is, as a [Code] that is the same on
+// every system, what it types on the keyboard layout in use, and the modifiers
+// held. [Modes] are the terminal modes in force at the key press, which
+// vt.Modes.Keys gives. Both are plain values.
 //
 // The other direction, from the bytes a terminal sends to keys, is
 // [Decoder], for programs that read a terminal in raw mode (line
@@ -13,15 +12,15 @@
 //
 // # Status
 //
-// Experimental: contributed from RadTerm (internal/keys) with package vt.
-// One call that encodes a whole key press, with its layout, is still to come.
+// Experimental: contributed from RadTerm (internal/keys) with package vt. Key
+// and Encode for a whole key event are new in 0.7.
 package keys
 
 // Mods is the modifier state relevant to encoding.
 type Mods struct {
 	Shift, Ctrl, Alt, Caps bool
-	// Super only matters to the kitty keyboard protocol, Num (NumLock) to
-	// it and to EncodeKeypad.
+	// Super only matters to the kitty keyboard protocol, Num (Num Lock) to
+	// it and to the application keypad.
 	Super, Num bool
 }
 
@@ -30,8 +29,18 @@ type Mods struct {
 // from the screen (vt.Screen's modes), not configuration.
 type Modes struct {
 	AppCursor bool // DECCKM: arrows send ESC O x instead of ESC [ x
-	AppKeypad bool // DECKPAM: the keypad sends ESC O x (see EncodeKeypad)
+	// AppKeypad (DECKPAM) has the keypad send ESC O x without Num Lock. Leave
+	// it out for a Mac's keypad, which has no Num Lock and always types.
+	AppKeypad bool
 	Newline   bool // LNM: Enter sends CR LF
+
+	// KittyFlags are the enhancements of the kitty keyboard protocol that the
+	// program has turned on (KittyDisambiguate and so on).
+	KittyFlags uint8
+	// ModifyOtherKeys is the level of xterm's mode of that name, 0 to 2: keys
+	// with modifiers that have no sequence of their own are sent as
+	// CSI 27 ; modifiers ; character ~.
+	ModifyOtherKeys uint8
 }
 
 // usKey is what a key types on a US layout: without Shift and with it.
@@ -77,11 +86,11 @@ func IsModifier(key Code) bool {
 	return false
 }
 
-// Encode returns the bytes to write to the pty for a key press, or nil if
+// legacy returns the bytes to write to the pty for a key press, or nil if
 // the key produces nothing. Printable keys type what they type on a US
 // layout. The keypad's digits type too: ask Code.Nav for the key they are
 // with Num Lock off.
-func Encode(key Code, m Mods, modes Modes) []byte {
+func legacy(key Code, m Mods, modes Modes) []byte {
 	if c, ok := keypadMain[key]; ok {
 		key = c
 	}
@@ -252,14 +261,14 @@ var keypadApp = map[Code]byte{
 	KeyKP5: 'u', KeyKP6: 'v', KeyKP7: 'w', KeyKP8: 'x', KeyKP9: 'y',
 }
 
-// EncodeKeypad returns what a keypad key sends in application keypad mode
+// encodeKeypad returns what a keypad key sends in application keypad mode
 // (DECKPAM), as xterm does: ESC O p for KeyKP0, ESC O M for KeyKPEnter and
 // so on. It returns nil when the mode doesn't change the key: the mode is
 // off, NumLock is on (m.Num: the keypad then types, also in programs such
 // as vim that turn the mode on), Ctrl or Alt is held, or the key is not one
 // of the keypad's digits, operators or Enter (KeyKPHome and the other
 // navigation keys keep their normal sequences).
-func EncodeKeypad(key Code, m Mods, modes Modes) []byte {
+func encodeKeypad(key Code, m Mods, modes Modes) []byte {
 	if !modes.AppKeypad || m.Num || m.Ctrl || m.Alt {
 		return nil
 	}
@@ -284,13 +293,13 @@ func itoa(n int) string {
 	return string(b[i:])
 }
 
-// EncodeRune encodes a character from the keyboard layout. m are the
+// encodeRune encodes a character from the keyboard layout. m are the
 // modifiers not consumed by the layout, of which Ctrl and Alt count: Shift
 // and Caps Lock have chosen r. It returns nil when Ctrl is held
 // and the character has no control code (for example a Cyrillic letter);
-// callers then fall back to Encode, which uses the US positions so Ctrl+C
+// callers then fall back to legacy, which uses the US positions so Ctrl+C
 // still works on any layout.
-func EncodeRune(r rune, m Mods) []byte {
+func encodeRune(r rune, m Mods) []byte {
 	var out []byte
 	if m.Ctrl {
 		if r >= 'A' && r <= 'Z' {

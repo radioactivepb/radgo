@@ -403,8 +403,6 @@ func (a *Adapter) Remove(win uint32) {
 // Close closes it (the Linux adapter also does when its accessibility
 // bus goes away). Each call returns the same channel. Any goroutine may
 // call it.
-//
-// Experimental: new in 0.6.
 func (a *Adapter) Done() <-chan struct{} { return a.done }
 
 // Close releases every element and, for each window still open, takes

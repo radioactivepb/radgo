@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -620,5 +621,61 @@ func TestNewerDropsPendingReported(t *testing.T) {
 	}
 	if g := s.Get(); g.Theme != "new" || g.FontSize != 12 {
 		t.Fatalf("%+v", g)
+	}
+}
+
+// A map entry with nothing to write for it, as an empty struct or one
+// whose fields are all left out, is kept by its key alone.
+func TestEmptyMapEntry(t *testing.T) {
+	type server struct {
+		Host string `toml:"host,omitempty"`
+	}
+	type prefs struct {
+		Seen    map[string]struct{} `toml:"seen"`
+		Servers map[string]server   `toml:"servers"`
+	}
+	for name, c := range map[string]struct {
+		file string
+		edit func(*prefs)
+		want prefs
+	}{
+		"set": {"", func(p *prefs) { p.Seen = map[string]struct{}{"tip": {}} },
+			prefs{Seen: map[string]struct{}{"tip": {}}}},
+		"new entry": {"[servers.a]\nhost = \"h\"\n", func(p *prefs) { p.Servers["b"] = server{} },
+			prefs{Servers: map[string]server{"a": {Host: "h"}, "b": {}}}},
+		"emptied entry": {"[servers.a]\nhost = \"h\"\n", func(p *prefs) { p.Servers["a"] = server{} },
+			prefs{Servers: map[string]server{"a": {}}}},
+		"unknown key kept": {"[servers.a]\nhost = \"h\"\nport = 1\n", func(p *prefs) { p.Servers["a"] = server{} },
+			prefs{Servers: map[string]server{"a": {}}}},
+		"removed entry": {"[servers.a]\n[servers.b]\n", func(p *prefs) { delete(p.Servers, "a") },
+			prefs{Servers: map[string]server{"b": {}}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "settings.toml")
+			write(t, path, c.file)
+			o := &Options{Path: path, System: []string{}, SaveDelay: -1}
+			s, err := Open(dirs.App{}, prefs{}, o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Update(c.edit); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			s, err = Open(dirs.App{}, prefs{}, o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			b, _ := os.ReadFile(path)
+			if got := s.Get(); !reflect.DeepEqual(got, c.want) {
+				t.Errorf("got %+v, want %+v, file:\n%s", got, c.want, b)
+			}
+			if strings.Contains(c.file, "port") && !strings.Contains(string(b), "port = 1") {
+				t.Errorf("an unknown key was lost:\n%s", b)
+			}
+		})
 	}
 }

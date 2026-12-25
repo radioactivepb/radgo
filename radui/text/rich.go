@@ -512,7 +512,7 @@ func (r *Renderer) DrawRich(c gfx.Canvas, l *RichLayout, x, y float64, paint gfx
 }
 
 // ColorRange is a colour for bytes [Start, End) of a layout's text, for
-// [Renderer.DrawRichColors]. Experimental: new in 0.4.
+// [Renderer.DrawRichColors].
 type ColorRange struct {
 	Start, End int
 	Color      gfx.Color
@@ -524,7 +524,7 @@ type ColorRange struct {
 // is drawn once, so text in a PDF stays whole. A glyph has one colour,
 // that of the first byte it shows: a range that ends inside a ligature
 // does not cut it. ranges must be in order and not overlap; a zero
-// colour changes nothing. Experimental: new in 0.4.
+// colour changes nothing.
 func (r *Renderer) DrawRichColors(c gfx.Canvas, l *RichLayout, x, y float64, paint gfx.Paint, ranges []ColorRange) {
 	style := func(run Run) *Style {
 		if run.Span >= 0 && run.Span < len(l.Spans) {

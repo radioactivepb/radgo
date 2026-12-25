@@ -22,9 +22,9 @@ const (
 	// for the content rules, and the most MagicSize returns.
 	DefaultMaxHeadSize = 64 << 10
 
-	// CheckInterval is how long the package-level functions trust the
+	// checkInterval is how long the package-level functions trust the
 	// database they read before checking whether its folders changed.
-	CheckInterval = 5 * time.Second
+	checkInterval = 5 * time.Second
 )
 
 // Fixed limits on the database files (see the package documentation).

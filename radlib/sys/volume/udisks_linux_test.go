@@ -5,6 +5,7 @@ package volume
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -26,6 +27,44 @@ type volumeFakeUDisks struct {
 	calls []string
 	objs  map[string]map[string]map[string]any
 	devs  map[string]string // device path → block object name
+
+	powerOff string // the error PowerOff answers with, under udName+".Error."
+}
+
+// setMounts sets where the block named name is mounted.
+func (f *volumeFakeUDisks) setMounts(name string, points ...string) {
+	v := []any{}
+	for _, p := range points {
+		v = append(v, append([]byte(p), 0))
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.objs["/org/freedesktop/UDisks2/block_devices/"+name][udFS]["MountPoints"] = dbus.Variant{Sig: "aay", Value: v}
+}
+
+func (f *volumeFakeUDisks) mounts(name string) []any {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.objs["/org/freedesktop/UDisks2/block_devices/"+name][udFS]["MountPoints"].(dbus.Variant).Value.([]any)
+}
+
+// volumeDevs are the fake's device files and numbers, by block object.
+var volumeDevs = map[string]struct {
+	file         string
+	major, minor uint64
+}{
+	"sdb": {"/dev/sdb", 8, 16}, "sdb1": {"/dev/sdb1", 8, 17}, "sdb2": {"/dev/sdb2", 8, 18},
+	"sdb3": {"/dev/sdb3", 8, 19}, "dm_2d0": {"/dev/dm-0", 253, 0}, "sda1": {"/dev/sda1", 8, 1},
+	"loop0": {"/dev/loop0", 7, 0}, "sdc1": {"/dev/sdc1", 8, 33},
+}
+
+// volumeHolder puts name in the holders of the block device dev
+// ("major:minor") under sysBlockDir, as the kernel does.
+func volumeHolder(t *testing.T, dev, name string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(sysBlockDir, dev, "holders", name), 0o755); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (f *volumeFakeUDisks) record(s string) {
@@ -45,6 +84,13 @@ func (f *volumeFakeUDisks) took() []string {
 func volumeStartUDisks(t *testing.T, ejectable bool) *volumeFakeUDisks {
 	t.Helper()
 	testutil.StartBus(t, testutil.SystemBusEnv)
+	// No real holders or swap areas.
+	oldBlock, oldSwaps := sysBlockDir, swapsPath
+	sysBlockDir = t.TempDir()
+	swapsPath = filepath.Join(sysBlockDir, "swaps")
+	t.Cleanup(func() { sysBlockDir, swapsPath = oldBlock, oldSwaps })
+	// The unlocked partition is held by its cleartext device.
+	volumeHolder(t, "8:18", "dm-0")
 	c, err := dbus.SystemClient()
 	if err != nil {
 		t.Fatal(err)
@@ -82,6 +128,14 @@ func volumeStartUDisks(t *testing.T, ejectable bool) *volumeFakeUDisks {
 	}}
 	f.devs = map[string]string{"/dev/sdb": "sdb", "/dev/sdb1": "sdb1", "/dev/sdb2": "sdb2", "/dev/sdb3": "sdb3",
 		"/dev/mapper/luks-1": "dm_2d0", "/dev/sda1": "sda1", "/dev/loop0": "loop0", "/dev/sdc1": "sdc1"}
+	for p, ifs := range f.objs {
+		if b, ok := ifs[udBlock]; ok {
+			d := volumeDevs[p[strings.LastIndexByte(p, '/')+1:]]
+			b["Device"] = dbus.Variant{Sig: "ay", Value: append([]byte(d.file), 0)}
+			b["DeviceNumber"] = dbus.Variant{Sig: "t", Value: d.major<<8 | d.minor}
+		}
+	}
+	f.powerOff = "NotAuthorized"
 	c.Export(base+"Manager", udManager, &dbus.Interface{Methods: map[string]dbus.Method{
 		"ResolveDevice": {In: "a{sv}a{sv}", Out: "ao", Call: func(_ *dbus.Message, a []any) ([]any, error) {
 			spec, _ := a[0].(map[string]any)
@@ -97,11 +151,13 @@ func volumeStartUDisks(t *testing.T, ejectable bool) *volumeFakeUDisks {
 	}})
 	c.Export(strings.TrimSuffix(base, "/"), "org.freedesktop.DBus.ObjectManager", &dbus.Interface{Methods: map[string]dbus.Method{
 		"GetManagedObjects": {Out: "a{oa{sa{sv}}}", Call: func(*dbus.Message, []any) ([]any, error) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
 			out := map[string]any{}
 			for p, ifs := range f.objs {
 				m := map[string]any{}
 				for i, props := range ifs {
-					m[i] = props
+					m[i] = maps.Clone(props)
 				}
 				out[p] = m
 			}
@@ -120,8 +176,7 @@ func volumeStartUDisks(t *testing.T, ejectable bool) *volumeFakeUDisks {
 	}
 	for p, ifs := range f.objs {
 		name := p[strings.LastIndexByte(p, '/')+1:]
-		if props, ok := ifs[udFS]; ok {
-			mp := props["MountPoints"].(dbus.Variant).Value
+		if _, ok := ifs[udFS]; ok {
 			c.Export(p, udFS, &dbus.Interface{
 				Methods: map[string]dbus.Method{
 					"Mount": {In: "a{sv}", Out: "s", Call: func(_ *dbus.Message, a []any) ([]any, error) {
@@ -129,7 +184,7 @@ func volumeStartUDisks(t *testing.T, ejectable bool) *volumeFakeUDisks {
 						switch {
 						case name == "sdc1":
 							return nil, &dbus.CallError{Name: udName + ".Error.NotAuthorizedCanObtain", Message: "no"}
-						case len(mp.([]any)) > 0:
+						case len(f.mounts(name)) > 0:
 							return nil, &dbus.CallError{Name: udName + ".Error.AlreadyMounted", Message: "mounted"}
 						}
 						return []any{"/run/media/ann/" + name}, nil
@@ -139,13 +194,19 @@ func volumeStartUDisks(t *testing.T, ejectable bool) *volumeFakeUDisks {
 						switch {
 						case name == "sda1" && opts(a) != "force":
 							return nil, &dbus.CallError{Name: udName + ".Error.DeviceBusy", Message: "busy"}
-						case len(mp.([]any)) == 0:
+						case len(f.mounts(name)) == 0:
 							return nil, &dbus.CallError{Name: udName + ".Error.NotMounted", Message: "not mounted"}
 						}
+						// One call ends one mount.
+						var rest []string
+						for _, v := range f.mounts(name)[1:] {
+							rest = append(rest, trimNUL(v.([]byte)))
+						}
+						f.setMounts(name, rest...)
 						return nil, nil
 					}},
 				},
-				Props: map[string]dbus.Prop{"MountPoints": {Sig: "aay", Get: func() any { return mp }}},
+				Props: map[string]dbus.Prop{"MountPoints": {Sig: "aay", Get: func() any { return f.mounts(name) }}},
 			})
 		}
 		if _, ok := ifs[udEncrypted]; ok {
@@ -164,7 +225,9 @@ func volumeStartUDisks(t *testing.T, ejectable bool) *volumeFakeUDisks {
 				}},
 				"PowerOff": {In: "a{sv}", Call: func(_ *dbus.Message, a []any) ([]any, error) {
 					f.record("poweroff " + name + " " + opts(a))
-					return nil, &dbus.CallError{Name: udName + ".Error.NotAuthorized", Message: "no"}
+					f.mu.Lock()
+					defer f.mu.Unlock()
+					return nil, &dbus.CallError{Name: udName + ".Error." + f.powerOff, Message: "no"}
 				}},
 			}})
 		}
@@ -262,6 +325,68 @@ func TestVolumeUDisksEject(t *testing.T) {
 	}
 	if got := f.took(); !reflect.DeepEqual(got, []string{"unmount sda1 "}) {
 		t.Errorf("calls %q", got)
+	}
+}
+
+// TestVolumeUDisksEjectTwiceMounted: one Unmount ends one mount, so
+// Eject calls it until the file system is mounted nowhere.
+func TestVolumeUDisksEjectTwiceMounted(t *testing.T) {
+	f := volumeStartUDisks(t, false)
+	f.setMounts("sdb1", "/run/media/ann/STICK", "/srv/stick")
+	if err := Eject(volumeCtx(t), "/dev/sdb1", nil); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"unmount dm_2d0 ", "unmount sdb1 ", "unmount sdb1 ", "lock sdb2 ", "poweroff USB "}
+	if got := f.took(); !reflect.DeepEqual(got, want) {
+		t.Errorf("calls %q", got)
+	}
+}
+
+// TestVolumeUDisksEjectInUse: swap, LVM or RAID on the drive keeps it in
+// use, which Eject says before it changes anything.
+func TestVolumeUDisksEjectInUse(t *testing.T) {
+	for name, use := range map[string]func(t *testing.T){
+		"LVM on a partition":       func(t *testing.T) { volumeHolder(t, "8:19", "dm-5") },
+		"RAID on the whole drive":  func(t *testing.T) { volumeHolder(t, "8:16", "md0") },
+		"LVM inside the encrypted": func(t *testing.T) { volumeHolder(t, "253:0", "dm-1") },
+		"swap": func(t *testing.T) {
+			s := "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n/dev/sdb3 partition\t1048572\t0\t-2\n"
+			if err := os.WriteFile(swapsPath, []byte(s), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := volumeStartUDisks(t, true)
+			use(t)
+			for _, opt := range []*Options{nil, {Force: true}} {
+				if err := Eject(volumeCtx(t), "/dev/sdb1", opt); !errors.Is(err, ErrBusy) {
+					t.Errorf("Eject(%v) = %v, want ErrBusy", opt, err)
+				}
+			}
+			if got := f.took(); len(got) != 0 {
+				t.Errorf("calls %q", got)
+			}
+		})
+	}
+}
+
+// TestVolumeUDisksEjectPowerOff: a drive that says it is busy is not safe
+// to unplug; one that cannot or may not be powered off is.
+func TestVolumeUDisksEjectPowerOff(t *testing.T) {
+	for name, want := range map[string]error{
+		"DeviceBusy":    ErrBusy,
+		"NotSupported":  nil,
+		"Failed":        nil,
+		"NotAuthorized": nil,
+	} {
+		f := volumeStartUDisks(t, false)
+		f.mu.Lock()
+		f.powerOff = name
+		f.mu.Unlock()
+		if err := Eject(volumeCtx(t), "/dev/sdb1", nil); !errors.Is(err, want) {
+			t.Errorf("PowerOff answering %s: Eject = %v, want %v", name, err, want)
+		}
 	}
 }
 

@@ -47,16 +47,14 @@
 //
 // # Status
 //
-// Experimental: the Linux backend was tried against KWin 5.27 (headless
-// Wayland: idle, input, lock and unlock), KDE's screen locker on X11 (idle
-// time), GNOME Shell 46 headless (idle, input, lock and unlock) and
-// systemd-logind 255; not on a real desktop, nor on Sway, Hyprland, Xfce
-// or a BSD. On a Mac (Apple silicon, macOS 27) the idle time agreed with
-// the system's own and Watch reported it, before 0.7.0; locking and
-// unlocking have not been tried there, where locks are noticed by polling.
-// The Windows backend's idle-time and watch tests run on GitHub's Windows
-// machines, and lock, unlock, idle and active again were tried by hand on
-// Windows 11.
+// Experimental: no real lock and unlock has been tried on a Mac, where
+// locks are noticed by polling. The Linux backend was tried against KWin
+// 5.27 and GNOME Shell 46 headless (idle, input, lock and unlock), KDE's
+// screen locker on X11 (idle time) and systemd-logind 255; not on a real
+// desktop, nor on Sway, Hyprland, Xfce or a BSD. On a Windows 11 x64 PC and
+// a Mac (Apple silicon, macOS 27) the idle time and lock state agreed with
+// the system's own and Watch reported the current state; on Windows lock,
+// unlock, idle and active again were tried by hand.
 package idle
 
 import (
@@ -82,6 +80,9 @@ type Event struct {
 // Watch reports changes of the idle and lock state until ctx ends,
 // which closes the channel. The user counts as idle after threshold
 // without input. The current state is sent first.
+//
+// threshold must be positive. Where only one of idle time and lock state
+// can be read, the other stays false; Watch fails only when neither can.
 func Watch(ctx context.Context, threshold time.Duration) (<-chan Event, error) {
 	if threshold <= 0 {
 		return nil, errors.New("idle: threshold must be positive")

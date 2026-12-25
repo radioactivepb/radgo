@@ -19,6 +19,10 @@ import (
 // Pattern or gradient, its Stops, and the picture of an Image. To change it
 // for one shape, give that shape a changed copy.
 //
+// A new Group needs a Transform (gfx.Identity) and an Opacity, a new Fill or
+// Stroke an Opacity, and a new gradient or Pattern a Transform: with their
+// zero values nothing is drawn.
+//
 // Rendering doesn't change a document, so several goroutines may render one
 // at a time, as long as none changes it.
 type Document struct {
@@ -52,6 +56,8 @@ type Group struct {
 	Isolate bool
 	// ClipPath, Mask and Filters, when set, apply to the group as a
 	// whole, in the order filter, clip, mask.
+	//
+	// Experimental: Filters, as package filtergraph is.
 	ClipPath *ClipPath
 	Mask     *Mask
 	Filters  []*Filter
@@ -292,6 +298,8 @@ type Mask struct {
 
 // A Filter is an SVG filter or a CSS filter function, applied to the
 // group's rendering.
+//
+// Experimental: as package filtergraph is.
 type Filter struct {
 	// ID is the <filter> element's id; "" for a filter function.
 	ID string
@@ -306,9 +314,6 @@ type Filter struct {
 	// needs.
 	Graph *filtergraph.Graph
 
-	// images holds, by node index, the content of feImage nodes that
-	// draw an element, so a rendering can draw it with its own budgets.
-	images map[int]Node
 	// grow is, for a filter function, the box that its result stays in for
 	// content in a box.
 	grow func(gfx.Rect) gfx.Rect

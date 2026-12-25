@@ -17,32 +17,35 @@ func editTree(t *testing.T) (root, g *Element) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return root, root.children[1]
+	return root, kid(root, 1)
 }
+
+// kid returns the i-th child of e.
+func kid(e *Element, i int) *Element { return e.childList()[i] }
 
 // outline writes what e holds, and checks the links between its elements.
 func outline(t *testing.T, e *Element) string {
 	t.Helper()
 	var b strings.Builder
-	var prev *Element
-	i := 0
-	for c := range e.Content() {
-		if c.Child == nil {
-			b.WriteString(c.Text)
+	var prev *item
+	n := 0
+	for it := e.first; it != nil; it = it.next {
+		if it.prev != prev {
+			t.Errorf("piece %d has a wrong link back", n)
+		}
+		prev = it
+		if it.child == nil {
+			b.WriteString(it.text)
 			continue
 		}
-		if c.Child != e.children[i] || c.Child.ParentElement() != e || c.Child.index != i {
-			t.Errorf("child %d (%s) isn't linked right", i, c.Child.ID())
+		if it.child.parent != e || it != &it.child.at {
+			t.Errorf("child %s isn't linked right", it.child.ID())
 		}
-		if p := c.Child.PrevSibling(); prev == nil && p != nil || prev != nil && p != prev {
-			t.Errorf("the sibling before child %d is wrong", i)
-		}
-		fmt.Fprintf(&b, "<%s>", c.Child.ID())
-		prev = c.Child
-		i++
+		fmt.Fprintf(&b, "<%s>", it.child.ID())
+		n++
 	}
-	if i != len(e.children) {
-		t.Errorf("%d children in the content, %d in the list", i, len(e.children))
+	if e.last != prev || e.children != n {
+		t.Errorf("%d children counted, %d there, or a wrong end", e.children, n)
 	}
 	return b.String()
 }
@@ -58,7 +61,7 @@ func TestEditChildren(t *testing.T) {
 	is("a<r1>b<r2>c")
 	n := &Element{Space: NS, Name: "rect"}
 	n.SetAttrib("", "id", "n")
-	r2 := g.children[1]
+	r2 := kid(g, 1)
 	g.InsertBefore(n, r2)
 	is("a<r1>b<n><r2>c")
 	r2.Remove()
@@ -67,7 +70,7 @@ func TestEditChildren(t *testing.T) {
 		t.Error("a removed element has a parent or a sibling")
 	}
 	r2.Remove() // no parent: nothing to do
-	g.InsertBefore(r2, g.children[0])
+	g.InsertBefore(r2, kid(g, 0))
 	is("a<r2><r1>b<n>c")
 	g.RemoveChild(n)
 	g.AppendText("d")
@@ -89,7 +92,7 @@ func TestEditChildren(t *testing.T) {
 
 func TestEditPanics(t *testing.T) {
 	root, g := editTree(t)
-	r1 := g.children[0]
+	r1 := kid(g, 0)
 	free := &Element{}
 	for name, f := range map[string]func(){
 		"a child with a parent":  func() { root.AppendChild(r1) },
@@ -143,6 +146,16 @@ func TestEditInLoops(t *testing.T) {
 	if s := outline(t, g); s != "abc<r1><r2>" {
 		t.Error(s)
 	}
+	n := 0
+	for c := range g.Children() {
+		c.SetText("")
+		kid(g, g.children-1).Remove() // the second is gone before its turn
+		n++
+	}
+	if n != 1 || outline(t, g) != "abc<r1>" {
+		t.Errorf("%d visited, left %s", n, outline(t, g))
+	}
+	g.AppendChild(&Element{})
 	for c := range g.Content() {
 		if c.Child != nil {
 			g.InsertBefore(&Element{}, c.Child)
@@ -169,8 +182,36 @@ func TestEditInLoops(t *testing.T) {
 			break
 		}
 	}
-	if s := outline(t, root.children[1]); s != "abc" {
+	if s := outline(t, kid(root, 1)); s != "abc" {
 		t.Error(s)
+	}
+	n = 0
+	for e := range root.All() {
+		e.AppendChild(&Element{}) // not visited, or this wouldn't end
+		n++
+	}
+	if n != 2 {
+		t.Errorf("%d visited, want 2", n)
+	}
+}
+
+// Taking apart a large file takes no longer per element than a small one:
+// this took minutes when each removal copied the list.
+func TestEditLarge(t *testing.T) {
+	const n = 200_000
+	root, err := ParseElement(strings.NewReader(`<svg xmlns="http://www.w3.org/2000/svg">` + strings.Repeat("<g/>", n) + `</svg>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := root.last.child
+	for range n {
+		root.InsertBefore(&Element{}, last)
+	}
+	for e := range root.All() {
+		e.Remove()
+	}
+	if !root.IsEmpty() || root.children != 0 {
+		t.Errorf("%d children left", root.children)
 	}
 }
 
@@ -180,8 +221,8 @@ func TestEditClone(t *testing.T) {
 	if c.ParentElement() != nil || outline(t, c) != outline(t, g) || c.TextContent() != "abtc" {
 		t.Errorf("the copy holds %s", outline(t, c))
 	}
-	c.children[0].SetAttrib("", "id", "other")
-	c.children[1].Remove()
+	kid(c, 0).SetAttrib("", "id", "other")
+	kid(c, 1).Remove()
 	if s := outline(t, g); s != "a<r1>b<r2>c" {
 		t.Errorf("an edit of the copy changed the original: %s", s)
 	}

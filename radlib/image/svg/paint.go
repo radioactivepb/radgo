@@ -15,7 +15,7 @@ import (
 // kept per element, so repeated calls do not walk the ancestors again.
 func (c *conv) docStyle(e *Element) *cascade.Style {
 	if e == nil {
-		return nil
+		return c.st.page
 	}
 	if s, ok := c.docStyles[e]; ok {
 		return s
@@ -617,7 +617,7 @@ func (c *conv) stops(g *Element) []Stop {
 	var out []Stop
 	gs := c.docStyle(g)
 	last := 0.0
-	for _, ch := range g.children {
+	for ch := range g.kids() {
 		if !ch.is("stop") {
 			continue
 		}
@@ -707,7 +707,7 @@ func (c *conv) pattern(e *Element, bbox gfx.Rect) (Paint, bool) {
 	m = c.aroundOrigin(m, s, ref, false)
 	var content *Element
 	for _, p := range chain {
-		if len(p.children) > 0 {
+		if p.children > 0 {
 			content = p
 			break
 		}

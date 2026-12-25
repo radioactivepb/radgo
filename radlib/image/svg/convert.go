@@ -11,14 +11,28 @@ import (
 	"git.radon.win/radon/radgo/radlib/web/css"
 	"git.radon.win/radon/radgo/radlib/web/css/cascade"
 	"git.radon.win/radon/radgo/radlib/web/css/media"
+	"git.radon.win/radon/radgo/radlib/web/css/selector"
 	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
 // Options control parsing and resolution.
 type Options struct {
-	// Sheets are style sheets applied on top of the document's own
-	// <style> elements, such as the HTML document's for inline SVG.
+	// Sheets are style sheets for the document, such as those of the page
+	// around an inline SVG. They come before the document's own <style>
+	// elements, whose rules therefore win when both have the same
+	// specificity; a rule here overrides them with a higher one or with
+	// !important.
 	Sheets []*cascade.Sheet
+	// Parent is the style of the element around an inline SVG, from the
+	// page's own cascade. The <svg> inherits from it (its color, which
+	// currentColor means, fonts, custom properties and language), and the
+	// rules in Sheets see the elements around the <svg>. When nil, the <svg>
+	// is styled as if it stood alone. A Style isn't safe for concurrent
+	// use: neither are two builds with styles of the same page.
+	//
+	//	styles := page.StyleDocument(doc) // page is a *cascade.Cascade with sheets
+	//	svg.FromHTML(n, &svg.Options{Sheets: sheets, Parent: styles[n.Parent]})
+	Parent *cascade.Style
 	// Env is the media environment for @media rules; nil means a
 	// screen the size of the image.
 	Env *media.Env
@@ -57,10 +71,13 @@ type Options struct {
 	// means none of these limits, for trusted input only.
 	MaxTextChars int
 
-	nest *nesting // set for an SVG <image>'s document
+	nest   *nesting      // set for an SVG <image>'s document
+	around *surroundings // with Parent, by FromHTML
 }
 
-// Parse reads an SVG document and resolves it into a render tree.
+// Parse reads an SVG document and resolves it into a render tree. As in
+// browsers, a document that is cut off or malformed is drawn up to the error,
+// and Parse returns no error for it if its root element was read.
 func Parse(r io.Reader, opts *Options) (*Document, error) {
 	root, err := parseXML(r)
 	if err != nil {
@@ -75,11 +92,17 @@ func ParseString(s string, opts *Options) (*Document, error) {
 }
 
 // FromHTML resolves an <svg> element of a parsed HTML document (inline
-// SVG) into a render tree. Pass the HTML document's style sheets in
-// opts.Sheets for them to apply.
+// SVG) into a render tree. The page's style sheets apply when they are in
+// opts.Sheets, and what the element inherits from the page when the style of
+// the element around it is in opts.Parent.
 func FromHTML(n *html.Node, opts *Options) (*Document, error) {
 	if n == nil || n.Type != html.ElementNode || n.Namespace != html.SVGNS || n.Data != "svg" {
 		return nil, ErrNotSVG
+	}
+	if opts != nil && opts.Parent != nil {
+		e, o := selector.HTML(n), *opts
+		o.around = &surroundings{parent: o.Parent.Element(), prev: e.PrevSibling(), next: e.NextSibling()}
+		opts = &o
 	}
 	return Build(fromHTML(n), opts)
 }
@@ -125,7 +148,7 @@ func Build(root *Element, opts *Options) (*Document, error) {
 				c.ids[id] = e
 			}
 		}
-		for _, ch := range e.children {
+		for ch := range e.kids() {
 			index(ch)
 		}
 	}
@@ -145,8 +168,12 @@ func Build(root *Element, opts *Options) (*Document, error) {
 	if opts.Env == nil {
 		c.st.c.SetEnv(media.Screen(w, h))
 	}
-	rs := c.st.style(root, nil)
-	c.rootFontSize = numPx(rs.Value("font-size"), 16)
+	rs := c.st.style(root, c.st.page)
+	if opts.Parent != nil {
+		c.rootFontSize = pageFontSize(opts.Parent)
+	} else {
+		c.rootFontSize = numPx(rs.Value("font-size"), 16)
+	}
 	c.vp = []gfx.Rect{{W: w, H: h}}
 	c.size = c.vp[0]
 	rw, wOK := c.geomLength(root, rs, "width", axisX)
@@ -172,8 +199,10 @@ func Build(root *Element, opts *Options) (*Document, error) {
 		if opts.Env == nil {
 			// Media queries are about the picture's size.
 			c.st.setEnv(media.Screen(w, h))
-			rs = c.st.style(root, nil)
-			c.rootFontSize = numPx(rs.Value("font-size"), 16)
+			rs = c.st.style(root, c.st.page)
+			if opts.Parent == nil {
+				c.rootFontSize = numPx(rs.Value("font-size"), 16)
+			}
 		}
 	}
 	doc := &Document{Width: w, Height: h, Source: root, Root: &Group{Transform: gfx.Identity, Opacity: 1}}
@@ -375,8 +404,8 @@ func (c *conv) spendRepeat(e *Element) {
 		// up again.
 		n -= len(h) - len(h)/16
 	}
-	for _, ct := range e.content {
-		n += len(ct.Text)
+	for it := e.first; it != nil; it = it.next {
+		n += len(it.text)
 	}
 	if n < repeatBytes {
 		return
@@ -411,7 +440,7 @@ func attrBytes(e *Element) int {
 
 // children resolves e's child elements into g.
 func (c *conv) children(e *Element, s *cascade.Style, g *Group) {
-	for _, ch := range e.children {
+	for ch := range e.kids() {
 		c.element(ch, s, g)
 	}
 }
@@ -443,7 +472,7 @@ func (c *conv) element(e *Element, ps *cascade.Style, out *Group) {
 		c.attach(out, g)
 	case "switch":
 		g := c.group(e, s)
-		for _, ch := range e.children {
+		for ch := range e.kids() {
 			if ch.Space == NS && c.conditionsPass(ch) && isRenderable(ch) {
 				c.element(ch, s, g)
 				break
@@ -1097,19 +1126,17 @@ func (c *conv) isAncestor(a, e *Element) bool {
 		c.order = map[*Element][2]int32{}
 		n := int32(0)
 		type frame struct {
-			e *Element
-			i int
+			e, next *Element // next is the child to go on with
 		}
-		stack := []frame{{c.root, 0}}
+		stack := []frame{{c.root, childFrom(c.root.first)}}
 		c.order[c.root] = [2]int32{n, 0}
 		for len(stack) > 0 {
 			f := &stack[len(stack)-1]
-			if f.i < len(f.e.children) {
-				ch := f.e.children[f.i]
-				f.i++
+			if ch := f.next; ch != nil {
+				f.next = ch.nextElement()
 				n++
 				c.order[ch] = [2]int32{n, 0}
-				stack = append(stack, frame{ch, 0})
+				stack = append(stack, frame{ch, childFrom(ch.first)})
 				continue
 			}
 			o := c.order[f.e]

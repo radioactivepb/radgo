@@ -343,7 +343,7 @@ func (c *conv) filterElement(e *Element, bbox func() (gfx.Rect, bool)) (*Filter,
 		if !c.spendN(c.filterCost(f)) {
 			return nil, false
 		}
-		for _, ch := range f.children {
+		for ch := range f.kids() {
 			if ch.Space == NS {
 				prims = f
 				break
@@ -358,14 +358,13 @@ func (c *conv) filterElement(e *Element, bbox func() (gfx.Rect, bool)) (*Filter,
 	}
 	pc := &primConv{c: c, bbox: box, primBBox: primBBox, region: r}
 	graph := &fg.Graph{Region: r}
-	for _, ch := range prims.children {
+	for ch := range prims.kids() {
 		if ch.Space != NS || !strings.HasPrefix(ch.Name, "fe") {
 			continue
 		}
 		if len(graph.Nodes) >= maxFilterPrimitives || !c.spend() {
 			return nil, false
 		}
-		pc.index = len(graph.Nodes)
 		n, ok := pc.node(ch)
 		if !ok {
 			continue
@@ -381,7 +380,7 @@ func (c *conv) filterElement(e *Element, bbox func() (gfx.Rect, bool)) (*Filter,
 	if len(graph.Nodes) == 0 {
 		return nil, false
 	}
-	return &Filter{ID: e.ID(), Rect: r, Graph: graph, images: pc.images}, true
+	return &Filter{ID: e.ID(), Rect: r, Graph: graph}, true
 }
 
 // primConv converts the primitives of one filter.
@@ -391,10 +390,6 @@ type primConv struct {
 	primBBox bool     // primitiveUnits="objectBoundingBox"
 	region   gfx.Rect
 	results  []string
-	// images collects feImage element content by node index; index is
-	// the index of the node being converted.
-	images map[int]Node
-	index  int
 }
 
 func attrOr(e *Element, name, def string) string {
@@ -543,11 +538,11 @@ func (c *conv) filterCost(f *Element) int {
 	if n, ok := c.filterCosts[f]; ok {
 		return n
 	}
-	n, bytes := len(f.children), attrBytes(f)
-	for _, ch := range f.children {
-		n += len(ch.children)
+	n, bytes := f.children, attrBytes(f)
+	for ch := range f.kids() {
+		n += ch.children
 		bytes += attrBytes(ch)
-		for _, gc := range ch.children {
+		for gc := range ch.kids() {
 			bytes += attrBytes(gc)
 		}
 	}
@@ -608,7 +603,7 @@ func (pc *primConv) node(e *Element) (fg.Node, bool) {
 		n.Op = op
 	case "feMerge":
 		var ins []fg.Input
-		for _, ch := range e.children {
+		for ch := range e.kids() {
 			if ch.Space == NS && ch.Name == "feMergeNode" {
 				ins = append(ins, pc.input(ch, "in"))
 				if len(ins) > maxFilterPrimitives {
@@ -627,7 +622,7 @@ func (pc *primConv) node(e *Element) (fg.Node, bool) {
 		n.Op = colorMatrix(e)
 	case "feComponentTransfer":
 		var op fg.ComponentTransfer
-		for _, ch := range e.children {
+		for ch := range e.kids() {
 			if ch.Space != NS {
 				continue
 			}
@@ -798,7 +793,7 @@ func convolve(e *Element) fg.Op {
 
 // light reads the first light source child of a lighting primitive.
 func (pc *primConv) light(e *Element) (fg.Light, bool) {
-	for _, ch := range e.children {
+	for ch := range e.kids() {
 		if ch.Space != NS {
 			continue
 		}
@@ -864,11 +859,7 @@ func (pc *primConv) image(e *Element, sub gfx.Rect) fg.Op {
 		if len(root.Children) == 0 {
 			return fg.Flood{}
 		}
-		if pc.images == nil {
-			pc.images = map[int]Node{}
-		}
-		pc.images[pc.index] = root
-		return fg.Image{Draw: func(cv gfx.Canvas) { RenderNode(cv, root) }}
+		return nodeImage(root)
 	}
 	src := c.loadImage(href, box.W, box.H)
 	if src == nil {
@@ -890,11 +881,11 @@ func (pc *primConv) image(e *Element, sub gfx.Rect) fg.Op {
 	if par.slice {
 		im.Clip = box
 	}
-	// Rendering swaps in a Draw that shares the renderer's budgets and
-	// image cache.
-	if pc.images == nil {
-		pc.images = map[int]Node{}
-	}
-	pc.images[pc.index] = im
-	return fg.Image{Draw: func(cv gfx.Canvas) { RenderNode(cv, im) }}
+	return nodeImage(im)
+}
+
+// nodeImage returns the op that draws n. Rendering swaps in a Draw that shares
+// the renderer's budgets and image cache.
+func nodeImage(n Node) fg.Image {
+	return fg.Image{Draw: func(cv gfx.Canvas) { RenderNode(cv, n) }, Content: n}
 }

@@ -46,9 +46,9 @@ func TestEntityDoctypeForms(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 			continue
 		}
-		if len(root.children) != 2 || root.ID() != "xyz" || root.children[0].ID() != "q" ||
+		if root.children != 2 || root.ID() != "xyz" || kid(root, 0).ID() != "q" ||
 			root.TextContent() != "xyz\u00a0&none;" {
-			t.Errorf("%s: id %q, %d children, text %q", name, root.ID(), len(root.children), root.TextContent())
+			t.Errorf("%s: id %q, %d children, text %q", name, root.ID(), root.children, root.TextContent())
 		}
 	}
 }

@@ -413,7 +413,11 @@ Reach returns how far, in pixels along each axis under the scale of t, a pixel o
 Image draws content: Draw is called with a canvas in user units (Options.Transform applied), clipped to nothing; the result is in sRGB.
 
 ```go
-type Image struct{ Draw func(cv gfx.Canvas) }
+type Image struct {
+    Draw func(cv gfx.Canvas)
+    // Content is for the caller's own use, such as to know the node again.
+    Content any
+}
 ```
 
 <a name="Input"></a>

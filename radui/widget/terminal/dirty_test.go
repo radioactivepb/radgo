@@ -244,7 +244,7 @@ func TestDamageEqualsFullRepaint(t *testing.T) {
 		t.Run(fmt.Sprintf("%v-%d", cfg.scale, cfg.buffers), func(t *testing.T) {
 			rng := rand.New(rand.NewPCG(63, uint64(i)))
 			sizes, pictures := i%2 == 1, i >= 4
-			v := NewView(&Options{Scrollback: 40, OnLink: func(string) {}, TextSizing: sizes})
+			v := NewView(&Options{Scrollback: 40, OnLink: func(string) {}, TextSizing: sizes, Pictures: PicturesShown})
 			c := v.c
 			host := &bufHost{w: 330, h: 190, scale: cfg.scale, bufs: make([]*gfx.Surface, cfg.buffers), keep: cfg.keep}
 			// The widget lies at a fraction of a device pixel, beside

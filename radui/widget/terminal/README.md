@@ -17,7 +17,7 @@ Box drawing characters, block elements, Braille patterns (U\+2500 to U\+259F, U\
 
 With Options.TextSizing programs can draw text up to seven times as large or smaller than normal, such as headings and superscripts, with kitty's text sizing protocol (OSC 66). Such text is selected, copied and found like any other, a block of it always whole, and the cursor covers the block it is on. Text too wide for its block is made smaller.
 
-Pictures that programs show with kitty's graphics protocol, sixel or iTerm2's inline images are drawn, with kitty's layers (z), animations and Unicode placeholders, and they scroll with the text. After a change of the font or the scale they still cover the same cells. A large one is decoded and brought to its size on other goroutines, and what the program prints after it shows once it is decoded; the window goes on meanwhile. An animation stands still while it is scrolled off the screen.
+With Options.Pictures set to PicturesShown the widgets draw the pictures that programs show with kitty's graphics protocol, sixel or iTerm2's inline images, with kitty's layers (z), animations and Unicode placeholders, and they scroll with the text. Otherwise their cells are blank. After a change of the font or the scale they still cover the same cells. A large one is decoded and brought to its size on other goroutines, and what the program prints after it shows once it is decoded; the window goes on meanwhile. An animation stands still while it is scrolled off the screen.
 
 ### Repainting
 
@@ -62,6 +62,7 @@ Experimental: depends on text/vt and sys/pty, both Experimental; the API may cha
   - [func (o \*Output) WriteString(s string) (int, error)](<#Output.WriteString>)
   - [func (o \*Output) Writer() io.WriteCloser](<#Output.Writer>)
 - [type Palette](<#Palette>)
+- [type PictureMode](<#PictureMode>)
 - [type View](<#View>)
   - [func NewView(opt \*Options) \*View](<#NewView>)
   - [func (v \*View) Access(ac \*widget.AccessContext)](<#View.Access>)
@@ -169,6 +170,12 @@ type Options struct {
     //
     // Experimental: new in 0.6.
     TextSizing bool
+    // Pictures says whether to draw the pictures that programs show with
+    // kitty's graphics protocol, sixel or iTerm2's inline images. Where
+    // they are not drawn their place is blank.
+    //
+    // Experimental: new in 0.7.
+    Pictures PictureMode
     // Palette is the colours to draw with. Nil means DarkPalette or
     // LightPalette, following the theme's Scheme.
     Palette *Palette
@@ -440,6 +447,27 @@ type Palette struct {
     // ANSI are colours 0-7 (normal) and 8-15 (bright).
     ANSI [16]gfx.Color
 }
+```
+
+<a name="PictureMode"></a>
+## type PictureMode
+
+PictureMode says whether pictures are drawn: see Options.Pictures.
+
+Experimental: new in 0.7.
+
+```go
+type PictureMode uint8
+```
+
+<a name="PicturesDefault"></a>
+
+```go
+const (
+    PicturesDefault PictureMode = iota // as the package has it: hidden for now
+    PicturesShown
+    PicturesHidden
+)
 ```
 
 <a name="View"></a>

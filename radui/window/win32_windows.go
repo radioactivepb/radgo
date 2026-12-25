@@ -462,6 +462,9 @@ type winWindow struct {
 }
 
 func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
+	if b.sessionWin == 0 {
+		b.openSession()
+	}
 	ww := &winWindow{b: b, w: w, opts: o, custom: w.customTitle, bare: w.undecorated, style: win32.WS_OVERLAPPEDWINDOW, exStyle: win32.WS_EX_APPWINDOW, pace: framePace{interval: time.Second / 60}}
 	scale := float64(win32.GetDpiForSystem()) / 96
 	owner, ownerDPI := ww.ownedSetup(o)

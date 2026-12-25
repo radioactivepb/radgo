@@ -223,6 +223,8 @@ const (
 	QS_SENDMESSAGE      = 0x0040
 	QS_HOTKEY           = 0x0080
 	QS_RAWINPUT         = 0x0400
+	QS_TOUCH            = 0x0800
+	QS_POINTER          = 0x1000
 	QS_ALLINPUT         = 0x04FF
 	MWMO_WAITALL        = 0x0001
 	MWMO_ALERTABLE      = 0x0002

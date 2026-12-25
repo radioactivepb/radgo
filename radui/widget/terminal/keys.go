@@ -67,7 +67,7 @@ func typedKey(e *widget.KeyEvent) keys.Key {
 	if navigates(e.Key) {
 		k.Code, k.Mods = keymap.Code(e.Key), keymap.Mods(e.Mods)
 	}
-	if isMac && e.Pressed && k.Mods.Alt {
+	if isMac && k.Mods.Alt && e.Pressed && (e.Layout.Typed == 0 || e.Layout.Consumed.Has(window.ModAlt)) {
 		k.Used.Alt = true // as in keymap.Key, for tests on other systems
 	}
 	return k

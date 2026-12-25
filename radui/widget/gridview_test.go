@@ -485,3 +485,24 @@ func TestGridViewPageDownKeepsColumn(t *testing.T) {
 		t.Fatalf("Page Up from 17: cursor %d, want 9", g.cursor)
 	}
 }
+
+// A grid's tiles say where in the whole set they are, as only those in
+// view are in the tree. Not to macOS, whose adapter would make a table of
+// the grid.
+func TestGridViewAccessPosition(t *testing.T) {
+	g := NewGridView(1000, func(i int) string { return fmt.Sprint("photo ", i) })
+	r, _ := newTestRoot(t, 400, 300, g)
+	g.Select(500)
+	for _, mac := range []bool{false, true} {
+		r.accMore, r.accTree = mac, nil
+		g.accessChanged()
+		n := find(r.AccessTree("t"), a11y.RoleListItem, "photo 500")
+		row, rows := 501, 1000
+		if mac {
+			row, rows = 0, 0
+		}
+		if n == nil || n.Row != row || n.Rows != rows {
+			t.Fatalf("macOS %v: tile 500 is %+v, want Row %d of %d", mac, n, row, rows)
+		}
+	}
+}

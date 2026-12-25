@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // A screen reader whose cursor goes from row to row finds the next one
@@ -218,17 +219,24 @@ func widgetList(n int, name func(i int) string) *List {
 	return l
 }
 
-// The rows of a list that are widgets are in rows on macOS, with those out
-// of view around them and the ends, which have a text to stop on (#272).
-// Without the macOS adapter the tree has the widgets alone.
+// The rows of a list that are widgets are in list items, which on macOS
+// also has those out of view around them and the ends, with a text to stop
+// on (#272). Without the macOS adapter it has those in view, named by what
+// is in them.
 func TestAccessWidgetRows(t *testing.T) {
 	l := widgetList(500, nil)
 	r, _ := newTestRoot(t, 300, 240, Column(l))
 	l.ScrollToRow(200)
 	tr := r.AccessTree("w")
-	for _, id := range find(tr, a11y.RoleList, "").Children {
-		if n := tr.Nodes[id]; n.Role != a11y.RoleCheckBox && n.Role != a11y.RoleButton {
-			t.Errorf("without the macOS adapter the list has a %v %q", n.Role, n.Name)
+	first, last := l.visible()
+	kids := find(tr, a11y.RoleList, "").Children
+	if len(kids) != last-first {
+		t.Errorf("without the macOS adapter the list has %d nodes for %d rows in view", len(kids), last-first)
+	}
+	for k, id := range kids {
+		i := first + k
+		if n, want := tr.Nodes[id], fmt.Sprintf("task %d, Edit", i); n.Role != a11y.RoleListItem || n.Name != want || n.Row != i+1 || n.Rows != 500 || len(n.Children) != 2 {
+			t.Errorf("without the macOS adapter row %d is %+v", i, n)
 		}
 	}
 
@@ -322,8 +330,14 @@ func TestAccessWidgetRows(t *testing.T) {
 }
 
 // Rows of widgets with nothing to say, headers and recycled rows, and a
-// build after a change is the same as one from nothing.
+// build after a change is the same as one from nothing, with the macOS
+// adapter and without.
 func TestAccessWidgetRowsChange(t *testing.T) {
+	t.Run("macOS", func(t *testing.T) { testAccessWidgetRowsChange(t, true) })
+	t.Run("other", func(t *testing.T) { testAccessWidgetRowsChange(t, false) })
+}
+
+func testAccessWidgetRowsChange(t *testing.T, mac bool) {
 	l := NewList(300, nil)
 	l.RowHeight = 24
 	l.Grow = 1
@@ -340,7 +354,7 @@ func TestAccessWidgetRowsChange(t *testing.T) {
 	}
 	l.SetSectionHeaders([]int{0, 40, 200})
 	r, _ := newTestRoot(t, 300, 240, Column(l))
-	r.accMore = true
+	r.accMore = mac
 	for step, do := range []func(){
 		func() {},
 		func() { l.ScrollToRow(30) }, // row 0 is pinned
@@ -407,5 +421,54 @@ func TestAccessPickListStaysList(t *testing.T) {
 	}
 	if n == 0 {
 		t.Error("no commands")
+	}
+}
+
+// Arrowing through rows or tiles of widgets moves a screen reader's focus
+// and selection, on Linux and Windows too.
+func TestAccessWidgetRowsSelection(t *testing.T) {
+	mail := func(i int) string { return fmt.Sprint("mail ", i) }
+	label := func(i int, reuse Widget) Widget {
+		lb, ok := reuse.(*Label)
+		if !ok {
+			lb = NewLabel("")
+		}
+		lb.SetText(mail(i))
+		return lb
+	}
+	l := NewList(20, mail)
+	l.Row = label
+	g := NewGridView(20, nil) // no Text: named by what is in them
+	g.Tile = label
+	for _, c := range []struct {
+		w     Widget
+		sel   func(int)
+		key   window.Key
+		items int
+	}{{l, l.Select, window.KeyDown, 20}, {g, g.Select, window.KeyRight, 20}} {
+		r, _ := newTestRoot(t, 400, 300, c.w)
+		r.winFocus = true
+		c.w.WidgetBase().Focus()
+		c.sel(2)
+		for i := 2; i < 4; i++ {
+			tr := r.AccessTree("x")
+			n := tr.Nodes[tr.Focus]
+			if n.Role != a11y.RoleListItem || n.Name != mail(i) || n.Row != i+1 || n.Rows != c.items ||
+				n.States&(a11y.Selected|a11y.Focused) != a11y.Selected|a11y.Focused {
+				t.Fatalf("%T: the focus is %+v, want the selected item %d", c.w, n, i)
+			}
+			if len(n.Children) != 1 || tr.Nodes[n.Children[0]].Role != a11y.RoleLabel {
+				t.Fatalf("%T: item %d has not its widget under it", c.w, i)
+			}
+			press(r, c.key, 0)
+		}
+		// A row whose widget changes its text changes its name with it.
+		if c.w == Widget(g) { // named by what is in it
+			g.tiles[4].(*Label).SetText("renamed")
+			tr := r.AccessTree("x")
+			if n := tr.Nodes[tr.Focus]; n.Name != "renamed" {
+				t.Fatalf("after its label changed, the item is called %q", n.Name)
+			}
+		}
 	}
 }

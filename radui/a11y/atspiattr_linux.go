@@ -37,6 +37,9 @@ func attributeRun(tx *Text, at int) (map[string]any, int32, int32) {
 }
 
 // hypertext answers the Hypertext interface of a text with links.
+// Its pictures are not listed: for a native program Orca (46.1, 51.0)
+// says "link" after every entry, whatever its role, and does not say a
+// picture's name for one. A picture's own Hyperlink has its place.
 func (a *Adapter) hypertext(t target, member string, vs []any) (string, []any, bool) {
 	tx := t.n.Text
 	links := textLinks(tx)
@@ -51,21 +54,22 @@ func (a *Adapter) hypertext(t target, member string, vs []any) (string, []any, b
 		return "(so)", []any{a.ref(t.win, links[i].id)}, true
 	case "GetLinkIndex":
 		at := bytesAt(tx.Value, max(0, int(arg[int32](vs, 0))))
-		return "i", []any{int32(slices.IndexFunc(links, func(l textLink) bool { return l.start <= at && at < l.end }))}, true
+		return "i", []any{int32(slices.IndexFunc(links, func(l textPart) bool { return l.start <= at && at < l.end }))}, true
 	}
 	return "", nil, false
 }
 
-// linkOf returns the link that node t is, in its parent's text.
-func (a *Adapter) linkOf(t target) (tx *Text, l textLink, ok bool) {
-	if t.root || t.n.Role != RoleLink {
+// linkOf returns the place of the link or picture that node t is, in its
+// parent's text.
+func (a *Adapter) linkOf(t target) (tx *Text, l textPart, ok bool) {
+	if t.root || t.n.Role != RoleLink && t.n.Role != RoleImage {
 		return nil, l, false
 	}
 	_, p, found := t.parent()
 	if !found || p == nil || p.Text == nil {
 		return nil, l, false
 	}
-	for _, l := range textLinks(p.Text) {
+	for _, l := range textParts(p.Text) {
 		if l.id == t.n.ID {
 			return p.Text, l, true
 		}
@@ -73,7 +77,8 @@ func (a *Adapter) linkOf(t target) (tx *Text, l textLink, ok bool) {
 	return nil, l, false
 }
 
-// hyperlink answers the Hyperlink interface of a link in a text.
+// hyperlink answers the Hyperlink interface of a link or picture in a
+// text.
 func (a *Adapter) hyperlink(t target, member string, vs []any) (string, []any, bool) {
 	switch member {
 	case "GetObject":
@@ -88,7 +93,11 @@ func (a *Adapter) hyperlink(t target, member string, vs []any) (string, []any, b
 		}
 		return "ii", []any{int32(runes(tx.Value, l.start)), int32(runes(tx.Value, l.end))}, true
 	case "GetURI":
-		return "s", []any{t.n.Description}, true
+		uri := "" // a picture leads nowhere
+		if t.n.Role == RoleLink {
+			uri = t.n.Description
+		}
+		return "s", []any{uri}, true
 	case "IsValid":
 		return "b", []any{true}, true
 	}

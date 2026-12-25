@@ -18,6 +18,8 @@ On Windows the adapter is a UI Automation provider, written in Go without cgo. I
 
 Text.Runs, which is Experimental, says how a text is formatted and where its links are, and each link is also a child node (RoleLink) of the text's node. Linux serves bold, italic, strikethrough, code and spelling errors as AT\-SPI text attributes, and the links through Hypertext; it says nothing about headings, lists or quotes, for which AT\-SPI has no attribute. Windows serves the same attributes, headings, lists and quotes as styles, and the links. macOS serves bold, italic, code, strikethrough, spelling errors and links in attributed strings, and nothing about headings, lists or quotes. With a screen reader only part of this has been checked: on Windows 11 Narrator reported a document's heading with its level and a link in a paragraph (saying "link" once too often); Orca 51 said "link" for a link in a Markdown list item in object navigation only, and VoiceOver did not say that one. The text attributes have not been checked with a screen reader. Package widget's RichEditor gives its text this way.
 
+Experimental, new in 0.7: a run also says where a picture is in the text (TextRun.Image), and each such picture is a child node (RoleImage) of the text's node, tied to its place as a link is. Linux gives the place as the picture's Hyperlink, Windows gives it as a child of the ranges that hold it and as their enclosing element when they hold nothing else, and macOS puts it in attributed strings as the attachment of its characters. No screen reader check of this has run yet. Linux does not list pictures in the text's Hypertext, as Orca (46.1 and 51.0, from its source) says "link" after every entry there; Orca says a picture's name when its node is reached, not when it reads the line.
+
 ### Lists
 
 A RoleListItem's Row and Rows are its place in its list, from 1, and the list's size: Windows serves them as PositionInSet and SizeOfSet and Linux as the posinset and setsize attributes; the macOS adapter shows only a list to pick from by them, as a table (see below), and does not say a document's item's place. A list that takes no focus and has nothing to pick, such as a document's bulleted list, is AT\-SPI's list, and others its list box. A list item may have a Text, which then begins with its marker, as a DocView's does. This was heard with Orca and VoiceOver, not with Narrator yet.
@@ -836,6 +838,14 @@ type TextRun struct {
     // Link is the ID of the RoleLink node, a child of the text's node,
     // that the run is part of, or 0.
     Link uint64
+    // Image is the ID of the RoleImage node, a child of the text's
+    // node, for the picture that the run stands for, or 0. The run is
+    // what holds the picture's place in Value, such as U+FFFC, and the
+    // node's name says what the picture shows. A run has a Link or an
+    // Image: with both, only the Link counts.
+    //
+    // Experimental: new in 0.7.
+    Image uint64
 }
 ```
 

@@ -19,11 +19,11 @@ import (
 // password field never does.
 func hasAXText(n *Node) bool { return n.Text != nil && n.Role != RolePassword }
 
-// onlyTextLinks reports whether n's children are all links of its text,
-// as a paragraph's are.
-func onlyTextLinks(n *Node) bool {
+// onlyTextParts reports whether n's children are all links and pictures
+// of its text, as a paragraph's are.
+func onlyTextParts(n *Node) bool {
 	return n.Text != nil && !slices.ContainsFunc(n.Children, func(id uint64) bool {
-		return !slices.ContainsFunc(n.Text.Runs, func(r TextRun) bool { return r.Link == id })
+		return !slices.ContainsFunc(n.Text.Runs, func(r TextRun) bool { return r.part() == id })
 	})
 }
 
@@ -286,7 +286,7 @@ type axStyle struct {
 func axStyles(t *Text, lo, hi int) (out []axStyle) {
 	at, from := 0, lo // the UTF-16 offset of byte from in the string
 	attrPieces(t, lo, hi, func(r TextRun, start, end int, breaks bool) bool {
-		if breaks || r.Attrs == 0 && r.Link == 0 {
+		if breaks || r.Attrs == 0 && r.part() == 0 {
 			return true
 		}
 		at += utf16Len(t.Value[from:], start-from)

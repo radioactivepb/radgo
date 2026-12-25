@@ -221,6 +221,17 @@ func TestAXPartialLines(t *testing.T) {
 	}
 }
 
+// A picture's place is a stretch of its own, in the string's UTF-16
+// units, though it has no format (#436).
+func TestAXStylesPicture(t *testing.T) {
+	const s = "é \ufffc!"
+	tx := &Text{Value: s, Runs: []TextRun{{Start: 3, End: 6, Image: 7}}}
+	got := axStyles(tx, 0, len(s))
+	if len(got) != 1 || got[0].r != (axRange{2, 1}) || got[0].Image != 7 {
+		t.Errorf("styles %+v", got)
+	}
+}
+
 // TestAXStyles: the ranges are in the asked string's UTF-16 units.
 func TestAXStyles(t *testing.T) {
 	const s = "Title\né😀 bold and here now"

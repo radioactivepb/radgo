@@ -31,7 +31,9 @@ var env = dirs.Default
 // with Patterns, and the defaults in ~/.config/mimeapps.list, then
 // refreshes the desktop's caches when the tools are installed. In
 // mimeapps.list the program goes first in each type's list, ahead of the
-// earlier choice, and nothing else changes; a group added for it carries
+// earlier choice, also in the defaults listed under an alias of the type,
+// and it is taken out of what was removed from the type under any name.
+// Nothing else changes; a group added for it carries
 // a comment, so that Unregister can take it away again. That is
 // best effort: a program that rewrites the file may drop the comment, and
 // the empty group then stays. If mimeapps.list is a symbolic link, the
@@ -430,6 +432,9 @@ func editDefaults(path, desktop string, mimes []string, add bool) error {
 	f.isNew, f.link = err != nil, link
 	if add {
 		for _, m := range mimes {
+			// Default reads every name of the type in file order, so an
+			// earlier choice under an alias would win.
+			f.promote("Default Applications", desktop, func(key string) bool { return sameType(key, m) })
 			f.prepend("Default Applications", m, desktop)
 			f.prepend("Added Associations", m, desktop)
 		}

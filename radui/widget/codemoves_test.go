@@ -132,8 +132,8 @@ func TestCodeEditorMovesBig(t *testing.T) {
 func movedByOne(folds []codeFold, hints []codeHint, lenses []codeLens, ch buffer.Change) ([]codeFold, []codeHint, []codeLens) {
 	end := ch.Off + ch.Removed
 	for i := range folds {
-		folds[i].start = codeAdjust(folds[i].start, ch, true)
-		folds[i].end = codeAdjust(folds[i].end, ch, true)
+		folds[i].start = codeAdjust(folds[i].start, ch, ch.Removed == 0 || folds[i].start > ch.Off)
+		folds[i].end = codeAdjust(folds[i].end, ch, ch.Removed == 0 || folds[i].end > ch.Off)
 	}
 	folds = slices.DeleteFunc(folds, func(f codeFold) bool { return f.end <= f.start })
 	pushed := -1
@@ -159,7 +159,7 @@ func movedByOne(folds []codeFold, hints []codeHint, lenses []codeLens, ch buffer
 			l.off = -1
 			continue
 		}
-		l.off = codeAdjust(l.off, ch, true)
+		l.off = codeAdjust(l.off, ch, ch.Removed == 0 || l.off > ch.Off)
 	}
 	lenses = slices.DeleteFunc(lenses, func(l codeLens) bool { return l.off < 0 })
 	return folds, hints, lenses

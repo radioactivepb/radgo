@@ -224,9 +224,7 @@ func (ww *wlWindow) setSize(width, height int) error {
 	fw, fh := w.FramebufferSize()
 	ww.b.app.push(ResizeEvent{w, width, height, fw, fh})
 	w.wantFrame()
-	m := ww.marginW()
-	// Applied with the next commit, which brings the new buffer.
-	return ww.xsurf.SetWindowGeometry(int32(m), int32(m), int32(width), int32(height+ww.titleH()))
+	return ww.sendGeometry(width, height)
 }
 
 func (ww *wlWindow) setSizeLimits(minW, minH, maxW, maxH int) error {
@@ -242,7 +240,7 @@ func (ww *wlWindow) setSizeLimits(minW, minH, maxW, maxH int) error {
 		ww.top.SetMaxSize(0, 0)
 	}
 	ww.sendMaxSize()
-	return ww.surface.Commit()
+	return ww.commitState()
 }
 
 // sendMaxSize sends the maximum size as window geometry (title bar
@@ -271,7 +269,7 @@ func (ww *wlWindow) setIcon(icons []*image.NRGBA) error {
 			return err
 		}
 		ww.freeIcons()
-		return ww.surface.Commit()
+		return ww.commitState()
 	}
 	icon, err := b.iconMgr.CreateIcon()
 	if err != nil {
@@ -301,7 +299,7 @@ func (ww *wlWindow) setIcon(icons []*image.NRGBA) error {
 	icon.Destroy() // the toplevel keeps the icon
 	ww.freeIcons()
 	ww.icons = imgs
-	return ww.surface.Commit() // set_icon applies on the next commit
+	return ww.commitState() // set_icon applies on the next commit
 }
 
 // freeIcons destroys the buffers of the icon set before. The compositor

@@ -216,5 +216,13 @@
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages").
+// experimental packages"), except what is marked Experimental:
+// ExeOptions.SignWindows and publishing to GitHub, which nobody has run
+// for real.
+//
+// Run by hand, December 2026: the AppImage and the Flatpak of radui's
+// Notes app (the .flatpak made with and without flatpak-builder) on
+// Fedora KDE; CodeSign with a Developer ID, and notarizing, on macOS; the
+// setup program on Windows 11 (amd64; the arm64 one has not been run);
+// and [Builder.Publish] to a Gitea server.
 package build

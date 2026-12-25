@@ -47,7 +47,7 @@ if err == nil && id != saved {
 w, _ := app.NewWindow(window.Options{Width: 800, Height: 600, SessionName: "main"})
 ```
 
-Where the desktop can't (ErrNoSessions: X11, Windows, macOS and Wayland compositors without xdg\-session\-management\-v1), the names do nothing; an app that wants its size back there saves Size and State itself. These are experimental. Maximized is checked on headless KWin, Mutter and Weston, on X11 with Openbox and, for Windows, under Wine; sessions against a fake compositor only.
+Where the desktop can't (ErrNoSessions: X11, Windows, macOS and Wayland compositors without xdg\-session\-management\-v1), the names do nothing; an app that wants its size back there saves Size and State itself. These are experimental. Maximized is checked on headless KWin, Mutter and Weston, on X11 with Openbox and, for Windows, under Wine; sessions on KDE Plasma 6.8 and against a fake compositor.
 
 ### Debugging input on macOS
 
@@ -59,13 +59,13 @@ Hide takes a window off the screen without closing it (an app that closes to the
 
 RequestAttention marks a window as wanting the user's attention without taking the focus: a highlighted task bar entry, a flashing task bar button, a bouncing dock icon. Experimental too: X11 (\_NET\_WM\_STATE\_DEMANDS\_ATTENTION) and Wayland (an xdg\-activation\-v1 token with no input serial) are checked against a fake server and compositor only; the Windows (FlashWindowEx) and macOS (requestUserAttention:) code is built and vetted but untested.
 
-A SuspendEvent, and Window.Suspended, say when nothing of a window can be seen (minimized, covered, on another workspace, screen locked), so that an app can stop its animations and blinking. It is a hint that covers less on some platforms; SuspendEvent has the list. Experimental: checked on Wayland against a fake compositor and on X11 against a fake server, and untested on Windows and macOS.
+A SuspendEvent, and Window.Suspended, say when nothing of a window can be seen (minimized, covered, on another workspace, screen locked), so that an app can stop its animations and blinking. It is a hint that covers less on some platforms; SuspendEvent has the list. Experimental: tried on KDE Plasma and macOS 27; checked on X11 against a fake server, and on Windows by reading only.
 
 ### Owned and modal windows
 
 Options.Owner opens a window that belongs to another top\-level window, as a dialog does: the desktop keeps it above its owner and out of the task bar, and it closes, hides and shows with its owner. With Options.Modal the owner (and its popups) gets no input while the owned window is open and shown: Poll holds the owner's pointer, key, text, scroll, touch, pen, gesture, drop and menu events back, lets through the ends of presses it delivered before (so a widget pressed when the dialog opened is let go), the End of a touchpad scroll it delivered, the end of a composition whose preedit it delivered before (its commit, so the text is not lost) and the drop of a drag that came over the owner before, and a press on the owner raises the modal window. Window events (close, resize, focus) still come. Package widget's Root.ShowDialogWindow is built on this.
 
-Per platform: Wayland sets the owner as the xdg\_toplevel's parent and, where the compositor has xdg\-dialog\-v1, marks the window a dialog and modal (the compositor places it); X11 sets WM\_TRANSIENT\_FOR, the dialog window type and, when modal, \_NET\_WM\_STATE\_MODAL, and creates the window centered over its owner; Windows creates it owned by the owner's HWND with a dialog frame, off the task bar and centered over the owner, and disables the owner while a modal window is shown; macOS makes it a child window of the owner (addChildWindow:ordered:), with no miniaturize button and centered over the owner, and holds the owner's input back with the shared filter only (no runModalForWindow:, which would block the loop). With Options.Sheet a modal window is a sheet on its owner there instead (beginSheet:completionHandler: with no handler, and endSheet:; one at a time per window, the rest wait their turn), which the other platforms ignore. The same filter holds back a window that has a sheet of macOS's own, such as widget/print's. Owned windows are experimental: checked on Wayland against a fake compositor, on X11 against a fake server and Xvfb without a window manager, and on Windows and macOS by tests that run on GitHub's runners and passed on a real Windows 11 PC and Mac. Dialog windows were tried by hand on Windows 11 and macOS, dock panels there and on KDE Plasma (0.3); dialog windows are untested on real Linux desktops. Those tries found faults with dialogs; Cmd\+Q and keyboard return on macOS are fixed since (\#111). Sheets (Options.Sheet) are newer: the macOS code is cross\-compiled and vetted, and its tests are written for GitHub's Mac runners; nobody has tried it by hand.
+Per platform: Wayland sets the owner as the xdg\_toplevel's parent and, where the compositor has xdg\-dialog\-v1, marks the window a dialog and modal (the compositor places it); X11 sets WM\_TRANSIENT\_FOR, the dialog window type and, when modal, \_NET\_WM\_STATE\_MODAL, and creates the window centered over its owner; Windows creates it owned by the owner's HWND with a dialog frame, off the task bar and centered over the owner, and disables the owner while a modal window is shown; macOS makes it a child window of the owner (addChildWindow:ordered:), with no miniaturize button and centered over the owner, and holds the owner's input back with the shared filter only (no runModalForWindow:, which would block the loop). With Options.Sheet a modal window is a sheet on its owner there instead (beginSheet:completionHandler: with no handler, and endSheet:; one at a time per window, the rest wait their turn), which the other platforms ignore. The same filter holds back a window that has a sheet of macOS's own, such as widget/print's. Owned windows are experimental: checked on Wayland against a fake compositor, on X11 against a fake server and Xvfb without a window manager, and on Windows and macOS by tests that run on GitHub's runners and passed on a real Windows 11 PC and Mac. Dialog windows were tried by hand on Windows 11 and macOS, dock panels there and on KDE Plasma (0.3); dialog windows are untested on real Linux desktops. Those tries found faults with dialogs; Cmd\+Q and keyboard return on macOS are fixed since (\#111). Sheets (Options.Sheet) are newer: the macOS code is cross\-compiled and vetted, and its tests are written for GitHub's Mac runners; they were also tried on macOS 27, driven by a script.
 
 Options.ToolWindow makes an owned window a tool window, such as a floating panel or a palette: never modal, typed as a utility window (X11 \_NET\_WM\_WINDOW\_TYPE\_UTILITY with skip\-taskbar and skip\-pager, WS\_EX\_TOOLWINDOW on Windows, no xdg\_dialog\_v1 on Wayland), not centered over its owner on X11, and on macOS not a child window, so it does not move with its owner (it floats at NSFloatingWindowLevel and hides while the app is inactive). Options.ScreenX, ScreenY and Positioned open any top\-level window at a point on the desktop before it is first shown (not on Wayland). DragEndEvent.Kind and its screen point say whether a drag the app started was dropped or cancelled, and where: X11 and Windows tell both, macOS tells the point and guesses the kind from the last button release and key press, and Wayland tells only a drop the compositor reports (dnd\_drop\_performed). Tool windows, positions and drag results are experimental too, checked like owned windows.
 
@@ -93,11 +93,11 @@ A window shows what is behind it where the app leaves the background partly tran
 
 SetClipboard and Clipboard copy and paste text. SetClipboardData puts one item on the clipboard in several types at once, keyed by MIME type (MimeText, MimeHTML, MimeURIList, MimePNG or any other), and ClipboardTypes and ClipboardData read what another app copied: a screenshot, rich text from a browser, files from the file manager. Each backend maps the MIME types to its own formats (Wayland and X11 use them as they are; Windows uses CF\_UNICODETEXT, "HTML Format", CF\_HDROP, PNG or CF\_DIBV5 and "Rich Text Format"; macOS uses NSPasteboard types). Reads are capped at 64 MiB. The primary selection stays text only. On macOS a picture another app offers only as TIFF (public.tiff) is listed as image/tiff, not converted to PNG. The rich clipboard is experimental: checked on Wayland against a fake compositor and on X11 against Xvfb; on Windows the format conversions ("HTML Format", CF\_HDROP, CF\_DIBV5) are unit\-tested. Copying rich text, and pasting it and pictures, were tried by hand on Windows 11 and macOS (0.3); other types, files among them, were not.
 
-Window.RequestClipboard reads in the background: the window goes on while the other program sends, and the answer comes as a ClipboardEvent. Its limit is on the time in which nothing comes, not on the whole. Experimental: checked against a fake Wayland compositor and an X server without a desktop.
+Window.RequestClipboard reads in the background: the window goes on while the other program sends, and the answer comes as a ClipboardEvent. Its limit is on the time in which nothing comes, not on the whole. Experimental: tried on KDE Plasma, macOS 27 and Windows 11, and checked on X11 against a server without a desktop.
 
 ### Kinetic scrolling
 
-A ScrollEvent has a Time, and End says when the fingers left a touchpad, so that an app can scroll on: it starts at an End without Momentum (macOS scrolls on itself, and sets it). Windows never says that the fingers left. Experimental: the Wayland and X11 parts are checked against a fake compositor and made\-up XInput events only, and the macOS and Windows parts are built and vetted only.
+A ScrollEvent has a Time, and End says when the fingers left a touchpad, so that an app can scroll on: it starts at an End without Momentum (macOS scrolls on itself, and sets it). Windows never says that the fingers left. Experimental: the Wayland and X11 parts are checked against a fake compositor and made\-up XInput events only, the macOS part was tried with a Mac's touchpad, and the Windows part is built and vetted only.
 
 ### Touch, pens and gestures
 
@@ -917,7 +917,7 @@ It fails for an empty map, an empty type name or one over 255 bytes, and after C
 func (a *App) SetKeepRunning(on bool)
 ```
 
-SetKeepRunning makes Running report true while the app has no open window (on), as long as its connection works and Close has not been called, or only while a window is open (off, the default). A loop over Running then keeps waiting for events after the last window has closed: what macOS apps do, and what an app with a tray icon does on every platform. Such an app ends its loop itself: on a QuitEvent, a tray menu's Quit item, or its own condition.
+SetKeepRunning makes Running report true while the app has no open window (on), as long as its connection works and Close has not been called, or only while a window is open (off, the default). A loop over Running then keeps waiting for events after the last window has closed: what macOS apps do, and what an app with a tray icon does on every platform. Such an app ends its loop itself: on a QuitEvent, a tray menu's Quit item, or its own condition. On macOS a log out waits for it to end, so it should end on a QuitEvent with no window open too, and not only hide its windows (from 0.6, see QuitEvent).
 
 <a name="App.SetPrimarySelection"></a>
 ### func (\*App) SetPrimarySelection
@@ -1055,7 +1055,9 @@ type ClipboardEvent struct {
     // Err is nil when the read worked, ErrNoClipboardData when the
     // clipboard has none of the types, ErrClipboardStalled when its owner
     // stopped sending, ErrClipboardTooLarge when it sent more than 64
-    // MiB, or another error. Data is nil then: a part is not reported.
+    // MiB, or another error. ErrClipboardStalled and ErrClipboardTooLarge
+    // come on Linux only: elsewhere data over 64 MiB is
+    // ErrNoClipboardData. Data is nil then: a part is not reported.
     Err error
     // contains filtered or unexported fields
 }
@@ -2239,9 +2241,10 @@ type Options struct {
     // a time: a second one waits, not yet on the screen, until the first
     // is closed or hidden. The sheet appears with the first Poll after
     // NewWindow or Show; it also waits while the owner is minimized or
-    // has a panel of macOS's own. Positioned and CustomTitleBar are
-    // ignored for it, SetScreenPosition and SetKeepAbove return false, and
-    // SetMaximized, SetFullscreen and Minimize do nothing.
+    // has a panel of macOS's own. Positioned, CustomTitleBar and
+    // Undecorated are ignored for it, SetScreenPosition and SetKeepAbove
+    // return false, and SetDecorations, SetMaximized, SetFullscreen and
+    // Minimize do nothing.
     //
     // Ignored on other platforms, where the window is an ordinary modal
     // one, and without Owner and Modal.
@@ -2300,10 +2303,10 @@ type Options struct {
     // Renderer draws the window and its popups; nil is the CPU renderer,
     // which also draws whenever this one can't (see Window.RendererInfo).
     // Package gfx/gpu has one that uses the graphics card. It works on
-    // Wayland and, except for popups, on Windows, for apps that use package widget or draw their frames with
-    // Window.BeginFrame, and is ignored elsewhere. All windows should share
-    // one. A window with an Owner uses the owner's unless it is given
-    // another one or CPURenderer.
+    // Wayland, on macOS and, except for popups, on Windows, for apps that
+    // use package widget or draw their frames with Window.BeginFrame, and
+    // is ignored elsewhere. All windows should share one. A window with an
+    // Owner uses the owner's unless it is given another one or CPURenderer.
     //
     // Experimental: new in 0.5.
     Renderer Renderer
@@ -2524,9 +2527,11 @@ Mirror returns the side a popup takes in a right\-to\-left layout: Right and Lef
 <a name="QuitEvent"></a>
 ## type QuitEvent
 
-QuitEvent means the user chose Quit in the app menu (macOS, Command\-Q included), with or without a window open. Every open window gets a CloseEvent just after it, as before this event existed, so an app that ends when its last window closes needs nothing more; an app that keeps running with no windows (SetKeepRunning) ends its loop once those windows have closed, or stays when one refused to close (an unsaved document the user went back to). Other platforms have no app menu and do not send it. Target is nil.
+QuitEvent means the user or the system asked the app to quit. Only macOS sends it: for Quit in the app menu (Command\-Q included), and from 0.6 also for Quit in the Dock icon's menu, Command\-Q in the app switcher, AppleScript's "quit app" and a log out, restart or shut down. It comes with or without a window open. Every open window gets a CloseEvent just after it (a tool window closes with its owner), so an app that ends when its last window closes needs nothing more. An app that keeps running with no windows (SetKeepRunning) ends its loop once those windows have closed, or stays when one refused to close (an unsaved document the user went back to). Target is nil.
 
-Quit from the Dock icon's menu, and the system's quit at log out, go through \-[NSApplication terminate:], which ends the process at once, without this event; that is unchanged.
+The event does not end the process. The app does, so it can save first. A log out, restart or shut down waits for the process to end. macOS gives up after its own time limit, so an app that stays open to ask the user may find the log out called off. While a native file dialog is open, the event comes after it has closed.
+
+In one case the process is still ended for the app. An app that shows no window and ignored the QuitEvent, or hid its windows on the CloseEvents, would hold up every log out. So, for a quit that did not come from the app menu: when the app has handled the event, still polls 10 seconds later, shows no window (Window.Visible) and has opened none since, the process ends at once, as before 0.6, and no deferred function runs. An app that needs longer to save does it without calling Poll or PollTimeout, or shows a window.
 
 ```go
 type QuitEvent struct{}
@@ -3776,6 +3781,8 @@ Several requests can run at once, and are answered in any order. CancelClipboard
 
 Only Wayland and X11 read in the background. On Windows and macOS the contents are read during the call, as ClipboardData does, and the event is queued then: there the data is as a rule with the system already.
 
+On a closed window nothing is read and no answer comes. IDs start at 1, so an app can use 0 for none.
+
 Experimental: new in 0.6.
 
 <a name="Window.Scale"></a>
@@ -3853,7 +3860,7 @@ SetDecorations takes the window's title bar and border away, or puts them back, 
 
 The content of a floating window keeps its size. In a maximized or tiled window it takes the title bar's room.
 
-It reports whether the platform can do it, which all of them can; false is for a popup and a closed window. A Wayland compositor or a window manager on X11 may ignore the request. On macOS the window keeps its shadow and its round corners, and can still be resized at its edges; Windows 11 may round the corners.
+It reports whether the platform can do it, which all of them can; false is for a popup and a closed window. A macOS sheet (Options.Sheet) never has any. A Wayland compositor or a window manager on X11 may ignore the request. On macOS the window keeps its shadow and its round corners, and can still be resized at its edges; Windows 11 may round the corners.
 
 Experimental: new in 0.6.
 

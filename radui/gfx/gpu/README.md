@@ -17,9 +17,9 @@ Everything else stays as it is: widgets need no change, and what an app draws it
 
 ### Where it works
 
-On Windows, with a card for Direct3D 11 (feature level 11.0, which cards have had since about 2010). On Macs with Apple silicon. On Linux with Wayland, on 64\-bit x86 and Arm, with a driver for Vulkan 1.3. Elsewhere, and when anything goes wrong, windows are drawn by the CPU renderer as without this package, so an app needs no fallback of its own. It draws menus and other popups on Windows too. [window.Window.RendererInfo] says which one draws and why. Setting the environment variable RADUI\_GPU to off, no, false or 0 turns the package off.
+On Windows, with a card for Direct3D 11 (feature level 11.0, which cards have had since about 2010). On Macs with Apple silicon. On Linux with Wayland, on 64\-bit x86 and Arm, with a driver for Vulkan 1.3. Elsewhere, and when anything goes wrong, windows are drawn by the CPU renderer as without this package, so an app needs no fallback of its own. Menus and other popups are drawn with the card on Linux and macOS; on Windows the CPU draws them. [window.Window.RendererInfo] says which one draws and why. Setting the environment variable RADUI\_GPU to off, no, false or 0 turns the package off.
 
-Two things that an app draws itself can differ. Text on a canvas that the app declared opaque (window.Options without Translucent) is antialiased in colour, if the desktop wants that, whether or not something opaque was painted under it; in a translucent window, menus included, it is so where an opaque solid colour is under it, but not on opaque pictures and gradients. And blurs with a very large radius that feed further filters can be off by more than a level or two in a few pixels.
+Two things that an app draws itself can differ. Text on a canvas that the app declared opaque (window.Options without Translucent, and never made translucent since) is antialiased in colour, if the desktop wants that, whether or not something opaque was painted under it; in a translucent window, menus included, it is so where an opaque solid colour is under it, but not on opaque pictures and gradients. And blurs with a very large radius that feed further filters can be off by more than a level or two in a few pixels.
 
 ### What it needs
 

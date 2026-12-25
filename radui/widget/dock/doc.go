@@ -58,6 +58,8 @@
 // macOS its place and monitor. A Dock taken out of its window closes its
 // floating windows, and opens them again when it is shown again; while
 // the dock's window shows a modal dialog they take no input.
+// A floating window is drawn by the same window.Options.Renderer as the
+// dock's window.
 //
 // A floating window needs a window.Window host: elsewhere, unless
 // Options.InWindowFloat is set, Float reports false and a Layout's
@@ -155,6 +157,8 @@
 //	shared := &dock.Group{}
 //	main := dock.New(mainPanels, mainLayout, &dock.Options{Center: editor, Group: shared})
 //	tools := dock.New(toolPanels, toolLayout, &dock.Options{Group: shared})
+//
+// Give the windows' Options the same Renderer, if they have one.
 //
 // Each Dock's Layout names only the panels it holds: save them all, from
 // OnChange, which every Dock a change touched calls. At the next start,

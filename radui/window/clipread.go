@@ -48,7 +48,9 @@ type ClipboardEvent struct {
 	// Err is nil when the read worked, ErrNoClipboardData when the
 	// clipboard has none of the types, ErrClipboardStalled when its owner
 	// stopped sending, ErrClipboardTooLarge when it sent more than 64
-	// MiB, or another error. Data is nil then: a part is not reported.
+	// MiB, or another error. ErrClipboardStalled and ErrClipboardTooLarge
+	// come on Linux only: elsewhere data over 64 MiB is
+	// ErrNoClipboardData. Data is nil then: a part is not reported.
 	Err error
 
 	read *clipRead
@@ -103,6 +105,9 @@ type clipRequester interface {
 // Only Wayland and X11 read in the background. On Windows and macOS the
 // contents are read during the call, as ClipboardData does, and the event
 // is queued then: there the data is as a rule with the system already.
+//
+// On a closed window nothing is read and no answer comes. IDs start at
+// 1, so an app can use 0 for none.
 //
 // Experimental: new in 0.6.
 func (w *Window) RequestClipboard(q ClipboardRequest) int {

@@ -62,7 +62,8 @@
 //
 // # Status
 //
-// Experimental. AutoCAD 2004 opens the files Write makes: one line,
+// Experimental: no AutoCAD after 2004 has been tried. AutoCAD 2004 opens
+// the files Write makes: one line,
 // a drawing with every entity and lineweight, and one of 3,060 entities.
 // It opens a file of 12 sheets too, each on its tab, and its AUDIT finds
 // no errors. Layers with a weight, a linetype, a colour and a state of

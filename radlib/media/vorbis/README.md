@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/media/vorbis"
 
 Package vorbis decodes Vorbis audio (the Vorbis I specification of Xiph.Org): .ogg and .oga files, and Vorbis tracks of Matroska and WebM files.
 
-It decodes the whole format: 1 to 255 channels, every sample rate, both kinds of floor and all kinds of residue, codebook and channel coupling. Its output is float32, without dither. Seeking is exact to the sample. There is no encoder.
+It decodes the whole format: 1 to 255 channels, every sample rate, both kinds of floor and all kinds of residue, codebook and channel coupling. Its output is float32, without dither. Seeking is exact to the sample in Ogg files. There is no encoder.
 
 Reader is an audio.Decoder (package media/audio), so everything that takes an audio.Source can play or convert it: sys/sound plays it, and the filters of media/audio/dsp change its volume, speed or sample rate. Titles, cover art and other tags are read by media/tags.
 
@@ -60,7 +60,7 @@ media/ogg skips pages whose checksum is wrong. When a part of the file is lost i
 
 ### Untrusted input
 
-Memory does not depend on what the file claims: an open Reader has less than 60 MB for the largest setup that it accepts, and about 1 MB for a usual one. A setup header over 1 MiB, or one with more than 2^20 codebook entries, is refused with ErrTooLarge; those of known encoders are about a hundred times smaller. Of an Ogg file, media/ogg keeps the header packets too; NewReader refuses a file with more than 32 MiB of them. One byte can stand for 4,096 samples per channel, and one packet with a later time for 2^20 of silence, so a program that stores what it decodes needs its own limit.
+Memory does not depend on what the file claims: an open Reader has less than 60 MB for the largest setup that it accepts, and about 1 MB for a usual one. A setup header over 1 MiB, or one with more than 2^20 codebook entries, is refused with ErrTooLarge; those of known encoders are about a hundred times smaller. Of an Ogg file, media/ogg keeps the header packets too; NewReader refuses a file with more than 32 MiB of them. One byte can stand for 4,096 samples per channel, and one packet with a later time for 2^20 of silence, so a program that stores what it decodes needs its own limit. These limits cannot be changed.
 
 ### Status
 

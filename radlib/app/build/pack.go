@@ -26,6 +26,7 @@ import (
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/app/pack"
+	"git.radon.win/radon/radgo/radlib/internal/flatpakrt"
 )
 
 // DefaultAppImageRuntimeURL is where [Builder.AppImage] downloads the
@@ -33,7 +34,9 @@ import (
 // architecture name (x86_64, aarch64, i686, armhf). It names one dated
 // release, whose runtimes are checked against SHA-256 sums built into
 // this package. A later version of this package may name a newer one.
-const DefaultAppImageRuntimeURL = "https://github.com/AppImage/type2-runtime/releases/download/" + runtimeRelease + "/runtime-%s"
+func DefaultAppImageRuntimeURL() string {
+	return "https://github.com/AppImage/type2-runtime/releases/download/" + runtimeRelease + "/runtime-%s"
+}
 
 // runtimeRelease is the type2-runtime release that
 // DefaultAppImageRuntimeURL names, and runtimeSHA256 its files' sums.
@@ -295,7 +298,7 @@ func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageO
 			return writeZsync(out[t]+".zsync", out[t], b.SourceDate())
 		})
 	})
-	s.DependOn(exe).DependOn(o.Programs...).Key(appKey(a, o), DefaultAppImageRuntimeURL)
+	s.DependOn(exe).DependOn(o.Programs...).Key(appKey(a, o), DefaultAppImageRuntimeURL())
 	s.invalid = cmp.Or(checkVersion(a.Version), checkFileName(a.Name))
 	s.Inputs(a.Icons...).Inputs(extraInputs(&a)...)
 	if o.RuntimeDir != "" {
@@ -314,6 +317,12 @@ func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageO
 // appImageRuntime returns the runtime's path for arch, downloading it
 // into the cache when needed.
 func (b *Builder) appImageRuntime(ctx context.Context, r *Run, o *AppImageOptions, arch string) (string, error) {
+	if o.RuntimeURL == DefaultAppImageRuntimeURL() {
+		// Naming the default is the default: its sums are checked.
+		c := *o
+		c.RuntimeURL = ""
+		o = &c
+	}
 	name := "runtime-" + arch
 	want := strings.ToLower(o.RuntimeSHA256[arch])
 	cache := filepath.Join(b.cacheDir, "appimage")
@@ -354,7 +363,7 @@ func (b *Builder) appImageRuntime(ctx context.Context, r *Run, o *AppImageOption
 	}
 	pattern := o.RuntimeURL
 	if pattern == "" {
-		pattern = DefaultAppImageRuntimeURL
+		pattern = DefaultAppImageRuntimeURL()
 	}
 	url := fmt.Sprintf(pattern, arch)
 	if err := secureURL(url); err != nil {
@@ -469,7 +478,8 @@ func writeAtomic(p string, data []byte, perm os.FileMode) error {
 }
 
 // FlatpakOptions configure [Builder.Flatpak]. The zero value packages
-// the linux/amd64 build with pack's default runtime and permissions.
+// the linux/amd64 build with DefaultFlatpakRuntimeVersion and pack's
+// default permissions.
 type FlatpakOptions struct {
 	// Icons replace App.Icons; nil keeps them.
 	Icons []string
@@ -479,8 +489,10 @@ type FlatpakOptions struct {
 	// project root. Empty means OutDir/flatpak. The folder app in it is
 	// replaced; Run fails if it has files that no Flatpak step wrote.
 	Dir string
-	// Runtime, RuntimeVersion and Permissions are passed to
-	// pack.FlatpakOptions; empty means pack's defaults.
+	// Runtime and RuntimeVersion name the Flatpak runtime. Empty means
+	// org.freedesktop.Platform and DefaultFlatpakRuntimeVersion; another
+	// Runtime needs its RuntimeVersion. Permissions: nil means
+	// pack.FlatpakPermissions.
 	Runtime, RuntimeVersion string
 	Permissions             []string
 	// Programs are further Exe steps whose programs ship beside the main
@@ -492,7 +504,7 @@ type FlatpakOptions struct {
 // [Builder.Flatpak] uses when FlatpakOptions names no runtime. A later
 // version of this package may name a newer one; set RuntimeVersion to
 // stay on one.
-const DefaultFlatpakRuntimeVersion = "26.08"
+func DefaultFlatpakRuntimeVersion() string { return flatpakrt.Version }
 
 // Flatpak adds a step that writes a flatpak-builder manifest for one
 // Linux build of exe, as Dir/ID.json with the files it installs under
@@ -512,8 +524,11 @@ func (b *Builder) Flatpak(name string, exe *Step, app *pack.App, opt *FlatpakOpt
 	if exe.Binary(o.Target) == "" {
 		panic(fmt.Sprintf("build: Flatpak needs %s built for %s", exe.name, o.Target))
 	}
-	if o.Runtime == "" && o.RuntimeVersion == "" {
-		o.RuntimeVersion = DefaultFlatpakRuntimeVersion
+	if o.RuntimeVersion == "" {
+		if o.Runtime != "" && o.Runtime != flatpakrt.Platform {
+			panic(fmt.Sprintf("build: Flatpak: Runtime %s needs a RuntimeVersion", o.Runtime))
+		}
+		o.RuntimeVersion = DefaultFlatpakRuntimeVersion()
 	}
 	o.Programs = programSteps(o.Programs)
 	checkPrograms("Flatpak", exe, o.Programs)

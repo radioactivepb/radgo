@@ -49,7 +49,8 @@ func (l *CodeLens) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// MarshalJSON sends the lens as it was received, for resolve.
+// MarshalJSON sends the lens as it was received, for resolve. Changes made
+// to its fields are not in it.
 //
 // Experimental: new in 0.6.
 func (l CodeLens) MarshalJSON() ([]byte, error) {

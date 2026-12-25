@@ -467,6 +467,16 @@ func TestPasteLateMethods(t *testing.T) {
 	}
 }
 
+// picturesHost lists what is on the clipboard, which a rich paste asks for
+// on Windows and macOS only.
+type picturesHost struct{ *clipReadHost }
+
+func (picturesHost) ClipboardTypes() []string {
+	return []string{window.MimeText, window.MimePNG, "image/gif"}
+}
+func (picturesHost) ClipboardData(string) ([]byte, bool)      { return nil, false }
+func (picturesHost) SetClipboardData(map[string][]byte) error { return nil }
+
 // A RichEditor asks for the types it can take, best first, and for the
 // next ones when the first gives nothing to paste.
 func TestRichPasteLateTypes(t *testing.T) {
@@ -474,6 +484,7 @@ func TestRichPasteLateTypes(t *testing.T) {
 	var pic string
 	e.OnPasteImage = func(m string, d []byte) (InlineImage, bool) { pic = m; return InlineImage{}, false }
 	l := newLateRoot(t, 300, 200, e)
+	l.host = picturesHost{l.h}
 	e.Focus()
 	l.press(window.KeyV, ModCommand)
 	l.typeText("z")

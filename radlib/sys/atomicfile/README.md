@@ -34,6 +34,8 @@ When the target exists, the new file gets its permission bits (on Windows, only 
 
 A symbolic link at the target is followed, as os.WriteFile does, so a settings file that is a link into a dotfiles folder stays a link and the file it points at is replaced. Only a link to a regular file (or to nothing) is followed; the temporary file is made in the folder of the final file, so the rename stays on one file system.
 
+The exception is a link that another user put into a shared folder, one with the sticky bit that others may write to, such as /tmp. Such a link is followed only if it belongs to the process's user, the folder's owner or root; otherwise the error matches fs.ErrPermission and nothing changes. Linux has much the same rule for os.WriteFile where its setting fs.protected\_symlinks is on. When a link points to another link, each one is checked. There is no such check on Windows, where files have no numeric owner and the folder's access rules decide.
+
 With Options.Backup the old contents are kept as "name\~" next to the target (the backup file is itself replaced atomically).
 
 ### Platforms
@@ -79,7 +81,7 @@ func Rename(src, name string, o *Options) error
 
 Rename puts the finished file src in place of the file name atomically, as Commit does for a File: it syncs src, gives it the permissions (and owner, on Unix, where allowed) of an existing name, makes the backup if o asks for one, renames src over name and syncs the folder. It is for files that must outlive the process before they are published, such as a download's ".part" file that a later run resumes; for anything else Create is simpler. src must be a regular file on the same file system as name (after following symbolic links at name), usually in the same folder; otherwise the rename fails and nothing changes; a symbolic link at src is refused. o.Perm is not used: src keeps its own permissions when name does not exist.
 
-When Rename returns nil, src is gone and name has its contents, on disk. When it returns an error, name is unchanged (unless the error is from the final folder sync) and src is left where it was. Rename returns ErrNotRegular if name exists and is not a regular file.
+When Rename returns nil, src is gone and name has its contents, on disk. When it returns an error, name is unchanged (unless the error is from the final folder sync) and src is left where it was. Rename returns ErrNotRegular if name exists and is not a regular file, and an error matching fs.ErrPermission if name is a symbolic link of another user in a shared folder (see "What is kept" in the package documentation).
 
 <a name="WriteFile"></a>
 ## func WriteFile
@@ -88,7 +90,7 @@ When Rename returns nil, src is gone and name has its contents, on disk. When it
 func WriteFile(name string, data []byte, o *Options) error
 ```
 
-WriteFile writes data to the file name, replacing it atomically: after a crash name holds either its old contents or data, never a mix or nothing. It returns once the new contents and the rename are on disk. On failure name is left as it was and the temporary file is removed.
+WriteFile writes data to the file name, replacing it atomically: after a crash name holds either its old contents or data, never a mix or nothing. It returns once the new contents and the rename are on disk. A symbolic link at name is followed, except one of another user in a shared folder; see "What is kept" in the package documentation. On failure name is left as it was and the temporary file is removed.
 
 <details><summary>Example</summary>
 <p>
@@ -152,7 +154,7 @@ func Create(name string, o *Options) (*File, error)
 
 Create starts replacing the file name. It creates a temporary file in the folder of name (after following symbolic links); name itself is not touched until Commit. The folder must exist and be writable.
 
-Create returns ErrNotRegular if name exists and is not a regular file.
+Create returns ErrNotRegular if name exists and is not a regular file, and an error matching fs.ErrPermission if name is a symbolic link of another user in a shared folder (see "What is kept" in the package documentation).
 
 <details><summary>Example</summary>
 <p>

@@ -47,6 +47,15 @@
 // nothing) is followed; the temporary file is made in the folder of the
 // final file, so the rename stays on one file system.
 //
+// The exception is a link that another user put into a shared folder, one
+// with the sticky bit that others may write to, such as /tmp. Such a link
+// is followed only if it belongs to the process's user, the folder's owner
+// or root; otherwise the error matches fs.ErrPermission and nothing
+// changes. Linux has much the same rule for os.WriteFile where its setting
+// fs.protected_symlinks is on. When a link points to another link, each
+// one is checked. There is no such check on Windows, where files have no
+// numeric owner and the folder's access rules decide.
+//
 // With Options.Backup the old contents are kept as "name~" next to the
 // target (the backup file is itself replaced atomically).
 //
@@ -72,6 +81,7 @@
 package atomicfile
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -80,6 +90,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"git.radon.win/radon/radgo/radlib/internal/sharedir"
 )
 
 // Options configure WriteFile, Create and Rename. A nil *Options means all
@@ -108,6 +120,8 @@ const maxLinks = 40
 // WriteFile writes data to the file name, replacing it atomically: after a
 // crash name holds either its old contents or data, never a mix or
 // nothing. It returns once the new contents and the rename are on disk.
+// A symbolic link at name is followed, except one of another user in a
+// shared folder; see "What is kept" in the package documentation.
 // On failure name is left as it was and the temporary file is removed.
 func WriteFile(name string, data []byte, o *Options) error {
 	f, err := Create(name, o)
@@ -136,7 +150,9 @@ func WriteFile(name string, data []byte, o *Options) error {
 // When Rename returns nil, src is gone and name has its contents, on
 // disk. When it returns an error, name is unchanged (unless the error is
 // from the final folder sync) and src is left where it was. Rename returns
-// ErrNotRegular if name exists and is not a regular file.
+// ErrNotRegular if name exists and is not a regular file, and an error
+// matching fs.ErrPermission if name is a symbolic link of another user in
+// a shared folder (see "What is kept" in the package documentation).
 func Rename(src, name string, o *Options) error {
 	var opt Options
 	if o != nil {
@@ -146,7 +162,7 @@ func Rename(src, name string, o *Options) error {
 	if err != nil {
 		return fmt.Errorf("atomicfile: %w", err)
 	}
-	old, err := os.Stat(target)
+	old, err := os.Lstat(target) // not Stat: a link that came since is not followed
 	switch {
 	case err == nil:
 		if !old.Mode().IsRegular() {
@@ -210,7 +226,10 @@ type File struct {
 // the folder of name (after following symbolic links); name itself is not
 // touched until Commit. The folder must exist and be writable.
 //
-// Create returns ErrNotRegular if name exists and is not a regular file.
+// Create returns ErrNotRegular if name exists and is not a regular file,
+// and an error matching fs.ErrPermission if name is a symbolic link of
+// another user in a shared folder (see "What is kept" in the package
+// documentation).
 func Create(name string, o *Options) (*File, error) {
 	var opt Options
 	if o != nil {
@@ -220,7 +239,7 @@ func Create(name string, o *Options) (*File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("atomicfile: %w", err)
 	}
-	old, err := os.Stat(target)
+	old, err := os.Lstat(target) // not Stat: a link that came since is not followed
 	switch {
 	case err == nil:
 		if !old.Mode().IsRegular() {
@@ -259,8 +278,14 @@ func Create(name string, o *Options) (*File, error) {
 	return &File{f: f, target: target, tmp: tmp, old: old, backup: opt.Backup}, nil
 }
 
+// errForeignLink is wrapped by the error for a link that another user put
+// into a shared folder.
+var errForeignLink = fmt.Errorf("symbolic link of another user in a shared folder: %w", fs.ErrPermission)
+
 // resolve follows symbolic links at name until it reaches something that
-// is not a link (or does not exist), and returns that path.
+// is not a link (or does not exist), and returns that path. It refuses a
+// link that sharedir.Foreign reports, at every step: the kernel's own
+// check does not see links that are read here.
 func resolve(name string) (string, error) {
 	p := name
 	for range maxLinks {
@@ -274,6 +299,10 @@ func resolve(name string) (string, error) {
 		if fi.Mode()&fs.ModeSymlink == 0 {
 			return p, nil
 		}
+		dir, _ := filepath.Split(p) // not Dir, which cleans ".." lexically
+		if sharedir.Foreign(cmp.Or(dir, "."), fi) {
+			return "", fmt.Errorf("%s: %w", p, errForeignLink)
+		}
 		dest, err := os.Readlink(p)
 		if err != nil {
 			return "", err
@@ -282,7 +311,6 @@ func resolve(name string) (string, error) {
 			// Not filepath.Join: it would clean ".." lexically, which
 			// goes wrong when a folder on the way is itself a link
 			// (a/ld/f -> ../z with a/ld -> x/y names x/z, not a/z).
-			dir, _ := filepath.Split(p)
 			dest = dir + dest
 		}
 		// Resolve the links in the folder part, as the kernel does, so

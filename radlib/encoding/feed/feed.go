@@ -64,11 +64,13 @@ type Item struct {
 	ID    string
 	Title string // plain text
 	Link  string // the item's web page
-	// Summary is a short HTML description: RSS description, Atom
-	// summary, JSON summary (escaped), or a Media RSS description.
+	// Summary is a short HTML description: RSS description (else
+	// dc:description), Atom summary, JSON summary (escaped), or a Media
+	// RSS or iTunes description.
 	Summary string
-	// Content is the full HTML content: content:encoded, Atom content,
-	// JSON content_html or content_text (escaped). Many RSS feeds put
+	// Content is the full HTML content: content:encoded (else
+	// xhtml:body), Atom content, JSON content_html or content_text
+	// (escaped). Many RSS feeds put
 	// the full text in Summary and leave Content empty.
 	Content string
 	// Base is the absolute URL that relative references in Summary and
@@ -88,9 +90,12 @@ type Item struct {
 	Podcast  *Episode // nil when the item has no iTunes or Podcasting 2.0 tags
 }
 
-// Key returns a string that identifies the item within its feed: ID if
-// set, else Link, else the title and publication date. Feeds without
-// IDs may give two items the same Key.
+// Key returns a string that identifies the item within its feed, to tell
+// new items from ones already seen: ID if set; else Link; else the URL of
+// the first enclosure; else Title, a zero byte and Published in UTC as
+// RFC 3339. Feeds without IDs may give two items the same Key. Programs
+// may store keys: this rule does not change, though a release that reads
+// more of a feed can fill a field that the rule uses.
 func (it *Item) Key() string {
 	if it.ID != "" {
 		return it.ID
@@ -217,7 +222,7 @@ func parseFeedXML(data []byte, l *Options) (*Feed, error) {
 		return nil, err
 	}
 	switch {
-	case root.is(nsNone, "rss") || root.is(nsRSS1, "rss"):
+	case root.local == "rss": // whatever its namespace
 		return parseRSS(root, l)
 	case root.is(nsRDF, "RDF"):
 		return parseRDF(root, l)

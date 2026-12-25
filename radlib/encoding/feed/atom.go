@@ -117,6 +117,9 @@ func atomCategories(ns string, n *node) []string {
 		if s == "" {
 			s = k.attr("term")
 		}
+		if s == "" { // term is required, but some feeds write text
+			s = k.plain()
+		}
 		if s = collapse(s); s != "" {
 			out = append(out, s)
 		}

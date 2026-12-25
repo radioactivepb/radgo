@@ -38,19 +38,42 @@ func rssText(n *node, local string) string {
 	return ""
 }
 
+// dropNS moves the elements of namespace ns in n's tree to no
+// namespace.
+func dropNS(n *node, ns string) {
+	if n.ns == ns {
+		n.ns = nsNone
+	}
+	for _, k := range n.kids {
+		if !k.isText {
+			dropNS(k, ns)
+		}
+	}
+}
+
 func parseRSS(root *node, l *Options) (*Feed, error) {
+	// Some RSS documents give their own elements a default namespace,
+	// such as http://backend.userland.com/rss2. A namespace the package
+	// knows (its short name has no ':') means something else.
+	if strings.Contains(root.ns, ":") {
+		dropNS(root, root.ns)
+	}
 	f := &Feed{Format: FormatRSS, Version: root.attr("version")}
 	ch := rssChild(root, "channel")
-	if ch == nil {
-		return f, nil
+	// Items normally sit in the channel; some feeds put them beside it,
+	// or have no channel at all.
+	var items []*node
+	if ch != nil {
+		items = rssItems(ch)
 	}
-	// Items normally sit in the channel; some feeds put them beside it.
-	items := append(rssItems(ch), rssItems(root)...)
+	items = append(items, rssItems(root)...)
 	if err := checkItems(len(items), l); err != nil {
 		return nil, err
 	}
 	c := &ctx{l: l}
-	rssChannel(c, f, ch, root)
+	if ch != nil {
+		rssChannel(c, f, ch, root)
+	}
 	for _, n := range items {
 		f.Items = append(f.Items, rssItem(c, n))
 	}
@@ -133,11 +156,19 @@ func rssChannel(c *ctx, f *Feed, ch, root *node) {
 		f.Description = collapse(stripTags(f.Description))
 	}
 	f.Language = rssText(ch, "language")
+	if f.Language == "" {
+		f.Language = ch.attrNS(nsXML, "lang")
+	}
 	f.Copyright = rssText(ch, "copyright")
 	f.Generator = rssText(ch, "generator")
 	f.Published = parseDateOrZero(rssText(ch, "pubDate"))
 	f.Updated = parseDateOrZero(rssText(ch, "lastBuildDate"))
+	if f.Updated.IsZero() {
+		f.Updated = firstDate(ch, nsAtom, "updated", nsDC, "modified")
+	}
 	if s := rssText(ch, "managingEditor"); s != "" {
+		f.Authors = append(f.Authors, parsePerson(s))
+	} else if s := rssText(ch, "author"); s != "" {
 		f.Authors = append(f.Authors, parsePerson(s))
 	}
 	for _, k := range ch.elems() {
@@ -148,9 +179,9 @@ func rssChannel(c *ctx, f *Feed, ch, root *node) {
 			}
 		case k.ns == nsDC:
 			switch k.local {
-			case "creator":
+			case "creator", "author":
 				if s := k.plain(); s != "" && len(f.Authors) == 0 {
-					f.Authors = append(f.Authors, Person{Name: s})
+					f.Authors = append(f.Authors, parsePerson(s))
 				}
 			case "date":
 				if f.Updated.IsZero() {
@@ -170,6 +201,15 @@ func rssChannel(c *ctx, f *Feed, ch, root *node) {
 				}
 			}
 		}
+	}
+	if f.Title == "" {
+		f.Title = ch.childText(nsDC, "title")
+	}
+	if f.Description == "" {
+		f.Description = ch.childText(nsDC, "description")
+	}
+	if f.Language == "" {
+		f.Language = root.attrNS(nsXML, "lang")
 	}
 	img := rssChild(ch, "image")
 	if img != nil && !img.hasElems() {
@@ -197,6 +237,11 @@ func rssItem(c *ctx, n *node) *Item {
 	it.Link = c.url(n, rssText(n, "link"))
 	if d := rssChild(n, "description"); d != nil {
 		it.Summary = d.rssHTML()
+	} else if d := n.child(nsDC, "description"); d != nil {
+		it.Summary = d.rssHTML()
+	}
+	if it.Title == "" {
+		it.Title = n.childText(nsDC, "title")
 	}
 	if g := rssChild(n, "guid"); g != nil {
 		it.ID = g.plain()
@@ -206,6 +251,10 @@ func rssItem(c *ctx, n *node) *Item {
 		}
 	}
 	it.Published = parseDateOrZero(rssText(n, "pubDate"))
+	if it.Published.IsZero() {
+		it.Published = firstDate(n, nsDC, "date", nsDC, "issued", nsDC, "created")
+	}
+	it.Updated = firstDate(n, nsAtom, "updated", nsDC, "modified")
 	if s := rssText(n, "author"); s != "" {
 		it.Authors = append(it.Authors, parsePerson(s))
 	}
@@ -216,6 +265,7 @@ func rssItem(c *ctx, n *node) *Item {
 	} else if c.fallback != nil {
 		it.Base = c.fallback.String()
 	}
+	encoded := false // Content is from content:encoded
 	for _, k := range n.elems() {
 		switch {
 		case k.local == "category" && (k.ns == nsNone || k.ns == nsRSS1):
@@ -231,50 +281,80 @@ func rssItem(c *ctx, n *node) *Item {
 				})
 			}
 		case k.ns == nsContent && k.local == "encoded":
-			if it.Content == "" {
-				it.Content = k.rssHTML()
+			if !encoded {
+				it.Content, encoded = k.rssHTML(), true
 			}
 		case k.ns == nsDC:
 			switch k.local {
-			case "creator", "contributor":
-				if s := k.plain(); s != "" && k.local == "creator" {
-					it.Authors = append(it.Authors, Person{Name: s})
-				}
-			case "date":
-				if it.Published.IsZero() {
-					it.Published = parseDateOrZero(k.plain())
+			case "creator":
+				if s := k.plain(); s != "" {
+					it.Authors = append(it.Authors, parsePerson(s))
 				}
 			case "subject":
 				if s := k.plain(); s != "" {
 					it.Categories = append(it.Categories, s)
 				}
 			}
-		case k.ns == nsAtom && k.local == "updated":
-			it.Updated = parseDateOrZero(k.plain())
+		case k.ns == nsXHTML && k.local == "body":
+			if it.Content == "" {
+				it.Content = k.rssHTML()
+			}
+		}
+	}
+	if len(it.Authors) == 0 { // not a Dublin Core element, but used
+		if s := n.childText(nsDC, "author"); s != "" {
+			it.Authors = []Person{parsePerson(s)}
 		}
 	}
 	itemExt(c, it, n)
 	return it
 }
 
+// firstDate returns the date of the first of the children of n, given as
+// namespace and name pairs, that holds one.
+func firstDate(n *node, names ...string) time.Time {
+	for i := 0; i+1 < len(names); i += 2 {
+		if t := parseDateOrZero(n.childText(names[i], names[i+1])); !t.IsZero() {
+			return t
+		}
+	}
+	return time.Time{}
+}
+
+// address returns s as an email address, without a "mailto:", or "".
+func address(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 7 && strings.EqualFold(s[:7], "mailto:") {
+		s = s[7:]
+	}
+	if i := strings.IndexByte(s, '@'); i <= 0 || i == len(s)-1 || strings.ContainsAny(s, " \t()<>") {
+		return ""
+	}
+	return s
+}
+
 // parsePerson reads an RSS author: "joe@example.com (Joe Bloggs)",
-// "Joe Bloggs <joe@example.com>", an address or a name.
+// "Joe Bloggs (joe@example.com)", "Joe Bloggs <joe@example.com>", an
+// address or a name.
 func parsePerson(s string) Person {
 	s = strings.TrimSpace(s)
 	if i := strings.IndexByte(s, '('); i > 0 && strings.HasSuffix(s, ")") {
-		email := strings.TrimSpace(s[:i])
-		if strings.Contains(email, "@") && !strings.ContainsAny(email, " \t") {
-			return Person{Email: email, Name: strings.TrimSpace(s[i+1 : len(s)-1])}
+		head := strings.TrimSpace(s[:i])
+		tail := strings.TrimSpace(s[i+1 : len(s)-1])
+		if email := address(head); email != "" {
+			return Person{Email: email, Name: tail}
+		}
+		if email := address(tail); email != "" {
+			return Person{Name: head, Email: email}
 		}
 	}
 	if i := strings.IndexByte(s, '<'); i >= 0 && strings.HasSuffix(s, ">") {
-		email := strings.TrimSpace(s[i+1 : len(s)-1])
-		if strings.Contains(email, "@") {
+		if email := address(s[i+1 : len(s)-1]); email != "" {
 			return Person{Name: strings.Trim(strings.TrimSpace(s[:i]), `"`), Email: email}
 		}
 	}
-	if strings.Contains(s, "@") && !strings.ContainsAny(s, " \t") {
-		return Person{Email: s}
+	if email := address(s); email != "" {
+		return Person{Email: email}
 	}
 	return Person{Name: s}
 }

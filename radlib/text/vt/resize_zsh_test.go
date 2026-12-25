@@ -30,7 +30,7 @@ func resizeShell(t *testing.T, zsh bool, drawing string, answers []answer) []str
 	t.Helper()
 	s, _ := newTest(40, 6)
 	s.SetScrollback(500)
-	s.SetEraseStartsPrompt(zsh)
+	s.SetShell(zshIf(zsh))
 	s.PtySized(40)
 	var want []string
 	for i := range 30 {
@@ -118,7 +118,7 @@ func TestResizeZshBelowJobOutput(t *testing.T) {
 	const prompt = "radon@radon ~\r\n> $ echo unfinished input line that is typed"
 	s, _ := newTest(20, 6)
 	s.SetScrollback(100)
-	s.SetEraseStartsPrompt(true)
+	s.SetShell(ShellZsh)
 	s.PtySized(20)
 	feed(s, "\r"+zshPrompt+prompt+"\x1b[K\x1b[?2004h")
 	s.SetShellEditing(true)
@@ -172,7 +172,7 @@ func TestResizeBashBelowJobOutput(t *testing.T) {
 func TestResizeFarPromptStart(t *testing.T) {
 	s, _ := newTest(40, 6)
 	s.SetScrollback(30000)
-	s.SetEraseStartsPrompt(true)
+	s.SetShell(ShellZsh)
 	s.PtySized(40)
 	feed(s, "\r"+zshPrompt+"$ \x1b[K\x1b[?2004h")
 	s.SetShellEditing(true)

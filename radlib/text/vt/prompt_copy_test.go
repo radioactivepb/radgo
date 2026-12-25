@@ -176,7 +176,7 @@ func TestPromptMarkTallNewSize(t *testing.T) {
 	for i, a := range []string{"", markA} {
 		s := NewScreen(20, 6, &Options{Scrollback: 500})
 		s.SetShellEditing(true)
-		s.SetRedrawSign(RedrawErases)
+		s.SetShell(ShellBash)
 		s.PtySized(20)
 		s.Write([]byte("out 1\r\nout 2\r\n" + pasteOn + markA + drawn + line))
 		for _, cols := range []int{24, 17, 30, 20} {

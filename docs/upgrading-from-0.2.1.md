@@ -107,6 +107,19 @@ What breaks:
   - `EncodeKitty(k, flags)` is `Encode` with `Modes.KittyFlags`, `EncodeModifyOther` with `Modes.ModifyOtherKeys` and `EncodeKeypad` with `Modes.AppKeypad`. `KittyKey`, `KittyKeypadText`, `KittyModifier`, `KittyCodeForSym` and the constants `KittyEscape` to `KittyISOLevel5Shift` are gone: give the `Code`.
   - `USText(code, shift)` is `USKey(code, Mods{Shift: shift}).Text`. The old `Key` type is gone; the new one of that name is what `Encode` takes.
   - From a window: `radui/widget/terminal/keymap.Key(event)`, with the text of the `TextEvent` in `Text`.
+- **text/vt and text/vt/keys, names** (#547):
+
+  | Before | Now |
+  |---|---|
+  | `vt.MouseEncoding`, `vt.MouseX10`, `MouseUTF8`, `MouseSGREnc`, `MouseURXVT`, `MouseSGRPixels` | `keys.MouseFormat`, `keys.FormatX10`, `FormatUTF8`, `FormatSGR`, `FormatURXVT`, `FormatSGRPixels` |
+  | `vt.Modes.MouseSGR` | `MouseEncoding == keys.FormatSGR` |
+  | `keys.EncodeMouseAs(f, …)` | `keys.EncodeMouse(f, …)` |
+  | `keys.EncodeMouse(…, press, sgr)` | pass `keys.FormatSGR` or `keys.FormatX10` first |
+  | `vt.KeyDisambiguate`, `KeyEventTypes`, `KeyAlternates`, `KeyAllAsEscapes`, `KeyText` | `keys.KittyDisambiguate`, `KittyEventTypes`, `KittyAlternates`, `KittyAllKeys`, `KittyText` |
+  | `vt.ColorOverrides.HasCur` | `HasCursor` |
+- **text/vt** (#548): `SetEraseStartsPrompt(true)` and `SetRedrawSign(RedrawErasesScreen)` are `SetShell(ShellZsh)`. `SetEraseStartsPrompt(false)` and `SetRedrawSign(RedrawErases)` are `SetShell(ShellBash)` for bash, else `SetShell(ShellOther)`.
+- **sys/elevate** on Windows: an app and its helper must both be built with 0.7. With only one of them, `Start` fails after the prompt.
+- **sys/atomicfile**: a link that another user put in a shared folder such as /tmp is refused with an error matching `fs.ErrPermission`.
 - **sys/pty** (Experimental): `Open` and `Start` return a `*pty.Pty` for the controller side, not an `*os.File`. `pty.SetSize(ptm, ws)` is `ptm.SetSize(ws)`, and `Size`, `ForegroundPgrp` and `Canonical` are methods in the same way. For the terminal side, which is still an `*os.File`, use `sys/term.Size`. `Read` ends with `io.EOF` on every system, so a check for `syscall.EIO` can go. For a read deadline or a call of your own, `ptm.File()` gives the `*os.File` on Linux and macOS, and nil on Windows. Look for type assertions: `rw.(*os.File)` on a pty kept in an interface still compiles and no longer matches.
 - **cad/drawing** (Experimental): `Text` has two new fields, `Backwards` and `UpsideDown`. A `Text` made without field names stops compiling.
 - **sys/hotkey** (Experimental): `Register` takes `*Options`. Write `&hotkey.Options{...}` where you passed `hotkey.Options{...}`, or `nil` for `hotkey.Options{}`.

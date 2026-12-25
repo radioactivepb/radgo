@@ -35,7 +35,9 @@ func (e *KeyUnknownError) Error() string {
 	return fmt.Sprintf("ssh: no host key for %s in known_hosts", e.Host)
 }
 
-// KeyMismatchError means the host presented a key other than the recorded ones.
+// KeyMismatchError means keys are recorded for the host, but not the one it
+// presented. That includes a key of a type not recorded for it. File and
+// Line name a recorded key, one of the presented type if there is any.
 type KeyMismatchError struct {
 	Host string
 	File string
@@ -158,7 +160,9 @@ func (k *KnownHosts) Keys(host string, port int) []PublicKey {
 }
 
 // Algorithms returns host key algorithms to prefer for host:port so that
-// the server picks a key type that is recorded.
+// the server picks a key type that is recorded, or nil if none is. Set
+// ClientConfig.HostKeyAlgorithms to it: a server that has several key types
+// may otherwise present one that is not recorded, which Check refuses.
 func (k *KnownHosts) Algorithms(host string, port int) []string {
 	var algs []string
 	add := func(a ...string) {
@@ -182,7 +186,10 @@ func (k *KnownHosts) Algorithms(host string, port int) []string {
 	return algs
 }
 
-// Check verifies key for host:port.
+// Check verifies key for host:port. It returns nil if the key is recorded,
+// ErrKeyRevoked if it is marked @revoked, a *KeyMismatchError if only other
+// keys are recorded for the host, whatever their type, and a
+// *KeyUnknownError if none is.
 func (k *KnownHosts) Check(host string, port int, key PublicKey) error {
 	hs := hostString(host, port)
 	blob := string(key.Marshal())
@@ -202,7 +209,7 @@ func (k *KnownHosts) Check(host string, port int, key PublicKey) error {
 		case "":
 			if same {
 				found = true
-			} else if e.key.Type() == key.Type() && mismatch == nil {
+			} else if mismatch == nil || mismatch.key.Type() != key.Type() && e.key.Type() == key.Type() {
 				mismatch = e
 			}
 		}
@@ -248,7 +255,8 @@ func wildMatch(p, s string) bool {
 
 // HostKeyCallback returns a ClientConfig.HostKeyCallback that checks the
 // server's key with Check. The hostname it receives is NewClient's addr:
-// "host:port", or a bare host for port 22.
+// "host:port", or a bare host for port 22. Set
+// ClientConfig.HostKeyAlgorithms too, see Algorithms.
 func (k *KnownHosts) HostKeyCallback() func(hostname string, remote net.Addr, key PublicKey) error {
 	return func(hostname string, _ net.Addr, key PublicKey) error {
 		host, port := hostname, 22

@@ -51,10 +51,9 @@ type App struct {
 	// LinuxFiles are extra files for the AppImage and the Flatpak, keyed
 	// by their slash path under /usr in an AppImage and /app in a
 	// Flatpak ("share/licenses/org.example.Notes/LICENSE"). A value may
-	// be a folder, as in Resources. A file under bin/ is executable. One with the path of a file the package writes
-	// itself (share/applications/ID.desktop) replaces it.
-	//
-	// Experimental: new in 0.6.
+	// be a folder, as in Resources. A file under bin/ is executable. One
+	// with the path of a file the package writes itself
+	// (share/applications/ID.desktop) replaces it.
 	LinuxFiles map[string]string
 	// Programs are further programs shipped beside the main one, such as
 	// a command-line tool: paths of built files, copied under their own
@@ -64,29 +63,19 @@ type App struct {
 	// file name, the case of letters aside. AppImageOptions and
 	// FlatpakOptions name another main program but no other Programs, so
 	// a build script for several systems sets this for each.
-	//
-	// Experimental: new in 0.6.
 	Programs []string
 	// SVGIcon is an SVG drawing of the icon, installed beside the PNG
 	// Icons as the scalable icon of an AppImage and a Flatpak. Linux only.
-	//
-	// Experimental: new in 0.6.
 	SVGIcon string
 	// GenericName says what kind of program it is ("Terminal"), for the
 	// desktop entry.
-	//
-	// Experimental: new in 0.6.
 	GenericName string
 	// DesktopKeys are more keys for the desktop entry, such as "TryExec"
 	// or "X-KDE-AuthorizeAction". They replace the generated ones, Exec
 	// too.
-	//
-	// Experimental: new in 0.6.
 	DesktopKeys map[string]string
 	// Actions are what a menu or task bar offers besides starting the
 	// program ("New Window"), on Linux.
-	//
-	// Experimental: new in 0.6.
 	Actions []DesktopAction
 	// Linux and AppStream details (Freedesktop desktop entry and
 	// metainfo, used by AppImage and Flatpak).
@@ -186,8 +175,6 @@ func (a *App) exeName() string { return filepath.Base(a.Executable) }
 
 // DesktopAction is one entry of App.Actions. Each needs a Name and an ID
 // of its own.
-//
-// Experimental: new in 0.6.
 type DesktopAction struct {
 	ID   string   // letters, digits and "-" ("new-window")
 	Name string   // shown to people ("New Window")

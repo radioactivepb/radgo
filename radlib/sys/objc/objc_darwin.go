@@ -339,7 +339,8 @@ func String(s string) ID {
 	return str.Send("autorelease")
 }
 
-// GoString converts an NSString to a Go string.
+// GoString converts an NSString to a Go string. It must only be called on
+// an NSString: any other object ends the process.
 func (id ID) GoString() string {
 	if id == 0 {
 		return ""
@@ -418,7 +419,8 @@ func Func(name string) uintptr {
 }
 
 // CallFunc calls the C function name with the given arguments (see
-// AddArgs) and returns its integer result.
+// AddArgs) and returns its integer result. It returns an error if no
+// loaded image has the symbol.
 func CallFunc(name string, args ...any) (uintptr, error) {
 	fn := Func(name)
 	if fn == 0 {
@@ -473,7 +475,9 @@ func NoopBlock() ID {
 // Collector is an NSMutableArray used as a callback-free receiver: set
 // it as the target of an action, or the observer of a notification, with
 // the selector "addObject:", and the sender or the NSNotification lands
-// in the array for Drain to collect.
+// in the array for Drain to collect. An NSMutableArray is not safe for
+// concurrent use: call Drain on the thread the messages arrive on, which
+// for AppKit is the main thread.
 type Collector struct{ arr ID }
 
 // NewCollector makes a Collector. It holds a retained array; call Free

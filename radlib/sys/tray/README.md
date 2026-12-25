@@ -53,7 +53,7 @@ On macOS, OnMenu runs on a goroutine of the tray's own, not from Poll, after the
 
 ### Status
 
-Experimental: the StatusNotifierItem and dbusmenu backend has been tested against a fake StatusNotifierWatcher and host on a private bus, not against a real panel. On macOS a menu\-bar icon with New Note and Quit was tried by hand through the Notes app (0.2). The Windows backend's message handling is tested with a fake shell; it compiles for 386, amd64 and arm64. The icon, its tooltip and its menu were tried by hand on Windows 11 (0.3), where the menu opened at the bottom right of the screen instead of at the pointer; that is fixed since (\#113), not tried by hand again.
+Experimental: the StatusNotifierItem and dbusmenu backend is tested against a fake StatusNotifierWatcher and host on a private bus. On KDE Plasma 6.8 the icon, its tooltip and its menu were also tried by hand (0.2). On macOS a menu\-bar icon with New Note and Quit was tried by hand through the Notes app (0.2). The Windows backend's message handling is tested with a fake shell; it compiles for 386, amd64 and arm64. The icon, its tooltip and its menu were tried by hand on Windows 11 (0.3), where the menu opened at the bottom right of the screen instead of at the pointer; that is fixed since (\#113), not tried by hand again.
 
 OnMenu, CloseMenu and changing an open menu are new in 0.6. They were tried on Windows 11, macOS 27 and KDE Plasma 6.8. GNOME was not tried: what it sends was read in the source of its AppIndicator extension 57.
 

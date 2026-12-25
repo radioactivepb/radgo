@@ -80,7 +80,9 @@ var printable = map[Code]usKey{
 func IsModifier(key Code) bool {
 	switch key {
 	case KeyLeftCtrl, KeyRightCtrl, KeyLeftShift, KeyRightShift,
-		KeyLeftAlt, KeyRightAlt, KeyLeftSuper, KeyRightSuper, KeyCapsLock:
+		KeyLeftAlt, KeyRightAlt, KeyLeftSuper, KeyRightSuper, KeyCapsLock,
+		KeyLeftHyper, KeyRightHyper, KeyLeftMeta, KeyRightMeta,
+		KeyISOLevel3Shift, KeyISOLevel5Shift:
 		return true
 	}
 	return false

@@ -18,8 +18,10 @@
 //     On a GNOME-family session (GNOME, Unity, Cinnamon, Budgie,
 //     Pantheon) without the portal, GNOME's own settings
 //     (org.gnome.system.proxy), read from the dconf databases of the
-//     user's dconf profile, system databases' locks included. No program
-//     is run and no D-Bus call is made for them.
+//     user's dconf profile, system databases' locks included, and applied
+//     as GNOME's own resolver applies them (ignore-hosts has no
+//     wildcards, only domains and their subdomains, addresses and
+//     networks). No program is run and no D-Bus call is made for them.
 //   - Windows: the current user's settings (WinHTTP's view of the
 //     Internet Options); a PAC script or WPAD is evaluated by Windows
 //     itself (WinHttpGetProxyForUrl). Windows' bypass list is matched
@@ -46,7 +48,8 @@
 // as browsers do since 2016 (CVE-2016-5134): for https and wss requests
 // only "scheme://host[:port]/", so the path and query that TLS protects
 // never reach a script fetched from the network; for other schemes the
-// URL without user info and fragment, as PAC scripts expect.
+// URL without user info and fragment, as PAC scripts expect. (GNOME's
+// PAC runner answers direct for a script's "HTTPS host:port".)
 //
 // This package has no JavaScript engine. When the settings name a PAC
 // script or WPAD that nothing here can evaluate (a KDE or GNOME session
@@ -55,16 +58,16 @@
 //
 // # Status
 //
-// Experimental: tested are the KDE file reader, the GNOME dconf reader
-// (against a database written by dconf itself, GLib 2.80, and made-up
-// ones for profiles and locks), the Windows proxy and bypass list
-// parsers, the macOS settings logic, and the portal path against a fake
-// portal on a private bus. Untested on a real desktop: the portal's
-// answers from xdg-desktop-portal, KDE Plasma's real files, a GNOME
-// session without the portal, the whole Windows reader (the WinHTTP
-// calls compile for windows/amd64, arm64 and 386 but have not run) and
-// the whole macOS reader (the CFNetwork calls compile for darwin/amd64
-// and arm64 but have not run).
+// Experimental: two of the readers have never run. The Windows one
+// (WinHTTP, compiled for windows/amd64, arm64 and 386) and the macOS one
+// (CFNetwork, compiled for darwin/amd64 and arm64) are tested only as
+// parsers, on made-up settings. KDE's settings are read from files that
+// kwriteconfig5 writes, but which hosts they send direct has not been
+// compared with KDE's own code. The GNOME side was compared on a headless
+// private bus with GLib 2.80's resolver: the portal path through
+// xdg-desktop-portal 1.18, manual settings and PAC scripts, and the dconf
+// reader's choice of proxy and ignore-hosts. Nothing has been tried on a
+// real desktop session.
 package sysproxy
 
 import (
@@ -216,7 +219,7 @@ func isLoopback(host string) bool {
 // proxyURL turns a proxy setting ("host:port", "host port",
 // "http://host:port/", "socks5://host") into a URL Transport accepts:
 // scheme http, https, socks5 or socks5h. A value without a scheme gets
-// def. It returns nil for anything else.
+// def. It returns nil for anything else, port 0 included.
 func proxyURL(s, def string) *url.URL {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -230,7 +233,9 @@ func proxyURL(s, def string) *url.URL {
 		s = def + "://" + s
 	}
 	u, err := url.Parse(s)
-	if err != nil || u.Host == "" || u.Hostname() == "" {
+	// A host ending in ":" is a scheme written twice, as GNOME's answer
+	// is when the host setting holds a URL: "http://http://proxy:3128".
+	if err != nil || u.Host == "" || u.Hostname() == "" || strings.HasSuffix(u.Host, ":") {
 		return nil
 	}
 	switch u.Scheme = strings.ToLower(u.Scheme); u.Scheme {
@@ -241,7 +246,7 @@ func proxyURL(s, def string) *url.URL {
 		return nil
 	}
 	if p := u.Port(); p != "" {
-		if _, err := netip.ParseAddrPort("0.0.0.0:" + p); err != nil {
+		if a, err := netip.ParseAddrPort("0.0.0.0:" + p); err != nil || a.Port() == 0 {
 			return nil
 		}
 	}
@@ -311,6 +316,13 @@ func (b bypass) matchHost(u *url.URL, exact bool) bool {
 			e = h
 		}
 		e = strings.TrimSuffix(strings.Trim(e, "[]"), ".")
+		// An address matches however it is written, as in Go's NO_PROXY.
+		if a, err := netip.ParseAddr(e); err == nil {
+			if addrErr == nil && a.Unmap() == addr.Unmap() {
+				return true
+			}
+			continue
+		}
 		switch {
 		case e == "":
 		case strings.Contains(e, "*"):

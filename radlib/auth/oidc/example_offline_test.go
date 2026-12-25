@@ -27,7 +27,7 @@ func ExampleNonceOption() {
 	p.AuthorizationEndpoint = "https://accounts.example.com/authorize"
 	cfg := p.OAuth2Config("client-id", "", "https://app.example.com/callback", "openid")
 
-	nonce := oauth2.GenerateState() // keep it in the session for IDToken.CheckNonce
+	nonce := oauth2.GenerateState() // keep it in the session for IDToken.VerifyNonce
 	u, err := url.Parse(cfg.AuthCodeURL("state-1", oidc.NonceOption(nonce), oidc.MaxAgeOption(5*time.Minute)))
 	if err != nil {
 		log.Fatal(err)
@@ -40,7 +40,10 @@ func ExampleNonceOption() {
 // Build a logout URL for RP-initiated logout.
 func ExampleProvider_EndSessionURL() {
 	p := &oidc.Provider{EndSessionEndpoint: "https://accounts.example.com/logout"}
-	u, err := p.EndSessionURL("id-token", "client-id", "https://app.example.com/bye", "s1")
+	u, err := p.EndSessionURL(&oidc.EndSessionOptions{
+		IDTokenHint: "id-token", ClientID: "client-id",
+		PostLogoutRedirectURL: "https://app.example.com/bye", State: "s1",
+	})
 	if err != nil {
 		log.Fatal(err)
 	}

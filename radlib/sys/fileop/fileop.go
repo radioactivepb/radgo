@@ -292,14 +292,20 @@ type op struct {
 	made map[string]*madeIn
 }
 
-// madeIn is what this call wrote in one destination folder. Only names
-// are kept: identities are checked when a conflict needs them.
+// madeIn is what this call wrote in one destination folder. Names are
+// kept; identities are checked when a conflict needs them, except those of
+// ids.
 type madeIn struct {
 	// names are the names written here, by foldKey, so the names that
 	// differ only by letter case are found without a scan; more names
 	// with one key (only on a case-sensitive destination) are in more.
 	names map[string]string
 	more  map[string][]string
+	// ids are the items written under a name with letters outside ASCII:
+	// a file system may list such a name otherwise than it was given
+	// (HFS+ decomposes accents), so the name alone does not find them
+	// again (#597).
+	ids map[[2]uint64]bool
 	// listing is the folder's entry names, read the first time a check
 	// needs it and kept up to date by record.
 	listing map[string]bool
@@ -387,6 +393,16 @@ func (o *op) record(dst string) {
 	if m.listing != nil {
 		m.listing[name] = true
 	}
+	if !isASCII(name) {
+		if fi, err := lstatDest(dst); err == nil {
+			if id, ok := fileID(fi); ok {
+				if m.ids == nil {
+					m.ids = map[[2]uint64]bool{}
+				}
+				m.ids[id] = true
+			}
+		}
+	}
 }
 
 // ours reports whether the existing item d at dst is one this call wrote:
@@ -403,7 +419,8 @@ func (o *op) record(dst string) {
 // under another name. An item that existed before the call and was not
 // replaced by it is never taken for ours: its name is not one this call
 // wrote, and an item listed exactly under dst's name is checked by
-// identity only.
+// identity only, and against those written under a name with letters
+// outside ASCII.
 func (o *op) ours(dst string, d fs.FileInfo) bool {
 	dir := filepath.Dir(dst)
 	m := o.made[dir]
@@ -427,7 +444,10 @@ func (o *op) ours(dst string, d fs.FileInfo) bool {
 		}
 	}
 	if m.listed(dir, name) {
-		return false
+		// There before, unless the file system stored a name of ours
+		// this way.
+		id, ok := fileID(d)
+		return ok && m.ids[id]
 	}
 	// The file system found dst under a name it does not list, so it
 	// folds names by a table of its own (another Unicode normalisation,

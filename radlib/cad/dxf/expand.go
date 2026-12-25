@@ -21,6 +21,9 @@ type expansion struct {
 	cur    *expand.Block            // the block being read, or nil to skip
 	stored int                      // entities in blocks and top
 
+	read                     *counted // the file, for its size
+	anyEntities, anyVertices bool     // the caller set no limit
+
 	poly *oldPolyline // the POLYLINE whose VERTEX records follow
 	// owner is the INSERT whose ATTRIB records follow, and attrib where the
 	// item of the last of them is.
@@ -693,14 +696,23 @@ func (p *parser) finishExpansion() error {
 	if err := p.endPolyline(); err != nil {
 		return err
 	}
+	// What the caller has not limited goes by the size of the file.
+	entities, vertices := p.o.MaxEntities, p.budget
+	e, v := expand.ForFile(p.x.read.n, entities, vertices)
+	if p.x.anyEntities {
+		entities = e
+	}
+	if p.x.anyVertices {
+		vertices = v
+	}
 	x := expand.Expander{Blocks: p.x.blocks, Layers: expand.Layers(p.d.Layers), Styles: p.x.styles,
-		MaxEntities: p.o.MaxEntities, MaxVertices: p.budget, LeftOut: &p.leftOut}
+		MaxEntities: entities, MaxVertices: vertices, LeftOut: &p.leftOut}
 	es, err := x.Run(&p.x.top)
 	switch {
 	case errors.Is(err, expand.ErrEntities):
-		return fmt.Errorf("%w: more than %d entities with the copies of blocks", ErrTooLarge, p.o.MaxEntities)
+		return fmt.Errorf("%w: more than %d entities with the copies of blocks", ErrTooLarge, entities)
 	case errors.Is(err, expand.ErrVertices):
-		return fmt.Errorf("%w: more than %d vertices, long strings among them, with the copies of blocks", ErrTooLarge, p.o.MaxVertices)
+		return fmt.Errorf("%w: more than %d vertices, long strings among them, with the copies of blocks", ErrTooLarge, vertices)
 	}
 	p.d.Entities = es
 	return err

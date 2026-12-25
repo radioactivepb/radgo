@@ -42,10 +42,10 @@ func rruleExpand(t *testing.T, start, rule string, ex []string, n int) []string 
 		if err != nil {
 			t.Fatalf("%s: %v", rule, err)
 		}
-		if tm.Location() != ny {
-			t.Fatalf("%s: instance in %v", rule, tm.Location())
+		if tm.Time.Location() != ny {
+			t.Fatalf("%s: instance in %v", rule, tm.Time.Location())
 		}
-		out = append(out, tm.Format("20060102T150405"))
+		out = append(out, tm.Time.Format("20060102T150405"))
 		if len(out) == n {
 			break
 		}

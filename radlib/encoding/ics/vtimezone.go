@@ -83,6 +83,9 @@ func timeZone(vtz *Component, b *budget) (*time.Location, error) {
 		o.start = Time{Time: st, Floating: true}
 		o.tod = wallOf(o.start) - floorDiv(wallOf(o.start), secsPerDay)*secsPerDay
 		for _, p := range c.All("RRULE") {
+			if strings.TrimSpace(p.Value) == "" {
+				continue
+			}
 			r, err := p.Rule()
 			if err != nil {
 				return nil, bad(err.Error())

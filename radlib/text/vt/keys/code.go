@@ -1,9 +1,10 @@
 package keys
 
-// Code is a key by its place on a US keyboard: KeyQ is the key right of
-// Tab, also where it types "a". The numbers are this package's own on
-// every system. They are those of Linux's evdev, but for the keypad's
-// navigation keys.
+// Code names a key as on a US keyboard. Key says whether it is meant by what
+// is printed on it (Key.Code: KeyQ is the key that types "q") or by its place
+// (Key.Position: KeyQ is the key right of Tab, also where it types "a"). The
+// numbers are this package's own on every system. They are those of Linux's
+// evdev, but for the keypad's navigation keys.
 type Code uint32
 
 const (

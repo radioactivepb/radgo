@@ -39,6 +39,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - app/build (#479): `Archive` refuses two files of one name; `Publish` fails on a redirect that would upload nothing.
 - cad/dwg (#482, Experimental): lineweights that are not standard ones round as in cad/dxf; 0.01 and 0.02 mm no longer become hairlines. **Behaviour change**: an entity whose linetype the drawing does not list is written as ByLayer, as `drawing.Style` says and cad/dxf does, no longer with an empty linetype of that name.
 - Windows on ARM, 32-bit programs (#47): closing a COM-backed object, the setup window or the app's windows no longer ends the program now and then. This works around golang/go#84216.
+- sys/elevate (Linux, #493): `ErrDenied` says in plain words that the password prompt was canceled or the password not accepted, or that the session has no prompt. On KDE Plasma a canceled prompt ends that way and cannot be told apart.
 
 ### RadUI
 - widget/terminal (#434): text of a terminal drawn into a PDF can be copied and searched; it came out as wrong characters.

@@ -239,3 +239,20 @@ func TestLocale(t *testing.T) {
 		t.Errorf("fr-CA text %q", got)
 	}
 }
+
+// An animation that changes nothing on the screen yet is no reason to stop.
+func TestSettleTween(t *testing.T) {
+	l := widget.NewLabel("0")
+	h := widgettest.New(t, l, nil)
+	ended := false
+	h.Root().Tween(300*time.Millisecond, nil, func(v float64) {
+		if v == 1 {
+			ended = true
+			l.SetText("done")
+		}
+	})
+	h.Frame() // as after any h.Click that started it
+	if idle := h.Settle(0); idle && !ended {
+		t.Errorf("Settle says idle after %v, with the Tween still running", h.Now().Sub(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
+	}
+}

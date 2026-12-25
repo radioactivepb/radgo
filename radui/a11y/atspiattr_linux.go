@@ -46,7 +46,7 @@ func (a *Adapter) hypertext(t target, member string, vs []any) (string, []any, b
 	case "GetLink":
 		i := int(arg[int32](vs, 0))
 		if i < 0 || i >= len(links) {
-			return "(so)", []any{nullRef()}, true
+			return "(so)", []any{a.nullRef()}, true
 		}
 		return "(so)", []any{a.ref(t.win, links[i].id)}, true
 	case "GetLinkIndex":
@@ -78,7 +78,7 @@ func (a *Adapter) hyperlink(t target, member string, vs []any) (string, []any, b
 	switch member {
 	case "GetObject":
 		if arg[int32](vs, 0) != 0 {
-			return "(so)", []any{nullRef()}, true
+			return "(so)", []any{a.nullRef()}, true
 		}
 		return "(so)", []any{a.ref(t.win, t.n.ID)}, true
 	case "GetIndexRange": // what libatspi calls for the two properties

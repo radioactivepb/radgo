@@ -236,13 +236,13 @@ func (s *surface) Begin(size image.Point, content image.Rectangle) (render.Canva
 	}
 	if n := content.Size(); s.canvas == nil {
 		if s.canvas, err = s.painter.NewCanvas(n.X, n.Y); err != nil {
-			return nil, err
+			return nil, s.problem(err)
 		}
 		s.canvas.Opaque = !s.options.Translucent
 	} else if n != s.content.Size() {
 		s.whole = false
 		if err := s.canvas.Resize(n.X, n.Y); err != nil {
-			return nil, err
+			return nil, s.problem(err)
 		}
 	}
 	if content != s.content {
@@ -264,7 +264,7 @@ func (s *surface) End(damage []image.Rectangle, border *gfx.Surface) error {
 	if border != nil {
 		if err := s.newBorder(strips); err != nil {
 			s.canvas.End(nil)
-			return err
+			return s.problem(err)
 		}
 	}
 	if damage == nil || !s.kept {

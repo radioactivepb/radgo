@@ -99,6 +99,7 @@ func (s *Screen) oscPrompt(data []byte) {
 	}
 	switch data[0] {
 	case 'B':
+		s.markAgain()
 		if len(s.marks) > 0 && s.outputState != 1 {
 			s.input, s.inputSet = here, true
 		}
@@ -139,6 +140,7 @@ func (s *Screen) oscPrompt(data []byte) {
 		// kitty's redraw=0: this shell doesn't draw the whole prompt
 		// again when the size changes.
 		s.promptStarts(strings.Contains(string(data), ";redraw=0"))
+		s.prompt.marked = true
 	default:
 		return
 	}
@@ -151,8 +153,12 @@ func (s *Screen) oscPrompt(data []byte) {
 		}
 		s.commandEvent(CommandEvent{Done: true})
 	}
+	s.markPrompt(s.hist.total + int64(s.cur.y))
+}
+
+// markPrompt marks line as the first of a prompt.
+func (s *Screen) markPrompt(line int64) {
 	s.alignMarks()
-	line := s.hist.total + int64(s.cur.y)
 	first := s.FirstLine()
 	i := sort.Search(len(s.marks), func(i int) bool { return s.marks[i] >= first })
 	if i > 0 {
@@ -167,6 +173,21 @@ func (s *Screen) oscPrompt(data []byte) {
 	if n := len(s.marks); n > maxPromptMarks {
 		s.marks = s.marks[n-maxPromptMarks:]
 		s.markInfo = s.markInfo[n-maxPromptMarks:]
+	}
+}
+
+// markAgain puts back the mark of the prompt whose OSC 133 B has come, if
+// its A did not come again. A shell that sends A before its prompt and not
+// in it draws the prompt without it after a clear of the screen, as for
+// Ctrl+L, which took the mark. Where the prompt starts is known then: see
+// promptClears.
+func (s *Screen) markAgain() {
+	p := &s.prompt
+	if !p.set || !p.marked || s.outputState == 1 || p.at.Line < s.FirstLine() || p.at.Line > s.hist.total+int64(s.cur.y) {
+		return
+	}
+	if n := len(s.marks); n == 0 || s.marks[n-1] < p.at.Line {
+		s.markPrompt(p.at.Line)
 	}
 }
 
@@ -186,6 +207,9 @@ type promptDraw struct {
 	set     bool
 	at      Pos  // Col is only looked at for being 0
 	partial bool // the shell redraws only the cursor's line (133 A ; redraw=0)
+	// marked: an OSC 133 A said where it starts, and nothing has had to be
+	// guessed since. See markAgain.
+	marked bool
 	// guessed: at is where a shell that says nothing about its prompt
 	// turned bracketed paste on, as bash does. That is a bound for what
 	// it may have drawn, but not what it draws again: readline goes back

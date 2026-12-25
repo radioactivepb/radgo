@@ -414,14 +414,18 @@ func (p *plotter) unit(gen func(func(*seg) bool), closed bool) {
 	})
 }
 
+// note takes r into what is measured, unless it is empty or reaches too far.
+func (p *plotter) note(r rect) {
+	if !r.empty() && !badPoint(r.min) && !badPoint(r.max) {
+		p.measure.add(r.min)
+		p.measure.add(r.max)
+	}
+}
+
 // solid draws a piece of a line as it is.
 func (p *plotter) solid(s *seg) {
 	if p.measure != nil {
-		if r := s.tight(); !badPoint(r.min) && !badPoint(r.max) {
-			r = r.grow(p.pen.brush.width / 2)
-			p.measure.add(r.min)
-			p.measure.add(r.max)
-		}
+		p.note(s.tight().grow(p.pen.brush.width / 2))
 		return
 	}
 	box := s.box()
@@ -597,10 +601,7 @@ func (p *plotter) loop(gen func(func(*seg) bool)) {
 			box.add(t.max)
 			return true
 		})
-		if !box.empty() && !badPoint(box.min) && !badPoint(box.max) {
-			p.measure.add(box.min)
-			p.measure.add(box.max)
-		}
+		p.note(box)
 		return
 	}
 	gen(func(s *seg) bool {

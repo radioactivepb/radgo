@@ -3319,8 +3319,12 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 		r.buttons |= bit
 		lc := &r.lastClick
 		now := r.now()
+		near := 5.0
+		if r.touch.emu || r.touch.tapping {
+			near = touchClickSlop // two taps of a finger land further apart
+		}
 		if lc.button == btn && now.Sub(lc.at) < 450*time.Millisecond &&
-			absf(p.X-lc.pos.X) < 5 && absf(p.Y-lc.pos.Y) < 5 {
+			absf(p.X-lc.pos.X) < near && absf(p.Y-lc.pos.Y) < near {
 			lc.count++
 		} else {
 			lc.count = 1

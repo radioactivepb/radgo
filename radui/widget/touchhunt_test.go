@@ -559,3 +559,29 @@ func TestTouchTapStopsGlide(t *testing.T) {
 		clear(clicked)
 	}
 }
+
+// Two taps of a finger are a double tap though they land some way apart,
+// in a view that scrolls and in one that does not.
+func TestTouchDoubleTap(t *testing.T) {
+	for _, rows := range []int{100, 3} {
+		act := 0
+		l := NewList(rows, func(i int) string { return fmt.Sprint("row ", i) })
+		l.OnActivate = func(int) { act++ }
+		r, _ := newTestRoot(t, 300, 300, l)
+		f := &fingers{r: r}
+		tapTouch(f, 1, 50, 40)
+		tapTouch(f, 2, 61, 46)
+		if act != 1 {
+			t.Errorf("%d rows: a double tap 12 px apart activated %d times", rows, act)
+		}
+		// The mouse's two clicks that far apart are two clicks.
+		act = 0
+		for _, x := range []float64{150, 162} {
+			r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: x, Y: 40})
+			r.Handle(window.ButtonEvent{Button: window.ButtonLeft, X: x, Y: 40})
+		}
+		if act != 0 {
+			t.Errorf("%d rows: the mouse's clicks 12 px apart activated", rows)
+		}
+	}
+}

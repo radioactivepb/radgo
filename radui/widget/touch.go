@@ -38,6 +38,7 @@ const (
 	touchMinGlide = 30.0                   // logical pixels per second below which a glide stops
 
 	touchPressDelay = 150 * time.Millisecond // a finger resting this long presses what scrolls
+	touchClickSlop  = 16                     // how far apart the two taps of a double tap may land
 )
 
 // GestureEvent is a pinch over a widget: from a touchpad
@@ -95,6 +96,7 @@ type rootTouch struct {
 	press   *heldPress // the primary's press, not yet delivered
 	drop    bool       // the primary's release is to be dropped: its press was
 	halt    bool       // the primary stopped a glide: it presses nothing
+	tapping bool       // a held press is being delivered, maybe after the lift
 	// The ways the primary drags what it went down on (touchDrags).
 	dragX, dragY bool
 }
@@ -262,6 +264,8 @@ func (r *Root) flushPress() {
 	if host, ok := r.host.(*window.Window); ok && h.win != nil && h.win != host {
 		from = r.layerOfWindow(h.win)
 	}
+	t.tapping = true
+	defer func() { t.tapping = false }()
 	r.buttonOn(from, h.at, window.ButtonLeft, true)
 }
 

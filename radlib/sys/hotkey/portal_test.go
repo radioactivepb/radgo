@@ -193,7 +193,7 @@ func TestRegisterCancelled(t *testing.T) {
 	newFakeGS(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := Register(ctx, Options{}, Hotkey{ID: "x", Keys: "Ctrl+Alt+T"}); !errors.Is(err, context.Canceled) {
+	if _, err := Register(ctx, nil, Hotkey{ID: "x", Keys: "Ctrl+Alt+T"}); !errors.Is(err, context.Canceled) {
 		t.Errorf("Register on an ended context: %v", err)
 	}
 }

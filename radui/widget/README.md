@@ -2538,7 +2538,7 @@ func RunWith(ctx context.Context, app *window.App, opt *RunOptions, roots ...*Ro
 
 RunWith is Run with a context and options. It returns when the app has no windows left (nil, or the app's error), when a Root's Frame fails (that error), or when ctx is done (ctx.Err(); the windows stay open for the caller to close). ctx is checked once per loop turn, after the events are handled, so when ctx is done in the turn that closes the last window, RunWith returns ctx.Err(). It watches ctx with context.AfterFunc, which posts a wake\-up to the app, and stops that watch before it returns; a wake\-up already posted may still be in the app's queue then, and Root.Step ignores it. An Access RunWith started itself is closed, and its opening stopped, before it returns. Calling RunWith again on the same roots (after a cancelled run) is allowed: roots are added to the Access idempotently, and tasks started after the first run ended run normally.
 
-Call it on the goroutine that made the app. The loop is Root.Step for every event, routed to the Root of the event's window (popups to their toplevel's Root, events for no window to every Root; a close request for a window no Root owns closes it), then OnTick, then Step(nil) for every Root, sleeping until the earliest Root.Deadline.
+Call it on the goroutine that made the app. The loop is Root.Step for every event, routed to the Root of the event's window (popups to their toplevel's Root, events for no window to every Root; a close request for a window no Root owns closes it), then OnTick, then Step(nil) for every Root, sleeping until the earliest Root.Deadline. On Windows, while a screen reader listens, a new window's Root also has a Step(nil) before the next sleep, so its first frame can come before the first OnTick (\#317).
 
 <details><summary>Example</summary>
 <p>
@@ -2851,6 +2851,8 @@ func StartAccess(ctx context.Context, app *window.App, opt *AccessOptions) *Acce
 ```
 
 StartAccess is OpenAccess in the background: it returns at once, and the adapter is attached when it is ready, at the next Root.Step(nil) (Run uses this, so the first frame never waits for the bus). ctx bounds the opening only, and Close cancels an opening still under way. A failed opening leaves the Access without an adapter (no accessibility; Add and Close still work) and is reported by Err. Call it on the UI goroutine.
+
+On Windows, where opening does not wait, the adapter is open when StartAccess returns. A loop of the app's own should then call Step(nil) for each new window's Root before the next Poll, as Run does while a screen reader listens: Windows asks a window for its accessibility tree as soon as it takes messages, and Narrator does not read a focused text field whose tree came later.
 
 <details><summary>Example</summary>
 <p>
@@ -3637,8 +3639,8 @@ type AppOptions struct {
     // the ctx given to RunApp, which then returns ctx.Err(); App.Quit,
     // which is experimental, makes it return nil instead. Quit in the
     // macOS app menu ends it too, once every window has closed, and
-    // from 0.6 so do Quit in the Dock menu and a log out (see
-    // window.QuitEvent).
+    // from 0.6 so do Quit in the Dock menu and a log out, and from 0.7 a
+    // sign-out or shut down on Windows (see window.QuitEvent).
     LastWindow LastWindowPolicy
     // OnReopen is called on the UI goroutine when the user asks the
     // running app to come forward: on macOS, a click on its Dock icon
@@ -17536,6 +17538,9 @@ Step is for loops that serve one root per window; call it on the UI goroutine. S
 acc := widget.StartAccess(ctx, app, nil)
 defer acc.Close()
 acc.Add(root)
+if err := root.Step(nil); err != nil { // the first frame, before a screen reader asks
+	return err
+}
 for app.Running() {
 	for ev := range app.PollTimeout(root.Deadline()) {
 		root.Step(ev) // handle only

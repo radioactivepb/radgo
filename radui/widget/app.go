@@ -99,8 +99,8 @@ type AppOptions struct {
 	// the ctx given to RunApp, which then returns ctx.Err(); App.Quit,
 	// which is experimental, makes it return nil instead. Quit in the
 	// macOS app menu ends it too, once every window has closed, and
-	// from 0.6 so do Quit in the Dock menu and a log out (see
-	// window.QuitEvent).
+	// from 0.6 so do Quit in the Dock menu and a log out, and from 0.7 a
+	// sign-out or shut down on Windows (see window.QuitEvent).
 	LastWindow LastWindowPolicy
 	// OnReopen is called on the UI goroutine when the user asks the
 	// running app to come forward: on macOS, a click on its Dock icon

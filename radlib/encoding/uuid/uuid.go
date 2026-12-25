@@ -4,7 +4,7 @@
 //	id := uuid.NewV7()                 // a new note or message id, sorts by creation time
 //	s := id.String()                   // "01890a5d-ac96-774b-bcce-b302099a8057"
 //	back, err := uuid.Parse(s)         // also urn:uuid:..., {...} and 32 bare hex digits
-//	doc := uuid.NewV5(uuid.NamespaceURL, []byte("https://example.com/a")) // same name, same UUID
+//	doc := uuid.NewV5(uuid.NamespaceURL(), []byte("https://example.com/a")) // same name, same UUID
 //
 // A UUID is a [16]byte array: it is comparable, can be a map key, and its
 // zero value is the Nil UUID. It implements encoding.TextMarshaler and
@@ -104,15 +104,26 @@ func Max() UUID {
 	return UUID{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}
 }
 
-// Namespaces for NewV5 defined in RFC 9562 section 6.6: the name is a
-// fully qualified domain name, a URL, an ISO OID in dotted form, or an
-// X.500 distinguished name (DER or text).
-var (
-	NamespaceDNS  = MustParse("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
-	NamespaceURL  = MustParse("6ba7b811-9dad-11d1-80b4-00c04fd430c8")
-	NamespaceOID  = MustParse("6ba7b812-9dad-11d1-80b4-00c04fd430c8")
-	NamespaceX500 = MustParse("6ba7b814-9dad-11d1-80b4-00c04fd430c8")
-)
+// NamespaceDNS returns the namespace of RFC 9562 section 6.6 for NewV5
+// names that are fully qualified domain names.
+func NamespaceDNS() UUID { return namespace(0x10) }
+
+// NamespaceURL returns the namespace for names that are URLs.
+func NamespaceURL() UUID { return namespace(0x11) }
+
+// NamespaceOID returns the namespace for names that are ISO OIDs in dotted
+// form.
+func NamespaceOID() UUID { return namespace(0x12) }
+
+// NamespaceX500 returns the namespace for names that are X.500
+// distinguished names (DER or text).
+func NamespaceX500() UUID { return namespace(0x14) }
+
+// namespace returns 6ba7b8xx-9dad-11d1-80b4-00c04fd430c8, the namespaces
+// of RFC 9562, which differ in their fourth byte.
+func namespace(b byte) UUID {
+	return UUID{0x6b, 0xa7, 0xb8, b, 0x9d, 0xad, 0x11, 0xd1, 0x80, 0xb4, 0x00, 0xc0, 0x4f, 0xd4, 0x30, 0xc8}
+}
 
 // ErrInvalid is wrapped by the errors of Parse, MustParse, UnmarshalText
 // and UnmarshalBinary when the input is not a UUID.

@@ -73,6 +73,7 @@ Small files made to cost a program minutes or gigabytes no longer do; no file wa
 ### RadUI
 - **Became Stable:** most names marked Experimental in window, widget, a11y, text and widget/spellcheck.
 - widget/tray (Experimental, breaking): `Status` is sys/tray's `Status`, a string.
+- widget/print (Experimental, breaking): `Setup` has typed fields (`Printer`, `Copies`, `Paper` and so on) instead of the portal's two maps; the portal's other settings are in `Setup.Portal`. A `Setup` that an older version saved as JSON reads as empty. Windows keeps the chosen page ranges.
 - widget (breaking): `SnippetStop.Ranges` is a `[]SnippetRange`; the snippet names are Stable.
 - widget/terminal/keymap (#546, new, Experimental): turns window's key events into the `keys.Key` that radlib/text/vt/keys encodes.
 - widget/terminal: `View` sends the Alt too for Alt with a digit of the keypad that types without Num Lock, and a held key of that kind repeats for programs that ask for repeats.

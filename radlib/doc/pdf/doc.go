@@ -85,7 +85,8 @@
 //     predictors, and CCITTFaxDecode (Group 3 and Group 4 fax, every
 //     parameter; data in uncompressed mode gives *UnsupportedFilterError).
 //     A CCITTFaxDecode stream decodes to packed 1-bit rows, as the filter
-//     defines them; without a Rows parameter the stream's Height is used.
+//     defines them; the stream's Height is used without a Rows parameter,
+//     and when Rows is less but an end-of-block code ends the data.
 //     DCT (JPEG), JPX and JBIG2 streams are
 //     images; ReadStream reports them with ErrImageFilter.
 //   - Images: DecodeImage turns an image into an image.Image: 1 to 16 bits

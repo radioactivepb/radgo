@@ -2295,7 +2295,8 @@ type Options struct {
     // SessionOwnSize opens a remembered window at Width x Height all the
     // same, for an app that saves its windows' sizes itself: the desktop's
     // may be older. The place and a maximized, fullscreen or tiled state are
-    // still the desktop's. Ignored without SessionName.
+    // still the desktop's, and Width x Height is what the window goes back to
+    // from such a state. Ignored without SessionName.
     //
     // Experimental: new in 0.6.
     SessionOwnSize bool

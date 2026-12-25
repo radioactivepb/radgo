@@ -69,6 +69,9 @@ const (
 	outOfBand
 )
 
+// lineBytes is about what a line takes while its table is made.
+const lineBytes = 64
+
 type huffLine struct {
 	prefix, bits int
 	low          int64
@@ -169,13 +172,15 @@ var standardTables = sync.OnceValue(func() (t [15]*huffTable) {
 func standard(n int) *huffTable { return standardTables()[n-1] }
 
 // readTable reads the table of a tables segment, B.2.
-func readTable(b []byte) *huffTable {
+func (d *decoder) readTable(b []byte) *huffTable {
 	r := &bitReader{b: b}
 	flags := int(r.bits(8))
 	low, high := int64(int32(r.bits(32))), int64(int32(r.bits(32)))
 	ps, rs := flags>>1&7+1, flags>>4&7+1
 	var lines []huffLine
 	add := func(bits int, low int64, kind int) {
+		d.spend(16)
+		d.hold(lineBytes)
 		lines = append(lines, huffLine{int(r.bits(ps)), bits, low, kind})
 	}
 	for at := low; at < high; {
@@ -186,6 +191,8 @@ func readTable(b []byte) *huffTable {
 		if bits > 32 {
 			fail("a Huffman table is wrong")
 		}
+		d.spend(16)
+		d.hold(lineBytes)
 		lines = append(lines, huffLine{prefix, bits, at, inRange})
 		at += 1 << bits
 	}

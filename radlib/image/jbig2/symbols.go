@@ -42,16 +42,18 @@ func (d *decoder) symbolDict(s *segment) {
 			tcx = newTextContexts(0)
 		}
 	} else {
-		a, cx = newArith(r.rest()), genericContexts()
+		a, cx = d.arith(r.rest()), genericContexts()
 		if agg {
 			tcx = newTextContexts(n)
 		}
-		if flags&(1<<8) != 0 { // goes on with those of the last dictionary
-			if from := d.lastDict(s); from != nil && from.generic != nil {
+	}
+	if flags&(1<<8) != 0 { // goes on with those of the last dictionary
+		if from := d.lastDict(s); from != nil {
+			if !huff && from.generic != nil {
 				cx = append(cx[:0], from.generic...)
-				if agg && from.refine != nil {
-					tcx.refine = append(tcx.refine[:0], from.refine...)
-				}
+			}
+			if agg && from.refine != nil {
+				tcx.refine = append(tcx.refine[:0], from.refine...)
 			}
 		}
 	}
@@ -70,7 +72,7 @@ func (d *decoder) symbolDict(s *segment) {
 		if height += v; !ok || height < 0 || height > maxSide {
 			fail("a symbol has no height")
 		}
-		width, total, start := 0, 0, len(symbols)
+		width, total := 0, 0
 		var widths []int
 		for {
 			d.spend(64)
@@ -94,13 +96,10 @@ func (d *decoder) symbolDict(s *segment) {
 				symbols = append(symbols, d.generic(a, cx, width, height, tmpl, at, false, nil))
 			}
 		}
-		if len(widths) == 0 {
-			for _, b := range symbols[start:] {
-				d.keep(b)
-			}
+		if !huff || agg {
 			continue
 		}
-		// The symbols of this height, side by side.
+		// The symbols of this height, side by side, also if there are none.
 		size, _ := tabSize.integer(r)
 		var row *bitmap
 		if size == 0 {
@@ -113,14 +112,14 @@ func (d *decoder) symbolDict(s *segment) {
 				r.align()
 			}
 		} else {
-			row = d.mmr(&bitReader{b: r.take(int(size))}, total, height)
+			row = d.allMMR(&bitReader{b: r.take(int(size))}, total, height)
 		}
 		x := 0
 		for _, w := range widths {
 			symbols = append(symbols, d.cut(row, x, w))
-			d.keep(symbols[len(symbols)-1])
 			x += w
 		}
+		d.drop(row)
 	}
 
 	// Which of them are exported, in runs of no and yes.
@@ -175,7 +174,7 @@ func (d *decoder) aggregate(symbols []*bitmap, a *arithDecoder, r *bitReader, hu
 	}
 	dx, dy := t.must(&tcx.rdx, t.tab.rdx), t.must(&tcx.rdy, t.tab.rdy)
 	if huff {
-		a = newArith(r.take(t.must(nil, t.tab.rsize)))
+		a = d.arith(r.take(t.must(nil, t.tab.rsize)))
 	}
 	return d.refine(a, tcx.refine, w, h, tmpl, symbols[id], dx, dy, at, false)
 }

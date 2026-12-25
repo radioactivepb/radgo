@@ -18,6 +18,10 @@ const randomSettle = 700 // ms until all is quiet
 // randomClipboard reports whether the test may use the clipboard.
 func randomClipboard() bool { return true }
 
+// randomGrabAll reports whether popups over others need a grab: a click
+// outside the app ends it on Mutter otherwise (#577).
+func randomGrabAll() bool { return os.Getenv(wltest.MutterBusEnv) != "" }
+
 func onAppThread(f func()) { f() }
 
 func newRandomUser(m *monkey) (e2eUser, error) {

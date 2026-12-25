@@ -10,7 +10,7 @@ import (
 
 // dragFixture is a window with the pointer over it on a compositor with data
 // devices.
-func dragFixture(t *testing.T) (f *renderFixture, enter func(serial uint32), button func(serial, btn, state uint32) []Event) {
+func dragFixture(t *testing.T) (f *renderFixture, enter func(serial uint32) []Event, button func(serial, btn, state uint32) []Event) {
 	bar := &titleBarWlFake{}
 	s := newWlFake(t, wlFakeOptions{
 		Globals: []wlFakeGlobal{{"wl_seat", 9}, {"wl_data_device_manager", 3}},
@@ -38,9 +38,9 @@ func dragFixture(t *testing.T) (f *renderFixture, enter func(serial uint32), but
 	bar.mu.Lock()
 	ptr := bar.pointer
 	bar.mu.Unlock()
-	enter = func(serial uint32) {
+	enter = func(serial uint32) []Event {
 		s.send(ptr, 0, serial, f.ww.surface.ID(), int32(80<<8), int32(90<<8))
-		f.events()
+		return f.events()
 	}
 	enter(5)
 	return f, enter, func(serial, btn, state uint32) []Event {
@@ -128,5 +128,30 @@ func TestStartDragAfterRelease(t *testing.T) {
 	}
 	if f.a.Err() != nil {
 		t.Fatal(f.a.Err())
+	}
+}
+
+// A window hidden with a button held lets go of it at once: KWin 6 once sent
+// neither its release nor a leave. What still comes for it is not reported.
+func TestHideReleasesButton(t *testing.T) {
+	f, enter, button := dragFixture(t)
+	button(6, wayland.BtnLeft, 1)
+	f.w.Hide()
+	evs := f.events()
+	leaves := 0
+	for _, e := range evs {
+		if e, ok := e.(PointerEvent); ok && e.Kind == PointerLeave {
+			leaves++
+		}
+	}
+	if b := buttons(evs); len(b) != 1 || b[0] || leaves != 1 {
+		t.Errorf("Hide gave %v, want one release and one leave", evs)
+	}
+	evs = append(enter(7), button(8, wayland.BtnLeft, 0)...)
+	for _, e := range evs {
+		switch e.(type) {
+		case ButtonEvent, PointerEvent:
+			t.Errorf("%T%+v for the hidden window", e, e)
+		}
 	}
 }

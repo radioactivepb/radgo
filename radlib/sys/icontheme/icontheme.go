@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -11,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"git.radon.win/radon/radgo/internal/regfile"
 	"git.radon.win/radon/radgo/radlib/encoding/desktopentry"
 )
 
@@ -22,7 +25,8 @@ const MaxInheritDepth = 16
 // next lookup checks the directories' modification times again.
 const CheckInterval = 5 * time.Second
 
-// DefaultMaxFileSize is the largest icon file Load reads, in bytes.
+// DefaultMaxFileSize is the largest icon file Load reads, in bytes,
+// unless Theme.MaxFileSize says otherwise.
 const DefaultMaxFileSize = 8 << 20
 
 const (
@@ -36,7 +40,7 @@ const (
 var (
 	// ErrNotFound reports an icon that no theme on the path has.
 	ErrNotFound = errors.New("icontheme: icon not found")
-	// ErrTooLarge reports an icon file over DefaultMaxFileSize.
+	// ErrTooLarge reports an icon file over Theme.MaxFileSize.
 	ErrTooLarge = errors.New("icontheme: file too large")
 )
 
@@ -87,6 +91,9 @@ type Theme struct {
 	// Path lists the directories that hold themes; nil means
 	// SearchPath() at the first lookup.
 	Path []string
+	// MaxFileSize is the largest icon file Load reads, in bytes. Zero
+	// or negative means DefaultMaxFileSize.
+	MaxFileSize int64
 
 	mu sync.Mutex
 	c  *cache
@@ -133,10 +140,8 @@ func (t *Theme) FindAny(names []string, size, scale int) (string, error) {
 	}
 	for _, n := range valid {
 		for _, base := range c.path {
-			for _, ext := range extensions {
-				if c.has(base, n+ext) {
-					return filepath.Join(base, n+ext), nil
-				}
+			if p, ok := c.icon(base, n); ok {
+				return p, nil
 			}
 		}
 	}
@@ -145,22 +150,27 @@ func (t *Theme) FindAny(names []string, size, scale int) (string, error) {
 
 // Load finds the icon called name (see Find) and returns its contents and
 // path; the path's extension (.png, .svg or .xpm) tells the format. A
-// file over DefaultMaxFileSize gives an error wrapping ErrTooLarge.
+// file over MaxFileSize gives an error wrapping ErrTooLarge.
 func (t *Theme) Load(name string, size, scale int) (data []byte, path string, err error) {
 	path, err = t.Find(name, size, scale)
 	if err != nil {
 		return nil, "", err
 	}
-	f, err := os.Open(path)
+	f, err := regfile.Open(path) // it may have been replaced since Find
 	if err != nil {
 		return nil, "", fmt.Errorf("icontheme: %w", err)
 	}
 	defer f.Close()
-	data, err = io.ReadAll(io.LimitReader(f, DefaultMaxFileSize+1))
+	max := t.MaxFileSize
+	if max <= 0 {
+		max = DefaultMaxFileSize
+	}
+	max = min(max, math.MaxInt64-1) // max+1 below
+	data, err = io.ReadAll(io.LimitReader(f, max+1))
 	if err != nil {
 		return nil, "", fmt.Errorf("icontheme: %w", err)
 	}
-	if len(data) > DefaultMaxFileSize {
+	if int64(len(data)) > max {
 		return nil, "", fmt.Errorf("%w: %s", ErrTooLarge, path)
 	}
 	return data, path, nil
@@ -193,7 +203,7 @@ func (t *Theme) cacheLocked() *cache {
 		if path == nil {
 			path = SearchPath()
 		}
-		t.c = &cache{path: path, checked: now, themes: map[string]*index{}, dirs: map[string]listing{}}
+		t.c = &cache{path: path, checked: now, themes: map[string]*index{}, dirs: map[string]listing{}, probed: map[string]state{}}
 	}
 	return t.c
 }
@@ -203,6 +213,23 @@ type cache struct {
 	checked time.Time
 	themes  map[string]*index  // by theme name; nil: no index.theme
 	dirs    map[string]listing // by directory path
+	// The theme folders and index.theme files looked for, there or not.
+	probed map[string]state
+}
+
+// state is what stale compares of a path; the zero value is nothing there.
+type state struct {
+	mod  time.Time
+	mode fs.FileMode // the type bits
+	ok   bool
+}
+
+func stateOf(p string) state {
+	st, err := os.Stat(p)
+	if err != nil {
+		return state{}
+	}
+	return state{st.ModTime(), st.Mode().Type(), true}
 }
 
 // listing is the icon file names in one directory and the directory's
@@ -214,8 +241,6 @@ type listing struct {
 }
 
 type index struct {
-	file    string // the index.theme read
-	mod     time.Time
 	parents []string
 	subdirs []subdir
 }
@@ -242,20 +267,16 @@ func statDir(p string) (time.Time, bool) {
 	return st.ModTime(), true
 }
 
-// stale reports whether a directory or index file the cache used has
-// changed.
+// stale reports whether a directory or index file the cache used or
+// looked for has changed, appeared or gone.
 func (c *cache) stale() bool {
 	for p, l := range c.dirs {
 		if mod, ok := statDir(p); ok != l.ok || !mod.Equal(l.mod) {
 			return true
 		}
 	}
-	for _, ix := range c.themes {
-		if ix == nil {
-			continue // a theme appearing changes a listed directory
-		}
-		st, err := os.Stat(ix.file)
-		if err != nil || !st.ModTime().Equal(ix.mod) {
+	for p, was := range c.probed {
+		if is := stateOf(p); is.ok != was.ok || is.mode != was.mode || !is.mod.Equal(was.mod) {
 			return true
 		}
 	}
@@ -316,7 +337,10 @@ func (c *cache) theme(name string) *index {
 	}
 	var ix *index
 	for _, base := range c.path {
-		p := filepath.Join(base, name, "index.theme")
+		dir := filepath.Join(base, name)
+		p := filepath.Join(dir, "index.theme")
+		// Before reading, so that a change made meanwhile is seen.
+		c.probed[dir], c.probed[p] = stateOf(dir), stateOf(p)
 		if ix = readIndex(p); ix != nil {
 			break
 		}
@@ -326,25 +350,16 @@ func (c *cache) theme(name string) *index {
 }
 
 func readIndex(p string) *index {
-	f, err := os.Open(p)
+	f, err := regfile.Open(p)
 	if err != nil {
 		return nil
 	}
 	defer f.Close()
-	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() {
-		return nil
-	}
 	df, err := desktopentry.Parse(io.LimitReader(f, maxIndexSize))
 	if err != nil {
 		return nil
 	}
-	ix := parseIndex(df)
-	if ix == nil {
-		return nil
-	}
-	ix.file, ix.mod = p, st.ModTime()
-	return ix
+	return parseIndex(df)
 }
 
 // parseIndex reads the [Icon Theme] group and the groups of the
@@ -500,7 +515,10 @@ func (c *cache) findHelper(names []string, size, scale int, theme string, seen m
 }
 
 // lookup is the specification's LookupIcon: an exact match first, else
-// the closest size.
+// the closest size. Unlike the specification, and like GTK and KDE, the
+// closest size is first looked for among the directories whose icons need
+// no enlarging (see fits): a larger icon shrunk looks better than a
+// smaller one stretched, even when the smaller one is nearer.
 func (c *cache) lookup(ix *index, theme, name string, size, scale int) (string, bool) {
 	for i := range ix.subdirs {
 		s := &ix.subdirs[i]
@@ -511,27 +529,80 @@ func (c *cache) lookup(ix *index, theme, name string, size, scale int) (string, 
 			return p, true
 		}
 	}
-	best, bestDist := "", -1
+	best := ""
+	var bestSub *subdir
 	for i := range ix.subdirs {
 		s := &ix.subdirs[i]
-		d := s.distance(size, scale)
-		if bestDist >= 0 && d >= bestDist {
+		if bestSub != nil && !s.beats(bestSub, size, scale) {
 			continue
 		}
 		if p, ok := c.inSubdir(theme, s.name, name); ok {
-			best, bestDist = p, d
+			best, bestSub = p, s
 		}
 	}
-	return best, bestDist >= 0
+	return best, bestSub != nil
+}
+
+// beats reports whether s is taken over t, listed before it, when no
+// directory matches exactly: one that fits (see fits), then the nearer
+// one, then one of the wanted scale, then one whose Size is at least the
+// wanted size. Otherwise the one listed first stays.
+func (s *subdir) beats(t *subdir, size, scale int) bool {
+	if fit := s.fits(size, scale); fit != t.fits(size, scale) {
+		return fit
+	}
+	d, td := s.distance(size, scale), t.distance(size, scale)
+	if d != td {
+		return d < td
+	}
+	if d == 0 {
+		return false
+	}
+	if (s.scale == scale) != (t.scale == scale) {
+		return s.scale == scale
+	}
+	return s.size >= size && t.size < size
+}
+
+// fits reports whether the directory's icons serve the wanted size without
+// being enlarged: they have as many pixels, and are not for a higher scale
+// than wanted (a 16@2 icon has 32 pixels but the drawing of a 16 one).
+func (s *subdir) fits(size, scale int) bool {
+	return s.scale <= scale && s.largest() >= size*scale
+}
+
+// largest is the most device pixels the directory's icons are meant for.
+func (s *subdir) largest() int {
+	n := s.size
+	switch s.typ {
+	case scalable:
+		n = s.maxSize
+	case threshold:
+		n = s.size + s.thresh
+	}
+	return n * s.scale
 }
 
 func (c *cache) inSubdir(theme, sub, name string) (string, bool) {
 	for _, base := range c.path {
-		dir := filepath.Join(base, theme, filepath.FromSlash(sub))
-		for _, ext := range extensions {
-			if c.has(dir, name+ext) {
-				return filepath.Join(dir, name+ext), true
-			}
+		if p, ok := c.icon(filepath.Join(base, theme, filepath.FromSlash(sub)), name); ok {
+			return p, true
+		}
+	}
+	return "", false
+}
+
+// icon returns the icon file called name in dir. A listed name that is a
+// folder, a link to nothing or anything else that is not a file does not
+// hide the next extension.
+func (c *cache) icon(dir, name string) (string, bool) {
+	for _, ext := range extensions {
+		if !c.has(dir, name+ext) {
+			continue
+		}
+		p := filepath.Join(dir, name+ext)
+		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
+			return p, true
 		}
 	}
 	return "", false

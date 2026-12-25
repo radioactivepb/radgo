@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +18,10 @@ const (
 	rootIface   = "org.mpris.MediaPlayer2"
 	playerIface = "org.mpris.MediaPlayer2.Player"
 )
+
+// shared holds the Options.Bus connections that carry a Player: the
+// players of one connection would all export the same ObjectPath.
+var shared sync.Map // of *dbus.Client
 
 // Player is an MPRIS player on the session bus. Its methods are safe for
 // concurrent use. Use New to make one.
@@ -42,6 +47,9 @@ type Player struct {
 	volume    float64
 	shuffle   bool
 	loop      Loop
+	// Calls of SetVolume, SetShuffle and SetLoop so far: the desktop's
+	// value is not stored when its callback made one (see writable).
+	volumeSets, shuffleSets, loopSets uint64
 	// What the program allows (SetCan…); a capability is on when this
 	// and its callback are.
 	canNext, canPrev, canPlay, canPause, canSeek bool
@@ -55,8 +63,13 @@ type Player struct {
 // player's short name, such as "vlc" or "example"; it may contain dots.
 // ctx bounds connecting and claiming the name. New copies o.
 //
+// A connection can carry one Player, as every player exports the same
+// object (ObjectPath): New refuses an o.Bus that has a Player which has
+// not been closed. A program with several players leaves Bus nil.
+//
 // Errors: ErrInvalidName, ErrUnavailable (wrapping the connection error),
-// ErrNameTaken, or an error from the bus.
+// ErrNameTaken, an error for an o.Bus that already carries a Player, or an
+// error from the bus.
 func New(ctx context.Context, name string, o *Options) (*Player, error) {
 	if !validName(name) {
 		return nil, fmt.Errorf("%w: %q", ErrInvalidName, name)
@@ -71,6 +84,9 @@ func New(ctx context.Context, name string, o *Options) (*Player, error) {
 		p.o.SupportedURISchemes = append([]string(nil), o.SupportedURISchemes...)
 		p.o.SupportedMIMETypes = append([]string(nil), o.SupportedMIMETypes...)
 	}
+	p.o.Identity, p.o.DesktopEntry = text(p.o.Identity), text(p.o.DesktopEntry)
+	p.o.SupportedURISchemes = texts(p.o.SupportedURISchemes)
+	p.o.SupportedMIMETypes = texts(p.o.SupportedMIMETypes)
 	if p.o.Identity == "" {
 		p.o.Identity = name
 	}
@@ -87,6 +103,8 @@ func New(ctx context.Context, name string, o *Options) (*Player, error) {
 			return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 		}
 		p.bus, p.owned = bus, true
+	} else if _, taken := shared.LoadOrStore(p.bus, true); taken {
+		return nil, errors.New("mpris: Options.Bus already carries a Player")
 	}
 	p.o.Bus = nil
 	p.bus.Export(ObjectPath, rootIface, p.rootInterface())
@@ -100,6 +118,11 @@ func New(ctx context.Context, name string, o *Options) (*Player, error) {
 	}
 	if err != nil {
 		p.unexport()
+		if p.owned {
+			p.bus.Close()
+		} else {
+			shared.Delete(p.bus)
+		}
 		return nil, err
 	}
 	return p, nil
@@ -124,6 +147,7 @@ func (p *Player) Close() error {
 	if p.owned {
 		return p.bus.Close()
 	}
+	defer shared.Delete(p.bus) // after the name is gone
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := p.bus.ReleaseName(ctx, p.name); err != nil && !errors.Is(err, dbus.ErrClosed) {
@@ -158,8 +182,18 @@ func (p *Player) SetStatus(s Status) error {
 // track's metadata. The player keeps m's slices and map; don't modify
 // them afterwards. The position stays the one last reported: when the
 // track changes, call SetPosition first with where the new one starts.
+//
+// D-Bus strings cannot hold NUL bytes, which some files' tags do: they
+// are dropped, and invalid UTF-8 is replaced with U+FFFD. An entry of
+// Extra whose value has no D-Bus form is left out and reported with an
+// ErrInvalidValue; the rest of m is shown all the same.
 func (p *Player) SetMetadata(m Metadata) error {
-	return p.update(func() map[string]any {
+	m.Title, m.Album = text(m.Title), text(m.Album)
+	m.ArtURL, m.URL = text(m.ArtURL), text(m.URL)
+	m.Artists, m.AlbumArtists = texts(m.Artists), texts(m.AlbumArtists)
+	var bad []string
+	m.Extra, bad = sendable(m.Extra)
+	err := p.update(func() map[string]any {
 		p.meta = m
 		if t := trackPath(p.prefix, m.TrackID); t != p.trackPath {
 			p.trackPath = t
@@ -167,6 +201,55 @@ func (p *Player) SetMetadata(m Metadata) error {
 		}
 		return map[string]any{"Metadata": p.metadataLocked()}
 	})
+	if err == nil && len(bad) > 0 {
+		err = fmt.Errorf("%w: no D-Bus form for Extra %q", ErrInvalidValue, bad)
+	}
+	return err
+}
+
+// text drops the NUL bytes of s, which D-Bus strings cannot hold
+// (sys/dbus replaces invalid UTF-8 itself).
+func text(s string) string { return strings.ReplaceAll(s, "\x00", "") }
+
+// texts is text for a list; it copies the list only when an entry changes.
+func texts(l []string) []string {
+	for _, s := range l {
+		if strings.IndexByte(s, 0) >= 0 {
+			out := make([]string, len(l))
+			for i := range l {
+				out[i] = text(l[i])
+			}
+			return out
+		}
+	}
+	return l
+}
+
+// sendable returns extra with its strings cleaned and without the entries
+// that cannot be sent, whose keys it returns in order. One such entry
+// would fail every reply and signal that carries the metadata, and the
+// desktop would drop the player.
+func sendable(extra map[string]any) (map[string]any, []string) {
+	if len(extra) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]any, len(extra))
+	var bad []string
+	for k, v := range extra {
+		switch x := v.(type) {
+		case string:
+			v = text(x)
+		case []string:
+			v = texts(x)
+		}
+		if strings.IndexByte(k, 0) >= 0 || new(dbus.Msg).Value("v", v) != nil {
+			bad = append(bad, k)
+			continue
+		}
+		out[k] = v
+	}
+	slices.Sort(bad)
+	return out, bad
 }
 
 // SetPosition reports the playback position in the current track. While
@@ -227,22 +310,16 @@ func (p *Player) SetVolume(v float64) error {
 	}
 	v = max(v, 0)
 	return p.update(func() map[string]any {
-		if p.volume == v && !p.unsent["Volume"] {
-			return nil
-		}
-		p.volume = v
-		return map[string]any{"Volume": v}
+		p.volumeSets++
+		return p.storeVolume(v)
 	})
 }
 
 // SetShuffle reports whether shuffle is on.
 func (p *Player) SetShuffle(on bool) error {
 	return p.update(func() map[string]any {
-		if p.shuffle == on && !p.unsent["Shuffle"] {
-			return nil
-		}
-		p.shuffle = on
-		return map[string]any{"Shuffle": on}
+		p.shuffleSets++
+		return p.storeShuffle(on)
 	})
 }
 
@@ -253,11 +330,53 @@ func (p *Player) SetLoop(l Loop) error {
 		return fmt.Errorf("%w: loop %q", ErrInvalidValue, l)
 	}
 	return p.update(func() map[string]any {
-		if p.loop == l && !p.unsent["LoopStatus"] {
+		p.loopSets++
+		return p.storeLoop(l)
+	})
+}
+
+// The store… functions keep a new value, under the lock, and return what
+// to signal.
+
+func (p *Player) storeVolume(v float64) map[string]any {
+	if p.volume == v && !p.unsent["Volume"] {
+		return nil
+	}
+	p.volume = v
+	return map[string]any{"Volume": v}
+}
+
+func (p *Player) storeShuffle(on bool) map[string]any {
+	if p.shuffle == on && !p.unsent["Shuffle"] {
+		return nil
+	}
+	p.shuffle = on
+	return map[string]any{"Shuffle": on}
+}
+
+func (p *Player) storeLoop(l Loop) map[string]any {
+	if p.loop == l && !p.unsent["LoopStatus"] {
+		return nil
+	}
+	p.loop = l
+	return map[string]any{"LoopStatus": string(l)}
+}
+
+// writable handles the desktop setting a property to v: it asks the
+// program's callback and, unless that refuses or the property was set
+// while it ran (sets counts those calls), stores v.
+func writable[T any](p *Player, v T, sets *uint64, callback func(T) error, store func(T) map[string]any) error {
+	p.mu.Lock()
+	before := *sets
+	p.mu.Unlock()
+	if err := callback(v); err != nil {
+		return refused(err)
+	}
+	return p.update(func() map[string]any {
+		if *sets != before {
 			return nil
 		}
-		p.loop = l
-		return map[string]any{"LoopStatus": string(l)}
+		return store(v)
 	})
 }
 
@@ -344,8 +463,7 @@ func (p *Player) canControl() bool {
 	o := &p.o
 	return o.OnPlay != nil || o.OnPause != nil || o.OnPlayPause != nil || o.OnStop != nil ||
 		o.OnNext != nil || o.OnPrevious != nil || o.OnSeek != nil || o.OnSetPosition != nil ||
-		o.OnVolume != nil || o.OnShuffle != nil || o.OnLoop != nil ||
-		o.OnSetVolume != nil || o.OnSetShuffle != nil || o.OnSetLoop != nil
+		o.OnVolume != nil || o.OnShuffle != nil || o.OnLoop != nil
 }
 
 func (p *Player) metadataLocked() map[string]any {
@@ -378,10 +496,10 @@ func (p *Player) metadataLocked() map[string]any {
 		set("xesam:url", "s", m.URL)
 	}
 	if m.TrackNumber > 0 {
-		set("xesam:trackNumber", "i", m.TrackNumber)
+		set("xesam:trackNumber", "i", int32(min(int64(m.TrackNumber), math.MaxInt32)))
 	}
 	if m.DiscNumber > 0 {
-		set("xesam:discNumber", "i", m.DiscNumber)
+		set("xesam:discNumber", "i", int32(min(int64(m.DiscNumber), math.MaxInt32)))
 	}
 	return out
 }
@@ -465,46 +583,36 @@ func (p *Player) playerInterface() *dbus.Interface {
 		"CanSeek":        capProp("CanSeek"),
 		"CanControl":     {Sig: "b", Get: constant(p.canControl())},
 	}
-	if set := setter(o.OnSetVolume, o.OnVolume); set != nil {
+	if o.OnVolume != nil {
 		pr := props["Volume"]
 		pr.Set = func(v any) error {
 			f, ok := v.(float64)
 			if !ok || math.IsNaN(f) {
 				return invalidArgs("Volume must be a number")
 			}
-			f = max(f, 0)
-			if err := set(f); err != nil {
-				return refused(err)
-			}
-			return p.SetVolume(f)
+			return writable(p, max(f, 0), &p.volumeSets, o.OnVolume, p.storeVolume)
 		}
 		props["Volume"] = pr
 	}
-	if set := setter(o.OnSetShuffle, o.OnShuffle); set != nil {
+	if o.OnShuffle != nil {
 		pr := props["Shuffle"]
 		pr.Set = func(v any) error {
 			b, ok := v.(bool)
 			if !ok {
 				return invalidArgs("Shuffle must be a boolean")
 			}
-			if err := set(b); err != nil {
-				return refused(err)
-			}
-			return p.SetShuffle(b)
+			return writable(p, b, &p.shuffleSets, o.OnShuffle, p.storeShuffle)
 		}
 		props["Shuffle"] = pr
 	}
-	if set := setter(o.OnSetLoop, o.OnLoop); set != nil {
+	if o.OnLoop != nil {
 		pr := props["LoopStatus"]
 		pr.Set = func(v any) error {
 			s, ok := v.(string)
 			if !ok || !Loop(s).valid() {
 				return invalidArgs("LoopStatus must be None, Track or Playlist")
 			}
-			if err := set(Loop(s)); err != nil {
-				return refused(err)
-			}
-			return p.SetLoop(Loop(s))
+			return writable(p, Loop(s), &p.loopSets, o.OnLoop, p.storeLoop)
 		}
 		props["LoopStatus"] = pr
 	}
@@ -639,21 +747,9 @@ func (p *Player) openURI(uri string) error {
 		}
 	}
 	if err := o.OnOpenURI(uri); err != nil {
-		return &dbus.CallError{Name: dbus.ErrNameFailed, Message: err.Error()}
+		return refused(err)
 	}
 	return nil
-}
-
-// setter returns the callback for a writable property: set, else plain,
-// which accepts every value, else nil.
-func setter[T any](set func(T) error, plain func(T)) func(T) error {
-	if set != nil || plain == nil {
-		return set
-	}
-	return func(v T) error {
-		plain(v)
-		return nil
-	}
 }
 
 // refused is the answer to a request that a callback refused: err itself

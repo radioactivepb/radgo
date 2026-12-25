@@ -28,12 +28,16 @@
 //
 // # Status
 //
-// Experimental: the Linux backend is tested against fixture trees and
-// the live /proc and /sys of a Linux machine. The Windows backend has
-// run on a Windows 11 PC, where its values were not compared with
-// another tool (load and sensors are unsupported there). The macOS
-// backend's host, memory, CPU, load and network readings were checked
-// once on an Apple silicon Mac (macOS 27), before 0.7.0.
+// Experimental: on Linux the figures were compared with free, lscpu,
+// uname, ip -s link, /proc/diskstats and /proc/loadavg on one x86-64
+// virtual machine (kernel 6.18, Ubuntu 24.04), and per-processor usage
+// with one processor kept busy; that machine has no temperature or fan
+// sensors and no DMI, so those, and other architectures, are only tested
+// against fixture trees. The Windows backend has run on a Windows 11 PC,
+// where its values were not compared with another tool (load and sensors
+// are unsupported there). The macOS backend's host, memory, CPU, load and
+// network readings were checked once on an Apple silicon Mac (macOS 27),
+// before 0.7.0.
 package sysinfo
 
 import (

@@ -82,8 +82,12 @@
 // # Status
 //
 // Experimental: the X11 path has run on Xvfb and against a fake X
-// server, the portal path only against a fake portal, the Windows and
-// macOS paths on CI runners and by hand (0.3): screen and window captures
-// on Windows 11; on macOS a window capture, while the system's picker
-// answered permission denied.
+// server. The portal path has run against xdg-desktop-portal 1.18.4 with
+// KDE's backend 5.27.11 (on KWin) and GNOME's 46.2 (on GNOME Shell
+// 46.0), headless: Screen and Pick, the permission refused (GNOME),
+// cancel and an ended ctx; not on Plasma 6, later GNOME or other
+// desktops. The Windows and macOS paths ran on CI runners and by hand
+// (0.3): screen and window captures on Windows 11; on macOS a window
+// capture, while the system's picker answered permission denied, so
+// Pick has never returned a picture there.
 package screenshot

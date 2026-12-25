@@ -28,9 +28,11 @@
 // KDE Plasma's task manager, Ubuntu's dock, Dash to Dock, Plank and
 // others honour it; a desktop with no such launcher ignores it, and so
 // does one that finds no .desktop file of that name (the app's desktop
-// file must be installed, and its name match DesktopID). Launchers
-// forget an entry whose bus connection closes, so the state lasts until
-// Close or the program's exit.
+// file must be installed, and its name match DesktopID). Call Close
+// before the program exits: Ubuntu's dock and Dash to Dock forget an
+// entry whose bus connection closes, but Plasma 5.27 keeps showing the
+// last state. After a crash, a setter sends the whole state again, so
+// SetCount(0) at start clears a badge left behind.
 //
 // On Windows, the Entry uses the task bar button of Options.Window
 // (ITaskbarList3): SetProgress sets the button's progress bar,
@@ -54,13 +56,16 @@
 //
 // # Status
 //
-// Experimental: new in 0.3. The D-Bus signal is tested on a private bus
-// against the signal's documented form (the Unity LauncherEntry API as
-// libunity sends it), not yet against a real launcher. The Windows
+// Experimental: new in 0.3. On Linux the signal was received by the real
+// code of two launchers on a private bus, and each showed the count, the
+// bar, the urgent flag and Close's clearing as sent: KDE Plasma 5.27.12's
+// task manager (its SmartLauncherItem) and the LauncherEntry code of
+// Ubuntu's dock 90ubuntu3, run under gjs 1.80 without GNOME Shell. Neither
+// was looked at on screen, and other launchers were not tried. The Windows
 // backend's calls have run on a Windows 11 PC by test, without errors;
-// nobody has looked at what they show there. On a Mac (macOS 27) the
-// badge was set and read back and the progress bar put in the Dock tile,
-// before 0.7.0; nobody has looked at the tile.
+// nobody has looked at what they show there. On a Mac (macOS 27) the badge
+// was set and read back and the progress bar put in the Dock tile, before
+// 0.7.0; nobody has looked at the tile.
 package launcher
 
 import (

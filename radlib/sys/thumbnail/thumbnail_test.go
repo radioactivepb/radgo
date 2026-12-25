@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -433,6 +434,38 @@ func TestThumbnailScale(t *testing.T) {
 	w := Scale(thumbImage(300, 100, color.RGBA{10, 20, 30, 255}), Normal)
 	if c := w.RGBAAt(127, 42); c != (color.RGBA{10, 20, 30, 255}) {
 		t.Errorf("last pixel, wide: %v (bounds %v)", c, w.Bounds())
+	}
+}
+
+// The largest MaxFileBytes does not overflow into reading nothing.
+func TestThumbnailHugeMaxFileBytes(t *testing.T) {
+	c, err := New(&Options{Dir: t.TempDir(), App: "app", Make: MakeOptions{MaxFileBytes: math.MaxInt64}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := thumbWrite(t, t.TempDir(), "cat.png", thumbImage(20, 10, color.White))
+	if _, err := c.Thumbnail(context.Background(), p, Normal); err != nil {
+		t.Fatal(err)
+	}
+	if src, err := SourceFor(p); err != nil || c.Failed(src) {
+		t.Errorf("a failure was recorded (%v)", err)
+	}
+}
+
+// A cache that cannot be read does not stop the image from being made.
+func TestThumbnailUnreadableCache(t *testing.T) {
+	c := thumbCache(t, "app")
+	// A file where the folder of the size should be.
+	if err := os.WriteFile(filepath.Join(c.Dir(), "normal"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := thumbWrite(t, t.TempDir(), "cat.png", thumbImage(20, 10, color.White))
+	img, err := c.Thumbnail(context.Background(), p, Normal)
+	if img == nil {
+		t.Fatalf("no thumbnail: %v", err)
+	}
+	if err == nil {
+		t.Error("the failed save is not reported")
 	}
 }
 

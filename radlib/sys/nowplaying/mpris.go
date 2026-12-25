@@ -9,7 +9,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -87,7 +86,7 @@ func newBackend(ctx context.Context, s *Session) (backend, error) {
 	// A request dropped because the queue is full is refused, so the
 	// desktop keeps showing the Session's value.
 	if o.OnShuffle != nil {
-		mo.OnSetShuffle = func(on bool) error {
+		mo.OnShuffle = func(on bool) error {
 			if !s.command(command{kind: cmdShuffle, on: on}) {
 				return errBusy
 			}
@@ -95,7 +94,7 @@ func newBackend(ctx context.Context, s *Session) (backend, error) {
 		}
 	}
 	if o.OnLoop != nil {
-		mo.OnSetLoop = func(l mpris.Loop) error {
+		mo.OnLoop = func(l mpris.Loop) error {
 			if !s.command(command{kind: cmdLoop, loop: fromMPRISLoop(l)}) {
 				return errBusy
 			}
@@ -209,7 +208,7 @@ func (m *mprisBackend) setMetadata(st *snapshot) error {
 		Artists:      md.Artists,
 		AlbumArtists: md.AlbumArtists,
 		Length:       md.Length,
-		TrackNumber:  int32(min(md.TrackNumber, math.MaxInt32)),
+		TrackNumber:  md.TrackNumber,
 		ArtURL:       md.ArtURL,
 	}
 	if st.track != 0 {

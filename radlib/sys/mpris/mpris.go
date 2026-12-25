@@ -37,7 +37,9 @@
 // go to the next track only when OnNext is set, it can seek only when
 // OnSeek or OnSetPosition is set, and so on. SetCanGoNext and the other
 // SetCan… methods turn a capability off and on again while the program
-// runs, for example at the end of a queue.
+// runs, for example at the end of a queue. Set OnPlay or OnPlayPause:
+// GNOME Shell shows, and playerctl reads the metadata of, only a player
+// with CanPlay.
 //
 // Positions and lengths are time.Duration values; the package converts
 // them to the specification's microseconds.
@@ -48,9 +50,12 @@
 //
 // # Status
 //
-// Experimental: tested against a client on a private dbus-daemon that
-// checks every property, method and signal, not yet against GNOME Shell,
-// KDE Plasma or playerctl themselves.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Tried on Ubuntu 24.04 against playerctl and
+// playerctld 2.4.1, KDE Plasma 5.27's MPRIS data engine and GNOME Shell
+// 46's media controls: what each shows, and the commands it sends. Not
+// tried: the desktops' media keys, lock screens, Bluetooth headsets, a
+// newer Plasma or GNOME, and BSD.
 package mpris
 
 import (
@@ -136,9 +141,11 @@ type Metadata struct {
 	ArtURL string
 	// URL is the track's own location (xesam:url).
 	URL string
-	// TrackNumber and DiscNumber are 1-based. Zero leaves them out.
-	TrackNumber int32
-	DiscNumber  int32
+	// TrackNumber and DiscNumber are 1-based. Zero leaves them out. The
+	// specification's numbers are 32-bit: a larger one is sent as the
+	// largest of those.
+	TrackNumber int
+	DiscNumber  int
 	// Extra holds further xesam: or vendor keys, such as "xesam:genre"
 	// ([]string) or "xesam:userRating" (float64). Values use sys/dbus's
 	// Go types; wrap a value in dbus.Variant when its D-Bus type is not
@@ -175,6 +182,7 @@ type Options struct {
 	// Bus is the session bus connection to use, for a program that
 	// already has one. Nil connects a new one, which Close closes; a
 	// given Bus stays the caller's to close, after the Player's Close.
+	// A connection can carry one Player (see New).
 	Bus *dbus.Client
 
 	// OnRaise asks the program to show and focus its window.
@@ -205,26 +213,22 @@ type Options struct {
 	OnSetPosition func(trackID string, position time.Duration)
 
 	// OnOpenURI asks the player to open and play uri. An error is sent
-	// back to the caller.
+	// back to the caller; a *dbus.CallError is sent as it is.
 	OnOpenURI func(uri string) error
 
 	// OnVolume, OnShuffle and OnLoop are the desktop setting the volume
 	// (0 is silent, 1 is full; more than 1 is allowed), shuffle and repeat
-	// mode. After the callback returns, the property takes the new value
-	// and PropertiesChanged is sent. A nil callback makes the property
-	// read-only. A negative volume becomes 0 and NaN is refused.
-	OnVolume  func(volume float64)
-	OnShuffle func(shuffle bool)
-	OnLoop    func(loop Loop)
-
-	// OnSetVolume, OnSetShuffle and OnSetLoop are OnVolume, OnShuffle and
-	// OnLoop for a program that may refuse the change: when the callback
-	// returns an error the property keeps its value, no signal is sent and
-	// the error goes back to the caller. When both of a pair are set only
-	// the OnSet… one is called.
-	//
-	// Experimental: new in 0.3; may change before they are declared stable.
-	OnSetVolume  func(volume float64) error
-	OnSetShuffle func(shuffle bool) error
-	OnSetLoop    func(loop Loop) error
+	// mode. An error refuses the change: the property keeps its value, no
+	// signal is sent and the error goes back to the caller (as for
+	// OnOpenURI; a *dbus.CallError is sent as it is). When the callback
+	// returns nil the property takes the new value and PropertiesChanged
+	// is sent, unless SetVolume (SetShuffle, SetLoop) was called while the
+	// callback ran, in which case what that set stands: a callback that
+	// takes another value than asked, clamping with p.SetVolume(1) say,
+	// calls the setter and returns nil. A nil callback makes the property
+	// read-only. A negative volume reaches OnVolume as 0 and NaN is
+	// refused.
+	OnVolume  func(volume float64) error
+	OnShuffle func(shuffle bool) error
+	OnLoop    func(loop Loop) error
 }

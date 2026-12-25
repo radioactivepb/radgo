@@ -59,12 +59,15 @@
 // ShowDefaultAppsSettings has not been run there.
 //
 // Handlers, HandlersForFile, OpenWith and Reveal (added in 0.3) are not
-// yet checked on real desktops. On Linux they are tested against desktop
-// files and mimeapps.list in temporary folders, stand-in programs, and a
-// fake file manager on a private D-Bus; Reveal's portal step is tested
-// only when no portal answers, and no real file manager has been driven.
-// On macOS, Handlers, HandlersForFile and Default ran on a Mac (macOS
-// 27) before 0.7.0; OpenWith and Reveal have not. The Windows code
+// yet checked on real desktops. On Linux, Handlers, Default and what
+// Register writes were compared with gio mime (GLib 2.80) and xdg-mime
+// 1.1.3 over desktop files and mimeapps.list files made for the
+// comparison. Otherwise they are tested against temporary folders,
+// stand-in programs, and a fake file manager on a private D-Bus; Reveal's
+// portal step is tested only when no portal answers, and no real file
+// manager has been driven. On macOS, Handlers, HandlersForFile and Default
+// ran on a Mac (macOS 27) before 0.7.0; OpenWith and Reveal have not. The
+// Windows code
 // (SHAssocEnumHandlers, IAssocHandler.Invoke, SHOpenFolderAndSelectItems)
 // has only been compiled and vetted, not run.
 package assoc

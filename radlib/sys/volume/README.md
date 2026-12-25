@@ -38,7 +38,7 @@ What is not supported: Mount, Unmount and Eject return ErrUnsupported on macOS a
 
 ### Status
 
-Experimental: the Linux list, free space and change notifications are tested against the running kernel, including a tmpfs mounted in a private user and mount namespace where the kernel allows that; Mount, Unmount and Eject are tested only against a fake UDisks2 on a private bus, not the real service. The Windows code has listed volumes and read free space on a Windows 11 PC; no change was seen by Watch there. On a Mac (Apple silicon, macOS 27) the list, free space and change notifications ran with disk images, before 0.7.0. Other systems return ErrUnsupported.
+Experimental: on Linux (kernel 6.18, in a virtual machine) the list, free space and Containing were compared with findmnt and df, and Watch was run over mounts, remounts and unmounts of tmpfs, ramfs, ext4 and bind mounts in a private namespace. Mount, Unmount and Eject were run against UDisks2 2.10.1 and polkit 124 on a private bus, on ext4 loop devices: mounted and not mounted, busy and forced, several partitions on one drive, a user who is not allowed. Without udevd there, UDisks2 was told about the devices by hand and took about 20 seconds for each change. No physical drive was used, so ejecting a medium and powering a drive off have only met a fake, as have encrypted volumes. Labels were checked with links named as udev names them, the removable flag by setting it on a loop device. The Windows code has listed volumes and read free space on a Windows 11 PC; no change was seen by Watch there. On a Mac (Apple silicon, macOS 27) the list, free space and change notifications ran with disk images, before 0.7.0. Other systems return ErrUnsupported.
 
 ## Index
 
@@ -117,7 +117,7 @@ Eject makes the drive that holds device safe to remove, as a file manager's "Eje
 func Mount(ctx context.Context, device string, opt *Options) (mountPoint string, err error)
 ```
 
-Mount mounts the file system on device (a block device such as "/dev/sdb1", as Volume.Device or the system's device list names it) the way the desktop mounts removable media, and returns its mount point (on most systems under /run/media/\<user\>). A file system that is already mounted is not mounted again: its mount point is returned. opt may be nil. Mount returns ErrNotFound, ErrNotAuthorized, or ErrUnsupported on systems other than Linux or without UDisks2.
+Mount mounts the file system on device (a block device such as "/dev/sdb1", as Volume.Device or the system's device list names it, or a link to one) the way the desktop mounts removable media, and returns its mount point (under /run/media/\<user\> or /media/\<user\>). A file system that is already mounted is not mounted again: its mount point is returned. opt may be nil. Mount returns ErrNotFound, ErrNotAuthorized, or ErrUnsupported on systems other than Linux or without UDisks2.
 
 <a name="Unmount"></a>
 ## func Unmount
@@ -353,7 +353,8 @@ type Volume struct {
     // ReadOnly is true when the file system is mounted read-only.
     ReadOnly bool
     // Removable is true for media and drives the user can take away:
-    // USB drives, memory cards in a removable reader, optical discs.
+    // USB drives, memory cards in a removable reader, optical discs, and
+    // what is built on them (an unlocked encrypted partition).
     Removable bool
     // Network is true for file systems on another machine (NFS, SMB,
     // SSHFS and the like).

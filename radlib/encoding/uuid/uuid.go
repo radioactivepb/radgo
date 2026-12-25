@@ -55,16 +55,16 @@
 //
 // # Status
 //
-// Experimental: NewV5 is checked against the RFC 9562 Appendix A.4
+// Experimental: Nil and Max may become functions, as they are in the uuid
+// package that the standard library has since Go 1.27, so that a program
+// can move to it by changing the import. That package has no NewV5,
+// Version, Time or URN. NewV5 is checked against the RFC 9562 Appendix A.4
 // example and against Python 3.13's uuid module for every predefined
 // namespace; NewV7's layout is checked against the Appendix A.6 example.
 // In a one-off check (not a test), Python's uuid module read back the
 // version, variant and millisecond time of NewV7 output and the version
 // and variant of NewV4 output. The package has no platform-specific code; it has been run
 // only on Linux (amd64 and 386).
-//
-// Go 1.27 has a uuid package in the standard library. This one will be
-// deprecated in its favour once radgo needs Go 1.27.
 package uuid
 
 import (
@@ -83,7 +83,7 @@ import (
 type UUID [16]byte
 
 // Nil and Max are the special UUIDs of RFC 9562 sections 5.9 and 5.10:
-// all bits zero and all bits one.
+// all bits zero and all bits one. Do not change them.
 var (
 	Nil = UUID{}
 	Max = UUID{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}

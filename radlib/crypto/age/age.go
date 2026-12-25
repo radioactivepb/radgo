@@ -68,8 +68,11 @@ const (
 // read them. Type and every argument are non-empty and use only the
 // printable ASCII characters '!' to '~'.
 type Stanza struct {
+	// Type names the kind of recipient, such as "X25519".
 	Type string
+	// Args are the arguments after the type, which may be none.
 	Args []string
+	// Body is the binary body, usually the wrapped file key.
 	Body []byte
 }
 
@@ -95,7 +98,9 @@ type Identity interface {
 // for the plaintext. Close must be called to write the last chunk; it
 // does not close dst. Wrap dst in NewArmorWriter for the text form.
 //
-// An ScryptRecipient must be the only recipient.
+// A ScryptRecipient must be the only recipient. Encrypt does not check
+// MaxHeaderSize: a file for so many recipients that its header is larger
+// (about 10,000 X25519 keys) cannot be read by this package's Decrypt.
 func Encrypt(dst io.Writer, recipients ...Recipient) (io.WriteCloser, error) {
 	if len(recipients) == 0 {
 		return nil, errors.New("age: no recipients")

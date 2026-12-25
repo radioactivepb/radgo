@@ -146,6 +146,7 @@ type Packet struct {
 
 // Demuxer is implemented by the container readers.
 type Demuxer interface {
+	// Tracks returns the file's tracks. Do not change the slice.
 	Tracks() []Track
 	// ReadPacket returns the next packet in file order, or io.EOF.
 	ReadPacket() (Packet, error)
@@ -158,6 +159,8 @@ type Demuxer interface {
 // before its start: they come first in the file, and a t before all packets
 // means the first one.
 type Seeker interface {
+	// Seek moves to the last key frame at or before t on the track with
+	// that ID; 0 is the first video track, or else the first track.
 	Seek(track int, t time.Duration) error
 }
 
@@ -166,6 +169,7 @@ type Muxer interface {
 	// AddTrack registers a track before the first WritePacket and returns
 	// the ID that packets must use.
 	AddTrack(t Track) (int, error)
+	// WritePacket adds p to the track that p.Track names.
 	WritePacket(p Packet) error
 	// Close finishes the file; it does not close the underlying writer.
 	Close() error

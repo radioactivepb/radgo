@@ -16,6 +16,7 @@ import (
 
 // Object is a protocol object known to a Conn.
 type Object interface {
+	// ID returns the object's protocol id.
 	ID() uint32
 	// Dispatch handles one event addressed to the object.
 	Dispatch(opcode uint16, d *Decoder) error

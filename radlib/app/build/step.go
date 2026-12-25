@@ -46,6 +46,7 @@ type Step struct {
 	// the step is to run (a version that cannot go into a file name, a
 	// file that another step writes too).
 	invalid error
+	sums    bool // made by Checksums
 }
 
 // Name returns the step's name, the one used on the command line.

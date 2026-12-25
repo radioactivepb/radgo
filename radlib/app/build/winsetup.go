@@ -2,6 +2,7 @@ package build
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"debug/pe"
 	"errors"
@@ -177,7 +178,7 @@ func (b *Builder) WindowsInstaller(name string, exe *Step, app *pack.App, opt *W
 	}
 	// The radgo that the setup program is built from.
 	s.Inputs("go.mod", "go.sum")
-	s.invalid = checkSetupApp(&a)
+	s.invalid = cmp.Or(checkSetupApp(&a), checkFileName(a.Name))
 	for _, t := range targets {
 		s.claim(out[t], "give the App another name")
 	}

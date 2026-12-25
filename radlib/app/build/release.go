@@ -39,15 +39,40 @@ func (b *Builder) ownAll(ts []*Step) []*Step {
 	return out
 }
 
-// Checksums adds a step that writes OutDir/SHA256SUMS, in the format
+// ChecksumsOptions configure [Builder.Checksums]. The zero value writes
+// OutDir/SHA256SUMS.
+type ChecksumsOptions struct {
+	// File is the file to write, as a slash-separated path below OutDir
+	// (not the project root), such as "SHA256SUMS-windows.txt". Empty
+	// means "SHA256SUMS". A folder, as in "windows/SHA256SUMS.txt", suits
+	// files that are all in that folder. A release holds its files by
+	// name alone, so sums files that are published together need
+	// different names.
+	File string
+}
+
+// Checksums adds a step that writes a file of SHA-256 sums, in the format
 // sha256sum -c reads, for the regular files the steps in from output
-// (directories are skipped), named relative to OutDir. It depends on
-// from and is cacheable. There can be one: as a second would overwrite the
-// file, [Builder.Run] fails when it is to run. It panics like
-// [Builder.Step].
-func (b *Builder) Checksums(name string, from ...*Step) *Step {
+// (directories are skipped), named relative to the folder of the sums
+// file, so that sha256sum -c works there. [Builder.Publish] takes only a
+// sums file whose files are all in its own folder, as a release lists
+// files by name alone. It depends on from and is cacheable. A build can have several, each with its own
+// ChecksumsOptions.File: of two that write one file, [Builder.Run] fails
+// when the one made later is to run. It panics if File is not a path
+// below OutDir, and like [Builder.Step].
+func (b *Builder) Checksums(name string, opt *ChecksumsOptions, from ...*Step) *Step {
+	o := ChecksumsOptions{}
+	if opt != nil {
+		o = *opt
+	}
+	if o.File == "" {
+		o.File = "SHA256SUMS"
+	}
+	if !insideFolder(o.File) {
+		panic(fmt.Sprintf("build: Checksums: File %q is not below the output directory", o.File))
+	}
 	deps := b.ownAll(from)
-	out := filepath.Join(b.outDir, "SHA256SUMS")
+	out := filepath.Join(b.outDir, filepath.FromSlash(o.File))
 	s := b.newStep(name, func(ctx context.Context, r *Run) error {
 		var sb strings.Builder
 		for _, p := range files(deps) {
@@ -58,7 +83,7 @@ func (b *Builder) Checksums(name string, from ...*Step) *Step {
 			if err != nil {
 				return err
 			}
-			rel, err := filepath.Rel(b.outDir, p)
+			rel, err := filepath.Rel(filepath.Dir(out), p)
 			if err != nil {
 				return err
 			}
@@ -66,8 +91,9 @@ func (b *Builder) Checksums(name string, from ...*Step) *Step {
 		}
 		return writeAtomic(out, []byte(sb.String()), 0o644)
 	})
-	s.DependOn(from...).Key().Outputs(out)
-	s.claim(out, "give one step the files of both")
+	s.DependOn(from...).Key(o.File).Outputs(out)
+	s.claim(out, "set ChecksumsOptions.File for one of them, or give one step the files of both")
+	s.sums = true
 	return s
 }
 
@@ -203,7 +229,10 @@ type Release struct {
 // release keeps its title and notes; an asset with the same name as an
 // upload is replaced, unless Release.KeepExisting is set. A release lists
 // files by name alone, so the step fails before any request if two of its
-// files have the same name; SHA256SUMS, signatures and .zsync files are
+// files have the same name, or a sums file of [Builder.Checksums] lists a
+// name with a "/" (on GitHub, or a space). It fails after an upload that
+// the server stored under another name. The files of Checksums steps,
+// signatures and .zsync files are
 // uploaded last. When rel.Tag
 // holds [Builder.Version] and that is not a tagged, unmodified commit
 // (and no -Dversion was given), the step fails, so that a stray run
@@ -232,9 +261,16 @@ func (b *Builder) Publish(name string, rel *Release, from ...*Step) *Step {
 			return fmt.Errorf("publish: server %w", err)
 		}
 		c := &forge{rel: &r, client: r.Client, github: isGitHub(r.Server)}
-		uploads, err := releaseFiles(files(deps), c.github)
+		uploads, err := releaseFiles(files(deps), b.sumsFiles(), c.github)
 		if err != nil {
 			return err
+		}
+		for _, p := range uploads {
+			if b.sumsFiles()[p] {
+				if err := checkPublishedSums(p, c.github); err != nil {
+					return err
+				}
+			}
 		}
 		if c.client == nil {
 			c.client = http.DefaultClient
@@ -281,11 +317,40 @@ func assetName(name string, github bool) string {
 	return name
 }
 
+// sumsFiles are the files the Checksums steps write.
+func (b *Builder) sumsFiles() map[string]bool {
+	out := map[string]bool{}
+	for _, s := range b.order {
+		if s.sums {
+			for _, p := range s.outputsNow() {
+				out[p] = true
+			}
+		}
+	}
+	return out
+}
+
+// checkPublishedSums refuses a sums file that would not verify beside the
+// files of a release, which are listed by name alone.
+func checkPublishedSums(p string, github bool) error {
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return err
+	}
+	for line := range strings.Lines(string(data)) {
+		_, n, ok := strings.Cut(strings.TrimSuffix(line, "\n"), "  ")
+		if ok && (strings.Contains(n, "/") || assetName(n, github) != n) {
+			return fmt.Errorf("publish: %s lists %q, which is not the name of a file on the release: publish sums of files beside the sums file, without spaces in their names", filepath.Base(p), n)
+		}
+	}
+	return nil
+}
+
 // releaseFiles returns paths in the order to upload them. A release holds
 // its files by name alone, so two of one name are an error. Checksums,
 // signatures and .zsync files go last: after a failed upload the release
 // then lacks them, and does not name files it does not have.
-func releaseFiles(paths []string, github bool) ([]string, error) {
+func releaseFiles(paths []string, sums map[string]bool, github bool) ([]string, error) {
 	seen := map[string]string{}
 	var first, last []string
 	for _, p := range paths {
@@ -298,7 +363,7 @@ func releaseFiles(paths []string, github bool) ([]string, error) {
 			return nil, fmt.Errorf("publish: %s and %s would both be %s on the release", q, p, asset)
 		}
 		seen[asset] = p
-		if n == "SHA256SUMS" || strings.HasSuffix(n, ".minisig") || strings.HasSuffix(n, ".zsync") {
+		if sums[p] || n == "SHA256SUMS" || strings.HasSuffix(n, ".minisig") || strings.HasSuffix(n, ".zsync") {
 			last = append(last, p)
 		} else {
 			first = append(first, p)
@@ -380,7 +445,9 @@ func (c *forge) send(req *http.Request, what string, out any) error {
 		}
 		return fmt.Errorf("publish: %s %s: %s: %s", req.Method, what, resp.Status, msg)
 	}
-	if out != nil {
+	if p, ok := out.(*[]byte); ok {
+		*p = data
+	} else if out != nil {
 		if err := json.Unmarshal(data, out); err != nil {
 			return fmt.Errorf("publish: %s %s: %w", req.Method, what, err)
 		}
@@ -458,9 +525,26 @@ func (c *forge) upload(ctx context.Context, info *releaseInfo, path string) erro
 		pw.CloseWithError(err)
 	}()
 	q := url.Values{"name": {filepath.Base(path)}}
-	err = c.do(ctx, http.MethodPost, fmt.Sprintf("releases/%d/assets?%s", id, q.Encode()), pr, mw.FormDataContentType(), nil)
+	var answer []byte
+	err = c.do(ctx, http.MethodPost, fmt.Sprintf("releases/%d/assets?%s", id, q.Encode()), pr, mw.FormDataContentType(), &answer)
 	pr.CloseWithError(errors.New("publish: request ended")) // unblock the writer if the request stopped early
-	return err
+	if err != nil {
+		return err
+	}
+	return checkStored(filepath.Base(path), answer)
+}
+
+// checkStored compares the name a server says it stored a file under with
+// the one it should have: a renamed file is not the one SHA256SUMS names,
+// and a later run would not find it to replace.
+func checkStored(want string, answer []byte) error {
+	var got struct {
+		Name string `json:"name"`
+	}
+	if json.Unmarshal(answer, &got) != nil || got.Name == "" || got.Name == want {
+		return nil
+	}
+	return fmt.Errorf("publish: the server stored %q as %q: give the file a name it keeps", want, got.Name)
 }
 
 // uploadGitHub sends f as the body of a request to the release's upload
@@ -483,5 +567,10 @@ func (c *forge) uploadGitHub(ctx context.Context, info *releaseInfo, f *os.File)
 	}
 	req.ContentLength = fi.Size()
 	req.Header.Set("Content-Type", "application/octet-stream")
-	return c.send(req, "release asset", nil)
+	var answer []byte
+	if err := c.send(req, "release asset", &answer); err != nil {
+		return err
+	}
+	n := filepath.Base(f.Name())
+	return checkStored(assetName(n, true), answer)
 }

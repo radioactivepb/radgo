@@ -202,8 +202,8 @@ const (
 // returns what it decoded, with an error: the picture is not nil, and what is
 // missing in it has the colour of the empty page, mostly white. A region that
 // is cut short may end in noise. After the end of the page only a second page
-// is an error; before it, up to ten bytes of zeros and line ends may follow the
-// last segment. All errors wrap ErrFormat, ErrTooLarge or ErrUnsupported.
+// is an error; before it, zeros and line ends may follow the last segment. All
+// errors wrap ErrFormat, ErrTooLarge or ErrUnsupported.
 func Decode(data []byte, opt *Options) (*image.Paletted, error) {
 	if opt == nil {
 		opt = &Options{}
@@ -321,14 +321,19 @@ func (d *decoder) result(w, h int) []uint8 {
 	return out.pix
 }
 
+// padding is what may fill up the data.
+const padding = "\x00\r\n"
+
 // readSegments splits data that has the headers of the segments and their
 // data by turns. At a fault it ends early: what came before may be the page.
 // Faults after the end of the page do not matter.
 func (d *decoder) readSegments(b []byte) (out []*segment) {
 	ended := false
+	// Zeros and line ends may follow the last segment, to fill up a block.
+	end := len(bytes.TrimRight(b, padding))
 	err := d.try(func() {
 		r := &bitReader{b: b}
-		for refs := 0; len(r.rest()) >= 11; {
+		for refs := 0; len(r.rest()) >= 11 && r.pos>>3 < end; {
 			s, whole := readSegment(r)
 			if refs += len(s.refs); refs > 4*maxSegments || len(out) == maxSegments {
 				tooLarge("too many segments")
@@ -338,7 +343,7 @@ func (d *decoder) readSegments(b []byte) (out []*segment) {
 				fail("the data ends too early")
 			}
 		}
-		if len(bytes.Trim(r.rest(), "\x00\r\n")) > 0 {
+		if r.pos>>3 < end {
 			fail("the data ends inside a segment")
 		}
 	})

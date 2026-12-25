@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/internal/redact"
+	"git.radon.win/radon/radgo/radlib/internal/sharedir"
 	"git.radon.win/radon/radgo/radlib/net/retry"
 	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 	"git.radon.win/radon/radgo/radlib/sys/flock"
@@ -410,11 +411,11 @@ func lockPart(name string) (*os.File, error) {
 		return nil, retry.Permanent(fmt.Errorf("%w: %s", ErrBusy, name))
 	}
 	if !created {
-		if foreign(filepath.Dir(name), fi) {
+		if sharedir.Foreign(filepath.Dir(name), fi) {
 			f.Close()
 			return nil, retry.Permanent(fmt.Errorf("download: %s: %w", name, errForeign))
 		}
-		if _, links, ok := ownerAndLinks(fi); ok && links > 1 {
+		if _, links, ok := sharedir.OwnerAndLinks(fi); ok && links > 1 {
 			f.Close()
 			return nil, retry.Permanent(fmt.Errorf("download: %s: %w", name, errLinked))
 		}
@@ -720,18 +721,18 @@ func (j *job) finish() error {
 // publish renames the ".part" file to the target and returns its path,
 // which for ToDir has another number than j.name if that was taken since.
 //
-// atomicfile.Rename follows a link at the target. File wants that for the
-// user's own link, but not for one that another user of a shared folder
-// put there, and ToDir's target must be new. So the name is claimed first
-// where that matters: once it holds a file of this user, nobody else can
-// change what is there.
+// atomicfile.Rename follows a link at the target, unless another user of a
+// shared folder put it there, and replaces a file. File does not want
+// another user's file either, and ToDir's target must be new. So the name
+// is claimed first where that matters: once it holds a file of this user,
+// nobody else can change what is there.
 func (j *job) publish() (string, error) {
 	part := j.name + PartSuffix
 	if j.dir == "" {
 		if err := checkTarget(j.name); err != nil {
 			return "", err
 		}
-		if !inShared(j.name) {
+		if !sharedir.Is(filepath.Dir(j.name)) {
 			return j.name, atomicfile.Rename(part, j.name, nil)
 		}
 		c, err := claim(j.name)

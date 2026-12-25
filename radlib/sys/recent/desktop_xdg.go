@@ -7,8 +7,8 @@ import (
 	"io/fs"
 )
 
-func addDesktop(ctx context.Context, abs string, fi fs.FileInfo, o *Options) error {
-	return (&XBEL{}).add(ctx, abs, fi, o)
+func addDesktop(ctx context.Context, abs string, _ fs.FileInfo, o *Options) error {
+	return (&XBEL{}).add(ctx, abs, o)
 }
 
 func listDesktop(ctx context.Context) ([]Item, error) {

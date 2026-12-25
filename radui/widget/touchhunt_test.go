@@ -585,3 +585,41 @@ func TestTouchDoubleTap(t *testing.T) {
 		}
 	}
 }
+
+// A tap whose finger jitters is a tap on a header or a tab that can be
+// moved, not the start of a move.
+func TestTouchJitterTapMovesNothing(t *testing.T) {
+	tap := func(f *fingers, x, y float64) {
+		f.down_(1, x, y)
+		f.move(1, x+7, y)
+		f.up(1, x+7, y)
+	}
+	t.Run("table header", func(t *testing.T) {
+		tb := NewTable([]TableColumn{{Title: "a", Width: 100}, {Title: "b", Width: 100}}, 3,
+			func(int, int) string { return "v" })
+		tb.ReorderColumns = true
+		sorted := 0
+		tb.OnSort = func(int, bool) { sorted++ }
+		r, _ := newTestRoot(t, 300, 300, tb)
+		tap(&fingers{r: r}, 50, 10)
+		if sorted != 1 {
+			t.Errorf("sorted %d times", sorted)
+		}
+	})
+	t.Run("tab bar", func(t *testing.T) {
+		tb := NewTabBar()
+		tb.Add("one tab")
+		tb.Add("another")
+		tb.Reorderable = true
+		tb.OnDragOut = func(int) *Drag { return nil }
+		r, _ := newTestRoot(t, 300, 100, Column(tb))
+		f := &fingers{r: r}
+		x, y := pointIn(tb, 0.1, 0.5)
+		f.down_(1, x, y)
+		f.move(1, x+7, y)
+		if tb.dragging {
+			t.Error("a jitter started to move the tab")
+		}
+		f.up(1, x+7, y)
+	})
+}

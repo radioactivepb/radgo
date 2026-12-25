@@ -124,6 +124,8 @@ func copyLines(lines [][]Cell) [][]Cell {
 // answered the last size with is on its way (see SetRepaintsOnResize).
 // The front end calls it a moment after TakeResized has reported the
 // size. A cursor address before that is taken for more of the repaint.
+//
+// Experimental: it follows how shells draw again after a new size.
 func (s *Screen) RepaintDone() {
 	if !s.rep.live {
 		s.rep = repaint{}

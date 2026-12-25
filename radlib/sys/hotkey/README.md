@@ -103,7 +103,8 @@ var (
     ErrBadKeys     = errors.New("hotkey: cannot parse keys")
     // ErrInUse means another program (or Windows itself, for many Win+
     // keys) already holds the key combination. Register returns it
-    // wrapped with the keys, on Windows (ERROR_HOTKEY_ALREADY_REGISTERED).
+    // wrapped with the keys, on Windows (ERROR_HOTKEY_ALREADY_REGISTERED),
+    // and on macOS for keys the program has registered already.
     ErrInUse = errors.New("hotkey: key combination already in use")
 )
 ```

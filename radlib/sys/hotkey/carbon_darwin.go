@@ -51,6 +51,10 @@ var macKeys = map[string]uint32{
 	"PageDown": 0x79, "Left": 0x7B, "Right": 0x7C, "Down": 0x7D, "Up": 0x7E,
 }
 
+// eventHotKeyExists is what RegisterEventHotKey says of keys the program
+// holds already.
+const eventHotKeyExists = -9878
+
 // Carbon modifier masks.
 const (
 	cmdKey     = 0x0100
@@ -107,6 +111,9 @@ func Register(ctx context.Context, o *Options, keys ...Hotkey) (*Manager, error)
 		st, err := objc.CallFunc("RegisterEventHotKey", code, mod, hkid, target, uintptr(0), unsafe.Pointer(&ref))
 		if err != nil || int32(st) != 0 {
 			m.Close()
+			if int32(st) == eventHotKeyExists {
+				return nil, fmt.Errorf("%w: %s", ErrInUse, k.Keys)
+			}
 			return nil, fmt.Errorf("hotkey: RegisterEventHotKey %s: status %d", k.Keys, int32(st))
 		}
 		m.refs[ref] = k.ID

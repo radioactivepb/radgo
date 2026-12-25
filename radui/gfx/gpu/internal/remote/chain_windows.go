@@ -49,7 +49,7 @@ func (d *Device) NewChain(hwnd uintptr, size image.Point, wake func()) (device.W
 	b.U64(uint64(hwnd))
 	b.Int(size.X, size.Y)
 	b.U32(c.texture.id)
-	if _, err := d.callLocked(opChain, b); err != nil {
+	if _, err := d.callLocked(opChain, b, 0); err != nil {
 		return nil, err
 	}
 	return c, nil

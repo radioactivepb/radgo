@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"testing"
 	"time"
+	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/ffi"
 	"git.radon.win/radon/radgo/radlib/sys/objc"
@@ -191,6 +192,38 @@ func TestManyRights(t *testing.T) {
 	for i := 5; i < n; i += 7 {
 		p.ask(t, numbers[i], list[i])
 		p.answer(t, byte(i%200)+1)
+	}
+}
+
+// refs returns how often this process has a right.
+func refs(t *testing.T, r Right) (n uint32) {
+	t.Helper()
+	if err := call("mach_port_get_refs", self(), uintptr(r), 0, uintptr(unsafe.Pointer(&n))); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// When the other process takes nothing, Send says so at once, and the rights
+// that weren't sent don't add up.
+func TestFull(t *testing.T) {
+	_, port := connected(t)
+	m := memory(t, 1, 0)
+	before, to := refs(t, m.Right()), refs(t, port.to)
+	full := 0
+	begin := time.Now()
+	for range 2 * longQueue {
+		if _, err := port.Send(m.Right()); errors.Is(err, ErrTime) {
+			full++
+		} else if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if full < longQueue-10 || full > longQueue+10 || time.Since(begin) > time.Second {
+		t.Errorf("%d of %d weren't sent, after %v", full, 2*longQueue, time.Since(begin))
+	}
+	if a, b := refs(t, m.Right()), refs(t, port.to); a != before || b != to {
+		t.Errorf("%d and %d rights, before %d and %d", a, b, before, to)
 	}
 }
 

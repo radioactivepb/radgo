@@ -65,7 +65,11 @@ func init() {
 			if err := s.Device().(*fake).trouble("order"); err != nil {
 				return err
 			}
-			answer.Text(r.Text() + "!")
+			text := r.Text() + "!"
+			if text == "textures!" {
+				text = strconv.Itoa(len(s.textures))
+			}
+			answer.Text(text)
 			return nil
 		},
 	})
@@ -223,7 +227,7 @@ func openFake(t testing.TB, name string) *Device {
 // quickly has the watch for a hung helper be short.
 func quickly(t *testing.T) {
 	old := cardLimits
-	cardLimits.quiet = 400 * time.Millisecond
+	cardLimits.quiet, cardLimits.drawing = 400*time.Millisecond, 400*time.Millisecond
 	cardLimits.open = time.Second
 	t.Cleanup(func() { cardLimits = old })
 }

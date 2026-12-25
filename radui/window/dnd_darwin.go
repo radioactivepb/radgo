@@ -39,6 +39,8 @@ import (
 // therefore says beforehand where a drop may be taken (setDropAreas), and
 // the method that answers draggingUpdated: goes by the place of the drag
 // (installDropAreas): "copy" there, until the app has answered (#273).
+// That answer counts only if AppKit asks: a drop let go in the same
+// instant as the drag reaches the place can still be lost on a slow Mac.
 //
 // That works for drags from other applications. While a drag session of
 // our own runs (beginDraggingSessionWithItems:event:source:), AppKit

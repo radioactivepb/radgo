@@ -14,8 +14,6 @@ type closeHook struct{ fn func() }
 // windows, such as dock.Dock, uses it: a closed window's widgets are
 // not detached, so Detacher tells them nothing. Call it on the UI
 // goroutine.
-//
-// Experimental: new in 0.6.
 func (r *Root) AfterClose(fn func()) (stop func()) {
 	h := &closeHook{fn}
 	r.closeHooks = append(r.closeHooks, h)

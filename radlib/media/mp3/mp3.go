@@ -101,13 +101,13 @@
 //
 // # Status
 //
-// Experimental: new in 0.4. It meets the accuracy limits of the ISO
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). It meets the accuracy limits of the ISO
 // conformance streams for Layer III and agrees with FFmpeg on files from
 // LAME and on random streams that use every feature. Two things that no
 // known encoder writes could not be checked, since other decoders do not
 // support them or disagree: mixed blocks at 8 kHz, and mixed blocks with
-// intensity stereo in MPEG-2. The interfaces of media/audio may still
-// change.
+// intensity stereo in MPEG-2.
 package mp3
 
 import (

@@ -43,7 +43,8 @@
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages").
+// experimental packages"), except for what a symbol's documentation
+// marks experimental.
 package color
 
 import (

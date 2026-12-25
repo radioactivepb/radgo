@@ -2,13 +2,9 @@ package a11y
 
 // RequestKinds is a set of RequestKind values. The zero value is the
 // empty set.
-//
-// Experimental: new in 0.5.
 type RequestKinds uint16
 
 // KindsOf returns the set of kinds.
-//
-// Experimental: new in 0.5.
 func KindsOf(kinds ...RequestKind) RequestKinds {
 	var s RequestKinds
 	for _, k := range kinds {
@@ -18,8 +14,6 @@ func KindsOf(kinds ...RequestKind) RequestKinds {
 }
 
 // Has reports whether k is in s.
-//
-// Experimental: new in 0.5.
 func (s RequestKinds) Has(k RequestKind) bool { return s&(1<<k) != 0 }
 
 // accepts reports whether node n takes a request of kind k now. Every

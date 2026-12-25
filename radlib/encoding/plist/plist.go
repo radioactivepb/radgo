@@ -69,12 +69,14 @@ type UID uint64
 // Marshaler is implemented by types that encode themselves as a value of
 // the types listed in the package doc.
 type Marshaler interface {
+	// MarshalPlist returns the value to encode in the receiver's place.
 	MarshalPlist() (any, error)
 }
 
 // Unmarshaler is implemented by types that decode themselves from a
 // generic value (see the package doc for its types).
 type Unmarshaler interface {
+	// UnmarshalPlist sets the receiver from v.
 	UnmarshalPlist(v any) error
 }
 

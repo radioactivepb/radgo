@@ -56,7 +56,7 @@ Compressed codecs other than A\-law and mu\-law (ADPCM, MP3 in WAVE), big\-endia
 
 ### Status
 
-Experimental: new in 0.4. Checked against ffmpeg in both directions; the interfaces in media/audio may still change.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Checked against ffmpeg in both directions.
 
 <details><summary>Example</summary>
 <p>
@@ -264,7 +264,7 @@ ReadInt32 implements audio.IntSource. 8\-bit samples, which a file stores as 0 t
 func (d *Reader) SeekFrame(frame int64) error
 ```
 
-SeekFrame moves to a frame, counted from 0. A frame past the end is the end. It returns an error that matches audio.ErrNotSeekable, and changes nothing, when the input cannot seek.
+SeekFrame moves to a frame, counted from 0. A frame past the end is the end. It returns an error that matches audio.ErrNotSeekable, and changes nothing, when the input cannot seek. A negative frame is an error and changes nothing either.
 
 <a name="Writer"></a>
 ## type Writer

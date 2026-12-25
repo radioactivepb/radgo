@@ -301,8 +301,6 @@ func (r *Region) Subtract(x, y, w, h int32) error {
 // the same comes out wrong. nil means nothing (the default). It takes effect
 // with the next Commit. The region is copied, so it may be destroyed right
 // away.
-//
-// Experimental: new in 0.6.
 func (s *Surface) SetOpaqueRegion(r *Region) error {
 	return s.Send(4, func(e *Encoder) {
 		if r == nil {

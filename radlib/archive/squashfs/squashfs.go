@@ -99,7 +99,10 @@ type node struct {
 // file systems; others' symlinks are followed.
 type ReadLinkFS interface {
 	fs.FS
+	// ReadLink returns the target of the symlink name, as it is stored,
+	// with forward slashes.
 	ReadLink(name string) (string, error)
+	// Lstat is fs.Stat, but describes a symlink itself, not its target.
 	Lstat(name string) (fs.FileInfo, error)
 }
 

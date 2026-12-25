@@ -70,6 +70,7 @@ func TestMatchSyntax(t *testing.T) {
 		{"{1..3}", "+2", true}, // as core-py; editorconfig-vim reads "+2" as 0
 		{"{1..3}", "02", false},
 		{"{1..3}", "0", false},
+		{"{0..3}", "0", false}, // a leading zero, as in core-py
 		{"{-3..-1}", "-2", true},
 		{"{-3..-1}", "-4", false},
 		{"{3..1}", "2", false},

@@ -27,8 +27,6 @@ const (
 // CodeLens is a line of text shown above a line of a CodeEditor
 // (CodeEditor.SetCodeLenses), such as the number of uses of what the line
 // declares, or a command to run a test.
-//
-// Experimental: new in 0.6.
 type CodeLens struct {
 	// Line is the zero-based line it is above.
 	Line int
@@ -59,8 +57,6 @@ type codeLens struct {
 // Lenses on lines outside the text and those with no Title are dropped,
 // as are those past the 100 000th; a line shows its first 32. Assistive
 // technology finds those in view as buttons.
-//
-// Experimental: new in 0.6.
 func (c *CodeEditor) SetCodeLenses(lenses []CodeLens) {
 	c.flush()
 	n := c.buf.LineCount()
@@ -106,8 +102,6 @@ func (c *CodeEditor) SetCodeLenses(lenses []CodeLens) {
 
 // CodeLenses returns the lenses with their Line where it is now, moved by
 // the edits since SetCodeLenses, in line order.
-//
-// Experimental: new in 0.6.
 func (c *CodeEditor) CodeLenses() []CodeLens {
 	c.flush()
 	var out []CodeLens

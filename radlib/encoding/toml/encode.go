@@ -17,6 +17,7 @@ import (
 // MarshalTOML returns a value that is then encoded in its place, such as a
 // string or a map[string]any.
 type Marshaler interface {
+	// MarshalTOML returns the value to encode in the receiver's place.
 	MarshalTOML() (any, error)
 }
 

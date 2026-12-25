@@ -22,7 +22,8 @@ const seekWindow = 1 << 20
 // A position past the end is the end. It returns an error that matches
 // audio.ErrNotSeekable, and changes nothing, when the input cannot seek.
 // A stream whose frames are not numbered in a way it understands gives
-// an error that matches ErrUnsupported, except for position 0.
+// an error that matches ErrUnsupported, except for position 0. A negative
+// position is an error and changes nothing.
 //
 // It searches the file for the frame, with the help of the SEEKTABLE
 // when there is one and it is right.

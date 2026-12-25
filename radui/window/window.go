@@ -96,13 +96,9 @@ type Options struct {
 	// others with xdg-decoration, the window then has the system's title
 	// bar. Window.CustomTitleBar says which it is, right from the start, and
 	// a TitleBarEvent when it changes. Ignored without CustomTitleBar.
-	//
-	// Experimental: new in 0.6.
 	PreferSystemTitleBar bool
 	// Undecorated opens the window without a title bar and border; see
 	// Window.SetDecorated, which changes it later.
-	//
-	// Experimental: new in 0.6.
 	Undecorated bool
 	// NoTouchEmulation stops touch and pen input from also being
 	// reported as pointer and button events (see TouchEvent and
@@ -116,10 +112,8 @@ type Options struct {
 	// over Owner (the compositor places it on Wayland). It closes with
 	// Owner and hides and shows with it, without a CloseEvent. Nil
 	// means an ordinary top-level window. NewWindow returns ErrBadOwner
-	// for an owner it cannot take.
-	//
-	// Experimental: owned windows are new in 0.3; see "Owned and modal
-	// windows" in the package doc.
+	// for an owner it cannot take. See "Owned and modal windows" in the
+	// package doc.
 	Owner *Window
 	// Modal makes an owned window block its Owner until it closes or
 	// is hidden: the desktop is told where it has a way, and Poll
@@ -127,7 +121,7 @@ type Options struct {
 	// gesture or drop events for Owner and its popups, except the ends
 	// of presses delivered before (a button release, a key release, a
 	// touch lifted). A press on Owner raises the modal window. It is
-	// ignored without Owner. Experimental.
+	// ignored without Owner.
 	Modal bool
 	// Sheet shows a modal owned window (Owner and Modal set, not
 	// ToolWindow) on macOS as a sheet: attached under its owner's title
@@ -146,8 +140,8 @@ type Options struct {
 	// Ignored on other platforms, where the window is an ordinary modal
 	// one, and without Owner and Modal.
 	//
-	// Experimental: new in 0.6, and tried on macOS 27; see "Owned and
-	// modal windows" in the package doc.
+	// Experimental: no app uses it yet. It was tried on macOS 27; see
+	// "Owned and modal windows" in the package doc.
 	Sheet bool
 	// ToolWindow makes an owned window (Owner set) a tool window, such
 	// as a floating panel or a palette, instead of a dialog: it is never
@@ -157,27 +151,19 @@ type Options struct {
 	// and Wayland, and Windows and macOS center it over Owner. Like any
 	// owned window it stays above Owner, stays out of the task bar, and
 	// closes and hides with Owner. Ignored without Owner.
-	//
-	// Experimental: new in 0.3.
 	ToolWindow bool
 	// ScreenX and ScreenY, with Positioned, ask for the top left of the
 	// new window's frame on the desktop, in the coordinates of
 	// SetScreenPosition, before the window is first shown. The window
 	// is kept inside the work area of the monitor that holds the point.
 	// Ignored on Wayland, where the compositor places windows.
-	//
-	// Experimental: new in 0.3.
 	ScreenX, ScreenY int
 	// Positioned makes NewWindow use ScreenX and ScreenY.
-	//
-	// Experimental: new in 0.3.
 	Positioned bool
 	// Maximized opens the window maximized, without showing it at its normal
 	// size first. Width and Height are the size it goes back to. As after
 	// SetMaximized, the window manager may refuse; State says what it did,
 	// on X11 only once events have come in.
-	//
-	// Experimental: new in 0.6.
 	Maximized bool
 	// SessionName names the window in the app's session (App.OpenSession),
 	// such as "main": the desktop then opens it with the size and state it
@@ -188,14 +174,14 @@ type Options struct {
 	// of another open window, a hidden one included. Empty, or without a
 	// session, the window is not remembered.
 	//
-	// Experimental: new in 0.6.
+	// Experimental: see App.OpenSession.
 	SessionName string
 	// SessionOwnSize opens a remembered window at Width x Height all the
 	// same, for an app that saves its windows' sizes itself: the desktop's
 	// may be older. The place and a maximized, fullscreen or tiled state are
 	// still the desktop's. Ignored without SessionName.
 	//
-	// Experimental: new in 0.6.
+	// Experimental: see App.OpenSession.
 	SessionOwnSize bool
 	// Renderer draws the window and its popups; nil is the CPU renderer,
 	// which also draws whenever this one can't (see Window.RendererInfo).
@@ -204,8 +190,6 @@ type Options struct {
 	// use package widget or draw their frames with Window.BeginFrame, and
 	// is ignored elsewhere. All windows should share one. A window with an
 	// Owner uses the owner's unless it is given another one or CPURenderer.
-	//
-	// Experimental: new in 0.5.
 	Renderer Renderer
 	// Translucent says that the app wants what is behind the window to
 	// show through, where it leaves the background partly transparent. On
@@ -216,8 +200,6 @@ type Options struct {
 	// every pixel is opaque. It changes nothing on X11, where
 	// Window.Translucent stays false. SetTranslucent changes it later, and
 	// SetBlur blurs what shows through.
-	//
-	// Experimental: new in 0.5.
 	Translucent bool
 }
 
@@ -800,7 +782,8 @@ func (w *Window) AcceptDrop(mime string) {
 // Only Wayland and X11 know such moves so far. On Windows and macOS it is
 // the same as AcceptDrop.
 //
-// Experimental: new in 0.5.
+// Experimental: Windows and macOS have no moves yet, and package widget can't
+// take one from another program.
 func (w *Window) AcceptDropMove(mime string) {
 	if !w.closed {
 		w.be.acceptDrop(mime, true)
@@ -866,8 +849,6 @@ func (w *Window) FramePending() bool {
 // is true. That the frame before has been shown is no reason to draw, so
 // NeedsFrame says nothing of it; see FramePending. It is false while the
 // window is hidden.
-//
-// Experimental: new in 0.5.
 func (w *Window) NeedsFrame() bool { return !w.closed && !w.hidden && w.needsFrame }
 
 // framePresented clears needsFrame, unless the window needs another one:
@@ -917,7 +898,6 @@ func (w *Window) Close() {
 	}
 }
 
-// Closed reports whether Close was called.
 // State returns how the window manager is showing the window.
 func (w *Window) State() WindowState { return w.state }
 

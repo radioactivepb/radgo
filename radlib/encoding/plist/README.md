@@ -188,6 +188,7 @@ Marshaler is implemented by types that encode themselves as a value of the types
 
 ```go
 type Marshaler interface {
+    // MarshalPlist returns the value to encode in the receiver's place.
     MarshalPlist() (any, error)
 }
 ```
@@ -208,6 +209,7 @@ Unmarshaler is implemented by types that decode themselves from a generic value 
 
 ```go
 type Unmarshaler interface {
+    // UnmarshalPlist sets the receiver from v.
     UnmarshalPlist(v any) error
 }
 ```

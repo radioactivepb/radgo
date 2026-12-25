@@ -22,7 +22,9 @@ arr.Send("addObject:", s)
 
 Frameworks beyond Foundation and CoreFoundation are opened with Framework; C functions and globals in any loaded image are found with Func and Global.
 
-C cannot call back into Go (see sys/ffi), so APIs that want a delegate or a block are used in callback\-free ways: an NSMutableArray as the target of an action or the observer of a notification, with addObject: as the selector, collects the senders for the program to poll; and NoopBlock is a completion block that does nothing, for APIs that insist on one.
+This package makes no delegates and no blocks that run Go code (sys/ffi's NewCallback gives a C function pointer to build them with). Many APIs that want one can be used without: a Collector, an NSMutableArray as the target of an action or the observer of a notification, with addObject: as the selector, collects the senders for the program to poll; and NoopBlock is a completion block that does nothing, for APIs that insist on one.
+
+An Objective\-C exception, such as one for a selector the object does not have, cannot be caught and ends the process.
 
 ### Threads
 
@@ -38,7 +40,9 @@ AddArgs panics on an argument of an unsupported type (the supported ones are ID,
 
 ### Status
 
-Experimental: a binding for the packages built on it. The live smoke tests in objc\_darwin\_test.go run on GitHub's Macs, arm64 and amd64. The package is empty on other systems.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
+The live smoke tests in objc\_darwin\_test.go run on GitHub's Macs, arm64 and amd64. The package is empty on other systems.
 
 <details><summary>Example</summary>
 <p>

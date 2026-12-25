@@ -3,17 +3,27 @@
 package text
 
 import (
-	"errors"
 	"os"
+	"path/filepath"
+	"strings"
 	"syscall"
 )
 
-// systemFile reports whether the file at path belongs to the system: the
-// user can't write to it. The system's updates put a new file in its place.
+// systemFile reports whether the file at path came with the system, whose
+// updates put a new file in the place of an old one. That goes by where the
+// file is: one that the user can't write to may still be cut short, as the
+// user's fonts seen from inside a Flatpak.
 func systemFile(path string) bool {
-	const write = 2
-	err := syscall.Access(path, write)
-	return errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EROFS)
+	path, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	for _, dir := range systemDirs {
+		if strings.HasPrefix(path, dir) {
+			return true
+		}
+	}
+	return false
 }
 
 func mapOpen(f *os.File, size int) ([]byte, error) {

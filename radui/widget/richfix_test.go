@@ -989,3 +989,33 @@ func TestRichEditorLinkFromToolbarKeepsKeyboard(t *testing.T) {
 		t.Errorf("focus after Apply: %T, not the editor", r.Focus())
 	}
 }
+
+// Code blocks and kept source are laid out left to right, in a
+// right-to-left layout and with right-to-left text in them too.
+func TestRichEditorCodeLeftToRight(t *testing.T) {
+	for _, src := range []string{
+		"```go\nfunc f() {\n\n}\n```\n",
+		"| الاسم | العمر |\n| --- | --- |\n| علي | 5 |\n",
+		"```\n// שלום\nx := 1\n```\n",
+	} {
+		for _, dir := range []Direction{DirLTR, DirRTL} {
+			e := NewRichEditor(nil)
+			r, _ := newTestRoot(t, 400, 400, e)
+			r.SetDirection(dir)
+			e.Lines = 20
+			e.SetMarkdown(src)
+			r.Layout()
+			r.Frame()
+			l := e.area.ed.layout(e.area.textWidth())
+			for k, p := range l.paras {
+				if p.lay.Lines[0].RTL || p.x != l.paras[0].x {
+					t.Errorf("%q, direction %v: line %d is RTL=%v at x=%v, line 0 at %v",
+						src, dir, k, p.lay.Lines[0].RTL, p.x, l.paras[0].x)
+				}
+			}
+			if x := e.TextRect(0).X; strings.HasPrefix(src, "```go") && x > 100 {
+				t.Errorf("direction %v: code starts at x=%v", dir, x)
+			}
+		}
+	}
+}

@@ -180,9 +180,14 @@ func Handlers(mime string) ([]Handler, error) {
 
 // HandlersForFile returns Handlers for the type of the file at path, as
 // sys/mimeinfo's TypeOfFile tells it (from its name and first bytes;
-// "inode/directory" for a folder).
+// "inode/directory" for a folder). A symbolic link that leads to no file
+// is an error.
 func HandlersForFile(path string) ([]Handler, error) {
 	t, err := mimeTypeOfFile(path)
+	if err == nil && t == "inode/symlink" {
+		// What TypeOfFile calls a link it cannot follow.
+		_, err = os.Stat(path)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("assoc: %w", err)
 	}

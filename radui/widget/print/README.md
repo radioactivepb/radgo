@@ -12,7 +12,14 @@ On Linux it uses the XDG desktop portal's Print interface (radlib's sys/portal),
 
 Neither KDE's nor GTK's print backend passes the dialog's page ranges to the printer (GTK and Qt leave that to the application), so this package takes the chosen pages out of the document itself: page numbers drawn on them stay as they were. It cannot do that to a damaged PDF, nor to some encrypted ones, and then returns an error rather than print every page. When none of the chosen pages is in the document, nothing is printed.
 
-KDE's backend (as of Plasma 5.27, and in its source to 6.7) answers a job that CUPS took as a failure. So on KDE a failure of that last step counts as success, and a job that lp could not take goes unnoticed on Plasma 5.
+KDE's backend (as of Plasma 5.27, and in its source to 6.7) answers the last step, after the dialog, with lp's exit status where the portal expects its own code, so a job that CUPS took looks like a failure. This package undoes that, going by the Plasma version, which on Plasma 6 it asks KWin for:
+
+- Plasma 5, and 6 before 6.4: "cancelled" counts as printed, so a job that lp could not take goes unnoticed.
+- Plasma 6.4 and later 6: "failed" counts as printed, and so it does for a few real failures (no lp, no temporary file, no printer). "cancelled" is lp's own failure, and an error.
+- Plasma 7 on: the answer is taken as it is.
+- Version unknown (KWin not running or out of reach, as in a Flatpak, or KDE\_SESSION\_VERSION not set): both count as printed, so a failure of that last step goes unnoticed.
+
+That last step on KDE never returns ErrCancelled: a job it refused is an error matching portal.ErrFailed (radlib's sys/portal).
 
 On Windows Widget shows the common print dialog (PrintDlgEx) and draws the pages through GDI: each page is painted as an image at the printer's resolution (up to 600 dpi), with the same page breaks as pdfexport. Windows has no PDF renderer to print a finished PDF with, so PDF returns ErrUnavailable there.
 

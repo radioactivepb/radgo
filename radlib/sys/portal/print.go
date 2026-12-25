@@ -120,9 +120,16 @@ func (p *Portal) PreparePrint(ctx context.Context, parent, title string, opt *Pr
 // as a Unix-socket session bus can.
 //
 // Neither KDE's nor GTK's (GNOME's) backend applies the dialog's page
-// ranges: write only the chosen pages into doc. KDE's backend (as of
-// Plasma 5.27, and in its source to 6.7) also answers a job CUPS took
-// as a failure: ErrCancelled on Plasma 5, ErrFailed on Plasma 6.
+// ranges: write only the chosen pages into doc.
+//
+// KDE's backend (as of Plasma 5.27, and in its source to 6.7) returns
+// lp's exit status where the portal expects a response code, and counts
+// status 0 as a failure. Up to Plasma 6.3 a job CUPS took, like any
+// failure of the backend's, is then ErrCancelled. From 6.4 it is
+// ErrFailed, as are some real failures (no lp, no printer), and
+// ErrCancelled means lp failed. No error here says for sure that nothing
+// was printed. widget/print in radui sorts these out by the Plasma
+// version.
 func (p *Portal) Print(ctx context.Context, parent, title string, doc *os.File, opt *PrintOptions) error {
 	if doc == nil {
 		return errors.New("portal: Print needs a document")

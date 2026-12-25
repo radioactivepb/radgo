@@ -18,6 +18,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 Branch `main`: fixes only.
 
+### RadUI
+- a11y (#317, Windows): Narrator says the finished word and the deleted letter in a text field. UI Automation now asks to be served on the window's UI thread, so a program that draws all the time may answer a screen reader slowly, and one that stops polling leaves it waiting.
+
 ## 0.5.2 (2026-12-24)
 
 Release notes: [release/v0.5.2-notes.md](release/v0.5.2-notes.md).

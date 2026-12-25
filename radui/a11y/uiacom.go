@@ -274,9 +274,11 @@ type elemKey struct {
 }
 
 // providerOpts is what get_ProviderOptions answers, frozen into each
-// object at creation. ServerSideProvider only (section 4.1); the
-// UseComThreading fallback of section 9.2 would change it here.
-var providerOpts int32 = providerOptionsServerSide
+// object at creation: ServerSideProvider and UseComThreading, which asks
+// UIA to call a window's providers on its UI thread (section 9.2).
+// Without UseComThreading, Narrator often read nothing back after a text
+// field changed, and said no finished word and no deleted letter (#317).
+var providerOpts int32 = providerOptionsServerSide | providerOptionsUseComThreading
 
 var (
 	liveMu     sync.Mutex // leaf: guards live and freeBlocks, calls nothing

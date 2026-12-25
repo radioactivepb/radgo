@@ -104,3 +104,4 @@ What breaks:
 
 - **text/vt/keys** (Experimental, #546): a key is a `keys.Code` in place of a `uint32`, in `Encode`, `KittyKey`, `IsModifier`, `USRune`, `USText`, `KeyForRune`, `KeyForRuneShifted` and `Input.Key`. `KeyEsc` is `KeyEscape`, and `KeyLeftMeta` and `KeyRightMeta` are `KeyLeftSuper` and `KeyRightSuper`. `EncodeKeypad` takes a `Code`, not a keysym. `EncodeRune(r, ctrl, alt)` is `EncodeRune(r, Mods{Ctrl: ctrl, Alt: alt})`. `USText(key, shift)` is `USText(key, Mods{Shift: shift})`, and Caps Lock counts there. `KittyCodeForSym` is gone: use `KittyKey(code, Mods{}).Code`. `radui/widget/terminal/keymap` turns a `window.KeyEvent` into a `Code` and `Mods`.
 - **cad/drawing** (Experimental): `Text` has two new fields, `Backwards` and `UpsideDown`. A `Text` made without field names stops compiling.
+- **encoding/uuid** (Stable from 0.7): `uuid.Nil` and `uuid.Max` are functions, as in the standard library's `uuid` of Go 1.27. Write `uuid.Nil()` and `uuid.Max()`.

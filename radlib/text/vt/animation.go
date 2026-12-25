@@ -307,7 +307,8 @@ func (s *Screen) deleteFrames(img *Image) {
 
 // Animate shows the frames that are due by now. It reports when the next
 // one is due for an animation that is visible (the zero time if none is),
-// and whether any frame changed.
+// and whether any frame changed. Visible is what the screen shows when it
+// is not scrolled back, also through Unicode placeholders.
 func (s *Screen) Animate(now time.Time) (next time.Time, changed bool) {
 	seen := map[*Image]bool{} // the value says whether it changed
 	visit := func(img *Image, onScreen bool) {
@@ -322,7 +323,9 @@ func (s *Screen) Animate(now time.Time) (next time.Time, changed bool) {
 			a.due = now.Add(a.gapOf(a.cur))
 		}
 		stepped := false
-		for steps := 0; !now.Before(a.due) && steps < len(a.frames); steps++ {
+		// Less than once round: a front end that looks at it less often
+		// than that takes would find it at the same frame every time.
+		for steps := max(a.shown()-1, 1); !now.Before(a.due) && steps > 0; steps-- {
 			if !a.step() {
 				break
 			}
@@ -345,13 +348,27 @@ func (s *Screen) Animate(now time.Time) (next time.Time, changed bool) {
 		row := int(p.line - s.hist.total)
 		visit(p.Image, p.alt == s.modes.AltScreen && row+p.Rows > 0 && row < s.rows)
 	}
-	for _, p := range s.gfx.virtual {
-		visit(p.Image, true) // placeholders: shown wherever their cells are
+	if slices.ContainsFunc(s.gfx.virtual, func(p *Placement) bool { return p.Image.Animated() }) {
+		for _, line := range s.buf.lines {
+			for _, v := range s.Placeholders(line) {
+				visit(v.P.Image, true)
+			}
+		}
 	}
 	if changed {
 		s.markPlaced(func(p *Placement) bool { return seen[p.Image] })
 	}
 	return next, changed
+}
+
+// shown is how many frames are not skipped.
+func (a *animation) shown() (n int) {
+	for i := range a.frames {
+		if a.frames[i].gap >= 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // step moves to the next frame that isn't skipped. It reports false when

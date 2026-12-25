@@ -690,9 +690,13 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		if s.lastRune != 0 {
 			s.repeat(min(p.get(0, 1), 65535))
 		}
-	case 'c': // DA: VT220 with ANSI colour and sixel graphics
+	case 'c': // DA: VT220 with ANSI colour and, if there are pictures, sixel graphics
 		if p.get(0, 0) != 0 {
 			s.unknown()
+			return
+		}
+		if s.noPictures {
+			s.send("\x1b[?62;21;22c")
 			return
 		}
 		s.send("\x1b[?62;4;21;22c")
@@ -994,6 +998,7 @@ func (s *Screen) switchScreen(alt, saveCursor, clear bool) {
 			s.alt.lines[y] = reuseLine(s.alt.lines[y], s.cols, Style{})
 		}
 		s.deletePlacements(func(p *Placement) bool { return p.alt })
+		s.freeUnplaced(true)
 	}
 	if alt != s.modes.AltScreen {
 		// Rows of the alternate screen have no line numbers of their own
@@ -1116,6 +1121,9 @@ func (s *Screen) eraseDisplay(mode int) {
 		s.hist.clear()
 		base := s.hist.total
 		s.deletePlacements(func(p *Placement) bool { return !p.alt && p.line < base })
+		if !s.rep.in {
+			s.freeUnplaced(false)
+		}
 		s.markAllDirty()
 	default:
 		s.unknown()
@@ -1368,7 +1376,7 @@ func clamp(v, lo, hi int) int {
 // smGraphics answers XTSMGRAPHICS queries about sixel limits.
 func (s *Screen) smGraphics(p *params) {
 	item, action := p.get(0, 0), p.get(1, 0)
-	if action != 1 && action != 4 { // read, read maximum
+	if s.noPictures || action != 1 && action != 4 { // read, read maximum
 		s.send("\x1b[?" + strconv.Itoa(item) + ";3;0S")
 		return
 	}

@@ -130,10 +130,16 @@ func (o *Output) Attached() {
 // ThemeChanged follows the theme's colours and fonts.
 func (o *Output) ThemeChanged() { o.c.metrics() }
 
-// Clear empties the screen and the history. Output still queued from
-// writers is shown after it.
+// Clear empties the screen and the history. It gives up a large picture
+// that is being decoded, and does not wait for it. Of a lot of output at
+// once, which is shown over several frames, it first lets through what the
+// screen has taken; what is still queued from writers is shown after it.
 func (o *Output) Clear() {
 	o.c.clearSel()
+	if o.c.scr.Waiting() {
+		o.c.scr.CancelWait()
+		o.c.feed()
+	}
 	o.Write([]byte("\x1b[0m\x1b[H\x1b[2J\x1b[3J"))
 	o.c.setFollow(true)
 }

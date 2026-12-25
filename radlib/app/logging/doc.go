@@ -67,7 +67,10 @@
 //
 // # Status
 //
-// Experimental: new in v0.3. The File is tested on Linux, including
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// The File is tested on Linux, including
 // rotation by another File on the same path and concurrent writers in
 // one process; the macOS and Windows tests run only on the GitHub CI. On
 // Windows the log is opened with delete sharing, so a File can rotate it

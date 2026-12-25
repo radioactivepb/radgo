@@ -7,7 +7,7 @@ package wayland
 
 // SyncobjManager is wp_linux_drm_syncobj_manager_v1.
 //
-// Experimental: new in 0.5.
+// Experimental: made for package gfx/gpu, and may change with it.
 type SyncobjManager struct{ Proxy }
 
 // Dispatch decodes event op for the SyncobjManager (Object). It has no
@@ -35,7 +35,7 @@ func (m *SyncobjManager) ImportTimeline(fd int) (*SyncobjTimeline, error) {
 
 // SyncobjTimeline is wp_linux_drm_syncobj_timeline_v1.
 //
-// Experimental: new in 0.5.
+// Experimental: made for package gfx/gpu, and may change with it.
 type SyncobjTimeline struct{ Proxy }
 
 // Dispatch decodes event op for the SyncobjTimeline (Object). It has no
@@ -47,7 +47,7 @@ func (t *SyncobjTimeline) Destroy() error { return t.destroy(0) }
 
 // SyncobjSurface is wp_linux_drm_syncobj_surface_v1.
 //
-// Experimental: new in 0.5.
+// Experimental: made for package gfx/gpu, and may change with it.
 type SyncobjSurface struct{ Proxy }
 
 // Dispatch decodes event op for the SyncobjSurface (Object). It has no

@@ -3,13 +3,9 @@ package window
 // Subpixel is the order of the color stripes in the pixels of the
 // screens a window is on, as far as subpixel antialiasing can use it
 // (Window.Subpixel).
-//
-// Experimental: new in 0.4.
 type Subpixel uint8
 
 // The answers of Window.Subpixel.
-//
-// Experimental: new in 0.4.
 const (
 	// SubpixelUnknown means the platform does not say, so the desktop's
 	// text settings are the only guide. It is the zero value.
@@ -45,8 +41,6 @@ const (
 // where ClearType is off or the screen stands on its side. On macOS it is
 // always SubpixelNone. It is SubpixelUnknown for a closed window and where
 // there is no backend.
-//
-// Experimental: new in 0.4.
 func (w *Window) Subpixel() Subpixel {
 	if w.closed || w.be == nil {
 		return SubpixelUnknown

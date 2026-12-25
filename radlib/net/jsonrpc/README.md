@@ -422,6 +422,7 @@ Handle runs on a goroutine of its own and may call the peer through req.Conn(). 
 
 ```go
 type Handler interface {
+    // Handle answers req, a request or a notification.
     Handle(ctx context.Context, req *Request) (result any, err error)
 }
 ```

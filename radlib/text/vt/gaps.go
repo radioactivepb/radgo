@@ -20,6 +20,7 @@ func (s *Screen) selectiveEraseLine(mode int) {
 		to = s.cur.x + 1
 	case 2:
 	default:
+		s.unknown()
 		return
 	}
 	s.eraseUnprotected(s.cur.y, from, to)
@@ -45,6 +46,7 @@ func (s *Screen) selectiveEraseDisplay(mode int) {
 			s.eraseUnprotected(y, 0, s.cols)
 		}
 	default:
+		s.unknown()
 		return
 	}
 	s.cur.wrapNext = false
@@ -115,14 +117,19 @@ func cmpOr(a, b string) string {
 // set is ignored.
 func (s *Screen) oscSpecialColor(args []byte) {
 	fields := bytes.Split(args, []byte{';'})
+	asks := false
 	for i := 0; i+1 < len(fields); i += 2 {
 		n, err := strconv.Atoi(string(fields[i]))
 		if err != nil || n < 0 || n > 4 || string(fields[i+1]) != "?" {
 			continue
 		}
+		asks = true
 		if c, ok := s.dynamicColor(10); ok {
 			s.send("\x1b]5;" + strconv.Itoa(n) + ";" + colorSpec(c) + s.oscTerminator())
 		}
+	}
+	if !asks {
+		s.unknown()
 	}
 }
 
@@ -131,6 +138,7 @@ func (s *Screen) oscSpecialColor(args []byte) {
 // with the text colours as xterm's defaults are, and not set.
 func (s *Screen) oscPointerColor(code int, args []byte) {
 	if string(args) != "?" {
+		s.unknown()
 		return
 	}
 	if c, ok := s.dynamicColor(code - 3); ok { // 13 -> 10, 14 -> 11
@@ -146,13 +154,14 @@ func (s *Screen) oscPointerColor(code int, args []byte) {
 // answered with an empty value.
 func (s *Screen) osc21(args []byte) {
 	var answers []string
-	changed := false
+	changed, known := false, false
 	for _, f := range strings.Split(string(args), ";") {
 		key, val, ok := strings.Cut(f, "=")
 		if !ok || key == "" {
 			continue
 		}
 		code, palette := osc21Code(key)
+		known = known || palette || code != 0 || val == "?" // which is answered
 		switch {
 		case val == "?":
 			c, ok := uint32(0), false
@@ -191,6 +200,9 @@ func (s *Screen) osc21(args []byte) {
 			}
 			changed = true
 		}
+	}
+	if !known {
+		s.unknown()
 	}
 	if len(answers) > 0 {
 		s.send("\x1b]21;", strings.Join(answers, ";"), s.oscTerminator())

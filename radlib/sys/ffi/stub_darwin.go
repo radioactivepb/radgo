@@ -37,12 +37,16 @@ import (
 // registers as the stub received them. For an Objective-C method Ints[0]
 // is self and Ints[1] the selector. On amd64 only the first six integer
 // registers exist; for a Stret method they start with the result pointer.
+//
+// Experimental: the stub serves radui's macOS backend and may change with it.
 type StubCall struct {
 	Ints   [8]uintptr
 	Floats [8]float64
 }
 
 // StubReply is what the stub returns for one selector.
+//
+// Experimental: the stub serves radui's macOS backend and may change with it.
 type StubReply struct {
 	// R0 and R1 are the integer results (x0/x1, rax/rdx): an object, a
 	// BOOL, an NSUInteger, or the two words of an NSRange.
@@ -119,6 +123,8 @@ func stub()
 
 // Stub returns the address of the stub, to pass as an IMP to
 // class_addMethod or class_replaceMethod.
+//
+// Experimental: the stub serves radui's macOS backend and may change with it.
 func Stub() (uintptr, error) {
 	stubMu.Lock()
 	defer stubMu.Unlock()
@@ -150,6 +156,8 @@ func Stub() (uintptr, error) {
 
 // SetStubReply sets what the stub returns when called with selector sel
 // (a SEL from sel_registerName), replacing any earlier reply for it.
+//
+// Experimental: the stub serves radui's macOS backend and may change with it.
 func SetStubReply(sel uintptr, r StubReply) error {
 	if sel == 0 {
 		return errors.New("ffi: nil selector")
@@ -189,6 +197,8 @@ func SetStubReply(sel uintptr, r StubReply) error {
 // in -[NSApplication nextEventMatchingMask:...]. The function runs on
 // whatever thread called the stub, while the caller waits, so it must be
 // quick and safe there. A zero fn turns notification off.
+//
+// Experimental: the stub serves radui's macOS backend and may change with it.
 func SetStubNotify(fn, a0, a1, a2, a3 uintptr) {
 	stubMu.Lock()
 	defer stubMu.Unlock()
@@ -206,7 +216,7 @@ func SetStubNotify(fn, a0, a1, a2, a3 uintptr) {
 // sel or fn takes the trigger away. sel needs a reply with Record set. Set
 // it on the thread whose C calls produce the callbacks.
 //
-// Experimental: this function may change in a later release.
+// Experimental: the stub serves radui's macOS backend and may change with it.
 func SetStubTrigger(sel, fn, a0, a1, a2, a3 uintptr) {
 	stubMu.Lock()
 	defer stubMu.Unlock()
@@ -222,6 +232,8 @@ func SetStubTrigger(sel, fn, a0, a1, a2, a3 uintptr) {
 // oldest first, and how many were lost because more than 1024 arrived in
 // between. Call it from one thread, such as the one whose C calls produce
 // the callbacks, between those calls. The callbacks may come on others.
+//
+// Experimental: the stub serves radui's macOS backend and may change with it.
 func StubCalls() (calls []StubCall, lost int) {
 	atomic.StoreUintptr(&stubNotified, 0)
 	buf := atomic.LoadUintptr(&stubCount) >> 32 // only changed here

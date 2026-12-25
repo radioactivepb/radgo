@@ -71,6 +71,7 @@ func (s *Screen) osc9(p []byte) {
 		i++
 	}
 	if i > 0 && (i == len(p) || p[i] == ';') {
+		s.unknown()
 		return
 	}
 	s.notify(Notification{Body: string(p)})
@@ -80,6 +81,7 @@ func (s *Screen) osc9(p []byte) {
 func (s *Screen) osc777(p []byte) {
 	parts := strings.SplitN(string(p), ";", 3)
 	if len(parts) < 2 || parts[0] != "notify" {
+		s.unknown()
 		return
 	}
 	n := Notification{Title: parts[1]}
@@ -130,6 +132,7 @@ func (s *Screen) osc99(data []byte) {
 			b, err = base64.RawStdEncoding.DecodeString(payload)
 		}
 		if err != nil {
+			s.unknown()
 			return
 		}
 		payload = string(b)

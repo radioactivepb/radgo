@@ -34,7 +34,7 @@ func TestEncode(t *testing.T) {
 		{"shift alone", KeyLeftShift, Mods{}, Modes{}, ""},
 	}
 	for _, tc := range tests {
-		if got := string(Encode(tc.key, tc.m, tc.o)); got != tc.want {
+		if got := string(legacy(tc.key, tc.m, tc.o)); got != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
 		}
 	}
@@ -53,7 +53,7 @@ func TestEncodeRune(t *testing.T) {
 		{'й', true, false, ""},
 	}
 	for _, c := range cases {
-		if got := string(EncodeRune(c.r, Mods{Ctrl: c.ctrl, Alt: c.alt})); got != c.want {
+		if got := string(encodeRune(c.r, Mods{Ctrl: c.ctrl, Alt: c.alt})); got != c.want {
 			t.Errorf("%q ctrl=%v alt=%v: got %q want %q", c.r, c.ctrl, c.alt, got, c.want)
 		}
 	}

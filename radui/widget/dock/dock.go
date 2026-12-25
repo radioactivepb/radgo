@@ -623,6 +623,15 @@ func (d *Dock) rebuildTree(away bool) {
 		}
 	}
 	d.park()
+	if d.link != nil {
+		// A panel another Dock has taken, and rebuilt with first, may
+		// have left this one's tree only now.
+		for _, o := range d.link.docks {
+			if o != d {
+				o.park()
+			}
+		}
+	}
 }
 
 // unmoved returns the widgets a rebuild can move without disturbing

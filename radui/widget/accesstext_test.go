@@ -227,3 +227,29 @@ func TestAccessRichTextIsCleaned(t *testing.T) {
 		t.Errorf("SetText past the max length: %q", got)
 	}
 }
+
+// A whole value that joins a paragraph with a picture to a code block,
+// which holds none, or one with a line break to a heading of one line, is
+// changed to fit as typing is, the model with it.
+func TestAccessRichSetTextJoins(t *testing.T) {
+	for _, c := range []struct{ md, cut, want string }{
+		{"```\ncc\n```\n\ntext ![alt](a.png) and [link](http://x)\n", "\ntext", "cc alt and link"},
+		{"### head\n\none\\\ntwo **bold**\n", "\none", "head two bold"},
+	} {
+		e := NewRichEditor(nil)
+		e.SetMarkdown(c.md)
+		r, _ := newTestRoot(t, 300, 200, e)
+		old, md := e.Text(), e.Markdown()
+		accAsk(t, r, a11y.Request{Kind: a11y.SetText, Str: strings.Replace(old, c.cut, "", 1)})
+		if err := r.Frame(); err != nil { // lays the runs out over the text
+			t.Fatal(err)
+		}
+		if got := e.Text(); got != c.want {
+			t.Errorf("%q: got %q, want %q", c.md, got, c.want)
+		}
+		e.Undo()
+		if e.Text() != old || e.Markdown() != md {
+			t.Errorf("%q: Undo gave %q", c.md, e.Markdown())
+		}
+	}
+}

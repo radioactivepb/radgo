@@ -3,6 +3,7 @@ package widget
 import (
 	"slices"
 
+	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget/internal/treehook"
 )
 
@@ -91,6 +92,7 @@ func tellParked(w Widget) {
 // moveWithin is treehook.Move. The widgets leave their parents at once
 // (not the tree), so that a container that goes does not take them along.
 func moveWithin(ws []Widget, fn func()) {
+	followMoved(ws)
 	for _, w := range ws {
 		b := w.WidgetBase()
 		b.moving = true
@@ -123,6 +125,42 @@ func moveWithin(ws []Widget, fn func()) {
 		}
 	}()
 	fn()
+}
+
+// followMoved has the layers opened from inside ws, such as a Dropdown's
+// list or a menu, keep their place beside their owners, wherever those are
+// moved: they stay open, as their owners do not leave the tree. A layer of
+// a widget that is dropped closes with it.
+func followMoved(ws []Widget) {
+	var done []*Root
+	for _, w := range ws {
+		r := w.WidgetBase().root
+		if r == nil || slices.Contains(done, r) {
+			continue
+		}
+		done = append(done, r)
+		tops := slices.Clone(ws)
+		for _, l := range r.layers {
+			if l.Owner == nil || l.follow != nil || l.Center || l.Place != nil {
+				continue
+			}
+			in := l.Owner
+			for in != nil && !slices.Contains(tops, in) {
+				in = in.WidgetBase().parent
+			}
+			if in == nil {
+				continue
+			}
+			tops = append(tops, l.Widget) // for a submenu's layer
+			ob, a := l.Owner.WidgetBase(), l.Anchor
+			at := ob.WindowRect()
+			a.X, a.Y = a.X-at.X, a.Y-at.Y
+			l.follow = func() gfx.Rect {
+				at := ob.WindowRect()
+				return gfx.Rect{X: at.X + a.X, Y: at.Y + a.Y, W: a.W, H: a.H}
+			}
+		}
+	}
 }
 
 // dropMoved detaches w, which left r's tree after all.

@@ -77,3 +77,13 @@ func TestTitleBarDoubleClick(t *testing.T) {
 		}
 	}
 }
+
+// The room for the system's buttons reaches from the edge they are at.
+func TestSystemButtonsRect(t *testing.T) {
+	if got, want := systemButtonsRect(7, 61, 600, 28), (gfx.Rect{W: 69, H: 28}); got != want {
+		t.Errorf("buttons at the left: %v, want %v", got, want)
+	}
+	if got, want := systemButtonsRect(539, 593, 600, 28), (gfx.Rect{X: 531, W: 69, H: 28}); got != want {
+		t.Errorf("buttons at the right: %v, want %v", got, want)
+	}
+}

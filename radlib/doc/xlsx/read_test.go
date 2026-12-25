@@ -120,6 +120,9 @@ func TestShiftFormula(t *testing.T) {
 		{`"A1"&A1`, `"A1"&B3`},
 		{"'My Sheet'!A1+Sheet2!B1", "'My Sheet'!B3+Sheet2!C3"},
 		{"ATAN2(A1,1)", "ATAN2(B3,1)"},
+		{`"say ""A1"" to "&A1&"A1`, `"say ""A1"" to "&B3&"A1`},
+		{"XFD1048576+$XFD$1048576", "#REF!+$XFD$1048576"},
+		{"x_A1+A1B+ABCD1+A0+É1+A1.B1", "x_A1+A1B+ABCD1+A0+É1+A1.B1"},
 	} {
 		if got := shiftFormula(c.in, 1, 2); got != c.want {
 			t.Errorf("shiftFormula(%q) = %q, want %q", c.in, got, c.want)

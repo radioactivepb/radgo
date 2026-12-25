@@ -198,6 +198,9 @@ func (s *Sheet) Threads() ([]Thread, error) {
 	for _, rel := range rels {
 		if !rel.External && rel.HasType("/threadedComment") && pkg.Has(rel.Target) && !seen[partKey(rel.Target)] {
 			seen[partKey(rel.Target)] = true
+			if err := s.sharedPart(rel.Target); err != nil {
+				return nil, err
+			}
 			parts = append(parts, rel.Target)
 		}
 	}
@@ -205,10 +208,8 @@ func (s *Sheet) Threads() ([]Thread, error) {
 		return nil, nil
 	}
 	rd := &threadReader{byID: map[string]int{}, budget: s.wb.maxPart}
-	if s.wb.personsPart != "" && pkg.Has(s.wb.personsPart) {
-		if rd.names, err = readPersons(pkg, s.wb.personsPart); err != nil {
-			return nil, err
-		}
+	if rd.names, err = s.wb.persons(); err != nil {
+		return nil, err
 	}
 	for _, part := range parts {
 		if err := rd.read(pkg, part); err != nil {
@@ -220,7 +221,7 @@ func (s *Sheet) Threads() ([]Thread, error) {
 
 // readPersons returns the names of the persons part by ID.
 func readPersons(pkg *opc.Reader, part string) (map[string]string, error) {
-	rc, err := pkg.Open(part)
+	rc, err := pkg.OpenXML(part)
 	if err != nil {
 		return nil, partErr("part", err)
 	}
@@ -263,7 +264,7 @@ type threadReader struct {
 }
 
 func (rd *threadReader) read(pkg *opc.Reader, part string) error {
-	rc, err := pkg.Open(part)
+	rc, err := pkg.OpenXML(part)
 	if err != nil {
 		return partErr("part", err)
 	}

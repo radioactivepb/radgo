@@ -92,6 +92,9 @@ func (s *Sheet) Images() ([]Image, error) {
 			continue
 		}
 		seen[partKey(rel.Target)] = true
+		if err := s.sharedPart(rel.Target); err != nil {
+			return out, err
+		}
 		var err error
 		if out, err = s.readDrawing(rel.Target, rd, out); err != nil {
 			return out, err
@@ -163,7 +166,7 @@ func (s *Sheet) readDrawing(part string, rd *drawingReader, out []Image) ([]Imag
 			targets[r.ID] = r.Target
 		}
 	}
-	rc, err := pkg.Open(part)
+	rc, err := pkg.OpenXML(part)
 	if err != nil {
 		return out, partErr("part", err)
 	}

@@ -10,6 +10,7 @@ import (
 	_ "image/jpeg" // registered for Make
 	_ "image/png"  // registered for Make
 	"io"
+	"math"
 
 	"git.radon.win/radon/radgo/radlib/image/exif"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
@@ -63,7 +64,8 @@ func Make(ctx context.Context, r io.Reader, size Size, o *MakeOptions) (image.Im
 	if opt.MaxPixels <= 0 {
 		opt.MaxPixels = DefaultMaxPixels
 	}
-	data, err := io.ReadAll(io.LimitReader(r, opt.MaxFileBytes+1))
+	// One byte over the limit tells a file that is over it.
+	data, err := io.ReadAll(io.LimitReader(r, min(opt.MaxFileBytes, math.MaxInt64-1)+1))
 	if err != nil {
 		return nil, err
 	}

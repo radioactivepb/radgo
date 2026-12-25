@@ -41,7 +41,9 @@
 //
 // On macOS and Windows there is no shared cache, so the same layout is
 // kept in a folder of the program's own: <cache>/<App>/thumbnails, where
-// <cache> is ~/Library/Caches or %LocalAppData% (sys/dirs).
+// <cache> is ~/Library/Caches or %LocalAppData% (sys/dirs). App usually
+// holds the program's version, so set Options.Dir there to keep one cache
+// across versions.
 //
 // # URIs
 //
@@ -184,7 +186,9 @@ type Options struct {
 	// the thumbnails it saves, and its folder on macOS and Windows. It
 	// must be a single path element. Empty means none: SaveFailure then
 	// returns ErrNoApp, Failed reports false, and on macOS and Windows
-	// New returns ErrNoApp unless Dir is set.
+	// New returns ErrNoApp unless Dir is set. As App names the folder
+	// there, a new version in it starts an empty cache: set Dir on macOS
+	// and Windows to keep one cache across versions.
 	App string
 
 	// Make bounds what Thumbnail decodes; see MakeOptions.

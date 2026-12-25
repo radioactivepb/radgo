@@ -39,7 +39,7 @@ Fixes only: no name of the API is new, changed or gone.
 - image/gfx (Experimental): drawing on a `Surface`, `Set` and `CopyFrom` end the promise of `Freeze` by themselves; only writes to `Pix` stay with the caller.
 - image/svg: checked against the public suites; masks, clips, filters, gradients, text spaces, markers and nested images are drawn as in Chrome.
 - image/gfx: round joins no longer show past the end of a line, and curves are drawn as thin as they should be, so icons, chart lines and curly underlines are slightly lighter (#611). Dashes join where a closed path starts (#608).
-- sys/fswatch (Windows, #612): a directory renamed while it was being listed no longer has entries that left it reported removed from its old name.
+- sys/fswatch (#612): a file or directory renamed while the watcher was looking at it is no longer, now and then, reported as removed, it or what was in it.
 - net/download (behaviour): a download cut short is continued from a URL with another query only when the server gives a strong ETag. With only a date it starts over; before, two files of one path could be joined without an error.
 - storage/lru: a panic in `Options.Cost` or `Options.Now`, or a key that cannot be hashed, no longer leaves the cache locked for ever.
 - sys/tray: on Linux `SetImage` shows the picture also when the item has an `Icon`; panels went on showing the icon.
@@ -62,6 +62,7 @@ Fixes only: no name of the API is new, changed or gone.
 
 #### Fixed
 
+- window (macOS): `SystemButtons` is empty in full screen, so `TitleBar` no longer leaves room for buttons that are not there.
 - widget (touch screens): lists, tables, trees, tabs, sliders and the like no longer act as the finger lands, but when it lifts or drags, so a swipe that scrolls selects and changes nothing.
 - window (macOS, #600): Command-grave and Command-Shift-grave go to the app's next and previous window.
 - widget: a closed fold in a `CodeEditor` shows the errors, warnings and notes of the lines it hides: on its first line's gutter, in the colour of its "…" and in their tooltips (#501).

@@ -14,6 +14,68 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## 0.7.1 (2026-12-25)
+
+Release notes: [release/v0.7.1-notes.md](release/v0.7.1-notes.md).
+
+Fixes only: no name of the API is new, changed or gone.
+
+### RadLib
+
+#### Fixed
+
+- sys/trash (behaviour): in a Flatpak or Snap, `Move` with a ctx that ended returns an error that matches ctx's and no longer `ErrNoTrash`.
+- sys/sandbox (Experimental): `Any` is false for a classic snap, which isn't confined.
+- text/vt: `DCS $ q` answers for DECSCA and DECSCL; a kitty image command with both `i=` and `I=` is refused with `EINVAL`, and one that is placed relative to another (`P=`) with `ENOTSUP`, instead of being shown in a wrong place.
+- text/vt: pictures with the same z are drawn in the order in which their images were first sent, as in kitty, not in the order they were placed.
+- text/vt (#605): `CSI 2 J`, `CSI 3 J` and entering the alternate screen let go of images that nothing shows any more, as in kitty, also of those with an id. A program that wants to place such an image again has to send it again.
+- sys/assoc: default programs agree with GIO: choices under a type's alias and programs in subfolders count, hidden or uninstalled programs are skipped, the user's programs come first and gnome-mimeapps.list adds no associations.
+- sys/mimeinfo: file types agree with GIO for text with control bytes, dangling links, several name patterns and Office macro files.
+- sys/sysinfo (Linux): cores and threads are counted rightly on POWER, ARM and s390x.
+- sys/volume: btrfs and encrypted volumes on removable drives are `Removable`, `Mount`, `Unmount` and `Eject` follow links to devices, and on macOS `Containing` returns the volume a file is really on (#598).
+- sys/power: `OnBattery` is right with USB-C and weak chargers, and `InhibitSleep` stops GNOME from sleeping when idle.
+- image/gfx (Experimental): drawing on a `Surface`, `Set` and `CopyFrom` end the promise of `Freeze` by themselves; only writes to `Pix` stay with the caller.
+- image/svg: checked against the public suites; masks, clips, filters, gradients, text spaces, markers and nested images are drawn as in Chrome.
+- image/gfx: round joins no longer show past the end of a line, and curves are drawn as thin as they should be, so icons, chart lines and curly underlines are slightly lighter (#611). Dashes join where a closed path starts (#608).
+- sys/fswatch (Windows, #612): a directory renamed while it was being listed no longer has entries that left it reported removed from its old name.
+- net/download (behaviour): a download cut short is continued from a URL with another query only when the server gives a strong ETag. With only a date it starts over; before, two files of one path could be joined without an error.
+- storage/lru: a panic in `Options.Cost` or `Options.Now`, or a key that cannot be hashed, no longer leaves the cache locked for ever.
+- sys/tray: on Linux `SetImage` shows the picture also when the item has an `Icon`; panels went on showing the icon.
+- web/pagemeta (behaviour): a user name and password in the page's URL are no longer in the `Page`'s URL and links, nor the password in `StatusError.URL`. A manifest on the same origin is still fetched with them.
+- app/crash: on Windows a home folder path with doubled backslashes, as in a quoted log line, is replaced by `~` in a Report too.
+- image/svg (#607): line widths, dashes and dash offsets without a unit in style sheets and style attributes work, as Illustrator, matplotlib and others write them.
+- image/svg (#609): a path with a comma between the sets of numbers of a command is no longer cut off there; about half of the OpenMoji drawings lost parts of their outlines.
+- doc/xlsx, doc/docx, doc/odf: a negative `MaxPartSize` lifts the fixed totals too.
+- sys/pty (#606): `SetReadDeadline` after `Close` gives an error that matches `os.ErrClosed`.
+- text/vt/keys (#594): Ctrl with a keypad key that types sends what it types, as in xterm. Ctrl and the 4 sent ^\, which ends the running program.
+- text/vt: an animation could stand still when `Animate` was called less often than all of its frames take.
+- sys/hotkey (macOS, #596): global shortcuts arrive on `Events` by themselves in a program with radui windows, which never got them before, and registering keys that the program holds already gives `ErrInUse`.
+- app/update: on Linux and macOS, `Restart` no longer leaves the graphics card's ended helper as a zombie process of the new program.
+- sys/idle: `Watch` reports idle under Plasma and other Wayland desktops, where `Time` now gives `ErrUnsupported` instead of 0; KDE on X11 reports the right time and no false unlock.
+- sys/netmon: a pulled cable reports offline without NetworkManager, Local and Limited mean what NetworkManager means, and `Connectivity.String` no longer panics for a value out of range.
+- sys/portal, sys/screenshot: missing appearance settings are not errors, requests no longer hang when the portal restarts, and closing GNOME's picker gives `ErrCancelled`.
+- sys/recent: KDE programs and this package no longer lose each other's entries.
+
+### RadUI
+
+#### Fixed
+
+- widget (touch screens): lists, tables, trees, tabs, sliders and the like no longer act as the finger lands, but when it lifts or drags, so a swipe that scrolls selects and changes nothing.
+- window (macOS, #600): Command-grave and Command-Shift-grave go to the app's next and previous window.
+- widget: a closed fold in a `CodeEditor` shows the errors, warnings and notes of the lines it hides: on its first line's gutter, in the colour of its "…" and in their tooltips (#501).
+- widget (right to left): `SettingsView`'s sidebar no longer draws Hebrew or Arabic page titles at the far edge, and on macOS a `TitleBar` no longer puts its end items under the close, minimize and zoom buttons.
+- widget (right to left): tooltips, table badges, drag labels, suggestion details, chart legends and gauges, wrapped Labels and popovers are as wide as their Hebrew or Arabic text.
+- widget (touch screens): long menus, drop-down lists, suggestions, `DiffView`, a full `TabBar` and the terminal scroll with the finger, and a swipe up or down over a sideways strip scrolls the page around it. Sliders, seek bars, dividers, column edges and text selection can be dragged inside a view that scrolls, also after the finger has rested on them. Double taps register, holding a spin arrow repeats, tapping a gliding list only stops it, a tap that jitters is not taken for a drag, and tabs can be dragged out of a tab bar that scrolls.
+- widget (touch screens): swiping or tapping outside an open menu closes it, a tap near the bottom of a menu title no longer picks the first item, and a tap right after a flick to a list's end is no longer lost.
+- widget: a widget that opens a menu on a press gets a `PointerCancel` when the release picks from the menu.
+- widget (#595): a change that is scrolled out of view no longer repaints the whole window, and an animation that shows nothing no longer keeps the processor busy.
+- window (Wayland): menus and lists opened by touch grab with the touch's serial, so the compositor no longer has cause to close them at once.
+- a11y (macOS, #550): `Options.OnActive` is called when VoiceOver or Switch Control starts or stops while the app waits for events; before, a window stayed empty for it until another event came.
+- widget/lspedit: a language server may not change `.jj`, or a git repository under another name, either.
+- widget/terminal: animations and many pictures upon each other could keep the window busy.
+- gfx/gpu (Windows, macOS): the app takes at most 1 MiB per message from its graphics helper instead of 256 MiB.
+- widget/print (Linux): a chosen page range prints only those pages, and KDE prints are no longer reported as cancelled; a job the print system refuses is an error.
+
 ## 0.7.0 (2026-12-25)
 
 Release notes: [release/v0.7.0-notes.md](release/v0.7.0-notes.md).
@@ -173,7 +235,7 @@ Small files made to cost a program minutes or gigabytes no longer do; no file wa
 - window (Wayland, #590): a window that leaves fullscreen and has its title bar turned off or on at once gets its earlier size back instead of keeping the screen's.
 - window (X11, #591): a window that is uncovered while it draws is no longer sent twice, and leaves nothing in memory.
 - gfx/gpu (Windows, macOS): fixed a data race when a window opens while the graphics helper is asked whether it is still needed.
-- a11y, widget/terminal (Windows and macOS, #544, #545): screen readers say what the program in a terminal prints, and VoiceOver reads the letter at its cursor. An app that announced output itself should stop. `Text.Typed` and `TypedKeys` (Experimental) let a terminal tell how much was typed, so that a name completed with Tab is read.
+- a11y, widget/terminal (macOS, #544, #545): VoiceOver says what the program in a terminal prints, and reads the letter at its cursor. On Windows the app tells Narrator too, which says it only at times; #544 stays open. An app that announced output itself should stop. `Text.Typed` and `TypedKeys` (Experimental) let a terminal tell how much was typed, so that a name completed with Tab is read.
 - a11y (#436, Experimental): `TextRun.Image` says where a picture is in a text; RichEditor tells screen readers where its pictures with alternative text are.
 - a11y (Linux, #436): selecting across a picture in a text no longer crashes Orca.
 - a11y (Linux, #468): Orca reads a link once in flat review and says it as a link. widget: a DocView task's check box is named after its task.

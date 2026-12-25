@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"slices"
 )
 
 // DefaultMaxPixels is the largest image Trace accepts by default: 2²⁷
@@ -211,27 +212,17 @@ func Trace(ink *image.Gray, opt *Options) (*Result, error) {
 		o.MinLength = 2 * sw
 	}
 	ink0 := append([]uint8(nil), bm...)
-	smooth(bm, W, H, sw < thinStroke)
-	dt := distance(bm, W, H)
-	dots := findDots(bm, dt, W, H, sw)
-	rings := findRings(bm, W, H, sw)
-	thin(bm, W, H)
-	t := &tracer{bm: bm, w: W, h: H, sw: sw, o: o}
-	chains := t.chains()
-	// Matching chains to rings and cleanup are pairwise: refuse noise
-	// before they start.
-	if n := len(chains) + len(rings) + len(dots); n > o.MaxShapes {
-		return nil, fmt.Errorf("%w: %d shapes (limit %d)", ErrTooLarge, n, o.MaxShapes)
+	hairs := smooth(bm, W, H, sw, o.MaxShapes/hairShare)
+	shapes, dots, err := shapesIn(bm, W, H, sw, o)
+	if err != nil && hairs {
+		// The strokes 1 px wide that smooth keeps cut others in pieces:
+		// not at the price of the whole drawing.
+		copy(bm, ink0)
+		smooth(bm, W, H, sw, 0)
+		shapes, dots, err = shapesIn(bm, W, H, sw, o)
 	}
-	shapes := rings
-	for _, c := range chains {
-		if onRing(c, rings, sw/2+o.Tolerance) {
-			continue
-		}
-		shapes = append(shapes, t.fit(c)...)
-	}
-	if n := len(shapes) + len(dots); n > o.MaxShapes {
-		return nil, fmt.Errorf("%w: %d shapes (limit %d)", ErrTooLarge, n, o.MaxShapes)
+	if err != nil {
+		return nil, err
 	}
 	shapes = cleanup(shapes, dots, sw, o)
 	for i := range shapes {
@@ -255,6 +246,32 @@ func Trace(ink *image.Gray, opt *Options) (*Result, error) {
 		s.Width = sw
 	}
 	return &Result{Shapes: shapes, StrokeWidth: sw}, nil
+}
+
+// shapesIn fits shapes to the ink bm, which it thins. The dots are apart.
+func shapesIn(bm []uint8, w, h int, sw float64, o Options) (shapes, dots []Shape, err error) {
+	dt := distance(bm, w, h)
+	dots = findDots(bm, dt, w, h, sw)
+	rings := findRings(bm, w, h, sw)
+	thin(bm, w, h)
+	t := &tracer{bm: bm, w: w, h: h, sw: sw, o: o}
+	chains := t.chains()
+	// Matching chains to rings and cleanup are pairwise: refuse noise
+	// before they start.
+	if n := len(chains) + len(rings) + len(dots); n > o.MaxShapes {
+		return nil, nil, fmt.Errorf("%w: %d shapes (limit %d)", ErrTooLarge, n, o.MaxShapes)
+	}
+	shapes = rings
+	for _, c := range chains {
+		if onRing(c, rings, sw/2+o.Tolerance) {
+			continue
+		}
+		shapes = append(shapes, t.fit(c)...)
+	}
+	if n := len(shapes) + len(dots); n > o.MaxShapes {
+		return nil, nil, fmt.Errorf("%w: %d shapes (limit %d)", ErrTooLarge, n, o.MaxShapes)
+	}
+	return shapes, dots, nil
 }
 
 // refineArc refits an arc's circle to the ink pixels of its stroke
@@ -478,30 +495,136 @@ const thinStroke = 1.5
 
 // smooth applies one pass of a 3x3 majority filter, which removes the
 // single-pixel bumps, hairs and salt that would become spurs after
-// thinning. When keepBridges is set (the drawing's stroke width is
-// under thinStroke) it also keeps an ink pixel whose ink neighbours
-// fall into two or more separate runs around it: removing that pixel
-// could cut the ink in two. Every pixel of a stroke 1 px wide is such a
-// pixel (it has only two ink neighbours, so the plain filter erased
-// 1 px strokes entirely, issue #100). On wider strokes the exemption
-// stays off, because the middle pixels of a 1 px noise hair bridge too:
-// kept, the hair becomes a spur whose junction cuts the stroke, and
-// salt touching a stroke becomes short lines (review of #100). So a
-// drawing that mixes 1 px strokes with wider ones still loses its 1 px
-// strokes. A 1 px stroke's end pixels still go, one per end; extendEnds
-// carries the traced ends back to the ink.
-func smooth(bm []uint8, w, h int, keepBridges bool) {
+// thinning. Where the drawing's stroke width sw is under thinStroke it also
+// keeps an ink pixel whose ink neighbours fall into two or more separate
+// runs around it: removing that pixel could cut the ink in two. Every pixel
+// of a stroke 1 px wide is such a pixel (it has only two ink neighbours, so
+// the plain filter erased 1 px strokes entirely, issue #100). On wider
+// strokes the exemption stays off, because the middle pixels of a 1 px
+// noise hair bridge too: kept, the hair becomes a spur whose junction cuts
+// the stroke, and salt touching a stroke becomes short lines (review of
+// #100). There only long ones are kept, no more than most (see keepHairs):
+// the 1 px strokes of a drawing that has wider ones too. A 1 px stroke's
+// end pixels still go, one per end; extendEnds carries the traced ends back
+// to the ink. smooth reports whether it kept any in a drawing of wider
+// ones.
+func smooth(bm []uint8, w, h int, sw float64, most int) (hairs bool) {
 	out := make([]uint8, len(bm))
+	keepBridges := sw < thinStroke
+	var gone []int
 	for y := 1; y < h-1; y++ {
 		for x := 1; x < w-1; x++ {
 			i := y*w + x
 			n := bm[i-w-1] + bm[i-w] + bm[i-w+1] + bm[i-1] + bm[i] + bm[i+1] + bm[i+w-1] + bm[i+w] + bm[i+w+1]
 			if n >= 5 || keepBridges && bm[i] != 0 && bridges(bm, w, i) {
 				out[i] = 1
+			} else if !keepBridges && bm[i] != 0 {
+				gone = append(gone, i)
 			}
 		}
 	}
+	if len(gone) > 0 {
+		hairs = keepHairs(bm, out, w, gone, max(hairLeast, hairSW*sw), most)
+	}
 	copy(bm, out)
+	return hairs
+}
+
+// Limits for keepHairs: a stroke 1 px wide is at least hairSW stroke widths
+// and hairLeast pixels long, and noise is shorter. Dust bends, so a stroke is
+// straight to a pixel or hairBent times that long. No more than one in
+// hairShare of the shapes that Trace accepts may be such strokes.
+const (
+	hairSW    = 2.5
+	hairLeast = 7.0
+	hairBent  = 4
+	hairShare = 4
+)
+
+// keepHairs puts the strokes 1 px wide back into out, which smooth took out
+// of the drawing bm: of the pixels hairs, those that hang together over at
+// least least pixels, each where it bridges two runs of ink. Of more than
+// most strokes, as in a tint of fine lines, it takes the longest. It
+// reports whether there are any.
+func keepHairs(bm, out []uint8, w int, hairs []int, least float64, most int) bool {
+	const hair = 2
+	for _, i := range hairs {
+		out[i] = hair
+	}
+	type stroke struct{ from, to, long int } // of px
+	var strokes []stroke
+	var px []int
+	for _, i := range hairs {
+		if out[i] != hair {
+			continue
+		}
+		from := len(px)
+		px = append(px, i)
+		out[i] = 0
+		for k := from; k < len(px); k++ {
+			p := px[k]
+			for _, q := range [8]int{p - w - 1, p - w, p - w + 1, p - 1, p + 1, p + w - 1, p + w, p + w + 1} {
+				if out[q] == hair {
+					out[q] = 0
+					px = append(px, q)
+				}
+			}
+		}
+		long, bent := extent(px[from:], w)
+		if float64(long) < least || bent && float64(long) < hairBent*least {
+			px = px[:from]
+			continue
+		}
+		strokes = append(strokes, stroke{from, len(px), long})
+	}
+	if len(strokes) > most {
+		longs := make([]int, len(strokes))
+		for i, s := range strokes {
+			longs[i] = s.long
+		}
+		slices.Sort(longs)
+		over := longs[len(longs)-most-1] // all of one length stay or go
+		strokes = slices.DeleteFunc(strokes, func(s stroke) bool { return s.long <= over })
+	}
+	for _, s := range strokes {
+		for _, p := range px[s.from:s.to] {
+			if bridges(bm, w, p) {
+				bm[p] |= 2
+			}
+		}
+	}
+	for _, i := range hairs {
+		if bm[i]&2 != 0 {
+			out[i] = 1
+		}
+	}
+	return len(strokes) > 0
+}
+
+// extent returns how far the pixels px reach across or down, and whether one
+// of them lies more than a pixel off the line between the outermost two.
+func extent(px []int, w int) (long int, bent bool) {
+	left, right, top, bottom := px[0], px[0], px[0], px[0]
+	for _, p := range px {
+		if p%w < left%w {
+			left = p
+		}
+		if p%w > right%w {
+			right = p
+		}
+		top, bottom = min(top, p), max(bottom, p)
+	}
+	a, b, long := left, right, right%w-left%w
+	if t := bottom/w - top/w; t > long {
+		a, b, long = top, bottom, t
+	}
+	at := func(p int) Point { return Point{float64(p % w), float64(p / w)} }
+	for _, p := range px {
+		if segDist(at(p), at(a), at(b)) > 1 {
+			return long, true
+		}
+	}
+	return long, false
 }
 
 // bridges reports whether the ink 8-neighbours of pixel i form two or

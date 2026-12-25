@@ -506,6 +506,16 @@ func (ad *uiaAdapter) Update(win uint32, t *Tree) {
 	}
 	rec.popRoots = popRoots
 	old := rec.snap.Swap(snap)
+	back := activeWindow(t) && !rec.zzActive && !first
+	if back && zzV == "newid" {
+		// New identities for every element on the way back.
+		zzGen.Add(1)
+		for k, o := range rec.elems {
+			delete(rec.elems, k)
+			gone = append(gone, o)
+		}
+		zzLog("new element identities")
+	}
 	for k, o := range rec.elems {
 		// The root and popup tops are never elements, and an element
 		// whose node moved to another window's fragment is made again.
@@ -540,6 +550,17 @@ func (ad *uiaAdapter) Update(win uint32, t *Tree) {
 				} else if rec.root.addRef() {
 					evs = append(evs, uiaEv{kind: evAutomation, o: rec.root, id: 20016})
 					zzLog("window opened raised on the root")
+				}
+			}
+			if zzV == "newid" || zzV == "focusroot" {
+				if fid := t.Focus; fid != 0 && fid != t.Root && snap.node(fid) != nil {
+					if zzV == "focusroot" && rec.root.addRef() {
+						evs = append(evs, uiaEv{kind: evAutomation, o: rec.root, id: uiaAutomationFocusChangedEventID})
+					}
+					if o := ad.objLocked(rec, snap, fid); o != nil {
+						evs = append(evs, uiaEv{kind: evAutomation, o: o, id: uiaAutomationFocusChangedEventID})
+						zzLog("focus event raised again")
+					}
 				}
 			}
 			if zzV == "struct" {

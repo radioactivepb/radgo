@@ -13,9 +13,9 @@ package a11y
 // (section 6.2), then queue a Request and return at once.
 
 import (
-	"os"
 	"fmt"
 	"math"
+	"os"
 )
 
 // bindMethods puts the implementations into comIfaces. uiacom.go's init
@@ -285,6 +285,10 @@ func getPropertyValue(o *comObject, a *callArgs) uintptr {
 		pv = pStr("radui")
 	case zzV == "fwwpf" && id == 30024:
 		pv = pStr("WPF")
+	case zzV == "doc" && id == 30003 && c.n.Role == RoleTerminal:
+		pv = pI4(50030)
+	case zzV == "textctl" && id == 30003 && c.n.Role == RoleTerminal:
+		pv = pI4(50020)
 	case zzV == "pid" && id == 30002:
 		pv = pI4(int32(os.Getpid()))
 	}

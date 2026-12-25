@@ -75,3 +75,7 @@ func zzAdvise(what string) func(o *comObject, a *callArgs) uintptr {
 		return 0
 	}
 }
+
+// zzGen marks the runtime IDs of elements made since the window last got
+// the keyboard back, for the "newid" variant.
+var zzGen atomic.Int32

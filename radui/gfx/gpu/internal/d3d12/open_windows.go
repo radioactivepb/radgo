@@ -70,8 +70,9 @@ type Device struct {
 	reader    commands
 	lim       limits
 	free      []*frame
-	flying    []*frame // in the order they were submitted
-	graves    []grave  // likewise
+	flying    []*frame  // in the order they were submitted
+	looked    time.Time // at them, the last time
+	graves    []grave   // likewise
 	wakers    map[waker]func()
 	released  bool
 

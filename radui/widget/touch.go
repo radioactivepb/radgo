@@ -199,11 +199,16 @@ func (r *Root) touchButton(e window.ButtonEvent, p gfx.Point) bool {
 			t.drop = true
 			return true
 		}
-		if !holdsPress(t.target) || t.dragX && t.dragY {
-			return false // nothing scrolls under the finger
-		}
 		h := &heldPress{at: p, win: t.pts[i].win, mods: e.Mods, target: r.hitTest(p)}
+		// Nothing scrolls under the finger, or the press closes a menu,
+		// which it does at once as anywhere.
+		if !holdsPress(t.target) || t.dragX && t.dragY || !r.inLayerOf(h.target) {
+			return false
+		}
 		t.press = h
+		// As the press would: no tooltip comes up under the finger.
+		r.muteTip(chain(h.target))
+		r.hideTooltip()
 		if !actsAtOnce(t.target) {
 			h.cancel = r.After(touchPressDelay, r.flushPress)
 		}

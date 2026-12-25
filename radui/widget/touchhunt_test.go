@@ -659,3 +659,37 @@ func TestTouchDragsTabOutOfFullBar(t *testing.T) {
 		t.Errorf("dragged out tab %d, scrolled %v", out, tb.scroll)
 	}
 }
+
+// A finger that goes down outside an open menu closes it at once, over a
+// page that scrolls too.
+func TestTouchOutsideClosesMenu(t *testing.T) {
+	d := NewDropdown([]string{"one", "two"}, 0, nil)
+	sv := scrollPage(d)
+	r, _ := newTestRoot(t, 300, 300, sv)
+	f := &fingers{r: r}
+	x, y := pointIn(d, 0.5, 0.5)
+	tapTouch(f, 1, x, y)
+	r.Layout()
+	if len(r.layers) != 1 {
+		t.Fatalf("%d layers", len(r.layers))
+	}
+	swipeTouch(f, 2, 250, 250, 250, 150)
+	if len(r.layers) != 0 {
+		t.Error("the menu stayed open")
+	}
+}
+
+// No tooltip comes up under a finger whose press is held back.
+func TestTouchHeldPressNoTooltip(t *testing.T) {
+	sl := NewSlider(0, 100, 0, nil)
+	sl.Tooltip = "tip"
+	sv := scrollPage(sl)
+	r, _ := newTestRoot(t, 300, 300, sv)
+	f := &fingers{r: r}
+	x, y := pointIn(sl, 0.5, 0.5)
+	f.down_(1, x, y)
+	r.runTimers(time.Now().Add(2 * time.Second))
+	if r.tipLayer != nil {
+		t.Error("a tooltip under the finger")
+	}
+}

@@ -249,17 +249,17 @@ func TestTouchEmptyRings(t *testing.T) {
 		rings := append([][]drawing.Point{{{X: d, Y: d}, {X: 1000, Y: d}, {X: 1000, Y: d + 0.1}, {X: d + 0.1, Y: d + 0.1}, {X: d + 0.1, Y: 1000}, {X: d, Y: 1000}}}, empty...)
 		polys[i] = Poly{Rings: rings, Key: "k", Tag: i}
 	}
-	t0 := time.Now()
-	if _, err := rz.Recognize(polys); err != nil {
-		t.Fatal(err)
-	}
-	full := time.Since(t0)
+	full := testutil.Cost(func() {
+		if _, err := rz.Recognize(polys); err != nil {
+			t.Fatal(err)
+		}
+	})
 	if full > testutil.Scale(5*time.Second) {
 		t.Errorf("took %v", full)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	t0 = time.Now()
+	t0 := time.Now()
 	if _, err := rz.RecognizeContext(ctx, polys); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("deadline: %v", err)
 	}

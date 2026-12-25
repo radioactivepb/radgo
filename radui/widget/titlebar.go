@@ -35,7 +35,8 @@ import (
 // the top left: the bar leaves room for them
 // (window.Window.SystemButtons) and draws none of its own. The room is on
 // the side of the window where the system has its buttons, also in a
-// right-to-left bar, whose items are otherwise mirrored. Elsewhere it
+// right-to-left bar, whose items are otherwise mirrored; in fullscreen,
+// where macOS hides its buttons, the bar leaves no room. Elsewhere it
 // draws minimize, maximize (restore while maximized) and close at the
 // right end, as Windows, KDE and GNOME's default layout with all three
 // buttons do; GNOME's own button-layout setting is not read. In a window

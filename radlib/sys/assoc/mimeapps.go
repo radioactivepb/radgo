@@ -162,11 +162,12 @@ func listItems(v string) []string {
 	return append(out, v[start:])
 }
 
-// drop takes desktop out of the lists of a group's keys (all of them
-// when mimes is nil). A line left with nothing is removed.
+// drop takes desktop out of the lists of a group's keys: those naming
+// one of the types mimes, or all of them when mimes is nil. A line left
+// with nothing is removed.
 func (f *textFile) drop(group, desktop string, mimes []string) {
 	f.entries(group, func(i int, key, head, value string) {
-		if mimes != nil && !slices.Contains(mimes, key) {
+		if mimes != nil && !slices.ContainsFunc(mimes, func(m string) bool { return sameType(key, m) }) {
 			return
 		}
 		items := listItems(value)
@@ -187,12 +188,12 @@ func (f *textFile) drop(group, desktop string, mimes []string) {
 	})
 }
 
-// prepend makes desktop the first item of the key's list in the group,
-// keeping the others after it, and adds the key or group if missing.
-func (f *textFile) prepend(group, key, desktop string) {
-	found := false
+// promote makes desktop the first item of every list in the group whose
+// key match accepts, keeping the others after it, and reports whether
+// there was such a list.
+func (f *textFile) promote(group, desktop string, match func(key string) bool) (found bool) {
 	f.entries(group, func(i int, k, head, value string) {
-		if k != key {
+		if !match(k) {
 			return
 		}
 		found = true
@@ -207,7 +208,13 @@ func (f *textFile) prepend(group, key, desktop string) {
 		}
 		f.lines[i].text = head + desktop + ";" + v
 	})
-	if found {
+	return found
+}
+
+// prepend makes desktop the first item of the key's list in the group,
+// keeping the others after it, and adds the key or group if missing.
+func (f *textFile) prepend(group, key, desktop string) {
+	if f.promote(group, desktop, func(k string) bool { return k == key }) {
 		return
 	}
 	line := key + "=" + desktop + ";"

@@ -518,6 +518,60 @@ func TestPortalGone(t *testing.T) {
 	}
 }
 
+// The same when the portal is replaced as soon as it has taken the
+// request, before the caller can ask the bus anything: the new one knows
+// nothing of it.
+func TestPortalReplacedAtOnce(t *testing.T) {
+	startBus(t)
+	own := func(flags uint32) *dbus.Conn {
+		c, err := dbus.Dial()
+		if err != nil {
+			t.Error(err)
+			return nil
+		}
+		t.Cleanup(func() { c.Close() })
+		if _, err := c.CallValues("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+			"RequestName", "su", false, busName, flags); err != nil {
+			t.Error(err)
+		}
+		return c
+	}
+	old := own(1 | 4) // allows its replacement
+	p, err := Open(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	replaced := make(chan struct{})
+	go func() {
+		defer close(replaced)
+		for {
+			m, err := old.Read()
+			if err != nil {
+				return
+			}
+			if m.Type != dbus.MethodCall {
+				continue
+			}
+			vs, err := m.Values()
+			if err != nil || len(vs) != 3 {
+				t.Error("bad call:", vs, err)
+				return
+			}
+			token, _ := vs[2].(map[string]any)["handle_token"].(string)
+			own(2 | 4) // replaces the old one
+			old.ReplyValues(m, "o", p.prefix+token)
+			return
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), testutil.Scale(5*time.Second))
+	defer cancel()
+	if _, err := p.OpenFile(ctx, &FileOptions{}); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("portal replaced: %v", err)
+	}
+	<-replaced
+}
+
 // A Response whose body is not (ua{sv}) is not a success.
 func TestBadResponse(t *testing.T) {
 	startBus(t)

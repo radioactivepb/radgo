@@ -1,24 +1,14 @@
 // Package ocr reads printed text from images.
 //
-// EXPERIMENTAL, WORK IN PROGRESS: the builtin engine is unimplemented in
-// practice, because no character model has been trained yet:
-// [NewBuiltin] always returns [ErrModel]. The Windows engine has not been
-// run on Windows. See Status below.
+// EXPERIMENTAL, WORK IN PROGRESS: the only engine is the one built into
+// Windows, which has so far only been tried on drawn text. See Status below.
 //
-// Two engines implement the Engine interface:
-//
-//   - Builtin is a pure-Go recognizer meant to carry an embedded
-//     character model (a small convolutional network) trained on
-//     sans-serif and single-stroke CAD lettering in Latin letters,
-//     digits and common technical symbols (° ± Ω µ Ø). It would need no
-//     files and run everywhere. It expects dark text on a light
-//     background with even lighting (see image/docscan) and reads
-//     horizontal lines; rotate the image for vertical text.
-//
-//   - Windows uses the Windows.Media.Ocr engine built into Windows 10
-//     and 11, called through WinRT without cgo. It needs an installed
-//     OCR language (Settings, Time and language, Language). On other
-//     systems NewWindows returns ErrUnsupported.
+// Engine is the interface to a text recognizer. NewWindows gives the one
+// that implements it here: the Windows.Media.Ocr engine built into
+// Windows 10 and 11, called through WinRT without cgo. It needs an
+// installed OCR language (Settings, Time and language, Language). On
+// other systems NewWindows returns ErrUnsupported. There is no engine in
+// pure Go yet, because no character model has been trained.
 //
 // Usage:
 //
@@ -35,7 +25,7 @@
 //
 // FindText finds the blocks and lines of text in a drawing, horizontal
 // and vertical, without reading them, so they can be cropped for any
-// Engine (the Windows one included):
+// Engine (the Windows one included). It runs on every system:
 //
 //	blocks, err := ocr.FindText(ctx, img, nil)
 //	sub := img.(interface { // *image.Gray, *image.RGBA and most others
@@ -48,33 +38,30 @@
 //	}
 //
 // Line finding is bounded: Options.MaxWork (DefaultMaxWork) caps the
-// comparisons between ink shapes and lines, and FindText and
-// Builtin.Recognize return ErrWorkBudget past it.
+// comparisons between ink shapes and lines, and FindText returns
+// ErrWorkBudget past it.
 //
 // # Status
 //
-// Experimental: EXPERIMENTAL, WORK IN PROGRESS. Builtin has no trained
-// model, so NewBuiltin returns ErrModel until one is added; the line
-// finding, character splitting and network code around it have only been
-// checked on synthetic photos of electrical drawings. It does not read
-// handwriting, joined scripts or non-Latin text. Windows has not been
-// run on Windows yet. Its tests cover the error paths, the no-model
-// state, and the Builtin pipeline run with an untrained all-zero
-// stand-in network (so they check that it runs safely, not what it
-// reads). FindText has been tested on synthetic drawings only.
+// Experimental: EXPERIMENTAL, WORK IN PROGRESS. The Windows engine has
+// run on a Windows 11 PC on two drawn lines of large text, which it read
+// correctly. FindText has been tested on synthetic drawings only.
+//
+// The package holds the unfinished parts of a pure-Go engine (line
+// reading, character splitting and a small convolutional network), meant
+// for sans-serif and single-stroke CAD lettering. No model has been
+// trained, so it is not part of the API. The tests run it with an
+// all-zero stand-in network, so they check that it runs safely, not what
+// it reads.
 //
 // # Known issues
 //
-//   - Builtin is unreachable today: NewBuiltin returns ErrModel until a
-//     trained model is added.
-//   - Builtin.Recognize checks ctx during line finding and between
-//     text lines, not within a line.
 //   - FindText cannot tell which way vertical text reads (up or down).
 //     A shape that fits a horizontal and a vertical line goes with the
 //     line whose shapes are taller across it (median), so text set in
 //     characters as wide as they are tall or wider (a column of W, M or
 //     wide symbols) can come out in the wrong direction.
-//   - The Windows engine has never been run on Windows.
+//   - The Windows engine has not been tried on scans or photographs.
 //   - The licences of the fonts used for training are an open question
 //     to settle before any model is merged.
 //

@@ -1279,3 +1279,118 @@ func TestUIADone(t *testing.T) {
 		t.Fatal("not done after Close")
 	}
 }
+
+// notesOf waits until the terminal's output has been raised, and returns
+// the notifications since the last call: "text (kind processing activity)".
+func (r *uiaRig) notesOf(n int) (out []string) {
+	r.t.Helper()
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		r.u.mu.Lock()
+		if len(r.u.notes) >= n || time.Now().After(end) {
+			for i, s := range r.u.notes {
+				out = append(out, fmt.Sprintf("%s (%s)", s, r.u.noteHow[i]))
+			}
+			r.u.notes, r.u.noteHow = nil, nil
+			r.u.mu.Unlock()
+			return out
+		}
+		r.u.mu.Unlock()
+	}
+}
+
+// What the focused terminal prints is raised as Windows Terminal does it:
+// one notification after another, not the letters that are typed (radgo
+// #544).
+func TestUIATerminalOutput(t *testing.T) {
+	r := newRig(t)
+	r.root(rigHWND)
+	show := func(s string) { r.ad.Update(1, termTree(textAt(s))) }
+	quiet := func(what string) {
+		t.Helper()
+		time.Sleep(uiaOutputQuiet + 200*time.Millisecond)
+		r.flush()
+		if got := r.notesOf(0); len(got) > 0 {
+			t.Errorf("%s: %q", what, got)
+		}
+	}
+	const how = " (2 2 TerminalTextOutput)" // ActionCompleted, All
+	show("$ make|")
+	quiet("the first tree")
+	show("$ make\nbuild failed\n|")
+	show("$ make\nbuild failed\n$ |")
+	// Not so soon after the events that Narrator is still reading the
+	// caret's row for them, which silences the output.
+	time.Sleep(250 * time.Millisecond)
+	r.flush()
+	if got := r.notesOf(0); len(got) > 0 {
+		t.Errorf("said at once: %q", got)
+	}
+	if got, want := r.notesOf(1), []string{"build failed\n$" + how}; !slices.Equal(got, want) {
+		t.Errorf("output: %q, want %q", got, want)
+	}
+	show("$ make\nbuild failed\n$ l|")
+	show("$ make\nbuild failed\n$ ls|")
+	quiet("typed")
+
+	// A completed name is said at once, although what may be progress
+	// waits longer (termrow.go).
+	var keys TypedKeys
+	keys.Enter()
+	row := func(s string) {
+		tx := textAt(s)
+		tx.Typed = keys
+		r.ad.Update(1, termTree(tx))
+	}
+	row("$ make\nbuild failed\nWait|")
+	quiet("another text")
+	row("$ make\nbuild failed\nWait for Doc|")
+	keys.Tab()
+	start := time.Now()
+	row("$ make\nbuild failed\nWait for Documents/|")
+	if got, want := r.notesOf(1), []string{"for Doc\nDocuments/" + how}; !slices.Equal(got, want) {
+		t.Errorf("completed: %q, want %q", got, want)
+	}
+	if d := time.Since(start); d >= uiaOutputQuiet+speechPause {
+		t.Errorf("completed: said after %v", d)
+	}
+	show("$ make\nbuild failed\n$ ls|")
+
+	// The provider raising it is the terminal's element.
+	r.u.mu.Lock()
+	by := r.u.noteBy
+	r.u.mu.Unlock()
+	if by != fmt.Sprint(elemRuntimeID(2, RoleTerminal)) {
+		t.Errorf("raised by %s", by)
+	}
+
+	// More than 1000 characters are said in parts, in order.
+	line := strings.Repeat("x", 600)
+	show("$ make\nbuild failed\n$ ls\n1" + line + "\n2" + line + "\n$ |")
+	if got, want := r.notesOf(2), []string{"1" + line + how, "2" + line + "\n$" + how}; !slices.Equal(got, want) {
+		t.Errorf("long output: %q", got)
+	}
+
+	// What waits is dropped with the focus, the window and the adapter.
+	show("$ a|")
+	show("$ a\nout\n$ |")
+	away := termTree(textAt("$ a\nout\n$ |"))
+	away.Focus = 3
+	r.ad.Update(1, away)
+	quiet("the focus went elsewhere")
+	show("$ b|")
+	show("$ b\nout\n$ |")
+	r.ad.Remove(1)
+	quiet("the window went")
+	r.u.quiet = true // no client listens
+	show("$ c|")
+	show("$ c\nout\n$ |")
+	quiet("nobody listens")
+	r.u.quiet = false
+	show("$ d|")
+	show("$ d\nout\n$ |")
+	r.ad.Close()
+	time.Sleep(uiaOutputQuiet + 200*time.Millisecond)
+	if got := r.notesOf(0); len(got) > 0 {
+		t.Errorf("after Close: %q", got)
+	}
+}

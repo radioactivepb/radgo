@@ -2,6 +2,7 @@ package pdf
 
 import (
 	"bytes"
+	"compress/zlib"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -168,6 +169,69 @@ func jpegBytes(t testing.TB, w, h int) []byte {
 	return b.Bytes()
 }
 
+// jbig2Page is a JBIG2 page of 8 x 3 pixels, in two parts: the page itself,
+// and a region that makes its last row black.
+func jbig2Page() (page, region []byte) {
+	segment := func(n, kind byte, data ...byte) []byte {
+		return append([]byte{0, 0, 0, n, kind, 0, 1, 0, 0, 0, byte(len(data))}, data...)
+	}
+	size := []byte{0, 0, 0, 8, 0, 0, 0, 3}
+	page = segment(0, 48, slices.Concat(size, make([]byte, 11))...)
+	// MMR: V0, V0, then a horizontal code with runs of 0 white and 8 black.
+	region = segment(1, 39, slices.Concat(size, make([]byte, 9), []byte{1, 0b11001001, 0b10101000, 0b10100000})...)
+	return page, region
+}
+
+func TestDecodeImageJBIG2(t *testing.T) {
+	page, region := jbig2Page()
+	whole := slices.Concat(page, region)
+	const dim = "/Subtype /Image /Width 8 /Height 3 /BitsPerComponent 1 /Filter /JBIG2Decode "
+	black, white := color.Gray{}, color.Gray{Y: 255}
+	red, blue := color.RGBA{255, 0, 0, 255}, color.RGBA{0, 0, 255, 255}
+	for _, c := range []struct {
+		name string
+		img  string
+		more []string
+		rows [2]color.Color // the first and the last
+	}{
+		{"grey", dataStream(dim+"/ColorSpace /DeviceGray", whole), nil, [2]color.Color{white, black}},
+		{"no colour space", dataStream(dim, whole), nil, [2]color.Color{white, black}},
+		{"decode", dataStream(dim+"/ColorSpace /DeviceGray /Decode [1 0]", whole), nil, [2]color.Color{black, white}},
+		{"indexed", dataStream(dim+"/ColorSpace [/Indexed /DeviceRGB 1 <FF00000000FF>]", whole), nil, [2]color.Color{blue, red}},
+		{"stencil", dataStream(dim+"/ImageMask true", whole), nil, [2]color.Color{color.Alpha{}, color.Alpha{A: 255}}},
+		{"globals", dataStream(dim+"/ColorSpace /DeviceGray /DecodeParms << /JBIG2Globals 5 0 R >>", region), []string{dataStream("", page)}, [2]color.Color{white, black}},
+		{"filters", dataStream("/Subtype /Image /Width 8 /Height 3 /BitsPerComponent 1 /ColorSpace /DeviceGray /Filter [/FlateDecode /JBIG2Decode] /DecodeParms [null << /JBIG2Globals 5 0 R >>]", zlibBytes(region)),
+			[]string{dataStream("/Filter /FlateDecode", zlibBytes(page))}, [2]color.Color{white, black}},
+	} {
+		r, s := imageReader(t, nil, c.img, c.more...)
+		img, err := r.DecodeImage(s, nil)
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if img.Bounds() != image.Rect(0, 0, 8, 3) {
+			t.Errorf("%s: %v", c.name, img.Bounds())
+		}
+		for x := range 8 {
+			for i, y := range []int{0, 2} {
+				if got, want := color.RGBA64Model.Convert(img.At(x, y)), color.RGBA64Model.Convert(c.rows[i]); got != want {
+					t.Errorf("%s: %d, %d: %v, want %v", c.name, x, y, got, want)
+				}
+			}
+		}
+	}
+	// A damaged image is an error, and its pixels count.
+	r, s := imageReader(t, nil, dataStream(dim+"/ColorSpace /DeviceGray", whole[:len(whole)-3]))
+	if _, err := r.DecodeImage(s, nil); !errors.Is(err, ErrMalformed) {
+		t.Errorf("cut short: %v", err)
+	}
+	big := dataStream("/Subtype /Image /Width 8000 /Height 8000 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode", whole)
+	r, s = imageReader(t, &Options{MaxDecodeTotal: 60e6}, big)
+	if _, err := r.DecodeImage(s, nil); !errors.Is(err, ErrDecodeBudget) {
+		t.Errorf("64 million pixels: %v", err)
+	}
+}
+
 func TestDecodeImageErrors(t *testing.T) {
 	const dim = "/Subtype /Image /Width 2 /Height 2 "
 	const rgb = dim + "/BitsPerComponent 8 /ColorSpace /DeviceRGB "
@@ -180,7 +244,8 @@ func TestDecodeImageErrors(t *testing.T) {
 		more []string
 	}{
 		{"jpx", dataStream(rgb+"/Filter /JPXDecode", px), errors.ErrUnsupported, nil},
-		{"jbig2", dataStream(rgb+"/Filter /JBIG2Decode", px), errors.ErrUnsupported, nil},
+		{"jbig2", dataStream(rgb+"/Filter /JBIG2Decode", px), ErrMalformed, nil},
+		{"jbig2 file", dataStream(rgb+"/Filter /JBIG2Decode", []byte("\x97JB2\r\n\x1a\n\x01")), ErrUnsupportedImage, nil},
 		{"unknown filter", dataStream(rgb+"/Filter /Nope", px), errors.ErrUnsupported, nil},
 		{"separation", dataStream(dim+"/BitsPerComponent 8 /ColorSpace [/Separation /X /DeviceRGB 5 0 R]", px), ErrUnsupportedImage, nil},
 		{"devicen", dataStream(dim+"/BitsPerComponent 8 /ColorSpace [/DeviceN [/X] /DeviceRGB 5 0 R]", px), ErrUnsupportedImage, nil},
@@ -194,6 +259,10 @@ func TestDecodeImageErrors(t *testing.T) {
 		{"no size", dataStream("/Subtype /Image /BitsPerComponent 8 /ColorSpace /DeviceRGB", px), ErrMalformed, nil},
 		{"negative size", dataStream("/Width -2 /Height -2 /BitsPerComponent 8 /ColorSpace /DeviceRGB", px), ErrMalformed, nil},
 		{"no data", dataStream(rgb, nil), ErrMalformed, nil},
+		{"not flate", dataStream(rgb+"/Filter /FlateDecode", px), ErrMalformed, nil},
+		{"broken flate", dataStream(rgb+"/Filter /FlateDecode", []byte{0x78, 0x9c, 0xff, 0xff, 0xff}), ErrMalformed, nil},
+		{"predictor colors", dataStream(rgb+"/Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 99999 >>", zlibBytes(px)), ErrMalformed, nil},
+		{"predictor bits", dataStream(rgb+"/Filter /FlateDecode /DecodeParms << /Predictor 15 /BitsPerComponent 3 >>", zlibBytes(px)), ErrMalformed, nil},
 		{"bad jpeg", dataStream(rgb+"/Filter /DCTDecode", px), ErrMalformed, nil},
 		{"stencil jpeg", dataStream(dim+"/ImageMask true /Filter /DCTDecode", jpegBytes(t, 2, 2)), ErrMalformed, nil},
 		{"nested indexed", dataStream(dim+"/BitsPerComponent 8 /ColorSpace [/Indexed [/Indexed /DeviceRGB 0 <000000>] 0 <00>]", px), ErrMalformed, nil},
@@ -213,6 +282,10 @@ func TestDecodeImageErrors(t *testing.T) {
 		if !errors.Is(err, c.want) || m != nil {
 			t.Errorf("%s: image %v, error %v, want %v", c.name, m != nil, err, c.want)
 		}
+	}
+	// The reason is the data's, not "<nil>".
+	if _, err := inflate([]byte{0x78, 0x9c, 0xff, 0xff, 0xff}, 1<<20); err == nil || strings.Contains(err.Error(), "<nil>") {
+		t.Errorf("broken flate: %v", err)
 	}
 	if !errors.Is(ErrUnsupportedImage, errors.ErrUnsupported) {
 		t.Error("ErrUnsupportedImage is not errors.ErrUnsupported")
@@ -697,4 +770,12 @@ func TestDecodeImageJPEGRecodeFallback(t *testing.T) {
 	if got := decodeImage(t, nil, dataStream(img, odd)); !reflect.DeepEqual(got, want) {
 		t.Error("not the pixels of the JPEG without the interval")
 	}
+}
+
+func zlibBytes(raw []byte) []byte {
+	var z bytes.Buffer
+	w := zlib.NewWriter(&z)
+	w.Write(raw)
+	w.Close()
+	return z.Bytes()
 }

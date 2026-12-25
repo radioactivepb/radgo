@@ -60,3 +60,6 @@ radlib/font/shape/testdata/LICENSE-jetbrainsmono.txt -text
 radlib/text/editorconfig/testdata/core-test/parser/crlf.in -text
 # The age test vectors are byte-exact (CRLF and binary payloads).
 radlib/crypto/age/testdata/cctv/* binary
+api-new.txt merge=union
+# Clipboard data as file managers wrote it, CRLF line ends included.
+radlib/encoding/urilist/testdata/filemanagers/*.list -text

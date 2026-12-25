@@ -40,6 +40,13 @@
 // panels (Link).
 // They work together; "All together" below says how.
 //
+// Only the content a group shows is in the widget tree: that of a
+// background tab, or of an auto-hidden panel that is in, has no Root. A
+// terminal there (package widget/terminal) still takes its program's
+// output and answers its queries, as the panel is still in the window; a
+// closed panel's does not. When the Dock changes, the content of a panel
+// that did not move stays in the tree, undisturbed.
+//
 // # Floating panels
 //
 // A panel floats in a tool window of its own (widget.Root.OpenToolWindow)

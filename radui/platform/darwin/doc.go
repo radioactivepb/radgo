@@ -50,7 +50,8 @@
 // (arm64 and amd64); window's also passed on a real Mac (0.3), and the
 // live tests passed on macOS 27 on 2026-12-08. Package a11y's
 // NSAccessibility adapter uses this package; it is tested in-process and
-// tried twice by hand with VoiceOver: a short check passed (1.0), and a
-// longer one (0.3) found faults, which are fixed since but not heard
-// again.
+// tried with VoiceOver: a short check passed (1.0); a longer one (0.3)
+// found faults, which are fixed since, and has not been repeated; later
+// checks of trees, tables, long lists and Markdown lists on macOS 27 were
+// driven by a script.
 package darwin

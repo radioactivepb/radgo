@@ -60,7 +60,9 @@ Call New, the Tray's methods and Close on the UI goroutine: on macOS AppKit need
 
 ### Status
 
-Experimental: new in 0.3, the API may change before it is marked stable. Tested on Linux against a fake StatusNotifierWatcher and menu host on a private D\-Bus bus and with a stand\-in tray; the macOS and Windows paths are radlib's tray backends, which have not run on a real Mac or Windows machine with this package. Badge is tested on Linux against a listener on a private bus; its Windows and macOS paths are radlib's sys/launcher backends, which are built and vetted but have not run on either.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Names marked Experimental are outside it.
+
+Tested on Linux against a fake StatusNotifierWatcher and menu host on a private D\-Bus bus and with a stand\-in tray, and on macOS with the stand\-in. It is a thin layer over radlib's sys/tray, which was tried on real desktops; this package itself has run on a Windows 11 PC by test only, and was not tried against a real tray on macOS. Badge is tested on Linux against a listener on a private bus; on Windows it ran by test, unwatched; on macOS it has not run.
 
 ## Index
 
@@ -92,6 +94,20 @@ Experimental: new in 0.3, the API may change before it is marked stable. Tested 
 
 ## Constants
 
+<a name="Active"></a>Status values, the same as sys/tray's.
+
+```go
+const (
+    // Active is the normal state.
+    Active = systray.Active
+    // Passive icons may be hidden in an overflow area.
+    Passive = systray.Passive
+    // NeedsAttention shows the attention icon (Options.AttentionIcon or
+    // AttentionImage), or makes the icon blink, where the tray can.
+    NeedsAttention = systray.NeedsAttention
+)
+```
+
 <a name="DefaultPollEvery"></a>DefaultPollEvery is the interval a zero Options.PollEvery means: how often the Tray polls radlib's tray (macOS clicks) and looks for changes to its menu.
 
 ```go
@@ -114,6 +130,8 @@ func NotifyEvents(r *widget.Root, n *notify.Notifier, fn func(notify.Event))
 ```
 
 NotifyEvents calls fn on r's UI goroutine with each click and close that n reports (notify.Notifier.Events), in order, until n is closed. Like the Tray's callbacks, fn runs after r's window has closed as long as the app's loop runs. Call it once per Notifier: it takes the Notifier's events for itself.
+
+Experimental: it passes on the types of sys/notify, which is not Stable.
 
 <details><summary>Example</summary>
 <p>
@@ -160,6 +178,8 @@ func main() {
 
 Badge shows a count, a progress bar and an urgent flag on the app's own icon in the dock, task bar or launcher, through radlib's sys/launcher: an unread count, the progress of a download. Use it on the UI goroutine only, which on macOS is the main thread AppKit needs.
 
+Experimental: sys/launcher is not Stable, macOS is untried, and on Windows nobody has looked at what it shows.
+
 ```go
 type Badge struct {
     // contains filtered or unexported fields
@@ -174,6 +194,8 @@ func NewBadge(ctx context.Context, r *widget.Root, o *BadgeOptions) (*Badge, err
 ```
 
 NewBadge starts showing state on the icon of the app whose window r shows; on Windows that window's task bar button carries it, so r must be shown in a window by then. ctx bounds the connection to the session bus on Linux and the BSDs. It returns an error matching launcher.ErrUnavailable when there is nothing to show the state on, and another error for a nil r, an empty DesktopID on Linux and the BSDs, or a Root with no window on Windows.
+
+Experimental: sys/launcher is not Stable, macOS is untried, and on Windows nobody has looked at what it shows.
 
 <details><summary>Example</summary>
 <p>
@@ -261,6 +283,8 @@ SetUrgent asks for the user's attention on the app's icon (on true) or withdraws
 
 BadgeOptions say which app a Badge is for.
 
+Experimental: sys/launcher is not Stable, macOS is untried, and on Windows nobody has looked at what it shows.
+
 ```go
 type BadgeOptions struct {
     // DesktopID is the app's desktop entry ID: the name of its installed
@@ -296,7 +320,7 @@ type Options struct {
     AttentionIcon  string
     AttentionImage image.Image
     Tooltip        string
-    Status         Status
+    Status         Status // empty is Active
     // Menu is the tray's menu; see "The menu" in the package doc.
     Menu []*widget.MenuItem
 
@@ -319,24 +343,10 @@ type Options struct {
 <a name="Status"></a>
 ## type Status
 
-Status is how prominently the tray icon shows.
+Status is how prominently the tray icon shows. It is sys/tray's Status, so a value from either package goes into both. It is a string, and the empty string shows as Active.
 
 ```go
-type Status uint8
-```
-
-<a name="Active"></a>Status values.
-
-```go
-const (
-    // Active is the normal state.
-    Active Status = iota
-    // Passive icons may be hidden in an overflow area.
-    Passive
-    // NeedsAttention shows the attention icon (Options.AttentionIcon or
-    // AttentionImage), or makes the icon blink, where the tray can.
-    NeedsAttention
-)
+type Status = systray.Status
 ```
 
 <a name="Tray"></a>

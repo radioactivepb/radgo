@@ -18,8 +18,8 @@ func outline(t *a11y.Tree, id uint64, depth int, out *[]string) {
 	if n.Name != "" {
 		s += " " + n.Name
 	}
-	if n.Row > 0 {
-		s += " " + string(rune('0'+n.Row)) + "/" + string(rune('0'+n.Rows))
+	if n.Pos > 0 {
+		s += " " + string(rune('0'+n.Pos)) + "/" + string(rune('0'+n.SetSize))
 	}
 	if depth >= 0 {
 		*out = append(*out, s)
@@ -69,7 +69,7 @@ list
 label between
 list
  item done 1/3
-  checkbox Done
+  checkbox done
  item • 2/3
   heading head
  item • one 3/3

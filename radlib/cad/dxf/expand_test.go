@@ -309,3 +309,37 @@ func FuzzReadExpand(f *testing.F) {
 		}
 	})
 }
+
+// Copies of a block share its strings, which whoever draws or writes the
+// drawing goes through once for each: the bytes beyond what CAD programs
+// write count against MaxVertices.
+func TestExpandLongStrings(t *testing.T) {
+	long := strings.Repeat("x", 30000)
+	insert := "0 INSERT|2 B|70 1000"
+	text := "0 TEXT|1 " + long + "|40 1"
+	for name, src := range map[string][2]string{
+		"text":               {"0 BLOCK|2 B|" + text + "|0 ENDBLK", insert},
+		"linetype":           {"0 BLOCK|2 B|0 LINE|6 " + long + "|11 1|0 ENDBLK", insert},
+		"layer":              {"0 BLOCK|2 B|0 LINE|8 " + long + "|11 1|0 ENDBLK", insert},
+		"style":              {"0 BLOCK|2 B|0 TEXT|7 " + long + "|1 a|40 1|0 ENDBLK", insert},
+		"lines of one mtext": {"", "0 MTEXT|8 " + long + "|40 1|1 " + strings.Repeat(`a\P`, 1000)},
+		"attribute":          {"0 BLOCK|2 B|0 LINE|11 1|0 ENDBLK", "0 INSERT|2 B|8 " + long + "|66 1|0 ATTRIB|1 a|40 1|0 SEQEND"},
+	} {
+		_, err := Read(strings.NewReader(file("", src[0], src[1])), &ReadOptions{Expand: true, MaxVertices: 1 << 16})
+		if name == "attribute" { // one copy, within the limit
+			if err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+			continue
+		}
+		if !errors.Is(err, ErrTooLarge) {
+			t.Errorf("%s: %v, want ErrTooLarge", name, err)
+		}
+	}
+	// Names and texts of the length CAD programs write cost nothing.
+	short := strings.Repeat("x", 255)
+	in := file("", "0 BLOCK|2 B|0 TEXT|8 "+short+"|6 "+short+"|7 "+short+"|1 "+short+"|40 1|0 ENDBLK", insert)
+	if _, err := Read(strings.NewReader(in), &ReadOptions{Expand: true, MaxVertices: 1}); err != nil {
+		t.Error(err)
+	}
+}

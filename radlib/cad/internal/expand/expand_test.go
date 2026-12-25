@@ -440,3 +440,18 @@ func TestJoinedMatrix(t *testing.T) {
 		}
 	}
 }
+
+// TestForFile: a plan with 1,500 trees of 8,000 points each is read whatever
+// the program that wrote it, though a compressed DWG of it is some 100 KB.
+func TestForFile(t *testing.T) {
+	const e, v = 1 << 20, 1 << 24
+	if _, vertices := ForFile(100<<10, e, v); vertices < 1500*8000 {
+		t.Errorf("%d vertices for 100 KB", vertices)
+	}
+	if entities, vertices := ForFile(200, e, v); entities > 300000 || vertices > 3<<20 {
+		t.Errorf("%d entities and %d vertices for 200 bytes", entities, vertices)
+	}
+	if entities, vertices := ForFile(1<<62, e, v); entities != e || vertices != v {
+		t.Errorf("%d entities and %d vertices for a huge file", entities, vertices)
+	}
+}

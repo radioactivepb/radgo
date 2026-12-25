@@ -157,6 +157,11 @@ var stringsDE = Strings{
 	RichNotItalic:             "Nicht kursiv",
 	RichNotStrikethrough:      "Nicht durchgestrichen",
 	RichNotCode:               "Kein Code",
+	RichHeading4:              "Überschrift 4",
+	RichHeading5:              "Überschrift 5",
+	RichHeading6:              "Überschrift 6",
+	RichTaskChecked:           "Aktiviert",
+	RichTaskNotChecked:        "Nicht aktiviert",
 }
 
 var stringsES = Strings{
@@ -295,6 +300,11 @@ var stringsES = Strings{
 	RichNotItalic:             "Sin cursiva",
 	RichNotStrikethrough:      "Sin tachado",
 	RichNotCode:               "Sin código",
+	RichHeading4:              "Título 4",
+	RichHeading5:              "Título 5",
+	RichHeading6:              "Título 6",
+	RichTaskChecked:           "Marcado",
+	RichTaskNotChecked:        "Sin marcar",
 }
 
 var stringsFR = Strings{
@@ -433,6 +443,11 @@ var stringsFR = Strings{
 	RichNotItalic:             "Pas en italique",
 	RichNotStrikethrough:      "Pas barré",
 	RichNotCode:               "Pas de code",
+	RichHeading4:              "Titre 4",
+	RichHeading5:              "Titre 5",
+	RichHeading6:              "Titre 6",
+	RichTaskChecked:           "Coché",
+	RichTaskNotChecked:        "Non coché",
 }
 
 var stringsIT = Strings{
@@ -571,6 +586,11 @@ var stringsIT = Strings{
 	RichNotItalic:             "Non corsivo",
 	RichNotStrikethrough:      "Non barrato",
 	RichNotCode:               "Non codice",
+	RichHeading4:              "Titolo 4",
+	RichHeading5:              "Titolo 5",
+	RichHeading6:              "Titolo 6",
+	RichTaskChecked:           "Selezionato",
+	RichTaskNotChecked:        "Non selezionato",
 }
 
 var stringsJA = Strings{
@@ -709,6 +729,11 @@ var stringsJA = Strings{
 	RichNotItalic:             "斜体解除",
 	RichNotStrikethrough:      "取り消し線解除",
 	RichNotCode:               "コード解除",
+	RichHeading4:              "見出し 4",
+	RichHeading5:              "見出し 5",
+	RichHeading6:              "見出し 6",
+	RichTaskChecked:           "チェックあり",
+	RichTaskNotChecked:        "チェックなし",
 }
 
 var stringsNL = Strings{
@@ -847,6 +872,11 @@ var stringsNL = Strings{
 	RichNotItalic:             "Niet cursief",
 	RichNotStrikethrough:      "Niet doorgehaald",
 	RichNotCode:               "Geen code",
+	RichHeading4:              "Kop 4",
+	RichHeading5:              "Kop 5",
+	RichHeading6:              "Kop 6",
+	RichTaskChecked:           "Aangevinkt",
+	RichTaskNotChecked:        "Niet aangevinkt",
 }
 
 var stringsPL = Strings{
@@ -985,6 +1015,11 @@ var stringsPL = Strings{
 	RichNotItalic:             "Bez kursywy",
 	RichNotStrikethrough:      "Bez przekreślenia",
 	RichNotCode:               "Bez kodu",
+	RichHeading4:              "Nagłówek 4",
+	RichHeading5:              "Nagłówek 5",
+	RichHeading6:              "Nagłówek 6",
+	RichTaskChecked:           "Zaznaczone",
+	RichTaskNotChecked:        "Niezaznaczone",
 }
 
 var stringsPT = Strings{
@@ -1123,6 +1158,11 @@ var stringsPT = Strings{
 	RichNotItalic:             "Sem itálico",
 	RichNotStrikethrough:      "Sem tachado",
 	RichNotCode:               "Sem código",
+	RichHeading4:              "Título 4",
+	RichHeading5:              "Título 5",
+	RichHeading6:              "Título 6",
+	RichTaskChecked:           "Marcado",
+	RichTaskNotChecked:        "Desmarcado",
 }
 
 var stringsRU = Strings{
@@ -1261,6 +1301,11 @@ var stringsRU = Strings{
 	RichNotItalic:             "Не курсив",
 	RichNotStrikethrough:      "Не зачёркнутый",
 	RichNotCode:               "Не код",
+	RichHeading4:              "Заголовок 4",
+	RichHeading5:              "Заголовок 5",
+	RichHeading6:              "Заголовок 6",
+	RichTaskChecked:           "Отмечено",
+	RichTaskNotChecked:        "Не отмечено",
 }
 
 var stringsZHHans = Strings{
@@ -1399,4 +1444,9 @@ var stringsZHHans = Strings{
 	RichNotItalic:             "取消斜体",
 	RichNotStrikethrough:      "取消删除线",
 	RichNotCode:               "取消代码",
+	RichHeading4:              "标题 4",
+	RichHeading5:              "标题 5",
+	RichHeading6:              "标题 6",
+	RichTaskChecked:           "已勾选",
+	RichTaskNotChecked:        "未勾选",
 }

@@ -175,7 +175,12 @@ func (e *RichEditor) event(ev Event) bool {
 		esc := e.esc
 		e.esc = ev.Key == window.KeyEscape
 		if e.area.ed.preedit != "" {
-			return false
+			if ev.Key != window.KeyTab {
+				return false
+			}
+			if e.area.ed.finishPreedit() {
+				return true
+			}
 		}
 		return e.key(ev, esc)
 	case *PointerEvent:
@@ -197,16 +202,13 @@ func (e *RichEditor) click(ev *PointerEvent) bool {
 		if f.Kind == BlockItem && f.Task && len(l.paras[k].lay.Lines) > 0 {
 			r := e.taskBox(f, l.paras[k], x, y, e.area.textWidth())
 			if r.Inset(-3).Contains(ev.Pos) && !e.ReadOnly() {
-				t := e.Text()
-				before := e.doc.state()
-				e.doc.setParas(t, k, k, func(f *ParagraphFormat) { f.Checked = !f.Checked })
-				e.area.ed.stateStep(before)
+				e.toggleTask(k)
 				return true
 			}
 		}
 	}
 	m := ev.Mods &^ (window.ModCapsLock | window.ModNumLock | window.ModShift)
-	if m == ModCommand && e.OnLink != nil {
+	if m == window.ModPrimary && e.OnLink != nil {
 		i := e.area.ed.fromDisplay(l.Index(ev.Pos.X-x, ev.Pos.Y-y))
 		if target, _, _, ok := e.LinkAt(i); ok {
 			e.OnLink(target)
@@ -239,11 +241,11 @@ func (e *RichEditor) key(ev *KeyEvent, esc bool) bool {
 	ro := ed.readOnly
 	enter := ev.Key == window.KeyEnter || ev.Key == window.KeyKPEnter
 	switch {
-	case ev.Key == window.KeyC && plain == ModCommand && !shift, ev.Key == window.KeyInsert && plain == window.ModCtrl && !shift:
+	case ev.Key == window.KeyC && plain == window.ModPrimary && !shift, ev.Key == window.KeyInsert && plain == window.ModCtrl && !shift:
 		e.Copy()
-	case ev.Key == window.KeyX && plain == ModCommand && !shift, ev.Key == window.KeyDelete && m == window.ModShift:
+	case ev.Key == window.KeyX && plain == window.ModPrimary && !shift, ev.Key == window.KeyDelete && m == window.ModShift:
 		e.Cut()
-	case ev.Key == window.KeyV && plain == ModCommand:
+	case ev.Key == window.KeyV && plain == window.ModPrimary:
 		if shift {
 			e.PasteText()
 		} else {
@@ -262,8 +264,9 @@ func (e *RichEditor) key(ev *KeyEvent, esc bool) bool {
 			return true
 		}
 		return false
-	case enter && plain == ModCommand && !shift && e.OnSubmit != nil:
+	case enter && plain == window.ModPrimary && !shift && e.OnSubmit != nil:
 		e.OnSubmit()
+	case enter && plain == window.ModPrimary && e.tickCaret():
 	case enter && m == 0:
 		f := e.ParagraphFormat()
 		if e.OnSubmit != nil && f.Kind != BlockItem && f.Kind != BlockCode && !f.Source {
@@ -274,7 +277,7 @@ func (e *RichEditor) key(ev *KeyEvent, esc bool) bool {
 	case enter && m == window.ModShift:
 		a, b := ed.selection()
 		switch {
-		case e.OnSubmit != nil || e.inCode(a):
+		case e.OnSubmit != nil || e.inCode(a) || oneLineHeading(e.ParagraphFormat()):
 			e.enter()
 		default:
 			ed.replace(a, b, "\u2028", kindNone)
@@ -284,6 +287,19 @@ func (e *RichEditor) key(ev *KeyEvent, esc bool) bool {
 	default:
 		return false
 	}
+	return true
+}
+
+// tickCaret ticks or unticks the checklist item the caret is in, says
+// which to screen readers, and reports whether it is in one.
+func (e *RichEditor) tickCaret() bool {
+	k := richParaOf(e.Text(), e.area.ed.caret)
+	if k >= len(e.doc.paras) || e.doc.paras[k].Kind != BlockItem || !e.doc.paras[k].Task {
+		return false
+	}
+	e.toggleTask(k)
+	str := stringsOf(e)
+	e.announce(pick(e.doc.paras[k].Checked, str.RichTaskChecked, str.RichTaskNotChecked))
 	return true
 }
 
@@ -310,6 +326,14 @@ func (e *RichEditor) tab(outdent bool) bool {
 		saved := append([]ParagraphFormat(nil), e.doc.paras[ka:kb+1]...)
 		pa, _ := e.bounds(ka)
 		_, pb := e.bounds(kb)
+		// Kept source can hold pictures and code raw HTML: their runs
+		// move with the tabs put before them.
+		runs := append([]richRun(nil), e.doc.runsIn(pa, pb)...)
+		for i := range runs {
+			n := strings.Count(t[pa:runs[i].start], "\n") + 1
+			runs[i].start += n
+			runs[i].end += n
+		}
 		lines := strings.Split(t[pa:pb], "\n")
 		for i, l := range lines {
 			if !banded(saved[i]) {
@@ -322,8 +346,10 @@ func (e *RichEditor) tab(outdent bool) bool {
 			break // refused whole: a cut would delete the last lines' ends
 		}
 		want := t[:pa] + s + t[pb:]
-		e.userEdit(pa, pb, s, &richRun{}, func(string, int, string) {
+		e.userEdit(pa, pb, s, &richRun{}, func(t string, _ int, _ string) {
 			copy(e.doc.paras[ka:], saved)
+			e.doc.runs = append(e.doc.runs, runs...)
+			e.doc.normalize(t) // sorts them in
 		})
 		if e.Text() == want { // OnChange may have changed it
 			ed := &e.area.ed
@@ -338,8 +364,8 @@ func (e *RichEditor) tab(outdent bool) bool {
 	return true
 }
 
-// enter splits the paragraph, or ends an empty item or code line's
-// block.
+// enter splits the paragraph, or ends an empty item, a code line's
+// block or, on its second empty last line, kept source.
 func (e *RichEditor) enter() {
 	ed := &e.area.ed
 	a, b := ed.selection()
@@ -354,6 +380,16 @@ func (e *RichEditor) enter() {
 		return
 	case empty && f.Kind == BlockCode && (k+1 == len(e.doc.paras) || e.doc.paras[k+1].Kind != BlockCode):
 		e.setParas(func(f *ParagraphFormat) { f.Kind, f.Lang = BlockParagraph, "" })
+		return
+	case empty && f.Source && e.sourceTail(k):
+		// The empty line before goes too: one paragraph, undone at once.
+		e.replaceMany([]richEdit{{a: pa - 1, b: pa}}, func(string) {
+			e.doc.paras[k-1] = ParagraphFormat{Quote: f.Quote}
+		})
+		e.area.sync(true)
+		e.syncActions()
+		e.kindNow = e.kindName(e.ParagraphFormat())
+		e.announce(e.kindNow)
 		return
 	case empty && f.Quote && f.Kind == BlockParagraph:
 		e.setParas(func(f *ParagraphFormat) { f.Quote = false })
@@ -381,6 +417,17 @@ func (e *RichEditor) enter() {
 	if ok && a == b && atEnd {
 		e.autoFence(k, a)
 	}
+}
+
+// sourceTail reports whether empty paragraph k ends a kept-source block
+// after another empty line of it, so that Enter leaves the block. One
+// empty line stays in it, as a footnote's text may need.
+func (e *RichEditor) sourceTail(k int) bool {
+	if k == 0 || k+1 < len(e.doc.paras) && sameBand(e.doc.paras[k], e.doc.paras[k+1]) || !sameBand(e.doc.paras[k-1], e.doc.paras[k]) {
+		return false
+	}
+	a, b := e.bounds(k - 1)
+	return a == b
 }
 
 // backspace at a paragraph's start takes its format off before joining

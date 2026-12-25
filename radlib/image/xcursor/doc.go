@@ -34,8 +34,17 @@
 //
 // # Status
 //
-// Experimental: new in this release. Decode was compared with libXcursor
-// 1.2 (XcursorFilenameLoadImages) and Theme with XcursorLibraryPath and
-// XcursorLibraryLoadImages over the Adwaita theme; animated cursors from
-// other themes and odd index.theme files have not been compared.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// Checked against libXcursor 1.2.1 on the cursor themes of ten
+// distribution packages (2,469 cursor files, 132 of them animated): at 19
+// sizes Decode and File.Best give the same frames, sizes, hotspots,
+// delays and pixels, and Theme loads the same cursor for every name in
+// every one of those themes. On 20,000 random small theme trees with odd
+// index.theme files the lookups differ only where libXcursor finds nothing
+// and Theme finds a cursor: libXcursor gives up the whole search when a
+// parent list leads back to the theme it started from, or goes 32 themes
+// deep, and takes a CR at the end of a line as part of a name. Theme also
+// searches $XDG_DATA_DIRS (see SearchPath), which libXcursor does not.
 package xcursor

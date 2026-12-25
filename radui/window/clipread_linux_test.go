@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -127,6 +128,11 @@ func TestWaylandRequestClipboard(t *testing.T) {
 	if e := next("html"); e.ID != id || e.Err != nil || e.Type != MimeHTML || !bytes.Equal(e.Data, html) {
 		t.Errorf("html: ID %d, %s, %d bytes, %v", e.ID, e.Type, len(e.Data), e.Err)
 	}
+	// The app may hold the old offer still, whose owner has nothing to give.
+	wlPump(t, a, "new offer", func() bool {
+		o := a.be.(*wlBackend).clip.offer
+		return o != nil && slices.Contains(o.Mimes, "UTF8_STRING")
+	})
 	w.RequestClipboard(ClipboardRequest{})
 	if e := next("text"); e.Err != nil || e.Type != MimeText || string(e.Data) != "new" {
 		t.Errorf("text: %+v", e)

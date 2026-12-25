@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -334,6 +335,34 @@ func TestShrink(t *testing.T) {
 	}
 }
 
+// Several large frames under way at once, as of a window that plays a large
+// film, and then one at a time: all of them give their memory back, not only
+// the one that is used again.
+func TestShrinkResting(t *testing.T) {
+	d := open(t)
+	var large []*device.Frame
+	for range 3 {
+		f := newFrame(t, d)
+		f.Texels.Append(33 << 20)
+		large = append(large, f)
+	}
+	for _, f := range large {
+		submit(t, d, f)
+	}
+	for range 200 {
+		submit(t, d, newFrame(t, d))
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	held := 0
+	for _, f := range d.free {
+		held += f.held()
+	}
+	if held > 4<<20 {
+		t.Errorf("%d MB are still held after 200 small frames", held>>20)
+	}
+}
+
 // A frame with a mistake is refused, and the device goes on.
 func TestMistakes(t *testing.T) {
 	d, e := open(t), open(t)
@@ -438,7 +467,7 @@ func stuck(t *testing.T, d *Device, n int) (list []*ticket) {
 			t.Fatal(err)
 		}
 		k := &ticket{d: d, event: e}
-		d.flying = append(d.flying, flying{k, time.Now()})
+		d.flying = append(d.flying, flying{k, 0})
 		list = append(list, k)
 	}
 	return list
@@ -519,6 +548,21 @@ func TestSlow(t *testing.T) {
 	time.Sleep(5 * time.Millisecond)
 	if _, err := d.Drawn(k, nil, nil); err == nil || !strings.Contains(err.Error(), "didn't draw") || d.Err() == nil {
 		t.Errorf("Drawn = %v, Err = %v", err, d.Err())
+	}
+}
+
+// The time in which the computer slept doesn't make a frame slow.
+func TestSlept(t *testing.T) {
+	d := open(t)
+	k := stuck(t, d, 1)[0]
+	d.mu.Lock()
+	d.looked = time.Now().Add(-8 * time.Hour)
+	d.mu.Unlock()
+	if done, err := d.Drawn(k, nil, nil); done || err != nil {
+		t.Errorf("Drawn = %v, %v", done, err)
+	}
+	if idle, err := d.Idle(); idle || err != nil {
+		t.Errorf("Idle = %v, %v", idle, err)
 	}
 }
 
@@ -640,4 +684,50 @@ func TestOpen(t *testing.T) {
 			t.Errorf("%v: Passing %v, Away %v after a card opened", z.err, p, a)
 		}
 	}
+}
+
+// DXGI and the immediate context may not be used at the same time, so making
+// what shows a window waits while another one's frame is sent off.
+func TestNewChainLocksContext(t *testing.T) {
+	d := open(t)
+	user := win32.NewDLL("user32.dll")
+	h, _, err := user.Proc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(win32.UTF16Ptr("STATIC"))), 0,
+		0x80000000, 0, 0, 200, 100, 0, 0, 0, 0) // WS_POPUP, not shown
+	if h == 0 {
+		t.Fatal(err)
+	}
+	defer user.Proc("DestroyWindow").Call(h)
+	d.mu.Lock() // as Submit has it while it uses the context
+	var c device.WindowChain
+	made := make(chan error, 1)
+	go func() {
+		var err error
+		c, err = d.NewChain(h, image.Pt(200, 100), nil)
+		made <- err // before Close, which takes the lock too
+	}()
+	select {
+	case err = <-made:
+		d.mu.Unlock()
+		t.Errorf("NewChain (%v) used DXGI while the immediate context was in use", err)
+	case <-time.After(500 * time.Millisecond):
+		d.mu.Unlock()
+		err = <-made
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+}
+
+// A window that no chain can be made for leaves the lock free.
+func TestNewChainFails(t *testing.T) {
+	d := open(t)
+	if c, err := d.NewChain(0, image.Pt(200, 100), nil); err == nil {
+		c.Close()
+		t.Fatal("a chain without a window")
+	}
+	if !d.mu.TryLock() {
+		t.Fatal("the lock is still held")
+	}
+	d.mu.Unlock()
 }

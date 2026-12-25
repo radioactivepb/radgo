@@ -11,6 +11,7 @@ import (
 	"math"
 	"sync"
 
+	"git.radon.win/radon/radgo/radlib/image/jbig2"
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 	"git.radon.win/radon/radgo/radlib/internal/jpegrecode"
 )
@@ -18,8 +19,6 @@ import (
 // DefaultMaxImagePixels is the largest width times height of an image
 // that Reader.DecodeImage decodes when ImageOptions.MaxPixels is zero:
 // 2^26 pixels.
-//
-// Experimental: new in 0.4.
 const DefaultMaxImagePixels = 1 << 26
 
 // ErrUnsupportedImage is wrapped by the errors of Reader.DecodeImage for a
@@ -27,8 +26,6 @@ const DefaultMaxImagePixels = 1 << 26
 // colour space or a 12-bit JPEG. It matches errors.ErrUnsupported. An
 // image filter without a decoder is an *UnsupportedFilterError instead,
 // which matches errors.ErrUnsupported too.
-//
-// Experimental: new in 0.4.
 var ErrUnsupportedImage = errs.Unsupported("pdf: unsupported image")
 
 // Is reports whether target is errors.ErrUnsupported.
@@ -36,8 +33,6 @@ func (e *UnsupportedFilterError) Is(target error) bool { return target == errors
 
 // ImageOptions configure Reader.DecodeImage. A nil *ImageOptions means all
 // defaults.
-//
-// Experimental: new in 0.4.
 type ImageOptions struct {
 	// MaxPixels bounds width times height of the image, of its mask and of
 	// the result; more is an error wrapping ErrTooLarge. Zero means
@@ -52,8 +47,9 @@ type ImageOptions struct {
 	Resources Dict
 
 	// NoMask leaves out the image's soft mask, stencil mask or colour key
-	// and returns the opaque image. To get a soft mask by itself, decode
-	// the stream that the image's /SMask entry refers to.
+	// and returns the opaque image. An image that is itself a stencil mask
+	// is still an *image.Alpha. To get a soft mask by itself, decode the
+	// stream that the image's /SMask entry refers to.
 	NoMask bool
 }
 
@@ -83,10 +79,10 @@ func (o *ImageOptions) maxPixels() int64 {
 //     draw.DrawMask;
 //   - with a soft mask (SMask), a stencil mask (Mask stream) or a colour
 //     key (Mask array): *image.NRGBA, or *image.NRGBA64 for 16-bit
-//     samples. When the mask has more pixels than the image in a
-//     direction, the result has the mask's size in that direction, with
-//     the image's pixels repeated, since the mask often holds the fine
-//     detail;
+//     samples (the mask's own samples are rounded to 8 bits). When the
+//     mask has more pixels than the image in a direction, the result has
+//     the mask's size in that direction, with the image's pixels repeated,
+//     since the mask often holds the fine detail;
 //   - otherwise *image.Gray, *image.RGBA (opaque) or *image.CMYK,
 //     *image.Gray16 or *image.RGBA64 for 16-bit samples (16-bit CMYK is
 //     rounded to 8 bits), and *image.Paletted for an Indexed colour space.
@@ -105,7 +101,10 @@ func (o *ImageOptions) maxPixels() int64 {
 // the data have all bits set, which is white in grey and RGB and "not
 // painted" in a stencil mask, as in poppler.
 //
-// JPXDecode and JBIG2Decode are not supported (*UnsupportedFilterError).
+// A damaged JBIG2 image is an error, too, and one that image/jbig2 does not
+// decode is ErrUnsupportedImage.
+//
+// JPXDecode is not supported (*UnsupportedFilterError).
 // Neither are the colour spaces Lab, Separation, DeviceN and Pattern, and
 // arithmetic-coded, lossless or 12-bit JPEGs (ErrUnsupportedImage). The
 // other errors wrap ErrMalformed, ErrTooLarge or ErrDecodeBudget, or come
@@ -122,12 +121,11 @@ func (o *ImageOptions) maxPixels() int64 {
 //
 // The size of the unpacked samples counts against Options.MaxStreamSize
 // and Options.MaxDecodeTotal, whether the data has them all or not, and a
-// pixel counts as at least half a byte against the total. The masks and
+// pixel counts as at least half a byte against the total, one of a JBIG2
+// image as a byte more. The masks and
 // colour tables of an image (and the profile, in ImageICC) are counted
 // again for each image that uses them. A book of many hundred scanned colour pages can need a larger
 // MaxDecodeTotal.
-//
-// Experimental: new in 0.4.
 func (r *Reader) DecodeImage(s *Stream, opt *ImageOptions) (image.Image, error) {
 	d := newImageDecoder(r, s, opt)
 	m, err := d.load(s, kindImage)
@@ -175,11 +173,9 @@ func (r *Reader) DecodeImage(s *Stream, opt *ImageOptions) (image.Image, error) 
 // DecodeImage then does not use. Pass the profile with the
 // result of DecodeImage to icc.ToSRGB in image/icc for exact colours; for
 // a CMYK image with a mask, decode with NoMask, since the mask makes
-// DecodeImage convert it. opt's Resources are used as in DecodeImage. The
-// errors are those of ReadStream and, for the colour space, of
-// DecodeImage.
-//
-// Experimental: new in 0.4.
+// DecodeImage convert it. A profile inside the JPEG itself is not looked
+// for. Of opt, only Resources is used, as in DecodeImage. The errors are
+// those of ReadStream and, for the colour space, of DecodeImage.
 func (r *Reader) ImageICC(s *Stream, opt *ImageOptions) ([]byte, error) {
 	d := newImageDecoder(r, s, opt)
 	o := d.get(s.Dict["ColorSpace"])
@@ -512,6 +508,14 @@ func (d *imageDecoder) load(s *Stream, kind imageKind) (*rawImage, error) {
 		if m.cs == nil || m.cs.comps() != n {
 			m.cs = &imageSpace{model: colorModel(n)}
 		}
+	case last.name == "JBIG2Decode":
+		if err := d.jbig2(m, last.parms); err != nil {
+			return nil, err
+		}
+		bpc = 1
+		if m.cs == nil || m.cs.comps() != 1 {
+			m.cs = &imageSpace{model: modelGray}
+		}
 	default:
 		return nil, &UnsupportedFilterError{last.name}
 	}
@@ -593,6 +597,41 @@ const (
 	// for. Work beyond that is charged a byte for each pixel.
 	jpegScans = 16
 )
+
+// jbig2 decodes m.data, a JBIG2 page, to samples as the filter defines them:
+// packed, and 0 for black.
+func (d *imageDecoder) jbig2(m *rawImage, parms Dict) error {
+	opt := &jbig2.Options{Width: m.w, Height: m.h, MaxPixels: -1} // load checked them
+	if g, ok := parms["JBIG2Globals"].(*Stream); ok {
+		var err error
+		if opt.Globals, err = d.r.readStream(g, d.ps); err != nil {
+			return fmt.Errorf("JBIG2Globals: %w", err)
+		}
+	}
+	// It is decoded to a byte for each pixel.
+	if err := d.chargeSamples(int64(m.w)*int64(m.h), 0); err != nil {
+		return err
+	}
+	img, err := jbig2.Decode(m.data, opt)
+	switch {
+	case errors.Is(err, jbig2.ErrUnsupported):
+		return fmt.Errorf("%w: %v", ErrUnsupportedImage, err)
+	case errors.Is(err, jbig2.ErrTooLarge):
+		return fmt.Errorf("%w: %v", ErrTooLarge, err)
+	case err != nil:
+		return fmt.Errorf("%w: %v", ErrMalformed, err)
+	}
+	stride := (m.w + 7) / 8
+	out := make([]byte, stride*m.h)
+	for y := range m.h {
+		row := out[y*stride:][:stride]
+		for x, v := range img.Pix[y*img.Stride:][:m.w] {
+			row[x>>3] |= (v ^ 1) << (7 - x&7)
+		}
+	}
+	m.data = out
+	return nil
+}
 
 // jpegWork returns the pixels that one scan of a w x h JPEG works on at
 // most: whole units, of up to 32 x 32 pixels each.

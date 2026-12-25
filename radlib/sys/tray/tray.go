@@ -107,18 +107,32 @@
 //
 // # Status
 //
-// Experimental: the StatusNotifierItem and dbusmenu backend has been tested
-// against a fake StatusNotifierWatcher and host on a private bus, not
-// against a real panel. On macOS a menu-bar icon with New Note and Quit was
-// tried by hand through the Notes app (0.2). The Windows backend's message
-// handling is tested with a fake shell; it compiles for 386, amd64 and
-// arm64. The icon, its tooltip and its menu were tried by hand on Windows
-// 11 (0.3), where the menu opened at the bottom right of the screen instead
-// of at the pointer; that is fixed since (#113), not tried by hand again.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Names marked Experimental are outside it.
+//
+// The StatusNotifierItem and dbusmenu backend is tested
+// against a fake StatusNotifierWatcher and host on a private bus. On KDE
+// Plasma 6.8 the icon, its tooltip and its menu were tried by hand (0.2),
+// and clicks, check and radio marks, a submenu and changes while open have
+// been used in its panel since. On macOS a menu-bar icon with New Note and
+// Quit was tried by hand through the Notes app (0.2), and the menu again by
+// script on macOS 27 (Apple silicon). The Windows backend's message handling
+// is tested with a fake shell; it compiles for 386, amd64 and arm64. The
+// icon, its tooltip and its menu were tried by hand on Windows 11 x64 (0.3),
+// and menu clicks again since. The menu opened at the bottom right of the
+// screen instead of at the pointer in 0.3; that is fixed since (#113).
+// Status, the attention icon, OnScroll, a middle click and the icon's return
+// when Explorer restarts have not been checked on a real desktop.
 //
 // OnMenu, CloseMenu and changing an open menu are new in 0.6. They were
 // tried on Windows 11, macOS 27 and KDE Plasma 6.8. GNOME was not tried:
 // what it sends was read in the source of its AppIndicator extension 57.
+//
+// Options.WaitForHost is new in 0.7. It is tested against a fake watcher
+// and a fake shell, and was tried with a panel already running on KDE
+// Plasma, macOS and Windows 11, not at a real login.
+//
+// After Close the setters do nothing.
 //
 // # Windows limits
 //
@@ -127,11 +141,14 @@
 // the system's application icon. Template, OnScroll (the notification
 // area reports no wheel) and the Image and Icon of menu items are not
 // used. Tooltips show at most 127 UTF-16 units. If no taskbar runs when
-// New is called, New returns ErrUnavailable rather than waiting for one.
+// New is called, New returns ErrUnavailable; set Options.WaitForHost to
+// wait for one.
 package tray
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"image"
 )
 
@@ -206,7 +223,7 @@ type Options struct {
 	// OnActivate runs on a primary click (Linux and Windows; on macOS
 	// only when the item has no menu). OnSecondaryActivate runs on a
 	// middle click (Linux, Windows). OnScroll gets wheel movement over
-	// the icon (Linux).
+	// the icon (Linux), with the delta as the panel sends it.
 	OnActivate          func()
 	OnSecondaryActivate func()
 	OnScroll            func(delta int, horizontal bool)
@@ -218,10 +235,43 @@ type Options struct {
 	//
 	// Experimental: new in 0.6.
 	OnMenu func(open bool)
+
+	// WaitForHost makes New wait for the tray to appear instead of
+	// returning ErrUnavailable, for a program started at login, before
+	// the panel or taskbar is up. On Linux and the BSDs New waits for a
+	// StatusNotifierWatcher and for a host registered with it; on
+	// Windows it waits while the shell refuses the icon. macOS ignores
+	// the field.
+	//
+	// New waits until its context ends: the 5 seconds it otherwise
+	// allows a context without a deadline do not apply. With a context
+	// that never ends, such as context.Background(), New waits for ever
+	// on a desktop without a tray (GNOME without the AppIndicator
+	// extension, for instance). When the context ends during the wait,
+	// New returns an error that matches both ErrUnavailable and the
+	// context's error with errors.Is. New blocks while it waits, so on
+	// Linux and Windows a program with a window of its own calls it on
+	// another goroutine (on macOS it does not wait, and must be on the
+	// main thread). On Linux and the BSDs, New does not wait for a
+	// session bus: without one it returns ErrUnavailable at once.
+	//
+	// Experimental: new in 0.7.
+	WaitForHost bool
 }
 
 // ErrUnavailable is returned when the desktop has no tray: on Linux,
 // when no StatusNotifierWatcher runs (GNOME without the AppIndicator
 // extension, for instance); on Windows, when the shell refuses the icon
-// (no taskbar, as in a service).
+// (no taskbar, as in a service). Options.WaitForHost waits for a tray
+// instead.
 var ErrUnavailable = errors.New("tray: no system tray")
+
+// unavailableAfterWait makes the error of a New that waited for a host
+// (Options.WaitForHost) and whose ctx ended match ErrUnavailable as well as
+// ctx.Err().
+func unavailableAfterWait(ctx context.Context, err error) error {
+	if cerr := ctx.Err(); err != nil && cerr != nil && !errors.Is(err, ErrUnavailable) {
+		return fmt.Errorf("%w: %w", ErrUnavailable, cerr)
+	}
+	return err
+}

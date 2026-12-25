@@ -7,7 +7,9 @@ import "git.radon.win/radon/radgo/radui/gfx"
 // act as one with SetTitleBarAreas. Backends ask titleBarPart when the
 // user presses (Wayland, X11, macOS) or when the system hit-tests
 // (Windows, WM_NCHITTEST), so nothing is sent to the platform when the
-// areas change.
+// areas change. Wayland also keeps track of whether the pointer is over
+// the content or the title bar, so SetTitleBarAreas tells it
+// (titleAreasWatcher).
 
 // TitleBarPart says what a part of a custom title bar does.
 type TitleBarPart uint8
@@ -49,13 +51,27 @@ const maxTitleBarAreas = 256
 // (Options.PreferSystemTitleBar) or the window has no decorations, the areas
 // are kept and have no effect. It does nothing for other windows; areas
 // past the 256th are ignored.
+//
+// The new areas hold from the next press, also when the pointer has not
+// moved since. On Wayland, where the pointer over a TitleBarDrag area is
+// not over the content, new areas that change which of the two a still
+// pointer is on send the PointerEnter or PointerLeave at once.
 func (w *Window) SetTitleBarAreas(areas ...TitleBarArea) {
 	if !w.customOption || w.closed {
 		return
 	}
 	w.titleMu.Lock()
-	defer w.titleMu.Unlock()
 	w.titleAreas = append(w.titleAreas[:0], areas[:min(len(areas), maxTitleBarAreas)]...)
+	w.titleMu.Unlock()
+	if tw, ok := w.be.(titleAreasWatcher); ok {
+		tw.titleAreasChanged()
+	}
+}
+
+// titleAreasWatcher is implemented by backends that remember what is
+// under the pointer between its motions.
+type titleAreasWatcher interface {
+	titleAreasChanged()
 }
 
 // TitleBarAreas returns a copy of the areas SetTitleBarAreas last set.

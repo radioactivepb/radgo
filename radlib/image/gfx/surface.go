@@ -4,6 +4,9 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"sync/atomic"
+
+	"git.radon.win/radon/radgo/internal/frozen"
 )
 
 // DefaultTolerance is the default maximum distance, in device pixels,
@@ -29,7 +32,27 @@ type Surface struct {
 	mp      maskedPainter // reused by wrap
 	lcdFull []uint8       // full coverage, for drawLCD
 	layer   *layer        // innermost SaveLayer target, nil for the surface
+	frozen  uint64        // see Freeze; 0 without a promise
 }
+
+var freezes atomic.Uint64
+
+func init() { frozen.Of = func(s any) uint64 { return s.(*Surface).frozen } }
+
+// Freeze promises that nothing writes to Pix from now on. A renderer that
+// has a copy of the picture on the graphics card then needn't read it each
+// time it is drawn, only to find out whether it is still the same. That pays
+// for large pictures that are drawn in many frames, such as the background of
+// a window. Nothing else changes, and without the promise the picture is
+// right too.
+//
+// Drawing on s, Set and CopyFrom end the promise by themselves: call Freeze
+// again when the picture is finished. They can't know of other writes, those
+// to Pix or through another Surface with the same memory. After such a write
+// call Freeze before the picture is drawn, or the old one may be shown.
+//
+// Experimental: new in 0.7.
+func (s *Surface) Freeze() { s.frozen = freezes.Add(1) }
 
 type state struct {
 	xf   Affine
@@ -339,6 +362,9 @@ func (s *Surface) Set(x, y int, c color.Color) {
 		return
 	}
 	p := fromStd(c)
+	if s.frozen != 0 {
+		s.frozen = 0
+	}
 	i := y*s.Stride + x*4
 	s.Pix[i], s.Pix[i+1], s.Pix[i+2], s.Pix[i+3] = p.b, p.g, p.r, p.a
 }
@@ -385,6 +411,9 @@ func (s *Surface) CopyFrom(src *Surface, sx, sy, w, h, dx, dy int) {
 	h = min(h, src.H-sy, s.H-dy)
 	if w <= 0 || h <= 0 {
 		return
+	}
+	if s.frozen != 0 {
+		s.frozen = 0
 	}
 	n := w * 4
 	if src == s && dy > sy {

@@ -2,7 +2,7 @@ package a11y
 
 // RequestKinds is a set of RequestKind values. The zero value is the
 // empty set.
-type RequestKinds uint16
+type RequestKinds uint64
 
 // KindsOf returns the set of kinds.
 func KindsOf(kinds ...RequestKind) RequestKinds {

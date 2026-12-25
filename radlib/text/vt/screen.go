@@ -3,6 +3,7 @@ package vt
 import (
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/text/vt/keys"
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
 )
 
@@ -109,10 +110,9 @@ type Modes struct {
 	BracketedPaste bool
 	AltScreen      bool
 	Mouse          MouseMode
-	MouseSGR       bool // 1006: report as CSI < b;x;y M/m
 	// MouseEncoding is how mouse reports are written (modes 1005, 1006,
-	// 1015, 1016; the last one set wins). MouseSGR is kept for mode 1006.
-	MouseEncoding MouseEncoding
+	// 1015, 1016; the last one set wins).
+	MouseEncoding keys.MouseFormat
 	// AltScroll (mode 1007, on by default): the wheel on the alternate
 	// screen sends arrow keys when the program doesn't take the mouse.
 	AltScroll   bool
@@ -131,9 +131,9 @@ type Modes struct {
 	// given to SetCursorDefault.
 	CursorShape CursorShape
 	CursorBlink bool
-	// KeyFlags are the kitty keyboard protocol flags (KeyDisambiguate...)
-	// of the screen in use; ModifyOtherKeys is xterm's level, 0 to 2.
-	KeyFlags        uint8
+	// KittyFlags are the kitty keyboard protocol's flags of the screen in use.
+	KittyFlags keys.KittyFlags
+	// ModifyOtherKeys is the level of xterm's mode of that name, 0 to 2.
 	ModifyOtherKeys uint8
 	// ReverseVideo (DECSCNM, mode 5): the screen's default foreground and
 	// background change places, as tput flash does for a moment.
@@ -143,16 +143,15 @@ type Modes struct {
 	Newline bool
 }
 
-// MouseEncoding is a mouse report format.
-type MouseEncoding uint8
-
-const (
-	MouseX10       MouseEncoding = iota // CSI M b x y, bytes, up to 223
-	MouseUTF8                           // 1005: the same, coordinates in UTF-8
-	MouseSGREnc                         // 1006: CSI < b ; x ; y M/m
-	MouseURXVT                          // 1015: CSI b ; x ; y M
-	MouseSGRPixels                      // 1016: SGR, in pixels
-)
+// Keys returns the modes that change what keys send, for keys.Encode.
+//
+// Experimental: new in 0.7.
+func (m Modes) Keys() keys.Modes {
+	return keys.Modes{
+		AppCursor: m.AppCursor, AppKeypad: m.AppKeypad, Newline: m.Newline,
+		KittyFlags: m.KittyFlags, ModifyOtherKeys: m.ModifyOtherKeys,
+	}
+}
 
 // CursorShape is the text cursor's shape.
 type CursorShape uint8
@@ -217,6 +216,7 @@ func (s *Screen) decscusr(ps int) {
 	case ps >= 1 && ps <= 6:
 		s.look = cursorLook{shape: CursorShape((ps - 1) / 2), set: true, blink: int8(1 - 2*((ps-1)%2))}
 	default:
+		s.unknown()
 		return
 	}
 	s.applyCursorLook()
@@ -247,42 +247,44 @@ const (
 type Screen struct {
 	// Shell integration (shellint.go): the OSC 7 directory, and the stable
 	// line numbers of OSC 133 prompts on the primary screen, in order.
-	cwdHost, cwdPath  string
-	marks             []int64
-	markInfo          []promptInfo   // what followed each mark, index for index
-	input             Pos            // where typing starts at the last prompt (133 B)
-	inputSet          bool           // input is that prompt's, and no command runs
-	cmdEvents         []CommandEvent // since TakeCommandEvents
-	output            [2]Pos         // the last command's output, from OSC 133 C to D
-	shellEditing      bool           // see SetShellEditing
-	writes            uint64         // calls to Write, for editStash
-	editStash         *editStash     // see keep
-	prompt            promptDraw     // where the shell started its prompt
-	ptyCols           int            // see PtySized; 0 until it is called
-	ptyRows           int            // the grid's rows at the last PtySized; 0 until then
-	pend              pendingSize    // see ResizeAtRedraw
-	edit              editRows       // see shellint.go
-	pasteSeen         bool           // a program on the primary screen has turned bracketed paste on
-	up                upMove         // see cursorUp
-	promptLFs         int            // line breaks since an erase to the end of the screen from column 0
-	promptOwn         int            // how many of them zsh's prompt has itself: see promptDraw.moved
-	pull              bool           // Resize takes rows back from the history: see redrawResize
-	resized           bool           // see TakeResized
-	cleared           clearedRows    // see settleCleared
-	rep               repaint        // see repaint.go
-	above             lineAbove      // see repaint.go
-	inErase           bool           // eraseLine is called by eraseDisplay
-	repaints          bool           // see SetRepaintsOnResize
-	redrawSign        RedrawSign     // see SetRedrawSign
-	eraseStartsPrompt bool           // see SetEraseStartsPrompt
-	ul                ulTable        // true underline colours (style.go)
-	textSizing        bool           // Options.TextSizing
-	sized             sizedTable     // text of other sizes in cells (sizedtext.go)
-	keepRefs          bool           // ids are not to be reclaimed now
-	clusters          clusterTable   // grapheme clusters in cells (cluster.go)
-	links             linkTable      // OSC 8 links in cells (links.go)
-	outputState       uint8          // 0 none, 1 running (C seen), 2 done (D seen)
-	innerShell        bool           // a shell runs as that command: see ShellChanged
+	cwdHost, cwdPath string
+	marks            []int64
+	markInfo         []promptInfo   // what followed each mark, index for index
+	input            Pos            // where typing starts at the last prompt (133 B)
+	inputSet         bool           // input is that prompt's, and no command runs
+	cmdEvents        []CommandEvent // since TakeCommandEvents
+	output           [2]Pos         // the last command's output, from OSC 133 C to D
+	shellEditing     bool           // see SetShellEditing
+	writes           uint64         // calls to Write, for editStash
+	editStash        *editStash     // see keep
+	prompt           promptDraw     // where the shell started its prompt
+	backTo           promptBack     // see pasteEnds
+	ptyCols          int            // see PtySized; 0 until it is called
+	ptyRows          int            // the grid's rows at the last PtySized; 0 until then
+	pend             pendingSize    // see ResizeAtRedraw
+	edit             editRows       // see shellint.go
+	pasteSeen        bool           // a program on the primary screen has turned bracketed paste on
+	up               upMove         // see cursorUp
+	promptLFs        int            // line breaks since an erase to the end of the screen from column 0
+	promptOwn        int            // how many of them zsh's prompt has itself: see promptDraw.moved
+	pull             bool           // Resize takes rows back from the history: see redrawResize
+	resized          bool           // see TakeResized
+	cleared          clearedRows    // see settleCleared
+	rep              repaint        // see repaint.go
+	above            lineAbove      // see repaint.go
+	inErase          bool           // eraseLine is called by eraseDisplay
+	repaints         bool           // see SetRepaintsOnResize
+	shell            ShellKind      // see SetShell
+	ul               ulTable        // true underline colours (style.go)
+	textSizing       bool           // Options.TextSizing
+	editorWidth      func(rune) int // SetLineEditorWidth
+	atEditor         bool           // OSC 133 A has come, and no C since
+	sized            sizedTable     // text of other sizes in cells (sizedtext.go)
+	keepRefs         bool           // ids are not to be reclaimed now
+	clusters         clusterTable   // grapheme clusters in cells (cluster.go)
+	links            linkTable      // OSC 8 links in cells (links.go)
+	outputState      uint8          // 0 none, 1 running (C seen), 2 done (D seen)
+	innerShell       bool           // a shell runs as that command: see ShellChanged
 
 	clearKeeps bool   // ED 2 pushes the screen into history: SetClearKeeps
 	wordSep    string // what ends a word for WordAt; "" is DefaultWordSeparators
@@ -312,7 +314,8 @@ type Screen struct {
 	modes       Modes
 	// graphemeDef is mode 2027's state after a reset (SetGraphemeDefault).
 	graphemeDef bool
-	tabs        []bool
+	tabs        []bool // for the widest the grid has been, or more
+	noTabs      bool   // TBC 3 cleared them all: a wider grid gets none
 	lastRune    rune
 	// Grapheme cluster segmentation of the text being printed: the state
 	// after the last character, and what the cell it went to then held.
@@ -324,6 +327,8 @@ type Screen struct {
 	// lastAtEdge: that character ended at the right edge, so the cursor
 	// could not move past it and is still on it.
 	lastAtEdge  bool
+	wraps       uint   // line breaks of text at the edge (see repeat)
+	repRow      []Cell // scratch for repeat
 	title       string
 	titles      []string // CSI 22 t pushes, CSI 23 t pops
 	bell        bool     // BEL since TakeBell
@@ -348,6 +353,7 @@ type Screen struct {
 	savedModes  map[int]bool      // XTSAVE
 	syncStart   time.Time         // when mode 2026 was last set
 	keys        [2]keyFlags       // kitty keyboard flags: main screen, alternate screen
+	wait        pictureWait       // see picturewait.go
 	// noFileMedia refuses kitty graphics that name a file or shm object.
 	noFileMedia   bool
 	maxImageBytes int
@@ -373,6 +379,7 @@ func NewScreen(cols, rows int, opt *Options) *Screen {
 	s := &Screen{reply: o.OnReply, cellW: 8, cellH: 16, noFileMedia: !o.FileMedia,
 		maxImageBytes: o.MaxImageBytes, version: o.Version, termName: o.TermName,
 		pointerKnown: o.PointerShapeKnown, textSizing: o.TextSizing}
+	s.wait.onResume = o.OnResume
 	if s.maxImageBytes <= 0 {
 		s.maxImageBytes = DefaultMaxImageBytes
 	}
@@ -417,9 +424,9 @@ func (s *Screen) reset() {
 	s.savedModes = nil
 	s.marks, s.markInfo, s.inputSet = nil, nil, false
 	s.edit = editRows{}
-	s.outputState, s.cmdEvents = 0, nil
+	s.outputState, s.cmdEvents, s.atEditor = 0, nil, false
 	s.settleHeld(true)
-	s.prompt = promptDraw{}
+	s.prompt, s.backTo = promptDraw{}, promptBack{}
 	if s.progress != (Progress{}) {
 		s.progress, s.progressSeen = Progress{}, true
 	}
@@ -458,26 +465,61 @@ func (s *Screen) softReset() {
 }
 
 func (s *Screen) resetTabs() {
-	s.tabs = make([]bool, s.cols)
-	for i := 8; i < s.cols; i += 8 {
+	clear(s.tabs)
+	for i := 8; i < len(s.tabs); i += 8 {
 		s.tabs[i] = true
+	}
+	s.noTabs = false
+	s.growTabs()
+}
+
+// growTabs makes tab stops for the columns of a wider grid. Those that are
+// there stay as they are, also when the grid gets narrower.
+func (s *Screen) growTabs() {
+	for x := len(s.tabs); x < s.cols; x++ {
+		s.tabs = append(s.tabs, x > 0 && x%8 == 0 && !s.noTabs)
 	}
 }
 
-// Write feeds program output into the terminal.
+// Write feeds program output into the terminal. It takes all of p and never
+// fails. With Options.OnResume it can return before all of it is shown: see
+// Waiting.
 func (s *Screen) Write(p []byte) (int, error) {
-	s.writes++
+	if s.wait.job != nil && s.keep(p) {
+		return len(p), nil
+	}
+	s.wait.quick = quickWait
 	s.payWorkTime()
-	s.payWork(int64(len(p)))
+	s.write(keptOutput{b: p}, nil)
+	return len(p), nil
+}
+
+// write parses k, after first has run if that is not nil. What comes after a
+// picture that is waited for is kept.
+func (s *Screen) write(k keptOutput, first func()) {
+	p := k.b
+	s.writes++
+	if !k.paid {
+		s.payWork(int64(len(p)))
+	}
 	if s.rep.live {
 		s.swapGrid()
 	}
-	s.parser.write(p)
+	if first != nil {
+		first()
+	}
+	if n := s.parser.write(p); n < len(p) {
+		s.keepRest(p[n:])
+		p = p[:n]
+	}
 	if s.rep.in {
 		s.repaintWrite()
 	}
 	if s.above.set && !s.rep.live {
 		s.drawnWhole()
+	}
+	if len(p) == 0 && first != nil {
+		return // no output came, so it says nothing of the shell's drawing
 	}
 	if len(s.prompt.held) > 0 {
 		s.settleHeld(false)
@@ -488,7 +530,6 @@ func (s *Screen) Write(p []byte) (int, error) {
 	if s.prompt.copyBurst {
 		s.dropCopy(len(p))
 	}
-	return len(p), nil
 }
 
 // Size returns columns and rows.
@@ -598,7 +639,7 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	s.cols, s.rows = cols, rows
 	s.top, s.bot = 0, rows-1
 	s.resetColumns()
-	s.resetTabs()
+	s.growTabs()
 	s.dirty = make([]bool, rows)
 	s.markAllDirty()
 	s.cur.y = clamp(s.cur.y, 0, rows-1)

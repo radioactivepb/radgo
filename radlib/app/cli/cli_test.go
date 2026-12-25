@@ -93,6 +93,14 @@ func TestRun(t *testing.T) {
 		{args: "open -aox f", ran: "open", pos: []string{"f"}, all: true, output: "x", color: "auto"},
 		{args: "open -va f", ran: "open", pos: []string{"f"}, all: true, verbose: true, color: "auto"},
 		{args: "open -n3 f", ran: "open", pos: []string{"f"}, n: 3, color: "auto"},
+		// As in getopt, '=' inside an attached value is part of it, and
+		// right after the letter it is flag's separator.
+		{args: "open -okey=v f", ran: "open", pos: []string{"f"}, output: "key=v", color: "auto"},
+		{args: "open -aokey=v f", ran: "open", pos: []string{"f"}, all: true, output: "key=v", color: "auto"},
+		{args: "open -o=x f", ran: "open", pos: []string{"f"}, output: "x", color: "auto"},
+		{args: "open -a=true f", ran: "open", pos: []string{"f"}, all: true, color: "auto"},
+		{args: "open -ao=x f", usage: true},
+		{args: "open -va=true f", usage: true},
 		{args: "open f -a g --output=y", ran: "open", pos: []string{"f", "g"}, all: true, output: "y", color: "auto"},
 		{args: "open f -- -a", ran: "open", pos: []string{"f", "-a"}, color: "auto"},
 		{args: "open -o -- f", ran: "open", pos: []string{"f"}, output: "--", color: "auto"},

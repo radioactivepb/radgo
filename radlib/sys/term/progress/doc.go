@@ -16,15 +16,19 @@
 // On a terminal (Mode Auto or Live) the bars sit at the bottom of the
 // screen and redraw every Interval. A bar that is done leaves the live
 // area and stays above it as a finished line. Lines written to
-// [Display.Writer] also appear above the bars. When the output is not a
+// [Display.Writer] also appear above the bars. A finished or failed
+// bar's line is cut to the terminal's width there; write a long error to
+// [Display.Writer] as well. When the output is not a
 // terminal (Mode Plain, or Auto with a pipe or file), each bar prints a
 // line at most every PlainInterval and one when it ends, so logs stay
-// short.
+// short. A bar with [BarOptions].Remove prints none when it ends well.
+// Mode Live with an output that is not a terminal draws plain lines too.
 //
 // The live area starts on the cursor's line: end text written to Out
 // before [New] with a line break, or it is replaced. [Display.Writer] is
-// for whole lines: text without a line break waits for one (or for
-// Close, or 4 KiB). Do not prompt for input while a live display runs.
+// for whole lines, in live and plain output: text without a line break
+// waits for one (or for Close, or 4 KiB). Do not prompt for input while
+// a live display runs.
 //
 // A live display draws only what fits: bars wider than the terminal
 // are cut, and when there are more bars than rows, the rest are
@@ -56,9 +60,12 @@
 //
 // # Status
 //
-// Experimental: new in 0.3 (radgo #15). Tested through a pseudo-terminal
-// and the [git.radon.win/radon/radgo/radlib/text/vt] screen on Linux and
-// macOS. The Windows console path has no such test; it was tried by hand
-// on Windows 11 (0.3), where resizing the window, before the resize fix
-// (#105), could leave blank space and copies of the prompt.
+// Experimental: the Windows console has not been checked. The code that
+// draws the bars there has no test; it was tried by hand on Windows 11
+// before the resize fix (#105), which changed how the bars are drawn and
+// has not been run on a Windows console since.
+//
+// On Linux it is tested through a pseudo-terminal and the
+// [git.radon.win/radon/radgo/radlib/text/vt] screen, as on macOS, and it
+// was run in tmux 3.4.
 package progress

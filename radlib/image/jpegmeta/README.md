@@ -72,7 +72,6 @@ cmyk.jpg 16 8 4 false 1 false
   - [func (d \*Decoder) Decode(r io.Reader) (image.Image, \*Info, error)](<#Decoder.Decode>)
 - [type Info](<#Info>)
   - [func Decode(r io.Reader) (image.Image, \*Info, error)](<#Decode>)
-  - [func DecodeMax(r io.Reader, maxPixels int) (image.Image, \*Info, error)](<#DecodeMax>)
   - [func Parse(r io.Reader) (\*Info, error)](<#Parse>)
 
 
@@ -202,17 +201,6 @@ func main() {
 
 </p>
 </details>
-
-<a name="DecodeMax"></a>
-### func DecodeMax
-
-```go
-func DecodeMax(r io.Reader, maxPixels int) (image.Image, *Info, error)
-```
-
-DecodeMax is Decode with a limit of maxPixels (width times height of the frame header) in place of DefaultMaxPixels. maxPixels of zero or less means DefaultMaxPixels.
-
-Deprecated: use Decoder.Decode, as for the other image decoders.
 
 <a name="Parse"></a>
 ### func Parse

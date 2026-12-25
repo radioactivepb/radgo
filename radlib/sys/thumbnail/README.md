@@ -42,7 +42,7 @@ Not done: thumbnailer programs (.thumbnailer files), the D\-Bus thumbnailer serv
 
 ### Status
 
-Experimental: the layout, names, URI escaping and chunks follow the standard (version 0.9.0) and GLib's code, and are tested in a temporary cache only; sharing with Nautilus, Dolphin and Thunar has not yet been checked on a real desktop. The macOS and Windows private cache is tested on GitHub's machines only.
+Experimental: the layout, names, URI escaping and chunks follow the standard (version 0.9.0) and GLib's code, and are tested in a temporary cache only; sharing with Nautilus, Dolphin and Thunar has not yet been checked on a real desktop. The macOS and Windows private cache is tested on GitHub's machines, the Windows one on a PC too.
 
 ## Index
 
@@ -354,7 +354,7 @@ Errors: ErrNoApp without Options.App, an error for an invalid Source, and errors
 func (c *Cache) Thumbnail(ctx context.Context, path string, size Size) (image.Image, error)
 ```
 
-Thumbnail returns a thumbnail of the image file at path, at most size pixels on each side. It returns the cached one when it is valid; otherwise it makes one with Make, saves it in the cache and returns it. When the file cannot be made into a thumbnail (not an image, an unsupported format, damaged, over a limit) the failure is recorded (with Options.App, and unless the file is empty or changed meanwhile) and later calls return ErrFailed at once, until the file changes.
+Thumbnail returns a thumbnail of the image file at path, at most size pixels on each side. It returns the cached one when it is valid; otherwise it makes one with Make, saves it in the cache and returns it. When the file cannot be made into a thumbnail (not an image, an unsupported format, damaged, over a limit) the failure is recorded (with Options.App, and unless the file is empty or changed meanwhile) and later calls return ErrFailed at once, until the file changes. Anything but a regular file (a folder, a named pipe, a device) is not opened: it returns ErrFailed, without a record.
 
 Errors: ErrInCache for a file inside the cache folder, ErrFailed (wrapping the cause when it happened just now), ErrSize, ctx.Err() when ctx ends, and errors from reading the file or saving the thumbnail. When only the save fails, the thumbnail is returned too.
 

@@ -53,7 +53,9 @@ func seqLen(s string, i int) int {
 		for j := i + 2; j < end; j++ {
 			switch s[j] {
 			case 0x07:
-				return j + 1 - i
+				if c == ']' { // BEL is part of the other strings
+					return j + 1 - i
+				}
 			case esc:
 				if j+1 < len(s) && s[j+1] == '\\' {
 					if j+2-i > MaxSequence {
@@ -240,8 +242,6 @@ func Wrap(s string, cells int, m Model) []string {
 // the styling open at its start, so a short s with a long link can give
 // far more text than s holds: a caller with a limit on its output counts
 // the bytes it receives and stops.
-//
-// Experimental: new in 0.4.
 func WrapSeq(s string, cells int, m Model) iter.Seq[string] {
 	return func(yield func(string) bool) {
 		if s == "" {
@@ -250,8 +250,7 @@ func WrapSeq(s string, cells int, m Model) iter.Seq[string] {
 		spans := plan(newLayout(s).plain, cells, m)
 		if len(spans) == 0 {
 			// Only escape sequences: one empty line that keeps them.
-			yield(s)
-			return
+			spans = []span{{}}
 		}
 		var st state
 		var b strings.Builder
@@ -372,6 +371,10 @@ func plan(plain string, cells int, m Model) []span {
 // one after another, as rows. Newlines are not treated specially. A
 // cluster wider than cells takes a piece of its own; cells < 1 means no
 // limit. Empty s gives one empty piece.
+//
+// Experimental: the name may change. [strings.Cut], and Cut in other
+// packages for terminal text, take one part out of a string; this splits s
+// into rows.
 func Cut(s string, cells int, m Model) []string {
 	if cells < 1 {
 		return []string{s}
@@ -407,8 +410,6 @@ func Cut(s string, cells int, m Model) []string {
 // package comment). Many pieces inside one long sequence of styling
 // repeat it in each: a caller with a limit on its output counts the bytes
 // it receives and stops, as with [WrapSeq].
-//
-// Experimental: new in 0.4.
 func Isolate(pieces iter.Seq[string]) iter.Seq[string] {
 	return func(yield func(string) bool) {
 		var st state

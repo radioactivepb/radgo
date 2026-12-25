@@ -21,6 +21,8 @@ cmd.Env, _ = shellenv.Environ(ctx)
 
 The shell is \$SHELL, or the user's entry in /etc/passwd, or /bin/sh. It runs with fixed arguments (\-l \-i \-c and a fixed command), no terminal (in a new session), standard input from the null device and standard error discarded, and it is killed with everything it started when the time limit (DefaultTimeout) passes. Anything the start\-up files print is skipped: only the text between two random markers is parsed, and the output is cut off at DefaultMaxBytes. The command it runs is env \-0, which GNU coreutils, BusyBox, FreeBSD and macOS provide.
 
+SessionEnviron is about something else: on Linux it returns the desktop session's variables (DISPLAY, WAYLAND\_DISPLAY and the like) to a program that was started outside the session, over ssh or by a service.
+
 On Windows there is no login shell to ask: programs already inherit the user's environment, Load and Environ return os.Environ and LookPath is exec.LookPath.
 
 ### Status
@@ -36,6 +38,8 @@ Experimental: tested with stand\-in shells only, on Linux and GitHub's Macs. Rea
 - [func Load(ctx context.Context, opts \*Options) ([]string, error)](<#Load>)
 - [func LookPath(ctx context.Context, file string) (string, error)](<#LookPath>)
 - [func Reset()](<#Reset>)
+- [func SessionEnviron(ctx context.Context) ([]string, error)](<#SessionEnviron>)
+- [func SessionVariables() []string](<#SessionVariables>)
 - [type Options](<#Options>)
 
 
@@ -69,6 +73,12 @@ var (
     // or has no env -0.
     ErrNoEnv = errors.New("shellenv: shell printed no environment")
 )
+```
+
+<a name="ErrNoSession"></a>ErrNoSession is returned by SessionEnviron when the user has no open graphical session.
+
+```go
+var ErrNoSession = errors.New("shellenv: no graphical session is open")
 ```
 
 <a name="Environ"></a>
@@ -213,6 +223,49 @@ func Reset()
 ```
 
 Reset drops the environment Environ cached, so the next call runs the shell again: after the user changed their start\-up files, for example.
+
+<a name="SessionEnviron"></a>
+## func SessionEnviron
+
+```go
+func SessionEnviron(ctx context.Context) ([]string, error)
+```
+
+SessionEnviron returns the variables of the user's graphical session, as "NAME=value" strings, so that a program started over ssh or by a service can open a window there and reach the desktop. It asks systemd's logind for the session and the systemd user manager for the values.
+
+Only the names in SessionVariables are returned. One of them that is not returned is unset in the session, so drop all of them from the environment before adding these; otherwise a DISPLAY that ssh \-X forwarded stays:
+
+```
+env, err := shellenv.SessionEnviron(ctx)
+if err != nil {
+	return err
+}
+names := shellenv.SessionVariables()
+cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
+	name, _, _ := strings.Cut(kv, "=")
+	return slices.Contains(names, name)
+})
+cmd.Env = append(cmd.Env, env...)
+```
+
+Set all of them or none: programs choose by these variables where they keep their secrets, and one started with half of them may not find, or may discard, what it stored before.
+
+With two graphical sessions open for one user the user manager holds the variables of whichever set them last.
+
+It returns an error matching ErrNoSession when the user has no graphical session, and also while a session is starting, before its desktop has told systemd where the display is, so a service that runs at login may try again. A desktop that never tells systemd, as with some bare window managers, always gets it. SessionEnviron returns an error matching errors.ErrUnsupported outside Linux and on a system without logind or a systemd user manager, and the context's error when it ends first. A context without a deadline is given 10 seconds.
+
+Experimental: new in 0.7.
+
+<a name="SessionVariables"></a>
+## func SessionVariables
+
+```go
+func SessionVariables() []string
+```
+
+SessionVariables returns the names of the variables SessionEnviron can return: those that say where the desktop is and which one it is. The slice is the caller's.
+
+Experimental: new in 0.7.
 
 <a name="Options"></a>
 ## type Options

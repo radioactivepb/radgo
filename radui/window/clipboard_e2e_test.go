@@ -23,7 +23,7 @@ func TestClipboardE2E(t *testing.T) {
 		t.Fatal(a.Err())
 	}
 	defer a.Close()
-	w, err := a.NewWindow(Options{Title: "clip"})
+	w, err := a.NewWindow(Options{Title: "clip", Maximized: true}) // under the pointer on any screen
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,8 +60,9 @@ func TestClipboardE2E(t *testing.T) {
 
 	// A second app in the same process reads it through the compositor
 	// while the first serves it from its event loop on another goroutine.
-	stop := make(chan bool)
+	stop, stopped := make(chan bool), make(chan bool)
 	go func() {
+		defer close(stopped)
 		for {
 			select {
 			case <-stop:
@@ -83,6 +84,7 @@ func TestClipboardE2E(t *testing.T) {
 	got, ok := b.Clipboard()
 	pgot, pok := b.PrimarySelection()
 	close(stop)
+	<-stopped
 	if !ok || got != "hello ✓ clipboard" {
 		t.Errorf("clipboard = %q, %v", got, ok)
 	}
@@ -90,7 +92,6 @@ func TestClipboardE2E(t *testing.T) {
 		t.Errorf("primary = %q, %v", pgot, pok)
 	}
 	// The owner reads its own clipboard without a round trip.
-	time.Sleep(50 * time.Millisecond)
 	if s, ok := a.Clipboard(); !ok || s != "hello ✓ clipboard" {
 		t.Errorf("own clipboard = %q, %v", s, ok)
 	}

@@ -221,12 +221,19 @@ func TestVoiceOverE2E(t *testing.T) {
 		}
 		{
 			tx := name("a😀bc", 7, 7)
-			tx.Runs = []a11y.TextRun{{Start: 5, End: 6, Attrs: a11y.TextBold | a11y.TextStrikethrough}}
-			ad.Update(1, tree(tx, text("", 0, 0), 2, false))
+			// The first letter stands for a picture.
+			tx.Runs = []a11y.TextRun{{Start: 0, End: 1, Image: 10}, {Start: 5, End: 6, Attrs: a11y.TextBold | a11y.TextStrikethrough}}
+			pictured := tree(tx, text("", 0, 0), 2, false)
+			pictured.Nodes[2].Children = []uint64{10}
+			pictured.Nodes[10] = &a11y.Node{ID: 10, Role: a11y.RoleImage, Name: "cat"}
+			ad.Update(1, pictured)
 			attrs := field.Send("accessibilityAttributedStringForRange:", darwin.Range{Loc: 0, Len: 5})
 			has := func(at uint64, key string) bool {
 				d := attrs.Send("attributesAtIndex:effectiveRange:", at, uintptr(0))
 				return d.Send("objectForKey:", darwin.Global(key)) != 0
+			}
+			if key := "NSAccessibilityAttachmentTextAttribute"; !has(0, key) || has(1, key) {
+				t.Errorf("%s: want it on the picture only", key)
 			}
 			for _, key := range []string{"NSAccessibilityFontTextAttribute", "NSAccessibilityStrikethroughTextAttribute"} {
 				if !has(3, key) || has(4, key) {
@@ -366,6 +373,111 @@ func TestVoiceOverE2E(t *testing.T) {
 		step("dialog again", tree(name("a", 1, 1), text(secret, 0, 0), 9, true))
 		if n := list.Send("accessibilitySelectedChildren").SendUint("count"); n != 0 {
 			t.Errorf("the list kept %d selected children after the focus left", n)
+		}
+	})
+}
+
+// TestTerminalE2E checks that what the focused terminal prints is
+// announced, once it has paused and before the terminal tells that its
+// text and caret changed (radgo #544), and that a terminal that takes no
+// selection says that it can have one, so that VoiceOver reads the letter
+// at its cursor (radgo #545).
+func TestTerminalE2E(t *testing.T) {
+	if os.Getenv("RADUI_E2E") == "" {
+		t.Skip("set RADUI_E2E=1 to open real windows")
+	}
+	onMain(func() {
+		app := window.NewApp()
+		if app.Err() != nil {
+			t.Error(app.Err())
+			return
+		}
+		defer app.Close()
+		w, err := app.NewWindow(window.Options{Title: "a11y", Width: 300, Height: 200})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer w.Close()
+		pump(app, 200*time.Millisecond)
+		var reqs []a11y.Request
+		ad, err := a11y.Open(context.Background(), &a11y.Options{
+			OnRequest: func(r a11y.Request) { reqs = append(reqs, r) },
+			Native:    func(uint32) uintptr { return w.Native() },
+		})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer ad.Close()
+		pool := darwin.PoolPush()
+		defer darwin.PoolPop(pool)
+
+		var typed a11y.TypedKeys
+		show := func(s string, caret int) {
+			ad.Update(1, &a11y.Tree{Root: 1, Focus: 2, Nodes: map[uint64]*a11y.Node{
+				1: {ID: 1, Role: a11y.RoleWindow, Name: "a11y", States: a11y.Active, Children: []uint64{2}},
+				2: {ID: 2, Role: a11y.RoleTerminal, Name: "Terminal", States: a11y.Focusable | a11y.Focused | a11y.Editable | a11y.Multiline,
+					Bounds: gfx.Rect{W: 300, H: 200}, Text: &a11y.Text{Value: s, Caret: caret, SelStart: caret, SelEnd: caret, Typed: typed},
+					Refuses: a11y.KindsOf(a11y.SetText, a11y.InsertText, a11y.DeleteText, a11y.SetSelection)},
+			}})
+		}
+		show("$ make", 6)
+		term := darwin.ID(w.Native()).Send("accessibilityChildren").Send("objectAtIndex:", 0)
+		allowed := func(sel string) bool { return term.SendBool("isAccessibilitySelectorAllowed:", darwin.Sel(sel)) }
+		if !allowed("setAccessibilitySelectedTextRange:") || allowed("setAccessibilityValue:") {
+			t.Error("want the terminal's selection settable and its text not")
+		}
+		term.Send("setAccessibilitySelectedTextRange:", darwin.Range{Loc: 1, Len: 2})
+		pump(app, 50*time.Millisecond)
+		if len(reqs) > 0 {
+			t.Errorf("a selection that the terminal refuses came as %+v", reqs)
+		}
+		if r := term.SendUint("accessibilitySelectedTextRange"); r != 6 {
+			t.Errorf("the caret went to %d", r)
+		}
+
+		o := observe(t, "AXSelectedTextChanged", "AXValueChanged", "AXAnnouncementRequested")
+		if o == nil {
+			return
+		}
+		defer o.close()
+		names := func(d time.Duration) (out []string) {
+			pump(app, d)
+			for _, n := range o.take(app) {
+				s := n.name
+				if n.info != 0 && s == "AXAnnouncementRequested" {
+					s += " " + n.info.Send("objectForKey:", darwin.String("AXAnnouncementKey")).GoString()
+				}
+				out = append(out, s)
+			}
+			return out
+		}
+		names(0)
+		show("$ mak", 5) // the caret's row tells of itself at once
+		if got, want := names(0), []string{"AXSelectedTextChanged", "AXValueChanged"}; !slices.Equal(got, want) {
+			t.Errorf("erased a letter: %q, want %q", got, want)
+		}
+		const out = "$ mak\nbuild failed\n$ "
+		show("$ mak\nbuild failed\n", 19)
+		show(out, len(out))
+		// Nothing else follows: VoiceOver would read the caret's row over
+		// the announcement.
+		if got, want := names(time.Second), []string{"AXAnnouncementRequested build failed\n$"}; !slices.Equal(got, want) {
+			t.Errorf("output: %q, want %q", got, want)
+		}
+		// What Tab completed is said alone, too.
+		typed.Tab()
+		show(out+"Documents/", len(out)+10)
+		if got, want := names(time.Second), []string{"AXAnnouncementRequested Documents/"}; !slices.Equal(got, want) {
+			t.Errorf("completed: %q, want %q", got, want)
+		}
+		typed = a11y.TypedKeys{}
+		show(out, len(out))
+		names(0)
+		show(out, len(out)-1)
+		if got, want := names(0), []string{"AXSelectedTextChanged"}; !slices.Equal(got, want) {
+			t.Errorf("the caret moved: %q, want %q", got, want)
 		}
 	})
 }

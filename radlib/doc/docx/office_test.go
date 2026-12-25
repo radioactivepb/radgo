@@ -310,7 +310,7 @@ func boxDoc(t testing.TB) *Document {
 				SimpleTable([][]string{{"c1", "c2"}}, false),
 			},
 		}}),
-		Para(Run{TextBox: &TextBox{Width: 200, Outline: "none", Float: &FloatPosition{HFrom: "page", VFrom: "page", HAlign: "center", Y: 700, Wrap: "none"},
+		Para(Run{TextBox: &TextBox{Width: 200, NoOutline: true, Float: &FloatPosition{HFrom: "page", VFrom: "page", HAlign: "center", Y: 700, Wrap: "none"},
 			Blocks: []Block{Para(Link("A link in a box", "https://example.com/"), Run{Image: &Image{Data: testPNG(t), ContentType: "image/png", Width: 20, Height: 20}})}}}),
 	)
 	d.Section = &Section{Header: HeaderFooter{Default: []Block{Para(Text("Head "), Run{TextBox: &TextBox{Width: 100, Float: &FloatPosition{X: 380}, Blocks: []Block{Para(Text("Header box"))}}})}}}
@@ -355,7 +355,7 @@ func TestWriteTextBoxes(t *testing.T) {
 				t.Errorf("box %d: estimated height %v", i, h)
 			}
 		}
-		if g.Width != w.Width || g.Height != h || g.Fill != w.Fill || g.Outline != w.Outline || !reflect.DeepEqual(g.Float, w.Float) {
+		if g.Width != w.Width || g.Height != h || g.Fill != w.Fill || g.Outline != w.Outline || g.NoOutline != w.NoOutline || !reflect.DeepEqual(g.Float, w.Float) {
 			t.Errorf("box %d: %+v %+v, want %+v %+v", i, g, g.Float, w, w.Float)
 		}
 	}
@@ -365,7 +365,7 @@ func TestWriteTextBoxes(t *testing.T) {
 	if h := boxesOf(back.Section.Header.Default); len(h) != 1 || blocksText(h[0].Blocks) != "Header box" || h[0].Float == nil || h[0].Float.X != 380 {
 		t.Errorf("header boxes %+v", h)
 	}
-	if strings.Contains(back.Text(), "Inside the inline") || !strings.Contains(back.TextWith(TextOptions{TextBoxes: true}), "Inside the inline") {
+	if strings.Contains(back.Text(), "Inside the inline") || !strings.Contains(back.TextWith(&TextOptions{TextBoxes: true}), "Inside the inline") {
 		t.Errorf("text %q", back.Text())
 	}
 }
@@ -409,7 +409,7 @@ func TestTextBoxesLibreOffice(t *testing.T) {
 	txt := string(soffice.Convert(t, "boxes.docx", data, "txt:Text (encoded):UTF8"))
 	re := soffice.Convert(t, "boxes.docx", data, "docx")
 	keep(t, "boxes-lo.docx", re)
-	got := readBytes(t, re).TextWith(TextOptions{TextBoxes: true})
+	got := readBytes(t, re).TextWith(&TextOptions{TextBoxes: true})
 	for _, want := range []string{"Inside the inline box.", "Box heading", "first item", "A link in a box"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("after LibreOffice %q lacks %q (txt %q)", got, want, txt)

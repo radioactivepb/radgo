@@ -19,6 +19,9 @@ var allCodes = []Code{
 	KeyF19, KeyF20, KeyF21, KeyF22, KeyF23, KeyF24, KeyMediaPause, KeyMediaPlay,
 	KeyMediaFastForward, KeyKPHome, KeyKPUp, KeyKPPageUp, KeyKPLeft, KeyKPBegin, KeyKPRight,
 	KeyKPEnd, KeyKPDown, KeyKPPageDown, KeyKPInsert, KeyKPDelete,
+	KeyF25, KeyF26, KeyF27, KeyF28, KeyF29, KeyF30, KeyF31, KeyF32, KeyF33, KeyF34, KeyF35,
+	KeyMediaReverse, KeyLeftHyper, KeyRightHyper, KeyLeftMeta, KeyRightMeta, KeyISOLevel3Shift,
+	KeyISOLevel5Shift,
 }
 
 // Every key is known to the encoders: it types, is a modifier or a lock,
@@ -26,7 +29,7 @@ var allCodes = []Code{
 func TestCodes(t *testing.T) {
 	seen := map[rune]Code{}
 	for _, c := range allCodes {
-		k := KittyKey(c, Mods{})
+		k := kittyKey{Code: kittyCode(c)}
 		if k.Code == 0 {
 			t.Errorf("key %d has no kitty code", c)
 		}
@@ -35,12 +38,43 @@ func TestCodes(t *testing.T) {
 		}
 		seen[k.Code] = c
 		if nav := c.Nav(); nav != c {
-			if keypadMain[nav] == 0 || Encode(nav, Mods{}, Modes{}) == nil {
+			if keypadMain[nav] == 0 || legacy(nav, Mods{}, Modes{}) == nil {
 				t.Errorf("key %d is %d without Num Lock, which sends nothing", c, nav)
 			}
 			if c < KeyKP7 || c > KeyKPDecimal {
 				t.Errorf("key %d is not on the keypad, and is %d without Num Lock", c, nav)
 			}
+		}
+	}
+}
+
+// There is a key for every code of the protocol, and the rare ones have the
+// numbers it gives them.
+func TestEveryKittyKey(t *testing.T) {
+	have := map[rune]bool{}
+	for _, c := range allCodes {
+		have[kittyCode(c)] = true
+	}
+	for r := kittyEscape; r <= kittyISOLevel5Shift; r++ {
+		if !have[r] {
+			t.Errorf("no key has the code %d", r)
+		}
+	}
+	for c, want := range map[Code]string{
+		KeyF25: "\x1b[57388u", KeyF35: "\x1b[57398u", KeyMediaReverse: "\x1b[57431u",
+		KeyLeftHyper: "\x1b[57445u", KeyRightHyper: "\x1b[57451u",
+		KeyLeftMeta: "\x1b[57446u", KeyRightMeta: "\x1b[57452u",
+		KeyISOLevel3Shift: "\x1b[57453u", KeyISOLevel5Shift: "\x1b[57454u",
+	} {
+		k := Key{Code: c, Position: c}
+		if got := string(Encode(k, Modes{KittyFlags: KittyDisambiguate | KittyAllKeys})); got != want {
+			t.Errorf("key %d: %q, want %q", c, got, want)
+		}
+		if got := Encode(k, Modes{}); got != nil {
+			t.Errorf("key %d sends %q without the protocol", c, got)
+		}
+		if got, want := IsModifier(c), kittyModifier(kittyCode(c)); got != want {
+			t.Errorf("key %d: modifier %v, want %v", c, got, want)
 		}
 	}
 }
@@ -61,8 +95,8 @@ func TestKeypadNav(t *testing.T) {
 		{KeyKPDecimal, "\x1b[3~", "\x1b[3~", "\x1b[3;5~", "\x1b[57426u"},
 	} {
 		nav := c.key.Nav()
-		kitty, _ := EncodeKitty(KittyKey(nav, Mods{}), KittyDisambiguate)
-		for i, got := range [][]byte{Encode(nav, Mods{}, Modes{}), Encode(nav, Mods{}, app), Encode(nav, Mods{Ctrl: true}, app), kitty} {
+		kitty, _ := encodeKitty(kittyKey{Code: kittyCode(nav)}, KittyDisambiguate)
+		for i, got := range [][]byte{legacy(nav, Mods{}, Modes{}), legacy(nav, Mods{}, app), legacy(nav, Mods{Ctrl: true}, app), kitty} {
 			if want := []string{c.legacy, c.app, c.ctrl, c.kitt}[i]; string(got) != want {
 				t.Errorf("key %d, case %d: %q, want %q", c.key, i, got, want)
 			}

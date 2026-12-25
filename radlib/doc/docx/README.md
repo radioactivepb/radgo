@@ -35,23 +35,23 @@ FromMarkdown builds a Document from Markdown with the doc/markdown parser, so Ma
 
 ### Sections, headers and footers
 
-A document is divided into sections, each with its own page setup (size, orientation, margins) and headers and footers (default, first page and even pages). Read fills Document.Section with the last one and Paragraph.SectionEnd with each earlier one, resolving Word's inheritance so each section carries the headers it shows; page\-number and date fields in them are runs with Run.Field set. Write writes them back. Text and Markdown leave headers and footers out. (Experimental: new in 0.3.)
+A document is divided into sections, each with its own page setup (size, orientation, margins) and headers and footers (default, first page and even pages). Read fills Document.Section with the last one and Paragraph.SectionEnd with each earlier one, resolving Word's inheritance so each section carries the headers it shows; page\-number and date fields in them are runs with Run.Field set. Write writes them back. Text and Markdown leave headers and footers out.
 
 ### Comments and text boxes
 
-Reviewer comments are Document.Comments, with the text each covers marked by runs with CommentStart and CommentEnd; Read and Write handle them, with replies (Comment.Parent) and the resolved state (Comment.Done). (Experimental: new in 0.3; replies and Done in 0.6.)
+Reviewer comments are Document.Comments, with the text each covers marked by runs with CommentStart and CommentEnd; Read and Write handle them, with replies (Comment.Parent) and the resolved state (Comment.Done).
 
-The text of text boxes and shapes is in runs with a TextBox. Write writes a rectangular text box, in the line or floating at a position, with a fill and an outline (TextBox.Width, Height, Float, Fill and Outline; Read fills them for a single box). Text and Markdown leave comments and text boxes out (Markdown keeps the pictures in boxes); TextWith and MarkdownWith with TextOptions.TextBoxes include text boxes. (Experimental: new in 0.3; writing boxes and their geometry in 0.6.)
+The text of text boxes and shapes is in runs with a TextBox. Write writes a rectangular text box, in the line or floating at a position, with a fill and an outline (TextBox.Width, Height, Float, Fill, Outline and NoOutline; Read fills them for a single box). Text and Markdown leave comments and text boxes out (Markdown keeps the pictures in boxes); TextWith and MarkdownWith with TextOptions.TextBoxes include text boxes.
 
 ### Columns and page borders
 
-Section.Columns lays a section out in equal or unequal columns, and Section.Borders draws lines around its pages. (Experimental: new in 0.6.)
+Section.Columns lays a section out in equal or unequal columns, and Section.Borders draws lines around its pages.
 
-Not supported: writing shapes other than text boxes, linked or grouped text boxes, column breaks, picture page borders, line numbers, charts, equations (their text is skipped), embedded objects, the binary .doc format and encrypted files.
+Not supported: writing shapes other than text boxes, linked or grouped text boxes, column breaks, picture page borders, line numbers, charts, equations (only their text is read), embedded objects, the binary .doc format and encrypted files.
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what this documentation or a symbol's documentation marks experimental.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -130,9 +130,9 @@ Sales rose **12%** this quarter.
   - [func ReadFile(name string, opt \*Options) (\*Document, error)](<#ReadFile>)
   - [func (d \*Document) Add(blocks ...Block)](<#Document.Add>)
   - [func (d \*Document) Markdown(imageURL func(\*Image) string) string](<#Document.Markdown>)
-  - [func (d \*Document) MarkdownWith(imageURL func(\*Image) string, opt TextOptions) string](<#Document.MarkdownWith>)
+  - [func (d \*Document) MarkdownWith(imageURL func(\*Image) string, opt \*TextOptions) string](<#Document.MarkdownWith>)
   - [func (d \*Document) Text() string](<#Document.Text>)
-  - [func (d \*Document) TextWith(opt TextOptions) string](<#Document.TextWith>)
+  - [func (d \*Document) TextWith(opt \*TextOptions) string](<#Document.TextWith>)
   - [func (d \*Document) Write(w io.Writer) error](<#Document.Write>)
 - [type FloatPosition](<#FloatPosition>)
 - [type HAlign](<#HAlign>)
@@ -159,6 +159,7 @@ Sales rose **12%** this quarter.
   - [func Text(s string) Run](<#Text>)
   - [func (r Run) FieldKeyword() string](<#Run.FieldKeyword>)
 - [type Section](<#Section>)
+- [type SectionBreak](<#SectionBreak>)
 - [type Table](<#Table>)
   - [func SimpleTable(rows [][]string, header bool) \*Table](<#SimpleTable>)
 - [type TableCell](<#TableCell>)
@@ -193,9 +194,7 @@ var ErrFormat = errors.New("docx: not a valid document")
 func FieldNames() []string
 ```
 
-FieldNames returns the field keywords Read keeps in Run.Field: page and section numbers, dates and document properties, which are what headers and footers hold.
-
-Experimental: new in 0.3.
+FieldNames returns the field keywords Read keeps in Run.Field: page and section numbers, dates and document properties, which are what headers and footers hold. The list may grow, and Read then keeps those fields in Run.Field too.
 
 <a name="Block"></a>
 ## type Block
@@ -212,8 +211,6 @@ type Block interface {
 ## type Border
 
 Border is one line of a page border.
-
-Experimental: new in 0.6.
 
 ```go
 type Border struct {
@@ -236,15 +233,11 @@ type Border struct {
 
 BorderPages says which pages of a section have its page borders: "" all, "first" or "notFirst".
 
-Experimental: new in 0.6.
-
 ```go
 type BorderPages string
 ```
 
 <a name="PagesAll"></a>Pages with borders.
-
-Experimental: new in 0.6.
 
 ```go
 const (
@@ -259,15 +252,13 @@ const (
 
 BorderStyle is a page border's kind of line, by its Word name in ST\_Border: "single", "double", "dotted", "dashed", "wave" and so on.
 
-Experimental: new in 0.6.
+Read leaves out picture borders. More constants may be added, and Read may then return them.
 
 ```go
 type BorderStyle string
 ```
 
 <a name="BorderNone"></a>Line styles.
-
-Experimental: new in 0.6.
 
 ```go
 const (
@@ -305,8 +296,6 @@ const (
 
 Column is one of a section's unequal columns.
 
-Experimental: new in 0.6.
-
 ```go
 type Column struct {
     Width float64 // in points
@@ -319,12 +308,10 @@ type Column struct {
 
 Columns is a section's text columns. In a section with columns Write sizes tables, and text boxes of zero Width, to a column, the narrowest one when they are unequal, and shrinks only pictures wider than the widest column.
 
-Experimental: new in 0.6.
-
 ```go
 type Columns struct {
     // Count is the number of equal columns, at most 45; 0 and 1 mean one.
-    // It is not used when Widths is set.
+    // It is not used when Widths holds two columns or more.
     Count int
     // Space is the gap between equal columns in points; 0 means 36
     // (Word's default). It is not used when NoSpace is set.
@@ -344,12 +331,12 @@ type Columns struct {
 
 Comment is a reviewer comment.
 
-Experimental: new in 0.3.
-
 ```go
 type Comment struct {
     Author, Initials string
-    // Date is when the comment was made; zero when not recorded.
+    // Date is when the comment was made; zero when not recorded. Write
+    // stores it in UTC to the second. Read takes a time without a zone as
+    // UTC.
     Date time.Time
     // Blocks is the comment's text.
     Blocks []Block
@@ -359,12 +346,8 @@ type Comment struct {
     // reply whose ID no run marks is anchored over the same text as the
     // comment it answers, so adding a reply needs no new markers. A Parent
     // that names no comment is ignored.
-    //
-    // Experimental: new in 0.6.
     Parent int
     // Done marks a comment (and its thread) as resolved.
-    //
-    // Experimental: new in 0.6.
     Done bool
 }
 ```
@@ -395,11 +378,12 @@ type Document struct {
     // Section is the last section's page setup, headers and footers (all
     // of a one-section document); earlier sections end at paragraphs with
     // a SectionEnd. Read always fills it, with PageSize and Margins (the
-    // left margin) equal to its page. When writing, nil writes PageSize
-    // and Margins as before, with no headers or footers; when PageSize or
-    // Margins is set and differs from Section's page, it wins over it.
-    //
-    // Experimental: new in 0.3.
+    // left margin) equal to its page; odf.ReadText fills it only for some
+    // files. When writing, nil writes PageSize and Margins, with no headers
+    // or footers; otherwise the page is Section's, except that a PageSize
+    // or Margins which was set by hand, or changed since the document was
+    // read, wins. So change the page in Section.Page, and in a new
+    // Document that takes over a Section leave PageSize and Margins zero.
     Section *Section
 
     // Comments are the reviewer comments by ID. Runs with CommentStart
@@ -407,11 +391,11 @@ type Document struct {
     // in the order the document first refers to them (comments it never
     // refers to follow) and keeps the first 65,536; the markers and
     // comments past them are left out. Write writes them with the IDs
-    // given; comment markers and note references inside a comment, which
+    // given (use IDs from 1, as 0 in a Run or in Comment.Parent means
+    // none); comment markers and note references inside a comment, which
     // Word does not have, are left out.
-    //
-    // Experimental: new in 0.3.
     Comments map[int]*Comment
+    // contains filtered or unexported fields
 }
 ```
 
@@ -477,6 +461,8 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error)
 
 Read reads a DOCX (or DOCM, DOTX) document: the body's paragraphs and tables with their formatting resolved through the document's styles, lists through its numbering, hyperlinks, images, footnotes and the document properties. Tracked insertions are kept and deletions dropped; fields show their results.
 
+A file made to cost far more than its size is refused with an error wrapping ErrFormat: images that decompress past the total of Options.MaxPartSize, or link targets over 256 bytes that add up to more than 64 MiB. Unless MaxPartSize is negative, so is one with more XML nodes in all than 524,288 plus 32 for each byte of the file, or whose XML parts together decompress to more than MaxPartSize beyond 256 times their compressed sizes, or with relationships of over 2,097,152 tags. Documents are far below all three.
+
 <a name="ReadFile"></a>
 ### func ReadFile
 
@@ -536,18 +522,16 @@ Add appends blocks to the document.
 func (d *Document) Markdown(imageURL func(*Image) string) string
 ```
 
-Markdown converts the document to GitHub Flavored Markdown: headings, lists (nested, numbered or bulleted), bold, italic, strikethrough, code, links, images, tables (cells joined into one line), quotes for paragraphs in a Quote style, code blocks for paragraphs whose runs are all monospaced, and footnotes. Images are written with imageURL's result as their address; when imageURL is nil they become data: URIs. Short table rows are padded to the widest row with at most 65,536 empty cells in all; past that they are written as they are.
+Markdown converts the document to GitHub Flavored Markdown: headings, lists (nested, numbered or bulleted), bold, italic, strikethrough, code, links, images, tables (cells joined into one line), quotes for paragraphs in a Quote style, code blocks for paragraphs whose runs are all monospaced, and footnotes. Images are written with imageURL's result as their address; when imageURL is nil they become data: URIs. Short table rows are padded to the widest row with at most 65,536 empty cells in all; past that they are written as they are. A picture shown more than once is repeated as a data: URI for at most 64 MiB of picture data in all; past that its later places have an empty address.
 
 <a name="Document.MarkdownWith"></a>
 ### func (\*Document) MarkdownWith
 
 ```go
-func (d *Document) MarkdownWith(imageURL func(*Image) string, opt TextOptions) string
+func (d *Document) MarkdownWith(imageURL func(*Image) string, opt *TextOptions) string
 ```
 
-MarkdownWith is Markdown with options; MarkdownWith(imageURL, TextOptions\{\}) is Markdown(imageURL).
-
-Experimental: new in 0.3.
+MarkdownWith is Markdown with options; nil means the defaults, which is Markdown(imageURL).
 
 <a name="Document.Text"></a>
 ### func (\*Document) Text
@@ -598,12 +582,10 @@ Milk[1]
 ### func (\*Document) TextWith
 
 ```go
-func (d *Document) TextWith(opt TextOptions) string
+func (d *Document) TextWith(opt *TextOptions) string
 ```
 
-TextWith is Text with options; TextWith(TextOptions\{\}) is Text().
-
-Experimental: new in 0.3.
+TextWith is Text with options; nil means the defaults, which is Text().
 
 <a name="Document.Write"></a>
 ### func (\*Document) Write
@@ -618,8 +600,6 @@ Write writes the document as a DOCX file. Paragraph styles the document uses fro
 ## type FloatPosition
 
 FloatPosition places a floating object, today a text box, on the page.
-
-Experimental: new in 0.6.
 
 ```go
 type FloatPosition struct {
@@ -647,15 +627,13 @@ type FloatPosition struct {
 
 HAlign is the horizontal alignment of a floating object: "" (placed by X), "left", "center" or "right". The text of a paragraph has Align.
 
-Experimental: new in 0.6.
+Word's "inside" and "outside" (for facing pages) read as "", placed by X. More constants may be added, and Read may then return them.
 
 ```go
 type HAlign string
 ```
 
 <a name="HAlignNone"></a>Horizontal alignments.
-
-Experimental: new in 0.6.
 
 ```go
 const (
@@ -674,8 +652,6 @@ HeaderFooter holds the three kinds of header (or footer) a section can show. Rea
 Word has no comments, footnotes or endnotes in headers and footers: Write leaves the comment markers and note references of runs there out, and writes the text around them. The comments and notes themselves stay in the document.
 
 Default is shown on every page that First or Even does not cover; nil means none. First, when not nil, is the first page's (the section has a distinct first page; empty means a blank one). Even, when not nil, is the even pages' (the document uses different odd and even headers; odd pages show Default).
-
-Experimental: new in 0.3.
 
 ```go
 type HeaderFooter struct {
@@ -732,9 +708,12 @@ Options configure reading.
 ```go
 type Options struct {
     // MaxPartSize limits the decompressed size of each part (the main
-    // document, images), in bytes; 0 means 512 MiB. A negative value means
-    // no limit, for trusted files only: a zip entry of a few KiB can then
-    // decompress to more bytes than memory holds.
+    // document, images), in bytes; 0 means 512 MiB. All the images
+    // together, and all the header and footer parts together, have the
+    // same limit, for which only what a part has beyond 32 times its
+    // compressed size counts. A negative value means no limit, for
+    // trusted files only: a zip entry of a few KiB can then decompress to
+    // more bytes than memory holds.
     MaxPartSize int64
     // NoImages skips loading image data (Image.Data stays nil).
     NoImages bool
@@ -746,15 +725,13 @@ type Options struct {
 
 Origin is what a floating object's position is measured from: "" (the column or the anchoring paragraph), "margin" or "page".
 
-Experimental: new in 0.6.
+Word has more origins (a side margin, the character, the line). Read gives OriginDefault for them, and keeps X or Y as it is in the file, except that a position in the left or top margin is one from the page. More constants may be added, and Read may then return them.
 
 ```go
 type Origin string
 ```
 
 <a name="OriginDefault"></a>Origins of a position.
-
-Experimental: new in 0.6.
 
 ```go
 const (
@@ -768,8 +745,6 @@ const (
 ## type PageBorders
 
 PageBorders are the lines around a section's pages.
-
-Experimental: new in 0.6.
 
 ```go
 type PageBorders struct {
@@ -787,8 +762,6 @@ type PageBorders struct {
 
 PageMargins are a page's four margins and its gutter (extra binding space on the inside edge), in points. Top and Bottom can be negative: Word then keeps the text there even under a taller header or footer. Negative Right, Left and Gutter are written as 0.
 
-Experimental: new in 0.3.
-
 ```go
 type PageMargins struct {
     Top, Right, Bottom, Left, Gutter float64
@@ -800,8 +773,6 @@ type PageMargins struct {
 
 PageSetup is a section's page. Lengths are in points.
 
-Experimental: new in 0.3.
-
 ```go
 type PageSetup struct {
     // Size is the page as it appears: wider than tall when Landscape.
@@ -810,12 +781,15 @@ type PageSetup struct {
     // Landscape marks a page turned sideways.
     Landscape bool
     // Margins are the page margins. All zero, when writing, means
-    // Document.Margins on every side (or 1 inch).
+    // Document.Margins on every side (or 1 inch), except in a section
+    // read from a file that has all of them 0, which keeps them.
     Margins PageMargins
     // Header and Footer are the distances of the header from the top
     // edge and of the footer from the bottom edge. Zero, when writing,
-    // means 35.4 points (0.49 inch, Word's default).
+    // means 35.4 points (0.49 inch, Word's default), except in a section
+    // read from a file that has 0, which keeps it.
     Header, Footer float64
+    // contains filtered or unexported fields
 }
 ```
 
@@ -856,8 +830,6 @@ type Paragraph struct {
     // the section's page setup, headers and footers (Word keeps them in
     // the paragraph's properties). Only paragraphs directly in the body
     // can end a section.
-    //
-    // Experimental: new in 0.3.
     SectionEnd *Section
 }
 ```
@@ -940,31 +912,25 @@ type Run struct {
     // fields whose keyword is in FieldNames, joining the runs of a result
     // that share their formatting, so a footer's "Page 3 of 9" reads as
     // text with two field runs; other fields (TOC, REF, ...) show their
-    // results as plain text, as before. Write writes Field as the
+    // results as plain text. Write writes Field as the
     // instruction with Text as the cached result; neighbouring runs with
     // the same Field are one field's result. A field run is never merged
     // with runs outside its field; Text and Markdown show its Text as
     // plain text.
-    //
-    // Experimental: new in 0.3.
     Field string
 
     // CommentStart and CommentEnd are the ID of a comment (see
     // Document.Comments) whose range starts or ends at this run, 0 for
     // none; such a marker run has no text. A comment anchored at a point
     // has a start and an end next to each other.
-    //
-    // Experimental: new in 0.3.
     CommentStart, CommentEnd int
 
     // TextBox is the content of a text box or shape anchored at this run
     // (Text is empty). Read keeps text boxes in DrawingML and VML (one of
     // the two Word writes for each box) and nests them at most 8 deep;
-    // Write writes a text box (since 0.6; see TextBox). Text and Markdown
+    // Write writes a text box (see TextBox). Text and Markdown
     // leave text boxes out, except that Markdown keeps their pictures;
     // TextWith and MarkdownWith include them.
-    //
-    // Experimental: new in 0.3.
     TextBox *TextBox
 }
 ```
@@ -1065,33 +1031,26 @@ func (r Run) FieldKeyword() string
 
 FieldKeyword returns the keyword of the run's field instruction, upper\-cased ("PAGE" for \`PAGE \\\* roman\`), or "" when the run is not a field of FieldNames.
 
-Experimental: new in 0.3.
-
 <a name="Section"></a>
 ## type Section
 
 Section is a part of a document with its own page setup, headers and footers. A document's last section is Document.Section; each earlier one is the SectionEnd of the paragraph that ends it.
 
-Experimental: new in 0.3.
+The zero value is a section that starts on a new page of the document's size and margins, with one column and no borders, headers or footers.
 
 ```go
 type Section struct {
     Page   PageSetup
     Header HeaderFooter
     Footer HeaderFooter
-    // Break is how the section starts: "" on a new page, or
-    // "continuous", "evenPage", "oddPage" or "nextColumn" (Word's
-    // section break types). Write ignores other values.
-    Break string
+    // Break is how the section starts; Write takes a value without a
+    // constant as BreakNextPage.
+    Break SectionBreak
     // Columns lays the section's text out in columns; the zero value is
     // one column.
-    //
-    // Experimental: new in 0.6.
     Columns Columns
     // Borders draws lines around the section's pages; the zero value
     // draws none.
-    //
-    // Experimental: new in 0.6.
     Borders PageBorders
 }
 ```
@@ -1146,6 +1105,27 @@ func main() {
 
 </p>
 </details>
+
+<a name="SectionBreak"></a>
+## type SectionBreak
+
+SectionBreak is how a section starts, by its Word name.
+
+```go
+type SectionBreak string
+```
+
+<a name="BreakNextPage"></a>Section breaks.
+
+```go
+const (
+    BreakNextPage   SectionBreak = ""           // on a new page
+    BreakContinuous SectionBreak = "continuous" // on the same page
+    BreakEvenPage   SectionBreak = "evenPage"   // on the next even page
+    BreakOddPage    SectionBreak = "oddPage"    // on the next odd page
+    BreakNextColumn SectionBreak = "nextColumn" // in the next column
+)
+```
 
 <a name="Table"></a>
 ## type Table
@@ -1208,13 +1188,11 @@ type TableRow struct {
 
 TextBox is the content of a text box or shape.
 
-Write writes a rectangular text box in the body, headers and footers. Word has no text boxes inside text boxes, footnotes, endnotes or comments: there the content is written as ordinary paragraphs after the run's paragraph. Comment markers and note references inside a box, which Word does not have either, are left out. A picture inside a box is a run in the box's Blocks; before 0.6, Read returned it as a run of the paragraph the box is anchored in. Markdown without TextOptions.TextBoxes still shows it there. Geometry, Fill and Outline are new in 0.6 and Experimental.
+Write writes a rectangular text box in the body, headers and footers. Word has no text boxes inside text boxes, footnotes, endnotes or comments: there the content is written as ordinary paragraphs after the run's paragraph. Comment markers and note references inside a box, which Word does not have either, are left out. A picture inside a box is a run in the box's Blocks. Markdown without TextOptions.TextBoxes shows it in the paragraph the box is anchored in.
 
-Not kept: the outline's width and dashes (Write draws 0.5 points), the text's vertical alignment, and wrapping on one side only (it becomes both sides). Write takes a Fill that is not a colour as none, an Outline that is not one as black, and an unknown value in Float as its default.
+Not kept: the outline's width and dashes (Write draws 0.5 points), the text's vertical alignment, and wrapping on one side only (it becomes both sides). Write takes a Fill that is not a colour as none, an Outline that is not one as black, and an unknown value in Float as its default. Read sets NoOutline for a box with no border, and then leaves Outline "".
 
 Read takes a box's size, place and look from its DrawingML drawing, and from the VML copy only the colours the drawing leaves to the theme. It also keeps the file's margins around the text, which Write writes back; a box made by hand has Word's default ones (7.2 points left and right, 3.6 top and bottom).
-
-Experimental: new in 0.3.
 
 ```go
 type TextBox struct {
@@ -1223,23 +1201,16 @@ type TextBox struct {
     // the width of the text (the column, table or page); a zero Height
     // makes a floating box grow to fit its text, and gives a box in the
     // line a height estimated from its text.
-    //
-    // Experimental: new in 0.6.
     Width, Height float64
     // Float places the box at a position on the page, with the text
     // wrapping around it; nil puts it in the line, as a large character.
-    //
-    // Experimental: new in 0.6.
     Float *FloatPosition
     // Fill is the background colour as RRGGBB hex, "" for none.
-    //
-    // Experimental: new in 0.6.
     Fill string
-    // Outline is the border's colour as RRGGBB hex, "" for black, or
-    // "none" for no border.
-    //
-    // Experimental: new in 0.6.
+    // Outline is the border's colour as RRGGBB hex, "" for black.
     Outline string
+    // NoOutline draws no border; Outline is then not used.
+    NoOutline bool
     // contains filtered or unexported fields
 }
 ```
@@ -1247,9 +1218,7 @@ type TextBox struct {
 <a name="TextOptions"></a>
 ## type TextOptions
 
-TextOptions choose what TextWith and MarkdownWith add to the output of Text and Markdown.
-
-Experimental: new in 0.3.
+TextOptions choose what TextWith and MarkdownWith add to the output of Text and Markdown. The zero value adds nothing.
 
 ```go
 type TextOptions struct {
@@ -1267,15 +1236,13 @@ type TextOptions struct {
 
 VAlign is the vertical alignment of a floating object: "" (placed by Y), "top", "center" (the middle, VAlignMiddle) or "bottom".
 
-Experimental: new in 0.6.
+Word's "inside" and "outside" (for facing pages) read as "", placed by Y. More constants may be added, and Read may then return them.
 
 ```go
 type VAlign string
 ```
 
 <a name="VAlignNone"></a>Vertical alignments.
-
-Experimental: new in 0.6.
 
 ```go
 const (
@@ -1291,15 +1258,13 @@ const (
 
 Wrap is how text goes around a floating object: "" on both sides, "topAndBottom" or "none".
 
-Experimental: new in 0.6.
+Read gives "" for Word's tight, through and one\-sided wrapping. More constants may be added, and Read may then return them.
 
 ```go
 type Wrap string
 ```
 
 <a name="WrapBothSides"></a>Ways text goes around an object.
-
-Experimental: new in 0.6.
 
 ```go
 const (

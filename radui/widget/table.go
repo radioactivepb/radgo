@@ -96,6 +96,12 @@ type Table struct {
 	// OnSort is called when a header is clicked, with the column and
 	// direction to sort by; the app sorts its rows and calls Refresh.
 	// Leave it nil for a table that does not sort.
+	//
+	// The table knows rows by their numbers only, so the selection
+	// stays on the same numbers, which now show other rows: OnSort must
+	// put it where its rows went (List().SetSelected), or a following
+	// Delete acts on the wrong ones. A TreeTable's selection follows its
+	// nodes by itself.
 	OnSort func(col int, ascending bool)
 	// PaintCell, if set, is called to draw each cell of a shown column
 	// and reports whether it did; for false the table draws the cell's
@@ -201,7 +207,10 @@ func (t *Table) init() {
 // the data call Table.Refresh.
 func (t *Table) List() *List { return t.list }
 
-// Refresh redraws the cells after the data changed.
+// Refresh redraws the cells after the data changed. The selection and an
+// open cell editor stay on their row numbers: if rows changed places,
+// see OnSort about the selection, and end an edit first (EndEdit), or it
+// commits into whatever its row shows now.
 func (t *Table) Refresh() {
 	t.cells = nil
 	t.list.Refresh()
@@ -291,6 +300,7 @@ func (t *Table) editStep(back bool) {
 	if t.editCol() < 0 {
 		return // OnEdit took every editable column away
 	}
+	row = l.rename.row // where the edited row went, if OnEdit moved it
 	d := 1
 	if back {
 		d = -1
@@ -811,7 +821,11 @@ func (t *Table) Event(e Event) bool {
 			t.endPress() // the app took the column away
 		}
 		if t.press >= 0 {
-			if !t.moving && math.Abs(pe.Pos.X-t.pressX) > 4 {
+			slop := 4.0
+			if r := t.Root(); r != nil && r.touch.emu {
+				slop = touchSlop // a finger jitters more
+			}
+			if !t.moving && math.Abs(pe.Pos.X-t.pressX) > slop {
 				t.moving = true
 				if r := t.Root(); r != nil {
 					r.updateCursor()
@@ -828,7 +842,12 @@ func (t *Table) Event(e Event) bool {
 			if t.rtl() {
 				d = -d // the end edge is the left one
 			}
-			w := max(t.Columns[t.drag].minW(), t.dragW+d)
+			// The dragged edge stays in the table, which does not
+			// scroll sideways, to be dragged back (and with it the
+			// columns it pushed out). A column that reaches past the
+			// table already can only get narrower.
+			room := t.rect.W - 1 - t.colX(t.drag)
+			w := max(t.Columns[t.drag].minW(), min(t.dragW+d, max(t.dragW, room)))
 			if w != t.Columns[t.drag].Width {
 				t.Columns[t.drag].Width = w
 				t.Relayout()

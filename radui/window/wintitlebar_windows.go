@@ -4,7 +4,8 @@ package window
 
 import "git.radon.win/radon/radgo/radlib/sys/win32"
 
-// Custom title bars on Windows (#282). Untested on real Windows.
+// Custom title bars on Windows (#282). Tested by script on a Windows 11
+// PC, not tried by hand.
 //
 // The window keeps WS_OVERLAPPEDWINDOW, so it keeps its resize borders,
 // shadow, Aero Snap and system menu, and WM_NCCALCSIZE gives the client

@@ -27,27 +27,36 @@
 //
 // Pages are hostile input. Parse and Fetch read at most
 // Options.MaxBytes (DefaultMaxBytes, 1 MiB) and stop reading at the
-// first <body start tag, so a large page costs at most that much; a
-// head cut off by the limit still gives what came before the cut. The
-// HTML is parsed by web/html, which bounds its own work. Every list in
+// first <body start tag outside a <template>, so a large page costs at
+// most that much; a head cut off by the limit still gives what came
+// before the cut. The HTML is parsed by web/html, which bounds its own work. Every list in
 // a Page holds at most MaxItems entries and every icon at most MaxItems
 // sizes; text values are cut to MaxText bytes. Fetch reads a web app
 // manifest only when Options.FollowManifest is set, at most
-// DefaultMaxManifestBytes of it.
+// DefaultMaxManifestBytes of it. A page with a very long base URL and
+// thousands of links has only the first of them resolved.
 //
-// The <body test is a byte scan, not a parse: a "<body" inside a
-// comment or script in the head ends the read there, and the metadata
-// after it is lost.
+// Parse and Fetch stop at the body because metadata belongs in the head.
+// A few sites put some in the body all the same; to read that too, parse
+// the whole page with web/html and call FromDocument.
 //
 // # Choices
 //
 // Title is og:title, then twitter:title, then <title>. Description is
 // og:description, then twitter:description, then <meta name=description>.
 // SiteName is og:site_name, then <meta name=application-name>.
-// Canonical is <link rel=canonical>, then og:url. Meta keys are read
+// Canonical is <link rel=canonical>, then og:url. Of a tag written twice
+// the first wins, as the Open Graph protocol asks. Meta keys are read
 // from the property attribute, then the name attribute, so the common
-// <meta name="og:title"> mistake still works. URLs are resolved against
-// the first <base href>, and only http, https and data URLs are kept.
+// <meta name="og:title"> mistake still works; a twitter: tag without
+// content is read from value. og:image:secure_url replaces the URL of
+// its image, whether the site writes it after the image or before.
+//
+// URLs are resolved as browsers resolve them (the URL Standard, see
+// net/url in this module) against the first <base href>, so they come
+// out in that standard's form ("https://example.com/", not
+// "HTTPS://Example.com:443"). Only http and https URLs are kept, and,
+// for icons and images, data URLs.
 //
 // Icons come from <link rel=icon> (including "shortcut icon"),
 // apple-touch-icon and apple-touch-icon-precomposed, in document order,
@@ -58,8 +67,13 @@
 //
 // # Status
 //
-// Experimental: new in 0.3; tested against hand-written pages and an
-// offline httptest server, not yet against a corpus of real sites.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// Checked on 1,565 saved pages of real sites against what Chrome 159
+// reads in them, and compared with open-graph-scraper; ParseManifest was
+// compared with Chrome's manifest reader on generated manifests. Fetch
+// is tested against a local server only.
 package pagemeta
 
 import (
@@ -69,6 +83,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	weburl "git.radon.win/radon/radgo/radlib/net/url"
 	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
@@ -81,6 +96,12 @@ const (
 	// the like), in bytes; longer values are cut at a UTF-8 boundary.
 	MaxText = 4096
 )
+
+// maxResolveBytes bounds the work of resolving one page's URLs: each
+// costs a copy of the base URL, which the page chooses, so a long
+// <base href> and many links would otherwise take quadratic time.
+// Past it, further URLs are left out.
+const maxResolveBytes = 16 << 20
 
 // ErrNotHTML is returned by Fetch when the response is not an HTML
 // document (its Content-Type is set and is neither text/html nor
@@ -171,7 +192,7 @@ func (p *Page) Image() *Media {
 // is added. Use it when the document is already parsed; it does not
 // stop at <body>.
 func FromDocument(doc *html.Node, pageURL *url.URL) *Page {
-	c := collector{page: &Page{}, base: pageURL, pageURL: pageURL}
+	c := collector{page: &Page{}, base: standardURL(pageURL), pageURL: standardURL(pageURL)}
 	if pageURL != nil {
 		c.page.URL = pageURL.String()
 	}
@@ -184,34 +205,68 @@ type collector struct {
 	// base resolves relative URLs (<base href> overrides it); pageURL is
 	// the document's own URL, whose origin the /favicon.ico fallback
 	// uses, as browsers do.
-	base, pageURL *url.URL
+	base, pageURL *weburl.URL
+	// baseLen is the length of base, and spent its sum over the URLs
+	// resolved so far.
+	baseLen, spent int
 	// From <title>, <meta name=...> and Twitter tags: fallbacks.
 	docTitle, twTitle, metaDesc, twDesc, appName, ogURL string
 	twImage, twPlayer                                   Media
-	baseSet, hasIconLink                                bool
+	hasIconLink                                         bool
+	// og:image:secure_url and og:video:secure_url.
+	imageSecure, videoSecure secureURL
 	// cur is the og:image or og:video that structured properties
 	// (og:image:width ...) apply to; nil before the first one.
 	cur *Media
 }
 
+// secureURL pairs an og:image:secure_url or og:video:secure_url with
+// its image or video. Open Graph puts it after the one it belongs to,
+// but some sites (TYPO3's among them) write it before.
+type secureURL struct {
+	before bool   // this page writes it before
+	held   string // waiting for the next image or video
+	of     string // the URL it replaced in the current one
+}
+
+// standardURL converts u to the URL Standard's form, which is what
+// browsers resolve against; nil when there is none.
+func standardURL(u *url.URL) *weburl.URL {
+	if u == nil {
+		return nil
+	}
+	w, err := weburl.Parse(u.String())
+	if err != nil {
+		return nil
+	}
+	return w
+}
+
+// setBase applies the first <base href>, which governs every URL of the
+// document, those written before it too.
+func (c *collector) setBase(doc *html.Node) {
+	for n := range doc.All() {
+		if !n.IsHTML("base") {
+			continue
+		}
+		href, ok := n.Attrib("href")
+		if !ok {
+			continue
+		}
+		if u, err := weburl.ParseRef(href, c.base); err == nil && u.Scheme != "data" && u.Scheme != "javascript" {
+			c.base = u
+		}
+		return
+	}
+}
+
 func (c *collector) run(doc *html.Node) {
+	c.setBase(doc)
 	for n := range doc.All() {
 		if !n.IsHTML() {
 			continue
 		}
 		switch n.Data {
-		case "base":
-			if href, ok := n.Attrib("href"); ok && !c.baseSet {
-				c.baseSet = true
-				if u, err := url.Parse(strings.TrimSpace(href)); err == nil {
-					if c.base != nil {
-						u = c.base.ResolveReference(u)
-					}
-					if u.IsAbs() {
-						c.base = u
-					}
-				}
-			}
 		case "title":
 			if c.docTitle == "" {
 				c.docTitle = clean(n.Text())
@@ -242,7 +297,8 @@ func (c *collector) run(doc *html.Node) {
 		}
 	}
 	if pu := c.pageURL; !c.hasIconLink && pu != nil && (pu.Scheme == "http" || pu.Scheme == "https") && len(p.Icons) < MaxItems {
-		u := url.URL{Scheme: pu.Scheme, Host: pu.Host, Path: "/favicon.ico"}
+		u := pu.Clone()
+		u.Username, u.Password, u.Path, u.Query, u.Fragment = "", "", []string{"favicon.ico"}, nil, nil
 		p.Icons = append(p.Icons, Icon{URL: u.String(), Rel: "fallback", Type: "image/x-icon"})
 	}
 }
@@ -256,7 +312,10 @@ func (c *collector) meta(n *html.Node) {
 	if key == "" {
 		return
 	}
-	val, _ := n.Attrib("content")
+	val, ok := n.Attrib("content")
+	if !ok && strings.HasPrefix(key, "twitter:") {
+		val, _ = n.Attrib("value") // Twitter's early form, still common
+	}
 	p := c.page
 	switch key {
 	case "og:title":
@@ -283,7 +342,7 @@ func (c *collector) meta(n *html.Node) {
 		setOnce(&p.TwitterCard, val)
 	case "twitter:image", "twitter:image:src":
 		if c.twImage.URL == "" {
-			c.twImage.URL = c.resolve(val)
+			c.twImage.URL = c.resolveImage(val)
 		}
 	case "twitter:image:alt":
 		setOnce(&c.twImage.Alt, val)
@@ -296,18 +355,43 @@ func (c *collector) meta(n *html.Node) {
 	case "twitter:player:height":
 		setInt(&c.twPlayer.Height, val)
 	case "og:image", "og:image:url", "og:video", "og:video:url":
-		list := &p.Images
+		list, resolve := &p.Images, c.resolveImage
 		if strings.HasPrefix(key, "og:video") {
-			list = &p.Videos
+			list, resolve = &p.Videos, c.resolve
 		}
-		u := c.resolve(val)
+		u := resolve(val)
+		s := c.secure(key)
 		// og:image:url repeating og:image names the same image.
-		if c.cur != nil && u == c.cur.URL && len(*list) > 0 && c.cur == &(*list)[len(*list)-1] {
+		if c.cur != nil && u != "" && (u == c.cur.URL || u == s.of) && len(*list) > 0 && c.cur == &(*list)[len(*list)-1] {
 			return
 		}
-		c.cur = nil
-		if u != "" && addMedia(list, Media{URL: u}) {
+		c.cur, s.of = nil, ""
+		if u == "" {
+			return
+		}
+		if s.held != "" {
+			if !strings.HasPrefix(u, "https:") {
+				u, s.of = s.held, u
+			}
+			s.held = ""
+		}
+		if addMedia(list, Media{URL: u}) {
 			c.cur = &(*list)[len(*list)-1]
+		}
+	case "og:image:secure_url", "og:video:secure_url":
+		u := c.resolve(val)
+		if !strings.HasPrefix(u, "https:") {
+			return
+		}
+		s, list := c.secure(key), p.Images
+		if strings.HasPrefix(key, "og:video") {
+			list = p.Videos
+		}
+		switch {
+		case len(list) == 0 || s.before:
+			s.before, s.held = true, u
+		case c.cur == &list[len(list)-1]:
+			s.of, c.cur.URL = c.cur.URL, u
 		}
 	default:
 		if c.cur == nil {
@@ -328,11 +412,6 @@ func (c *collector) meta(n *html.Node) {
 			return
 		}
 		switch prop {
-		case "secure_url":
-			// Prefer the https URL when the page gave both.
-			if u := c.resolve(val); strings.HasPrefix(u, "https:") {
-				c.cur.URL = u
-			}
 		case "type":
 			setOnce(&c.cur.Type, val)
 		case "width":
@@ -343,6 +422,13 @@ func (c *collector) meta(n *html.Node) {
 			setOnce(&c.cur.Alt, val)
 		}
 	}
+}
+
+func (c *collector) secure(key string) *secureURL {
+	if strings.HasPrefix(key, "og:video") {
+		return &c.videoSecure
+	}
+	return &c.imageSecure
 }
 
 func (c *collector) link(n *html.Node) {
@@ -373,16 +459,30 @@ func (c *collector) link(n *html.Node) {
 		}
 	}
 	p := c.page
-	u := c.resolve(href)
 	if isIcon {
 		c.hasIconLink = true
 	}
+	var feed, oembed bool
+	switch typ {
+	case "application/rss+xml", "application/atom+xml", "application/feed+json":
+		feed = isAlt
+	case "application/json+oembed", "text/xml+oembed", "application/xml+oembed":
+		oembed = isAlt
+	}
+	if !(isIcon || isApple || isCanon || isManifest || feed || oembed) {
+		return // a style sheet or the like: nothing to resolve
+	}
+	resolve := c.resolve
+	if isIcon || isApple {
+		resolve = c.resolveImage
+	}
+	u := resolve(href)
 	if u == "" {
 		return
 	}
 	switch {
 	case isIcon || isApple:
-		ic := Icon{URL: u, Rel: "icon", Type: typ}
+		ic := Icon{URL: u, Rel: "icon", Type: clean(typ)}
 		if !isIcon {
 			ic.Rel = "apple-touch-icon"
 		}
@@ -399,41 +499,51 @@ func (c *collector) link(n *html.Node) {
 		if p.Manifest == "" {
 			p.Manifest = u
 		}
-	case isAlt:
-		l := Link{URL: u, Type: typ, Title: clean(title)}
-		switch typ {
-		case "application/rss+xml", "application/atom+xml", "application/feed+json":
-			addLink(&p.Feeds, l)
-		case "application/json+oembed", "text/xml+oembed", "application/xml+oembed":
-			addLink(&p.OEmbed, l)
-		}
+	case feed:
+		addLink(&p.Feeds, Link{URL: u, Type: typ, Title: clean(title)})
+	case oembed:
+		addLink(&p.OEmbed, Link{URL: u, Type: typ, Title: clean(title)})
 	}
 }
 
-// resolve makes ref absolute against the base and keeps only http,
-// https and data URLs (and relative ones when there is no base).
+// resolve makes ref absolute against the base, as a browser does (the
+// URL Standard), and keeps only http and https URLs (and relative ones
+// when there is no base).
 func (c *collector) resolve(ref string) string {
+	if u := c.resolveImage(ref); !strings.HasPrefix(u, "data:") {
+		return u
+	}
+	return ""
+}
+
+// resolveImage is resolve for icons and images, which may also be data
+// URLs.
+func (c *collector) resolveImage(ref string) string {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return ""
 	}
-	u, err := url.Parse(ref)
-	if err != nil {
-		return ""
-	}
 	if c.base != nil {
-		u = c.base.ResolveReference(u)
-	}
-	switch strings.ToLower(u.Scheme) {
-	case "http", "https", "data":
-	case "":
-		if c.base != nil {
+		if c.baseLen == 0 {
+			c.baseLen = len(c.base.Href())
+		}
+		if c.spent += c.baseLen; c.spent > maxResolveBytes {
 			return ""
 		}
-	default:
+	}
+	u, err := weburl.ParseRef(ref, c.base)
+	if err != nil {
+		// Without a base a relative URL is kept as written.
+		if r, err := url.Parse(ref); c.base == nil && err == nil && r.Scheme == "" {
+			return r.String()
+		}
 		return ""
 	}
-	return u.String()
+	switch u.Scheme {
+	case "http", "https", "data":
+		return u.Href()
+	}
+	return ""
 }
 
 // ParseSizes parses an HTML sizes attribute (or a manifest icon's sizes

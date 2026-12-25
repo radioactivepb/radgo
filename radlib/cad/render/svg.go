@@ -3,6 +3,7 @@ package render
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"math"
 	"strconv"
@@ -19,7 +20,8 @@ const svgDetail = 8
 // size of the picture divided by Options.DPI, and its unit is a canvas unit.
 // As it can be enlarged, it has finer dashes and smaller text than an [Image]
 // of the size, which shows them as lines and bars. Text is written as shapes, so it looks the same without the font, but can't
-// be searched. The errors are those of [Draw], and those of w.
+// be searched. The errors are those of [Draw], and those of w. With
+// ErrTooLarge the SVG is complete, but holds only what was drawn.
 func WriteSVG(ctx context.Context, w io.Writer, d *drawing.Drawing, opt *Options) error {
 	o, err := options(d, opt)
 	if err != nil {
@@ -38,11 +40,15 @@ func WriteSVG(ctx context.Context, w io.Writer, d *drawing.Drawing, opt *Options
 	s.str(`in" viewBox="0 0`)
 	s.nums(v.Width, v.Height)
 	s.str("\">\n")
-	if err := draw(ctx, s, d, &o, v, pg, svgDetail); err != nil {
-		return err
+	cut := draw(ctx, s, d, &o, v, pg, svgDetail)
+	if cut != nil && !errors.Is(cut, ErrTooLarge) {
+		return cut
 	}
 	s.str("</svg>\n")
-	return s.w.Flush() // has any error of before
+	if err := s.w.Flush(); err != nil { // has any error of before
+		return err
+	}
+	return cut
 }
 
 // svgWriter is a target that writes SVG elements.

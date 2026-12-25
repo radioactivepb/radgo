@@ -79,9 +79,9 @@ const (
 // (and so errors.ErrUnsupported).
 func unsupported(text string) error { return errs.Kind(text, ErrUnsupported) }
 
-// errNotConPTY is returned by SetSize and Size for a file that is not
-// a controller Start returned, or whose pseudo console has ended.
-var errNotConPTY = errs.Kind("pty: not a pseudo console from Start, or it has ended", os.ErrInvalid)
+// errEnded is returned by SetSize and Size once the pseudo console has
+// ended, and for a Pty that Start did not make.
+var errEnded = errs.Kind("pty: the pseudo console has ended", os.ErrInvalid)
 
 // startupInfoEx is STARTUPINFOEXW.
 type startupInfoEx struct {
@@ -92,9 +92,10 @@ type startupInfoEx struct {
 // conpty is the state behind one controller: the pseudo console and
 // the size it was last given (ConPTY cannot be asked for its size).
 type conpty struct {
-	mu   sync.Mutex
-	hpc  uintptr // 0 once closed
-	size Winsize
+	mu     sync.Mutex
+	hpc    uintptr // 0 once closed
+	size   Winsize
+	closed bool // the Pty was closed
 }
 
 // close closes the pseudo console once. ClosePseudoConsole can block
@@ -110,31 +111,55 @@ func (p *conpty) close() {
 	}
 }
 
-// consoles maps each controller Start returned to its pseudo console,
-// until the relays behind it end.
-var consoles sync.Map // *os.File -> *conpty
+// sysPty is what a Pty holds beside its file, which is only the caller's
+// end of a pipe: the pseudo console.
+type sysPty struct{ con *conpty }
+
+// file is nil: the pipe would take none of the calls File is for.
+func (p *Pty) file() *os.File { return nil }
+
+// release is Close's last step. A pseudo console has no terminal side
+// for Start to keep; it notes the Close, so that SetSize and Size answer
+// as they do on the other systems.
+func (p *Pty) release() {
+	if p.con != nil {
+		p.con.mu.Lock()
+		p.con.closed = true
+		p.con.mu.Unlock()
+	}
+}
+
+func (p *Pty) readKept([]byte) (int, bool, error) { return 0, false, nil }
+
+// isEnd: package os makes io.EOF of a pipe whose other end has closed.
+func isEnd(error) bool { return false }
 
 func open() (ptm, tty *os.File, err error) {
 	return nil, nil, unsupported("pty: Open is not supported on Windows: a pseudo console has no terminal side; use Start")
 }
 
-func canonical(*os.File) (bool, error) { return false, ErrUnsupported }
+func (p *Pty) canonical() (bool, error) { return false, ErrUnsupported }
 
-func foregroundPgrp(*os.File) (int, error) {
+func (p *Pty) foregroundPgrp() (int, error) {
 	return 0, unsupported("pty: ForegroundPgrp is not supported on Windows")
 }
 
-func setSize(f *os.File, ws Winsize) error {
-	v, ok := consoles.Load(f)
-	if !ok {
-		return errNotConPTY
+func (p *Pty) setSize(ws Winsize) error {
+	if p.con == nil {
+		return errEnded
 	}
-	p := v.(*conpty)
+	return p.con.setSize(ws)
+}
+
+func (p *conpty) setSize(ws Winsize) error {
 	ws = fillSize(ws)
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.closed {
+		return os.ErrClosed
+	}
 	if p.hpc == 0 {
-		return errNotConPTY
+		return errEnded
 	}
 	r, _, err := procResizePseudoConsole.Call(p.hpc, coord(ws))
 	if err := hresult("ResizePseudoConsole", r, err); err != nil {
@@ -144,18 +169,19 @@ func setSize(f *os.File, ws Winsize) error {
 	return nil
 }
 
-func size(f *os.File) (Winsize, error) {
-	v, ok := consoles.Load(f)
-	if !ok {
-		return Winsize{}, errNotConPTY
+func (p *Pty) size() (Winsize, error) {
+	if p.con == nil {
+		return Winsize{}, errEnded
 	}
-	p := v.(*conpty)
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.hpc == 0 {
-		return Winsize{}, errNotConPTY
+	p.con.mu.Lock()
+	defer p.con.mu.Unlock()
+	if p.con.closed {
+		return Winsize{}, os.ErrClosed
 	}
-	return p.size, nil
+	if p.con.hpc == 0 {
+		return Winsize{}, errEnded
+	}
+	return p.con.size, nil
 }
 
 // fillSize gives zero fields the 80 by 24 default (a pseudo console
@@ -232,7 +258,7 @@ func checkCmd(c *exec.Cmd) error {
 	return nil
 }
 
-func start(c *exec.Cmd, o Options) (ptm *os.File, err error) {
+func start(c *exec.Cmd, o Options) (ptm *Pty, err error) {
 	if err := checkCmd(c); err != nil {
 		return nil, err
 	}
@@ -314,9 +340,8 @@ func start(c *exec.Cmd, o Options) (ptm *os.File, err error) {
 	out := os.NewFile(uintptr(outR), "conpty-output")
 	inW, outR = 0, 0
 
-	consoles.Store(cli, p)
-	relay(cli, srv, in, out, p, pi.Process)
-	return cli, nil
+	relay(srv, in, out, p, pi.Process)
+	return &Pty{f: cli, sysPty: sysPty{con: p}}, nil
 }
 
 // closeGrace is how long the started program has, after its controller
@@ -357,12 +382,9 @@ func (c *child) terminate() {
 //   - wait: when the started program exits, the pseudo console is
 //     closed, since conhost would otherwise keep it open and reads
 //     would never end.
-func relay(cli, srv, in, out *os.File, p *conpty, proc syscall.Handle) {
+func relay(srv, in, out *os.File, p *conpty, proc syscall.Handle) {
 	ch := &child{h: proc, exited: make(chan struct{})}
-	var wg sync.WaitGroup
-	wg.Add(3)
 	go func() {
-		defer wg.Done()
 		io.Copy(in, srv)
 		in.Close()
 		// Armed before ClosePseudoConsole, which can block until
@@ -373,7 +395,6 @@ func relay(cli, srv, in, out *os.File, p *conpty, proc syscall.Handle) {
 		kill.Stop()
 	}()
 	go func() {
-		defer wg.Done()
 		if _, err := io.Copy(srv, out); err != nil {
 			io.Copy(io.Discard, out)
 		}
@@ -381,7 +402,6 @@ func relay(cli, srv, in, out *os.File, p *conpty, proc syscall.Handle) {
 		srv.Close()
 	}()
 	go func() {
-		defer wg.Done()
 		syscall.WaitForSingleObject(proc, syscall.INFINITE)
 		ch.mu.Lock()
 		syscall.CloseHandle(proc)
@@ -389,10 +409,6 @@ func relay(cli, srv, in, out *os.File, p *conpty, proc syscall.Handle) {
 		ch.mu.Unlock()
 		close(ch.exited)
 		p.close()
-	}()
-	go func() {
-		wg.Wait()
-		consoles.Delete(cli)
 	}()
 }
 

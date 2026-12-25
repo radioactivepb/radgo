@@ -39,22 +39,37 @@ type searchState struct {
 // histMove moves through the history: dir -1 is older, 1 is newer.
 // Called with e.mu held.
 func (e *Editor) histMove(dir int) {
-	h := e.edit.hist
 	i := e.edit.hidx + dir
-	if i < 0 || i > len(h) {
+	if i < 0 || i > len(e.edit.hist) {
 		e.bell()
 		return
 	}
-	if e.edit.hidx == len(h) {
-		e.edit.hsaved = e.buf.text
+	e.show(i)
+}
+
+// keepEdits puts the text shown into the history, where a search finds
+// it, when an entry is shown.
+func (e *Editor) keepEdits() {
+	if i := e.edit.hidx; i < len(e.edit.hist) {
+		e.edit.hist[i] = e.buf.text
 	}
-	e.edit.hidx = i
-	text := e.edit.hsaved
-	if i < len(h) {
-		text = h[i]
+}
+
+// show leaves the entry shown, keeping its edits and undo for a return
+// to it, and shows entry i with the cursor at its end. As in GNU
+// readline, moving through the history is not a step to undo.
+func (e *Editor) show(i int) {
+	e.keepEdits()
+	if e.edit.left == nil {
+		e.edit.left = map[int]shown{}
 	}
-	e.change(false)
-	e.buf = buffer{text: text, pos: len(text)}
+	e.edit.left[e.edit.hidx] = shown{e.buf, e.edit.undo}
+	s, ok := e.edit.left[i]
+	if !ok {
+		s.buf.text = e.edit.hist[i] // only the new text can be past the end
+	}
+	s.buf.pos = len(s.buf.text)
+	e.edit.hidx, e.buf, e.edit.undo, e.edit.typing = i, s.buf, s.undo, false
 }
 
 // upDown moves between rows of multiline text, and through the history
@@ -72,12 +87,13 @@ func (e *Editor) upDown(dir int) {
 
 // startSearch begins an incremental search. Called with e.mu held.
 func (e *Editor) startSearch(back bool) {
+	e.keepEdits()
 	e.edit.search = &searchState{idx: len(e.edit.hist), back: back, orig: e.buf}
 }
 
 // find looks for the query from entry from on, in the search's
-// direction, and shows the match.
-func (e *Editor) find(from int) {
+// direction, and shows the match. It passes over entries that are skip.
+func (e *Editor) find(from int, skip string) {
 	s := e.edit.search
 	h := e.edit.hist
 	step := 1
@@ -85,7 +101,7 @@ func (e *Editor) find(from int) {
 		step = -1
 	}
 	for i := from; i >= 0 && i < len(h); i += step {
-		if j := strings.Index(h[i], s.query); j >= 0 {
+		if j := strings.Index(h[i], s.query); j >= 0 && h[i] != skip {
 			s.idx, s.failed = i, false
 			e.buf = buffer{text: h[i], pos: j}
 			return
@@ -104,17 +120,23 @@ func (e *Editor) searchKey(in keys.Input) bool {
 	switch {
 	case in.Key == 0 && in.Mods.Ctrl && !in.Mods.Alt && (in.Rune == 'r' || in.Rune == 's'):
 		s.back = in.Rune == 'r'
-		from := s.idx - 1
+		if s.query == "" {
+			// The last search again.
+			if s.query = e.carry.search; s.query != "" {
+				e.find(e.searchStart(), "")
+			}
+			return true
+		}
+		from, skip := s.idx-1, ""
 		if !s.back {
 			from = s.idx + 1
 		}
-		if s.query == "" {
-			return true
-		}
 		if s.idx >= len(h) {
 			from = len(h) - 1
+		} else {
+			skip = h[s.idx] // the same line again would look like no move
 		}
-		e.find(from)
+		e.find(from, skip)
 	case in.Key == 0 && in.Mods.Ctrl && !in.Mods.Alt && in.Rune == 'g':
 		e.endSearch(false)
 	case in.Key == keys.KeyBackspace && !in.Mods.Alt ||
@@ -130,7 +152,7 @@ func (e *Editor) searchKey(in keys.Input) bool {
 			s.failed = false
 			return true
 		}
-		e.find(e.searchStart())
+		e.find(e.searchStart(), "")
 	case in.Key == keys.KeyEscape && in.Mods == (keys.Mods{}):
 		e.endSearch(true)
 	case in.Key == 0 && !in.Mods.Ctrl && !in.Mods.Alt && in.Reply == nil && !in.Pasted && in.Rune >= 0x20:
@@ -139,7 +161,7 @@ func (e *Editor) searchKey(in keys.Input) bool {
 		if from >= len(h) {
 			from = e.searchStart()
 		}
-		e.find(from)
+		e.find(from, "")
 	default:
 		e.endSearch(true)
 		return false
@@ -148,21 +170,20 @@ func (e *Editor) searchKey(in keys.Input) bool {
 }
 
 // endSearch ends the search, keeping the match or going back to the
-// text from before it. A kept match becomes the history position, and
-// undo goes back to the text from before the search.
+// text from before it. A kept match becomes the history position, as if
+// Up or Down had led to it.
 func (e *Editor) endSearch(keep bool) {
 	s := e.edit.search
 	e.edit.search = nil
-	if !keep || s.idx >= len(e.edit.hist) || e.buf.text == s.orig.text {
+	if !keep || s.idx >= len(e.edit.hist) {
 		e.buf = s.orig
 		return
 	}
-	if e.edit.hidx == len(e.edit.hist) {
-		e.edit.hsaved = s.orig.text
-	}
-	e.edit.hidx = s.idx
-	e.edit.undo = append(e.edit.undo, s.orig)
-	e.edit.typing = false
+	e.carry.search = s.query
+	pos := e.buf.pos // in the match
+	e.buf = s.orig
+	e.show(s.idx)
+	e.buf.pos = min(pos, len(e.buf.text))
 }
 
 func (e *Editor) searchStart() int {
@@ -200,7 +221,8 @@ func (e *Editor) complete() {
 	word := text[start:pos]
 	if len(cs) == 1 {
 		v := oneLine(cs[0].Value)
-		if !cs[0].NoSpace {
+		// As GNU readline: the space only at the end of a line.
+		if !cs[0].NoSpace && pos == b.lineEnd(pos) {
 			v += " "
 		}
 		e.replaceWord(start, v)

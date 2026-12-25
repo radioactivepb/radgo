@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
@@ -177,6 +178,123 @@ func TestLargePicture(t *testing.T) {
 	}
 }
 
+// A frozen picture isn't read again, whatever its size, and drawn as it was
+// when it was frozen last.
+func TestFrozenPicture(t *testing.T) {
+	d := open(t)
+	p := New(d, 16<<20)
+	defer p.Close()
+	c := newCanvas(t, p, 320, 300)
+	defer c.Close()
+	for _, size := range []int{12, 300} {
+		s := noise(size, size, 1)
+		all := gfx.Rect{W: float64(size), H: float64(size)}
+		// drawn draws a part of the picture, and reports whether the canvas
+		// shows it as it is now.
+		drawn := func(clip gfx.Rect) bool {
+			begin(t, c)
+			c.Clear(gfx.RGB(0, 0, 0))
+			c.ClipRect(clip)
+			c.DrawImage(s, all)
+			end(t, c)
+			at := image.Pt(int(clip.X), int(clip.Y))
+			return read(t, c).At(at.X, at.Y) == s.At(at.X, at.Y)
+		}
+		change := func() {
+			for i := range s.Pix {
+				if i%4 != 3 {
+					s.Pix[i] ^= 0x40
+				}
+			}
+		}
+		corner := gfx.Rect{X: 5, Y: 5, W: 3, H: 3}
+		drawn(all)
+		change()
+		if !drawn(all) {
+			t.Fatalf("%d: not frozen, but not read", size)
+		}
+		for range 2 {
+			s.Freeze()
+			for range 4 { // a small one isn't kept at once
+				if !drawn(corner) {
+					t.Fatalf("%d: wrong when it was frozen", size)
+				}
+			}
+			change()
+			for _, clip := range []gfx.Rect{all, corner} {
+				if drawn(clip) {
+					t.Errorf("%d: it was read though it is frozen", size)
+				}
+			}
+		}
+		s.Freeze()
+		if !drawn(all) {
+			t.Errorf("%d: not read after it was frozen again", size)
+		}
+		s.Clear(gfx.RGB(10, 20, 30))
+		if !drawn(all) {
+			t.Errorf("%d: drawn on since it was frozen, but not read", size)
+		}
+		// Another one in the same memory.
+		s = &gfx.Surface{Pix: s.Pix, Stride: s.Stride, W: size, H: size}
+		change()
+		if !drawn(all) {
+			t.Errorf("%d: another picture at the same place isn't read", size)
+		}
+	}
+}
+
+// A frozen picture is drawn as it is, also after its page of the atlas was
+// emptied for others or freed.
+func TestFrozenPictureMoves(t *testing.T) {
+	for _, z := range []struct {
+		name        string
+		cache       int
+		size        int // of the frozen one
+		n, w, h, of int // others are drawn n times, of a frame
+	}{{"emptied", 64 << 20, 128, 700, 128, 128, 50}, {"freed", 40 << 20, 32, 8, 1500, 1400, 1}} {
+		t.Run(z.name, func(t *testing.T) {
+			p := New(open(t), z.cache)
+			defer p.Close()
+			c := newCanvas(t, p, 128, 128)
+			defer c.Close()
+			s := noise(z.size, z.size, 1)
+			s.Freeze()
+			draw := func(ss ...*gfx.Surface) {
+				t.Helper()
+				begin(t, c)
+				for _, s := range ss {
+					c.DrawImage(s, gfx.Rect{W: float64(s.W), H: float64(s.H)})
+				}
+				end(t, c)
+			}
+			for range 4 {
+				draw(s)
+			}
+			for i := 0; i < z.n; i += z.of {
+				var ss []*gfx.Surface
+				for j := range z.of {
+					ss = append(ss, noise(z.w, z.h, uint64(i+j+2)))
+				}
+				draw(ss...)
+				draw(ss...)
+			}
+			draw(s)
+			got, wrong := read(t, c), 0
+			for y := range s.H {
+				for x := range s.W {
+					if got.At(x, y) != s.At(x, y) {
+						wrong++
+					}
+				}
+			}
+			if wrong > 0 {
+				t.Errorf("%d of %d pixels are wrong", wrong, s.W*s.H)
+			}
+		})
+	}
+}
+
 // Only what is drawn of a large picture is read, and one that changes in
 // the same frame is drawn each time as it is then.
 func TestLargePictureTiles(t *testing.T) {
@@ -227,7 +345,7 @@ func TestLargePictureTiles(t *testing.T) {
 	frame("forgotten", true, func() int { return draw(0, 0) })
 	p.mu.Lock()
 	for i := range 3 * mostPlaces {
-		p.places[place{stride: i}] = nil
+		p.places[place{stride: i}] = placed{}
 	}
 	p.mu.Unlock()
 	s.Set(0, 0, gfx.RGB(9, 9, 9))
@@ -288,23 +406,36 @@ func BenchmarkPicture(b *testing.B) {
 	for _, z := range []struct {
 		name string
 		w, h int
-	}{{"640x400", 640, 400}, {"1920x1080", 1920, 1080}, {"3840x2160", 3840, 2160}} {
+	}{{"640x400", 640, 400}, {"1920x1080", 1920, 1080}, {"3840x2160", 3840, 2160}, {"3840x2160 frozen", 3840, 2160}} {
 		s := noise(z.w, z.h, 1)
+		if strings.HasSuffix(z.name, "frozen") {
+			s.Freeze()
+		}
 		all := gfx.Rect{W: float64(z.w), H: float64(z.h)}
+		begin(b, c)
+		c.DrawImage(s, all)
+		if _, err := c.End(nil); err != nil { // the card has it from here on
+			b.Fatal(err)
+		}
 		for name, clip := range map[string]gfx.Rect{"cursor": {X: 8, Y: 8, W: 10, H: 20}, "row": {Y: 40, W: 3840, H: 20}, "all": all} {
 			b.Run(z.name+"/"+name, func(b *testing.B) {
-				begin(b, c)
-				c.DrawImage(s, all)
-				b.ResetTimer()
-				for range b.N {
-					c.Save()
-					c.ClipRect(clip)
+				for left := b.N; left > 0; {
+					b.StopTimer()
+					begin(b, c)
 					c.DrawImage(s, all)
-					c.Restore()
+					n := min(left, 1000) // or the frame gets too long, and is sent
+					left -= n
+					b.StartTimer()
+					for range n {
+						c.Save()
+						c.ClipRect(clip)
+						c.DrawImage(s, all)
+						c.Restore()
+					}
+					b.StopTimer()
+					c.fail(errors.New("it isn't to be sent"))
+					c.End(nil)
 				}
-				b.StopTimer()
-				c.fail(errors.New("it isn't to be sent"))
-				c.End(nil)
 			})
 		}
 	}

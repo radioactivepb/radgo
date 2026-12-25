@@ -119,7 +119,9 @@ const workSide = 800
 // another lies clearly better on the paper's edges: a sheet turned far
 // from the photo's directions, whose sharp ends brightPage's opening of
 // the region cuts off, and an outline that reaches the photo's edge,
-// where a bright floor or wall can have merged with the paper.
+// where a bright floor or wall can have merged with the paper. An outline
+// that reaches the photo's edge and ends at a line drawn on the paper
+// (drawnSides) is none.
 func findSheet(g *image.Gray) (s Sheet, whole, ok bool) {
 	w, h := g.Rect.Dx(), g.Rect.Dy()
 	f := (max(w, h) + workSide - 1) / workSide
@@ -127,7 +129,7 @@ func findSheet(g *image.Gray) (s Sheet, whole, ok bool) {
 	if min(small.Rect.Dx(), small.Rect.Dy()) < 16 {
 		return s, false, false
 	}
-	if q, ok := brightPage(g, small, f); ok {
+	if q, ok := brightPage(g, small, f); ok && !(onBorder(w, h, q) && drawnSides(g, q)) {
 		var r Sheet
 		var found bool
 		if offAxis(q) >= rolledMin {

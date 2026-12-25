@@ -123,6 +123,9 @@ func (ww *wlWindow) contentPos() (float64, float64) {
 
 func (ww *wlWindow) pointerMoved() {
 	b := ww.b
+	if ww.roleless() {
+		return // sent before the compositor knew
+	}
 	part, _ := ww.hit(b.ptrX, b.ptrY)
 	x, y := ww.contentPos()
 	if ww.grab > 0 {
@@ -150,6 +153,23 @@ func (ww *wlWindow) pointerMoved() {
 	}
 	b.applyCursor()
 }
+
+// titleAreasChanged notices that SetTitleBarAreas moved a still pointer
+// between the content and the title bar. No motion comes to say so, and
+// inContent decides where a press, a scroll or a gesture goes and which
+// cursor shows. A held button keeps the pointer with the app until the
+// release, which looks again. A pointer that stays on its side is left
+// alone: a TitleBar sets its areas at every layout.
+func (ww *wlWindow) titleAreasChanged() {
+	if ww.b.ptrFocus != ww || ww.grab > 0 {
+		return
+	}
+	if part, _ := ww.hit(ww.b.ptrX, ww.b.ptrY); (part == partContent) != ww.inContent {
+		ww.pointerMoved()
+	}
+}
+
+var _ titleAreasWatcher = (*wlWindow)(nil)
 
 func (ww *wlWindow) pointerLeft() {
 	// The compositor ended a drag that began over the content (a grab by
@@ -200,8 +220,8 @@ func (ww *wlWindow) effectiveCursor() Cursor {
 func (ww *wlWindow) decoButton(serial, button uint32, pressed bool) {
 	b := ww.b
 	part, edges := ww.hit(b.ptrX, b.ptrY)
-	if b.seat == nil {
-		return
+	if b.seat == nil || ww.top == nil {
+		return // hidden: the compositor sent this before it knew
 	}
 	if !pressed {
 		if button == wayland.BtnLeft && ww.press == part && isButton(part) {

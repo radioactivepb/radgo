@@ -16,10 +16,10 @@
 // read, edited and renamed into place, so a change another program makes
 // to it in between is lost (the file stays whole). On macOS the types are
 // declared in the app bundle's Info.plist (see app/pack), and
-// RegisterContext makes the bundle the default through Launch Services.
+// Register makes the bundle the default through Launch Services.
 //
 //	app := assoc.App{ID: "org.example.App", Name: "Example"}
-//	err := assoc.RegisterContext(ctx, app, assoc.Types{
+//	err := assoc.Register(ctx, app, assoc.Types{
 //		Schemes: []string{"example"},
 //		Files: []assoc.FileType{{
 //			MIME: "application/x-example", Patterns: []string{"*.ex"},
@@ -32,17 +32,17 @@
 // sorts them out, and app/instance hands them to a running instance).
 // On macOS they arrive as Apple events instead: see Receiver.
 //
-// On Windows RegisterContext writes per-user classes under
+// On Windows Register writes per-user classes under
 // HKEY_CURRENT_USER\Software\Classes: a key with "URL Protocol" for each
 // scheme and a ProgID for each file type, listed under its extensions'
 // OpenWithProgids, then tells the shell (SHChangeNotify). The URL or path
-// arrives as an argument, as on Linux, and Default returns a ProgID
+// arrives on the command line, as on Linux, and Default returns a ProgID
 // ("org.example.App.ex", or the scheme for a URL protocol); Microsoft
 // advises ProgIDs of at most 39 characters, so keep App.ID short. A
 // scheme that names a shell class ("file", "http", "mailto", any name
 // ending in "file", ...) is refused on Windows. Windows keeps the choice
 // of default handler for the user: when IsDefault is false after
-// RegisterContext, ShowDefaultAppsSettings opens the page where the user
+// Register, ShowDefaultAppsSettings opens the page where the user
 // makes it.
 //
 // # Status
@@ -50,13 +50,13 @@
 // Stable: inside the compatibility promise (API.md, "Stability and
 // experimental packages").
 //
-// The Windows registration (RegisterContext, UnregisterContext, Default,
+// The Windows registration (Register, Unregister, Default,
 // IsDefault and ShowDefaultAppsSettings on Windows, added in 0.3) is
 // partly checked: the list of registry changes is tested on every system,
 // and registering and unregistering run in a test on GitHub's Windows
 // machines. Registering a file type was also tried by hand on Windows 11
-// (0.3). Default, IsDefault and ShowDefaultAppsSettings have not been run
-// there.
+// (0.3). Default and IsDefault have run on a Windows 11 PC;
+// ShowDefaultAppsSettings has not been run there.
 //
 // Handlers, HandlersForFile, OpenWith and Reveal (added in 0.3) are not
 // yet checked on real desktops. On Linux they are tested against desktop
@@ -69,7 +69,6 @@
 package assoc
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -90,8 +89,14 @@ type App struct {
 	// desktop file) and names the URL schemes on Windows.
 	Name string
 	// Exec is the command to run (Linux, Windows). Empty means this
-	// executable; the URLs or files are appended (%U on Linux, one "%1"
-	// argument on Windows).
+	// executable; the URLs or files are appended (%U on Linux, "%1" in
+	// quotes on Windows).
+	//
+	// What is appended comes from whoever made the link, and on Windows a
+	// URL with a quote in it can become several arguments. A program that
+	// has command-line flags should end Exec with "--", so that package
+	// flag takes none of them for a flag (Targets skips the "--"), and
+	// should check a URL before acting on it.
 	Exec []string
 	// Icon is an icon theme name or absolute path (Linux). On Windows an
 	// absolute .ico path is used; anything else means the program's own
@@ -132,7 +137,7 @@ var (
 	// ErrDefaults (Linux, BSD) means that everything was done except the
 	// change to the user's mimeapps.list, which could not be written: it
 	// may be a link into a read-only place, as on NixOS. After
-	// RegisterContext the program is in the "Open with" lists but is not
+	// Register the program is in the "Open with" lists but is not
 	// the default of every type; the user has to choose it.
 	ErrDefaults = errors.New("assoc: the default programs could not be changed")
 )
@@ -270,19 +275,4 @@ func (a App) exec() ([]string, error) {
 		return nil, fmt.Errorf("assoc: App.Exec is empty: %w", err)
 	}
 	return []string{exe}, nil
-}
-
-// Register is RegisterContext with context.Background(): on Linux each
-// cache-refresh tool is bounded only by its own 20 second cap.
-//
-// Deprecated: use RegisterContext.
-func Register(app App, t Types) error {
-	return RegisterContext(context.Background(), app, t)
-}
-
-// Unregister is UnregisterContext with context.Background().
-//
-// Deprecated: use UnregisterContext.
-func Unregister(app App) error {
-	return UnregisterContext(context.Background(), app)
 }

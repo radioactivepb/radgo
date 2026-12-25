@@ -15,6 +15,7 @@ package ccitt
 import (
 	"errors"
 	"fmt"
+	"math"
 )
 
 // MaxColumns is the widest row Decode accepts.
@@ -63,6 +64,13 @@ type Params struct {
 	// (TIFF T4Options bit 1 is 0), so that its code is damage too and not
 	// ErrUncompressed.
 	NoUncompressed bool
+	// KeepEmptyRuns takes runs of no pixels as libtiff does: a vertical
+	// code may end a run where it began, and two changing elements at one
+	// place stay, so that the next row's codes count them in its
+	// reference row. T.6 has no such runs (the xpdf family of PDF readers
+	// drops the elements, and so does this package by default, which
+	// refuses the vertical code), but some TIFF writers make them.
+	KeepEmptyRuns bool
 }
 
 // Decode decodes data and returns its rows packed 8 pixels to a byte,
@@ -101,6 +109,7 @@ type decoder struct {
 	damaged  int
 	eol      bool // the last row started with an EOL
 	long     bool // the last row's runs went past Columns
+	cut      bool // the data ended inside a row
 }
 
 func (d *decoder) run() error {
@@ -140,6 +149,7 @@ func (d *decoder) run() error {
 			return nil
 		case errors.Is(err, errEndOfData):
 			// Truncated data: end the row in the colour it was in.
+			d.cut = true
 			d.emit()
 			return nil
 		case !d.resyncs() || errors.Is(err, ErrUncompressed) && !d.p.NoUncompressed:
@@ -308,7 +318,8 @@ func setBit(row []byte, i int, v byte) {
 }
 
 // add appends a changing element to d.cur. Two changes at one place cancel
-// (a run of length zero), which keeps the list strictly increasing.
+// (a run of length zero), which keeps the list strictly increasing, unless
+// Params.KeepEmptyRuns is set.
 func (d *decoder) add(a int) error {
 	if a > d.p.Columns {
 		a = d.p.Columns
@@ -316,7 +327,7 @@ func (d *decoder) add(a int) error {
 	}
 	if n := len(d.cur); n > 0 {
 		last := d.cur[n-1]
-		if a == last {
+		if a == last && !d.p.KeepEmptyRuns {
 			d.cur = d.cur[:n-1]
 			return nil
 		}
@@ -445,7 +456,7 @@ func (d *decoder) row2D() error {
 			a0 = min(a2, cols)
 		case modeV0, modeVR1, modeVR2, modeVR3, modeVL1, modeVL2, modeVL3:
 			a1 := b1 + vertical[mode]
-			if a1 < 0 || a1 <= a0 && a0 >= 0 || a1 > cols {
+			if a1 < 0 || a1 < a0 || a1 == a0 && !d.p.KeepEmptyRuns || a1 > cols {
 				return fmt.Errorf("%w: vertical code out of row %d", ErrFormat, d.rows)
 			}
 			if err := d.add(a1); err != nil {
@@ -580,3 +591,31 @@ var errEndOfData = errors.New("ccitt: end of data")
 
 // errRowEOL is an EOL where a run's first code was expected.
 var errRowEOL = fmt.Errorf("%w: EOL inside a row", ErrFormat)
+
+// DecodeMMR decodes rows rows of Group 4 data as JBIG2 has it (ITU-T T.88
+// 6.2.6): black is 1, the data need not end with an end-of-block code, and
+// other data may follow it. used is the number of bytes read, with an
+// end-of-block code after the last row if there is one. Damaged data, and data
+// that ends before the last row, is ErrFormat, with the whole rows until
+// there. The caller bounds columns times rows.
+func DecodeMMR(data []byte, columns, rows int) (out []byte, used int, err error) {
+	if columns <= 0 || columns > MaxColumns || rows <= 0 {
+		return nil, 0, fmt.Errorf("%w: %d columns, %d rows", ErrFormat, columns, rows)
+	}
+	d := &decoder{r: bitReader{data: data}, p: Params{K: -1, Columns: columns, Rows: rows, BlackIs1: true}, max: math.MaxInt64}
+	d.stride = (columns + 7) / 8
+	d.ref = append(d.ref, columns, columns)
+	err = d.run()
+	if d.cut {
+		d.rows--
+		d.out = d.out[:d.rows*d.stride]
+	}
+	if err == nil && d.rows < rows {
+		err = fmt.Errorf("%w: %d of %d rows", ErrFormat, d.rows, rows)
+	}
+	if err == nil && d.r.peek(24) == 0x001001 {
+		d.r.skip(24)
+	}
+	d.r.align()
+	return d.out, int(min(d.r.pos/8, int64(len(data)))), err
+}

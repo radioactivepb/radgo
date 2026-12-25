@@ -12,7 +12,7 @@ They used to be two repos, radlib-go and radui-go. Since Dec 20, 2026 they are o
 - **Pure Go, no CGO.** `go build` is all you need. Native OS features are reached through Go-only bindings, never a C toolchain.
 - **Stable APIs.** Semantic versioning, strictly kept: nothing breaks within a major version, and breaks are rare, batched and documented. The one exception is a package marked Experimental, which says so in its docs and may change in a minor release.
 - **Feels like the standard library.** Same naming, error handling and `io` interfaces, so it sits beside stdlib code without friction.
-- **Cross-platform desktop.** Linux (Wayland, with X11 supported but untested), macOS and Windows, on amd64 and arm64, and on 32-bit x86 where FFI allows. RadUI's macOS and Windows support is still marked experimental (details in [radui/README.md](radui/README.md)).
+- **Cross-platform desktop.** Linux (Wayland, with X11 supported but untested), macOS and Windows, on amd64 and arm64, and on 32-bit x86 where FFI allows. RadUI's macOS support is still marked experimental (details in [radui/README.md](radui/README.md)); what on Windows is Experimental or untried is listed under [Windows](radui/README.md#windows).
 - **Documented and tested.** Every package has docs, most have runnable examples, and tests run in CI on Linux, macOS and Windows.
 - **No dependencies.** Every package uses only the Go standard library and other packages of this module (RadUI uses only the standard library and RadLib); `go.mod` has no `require` lines. Builds stay small, auditable and reproducible.
 - **MIT licensed.**
@@ -27,7 +27,7 @@ The repository is private. Tell the Go tool not to use the public proxy for it, 
 
 ```
 go env -w GOPRIVATE=git.radon.win
-go get git.radon.win/radon/radgo@v0.6.2
+go get git.radon.win/radon/radgo@v0.7.0
 ```
 
 Then import the packages you need:
@@ -60,7 +60,7 @@ The API is the same as RadLib and RadUI v2 apart from the import paths. Apps tha
 - [radlib/README.md](radlib/README.md): every RadLib package, with examples, limits, known gaps and testing.
 - [radui/README.md](radui/README.md): every RadUI package, windows, widgets, drawing, text and platform status.
 - [MIGRATING.md](MIGRATING.md): moving an app from radlib-go and radui-go v2.
-- [docs/upgrading-from-0.5.md](docs/upgrading-from-0.5.md) and [docs/upgrading-from-0.2.1.md](docs/upgrading-from-0.2.1.md): upgrading an app to 0.5 and 0.6.
+- [docs/upgrading-from-0.5.md](docs/upgrading-from-0.5.md) and [docs/upgrading-from-0.2.1.md](docs/upgrading-from-0.2.1.md): upgrading an app to 0.5, and from any later version to 0.7.
 - [docs/upgrading-from-0.6.md](docs/upgrading-from-0.6.md): upgrading an app from 0.6 to 1.0.
 - [API.md](API.md): API conventions and the stability policy.
 - [CHANGELOG.md](CHANGELOG.md): changes by version.

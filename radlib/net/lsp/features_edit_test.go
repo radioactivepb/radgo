@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -319,5 +320,76 @@ func TestWorkspaceEditTwice(t *testing.T) {
 		{"textDocument": {"uri": "file:///a", "version": 1}, "edits": []}]}`
 	if err := json.Unmarshal([]byte(in), &w); err == nil {
 		t.Error("a document named twice was accepted")
+	}
+}
+
+// A server's many edits to one long line cost the edits and the line,
+// not their product.
+func TestApplyLongLine(t *testing.T) {
+	const n = 5000
+	b := buffer.NewString(strings.Repeat(`{"é":1,"b":2},------`, n) + "\nend\n")
+	es := make([]TextEdit, n)
+	for i := range es {
+		// Out of order, as a server may send them.
+		c := uint32((n-1-i)*20 + 7)
+		es[i] = TextEdit{Range: Range{Position{0, c}, Position{0, c}}, NewText: " "}
+	}
+	tx := docsync.TextOf(b.Snapshot())
+	var m0, m1 runtime.MemStats
+	runtime.ReadMemStats(&m0)
+	bes, err := bufferEdits(tx, es)
+	runtime.ReadMemStats(&m1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := (m1.TotalAlloc - m0.TotalAlloc) >> 20; got > 20 {
+		t.Errorf("%d edits to a %d byte line allocated %d MB", n, b.Len(), got)
+	}
+	for i := range es {
+		// Each 20 units before it are 21 bytes, and so are its own 7.
+		if want := (n-1-i)*21 + 8; bes[i].Off != want || bes[i].Len != 0 {
+			t.Fatalf("edit %d at %d+%d, want %d", i, bes[i].Off, bes[i].Len, want)
+		}
+	}
+	es = []TextEdit{{Range: Range{Position{1, 2}, Position{1, 1}}}}
+	if _, err := bufferEdits(tx, es); err == nil {
+		t.Error("a range that ends before it starts was taken")
+	}
+}
+
+// splitEdit's edits give the new text whatever it changes: white space,
+// line ends, lines that come and go, a missing last line end.
+func TestSplitEditRandom(t *testing.T) {
+	words := []string{"a", "bb", "é", "👍", "=", " ", "  ", "\t", "\r", "\n", "\r\n", "\n\n", "x\xff"}
+	for seed := range uint64(3000) {
+		r := rand.New(rand.NewPCG(seed, 3))
+		text := func(n int) string {
+			var sb strings.Builder
+			for range n {
+				sb.WriteString(words[r.IntN(len(words))])
+			}
+			return sb.String()
+		}
+		head, old, tail := text(r.IntN(3)), text(1+r.IntN(30)), text(r.IntN(3))
+		new := old
+		for range r.IntN(8) {
+			i := r.IntN(len(new) + 1)
+			j := min(len(new), i+r.IntN(5))
+			new = strings.ToValidUTF8(new[:i], "") + text(r.IntN(4)) + strings.ToValidUTF8(new[j:], "")
+		}
+		if new == "" {
+			continue
+		}
+		b := buffer.NewString(head + old + tail)
+		es := splitEdit(b.Snapshot(), buffer.Edit{Off: len(head), Len: len(old), Text: []byte(new)})
+		if err := checkOverlap(es); err != nil {
+			t.Fatalf("seed %d: %v: %q to %q: %+v", seed, err, old, new, es)
+		}
+		if err := b.Apply(es); err != nil {
+			t.Fatalf("seed %d: %v: %q to %q: %+v", seed, err, old, new, es)
+		}
+		if got := b.String(); got != head+new+tail {
+			t.Fatalf("seed %d: %q to %q gives %q", seed, old, new, got)
+		}
 	}
 }

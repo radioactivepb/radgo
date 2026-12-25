@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"strconv"
@@ -30,7 +31,8 @@ type Server struct {
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 
 	// HandshakeTimeout bounds the client's greeting and request and the
-	// Dial. Zero or negative means 30 seconds.
+	// Dial together: Dial's ctx ends when it is up, and the client then
+	// still gets the failure reply. Zero or negative means 30 seconds.
 	HandshakeTimeout time.Duration
 }
 
@@ -83,7 +85,7 @@ const (
 // ServeConn serves one client connection: it reads the greeting and the
 // CONNECT request, dials the target, replies and then copies data both
 // ways until both directions end. It closes c and returns the handshake
-// or dial error, or nil once the copy ends.
+// or dial error (the latter wrapped), or nil once the copy ends.
 func (s *Server) ServeConn(c net.Conn) error {
 	defer c.Close()
 	if s.Dial == nil {
@@ -93,21 +95,27 @@ func (s *Server) ServeConn(c net.Conn) error {
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
-	c.SetDeadline(time.Now().Add(timeout))
+	deadline := time.Now().Add(timeout)
+	c.SetDeadline(deadline)
 	addr, err := readRequest(c)
 	if err != nil {
+		if !errors.Is(err, ErrHandshake) {
+			err = clientErr(err)
+		}
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	t, err := s.Dial(ctx, "tcp", addr)
 	cancel()
+	// Dial may have used all the time there was; the reply gets its own.
+	c.SetWriteDeadline(time.Now().Add(timeout))
 	if err != nil {
 		writeReply(c, dialReplyCode(err), nil)
-		return err
+		return fmt.Errorf("socks: dial %q: %w", addr, err)
 	}
 	defer t.Close()
 	if err := writeReply(c, repSucceeded, t.LocalAddr()); err != nil {
-		return err
+		return clientErr(err)
 	}
 	c.SetDeadline(time.Time{})
 	var wg sync.WaitGroup
@@ -117,6 +125,9 @@ func (s *Server) ServeConn(c net.Conn) error {
 	wg.Wait()
 	return nil
 }
+
+// clientErr wraps a failure of the client's connection.
+func clientErr(err error) error { return fmt.Errorf("socks: client: %w", err) }
 
 // relay copies src to dst. On a clean EOF from src it half-closes dst
 // (or closes it when it cannot half-close) so the far end sees EOF; on
@@ -145,7 +156,7 @@ func readRequest(c net.Conn) (string, error) {
 		return "", err
 	}
 	if hdr[0] != 5 {
-		return "", handshakeErr("socks: version %d client, only SOCKS5 is served", hdr[0])
+		return "", handshakeErr("version %d client, only SOCKS5 is served", hdr[0])
 	}
 	methods := make([]byte, hdr[1])
 	if _, err := io.ReadFull(c, methods); err != nil {
@@ -157,7 +168,7 @@ func readRequest(c net.Conn) (string, error) {
 	}
 	if !noAuth {
 		c.Write([]byte{5, 0xff})
-		return "", authErr("socks: client offers no method without authentication")
+		return "", authErr("client offers no method without authentication")
 	}
 	if _, err := c.Write([]byte{5, 0}); err != nil {
 		return "", err
@@ -167,11 +178,7 @@ func readRequest(c net.Conn) (string, error) {
 		return "", err
 	}
 	if req[0] != 5 {
-		return "", handshakeErr("socks: bad request version %d", req[0])
-	}
-	if req[1] != 1 {
-		writeReply(c, repCommandUnsupported, nil)
-		return "", handshakeErr("socks: command %d not supported", req[1])
+		return "", handshakeErr("bad request version %d", req[0])
 	}
 	var host string
 	switch req[3] {
@@ -196,15 +203,21 @@ func readRequest(c net.Conn) (string, error) {
 		host = string(b)
 	default:
 		writeReply(c, repAddressUnsupported, nil)
-		return "", handshakeErr("socks: address type %d not supported", req[3])
+		return "", handshakeErr("address type %d not supported", req[3])
 	}
 	var port [2]byte
 	if _, err := io.ReadFull(c, port[:]); err != nil {
 		return "", err
 	}
+	// Only now that the request is read: closing with some of it unread
+	// would reset the connection, which can lose the reply.
+	if req[1] != 1 {
+		writeReply(c, repCommandUnsupported, nil)
+		return "", handshakeErr("command %d not supported", req[1])
+	}
 	if host == "" {
 		writeReply(c, repGeneralFailure, nil)
-		return "", handshakeErr("socks: empty host name")
+		return "", handshakeErr("empty host name")
 	}
 	return net.JoinHostPort(host, strconv.Itoa(int(binary.BigEndian.Uint16(port[:])))), nil
 }

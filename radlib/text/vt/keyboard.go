@@ -1,18 +1,14 @@
 package vt
 
-import "strconv"
+import (
+	"strconv"
 
-// The kitty keyboard protocol's progressive enhancement flags
-// (https://sw.kovidgoyal.net/kitty/keyboard-protocol/).
-const (
-	KeyDisambiguate uint8 = 1 << iota // Esc, Ctrl+key, Alt+key as CSI u
-	KeyEventTypes                     // report repeats and releases
-	KeyAlternates                     // report shifted and base-layout keys
-	KeyAllAsEscapes                   // text keys and modifiers as CSI u too
-	KeyText                           // embed the text a key types
-
-	keyFlagsMask = KeyDisambiguate | KeyEventTypes | KeyAlternates | KeyAllAsEscapes | KeyText
+	"git.radon.win/radon/radgo/radlib/text/vt/keys"
 )
+
+// keyFlagsMask are the kitty keyboard protocol's flags that there are
+// (https://sw.kovidgoyal.net/kitty/keyboard-protocol/).
+const keyFlagsMask = keys.KittyDisambiguate | keys.KittyEventTypes | keys.KittyAlternates | keys.KittyAllKeys | keys.KittyText
 
 // keyStackSize is how many pushed flag sets a screen remembers; a push
 // onto a full stack drops the oldest.
@@ -23,12 +19,12 @@ const keyStackSize = 8
 // their own, so an editor on the alternate screen can't leave the shell's
 // keyboard changed.
 type keyFlags struct {
-	cur   uint8
-	saved [keyStackSize]uint8
+	cur   keys.KittyFlags
+	saved [keyStackSize]keys.KittyFlags
 	n     int
 }
 
-func (k *keyFlags) push(flags uint8) {
+func (k *keyFlags) push(flags keys.KittyFlags) {
 	if k.n == keyStackSize {
 		copy(k.saved[:], k.saved[1:])
 		k.n--
@@ -60,13 +56,13 @@ func (s *Screen) keyStack() *keyFlags {
 
 // syncKeyFlags copies the current screen's flags into Modes, after a
 // change or a switch between the screens.
-func (s *Screen) syncKeyFlags() { s.modes.KeyFlags = s.keyStack().cur }
+func (s *Screen) syncKeyFlags() { s.modes.KittyFlags = s.keyStack().cur }
 
 // resetKeyboard drops both screens' kitty flags and stacks and xterm's
 // modifyOtherKeys, on RIS and DECSTR.
 func (s *Screen) resetKeyboard() {
 	s.keys = [2]keyFlags{}
-	s.modes.KeyFlags = 0
+	s.modes.KittyFlags = 0
 	s.modes.ModifyOtherKeys = 0
 }
 
@@ -80,11 +76,11 @@ func (s *Screen) kittyKeyboard(p *params, private byte) {
 		s.send("\x1b[?" + strconv.Itoa(int(k.cur)) + "u")
 		return
 	case '>':
-		k.push(uint8(p.get(0, 0) & int(keyFlagsMask)))
+		k.push(keys.KittyFlags(p.get(0, 0)) & keyFlagsMask)
 	case '<':
 		k.pop(p.get(0, 1))
 	case '=':
-		flags := uint8(p.get(0, 0) & int(keyFlagsMask))
+		flags := keys.KittyFlags(p.get(0, 0)) & keyFlagsMask
 		switch p.get(1, 1) {
 		case 1:
 			k.cur = flags
@@ -102,6 +98,7 @@ func (s *Screen) kittyKeyboard(p *params, private byte) {
 // own are sent as CSI 27 ; modifiers ; code ~.
 func (s *Screen) modifyOtherKeys(p *params, final byte) {
 	if p.n == 0 || p.vals[0] != 4 {
+		s.unknown()
 		return
 	}
 	level := 0

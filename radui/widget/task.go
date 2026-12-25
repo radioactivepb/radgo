@@ -88,6 +88,13 @@ type Task struct {
 //
 // Call Go on the UI goroutine. A nil ctx means context.Background().
 func (r *Root) Go(ctx context.Context, fn TaskFunc, opt *TaskOptions) *Task {
+	if opt != nil && opt.OnDone != nil && len(r.actingIn) > 0 {
+		o, done := *opt, opt.OnDone
+		var end error
+		then := r.later(func() { done(end) })
+		o.OnDone = func(err error) { end = err; then() }
+		opt = &o
+	}
 	if o := r.ownerRoot(); o != nil {
 		return o.Go(ctx, fn, opt)
 	}

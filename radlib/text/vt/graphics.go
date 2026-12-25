@@ -12,11 +12,13 @@ import (
 	"image/draw"
 	"image/png"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -53,6 +55,18 @@ type Placement struct {
 	line  int64
 	Col   int
 	alt   bool
+	grid  bool // the program gave its size as columns and rows
+
+	// The size and offset as placed, with the cell of that time, for
+	// SetCellPixels.
+	was struct {
+		w, x         int
+		h, y         float64 // no whole numbers once p is cut
+		cellW, cellH int
+	}
+	// The top and bottom of Src before rounding, once a scroll region has
+	// cut it (see cut).
+	srcY [2]float64
 }
 
 // ImageView is a placement as seen in a (possibly scrolled) view.
@@ -93,6 +107,11 @@ func mulDiv(a, b, c int) int {
 	return int(max(min(v, maxKittyInt), -maxKittyInt))
 }
 
+// scaled is mulDiv for an a that need not be a whole number.
+func scaled(a float64, b, c int) int {
+	return int(max(min(a*float64(b)/float64(c), maxKittyInt), -maxKittyInt))
+}
+
 type graphics struct {
 	images     map[uint32]*Image
 	placements []*Placement
@@ -113,6 +132,8 @@ type graphics struct {
 	// A chunked (m=1) transmission in progress.
 	pending    *kittyCmd
 	pendingBuf []byte
+	marked     bool       // addChunk has marked the ends of parts
+	whole      bool       // and must not
 	file       *itermFile // a file arriving in parts (iterm.go)
 }
 
@@ -121,14 +142,42 @@ type graphics struct {
 type emptyRows struct {
 	known, alt, down bool
 	base             int64 // the line number of the first row
-	top, bot         int
+	rows, top, bot   int
 	left, right      int
 }
 
 // SetCellPixels tells the screen the size of a cell in pixels, so images
-// can be sized in cells and size queries answered.
+// can be sized in cells and size queries answered. Images that are shown
+// already get larger or smaller with the cells, so that they stay on the
+// cells they cover.
 func (s *Screen) SetCellPixels(w, h int) {
-	s.cellW, s.cellH = min(max(w, 1), maxCellPixels), min(max(h, 1), maxCellPixels)
+	w, h = min(max(w, 1), maxCellPixels), min(max(h, 1), maxCellPixels)
+	if w == s.cellW && h == s.cellH {
+		return
+	}
+	s.cellW, s.cellH = w, h
+	for _, p := range s.gfx.placements {
+		p.scale(w, h)
+	}
+	if len(s.gfx.placements)+len(s.gfx.virtual) > 0 {
+		s.markAllDirty()
+	}
+}
+
+// scale fits p to cells of another size. A picture keeps its proportions,
+// unless the program gave it a number of columns and rows to fill.
+func (p *Placement) scale(cellW, cellH int) {
+	o := &p.was
+	nw, dw, nh, dh := cellW, o.cellW, cellH, o.cellH
+	if !p.grid {
+		if cellW*o.cellH < cellH*o.cellW {
+			nh, dh = nw, dw
+		} else {
+			nw, dw = nh, dh
+		}
+	}
+	p.X, p.Y = mulDiv(o.x, cellW, o.cellW), scaled(o.y, cellH, o.cellH)
+	p.W, p.H = max(mulDiv(o.w, nw, dw), 1), max(scaled(o.h, nh, dh), 1)
 }
 
 // Images returns the placements visible in a view scrolled back by offset,
@@ -189,9 +238,10 @@ func (s *Screen) deletePlacements(del func(*Placement) bool) {
 }
 
 // shiftPlacements moves placements on screen rows top..bot by n rows (n<0 is
-// up), deleting those pushed outside the region. One that is partly above
-// the top of the screen already goes on moving up. With left and right
-// margins only those move that lie between them.
+// up), cutting off what is pushed outside the region. Those that are only
+// partly in the region stay, but one that is partly above the top of the
+// screen already goes on moving up. With left and right margins only those
+// move that lie between them.
 func (s *Screen) shiftPlacements(top, bot, n int) {
 	if len(s.gfx.placements) == 0 {
 		return
@@ -200,7 +250,7 @@ func (s *Screen) shiftPlacements(top, bot, n int) {
 	base := s.hist.total
 	// Programs scroll a region line by line, mostly with the images
 	// elsewhere: they need not be looked at each time.
-	empty := emptyRows{true, alt, n > 0, base, top, bot, s.left, s.right}
+	empty := emptyRows{true, alt, n > 0, base, s.rows, top, bot, s.left, s.right}
 	if s.gfx.empty == empty {
 		return
 	}
@@ -213,7 +263,7 @@ func (s *Screen) shiftPlacements(top, bot, n int) {
 		if row > bot || row < top && (top > 0 || n > 0 || row+p.Rows <= 0) {
 			return false
 		}
-		if !s.moves(p) {
+		if row+p.Rows-1 > bot && bot < s.rows-1 || !s.moves(p) {
 			return false
 		}
 		empty = emptyRows{} // it moves, also into rows that were empty
@@ -222,9 +272,49 @@ func (s *Screen) shiftPlacements(top, bot, n int) {
 			return true
 		}
 		p.line = base + int64(row)
-		return false
+		from, rows := 0, p.Rows
+		if row < top && top > 0 {
+			from = top - row
+		}
+		if bot < s.rows-1 {
+			rows = min(rows, bot-row+1)
+		}
+		return !p.cut(from, rows, s.cellH)
 	})
 	s.gfx.empty = empty
+}
+
+// cut leaves of p only the rows of cells from the given one up to end. It
+// reports false when they show nothing of the image.
+func (p *Placement) cut(from, end, cellH int) bool {
+	if from <= 0 && end >= p.Rows {
+		return true
+	}
+	top, bottom := max(p.Y, from*cellH), min(p.Y+p.H, end*cellH)
+	if top >= bottom {
+		return false
+	}
+	if p.srcY == [2]float64{} {
+		p.srcY = [2]float64{float64(p.Src.Min.Y), float64(p.Src.Max.Y)}
+	}
+	// In fractions of a pixel: row by row, rounding would add up.
+	at, scale := p.srcY[0], (p.srcY[1]-p.srcY[0])/float64(p.H)
+	p.srcY = [2]float64{at + float64(top-p.Y)*scale, at + float64(bottom-p.Y)*scale}
+	p.Src.Max.Y = min(int(math.Ceil(p.srcY[1])), p.Src.Max.Y)
+	p.Src.Min.Y = min(int(p.srcY[0]), p.Src.Max.Y-1)
+	// The size to scale from loses as much, in its own cells.
+	part := p.was.h / float64(p.H)
+	p.was.y = max(p.was.y+float64(top-p.Y)*part-float64(from*p.was.cellH), 0)
+	p.was.h = float64(bottom-top) * part
+	p.Y, p.H = top-from*cellH, bottom-top
+	p.Rows, p.line = end-from, p.line+int64(from)
+	return true
+}
+
+// wasNow keeps the size of p for scale.
+func (p *Placement) wasNow(cellW, cellH int) {
+	p.was.w, p.was.h, p.was.cellW = p.W, float64(p.H), cellW
+	p.was.x, p.was.y, p.was.cellH = p.X, float64(p.Y), cellH
 }
 
 // imageLimit is the most bytes of RGBA pixels one image may take: the
@@ -400,10 +490,26 @@ func (s *Screen) place(p *Placement, stay bool) bool {
 	if !stay && !s.chargeWork(s.scrollWork(p.Rows-1)) {
 		return false
 	}
+	if stay {
+		s.show(p, 0)
+		return true
+	}
+	s.show(p, p.Rows-1)
+	s.dirty[s.cur.y] = true
+	s.cur.x = min(s.cur.x+p.Cols, s.edge())
+	s.cur.wrapNext = false
+	return true
+}
+
+// show puts p, which has its size, at the cursor and moves the cursor down
+// that many rows. What the region scrolls up for that takes the image with
+// it, also when that did not fit into the region before: it is cut at the
+// region's top.
+func (s *Screen) show(p *Placement, down int) {
 	s.repaintSettle()
-	p.line = s.hist.total + int64(s.cur.y)
 	p.Col = s.cur.x
 	p.alt = s.modes.AltScreen
+	p.wasNow(s.cellW, s.cellH)
 	if p.ID != 0 && p.Image.placed > 0 {
 		old := func(q *Placement) bool { return q.Image == p.Image && q.ID == p.ID }
 		s.markPlaced(old)
@@ -411,18 +517,22 @@ func (s *Screen) place(p *Placement, stay bool) bool {
 		s.deletePlacements(old)
 		p.Image.placed--
 	}
+	y, cut := s.cur.y, 0
+	s.indexN(down)
+	if y >= s.top && y <= s.bot && s.inColumns() && s.moves(p) {
+		y -= down - (s.cur.y - y)
+		cut = s.top - y
+	}
+	p.line = s.hist.total + int64(y)
+	gone := y+p.Rows <= 0 && (s.buf != s.primary || s.margined()) // and not into the history
+	if gone || s.top > 0 && !p.cut(cut, p.Rows, s.cellH) {
+		s.freeUnused(p.Image)
+		return
+	}
 	s.addPlacement(p)
-	for y := s.cur.y; y < min(s.cur.y+p.Rows, s.rows); y++ {
+	for y = max(y, 0); y < min(int(p.line-s.hist.total)+p.Rows, s.rows); y++ {
 		s.dirty[y] = true
 	}
-	if stay {
-		return true
-	}
-	s.indexN(p.Rows - 1)
-	s.dirty[s.cur.y] = true
-	s.cur.x = min(s.cur.x+p.Cols, s.edge())
-	s.cur.wrapNext = false
-	return true
 }
 
 // --- kitty graphics protocol ------------------------------------------------
@@ -446,6 +556,7 @@ type kittyCmd struct {
 	z         int32
 	stay      bool  // C=1
 	virtual   bool  // U=1
+	from, to  int64 // x and y again, for a range of ids
 	del       byte  // d=
 	work      int64 // image work loading it took (see imageWork)
 	used      int   // bytes of its data that the image took (see decodeImage)
@@ -459,6 +570,7 @@ func parseKitty(ctrl string) *kittyCmd {
 			continue
 		}
 		n, _ := strconv.ParseInt(v, 10, 64)
+		all := n
 		if k[0] != 'i' && k[0] != 'I' && k[0] != 'p' && k[0] != 'z' && k[0] != 'Y' {
 			n = max(min(n, maxKittyInt), -maxKittyInt)
 		}
@@ -494,9 +606,9 @@ func parseKitty(ctrl string) *kittyCmd {
 		case 'O':
 			c.off = int(n)
 		case 'x':
-			c.x = int(n)
+			c.x, c.from = int(n), all
 		case 'y':
-			c.y = int(n)
+			c.y, c.to = int(n), all
 		case 'w':
 			c.sw = int(n)
 		case 'h':
@@ -572,6 +684,7 @@ func (s *Screen) apcDropped(head []byte) {
 func (s *Screen) apc(data []byte) {
 	c, payload := cutKitty(data)
 	if c == nil {
+		s.unknown()
 		return
 	}
 	g := &s.gfx
@@ -581,7 +694,7 @@ func (s *Screen) apc(data []byte) {
 	}
 	if g.pending != nil {
 		// Continuation chunk: only m (and q) matter.
-		g.pendingBuf = append(g.pendingBuf, payload...)
+		g.addChunk(payload)
 		if int64(len(g.pendingBuf)) > s.base64Limit(g.pending) {
 			first := g.pending
 			g.pending, g.pendingBuf = nil, nil
@@ -595,47 +708,14 @@ func (s *Screen) apc(data []byte) {
 		g.pending, g.pendingBuf = nil, nil
 	} else if c.more && c.sendsImage() && !c.namesFile() {
 		g.pending = c
-		g.pendingBuf = append([]byte(nil), payload...)
+		g.pendingBuf, g.marked, g.whole = nil, false, false
+		g.addChunk(payload)
 		return
 	}
 
 	switch c.action {
 	case 't', 'T', 'q':
-		img, err := s.kittyLoad(c, payload)
-		if c.action == 'q' {
-			if err != nil {
-				s.kittyReply(c, err.Error())
-			} else {
-				s.kittyReply(c, "OK")
-			}
-			return
-		}
-		if err != nil {
-			s.kittyReply(c, err.Error())
-			return
-		}
-		if c.id == 0 {
-			// Number-only or anonymous images get an id of our own.
-			img.ID = g.newID()
-			if img.own = c.num == 0; img.own && c.action == 't' {
-				return // nothing can ever show it
-			}
-		}
-		if !s.addImage(img) {
-			s.kittyReply(c, errImageTooLarge.Error())
-			return
-		}
-		if c.action == 'T' {
-			if err := s.kittyPlace(c, img); err != nil {
-				s.freeUnused(img)
-				s.kittyReply(c, err.Error())
-				return
-			}
-		}
-		if c.id != 0 || c.num != 0 {
-			c.id = img.ID
-			s.kittyReply(c, "OK")
-		}
+		s.kittyLoad(c, payload, func(img *Image, err error) { s.kittyShow(c, img, err) })
 	case 'p':
 		img := s.findImage(c)
 		if img == nil {
@@ -653,7 +733,8 @@ func (s *Screen) apc(data []byte) {
 		var err error
 		switch c.action {
 		case 'f':
-			err = s.kittyFrame(c, payload)
+			s.kittyFrame(c, payload)
+			return
 		case 'a':
 			err = s.kittyAnimate(c, time.Now())
 		case 'c':
@@ -661,9 +742,64 @@ func (s *Screen) apc(data []byte) {
 		}
 		if err != nil {
 			s.kittyReply(c, err.Error())
-		} else if c.action == 'f' {
-			s.kittyReply(c, "OK")
 		}
+	default:
+		s.unknown()
+	}
+}
+
+// addChunk adds a part of an image's base64. Parts that are each encoded on
+// their own can come without padding: then a "=" marks where one ends, for
+// decodeChunks. The base64 of a whole image that is cut anywhere has parts
+// that can't be that, and gets no marks.
+func (g *graphics) addChunk(payload []byte) {
+	g.pendingBuf = append(g.pendingBuf, payload...)
+	n := len(payload)
+	if n%4 == 0 || g.whole {
+		return
+	}
+	if _, err := base64.RawStdEncoding.Strict().DecodeString(string(payload[n-n%4:])); err == nil { // so it isn't when it ends with "="
+		g.pendingBuf, g.marked = append(g.pendingBuf, '='), true
+		return
+	}
+	g.whole = true
+	if g.marked {
+		g.pendingBuf = slices.DeleteFunc(g.pendingBuf, func(b byte) bool { return b == '=' })
+	}
+}
+
+// kittyShow finishes a=t, a=T and a=q once the image is decoded, or err says
+// why it is not.
+func (s *Screen) kittyShow(c *kittyCmd, img *Image, err error) {
+	switch {
+	case err != nil:
+		s.kittyReply(c, err.Error())
+		return
+	case c.action == 'q':
+		s.kittyReply(c, "OK")
+		return
+	}
+	if c.id == 0 {
+		// Number-only or anonymous images get an id of our own.
+		img.ID = s.gfx.newID()
+		if img.own = c.num == 0; img.own && c.action == 't' {
+			return // nothing can ever show it
+		}
+	}
+	if !s.addImage(img) {
+		s.kittyReply(c, errImageTooLarge.Error())
+		return
+	}
+	if c.action == 'T' {
+		if err := s.kittyPlace(c, img); err != nil {
+			s.freeUnused(img)
+			s.kittyReply(c, err.Error())
+			return
+		}
+	}
+	if c.id != 0 || c.num != 0 {
+		c.id = img.ID
+		s.kittyReply(c, "OK")
 	}
 }
 
@@ -708,41 +844,90 @@ func (s *Screen) kittyReply(c *kittyCmd, msg string) {
 	s.send(b.String(), msg, "\x1b\\")
 }
 
-// kittyLoad decodes the payload of a transmit command into an image. The
-// work it takes, for data that is no image too, goes on the budget.
-func (s *Screen) kittyLoad(c *kittyCmd, payload []byte) (*Image, error) {
+// maxInline is the most data of an image that is decoded at once, as it
+// takes no longer than text of that length.
+const maxInline = 16 << 10
+
+// kittyLoad decodes the payload of a transmit command into an image, and
+// runs then with it, now or later (see besides). The work it takes, for data
+// that is no image too, goes on the budget.
+func (s *Screen) kittyLoad(c *kittyCmd, payload []byte, then func(*Image, error)) {
 	// Pixels sent as they are cost no more than their bytes pay for.
 	plain := c.medium == 'd' && c.compress != 'z' && c.format != 100
 	if !plain && !s.workLeft() {
-		return nil, errImageBusy
+		then(nil, errImageBusy)
+		return
 	}
-	defer func() { s.addWork(c.work) }()
+	l := kittyLoader{
+		c: *c, files: !s.noFileMedia, limit: s.imageLimit(), most: s.payloadLimit(),
+		reads: s.gfx.reads.counter(), holds: s.wait.onResume == nil,
+	}
+	finish := func(ok bool) {
+		if !ok {
+			then(nil, errImageBusy) // l is still being worked on
+			return
+		}
+		s.addWork(l.c.work)
+		s.payWork(l.paid)
+		then(l.img, l.err)
+	}
+	if plain && len(payload) <= maxInline {
+		l.load(payload)
+		finish(true)
+		return
+	}
+	s.besides(func() { l.load(payload) }, finish)
+}
+
+// kittyLoader decodes one image. It has nothing of the screen, which goes
+// on meanwhile.
+type kittyLoader struct {
+	c           kittyCmd
+	files       bool          // Options.FileMedia
+	limit, most int64         // Screen.imageLimit and payloadLimit
+	reads       *atomic.Int32 // see inTime
+	holds       bool          // Write waits for it
+
+	img  *Image
+	err  error
+	paid int64 // bytes that count as written
+}
+
+func (l *kittyLoader) load(payload []byte) { l.img, l.err = l.decode(payload) }
+
+func (l *kittyLoader) decode(payload []byte) (*Image, error) {
+	c := &l.c
 	// Decode in place of a copy: a payload can be 85 MiB, or more
 	// with a larger image budget.
-	payload = bytes.TrimRight(payload, "=")
-	raw := make([]byte, base64.RawStdEncoding.DecodedLen(len(payload)))
-	n, err := base64.RawStdEncoding.Decode(raw, payload)
+	raw, err := decodeChunks(payload)
 	if err != nil {
 		return nil, fmt.Errorf("EINVAL:bad base64")
 	}
-	raw = raw[:n]
 	// consume removes a temp file or shm object once it proved to be an image.
 	consume := func(int) bool { return false }
 	switch c.medium {
 	case 'd':
+		// What looked like the ends of parts can be in the base64 of the
+		// whole image by chance (see addChunk). The size tells.
+		if n, ok := c.rawSize(l.limit); ok && int64(len(raw)) < n {
+			whole := bytes.ReplaceAll(payload, []byte("="), nil)
+			if again, err := decodeChunks(whole); err == nil && int64(len(again)) == n {
+				raw = again
+			}
+		}
 	case 'f', 't', 's':
-		if s.noFileMedia {
+		if !l.files {
 			return nil, fmt.Errorf("EPERM:file transfer is disabled")
 		}
 		// Before the file is looked at, so that this tells nothing of it.
-		if err := c.checkFormat(s.imageLimit()); err != nil {
+		if err := c.checkFormat(l.limit); err != nil {
 			return nil, err
 		}
-		limit := s.payloadLimit()
-		if n, ok := c.rawSize(s.imageLimit()); ok {
+		limit := l.most
+		if n, ok := c.rawSize(l.limit); ok {
 			limit = min(limit, n) // a longer file holds nothing more of it
 		}
-		raw, consume, err = s.readMediumInTime(c, string(raw), limit)
+		raw, consume, err = l.readMedium(string(raw), limit)
 		if err != nil {
 			return nil, err
 		}
@@ -750,14 +935,14 @@ func (s *Screen) kittyLoad(c *kittyCmd, payload []byte) (*Image, error) {
 	default:
 		return nil, fmt.Errorf("EINVAL:unsupported medium")
 	}
-	img, err := decodeImage(c, raw, s.imageLimit())
+	img, err := decodeImage(c, raw, l.limit)
 	if err != nil && c.namesFile() {
 		return nil, errMedium
 	}
 	if err == nil && consume(c.used) {
 		// The program made the object for this one image, so its bytes
 		// are paid for as if they had been written.
-		s.payWork(int64(len(raw)))
+		l.paid = int64(len(raw))
 	}
 	return img, err
 }
@@ -895,10 +1080,11 @@ var errMedium = errors.New("EBADF:failed to read image file")
 // readMedium reads image data from a file, temp file or shared memory
 // object named in the payload. Program output chooses the name, so it must
 // never touch anything but a regular file. It can block all the same, on a
-// network mount whose server is gone: see readMediumInTime. consume removes a temp file or shm object;
-// the caller runs it once the data has decoded as an image, with how many
-// bytes of it that took, so output can't be used to delete other programs'
-// files. No more than limit bytes are read as data.
+// network mount whose server is gone: see kittyLoader.readMedium. consume
+// removes a temp file or shm object; the caller runs it once the data has
+// decoded as an image, with how many bytes of it that took, so output can't
+// be used to delete other programs' files. No more than limit bytes are read
+// as data.
 //
 // consume reports whether it removed the object: only then can the program
 // not have it read again and again.
@@ -1062,6 +1248,7 @@ func (s *Screen) kittyPlace(c *kittyCmd, img *Image) error {
 	switch {
 	case c.cols > 0 && c.rows > 0:
 		p.W, p.H = c.cols*cw-c.cx, c.rows*ch-c.cy
+		p.grid = true
 	case c.cols > 0:
 		p.W = c.cols*cw - c.cx
 		p.H = mulDiv(src.Dy(), p.W, src.Dx())
@@ -1129,6 +1316,20 @@ func (s *Screen) kittyDelete(c *kittyCmd) {
 		}
 	case 'z':
 		del = func(p *Placement) bool { return onScreen(p) && p.Z == c.z }
+	case 'r': // images by a range of ids
+		in := func(img *Image) bool { return !img.own && int64(img.ID) >= c.from && int64(img.ID) <= c.to }
+		if free {
+			for im := s.gfx.oldest; im != nil; {
+				next := im.newer
+				if in(im) {
+					s.deleteImage(im)
+				}
+				im = next
+			}
+			return
+		}
+		del = func(p *Placement) bool { return in(p.Image) }
+		s.deleteVirtual(del)
 	case 'f': // the animation frames, not the placements
 		if img := s.findImage(c); img != nil {
 			s.deleteFrames(img)
@@ -1153,4 +1354,21 @@ func (s *Screen) kittyDelete(c *kittyCmd) {
 		}
 	}
 	s.markAllDirty()
+}
+
+// decodeChunks decodes base64 that is joined from the chunks of an image.
+// Most programs cut up the base64 of the whole image, but some (chafa) encode
+// each chunk on its own, with padding at its end (or see addChunk).
+func decodeChunks(b64 []byte) ([]byte, error) {
+	raw := make([]byte, base64.RawStdEncoding.DecodedLen(len(b64)))
+	n := 0
+	for len(b64) > 0 {
+		chunk, rest, _ := bytes.Cut(b64, []byte("="))
+		m, err := base64.RawStdEncoding.Decode(raw[n:], chunk)
+		if err != nil {
+			return nil, err
+		}
+		n, b64 = n+m, bytes.TrimLeft(rest, "=")
+	}
+	return raw[:n], nil
 }

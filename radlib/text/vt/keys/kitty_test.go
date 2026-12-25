@@ -2,7 +2,7 @@ package keys
 
 import "testing"
 
-// TestGoldenKitty checks EncodeKitty against the kitty keyboard protocol
+// TestGoldenKitty checks encodeKitty against the kitty keyboard protocol
 // specification (https://sw.kovidgoyal.net/kitty/keyboard-protocol/): its
 // examples, its tables of functional keys, and what kitty itself sends in
 // the cases the text leaves open. "legacy" means the protocol leaves the
@@ -24,117 +24,117 @@ func TestGoldenKitty(t *testing.T) {
 		caps  = Mods{Caps: true}
 		num   = Mods{Num: true}
 	)
-	a := func(m Mods, text string) Key { return Key{Code: 'a', Shifted: 'A', Text: text, Mods: m} }
-	fn := func(code rune, m Mods) Key { return Key{Code: code, Mods: m} }
-	rel := func(k Key) Key { k.Event, k.Text = Release, ""; return k }
-	rep := func(k Key) Key { k.Event = Repeat; return k }
+	a := func(m Mods, text string) kittyKey { return kittyKey{Code: 'a', Shifted: 'A', Text: text, Mods: m} }
+	fn := func(code rune, m Mods) kittyKey { return kittyKey{Code: code, Mods: m} }
+	rel := func(k kittyKey) kittyKey { k.Event, k.Text = Release, ""; return k }
+	rep := func(k kittyKey) kittyKey { k.Event = Repeat; return k }
 
 	tests := []struct {
 		name  string
-		flags uint8
-		key   Key
+		flags KittyFlags
+		key   kittyKey
 		want  string
 	}{
 		// Nothing asked for that changes presses: all legacy.
 		{"no flags", 0, a(Mods{}, "a"), legacy},
 		{"alternates alone", alt, a(ctrl, ""), legacy},
-		{"text alone", txt, fn(KittyEscape, Mods{}), legacy},
+		{"text alone", txt, fn(kittyEscape, Mods{}), legacy},
 
 		// Disambiguate: text stays text...
 		{"a", d, a(Mods{}, "a"), "a"},
 		{"shift+a", d, a(shift, "A"), "A"},
 		{"caps a", d, a(caps, "A"), "A"},
-		{"ü", d, Key{Code: 'ü', Text: "ü"}, "ü"},
+		{"ü", d, kittyKey{Code: 'ü', Text: "ü"}, "ü"},
 		// ...Esc and modified keys become CSI u, with the unshifted key.
-		{"esc", d, fn(KittyEscape, Mods{}), "\x1b[27u"},
+		{"esc", d, fn(kittyEscape, Mods{}), "\x1b[27u"},
 		{"ctrl+a", d, a(ctrl, ""), "\x1b[97;5u"},
 		{"alt+a", d, a(altM, ""), "\x1b[97;3u"},
 		{"ctrl+shift+a", d, a(Mods{Ctrl: true, Shift: true}, ""), "\x1b[97;6u"},
 		{"ctrl+alt+a", d, a(Mods{Ctrl: true, Alt: true}, ""), "\x1b[97;7u"},
 		{"shift+alt+a", d, a(Mods{Shift: true, Alt: true}, ""), "\x1b[97;4u"},
 		{"super+a", d, a(super, ""), "\x1b[97;9u"},
-		{"ctrl+i", d, Key{Code: 'i', Mods: ctrl}, "\x1b[105;5u"},
-		{"ctrl+m", d, Key{Code: 'm', Mods: ctrl}, "\x1b[109;5u"},
-		{"ctrl+[", d, Key{Code: '[', Mods: ctrl}, "\x1b[91;5u"},
-		{"ctrl+space", d, Key{Code: ' ', Mods: ctrl}, "\x1b[32;5u"},
-		{"alt+[", d, Key{Code: '[', Mods: altM}, "\x1b[91;3u"},
+		{"ctrl+i", d, kittyKey{Code: 'i', Mods: ctrl}, "\x1b[105;5u"},
+		{"ctrl+m", d, kittyKey{Code: 'm', Mods: ctrl}, "\x1b[109;5u"},
+		{"ctrl+[", d, kittyKey{Code: '[', Mods: ctrl}, "\x1b[91;5u"},
+		{"ctrl+space", d, kittyKey{Code: ' ', Mods: ctrl}, "\x1b[32;5u"},
+		{"alt+[", d, kittyKey{Code: '[', Mods: altM}, "\x1b[91;3u"},
 		// Lock modifiers show on escape codes, not on text.
 		{"ctrl+a caps num", d, a(Mods{Ctrl: true, Caps: true, Num: true}, ""), "\x1b[97;197u"},
 		// Enter, Tab and Backspace keep their bytes; with modifiers they
 		// are told apart from Ctrl+M, Ctrl+I and Ctrl+H.
-		{"enter", d, fn(KittyEnter, Mods{}), "\r"},
-		{"tab", d, fn(KittyTab, Mods{}), "\t"},
-		{"backspace", d, fn(KittyBackspace, Mods{}), "\x7f"},
-		{"enter numlock", d, fn(KittyEnter, num), "\r"},
-		{"shift+enter", d, fn(KittyEnter, shift), "\x1b[13;2u"},
-		{"ctrl+enter", d, fn(KittyEnter, ctrl), "\x1b[13;5u"},
-		{"shift+tab", d, fn(KittyTab, shift), "\x1b[9;2u"},
-		{"ctrl+shift+tab", d, fn(KittyTab, Mods{Ctrl: true, Shift: true}), "\x1b[9;6u"},
-		{"ctrl+backspace", d, fn(KittyBackspace, ctrl), "\x1b[127;5u"},
-		{"alt+esc", d, fn(KittyEscape, altM), "\x1b[27;3u"},
+		{"enter", d, fn(kittyEnter, Mods{}), "\r"},
+		{"tab", d, fn(kittyTab, Mods{}), "\t"},
+		{"backspace", d, fn(kittyBackspace, Mods{}), "\x7f"},
+		{"enter numlock", d, fn(kittyEnter, num), "\r"},
+		{"shift+enter", d, fn(kittyEnter, shift), "\x1b[13;2u"},
+		{"ctrl+enter", d, fn(kittyEnter, ctrl), "\x1b[13;5u"},
+		{"shift+tab", d, fn(kittyTab, shift), "\x1b[9;2u"},
+		{"ctrl+shift+tab", d, fn(kittyTab, Mods{Ctrl: true, Shift: true}), "\x1b[9;6u"},
+		{"ctrl+backspace", d, fn(kittyBackspace, ctrl), "\x1b[127;5u"},
+		{"alt+esc", d, fn(kittyEscape, altM), "\x1b[27;3u"},
 
 		// Functional keys: CSI 1 ; mods letter, CSI n ; mods ~, CSI n ; mods u.
-		{"up", d, fn(KittyUp, Mods{}), "\x1b[A"},
-		{"down", d, fn(KittyDown, Mods{}), "\x1b[B"},
-		{"right", d, fn(KittyRight, Mods{}), "\x1b[C"},
-		{"left", d, fn(KittyLeft, Mods{}), "\x1b[D"},
-		{"home", d, fn(KittyHome, Mods{}), "\x1b[H"},
-		{"end", d, fn(KittyEnd, Mods{}), "\x1b[F"},
-		{"ctrl+up", d, fn(KittyUp, ctrl), "\x1b[1;5A"},
-		{"up numlock", d, fn(KittyUp, num), "\x1b[1;129A"},
-		{"insert", d, fn(KittyInsert, Mods{}), "\x1b[2~"},
-		{"delete", d, fn(KittyDelete, Mods{}), "\x1b[3~"},
-		{"shift+delete", d, fn(KittyDelete, shift), "\x1b[3;2~"},
-		{"pgup", d, fn(KittyPageUp, Mods{}), "\x1b[5~"},
-		{"pgdn", d, fn(KittyPageDown, Mods{}), "\x1b[6~"},
-		{"f1", d, fn(KittyF1, Mods{}), "\x1b[P"},
-		{"f2", d, fn(KittyF1+1, Mods{}), "\x1b[Q"},
-		{"f3", d, fn(KittyF1+2, Mods{}), "\x1b[13~"},
-		{"f4", d, fn(KittyF1+3, Mods{}), "\x1b[S"},
-		{"shift+f1", d, fn(KittyF1, shift), "\x1b[1;2P"},
-		{"ctrl+f3", d, fn(KittyF1+2, ctrl), "\x1b[13;5~"},
-		{"f5", d, fn(KittyF1+4, Mods{}), "\x1b[15~"},
-		{"f6", d, fn(KittyF1+5, Mods{}), "\x1b[17~"},
-		{"f7", d, fn(KittyF1+6, Mods{}), "\x1b[18~"},
-		{"f8", d, fn(KittyF1+7, Mods{}), "\x1b[19~"},
-		{"f9", d, fn(KittyF1+8, Mods{}), "\x1b[20~"},
-		{"f10", d, fn(KittyF1+9, Mods{}), "\x1b[21~"},
-		{"f11", d, fn(KittyF1+10, Mods{}), "\x1b[23~"},
-		{"f12", d, fn(KittyF1+11, Mods{}), "\x1b[24~"},
-		{"f13", d, fn(KittyF13, Mods{}), "\x1b[57376u"},
-		{"ctrl+f24", d, fn(KittyF13+11, ctrl), "\x1b[57387;5u"},
-		{"f35", d, fn(KittyF35, Mods{}), "\x1b[57398u"},
-		{"menu", d, fn(KittyMenu, Mods{}), "\x1b[57363u"},
-		{"print screen", d, fn(KittyPrintScreen, Mods{}), "\x1b[57361u"},
-		{"pause", d, fn(KittyPause, Mods{}), "\x1b[57362u"},
-		{"mute", d, fn(KittyMuteVolume, Mods{}), "\x1b[57440u"},
-		{"media play", d, fn(KittyMediaPlay, Mods{}), "\x1b[57428u"},
+		{"up", d, fn(kittyUp, Mods{}), "\x1b[A"},
+		{"down", d, fn(kittyDown, Mods{}), "\x1b[B"},
+		{"right", d, fn(kittyRight, Mods{}), "\x1b[C"},
+		{"left", d, fn(kittyLeft, Mods{}), "\x1b[D"},
+		{"home", d, fn(kittyHome, Mods{}), "\x1b[H"},
+		{"end", d, fn(kittyEnd, Mods{}), "\x1b[F"},
+		{"ctrl+up", d, fn(kittyUp, ctrl), "\x1b[1;5A"},
+		{"up numlock", d, fn(kittyUp, num), "\x1b[1;129A"},
+		{"insert", d, fn(kittyInsert, Mods{}), "\x1b[2~"},
+		{"delete", d, fn(kittyDelete, Mods{}), "\x1b[3~"},
+		{"shift+delete", d, fn(kittyDelete, shift), "\x1b[3;2~"},
+		{"pgup", d, fn(kittyPageUp, Mods{}), "\x1b[5~"},
+		{"pgdn", d, fn(kittyPageDown, Mods{}), "\x1b[6~"},
+		{"f1", d, fn(kittyF1, Mods{}), "\x1b[P"},
+		{"f2", d, fn(kittyF1+1, Mods{}), "\x1b[Q"},
+		{"f3", d, fn(kittyF1+2, Mods{}), "\x1b[13~"},
+		{"f4", d, fn(kittyF1+3, Mods{}), "\x1b[S"},
+		{"shift+f1", d, fn(kittyF1, shift), "\x1b[1;2P"},
+		{"ctrl+f3", d, fn(kittyF1+2, ctrl), "\x1b[13;5~"},
+		{"f5", d, fn(kittyF1+4, Mods{}), "\x1b[15~"},
+		{"f6", d, fn(kittyF1+5, Mods{}), "\x1b[17~"},
+		{"f7", d, fn(kittyF1+6, Mods{}), "\x1b[18~"},
+		{"f8", d, fn(kittyF1+7, Mods{}), "\x1b[19~"},
+		{"f9", d, fn(kittyF1+8, Mods{}), "\x1b[20~"},
+		{"f10", d, fn(kittyF1+9, Mods{}), "\x1b[21~"},
+		{"f11", d, fn(kittyF1+10, Mods{}), "\x1b[23~"},
+		{"f12", d, fn(kittyF1+11, Mods{}), "\x1b[24~"},
+		{"f13", d, fn(kittyF13, Mods{}), "\x1b[57376u"},
+		{"ctrl+f24", d, fn(kittyF13+11, ctrl), "\x1b[57387;5u"},
+		{"f35", d, fn(kittyF35, Mods{}), "\x1b[57398u"},
+		{"menu", d, fn(kittyMenu, Mods{}), "\x1b[57363u"},
+		{"print screen", d, fn(kittyPrintScreen, Mods{}), "\x1b[57361u"},
+		{"pause", d, fn(kittyPause, Mods{}), "\x1b[57362u"},
+		{"mute", d, fn(kittyMuteVolume, Mods{}), "\x1b[57440u"},
+		{"media play", d, fn(kittyMediaPlay, Mods{}), "\x1b[57428u"},
 
 		// The keypad: digits are text with NumLock, everything else is
 		// its own key.
-		{"kp 1 numlock", d, Key{Code: KittyKP0 + 1, Text: "1", Mods: num}, "1"},
-		{"ctrl+kp 1", d, fn(KittyKP0+1, ctrl), "\x1b[57400;5u"},
-		{"kp enter", d, fn(KittyKPEnter, Mods{}), "\x1b[57414u"},
-		{"kp home", d, fn(KittyKPHome, Mods{}), "\x1b[57423u"},
-		{"kp begin", d, fn(KittyKPBegin, Mods{}), "\x1b[E"},
-		{"kp delete", d, fn(KittyKPDelete, Mods{}), "\x1b[57426u"},
-		{"kp 9", all, fn(KittyKP0+9, Mods{}), "\x1b[57408u"},
-		{"kp separator", all, fn(KittyKPSeparator, Mods{}), "\x1b[57416u"},
+		{"kp 1 numlock", d, kittyKey{Code: kittyKP0 + 1, Text: "1", Mods: num}, "1"},
+		{"ctrl+kp 1", d, fn(kittyKP0+1, ctrl), "\x1b[57400;5u"},
+		{"kp enter", d, fn(kittyKPEnter, Mods{}), "\x1b[57414u"},
+		{"kp home", d, fn(kittyKPHome, Mods{}), "\x1b[57423u"},
+		{"kp begin", d, fn(kittyKPBegin, Mods{}), "\x1b[E"},
+		{"kp delete", d, fn(kittyKPDelete, Mods{}), "\x1b[57426u"},
+		{"kp 9", all, fn(kittyKP0+9, Mods{}), "\x1b[57408u"},
+		{"kp separator", all, fn(kittyKPSeparator, Mods{}), "\x1b[57416u"},
 		// Without disambiguate the keypad is the main block.
-		{"kp enter, events only", ev, fn(KittyKPEnter, Mods{}), "\r"},
-		{"kp home, events only", ev, fn(KittyKPHome, Mods{}), "\x1b[H"},
-		{"kp 5 release, events only", ev, rel(fn(KittyKP0+5, Mods{})), "\x1b[53;1:3u"},
-		{"kp + release, events only", ev, rel(fn(KittyKPAdd, Mods{})), "\x1b[43;1:3u"},
+		{"kp enter, events only", ev, fn(kittyKPEnter, Mods{}), "\r"},
+		{"kp home, events only", ev, fn(kittyKPHome, Mods{}), "\x1b[H"},
+		{"kp 5 release, events only", ev, rel(fn(kittyKP0+5, Mods{})), "\x1b[53;1:3u"},
+		{"kp + release, events only", ev, rel(fn(kittyKPAdd, Mods{})), "\x1b[43;1:3u"},
 
 		// Modifier keys are only keys when all keys are reported.
-		{"shift key", d, fn(KittyLeftShift, shift), ""},
-		{"caps lock key", d | ev, fn(KittyCapsLock, caps), ""},
-		{"shift key, all", all, fn(KittyLeftShift, shift), "\x1b[57441;2u"},
-		{"right ctrl key, all", all, fn(KittyRightControl, ctrl), "\x1b[57448;5u"},
-		{"ctrl key release, all", all | ev, rel(fn(KittyLeftControl, Mods{})), "\x1b[57442;1:3u"},
-		{"alt key release, no events", all, rel(fn(KittyLeftAlt, Mods{})), ""},
-		{"caps lock key, all", all, fn(KittyCapsLock, caps), "\x1b[57358;65u"},
-		{"altgr key, all", all, fn(KittyISOLevel3Shift, Mods{}), "\x1b[57453u"},
+		{"shift key", d, fn(kittyLeftShift, shift), ""},
+		{"caps lock key", d | ev, fn(kittyCapsLock, caps), ""},
+		{"shift key, all", all, fn(kittyLeftShift, shift), "\x1b[57441;2u"},
+		{"right ctrl key, all", all, fn(kittyRightControl, ctrl), "\x1b[57448;5u"},
+		{"ctrl key release, all", all | ev, rel(fn(kittyLeftControl, Mods{})), "\x1b[57442;1:3u"},
+		{"alt key release, no events", all, rel(fn(kittyLeftAlt, Mods{})), ""},
+		{"caps lock key, all", all, fn(kittyCapsLock, caps), "\x1b[57358;65u"},
+		{"altgr key, all", all, fn(kittyISOLevel3Shift, Mods{}), "\x1b[57453u"},
 
 		// Event types (the spec's list: key;mods:type).
 		{"release unasked", d, rel(a(ctrl, "")), ""},
@@ -144,35 +144,35 @@ func TestGoldenKitty(t *testing.T) {
 		{"a repeat", d | ev, rep(a(Mods{}, "a")), "a"},
 		{"a release", d | ev, rel(a(Mods{}, "a")), "\x1b[97;1:3u"},
 		{"shift+a release", d | ev, rel(a(shift, "A")), "\x1b[97;2:3u"},
-		{"up repeat", d | ev, rep(fn(KittyUp, Mods{})), "\x1b[1;1:2A"},
-		{"up release", d | ev, rel(fn(KittyUp, Mods{})), "\x1b[1;1:3A"},
-		{"ctrl+up release", d | ev, rel(fn(KittyUp, ctrl)), "\x1b[1;5:3A"},
-		{"f5 release", d | ev, rel(fn(KittyF1+4, Mods{})), "\x1b[15;1:3~"},
-		{"esc release", d | ev, rel(fn(KittyEscape, Mods{})), "\x1b[27;1:3u"},
+		{"up repeat", d | ev, rep(fn(kittyUp, Mods{})), "\x1b[1;1:2A"},
+		{"up release", d | ev, rel(fn(kittyUp, Mods{})), "\x1b[1;1:3A"},
+		{"ctrl+up release", d | ev, rel(fn(kittyUp, ctrl)), "\x1b[1;5:3A"},
+		{"f5 release", d | ev, rel(fn(kittyF1+4, Mods{})), "\x1b[15;1:3~"},
+		{"esc release", d | ev, rel(fn(kittyEscape, Mods{})), "\x1b[27;1:3u"},
 		// Enter, Tab and Backspace have no release without "all keys".
-		{"enter repeat", d | ev, rep(fn(KittyEnter, Mods{})), "\r"},
-		{"enter release", d | ev, rel(fn(KittyEnter, Mods{})), ""},
-		{"tab release", d | ev, rel(fn(KittyTab, num)), ""},
-		{"backspace release", d | ev, rel(fn(KittyBackspace, Mods{})), ""},
-		{"shift+enter release", d | ev, rel(fn(KittyEnter, shift)), "\x1b[13;2:3u"},
-		{"enter release, all", all | ev, rel(fn(KittyEnter, Mods{})), "\x1b[13;1:3u"},
+		{"enter repeat", d | ev, rep(fn(kittyEnter, Mods{})), "\r"},
+		{"enter release", d | ev, rel(fn(kittyEnter, Mods{})), ""},
+		{"tab release", d | ev, rel(fn(kittyTab, num)), ""},
+		{"backspace release", d | ev, rel(fn(kittyBackspace, Mods{})), ""},
+		{"shift+enter release", d | ev, rel(fn(kittyEnter, shift)), "\x1b[13;2:3u"},
+		{"enter release, all", all | ev, rel(fn(kittyEnter, Mods{})), "\x1b[13;1:3u"},
 		// Event types on their own leave presses alone where they can.
 		{"ctrl+a, events only", ev, a(ctrl, ""), legacy},
 		{"ctrl+a repeat, events only", ev, rep(a(ctrl, "")), "\x1b[97;5:2u"},
 		{"ctrl+a release, events only", ev, rel(a(ctrl, "")), "\x1b[97;5:3u"},
-		{"esc, events only", ev, fn(KittyEscape, Mods{}), "\x1b"},
-		{"esc release, events only", ev, rel(fn(KittyEscape, Mods{})), "\x1b[27;1:3u"},
-		{"up, events only", ev, fn(KittyUp, Mods{}), "\x1b[A"},
+		{"esc, events only", ev, fn(kittyEscape, Mods{}), "\x1b"},
+		{"esc release, events only", ev, rel(fn(kittyEscape, Mods{})), "\x1b[27;1:3u"},
+		{"up, events only", ev, fn(kittyUp, Mods{}), "\x1b[A"},
 
 		// All keys as escape codes.
 		{"a, all", all, a(Mods{}, "a"), "\x1b[97u"},
 		{"shift+a, all", all, a(shift, "A"), "\x1b[97;2u"},
 		{"caps a, all", all, a(caps, "A"), "\x1b[97;65u"},
-		{"enter, all", all, fn(KittyEnter, Mods{}), "\x1b[13u"},
-		{"tab, all", all, fn(KittyTab, Mods{}), "\x1b[9u"},
-		{"backspace, all", all, fn(KittyBackspace, Mods{}), "\x1b[127u"},
-		{"esc, all", all, fn(KittyEscape, Mods{}), "\x1b[27u"},
-		{"space, all", all, Key{Code: ' ', Text: " "}, "\x1b[32u"},
+		{"enter, all", all, fn(kittyEnter, Mods{}), "\x1b[13u"},
+		{"tab, all", all, fn(kittyTab, Mods{}), "\x1b[9u"},
+		{"backspace, all", all, fn(kittyBackspace, Mods{}), "\x1b[127u"},
+		{"esc, all", all, fn(kittyEscape, Mods{}), "\x1b[27u"},
+		{"space, all", all, kittyKey{Code: ' ', Text: " "}, "\x1b[32u"},
 		{"a release, all", all | ev, rel(a(Mods{}, "a")), "\x1b[97;1:3u"},
 		{"a repeat, all", all | ev, rep(a(Mods{}, "a")), "\x1b[97;1:2u"},
 
@@ -182,34 +182,34 @@ func TestGoldenKitty(t *testing.T) {
 		{"a repeat, text", all | txt | ev, rep(a(Mods{}, "a")), "\x1b[97;1:2;97u"},
 		{"a release, text", all | txt | ev, rel(a(Mods{}, "a")), "\x1b[97;1:3u"},
 		{"ctrl+a, text", all | txt, a(ctrl, ""), "\x1b[97;5u"},
-		{"kp 1, text", all | txt, Key{Code: KittyKP0 + 1, Text: "1", Mods: num}, "\x1b[57400;129;49u"},
-		{"enter, text", all | txt, fn(KittyEnter, Mods{}), "\x1b[13u"},
-		{"several code points", all | txt, Key{Code: 'a', Text: "á"}, "\x1b[97;;97:769u"},
+		{"kp 1, text", all | txt, kittyKey{Code: kittyKP0 + 1, Text: "1", Mods: num}, "\x1b[57400;129;49u"},
+		{"enter, text", all | txt, fn(kittyEnter, Mods{}), "\x1b[13u"},
+		{"several code points", all | txt, kittyKey{Code: 'a', Text: "á"}, "\x1b[97;;97:769u"},
 		// Text with no key (the spec's alt+a -> CSI 0;;229u), as a
 		// composed character arrives.
-		{"composed å", all | txt, Key{Text: "å"}, "\x1b[0;;229u"},
-		{"composed å, no text flag", all, Key{Text: "å"}, "å"},
-		{"composed å, disambiguate", d, Key{Text: "å"}, "å"},
-		{"no key, no text", all, Key{}, ""},
+		{"composed å", all | txt, kittyKey{Text: "å"}, "\x1b[0;;229u"},
+		{"composed å, no text flag", all, kittyKey{Text: "å"}, "å"},
+		{"composed å, disambiguate", d, kittyKey{Text: "å"}, "å"},
+		{"no key, no text", all, kittyKey{}, ""},
 		// Control characters are never text.
-		{"control text", all | txt, Key{Code: 'a', Text: "\x01"}, "\x1b[97u"},
-		{"C1 text", d, Key{Code: 'a', Text: "\u0085"}, "\x1b[97u"},
+		{"control text", all | txt, kittyKey{Code: 'a', Text: "\x01"}, "\x1b[97u"},
+		{"C1 text", d, kittyKey{Code: 'a', Text: "\u0085"}, "\x1b[97u"},
 
 		// Alternate keys: shifted only with Shift, base layout after an
 		// empty field when alone.
 		{"ctrl+shift+a, alternates", d | alt, a(Mods{Ctrl: true, Shift: true}, ""), "\x1b[97:65;6u"},
 		{"ctrl+a, alternates", d | alt, a(ctrl, ""), "\x1b[97;5u"},
-		{"ctrl+shift+=", d | alt, Key{Code: '=', Shifted: '+', Mods: Mods{Ctrl: true, Shift: true}}, "\x1b[61:43;6u"},
-		{"ctrl+с", d | alt, Key{Code: 'с', Shifted: 'С', Base: 'c', Mods: ctrl}, "\x1b[1089::99;5u"},
-		{"ctrl+shift+с", d | alt, Key{Code: 'с', Shifted: 'С', Base: 'c', Mods: Mods{Ctrl: true, Shift: true}}, "\x1b[1089:1057:99;6u"},
-		{"ctrl+с, no alternates", d, Key{Code: 'с', Shifted: 'С', Base: 'c', Mods: ctrl}, "\x1b[1089;5u"},
+		{"ctrl+shift+=", d | alt, kittyKey{Code: '=', Shifted: '+', Mods: Mods{Ctrl: true, Shift: true}}, "\x1b[61:43;6u"},
+		{"ctrl+с", d | alt, kittyKey{Code: 'с', Shifted: 'С', Base: 'c', Mods: ctrl}, "\x1b[1089::99;5u"},
+		{"ctrl+shift+с", d | alt, kittyKey{Code: 'с', Shifted: 'С', Base: 'c', Mods: Mods{Ctrl: true, Shift: true}}, "\x1b[1089:1057:99;6u"},
+		{"ctrl+с, no alternates", d, kittyKey{Code: 'с', Shifted: 'С', Base: 'c', Mods: ctrl}, "\x1b[1089;5u"},
 		{"shift+a, all, alternates, text", all | alt | txt, a(shift, "A"), "\x1b[97:65;2;65u"},
-		{"с is still text", d | alt, Key{Code: 'с', Base: 'c', Text: "с"}, "с"},
-		{"functional keys have none", d | alt, Key{Code: KittyUp, Shifted: 'x', Base: 'y', Mods: shift}, "\x1b[1;2A"},
-		{"ctrl+с, events and alternates", ev | alt, Key{Code: 'с', Base: 'c', Mods: ctrl}, "\x1b[1089::99;5u"},
+		{"с is still text", d | alt, kittyKey{Code: 'с', Base: 'c', Text: "с"}, "с"},
+		{"functional keys have none", d | alt, kittyKey{Code: kittyUp, Shifted: 'x', Base: 'y', Mods: shift}, "\x1b[1;2A"},
+		{"ctrl+с, events and alternates", ev | alt, kittyKey{Code: 'с', Base: 'c', Mods: ctrl}, "\x1b[1089::99;5u"},
 	}
 	for _, tt := range tests {
-		got, ok := EncodeKitty(tt.key, tt.flags)
+		got, ok := encodeKitty(tt.key, tt.flags)
 		s := string(got)
 		if !ok {
 			s = legacy
@@ -219,47 +219,6 @@ func TestGoldenKitty(t *testing.T) {
 		}
 		if s != tt.want {
 			t.Errorf("%s (flags %d): got %q, want %q", tt.name, tt.flags, s, tt.want)
-		}
-	}
-}
-
-func TestKittyKeypadText(t *testing.T) {
-	for code, want := range map[rune]string{
-		KittyKP0: "0", KittyKP0 + 9: "9", KittyKPDecimal: ".", KittyKPAdd: "+", KittyKPSeparator: ",",
-		KittyKPEnter: "", KittyKPHome: "", KittyKPBegin: "", KittyUp: "", 'a': "",
-	} {
-		if got := KittyKeypadText(code); got != want {
-			t.Errorf("code %d: %q, want %q", code, got, want)
-		}
-	}
-}
-
-func TestKittyKey(t *testing.T) {
-	for _, tt := range []struct {
-		key  Code
-		m    Mods
-		want Key
-	}{
-		{30, Mods{}, Key{Code: 'a', Shifted: 'A', Text: "a"}},
-		{30, Mods{Shift: true}, Key{Code: 'a', Shifted: 'A', Text: "A"}},
-		{30, Mods{Caps: true}, Key{Code: 'a', Shifted: 'A', Text: "A"}},
-		{30, Mods{Ctrl: true}, Key{Code: 'a', Shifted: 'A'}},
-		{2, Mods{Shift: true}, Key{Code: '1', Shifted: '!', Text: "!"}},
-		{2, Mods{Caps: true}, Key{Code: '1', Shifted: '!', Text: "1"}},
-		{KeySpace, Mods{}, Key{Code: ' ', Text: " "}},
-		{KeyEnter, Mods{}, Key{Code: KittyEnter}},
-		{KeyF1 + 2, Mods{}, Key{Code: KittyF1 + 2}},
-		{KeyF12, Mods{}, Key{Code: KittyF1 + 11}},
-		{KeyF24, Mods{}, Key{Code: KittyF13 + 11}},
-		{KeyLeftSuper, Mods{}, Key{Code: KittyLeftSuper}},
-		{79, Mods{}, Key{Code: KittyKP0 + 1, Text: "1"}},
-		{78, Mods{Alt: true}, Key{Code: KittyKPAdd}},
-		{KeyKPEnter, Mods{}, Key{Code: KittyKPEnter}},
-		{250, Mods{}, Key{}},
-	} {
-		tt.want.Mods = tt.m
-		if got := KittyKey(tt.key, tt.m); got != tt.want {
-			t.Errorf("key %d %+v: %+v, want %+v", tt.key, tt.m, got, tt.want)
 		}
 	}
 }
@@ -302,7 +261,7 @@ func TestModifyOtherKeys(t *testing.T) {
 		{"no code", 0, Mods{Ctrl: true}, "", ""},
 	} {
 		for level, want := range map[uint8]string{0: "", 1: tt.l1, 2: tt.l2} {
-			if got := string(EncodeModifyOther(tt.code, tt.m, level)); got != want {
+			if got := string(encodeModifyOther(tt.code, tt.m, level)); got != want {
 				t.Errorf("%s at level %d: %q, want %q", tt.name, level, got, want)
 			}
 		}
@@ -315,11 +274,11 @@ func TestEncodeRuneShifted(t *testing.T) {
 	for r, want := range map[rune]string{
 		'^': "\x1e", '~': "\x1e", '_': "\x1f", '{': "\x1b", '|': "\x1c", '}': "\x1d", '?': "\x7f", '@': "\x00",
 	} {
-		if got := string(EncodeRune(r, Mods{Ctrl: true})); got != want {
+		if got := string(encodeRune(r, Mods{Ctrl: true})); got != want {
 			t.Errorf("Ctrl+%c: %q, want %q", r, got, want)
 		}
 	}
-	if got := EncodeRune('#', Mods{Ctrl: true}); got != nil {
+	if got := encodeRune('#', Mods{Ctrl: true}); got != nil {
 		t.Errorf("Ctrl+#: %q, want nil", got)
 	}
 }
@@ -327,9 +286,9 @@ func TestEncodeRuneShifted(t *testing.T) {
 // The numbers the protocol's table gives.
 func TestKittyNumbers(t *testing.T) {
 	for code, want := range map[rune]int{
-		KittyCapsLock: 57358, KittyMenu: 57363, KittyF13: 57376, KittyF35: 57398, KittyKP0: 57399,
-		KittyKPDecimal: 57409, KittyKPBegin: 57427, KittyMediaPlay: 57428, KittyMuteVolume: 57440,
-		KittyLeftShift: 57441, KittyRightMeta: 57452, KittyISOLevel5Shift: 57454,
+		kittyCapsLock: 57358, kittyMenu: 57363, kittyF13: 57376, kittyF35: 57398, kittyKP0: 57399,
+		kittyKPDecimal: 57409, kittyKPBegin: 57427, kittyMediaPlay: 57428, kittyMuteVolume: 57440,
+		kittyLeftShift: 57441, kittyRightMeta: 57452, kittyISOLevel5Shift: 57454,
 	} {
 		if int(code) != want {
 			t.Errorf("code %d, want %d", code, want)

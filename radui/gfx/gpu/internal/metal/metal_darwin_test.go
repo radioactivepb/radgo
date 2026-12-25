@@ -8,6 +8,7 @@ import (
 	"image"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +18,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/sys/objc"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/mach"
 	"git.radon.win/radon/radgo/radui/platform/darwin"
 )
 
@@ -322,6 +324,34 @@ func TestShrink(t *testing.T) {
 			t.Fatalf("%d bytes after %d small frames", n, i)
 		}
 		submit(t, d, f).Wait(10 * time.Second)
+	}
+}
+
+// Several large frames under way at once, as of a window that plays a large
+// film, and then one at a time: all of them give their memory back, not only
+// the one that is used again.
+func TestShrinkResting(t *testing.T) {
+	d := open(t)
+	var large []*device.Frame
+	for range 3 {
+		f := newFrame(t, d)
+		f.Texels.Append(33 << 20)
+		large = append(large, f)
+	}
+	for _, f := range large {
+		submit(t, d, f)
+	}
+	for range 200 {
+		submit(t, d, newFrame(t, d)).Wait(10 * time.Second)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	held := 0
+	for _, f := range slices.Concat(d.free, d.flying) {
+		held += f.held()
+	}
+	if held > 4<<20 {
+		t.Errorf("%d MB are still held after 200 small frames", held>>20)
 	}
 }
 
@@ -678,6 +708,119 @@ func TestShared(t *testing.T) {
 	for y := range h {
 		if !bytes.Equal(pix[y*s.Stride:][:4*w], want[y*4*w:][:4*w]) {
 			t.Fatalf("row %d differs", y)
+		}
+	}
+}
+
+// Frames that read memory of the caller's look as they should, also when the
+// memory changes or goes away between them, and so do frames with their own
+// memory in between.
+func TestImport(t *testing.T) {
+	d := open(t)
+	const w, h = 64, 40
+	x := texture2(t, d, device.BGRA8, w, h, true)
+	var shared *mach.Memory
+	for i := range 40 {
+		c := gfx.RGB(uint8(6*i), 100, 200)
+		// What a frame of the usual kind holds goes into shared memory.
+		plain := newFrame(t, d)
+		fill(plain, plain.Pass(x, device.Discard, [4]float32{}), whole(x), whole(x), c, device.Replace)
+		if i%3 == 2 {
+			submit(t, d, plain)
+		} else {
+			if shared != nil && i%2 == 0 {
+				d.Forget(shared.Bytes())
+				shared.Close() // and the next has the same address, as a rule
+				shared = nil
+			}
+			if shared == nil {
+				var err error
+				if shared, err = mach.NewMemory(plain.Instances.Len()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			n := copy(shared.Bytes(), plain.Instances.Bytes())
+			f := newFrame(t, d)
+			if err := d.Import(f, 0, shared.Bytes(), n); err != nil {
+				t.Fatal(err)
+			}
+			if f.Instances.Len() != n {
+				t.Fatalf("the stream has %d bytes of %d", f.Instances.Len(), n)
+			}
+			p := f.Pass(x, device.Discard, [4]float32{})
+			p.Draws = append(p.Draws, plain.Ops[0].Pass.Draws...)
+			d.Drop(plain)
+			submit(t, d, f)
+		}
+		want := gfx.NewSurface(w, h)
+		fillCPU(want, whole(x), c)
+		same(t, read(t, d, x), want, 0) // and the frame is drawn
+	}
+	if len(d.imports) != 1 {
+		t.Errorf("%d memories in mind, want 1", len(d.imports))
+	}
+	defer shared.Close()
+	defer d.Close()
+
+	f, dropped := newFrame(t, d), newFrame(t, d)
+	d.Drop(dropped)
+	mem := shared.Bytes()
+	for name, err := range map[string]error{
+		"a dropped frame":  d.Import(dropped, 0, mem, 1),
+		"no such stream":   d.Import(f, 3, mem, 1),
+		"more than all":    d.Import(f, 0, mem, len(mem)+1),
+		"a part of a page": d.Import(f, 0, mem[1:], 1),
+		"no memory":        d.Import(f, 0, nil, 1),
+	} {
+		if err == nil {
+			t.Errorf("Import succeeds: %s", name)
+		}
+	}
+	if err := d.Import(f, 0, nil, 0); err != nil {
+		t.Errorf("Import of nothing: %v", err)
+	}
+	d.Drop(f)
+}
+
+// All streams can be the caller's memory, uploads too, and what a frame adds
+// to such a stream goes into memory of its own.
+func TestImportGrows(t *testing.T) {
+	d := open(t)
+	shared, err := mach.NewMemory(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shared.Close()
+	defer d.Close()
+	side := 1
+	for side*side*4 <= len(shared.Bytes()) {
+		side++
+	}
+	x := texture2(t, d, device.BGRA8, side, side, true)
+	f := newFrame(t, d)
+	for i := range shared.Bytes() {
+		shared.Bytes()[i] = 50
+	}
+	if err := d.Import(f, 2, shared.Bytes(), 4); err != nil {
+		t.Fatal(err)
+	}
+	f.Texels.Set(shared.Bytes(), 0) // the first upload fits
+	if up := f.Upload(x, image.Rect(0, 0, side, 1), false); up[0] != 50 {
+		t.Error("the upload isn't in the shared memory")
+	}
+	up := f.Upload(x, image.Rect(0, 1, side, side), false)
+	for i := range up {
+		up[i] = 200
+	}
+	submit(t, d, f)
+	got := read(t, d, x)
+	for y := range side {
+		want := byte(200)
+		if y == 0 {
+			want = 50
+		}
+		if row := got.Pix[y*got.Stride:][:4*side]; !bytes.Equal(row, bytes.Repeat([]byte{want}, 4*side)) {
+			t.Fatalf("row %d is wrong", y)
 		}
 	}
 }

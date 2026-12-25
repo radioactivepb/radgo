@@ -168,7 +168,7 @@ func newRuleIter(r Rule, start int64, dateOnly bool, b *budget) (*ruleIter, erro
 		return nil, errors.New("ics: invalid RRULE: FREQ=" + r.Freq.String() + " with an all-day DTSTART")
 	}
 	it := &ruleIter{freq: r.Freq, interval: int64(max(r.Interval, 1)), count: r.Count, start: start,
-		dateOnly: dateOnly, wkst: int64(r.WeekStart), end: maxWall, b: b}
+		dateOnly: dateOnly, wkst: int64(r.WeekStart.Weekday()), end: maxWall, b: b}
 	startDay := floorDiv(start, secsPerDay)
 	tod := start - startDay*secsPerDay
 	sy, sm, sd := civilFromDays(startDay)

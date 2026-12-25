@@ -9,7 +9,8 @@ import (
 // XTGETTCAP (DCS + q Pt ST) asks for terminfo capabilities by their
 // hex-encoded names, separated by ';'. Each known one is answered with
 // DCS 1 + r name=value ST (just the name for a boolean), each unknown one
-// with DCS 0 + r name ST. This lets programs (vim, neovim, tmux) learn the
+// with DCS 0 + r name ST, and one that isn't hex with DCS 0 + r ST, without
+// the program's own text. This lets programs (vim, neovim, tmux) learn the
 // terminal's abilities over ssh, where its terminfo may be missing.
 
 // termcaps are the capabilities XTGETTCAP reports: what this terminal
@@ -64,7 +65,7 @@ func (s *Screen) xtgettcap(pt []byte) {
 	for _, h := range strings.Split(string(pt), ";") {
 		name, err := hex.DecodeString(h)
 		if err != nil || len(name) == 0 {
-			s.send("\x1bP0+r", h, "\x1b\\") // h is the program's own text
+			s.send("\x1bP0+r\x1b\\")
 			continue
 		}
 		v, ok := termcaps[string(name)]

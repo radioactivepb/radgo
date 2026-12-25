@@ -11,7 +11,7 @@ Package portal is a client for the XDG desktop portal (org.freedesktop.portal.De
 Connect once and share the Portal:
 
 ```
-p, err := portal.OpenContext(ctx)
+p, err := portal.Open(ctx)
 if err != nil {
 	return err // wraps ErrUnavailable and the D-Bus error
 }
@@ -42,20 +42,20 @@ import (
 )
 
 func main() {
-	p, err := portal.Open()
+	ctx := context.Background()
+	p, err := portal.Open(ctx)
 	if err != nil {
 		fmt.Println("no session bus:", err)
 		return
 	}
 	defer p.Close()
-	ctx := context.Background()
 
 	scheme, err := p.ColorScheme(ctx)
 	fmt.Println(scheme, err)
 	stop := p.WatchColorScheme(func(s portal.ColorScheme) { fmt.Println("now", s) })
 	defer stop()
 
-	res, err := p.OpenFile(ctx, portal.FileOptions{Title: "Open a note"}, false)
+	res, err := p.OpenFile(ctx, &portal.FileOptions{Title: "Open a note"})
 	if err == portal.ErrCancelled {
 		return
 	}
@@ -89,8 +89,7 @@ func main() {
 - [type InhibitFlags](<#InhibitFlags>)
 - [type NetworkStatus](<#NetworkStatus>)
 - [type Portal](<#Portal>)
-  - [func Open() (\*Portal, error)](<#Open>)
-  - [func OpenContext(ctx context.Context) (\*Portal, error)](<#OpenContext>)
+  - [func Open(ctx context.Context) (\*Portal, error)](<#Open>)
   - [func (p \*Portal) AccentColor(ctx context.Context) (r, g, b float64, ok bool, err error)](<#Portal.AccentColor>)
   - [func (p \*Portal) Bus() \*dbus.Client](<#Portal.Bus>)
   - [func (p \*Portal) CanReach(ctx context.Context, host string, port uint32) (bool, error)](<#Portal.CanReach>)
@@ -101,17 +100,17 @@ func main() {
   - [func (p \*Portal) Inhibit(ctx context.Context, parent string, flags InhibitFlags, reason string) (release func(), err error)](<#Portal.Inhibit>)
   - [func (p \*Portal) NetworkStatus(ctx context.Context) (NetworkStatus, error)](<#Portal.NetworkStatus>)
   - [func (p \*Portal) OpenDirectory(ctx context.Context, parent string, f \*os.File) error](<#Portal.OpenDirectory>)
-  - [func (p \*Portal) OpenFile(ctx context.Context, o FileOptions, multiple bool) (\*FileResult, error)](<#Portal.OpenFile>)
-  - [func (p \*Portal) OpenFolder(ctx context.Context, o FileOptions) (\*FileResult, error)](<#Portal.OpenFolder>)
+  - [func (p \*Portal) OpenFile(ctx context.Context, o \*FileOptions) (\*FileResult, error)](<#Portal.OpenFile>)
+  - [func (p \*Portal) OpenFolder(ctx context.Context, o \*FileOptions) (\*FileResult, error)](<#Portal.OpenFolder>)
   - [func (p \*Portal) OpenLocalFile(ctx context.Context, parent string, f \*os.File, ask bool) error](<#Portal.OpenLocalFile>)
   - [func (p \*Portal) OpenURI(ctx context.Context, parent, uri string, ask bool) error](<#Portal.OpenURI>)
   - [func (p \*Portal) PickColor(ctx context.Context, parent string) (r, g, b float64, err error)](<#Portal.PickColor>)
   - [func (p \*Portal) PowerSaver(ctx context.Context) (bool, error)](<#Portal.PowerSaver>)
   - [func (p \*Portal) PreparePrint(ctx context.Context, parent, title string, opt \*PrintOptions) (\*PrintSetup, error)](<#Portal.PreparePrint>)
   - [func (p \*Portal) Print(ctx context.Context, parent, title string, doc \*os.File, opt \*PrintOptions) error](<#Portal.Print>)
-  - [func (p \*Portal) RequestBackground(ctx context.Context, o BackgroundOptions) (background, autostart bool, err error)](<#Portal.RequestBackground>)
-  - [func (p \*Portal) SaveFile(ctx context.Context, o FileOptions, name, file string) (\*FileResult, error)](<#Portal.SaveFile>)
-  - [func (p \*Portal) Screenshot(ctx context.Context, parent string, o ScreenshotOptions) (path string, err error)](<#Portal.Screenshot>)
+  - [func (p \*Portal) RequestBackground(ctx context.Context, o \*BackgroundOptions) (background, autostart bool, err error)](<#Portal.RequestBackground>)
+  - [func (p \*Portal) SaveFile(ctx context.Context, o \*FileOptions, name, file string) (\*FileResult, error)](<#Portal.SaveFile>)
+  - [func (p \*Portal) Screenshot(ctx context.Context, o \*ScreenshotOptions) (path string, err error)](<#Portal.Screenshot>)
   - [func (p \*Portal) SetBackgroundStatus(ctx context.Context, message string) error](<#Portal.SetBackgroundStatus>)
   - [func (p \*Portal) Setting(ctx context.Context, namespace, key string) (any, error)](<#Portal.Setting>)
   - [func (p \*Portal) Version(ctx context.Context, iface string) (uint32, error)](<#Portal.Version>)
@@ -154,7 +153,7 @@ var (
 <a name="BackgroundOptions"></a>
 ## type BackgroundOptions
 
-BackgroundOptions configure RequestBackground.
+BackgroundOptions configure RequestBackground. A nil \*BackgroundOptions is the same as a zero one: no reason, and no autostart (an earlier one is removed).
 
 ```go
 type BackgroundOptions struct {
@@ -231,7 +230,7 @@ Is reports whether the error matches target, for errors.Is.
 <a name="FileOptions"></a>
 ## type FileOptions
 
-FileOptions configures a file dialog. Every field may be left zero.
+FileOptions configures a file dialog. Every field may be left zero, and a nil \*FileOptions is the same as a zero one.
 
 ```go
 type FileOptions struct {
@@ -248,6 +247,9 @@ type FileOptions struct {
     Filter int
     // Folder is the folder to start in.
     Folder string
+    // Multiple lets the user choose more than one file (OpenFile) or
+    // folder (OpenFolder). SaveFile ignores it.
+    Multiple bool
 }
 ```
 
@@ -381,19 +383,10 @@ type Portal struct {
 ### func Open
 
 ```go
-func Open() (*Portal, error)
+func Open(ctx context.Context) (*Portal, error)
 ```
 
-Open connects to the session bus. It is OpenContext with context.Background(): connecting is bounded by dbus's 2 second default.
-
-<a name="OpenContext"></a>
-### func OpenContext
-
-```go
-func OpenContext(ctx context.Context) (*Portal, error)
-```
-
-OpenContext connects to the session bus and subscribes to the portal's signals. ctx bounds only this setup, not the Portal's later use. If the bus cannot be reached the error wraps both ErrUnavailable and the D\-Bus error (and ctx.Err() when ctx ended), so errors.Is and errors.As work on either.
+Open connects to the session bus and subscribes to the portal's signals. ctx bounds only this setup, not the Portal's later use; without a deadline, connecting is bounded by dbus's 2 second default. If the bus cannot be reached the error wraps both ErrUnavailable and the D\-Bus error (and ctx.Err() when ctx ended), so errors.Is and errors.As work on either.
 
 <a name="Portal.AccentColor"></a>
 ### func (\*Portal) AccentColor
@@ -483,13 +476,14 @@ import (
 )
 
 func main() {
-	p, err := portal.Open()
+	ctx := context.Background()
+	p, err := portal.Open(ctx)
 	if err != nil {
 		log.Print(err)
 		return
 	}
 	defer p.Close()
-	release, err := p.Inhibit(context.Background(), "", portal.InhibitLogout, "Exporting video")
+	release, err := p.Inhibit(ctx, "", portal.InhibitLogout, "Exporting video")
 	if err != nil {
 		log.Print(err)
 		return
@@ -538,7 +532,8 @@ import (
 )
 
 func main() {
-	p, err := portal.Open()
+	ctx := context.Background()
+	p, err := portal.Open(ctx)
 	if err != nil {
 		log.Print(err)
 		return
@@ -550,7 +545,7 @@ func main() {
 		return
 	}
 	defer f.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if err := p.OpenDirectory(ctx, "", f); err != nil {
 		log.Print(err)
@@ -565,19 +560,19 @@ func main() {
 ### func (\*Portal) OpenFile
 
 ```go
-func (p *Portal) OpenFile(ctx context.Context, o FileOptions, multiple bool) (*FileResult, error)
+func (p *Portal) OpenFile(ctx context.Context, o *FileOptions) (*FileResult, error)
 ```
 
-OpenFile asks the user to choose a file to open; with multiple, one or more files.
+OpenFile asks the user to choose a file to open; with o.Multiple, one or more files.
 
 <a name="Portal.OpenFolder"></a>
 ### func (\*Portal) OpenFolder
 
 ```go
-func (p *Portal) OpenFolder(ctx context.Context, o FileOptions) (*FileResult, error)
+func (p *Portal) OpenFolder(ctx context.Context, o *FileOptions) (*FileResult, error)
 ```
 
-OpenFolder asks the user to choose a folder (FileChooser version 3).
+OpenFolder asks the user to choose a folder (FileChooser version 3); with o.Multiple, one or more folders.
 
 <a name="Portal.OpenLocalFile"></a>
 ### func (\*Portal) OpenLocalFile
@@ -614,13 +609,13 @@ import (
 )
 
 func main() {
-	p, err := portal.Open()
+	ctx := context.Background()
+	p, err := portal.Open(ctx)
 	if err != nil {
 		log.Print(err)
 		return
 	}
 	defer p.Close()
-	ctx := context.Background()
 	if ns, err := p.NetworkStatus(ctx); err == nil && !ns.Available {
 		fmt.Println("offline")
 		return
@@ -695,13 +690,13 @@ import (
 var savedPrintSetup *portal.PrintSetup
 
 func main() {
-	p, err := portal.Open()
+	ctx := context.Background()
+	p, err := portal.Open(ctx)
 	if err != nil {
 		log.Print(err)
 		return
 	}
 	defer p.Close()
-	ctx := context.Background()
 
 	opt := &portal.PrintOptions{}
 	if last := savedPrintSetup; last != nil {
@@ -738,7 +733,7 @@ func main() {
 ### func (\*Portal) RequestBackground
 
 ```go
-func (p *Portal) RequestBackground(ctx context.Context, o BackgroundOptions) (background, autostart bool, err error)
+func (p *Portal) RequestBackground(ctx context.Context, o *BackgroundOptions) (background, autostart bool, err error)
 ```
 
 RequestBackground asks to keep running in the background, and optionally to start at login, through the Background portal (used by sandboxed programs; the desktop may ask the user). It returns what was granted.
@@ -747,7 +742,7 @@ RequestBackground asks to keep running in the background, and optionally to star
 ### func (\*Portal) SaveFile
 
 ```go
-func (p *Portal) SaveFile(ctx context.Context, o FileOptions, name, file string) (*FileResult, error)
+func (p *Portal) SaveFile(ctx context.Context, o *FileOptions, name, file string) (*FileResult, error)
 ```
 
 SaveFile asks the user where to save a file. name is the suggested file name; file, if set, is an existing file being saved again ("Save As"), which also sets the starting folder.
@@ -769,13 +764,14 @@ import (
 )
 
 func main() {
-	p, err := portal.Open()
+	ctx := context.Background()
+	p, err := portal.Open(ctx)
 	if err != nil {
 		log.Print(err)
 		return
 	}
 	defer p.Close()
-	res, err := p.SaveFile(context.Background(), portal.FileOptions{
+	res, err := p.SaveFile(ctx, &portal.FileOptions{
 		Title:   "Save the picture",
 		Filters: []portal.Filter{{Name: "PNG images", Patterns: []string{"*.png"}}},
 	}, "picture.png", "")
@@ -794,10 +790,10 @@ func main() {
 ### func (\*Portal) Screenshot
 
 ```go
-func (p *Portal) Screenshot(ctx context.Context, parent string, o ScreenshotOptions) (path string, err error)
+func (p *Portal) Screenshot(ctx context.Context, o *ScreenshotOptions) (path string, err error)
 ```
 
-Screenshot asks the desktop for a screenshot (Screenshot portal) and returns the absolute path of the image file the desktop wrote, usually a PNG. parent identifies the window the dialog belongs to, as FileOptions.Parent does; empty means none.
+Screenshot asks the desktop for a screenshot (Screenshot portal) and returns the absolute path of the image file the desktop wrote, usually a PNG.
 
 The file belongs to the desktop: some desktops write it into the user's Pictures folder, others into a temporary folder. Screenshot does not open, read or delete it. Treat its contents as untrusted input (another process wrote it): check its size before decoding.
 
@@ -820,14 +816,14 @@ import (
 )
 
 func main() {
-	p, err := portal.Open()
+	ctx := context.Background()
+	p, err := portal.Open(ctx)
 	if err != nil {
 		log.Print(err)
 		return
 	}
 	defer p.Close()
-	ctx := context.Background()
-	path, err := p.Screenshot(ctx, "", portal.ScreenshotOptions{Interactive: true})
+	path, err := p.Screenshot(ctx, &portal.ScreenshotOptions{Interactive: true})
 	if err != nil {
 		log.Print(err) // portal.ErrCancelled when the user closes the dialog
 		return
@@ -961,7 +957,7 @@ type PrintSetup struct {
 <a name="ScreenshotOptions"></a>
 ## type ScreenshotOptions
 
-ScreenshotOptions configure Screenshot. The zero value takes the whole desktop with a modal dialog, if the desktop shows one.
+ScreenshotOptions configure Screenshot. The zero value, which a nil \*ScreenshotOptions is the same as, takes the whole desktop with a modal dialog, if the desktop shows one.
 
 ```go
 type ScreenshotOptions struct {
@@ -974,6 +970,9 @@ type ScreenshotOptions struct {
     // portal's modal option set to false). False keeps the portal's
     // default, a modal dialog.
     NotModal bool
+    // Parent identifies the window the dialog belongs to, as
+    // FileOptions.Parent does; empty means none.
+    Parent string
 }
 ```
 

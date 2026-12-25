@@ -36,7 +36,7 @@ One key for several programs. The signature covers the manifest only, not its UR
 
 Policy. A Checker wraps an Updater with what every self\-updating program needs around Check and Install: checks on a schedule with jitter (Run), "skip this version" and "remind me later" (Skip, Later, ShouldOffer), and a trial for each installed update: the replaced version is kept next to the target until the new one calls Healthy, and Start rolls back to it if the new one keeps failing to start. Its State is a plain struct for the program's settings. The release notes are Manifest.Notes, and Trial.Notes after the restart.
 
-Limits: a version is offered only when it is newer than the running one (Compare), which stops rollbacks to old signed releases, but a server can still withhold new releases; use the trusted comment or Manifest.Date if that matters. The directory swap for .app bundles is two renames, not one atomic exchange.
+Limits: a version is offered only when it is newer than the running one (Compare), and by a Checker only when it is not older than one installed and awaiting restart, which stops rollbacks to old signed releases, but a server can still withhold new releases; use the trusted comment or Manifest.Date if that matters. The directory swap for .app bundles is two renames, not one atomic exchange.
 
 Testing: the tests run on Linux. The Windows swap and rollback (the running executable moved aside first) and the macOS .app bundle swap are exercised there through the move\-aside path and a bundle fixture, not on real Windows or macOS machines.
 
@@ -234,7 +234,7 @@ PreviousPath returns where the previous version is kept next to target: a hidden
 func Restart() error
 ```
 
-Restart replaces the running process with a fresh start of the program, with the same arguments and environment, so an installed update takes effect. It returns only on failure. Close files, sockets and single\-instance locks first (exec keeps the process ID, and descriptors without close\-on\-exec stay open). From an AppImage it starts the AppImage file again, as Target names it.
+Restart replaces the running process with a fresh start of the program, with the same arguments and environment, so an installed update takes effect. It returns only on failure. Close files, sockets and single\-instance locks first (exec keeps the process ID, and descriptors without close\-on\-exec stay open). From an AppImage it starts the AppImage file again, as Target names it. If windows draw with the graphics card, its helper process is ended first, and after a failure they start another one.
 
 <a name="SignManifest"></a>
 ## func SignManifest
@@ -455,7 +455,7 @@ NewChecker returns a Checker for u that starts from st (the zero State the first
 func (c *Checker) Apply(rel *Release) error
 ```
 
-Apply swaps a downloaded release into place like Release.Apply, but keeps the version it replaces at PreviousPath and records the trial in the State, for Start, Healthy and Rollback. If an earlier trial is still waiting for Healthy, its previous version, the last one known to work, is kept instead of the trial.
+Apply swaps a downloaded release into place like Release.Apply, but keeps the version it replaces at PreviousPath and records the trial in the State, for Start, Healthy and Rollback. If an earlier trial is still waiting for Healthy, its previous version, the last one known to work, is kept instead of the trial. A release older than that trial is refused.
 
 The new trial is saved before the swap, so that a swap is never left without its trial. If the save fails, Apply changes nothing. If the swap fails, the earlier trial is put back (and saved). If the program stops between the save and the swap, or putting the earlier trial back cannot be saved, the saved trial names a version that is not running: the next Start forgets it and removes the previous copy, as when the program is replaced by other means, so the running version is then not watched for failed starts.
 
@@ -466,7 +466,7 @@ The new trial is saved before the swap, so that a swap is never left without its
 func (c *Checker) Check(ctx context.Context) (*Release, error)
 ```
 
-Check fetches the manifest now, as Updater.Check does, and schedules the next check: Interval plus jitter from now, or RetryInterval plus jitter if the check failed. It returns the release even if it is skipped or held back by Later (a check the user asked for should show it); use ShouldOffer for scheduled checks. An error saving the state is returned only when the check itself succeeded.
+Check fetches the manifest now, as Updater.Check does, and schedules the next check: Interval plus jitter from now, or RetryInterval plus jitter if the check failed. It returns the release even if it is skipped or held back by Later (a check the user asked for should show it); use ShouldOffer for scheduled checks. A release older than an update that is installed and awaiting restart is no update: Check then returns nil and no error. An error saving the state is returned only when the check itself succeeded.
 
 <a name="Checker.Healthy"></a>
 ### func (\*Checker) Healthy
@@ -663,6 +663,8 @@ func (r *Release) Install(ctx context.Context, progress func(done, total int64))
 ```
 
 Install downloads, verifies and applies the release: Download followed by Apply. progress, if not nil, is called as bytes arrive.
+
+A Release knows only the running version. A program that keeps running after an install and checks again should use a Checker, which remembers the installed version and refuses an older one.
 
 <a name="Release.Staged"></a>
 ### func (\*Release) Staged

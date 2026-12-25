@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"unsafe"
 
+	"git.radon.win/radon/radgo/internal/frozen"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 )
 
@@ -21,6 +22,9 @@ import (
 // one on the card as far as the hashes of its tiles are the same, and only
 // the tiles that are drawn matter. The place is no more than a hint where
 // to look.
+//
+// A picture of any size that the app has frozen (Surface.Freeze) isn't read
+// again at all, once all of it was.
 const (
 	largePicture = 1 << 16 // pixels
 	tileW, tileH = 256, 32
@@ -32,6 +36,12 @@ const (
 type place struct {
 	first        uintptr
 	stride, w, h int
+}
+
+// placed is a picture that was at a place.
+type placed struct {
+	*picture
+	frozen uint64 // frozen.Of when all of it was read
 }
 
 func placeOf(s *gfx.Surface) place {
@@ -115,21 +125,32 @@ func hashWords(seed maphash.Seed, words []uint64) uint64 {
 // if c's frame can use it and it has the same pixels in part, or nil.
 func (p *Painter) placed(c *Canvas, s *gfx.Surface, part image.Rectangle) *picture {
 	at := placeOf(s)
-	usable := func() *picture {
-		x := p.places[at]
+	usable := func() (*picture, uint64) {
+		y := p.places[at]
+		x := y.picture
 		// The frame that brings it may be submitted after this one, or
 		// never.
 		if x == nil || x.by != nil && x.by != c && !c.uploaded[x] {
-			return nil
+			return nil, 0
+		}
+		return x, y.frozen
+	}
+	use := func(x *picture) *picture {
+		if x.used = p.clock; x.page != nil {
+			x.page.used = p.clock
 		}
 		return x
 	}
 	p.mu.Lock()
-	x := usable()
-	p.mu.Unlock()
-	if x == nil {
-		return nil
+	x, promise := usable()
+	if now := frozen.Of(s); x == nil || now != 0 {
+		defer p.mu.Unlock()
+		if x == nil || now != promise {
+			return nil // to be read as a whole, for the next time
+		}
+		return use(x)
 	}
+	p.mu.Unlock()
 	n := tilesOf(part)
 	columns := tilesOf(image.Rect(0, 0, s.W, s.H)).Dx()
 	for i, h := range p.tiles(s, n) {
@@ -139,11 +160,10 @@ func (p *Painter) placed(c *Canvas, s *gfx.Surface, part image.Rectangle) *pictu
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if usable() != x {
+	if y, _ := usable(); y != x {
 		return nil // it went meanwhile
 	}
-	x.used = p.clock
-	return x
+	return use(x)
 }
 
 // sampledPart returns the pixels of an image of the size that can be read

@@ -18,13 +18,14 @@ import (
 // Term is a pty with a screen. The program side is TTY; the test types
 // with Type and reads the screen with Lines and Cursor.
 type Term struct {
-	PTM, TTY *os.File
-	mu       sync.Mutex
-	screen   *vt.Screen
-	done     chan struct{}
-	t        testing.TB
-	drop     func([]byte) bool
-	raw      []byte // all output, for failure messages
+	PTM    *pty.Pty
+	TTY    *os.File
+	mu     sync.Mutex
+	screen *vt.Screen
+	done   chan struct{}
+	t      testing.TB
+	drop   func([]byte) bool
+	raw    []byte // all output, for failure messages
 }
 
 // New opens a pty of cols by rows cells with a screen to match. opt may
@@ -37,7 +38,7 @@ func New(t testing.TB, cols, rows int, opt *vt.Options) *Term {
 	if err != nil {
 		t.Skip("no pty:", err)
 	}
-	if err := pty.SetSize(ptm, pty.Winsize{Col: uint16(cols), Row: uint16(rows)}); err != nil {
+	if err := ptm.SetSize(pty.Winsize{Col: uint16(cols), Row: uint16(rows)}); err != nil {
 		t.Fatal(err)
 	}
 	var o vt.Options
@@ -139,7 +140,7 @@ func (tm *Term) Resize(cols, rows int) {
 	tm.mu.Lock()
 	tm.screen.Resize(cols, rows)
 	tm.mu.Unlock()
-	if err := pty.SetSize(tm.PTM, pty.Winsize{Col: uint16(cols), Row: uint16(rows)}); err != nil {
+	if err := tm.PTM.SetSize(pty.Winsize{Col: uint16(cols), Row: uint16(rows)}); err != nil {
 		tm.t.Fatal(err)
 	}
 }

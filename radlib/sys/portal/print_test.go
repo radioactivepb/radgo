@@ -87,7 +87,7 @@ func printOpen(t *testing.T) (*fakePortal, *Portal) {
 	t.Helper()
 	startBus(t)
 	f := newFakePortal(t)
-	p, err := Open()
+	p, err := Open(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

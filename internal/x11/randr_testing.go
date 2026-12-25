@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"slices"
 	"time"
 )
@@ -430,4 +431,24 @@ func (rr *RandR) setCrtc(crtc uint32, ci crtcInfo, mode uint32) error {
 		return errors.New("x11: RRSetCrtcConfig failed")
 	}
 	return nil
+}
+
+// SkipE2E says why the end-to-end tests that need an X server to themselves
+// (Xvfb) can't run, or "" if they can. XWayland is no such server: it changes
+// no modes, a window manager has its windows, and its clipboard and the input
+// of XTEST are those of the desktop, so the tests would use the pointer and
+// the clipboard of whoever sits there. Tests only.
+func SkipE2E() string {
+	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
+		return "set RADUI_E2E=1 and DISPLAY to an Xvfb server"
+	}
+	c, err := Dial()
+	if err != nil {
+		return "" // the test says it
+	}
+	defer c.Close()
+	if x, err := c.QueryExtension("XWAYLAND"); err == nil && x.Present {
+		return "$DISPLAY is XWayland, the desktop's own: these tests need an Xvfb server"
+	}
+	return ""
 }

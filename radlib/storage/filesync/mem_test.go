@@ -27,6 +27,9 @@ type memDisk struct {
 	clock    func() time.Time
 	free     int64 // bytes left; <0 is unlimited
 	plain    bool  // no change times and file numbers, as on Windows
+	// madeUp gives each spelling of a name another file number, as some FUSE
+	// drivers do.
+	madeUp bool
 
 	root   *memNode
 	nextID int
@@ -42,6 +45,7 @@ type memNode struct {
 	data         *memData
 	mtime, ctime int64
 	plain        bool // see memDisk
+	madeUp       bool
 	perm         fs.FileMode
 	kids         map[string]*memNode
 }
@@ -67,7 +71,7 @@ func (d *memDisk) time() int64 {
 
 func (d *memDisk) node(k kind) *memNode {
 	d.nextID++
-	n := &memNode{plain: d.plain, id: d.nextID, kind: k, mtime: d.time(), ctime: d.time(), perm: 0o644}
+	n := &memNode{plain: d.plain, madeUp: d.madeUp, id: d.nextID, kind: k, mtime: d.time(), ctime: d.time(), perm: 0o644}
 	if k == kindDir {
 		n.kids = map[string]*memNode{}
 	}
@@ -159,6 +163,9 @@ func (n *memNode) node(name string) node {
 	if n.plain {
 		out.ctime, out.id = 0, 0
 	}
+	if n.madeUp {
+		out.id, out.loose = 0, true
+	}
 	return out
 }
 
@@ -175,8 +182,12 @@ func (f memFolder) open() (tree, error) { return f.open2() }
 
 type memTree struct{ d *memDisk }
 
-func (t memTree) close() error           { return nil }
-func (t memTree) same(a, b node) bool    { return a.ref != nil && a.ref == b.ref }
+func (t memTree) close() error { return nil }
+func (t memTree) same(a, b node) bool {
+	// An open file has no name.
+	known := !t.d.madeUp || a.name == b.name || a.name == "" || b.name == ""
+	return a.ref != nil && a.ref == b.ref && known
+}
 func (t memTree) checkName(string) error { return nil }
 
 func (t memTree) warm(context.Context, []string) {}

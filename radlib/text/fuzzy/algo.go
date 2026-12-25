@@ -2,7 +2,7 @@ package fuzzy
 
 import "math"
 
-// The algorithms below follow fzf v0.65.0 src/algo/algo.go (MIT
+// The algorithms below follow fzf v0.76.0 src/algo/algo.go (MIT
 // licence; read for the algorithm and constants, see DESIGN.md). They
 // work on a folded text, so case and diacritics are already handled,
 // and report folded-rune indexes.
@@ -339,8 +339,10 @@ func matchGreedy(t *text, sc *scheme, pat []rune, pos *[]int, forward bool) (ter
 // takes the first occurrence whose first rune's bonus is at least
 // bonusBoundary, or else the earliest with the highest such bonus;
 // backward, the last such occurrence, or else the latest with the
-// highest bonus. kmp is scratch space for the failure function.
-func matchExact(t *text, sc *scheme, pat []rune, kmp *[]int32, pos *[]int, forward bool) (termResult, bool) {
+// highest bonus. With boundary it is fzf's ExactMatchBoundary: only
+// occurrences that are whole words count, and they score differently.
+// kmp is scratch space for the failure function.
+func matchExact(t *text, sc *scheme, pat []rune, kmp *[]int32, pos *[]int, forward, boundary bool) (termResult, bool) {
 	m := len(pat)
 	if m == 0 {
 		return termResult{}, true
@@ -372,6 +374,10 @@ func matchExact(t *text, sc *scheme, pat []rune, kmp *[]int32, pos *[]int, forwa
 		}
 		if int(k) == m {
 			s := i - m + 1
+			if boundary && !atBoundary(t, sc, s, i+1, forward) {
+				k = fail[k-1]
+				continue
+			}
 			b := bonusAt(t, sc, s)
 			if forward {
 				if b > bestBonus {
@@ -397,7 +403,12 @@ func matchExact(t *text, sc *scheme, pat []rune, kmp *[]int32, pos *[]int, forwa
 	if lastGood >= 0 {
 		best = lastGood
 	}
-	score := calculateScore(t, sc, pat, best, best+m, nil)
+	var score int
+	if boundary {
+		score = boundaryScore(t, sc, best, best+m)
+	} else {
+		score = calculateScore(t, sc, pat, best, best+m, nil)
+	}
 	if pos != nil {
 		for i := best; i < best+m; i++ {
 			*pos = append(*pos, i)

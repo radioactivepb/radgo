@@ -316,17 +316,17 @@ func TestCodeEditorFoldPointer(t *testing.T) {
 func TestCodeEditorFoldKeys(t *testing.T) {
 	c, r, _ := newTestCode(t, foldSrc)
 	c.Select(c.buf.LineStart(5), c.buf.LineStart(5))
-	press(r, window.KeyLeftBracket, ModCommand|window.ModShift) // no ranges: nothing
+	press(r, window.KeyLeftBracket, window.ModPrimary|window.ModShift) // no ranges: nothing
 	c.SetFoldRanges(foldRanges)
-	press(r, window.KeyLeftBracket, ModCommand|window.ModShift)
+	press(r, window.KeyLeftBracket, window.ModPrimary|window.ModShift)
 	if !slices.Equal(c.Folded(), []int{4}) || c.caret.Offset() != c.buf.LineEnd(4) {
 		t.Fatalf("fold key: %v", c.Folded())
 	}
-	press(r, window.KeyLeftBracket, ModCommand|window.ModShift)
+	press(r, window.KeyLeftBracket, window.ModPrimary|window.ModShift)
 	if !slices.Equal(c.Folded(), []int{2, 4}) {
 		t.Fatalf("fold key again: %v", c.Folded())
 	}
-	press(r, window.KeyRightBracket, ModCommand|window.ModShift)
+	press(r, window.KeyRightBracket, window.ModPrimary|window.ModShift)
 	if !slices.Equal(c.Folded(), []int{4}) {
 		t.Fatalf("unfold key: %v", c.Folded())
 	}

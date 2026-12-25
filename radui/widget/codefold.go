@@ -537,7 +537,7 @@ func (c *CodeEditor) foldKey(e *KeyEvent) bool {
 		return false
 	}
 	m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
-	if m != ModCommand|window.ModShift && !(macKeys && m == ModCommand|window.ModAlt) {
+	if m != window.ModPrimary|window.ModShift && !(macKeys && m == window.ModPrimary|window.ModAlt) {
 		return false
 	}
 	ln := c.buf.LineOf(c.caret.Offset())

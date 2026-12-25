@@ -101,18 +101,18 @@ func TestRichHookUndoState(t *testing.T) {
 	a.ed.stateStep(before)
 	typeText(r, "c")
 	f.formats = 9 // as the model would after typing
-	press(r, window.KeyZ, ModCommand)
+	press(r, window.KeyZ, window.ModPrimary)
 	if a.Text() != "ab" {
 		t.Fatalf("undo typing: %q", a.Text())
 	}
 	if f.formats != 7 {
 		t.Errorf("undo typing restored state %d, want 7", f.formats)
 	}
-	press(r, window.KeyZ, ModCommand)
+	press(r, window.KeyZ, window.ModPrimary)
 	if a.Text() != "ab" || f.formats != 0 {
 		t.Errorf("undo format: text %q state %d", a.Text(), f.formats)
 	}
-	press(r, window.KeyZ, ModCommand|window.ModShift)
+	press(r, window.KeyZ, window.ModPrimary|window.ModShift)
 	if f.formats != 7 {
 		t.Errorf("redo format: state %d", f.formats)
 	}

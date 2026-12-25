@@ -28,7 +28,7 @@ type monkey struct {
 	in               map[*Window]bool
 	drags            map[*Window]int
 	reads            map[int]*Window
-	hidden           map[*Window]time.Time // when Hide was called
+	hidden           map[*Window]time.Time // since when, for windows hidden now
 	accept, startNow bool
 	btn              bool
 	keys             map[uint32]bool
@@ -72,7 +72,7 @@ func (m *monkey) event(e Event) {
 	w := e.Target()
 	switch e := e.(type) {
 	case PointerEvent:
-		if at, ok := m.hidden[w]; ok && w.hidden && time.Since(at) > time.Second && e.Kind != PointerLeave {
+		if at, ok := m.hidden[w]; ok && time.Since(at) > time.Second && e.Kind != PointerLeave {
 			m.fail("the pointer is over %s, which is hidden", m.id(w))
 		}
 		if m.startNow && e.Kind == PointerMove {
@@ -121,6 +121,22 @@ func (m *monkey) event(e Event) {
 		m.note("  close %s%s", m.id(w), m.traceClose(w))
 		if w.parent != nil && !w.closed {
 			w.Close()
+		}
+	}
+}
+
+// hides keeps m.hidden after a step: windows are also hidden and shown with
+// their owner, and by Activate.
+func (m *monkey) hides() {
+	for _, w := range m.a.windows {
+		_, was := m.hidden[w]
+		switch {
+		case w.hidden && !was:
+			m.hidden[w] = time.Now()
+			m.note("  %s is hidden", m.id(w))
+		case !w.hidden && was:
+			delete(m.hidden, w)
+			m.note("  %s is shown", m.id(w))
 		}
 	}
 }
@@ -305,6 +321,7 @@ func (m *monkey) run(secs int) {
 			m.step.Store(name)
 			m.note("%d %s %s", n, name, m.id(w))
 			f()
+			m.hides()
 		}
 		switch op {
 		case 0:
@@ -333,7 +350,7 @@ func (m *monkey) run(secs int) {
 				do("close", func() { delete(m.drags, w); w.Close() })
 			}
 		case 2:
-			do("hide", func() { w.Hide(); m.hidden[w] = time.Now() })
+			do("hide", w.Hide)
 		case 3, 4:
 			do("show", w.Show)
 		case 5:

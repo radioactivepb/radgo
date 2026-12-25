@@ -161,21 +161,44 @@ func TestThemeInheritDepth(t *testing.T) {
 
 func itoa(i int) string { return string(rune('a'+i/26)) + string(rune('a'+i%26)) }
 
+// The cases are read as libXcursor 1.2.1 reads them.
 func TestParseInherits(t *testing.T) {
 	for _, c := range []struct {
 		in   string
 		want []string
+		ok   bool
 	}{
-		{"[Icon Theme]\nInherits=a,b\n", []string{"a", "b"}},
-		{"[Icon Theme]\n  Inherits = a ; b,, c \n", []string{"a", "b", "c"}},
-		{"[Other]\nInherits=x\n[Icon Theme]\nName=y\n", nil},
-		{"Inherits=x\n", nil},
-		{"[Icon Theme]\nInheritsX=x\n", nil},
-		{"[Icon Theme]\n" + strings.Repeat("x", maxIndexSize*2) + "\nInherits=z\n", nil},
+		{"[Icon Theme]\nInherits=a,b\n", []string{"a", "b"}, true},
+		{"[Icon Theme]\nInherits = a ; b,, c \n", []string{"a", "b", "c"}, true},
+		{"[Icon Theme]\nInherits=a b:c\td\r\n", []string{"a", "b", "c", "d"}, true},
+		{"[icon theme]\nInherits=x\n", []string{"x"}, true},
+		{"[Other]\nInherits=x\n[Icon Theme]\nName=y\n", []string{"x"}, true},
+		{"Inherits=x", []string{"x"}, true},
+		{"Inherits\nInherits=y\n", []string{"y"}, true},
+		{"Inherits=\nInherits=y\n", nil, true},
+		{"[Icon Theme]\n  Inherits=x\n", nil, false},
+		{"[Icon Theme]\nInheritsX=x\n#Inherits=y\ninherits=z\n", nil, false},
+		{"[Icon Theme]\n" + strings.Repeat("x", maxIndexSize*2) + "\nInherits=z\n", nil, false},
 	} {
-		if got := parseInherits(strings.NewReader(c.in)); !slices.Equal(got, c.want) {
-			t.Errorf("%.40q: %q, want %q", c.in, got, c.want)
+		got, ok := parseInherits(strings.NewReader(c.in))
+		if !slices.Equal(got, c.want) || ok != c.ok {
+			t.Errorf("%.40q: %q, %v; want %q, %v", c.in, got, ok, c.want, c.ok)
 		}
+	}
+}
+
+// An index.theme with no Inherits line, such as a user's own for a system
+// theme, does not hide a later one that has it.
+func TestInheritsFromLaterDirectory(t *testing.T) {
+	user, sys := t.TempDir(), t.TempDir()
+	writeTheme(t, user, "Mine", "", 1)
+	if err := os.WriteFile(filepath.Join(user, "Mine", "index.theme"), []byte("[Icon Theme]\nName=Mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeTheme(t, sys, "Mine", "Base", 2)
+	writeTheme(t, sys, "Base", "", 3, "wait")
+	if _, err := (&Theme{Name: "Mine", Path: []string{user, sys}}).Find("wait"); err != nil {
+		t.Error(err)
 	}
 }
 

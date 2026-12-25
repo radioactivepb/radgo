@@ -130,7 +130,7 @@ func TestGridViewMouseSelection(t *testing.T) {
 	gridClick(r, 10, 10, window.ButtonLeft, window.ModShift)
 	gridWantSel(t, g, 0, 1, 2, 3, 4, 5)
 	x, y := gridTileCenter(2)
-	gridClick(r, x, y, window.ButtonLeft, ModCommand)
+	gridClick(r, x, y, window.ButtonLeft, window.ModPrimary)
 	gridWantSel(t, g, 0, 1, 3, 4, 5)
 	// A click on empty space clears the selection.
 	gridClick(r, 280, 190, window.ButtonLeft, 0)
@@ -153,7 +153,7 @@ func TestGridViewSingleSelect(t *testing.T) {
 	x, y := gridTileCenter(1)
 	gridClick(r, x, y, window.ButtonLeft, window.ModShift)
 	gridWantSel(t, g, 1)
-	press(r, window.KeyA, ModCommand)
+	press(r, window.KeyA, window.ModPrimary)
 	gridWantSel(t, g, 1)
 	// No band without Multi: a drag on empty space just clears.
 	gridBandDrag(r, 280, 190, 10, 10, 0)
@@ -187,13 +187,13 @@ func TestGridViewKeyboard(t *testing.T) {
 		{window.KeyLeft, 0, 0, []int{0}},
 		{window.KeyRight, window.ModShift, 1, []int{0, 1}},
 		{window.KeyDown, window.ModShift, 5, []int{0, 1, 2, 3, 4, 5}},
-		{window.KeyRight, ModCommand, 6, []int{0, 1, 2, 3, 4, 5}}, // cursor only
-		{window.KeySpace, ModCommand, 6, []int{0, 1, 2, 3, 4, 5, 6}},
+		{window.KeyRight, window.ModPrimary, 6, []int{0, 1, 2, 3, 4, 5}}, // cursor only
+		{window.KeySpace, window.ModPrimary, 6, []int{0, 1, 2, 3, 4, 5, 6}},
 		{window.KeyEnd, 0, 9, []int{9}},
 		{window.KeyHome, 0, 0, []int{0}},
 		{window.KeyPageDown, 0, 8, []int{8}}, // 200 px: 3 rows a page less one
 		{window.KeyPageUp, 0, 0, []int{0}},
-		{window.KeyA, ModCommand, 0, []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}},
+		{window.KeyA, window.ModPrimary, 0, []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}},
 	}
 	for k, s := range steps {
 		press(r, s.k, s.mods)
@@ -243,7 +243,7 @@ func TestGridViewRubberBand(t *testing.T) {
 		t.Fatalf("OnSelect %d, band %v", sel, g.band)
 	}
 	// With Ctrl the band toggles against the selection.
-	gridBandDrag(r, 60, 100, 130, 115, ModCommand) // rows 1: tiles 5, 6
+	gridBandDrag(r, 60, 100, 130, 115, window.ModPrimary) // rows 1: tiles 5, 6
 	gridWantSel(t, g, 1, 2)
 	// Escape cancels a band and puts the selection back.
 	r.SetFocus(g)
@@ -284,12 +284,12 @@ func TestGridViewBandLargeSelection(t *testing.T) {
 	const n = 1_000_000
 	g, r := gridTestView(t, n, true)
 	r.SetFocus(g)
-	press(r, window.KeyA, ModCommand)
+	press(r, window.KeyA, window.ModPrimary)
 	notes := 0
 	g.OnSelect = func() { notes++ }
 	start := time.Now()
 	move(r, 238, 190)
-	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: 238, Y: 190, Mods: ModCommand})
+	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, Pressed: true, X: 238, Y: 190, Mods: window.ModPrimary})
 	const moves = 200
 	for k := range moves {
 		y := 10 + float64(k%2)*100 // in and out of row 0
@@ -342,7 +342,7 @@ func TestGridViewContextMenu(t *testing.T) {
 		t.Fatalf("context menu opened %d times", opened)
 	}
 	// A right click on a selected tile keeps the selection.
-	press(r, window.KeyA, ModCommand)
+	press(r, window.KeyA, window.ModPrimary)
 	gridClick(r, x, y, window.ButtonRight, 0)
 	if len(g.Selected()) != 10 || opened != 2 {
 		t.Fatalf("sel %v, opened %d", g.Selected(), opened)
@@ -382,7 +382,7 @@ func TestGridViewAccess(t *testing.T) {
 func TestGridViewSetCountAndPlaceholder(t *testing.T) {
 	g, r := gridTestView(t, 10, true)
 	r.SetFocus(g)
-	press(r, window.KeyA, ModCommand)
+	press(r, window.KeyA, window.ModPrimary)
 	ph := NewLabel("Nothing here")
 	g.SetPlaceholder(ph)
 	g.SetCount(6)

@@ -458,7 +458,7 @@ func TestRemoveInOnScrollAfterEdit(t *testing.T) {
 			col := widget.Column(c.w)
 			h := widgettest.New(t, col, &widgettest.Options{Width: 400, Height: 200})
 			c.w.WidgetBase().Focus()
-			h.Press(window.KeyA, widget.ModCommand)
+			h.Press(window.KeyA, window.ModPrimary)
 			h.Advance(time.Second)
 			*c.onScroll = func(gfx.Point) { col.Remove(c.w) }
 			h.Press(window.KeyDelete, 0)

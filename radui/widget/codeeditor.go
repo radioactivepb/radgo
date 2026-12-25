@@ -2223,7 +2223,7 @@ func (c *CodeEditor) key(e *KeyEvent) bool {
 		}
 		c.vertical(n, shift)
 	case (e.Key == window.KeyUp || e.Key == window.KeyDown) && macKeys && m == window.ModSuper,
-		(e.Key == window.KeyHome || e.Key == window.KeyEnd) && m == ModCommand:
+		(e.Key == window.KeyHome || e.Key == window.KeyEnd) && m == window.ModPrimary:
 		if e.Key == window.KeyUp || e.Key == window.KeyHome {
 			c.move(0, shift)
 		} else {
@@ -2255,18 +2255,18 @@ func (c *CodeEditor) key(e *KeyEvent) bool {
 			}
 			c.replace(p, to, "")
 		}
-	case e.Key == window.KeyA && m == ModCommand:
+	case e.Key == window.KeyA && m == window.ModPrimary:
 		c.SelectAll()
 		return true
-	case e.Key == window.KeyC && m == ModCommand, e.Key == window.KeyInsert && m == window.ModCtrl:
+	case e.Key == window.KeyC && m == window.ModPrimary, e.Key == window.KeyInsert && m == window.ModCtrl:
 		c.Copy()
-	case e.Key == window.KeyX && m == ModCommand:
+	case e.Key == window.KeyX && m == window.ModPrimary:
 		c.Cut()
-	case e.Key == window.KeyV && m == ModCommand, e.Key == window.KeyInsert && m == 0 && shift:
+	case e.Key == window.KeyV && m == window.ModPrimary, e.Key == window.KeyInsert && m == 0 && shift:
 		c.askPaste(false)
-	case e.Key == window.KeyZ && m == ModCommand:
+	case e.Key == window.KeyZ && m == window.ModPrimary:
 		c.undo(shift)
-	case e.Key == window.KeyY && m == ModCommand && !macKeys:
+	case e.Key == window.KeyY && m == window.ModPrimary && !macKeys:
 		c.undo(true)
 	case (e.Key == window.KeyEnter || e.Key == window.KeyKPEnter) && m == 0:
 		if c.readOnly {

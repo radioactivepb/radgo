@@ -134,7 +134,9 @@ func (ww *wlWindow) holdSize() bool {
 	if f.settle == frameSettled && !time.Now().Before(f.late) {
 		return false
 	}
-	if ww.resizing || ww.fixedSize() {
+	// A window that opened maximized has no size of its own to go back to.
+	unknown := fixedState(ww.w.state) && ww.place.floatW == 0
+	if ww.resizing || ww.fixedSize() || unknown {
 		f.settled()
 		f.late = time.Time{}
 		return false

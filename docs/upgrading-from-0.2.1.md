@@ -134,6 +134,13 @@ What breaks:
 - **encoding/uuid** (Stable from 0.7): `uuid.Nil` and `uuid.Max` are functions, as in the standard library's `uuid` of Go 1.27. Write `uuid.Nil()` and `uuid.Max()`. The namespaces are functions too: `uuid.NewV5(uuid.NamespaceURL(), name)`.
 - **doc/docx** (these names were Experimental): `Section.Break` is a `SectionBreak`, with a constant for each of Word's section starts (`BreakContinuous` and so on); the zero value is still a new page. `TextWith` and `MarkdownWith` take `*TextOptions`: write `&docx.TextOptions{...}`, or nil for the defaults.
 - **radui/widget/print** (Experimental): `Setup` has typed fields in place of the portal's two maps, and what the portal has besides them is in `Setup.Portal`. A `Setup` saved as JSON by an older version reads as empty, so the user chooses the printer and paper once more.
+- **Deprecated names are gone** (13 of them):
+  - `dxf.Options` is `dxf.WriteOptions` (the new name exists since 0.5).
+  - `woff.ErrTooBig` and `gifanim.ErrTooBig` are `ErrTooLarge`. `woff.DecodeMetadata(b, n)` is `woff.DecodeOptions(b, &woff.Options{MaxSize: n})`.
+  - `jpegmeta.DecodeMax(r, n)` is `(&jpegmeta.Decoder{MaxPixels: n}).Decode(r)`; a negative `MaxPixels` means no limit, where `DecodeMax` took it as the default.
+  - `assoc.Register` and `Unregister` are `RegisterContext` and `UnregisterContext` with a context.
+  - `widget.ModCommand` is `window.ModPrimary`. For `widget.PlatformShortcut("Ctrl+S")` write `"Primary+S"` in `MenuItem.Shortcut`.
+  - `staging.Activation`, `ActivationToken`, `WmDialog` and `Dialog` are the types of the same names in package `wayland`.
 
 What compiles and behaves differently:
 

@@ -58,6 +58,7 @@ type BarChart struct {
 
 	fr    frame
 	tip   tipContent
+	tipAt gfx.Point // where the tooltip was opened
 	sp    speaker
 	rects [][]gfx.Rect // [series][category], from the last layout
 	hs    int          // hovered series, -1 for none
@@ -105,6 +106,22 @@ func (b *BarChart) SetValue(series, category int, v float64) {
 	}
 	s.Values[category] = v
 	b.Invalidate()
+	if series == b.hs && category == b.hc && tipShown(b) {
+		// The tooltip is up on this bar: it shows the new value.
+		if math.IsNaN(b.value(series, category)) {
+			b.clearHover()
+			return
+		}
+		b.tip.set(b.tipRows(series, category))
+		showTip(b, &b.tip, b.tipAt, !b.kb)
+	}
+}
+
+// tipRows is what the tooltip of bar (s, c) says.
+func (b *BarChart) tipRows(s, c int) []tipRow {
+	th := b.Theme()
+	pal := paletteFor(b.palette, th)
+	return []tipRow{{text: b.cats[c]}, {color: b.color(s, pal, th.TextMuted), swatch: true, text: b.barText(s, c)}}
 }
 
 // Value returns the value of one bar: NaN when it has none. It panics
@@ -428,9 +445,7 @@ func (b *BarChart) hoverBar(s, c int, keyboard bool, at gfx.Point) {
 	}
 	b.hs, b.hc, b.kb = s, c, keyboard
 	b.Invalidate()
-	th := b.Theme()
-	pal := paletteFor(b.palette, th)
-	rows := []tipRow{{text: b.cats[c]}, {color: b.color(s, pal, th.TextMuted), swatch: true, text: b.barText(s, c)}}
+	rows := b.tipRows(s, c)
 	wr := b.WindowRect()
 	r := b.rects[s][c]
 	pt := gfx.Point{X: wr.X + at.X, Y: wr.Y + at.Y}
@@ -441,6 +456,7 @@ func (b *BarChart) hoverBar(s, c int, keyboard bool, at gfx.Point) {
 		pt = gfx.Point{X: wr.X + min(max(r.X+r.W/2, pl.X), pl.X+pl.W), Y: wr.Y + min(max(r.Y, pl.Y), pl.Y+pl.H)}
 	}
 	b.tip.set(rows)
+	b.tipAt = pt
 	showTip(b, &b.tip, pt, !keyboard)
 	if keyboard {
 		b.sp.announce(b, joinRows(rows))

@@ -299,6 +299,7 @@ type dropTarget struct {
 	picture  virtualFile // a picture offered as a virtual file; its name is "" for none
 	files    []dropNode  // virtual files offered as text/uri-list; nil for none
 	x, y     float64
+	mods     Mods      // held at x, y, from grfKeyState
 	late     *lateDrop // a drop whose files the source is fetching; nil for none
 	helperIn bool      // the drop helper was told of a drag over the window
 }
@@ -369,7 +370,7 @@ func (b *winBackend) letAppAnswer() {
 	}
 }
 
-func targetEnter(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uintptr {
+func targetEnter(this, data uintptr, keys uint32, x, y int32, pEffect uintptr) uintptr {
 	if pEffect == 0 {
 		return hrPointer
 	}
@@ -410,7 +411,8 @@ func targetEnter(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uint
 		return hrOK
 	}
 	t.x, t.y = t.at(x, y)
-	ww.b.app.push(DropEvent{Window: ww.w, Kind: DropEnter, X: t.x, Y: t.y, Mimes: append([]string(nil), t.mimes...)})
+	t.mods = keyStateMods(keys)
+	ww.b.app.push(DropEvent{Window: ww.w, Kind: DropEnter, X: t.x, Y: t.y, Mimes: append([]string(nil), t.mimes...), Mods: t.mods, ModsKnown: true})
 	// Hold the object across the yield: the app may close the window
 	// there, and revokeDrop drops both references we know of.
 	comAddRef(this)
@@ -426,7 +428,7 @@ func targetEnter(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uint
 	return hrOK
 }
 
-func targetOver(this uintptr, _ uint32, x, y int32, pEffect uintptr) uintptr {
+func targetOver(this uintptr, keys uint32, x, y int32, pEffect uintptr) uintptr {
 	if pEffect == 0 {
 		return hrPointer
 	}
@@ -439,7 +441,7 @@ func targetOver(this uintptr, _ uint32, x, y int32, pEffect uintptr) uintptr {
 		}
 		return hrOK
 	}
-	if !t.moveTo(this, x, y) {
+	if !t.moveTo(this, keys, x, y) {
 		*eff = dropEffectNone
 		return hrOK
 	}
@@ -449,15 +451,16 @@ func targetOver(this uintptr, _ uint32, x, y int32, pEffect uintptr) uintptr {
 }
 
 // moveTo tells the app about a new position of the drag, at the screen
-// point x, y, and lets it answer. It reports false when the app closed
-// the window meanwhile.
-func (t *dropTarget) moveTo(this uintptr, x, y int32) bool {
+// point x, y, or new modifiers there, and lets it answer. It reports
+// false when the app closed the window meanwhile.
+func (t *dropTarget) moveTo(this uintptr, keys uint32, x, y int32) bool {
 	nx, ny := t.at(x, y)
-	if nx == t.x && ny == t.y {
+	mods := keyStateMods(keys)
+	if nx == t.x && ny == t.y && mods == t.mods {
 		return true
 	}
-	t.x, t.y = nx, ny
-	t.ww.b.app.push(DropEvent{Window: t.ww.w, Kind: DropMove, X: nx, Y: ny})
+	t.x, t.y, t.mods = nx, ny, mods
+	t.ww.b.app.push(DropEvent{Window: t.ww.w, Kind: DropMove, X: nx, Y: ny, Mods: mods, ModsKnown: true})
 	comAddRef(this) // as in targetEnter
 	t.ww.b.letAppAnswer()
 	gone := targetOf(this) != t
@@ -478,7 +481,7 @@ func targetLeave(this uintptr) uintptr {
 	return hrOK
 }
 
-func targetDrop(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uintptr {
+func targetDrop(this, data uintptr, keys uint32, x, y int32, pEffect uintptr) uintptr {
 	if pEffect == 0 {
 		return hrPointer
 	}
@@ -494,7 +497,7 @@ func targetDrop(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uintp
 	// OLE calls Drop on the release without a DragOver there first, so the
 	// pointer may have moved since the app last answered. Ask it about
 	// this point, or the drop goes to what was under the last one.
-	if !t.moveTo(this, x, y) {
+	if !t.moveTo(this, keys, x, y) {
 		*eff = dropEffectNone
 		return hrOK
 	}
@@ -530,11 +533,11 @@ func targetDrop(this, data uintptr, _ uint32, x, y int32, pEffect uintptr) uintp
 		}
 		if late {
 			// The DropDrop comes with the files.
-			ww.b.app.push(DropEvent{Window: ww.w, Kind: DropMove, X: t.x, Y: t.y, Released: true})
+			ww.b.app.push(DropEvent{Window: ww.w, Kind: DropMove, X: t.x, Y: t.y, Released: true, Mods: t.mods, ModsKnown: true})
 			return hrOK
 		}
 		if ok {
-			ww.b.app.push(DropEvent{Window: ww.w, Kind: DropDrop, X: t.x, Y: t.y, Mime: t.accepted, Data: b, Action: dragAction(hrDragDropSDrop, *eff)})
+			ww.b.app.push(DropEvent{Window: ww.w, Kind: DropDrop, X: t.x, Y: t.y, Mime: t.accepted, Data: b, Action: dragAction(hrDragDropSDrop, *eff), Mods: t.mods, ModsKnown: true})
 			return hrOK
 		}
 	}
@@ -1095,12 +1098,13 @@ func (b *winBackend) dropLate(d *winDrag) {
 		comAddRef(obj)
 		eff := uintptr(unsafe.Pointer(&d.effect)) // d is on the heap: it was in b.drag
 		d.effect = d.allowed
-		targetEnter(obj, d.data, 0, d.pt.X, d.pt.Y, eff)
+		keys := modsKeyState(b.mods()) // as of the last message taken
+		targetEnter(obj, d.data, keys, d.pt.X, d.pt.Y, eff)
 		if d.effect == dropEffectNone {
 			targetLeave(obj)
 		} else {
 			d.effect = d.allowed
-			targetDrop(obj, d.data, 0, d.pt.X, d.pt.Y, eff)
+			targetDrop(obj, d.data, keys, d.pt.X, d.pt.Y, eff)
 		}
 		runtime.KeepAlive(d)
 		comRelease(obj)

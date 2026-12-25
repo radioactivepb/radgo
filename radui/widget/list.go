@@ -205,6 +205,9 @@ type List struct {
 	stopAuto  func()
 
 	byNode bool // a Tree's rows: a move reaches them through Refresh
+	// parentHook returns the row of the node that row i is in (Tree), or
+	// -1. Nil where rows hold no rows.
+	parentHook func(i int) int
 
 	// clickRow is the row of the press being handled, or -1: OnSelect
 	// may move or remove it before the press clicks or activates it.
@@ -750,7 +753,11 @@ func (l *List) layoutRow(face *text.Face, i int) *text.Layout {
 func (l *List) PaintOver(p *Painter) {
 	l.paintSticky(p)
 	l.paintDrop(p)
-	if l.dragging {
+	// No line where the drop would do nothing: inside a moved folder.
+	if l.dragging && !l.intoItself(l.dragGap, func(i int) bool {
+		// The rows that move (moved), without listing them.
+		return i == l.pressRow || l.selected[l.pressRow] && l.selected[i]
+	}) {
 		t := p.Theme
 		y := l.rowTop(l.dragGap) - l.s.off.Y
 		y = clamp(y, 1, l.rect.H-1)
@@ -1076,12 +1083,38 @@ func (l *List) moveSelection(down bool) {
 	}
 	to := rows[0] - 1
 	if down {
-		to = rows[len(rows)-1] + 2
+		end := rows[len(rows)-1] + 1
+		for end < l.count && l.intoItself(end, movingRows(rows)) {
+			end++ // past what is in an open folder, which moves along
+		}
+		to = end + 1
 	}
 	if to < 0 || to > l.count {
 		return
 	}
 	l.move(rows, to)
+}
+
+// intoItself reports whether the gap before row at, or row at itself, is
+// inside a Tree's node that is being moved: under a row moving reports.
+func (l *List) intoItself(at int, moving func(int) bool) bool {
+	if l.parentHook == nil || at >= l.count {
+		return false
+	}
+	for p := l.parentHook(at); p >= 0; p = l.parentHook(p) {
+		if moving(p) {
+			return true
+		}
+	}
+	return false
+}
+
+// movingRows is intoItself's moving for rows, which are sorted.
+func movingRows(rows []int) func(int) bool {
+	return func(i int) bool {
+		_, ok := slices.BinarySearch(rows, i)
+		return ok
+	}
 }
 
 // activate calls the activate hook and OnActivate for row i and
@@ -1106,6 +1139,9 @@ func (l *List) activate(i int) bool {
 func (l *List) move(rows []int, to int) {
 	if len(rows) == 0 {
 		return
+	}
+	if l.intoItself(to, movingRows(rows)) {
+		return // a folder does not go into itself
 	}
 	// A gap inside or at the edges of a contiguous block moves nothing.
 	if rows[len(rows)-1]-rows[0] == len(rows)-1 && to >= rows[0] && to <= rows[len(rows)-1]+1 {

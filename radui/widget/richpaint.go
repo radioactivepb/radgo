@@ -202,10 +202,7 @@ func (e *RichEditor) click(ev *PointerEvent) bool {
 		if f.Kind == BlockItem && f.Task && len(l.paras[k].lay.Lines) > 0 {
 			r := e.taskBox(f, l.paras[k], x, y, e.area.textWidth())
 			if r.Inset(-3).Contains(ev.Pos) && !e.ReadOnly() {
-				t := e.Text()
-				before := e.doc.state()
-				e.doc.setParas(t, k, k, func(f *ParagraphFormat) { f.Checked = !f.Checked })
-				e.area.ed.stateStep(before)
+				e.toggleTask(k)
 				return true
 			}
 		}
@@ -269,6 +266,7 @@ func (e *RichEditor) key(ev *KeyEvent, esc bool) bool {
 		return false
 	case enter && plain == ModCommand && !shift && e.OnSubmit != nil:
 		e.OnSubmit()
+	case enter && plain == ModCommand && e.tickCaret():
 	case enter && m == 0:
 		f := e.ParagraphFormat()
 		if e.OnSubmit != nil && f.Kind != BlockItem && f.Kind != BlockCode && !f.Source {
@@ -289,6 +287,19 @@ func (e *RichEditor) key(ev *KeyEvent, esc bool) bool {
 	default:
 		return false
 	}
+	return true
+}
+
+// tickCaret ticks or unticks the checklist item the caret is in, says
+// which to screen readers, and reports whether it is in one.
+func (e *RichEditor) tickCaret() bool {
+	k := richParaOf(e.Text(), e.area.ed.caret)
+	if k >= len(e.doc.paras) || e.doc.paras[k].Kind != BlockItem || !e.doc.paras[k].Task {
+		return false
+	}
+	e.toggleTask(k)
+	str := stringsOf(e)
+	e.announce(pick(e.doc.paras[k].Checked, str.RichTaskChecked, str.RichTaskNotChecked))
 	return true
 }
 

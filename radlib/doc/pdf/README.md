@@ -230,6 +230,7 @@ Quarterly report
   - [func (p \*Page) Size() (w, h float64)](<#Page.Size>)
   - [func (p \*Page) Text() (string, error)](<#Page.Text>)
 - [type Perm](<#Perm>)
+- [type ReadOptions](<#ReadOptions>)
 - [type Reader](<#Reader>)
   - [func Open(ra io.ReaderAt, size int64, opt \*Options) (\*Reader, error)](<#Open>)
   - [func OpenFile(name string, opt \*Options) (\*Reader, error)](<#OpenFile>)
@@ -250,7 +251,7 @@ Quarterly report
   - [func (r \*Reader) Permissions() Perm](<#Reader.Permissions>)
   - [func (r \*Reader) RawStream(s \*Stream) ([]byte, error)](<#Reader.RawStream>)
   - [func (r \*Reader) ReadStream(s \*Stream) ([]byte, error)](<#Reader.ReadStream>)
-  - [func (r \*Reader) ReadStreamInfo(s \*Stream) ([]byte, StreamInfo, error)](<#Reader.ReadStreamInfo>)
+  - [func (r \*Reader) ReadStreamInfo(s \*Stream, opt \*ReadOptions) ([]byte, StreamInfo, error)](<#Reader.ReadStreamInfo>)
   - [func (r \*Reader) RectOf(o Object) (Rect, bool)](<#Reader.RectOf>)
   - [func (r \*Reader) Repaired() bool](<#Reader.Repaired>)
   - [func (r \*Reader) Resolve(o Object) Object](<#Reader.Resolve>)
@@ -354,7 +355,7 @@ var ErrNotEmbeddable = errors.New("pdf: font license does not allow embedding")
 var ErrPassword = errors.New("pdf: wrong password")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge is wrapped by the error returned when a decoded stream would exceed Options.MaxStreamSize (ImageOptions.MaxStreamSize for an image that has one), when a page's content, forms and glyph procedures together would, and when a page passes one of the interpreter's own caps (see Page.Chars). ErrDecodeBudget wraps it.
+<a name="ErrTooLarge"></a>ErrTooLarge is wrapped by the error returned when a decoded stream would exceed Options.MaxStreamSize (or the MaxStreamSize of an ImageOptions or ReadOptions that sets one), when a page's content, forms and glyph procedures together would, and when a page passes one of the interpreter's own caps (see Page.Chars). ErrDecodeBudget wraps it.
 
 ```go
 var ErrTooLarge = errors.New("pdf: decoded stream too large")
@@ -1213,7 +1214,8 @@ type Options struct {
     // (MaxDecodeTotal still applies), for trusted files only: a stream of
     // a few KiB can then decode to more bytes than memory holds, and a
     // page can invoke one form until the CPU has decoded gigabytes.
-    // ImageOptions.MaxStreamSize sets another limit for one image.
+    // ImageOptions.MaxStreamSize sets another limit for one image, and
+    // ReadOptions.MaxStreamSize for one ReadStreamInfo.
     MaxStreamSize int64
 
     // MaxDecodeTotal bounds the bytes one pass over the whole document
@@ -1458,6 +1460,21 @@ const (
     PermAssemble  Perm = 1 << 10
     PermPrintHigh Perm = 1 << 11
 )
+```
+
+<a name="ReadOptions"></a>
+## type ReadOptions
+
+ReadOptions configure Reader.ReadStreamInfo. A nil \*ReadOptions means all defaults. Later versions may add fields.
+
+```go
+type ReadOptions struct {
+    // MaxStreamSize stands for Options.MaxStreamSize for this read: it
+    // bounds the stored data and what each filter writes. Zero keeps the
+    // reader's. A negative value means no limit, for trusted files only,
+    // as in Options. Options.MaxDecodeTotal still applies.
+    MaxStreamSize int64
+}
 ```
 
 <a name="Reader"></a>
@@ -1807,10 +1824,10 @@ FlateDecode true
 ### func (\*Reader) ReadStreamInfo
 
 ```go
-func (r *Reader) ReadStreamInfo(s *Stream) ([]byte, StreamInfo, error)
+func (r *Reader) ReadStreamInfo(s *Stream, opt *ReadOptions) ([]byte, StreamInfo, error)
 ```
 
-ReadStreamInfo is ReadStream, and also says what each filter read and wrote and whether its data was cut short or damaged. The data and the error are those of ReadStream; the StreamInfo is filled when the read fails too, as far as the read got, and on every call. Cut or damaged data is often no error: what comes before the damage is returned, as viewers show it.
+ReadStreamInfo is ReadStream, and also says what each filter read and wrote and whether its data was cut short or damaged. A nil opt means the defaults, with which the data and the error are those of ReadStream; the StreamInfo is filled when the read fails too, as far as the read got, and on every call. Cut or damaged data is often no error: what comes before the damage is returned, as viewers show it.
 
 <a name="Reader.RectOf"></a>
 ### func (\*Reader) RectOf

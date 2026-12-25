@@ -230,10 +230,7 @@ func newImageDecoder(r *Reader, s *Stream, opt *ImageOptions) *imageDecoder {
 	d := &imageDecoder{r: r, max: opt.maxPixels(), ps: r.passFor(s, nil)}
 	if opt != nil {
 		d.res, d.noMask = opt.Resources, opt.NoMask
-		d.ps.stream = opt.MaxStreamSize
-		if d.ps.stream < 0 || d.ps.stream > noLimitStream {
-			d.ps.stream = noLimitStream
-		}
+		d.ps.stream = streamLimit(opt.MaxStreamSize)
 	}
 	return d
 }

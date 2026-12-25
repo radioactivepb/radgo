@@ -163,13 +163,15 @@ func TestCodeSelectionBidi(t *testing.T) {
 		box := func(i int) [2]float64 { // of the character at byte i
 			ox, oy := c.origin()
 			y0 = int(oy) + 2
-			lo, hi := Inf, -Inf
-			for x := 0.0; x < 390; x += 0.125 {
-				if s, _, ok := lay.ClusterAt(x, lay.Height/2); ok && s == i {
-					lo, hi = min(lo, ox+x), max(hi, ox+x)
+			for _, run := range lay.Lines[0].Runs {
+				for _, g := range run.Glyphs {
+					if g.Cluster == i {
+						return [2]float64{ox + run.X + g.X, ox + run.X + g.X + g.Advance}
+					}
 				}
 			}
-			return [2]float64{lo, hi}
+			t.Fatalf("no glyph at byte %d", i)
+			return [2]float64{}
 		}
 		snap := func(a, b int) {
 			c.Select(a, b)
@@ -210,6 +212,9 @@ func TestTextRectsBidi(t *testing.T) {
 		if all := wide(0, i+n); all > sum+0.01 || all < sum-0.01 {
 			t.Errorf("bytes 0..%d are %.2f wide, their characters %.2f", i+n, all, sum)
 		}
+	}
+	if d := sum - l.Width; d > 0.01 || d < -0.01 {
+		t.Errorf("the characters are %.2f wide, the line %.2f", sum, l.Width)
 	}
 	if n := len(appendTextRects(nil, l, 0, len(pre)+2, nil)); n != 2 {
 		t.Errorf("%d boxes from the Latin word into the Hebrew one, want 2", n)

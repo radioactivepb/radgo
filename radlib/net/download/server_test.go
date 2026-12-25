@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -28,6 +29,8 @@ type reply struct {
 	ranges   bool      // honour Range
 	ifRange  bool      // honour If-Range
 	cut      int       // cut the connection after this many body bytes; 0: don't
+	star     int       // answer a Range with at most this many bytes and "/*"; 0: don't
+	chunked  bool      // no Content-Length
 }
 
 // play serves f's reply to each request.
@@ -59,8 +62,14 @@ func play(t *testing.T, f func(n int) reply) (url string, seen *[]string) {
 			}
 			h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, len(data)-1, len(data)))
 			data, status = data[start:], http.StatusPartialContent
+			if p.star > 0 {
+				data = data[:min(p.star, len(data))]
+				h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/*", start, start+len(data)-1))
+			}
 		}
-		h.Set("Content-Length", strconv.Itoa(len(data)))
+		if !p.chunked {
+			h.Set("Content-Length", strconv.Itoa(len(data)))
+		}
 		w.WriteHeader(status)
 		if p.cut > 0 && p.cut < len(data) {
 			w.Write(data[:p.cut])
@@ -225,5 +234,43 @@ func TestRetriesEndWithoutRanges(t *testing.T) {
 	}
 	if len(*seen) > 5 {
 		t.Errorf("%d attempts", len(*seen))
+	}
+}
+
+// A 206 whose size is "*" says nothing of where the file ends: its part was
+// published as the whole file.
+func TestUnknownSizeRange(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		chunked  bool // the first answer gave no size either
+		star     int
+		requests []string
+		resumed  int64
+	}{
+		{"part of the rest", false, 1000, []string{"", "bytes=1000-", ""}, 0},
+		{"all of the rest", false, 4000, []string{"", "bytes=1000-"}, 1000},
+		{"size never known", true, 4000, []string{"", "bytes=1000-", ""}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			url, seen := play(t, func(n int) reply {
+				p := reply{data: oldData, etag: `"v1"`, ranges: true, ifRange: true, star: tc.star, chunked: tc.chunked}
+				if n == 0 {
+					p.cut = 1000
+				}
+				return p
+			})
+			name := filepath.Join(t.TempDir(), "v.bin")
+			if _, err := File(context.Background(), url, name, once()); err == nil {
+				t.Fatal("no error from a cut download")
+			}
+			res, err := File(context.Background(), url, name, once())
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantFile(t, name, oldData)
+			if res.Resumed != tc.resumed || !slices.Equal(*seen, tc.requests) {
+				t.Errorf("resumed %d, requests %q", res.Resumed, *seen)
+			}
+		})
 	}
 }

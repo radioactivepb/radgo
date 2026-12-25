@@ -64,12 +64,15 @@ type LicensesOptions struct {
 // its embedded files is in, and from the folders in between. Go's
 // license is the file LICENSE-Go.
 //
-// The program's own module is treated the same, except that nothing is
-// taken from its root: the program's own license belongs in
-// [AppSpec].Files or in LicensesOptions.Extra.
+// The program's own module, the one its main package is in, is treated
+// the same, except that nothing is taken from its root: the program's own
+// license belongs in [AppSpec].Files or in LicensesOptions.Extra. Other
+// modules of a go.work are treated like any dependency, but need no
+// license file. In a vendored project the files are read from the module
+// cache, as go mod vendor leaves some out (run go mod download).
 //
-// The step fails if a module other than the program's own has no license
-// file at its root (LICENSE, LICENCE, COPYING, UNLICENSE, OFL or a file
+// The step fails if a module outside the program's module and its go.work
+// has no license file at its root (LICENSE, LICENCE, COPYING, UNLICENSE, OFL or a file
 // in LICENSES; a NOTICE alone is not one) and none in
 // LicensesOptions.ModuleFiles. It always runs, and replaces the whole
 // folder; it refuses to replace a folder that has files but no
@@ -127,6 +130,7 @@ type listedPackage struct {
 	ImportPath string
 	Dir        string
 	Standard   bool
+	DepOnly    bool
 	EmbedFiles []string
 	Module     *struct {
 		Path string
@@ -138,8 +142,14 @@ type listedPackage struct {
 // linkedModule is a module with packages in a program.
 type linkedModule struct {
 	root string
-	main bool
-	dirs map[string]bool // folders below root to look in
+	// own: the module of a program itself, of which nothing is taken
+	// from the root.
+	own bool
+	// workspace: go calls it a main module, as it does every module of
+	// a go.work, so it may be the user's own and need no license.
+	workspace bool
+	vendored  bool
+	dirs      map[string]bool // folders below root to look in
 }
 
 // licenseFiles returns the folder's contents, slash-separated names
@@ -178,17 +188,30 @@ func (b *Builder) licenseFiles(ctx context.Context, r *Run, o *LicensesOptions, 
 			return nil, 0, fmt.Errorf("modules %s and %s would share the folder %s", other, mod, folder)
 		}
 		folders[folder] = mod
-		licensed := m.main
-		if !m.main {
+		root := m.root
+		if m.vendored && !m.own {
+			full, err := b.moduleDir(ctx, r, exes[0].exe, mod)
+			if err != nil {
+				return nil, 0, err
+			}
+			switch {
+			case full != "":
+				root = full
+			case len(o.ModuleFiles[mod]) == 0:
+				return nil, 0, fmt.Errorf("module %s: go mod vendor leaves license files out, and the module is not in the module cache: run go mod download, or name them in LicensesOptions.ModuleFiles", mod)
+			}
+		}
+		licensed := m.own || m.workspace
+		if !m.own {
 			count++
-			found, err := addNotices(files, folder, m.root, ".")
+			found, err := addNotices(files, folder, root, ".")
 			if err != nil {
 				return nil, 0, fmt.Errorf("module %s: %w", mod, err)
 			}
-			licensed = found
+			licensed = licensed || found
 		}
 		for _, rel := range slices.Sorted(maps.Keys(m.dirs)) {
-			if _, err := addNotices(files, folder, m.root, rel); err != nil {
+			if _, err := addNotices(files, folder, root, rel); err != nil {
 				return nil, 0, fmt.Errorf("module %s: %w", mod, err)
 			}
 		}
@@ -203,7 +226,7 @@ func (b *Builder) licenseFiles(ctx context.Context, r *Run, o *LicensesOptions, 
 			licensed = true
 		}
 		if !licensed {
-			missing = append(missing, fmt.Sprintf("%s (%s)", mod, m.root))
+			missing = append(missing, fmt.Sprintf("%s (%s)", mod, root))
 		}
 	}
 	if len(missing) > 0 {
@@ -225,6 +248,20 @@ func (b *Builder) licenseFiles(ctx context.Context, r *Run, o *LicensesOptions, 
 	return files, count, nil
 }
 
+// moduleDir returns the folder of the module mod in the module cache, or
+// the one that replaces it, and "" if it is not there. It is for vendored
+// projects: go mod vendor copies no LICENSES folders.
+func (b *Builder) moduleDir(ctx context.Context, r *Run, e *exeInfo, mod string) (string, error) {
+	cmd := r.Command(ctx, b.goCmd, "list", "-mod=readonly", "-m", "-f", "{{.Dir}}", mod)
+	cmd.Env = goEnv(nil, e.env)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if err := r.run(cmd); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out.String()), nil
+}
+
 // listDeps returns the packages linked into e's program for t.
 func (b *Builder) listDeps(ctx context.Context, r *Run, e *exeInfo, t Target) ([]listedPackage, error) {
 	args := []string{"list"}
@@ -232,7 +269,7 @@ func (b *Builder) listDeps(ctx context.Context, r *Run, e *exeInfo, t Target) ([
 		args = append(args, "-tags", strings.Join(e.tags, ","))
 	}
 	args = append(args, e.flags...)
-	args = append(args, "-deps", "-json=ImportPath,Dir,Standard,EmbedFiles,Module", e.pkg)
+	args = append(args, "-deps", "-json=ImportPath,Dir,Standard,DepOnly,EmbedFiles,Module", e.pkg)
 	cmd := r.Command(ctx, b.goCmd, args...)
 	cmd.Env = goEnv(&t, e.env)
 	var out bytes.Buffer
@@ -260,14 +297,17 @@ func addPackage(modules map[string]*linkedModule, p listedPackage) {
 	}
 	m := modules[p.Module.Path]
 	if m == nil {
-		root := p.Module.Dir
-		if root == "" {
+		m = &linkedModule{root: p.Module.Dir, workspace: p.Module.Main, dirs: map[string]bool{}}
+		if m.root == "" {
 			// Vendored: the module's files are under vendor/PATH.
 			rel := strings.TrimPrefix(p.ImportPath, p.Module.Path)
-			root = filepath.Clean(strings.TrimSuffix(p.Dir, filepath.FromSlash(rel)))
+			m.root = filepath.Clean(strings.TrimSuffix(p.Dir, filepath.FromSlash(rel)))
+			m.vendored = true
 		}
-		m = &linkedModule{root: root, main: p.Module.Main, dirs: map[string]bool{}}
 		modules[p.Module.Path] = m
+	}
+	if !p.DepOnly { // the program itself
+		m.own = true
 	}
 	add := func(dir string) {
 		rel, err := filepath.Rel(m.root, dir)

@@ -578,3 +578,17 @@ func TestTooLargeSides(t *testing.T) {
 		t.Errorf("an infinite width: %v", err)
 	}
 }
+
+// TestUnlistedTextStyle: a text style that the drawing doesn't list, or none,
+// is its Standard style, or Arial where it has no such one.
+func TestUnlistedTextStyle(t *testing.T) {
+	d := &drawing.Drawing{TextStyles: []drawing.TextStyle{{Name: "", FontFile: "no.shx"}, {Name: "standard", FontFile: "txt.shx"}, {Name: "S", FontFile: "s.shx"}}}
+	for _, c := range [][2]string{{"", "txt.shx"}, {"missing", "txt.shx"}, {"STANDARD", "txt.shx"}, {"s", "s.shx"}} {
+		if ts := newStyles(d, &Options{}).textStyle(c[0]); ts.FontFile != c[1] {
+			t.Errorf("style %q has the font %s, want %s", c[0], ts.FontFile, c[1])
+		}
+	}
+	if ts := newStyles(&drawing.Drawing{}, &Options{}).textStyle("missing"); ts.FontFile != "arial.ttf" {
+		t.Errorf("without a Standard style: %s", ts.FontFile)
+	}
+}

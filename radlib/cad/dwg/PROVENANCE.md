@@ -445,6 +445,7 @@ sheets are stored:
 | LAYOUT of a sheet | Last viewport: the one that shows the model. (The first sheet's was its own viewport, and its limits and extents came from the header, which the DXF did not give) | tables.go `writeLayout` |
 | Layer Defpoints | Flags 992: not plotted | tables.go `writeLayer`; `TestSheetsObserved` |
 | Order of the layout dictionary | By name: Page 1, Page 10, Page 2 | layout.go `tabEntries`; `TestSheetsObserved` |
+| Upper and lower case in that order | Names are compared in lower case, so `_` comes before the letters. Seen in 68 drawings in the formats of 2000 and 2004: none of their 919 dictionaries of two entries or more contradicts lower case, and 68 contradict upper case (`ACDB_RECOMPOSE_DATA` stands before `AcDbVariableDictionary`). A 69th drawing follows neither order and is left out. At least 65 of them were saved in the older format by a later AutoCAD, which adds `ACDB_RECOMPOSE_DATA`. No file shows where a name stored with `\U+` goes; it is sorted by its characters | layout.go `tabEntries`; `TestSheetOrder` |
 
 `Write` differs from that file in these, without an effect seen: AutoCAD
 gives every VIEWPORT and LAYOUT an extension dictionary, the layouts of
@@ -625,7 +626,7 @@ dictionary and object that `Write` makes was compared, field by field, with thos
 | Classes | MATERIAL and VISUALSTYLE too; their DWG version and maintenance version are 23, 14 and 26, 0 | file.go `classDefs` |
 | MATERIAL | The dictionary ACAD_MATERIAL holds ByBlock, ByLayer and Global. The spec does not describe the object: its fields are those of the DXF Reference, in the order and with the bit codes that fit the drawings. Every layer has Global | wide_styles.go `material`; tables.go |
 | VISUALSTYLE | The dictionary ACAD_VISUALSTYLE and the style 2dWireframe, decoded in the same way; the active VPORT and the VIEWPORTs name it. From R2010 on each value is followed by a short of 1. The last 71 bits of the form from R2013 on were not taken apart. They have one of two values, the same for 98 in 100 styles, 2dWireframe among them, and are written as they are | wide_styles.go `visualStyle` |
-| DICTIONARY | The entries are in the order of their names in lower case, so that `_` comes before letters: all 1,151 dictionaries of two entries or more. `Write` sorts so from R2007 on, and as before in R2000 and R2004, whose samples fit either order | layout.go `tabEntries`; verify_test.go |
+| DICTIONARY | The entries are in the order of their names in lower case, so that `_` comes before letters: all 1,151 dictionaries of two entries or more. `Write` sorts so in every version | layout.go `tabEntries`; verify_test.go |
 | VPORT | Grid flags 3. The handles are external reference block, background, visual style, sun, named UCS, base UCS, as in §20.4.64 | tables.go `writeVport` |
 | VIEWPORT | The background and shade plot handles are soft pointers, the sun is a hard owner | layout.go `writeViewport` |
 

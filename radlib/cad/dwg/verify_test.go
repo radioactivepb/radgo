@@ -371,7 +371,7 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		}
 		m.text()
 		tab := m.bl()
-		if flags := m.bs(); (flags == 1) != (tab == 0) { // PSLTSCALE is 0 on sheets
+		if flags := m.bs(); f.strict && (flags == 1) != (tab == 0) { // Write has PSLTSCALE 0 on sheets; AutoCAD's own files have either
 			return fmt.Errorf("tab %d has layout flags %d", tab, flags)
 		}
 		m.bd3r()

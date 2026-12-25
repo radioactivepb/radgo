@@ -65,8 +65,9 @@ Package map
                (section 22)
   radlib/image/webp  libwebp and RFC 6386 (VP8 tables)  BSD-3-Clause
                (section 23)
-  radlib/internal/jpegrecode (part of radlib/doc/pdf)  Go image/jpeg
-               (scan.go)  BSD-3-Clause (section 24)
+  radlib/internal/jpegrecode (part of radlib/doc/pdf and
+               radlib/image/tiff)  Go image/jpeg (scan.go)  BSD-3-Clause
+               (section 24)
   radlib/sys/ffi/dynlink  Go runtime/cgo (parts, translated)  BSD-3-Clause;
                the notice is in radlib/sys/ffi/dynlink/NOTICE and must be
                kept as well
@@ -921,8 +922,9 @@ and libwebp are under the BSD 3-Clause License:
 
 The coefficient refinement of progressive scans in radlib/internal/jpegrecode
 (the functions refine and refineNonZeroes of jpegrecode.go), which
-radlib/doc/pdf uses, follows scan.go of the Go standard library's image/jpeg,
-with changes. https://go.dev/src/image/jpeg/scan.go
+radlib/doc/pdf and radlib/image/tiff use, follows scan.go of the Go standard
+library's image/jpeg, with changes.
+https://go.dev/src/image/jpeg/scan.go
 
     Copyright 2012 The Go Authors. All rights reserved.
 

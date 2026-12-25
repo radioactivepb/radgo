@@ -129,6 +129,7 @@ func (cw *cocoaWindow) checkScreen() {
 	if fr != cw.screenFrame {
 		first := !cw.screenSeen
 		cw.screenFrame, cw.screenSeen = fr, true
+		cw.readInterval()
 		if !first {
 			cw.b.app.push(MonitorEvent{cw.w})
 		}

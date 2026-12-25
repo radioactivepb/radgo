@@ -30,6 +30,7 @@ var (
 	procTranslateMessage              = user32.Proc("TranslateMessage")
 	procDispatchMessageW              = user32.Proc("DispatchMessageW")
 	procPostMessageW                  = user32.Proc("PostMessageW")
+	procGetQueueStatus                = user32.Proc("GetQueueStatus")
 	procSendMessageW                  = user32.Proc("SendMessageW")
 	procPostQuitMessage               = user32.Proc("PostQuitMessage")
 	procMsgWaitForMultipleObjectsEx   = user32.Proc("MsgWaitForMultipleObjectsEx")
@@ -290,6 +291,13 @@ func DispatchMessage(m *Msg) uintptr {
 // PostMessage queues a message; it may be called from any thread.
 func PostMessage(h HWND, msg uint32, wp, lp uintptr) error {
 	return boolErr(procPostMessageW.Call(uintptr(h), uintptr(msg), wp, lp))
+}
+
+// QueueStatus returns which of the kinds of messages in flags (QS_KEY and so
+// on) the calling thread's queue holds now.
+func QueueStatus(flags uint32) uint32 {
+	r, _, _ := procGetQueueStatus.Call(uintptr(flags))
+	return uint32(HIWORD(r))
 }
 
 // SendMessage calls a window's procedure and waits for it.

@@ -95,6 +95,10 @@ func normalizeAs(d *drawing.Drawing, v Version) {
 		}
 		switch t := e.(type) {
 		case *drawing.Text:
+			// Write takes a style that is not listed for Standard.
+			if !slices.ContainsFunc(d.TextStyles, func(ts drawing.TextStyle) bool { return key(ts.Name) == key(t.TextStyle) }) {
+				t.TextStyle = ""
+			}
 			if t.WidthScale == 0 {
 				t.WidthScale = 1
 			}
@@ -203,8 +207,8 @@ func TestEmptyDrawing(t *testing.T) {
 	}
 }
 
-// Layers, linetypes and text styles an entity names but the drawing does
-// not list are added, so every reference resolves.
+// A layer that an entity names but the drawing does not list is added; such a
+// linetype is ByLayer, and such a text style Standard.
 func TestImplicitTables(t *testing.T) {
 	d := &drawing.Drawing{Entities: []drawing.Entity{
 		&drawing.Line{Style: drawing.Style{Layer: "NEW", Linetype: "HIDDEN"}, P2: drawing.Point{X: 1}},
@@ -222,8 +226,8 @@ func TestImplicitTables(t *testing.T) {
 	if got.Entities[1].EntityStyle().Layer != "NEW" || got.Entities[1].EntityStyle().Linetype != "ByBlock" {
 		t.Errorf("entity 1 style %+v", got.Entities[1].EntityStyle())
 	}
-	if got.Entities[2].(*drawing.Text).TextStyle != "Mono" {
-		t.Errorf("text style")
+	if s := got.Entities[2].(*drawing.Text).TextStyle; s != "" || len(got.TextStyles) != 0 {
+		t.Errorf("text style %q, styles %+v", s, got.TextStyles)
 	}
 }
 

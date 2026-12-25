@@ -2,6 +2,7 @@ package widget
 
 import (
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -346,14 +347,18 @@ func (r *Root) Confirm(title, message, confirm, cancel string, onResult func(boo
 // Dropdown shows the chosen option and opens a menu of all options when
 // clicked (or with Space, Enter, or Alt+Down). Make one with
 // NewDropdown. In a right-to-left layout (Base.Direction) the choice is
-// at the right and the arrow at the left. Validate and SetError show an
-// error or warning under the box, as on a TextField.
+// at the right and the arrow at the left. A choice too wide for the box
+// is cut with an ellipsis. Typing goes to the next option that starts
+// with what was typed, as type-ahead in a List does: it picks the option
+// while the menu is closed and highlights it while the menu shows.
+// Validate and SetError show an error or warning under the box, as on a
+// TextField.
 type Dropdown struct {
 	Button
 	options []string
 	sel     int
-	// OnChange, if set, is called when the user picks another option
-	// from the menu. Select does not call it.
+	// OnChange, if set, is called when the user picks another option,
+	// from the menu or by typing. Select does not call it.
 	OnChange func(index int)
 	// Validate, if set, checks the chosen index (-1 or another index
 	// outside the options when none is chosen), as TextField.Validate
@@ -363,8 +368,9 @@ type Dropdown struct {
 	// OnChange), when Select changes the choice while a message shows,
 	// and on Check and ValidateAll.
 	Validate func(index int) error
-	menuOpen bool     // its menu is showing
-	vmsg     fieldMsg // the validation message (SetError)
+	menuOpen bool       // its menu is showing
+	typed    typeSearch // type-ahead while the menu is closed
+	vmsg     fieldMsg   // the validation message (SetError)
 	// changeHook is told of a pick before OnChange (DropdownOf).
 	changeHook func(index int)
 	bound      bindSlot[int] // BindSelected
@@ -430,36 +436,40 @@ func (d *Dropdown) open() {
 	items := make([]*MenuItem, len(d.options))
 	for i, o := range d.options {
 		checked := i == d.sel
-		items[i] = &MenuItem{Label: o, Checked: &checked, Action: func() {
-			if i != d.sel {
-				d.choose(i)
-				if d.Validate != nil {
-					d.SetError(d.Validate(i))
-				}
-				d.bound.report(i, d.Selected, func(i int) {
-					if d.changeHook != nil {
-						d.changeHook(i)
-					}
-					if d.OnChange != nil {
-						d.OnChange(i)
-					}
-				})
-			}
-		}}
+		items[i] = &MenuItem{Label: o, Checked: &checked, Action: func() { d.pick(i) }}
 	}
 	wr := d.WindowRect()
 	d.menuOpen = true
 	d.Invalidate()
 	// Below the box, over the message under it.
-	r := d.Root()
-	r.popupMenu(d, items, gfx.Rect{X: wr.X, Y: wr.Y - 2, W: wr.W, H: d.boxH() + 4}, window.PopupBelow, func() {
+	m := d.Root().pushMenu(d, items, gfx.Rect{X: wr.X, Y: wr.Y - 2, W: wr.W, H: d.boxH() + 4}, window.PopupBelow, func() {
 		d.menuOpen = false
 		d.Invalidate()
 	})
+	m.typed, m.from = &typeSearch{}, d.sel
 	// Start at the choice, so that Down and Up go on from it.
-	if m, ok := r.layers[len(r.layers)-1].Widget.(*menu); ok && d.sel >= 0 && d.sel < len(items) {
+	if d.sel >= 0 && d.sel < len(items) {
 		m.hoverTo(d.sel)
 	}
+}
+
+// pick is the user choosing option i.
+func (d *Dropdown) pick(i int) {
+	if i == d.sel {
+		return
+	}
+	d.choose(i)
+	if d.Validate != nil {
+		d.SetError(d.Validate(i))
+	}
+	d.bound.report(i, d.Selected, func(i int) {
+		if d.changeHook != nil {
+			d.changeHook(i)
+		}
+		if d.OnChange != nil {
+			d.OnChange(i)
+		}
+	})
 }
 
 // Measure returns the size the Dropdown wants within c (Widget).
@@ -478,12 +488,12 @@ func (d *Dropdown) Paint(p *Painter) {
 	th := p.Theme
 	saved := d.lay
 	d.lay = nil
-	text := d.text
+	choice := d.text
 	d.text = ""
 	box := d.Bounds()
 	box.H = d.boxH()
 	d.Button.paintIn(p, box)
-	d.text = text
+	d.text = choice
 	d.lay = saved
 	col := th.Text
 	if d.Disabled() {
@@ -493,20 +503,43 @@ func (d *Dropdown) Paint(p *Painter) {
 	}
 	d.vmsg.paint(p, &d.Base, box.H, th.Padding)
 	y := (box.H - th.Body().Metrics().LineHeight()) / 2
+	// A choice too wide for the box ends in an ellipsis before the arrow.
+	lay := th.Body().Layout(d.text, text.Options{Align: text.AlignLeft, MaxWidth: max(1, d.rect.W-2*th.Padding-9), Truncate: true})
 	tx, cx := th.Padding, d.rect.W-th.Padding-3
 	if d.rtl() {
 		// The choice at the right (the start), the arrow at the left.
-		tx, cx = d.rect.W-th.Padding-th.Body().Advance(d.text), th.Padding+3
+		tx, cx = d.rect.W-th.Padding-th.Body().Advance(lay.Text), th.Padding+3
 	}
-	p.DrawText(th.Body(), d.text, tx, y, col)
+	p.DrawLayout(lay, tx, y, col)
 	p.Chevron(cx, box.H/2, 8, 1, 1.5, th.TextMuted)
 }
 
 // Event handles an input event for the Dropdown and reports whether it used it (Widget).
 func (d *Dropdown) Event(e Event) bool {
-	if k, ok := e.(*KeyEvent); ok && k.Pressed && k.Key == window.KeyDown && k.Mods.Has(window.ModAlt) {
-		d.open()
+	switch e := e.(type) {
+	case *KeyEvent:
+		if e.Pressed && e.Key == window.KeyDown && e.Mods.Has(window.ModAlt) {
+			d.open()
+			return true
+		}
+		if e.Pressed && e.Key == window.KeySpace && d.typed.typingAhead(d.Root()) {
+			return true // part of the search: its TextEvent follows
+		}
+	case *TextEvent:
+		if d.Disabled() {
+			return false
+		}
+		i := d.typed.next(d.Root(), e.Text, len(d.options), d.sel,
+			func(i int) string { return d.options[i] }, nil)
+		if i < 0 {
+			return false
+		}
+		d.pick(i)
 		return true
+	case *FocusEvent:
+		if !e.Focused {
+			d.typed = typeSearch{}
+		}
 	}
 	return d.Button.Event(e)
 }

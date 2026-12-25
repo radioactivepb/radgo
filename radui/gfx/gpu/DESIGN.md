@@ -7,13 +7,15 @@ package documentation (README.md).
 
 | Package | What it does |
 | --- | --- |
-| `gpu` | The `Renderer`. Opens the card in the background, one *surface* per window, tells `radui/window` when it can't draw. `engine.go` and `cards.go` are for every system; `wayland.go` and `windows.go` have what differs. |
+| `gpu` | The `Renderer`. Opens the card in the background, one *surface* per window, tells `radui/window` when it can't draw. `engine.go` and `cards.go` are for every system; `wayland.go`, `windows.go` and `cocoa.go` have what differs. |
 | `internal/paint` | `gfx.Canvas` on a card: turns paths, pictures, text, shadows and filters into instances of quads. Holds the cache of masks, pictures and shadows. |
 | `internal/device` | What `paint` needs from a card: frames, passes, textures, buffers, 14 programs. No graphics API in it. |
 | `internal/vulkan` | `device.Device` with Vulkan 1.3. |
 | `internal/d3d11` | `device.Device` with Direct3D 11, and the swap chain of a window. |
+| `internal/metal` | `device.Device` with Metal, for Apple silicon. |
 | `internal/chelper` | Calls C functions without cgo, in a helper process. |
 | `internal/present` | Hands pictures to the Wayland compositor (`zwp_linux_dmabuf_v1`, `wp_linux_drm_syncobj_v1`). |
+| `internal/stale` | What each of a window's pictures lacks. |
 | `internal/wintest`, `internal/showtest` | Programs that test real windows and a compositor on a machine with a card. |
 | `internal/edgetest` | Drags the corner of a real window on Windows and photographs its edge. |
 
@@ -78,6 +80,32 @@ the COM objects inside the app.
   `go run ./radui/gfx/gpu/internal/d3d11/compile` on Windows. A test fails if
   a source has changed since. They must stay the same as the GLSL ones.
 
+## macOS
+
+Metal is part of the system as Direct3D is on Windows, so `internal/metal`
+calls it inside the app too, through `radlib/sys/objc`. Only Macs with Apple
+silicon have it: Intel Macs keep the CPU renderer.
+
+- **A window's pictures are IOSurfaces** (`cocoa.go`) that become the
+  contents of its layer, as the CPU renderer's do, so the two can take turns.
+  A `CAMetalLayer` would be a second layer above that one, and it blocks
+  when it has no picture free. `IOSurfaceIsInUse` says when the screen has
+  given one back; nothing tells of it, so the window asks again after a
+  millisecond while it waits.
+- **Nobody waits for the card.** Once the driver has taken a frame over
+  (`waitUntilScheduled`), the system lets the screen wait for it.
+- **The app and the card share memory**, so a frame's streams are Metal
+  buffers that the app writes to directly.
+- **Frames in flight** (`frame_darwin.go`, `ticket_darwin.go`): a shared
+  event gets the number of each frame that is drawn. A command buffer keeps
+  what it uses, so textures are let go at once.
+- Metal ends the process over a mistake if its checks are on
+  (`MTL_DEBUG_LAYER=1`), and does anything at all if not. So frames are
+  checked before (`device/check.go`).
+- The shaders are compiled from their source by the system when the card is
+  opened, in about a quarter of a second the first time; the system keeps
+  the result. They must stay the same as the GLSL ones.
+
 ## Why the CPU still computes coverage
 
 Edges look the same as in the CPU renderer because they are the same:
@@ -139,13 +167,15 @@ software driver, instead of skipping; another value picks the card with that
 in its name, `WARP` the software driver of Windows. With `VULKAN_HEADERS` set
 to a copy of the Vulkan headers the struct layouts are checked against them.
 Without Windows most of `d3d11` can be tried in Wine with DXVK and
-Microsoft's `d3dcompiler_47.dll`. CI has only software drivers and
-no compositor that takes its pictures, so before a release run on a real
+Microsoft's `d3dcompiler_47.dll`. CI has only software drivers
+(but for Apple's, which has no other) and no compositor that takes its pictures, so before a release run on a real
 desktop, on each card:
 
     go test ./radui/gfx/gpu/...
     go run ./radui/gfx/gpu/internal/wintest
     go test -run xxx -bench . ./radui/gfx/gpu/internal/wintest
 
-The last one draws moving frames at 4K with the card and with the CPU. A
-144 Hz screen leaves 6.9 ms for one.
+On a Mac set `MTL_DEBUG_LAYER=1` for the first two, and run
+`RADUI_E2E=1 go test -run Cocoa ./radui/window` too. The last one draws
+moving frames at 4K with the card and with the CPU. A 144 Hz screen leaves
+6.9 ms for one.

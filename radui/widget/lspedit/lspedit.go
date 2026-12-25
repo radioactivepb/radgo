@@ -1,6 +1,7 @@
 package lspedit
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"git.radon.win/radon/radgo/internal/undojoin"
 	"git.radon.win/radon/radgo/radlib/net/lsp"
 	"git.radon.win/radon/radgo/radlib/text/buffer"
 	"git.radon.win/radon/radgo/radlib/text/highlight"
@@ -314,6 +316,27 @@ func wait[T any](b *Binding, p *lsp.Pending[T], done func(T, error)) {
 	}()
 }
 
+// stayed notes where the user is, for an answer that would move the
+// caret or take the keyboard. The func it returns reports whether they
+// are still there: the selection where it was in the text, its line not
+// edited, and the keyboard not gone from the editor. A program's edit of
+// other lines moves nothing.
+func (b *Binding) stayed() func() bool {
+	doc, v := b.doc, b.doc.Version()
+	line := func(off int) string {
+		s := b.ed.Buffer().Snapshot()
+		return string(s.Line(s.LineOf(off)))
+	}
+	start, end := b.ed.Selection()
+	text, focused := line(end), b.ed.Focused()
+	return func() bool {
+		s, ok1 := doc.MapOffset(v, start, buffer.Before)
+		e, ok2 := doc.MapOffset(v, end, buffer.Before)
+		now, to := b.ed.Selection()
+		return ok1 && ok2 && s == now && e == to && line(to) == text && (!focused || b.ed.Focused())
+	}
+}
+
 // span moves a span of version v to the current text; ok is false when
 // it can no longer be placed.
 func (b *Binding) span(v int32, s lsp.Span) (start, end int, ok bool) {
@@ -396,6 +419,10 @@ type listedItem struct {
 	v   int32 // that its edits are for
 }
 
+// CompletionPreselected tells the editor to select the item when
+// nothing of the word is typed yet.
+func (l *listedItem) CompletionPreselected() bool { return l.it.Preselect }
+
 // complete is the editor's OnComplete: it asks the server and shows the
 // answer later.
 func (b *Binding) complete(off int) []widget.CompletionItem {
@@ -426,6 +453,11 @@ func (b *Binding) complete(off int) []widget.CompletionItem {
 			return
 		}
 		b.incomplete = l.IsIncomplete
+		// The client orders the items: by sortText, else the label.
+		// Ties stay as the server sent them.
+		slices.SortStableFunc(l.Items, func(x, y lsp.CompletionItem) int {
+			return strings.Compare(cmp.Or(x.SortText, x.Label), cmp.Or(y.SortText, y.Label))
+		})
 		items := make([]widget.CompletionItem, 0, len(l.Items))
 		var vars func(string) (string, bool)
 		snippetRoom, snippetTime := maxSnippetText, time.Duration(0)
@@ -492,9 +524,20 @@ func (b *Binding) completed(w widget.CompletionItem) {
 		return
 	}
 	it := li.it
+	// The other edits are one undo step with the item's own, unless the
+	// text was edited between.
+	buf := b.ed.Buffer()
+	accepted := buf.Version()
 	edit := func(v int32, es []lsp.TextEdit) {
-		if err := b.doc.Apply(v, es); err != nil {
-			b.toast("The completion's other edits were not made: " + errText(err))
+		apply := func() {
+			if err := b.doc.Apply(v, es); err != nil {
+				b.toast("The completion's other edits were not made: " + errText(err))
+			}
+		}
+		if buf.Version() == accepted {
+			undojoin.Last(buf, apply)
+		} else {
+			apply()
 		}
 	}
 	// Edits that came with the list are complete, and are for the text the
@@ -597,7 +640,8 @@ func (b *Binding) signature(sc lsp.SignatureHelpContext) {
 		if seq != b.sigSeq {
 			return
 		}
-		if err != nil || h == nil {
+		// The keyboard may have left while the server worked.
+		if err != nil || h == nil || !b.ed.Focused() {
 			b.ed.CloseInfo(SigInfo)
 			return
 		}

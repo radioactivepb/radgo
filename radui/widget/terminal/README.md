@@ -442,7 +442,7 @@ WriteString is Write for a string.
 func (o *Output) Writer() io.WriteCloser
 ```
 
-Writer returns a writer for any goroutine but the UI goroutine, such as a command's Stdout and Stderr. Writes are copied and shown over the next frames. Together the Output's writers queue at most Options.MaxPending bytes (DefaultMaxPending); past that, Write blocks until the view has taken some, so a fast producer cannot grow memory without bound. Never write to it on the UI goroutine: it would wait on itself. Close ends the writer; Write then returns ErrClosed, and a Write blocked on the queue returns at once. Output from writers is taken only while the Output is in a window: while it is not (removed from the tree, or its window closed), writes block once the queue is full, until it is shown again or the writer is closed. In a background or auto-hidden tab of a dock.Dock it is still in the window, and takes output.
+Writer returns a writer for any goroutine but the UI goroutine, such as a command's Stdout and Stderr. Writes are copied and shown over the next frames. Together the Output's writers queue at most Options.MaxPending bytes (DefaultMaxPending); past that, Write blocks until the view has taken some, so a fast producer cannot grow memory without bound. Never write to it on the UI goroutine: it would wait on itself. Close ends the writer; Write then returns ErrClosed, and a Write blocked on the queue returns at once. Output from writers is taken only while the Output is in a window: while it is not (removed from the tree, or its window closed), writes block once the queue is full, until it is shown again or the writer is closed. In a background or auto\-hidden tab of a dock.Dock it is still in the window, and takes output.
 
 <a name="Palette"></a>
 ## type Palette
@@ -499,7 +499,7 @@ A program may also give the pointer a shape over the View (OSC 22), by its CSS n
 
 Copied text includes concealed text (SGR 8) that is not drawn, as in other terminals.
 
-Make one with NewView; the zero View is not usable. The callbacks run on the UI goroutine. Call Close when the View is removed for good: a View out of a window takes no output, so its program would block. In a background or auto-hidden tab of a dock.Dock it is still in the window: the program's output is taken and its queries are answered.
+Make one with NewView; the zero View is not usable. The callbacks run on the UI goroutine. Call Close when the View is removed for good: a View out of a window takes no output, so its program would block. In a background or auto\-hidden tab of a dock.Dock it is still in the window: the program's output is taken and its queries are answered.
 
 ```go
 type View struct {

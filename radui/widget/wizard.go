@@ -411,8 +411,17 @@ func (w *Wizard) giveKeys(nextOff bool) {
 	}
 	w.holding = false
 	w.SetFocusable(false)
-	if r := w.Root(); r != nil && !w.done && r.Focus() == Widget(w) {
+	r := w.Root()
+	if r == nil || w.done {
+		return
+	}
+	if r.Focus() == Widget(w) {
 		r.setFocusReveal(w.next, false)
+	}
+	for _, l := range r.layers { // a dialog the Work ended under gives it back
+		if l.prevFocus == Widget(w) {
+			l.prevFocus = w.next
+		}
 	}
 }
 

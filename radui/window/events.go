@@ -291,9 +291,7 @@ type DropEvent struct {
 	// means nothing otherwise. Windows tells Shift, Control and Alt.
 	// Wayland tells them only while a window of the app has the keyboard,
 	// as in a drag the app started, and compositors differ in whether they
-	// report a change made during a drag. A DropLeave has none, nor has
-	// the DropDrop of files that Windows had to wait for (the Released
-	// DropMove before it has).
+	// report a change made during a drag. A DropLeave has none.
 	//
 	// Experimental: new in 0.7, and not tried on real desktops.
 	ModsKnown bool

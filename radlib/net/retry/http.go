@@ -1,6 +1,7 @@
 package retry
 
 import (
+	"fmt"
 	"math"
 	"net/http"
 	"strconv"
@@ -48,20 +49,17 @@ type StatusError struct {
 	// StatusCode is the response's status code, such as 503.
 	StatusCode int
 	// Status is the response's status line text, such as
-	// "503 Service Unavailable".
+	// "503 Service Unavailable". Its words are the server's own, so
+	// Error leaves it out.
 	Status string
 	// RetryAfter is the delay from the response's Retry-After header,
 	// zero when it had none (or asked for no wait).
 	RetryAfter time.Duration
 }
 
-// Error returns "retry: HTTP " and Status, or StatusCode when Status is empty.
+// Error returns "retry: HTTP ", the status code and Go's text for it.
 func (e *StatusError) Error() string {
-	s := e.Status
-	if s == "" {
-		s = strconv.Itoa(e.StatusCode)
-	}
-	return "retry: HTTP " + s
+	return strings.TrimSpace(fmt.Sprintf("retry: HTTP %d %s", e.StatusCode, http.StatusText(e.StatusCode)))
 }
 
 // ResponseError returns a [*StatusError] for a response whose status says

@@ -21,7 +21,7 @@
 //		}
 //		defer resp.Body.Close()
 //		if resp.StatusCode != http.StatusOK {
-//			return retry.Permanent(fmt.Errorf("unexpected status %s", resp.Status))
+//			return retry.Permanent(fmt.Errorf("unexpected status %d", resp.StatusCode))
 //		}
 //		return decode(resp.Body)
 //	})

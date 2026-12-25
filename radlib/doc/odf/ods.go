@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -233,6 +234,9 @@ func readSpreadsheet(r io.ReaderAt, size int64, opt *Options, maxCells int) (*Sp
 	ss := &Spreadsheet{}
 	looks := newCellStyles(newStyles(p))
 	budget, copies, work := maxCells, maxCopied, maxCells
+	if p.unlimited() {
+		copies = math.MaxInt
+	}
 	var empty [][]lookRows // each sheet's, for when the content is read
 	for _, t := range body.kids {
 		if !t.is(nsTable, "table") {

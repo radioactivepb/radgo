@@ -76,7 +76,7 @@ func ReadText(r io.ReaderAt, size int64, opt *Options) (*docx.Document, error) {
 		return nil, ErrTooLarge
 	case p.imagesTooLarge:
 		return nil, fmt.Errorf("%w: images decompress past %d bytes", ErrTooLarge, p.opt.MaxPartSize)
-	case t.linkBytes > maxLinkBytes:
+	case t.linkBytes > maxLinkBytes && !p.unlimited():
 		return nil, fmt.Errorf("%w: link targets repeat past %d bytes", ErrTooLarge, maxLinkBytes)
 	}
 	pagehook.MarkRead(t.doc)
@@ -568,7 +568,7 @@ func (t *textReader) cellBlocks(c *node) []docx.Block {
 	if ok {
 		t.charge(cc.cost)
 		t.weight += cc.weight
-		if t.copied += max(cc.weight-freeCopied, 0); t.copied > maxCopied {
+		if t.copied += max(cc.weight-freeCopied, 0); t.copied > maxCopied && !t.p.unlimited() {
 			t.tooLarge = true
 		}
 	} else {

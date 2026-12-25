@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/sys/appctl"
+	"git.radon.win/radon/radgo/radlib/sys/proc"
 )
 
 // A command-line program is not an application.
@@ -18,8 +19,8 @@ func TestNoApplication(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { cmd.Process.Kill(); cmd.Wait() }()
-	for _, f := range []func(context.Context, int) error{appctl.AskQuit, appctl.BringToFront} {
-		if err := f(context.Background(), cmd.Process.Pid); !errors.Is(err, appctl.ErrNoApp) {
+	for _, f := range []func(context.Context, proc.Process) error{appctl.AskQuit, appctl.BringToFront} {
+		if err := f(context.Background(), of(t, cmd.Process.Pid)); !errors.Is(err, appctl.ErrNoApp) {
 			t.Error(err)
 		}
 	}
@@ -36,7 +37,7 @@ func TestLiveApp(t *testing.T) {
 	if os.Getenv("APPCTL_DO") == "quit" {
 		f = appctl.AskQuit
 	}
-	if err := f(context.Background(), pid); err != nil {
+	if err := f(context.Background(), of(t, pid)); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -63,8 +63,9 @@
 // is told (lsp.Client.FilesChanged).
 //
 // No rename, quick fix or other workspace edit from a server changes what
-// is in the folder of a version control system (.git, .hg or .svn), whose
-// hooks and settings can name commands to run: one that names such a file,
+// is in the folder of a version control system (.git, .hg, .svn or .jj,
+// and a git repository under any name, told by the HEAD, objects and refs
+// in it), whose hooks and settings can name commands to run: one that names such a file,
 // open or not, is refused as a whole, also for a file the user opened
 // there. The name is matched in any case, in the path as the server writes
 // it and where its links lead; on Windows also with dots or spaces after

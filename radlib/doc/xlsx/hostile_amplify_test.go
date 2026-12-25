@@ -512,3 +512,32 @@ func TestFormattedTextIsFree(t *testing.T) {
 		t.Error("a format that adds to the text isn't counted")
 	}
 }
+
+// A negative MaxPartSize, for trusted files, lifts the fixed totals too.
+func TestNoLimitLiftsTotals(t *testing.T) {
+	shared, text := maxSharedBytes, maxReadAllText
+	t.Cleanup(func() { maxSharedBytes, maxReadAllText = shared, text })
+	maxSharedBytes, maxReadAllText = 1<<16, 1<<16
+
+	formula := `<row><c><f t="shared" si="0">"` + strings.Repeat("x", 4000) + `"</f></c></row>` +
+		strings.Repeat(`<row><c><f t="shared" si="0"/></c></row>`, 100)
+	formatted := strings.Repeat(`<row><c s="1"><v>1</v></c></row>`, 1000)
+	for name, b := range map[string][]byte{
+		"shared formulas": ampBook(t, ampSheet, formula, "", "0"),
+		"formatted text":  ampBook(t, ampSheet, formatted, "", `0 &quot;`+strings.Repeat("x", 200)+`&quot;`),
+	} {
+		for _, max := range []int64{0, -1} {
+			wb, err := Open(bytes.NewReader(b), int64(len(b)), &Options{MaxPartSize: max})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows, err := wb.Sheets[0].ReadAll()
+			switch {
+			case max == 0 && !errors.Is(err, ErrTooLarge):
+				t.Errorf("%s: %v, want ErrTooLarge", name, err)
+			case max < 0 && (err != nil || len(rows) < 100):
+				t.Errorf("%s, no limit: %d rows, %v", name, len(rows), err)
+			}
+		}
+	}
+}

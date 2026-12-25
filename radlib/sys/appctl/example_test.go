@@ -12,21 +12,28 @@ import (
 
 func ExampleAskQuit() {
 	ctx := context.Background()
-	pid := 1234 // the old copy of the program, found with proc.List
-	switch err := appctl.AskQuit(ctx, pid); {
+	old, err := proc.Find(1234) // the old copy of the program; or from proc.List
+	if err != nil {
+		return
+	}
+	switch err := appctl.AskQuit(ctx, old); {
 	case errors.Is(err, appctl.ErrRefused):
 		fmt.Println("close the program first")
 	case errors.Is(err, errors.ErrUnsupported):
 		// Linux: nothing asks short of the signal that ends it.
-		proc.EndTree(ctx, pid, 0)
+		proc.EndTree(ctx, old.PID, 0)
 	case err == nil:
-		proc.WaitExit(ctx, pid)
+		proc.WaitExit(ctx, old.PID)
 	}
 }
 
 func ExampleBringToFront() {
 	// A second start hands over to the first instead.
-	if err := appctl.BringToFront(context.Background(), os.Getppid()); err != nil {
+	first, err := proc.Find(os.Getppid())
+	if err == nil {
+		err = appctl.BringToFront(context.Background(), first)
+	}
+	if err != nil {
 		fmt.Println(err)
 	}
 }

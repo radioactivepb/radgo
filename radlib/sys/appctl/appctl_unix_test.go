@@ -128,7 +128,7 @@ func TestBringToFrontKWin(t *testing.T) {
 	k := startKWin(t, 2, false)
 	for range 2 { // every call has a script of its own
 		start := time.Now()
-		if err := appctl.BringToFront(context.Background(), os.Getpid()); err != nil {
+		if err := appctl.BringToFront(context.Background(), of(t, os.Getpid())); err != nil {
 			t.Fatal(err)
 		}
 		if d := time.Since(start); d < 1500*time.Millisecond {
@@ -157,7 +157,7 @@ func TestBringToFrontErrors(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			k := startKWin(t, tc.windows, tc.silent)
-			err := appctl.BringToFront(context.Background(), os.Getpid())
+			err := appctl.BringToFront(context.Background(), of(t, os.Getpid()))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Error(err)
 			}
@@ -175,7 +175,7 @@ func TestBringToFrontCancel(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		time.AfterFunc(200*time.Millisecond, cancel)
 		start := time.Now()
-		err := appctl.BringToFront(ctx, os.Getpid())
+		err := appctl.BringToFront(ctx, of(t, os.Getpid()))
 		if d := time.Since(start); d > time.Second {
 			t.Errorf("cancel took %v", d)
 		}
@@ -192,20 +192,20 @@ func TestBringToFrontCancel(t *testing.T) {
 
 func TestBringToFrontNoKWin(t *testing.T) {
 	testutil.StartBus(t, testutil.SessionBusEnv)
-	if err := appctl.BringToFront(context.Background(), os.Getpid()); !errors.Is(err, errors.ErrUnsupported) {
+	if err := appctl.BringToFront(context.Background(), of(t, os.Getpid())); !errors.Is(err, errors.ErrUnsupported) {
 		t.Error(err)
 	}
 }
 
 func TestBringToFrontNoBus(t *testing.T) {
 	testutil.IsolateSession(t)
-	if err := appctl.BringToFront(context.Background(), os.Getpid()); !errors.Is(err, errors.ErrUnsupported) {
+	if err := appctl.BringToFront(context.Background(), of(t, os.Getpid())); !errors.Is(err, errors.ErrUnsupported) {
 		t.Error(err)
 	}
 }
 
 func TestAskQuitUnsupported(t *testing.T) {
-	if err := appctl.AskQuit(context.Background(), os.Getpid()); !errors.Is(err, errors.ErrUnsupported) {
+	if err := appctl.AskQuit(context.Background(), of(t, os.Getpid())); !errors.Is(err, errors.ErrUnsupported) {
 		t.Error(err)
 	}
 }
@@ -220,7 +220,7 @@ func TestLiveKWin(t *testing.T) {
 	for k, v := range liveEnv {
 		t.Setenv(k, v)
 	}
-	if err := appctl.BringToFront(context.Background(), pid); err != nil {
+	if err := appctl.BringToFront(context.Background(), of(t, pid)); err != nil {
 		t.Fatal(err)
 	}
 }

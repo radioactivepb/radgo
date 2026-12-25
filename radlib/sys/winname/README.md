@@ -40,12 +40,11 @@ Experimental: new in 0.7. Letter case is compared with Go's upper\-case mapping,
 
 ## Constants
 
-<a name="MaxComponent"></a>Limits. MaxComponent is what NTFS allows for one name, in UTF\-16 units. MaxPath bounds a whole slash path, in bytes, so that checking a hostile list of names costs no more than the list's own size.
+<a name="MaxComponent"></a>Limits. MaxComponent is what NTFS allows for one name, in UTF\-16 units. maxPath bounds a whole slash path, in bytes, so that checking a hostile list of names costs no more than the list's own size. It is not a limit of Windows.
 
 ```go
 const (
     MaxComponent = 255
-    MaxPath      = 1024
 )
 ```
 
@@ -56,7 +55,7 @@ const (
 func Path(p string) error
 ```
 
-Path checks a slash\-separated path below a folder, such as "data/readme.txt": it must satisfy fs.ValidPath, not be ".", be at most MaxPath bytes, and each of its names must be one Windows keeps as written.
+Path checks a slash\-separated path below a folder, such as "data/readme.txt": it must satisfy fs.ValidPath, not be ".", and each of its names must be one Windows keeps as written. A path of more than 1024 bytes is refused too: that bounds the check, and is not a limit of Windows.
 
 <details><summary>Example</summary>
 <p>

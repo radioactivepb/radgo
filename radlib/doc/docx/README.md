@@ -461,7 +461,7 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error)
 
 Read reads a DOCX (or DOCM, DOTX) document: the body's paragraphs and tables with their formatting resolved through the document's styles, lists through its numbering, hyperlinks, images, footnotes and the document properties. Tracked insertions are kept and deletions dropped; fields show their results.
 
-A file made to cost far more than its size is refused with an error wrapping ErrFormat: images that decompress past the total of Options.MaxPartSize, or link targets over 256 bytes that add up to more than 64 MiB. Unless MaxPartSize is negative, so is one with more XML nodes in all than 524,288 plus 32 for each byte of the file, or whose XML parts together decompress to more than MaxPartSize beyond 256 times their compressed sizes, or with relationships of over 2,097,152 tags. Documents are far below all three.
+A file made to cost far more than its size is refused with an error wrapping ErrFormat: images that decompress past the total of Options.MaxPartSize. Unless MaxPartSize is negative, so is one with link targets over 256 bytes that add up to more than 64 MiB, or with more XML nodes in all than 524,288 plus 32 for each byte of the file, or whose XML parts together decompress to more than MaxPartSize beyond 256 times their compressed sizes, or with relationships of over 2,097,152 tags. Documents are far below all of these.
 
 <a name="ReadFile"></a>
 ### func ReadFile
@@ -713,7 +713,8 @@ type Options struct {
     // same limit, for which only what a part has beyond 32 times its
     // compressed size counts. A negative value means no limit, for
     // trusted files only: a zip entry of a few KiB can then decompress to
-    // more bytes than memory holds.
+    // more bytes than memory holds. It also lifts the total on long link
+    // targets.
     MaxPartSize int64
     // NoImages skips loading image data (Image.Data stays nil).
     NoImages bool
@@ -781,15 +782,19 @@ type PageSetup struct {
     // Landscape marks a page turned sideways.
     Landscape bool
     // Margins are the page margins. All zero, when writing, means
-    // Document.Margins on every side (or 1 inch), except in a section
-    // read from a file that has all of them 0, which keeps them.
+    // Document.Margins on every side (or 1 inch), unless ZeroMargins is
+    // set.
     Margins PageMargins
     // Header and Footer are the distances of the header from the top
     // edge and of the footer from the bottom edge. Zero, when writing,
-    // means 35.4 points (0.49 inch, Word's default), except in a section
-    // read from a file that has 0, which keeps it.
+    // means 35.4 points (0.49 inch, Word's default), unless ZeroHeader
+    // or ZeroFooter is set.
     Header, Footer float64
-    // contains filtered or unexported fields
+    // ZeroMargins says that Margins which are all 0 mean no margins, not
+    // the default; ZeroHeader and ZeroFooter say the same of a Header and
+    // a Footer of 0. None of them is used when what it speaks of is not
+    // 0. Read sets them where the file has 0.
+    ZeroMargins, ZeroHeader, ZeroFooter bool
 }
 ```
 

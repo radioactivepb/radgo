@@ -874,7 +874,7 @@ type findTarget interface {
 func newFindTarget(w Widget) findTarget {
 	switch t := w.(type) {
 	case *CodeEditor:
-		return codeFind{t}
+		return &codeFind{c: t}
 	case *TextArea:
 		return &areaFind{a: t}
 	case *RichEditor:
@@ -940,30 +940,53 @@ func stringLines(s string, from int, f func(ls int, line []byte) bool) {
 }
 
 // codeFind is a CodeEditor's findTarget.
-type codeFind struct{ c *CodeEditor }
+type codeFind struct {
+	c *CodeEditor
+	// shown is the match show last selected in the text of version ver,
+	// and sel what it selected, which is more when a match starts or
+	// ends inside a grapheme cluster.
+	shown, sel [2]int
+	ver        uint64
+}
 
-func (t codeFind) lines(from int, f func(int, []byte) bool) {
+func (t *codeFind) lines(from int, f func(int, []byte) bool) {
 	t.c.flush()
 	snap := t.c.buf.Snapshot()
 	from = t.c.clampOff(from)
 	codeLines(snap, snap.LineStart(snap.LineOf(from)), snap.Len(), f)
 }
 
-func (t codeFind) find(re *regexp.Regexp, from int, back bool) (int, int, bool) {
+func (t *codeFind) find(re *regexp.Regexp, from int, back bool) (int, int, bool) {
 	return t.c.Find(re, from, back)
 }
-func (t codeFind) length() int                     { return t.c.buf.Len() }
-func (t codeFind) text(a, b int) string            { return t.c.slice(a, b) }
-func (t codeFind) selection() (int, int)           { return t.c.Selection() }
-func (t codeFind) show(s, e int)                   { t.c.Select(s, e) }
-func (t codeFind) editable() bool                  { return !t.c.readOnly }
-func (t codeFind) replace(s, e int, r string) bool { t.c.Replace(s, e, r); return true }
-func (t codeFind) replaceAll(re *regexp.Regexp, repl string) int {
+func (t *codeFind) length() int          { return t.c.buf.Len() }
+func (t *codeFind) text(a, b int) string { return t.c.slice(a, b) }
+func (t *codeFind) selection() (int, int) {
+	a, b := t.c.Selection()
+	if a < b && t.sel == [2]int{a, b} && t.ver == t.c.buf.Version() {
+		return t.shown[0], t.shown[1]
+	}
+	return a, b
+}
+
+// show selects whole grapheme clusters, as areaFind.show does.
+func (t *codeFind) show(s, e int) {
+	end := t.c.snapOff(e)
+	if end < e {
+		end = t.c.nextGrapheme(end)
+	}
+	t.c.Select(s, end)
+	a, b := t.c.Selection()
+	t.shown, t.sel, t.ver = [2]int{s, e}, [2]int{a, b}, t.c.buf.Version()
+}
+func (t *codeFind) editable() bool                  { return !t.c.readOnly }
+func (t *codeFind) replace(s, e int, r string) bool { t.c.Replace(s, e, r); return true }
+func (t *codeFind) replaceAll(re *regexp.Regexp, repl string) int {
 	return t.c.ReplaceAll(re, repl)
 }
-func (t codeFind) widget() Widget { return t.c }
+func (t *codeFind) widget() Widget { return t.c }
 
-func (t codeFind) mark(re *regexp.Regexp, cur [2]int) {
+func (t *codeFind) mark(re *regexp.Regexp, cur [2]int) {
 	if re == nil {
 		if t.c.findMarks == nil {
 			return
@@ -981,7 +1004,7 @@ func (t codeFind) mark(re *regexp.Regexp, cur [2]int) {
 	t.c.Restyle()
 }
 
-func (t codeFind) watch(f func()) func() {
+func (t *codeFind) watch(f func()) func() {
 	return t.c.buf.Watch(func(buffer.Change) { f() })
 }
 

@@ -2,6 +2,7 @@ package build
 
 import (
 	"archive/zip"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -57,7 +58,7 @@ func (b *Builder) MacZip(name string, macApp *Step, opt *MacZipOptions) *Step {
 		return zipBundle(out, m.bundle, mtime)
 	})
 	s.DependOn(macApp).Key(appKey(o))
-	s.invalid = checkVersion(o.Version)
+	s.invalid = cmp.Or(checkVersion(o.Version), checkFileName(m.name))
 	s.claim(out, "give one of them another Version")
 	s.Outputs(out)
 	return s
@@ -215,7 +216,7 @@ func (b *Builder) FlatpakBundle(name string, manifest *Step, opt *FlatpakBundleO
 			"--runtime-repo="+o.RuntimeRepo, repo, out, m.id, o.Branch)
 	})
 	s.DependOn(manifest).Key(appKey(o))
-	s.invalid = checkVersion(m.version)
+	s.invalid = cmp.Or(checkVersion(m.version), checkFileName(m.name))
 	s.claim(out, "make one bundle of the app")
 	s.Outputs(out)
 	return s

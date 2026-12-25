@@ -56,8 +56,8 @@
 //
 // # Status
 //
-// Experimental: new in 0.4. Checked against ffmpeg in both directions;
-// the interfaces in media/audio may still change.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Checked against ffmpeg in both directions.
 package wav
 
 import (
@@ -390,7 +390,8 @@ func (d *Reader) Length() int64 { return d.frames }
 
 // SeekFrame moves to a frame, counted from 0. A frame past the end is
 // the end. It returns an error that matches audio.ErrNotSeekable, and
-// changes nothing, when the input cannot seek.
+// changes nothing, when the input cannot seek. A negative frame is an error
+// and changes nothing either.
 func (d *Reader) SeekFrame(frame int64) error {
 	if d.rs == nil {
 		return errNotSeekable

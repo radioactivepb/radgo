@@ -200,8 +200,9 @@ func (e *RichEditor) replaceMany(edits []richEdit, post func(t string)) bool {
 			post(t)
 		}
 	}
+	e.exact = true
 	ok := ed.replaceKeep(first, last, s)
-	e.ins, e.post = nil, nil
+	e.ins, e.post, e.exact = nil, nil, false
 	if ok && e.Text() == want { // OnChange may have changed it
 		ed.setCaret(caret, anchor)
 	}

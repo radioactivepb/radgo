@@ -337,3 +337,28 @@ func TestDamageOutputFocusRing(t *testing.T) {
 	b.Focus()
 	check("focus lost")
 }
+
+// TestOutputFindInCell: Show selects whole cells, and Selection still
+// reports a match that ends inside one, so the FindBar counts it and
+// Next goes on to a second match in the same cell.
+func TestOutputFindInCell(t *testing.T) {
+	o := NewOutput(nil)
+	f := widget.NewFindBar(o, nil)
+	th, _ := widgettest.Theme(widget.Light)
+	h := widgettest.New(t, f, &widgettest.Options{Width: 400, Height: 200, Theme: th})
+	o.WriteString("q\u0301\u0301 be\n")
+	h.Frame()
+	o.Focus()
+	h.Press(window.KeyF, window.ModPrimary)
+	f.SetQuery("\u0301")
+	f.Next()
+	seen := map[int]bool{}
+	for range 2 {
+		cur, _ := f.Matches()
+		seen[cur] = true
+		f.Next()
+	}
+	if !seen[1] || !seen[2] {
+		t.Errorf("went through matches %v of 2", seen)
+	}
+}

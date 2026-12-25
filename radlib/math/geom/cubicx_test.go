@@ -10,6 +10,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // meetSearch finds the solutions of c(t) = d(u) with t and u between edge
@@ -846,8 +848,9 @@ func TestIntersectCubicTime(t *testing.T) {
 		}
 	}
 	t.Logf("slowest: %v for\nc=%#v\nd=%#v", worst, wc, wd)
-	if worst > 200*time.Millisecond {
-		t.Errorf("%v for one pair", worst)
+	// Scaled: with the race detector a busy runner took 270 ms.
+	if limit := testutil.Scale(200 * time.Millisecond); worst > limit {
+		t.Errorf("%v for one pair, want under %v", worst, limit)
 	}
 }
 

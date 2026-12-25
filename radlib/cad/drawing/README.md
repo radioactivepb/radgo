@@ -14,7 +14,7 @@ Use it to build a drawing in memory and hand it to a writer, such as [git.radon.
 
 The model follows DXF and DWG, so cad/dxf stores it without conversion:
 
-- Coordinates and lengths are in drawing units, which [Drawing.Units](<#Drawing>) names (millimetres by default). The y axis points up and angles grow counter\-clockwise, as in CAD and unlike screen coordinates.
+- Coordinates and lengths are in drawing units, which [Drawing.Units] names (millimetres by default). The y axis points up and angles grow counter\-clockwise, as in CAD and unlike screen coordinates.
 - Arc, text rotation and oblique angles are in degrees, counter\-clockwise from \+X. Ellipse parameters are in radians.
 - A polyline bulge is tan(sweep/4) of the arc to the next vertex: positive counter\-clockwise, zero straight, 1 a half circle. [BulgeArc](<#BulgeArc>) converts one segment to centre, radius and angles.
 - Text alignment uses the DXF TEXT group 72/73 values ([HAlign](<#HAlign>), [VAlign](<#VAlign>)).
@@ -1269,13 +1269,12 @@ type TextStyle struct {
     // FontFile is the font file name, such as "arial.ttf" or "txt.shx".
     FontFile string
     // Family is the TrueType family name, such as "Arial". It is used
-    // only when FontFile ends in ".ttf" (in any case, so "ARIAL.TTF" counts);
-    // empty means FontFile without ".ttf", but the cad/dxf writer strips
-    // that suffix case-sensitively, so with an empty Family "ARIAL.TTF"
-    // gives the family "ARIAL.TTF", not "ARIAL". Set Family for such names.
+    // only when FontFile ends in ".ttf", ".ttc" or ".otf" (in any case);
+    // empty means FontFile without that ending. Set it for a ".ttc", which
+    // holds more than one face.
     Family string
     // Bold and Italic choose the TrueType face. They are used only when
-    // FontFile ends in ".ttf".
+    // FontFile ends in ".ttf", ".ttc" or ".otf".
     Bold   bool
     Italic bool
 }

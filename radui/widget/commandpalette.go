@@ -58,7 +58,9 @@ const DefaultPaletteRows = 8
 //
 // In a right-to-left layout (Base.Direction) the title is at the right
 // and the shortcut at the left. To screen readers the palette is a
-// dialog holding a text field and a list whose items are the results.
+// dialog holding a text field and a list whose items are the results;
+// the arrow keys take a screen reader to the highlighted result, and
+// typing brings it back to the field.
 type CommandPalette struct {
 	Base
 	// Commands is what the palette offers. After changing it call
@@ -103,6 +105,7 @@ func NewCommandPalette(cmds []Command) *CommandPalette {
 	p.field.OnKey = p.key
 	p.list = NewList(0, p.rowText)
 	p.list.SetFocusable(false) // the keyboard stays in the field
+	p.field.keyList = p.list
 	p.list.PaintRow = p.paintRow
 	p.list.accessHook = p.accessRow
 	p.list.leftPickOnly = true // a right or middle click must not run a command
@@ -235,6 +238,7 @@ func (p *CommandPalette) refilter() {
 	}
 	p.list.SetCount(len(p.hits))
 	p.list.Select(0)
+	p.list.accPointed = false // back in the field, where the query is typed
 	p.list.SetHidden(len(p.hits) == 0)
 	p.empty.SetHidden(len(p.hits) != 0)
 	p.announceSelection()
@@ -313,15 +317,16 @@ func (p *CommandPalette) move(i int) {
 	if len(p.hits) == 0 {
 		return
 	}
+	p.list.accPointed = true // a screen reader goes to the row
 	p.list.Select(max(0, min(i, len(p.hits)-1)))
 	p.announceSelection()
 }
 
 // announceSelection sets the search field's accessible description to the
 // selected result (title, shortcut, "disabled"), so a screen reader whose
-// focus stays in the field hears which row the arrow keys reached, and
-// tells the accessibility tree it changed. A stopgap until the list can
-// be the active descendant of the field.
+// focus is in the field, where the query is typed, can hear what Enter
+// would run, and tells the accessibility tree it changed. The arrow keys
+// take the screen reader's focus to the row itself.
 func (p *CommandPalette) announceSelection() {
 	d := ""
 	if c, ok := p.cmd(p.list.SelectedIndex()); ok {

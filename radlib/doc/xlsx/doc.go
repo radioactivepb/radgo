@@ -42,9 +42,8 @@
 // (cell comparisons, formulas, colour scales, data bars; list, number,
 // date, time, text-length and custom validations, including lists from
 // other sheets); SheetWriter.AddConditionalFormat and AddValidation write
-// them. (Experimental: new in 0.3.) Icon sets, rules on text, the top or
-// bottom values, the average, duplicates, blanks, errors and dates are
-// read and written too. (Experimental: new in 0.6.)
+// them. Icon sets, rules on text, the top or bottom values, the average,
+// duplicates, blanks, errors and dates are read and written too.
 //
 // # Images and comments
 //
@@ -53,16 +52,14 @@
 // comments (notes, and the plain text Excel saves with threaded
 // comments). SheetWriter.AddImage places PNG and JPEG pictures and
 // AddComment adds notes, written with the VML drawing Excel needs to show
-// them. (Experimental: new in 0.3.)
+// them.
 //
 // Sheet.Threads reads the threaded comments of Excel 365, with their
 // replies and resolved state, and SheetWriter.AddThread writes them.
-// (Experimental: new in 0.6.)
 //
 // A CellImage given to WriteRow is a picture that is the cell's value
 // (Excel 365's "Place in Cell"), which Sheet.CellImages reads. Only Excel
-// 365 shows these; other programs show #VALUE!. (Experimental: new in
-// 0.6.)
+// 365 shows these; other programs show #VALUE!.
 //
 // Not supported: charts, pivot tables, shapes, pictures inside groups,
 // mentions in threaded comments, the Excel 2010 rule extensions (their icon
@@ -71,6 +68,6 @@
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages"), except for what this documentation or a
-// symbol's documentation marks experimental.
+// experimental packages"), except for what a symbol's documentation marks
+// experimental.
 package xlsx

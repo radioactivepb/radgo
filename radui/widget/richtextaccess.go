@@ -43,6 +43,15 @@ func (t *RichText) accSpan(k int) string {
 	return s.Text
 }
 
+// accString is the whole text that screen readers get.
+func (t *RichText) accString() string {
+	var b strings.Builder
+	for k := range t.spans {
+		b.WriteString(t.accSpan(k))
+	}
+	return b.String()
+}
+
 // access returns t.acc, built anew when the text has changed. The slices
 // go into the accessibility tree, so they are not changed later.
 func (t *RichText) access(c *AccessContext) *richTextAccess {
@@ -51,11 +60,7 @@ func (t *RichText) access(c *AccessContext) *richTextAccess {
 		return a
 	}
 	*a = richTextAccess{lay: t.lay, heading: t.HeadingLevel, block: t.block, wid: c.wid, pics: t.accText()}
-	var b strings.Builder
-	for k := range t.spans {
-		b.WriteString(t.accSpan(k))
-	}
-	a.text = b.String()
+	a.text = t.accString()
 	var links []int
 	a.parts, links = t.accParts()
 	a.runs = t.accRuns(c, links)

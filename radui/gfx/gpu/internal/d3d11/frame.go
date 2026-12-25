@@ -25,7 +25,7 @@ type frame struct {
 // flying is a frame that the card may not have drawn yet.
 type flying struct {
 	*ticket
-	sent time.Time
+	waited time.Duration // see count
 }
 
 // With so many frames in line Ready says that the next has to wait. Several
@@ -137,6 +137,16 @@ func (f *frame) recycle() {
 	}
 }
 
+// Import has a stream of a frame hold the first n bytes of mem. Submit copies
+// them, so nothing of mem is used after it.
+func (d *Device) Import(df *device.Frame, stream int, mem []byte, n int) error {
+	[...]*device.Stream{&df.Instances, &df.Paints, &df.Texels}[stream].Set(mem, n)
+	return nil
+}
+
+// Forget is for the memory of Import.
+func (d *Device) Forget([]byte) {}
+
 // Submit sends a frame off.
 func (d *Device) Submit(df *device.Frame) (device.Ticket, error) {
 	d.mu.Lock()
@@ -160,7 +170,10 @@ func (d *Device) Submit(df *device.Frame) (device.Ticket, error) {
 		return nil, d.fail(err)
 	}
 	d.report()
-	d.flying = append(d.flying, flying{t, time.Now()})
+	if len(d.flying) == 0 {
+		d.looked = time.Now()
+	}
+	d.flying = append(d.flying, flying{ticket: t})
 	return t, d.removed()
 }
 
@@ -177,13 +190,40 @@ func (d *Device) collect() error {
 	left := copy(d.flying, d.flying[n:])
 	clear(d.flying[left:])
 	d.flying = d.flying[:left]
-	if left == 0 {
-		return nil
-	}
-	if time.Since(d.flying[0].sent) > d.lim.frame {
+	if d.count(time.Now()); left > 0 && d.flying[0].waited > d.lim.frame {
 		return d.fail(fmt.Errorf("the card didn't draw a frame in %v", d.lim.frame))
 	}
-	return d.removed()
+	if n == 0 && left == 0 {
+		return nil
+	}
+	return d.removed() // the frames of such a card count as done
+}
+
+// longestLook is how much a frame waits at most between two looks. Whoever
+// waits for the card looks each second.
+const longestLook = 2 * time.Second
+
+// count adds the time since the last look to what the frames have waited.
+// Go's clock runs on while Windows sleeps, and the card doesn't, so only so
+// much of it counts.
+func (d *Device) count(now time.Time) {
+	since := min(now.Sub(d.looked), longestLook)
+	d.looked = now
+	for i := range d.flying {
+		d.flying[i].waited += since
+	}
+}
+
+// Idle reports whether the card has drawn all frames. The error says if it
+// failed.
+func (d *Device) Idle() (bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	err := d.collect()
+	if err == nil {
+		err = d.removed()
+	}
+	return len(d.flying) == 0, err
 }
 
 // await collects frames until at most n are in flight, for as long as the

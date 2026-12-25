@@ -69,6 +69,14 @@ type StateEvent struct {
 //
 // A release reported because the focus went ends the press and should not
 // act on it: package widget's buttons don't click then.
+//
+// The text that a press types, a repeated one too, comes as a TextEvent right
+// behind its KeyEvent: from the same Poll, with no other event between the
+// two. A press with anything else behind it, or nothing, types no text. That
+// is so for shortcuts, for keys such as Enter and the arrows, and for a dead
+// key, whose accent comes with the text of the press after it. A press that an
+// input method takes for itself has no TextEvent either, and on most systems
+// no KeyEvent: what it does comes as IMEEvents.
 type KeyEvent struct {
 	// Window is the window the event concerns, as Target returns it.
 	Window *Window
@@ -92,6 +100,11 @@ type KeyEvent struct {
 
 // TextEvent carries text typed by a key press, after layout, modifiers
 // and dead keys are applied. Control characters are not included.
+//
+// It comes right behind the KeyEvent of that press (see there). Text can also
+// come without a press, from the Character Viewer of macOS, an on-screen
+// keyboard, Alt with a number on the keypad on Windows, or another program:
+// the event before it is then something else than a press.
 type TextEvent struct {
 	// Window is the window the event concerns; Text is UTF-8, often one
 	// character, sometimes more (a dead key that did not combine).
@@ -156,9 +169,20 @@ const (
 	ButtonOther
 )
 
-// ScrollEvent reports scrolling. DX and DY are in lines (one wheel notch
-// is 1); positive DY scrolls down, positive DX right. Precise is true for
-// touchpads and other smooth sources, whose deltas can be fractional.
+// ScrollEvent reports scrolling. Positive DY scrolls down, positive DX right.
+//
+// What DX and DY count depends on the device:
+//   - A wheel gives 1 for each notch. How far a notch scrolls is up to the
+//     app; about 3 lines of text are usual. A wheel with finer steps gives
+//     parts of a notch, and macOS makes a notch count more or less with
+//     the speed of the wheel.
+//   - A touchpad gives lines of 10 logical pixels, usually parts of one, so
+//     DY*10 is how far the content moves under the fingers. On Windows, and on
+//     X11, a touchpad counts in notches as a wheel does.
+//
+// Precise tells the two apart where the system does. It is set for touchpads
+// and other smooth sources on Wayland and macOS. X11 and Windows don't name the
+// device: there it is set for a delta that is not a whole number of notches.
 //
 // An app that scrolls on after the fingers left a touchpad (kinetic
 // scrolling) takes their speed from the DX, DY and Time of the latest

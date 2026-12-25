@@ -32,13 +32,13 @@ import (
 type PictureMode uint8
 
 const (
-	PicturesDefault PictureMode = iota // as the package has it: hidden for now
+	PicturesDefault PictureMode = iota // as the package has it: shown
 	PicturesShown
 	PicturesHidden
 )
 
 // defaultPictures is what PicturesDefault stands for.
-const defaultPictures = PicturesHidden
+const defaultPictures = PicturesShown
 
 // shows reports whether pictures are drawn.
 func (m PictureMode) shows() bool {

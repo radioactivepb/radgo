@@ -17,7 +17,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ## Unreleased (0.6.2)
 
 ### RadLib
-- font/sysfont (#533): `Match` and `Index.Match` no longer choose a condensed or expanded face, such as Arial Narrow for Arial, where the family has one of normal width.
+- font/sysfont (#534): `Match` and `Index.Match` no longer choose a condensed or expanded face, such as Arial Narrow for Arial, where the family has one of normal width.
 - cad/render (#529): a bold or italic text style that names the regular face's font file, as times.ttf, is drawn bold or italic where that file is installed.
 
 ## 0.6.1 (2026-12-25)

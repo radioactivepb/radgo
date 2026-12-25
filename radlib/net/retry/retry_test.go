@@ -352,7 +352,7 @@ func TestResponseError(t *testing.T) {
 	if _, ok := retryAfter(&StatusError{StatusCode: 500}); ok {
 		t.Error("hint without Retry-After")
 	}
-	if s := (&StatusError{StatusCode: 429}).Error(); s != "retry: HTTP 429" {
+	if s := (&StatusError{StatusCode: 429}).Error(); s != "retry: HTTP 429 Too Many Requests" {
 		t.Errorf("message %q", s)
 	}
 }

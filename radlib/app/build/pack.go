@@ -381,7 +381,7 @@ func (b *Builder) appImageRuntime(ctx context.Context, r *Run, o *AppImageOption
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("downloading %s: %s", shown, resp.Status)
+		return "", fmt.Errorf("downloading %s: %d %s", shown, resp.StatusCode, http.StatusText(resp.StatusCode))
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxRuntimeSize+1))
 	if err != nil {

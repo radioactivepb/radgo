@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"git.radon.win/radon/radgo/radlib/crypto/minisign"
 )
@@ -444,7 +445,15 @@ func (c *forge) send(req *http.Request, what string, out any) error {
 		if len(msg) > 200 {
 			msg = msg[:200]
 		}
-		return fmt.Errorf("publish: %s %s: %s: %s", req.Method, what, resp.Status, msg)
+		// The server's message says what it refused; its control
+		// characters would reach the terminal.
+		msg = strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return -1
+			}
+			return r
+		}, msg)
+		return fmt.Errorf("publish: %s %s: %d %s: %s", req.Method, what, resp.StatusCode, http.StatusText(resp.StatusCode), msg)
 	}
 	if p, ok := out.(*[]byte); ok {
 		*p = data

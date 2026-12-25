@@ -1,6 +1,7 @@
 package outlinetext
 
 import (
+	"fmt"
 	"math"
 	"math/rand"
 	"sort"
@@ -293,34 +294,39 @@ func TestCutLetters(t *testing.T) {
 	if testing.Short() || testutil.RaceEnabled {
 		capHs = capHs[1:2]
 	}
-	bad := map[string]int{}
-	reads := 0
+	// The labels share nothing but the recognizer, which is safe for
+	// concurrent use: each face, cut and angle on a processor of its own.
 	for _, f := range rz.faces[:2] {
 		for _, vert := range []bool{false, true} {
 			for _, a := range []float64{0, math.Pi / 2} {
-				for _, capH := range capHs {
-					c := cutter{grid: 0.06, vertical: vert, rnd: rand.New(rand.NewSource(1))}
-					for _, r := range chars {
-						s := "N" + string(r) + "E"
-						if capH < 3 && strings.ContainsRune("%@&", r) {
-							continue // too fine for the grid: may be left as drawn
-						}
-						if strings.ContainsRune("&", r) {
-							s = "R & D"
-						}
-						got, _ := readAll(t, rz, c.plot(f, s, capH/f.capH, a, drawing.Point{X: 100.3, Y: 50.7}))
-						reads++
-						if r == 'I' || r == 'l' {
-							got = strings.NewReplacer("I", s[1:2], "l", s[1:2]).Replace(got) // the same bar
-						}
-						if got != s {
-							bad[string(r)]++
-							t.Errorf("%s cap %v pt at %.0f°, upright bands %v: %q read as %q", f.name, capH, a*180/math.Pi, vert, s, got)
+				t.Run(fmt.Sprintf("%s at %.0f°, upright bands %v", f.name, a*180/math.Pi, vert), func(t *testing.T) {
+					t.Parallel()
+					bad := map[string]int{}
+					reads := 0
+					for _, capH := range capHs {
+						c := cutter{grid: 0.06, vertical: vert, rnd: rand.New(rand.NewSource(1))}
+						for _, r := range chars {
+							s := "N" + string(r) + "E"
+							if capH < 3 && strings.ContainsRune("%@&", r) {
+								continue // too fine for the grid: may be left as drawn
+							}
+							if strings.ContainsRune("&", r) {
+								s = "R & D"
+							}
+							got, _ := readAll(t, rz, c.plot(f, s, capH/f.capH, a, drawing.Point{X: 100.3, Y: 50.7}))
+							reads++
+							if r == 'I' || r == 'l' {
+								got = strings.NewReplacer("I", s[1:2], "l", s[1:2]).Replace(got) // the same bar
+							}
+							if got != s {
+								bad[string(r)]++
+								t.Errorf("%s cap %v pt at %.0f°, upright bands %v: %q read as %q", f.name, capH, a*180/math.Pi, vert, s, got)
+							}
 						}
 					}
-				}
+					t.Logf("%d labels, wrong by character: %v", reads, bad)
+				})
 			}
 		}
 	}
-	t.Logf("%d labels, wrong by character: %v", reads, bad)
 }

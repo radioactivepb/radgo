@@ -71,51 +71,54 @@ func TestCross7ZipArchives(t *testing.T) {
 		"header-copy":    {"-mhc=off", "-m0=LZMA2"},
 	}
 	dir := t.TempDir()
+	// The archives are independent: each is made and read at once with
+	// the others.
 	for name, args := range configs {
-		arc := filepath.Join(dir, name+".7z")
-		cmd := exec.Command(exe, append(append([]string{"a", "-t7z", "-bd", "-r"}, args...), arc, ".")...)
-		cmd.Dir = src
-		if out, err := cmd.CombinedOutput(); err != nil {
-			if strings.Contains(string(out), "E_INVALIDARG") || strings.Contains(string(out), "Unsupported") {
-				t.Logf("%s: this 7-Zip does not offer it", name)
-				continue
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			arc := filepath.Join(dir, name+".7z")
+			cmd := exec.Command(exe, append(append([]string{"a", "-t7z", "-bd", "-r"}, args...), arc, ".")...)
+			cmd.Dir = src
+			if out, err := cmd.CombinedOutput(); err != nil {
+				if strings.Contains(string(out), "E_INVALIDARG") || strings.Contains(string(out), "Unsupported") {
+					t.Skip("this 7-Zip does not offer it")
+				}
+				t.Fatalf("7z: %v\n%s", err, out)
 			}
-			t.Fatalf("%s: 7z: %v\n%s", name, err, out)
-		}
-		pw := ""
-		if strings.HasPrefix(name, "aes") {
-			pw = "Secret1"
-		}
-		r, err := OpenReader(arc, pw)
-		if err != nil {
-			t.Errorf("%s: %v", name, err)
-			continue
-		}
-		seen := 0
-		for _, e := range r.File {
-			if e.IsDir {
-				continue
+			pw := ""
+			if strings.HasPrefix(name, "aes") {
+				pw = "Secret1"
 			}
-			want, ok := files[e.Name]
-			if !ok {
-				t.Errorf("%s: unexpected %s", name, e.Name)
-				continue
-			}
-			rc, err := e.Open()
+			r, err := OpenReader(arc, pw)
 			if err != nil {
-				t.Errorf("%s %s: %v", name, e.Name, err)
-				continue
+				t.Fatal(err)
 			}
-			got, err := io.ReadAll(rc)
-			rc.Close()
-			if err != nil || !bytes.Equal(got, want) {
-				t.Errorf("%s %s: %d bytes, %v; want %d bytes", name, e.Name, len(got), err, len(want))
+			defer r.Close()
+			seen := 0
+			for _, e := range r.File {
+				if e.IsDir {
+					continue
+				}
+				want, ok := files[e.Name]
+				if !ok {
+					t.Errorf("unexpected %s", e.Name)
+					continue
+				}
+				rc, err := e.Open()
+				if err != nil {
+					t.Errorf("%s: %v", e.Name, err)
+					continue
+				}
+				got, err := io.ReadAll(rc)
+				rc.Close()
+				if err != nil || !bytes.Equal(got, want) {
+					t.Errorf("%s: %d bytes, %v; want %d bytes", e.Name, len(got), err, len(want))
+				}
+				seen++
 			}
-			seen++
-		}
-		if seen != len(files) {
-			t.Errorf("%s: read %d files, want %d", name, seen, len(files))
-		}
-		r.Close()
+			if seen != len(files) {
+				t.Errorf("read %d files, want %d", seen, len(files))
+			}
+		})
 	}
 }

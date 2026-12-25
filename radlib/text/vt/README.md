@@ -132,6 +132,7 @@ func main() {
 - [type Matcher](<#Matcher>)
   - [func NewMatcher(q Query) (\*Matcher, error)](<#NewMatcher>)
 - [type Modes](<#Modes>)
+  - [func (m Modes) Keys() keys.Modes](<#Modes.Keys>)
 - [type MouseEncoding](<#MouseEncoding>)
 - [type MouseMode](<#MouseMode>)
 - [type Notification](<#Notification>)
@@ -634,6 +635,17 @@ type Modes struct {
     Newline bool
 }
 ```
+
+<a name="Modes.Keys"></a>
+### func (Modes) Keys
+
+```go
+func (m Modes) Keys() keys.Modes
+```
+
+Keys returns the modes that change what keys send, for keys.Encode.
+
+Experimental: new in 0.7.
 
 <a name="MouseEncoding"></a>
 ## type MouseEncoding

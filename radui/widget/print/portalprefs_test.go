@@ -129,6 +129,14 @@ func TestPortalSetupKDE(t *testing.T) {
 	if s := setupFromPortal(map[string]any{"duplex": "horizontal"}, nil, true); s.Duplex != ShortEdge {
 		t.Errorf("duplex %q", s.Duplex)
 	}
+	// KDE's backend reads page ranges counted from 1, GTK's from 0; both
+	// write them from 0.
+	pages := &Setup{Pages: []PageRange{{2, 3}, {5, 5}}}
+	for kde, want := range map[bool]string{true: "2-3,5", false: "1-2,4"} {
+		if st, _ := pages.portal(kde); st["page-ranges"] != want {
+			t.Errorf("kde %v: page-ranges %v, want %v", kde, st["page-ranges"], want)
+		}
+	}
 	for desktop, want := range map[string]bool{"KDE": true, "ubuntu:GNOME": false, "X-Foo:KDE": true, "": false} {
 		if got := kdeAsked(desktop, nil); got != want {
 			t.Errorf("%q: %v", desktop, got)

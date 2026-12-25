@@ -26,6 +26,7 @@ NOTICE had left out the notices of X.Org's keysym headers, whose names and value
 - widget/terminal (#506): the first resize with an old bash running inside another shell no longer loses output above its prompt.
 
 ### RadLib
+- image/vectorize: joining lines, closing corners and finding rings on a dense sheet take a tenth of the time, so `Trace` takes about a third. The result is the same.
 - text/vt (#499): `Resize` no longer lets a shell that was started from one with shell integration erase output above its prompt, when the front end has called `ShellChanged`.
 - sys/tray (#505, Linux): `SetMenu` no longer replaces the items of an open menu, which could crash the KDE Plasma panel when a submenu was open. A menu with the same number and kind of items changes in place; any other shows once the menu has closed.
 

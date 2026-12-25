@@ -177,6 +177,9 @@ type Layer struct {
 	// follow, if set, gives the Anchor again each frame, so the layer
 	// moves with the widget it hangs from (a scrolled text field).
 	follow func() gfx.Rect
+	// anchored marks a follow set by Root.reanchor, and moved that what
+	// the layer hangs from was moved with it open: it follows for good.
+	anchored, moved bool
 
 	// Shown in a popup window:
 	native   bool             // asked for one

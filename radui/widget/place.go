@@ -315,18 +315,23 @@ func (sv *ScrollView) arranged() {
 
 // reanchor has l, a popup hanging from w, take its anchor from at again
 // when new fonts, metrics or a new UI scale have moved what it hangs
-// from. Between such changes it stays where it was opened.
+// from. Between such changes it stays where it was opened, unless w is
+// moved with it open (followMoved).
 func (r *Root) reanchor(l *Layer, w Widget, at func() gfx.Rect) {
 	seen := r.accEpoch // the count of such changes
 	again := 0
+	l.anchored = true
 	l.follow = func() gfx.Rect {
 		if r.accEpoch != seen {
 			// A submenu finds its row only after its menu has moved, a
 			// layout later.
 			seen, again = r.accEpoch, 3
 		}
-		if again == 0 || w.WidgetBase().root != r {
+		if again == 0 && !l.moved || w.WidgetBase().root != r {
 			return l.Anchor
+		}
+		if again == 0 {
+			return at()
 		}
 		again--
 		if m, ok := l.Widget.(*menu); ok && m.hover >= 0 {

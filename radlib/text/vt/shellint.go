@@ -446,6 +446,8 @@ func (s *Screen) promptDrawn() {
 }
 
 // ShellKind is a shell whose way of drawing its prompt the screen knows.
+//
+// Experimental: it follows how shells draw again after a new size.
 type ShellKind uint8
 
 const (
@@ -465,6 +467,8 @@ const (
 // Call it when a shell comes to the foreground; while a command of its own
 // runs, the kind stays that of the shell. Saying the same kind again changes
 // nothing. When another shell takes over, ShellChanged is to be called too.
+//
+// Experimental: it follows how shells draw again after a new size.
 func (s *Screen) SetShell(k ShellKind) { s.shell = k }
 
 // PtySized tells the screen that the pty has been given cols columns, the

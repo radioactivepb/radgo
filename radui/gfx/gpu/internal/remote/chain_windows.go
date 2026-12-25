@@ -3,10 +3,8 @@ package remote
 import (
 	"errors"
 	"image"
-	"runtime"
 	"time"
 
-	"git.radon.win/radon/radgo/radlib/sys/win32"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 )
 
@@ -28,7 +26,6 @@ const inStep = 100 * time.Millisecond
 type chain struct {
 	d       *Device
 	id      uint32
-	hwnd    win32.HWND
 	size    image.Point
 	texture *texture
 	wake    func()
@@ -50,7 +47,7 @@ func (d *Device) NewChain(hwnd uintptr, size image.Point, wake func()) (device.W
 		return nil, device.ErrBusy
 	}
 	d.numbers++
-	c := &chain{d: d, id: d.numbers, hwnd: win32.HWND(hwnd), size: size, wake: wake, texture: d.newTexture(device.BGRA8, size, false), resized: true, gone: make(chan struct{})}
+	c := &chain{d: d, id: d.numbers, size: size, wake: wake, texture: d.newTexture(device.BGRA8, size, false), resized: true, gone: make(chan struct{})}
 	var b Body
 	b.U32(c.id)
 	b.U64(uint64(hwnd))
@@ -187,15 +184,9 @@ func (c *chain) Close() {
 	c.d.stuck = true
 	c.d.mu.Unlock()
 	go func() {
-		free := make(chan struct{})
-		go func() {
-			touch(c.hwnd)
-			close(free)
-		}()
 		select {
 		case <-closed:
 		case <-c.d.proc.ended:
-		case <-free:
 		}
 		close(c.gone)
 	}()
@@ -212,21 +203,6 @@ func (c *chain) over(closed <-chan struct{}, patience time.Duration) bool {
 		return false
 	}
 	return true
-}
-
-// touch draws on the window, but changes nothing. It returns when GDI can do
-// that: a driver that hangs may keep it waiting for as long as the system
-// can't end the helper, but doesn't always.
-func touch(hwnd win32.HWND) {
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	dc := win32.GetDC(hwnd)
-	if dc == 0 {
-		return // the window is gone
-	}
-	win32.BitBlt(dc, 0, 0, 1, 1, dc, 0, 0, win32.SRCCOPY)
-	win32.GdiFlush()
-	win32.ReleaseDC(hwnd, dc)
 }
 
 // Late reports whether the helper has owed something for a while.

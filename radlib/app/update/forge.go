@@ -30,8 +30,9 @@ import (
 // checks on a schedule. Check may be called from several goroutines while
 // the fields are not changed.
 //
-// Experimental: new in 1.0, not yet run against both a Forgejo server and
-// GitHub.
+// Experimental: new in 1.0. The lookup was run against GitHub, Codeberg
+// and a Forgejo server, before the rule for suffixed tags changed; no
+// released program uses it yet.
 type Forge struct {
 	// Server is the server's base URL, such as "https://codeberg.org" or
 	// "https://github.com" (as app/build.Release.Server). It must be

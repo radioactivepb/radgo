@@ -154,16 +154,16 @@ func TestPicturesShown(t *testing.T) {
 	}
 }
 
-// TestPicturesHidden checks that without the option the place of a picture is
-// blank.
+// TestPicturesHidden checks that pictures are drawn unless the option says
+// otherwise: then their place is blank.
 func TestPicturesHidden(t *testing.T) {
-	for _, m := range []PictureMode{defaultPictures, PicturesHidden} {
+	for _, m := range []PictureMode{PicturesDefault, PicturesHidden} {
 		g := newGridW(&Options{Pictures: m})
 		h := harness(t, g, 420, 260, widget.Dark)
 		send(t, h.Frame, g.c, "\x1b[2;3H"+kitty(gradient(40, 40, 90, 255), "a=T,i=1"))
 		h.Frame()
 		s := h.Image()
-		if got, bg := g.at(s, 3, 1, 0, 5), g.at(s, 20, 8, 0, 0); m.shows() != (got != bg) {
+		if got, bg := g.at(s, 3, 1, 0, 5), g.at(s, 20, 8, 0, 0); (m != PicturesHidden) != (got != bg) {
 			t.Errorf("mode %d: shows %v, the background is %v", m, got, bg)
 		}
 	}
@@ -308,6 +308,35 @@ func TestPictureAnimation(t *testing.T) {
 	h.Frame()
 	if c.pics.stop != nil {
 		t.Error("a timer runs without an animation")
+	}
+}
+
+// TestPictureAnimationPace checks that an animation that is slow to paint
+// leaves time for the rest of the window.
+func TestPictureAnimationPace(t *testing.T) {
+	g, h := pictureRig(t, widget.Dark)
+	c := g.c
+	send(t, h.Frame, c, kitty(filled(40, 40, color.NRGBA{255, 0, 0, 255}), "a=T,C=1,i=1")+
+		kitty(filled(40, 40, color.NRGBA{0, 255, 0, 255}), "a=f,i=1,z=20")+
+		"\x1b_Gq=2,a=a,i=1,r=1,z=20\x1b\\\x1b_Gq=2,a=a,i=1,s=3,v=1\x1b\\")
+	h.Frame()
+	if c.pics.paint <= 0 {
+		t.Fatal("the time a paint takes is not measured")
+	}
+	if c.pics.stop == nil {
+		t.Fatal("no timer")
+	}
+	c.pics.stop()
+	c.pics.stop, c.pics.paint = nil, time.Second
+	c.syncFrames()
+	gen := c.pics.gen
+	h.Advance(1900 * time.Millisecond)
+	if c.pics.gen != gen {
+		t.Error("the next frame comes before twice the time of a paint")
+	}
+	h.Advance(200 * time.Millisecond)
+	if c.pics.gen == gen {
+		t.Error("the next frame does not come")
 	}
 }
 

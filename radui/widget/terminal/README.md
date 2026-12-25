@@ -17,7 +17,7 @@ Box drawing characters, block elements, Braille patterns (U\+2500 to U\+259F, U\
 
 With Options.TextSizing programs can draw text up to seven times as large or smaller than normal, such as headings and superscripts, with kitty's text sizing protocol (OSC 66). Such text is selected, copied and found like any other, a block of it always whole, and the cursor covers the block it is on. Text too wide for its block is made smaller.
 
-With Options.Pictures set to PicturesShown the widgets draw the pictures that programs show with kitty's graphics protocol, sixel or iTerm2's inline images, with kitty's layers (z), animations and Unicode placeholders, and they scroll with the text. Otherwise their cells are blank. After a change of the font or the scale they still cover the same cells. A large one is decoded and brought to its size on other goroutines, and what the program prints after it shows once it is decoded; the window goes on meanwhile. An animation stands still while it is scrolled off the screen.
+The widgets draw the pictures that programs show with kitty's graphics protocol, sixel or iTerm2's inline images, with kitty's layers (z), animations and Unicode placeholders, and they scroll with the text. With Options.Pictures set to PicturesHidden their cells are blank. After a change of the font or the scale they still cover the same cells. A large one is decoded and brought to its size on other goroutines, and what the program prints after it shows once it is decoded; the window goes on meanwhile. An animation stands still while it is scrolled off the screen.
 
 ### Shell integration
 
@@ -29,7 +29,7 @@ After a change the widgets repaint only the rows that look different, and rows t
 
 ### Security
 
-Everything a program prints is untrusted, and over ssh it comes from another machine. Package vt bounds what parsing can cost. On top of that the widgets never open a link themselves (OnLink decides), keep vt's FileMedia off, and feed output to the screen in chunks of a bounded size each frame, so a flood cannot freeze the window. Nor can many pictures upon each other: those that are hidden, and any below 16 screenfuls, are not drawn. The copies made of pictures take up to 128 MiB, besides what vt keeps (64 MiB) and what bringing one to its size takes meanwhile, at most two at a time; pictures for which there is no room are not drawn. A View lets a program set the clipboard only through View.OnClipboard and never lets it read the clipboard, passes the title on cut to 256 bytes, removes ESC [201\~ from pastes so a paste cannot end bracketed paste early, and bounds the input waiting to be written.
+Everything a program prints is untrusted, and over ssh it comes from another machine. Package vt bounds what parsing can cost. On top of that the widgets never open a link themselves (OnLink decides), keep vt's FileMedia off, and feed output to the screen in chunks of a bounded size each frame, so a flood cannot freeze the window. Nor can many pictures upon each other: those that are hidden, and any below 4 screenfuls, are not drawn. The copies made of pictures take up to 128 MiB, besides what vt keeps (64 MiB) and what bringing one to its size takes meanwhile, at most two at a time; pictures for which there is no room are not drawn. A View lets a program set the clipboard only through View.OnClipboard and never lets it read the clipboard, passes the title on cut to 256 bytes, removes ESC [201\~ from pastes so a paste cannot end bracketed paste early, and bounds the input waiting to be written.
 
 ### Platforms
 
@@ -179,8 +179,8 @@ type Options struct {
     // Experimental: new in 0.6.
     TextSizing bool
     // Pictures says whether to draw the pictures that programs show with
-    // kitty's graphics protocol, sixel or iTerm2's inline images. Where
-    // they are not drawn their place is blank.
+    // kitty's graphics protocol, sixel or iTerm2's inline images. They are
+    // drawn unless it is PicturesHidden, which leaves their place blank.
     //
     // Experimental: new in 0.7.
     Pictures PictureMode
@@ -478,7 +478,7 @@ type PictureMode uint8
 
 ```go
 const (
-    PicturesDefault PictureMode = iota // as the package has it: hidden for now
+    PicturesDefault PictureMode = iota // as the package has it: shown
     PicturesShown
     PicturesHidden
 )

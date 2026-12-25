@@ -30,15 +30,17 @@
 // it shows. Callbacks run on a goroutine of the tray's own on Linux and
 // the BSDs, and on the tray's own thread on Windows, where the setters
 // may be called from any goroutine and return before the change shows.
-// On macOS, AppKit requires New and the setters to run on the
-// main thread, and clicks are queued until the program calls Poll, which
-// runs their callbacks; Poll does nothing elsewhere, so a portable
-// program can always call it.
+// On macOS, AppKit requires New, Close and the setters to run on the
+// main thread (SetMenu may also be called from another goroutine), and
+// clicks are queued until the program calls Poll, which runs their
+// callbacks; Poll does nothing elsewhere, so a portable program can
+// always call it. OnMenu does not wait for Poll: see "An open menu".
 //
-// A choice made in a menu that SetMenu has just replaced, as when a
-// program refreshes its menu while it is open, runs the callbacks of the
-// item the user saw. A check or radio mark flipped that way is not copied
-// to the new menu, which shows what SetMenu was given.
+// A choice runs the callbacks of the item the user saw, also when
+// SetMenu has just replaced the menu, as when a program refreshes its
+// menu while it is open. A check or radio mark flipped in a replaced
+// menu is not copied to the new menu, which shows what SetMenu was
+// given.
 //
 // Nothing calls Poll for you: radui does not, and until something does,
 // menu clicks and OnActivate never run on macOS. Call it from the main
@@ -50,6 +52,59 @@
 //	poll = func() { t.Poll(); root.After(200*time.Millisecond, poll) }
 //	poll()
 //
+// # An open menu
+//
+// Options.OnMenu runs with true when the menu opens and with false once
+// it has closed. The two take turns, starting with true. OnMenu must
+// return quickly: on Windows and Linux the menu waits for it.
+//
+// SetMenu may be called while the menu is open. Some changes need the
+// new menu to have the same shape as the open one: at every level the
+// same number of items, each at its position the same kind (separator,
+// submenu or plain item). Labels, Disabled, Checked, Check and Image may
+// differ.
+//
+// On Windows, OnMenu runs on the tray's thread. The menu opens once
+// OnMenu(true) has returned, so a SetMenu made inside it is in the menu
+// as it opens. A SetMenu while the menu is open changes it in place if
+// the shape is the same, counting the items the menu shows (not Hidden
+// ones or spare separators). The menu keeps its width, so a longer label
+// may not fit. A menu of another shape shows the next time: until then
+// the open menu stays, and a click runs what the user sees.
+// OnMenu(false) runs before the callbacks of the choice. CloseMenu closes
+// the menu.
+//
+// On Linux and the BSDs, OnMenu runs on a goroutine of the tray's own.
+// On KDE Plasma a SetMenu made inside OnMenu(true) is in the menu as it
+// opens. A later SetMenu changes the open menu in place if the shape is
+// the same; here Hidden items count too, and Hidden and Check must not
+// differ. A menu of another shape waits until the open one has closed,
+// since Plasma's panel can crash when the items under an open submenu are
+// replaced. The panel is another program: a click made just as SetMenu
+// changes the item under it can run the new item. The panel also decides
+// whether OnMenu(false) comes before or after the callbacks of the
+// choice. CloseMenu does nothing: a program cannot ask a panel to close
+// a menu. GNOME also asks for the menu once as it loads it, with nothing
+// opened, so OnMenu(true) runs then and OnMenu(false) a second later.
+// Such an OnMenu(false) runs on another goroutine and can run beside
+// other callbacks. All that can happen before New has returned.
+//
+// On macOS, OnMenu runs on a goroutine of the tray's own, not from Poll,
+// after the menu began to show. Of the Tray's methods it may call only
+// SetMenu and CloseMenu, as the others need the main thread. While the
+// menu is open, AppKit runs a loop of its own on the main thread: Poll
+// does not run, and code on the main goroutine stands still. A SetMenu
+// from OnMenu or another goroutine changes the open menu if the shape is
+// the same; here Hidden items count too, except hidden separators. A
+// menu of another shape, such as one with one more item, waits for Poll
+// and shows the next time, also when OnMenu(true) sets it. The menu
+// keeps its width here too. A program that reads the closed menu through
+// accessibility makes OnMenu run with true and at once with false.
+// OnMenu(false) and the callbacks of the choice, which Poll runs, come in
+// no set order. CloseMenu closes the menu. In a radui app
+// (radui/widget/tray) the UI goroutine is the main thread, so its changes
+// show the next time the menu opens.
+//
 // # Status
 //
 // Experimental: the StatusNotifierItem and dbusmenu backend has been tested
@@ -60,6 +115,10 @@
 // arm64. The icon, its tooltip and its menu were tried by hand on Windows
 // 11 (0.3), where the menu opened at the bottom right of the screen instead
 // of at the pointer; that is fixed since (#113), not tried by hand again.
+//
+// OnMenu, CloseMenu and changing an open menu are new in 0.6. They were
+// tried on Windows 11, macOS 27 and KDE Plasma 6.8. GNOME was not tried:
+// what it sends was read in the source of its AppIndicator extension 57.
 //
 // # Windows limits
 //
@@ -151,6 +210,14 @@ type Options struct {
 	OnActivate          func()
 	OnSecondaryActivate func()
 	OnScroll            func(delta int, horizontal bool)
+
+	// OnMenu runs with true when the menu opens and with false once it
+	// has closed. The two take turns, starting with true. It must return
+	// quickly. The package doc says on which thread it runs and what each
+	// system does ("An open menu").
+	//
+	// Experimental: new in 0.6.
+	OnMenu func(open bool)
 }
 
 // ErrUnavailable is returned when the desktop has no tray: on Linux,

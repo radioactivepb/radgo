@@ -21,6 +21,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/archive/squashfs"
 	"git.radon.win/radon/radgo/radlib/encoding/desktopentry"
+	"git.radon.win/radon/radgo/radlib/internal/flatpakrt"
 	"git.radon.win/radon/radgo/radlib/sys/assoc"
 )
 
@@ -462,7 +463,9 @@ type FlatpakOptions struct {
 	// Executable is the Linux build; empty means App.Executable.
 	Executable string
 	// Runtime and RuntimeVersion name the Flatpak runtime; empty means
-	// "org.freedesktop.Platform" "24.08" (with the matching Sdk).
+	// "org.freedesktop.Platform" "26.08" (with the matching Sdk). A later
+	// version of this package may name a newer one; set RuntimeVersion to
+	// stay on one, and always with another Runtime.
 	Runtime, RuntimeVersion string
 	// Permissions are the finish-args; nil means FlatpakPermissions.
 	// Add "--share=network" for network access, "--socket=pulseaudio"
@@ -503,10 +506,10 @@ func (a *App) Flatpak(dir string, opt *FlatpakOptions) (string, error) {
 		o.Executable = a.Executable
 	}
 	if o.Runtime == "" {
-		o.Runtime = "org.freedesktop.Platform"
+		o.Runtime = flatpakrt.Platform
 	}
 	if o.RuntimeVersion == "" {
-		o.RuntimeVersion = "24.08"
+		o.RuntimeVersion = flatpakrt.Version
 	}
 	if o.Permissions == nil {
 		o.Permissions = FlatpakPermissions

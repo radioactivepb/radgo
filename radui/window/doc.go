@@ -116,8 +116,10 @@
 // taking the focus: a highlighted task bar entry, a flashing task bar
 // button, a bouncing dock icon. X11 (_NET_WM_STATE_DEMANDS_ATTENTION) and
 // Wayland (an xdg-activation-v1 token with no input serial) are checked
-// against a fake server and compositor only; the Windows (FlashWindowEx)
-// and macOS (requestUserAttention:) code is built and vetted but untested.
+// against a fake server and compositor only. The Windows code
+// (FlashWindowEx) ran on a Windows 11 PC by test, and nobody has looked at
+// it; the macOS code (requestUserAttention:) is built and vetted but
+// untested.
 //
 // A SuspendEvent, and Window.Suspended, say when nothing of a window can
 // be seen (minimized, covered, on another workspace, screen locked), so
@@ -221,9 +223,9 @@
 // brush outline sized to the brush, for SetCursor or package widget's
 // Cursorer; ReleaseCursor frees it. Both are experimental, as no try on a
 // real desktop is known (the names are marked): they are checked on Wayland against a fake
-// compositor and headless sway and on X11 against Xvfb only, and on
-// Windows and macOS not at all, apart from a test of how Windows' raw
-// mouse input is read.
+// compositor and headless sway and on X11 against Xvfb only. On Windows
+// the lock was checked by script on a Windows 11 PC and custom cursors
+// were not; on macOS neither was.
 //
 // # Custom title bars
 //

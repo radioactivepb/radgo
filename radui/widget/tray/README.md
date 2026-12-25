@@ -62,7 +62,7 @@ Call New, the Tray's methods and Close on the UI goroutine: on macOS AppKit need
 
 Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Names marked Experimental are outside it.
 
-Tested on Linux against a fake StatusNotifierWatcher and menu host on a private D\-Bus bus and with a stand\-in tray, and on macOS with the stand\-in. It is a thin layer over radlib's sys/tray, which was tried on real desktops; this package itself was not tried against a real tray on macOS or Windows. Badge is tested on Linux against a listener on a private bus; its Windows and macOS paths have not run on either.
+Tested on Linux against a fake StatusNotifierWatcher and menu host on a private D\-Bus bus and with a stand\-in tray, and on macOS with the stand\-in. It is a thin layer over radlib's sys/tray, which was tried on real desktops; this package itself has run on a Windows 11 PC by test only, and was not tried against a real tray on macOS. Badge is tested on Linux against a listener on a private bus; on Windows it ran by test, unwatched; on macOS it has not run.
 
 ## Index
 

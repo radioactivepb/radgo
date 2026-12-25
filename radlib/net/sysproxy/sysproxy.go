@@ -68,7 +68,7 @@
 // GNOME side was compared on a headless private bus with GLib 2.80's
 // resolver: the portal path through xdg-desktop-portal 1.18, manual
 // settings and PAC scripts, and the dconf reader's choice of proxy and
-// ignore-hosts. Nothing has been tried on a real desktop session.
+// ignore-hosts. Nothing has been tried on a real Linux desktop session.
 package sysproxy
 
 import (

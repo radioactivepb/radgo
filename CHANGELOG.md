@@ -113,7 +113,9 @@ Branch `v0.6`.
 - gfx/gpu (#263): the graphics card draws windows on macOS too, through Metal, on Macs with Apple silicon, when the app sets `Options.Renderer`. Intel Macs keep the CPU renderer.
 - window (#450): on macOS 14 and later frames are drawn at the screen's refresh rate; animations ran at about 50 frames a second on a 60 Hz screen.
 
-## Unreleased (0.5.2)
+## 0.5.2 (2026-12-24)
+
+Release notes: [release/v0.5.2-notes.md](release/v0.5.2-notes.md).
 
 ### RadLib
 - font/fontconfig (#396): as fontconfig does, a rule's tests and edits run in document order, the `<test>`s of an `<alias>` count, an alias matches its family ignoring blanks, and a font rule's `target="pattern"` tests read the pattern instead of the face.

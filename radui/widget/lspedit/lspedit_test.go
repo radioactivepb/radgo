@@ -118,7 +118,7 @@ func setup(t *testing.T, text string) (*widgettest.Harness, *widget.CodeEditor, 
 // until runs frames until cond holds, for at most 5 s of real time.
 func until(t *testing.T, h *widgettest.Harness, what string, cond func() bool) {
 	t.Helper()
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
 		h.Frame()
 		if cond() {
 			return

@@ -181,6 +181,7 @@ type List struct {
 	rename         listEdit                         // inline rename and type-ahead (listedit.go)
 
 	selected  map[int]bool
+	picked    bool // the user has picked a row since the count last changed
 	cursor    int
 	anchor    int
 	hoverRow  int
@@ -233,6 +234,7 @@ func (l *List) Count() int { return l.count }
 // anything, since the rows it was moving may be gone.
 func (l *List) SetCount(n int) {
 	if n = max(0, n); n != l.count {
+		l.picked = false
 		// The pressed row named a row of the old model (#200).
 		l.finishDrag(false)
 		l.pressRow = -1
@@ -762,7 +764,7 @@ func (l *List) pick(i int, mods window.Mods, toggle bool) {
 		l.selected[i] = true
 		l.anchor = i
 	}
-	l.cursor = i
+	l.cursor, l.picked = i, true
 	l.ScrollToRow(i)
 	l.notify()
 }
@@ -913,7 +915,7 @@ func (l *List) Event(e Event) bool {
 		default:
 			return false
 		}
-		if !l.Multi && e.Key == window.KeyDown && len(l.selected) == 0 && l.cursor == l.selectableFrom(0, 1) {
+		if !l.Multi && !l.picked && e.Key == window.KeyDown && len(l.selected) == 0 && l.cursor == l.selectableFrom(0, 1) {
 			next = l.cursor // nothing selected yet: start at the first row, do not pass over it
 		}
 		next = max(0, min(next, l.count-1))

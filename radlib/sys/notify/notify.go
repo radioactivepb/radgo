@@ -56,6 +56,21 @@
 // WinRT toast with a picture and a button was tried by hand on Windows 11
 // (0.3); the balloon backend has not been tried by hand.
 //
+// # macOS
+//
+// From an .app bundle, Send waits for macOS's answer. It returns an error
+// matching ErrUnavailable when macOS does not let the program notify, and
+// that error also matches fs.ErrPermission when macOS has said no: the
+// user turned the program's notifications off, or macOS refused it
+// without asking, as it can do for an ad hoc signed program. New succeeds
+// all the same, so that a later Send works once notifications are turned
+// on in System Settings. New asks for permission and does not wait for
+// the reply. While the user has not answered, Send returns an error
+// matching ErrUnavailable and shows nothing; send again later. In the
+// first 2 seconds after New, Send may wait that long for macOS's reply.
+// A bundled program that macOS refuses does not fall back to
+// AppleScript.
+//
 // # Windows
 //
 // With Options.Backend empty, New picks the WinRT backend when
@@ -464,7 +479,9 @@ func (n *Notifier) emit(e Event) {
 // holds 64 events; past that the oldest are dropped.
 func (n *Notifier) Events() <-chan Event { return n.events }
 
-// Send shows a notification and returns its ID.
+// Send shows a notification and returns its ID. It returns an error when
+// the system does not take it; for what macOS refuses, see "macOS" in the
+// package doc.
 func (n *Notifier) Send(ctx context.Context, msg Notification) (string, error) {
 	n.mu.Lock()
 	closed := n.closed

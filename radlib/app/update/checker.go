@@ -111,7 +111,8 @@ type Checker struct {
 	// theirs).
 	OnError func(error)
 
-	u    *Updater
+	u    *Updater // nil from NewForgeChecker
+	f    *Forge   // set when u is nil
 	save func(State) error
 	now  func() time.Time // for tests
 
@@ -131,7 +132,21 @@ func NewChecker(u *Updater, st State, save func(State) error) *Checker {
 	return &Checker{u: u, st: st, save: save, now: time.Now}
 }
 
-// Updater returns the Updater the Checker was made with.
+// NewForgeChecker returns a Checker that finds releases with f, to only
+// say that a newer version is out. It takes st and save as NewChecker
+// does, and Check, Run, ShouldOffer, Skip and Later work as there, with
+// the same schedule. Nothing can be installed: Install and Apply return
+// ErrNoAsset, Start and Healthy do nothing, Rollback returns
+// ErrNoPrevious, a Trial in st is ignored, and Updater returns nil.
+// What f finds is not signed (see Forge).
+//
+// Experimental: new in 1.0, with Forge.
+func NewForgeChecker(f *Forge, st State, save func(State) error) *Checker {
+	return &Checker{f: f, st: st, save: save, now: time.Now}
+}
+
+// Updater returns the Updater the Checker was made with, nil for a
+// Checker from NewForgeChecker.
 func (c *Checker) Updater() *Updater { return c.u }
 
 // State returns the current state.
@@ -192,11 +207,17 @@ func (c *Checker) Next() time.Time {
 // returns nil and no error. An error saving the state is returned only
 // when the check itself succeeded.
 func (c *Checker) Check(ctx context.Context) (*Release, error) {
-	rel, err := c.u.Check(ctx)
+	var rel *Release
+	var err error
+	if c.u != nil {
+		rel, err = c.u.Check(ctx)
+	} else {
+		rel, err = c.f.Check(ctx)
+	}
 	if err != nil && ctx.Err() != nil {
 		return rel, err // cancelled: no new schedule
 	}
-	if rel != nil && olderThanTrial(rel, c.State().Trial) != nil {
+	if c.u != nil && rel != nil && olderThanTrial(rel, c.State().Trial) != nil {
 		rel, err = nil, nil
 	}
 	now := c.now().Round(0)
@@ -243,7 +264,7 @@ func (c *Checker) ShouldOffer(rel *Release) bool {
 	if c.st.Skipped != "" && Compare(rel.Version, c.st.Skipped) == 0 {
 		return false
 	}
-	if c.st.Trial.Version != "" && Compare(rel.Version, c.st.Trial.Version) <= 0 {
+	if c.u != nil && c.st.Trial.Version != "" && Compare(rel.Version, c.st.Trial.Version) <= 0 {
 		return false
 	}
 	return !c.now().Before(c.st.RemindAt)
@@ -339,6 +360,9 @@ func PreviousPath(target string) string {
 // Install downloads rel and applies it with Apply. progress is as for
 // Release.Install.
 func (c *Checker) Install(ctx context.Context, rel *Release, progress func(done, total int64)) error {
+	if c.u == nil {
+		return ErrNoAsset
+	}
 	if err := olderThanTrial(rel, c.State().Trial); err != nil {
 		return err
 	}
@@ -364,6 +388,9 @@ func (c *Checker) Install(ctx context.Context, rel *Release, progress func(done,
 // program is replaced by other means, so the running version is then
 // not watched for failed starts.
 func (c *Checker) Apply(rel *Release) error {
+	if c.u == nil {
+		return ErrNoAsset
+	}
 	if rel.staged == "" {
 		return errors.New("update: nothing downloaded")
 	}
@@ -441,7 +468,7 @@ func pathSum(name string) ([]byte, error) {
 // leaves the trial and the copy as they are and returns that error at
 // each start, without rolling back, until Healthy clears the trial.
 func (c *Checker) Start() error {
-	if Managed() != "" {
+	if c.u == nil || Managed() != "" {
 		return nil
 	}
 	c.mu.Lock()
@@ -475,6 +502,9 @@ func (c *Checker) Start() error {
 // the previous version is removed and the trial forgotten. Call it once
 // the program has started correctly.
 func (c *Checker) Healthy() error {
+	if c.u == nil {
+		return nil
+	}
 	c.mu.Lock()
 	v := c.st.Trial.Version
 	c.mu.Unlock()
@@ -502,6 +532,9 @@ func (c *Checker) forget() error {
 // ErrChecksum, leaving everything as it is, when the previous copy no
 // longer matches its hash.
 func (c *Checker) Rollback() error {
+	if c.u == nil {
+		return ErrNoPrevious
+	}
 	c.mu.Lock()
 	t := c.st.Trial
 	c.mu.Unlock()

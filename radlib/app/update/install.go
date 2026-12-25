@@ -44,6 +44,9 @@ func (r *Release) Install(ctx context.Context, progress func(done, total int64))
 // A patch is used when one applies to the installed file; otherwise, or
 // if the patch fails, the full download.
 func (r *Release) Download(ctx context.Context, progress func(done, total int64)) error {
+	if r.u == nil {
+		return ErrNoAsset // from a Forge: there is nothing to download
+	}
 	if m := Managed(); m != "" {
 		return fmt.Errorf("%w (%s)", ErrManaged, m)
 	}

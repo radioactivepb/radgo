@@ -162,10 +162,7 @@ type codePlace struct {
 // place when the lines are not as tall as they were.
 func (c *CodeEditor) restorePlace(was Size) (gfx.Point, bool) {
 	p := &c.place
-	key := placeKey{lineH: c.lineH(), adv: c.cellW(), pad: c.pad()}
-	if len(c.lenses) > 0 {
-		key.lensH = c.lensH()
-	}
+	key := placeKey{lineH: c.lineH(), lensH: c.lensH(), adv: c.cellW(), pad: c.pad()}
 	old := p.key
 	p.key = key
 	if old == key || old.lineH <= 0 || was.H <= 0 {

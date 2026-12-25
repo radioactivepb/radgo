@@ -18,9 +18,9 @@ import (
 	"git.radon.win/radon/radgo/radlib/app/pack"
 	"git.radon.win/radon/radgo/radlib/internal/appid"
 	"git.radon.win/radon/radgo/radlib/internal/setuppack"
-	"git.radon.win/radon/radgo/radlib/internal/winname"
 	"git.radon.win/radon/radgo/radlib/sys/assoc"
 	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
+	"git.radon.win/radon/radgo/radlib/sys/winname"
 )
 
 // WindowsInstallerOptions configure [Builder.WindowsInstaller]. The zero

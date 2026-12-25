@@ -64,7 +64,7 @@ Memory does not depend on what the file claims: an open Reader has less than 60 
 
 ### Status
 
-Experimental: new in 0.6. The interfaces of media/audio may still change.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Its samples agree with libvorbis and FFmpeg's own decoder, on files from the encoders of both and on Xiph.Org's test files.
 
 <details><summary>Example</summary>
 <p>
@@ -295,7 +295,7 @@ Format describes the samples. BitsPerSample is 0, as for every lossy format.
 func (d *Reader) Length() int64
 ```
 
-Length returns the number of samples per channel, or \-1 when the container does not say it or its input cannot seek. In an Ogg file it is exact, unless the file is damaged; in others it is rounded as their times are.
+Length returns the number of samples per channel, or \-1 when the container does not say it, as an Ogg file whose input cannot seek, or Options.Chained is set. In an Ogg file it is exact, unless the file is damaged; in others it is rounded as their times are.
 
 <a name="Reader.ReadFloat32"></a>
 ### func (\*Reader) ReadFloat32
@@ -313,7 +313,7 @@ ReadFloat32 implements audio.Source. A read gives samples of one packet at most:
 func (d *Reader) SeekFrame(frame int64) error
 ```
 
-SeekFrame moves to a position in samples per channel, counted from 0. A position past the end is the end. It returns an error that matches audio.ErrNotSeekable, and changes nothing, when the input cannot seek.
+SeekFrame moves to a position in samples per channel, counted from 0. A position past the end is the end. It returns an error that matches audio.ErrNotSeekable, and changes nothing, when the input cannot seek. A negative position is an error and changes nothing either.
 
 In an Ogg file it is exact: the samples are the same as in a decode from the start. Matroska rounds times, mostly to a millisecond. The position is then exact as well for the block sizes that all known encoders use, if there is no gap in the times before it. The first SeekFrame reads some packets at the start of such a file, to compare its times with them.
 

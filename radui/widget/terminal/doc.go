@@ -34,7 +34,8 @@
 // block it is on. Text too wide for its block is made smaller.
 //
 // Images (kitty graphics, sixel, iTerm2) are not drawn; their cells show as
-// blanks.
+// blanks. A large one is decoded on another goroutine, and what the program
+// prints after it shows once that is done; the window goes on meanwhile.
 //
 // # Repainting
 //

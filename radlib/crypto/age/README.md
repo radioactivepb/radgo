@@ -26,6 +26,8 @@ data, err := io.ReadAll(r)
 
 For a passphrase use NewScryptRecipient and NewScryptIdentity; for the text form, Encrypt into NewArmorWriter. ParseIdentities and ParseRecipients read age\-keygen key files.
 
+Recipients and identities are safe for concurrent use, except for SetWorkFactor and SetMaxWorkFactor. Use a writer or a reader from one goroutine.
+
 ### Limits
 
 Decrypt reads headers up to MaxHeaderSize and refuses scrypt work factors over DefaultMaxWorkFactor (ScryptIdentity.SetMaxWorkFactor), with errors wrapping ErrTooLarge. Decrypting with work factor N needs 2^(N\+10) bytes of memory: 256 MiB at the default 18, 1 GiB at 20 (the default limit on 64\-bit systems; 18 on 32\-bit ones), so a hostile file can make Decrypt allocate that much. Errors wrap ErrInvalidHeader, ErrHeaderMAC, ErrNoIdentityMatch, ErrCorruptPayload or ErrInvalidArmor, matching the failure kinds of the age test vectors.
@@ -34,7 +36,9 @@ Not supported: post\-quantum (mlkem768x25519) and SSH recipients, and age plugin
 
 ### Status
 
-Experimental: outside the compatibility promise until it has been used by an app. Passes all 128 X25519, scrypt, armor, header and STREAM vectors of the C2SP CCTV age test suite (testdata/README; the 19 post\-quantum vectors are skipped), and files were exchanged both ways with age 1.1.1 on Linux (X25519, scrypt, armored and binary, empty, one\-chunk and multi\-chunk). Pure Go; the tests also run on GitHub's Windows and macOS machines, without the exchange with age.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+
+It passes all 128 X25519, scrypt, armor, header and STREAM vectors of the C2SP CCTV age test suite (testdata/README; the 19 post\-quantum vectors are skipped), and files were exchanged both ways with age 1.1.1 on Linux (X25519, scrypt, armored and binary, empty, one\-chunk and multi\-chunk). Pure Go; the tests also run on GitHub's Windows and macOS machines, without the exchange with age.
 
 <details><summary>Example</summary>
 <p>
@@ -214,7 +218,7 @@ func Encrypt(dst io.Writer, recipients ...Recipient) (io.WriteCloser, error)
 
 Encrypt starts an age file for recipients on dst and returns a writer for the plaintext. Close must be called to write the last chunk; it does not close dst. Wrap dst in NewArmorWriter for the text form.
 
-An ScryptRecipient must be the only recipient.
+A ScryptRecipient must be the only recipient. Encrypt does not check MaxHeaderSize: a file for so many recipients that its header is larger (about 10,000 X25519 keys) cannot be read by this package's Decrypt.
 
 <a name="NewArmorWriter"></a>
 ## func NewArmorWriter
@@ -462,8 +466,11 @@ A Stanza is one recipient block of an age header: a type, its arguments, and a b
 
 ```go
 type Stanza struct {
+    // Type names the kind of recipient, such as "X25519".
     Type string
+    // Args are the arguments after the type, which may be none.
     Args []string
+    // Body is the binary body, usually the wrapped file key.
     Body []byte
 }
 ```

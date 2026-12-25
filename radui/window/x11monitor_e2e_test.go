@@ -4,7 +4,6 @@ package window
 
 import (
 	"math"
-	"os"
 	"slices"
 	"testing"
 	"time"
@@ -23,8 +22,8 @@ import (
 // holds x11.LockE2E throughout, so it can run in parallel with
 // internal/x11's TestRandRE2E on one server.
 func TestX11MonitorE2E(t *testing.T) {
-	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
-		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
+	if why := x11.SkipE2E(); why != "" {
+		t.Skip(why)
 	}
 	t.Setenv("RADUI_BACKEND", "x11")
 	// Released last: internal/x11's TestRandRE2E changes the same CRTC.

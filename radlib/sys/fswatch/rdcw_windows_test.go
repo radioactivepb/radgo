@@ -265,3 +265,30 @@ func TestRDCWFileCase(t *testing.T) {
 	}
 	waitFor(t, w, func(e Event) bool { return e.Name == given && e.Op.Has(Write) })
 }
+
+// TestRDCWForgetsDeletedDirs: a program that watches ever new folders keeps
+// nothing of those that were deleted.
+func TestRDCWForgetsDeletedDirs(t *testing.T) {
+	top := t.TempDir()
+	w := newW(t, nil)
+	b := w.be.(*rdcw)
+	for i := range 20 {
+		d := filepath.Join(top, fmt.Sprint("d", i))
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Add(d); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(d); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, w, func(e Event) bool { return e.Name == d && e.Op.Has(Remove) })
+	}
+	drain(t, w, settle(w))
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if n := len(b.failed) + len(b.byDir) + len(b.byKey) + len(b.rootOf) + len(b.index) + len(b.polled) + len(b.reopen) + len(b.dirID); n != 0 {
+		t.Errorf("%d entries left of deleted folders: failed %v, dirID %v, index %v", n, b.failed, b.dirID, b.index)
+	}
+}

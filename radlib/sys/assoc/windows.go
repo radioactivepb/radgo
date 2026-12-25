@@ -42,8 +42,10 @@ const (
 // http and https through Default Programs, not as a URL scheme key.
 //
 // The command is App.Exec (default: this executable) followed by the URL
-// or path as one argument. An argument holding "%" is refused, as the
-// shell would read it as a placeholder.
+// or path in quotes ("%1"). An argument holding "%" is refused, as the
+// shell would read it as a placeholder. Windows does not escape the URL,
+// so one that its sender did not percent-encode, with a quote in it, can
+// arrive as several arguments: see App.Exec.
 //
 // Windows does not let a program make itself the default: the user's
 // choice (UserChoice) wins over what RegisterContext writes. Check with

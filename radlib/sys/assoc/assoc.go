@@ -36,7 +36,7 @@
 // HKEY_CURRENT_USER\Software\Classes: a key with "URL Protocol" for each
 // scheme and a ProgID for each file type, listed under its extensions'
 // OpenWithProgids, then tells the shell (SHChangeNotify). The URL or path
-// arrives as an argument, as on Linux, and Default returns a ProgID
+// arrives on the command line, as on Linux, and Default returns a ProgID
 // ("org.example.App.ex", or the scheme for a URL protocol); Microsoft
 // advises ProgIDs of at most 39 characters, so keep App.ID short. A
 // scheme that names a shell class ("file", "http", "mailto", any name
@@ -90,8 +90,14 @@ type App struct {
 	// desktop file) and names the URL schemes on Windows.
 	Name string
 	// Exec is the command to run (Linux, Windows). Empty means this
-	// executable; the URLs or files are appended (%U on Linux, one "%1"
-	// argument on Windows).
+	// executable; the URLs or files are appended (%U on Linux, "%1" in
+	// quotes on Windows).
+	//
+	// What is appended comes from whoever made the link, and on Windows a
+	// URL with a quote in it can become several arguments. A program that
+	// has command-line flags should end Exec with "--", so that package
+	// flag takes none of them for a flag (Targets skips the "--"), and
+	// should check a URL before acting on it.
 	Exec []string
 	// Icon is an icon theme name or absolute path (Linux). On Windows an
 	// absolute .ico path is used; anything else means the program's own

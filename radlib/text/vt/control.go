@@ -887,7 +887,7 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 			s.modes.BracketedPaste = on
 			if on && s.buf == s.primary {
 				s.pasteSeen = true
-				if d := &s.prompt; d.set && s.eraseStartsPrompt && s.cur.x != 0 {
+				if d := &s.prompt; d.set && s.shell == ShellZsh && s.cur.x != 0 {
 					// zsh turns it on when it has drawn its prompt: the
 					// line breaks since the erase it started with are
 					// the prompt's own.
@@ -1009,8 +1009,8 @@ func (s *Screen) eraseDisplay(mode int) {
 	case 0:
 		if s.cur.x == 0 {
 			s.backToPrompt()
-			s.redrawStarts(RedrawErasesScreen)
-			s.redrawStarts(RedrawErases)
+			s.redrawStarts(redrawErasesScreen)
+			s.redrawStarts(redrawErases)
 		}
 		if s.cur.x == 0 {
 			s.promptLFs = 0 // counted from here: see promptOwn
@@ -1019,7 +1019,7 @@ func (s *Screen) eraseDisplay(mode int) {
 		// zsh erases there before it lists completions.
 		s.drawnAgain()
 		below := s.prompt.set && s.modes.BracketedPaste && s.hist.total+int64(s.cur.y) > s.prompt.at.Line
-		if s.eraseStartsPrompt && s.cur.x == 0 && s.buf == s.primary && len(s.marks) == 0 && !below && !s.pend.armed {
+		if s.shell == ShellZsh && s.cur.x == 0 && s.buf == s.primary && len(s.marks) == 0 && !below && !s.pend.armed {
 			// (A redraw for a new size records its start itself, when
 			// it has the size: see redrawResize.)
 			d := s.prompt
@@ -1040,7 +1040,7 @@ func (s *Screen) eraseDisplay(mode int) {
 		for y := s.cur.y + 1; y < s.rows; y++ {
 			s.clearLine(y)
 		}
-		if s.pend.armed && s.redrawSign == RedrawErasesScreen && s.buf == s.primary {
+		if s.pend.armed && s.redrawSign() == redrawErasesScreen && s.buf == s.primary {
 			// That was the last the shell did by its old count of
 			// rows. What it draws next, a line break or nothing at
 			// all as much as a character, is for the new size.
@@ -1148,7 +1148,7 @@ func (s *Screen) eraseLine(mode int) {
 			s.repaintFirstRow()
 			from, to = min(from, s.cols), s.cols
 		} else if from == 0 && !s.inErase {
-			s.redrawStarts(RedrawErases)
+			s.redrawStarts(redrawErases)
 		}
 	case 1:
 		to = s.cur.x + 1

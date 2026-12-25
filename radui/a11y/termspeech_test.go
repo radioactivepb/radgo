@@ -268,6 +268,8 @@ func TestTerminalSpeechRandom(t *testing.T) {
 	for range 3000 {
 		r := newSpeechRun(rng.Intn(2) == 0)
 		shown := ""
+		var keys TypedKeys
+		withKeys := rng.Intn(2) == 0
 		for range 2 + rng.Intn(8) {
 			var l []string
 			if r.old != nil && rng.Intn(3) > 0 {
@@ -282,7 +284,10 @@ func TestTerminalSpeechRandom(t *testing.T) {
 			if rng.Intn(3) == 0 {
 				c = rng.Intn(len(v)+3) - 1
 			}
-			r.show(termTree(&Text{Value: v, Caret: c}))
+			if withKeys {
+				press(&keys, []string{"", "a", "yy", "\t", "^", "\r"}[rng.Intn(6)], r.now)
+			}
+			r.show(termTree(&Text{Value: v, Caret: c, Typed: keys}))
 			shown += v + "\n"
 			r.wait(time.Duration(rng.Intn(200)) * time.Millisecond)
 		}

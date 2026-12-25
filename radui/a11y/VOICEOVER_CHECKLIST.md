@@ -360,3 +360,12 @@ Use the check program (`check544`, a shell in a
   page, and after `q` only the prompt is read, not the earlier screen. y/n
 - N7. Quick navigation (Left and Right together) and VO-arrows still go
   through the terminal's lines. y/n
+- N8. `mkdir -p /tmp/n8/Documents; cd /tmp/n8`, then type `cd Doc` and
+  Tab. "Documents/" is read once, not also as "uments/", and no typed
+  letter twice, also when you type fast. y/n
+- N9. Control+U, then Up. The recalled command is read once. y/n
+- N10. Copy `echo pasted` and paste it (Command+V): it is read once. y/n
+- N11. `printf 'Checking... '; sleep 2; echo ok`: "Checking..." is read,
+  and 2 seconds later "ok" and the prompt. y/n
+- N12. `for i in {1..20}; do printf "\r$i MB"; sleep 1; done`: no more than
+  the first number is read, and then the prompt. y/n

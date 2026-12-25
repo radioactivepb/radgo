@@ -9,21 +9,24 @@ import (
 	"time"
 	"unsafe"
 
+	"git.radon.win/radon/radgo/internal/nsevent"
 	"git.radon.win/radon/radgo/radlib/sys/objc"
 )
 
 // Manager holds registered hotkeys. Close unregisters them.
 //
 // On macOS the hotkeys arrive as events in the application's AppKit
-// event queue (NSEventTypeSystemDefined, subtype 6 and 9), so the
-// program's event loop must pass each NSEvent to HandleEvent, which
-// reports whether it was a hotkey (radui does this).
+// event queue (NSEventTypeSystemDefined, subtype 6 and 9). The event loop
+// of radui's windows passes them on by itself. A program with a loop of its
+// own passes each NSEvent to HandleEvent, which reports whether it was a
+// hotkey.
 type Manager struct {
 	mu     sync.Mutex
 	refs   map[uintptr]string // EventHotKeyRef -> ID
 	events chan Event
 	bound  []Binding
 	closed bool
+	remove func() // takes HandleEvent out of radui's loop
 }
 
 // Binding is a hotkey as registered.
@@ -116,6 +119,7 @@ func Register(ctx context.Context, o *Options, keys ...Hotkey) (*Manager, error)
 		}
 		m.bound = append(m.bound, Binding{ID: k.ID, Keys: desc + key})
 	}
+	m.remove = nsevent.Add(m.HandleEvent)
 	return m, nil
 }
 
@@ -165,6 +169,9 @@ func (m *Manager) Close() error {
 		return nil
 	}
 	m.closed = true
+	if m.remove != nil {
+		m.remove()
+	}
 	for ref := range m.refs {
 		objc.CallFunc("UnregisterEventHotKey", ref)
 	}

@@ -388,9 +388,10 @@ type Spinner struct {
 	Size float64 // diameter in logical pixels; 0 means 20
 	// running says whether it spins (SetRunning); a stopped spinner
 	// draws nothing.
-	running bool
-	phase   float64
-	stop    func()
+	running  bool
+	phase    float64
+	stop     func() // the running animation
+	animRoot *Root  // the Root it runs on
 }
 
 // NewSpinner returns a running spinner.
@@ -411,18 +412,22 @@ func (s *Spinner) Running() bool { return s.running }
 // Attached starts the animation if the spinner is running.
 func (s *Spinner) Attached() { s.animate() }
 
+// animate starts or stops the animation. It ends by itself while the
+// spinner is not shown, so it asks for no frames; Paint, which comes
+// when it is shown again, starts it again.
 func (s *Spinner) animate() {
 	r := s.Root()
+	if s.stop != nil && (!s.running || s.animRoot != r) {
+		s.stop() // one on a Root the spinner has left may never run
+		s.stop = nil
+	}
 	if !s.running || r == nil || s.stop != nil {
-		if !s.running && s.stop != nil {
-			s.stop()
-			s.stop = nil
-		}
 		return
 	}
 	var last float64
+	s.animRoot = r
 	s.stop = r.Animate(func(now time.Time) bool {
-		if s.Root() != r || !s.running || s.Hidden() {
+		if s.Root() != r || !s.running || !shownInTree(s) {
 			s.stop = nil
 			return false
 		}
@@ -454,6 +459,7 @@ func (s *Spinner) Paint(p *Painter) {
 	if !s.running {
 		return
 	}
+	s.animate()
 	t := p.Theme
 	d := min(s.diameter(), s.rect.W, s.rect.H)
 	cx, cy := s.rect.W/2, s.rect.H/2

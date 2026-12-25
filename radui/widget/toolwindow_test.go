@@ -51,7 +51,7 @@ func TestOpenToolWindow(t *testing.T) {
 	f, made := toolFactory(nil)
 	r.newToolHost = f
 	content := NewLabel("A panel's content")
-	c, err := r.OpenToolWindow(content, &ToolWindowOptions{Title: "Outline", X: 30, Y: 40, Positioned: true})
+	c, err := r.OpenToolWindow(content, &ToolWindowOptions{Title: "Outline", ScreenX: 30, ScreenY: 40, Positioned: true})
 	if err != nil {
 		t.Fatal(err)
 	}

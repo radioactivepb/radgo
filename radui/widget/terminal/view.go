@@ -248,7 +248,7 @@ func (v *View) connect(rw io.ReadWriteCloser) {
 			v.exitAt.Store(time.Now().UnixNano())
 			v.waited <- err
 			if runtime.GOOS != "windows" {
-				v.ptyF.File().SetReadDeadline(time.Now().Add(exitGrace))
+				v.ptyF.SetReadDeadline(time.Now().Add(exitGrace))
 			}
 		}()
 	}
@@ -264,7 +264,7 @@ func (v *View) graceDeadline() {
 	if runtime.GOOS == "windows" || at == 0 {
 		return
 	}
-	v.ptyF.File().SetReadDeadline(time.Unix(0, at).Add(exitGrace + v.blocked))
+	v.ptyF.SetReadDeadline(time.Unix(0, at).Add(exitGrace + v.blocked))
 }
 
 // read copies the program's output to the screen until the stream

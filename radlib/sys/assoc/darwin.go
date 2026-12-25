@@ -32,12 +32,12 @@ func bundleID(app App) (string, error) {
 	return id, nil
 }
 
-// RegisterContext makes the app bundle the default handler of the types
+// Register makes the app bundle the default handler of the types
 // through Launch Services. The bundle's Info.plist must declare them
 // (CFBundleURLTypes, CFBundleDocumentTypes; app/pack writes these), or
 // macOS ignores the request. The Launch Services calls do not block, so
 // ctx is only checked before they start.
-func RegisterContext(ctx context.Context, app App, t Types) error {
+func Register(ctx context.Context, app App, t Types) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("assoc: %w", err)
 	}
@@ -60,9 +60,9 @@ func RegisterContext(ctx context.Context, app App, t Types) error {
 	return nil
 }
 
-// UnregisterContext does nothing on macOS: Launch Services forgets an
+// Unregister does nothing on macOS: Launch Services forgets an
 // app's claims when the bundle is deleted.
-func UnregisterContext(context.Context, App) error { return nil }
+func Unregister(context.Context, App) error { return nil }
 
 // Default returns the bundle identifier of the default handler for a
 // MIME type or "x-scheme-handler/<scheme>", or "" with a nil error if

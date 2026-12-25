@@ -29,23 +29,8 @@ const procHelperEnv = "RADLIB_PROC_TEST_HELPER"
 
 const procHelperLife = 60 * time.Second
 
-// procHelperOutEnv names a file for a helper whose standard output the
-// test cannot read (one started through another program): the helper
-// writes its own PID there as the first line, then what it prints. The
-// helpers it starts in turn don't get it.
-const procHelperOutEnv = "RADLIB_PROC_TEST_HELPER_OUT"
-
 func TestMain(m *testing.M) {
 	if mode := os.Getenv(procHelperEnv); mode != "" {
-		if out := os.Getenv(procHelperOutEnv); out != "" {
-			os.Unsetenv(procHelperOutEnv)
-			f, err := os.Create(out)
-			if err != nil {
-				os.Exit(4)
-			}
-			fmt.Fprintln(f, os.Getpid())
-			os.Stdout = f
-		}
 		procHelper(mode)
 		return
 	}

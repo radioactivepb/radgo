@@ -19,8 +19,9 @@
 // modes and reads its size.
 //
 // Once every process has closed the terminal side (the program and its
-// children have exited), Read returns what is left and then io.EOF, on
-// every system, so io.Copy and io.ReadAll end without an error.
+// children have exited; on Windows, once the started program has
+// exited), Read returns what is left and then io.EOF, on every system, so
+// io.Copy and io.ReadAll end without an error.
 //
 // Systems:
 //
@@ -79,7 +80,8 @@
 // # Status
 //
 // Experimental: the Pty type is new in 0.7, in place of an *os.File. It
-// has run on a Mac (macOS, Apple silicon) but not yet on Windows.
+// has run on a Mac (macOS, Apple silicon) and on Windows. [Winsize],
+// which the Stable sys/term uses, stays as it is.
 //
 // The package comes from RadTerm (radterm #32, #52), where the Linux code
 // runs every shell. Before 0.7, with the *os.File API, the tests, Close
@@ -94,6 +96,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
@@ -157,11 +160,12 @@ type Pty struct {
 
 // Read reads the terminal's output. It waits until there is some, and
 // returns io.EOF, on every system, once every process has closed the
-// terminal and what they wrote has been read. After Close it returns an
-// error matching os.ErrClosed.
+// terminal and what they wrote has been read (on Windows, once the
+// started program has exited). After Close it returns an error matching
+// os.ErrClosed.
 func (p *Pty) Read(b []byte) (int, error) {
-	if n, done := p.readKept(b); done {
-		return n, nil
+	if n, done, err := p.readKept(b); done {
+		return n, err
 	}
 	n, err := p.f.Read(b)
 	if err != nil && isEnd(err) {
@@ -171,7 +175,17 @@ func (p *Pty) Read(b []byte) (int, error) {
 }
 
 // Write writes b to the terminal as typed input.
-func (p *Pty) Write(b []byte) (int, error) { return p.f.Write(b) }
+func (p *Pty) Write(b []byte) (int, error) {
+	if len(b) == 0 && p.f != nil {
+		return 0, nil // on Windows an empty write would read as the end of the input
+	}
+	return p.f.Write(b)
+}
+
+// SetReadDeadline sets the time after which Read returns an error
+// matching os.ErrDeadlineExceeded, also a Read that is waiting; the zero
+// time means never.
+func (p *Pty) SetReadDeadline(t time.Time) error { return p.f.SetReadDeadline(t) }
 
 // Close closes the controller. A Read that is waiting returns, with an
 // error matching os.ErrClosed (but see File). Programs still on the
@@ -207,7 +221,7 @@ func (p *Pty) ForegroundPgrp() (int, error) { return p.foregroundPgrp() }
 func (p *Pty) Canonical() (bool, error) { return p.canonical() }
 
 // File returns the controller's file on Linux and macOS, for what Pty
-// has no method for, such as SetReadDeadline or an ioctl of your own. It
+// has no method for, such as an ioctl of your own. It
 // is nil on Windows, where a pseudo console is not one file.
 //
 // The file is the Pty's own, not a copy: closing it closes the Pty. Its
@@ -252,21 +266,23 @@ func Open() (ptm *Pty, tty *os.File, err error) {
 // controller.
 //
 // Keep reading the controller while c runs, and do not leave the reads
-// until c.Wait returns: on macOS a session leader's exit waits until
-// the output it left in the terminal (an echo of input, say) has been
-// read, so c.Wait does not return while that output sits unread and the
-// controller is open. Closing the controller releases it.
+// until c.Wait returns. On macOS output that is still unread when the
+// program exits can be lost. A shell stays in its exit until the output
+// is read (an echo of input too), so c.Wait does not return while that
+// output sits unread and the controller is open; closing the controller
+// releases it. Other programs, /bin/echo among them, leave the reader
+// about 0.6 seconds and then the output is dropped, so a reader that is
+// busy elsewhere that long misses the end.
 //
-// With opt.NoCtty there is no session leader to hold the output that way,
-// and macOS drops it within about half a second of the last close of the
-// terminal side, or at once if the program made the terminal
-// non-blocking. So on macOS Start keeps its own copy of that side open
-// until a Read finds nothing waiting, or File or Close is called: a
-// program that has ended before the reading starts loses nothing, unless
-// File was called first. Until then a Write after the program has ended
-// does not fail, and a large one waits for a Read or Close. A program
-// that ends while the reader is busy elsewhere can still lose its last
-// output, so keep reading.
+// With opt.NoCtty, macOS drops unread output within about half a second
+// of the last close of the terminal side, or at once if the program made
+// the terminal non-blocking. So on macOS Start keeps its own copy of
+// that side open until a Read finds nothing waiting, or File or Close is
+// called: a program that has ended before the reading starts loses
+// nothing, unless File was called first. Until then a Write after the
+// program has ended does not fail, and a large one waits for a Read or
+// Close. A program that ends while the reader is busy elsewhere can
+// still lose its last output, so keep reading.
 //
 // Start returns ErrStdin if c.Stdin is set without opt.NoCtty, and
 // ErrUnsupported on systems other than Linux, macOS and Windows. On

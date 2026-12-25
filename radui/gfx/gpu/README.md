@@ -27,7 +27,7 @@ Nothing is linked in or shipped with the app, which remains one file.
 
 The graphics driver, which is part of the system, runs in a process of its own, a helper that the app starts and shares memory with. If the driver crashes or hangs, the helper ends and the window goes on with the CPU renderer. The helper also ends when the last window closes, and with the app. It protects from drivers that fail, not from hostile ones: it runs with the rights of the user, as the app does.
 
-On Linux the helper is a few hundred bytes of machine code that load the system's Vulkan driver. On Windows and on Macs it is the app's own program, started a second time, which calls Direct3D or Metal and never gets to main. See the next section for what that means for an app. Should it not start there, because something on the computer forbids it, say, the driver runs inside the app, and one that crashes takes the app along; RendererInfo.NoHelper has the reason. That is always so in Apple's App Sandbox, which apps in the App Store need.
+On Linux the helper is a few hundred bytes of machine code that load the system's Vulkan driver. On Windows and on Macs it is the app's own program, started a second time, which calls Direct3D or Metal and never gets to main. See the next section for what that means for an app. Should it not start there, because something on the computer forbids it, say, the driver runs inside the app, and one that crashes takes the app along; RendererInfo.NoHelper has the reason. That is always so in Apple's App Sandbox, which apps in the App Store need. A driver that has failed in a helper is never run inside the app afterwards.
 
 A window that lost the card goes back to it by itself after some seconds, unless that happens again and again in a short time. While there is no card at all, as during an update of the driver on Windows, it asks at least once a minute.
 
@@ -35,7 +35,7 @@ The card is opened in the background when the first window appears, so an app st
 
 ### The app's program as the helper
 
-On Windows and on Macs with Apple silicon, a program that imports this package is started once more when its first window with a Renderer appears. This package's init function takes that second process over: it draws for the app and ends there. But Go sets up packages in the order of what they import and then of their import paths, so package variables and init functions of others can run in it before. They run at each start anyway; what matters is that they don't change anything outside the process, such as a file, a lock or a log. That belongs in main or in what main calls.
+On Windows and on Macs with Apple silicon, a program that imports this package is started once more when its first window with a Renderer appears. This package's init function takes that second process over: it draws for the app and ends there. But Go sets up packages in the order of what they import and then of their import paths, so package variables and init functions of others can run in it before. They run at each start anyway; what matters is that they don't change anything outside the process, such as a file, a lock or a log. That belongs in main or in what main calls. An app that can't be started twice sets the environment variable RADUI\_GPU\_HELPER to off, before it makes its first window: the driver then runs inside the app.
 
 The second process shows up beside the app in the system's list of processes, with the app's name and the argument "gpu\-helper". It has no window and no icon in the taskbar or the Dock.
 

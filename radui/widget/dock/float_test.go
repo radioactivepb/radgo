@@ -139,7 +139,7 @@ func TestFloatPendingUntilShown(t *testing.T) {
 	h.Frame()
 	fv := floatOf(t, d, "b")
 	o := opts[fv.box]
-	if o.Width != 320 || o.Height != 240 || !o.Positioned || o.X != 100 || o.Y != 50 || o.Title != "B" {
+	if o.Width != 320 || o.Height != 240 || !o.Positioned || o.ScreenX != 100 || o.ScreenY != 50 || o.Title != "B" {
 		t.Fatalf("window options %+v", o)
 	}
 	if d.pending {
@@ -238,7 +238,7 @@ func TestDroppedOutsideFloats(t *testing.T) {
 	d.OnChange = func() { changes++ }
 	d.droppedOutside([]string{"b"}, "b", 500, 400, true)
 	fv := floatOf(t, d, "b")
-	if o := opts[fv.box]; !o.Positioned || o.X != 500-floatGrab || o.Y != 400-floatGrab/2 {
+	if o := opts[fv.box]; !o.Positioned || o.ScreenX != 500-floatGrab || o.ScreenY != 400-floatGrab/2 {
 		t.Fatalf("window options %+v", o)
 	}
 	if changes != 1 {

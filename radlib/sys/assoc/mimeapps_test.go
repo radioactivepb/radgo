@@ -65,7 +65,7 @@ func TestMimeappsRoundTrip(t *testing.T) {
 				t.Fatal(err)
 			}
 			for range 2 { // a second registration changes nothing
-				if err := RegisterContext(context.Background(), mimeappsApp, mimeappsTypes); err != nil {
+				if err := Register(context.Background(), mimeappsApp, mimeappsTypes); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -73,7 +73,7 @@ func TestMimeappsRoundTrip(t *testing.T) {
 				b, _ := os.ReadFile(path)
 				t.Errorf("Default = %q, %v\n%q", d, err, b)
 			}
-			if err := UnregisterContext(context.Background(), mimeappsApp); err != nil {
+			if err := Unregister(context.Background(), mimeappsApp); err != nil {
 				t.Fatal(err)
 			}
 			b, err := os.ReadFile(path)
@@ -91,10 +91,10 @@ func TestMimeappsRoundTrip(t *testing.T) {
 func TestMimeappsCreated(t *testing.T) {
 	path := mimeappsHome(t)
 	ctx := context.Background()
-	if err := RegisterContext(ctx, mimeappsApp, mimeappsTypes); err != nil {
+	if err := Register(ctx, mimeappsApp, mimeappsTypes); err != nil {
 		t.Fatal(err)
 	}
-	if err := UnregisterContext(ctx, mimeappsApp); err != nil {
+	if err := Unregister(ctx, mimeappsApp); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := os.ReadFile(path); !errors.Is(err, fs.ErrNotExist) {
@@ -114,12 +114,12 @@ func TestMimeappsShared(t *testing.T) {
 				os.WriteFile(path, []byte(before), 0o644)
 			}
 			for _, a := range []App{mimeappsApp, other} {
-				if err := RegisterContext(ctx, a, mimeappsTypes); err != nil {
+				if err := Register(ctx, a, mimeappsTypes); err != nil {
 					t.Fatal(err)
 				}
 			}
 			for _, a := range order {
-				if err := UnregisterContext(ctx, a); err != nil {
+				if err := Unregister(ctx, a); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -131,13 +131,13 @@ func TestMimeappsShared(t *testing.T) {
 	}
 
 	path := mimeappsHome(t)
-	if err := RegisterContext(ctx, mimeappsApp, mimeappsTypes); err != nil {
+	if err := Register(ctx, mimeappsApp, mimeappsTypes); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(path)
 	s := strings.Replace(string(b), "text/plain=", "image/png=a.desktop\ntext/plain=", 1) + "# note\n"
 	os.WriteFile(path, []byte(s), 0o644)
-	if err := UnregisterContext(ctx, mimeappsApp); err != nil {
+	if err := Unregister(ctx, mimeappsApp); err != nil {
 		t.Fatal(err)
 	}
 	b, _ = os.ReadFile(path)
@@ -152,7 +152,7 @@ func TestMimeappsUntouched(t *testing.T) {
 	const before = "[Default Applications]\r\ntext/plain=ed.desktop"
 	os.WriteFile(path, []byte(before), 0o644)
 	old, _ := os.Stat(path)
-	if err := UnregisterContext(context.Background(), mimeappsApp); err != nil {
+	if err := Unregister(context.Background(), mimeappsApp); err != nil {
 		t.Fatal(err)
 	}
 	now, _ := os.Stat(path)
@@ -231,7 +231,7 @@ func TestMimeappsRandom(t *testing.T) {
 func TestDefaultSkipsEmptyName(t *testing.T) {
 	path := mimeappsHome(t)
 	os.WriteFile(path, []byte("[Default Applications]\ntext/plain=\n"), 0o644)
-	if err := RegisterContext(context.Background(), mimeappsApp, mimeappsTypes); err != nil {
+	if err := Register(context.Background(), mimeappsApp, mimeappsTypes); err != nil {
 		t.Fatal(err)
 	}
 	apps := filepath.Join(os.Getenv("XDG_DATA_HOME"), "applications")

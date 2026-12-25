@@ -9,21 +9,32 @@ import (
 	"time"
 )
 
-// Time is a DATE or DATE-TIME value.
+// Time is a DATE or DATE-TIME value: a time.Time and how to read it.
+// The zero Time holds no value.
 //
-// The embedded time.Time is in UTC for a DATE-TIME with a Z suffix (and
-// for a DATE, at midnight, and for floating times), and in the zone
-// the resolver returned for a TZID.
+// With encoding/json it is an object of its three fields. As for any
+// time.Time, the JSON form keeps the offset from UTC but not the name of
+// a TZID's zone; to keep that, store the Property that TimeProperty
+// makes.
 type Time struct {
-	time.Time
+	// Time is in UTC for a DATE-TIME with a Z suffix and in the zone the
+	// resolver returned for a TZID. A DATE is midnight UTC and a
+	// floating time is its wall clock reading in UTC, as read by this
+	// package; in a value the caller builds, only the reading Time shows
+	// in its own zone matters for those two.
+	Time time.Time
 	// Date is true for a DATE value (VALUE=DATE, an all-day date). Only
 	// the year, month and day of Time are meaningful.
 	Date bool
 	// Floating is true for a DATE-TIME with neither Z nor TZID: a wall
-	// clock time that means the same reading in any zone. Time holds it
-	// as that reading in UTC.
+	// clock time that means the same reading in any zone.
 	Floating bool
 }
+
+// IsZero reports whether t holds no value: Time is the zero time.Time.
+// An optional Time field tagged `json:",omitzero"` is left out then
+// (Go 1.24).
+func (t Time) IsZero() bool { return t.Time.IsZero() }
 
 // ParseDate parses a DATE value such as 20261214 and returns midnight
 // UTC of that day.
@@ -171,17 +182,18 @@ func FormatDateTime(t time.Time) string { return t.UTC().Format("20060102T150405
 // VTIMEZONE to the calendar, or write UTC.
 func TimeProperty(name string, t Time) *Property {
 	p := &Property{Name: strings.ToUpper(name)}
-	switch loc := t.Location(); {
+	loc := t.Time.Location()
+	switch {
 	case t.Date:
 		p.Params = Params{"VALUE": {"DATE"}}
 		p.Value = FormatDate(t.Time)
 	case t.Floating:
 		p.Value = t.Time.Format("20060102T150405")
 	case loc == time.UTC || loc == time.Local || loc.String() == "" || loc.String() == "Local" ||
-		wallToInstant(wallOf(t), loc) != t.Unix():
+		wallToInstant(wallOf(t), loc) != t.Time.Unix():
 		p.Value = FormatDateTime(t.Time)
 	default:
-		p.Params = Params{"TZID": {t.Location().String()}}
+		p.Params = Params{"TZID": {loc.String()}}
 		p.Value = t.Time.Format("20060102T150405")
 	}
 	return p

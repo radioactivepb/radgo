@@ -137,7 +137,23 @@ func (cw *cocoaWindow) checkScreen() {
 }
 
 func (cw *cocoaWindow) fullOrZoomed() bool {
-	return cw.win.SendUint("styleMask")&styleFullScreen != 0 || cw.win.SendBool("isZoomed")
+	return cw.win.SendUint("styleMask")&styleFullScreen != 0 || cw.zoomed()
+}
+
+// zoomed reports whether the window counts as maximized. AppKit calls a
+// window zoomed when it has the size zooming would give it, which for a
+// window with a largest size in both directions is that size, however it
+// got there (#599): such a window is at its limit, not maximized.
+func (cw *cocoaWindow) zoomed() bool {
+	if !cw.win.SendBool("isZoomed") {
+		return false
+	}
+	maxW, maxH := cw.w.maxW, cw.w.maxH
+	if maxW <= 0 || maxH <= 0 {
+		return true
+	}
+	s := cw.view.SendRect("bounds").Size
+	return s.W < float64(maxW) || s.H < float64(maxH)
 }
 
 func (cw *cocoaWindow) setSize(width, height int) error {

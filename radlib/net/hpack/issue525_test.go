@@ -69,12 +69,12 @@ func TestIssue525RingMatchesList(t *testing.T) {
 			t.Fatalf("step %d: %d entries, %d bytes; want %d, %d", step, d.n, d.size, len(model), modelSize)
 		}
 		for j, want := range model {
-			got, err := d.at(uint64(len(StaticTable) + 1 + j))
+			got, err := d.at(uint64(len(staticTable) + 1 + j))
 			if err != nil || got != want {
 				t.Fatalf("step %d: entry %d is %v, %v; want %v", step, j, got, err, want)
 			}
 		}
-		if _, err := d.at(uint64(len(StaticTable) + 1 + len(model))); err == nil {
+		if _, err := d.at(uint64(len(staticTable) + 1 + len(model))); err == nil {
 			t.Fatalf("step %d: index past the table accepted", step)
 		}
 	}
@@ -101,7 +101,7 @@ func TestIssue525RingMatchesList(t *testing.T) {
 				if len(model) > 0 && rng.Intn(3) == 0 {
 					j := rng.Intn(len(model))
 					f.Name = model[j].Name
-					blk = AppendInt(blk, 0x40, 6, uint64(len(StaticTable)+1+j))
+					blk = AppendInt(blk, 0x40, 6, uint64(len(staticTable)+1+j))
 				} else {
 					blk = append(blk, 0x40)
 					blk = AppendString(blk, 0, 0x80, 7, f.Name)

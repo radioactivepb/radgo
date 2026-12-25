@@ -77,6 +77,8 @@ nothing above it knows of the helper.
 - **Any end of the helper is a loss of the card**: the window goes on with
   the CPU renderer and tries again later, as on Linux. A window at rest is
   woken for that, since on Windows its picture may have gone with the helper.
+- A driver that crashed or hung in a helper is not opened inside the app
+  afterwards, also when no other helper can be started: the CPU draws then.
 - `RADUI_GPU_HELPER=off` opens the driver inside the app, to compare.
   `RADUI_GPU_REMOTE=1` makes the tests of `gpu` and `internal/paint` draw
   through a helper, also on Linux, where apps never do.

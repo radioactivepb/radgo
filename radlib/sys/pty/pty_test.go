@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -216,8 +217,15 @@ func TestReadEOF(t *testing.T) {
 }
 
 // What a short program wrote is all there, even when the reading starts
-// after it has nothing left to do but exit.
+// after it has nothing left to do but exit. macOS keeps it only about
+// 0.6 s for a program like this one (see Start), so there the reading
+// starts sooner. (With -race the program lingers a second before it
+// exits.)
 func TestStartReadLate(t *testing.T) {
+	late := time.Second
+	if runtime.GOOS == "darwin" {
+		late = 200 * time.Millisecond
+	}
 	ptm, err := Start(helper(t, "bye"), nil)
 	if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
 		t.Skip("no ptys here:", err)
@@ -228,7 +236,7 @@ func TestStartReadLate(t *testing.T) {
 	defer ptm.Close()
 	watchdog := time.AfterFunc(deadline, func() { ptm.Close() })
 	defer watchdog.Stop()
-	time.Sleep(time.Second)
+	time.Sleep(late)
 	if got, err := io.ReadAll(ptm); string(got) != "bye" || err != nil {
 		t.Errorf("ReadAll = %q, %v; want \"bye\" and no error", got, err)
 	}
@@ -314,6 +322,42 @@ func TestStartNoCttyTwoReaders(t *testing.T) {
 		case <-time.After(deadline):
 			t.Fatal("a Read did not end")
 		}
+	}
+}
+
+// A read deadline ends a Read, also while Start keeps the terminal side,
+// and the output is still there afterwards.
+func TestReadDeadline(t *testing.T) {
+	was := holdsTerminal
+	holdsTerminal = true
+	t.Cleanup(func() { holdsTerminal = was })
+	c := helper(t, "bye")
+	ptm, err := Start(c, &Options{NoCtty: true})
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+		t.Skip("no ptys here:", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ptm.Close()
+	if err := wait(t, c, ptm); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := ptm.Write(nil); n != 0 || err != nil {
+		t.Errorf("Write(nil) = %d, %v", n, err)
+	}
+	if err := ptm.SetReadDeadline(time.Now().Add(-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ptm.Read(make([]byte, 8)); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("Read = %v, want os.ErrDeadlineExceeded", err)
+	}
+	time.Sleep(time.Second)
+	if err := ptm.SetReadDeadline(time.Now().Add(deadline)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := io.ReadAll(ptm); string(got) != "bye" || err != nil {
+		t.Errorf("ReadAll = %q, %v; want \"bye\" and no error", got, err)
 	}
 }
 

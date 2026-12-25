@@ -114,8 +114,9 @@ func (d *Device) enlarge(f device.Format, need image.Point) error {
 	return nil
 }
 
-// record records the frame's operations.
-func (d *Device) record(f *frame) {
+// record records the frame's operations. It returns the number of the picture
+// that Direct3D 11 has to have read before, or 0.
+func (d *Device) record(f *frame) (read uint64) {
 	l, a, n := f.list, &d.args, d.last+1
 	words := &f.streams[paints]
 	if words.object == 0 {
@@ -160,6 +161,7 @@ func (d *Device) record(f *frame) {
 		}
 	}
 	r.settle()
+	return r.read
 }
 
 // use notes that frame n uses t, and makes it ready if it is new.
@@ -243,9 +245,10 @@ type recorder struct {
 	f      *frame
 	l      object
 	n      uint64
-	texels int // used of f.texels
-	tables int // used of f.tables
-	shared *texture
+	texels int      // used of f.texels
+	tables int      // used of f.tables
+	shared *texture // the last one that Direct3D 11 uses too, still to be settled
+	read   uint64   // what record returns
 }
 
 // upload records the copy of an upload to a texture that is ready for it.
@@ -298,7 +301,7 @@ func (r *recorder) keep(t *texture) {
 		return
 	}
 	r.settle() // the one before
-	r.shared = t
+	r.shared, r.read = t, max(r.read, t.shared.read)
 }
 
 func (r *recorder) settle() {

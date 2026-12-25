@@ -25,7 +25,12 @@ var need = os.Getenv("RADUI_GPU_TEST")
 // debug layer finds is an error, where it is installed.
 func open(t testing.TB) *Device {
 	t.Helper()
-	o := Options{Software: true}
+	return openFor(t, false)
+}
+
+func openFor(t testing.TB, windows bool) *Device {
+	t.Helper()
+	o := Options{Software: true, Windows: windows}
 	if need != "need" {
 		o.Name = need
 	}
@@ -352,5 +357,67 @@ func TestLayout(t *testing.T) {
 		if x.got != x.want {
 			t.Errorf("%s has %d bytes, want %d", x.name, x.got, x.want)
 		}
+	}
+}
+
+// Direct3D 11 sees each picture as Direct3D 12 drew it, and none is drawn over
+// before it was read, though nobody waits for the card in between.
+func TestShared(t *testing.T) {
+	d := openFor(t, true)
+	s := d.screen
+	size := image.Pt(700, 500)
+	x, err := d.newShared(size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canvas := devicetest.Texture(t, d, device.BGRA8, size.X, size.Y, true)
+	const n = 8
+	var copies [n]device.Texture // there
+	for i := range copies {
+		if copies[i], err = s.dev.NewTexture(device.BGRA8, size.X, size.Y, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shade := func(i int) gfx.Color { return gfx.RGB(uint8(20*i), 255, uint8(i)) }
+	for i := range copies {
+		f := devicetest.Frame(t, d)
+		p := f.Pass(canvas, device.Discard, [4]float32{})
+		for range 100 { // so that it takes a while
+			devicetest.Fill(f, p, devicetest.Whole(canvas), devicetest.Whole(canvas), gfx.RGBA(1, 2, 3, 100), device.Over)
+		}
+		devicetest.Fill(f, p, devicetest.Whole(canvas), devicetest.Whole(canvas), shade(i), device.Replace)
+		f.Copy(x, image.Point{}, canvas, devicetest.Whole(canvas))
+		k := devicetest.Submit(t, d, f)
+		if err := s.fences.Wait(k.(ticket).n); err != nil {
+			t.Fatal(err)
+		}
+		g, err := s.dev.NewFrame()
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.Copy(copies[i], image.Point{}, x.shared.texture, devicetest.Whole(canvas))
+		if _, err := s.dev.Submit(g); err != nil {
+			t.Fatal(err)
+		}
+		s.last++
+		if err := s.fences.Signal(s.last); err != nil {
+			t.Fatal(err)
+		}
+		s.fences.Flush()
+		x.shared.read = s.last
+	}
+	for i, c := range copies {
+		got := gfx.NewSurface(size.X, size.Y)
+		if err := s.dev.Read(c, devicetest.Whole(c), got.Pix, got.Stride); err != nil {
+			t.Fatal(err)
+		}
+		for _, at := range []image.Point{{0, 0}, {699, 0}, {350, 250}, {699, 499}} {
+			if got, want := got.Pixel(at.X, at.Y), shade(i); got != want {
+				t.Errorf("picture %d at %v: %v, want %v", i, at, got, want)
+			}
+		}
+	}
+	if got := devicetest.Read(t, d, x).Pixel(5, 5); got != shade(n-1) {
+		t.Errorf("%v, want %v", got, shade(n-1))
 	}
 }

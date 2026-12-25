@@ -234,10 +234,10 @@ func (d *Device) Submit(df *device.Frame) (device.Ticket, error) {
 		}
 		return nil, err
 	}
-	d.record(f)
+	read := d.record(f)
 	f.ticket, f.sent, f.taken = ticket{d, d.last + 1}, time.Now(), false
 	d.flying = append(d.flying, f) // also after an error: the card may have it
-	if err := d.execute(f.list); err != nil {
+	if err := d.execute(f.list, read); err != nil {
 		return nil, err
 	}
 	d.report()
@@ -253,11 +253,17 @@ func (d *Device) look(t device.Texture) (target bool, err error) {
 	return err == nil && x.target != 0, err
 }
 
-// execute sends off what was recorded, as the next number.
-func (d *Device) execute(list object) error {
+// execute sends off what was recorded, as the next number. The card begins
+// when Direct3D 11 has read the picture with the number read, if that isn't 0.
+func (d *Device) execute(list object, read uint64) error {
 	if err := list.try("Close", listClose); err != nil {
 		d.report()
 		return d.fail(err)
+	}
+	if read > 0 {
+		if err := d.queue.try("Wait", cmdWait, uintptr(d.screen.back), uintptr(read)); err != nil {
+			return d.fail(err)
+		}
 	}
 	d.args.lists[0] = list
 	d.queue.call(cmdExecute, 1, uintptr(unsafe.Pointer(&d.args.lists)))

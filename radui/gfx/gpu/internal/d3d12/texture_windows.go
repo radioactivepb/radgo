@@ -55,6 +55,9 @@ func (t *texture) Free() {
 		return
 	}
 	t.freed = true
+	if t.shared != nil {
+		t.shared.texture.Free()
+	}
 	d.mem.Lock()
 	delete(d.live, t)
 	d.mem.Unlock()
@@ -308,7 +311,11 @@ func (d *Device) Read(x device.Texture, r image.Rectangle, pix []byte, stride in
 	a.at = copyLocation{Resource: t.image}
 	d.copyBox(c.list, image.Point{}, r)
 	d.settle(c.list, t)
-	if err := d.execute(c.list); err != nil {
+	var read uint64
+	if t.shared != nil {
+		read = t.shared.read
+	}
+	if err := d.execute(c.list, read); err != nil {
 		return err // what the card may still use stays
 	}
 	// Whatever the limit is: a card that hangs is taken away by Windows.

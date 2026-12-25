@@ -32,3 +32,34 @@ func TestCompare(t *testing.T) {
 		}
 	}
 }
+
+// A build between tags comes after the tag it names, as git describe
+// writes it, not before it as a pre-release would.
+func TestCompareDescribe(t *testing.T) {
+	orders := [][]string{
+		{"1.1.9", "1.2.0-rc.1", "1.2.0-rc.1-3-g1a2b3c4", "1.2.0-rc.2", "1.2.0", "1.2.0-dirty", "1.2.0-7-g1a2b3c4", "1.2.0-7-g1a2b3c4-dirty", "v1.2.0-12-g0000abc", "1.2.1-rc.1", "1.2.1"},
+		{"0.0.0-1a2b3c4", "0.0.0-1a2b3c4-dirty", "0.0.1"},
+		// Not a git describe suffix: still a pre-release.
+		{"1.0.0-1-gamma", "1.0.0"},
+		{"1.0.0-rc-dirty.1", "1.0.0"},
+	}
+	for _, o := range orders {
+		for i := range o {
+			for j := range o {
+				want := 0
+				if i < j {
+					want = -1
+				} else if i > j {
+					want = 1
+				}
+				if got := Compare(o[i], o[j]); got != want {
+					t.Errorf("Compare(%q, %q) = %d, want %d", o[i], o[j], got, want)
+				}
+			}
+		}
+	}
+	// git describe --long on the tag itself.
+	if Compare("1.2.0-0-g1a2b3c4", "1.2.0") != 0 {
+		t.Error("0 commits after the tag is the tag")
+	}
+}

@@ -74,9 +74,16 @@ func TestArchiveNames(t *testing.T) {
 		{[]string{"docs", "file/docs"}, "docs is a file"},
 		{[]string{"missing"}, "missing"},
 	} {
-		_, err := b.archiveFiles(programs, c.extra)
+		_, err := b.archiveFiles(programs, c.extra, false)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%v: err = %v, want %q", c.extra, err, c.want)
+		}
+	}
+	// Windows and macOS do not tell case apart.
+	writeFile(t, filepath.Join(dir, "up", "TOOL"), "x")
+	for fold, ok := range map[bool]bool{false: true, true: false} {
+		if _, err := b.archiveFiles(programs, []string{"up/TOOL"}, fold); (err == nil) != ok {
+			t.Errorf("fold %v: %v", fold, err)
 		}
 	}
 }

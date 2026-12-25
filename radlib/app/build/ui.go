@@ -40,6 +40,12 @@ func (b *Builder) runStep(ctx context.Context, s *Step, u *ui) error {
 			return nil
 		}
 	}
+	if cacheable {
+		// Until the step succeeds its outputs are not to be trusted.
+		if err := os.Remove(b.keyFile(s)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
 	u.begin(s.name)
 	b.active.Add(1)
 	var out, errw io.Writer

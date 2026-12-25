@@ -336,6 +336,11 @@ func secureClient(c *http.Client) *http.Client {
 		if err := secureURL(req.URL.String()); err != nil {
 			return fmt.Errorf("redirect: %w", err)
 		}
+		// A 301, 302 or 303 makes a GET of a POST: nothing would be
+		// uploaded, and the GET's answer would pass for success.
+		if req.Method != via[0].Method {
+			return fmt.Errorf("redirect to %s turns %s into %s; use the server's and repository's current address", req.URL.Redacted(), via[0].Method, req.Method)
+		}
 		if check != nil {
 			return check(req, via)
 		}
@@ -401,7 +406,8 @@ type FlatpakOptions struct {
 	// Target is the build to package. Zero means linux/amd64.
 	Target Target
 	// Dir is where the manifest and its files go, relative to the
-	// project root. Empty means OutDir/flatpak.
+	// project root. Empty means OutDir/flatpak. The folder app in it is
+	// replaced; Run fails if it has files that no Flatpak step wrote.
 	Dir string
 	// Runtime, RuntimeVersion and Permissions are passed to
 	// pack.FlatpakOptions; empty means pack's defaults.
@@ -634,7 +640,7 @@ func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step {
 		}
 		return forTargets(info.targets, func(t Target) error {
 			progs := append([]string{exe.Binary(t)}, binaries("Archive", o.Programs, t)...)
-			files, err := b.archiveFiles(progs, o.Files)
+			files, err := b.archiveFiles(progs, o.Files, t.OS == "windows" || t.OS == "darwin")
 			if err != nil {
 				return err
 			}
@@ -665,21 +671,30 @@ func flatFiles(paths []string) []archiveFile {
 
 // archiveFiles lists what an archive holds: the programs first, then
 // extra, in which a folder brings every file in it under the folder's
-// name. A file listed twice is taken once.
-func (b *Builder) archiveFiles(programs, extra []string) ([]archiveFile, error) {
+// name. A file listed twice is taken once; two files of one name are an
+// error, as unpacking would leave one, which could replace the program.
+// With fold, names that differ only in case are one, as on Windows and
+// macOS.
+func (b *Builder) archiveFiles(programs, extra []string, fold bool) ([]archiveFile, error) {
+	key := func(name string) string {
+		if fold {
+			return strings.ToLower(name)
+		}
+		return name
+	}
 	out := flatFiles(programs)
 	from := map[string]string{}
 	for _, f := range out {
-		from[f.name] = f.path
+		from[key(f.name)] = f.path
 	}
 	add := func(name, p string) error {
-		if other, ok := from[name]; ok {
+		if other, ok := from[key(name)]; ok {
 			if other == p {
 				return nil
 			}
 			return fmt.Errorf("archive: %s and %s would both be %s", other, p, name)
 		}
-		from[name] = p
+		from[key(name)] = p
 		out = append(out, archiveFile{name, p})
 		return nil
 	}
@@ -711,7 +726,7 @@ func (b *Builder) archiveFiles(programs, extra []string) ([]archiveFile, error) 
 	}
 	for _, f := range out {
 		for d := slashpath.Dir(f.name); d != "."; d = slashpath.Dir(d) {
-			if other, ok := from[d]; ok {
+			if other, ok := from[key(d)]; ok {
 				return nil, fmt.Errorf("archive: %s is a file (%s) and a folder (of %s)", d, other, f.path)
 			}
 		}

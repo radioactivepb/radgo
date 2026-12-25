@@ -347,6 +347,7 @@ type Root struct {
 	capture    Widget
 	scrollTook Widget    // took the latest finger scroll (scrollEnd)
 	buttons    buttonSet // held, as far as the window's events say
+	heldMsgs   []heldMsg // blurCheck
 	pointer    gfx.Point
 	inWindow   bool
 	winFocus   bool
@@ -1999,6 +2000,7 @@ func (r *Root) Layout() {
 	r.hold()
 	defer r.release()
 	r.closeMenus(orphanMenu)
+	r.releaseMessages()
 	w, h := r.host.Size()
 	if w != r.lastW || h != r.lastH {
 		r.lastW, r.lastH = w, h
@@ -3177,6 +3179,8 @@ func (r *Root) endPress() {
 const lostRelease = -1 << 16
 
 func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
+	// After the click: it may close a window that is then not laid out.
+	defer r.releaseMessages()
 	if !pressed && p.X < lostRelease && p.Y < lostRelease {
 		// Nobody knows when or where the button went up: no click and
 		// no drop, the press is cancelled.

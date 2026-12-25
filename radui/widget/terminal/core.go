@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/text/vt"
+	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/widget"
@@ -110,6 +111,7 @@ type core struct {
 	blinkRoot  *widget.Root // whose timer stopBlink stops
 	stopBlink  func()
 	preedit    string
+	typed      a11y.TypedKeys // what went to the program
 
 	// Repainting what changed; see dirty.go. lookGen changes with the
 	// fonts and the palette, textIDs are the texts of the screen's rows.

@@ -1,9 +1,12 @@
 package widget
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/text"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -105,5 +108,110 @@ func TestDragPastEndMixedDirections(t *testing.T) {
 	r.Handle(window.ButtonEvent{Button: window.ButtonLeft, X: w.X + w.W - 6, Y: a.Y})
 	if s, e := f.Selection(); s != 0 || e != len(text) {
 		t.Errorf("selected %q, want all of %q", text[s:e], text)
+	}
+}
+
+// paintedColumns returns the columns that differ in row y between the
+// window as base and as it is now.
+func paintedColumns(host *testHost, base []byte, y int) map[int]bool {
+	out := map[int]bool{}
+	now := host.Framebuffer().Pix
+	for x := 0; x < host.w; x++ {
+		i := (y*host.w + x) * 4
+		if !slices.Equal(now[i:i+3], base[i:i+3]) {
+			out[x] = true
+		}
+	}
+	return out
+}
+
+// columns that lie well inside the spans [2]float64 in window coordinates
+// must all be painted, those well outside none.
+func checkColumns(t *testing.T, what string, got map[int]bool, w int, want ...[2]float64) {
+	t.Helper()
+	for x := range w {
+		in, near := false, false
+		for _, s := range want {
+			in = in || float64(x) >= s[0]+1 && float64(x) < s[1]-2
+			near = near || float64(x) >= s[0]-2 && float64(x) < s[1]+2
+		}
+		if in && !got[x] || !near && got[x] {
+			t.Errorf("%s: column %d painted = %v, want the spans %.1f", what, x, got[x], want)
+			return
+		}
+	}
+}
+
+// A CodeEditor's selection covers the selected characters where they are
+// drawn, in right-to-left words and across the edge of one, also in a line
+// long enough to be laid out in chunks.
+func TestCodeSelectionBidi(t *testing.T) {
+	pre := "ab \""
+	for _, tail := range []string{"\" cd", "\" cd" + strings.Repeat(" ef", codeLongLine/3+10)} {
+		r, host, c := codeWith(t, pre+shalom+tail+"\nx")
+		c.HideCurrentLine = true
+		c.NoBracketMatch = true
+		row := c.row(0)
+		if long := row.pieces != nil; long != (len(tail) > 10) {
+			t.Fatalf("laid out in chunks: %v", long)
+		}
+		lay := row.lay
+		if lay == nil {
+			lay = row.pieces[0].layout()
+		}
+		y0 := 0
+		box := func(i int) [2]float64 { // of the character at byte i
+			ox, oy := c.origin()
+			y0 = int(oy) + 2
+			lo, hi := Inf, -Inf
+			for x := 0.0; x < 390; x += 0.125 {
+				if s, _, ok := lay.ClusterAt(x, lay.Height/2); ok && s == i {
+					lo, hi = min(lo, ox+x), max(hi, ox+x)
+				}
+			}
+			return [2]float64{lo, hi}
+		}
+		snap := func(a, b int) {
+			c.Select(a, b)
+			c.ScrollTo(gfx.Point{})
+			c.blinkOn = false
+			c.Invalidate()
+			r.Frame()
+		}
+		snap(0, 0)
+		base := slices.Clone(host.Framebuffer().Pix)
+		n := len(pre)
+		first, second, third := box(n), box(n+2), box(n+4)
+		snap(n+2, n+6) // the two letters in the middle
+		checkColumns(t, "inside the word", paintedColumns(host.testHost, base, y0), host.w, [2]float64{third[0], second[1]})
+		snap(n-1, n+2) // the quote and the first letter, which is at the right
+		checkColumns(t, "into the word", paintedColumns(host.testHost, base, y0), host.w, box(n-1), first)
+		snap(n+6, n+9) // the last letter, at the left, and the closing quote
+		checkColumns(t, "out of the word", paintedColumns(host.testHost, base, y0), host.w, box(n+6), box(n+8))
+	}
+}
+
+// The boxes of a range of a RichText (its selection, find marks and
+// links) are those of its characters.
+func TestTextRectsBidi(t *testing.T) {
+	const pre = "name: "
+	l := text.LayoutRich([]text.Span{{Text: pre + shalom + " x", Style: text.Style{Face: testTheme(t, Light).Body()}}}, text.Options{})
+	wide := func(a, b int) (w float64) {
+		for _, r := range appendTextRects(nil, l, a, b, nil) {
+			w += r.W
+		}
+		return w
+	}
+	sum := 0.0
+	for i := range l.Text {
+		n := len(string([]rune(l.Text[i:])[:1]))
+		w := wide(i, i+n)
+		sum += w
+		if all := wide(0, i+n); all > sum+0.01 || all < sum-0.01 {
+			t.Errorf("bytes 0..%d are %.2f wide, their characters %.2f", i+n, all, sum)
+		}
+	}
+	if n := len(appendTextRects(nil, l, 0, len(pre)+2, nil)); n != 2 {
+		t.Errorf("%d boxes from the Latin word into the Hebrew one, want 2", n)
 	}
 }

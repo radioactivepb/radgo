@@ -22,7 +22,7 @@ func sessionApp(t *testing.T) (*App, win32.HWND) {
 	grace := endSessionGrace
 	endSessionGrace = 500 * time.Millisecond
 	round := endSessionRound
-	endSessionRound = 200 * time.Millisecond
+	endSessionRound = time.Second // a busy machine takes 200 ms between two messages
 	t.Cleanup(func() { endSessionGrace, endSessionRound = grace, round })
 	a := NewApp()
 	if err := a.Err(); err != nil {

@@ -93,7 +93,8 @@ func (w *Window) CustomTitleBar() bool { return w.customTitle }
 // buttons at the top left, or at the top right where the system lays the
 // window out right to left, and the rectangle reaches from the window's
 // edge on that side. It is empty elsewhere, where the app draws its own
-// buttons, and for other windows.
+// buttons, for other windows, and in fullscreen, where macOS hides its
+// buttons; a StateEvent reports the change.
 func (w *Window) SystemButtons() gfx.Rect {
 	if !w.customTitle || w.closed || w.be == nil {
 		return gfx.Rect{}

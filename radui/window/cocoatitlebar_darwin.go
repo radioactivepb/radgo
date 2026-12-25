@@ -184,9 +184,11 @@ func (cw *cocoaWindow) titleBarPress(ev darwin.ID, typ uint64, x, y float64) boo
 
 // systemButtons is the area of the traffic lights, content coordinates:
 // from the window's edge to past the buttons (close and zoom are the
-// outer two), and the title bar's height.
+// outer two), and the title bar's height. In fullscreen it is empty: the
+// buttons keep their frames, but macOS shows them only in a bar of its own
+// over the content, while the pointer is at the top of the screen.
 func (cw *cocoaWindow) systemButtons() gfx.Rect {
-	if !cw.w.customTitle || cw.parent != nil {
+	if !cw.w.customTitle || cw.parent != nil || cw.win.SendUint("styleMask")&styleFullScreen != 0 {
 		return gfx.Rect{}
 	}
 	closeBtn := cw.win.Send("standardWindowButton:", uint64(0))

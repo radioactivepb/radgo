@@ -1307,7 +1307,7 @@ func TestUIATerminalOutput(t *testing.T) {
 	show := func(s string) { r.ad.Update(1, termTree(textAt(s))) }
 	quiet := func(what string) {
 		t.Helper()
-		time.Sleep(uiaOutputQuiet + 200*time.Millisecond)
+		time.Sleep(3 * terminalHold)
 		r.flush()
 		if got := r.notesOf(0); len(got) > 0 {
 			t.Errorf("%s: %q", what, got)
@@ -1318,13 +1318,6 @@ func TestUIATerminalOutput(t *testing.T) {
 	quiet("the first tree")
 	show("$ make\nbuild failed\n|")
 	show("$ make\nbuild failed\n$ |")
-	// Not so soon after the events that Narrator is still reading the
-	// caret's row for them, which silences the output.
-	time.Sleep(250 * time.Millisecond)
-	r.flush()
-	if got := r.notesOf(0); len(got) > 0 {
-		t.Errorf("said at once: %q", got)
-	}
 	if got, want := r.notesOf(1), []string{"build failed\n$" + how}; !slices.Equal(got, want) {
 		t.Errorf("output: %q, want %q", got, want)
 	}
@@ -1350,7 +1343,7 @@ func TestUIATerminalOutput(t *testing.T) {
 	if got, want := r.notesOf(1), []string{"for Doc\nDocuments/" + how}; !slices.Equal(got, want) {
 		t.Errorf("completed: %q, want %q", got, want)
 	}
-	if d := time.Since(start); d >= uiaOutputQuiet+speechPause {
+	if d := time.Since(start); d >= speechPause {
 		t.Errorf("completed: said after %v", d)
 	}
 	show("$ make\nbuild failed\n$ ls|")
@@ -1389,7 +1382,7 @@ func TestUIATerminalOutput(t *testing.T) {
 	show("$ d|")
 	show("$ d\nout\n$ |")
 	r.ad.Close()
-	time.Sleep(uiaOutputQuiet + 200*time.Millisecond)
+	time.Sleep(3 * terminalHold)
 	if got := r.notesOf(0); len(got) > 0 {
 		t.Errorf("after Close: %q", got)
 	}

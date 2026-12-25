@@ -24,6 +24,8 @@ Fixes only: no name of the API is new, changed or gone.
 
 #### Fixed
 
+- sys/notify (macOS, #563): clicks on a notification and on its buttons now arrive in `Events`, for a program in an .app bundle. A program that has set its own notification delegate keeps it, and gets no buttons or clicks here.
+- sys/notify (macOS): `Send` no longer says that macOS does not allow notifications while macOS's question to the user is still open, and its error names the cause when the app lies in a temporary folder, such as /tmp, where macOS allows no notifications.
 - sys/trash (behaviour): in a Flatpak or Snap, `Move` with a ctx that ended returns an error that matches ctx's and no longer `ErrNoTrash`.
 - sys/sandbox (Experimental): `Any` is false for a classic snap, which isn't confined.
 - text/vt: `DCS $ q` answers for DECSCA and DECSCL; a kitty image command with both `i=` and `I=` is refused with `EINVAL`, and one that is placed relative to another (`P=`) with `ENOTSUP`, instead of being shown in a wrong place.
@@ -37,7 +39,7 @@ Fixes only: no name of the API is new, changed or gone.
 - image/gfx (Experimental): drawing on a `Surface`, `Set` and `CopyFrom` end the promise of `Freeze` by themselves; only writes to `Pix` stay with the caller.
 - image/svg: checked against the public suites; masks, clips, filters, gradients, text spaces, markers and nested images are drawn as in Chrome.
 - image/gfx: round joins no longer show past the end of a line, and curves are drawn as thin as they should be, so icons, chart lines and curly underlines are slightly lighter (#611). Dashes join where a closed path starts (#608).
-- sys/fswatch (Windows, #612): a directory renamed while it was being listed no longer has entries that left it reported removed from its old name.
+- sys/fswatch (#612): a file or directory renamed while the watcher was looking at it is no longer, now and then, reported as removed, it or what was in it.
 - net/download (behaviour): a download cut short is continued from a URL with another query only when the server gives a strong ETag. With only a date it starts over; before, two files of one path could be joined without an error.
 - storage/lru: a panic in `Options.Cost` or `Options.Now`, or a key that cannot be hashed, no longer leaves the cache locked for ever.
 - sys/tray: on Linux `SetImage` shows the picture also when the item has an `Icon`; panels went on showing the icon.
@@ -55,11 +57,13 @@ Fixes only: no name of the API is new, changed or gone.
 - sys/netmon: a pulled cable reports offline without NetworkManager, Local and Limited mean what NetworkManager means, and `Connectivity.String` no longer panics for a value out of range.
 - sys/portal, sys/screenshot: missing appearance settings are not errors, requests no longer hang when the portal restarts, and closing GNOME's picker gives `ErrCancelled`.
 - sys/recent: KDE programs and this package no longer lose each other's entries.
+- sys/proc (Windows): `Find` and `List` no longer return a process that has just ended, which Windows can still list for a moment. sys/appctl then said `ErrNoApp` instead of `proc.ErrNotFound`.
 
 ### RadUI
 
 #### Fixed
 
+- window (macOS): `SystemButtons` is empty in full screen, so `TitleBar` no longer leaves room for buttons that are not there.
 - widget (touch screens): lists, tables, trees, tabs, sliders and the like no longer act as the finger lands, but when it lifts or drags, so a swipe that scrolls selects and changes nothing.
 - window (macOS, #600): Command-grave and Command-Shift-grave go to the app's next and previous window.
 - widget: a closed fold in a `CodeEditor` shows the errors, warnings and notes of the lines it hides: on its first line's gutter, in the colour of its "…" and in their tooltips (#501).

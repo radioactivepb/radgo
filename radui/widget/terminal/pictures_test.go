@@ -314,17 +314,11 @@ func TestPictureBounds(t *testing.T) {
 			t.Errorf("alpha %d: %d pictures painted, want at most %d", alpha, len(v), most)
 			continue
 		}
-		if got := v[len(v)-1].pic.key.pix.RGBAAt(0, 0); got != color.RGBAModel.Convert(top) {
+		if got := v[len(v)-1].pic.key.pix.Value().RGBAAt(0, 0); got != color.RGBAModel.Convert(top) {
 			t.Errorf("alpha %d: %v is the topmost picture, want %v", alpha, got, top)
 		}
 	}
-	n := 0
-	for _, p := range c.pics.cached {
-		n += p.bytes()
-	}
-	if n > maxPictureBytes+maxIdlePictures {
-		t.Errorf("%d bytes of copies", n)
-	}
+	copiesHeld(t, c)
 	c.write([]byte("\x1b_Gq=2,a=d,d=A\x1b\\"))
 	for range maxIdleSyncs + 2 {
 		c.refresh()

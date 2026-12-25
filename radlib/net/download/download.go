@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/internal/redact"
 	"git.radon.win/radon/radgo/radlib/net/retry"
 	"git.radon.win/radon/radgo/radlib/sys/atomicfile"
 	"git.radon.win/radon/radgo/radlib/sys/flock"
@@ -235,6 +236,9 @@ func newJob(rawURL string, o *Options) (*job, error) {
 	}
 	if j.opt.ProgressInterval <= 0 {
 		j.opt.ProgressInterval = DefaultProgressInterval
+	}
+	if _, err := redact.Parse(rawURL); err != nil {
+		return nil, fmt.Errorf("download: %w", err)
 	}
 	if _, err := http.NewRequest(http.MethodGet, rawURL, nil); err != nil {
 		return nil, fmt.Errorf("download: %w", err)

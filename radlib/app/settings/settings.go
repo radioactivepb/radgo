@@ -872,6 +872,15 @@ func (s *Store[T]) saveLocked() error {
 		user = doc
 	}
 	for _, c := range changes {
+		if c.table {
+			// An empty struct or map entry: the layers below may have the
+			// key already, and then the file needs nothing.
+			bv, _ := getPath(s.baseMap, c.path)
+			if _, ok := bv.(map[string]any); !ok {
+				makeTable(user, c.path)
+			}
+			continue
+		}
 		if bv, ok := getPath(s.baseMap, c.path); c.del || (ok && reflect.DeepEqual(bv, c.val)) {
 			delPath(user, c.path)
 		} else {

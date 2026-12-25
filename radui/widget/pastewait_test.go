@@ -582,3 +582,38 @@ func TestPasteLateIMEFocusMoved(t *testing.T) {
 		t.Errorf("%q (composing %q) and %q", a.Text(), a.ed.preedit, b.Text())
 	}
 }
+
+// A paste asked for while another was on its way has its own 2 seconds.
+func TestPasteSecondIsWaitedFor(t *testing.T) {
+	f := NewTextArea()
+	l := newLateRoot(t, 300, 60, f)
+	l.SetFocus(f)
+	l.press(window.KeyV, ModCommand)
+	l.typeText("-")
+	l.press(window.KeyV, ModCommand) // held
+	l.pass(t, 1900*time.Millisecond)
+	l.send(1, "ONE") // within 2 s: the second is asked for now
+	l.pass(t, 200*time.Millisecond)
+	l.pass(t, 300*time.Millisecond)
+	l.send(2, "TWO") // 0.5 s after it was asked for
+	if f.Text() != "ONE-TWO" {
+		t.Errorf("second paste lost: %q", f.Text())
+	}
+}
+
+// Two Ctrl+V in a row, a source that takes 1.1 s to answer each.
+func TestPasteTwiceSlowly(t *testing.T) {
+	f := NewTextArea()
+	l := newLateRoot(t, 300, 60, f)
+	l.SetFocus(f)
+	l.press(window.KeyV, ModCommand)
+	l.press(window.KeyV, ModCommand)
+	l.pass(t, 1100*time.Millisecond)
+	l.send(1, "ONE")
+	l.pass(t, 1000*time.Millisecond)
+	l.pass(t, 100*time.Millisecond)
+	l.send(2, "TWO")
+	if f.Text() != "ONETWO" {
+		t.Errorf("got %q, want both", f.Text())
+	}
+}

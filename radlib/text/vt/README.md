@@ -1621,7 +1621,7 @@ WordAt returns the start and end of the word around p, for double\-click selecti
 func (s *Screen) WorkingDir() (host, path string, ok bool)
 ```
 
-WorkingDir is the directory the shell last reported with OSC 7, and the host it is on ("" or "localhost" for this machine, if the shell left it out). ok is false when nothing was reported.
+WorkingDir is the directory the shell last reported with OSC 7, and the host it is on ("" or "localhost" for this machine, if the shell left it out). ok is false when nothing was reported, and on Windows also when the path was that of a network share or device (//server/share). The path is what the program sent: it need not exist, and may hold any character but NUL.
 
 <a name="Screen.Write"></a>
 ### func (\*Screen) Write

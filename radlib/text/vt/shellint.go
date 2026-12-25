@@ -2,6 +2,7 @@ package vt
 
 import (
 	"net/url"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -39,12 +40,33 @@ func (s *Screen) oscCwd(data []byte) {
 	if strings.ContainsRune(path, 0) {
 		return
 	}
-	s.cwdHost, s.cwdPath = host, path
+	s.setWorkingDir(host, path)
+}
+
+func (s *Screen) setWorkingDir(host, path string) {
+	s.cwdHost, s.cwdPath = host, reportedDir(path, runtime.GOOS == "windows")
+}
+
+// reportedDir is the directory to keep for a reported path that starts
+// with /. More than one / is the same as one, as on Unix, except that
+// Windows takes a path that starts with two separators for a share on the
+// server named next, or for a device: that is not a directory of the host
+// it was reported for, and only looking at it connects to the server, so
+// it is "", for no directory known.
+func reportedDir(path string, windows bool) string {
+	rest := strings.TrimLeft(path, "/")
+	if windows && (len(path)-len(rest) > 1 || strings.HasPrefix(rest, `\`)) {
+		return ""
+	}
+	return "/" + rest
 }
 
 // WorkingDir is the directory the shell last reported with OSC 7, and the
 // host it is on ("" or "localhost" for this machine, if the shell left it
-// out). ok is false when nothing was reported.
+// out). ok is false when nothing was reported, and on Windows also when the
+// path was that of a network share or device (//server/share). The path is
+// what the program sent: it need not exist, and may hold any character but
+// NUL.
 func (s *Screen) WorkingDir() (host, path string, ok bool) {
 	return s.cwdHost, s.cwdPath, s.cwdPath != ""
 }

@@ -193,98 +193,39 @@ func inWord(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsMark(r) || unicode.IsNumber(r) || r == '\'' || r == '\u2019'
 }
 
-// whiteSpace applies the xml:space rules as resvg does (matching
-// Chrome): tabs and line breaks become spaces, and with the default
-// value runs of spaces collapse to one inside each run of character
-// data. Across runs, a space at the end of one and the start of the
-// next is kept once: the later one is dropped when the next run is
-// nested deeper, else the earlier one. The text's leading and trailing
-// spaces are dropped.
+// whiteSpace applies CSS's white space rules, with the text as one line:
+// tabs and line breaks become spaces, and a space that isn't kept is
+// dropped at the start and the end of the text and after another such
+// space, also one in another element. Elements that aren't displayed don't
+// count.
 func (d *textDoc) whiteSpace() {
+	var last *textPiece // the piece that ends in a space that may still be dropped
+	start := true
 	for i := range d.pieces {
 		p := &d.pieces[i]
+		if d.els[p.el].hidden {
+			continue
+		}
 		out := p.runes[:0]
-		prev := rune(0)
 		for _, r := range p.runes {
 			switch r {
 			case '\r', '\n', '\t':
 				r = ' '
 			}
-			if !p.preserve && r == ' ' && prev == ' ' {
-				continue
+			if r == ' ' && !p.preserve {
+				if start || last != nil {
+					continue
+				}
+				last = p
+			} else {
+				start, last = false, nil
 			}
-			prev = r
 			out = append(out, r)
 		}
 		p.runes = out
 	}
-	ps := d.pieces
-	if len(ps) == 1 {
-		p := &ps[0]
-		if !p.preserve {
-			if len(p.runes) > 0 && p.runes[0] == ' ' {
-				p.runes = p.runes[1:]
-			}
-			if n := len(p.runes); n > 0 && p.runes[n-1] == ' ' {
-				p.runes = p.runes[:n-1]
-			}
-		}
-		return
-	}
-	depth := func(p *textPiece) int { return d.els[p.el].depth }
-	first := func(p *textPiece) rune {
-		if len(p.runes) == 0 {
-			return 0
-		}
-		return p.runes[0]
-	}
-	last := func(p *textPiece) rune {
-		if len(p.runes) == 0 {
-			return 0
-		}
-		return p.runes[len(p.runes)-1]
-	}
-	dropFirst := func(p *textPiece) { p.runes = p.runes[1:] }
-	dropLast := func(p *textPiece) { p.runes = p.runes[:len(p.runes)-1] }
-	lastNonEmpty := -1
-	for i := 0; i+1 < len(ps); i++ {
-		i1 := i
-		if len(ps[i1].runes) == 0 && lastNonEmpty >= 0 {
-			i1 = lastNonEmpty
-		}
-		p1, p2 := &ps[i1], &ps[i+1]
-		c1, c2, c3, c4 := first(p1), last(p1), first(p2), last(p2)
-		if depth(p1) < depth(p2) {
-			if c3 == ' ' && !p2.preserve {
-				dropFirst(p2)
-			}
-		} else if c2 == ' ' && c3 == ' ' {
-			if !p1.preserve && !p2.preserve {
-				dropLast(p1)
-			} else if p1.preserve && !p2.preserve {
-				dropFirst(p2)
-			}
-		}
-		isFirst, isLast := i == 0, i == len(ps)-2
-		if isFirst && c1 == ' ' && !p1.preserve && len(p1.runes) > 0 {
-			if first(p1) == ' ' {
-				dropFirst(p1)
-			}
-		}
-		// resvg makes this an else of the check above, which keeps the
-		// trailing space of two runs that start with one; Chrome drops
-		// it.
-		if isLast && c4 == ' ' && len(p2.runes) > 0 && !p2.preserve {
-			if last(p2) == ' ' {
-				dropLast(p2)
-			}
-		}
-		if isLast && c2 == ' ' && len(p1.runes) > 0 && len(p2.runes) == 0 && last(p1) == ' ' {
-			dropLast(p1)
-		}
-		if i1 != lastNonEmpty && hasNonSpace(p1.runes) {
-			lastNonEmpty = i1
-		}
+	if last != nil {
+		last.runes = last.runes[:len(last.runes)-1]
 	}
 }
 

@@ -120,6 +120,12 @@ func TestTextWhiteSpace(t *testing.T) {
 		{`<text xml:space="preserve">  a  b </text>`, "  a  b "},
 		{`<text>a<tspan xml:space="preserve">  b  </tspan>c</text>`, "a  b  c"},
 		{`<text><tspan>a </tspan><tspan> b</tspan></text>`, "a b"},
+		{`<text>a<tspan> b</tspan></text>`, "a b"},
+		{`<text>a<tspan> </tspan><tspan> </tspan>b<tspan> </tspan></text>`, "a b"},
+		{`<text xml:space="preserve">a <tspan xml:space="default"> </tspan>b</text>`, "a  b"},
+		{`<text>a <tspan xml:space="preserve"> b</tspan></text>`, "a  b"},
+		{`<text> <tspan xml:space="preserve"> a </tspan> </text>`, " a "},
+		{`<text>a <tspan display="none">x</tspan> b</text>`, "a xb"},
 	}
 	for _, tc := range tests {
 		gs := textGroups(buildText(t, tc.body, nil))

@@ -277,7 +277,7 @@ func (c *conv) listFace(fr *fontRules, req FontRequest, r rune, slant int) (face
 			f = c.sourceFace(one, 0)
 			fr.others[k] = f
 		}
-		if f != nil && (r == 0 || f.GlyphIndex(r) != 0) {
+		if f != nil && (r == 0 || shows(f, r)) {
 			return f, nil
 		}
 	}
@@ -316,7 +316,7 @@ func (c *conv) declaredFace(fr *fontRules, fam *cssFamily, req FontRequest, r ru
 		if f == nil && !tried {
 			g.dead++
 		}
-		if f == nil || r != 0 && f.GlyphIndex(r) == 0 {
+		if f == nil || r != 0 && !shows(f, r) {
 			return nil
 		}
 		return f

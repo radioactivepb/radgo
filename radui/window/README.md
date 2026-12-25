@@ -1298,6 +1298,8 @@ On Windows, files that exist only inside the source (a mail attachment, a file i
 
 Also on Windows, some sources fetch a text/uri\-list's files only when it is dropped: a mail from the new Outlook, a download link in a web page. The window goes on working meanwhile, and DropDrop, or DropLeave if the files don't come, follows once they are there, at the point of the release. A DropMove with Released set says that this wait began. For its first 30 seconds the window takes no other drag; after that a new drag ends the wait with DropLeave. The new Outlook gives nothing on the first drag of a mail that was not selected before, nor to Explorer then: the user can select the mail first, or drag it again. An attachment tried with it was not offered to other programs at all.
 
+On Wayland every drop is waited for in that way: the source sends the data once the drag is let go, and the drop fails with DropLeave when it sends nothing for 10 seconds, or more than 64 MiB.
+
 ```go
 type DropEvent struct {
     // Window is the window the event concerns, Kind what happened, and
@@ -1318,8 +1320,8 @@ type DropEvent struct {
 
     // Released is set on the DropMove that says the drag was let go and
     // its DropDrop or DropLeave will follow. AcceptDrop does nothing
-    // after it. Only on Windows, and only when the source has yet to
-    // fetch what was dropped.
+    // after it. On Wayland every drop that the app accepted has it; on
+    // Windows only one that the source has yet to fetch; elsewhere none.
     //
     // Experimental: new in 0.4.1.
     Released bool

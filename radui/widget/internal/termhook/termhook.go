@@ -83,6 +83,8 @@ type ScrollBar interface {
 	Event(e any) bool
 	// Over reports whether the owner's point (x, y) is on the bar.
 	Over(x, y float64) bool
+	// Dragging reports whether the pointer is dragging the bar.
+	Dragging() bool
 	// Paint draws the bar with a *widget.Painter over the owner.
 	Paint(p any)
 	// OnScroll sets the function called after the offset changes.

@@ -946,6 +946,8 @@ func (s *Screen) switchScreen(alt, saveCursor bool) {
 	}
 	s.deletePlacements(func(p *Placement) bool { return p.alt })
 	s.modes.AltScreen = alt
+	s.pointerShape, s.otherPointer = s.otherPointer, s.pointerShape
+	s.pointerStack, s.otherStack = s.otherStack, s.pointerStack
 	s.syncKeyFlags()
 	s.markAllDirty()
 }

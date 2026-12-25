@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/text/fuzzy"
 
 Package fuzzy finds and ranks the strings that match what a person is typing, the way pickers, command palettes, file finders and address\-bar completion do: typing "fbr" finds "FooBar.go" and "src/foo\_bar.go", the best matches come first, and the matched characters can be highlighted.
 
-A candidate matches when the pattern's characters appear in it in order, not necessarily next to each other (the pattern is a subsequence of the candidate). Each match gets a score: characters that start a word, start a camelCase hump, follow a path separator or continue a run of matched characters earn more, and skipped characters cost a little. The scoring is that of fzf, the command\-line fuzzy finder (its "version 2" algorithm, release v0.65.0), so results sort the way fzf users expect.
+A candidate matches when the pattern's characters appear in it in order, not necessarily next to each other (the pattern is a subsequence of the candidate). Each match gets a score: characters that start a word, start a camelCase hump, follow a path separator or continue a run of matched characters earn more, and skipped characters cost a little. The scoring is that of fzf, the command\-line fuzzy finder (its "version 2" algorithm, release v0.76.0), so results sort the way fzf users expect. Options.Extended reads fzf's search syntax: several words, "^start", "end\$", "'exact" and "\!not".
 
 ### Quick start
 
@@ -60,9 +60,9 @@ The score of a fuzzy term is computed as follows (all values are those of Scheme
 
 Every candidate rune has a class: white space, delimiter (see Scheme), other non\-word (punctuation, symbols), lower\-case letter, upper\-case letter, other letter (such as CJK), or number. Classes come from the original rune, so camelCase is seen even when case is ignored. The rune before the candidate counts as white space (as a delimiter under SchemePath). A rune's bonus depends on its class and the previous rune's class:
 
-- a delimiter, letter or number after white space: 10; after a delimiter: 9; after other non\-word: 8 (word starts);
+- any rune but white space, after white space: 10; after a delimiter: 9; after other non\-word: 8 (word starts);
 - otherwise, upper after lower, or number after non\-number: 7 (camelCase and letter\-to\-digit humps);
-- otherwise a non\-word or delimiter rune: 8 (so "." after a space earns 8, not 10: "x .b" scores 56 for ".b" where "x /b" scores 62 for "/b"); a white\-space rune: 10;
+- otherwise a non\-word or delimiter rune: 8; a white\-space rune: 10;
 - otherwise 0.
 
 A matched rune scores 16 plus its bonus; the first pattern rune's bonus counts twice. In a run of consecutively matched runes, a rune's bonus is raised to at least 4 and at least the bonus of the run's first rune, except that a rune whose own bonus is 8 or more and larger than the first rune's starts a new run. Between matched runes, the first skipped rune costs 3 and each further one 1.
@@ -73,7 +73,7 @@ When the table would be too large (Options.MaxCells) the greedy algorithm is use
 
 The search direction follows fzf: when the effective tie\-breaks put ByEnd or ByPathname before ByBegin (SchemePath's default does), ties go to the latest end instead of the earliest, the greedy algorithm searches from the end, and an exact term takes the last occurrence that qualifies. With ByChunk or ByPathname, the match start used for tie\-breaking is that of the traced alignment rather than the first occurrence of the first rune. Match and MatchPositions use the Pattern's tie\-breaks (Options.Tiebreak or the scheme's); Rank uses RankOptions.Tiebreak when given, so its scores can then differ from Match's.
 
-Other term kinds (Options.Extended, not implemented yet: see Status; this is the planned scoring) score as follows. An exact term takes the first occurrence whose first rune's bonus is 8 or more, or failing that the earliest occurrence with the highest first\-rune bonus (at the very start of the candidate that bonus is 10, or 8 under SchemePath and SchemeHistory), and scores it with the rules above. Prefix and suffix terms score their matched text the same way. An equal term scores 26m\+10 for m runes (24m\+8 under SchemePath and SchemeHistory). A boundary term of m runes scores 16m \+ w(m\+1) \+ b, where w is the white\-space word\-start bonus (10, or 8 under SchemePath and SchemeHistory) and b its first rune's bonus, lowered by b−7 if the rune after the match is "\_", or by b−6 if the rune before is "\_" (and by 1 more if the rune after is "\_" too); so "foo" scores 98 in "x foo y", 95 in "x foo\_bar" and 94 in "a\_foo bar" (in SchemeDefault). A negated term scores 0. A term set joined by "|" tries its alternatives in order: the first non\-negated alternative that matches ends the group with its score; a negated alternative that holds satisfies the group with score 0 but later alternatives are still tried and the first that matches adds its score. The pattern's score is the sum over its groups, clamped to 0..65535.
+The other term kinds of Options.Extended (and Options.Exact) score as follows. An exact term takes the first occurrence whose first rune's bonus is 8 or more, or failing that the earliest occurrence with the highest first\-rune bonus (at the very start of the candidate that bonus is 10, or 8 under SchemePath and SchemeHistory), and scores it with the rules above. Prefix and suffix terms score their matched text the same way, after skipping white space at that end unless the term has some there. An equal term scores 26m\+10 for m runes (24m\+8 under SchemePath and SchemeHistory). A boundary term of m runes scores 16m \+ w(m\+1) \+ b, where w is the white\-space word\-start bonus (10, or 8 under SchemePath and SchemeHistory) and b its first rune's bonus, lowered by b−7 if the rune after the match is "\_", or by b−6 if the rune before is "\_" (and by 1 more if the rune after is "\_" too); so "foo" scores 98 in "x foo y", 95 in "x foo\_bar" and 94 in "a\_foo bar" (in SchemeDefault). A negated term scores 0. A term set joined by "|" tries its alternatives in order: the first non\-negated alternative that matches ends the group with its score; a negated alternative that holds satisfies the group with score 0 but later alternatives are still tried and the first that matches adds its score. The pattern's score is the sum over its groups, clamped to 0..65535.
 
 ### Text
 
@@ -85,11 +85,13 @@ Patterns longer than Options.MaxPatternRunes, or with more than Options.MaxTerms
 
 ### Concurrency
 
-Compile, AppendSpans and WithinDistance are safe for concurrent use, as are all methods of Pattern. A Matcher is for one goroutine at a time. The package has no global state.
+Compile and AppendSpans are safe for concurrent use, as are all methods of Pattern. A Matcher is for one goroutine at a time. The package has no global state.
 
 ### Status
 
-Experimental: the core is implemented and checked against fzf v0.65.0 (plain fuzzy and exact patterns, the three schemes, case and diacritic modes, Rank and its tie\-breaks, positions and spans). Not implemented yet: Options.Extended (Compile returns an error matching errors.ErrUnsupported) and WithinDistance (returns such an error). Differences from fzf are listed in DESIGN.md.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Which candidates match follows the syntax documented here and will not change; scores, and so the order of hits, are fzf v0.76.0's and may change in a later release as fzf's do, so don't store a score or compare it with a fixed number.
+
+Checked against fzf v0.76.0: every term kind in the three schemes and both search directions, plain and extended patterns, and the order of Rank under each tie\-break (see DESIGN.md for where folding differs on purpose).
 
 <details><summary>Example</summary>
 <p>
@@ -140,7 +142,6 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func WithinDistance(a, b string, k int, transpositions bool) (bool, error)](<#WithinDistance>)
 - [type Case](<#Case>)
 - [type Diacritics](<#Diacritics>)
 - [type Hit](<#Hit>)
@@ -198,12 +199,6 @@ const (
 )
 ```
 
-<a name="DefaultMaxDistanceCells"></a>DefaultMaxDistanceCells bounds WithinDistance's work: it fails with ErrTooLarge when its band of (2k\+1) cells per rune of the shorter argument would exceed this many cells (16 Mi, about 30 ms).
-
-```go
-const DefaultMaxDistanceCells = 16 << 20
-```
-
 ## Variables
 
 <a name="ErrInvalidOption"></a>ErrInvalidOption means an Options field holds a value that is not one of its documented constants (for example Case(7)), or that Options.Tiebreak breaks the rules given there. Compile returns it.
@@ -212,26 +207,11 @@ const DefaultMaxDistanceCells = 16 << 20
 var ErrInvalidOption = errors.New("fuzzy: invalid option")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge means a pattern has more runes than Options.MaxPatternRunes or more terms than Options.MaxTerms, or that WithinDistance would exceed DefaultMaxDistanceCells. Errors that wrap it are \*LimitError values.
+<a name="ErrTooLarge"></a>ErrTooLarge means a pattern has more runes than Options.MaxPatternRunes or more terms than Options.MaxTerms. Errors that wrap it are \*LimitError values.
 
 ```go
 var ErrTooLarge = errors.New("fuzzy: input too large")
 ```
-
-<a name="WithinDistance"></a>
-## func WithinDistance
-
-```go
-func WithinDistance(a, b string, k int, transpositions bool) (bool, error)
-```
-
-WithinDistance reports whether a can be turned into b with at most k single\-rune insertions, deletions and substitutions (the Levenshtein distance), and, when transpositions is true, also swaps of two adjacent runes, each part of the text edited at most once (the optimal string alignment distance; text/fts uses the same for its "word\~" queries). It is meant for typo tolerance on short words, such as accepting "recieve" for "receive".
-
-Runes are compared exactly: no case or diacritic folding and no normalization, so normalize both arguments first if needed. Invalid UTF\-8 bytes count as one rune each.
-
-It answers at once when the rune lengths differ by more than k (false) or when k is at least the longer length (true), and otherwise works on a diagonal band of the table in O(k × min(len)) time and O(k) memory. A negative k returns false. When the band would exceed DefaultMaxDistanceCells it returns false and a \*LimitError wrapping ErrTooLarge. It is safe for concurrent use and retains nothing.
-
-Not implemented yet: it returns false and an error matching errors.ErrUnsupported.
 
 <a name="Case"></a>
 ## type Case
@@ -340,7 +320,7 @@ Unwrap returns ErrTooLarge.
 
 Matcher matches a Pattern against many candidates, reusing scratch buffers (the folded candidate, its byte\-offset map and the score table) so that, once warmed up, a match usually allocates nothing (decompositions of the first few thousand distinct non\-ASCII runes are cached). Create one with Pattern.NewMatcher; the zero Matcher is not usable. A Matcher must be used by one goroutine at a time; to match in parallel, give each goroutine its own Matcher for the same Pattern.
 
-Work per candidate is linear in the searched candidate per term, plus at most min(Σ m·n, terms × MaxCells) score cells, where m is a fuzzy term's rune count and n the candidate's. The candidate is folded once per distinct (case, diacritics) mode among the terms, at most four times. Memory is bounded by the limits: at most about 50 × MaxCandidateBytes \+ 4 × MaxCells bytes (about 3.6 MB with the defaults), kept until the Matcher is garbage collected. A negative MaxCandidateBytes or MaxCells lifts that bound.
+Work per candidate is linear in the searched candidate per term, plus at most min(Σ m·n, terms × MaxCells) score cells, where m is a fuzzy term's rune count and n the candidate's. The candidate is folded once per distinct (case, diacritics) mode among the terms, at most four times. Memory is bounded by the limits: at most about 25 × MaxCandidateBytes for each of those modes, plus as much again for the tables, plus 4 × MaxCells bytes (about 3.6 MB with the defaults and one mode, 9 MB with four), kept until the Matcher is garbage collected. A negative MaxCandidateBytes or MaxCells lifts that bound.
 
 ```go
 type Matcher struct {
@@ -472,9 +452,9 @@ type Options struct {
     // The prefixes are read in this order: "!" first, then a trailing
     // "$", then "'" or "^". So "'abc$" is an exact term for "abc" (the
     // "$" is dropped, not kept as a suffix), and "'abc'" needs at least
-    // three runes including the quotes. A boundary term matches only
-    // where the text starts at a word start and ends before white space,
-    // punctuation or the end.
+    // three runes including the quotes. A boundary term matches only a
+    // whole word: no letter or number right before or after it, so
+    // white space, "_", "/" and other punctuation bound a word.
     //
     // A term that is only "$" matches a literal "$". A term that is only
     // "!", "^" or "'" is dropped. All remaining terms must match (AND).
@@ -484,10 +464,12 @@ type Options struct {
     // the end is dropped. Parsing never fails.
     //
     // When Extended is false the whole pattern, spaces included, is one
-    // fuzzy term (or exact, with Exact).
+    // fuzzy term (or exact, with Exact). With it, a tab in the pattern
+    // reads as "\ ", a literal space, and case and diacritics are
+    // decided for each term by itself.
     //
-    // Not implemented yet: Compile returns an error matching
-    // errors.ErrUnsupported when Extended is true.
+    // Candidates longer than MaxCandidateBytes are searched only in
+    // part, so suffix and equal terms never match them.
     Extended bool
 
     // Exact swaps the meaning of plain and quoted terms: "abc" is an
@@ -525,6 +507,48 @@ type Options struct {
 }
 ```
 
+<details><summary>Example (Extended)</summary>
+<p>
+
+A search box that takes several words and fzf's operators: paths that start with "src", end in ".go" and are no tests.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/text/fuzzy"
+)
+
+func main() {
+	p, err := fuzzy.Compile("^src .go$ !test", &fuzzy.Options{Extended: true, Scheme: fuzzy.SchemePath})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	paths := []string{"src/main.go", "src/main_test.go", "docs/src.go", "src/app/menu.go", "src/go.mod"}
+	hits, err := p.NewMatcher().Rank(paths, nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	for _, h := range hits {
+		fmt.Println(paths[h.Index])
+	}
+}
+```
+
+#### Output
+
+```
+src/main.go
+src/app/menu.go
+```
+
+</p>
+</details>
+
 <a name="Pattern"></a>
 ## type Pattern
 
@@ -545,9 +569,7 @@ func Compile(pattern string, opt *Options) (*Pattern, error)
 
 Compile parses pattern and prepares it for matching. opt may be nil for the defaults; Compile copies it and keeps nothing that refers to it.
 
-Errors: a \*LimitError wrapping ErrTooLarge when pattern has more than MaxPatternRunes runes (checked before any normalization, so a huge pattern costs no folding work) or more than MaxTerms terms; an error wrapping ErrInvalidOption for an unknown Case, Diacritics or Scheme value or a Tiebreak list that breaks its rules. The pattern text itself never causes an error: every string is a valid pattern, and invalid UTF\-8 bytes match only the same bytes.
-
-Not implemented yet: with Options.Extended set, Compile returns an error matching errors.ErrUnsupported.
+Errors: a \*LimitError wrapping ErrTooLarge when pattern has more than MaxPatternRunes runes (checked before any normalization, so a huge pattern costs no folding work) or more than MaxTerms terms; an error wrapping ErrInvalidOption for an unknown Case, Diacritics or Scheme value or a Tiebreak list that breaks its rules. The pattern's syntax never causes an error: every string is a valid pattern, and invalid UTF\-8 bytes match only the same bytes.
 
 <a name="Pattern.Empty"></a>
 ### func (\*Pattern) Empty
@@ -680,7 +702,9 @@ Result describes one match.
 
 ```go
 type Result struct {
-    // Score says how good the match is; higher is better. It is the sum
+    // Score says how good the match is; higher is better. The values
+    // are fzf's and may change in a later release when fzf's do (see
+    // Status), so compare them only with each other. It is the sum
     // of the scores of the pattern's terms, clamped to 0..65535. A term
     // of m runes scores at most 26m+10 (a boundary term at most 26m+20)
     // under any scheme, and a negated term scores 0. Each matched

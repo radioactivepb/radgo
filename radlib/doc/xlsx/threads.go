@@ -72,7 +72,7 @@ func (s *SheetWriter) AddThread(t Thread) error {
 		return errors.New("xlsx: thread without posts")
 	}
 	if s.nPosts+len(t.Posts) > maxImages {
-		return errors.New("xlsx: too many comments")
+		return fmt.Errorf("%w: too many comments", ErrTooLarge)
 	}
 	var note strings.Builder
 	note.WriteString(threadNotice)

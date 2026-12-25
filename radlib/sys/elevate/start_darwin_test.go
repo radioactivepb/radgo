@@ -181,7 +181,7 @@ func TestDarwinBadHelpers(t *testing.T) {
 	helloTimeout = 2 * time.Second
 	defer func() { helloTimeout = old }()
 	for mode, want := range map[string]string{
-		"badhello": "protocol error",
+		"badhello": "different versions of radgo",
 		"wrongpid": "not the helper started",
 		"exit":     "exited before answering",
 		"nohello":  "did not answer in time",

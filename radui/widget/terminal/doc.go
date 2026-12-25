@@ -86,6 +86,6 @@
 //
 // # Status
 //
-// Experimental: depends on text/vt and sys/pty, both Experimental; the
-// API may change. Keyboard encoding is checked on Linux only.
+// Experimental: the API may change. Keyboard encoding is checked on Linux
+// only.
 package terminal

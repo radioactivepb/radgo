@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/text/vt"
 
 Package vt implements a terminal emulator core: an escape sequence parser and a screen model that understands the subset of xterm a shell and common TUI programs need, with scrollback and reflow, selection and search, OSC 8 links, OSC 133 shell integration marks, left and right margins, kitty graphics, sixel and iTerm2 inline images, and the kitty keyboard protocol's modes. Package keys, below it, turns key presses into the bytes a terminal sends.
 
-The front end owns the pty. It feeds the program's output to [Screen.Write](<#Screen.Write>), writes what [Options.OnReply] receives back to the pty, and draws [Screen.Line](<#Screen.Line>) (or [Screen.ViewLine](<#Screen.ViewLine>) when scrolled back):
+The front end owns the pty. It feeds the program's output to [Screen.Write](<#Screen.Write>), writes what [Options.OnReply](<#Options>) receives back to the pty, and draws [Screen.Line](<#Screen.Line>) (or [Screen.ViewLine](<#Screen.ViewLine>) when scrolled back):
 
 ```
 s := vt.NewScreen(80, 24, &vt.Options{
@@ -25,7 +25,7 @@ for y := range 24 {
 
 A Screen is not safe for concurrent use: feed it and read it from one goroutine, or under one lock. Callbacks (OnReply, the clipboard handler, PointerShapeKnown) run inside Write or [Screen.Resume](<#Screen.Resume>); only OnResume comes from another goroutine.
 
-Decoding a large image takes long: a PNG of 4K a third of a second. With [Options.OnResume] Write does not wait for it. The screen then keeps the output that comes after the image until the front end calls [Screen.Resume](<#Screen.Resume>):
+Decoding a large image takes long: a PNG of 4K a third of a second. With [Options.OnResume](<#Options>) Write does not wait for it. The screen then keeps the output that comes after the image until the front end calls [Screen.Resume](<#Screen.Resume>):
 
 ```
 OnResume: func() { ui.Post(func() { s.Resume(); redraw() }) },
@@ -37,11 +37,50 @@ Grapheme clusters and character widths come from unicode/segment and unicode/wid
 
 ### Text of other sizes
 
-With [Options.TextSizing] programs can send text of other sizes, by kitty's text sizing protocol (OSC 66). A piece of text then takes a block of cells, up to 49 wide and 7 high. [Screen.SizedText](<#Screen.SizedText>) says of each of them which text and size it is and where in the block the cell lies; a front end draws the text once over the block, cut to the cells that hold it. The rows of a block can be partly in the history. Copying and searching find the text once, in the block's first cell.
+With [Options.TextSizing](<#Options>) programs can send text of other sizes, by kitty's text sizing protocol (OSC 66). A piece of text then takes a block of cells, up to 49 wide and 7 high. [Screen.SizedText](<#Screen.SizedText>) says of each of them which text and size it is and where in the block the cell lies; a front end draws the text once over the block, cut to the cells that hold it. The rows of a block can be partly in the history. Copying and searching find the text once, in the block's first cell.
 
 Writing over or erasing a cell of a block removes the block. What of it is in the history already stays there, and a block that scrolls down partly off the screen keeps the rows still on it. Resize keeps the text: blocks of one row wrap like a wide character, and rows with taller ones stay as they are when the new width has room for them. If it has not, their text becomes normal text. A block can be left cut where Resize cuts rows: on the alternate screen, at the bottom, and where the shell draws again.
 
 One text has at most 4096 bytes, as the protocol says; a longer one is shown at the normal size. A Screen keeps 16 MiB of different texts and sizes, with 128 bytes counted for each besides its text, which is about 130,000 short ones. Those that no cell refers to are reclaimed, and if that does not make room, new text is shown at the normal size.
+
+### Differences from xterm and kitty
+
+What the public test suites esctest and vttest (for xterm) and kitty's own tests show to be different. internal/vtsuite runs them, and its testdata names each test.
+
+Not supported:
+
+```
+CSI ... $ r t v x z {       rectangles: DECCARA, DECRARA, DECCRA, DECFRA, DECERA, DECSERA
+CSI ? 3 h, CSI ... $ |      132 columns: DECCOLM (modes 40 and 95 too), DECSCPP
+CSI ? 45 h, CSI ? 41 h      reverse wraparound, the more fix
+CSI ? 2 l, ESC Z            VT52 mode, DECID
+CSI ... " p                 operating levels (DECSCL); ESC SP G and 8-bit controls
+ESC # 3 to ESC # 6          lines of double width and height
+ESC ( ) * + and a letter    character sets but ASCII (B) and line drawing (0)
+ESC V, ESC W                guarded areas (SPA, EPA); DECSCA is supported
+OSC 5, 105, 4 from 256 on   special colours; also colours given as CIE or TekHVC
+DCS $ q                     DECRQSS for DECSACE, DECSASD, DECSSDT, DECSLPP, DECSNLS
+CSI ? 53 n, 62, 63, 75, 85  reports of a locator, macros, checksums, sessions
+CSI n + T                   scrolling back rows from the history (kitty)
+CSI > ... SP q              more than one cursor (kitty)
+CSI ? 2033 h                reports whether the window can be seen (kitty)
+APC G ... P= Q= H= V=       images placed relative to others (kitty)
+```
+
+On purpose:
+
+```
+CSI ... t, CSI 20 t, 21 t   programs neither move the window nor read its title
+CSI ... * y, CSI ... # |    nor what others have written (DECRQCRA, XTREPORTSGR)
+CSI c, CSI > c              DA1 and DA2 say VT220, with what a Screen has
+CSI n b                     REP repeats the last character also after a control
+OSC 4;n;rgbi:...            is taken as it is, without X11's gamma
+F3 with Shift, Alt, Ctrl    CSI 1;n R as in xterm; kitty sends CSI 13;n ~
+a full row                  CUB, BS and IND after it work as in xterm, not as in kitty
+letters and their accents   are composed (NFC); a cell keeps 16 combining characters
+U+00AD, U+200B              a soft hyphen takes a cell, a zero width space is dropped
+images with a number (I=)   get ids from 2147483649 on
+```
 
 ### Security
 
@@ -49,13 +88,13 @@ Everything Write receives is untrusted: a program on another machine (over ssh) 
 
 - CSI parameters are capped at 32 a sequence and each at about a million; a sequence with more than four intermediate bytes is ignored.
 - An OSC string over 8 MiB, and a DCS or APC string over about 85 MiB (64 MiB of image data in base64), is dropped whole. Only a kitty command for a larger image as plain pixels (f=24, f=32), within Options.MaxImageBytes, may have as much as those pixels take. An image sent in chunks can hold what came before, up to the same limit, and one more string. Of a kitty command's control data at most 64 KiB is read; one with more is ignored. The parser lets go of a big string's buffer once the string ends or is too long. An OSC with an iTerm2 image may have 85 MiB too, and an iTerm2 image sent in parts 64 MiB once decoded from base64.
-- Images: at most [DefaultMaxImageBytes](<#DefaultMaxImageBytes>) (64 MiB) of decoded pixels a screen ([Options.MaxImageBytes]), 4096 images, 4096 placements and 4096 virtual placements, 1000 frames an image, and 1000 cells either way for one placement. The oldest images and placements are dropped first. One image may take at most that whole budget as RGBA (4 bytes a pixel); its size is checked before it is decoded and a larger one is refused (kitty: EFBIG; sixel: drawing past the limit is dropped; iTerm2: not shown), so decoding one allocates at most a few times that. A zlib stream that inflates past 64 MiB (Options.MaxImageBytes if that is less), or the size of the pixels asked for if that is more, is refused too. Sixel drawing is bounded in work (pixels painted over and over stop being drawn).
+- Images: at most [DefaultMaxImageBytes](<#DefaultMaxImageBytes>) (64 MiB) of decoded pixels a screen ([Options.MaxImageBytes](<#Options>)), 4096 images, 4096 placements and 4096 virtual placements, 1000 frames an image, and 1000 cells either way for one placement. The oldest images and placements are dropped first. One image may take at most that whole budget as RGBA (4 bytes a pixel); its size is checked before it is decoded and a larger one is refused (kitty: EFBIG; sixel: drawing past the limit is dropped; iTerm2: not shown), so decoding one allocates at most a few times that. A zlib stream that inflates past 64 MiB (Options.MaxImageBytes if that is less), or the size of the pixels asked for if that is more, is refused too. Sixel drawing is bounded in work (pixels painted over and over stop being drawn).
 - Work on images: decoding, reading files, copying frames and scrolling rows for a tall image is counted as bytes of pixels, a PNG two to four times, a JPEG, GIF or TIFF about the same and a sixel twice. A JPEG counts for each of its scans, and may have 4, or 30 if it is progressive. After an allowance of 256 MiB (four times Options.MaxImageBytes if that is more), each byte written pays for 256 bytes and each second for 256 MiB. Past that a kitty command gets EBUSY and a sixel or iTerm2 image is not drawn. Data in shared memory or a temporary file that is removed after reading counts as written.
 - A file is waited for for a second, as it can be on a network mount whose server is gone. While two such files are still without an answer others are refused.
-- With [Options.OnResume], one image is decoded at a time, and at most 8 MiB of output, and one Write, are kept meanwhile. Past that Write waits for the image.
-- Titles, notifications, user variables, colour, title and pointer stacks, prompt marks and command events are each bounded; history is [Options.Scrollback] lines.
+- With [Options.OnResume](<#Options>), one image is decoded at a time, and at most 8 MiB of output, and one Write, are kept meanwhile. Past that Write waits for the image.
+- Titles, notifications, user variables, colour, title and pointer stacks, prompt marks and command events are each bounded; history is [Options.Scrollback](<#Options>) lines.
 
-Replies never echo a control character or free text from the request, so a query cannot type a command into the shell: what they repeat are names the terminal knows, ids of a restricted form, and hex or base64. Images are read from files only when [Options.FileMedia] allows it, and then only regular files outside /proc, /sys and /dev.
+Replies never echo a control character or free text from the request, so a query cannot type a command into the shell: what they repeat are names the terminal knows, ids of a restricted form, and hex or base64. Images are read from files only when [Options.FileMedia](<#Options>) allows it, and then only regular files outside /proc, /sys and /dev.
 
 Grapheme clusters and OSC 8 link URIs are interned in tables of each Screen's own, so a Cell stays 20 bytes: a Cell's Rune (when [IsCluster](<#IsCluster>)) and its Link are ids in the Screen that produced the cell, and mean nothing in another; [Screen.CellText](<#Screen.CellText>), [Screen.ClusterText](<#Screen.ClusterText>) and [Screen.LinkURI](<#Screen.LinkURI>) read them. Each table holds up to 2^20 clusters, and 65535 links with 16 MiB of URIs. When one is full, ids no cell refers to any more are reclaimed (on the screens, in the history, and for links in the cursors); if none can be, a mark that would make a new cluster is dropped and a new link shows as plain text. One pane filling its tables does not affect another.
 
@@ -63,7 +102,9 @@ Because ids are reclaimed once no cell of the Screen uses them, a Cell copied ou
 
 ### Status
 
-Experimental: contributed from RadTerm (internal/vt), where it is the terminal every RadTerm window runs. It is checked against RadTerm's own tests and daily use, not against xterm's or kitty's test suites; sixel and kitty graphics, reflow and the shell integration heuristics are the least checked parts.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), but for the names marked Experimental: those new in 0.7 that no app has used for long yet, text of other sizes, and the calls that take a new size when the shell draws its prompt again ([Screen.ResizeAtRedraw](<#Screen.ResizeAtRedraw>) and what belongs to it) or say which shell that is ([Screen.SetShell](<#Screen.SetShell>)), which still change with the shells they follow.
+
+The package comes from RadTerm (internal/vt), where it is the terminal every window runs. Besides RadTerm's own tests and daily use it is checked with the public test suites esctest and vttest and with kitty's own tests: what differs is not supported or on purpose, and listed under "Differences from xterm and kitty". They don't cover sixel and iTerm2 pictures, the shell integration, and most of reflow, which are the least checked parts. How a sequence is taken may still get closer to what xterm does.
 
 <details><summary>Example</summary>
 <p>
@@ -597,7 +638,7 @@ type Modes struct {
     FocusReport bool // 1004: send CSI I / CSI O when focus changes
     SyncOutput  bool // 2026: the program is mid-update; see SyncHold
     // 2027: a grapheme cluster takes one cell group, as wide as the
-    // cluster; see Screen.cluster. Off, every character advances the
+    // cluster. Off, every character advances the
     // cursor by its own width, as wcwidth has it.
     GraphemeCluster bool
     // 2031: report the theme turning dark or light (CSI ? 997 ; 1|2 n).
@@ -630,8 +671,6 @@ func (m Modes) Keys() keys.Modes
 ```
 
 Keys returns the modes that change what keys send, for keys.Encode.
-
-Experimental: new in 0.7.
 
 <a name="MouseMode"></a>
 ## type MouseMode
@@ -842,7 +881,7 @@ Experimental: new in 1.0.
 <a name="Pos"></a>
 ## type Pos
 
-Pos is a position in the combined history\+screen buffer. Line numbers are stable while new output arrives: the first screen row is line History.total, the newest history line is total\-1, and so on. A change of width renumbers them; see Resize.
+Pos is a position in the combined history\+screen buffer. Line numbers are stable while new output arrives: the bottom screen row is [Screen.LastLine](<#Screen.LastLine>), the row above it one less, and so on up into the history, whose oldest line is [Screen.FirstLine](<#Screen.FirstLine>). A change of width renumbers them; see [Screen.Resize](<#Screen.Resize>).
 
 ```go
 type Pos struct {
@@ -908,8 +947,6 @@ type PromptMark struct {
     // Out is where the command's output starts (the 133 C mark), also
     // when it starts with blank lines. Without Ran, Out.Line is -1; it is
     // below FirstLine if that row is no longer in the history.
-    //
-    // Experimental: new in 0.6.
     Out Pos
 }
 ```
@@ -1126,8 +1163,6 @@ func (s *Screen) HistoryEdits() int
 
 HistoryEdits counts the changes to lines that were in the history already: a reflow, or rows of a shell's prompt taken out of it or put back (see ResizeAtRedraw). As long as it stays the same, the line of a number (see Pos) never changes, so a drawing of it can be kept. Lines that come in at the end or are dropped at the start do not count.
 
-Experimental: new in 0.4.
-
 <a name="Screen.HistoryLen"></a>
 ### func (\*Screen) HistoryLen
 
@@ -1328,7 +1363,7 @@ ReportSize sends the size in\-band (mode 2048: CSI 48 ; rows ; cols ; height px 
 func (s *Screen) Resize(cols, rows int, track ...*Pos)
 ```
 
-Resize changes the grid size. When the width changes, the primary screen and its history are reflowed (see reflow.go): wrapped lines are joined and wrapped again, and the cursor stays on its character. The alternate screen is truncated or padded, and so is the primary screen when only the height changes: if the cursor would fall off the bottom then, the content scrolls up so the cursor line stays visible. A taller screen whose text reached the bottom row takes lines back from the history, so the text stays at the bottom, as it does when the width changes.
+Resize changes the grid size. When the width changes, the primary screen and its history are reflowed: wrapped lines are joined and wrapped again, and the cursor stays on its character. The alternate screen is truncated or padded, and so is the primary screen when only the height changes: if the cursor would fall off the bottom then, the content scrolls up so the cursor line stays visible. A taller screen whose text reached the bottom row takes lines back from the history, so the text stays at the bottom, as it does when the width changes.
 
 Reflowing renumbers lines, so a Pos from before means something else after. Pass pointers to the positions to keep (each once): they are changed to where their text is now. Lines that scroll into history during a reflow are not counted by TakeScrolled; pass the position of the top of a scrolled\-back view instead.
 
@@ -1339,7 +1374,9 @@ Reflowing renumbers lines, so a Pos from before means something else after. Pass
 func (s *Screen) ResizeAtRedraw(cols, rows int, track ...*Pos)
 ```
 
-ResizeAtRedraw resizes the screen to cols by rows when the shell next starts to draw its prompt again, as it does once it has been told of that size: see pendingSize. Call it while the shell is editing its command line (SetShellEditing) and the primary screen is shown; track is as for Resize, and the positions must stay valid until the resize is done or cancelled. TakeResized reports when it has been done. A second call replaces the first.
+ResizeAtRedraw resizes the screen to cols by rows when the shell next starts to draw its prompt again, as it does once it has been told of that size. Call it while the shell is editing its command line (SetShellEditing) and the primary screen is shown; track is as for Resize, and the positions must stay valid until the resize is done or cancelled. TakeResized reports when it has been done. A second call replaces the first.
+
+Experimental: it follows how shells draw again after a new size.
 
 Experimental: how a shell's redraw is followed may still change.
 

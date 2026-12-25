@@ -23,6 +23,8 @@ radlib/net/ftp: -
 radlib/net/download: -
 radlib/auth/oauth2: -
 radlib/auth/oidc: -
+radlib/text/vt: -
+radlib/text/vt/keys: -
 radlib/sys/pty: -
 radlib/sys/elevate: -
 radlib/doc/docx: PageSetup.ZeroMargins, PageSetup.ZeroHeader, PageSetup.ZeroFooter

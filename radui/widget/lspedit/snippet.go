@@ -26,8 +26,9 @@ const maxSnippetText = 4 << 20
 const maxSnippetVar = 4096
 
 // maxSnippetTime bounds the time spent on that, on the UI goroutine: a
-// snippet can also take many steps to make little text, or none.
-const maxSnippetTime = 200 * time.Millisecond
+// snippet can also take many steps to make little text, or none. A var
+// so that the test does not depend on how fast the machine is.
+var maxSnippetTime = 200 * time.Millisecond
 
 // widgetSnippet is s as CodeEditor takes it.
 func widgetSnippet(s lsp.Snippet) *widget.Snippet {

@@ -11,7 +11,13 @@ import (
 // packed 1-bit rows, (Columns+7)/8 bytes each, as the filter defines its
 // output. Missing parameters take the table 11 defaults. Data that uses
 // uncompressed mode is reported as an *UnsupportedFilterError.
-func ccittDecode(data []byte, parms Dict, max int64) ([]byte, error) {
+//
+// parms also has the Height of an image, put there by plan. Without Rows it
+// is the row count: decoding stops there, so bytes after the last row (the
+// separator before an inline image's EI, padding) are not read as rows. It
+// is too when Rows is less and EndOfBlock is true, since the end-of-block
+// code and not Rows then ends the data (table 11).
+func ccittDecode(data []byte, parms Dict, limit int64) ([]byte, error) {
 	p := ccitt.Params{
 		K:                      intParm(parms, "K", 0),
 		Columns:                intParm(parms, "Columns", 1728),
@@ -22,18 +28,24 @@ func ccittDecode(data []byte, parms Dict, max int64) ([]byte, error) {
 		BlackIs1:               boolParm(parms, "BlackIs1", false),
 		DamagedRowsBeforeError: intParm(parms, "DamagedRowsBeforeError", 0),
 	}
-	if p.Rows < 0 {
-		p.Rows = 0
+	rows := max(p.Rows, 0)
+	p.Rows = rows
+	if h := intParm(parms, "Height", 0); rows == 0 || p.EndOfBlock && h > rows {
+		p.Rows = h
 	}
 	if p.DamagedRowsBeforeError < 0 {
 		p.DamagedRowsBeforeError = 0
 	}
-	out, err := ccitt.Decode(data, p, max)
+	out, err := ccitt.Decode(data, p, limit)
 	switch {
 	case err == nil:
 		return out, nil
 	case errors.Is(err, ccitt.ErrTooLarge):
 		return out, ErrTooLarge
+	case rows > 0 && len(out) >= rows*((p.Columns+7)/8):
+		// Every row that Rows promises is there; what follows is no row,
+		// as when the end-of-block code is missing.
+		return out, nil
 	case errors.Is(err, ccitt.ErrUncompressed):
 		return out, &UnsupportedFilterError{"CCITTFaxDecode"}
 	default:

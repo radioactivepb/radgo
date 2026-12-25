@@ -4,7 +4,7 @@ package keys
 // is printed on it (Key.Code: KeyQ is the key that types "q") or by its place
 // (Key.Position: KeyQ is the key right of Tab, also where it types "a"). The
 // numbers are this package's own on every system. They are those of Linux's
-// evdev, but for the keypad's navigation keys.
+// evdev, but for the keypad's navigation keys and those evdev has none for.
 type Code uint32
 
 const (
@@ -155,6 +155,30 @@ const (
 	KeyKPPageDown
 	KeyKPInsert
 	KeyKPDelete
+)
+
+// Keys that a program can be told of with the kitty keyboard protocol only,
+// and that keyboards rarely have. A front end's AltGr is KeyRightAlt, unless
+// it wants programs to tell the two apart.
+const (
+	KeyF25 Code = 0x1100 + iota
+	KeyF26
+	KeyF27
+	KeyF28
+	KeyF29
+	KeyF30
+	KeyF31
+	KeyF32
+	KeyF33
+	KeyF34
+	KeyF35
+	KeyMediaReverse
+	KeyLeftHyper
+	KeyRightHyper
+	KeyLeftMeta
+	KeyRightMeta
+	KeyISOLevel3Shift
+	KeyISOLevel5Shift
 )
 
 // keypadNav has, for each key of the keypad that navigates with Num Lock

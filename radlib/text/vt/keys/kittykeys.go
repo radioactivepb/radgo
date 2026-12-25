@@ -13,6 +13,9 @@ var kittyCodes = map[Code]rune{
 	KeyLeftCtrl: kittyLeftControl, KeyRightCtrl: kittyRightControl,
 	KeyLeftAlt: kittyLeftAlt, KeyRightAlt: kittyRightAlt,
 	KeyLeftSuper: kittyLeftSuper, KeyRightSuper: kittyRightSuper,
+	KeyLeftHyper: kittyLeftHyper, KeyRightHyper: kittyRightHyper,
+	KeyLeftMeta: kittyLeftMeta, KeyRightMeta: kittyRightMeta,
+	KeyISOLevel3Shift: kittyISOLevel3Shift, KeyISOLevel5Shift: kittyISOLevel5Shift,
 	// The keypad, as if NumLock were on (like the printable table).
 	KeyKPMultiply: kittyKPMultiply, KeyKPSubtract: kittyKPSubtract, KeyKPAdd: kittyKPAdd, KeyKPDivide: kittyKPDivide, KeyKPDecimal: kittyKPDecimal,
 	KeyKP7: kittyKP0 + 7, KeyKP8: kittyKP0 + 8, KeyKP9: kittyKP0 + 9, KeyKP4: kittyKP0 + 4, KeyKP5: kittyKP0 + 5,
@@ -26,7 +29,7 @@ var kittyCodes = map[Code]rune{
 	KeyMediaPlay: kittyMediaPlay, KeyMediaPause: kittyMediaPause, KeyMediaPlayPause: kittyMediaPlayPause,
 	KeyMediaStop: kittyMediaStop, KeyMediaFastForward: kittyMediaFastForward, KeyMediaRewind: kittyMediaRewind,
 	KeyMediaTrackNext: kittyMediaTrackNext, KeyMediaTrackPrevious: kittyMediaTrackPrevious,
-	KeyMediaRecord: kittyMediaRecord, KeyLowerVolume: kittyLowerVolume, KeyRaiseVolume: kittyRaiseVolume,
+	KeyMediaRecord: kittyMediaRecord, KeyMediaReverse: kittyMediaReverse, KeyLowerVolume: kittyLowerVolume, KeyRaiseVolume: kittyRaiseVolume,
 	KeyMuteVolume: kittyMuteVolume,
 }
 
@@ -38,6 +41,8 @@ func kittyCode(key Code) rune {
 		return kittyF1 + rune(key-KeyF1)
 	case key >= KeyF13 && key <= KeyF24:
 		return kittyF13 + rune(key-KeyF13)
+	case key >= KeyF25 && key <= KeyF35:
+		return kittyF13 + 12 + rune(key-KeyF25)
 	}
 	if c := kittyCodes[key]; c != 0 {
 		return c

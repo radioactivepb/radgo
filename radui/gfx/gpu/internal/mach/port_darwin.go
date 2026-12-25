@@ -44,10 +44,6 @@ const (
 
 	helloID = 0x72616467
 	rightID = helloID + 1
-
-	// How long Send waits for a place in the queue. It has so many that this
-	// can only happen when the other process hangs.
-	sendLimit = time.Second
 )
 
 // message is a mach_msg_header_t and, in one with a right, what follows it.
@@ -126,7 +122,7 @@ func closeReceiver(port uint32) {
 func (m *message) send(to uint32, size uint32) error {
 	m.bits |= copySend
 	m.size, m.remote = size, to
-	return call("mach_msg", uintptr(unsafe.Pointer(m)), optionSend|optionSendTimeout, uintptr(size), 0, 0, milliseconds(sendLimit), 0)
+	return call("mach_msg", uintptr(unsafe.Pointer(m)), optionSend|optionSendTimeout, uintptr(size), 0, 0, 0, 0) // it never waits
 }
 
 func (m *message) receive(from uint32, limit time.Duration) error {
@@ -236,7 +232,8 @@ type Port struct {
 }
 
 // Send gives the other process a right, too: r stays the caller's. The
-// number is what the other process asks its Inbox for.
+// number is what the other process asks its Inbox for. Send never waits: if
+// a thousand rights lie there already, the error is [ErrTime].
 func (p *Port) Send(r Right) (number uint64, err error) {
 	if p.to == 0 {
 		return 0, ErrEnded

@@ -47,8 +47,6 @@ type CompletionItem struct {
 	// Snippet, if set, is inserted in place of Text and Label, with its
 	// tab stops, as InsertSnippet does: a language server's snippet,
 	// parsed.
-	//
-	// Experimental: see Snippet.
 	Snippet *Snippet
 	// Filter, if set, is matched against the typed word in place of
 	// Label.

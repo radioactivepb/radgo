@@ -39,7 +39,8 @@ type Options struct {
 	// EditFolders are the folders in which rename and code actions may
 	// change files that no editor holds (lsp.ApplyFile). A workspace
 	// edit that touches any other file is refused as a whole, with a
-	// toast. Nil refuses every file that is not open.
+	// toast, and so is one that touches a file in a .git, .hg or .svn
+	// folder, wherever it is. Nil refuses every file that is not open.
 	EditFolders []string
 	// NoHover turns off hover text; diagnostics still show when the
 	// pointer rests on them. NoSignatureHelp turns off signature help.

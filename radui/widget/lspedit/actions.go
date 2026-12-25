@@ -320,7 +320,8 @@ func onThisComputer(p string, windows bool) bool {
 // to asked's, nil for what the server has now), and to files inside
 // folders. Every edit is checked before any is made: a file outside
 // folders, a file that an editor holds while its server is not running,
-// a file named twice, a document closed since the server was asked, or
+// a file named twice, a file in a version control folder, open or not
+// (vcsfiles.go), a document closed since the server was asked, or
 // opened since unless the edit names its version, one whose text for the
 // edit is unknown, or edits that no longer fit an open document refuse
 // the whole edit. Files are written before documents change; a failure
@@ -364,6 +365,9 @@ func applyEdit(we *lsp.WorkspaceEdit, c *lsp.Client, own *Binding, v int32, aske
 	for u, es := range we.Changes {
 		if len(es) == 0 {
 			continue
+		}
+		if underVersionControl(u) {
+			return fmt.Errorf("not applied, because it changes %s: %w", u, errVersionControl)
 		}
 		key := fileKey(u)
 		if seen[key] {

@@ -39,4 +39,13 @@ jobs:
           $env:RADUI_UIA_LOG = "$PWD\uia-newwin.log"
           ./zzuiac.exe -narrator -appfirst -newwin | Select-String 'RESULT|scenario|front|second window' | ForEach-Object { "$_" }
           Get-Process zzsr, Narrator -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          $env:ZZ_V = "advise"
+          foreach ($o in @('-appfirst', '-appfirst=false')) {
+            "=================== advise $o"
+            $env:RADUI_UIA_LOG = "$PWD\advise$o.log"
+            ./zzuiac.exe -narrator $o | Select-String 'RESULT|scenario|typing|subscribed|Narrator running|app started' | ForEach-Object { "$_" }
+            Get-Content $env:RADUI_UIA_LOG | Where-Object { $_ -match ' advise | notification ' } | ForEach-Object { $_ -replace ' notification .*', ' notification' }
+            Get-Process zzsr, Narrator -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep 3
+          }
           exit 0

@@ -56,3 +56,22 @@ func dropEvs(evs []uiaEv) {
 		e.o.release()
 	}
 }
+
+// IRawElementProviderAdviseEvents, {A407B27B-0F6D-4427-9292-473C7BF93258}.
+var iidAdvise = guid{0xa407b27b, 0x0f6d, 0x4427, [8]byte{0x92, 0x92, 0x47, 0x3c, 0x7b, 0xf9, 0x32, 0x58}}
+
+func zzAdvise(what string) func(o *comObject, a *callArgs) uintptr {
+	return func(o *comObject, a *callArgs) uintptr {
+		var props []int32
+		if p := a.word(1); p != 0 {
+			// SAFEARRAY on a 64-bit system: data at 16, the count at 24.
+			data := *(*uintptr)(ptrAt(p + 16))
+			n := *(*uint32)(ptrAt(p + 24))
+			for i := range min(n, 40) {
+				props = append(props, *(*int32)(ptrAt(data + uintptr(4*i))))
+			}
+		}
+		zzLog("advise %s event %d props %v role %d", what, int32(a.word(0)), props, o.key.role)
+		return 0
+	}
+}

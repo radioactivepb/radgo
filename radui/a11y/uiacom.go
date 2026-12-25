@@ -77,6 +77,7 @@ const (
 	uiGridItem
 	uiTable
 	uiTableItem
+	uiAdvise // trace only
 	nIfaces
 )
 
@@ -117,6 +118,10 @@ func init() {
 	def := func(i ifaceIndex, name string, iid *guid, ms ...comMethod) {
 		comIfaces[i] = comIface{name, iid, append(append([]comMethod(nil), unk...), ms...)}
 	}
+	def(uiAdvise, "IRawElementProviderAdviseEvents", &iidAdvise,
+		comMethod{"AdviseEventAdded", []param{pWord, pWord}, true, zzAdvise("added")},
+		comMethod{"AdviseEventRemoved", []param{pWord, pWord}, true, zzAdvise("removed")},
+	)
 	def(uiSimple, "IRawElementProviderSimple", &iidIRawElementProviderSimple,
 		comMethod{"get_ProviderOptions", []param{oI4}, true, providerOptions},
 		m("GetPatternProvider", pWord, oPtr),

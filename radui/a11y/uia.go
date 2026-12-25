@@ -339,6 +339,9 @@ func ifacesOf(r Role, root bool) ifaceSet {
 	s := setOf(uiSimple, uiFragment)
 	if root {
 		s |= setOf(uiFragmentRoot)
+		if zzV == "advise" {
+			s |= setOf(uiAdvise)
+		}
 	}
 	if int(r) < len(rolePatterns) {
 		s |= rolePatterns[r]

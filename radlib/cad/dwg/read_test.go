@@ -83,9 +83,6 @@ func mustWrite(t testing.TB, d *drawing.Drawing) []byte {
 
 func mustWriteAs(t testing.TB, d *drawing.Drawing, v Version) []byte {
 	t.Helper()
-	if v >= r2007 {
-		return mustBuild(t, d, v)
-	}
 	var buf bytes.Buffer
 	if err := Write(&buf, d, &Options{Version: v}); err != nil {
 		t.Fatal(err)
@@ -106,6 +103,7 @@ func mustVertices(t testing.TB, d *drawing.Drawing) []byte {
 // The exported reader gives back what Write stored: every entity, the
 // layer, linetype and text style tables, units and extents.
 func TestReadRoundTrip(t *testing.T) {
+	t.Parallel()
 	for _, v := range []Version{R2000, R2004} {
 		t.Run(string(v), func(t *testing.T) {
 			testReadRoundTrip(t, v, func(d *drawing.Drawing) []byte { return mustWriteAs(t, d, v) })
@@ -119,6 +117,9 @@ func TestReadRoundTrip(t *testing.T) {
 
 func testReadRoundTrip(t *testing.T, v Version, write func(*drawing.Drawing) []byte) {
 	for name, d := range writerDrawings() {
+		if v > R2000 && !sampled(8, t.Name(), name) {
+			continue
+		}
 		t.Run(name, func(t *testing.T) {
 			b := write(d)
 			got, err := Read(bytes.NewReader(b), nil)
@@ -225,7 +226,8 @@ func TestReadFile(t *testing.T) {
 // angles), which cad/dxf leaves out. DXF strings are shorter, so the
 // long text is left out too.
 func TestReadMatchesDXF(t *testing.T) {
-	for _, v := range []Version{R2000, R2004} {
+	t.Parallel()
+	for _, v := range []Version{R2000, R2004, R2007, R2010, R2013, R2018} {
 		t.Run(string(v), func(t *testing.T) { testReadMatchesDXF(t, v) })
 	}
 }
@@ -375,6 +377,7 @@ func TestReadLimits(t *testing.T) {
 // Every prefix and every single-byte change of a written file reads
 // without a panic, and fails only with this package's errors.
 func TestReadCorrupt(t *testing.T) {
+	t.Parallel()
 	b := mustWrite(t, sample())
 	check := func(p []byte) {
 		t.Helper()

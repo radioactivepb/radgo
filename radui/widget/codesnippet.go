@@ -217,6 +217,10 @@ func (c *CodeEditor) InsertSnippet(start, end int, s Snippet) {
 			p := sn.spans[sn.stops[0][0]]
 			sa, sb = p.start, p.end
 		}
+		// A program's text, not the word typed: replace counts it as
+		// the user's, so the list and an ask under way go here (#469).
+		c.CloseCompletions()
+		c.compAsk.reset = true
 		c.buf.Seal()
 		c.replace(start, end, out)
 		c.buf.Seal()
@@ -733,7 +737,7 @@ func (c *CodeEditor) showChoices() {
 	c.CloseCompletions()
 	x := sn.spans[sn.prim]
 	cp := c.newCompletions()
-	cp.choice, cp.word = true, x.start
+	cp.choice, cp.word, cp.stop = true, x.start, c.slice(x.start, x.end)
 	for _, s := range sn.choices[sn.cur] {
 		cp.items = append(cp.items, CompletionItem{Label: s})
 	}

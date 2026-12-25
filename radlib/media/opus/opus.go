@@ -192,8 +192,9 @@ func NewReader(r io.Reader, opt *Options) (*Reader, error) {
 // Track.ID id, or for its first Opus track if id is 0. The container can be a
 // matroska.Reader (.mka, .webm), mp4.Reader or ogg.Reader. d must be at its
 // start, and other packets that the Reader comes across are lost, so d should
-// have no other reader. SeekFrame works if d is a media.Seeker whose input can
-// seek.
+// have no other reader. If Ogg or Matroska gives a duration, the first packet
+// is read here, since Length depends on it. SeekFrame works if d is a
+// media.Seeker whose input can seek.
 func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
 	var t *media.Track
 	tracks := d.Tracks()
@@ -223,7 +224,7 @@ func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
 	r.format = audio.Format{SampleRate: SampleRate, Channels: h.channels, Layout: h.layout}
 	r.t.add(t, h)
 	r.use(h)
-	if r.t.exact && r.t.length > 0 {
+	if r.t.late && r.t.length > 0 {
 		r.t.peek() // the length counts from the first packet; an error comes again
 	}
 	return r, nil

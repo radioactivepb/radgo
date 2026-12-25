@@ -42,7 +42,9 @@ func (b *Builder) ownAll(ts []*Step) []*Step {
 // Checksums adds a step that writes OutDir/SHA256SUMS, in the format
 // sha256sum -c reads, for the regular files the steps in from output
 // (directories are skipped), named relative to OutDir. It depends on
-// from and is cacheable. It panics like [Builder.Step].
+// from and is cacheable. There can be one: as a second would overwrite the
+// file, [Builder.Run] fails when it is to run. It panics like
+// [Builder.Step].
 func (b *Builder) Checksums(name string, from ...*Step) *Step {
 	deps := b.ownAll(from)
 	out := filepath.Join(b.outDir, "SHA256SUMS")
@@ -65,6 +67,7 @@ func (b *Builder) Checksums(name string, from ...*Step) *Step {
 		return writeAtomic(out, []byte(sb.String()), 0o644)
 	})
 	s.DependOn(from...).Key().Outputs(out)
+	s.claim(out, "give one step the files of both")
 	return s
 }
 

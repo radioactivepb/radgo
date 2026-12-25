@@ -13,8 +13,7 @@
 // takes its minor axis as N x major, so the extrusion turns its parameters.
 // LINE and SPLINE are in world coordinates and need nothing from here.
 //
-// It is written for cad/dwg and cad/dxf alike; cad/dxf has code of its own
-// that does the same.
+// cad/dwg and cad/dxf both use it.
 //
 // The functions expect finite numbers. Very large ones can overflow, so a
 // caller that must not keep an infinity or NaN checks what it gets.
@@ -25,6 +24,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 	"git.radon.win/radon/radgo/radlib/cad/internal/arcsweep"
+	"git.radon.win/radon/radgo/radlib/cad/internal/expand"
 )
 
 // tilt is the largest sideways part of a unit extrusion that is read as ±Z
@@ -62,16 +62,16 @@ func New(n [3]float64) (s System, ok bool) {
 	if n == [3]float64{0, 0, 1} {
 		return System{kind: world, identity: true, n: n, ax: [3]float64{1, 0, 0}, ay: [3]float64{0, 1, 0}}, true
 	}
-	n, ok = unit3(n)
+	n, ok = Unit(n)
 	if !ok {
 		return s, false
 	}
 	if math.Abs(n[0]) < 1.0/64 && math.Abs(n[1]) < 1.0/64 {
-		s.ax, _ = unit3(cross3([3]float64{0, 1, 0}, n))
+		s.ax, _ = Unit(cross3([3]float64{0, 1, 0}, n))
 	} else {
-		s.ax, _ = unit3(cross3([3]float64{0, 0, 1}, n))
+		s.ax, _ = Unit(cross3([3]float64{0, 0, 1}, n))
 	}
-	s.ay, _ = unit3(cross3(n, s.ax))
+	s.ay, _ = Unit(cross3(n, s.ax))
 	s.n = n
 	switch {
 	case math.Hypot(n[0], n[1]) >= tilt:
@@ -84,9 +84,12 @@ func New(n [3]float64) (s System, ok bool) {
 	return s, true
 }
 
-// unit3 scales v to length 1; ok is false for the zero vector. It scales
+// Tilted reports whether the plane is not parallel to world XY.
+func (s *System) Tilted() bool { return s.kind == tilted }
+
+// Unit scales v to length 1; ok is false for the zero vector. It scales
 // by the largest component first, so huge components do not overflow.
-func unit3(v [3]float64) ([3]float64, bool) {
+func Unit(v [3]float64) ([3]float64, bool) {
 	m := math.Max(math.Abs(v[0]), math.Max(math.Abs(v[1]), math.Abs(v[2])))
 	if !(m > 0) || math.IsInf(m, 0) {
 		return v, false
@@ -111,9 +114,33 @@ func (s *System) Point(x, y, z float64) drawing.Point {
 	}
 }
 
-// vec maps the OCS direction (x, y) to world XY.
-func (s *System) vec(x, y float64) drawing.Point {
+// Vec maps the OCS direction (x, y) to world XY.
+func (s *System) Vec(x, y float64) drawing.Point {
 	return drawing.Point{X: x*s.ax[0] + y*s.ay[0], Y: x*s.ax[1] + y*s.ay[1]}
+}
+
+// Insert returns how a block at the OCS point (x, y, z) goes to world XY,
+// with its scales and its rotation in degrees, and the steps of its columns
+// and rows, which turn with it but are not scaled.
+func (s *System) Insert(x, y, z, sx, sy, deg, colStep, rowStep float64) (m expand.Matrix, col, row drawing.Point) {
+	sin, cos := expand.Sincos(deg)
+	m = matrix(s.Vec(cos*sx, sin*sx), s.Vec(-sin*sy, cos*sy), s.Point(x, y, z))
+	return m, s.Vec(cos*colStep, sin*colStep), s.Vec(-sin*rowStep, cos*rowStep)
+}
+
+// Frame returns the matrix of something at the world point at whose x axis is
+// the world direction x, of length 1, in this plane, which is not tilted.
+func (s *System) Frame(x, at drawing.Point) expand.Matrix {
+	y := drawing.Point{X: -x.Y, Y: x.X}
+	if s.kind == mirror {
+		y = drawing.Point{X: x.Y, Y: -x.X}
+	}
+	return matrix(x, y, at)
+}
+
+// matrix takes the axes to x and y and the origin to o.
+func matrix(x, y, o drawing.Point) expand.Matrix {
+	return expand.Matrix{A: x.X, B: x.Y, C: y.X, D: y.Y, E: o.X, F: o.Y}
 }
 
 // Vertices maps polyline vertices at elevation z to the world, in place.
@@ -162,7 +189,7 @@ func (s *System) Circle(st drawing.Style, cx, cy, cz, r float64, full bool, star
 	}
 	// A point of the circle is c + r·cos a·X + r·sin a·Y: an ellipse
 	// with conjugate semi-axes r·X and r·Y and parameter a.
-	ax, ay := s.vec(r, 0), s.vec(0, r)
+	ax, ay := s.Vec(r, 0), s.Vec(0, r)
 	if full {
 		return projectEllipse(st, c, ax, ay, 0, 2*math.Pi, true)
 	}
@@ -183,64 +210,23 @@ func (s *System) Ellipse(st drawing.Style, c drawing.Point, m [3]float64, ratio,
 		// to -start, here shifted by a whole turn. The sweep is taken
 		// once from the difference, as for arcs.
 		a := 2*math.Pi - end
-		sw, _ := paramSweep(start, end)
+		sw, _ := expand.ParamSweep(start, end)
 		return &drawing.Ellipse{Style: st, Center: c, MajorAxis: drawing.Point{X: m[0], Y: m[1]}, Ratio: ratio,
 			StartParam: a, EndParam: a + sw}
 	}
 	minor := cross3(s.n, m)
 	u := drawing.Point{X: m[0], Y: m[1]}
 	v := drawing.Point{X: ratio * minor[0], Y: ratio * minor[1]}
-	sw, full := paramSweep(start, end)
+	sw, full := expand.ParamSweep(start, end)
 	return projectEllipse(st, c, u, v, start, sw, full)
 }
 
-// paramSweep is [arcsweep.Sweep] in radians: the counterclockwise sweep
-// from start to end, and whether it is a full turn.
-func paramSweep(start, end float64) (float64, bool) {
-	d := end - start
-	if math.Abs(d) >= 2*math.Pi {
-		return 2 * math.Pi, true
-	}
-	if d < 0 {
-		d += 2 * math.Pi
-	}
-	return d, d >= 2*math.Pi
-}
-
-// projectEllipse returns the ellipse c + u·cos t + v·sin t for t from
-// start through sweep radians (all of it when full), where u and v are
-// conjugate semi-axes (the projection of perpendicular ones), as a
-// drawing.Ellipse with its major axis and a counterclockwise parameter.
-// It returns nil when the ellipse has no area (ratio under 1e-10).
+// projectEllipse is [expand.ProjectEllipse], with a nil Entity for none.
 func projectEllipse(st drawing.Style, c, u, v drawing.Point, start, sweep float64, full bool) drawing.Entity {
-	// |u cos t + v sin t|² = A + B cos 2t + C sin 2t is largest at
-	// 2t0 = atan2(C, B): there the point is on the major axis.
-	uu, vv, uv := u.X*u.X+u.Y*u.Y, v.X*v.X+v.Y*v.Y, u.X*v.X+u.Y*v.Y
-	t0 := math.Atan2(2*uv, uu-vv) / 2
-	s0, c0 := math.Sincos(t0)
-	maj := drawing.Point{X: u.X*c0 + v.X*s0, Y: u.Y*c0 + v.Y*s0}
-	mnr := drawing.Point{X: -u.X*s0 + v.X*c0, Y: -u.Y*s0 + v.Y*c0}
-	ml := math.Hypot(maj.X, maj.Y)
-	ratio := math.Hypot(mnr.X, mnr.Y) / ml
-	if !(ml > 0) || !(ratio >= 1e-10) {
-		return nil
+	if e := expand.ProjectEllipse(st, c, u, v, start, sweep, full); e != nil {
+		return e
 	}
-	ratio = math.Min(ratio, 1)
-	e := &drawing.Ellipse{Style: st, Center: c, MajorAxis: maj, Ratio: ratio}
-	switch {
-	case full:
-		e.EndParam = 2 * math.Pi
-	case maj.X*mnr.Y-maj.Y*mnr.X > 0:
-		// The point at t is the model's point at t-t0.
-		e.StartParam = start - t0
-		e.EndParam = e.StartParam + sweep
-	default:
-		// The minor axis is clockwise of the major: the point at t is
-		// the model's point at t0-t, and the direction turns.
-		e.EndParam = t0 - start
-		e.StartParam = e.EndParam - sweep
-	}
-	return e
+	return nil
 }
 
 // Text takes the points of t, a TEXT in the OCS with Insert at height z and
@@ -271,19 +257,5 @@ func (s *System) Text(t *drawing.Text, z, alignZ float64) (ok bool) {
 // and the vertical alignment is unchanged.
 func mirrorText(t *drawing.Text) {
 	t.Rotation = -t.Rotation
-	switch t.HAlign {
-	case drawing.AlignLeft:
-		// Left/baseline text is anchored at Insert, any other at Align.
-		if t.VAlign == 0 {
-			t.Align = t.Insert
-		}
-		t.HAlign = drawing.AlignRight
-	case drawing.AlignRight:
-		if t.VAlign == 0 {
-			t.Insert = t.Align
-		}
-		t.HAlign = drawing.AlignLeft
-	case 3, drawing.AlignFit: // aligned, fit: from Insert to Align
-		t.Insert, t.Align = t.Align, t.Insert
-	}
+	expand.SwapAlign(t)
 }

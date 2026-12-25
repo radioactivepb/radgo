@@ -462,7 +462,7 @@ func TestApplyEditFiles(t *testing.T) {
 	if err := applyEdit(mk(lsp.FileURI(in), testURI), b.c, b, b.doc.Version(), nil, nil, []string{dir}); err != nil || read(in) != "ONE\n" || ed.Text() != "ONEkage a\n" {
 		t.Fatalf("inside: %v %q %q", err, read(in), ed.Text())
 	}
-	if b.applyWorkspaceEdit(nil, 1, "Rename") {
+	if b.applyWorkspaceEdit(nil, 1, nil, "Rename") {
 		t.Error("a null edit applied")
 	}
 }

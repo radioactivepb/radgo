@@ -3,6 +3,7 @@ package dwg
 import (
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // verifyAll decodes every object in the file by its type, following the
@@ -116,9 +117,10 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		m.text()
 		m.skip(int(m.bl()))
 		if wide {
-			m.bs()
-			m.bit()
-			m.rc()
+			// Units, explodable, scaling: as AutoCAD has them for the spaces.
+			if u, e, c := m.bs(), m.bit(), m.rc(); !f.exact && (u != 0 || !e || c != 0) {
+				return fmt.Errorf("block units %d, explodable %v, scaling %d", u, e, c)
+			}
 		}
 		o.ref(5)
 		blk := o.ref(3).h
@@ -172,11 +174,10 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		m.bits(4)
 		m.rc()
 		if wide { // lights
-			m.bit()
-			m.rc()
-			m.bd()
-			m.bd()
-			m.cmc(f.ver)
+			on, kind, bright, contrast, c := m.bit(), m.rc(), m.bd(), m.bd(), m.cmc(f.ver)
+			if !f.exact && (!on || kind != 1 || bright != 0 || contrast != 0 || c.index != 250) {
+				return fmt.Errorf("lights %v %d %v %v %+v", on, kind, bright, contrast, c)
+			}
 		}
 		for i := 0; i < 4; i++ {
 			m.rd()
@@ -203,15 +204,23 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		m.bd()
 		m.bs()
 		if wide {
-			m.bs() // grid flags
-			m.bs()
-			for i := 0; i < 3; i++ {
-				o.ref([]int{4, 5, 3}[i]) // background, visual style, sun
+			// Grid flags and major grid lines, as in AutoCAD's files.
+			if a, b := m.bs(), m.bs(); !f.exact && (a != 3 || b != 5) {
+				return fmt.Errorf("grid flags %d, major lines %d", a, b)
 			}
 		}
-		for i := 0; i < 3; i++ {
-			o.ref(5)
+		o.ref(5) // external reference block
+		if wide {
+			o.ref(4) // background
+			if h := o.ref(5).h; !(f.exact && h == 0) && f.classes[f.objs[h].typ].dxf != "VISUALSTYLE" {
+				return fmt.Errorf("visual style %X", h)
+			}
+			if h := o.ref(3).h; !f.exact && h != 0 {
+				return fmt.Errorf("sun %X", h)
+			}
 		}
+		o.ref(5) // UCSs
+		o.ref(5)
 	case typeAppid:
 		entry()
 		m.rc()
@@ -290,8 +299,14 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		}
 		m.bs()
 		m.rc()
+		last := ""
 		for i := 0; i < n; i++ {
-			m.text()
+			// AutoCAD sorts them so, in every file of R2007 and later seen.
+			s := strings.ToLower(m.text())
+			if wide && m.err == nil && s < last {
+				return fmt.Errorf("dictionary entry %q after %q", s, last)
+			}
+			last = s
 		}
 		for i := 0; i < n; i++ {
 			o.ref(2)
@@ -355,8 +370,10 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 			m.bs()
 		}
 		m.text()
-		m.bl()
-		m.bs()
+		tab := m.bl()
+		if flags := m.bs(); (flags == 1) != (tab == 0) { // PSLTSCALE is 0 on sheets
+			return fmt.Errorf("tab %d has layout flags %d", tab, flags)
+		}
 		m.bd3r()
 		for i := 0; i < 4; i++ {
 			m.rd()
@@ -395,7 +412,21 @@ func (f *rdFile) verifyObject(o *rdObj) error {
 		if f.exact {
 			return nil
 		}
-		return fmt.Errorf("unexpected object type")
+		switch f.classes[typ].dxf {
+		case "MATERIAL":
+			if err := o.material(); err != nil {
+				return err
+			}
+		case "VISUALSTYLE":
+			if err := o.visualStyle(); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("unexpected object type")
+		}
+		if f.objs[o.owner].typ != typeDictionary {
+			return fmt.Errorf("owner %X", o.owner)
+		}
 	}
 	return o.done()
 }

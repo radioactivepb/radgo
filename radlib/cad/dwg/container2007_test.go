@@ -9,98 +9,6 @@ import (
 	"unicode/utf16"
 )
 
-// lz7Compress compresses src for lz7Decompress, with every kind of copy
-// instruction of §5.10.2. Tests only: Write makes no R2007 files.
-func lz7Compress(src []byte) []byte {
-	if len(src) == 0 {
-		return nil
-	}
-	type token struct { // bytes as they are, then a copy of n bytes from off back
-		lit    []byte
-		off, n int
-	}
-	var toks []token
-	seen := map[[3]byte]int{}
-	start := 0
-	for i := 0; i+3 <= len(src); {
-		key := [3]byte(src[i : i+3])
-		j, ok := seen[key]
-		seen[key] = i
-		if !ok || i-j > 0xFFFF {
-			i++
-			continue
-		}
-		n := 3
-		for i+n < len(src) && src[j+n] == src[i+n] && n < 0x1234 {
-			n++
-		}
-		toks = append(toks, token{src[start:i], i - j, n})
-		i += n
-		start = i
-	}
-	toks = append(toks, token{lit: src[start:]})
-
-	var out []byte
-	literal := func(l []byte, head bool) {
-		if n := len(l); head && n < 23 {
-			out = append(out, byte(n-8))
-		} else if head {
-			out = append(out, 0x0F)
-			if n -= 23; n < 0xff {
-				out = append(out, byte(n))
-			} else {
-				out = append(out, 0xff)
-				for n -= 0xff; n >= 0xffff; n -= 0xffff {
-					out = append(out, 0xff, 0xff)
-				}
-				out = append(out, byte(n), byte(n>>8))
-			}
-		}
-		for len(l) > 0 {
-			o := lz7Order[min(len(l), 32)]
-			enc := make([]byte, len(o))
-			for i, at := range o {
-				enc[at] = l[i]
-			}
-			out = append(out, enc...)
-			l = l[len(o):]
-		}
-	}
-	if l := toks[0].lit; len(l) < 8 {
-		out = append(out, 0x20, 0, 0, byte(len(l)))
-		literal(l, false)
-	} else {
-		literal(l, true)
-	}
-	for k, t := range toks[:len(toks)-1] {
-		next := toks[k+1].lit
-		low := byte(0)
-		if len(next) < 8 {
-			low = byte(len(next))
-		}
-		off, n := t.off, t.n
-		switch o := off - 1; {
-		case n <= 14 && off <= 0x200:
-			out = append(out, byte(n<<4)|byte(o&15), byte(o>>4<<3)|low)
-		case n <= 18 && off <= 0x2000:
-			out = append(out, 0x10|byte(n-3), byte(o), byte(o>>8<<3)|low)
-		case n >= 19 && n <= 50 && off <= 0x1000:
-			l, op := n-19, byte(0)
-			if len(t.lit) == 0 { // after a copy, not after bytes
-				op = 0xF0
-			}
-			out = append(out, op|byte(l&15), byte(o), byte(l&0x10)<<3|byte(o>>8<<3)|low)
-		case n <= 0xff:
-			out = append(out, 0x20|byte(n&7), byte(off), byte(off>>8), byte(n&0xf8)|low)
-		default:
-			l := n - 0x100
-			out = append(out, 0x28|byte(l&7), byte(o), byte(o>>8), byte(l>>3), byte(l>>11<<3)|low)
-		}
-		literal(next, len(next) >= 8)
-	}
-	return out
-}
-
 // lz7Inputs are inputs that reach every instruction of the compression.
 func lz7Inputs() [][]byte {
 	r := rand.New(rand.NewSource(7))
@@ -130,6 +38,7 @@ func lz7Inputs() [][]byte {
 }
 
 func TestLZ7RoundTrip(t *testing.T) {
+	t.Parallel()
 	for i, in := range lz7Inputs() {
 		c := lz7Compress(in)
 		out, err := lz7Decompress([]byte("x"), c, len(in))
@@ -426,6 +335,7 @@ func TestContainer2007Limit(t *testing.T) {
 // TestContainer2007Corrupt changes bytes of a file: every change of the
 // data is found, and nothing panics.
 func TestContainer2007Corrupt(t *testing.T) {
+	t.Parallel()
 	secs := sections2007()
 	good := build2007(secs)
 	readAll := func(b []byte) error {
@@ -455,12 +365,16 @@ func TestContainer2007Corrupt(t *testing.T) {
 			t.Errorf("byte %#x changed: %v", at, err)
 		}
 	}
-	for at := 0; at < len(good); at += 7 {
+	step, cuts := 7, 300
+	if testing.Short() {
+		step, cuts = 97, 20
+	}
+	for at := 0; at < len(good); at += step {
 		b := bytes.Clone(good)
 		b[at] ^= 0xFF
 		_ = readAll(b)
 	}
-	for n := 0; n <= sm; n += 1 + len(good)/300 { // what follows the data of the last page is filling
+	for n := 0; n <= sm; n += 1 + len(good)/cuts { // what follows the data of the last page is filling
 		if err := readAll(good[:n]); err == nil {
 			t.Errorf("cut to %d bytes: no error", n)
 		}

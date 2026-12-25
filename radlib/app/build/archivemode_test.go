@@ -44,7 +44,7 @@ func TestArchiveModes(t *testing.T) {
 	mtime := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
 	tgz := filepath.Join(dir, "out", "a.tar.gz")
-	if err := writeArchive(tgz, "a", files, 1, mtime); err != nil {
+	if err := writeArchive(tgz, "a", flatFiles(files), 1, mtime); err != nil {
 		t.Fatal(err)
 	}
 	f, err := os.Open(tgz)
@@ -80,7 +80,7 @@ func TestArchiveModes(t *testing.T) {
 	}
 
 	zp := filepath.Join(dir, "out", "a.zip")
-	if err := writeArchive(zp, "a", files, 1, mtime); err != nil {
+	if err := writeArchive(zp, "a", flatFiles(files), 1, mtime); err != nil {
 		t.Fatal(err)
 	}
 	zr, err := zip.OpenReader(zp)

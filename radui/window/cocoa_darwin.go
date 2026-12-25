@@ -88,6 +88,8 @@ type cocoaBackend struct {
 
 	renderers  renderDisplays[render.Display]
 	renderWake chan struct{} // a Renderer may be ready (cocoarender_darwin.go)
+
+	restoreTabbing bool // AppOptions.NoSystemTabs turned window tabbing off
 }
 
 func newCocoa(a *App) (*cocoaBackend, error) {
@@ -97,6 +99,9 @@ func newCocoa(a *App) (*cocoaBackend, error) {
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
 	b := &cocoaBackend{app: a, renderWake: make(chan struct{}, 1)}
+	// Before the application and its menus exist: AppKit reads this as
+	// it sets them up.
+	b.applyAppOptions() // cocoaappoptions_darwin.go
 	b.nsapp = darwin.Class("NSApplication").Send("sharedApplication")
 	if b.nsapp == 0 {
 		return nil, errors.New("window: no NSApplication")
@@ -162,6 +167,7 @@ func (b *cocoaBackend) close() {
 		b.lastMouse = 0
 	}
 	b.menus.close()
+	b.restoreAppOptions()
 	if b.screenNote != 0 {
 		darwin.Class("NSNotificationCenter").Send("defaultCenter").Send("removeObserver:", b.actions)
 	}
@@ -922,6 +928,9 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	}
 	cw := &cocoaWindow{b: b, w: w, win: win, pace: framePace{interval: time.Second / 60}, ownCloseKey: o.HandleCloseKey}
 	win.Send("setReleasedWhenClosed:", false)
+	if b.app.opts.NoSystemTabs {
+		win.Send("setTabbingMode:", int64(tabbingDisallowed))
+	}
 	win.Send("setTitle:", darwin.String(o.Title))
 	win.Send("setAcceptsMouseMovedEvents:", true)
 	if sheetWanted(o) {

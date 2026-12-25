@@ -127,11 +127,13 @@ type menuBackend interface {
 // added (Edit after the first menu, Window before Help or at the end). A
 // standard item whose key equivalent one of menus' items also uses gives
 // the key up to that item. The standard items' and menus' titles are
-// English for now. When another window is key the menus stay until a
-// window with menus of its own takes over, and while no window is key
-// the bar shows those of a window that has some; nil or empty menus give
-// the window none, and closing it removes them. While a native file
-// dialog is open the app's items (and Quit and Close) are disabled.
+// English for now. macOS adds items of its own too, for window tabs and
+// full screen; AppOptions turns those off. When another window is key
+// the menus stay until a window with menus of its own takes over, and
+// while no window is key the bar shows those of a window that has some;
+// nil or empty menus give the window none, and closing it removes them.
+// While a native file dialog is open the app's items (and Quit and
+// Close) are disabled.
 //
 // Call SetMenu again to change the menus, also to enable, disable,
 // check or uncheck items: when only those (and labels) change, the

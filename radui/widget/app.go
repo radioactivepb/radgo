@@ -28,6 +28,12 @@ type AppOptions struct {
 	// Window is the window to open: title, size, app ID. Zero fields
 	// mean window.Options' defaults.
 	Window window.Options
+	// App is window.NewAppWithOptions' settings for the app as a whole,
+	// such as turning off the window tab items macOS adds to menus. The
+	// zero value leaves all as window.NewApp has it.
+	//
+	// Experimental: new in 0.7.
+	App window.AppOptions
 	// Scheme is the scheme of the theme RunApp makes when Theme is nil.
 	// Zero means Light. While the Root follows the desktop
 	// (NoFollowSystem false), the desktop's preference replaces it once the desktop
@@ -154,11 +160,14 @@ func (a *App) wireLastWindow(app interface{ SetKeepRunning(bool) }, opt *AppOpti
 	a.set.onReopen = a.reopen
 }
 
+// newWindowApp makes RunApp's window.App; tests look at what it is given.
+var newWindowApp = window.NewAppWithOptions
+
 // RunApp is the short path from main to a running window: it connects
-// to the window system (window.NewApp), loads the theme, opens one
-// window, makes its Root, sets the Root's content to what build
-// returns, and runs the loop (RunWith) until the last window is closed
-// or ctx is done. It closes the app before it returns.
+// to the window system (window.NewAppWithOptions, with opt.App), loads
+// the theme, opens one window, makes its Root, sets the Root's content
+// to what build returns, and runs the loop (RunWith) until the last
+// window is closed or ctx is done. It closes the app before it returns.
 //
 // build is called once, on the UI goroutine, before the first frame,
 // with the new Root; it may set Root fields such as OnClose and
@@ -213,7 +222,7 @@ func RunApp(ctx context.Context, opt *AppOptions, build func(r *Root) Widget) er
 			defer inst.Close()
 		}
 	}
-	app := window.NewApp()
+	app := newWindowApp(&opt.App)
 	defer app.Close()
 	if err := app.Err(); err != nil {
 		return err

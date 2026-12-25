@@ -57,9 +57,11 @@ Experimental: the StatusNotifierItem and dbusmenu backend has been tested agains
 
 OnMenu, CloseMenu and changing an open menu are new in 0.6. They were tried on Windows 11, macOS 27 and KDE Plasma 6.8. GNOME was not tried: what it sends was read in the source of its AppIndicator extension 57.
 
+Options.WaitForHost is new in 0.7. It is tested against a fake watcher and a fake shell, not at a real login.
+
 ### Windows limits
 
-Icon names a program icon resource ("APP", or "\#101" for a numeric ID), not an icon theme; an unknown name shows the program's icon or the system's application icon. Template, OnScroll (the notification area reports no wheel) and the Image and Icon of menu items are not used. Tooltips show at most 127 UTF\-16 units. If no taskbar runs when New is called, New returns ErrUnavailable rather than waiting for one.
+Icon names a program icon resource ("APP", or "\#101" for a numeric ID), not an icon theme; an unknown name shows the program's icon or the system's application icon. Template, OnScroll (the notification area reports no wheel) and the Image and Icon of menu items are not used. Tooltips show at most 127 UTF\-16 units. If no taskbar runs when New is called, New returns ErrUnavailable; set Options.WaitForHost to wait for one.
 
 <details><summary>Example</summary>
 <p>
@@ -136,7 +138,7 @@ func main() {
 
 ## Variables
 
-<a name="ErrUnavailable"></a>ErrUnavailable is returned when the desktop has no tray: on Linux, when no StatusNotifierWatcher runs (GNOME without the AppIndicator extension, for instance); on Windows, when the shell refuses the icon (no taskbar, as in a service).
+<a name="ErrUnavailable"></a>ErrUnavailable is returned when the desktop has no tray: on Linux, when no StatusNotifierWatcher runs (GNOME without the AppIndicator extension, for instance); on Windows, when the shell refuses the icon (no taskbar, as in a service). Options.WaitForHost waits for a tray instead.
 
 ```go
 var ErrUnavailable = errors.New("tray: no system tray")
@@ -269,6 +271,28 @@ type Options struct {
     //
     // Experimental: new in 0.6.
     OnMenu func(open bool)
+
+    // WaitForHost makes New wait for the tray to appear instead of
+    // returning ErrUnavailable, for a program started at login, before
+    // the panel or taskbar is up. On Linux and the BSDs New waits for a
+    // StatusNotifierWatcher and for a host registered with it; on
+    // Windows it waits while the shell refuses the icon. macOS ignores
+    // the field.
+    //
+    // New waits until its context ends: the 5 seconds it otherwise
+    // allows a context without a deadline do not apply. With a context
+    // that never ends, such as context.Background(), New waits for ever
+    // on a desktop without a tray (GNOME without the AppIndicator
+    // extension, for instance). When the context ends during the wait,
+    // New returns an error that matches both ErrUnavailable and the
+    // context's error with errors.Is. New blocks while it waits, so on
+    // Linux and Windows a program with a window of its own calls it on
+    // another goroutine (on macOS it does not wait, and must be on the
+    // main thread). On Linux and the BSDs, New does not wait for a
+    // session bus: without one it returns ErrUnavailable at once.
+    //
+    // Experimental: new in 0.7.
+    WaitForHost bool
 }
 ```
 
@@ -301,6 +325,42 @@ func main() {
 	}
 	defer t.Close()
 	t.Poll()
+}
+```
+
+</p>
+</details>
+
+<details><summary>Example (Wait For Host)</summary>
+<p>
+
+A program started at login waits for the panel or taskbar to come up, but not for ever: a desktop may have no tray at all.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"log"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/sys/tray"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	t, err := tray.New(ctx, &tray.Options{ID: "org.example.App", Title: "Example", Icon: "mail-read", WaitForHost: true})
+	if errors.Is(err, tray.ErrUnavailable) {
+		log.Print("no system tray; carry on without one")
+		return
+	}
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer t.Close()
 }
 ```
 
@@ -348,6 +408,8 @@ func New(ctx context.Context, o *Options) (*Tray, error)
 ```
 
 New shows an item in the tray. A nil o means all defaults. New keeps a copy of \*o; changing it afterwards has no effect. ctx bounds the registration calls on the session bus; cancel it or give it a deadline to stop a missing or stuck watcher from blocking New. When ctx has no deadline, such as context.Background(), New still stops after 5 seconds, so a watcher that accepts the registration but never replies cannot hang it; a deadline on ctx replaces that bound, longer or shorter. The bound covers the whole of New, including the dial of the session bus, which ctx also cancels. If ctx is canceled or expires, New returns an error wrapping ctx.Err(), not ErrUnavailable.
+
+With Options.WaitForHost, New waits for the watcher and a host, the 5 seconds do not apply, and a ctx that ends during the wait gives an error wrapping both ErrUnavailable and ctx.Err().
 
 <a name="Tray.Close"></a>
 ### func (\*Tray) Close

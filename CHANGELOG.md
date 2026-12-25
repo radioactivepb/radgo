@@ -31,6 +31,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - sys/dirs (breaking): `Compare` returns the new `Unknown`, `Relation`'s zero value, with an error; `Compare` and `Relation` are Stable.
 - sys/pty (Experimental, breaking): `Open` and `Start` return a `*Pty`; `Read` ends with `io.EOF` on every system.
 - sys/proc (#518, #515, #412, Experimental): `Ancestors` lists what a process descends from. `End` ends a process only if it is still the one the caller saw. `CleanEnviron` is the environment without what the AppImage runtime set for this program, for programs it starts. `Holders` tells which of your processes have a file open, their working folder or a mapped file below a folder (Linux, macOS).
+- sys/proc (macOS, #398): `Find` and `List` give the parent, group, user, start time, executable and name of other users' processes and of setuid programs such as top, and mark zombies. `EndTree` and `Group.Stop` on a tree with a process that you may not signal now wait the grace period and return `fs.ErrPermission`.
 - sys/atomicfile (#517, Experimental): `RenameNoReplace` renames a file or folder and never overwrites.
 - sys/tray (#516, Experimental): `Options.WaitForHost` makes `New` wait for the panel or taskbar to appear, as at login, on Linux and Windows.
 - sys/msix (#413, new, Experimental): for Windows packaged apps: `PackageIdentity`, `AppDataRedirected`, `FindPackage`.
@@ -53,6 +54,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/opus: a seek to before the start is an error.
 - media/ogg: a file that is cut in a page header ends with `io.EOF`.
 - sys/objc: `%#v` of an `ID` can't crash the program (new method `ID.Format`).
+- image/docscan (579, Experimental): `FindPage` and `Process` no longer end the sheet at a long line drawn on it, such as a border or the rule above a title block, in scans, screenshots and photos that the paper fills.
 - image/vectorize (532): `Trace` takes about a third of the time on dense sheets, with the same result.
 - doc/docx, doc/xlsx, doc/odf, doc/pdf: the names marked Experimental are now Stable, but for the two new ones of #585 below.
 - doc/docx (breaking): `Section.Break` is a `SectionBreak` (`BreakContinuous` and so on); `TextWith` and `MarkdownWith` take `*TextOptions`.
@@ -73,6 +75,7 @@ Small files made to cost a program minutes or gigabytes no longer do; no file wa
 ### RadUI
 - **Became Stable:** most names marked Experimental in window, widget, a11y, text and widget/spellcheck.
 - widget/tray (Experimental, breaking): `Status` is sys/tray's `Status`, a string.
+- widget/print (Experimental, breaking): `Setup` has typed fields (`Printer`, `Copies`, `Paper` and so on) instead of the portal's two maps; the portal's other settings are in `Setup.Portal`. A `Setup` that an older version saved as JSON reads as empty. Windows keeps the chosen page ranges.
 - widget (breaking): `SnippetStop.Ranges` is a `[]SnippetRange`; the snippet names are Stable.
 - widget/terminal/keymap (#546, new, Experimental): turns window's key events into the `keys.Key` that radlib/text/vt/keys encodes.
 - widget/terminal: `View` sends the Alt too for Alt with a digit of the keypad that types without Num Lock, and a held key of that kind repeats for programs that ask for repeats.
@@ -89,6 +92,10 @@ Small files made to cost a program minutes or gigabytes no longer do; no file wa
 - window (Windows, #432): signing out, restarting or shutting down, and an installer that asks the program to close, send a `QuitEvent` and a `CloseEvent` per window. A window that stays open holds up the sign-out until the user decides; a program that shows none has 4 seconds to end.
 - window (Windows, #566): a key's text comes right behind its key press, also when the app was busy; `KeyEvent` and `TextEvent` promise that order on every system.
 - window (Wayland): a press, scroll or gesture is no longer lost after `SetTitleBarAreas` took an area from under a still pointer (#466). On KDE, hiding a window or menu with a mouse button held no longer loses the button's release, a drag dropped where a menu or window had just closed ends, and a window hidden under a drag no longer gets the drop.
+- window (macOS, #564, Experimental): `Window.SetOptionAsAlt` makes the left, the right or both Option keys act as Alt, or both only on a US layout, so that Option+E and the other dead keys arrive as keys. widget/terminal and keymap send Alt for them.
+- window (macOS, #494): the Eisu and Kana keys of Japanese keyboards switch the input mode in text fields. Not yet tried with a Japanese input source.
+- window, widget (macOS, #399, Experimental): `window.NewAppWithOptions` and `widget.AppOptions.App` can turn off the system's window tab items and its own "Enter Full Screen" menu item.
+- window (macOS, #273): a drop from another application that is let go right after the pointer came from a part of the window that takes nothing, such as a toolbar, onto one that takes it is no longer lost. The first time in a drag that the pointer comes onto a widget that can take drops but refuses this one, it may show the copy sign for about a frame. It holds for windows built with package widget, and not within one widget that refuses the drag at one place and takes it at another.
 - platform/darwin, window (#586): apps start in the macOS App Sandbox, which the App Store requires; before, they ended at once.
 - a11y, widget/terminal (Windows and macOS, #544, #545): screen readers say what the program in a terminal prints, and VoiceOver reads the letter at its cursor. An app that announced output itself should stop. `Text.Typed` and `TypedKeys` (Experimental) let a terminal tell how much was typed, so that a name completed with Tab is read.
 - a11y (#436, Experimental): `TextRun.Image` says where a picture is in a text; RichEditor tells screen readers where its pictures with alternative text are.

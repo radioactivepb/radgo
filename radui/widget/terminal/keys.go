@@ -68,7 +68,7 @@ func typedKey(e *widget.KeyEvent) keys.Key {
 		k.Code, k.Mods = keymap.Code(e.Key), keymap.Mods(e.Mods)
 	}
 	// As in keymap.Key, but by isMac, which the tests set.
-	k.Used.Alt = e.Layout.Consumed.Has(window.ModAlt) || isMac && e.Pressed && k.Mods.Alt
+	k.Used.Alt = e.Layout.Consumed.Has(window.ModAlt) || isMac && e.Pressed && k.Mods.Alt && e.Layout.Typed == 0
 	return k
 }
 

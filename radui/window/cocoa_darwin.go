@@ -88,6 +88,8 @@ type cocoaBackend struct {
 
 	renderers  renderDisplays[render.Display]
 	renderWake chan struct{} // a Renderer may be ready (cocoarender_darwin.go)
+
+	restoreTabbing bool // AppOptions.NoSystemTabs turned window tabbing off
 }
 
 func newCocoa(a *App) (*cocoaBackend, error) {
@@ -97,6 +99,9 @@ func newCocoa(a *App) (*cocoaBackend, error) {
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
 	b := &cocoaBackend{app: a, renderWake: make(chan struct{}, 1)}
+	// Before the application and its menus exist: AppKit reads this as
+	// it sets them up.
+	b.applyAppOptions() // cocoaappoptions_darwin.go
 	b.nsapp = darwin.Class("NSApplication").Send("sharedApplication")
 	if b.nsapp == 0 {
 		return nil, errors.New("window: no NSApplication")
@@ -162,6 +167,7 @@ func (b *cocoaBackend) close() {
 		b.lastMouse = 0
 	}
 	b.menus.close()
+	b.restoreAppOptions()
 	if b.screenNote != 0 {
 		darwin.Class("NSNotificationCenter").Send("defaultCenter").Send("removeObserver:", b.actions)
 	}
@@ -505,7 +511,7 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 		repeat := typ == evKeyDown && ev.SendBool("isARepeat")
 		// Password fields bypass the input method (as NSSecureTextField
 		// does): the press is typed with the keyboard layout below.
-		if typ == evKeyDown && cw.text != nil && !cw.text.Password && b.flags&darwin.FlagCommand == 0 {
+		if typ == evKeyDown && cw.text != nil && !cw.text.Password && b.flags&darwin.FlagCommand == 0 && !b.optionIsAlt(cw) {
 			// The input method sees the press first. While it composes,
 			// the press is its own and the app gets IMEEvents instead.
 			composing, typed := b.imeKeyDown(cw, ev)
@@ -761,9 +767,15 @@ func (b *cocoaBackend) keyEvent(cw *cocoaWindow, code uint16, pressed, repeat bo
 		b.trackKey(code, false)
 	}
 	key := macKey(code, b.keys.TranslatePlain(code))
+	// An Option that is Alt chooses no character (SetOptionAsAlt).
+	alt := pressed && b.optionIsAlt(cw)
+	held := b.mods
+	if alt {
+		held &^= ModAlt
+	}
 	b.app.push(KeyEvent{Window: cw.w, Key: key, Code: uint32(code), Pressed: pressed, Repeat: repeat, Mods: b.mods,
-		Layout: macLayout(code, b.mods, pressed)})
-	if !pressed || ev == 0 {
+		Layout: macLayout(code, held, pressed)})
+	if !pressed || ev == 0 || alt {
 		return
 	}
 	// Command and Control combinations are shortcuts, not text.
@@ -777,6 +789,21 @@ func (b *cocoaBackend) keyEvent(cw *cocoaWindow, code uint16, pressed, repeat bo
 	if text != "" && printable(text) && !funcKeyText(text) {
 		b.app.push(TextEvent{cw.w, text})
 	}
+}
+
+// optionIsAlt reports whether an Option key that is held is Alt for a
+// press in cw (SetOptionAsAlt).
+func (b *cocoaBackend) optionIsAlt(cw *cocoaWindow) bool {
+	o := cw.w.Toplevel().optionAsAlt
+	if o == OptionAsAltNone || b.flags&darwin.FlagOption == 0 {
+		return false
+	}
+	left, right := b.flags&deviceLeftOption != 0, b.flags&deviceRightOption != 0
+	if !left && !right { // an event made by a program, without them
+		left, right = slices.Contains(b.keysDown, 0x3A), slices.Contains(b.keysDown, 0x3D)
+		left = left || !right
+	}
+	return o.acts(left, right, func() bool { return usLayoutID(tisLayoutID()) })
 }
 
 // funcKeyText reports AppKit's private-use characters for function and
@@ -922,6 +949,9 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	}
 	cw := &cocoaWindow{b: b, w: w, win: win, pace: framePace{interval: time.Second / 60}, ownCloseKey: o.HandleCloseKey}
 	win.Send("setReleasedWhenClosed:", false)
+	if b.app.opts.NoSystemTabs {
+		win.Send("setTabbingMode:", int64(tabbingDisallowed))
+	}
 	win.Send("setTitle:", darwin.String(o.Title))
 	win.Send("setAcceptsMouseMovedEvents:", true)
 	if sheetWanted(o) {

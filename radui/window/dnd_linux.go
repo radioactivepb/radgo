@@ -34,9 +34,10 @@ type dndState struct {
 
 	drops []*wlDrop // let go, with data still to come: one per window
 
-	src     *wayland.DataSource // our own drag, if any
-	srcWin  *wlWindow
-	srcDone bool
+	src    *wayland.DataSource // our own drag, if any
+	srcWin *wlWindow
+	// srcSerial is the serial of the press that src began with.
+	srcSerial uint32
 }
 
 // wlDrop is a drop whose data a goroutine is reading, so that the app
@@ -284,6 +285,15 @@ func (ww *wlWindow) acceptDrop(mime string, move bool) {
 	}
 }
 
+// dragging reports whether the drag of the last button press goes on, as far
+// as the app knows. The pointer is the compositor's then. A popup must not
+// grab it with that press: wlroots gives it the grab, forgets the drag and
+// tells its source nothing, so that DragEndEvent never came.
+func (b *wlBackend) dragging() bool {
+	d := &b.clip.dnd
+	return d.src != nil && d.srcSerial == b.pressSerial
+}
+
 // startDrag offers data from a drag that began with the last button
 // press in this window. The button must be held still: the compositor
 // ignores start_drag for a press that is over, without cancelling the
@@ -347,11 +357,14 @@ func (ww *wlWindow) startDrag(data map[string][]byte) bool {
 			end(true)
 		}
 	}
-	d.src, d.srcWin = src, ww
-	// The pointer grab ends with the drag; whatever the app thought was
-	// held is released from its point of view.
+	d.src, d.srcWin, d.srcSerial = src, ww, b.pressSerial
 	// start_drag needs the press serial: Mutter ignores any other without
 	// cancelling the source, and DragEndEvent would never come (#215).
 	b.clip.dev.StartDrag(src, ww.surface, nil, b.pressSerial)
+	// The drag takes the pointer, and the button's release is the drag's.
+	// The app hears of that here: wlroots and Mutter also send a leave for
+	// it, but KWin doesn't, and the button stayed held for the app, and
+	// everything after it part of that press.
+	ww.pointerLeft()
 	return true
 }

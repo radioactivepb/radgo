@@ -55,7 +55,7 @@ Everything Write receives is untrusted: a program on another machine (over ssh) 
 - With [Options.OnResume](<#Options>), one image is decoded at a time, and at most 8 MiB of output, and one Write, are kept meanwhile. Past that Write waits for the image.
 - Titles, notifications, user variables, colour, title and pointer stacks, prompt marks and command events are each bounded; history is [Options.Scrollback](<#Options>) lines.
 
-Replies never echo a control character from the request, so a query cannot type a command into the shell. Images are read from files only when [Options.FileMedia](<#Options>) allows it, and then only regular files outside /proc, /sys and /dev.
+Replies never echo a control character or free text from the request, so a query cannot type a command into the shell: what they repeat are names the terminal knows, ids of a restricted form, and hex or base64. Images are read from files only when [Options.FileMedia](<#Options>) allows it, and then only regular files outside /proc, /sys and /dev.
 
 Grapheme clusters and OSC 8 link URIs are interned in tables of each Screen's own, so a Cell stays 20 bytes: a Cell's Rune (when [IsCluster](<#IsCluster>)) and its Link are ids in the Screen that produced the cell, and mean nothing in another; [Screen.CellText](<#Screen.CellText>), [Screen.ClusterText](<#Screen.ClusterText>) and [Screen.LinkURI](<#Screen.LinkURI>) read them. Each table holds up to 2^20 clusters, and 65535 links with 16 MiB of URIs. When one is full, ids no cell refers to any more are reclaimed (on the screens, in the history, and for links in the cursors); if none can be, a mark that would make a new cluster is dropped and a new link shows as plain text. One pane filling its tables does not affect another.
 
@@ -1671,7 +1671,7 @@ WordAt returns the start and end of the word around p, for double\-click selecti
 func (s *Screen) WorkingDir() (host, path string, ok bool)
 ```
 
-WorkingDir is the directory the shell last reported with OSC 7, and the host it is on ("" or "localhost" for this machine, if the shell left it out). ok is false when nothing was reported.
+WorkingDir is the directory the shell last reported with OSC 7, and the host it is on ("" or "localhost" for this machine, if the shell left it out). ok is false when nothing was reported, and on Windows also when the path was that of a network share or device (//server/share). The path is what the program sent: it need not exist, and may hold any character but NUL.
 
 <a name="Screen.Write"></a>
 ### func (\*Screen) Write

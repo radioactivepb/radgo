@@ -91,6 +91,7 @@ Fixes only: no name of the API is new, changed or gone.
 - sys/proc (Windows): a list of processes uses 64 KiB less memory for each process.
 - app/update, app/install/setup: a build that `git describe` names between tags (1.2.0-3-g1a2b3c4, 1.2.0-dirty) sorts after 1.2.0, not before it, so it is no longer offered that release again, or pre-releases.
 - app/update: the error of a refused request holds Go's status text, not the server's own words.
+- net/retry, net/download, net/doh, net/websocket, app/build (behaviour): errors no longer repeat the server's own status words; they hold the status code and Go's text for it. Code that compared these texts should check `StatusCode` instead.
 
 ### RadUI
 

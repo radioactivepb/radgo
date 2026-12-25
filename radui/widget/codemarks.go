@@ -746,6 +746,7 @@ func (c *CodeEditor) goTo(line, col int) {
 	c.caret.Set(off)
 	c.anchor.Set(off)
 	c.hasPrefer = false
+	c.checkCompletions()
 	if c.Theme() != nil && !c.rect.Empty() {
 		lh := c.lineH()
 		c.ScrollTo(gfx.Point{X: c.s.off.X, Y: float64(line)*lh + lh/2 + c.pad() - c.rect.H/2})

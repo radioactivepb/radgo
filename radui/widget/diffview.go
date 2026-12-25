@@ -150,6 +150,7 @@ type DiffView struct {
 	cacheTab  int
 	digits    [10]*text.Layout
 	idleStop  func()
+	idleOn    *Root // whose timer idleStop stops
 	lazyShown bool
 	// base[h] is the accessibility key of hunk h's header; its lines
 	// follow it.
@@ -1259,9 +1260,10 @@ func (d *DiffView) trimCache() {
 // styled, for LazyStylers.
 func (d *DiffView) styleLater() {
 	r := d.root
-	if d.idleStop != nil || r == nil {
-		return
+	if r == nil || d.idleStop != nil && d.idleOn == r {
+		return // a step on a window since closed never runs
 	}
+	d.idleOn = r
 	var step func()
 	step = func() {
 		d.idleStop = nil

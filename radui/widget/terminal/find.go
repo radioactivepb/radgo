@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/text/vt"
+	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/internal/termhook"
 )
 
@@ -63,8 +64,8 @@ func markOf(spans []markSpan, p vt.Pos) int {
 // findMarks are the highlighted matches, in order, worked out for the
 // text version ver.
 type findMarks struct {
-	at    time.Time // when the spans were worked out
-	later bool      // a look again is scheduled
+	at    time.Time    // when the spans were worked out
+	later *widget.Root // where a look again is scheduled
 	re    *regexp.Regexp
 	cur   [2]int
 	ver   uint64
@@ -218,10 +219,10 @@ func (c *core) updateMarks() {
 	// While output streams in, look again at most every markDelay: the
 	// spans are on stable lines, so the old ones stay on their text.
 	if fm.ok && time.Since(fm.at) < markDelay {
-		if r := c.base.Root(); r != nil && !fm.later {
-			fm.later = true
+		if r := c.base.Root(); r != nil && fm.later != r {
+			fm.later = r
 			r.After(markDelay, func() {
-				fm.later = false
+				fm.later = nil
 				c.refresh()
 			})
 		}

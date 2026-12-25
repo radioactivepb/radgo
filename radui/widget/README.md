@@ -15658,7 +15658,7 @@ CanUndo reports whether there is a change to undo.
 func (e *RichEditor) CaretRect() gfx.Rect
 ```
 
-CaretRect returns the caret in window coordinates.
+CaretRect returns the caret in window coordinates. It is empty while the editor is not in a Root.
 
 <a name="RichEditor.Copy"></a>
 ### func (\*RichEditor) Copy
@@ -22132,7 +22132,7 @@ CanUndo reports whether there is an edit to undo.
 func (a *TextArea) CaretRect() gfx.Rect
 ```
 
-CaretRect returns the caret in window coordinates.
+CaretRect returns the caret in window coordinates. It is empty while the area is not in a Root.
 
 <a name="TextArea.Copy"></a>
 ### func (\*TextArea) Copy
@@ -22855,7 +22855,7 @@ Experimental: see Value.
 func (f *TextField) CaretRect() gfx.Rect
 ```
 
-CaretRect returns the caret in window coordinates, for placing an IME candidate window.
+CaretRect returns the caret in window coordinates, for placing an IME candidate window. It is empty while the field is not in a Root.
 
 <a name="TextField.Check"></a>
 ### func (\*TextField) Check

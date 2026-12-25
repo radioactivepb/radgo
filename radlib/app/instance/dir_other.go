@@ -7,7 +7,10 @@ import "git.radon.win/radon/radgo/radlib/sys/dirs"
 // userDir is the folder for the files when Options.Dir is empty.
 func userDir() (string, error) {
 	d := dirs.Default()
-	if rd, ok := d.RuntimeDir(); ok {
+	// XDG_RUNTIME_DIR may be another user's, as under "sudo -E", where a
+	// normal program could plant files for one that runs as root. The
+	// specification wants it owned by this user, so use it only then.
+	if rd, ok := d.RuntimeDir(); ok && ownDir(rd) {
 		return rd, nil
 	}
 	// The fallback lives in the shared temporary directory under a name

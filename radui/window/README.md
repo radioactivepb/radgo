@@ -1625,7 +1625,7 @@ Target returns the window the event is for (Event).
 <a name="Key"></a>
 ## type Key
 
-Key identifies a key by meaning: the letter, digit or function it has in the active layout, ignoring modifiers. Shift\+1 is still Key1. On Linux and macOS a key that types a letter of another script, such as Cyrillic, has the Key of its place on a US keyboard, or on Linux the one it has in the user's Latin layout, when there is one too; on Windows the layout itself names it by a Latin letter.
+Key identifies a key by meaning: the letter, digit or function it has in the active layout, ignoring modifiers. Shift\+1 is still Key1. On Linux and macOS a key that types a letter of another script, such as Cyrillic, has the Key of its place on a US keyboard, or on Linux the one it has in the user's Latin layout, when there is one too; on Windows the layout itself names it by a Latin letter. A key that types "\+" with no modifier held, as on a German layout, is KeyEqual; the Czech 1 key, which does too, stays Key1 on Windows and macOS.
 
 ```go
 type Key uint16
@@ -2295,7 +2295,8 @@ type Options struct {
     // SessionOwnSize opens a remembered window at Width x Height all the
     // same, for an app that saves its windows' sizes itself: the desktop's
     // may be older. The place and a maximized, fullscreen or tiled state are
-    // still the desktop's. Ignored without SessionName.
+    // still the desktop's, and Width x Height is what the window goes back to
+    // from such a state. Ignored without SessionName.
     //
     // Experimental: new in 0.6.
     SessionOwnSize bool

@@ -29,7 +29,7 @@ Build both architectures with GOOS=darwin GOARCH=amd64 and arm64 and merge them 
 
 The URL schemes and document types written here are what sys/assoc reads at run time on macOS.
 
-Linux. AppImage writes a single\-file AppImage: the AppImage type 2 runtime (downloaded once from https://github.com/AppImage/type2-runtime/releases) followed by a SquashFS image (archive/squashfs) of an AppDir with the program, desktop entry, icons, metainfo and MIME types:
+Linux. AppImage writes a single\-file AppImage: the AppImage type 2 runtime (downloaded once from https://github.com/AppImage/type2-runtime/releases) followed by a SquashFS image (archive/squashfs) of an AppDir with the program, desktop entry, icons, metainfo and MIME types. Its AppRun is a /bin/sh script, so that the program runs under its own name:
 
 ```
 err := app.AppImage("dist/Notes-x86_64.AppImage", &pack.AppImageOptions{
@@ -239,7 +239,7 @@ type App struct {
 func (a *App) AppDir(dir, exe string) (string, error)
 ```
 
-AppDir writes an AppDir (the unpacked form of an AppImage) for the Linux executable exe as dir/Name.AppDir and returns its path: AppRun, the desktop entry, icon and .DirIcon at the top, and the program, metainfo, icons and MIME types under usr.
+AppDir writes an AppDir (the unpacked form of an AppImage) for the Linux executable exe as dir/Name.AppDir and returns its path: AppRun, the desktop entry, icon and .DirIcon at the top, and the program, metainfo, icons and MIME types under usr. AppRun is a /bin/sh script that starts usr/bin/NAME, so that the process has the program's name (os.Args[0] is that path inside the AppDir; \$ARGV0 is what was typed to start an AppImage).
 
 <a name="App.AppImage"></a>
 ### func (\*App) AppImage
@@ -248,7 +248,7 @@ AppDir writes an AppDir (the unpacked form of an AppImage) for the Linux executa
 func (a *App) AppImage(out string, opt *AppImageOptions) error
 ```
 
-AppImage builds a single\-file AppImage at out: the runtime followed by a SquashFS image of the AppDir. The program must not need shared libraries the target systems lack (a CGO\_ENABLED=0 Go build needs none). Modes inside the image are fixed (0755 for the program and directories, 0644 for the rest) wherever it is built; on Windows the AppImage file itself still needs chmod \+x on Linux, as a download does.
+AppImage builds a single\-file AppImage at out: the runtime followed by a SquashFS image of the AppDir. The program must not need shared libraries the target systems lack (a CGO\_ENABLED=0 Go build needs none); AppRun needs /bin/sh. Modes inside the image are fixed (0755 for the program, AppRun and directories, 0644 for the rest) wherever it is built; on Windows the AppImage file itself still needs chmod \+x on Linux, as a download does.
 
 <details><summary>Example</summary>
 <p>
@@ -363,7 +363,7 @@ type AppImageOptions struct {
     // AppImageUpdate, such as
     // "gh-releases-zsync|owner|repo|latest|Notes-*x86_64.AppImage.zsync".
     UpdateInfo string
-    // Compression of the image; zero means Zstd.
+    // Compression of the image; zero means Zstd, at level 19.
     Compression squashfs.Compression
     // ModTime fixes every timestamp, for reproducible builds.
     ModTime time.Time

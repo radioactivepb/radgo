@@ -79,7 +79,9 @@ type RichEditor struct {
 	OnSelect func(start, end int)
 	// OnLink is called with a link's target on Primary+click, on Enter
 	// in a read-only editor, and from the "Open Link" menu item. Nil:
-	// links are not followed.
+	// links are not followed. When the text comes from elsewhere, treat
+	// the target as untrusted: check its scheme (http, https, mailto)
+	// before opening it.
 	OnLink func(target any)
 	// OnSubmit, if set, makes Enter submit, as in a chat composer:
 	// Enter calls it, except inside a list item or code block, where

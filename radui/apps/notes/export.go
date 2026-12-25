@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,9 +72,28 @@ func (a *App) exportPDF(path string) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".part"
-	if err := os.WriteFile(tmp, buf.Bytes(), 0o644); err != nil {
+	return replaceFile(path, buf.Bytes())
+}
+
+// replaceFile puts a new file with data at path. The folder may be shared
+// with others, so the temporary file has a name nobody can guess and must
+// not exist yet, and a symbolic link at path is replaced, not followed
+// (sys/atomicfile follows it).
+func replaceFile(path string, data []byte) error {
+	tmp := filepath.Join(filepath.Dir(path), ".export-"+rand.Text()+".tmp")
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	_, err = f.Write(data)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
+	if err != nil {
+		os.Remove(tmp)
+	}
+	return err
 }

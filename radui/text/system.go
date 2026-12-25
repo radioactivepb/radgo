@@ -3,7 +3,6 @@ package text
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -210,7 +209,7 @@ func (c *Catalog) open(path string, i, weight int) (*Font, error) {
 	if sf == nil {
 		col := c.files[path]
 		if col == nil {
-			b, err := os.ReadFile(path)
+			b, err := fontFile(path)
 			if err != nil {
 				return nil, err
 			}

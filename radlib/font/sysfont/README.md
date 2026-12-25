@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/font/sysfont"
 
 Package sysfont finds the fonts installed on the system: it scans the platform's font directories, reads each font's names, style and kind (monospaced, coloured, variable: see sfnt.Info) without loading its glyphs, and matches requests by family, weight and slant. Index finds the fonts that contain a character, for fallback.
 
-On Linux and the BSDs it follows the user's font settings, read once per process with font/fontconfig (no cgo, no programs run): Dirs adds the directories fontconfig's configuration names, Scan with no arguments leaves out the files it rejects, and Preferred, SansSerif and Monospace put the fonts chosen in the desktop's settings and in fontconfig's configuration first. On macOS and Windows it looks in the platform's font directories and uses built\-in preference lists.
+On Linux and the BSDs it follows the user's font settings, read once per process with font/fontconfig (no cgo, no programs run): Dirs adds the directories fontconfig's configuration names, Scan with no arguments leaves out the files it rejects, and Preferred, SansSerif and Monospace put the fonts chosen in the desktop's settings and in fontconfig's configuration first. On macOS and Windows it looks in the platform's font directories and uses built\-in preference lists. On Windows, Scan with no arguments also reads the font files that the registry lists elsewhere, such as those app packages share.
 
 ### Status
 
@@ -86,7 +86,7 @@ Families returns the distinct family names in fonts, in order.
 func Monospace() []string
 ```
 
-Monospace lists monospace families for the running platform, in order of preference. It is Preferred("monospace", ""): on Linux and the BSDs the desktop's monospace font and fontconfig's choices come first. Its first call in a process has the cost SansSerif's has.
+Monospace lists monospace families for the running platform, in order of preference. It is Preferred("monospace", ""): on Linux and the BSDs the desktop's monospace font and fontconfig's choices come first, and its first call in a process has the cost SansSerif's has. On Windows it has Cascadia Mono only from a font directory, and its first call scans the fonts where Scan has not run yet.
 
 <a name="Preferred"></a>
 ## func Preferred
@@ -99,7 +99,7 @@ Preferred returns the font families to try, best first, for family (a generic fa
 
 On Linux and the BSDs it follows the user's settings, read once per process on first use (font/fontconfig, no cgo and no programs run): for "system\-ui" and "monospace" the UI or monospace font chosen in the desktop's settings (GNOME through the settings portal, KDE from kdeglobals) comes first, and after a UI font that is not installed its substitutes in fontconfig's order, as \`fc\-match\` picks them; then the families fontconfig's configuration (/etc/fonts/fonts.conf, its conf.d and the user's \~/.config/fontconfig) substitutes for the name and language, in the order fontconfig's own matcher (\`fc\-match\`) ranks them: strongly bound families, then weakly bound ones (most of them) and the built\-in names, and last those of these whose installed fonts lack the letters of lang, the ones that have at least the Latin letters first. So a font that a rule adds for Arabic is not the default for English text, and for "ja" a Japanese font comes before a Latin one. Whether a font has the letters is judged by the common letters of the language's script, not by every letter of the language.
 
-For that it looks into the fonts the last Scan without arguments found, and scans once itself if there was none; calling Scan first saves that. The first call may also wait up to 2 seconds for an unresponsive session bus. On macOS and Windows it returns the built\-in lists.
+For that it looks into the fonts the last Scan without arguments found, and scans once itself if there was none; calling Scan first saves that. The first call may also wait up to 2 seconds for an unresponsive session bus. On macOS and Windows it returns the built\-in lists. On Windows the monospace list has Cascadia Mono only where it is installed in a font directory: where just an app package shares it, it is used when asked for by name. Asking for that list looks at the fonts of the last Scan without arguments too, or scans once itself.
 
 The result is a fresh slice.
 
@@ -180,6 +180,8 @@ Match returns the font of the first family in families that is installed, choosi
 
 A variable font with a weight axis (MaxWeight above 0) has every weight from MinWeight to MaxWeight: it is as close to weight as the nearest of them. Draw the Font that Match returns at weight, with sfnt.Font.Instance(map[string]float64\{"wght": float64(weight)\}) (or radui/text.Font.Instance); as it is, it has its default weight, Style.Weight. Among equally close faces one that is that close without its axis comes first, so a static Regular or Bold is chosen over a variable font whose default is another weight. A program that cannot draw other weights can set MinWeight and MaxWeight to 0 in its copy of fonts, and match by default weights only.
 
+A condensed or expanded face is chosen only where the family has no face of normal width that is about as close.
+
 As in fontconfig, family names compare case\-insensitively and without their spaces ("DejaVuSans" is "DejaVu Sans"). Where no font's Family is the name, fonts that Scan found under it as another family name match: a name in another language, or the longer name of a style, such as "Inter Display Black".
 
 <a name="Scan"></a>
@@ -189,7 +191,7 @@ As in fontconfig, family names compare case\-insensitively and without their spa
 func Scan(dirs ...string) []Font
 ```
 
-Scan walks dirs (Dirs() when none are given) and returns every font it can read, sorted by family and then by weight. With no dirs given it also leaves out the files the user's fontconfig configuration rejects (\<selectfont\>\<rejectfont\>\<glob\>) on Linux and the BSDs. Like fontconfig, it follows symbolic links to files and directories (a directory reached twice, as through a link loop, is read once, and a file reached through several links is listed once). It reads files with a font extension except FIFOs, devices and sockets, which are skipped, not opened (on Unix files are opened non\-blocking and checked again, so a FIFO swapped in during the scan cannot block it); on Windows it follows junctions and reads reparse\-point files such as OneDrive placeholders. Unreadable files and directories are skipped. Scan descends at most 64 directories and reads at most 100,000 directory entries below each directory given, so a font directory linked to / ends; past that limit, which fonts are found depends on the order the system lists entries in.
+Scan walks dirs (Dirs() when none are given) and returns every font it can read, sorted by family and then by weight. With no dirs given it also leaves out the files the user's fontconfig configuration rejects (\<selectfont\>\<rejectfont\>\<glob\>) on Linux and the BSDs. On Windows, with no dirs given, it also reads the font files that the registry names by full path, outside the font directories: fonts installed from elsewhere, and those app packages share with other programs (Windows Terminal's Cascadia Code, say). Where such a file and one in a font directory hold the same face, the one in the directory comes first. Like fontconfig, it follows symbolic links to files and directories (a directory reached twice, as through a link loop, is read once, and a file reached through several links is listed once). It reads files with a font extension except FIFOs, devices and sockets, which are skipped, not opened (on Unix files are opened non\-blocking and checked again, so a FIFO swapped in during the scan cannot block it); on Windows it follows junctions and reads reparse\-point files such as OneDrive placeholders. Unreadable files and directories are skipped. Scan descends at most 64 directories and reads at most 100,000 directory entries below each directory given, so a font directory linked to / ends; past that limit, which fonts are found depends on the order the system lists entries in.
 
 <a name="Index"></a>
 ## type Index

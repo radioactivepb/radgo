@@ -52,6 +52,14 @@ func TestMain(m *testing.M) {
 	case "sleep":
 		time.Sleep(time.Minute)
 		os.Exit(0)
+	case "unstoppable":
+		// Slow to start; Start's handle on it cannot stop it (fakeRunas).
+		// It says what became of the channel through its exit code.
+		time.Sleep(2 * time.Second)
+		if _, _, err := openPipe(os.Args[2]); err != nil && strings.Contains(err.Error(), "opening the channel") {
+			os.Exit(3) // the names were given up
+		}
+		os.Exit(0)
 	case "exit":
 		os.Exit(7)
 	case "connect":
@@ -379,7 +387,11 @@ func fakeRunas(t *testing.T, mode string, seen *string) func(path, params string
 			res <- runasResult{err: err}
 			return res
 		}
-		h, err := syscall.OpenProcess(syscall.PROCESS_QUERY_INFORMATION|syscall.SYNCHRONIZE|syscall.PROCESS_TERMINATE|win32.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(cmd.Process.Pid))
+		access := uint32(syscall.PROCESS_QUERY_INFORMATION | syscall.SYNCHRONIZE | syscall.PROCESS_TERMINATE | win32.PROCESS_QUERY_LIMITED_INFORMATION)
+		if mode == "unstoppable" {
+			access = syscall.SYNCHRONIZE | win32.PROCESS_QUERY_LIMITED_INFORMATION
+		}
+		h, err := syscall.OpenProcess(access, false, uint32(cmd.Process.Pid))
 		go cmd.Wait()
 		res <- runasResult{proc: h, err: err}
 		return res
@@ -512,6 +524,98 @@ func TestStartRefusalsWindows(t *testing.T) {
 	if _, err := Start(cctx, &Options{Path: who}); !errors.Is(err, context.Canceled) {
 		t.Errorf("ctx during prompt: %v", err)
 	}
+}
+
+// TestStartGivenUpKeepsNames: once Start has given up, the pipe names stay
+// taken until the helper, which it may not be able to stop, has opened
+// them or exited; then all is released.
+func TestStartGivenUpKeepsNames(t *testing.T) {
+	giveUp := func(t *testing.T, ctx context.Context, answered <-chan struct{}, want string, params *string, proc *syscall.Handle, helper string) {
+		_, err := Start(ctx, &Options{Path: helper})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("Start: %v, want %q", err, want)
+		}
+		<-answered
+		defer syscall.CloseHandle(*proc)
+		args, _ := commandLineToArgv("x " + *params)
+		for {
+			if _, ok := exited(*proc); ok {
+				break
+			}
+			// Free before the helper has ended is right once it has opened
+			// the pipes. If it hasn't, it finds none, and exits with 3.
+			if ps, err := listenPipes(args[2]); err == nil {
+				ps.close()
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		syscall.WaitForSingleObject(*proc, 20000)
+		if code, ok := exited(*proc); !ok || code == 3 {
+			t.Errorf("helper: exited %v, status %d", ok, code)
+		}
+		for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			ps, err := listenPipes(args[2])
+			if err == nil {
+				ps.close()
+				err = os.Rename(helper, helper+".old")
+			}
+			if err == nil {
+				break
+			}
+			if time.Now().After(end) {
+				t.Fatalf("not released after the helper exited: %v", err)
+			}
+		}
+	}
+	setup := func(t *testing.T) (params *string, proc *syscall.Handle, answered chan struct{}, helper string) {
+		withStartHooks(t)
+		startHooks.check = func(winFS, string) error { return nil } // a temp folder fails B1
+		helper = filepath.Join(t.TempDir(), "pad.exe")
+		exe, _ := os.Executable()
+		copyFile(t, exe, helper)
+		return new(string), new(syscall.Handle), make(chan struct{}), helper
+	}
+	// run starts the helper and keeps a handle on it for the test.
+	run := func(t *testing.T, path, params string, proc *syscall.Handle) runasResult {
+		startHooks.image = func(syscall.Handle) (string, error) { return path, nil }
+		r := <-fakeRunas(t, "unstoppable", nil)(path, params, 0)
+		self, _ := syscall.GetCurrentProcess()
+		if err := syscall.DuplicateHandle(self, r.proc, self, proc, 0, false, syscall.DUPLICATE_SAME_ACCESS); err != nil {
+			t.Error(err)
+		}
+		return r
+	}
+	t.Run("during the prompt", func(t *testing.T) {
+		params, proc, answered, helper := setup(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		startHooks.runas = func(path, p string, _ uintptr) <-chan runasResult {
+			*params = p
+			res := make(chan runasResult)
+			cancel()
+			go func() {
+				time.Sleep(200 * time.Millisecond) // Start has returned
+				res <- run(t, path, p, proc)
+				close(answered)
+			}()
+			return res
+		}
+		giveUp(t, ctx, answered, context.Canceled.Error(), params, proc, helper)
+	})
+	t.Run("after the prompt", func(t *testing.T) {
+		params, proc, answered, helper := setup(t)
+		old := helloTimeout
+		helloTimeout = 200 * time.Millisecond
+		defer func() { helloTimeout = old }()
+		startHooks.runas = func(path, p string, _ uintptr) <-chan runasResult {
+			*params = p
+			res := make(chan runasResult, 1)
+			res <- run(t, path, p, proc)
+			close(answered)
+			return res
+		}
+		giveUp(t, context.Background(), answered, "in time", params, proc, helper)
+	})
 }
 
 // e2eHelper is the real helper of TestE2EWindowsRunas: nothing stubbed.

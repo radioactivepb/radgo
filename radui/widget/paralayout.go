@@ -148,6 +148,9 @@ type richPara struct {
 	indent, above float64
 	// marks are the wavy underlines, in offsets of the paragraph.
 	marks []wavyMark
+	// ltr lays the paragraph out left to right, whatever its text and the
+	// layout direction are: code and Markdown kept as source.
+	ltr bool
 }
 
 // richKey encodes a rich paragraph for the cache, apart from every
@@ -158,6 +161,9 @@ func richKey(para string, rp *richPara, fell bool) string {
 	b = append(b, 0, 'r')
 	if fell {
 		b[1] = 'f'
+	}
+	if rp.ltr {
+		b = append(b, 'l')
 	}
 	b = strconv.AppendFloat(b, rp.indent, 'g', -1, 64)
 	b = append(b, ',')
@@ -241,7 +247,9 @@ func (c *paraCache) layout(f *text.Face, s string, o text.Options, st *paraStyle
 			e, ok = old[key]
 			if !ok {
 				po := o
-				if po.Dir == bidi.Auto && c.neutral.rtl(para) {
+				if rp != nil && rp.ltr {
+					po.Dir = bidi.LeftToRight
+				} else if po.Dir == bidi.Auto && c.neutral.rtl(para) {
 					po.Dir = bidi.RightToLeft
 				}
 				if rp != nil {

@@ -805,3 +805,278 @@ func TestRichEditorEditNoteDefinedTwice(t *testing.T) {
 		t.Errorf("Markdown %q", md)
 	}
 }
+
+// Tab, Shift+Tab, IndentList and OutdentList over a list and the table
+// after it change the items and leave the table kept as source.
+func TestRichEditorListCommandsKeepTable(t *testing.T) {
+	const table = "\n| a | b |\n| --- | --- |\n| 1 | 2 |"
+	src := "- one\n- two\n" + table + "\n"
+	for _, c := range []struct {
+		name string
+		do   func(e *RichEditor, r *Root)
+		want string
+	}{
+		{"Tab", func(e *RichEditor, r *Root) { press(r, window.KeyTab, 0) }, "- one\n  - two\n" + table},
+		{"Shift+Tab", func(e *RichEditor, r *Root) { press(r, window.KeyTab, window.ModShift) }, "- one\n\ntwo\n" + table},
+		{"IndentList", func(e *RichEditor, r *Root) { e.IndentList() }, "- one\n  - two\n" + table},
+		{"OutdentList", func(e *RichEditor, r *Root) { e.OutdentList() }, "- one\n\ntwo\n" + table},
+	} {
+		e, r := richEditorRoot(t, src)
+		e.Select(len(e.Text()), strings.Index(e.Text(), "two")) // caret on the item
+		c.do(e, r)
+		if got := e.Markdown(); got != c.want+"\n" {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want+"\n")
+		}
+		richCheck(t, e)
+	}
+}
+
+// A format command that changes nothing makes no undo step: the redo
+// steps stay, OnChange is not called and nothing is announced.
+func TestRichEditorNoChangeNoUndoStep(t *testing.T) {
+	for _, c := range []struct {
+		name, src, sel string
+		do             func(e *RichEditor, r *Root)
+	}{
+		{"Ctrl+B in code", "text\n\n```\ncode\n```\n", "code", func(e *RichEditor, r *Root) { press(r, window.KeyB, window.ModPrimary) }},
+		{"SetLink(nil) without a link", "text\n\nplain\n", "plain", func(e *RichEditor, r *Root) { e.SetLink(nil) }},
+		{"SetLink to the same address", "text\n\n[link](u \"Tip\")\n", "link", func(e *RichEditor, r *Root) { e.SetLink("u") }},
+		{"SetLink to an uncomparable target again", "text\n\nlink\n", "link", func(e *RichEditor, r *Root) {}},
+	} {
+		e, r := richEditorRoot(t, c.src)
+		if strings.Contains(c.name, "uncomparable") {
+			i := strings.Index(e.Text(), c.sel)
+			e.Select(i, i+len(c.sel))
+			e.SetLink([]int{1})
+			c.do = func(e *RichEditor, r *Root) { e.SetLink([]int{1}) }
+		}
+		e.Select(0, 0)
+		typeText(r, "A")
+		e.Undo()
+		i := strings.Index(e.Text(), c.sel)
+		e.Select(i, i+len(c.sel))
+		changes := 0
+		e.OnChange = func() { changes++ }
+		md, undo := e.Markdown(), e.CanUndo()
+		c.do(e, r)
+		if e.Markdown() != md {
+			t.Fatalf("%s: changed to %q", c.name, e.Markdown())
+		}
+		if !e.CanRedo() || e.CanUndo() != undo || changes != 0 {
+			t.Errorf("%s: CanRedo=%v CanUndo=%v OnChange calls=%d", c.name, e.CanRedo(), e.CanUndo(), changes)
+		}
+	}
+}
+
+// Ctrl+B with the caret in code, where it does nothing, leaves the Bold
+// action unchecked.
+func TestRichEditorBoldInCodeStaysUnchecked(t *testing.T) {
+	e, r := richEditorRoot(t, "```\ncode\n```\n")
+	bold := e.FormatActions()[0]
+	for _, sel := range [][2]int{{2, 2}, {0, 4}} {
+		e.Select(sel[0], sel[1])
+		press(r, window.KeyB, window.ModPrimary)
+		if bold.Checked() {
+			t.Errorf("selection %v: Bold is checked in a code block after Ctrl+B", sel)
+		}
+	}
+}
+
+// linkKeys opens the link editor with the caret or selection as given
+// and presses Enter in it, after typing s.
+func linkKeys(e *RichEditor, r *Root, start, end int, s string) {
+	e.Select(start, end)
+	press(r, window.KeyK, window.ModPrimary)
+	r.Layout()
+	r.Frame()
+	if s != "" {
+		press(r, window.KeyA, window.ModPrimary)
+		typeText(r, s)
+	}
+	press(r, window.KeyEnter, 0)
+}
+
+// Apply with nothing edited keeps the link's title and an app's object
+// target, and makes no undo step.
+func TestRichEditorLinkEditorUnchanged(t *testing.T) {
+	const src = "[link](u \"Tip\") x\n"
+	e, r := richEditorRoot(t, src)
+	linkKeys(e, r, 2, 2, "")
+	if got := e.Markdown(); got != src || e.CanUndo() {
+		t.Errorf("caret in the link: %q, CanUndo=%v", got, e.CanUndo())
+	}
+	linkKeys(e, r, 5, 6, "") // plain text: nothing to set
+	if got := e.Markdown(); got != src || e.CanUndo() {
+		t.Errorf("plain selection: %q, CanUndo=%v", got, e.CanUndo())
+	}
+	linkKeys(e, r, 0, 6, "") // the selection goes on past the link
+	if got, want := e.Markdown(), "[link x](u \"Tip\")\n"; got != want {
+		t.Errorf("link extended: %q, want %q", got, want)
+	}
+
+	e, r = richEditorRoot(t, "a link x")
+	m := &struct{ id int }{42}
+	e.Select(2, 6)
+	e.SetLink(m)
+	linkKeys(e, r, 4, 4, "")
+	if target, _, _, _ := e.LinkAt(4); target != any(m) {
+		t.Errorf("object target is now %#v", target)
+	}
+	// A new label keeps the object too.
+	e.Select(4, 4)
+	e.ShowLinkEditor()
+	r.Layout()
+	r.Frame()
+	press(r, window.KeyTab, window.ModShift) // to the text field
+	press(r, window.KeyA, window.ModPrimary)
+	typeText(r, "ref")
+	press(r, window.KeyEnter, 0)
+	if target, a, b, _ := e.LinkAt(3); target != any(m) || e.Text()[a:b] != "ref" {
+		t.Errorf("after a new label: target %#v on %q", target, e.Text()[a:b])
+	}
+}
+
+// A new address drops the old destination's title.
+func TestRichEditorLinkEditorNewAddress(t *testing.T) {
+	e, r := richEditorRoot(t, "[link](u \"Tip\") x")
+	linkKeys(e, r, 2, 2, "v")
+	if got := e.Markdown(); got != "[link](v) x\n" {
+		t.Errorf("%q", got)
+	}
+}
+
+// A selection that starts where a link ends is not offered that link.
+func TestRichEditorLinkEditorAfterLink(t *testing.T) {
+	const src = "[docs](https://old)bc\n"
+	e, r := richEditorRoot(t, src)
+	linkKeys(e, r, 4, 6, "")
+	if got := e.Markdown(); got != src {
+		t.Errorf("Ctrl+K, Enter linked the text after a link: %q", got)
+	}
+}
+
+// Link from a toolbar button: after Apply the keyboard is in the editor.
+func TestRichEditorLinkFromToolbarKeepsKeyboard(t *testing.T) {
+	v := NewRichEditor(nil)
+	var link *Button
+	var tools []Widget
+	for _, a := range v.FormatActions() {
+		if a.Icon() == nil {
+			continue
+		}
+		b := a.ToolButton()
+		if a.ID() == "format.link" {
+			link = b
+		}
+		tools = append(tools, b)
+	}
+	r, _ := newTestRoot(t, 600, 400, Column(NewToolbar(tools...), v))
+	v.SetMarkdown("word")
+	v.Focus()
+	v.Select(0, 4)
+	r.Layout()
+	r.Frame()
+	p := link.WindowRect()
+	click(r, p.X+p.W/2, p.Y+p.H/2)
+	r.Layout()
+	r.Frame()
+	typeText(r, "u")
+	press(r, window.KeyEnter, 0)
+	if v.Markdown() != "[word](u)\n" {
+		t.Fatalf("link not applied: %q", v.Markdown())
+	}
+	if r.Focus() != Widget(v.area) {
+		t.Errorf("focus after Apply: %T, not the editor", r.Focus())
+	}
+}
+
+// Code blocks and kept source are laid out left to right, in a
+// right-to-left layout and with right-to-left text in them too.
+func TestRichEditorCodeLeftToRight(t *testing.T) {
+	for _, src := range []string{
+		"```go\nfunc f() {\n\n}\n```\n",
+		"| الاسم | العمر |\n| --- | --- |\n| علي | 5 |\n",
+		"```\n// שלום\nx := 1\n```\n",
+	} {
+		for _, dir := range []Direction{DirLTR, DirRTL} {
+			e := NewRichEditor(nil)
+			r, _ := newTestRoot(t, 400, 400, e)
+			r.SetDirection(dir)
+			e.Lines = 20
+			e.SetMarkdown(src)
+			r.Layout()
+			r.Frame()
+			l := e.area.ed.layout(e.area.textWidth())
+			for k, p := range l.paras {
+				if p.lay.Lines[0].RTL || p.x != l.paras[0].x {
+					t.Errorf("%q, direction %v: line %d is RTL=%v at x=%v, line 0 at %v",
+						src, dir, k, p.lay.Lines[0].RTL, p.x, l.paras[0].x)
+				}
+			}
+			if x := e.TextRect(0).X; strings.HasPrefix(src, "```go") && x > 100 {
+				t.Errorf("direction %v: code starts at x=%v", dir, x)
+			}
+		}
+	}
+}
+
+// Each level of heading has its own announcement.
+func TestRichEditorAnnounceHeadingLevels(t *testing.T) {
+	ad := &announceFake{fakeAdapter: &fakeAdapter{active: true}}
+	r := announceRoot(t, ad)
+	e := NewRichEditor(nil)
+	r.SetContent(e)
+	r.Layout()
+	e.SetMarkdown("### three\n\n#### four\n\n##### five\n\n###### six\n\nplain\n")
+	e.Focus()
+	e.Select(len(e.Text()), len(e.Text()))
+	r.Step(nil)
+	ad.take()
+	for i, w := range []string{"three", "four", "five", "six"} {
+		at := strings.Index(e.Text(), w)
+		e.Select(at, at)
+		r.Step(nil)
+		want := "Heading " + strconv.Itoa(3+i)
+		if got := strings.Join(ad.take(), "|"); !strings.Contains(got, want) {
+			t.Errorf("caret in %q: announced %q, want %q", w, got, want)
+		}
+	}
+}
+
+// Enter on a second empty last line of kept source leaves it for a
+// paragraph, in one undo step.
+func TestRichEditorEnterLeavesKeptSource(t *testing.T) {
+	for _, src := range []string{"| a |\n| --- |\n| 1 |\n", "<div>\nx\n</div>\n"} {
+		e, r := richEditorRoot(t, src)
+		e.Select(len(e.Text()), len(e.Text()))
+		press(r, window.KeyEnter, 0)
+		press(r, window.KeyEnter, 0)
+		if f := e.ParagraphFormat(); !f.Source {
+			t.Fatalf("%q: left after two Enters", src)
+		}
+		before := e.Text()
+		press(r, window.KeyEnter, 0)
+		if f := e.ParagraphFormat(); f != (ParagraphFormat{}) {
+			t.Errorf("%q: after three Enters in %+v", src, f)
+		}
+		richCheck(t, e)
+		typeText(r, "Hi")
+		if got, want := e.Markdown(), src+"\nHi\n"; got != want {
+			t.Errorf("%q: saved %q, want %q", src, got, want)
+		}
+		e.Undo() // the typing
+		e.Undo()
+		if e.Text() != before || !e.ParagraphFormat().Source {
+			t.Errorf("%q: undo gives %q, %+v", src, e.Text(), e.ParagraphFormat())
+		}
+	}
+	// An empty line inside the block is only a line of it.
+	e, r := richEditorRoot(t, "| a |\n| --- |\n| 1 |\n")
+	e.Select(3, 3)
+	for range 3 {
+		press(r, window.KeyEnter, 0)
+		if !e.ParagraphFormat().Source {
+			t.Fatalf("Enter inside the table left it: %q", e.Text())
+		}
+	}
+}

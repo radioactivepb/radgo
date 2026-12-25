@@ -148,6 +148,7 @@ func (b *cocoaBackend) wakeEvent() darwin.ID {
 }
 
 func (b *cocoaBackend) close() {
+	defer darwin.PoolPop(darwin.PoolPush())
 	b.loop.Close()
 	b.commitSize()
 	b.renderers.close()
@@ -1067,6 +1068,7 @@ func (cw *cocoaWindow) sync() {
 }
 
 func (cw *cocoaWindow) setMaximized(on bool) {
+	defer darwin.PoolPop(darwin.PoolPush())
 	if cw.w.hidden && !cw.asSheet {
 		cw.later.max = laterState(on)
 		return
@@ -1080,6 +1082,7 @@ func (cw *cocoaWindow) setMaximized(on bool) {
 }
 
 func (cw *cocoaWindow) setFullscreen(on bool) {
+	defer darwin.PoolPop(darwin.PoolPush())
 	if cw.w.hidden && !cw.asSheet { // it would come on the screen
 		cw.later.full = laterState(on)
 		return
@@ -1090,6 +1093,7 @@ func (cw *cocoaWindow) setFullscreen(on bool) {
 }
 
 func (cw *cocoaWindow) minimize() {
+	defer darwin.PoolPop(darwin.PoolPush())
 	if !cw.asSheet && !cw.w.hidden { // a hidden one would show in the Dock
 		cw.win.Send("miniaturize:", darwin.ID(0))
 	}
@@ -1342,6 +1346,7 @@ func (b *cocoaBackend) showCursor(show bool) {
 }
 
 func (cw *cocoaWindow) framebuffer() (*gfx.Surface, error) {
+	defer darwin.PoolPop(darwin.PoolPush())
 	stopRender(cw)
 	if cw.cur != nil {
 		return cw.curView, nil
@@ -1490,6 +1495,7 @@ func (cw *cocoaWindow) framebufferAge() int {
 
 // present shows the current surface.
 func (cw *cocoaWindow) present(damage []gfx.Rect) error {
+	defer darwin.PoolPop(darwin.PoolPush())
 	cw.gpu.wanted, cw.gpu.asked = cw.gpu.asked, false
 	if cw.gpu.canvas != nil {
 		cw.presentRender(damage)
@@ -1520,6 +1526,7 @@ func (cw *cocoaWindow) setTitle(t string) {
 }
 
 func (cw *cocoaWindow) setCursor(c Cursor) {
+	defer darwin.PoolPop(darwin.PoolPush())
 	cw.cursor = c
 	if cw.inContent && cw.b.sizing.win == nil { // else endEdgeDrag does it
 		cw.applyCursor()
@@ -1625,6 +1632,7 @@ func (cw *cocoaWindow) close() {
 }
 
 func (cw *cocoaWindow) pending() bool {
+	defer darwin.PoolPop(darwin.PoolPush())
 	return cw.pace.waiting || cw.gpu.wanted && cw.gpu.canvas == nil && cw.startRender() && !renderReady(cw)
 }
 

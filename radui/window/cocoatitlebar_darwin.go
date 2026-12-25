@@ -66,6 +66,7 @@ func setTitleStyle(win darwin.ID, st titleStyle) {
 }
 
 func (cw *cocoaWindow) decorationsChanged() {
+	defer darwin.PoolPop(darwin.PoolPush())
 	cw.w.setSystemTitleBar(true)
 	cw.sync()
 	cw.w.wantFrame()
@@ -188,6 +189,7 @@ func (cw *cocoaWindow) titleBarPress(ev darwin.ID, typ uint64, x, y float64) boo
 // buttons keep their frames, but macOS shows them only in a bar of its own
 // over the content, while the pointer is at the top of the screen.
 func (cw *cocoaWindow) systemButtons() gfx.Rect {
+	defer darwin.PoolPop(darwin.PoolPush())
 	if !cw.w.customTitle || cw.parent != nil || cw.win.SendUint("styleMask")&styleFullScreen != 0 {
 		return gfx.Rect{}
 	}

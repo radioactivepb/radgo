@@ -254,7 +254,7 @@ func osc21Has(o *ColorOverrides, code int) *bool {
 	case 11:
 		return &o.HasBackground
 	case 12:
-		return &o.HasCur
+		return &o.HasCursor
 	case 17:
 		return &o.HasSelection
 	}

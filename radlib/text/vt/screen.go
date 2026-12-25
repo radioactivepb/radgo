@@ -110,10 +110,9 @@ type Modes struct {
 	BracketedPaste bool
 	AltScreen      bool
 	Mouse          MouseMode
-	MouseSGR       bool // 1006: report as CSI < b;x;y M/m
 	// MouseEncoding is how mouse reports are written (modes 1005, 1006,
-	// 1015, 1016; the last one set wins). MouseSGR is kept for mode 1006.
-	MouseEncoding MouseEncoding
+	// 1015, 1016; the last one set wins).
+	MouseEncoding keys.MouseFormat
 	// AltScroll (mode 1007, on by default): the wheel on the alternate
 	// screen sends arrow keys when the program doesn't take the mouse.
 	AltScroll   bool
@@ -132,7 +131,7 @@ type Modes struct {
 	// given to SetCursorDefault.
 	CursorShape CursorShape
 	CursorBlink bool
-	// KeyFlags are the kitty keyboard protocol flags (KeyDisambiguate...)
+	// KeyFlags are the kitty keyboard protocol flags (keys.KittyDisambiguate...)
 	// of the screen in use; ModifyOtherKeys is xterm's level, 0 to 2.
 	KeyFlags        uint8
 	ModifyOtherKeys uint8
@@ -153,17 +152,6 @@ func (m Modes) Keys() keys.Modes {
 		KittyFlags: m.KeyFlags, ModifyOtherKeys: m.ModifyOtherKeys,
 	}
 }
-
-// MouseEncoding is a mouse report format.
-type MouseEncoding uint8
-
-const (
-	MouseX10       MouseEncoding = iota // CSI M b x y, bytes, up to 223
-	MouseUTF8                           // 1005: the same, coordinates in UTF-8
-	MouseSGREnc                         // 1006: CSI < b ; x ; y M/m
-	MouseURXVT                          // 1015: CSI b ; x ; y M
-	MouseSGRPixels                      // 1016: SGR, in pixels
-)
 
 // CursorShape is the text cursor's shape.
 type CursorShape uint8

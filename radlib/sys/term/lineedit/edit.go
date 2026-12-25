@@ -19,20 +19,34 @@ import (
 
 // editState is what one ReadLine remembers besides the text.
 type editState struct {
-	undo   []buffer
-	typing bool   // the last change was typed text (undo groups it)
-	kill   string // Ctrl+Y inserts it
+	undo   []buffer // of the text shown
+	typing bool     // the last change was typed text (undo groups it)
 	saved  *term.State
 
-	hist    []string     // the history when ReadLine began
-	hidx    int          // the entry shown; len(hist) for the new text
-	hsaved  string       // the new text, while an entry is shown
+	// The history when ReadLine began, with the edits made to entries
+	// since, and the entry shown: len(hist) for the new text. left has
+	// the text and undo of each one moved away from.
+	hist []string
+	hidx int
+	left map[int]shown
+
 	search  *searchState // a Ctrl+R or Ctrl+S search, or nil
 	lastTab bool         // the last key was Tab
+	// Kills that follow one another make one text for Ctrl+Y.
+	killed  bool // the last key killed text
+	killing bool // this key has
+	more    bool // another key waits: it draws for this one too
 }
 
-// carry is what one ReadLine leaves for the next: input typed ahead and
-// the terminal's width model. Only ReadLine uses it, under readMu.
+// shown is a history entry, or the new text, as it was left.
+type shown struct {
+	buf  buffer
+	undo []buffer
+}
+
+// carry is what one ReadLine leaves for the next: input typed ahead, the
+// killed text, the last search and the terminal's width model. Only
+// ReadLine uses it, under readMu.
 type carry struct {
 	queried  bool         // the width model query was done
 	turnOn   bool         // the editor turns mode 2027 on while reading
@@ -40,7 +54,8 @@ type carry struct {
 	leftover []byte       // input read but not yet decoded
 	dec      keys.Decoder // holds a partial sequence
 	queue    []keys.Input // keys decoded but not yet used
-
+	kill     string       // Ctrl+Y inserts it
+	search   string       // the last search text that found a line
 }
 
 const maxUndo = 100
@@ -194,6 +209,7 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 			in := queue[0]
 			queue = queue[1:]
 			e.mu.Lock()
+			e.edit.more = len(queue) > 0
 			line, done, err := e.key(in)
 			// The draw for this key may have found a new size.
 			resizing := e.region.Resizing()
@@ -240,6 +256,7 @@ func (e *Editor) readEdit(ctx context.Context) (line string, err error) {
 					in := queue[0]
 					queue = queue[1:]
 					e.mu.Lock()
+					e.edit.more = len(queue) > 0
 					line, done, err := e.key(in)
 					e.mu.Unlock()
 					if done {
@@ -447,6 +464,14 @@ func (e *Editor) change(typing bool) {
 	}
 }
 
+// redraw draws after a key, unless the next one is here already: typed
+// ahead keys are drawn once. Called with e.mu held.
+func (e *Editor) redraw() {
+	if !e.edit.more {
+		e.render()
+	}
+}
+
 // insert puts s at the cursor, within MaxLine.
 func (e *Editor) insert(s string, typing bool) {
 	s = clean(s)
@@ -464,16 +489,33 @@ func (e *Editor) insert(s string, typing bool) {
 	e.buf.replace(e.buf.pos, e.buf.pos, s)
 }
 
-// remove deletes text[a:c], keeping it for Ctrl+Y when kill is set.
-func (e *Editor) remove(a, c int, kill bool) {
+// remove deletes text[a:c].
+func (e *Editor) remove(a, c int) {
 	if a >= c {
 		return
 	}
 	e.change(false)
-	if kill {
-		e.edit.kill = e.buf.text[a:c]
-	}
 	e.buf.replace(a, c, "")
+}
+
+// kill deletes text[a:c] and keeps it for Ctrl+Y. Right after another
+// kill it joins that one's text: at its start when c is the cursor (a
+// kill backward), at its end otherwise.
+func (e *Editor) kill(a, c int) {
+	if a >= c {
+		e.edit.killing = e.edit.killed // nothing to add: the run goes on
+		return
+	}
+	switch text := e.buf.text[a:c]; {
+	case !e.edit.killed:
+		e.carry.kill = text
+	case c == e.buf.pos:
+		e.carry.kill = text + e.carry.kill
+	default:
+		e.carry.kill += text
+	}
+	e.edit.killing = true
+	e.remove(a, c)
 }
 
 // accept ends the line. Called with e.mu held.
@@ -494,12 +536,14 @@ func (e *Editor) accept(suffix string) {
 func (e *Editor) key(in keys.Input) (line string, done bool, err error) {
 	b := &e.buf
 	if in.Reply != nil {
+		e.redraw() // for the keys before it, which did not draw
 		return "", false, nil
 	}
 	tab := in.Key == keys.KeyTab && in.Mods == (keys.Mods{})
-	defer func() { e.edit.lastTab = tab }()
+	e.edit.killing = false
+	defer func() { e.edit.lastTab, e.edit.killed = tab, e.edit.killing }()
 	if e.edit.search != nil && e.searchKey(in) {
-		e.render()
+		e.redraw()
 		return "", false, nil
 	}
 	switch {
@@ -523,7 +567,7 @@ func (e *Editor) key(in keys.Input) (line string, done bool, err error) {
 		case 'f', 'F':
 			b.pos = b.nextWordEnd(b.pos)
 		case 'd', 'D':
-			e.remove(b.pos, b.nextWordEnd(b.pos), true)
+			e.kill(b.pos, b.nextWordEnd(b.pos))
 		}
 	default:
 		e.insert(string(in.Rune), true)
@@ -531,7 +575,7 @@ func (e *Editor) key(in keys.Input) (line string, done bool, err error) {
 	if in.Rune == 0 || in.Mods.Ctrl || in.Mods.Alt {
 		e.edit.typing = false
 	}
-	e.render()
+	e.redraw()
 	return "", false, nil
 }
 
@@ -557,12 +601,12 @@ func (e *Editor) specialKey(in keys.Input) (string, bool, error) {
 		return b.text, true, nil
 	case keys.KeyBackspace:
 		if in.Mods.Alt {
-			e.remove(b.prevWordStart(b.pos), b.pos, true)
+			e.kill(b.prevWordStart(b.pos), b.pos)
 		} else {
-			e.remove(b.prevCluster(b.pos), b.pos, false)
+			e.remove(b.prevCluster(b.pos), b.pos)
 		}
 	case keys.KeyDelete:
-		e.remove(b.pos, b.nextCluster(b.pos), false)
+		e.remove(b.pos, b.nextCluster(b.pos))
 	case keys.KeyLeft:
 		if word {
 			b.pos = b.prevWordStart(b.pos)
@@ -608,20 +652,21 @@ func (e *Editor) ctrlKey(r rune) (string, bool, error) {
 		b.pos = b.nextCluster(b.pos)
 	case 'd':
 		if b.text == "" {
+			e.render() // show it empty, if the keys before did not draw
 			e.region.Done()
 			return "", true, io.EOF
 		}
-		e.remove(b.pos, b.nextCluster(b.pos), false)
+		e.remove(b.pos, b.nextCluster(b.pos))
 	case 'h':
-		e.remove(b.prevCluster(b.pos), b.pos, false)
+		e.remove(b.prevCluster(b.pos), b.pos)
 	case 'w':
-		e.remove(b.prevSpaceWord(b.pos), b.pos, true)
+		e.kill(b.prevSpaceWord(b.pos), b.pos)
 	case 'k':
-		e.remove(b.pos, b.lineEnd(b.pos), true)
+		e.kill(b.pos, b.lineEnd(b.pos))
 	case 'u':
-		e.remove(b.lineStart(b.pos), b.pos, true)
+		e.kill(b.lineStart(b.pos), b.pos)
 	case 'y':
-		e.insert(e.edit.kill, false)
+		e.insert(e.carry.kill, false)
 	case 't':
 		e.transpose()
 	case '/', '_', '-':
@@ -647,6 +692,7 @@ func (e *Editor) ctrlKey(r rune) (string, bool, error) {
 		e.accept("^C")
 		return "", true, ErrInterrupted
 	case 'z':
+		e.render() // what stays on the screen while stopped
 		e.suspend()
 	}
 	return "", false, nil

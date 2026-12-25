@@ -43,6 +43,51 @@ The second process shows up beside the app in the system's list of processes, wi
 
 Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). The package is new in 0.5, on Windows and macOS in 0.6, with a helper there in 0.7. Which cards and drivers it uses, and how, can change in any release; so can the picture, within the level or two said above.
 
+<details><summary>Example</summary>
+<p>
+
+Give the window a Renderer and the graphics card draws it. Nothing else changes, and there is no fallback to write: where the card can't be used the CPU renderer draws, and RendererInfo says why.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"git.radon.win/radon/radgo/radui/gfx/gpu"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+func main() {
+	card := gpu.New(nil) // opens nothing yet and can't fail
+	err := widget.RunApp(context.Background(), &widget.AppOptions{
+		Window: window.Options{Title: "Hello", Width: 400, Height: 200, Renderer: card},
+	}, func(r *widget.Root) widget.Widget {
+		which := widget.NewLabel("")
+		ask := widget.NewButton("What draws this window?", func() {
+			switch info := r.Window().RendererInfo(); {
+			case info.GPU:
+				which.SetText("The graphics card: " + info.Card)
+			case info.Err != nil:
+				which.SetText(fmt.Sprintf("The processor: %v", info.Err))
+			default:
+				which.SetText("The processor, while the card is being readied")
+			}
+		})
+		return widget.Column(ask, which)
+	})
+	if err != nil {
+		log.Fatal(err) // no display, or an unsupported platform
+	}
+}
+```
+
+</p>
+</details>
+
 ## Index
 
 - [type Options](<#Options>)
@@ -86,6 +131,49 @@ func New(opt *Options) *Renderer
 ```
 
 New returns a Renderer for [window.Options]. It doesn't open the card yet and can't fail. A nil opt means the defaults.
+
+<details><summary>Example</summary>
+<p>
+
+All windows that are to use the card share one Renderer, since each Renderer opens the card for itself. CacheBytes limits the card memory kept for pictures; here 128 MiB instead of the default 256.
+
+```go
+package main
+
+import (
+	"log"
+
+	"git.radon.win/radon/radgo/radui/gfx/gpu"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+func main() {
+	card := gpu.New(&gpu.Options{CacheBytes: 128 << 20})
+	app := window.NewApp()
+	defer app.Close()
+	theme, err := widget.NewTheme(widget.Light)
+	if err != nil {
+		log.Fatal(err)
+	}
+	var roots []*widget.Root
+	for _, title := range []string{"One", "Two"} {
+		w, err := app.NewWindow(window.Options{Title: title, Width: 400, Height: 300, Renderer: card})
+		if err != nil {
+			log.Fatal(err) // no display, or an unsupported platform
+		}
+		r := widget.NewRoot(w, theme)
+		r.SetContent(widget.NewLabel(title))
+		roots = append(roots, r)
+	}
+	if err := widget.Run(app, roots...); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+</p>
+</details>
 
 <a name="Renderer.WindowRenderer"></a>
 ### func (\*Renderer) WindowRenderer

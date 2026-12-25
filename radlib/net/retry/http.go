@@ -55,6 +55,7 @@ type StatusError struct {
 	RetryAfter time.Duration
 }
 
+// Error returns "retry: HTTP " and Status, or StatusCode when Status is empty.
 func (e *StatusError) Error() string {
 	s := e.Status
 	if s == "" {

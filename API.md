@@ -13,11 +13,13 @@ restyle, extend, escape hatches); and the Go standard library's
 conventions everywhere. **If the standard library has it, use it**, and
 extend it through its own interfaces rather than beside them.
 
-**Version names.** radgo restarted its version numbers in v0: radgo
-0.2.x = RadLib/RadUI 2.0.x, 0.3.x = 2.1.x, 0.4.x = 2.2.x
-([MIGRATING.md](MIGRATING.md)). "The compatibility promise" below covers
-radgo from 0.2.0 on. "The next breaking release" has no version number
-yet. Dates and versions in past-tense statements are the old ones.
+**Version names.** radgo's releases are tagged `vX.Y.Z`, by semantic
+versioning. "The compatibility promise" below covers radgo from 1.0.0
+on. "The next breaking release" is 2.0.0, which has the import path
+`git.radon.win/radon/radgo/v2`. An older number in a past-tense
+statement names a release before 1.0: one of radgo's 0.x, or one of
+RadLib or RadUI from before they became radgo
+([MIGRATING.md](MIGRATING.md)).
 
 ## Packages and names
 
@@ -282,7 +284,7 @@ A gap in an API is acceptable; incorrect behaviour is not.
   time in a minor release." A package graduates by dropping its
   `Experimental:` line in a minor release, after it meets the stable
   bar above; the release notes name it. Every other public package is
-  stable: from 0.2.0 it changes only in compatible ways until the next
+  stable: from 1.0.0 it changes only in compatible ways until the next
   breaking release. Commands (`radui/apps/notes`, `radui/examples/`) and
   `internal/` are not API.
 - A design with no working implementation (its exported functions only
@@ -297,7 +299,7 @@ A gap in an API is acceptable; incorrect behaviour is not.
 
 ## Compatibility and deprecation
 
-Under the compatibility promise (from 0.2.0), callers' code must keep
+Under the compatibility promise (from 1.0.0), callers' code must keep
 compiling and behaving the same for every stable package until the next
 breaking release:
 

@@ -593,7 +593,7 @@ type PanicError struct {
 func (e *PanicError) Error() string
 ```
 
-
+Error returns the panic value and the load goroutine's stack.
 
 <a name="PanicError.Unwrap"></a>
 ### func (\*PanicError) Unwrap

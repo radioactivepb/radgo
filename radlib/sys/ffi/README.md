@@ -425,7 +425,7 @@ type CallbackPanic struct {
 func (p *CallbackPanic) Error() string
 ```
 
-
+Error returns "ffi: callback panicked: " and Value, without the stack.
 
 <a name="Frame"></a>
 ## type Frame

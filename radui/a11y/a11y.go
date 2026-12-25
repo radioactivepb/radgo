@@ -93,7 +93,8 @@
 // every link in a text has it, also one that can't be followed, as Orca
 // says a link without it as static text. A check box followed by a
 // RoleLabel with the same name, or in a RoleListItem whose text is that
-// name, is labelled by it, so that the name is not read twice. Orca
+// name, is labelled by it, so that the name is not read twice; a link
+// in such a list item is the label for the box. Orca
 // releases before these rules (46, for one) still repeat the words in
 // flat review.
 //

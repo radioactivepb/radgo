@@ -693,3 +693,155 @@ func TestTouchHeldPressNoTooltip(t *testing.T) {
 		t.Error("a tooltip under the finger")
 	}
 }
+
+// A swipe over a sidebar that scrolls, rested first or not, goes to no
+// destination; nor does one over a TimePicker step it. A tap does.
+func TestTouchSwipeChoosesNothing(t *testing.T) {
+	for _, name := range []string{"sidebar", "time"} {
+		t.Run(name, func(t *testing.T) {
+			changed := 0
+			var w Widget
+			var at func() (x, y float64)
+			var sv *ScrollView
+			if name == "sidebar" {
+				n := NewNavView()
+				n.OnChange = func(int) { changed++ }
+				for i := range 40 {
+					n.AddItem(nil, fmt.Sprint("page ", i), NewLabel("x"))
+				}
+				w, sv = n, n.scroll
+				at = func() (x, y float64) { return pointIn(n.dests[5], 0.5, 0.5) }
+			} else {
+				p := NewTimePicker(time.Date(2026, 1, 1, 10, 10, 0, 0, time.UTC), func(time.Time) { changed++ })
+				sv = scrollPage(p)
+				w = sv
+				at = func() (x, y float64) {
+					b := p.WindowRect()
+					for i := b.W; i > 0; i-- {
+						if p.arrowAt(gfx.Point{X: i, Y: 6}) != 0 && sv.s.barAt(gfx.Point{X: b.X + i, Y: b.Y + 6}) == 0 {
+							return b.X + i, b.Y + 6
+						}
+					}
+					t.Fatal("no arrow")
+					return 0, 0
+				}
+			}
+			r, _ := newTestRoot(t, 900, 300, w)
+			now := time.Now()
+			r.clock = func() time.Time { return now }
+			f := &fingers{r: r}
+			for id, rest := range []time.Duration{0, 300 * time.Millisecond} {
+				x, y := at()
+				f.down_(id, x, y)
+				now = now.Add(rest)
+				r.runTimers(now)
+				for i := 1.0; i <= 10; i++ {
+					f.move(id, x, y-10*i)
+				}
+				f.up(id, x, y-100)
+				if changed != 0 || sv.s.off.Y < 50 {
+					t.Errorf("rested %v: changed %d times, scrolled to %v", rest, changed, sv.s.off.Y)
+				}
+				r.stopGlide()
+				sv.s.jump(gfx.Point{})
+				r.Layout()
+			}
+			x, y := at()
+			tapTouch(f, 9, x, y)
+			if changed != 1 {
+				t.Errorf("a tap changed it %d times", changed)
+			}
+		})
+	}
+}
+
+// touchLog counts the presses it gets and how they end.
+type touchLog struct {
+	Base
+	down, up, cancel int
+}
+
+func (*touchLog) Measure(c Constraints) Size { return c.Clamp(Size{W: 100, H: 60}) }
+func (*touchLog) Paint(*Painter)             {}
+func (w *touchLog) Event(e Event) bool {
+	p, ok := e.(*PointerEvent)
+	if !ok {
+		return false
+	}
+	switch p.Kind {
+	case PointerDown:
+		w.down++
+		return true
+	case PointerUp:
+		w.up++
+		return true
+	case PointerCancel:
+		w.cancel++
+	}
+	return false
+}
+
+// A widget on a page of Tabs, or a spin arrow in a list's row, gets a
+// resting finger's press though Tabs and List act on a press themselves.
+func TestTouchRestInsideTabsAndRows(t *testing.T) {
+	held := func(r *Root, x, y float64) {
+		now := time.Now()
+		r.clock = func() time.Time { return now }
+		f := &fingers{r: r}
+		f.down_(1, x, y)
+		for range 20 {
+			now = now.Add(100 * time.Millisecond)
+			r.runTimers(now)
+		}
+		f.up(1, x, y)
+	}
+	t.Run("spin on a page", func(t *testing.T) {
+		s := NewSpinBox(0, 100, 0, 1, nil)
+		tabs := NewTabs()
+		tabs.AddTab("a", Column(s))
+		r, _ := newTestRoot(t, 300, 300, scrollPage(tabs))
+		held(r, s.WindowRect().X+s.WindowRect().W-18, s.WindowRect().Y+6)
+		if s.Value() < 5 {
+			t.Errorf("held 2 s on the arrow: value %v", s.Value())
+		}
+	})
+	t.Run("spin in a row", func(t *testing.T) {
+		s := NewSpinBox(0, 100, 0, 1, nil)
+		l := NewList(100, func(i int) string { return "row" })
+		l.Row = func(i int, reuse Widget) Widget {
+			if i == 1 {
+				return s
+			}
+			return NewLabel("row")
+		}
+		r, _ := newTestRoot(t, 300, 300, l)
+		b := s.WindowRect()
+		x := b.X + b.W - 1
+		for ; x > b.X && (s.arrowAt(gfx.Point{X: x - b.X, Y: 6}) == 0 || l.s.barAt(gfx.Point{X: x, Y: b.Y + 6}) != 0); x-- {
+		}
+		held(r, x, b.Y+6)
+		if s.Value() < 5 {
+			t.Errorf("held 2 s on the arrow: value %v", s.Value())
+		}
+	})
+	t.Run("own widget on a page", func(t *testing.T) {
+		w := &touchLog{}
+		tabs := NewTabs()
+		tabs.AddTab("a", Column(w))
+		r, _ := newTestRoot(t, 300, 300, scrollPage(tabs))
+		now := time.Now()
+		r.clock = func() time.Time { return now }
+		f := &fingers{r: r}
+		x, y := pointIn(w, 0.2, 0.5)
+		f.down_(1, x, y)
+		now = now.Add(200 * time.Millisecond)
+		r.runTimers(now)
+		if w.down != 1 {
+			t.Errorf("%d presses while the finger rests", w.down)
+		}
+		f.up(1, x, y)
+		if w.down != 1 || w.up != 1 || w.cancel != 0 {
+			t.Errorf("a tap: %d presses, %d releases, %d cancels", w.down, w.up, w.cancel)
+		}
+	})
+}

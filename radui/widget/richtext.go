@@ -160,7 +160,9 @@ func Link(s string, target any) Span { return Span{Text: s, Link: target} }
 type RichText struct {
 	Base
 	// OnLink is called with a link span's Link when it is clicked, or
-	// activated with Enter while focused and the link is selected.
+	// activated with Enter while focused and the link is selected. When
+	// the text comes from elsewhere, treat the target as untrusted: check
+	// its scheme (http, https, mailto) before opening it.
 	OnLink func(target any)
 	// Align aligns the lines.
 	Align text.Align

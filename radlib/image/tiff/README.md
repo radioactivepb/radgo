@@ -22,7 +22,7 @@ Importing the package registers it with the standard image package under the nam
 
 Decoded: strips and tiles; no compression, PackBits, LZW (with the horizontal predictor), Deflate (8 and the old 32946), JPEG (compression 7, TIFF Technical Note 2, through the standard library's image/jpeg) and CCITT fax (compressions 2, 3 and 4: one\-dimensional, Group 3 with 1D or 2D rows, and Group 4) for bilevel pages; chunky and planar layouts; FillOrder 2; bilevel and grey (WhiteIsZero or BlackIsZero; 1, 2, 4, 8, 16 bits), palette (1 to 8 bits), RGB and CMYK (8 or 16 bits), with associated or unassociated alpha. A page with no PhotometricInterpretation tag is read as libtiff reads it: RGB with three colour samples, otherwise grey (WhiteIsZero for CCITT, BlackIsZero for the rest). The image type follows the page: \*image.Gray (1 to 8 bits, scaled), \*image.Gray16, \*image.Paletted, \*image.RGBA (no alpha, or associated alpha), \*image.NRGBA (unassociated alpha, including grey with alpha), \*image.RGBA64 and \*image.NRGBA64 for 16 bits, and \*image.CMYK (16\-bit CMYK is rounded to 8 bits: the standard library has no 16\-bit CMYK type). JPEG pages (8 bits) give \*image.Gray, \*image.RGBA, \*image.NRGBA or \*image.CMYK. Their colour space is the one the PhotometricInterpretation tag names, whatever the JPEG stream's own markers say, as in libtiff. Subsampled chroma is upsampled as image/jpeg does it, by repeating samples; libjpeg smooths them, so colours at sharp edges differ from what libtiff shows.
 
-Pixels are returned as stored: the Orientation tag is not applied (image/exif reads it from the file's bytes). A fourth sample of an RGB page with no ExtraSamples tag is ignored; TIFF does not say what it is.
+Pixels are returned as stored: the Orientation tag is not applied (Page.Orientation has it, for Orient in image/exif). A fourth sample of an RGB page with no ExtraSamples tag is ignored; TIFF does not say what it is.
 
 Encoded ([Encode](<#Encode>)): one page in strips, uncompressed, LZW or Deflate, optionally with the predictor, in the layout of the image's type (see Encode).
 
@@ -429,6 +429,29 @@ type Page struct {
     // 3 centimetre, 1 none); zero when absent.
     XResolution, YResolution float64
     ResolutionUnit           int
+
+    // Orientation says how the stored pixels are turned (tag 274), 1 to 8
+    // as in EXIF: 1, also when the page does not say, is upright.
+    // File.Decode returns the pixels as stored; image/exif's Orient turns
+    // them.
+    Orientation int
+    // Reduced is set for a smaller copy of another image of the file, such
+    // as a thumbnail or a preview, and Mask for a transparency mask of
+    // another (NewSubfileType, or the older SubfileType for Reduced). Some
+    // writers set them on pages that are neither.
+    Reduced, Mask bool
+    // HasSubIFDs is set for a page with directories of its own (tag 330),
+    // which Pages does not list. Camera raw files often keep the full
+    // picture there, behind a small one.
+    HasSubIFDs bool
+    // DNG is set for a page with a DNGVersion tag: the file is a camera
+    // raw file in Adobe's DNG format, which this package does not develop.
+    DNG bool
+    // Camera is set when the page's Exif directory says how a picture was
+    // taken: its exposure time, F-number, ISO speed or focal length.
+    //
+    // Experimental: what counts may change.
+    Camera bool
     // contains filtered or unexported fields
 }
 ```

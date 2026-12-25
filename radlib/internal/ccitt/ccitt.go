@@ -79,19 +79,26 @@ type Params struct {
 // returning more than max bytes. With an error it also returns the rows
 // decoded before it.
 func Decode(data []byte, p Params, max int64) ([]byte, error) {
+	out, _, err := DecodeDamage(data, p, max)
+	return out, err
+}
+
+// DecodeDamage is Decode, and reports damaged when the data ended inside a
+// row or damaged rows were replaced, both of which Decode passes over.
+func DecodeDamage(data []byte, p Params, max int64) (out []byte, damaged bool, err error) {
 	if p.Columns <= 0 || p.Columns > MaxColumns {
-		return nil, fmt.Errorf("%w: %d columns", ErrFormat, p.Columns)
+		return nil, false, fmt.Errorf("%w: %d columns", ErrFormat, p.Columns)
 	}
 	if p.Rows < 0 {
-		return nil, fmt.Errorf("%w: %d rows", ErrFormat, p.Rows)
+		return nil, false, fmt.Errorf("%w: %d rows", ErrFormat, p.Rows)
 	}
 	d := &decoder{r: bitReader{data: data}, p: p, max: max}
 	d.stride = (p.Columns + 7) / 8
 	d.ref = make([]int, 0, 64)
 	d.cur = make([]int, 0, 64)
 	d.ref = append(d.ref, p.Columns, p.Columns)
-	err := d.run()
-	return d.out, err
+	err = d.run()
+	return d.out, d.cut || d.damaged > 0, err
 }
 
 type decoder struct {

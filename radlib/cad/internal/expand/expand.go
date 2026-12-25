@@ -53,7 +53,7 @@ const longString = 256
 // for each byte than this.
 const (
 	fileEntities, byteEntities = 1 << 18, 16
-	fileVertices, byteVertices = 1 << 21, 64
+	fileVertices, byteVertices = 1 << 21, 256
 )
 
 // ForFile returns the MaxEntities and MaxVertices for a file of size bytes,

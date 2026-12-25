@@ -255,7 +255,7 @@ type ReadOptions struct {
     //
     // Where MaxEntities or MaxVertices is zero, the copies are also limited
     // by the size of the file: 262,144 entities and 16 for each byte, and
-    // 2,097,152 vertices and 64 for each byte. CAD programs write far fewer;
+    // 2,097,152 vertices and 256 for each byte. CAD programs write far fewer;
     // set the limit to read a small file that stands for more.
     //
     // Experimental: new in 0.6.

@@ -27,7 +27,9 @@ import (
 // a FieldWarning of the app's (a name already taken, say); either way
 // the message appears under the field's box, in one line cut short
 // with an ellipsis, the box's border takes its colour, and the field
-// grows by the message's height while it shows. In a Form the labels
+// grows by the message's height while it shows (when a mouse press
+// takes the focus away, only once the button is up, so that the click
+// lands where it was aimed). In a Form the labels
 // stay centred on the boxes. ValidateAll checks every field of a form.
 //
 // Options: SetMaxLength limits the length, Filter the characters the
@@ -146,7 +148,7 @@ func (f *TextField) init(placeholder string) {
 		if f.lateCommit && !f.focused && f.spin == nil && f.Validate != nil && s != f.vmsg.seen {
 			// A composition or paste that came once the focus had moved on:
 			// validate as leaving after the edit would have.
-			f.Check()
+			blurCheck(f, &f.vmsg, func() { f.Check() })
 		} else {
 			f.revalidate()
 		}
@@ -705,7 +707,7 @@ func (f *TextField) Event(e Event) bool {
 			if e.Focused {
 				f.vmsg.seen = f.ed.text
 			} else if f.Validate != nil && f.ed.text != f.vmsg.seen {
-				f.Check()
+				blurCheck(f, &f.vmsg, func() { f.Check() })
 			}
 		}
 		if f.focusHook != nil {

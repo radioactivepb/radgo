@@ -254,7 +254,7 @@ func hasType(r *webdav.Resource, t xml.Name) bool {
 // found returns the property if the server returned it with a 2xx status.
 func found(r *webdav.Resource, name xml.Name) *webdav.Prop {
 	p := r.Prop(name)
-	if p == nil || (p.Status != 0 && p.Status/100 != 2) {
+	if p == nil || (p.StatusCode != 0 && p.StatusCode/100 != 2) {
 		return nil
 	}
 	return p
@@ -294,30 +294,34 @@ func readOnly(r *webdav.Resource) bool {
 
 // CreateCalendar creates calendar collection p with MKCALENDAR, setting
 // cal's Name, Description, Color, Components and TimeZone where they are
-// not empty. cal may be nil. It returns an error matching
-// webdav.ErrExists when p exists.
-func (c *Client) CreateCalendar(ctx context.Context, p string, k *Calendar) error {
+// not empty; its other fields are ignored, and cal may be nil. It returns
+// an error matching webdav.ErrExists when p exists.
+//
+// Servers may refuse a name (Cyrus 3.8 refuses non-ASCII letters and ".")
+// or drop a property without saying so (Xandikos 0.2 keeps only the name):
+// read the calendar back with Calendars to see what was kept.
+func (c *Client) CreateCalendar(ctx context.Context, p string, cal *Calendar) error {
 	var props []webdav.Prop
-	if k != nil {
-		if k.Name != "" {
-			props = append(props, webdav.TextProp(davxml.DAV("displayname"), k.Name))
+	if cal != nil {
+		if cal.Name != "" {
+			props = append(props, webdav.TextProp(davxml.DAV("displayname"), cal.Name))
 		}
-		if k.Description != "" {
-			props = append(props, webdav.TextProp(nameDescription, k.Description))
+		if cal.Description != "" {
+			props = append(props, webdav.TextProp(nameDescription, cal.Description))
 		}
-		if k.Color != "" {
-			props = append(props, webdav.TextProp(nameColor, k.Color))
+		if cal.Color != "" {
+			props = append(props, webdav.TextProp(nameColor, cal.Color))
 		}
-		if len(k.Components) > 0 {
+		if len(cal.Components) > 0 {
 			var b strings.Builder
-			for _, n := range k.Components {
+			for _, n := range cal.Components {
 				b.WriteString(`<comp xmlns="` + davxml.NSCalDAV + `" name="` + davxml.EscapeAttr(strings.ToUpper(n)) + `"/>`)
 			}
 			props = append(props, webdav.Prop{Name: nameCompSet, Value: []byte(b.String())})
 		}
-		if k.TimeZone != nil {
+		if cal.TimeZone != nil {
 			vc := ics.New("-//radgo//caldav//EN")
-			vc.AddComponent(k.TimeZone)
+			vc.AddComponent(cal.TimeZone)
 			b, err := vc.Bytes()
 			if err != nil {
 				return fmt.Errorf("caldav: time zone: %w", err)
@@ -416,6 +420,12 @@ func Check(cal *ics.Component) error {
 // new ETag, or "" when the server sent none (it changed the data; Get it
 // again). cond may be nil; use IfNoneMatch to create and IfMatch to
 // update. cal must pass Check.
+//
+// A UID that another object of the calendar has is refused with a
+// *webdav.StatusError whose Condition names it (usually
+// {urn:ietf:params:xml:ns:caldav, no-uid-conflict}; the status differs
+// between servers). Old Xandikos (0.2) says it in a
+// *webdav.MultiStatusError instead. Not every server checks.
 func (c *Client) Put(ctx context.Context, p string, cal *ics.Component, cond *webdav.Conditions) (string, error) {
 	if err := Check(cal); err != nil {
 		return "", err
@@ -441,7 +451,7 @@ func (c *Client) Delete(ctx context.Context, p string, cond *webdav.Conditions) 
 func (c *Client) objects(rs []*webdav.Resource) []*Object {
 	var out []*Object
 	for _, r := range rs {
-		if r.Collection || (r.Status != 0 && r.Status/100 != 2) {
+		if r.Collection || (r.StatusCode != 0 && r.StatusCode/100 != 2) {
 			continue
 		}
 		p := found(r, nameData)
@@ -460,17 +470,22 @@ func (c *Client) objects(rs []*webdav.Resource) []*Object {
 
 // Multiget reads the objects at paths in calendar cal with
 // calendar-multiget, in batches of Options.MultigetBatch. Paths that do
-// not exist are left out of the result.
+// not exist are left out of the result. A server that cuts the answer
+// short gives what came and an error matching webdav.ErrTruncated.
 func (c *Client) Multiget(ctx context.Context, cal string, paths []string) ([]*Object, error) {
-	out, _, err := c.multiget(ctx, cal, paths)
+	out, _, short, err := c.multiget(ctx, cal, paths)
+	if err == nil && short {
+		err = fmt.Errorf("caldav: multiget %s: %w", cal, webdav.ErrTruncated)
+	}
 	return out, err
 }
 
 // multiget is Multiget that also returns the paths the server answered
-// 404 Not Found for.
-func (c *Client) multiget(ctx context.Context, cal string, paths []string) ([]*Object, map[string]bool, error) {
+// 404 Not Found for, and reports whether an answer was cut short.
+func (c *Client) multiget(ctx context.Context, cal string, paths []string) ([]*Object, map[string]bool, bool, error) {
 	var out []*Object
 	gone := map[string]bool{}
+	short := false
 	for len(paths) > 0 {
 		n := min(c.batch, len(paths))
 		batch := paths[:n]
@@ -484,23 +499,35 @@ func (c *Client) multiget(ctx context.Context, cal string, paths []string) ([]*O
 		for _, p := range batch {
 			h, err := c.href(p)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, false, err
 			}
 			w.Elem(davxml.DAV("href"), h)
 		}
 		w.End()
 		rs, err := c.dav.Report(ctx, cal, webdav.Depth1, w.Bytes())
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, false, err
 		}
 		out = append(out, c.objects(rs)...)
+		short = short || cutShort(rs)
 		for _, r := range rs {
-			if r.Status == 404 {
+			if r.StatusCode == 404 {
 				gone[r.Path] = true
 			}
 		}
 	}
-	return out, gone, nil
+	return out, gone, short, nil
+}
+
+// cutShort reports whether an answer holds the 507 by which a server says
+// that it left results out.
+func cutShort(rs []*webdav.Resource) bool {
+	for _, r := range rs {
+		if r.StatusCode == 507 {
+			return true
+		}
+	}
+	return false
 }
 
 // href returns the href to put in a request body for reference p: the
@@ -544,7 +571,8 @@ func (c *Client) Sync(ctx context.Context, cal, token string) (*SyncResult, erro
 		return nil, fmt.Errorf("caldav: %w", err)
 	}
 	res := &SyncResult{Token: tok, Removed: removed}
-	objs, gone, err := c.multiget(ctx, cal, changed)
+	// A change left out of a cut-short answer is reported with ErrNoData below.
+	objs, gone, _, err := c.multiget(ctx, cal, changed)
 	if err != nil {
 		return nil, err
 	}
@@ -714,11 +742,15 @@ func queryBody(q *Query) []byte {
 }
 
 // Query returns the objects in calendar cal that match q, with their
-// data. q may be nil for every object.
+// data. q may be nil for every object. A server that cuts the answer short
+// gives what came and an error matching webdav.ErrTruncated.
 func (c *Client) Query(ctx context.Context, cal string, q *Query) ([]*Object, error) {
 	rs, err := c.dav.Report(ctx, cal, webdav.Depth1, queryBody(q))
 	if err != nil {
 		return nil, err
+	}
+	if cutShort(rs) {
+		return c.objects(rs), fmt.Errorf("caldav: query %s: %w", cal, webdav.ErrTruncated)
 	}
 	return c.objects(rs), nil
 }

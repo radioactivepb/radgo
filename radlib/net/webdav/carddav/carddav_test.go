@@ -221,3 +221,27 @@ func TestSyncMultigetGaps(t *testing.T) {
 		t.Errorf("changed %+v", res.Changed)
 	}
 }
+
+// A server that leaves results out says so with 507 for the collection
+// (RFC 6352 section 8.6.2). What is left must not look like all there is,
+// unless the query asked for a limit.
+func TestTruncatedAnswer(t *testing.T) {
+	c := newClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(207)
+		io.WriteString(w, `<D:multistatus xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:carddav">`+
+			`<D:response><D:href>/b/a.vcf</D:href><D:propstat><D:prop><D:getetag>"1"</D:getetag><C:address-data>BEGIN:VCARD`+"\n"+`VERSION:3.0`+"\n"+`UID:a`+"\n"+`FN:A`+"\n"+`END:VCARD`+"\n"+`</C:address-data></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>`+
+			`<D:response><D:href>/b/</D:href><D:status>HTTP/1.1 507 Insufficient Storage</D:status></D:response></D:multistatus>`)
+	}), nil, nil)
+	for name, do := range map[string]func() ([]*Object, error){
+		"query":    func() ([]*Object, error) { return c.Query(ctx, "b/", nil) },
+		"multiget": func() ([]*Object, error) { return c.Multiget(ctx, "b/", []string{"b/a.vcf", "b/b.vcf"}) },
+	} {
+		objs, err := do()
+		if len(objs) != 1 || !errors.Is(err, webdav.ErrTruncated) {
+			t.Errorf("%s: %d cards, %v", name, len(objs), err)
+		}
+	}
+	if objs, err := c.Query(ctx, "b/", &Query{Limit: 1}); len(objs) != 1 || err != nil {
+		t.Errorf("with Limit: %d cards, %v", len(objs), err)
+	}
+}

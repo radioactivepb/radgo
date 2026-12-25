@@ -429,7 +429,7 @@ func readPropstat(t *tokens, lim *limits, n *msCount) (props []Prop, cond xml.Na
 			}
 		case xml.EndElement:
 			for i := range props {
-				props[i].Status = status
+				props[i].StatusCode = status
 			}
 			return props, cond, strings.TrimSpace(desc), nil
 		}

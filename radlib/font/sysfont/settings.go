@@ -282,7 +282,8 @@ func preferred(goos, family, lang string) []string {
 // the system's settings applies at the next start. Its first call in a
 // process has the cost SansSerif's has, without the font scan.
 //
-// Experimental: new in 0.4.
+// Experimental: its result is a type of font/fontconfig, which is
+// experimental.
 func Rendering(family string) fontconfig.Rendering {
 	return rendering(runtime.GOOS, family)
 }

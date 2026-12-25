@@ -4,7 +4,6 @@ package window
 
 import (
 	"bytes"
-	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -18,8 +17,8 @@ import (
 // window package to the X11 backend.
 func needX11E2E(t *testing.T) {
 	t.Helper()
-	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
-		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
+	if why := x11.SkipE2E(); why != "" {
+		t.Skip(why)
 	}
 	t.Setenv("RADUI_BACKEND", "x11")
 }

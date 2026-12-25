@@ -102,6 +102,7 @@ func (s *Screen) kittyKeyboard(p *params, private byte) {
 // own are sent as CSI 27 ; modifiers ; code ~.
 func (s *Screen) modifyOtherKeys(p *params, final byte) {
 	if p.n == 0 || p.vals[0] != 4 {
+		s.unknown()
 		return
 	}
 	level := 0

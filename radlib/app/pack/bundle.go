@@ -51,39 +51,31 @@ type App struct {
 	// LinuxFiles are extra files for the AppImage and the Flatpak, keyed
 	// by their slash path under /usr in an AppImage and /app in a
 	// Flatpak ("share/licenses/org.example.Notes/LICENSE"). A value may
-	// be a folder, as in Resources. A file under bin/ is executable. One with the path of a file the package writes
-	// itself (share/applications/ID.desktop) replaces it.
-	//
-	// Experimental: new in 0.6.
+	// be a folder, as in Resources. A file under bin/ is executable. One
+	// with the path of a file the package writes itself
+	// (share/applications/ID.desktop) replaces it.
 	LinuxFiles map[string]string
 	// Programs are further programs shipped beside the main one, such as
 	// a command-line tool: paths of built files, copied under their own
 	// names into Contents/MacOS of a .app, and into usr/bin (app/bin) of
 	// an AppImage and a Flatpak. Each must be a build for the same
-	// platform as the program.
-	//
-	// Experimental: new in 0.6.
+	// platform as the program, and no two programs may have the same
+	// file name, the case of letters aside. AppImageOptions and
+	// FlatpakOptions name another main program but no other Programs, so
+	// a build script for several systems sets this for each.
 	Programs []string
 	// SVGIcon is an SVG drawing of the icon, installed beside the PNG
 	// Icons as the scalable icon of an AppImage and a Flatpak. Linux only.
-	//
-	// Experimental: new in 0.6.
 	SVGIcon string
 	// GenericName says what kind of program it is ("Terminal"), for the
 	// desktop entry.
-	//
-	// Experimental: new in 0.6.
 	GenericName string
 	// DesktopKeys are more keys for the desktop entry, such as "TryExec"
 	// or "X-KDE-AuthorizeAction". They replace the generated ones, Exec
 	// too.
-	//
-	// Experimental: new in 0.6.
 	DesktopKeys map[string]string
 	// Actions are what a menu or task bar offers besides starting the
 	// program ("New Window"), on Linux.
-	//
-	// Experimental: new in 0.6.
 	Actions []DesktopAction
 	// Linux and AppStream details (Freedesktop desktop entry and
 	// metainfo, used by AppImage and Flatpak).
@@ -99,6 +91,22 @@ type App struct {
 	ReleaseDate time.Time
 	Terminal    bool // a command-line program
 
+	// AdHocSign makes Bundle seal the .app and sign it ad hoc, on any
+	// system, as "codesign --sign -" does. macOS treats such a bundle as
+	// an app with an identity of its own, which it wants before it shows
+	// the app's notifications; without it only the program carries a
+	// signature, and only when the Go linker gave it one (arm64). The
+	// signature names no signer, so Gatekeeper treats a downloaded app as
+	// it would without. Each architecture of a universal Executable is
+	// signed. To sign such a bundle again with a Developer ID, give
+	// codesign --force, as app/build's CodeSign does.
+	//
+	// It covers a program and files in Contents/Resources only. Bundle
+	// returns an error for Programs, for .lproj folders in Resources and
+	// for resource names that hold '<', '>', '&' or control characters.
+	//
+	// Experimental: new in 0.7.
+	AdHocSign bool
 	// Plist holds extra Info.plist keys; they override the generated ones
 	// (for example NSMicrophoneUsageDescription).
 	Plist map[string]any
@@ -127,6 +135,15 @@ func (a *App) check() error {
 		if act.Name == "" {
 			return fmt.Errorf("pack: App.Actions: action %q has no Name", act.ID)
 		}
+	}
+	// They end up side by side in one folder; see checkProgram for case.
+	names := map[string]bool{}
+	for _, src := range a.Programs {
+		name := strings.ToLower(filepath.Base(src))
+		if names[name] {
+			return fmt.Errorf("pack: App.Programs: two programs are named %s", filepath.Base(src))
+		}
+		names[name] = true
 	}
 	return nil
 }
@@ -174,8 +191,6 @@ func (a *App) exeName() string { return filepath.Base(a.Executable) }
 
 // DesktopAction is one entry of App.Actions. Each needs a Name and an ID
 // of its own.
-//
-// Experimental: new in 0.6.
 type DesktopAction struct {
 	ID   string   // letters, digits and "-" ("new-window")
 	Name string   // shown to people ("New Window")
@@ -340,6 +355,9 @@ func (a *App) Bundle(dir string) (string, error) {
 }
 
 func (a *App) write(root string) error {
+	if a.AdHocSign && len(a.Programs) > 0 {
+		return errors.New("pack: AdHocSign: Programs are not supported: they would need signatures of their own")
+	}
 	contents := filepath.Join(root, "Contents")
 	res := filepath.Join(contents, "Resources")
 	for _, d := range []string{filepath.Join(contents, "MacOS"), res} {
@@ -397,6 +415,15 @@ func (a *App) write(root string) error {
 			if err := copyFile(p, f.path, 0o644); err != nil {
 				return err
 			}
+		}
+	}
+	if a.AdHocSign {
+		id, ok := a.InfoPlist()["CFBundleIdentifier"].(string)
+		if !ok {
+			return errors.New("pack: AdHocSign: CFBundleIdentifier is not a string")
+		}
+		if err := adHocSign(contents, a.exeName(), id); err != nil {
+			return err
 		}
 	}
 	return fixDirs(root)

@@ -21,6 +21,8 @@ import (
 // pointer lock (Window.LockPointer). DX and DY are how far the pointer
 // moved, in logical pixels; they keep coming when the hidden pointer
 // would have hit the edge of the window or the screen.
+//
+// Experimental: no try on a real desktop is known.
 type RelativeMotionEvent struct {
 	// Window is the locked window, DX and DY the motion (logical
 	// pixels, right and down positive) and Mods the modifiers held.
@@ -32,6 +34,8 @@ type RelativeMotionEvent struct {
 // PointerLockEvent reports that a pointer lock took effect (Locked true)
 // or ended (Locked false), whether the app ended it with UnlockPointer
 // or the platform did, as when the window loses the keyboard focus.
+//
+// Experimental: no try on a real desktop is known.
 type PointerLockEvent struct {
 	// Window is the window the event concerns; Locked whether its
 	// pointer is now locked.
@@ -104,6 +108,8 @@ type pointerLocker interface {
 // a small window near the edge). Devices that report absolute positions, such as
 // the virtual tablet of many virtual machines, give unusable motion on
 // X11 and are not locked by most Wayland compositors.
+//
+// Experimental: no try on a real desktop is known.
 func (w *Window) LockPointer() bool {
 	if w.closed || w.parent != nil || w.hidden || w.be == nil {
 		return false
@@ -115,6 +121,8 @@ func (w *Window) LockPointer() bool {
 // UnlockPointer ends the window's pointer lock, or a request for one
 // that has not taken effect yet. A PointerLockEvent follows if the lock
 // held. It does nothing when there is no lock.
+//
+// Experimental: no try on a real desktop is known.
 func (w *Window) UnlockPointer() {
 	if w.closed || w.be == nil {
 		return
@@ -126,6 +134,8 @@ func (w *Window) UnlockPointer() {
 
 // PointerLocked reports whether the window's pointer lock holds now
 // (between the PointerLockEvents that say it began and ended).
+//
+// Experimental: no try on a real desktop is known.
 func (w *Window) PointerLocked() bool {
 	if w.closed || w.be == nil {
 		return false
@@ -184,6 +194,8 @@ var (
 // RENDER (without RENDER it shows CursorDefault); Windows makes a cursor with
 // CreateIconIndirect at the window's scale; macOS makes an NSCursor
 // whose NSImage is img's size in points.
+//
+// Experimental: no try on a real desktop is known.
 func (a *App) NewCursor(img image.Image, hot image.Point) (Cursor, error) {
 	if a.err != nil {
 		return 0, a.err
@@ -238,6 +250,8 @@ func (a *App) NewCursor(img image.Image, hot image.Point) (Cursor, error) {
 // later NewCursor (after the other free values have been), so drop
 // every copy of it. Standard cursors and
 // values NewCursor did not return are ignored.
+//
+// Experimental: no try on a real desktop is known.
 func (a *App) ReleaseCursor(c Cursor) {
 	if _, ok := a.customCursor(c); !ok {
 		return

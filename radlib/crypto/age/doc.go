@@ -23,6 +23,10 @@
 // text form, Encrypt into NewArmorWriter. ParseIdentities and
 // ParseRecipients read age-keygen key files.
 //
+// Recipients and identities are safe for concurrent use, except for
+// SetWorkFactor and SetMaxWorkFactor. Use a writer or a reader from one
+// goroutine.
+//
 // # Limits
 //
 // Decrypt reads headers up to MaxHeaderSize and refuses scrypt work
@@ -41,8 +45,10 @@
 //
 // # Status
 //
-// Experimental: outside the compatibility promise until it has been
-// used by an app. Passes all 128 X25519, scrypt, armor, header and STREAM
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// It passes all 128 X25519, scrypt, armor, header and STREAM
 // vectors of the C2SP CCTV age test suite (testdata/README; the 19
 // post-quantum vectors are skipped), and files were exchanged both ways
 // with age 1.1.1 on Linux (X25519, scrypt, armored and binary, empty,

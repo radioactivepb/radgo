@@ -68,7 +68,8 @@
 //     may hold globs and nested braces; braces without a comma ("{a}")
 //     and unbalanced braces are ordinary characters;
 //   - "{num1..num2}" matches an integer from num1 to num2 (either may
-//     be negative), written without leading zeros;
+//     be negative), written without leading zeros. "0" itself counts
+//     as a leading zero and never matches, as in the cores;
 //   - '\' makes the next character ordinary ("\*", "\[", "\{").
 //
 // Matching is case-sensitive on every system, as in the cores on Unix
@@ -88,8 +89,10 @@
 //
 // # Status
 //
-// Experimental: new in 0.3.0 (#480) and not yet reviewed; the API may
-// still change. Globs, parsing, precedence and the core defaults pass
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// Globs, parsing, precedence and the core defaults pass
 // the EditorConfig core tests (editorconfig-core-test, vendored in
 // testdata/core-test) except the command-line tests; behaviour beyond
 // them follows editorconfig-core-py and the editorconfig-vim core except

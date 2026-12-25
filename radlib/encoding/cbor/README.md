@@ -383,6 +383,7 @@ Marshaler is implemented by types that encode themselves to one CBOR data item.
 
 ```go
 type Marshaler interface {
+    // MarshalCBOR returns the encoding, exactly one well-formed data item.
     MarshalCBOR() ([]byte, error)
 }
 ```
@@ -506,6 +507,8 @@ Unmarshaler is implemented by types that decode themselves from one CBOR data it
 
 ```go
 type Unmarshaler interface {
+    // UnmarshalCBOR sets the receiver from the one data item in the
+    // argument.
     UnmarshalCBOR([]byte) error
 }
 ```

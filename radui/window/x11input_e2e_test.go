@@ -4,7 +4,6 @@ package window
 
 import (
 	"encoding/binary"
-	"os"
 	"slices"
 	"testing"
 	"time"
@@ -50,8 +49,8 @@ func xiTestEvent(opcode uint8, typ, dev uint16, detail, win uint32, x, y int, fl
 // server (Xvfb, RADUI_E2E=1 and DISPLAY set), once with XInput 2 and once
 // with core buttons 4 to 7 (RADUI_X11_NOXI2).
 func TestX11ScrollE2E(t *testing.T) {
-	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
-		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
+	if why := x11.SkipE2E(); why != "" {
+		t.Skip(why)
 	}
 	for _, mode := range []string{"xi2", "core"} {
 		t.Run(mode, func(t *testing.T) {
@@ -297,8 +296,8 @@ func x11ScrollE2E(t *testing.T, wantXI bool) {
 // TestX11CursorE2E sets every cursor shape on a real X server and checks
 // that the server took them without an error.
 func TestX11CursorE2E(t *testing.T) {
-	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
-		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
+	if why := x11.SkipE2E(); why != "" {
+		t.Skip(why)
 	}
 	t.Setenv("RADUI_BACKEND", "x11")
 	a := NewApp()
@@ -346,8 +345,8 @@ func TestX11CursorE2E(t *testing.T) {
 // leaves the parent's cursor for the glyph shapes, with no X errors, and
 // that the font is asked for once.
 func TestX11CursorNoFontE2E(t *testing.T) {
-	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
-		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
+	if why := x11.SkipE2E(); why != "" {
+		t.Skip(why)
 	}
 	t.Setenv("RADUI_BACKEND", "x11")
 	a := NewApp()

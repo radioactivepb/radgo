@@ -493,8 +493,6 @@ func writeFrame(w io.Writer, b []byte) error {
 // in hand no longer passes for one that opened it. Call it before the
 // first receive from Messages. The connection of a message that is never
 // answered stays open until Close or StopListening.
-//
-// Experimental: new in 0.5.
 func (in *Instance) RequireReply() { in.mustReply.Store(true) }
 
 // StopListening stops taking messages and keeps the lock until Close,
@@ -505,8 +503,6 @@ func (in *Instance) RequireReply() { in.mustReply.Store(true) }
 // take the lock. A Reply made before is still sent; after StopListening,
 // Reply does nothing. It returns when all connections are done. It may be
 // called more than once, and Close may be called with or without it.
-//
-// Experimental: new in 0.4.
 func (in *Instance) StopListening() { in.stop(true) }
 
 // stop ends the listener and the connections. The first call decides

@@ -266,8 +266,6 @@ func (n *NavView) focusPage(r *Root) {
 // (as Select: values outside the destinations are ignored), and the
 // user's choices set v before OnChange is called. Binding again (or
 // BindSelected(nil)) ends the previous binding. See Bind.
-//
-// Experimental: see Value.
 func (n *NavView) BindSelected(v *Value[int]) (unbind func()) {
 	return n.bound.bind(v, n.Select)
 }

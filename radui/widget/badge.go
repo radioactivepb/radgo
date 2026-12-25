@@ -337,8 +337,6 @@ func (c *Chip) Selected() bool { return c.selected }
 // SetSelected), and the user's toggles set v before OnSelect is called.
 // Binding again (or BindSelected(nil)) ends the previous binding. See
 // Bind.
-//
-// Experimental: see Value.
 func (c *Chip) BindSelected(v *Value[bool]) (unbind func()) {
 	return c.bound.bind(v, c.SetSelected)
 }

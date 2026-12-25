@@ -24,7 +24,8 @@
 // Windows console has an input and one or more outputs with separate
 // modes, so there MakeRaw, MakeCbreak and ReadPassword take the input
 // (os.Stdin) and Size, EnableVT and DetectColor an output (os.Stdout or
-// os.Stderr); the wrong one gives an error wrapping ErrNotTerminal.
+// os.Stderr). The wrong one gives an error wrapping ErrNotTerminal, and
+// DetectColor then goes by the environment alone.
 //
 // Modes are saved and restored whole: Restore puts back exactly what
 // GetState, MakeRaw or MakeCbreak saw, whatever was changed in between.
@@ -57,8 +58,11 @@
 //
 // # Status
 //
-// Experimental: the Linux and macOS code is tested on ptys from sys/pty,
-// never on a real terminal by the tests. The Windows console code has
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// The Linux and macOS code is tested on ptys from sys/pty, never on a real
+// terminal by the tests. The Windows console code has
 // been tried by hand only, through lineedit and progress (the console
 // modes follow Microsoft's documentation and what golang.org/x/term
 // does). DetectColor's rules are this package's own reading of NO_COLOR

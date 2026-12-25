@@ -59,10 +59,13 @@
 // there.
 //
 // Handlers, HandlersForFile, OpenWith and Reveal (added in 0.3) are not
-// yet checked on real desktops. On Linux they are tested against desktop
-// files and mimeapps.list in temporary folders, stand-in programs, and a
-// fake file manager on a private D-Bus; Reveal's portal step is tested
-// only when no portal answers, and no real file manager has been driven.
+// yet checked on real desktops. On Linux, Handlers, Default and what
+// RegisterContext writes were compared with gio mime (GLib 2.80) and
+// xdg-mime 1.1.3 over desktop files and mimeapps.list files made for the
+// comparison. Otherwise they are tested against temporary folders,
+// stand-in programs, and a fake file manager on a private D-Bus; Reveal's
+// portal step is tested only when no portal answers, and no real file
+// manager has been driven.
 // The macOS (Launch Services, open -b, NSWorkspace) and Windows
 // (SHAssocEnumHandlers, IAssocHandler.Invoke, SHOpenFolderAndSelectItems)
 // code has only been compiled and vetted, not run.

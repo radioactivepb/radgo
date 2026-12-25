@@ -12,12 +12,13 @@ import (
 )
 
 // The popup under a drag goes away, with or without its window, and the button
-// is released there: the drag ends all the same.
+// is released there: the drag ends all the same. "hide, drop" has the drag over
+// the window itself, which must not get the drop once it is hidden.
 func TestWaylandDropClosedE2E(t *testing.T) {
 	if os.Getenv("RADUI_E2E") == "" || os.Getenv("WAYLAND_DISPLAY") == "" {
 		t.Skip("set RADUI_E2E=1 on a hidden Wayland desktop")
 	}
-	for _, how := range []string{"close", "refuse, close", "hide"} {
+	for _, how := range []string{"close", "refuse, close", "hide", "hide, drop"} {
 		a := NewApp()
 		if a.Err() != nil {
 			t.Fatal(a.Err())
@@ -32,6 +33,7 @@ func TestWaylandDropClosedE2E(t *testing.T) {
 		}
 		var pop *Window
 		began, over, ends := false, false, 0
+		dropped := false
 		pump := func(ms int) {
 			for end := time.Now().Add(time.Duration(ms) * time.Millisecond); time.Now().Before(end); {
 				for e := range a.PollTimeout(5 * time.Millisecond) {
@@ -41,6 +43,11 @@ func TestWaylandDropClosedE2E(t *testing.T) {
 							began = w.StartDrag(map[string][]byte{MimeText: []byte("x")})
 						}
 					case DropEvent:
+						dropped = dropped || e.Kind == DropDrop
+						if how == "hide, drop" && e.Window == w && w.Visible() {
+							over = true
+							w.AcceptDrop(MimeText)
+						}
 						if e.Window == pop {
 							over = true
 							if how != "refuse, close" {
@@ -70,12 +77,16 @@ func TestWaylandDropClosedE2E(t *testing.T) {
 		pump(50)
 		u.Button(0x110, true)
 		pump(50)
-		for x := uint32(200); x <= 600; x += 10 {
+		to := uint32(600)
+		if how == "hide, drop" {
+			to = 300 // short of the popup
+		}
+		for x := uint32(200); x <= to; x += 10 {
 			u.MoveTo(x, 400)
 			pump(10)
 		}
 		pump(100)
-		if how == "hide" {
+		if how == "hide" || how == "hide, drop" {
 			w.Hide()
 		} else {
 			pop.Close()
@@ -83,8 +94,8 @@ func TestWaylandDropClosedE2E(t *testing.T) {
 		pump(100)
 		u.Button(0x110, false)
 		pump(700)
-		if !began || !over || ends != 1 {
-			t.Errorf("%s: began %v, over the popup %v, %d ends, want one", how, began, over, ends)
+		if !began || !over || ends != 1 || dropped {
+			t.Errorf("%s: began %v, over the target %v, dropped %v, %d ends, want no drop and one end", how, began, over, dropped, ends)
 		}
 		u.Close()
 		a.Close()

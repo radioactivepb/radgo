@@ -254,6 +254,7 @@ sheets are stored:
 | LAYOUT of a sheet | Last viewport: the one that shows the model. (The first sheet's was its own viewport, and its limits and extents came from the header, which the DXF did not give) | tables.go `writeLayout` |
 | Layer Defpoints | Flags 992: not plotted | tables.go `writeLayer`; `TestSheetsObserved` |
 | Order of the layout dictionary | By name: Page 1, Page 10, Page 2 | layout.go `tabEntries`; `TestSheetsObserved` |
+| Upper and lower case in that order | Names are compared in lower case, so `_` comes before the letters. Seen in 68 drawings in the formats of 2000 and 2004: none of their 919 dictionaries of two entries or more contradicts lower case, and 68 contradict upper case (`ACDB_RECOMPOSE_DATA` stands before `AcDbVariableDictionary`). A 69th drawing follows neither order and is left out. At least 65 of them were saved in the older format by a later AutoCAD, which adds `ACDB_RECOMPOSE_DATA`. No file shows where a name stored with `\U+` goes; it is sorted by its characters | layout.go `tabEntries`; `TestSheetOrder` |
 
 `Write` differs from that file in these, without an effect seen: AutoCAD
 gives every VIEWPORT and LAYOUT an extension dictionary, the layouts of

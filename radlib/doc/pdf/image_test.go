@@ -2,6 +2,7 @@ package pdf
 
 import (
 	"bytes"
+	"compress/zlib"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -194,6 +195,10 @@ func TestDecodeImageErrors(t *testing.T) {
 		{"no size", dataStream("/Subtype /Image /BitsPerComponent 8 /ColorSpace /DeviceRGB", px), ErrMalformed, nil},
 		{"negative size", dataStream("/Width -2 /Height -2 /BitsPerComponent 8 /ColorSpace /DeviceRGB", px), ErrMalformed, nil},
 		{"no data", dataStream(rgb, nil), ErrMalformed, nil},
+		{"not flate", dataStream(rgb+"/Filter /FlateDecode", px), ErrMalformed, nil},
+		{"broken flate", dataStream(rgb+"/Filter /FlateDecode", []byte{0x78, 0x9c, 0xff, 0xff, 0xff}), ErrMalformed, nil},
+		{"predictor colors", dataStream(rgb+"/Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 99999 >>", zlibBytes(px)), ErrMalformed, nil},
+		{"predictor bits", dataStream(rgb+"/Filter /FlateDecode /DecodeParms << /Predictor 15 /BitsPerComponent 3 >>", zlibBytes(px)), ErrMalformed, nil},
 		{"bad jpeg", dataStream(rgb+"/Filter /DCTDecode", px), ErrMalformed, nil},
 		{"stencil jpeg", dataStream(dim+"/ImageMask true /Filter /DCTDecode", jpegBytes(t, 2, 2)), ErrMalformed, nil},
 		{"nested indexed", dataStream(dim+"/BitsPerComponent 8 /ColorSpace [/Indexed [/Indexed /DeviceRGB 0 <000000>] 0 <00>]", px), ErrMalformed, nil},
@@ -213,6 +218,10 @@ func TestDecodeImageErrors(t *testing.T) {
 		if !errors.Is(err, c.want) || m != nil {
 			t.Errorf("%s: image %v, error %v, want %v", c.name, m != nil, err, c.want)
 		}
+	}
+	// The reason is the data's, not "<nil>".
+	if _, err := inflate([]byte{0x78, 0x9c, 0xff, 0xff, 0xff}, 1<<20); err == nil || strings.Contains(err.Error(), "<nil>") {
+		t.Errorf("broken flate: %v", err)
 	}
 	if !errors.Is(ErrUnsupportedImage, errors.ErrUnsupported) {
 		t.Error("ErrUnsupportedImage is not errors.ErrUnsupported")
@@ -697,4 +706,12 @@ func TestDecodeImageJPEGRecodeFallback(t *testing.T) {
 	if got := decodeImage(t, nil, dataStream(img, odd)); !reflect.DeepEqual(got, want) {
 		t.Error("not the pixels of the JPEG without the interval")
 	}
+}
+
+func zlibBytes(raw []byte) []byte {
+	var z bytes.Buffer
+	w := zlib.NewWriter(&z)
+	w.Write(raw)
+	w.Close()
+	return z.Bytes()
 }

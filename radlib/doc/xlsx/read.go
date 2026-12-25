@@ -18,6 +18,19 @@ import (
 // ErrFormat reports a file that is not a readable XLSX workbook.
 var ErrFormat = errors.New("xlsx: not a valid workbook")
 
+// openErr wraps the error of a part that Open or Rows could not read:
+// ErrFormat, and ErrTooLarge too for a part past MaxPartSize. what names
+// the part, or is "".
+func openErr(what string, err error) error {
+	if what != "" {
+		what += ": "
+	}
+	if errors.Is(err, opc.ErrTooLarge) {
+		return fmt.Errorf("%w: %w: %s%w", ErrFormat, ErrTooLarge, what, err)
+	}
+	return fmt.Errorf("%w: %s%v", ErrFormat, what, err)
+}
+
 // Options configure reading.
 type Options struct {
 	// MaxPartSize limits the decompressed size of each part of the file
@@ -108,11 +121,11 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 	}
 	pkg, err := opc.NewReader(r, size, o.MaxPartSize)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+		return nil, openErr("", err)
 	}
 	main, err := pkg.MainPart("/officeDocument")
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+		return nil, openErr("", err)
 	}
 	wb := &Workbook{pkg: pkg, tails: &tailCache{}, noImages: o.NoImages, maxPart: o.MaxPartSize}
 	switch {
@@ -123,7 +136,7 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 	}
 	b, err := pkg.ReadXML(main)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+		return nil, openErr("", err)
 	}
 	var doc struct {
 		Pr struct {
@@ -141,7 +154,7 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 	wb.Date1904 = xmlBool(doc.Pr.Date1904)
 	rels, err := pkg.Rels(main)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+		return nil, openErr("", err)
 	}
 	relByID := map[string]opc.Rel{}
 	// sstErr is why the shared strings could not be read: without them
@@ -227,7 +240,7 @@ func xmlBool(s string) bool { return s == "1" || s == "true" }
 func readSharedStrings(pkg *opc.Reader, part string) ([]string, error) {
 	rc, err := pkg.OpenXML(part)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+		return nil, openErr("", err)
 	}
 	defer rc.Close()
 	d := xml.NewDecoder(rc)
@@ -240,7 +253,7 @@ func readSharedStrings(pkg *opc.Reader, part string) ([]string, error) {
 			return out, nil
 		}
 		if err != nil {
-			return nil, fmt.Errorf("%w: shared strings: %v", ErrFormat, err)
+			return nil, openErr("shared strings", err)
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
@@ -551,7 +564,7 @@ type sharedFormula struct {
 func (s *Sheet) Rows() (*Rows, error) {
 	rc, err := s.wb.pkg.OpenXML(s.part)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+		return nil, openErr("", err)
 	}
 	return &Rows{s: s, rc: rc, d: xml.NewDecoder(rc), shared: map[string]sharedFormula{}}, nil
 }
@@ -579,7 +592,7 @@ func (r *Rows) Next() bool {
 		tok, err := r.d.Token()
 		if err != nil {
 			if err != io.EOF {
-				r.err = fmt.Errorf("%w: %s: %v", ErrFormat, r.s.Name, err)
+				r.err = openErr(r.s.Name, err)
 			}
 			r.done = true
 			return false
@@ -603,7 +616,7 @@ func (r *Rows) Next() bool {
 					r.err = err
 					return false
 				}
-				r.err = fmt.Errorf("%w: %s row %d: %v", ErrFormat, r.s.Name, idx+1, err)
+				r.err = openErr(fmt.Sprintf("%s row %d", r.s.Name, idx+1), err)
 				return false
 			}
 			return true
@@ -806,7 +819,8 @@ const MaxReadAllCells = 1 << 24
 // ErrTooLarge reports a sheet or cell that exceeds a size bound. ReadAll
 // returns it for a grid too big to hold; Sheet.Rows reads such sheets.
 // Both return it for a sheet whose formulas expand too far (see
-// Sheet.Rows).
+// Sheet.Rows). A part of the file over Options.MaxPartSize gives it too;
+// from Open, Rows and ReadAll such an error also matches ErrFormat.
 var ErrTooLarge = errors.New("xlsx: sheet or cell data too large")
 
 // ReadAll reads a whole sheet as displayed (Cell.String): one slice per

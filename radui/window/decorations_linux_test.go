@@ -318,3 +318,28 @@ func TestWaylandDecorationsCompositor(t *testing.T) {
 	d.answer(client, 0, 0)
 	d.want("RadUI's", false, 300, 200, m, tt)
 }
+
+// A window leaves fullscreen and loses its title bar at once. The sizes that
+// come then don't count (holdSize), but it must not keep the screen's either.
+func TestWaylandDecorationsLeaveFullscreen(t *testing.T) {
+	const ssd, csd = wayland.DecorationServerSide, wayland.DecorationClientSide
+	d := newDecoWl(t, true, ssd, Options{Width: 300, Height: 200})
+	d.configure(1024, 768, wayland.StateFullscreen)
+	d.settle()
+	d.w.SetFullscreen(false)
+	d.w.SetDecorated(false)
+	d.configure(300, 200) // as sway answers
+	d.answer(csd, 300, 200)
+	d.configure(304, 227)
+	d.want("left fullscreen", false, 300, 200, 0, 0)
+
+	// Opened maximized, it has no size to go back to but the compositor's.
+	d = newDecoWl(t, true, ssd, Options{Width: 300, Height: 200, Maximized: true})
+	d.ww.place.floatW, d.ww.place.floatH = 0, 0
+	d.ww.w.setState(WindowState{Maximized: true})
+	d.w.SetMaximized(false)
+	d.w.SetDecorated(false)
+	d.configure(500, 400)
+	d.answer(csd, 500, 400)
+	d.want("opened maximized", false, 500, 400, 0, 0)
+}

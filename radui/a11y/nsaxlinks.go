@@ -87,9 +87,15 @@ func (p *axPieces) split(t *Tree) *Tree {
 		}
 		m := *n
 		m.Children = kids
-		if n.States&(Focusable|Focused|Invalid) != 0 || t.Focus == n.ID || n.Description != "" || len(n.Actions) > 0 {
+		switch {
+		case n.Role == RoleListItem:
+			// It stays the list's item, a group without a name of its
+			// own: the pieces say it all. Its Text marks its list as a
+			// document's (documentList).
+			m.Name = ""
+		case n.States&(Focusable|Focused|Invalid) != 0 || t.Focus == n.ID || n.Description != "" || len(n.Actions) > 0:
 			m.Role, m.Name, m.Text = RoleGroup, s, nil
-		} else {
+		default:
 			m.Role = RoleNone
 		}
 		out.Nodes[key] = &m
@@ -102,10 +108,12 @@ func (p *axPieces) split(t *Tree) *Tree {
 }
 
 // pieceLinks are the links that n is taken apart at, or nil when it is
-// not: only a label, named by nothing but its text, whose links have
-// nodes among its children.
+// not: only a label, or a document's list item with nothing but links in
+// it, named by nothing but its text, whose links have nodes among its
+// children.
 func pieceLinks(t *Tree, n *Node) []textLink {
-	if n == nil || n.Role != RoleLabel || !hasAXText(n) || n.Value != nil || n.Name != "" && n.Name != n.Text.Value {
+	if n == nil || !(n.Role == RoleLabel || n.Role == RoleListItem && onlyTextLinks(n)) ||
+		!hasAXText(n) || n.Value != nil || n.Name != "" && n.Name != n.Text.Value {
 		return nil
 	}
 	links := textLinks(n.Text)

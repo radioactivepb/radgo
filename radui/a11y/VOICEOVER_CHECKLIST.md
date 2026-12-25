@@ -243,9 +243,10 @@ is that the role, name, value and state are all there and right.
     each on a line of its own. VO-Right through the preview. Expected:
     "list", then each item once, with its bullet ("bullet, first
     item"), and no stop on a bullet alone. The second item holds its
-    link and the nested list, and both can be reached (VO-Shift-Down
-    into the item). Record what an item with something under it says,
-    and whether its text is said twice.
+    text, its link and the nested list, and each can be reached
+    (VO-Shift-Down into the item), the link said as a link (#467).
+    Record what an item with something under it says, and whether its
+    text is said twice.
 
 ## J. More tab
 

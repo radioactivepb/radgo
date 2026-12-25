@@ -52,8 +52,22 @@ func TestAXMarkdownLinks(t *testing.T) {
 		}
 	}
 	walk(tr.Root)
+	items := 0
+	for _, n := range tr.Nodes {
+		// The list's item stays one, with its Text, which marks a
+		// document's list, and no name to be read twice.
+		if n.Role == a11y.RoleListItem {
+			items++
+			if n.Name != "" || n.Text == nil || len(n.Children) != 3 {
+				t.Errorf("the list item is %q, text %v, with %d nodes, want no name, its text, 3", n.Name, n.Text != nil, len(n.Children))
+			}
+		}
+	}
+	if items != 1 {
+		t.Errorf("%d list items, want 1", items)
+	}
 	want := []string{"false see the", "true docs", "false today",
-		"false read the", "true guide", "false first", "true only"}
+		"false • read the", "true guide", "false first", "true only"}
 	if !slices.Equal(got, want) {
 		t.Errorf("read in turn (is it a link, name):\n got %q\nwant %q", got, want)
 	}

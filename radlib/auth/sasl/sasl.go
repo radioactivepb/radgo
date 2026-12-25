@@ -34,9 +34,8 @@
 //
 // # Status
 //
-// Experimental: contributed from gurl (radon/radlib-go PR #217); checked
-// against the RFC examples (RFC 2195 CRAM-MD5, RFC 4616 PLAIN, RFC 7628
-// OAUTHBEARER) only, not against real servers.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
 package sasl
 
 import (
@@ -64,9 +63,9 @@ var (
 	// does not implement. It matches errors.ErrUnsupported too.
 	ErrUnsupported error = unsupportedError{}
 	// ErrInvalidCredentials is returned by NewClient when a credential
-	// cannot be encoded in the mechanism (a NUL byte in a PLAIN field, a
-	// 0x01 byte in an OAuth field, a Port outside 0-65535) or the token of an
-	// OAuth mechanism is missing. PLAIN, LOGIN and CRAM-MD5 accept an empty
+	// cannot be encoded in the mechanism (a NUL byte in a PLAIN field or
+	// an OAUTHBEARER name, a 0x01 byte in an OAuth field, a Port outside
+	// 0-65535) or the token of an OAuth mechanism is missing. PLAIN, LOGIN and CRAM-MD5 accept an empty
 	// Username or Password; the server decides.
 	ErrInvalidCredentials = errors.New("sasl: invalid credentials for the mechanism")
 	// ErrUnexpectedChallenge is returned by Next when the server sends a
@@ -137,6 +136,9 @@ func NewClient(mech string, c Credentials) (Client, error) {
 	case OAuthBearer:
 		if c.Token == "" || strings.ContainsRune(c.Authzid+c.Username+c.Host+c.Token, 1) {
 			return nil, fmt.Errorf("%w: OAUTHBEARER needs a token and no 0x01 bytes", ErrInvalidCredentials)
+		}
+		if strings.ContainsRune(c.Authzid+c.Username, 0) {
+			return nil, fmt.Errorf("%w: NUL in an OAUTHBEARER name", ErrInvalidCredentials)
 		}
 		if c.Port < 0 || c.Port > 65535 {
 			return nil, fmt.Errorf("%w: OAUTHBEARER port %d out of range", ErrInvalidCredentials, c.Port)

@@ -417,3 +417,67 @@ func ampZipParts(t *testing.T, parts map[string]string) []byte {
 	}
 	return out.Bytes()
 }
+
+// ampPictures gives each of n sheets a drawing of its own with one picture:
+// the part pic(i) names, of size zero bytes.
+func ampPictures(t *testing.T, n, size int, pic func(int) string) *Workbook {
+	t.Helper()
+	extra := map[string]string{}
+	var each []string
+	for i := range n {
+		id := strconv.Itoa(i)
+		each = append(each, `<Relationship Id="d" Type="`+ampT+`drawing" Target="d`+id+`.xml"/>`)
+		extra["xl/d"+id+".xml"] = `<wsDr xmlns:r="x"><oneCellAnchor><from><col>0</col><row>0</row></from><ext cx="1" cy="1"/>` +
+			`<pic><blipFill><blip r:embed="i"/></blipFill></pic></oneCellAnchor></wsDr>`
+		extra["xl/_rels/d"+id+".xml.rels"] = `<Relationships><Relationship Id="i" Type="` + ampT + `image" Target="` + pic(i) + `"/></Relationships>`
+		extra["xl/"+pic(i)] = strings.Repeat("\x00", size)
+	}
+	return ampMany(t, n, "", "", extra, each...)
+}
+
+// A picture that many sheets show is read at most twice, not once for each.
+func TestPictureOnManySheetsCost(t *testing.T) {
+	wb := ampPictures(t, 40, 16<<20, func(int) string { return "p.png" })
+	var all []Image
+	ampCost(t, 150, 5*time.Second, func() {
+		for _, s := range wb.Sheets {
+			im, err := s.Images()
+			if err != nil || len(im) != 1 {
+				t.Fatalf("%d images, %v", len(im), err)
+			}
+			all = append(all, im...)
+		}
+	})
+	for i, im := range all {
+		if len(im.Data) != 16<<20 {
+			t.Fatalf("sheet %d: %d bytes", i, len(im.Data))
+		}
+		if i > 1 && &im.Data[0] != &all[1].Data[0] {
+			t.Fatalf("sheet %d has a copy of its own", i)
+		}
+	}
+	// A sheet asked again reads its own again.
+	wb = ampPictures(t, 1, 100, func(int) string { return "p.png" })
+	a, _ := wb.Sheets[0].Images()
+	b, _ := wb.Sheets[0].Images()
+	if len(a) != 1 || len(b) != 1 || &a[0].Data[0] == &b[0].Data[0] {
+		t.Error("one sheet's calls share data")
+	}
+}
+
+// All the pictures of a workbook have one limit on what they decompress to
+// past their compressed sizes.
+func TestPicturesTotal(t *testing.T) {
+	wb := ampPictures(t, 3, 600<<10, func(i int) string { return "p" + strconv.Itoa(i) + ".png" })
+	wb.maxPart, wb.shared.imageLeft = 1<<20, 1<<20
+	for range 2 { // a picture counts once
+		if im, err := wb.Sheets[0].Images(); err != nil || len(im) != 1 {
+			t.Fatalf("first sheet: %d images, %v", len(im), err)
+		}
+	}
+	for _, s := range wb.Sheets[1:] {
+		if _, err := s.Images(); !errors.Is(err, ErrTooLarge) {
+			t.Errorf("%s: %v", s.Name, err)
+		}
+	}
+}

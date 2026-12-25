@@ -36,7 +36,7 @@ type Options struct {
 	// MaxPartSize limits the decompressed size of each part of the file
 	// (sheets, shared strings), in bytes; 0 means 512 MiB. Parts together
 	// have the same limit on what they decompress to far past their
-	// compressed sizes: see Open. A negative value means
+	// compressed sizes: see Open and Sheet.Images. A negative value means
 	// no limit, for trusted files only: a zip entry of a few KiB can then
 	// decompress to more bytes than memory holds.
 	MaxPartSize int64
@@ -236,7 +236,7 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error) {
 		used[partKey(rel.Target)] = true
 		wb.Sheets = append(wb.Sheets, &Sheet{Name: s.Name, Hidden: s.State == "hidden" || s.State == "veryHidden", wb: wb, part: rel.Target})
 	}
-	wb.shared = &sharedParts{sheets: slices.Clone(wb.Sheets)}
+	wb.shared = &sharedParts{sheets: slices.Clone(wb.Sheets), imageLeft: wb.maxPart}
 	return wb, nil
 }
 

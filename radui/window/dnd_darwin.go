@@ -12,6 +12,7 @@ import (
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/ffi"
+	"git.radon.win/radon/radgo/radui/internal/droparea"
 	"git.radon.win/radon/radgo/radui/platform/darwin"
 )
 
@@ -31,6 +32,13 @@ import (
 // frame. A drop waits until the app has handled the drag's last event
 // (settleDrop); when it does not accept, the drop is a DropLeave, though
 // the source was told of a copy.
+//
+// The answer for a place the drag has just reached is thus the app's for
+// the place before. Where that was "none" and the new one takes the drag, a
+// drop let go before AppKit asks again would be lost. package widget
+// therefore says beforehand where a drop may be taken (setDropAreas), and
+// the method that answers draggingUpdated: goes by the place of the drag
+// (installDropAreas): "copy" there, until the app has answered (#273).
 //
 // That works for drags from other applications. While a drag session of
 // our own runs (beginDraggingSessionWithItems:event:source:), AppKit
@@ -68,6 +76,44 @@ var dragTypes = []string{
 // app's windows see it come back whatever else it carries. It has no MIME
 // type and is offered to no one.
 const utiOurDrag = "win.radon.radgo.drag"
+
+// installDropAreas makes droparea's method the draggingUpdated: of the
+// content view's class cls, in front of the stub: where the reply set for
+// the stub is "none", it says "copy" in an area that may take the drop. No
+// Go code runs in it.
+func installDropAreas(cls darwin.ID) {
+	const sel, types = "draggingUpdated:", "Q@:@"
+	stub, err := ffi.Stub()
+	if err != nil {
+		return // the class has no stub methods either
+	}
+	imp := droparea.Method(stub, darwin.Func("objc_msgSend"), uintptr(darwin.Sel("draggingLocation")))
+	ty := ffi.CString(types)
+	ffi.Call(darwin.Func("class_replaceMethod"), uintptr(cls), uintptr(darwin.Sel(sel)), imp, uintptr(unsafe.Pointer(&ty[0])))
+	runtime.KeepAlive(ty)
+	droparea.Set = func(host any, areas []droparea.Area) {
+		if w, ok := host.(*Window); ok && !w.closed {
+			if cw, ok := w.be.(*cocoaWindow); ok {
+				cw.setDropAreas(areas)
+			}
+		}
+	}
+}
+
+// setDropAreas sets where in the window the drag from another application
+// that is over it may be taken, until the next call or the end of the drag
+// there.
+func (cw *cocoaWindow) setDropAreas(areas []droparea.Area) {
+	d := &cw.b.dnd
+	if d.own != nil || d.win != cw || cw.b.app.unseen(d.entered) {
+		return // no drag, or an answer to one that is gone
+	}
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
+	// The inverse of dragPos.
+	top := cw.view.SendPoint("convertPoint:toView:", darwin.Point{Y: cw.view.SendRect("bounds").Size.H}, darwin.ID(0))
+	droparea.Show(uintptr(cw.view), top.X, top.Y, areas, dragOpCopy)
+}
 
 func setDnDDefaults() {
 	setDropReplies(dragOpCopy)
@@ -153,6 +199,7 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 					b.finishDrop() // the app is slower than the user
 				}
 				d.win, d.accepted, d.asked = cw, "", true
+				droparea.Clear()
 				setDragReply(dragOpCopy)
 				d.types = map[string]string{}
 				var mimes []string
@@ -360,6 +407,7 @@ func (b *cocoaBackend) forgetDrop() {
 		d.pb = 0
 	}
 	d.win, d.asked, d.early, d.data = nil, false, "", nil
+	droparea.Clear()
 	setDragReply(dragOpCopy)
 }
 

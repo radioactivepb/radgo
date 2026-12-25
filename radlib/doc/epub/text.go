@@ -1,43 +1,68 @@
 package epub
 
 import (
-	"bytes"
 	"encoding/xml"
-	"io"
+	"fmt"
+	"math"
 	"strings"
+
+	"git.radon.win/radon/radgo/radlib/doc/internal/opc"
 )
 
 // Text returns the readable text of an XHTML (or HTML-like) content
 // document: paragraphs, headings and list items on their own lines,
 // table cells separated by tabs, preformatted text kept as is, and
 // head, script, style and ruby annotations left out. Images show
-// their alt text in brackets.
+// their alt text in brackets. A document that costs far more to read
+// than the file's size (see Options.MaxItemSize) gives the text read so
+// far and ErrTooLarge.
 func (it *Item) Text() (string, error) {
+	return it.text(&xmlCount{limit: it.book.nodes})
+}
+
+// text is Text with the document counted into count.
+func (it *Item) text(count *xmlCount) (string, error) {
 	data, err := it.Read()
 	if err != nil {
 		return "", err
 	}
-	return xhtmlText(data), nil
+	return xhtmlText(data, count)
 }
 
 // Text returns the text of the book's linear spine items in reading
 // order, each followed by a blank line; see Item.Text. An item that the
 // spine lists more than once is emitted once, at its first position.
+//
+// The items together have the limits one has: past Options.MaxItemSize
+// bytes beyond 256 times their compressed sizes, or the XML elements a file
+// of this size may hold, Text returns the text read so far and
+// ErrTooLarge.
 func (b *Book) Text() (string, error) {
 	var sb strings.Builder
+	left := b.opt.MaxItemSize // past freely compressed bytes
+	count := &xmlCount{limit: b.nodes}
 	seen := map[*Item]bool{} // a spine may repeat one item; emit it once
 	for _, it := range b.Spine {
 		if !it.Linear || !isContent(it.MediaType) || seen[it] {
 			continue
 		}
 		seen[it] = true
-		t, err := it.Text()
-		if err != nil {
-			return sb.String(), err
+		if f := b.file(it.Path); f != nil {
+			// An item over its own limit fails when read.
+			n := min(opc.XMLInflation(f), b.opt.MaxItemSize)
+			if n > left {
+				return sb.String(), fmt.Errorf("%w: the items decompress past %d bytes", ErrTooLarge, b.opt.MaxItemSize)
+			}
+			left -= n
 		}
+		// A document past a limit still gives the text before it.
+		t, err := it.text(count)
 		if t = strings.TrimSpace(t); t != "" {
 			sb.WriteString(t)
 			sb.WriteString("\n\n")
+		}
+		if err != nil {
+			return sb.String(), err
 		}
 	}
 	return sb.String(), nil
@@ -57,12 +82,12 @@ var blockTags = map[string]bool{
 
 var skipTags = map[string]bool{"head": true, "script": true, "style": true, "rt": true, "rp": true, "template": true}
 
-func xhtmlText(data []byte) string {
-	d := xml.NewDecoder(bytes.NewReader(data))
-	d.Strict = false
+// xhtmlText returns the text of a content document. It returns an error
+// only for one past a limit, with the text before it.
+func xhtmlText(data []byte, count *xmlCount) (string, error) {
+	d := newDecoder(data)
 	d.AutoClose = xml.HTMLAutoClose
-	d.Entity = xml.HTMLEntity
-	d.CharsetReader = charsetReader
+	var fail error
 	var out strings.Builder
 	var line strings.Builder // current paragraph, whitespace collapsed
 	skip, pre := 0, 0
@@ -78,7 +103,12 @@ func xhtmlText(data []byte) string {
 	}
 	for n := 0; n < 1<<24; n++ {
 		tok, err := d.Token()
-		if err == io.EOF || err != nil {
+		if err != nil {
+			fail = textError(err)
+			break
+		}
+		if count.limit != math.MaxInt && !count.add(tok) {
+			fail = errTooManyNodes
 			break
 		}
 		switch t := tok.(type) {
@@ -164,7 +194,7 @@ func xhtmlText(data []byte) string {
 		}
 	}
 	flush()
-	return out.String()
+	return out.String(), fail
 }
 
 func isSpace(r rune) bool { return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' }

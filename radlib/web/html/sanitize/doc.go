@@ -47,6 +47,8 @@
 //   - comments, doctypes and processing instructions;
 //   - event handler attributes (any attribute starting with "on"), srcdoc,
 //     ping and is;
+//   - javascript: and vbscript: URLs, even when Policy.URLSchemes lists
+//     them;
 //   - URL attributes whose scheme is not in Policy.URLSchemes, data: URLs
 //     other than raster images in img src and srcset (only with
 //     Policy.AllowDataImages), URLs with a colon that does not end a
@@ -58,6 +60,10 @@
 //   - style values with url(), image-set(), expression(), escapes, strings
 //     or any function other than the color and math functions.
 //
+// Relative URLs are resolved against Policy.BaseURL as a browser does it,
+// by the URL Standard (see net/url in this module), so "///host" and "\\host" name
+// a host and the result is written in the standard's serialization.
+//
 // Allowing id or name lets content shadow globals of the page it is
 // shown in (DOM clobbering); the presets allow neither.
 //
@@ -68,7 +74,10 @@
 // like markup inside raw-text elements. Sanitize therefore re-parses its
 // own output and sanitizes it again until nothing changes, so the returned string parses, as the
 // contents of a body element, to exactly the tree that was checked.
-// Output placed in other contexts (inside a table, a raw-text element or
+// "Parses" means by the HTML Standard. A browser that lags it may nest
+// the same elements differently (Chrome 159 does around <search>, which
+// no preset allows), but every element and attribute it builds is one
+// that was checked. Output placed in other contexts (inside a table, a raw-text element or
 // an attribute) is not covered.
 //
 // # Plain text
@@ -89,9 +98,14 @@
 //
 // # Status
 //
-// Experimental: tested against a hostile-input corpus (OWASP filter
-// evasion cases, DOMPurify-style mutation XSS and namespace confusion
-// vectors) and fuzzed for a fixed-point, allow-list-only output, but
-// not yet checked against a reference sanitizer's full test suite. The
-// API may change in any release.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). What is removed may grow when a new way past
+// the filter is found.
+//
+// Checked against Chrome 159 as the parser that reads the output, with
+// the inputs of DOMPurify's and bluemonday's test suites, the HTML5
+// Security Cheatsheet, OWASP's filter evasion sheet, the html5lib tree
+// cases and random markup, URLs and styles; what it keeps was compared
+// with DOMPurify 3.5.2 and bluemonday's UGC policy. Not checked in
+// Firefox or WebKit.
 package sanitize

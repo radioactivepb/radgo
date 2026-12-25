@@ -33,13 +33,15 @@ var neverKeep = map[string]bool{"html": true, "body": true}
 // the element is unwrapped.
 var breakElements = map[string]bool{
 	"address": true, "article": true, "aside": true, "blockquote": true,
-	"br": true, "caption": true, "dd": true, "details": true, "div": true,
-	"dl": true, "dt": true, "fieldset": true, "figcaption": true,
-	"figure": true, "footer": true, "h1": true, "h2": true, "h3": true,
-	"h4": true, "h5": true, "h6": true, "header": true, "hr": true,
-	"li": true, "main": true, "nav": true, "ol": true, "p": true,
-	"pre": true, "section": true, "summary": true, "table": true,
-	"td": true, "th": true, "tr": true, "ul": true,
+	"br": true, "caption": true, "center": true, "dd": true,
+	"details": true, "dialog": true, "dir": true, "div": true, "dl": true,
+	"dt": true, "fieldset": true, "figcaption": true, "figure": true,
+	"footer": true, "form": true, "h1": true, "h2": true, "h3": true,
+	"h4": true, "h5": true, "h6": true, "header": true, "hgroup": true,
+	"hr": true, "legend": true, "li": true, "listing": true, "main": true,
+	"menu": true, "nav": true, "ol": true, "p": true, "plaintext": true,
+	"pre": true, "search": true, "section": true, "summary": true,
+	"table": true, "td": true, "th": true, "tr": true, "ul": true,
 }
 
 // Sanitize parses s as an HTML fragment (the contents of a body element,
@@ -116,6 +118,7 @@ type cleanItem struct {
 // serializes it. It walks with an explicit stack, so input depth does
 // not matter.
 func (p *Policy) clean(nodes []*html.Node) (string, error) {
+	urls := &cleaner{Policy: p}
 	root := &html.Node{Type: html.DocumentFragmentNode}
 	maxNodes, maxDepth := p.maxNodes(), p.maxDepth()
 	stack := make([]cleanItem, 0, 64)
@@ -160,7 +163,7 @@ func (p *Policy) clean(nodes []*html.Node) (string, error) {
 			allowed, ok := p.Elements[n.Data]
 			if ok && !neverKeep[n.Data] && it.depth < maxDepth {
 				e := &html.Node{Type: html.ElementNode, Data: n.Data, Namespace: html.HTMLNS}
-				e.Attr = p.cleanAttrs(n, allowed)
+				e.Attr = urls.cleanAttrs(n, allowed)
 				if owed == it.dst {
 					wordBreak(it.dst)
 				}
@@ -186,15 +189,10 @@ func (p *Policy) clean(nodes []*html.Node) (string, error) {
 	return out, nil
 }
 
-// appendText adds s to dst, joining it to a text node already last.
+// appendText adds s to dst as a text node of its own. Neighbouring text
+// nodes serialize as one; joining them here would copy the text over and
+// over, which is quadratic on input that unwraps into many pieces.
 func appendText(dst *html.Node, s string) {
-	if s == "" {
-		return
-	}
-	if l := dst.LastChild; l != nil && l.Type == html.TextNode {
-		l.Data += s
-		return
-	}
 	dst.AppendChild(&html.Node{Type: html.TextNode, Data: s})
 }
 
@@ -209,7 +207,7 @@ func wordBreak(dst *html.Node) {
 	case ' ', '\t', '\n', '\r', '\f':
 		return
 	}
-	l.Data += " "
+	appendText(dst, " ")
 }
 
 // safeRel are the rel keywords an allowed rel attribute keeps.
@@ -235,7 +233,7 @@ func deniedAttr(k string) bool {
 	return strings.HasPrefix(k, "on") || k == "srcdoc" || k == "ping" || k == "is"
 }
 
-func (p *Policy) cleanAttrs(n *html.Node, allowed []string) []html.Attribute {
+func (c *cleaner) cleanAttrs(n *html.Node, allowed []string) []html.Attribute {
 	var out []html.Attribute
 	var rel string
 	hasHref := false
@@ -245,20 +243,20 @@ func (p *Policy) cleanAttrs(n *html.Node, allowed []string) []html.Attribute {
 		if a.Namespace != "" || deniedAttr(k) {
 			continue
 		}
-		if !slices.Contains(allowed, k) && !slices.Contains(p.GlobalAttrs, k) {
+		if !slices.Contains(allowed, k) && !slices.Contains(c.GlobalAttrs, k) {
 			continue
 		}
 		v, ok := a.Val, true
 		switch {
 		case k == "style":
-			v, ok = p.cleanStyle(v)
+			v, ok = c.cleanStyle(v)
 		case k == "srcset":
-			v, ok = p.cleanSrcset(v, dataImage)
+			v, ok = c.cleanSrcset(v, dataImage)
 		case k == "rel":
 			rel = v
 			continue
 		case urlAttrs[k]:
-			v, ok = p.cleanURL(v, dataImage && k == "src")
+			v, ok = c.cleanURL(v, dataImage && k == "src")
 			if ok && k == "href" {
 				hasHref = true
 			}
@@ -279,9 +277,9 @@ func (p *Policy) cleanAttrs(n *html.Node, allowed []string) []html.Attribute {
 		}
 		rel = strings.Join(toks, " ")
 	}
-	if (n.Data == "a" || n.Data == "area") && hasHref && len(p.LinkRel) > 0 {
+	if (n.Data == "a" || n.Data == "area") && hasHref && len(c.LinkRel) > 0 {
 		toks := strings.Fields(rel)
-		for _, r := range p.LinkRel {
+		for _, r := range c.LinkRel {
 			if !slices.ContainsFunc(toks, func(t string) bool { return strings.EqualFold(t, r) }) {
 				toks = append(toks, r)
 			}

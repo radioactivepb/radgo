@@ -1498,11 +1498,13 @@ func (r *Root) drop(e window.DropEvent) {
 		if r.over.Source != nil {
 			r.over.overOwn = true
 		}
+		r.noteDropMods(r.over, e)
 		r.dropMove(p)
 	case window.DropMove:
 		if r.over != nil && r.over.Source != nil {
 			r.over.overOwn = true
 		}
+		r.noteDropMods(r.over, e)
 		if e.Released {
 			// Its target stays as it is, but no longer scrolls or opens
 			// under it. The host takes no AcceptDrop for it any more.
@@ -1527,9 +1529,23 @@ func (r *Root) drop(e window.DropEvent) {
 		r.dropMimes, r.over, r.refused = nil, nil, nil
 	case window.DropDrop:
 		t, d := r.dropTarget, r.over
+		r.noteDropMods(d, e)
 		r.setDropTarget(nil, "")
 		r.dropMimes, r.over, r.refused = nil, nil, nil
 		r.deliverDrop(t, d, e, p)
+	}
+}
+
+// noteDropMods takes the copy key for d, a drag through the desktop, from
+// e. Where the system does not say what is held, the Root goes by its own
+// keys; but another window of this process has none for a drag that came
+// to it, which then keeps what it left its own window with.
+func (r *Root) noteDropMods(d *Drag, e window.DropEvent) {
+	switch {
+	case e.ModsKnown:
+		d.copyKey = e.Mods.Has(dragCopyMod)
+	case d.Source == nil || d.root == r && r.winFocus:
+		d.copyKey = r.mods.Has(dragCopyMod)
 	}
 }
 
@@ -1623,7 +1639,6 @@ func (r *Root) dropMove(p gfx.Point) {
 	var target Widget
 	mime := ""
 	if r.over != nil {
-		r.over.copyKey = r.mods.Has(dragCopyMod)
 		r.over.pos = p
 	}
 	for w := r.hitTest(p); w != nil; w = w.WidgetBase().parent {

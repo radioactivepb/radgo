@@ -142,6 +142,7 @@ type dndState struct {
 	accepted string // MIME type the app accepted, "" for none
 	types    map[string]string
 	x, y     float64
+	mods     Mods         // held at x, y
 	seq      uint64       // the app has seen the drag's last event when it has handled this many
 	entered  uint64       // the number of the DropEnter (App.unseen)
 	asked    bool         // the app has not dealt with the DropEnter yet
@@ -216,7 +217,8 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 					}
 				}
 				d.x, d.y = cw.dragPos(sender)
-				b.app.push(DropEvent{Window: cw.w, Kind: DropEnter, X: d.x, Y: d.y, Mimes: mimes})
+				d.mods = currentMods()
+				b.app.push(DropEvent{Window: cw.w, Kind: DropEnter, X: d.x, Y: d.y, Mimes: mimes, Mods: d.mods, ModsKnown: true})
 				d.seq, d.entered = b.app.pushed, b.app.pushed
 			}
 			sender.Release()
@@ -240,7 +242,12 @@ func (b *cocoaBackend) dndCalls(calls []darwin.Call) {
 				x, y := cw.dragPos(sender)
 				b.droppedBack(cw, cw.win.SendPoint("convertPointToScreen:", sender.SendPoint("draggingLocation")), x, y)
 			} else if cw != nil && cw == d.win && d.pb == 0 {
+				// A key held at the last place, or still held, was held
+				// at the release: the app may get here after it went up,
+				// and a copy taken for a move loses the original.
+				last := d.mods
 				b.moveDrop(sender)
+				d.mods |= last
 				d.pb = sender.Send("draggingPasteboard").Retain()
 				d.pbCount = d.pb.SendUint("changeCount")
 				// The source may take its data back when its drag has
@@ -347,13 +354,20 @@ func setDragReply(op uintptr) {
 	darwin.SetReply("draggingUpdated:", darwin.Reply{R0: op, Record: true, Retain: 1 << 2})
 }
 
+// currentMods are the modifiers held now. The app gets no key events for a
+// drag from another application, so they are asked for.
+func currentMods() Mods {
+	return modsFromFlags(darwin.Class("NSEvent").SendUint("modifierFlags"))
+}
+
 // moveDrop tells the app of a new place of the drag from another
-// application.
+// application, or new modifiers there.
 func (b *cocoaBackend) moveDrop(sender darwin.ID) {
 	d := &b.dnd
-	if x, y := d.win.dragPos(sender); x != d.x || y != d.y {
-		d.x, d.y = x, y
-		b.app.push(DropEvent{Window: d.win.w, Kind: DropMove, X: x, Y: y})
+	mods := currentMods()
+	if x, y := d.win.dragPos(sender); x != d.x || y != d.y || mods != d.mods {
+		d.x, d.y, d.mods = x, y, mods
+		b.app.push(DropEvent{Window: d.win.w, Kind: DropMove, X: x, Y: y, Mods: mods, ModsKnown: true})
 		d.seq = b.app.pushed
 	}
 }
@@ -389,9 +403,11 @@ func (b *cocoaBackend) finishDrop() {
 	ev := DropEvent{Window: d.win.w, Kind: DropLeave, X: d.x, Y: d.y}
 	if d.accepted != "" && d.accepted == d.early {
 		ev.Kind, ev.Mime, ev.Data, ev.Action = DropDrop, d.early, d.data, DragCopy
+		ev.Mods, ev.ModsKnown = d.mods, true
 	} else if d.accepted != "" && d.pb.SendUint("changeCount") == d.pbCount { // else it holds another drag by now
 		if data, ok := readDrop(d.pb, d.accepted, d.types[d.accepted]); ok {
 			ev.Kind, ev.Mime, ev.Data, ev.Action = DropDrop, d.accepted, data, DragCopy
+			ev.Mods, ev.ModsKnown = d.mods, true
 		}
 	}
 	if cocoaDebug {
@@ -746,7 +762,7 @@ func (b *cocoaBackend) takeBack() {
 		}
 	}
 	o.picture.open(o.data, sp)
-	b.moveOwnDrag(sp)
+	b.moveOwnDrag(sp, currentMods())
 	if !d.inEvent && b.buttonsDown(0)&1 == 0 {
 		b.endOwnDrag(DragEndDropped) // the session took the release
 	}
@@ -761,7 +777,7 @@ func (b *cocoaBackend) droppedBack(cw *cocoaWindow, at darwin.Point, x, y float6
 	o, src := b.endSession()
 	o.src = src
 	b.dnd.own = o
-	o.at = at
+	o.at, o.mods = at, currentMods()
 	o.enter(cw, x, y)
 	b.endOwnDrag(DragEndDropped)
 }

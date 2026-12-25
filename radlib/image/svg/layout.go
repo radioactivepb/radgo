@@ -1216,10 +1216,11 @@ func (c *conv) layoutText(d *textDoc, chunks []*textChunk, g *Group) (gfx.Rect, 
 			if prevFlow == ch.flow {
 				along = prevAlong
 			}
-			endX, endY, endAlong, ok := placeOnPath(d, ch, cl, baselines, along)
-			prevFlow, prevAlong = ch.flow, endAlong
-			if ok {
-				lastX, lastY = endX, endY
+			prevFlow, prevAlong = ch.flow, placeOnPath(d, ch, cl, baselines, along)
+			// Text after the element goes on at the path's end.
+			if n := len(ch.flow.segs); n > 0 {
+				end := ch.flow.segs[n-1].b
+				lastX, lastY = end.X, end.Y
 			}
 		} else {
 			endX, endY := placeClusters(d, ch, cl)
@@ -1838,13 +1839,12 @@ func relativeShifts(d *textDoc, ch *textChunk, cl []cluster) (sx, sy []float64, 
 // placeOnPath places a chunk's clusters along its text path, as resvg
 // does: each cluster's middle sits on the path at its distance along
 // it, turned to the path's direction, and clusters past either end are
-// hidden. It returns where the next chunk continues.
+// hidden.
 //
 // along is where the previous chunk on the same path ended, or NaN: a
-// chunk without an x continues from there, as in Chrome. It returns
-// ok = false when no cluster is on the path, and the distance along the
-// path where the chunk ends.
-func placeOnPath(d *textDoc, ch *textChunk, cl []cluster, baselines []float64, along float64) (endX, endY, endAlong float64, ok bool) {
+// chunk without an x continues from there, as in Chrome. It returns the
+// distance along the path where the chunk ends.
+func placeOnPath(d *textDoc, ch *textChunk, cl []cluster, baselines []float64, along float64) float64 {
 	shiftX, shiftY, _ := relativeShifts(d, ch, cl)
 	fp := ch.flow
 	total := 0.0
@@ -1887,9 +1887,8 @@ func placeOnPath(d *textDoc, ch *textChunk, cl []cluster, baselines []float64, a
 		// Turn around the cluster's middle on the baseline.
 		turn := gfx.Translate(-hw, 0).Then(gfx.Rotate(angle * math.Pi / 180)).Then(gfx.Translate(hw, 0))
 		k.xf = m.Then(turn).Then(gfx.Translate(px-hw, py))
-		endX, endY, ok = px+k.advance, py, true
 	}
-	return endX, endY, adv, ok
+	return adv
 }
 
 // adjustLengths stretches the elements with textLength to that length, by

@@ -300,6 +300,7 @@ func (t *Table) editStep(back bool) {
 	if t.editCol() < 0 {
 		return // OnEdit took every editable column away
 	}
+	row = l.rename.row // where the edited row went, if OnEdit moved it
 	d := 1
 	if back {
 		d = -1

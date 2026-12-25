@@ -47,6 +47,7 @@ type Server struct {
 	memories map[uint32]*memory
 	tickets  chan device.Ticket // of frames that the card hasn't drawn yet
 	last     device.Ticket
+	freed    bool      // a texture, since the last frame
 	lost     sync.Once // has been said
 }
 
@@ -105,6 +106,15 @@ func serve(sys System) error {
 		for _, o := range list {
 			if err := s.do(o); err != nil {
 				return err
+			}
+		}
+		if s.freed && s.dev != nil {
+			// The next frame may be long in coming.
+			s.freed = false
+			if d, ok := s.dev.(interface{ Idle() (bool, error) }); ok {
+				if _, err := d.Idle(); err != nil {
+					s.sayLost(err)
+				}
 			}
 		}
 	}
@@ -197,11 +207,13 @@ func (s *Server) do(o order) error {
 		if t := s.textures[id]; t != nil {
 			t.Free()
 			delete(s.textures, id)
+			s.freed = true
 		}
 	case opFrame:
 		t, err := s.frame(r)
 		s.answer(err, nil)
 		if err == nil {
+			s.freed = false
 			s.last = t
 			s.tickets <- t
 		}

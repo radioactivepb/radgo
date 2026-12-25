@@ -452,13 +452,13 @@ func TestCache(t *testing.T) {
 	}
 	show(0, 1)
 	show(4, 5)
-	if len(p.pictures) != 3 || p.size != 3*size {
-		t.Errorf("%d pictures with %d bytes, want 3", len(p.pictures), p.size)
+	if len(p.pictures) != 4 || p.size != 4*size {
+		t.Errorf("%d pictures with %d bytes, want 4", len(p.pictures), p.size)
 	}
 	cover(s, gfx.RGB(0, 0, 0))
 	begin(t, c)
 	c.DrawImage(s, gfx.Rect{W: 10, H: 10})
-	if len(p.pictures) != 3 {
+	if len(p.pictures) != 4 || len(c.pictured) != 0 {
 		t.Error("the picture that was drawn again is gone")
 	}
 	end(t, c)

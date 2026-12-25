@@ -62,9 +62,11 @@ Experimental: new in 0.5.
 type Options struct {
     // CacheBytes is how much of the card's memory pictures may take that
     // are kept for the next time they are drawn; 0 means 256 MiB. Those
-    // that weren't drawn for longest go first. What one frame needs is
-    // kept in any case. The windows of each window.App have a cache of
-    // their own.
+    // that weren't drawn for longest go first, and those that weren't drawn for
+    // half a minute too, except for the last quarter of CacheBytes and
+    // for what the last frame with pictures drew. What one frame needs is
+    // kept in any case. The windows of each window.App have a cache
+    // of their own. A driver can take more than twice as much for it.
     CacheBytes int
 }
 ```

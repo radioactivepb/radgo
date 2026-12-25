@@ -134,12 +134,6 @@ func (p *Painter) placed(c *Canvas, s *gfx.Surface, part image.Rectangle) *pictu
 		}
 		return x, y.frozen
 	}
-	use := func(x *picture) *picture {
-		if x.used = p.clock; x.page != nil {
-			x.page.used = p.clock
-		}
-		return x
-	}
 	p.mu.Lock()
 	x, frozen := usable()
 	if now := s.Frozen(); x == nil || now != 0 {
@@ -147,7 +141,7 @@ func (p *Painter) placed(c *Canvas, s *gfx.Surface, part image.Rectangle) *pictu
 		if x == nil || now != frozen {
 			return nil // to be read as a whole, for the next time
 		}
-		return use(x)
+		return p.use(x)
 	}
 	p.mu.Unlock()
 	n := tilesOf(part)
@@ -162,7 +156,7 @@ func (p *Painter) placed(c *Canvas, s *gfx.Surface, part image.Rectangle) *pictu
 	if y, _ := usable(); y != x {
 		return nil // it went meanwhile
 	}
-	return use(x)
+	return p.use(x)
 }
 
 // sampledPart returns the pixels of an image of the size that can be read

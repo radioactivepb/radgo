@@ -301,7 +301,10 @@ func (a *App) installTree(prefix, exePath string) (rootIcon string, err error) {
 // AppDir writes an AppDir (the unpacked form of an AppImage) for the
 // Linux executable exe as dir/Name.AppDir and returns its path: AppRun,
 // the desktop entry, icon and .DirIcon at the top, and the program,
-// metainfo, icons and MIME types under usr.
+// metainfo, icons and MIME types under usr. AppRun is a /bin/sh script
+// that starts usr/bin/NAME, so that the process has the program's name
+// (os.Args[0] is that path inside the AppDir; $ARGV0 is what was typed to
+// start an AppImage).
 func (a *App) AppDir(dir, exe string) (string, error) {
 	if err := a.check(); err != nil {
 		return "", err
@@ -318,7 +321,7 @@ func (a *App) AppDir(dir, exe string) (string, error) {
 		return "", err
 	}
 	name := filepath.Base(exe)
-	if err := appDirSymlink("usr/bin/"+name, filepath.Join(root, "AppRun")); err != nil {
+	if err := writeFile(filepath.Join(root, "AppRun"), appRun(name), 0o755); err != nil {
 		return "", err
 	}
 	if err := appDirSymlink("usr/share/applications/"+a.ID+".desktop", filepath.Join(root, a.ID+".desktop")); err != nil {
@@ -335,6 +338,14 @@ func (a *App) AppDir(dir, exe string) (string, error) {
 		}
 	}
 	return root, os.Chmod(root, 0o755)
+}
+
+// appRun is the AppRun script of the program usr/bin/name. The AppImage
+// runtime starts AppRun by that name: a link to the program would make
+// "AppRun" the name ps, pkill and system monitors see (#535).
+func appRun(name string) []byte {
+	quoted := "'" + strings.ReplaceAll(name, "'", `'\''`) + "'"
+	return []byte("#!/bin/sh\nhere=$(dirname \"$(readlink -f \"$0\")\")\nexec \"$here\"/usr/bin/" + quoted + " \"$@\"\n")
 }
 
 // appDirSymlink is os.Symlink with a clearer error on Windows, where a
@@ -371,7 +382,8 @@ type AppImageOptions struct {
 // AppImage builds a single-file AppImage at out: the runtime followed by
 // a SquashFS image of the AppDir. The program must not need shared
 // libraries the target systems lack (a CGO_ENABLED=0 Go build needs
-// none). Modes inside the image are fixed (0755 for the program and
+// none); AppRun needs /bin/sh. Modes inside the image are fixed (0755 for
+// the program, AppRun and
 // directories, 0644 for the rest) wherever it is built; on Windows the
 // AppImage file itself still needs chmod +x on Linux, as a download does.
 func (a *App) AppImage(out string, opt *AppImageOptions) error {
@@ -628,7 +640,7 @@ func packMode(name string, m fs.FileMode) fs.FileMode {
 		return fs.ModeSymlink | 0o777
 	case m.IsDir():
 		return fs.ModeDir | 0o755
-	case m.IsRegular() && strings.HasPrefix(name, "usr/bin/"):
+	case m.IsRegular() && (name == "AppRun" || strings.HasPrefix(name, "usr/bin/")):
 		return 0o755
 	case m.IsRegular():
 		return 0o644

@@ -70,22 +70,22 @@ func start(limit time.Duration) (*process, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer theirs.Close()
 	out, theirs2, err := newPipe()
 	if err != nil {
+		theirs.Close()
 		in.Close()
 		return nil, err
 	}
-	defer theirs2.Close()
 	p.in, p.out = in, out
-	if p.link, err = prepare(p.cmd); err != nil {
-		in.Close()
-		out.Close()
-		return nil, err
+	if p.link, err = prepare(p.cmd); err == nil {
+		p.cmd.Env = append(p.cmd.Env, variable+"="+inherit(p.cmd, theirs, theirs2))
+		if err = p.cmd.Start(); err != nil {
+			p.link.close()
+		}
 	}
-	p.cmd.Env = append(p.cmd.Env, variable+"="+inherit(p.cmd, theirs, theirs2))
-	if err := p.cmd.Start(); err != nil {
-		p.link.close()
+	theirs.Close() // or the end of the helper isn't seen
+	theirs2.Close()
+	if err != nil {
 		in.Close()
 		out.Close()
 		return nil, err
@@ -110,7 +110,7 @@ func (p *process) hello(limit time.Duration) error {
 		op, body, err := readMessage(p.out)
 		r := &Reader{b: body}
 		if err != nil {
-			err = p.why(err)
+			err = fmt.Errorf("it ended at once: %s", p.how(err))
 		} else if op != sayHello || r.Text() != version() {
 			err = errors.New("the program was changed since it was started")
 		}
@@ -152,16 +152,21 @@ func (p *process) wait(limit time.Duration) bool {
 }
 
 // why returns why nothing can be read from the helper any more, which err
-// is the error of. An end by itself is not in it yet if it wasn't waited for.
+// is the error of.
 func (p *process) why(err error) error {
+	return fmt.Errorf("remote: %w: %s", ErrEnded, p.how(err))
+}
+
+// how says how the helper has ended.
+func (p *process) how(err error) string {
 	if !p.wait(endLimit) {
-		return fmt.Errorf("remote: %w: %w", ErrEnded, err)
+		return err.Error()
 	}
-	why := p.cmd.ProcessState.String()
+	how := p.cmd.ProcessState.String()
 	if s := p.text.reason(); s != "" {
-		why += ": " + s
+		how += ": " + s
 	}
-	return fmt.Errorf("remote: %w: %s", ErrEnded, why)
+	return how
 }
 
 // errorText keeps the first of what a helper writes to its standard error:

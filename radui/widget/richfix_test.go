@@ -881,3 +881,111 @@ func TestRichEditorBoldInCodeStaysUnchecked(t *testing.T) {
 		}
 	}
 }
+
+// linkKeys opens the link editor with the caret or selection as given
+// and presses Enter in it, after typing s.
+func linkKeys(e *RichEditor, r *Root, start, end int, s string) {
+	e.Select(start, end)
+	press(r, window.KeyK, window.ModPrimary)
+	r.Layout()
+	r.Frame()
+	if s != "" {
+		press(r, window.KeyA, window.ModPrimary)
+		typeText(r, s)
+	}
+	press(r, window.KeyEnter, 0)
+}
+
+// Apply with nothing edited keeps the link's title and an app's object
+// target, and makes no undo step.
+func TestRichEditorLinkEditorUnchanged(t *testing.T) {
+	const src = "[link](u \"Tip\") x\n"
+	e, r := richEditorRoot(t, src)
+	linkKeys(e, r, 2, 2, "")
+	if got := e.Markdown(); got != src || e.CanUndo() {
+		t.Errorf("caret in the link: %q, CanUndo=%v", got, e.CanUndo())
+	}
+	linkKeys(e, r, 5, 6, "") // plain text: nothing to set
+	if got := e.Markdown(); got != src || e.CanUndo() {
+		t.Errorf("plain selection: %q, CanUndo=%v", got, e.CanUndo())
+	}
+	linkKeys(e, r, 0, 6, "") // the selection goes on past the link
+	if got, want := e.Markdown(), "[link x](u \"Tip\")\n"; got != want {
+		t.Errorf("link extended: %q, want %q", got, want)
+	}
+
+	e, r = richEditorRoot(t, "a link x")
+	m := &struct{ id int }{42}
+	e.Select(2, 6)
+	e.SetLink(m)
+	linkKeys(e, r, 4, 4, "")
+	if target, _, _, _ := e.LinkAt(4); target != any(m) {
+		t.Errorf("object target is now %#v", target)
+	}
+	// A new label keeps the object too.
+	e.Select(4, 4)
+	e.ShowLinkEditor()
+	r.Layout()
+	r.Frame()
+	press(r, window.KeyTab, window.ModShift) // to the text field
+	press(r, window.KeyA, window.ModPrimary)
+	typeText(r, "ref")
+	press(r, window.KeyEnter, 0)
+	if target, a, b, _ := e.LinkAt(3); target != any(m) || e.Text()[a:b] != "ref" {
+		t.Errorf("after a new label: target %#v on %q", target, e.Text()[a:b])
+	}
+}
+
+// A new address drops the old destination's title.
+func TestRichEditorLinkEditorNewAddress(t *testing.T) {
+	e, r := richEditorRoot(t, "[link](u \"Tip\") x")
+	linkKeys(e, r, 2, 2, "v")
+	if got := e.Markdown(); got != "[link](v) x\n" {
+		t.Errorf("%q", got)
+	}
+}
+
+// A selection that starts where a link ends is not offered that link.
+func TestRichEditorLinkEditorAfterLink(t *testing.T) {
+	const src = "[docs](https://old)bc\n"
+	e, r := richEditorRoot(t, src)
+	linkKeys(e, r, 4, 6, "")
+	if got := e.Markdown(); got != src {
+		t.Errorf("Ctrl+K, Enter linked the text after a link: %q", got)
+	}
+}
+
+// Link from a toolbar button: after Apply the keyboard is in the editor.
+func TestRichEditorLinkFromToolbarKeepsKeyboard(t *testing.T) {
+	v := NewRichEditor(nil)
+	var link *Button
+	var tools []Widget
+	for _, a := range v.FormatActions() {
+		if a.Icon() == nil {
+			continue
+		}
+		b := a.ToolButton()
+		if a.ID() == "format.link" {
+			link = b
+		}
+		tools = append(tools, b)
+	}
+	r, _ := newTestRoot(t, 600, 400, Column(NewToolbar(tools...), v))
+	v.SetMarkdown("word")
+	v.Focus()
+	v.Select(0, 4)
+	r.Layout()
+	r.Frame()
+	p := link.WindowRect()
+	click(r, p.X+p.W/2, p.Y+p.H/2)
+	r.Layout()
+	r.Frame()
+	typeText(r, "u")
+	press(r, window.KeyEnter, 0)
+	if v.Markdown() != "[word](u)\n" {
+		t.Fatalf("link not applied: %q", v.Markdown())
+	}
+	if r.Focus() != Widget(v.area) {
+		t.Errorf("focus after Apply: %T, not the editor", r.Focus())
+	}
+}

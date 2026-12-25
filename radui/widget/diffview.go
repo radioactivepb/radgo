@@ -650,13 +650,14 @@ const diffSpoken = 4
 // has only the lines, none of them marked as current.
 func (d *DiffView) announceChange() {
 	r := d.root
-	if r == nil || d.cur < 0 {
+	if r == nil || r.acc == nil || d.cur < 0 {
 		return
 	}
 	str := stringsOf(d)
 	ch := d.changes[d.cur]
 	var removed, added []string
-	for i := ch.first; i <= ch.last; i++ {
+	// A change may be a whole new file: only as many as are said, and one.
+	for i := ch.first; i <= ch.last && len(removed) <= diffSpoken; i++ {
 		row := d.rows[i]
 		for _, k := range [2]int{row.a, row.b} {
 			if k < 0 {
@@ -666,6 +667,9 @@ func (d *DiffView) announceChange() {
 			case diff.Delete:
 				removed = append(removed, str.LineRemoved+": "+l.shown)
 			case diff.Insert:
+				if len(added) > diffSpoken {
+					break
+				}
 				added = append(added, str.LineAdded+": "+l.shown)
 			}
 			if row.a == row.b {

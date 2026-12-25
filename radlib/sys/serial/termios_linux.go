@@ -3,8 +3,10 @@
 package serial
 
 import (
+	"errors"
 	"fmt"
 	"syscall"
+	"unsafe"
 )
 
 // ioctl numbers shared by the Linux architectures built here (asm-generic).
@@ -19,6 +21,8 @@ const (
 	ioctlMBIC    = 0x5417 // TIOCMBIC
 	ioctlSBRK    = 0x5427 // TIOCSBRK
 	ioctlCBRK    = 0x5428 // TIOCCBRK
+	ioctlGRS485  = 0x542e // TIOCGRS485
+	ioctlSRS485  = 0x542f // TIOCSRS485
 
 	cflagRTSCTS    = 0x80000000 // CRTSCTS
 	cflagMarkSpace = 0x40000000 // CMSPAR
@@ -36,6 +40,45 @@ var linuxSpeeds = map[int]uint32{
 	921600: syscall.B921600, 1000000: syscall.B1000000, 1152000: syscall.B1152000,
 	1500000: syscall.B1500000, 2000000: syscall.B2000000, 2500000: syscall.B2500000,
 	3000000: syscall.B3000000, 3500000: syscall.B3500000, 4000000: syscall.B4000000,
+}
+
+// serialRS485 is struct serial_rs485 of linux/serial.h (32 bytes).
+type serialRS485 struct {
+	Flags              uint32
+	DelayRTSBeforeSend uint32 // milliseconds
+	DelayRTSAfterSend  uint32 // milliseconds
+	_                  [5]uint32
+}
+
+const (
+	rs485Enabled      = 1 << 0
+	rs485RTSOnSend    = 1 << 1
+	rs485RTSAfterSend = 1 << 2
+)
+
+// setRS485 turns the driver's RS-485 mode on, with RTS set while sending
+// and clear afterwards, or off. The delays and other flags the device has
+// (from its device tree, say) are kept.
+func setRS485(ioctl func(uintptr, unsafe.Pointer) error, on bool) error {
+	var c serialRS485
+	err := ioctl(ioctlGRS485, unsafe.Pointer(&c))
+	if err == nil {
+		c.Flags &^= rs485Enabled | rs485RTSOnSend | rs485RTSAfterSend
+		if on {
+			c.Flags |= rs485Enabled | rs485RTSOnSend
+		}
+		// The driver writes back what it took.
+		err = ioctl(ioctlSRS485, unsafe.Pointer(&c))
+	}
+	switch {
+	case errors.Is(err, syscall.ENOTTY), errors.Is(err, syscall.EINVAL), errors.Is(err, syscall.EOPNOTSUPP):
+		return fmt.Errorf("%w: the driver has no RS-485 mode (%w)", ErrUnsupported, err)
+	case err != nil:
+		return err
+	case on && c.Flags&(rs485Enabled|rs485RTSOnSend) != rs485Enabled|rs485RTSOnSend:
+		return fmt.Errorf("%w: the driver did not take RS-485 mode with RTS on send", ErrUnsupported)
+	}
+	return nil
 }
 
 // setSpeed puts a standard baud rate in t. Linux has no portable way to set

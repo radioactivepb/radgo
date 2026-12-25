@@ -3,6 +3,7 @@
 package serial
 
 import (
+	"fmt"
 	"syscall"
 	"unsafe"
 )
@@ -62,4 +63,9 @@ func (s *sysPort) flush(in, out bool) error {
 		which |= fwrite
 	}
 	return s.ioctlPtr(ioctlFlush, unsafe.Pointer(&which))
+}
+
+// setRS485 refuses: macOS has no RS-485 mode.
+func setRS485(func(uintptr, unsafe.Pointer) error, bool) error {
+	return fmt.Errorf("%w: macOS has no RS-485 mode", ErrUnsupported)
 }

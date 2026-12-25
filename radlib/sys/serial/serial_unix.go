@@ -45,7 +45,7 @@ func (s *sysPort) open(name string, o Options) error {
 		return err
 	}
 	if err := s.configure(o, true); err != nil {
-		s.f.Close()
+		s.close()
 		return err
 	}
 	return nil
@@ -222,7 +222,13 @@ func (s *sysPort) setBreak(on bool) error {
 	return s.ioctl(ioctlCBRK, 0)
 }
 
-func (s *sysPort) close() error { return s.f.Close() }
+// close gives up the exclusive use first. A device forgets it when it is
+// closed, but a pseudo-terminal (socat's virtual ports) not before its other
+// end is closed too, and nobody could open it again until then.
+func (s *sysPort) close() error {
+	s.ioctl(ioctlNoExcl, 0)
+	return s.f.Close()
+}
 
 // lost makes the errors of an operation on the open port match ErrPortLost
 // (with the system's error wrapped too) when the device has gone. ENXIO

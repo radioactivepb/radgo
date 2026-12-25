@@ -1,4 +1,4 @@
-//go:build (linux && (amd64 || arm64)) || windows
+//go:build (linux && (amd64 || arm64)) || windows || (darwin && arm64)
 
 package gpu
 
@@ -308,8 +308,11 @@ func (p *pair) compare(name string) {
 		p.t.Errorf("%s: %d pixels of %d differ as grey does from LCD text", name, grey, want.W*want.H)
 	}
 	allow := p.allow
-	if runtime.GOOS != "linux" {
-		allow += 3 // their shader compilers round sums in another order
+	switch runtime.GOOS { // whose shader compilers round sums in another order
+	case "windows":
+		allow += 3
+	case "darwin":
+		allow += 10
 	}
 	if n <= allow {
 		return

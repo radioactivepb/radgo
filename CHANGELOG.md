@@ -108,6 +108,8 @@ Branch `v0.6`.
 - widget/lspedit (#483): code lenses, inlay hints and semantic colours follow folding and a changing view height, and lines hidden in closed folds are not asked about.
 - widget/lspedit: a snippet's `TM_CURRENT_LINE` and `TM_CURRENT_WORD` no longer put half a character into the file when the line or word is over 4096 bytes.
 - widget (#432): a Dropdown cuts a choice too wide for it with an ellipsis before the arrow. Typing in a Dropdown goes to the next option that starts with what was typed, closed and open.
+- gfx/gpu (#263): the graphics card draws windows on macOS too, through Metal, on Macs with Apple silicon, when the app sets `Options.Renderer`. Intel Macs keep the CPU renderer.
+- window (#450): on macOS 14 and later frames are drawn at the screen's refresh rate; animations ran at about 50 frames a second on a 60 Hz screen.
 
 ## Unreleased (0.5.2)
 

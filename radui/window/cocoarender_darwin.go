@@ -1,0 +1,161 @@
+//go:build darwin
+
+package window
+
+import (
+	"image"
+	"time"
+
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/internal/render"
+	"git.radon.win/radon/radgo/radui/platform/darwin"
+)
+
+// Windows with a Renderer on macOS. Its frames come in IOSurfaces, as those
+// of the CPU renderer do, and are shown the same way. All of it runs on the
+// main thread.
+
+// cocoaRender is the part of a window that its Renderer draws.
+type cocoaRender struct {
+	windowRender
+	alpha bool // r's content can be see-through; it stays so
+}
+
+func (cw *cocoaWindow) rendering() *windowRender { return &cw.gpu.windowRender }
+
+func (cw *cocoaWindow) troubles() *renderTrouble {
+	if cw.parent == nil {
+		return &cw.gpu.renderTrouble
+	}
+	top := cw.parent
+	for top.parent != nil {
+		top = top.parent
+	}
+	return &top.gpu.popups
+}
+
+func (cw *cocoaWindow) newRender() (render.Window, error) {
+	b := cw.b
+	d := b.renderers.get(cw.w.renderer, func(k *render.Renderer) render.Display {
+		if k.Cocoa == nil {
+			return nil
+		}
+		return k.Cocoa(b.wakeRender)
+	})
+	if d == nil {
+		return nil, errRendererSystem
+	}
+	g := &cw.gpu
+	g.alpha = g.alpha || cw.w.translucent
+	return d.NewWindow(func(s uintptr) { cw.showContents(s, false) }, render.WindowOptions{Translucent: g.alpha})
+}
+
+func (cw *cocoaWindow) renderLayout() (size image.Point, content image.Rectangle) {
+	fw, fh := cw.w.FramebufferSize()
+	size = image.Pt(max(fw, 1), max(fh, 1))
+	return size, image.Rectangle{Max: size}
+}
+
+// wakeRender is called from any goroutine when a Renderer may be ready.
+func (b *cocoaBackend) wakeRender() {
+	select {
+	case b.renderWake <- struct{}{}:
+	default:
+	}
+	b.wake()
+}
+
+func (cw *cocoaWindow) waitRender(timeout time.Duration) error {
+	t := time.NewTimer(timeout)
+	defer t.Stop()
+	select {
+	case <-cw.b.renderWake:
+	case <-t.C:
+	}
+	return nil
+}
+
+func (cw *cocoaWindow) forgetFrames() {
+	clear(cw.frames)
+	if cw.cur != nil { // asked for and not presented
+		cw.cur.Unlock()
+		cw.releaseView(cw.cur)
+		cw.cur, cw.curView = nil, nil
+	}
+}
+
+func (cw *cocoaWindow) redraw() {
+	w := cw.w
+	fw, fh := w.FramebufferSize()
+	cw.b.app.push(ResizeEvent{w, w.width, w.height, fw, fh})
+	w.wantFrame()
+}
+
+// startRender changes cw to its Renderer if that is ready.
+func (cw *cocoaWindow) startRender() bool {
+	if g := &cw.gpu; g.r != nil && cw.w.translucent && !g.alpha {
+		stopRender(cw) // its pictures are of the wrong kind
+	}
+	return cw.w.renderer != nil && startRender(cw)
+}
+
+func (cw *cocoaWindow) beginFrame() FrameCanvas {
+	if !cw.startRender() {
+		cw.gpu.wanted, cw.gpu.asked = true, true
+		return nil
+	}
+	c, err := beginRender(cw)
+	if err != nil {
+		cw.b.app.fail(err)
+	}
+	return c
+}
+
+// waitsForFrame reports whether the next frame can't begin yet: it isn't
+// time for it, or the card isn't done with those before.
+func (cw *cocoaWindow) waitsForFrame() bool { return cw.pace.waiting || cw.gpu.waiting }
+
+// pollRender makes the window ready for a frame that waited for the card.
+func (cw *cocoaWindow) pollRender() {
+	if cw.gpu.waiting && renderReady(cw) && !cw.pace.waiting {
+		cw.w.frameReady = true
+	}
+}
+
+// presentRender is present for a frame of the Renderer.
+func (cw *cocoaWindow) presentRender(damage []gfx.Rect) {
+	if staleRender(cw) || !endRender(cw, damage, cw.w.scale, nil) {
+		return
+	}
+	cw.presents++
+	// The CPU renderer's surfaces aren't needed any more.
+	for _, s := range cw.surfaces {
+		cw.releaseView(s)
+		s.Release()
+	}
+	cw.surfaces, cw.shown = nil, nil
+	cw.wait()
+}
+
+// showContents makes the IOSurface s what the window shows. again says that
+// it already is, and has new pixels. The layer always composites its whole
+// contents, so what changed makes no difference.
+func (cw *cocoaWindow) showContents(s uintptr, again bool) {
+	tx := darwin.Class("CATransaction")
+	tx.Send("begin")
+	tx.Send("setDisableActions:", true) // no cross-fade between frames
+	changed := cw.applyEffects()
+	cw.layer.Send("setContentsScale:", cw.w.scale)
+	cw.layer.Send("setContents:", darwin.ID(s))
+	if again && cw.layer.SendBool("respondsToSelector:", darwin.Sel("setContentsChanged")) {
+		cw.layer.Send("setContentsChanged")
+	}
+	tx.Send("commit")
+	if changed {
+		cw.win.Send("invalidateShadow") // it follows the pixels of a window that isn't opaque
+	}
+}
+
+func (cw *cocoaWindow) rendererInfo() RendererInfo {
+	return renderInfo(cw, cw.b.renderers.card(cw.w.renderer), cw.presents > 0)
+}

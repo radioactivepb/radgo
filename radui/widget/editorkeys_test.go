@@ -37,6 +37,9 @@ func TestUpDownColumnAfterMove(t *testing.T) {
 			ed.w.WidgetBase().Focus()
 		}
 		r.Frame()
+		ed.sel(14, 14)
+		cr := ed.w.(interface{ CaretRect() gfx.Rect }).CaretRect()
+		third := gfx.Point{X: cr.X + 1, Y: cr.Y + cr.H/2} // the start of the third line
 		for _, m := range []struct {
 			name string
 			do   func()
@@ -47,12 +50,11 @@ func TestUpDownColumnAfterMove(t *testing.T) {
 			{"Right", func() { press(r, window.KeyRight, 0) }, 25},
 			{"Home", func() { press(r, window.KeyHome, 0) }, 14},
 			{"right click", func() {
-				w := ed.w.WidgetBase().WindowRect()
-				p := gfx.Point{X: w.X + w.W/2, Y: w.Y + 14}
+				p := third
 				r.Handle(window.ButtonEvent{Button: window.ButtonRight, Pressed: true, X: p.X, Y: p.Y})
 				r.Handle(window.ButtonEvent{Button: window.ButtonRight, X: p.X, Y: p.Y})
 				press(r, window.KeyEscape, 0)
-			}, 13},
+			}, 25},
 		} {
 			ed.sel(8, 8)
 			press(r, window.KeyDown, 0)

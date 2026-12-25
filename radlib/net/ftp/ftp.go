@@ -47,8 +47,14 @@ var (
 	// ErrInvalidArg is returned for a path or command containing CR, LF
 	// or NUL, which would let it add commands of its own.
 	ErrInvalidArg = errors.New("ftp: CR, LF or NUL in argument")
-	// ErrClosed is returned by calls on a closed Conn.
+	// ErrClosed is returned by calls on a closed Conn, and matched by the
+	// error of every call after one that made the Conn unusable: Dial again.
 	ErrClosed = errors.New("ftp: connection closed")
+	// ErrInsecureAuth is returned by Dial when Options.User names a user
+	// other than "anonymous" or "ftp", TLS is NoTLS, the connection is not to
+	// a loopback address through the default dialer, and AllowInsecureAuth
+	// is false. Nothing has been sent then.
+	ErrInsecureAuth = errors.New("ftp: refusing to send a password without TLS")
 )
 
 // ReplyError is a server reply that the command did not expect, such as
@@ -111,8 +117,16 @@ type Options struct {
 	// Empty means a server that asks fails the login.
 	Account string
 
-	// TLS selects plain FTP, explicit or implicit TLS. Zero means NoTLS.
+	// TLS selects plain FTP, explicit or implicit TLS. Zero means NoTLS,
+	// with which Dial refuses a User and Password with ErrInsecureAuth
+	// unless the default dialer reached a loopback address or
+	// AllowInsecureAuth is set.
 	TLS TLSMode
+	// AllowInsecureAuth allows logging in as User over plain FTP (NoTLS) to
+	// a host that is not loopback, where anyone on the way can read the
+	// password. False refuses it with ErrInsecureAuth. Anonymous logins
+	// are always allowed.
+	AllowInsecureAuth bool
 	// TLSConfig configures TLS. Nil means a default configuration.
 	// It is cloned; an empty ServerName becomes the host of addr, and a
 	// nil ClientSessionCache gets one, so data connections can resume the
@@ -169,9 +183,11 @@ type Options struct {
 // from any goroutine, but run one at a time; while a reader returned by
 // Retrieve is open, other calls return ErrBusy. After a network error, a
 // reply that breaks the protocol (see ErrProtocol) or a cancelled ctx in the
-// middle of a command, the Conn is unusable and every call returns that
-// error. Close may be called at any time from any goroutine: it does not
-// wait for a call in progress, which then returns ErrClosed.
+// middle of a command, the Conn is unusable: every later call returns an
+// error that matches ErrClosed and says what happened, but does not match
+// the earlier call's ctx error. Close may be called at any time from any
+// goroutine: it does not wait for a call in progress, which then returns
+// ErrClosed.
 type Conn struct {
 	opt        Options
 	host       string // host part of the address dialed
@@ -205,7 +221,9 @@ type Conn struct {
 // Dial connects to the FTP server at addr ("host:port", or "host" for the
 // default port), and logs in. ctx bounds the connection and login; Dial
 // returns an error wrapping ctx.Err() when it ends first. A refused login
-// or TLS upgrade is a *[ReplyError].
+// or TLS upgrade is a *[ReplyError]. A password is not sent over plain FTP
+// to another machine unless Options.AllowInsecureAuth is set (see
+// ErrInsecureAuth).
 func Dial(ctx context.Context, addr string, opt *Options) (*Conn, error) {
 	c := &Conn{}
 	c.closing, c.cancel = context.WithCancel(context.Background())
@@ -258,6 +276,11 @@ func Dial(ctx context.Context, addr string, opt *Options) (*Conn, error) {
 		return nil, fmt.Errorf("ftp: %w", err)
 	}
 	c.setCtrl(conn)
+	if o.TLS == NoTLS && !o.AllowInsecureAuth && !isAnonymous(o.User) && (c.customDial || !isLoopback(conn.RemoteAddr())) {
+		c.cancel()
+		conn.Close()
+		return nil, ErrInsecureAuth
+	}
 	end, err := c.begin(ctx)
 	if err != nil {
 		c.cancel()
@@ -273,6 +296,20 @@ func Dial(ctx context.Context, addr string, opt *Options) (*Conn, error) {
 		return nil, err
 	}
 	return c, nil
+}
+
+// isAnonymous reports whether user is a name for logging in without an
+// account, whose password is no secret.
+func isAnonymous(user string) bool {
+	return user == "" || strings.EqualFold(user, "anonymous") || strings.EqualFold(user, "ftp")
+}
+
+// isLoopback reports whether the connection's peer is a loopback
+// address: the address connected to, not the name, which a resolver
+// could send elsewhere.
+func isLoopback(a net.Addr) bool {
+	ta, ok := a.(*net.TCPAddr)
+	return ok && ta.IP.IsLoopback()
 }
 
 func splitAddr(addr string, defPort int) (host, port string, err error) {
@@ -383,6 +420,15 @@ func afterCancel(ctx context.Context, f func()) (stop func()) {
 	})
 }
 
+// ctxErr returns why ctx ended, or nil. A connection's deadline, which is
+// ctx's, can end a read a moment before ctx.Err reports it.
+func ctxErr(ctx context.Context) error {
+	if dl, ok := ctx.Deadline(); ok && ctx.Err() == nil && !time.Now().Before(dl) {
+		return context.DeadlineExceeded
+	}
+	return ctx.Err()
+}
+
 // begin locks c for one call bounded by ctx. end must be called with a
 // pointer to the call's error: it unlocks, makes the connection unusable
 // after an error that left it in an unknown state, and reports a ctx that
@@ -393,7 +439,7 @@ func (c *Conn) begin(ctx context.Context) (end func(*error), err error) {
 		c.mu.Unlock()
 		return nil, err
 	}
-	if err := ctx.Err(); err != nil {
+	if err := ctxErr(ctx); err != nil {
 		c.mu.Unlock()
 		return nil, fmt.Errorf("ftp: %w", err)
 	}
@@ -431,7 +477,7 @@ func (c *Conn) check(ctx context.Context, errp *error) {
 	if errors.As(err, &re) || errors.As(err, &kc) || errors.Is(err, ErrInvalidArg) || errors.Is(err, ErrBusy) {
 		return
 	}
-	if cerr := ctx.Err(); cerr != nil {
+	if cerr := ctxErr(ctx); cerr != nil {
 		err = fmt.Errorf("ftp: %w", cerr)
 		*errp = err
 	}
@@ -499,8 +545,16 @@ func (c *Conn) usable() error {
 	if c.isClosed() {
 		c.err = ErrClosed
 	}
+	if c.err == ErrClosed {
+		return ErrClosed
+	}
 	if c.err != nil {
-		return c.err
+		var ne net.Error
+		if errors.Is(c.err, context.Canceled) || errors.As(c.err, &ne) && ne.Timeout() {
+			// It was another call's ctx that ended, not this one's.
+			return fmt.Errorf("%w after an earlier error: %v", ErrClosed, c.err)
+		}
+		return fmt.Errorf("%w after an earlier error: %w", ErrClosed, c.err)
 	}
 	if c.busy {
 		return ErrBusy

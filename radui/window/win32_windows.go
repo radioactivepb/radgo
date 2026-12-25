@@ -643,6 +643,9 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 		return 0, true
 	case win32.WM_TIMER:
 		if wp == modalTimer || wp == dragTimer {
+			if wp == dragTimer && b.running != nil {
+				b.running.nudge.ticked.Store(true)
+			}
 			b.modalTick()
 			return 0, true
 		}
@@ -700,6 +703,9 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 			return 1, true
 		}
 	case win32.WM_MOUSEMOVE:
+		if b.running != nil && b.running.nudge.is(msg, wp, lp) {
+			return 0, true // not the mouse
+		}
 		x, y := ww.pos(win32.XLParam(lp), win32.YLParam(lp))
 		ww.lastX, ww.lastY = x, y
 		kind := PointerMove

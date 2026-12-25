@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"hash/maphash"
 	"image"
+	"maps"
 	"slices"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
@@ -144,6 +145,7 @@ func (p *Painter) empty(g *page) {
 			delete(p.pictures, k)
 		}
 	}
+	maps.DeleteFunc(p.places, func(_ place, x placed) bool { return x.picture != nil && x.page == g })
 	g.shelves, g.height, g.born = g.shelves[:0], 0, p.clock
 }
 

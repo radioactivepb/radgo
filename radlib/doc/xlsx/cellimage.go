@@ -237,8 +237,8 @@ func (w *Writer) writeCellImages(p *opc.Writer) error {
 // (not those placed over them, which Images returns), in file order. The
 // sheet and the parts describing the pictures are read on each call, with
 // the limits of Images, except that it reads up to 1,048,576 pictured cells
-// (MaxRows). Cells that hold the same picture share its Data: copy it before
-// changing it.
+// (MaxRows). Cells that hold the same picture share its Data, on one sheet
+// or on several: copy it before changing it.
 func (s *Sheet) CellImages() ([]CellImage, error) {
 	rich, err := s.wb.richImages()
 	if err != nil || len(rich) == 0 {
@@ -251,7 +251,7 @@ func (s *Sheet) CellImages() ([]CellImage, error) {
 	}
 	defer rc.Close()
 	d := xml.NewDecoder(rc)
-	rd := &drawingReader{data: map[string][]byte{}, budget: s.wb.maxPart}
+	rd := &drawingReader{sheet: s, data: map[string][]byte{}, budget: s.wb.maxPart}
 	var out []CellImage
 	// The pictures and files this call has met.
 	seen := map[*richImage]bool{}
@@ -307,9 +307,6 @@ func (s *Sheet) CellImages() ([]CellImage, error) {
 					b, ok := rd.data[partKey(pic.file.part)]
 					if !ok {
 						if b, err = rd.read(pkg, pic.file.part); err != nil {
-							if errors.Is(err, ErrTooLarge) {
-								err = fmt.Errorf("%w: image data past %d bytes", ErrTooLarge, s.wb.maxPart)
-							}
 							return out, err
 						}
 						rd.data[partKey(pic.file.part)] = b

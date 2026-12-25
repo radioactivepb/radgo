@@ -131,9 +131,9 @@ type Modes struct {
 	// given to SetCursorDefault.
 	CursorShape CursorShape
 	CursorBlink bool
-	// KeyFlags are the kitty keyboard protocol flags (keys.KittyDisambiguate...)
-	// of the screen in use; ModifyOtherKeys is xterm's level, 0 to 2.
-	KeyFlags        uint8
+	// KittyFlags are the kitty keyboard protocol's flags of the screen in use.
+	KittyFlags keys.KittyFlags
+	// ModifyOtherKeys is the level of xterm's mode of that name, 0 to 2.
 	ModifyOtherKeys uint8
 	// ReverseVideo (DECSCNM, mode 5): the screen's default foreground and
 	// background change places, as tput flash does for a moment.
@@ -149,7 +149,7 @@ type Modes struct {
 func (m Modes) Keys() keys.Modes {
 	return keys.Modes{
 		AppCursor: m.AppCursor, AppKeypad: m.AppKeypad, Newline: m.Newline,
-		KittyFlags: m.KeyFlags, ModifyOtherKeys: m.ModifyOtherKeys,
+		KittyFlags: m.KittyFlags, ModifyOtherKeys: m.ModifyOtherKeys,
 	}
 }
 
@@ -277,7 +277,7 @@ type Screen struct {
 	shell            ShellKind      // see SetShell
 	ul               ulTable        // true underline colours (style.go)
 	textSizing       bool           // Options.TextSizing
-	editorWidth      func(rune) int // Options.LineEditorWidth
+	editorWidth      func(rune) int // SetLineEditorWidth
 	atEditor         bool           // OSC 133 A has come, and no C since
 	sized            sizedTable     // text of other sizes in cells (sizedtext.go)
 	keepRefs         bool           // ids are not to be reclaimed now
@@ -327,6 +327,8 @@ type Screen struct {
 	// lastAtEdge: that character ended at the right edge, so the cursor
 	// could not move past it and is still on it.
 	lastAtEdge  bool
+	wraps       uint   // line breaks of text at the edge (see repeat)
+	repRow      []Cell // scratch for repeat
 	title       string
 	titles      []string // CSI 22 t pushes, CSI 23 t pops
 	bell        bool     // BEL since TakeBell
@@ -376,7 +378,7 @@ func NewScreen(cols, rows int, opt *Options) *Screen {
 	}
 	s := &Screen{reply: o.OnReply, cellW: 8, cellH: 16, noFileMedia: !o.FileMedia,
 		maxImageBytes: o.MaxImageBytes, version: o.Version, termName: o.TermName,
-		pointerKnown: o.PointerShapeKnown, textSizing: o.TextSizing, editorWidth: o.LineEditorWidth}
+		pointerKnown: o.PointerShapeKnown, textSizing: o.TextSizing}
 	s.wait.onResume = o.OnResume
 	if s.maxImageBytes <= 0 {
 		s.maxImageBytes = DefaultMaxImageBytes

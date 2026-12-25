@@ -274,7 +274,8 @@ func (t *Toolbar) openOverflow() {
 	case t.top:
 		side = window.PopupAbove
 	}
-	r.popupMenu(t.more, items, t.more.WindowRect(), side, nil)
+	m := r.pushMenu(t.more, items, t.more.WindowRect(), side, nil)
+	r.reanchor(m.layer, t.more, t.more.WindowRect)
 }
 
 func (t *Toolbar) upright(items []Widget) {

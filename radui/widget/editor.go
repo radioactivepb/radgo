@@ -73,7 +73,9 @@ type editor struct {
 	dragUnit  int    // 1 chars, 2 words, 3 lines
 
 	onChange func(string)
-	styler   TextStyler
+	// releasing, if set, is called before the layout is let go of.
+	releasing func()
+	styler    TextStyler
 	// findMarks are a FindBar's matches, layered over styler; findHook,
 	// if set, is told of every change to the text.
 	findMarks TextStyler

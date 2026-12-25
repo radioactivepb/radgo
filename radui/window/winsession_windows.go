@@ -44,9 +44,11 @@ func (s sessionWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr
 	return 0, false
 }
 
-// openSession makes the hidden window, at the app's first wait: an app
-// that never polls has no message loop for a top-level window. Without
-// it only the app's own windows hear of the end of the session.
+// openSession makes the hidden window, before the app's first window or at
+// its first wait: an app that does neither has no message loop for a
+// top-level window. Made after a window that isn't in front, it kept Windows
+// from making that one topmost (SetKeepAbove; seen on Windows Server 2025).
+// Without it only the app's own windows hear of the end of the session.
 func (b *winBackend) openSession() {
 	h, err := createWindow(sessionWindow{b}, func(tok uintptr) (win32.HWND, error) {
 		return win32.CreateWindowEx(win32.WS_EX_TOOLWINDOW, className, "", win32.WS_POPUP, 0, 0, 0, 0, 0, 0, b.inst, tok)

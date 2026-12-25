@@ -151,6 +151,7 @@ func (p *plotter) text(e *drawing.Text) {
 		return
 	}
 	rough, head := !p.spend(e.Value), e.Value
+	over := rough
 	if rough {
 		head = head[:min(len(head), 256)] // it can be long
 	}
@@ -158,7 +159,9 @@ func (p *plotter) text(e *drawing.Text) {
 		return
 	}
 	ts := p.st.textStyle(e.TextStyle)
-	rough = rough || !p.spendStyle(ts)
+	if !rough && !p.spendStyle(ts) {
+		rough, over = true, true
+	}
 	var letters []letter
 	var width float64
 	if rough {
@@ -204,6 +207,9 @@ func (p *plotter) text(e *drawing.Text) {
 		if along.Len()*width*p.dev < 0.5 {
 			return
 		}
+		if over && high*p.dev >= 1.5 {
+			p.barred++ // it would have been letters
+		}
 		b := brush{fill: true, color: k.color.WithAlpha(110)}
 		p.pen.set(b)
 		q := [4]drawing.Point{at(0, 0), at(width, 0), at(width, 1), at(0, 1)}
@@ -215,6 +221,7 @@ func (p *plotter) text(e *drawing.Text) {
 		return
 	}
 	fill := brush{fill: true, color: k.color}
+	var t seg // one for all pieces, as there can be a great many
 	for _, l := range letters {
 		if p.stop() {
 			return
@@ -239,7 +246,7 @@ func (p *plotter) text(e *drawing.Text) {
 					if s.d == part[0].a {
 						end = first
 					}
-					if t := (seg{prev, put(s.b), put(s.c), end, s.curve}); !f(&t) {
+					if t = (seg{prev, put(s.b), put(s.c), end, s.curve}); !f(&t) {
 						return
 					}
 					prev = end

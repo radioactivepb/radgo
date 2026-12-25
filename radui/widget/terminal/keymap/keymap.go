@@ -65,16 +65,55 @@ func Mods(m window.Mods) keys.Mods {
 	}
 }
 
-// Key returns the key event e for keys.Encode, but for its Text: that comes
-// with the TextEvent after it.
+// WindowKey returns the key of a window that Code has c for, or KeyUnknown if
+// there is none. A key of the keypad that navigates is the one with the digit:
+// KeyKP7 for KeyKPHome. For the Home key of the main block ask for c.Main().
+//
+// Experimental: new in 1.0.
+func WindowKey(c keys.Code) window.Key { return windowKeys[c] }
+
+var windowKeys = func() map[keys.Code]window.Key {
+	m := make(map[keys.Code]window.Key, 2*len(codes))
+	for k, c := range codes {
+		if c != 0 {
+			m[c] = window.Key(k)
+			m[c.Nav()] = window.Key(k)
+		}
+	}
+	m[keys.KeyKPSeparator] = window.KeyKPDecimal
+	return m
+}()
+
+// Key returns the key event e for keys.Encode. text is what it has typed: the
+// Text of the TextEvent that follows a press, or "" if none does. That is not
+// known until the next event has come. A press with Ctrl or Alt that is a
+// shortcut need not wait for it.
 //
 // A key of the keypad that navigates now (see window.KeyEvent.NavKey) is that
-// navigation key, KeyKPHome for the 7 and KeyKPBegin for the 5: see Nav. On
-// macOS Option chooses characters, so with the press of a key that types it is
+// navigation key, KeyKPHome for the 7 and KeyKPBegin for the 5: see Nav. If
+// text came it types after all. The decimal key is KeyKPSeparator if it types a
+// comma.
+//
+// Without Num Lock a key of the keypad that types, as all do on a Mac, is not
+// for the application keypad: leave keys.Modes.AppKeypad out for it.
+//
+// On macOS Option chooses characters, so with the press of a key that types it is
 // among the modifiers used up, unless e.Layout says that it made no difference.
 // That is so while the window has Option act as Alt
 // (window.Window.SetOptionAsAlt).
-func Key(e window.KeyEvent) keys.Key {
+func Key(e window.KeyEvent, text string) keys.Key {
+	k := navigating(e, text)
+	k.Text = text
+	if k.Code == keys.KeyKPDecimal && text == "," {
+		k.Code = keys.KeyKPSeparator
+	}
+	return k
+}
+
+func navigating(e window.KeyEvent, text string) keys.Key {
+	if text != "" {
+		return key(e)
+	}
 	probe := e
 	if e.Key == window.KeyKP5 { // NavKey has none for it
 		probe.Key = window.KeyKP4

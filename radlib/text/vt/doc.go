@@ -64,6 +64,43 @@
 // 130,000 short ones. Those that no cell refers to are reclaimed, and if
 // that does not make room, new text is shown at the normal size.
 //
+// # Differences from xterm and kitty
+//
+// What the public test suites esctest and vttest (for xterm) and kitty's own
+// tests show to be different. internal/vtsuite runs them, and its testdata
+// names each test.
+//
+// Not supported:
+//
+//	CSI ... $ r t v x z {       rectangles: DECCARA, DECRARA, DECCRA, DECFRA, DECERA, DECSERA
+//	CSI ? 3 h, CSI ... $ |      132 columns: DECCOLM (modes 40 and 95 too), DECSCPP
+//	CSI ? 45 h, CSI ? 41 h      reverse wraparound, the more fix
+//	CSI ? 2 l, ESC Z            VT52 mode, DECID
+//	CSI ... " p                 operating levels (DECSCL); ESC SP G and 8-bit controls
+//	ESC # 3 to ESC # 6          lines of double width and height
+//	ESC ( ) * + and a letter    character sets but ASCII (B) and line drawing (0)
+//	ESC V, ESC W                guarded areas (SPA, EPA); DECSCA is supported
+//	OSC 5, 105, 4 from 256 on   special colours; also colours given as CIE or TekHVC
+//	DCS $ q                     DECRQSS for DECSACE, DECSASD, DECSSDT, DECSLPP, DECSNLS
+//	CSI ? 53 n, 62, 63, 75, 85  reports of a locator, macros, checksums, sessions
+//	CSI n + T                   scrolling back rows from the history (kitty)
+//	CSI > ... SP q              more than one cursor (kitty)
+//	CSI ? 2033 h                reports whether the window can be seen (kitty)
+//	APC G ... P= Q= H= V=       images placed relative to others (kitty)
+//
+// On purpose:
+//
+//	CSI ... t, CSI 20 t, 21 t   programs neither move the window nor read its title
+//	CSI ... * y, CSI ... # |    nor what others have written (DECRQCRA, XTREPORTSGR)
+//	CSI c, CSI > c              DA1 and DA2 say VT220, with what a Screen has
+//	CSI n b                     REP repeats the last character also after a control
+//	OSC 4;n;rgbi:...            is taken as it is, without X11's gamma
+//	F3 with Shift, Alt, Ctrl    CSI 1;n R as in xterm; kitty sends CSI 13;n ~
+//	a full row                  CUB, BS and IND after it work as in xterm, not as in kitty
+//	letters and their accents   are composed (NFC); a cell keeps 16 combining characters
+//	U+00AD, U+200B              a soft hyphen takes a cell, a zero width space is dropped
+//	images with a number (I=)   get ids from 2147483649 on
+//
 // # Security
 //
 // Everything Write receives is untrusted: a program on another machine

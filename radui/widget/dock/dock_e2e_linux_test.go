@@ -4,7 +4,6 @@ package dock
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 
@@ -21,8 +20,8 @@ import (
 //
 //	RADUI_E2E=1 xvfb-run go test -run X11 ./widget/dock
 func TestX11DockLinkedE2E(t *testing.T) {
-	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
-		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
+	if why := x11.SkipE2E(); why != "" {
+		t.Skip(why)
 	}
 	ctl, err := x11.Dial()
 	if err != nil {
@@ -219,8 +218,8 @@ func TestX11DockLinkedE2E(t *testing.T) {
 // OnClose calls App.Quit: every panel stays in the dock it was in, for the
 // layouts the app saves.
 func TestX11DockLinkedQuitE2E(t *testing.T) {
-	if os.Getenv("RADUI_E2E") == "" || os.Getenv("DISPLAY") == "" {
-		t.Skip("set RADUI_E2E=1 and DISPLAY to an Xvfb server")
+	if why := x11.SkipE2E(); why != "" {
+		t.Skip(why)
 	}
 	// A connection of the test's own: an Xvfb whose last client left resets,
 	// and refuses new ones for a moment.

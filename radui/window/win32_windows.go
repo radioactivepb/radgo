@@ -847,8 +847,13 @@ func (ww *winWindow) paint(dc win32.HDC) {
 	if !ww.drawn && ww.fx.translucent {
 		// Windows starts a window's picture white; a translucent one is
 		// to show what is behind until its first frame (#507).
-		if rc, err := win32.GetClientRect(ww.hwnd); err == nil {
-			fillRects(dc, [][4]int{{0, 0, int(rc.Width()), int(rc.Height())}}, seeThrough)
+		// Not while the card's driver hangs, as for every draw here:
+		// GDI would wait for it.
+		r, ok := ww.gpu.r.(render.WindowsWindow)
+		if ww.free() && !(ok && r.Late()) {
+			if rc, err := win32.GetClientRect(ww.hwnd); err == nil {
+				fillRects(dc, [][4]int{{0, 0, int(rc.Width()), int(rc.Height())}}, seeThrough)
+			}
 		}
 		return
 	}

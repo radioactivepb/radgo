@@ -84,7 +84,7 @@ func TestHoldersUnreadable(t *testing.T) {
 	}
 	// Run by this test, nobody has no other processes, so all are read.
 	// A desktop user may well have some that cannot be.
-	if os.Getenv(holdUnprivEnv) != "" && !complete {
+	if os.Getenv(holdUnprivEnv) != "" && !complete && !holdOthers(t, plain) {
 		t.Error("incomplete with every process readable")
 	}
 	hidden := holdStart(t, dir, nil, "nodump")
@@ -167,4 +167,20 @@ func TestHoldersMapsLine(t *testing.T) {
 			t.Errorf("parseMapsLine(%q) = %d, %q, %v", c.line, ino, path, ok)
 		}
 	}
+}
+
+// holdOthers reports whether the caller has processes besides this one and
+// the helper, any of which may be one that cannot be read.
+func holdOthers(t *testing.T, helper int) bool {
+	list, err := List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	me, err := Find(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.ContainsFunc(list, func(p Process) bool {
+		return p.User == me.User && p.PID != me.PID && p.PID != helper
+	})
 }

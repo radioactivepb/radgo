@@ -77,7 +77,7 @@ func findHolders(ctx context.Context, dir string) ([]Holder, bool, error) {
 // reports whether all of it could be read. A process that ended meanwhile
 // holds nothing and counts as read.
 func readHeld(base string, set *pathSet) bool {
-	if ended(base) {
+	if threadEnded(base) {
 		// The main thread has ended (a zombie); other threads may still
 		// run, and their files are then found under task/ only.
 		if base = liveThread(base); base == "" {
@@ -122,8 +122,8 @@ func readHeld(base string, set *pathSet) bool {
 	return !failed || !hasMemory(base)
 }
 
-// ended reports whether the process or thread at base is a zombie.
-func ended(base string) bool {
+// threadEnded reports whether the process or thread at base is a zombie.
+func threadEnded(base string) bool {
 	b, err := readCapped(base+"/stat", 4096)
 	if err != nil {
 		return false

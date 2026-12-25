@@ -24,7 +24,7 @@ func run(ctx context.Context, opt *Options, j job) (*Setup, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	p, err := portal.OpenContext(ctx)
+	p, err := portal.Open(ctx)
 	if err != nil {
 		return nil, portalErr(ctx, err)
 	}

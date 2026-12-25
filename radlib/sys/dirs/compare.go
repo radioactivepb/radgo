@@ -13,27 +13,25 @@ import (
 	"unicode/utf8"
 )
 
-// Relation says how two paths lie to each other; see Compare.
-//
-// Experimental: another value than Apart may become the zero value, which
-// Compare also returns with an error.
+// Relation says how two paths lie to each other; see Compare. The zero
+// value is Unknown.
 type Relation int
 
 // The relations Compare reports. They read as "a is Same as, Inside or
 // Holds b".
-//
-// Experimental: another value than Apart may become the zero value, which
-// Compare also returns with an error.
 const (
-	Apart  Relation = iota // neither is the other or inside it
-	Same                   // both name one file or folder
-	Inside                 // a lies inside the folder b
-	Holds                  // the folder a has b inside it
+	Unknown Relation = iota // not told: Compare returns it with an error
+	Apart                   // neither is the other or inside it
+	Same                    // both name one file or folder
+	Inside                  // a lies inside the folder b
+	Holds                   // the folder a has b inside it
 )
 
-// String returns "apart", "same", "inside" or "holds".
+// String returns "unknown", "apart", "same", "inside" or "holds".
 func (r Relation) String() string {
 	switch r {
+	case Unknown:
+		return "unknown"
 	case Apart:
 		return "apart"
 	case Same:
@@ -70,18 +68,16 @@ func (r Relation) String() string {
 //
 // The answer is about the disk as it is now. An error means it could not
 // be told: a path is empty, runs through a file or a loop of links, or
-// may not be looked at.
-//
-// Experimental: another value than Apart may become the zero value, which
-// Compare also returns with an error.
+// may not be looked at. The Relation is then Unknown, not Apart: a
+// caller that must keep two folders apart asks for r == Apart.
 func Compare(a, b string) (Relation, error) {
 	x, err := resolve(a)
 	if err != nil {
-		return Apart, fmt.Errorf("dirs: compare %q: %w", a, err)
+		return Unknown, fmt.Errorf("dirs: compare %q: %w", a, err)
 	}
 	y, err := resolve(b)
 	if err != nil {
-		return Apart, fmt.Errorf("dirs: compare %q: %w", b, err)
+		return Unknown, fmt.Errorf("dirs: compare %q: %w", b, err)
 	}
 	xe, ye := x.end(), y.end()
 	switch {

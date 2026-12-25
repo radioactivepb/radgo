@@ -194,7 +194,7 @@
 // real prompt, and in 0.4 answered No to it, which was reported as
 // canceled. On KDE Plasma 6.8 (polkit 127) the real prompt was tried with
 // 0.5: with the right password the helper ran as root, and Cancel arrived
-// as ErrDenied, not ErrCanceled, because KDE's agent does not tell polkit
+// as ErrDenied, not ErrCancelled, because KDE's agent does not tell polkit
 // that the user canceled. Wrong passwords, a session without a polkit
 // agent and GNOME's prompt have not been tried.
 package elevate

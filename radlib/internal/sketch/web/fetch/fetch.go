@@ -10,10 +10,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/internal/sketch/web/origin"
 	"git.radon.win/radon/radgo/radlib/net/cookiejar"
 	"git.radon.win/radon/radgo/radlib/net/httpcache"
 	"git.radon.win/radon/radgo/radlib/net/url"
-	"git.radon.win/radon/radgo/radlib/web/origin"
 )
 
 // Mode is the request mode: how a cross-origin request is treated.

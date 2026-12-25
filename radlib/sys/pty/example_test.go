@@ -20,7 +20,7 @@ func Example() {
 	}
 	defer ptm.Close()
 	// When the window changes size:
-	pty.SetSize(ptm, pty.Winsize{Col: 100, Row: 30})
-	io.Copy(os.Stdout, ptm) // ends with an error (EIO on Linux, none on Windows) when the program is done; treat EIO as EOF
+	ptm.SetSize(pty.Winsize{Col: 100, Row: 30})
+	io.Copy(os.Stdout, ptm) // until the program is done
 	c.Wait()
 }

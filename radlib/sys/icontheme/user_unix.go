@@ -15,7 +15,7 @@ import (
 // ctx bounds the portal calls. On Windows and macOS it returns "hicolor".
 func UserTheme(ctx context.Context) string {
 	var setting func(ns, key string) (any, error)
-	if p, err := portal.OpenContext(ctx); err == nil {
+	if p, err := portal.Open(ctx); err == nil {
 		defer p.Close()
 		setting = func(ns, key string) (any, error) { return p.Setting(ctx, ns, key) }
 	}

@@ -1345,6 +1345,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (s \*Slider) SetValue(v float64)](<#Slider.SetValue>)
   - [func (s \*Slider) Value() float64](<#Slider.Value>)
 - [type Snippet](<#Snippet>)
+- [type SnippetRange](<#SnippetRange>)
 - [type SnippetStop](<#SnippetStop>)
 - [type Spacer](<#Spacer>)
   - [func NewSpacer() \*Spacer](<#NewSpacer>)
@@ -6487,8 +6488,6 @@ func (c *CodeEditor) EndSnippet()
 
 EndSnippet leaves snippet mode, as Escape does; the text and the selection stay.
 
-Experimental: see Snippet.
-
 <a name="CodeEditor.Event"></a>
 ### func (\*CodeEditor) Event
 
@@ -6673,8 +6672,6 @@ In snippet mode the stops are boxed, and inlay hints inside the snippet are not 
 Inside snippet mode, a snippet with two or more stops starts the mode afresh with its own stops; one with fewer, put inside the current stop, is plain text there and the mode goes on.
 
 start and end are clamped to the text and moved back to character boundaries. A read\-only editor does nothing. OnChange is called. Call it from the UI goroutine; s is not retained.
-
-Experimental: see Snippet.
 
 <a name="CodeEditor.InsertText"></a>
 ### func (\*CodeEditor) InsertText
@@ -7141,8 +7138,6 @@ func (c *CodeEditor) SnippetActive() bool
 ```
 
 SnippetActive reports whether the editor is in snippet mode (see InsertSnippet).
-
-Experimental: see Snippet.
 
 <a name="CodeEditor.Styler"></a>
 ### func (\*CodeEditor) Styler
@@ -7905,8 +7900,6 @@ type CompletionItem struct {
     // Snippet, if set, is inserted in place of Text and Label, with its
     // tab stops, as InsertSnippet does: a language server's snippet,
     // parsed.
-    //
-    // Experimental: see Snippet.
     Snippet *Snippet
     // Filter, if set, is matched against the typed word in place of
     // Label.
@@ -19186,8 +19179,6 @@ Value returns the value.
 
 Snippet is text with places for the user to fill in, the tab stops, as a language server's completions can be. The editor takes it parsed: it reads no snippet syntax. See CodeEditor.InsertSnippet.
 
-Experimental: new in 0.6. SnippetStop.Ranges may become a slice of structs before snippets are declared stable.
-
 ```go
 type Snippet struct {
     // Text is the text to insert, placeholders and all. Its line breaks
@@ -19200,23 +19191,33 @@ type Snippet struct {
 }
 ```
 
+<a name="SnippetRange"></a>
+## type SnippetRange
+
+SnippetRange is the bytes [Start, End) of a Snippet's Text.
+
+```go
+type SnippetRange struct {
+    Start int // the offset of the first byte
+    End   int // the offset after the last byte
+}
+```
+
 <a name="SnippetStop"></a>
 ## type SnippetStop
 
 SnippetStop is one tab stop of a Snippet.
 
-Experimental: see Snippet.
-
 ```go
 type SnippetStop struct {
-    // Ranges are byte ranges [start, end) of Snippet.Text; an empty one
+    // Ranges are the places of the stop in Snippet.Text; an empty one
     // is a bare caret position. More than one means mirrors: the first
     // is selected, and what is typed in it shows in the others too. They
     // should hold the same text. A range may lie inside another stop's
     // range (a nested placeholder). A range outside Text, one that ends
     // before it starts and one that overlaps an earlier one in any other
     // way than nesting in another stop's are ignored.
-    Ranges [][2]int
+    Ranges []SnippetRange
     // Choices, if set, are offered in the completion list when the stop
     // is reached; the one chosen replaces the stop's text. The last stop
     // offers none: the mode has ended there.

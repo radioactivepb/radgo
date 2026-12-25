@@ -3,8 +3,8 @@ package origin_test
 import (
 	"fmt"
 
+	"git.radon.win/radon/radgo/radlib/internal/sketch/web/origin"
 	"git.radon.win/radon/radgo/radlib/net/url"
-	"git.radon.win/radon/radgo/radlib/web/origin"
 )
 
 func ExampleResolver_FromURL() {

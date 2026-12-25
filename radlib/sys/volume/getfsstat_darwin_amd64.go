@@ -11,7 +11,7 @@ import (
 )
 
 var getfsstatSym = sync.OnceValues(func() (uintptr, error) {
-	return ffi.Library(ffi.RTLD_DEFAULT).Sym("getfsstat$INODE64")
+	return ffi.RTLD_DEFAULT.Sym("getfsstat$INODE64")
 })
 
 // getfsstat calls getfsstat(2) with MNT_NOWAIT. On amd64 the plain

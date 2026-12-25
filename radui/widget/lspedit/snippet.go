@@ -34,9 +34,9 @@ var maxSnippetTime = 200 * time.Millisecond
 func widgetSnippet(s lsp.Snippet) *widget.Snippet {
 	out := &widget.Snippet{Text: s.Text, Stops: make([]widget.SnippetStop, len(s.Stops))}
 	for i, t := range s.Stops {
-		st := widget.SnippetStop{Choices: t.Choices, Ranges: make([][2]int, len(t.Ranges))}
+		st := widget.SnippetStop{Choices: t.Choices, Ranges: make([]widget.SnippetRange, len(t.Ranges))}
 		for k, r := range t.Ranges {
-			st.Ranges[k] = [2]int{r.Start, r.End}
+			st.Ranges[k] = widget.SnippetRange{Start: r.Start, End: r.End}
 		}
 		out.Stops[i] = st
 	}

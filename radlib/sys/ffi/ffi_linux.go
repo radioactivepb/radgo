@@ -53,10 +53,7 @@ const (
 	RTLD_GLOBAL = 0x100
 )
 
-// RTLD_DEFAULT searches the global scope in Sym.
-//
-// Experimental: on macOS it is a uintptr and here a Library; the two
-// will be made one. Library(RTLD_DEFAULT) works with both.
+// RTLD_DEFAULT is a pseudo-handle: its Sym searches the global scope.
 const RTLD_DEFAULT = Library(0)
 
 // Ptr adds a pointer argument. What p points to is moved to the heap, so

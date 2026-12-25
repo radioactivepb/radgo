@@ -16,16 +16,15 @@ func ExampleLine_Text() {
 	// Output: R1 10k
 }
 
-// Pick an engine: the builtin one when it has a model, else the system
-// one.
+// Read a scan with the engine built into Windows.
 func Example() {
-	var eng ocr.Engine
-	if b, err := ocr.NewBuiltin(nil); err == nil {
-		eng = b
-	} else if w, err := ocr.NewWindows(nil); err == nil {
-		eng = w
-	} else if errors.Is(err, ocr.ErrUnsupported) {
+	eng, err := ocr.NewWindows(nil)
+	if errors.Is(err, ocr.ErrUnsupported) {
 		fmt.Println("no OCR engine here")
+		return
+	}
+	if err != nil {
+		fmt.Println(err)
 		return
 	}
 	img := image.NewGray(image.Rect(0, 0, 640, 480)) // your scan

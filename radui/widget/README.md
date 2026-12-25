@@ -82,7 +82,7 @@ TextField, SpinBox and Dropdown check their own values: set Validate (on the tex
 
 ### Drag and drop
 
-List, Table, Tree and GridView drag their selected rows or tiles (OnDragStart) and take drops (OnDragOver and OnDrop, with a DropAt: onto an item, such as a folder or a playlist, or into the gap between two), and a TabBar takes drops onto its tabs. A Drag carries the items as Go values between the widgets of the app, with a drag image that follows the pointer; it moves unless the copy key (Control, Option on macOS) is held. Lists and grids scroll while a drag hovers near their edges, and a closed Tree node or a TabBar tab opens when a drag rests on it. When the pointer leaves the window the drag goes to the desktop with Drag.Files (text/uri\-list) and Drag.Text, so files can be dragged out to a file manager; files dropped from other apps arrive as a Drag with no Source. Root.BeginDrag and DragTarget let widgets of your own take part. TextField and TextArea take a drag's Text or Files, from this app or another, through DropTarget, the lower\-level interface. This is new in 0.3 and Experimental: tested offscreen, not yet on a desktop.
+List, Table, Tree and GridView drag their selected rows or tiles (OnDragStart) and take drops (OnDragOver and OnDrop, with a DropAt: onto an item, such as a folder or a playlist, or into the gap between two), and a TabBar takes drops onto its tabs. A Drag carries the items as Go values between the widgets of the app, with a drag image that follows the pointer; it moves unless the copy key (Control, Option on macOS) is held. Lists and grids scroll while a drag hovers near their edges, and a closed Tree node or a TabBar tab opens when a drag rests on it. When the pointer leaves the window the drag goes to the desktop with Drag.Files (text/uri\-list) and Drag.Text, so files can be dragged out to a file manager; files dropped from other apps arrive as a Drag with no Source. Another program using this package is such an app: Items stay in their process, and a drag from it that carries nothing else is refused. Root.BeginDrag and DragTarget let widgets of your own take part. TextField and TextArea take a drag's Text or Files, from this app or another, through DropTarget, the lower\-level interface. This is new in 0.3 and Experimental: tested offscreen, not yet on a desktop.
 
 ### Zoom
 
@@ -7094,7 +7094,7 @@ func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem)
 
 ShowCompletions shows items, the completions at offset, in a list under the word being typed; none closes the list. OnComplete calls it with what it returns; a language\-server client whose OnComplete returns nil calls it when the server answers, on the UI goroutine (Root.Post), with the offset OnComplete was given. The editor moves that offset and the item ranges through the edits made since the last ask. A client drops answers to earlier asks, and calls Complete again to replace a list the server marked incomplete.
 
-The list is dropped, and one showing is kept, when it no longer fits the text: the caret has gone before offset or off its line, or what was typed since is not a word. As more of the word is typed the list narrows to the items that fuzzily match it, best first, and it closes when none match, when the caret leaves the word or when the editor loses the keyboard. Up, Down, Page Up and Page Down choose an item; Enter, Tab or a click inserts it; Escape closes the list. While a snippet's stops are being filled in, Tab goes to the next stop instead of taking from a list that opened by itself; after Ctrl\+Space, or once the arrows have moved the highlight, Tab takes the item. Items past the 5000th are dropped.
+The list is dropped, and one showing is kept, when it no longer fits the text: the caret has gone before offset or off its line, what was typed since is not a word, or the caret is past text that the program has since inserted at it. As more of the word is typed the list narrows to the items that fuzzily match it, best first, and it closes when none match, when the caret leaves the word or when the editor loses the keyboard. It closes too when the program selects text or moves the caret out of the word (Select, SelectAll, GoToLine), or changes the word or other text that an item would replace (Replace, Undo, an edit on the Buffer and so on); edits elsewhere leave it open. Once any of that has happened no item is inserted: the key that would have taken one goes to the editor. Up, Down, Page Up and Page Down choose an item; Enter, Tab or a click inserts it; Escape closes the list. While a snippet's stops are being filled in, Tab goes to the next stop instead of taking from a list that opened by itself; after Ctrl\+Space, or once the arrows have moved the highlight, Tab takes the item. Items past the 5000th are dropped.
 
 <details><summary>Example</summary>
 <p>
@@ -9404,7 +9404,7 @@ Drag is a drag and drop of items between widgets: rows of a List, Table or Tree,
 
 A drop moves the items unless the user holds the copy key (Control; Option on macOS), as file managers do; a target may choose otherwise (DragTarget.DragOver).
 
-A drag that comes from another application is a Drag too, with no Source and no Items: Mimes says what it offers, and at the drop Files, Text and Data hold what was dropped.
+A drag that comes from another application is a Drag too, with no Source and no Items, also when that application uses this package: Mimes says what it offers, and at the drop Files, Text and Data hold what was dropped.
 
 ```go
 type Drag struct {
@@ -9545,7 +9545,7 @@ Experimental: new in 0.3.
 func (d *Drag) Mimes() []string
 ```
 
-Mimes returns the MIME types a drag from another application offers; nil for a drag from this process.
+Mimes returns the MIME types a drag from another application offers, without those private to this package's drags; nil for a drag from this process.
 
 <a name="DragTarget"></a>
 ## type DragTarget

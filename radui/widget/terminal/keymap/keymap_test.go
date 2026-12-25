@@ -73,6 +73,11 @@ func TestKeyLayout(t *testing.T) {
 	if k := Key(e); k.Used != (keys.Mods{Alt: runtime.GOOS == "darwin"}) {
 		t.Errorf("Alt used up: %v", k.Used.Alt)
 	}
+	// An Option that is Alt (window.Window.SetOptionAsAlt) is not used up.
+	alt := window.KeyEvent{Key: window.KeyE, Pressed: true, Mods: window.ModAlt, Layout: window.KeyLayout{Position: window.KeyE, Plain: 'e', Shifted: 'E', Typed: 'e'}}
+	if k := Key(alt); k.Used != (keys.Mods{}) {
+		t.Errorf("Option as Alt: used up %+v", k.Used)
+	}
 	e.Pressed = false
 	if k := Key(e); k != (keys.Key{Code: keys.KeyLeft, Mods: keys.Mods{Alt: true}, Event: keys.Release}) {
 		t.Errorf("a release: %+v", k)

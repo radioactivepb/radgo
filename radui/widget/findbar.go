@@ -120,6 +120,7 @@ type FindBar struct {
 	back     Widget // had the keyboard when the bar opened
 	unwatch  func()
 	pending  func() // cancels a scheduled refresh
+	pendOn   *Root  // whose timer it is
 	total    int    // matches counted, up to FindCountLimit
 	current  int    // 1-based index of the selected match, 0 for none
 	overflow bool   // more than FindCountLimit
@@ -566,13 +567,11 @@ func (f *FindBar) queryChanged() {
 
 // schedule refreshes the count and highlights a moment after an edit.
 func (f *FindBar) schedule() {
-	if f.pending != nil || !f.opened {
-		return
-	}
 	r := f.Root()
-	if r == nil {
-		return
+	if r == nil || !f.opened || f.pending != nil && f.pendOn == r {
+		return // a refresh on a window since closed never runs
 	}
+	f.pendOn = r
 	f.pending = r.After(findRefreshDelay, func() {
 		f.pending = nil
 		if f.opened {

@@ -316,8 +316,11 @@ func (f *TextField) SetPreedit(s string, cursor int) {
 func (f *TextField) editState() editState { return f.ed.state() }
 
 // CaretRect returns the caret in window coordinates, for placing an IME
-// candidate window.
+// candidate window. It is empty while the field is not in a Root.
 func (f *TextField) CaretRect() gfx.Rect {
+	if f.Theme() == nil {
+		return gfx.Rect{}
+	}
 	r := f.ed.caretRect()
 	w := f.WindowRect()
 	x, y := f.textOrigin()
@@ -766,7 +769,10 @@ type TextArea struct {
 
 	noWrap  bool
 	lastSel [2]int
-	bound   bindSlot[string] // BindText
+	// revealDue is a scroll to the caret asked for before there was a
+	// layout to do it in.
+	revealDue bool
+	bound     bindSlot[string] // BindText
 	// growText and growW are the displayed text and wrap width the
 	// last Measure sized a growing area (MaxLines) for, growN the lines
 	// it gave; sync asks for a new layout when either differs and the
@@ -1013,8 +1019,12 @@ func (a *TextArea) SetPreedit(s string, cursor int) {
 
 func (a *TextArea) editState() editState { return a.ed.state() }
 
-// CaretRect returns the caret in window coordinates.
+// CaretRect returns the caret in window coordinates. It is empty while
+// the area is not in a Root.
 func (a *TextArea) CaretRect() gfx.Rect {
+	if a.Theme() == nil {
+		return gfx.Rect{}
+	}
 	r := a.ed.caretRect()
 	w := a.WindowRect()
 	x, y := a.textOrigin()
@@ -1031,6 +1041,7 @@ func (a *TextArea) Offset() gfx.Point { return a.s.off }
 // (clamped to the text and rounded to the nearest device pixel).
 func (a *TextArea) ScrollTo(p gfx.Point) {
 	a.sync(false)
+	a.revealDue = false // the later scroll wins
 	a.s.target = p
 	a.s.setOffset(p)
 }
@@ -1144,8 +1155,10 @@ func (a *TextArea) textOrigin() (float64, float64) {
 // and, if reveal is set, scrolls the caret into view.
 func (a *TextArea) sync(reveal bool) {
 	if a.Theme() == nil || a.rect.Empty() {
+		a.revealDue = a.revealDue || reveal // at the first layout
 		return
 	}
+	reveal, a.revealDue = reveal || a.revealDue, false
 	if a.growing() && (a.ed.displayText() != a.growText || a.textWidth() != a.growW) &&
 		a.growLines(a.textWidth()) != a.growN {
 		a.Relayout() // the text needs another height: measure again

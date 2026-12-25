@@ -8,6 +8,7 @@ import (
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/internal/treehook"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -89,6 +90,7 @@ type Dock struct {
 
 	tree   widget.Widget        // the built widgets of m.root
 	groups map[*node]*groupView // the groups as built
+	was    map[*node]*groupView // those of the last build, for build
 	splits map[*node]*splitView
 	ind    *indicator
 	focus  int // the group F6 moved to last
@@ -119,6 +121,7 @@ type Dock struct {
 	lastWin     map[string]widget.SavedWindow // a panel's last own floating window
 	lastInside  map[string]FloatRect          // and its place inside the window
 	seenFocus   widget.Widget                 // the focus watchFocus saw last
+	parked      []widget.Widget               // the contents park holds
 	home        *widget.Root                  // the Root the Dock joined last
 
 	// Linked docks (linked.go). own are the panels New, AddPanel and
@@ -181,6 +184,7 @@ func New(panels []*Panel, def Layout, opt *Options) *Dock {
 	d.m.set(&def, d.lim)
 	d.m.def = &d.def
 	d.ind = &indicator{}
+	treehook.OnPark(d, d.park)
 	if d.link != nil {
 		d.claim(panels)
 	}
@@ -552,7 +556,7 @@ func (d *Dock) restoreFocus(k keptFocus) {
 		}
 	}
 	if k.focus.WidgetBase().Root() == r {
-		r.SetFocus(k.focus)
+		treehook.Focus(r, k.focus) // a view the user scrolled stays put
 		return
 	}
 	if k.contentOf != "" && d.focusStripTab(r, k.contentOf) {
@@ -579,7 +583,8 @@ func (d *Dock) restoreFocus(k keptFocus) {
 }
 
 // rebuild makes the widgets for the model's trees again: Panes for the
-// splits, a groupView for each group, and the center.
+// splits, a groupView for each group, and the center. What did not move
+// in the model does not leave the widget tree (unmoved).
 func (d *Dock) rebuild() { d.rebuildTree(false) }
 
 // rebuildTree is rebuild; away also puts the flyout away.
@@ -599,13 +604,50 @@ func (d *Dock) rebuildTree(away bool) {
 	if f := d.fly; f != nil && (away || !d.m.hidden(f.id) || d.m.group(f.id).edge != f.side) {
 		d.dropFlyout() // put away, pinned, closed or on another strip
 	}
-	d.groups = map[*node]*groupView{}
-	d.splits = map[*node]*splitView{}
-	d.tree = d.build(d.m.root)
-	d.buildStrips()
-	d.setChildren()
-	d.Relayout()
-	d.syncFloats()
+	ws, was := d.unmoved()
+	old := d.groups
+	treehook.Move(ws, func() {
+		d.groups = map[*node]*groupView{}
+		d.splits = map[*node]*splitView{}
+		d.was = was
+		d.tree = d.build(d.m.root)
+		d.buildStrips()
+		d.setChildren()
+		d.Relayout()
+		d.syncFloats()
+	})
+	d.was = nil
+	for n, g := range old {
+		if d.groups[n] != g {
+			g.SetChildren() // its content is no longer its child
+		}
+	}
+	d.park()
+}
+
+// unmoved returns the widgets a rebuild can move without disturbing
+// them: the group views whose tabs are as they were, the contents shown
+// in a group that shows them still, and the center. It returns the group
+// views too, by group.
+func (d *Dock) unmoved() (ws []any, was map[*node]*groupView) {
+	was = map[*node]*groupView{}
+	for n, g := range d.groups {
+		if g.Root() != d.rootOf(n) {
+			continue // it moved to another window
+		}
+		if p := d.panels[g.shown]; p != nil && g.body != nil && p.Content == g.body &&
+			n.sel == g.shown && d.m.group(g.shown) == n && !n.hid(g.shown) {
+			ws = append(ws, g.body)
+		}
+		if ids := n.pinned(); slices.Equal(ids, g.ids) && len(ids) > 0 && d.m.group(ids[0]) == n {
+			was[n] = g
+			ws = append(ws, g)
+		}
+	}
+	if c := d.placeholder(); c != nil && c.WidgetBase().Root() != nil {
+		ws = append(ws, c)
+	}
+	return ws, was
 }
 
 // setChildren puts the docked tree in the Dock, above it the floating
@@ -677,7 +719,12 @@ func (d *Dock) build(n *node) widget.Widget {
 		if len(n.pinned()) == 0 {
 			return nil
 		}
-		g := newGroupView(d, n)
+		g := d.was[n]
+		if g != nil {
+			g.update()
+		} else {
+			g = newGroupView(d, n)
+		}
 		d.groups[n] = g
 		return g
 	}
@@ -714,6 +761,17 @@ func (d *Dock) build(n *node) widget.Widget {
 	sp.p.OnChange = d.changed
 	d.splits[n] = sp
 	return sp.p
+}
+
+// rootOf is the Root of the window that shows group n: a floating
+// window's, else the Dock's.
+func (d *Dock) rootOf(n *node) *widget.Root {
+	if f := d.m.floatOf(n); f != nil {
+		if fv := d.floats[f]; fv != nil && fv.frame == nil {
+			return fv.root
+		}
+	}
+	return d.Root()
 }
 
 // Measure takes the room it is given (widget.Widget).

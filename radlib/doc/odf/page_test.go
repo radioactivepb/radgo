@@ -137,3 +137,37 @@ func TestSectionPageEditedAfterReadText(t *testing.T) {
 		t.Errorf("page %+v", p)
 	}
 }
+
+// TestReadTextKeepsZeroPage: margins and distances an ODT file gives as
+// 0, or that differ from side to side, survive ODT to DOCX, with headers
+// and without.
+func TestReadTextKeepsZeroPage(t *testing.T) {
+	head := []docx.Block{docx.Para(docx.Text("head"))}
+	for _, pgMar := range []string{
+		`w:top="0" w:right="0" w:bottom="0" w:left="0"`,
+		`w:top="720" w:right="0" w:bottom="0" w:left="0"`,
+		`w:top="720" w:right="360" w:bottom="1080" w:left="1440"`,
+	} {
+		for _, header := range []bool{false, true} {
+			d := &docx.Document{Section: &docx.Section{}}
+			if header {
+				d.Section.Header.Default = head
+			}
+			d.Add(docx.Para(docx.Text("body")))
+			dist := `w:header="0" w:footer="0" w:gutter="0"`
+			back := readODT(t, writeODT(t, wordPage(t, d, pgMar+" "+dist)))
+			var out bytes.Buffer
+			if err := back.Write(&out); err != nil {
+				t.Fatal(err)
+			}
+			doc := zipPart(t, out.Bytes(), "word/document.xml")
+			// Without a header, ODF has no header distance to keep.
+			if !strings.Contains(doc, pgMar) {
+				t.Errorf("%s, header %v: %s", pgMar, header, regexp.MustCompile(`<w:pgMar [^>]*/>`).FindString(doc))
+			}
+			if header && !strings.Contains(doc, `w:header="0"`) {
+				t.Errorf("%s: header distance %s", pgMar, regexp.MustCompile(`<w:pgMar [^>]*/>`).FindString(doc))
+			}
+		}
+	}
+}

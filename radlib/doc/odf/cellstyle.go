@@ -149,7 +149,7 @@ func (s *CellStyle) properties() (string, error) {
 	}
 	if s.Font != "" {
 		name := s.Font
-		if strings.Contains(name, " ") {
+		if strings.ContainsAny(name, " ,") {
 			name = "'" + name + "'"
 		}
 		text.WriteString(` fo:font-family="` + esc(name) + `"`)

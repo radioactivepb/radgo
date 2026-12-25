@@ -382,7 +382,8 @@ type Document struct {
     // files. When writing, nil writes PageSize and Margins, with no headers
     // or footers; otherwise the page is Section's, except that a PageSize
     // or Margins which was set by hand, or changed since the document was
-    // read, wins.
+    // read, wins. So change the page in Section.Page, and in a new
+    // Document that takes over a Section leave PageSize and Margins zero.
     Section *Section
 
     // Comments are the reviewer comments by ID. Runs with CommentStart

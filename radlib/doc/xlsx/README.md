@@ -878,8 +878,10 @@ type Rule struct {
     // Operator compares for RuleCellIs. Other rule types may use it too.
     Operator Operator
     // Formulas are the rule's formulas, without "=", as Excel stores
-    // them: references are relative to the top-left cell of the first
-    // range.
+    // them: relative references are relative to the top-left cell of the
+    // first range. With several ranges, put first one that starts in the
+    // top row and leftmost column of them all: some programs
+    // (LibreOffice) take that corner whatever the order.
     Formulas []string
     // Style is the look applied when the rule holds (a differential
     // format): Bold, Italic, Underline, Strike, Color, Fill, Border and
@@ -1276,7 +1278,7 @@ AddThread adds a threaded comment to a cell. A cell has one thread or one commen
 func (s *SheetWriter) AddValidation(v Validation) error
 ```
 
-AddValidation adds a data validation to the sheet. It returns an error for one that is incomplete or that Excel would refuse, and for Type "", which Validations gives for a prompt without a limit.
+AddValidation adds a data validation to the sheet. It returns an error for one that is incomplete or has a value outside the documented limits, and for Type "", which Validations gives for a prompt without a limit.
 
 <a name="SheetWriter.AutoFilter"></a>
 ### func (\*SheetWriter) AutoFilter

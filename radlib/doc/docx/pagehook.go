@@ -12,6 +12,10 @@ func init() {
 		s := p.(*PageSetup)
 		return s.zeroMargins, s.zeroHeader, s.zeroFooter
 	}
+	pagehook.SetZeros = func(p any, margins, header, footer bool) {
+		s := p.(*PageSetup)
+		s.zeroMargins, s.zeroHeader, s.zeroFooter = margins, header, footer
+	}
 }
 
 // markRead records PageSize and Margins as a reader set them.

@@ -210,10 +210,14 @@ func TestSysproxyDconfProfileAndLocks(t *testing.T) {
 	if sysproxyStr(g.http) != "http://site-proxy:1" || sysproxyStr(g.https) != "http://user-secure:2" {
 		t.Errorf("locks: %s %s", sysproxyStr(g.http), sysproxyStr(g.https))
 	}
-	for _, h := range []string{"a.example", "w.a.example", "b.example", "w.b.example", "c.example", "w.c.example", "axb.example"} {
+	for _, h := range []string{"a.example", "w.a.example", "b.example", "w.b.example", "c.example", "w.c.example"} {
 		if p := g.proxy(sysproxyURL(t, "http://"+h+"/")); p != nil {
 			t.Errorf("%s proxied", h)
 		}
+	}
+	// "*" elsewhere than in front is no wildcard to GLib.
+	if g.proxy(sysproxyURL(t, "http://axb.example/")) == nil {
+		t.Error("axb.example bypassed")
 	}
 	// A changed user database is read again; a removed one is dropped.
 	gnomeWrite(t, filepath.Join(home, ".config/dconf/user"), gnomeGVDB(map[string][]byte{
@@ -581,5 +585,82 @@ func TestSysproxyGNOMEProxyIsACopy(t *testing.T) {
 	p.Host = "evil.example:1"
 	if g.proxy(u).Host != "proxy.example:3128" {
 		t.Errorf("cached proxy changed: %s", g.proxy(u).Redacted())
+	}
+}
+
+// The answers GLib 2.80's GNOME proxy resolver gave for each
+// ignore-hosts entry: the hosts it sent direct, and ones it did not.
+func TestSysproxyGNOMEIgnore(t *testing.T) {
+	for _, c := range []struct {
+		entry           string
+		direct, proxied []string
+	}{
+		{"example.com", []string{"http://example.com/", "http://sub.example.com/", "https://EXAMPLE.com:8080/"}, []string{"http://notexample.com/", "http://example.com./"}},
+		{".example.com", []string{"http://example.com/", "http://a.example.com/"}, []string{"http://notexample.com/"}},
+		{"*.EXAMPLE.com", []string{"http://example.com/", "http://a.example.com/"}, []string{"http://notexample.com/"}},
+		{"example.com.", nil, []string{"http://example.com/"}},
+		{" example.com ", nil, []string{"http://example.com/"}},
+		{"*", nil, []string{"http://a.test/"}},
+		{"<local>", nil, []string{"http://plainname/"}},
+		{"*example.com", nil, []string{"http://example.com/"}},
+		{"192.168.1.*", nil, []string{"http://192.168.1.5/"}},
+		{"http://example.com", nil, []string{"http://example.com/"}},
+		{"10.0.0.0/8", []string{"http://10.1.2.3/"}, []string{"http://11.1.2.3/", "http://[::ffff:10.1.2.3]/", "http://10.x.test/"}},
+		{"10.1.2.3/8", nil, []string{"http://10.1.2.3/"}},
+		{"2.3", []string{"http://2.3/", "http://10.1.2.3/"}, nil}, // names match addresses too
+		{"2001:0db8:0:0:0:0:0:1", []string{"http://[2001:db8::1]/", "http://[2001:DB8:0::1]/"}, []string{"http://[2001:db8::2]/"}},
+		{"2001:db8::/32", []string{"https://[2001:db8::1]/"}, []string{"http://[2001:db9::1]/"}},
+		{"[::2]", nil, []string{"http://[::2]/"}},
+		{"[2001:db8::1]:80", []string{"http://[2001:db8::1]:80/"}, []string{"http://[2001:db8::1]/"}},
+		{"10.1.2.3:8080", []string{"http://10.1.2.3:8080/"}, []string{"http://10.1.2.3/"}},
+		{"example.com:8080", []string{"http://example.com:8080/", "http://a.example.com:8080/"}, []string{"http://example.com/"}},
+		{".example.com:443", []string{"https://example.com:443/"}, []string{"https://example.com/"}},
+		{"example.com:", []string{"http://example.com/", "http://example.com:1/"}, nil},
+		{"example.com:abc", nil, []string{"http://example.com/"}},
+		{"xn--bcher-kva.test", []string{"http://bücher.test/", "http://xn--bcher-kva.test/"}, nil},
+		{"bücher.test", nil, []string{"http://bücher.test/"}},
+	} {
+		ig := parseGNOMEIgnore([]string{c.entry})
+		for _, u := range c.direct {
+			if !ig.match(sysproxyURL(t, u)) {
+				t.Errorf("%q: %s proxied", c.entry, u)
+			}
+		}
+		for _, u := range c.proxied {
+			if ig.match(sysproxyURL(t, u)) {
+				t.Errorf("%q: %s direct", c.entry, u)
+			}
+		}
+	}
+}
+
+// Which proxy serves which scheme, again as GLib answered.
+func TestSysproxyGNOMESchemes(t *testing.T) {
+	h, s, k := proxyURL("h:1", "http"), proxyURL("s:2", "http"), proxyURL("k:3", "socks5")
+	for _, c := range []struct {
+		name string
+		g    gnomeSettings
+		want map[string]string
+	}{
+		{"http", gnomeSettings{http: h}, map[string]string{"http": "http://h:1", "https": "http://h:1", "ws": "http://h:1", "wss": "http://h:1", "ftp": "http://h:1"}},
+		{"https", gnomeSettings{https: s}, map[string]string{"http": "direct", "https": "http://s:2", "wss": "direct"}},
+		{"all", gnomeSettings{http: h, https: s, socks: k}, map[string]string{"http": "http://h:1", "https": "http://s:2", "ws": "socks5://k:3", "wss": "socks5://k:3", "ftp": "socks5://k:3"}},
+		{"ftp proxy", gnomeSettings{http: h, socks: k, ftp: true}, map[string]string{"ftp": "direct", "http": "http://h:1"}},
+	} {
+		for scheme, want := range c.want {
+			if got := sysproxyStr(c.g.proxy(sysproxyURL(t, scheme+"://a.test/"))); got != want {
+				t.Errorf("%s: %s: %s, want %s", c.name, scheme, got, want)
+			}
+		}
+	}
+}
+
+// A port of 0 is no proxy, and a URL written into GNOME's host setting
+// comes back from the portal with two schemes, which names none either.
+func TestSysproxyUnusableProxy(t *testing.T) {
+	for _, s := range []string{"http://h:0", "h:0", "http://http://h.test/:5", "socks://socks://k.test:3"} {
+		if p := proxyURL(s, "http"); p != nil {
+			t.Errorf("proxyURL(%q) = %s", s, p)
+		}
 	}
 }

@@ -11,7 +11,7 @@ import (
 	"unicode"
 )
 
-// The reference data in testdata/fzf comes from fzf v0.65.0 through
+// The reference data in testdata/fzf comes from fzf v0.76.0 through
 // testdata/fzfgen (see the comment there for how to regenerate it).
 // Pairs where our folding differs from fzf's (the known differences in
 // DESIGN.md: wider diacritic folding, case folding of title-case and
@@ -124,7 +124,7 @@ func (d *fzfData) comparable(ci int, p *Pattern, cs, nm bool) (*text, bool) {
 	}
 	t := &text{}
 	var f folder
-	f.build(t, c, p.term.mode, p.sc, p.opt.MaxCandidateBytes)
+	f.build(t, c, p.groups[0][0].mode, p.sc, p.opt.MaxCandidateBytes)
 	if len(t.r) != t.srcRunes || string(t.r) != want {
 		return nil, false
 	}
@@ -148,21 +148,20 @@ func b2iBool(b bool) int {
 func (d *fzfData) patternComparable(p *Pattern, pi int) (cs, nm, ok bool) {
 	src := d.pats[pi]
 	cs, nm = d.modes[pi][0], d.modes[pi][1]
-	if p.empty || p.term.mode.ignoreCase == cs || p.term.mode.fold != nm {
+	if p.empty || p.groups[0][0].mode.ignoreCase == cs || p.groups[0][0].mode.fold != nm {
 		return cs, nm, false
 	}
 	want := []rune(src)
 	if !cs {
 		want = []rune(strings.ToLower(src))
 	}
-	return cs, nm, slices.Equal(p.term.runes, want)
+	return cs, nm, slices.Equal(p.groups[0][0].runes, want)
 }
 
 func TestConformanceTerms(t *testing.T) {
 	d := loadFzf(t)
 	compared, skipped := 0, 0
 	var s scratch
-	var kmp []int32
 	for si, sname := range []string{"default", "path", "history"} {
 		for pi, src := range d.pats {
 			p, err := Compile(src, &Options{Scheme: Scheme(si)})
@@ -174,6 +173,8 @@ func TestConformanceTerms(t *testing.T) {
 				skipped += len(d.corpus)
 				continue
 			}
+			m := p.NewMatcher()
+			runes := p.groups[0][0].runes
 			for ci := range d.corpus {
 				tx, ok := d.comparable(ci, p, cs, nm)
 				if !ok {
@@ -187,7 +188,7 @@ func TestConformanceTerms(t *testing.T) {
 				// v2 (fzf's start with positions comes from the
 				// backtrace; we compare score, end and positions).
 				var pos []int
-				r, ok := matchV2(tx, p.sc, p.term.runes, &s, &pos, true)
+				r, ok := matchV2(tx, p.sc, runes, &s, &pos, true)
 				w, wok := d.terms[key("v2")]
 				if ok != wok {
 					t.Errorf("%s v2 %q in %q: match %v, fzf %v", sname, src, d.corpus[ci], ok, wok)
@@ -195,19 +196,28 @@ func TestConformanceTerms(t *testing.T) {
 					t.Errorf("%s v2 %q in %q: score %d end %d pos %v, fzf %d %d %v", sname, src, d.corpus[ci], r.score, r.end, pos, w.score, w.end, w.pos)
 				}
 				pos = pos[:0]
-				r, ok = matchGreedy(tx, p.sc, p.term.runes, &pos, true)
+				r, ok = matchGreedy(tx, p.sc, runes, &pos, true)
 				w, wok = d.terms[key("v1")]
 				if ok != wok {
 					t.Errorf("%s v1 %q in %q: match %v, fzf %v", sname, src, d.corpus[ci], ok, wok)
 				} else if ok && (r.score != w.score || r.start != w.start || r.end != w.end || !slices.Equal(pos, w.pos)) {
 					t.Errorf("%s v1 %q in %q: %d [%d,%d) %v, fzf %d [%d,%d) %v", sname, src, d.corpus[ci], r.score, r.start, r.end, pos, w.score, w.start, w.end, w.pos)
 				}
-				r, ok = matchExact(tx, p.sc, p.term.runes, &kmp, nil, true)
-				w, wok = d.terms[key("exact")]
-				if ok != wok {
-					t.Errorf("%s exact %q in %q: match %v, fzf %v", sname, src, d.corpus[ci], ok, wok)
-				} else if ok && (r.score != w.score || r.start != w.start || r.end != w.end) {
-					t.Errorf("%s exact %q in %q: %d [%d,%d), fzf %d [%d,%d)", sname, src, d.corpus[ci], r.score, r.start, r.end, w.score, w.start, w.end)
+				for name, k := range map[string]termKind{"exact": termExact, "boundary": termBoundary,
+					"prefix": termPrefix, "suffix": termSuffix, "equal": termEqual} {
+					for _, forward := range []bool{true, false} {
+						a := name
+						if !forward {
+							a += "-b"
+						}
+						r, ok = m.matchTerm(tx, &term{kind: k, runes: runes}, nil, forward)
+						w, wok = d.terms[key(a)]
+						if ok != wok {
+							t.Errorf("%s %s %q in %q: match %v, fzf %v", sname, a, src, d.corpus[ci], ok, wok)
+						} else if ok && (r.score != w.score || r.start != w.start || r.end != w.end) {
+							t.Errorf("%s %s %q in %q: %d [%d,%d), fzf %d [%d,%d)", sname, a, src, d.corpus[ci], r.score, r.start, r.end, w.score, w.start, w.end)
+						}
+					}
 				}
 			}
 		}
@@ -216,18 +226,6 @@ func TestConformanceTerms(t *testing.T) {
 	if compared < 100000 || skipped*10 > compared {
 		t.Errorf("too few comparable pairs: %d compared, %d skipped", compared, skipped)
 	}
-}
-
-// knownRankDiffs lists rankings where fzf's own output depends on
-// memory left over from earlier matches: FuzzyMatchV2's backtrace reads
-// run lengths of table cells it never wrote, which in the fzf binary
-// hold values from the previous candidate (its slab is reused). With
-// fresh memory fzf agrees with us. Example: for "og" in
-// "src/foo_bar.go" under --scheme=path, algo.FuzzyMatchV2 with a used
-// slab starts the alignment at 6, with fresh memory at 5, which moves
-// the candidate in the pathname tie-break.
-var knownRankDiffs = map[string]string{
-	"path - og": "stale slab memory in fzf's backtrace",
 }
 
 func TestConformanceRank(t *testing.T) {
@@ -286,12 +284,6 @@ func TestConformanceRank(t *testing.T) {
 			}
 		}
 		compared++
-		if why, ok := knownRankDiffs[f[1]+" "+f[2]+" "+src]; ok {
-			if slices.Equal(got, w) {
-				t.Errorf("%s %s %q: listed as a known difference (%s) but now agrees with fzf", f[1], f[2], src, why)
-			}
-			continue
-		}
 		if !slices.Equal(got, w) {
 			t.Errorf("%s %s %q:\n got %v\nwant %v", f[1], f[2], src, got, w)
 		}
@@ -299,5 +291,102 @@ func TestConformanceRank(t *testing.T) {
 	t.Logf("compared %d rankings, skipped %d", compared, skipped)
 	if compared < 2000 {
 		t.Errorf("too few rankings compared: %d", compared)
+	}
+}
+
+// comparableExtended reports whether every term of p folds candidate ci
+// as fzf does. want is the folded text fzf sees under each term's mode.
+func (d *fzfData) comparableExtended(ci int, p *Pattern) bool {
+	c := d.corpus[ci]
+	for _, g := range p.groups {
+		for _, x := range g {
+			if _, ok := d.fold[[3]int{b2iBool(!x.mode.ignoreCase), b2iBool(x.mode.fold), ci}]; !ok {
+				return false
+			}
+			var t text
+			var f folder
+			f.build(&t, c, x.mode, p.sc, p.opt.MaxCandidateBytes)
+			if len(t.r) != t.srcRunes || string(t.r) != d.fold[[3]int{b2iBool(!x.mode.ignoreCase), b2iBool(x.mode.fold), ci}] {
+				return false
+			}
+		}
+	}
+	if p.opt.Scheme == SchemePath && strings.ContainsRune(c, '\\') {
+		return false
+	}
+	for _, r := range c {
+		if unicode.IsTitle(r) || unicode.IsMark(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// TestConformanceExtended compares the matches of extended patterns,
+// and their order, with "fzf --filter".
+func TestConformanceExtended(t *testing.T) {
+	d := loadFzf(t)
+	tbNames := map[string]Tiebreak{"length": ByLength, "begin": ByBegin, "end": ByEnd, "chunk": ByChunk, "pathname": ByPathname, "index": ByIndex}
+	schemesByName := map[string]Scheme{"default": SchemeDefault, "path": SchemePath, "history": SchemeHistory}
+	var pats []string
+	compared, skipped, hits := 0, 0, 0
+	for _, line := range readGz(t, "testdata/fzf/extended.txt.gz") {
+		f := strings.SplitN(line, " ", 3)
+		if f[0] == "P" {
+			s, err := strconv.Unquote(f[2])
+			if err != nil {
+				t.Fatal(err)
+			}
+			pats = append(pats, s)
+			continue
+		}
+		g := strings.Split(line, " ")
+		var tb []Tiebreak
+		if g[2] != "-" {
+			for _, n := range strings.Split(g[2], ",") {
+				tb = append(tb, tbNames[n])
+			}
+		}
+		pi, _ := strconv.Atoi(g[4])
+		src := pats[pi]
+		p, err := Compile(src, &Options{Scheme: schemesByName[g[1]], Extended: true, Exact: g[3] == "true"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var idx []int
+		keep := map[int]bool{}
+		for ci := range d.corpus {
+			if d.comparableExtended(ci, p) {
+				idx = append(idx, ci)
+				keep[ci] = true
+			} else {
+				skipped++
+			}
+		}
+		var want []int
+		if g[5] != "" {
+			for _, s := range strings.Split(g[5], ",") {
+				if v, _ := strconv.Atoi(s); keep[v] {
+					want = append(want, v)
+				}
+			}
+		}
+		got := []int{}
+		ranked, err := p.NewMatcher().RankFunc(len(idx), func(i int) string { return d.corpus[idx[i]] }, &RankOptions{Tiebreak: tb})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, h := range ranked {
+			got = append(got, idx[h.Index])
+		}
+		compared++
+		hits += len(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s %s exact=%s %q:\n got %v\nwant %v", g[1], g[2], g[3], src, got, want)
+		}
+	}
+	t.Logf("compared %d orderings of %d patterns (%d matches), %d candidates skipped for folding", compared, len(pats), hits, skipped)
+	if compared < 4000 || hits < 100000 {
+		t.Errorf("too little compared: %d orderings, %d matches", compared, hits)
 	}
 }

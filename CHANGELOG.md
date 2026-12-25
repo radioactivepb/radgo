@@ -36,6 +36,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - internal/apicompat: a change to a name marked Experimental no longer fails the release check; marking a released name does. A new unmarked name of a Stable package fails until api-new.txt lists it.
 - app/pack (#514): `App.AdHocSign` signs a macOS .app ad hoc on any system.
 - cad/drawing (538): `Text.Backwards` and `Text.UpsideDown` for mirrored text. cad/dxf and cad/dwg read and write them, and cad/render draws them. Code that makes a `Text` without field names must change.
+- sys/elevate (Windows): the helper serves only pipes that belong to the user who called `Start`, also when that program has ended while the prompt was open. The app and its helper must both be built with 0.7 or later: with only one of them, `Start` fails after the prompt. Restart an app after updating it in place.
+- sys/atomicfile: `Create`, `WriteFile` and `Rename` no longer follow a symbolic link that another user put in a shared folder such as /tmp; the error matches `fs.ErrPermission`. Your own links are followed as before.
+- sys/service (macOS, documentation): a program or log folder that the admin group can write can be changed without a password; the package now says so and names the stricter places.
 - app/pack: two `Programs` with one file name are an error; one overwrote the other.
 - app/settings: an empty map entry is kept.
 - media/opus: a seek to before the start is an error.
@@ -50,6 +53,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - window: pointer lock and custom cursors (`Window.LockPointer`, `App.NewCursor` and what belongs to them) are marked Experimental by name; the package's documentation has said so all along.
 - widget/terminal (#504, #99, Experimental): with `Options.Pictures` set to `PicturesShown`, `View` and `Output` draw the pictures that programs show with kitty's graphics protocol, sixel or iTerm2's inline images, with kitty's layers, animations and Unicode placeholders. Off by default.
 - widget/terminal (#449): `View` and `Output` go on drawing and taking keys while a large picture in the output is decoded.
+- widget/lspedit: a language server's rename, quick fix or edit that names a file in a .git, .hg or .svn folder is refused as a whole.
 - widget: `CaretRect` of a widget outside a `Root` no longer panics.
 - pdfcanvas: text masks made for LCD screens are drawn.
 

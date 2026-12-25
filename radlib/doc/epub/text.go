@@ -82,6 +82,10 @@ var blockTags = map[string]bool{
 
 var skipTags = map[string]bool{"head": true, "script": true, "style": true, "rt": true, "rp": true, "template": true}
 
+// maxTokens is the tags and runs of text one content document may hold. A
+// variable so tests can reach it quickly.
+var maxTokens = 1 << 24
+
 // xhtmlText returns the text of a content document. It returns an error
 // only for one past a limit, with the text before it.
 func xhtmlText(data []byte, count *xmlCount) (string, error) {
@@ -101,10 +105,14 @@ func xhtmlText(data []byte, count *xmlCount) (string, error) {
 		line.Reset()
 		space = false
 	}
-	for n := 0; n < 1<<24; n++ {
+	for n := 0; ; n++ {
 		tok, err := d.Token()
 		if err != nil {
 			fail = textError(err)
+			break
+		}
+		if n == maxTokens && count.limit != math.MaxInt {
+			fail = fmt.Errorf("%w: a document of more than %d tags and texts", ErrTooLarge, maxTokens)
 			break
 		}
 		if count.limit != math.MaxInt && !count.add(tok) {

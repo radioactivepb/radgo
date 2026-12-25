@@ -200,3 +200,27 @@ func TestWholePartTags(t *testing.T) {
 		t.Error("no limit:", err)
 	}
 }
+
+// A sheet or document with a million links reads, whatever their addresses
+// hold.
+func TestManyLinks(t *testing.T) {
+	link := `<Relationship Id="rId" Type="hyperlink" Target="https://example.com/?a=1&amp;b=2&amp;c=3&amp;d=4" TargetMode="External"/>`
+	data := deflated(t, map[string]string{"a.rels": "<Relationships>" + strings.Repeat(link, 1000000) + "</Relationships>"})
+	// The file of real links, no two alike, is far larger.
+	pad := append(make([]byte, 1<<20), data...)
+	r, err := NewReader(bytes.NewReader(pad), int64(len(pad)), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ReadXML("a.rels"); err != nil {
+		t.Error(err)
+	}
+	attrs := "<a" + strings.Repeat(` a=""`, 1000) + "/>"
+	data = deflated(t, map[string]string{"a.xml": "<r>" + strings.Repeat(attrs, 3*maxWholeTags/1000+1) + "</r>"})
+	if r, err = NewReader(bytes.NewReader(data), int64(len(data)), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.ReadXML("a.xml"); !errors.Is(err, ErrBudget) {
+		t.Errorf("%d attributes: %v", 3*maxWholeTags, err)
+	}
+}

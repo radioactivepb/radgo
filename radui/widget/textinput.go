@@ -97,8 +97,19 @@ type TextField struct {
 	// suggestion is its active descendant. It is ignored in a password
 	// field. New in 0.3.
 	Suggest func(text string, caret int) []Suggestion
-	scrollX float64
-	vmsg    fieldMsg // the validation message (SetError)
+	// OnSuggestion, if set, is called when the user picks a suggestion
+	// of Suggest's list, by a click, Enter or a screen reader, with the
+	// Suggestion as Suggest returned it, after the list has closed and
+	// before the field changes. It reports whether the field takes the
+	// text: true puts it in as without OnSuggestion (OnChange follows),
+	// false leaves the text and caret alone and calls no OnChange, such
+	// as for a search field whose results jump to a place. A field that
+	// leaves its text alone has no use for Suggestion.Insert, which can
+	// then carry a key that tells apart results with the same Text.
+	// Typing and SetText do not call it.
+	OnSuggestion func(s Suggestion) (insert bool)
+	scrollX      float64
+	vmsg         fieldMsg // the validation message (SetError)
 	// lateCommit is set while commitHeld delivers a composition that
 	// ended with a focus move, or a paste comes that was waited for, so
 	// onChange validates it (a SpinBox takes it) if the focus has left.

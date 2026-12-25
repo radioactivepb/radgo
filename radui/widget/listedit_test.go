@@ -543,3 +543,55 @@ func TestInPlaceEditorMenuAndTheEditsEnd(t *testing.T) {
 		t.Fatalf("EndEdit: %d menus, OnRename %q, focus %T", len(r.layers), names, r.Focus())
 	}
 }
+
+// A click elsewhere commits an edit while an input method composes: the
+// composed text is part of it, once.
+func TestInPlaceEditCommitsComposition(t *testing.T) {
+	compose := func(r *Root) {
+		r.Layout()
+		typeText(r, "abc")
+		r.Handle(window.IMEEvent{Preedit: "にほん", CursorBegin: -1, CursorEnd: -1})
+		r.Layout()
+	}
+	const want = "abcにほん"
+
+	var got []string
+	tb, r, data := tableEditFixture(t, &got)
+	tb.EditCell(1, 0)
+	compose(r)
+	click(r, 350, 250) // empty space below the rows
+	if data[1][0] != want || len(got) != 1 {
+		t.Errorf("click elsewhere: cell = %q, OnEdit %q", data[1][0], got)
+	}
+	tb.EditCell(2, 0)
+	compose(r)
+	tb.EndEdit(true) // the program commits
+	if data[2][0] != want {
+		t.Errorf("EndEdit: cell = %q", data[2][0])
+	}
+
+	var names []string
+	l := NewList(3, func(int) string { return "old" })
+	l.OnRename = func(_ int, s string) { names = append(names, s) }
+	r, _ = newTestRoot(t, 300, 200, l)
+	l.Focus()
+	l.BeginEdit(0)
+	compose(r)
+	click(r, 100, 100) // another row
+	if !slices.Equal(names, []string{want}) {
+		t.Errorf("rename: OnRename %q", names)
+	}
+
+	var values []float64
+	s := NewSpinBox(0, 1000, 1, 1, func(v float64) { values = append(values, v) })
+	other := NewTextField("")
+	r, _ = newTestRoot(t, 300, 200, Column(s, other))
+	s.field.Focus()
+	s.field.Select(0, 1)
+	r.Handle(window.IMEEvent{Preedit: "42", CursorBegin: -1, CursorEnd: -1})
+	other.Focus()
+	r.Layout()
+	if s.Value() != 42 || s.field.Text() != "42" || !slices.Equal(values, []float64{42}) {
+		t.Errorf("spin box: value %v, text %q, OnChange %v", s.Value(), s.field.Text(), values)
+	}
+}

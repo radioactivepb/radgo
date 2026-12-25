@@ -99,6 +99,10 @@ that for another process's window.
   `WindowChain.Gone` another thread copies the CPU renderer's frames to the
   window, one at a time. If it has to wait, the app goes on, and its last frame
   is shown afterwards.
+- **The helper knows of the screen's scale**, as the app does. If it didn't,
+  Windows would tell its swap chain a smaller window at 150 %, and `Present1`
+  would show a changed part of a frame at two thirds of its size. Only a real
+  Windows shows that, with a scale set.
 - **The helper leaves the app's messages alone.** DXGI can't hook the window
   procedure of another process, so what it does about Alt+Enter otherwise
   doesn't happen. Inside the app all calls of a chain are made on the UI

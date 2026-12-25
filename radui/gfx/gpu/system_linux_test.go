@@ -16,6 +16,8 @@ import (
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/chelper"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	_ "git.radon.win/radon/radgo/radui/gfx/gpu/internal/helper"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/remote"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/vulkan"
 	"git.radon.win/radon/radgo/radui/internal/render"
 	"git.radon.win/radon/radgo/radui/platform/wayland"
@@ -34,13 +36,24 @@ var validate = sync.OnceFunc(func() {
 // when there is no memory.
 var errCrash, errAway error = chelper.ErrEnded, &chelper.CallError{Func: "vkCreateDevice", Result: -2}
 
+// remotely has the tests draw through package remote, as on other systems.
+var remotely = os.Getenv("RADUI_GPU_REMOTE") != ""
+
 func openTest(name string, log func(string)) (device.Device, error) {
 	validate()
-	d, err := vulkan.Open(vulkan.Options{Software: true, Name: name, Log: func(s string) {
+	filter := func(s string) {
 		if strings.Contains(s, "VUID") || strings.Contains(s, "Validation") {
 			log(s)
 		}
-	}})
+	}
+	if remotely {
+		d, err := remote.Open(remote.Options{Software: true, Name: name, Log: filter})
+		if err != nil {
+			return nil, err // not a nil *remote.Device
+		}
+		return d, nil
+	}
+	d, err := vulkan.Open(vulkan.Options{Software: true, Name: name, Log: filter})
 	if err != nil {
 		return nil, err // not a nil *vulkan.Device
 	}

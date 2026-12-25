@@ -95,8 +95,11 @@ func (t *ticket) failed() error {
 
 // Scheduled waits until the driver has taken over the frame that t stands
 // for. From then on the screen waits for it before it shows an IOSurface
-// that the frame draws on.
-func (d *Device) Scheduled(t device.Ticket) { t.(*ticket).scheduled() }
+// that the frame draws on. An error means that the device is lost.
+func (d *Device) Scheduled(t device.Ticket) error {
+	t.(*ticket).scheduled()
+	return d.Err()
+}
 
 func (t *ticket) scheduled() {
 	t.mu.Lock()

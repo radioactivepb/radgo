@@ -119,6 +119,7 @@ Branch `v0.6`.
 - gfx/gpu (#263): the graphics card draws windows on macOS too, through Metal, on Macs with Apple silicon, when the app sets `Options.Renderer`. Intel Macs keep the CPU renderer.
 - window (#450): on macOS 14 and later frames are drawn at the screen's refresh rate; animations ran at about 50 frames a second on a 60 Hz screen.
 - gfx/gpu, widget/dock (Experimental): `gpu.Renderer` (macOS, Windows) and `dock.Options` can no longer be compared with `==` or used as map keys.
+- window (#406, macOS), **behaviour change**: Quit from the Dock menu and the app switcher, AppleScript's "quit app", and logging out, restarting or shutting down now send a `QuitEvent` and a `CloseEvent` per window, as Quit in the app menu does, instead of ending the process at once. So a program can save first. The process still ends by itself when, 10 seconds after it handled the event, it shows no window and has not left its loop.
 
 ## Unreleased (0.5.3)
 

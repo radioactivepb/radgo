@@ -6,11 +6,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 	"unsafe"
@@ -21,7 +20,25 @@ import (
 
 func procSetsid(*exec.Cmd) {}
 
-func init() { procHelperModes["windows"] = procWindows }
+func init() {
+	procHelperModes["windows"] = procWindows
+	procHelperModes["console"] = procConsole
+}
+
+// procConsole shows the window of the console it runs in, then goes on as
+// a tree of one child. Started with a hidden console of its own it gets the
+// classic console host, which Windows does not hand to another terminal,
+// and after this a window that shows.
+func procConsole() {
+	if w, _, _ := kernel32.Proc("GetConsoleWindow").Call(); w != 0 {
+		show := user32.Proc("ShowWindow")
+		// Twice: the first call of a program started with a show state
+		// may use that state instead.
+		show.Call(w, 4) // SW_SHOWNOACTIVATE
+		show.Call(w, 4)
+	}
+	procHelper("tree:1:sleep")
+}
 
 // procWindows makes two windows that are visible, off screen, one of them
 // of a console's class, and prints the class of each that is told to close.
@@ -104,53 +121,35 @@ func TestProcEndConsoleWindow(t *testing.T) {
 
 // What a program in a console of its own started goes on when End ends the
 // program, although Windows names the program as the owner of the console's
-// window. The program is started by conhost.exe itself, which gives it a
-// classic console with a window whatever the default terminal is.
+// window. The console starts hidden, which keeps it in the classic console
+// host whatever the default terminal is, and the program shows it.
 func TestProcEndKeepsConsole(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "pids")
-	helper := procHelperCmd("tree:1:sleep")
-	host := filepath.Join(os.Getenv("SystemRoot"), "Sysnative", "conhost.exe")
-	if _, err := os.Stat(host); err != nil { // Sysnative is there for 32-bit programs on 64-bit Windows only
-		host = filepath.Join(os.Getenv("SystemRoot"), "System32", "conhost.exe")
+	cmd := procHelperCmd("console")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x10} // CREATE_NEW_CONSOLE
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
 	}
-	cmd := exec.Command(host, helper.Args...)
-	cmd.Env = append(helper.Env, procHelperOutEnv+"="+file)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
-	// The file's lines: the program's PID, then that of the one it started.
-	var pids []int
-	for until := time.Now().Add(20 * time.Second); len(pids) < 2; time.Sleep(50 * time.Millisecond) {
-		if time.Now().After(until) {
-			t.Fatalf("the program in conhost.exe did not report: %v", pids)
-		}
-		data, _ := os.ReadFile(file)
-		pids = pids[:0]
-		if strings.Count(string(data), "\n") < 2 {
-			continue
-		}
-		for _, f := range strings.Fields(string(data)) {
-			n, err := strconv.Atoi(f)
-			if err != nil {
-				t.Fatalf("the program said %q", data)
-			}
-			pids = append(pids, n)
-		}
+	pids := procReadPIDs(t, out)
+	if len(pids) != 1 {
+		t.Fatalf("the program reported %v", pids)
 	}
-	kid, err := Find(pids[1])
+	kid, err := Find(pids[0])
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { End(context.Background(), kid, 0) })
-	p, err := Find(pids[0])
+	p, err := Find(cmd.Process.Pid)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { End(context.Background(), p, 0) })
 	for until := time.Now().Add(10 * time.Second); !ownsConsoleWindow(p.PID); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(until) {
-			t.Fatal("conhost.exe gave the program no visible console window")
+			t.Fatalf("the program has no visible console window; console windows here: %s", consoleWindows())
 		}
 	}
 	if err := End(procContext(t), p, time.Second); err != nil {
@@ -159,6 +158,23 @@ func TestProcEndKeepsConsole(t *testing.T) {
 	time.Sleep(500 * time.Millisecond) // a closed console would take it along
 	if now, err := Find(kid.PID); err != nil || !sameStart(now, kid) {
 		t.Errorf("the child ended too: %v", err)
+	}
+}
+
+// consoleWindows lists the windows of a console's class with their owner,
+// for a failure's message.
+func consoleWindows() string {
+	class := win32.UTF16Ptr("ConsoleWindowClass")
+	find := user32.Proc("FindWindowExW")
+	var list []string
+	for w := uintptr(0); ; {
+		if w, _, _ = find.Call(0, w, uintptr(unsafe.Pointer(class)), 0); w == 0 {
+			return fmt.Sprintf("%v (this test is process %d)", list, os.Getpid())
+		}
+		var owner uint32
+		procGetWindowThreadProcessId.Call(w, uintptr(unsafe.Pointer(&owner)))
+		visible, _, _ := procIsWindowVisible.Call(w)
+		list = append(list, fmt.Sprintf("owner %d visible %v", owner, visible != 0))
 	}
 }
 

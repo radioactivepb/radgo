@@ -4,7 +4,9 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
+	"unsafe"
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/d3d11"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
@@ -43,6 +45,16 @@ func openTest(name string, log func(string)) (device.Device, error) {
 }
 
 func left(*testing.T) int { return 0 }
+
+var handleCount = syscall.NewLazyDLL("kernel32.dll").NewProc("GetProcessHandleCount")
+
+func held(t *testing.T) int {
+	var n uint32
+	if r, _, err := handleCount.Call(^uintptr(0), uintptr(unsafe.Pointer(&n))); r == 0 {
+		t.Fatal(err)
+	}
+	return int(n)
+}
 
 func lose(_ *testing.T, d device.Device) {
 	switch d := d.(type) {

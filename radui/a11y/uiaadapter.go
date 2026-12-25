@@ -151,7 +151,7 @@ func newUIAAdapter(opt *Options) *uiaAdapter {
 		popups:   map[uint32][]a11ypopup.Popup{},
 		reqs:     make(chan uiaQueued, maxQueuedRequests),
 		stop:     make(chan struct{}),
-		speech:   termSpeech{quiet: terminalHold, most: terminalHold}, // All queues
+		speech:   termSpeech{quiet: uiaOutputQuiet, most: uiaOutputMost}, // All queues
 		jobReady: make(chan struct{}, 1),
 		done:     make(chan struct{}),
 	}
@@ -539,6 +539,16 @@ func (ad *uiaAdapter) Update(win uint32, t *Tree) {
 		return false
 	})
 }
+
+// A terminal's output is said once it has paused for uiaOutputQuiet, and
+// after uiaOutputMost if it goes on. Narrator reads the caret's row at the
+// events that tell of the new text, and takes its time over it: a
+// notification raised 50 ms after them was never heard (radgo #544,
+// Windows 11). One 400 ms later was.
+const (
+	uiaOutputQuiet = 450 * time.Millisecond
+	uiaOutputMost  = time.Second
+)
 
 // outputActivity is the activity ID of a terminal's output, that of
 // Windows Terminal, whose notifications are the same (kind

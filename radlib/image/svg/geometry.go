@@ -131,18 +131,8 @@ func (c *conv) unitLength(n float64, unit string, fontSize float64) (float64, bo
 				return n * per / m.upem * fontSize, true
 			}
 		}
-	case "rem":
-		return n * c.rootFontSize, true
-	case "vw", "svw", "lvw", "dvw", "vi", "svi", "lvi", "dvi":
-		return n / 100 * c.size.W, true
-	case "vh", "svh", "lvh", "dvh", "vb", "svb", "lvb", "dvb":
-		return n / 100 * c.size.H, true
-	case "vmin", "svmin", "lvmin", "dvmin":
-		return n / 100 * math.Min(c.size.W, c.size.H), true
-	case "vmax", "svmax", "lvmax", "dvmax":
-		return n / 100 * math.Max(c.size.W, c.size.H), true
 	}
-	return absLength(n, unit, fontSize)
+	return c.st.length(n, unit, fontSize)
 }
 
 // lengthIn resolves one length token, with percentages of full.

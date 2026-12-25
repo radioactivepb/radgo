@@ -102,7 +102,10 @@ func TestTreeNewGraph(t *testing.T) {
 		"as it is":  {func(*fg.Graph) {}, color.RGBA{255, 0, 0, 255}},
 		"taken out": {func(g *fg.Graph) { g.Nodes = g.Nodes[:1] }, color.RGBA{0, 0, 255, 255}},
 		"swapped":   {func(g *fg.Graph) { g.Nodes[0], g.Nodes[1] = g.Nodes[1], g.Nodes[0] }, color.RGBA{0, 0, 255, 255}},
-		"moved":     {func(g *fg.Graph) { g.Nodes = append([]fg.Node{g.Nodes[0]}, g.Nodes...) }, color.RGBA{255, 0, 0, 255}},
+		"own op": {func(g *fg.Graph) {
+			g.Nodes[1].Op = fg.Image{Draw: func(cv gfx.Canvas) { cv.Clear(gfx.RGB(0, 255, 0)) }, Content: &Group{}}
+		}, color.RGBA{0, 255, 0, 255}},
+		"moved": {func(g *fg.Graph) { g.Nodes = append([]fg.Node{g.Nodes[0]}, g.Nodes...) }, color.RGBA{255, 0, 0, 255}},
 	} {
 		doc, err := ParseString(src, nil)
 		if err != nil {

@@ -887,5 +887,8 @@ func (pc *primConv) image(e *Element, sub gfx.Rect) fg.Op {
 // nodeImage returns the op that draws n. Rendering swaps in a Draw that shares
 // the renderer's budgets and image cache.
 func nodeImage(n Node) fg.Image {
-	return fg.Image{Draw: func(cv gfx.Canvas) { RenderNode(cv, n) }, Content: n}
+	return fg.Image{Draw: func(cv gfx.Canvas) { RenderNode(cv, n) }, Content: imageNode{n}}
 }
+
+// imageNode is what an feImage's op has as Content.
+type imageNode struct{ Node }

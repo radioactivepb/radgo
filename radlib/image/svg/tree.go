@@ -309,9 +309,10 @@ type Filter struct {
 	Rect gfx.Rect
 	// Graph holds the primitives, in the group's coordinates. Its
 	// feImage ops that draw an element do so with RenderNode when the
-	// graph is applied directly; Document.Render instead draws them
-	// within its own budgets and nesting limit, which untrusted input
-	// needs.
+	// graph is applied directly; Document.Render instead draws what their
+	// Content refers to within its own budgets and nesting limit, which
+	// untrusted input needs. An op of your own is a new filtergraph.Image
+	// without that Content.
 	Graph *filtergraph.Graph
 
 	// grow is, for a filter function, the box that its result stays in for

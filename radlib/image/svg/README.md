@@ -469,7 +469,7 @@ func (d *Document) Render(cv gfx.Canvas)
 
 Render draws the document onto a canvas, in the canvas's current transform and clip, with the document's Width by Height px at the origin. The canvas's opacity and blend mode aren't used: to fade the whole drawing or to blend it, call Render between SaveLayer and Restore.
 
-Clip paths, masks, patterns and filters need offscreen pixels; they are rendered into surfaces, at most of the canvas's size, and drawn as images. The surfaces are used again, so a canvas that records what is drawn must copy them. A shape without anti\-aliasing (Path.Aliased) is drawn so on a canvas that has the method SetAntialias(bool), as \*gfx.Surface does.
+Clip paths, masks, patterns and filters need offscreen pixels; they are rendered into surfaces, larger than the canvas where a filter brings in what is around it (see Limits in the package documentation), and drawn as images. The surfaces are used again, so a canvas that records what is drawn must copy them. A shape without anti\-aliasing (Path.Aliased) is drawn so on a canvas that has the method SetAntialias(bool), as \*gfx.Surface does.
 
 <a name="Element"></a>
 ## type Element
@@ -791,9 +791,10 @@ type Filter struct {
     Rect gfx.Rect
     // Graph holds the primitives, in the group's coordinates. Its
     // feImage ops that draw an element do so with RenderNode when the
-    // graph is applied directly; Document.Render instead draws them
-    // within its own budgets and nesting limit, which untrusted input
-    // needs.
+    // graph is applied directly; Document.Render instead draws what their
+    // Content refers to within its own budgets and nesting limit, which
+    // untrusted input needs. An op of your own is a new filtergraph.Image
+    // without that Content.
     Graph *filtergraph.Graph
     // contains filtered or unexported fields
 }
@@ -1049,16 +1050,21 @@ type Options struct {
     Sheets []*cascade.Sheet
     // Parent is the style of the element around an inline SVG, from the
     // page's own cascade. The <svg> inherits from it (its color, which
-    // currentColor means, fonts, custom properties and language), and the
-    // rules in Sheets see the elements around the <svg>. When nil, the <svg>
-    // is styled as if it stood alone. A Style isn't safe for concurrent
-    // use: neither are two builds with styles of the same page.
+    // currentColor means, fonts, custom properties and language), rem, vw
+    // and vh are the page's, and the rules in Sheets match as in the page:
+    // they see the elements around the <svg>, though its siblings only with
+    // FromHTML, and the cascade's own pseudo-classes (its
+    // Context.PseudoClass) are asked. When nil, the <svg> is styled as if it
+    // stood alone. A Style isn't safe for concurrent use: neither are two
+    // builds with styles of the same page.
     //
-    //	styles := page.StyleDocument(doc) // page is a *cascade.Cascade with sheets
+    //	page.SetEnv(window)               // page is a *cascade.Cascade
+    //	page.Add(sheets...)
+    //	styles := page.StyleDocument(doc)
     //	svg.FromHTML(n, &svg.Options{Sheets: sheets, Parent: styles[n.Parent]})
     Parent *cascade.Style
-    // Env is the media environment for @media rules; nil means a
-    // screen the size of the image.
+    // Env is the media environment for @media rules. Nil means that of
+    // Parent's cascade, and without one a screen the size of the image.
     Env *media.Env
     // Load fetches the images, fonts and style sheets that the document
     // refers to, and the sheets that Sheets import, for every document

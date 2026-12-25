@@ -25,16 +25,21 @@ type Options struct {
 	Sheets []*cascade.Sheet
 	// Parent is the style of the element around an inline SVG, from the
 	// page's own cascade. The <svg> inherits from it (its color, which
-	// currentColor means, fonts, custom properties and language), and the
-	// rules in Sheets see the elements around the <svg>. When nil, the <svg>
-	// is styled as if it stood alone. A Style isn't safe for concurrent
-	// use: neither are two builds with styles of the same page.
+	// currentColor means, fonts, custom properties and language), rem, vw
+	// and vh are the page's, and the rules in Sheets match as in the page:
+	// they see the elements around the <svg>, though its siblings only with
+	// FromHTML, and the cascade's own pseudo-classes (its
+	// Context.PseudoClass) are asked. When nil, the <svg> is styled as if it
+	// stood alone. A Style isn't safe for concurrent use: neither are two
+	// builds with styles of the same page.
 	//
-	//	styles := page.StyleDocument(doc) // page is a *cascade.Cascade with sheets
+	//	page.SetEnv(window)               // page is a *cascade.Cascade
+	//	page.Add(sheets...)
+	//	styles := page.StyleDocument(doc)
 	//	svg.FromHTML(n, &svg.Options{Sheets: sheets, Parent: styles[n.Parent]})
 	Parent *cascade.Style
-	// Env is the media environment for @media rules; nil means a
-	// screen the size of the image.
+	// Env is the media environment for @media rules. Nil means that of
+	// Parent's cascade, and without one a screen the size of the image.
 	Env *media.Env
 	// Load fetches the images, fonts and style sheets that the document
 	// refers to, and the sheets that Sheets import, for every document
@@ -99,12 +104,18 @@ func FromHTML(n *html.Node, opts *Options) (*Document, error) {
 	if n == nil || n.Type != html.ElementNode || n.Namespace != html.SVGNS || n.Data != "svg" {
 		return nil, ErrNotSVG
 	}
-	if opts != nil && opts.Parent != nil {
-		e, o := selector.HTML(n), *opts
-		o.around = &surroundings{parent: o.Parent.Element(), prev: e.PrevSibling(), next: e.NextSibling()}
-		opts = &o
+	if opts == nil || opts.Parent == nil {
+		return Build(fromHTML(n, nil), opts)
 	}
-	return Build(fromHTML(n), opts)
+	o, in := *opts, &surroundings{svg: n}
+	if opts.Parent.Cascade().Context.PseudoClass != nil {
+		in.nodes = map[*Element]*html.Node{}
+	}
+	e := selector.HTML(n)
+	in.parent, in.prev, in.next = in.wrap(e.Parent()), in.wrap(e.PrevSibling()), in.wrap(e.NextSibling())
+	in.root = fromHTML(n, in.nodes)
+	o.around = in
+	return Build(in.root, &o)
 }
 
 // Build resolves a parsed element tree whose root is an <svg> element.
@@ -165,17 +176,16 @@ func Build(root *Element, opts *Options) (*Document, error) {
 		w, h = opts.nest.w, opts.nest.h
 	}
 	c.st = newStyler(root, opts, c.img)
-	if opts.Env == nil {
+	c.vp = []gfx.Rect{{W: w, H: h}}
+	c.st.view = c.vp[0]
+	inPage := opts.Parent != nil && c.st.inPage(opts)
+	if opts.Env == nil && !inPage {
 		c.st.c.SetEnv(media.Screen(w, h))
 	}
 	rs := c.st.style(root, c.st.page)
-	if opts.Parent != nil {
-		c.rootFontSize = pageFontSize(opts.Parent)
-	} else {
-		c.rootFontSize = numPx(rs.Value("font-size"), 16)
+	if opts.Parent == nil {
+		c.st.rem = numPx(rs.Value("font-size"), 16)
 	}
-	c.vp = []gfx.Rect{{W: w, H: h}}
-	c.size = c.vp[0]
 	rw, wOK := c.geomLength(root, rs, "width", axisX)
 	rh, hOK := c.geomLength(root, rs, "height", axisY)
 	// A zero width or height disables rendering, but the size stays
@@ -194,15 +204,19 @@ func Build(root *Element, opts *Options) (*Document, error) {
 			w = h * vb.W / vb.H
 		}
 	}
-	if size := (gfx.Rect{W: w, H: h}); size != c.size {
-		c.size = size
+	if size := (gfx.Rect{W: w, H: h}); size != c.st.view && !inPage {
+		c.st.view = size
 		if opts.Env == nil {
 			// Media queries are about the picture's size.
-			c.st.setEnv(media.Screen(w, h))
-			rs = c.st.style(root, c.st.page)
-			if opts.Parent == nil {
-				c.rootFontSize = numPx(rs.Value("font-size"), 16)
-			}
+			c.st.c.SetEnv(media.Screen(w, h))
+		}
+		clear(c.st.memo)
+		if opts.Parent == nil {
+			c.st.rem = 16 // for the root's own font size
+		}
+		rs = c.st.style(root, c.st.page)
+		if opts.Parent == nil {
+			c.st.rem = numPx(rs.Value("font-size"), 16)
 		}
 	}
 	doc := &Document{Width: w, Height: h, Source: root, Root: &Group{Transform: gfx.Identity, Opacity: 1}}
@@ -244,7 +258,6 @@ type conv struct {
 	st          *styler
 	ids         map[string]*Element
 	vp          []gfx.Rect   // viewport stack, for percentages
-	size        gfx.Rect     // the picture's size, for vw and vh
 	budget      *int         // nodes left, shared with nested SVG images
 	img         *imageBudget // <image> content left, shared likewise
 	textChars   *int         // characters of text left, shared likewise
@@ -278,8 +291,6 @@ type conv struct {
 	pending map[*Group]pendingFX
 	// inClip is set while resolving a clipPath's content.
 	inClip bool
-	// rootFontSize is the root element's font size, for rem.
-	rootFontSize float64
 	// context is the element whose paints context-fill and context-stroke
 	// are, nil when there is none.
 	context *paintContext

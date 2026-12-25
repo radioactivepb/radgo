@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"git.radon.win/radon/radgo/radlib/image/gfx"
 	"git.radon.win/radon/radgo/radlib/web/css"
 	"git.radon.win/radon/radgo/radlib/web/css/cascade"
 	"git.radon.win/radon/radgo/radlib/web/css/media"
@@ -58,6 +59,10 @@ type styler struct {
 	// around it, for an SVG inside a web page.
 	page   *cascade.Style
 	around *surroundings
+	// rem is the root element's font size, and view what vw and vh are of:
+	// the picture's size, or the page's window.
+	rem  float64
+	view gfx.Rect
 }
 
 type styleKey struct {
@@ -169,15 +174,8 @@ func newStyler(root *Element, opts *Options, budget *imageBudget) *styler {
 		}
 	}
 	walk(root)
-	c.Compute = computeSVG
-	st := &styler{c: c, memo: map[styleKey]*cascade.Style{}}
-	if opts.Parent != nil {
-		st.page = pageStyle(c, opts.Parent)
-		st.around = opts.around
-		if st.around == nil {
-			st.around = &surroundings{parent: opts.Parent.Element()}
-		}
-	}
+	st := &styler{c: c, memo: map[styleKey]*cascade.Style{}, rem: 16}
+	c.Compute = st.compute
 	return st
 }
 
@@ -256,7 +254,14 @@ type scopedElement struct {
 }
 
 // surroundings are an inline SVG's neighbors in the page. Each may be nil.
-type surroundings struct{ parent, prev, next selector.Element }
+type surroundings struct {
+	parent, prev, next selector.Element
+	// svg is the root's node in the page, and nodes those of all elements, for
+	// the page's own pseudo-classes. Only FromHTML knows them.
+	svg   *html.Node
+	nodes map[*Element]*html.Node
+	root  *Element
+}
 
 // inScope returns e as selectors see it when its style inherits from
 // parent: as an element of the document, or of a tree of its own. The root
@@ -385,24 +390,48 @@ var fontSizes = map[string]float64{
 	"x-large": 24, "xx-large": 32, "xxx-large": 48,
 }
 
-// computeSVG computes the values the renderer needs computed: font
-// sizes become px.
-func computeSVG(s *cascade.Style, name string, v []css.Value) []css.Value {
-	if name == "font-weight" {
+// compute computes the values the renderer needs computed: font sizes, and
+// the lengths that depend on them, become px.
+func (st *styler) compute(s *cascade.Style, name string, v []css.Value) []css.Value {
+	switch name {
+	case "font-weight":
 		return computeWeight(s, v)
+	case "font-size":
+		parent := 16.0
+		if p := s.Parent(); p != nil {
+			parent = numPx(p.Value("font-size"), 16)
+		}
+		return pxValue(st.computeFontSize(v, parent))
 	}
-	if name != "font-size" {
-		return v
+	// An element that inherits 1em gets the length, not its own font size.
+	if hasEm(v) {
+		if p := st.c.Registry().Lookup(name); p != nil && p.Inherited {
+			return emToPx(v, numPx(s.Value("font-size"), 16))
+		}
 	}
-	parent := 16.0
-	if p := s.Parent(); p != nil {
-		parent = numPx(p.Value("font-size"), 16)
+	return v
+}
+
+func isEm(v css.Value) bool { return v.Type == css.Dimension && strings.EqualFold(v.Unit, "em") }
+
+func hasEm(vs []css.Value) bool {
+	return slices.ContainsFunc(vs, func(v css.Value) bool { return isEm(v) || hasEm(v.Children) })
+}
+
+func emToPx(vs []css.Value, fontSize float64) []css.Value {
+	out := slices.Clone(vs)
+	for i, v := range out {
+		if isEm(v) {
+			out[i] = pxValue(v.Num * fontSize)[0]
+		} else if v.Children != nil {
+			out[i].Children = emToPx(v.Children, fontSize)
+		}
 	}
-	return pxValue(computeFontSize(v, parent))
+	return out
 }
 
 // computeFontSize returns a font size in px, given the parent's.
-func computeFontSize(v []css.Value, parent float64) float64 {
+func (st *styler) computeFontSize(v []css.Value, parent float64) float64 {
 	x := css.TrimWhitespace(v)
 	if len(x) != 1 {
 		return parent
@@ -422,7 +451,7 @@ func computeFontSize(v []css.Value, parent float64) float64 {
 	case t.Type == css.Percentage:
 		return parent * t.Num / 100
 	case t.Type == css.Dimension:
-		if f, ok := absLength(t.Num, t.Unit, parent); ok {
+		if f, ok := st.length(t.Num, t.Unit, parent); ok {
 			return f
 		}
 	case t.Type == css.Number:
@@ -431,7 +460,7 @@ func computeFontSize(v []css.Value, parent float64) float64 {
 		if m, err := css.ParseMath(t); err == nil {
 			env := &css.MathEnv{
 				Percent: &css.Quantity{Value: parent, Unit: "px"},
-				Length:  func(n float64, unit string) (float64, bool) { return absLength(n, unit, parent) },
+				Length:  func(n float64, unit string) (float64, bool) { return st.length(n, unit, parent) },
 			}
 			if q, err := m.Eval(env); err == nil && q.Unit == "px" {
 				return q.Value
@@ -489,7 +518,24 @@ func weightOf(v []css.Value, parent float64) []css.Value {
 	return []css.Value{{Token: css.Token{Type: css.Number, Num: w, Repr: css.FormatNumber(w)}}}
 }
 
-// absLength converts a length to px given the font size for em.
+// length converts a length to px given the font size for em.
+func (st *styler) length(n float64, unit string, fontSize float64) (float64, bool) {
+	switch strings.ToLower(unit) {
+	case "rem":
+		return n * st.rem, true
+	case "vw", "svw", "lvw", "dvw", "vi", "svi", "lvi", "dvi":
+		return n / 100 * st.view.W, true
+	case "vh", "svh", "lvh", "dvh", "vb", "svb", "lvb", "dvb":
+		return n / 100 * st.view.H, true
+	case "vmin", "svmin", "lvmin", "dvmin":
+		return n / 100 * math.Min(st.view.W, st.view.H), true
+	case "vmax", "svmax", "lvmax", "dvmax":
+		return n / 100 * math.Max(st.view.W, st.view.H), true
+	}
+	return absLength(n, unit, fontSize)
+}
+
+// absLength is length for the units that depend on nothing else.
 func absLength(n float64, unit string, fontSize float64) (float64, bool) {
 	switch strings.ToLower(unit) {
 	case "px", "":
@@ -498,8 +544,6 @@ func absLength(n float64, unit string, fontSize float64) (float64, bool) {
 		return n * fontSize, true
 	case "ex", "ch":
 		return n * fontSize / 2, true
-	case "rem":
-		return n * 16, true
 	case "in":
 		return n * 96, true
 	case "cm":

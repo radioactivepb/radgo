@@ -178,12 +178,13 @@ type Style struct {
 	pseudo string
 	parent *Style
 
-	cands    map[string][]*cand // by property (physical longhand or custom), best first
-	win      map[string]*cand
-	custom   map[string][]css.Value // computed custom properties; absent = guaranteed-invalid
-	computed map[string][]css.Value
-	busy     map[string]bool
-	wm, dir  string
+	cands     map[string][]*cand // by property (physical longhand or custom), best first
+	win       map[string]*cand
+	custom    map[string][]css.Value // computed custom properties; absent = guaranteed-invalid
+	computed  map[string][]css.Value
+	resolving *customState // while the custom properties are computed
+	busy      map[string]bool
+	wm, dir   string
 }
 
 // Element returns the element the style is for.
@@ -268,10 +269,10 @@ func (c *Cascade) Style(e selector.Element, o Options) *Style {
 		}
 	}
 
-	// Custom properties and the properties that logical properties
+	// Custom properties and the properties that they and logical properties
 	// depend on are settled first.
 	for name, list := range groups {
-		if strings.HasPrefix(name, "--") || name == "writing-mode" || name == "direction" || name == "text-orientation" {
+		if strings.HasPrefix(name, "--") || settledFirst[name] {
 			s.settle(name, list)
 			delete(groups, name)
 		}
@@ -288,6 +289,15 @@ func (c *Cascade) Style(e selector.Element, o Options) *Style {
 		s.settle(name, list)
 	}
 	return s
+}
+
+// settledFirst are the properties that logical ones depend on, and those that
+// a Compute function needs for the lengths and colors of registered custom
+// properties.
+var settledFirst = map[string]bool{
+	"writing-mode": true, "direction": true, "text-orientation": true,
+	"font-family": true, "font-size": true, "font-size-adjust": true, "font-style": true, "font-weight": true, "font-width": true,
+	"line-height": true, "zoom": true, "color": true, "color-scheme": true,
 }
 
 // settle sorts a property's candidates and picks the winner, rolling

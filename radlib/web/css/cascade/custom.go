@@ -73,9 +73,11 @@ func (s *Style) computeCustom() {
 		}
 	}
 	sort.Strings(names)
+	s.resolving = st
 	for _, n := range names {
 		st.resolve(n)
 	}
+	s.resolving = nil
 }
 
 // resolve computes one custom property and reports whether it is
@@ -215,6 +217,11 @@ func initialCustom(reg *Registration) ([]css.Value, bool) {
 // computed custom properties.
 func (s *Style) substitute(vs []css.Value) ([]css.Value, bool) {
 	return s.substituteWith(vs, func(name string) ([]css.Value, bool) {
+		// Compute can ask for the font size, say, while the custom
+		// properties are still being computed.
+		if s.resolving != nil && !s.resolving.resolve(name) {
+			return nil, false
+		}
 		v, ok := s.custom[name]
 		return v, ok
 	})

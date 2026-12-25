@@ -63,7 +63,7 @@ Only Open moves a file aside. A user file that is damaged later (seen by the wat
 
 Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
-Tested on Linux, including two stores on one file and reloads through fswatch. The Windows and macOS paths (LockFileEx, ReadDirectoryChangesW and FSEvents/kqueue through sys/flock and sys/fswatch) are tested on GitHub's machines, not on a real one.
+Tested on Linux, including two stores on one file and reloads through fswatch. The Windows and macOS paths (LockFileEx, ReadDirectoryChangesW and FSEvents/kqueue through sys/flock and sys/fswatch) are tested on GitHub's machines. The macOS ones have also passed on a real Mac (Apple silicon, macOS 27), the Windows ones not on a real PC.
 
 <details><summary>Example</summary>
 <p>

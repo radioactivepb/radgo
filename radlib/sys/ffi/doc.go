@@ -131,9 +131,10 @@
 //
 // Live tests (live_darwin_test.go and callback_darwin_test.go), with
 // callbacks (NewCallback) and 32-bit float and integer arguments and
-// results, run on GitHub's Macs, arm64 and amd64; the live tests without
-// them have also passed on macOS 27. The darwin/arm64 packing of arguments on the
-// stack is checked only at frame level.
+// results, run on GitHub's Macs (Apple silicon) and have passed on a real
+// Mac (Apple silicon, macOS 27). Intel Macs (amd64) are compiled and
+// vetted only. The darwin/arm64 packing of arguments on the stack is
+// checked only at frame level.
 // The Linux backend (linux/amd64, linux/arm64 and linux/386) is
 // experimental and is live-tested by sys/ffi/dynlink's tests: glibc's
 // libc and libm on all three; on linux/amd64 and linux/arm64 also a

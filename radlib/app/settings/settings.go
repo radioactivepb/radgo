@@ -111,7 +111,8 @@
 // Tested on Linux, including two stores on one file and reloads through fswatch.
 // The Windows and macOS paths (LockFileEx, ReadDirectoryChangesW and
 // FSEvents/kqueue through sys/flock and sys/fswatch) are tested on GitHub's
-// machines, not on a real one.
+// machines. The macOS ones have also passed on a real Mac (Apple silicon,
+// macOS 27), the Windows ones not on a real PC.
 package settings
 
 import (

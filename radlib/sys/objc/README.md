@@ -42,7 +42,7 @@ AddArgs panics on an argument of an unsupported type (the supported ones are ID,
 
 Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
-The live smoke tests in objc\_darwin\_test.go run on GitHub's Macs, arm64 and amd64. The package is empty on other systems.
+The live smoke tests in objc\_darwin\_test.go run on GitHub's Macs (Apple silicon) and have passed on a real Mac (macOS 27). Intel Macs (amd64) are compiled and vetted only. The package is empty on other systems.
 
 <details><summary>Example</summary>
 <p>

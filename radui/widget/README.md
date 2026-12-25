@@ -9329,7 +9329,7 @@ type DocumentOptions struct {
 
 Drag is a drag and drop of items between widgets: rows of a List, Table or Tree, tiles of a GridView, or a widget of your own that calls Root.BeginDrag. While the pointer stays in the window the drag runs inside the app: the items travel as Go values (Items), a drag image follows the pointer, and targets (DragTarget) show where the items would go. When the pointer leaves the window the drag is handed to the desktop, carrying Files, Text and Data for other applications, and Items again if it comes back to a window of this process.
 
-A drop moves the items unless the user holds the copy key (Control; Option on macOS), as file managers do; a target may choose otherwise (DragTarget.DragOver).
+A drop moves the items unless the user holds the copy key (Control; Option on macOS), as file managers do; a target may choose otherwise (DragTarget.DragOver). Over another window the copy key is known as far as the system tells it (window.DropEvent.ModsKnown).
 
 A drag that comes from another application is a Drag too, with no Source and no Items, also when that application uses this package: Mimes says what it offers, and at the drop Files, Text and Data hold what was dropped.
 
@@ -9441,7 +9441,7 @@ func main() {
 func (d *Drag) CopyKey() bool
 ```
 
-CopyKey reports whether the user holds the copy key (Control; Option on macOS): targets that can move or copy should copy.
+CopyKey reports whether the user holds the copy key (Control; Option on macOS): targets that can move or copy should copy. For a drag through the desktop it is what window.DropEvent.Mods says, where it says.
 
 <a name="Drag.DropPoint"></a>
 ### func (\*Drag) DropPoint

@@ -26,7 +26,8 @@ import (
 //
 // A drop moves the items unless the user holds the copy key (Control;
 // Option on macOS), as file managers do; a target may choose otherwise
-// (DragTarget.DragOver).
+// (DragTarget.DragOver). Over another window the copy key is known as far
+// as the system tells it (window.DropEvent.ModsKnown).
 //
 // A drag that comes from another application is a Drag too, with no
 // Source and no Items, also when that application uses this package:
@@ -134,7 +135,8 @@ func (d *Drag) finish(act window.DragAction) {
 }
 
 // CopyKey reports whether the user holds the copy key (Control; Option
-// on macOS): targets that can move or copy should copy.
+// on macOS): targets that can move or copy should copy. For a drag through
+// the desktop it is what window.DropEvent.Mods says, where it says.
 func (d *Drag) CopyKey() bool { return d.copyKey }
 
 // Mimes returns the MIME types a drag from another application offers,
@@ -481,6 +483,7 @@ func (r *Root) dragOut() {
 func (r *Root) abandonDrag() {
 	d := r.drag
 	act := window.DragNone
+	d.copyKey = r.mods.Has(dragCopyMod) // for a system that says no more
 	if d.dropped {
 		act = d.done
 	}

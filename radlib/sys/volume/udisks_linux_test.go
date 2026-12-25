@@ -342,6 +342,22 @@ func TestVolumeUDisksEjectTwiceMounted(t *testing.T) {
 	}
 }
 
+// TestVolumeUDisksUnmountTwiceMounted: Unmount leaves the file system
+// mounted nowhere.
+func TestVolumeUDisksUnmountTwiceMounted(t *testing.T) {
+	f := volumeStartUDisks(t, false)
+	f.setMounts("sdb1", "/run/media/ann/STICK", "/srv/stick")
+	if err := Unmount(volumeCtx(t), "/dev/sdb1", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.mounts("sdb1"); len(got) != 0 {
+		t.Errorf("still mounted: %d places", len(got))
+	}
+	if got := f.took(); !reflect.DeepEqual(got, []string{"unmount sdb1 ", "unmount sdb1 "}) {
+		t.Errorf("calls %q", got)
+	}
+}
+
 // TestVolumeUDisksEjectInUse: swap, LVM or RAID on the drive keeps it in
 // use, which Eject says before it changes anything.
 func TestVolumeUDisksEjectInUse(t *testing.T) {

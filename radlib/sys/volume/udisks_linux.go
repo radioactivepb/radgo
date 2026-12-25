@@ -199,6 +199,16 @@ func unmount(ctx context.Context, device string, opt Options) error {
 	if _, err := u.call(ctx, obj, udFS, "Unmount", "a{sv}", u.options(true)); err != nil {
 		return opErr("unmount", device, err)
 	}
+	// Mounted in more than one place, it has only left one of them.
+	v, err := u.c.GetProperty(ctx, udName, obj, udFS, "MountPoints")
+	if err != nil {
+		return opErr("unmount", device, udError(err))
+	}
+	if len(byteStrings(v)) > 0 {
+		if err := u.unmountAll(ctx, obj); err != nil {
+			return opErr("unmount", device, err)
+		}
+	}
 	return nil
 }
 

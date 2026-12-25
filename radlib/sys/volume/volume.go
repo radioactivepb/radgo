@@ -321,9 +321,9 @@ func Mount(ctx context.Context, device string, opt *Options) (mountPoint string,
 	return mount(ctx, device, options(opt))
 }
 
-// Unmount unmounts the file system on device. With opt.Force it does so
-// even while files on it are open; otherwise a file system in use gives
-// ErrBusy. opt may be nil. Unmount returns ErrNotFound (also for a
+// Unmount unmounts the file system on device, everywhere it is mounted.
+// With opt.Force it does so even while files on it are open; otherwise a
+// file system in use gives ErrBusy. opt may be nil. Unmount returns ErrNotFound (also for a
 // device that is not mounted), ErrBusy, ErrNotAuthorized, or
 // ErrUnsupported on systems other than Linux or without UDisks2.
 func Unmount(ctx context.Context, device string, opt *Options) error {

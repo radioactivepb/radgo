@@ -154,8 +154,9 @@
 // then, the deletion waits (ErrKept). But nothing shows a move when two such
 // files change places, when another one of that size and time takes the old
 // place, or when no sync has noted the moved file at the old place, because it
-// was saved just before or the sync was stopped. Then the folders differ from
-// then on and no sync says so, until one runs with Options.Checksum.
+// was saved just before, the sync was stopped, or the file was left out for its
+// name (ErrNameClash). Then the folders differ from then on and no sync says
+// so, until one runs with Options.Checksum.
 //
 // A file or folder that was moved is copied again on the other side, and the
 // old copy is kept as an old version. So moving much needs as much free space
@@ -183,6 +184,15 @@
 //
 // # Status
 //
-// Experimental: new in 0.4 and not yet used by an app. The API may change
-// when folders on servers (SFTP, WebDAV) are added.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// Checked with a simulated user against a plain model, with errors, full disks
+// and power cuts at any step, and with a sync in another process that is killed
+// again and again while users work in both folders (TestKillModel), on Linux
+// with ext4, XFS, Btrfs, tmpfs, NTFS (ntfs-3g, ignoring case), exFAT
+// (exfat-fuse) and ciopfs, and on small disks that get full. On macOS and
+// Windows the tests with real folders were run, but not yet TestKillModel. Not
+// tried: folders on file servers (SMB, NFS), a real power cut, and another sync
+// program at work in the same folders.
 package filesync

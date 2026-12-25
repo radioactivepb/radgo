@@ -154,3 +154,166 @@ func TestReadAllTextBound(t *testing.T) {
 		t.Errorf("320 MiB of formatted text: %v, want ErrTooLarge", err)
 	}
 }
+
+func TestSheetListedTwice(t *testing.T) {
+	b := ampBook(t, strings.Repeat(ampSheet, 100), "", "", "0")
+	if n := len(ampOpen(t, b).Sheets); n != 1 {
+		t.Errorf("%d sheets from one part", n)
+	}
+}
+
+func TestNestedSharedStringsCost(t *testing.T) {
+	b := ampBook(t, ampSheet, "", strings.Repeat(`<si>`, 200)+`<t>_x0041_`+strings.Repeat("a", 1<<20)+`</t>`+strings.Repeat(`</si>`, 200), "0")
+	ampCost(t, 100, 5*time.Second, func() { ampOpen(t, b) })
+}
+
+func TestSharedFormulaBound(t *testing.T) {
+	data := `<row><c><f t="shared" si="0">` + `"` + strings.Repeat("x", 4000) + `"</f></c></row>` +
+		strings.Repeat(`<row><c><f t="shared" si="0"/></c></row>`, 60000)
+	rows, err := ampOpen(t, ampBook(t, ampSheet, data, "", "0")).Sheets[0].Rows()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+	}
+	if !errors.Is(rows.Err(), ErrTooLarge) {
+		t.Errorf("400 MiB of formulas: %v, want ErrTooLarge", rows.Err())
+	}
+}
+
+func TestLongNamespaceCost(t *testing.T) {
+	data := `<worksheet xmlns="` + strings.Repeat("u", 16<<20) + `"><sheetData/>` + strings.Repeat(`<conditionalFormatting/>`, 5000) + `</worksheet>`
+	var in, out bytes.Buffer
+	b := ampBook(t, ampSheet, "", "", "0")
+	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := zip.NewWriter(&out)
+	for _, f := range zr.File {
+		if f.Name == "xl/worksheets/sheet1.xml" {
+			w, err := z.Create(f.Name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			in.WriteString(data)
+			w.Write(in.Bytes())
+			continue
+		}
+		if err := z.Copy(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s := ampOpen(t, out.Bytes()).Sheets[0]
+	ampCost(t, 200, 2*time.Second, func() {
+		if _, err := s.ConditionalFormats(); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+// ampMany builds a workbook of n sheets, each a part of its own with the
+// given relationships; extra and bookRels are added to it.
+func ampMany(t *testing.T, n int, sheetRels, bookRels string, extra map[string]string, each ...string) *Workbook {
+	t.Helper()
+	parts := map[string]string{"_rels/.rels": `<Relationships><Relationship Id="r" Type="` + ampT + `officeDocument" Target="xl/workbook.xml"/></Relationships>`}
+	var sheets, rels strings.Builder
+	rels.WriteString(bookRels)
+	for i := range n {
+		id := "s" + strconv.Itoa(i)
+		sheets.WriteString(`<sheet name="` + id + `" r:id="` + id + `"/>`)
+		rels.WriteString(`<Relationship Id="` + id + `" Type="` + ampT + `worksheet" Target="` + id + `.xml"/>`)
+		parts["xl/"+id+".xml"] = `<worksheet/>`
+		own := ""
+		if i < len(each) {
+			own = each[i] // a relationship of this sheet alone
+		}
+		parts["xl/_rels/"+id+".xml.rels"] = `<Relationships>` + sheetRels + own + `</Relationships>`
+	}
+	parts["xl/workbook.xml"] = `<workbook xmlns:r="x"><sheets>` + sheets.String() + `</sheets></workbook>`
+	parts["xl/_rels/workbook.xml.rels"] = `<Relationships>` + rels.String() + `</Relationships>`
+	for k, v := range extra {
+		parts[k] = v
+	}
+	var out bytes.Buffer
+	z := zip.NewWriter(&out)
+	for name, s := range parts {
+		w, err := z.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(s)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return ampOpen(t, out.Bytes())
+}
+
+// A part that belongs to one sheet is read for one, however many refer to it.
+func TestSheetsSharingAPart(t *testing.T) {
+	wb := ampMany(t, 30, `<Relationship Id="c" Type="`+ampT+`comments" Target="c.xml"/>`, "", map[string]string{
+		"xl/c.xml": `<comments><authors><author>a</author></authors><commentList><comment ref="A1" authorId="0"><text><t>x</t></text></comment></commentList></comments>`,
+	})
+	total := 0
+	for i := len(wb.Sheets) - 1; i >= 0; i-- {
+		c, err := wb.Sheets[i].Comments()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 && len(c) != 1 {
+			t.Errorf("the first sheet has %d comments, want 1", len(c))
+		}
+		total += len(c)
+	}
+	if total != 1 {
+		t.Errorf("%d comments from a part holding one", total)
+	}
+}
+
+func TestWorkbookPartsReadOnce(t *testing.T) {
+	rel := func(typ, target string) string {
+		return `<Relationship Id="` + target + `" Type="` + typ + `" Target="` + target + `"/>`
+	}
+	t.Run("persons", func(t *testing.T) {
+		parts := map[string]string{"xl/p.xml": `<personList>` + strings.Repeat(`<person displayName="n" id="i"/>`, 20000) + `</personList>`}
+		var sheetRels []string
+		for i := range 100 {
+			n := strconv.Itoa(i)
+			parts["xl/t"+n+".xml"] = `<ThreadedComments/>`
+			sheetRels = append(sheetRels, rel(ampT+"threadedComment", "t"+n+".xml"))
+		}
+		// Each sheet has threads of its own.
+		wb := ampMany(t, 100, "", rel(ampT+"person", "p.xml"), parts, sheetRels...)
+		ampCost(t, 200, 5*time.Second, func() {
+			for _, s := range wb.Sheets {
+				if _, err := s.Threads(); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	})
+	t.Run("cell pictures", func(t *testing.T) {
+		wb := ampMany(t, 100, "", rel(ampT+"sheetMetadata", "m.xml")+
+			rel("http://schemas.microsoft.com/office/2022/10/relationships/richValueRel", "v.xml")+
+			rel("http://schemas.microsoft.com/office/2017/06/relationships/rdRichValue", "r.xml")+
+			rel("http://schemas.microsoft.com/office/2017/06/relationships/rdRichValueStructure", "s.xml"),
+			map[string]string{
+				"xl/m.xml": `<metadata/>`, "xl/v.xml": `<richValueRels/>`, "xl/s.xml": `<rvStructures/>`,
+				"xl/r.xml": `<rvData>` + strings.Repeat(`<rv s="0"><v>0</v></rv>`, 20000) + `</rvData>`,
+			})
+		ampCost(t, 200, 5*time.Second, func() {
+			for _, s := range wb.Sheets {
+				if _, err := s.CellImages(); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	})
+}

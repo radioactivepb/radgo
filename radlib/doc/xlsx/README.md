@@ -239,7 +239,7 @@ var ErrClosed = errors.New("xlsx: writer closed")
 var ErrFormat = errors.New("xlsx: not a valid workbook")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge reports a sheet or cell that exceeds a size bound. ReadAll returns it for a grid too big to hold; Sheet.Rows reads such sheets.
+<a name="ErrTooLarge"></a>ErrTooLarge reports a sheet or cell that exceeds a size bound. ReadAll returns it for a grid too big to hold; Sheet.Rows reads such sheets. Both return it for a sheet whose formulas expand too far (see Sheet.Rows).
 
 ```go
 var ErrTooLarge = errors.New("xlsx: sheet or cell data too large")
@@ -1043,7 +1043,7 @@ Experimental: new in 0.6.
 func (s *Sheet) Comments() ([]Comment, error)
 ```
 
-Comments returns the sheet's comments, in file order. Excel 365 threaded comments are read through the plain comment Excel saves with each of them. The comments part is read on each call. Past 65,536 comments, 1 MiB of text or author name in one, or Options.MaxPartSize bytes of text in all, Comments returns an error wrapping ErrTooLarge. On any error, the comments read before it are returned with it.
+Comments returns the sheet's comments, in file order. Excel 365 threaded comments are read through the plain comment Excel saves with each of them. The comments part is read on each call. Past 65,536 comments, 1 MiB of text or author name in one, or Options.MaxPartSize bytes of text in all, Comments returns an error wrapping ErrTooLarge. On any error, the comments read before it are returned with it. A comments part belongs to one sheet: one that several sheets refer to is read for the first of them only. The same goes for the parts Threads and Images read.
 
 Experimental: new in 0.3.
 
@@ -1085,7 +1085,7 @@ ReadAll reads a whole sheet as displayed (Cell.String): one slice per row from t
 func (s *Sheet) Rows() (*Rows, error)
 ```
 
-Rows starts reading the sheet's rows.
+Rows starts reading the sheet's rows. Reading stops with ErrTooLarge on a sheet whose formulas over 8,192 bytes add up to more than 64 MiB, or whose shared formulas add up to more than 128 MiB, counting only what each cell's formula has past 512 bytes.
 
 <details><summary>Example</summary>
 <p>
@@ -1616,7 +1616,7 @@ type Workbook struct {
 func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error)
 ```
 
-Open reads a workbook's sheet list, shared strings and styles. Sheet data is read when asked for.
+Open reads a workbook's sheet list, shared strings and styles. Sheet data is read when asked for. A sheet listed with the same part as one before it is left out.
 
 <a name="OpenFile"></a>
 ### func OpenFile

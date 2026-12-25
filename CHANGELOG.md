@@ -32,6 +32,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - sys/serial (Windows): `SetOptions` no longer undoes `SetDTR` and `SetRTS`. (#431)
 - sys/service (Linux): a reinstall with a changed `Config.Listen` now opens the new address (when the service runs, at its next restart) (#472); `Install` refuses values systemd would not load, a `$` in the program path works, and `Uninstall` removes units systemd refuses to load (#473).
 - text/vt (#474): a character printed after IL, DL, IND or RI, with the line before full to its last column, lands where xterm puts it, not a row off, and EL with an unknown parameter erases nothing.
+- cad/dxf (#443, Experimental): a `^` in a text or name is written as `^ `, as DXF wants it, and `Read` takes that back. In a TEXT, `Read` makes a tab or line break (`^I`, `^J`, `^M`) a space. CAD programs took the `^` and the character after it for a control character, so `10^3` showed wrong.
+- cad/dwg, cad/dxf (#443, Experimental): PSLTSCALE is 0 for every sheet; the DXF had it in the header only, the DWG not at all. On a sheet that shows the model at a scale, dashes had their length on paper and not in the drawing.
 
 ### RadUI
 - widget/terminal (#434): text of a terminal drawn into a PDF can be copied and searched; it came out as wrong characters.
@@ -54,6 +56,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget: a Dropdown's menu opens at the current choice, and Down and Up go on from there. It closes with its dropdown, and an open menu closes when a dialog comes up. Cut and Copy in the context menu no longer empty the clipboard when the selection is gone. (#429)
 - widget (#97): while a `CodeEditor`'s completion list is open, moving the keyboard elsewhere, as a command palette does, now works; typing went on into the editor before.
 - window (macOS): a Cmd+Q the app refuses no longer closes the panels in floating windows (#475).
+- widget/CodeEditor (#469): with the completion list open, moving the caret or changing the text from the program (Select, SelectAll, Go to Definition, Replace, Undo, buffer edits) no longer makes Enter, Tab or a click delete text or panic, and a late answer's item no longer deletes a line break or program text put inside its range.
+- widget/lspedit (#470), **behaviour change**: with a server that names no versions, such as clangd, a rename, quick fix or server command no longer puts edits in the wrong place in another open document that was typed in while the server worked: the whole edit is now refused with a toast, also when a document it names was opened or closed meanwhile.
+- widget/lspedit (#471): Format Document asked twice no longer formats twice; a completion's import is no longer lost or misplaced when resolving the item fails or gives the edit again; a code action that turns out disabled on resolve says why and no longer runs its command.
 
 ## 0.5.1 (2026-12-24)
 

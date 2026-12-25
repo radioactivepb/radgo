@@ -1,6 +1,8 @@
 # Support policy
 
-This is the support policy for radgo 0.x (the old radlib-go and radui-go 2.x lines). It was decided on 2026-12-16
+This is the support policy for radgo 1.x. What a release may change is in
+[API.md](API.md), "Stability and experimental packages" and "Compatibility and
+deprecation". The rules for Go versions and platforms date from 2026-12-16
 (Josh).
 
 ## Go versions
@@ -27,8 +29,9 @@ Anything not listed may build, but no fixes are promised.
 
 | Version | Support |
 | --- | --- |
-| radgo 0.x (latest minor) | bug fixes and security fixes |
-| legacy radlib-go and radui-go 2.x and 1.x | none: everything that uses radlib and radui moves to radgo (Josh, 2026-12-17 for 1.x) |
+| radgo 1.x (latest minor) | bug fixes and security fixes |
+| radgo 0.x | none: move to 1.0 ([upgrade guide](docs/upgrading-from-0.6.md)) |
+| radlib-go and radui-go (the old repos) | none: everything that uses radlib and radui moves to radgo |
 
 Vulnerabilities: see [SECURITY.md](SECURITY.md).
 

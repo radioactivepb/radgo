@@ -412,7 +412,7 @@ func (d *Device) newBlock(n int) (*block, error) {
 	if d.err != nil {
 		return x, nil // nobody will read it
 	}
-	token, err := d.proc.link.pass(m.handle())
+	token, err := d.pass(m.handle())
 	if err != nil {
 		m.close()
 		return nil, err
@@ -423,6 +423,19 @@ func (d *Device) newBlock(n int) (*block, error) {
 	b.U64(token)
 	d.post(opMemory, b)
 	return x, nil
+}
+
+// pass hands h to the helper. d.mu is held, but not while it finds out why
+// that failed: the link can know before read does that the helper has ended.
+func (d *Device) pass(h handle) (uint64, error) {
+	token, err := d.proc.link.pass(h)
+	if err != nil {
+		if d.await(func() bool { return d.err != nil }, 200*time.Millisecond) {
+			return 0, d.err
+		}
+		return 0, fmt.Errorf("remote: a handle for the helper: %w", err)
+	}
+	return token, nil
 }
 
 // freeBlock gives memory back that no frame in flight uses. d.mu is held.

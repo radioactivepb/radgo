@@ -332,6 +332,13 @@ type Text struct {
 	TextStyle string
 	HAlign    HAlign
 	VAlign    VAlign
+	// Backwards mirrors the text left to right, and UpsideDown top to
+	// bottom, each about the point that places it: left text that is
+	// Backwards starts at Insert and runs against its Rotation. Between the
+	// two points of AlignFit it starts at Align. A slant is mirrored too.
+	// (DXF group 71, bits 2 and 4.)
+	Backwards  bool
+	UpsideDown bool
 }
 
 // Hatch is a solid fill bounded by one or more closed loops, filled with
@@ -499,7 +506,7 @@ type Drawing struct {
 // page at full size has a window as large as its paper.
 type Layout struct {
 	// Name is the text on the tab. The writers replace the characters
-	// AutoCAD does not allow in a name (<>/\":;?*|=`) with underscores, cut
+	// AutoCAD does not allow in a name (<>/\":;?*|,=`) with underscores, cut
 	// it to 255 bytes as stored, and put a number after a name that is
 	// taken, without regard to case: "Page (2)".
 	Name string

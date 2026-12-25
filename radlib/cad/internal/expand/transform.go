@@ -307,6 +307,13 @@ func (m Matrix) text(t *drawing.Text) (ok bool) {
 	// along the baseline; y is its slanted up stroke.
 	s, c := Sincos(t.Rotation)
 	slant := math.Tan(t.Oblique * math.Pi / 180)
+	// The letters of a text that is mirrored one way lean the other way. The
+	// rest of the sum is the same for it.
+	lean := 1.0
+	if t.Backwards != t.UpsideDown {
+		lean = -1
+	}
+	slant *= lean
 	if m.det() < 0 {
 		// Mirrored letters: read the baseline the other way, so that they
 		// are upright over the same box and lean as before, and anchor the
@@ -329,7 +336,7 @@ func (m Matrix) text(t *drawing.Text) (ok bool) {
 		up = math.Hypot(m.A, m.B)
 	} else {
 		t.WidthScale = xl / up
-		t.Oblique = math.Atan2(x.Dot(y)/xl, up) * 180 / math.Pi
+		t.Oblique = lean * math.Atan2(x.Dot(y)/xl, up) * 180 / math.Pi
 	}
 	t.Height *= up
 	if m.A != 1 || m.B != 0 || m.C != 0 || m.D <= 0 {

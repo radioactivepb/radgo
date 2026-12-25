@@ -36,6 +36,7 @@ func placeText(e *drawing.Text, width float64) (place, bool) {
 	}
 	start := e.Insert
 	along, up := 0.0, 0.0 // from the start to Align, with capitals 1 high
+	between := false      // it fills the space between the two points
 	ha, va := e.HAlign, e.VAlign
 	if ha < 0 || ha > drawing.AlignFit {
 		ha = drawing.AlignLeft
@@ -43,6 +44,7 @@ func placeText(e *drawing.Text, width float64) (place, bool) {
 	switch ha {
 	case alignAligned, drawing.AlignFit:
 		if long := d.Len(); long > 0 {
+			between = true
 			turn = math.Atan2(d.Y, d.X)
 			if e.HAlign == drawing.AlignFit {
 				wide = long / (width * h)
@@ -75,6 +77,15 @@ func placeText(e *drawing.Text, width float64) (place, bool) {
 	lean := math.Tan(min(max(math.Remainder(e.Oblique, 180), -85), 85) * math.Pi / 180)
 	x := drawing.Point{X: cos, Y: sin}.Scale(h)
 	y := drawing.Point{X: -sin, Y: cos}.Scale(h)
+	if e.Backwards {
+		x = x.Scale(-1)
+		if between {
+			start = e.Align
+		}
+	}
+	if e.UpsideDown {
+		y = y.Scale(-1)
+	}
 	p := place{along: x.Scale(wide), up: y.Add(x.Scale(lean))}
 	p.start = start.Sub(p.along.Scale(along)).Sub(y.Scale(up))
 	return p, !badPoint(p.start) && !badPoint(p.along) && !badPoint(p.up)

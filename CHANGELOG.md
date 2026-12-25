@@ -14,6 +14,13 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## Unreleased (0.7)
+
+### RadLib
+- app/pack (#514): `App.AdHocSign` signs a macOS .app ad hoc on any system.
+- cad/drawing (538): `Text.Backwards` and `Text.UpsideDown` for mirrored text. cad/dxf and cad/dwg read and write them, and cad/render draws them. Code that makes a `Text` without field names must change.
+- image/vectorize (532): `Trace` takes about a third of the time on dense sheets, with the same result.
+
 ## 0.6.2 (2026-12-25)
 
 Release notes: [release/v0.6.2-notes.md](release/v0.6.2-notes.md).

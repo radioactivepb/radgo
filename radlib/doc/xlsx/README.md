@@ -678,8 +678,8 @@ Experimental: new in 0.3.
 type Image struct {
     Anchor Anchor
     // Data is the image file. It is nil with Options.NoImages. Images
-    // that use the same part share one Data slice: copy it before
-    // changing it.
+    // that use the same part share one Data slice, on one sheet or on
+    // several: copy it before changing it.
     Data []byte
     // ContentType is the MIME type, such as "image/png".
     ContentType string
@@ -735,7 +735,7 @@ type Options struct {
     // MaxPartSize limits the decompressed size of each part of the file
     // (sheets, shared strings), in bytes; 0 means 512 MiB. Parts together
     // have the same limit on what they decompress to far past their
-    // compressed sizes: see Open. A negative value means
+    // compressed sizes: see Open and Sheet.Images. A negative value means
     // no limit, for trusted files only: a zip entry of a few KiB can then
     // decompress to more bytes than memory holds.
     MaxPartSize int64
@@ -1034,7 +1034,7 @@ type Sheet struct {
 func (s *Sheet) CellImages() ([]CellImage, error)
 ```
 
-CellImages returns the pictures that are values of the sheet's cells (not those placed over them, which Images returns), in file order. The sheet and the parts describing the pictures are read on each call, with the limits of Images, except that it reads up to 1,048,576 pictured cells (MaxRows). Cells that hold the same picture share its Data: copy it before changing it.
+CellImages returns the pictures that are values of the sheet's cells (not those placed over them, which Images returns), in file order. The sheet and the parts describing the pictures are read on each call, with the limits of Images, except that it reads up to 1,048,576 pictured cells (MaxRows). Cells that hold the same picture share its Data, on one sheet or on several: copy it before changing it.
 
 Experimental: new in 0.6.
 
@@ -1069,7 +1069,7 @@ Experimental: new in 0.3.
 func (s *Sheet) Images() ([]Image, error)
 ```
 
-Images returns the sheet's pictures, in drawing order. Only pictures placed directly in a drawing anchor are read: charts, shapes and pictures inside groups are left out. The drawing and image parts are read on each call. One call reads at most 65,536 pictures and Options.MaxPartSize bytes of image data in all (512 MiB by default); past that, Images returns the images read so far and an error wrapping ErrTooLarge. On any error, the images read before it are returned with it.
+Images returns the sheet's pictures, in drawing order. Only pictures placed directly in a drawing anchor are read: charts, shapes and pictures inside groups are left out. The drawing parts are read on each call; an image part that several sheets show is read at most twice, and the workbook then keeps it. One call returns at most 65,536 pictures and Options.MaxPartSize bytes of image data in all (512 MiB by default). The workbook's image parts together have the same limit, for which only what a part has beyond 32 times its compressed size counts, once for each part. Past a limit, Images returns the images read so far and an error wrapping ErrTooLarge. On any error, the images read before it are returned with it.
 
 Experimental: new in 0.3.
 

@@ -450,3 +450,42 @@ func TestKeepEmptyRuns(t *testing.T) {
 		t.Errorf("without KeepEmptyRuns: %08b, %v; want ErrFormat", got, err)
 	}
 }
+
+// DecodeMMR reads just the rows it is asked for, black as 1, and the end code
+// if there is one.
+func TestDecodeMMR(t *testing.T) {
+	// 8 x 3: a white row twice (V0), then white 0, black 8.
+	const rows = "1" + "1" + "001" + "00110101" + "000101"
+	const eofb = "000000000001" + "000000000001"
+	pack := func(bits string) (out []byte) {
+		for i, c := range bits {
+			if i%8 == 0 {
+				out = append(out, 0)
+			}
+			out[i/8] |= byte(c-'0') << (7 - i%8)
+		}
+		return out
+	}
+	for _, end := range []string{"", eofb} {
+		data := pack(rows + end)
+		out, used, err := DecodeMMR(append(data, 0xAB, 0xCD), 8, 3)
+		if err != nil || !bytes.Equal(out, []byte{0, 0, 0xFF}) || used != len(data) {
+			t.Errorf("end %q: %x, %d of %d bytes, %v", end, out, used, len(data), err)
+		}
+	}
+	for name, c := range map[string]struct {
+		data          []byte
+		columns, rows int
+	}{
+		"cut short":  {pack(rows)[:1], 8, 3},
+		"ends early": {pack("11" + eofb), 8, 3},
+		"no data":    {nil, 8, 1},
+		"no columns": {pack(rows), 0, 3},
+		"no rows":    {pack(rows), 8, 0},
+		"too wide":   {pack(rows), MaxColumns + 1, 3},
+	} {
+		if out, _, err := DecodeMMR(c.data, c.columns, c.rows); !errors.Is(err, ErrFormat) || out != nil {
+			t.Errorf("%s: %x, %v", name, out, err)
+		}
+	}
+}

@@ -169,6 +169,69 @@ func jpegBytes(t testing.TB, w, h int) []byte {
 	return b.Bytes()
 }
 
+// jbig2Page is a JBIG2 page of 8 x 3 pixels, in two parts: the page itself,
+// and a region that makes its last row black.
+func jbig2Page() (page, region []byte) {
+	segment := func(n, kind byte, data ...byte) []byte {
+		return append([]byte{0, 0, 0, n, kind, 0, 1, 0, 0, 0, byte(len(data))}, data...)
+	}
+	size := []byte{0, 0, 0, 8, 0, 0, 0, 3}
+	page = segment(0, 48, slices.Concat(size, make([]byte, 11))...)
+	// MMR: V0, V0, then a horizontal code with runs of 0 white and 8 black.
+	region = segment(1, 39, slices.Concat(size, make([]byte, 9), []byte{1, 0b11001001, 0b10101000, 0b10100000})...)
+	return page, region
+}
+
+func TestDecodeImageJBIG2(t *testing.T) {
+	page, region := jbig2Page()
+	whole := slices.Concat(page, region)
+	const dim = "/Subtype /Image /Width 8 /Height 3 /BitsPerComponent 1 /Filter /JBIG2Decode "
+	black, white := color.Gray{}, color.Gray{Y: 255}
+	red, blue := color.RGBA{255, 0, 0, 255}, color.RGBA{0, 0, 255, 255}
+	for _, c := range []struct {
+		name string
+		img  string
+		more []string
+		rows [2]color.Color // the first and the last
+	}{
+		{"grey", dataStream(dim+"/ColorSpace /DeviceGray", whole), nil, [2]color.Color{white, black}},
+		{"no colour space", dataStream(dim, whole), nil, [2]color.Color{white, black}},
+		{"decode", dataStream(dim+"/ColorSpace /DeviceGray /Decode [1 0]", whole), nil, [2]color.Color{black, white}},
+		{"indexed", dataStream(dim+"/ColorSpace [/Indexed /DeviceRGB 1 <FF00000000FF>]", whole), nil, [2]color.Color{blue, red}},
+		{"stencil", dataStream(dim+"/ImageMask true", whole), nil, [2]color.Color{color.Alpha{}, color.Alpha{A: 255}}},
+		{"globals", dataStream(dim+"/ColorSpace /DeviceGray /DecodeParms << /JBIG2Globals 5 0 R >>", region), []string{dataStream("", page)}, [2]color.Color{white, black}},
+		{"filters", dataStream("/Subtype /Image /Width 8 /Height 3 /BitsPerComponent 1 /ColorSpace /DeviceGray /Filter [/FlateDecode /JBIG2Decode] /DecodeParms [null << /JBIG2Globals 5 0 R >>]", zlibBytes(region)),
+			[]string{dataStream("/Filter /FlateDecode", zlibBytes(page))}, [2]color.Color{white, black}},
+	} {
+		r, s := imageReader(t, nil, c.img, c.more...)
+		img, err := r.DecodeImage(s, nil)
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if img.Bounds() != image.Rect(0, 0, 8, 3) {
+			t.Errorf("%s: %v", c.name, img.Bounds())
+		}
+		for x := range 8 {
+			for i, y := range []int{0, 2} {
+				if got, want := color.RGBA64Model.Convert(img.At(x, y)), color.RGBA64Model.Convert(c.rows[i]); got != want {
+					t.Errorf("%s: %d, %d: %v, want %v", c.name, x, y, got, want)
+				}
+			}
+		}
+	}
+	// A damaged image is an error, and its pixels count.
+	r, s := imageReader(t, nil, dataStream(dim+"/ColorSpace /DeviceGray", whole[:len(whole)-3]))
+	if _, err := r.DecodeImage(s, nil); !errors.Is(err, ErrMalformed) {
+		t.Errorf("cut short: %v", err)
+	}
+	big := dataStream("/Subtype /Image /Width 8000 /Height 8000 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode", whole)
+	r, s = imageReader(t, &Options{MaxDecodeTotal: 60e6}, big)
+	if _, err := r.DecodeImage(s, nil); !errors.Is(err, ErrDecodeBudget) {
+		t.Errorf("64 million pixels: %v", err)
+	}
+}
+
 func TestDecodeImageErrors(t *testing.T) {
 	const dim = "/Subtype /Image /Width 2 /Height 2 "
 	const rgb = dim + "/BitsPerComponent 8 /ColorSpace /DeviceRGB "
@@ -181,7 +244,8 @@ func TestDecodeImageErrors(t *testing.T) {
 		more []string
 	}{
 		{"jpx", dataStream(rgb+"/Filter /JPXDecode", px), errors.ErrUnsupported, nil},
-		{"jbig2", dataStream(rgb+"/Filter /JBIG2Decode", px), errors.ErrUnsupported, nil},
+		{"jbig2", dataStream(rgb+"/Filter /JBIG2Decode", px), ErrMalformed, nil},
+		{"jbig2 file", dataStream(rgb+"/Filter /JBIG2Decode", []byte("\x97JB2\r\n\x1a\n\x01")), ErrUnsupportedImage, nil},
 		{"unknown filter", dataStream(rgb+"/Filter /Nope", px), errors.ErrUnsupported, nil},
 		{"separation", dataStream(dim+"/BitsPerComponent 8 /ColorSpace [/Separation /X /DeviceRGB 5 0 R]", px), ErrUnsupportedImage, nil},
 		{"devicen", dataStream(dim+"/BitsPerComponent 8 /ColorSpace [/DeviceN [/X] /DeviceRGB 5 0 R]", px), ErrUnsupportedImage, nil},

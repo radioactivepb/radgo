@@ -75,6 +75,7 @@ func newWorld(t testing.TB, seed int64) *world {
 		d.noSwap = w.r.Intn(2) == 0
 		d.plain = w.r.Intn(4) == 0
 		d.sidecars = seed%int64(4+i) == 0
+		d.madeUp = seed%int64(5+2*i) == 1
 		w.mem[i], w.disks[i] = d, d
 	}
 	path := filepath.Join(t.TempDir(), "state")

@@ -134,6 +134,11 @@ func TestImageCutByScrollRegion(t *testing.T) {
 		{"past its end", region + "\x1b[5H" + rawImage("i=1,C=1", 10, 40) + "\x1b[S", "1: row 4+2 y 0 h 40 src 0-40"},
 		{"past the end of one from the top", "\x1b[1;5r\x1b[5H" + rawImage("i=1,C=1", 10, 40) + "\x1b[S", "1: row 4+2 y 0 h 40 src 0-40"},
 		{"enlarged, row by row", region + "\x1b[2H" + rawImage("i=1,C=1,c=1,r=4", 1, 2) + "\x1b[S\x1b[S", "1: row 1+2 y 0 h 40 src 1-2"},
+		{"placed at the end", region + "\x1b[5H" + rawImage("i=1", 10, 40), "1: row 3+2 y 0 h 40 src 0-40"},
+		{"placed at the end from the top", "\x1b[1;5r\x1b[5H" + rawImage("i=1", 10, 40), "1: row 3+2 y 0 h 40 src 0-40"},
+		{"placed, too tall", region + "\x1b[4H" + rawImage("i=1", 10, 120), "1: row 1+4 y 0 h 80 src 40-120"},
+		{"placed above it, too tall", region + "\x1b[1H" + rawImage("i=1", 10, 120), "1: row 0+6 y 0 h 120 src 0-120"},
+		{"placed at the end, alternate screen", "\x1b[?1049h\x1b[1;5r\x1b[5H" + rawImage("i=1", 10, 40), "1: row 3+2 y 0 h 40 src 0-40"},
 		{"no region", "\x1b[1H" + rawImage("i=1,C=1", 10, 60) + "\x1b[S", "1: row -1+3 y 0 h 60 src 0-60"},
 	} {
 		s, _ := newGfxScreen(10, 6)
@@ -144,6 +149,43 @@ func TestImageCutByScrollRegion(t *testing.T) {
 	}
 }
 
+// So do sixels, with the line below them.
+func TestSixelAtEndOfRegion(t *testing.T) {
+	for _, region := range []string{"\x1b[1;5r", "\x1b[2;5r", "\x1b[?1049h\x1b[1;5r"} {
+		s, _ := newGfxScreen(10, 6)
+		s.Write([]byte(region + "\x1b[5Hab\r\n\x1bP0;1q\"1;1;10;40#1!10~-!10~-!10~-!10~-!10~-!10~-!10~\x1b\\"))
+		im := s.Images(0)
+		if len(im) != 1 || im[0].Row+im[0].Rows != 4 {
+			t.Errorf("%q: %s, want it to end at row 4", region, placed(s))
+		}
+	}
+}
+
+// Images of the alternate screen stay with its text while the main one
+// scrolls or gets another size.
+func TestHiddenImagesStay(t *testing.T) {
+	for _, in := range []string{"\x1b[6H\n", "\x1b[6H" + strings.Repeat("\n", 30)} {
+		s, _ := newGfxScreen(10, 6)
+		s.Write([]byte("\n\n\n\n\n\n\n\n\x1b[?47h\x1b[3H" + rawImage("i=1,C=1", 10, 40) + "\x1b[?47l" + in))
+		s.Resize(5, 6)
+		s.Write([]byte("\x1b[?47h"))
+		if got, want := placed(s), "1: row 2+2 y 0 h 40 src 0-40"; got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Whether an image is partly below the region depends on the screen's height.
+func TestImageAfterNewHeight(t *testing.T) {
+	s, _ := newGfxScreen(20, 10)
+	s.Write([]byte("\x1b[?1049h\x1b[1;5r\x1b[4H" + rawImage("i=1,C=1", 10, 60) + "\x1b[S"))
+	s.Resize(20, 5)
+	s.Write([]byte("\x1b[S"))
+	if got, want := placed(s), "1: row 2+3 y 0 h 60 src 0-60"; got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+}
+
 // Cells of another size scale what is left of a cut image.
 func TestCutImageScales(t *testing.T) {
 	s, _ := newGfxScreen(10, 6)
@@ -151,6 +193,19 @@ func TestCutImageScales(t *testing.T) {
 	s.SetCellPixels(20, 40)
 	if got, want := placed(s), "1: row 1+2 y 0 h 80 src 20-60"; got != want {
 		t.Errorf("%q, want %q", got, want)
+	}
+}
+
+// An image that is cut while the cells have another form gets its own back.
+func TestCutImageKeepsWidth(t *testing.T) {
+	s, _ := newGfxScreen(20, 10)
+	s.Write([]byte("\x1b[2;8r\x1b[2H" + rawImage("i=1,C=1", 40, 80)))
+	s.SetCellPixels(10, 40)
+	s.Write([]byte("\x1b[S"))
+	s.SetCellPixels(10, 20)
+	im := s.Images(0)
+	if len(im) != 1 || im[0].W != 40 || im[0].H <= 0 || im[0].H >= 80 {
+		t.Errorf("%s, %d wide; want 40", placed(s), im[0].W)
 	}
 }
 
@@ -178,6 +233,54 @@ func TestKittyDeleteRange(t *testing.T) {
 		}
 		if fmt.Sprint(shown) != c.shown || fmt.Sprint(kept) != c.kept {
 			t.Errorf("%s: shows %v and keeps %v, want %s and %s", c.del, shown, kept, c.shown, c.kept)
+		}
+	}
+}
+
+// Ids go up to 4294967295, and images without one are not in any range.
+func TestKittyDeleteLargeIDs(t *testing.T) {
+	for _, c := range []struct{ del, kept string }{
+		{"x=1,y=4294967295", ""},
+		{"x=2000000000,y=2000000001", "[1073741824 3000000000]"},
+	} {
+		s, _ := newGfxScreen(20, 5)
+		s.Write([]byte(rawImage("i=1073741824", 10, 20) + rawImage("i=2000000000", 10, 20) + rawImage("i=3000000000", 10, 20) + rawImage("C=1", 10, 20)))
+		s.Write([]byte("\x1b_Ga=d,d=R," + c.del + "\x1b\\"))
+		var kept []uint32
+		for im := s.gfx.oldest; im != nil; im = im.newer {
+			if !im.own {
+				kept = append(kept, im.ID)
+			}
+		}
+		if own := s.gfx.newest; own == nil || !own.own {
+			t.Errorf("%s: the image without an id is gone", c.del)
+		}
+		if got := fmt.Sprint(kept); got != c.kept && (kept != nil || c.kept != "") {
+			t.Errorf("%s keeps %s, want %s", c.del, got, c.kept)
+		}
+	}
+}
+
+// The base64 of a whole image may be cut anywhere.
+func TestKittyChunksCutAnywhere(t *testing.T) {
+	pix := make([]byte, 4*3*3)
+	for i := range pix {
+		pix[i] = byte(i * 77)
+	}
+	all := base64.StdEncoding.EncodeToString(pix)
+	for k := 1; k < len(all); k++ {
+		s, rep := newGfxScreen(10, 5)
+		in := "\x1b_Gi=1,f=24,s=4,v=3,m=1;"
+		for rest := all; ; in += "\x1b_Gm=1;" {
+			n := min(k, len(rest))
+			in, rest = in+rest[:n]+"\x1b\\", rest[n:]
+			if rest == "" {
+				break
+			}
+		}
+		s.Write([]byte(in + "\x1b_Gm=0;\x1b\\"))
+		if img := s.gfx.images[1]; img == nil || img.Pix.Pix[4*11+2] != pix[35] {
+			t.Errorf("parts of %d: %q", k, *rep)
 		}
 	}
 }

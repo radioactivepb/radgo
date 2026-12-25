@@ -997,6 +997,20 @@ func (s *Screen) switchScreen(alt, saveCursor, clear bool) {
 		}
 		s.deletePlacements(func(p *Placement) bool { return p.alt })
 	}
+	if alt != s.modes.AltScreen {
+		// Rows of the alternate screen have no line numbers of their own
+		// that stay: while it is hidden its images count from its top.
+		base := s.hist.total
+		if !alt {
+			base = -base
+		}
+		s.gfx.empty = emptyRows{}
+		for _, p := range s.gfx.placements {
+			if p.alt {
+				p.line += base
+			}
+		}
+	}
 	s.modes.AltScreen = alt
 	s.pointerShape, s.otherPointer = s.otherPointer, s.pointerShape
 	s.pointerStack, s.otherStack = s.otherStack, s.pointerStack

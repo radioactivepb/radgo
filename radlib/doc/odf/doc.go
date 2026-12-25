@@ -27,8 +27,8 @@
 //
 // Both write the parts ReadText and ReadSpreadsheet read. A written file
 // reads back to the same model, except for what WriteText says it leaves
-// out and the Style of cells without content, which ReadSpreadsheet does
-// not give. Text documents have their comments,
+// out and for looks that fill a sheet to its edge (see Sheet.Rows). Text
+// documents have their comments,
 // headers and footers, and spreadsheet cells their looks (CellStyle),
 // read and written. WriteFlatText and
 // Spreadsheet.WriteFlat write the flat XML forms (.fodt, .fods).

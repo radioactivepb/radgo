@@ -19,7 +19,17 @@ type Sheet struct {
 	Name   string // the tab name
 	Hidden bool   // hidden from the tab bar
 	// Rows are the sheet's rows from the first, each as long as its last
-	// non-empty cell; trailing empty rows are dropped.
+	// cell with content or a look (Cell.Style); trailing rows with neither
+	// are dropped. A coloured cell without content is a Cell with only its
+	// Style set.
+	//
+	// Sheets are often coloured to their edge. A look of cells without
+	// content that reaches column 1,024 (a whole row, say) or row 65,536
+	// (a whole column) is given only as far as the rest of the sheet
+	// reaches: its content and its other looks. So a coloured row under a
+	// table's heading is as wide as the table, not as the sheet. Looks
+	// are also left out where their cells would take the spreadsheet past
+	// MaxCells; they never make reading fail.
 	Rows [][]Cell
 }
 
@@ -42,11 +52,9 @@ type Cell struct {
 	SpanCols, SpanRows int
 	Covered            bool // hidden under a merged range
 	// Style is how the cell looks, or nil for a plain cell.
-	// ReadSpreadsheet gives it on cells that have content. Cells that
-	// look the same may share one CellStyle: don't change it in place.
-	// A cell with a Style and no content is written but not read back, so
-	// a coloured empty cell is lost when a sheet is read and written
-	// again.
+	// ReadSpreadsheet gives it on cells with and without content (see
+	// Sheet.Rows). Cells that look the same may share one CellStyle:
+	// don't change it in place.
 	//
 	// Experimental: new in 0.6.
 	Style *CellStyle
@@ -152,7 +160,8 @@ func (s *Sheet) Strings() [][]string {
 // ReadText expands a document's tables into), counting repeated and padding cells. Repeat counts let a tiny file
 // describe millions of cells; past this (about four million, half a
 // gigabyte of Cell values), reading fails with
-// ErrTooLarge.
+// ErrTooLarge. Cells that only have a look don't make it fail: see
+// Sheet.Rows.
 const MaxCells = 1 << 22
 
 // ErrTooLarge reports a spreadsheet with more than MaxCells cells, a text
@@ -178,11 +187,16 @@ func ReadSpreadsheetFile(name string, opt *Options) (*Spreadsheet, error) {
 // ReadSpreadsheet reads the sheets of an OpenDocument spreadsheet:
 // cells with their displayed text, typed value and formula, merged
 // ranges, hidden sheets and the cells' looks. Repeated rows and cells are
-// expanded, and trailing empty ones dropped. A file that expands to more
-// than MaxCells cells, or whose repeated cells would hold more than 128
-// MiB of text in all, not counting 128 bytes for each, fails with
-// ErrTooLarge.
+// expanded, and trailing ones with neither content nor a look dropped
+// (see Sheet.Rows). A file that expands to more than MaxCells cells, or
+// whose repeated cells would hold more than 128 MiB of text in all, not
+// counting 128 bytes for each, fails with ErrTooLarge.
 func ReadSpreadsheet(r io.ReaderAt, size int64, opt *Options) (*Spreadsheet, error) {
+	return readSpreadsheet(r, size, opt, MaxCells)
+}
+
+// readSpreadsheet is ReadSpreadsheet with maxCells for MaxCells.
+func readSpreadsheet(r io.ReaderAt, size int64, opt *Options, maxCells int) (*Spreadsheet, error) {
 	p, err := openPkg(r, size, opt)
 	if err != nil {
 		return nil, err
@@ -205,16 +219,23 @@ func ReadSpreadsheet(r io.ReaderAt, size int64, opt *Options) (*Spreadsheet, err
 	}
 	ss := &Spreadsheet{}
 	looks := newCellStyles(newStyles(p))
-	budget, copies := MaxCells, maxCopied
+	budget, copies, work := maxCells, maxCopied, maxCells
+	var empty [][]lookRows // each sheet's, for when the content is read
 	for _, t := range body.kids {
 		if !t.is(nsTable, "table") {
 			continue
 		}
 		sh := &Sheet{Name: t.attr(nsTable, "name"), Hidden: hidden[t.attr(nsTable, "style-name")]}
-		if err := readRows(t, sh, looks, &budget, &copies); err != nil {
+		rows, err := readRows(t, sh, looks, &budget, &copies, &work)
+		if err != nil {
 			return nil, err
 		}
 		ss.Sheets = append(ss.Sheets, sh)
+		empty = append(empty, rows)
+	}
+	// Content comes first: looks get what it leaves of MaxCells.
+	for i, sh := range ss.Sheets {
+		addLooks(sh, empty[i], &budget)
 	}
 	return ss, nil
 }
@@ -229,6 +250,7 @@ type tableReader struct {
 	// hold besides the first, past freeCopied in each.
 	copies *int
 	empty  int // empty rows not yet appended
+	blanks emptyLooks
 }
 
 // copied takes n repeats of size bytes off copies.
@@ -243,15 +265,18 @@ func (tr *tableReader) copied(n, size int) error {
 // copySize is what a copy of a cell takes off tableReader.copies.
 func (c *Cell) copySize() int { return max(len(c.Text)+len(c.Value)+len(c.Formula)-freeCopied, 0) }
 
-func readRows(e *node, sh *Sheet, looks *cellStyles, budget, copies *int) error {
+// readRows reads a table's cells with content into sh.Rows, and returns
+// the looks of those without, for addLooks.
+func readRows(e *node, sh *Sheet, looks *cellStyles, budget, copies, work *int) ([]lookRows, error) {
 	tr := &tableReader{sh: sh, looks: looks, budget: budget, copies: copies}
 	tr.columns.add(e, looks, 0)
+	tr.blanks = emptyLooks{columns: tr.columns.styled(), work: work}
 	if err := tr.rows(e); err != nil {
-		return err
+		return nil, err
 	}
 	// Trailing empty rows (sheets often end with one repeated a million
-	// times to fill the grid) are dropped.
-	return nil
+	// times to fill the grid) are not appended.
+	return tr.blanks.rows, nil
 }
 
 func (tr *tableReader) rows(e *node) error {
@@ -271,6 +296,7 @@ func (tr *tableReader) rows(e *node) error {
 			if n, err := strconv.Atoi(k.attr(nsTable, "number-rows-repeated")); err == nil && n > 1 {
 				rep = n
 			}
+			tr.blanks.endRow(rep, len(row) > 0)
 			if len(row) == 0 {
 				// Empty rows count only when content follows. rep is
 				// clamped first so the sum cannot wrap (#393).
@@ -318,6 +344,19 @@ func (tr *tableReader) row(e *node) ([]Cell, error) {
 	rowFound := false
 	var row []Cell
 	pending := 0 // empty cells not yet appended
+	// look returns the style of a cell that it or its row names.
+	look := func(name string) (*CellStyle, bool) {
+		if name != "" {
+			return tr.looks.get(name), true
+		}
+		if rowStyle == "" {
+			return nil, false
+		}
+		if !rowFound {
+			rowLook, rowFound = tr.looks.get(rowStyle), true
+		}
+		return rowLook, true
+	}
 	for _, c := range e.kids {
 		covered := c.is(nsTable, "covered-table-cell")
 		if !c.is(nsTable, "table-cell") && !covered {
@@ -330,6 +369,8 @@ func (tr *tableReader) row(e *node) ([]Cell, error) {
 			rep = n
 		}
 		if cell == (Cell{}) {
+			own, named := look(c.attr(nsTable, "style-name"))
+			tr.blanks.blank(len(row)+pending, rep, named, own)
 			pending += min(rep, 1<<20) // clamped so the sum cannot wrap (#393)
 			if pending > 1<<20 {
 				pending = 1 << 20 // beyond the last column; only matters if content follows
@@ -348,20 +389,10 @@ func (tr *tableReader) row(e *node) ([]Cell, error) {
 		}
 		// The cell's own style, else the row's, else each column's. The
 		// name is looked up here, not once per repeated cell.
-		name := c.attr(nsTable, "style-name")
-		var look *CellStyle
-		switch {
-		case name != "":
-			look = tr.looks.get(name)
-		case rowStyle != "":
-			if !rowFound {
-				rowLook, rowFound = tr.looks.get(rowStyle), true
-			}
-			look = rowLook
-		}
+		own, named := look(c.attr(nsTable, "style-name"))
 		for range rep {
-			cell.Style = look
-			if name == "" && rowStyle == "" {
+			cell.Style = own
+			if !named {
 				cell.Style = tr.columns.at(len(row))
 			}
 			row = append(row, cell)

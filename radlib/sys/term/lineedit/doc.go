@@ -17,10 +17,13 @@
 // deletes the word before the cursor up to a space, Alt+Backspace the
 // word before it, and Alt+D the word after it. Ctrl+K deletes to the end
 // of the line and Ctrl+U to its start. Ctrl+Y puts back the last text
-// deleted. Ctrl+T swaps two characters, Ctrl+_ undoes, and Ctrl+L clears
-// the screen. Up, Down, Ctrl+P and Ctrl+N move between rows of multiline
-// text, and through the history from the first or last row. Alt+Enter
-// inserts a newline. Ctrl+Z suspends the program on Unix.
+// deleted; kills that follow one another make one text, and it stays for
+// the next ReadLine. Ctrl+T swaps two characters, Ctrl+_ undoes, and
+// Ctrl+L clears the screen. Up, Down, Ctrl+P and Ctrl+N move between
+// rows of multiline text, and through the history from the first or last
+// row; an entry keeps what was edited in it until the line is entered,
+// and the history itself does not change. Alt+Enter inserts a newline.
+// Ctrl+Z suspends the program on Unix.
 //
 // The cursor moves by grapheme cluster, so an emoji sequence or a letter
 // with combining marks is one character.
@@ -32,14 +35,25 @@
 // it backward as you type and Ctrl+S forward; Ctrl+R or Ctrl+S again
 // finds the next match, Backspace shortens the search, Enter takes the
 // match and runs it, Esc or another key takes it for editing, and
-// Ctrl+G goes back to the text from before the search.
+// Ctrl+G goes back to the text from before the search. Ctrl+R or Ctrl+S
+// with nothing typed takes the last search that found a line.
 //
 // Set [Options.Complete] for Tab completion. One candidate is inserted
-// with a space after it (unless [Completion].NoSpace is set); several
+// with a space after it at the end of a line (unless
+// [Completion].NoSpace is set); several
 // insert the prefix they share, and a second Tab lists them, with their
 // descriptions, above the prompt. The REPL example shows completion
 // through [git.radon.win/radon/radgo/radlib/app/cli], the same as the
 // shell completion scripts.
+//
+// # Differences from GNU readline
+//
+// Words are those of UAX 29, so "foo.bar" and "don't" are one word each
+// to Alt+B, Alt+F, Alt+D and Alt+Backspace. Ctrl+R again goes to another
+// line, not to an earlier place in the same one. Not there: Alt+< and
+// Alt+>, Alt+. (the last argument), Alt+U, Alt+L and Alt+C (case), Alt+T,
+// Alt+Y (older kills), Ctrl+V (a key as it is), numeric arguments, a
+// configuration file and vi mode.
 //
 // # Multiline input and paste
 //
@@ -77,7 +91,17 @@
 // it wrapped them, and when the window is tall enough again the whole
 // prompt is drawn again, once. A key typed or Writer output in such a
 // window is drawn in the rows there are, and the rows that scrolled off
-// stay in the scrollback as a copy of the prompt's top.
+// stay in the scrollback as a copy of the prompt's top. tmux can put
+// those rows into its history when a pane is only made narrower, also
+// with empty rows below, and a copy stays then too.
+//
+// # The terminal
+//
+// The prompt starts at the left edge of the cursor's line: end output
+// with a line break before ReadLine, or it is replaced. A signal that
+// ends the program while ReadLine runs, such as SIGTERM, leaves the
+// terminal raw (a shell puts it right again): catch it and end
+// ReadLine's context. In plain mode the prompt is written too.
 //
 // # Width model
 //
@@ -95,9 +119,12 @@
 //
 // # Status
 //
-// Experimental: new in 0.3 (radgo #15). Tested through a pseudo-terminal
-// and the [git.radon.win/radon/radgo/radlib/text/vt] screen on Linux and
-// macOS. The Windows console path has no such test; it was tried by hand
-// on Windows 11 (0.3), where resizing the window, before the resize fix
-// (#105), could leave blank space and copies of the prompt.
+// Experimental: the Windows console has not been checked. The code that
+// draws the prompt and reads keys there has no test; it was tried by
+// hand on Windows 11 before the resize fix (#105), which changed how the
+// prompt is drawn and has not been run on a Windows console since.
+//
+// On Linux it is tested through a pseudo-terminal and the
+// [git.radon.win/radon/radgo/radlib/text/vt] screen, as on macOS, and its
+// keys were compared with GNU readline (bash 5.2, "read -e") in tmux 3.4.
 package lineedit

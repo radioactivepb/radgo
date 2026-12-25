@@ -20,6 +20,9 @@ func uiaHookFor(hwnd uintptr, msg uint32, wp, lp uintptr, popup bool) (uintptr, 
 		flag = winhook.Popup
 	}
 	switch msg {
+	case 0x8000 + 60: // trace only (#544): run on the window's thread
+		winhook.Call(hwnd, msg|flag, wp, lp)
+		return 0, true
 	case winhook.WM_GETOBJECT:
 		return winhook.Call(hwnd, msg|flag, wp, lp)
 	case winhook.WM_DESTROY:

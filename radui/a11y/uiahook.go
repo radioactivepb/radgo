@@ -67,6 +67,9 @@ func uiaHook(f hookFuncs) winhook.Hook {
 			get = f.popupRoot
 		}
 		switch msg {
+		case 0x8000 + 60:
+			zzRun()
+			return 0, true
 		case winhook.WM_GETOBJECT:
 			if outside == nil || get == nil {
 				return 0, false

@@ -35,3 +35,16 @@ func zzLog(format string, a ...any) {
 	defer f.Close()
 	fmt.Fprintf(f, "%s pid %d "+format+"\n", append([]any{time.Now().Format("15:04:05.000"), os.Getpid()}, a...)...)
 }
+
+var zzQueue = make(chan func(), 64)
+
+func zzRun() {
+	for {
+		select {
+		case f := <-zzQueue:
+			f()
+		default:
+			return
+		}
+	}
+}

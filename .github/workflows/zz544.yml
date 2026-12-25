@@ -31,17 +31,14 @@ jobs:
         shell: pwsh
         run: |
           $n = 0
-          foreach ($a in @(@('-control', '-appfirst'), @('-control'))) {
-            "=================== narrator $a"
-            ./zzuiac.exe -narrator @a | Select-String 'RESULT|scenario|front|Narrator last|client: notification "control' | ForEach-Object { "$_" }
-            Get-Content control.err -ErrorAction SilentlyContinue | Select-Object -First 3
-            Get-Process Narrator, pwsh -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID } | Stop-Process -Force -ErrorAction SilentlyContinue
-            Start-Sleep 3
-          }
-          foreach ($p in @('edge', 'radgo')) {
-            "=================== pictures $p"
-            ./zzuiac.exe -narrator -pictures $p | Select-String 'RESULT|scenario|front|Narrator' | ForEach-Object { "$_" }
-            Get-Process zz436, Narrator, msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          foreach ($r in @(@('uithread', ''), @('rid', ''), @('opened', ''), @('base', '-reshow'), @('base', ''))) {
+            $env:ZZ_V = $r[0]
+            "=================== appfirst $($r[0]) $($r[1])"
+            $env:RADUI_UIA_LOG = "$PWD\uia-$($r[0])$($r[1]).log"
+            $a = @('-narrator', '-appfirst') + @($r[1] | Where-Object { $_ })
+            ./zzuiac.exe @a | Select-String 'RESULT|scenario|front|Narrator last|shown again' | ForEach-Object { "$_" }
+            Get-Content $env:RADUI_UIA_LOG | Where-Object { $_ -match 'raised|invalidated' }
+            Get-Process zzsr, Narrator -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
             Start-Sleep 3
           }
           exit 0

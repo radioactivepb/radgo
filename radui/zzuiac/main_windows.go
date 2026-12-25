@@ -259,6 +259,14 @@ func run(appFirst, narrator bool) error {
 		listen("control", hwnd)
 		return nil
 	}
+	if reshow {
+		const swHide, swShow = 0, 5
+		showWindow.Call(hwnd, swHide)
+		time.Sleep(time.Second)
+		showWindow.Call(hwnd, swShow)
+		say("hidden and shown again, front %v", front(hwnd))
+		time.Sleep(3 * time.Second)
+	}
 	hello("first", hwnd, narrator)
 	hello("second", hwnd, narrator)
 	other, stop, err := start(`.\zzsr.exe`, "controls")
@@ -283,7 +291,7 @@ func run(appFirst, narrator bool) error {
 
 var cleanups []func()
 
-var control bool
+var control, reshow bool
 
 var pictures string
 
@@ -356,6 +364,7 @@ func main() {
 	narrator := flag.Bool("narrator", false, "turn Narrator on as well")
 	flag.BoolVar(&control, "control", false, "watch control.ps1, a WPF window, instead")
 	flag.StringVar(&pictures, "pictures", "", "walk two pictures in edge or radgo instead")
+	flag.BoolVar(&reshow, "reshow", false, "hide and show the window once the client is there")
 	flag.Parse()
 	say("scenario: appfirst %v narrator %v", *appFirst, *narrator)
 	minimizeAll()

@@ -379,6 +379,9 @@ func newRoot(k elemKey, impl any) *comObject {
 func newElement(k elemKey, root *comObject, impl any) *comObject {
 	o := &comObject{ifaces: ifacesOf(k.role, false), primary: uiSimple, key: k, impl: impl}
 	o.rid = []int32{uiaAppendRuntimeID, int32(uint32(k.id >> 32)), int32(uint32(k.id)), int32(k.role)}
+	if zzV == "rid" {
+		o.rid = []int32{7777, int32(os.Getpid()), int32(uint32(k.id)), int32(k.role)}
+	}
 	if root != nil && !root.addRef() {
 		return nil // root already at zero: a caller's bug, counted by addRef
 	}

@@ -520,6 +520,15 @@ func (ad *uiaAdapter) Update(win uint32, t *Tree) {
 					zzLog("focus event raised again")
 				}
 			}
+			if zzV == "opened" {
+				if o := ad.objLocked(rec, snap, t.Root); o != nil {
+					evs = append(evs, uiaEv{kind: evAutomation, o: o, id: 20016}) // Window_WindowOpened
+					zzLog("window opened raised")
+				} else if rec.root.addRef() {
+					evs = append(evs, uiaEv{kind: evAutomation, o: rec.root, id: 20016})
+					zzLog("window opened raised on the root")
+				}
+			}
 			if zzV == "struct" {
 				if o := ad.objLocked(rec, snap, t.Root); o != nil {
 					evs = append(evs, uiaEv{kind: evStructure, o: o, id: structureChangeChildrenInvalidated})
@@ -617,12 +626,21 @@ func (ad *uiaAdapter) speak() {
 	}
 	// Posted with ad.mu held, so before the job that ends the thread
 	// (Close).
-	ad.post(func() bool {
+	hwnd := w.hwnd
+	raise := func() {
 		for _, s := range parts {
 			hr := raiseNotificationAs(o, s, notificationKindActionCompleted, notificationProcessingAll, outputActivity)
 			zzLog("notification %q: hr %#x, listening %v, asked so far: %d properties, %d patterns", s, uint32(hr), listening(), zzProps.Load(), zzPatterns.Load())
 		}
 		o.release()
+	}
+	ad.post(func() bool {
+		if zzV == "uithread" {
+			zzQueue <- raise
+			zzPost(hwnd, 0x8000+60)
+			return false
+		}
+		raise()
 		return false
 	})
 }

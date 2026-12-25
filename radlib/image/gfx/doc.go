@@ -20,8 +20,8 @@
 // 8-bit coverage Mask (for glyph caches); RasterizeMaskClip bounds it to
 // a clip rectangle however large the path, and a Rasterizer reuses its
 // buffers across calls. All drawing goes through the
-// Canvas interface, which *Surface implements, so another renderer (for
-// example a GPU one) can be swapped in later.
+// Canvas interface, which *Surface implements, so another renderer (such as
+// radui's gfx/gpu) can take its place.
 //
 // Coordinates are float64 in device pixels before any transform. Pixel
 // (x, y) covers the square from (x, y) to (x+1, y+1), so a rectangle with
@@ -30,5 +30,6 @@
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages").
+// experimental packages"), except for what a symbol's documentation
+// marks experimental.
 package gfx

@@ -1,9 +1,12 @@
 package widget
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
+	"git.radon.win/radon/radgo/radui/a11y"
+	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/window"
 )
 
@@ -450,5 +453,238 @@ func TestCodeEditorCompletionAsyncRequery(t *testing.T) {
 	press(r, window.KeyEnter, 0)
 	if c.Text() != "x foobar bar" {
 		t.Errorf("got %q, want %q", c.Text(), "x foobar bar")
+	}
+}
+
+// codeCompOpen returns an editor holding "x := 1\nfoo\nkeep me\n" with
+// the list open on "foo", offering fooBar.
+func codeCompOpen(t *testing.T) (*CodeEditor, *Root) {
+	t.Helper()
+	c, r, _ := newTestCode(t, "x := 1\nfoo\nkeep me\n")
+	c.Select(10, 10)
+	c.ShowCompletions(10, codeCompItems("fooBar"))
+	if c.comp == nil {
+		t.Fatal("no list")
+	}
+	r.Frame()
+	return c, r
+}
+
+// However the program moves the caret, selects or edits while the list
+// is open, the item is not inserted afterwards: not by a key, which goes
+// to the editor, nor by a click (#469).
+func TestCodeEditorCompletionProgramMoved(t *testing.T) {
+	const src = "x := 1\nfoo\nkeep me\n"
+	moves := []struct {
+		name string
+		do   func(c *CodeEditor)
+		want string // after Enter
+	}{
+		{"Select before", func(c *CodeEditor) { c.Select(0, 0) }, "\n" + src},
+		{"Select after", func(c *CodeEditor) { c.Select(len(src), len(src)) }, src + "\n"},
+		{"Select a range", func(c *CodeEditor) { c.Select(11, 15) }, "x := 1\nfoo\n\n me\n"},
+		{"SelectAll", func(c *CodeEditor) { c.SelectAll() }, "\n"},
+		{"GoToLine", func(c *CodeEditor) { c.GoToLine(0) }, "\n" + src},
+		{"SetSelection (screen reader)", func(c *CodeEditor) {
+			c.AccessRequest(-1, a11y.Request{Kind: a11y.SetSelection})
+		}, "\n" + src},
+		{"SetText", func(c *CodeEditor) { c.SetText("other") }, "\nother"},
+		{"Buffer SetText", func(c *CodeEditor) { c.Buffer().SetText([]byte("fooish")) }, "fooish\n"},
+		{"Replace the word", func(c *CodeEditor) { c.Replace(7, 10, "food") }, "x := 1\nfood\n\nkeep me\n"},
+		{"Replace across the word", func(c *CodeEditor) { c.Replace(0, 9, "") }, "o\n\nkeep me\n"},
+		{"Replace at the caret", func(c *CodeEditor) { c.Replace(10, 10, "Ba") }, "x := 1\nfooBa\n\nkeep me\n"},
+		{"Buffer Insert at the caret", func(c *CodeEditor) { c.Buffer().Insert(10, []byte("Ba")) }, "x := 1\nfooBa\n\nkeep me\n"},
+		{"ReplaceAll", func(c *CodeEditor) { c.ReplaceAll(regexp.MustCompile("foo"), "fooB") }, "x := 1\nfooB\n\nkeep me\n"},
+		{"InsertText (screen reader)", func(c *CodeEditor) {
+			c.AccessRequest(-1, a11y.Request{Kind: a11y.InsertText, Start: 10, Str: "B"})
+		}, "x := 1\nfooB\n\nkeep me\n"},
+	}
+	for _, m := range moves {
+		t.Run(m.name, func(t *testing.T) {
+			// The key at once, with no frame or event in between.
+			c, r := codeCompOpen(t)
+			m.do(c)
+			press(r, window.KeyEnter, 0)
+			if got := c.Text(); got != m.want {
+				t.Errorf("Enter: got %q, want %q", got, m.want)
+			}
+			if c.comp != nil {
+				t.Error("the list stayed open")
+			}
+
+			// A click on the row that still shows.
+			c, r = codeCompOpen(t)
+			cp := c.comp
+			m.do(c)
+			before := c.Text()
+			cp.list.OnSelect()
+			if got := c.Text(); got != before {
+				t.Errorf("click: got %q, want %q", got, before)
+			}
+
+			// The list goes away by itself.
+			c, r = codeCompOpen(t)
+			m.do(c)
+			r.Frame()
+			if c.comp != nil {
+				t.Error("the list still shows after a frame")
+			}
+		})
+	}
+
+	// Undo, of the typing the list is for.
+	c, r, _ := newTestCode(t, "keep ")
+	c.OnComplete = func(int) []CompletionItem { return codeCompItems("fooBar") }
+	c.Select(5, 5)
+	typeText(r, "foo")
+	c.Complete()
+	c.Undo()
+	press(r, window.KeyEnter, 0)
+	if c.Text() != "keep \n" || c.comp != nil {
+		t.Errorf("Undo: %q", c.Text())
+	}
+}
+
+// A program's edit away from what the list is for, or one that leaves the
+// caret where it was, keeps the list, and its item goes where it should.
+func TestCodeEditorCompletionProgramKept(t *testing.T) {
+	for _, m := range []struct {
+		name string
+		do   func(c *CodeEditor)
+		want string // after Enter
+	}{
+		{"insert before", func(c *CodeEditor) { c.Replace(0, 0, "// x\n") }, "// x\nx := 1\nfooBar\nkeep me\n"},
+		{"replace after", func(c *CodeEditor) { c.Replace(11, 15, "drop") }, "x := 1\nfooBar\ndrop me\n"},
+		{"a closing bracket", func(c *CodeEditor) {
+			c.Replace(10, 10, ")")
+			c.Select(10, 10)
+		}, "x := 1\nfooBar)\nkeep me\n"},
+		{"Select in the word", func(c *CodeEditor) { c.Select(9, 9) }, "x := 1\nfooBaro\nkeep me\n"},
+	} {
+		c, r := codeCompOpen(t)
+		m.do(c)
+		r.Frame()
+		if c.comp == nil {
+			t.Errorf("%s: the list closed", m.name)
+			continue
+		}
+		press(r, window.KeyEnter, 0)
+		if got := c.Text(); got != m.want {
+			t.Errorf("%s: got %q, want %q", m.name, got, m.want)
+		}
+	}
+
+	// Typing on at the caret a closing bracket was put behind.
+	c, r := codeCompOpen(t)
+	c.Replace(10, 10, ")")
+	c.Select(10, 10)
+	typeText(r, "B")
+	press(r, window.KeyTab, 0)
+	if want := "x := 1\nfooBar)\nkeep me\n"; c.Text() != want {
+		t.Errorf("typed after the bracket: got %q, want %q", c.Text(), want)
+	}
+}
+
+// An item's range that the program has edited inside is not inserted
+// over the edit.
+func TestCodeEditorCompletionProgramRange(t *testing.T) {
+	c, r, _ := newTestCode(t, "a.b.met")
+	c.Select(7, 7)
+	c.ShowCompletions(7, []CompletionItem{{Label: "method", HasRange: true, Start: 0, End: 7}})
+	c.Replace(0, 1, "important")
+	before := c.Text()
+	press(r, window.KeyEnter, 0)
+	if c.comp != nil || !strings.HasPrefix(c.Text(), before) {
+		t.Errorf("got %q", c.Text())
+	}
+
+	// An answer still to come: what the program put at the caret is not
+	// part of the word.
+	c, r, _ = newTestCode(t, "x ")
+	c.OnComplete = func(int) []CompletionItem { return nil }
+	c.Select(2, 2)
+	c.Complete()
+	c.Replace(2, 2, "foo")
+	c.ShowCompletions(2, codeCompItems("fooBar"))
+	if c.comp != nil {
+		t.Errorf("answer shown over inserted text: %q", c.Text())
+	}
+}
+
+// Text dropped on the editor is not the word being completed.
+func TestCodeEditorCompletionDrop(t *testing.T) {
+	c, _ := codeCompOpen(t)
+	c.Drop("text/plain", []byte("Ba"), gfx.Point{X: 500, Y: 300})
+	if c.comp != nil {
+		t.Error("the list stayed open")
+	}
+}
+
+// A range that reaches past the caret does not grow over what a program
+// inserts at its end while the answer is on its way.
+func TestCodeEditorCompletionProgramRangeEnd(t *testing.T) {
+	c, r, _ := newTestCode(t, "foobar")
+	c.OnComplete = func(int) []CompletionItem { return nil }
+	c.Select(3, 3)
+	c.Complete()
+	c.Replace(6, 6, "()")
+	c.ShowCompletions(3, []CompletionItem{{Label: "food", HasRange: true, Start: 0, End: 6}})
+	press(r, window.KeyEnter, 0)
+	if c.Text() != "food()" {
+		t.Errorf("got %q, want %q", c.Text(), "food()")
+	}
+}
+
+// An editor that leaves the tree with its list open, as when Go to
+// Definition shows another file, takes the list with it: neither the next
+// frame nor moving its caret panics.
+func TestCodeEditorCompletionDetached(t *testing.T) {
+	c, r := codeCompOpen(t)
+	r.SetContent(NewCodeEditor())
+	if c.comp != nil || len(r.layers) != 0 {
+		t.Errorf("list open %v, %d layers left", c.comp != nil, len(r.layers))
+	}
+	c.Select(9, 9)
+	c.SelectAll()
+	c.GoToLine(1)
+	r.Frame()
+	r.SetContent(c)
+	r.Frame()
+	if c.comp != nil {
+		t.Error("the list came back")
+	}
+}
+
+// A range that reaches past the caret does not take in a line break, or a
+// program's text, put inside it while the answer is on its way.
+func TestCodeEditorCompletionRangeBroken(t *testing.T) {
+	for _, m := range []struct {
+		name string
+		do   func(c *CodeEditor, r *Root)
+		want string
+	}{
+		{"Enter and back", func(c *CodeEditor, r *Root) {
+			press(r, window.KeyEnter, 0)
+			press(r, window.KeyLeft, 0)
+		}, "food\nbar"},
+		{"program", func(c *CodeEditor, r *Root) { c.Replace(4, 4, "XY") }, "foodbXYar"},
+		{"program at the caret", func(c *CodeEditor, r *Root) {
+			c.Replace(3, 3, "()")
+			c.Select(3, 3)
+		}, "food()bar"},
+	} {
+		c, r, _ := newTestCode(t, "foobar")
+		c.OnComplete = func(int) []CompletionItem { return nil }
+		c.Select(3, 3)
+		c.Complete()
+		m.do(c, r)
+		c.ShowCompletions(3, []CompletionItem{{Label: "food", HasRange: true, Start: 0, End: 6}})
+		if c.comp == nil {
+			t.Errorf("%s: no list", m.name)
+		}
+		press(r, window.KeyEnter, 0)
+		if c.Text() != m.want {
+			t.Errorf("%s: got %q, want %q", m.name, c.Text(), m.want)
+		}
 	}
 }

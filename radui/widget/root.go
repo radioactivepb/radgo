@@ -3505,8 +3505,8 @@ func (r *Root) keyContextMenu() {
 			return
 		}
 		items := cm()
-		if len(items) == 0 {
-			return
+		if len(items) == 0 || f.WidgetBase().root != r {
+			return // no menu, or cm took f, what it hangs from, out of the tree
 		}
 		wr := f.WidgetBase().WindowRect()
 		anchor := gfx.Rect{X: wr.X, Y: wr.Y, H: wr.H}

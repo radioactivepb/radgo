@@ -11,7 +11,8 @@ import (
 // up each named section, but the pages have no headers: every size and
 // CRC is in the maps and in the file header. Pages are stored as
 // Reed-Solomon code words; this reader takes the data bytes out of them
-// and does not use the parity bytes (see deinterleave).
+// and does not use the parity bytes: the CRCs guard the data. The writing half
+// is in container2007_write.go.
 
 const (
 	header2007At   = 0x80  // of the file header page (§5.2 p. 37)
@@ -27,9 +28,7 @@ const (
 // deinterleave returns the data bytes, k of each, of blocks Reed-Solomon
 // code words of 255 bytes that are stored interleaved in src (§5.13.2
 // p. 66): byte i of block j is at blocks*i+j. The data bytes come first in
-// a code word. The parity bytes are left alone: the spec names the code
-// and its primitive polynomial but not the roots of the generator, so the
-// parity cannot be checked from the spec alone; the CRCs guard the data.
+// a code word. The parity bytes are left out.
 // len(src) must be at least 255*blocks.
 func deinterleave(src []byte, blocks, k int) []byte {
 	out := make([]byte, blocks*k)

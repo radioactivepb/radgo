@@ -28,11 +28,14 @@ func Example() {
 func ExampleParseVersion() {
 	v, err := dwg.ParseVersion("r2000")
 	fmt.Println(v, err)
-	_, err = dwg.ParseVersion("R2018")
+	v, err = dwg.ParseVersion("2018")
+	fmt.Println(v, err)
+	_, err = dwg.ParseVersion("R14")
 	fmt.Println(err)
 	// Output:
 	// AC1015 <nil>
-	// dwg: unsupported: version "R2018"
+	// AC1032 <nil>
+	// dwg: unsupported: version "R14"
 }
 
 // R2004 files hold true colours.

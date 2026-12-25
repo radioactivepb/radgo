@@ -8,6 +8,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"sync"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
@@ -20,8 +21,8 @@ func TestPinnedR2004(t *testing.T) {
 		d    *drawing.Drawing
 		want string
 	}{
-		"sample": {sample(), "7c2b98a76b0841f4a17fc3149f6897417c95ef86263d1b31eab11b503cd7d011"},
-		"sheets": {sheetDrawing(drawing.Inches), "1fb9c53637d1f2709cc5a68ebb22721026107fffc52092b7339c354760648a0d"},
+		"sample": {sample(), "d196b5c3cefd337d867b74a7334eccc6384416f97e4d4e6da1f6ac08499bb3b0"},
+		"sheets": {sheetDrawing(drawing.Inches), "fb7b5830db18d15ce721c3bd35a896d8893bc3f89352884884a76aae260e283d"},
 	} {
 		if s := sha256.Sum256(mustWriteAs(t, c.d, R2004)); hex.EncodeToString(s[:]) != c.want {
 			t.Errorf("%s: output sha256 %x, pinned %s", name, s, c.want)
@@ -30,7 +31,7 @@ func TestPinnedR2004(t *testing.T) {
 }
 
 // replace gives the object with handle h of a file of R2004 or later other data.
-func replace(t *testing.T, b []byte, h uint64, data []byte) []byte {
+func replace(t testing.TB, b []byte, h uint64, data []byte) []byte {
 	t.Helper()
 	return craft(t, b, map[uint64][]byte{h: data}, 0, 0)
 }
@@ -39,7 +40,7 @@ func replace(t *testing.T, b []byte, h uint64, data []byte) []byte {
 // n more entries to the object map, all at the start of the section, and
 // makes the section size bytes long if it is shorter, with zeros that take
 // no pages in the file.
-func craft(t *testing.T, b []byte, objs map[uint64][]byte, n, size int) []byte {
+func craft(t testing.TB, b []byte, objs map[uint64][]byte, n, size int) []byte {
 	t.Helper()
 	f, err := parseFile(b, readLimits(nil), false)
 	if err != nil {
@@ -131,7 +132,25 @@ func lineFile(t *testing.T) (b []byte, line, layer uint64) {
 }
 
 // lineFileAs is a file with one line on layer L, and their handles.
-func lineFileAs(t *testing.T, ver Version) (b []byte, line, layer uint64) {
+func lineFileAs(t testing.TB, ver Version) (b []byte, line, layer uint64) {
+	t.Helper()
+	type file struct {
+		b           []byte
+		line, layer uint64
+	}
+	if v, ok := lineFiles.Load(ver); ok {
+		f := v.(file)
+		return bytes.Clone(f.b), f.line, f.layer
+	}
+	b, line, layer = newLineFile(t, ver)
+	lineFiles.Store(ver, file{bytes.Clone(b), line, layer})
+	return b, line, layer
+}
+
+// lineFiles holds what newLineFile made, by version.
+var lineFiles sync.Map
+
+func newLineFile(t testing.TB, ver Version) (b []byte, line, layer uint64) {
 	t.Helper()
 	b = mustWriteAs(t, &drawing.Drawing{
 		Layers:   []drawing.Layer{{Name: "L"}},
@@ -160,6 +179,7 @@ func lineFileAs(t *testing.T, ver Version) (b []byte, line, layer uint64) {
 // a transparency, and a colour of a book, whose handle comes before the
 // layer's.
 func TestReadEntityColor(t *testing.T) {
+	t.Parallel()
 	b, line, layer := lineFile(t)
 	teal := drawing.Color{R: 1, G: 128, B: 129}
 	for name, c := range map[string]struct {

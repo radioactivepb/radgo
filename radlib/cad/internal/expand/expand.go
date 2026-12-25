@@ -101,8 +101,38 @@ type Expander struct {
 	LeftOut     *Tally
 
 	out   []drawing.Entity
-	steps int // see step
-	lines int // of MText
+	steps int               // see step
+	lines int               // of MText
+	upped map[string]string // see upper
+}
+
+// upper returns the key of a name in the maps. It keeps those of long names,
+// which many entities of a small file can share.
+func (x *Expander) upper(name string) string {
+	if len(name) <= 64 {
+		return strings.ToUpper(name)
+	}
+	u, ok := x.upped[name]
+	if !ok {
+		if x.upped == nil {
+			x.upped = map[string]string{}
+		}
+		u = strings.ToUpper(name)
+		x.upped[name] = u
+	}
+	return u
+}
+
+// Layers indexes the layers of a drawing for [Expander.Layers]. The first of
+// a name counts.
+func Layers(ls []drawing.Layer) map[string]*drawing.Layer {
+	m := make(map[string]*drawing.Layer, len(ls))
+	for i := range ls {
+		if n := strings.ToUpper(ls[i].Name); m[n] == nil {
+			m[n] = &ls[i]
+		}
+	}
+	return m
 }
 
 // context is what a placed block takes from its insert.
@@ -208,7 +238,7 @@ func (x *Expander) insert(it *Item, m Matrix, c *context, depth int) error {
 			}
 		}
 	}
-	b := x.Blocks[strings.ToUpper(in.Block)]
+	b := x.Blocks[x.upper(in.Block)]
 	switch {
 	case b == nil || b.active || depth >= MaxDepth || !in.M.Valid():
 		x.LeftOut.Add(it.Kind)
@@ -284,14 +314,14 @@ func (x *Expander) style(name string) Style {
 	if name == "" {
 		name = "Standard"
 	}
-	return x.Styles[strings.ToUpper(name)]
+	return x.Styles[x.upper(name)]
 }
 
 func (x *Expander) layer(name string) *drawing.Layer {
 	if name == "" {
 		name = "0"
 	}
-	return x.Layers[strings.ToUpper(name)]
+	return x.Layers[x.upper(name)]
 }
 
 // resolve gives the style of an entity, or of an insert, in a placed

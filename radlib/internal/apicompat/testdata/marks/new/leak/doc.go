@@ -1,0 +1,6 @@
+// Package leak is a fixture.
+//
+// # Status
+//
+// Stable: all of it.
+package leak

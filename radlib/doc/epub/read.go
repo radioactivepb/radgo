@@ -2,10 +2,8 @@ package epub
 
 import (
 	"archive/zip"
-	"bytes"
 	"crypto/sha1"
 	"encoding/hex"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +12,8 @@ import (
 	"os"
 	"path"
 	"strings"
+
+	"git.radon.win/radon/radgo/radlib/doc/internal/opc"
 )
 
 // Errors.
@@ -23,7 +23,9 @@ var (
 	// ErrEncrypted reports an item encrypted with DRM, which cannot be
 	// read. (Obfuscated fonts are read normally.)
 	ErrEncrypted = errors.New("epub: item is encrypted")
-	// ErrTooLarge reports an item bigger than Options.MaxItemSize.
+	// ErrTooLarge reports an item bigger than Options.MaxItemSize, or a
+	// book that costs far more to read than the file's size accounts for
+	// (see Open and Book.Text).
 	ErrTooLarge = errors.New("epub: item too large")
 )
 
@@ -32,7 +34,11 @@ type Options struct {
 	// MaxItemSize limits the decompressed size of each item read, in
 	// bytes; 0 means 256 MiB. A negative value or math.MaxInt64 means no
 	// limit, for trusted files only: a zip entry of a few KiB can then
-	// decompress to more bytes than memory holds.
+	// decompress to more bytes than memory holds. With any other value,
+	// the items Book.Text reads have the same limit together on what they
+	// decompress to far past their compressed sizes, and XML with more
+	// elements than 524,288 plus 32 for each byte of the file is refused;
+	// books are far below both.
 	MaxItemSize int64
 }
 
@@ -72,6 +78,7 @@ type Book struct {
 	crypt   map[string]string // path -> encryption algorithm
 	byPath  map[string]*Item
 	ncxPath string
+	nodes   int // opc.NodeBudget of the file, math.MaxInt for no limit
 }
 
 // Item is a file listed in the manifest.
@@ -141,7 +148,9 @@ func (b *Book) Close() error {
 
 // Open reads an EPUB's metadata, manifest, spine and table of contents
 // from r. Item contents are read when asked for, so r must stay
-// readable while the book is used.
+// readable while the book is used. A file whose metadata or table of
+// contents costs far more to read than its size (see Options.MaxItemSize)
+// gives an error matching ErrTooLarge.
 func Open(r io.ReaderAt, size int64, opt *Options) (*Book, error) {
 	zr, err := zip.NewReader(r, size)
 	if err != nil {
@@ -152,6 +161,13 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Book, error) {
 		b.opt = *opt
 	}
 	b.opt.MaxItemSize = maxItemSize(&b.opt)
+	b.nodes = opc.NodeBudget(size)
+	if b.opt.MaxItemSize == math.MaxInt64-1 {
+		b.nodes = math.MaxInt // no limit
+	}
+	if opc.Overlapping(zr.File) {
+		return nil, fmt.Errorf("%w: zip entries overlap", ErrFormat)
+	}
 	for _, f := range zr.File {
 		b.files[f.Name] = f
 	}
@@ -165,6 +181,9 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Book, error) {
 	data, err := b.readRaw("META-INF/container.xml")
 	if err != nil {
 		return nil, fmt.Errorf("%w: no META-INF/container.xml", ErrFormat)
+	}
+	if err := b.check(data); err != nil {
+		return nil, fmt.Errorf("%w: container.xml: %w", ErrFormat, err)
 	}
 	if err := unmarshal(data, &container); err != nil {
 		return nil, fmt.Errorf("%w: container.xml: %v", ErrFormat, err)
@@ -184,20 +203,23 @@ func Open(r io.ReaderAt, size int64, opt *Options) (*Book, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: package document %s: %v", ErrFormat, opfPath, err)
 	}
+	if err := b.check(data); err != nil {
+		return nil, fmt.Errorf("%w: package document: %w", ErrFormat, err)
+	}
 	if err := b.readPackage(data, opfPath); err != nil {
 		return nil, err
 	}
-	b.readEncryption()
-	b.readTOC()
+	if err := b.readEncryption(); err != nil {
+		return nil, fmt.Errorf("%w: encryption.xml: %w", ErrFormat, err)
+	}
+	if err := b.readTOC(); err != nil {
+		return nil, fmt.Errorf("%w: table of contents: %w", ErrFormat, err)
+	}
 	return b, nil
 }
 
 func unmarshal(data []byte, v any) error {
-	d := xml.NewDecoder(bytes.NewReader(data))
-	d.Strict = false
-	d.Entity = xml.HTMLEntity
-	d.CharsetReader = charsetReader
-	return d.Decode(v)
+	return newDecoder(data).Decode(v)
 }
 
 func cleanPath(p string) string {
@@ -219,19 +241,24 @@ func resolve(base, href string) (p, frag string) {
 	return cleanPath(path.Join(path.Dir(base), href)), frag
 }
 
+// file returns the zip entry of a path, or nil.
+func (b *Book) file(name string) *zip.File {
+	if f, ok := b.files[name]; ok {
+		return f
+	}
+	// Some tools write paths with different case or escaping.
+	for n, f := range b.files {
+		if strings.EqualFold(n, name) {
+			return f
+		}
+	}
+	return nil
+}
+
 func (b *Book) readRaw(name string) ([]byte, error) {
-	f, ok := b.files[name]
-	if !ok {
-		// Some tools write paths with different case or escaping.
-		for n, ff := range b.files {
-			if strings.EqualFold(n, name) {
-				f, ok = ff, true
-				break
-			}
-		}
-		if !ok {
-			return nil, fmt.Errorf("epub: %s: %w", name, os.ErrNotExist)
-		}
+	f := b.file(name)
+	if f == nil {
+		return nil, fmt.Errorf("epub: %s: %w", name, os.ErrNotExist)
 	}
 	rc, err := f.Open()
 	if err != nil {
@@ -430,11 +457,16 @@ func (b *Book) findNav() *Item {
 	return nil
 }
 
-// readEncryption reads META-INF/encryption.xml.
-func (b *Book) readEncryption() {
+// readEncryption reads META-INF/encryption.xml. It returns an error only
+// for one past a limit: without it, encrypted items would be read as if
+// they were not.
+func (b *Book) readEncryption() error {
 	data, err := b.readRaw("META-INF/encryption.xml")
 	if err != nil {
-		return
+		return nil
+	}
+	if err := b.check(data); err != nil {
+		return err
 	}
 	var enc struct {
 		Data []struct {
@@ -447,13 +479,14 @@ func (b *Book) readEncryption() {
 		} `xml:"EncryptedData"`
 	}
 	if unmarshal(data, &enc) != nil {
-		return
+		return nil
 	}
 	b.crypt = map[string]string{}
 	for _, d := range enc.Data {
 		p, _ := resolve("", d.Ref.URI)
 		b.crypt[p] = d.Method.Algorithm
 	}
+	return nil
 }
 
 const (

@@ -19,8 +19,10 @@
 // Item.Podcast: owner, categories, explicit, season and episode numbers,
 // podcast:guid, podcast:locked, podcast:funding, chapters and
 // transcripts), itunes:duration (Item.Duration), Media RSS thumbnails,
-// content and descriptions (YouTube's Atom feeds), content:encoded and
-// Dublin Core creator and date. Elements it does not know are skipped.
+// content and descriptions (YouTube's Atom feeds), content:encoded,
+// xhtml:body, and Dublin Core: creator, date, subject, the issued,
+// created and modified dates, and title and description where RSS has
+// none. Elements it does not know are skipped.
 //
 // The parser is lenient, because real feeds are often not well formed:
 // HTML entities such as &nbsp; are accepted, unknown entities and bare
@@ -29,6 +31,12 @@
 // recognised by their usual prefix when a feed forgets to declare them.
 // Dates are read with ParseDate, which knows RFC 822, RFC 1123, RFC 3339
 // and their common misspellings.
+//
+// Some things other readers do are left out. An Atom or JSON Feed id is
+// never taken as a link. A lone Atom entry document, the base64 text of
+// Atom 0.3 and chapters written inside a feed (Podlove Simple Chapters)
+// are not read. A document that ends before its root element closes is
+// an error, not a shorter feed.
 //
 // # Text and HTML
 //
@@ -40,6 +48,12 @@
 // references in them are not rewritten; resolve them against Item.Base.
 // Links, enclosure and image URLs are resolved: against xml:base in
 // Atom, then Options.BaseURL, then the feed's own self link.
+//
+// Resolving a URL does not check it. Feed.Link, Item.Link, an OPML
+// Outline.XMLURL and the other URL fields can have any scheme, such as
+// javascript:, data: or file:. Before one is opened, fetched or made a
+// link in a page, parse it and allow only the schemes you expect, usually
+// http and https.
 //
 // # Encodings
 //
@@ -67,11 +81,22 @@
 //
 // # Status
 //
-// Experimental: checked against hand-written feeds in the shape of
-// common RSS, Atom, YouTube, podcast and JSON Feed documents and the
-// examples of the specifications, not yet against a corpus of real
-// feeds or a reference implementation. Pure Go; nothing here is
-// platform specific.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). The promise is about the API: which feeds and
+// dates are read may grow, and a field that was empty may be filled. Item.Key,
+// Podcast.Explicit and Episode.Explicit are marked Experimental and are
+// outside it.
+//
+// Compared with Python's feedparser 6.0.14 over its own test documents
+// (about 1,100) and about 90 feeds saved by the gofeed and feed-rs
+// projects, many of them from live sites; the differences left are
+// conventions, listed above or in the fields' docs. OPML is compared with
+// listparser over its test files, and what WriteTo writes is read the
+// same by it. ParseDate is run against the date tables of feedparser and
+// gofeed; dates with month names in other languages, slashed dates such
+// as 02/01/2006 and an hour of 24 are not read. JSON Feed is checked
+// against gofeed's expected results for two feeds only. Not tried on
+// feeds fetched live. Pure Go; nothing here is platform specific.
 package feed
 
 import "errors"

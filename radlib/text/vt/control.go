@@ -65,6 +65,9 @@ func (s *Screen) execute(b byte) {
 	}
 }
 
+// tabForward goes to the nth tab stop from here. A pending wrap stays, as in
+// xterm: a tab after a full row must not have the next character replace the
+// row's last one.
 func (s *Screen) tabForward(n int) {
 	for edge := s.edge(); n > 0 && s.cur.x < edge; n-- {
 		x := s.cur.x + 1
@@ -73,7 +76,6 @@ func (s *Screen) tabForward(n int) {
 		}
 		s.cur.x = x
 	}
-	s.cur.wrapNext = false
 }
 
 func (s *Screen) tabBackward(n int) {
@@ -127,7 +129,7 @@ func (s *Screen) indexN(n int) {
 
 // holdBelow keeps the images below row bot of the main screen where they
 // are while n lines above them go into the history, which shifts the line
-// numbers.
+// numbers. Those that are only partly below it stay too.
 func (s *Screen) holdBelow(bot, n int) {
 	if bot >= s.rows-1 || n <= 0 {
 		return
@@ -135,7 +137,7 @@ func (s *Screen) holdBelow(bot, n int) {
 	base := s.hist.total
 	s.gfx.empty = emptyRows{}
 	for _, p := range s.gfx.placements {
-		if r := p.line - base; !p.alt && r > int64(bot) && r < int64(s.rows) {
+		if r := p.line - base; !p.alt && r+int64(p.Rows)-1 > int64(bot) && r < int64(s.rows) {
 			p.line += int64(n)
 		}
 	}
@@ -686,9 +688,7 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		s.cur.wrapNext = false
 	case 'b': // REP
 		if s.lastRune != 0 {
-			for n := s.repeats(min(p.get(0, 1), 65535)); n > 0; n-- {
-				s.print(s.lastRune)
-			}
+			s.repeat(min(p.get(0, 1), 65535))
 		}
 	case 'c': // DA: VT220 with ANSI colour and sixel graphics
 		if p.get(0, 0) != 0 {
@@ -733,6 +733,7 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 			for i := range s.tabs {
 				s.tabs[i] = false
 			}
+			s.noTabs = true
 		default:
 			s.unknown()
 		}
@@ -880,8 +881,10 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 		case 12: // AT&T 610: cursor blinking
 			s.look.blink = map[bool]int8{true: 1, false: -1}[on]
 			s.applyCursorLook()
-		case 47, 1047:
-			s.switchScreen(on, false)
+		case 47:
+			s.switchScreen(on, false, false)
+		case 1047:
+			s.switchScreen(on, false, !on)
 		case 1048:
 			if on {
 				s.saveCursor()
@@ -889,7 +892,9 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 				s.restoreCursor()
 			}
 		case 1049:
-			s.switchScreen(on, true)
+			// xterm clears only on the way in. Doing it on the way out too
+			// lets go of the program's images.
+			s.switchScreen(on, true, true)
 		case 2004:
 			s.modes.BracketedPaste = on
 			if on && s.buf == s.primary {
@@ -955,7 +960,7 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 	}
 }
 
-func (s *Screen) switchScreen(alt, saveCursor bool) {
+func (s *Screen) switchScreen(alt, saveCursor, clear bool) {
 	if alt == s.modes.AltScreen {
 		return
 	}
@@ -978,16 +983,32 @@ func (s *Screen) switchScreen(alt, saveCursor bool) {
 		}
 		s.altSaved = saveCursor
 		s.buf = s.alt
-		for y := range s.buf.lines {
-			s.buf.lines[y] = reuseLine(s.buf.lines[y], s.cols, Style{})
-		}
 	} else {
 		s.buf = s.primary
 		if saveCursor {
 			s.restoreCursor()
 		}
 	}
-	s.deletePlacements(func(p *Placement) bool { return p.alt })
+	if clear {
+		for y := range s.alt.lines {
+			s.alt.lines[y] = reuseLine(s.alt.lines[y], s.cols, Style{})
+		}
+		s.deletePlacements(func(p *Placement) bool { return p.alt })
+	}
+	if alt != s.modes.AltScreen {
+		// Rows of the alternate screen have no line numbers of their own
+		// that stay: while it is hidden its images count from its top.
+		base := s.hist.total
+		if !alt {
+			base = -base
+		}
+		s.gfx.empty = emptyRows{}
+		for _, p := range s.gfx.placements {
+			if p.alt {
+				p.line += base
+			}
+		}
+	}
 	s.modes.AltScreen = alt
 	s.pointerShape, s.otherPointer = s.otherPointer, s.pointerShape
 	s.pointerStack, s.otherStack = s.otherStack, s.pointerStack

@@ -13,7 +13,7 @@ import (
 func feedExt(c *ctx, f *Feed, n *node) {
 	p := &Podcast{}
 	seen := false
-	var itunesImage, itunesSummary string
+	var itunesImage, itunesSummary, itunesSubtitle string
 	for _, k := range n.elems() {
 		switch k.ns {
 		case nsItunes:
@@ -48,6 +48,8 @@ func feedExt(c *ctx, f *Feed, n *node) {
 				itunesImage = imageHref(k)
 			case "summary":
 				itunesSummary = k.plain()
+			case "subtitle":
+				itunesSubtitle = k.plain()
 			}
 		case nsPodcast:
 			seen = true
@@ -73,6 +75,9 @@ func feedExt(c *ctx, f *Feed, n *node) {
 	}
 	if f.Description == "" {
 		f.Description = itunesSummary
+	}
+	if f.Description == "" {
+		f.Description = itunesSubtitle
 	}
 	if len(f.Authors) == 0 && p.Author != "" {
 		f.Authors = []Person{{Name: p.Author}}

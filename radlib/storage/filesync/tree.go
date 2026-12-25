@@ -30,10 +30,13 @@ type node struct {
 	// id is the file's number on its file system, or 0 where there is none
 	// that stays the same. It tells apart two files with the same size and
 	// times, say after their folders were swapped.
-	id   uint64
-	perm fs.FileMode
-	ref  any   // the tree's own handle for same
-	err  error // for a list entry of no kind: why it could not be looked at; for a folder: why not listed
+	id uint64
+	// loose means that the file system makes up its file numbers as it goes,
+	// so that same may not know a file by another spelling of its name.
+	loose bool
+	perm  fs.FileMode
+	ref   any   // the tree's own handle for same
+	err   error // for a list entry of no kind: why it could not be looked at; for a folder: why not listed
 }
 
 // sameStamp reports whether the file looks untouched.

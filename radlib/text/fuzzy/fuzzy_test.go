@@ -43,12 +43,6 @@ func TestCompileErrors(t *testing.T) {
 	if _, err := Compile("a", &Options{Tiebreak: []Tiebreak{ByLength, ByBegin, ByEnd, ByIndex}}); err != nil {
 		t.Errorf("three tie-breaks and ByIndex: %v", err)
 	}
-	if _, err := Compile("a b", &Options{Extended: true}); !errors.Is(err, errors.ErrUnsupported) {
-		t.Errorf("Extended: %v, want ErrUnsupported", err)
-	}
-	if _, err := WithinDistance("a", "b", 1, false); !errors.Is(err, errors.ErrUnsupported) {
-		t.Errorf("WithinDistance: %v, want ErrUnsupported", err)
-	}
 }
 
 func TestCompileCopiesOptions(t *testing.T) {
@@ -135,7 +129,7 @@ func TestExactOption(t *testing.T) {
 		t.Error("exact term matched a subsequence")
 	}
 	r, ok := p.Match("git pull")
-	if !ok || r.Score != 114 { // checked against fzf v0.65.0
+	if !ok || r.Score != 114 { // checked against fzf v0.76.0
 		t.Errorf("exact pull in git pull: %v %v, want 114", r, ok)
 	}
 }
@@ -363,6 +357,7 @@ func TestProperties(t *testing.T) {
 
 func FuzzCompile(f *testing.F) {
 	f.Add("fbr", uint8(0))
+	f.Add("^a b$ | !c 'd' \\ e", uint8(1))
 	f.Add(strings.Repeat("ﷺ", 20), uint8(5))
 	f.Add("\xff\xfe", uint8(0x3f))
 	f.Fuzz(func(t *testing.T, src string, bits uint8) {
@@ -386,6 +381,7 @@ func optionsFromBits(b uint8) *Options {
 		Diacritics:        Diacritics(b / 3 % 3),
 		Scheme:            Scheme(b / 9 % 3),
 		Exact:             b&0x40 != 0,
+		Extended:          b%27%2 != 0,
 		MaxCandidateBytes: int(b>>7) * 64,
 		MaxPatternRunes:   64,
 	}
@@ -395,6 +391,7 @@ func FuzzMatch(f *testing.F) {
 	for _, s := range []string{"FooBar.go", "Configuración global", "a\xffb", strings.Repeat("ﷺ", 30), strings.Repeat("a", 200) + "b", "é́́"} {
 		f.Add("fb", s, uint8(0))
 		f.Add("a", s, uint8(0xC5))
+		f.Add("^f !x | 'Bar' go$ ^a$", s, uint8(1))
 	}
 	f.Fuzz(func(t *testing.T, src, cand string, bits uint8) {
 		o := optionsFromBits(bits)

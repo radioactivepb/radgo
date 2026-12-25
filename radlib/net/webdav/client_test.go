@@ -386,15 +386,15 @@ func TestRFC4918Allprop(t *testing.T) {
 		t.Fatalf("%d resources", len(rs))
 	}
 	dir, f := rs[0], rs[1]
-	if !dir.Collection || dir.Path != "/container/" || dir.DisplayName != "Example collection" || dir.Length != -1 {
+	if !dir.Collection || dir.Path != "/container/" || dir.DisplayName != "Example collection" || dir.Size != -1 {
 		t.Errorf("dir %+v", dir)
 	}
 	want := time.Date(1998, 1, 12, 9, 25, 56, 0, time.UTC)
-	if f.Collection || f.Length != 4525 || f.ETag != `"zzyzx"` || f.ContentType != "text/html" || !f.Modified.Equal(want) {
+	if f.Collection || f.Size != 4525 || f.ETag != `"zzyzx"` || f.ContentType != "text/html" || !f.Modified.Equal(want) {
 		t.Errorf("file %+v", f)
 	}
 	box := f.Prop(xml.Name{Space: "http://ns.example.com/boxschema/", Local: "bigbox"})
-	if box == nil || box.Status != 200 {
+	if box == nil || box.StatusCode != 200 {
 		t.Fatal("bigbox missing")
 	}
 	var v struct {
@@ -461,7 +461,7 @@ func TestRFC4918Named(t *testing.T) {
 	if len(rs) != 1 || rs[0].Path != "/file" {
 		t.Fatalf("%+v", rs)
 	}
-	if p := rs[0].Prop(names[2]); p == nil || p.Status != 403 {
+	if p := rs[0].Prop(names[2]); p == nil || p.StatusCode != 403 {
 		t.Errorf("DingALing %+v", p)
 	}
 	if p := rs[0].Prop(names[1]); p.Text() != "J.J. Johnson" {
@@ -623,7 +623,7 @@ func TestPropPatch(t *testing.T) {
 	Z := "http://ns.example.com/standards/z39.50/"
 	err := c.PropPatch(ctx, "bar.html",
 		[]Prop{{Name: xml.Name{Space: Z, Local: "Authors"}, Value: []byte(`<Author xmlns="` + Z + `">Jim Whitehead</Author>`)}, TextProp(xml.Name{Space: NS, Local: "displayname"}, "a<b")},
-		[]xml.Name{{Space: Z, Local: "Copyright-Owner"}})
+		[]xml.Name{{Space: Z, Local: "Copyright-Owner"}}, nil)
 	var me *MultiStatusError
 	if !errors.As(err, &me) || len(me.Failed) != 2 || me.Failed[1].StatusCode != 409 || me.Failed[1].Prop.Local != "Copyright-Owner" {
 		t.Fatalf("%v", err)
@@ -686,7 +686,7 @@ func TestPutGetHeaders(t *testing.T) {
 	}
 	data, _ := io.ReadAll(rc)
 	rc.Close()
-	if string(data) != "hello" || res.ETag != `"v2"` || res.Length != 5 || res.ContentType != "text/plain" || res.Path != "/f.txt" || res.Modified.IsZero() {
+	if string(data) != "hello" || res.ETag != `"v2"` || res.Size != 5 || res.ContentType != "text/plain" || res.Path != "/f.txt" || res.Modified.IsZero() {
 		t.Errorf("get %q %+v", data, res)
 	}
 	rc, err = c.GetRange(ctx, "f.txt", 2, 3, `"v2"`)
@@ -751,8 +751,9 @@ func TestMkcol(t *testing.T) {
 		t.Errorf("extended mkcol\n%s\nwant\n%s", b, want)
 	}
 	c.Mkcol(ctx, "cal/", &MkcolOptions{Calendar: true})
-	if r, b := s.last(); r.Method != "MKCALENDAR" || !strings.Contains(b, `<C:mkcalendar xmlns:C="urn:ietf:params:xml:ns:caldav"></C:mkcalendar>`) {
-		t.Errorf("mkcalendar %s %s", r.Method, b)
+	// Cyrus 3.8 fails on an empty mkcalendar element, so none is sent.
+	if r, b := s.last(); r.Method != "MKCALENDAR" || b != "" || r.Header.Get("Content-Type") != "" {
+		t.Errorf("mkcalendar %s %q", r.Method, b)
 	}
 }
 
@@ -790,12 +791,12 @@ func TestLimits(t *testing.T) {
 	// Failed entries in a MultiStatusError are limited too.
 	failed := `<D:multistatus xmlns:D="DAV:"><D:response><D:href>/a</D:href><D:href>/b</D:href><D:propstat><D:prop><x/><y/><z/></D:prop><D:status>HTTP/1.1 403 Forbidden</D:status></D:propstat></D:response></D:multistatus>`
 	c := newTest(t, "https://dav.example.com/", multistatus207(failed), nil, &Options{MaxResponses: 4})
-	if err := c.PropPatch(ctx, "/a", nil, []xml.Name{{Local: "x"}}); !errors.Is(err, ErrTooLarge) {
+	if err := c.PropPatch(ctx, "/a", nil, []xml.Name{{Local: "x"}}, nil); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("failed entries: %v", err)
 	}
 	c = newTest(t, "https://dav.example.com/", multistatus207(failed), nil, &Options{MaxResponses: 6})
 	var me *MultiStatusError
-	if err := c.PropPatch(ctx, "/a", nil, []xml.Name{{Local: "x"}}); !errors.As(err, &me) || len(me.Failed) != 6 {
+	if err := c.PropPatch(ctx, "/a", nil, []xml.Name{{Local: "x"}}, nil); !errors.As(err, &me) || len(me.Failed) != 6 {
 		t.Errorf("failed entries at limit: %v", err)
 	}
 	// Exactly at the size limit is fine.
@@ -917,7 +918,7 @@ func TestPropstatCondition(t *testing.T) {
 <D:propstat><D:prop><D:displayname/></D:prop></D:propstat>
 </D:response></D:multistatus>`
 	c := newTest(t, "https://dav.example.com/", multistatus207(body), nil, nil)
-	err := c.PropPatch(ctx, "/a", []Prop{TextProp(xml.Name{Space: NS, Local: "getetag"}, "x"), TextProp(xml.Name{Space: NS, Local: "displayname"}, "y")}, nil)
+	err := c.PropPatch(ctx, "/a", []Prop{TextProp(xml.Name{Space: NS, Local: "getetag"}, "x"), TextProp(xml.Name{Space: NS, Local: "displayname"}, "y")}, nil, nil)
 	var me *MultiStatusError
 	if !errors.As(err, &me) || len(me.Failed) != 1 {
 		t.Fatalf("%v", err)

@@ -151,7 +151,9 @@ var (
     // ErrEncrypted reports an item encrypted with DRM, which cannot be
     // read. (Obfuscated fonts are read normally.)
     ErrEncrypted = errors.New("epub: item is encrypted")
-    // ErrTooLarge reports an item bigger than Options.MaxItemSize.
+    // ErrTooLarge reports an item bigger than Options.MaxItemSize, or a
+    // book that costs far more to read than the file's size accounts for
+    // (see Open and Book.Text).
     ErrTooLarge = errors.New("epub: item too large")
 )
 ```
@@ -205,7 +207,7 @@ type Book struct {
 func Open(r io.ReaderAt, size int64, opt *Options) (*Book, error)
 ```
 
-Open reads an EPUB's metadata, manifest, spine and table of contents from r. Item contents are read when asked for, so r must stay readable while the book is used.
+Open reads an EPUB's metadata, manifest, spine and table of contents from r. Item contents are read when asked for, so r must stay readable while the book is used. A file whose metadata or table of contents costs far more to read than its size (see Options.MaxItemSize) gives an error matching ErrTooLarge.
 
 <a name="OpenFile"></a>
 ### func OpenFile
@@ -277,6 +279,8 @@ func (b *Book) Text() (string, error)
 
 Text returns the text of the book's linear spine items in reading order, each followed by a blank line; see Item.Text. An item that the spine lists more than once is emitted once, at its first position.
 
+The items together have the limits one has: past Options.MaxItemSize bytes beyond 256 times their compressed sizes, or the XML elements a file of this size may hold, Text returns the text read so far and ErrTooLarge.
+
 <a name="Item"></a>
 ## type Item
 
@@ -324,7 +328,7 @@ Read returns the item's contents. Fonts obfuscated by the IDPF or Adobe algorith
 func (it *Item) Text() (string, error)
 ```
 
-Text returns the readable text of an XHTML (or HTML\-like) content document: paragraphs, headings and list items on their own lines, table cells separated by tabs, preformatted text kept as is, and head, script, style and ruby annotations left out. Images show their alt text in brackets.
+Text returns the readable text of an XHTML (or HTML\-like) content document: paragraphs, headings and list items on their own lines, table cells separated by tabs, preformatted text kept as is, and head, script, style and ruby annotations left out. Images show their alt text in brackets. A document that costs far more to read than the file's size (see Options.MaxItemSize) gives the text read so far and ErrTooLarge.
 
 <a name="Metadata"></a>
 ## type Metadata
@@ -365,7 +369,11 @@ type Options struct {
     // MaxItemSize limits the decompressed size of each item read, in
     // bytes; 0 means 256 MiB. A negative value or math.MaxInt64 means no
     // limit, for trusted files only: a zip entry of a few KiB can then
-    // decompress to more bytes than memory holds.
+    // decompress to more bytes than memory holds. With any other value,
+    // the items Book.Text reads have the same limit together on what they
+    // decompress to far past their compressed sizes, and XML with more
+    // elements than 524,288 plus 32 for each byte of the file is refused;
+    // books are far below both.
     MaxItemSize int64
 }
 ```

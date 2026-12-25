@@ -32,10 +32,16 @@
 // *[ReplyError] with the reply code; network, TLS and context errors are
 // returned wrapped.
 //
-// Not supported: ASCII-mode file transfers (line end conversion), MLSD and
-// MLST machine listings (use Cmd, or parse List's lines), REST with STOR,
-// and the Telnet IAC escaping of RFC 959 (a path containing byte 0xFF is
-// sent as it is).
+// List and NameList return the server's lines as they are. A download
+// closed before its end is given up with ABOR, and the Conn goes on to the
+// next command whatever the server answers; ProFTPD over TLS 1.2 now and
+// then ends the session even so, and the Conn then reports it.
+//
+// Not supported: ASCII-mode file transfers (line end conversion), MLSD
+// machine listings (they need a data connection, which Cmd does not open;
+// MLST, the facts of one file, works with Cmd), REST with STOR, and the
+// Telnet IAC escaping of RFC 959 (a path containing byte 0xFF is sent as it
+// is).
 //
 // # Security
 //
@@ -73,10 +79,14 @@
 //
 // # Status
 //
-// Experimental: contributed from gurl (radon/radlib-go PR #218) and
-// reworked to a client API; tested against an in-process fake server
-// only, not yet against vsftpd, ProFTPD or Pure-FTPd. Data connections
-// resume the control connection's TLS session, as servers that require
-// session reuse need (tested against Go's TLS server; not yet against
-// vsftpd, ProFTPD or Pure-FTPd).
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Tried on Linux against vsftpd 3.0.5, ProFTPD
+// 1.3.8b and Pure-FTPd 1.0.50 on loopback: plain and explicit TLS (1.2 and
+// 1.3) with each, implicit TLS with vsftpd and ProFTPD, vsftpd and ProFTPD
+// requiring the data connections to resume the control connection's
+// session, passive and active mode, odd file names, large files, resumed,
+// abandoned and refused transfers, and compared with curl 8.5.0 and lftp
+// 4.9.2. Not tried: other servers (IIS, FileZilla Server), Windows or
+// macOS against a real server, IPv6 against a real server, and a real
+// network with NAT or a firewall between.
 package ftp

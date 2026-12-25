@@ -141,6 +141,11 @@ type ReadOptions struct {
 	// cap on vertices that grows with the file limits what is read from it,
 	// not the copies.
 	//
+	// Where MaxEntities or MaxVertices is zero, the copies are also limited
+	// by the size of the file: 262,144 entities and 16 for each byte, and
+	// 2,097,152 vertices and 256 for each byte. CAD programs write far fewer;
+	// set the limit to read a small file that stands for more.
+	//
 	// Experimental: may change or be removed in a minor release.
 	Expand bool
 	// Skipped, if not nil, is where Read puts how many entities
@@ -367,6 +372,9 @@ func Read(r io.Reader, opt *ReadOptions) (*drawing.Drawing, error) {
 	if err != nil {
 		return nil, err
 	}
+	f.fileSize = int64(len(b))
+	f.anyEntities = opt == nil || opt.MaxEntities == 0
+	f.anyVertices = opt == nil || opt.MaxVertices == 0
 	return f.toDrawing()
 }
 
@@ -547,13 +555,16 @@ type rdFile struct {
 	// longSizes: the sizes of the header and classes sections have 64 bits
 	// (§9 p. 70, §10.2 p. 85).
 	longSizes bool
-	backed    int64            // bytes of b that pages of the file hold: all but R2004's pages of zeros
-	work      int64            // bytes left in the decode budget
-	verts     int              // vertices left
-	vertsMax  int              // the limit they started from
-	books     map[uint64]color // the colour objects read, by handle
-	claimed   map[uint64]bool  // R2004: the objects found in a list of owned ones
-	tab       *tables          // for tests
+	backed    int64 // bytes of b that pages of the file hold: all but R2004's pages of zeros
+	fileSize  int64 // bytes of the file
+	// The caller set no limit, so copies of blocks go by the file's size.
+	anyEntities, anyVertices bool
+	work                     int64            // bytes left in the decode budget
+	verts                    int              // vertices left
+	vertsMax                 int              // the limit they started from
+	books                    map[uint64]color // the colour objects read, by handle
+	claimed                  map[uint64]bool  // R2004: the objects found in a list of owned ones
+	tab                      *tables          // for tests
 	// Filled by the strict test reader only.
 	objs map[uint64]objInfo
 	refs []href // every handle reference seen

@@ -141,8 +141,10 @@ func TestWindowsDragStillE2E(t *testing.T) {
 	if !began {
 		t.Fatal("no drag")
 	}
-	const most = 300 * time.Millisecond
-	if longest > most {
+	// Starting OLE's drag took a slow virtual machine 770 ms once. Without the
+	// fix it is three times quiet.
+	const starts, most = 2 * time.Second, 300 * time.Millisecond
+	if longest > starts {
 		t.Errorf("the app stood still for %v when the drag began", longest)
 	}
 	for x := int32(82); x <= 100; x += 2 {

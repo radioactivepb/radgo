@@ -221,8 +221,6 @@ func (c *Checkbox) SetChecked(v bool) {
 // shows v's value now and whenever it changes, and the user's toggles
 // set v before OnChange is called. Binding again (or BindChecked(nil))
 // ends the previous binding. See Bind.
-//
-// Experimental: see Value.
 func (c *Checkbox) BindChecked(v *Value[bool]) (unbind func()) {
 	return c.bound.bind(v, c.SetChecked)
 }
@@ -268,8 +266,6 @@ func (s *Switch) SetOn(v bool) {
 // switch shows v's value now and whenever it changes, and the user's
 // toggles set v before OnChange is called. Binding again (or
 // BindOn(nil)) ends the previous binding. See Bind.
-//
-// Experimental: see Value.
 func (s *Switch) BindOn(v *Value[bool]) (unbind func()) {
 	return s.bound.bind(v, s.SetOn)
 }
@@ -323,8 +319,6 @@ func (g *RadioGroup) Select(i int) {
 // for none, as Select), and the user's choices set v before OnChange is
 // called. Binding again (or BindSelected(nil)) ends the previous
 // binding. See Bind.
-//
-// Experimental: see Value.
 func (g *RadioGroup) BindSelected(v *Value[int]) (unbind func()) {
 	return g.bound.bind(v, g.Select)
 }

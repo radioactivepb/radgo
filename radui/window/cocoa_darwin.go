@@ -4,12 +4,15 @@ package window
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"runtime"
 	"slices"
 	"time"
 	"unicode/utf8"
+	"unsafe"
 
+	"git.radon.win/radon/radgo/radlib/sys/ffi"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/internal/mainloop"
 	"git.radon.win/radon/radgo/radui/internal/render"
@@ -863,9 +866,10 @@ type cocoaWindow struct {
 	// so that it can be emptied before the IOSurface is released (#158).
 	views map[*darwin.Surface]*gfx.Surface
 	shown *darwin.Surface
-	pace  framePace   // the next frame's time
-	clock cocoaClock  // cocoaclock_darwin.go
-	gpu   cocoaRender // cocoarender_darwin.go
+	last  *darwin.Surface // the one that previousFrame has locked, or nil
+	pace  framePace       // the next frame's time
+	clock cocoaClock      // cocoaclock_darwin.go
+	gpu   cocoaRender     // cocoarender_darwin.go
 
 	cursor    Cursor
 	inContent bool
@@ -1338,26 +1342,29 @@ func (cw *cocoaWindow) framebuffer() (*gfx.Surface, error) {
 	if err != nil {
 		return nil, err
 	}
-	cw.cur = pick
-	v := gfx.NewSurfaceFrom(pix, fw, fh, pick.Stride)
-	if old := cw.views[pick]; old != nil {
-		// Re-point the Surface the app may still hold from an earlier
-		// frame, so that releaseView can empty it.
-		old.Pix, old.Stride, old.W, old.H = v.Pix, v.Stride, v.W, v.H
-		old.ResetState()
-		v = old
-	} else {
-		if cw.views == nil {
-			cw.views = map[*darwin.Surface]*gfx.Surface{}
-		}
-		cw.views[pick] = v
-	}
-	cw.curView = v
+	cw.cur, cw.curView = pick, cw.viewOf(pick, pix)
 	cw.age = 0
 	if f := cw.frames[pick]; f != 0 {
 		cw.age = int(cw.presents + 1 - f)
 	}
 	return cw.curView, nil
+}
+
+// viewOf returns the gfx.Surface for s, whose pixels are pix now that it
+// is locked. It is the same one each time: the app may still hold it from
+// an earlier frame, and releaseView has to empty it.
+func (cw *cocoaWindow) viewOf(s *darwin.Surface, pix []byte) *gfx.Surface {
+	v := gfx.NewSurfaceFrom(pix, s.W, s.H, s.Stride)
+	if old := cw.views[s]; old != nil {
+		old.Pix, old.Stride, old.W, old.H = v.Pix, v.Stride, v.W, v.H
+		old.ResetState()
+		return old
+	}
+	if cw.views == nil {
+		cw.views = map[*darwin.Surface]*gfx.Surface{}
+	}
+	cw.views[s] = v
+	return v
 }
 
 // releaseView empties the Surface handed out for s before s is
@@ -1368,9 +1375,52 @@ func (cw *cocoaWindow) releaseView(s *darwin.Surface) {
 	delete(cw.views, s)
 }
 
-// previousFrame is nil: the shown IOSurface may be in use by the window
-// server, so scrolled views redraw instead.
-func (cw *cocoaWindow) previousFrame() *gfx.Surface { return nil }
+// previousFrame returns the pixels of the IOSurface that is shown, and
+// keeps it locked until the next present. The window server reads it
+// meanwhile, which a lock for reading leaves it free to do.
+func (cw *cocoaWindow) previousFrame() *gfx.Surface {
+	s := cw.shown
+	if s == nil || cw.presents == 0 || cw.frames[s] != cw.presents {
+		return nil
+	}
+	if fw, fh := cw.w.FramebufferSize(); s.W != fw || s.H != fh {
+		return nil
+	}
+	if cw.last != s {
+		cw.unlockLast()
+		pix, err := lockToRead(s)
+		if err != nil {
+			return nil // the app draws all of the frame instead
+		}
+		cw.last = s
+		return cw.viewOf(s, pix)
+	}
+	return cw.views[s]
+}
+
+// unlockLast ends what previousFrame began.
+func (cw *cocoaWindow) unlockLast() {
+	if s := cw.last; s != nil {
+		cw.last = nil
+		ffi.Call(darwin.Func("IOSurfaceUnlock"), s.Ref, lockReadOnly, 0)
+	}
+}
+
+const lockReadOnly = 1 // kIOSurfaceLockReadOnly
+
+// lockToRead is s.Lock for reading only: the system then doesn't take the
+// pixels for changed. End it with unlockLast.
+func lockToRead(s *darwin.Surface) ([]byte, error) {
+	if r := int32(ffi.Call(darwin.Func("IOSurfaceLock"), s.Ref, lockReadOnly, 0)); r != 0 {
+		return nil, fmt.Errorf("window: IOSurfaceLock for reading: %#x", uint32(r))
+	}
+	base := ffi.Call(darwin.Func("IOSurfaceGetBaseAddress"), s.Ref)
+	if base == 0 {
+		ffi.Call(darwin.Func("IOSurfaceUnlock"), s.Ref, lockReadOnly, 0)
+		return nil, errors.New("window: an IOSurface with no base address")
+	}
+	return unsafe.Slice((*byte)(unsafe.Add(unsafe.Pointer(nil), base)), s.Stride*s.H), nil
+}
 
 func (cw *cocoaWindow) framebufferAge() int {
 	if cw.cur == nil {
@@ -1391,6 +1441,7 @@ func (cw *cocoaWindow) present(damage []gfx.Rect) error {
 	}
 	s := cw.cur
 	s.Unlock()
+	cw.unlockLast()
 	cw.cur, cw.curView = nil, nil
 	cw.showContents(s.Ref, s == cw.shown)
 	cw.shown = s
@@ -1462,6 +1513,7 @@ func (cw *cocoaWindow) close() {
 		cw.cur.Unlock()
 		cw.cur = nil
 	}
+	cw.unlockLast()
 	if b.dnd.win == cw {
 		b.forgetDrop()
 	}

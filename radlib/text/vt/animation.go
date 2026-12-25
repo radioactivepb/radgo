@@ -59,20 +59,58 @@ func (a *animation) frame(n int) *animFrame {
 // kittyFrame handles a=f: data for a new frame, or for frame r. The new
 // frame starts as a copy of frame c, or as colour Y; the data is drawn at
 // x, y, over what is there unless X=1.
-func (s *Screen) kittyFrame(c *kittyCmd, payload []byte) error {
-	img := s.findImage(c)
-	if img == nil {
-		return fmt.Errorf("ENOENT:no such image")
+func (s *Screen) kittyFrame(c *kittyCmd, payload []byte) {
+	finish := func(data *Image, err error) {
+		if err == nil {
+			err = s.drawFrame(c, data)
+		}
+		if err != nil {
+			s.kittyReply(c, err.Error())
+		} else {
+			s.kittyReply(c, "OK")
+		}
 	}
+	if err := s.checkFrame(c); err != nil {
+		finish(nil, err)
+	} else if len(payload) > 0 || c.medium != 'd' {
+		s.kittyLoad(c, payload, finish)
+	} else {
+		finish(nil, nil)
+	}
+}
+
+// checkFrame reports why there can't be the frame that c asks for.
+func (s *Screen) checkFrame(c *kittyCmd) error {
+	img := s.findImage(c)
+	switch {
+	case img == nil:
+		return fmt.Errorf("ENOENT:no such image")
+	case c.rows > 0:
+		if img.anim().frame(c.rows) == nil {
+			return fmt.Errorf("ENOENT:no frame %d", c.rows)
+		}
+	case len(img.anim().frames) >= maxFrames:
+		return fmt.Errorf("ENOSPC:too many frames")
+	case s.gfx.bytes+len(img.Pix.Pix) > s.maxImageBytes:
+		return fmt.Errorf("ENOSPC:out of image memory")
+	}
+	return nil
+}
+
+// drawFrame makes or changes a frame with data, which is nil when the
+// command brought none.
+func (s *Screen) drawFrame(c *kittyCmd, data *Image) error {
+	// Again: the front end may have changed something while data was decoded.
+	if err := s.checkFrame(c); err != nil {
+		return err
+	}
+	img := s.findImage(c)
 	a := img.anim()
 	b := img.Pix.Bounds()
 	var dst *image.RGBA
 	if c.rows > 0 { // r: edit an existing frame
 		f := a.frame(c.rows)
-		if f == nil {
-			return fmt.Errorf("ENOENT:no frame %d", c.rows)
-		}
-		if len(payload) > 0 || c.medium != 'd' { // otherwise only the gap changes
+		if data != nil { // otherwise only the gap changes
 			if !s.chargeWork(int64(len(f.pix.Pix))) {
 				return errImageBusy
 			}
@@ -80,12 +118,6 @@ func (s *Screen) kittyFrame(c *kittyCmd, payload []byte) error {
 		}
 		dst = f.pix
 	} else {
-		if len(a.frames) >= maxFrames {
-			return fmt.Errorf("ENOSPC:too many frames")
-		}
-		if s.gfx.bytes+len(img.Pix.Pix) > s.maxImageBytes {
-			return fmt.Errorf("ENOSPC:out of image memory")
-		}
 		if !s.chargeWork(int64(len(img.Pix.Pix))) {
 			return errImageBusy
 		}
@@ -97,11 +129,7 @@ func (s *Screen) kittyFrame(c *kittyCmd, payload []byte) error {
 			draw.Draw(dst, b, image.NewUniform(bg), image.Point{}, draw.Src)
 		}
 	}
-	if len(payload) > 0 || c.medium != 'd' {
-		data, err := s.kittyLoad(c, payload)
-		if err != nil {
-			return err
-		}
+	if data != nil {
 		op := draw.Over
 		if c.cx == 1 { // X=1 replaces
 			op = draw.Src

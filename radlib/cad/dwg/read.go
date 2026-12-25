@@ -106,8 +106,7 @@ type ReadOptions struct {
 	// TEXT in a tilted plane, circles, arcs and ellipses seen edge on, an
 	// extrusion of zero, and a projection too large for a float64. A thickness
 	// is dropped; so are the pattern or gradient of a HATCH, its link to the
-	// objects it fills, and the backwards or upside down flag of a TEXT, which
-	// then read as a solid hatch and a plain text. A polyline whose width
+	// objects it fills, which then reads as a solid hatch. A polyline whose width
 	// changes reads with a LineWidth of 0.
 	//
 	// Still left out are hatches bounded by edges instead of polylines, as in
@@ -2440,9 +2439,9 @@ func (f *rdFile) text(o *rdObj, st drawing.Style, t *tables, at *plane) (*drawin
 		te.WidthScale = m.rd()
 	}
 	te.Value = controlCodes(m.tv())
-	gen := 0
 	if fl&0x20 == 0 {
-		gen = int(m.bs())
+		gen := int(m.bs())
+		te.Backwards, te.UpsideDown = gen&2 != 0, gen&4 != 0
 	}
 	if fl&0x40 == 0 {
 		te.HAlign = drawing.HAlign(m.bs())
@@ -2452,9 +2451,6 @@ func (f *rdFile) text(o *rdObj, st drawing.Style, t *tables, at *plane) (*drawin
 	}
 	if m.err != nil {
 		return te, nil // done reports it
-	}
-	if gen != 0 && !loose { // backwards or upside down: cad/dxf reads it as plain
-		return nil, unsupported("mirrored TEXT")
 	}
 	sh := o.ref(5).h
 	name, ok := t.styles[sh]

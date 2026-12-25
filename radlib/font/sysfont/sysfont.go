@@ -10,7 +10,9 @@
 // arguments leaves out the files it rejects, and Preferred, SansSerif
 // and Monospace put the fonts chosen in the desktop's settings and in
 // fontconfig's configuration first. On macOS and Windows it looks in the
-// platform's font directories and uses built-in preference lists.
+// platform's font directories and uses built-in preference lists. On
+// Windows, Scan with no arguments also reads the font files that the
+// registry lists elsewhere, such as those app packages share.
 //
 // # Status
 //
@@ -43,6 +45,10 @@ type Font struct {
 	// ones, and the longer one of a style such as "Inter Display Black"),
 	// each followed by a NUL; a string so that Fonts stay comparable.
 	others string
+	// registered marks a file found only in the system's list of fonts.
+	registered bool
+	// width is the OS/2 width class: 1 to 9, 5 is normal, 0 not known.
+	width uint8
 }
 
 // Dirs returns the font directories for the running platform, most
@@ -112,7 +118,12 @@ func dirsFor(goos string, getenv func(string) string) []string {
 // Scan walks dirs (Dirs() when none are given) and returns every font it
 // can read, sorted by family and then by weight. With no dirs given it
 // also leaves out the files the user's fontconfig configuration rejects
-// (<selectfont><rejectfont><glob>) on Linux and the BSDs. Like fontconfig, it
+// (<selectfont><rejectfont><glob>) on Linux and the BSDs. On Windows, with
+// no dirs given, it also reads the font files that the registry names by
+// full path, outside the font directories: fonts installed from elsewhere,
+// and those app packages share with other programs (Windows Terminal's
+// Cascadia Code, say). Where such a file and one in a font directory hold
+// the same face, the one in the directory comes first. Like fontconfig, it
 // follows symbolic links to files and directories (a directory reached
 // twice, as through a link loop, is read once, and a file reached through
 // several links is listed once). It reads files with a font extension
@@ -137,17 +148,23 @@ func Scan(dirs ...string) []Font {
 		s.left = maxEntries
 		s.walk(root, 0)
 	}
+	if all {
+		for _, path := range registeredFiles() {
+			s.registered(path)
+		}
+	}
 	out := s.out
 	slices.SortStableFunc(out, func(a, b Font) int {
 		return cmp.Or(
 			strings.Compare(strings.ToLower(a.Family), strings.ToLower(b.Family)),
 			cmp.Compare(a.Style.Weight, b.Style.Weight),
 			cmpBool(a.Style.Italic, b.Style.Italic),
+			cmpBool(a.registered, b.registered),
 			strings.Compare(a.Path, b.Path),
 			cmp.Compare(a.Index, b.Index),
 		)
 	})
-	if all && usesFontconfig(runtime.GOOS) {
+	if all && (usesFontconfig(runtime.GOOS) || runtime.GOOS == "windows") {
 		// For Preferred. The caller may change out.
 		installed.Store(NewIndex(slices.Clone(out), nil))
 	}
@@ -225,6 +242,39 @@ func (s *scanner) walk(dir string, depth int) {
 	}
 }
 
+// registered reads a font file that the system lists by its path, unless
+// it was read already. A path that isn't a full one names a file in a font
+// directory. A network share is left alone, with either slash: its server
+// may be gone.
+func (s *scanner) registered(path string) {
+	if !filepath.IsAbs(path) || strings.HasPrefix(filepath.ToSlash(path), "//") || !isFontFile(path) {
+		return
+	}
+	// The fonts a user installed are listed too and were read with their
+	// folder: they need no second walk up the path.
+	if s.files[filepath.Clean(path)] {
+		return
+	}
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		// Windows doesn't let the folders above an app package's files be
+		// listed, which this needs, though it lets the files be read.
+		real = filepath.Clean(path)
+	}
+	if s.files[real] {
+		return
+	}
+	// Not there any more: the list outlives an app's update.
+	if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() && fi.Mode()&fs.ModeIrregular == 0 {
+		return
+	}
+	s.files[real] = true
+	for _, f := range readFile(path) {
+		f.registered = true
+		s.out = append(s.out, f)
+	}
+}
+
 // readable reports whether a file of this mode may be read as a font:
 // anything but a FIFO, device or socket, which can block or never end.
 // Irregular files are read: on Windows, OneDrive placeholders and other
@@ -263,10 +313,10 @@ func readFile(path string) []Font {
 	}
 	var out []Font
 	read := func(i int) (n int) {
-		v, others, n, err := sfnthook.ReadInfo(f, i)
+		v, others, width, n, err := sfnthook.ReadInfo(f, i)
 		info, _ := v.(sfnt.Info)
 		if err == nil && info.Family != "" {
-			font := Font{Path: path, Index: i, Info: info}
+			font := Font{Path: path, Index: i, Info: info, width: width}
 			if len(others) > 0 {
 				font.others = strings.Join(others, "\x00") + "\x00"
 			}
@@ -306,6 +356,9 @@ func Families(fonts []Font) []string {
 // variable font whose default is another weight. A program that cannot
 // draw other weights can set MinWeight and MaxWeight to 0 in its copy of
 // fonts, and match by default weights only.
+//
+// A condensed or expanded face is chosen only where the family has no face
+// of normal width that is about as close.
 //
 // As in fontconfig, family names compare
 // case-insensitively and without their spaces ("DejaVuSans" is "DejaVu
@@ -397,9 +450,7 @@ func closest(fonts []Font, cand []int, weight int, italic bool) int {
 		if f.Style.Italic != italic {
 			score += 10000
 		}
-		// Prefer glyf outlines and regular widths when otherwise tied.
-		if strings.Contains(strings.ToLower(f.Subfamily), "condensed") ||
-			strings.Contains(strings.ToLower(f.Subfamily), "expanded") {
+		if f.otherWidth() {
 			score += 500
 		}
 		if best < 0 || score < bestScore || score == bestScore && axis < bestAxis {
@@ -407,6 +458,22 @@ func closest(fonts []Font, cand []int, weight int, italic bool) int {
 		}
 	}
 	return best
+}
+
+// otherWidth reports whether f is a condensed or expanded face, such as
+// Arial Narrow, whose family is Arial. Not every font has its width in the
+// OS/2 table, so the name of its style counts too.
+func (f *Font) otherWidth() bool {
+	if f.width != 0 && f.width != 5 {
+		return true
+	}
+	style := strings.ToLower(f.Subfamily)
+	for _, w := range []string{"condensed", "narrow", "compressed", "expanded", "extended"} {
+		if strings.Contains(style, w) {
+			return true
+		}
+	}
+	return false
 }
 
 func abs(v int) int {
@@ -433,8 +500,10 @@ func SansSerif() []string { return Preferred("system-ui", "") }
 
 // Monospace lists monospace families for the running platform, in order
 // of preference. It is Preferred("monospace", ""): on Linux and the BSDs
-// the desktop's monospace font and fontconfig's choices come first. Its
-// first call in a process has the cost SansSerif's has.
+// the desktop's monospace font and fontconfig's choices come first, and
+// its first call in a process has the cost SansSerif's has. On Windows it
+// has Cascadia Mono only from a font directory, and its first call scans
+// the fonts where Scan has not run yet.
 func Monospace() []string { return Preferred("monospace", "") }
 
 func sansFor(goos string) []string {
@@ -448,12 +517,15 @@ func sansFor(goos string) []string {
 		"Ubuntu", "Open Sans", "Roboto", "Fira Sans", "Source Sans 3", "FreeSans", "Arial"}
 }
 
+const cascadiaMono = "Cascadia Mono"
+
 func monoFor(goos string) []string {
 	switch goos {
 	case "darwin", "ios":
 		return []string{"Menlo", "Monaco", "Courier New"}
 	case "windows":
-		return []string{"Cascadia Mono", "Consolas", "Courier New"}
+		// Cascadia Mono only from a font directory: see Preferred.
+		return []string{cascadiaMono, "Consolas", "Courier New"}
 	}
 	return []string{"Noto Sans Mono", "DejaVu Sans Mono", "Liberation Mono", "Source Code Pro",
 		"Fira Mono", "Ubuntu Mono", "Hack", "JetBrains Mono", "FreeMono"}

@@ -24,10 +24,12 @@ func (s *Screen) oscCwd(data []byte) {
 	case strings.HasPrefix(u, "kitty-shell-cwd://"):
 		u, raw = u[len("kitty-shell-cwd://"):], true
 	default:
+		s.unknown()
 		return
 	}
 	host, path, ok := strings.Cut(u, "/")
 	if !ok || len(u) > 4096 {
+		s.unknown()
 		return
 	}
 	path = "/" + path
@@ -37,6 +39,7 @@ func (s *Screen) oscCwd(data []byte) {
 		}
 	}
 	if strings.ContainsRune(path, 0) {
+		s.unknown()
 		return
 	}
 	s.cwdHost, s.cwdPath = host, path
@@ -87,6 +90,9 @@ type promptInfo struct {
 // finished).
 func (s *Screen) oscPrompt(data []byte) {
 	if len(data) == 0 || s.buf != s.primary {
+		if len(data) == 0 {
+			s.unknown()
+		}
 		return
 	}
 	s.repaintSettle()
@@ -99,6 +105,7 @@ func (s *Screen) oscPrompt(data []byte) {
 	}
 	switch data[0] {
 	case 'B':
+		s.markAgain()
 		if len(s.marks) > 0 && s.outputState != 1 {
 			s.input, s.inputSet = here, true
 		}
@@ -108,7 +115,7 @@ func (s *Screen) oscPrompt(data []byte) {
 		s.settleCleared(0)
 		s.prompt = promptDraw{} // the prompt is done with
 		s.output = [2]Pos{here, here}
-		s.outputState, s.innerShell = 1, false
+		s.outputState, s.innerShell, s.atEditor = 1, false, false
 		s.inputSet = false
 		if in := last(); in != nil && in.out.Line < 0 {
 			in.out = here
@@ -135,11 +142,21 @@ func (s *Screen) oscPrompt(data []byte) {
 		s.commandEvent(e)
 		return
 	case 'A':
+		s.atEditor = true
 		s.redrawStarts(redrawMarked)
 		// kitty's redraw=0: this shell doesn't draw the whole prompt
 		// again when the size changes.
+		d := s.prompt
 		s.promptStarts(strings.Contains(string(data), ";redraw=0"))
+		if d.copyBurst && !d.moved && d.at == s.prompt.at && d.copyTo == d.at.Line && s.drawn(d.copyTo, 1) == 0 {
+			// Nothing has come since promptClears but this mark, which
+			// is in the prompt: the drawing it waits for starts here.
+			p := &s.prompt
+			p.copyFrom, p.copyTo, p.copyLen, p.copyBurst = d.copyFrom, d.copyTo, d.copyLen, true
+		}
+		s.prompt.marked = true
 	default:
+		s.unknown()
 		return
 	}
 	s.inputSet = false
@@ -151,8 +168,12 @@ func (s *Screen) oscPrompt(data []byte) {
 		}
 		s.commandEvent(CommandEvent{Done: true})
 	}
+	s.markPrompt(s.hist.total + int64(s.cur.y))
+}
+
+// markPrompt marks line as the first of a prompt.
+func (s *Screen) markPrompt(line int64) {
 	s.alignMarks()
-	line := s.hist.total + int64(s.cur.y)
 	first := s.FirstLine()
 	i := sort.Search(len(s.marks), func(i int) bool { return s.marks[i] >= first })
 	if i > 0 {
@@ -167,6 +188,23 @@ func (s *Screen) oscPrompt(data []byte) {
 	if n := len(s.marks); n > maxPromptMarks {
 		s.marks = s.marks[n-maxPromptMarks:]
 		s.markInfo = s.markInfo[n-maxPromptMarks:]
+	}
+}
+
+// markAgain puts back the mark of the prompt whose OSC 133 B has come, if
+// its A did not come again. A shell that sends A before its prompt and not
+// in it draws the prompt without it after a clear of the screen, as for
+// Ctrl+L, which took the mark. Where the prompt starts is known then: see
+// promptClears.
+func (s *Screen) markAgain() {
+	p := &s.prompt
+	if !p.set || !p.unmarked || s.outputState == 1 || p.at.Line < s.FirstLine() || p.at.Line > s.hist.total+int64(s.cur.y) {
+		return
+	}
+	p.unmarked = false
+	if n := len(s.marks); n == 0 || s.marks[n-1] < p.at.Line {
+		s.markPrompt(p.at.Line)
+		p.remarked = true
 	}
 }
 
@@ -186,6 +224,12 @@ type promptDraw struct {
 	set     bool
 	at      Pos  // Col is only looked at for being 0
 	partial bool // the shell redraws only the cursor's line (133 A ; redraw=0)
+	// marked: an OSC 133 A said where it starts, and nothing has had to be
+	// guessed since. unmarked: a clear has taken that mark since. A new size
+	// does not, and at can be a lower row after it: bash draws only the last
+	// row of its prompt again. See markAgain.
+	marked, unmarked bool
+	remarked         bool // the mark is from markAgain
 	// guessed: at is where a shell that says nothing about its prompt
 	// turned bracketed paste on, as bash does. That is a bound for what
 	// it may have drawn, but not what it draws again: readline goes back

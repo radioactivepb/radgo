@@ -421,7 +421,7 @@ func (w *writer) enc(s string, maxRunes, maxLen int) string {
 func (w *writer) text(s string) string { return w.enc(s, maxTextRunes, maxValueLen) }
 
 // name encodes a layer, linetype or style name: characters that DXF and
-// AutoCAD do not allow in a name (< > / \ " : ; ? * | = and `) become
+// AutoCAD do not allow in a name (< > / \ " : ; ? * | , = and `) become
 // underscores and surrounding spaces are dropped. It returns "" for a name
 // with nothing left.
 func (w *writer) name(s string) string {
@@ -819,10 +819,9 @@ func (w *writer) tables() {
 		w.pair(42, 2.5)
 		w.pair(3, w.text(fontfile.Face(s.FontFile, s.Family, s.Bold, s.Italic)))
 		w.pair(4, "")
-		if strings.HasSuffix(strings.ToLower(s.FontFile), ".ttf") {
+		if fam, ok := fontfile.TrueType(s.FontFile); ok {
 			// Font family + style flags so AutoCAD picks the right TrueType face.
 			w.pair(1001, "ACAD")
-			fam := strings.TrimSuffix(s.FontFile, ".ttf")
 			if s.Family != "" {
 				fam = s.Family
 			}
@@ -1110,6 +1109,16 @@ func (w *writer) entities() {
 				w.pair(51, normDeg(v.Oblique))
 			}
 			w.pair(7, w.style(v.TextStyle))
+			if v.Backwards || v.UpsideDown {
+				gen := 0
+				if v.Backwards {
+					gen |= 2
+				}
+				if v.UpsideDown {
+					gen |= 4
+				}
+				w.pair(71, gen)
+			}
 			h, va := int(v.HAlign), int(v.VAlign)
 			if h < 0 || h > 5 {
 				h = 0

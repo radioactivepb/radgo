@@ -142,26 +142,18 @@ type GridView struct {
 	// rubber band. Each click activates once, so a double click
 	// activates twice. An assistive technology's click on a tile
 	// activates it the same way. Keys work as without it.
-	//
-	// Experimental: new in 0.3; it may change in 0.4.
 	ClickActivates bool
 	// OnHover, if set, is called when the tile under the pointer
 	// changes, with the new tile, or -1 when the pointer leaves the
 	// tiles.
-	//
-	// Experimental: new in 0.3; it may change in 0.4.
 	OnHover func(i int)
 	// OnCursor, if set, is called after the user moves the keyboard
 	// cursor to tile i: with the keys, a click or a rubber band.
 	// Select, SetCount and other calls from the program do not call it.
-	//
-	// Experimental: new in 0.3; it may change in 0.4.
 	OnCursor func(i int)
 	// OnScroll, if set, is called with the new offset whenever the view
 	// scrolls, by the user or by the program (ScrollToTile,
 	// ScrollToSection), as ScrollView.OnScroll is.
-	//
-	// Experimental: new in 0.3; it may change in 0.4.
 	OnScroll func(offset gfx.Point)
 
 	// SectionTitle returns section s's header text for the default
@@ -331,8 +323,6 @@ func (g *GridView) SelectedIndex() int {
 // CursorTile returns the tile the keyboard cursor is on, or -1 when
 // there are no tiles. The cursor is where Enter activates and the
 // arrows move from; it is drawn while the grid has the focus.
-//
-// Experimental: new in 0.3; it may change in 0.4.
 func (g *GridView) CursorTile() int {
 	if g.count == 0 {
 		return -1

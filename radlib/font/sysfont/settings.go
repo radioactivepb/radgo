@@ -165,7 +165,10 @@ func builtin(goos, gen string) []string {
 // found, and scans once itself if there was none; calling Scan first
 // saves that. The first call may also wait up to 2 seconds for an
 // unresponsive session bus. On macOS and Windows it returns the built-in
-// lists.
+// lists. On Windows the monospace list has Cascadia Mono only where it is
+// installed in a font directory: where just an app package shares it, it
+// is used when asked for by name. Asking for that list looks at the fonts
+// of the last Scan without arguments too, or scans once itself.
 //
 // The result is a fresh slice.
 func Preferred(family, lang string) []string {
@@ -255,6 +258,11 @@ func preferred(goos, family, lang string) []string {
 		add(family)
 	}
 	addRanked(builtin(goos, gen))
+	if goos == "windows" && gen == "monospace" && !installedFonts().inFolders(cascadiaMono) {
+		// Finding the fonts of app packages is not to change the
+		// default on a machine that has Windows Terminal (#525).
+		out = slices.DeleteFunc(out, func(n string) bool { return n == cascadiaMono })
+	}
 	add(latin...)
 	add(last...)
 	return out
@@ -274,7 +282,8 @@ func preferred(goos, family, lang string) []string {
 // the system's settings applies at the next start. Its first call in a
 // process has the cost SansSerif's has, without the font scan.
 //
-// Experimental: new in 0.4.
+// Experimental: its result is a type of font/fontconfig, which is
+// experimental.
 func Rendering(family string) fontconfig.Rendering {
 	return rendering(runtime.GOOS, family)
 }

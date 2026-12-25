@@ -41,7 +41,7 @@ Frame counts turn into times with media.ToDuration(frames, rate) and back with m
 
 ### Status
 
-Experimental: new in 0.4. The WAV, FLAC and MP3 decoders, the filters in media/audio/dsp and playback in sys/sound use these interfaces. They may still change.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Source, IntSource and Decoder never get another method, since programs implement them; what is new comes as an interface of its own. The five decoders, the filters in media/audio/dsp (which is Experimental) and playback in sys/sound use them, and a test checks that the decoders do the same at the end of a file, with damage, after an error of the input and when they seek.
 
 ## Index
 
@@ -83,6 +83,12 @@ var (
     // returns when a part of the stream was damaged and is lost. The
     // decoder stays usable: the next read goes on after the damage, and
     // every such error moves it forward, so a player may skip them all.
+    //
+    // The decoders here replace what is lost, as far as they know how much
+    // it is: by silence, or in media/opus by a continuation of the sound.
+    // So what follows keeps its time. A file that was cut off ends with
+    // io.EOF, and not every format can tell: compare the frames read with
+    // Decoder.Length if it matters.
     ErrDamaged = errors.New("audio: damaged data")
 
     // ErrNotSeekable is matched by the error of SeekFrame when the input
@@ -112,18 +118,85 @@ type Decoder interface {
 
     // Length returns the length of the stream in frames, or -1 when it
     // is not known. It repeats what the file says, so use it for display
-    // and seek bars; to decode, read until io.EOF.
+    // and seek bars; to decode, read until io.EOF. The first call may
+    // have to look through the file, so like a read it must not run while
+    // another goroutine uses the Decoder.
     Length() int64
 
     // SeekFrame moves to a frame, counted from 0 at the start, so that
     // the next read begins exactly there. A frame at or past the end
-    // makes the next read return io.EOF. If the input cannot seek, the
-    // error matches ErrNotSeekable; SeekFrame(0) on a new decoder is
-    // a cheap way to find out. After any other error the position is
-    // unknown and reads fail until a SeekFrame succeeds.
+    // makes the next read return io.EOF, and a later SeekFrame can go back.
+    // If the input cannot seek, the error matches ErrNotSeekable;
+    // SeekFrame(0) on a new decoder is a cheap way to find out. A frame
+    // less than 0 is an error. Neither of these two changes anything.
+    // After any other error the position is unknown and reads fail until a
+    // SeekFrame succeeds.
     SeekFrame(frame int64) error
 }
 ```
+
+<details><summary>Example</summary>
+<p>
+
+Play a file three times.
+
+```go
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+
+	"git.radon.win/radon/radgo/radlib/media/audio"
+	"git.radon.win/radon/radgo/radlib/media/wav"
+)
+
+// loop is a Source that plays a Decoder again and again, without a gap.
+// Joining several files works in the same way: at io.EOF go on with the next
+// decoder, if it has the same Format.
+type loop struct {
+	audio.Decoder
+	left int
+}
+
+func (l *loop) ReadFloat32(dst []float32) (int, error) {
+	n, err := l.Decoder.ReadFloat32(dst)
+	if err != io.EOF || l.left == 0 {
+		return n, err
+	}
+	l.left--
+	if err := l.Decoder.SeekFrame(0); err != nil {
+		return 0, err
+	}
+	return l.Decoder.ReadFloat32(dst)
+}
+
+func main() {
+	var file bytes.Buffer
+	w, _ := wav.NewWriter(&file, audio.Format{SampleRate: 8000, Channels: 1}, nil)
+	w.WriteFloat32([]float32{0.5, -0.25})
+	w.Close()
+
+	r, err := wav.NewReader(bytes.NewReader(file.Bytes()), nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	buf := make([]float32, 100)
+	n, err := audio.ReadFull(&loop{r, 2}, buf)
+	fmt.Println(buf[:n], err)
+}
+```
+
+#### Output
+
+```
+[0.5 -0.25 0.5 -0.25 0.5 -0.25] EOF
+```
+
+</p>
+</details>
 
 <a name="Format"></a>
 ## type Format
@@ -261,6 +334,8 @@ Channels returns the number of speakers in l.
 
 Source is a stream of samples: a decoder, or a filter that reads from another Source. Use a Source from one goroutine at a time.
 
+A Source has no Close. Whoever opened the input closes it, after the last read. A read waits as long as the input does; if that is a network stream, closing it ends the wait.
+
 ```go
 type Source interface {
     // Format describes the samples. It does not change during the life
@@ -274,7 +349,7 @@ type Source interface {
     // outside -1 to 1.
     //
     // An error always comes with n == 0, so there is nothing to
-    // handle before it. The end of the stream is io.EOF. After an error
+    // handle before it, and n is never 0 without an error. The end of the stream is io.EOF. After an error
     // that matches ErrDamaged the next call goes on behind the damage;
     // any other error is returned again by later calls. When dst has no
     // room for one frame the error is io.ErrShortBuffer and nothing is

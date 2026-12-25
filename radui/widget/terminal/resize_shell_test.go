@@ -279,7 +279,9 @@ func TestViewResizeShellInShell(t *testing.T) {
 				r.v.Send([]byte("bind 'set enable-bracketed-paste off'\r"))
 				r.settle()
 				r.v.Send([]byte("seq 50 89 | sed 's/.*/line & of the output/'\r"))
-				r.waitFor("line 89 of the output\n")
+				// Typed before the prompt, the line would stand there twice: as
+				// the tty's echo and as bash draws it.
+				r.waitFor("line 89 of the output\nin $")
 				r.v.Send([]byte(line))
 				r.waitFor(line)
 				r.settle()

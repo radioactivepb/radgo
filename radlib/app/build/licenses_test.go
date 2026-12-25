@@ -286,7 +286,12 @@ func TestNoticeKind(t *testing.T) {
 }
 
 func TestFindGoLicense(t *testing.T) {
-	root, other := t.TempDir(), filepath.Join(t.TempDir(), "LICENSE")
+	// findGoLicense resolves links, and on Windows short names (RUNNER~1).
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(t.TempDir(), "LICENSE")
 	if _, err := findGoLicense(root, []string{other}); err == nil {
 		t.Error("found a license where there is none")
 	}
@@ -298,5 +303,41 @@ func TestFindGoLicense(t *testing.T) {
 	writeFile(t, own, "go")
 	if p, err := findGoLicense(root, []string{other}); err != nil || p != own {
 		t.Errorf("GOROOT: %q, %v", p, err)
+	}
+}
+
+// Packagers that keep Go's license out of GOROOT.
+func TestGoLicensePackaged(t *testing.T) {
+	for _, c := range []struct{ name, goroot, license string }{
+		{"Homebrew", "Cellar/go/1.27/libexec", "Cellar/go/1.27/LICENSE"},
+		{"MacPorts", "local/lib/go-1.26", "local/share/doc/go-1.26/LICENSE"},
+		{"Debian", "usr/lib/go-1.26", "usr/share/doc/golang-1.26-go/copyright"},
+	} {
+		dir, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		goroot, want := filepath.Join(dir, c.goroot), filepath.Join(dir, c.license)
+		writeFile(t, filepath.Join(goroot, "VERSION"), "go")
+		writeFile(t, want, "license")
+		if p, err := findGoLicense(goroot, nil); err != nil || p != want {
+			t.Errorf("%s: %q, %v; want %q", c.name, p, err, want)
+		}
+		// Also through a link, as Homebrew's opt/go and Debian's lib/go are.
+		link := filepath.Join(dir, "go")
+		if err := os.Symlink(goroot, link); err != nil {
+			t.Log(err) // Windows without Developer Mode
+			continue
+		}
+		if p, err := findGoLicense(link, nil); err != nil || p != want {
+			t.Errorf("%s through a link: %q, %v; want %q", c.name, p, err, want)
+		}
+	}
+	// A LICENSE above some other folder is not Go's.
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "LICENSE"), "another")
+	writeFile(t, filepath.Join(dir, "go/VERSION"), "go")
+	if p, err := findGoLicense(filepath.Join(dir, "go"), nil); err == nil {
+		t.Errorf("took %q", p)
 	}
 }

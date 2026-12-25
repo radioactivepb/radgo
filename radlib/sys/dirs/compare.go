@@ -15,13 +15,15 @@ import (
 
 // Relation says how two paths lie to each other; see Compare.
 //
-// Experimental: new in 0.6.
+// Experimental: another value than Apart may become the zero value, which
+// Compare also returns with an error.
 type Relation int
 
 // The relations Compare reports. They read as "a is Same as, Inside or
 // Holds b".
 //
-// Experimental: new in 0.6.
+// Experimental: another value than Apart may become the zero value, which
+// Compare also returns with an error.
 const (
 	Apart  Relation = iota // neither is the other or inside it
 	Same                   // both name one file or folder
@@ -70,7 +72,8 @@ func (r Relation) String() string {
 // be told: a path is empty, runs through a file or a loop of links, or
 // may not be looked at.
 //
-// Experimental: new in 0.6.
+// Experimental: another value than Apart may become the zero value, which
+// Compare also returns with an error.
 func Compare(a, b string) (Relation, error) {
 	x, err := resolve(a)
 	if err != nil {

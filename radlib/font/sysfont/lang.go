@@ -128,11 +128,17 @@ var installedFonts = func() *Index {
 	if x := installed.Load(); x != nil {
 		return x
 	}
-	return NewIndex(nil, nil) // not a platform with fontconfig
+	return NewIndex(nil, nil) // a platform whose scan is not kept
 }
 
 // has reports whether family is installed.
 func (x *Index) has(family string) bool { return len(x.byFamily[foldKey(family)]) > 0 }
+
+// inFolders reports whether a face of family was found in a font
+// directory, not only in the system's list of fonts.
+func (x *Index) inFolders(family string) bool {
+	return slices.ContainsFunc(x.named(family), func(i int) bool { return !x.fonts[i].registered })
+}
 
 // lacks reports whether family is installed and none of its fonts has
 // all of letters.

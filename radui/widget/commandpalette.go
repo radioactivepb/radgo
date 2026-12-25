@@ -80,8 +80,6 @@ type CommandPalette struct {
 	// Placeholder is what the empty search field shows, for a list that
 	// is not of commands, such as "Go to symbol". Empty means the Root's
 	// Strings.CommandPlaceholder. Set it before the palette is shown.
-	//
-	// Experimental: new in 0.6.
 	Placeholder string
 
 	field *TextField

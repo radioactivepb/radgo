@@ -1,36 +1,21 @@
-// Package fontfile knows the file names of the bold and italic faces of
-// common TrueType fonts.
+// Package fontfile tells the TrueType and OpenType font files of text
+// styles from AutoCAD's own SHX fonts, and knows the file names of the bold
+// and italic faces of common fonts, for the cad/dxf and cad/dwg writers.
 package fontfile
 
 import "strings"
 
-// The families whose faces have files of their own on Windows, by the file
-// of the regular face: the file names of bold, italic and both.
-var faces = map[string]struct{ family, bold, italic, both string }{
-	"arial.ttf":   {"Arial", "arialbd.ttf", "ariali.ttf", "arialbi.ttf"},
-	"times.ttf":   {"Times New Roman", "timesbd.ttf", "timesi.ttf", "timesbi.ttf"},
-	"cour.ttf":    {"Courier New", "courbd.ttf", "couri.ttf", "courbi.ttf"},
-	"calibri.ttf": {"Calibri", "calibrib.ttf", "calibrii.ttf", "calibriz.ttf"},
-	"consola.ttf": {"Consolas", "consolab.ttf", "consolai.ttf", "consolaz.ttf"},
-	"verdana.ttf": {"Verdana", "verdanab.ttf", "verdanai.ttf", "verdanaz.ttf"},
-}
-
-// Face returns the file of the bold or italic face where file is that of the
-// regular one of a font it knows, as AutoCAD stores it in a text style.
-// Otherwise it returns file: also for one with a directory, and where family
-// names another font. An empty family is that of the file.
-func Face(file, family string, bold, italic bool) string {
-	f, ok := faces[strings.ToLower(file)]
-	if !ok || family != "" && !strings.EqualFold(family, f.family) {
-		return file
+// TrueType reports whether the font file of a text style is a TrueType or
+// OpenType font (.ttf, .ttc or .otf, in any case). name is the file name
+// without that ending, which stands for the family when a style has none.
+func TrueType(file string) (name string, ok bool) {
+	if len(file) < 4 {
+		return file, false
 	}
-	switch {
-	case bold && italic:
-		return f.both
-	case bold:
-		return f.bold
-	case italic:
-		return f.italic
+	cut := len(file) - 4
+	switch strings.ToLower(file[cut:]) {
+	case ".ttf", ".ttc", ".otf":
+		return file[:cut], true
 	}
-	return file
+	return file, false
 }

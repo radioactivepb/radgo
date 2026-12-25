@@ -20,8 +20,6 @@ const (
 
 // CodeToken is a piece of a CodeEditor's text that another program, such
 // as a language server, knows the meaning of (SetTokens).
-//
-// Experimental: new in 0.4.
 type CodeToken struct {
 	// Start and End are byte offsets: the range [Start, End).
 	Start, End int
@@ -63,8 +61,6 @@ type codeTokens struct {
 // one token, and other text inserted next to a token stays out of it. A
 // line break ends a token it is inserted into. SetText removes the
 // tokens.
-//
-// Experimental: new in 0.4.
 func (c *CodeEditor) SetTokens(tokens []CodeToken, style func(kind int) TextStyle) {
 	c.flush()
 	old := c.tokens
@@ -97,8 +93,6 @@ func (c *CodeEditor) SetTokens(tokens []CodeToken, style func(kind int) TextStyl
 
 // Tokens returns the tokens of SetTokens where they are now, moved by the
 // edits since, in order. Tokens whose text was deleted are left out.
-//
-// Experimental: new in 0.4.
 func (c *CodeEditor) Tokens() []CodeToken {
 	if c.tokens == nil {
 		return nil

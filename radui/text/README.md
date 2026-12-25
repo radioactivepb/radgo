@@ -231,8 +231,6 @@ func (c *Catalog) Family(name string, weight int, italic bool) ([]*Font, error)
 
 Family returns the installed family name, in the style closest to weight and italic, then fallbacks for what it lacks, as UI does. Where italic is wanted and the family has no italic or oblique style, nor an axis for one, the first Font is a synthetic italic of an upright one (Font.SyntheticSlant). It returns an error when the family is not installed or cannot be parsed.
 
-Experimental: new in 0.5.
-
 <a name="Catalog.Monospace"></a>
 ### func (\*Catalog) Monospace
 
@@ -267,7 +265,7 @@ UIItalic is UI for the italic style: the default sans\-serif font's italic close
 <a name="ColorRange"></a>
 ## type ColorRange
 
-ColorRange is a colour for bytes [Start, End) of a layout's text, for [Renderer.DrawRichColors](<#Renderer.DrawRichColors>). Experimental: new in 0.4.
+ColorRange is a colour for bytes [Start, End) of a layout's text, for [Renderer.DrawRichColors](<#Renderer.DrawRichColors>).
 
 ```go
 type ColorRange struct {
@@ -614,8 +612,6 @@ SyntheticSlant returns how far f's glyphs are leaned to stand in for an italic: 
 
 Such a Font has the glyphs, advances and Sfnt of the upright one, so text measures and breaks as it does upright. The Renderer and GlyphPath slant its outlines, though not its colour glyphs. A GlyphDrawer that draws Sfnt's glyphs itself must slant them by this much, about each glyph's own origin (Glyph.X already allows for the offsets of marks).
 
-Experimental: new in 0.6.
-
 <a name="Glyph"></a>
 ## type Glyph
 
@@ -653,7 +649,7 @@ type GlyphDrawer interface {
 <a name="Hinting"></a>
 ## type Hinting
 
-Hinting is how a Renderer fits glyphs to the pixel grid. Experimental: new in 0.4.
+Hinting is how a Renderer fits glyphs to the pixel grid.
 
 ```go
 type Hinting uint8
@@ -699,7 +695,7 @@ type Inline struct {
 <a name="LCDFilter"></a>
 ## type LCDFilter
 
-LCDFilter is how much Renderer.Subpixel text is smoothed to keep its edges from looking coloured. Experimental: new in 0.4.
+LCDFilter is how much Renderer.Subpixel text is smoothed to keep its edges from looking coloured.
 
 ```go
 type LCDFilter uint8
@@ -750,8 +746,6 @@ func (l *Layout) ClusterAt(x, y float64) (start, end int, ok bool)
 ```
 
 ClusterAt returns the byte range of the character (grapheme cluster) drawn at x in the line at y, or ok false when there is none, such as past the end of the line. Where Index finds the caret position nearest to a point, which on the far half of a character is behind it, ClusterAt finds the character itself, in text of both directions.
-
-Experimental: new in 0.4.
 
 <a name="Layout.Index"></a>
 ### func (\*Layout) Index
@@ -901,7 +895,7 @@ type Renderer struct {
     // draws outlines as they are. Layout does not depend on it, and it
     // may change between draws: both kinds of mask stay cached. With
     // HintingSlight, stem darkening widens hinted glyphs' vertical stems
-    // only. Experimental: new in 0.4.
+    // only.
     Hinting Hinting
     // Subpixel is the order of the screen's subpixels, for text drawn
     // with subpixel antialiasing: three times the horizontal resolution,
@@ -912,10 +906,10 @@ type Renderer struct {
     // device pixels, or on a canvas other than a *gfx.Surface is grey all
     // the same. Package widget sets it on Painter.Text for a window's
     // frame: to draw into a surface that is then scaled or saved, use a
-    // Renderer of your own. Experimental: new in 0.4.
+    // Renderer of your own.
     Subpixel Subpixel
     // LCDFilter is how Subpixel text spreads colour over neighbouring
-    // subpixels. Experimental: new in 0.4.
+    // subpixels.
     LCDFilter LCDFilter
     // contains filtered or unexported fields
 }
@@ -995,7 +989,7 @@ DrawRich draws a rich layout with its top left at (x, y): span backgrounds, then
 func (r *Renderer) DrawRichColors(c gfx.Canvas, l *RichLayout, x, y float64, paint gfx.Paint, ranges []ColorRange)
 ```
 
-DrawRichColors is DrawRich with the text in ranges, and its underlines and strikethroughs, in the ranges' colours in place of the spans' own, as for links on a selection. The layout stays as it is and each glyph is drawn once, so text in a PDF stays whole. A glyph has one colour, that of the first byte it shows: a range that ends inside a ligature does not cut it. ranges must be in order and not overlap; a zero colour changes nothing. Experimental: new in 0.4.
+DrawRichColors is DrawRich with the text in ranges, and its underlines and strikethroughs, in the ranges' colours in place of the spans' own, as for links on a selection. The layout stays as it is and each glyph is drawn once, so text in a PDF stays whole. A glyph has one colour, that of the first byte it shows: a range that ends inside a ligature does not cut it. ranges must be in order and not overlap; a zero colour changes nothing.
 
 <a name="Renderer.DrawRun"></a>
 ### func (\*Renderer) DrawRun
@@ -1152,7 +1146,7 @@ type Style struct {
 <a name="Subpixel"></a>
 ## type Subpixel
 
-Subpixel is the order of the colour stripes in a screen's pixels, for Renderer.Subpixel. Its values are not those of window.Subpixel and fontconfig.Subpixel, which can also say that the order is not known. Experimental: new in 0.4.
+Subpixel is the order of the colour stripes in a screen's pixels, for Renderer.Subpixel. Its values are not those of window.Subpixel and fontconfig.Subpixel, which can also say that the order is not known.
 
 ```go
 type Subpixel uint8

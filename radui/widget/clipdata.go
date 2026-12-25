@@ -19,10 +19,12 @@ import (
 // MIME types (window.MimeText, MimeHTML, MimeURIList, MimePNG).
 type DataClipboarder interface {
 	// SetClipboardData puts one item, offered in several types, on the
-	// clipboard; ClipboardTypes lists the types there, and ClipboardData
-	// reads one.
+	// clipboard: data is keyed by type.
 	SetClipboardData(data map[string][]byte) error
+	// ClipboardTypes lists the types on the clipboard.
 	ClipboardTypes() []string
+	// ClipboardData returns the clipboard's contents in one type, and
+	// false when it does not have them.
 	ClipboardData(mime string) ([]byte, bool)
 }
 
@@ -109,8 +111,6 @@ func (r *Root) ClipboardData(mime string) ([]byte, bool) {
 // the background, as window.Window does: the answer to RequestClipboard
 // comes as a window.ClipboardEvent with the returned id, through
 // Root.Handle.
-//
-// Experimental: new in 0.6.
 type ClipboardRequester interface {
 	// RequestClipboard starts a read and returns its id.
 	RequestClipboard(window.ClipboardRequest) int
@@ -128,8 +128,6 @@ var _ ClipboardRequester = (*window.Window)(nil)
 // When the host is not a ClipboardRequester, the clipboard is read as
 // ClipboardData and PrimarySelection do, and done is called before
 // RequestClipboard returns.
-//
-// Experimental: new in 0.6.
 func (r *Root) RequestClipboard(q window.ClipboardRequest, done func(window.ClipboardEvent)) (cancel func()) {
 	h, ok := r.host.(ClipboardRequester)
 	if !ok {

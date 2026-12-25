@@ -263,7 +263,7 @@ func TestFlatpakBundle(t *testing.T) {
 	dir := module(t)
 	bin := t.TempDir()
 	log := filepath.Join(bin, "log")
-	for _, name := range []string{"flatpak", "flatpak-builder"} {
+	for _, name := range []string{"flatpak", "flatpak-builder", "appstreamcli"} {
 		// Each records its arguments; build-bundle writes its file.
 		script := "#!/bin/sh\necho \"" + name + " $*\" >>'" + log + "'\n" +
 			"case $1 in build-init) mkdir -p \"$3\" ;; build-bundle) : >\"$5\" ;; esac\n"
@@ -290,6 +290,7 @@ func TestFlatpakBundle(t *testing.T) {
 			"flatpak build-bundle --arch=x86_64 --runtime-repo=" + DefaultFlatpakRuntimeRepo()}
 		if noSandbox {
 			want = []string{"flatpak build-init --arch=x86_64 ",
+				"appstreamcli compose --no-net --prefix=/ --origin=com.example.Hello",
 				"com.example.Hello org.freedesktop.Sdk org.freedesktop.Platform " + DefaultFlatpakRuntimeVersion(),
 				"flatpak build-finish --command=exe --socket=wayland",
 				"flatpak build-export --arch=x86_64 --disable-sandbox",
@@ -306,6 +307,33 @@ func TestFlatpakBundle(t *testing.T) {
 				t.Errorf("program in the build folder: %v %v", fi, err)
 			}
 		}
+	}
+}
+
+// Without a catalogue tool that works, the bundle is made all the same,
+// and nothing half written goes into it (#536).
+func TestFlatpakCatalogFails(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in is a shell script")
+	}
+	dir := t.TempDir()
+	bin := t.TempDir()
+	script := "#!/bin/sh\nfor a; do case $a in --data-dir=*) mkdir -p \"${a#*=}\" ;; esac; done\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "appstreamcli"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	files := filepath.Join(dir, "files")
+	writeFile(t, filepath.Join(files, "share/metainfo/com.example.Hello.metainfo.xml"), "<component/>")
+	b, _ := newTest(t, dir, "cat")
+	b.Step("cat", func(ctx context.Context, r *Run) error {
+		return flatpakCatalog(ctx, r, files, "com.example.Hello")
+	})
+	if err := b.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(files, "share/app-info")); !os.IsNotExist(err) {
+		t.Errorf("app-info is left: %v", err)
 	}
 }
 

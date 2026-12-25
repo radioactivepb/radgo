@@ -86,7 +86,9 @@
 //
 // # Status
 //
-// Experimental: new in 0.6. The interfaces of media/audio may still change.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). Its samples agree with libvorbis and FFmpeg's own
+// decoder, on files from the encoders of both and on Xiph.Org's test files.
 package vorbis
 
 import (
@@ -267,9 +269,9 @@ func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
 func (d *Reader) Format() audio.Format { return d.f }
 
 // Length returns the number of samples per channel, or -1 when the
-// container does not say it or its input cannot seek. In an Ogg file it is
-// exact, unless the file is damaged; in others it is rounded as their
-// times are.
+// container does not say it, as an Ogg file whose input cannot seek, or
+// Options.Chained is set. In an Ogg file it is exact, unless the file is
+// damaged; in others it is rounded as their times are.
 func (d *Reader) Length() int64 {
 	if d.chained {
 		return -1

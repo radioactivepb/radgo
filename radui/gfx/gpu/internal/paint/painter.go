@@ -83,8 +83,9 @@ const (
 )
 
 // Pictures that weren't drawn for restAfter are given back, also when the app
-// draws nothing at all. The last ones stay, up to a share of the limit: a
-// window at rest shows them, and is to go on at once.
+// draws nothing at all. The last ones stay, up to a share of the limit, and
+// those of the last frame that had any, however large: a window at rest shows
+// them, and is to go on at once.
 const (
 	restAfter = 30 * time.Second
 	restShare = 4
@@ -232,7 +233,8 @@ func (p *Painter) freeSpares(before uint64) {
 
 // evict drops pictures, or shadows, those first that weren't used for
 // longest, until the others have at most size bytes. Pages of pictures go
-// as a whole. If before isn't zero, those that were used since then stay.
+// as a whole. If before isn't zero, those that were used since then stay, and
+// so do those that were used last.
 func (p *Painter) evict(shadows bool, size int, before time.Time) {
 	type old struct {
 		used uint64
@@ -258,7 +260,7 @@ func (p *Painter) evict(shadows bool, size int, before time.Time) {
 	}
 	slices.SortFunc(all, func(a, b old) int { return cmp.Compare(a.used, b.used) })
 	for _, x := range all {
-		if *total <= size || !before.IsZero() && !x.seen.Before(before) {
+		if *total <= size || !before.IsZero() && (!x.seen.Before(before) || x.used == all[len(all)-1].used) {
 			break
 		}
 		if x.page != nil {

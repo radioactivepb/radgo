@@ -289,3 +289,74 @@ func TestPicturesRest(t *testing.T) {
 		t.Errorf("%d pixels, %s", n, worst)
 	}
 }
+
+// A picture that is larger than what is kept at rest stays if it was drawn
+// last: a window may show only that.
+func TestLargePictureRests(t *testing.T) {
+	b := newBudget(t, 1<<30)
+	p := New(b, 1<<20)
+	p.restIn = 20 * time.Millisecond
+	defer p.Close()
+	c := newCanvas(t, p, 200, 200)
+	defer c.Close()
+	leaf(t, b, c, 2)
+	s := gfx.NewSurface(400, 400) // 640 kB
+	cover(s, gfx.RGB(1, 2, 3))
+	draw := func() {
+		begin(t, c)
+		c.DrawImage(s, gfx.Rect{W: 400, H: 400})
+		end(t, c)
+	}
+	draw()
+	for end := time.Now().Add(10 * time.Second); p.CacheBytes() > 640_000; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the other pictures are still kept")
+		}
+	}
+	time.Sleep(5 * p.restIn)
+	made := b.made
+	if draw(); b.made != made {
+		t.Error("the picture had gone")
+	}
+}
+
+// A texture is taken for another picture while the card may not have drawn the
+// frame that still needs the old one.
+func TestReuseInFlight(t *testing.T) {
+	b := newBudget(t, 1<<30)
+	p := New(b, 1<<20)
+	defer p.Close()
+	x, y := newCanvas(t, p, 200, 200), newCanvas(t, p, 200, 200)
+	defer x.Close()
+	defer y.Close()
+	picture := func(i int) *gfx.Surface {
+		s := gfx.NewSurface(200, 200)
+		cover(s, gfx.RGB(uint8(i), 50, 77))
+		return s
+	}
+	draw := func(c *Canvas, s *gfx.Surface, times int) {
+		begin(t, c)
+		for range times {
+			c.DrawImage(s, gfx.Rect{W: 200, H: 200})
+		}
+		end(t, c)
+	}
+	const most = 1 << 20 / (200 * 200 * 4)
+	for round := range 20 {
+		first := picture(10 * round)
+		draw(x, first, 200) // the card has something to do
+		made := b.made
+		for i := range most {
+			draw(y, picture(10*round+1+i), 1)
+		}
+		if round > 0 && b.made != made {
+			t.Fatal("no texture was used again")
+		}
+		if n, worst := difference(b.pixels(t, x), first, 0); n > 0 {
+			t.Fatalf("round %d: %d pixels of the old picture, %s", round, n, worst)
+		}
+		if n, worst := difference(b.pixels(t, y), picture(10*round+most), 0); n > 0 {
+			t.Fatalf("round %d: %d pixels of the new one, %s", round, n, worst)
+		}
+	}
+}

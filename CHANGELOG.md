@@ -19,6 +19,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 Release notes: [release/v0.6.1-notes.md](release/v0.6.1-notes.md).
 
 ### RadUI
+- widget (#317, Windows): Narrator no longer says "new line" after each letter in a text field that had the focus when the window opened. A main loop of the app's own should call `Root.Step(nil)` for each new window before the next poll, as `Run` now does (see `StartAccess`).
 - window (#524, macOS): without the graphics card a window draws only what changed, and a scrolled view moves its pixels, as on Linux: `Window.PreviousFrame` was always nil there. An app that changes something without saying so (`Invalidate`, or its own damage) can now show old pixels there too, as it already could on Linux and Windows; the full redraw had hidden that.
 
 ### RadLib

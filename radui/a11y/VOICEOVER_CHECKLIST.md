@@ -2,8 +2,8 @@
 
 The NSAccessibility adapter (`a11y/nsax_darwin.go`) is tested in-process
 (`RADUI_E2E=1 go test ./a11y`). This list is for a run with VoiceOver
-itself, which so far has been tried in parts only (see the package
-documentation). Every step is numbered: report failures as "step 14
+itself; [radui/README.md](../README.md) says what the last runs covered,
+under Known gaps. Every step is numbered: report failures as "step 14
 failed: VoiceOver said ..., expected ...". "VO" below means Control-Option
 held together.
 

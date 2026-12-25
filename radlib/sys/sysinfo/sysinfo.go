@@ -29,9 +29,11 @@
 // # Status
 //
 // Experimental: the Linux backend is tested against fixture trees and
-// the live /proc and /sys of a Linux machine. The Windows and macOS
-// backends build and vet but have never run on those systems; their
-// struct layouts are taken from the SDK headers and are unverified.
+// the live /proc and /sys of a Linux machine. The macOS backend's host,
+// memory, CPU, load and network readings were checked once on an Apple
+// silicon Mac (macOS 27), before 0.7.0. The Windows backend builds and
+// vets but has never run on Windows; its struct layouts are taken from
+// the SDK headers and are unverified.
 package sysinfo
 
 import (

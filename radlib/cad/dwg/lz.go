@@ -115,10 +115,10 @@ func lzDecompress(dst, src []byte, max int) ([]byte, error) {
 			n = op & 3
 		case op >= 0x10:
 			switch {
-			case op == 0x10:
+			case op == 0x10 || op == 0x18:
 				length = r.long(9)
 			case op < 0x20:
-				length = op&0x0F + 2
+				length = op&0x07 + 2
 			case op == 0x20:
 				length = r.long(0x21)
 			default:
@@ -128,7 +128,7 @@ func lzDecompress(dst, src []byte, max int) ([]byte, error) {
 			offset = c>>2 | r.next()<<6
 			n = c & 3
 			if op < 0x20 {
-				offset += 0x3FFF
+				offset += 0x3FFF + op&0x08<<11
 			}
 		default:
 			return bad("opcode below 0x10")

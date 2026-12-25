@@ -91,9 +91,17 @@ func placeText(e *drawing.Text, ts drawing.TextStyle, width float64) placed {
 		up = -e.Height * arialDescent / arialCapital
 	}
 	sin, cos := math.Sincos(rad(e.Rotation))
+	// A mirrored text runs, or stands, the other way from the point.
+	right, top := 1.0, 1.0
+	if e.Backwards {
+		right = -1
+	}
+	if e.UpsideDown {
+		top = -1
+	}
 	// Where e says that it starts, seen the same way.
 	dx, dy := e.Align.X-e.Insert.X, e.Align.Y-e.Insert.Y
-	hasAlong, hasUp := dx*cos+dy*sin, dy*cos-dx*sin
+	hasAlong, hasUp := right*(dx*cos+dy*sin), top*(dy*cos-dx*sin)
 	low, high := up-0.02*e.Height, up+0.02*e.Height
 	switch { // the font tells
 	case e.HAlign == alignMiddle:
@@ -106,6 +114,7 @@ func placeText(e *drawing.Text, ts drawing.TextStyle, width float64) placed {
 			along > 0 && natural.may(hasAlong/(part*e.Height*width))) {
 		return p
 	}
+	along, up = right*along, top*up
 	p.start = drawing.Point{X: e.Align.X - along*cos + up*sin, Y: e.Align.Y - along*sin - up*cos}
 	if !p.sound() {
 		p.start = e.Align

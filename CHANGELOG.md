@@ -14,13 +14,26 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
-## Unreleased (0.6.2)
+## Unreleased (0.7)
+
+### RadLib
+- app/pack (#514): `App.AdHocSign` signs a macOS .app ad hoc on any system.
+- cad/drawing (538): `Text.Backwards` and `Text.UpsideDown` for mirrored text. cad/dxf and cad/dwg read and write them, and cad/render draws them. Code that makes a `Text` without field names must change.
+- image/vectorize (532): `Trace` takes about a third of the time on dense sheets, with the same result.
+
+## 0.6.2 (2026-12-25)
+
+Release notes: [release/v0.6.2-notes.md](release/v0.6.2-notes.md).
 
 ### RadLib
 - app/pack (#535): an AppImage's process is named after its program, not "AppRun". `os.Args[0]` is now the program's path inside the image, and `$ARGV0` has what was typed; the window class, accessibility name and cli name that radgo takes from it by default are the program's name now. An AppImage needs `/bin/sh`.
 - app/build (#536): a .flatpak made with NoSandbox has the software catalogue (version and release notes) where appstreamcli and its compose plugin are installed.
+- app/build: `Licenses` finds Go's license with a Go from Homebrew, MacPorts, Debian or Ubuntu; it failed with "no Go LICENSE in GOROOT".
 - app/pack (#537): AppImages are a few percent smaller, and take longer to write.
 - font/sysfont (#534): `Match` and `Index.Match` no longer choose a condensed or expanded face, such as Arial Narrow for Arial, where the family has one of normal width.
+- cad/dwg, cad/dxf (531): a comma in the name of a layer, linetype, text style or sheet becomes an underscore, as AutoCAD does not allow it there. `Write` of cad/dwg now does the same with the other characters that are not allowed (`<>/\":;?*|=` and the backquote) and drops spaces around a name, as cad/dxf did already.
+- cad/cleanup (539): `ArcsFromSegments` makes a full circle only of a run that goes round. A corner rounded in steps so small that its ends are nearer than `Tolerance` became a circle; it is a short arc now.
+- cad/dwg (543): `Read` takes large files, of about 8 MB and more, which it refused as malformed.
 - cad/render (#529): a bold or italic text style that names the regular face's font file, as times.ttf, is drawn bold or italic where that file is installed.
 
 ## 0.6.1 (2026-12-25)

@@ -18,6 +18,12 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 Fixes only: no name of the API is new, changed or gone.
 
+### RadLib
+
+#### Fixed
+
+- sys/serial (Linux, macOS, #637): a virtual port (a pseudo-terminal, as socat makes them) can be opened again after `Close`; the exclusive use lasted until its other end was closed.
+
 ### RadUI
 
 #### Fixed

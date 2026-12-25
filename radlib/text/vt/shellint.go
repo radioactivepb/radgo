@@ -108,7 +108,7 @@ func (s *Screen) oscPrompt(data []byte) {
 		s.settleCleared(0)
 		s.prompt = promptDraw{} // the prompt is done with
 		s.output = [2]Pos{here, here}
-		s.outputState = 1
+		s.outputState, s.innerShell = 1, false
 		s.inputSet = false
 		if in := last(); in != nil && in.out.Line < 0 {
 			in.out = here
@@ -305,6 +305,10 @@ func (s *Screen) PtySized(cols int, track ...*Pos) {
 // size. The line is then not rewrapped by Resize: see reflower.
 func (s *Screen) SetShellEditing(on bool) { s.shellEditing = on }
 
+// commandRuns reports whether what is on the screen last is the output of a
+// command, by the shell's marks. It is not when that command is a shell.
+func (s *Screen) commandRuns() bool { return s.outputState == 1 && !s.innerShell }
+
 // promptBound is how far up the cursor may be moved by a count of rows:
 // the top of the screen or of the scrolling region, and while the shell
 // is about to draw its prompt again for a new size (ResizeAtRedraw), or
@@ -323,7 +327,7 @@ func (s *Screen) SetShellEditing(on bool) { s.shellEditing = on }
 // draw on. Not before: a job may go up to write on rows of its own.
 func (s *Screen) promptBound() int {
 	top := s.upperBound()
-	if p := &s.prompt; (s.pend.set || p.sized && !s.eraseStartsPrompt && s.atPrompt()) && s.shellEditing && p.set && !p.partial && s.buf == s.primary && s.outputState != 1 {
+	if p := &s.prompt; (s.pend.set || p.sized && !s.eraseStartsPrompt && s.atPrompt()) && s.shellEditing && p.set && !p.partial && s.buf == s.primary && !s.commandRuns() {
 		if r := p.at.Line - s.hist.total; r > int64(top) && r <= int64(s.cur.y) {
 			top = int(r)
 		}
@@ -576,7 +580,7 @@ func (s *Screen) cursorUp(n int) {
 // promptBound: something else may go up from the prompt to write above it.)
 func (s *Screen) backToPrompt() {
 	p, here := &s.prompt, s.hist.total+int64(s.cur.y)
-	if p.sized && s.eraseStartsPrompt && !s.pend.set && s.shellEditing && !p.partial && s.buf == s.primary && s.outputState != 1 && s.atPrompt() &&
+	if p.sized && s.eraseStartsPrompt && !s.pend.set && s.shellEditing && !p.partial && s.buf == s.primary && !s.commandRuns() && s.atPrompt() &&
 		s.up.to == here && here < p.at.Line && s.up.from >= p.at.Line && p.at.Line < s.hist.total+int64(s.rows) {
 		s.cur.y = int(p.at.Line - s.hist.total)
 	}

@@ -282,6 +282,7 @@ type Screen struct {
 	clusters          clusterTable   // grapheme clusters in cells (cluster.go)
 	links             linkTable      // OSC 8 links in cells (links.go)
 	outputState       uint8          // 0 none, 1 running (C seen), 2 done (D seen)
+	innerShell        bool           // a shell runs as that command: see ShellChanged
 
 	clearKeeps bool   // ED 2 pushes the screen into history: SetClearKeeps
 	wordSep    string // what ends a word for WordAt; "" is DefaultWordSeparators

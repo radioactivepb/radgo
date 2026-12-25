@@ -135,6 +135,10 @@ NOTICE had left out the notices of X.Org's keysym headers, whose names and value
 ### RadUI
 - a11y (#317, Windows): Narrator says the finished word and the deleted letter in a text field. UI Automation now asks to be served on the window's UI thread, so a program that draws all the time may answer a screen reader slowly, and one that stops polling leaves it waiting.
 - window (#498, Wayland): under GNOME a window opened 20 units too wide and high when `SetMinSize`, `SetMaxSize` or `SetIcon` was called before its first frame, as for every widget dialog in a window of its own.
+- widget/terminal (#506): the first resize with an old bash running inside another shell no longer loses output above its prompt.
+
+### RadLib
+- text/vt (#499): `Resize` no longer lets a shell that was started from one with shell integration erase output above its prompt, when the front end has called `ShellChanged`.
 
 ## 0.5.2 (2026-12-24)
 

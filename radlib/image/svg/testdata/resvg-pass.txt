@@ -412,9 +412,6 @@ filters/flood-opacity/50percent
 filters/flood-opacity/simple-case
 masking/clip-rule/clip-rule=evenodd
 masking/clip/simple-case
-masking/clipPath/circle-shorthand
-masking/clipPath/circle-shorthand-with-stroke-box
-masking/clipPath/circle-shorthand-with-view-box
 masking/clipPath/clip-path-on-child
 masking/clipPath/clip-path-on-child-with-transform
 masking/clipPath/clip-path-on-children
@@ -479,7 +476,12 @@ masking/mask/invalid-child
 masking/mask/invisible-child-1
 masking/mask/invisible-child-2
 masking/mask/mask-mode-as-attribute
+masking/mask/mask-mode-on-mask-with-mask
+masking/mask/mask-mode-on-shared-mask
 masking/mask/mask-mode-with-an-invalid-value
+masking/mask/mask-mode-with-multiple-values
+masking/mask/mask-mode=alpha
+masking/mask/mask-mode=luminance
 masking/mask/mask-on-child
 masking/mask/mask-on-self
 masking/mask/mask-on-self-with-mask-type=alpha
@@ -524,7 +526,6 @@ paint-servers/linearGradient/color-interpolation=linearRGB-on-parent
 paint-servers/linearGradient/color-interpolation=linearRGB-via-href
 paint-servers/linearGradient/color-interpolation=linearRGB-with-stop-opacity
 paint-servers/linearGradient/default-attributes
-paint-servers/linearGradient/empty-gradientTransform-via-href
 paint-servers/linearGradient/gradientTransform
 paint-servers/linearGradient/gradientTransform-and-transform
 paint-servers/linearGradient/gradientTransform-via-href
@@ -675,6 +676,7 @@ paint-servers/stop/stops-with-equal-offset-6
 paint-servers/stop/zero-offset-in-the-middle
 painting/color/currentColor
 painting/color/inherit
+painting/color/recursive-nested-context
 painting/color/recursive-nested-context-without-color
 painting/color/simple-case
 painting/context/in-marker
@@ -683,9 +685,17 @@ painting/context/in-nested-use
 painting/context/in-nested-use-and-marker
 painting/context/in-use
 painting/context/on-shape-with-zero-size-bbox
+painting/context/with-gradient-and-gradient-transform
 painting/context/with-gradient-in-nested-use
+painting/context/with-gradient-in-use
+painting/context/with-gradient-on-marker
 painting/context/with-gradient-on-text-decoration-in-use
+painting/context/with-pattern-and-transform-in-use
+painting/context/with-pattern-in-use
+painting/context/with-pattern-objectBoundingBox-in-use
+painting/context/with-pattern-on-marker
 painting/context/with-text
+painting/context/with-viewbox
 painting/context/without-context-element
 painting/display/bBox-impact
 painting/display/none-on-clipPath
@@ -852,6 +862,7 @@ painting/mix-blend-mode/normal
 painting/mix-blend-mode/opacity-on-element
 painting/mix-blend-mode/opacity-on-group
 painting/mix-blend-mode/overlay
+painting/mix-blend-mode/plus-lighter
 painting/mix-blend-mode/saturation
 painting/mix-blend-mode/screen
 painting/mix-blend-mode/soft-light
@@ -909,6 +920,7 @@ painting/stroke-dasharray/path-length
 painting/stroke-dasharray/path-length-negative
 painting/stroke-dasharray/path-length-on-rect
 painting/stroke-dasharray/path-length-zero
+painting/stroke-dasharray/path-length-zero-with-leading-zero-dash
 painting/stroke-dasharray/percent-units
 painting/stroke-dasharray/ws-separator
 painting/stroke-dasharray/zero-sum
@@ -1098,7 +1110,6 @@ shapes/rect/rx-attribute-resolving
 shapes/rect/ry-attribute-clamping
 shapes/rect/ry-attribute-resolving
 shapes/rect/simple-case
-shapes/rect/vi-and-vb-values
 shapes/rect/with-child
 shapes/rect/x-attribute-resolving
 shapes/rect/y-attribute-resolving
@@ -1177,7 +1188,6 @@ structure/image/with-zero-width-and-height
 structure/image/zero-height
 structure/image/zero-width
 structure/style-attribute/comments
-structure/style-attribute/non-presentational-attribute
 structure/style-attribute/simple-case
 structure/style-attribute/transform
 structure/style/attribute-selector
@@ -1187,11 +1197,9 @@ structure/style/comment-between-rules
 structure/style/current-color-fill-before-color
 structure/style/current-color-stroke-before-color
 structure/style/empty-type
-structure/style/external-CSS
 structure/style/iD-selector
 structure/style/important
 structure/style/invalid-type
-structure/style/non-presentational-attribute
 structure/style/resolve-order
 structure/style/rule-specificity
 structure/style/style-after-usage
@@ -1306,6 +1314,7 @@ structure/transform-origin/on-pattern-object-bounding-box
 structure/transform-origin/on-pattern-user-space-on-use
 structure/transform-origin/on-shape
 structure/transform-origin/on-text
+structure/transform-origin/on-text-path
 structure/transform-origin/right
 structure/transform-origin/right-bottom
 structure/transform-origin/top
@@ -1419,9 +1428,6 @@ text/baseline-shift/with-rotate
 text/color-font/cbdt
 text/color-font/colrv0
 text/color-font/colrv1
-text/color-font/mixed-text-rtl
-text/direction/rtl
-text/direction/rtl-with-vertical-writing-mode
 text/dominant-baseline/alignment-baseline-and-baseline-shift-on-tspans
 text/dominant-baseline/alignment-baseline=baseline-on-tspan
 text/dominant-baseline/alphabetic
@@ -1449,6 +1455,9 @@ text/font-family/cursive
 text/font-family/double-quoted
 text/font-family/fallback-1
 text/font-family/fallback-2
+text/font-family/fallback-does-not-depend-on-earlier-text
+text/font-family/fallback-ignores-a-zero-width-joiner
+text/font-family/fallback-keeps-supported-characters
 text/font-family/fallback-skips-last-resort-font
 text/font-family/fantasy
 text/font-family/font-list
@@ -1547,6 +1556,7 @@ text/letter-spacing/3
 text/letter-spacing/5percent
 text/letter-spacing/filter-bbox
 text/letter-spacing/large-negative
+text/letter-spacing/mixed-scripts
 text/letter-spacing/mixed-spacing
 text/letter-spacing/non-ASCII-character
 text/letter-spacing/normal
@@ -1569,14 +1579,10 @@ text/text-anchor/text-anchor-not-on-text-chunk
 text/text-decoration/all-types-inline
 text/text-decoration/all-types-inline-comma-separated
 text/text-decoration/all-types-inline-no-spaces
-text/text-decoration/all-types-nested
 text/text-decoration/indirect
-text/text-decoration/indirect-with-multiple-colors
 text/text-decoration/line-through
-text/text-decoration/outside-the-text-element
 text/text-decoration/overline
 text/text-decoration/style-resolving-1
-text/text-decoration/style-resolving-2
 text/text-decoration/style-resolving-3
 text/text-decoration/style-resolving-4
 text/text-decoration/tspan-decoration
@@ -1610,8 +1616,10 @@ text/text/escaped-text-3
 text/text/escaped-text-4
 text/text/fill-rule=evenodd
 text/text/filter-bbox
+text/text/glyph-splitting
 text/text/ligatures-handling-in-mixed-fonts-1
 text/text/ligatures-handling-in-mixed-fonts-2
+text/text/mixed-scripts-in-one-run
 text/text/mm-coordinates
 text/text/nested
 text/text/no-coordinates
@@ -1627,6 +1635,7 @@ text/text/rotate-with-multiple-values
 text/text/rotate-with-multiple-values-and-complex-text
 text/text/rotate-with-multiple-values-underline-and-pattern
 text/text/simple-case
+text/text/trailing-whitespace-in-an-embedding
 text/text/transform
 text/text/x-and-y-with-dx-and-dy
 text/text/x-and-y-with-dx-and-dy-lists
@@ -1666,7 +1675,6 @@ text/textPath/no-link
 text/textPath/path-with-ClosePath
 text/textPath/path-with-subpaths
 text/textPath/path-with-subpaths-and-startOffset
-text/textPath/side=right
 text/textPath/simple-case
 text/textPath/spacing=auto
 text/textPath/startOffset-with-pathLength
@@ -1728,7 +1736,6 @@ text/tspan/with-clip-path
 text/tspan/with-dy
 text/tspan/with-filter
 text/tspan/with-mask
-text/tspan/with-opacity
 text/tspan/with-x-and-y
 text/tspan/without-attributes
 text/tspan/xml-space-1

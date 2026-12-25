@@ -45,7 +45,7 @@ func faceNames(t *testing.T, fonts FontSource, css, family, attrs, text string) 
 		t.Fatal(err)
 	}
 	n := 0
-	c := &conv{opts: &Options{Fonts: fonts}, st: newStyler(root, nil), textChars: &n, img: &imageBudget{bytes: maxImageBytes}}
+	c := &conv{opts: &Options{Fonts: fonts}, st: newStyler(root, &Options{}, &imageBudget{}), textChars: &n, img: &imageBudget{bytes: maxImageBytes}}
 	s := c.st.style(root.Children[1], c.st.style(root, nil))
 	n = 1000
 	d := c.collectText(root.Children[1], s)
@@ -132,7 +132,7 @@ func TestFontFaceManyRanges(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c := &conv{opts: &Options{Fonts: NewFontSet(nil, nil)}, st: newStyler(root, nil), img: &imageBudget{bytes: maxImageBytes}}
+		c := &conv{opts: &Options{Fonts: NewFontSet(nil, nil)}, st: newStyler(root, &Options{}, &imageBudget{}), img: &imageBudget{bytes: maxImageBytes}}
 		fr := c.fontRules()
 		start := time.Now()
 		for r := range rune(30_000) {
@@ -447,7 +447,7 @@ func TestFontWork(t *testing.T) {
 	tc := c.textCache()
 	tc.shapeWork = 10
 	for range 20 {
-		if gs := c.shapeRange(ch, []rune("Hi"), shapeItem{end: 2, face: f}, 0, 2); len(gs) != 2 {
+		if gs := c.shapeItem(ch, []rune("Hi"), shapeItem{end: 2, face: f}); len(gs) != 2 {
 			t.Fatalf("%d glyphs", len(gs))
 		}
 	}

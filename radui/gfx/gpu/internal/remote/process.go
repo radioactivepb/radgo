@@ -1,0 +1,199 @@
+//go:build linux || windows || (darwin && arm64)
+
+package remote
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"runtime/debug"
+	"strings"
+	"sync"
+	"time"
+)
+
+// variable is the environment variable that makes the program a helper. It
+// holds the numbers of the two pipes' ends.
+const variable = "RADGO_GPU_HELPER"
+
+const (
+	helloLimit = 10 * time.Second // for the helper to start
+	endLimit   = 2 * time.Second  // for it to end by itself
+)
+
+// ErrEnded is part of the error of a device whose helper has ended, or was
+// ended because it hung: a driver has failed.
+var ErrEnded = errors.New("the process with the graphics driver has ended")
+
+// version is what the app and the helper have to have in common. The
+// program's file may be another one than the app was started from.
+func version() string {
+	v := fmt.Sprintf("radgo gpu helper %d %s %s/%s\n", protocol, runtime.Version(), runtime.GOOS, runtime.GOARCH)
+	if i, ok := debug.ReadBuildInfo(); ok {
+		v += i.String()
+	}
+	return v
+}
+
+// process is a running helper, as the app sees it.
+type process struct {
+	cmd   *exec.Cmd
+	in    *os.File // for orders
+	out   *os.File // for what the helper says
+	link  *link    // for memory and other things that aren't bytes
+	text  *errorText
+	ended chan struct{}
+	inEnd sync.Once
+}
+
+// start starts a helper and waits until it says that it is there.
+func start(limit time.Duration) (*process, error) {
+	if err := unavailable(); err != nil {
+		return nil, err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	p := &process{text: &errorText{}, ended: make(chan struct{})}
+	p.cmd = &exec.Cmd{
+		Path: exe, Args: []string{exe}, Dir: filepath.Dir(exe), Stderr: p.text,
+		// Whatever the app wants for itself, a helper that crashes only says
+		// so.
+		Env:       append(os.Environ(), "GOTRACEBACK=single"),
+		WaitDelay: endLimit,
+	}
+	theirs, in, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	defer theirs.Close()
+	out, theirs2, err := os.Pipe()
+	if err != nil {
+		in.Close()
+		return nil, err
+	}
+	defer theirs2.Close()
+	p.in, p.out = in, out
+	if p.link, err = prepare(p.cmd); err != nil {
+		in.Close()
+		out.Close()
+		return nil, err
+	}
+	p.cmd.Env = append(p.cmd.Env, variable+"="+inherit(p.cmd, theirs, theirs2))
+	if err := p.cmd.Start(); err != nil {
+		p.link.close()
+		in.Close()
+		out.Close()
+		return nil, err
+	}
+	go func() {
+		_ = p.cmd.Wait() // cmd.ProcessState has it
+		p.link.close()
+		close(p.ended)
+	}()
+	if err := p.hello(limit); err != nil {
+		p.kill()
+		p.out.Close()
+		return nil, err
+	}
+	return p, nil
+}
+
+func (p *process) hello(limit time.Duration) error {
+	until := time.Now().Add(limit)
+	said := make(chan error, 1)
+	go func() {
+		op, body, err := readMessage(p.out)
+		r := &Reader{b: body}
+		if err != nil {
+			err = p.why(err)
+		} else if op != sayHello || r.Text() != version() {
+			err = errors.New("the program was changed since it was started")
+		}
+		said <- err
+	}()
+	t := time.NewTimer(limit)
+	defer t.Stop()
+	select {
+	case err := <-said:
+		if err != nil {
+			return err
+		}
+	case <-t.C:
+		return fmt.Errorf("it said nothing for %v", limit)
+	}
+	return p.link.connect(p.cmd.Process.Pid, time.Until(until))
+}
+
+// stop tells the helper to end.
+func (p *process) stop() { p.inEnd.Do(func() { p.in.Close() }) }
+
+// kill ends the helper.
+func (p *process) kill() {
+	_ = p.cmd.Process.Kill() // it may have ended
+	p.stop()
+}
+
+// wait waits until the helper has ended. It may never if a driver hangs in
+// the system's kernel.
+func (p *process) wait(limit time.Duration) bool {
+	t := time.NewTimer(limit)
+	defer t.Stop()
+	select {
+	case <-p.ended:
+		return true
+	case <-t.C:
+		return false
+	}
+}
+
+// why returns why nothing can be read from the helper any more, which err
+// is the error of. An end by itself is not in it yet if it wasn't waited for.
+func (p *process) why(err error) error {
+	if !p.wait(endLimit) {
+		return fmt.Errorf("remote: %w: %w", ErrEnded, err)
+	}
+	why := p.cmd.ProcessState.String()
+	if s := p.text.reason(); s != "" {
+		why += ": " + s
+	}
+	return fmt.Errorf("remote: %w: %s", ErrEnded, why)
+}
+
+// errorText keeps the first of what a helper writes to its standard error:
+// Go says there why a program crashed.
+type errorText struct {
+	mu sync.Mutex
+	b  []byte
+}
+
+func (t *errorText) Write(b []byte) (int, error) {
+	const enough = 64 << 10
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.b = append(t.b, b[:min(len(b), enough-min(len(t.b), enough))]...)
+	return len(b), nil
+}
+
+// reason returns the line that says it, or the last one.
+func (t *errorText) reason() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	last := ""
+	for line := range strings.Lines(string(t.b)) {
+		line = strings.TrimSpace(line)
+		for _, start := range []string{"panic: ", "fatal error: ", "Exception ", "SIG", "unexpected fault"} {
+			if strings.HasPrefix(line, start) {
+				return line
+			}
+		}
+		if line != "" {
+			last = line
+		}
+	}
+	return last
+}

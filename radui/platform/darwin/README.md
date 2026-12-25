@@ -34,7 +34,7 @@ Where AppKit insists on calling an object (input methods, drag and drop), Define
 
 ### Status
 
-Experimental: this is the macOS side of package window. The tests, and package window's end\-to\-end tests built on it, run on GitHub's Macs (Apple silicon), and before 0.7.0 they passed on a real Mac (Apple silicon, macOS 27), the clipboard test apart, which was left out there. Intel Macs (amd64) are compiled and vetted only. Package a11y's NSAccessibility adapter uses this package; it is tested in\-process and with VoiceOver on macOS 27: a run before 0.7.0 of controls, text, tables, tabs, headings, links and a terminal, where whole lines of new output could go unsaid (\#544).
+Experimental: this is the macOS side of package window. The tests, and package window's end\-to\-end tests built on it, run on GitHub's Macs (Apple silicon), and before 0.7.0 they passed on a real Mac (Apple silicon, macOS 27), the clipboard test apart, which was left out there. Intel Macs (amd64) are compiled and vetted only. Package a11y's NSAccessibility adapter uses this package; it is tested in\-process and with VoiceOver on macOS 27: a run before 0.7.0 of controls, text, tables, tabs, headings, links and a terminal. Whole lines of new terminal output went unsaid then and are read since (\#544).
 
 <details><summary>Example</summary>
 <p>

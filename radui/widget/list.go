@@ -36,8 +36,9 @@ type RowState struct {
 // Keyboard: arrows, Page Up/Down, Home and End move the cursor; Shift
 // extends a multiple selection, Ctrl (Command) + Space toggles a row and
 // Ctrl (Command) + A selects every row; Enter activates. Shift and Ctrl
-// selection need Multi. Typing letters moves the selection to the next
-// row whose label (Text) starts with them (type-ahead; NoTypeAhead
+// selection need Multi. Without Multi, Down selects the first row of a
+// list with nothing selected. Typing letters moves the selection to the
+// next row whose label (Text) starts with them (type-ahead; NoTypeAhead
 // turns it off).
 //
 // With OnRename set, F2 or a slow second click on the selected row
@@ -665,7 +666,8 @@ func (l *List) Paint(p *Painter) {
 		case st.Hovered:
 			p.FillRound(row, 3, t.Hover)
 		}
-		if st.Cursor && l.Multi {
+		if st.Cursor && (l.Multi || !st.Selected) {
+			// Without it a focused list with no selection shows nothing.
 			p.StrokeRound(row, 3, 1, t.Accent.WithAlpha(150))
 		}
 		if l.PaintRow != nil {
@@ -910,6 +912,9 @@ func (l *List) Event(e Event) bool {
 			return false
 		default:
 			return false
+		}
+		if !l.Multi && e.Key == window.KeyDown && len(l.selected) == 0 && l.cursor == l.selectableFrom(0, 1) {
+			next = l.cursor // nothing selected yet: start at the first row, do not pass over it
 		}
 		next = max(0, min(next, l.count-1))
 		if dir := next - l.cursor; len(l.secRows) > 0 {

@@ -16,7 +16,7 @@ import (
 	"syscall"
 	"time"
 
-	"git.radon.win/radon/radgo/radlib/internal/sandbox"
+	"git.radon.win/radon/radgo/radlib/sys/sandbox"
 )
 
 // pkexecPaths are the only places pkexec is taken from; never PATH.

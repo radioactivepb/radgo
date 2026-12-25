@@ -34,7 +34,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/internal/appid"
-	"git.radon.win/radon/radgo/radlib/internal/winname"
+	"git.radon.win/radon/radgo/radlib/sys/winname"
 	"git.radon.win/radon/radgo/radlib/sys/assoc"
 )
 

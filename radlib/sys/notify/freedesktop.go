@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"git.radon.win/radon/radgo/radlib/internal/sandbox"
+	"git.radon.win/radon/radgo/radlib/sys/sandbox"
 	"git.radon.win/radon/radgo/radlib/sys/dbus"
 )
 

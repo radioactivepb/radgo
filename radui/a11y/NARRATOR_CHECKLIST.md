@@ -145,7 +145,7 @@ with a blank line before the `1.`.
 
 ## I. Terminal (radgo #544, Narrator and NVDA)
 
-Use the check program (`terminal-speech`, a shell in a
+Use the check program (`check544`, a shell in a
 `widget/terminal` View). Wait for the prompt after each step.
 
 35. Type `echo hello`. Each letter is said once, by the reader's own

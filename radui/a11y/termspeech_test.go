@@ -121,6 +121,7 @@ func TestTerminalSpeech(t *testing.T) {
 		{"back on a screen that scrolled", []string{"$ x\n1\n2\n$ less f|", "a1\na2\na3\n(END)|", "~", "1\n2\n$ less f\ndone\n$ |"},
 			[]string{"a1/a2/a3/(END)", "done/$"}},
 		{"back by way of a blank screen", []string{"$ tmux|\n\n\n", "|\n\n\n", "% |\n\n\n[0]", "~", "$ tmux\n[exited]\n$ |\n"}, []string{"[exited]/$"}},
+		{"back, the caret always in the first row", []string{"$ tmux|\n\n\n", "% |\n\n\n[0]", "~", "$ tmux\n[exited]\n$ |\n"}, []string{"[exited]/$"}},
 		{"a full screen gives way to a pager", []string{"a\nb\nc\n|", "x1\nx2\nx3\n:|"}, []string{"x1/x2/x3/:"}},
 		{"a status row that changes", []string{"$ a|\n\n\n\n[0] bash", "$ a\nout\n$ |\n\n[0] make"}, []string{"out/$"}},
 

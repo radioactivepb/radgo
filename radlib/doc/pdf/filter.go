@@ -441,7 +441,7 @@ func inflate(data []byte, max int64) ([]byte, error) {
 		return nil, nil
 	}
 	// err is from the zlib stream, the form the file should have.
-	return nil, fmt.Errorf("%w: flate: %v", ErrMalformed, err)
+	return nil, fmt.Errorf("%w: flate: %w", ErrMalformed, err)
 }
 
 func lzwDecode(data []byte, early bool, max int64) ([]byte, error) {

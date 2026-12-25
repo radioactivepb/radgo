@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"git.radon.win/radon/radgo/radlib/internal/jpegrecode"
 )
 
 // pageImage returns the only image that page p draws.
@@ -606,7 +608,7 @@ func TestDecodeImageJPEGNeedsRecode(t *testing.T) {
 			}
 			j += 2 + k
 		}
-		if got := jpegNeedsRecode(d); got != want {
+		if got := jpegrecode.Needed(d); got != want {
 			t.Errorf("restart interval %d: %v, want %v", ri, got, want)
 		}
 	}
@@ -687,7 +689,7 @@ func TestDecodeImageJPEGRecodeFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	odd := slices.Concat(data[:2], []byte{0xff, 0xdd, 0, 4, 0, 6}, data[2:])
-	if !jpegNeedsRecode(odd) {
+	if !jpegrecode.Needed(odd) {
 		t.Fatal("the test's JPEG is not rewritten")
 	}
 	img := "/Width 37 /Height 29 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /DCTDecode"

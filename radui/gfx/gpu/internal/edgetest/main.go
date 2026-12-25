@@ -19,6 +19,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"image"
 	"image/png"
 	"math"
 	"os"
@@ -105,6 +106,11 @@ func run(cpu bool, length, load time.Duration, out string) error {
 		times[3] = time.Now()
 		if r.dragging.Load() {
 			frames++
+			fw, fh := w.FramebufferSize()
+			if size := image.Pt(fw, fh); size != r.size {
+				r.size = size
+				r.sizes++
+			}
 			for i := range r.took {
 				r.took[i] = append(r.took[i], times[i+1].Sub(times[i]))
 			}
@@ -143,6 +149,8 @@ type report struct {
 	dragging atomic.Bool
 	still    look
 	looks    []look
+	size     image.Point        // of the last frame
+	sizes    int                // how often that changed, so how often the mouse was heard
 	took     [3][]time.Duration // by the frames to begin, to draw and to present
 	worst    []look
 }
@@ -300,6 +308,7 @@ func (r *report) print(frames int, length time.Duration) {
 		return
 	}
 	fmt.Printf("at rest: the line has %d pixels, the frame %d\n", r.still.line, r.still.frame)
+	fmt.Printf("%.1f sizes a second\n", float64(r.sizes)/length.Seconds())
 	fmt.Printf("%.1f frames a second; %d looks at the screen, %d (%.1f %%) with the edge off, %d by more than 16 pixels; median %d, 90 %% %d, worst %d\n",
 		float64(frames)/length.Seconds(), len(off), n, 100*float64(n)/float64(len(off)), much, off[len(off)/2], off[len(off)*9/10], off[len(off)-1])
 }

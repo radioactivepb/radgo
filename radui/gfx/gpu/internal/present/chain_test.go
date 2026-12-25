@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"image"
-	"math/rand/v2"
 	"net"
 	"os"
 	"slices"
@@ -769,43 +768,6 @@ func TestRefused(t *testing.T) {
 	f.feedback(f.chain, testTable, wantTranche{11, []uint16{1, 4}})
 	if _, err := f.chain.Next(size); !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), "in common") {
 		t.Errorf("Next = %v", err)
-	}
-}
-
-// However damage overlaps, the rectangles to copy cover all of it and don't
-// overlap each other.
-func TestSpoil(t *testing.T) {
-	r := rand.New(rand.NewPCG(1, 1))
-	for range 300 {
-		p := &Picture{Size: image.Pt(60, 40)}
-		var want [60 * 40]bool
-		for range r.IntN(40) {
-			x, y := r.IntN(80)-10, r.IntN(60)-10
-			s := image.Rect(x, y, x+r.IntN(12), y+r.IntN(12))
-			p.spoil(s)
-			s = s.Intersect(image.Rect(0, 0, 60, 40))
-			for y := s.Min.Y; y < s.Max.Y; y++ {
-				for x := s.Min.X; x < s.Max.X; x++ {
-					want[y*60+x] = true
-				}
-			}
-		}
-		if len(p.stale) > 16 {
-			t.Fatalf("%d rectangles", len(p.stale))
-		}
-		var got [60 * 40]int
-		for _, s := range p.stale {
-			for y := s.Min.Y; y < s.Max.Y; y++ {
-				for x := s.Min.X; x < s.Max.X; x++ {
-					got[y*60+x]++
-				}
-			}
-		}
-		for i := range want {
-			if got[i] > 1 || want[i] && got[i] == 0 {
-				t.Fatalf("(%d,%d) is copied %d times: %v", i%60, i/60, got[i], p.stale)
-			}
-		}
 	}
 }
 

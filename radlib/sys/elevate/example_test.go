@@ -67,6 +67,10 @@ func Example() {
 	switch {
 	case errors.Is(err, elevate.ErrCanceled):
 		return // the user said no: not an error to show
+	case errors.Is(err, elevate.ErrDenied):
+		// Also a prompt that was canceled, on KDE Plasma.
+		fmt.Println("nothing was done:", err)
+		return
 	case errors.Is(err, elevate.ErrInsecurePath):
 		fmt.Println("install the program for all users first:", err)
 		return

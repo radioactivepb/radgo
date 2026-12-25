@@ -1,4 +1,4 @@
-//go:build linux || windows
+//go:build linux || windows || darwin
 
 // Command wintest drives a window with widgets by itself, drawn by the
 // graphics card or for comparison by the CPU renderer, and reports how fast
@@ -45,7 +45,7 @@ func main() {
 	still := flag.Duration("still", 1500*time.Millisecond, "how long still scenes stay")
 	rounds := flag.Int("rounds", 1, "how often to run the scenes; the memory in use is reported after each round")
 	grey := flag.Bool("grey", false, "antialias text in grey, as in the pictures of -out, to compare the two")
-	check := flag.Bool("check", false, "compare the screen with the CPU renderer's picture in the still scenes; nothing may cover the window (only on Windows)")
+	check := flag.Bool("check", false, "compare the screen with the CPU renderer's picture in the still scenes (not on Wayland); on Windows nothing may cover the window")
 	only := flag.String("only", "", "run only the scenes with this in their name")
 	flag.Parse()
 
@@ -467,7 +467,7 @@ func (t *test) memory() {
 func (t *test) content() widget.Widget {
 	t.stage = &stage{}
 	area := widget.NewTextArea()
-	area.SetText(strings.Repeat("The quick brown fox jumps over the lazy dog, and goes on to the next line. Ünïcödé, שלום, 你好.\n", 400))
+	area.SetText(strings.Repeat("The quick brown fox jumps over the lazy dog, and goes on to the next line. Ünïcödé, שלום, 你好.\n", 1200)) // more than is scrolled through
 	t.list = widget.NewList(5000, func(i int) string { return fmt.Sprintf("Row %d of the list", i+1) })
 	table := widget.NewTable([]widget.TableColumn{{Title: "Name"}, {Title: "Size", Width: 90, Align: text.AlignRight}}, 5000, func(r, c int) string {
 		if c == 0 {

@@ -263,7 +263,13 @@ func (m *msgWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, b
 		m.b.dialogTick()
 		return 0, true
 	case msgWake:
-		m.b.modalTick() // App.Post or a refresh of the screen during a live resize
+		// App.Post or a refresh of the screen during a live resize. Windows
+		// hands out posted messages before input, so with slow frames,
+		// each of which has the next refresh post one, the resize would
+		// hear nothing of the mouse. The loop's timer comes after input.
+		if m.b.modal == 0 || !inputWaits() {
+			m.b.modalTick()
+		}
 		return 0, true
 	case msgLateDrop:
 		m.b.startFetches()
@@ -272,6 +278,13 @@ func (m *msgWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, b
 		return 0, true
 	}
 	return 0, false
+}
+
+// inputWaits reports whether the UI thread has input to read. Wine doesn't
+// know touch and pens there and refuses a question that has them.
+func inputWaits() bool {
+	return win32.QueueStatus(win32.QS_KEY|win32.QS_MOUSEMOVE|win32.QS_MOUSEBUTTON|win32.QS_RAWINPUT) != 0 ||
+		win32.QueueStatus(win32.QS_TOUCH|win32.QS_POINTER) != 0
 }
 
 func (b *winBackend) wake() { _ = win32.PostMessage(b.msgWin, msgWake, 0, 0) }

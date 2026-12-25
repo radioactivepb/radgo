@@ -80,6 +80,16 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - window, gfx/gpu: a window whose graphics card failed five times in a row tries it again every ten minutes. Before, it stayed with the CPU until it was closed.
 - widget/terminal: while pictures are switched off, programs that ask are told that there are none, and one sent without asking leaves no blank space.
 
+## 0.7.3 (unreleased)
+
+Fixes only: no name of the API is new, changed or gone.
+
+### RadUI
+
+#### Fixed
+
+- window (macOS, #641): a window that the app had placed with `SetScreenPosition` could stay in memory after it was closed.
+
 ## 0.7.2 (2026-12-25)
 
 Release notes: [release/v0.7.2-notes.md](release/v0.7.2-notes.md).

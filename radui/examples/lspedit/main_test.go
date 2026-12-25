@@ -3,6 +3,7 @@ package main
 import (
 	"testing"
 
+	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/syntax"
 	"git.radon.win/radon/radgo/radui/widget/widgettest"
@@ -41,5 +42,23 @@ func TestColorsFollowScheme(t *testing.T) {
 			h.Send(window.AppearanceEvent{Scheme: c.scheme})
 			check("after a change", c.dark)
 		}
+	}
+}
+
+// A server starts only once the user has agreed.
+func TestAskFirst(t *testing.T) {
+	h := widgettest.New(t, widget.NewLabel(""), nil)
+	opened := 0
+	allow := askFirst(h.Root(), "/x/a.go", func() { opened++ })
+	for _, answer := range []string{"Don't start", "Start"} {
+		if allow("server", "/x") || opened != 0 {
+			t.Fatalf("allowed before the answer %q", answer)
+		}
+		h.Frame()
+		h.Find(a11y.RoleButton, answer).Click()
+		h.Frame()
+	}
+	if opened != 1 || !allow("server", "/x") {
+		t.Errorf("after Start: opened %d times", opened)
 	}
 }

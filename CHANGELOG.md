@@ -39,7 +39,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - image/svg (#607): line widths, dashes and dash offsets without a unit in style sheets and style attributes work, as Illustrator, matplotlib and others write them.
 - doc/xlsx, doc/docx, doc/odf: a negative `MaxPartSize` lifts the fixed totals too.
 - sys/pty (#606): `SetReadDeadline` after `Close` gives an error that matches `os.ErrClosed`.
-- sys/volume (macOS, #598): finds the volume that holds a path.
+- sys/volume (macOS, #598): `Containing` returns the volume a file is really on; it said that files in the home folder were on the read-only system volume.
+- text/vt: an animation could stand still when `Animate` was called less often than all of its frames take.
 - sys/hotkey (macOS, #596): global shortcuts arrive on `Events` by themselves in a program with radui windows, which never got them before, and registering keys that the program holds already gives `ErrInUse`.
 - app/update: on Linux and macOS, `Restart` no longer leaves the graphics card's ended helper as a zombie process of the new program.
 
@@ -64,6 +65,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - window (Wayland): menus and lists opened by touch grab with the touch's serial, so the compositor no longer has cause to close them at once.
 - a11y (macOS, #550): `Options.OnActive` is called when VoiceOver or Switch Control starts or stops while the app waits for events; before, a window stayed empty for it until another event came.
 - widget/lspedit: a language server may not change `.jj`, or a git repository under another name, either.
+- widget/terminal: animations and many pictures upon each other could keep the window busy.
 - widget/terminal: while pictures are switched off, programs that ask are told that there are none, and one sent without asking leaves no blank space.
 - gfx/gpu (Windows, macOS): the app takes at most 1 MiB per message from its graphics helper instead of 256 MiB.
 

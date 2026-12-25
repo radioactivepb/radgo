@@ -207,3 +207,56 @@ func TestPromptMarkOnlyMarks(t *testing.T) {
 		}
 	}
 }
+
+// After a new size bash goes back to the last row of its prompt only. The mark
+// is still on the first one, and the B of that drawing puts none on the last.
+func TestPromptMarkTwoRowsNewSize(t *testing.T) {
+	for name, a := range map[string][2]string{"before the prompt": {markA, ""}, "in the prompt": {"", markA}} {
+		s := NewScreen(40, 8, &Options{Scrollback: 100})
+		s.SetShellEditing(true)
+		s.SetRedrawSign(RedrawErases)
+		s.Write([]byte("one\r\n" + a[0] + pasteOn + a[1] + twoRows + "ls"))
+		for i, cols := range []int{30, 50, 20} {
+			s.ResizeAtRedraw(cols, 8)
+			s.Write([]byte("\r\x1b[K" + drawn + "ls"))
+			if got := marksAt(s); !slices.Equal(got, []int{1}) {
+				t.Errorf("%s, size %d: marks on rows %v, want the prompt's first", name, i, got)
+			}
+		}
+		// And a clear after it still brings the mark back.
+		s.Write([]byte(ctrlL + a[1] + twoRows + "ls"))
+		if got := marksAt(s); !slices.Equal(got, []int{0}) {
+			t.Errorf("%s, after a clear: marks on rows %v", name, got)
+		}
+	}
+}
+
+// zsh erases below the cursor after its clear, before it draws. That is the
+// same prompt, and its mark comes back.
+func TestPromptMarkEraseStartsPrompt(t *testing.T) {
+	s := NewScreen(40, 8, &Options{Scrollback: 100})
+	s.SetEraseStartsPrompt(true)
+	s.Write([]byte(markA + "\r\x1b[J" + drawn + pasteOn + "ls" + ctrlL + "\r\x1b[J" + drawn + "ls"))
+	if got := marksAt(s); !slices.Equal(got, []int{0}) {
+		t.Errorf("marks on rows %v", got)
+	}
+}
+
+// bash 5.3 draws only the last row of its prompt again when the typed line is
+// taller than the window. The first row goes to the history with the mark.
+func TestPromptMarkTallLineTwoRows(t *testing.T) {
+	line := strings.Repeat("0123456789", 14)
+	for name, a := range map[string][2]string{"before the prompt": {markA, ""}, "in the prompt": {"", markA}} {
+		for _, cut := range []int{64, 1000} { // fewer at a time is typing
+			s := NewScreen(20, 6, &Options{Scrollback: 100})
+			s.Write([]byte("one\r\n" + a[0] + pasteOn + a[1] + twoRows + "ls"))
+			for b := range slices.Chunk([]byte(ctrlL+drawn+line), cut) {
+				s.Write(b)
+			}
+			m := s.PromptMarks(s.FirstLine(), s.LastLine())
+			if len(m) != 1 || s.Text(Pos{Line: m[0].Line}, Pos{Line: m[0].Line, Col: 19}) != "~/src" {
+				t.Errorf("%s, cut %d: marks %+v\n%q", name, cut, m, logicalLines(s))
+			}
+		}
+	}
+}

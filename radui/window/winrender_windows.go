@@ -28,7 +28,8 @@ type winRender struct {
 	hasEdge bool
 	missed  bool // missedTimer runs
 
-	gone   []<-chan struct{} // of the Renderer's windows so far, render.WindowsWindow.Gone
+	live   <-chan struct{}   // of the Renderer's window, render.WindowsWindow.Gone
+	gone   []<-chan struct{} // the same of those before it
 	copied <-chan struct{}   // closed when another thread has copied a frame, see keep
 	kept   bool              // the framebuffer has a frame that couldn't be shown yet
 	aside  bool              // the last frame was for the other thread
@@ -48,6 +49,7 @@ func (ww *winWindow) rendering() *windowRender { return &ww.gpu.windowRender }
 func (ww *winWindow) troubles() *renderTrouble { return &ww.gpu.renderTrouble }
 
 func (ww *winWindow) newRender() (render.Window, error) {
+	ww.free()     // for live, which there will be another one of
 	ww.showKept() // this Renderer may not have a frame to show for long
 	if ww.copying() {
 		return nil, nil // the frames mustn't overtake each other
@@ -67,12 +69,12 @@ func (ww *winWindow) newRender() (render.Window, error) {
 	if r == nil {
 		return nil, err // not a nil render.WindowsWindow
 	}
-	ww.gpu.gone = append(ww.gpu.gone, r.Gone())
+	ww.gpu.live = r.Gone()
 	return r, err
 }
 
 // free reports whether no graphics driver has its hands on the window any
-// more. One that hangs keeps them there until the system has ended the
+// more, apart from the one that draws it now. One that hangs keeps them there until the system has ended the
 // helper, which can take long, and as long GDI may wait for the driver, and
 // the app with GDI: after a reset of the driver for ten seconds and more. So
 // the frames of the CPU renderer are copied to the window by another thread
@@ -80,6 +82,9 @@ func (ww *winWindow) newRender() (render.Window, error) {
 // app goes on all the same, and its last frame is shown when it is over.
 func (ww *winWindow) free() bool {
 	g := &ww.gpu
+	if g.r == nil && g.live != nil {
+		g.gone, g.live = append(g.gone, g.live), nil
+	}
 	g.gone = slices.DeleteFunc(g.gone, func(c <-chan struct{}) bool {
 		select {
 		case <-c:
@@ -315,6 +320,9 @@ func (ww *winWindow) repaint(dc win32.HDC) bool {
 	}
 	w, h := int(rc.Width()), int(rc.Height())
 	if rs := uncovered(fw, fh, w, h); len(rs) > 0 {
+		if !ww.free() {
+			return false
+		}
 		// The window grew and the app hasn't drawn the new size yet. What
 		// the window showed is still there; dc may be clipped to the rest.
 		all := win32.GetDC(ww.hwnd)
@@ -337,7 +345,7 @@ func (ww *winWindow) repaint(dc win32.HDC) bool {
 // as soon as it has grown: Windows shows it in black until something is
 // drawn there, and the app's next frame takes some milliseconds.
 func (ww *winWindow) cover() {
-	if r, ok := ww.gpu.r.(render.WindowsWindow); !ok || !ww.gpu.shown || r.Late() {
+	if r, ok := ww.gpu.r.(render.WindowsWindow); !ok || !ww.gpu.shown || r.Late() || !ww.free() {
 		return
 	}
 	rc, err := win32.GetClientRect(ww.hwnd)

@@ -128,7 +128,8 @@ var (
 // ShowFileDialog opens the desktop's own file dialog for the window and
 // returns at once (on macOS, once the user has answered). The answer
 // comes as a FileDialogEvent carrying the returned ID. Closing the
-// window closes its dialogs.
+// window closes its dialogs. On Windows the app shows one dialog at a
+// time: another opens once the one before is answered.
 func (w *Window) ShowFileDialog(d FileDialog) int {
 	a := w.app
 	a.dialogID++

@@ -329,6 +329,11 @@ const (
 	VK_PACKET     = 0xE7
 )
 
+// TOUNICODE_KEEP_STATE is ToUnicodeEx's flag that leaves the keyboard
+// state unchanged (Windows 10, version 1607, and later). The Windows
+// headers give it no name.
+const TOUNICODE_KEEP_STATE = 0x4
+
 // MapVirtualKey map types.
 const (
 	MAPVK_VK_TO_VSC    = 0
@@ -438,6 +443,16 @@ const (
 	DWMWA_WINDOW_CORNER_PREFERENCE = 33
 	DWMWA_BORDER_COLOR             = 34
 	DWMWA_CAPTION_COLOR            = 35
+	DWMWA_SYSTEMBACKDROP_TYPE      = 38 // Windows 11 22H2 (build 22621)
+)
+
+// Values of DWMWA_SYSTEMBACKDROP_TYPE.
+const (
+	DWMSBT_AUTO            = 0
+	DWMSBT_NONE            = 1
+	DWMSBT_MAINWINDOW      = 2 // Mica
+	DWMSBT_TRANSIENTWINDOW = 3 // acrylic: what is behind the window, blurred
+	DWMSBT_TABBEDWINDOW    = 4
 )
 
 // OPENFILENAME flags (OFN_*).

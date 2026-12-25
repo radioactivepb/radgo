@@ -190,7 +190,9 @@ type promptDraw struct {
 	// turned bracketed paste on, as bash does. That is a bound for what
 	// it may have drawn, but not what it draws again: readline goes back
 	// to the last row of the prompt only. Resize rewraps the rows above
-	// that one like any other text (see reflow).
+	// that one like any other text (see reflow). fish turns it on there too
+	// and draws all of the prompt again. After a new size at is where it
+	// started to: see guessedDraws.
 	guessed bool
 	// The width of the grid then, and the width the pty had, which is the
 	// one the shell drew it for.
@@ -204,6 +206,17 @@ type promptDraw struct {
 	// to be the shell's.
 	lfs, own int
 	moved    bool
+	// lower: with moved set, the shell has since erased to the end of the
+	// screen from column 0 of a row below at, not because the top of the
+	// screen stopped it on the way up to at. It draws from there then, as
+	// zsh does below what a job has printed, and at is not where it goes
+	// back to. (Or it is about to list completions, which is no harm: at is
+	// then only not used where it may be wrong.) fish erases nothing first:
+	// see guessedDraws.
+	lower bool
+	// drawn: with guessed set, at is where the shell started to draw for the
+	// size before, as fish does, so it is no guess now. See guessedDraws.
+	drawn bool
 	// breaks: as many of lfs have the form of readline's own line breaks
 	// and are on rows known to be bash's (see editRows). That is enough to
 	// keep output (see promptClears), not to drop any: another program can
@@ -246,6 +259,12 @@ func (s *Screen) drawingBegins(r rune) {
 
 func (s *Screen) promptStarts(partial bool) {
 	s.settleHeld(true)
+	if s.cur.x == 0 && s.buf == s.primary && !s.repaints && len(s.cleared.rows) == 0 {
+		// zsh and fish get to the first column by filling the row that the
+		// last output ended in, so the terminal has wrapped it to here.
+		// (Rows held after a clear are what the history goes on in.)
+		s.endLineAbove()
+	}
 	s.prompt = promptDraw{
 		set: true, partial: partial,
 		at:   Pos{Line: s.hist.total + int64(s.cur.y), Col: s.cur.x},
@@ -339,11 +358,23 @@ type editRows struct {
 	// redraw: Resize has changed the rows, and the shell has yet to draw
 	// them again. It will start on a row of its own then, wherever that is.
 	redraw bool
+	// tall: with redraw, the line was taller than the window before, and
+	// Resize has put its start on the first row of the screen. The shell
+	// goes up by the rows it had then, so what is above stays in the history
+	// for as long as that is still to come.
+	tall bool
+	// cols, unless it is 0, is the width at which the shell wrote its line,
+	// which Resize has laid out for another as a whole: see tall lines, at
+	// reflower. That holds while Screen.writes is writes.
+	cols   int
+	writes uint64
 	// due: the pty has a new size (see PtySized), and the shell at its prompt
 	// has printed nothing since. answers: with due or redraw, it has erased a
 	// row from column 0 and printed nothing since, as bash does first when it
-	// draws for a new size, and not for Ctrl+L.
-	due, answers bool
+	// draws for a new size, and not for Ctrl+L. byRow: what it erased last
+	// was a single row, as readline does. zsh erases the rest of the screen,
+	// and counts the rows above the one it draws on.
+	due, answers, byRow bool
 }
 
 // breakStep follows the control characters with which readline goes on from
@@ -377,6 +408,9 @@ func (s *Screen) breakStep(b byte) {
 // for one.
 func (s *Screen) editDraws() {
 	e := &s.edit
+	if s.cur.x == 0 && !e.start && s.prompt.guessed {
+		s.guessedDraws()
+	}
 	if e.start && s.cur.x == 0 && s.atReadline() {
 		if e.redraw {
 			s.restoreCut()
@@ -386,7 +420,7 @@ func (s *Screen) editDraws() {
 		if p := &s.prompt; p.set && p.guessed && e.from.Line >= p.at.Line {
 			// The last row of the prompt, and the line, are drawn from
 			// here. What is above is not the shell's to draw again.
-			p.at, p.lfs, p.breaks = e.from, p.own, 0
+			p.at, p.lfs, p.breaks, p.drawn = e.from, p.own, 0, false
 		}
 	} else if e.step == 3 {
 		s.rowBreak()
@@ -398,7 +432,31 @@ func (s *Screen) editDraws() {
 			s.settleCleared(0) // as at any other one: see execute
 		}
 	}
-	e.step, e.start, e.due, e.answers = 0, false, false, false
+	e.step, e.start, e.due, e.answers, e.byRow = 0, false, false, false, false
+}
+
+// guessedDraws is called when a character comes in the first column at a
+// guessed prompt (see promptDraw.guessed), where the shell has erased
+// nothing: fish draws over what is there, and erases what is left after.
+// The first of what it draws for a new size, after a CR or the way up, is
+// where its prompt starts. At another time a CR with no LF behind it can as
+// well be a change to the line, but on a row below the start also a drawing
+// below what a job has printed.
+func (s *Screen) guessedDraws() {
+	p, here := &s.prompt, s.hist.total+int64(s.cur.y)
+	cr, up := s.edit.step == 1, s.up.to == here && s.up.by > 0
+	switch {
+	case !p.set || !s.atReadline():
+	case s.edit.due && !s.pend.set && (cr || up):
+		if s.edit.redraw {
+			s.restoreCut() // what is above is not the shell's
+			s.edit.redraw = false
+		}
+		p.at, p.lfs, p.moved, p.breaks, p.lower = Pos{Line: s.hist.total + int64(s.cur.y)}, p.own, false, 0, false
+		p.drawn = true
+	case cr && p.moved && here > p.at.Line:
+		p.lower = true
+	}
 }
 
 // restoreCut is called when the shell starts to draw its line again on the
@@ -406,30 +464,32 @@ func (s *Screen) editDraws() {
 // cut them to the new width (see reflower.keep). If that row is not the
 // first of them, those above were not the shell's: a background job can
 // write a line break like readline's, or no line break at all. They get
-// their whole text back, as the shell will not write it again. (If they
-// were the shell's after all, they stay as a copy.)
+// their whole text back, as the shell will not write it again, and under
+// bash a line that went on in the next row is one again in a wider window.
+// (If they were the shell's after all, they stay as a copy.)
 func (s *Screen) restoreCut() {
 	st, total := s.editStash, s.hist.total
 	s.editStash = nil
 	if st == nil || st.at < s.FirstLine() || s.hist.limit < len(st.rows)+s.rows { // see reflow
 		return
 	}
-	n, end, cut := 0, 0, false
+	n, end := 0, 0
 	for ; n < len(st.rows) && st.at+int64(n) < total+int64(s.cur.y); n++ {
 		row, l := s.AbsLine(st.at+int64(n)), st.rows[n]
 		if !cutOf(row, l) {
 			break // written over since
 		}
-		if cutLoses(l, len(row)) {
-			end, cut = n+1, true
+		if cutLoses(l, len(row)) || s.edit.byRow && wrappedLine(l) && len(l) < len(row) {
+			end = n + 1
 		}
 	}
-	if !cut {
+	if end == 0 {
 		return
 	}
-	at := st.at + int64(end)
-	s.putBack(at, st.rows[:end], nil, nil)
-	s.dropHistory(st.at, at, nil)
+	for s.edit.byRow && end < n && wrappedLine(st.rows[end-1]) {
+		end++ // the rest of that line
+	}
+	s.replaceRows(st.at, st.at+int64(end), st.rows[:end], !s.edit.byRow)
 }
 
 // atReadline reports whether what comes now can be a line editor's: with
@@ -462,7 +522,7 @@ func (s *Screen) inEdit(n int64) bool {
 // after a full one goes on with its line, as if the terminal had wrapped it.
 func (s *Screen) rowBreak() {
 	e, here := &s.edit, s.hist.total+int64(s.cur.y)
-	if s.cur.x != 0 || s.top > 0 || s.bot < s.rows-1 || !s.atReadline() || !s.inEdit(e.at) {
+	if s.cur.x != 0 || s.top > 0 || s.bot < s.rows-1 || s.margined() || !s.atReadline() || !s.inEdit(e.at) {
 		return
 	}
 	if e.full && s.cur.y > 0 && e.at == here-1 {
@@ -474,9 +534,9 @@ func (s *Screen) rowBreak() {
 // editErases notes an erase from column 0. readline goes up over its old
 // drawing and erases it row by row, and then starts to draw on the topmost.
 // One in the middle of the rows known is only a change to the line.
-func (s *Screen) editErases() {
+func (s *Screen) editErases(row bool) {
 	if s.cur.x == 0 && (s.edit.due || s.edit.redraw) {
-		s.edit.answers = true
+		s.edit.answers, s.edit.byRow = true, row && !s.eraseStartsPrompt
 	}
 	if n := s.hist.total + int64(s.cur.y); s.cur.x == 0 && (s.edit.redraw || !s.inEdit(n) || n == s.edit.from.Line) {
 		s.edit.start = true

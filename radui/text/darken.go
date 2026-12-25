@@ -103,6 +103,9 @@ func darkenAmount(f *Font, ppem float64) float64 {
 // its x-height (or of its cap height, or a quarter em), or 8% of the em
 // when neither glyph has one, clamped to 2% to 30% of the em.
 func (f *Font) stemWidth() float64 {
+	if f.upright != nil {
+		return f.upright.stemWidth()
+	}
 	f.stemOnce.Do(func() {
 		f.stem = 0.08 * f.upem
 		y := float64(f.metrics.XHeight) / 2

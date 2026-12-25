@@ -16,8 +16,9 @@ type Scope int
 const (
 	// User runs the service as the current user while they are logged in:
 	// a systemd user unit (~/.config/systemd/user) or a launchd agent
-	// (~/Library/LaunchAgents). Not supported on Windows (ErrUnsupported;
-	// use sys/autostart). The zero value.
+	// (~/Library/LaunchAgents). On Windows it is a task of the Task
+	// Scheduler that starts at logon (experimental, new in 0.6; see the
+	// package documentation for what a task cannot do). The zero value.
 	User Scope = iota
 	// System runs the service from boot for the whole machine: a systemd
 	// system unit (/etc/systemd/system), a launchd daemon
@@ -54,11 +55,12 @@ type Restart int
 
 const (
 	// RestartOnFailure restarts after a non-zero exit or a crash. The zero
-	// value.
+	// value. A Windows logon task is not restarted.
 	RestartOnFailure Restart = iota
 	// RestartAlways restarts after any exit except Stop. On Windows it is
 	// the same as RestartOnFailure, as the SCM never restarts a service
-	// that stopped cleanly.
+	// that stopped cleanly, and a Windows User service refuses it
+	// (ErrUnsupported).
 	RestartAlways
 	// RestartNever leaves the service stopped.
 	RestartNever
@@ -113,6 +115,7 @@ type Config struct {
 	// Env adds "KEY=value" entries to the service's environment. Nothing
 	// else is inherited from the installing process. KEY is ASCII
 	// letters, digits and '_', not starting with a digit; each key once.
+	// A Windows User service cannot have any (ErrUnsupported).
 	Env []string
 	// WorkingDir is the service's working directory, an absolute path.
 	// Empty means the manager's default (/ for systemd and launchd,
@@ -154,10 +157,14 @@ type Config struct {
 	//
 	// Experimental: new in 0.4.
 	Reload bool
-	// Listen asks systemd to open sockets and start the service on the
-	// first connection (a .socket unit). Linux only; Install returns
-	// ErrUnsupported elsewhere when it is set. The service reads the
-	// sockets with InheritedSockets.
+	// Listen asks the manager to open sockets and start the service on the
+	// first connection: a systemd .socket unit, or the Sockets of a
+	// launchd job (experimental on macOS, new in 0.6). Install returns
+	// ErrUnsupported on Windows when it is set. The service reads the
+	// sockets with InheritedSockets. On macOS abstract ("@name") sockets
+	// do not exist, a socket path is at most 103 bytes, and launchd starts
+	// a job with a Unix socket as soon as it loads it, without waiting for
+	// a connection.
 	Listen []Listen
 	// LogPath is the file launchd writes the service's stdout and stderr
 	// to, an absolute path. Empty means ~/Library/Logs/<Name>.log (User)
@@ -191,10 +198,11 @@ type Config struct {
 	AllowWritableExec bool
 }
 
-// Listen is one socket that systemd opens for the service.
+// Listen is one socket that the service manager opens for the service.
 type Listen struct {
-	// Name is the FileDescriptorName the service sees in Socket.Name.
-	// Empty means Config.Name. Same characters as Config.Name.
+	// Name is the name the service sees in Socket.Name. Empty means
+	// Config.Name. Same characters as Config.Name. On Linux all entries
+	// must have the same Name.
 	Name string
 	// Network is "tcp", "tcp4", "tcp6", "udp", "udp4", "udp6", "unix" or
 	// "unixgram". With no host, "tcp" and "udp" listen on both address
@@ -238,7 +246,8 @@ func (s State) String() string {
 // Info is what Query reports.
 type Info struct {
 	State State
-	// PID is the main process ID; 0 when not running or not known.
+	// PID is the main process ID; 0 when not running or not known, which a
+	// Windows User service's always is.
 	PID int
 	// AutoStart says StartAuto is in effect.
 	AutoStart bool

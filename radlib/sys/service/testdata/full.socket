@@ -1,6 +1,7 @@
 # Written by radgo sys/service (git.radon.win/radon/radgo/radlib/sys/service). Install replaces this file.
 [Unit]
 Description=Sync 100%% of "files" \ for $USER (sockets)
+PartOf=org.example.SyncD.service
 
 [Socket]
 ListenStream=[::]:8080

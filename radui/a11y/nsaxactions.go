@@ -58,6 +58,11 @@ func actionMask(n *Node) uint8 {
 	return m
 }
 
+// partMask is what the cell made for a row with the actions mask, and the
+// text in it, offer: VoiceOver's cursor is on them, and a press is one of
+// the row.
+func partMask(mask uint8) uint8 { return axReveal | mask&axPress }
+
 // treeRow reports whether n is a row of a tree: of a Tree, or of a table
 // whose rows open and close.
 func treeRow(n *Node) bool {
@@ -71,6 +76,67 @@ func hasTreeRows(t *Tree, n *Node) bool {
 	return slices.ContainsFunc(n.Children, func(id uint64) bool {
 		c := t.Nodes[id]
 		return c != nil && c != n && (treeRow(c) || c.Role == RoleNone && hasTreeRows(t, c))
+	})
+}
+
+// listTable reports whether macOS is to show list n of t as a table of one
+// column: one whose rows say how many they are. VoiceOver goes past the
+// children that an AXList has only by the rows of a table, which has a
+// place for each (#272). A list without that number stays one, such as the
+// tiles of a grid or the commands of a menu, and so does a document's,
+// whose items have a Text: a table's row would show only what is under
+// them, and all of them are there (#300).
+func listTable(t *Tree, n *Node) bool {
+	if slices.ContainsFunc(n.Children, func(id uint64) bool {
+		c := t.Nodes[id]
+		return c != nil && c.Role == RoleListItem && c.Text != nil
+	}) {
+		return false
+	}
+	return (n.Role == RoleList || n.Role == RoleNone) && slices.ContainsFunc(n.Children, func(id uint64) bool {
+		c := t.Nodes[id]
+		return c != nil && c != n && (c.Role == RoleListItem && c.Row > 0 && c.Rows > 0 || c.Role == RoleNone && listTable(t, c))
+	})
+}
+
+// documentList reports whether n is a list of a document, whose items
+// have their own text, not a widget's rows. macOS gets it with the
+// AXContentList subrole, as WebKit gives an HTML list: VoiceOver said
+// nothing of a list without it (#300).
+func documentList(t *Tree, n *Node) bool {
+	return n.Role == RoleList && slices.ContainsFunc(n.Children, func(id uint64) bool {
+		c := t.Nodes[id]
+		return c != nil && c.Role == RoleListItem && c.Text != nil
+	})
+}
+
+// tableRow returns the node that macOS is to show for n, a child of a
+// table, or of a list or tree shown with rows: a row in place of an item
+// or a section's header, else n.
+func tableRow(n *Node) *Node {
+	if n.Row == 0 || n.Role != RoleListItem && n.Role != RoleHeading {
+		return n
+	}
+	row := *n
+	row.Role, row.Level = RoleTableRow, 0
+	return &row
+}
+
+// bareRow reports whether row n of t has something in it but no cell,
+// which VoiceOver needs to reach it. Rows under a row are no content.
+func bareRow(t *Tree, n *Node) bool {
+	return len(n.Children) > 0 && !slices.ContainsFunc(n.Children, func(id uint64) bool {
+		c := t.Nodes[id]
+		if c == nil || c == n {
+			return false
+		}
+		switch c.Role {
+		case RoleTableCell, RoleTableRow, RoleTreeItem:
+			return true
+		case RoleNone:
+			return len(c.Children) > 0 && !bareRow(t, c)
+		}
+		return false
 	})
 }
 
@@ -207,7 +273,8 @@ func dialogText(t *Tree, d *Node, kind string) string {
 				continue
 			}
 			seen[id] = true
-			if c.Role == RoleLabel && c.Name != "" {
+			// A document's list items hold its text too.
+			if (c.Role == RoleLabel || c.Role == RoleListItem && c.Text != nil) && c.Name != "" {
 				labels = append(labels, c.Name)
 			}
 			form = form || c.States&Focusable != 0 && c.Role != RoleButton

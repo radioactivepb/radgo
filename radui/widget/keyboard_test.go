@@ -257,7 +257,6 @@ func TestMenuKeysBeforeFrame(t *testing.T) {
 	d.Focus()
 	press(r, window.KeySpace, 0)
 	press(r, window.KeyDown, 0)
-	press(r, window.KeyDown, 0)
 	press(r, window.KeyEnter, 0)
 	if got != 1 {
 		t.Errorf("picked %d, want 1", got)

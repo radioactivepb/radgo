@@ -27,14 +27,16 @@
 // From the configuration language: <dir> (with "~", prefix="xdg" and
 // prefix="relative"), <reset-dirs>, <include> (files and conf.d
 // directories, ignore_missing, prefix="xdg"), <alias> (prefer, accept,
-// default), <match target="pattern"> and <match target="font"> whose
-// tests are on family, lang, weight, slant or the rendering properties
-// (antialias, hinting, autohint, embeddedbitmap, hintstyle, rgba,
-// lcdfilter, dpi) and whose edits set those properties, and <selectfont>
-// with <rejectfont>/<acceptfont> <glob>. A <match> that tests a property
-// this package does not model (size, pixelsize, prgname, spacing, ...)
-// never applies: the rule is skipped rather than guessed, and listed in
-// [Config.Skipped]. Edits of other properties are ignored. <cachedir>,
+// default, and <test>s in it), <match target="pattern"> and
+// <match target="font"> whose tests are on family, lang, weight, slant or
+// the rendering properties (antialias, hinting, autohint,
+// embeddedbitmap, hintstyle, rgba, lcdfilter, dpi) and whose edits set
+// those properties, and <selectfont> with <rejectfont>/<acceptfont>
+// <glob>. A test of a property this package does not model (size,
+// pixelsize, prgname, spacing, ...) is not guessed: the edits after it in
+// its <match>, or the whole <alias>, are skipped and listed in
+// [Config.Skipped]. Edits before it apply, as tests and edits run in
+// document order. Edits of other properties are ignored. <cachedir>,
 // <description> and <config> are ignored.
 //
 // # Quick start

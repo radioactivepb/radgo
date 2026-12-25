@@ -44,7 +44,8 @@ type Adapter struct {
 	classes map[uint8]darwin.ID
 	views   map[darwin.ID]bool // content view classes given accessibilityFocusedUIElement
 	unhook  func()
-	replies focusReplies // what each window's view answers for its focused element
+	replies focusReplies  // what each window's view answers for its focused element
+	done    chan struct{} // closed by Close
 }
 
 type axRef struct {
@@ -77,6 +78,8 @@ type axElem struct {
 	asked *string
 	// settable is what axSettables holds for the element.
 	settable settable
+	// table is whether a list is shown as a table (listTable).
+	table bool
 	// rows, visible, selected and heads are what a tree or table was told
 	// of its rows and column headers, and count and cols of how many it
 	// has (setRows).
@@ -93,61 +96,90 @@ type axElem struct {
 	cell  axCell
 }
 
-// axCell is the cell of a row whose node has no children, and the text in
-// it: VoiceOver's cursor goes from cell to cell, and stops on no row
-// without one (#246). For a table's cell, which has a node, there is only
-// the text, and obj is 0. Both are 0 when there is none.
+// axCell is the cell of a row whose node has none, and the text in it if
+// the node has no children: VoiceOver's cursor goes from cell to cell, and
+// stops on no row without one (#246). For a table's cell, which has a node,
+// there is only the text, and obj is 0. Both are 0 when there is none.
 type axCell struct {
 	obj, text darwin.ID
 	str       string
-	size      darwin.Size
+	level     int         // of a text that is a heading, else 0
+	kids      []darwin.ID // what is in obj in place of a text
+	size      darwin.Size // of the text
+	box       darwin.Size // of obj
 }
 
-// show makes the cell in row, or the text in row if that is a cell itself,
-// if there is none, and has it show str. The parts are of the class cls.
-func (c *axCell) show(cls, row darwin.ID, isCell bool, str string, size darwin.Size) {
-	if c.text == 0 {
-		part := func(role string, parent darwin.ID) darwin.ID {
-			o := cls.Send("alloc").Send("init")
-			axSettables.Store(o, settable{mask: axReveal})
-			o.Send("setAccessibilityElement:", true)
-			o.Send("setAccessibilityRole:", darwin.String(role))
-			o.Send("setAccessibilityEnabled:", true)
-			o.Send("setAccessibilityParent:", parent)
-			return o
+// part makes a part of the class for mask, which are the actions it offers.
+func (a *Adapter) part(role string, parent darwin.ID, mask uint8) darwin.ID {
+	o := a.class(mask).Send("alloc").Send("init")
+	axSettables.Store(o, settable{mask: mask})
+	o.Send("setAccessibilityElement:", true)
+	o.Send("setAccessibilityRole:", darwin.String(role))
+	o.Send("setAccessibilityEnabled:", true)
+	o.Send("setAccessibilityParent:", parent)
+	return o
+}
+
+// makeCell makes the cell of row e, whose node ref names, if there is none.
+func (a *Adapter) makeCell(e *axElem, ref axRef, size darwin.Size) {
+	c := &e.cell
+	if c.obj == 0 {
+		c.obj = a.part("AXCell", e.obj, partMask(e.mask))
+		c.obj.Send("setAccessibilityColumnIndexRange:", darwin.Range{Len: 1})
+		a.elems[c.obj] = ref
+		e.index = -1 // setRows tells the new cell too
+	}
+	if size != c.box {
+		c.obj.Send("setAccessibilityFrameInParentSpace:", darwin.Rect{Size: size})
+		c.box = size
+	}
+}
+
+// fillCell puts kids in the cell of e, in place of a text.
+func (a *Adapter) fillCell(e *axElem, kids []darwin.ID) {
+	if c := &e.cell; !slices.Equal(kids, c.kids) {
+		c.obj.Send("setAccessibilityChildren:", nsArray(kids))
+		c.kids = kids
+		a.dropText(e)
+	}
+}
+
+// showText has the cell of e, or e if that is a cell itself, show str, a
+// heading if it has a level.
+func (a *Adapter) showText(e *axElem, ref axRef, str string, level int, size darwin.Size) {
+	c := &e.cell
+	if c.text == 0 || level != c.level {
+		role, in := "AXStaticText", c.obj
+		if level > 0 {
+			role = "AXHeading"
 		}
-		if isCell {
-			*c = axCell{text: part("AXStaticText", row)}
-		} else {
-			*c = axCell{obj: part("AXCell", row)}
-			c.text = part("AXStaticText", c.obj)
-			c.obj.Send("setAccessibilityColumnIndexRange:", darwin.Range{Len: 1})
-			c.obj.Send("setAccessibilityChildren:", nsArray([]darwin.ID{c.text}))
+		if in == 0 {
+			in = e.obj
 		}
+		text := a.part(role, in, partMask(e.mask))
+		a.elems[text] = ref
+		if level > 0 {
+			text.Send("setAccessibilityValue:", number(float64(level)))
+		}
+		if c.obj != 0 {
+			c.obj.Send("setAccessibilityChildren:", nsArray([]darwin.ID{text}))
+			c.kids = nil
+		}
+		a.dropText(e)
+		c.text, c.level = text, level
 	}
 	if str != c.str {
-		c.text.Send("setAccessibilityValue:", darwin.String(str))
+		sel := "setAccessibilityValue:"
+		if level > 0 {
+			sel = "setAccessibilityLabel:"
+		}
+		c.text.Send(sel, darwin.String(str))
 		c.str = str
 	}
 	if size != c.size {
-		// Nothing happens where obj is 0.
-		c.obj.Send("setAccessibilityFrameInParentSpace:", darwin.Rect{Size: size})
 		c.text.Send("setAccessibilityFrameInParentSpace:", darwin.Rect{Size: size})
 		c.size = size
 	}
-}
-
-// drop releases the cell, if any.
-func (c *axCell) drop() {
-	for _, o := range []darwin.ID{c.text, c.obj} {
-		if o != 0 {
-			post(o, "AXUIElementDestroyed")
-			o.Send("setAccessibilityParent:", darwin.ID(0)) // see destroy
-			axSettables.Delete(o)
-			o.Release()
-		}
-	}
-	*c = axCell{}
 }
 
 var axActions = []struct {
@@ -229,6 +261,7 @@ func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 		return nil, fmt.Errorf("a11y: %w", err)
 	}
 	return &Adapter{
+		done:    make(chan struct{}),
 		o:       o,
 		force:   forcedActive(),
 		windows: map[uint32]*axWindow{},
@@ -333,7 +366,7 @@ func (a *Adapter) syncPicked(w *axWindow) {
 		return 0
 	})
 	var list, item darwin.ID
-	if e := w.elems[l]; e != nil {
+	if e := w.elems[l]; e != nil && !e.table { // a table has selected rows
 		list, item = e.obj, w.elems[i].obj
 	}
 	if list == w.list && item == w.picked {
@@ -365,6 +398,15 @@ func (a *Adapter) Remove(win uint32) {
 	a.release(win, w)
 }
 
+// Done returns a channel that is closed when the adapter no longer
+// serves. NSAccessibility has no connection that can be lost, so only
+// Close closes it (the Linux adapter also does when its accessibility
+// bus goes away). Each call returns the same channel. Any goroutine may
+// call it.
+//
+// Experimental: new in 0.6.
+func (a *Adapter) Done() <-chan struct{} { return a.done }
+
 // Close releases every element and, for each window still open, takes
 // them off its view, as Remove does. Call it on the main thread, and
 // not from OnRequest or OnActive (see Options.OnRequest).
@@ -373,6 +415,7 @@ func (a *Adapter) Close() {
 		return
 	}
 	a.closed = true
+	defer close(a.done)
 	pool := darwin.PoolPush()
 	defer darwin.PoolPop(pool)
 	if a.unhook != nil {
@@ -581,7 +624,7 @@ func (a *Adapter) destroy(w *axWindow, id uint64, e *axElem) {
 		e.obj.Send("setAccessibilityDisclosedByRow:", darwin.ID(0))
 		e.obj.Send("setAccessibilityDisclosedRows:", darwin.ID(0))
 	}
-	if e.cell.text != 0 {
+	if e.cell.text != 0 || e.cell.obj != 0 {
 		e.obj.Send("setAccessibilityChildren:", darwin.ID(0))
 		a.dropCell(e)
 	}
@@ -593,6 +636,7 @@ func (a *Adapter) destroy(w *axWindow, id uint64, e *axElem) {
 	// AppKit or an assistive technology may keep the element, which leads
 	// nowhere now.
 	e.obj.Send("setAccessibilityParent:", darwin.ID(0))
+	a.orphan(e.obj, e.kids)
 	delete(a.elems, e.obj)
 	delete(w.elems, id)
 	axTexts.Delete(e.obj)
@@ -602,9 +646,44 @@ func (a *Adapter) destroy(w *axWindow, id uint64, e *axElem) {
 
 // dropCell releases the cell or text made for e, if any.
 func (a *Adapter) dropCell(e *axElem) {
-	delete(a.elems, e.cell.obj)
-	delete(a.elems, e.cell.text)
-	e.cell.drop()
+	if e.cell.obj != 0 {
+		// Who keeps the cell is not to get at what was in it.
+		e.cell.obj.Send("setAccessibilityChildren:", darwin.ID(0))
+		a.orphan(e.cell.obj, e.cell.kids)
+	}
+	a.dropText(e)
+	a.dropPart(e.cell.obj)
+	e.cell = axCell{}
+}
+
+// dropText releases the text made for e, if any, which is no child by now.
+func (a *Adapter) dropText(e *axElem) {
+	a.dropPart(e.cell.text)
+	e.cell.text, e.cell.str, e.cell.level, e.cell.size = 0, "", 0, darwin.Size{}
+}
+
+// orphan notes that the parent of kids is gone: another element may get its
+// address, and would be taken for it.
+func (a *Adapter) orphan(parent darwin.ID, kids []darwin.ID) {
+	for _, k := range kids {
+		ref := a.elems[k]
+		if w := a.windows[ref.win]; w != nil {
+			if e := w.elems[ref.id]; e != nil && e.obj == k && e.parent == parent {
+				e.parent = 0
+			}
+		}
+	}
+}
+
+func (a *Adapter) dropPart(o darwin.ID) {
+	if o == 0 {
+		return
+	}
+	post(o, "AXUIElementDestroyed")
+	o.Send("setAccessibilityParent:", darwin.ID(0)) // see destroy
+	delete(a.elems, o)
+	axSettables.Delete(o)
+	o.Release()
 }
 
 // children returns the elements for n's children, with RoleNone nodes
@@ -628,20 +707,30 @@ func (a *Adapter) children(win uint32, w *axWindow, n *Node, parent darwin.ID, p
 }
 
 func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb gfx.Rect, seen map[uint64]bool) darwin.ID {
+	ref := axRef{win, n.ID}
+	in := w.tree.Nodes[a.elems[parent].id]
+	level := 0 // of a section's header
+	if in != nil && (in.Role == RoleTable || in.Role == RoleTree || in.Role == RoleList && w.elems[in.ID].table) {
+		if n.Role == RoleHeading {
+			level = max(n.Level, 1)
+		}
+		n = tableRow(n)
+	}
 	mask := actionMask(n)
+	table := n.Role == RoleList && listTable(w.tree, n)
 	e := w.elems[n.ID]
-	if e != nil && e.mask != mask {
+	if e != nil && (e.mask != mask || e.table != table) {
 		a.destroy(w, n.ID, e)
 		e = nil
 	}
 	created := e == nil
 	if created {
-		e = &axElem{obj: a.class(mask).Send("alloc").Send("init"), mask: mask, index: -1}
+		e = &axElem{obj: a.class(mask).Send("alloc").Send("init"), mask: mask, table: table, index: -1}
 		// Said outright: an element that is not one is skipped by
 		// VoiceOver, its children taking its place.
 		e.obj.Send("setAccessibilityElement:", true)
 		w.elems[n.ID] = e
-		a.elems[e.obj] = axRef{win, n.ID}
+		a.elems[e.obj] = ref
 	}
 	e.asked = nil
 	if s := settableOf(n); created || s != e.settable {
@@ -653,9 +742,13 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 		e.parent = parent
 	}
 	p := propsOf(n, pb)
-	in := w.tree.Nodes[a.elems[parent].id]
+	if documentList(w.tree, n) {
+		p.subrole = "AXContentList"
+	}
 	rowCell := false // a cell of a row, not of a calendar
 	switch {
+	case table:
+		p.role, p.roleDesc = "AXTable", roleDescription("AXList", "")
 	case n.Role == RoleTable && bareCells(w.tree, n):
 		p.role = "AXGroup"
 	case n.Role == RoleTable && hasTreeRows(w.tree, n):
@@ -679,7 +772,14 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 		announce(msg, axPriorityHigh)
 	}
 	e.props = p
-	kids := a.children(win, w, n, e.obj, n.Bounds, seen)
+	row := n.Role == RoleTreeItem || n.Role == RoleTableRow
+	bare := row && bareRow(w.tree, n)
+	inner := e.obj // what the children are in
+	if bare {
+		a.makeCell(e, ref, p.frame.Size)
+		inner = e.cell.obj
+	}
+	kids := a.children(win, w, n, inner, n.Bounds, seen)
 	if p.text {
 		// The links' elements exist only now.
 		links := map[uint64]darwin.ID{}
@@ -695,21 +795,22 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 			axTexts.Store(e.obj, &shown)
 		}
 	}
-	if rowCell || n.Role == RoleTreeItem || n.Role == RoleTableRow {
-		if len(kids) == 0 {
-			if e.cell.text == 0 {
-				e.index = -1 // setRows tells the new cell too
-			}
-			e.cell.show(a.class(axReveal), e.obj, rowCell, n.Name, p.frame.Size)
-			kids = []darwin.ID{e.cell.text}
-			a.elems[e.cell.text] = axRef{win, n.ID}
-			if e.cell.obj != 0 {
-				kids[0] = e.cell.obj
-				a.elems[e.cell.obj] = axRef{win, n.ID}
-			}
-		} else if e.cell.text != 0 {
-			defer a.dropCell(e) // once it is no child
+	switch {
+	case !row && !rowCell:
+	case len(kids) == 0:
+		if row {
+			a.makeCell(e, ref, p.frame.Size)
 		}
+		a.showText(e, ref, n.Name, level, p.frame.Size)
+		kids = []darwin.ID{e.cell.text}
+		if row {
+			kids[0] = e.cell.obj
+		}
+	case bare:
+		a.fillCell(e, kids)
+		kids = []darwin.ID{e.cell.obj}
+	case e.cell.text != 0 || e.cell.obj != 0:
+		defer a.dropCell(e) // once it is no child
 	}
 	if rowCell && n.Cell != nil && (created || e.index != n.Cell.Col) {
 		e.obj.Send("setAccessibilityColumnIndexRange:", darwin.Range{Loc: uint64(max(n.Cell.Col, 0)), Len: uint64(max(n.Cell.ColSpan, 1))})
@@ -719,7 +820,7 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 		e.obj.Send("setAccessibilityChildren:", nsArray(kids))
 		e.kids = kids
 	}
-	if n.Role == RoleTree || n.Role == RoleTable {
+	if n.Role == RoleTree || n.Role == RoleTable || table {
 		a.setRows(w, n, e)
 	}
 	if created {
@@ -731,7 +832,7 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 	return e.obj
 }
 
-// setRows tells e, the element of the tree or table n, which of its
+// setRows tells e, the element of the tree, table or list n, which of its
 // children are its rows and column headers, and the rows how they are
 // nested. An outline or table that names no rows is "empty" to VoiceOver,
 // whatever its children are (#246). The tree has nodes only for the rows
@@ -749,9 +850,9 @@ func (a *Adapter) setRows(w *axWindow, n *Node, e *axElem) {
 		switch n := w.tree.Nodes[id]; n.Role {
 		case RoleColumnHeader:
 			heads = append(heads, k)
-		case RoleTreeItem, RoleTableRow, RoleHeading:
-			if n.Role == RoleHeading && n.Row == 0 {
-				continue // no section header among the rows
+		case RoleTreeItem, RoleTableRow, RoleListItem, RoleHeading:
+			if n.Row == 0 && (n.Role == RoleHeading || n.Role == RoleListItem) {
+				continue // not among the rows (tableRow)
 			}
 			place := len(rows)
 			if n.Row > 0 {
@@ -865,7 +966,8 @@ func (a *Adapter) class(mask uint8) darwin.ID {
 // axProps are the properties set on an element.
 type axProps struct {
 	role, subrole, label, help string
-	valueKind                  uint8 // 0 none, 1 string, 2 number
+	roleDesc                   string // in place of the role's own, if set
+	valueKind                  uint8  // 0 none, 1 string, 2 number
 	str                        string
 	num                        float64
 	hasRange                   bool
@@ -952,7 +1054,9 @@ func propsOf(n *Node, pb gfx.Rect) axProps {
 		// VoiceOver reads and steps a number; the text attributes still
 		// describe the field.
 		// So does a heading its level.
-		if n.Value == nil && p.valueKind != valNumber {
+		// A list item with more in it than its text's links is a group,
+		// named by that text: a value as well would be read twice.
+		if n.Value == nil && p.valueKind != valNumber && !(n.Role == RoleListItem && p.role == "AXGroup") {
 			p.valueKind, p.str = valString, t.Value
 			if static && n.Name != t.Value {
 				p.label = n.Name
@@ -1018,7 +1122,7 @@ func axRole(n *Node) (role, subrole string, static bool) {
 	case RoleList:
 		return "AXList", "", false
 	case RoleListItem:
-		if len(n.Children) == 0 {
+		if len(n.Children) == 0 || onlyTextLinks(n) {
 			return "AXStaticText", "", true
 		}
 		return "AXGroup", "", false
@@ -1088,6 +1192,9 @@ func applyProps(obj darwin.ID, old, p *axProps) {
 	}
 	if p.subrole != old.subrole {
 		obj.Send("setAccessibilitySubrole:", nsString(p.subrole))
+	}
+	if p.roleDesc != old.roleDesc {
+		obj.Send("setAccessibilityRoleDescription:", nsString(p.roleDesc))
 	}
 	if p.label != old.label {
 		obj.Send("setAccessibilityLabel:", nsString(p.label))

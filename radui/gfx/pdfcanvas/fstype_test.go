@@ -109,8 +109,8 @@ func TestDrawGlyphsRestrictedFont(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !bytes.Contains(content, []byte("\nh\n")) {
-				t.Errorf("no glyph paths in the content:\n%s", content)
+			if !bytes.Contains(content, []byte(" Do\n")) || !bytes.Contains(file, []byte("/Subtype /Form")) {
+				t.Errorf("no glyph outlines in the content:\n%s", content)
 			}
 			got, err := pg.Text()
 			if err != nil {

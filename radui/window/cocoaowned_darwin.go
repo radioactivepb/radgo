@@ -21,8 +21,9 @@ import (
 // owner into a full-screen Space reliably); the View menu's full-screen
 // command still works, a known gap. Modality is the
 // shared input filter only: runModalForWindow: would block the loop,
-// and AppKit does not call back into Go. A sheet (beginSheet:) is not
-// used: it is fixed to the owner's title bar.
+// and AppKit does not call back into Go. A modal window opened with
+// Options.Sheet is a sheet on its owner instead of a child window
+// (cocoaownedsheet_darwin.go).
 //
 // A tool window (Options.ToolWindow) is not a child window, so it does
 // not move with its owner. It sits at NSFloatingWindowLevel instead,
@@ -44,11 +45,14 @@ func ownedCocoa(w *Window) *cocoaWindow {
 }
 
 // ownedStyleMask drops the miniaturize button from an owned window's
-// style mask.
+// style mask, and a sheet's resize border.
 func ownedStyleMask(o Options, mask uint64) uint64 {
-	const styleMiniaturizable = 4
+	const styleMiniaturizable, styleResizable = 4, 8
 	if o.Owner != nil {
 		mask &^= styleMiniaturizable
+	}
+	if sheetWanted(o) {
+		mask &^= styleResizable
 	}
 	return mask
 }
@@ -64,6 +68,11 @@ func (cw *cocoaWindow) attachOwned(o Options) bool {
 	cw.owner = ow
 	const tabbingDisallowed = 2 // NSWindowTabbingModeDisallowed
 	cw.win.Send("setTabbingMode:", int64(tabbingDisallowed))
+	if sheetWanted(o) { // AppKit places it, at the next Poll
+		cw.sheetSetup()
+		cw.attachToOwner()
+		return true
+	}
 	const fullScreenNone = 1 << 9 // NSWindowCollectionBehaviorFullScreenNone
 	cw.win.Send("setCollectionBehavior:", uint64(fullScreenNone))
 	if zoom := cw.win.Send("standardWindowButton:", int64(2)); zoom != 0 { // NSWindowZoomButton
@@ -85,6 +94,45 @@ func (cw *cocoaWindow) attachOwned(o Options) bool {
 	}
 	cw.attachToOwner()
 	return true
+}
+
+// passKey gives the keyboard on once cw, which had it, has been hidden or
+// closed: to the owner or its dialog (keyToOwner), else to the frontmost
+// window of the app that is in view. AppKit can leave the app with no key
+// window, and then typing goes nowhere until a window is clicked (#377).
+func (cw *cocoaWindow) passKey() {
+	cw.keyToOwner()
+	b := cw.b
+	if b.nsapp.Send("keyWindow") != 0 {
+		return
+	}
+	var next, tool *cocoaWindow
+	front := b.nsapp.Send("orderedWindows") // the frontmost first
+	for i := range int(front.SendUint("count")) {
+		n := b.windowFor(front.Send("objectAtIndex:", i))
+		if n == nil || n == cw || n.parent != nil || n.w.closed || n.w.hidden || !n.win.SendBool("isVisible") {
+			continue // a popup or a native window, or one on its way out
+		}
+		if !n.w.tool {
+			next = n
+			break
+		}
+		if tool == nil {
+			tool = n
+		}
+	}
+	if next == nil {
+		next = tool
+	}
+	if next == nil {
+		return
+	}
+	if m := next.w.modalBlocker(); m != nil {
+		next = ownedCocoa(m)
+	}
+	if next != nil {
+		next.win.Send("makeKeyWindow")
+	}
 }
 
 // keyToOwner makes the owner the key window once cw, which was, has gone,
@@ -231,6 +279,12 @@ func (cw *cocoaWindow) attachToOwner() {
 	if ow == nil || ow.w.closed || cw.attached || cw.w.tool {
 		return
 	}
+	if cw.asSheet { // the owner's zoom button stays: a sheet follows into full screen
+		ow.sheets.add(cw)
+		cw.attached = true
+		ow.relevelTools()
+		return
+	}
 	ow.win.Send("addChildWindow:ordered:", cw.win, int64(1)) // NSWindowAbove
 	cw.attached = true
 	if cw.w.modal {
@@ -246,6 +300,14 @@ func (cw *cocoaWindow) attachToOwner() {
 func (cw *cocoaWindow) detachFromOwner() {
 	ow := cw.owner
 	if ow == nil || !cw.attached {
+		return
+	}
+	if cw.asSheet {
+		cw.endDialogSheet()
+		cw.attached = false
+		if !ow.w.closed {
+			ow.relevelTools()
+		}
 		return
 	}
 	ow.win.Send("removeChildWindow:", cw.win)

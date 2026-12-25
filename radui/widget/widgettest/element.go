@@ -61,11 +61,13 @@ func (e *Element) Description() string { e.h.tb.Helper(); return e.node().Descri
 func (e *Element) Text() string {
 	e.h.tb.Helper()
 	n := e.node()
-	if n.Text != nil {
-		return n.Text.Value
-	}
+	// Before Text: a password field's Text holds a bullet for each
+	// character.
 	if n.Role == a11y.RolePassword {
 		return ""
+	}
+	if n.Text != nil {
+		return n.Text.Value
 	}
 	return n.Name
 }

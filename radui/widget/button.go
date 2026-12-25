@@ -21,7 +21,8 @@ const (
 )
 
 // Button runs OnClick when clicked, or activated with Space or Enter
-// while focused (on the key's release). A disabled button does nothing.
+// while focused (on the key's release, unless the window lost the
+// keyboard first). A disabled button does nothing.
 // Make one with NewButton, NewPrimaryButton or NewIconButton: a Button
 // literal is not focusable.
 type Button struct {
@@ -259,7 +260,9 @@ func (b *Button) Event(e Event) bool {
 			} else if !e.Pressed && b.keyDown {
 				b.keyDown = false
 				b.Invalidate()
-				b.click()
+				if !b.keyLost() {
+					b.click()
+				}
 			}
 			return true
 		}

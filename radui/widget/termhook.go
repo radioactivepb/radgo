@@ -87,6 +87,9 @@ func (h *hookScroll) Event(e any) bool {
 // Over is termhook.ScrollBar.Over.
 func (h *hookScroll) Over(x, y float64) bool { return h.s.barAt(gfx.Point{X: x, Y: y}) != 0 }
 
+// Dragging is termhook.ScrollBar.Dragging.
+func (h *hookScroll) Dragging() bool { return h.s.dragBar != 0 }
+
 // Paint is termhook.ScrollBar.Paint.
 func (h *hookScroll) Paint(p any) { h.s.paintBars(p.(*Painter)) }
 

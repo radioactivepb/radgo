@@ -1,4 +1,4 @@
-//go:build linux && (amd64 || arm64)
+//go:build (linux && (amd64 || arm64)) || windows
 
 package gpu
 
@@ -8,8 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/chelper"
-	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/vulkan"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 )
 
 // A lost card is opened again so many times, unless it worked for a good
@@ -25,13 +24,10 @@ const (
 // once.
 const crashPause = 4 * time.Second
 
-var openCard = vulkan.Open
-
 // cards are the graphics cards that a Renderer has open. Its displays share
-// them, one for each connection and so for each window.App, which can be on
-// different goroutines. Each has a Painter of its own: a Painter keeps what
-// any of its open frames may use, so an App that stops in the middle of one
-// would fill the card's memory for all.
+// them, one for each window.App, which can be on different goroutines. Each has a
+// Painter of its own: a Painter keeps what any of its open frames may use, so
+// an App that stops in the middle of one would fill the card's memory for all.
 type cards struct {
 	mu    sync.Mutex
 	slots map[uint64]*slot // by the cards' numbers
@@ -49,7 +45,7 @@ type slot struct {
 
 // openedCard is a card that displays use.
 type openedCard struct {
-	*vulkan.Device
+	device.Device
 	cards *cards
 	slot  *slot
 	users int // guarded by cards.mu
@@ -96,15 +92,15 @@ func (c *cards) open(number uint64, d *display) (*openedCard, *opening, error) {
 		s.opened = time.Now()
 		s.opens++
 		s.opening = &opening{waiting: map[*display]struct{}{}}
-		go c.run(s, s.opening, vulkan.Options{Card: number}, openCard)
+		go c.run(s, s.opening, number, openCard)
 	}
 	s.opening.waiting[d] = struct{}{}
 	return nil, s.opening, nil
 }
 
 // run opens a card for those that wait for it.
-func (c *cards) run(s *slot, o *opening, options vulkan.Options, open func(vulkan.Options) (*vulkan.Device, error)) {
-	d, err := open(options)
+func (c *cards) run(s *slot, o *opening, number uint64, open func(uint64) (device.Device, error)) {
+	d, err := open(number)
 	c.mu.Lock()
 	s.opening, s.failure, o.err = nil, nil, err
 	alone := false
@@ -132,18 +128,6 @@ func (c *cards) run(s *slot, o *opening, options vulkan.Options, open func(vulka
 	for _, f := range wake {
 		f()
 	}
-}
-
-// passing reports whether a card that couldn't be opened because of err may
-// open the next time: its driver crashed or hung, lost the card or had no
-// memory. That counts as a loss. What a card or driver lacks it will lack
-// again.
-func passing(err error) bool {
-	const noHostMemory, noCardMemory, cardLost = -1, -2, -4 // of Vulkan
-	if c := (*chelper.CallError)(nil); errors.As(err, &c) {
-		return c.Result == noHostMemory || c.Result == noCardMemory || c.Result == cardLost
-	}
-	return errors.Is(err, chelper.ErrEnded)
 }
 
 // opened returns the card if it is open by now, or nil.

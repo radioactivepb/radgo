@@ -82,6 +82,8 @@ func morePage(root *widget.Root, say func(string)) (widget.Widget, func(*widget.
 	// Dialogs in windows of their own (Root.DialogWindows): they can be
 	// moved off the window and be bigger than it.
 	inWindows := widget.NewSwitch("Dialogs in windows", func(on bool) { root.DialogWindows = on })
+	// On macOS those windows can be sheets (Root.DialogSheets).
+	asSheets := widget.NewSwitch("As sheets (macOS)", func(on bool) { root.DialogSheets = on })
 	custom := widget.NewButton("Custom dialog…", nil)
 	custom.OnClick = func() {
 		size := widget.NewSlider(8, 32, 14, nil)
@@ -114,7 +116,7 @@ func morePage(root *widget.Root, say func(string)) (widget.Widget, func(*widget.
 		widget.NewSeparator(),
 		widget.NewHeading("Popovers and dialogs"),
 		widget.Row(popBtn, prompt, confirm, custom).WithAlign(widget.AlignCenter),
-		inWindows,
+		widget.Row(inWindows, asSheets).WithAlign(widget.AlignCenter),
 		widget.NewSeparator(),
 		widget.NewHeading("Code"),
 		widget.WithSize(code, 0, 200),

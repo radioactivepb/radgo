@@ -73,9 +73,15 @@ b.Main()
 
 ### Steps
 
-A [Step](<#Step>) is a named node in the graph. [Builder.Step](<#Builder.Step>) makes one from a Go function; [Builder.Cmd](<#Builder.Cmd>) runs a command; [Builder.Exe](<#Builder.Exe>), [Builder.Test](<#Builder.Test>), [Builder.Vet](<#Builder.Vet>), [Builder.Generate](<#Builder.Generate>) and [Builder.Fmt](<#Builder.Fmt>) wrap the go tool; [Builder.AppImage](<#Builder.AppImage>), [Builder.Flatpak](<#Builder.Flatpak>), [Builder.MacApp](<#Builder.MacApp>) and [Builder.Archive](<#Builder.Archive>) package an Exe step's binaries ([Step.Binary](<#Step.Binary>)) with app/pack and the standard archive formats; [Builder.Checksums](<#Builder.Checksums>), [Builder.Sign](<#Builder.Sign>) and [Builder.Publish](<#Builder.Publish>) make a release. [Builder.Group](<#Builder.Group>) names a set of steps. Every one returns a \*Step; output paths are fixed by the step methods, not chosen in build.go.
+A [Step](<#Step>) is a named node in the graph. [Builder.Step](<#Builder.Step>) makes one from a Go function; [Builder.Cmd](<#Builder.Cmd>) runs a command; [Builder.Exe](<#Builder.Exe>), [Builder.Test](<#Builder.Test>), [Builder.Vet](<#Builder.Vet>), [Builder.Generate](<#Builder.Generate>) and [Builder.Fmt](<#Builder.Fmt>) wrap the go tool; [Builder.AppImage](<#Builder.AppImage>), [Builder.Flatpak](<#Builder.Flatpak>), [Builder.MacApp](<#Builder.MacApp>), [Builder.MacZip](<#Builder.MacZip>), [Builder.FlatpakBundle](<#Builder.FlatpakBundle>) and [Builder.Archive](<#Builder.Archive>) package an Exe step's binaries ([Step.Binary](<#Step.Binary>)) with app/pack and the standard archive formats; [Builder.Checksums](<#Builder.Checksums>), [Builder.Sign](<#Builder.Sign>) and [Builder.Publish](<#Builder.Publish>) make a release. [Builder.Licenses](<#Builder.Licenses>) collects the license notices of what is linked into the programs, for the packages to ship. [Builder.Group](<#Builder.Group>) names a set of steps. Every one returns a \*Step; output paths are fixed by the step methods, not chosen in build.go. Of two of them that would write one file, the one made later fails when it is to run.
 
 [Step.DependOn](<#Step.DependOn>) orders steps. When several are asked for, independent steps run in parallel, at most \-j at a time (default: the number of CPUs). A step that fails cancels the context of the others, and the run reports every failure.
+
+### Programs, files and signing
+
+An app of more than one program, such as a window program with a command\-line tool, names the others in AppSpec.Programs, and they ship in every package beside the main one. AppSpec.Files puts documents (README, LICENSE) into every package, and AppSpec.Artifacts releases the output of your own steps with it.
+
+ExeOptions.SignWindows signs the Windows programs as they are built, and the setup program with them. MacAppOptions.Sign signs the .app before it is zipped; [CodeSign](<#CodeSign>) does that with Apple's codesign and notarytool on a Mac. [Builder.Sign](<#Builder.Sign>) writes minisign signatures of the released files.
 
 ### Windows resources
 
@@ -126,7 +132,7 @@ A [Builder](<#Builder>) is described from one goroutine, then run once with [Bui
 
 ### Status
 
-Experimental: new in December 2026, used by the build.go files of radui\-go and RadPad (git.radon.win/radon/notepad). [Builder.Publish](<#Builder.Publish>) is tested against a fake server written from the Gitea and Forgejo API documentation, not against a live server. Watch mode and a CI workflow generator are not implemented. Windows resources (0.3, \#495) are checked by reading them back from the object and from programs linked by the go command for 386, amd64 and arm64, and against llvm\-rc's output (byte for byte for the version information, icon and manifest), but not yet on Windows itself: Explorer's icon and Properties, the manifest's effect.
+Experimental: new in December 2026, used by radui/build.go (the Notes app). Not yet tried on the systems they are for: the AppImage and Flatpak on a Linux desktop, CodeSign with a Developer ID, and the setup program. [Builder.Publish](<#Builder.Publish>) is tested against a fake server written from the Gitea and Forgejo API documentation, not against a live server. Watch mode and a CI workflow generator are not implemented. Windows resources (0.3, \#495) are checked by reading them back from the object and from programs linked by the go command for 386, amd64 and arm64, and against llvm\-rc's output (byte for byte for the version information, icon and manifest), but not yet on Windows itself: Explorer's icon and Properties, the manifest's effect.
 
 <details><summary>Example</summary>
 <p>
@@ -181,6 +187,7 @@ radlib
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
+- [func CodeSign(opt \*CodeSignOptions) func(ctx context.Context, r \*Run, bundle string) error](<#CodeSign>)
 - [type AppImageOptions](<#AppImageOptions>)
 - [type AppSpec](<#AppSpec>)
 - [type AppSteps](<#AppSteps>)
@@ -199,14 +206,17 @@ radlib
   - [func (b \*Builder) DryRun() bool](<#Builder.DryRun>)
   - [func (b \*Builder) Exe(name, pkg string, opt \*ExeOptions) \*Step](<#Builder.Exe>)
   - [func (b \*Builder) Flatpak(name string, exe \*Step, app \*pack.App, opt \*FlatpakOptions) \*Step](<#Builder.Flatpak>)
+  - [func (b \*Builder) FlatpakBundle(name string, manifest \*Step, opt \*FlatpakBundleOptions) \*Step](<#Builder.FlatpakBundle>)
   - [func (b \*Builder) Fmt(name string, opt \*FmtOptions) \*Step](<#Builder.Fmt>)
   - [func (b \*Builder) Generate(name string, opt \*GenerateOptions) \*Step](<#Builder.Generate>)
   - [func (b \*Builder) Group(name string, steps ...\*Step) \*Step](<#Builder.Group>)
   - [func (b \*Builder) Int(name string, def int, usage string) int](<#Builder.Int>)
+  - [func (b \*Builder) Licenses(name string, opt \*LicensesOptions, exe ...\*Step) \*Step](<#Builder.Licenses>)
   - [func (b \*Builder) MacApp(name string, exe \*Step, app \*pack.App, opt \*MacAppOptions) \*Step](<#Builder.MacApp>)
+  - [func (b \*Builder) MacZip(name string, macApp \*Step, opt \*MacZipOptions) \*Step](<#Builder.MacZip>)
   - [func (b \*Builder) Main()](<#Builder.Main>)
   - [func (b \*Builder) OutDir() string](<#Builder.OutDir>)
-  - [func (b \*Builder) Publish(name string, rel \*ForgejoRelease, from ...\*Step) \*Step](<#Builder.Publish>)
+  - [func (b \*Builder) Publish(name string, rel \*Release, from ...\*Step) \*Step](<#Builder.Publish>)
   - [func (b \*Builder) Run(ctx context.Context) error](<#Builder.Run>)
   - [func (b \*Builder) Sign(name string, opt \*SignOptions, from ...\*Step) \*Step](<#Builder.Sign>)
   - [func (b \*Builder) SourceDate() time.Time](<#Builder.SourceDate>)
@@ -217,13 +227,18 @@ radlib
   - [func (b \*Builder) Version() string](<#Builder.Version>)
   - [func (b \*Builder) Vet(name string, opt \*VetOptions) \*Step](<#Builder.Vet>)
   - [func (b \*Builder) WindowsInstaller(name string, exe \*Step, app \*pack.App, opt \*WindowsInstallerOptions) \*Step](<#Builder.WindowsInstaller>)
+- [type CodeSignOptions](<#CodeSignOptions>)
 - [type ExeOptions](<#ExeOptions>)
+- [type FlatpakBundleOptions](<#FlatpakBundleOptions>)
 - [type FlatpakOptions](<#FlatpakOptions>)
 - [type FmtOptions](<#FmtOptions>)
-- [type ForgejoRelease](<#ForgejoRelease>)
 - [type GenerateOptions](<#GenerateOptions>)
+- [type LicensesOptions](<#LicensesOptions>)
 - [type MacAppOptions](<#MacAppOptions>)
+- [type MacZipOptions](<#MacZipOptions>)
 - [type Options](<#Options>)
+- [type Program](<#Program>)
+- [type Release](<#Release>)
 - [type Run](<#Run>)
   - [func (r \*Run) Command(ctx context.Context, name string, args ...string) \*exec.Cmd](<#Run.Command>)
   - [func (r \*Run) Dir() string](<#Run.Dir>)
@@ -263,10 +278,22 @@ radlib
 
 ## Constants
 
-<a name="DefaultAppImageRuntimeURL"></a>DefaultAppImageRuntimeURL is where [Builder.AppImage](<#Builder.AppImage>) downloads the AppImage type 2 runtime from when no RuntimeDir is given; %s is the architecture name (x86\_64, aarch64, i686, armhf).
+<a name="DefaultAppImageRuntimeURL"></a>DefaultAppImageRuntimeURL is where [Builder.AppImage](<#Builder.AppImage>) downloads the AppImage type 2 runtime from when no RuntimeDir is given; %s is the architecture name (x86\_64, aarch64, i686, armhf). It names one dated release, whose runtimes are checked against SHA\-256 sums built into this package. A later version of this package may name a newer one.
 
 ```go
-const DefaultAppImageRuntimeURL = "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-%s"
+const DefaultAppImageRuntimeURL = "https://github.com/AppImage/type2-runtime/releases/download/" + runtimeRelease + "/runtime-%s"
+```
+
+<a name="DefaultFlatpakRuntimeRepo"></a>DefaultFlatpakRuntimeRepo is the repository a .flatpak file names for getting its runtime.
+
+```go
+const DefaultFlatpakRuntimeRepo = "https://dl.flathub.org/repo/flathub.flatpakrepo"
+```
+
+<a name="DefaultFlatpakRuntimeVersion"></a>DefaultFlatpakRuntimeVersion is the org.freedesktop.Platform version [Builder.Flatpak](<#Builder.Flatpak>) uses when FlatpakOptions names no runtime. A later version of this package may name a newer one; set RuntimeVersion to stay on one.
+
+```go
+const DefaultFlatpakRuntimeVersion = "26.08"
 ```
 
 ## Variables
@@ -286,10 +313,26 @@ var (
 )
 ```
 
+<a name="CodeSign"></a>
+## func CodeSign
+
+```go
+func CodeSign(opt *CodeSignOptions) func(ctx context.Context, r *Run, bundle string) error
+```
+
+CodeSign returns a MacAppOptions.Sign function that signs a bundle with Apple's codesign, with the hardened runtime and a secure timestamp, and with NotaryProfile notarizes and staples it. It runs on macOS with Xcode's command line tools. It panics if opt or opt.Identity is empty, or if NotaryProfile is set for an ad\-hoc identity.
+
+```
+MacApp: build.MacAppOptions{Sign: build.CodeSign(&build.CodeSignOptions{
+	Identity:      os.Getenv("MAC_SIGN_IDENTITY"),
+	NotaryProfile: "notary",
+})},
+```
+
 <a name="AppImageOptions"></a>
 ## type AppImageOptions
 
-AppImageOptions configure [Builder.AppImage](<#Builder.AppImage>). The zero value uses the app's icons and downloads the runtime once into the cache.
+AppImageOptions configure [Builder.AppImage](<#Builder.AppImage>). The zero value uses the app's icons and downloads the pinned runtime once into the cache.
 
 ```go
 type AppImageOptions struct {
@@ -309,14 +352,19 @@ type AppImageOptions struct {
     // (x86_64, aarch64, i686, armhf) to the lowercase hex SHA-256 of
     // its runtime file, and a runtime whose hash differs fails the
     // step, whether it was downloaded, already in the cache or found in
-    // RuntimeDir. Without it a downloaded runtime is trusted on the
-    // strength of TLS alone, and the default URL is a release that is
-    // rebuilt in place; the runtime becomes the start of every AppImage
-    // shipped, so release builds should pin it here or keep vetted
-    // copies in RuntimeDir.
+    // RuntimeDir. The runtimes of DefaultAppImageRuntimeURL are checked
+    // without it. A runtime from another RuntimeURL or from RuntimeDir
+    // is trusted as it is unless named here; it becomes the start of
+    // every AppImage shipped.
     RuntimeSHA256 map[string]string
     // UpdateInfo is embedded for AppImageUpdate (see pack.AppImageOptions).
+    // When it names zsync ("gh-releases-zsync|...", "zsync|URL"), the
+    // step also writes the AppImage's .zsync file, which is released with
+    // it.
     UpdateInfo string
+    // Programs are further Exe steps whose programs ship beside the main
+    // one, in usr/bin. Each must be built for the same platforms.
+    Programs []*Step
 }
 ```
 
@@ -331,7 +379,9 @@ type AppSpec struct {
     // and Name are required, the rest is optional. An empty Version
     // means [Builder.Version] and a zero ReleaseDate means
     // [Builder.SourceDate]. Executable is filled in. Icons (PNG files)
-    // are used when Icon is nil.
+    // are used when Icon is nil. Unless Terminal is set, the program is
+    // linked for Windows without a console window (ExeOptions.GUI). Its
+    // LinuxFiles and Resources are relative to the project root.
     App pack.App
     // Main is the main package to build. Empty means ".".
     Main string
@@ -369,9 +419,23 @@ type AppSpec struct {
     // the downloaded runtime. Its Icons field is ignored, and
     // -Dappimage-runtimes=DIR replaces its RuntimeDir.
     AppImage AppImageOptions
-    // Files are added to the archives next to the program, relative to
-    // the project root (README, LICENSE).
+    // Files are documents that go into every package, relative to the
+    // project root (README, LICENSE), or folders of them, which keep
+    // their name and what is in them. They go next to the program in the
+    // archives and in the setup program's install folder, under
+    // share/doc/ID in the AppImages and the Flatpak, and in
+    // Contents/Resources of the .app. No two may have the same file
+    // name. For other places use App.LinuxFiles, App.Resources and
+    // WindowsInstallerOptions.Files.
     Files []string
+    // Programs are further programs that ship in every package beside
+    // the main one, such as a command-line tool, built like it (Build,
+    // except Build.GUI) for the same targets. For a program released on
+    // its own, make your own steps and name them in Artifacts.
+    Programs []Program
+    // MacApp sets options for the .app; its Icons and Programs fields
+    // are ignored.
+    MacApp MacAppOptions
     // WindowsInstaller, when not nil, adds the "setup" step, which makes a
     // setup program for each Windows target (see
     // [Builder.WindowsInstaller]); they join the packages, the checksums
@@ -381,16 +445,27 @@ type AppSpec struct {
     //
     // Experimental: new in 0.4.
     WindowsInstaller *WindowsInstallerOptions
+    // FlatpakBundle, when not nil, adds the "flatpak-bundle" step, which
+    // makes a .flatpak file of the Flatpak manifest (see
+    // [Builder.FlatpakBundle]); it joins the packages, the checksums and
+    // the release. It needs flatpak-builder on the machine that builds.
+    // It has no effect without a Linux target.
+    FlatpakBundle *FlatpakBundleOptions
+    // Artifacts are your own steps whose output files are released too:
+    // they join the packages, the checksums, the signatures and the
+    // release, as the archives of a second program do. Make them before
+    // calling App.
+    Artifacts []*Step
     // Release, when not nil, adds the sign and release steps that
-    // publish the AppImages, archives and checksums to a Forgejo or
-    // Gitea release. An empty Tag means Options.TagPrefix ("v") +
+    // publish the packages and checksums to a Forgejo, Gitea or GitHub
+    // release. An empty Tag means Options.TagPrefix ("v") +
     // version and an empty
     // Title means "Name version". When the tag is empty or contains
     // [Builder.Version], the release step fails unless the version is
     // a tagged, unmodified commit or was given with -Dversion, so that
     // a stray run cannot create a tag such as v1.2.0-3-g1a2b3c4-dirty
     // on the server.
-    Release *ForgejoRelease
+    Release *Release
 }
 ```
 
@@ -407,15 +482,17 @@ type AppSteps struct {
     Binaries       *Step // "binaries": the program for every target
     Icons          *Step // "icons": the drawn icons; nil without AppSpec.Icon
     MacApp         *Step // "macapp": OutDir/Name.app (universal when built for both darwin architectures)
+    MacZip         *Step // "macapp-zip": the .app as a zip; nil without a darwin target
     AppImage       *Step // "appimage": one AppImage per Linux architecture
     Flatpak        *Step // "flatpak": manifest for linux/amd64 (else linux/arm64)
+    FlatpakBundle  *Step // "flatpak-bundle": the .flatpak; nil without AppSpec.FlatpakBundle
     Archives       *Step // "archives": tar.gz per target, zip for Windows
     // WindowsInstaller is "setup": a setup program per Windows target; nil
     // without AppSpec.WindowsInstaller.
     //
     // Experimental: new in 0.4.
     WindowsInstaller *Step
-    Checksums        *Step // "checksums": SHA256SUMS of the AppImages, archives and setup programs
+    Checksums        *Step // "checksums": SHA256SUMS of every file that is released
     Package          *Step // "package": every package, archive and the checksums
     Sign             *Step // "sign": minisign signatures, only with Release and -Dsign-key
     Release          *Step // "release": the upload, only with Release; depends on Check
@@ -435,7 +512,10 @@ type ArchiveOptions struct {
     // run.
     Version string
     // Files are added next to the binary (README, LICENSE), relative to
-    // the project root; they are inputs of the step. In the archive the
+    // the project root; they are inputs of the step. A folder is added
+    // under its name with every file in it (not .git or the build's
+    // output and cache folders, nor links to folders). Run fails if two
+    // different files would have one name in the archive. In the archive the
     // binary always has mode 0755; a file here has 0755 if it is
     // executable on disk or starts with "#!" (a script), and 0644
     // otherwise, so archives built on Windows, which has no executable
@@ -444,6 +524,9 @@ type ArchiveOptions struct {
     // ModTime fixes every file time in the archives. Zero means
     // [Builder.SourceDate].
     ModTime time.Time
+    // Programs are further Exe steps whose programs ship beside the main
+    // one. Each must be built for the same platforms.
+    Programs []*Step
 }
 ```
 
@@ -474,7 +557,7 @@ New returns a Builder for opt (nil means all defaults) and parses its command li
 func (b *Builder) App(spec *AppSpec) *AppSteps
 ```
 
-App adds the usual steps for a desktop program in one call: checks, builds for every target, packages for each platform (a .app for macOS, AppImages and a Flatpak manifest for Linux, archives for all, with spec.WindowsInstaller setup programs for Windows, and SHA256SUMS) and, with spec.Release, signing and publishing. A whole build.go can be:
+App adds the usual steps for a desktop program in one call: checks, builds for every target, packages for each platform (a .app for macOS, also zipped, AppImages and a Flatpak manifest for Linux, archives for all, with spec.WindowsInstaller setup programs for Windows, with spec.FlatpakBundle a .flatpak, and SHA256SUMS) and, with spec.Release, signing and publishing. A whole build.go can be:
 
 ```
 b := build.New(nil)
@@ -485,7 +568,7 @@ b.App(&build.AppSpec{
 b.Main()
 ```
 
-Then go run build.go runs check and build (the defaults), and go run build.go package builds every package into OutDir. The steps are named as in [AppSteps](<#AppSteps>); Builder.Default is set to Check and Build, and a later Builder.Default call replaces them (for example b.Default(st.Check, st.Package)). App declares the options \-Dappimage\-runtimes (see AppImageOptions.RuntimeDir) and, with Release, \-Dsign\-key (a minisign secret key file; empty means no signatures). Outputs: OutDir/EXE (build), OutDir/bin/OS\-ARCH/EXE, OutDir/Name.app, OutDir/Name\-VERSION\-ARCH.AppImage, OutDir/flatpak/ID.json, OutDir/EXE\-VERSION\-OS\-ARCH.tar.gz (.zip for Windows), OutDir/Name\-VERSION\-windows\-ARCH\-setup.exe and OutDir/SHA256SUMS. Windows programs get an icon, version information and a manifest (see AppSpec.Build and ExeOptions.Windows), which leaves zz\_appbuild\_windows\_ARCH.syso in the main package's directory; AppSpec.NoWindowsResources turns this off. App panics if App.ID or App.Name is empty, and if a step name is already used.
+Then go run build.go runs check and build (the defaults), and go run build.go package builds every package into OutDir. The steps are named as in [AppSteps](<#AppSteps>); Builder.Default is set to Check and Build, and a later Builder.Default call replaces them (for example b.Default(st.Check, st.Package)). App declares the options \-Dappimage\-runtimes (see AppImageOptions.RuntimeDir) and, with Release, \-Dsign\-key (a minisign secret key file; empty means no signatures). Outputs: OutDir/EXE (build), OutDir/bin/OS\-ARCH/EXE, OutDir/Name.app, OutDir/Name\-VERSION\-macos\-universal.zip, OutDir/Name\-VERSION\-ARCH.AppImage, OutDir/Name\-VERSION\-ARCH.flatpak, OutDir/flatpak/ID.json, OutDir/EXE\-VERSION\-OS\-ARCH.tar.gz (.zip for Windows), OutDir/Name\-VERSION\-windows\-ARCH\-setup.exe and OutDir/SHA256SUMS. Windows programs get an icon, version information and a manifest (see AppSpec.Build and ExeOptions.Windows), which leaves zz\_appbuild\_windows\_ARCH.syso in the main package's directory; AppSpec.NoWindowsResources turns this off. App panics if App.ID or App.Name is empty, and if a step name is already used.
 
 <details><summary>Example</summary>
 <p>
@@ -519,7 +602,7 @@ func main() {
 			return img
 		},
 		Files: []string{"README.md", "LICENSE"},
-		Release: &build.ForgejoRelease{
+		Release: &build.Release{
 			Server: "https://codeberg.org",
 			Repo:   "example/pad",
 			Token:  os.Getenv("FORGEJO_TOKEN"),
@@ -541,6 +624,8 @@ func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageO
 
 AppImage adds a step that writes an AppImage of exe for each Linux target it is built for, as OutDir/Name\-Version\-ARCH.AppImage (ARCH is x86\_64, aarch64, i686 or armhf), with app/pack. app is copied when the step is made; an empty Version means [Builder.Version](<#Builder.Version>), and a Version with characters other than letters, digits and ". \+ \-" makes Run fail when the step is to run. A zero ReleaseDate means [Builder.SourceDate](<#Builder.SourceDate>), which also fixes the file times inside the image. The step depends on exe and is cacheable: it reruns when the binary, the icons or the app description change. It panics if exe is not an Exe step, if it has no Linux target, for an architecture AppImages do not support, and like [Builder.Step](<#Builder.Step>).
 
+An AppImage installs no desktop entry, so on Wayland the program should set its own window icon (radui's Window.SetIcon), or the compositor shows a generic one.
+
 <a name="Builder.Archive"></a>
 ### func (\*Builder) Archive
 
@@ -548,7 +633,7 @@ AppImage adds a step that writes an AppImage of exe for each Linux target it is 
 func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step
 ```
 
-Archive adds a step that writes one archive per target of exe: OutDir/NAME\-VERSION\-OS\-ARCH.zip for Windows, .tar.gz otherwise, each holding a folder of the same name with the binary and Files. The step depends on exe and is cacheable. It panics like [Builder.Step](<#Builder.Step>).
+Archive adds a step that writes one archive per target of exe: OutDir/NAME\-VERSION\-OS\-ARCH.zip for Windows, .tar.gz otherwise, each holding a folder of the same name with the binary and Files. The step depends on exe and is cacheable. If another Archive step writes the same file, [Builder.Run](<#Builder.Run>) fails when the later one is to run. It panics like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Bool"></a>
 ### func (\*Builder) Bool
@@ -575,7 +660,7 @@ CacheDir returns the absolute cache directory.
 func (b *Builder) Checksums(name string, from ...*Step) *Step
 ```
 
-Checksums adds a step that writes OutDir/SHA256SUMS, in the format sha256sum \-c reads, for the regular files the steps in from output (directories are skipped), named relative to OutDir. It depends on from and is cacheable. It panics like [Builder.Step](<#Builder.Step>).
+Checksums adds a step that writes OutDir/SHA256SUMS, in the format sha256sum \-c reads, for the regular files the steps in from output (directories are skipped), named relative to OutDir. It depends on from and is cacheable. There can be one: as a second would overwrite the file, [Builder.Run](<#Builder.Run>) fails when it is to run. It panics like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Cmd"></a>
 ### func (\*Builder) Cmd
@@ -631,6 +716,15 @@ func (b *Builder) Flatpak(name string, exe *Step, app *pack.App, opt *FlatpakOpt
 
 Flatpak adds a step that writes a flatpak\-builder manifest for one Linux build of exe, as Dir/ID.json with the files it installs under Dir/app (see pack.App.Flatpak). Building the Flatpak itself is left to flatpak\-builder. app is copied and completed as for [Builder.AppImage](<#Builder.AppImage>) when the step is made; the step depends on exe and is cacheable like [Builder.AppImage](<#Builder.AppImage>). It panics if exe is not built for the target, and like [Builder.Step](<#Builder.Step>).
 
+<a name="Builder.FlatpakBundle"></a>
+### func (\*Builder) FlatpakBundle
+
+```go
+func (b *Builder) FlatpakBundle(name string, manifest *Step, opt *FlatpakBundleOptions) *Step
+```
+
+FlatpakBundle adds a step that runs flatpak\-builder on the manifest of a [Builder.Flatpak](<#Builder.Flatpak>) step and writes the result as one file, OutDir/Name\-VERSION\-ARCH.flatpak, which "flatpak install" takes. It needs flatpak and flatpak\-builder, and the manifest's runtime and SDK installed (or Args that install them), so it runs on Linux. The step depends on manifest and is cacheable. It panics if manifest is not a Flatpak step, and like [Builder.Step](<#Builder.Step>).
+
 <a name="Builder.Fmt"></a>
 ### func (\*Builder) Fmt
 
@@ -667,6 +761,25 @@ func (b *Builder) Int(name string, def int, usage string) int
 
 Int declares an integer option and returns its value. A malformed value returns def and makes [Builder.Run](<#Builder.Run>) fail with [ErrUsage](<#ErrUsage>). It panics like [Builder.String](<#Builder.String>).
 
+<a name="Builder.Licenses"></a>
+### func (\*Builder) Licenses
+
+```go
+func (b *Builder) Licenses(name string, opt *LicensesOptions, exe ...*Step) *Step
+```
+
+Licenses adds a step that fills the folder OutDir/name with the license notices that go with the programs the Exe steps build: those of every module linked into them, of everything else in the project's own subfolders that is linked in, and Go's own. Packages ship the folder; its path is the step's one [Step.OutputPaths](<#Step.OutputPaths>).
+
+The packages are those go list reports for every target of every exe, with that step's tags, flags and environment, so a dependency used on one platform only is included.
+
+Each module has a folder of its own, named by its path with "\-" for "/". It holds the files at the module's root whose names are LICENSE, LICENCE, COPYING, UNLICENSE, OFL, NOTICE, NOTICES, COPYRIGHT or PATENTS, in any case, alone or followed by ".", "\-" or "\_" and more (LICENSE.txt, LICENSE\-MIT), except .go files, and the files of a LICENSES folder. The same files are taken, under the same relative path, from every folder of the module that a linked package or one of its embedded files is in, and from the folders in between. Go's license is the file LICENSE\-Go.
+
+The program's own module, the one its main package is in, is treated the same, except that nothing is taken from its root: the program's own license belongs in [AppSpec](<#AppSpec>).Files or in LicensesOptions.Extra. Other modules of a go.work are treated like any dependency, but need no license file. In a vendored project the files are read from the module cache, as go mod vendor leaves some out (run go mod download).
+
+The step fails if a module outside the program's module and its go.work has no license file at its root (LICENSE, LICENCE, COPYING, UNLICENSE, OFL or a file in LICENSES; a NOTICE alone is not one) and none in LicensesOptions.ModuleFiles. It always runs, and replaces the whole folder; it refuses to replace a folder that has files but no LICENSE\-Go, because it did not write it. It depends on the exe steps. It panics if there is no exe step, if one was not made by Exe, if name or a name in Extra leaves its folder, and like [Builder.Step](<#Builder.Step>).
+
+Experimental: new in 0.6.
+
 <a name="Builder.MacApp"></a>
 ### func (\*Builder) MacApp
 
@@ -674,7 +787,16 @@ Int declares an integer option and returns its value. A malformed value returns 
 func (b *Builder) MacApp(name string, exe *Step, app *pack.App, opt *MacAppOptions) *Step
 ```
 
-MacApp adds a step that writes OutDir/Name.app from exe's darwin builds: one build is used as is, several (amd64 and arm64) are merged into a universal binary first (pack.Universal). The bundle is ad\-hoc signed by the Go linker, which runs locally; Developer ID signing and notarization need Apple's tools on a Mac, after this step. app is copied and completed as for [Builder.AppImage](<#Builder.AppImage>) when the step is made; the step depends on exe and is cacheable like [Builder.AppImage](<#Builder.AppImage>). It panics if exe has no darwin target, and like [Builder.Step](<#Builder.Step>).
+MacApp adds a step that writes OutDir/Name.app from exe's darwin builds: one build is used as is, several (amd64 and arm64) are merged into a universal binary first (pack.Universal). The bundle is ad\-hoc signed by the Go linker, which runs locally; Developer ID signing and notarization need Apple's tools on a Mac, in MacAppOptions.Sign. app is copied and completed as for [Builder.AppImage](<#Builder.AppImage>) when the step is made; the step depends on exe and is cacheable like [Builder.AppImage](<#Builder.AppImage>). It panics if exe has no darwin target, and like [Builder.Step](<#Builder.Step>).
+
+<a name="Builder.MacZip"></a>
+### func (\*Builder) MacZip
+
+```go
+func (b *Builder) MacZip(name string, macApp *Step, opt *MacZipOptions) *Step
+```
+
+MacZip adds a step that zips the bundle of a [Builder.MacApp](<#Builder.MacApp>) step as OutDir/Name\-VERSION\-macos\-ARCH.zip (ARCH is universal, amd64 or arm64), which is how a .app is downloaded. The program keeps its executable bit, also when the zip is made on Windows. The step depends on macApp and is cacheable. It panics if macApp is not a MacApp step, and like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Main"></a>
 ### func (\*Builder) Main
@@ -698,10 +820,10 @@ OutDir returns the absolute output directory.
 ### func (\*Builder) Publish
 
 ```go
-func (b *Builder) Publish(name string, rel *ForgejoRelease, from ...*Step) *Step
+func (b *Builder) Publish(name string, rel *Release, from ...*Step) *Step
 ```
 
-Publish adds a step that uploads the regular files the steps in from output (including the .minisig files of a [Builder.Sign](<#Builder.Sign>) step) to a release, creating the release if its tag has none. An existing release keeps its title and notes; an asset with the same name as an upload is replaced. It depends on from and is never cached. It fails with an error naming the HTTP status when the server refuses a request, and when Token is empty. It panics if rel, rel.Server, rel.Repo or rel.Tag is empty, and like [Builder.Step](<#Builder.Step>).
+Publish adds a step that uploads the regular files the steps in from output (including the .minisig files of a [Builder.Sign](<#Builder.Sign>) step) to a release, creating the release if its tag has none. An existing release keeps its title and notes; an asset with the same name as an upload is replaced, unless Release.KeepExisting is set. A release lists files by name alone, so the step fails before any request if two of its files have the same name; SHA256SUMS, signatures and .zsync files are uploaded last. When rel.Tag holds [Builder.Version](<#Builder.Version>) and that is not a tagged, unmodified commit (and no \-Dversion was given), the step fails, so that a stray run cannot create a tag on the server. It depends on from and is never cached. It fails with an error naming the HTTP status when the server refuses a request, and when Token is empty. On GitHub, which turns spaces in file names into dots, an asset is matched by that name. It panics if rel, rel.Server, rel.Repo or rel.Tag is empty, and like [Builder.Step](<#Builder.Step>).
 
 <details><summary>Example</summary>
 <p>
@@ -733,7 +855,7 @@ func main() {
 	archives := b.Archive("archives", notes, &build.ArchiveOptions{Version: version, Files: []string{"README.md", "LICENSE"}})
 	sums := b.Checksums("checksums", appimage, archives)
 	sig := b.Sign("sign", &build.SignOptions{KeyFile: "~/.minisign/release.key"}, appimage, archives, sums)
-	b.Publish("release", &build.ForgejoRelease{
+	b.Publish("release", &build.Release{
 		Server: "https://codeberg.org",
 		Repo:   "example/notes",
 		Tag:    "v" + version,
@@ -888,6 +1010,33 @@ The step depends on exe and is cacheable like [Builder.Archive](<#Builder.Archiv
 
 Experimental: new in 0.4.
 
+<a name="CodeSignOptions"></a>
+## type CodeSignOptions
+
+CodeSignOptions configure [CodeSign](<#CodeSign>).
+
+```go
+type CodeSignOptions struct {
+    // Identity names the certificate in the keychain, as
+    // "Developer ID Application: Name (TEAMID)" or its SHA-1. "-" signs
+    // ad hoc, which needs no certificate and cannot be notarized.
+    // Required.
+    Identity string
+    // Entitlements is a property list of entitlements for the hardened
+    // runtime, relative to the project root. Empty means none.
+    Entitlements string
+    // Keychain is the keychain holding the certificate. Empty means the
+    // usual search list.
+    Keychain string
+    // NotaryProfile, when not empty, sends the signed bundle to Apple's
+    // notary service and staples the ticket to it. It names credentials
+    // stored in the keychain beforehand with
+    // "xcrun notarytool store-credentials"; no password passes through
+    // the build. It needs a Developer ID identity.
+    NotaryProfile string
+}
+```
+
 <a name="ExeOptions"></a>
 ## type ExeOptions
 
@@ -928,6 +1077,42 @@ type ExeOptions struct {
     // linker takes one resource section only. An empty
     // OriginalFilename is the program's file name.
     Windows *WinResources
+    // GUI links the programs built for Windows for the GUI subsystem
+    // (-ldflags=-H=windowsgui), so that opening one does not also open
+    // a console window. It has no effect on other platforms.
+    // [Builder.App] sets it unless the program is a command-line one
+    // (pack.App.Terminal).
+    GUI bool
+    // SignWindows, when not nil, signs each program built for Windows in
+    // place, for example by running signtool with [Run.Command]. With
+    // several Windows targets it is called for them at the same time.
+    SignWindows func(ctx context.Context, r *Run, file string) error
+}
+```
+
+<a name="FlatpakBundleOptions"></a>
+## type FlatpakBundleOptions
+
+FlatpakBundleOptions configure [Builder.FlatpakBundle](<#Builder.FlatpakBundle>). The zero value makes a "stable" bundle whose runtime comes from Flathub.
+
+```go
+type FlatpakBundleOptions struct {
+    // Branch is the application's branch. Empty means "stable".
+    Branch string
+    // RuntimeRepo is the .flatpakrepo URL that installing the file
+    // offers to get the runtime from. Empty means
+    // DefaultFlatpakRuntimeRepo.
+    RuntimeRepo string
+    // Args are extra flatpak-builder arguments, such as
+    // "--install-deps-from=flathub" and "--user" to fetch the runtime
+    // and SDK, or "--disable-rofiles-fuse" in a container.
+    Args []string
+    // NoSandbox makes the bundle without flatpak-builder, with
+    // "flatpak build-init", "build-finish" and "build-export
+    // --disable-sandbox", for containers in which bubblewrap cannot run
+    // (no user namespaces). The runtime and SDK must be installed, and
+    // Args are not used.
+    NoSandbox bool
 }
 ```
 
@@ -943,12 +1128,16 @@ type FlatpakOptions struct {
     // Target is the build to package. Zero means linux/amd64.
     Target Target
     // Dir is where the manifest and its files go, relative to the
-    // project root. Empty means OutDir/flatpak.
+    // project root. Empty means OutDir/flatpak. The folder app in it is
+    // replaced; Run fails if it has files that no Flatpak step wrote.
     Dir string
     // Runtime, RuntimeVersion and Permissions are passed to
     // pack.FlatpakOptions; empty means pack's defaults.
     Runtime, RuntimeVersion string
     Permissions             []string
+    // Programs are further Exe steps whose programs ship beside the main
+    // one, in app/bin. Each must be built for the same platforms.
+    Programs []*Step
 }
 ```
 
@@ -963,40 +1152,6 @@ type FmtOptions struct {
     Dirs []string
     // Write rewrites badly formatted files instead of failing.
     Write bool
-}
-```
-
-<a name="ForgejoRelease"></a>
-## type ForgejoRelease
-
-ForgejoRelease describes a release on a Forgejo or Gitea server for [Builder.Publish](<#Builder.Publish>).
-
-```go
-type ForgejoRelease struct {
-    // Server is the server's base URL, such as "https://codeberg.org".
-    // It must be https, because the token is sent with every request
-    // (http is allowed for localhost only).
-    Server string
-    // Repo is "owner/name".
-    Repo string
-    // Tag names the release. If the tag does not exist the server
-    // creates it at Target. Required.
-    Tag string
-    // Target is the branch or commit for a new tag. Empty means the
-    // repository's default branch.
-    Target string
-    // Title is the release's name. Empty means Tag.
-    Title string
-    // Notes are the release notes, in Markdown.
-    Notes string
-    // Draft and Prerelease mark a new release.
-    Draft, Prerelease bool
-    // Token is an access token with write access to the repository.
-    // Read it from the environment in build.go; never commit it.
-    Token string
-    // Client makes the requests. Nil means http.DefaultClient. Redirects
-    // to plain http (except to localhost) are refused.
-    Client *http.Client
 }
 ```
 
@@ -1016,6 +1171,27 @@ type GenerateOptions struct {
 }
 ```
 
+<a name="LicensesOptions"></a>
+## type LicensesOptions
+
+LicensesOptions configure [Builder.Licenses](<#Builder.Licenses>). The zero value collects what the programs' modules and Go ship.
+
+Experimental: new in 0.6.
+
+```go
+type LicensesOptions struct {
+    // Extra adds files to the folder, for what no Go package brings,
+    // such as the license of a bundled font that sits elsewhere. It maps
+    // the name in the folder (slash-separated) to the file, relative to
+    // the project root.
+    Extra map[string]string
+    // ModuleFiles gives the license files of a module that ships none:
+    // module path to files, relative to the project root. They go into
+    // the module's folder under their own names.
+    ModuleFiles map[string][]string
+}
+```
+
 <a name="MacAppOptions"></a>
 ## type MacAppOptions
 
@@ -1026,6 +1202,33 @@ type MacAppOptions struct {
     // Icons replace App.Icons; nil keeps them. .icns sizes are 16, 32,
     // 64, 128, 256, 512 and 1024 pixels.
     Icons []string
+    // Sign, when not nil, is called with the finished bundle's path, to
+    // sign it (codesign, on a Mac) and, if wanted, to notarize and
+    // staple it. The step reruns when Sign is added or removed, but not
+    // when it only does something else; -f reruns it.
+    Sign func(ctx context.Context, r *Run, bundle string) error
+    // Executable is the program's file name in Contents/MacOS, which is
+    // also the command to run it from a terminal. Empty means the bundle's
+    // name (App.Name).
+    Executable string
+    // Programs are further Exe steps whose programs ship beside the main
+    // one, in Contents/MacOS. Each must be built for the same platforms.
+    Programs []*Step
+}
+```
+
+<a name="MacZipOptions"></a>
+## type MacZipOptions
+
+MacZipOptions configure [Builder.MacZip](<#Builder.MacZip>). The zero value names the zip with the bundle's version and stamps it with [Builder.SourceDate](<#Builder.SourceDate>).
+
+```go
+type MacZipOptions struct {
+    // Version goes into the zip's name. Empty means the bundle's.
+    Version string
+    // ModTime fixes every file time in the zip. Zero means
+    // [Builder.SourceDate].
+    ModTime time.Time
 }
 ```
 
@@ -1062,6 +1265,61 @@ type Options struct {
     // repository with several programs. New panics if it holds a glob
     // character (*, ?, [ or \).
     TagPrefix string
+}
+```
+
+<a name="Program"></a>
+## type Program
+
+Program is a further program that ships with an app, such as a command\-line tool beside a window program (see [AppSpec.Programs](<#AppSpec>)).
+
+```go
+type Program struct {
+    // Name is the program's file name, without ".exe". Required.
+    Name string
+    // Main is its main package. Required.
+    Main string
+    // GUI links it for Windows without a console window
+    // (ExeOptions.GUI). The zero value makes a command-line program.
+    GUI bool
+}
+```
+
+<a name="Release"></a>
+## type Release
+
+Release describes a release on a Forgejo, Gitea or GitHub server for [Builder.Publish](<#Builder.Publish>).
+
+```go
+type Release struct {
+    // Server is the server's base URL, such as "https://codeberg.org".
+    // "https://github.com" publishes to GitHub; any other server is
+    // taken to be Forgejo or Gitea. It must be https, because the token
+    // is sent with every request (http is allowed for localhost only).
+    Server string
+    // Repo is "owner/name".
+    Repo string
+    // Tag names the release. If the tag does not exist the server
+    // creates it at Target. Required.
+    Tag string
+    // Target is the branch or commit for a new tag. Empty means the
+    // repository's default branch.
+    Target string
+    // Title is the release's name. Empty means Tag.
+    Title string
+    // Notes are the release notes, in Markdown.
+    Notes string
+    // Draft and Prerelease mark a new release.
+    Draft, Prerelease bool
+    // Token is an access token with write access to the repository.
+    // Read it from the environment in build.go; never commit it.
+    Token string
+    // KeepExisting leaves a file that the release already has, by name,
+    // instead of replacing it.
+    KeepExisting bool
+    // Client makes the requests. Nil means http.DefaultClient. Redirects
+    // to plain http (except to localhost) are refused.
+    Client *http.Client
 }
 ```
 
@@ -1374,7 +1632,7 @@ type Target struct {
 func DefaultAppTargets() []Target
 ```
 
-DefaultAppTargets returns the platforms [Builder.App](<#Builder.App>) builds for when AppSpec.Targets is empty: Linux and macOS on amd64 and arm64, and Windows on amd64.
+DefaultAppTargets returns the platforms [Builder.App](<#Builder.App>) builds for when AppSpec.Targets is empty: Linux and macOS on amd64 and arm64, and Windows on amd64 and arm64.
 
 <a name="Host"></a>
 ### func Host
@@ -1633,6 +1891,10 @@ type WindowsInstallerOptions struct {
     // holds after a change to a radgo that a replace line or go.work
     // points to.
     Sign func(ctx context.Context, r *Run, file string) error
+    // Programs are further Exe steps whose programs are installed beside
+    // the main one, signed like it. Each must be built for the same
+    // Windows targets. They get no Start menu entry.
+    Programs []*Step
 }
 ```
 

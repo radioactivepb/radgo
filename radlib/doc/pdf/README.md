@@ -81,7 +81,7 @@ err = w.Close()
 
 A Canvas draws paths (MoveTo, LineTo, CurveTo, Rect, RoundedRect, Ellipse, then Fill, Stroke or Clip) in any color.Color, with alpha, line styles and transforms bracketed by Save and Restore. DrawImage draws images added with Writer.Image (pixels, compressed losslessly, with alpha) or Writer.JPEG (the file as is). Link and LinkTo make areas link to a URI or to a Dest in the document, and Writer.AddOutline builds the bookmark tree viewers show beside the pages.
 
-Text uses either the 12 standard Latin fonts, which viewers supply (Windows\-1252 characters only), or TrueType and OpenType fonts (CFF included), which are embedded as subsets holding only the glyphs drawn, with a ToUnicode map so the text can be searched and copied. Canvas.Text maps characters through the font with kerning; for complex scripts and ligatures, shape with font/shape and draw with Canvas.Glyphs and ShapedGlyphs. Font.Width, Ascent, Descent and LineHeight measure text for layout.
+Text uses either the 12 standard Latin fonts, which viewers supply (Windows\-1252 characters only), or TrueType and OpenType fonts (CFF included), which are embedded as subsets holding only the glyphs drawn, with a ToUnicode map so the text can be searched and copied. A TrueType font whose license forbids subsetting is embedded whole. Canvas.Text maps characters through the font with kerning; for complex scripts and ligatures, shape with font/shape and draw with Canvas.Glyphs and ShapedGlyphs. Font.Width, Ascent, Descent and LineHeight measure text for layout.
 
 Pages stay open until Close, so a table of contents or page\-count footers can be drawn last; Canvas.Finish writes a page out early in long documents. Not written (yet): encryption, forms, tagged PDF and PDF/A conformance (an XMP packet can be supplied in WriterOptions).
 
@@ -341,7 +341,7 @@ var ErrImageFilter = errors.New("pdf: stream holds an encoded image")
 var ErrMalformed = errors.New("pdf: malformed file")
 ```
 
-<a name="ErrNotEmbeddable"></a>ErrNotEmbeddable is returned, possibly wrapped, by LoadFont and AddFont for fonts whose license flags (fsType in the OS/2 table) do not let a Writer embed them: restricted license embedding, no subsetting (a Writer only embeds subsets) or bitmap embedding only (a Writer embeds outlines). Test for it with errors.Is.
+<a name="ErrNotEmbeddable"></a>ErrNotEmbeddable is returned, possibly wrapped, by LoadFont and AddFont for fonts whose license flags (fsType in the OS/2 table) do not let a Writer embed them: restricted license embedding, bitmap embedding only (a Writer embeds outlines) or, for a font that cannot be embedded whole (see Writer.AddFont), no subsetting. Test for it with errors.Is.
 
 ```go
 var ErrNotEmbeddable = errors.New("pdf: font license does not allow embedding")
@@ -870,7 +870,7 @@ Type returns the dictionary's /Type entry, or "".
 <a name="Font"></a>
 ## type Font
 
-Font is a font for drawing text on a Writer's pages: one of the standard fonts, or a TrueType or OpenType font that is embedded as a subset of the glyphs the document uses. A Font belongs to its Writer and is used from the Writer's goroutine.
+Font is a font for drawing text on a Writer's pages: one of the standard fonts, or a TrueType or OpenType font that is embedded as a subset of the glyphs the document uses (whole, if its license forbids subsetting; see Writer.AddFont). A Font belongs to its Writer and is used from the Writer's goroutine.
 
 ```go
 type Font struct {
@@ -1521,7 +1521,7 @@ Row 0 is the top of the image as it is drawn with an upright matrix. Interpolate
 
 JPXDecode and JBIG2Decode are not supported (\*UnsupportedFilterError). Neither are the colour spaces Lab, Separation, DeviceN and Pattern, and arithmetic\-coded, lossless or 12\-bit JPEGs (ErrUnsupportedImage). The other errors wrap ErrMalformed, ErrTooLarge or ErrDecodeBudget, or come from the file's reader.
 
-image/jpeg fails on some valid JPEGs with a scan of one component that is sampled more than once per MCU: those with restart markers in it, such as progressive ones with 4:2:0 or 4:2:2 chroma, or baseline ones like that with a scan for each component, and some with a component sampled 2 where another is sampled 4. DecodeImage first rewrites such a JPEG, without loss, as a single scan without restart markers. Its samples count twice against Options.MaxDecodeTotal.
+image/jpeg fails on some valid JPEGs with a scan of one component that is sampled more than once per MCU: those with restart markers in it, such as progressive ones with 4:2:0 or 4:2:2 chroma, or baseline ones like that with a scan for each component, and some with a component sampled 2 where another is sampled 4. DecodeImage first rewrites such a JPEG, without loss, as a single scan without restart markers. Its samples count twice against Options.MaxDecodeTotal. A JPEG whose sampling factors add up to more than 10 blocks cannot be rewritten so, and stays unsupported (ErrUnsupportedImage).
 
 The size of the unpacked samples counts against Options.MaxStreamSize and Options.MaxDecodeTotal, whether the data has them all or not, and a pixel counts as at least half a byte against the total. The masks and colour tables of an image (and the profile, in ImageICC) are counted again for each image that uses them. A book of many hundred scanned colour pages can need a larger MaxDecodeTotal.
 
@@ -2072,7 +2072,9 @@ func (w *Writer) AddFont(sf *sfnt.Font) (*Font, error)
 
 AddFont is LoadFont for a font already parsed, such as one found with font/sysfont or shared with a font/shape.Font. An instance of a variable TrueType font (see sfnt.Font.Instance) is embedded as a font of its own with the instance's outlines and widths; an instance of a font with CFF outlines cannot be, and the error wraps errors.ErrUnsupported.
 
-The font's own license flags, fsType in its OS/2 table, are honoured, and a refusal wraps ErrNotEmbeddable. A font is refused if its only usage permission is restricted license embedding (where it also grants preview and print or editable embedding, that wins), or if it forbids subsetting or allows only its bitmaps to be embedded. A font without an OS/2 table is accepted.
+The font's own license flags, fsType in its OS/2 table, are honoured, and a refusal wraps ErrNotEmbeddable. A font is refused if its only usage permission is restricted license embedding (where it also grants preview and print or editable embedding, that wins), or if it allows only its bitmaps to be embedded. A font without an OS/2 table is accepted.
+
+A font that forbids subsetting is embedded whole, with all its glyphs, which makes the file larger by about the font's compressed size. Only TrueType outlines can be embedded that way: with CFF outlines, as an instance of a variable font, or with more than 128 MiB of tables, such a font is refused. A font embedded whole that no page draws with is left out, and the copies of one font file share it.
 
 <a name="Writer.AddOutline"></a>
 ### func (\*Writer) AddOutline
@@ -2206,7 +2208,7 @@ JPEG stores a JPEG file as is (the PDF DCTDecode filter), which keeps it small a
 func (w *Writer) LoadFont(data []byte) (*Font, error)
 ```
 
-LoadFont loads a TrueType or OpenType font (the first font of a collection) for embedding. Only the glyphs drawn are embedded. A font with CFF2 outlines (a variable OpenType font) cannot be embedded yet: the error wraps errors.ErrUnsupported. A font whose license does not allow embedding is refused with an error wrapping ErrNotEmbeddable.
+LoadFont loads a TrueType or OpenType font (the first font of a collection) for embedding. Only the glyphs drawn are embedded, unless the font's license forbids subsetting (see AddFont). A font with CFF2 outlines (a variable OpenType font) cannot be embedded yet: the error wraps errors.ErrUnsupported. A font whose license does not allow embedding is refused with an error wrapping ErrNotEmbeddable.
 
 <details><summary>Example</summary>
 <p>

@@ -292,8 +292,15 @@ func New(opt *Options) (*Recognizer, error) {
 
 // systemArial returns the installed Arial or Helvetica, regular and bold,
 // or nil.
-func systemArial() (regular, bold []byte) {
-	fonts := sysfont.Scan()
+func systemArial() (regular, bold []byte) { return arialOf(sysfont.Scan()) }
+
+// arialOf is systemArial among fonts, which it changes.
+func arialOf(fonts []sysfont.Font) (regular, bold []byte) {
+	// The bytes are read as the file has them: a variable font counts by
+	// its default weight only.
+	for i := range fonts {
+		fonts[i].MinWeight, fonts[i].MaxWeight = 0, 0
+	}
 	pick := func(weight int) []byte {
 		f, ok := sysfont.Match(fonts, []string{"Arial", "Helvetica"}, weight, false)
 		if !ok || (!strings.EqualFold(f.Family, "Arial") && !strings.EqualFold(f.Family, "Helvetica")) {

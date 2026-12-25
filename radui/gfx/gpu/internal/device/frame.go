@@ -150,3 +150,13 @@ func Add[T any](s *Stream, v ...T) int {
 	copy(b, unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(v))), size*len(v)))
 	return at / size
 }
+
+// Part is a texture of which the part From is shown at At in a window.
+type Part struct {
+	Texture Texture
+	From    image.Rectangle
+	At      image.Point
+}
+
+// Bytes returns what the stream holds. It is good until the next Append.
+func (s *Stream) Bytes() []byte { return s.buf[:s.n:s.n] }

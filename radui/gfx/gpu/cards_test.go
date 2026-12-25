@@ -1,4 +1,4 @@
-//go:build linux && (amd64 || arm64)
+//go:build (linux && (amd64 || arm64)) || windows
 
 package gpu
 
@@ -13,8 +13,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
-	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/chelper"
-	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/vulkan"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 	"git.radon.win/radon/radgo/radui/internal/render"
 )
 
@@ -37,15 +36,15 @@ func TestDisplaysShareCard(t *testing.T) {
 	b, c, d := a.another(), a.another(), a.another()
 	// All ask while it is being opened, and one of them gives up.
 	for _, f := range []*fixture{a, b, c} {
-		if w, err := f.d.NewWindow(nil, render.WindowOptions{}); w != nil || err != nil {
+		if w, err := f.newWindow(render.WindowOptions{}); w != nil || err != nil {
 			t.Fatalf("NewWindow = %v, %v", w, err)
 		}
 	}
 	c.d.Close()
 	x, y := a.window(render.WindowOptions{}), b.window(render.WindowOptions{})
 	z := d.window(render.WindowOptions{}) // comes later
-	if x.card != y.card || x.card != z.card || x.painter == y.painter || len(helpers(t)) != 1 || a.d.opens() != 1 {
-		t.Fatalf("%d helpers, opened %d times", len(helpers(t)), a.d.opens())
+	if x.card != y.card || x.card != z.card || x.painter == y.painter || testCards.Load() != 1 || a.d.opens() != 1 {
+		t.Fatalf("%d cards, opened %d times", testCards.Load(), a.d.opens())
 	}
 	card := x.card
 	a.d.cards.mu.Lock()
@@ -94,7 +93,7 @@ func TestDisplaysLoseCard(t *testing.T) {
 		y.Close()
 	}
 	for _, f := range []*fixture{a, b, a.another()} {
-		if _, err := f.d.NewWindow(nil, render.WindowOptions{}); !errors.Is(err, render.ErrUnsupported) || !strings.Contains(err.Error(), "lost too often") {
+		if _, err := f.newWindow(render.WindowOptions{}); !errors.Is(err, render.ErrUnsupported) || !strings.Contains(err.Error(), "lost too often") {
 			t.Errorf("NewWindow: %v", err)
 		}
 	}
@@ -115,19 +114,19 @@ func TestDisplaysNoCard(t *testing.T) {
 	defer func() { openCard = old }()
 	failed := errors.New("no card today")
 	let := make(chan bool)
-	openCard = func(vulkan.Options) (*vulkan.Device, error) { <-let; return nil, failed }
+	openCard = func(uint64) (device.Device, error) { <-let; return nil, failed }
 	for _, f := range []*fixture{a, b} {
-		if w, err := f.d.NewWindow(nil, render.WindowOptions{}); w != nil || err != nil {
+		if w, err := f.newWindow(render.WindowOptions{}); w != nil || err != nil {
 			t.Fatalf("NewWindow = %v, %v", w, err)
 		}
 	}
 	close(let)
 	for _, f := range []*fixture{a, b, a.another(), a.another(), a.another()} { // it isn't a loss
 		if f.d.opening == nil {
-			f.d.NewWindow(nil, render.WindowOptions{})
+			f.newWindow(render.WindowOptions{})
 		}
 		f.wait()
-		if _, err := f.d.NewWindow(nil, render.WindowOptions{}); !errors.Is(err, failed) || !errors.Is(err, render.ErrUnsupported) {
+		if _, err := f.newWindow(render.WindowOptions{}); !errors.Is(err, failed) || !errors.Is(err, render.ErrUnsupported) {
 			t.Errorf("NewWindow: %v", err)
 		}
 	}
@@ -141,19 +140,22 @@ func TestDisplaysCrashWhileOpening(t *testing.T) {
 	b := a.another()
 	real := openCard
 	defer func() { openCard = real }()
-	crash := func(vulkan.Options) (*vulkan.Device, error) {
-		return nil, fmt.Errorf("vulkan: %w: killed", chelper.ErrEnded)
+	asked := make(chan struct{}) // the card must not have failed before b asks
+	crash := func(uint64) (device.Device, error) {
+		<-asked
+		return nil, fmt.Errorf("%w: killed", errCrash)
 	}
 	fails := func() {
 		t.Helper()
 		for _, f := range []*fixture{a, b} { // both wait for the same card
-			if w, err := f.d.NewWindow(nil, render.WindowOptions{}); w != nil || err != nil {
+			if w, err := f.newWindow(render.WindowOptions{}); w != nil || err != nil {
 				t.Fatalf("NewWindow = %v, %v while the card opens", w, err)
 			}
 		}
+		close(asked)
 		for _, f := range []*fixture{a, b} {
 			f.wait()
-			if w, err := f.d.NewWindow(nil, render.WindowOptions{}); w != nil || !errors.Is(err, chelper.ErrEnded) || errors.Is(err, render.ErrUnsupported) {
+			if w, err := f.newWindow(render.WindowOptions{}); w != nil || !errors.Is(err, errCrash) || errors.Is(err, render.ErrUnsupported) {
 				t.Fatalf("NewWindow = %v, %v", w, err)
 			}
 		}
@@ -165,7 +167,7 @@ func TestDisplaysCrashWhileOpening(t *testing.T) {
 	openCard = crash
 	fails()
 	for range 5 { // more windows don't use up the reopenings
-		if w, err := b.d.NewWindow(nil, render.WindowOptions{}); w != nil || !errors.Is(err, chelper.ErrEnded) || errors.Is(err, render.ErrUnsupported) {
+		if w, err := b.newWindow(render.WindowOptions{}); w != nil || !errors.Is(err, errCrash) || errors.Is(err, render.ErrUnsupported) {
 			t.Fatalf("NewWindow = %v, %v right after a crash", w, err)
 		}
 	}
@@ -177,7 +179,7 @@ func TestDisplaysCrashWhileOpening(t *testing.T) {
 	}
 	kill(t, x.card.Device)
 	x.Close()
-	if w, err := a.d.NewWindow(nil, render.WindowOptions{}); w != nil || !errors.Is(err, render.ErrUnsupported) {
+	if w, err := a.newWindow(render.WindowOptions{}); w != nil || !errors.Is(err, render.ErrUnsupported) {
 		t.Errorf("NewWindow = %v, %v after three losses", w, err)
 	}
 	b.d.Close()
@@ -198,21 +200,24 @@ func TestDisplaysCrashAlways(t *testing.T) {
 	real := openCard
 	defer func() { openCard = real }()
 	n := 0
-	openCard = func(vulkan.Options) (*vulkan.Device, error) {
+	asked := make(chan struct{})
+	openCard = func(uint64) (device.Device, error) {
+		<-asked // NewWindow has returned
 		n++
-		return nil, fmt.Errorf("vulkan: %w: killed", chelper.ErrEnded)
+		return nil, fmt.Errorf("%w: killed", errCrash)
 	}
 	for i := range reopenings + 1 {
-		if w, err := a.d.NewWindow(nil, render.WindowOptions{}); w != nil || err != nil {
+		if w, err := a.newWindow(render.WindowOptions{}); w != nil || err != nil {
 			t.Fatalf("%d: NewWindow = %v, %v while the card opens", i, w, err)
 		}
+		asked <- struct{}{}
 		a.wait()
-		if _, err := a.d.NewWindow(nil, render.WindowOptions{}); err == nil || errors.Is(err, render.ErrUnsupported) {
+		if _, err := a.newWindow(render.WindowOptions{}); err == nil || errors.Is(err, render.ErrUnsupported) {
 			t.Fatalf("%d: NewWindow: %v", i, err)
 		}
 		rested(a)
 	}
-	if _, err := a.d.NewWindow(nil, render.WindowOptions{}); !errors.Is(err, render.ErrUnsupported) || !strings.Contains(err.Error(), "killed") || n != reopenings+1 {
+	if _, err := a.newWindow(render.WindowOptions{}); !errors.Is(err, render.ErrUnsupported) || !strings.Contains(err.Error(), "killed") || n != reopenings+1 {
 		t.Errorf("NewWindow: %v after %d crashes", err, n)
 	}
 }
@@ -295,7 +300,7 @@ func TestDisplaysAtOnce(t *testing.T) {
 // late is window for a goroutine that isn't the test's.
 func (f *fixture) late() *surface {
 	for {
-		w, err := f.d.NewWindow(nil, render.WindowOptions{})
+		w, err := f.newWindow(render.WindowOptions{})
 		if err != nil {
 			f.t.Error(err)
 			return nil

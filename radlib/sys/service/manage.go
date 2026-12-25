@@ -46,7 +46,10 @@ func Start(ctx context.Context, scope Scope, name string) error {
 }
 
 // Stop stops the service and waits until it has stopped, or ctx ends.
-// Stopping a stopped service is not an error. On Linux it also stops the
+// Stopping a stopped service is not an error. A Windows User service is
+// asked through Run, and its process is ended if it has not stopped after
+// DefaultStopTimeout, or at once if it cannot be asked (it does not call
+// Run, or runs in another logon session). On Linux it also stops the
 // socket of a service with Listen, so a connection does not start the
 // service again; Start starts both. On macOS this unloads the
 // job (launchctl bootout); it stays installed and loads again at the next
@@ -61,7 +64,8 @@ func Stop(ctx context.Context, scope Scope, name string) error {
 
 // Reload asks the running service to read its settings again, which calls
 // RunOptions.OnReload: SIGHUP on Linux and macOS, a parameter change
-// request on Windows. The process keeps running.
+// request on Windows (for a User service an event, which reaches only the
+// caller's own logon session). The process keeps running.
 //
 // On systemd it waits until the reload is finished or failed, or ctx
 // ends; see Config.Reload for when systemd knows that. On macOS and

@@ -78,17 +78,35 @@
 // Go function; [Builder.Cmd] runs a command; [Builder.Exe],
 // [Builder.Test], [Builder.Vet], [Builder.Generate] and [Builder.Fmt]
 // wrap the go tool; [Builder.AppImage], [Builder.Flatpak],
-// [Builder.MacApp] and [Builder.Archive] package an Exe step's binaries
-// ([Step.Binary]) with app/pack and the standard archive formats;
+// [Builder.MacApp], [Builder.MacZip], [Builder.FlatpakBundle] and
+// [Builder.Archive] package an Exe step's binaries ([Step.Binary]) with
+// app/pack and the standard archive formats;
 // [Builder.Checksums], [Builder.Sign] and [Builder.Publish] make a
-// release. [Builder.Group] names a set of steps. Every one returns a
+// release. [Builder.Licenses] collects the license notices of what is
+// linked into the programs, for the packages to ship.
+// [Builder.Group] names a set of steps. Every one returns a
 // *Step; output paths are fixed by the step methods, not chosen in
-// build.go.
+// build.go. Of two of them that would write one file, the one made later
+// fails when it is to run.
 //
 // [Step.DependOn] orders steps. When several are asked for, independent
 // steps run in parallel, at most -j at a time (default: the number of
 // CPUs). A step that fails cancels the context of the others, and the
 // run reports every failure.
+//
+// # Programs, files and signing
+//
+// An app of more than one program, such as a window program with a
+// command-line tool, names the others in AppSpec.Programs, and they ship
+// in every package beside the main one. AppSpec.Files puts documents
+// (README, LICENSE) into every package, and AppSpec.Artifacts releases
+// the output of your own steps with it.
+//
+// ExeOptions.SignWindows signs the Windows programs as they are built,
+// and the setup program with them. MacAppOptions.Sign signs the .app
+// before it is zipped; [CodeSign] does that with Apple's codesign and
+// notarytool on a Mac. [Builder.Sign] writes minisign signatures of the
+// released files.
 //
 // # Windows resources
 //
@@ -178,8 +196,10 @@
 //
 // # Status
 //
-// Experimental: new in December 2026, used by the build.go files of
-// radui-go and RadPad (git.radon.win/radon/notepad).
+// Experimental: new in December 2026, used by radui/build.go (the Notes
+// app). Not yet tried on the systems they are for: the AppImage and
+// Flatpak on a Linux desktop, CodeSign with a Developer ID, and the
+// setup program.
 // [Builder.Publish] is tested against a fake server written from the
 // Gitea and Forgejo API documentation, not against a live server.
 // Watch mode and a CI workflow generator are not implemented.

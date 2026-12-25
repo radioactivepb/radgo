@@ -54,6 +54,15 @@ func newDecoder(id ident, s *setup) *decoder {
 	return d
 }
 
+// decoderWork is what newDecoder costs, in the unit of setup.work.
+func decoderWork(id ident) int { return id.blocks[1] * (id.channels + 1) / 4 }
+
+// restart makes the next packet the first one of a stream.
+func (d *decoder) restart() {
+	d.reset()
+	d.first = 0
+}
+
 // reset makes the next packet the first one after a gap. It gives no
 // samples, since each block is added to the one before.
 func (d *decoder) reset() { d.last, d.n = 0, 0 }

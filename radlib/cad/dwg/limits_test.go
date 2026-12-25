@@ -10,12 +10,12 @@ import (
 // 2026-12-09): a zero limit means its default, and a negative one means
 // no limit. In v0.5.1 a negative limit meant its default.
 func TestReadLimitsNegativeUnlimited(t *testing.T) {
-	if got, want := readLimits(nil), (ReadOptions{DefaultMaxFileSize, DefaultMaxObjects, DefaultMaxEntities, DefaultMaxVertices}); got != want {
+	if got, want := readLimits(nil), (ReadOptions{MaxFileSize: DefaultMaxFileSize, MaxObjects: DefaultMaxObjects, MaxEntities: DefaultMaxEntities, MaxVertices: DefaultMaxVertices}); got != want {
 		t.Errorf("zero: %+v, want %+v", got, want)
 	}
-	want := ReadOptions{math.MaxInt - 1, math.MaxInt, math.MaxInt, math.MaxInt}
+	want := ReadOptions{MaxFileSize: math.MaxInt - 1, MaxObjects: math.MaxInt, MaxEntities: math.MaxInt, MaxVertices: math.MaxInt}
 	for _, v := range []int{-1, math.MinInt} {
-		got := readLimits(&ReadOptions{int64(v), v, v, v})
+		got := readLimits(&ReadOptions{MaxFileSize: int64(v), MaxObjects: v, MaxEntities: v, MaxVertices: v})
 		if got != want {
 			t.Errorf("%d: %+v, want %+v", v, got, want)
 		}
@@ -28,7 +28,7 @@ func TestReadLimitsNegativeUnlimited(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := Read(bytes.NewReader(b), &ReadOptions{-1, -1, -1, -1})
+	d, err := Read(bytes.NewReader(b), &ReadOptions{MaxFileSize: -1, MaxObjects: -1, MaxEntities: -1, MaxVertices: -1})
 	if err != nil || len(d.Entities) != len(ref.Entities) {
 		t.Errorf("no limits: %v", err)
 	}

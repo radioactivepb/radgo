@@ -3,6 +3,7 @@
 package render
 
 import (
+	"errors"
 	"image"
 
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -30,4 +31,37 @@ type BackdropCanvas interface {
 	// clip. It reports false when nothing is kept: a canvas drops the copy
 	// after a frame that hasn't used it.
 	DrawBackdrop(r image.Rectangle) bool
+}
+
+// ErrUnsupported marks errors after which it is no use trying again.
+var ErrUnsupported = errors.New("the renderer can't draw this window")
+
+// ErrBusy marks errors that say nothing against the renderer: trying again
+// later will do.
+var ErrBusy = errors.New("the graphics card is busy")
+
+// WindowOptions say how a window is shown.
+type WindowOptions struct {
+	Translucent bool // the content may be see-through
+	Decorated   bool // there is a border around the content, which may be
+}
+
+// Window draws one surface. After an error it is of no more use.
+type Window interface {
+	// Ready reports whether a frame can begin whose buffer has that size.
+	// If not, the display's wake function is called when it is worth asking
+	// again.
+	Ready(size image.Point) (bool, error)
+	// Begin starts a frame after Ready was true for size. The canvas is the
+	// part content of the buffer.
+	Begin(size image.Point, content image.Rectangle) (Canvas, error)
+	// End sends the frame off and shows it. On Wayland it only attaches the
+	// buffer to the surface, and the caller adds the damage and commits. Only damage, in pixels of the
+	// content, differs from the last frame; nil means that everything may.
+	// border, if not nil, is a new picture of what is around the content,
+	// of the buffer's size.
+	End(damage []image.Rectangle, border *gfx.Surface) error
+	// Drop ends the frame without showing it.
+	Drop()
+	Close()
 }

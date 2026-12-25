@@ -135,7 +135,8 @@
 // Text uses either the 12 standard Latin fonts, which viewers supply
 // (Windows-1252 characters only), or TrueType and OpenType fonts (CFF
 // included), which are embedded as subsets holding only the glyphs
-// drawn, with a ToUnicode map so the text can be searched and copied.
+// drawn, with a ToUnicode map so the text can be searched and copied. A
+// TrueType font whose license forbids subsetting is embedded whole.
 // Canvas.Text maps characters through the font with kerning; for complex
 // scripts and ligatures, shape with font/shape and draw with
 // Canvas.Glyphs and ShapedGlyphs. Font.Width, Ascent, Descent and

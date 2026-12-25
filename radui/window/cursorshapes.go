@@ -18,7 +18,7 @@ var cursorTable = [...]cursorShape{
 	CursorPointer:    {"pointer", CursorDefault, "pointingHandCursor", 32649},
 	CursorCrosshair:  {"crosshair", CursorDefault, "crosshairCursor", 32515},
 	CursorMove:       {"move", CursorDefault, "openHandCursor", 32646},
-	CursorWait:       {"wait", CursorDefault, "", 32514},
+	CursorWait:       {"wait", CursorDefault, "busyButClickableCursor", 32514},
 	CursorNotAllowed: {"not-allowed", CursorDefault, "operationNotAllowedCursor", 32648},
 	CursorResizeEW:   {"ew-resize", CursorDefault, "resizeLeftRightCursor", 32644},
 	CursorResizeNS:   {"ns-resize", CursorDefault, "resizeUpDownCursor", 32645},
@@ -27,9 +27,9 @@ var cursorTable = [...]cursorShape{
 	// Every backend handles CursorHidden before it looks for a shape.
 	CursorHidden: {"none", CursorHidden, "", 0},
 
-	CursorHelp:         {"help", CursorDefault, "", 32651},
+	CursorHelp:         {"help", CursorDefault, "_helpCursor", 32651},
 	CursorContextMenu:  {"context-menu", CursorDefault, "contextualMenuCursor", 0},
-	CursorProgress:     {"progress", CursorWait, "", 32650},
+	CursorProgress:     {"progress", CursorWait, "busyButClickableCursor", 32650},
 	CursorCell:         {"cell", CursorCrosshair, "", 0},
 	CursorVerticalText: {"vertical-text", CursorText, "IBeamCursorForVerticalLayout", 0},
 	CursorAlias:        {"alias", CursorDefault, "dragLinkCursor", 0},

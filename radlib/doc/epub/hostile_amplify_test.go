@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"git.radon.win/radon/radgo/radlib/doc/internal/opc"
 )
 
 // Regression tests for the 0.7 bug hunt: small books that cost seconds or
@@ -97,7 +99,6 @@ func TestNodesBoundedByFileSize(t *testing.T) {
 	for name, b := range map[string][]byte{
 		"table of contents": ampEPUB(t, "", many),
 		"package document":  ampEPUB(t, many, ""),
-		"attributes":        ampEPUB(t, "", attrs),
 	} {
 		if _, err := ampOpen(b, nil); !errors.Is(err, ErrTooLarge) || !errors.Is(err, ErrFormat) {
 			t.Errorf("%s of a %d byte file: %v", name, len(b), err)
@@ -108,6 +109,11 @@ func TestNodesBoundedByFileSize(t *testing.T) {
 		if _, err := ampOpen(b, &Options{MaxItemSize: -1}); err != nil {
 			t.Errorf("%s, no limit: %v", name, err)
 		}
+	}
+	// How small such a file gets depends on the version of compress/flate, so
+	// attributes are checked for the smallest file.
+	if err := (&Book{nodes: opc.NodeBudget(0)}).check([]byte(attrs)); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("attributes: %v", err)
 	}
 	// The chapters of Text share the count.
 	half := `<p>x</p>` + strings.Repeat(`<a/>`, 400000)
@@ -160,5 +166,25 @@ func TestOverlappingEntries(t *testing.T) {
 	binary.LittleEndian.PutUint32(b[last+42:], 0)
 	if _, err := ampOpen(b, nil); !errors.Is(err, ErrFormat) || !strings.Contains(err.Error(), "overlap") {
 		t.Errorf("two entries over one: %v", err)
+	}
+}
+
+// Text that a limit cuts off is an error, not just gone.
+func TestTextTokenLimit(t *testing.T) {
+	defer func(old int) { maxTokens = old }(maxTokens)
+	maxTokens = 100
+	b := ampEPUB(t, "", "", "<p>first</p>"+strings.Repeat("<p>x</p>", 50))
+	book, err := ampOpen(b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, err := book.Text(); !errors.Is(err, ErrTooLarge) || !strings.HasPrefix(s, "first\nx\n") {
+		t.Errorf("%q, %v", s, err)
+	}
+	if book, err = ampOpen(b, &Options{MaxItemSize: -1}); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := book.Text(); err != nil || strings.Count(s, "x\n") != 50 {
+		t.Errorf("no limit: %q, %v", s, err)
 	}
 }

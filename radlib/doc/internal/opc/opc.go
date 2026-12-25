@@ -307,8 +307,8 @@ const maxWholeTags = 1 << 21
 
 // ReadXML is Read for a part that will be parsed as XML whole, into a
 // value: see OpenXML. Unless there is no limit, a part with more than
-// 2,097,152 tags, or more tags or attributes than the file's NodeBudget
-// allows, returns ErrBudget.
+// 2,097,152 tags, more tags than the file's NodeBudget allows, or more than
+// 6,291,456 attributes, returns ErrBudget.
 func (r *Reader) ReadXML(name string) ([]byte, error) {
 	rc, err := r.OpenXML(name)
 	if err != nil {
@@ -316,8 +316,10 @@ func (r *Reader) ReadXML(name string) ([]byte, error) {
 	}
 	defer rc.Close()
 	b, err := io.ReadAll(rc)
-	// Every tag takes a "<", and every attribute an "=".
-	if err == nil && r.max != math.MaxInt64 && (bytes.Count(b, []byte("<")) > min(r.nodes, maxWholeTags) || bytes.Count(b, []byte("=")) > 3*maxWholeTags) {
+	// Every tag takes a "<", and every attribute two quotes. (Its "=" says
+	// little: the addresses of links are full of them.)
+	count := func(c string) int { return bytes.Count(b, []byte(c)) }
+	if err == nil && r.max != math.MaxInt64 && (count("<") > min(r.nodes, maxWholeTags) || (count(`"`)+count("'"))/2 > 3*maxWholeTags) {
 		return nil, fmt.Errorf("%w: %q has too many elements", ErrBudget, name)
 	}
 	return b, err

@@ -34,9 +34,8 @@ const (
 )
 
 // ErrTooLarge means a pattern has more runes than
-// Options.MaxPatternRunes or more terms than Options.MaxTerms, or that
-// WithinDistance would exceed DefaultMaxDistanceCells. Errors that wrap
-// it are *LimitError values.
+// Options.MaxPatternRunes or more terms than Options.MaxTerms. Errors
+// that wrap it are *LimitError values.
 var ErrTooLarge = errors.New("fuzzy: input too large")
 
 // ErrInvalidOption means an Options field holds a value that is not one
@@ -59,11 +58,6 @@ func (e *LimitError) Error() string {
 
 // Unwrap returns ErrTooLarge.
 func (e *LimitError) Unwrap() error { return ErrTooLarge }
-
-// errUnimplemented is returned for the parts of the design that are not
-// written yet (Options.Extended, WithinDistance). It wraps
-// errors.ErrUnsupported.
-var errUnimplemented = fmt.Errorf("fuzzy: not implemented yet: %w", errors.ErrUnsupported)
 
 // Case says how letter case is compared.
 type Case int
@@ -179,9 +173,9 @@ type Options struct {
 	// The prefixes are read in this order: "!" first, then a trailing
 	// "$", then "'" or "^". So "'abc$" is an exact term for "abc" (the
 	// "$" is dropped, not kept as a suffix), and "'abc'" needs at least
-	// three runes including the quotes. A boundary term matches only
-	// where the text starts at a word start and ends before white space,
-	// punctuation or the end.
+	// three runes including the quotes. A boundary term matches only a
+	// whole word: no letter or number right before or after it, so
+	// white space, "_", "/" and other punctuation bound a word.
 	//
 	// A term that is only "$" matches a literal "$". A term that is only
 	// "!", "^" or "'" is dropped. All remaining terms must match (AND).
@@ -191,10 +185,12 @@ type Options struct {
 	// the end is dropped. Parsing never fails.
 	//
 	// When Extended is false the whole pattern, spaces included, is one
-	// fuzzy term (or exact, with Exact).
+	// fuzzy term (or exact, with Exact). With it, a tab in the pattern
+	// reads as "\ ", a literal space, and case and diacritics are
+	// decided for each term by itself.
 	//
-	// Not implemented yet: Compile returns an error matching
-	// errors.ErrUnsupported when Extended is true.
+	// Candidates longer than MaxCandidateBytes are searched only in
+	// part, so suffix and equal terms never match them.
 	Extended bool
 
 	// Exact swaps the meaning of plain and quoted terms: "abc" is an
@@ -243,7 +239,11 @@ type Pattern struct {
 	// forward is the search direction of Match and MatchPositions,
 	// from the pattern's tie-breaks (see direction).
 	forward bool
-	term    term
+	// groups must all match, each through one of its terms. Without
+	// Options.Extended there is one group of one term.
+	groups [][]term
+	// negated is true when every term is, so that all matches score 0.
+	negated bool
 	pool    sync.Pool // of *Matcher, for Pattern.Match
 }
 
@@ -253,13 +253,22 @@ type termKind uint8
 const (
 	termFuzzy termKind = iota
 	termExact
+	termBoundary
+	termPrefix
+	termSuffix
+	termEqual
 )
 
 // term is one compiled term: its folded runes and resolved mode.
 type term struct {
 	kind  termKind
+	neg   bool
 	runes []rune
 	mode  mode
+}
+
+func (t term) equal(u term) bool {
+	return t.kind == u.kind && t.neg == u.neg && t.mode == u.mode && slices.Equal(t.runes, u.runes)
 }
 
 // Compile parses pattern and prepares it for matching. opt may be nil
@@ -270,12 +279,9 @@ type term struct {
 // MaxPatternRunes runes (checked before any normalization, so a huge
 // pattern costs no folding work) or more than MaxTerms terms; an error
 // wrapping ErrInvalidOption for an unknown Case, Diacritics or Scheme
-// value or a Tiebreak list that breaks its rules. The pattern text
-// itself never causes an error: every string is a valid pattern, and
-// invalid UTF-8 bytes match only the same bytes.
-//
-// Not implemented yet: with Options.Extended set, Compile returns an
-// error matching errors.ErrUnsupported.
+// value or a Tiebreak list that breaks its rules. The pattern's syntax
+// never causes an error: every string is a valid pattern, and invalid
+// UTF-8 bytes match only the same bytes.
 func Compile(pattern string, opt *Options) (*Pattern, error) {
 	var o Options
 	if opt != nil {
@@ -313,31 +319,51 @@ func Compile(pattern string, opt *Options) (*Pattern, error) {
 		_, size := utf8.DecodeRuneInString(pattern[i:])
 		i += size
 	}
-	if o.Extended {
-		return nil, fmt.Errorf("fuzzy: Options.Extended: %w", errUnimplemented)
-	}
 	p := &Pattern{src: pattern, opt: o, sc: schemes[o.Scheme]}
 	tb := o.Tiebreak
 	if len(tb) == 0 {
 		tb = p.sc.tiebreak
 	}
 	p.forward, _ = direction(tb)
-	if pattern == "" {
-		p.empty = true
-		return p, nil
-	}
-	t := term{kind: termFuzzy, mode: resolveMode(pattern, o.Case, o.Diacritics)}
-	if o.Exact {
-		t.kind = termExact
+
+	var raw [][]rawTerm
+	switch {
+	case o.Extended:
+		raw = parseExtended(pattern, o.Exact)
+		terms := 0
+		for _, g := range raw {
+			terms += len(g)
+		}
+		if terms > o.MaxTerms {
+			return nil, &LimitError{Limit: "MaxTerms", Max: o.MaxTerms, Got: terms}
+		}
+	case pattern != "":
+		t := rawTerm{kind: termFuzzy, text: pattern}
+		if o.Exact {
+			t.kind = termExact
+		}
+		raw = [][]rawTerm{{t}}
 	}
 	var f folder
 	var tx text
-	f.build(&tx, pattern, t.mode, nil, 1<<30)
-	t.runes = tx.r
-	if len(t.runes) == 0 {
-		p.empty = true
+	p.negated = true
+	for _, g := range raw {
+		var group []term
+		for _, r := range g {
+			t := term{kind: r.kind, neg: r.neg, mode: resolveMode(r.text, o.Case, o.Diacritics)}
+			f.build(&tx, r.text, t.mode, nil, 1<<30)
+			if len(tx.r) == 0 {
+				continue
+			}
+			t.runes = slices.Clone(tx.r)
+			group = append(group, t)
+			p.negated = p.negated && t.neg
+		}
+		if len(group) > 0 {
+			p.groups = append(p.groups, group)
+		}
 	}
-	p.term = t
+	p.empty = len(p.groups) == 0
 	return p, nil
 }
 
@@ -423,14 +449,32 @@ func (p *Pattern) Refines(prev *Pattern) bool {
 	if prev == nil || !sameOptions(&p.opt, &prev.opt) {
 		return false
 	}
-	if prev.empty {
+	n := len(prev.groups)
+	if n == 0 {
 		return true
 	}
-	if p.empty || p.term.kind != prev.term.kind || p.term.mode != prev.term.mode {
+	if n > len(p.groups) {
 		return false
 	}
-	a, b := prev.term.runes, p.term.runes
-	return len(a) <= len(b) && slices.Equal(a, b[:len(a)])
+	for i, g := range prev.groups {
+		h := p.groups[i]
+		if slices.EqualFunc(g, h, term.equal) {
+			continue
+		}
+		// Only the last may differ, by a term that grew: what
+		// contains or starts with the longer text does with the
+		// shorter.
+		if i != n-1 || len(g) != 1 || len(h) != 1 {
+			return false
+		}
+		a, b := g[0], h[0]
+		grows := a.kind == termFuzzy || a.kind == termExact || a.kind == termPrefix
+		if !grows || a.neg || b.neg || a.kind != b.kind || a.mode != b.mode ||
+			len(a.runes) > len(b.runes) || !slices.Equal(a.runes, b.runes[:len(a.runes)]) {
+			return false
+		}
+	}
+	return true
 }
 
 // limit returns def for zero and math.MaxInt for a negative v.
@@ -467,7 +511,9 @@ func (p *Pattern) Match(candidate string) (Result, bool) {
 
 // Result describes one match.
 type Result struct {
-	// Score says how good the match is; higher is better. It is the sum
+	// Score says how good the match is; higher is better. The values
+	// are fzf's and may change in a later release when fzf's do (see
+	// Status), so compare them only with each other. It is the sum
 	// of the scores of the pattern's terms, clamped to 0..65535. A term
 	// of m runes scores at most 26m+10 (a boundary term at most 26m+20)
 	// under any scheme, and a negated term scores 0. Each matched

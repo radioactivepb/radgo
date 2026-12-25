@@ -231,6 +231,7 @@ type conv struct {
 	images      map[string]*loaded
 	views       map[svgView]*loaded
 	bounds      map[*Group]gfx.Rect  // finished groups' bounding boxes
+	strokeBoxes map[*Group]gfx.Rect  // the same with strokes
 	visual      map[*Group]visualBox // and the boxes they draw inside
 	clipMemo    map[fxKey]clipResult
 	maskMemo    map[fxKey]maskResult

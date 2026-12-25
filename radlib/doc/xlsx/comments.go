@@ -147,7 +147,7 @@ func readComments(pkg *opc.Reader, part string, out []Comment, budget *int64) ([
 			case "author":
 				if author != nil {
 					if nauthor++; len(authors) < maxImages {
-						authors = append(authors, author.String())
+						authors = append(authors, unescapeX(author.String()))
 					}
 					author = nil
 				}
@@ -235,7 +235,7 @@ func (s *SheetWriter) writeComments(p *opc.Writer, n int) (comments, vml string,
 	for _, c := range cs {
 		if _, ok := authors[c.Author]; !ok {
 			authors[c.Author] = len(authors)
-			b.WriteString("<author>" + opc.Escape(c.Author) + "</author>")
+			b.WriteString("<author>" + escapeCellText(c.Author) + "</author>")
 		}
 	}
 	b.WriteString("</authors><commentList>")

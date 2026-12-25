@@ -587,3 +587,37 @@ func writePart(t testing.TB, d *Document, name string) string {
 	}
 	return string(p)
 }
+
+// A file's margins and header distances of 0 are not the default ones.
+func TestZeroPageMargins(t *testing.T) {
+	const zero = `<w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="0" w:right="0" w:bottom="0" w:left="0" w:header="0" w:footer="0" w:gutter="0"/>`
+	const table = `<w:tbl><w:tr><w:tc><w:p><w:r><w:t>x</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`
+	body := `<w:p><w:pPr><w:sectPr>` + zero + `</w:sectPr></w:pPr></w:p>` + table + `<w:sectPr>` + zero + `</w:sectPr>`
+	d := readBytes(t, wordFiles(t, body, "", "", nil))
+	for range 2 {
+		var b bytes.Buffer
+		if err := d.Write(&b); err != nil {
+			t.Fatal(err)
+		}
+		x := writePart(t, d, "word/document.xml")
+		const want = `w:top="0" w:right="0" w:bottom="0" w:left="0" w:header="0" w:footer="0" w:gutter="0"`
+		if n := strings.Count(x, want); n != 2 {
+			t.Errorf("%d of 2 sections kept their zeros: %s", n, x)
+		}
+		// The table has the whole page.
+		if !strings.Contains(x, `<w:gridCol w:w="12240"/>`) {
+			t.Errorf("table not as wide as the page: %s", x)
+		}
+		d = readBytes(t, b.Bytes())
+	}
+
+	// Setting margins still works, and a page made by hand has the defaults.
+	d.Margins = 36
+	if x := writePart(t, d, "word/document.xml"); !strings.Contains(x, `w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="0"`) {
+		t.Errorf("Margins not applied: %s", x)
+	}
+	x := writePart(t, &Document{Section: &Section{}}, "word/document.xml")
+	if !strings.Contains(x, `w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708"`) {
+		t.Errorf("defaults: %s", x)
+	}
+}

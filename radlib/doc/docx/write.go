@@ -268,11 +268,8 @@ func (dw *docWriter) sectionTextWidth(s *Section) float64 {
 	} else if s.Page.Landscape && page.Height > page.Width {
 		page.Width, page.Height = page.Height, page.Width
 	}
-	if m := s.Page.Margins; m != (PageMargins{}) {
-		m = m.valid()
-		return page.Width - m.Left - m.Right - m.Gutter
-	}
-	return page.Width - 2*dw.margin
+	m := s.Page.margins(dw.margin)
+	return page.Width - m.Left - m.Right - m.Gutter
 }
 
 func (dw *docWriter) blocks(b *bytes.Buffer, blocks []Block) {

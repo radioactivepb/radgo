@@ -815,12 +815,15 @@ type PageSetup struct {
     // Landscape marks a page turned sideways.
     Landscape bool
     // Margins are the page margins. All zero, when writing, means
-    // Document.Margins on every side (or 1 inch).
+    // Document.Margins on every side (or 1 inch), except in a section
+    // read from a file that has all of them 0, which keeps them.
     Margins PageMargins
     // Header and Footer are the distances of the header from the top
     // edge and of the footer from the bottom edge. Zero, when writing,
-    // means 35.4 points (0.49 inch, Word's default).
+    // means 35.4 points (0.49 inch, Word's default), except in a section
+    // read from a file that has 0, which keeps it.
     Header, Footer float64
+    // contains filtered or unexported fields
 }
 ```
 

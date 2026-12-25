@@ -59,6 +59,9 @@ type termSpeech struct {
 	// comes next. Of long output the last rows are said then, not the
 	// first.
 	latest bool
+	// masks has the stars that a program shows for a password said, and at
+	// once, to cut off a reader that says each key pressed.
+	masks bool
 
 	win uint32
 	id  uint64
@@ -108,7 +111,7 @@ func (s *termSpeech) update(win uint32, old, t *Tree, now time.Time) {
 		return
 	}
 	if s.win != win || s.id != n.ID {
-		*s = termSpeech{quiet: s.quiet, most: s.most, latest: s.latest, win: win, id: n.ID}
+		*s = termSpeech{quiet: s.quiet, most: s.most, latest: s.latest, masks: s.masks, win: win, id: n.ID}
 	}
 	o := focusedTerminal(old)
 	if o == nil || o.ID != n.ID {
@@ -122,6 +125,9 @@ func (s *termSpeech) update(win uint32, old, t *Tree, now time.Time) {
 	typed, out, change, skip := false, false, rowNone, 0
 	if n.Text.Typed.told() {
 		typed, out, change, skip = s.keys.change(o.Text, n.Text, now)
+		if change == rowMask && !s.masks {
+			typed, change = true, rowNone
+		}
 	} else {
 		typed = typedLetter(o.Text, n.Text)
 		out = !typed && (isOutput(o.Text, n.Text) || startsRow(o.Text, n.Text))
@@ -150,7 +156,7 @@ func (s *termSpeech) update(win uint32, old, t *Tree, now time.Time) {
 		if inRow {
 			s.first, s.change = now, rowNone
 		}
-	case change == rowKeyed && s.change != rowKeyed:
+	case change == rowKeyed && s.change != rowKeyed, change == rowMask:
 		// What waited is said without it.
 		s.take(o.Text)
 		s.first, s.change, s.skip = now, change, skip
@@ -183,8 +189,11 @@ func (s *termSpeech) due() (time.Time, bool) {
 	if s.said >= speechRows {
 		return s.last.Add(speechPause), true
 	}
-	if s.change == rowLate {
+	switch s.change {
+	case rowLate:
 		return s.last.Add(speechPause), true
+	case rowMask:
+		return s.first, true
 	}
 	at := s.last.Add(s.quiet)
 	if end := s.first.Add(s.most); end.Before(at) {

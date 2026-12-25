@@ -33,6 +33,7 @@ const contentViewClass = "RaduiContentView"
 
 var contentViewMethods = []darwin.Method{
 	{Sel: "acceptsFirstResponder", Types: "B@:"},
+	{Sel: "keyDown:", Types: "v@:@"},
 	{Sel: "hasMarkedText", Types: "B@:"},
 	{Sel: "markedRange", Types: "{_NSRange=QQ}@:"},
 	{Sel: "selectedRange", Types: "{_NSRange=QQ}@:"},
@@ -83,6 +84,9 @@ func setIMEDefaults() {
 	darwin.SetReply("insertText:", darwin.Reply{Record: true, Copy: text})
 	darwin.SetReply("unmarkText", darwin.Reply{Record: true})
 	darwin.SetReply("doCommandBySelector:", darwin.Reply{Record: true})
+	// Recorded so that sendModeKey's trigger fires. A key press that
+	// reaches the view any other way is ignored (splitDnD).
+	darwin.SetReply("keyDown:", darwin.Reply{Record: true})
 	setMarked("")
 	setDnDDefaults()
 }
@@ -360,10 +364,30 @@ func (b *cocoaBackend) imeKeyDown(cw *cocoaWindow, ev darwin.ID) (composing bool
 	}
 	cw.updateCaret()
 	b.drainStub() // calls that came outside a key press, such as from the Character Viewer
-	ctx.SendBool("handleEvent:", ev)
+	code := uint16(ev.SendUint("keyCode"))
+	// appKey: a menu item's key must not choose the item (see handle),
+	// and sendEvent: would let it. A drag of ours that AppKit runs has
+	// the stub's one trigger.
+	if imeModeKey(code, b.mods) && b.dnd.session == 0 && !b.menus.appKey(ev, KeyUnknown, b.mods, b.flags) {
+		b.sendModeKey(ctx, ev)
+	} else {
+		ctx.SendBool("handleEvent:", ev)
+	}
 	calls, _ := darwin.Recorded()
 	calls = darwin.Dispatch(calls)
-	return b.imeCalls(cw, b.splitDnD(calls), int(ev.SendUint("keyCode")))
+	return b.imeCalls(cw, b.splitDnD(calls), int(code))
+}
+
+// sendModeKey gives a press of Eisu or Kana to the input method by way
+// of -[NSApplication sendEvent:]. Given straight to handleEvent:, as
+// other presses are, these two change no input mode (#494). AppKit sends
+// the press on to the first responder's keyDown:, where NSTextView calls
+// handleEvent:. The content view's keyDown: can't call into Go, so the
+// stub makes that call itself while AppKit is still dispatching.
+func (b *cocoaBackend) sendModeKey(ctx, ev darwin.ID) {
+	darwin.TriggerRecorded("keyDown:", ctx, "handleEvent:", ev)
+	b.nsapp.Send("sendEvent:", ev)
+	darwin.TriggerRecorded("", 0, "", 0) // if it never got to a view
 }
 
 // drainStub handles the calls the content views recorded outside a key
@@ -409,13 +433,14 @@ func (b *cocoaBackend) drainStub() {
 	}
 }
 
-// splitDnD handles the drag-and-drop calls and returns the rest.
+// splitDnD handles the drag-and-drop calls and returns the rest, without
+// those of keyDown:, which carry nothing (sendModeKey).
 func (b *cocoaBackend) splitDnD(calls []darwin.Call) []darwin.Call {
 	var dnd, rest []darwin.Call
 	for _, c := range calls {
 		if isDnDCall(c.Sel) {
 			dnd = append(dnd, c)
-		} else {
+		} else if c.Sel != darwin.Sel("keyDown:") {
 			rest = append(rest, c)
 		}
 	}

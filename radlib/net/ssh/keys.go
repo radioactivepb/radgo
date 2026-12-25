@@ -229,6 +229,7 @@ func ParseAuthorizedKey(line string) (PublicKey, error) {
 
 // Signer holds a private key.
 type Signer interface {
+	// PublicKey returns the public half of the key.
 	PublicKey() PublicKey
 	// Sign signs data with the named signature algorithm ("" for the
 	// key's default) and returns a wire-format signature blob.

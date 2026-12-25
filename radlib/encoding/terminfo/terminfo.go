@@ -17,13 +17,19 @@
 //	if err != nil {
 //		return err
 //	}
-//	fmt.Println(e.Names[0], e.Nums[terminfo.NumMaxColors], e.ExtBools["RGB"])
+//	fmt.Println(e.Names[0], e.ExtBools["RGB"])
+//	if len(e.Nums) > terminfo.NumMaxColors {
+//		fmt.Println(e.Nums[terminfo.NumMaxColors])
+//	}
 //
 // Standard capabilities are kept by their index in term(5) order (the
-// order of ncurses' term.h); a few are named by constants here. There
-// is no table of every standard capability name, no reader for ncurses'
-// hashed databases (terminfo.db), no compiler from terminfo source and no
-// tparm.
+// order of ncurses' term.h); a few are named by constants here. An entry
+// ends each list at the last capability it sets (vt100's has 7 numbers,
+// too few for NumMaxColors), so check the length first.
+//
+// There is no table of every standard capability name, no reader for
+// ncurses' hashed databases (terminfo.db), no compiler from terminfo
+// source and no tparm.
 //
 // # Security
 //
@@ -38,10 +44,12 @@
 //
 // # Status
 //
-// Experimental: contributed from RadTerm (radterm #32, #52). Checked
-// against ncurses 6.4's infocmp on the entries a Debian system installs
-// and on RadTerm's own entry; not checked against ncurses 5 or other
-// terminfo readers.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// Contributed from RadTerm (radterm #32, #52). Checked against ncurses
+// 6.4's infocmp on the entries a Debian system installs and on RadTerm's
+// own entry; not checked against ncurses 5 or other terminfo readers.
 package terminfo
 
 import (
@@ -106,11 +114,13 @@ type Entry struct {
 	// Names are the entry's names: the primary name first, then the
 	// aliases; the last of several is usually a description.
 	Names []string
-	// Bools are the standard boolean capabilities by index.
+	// Bools are the standard boolean capabilities by index, up to the
+	// last one the entry sets: check the length before indexing.
 	Bools []bool
-	// Nums are the standard numeric capabilities by index; NumAbsent
-	// and NumCancelled mark ones that are not set. Numbers from the
-	// classic format are sign-extended from 16 bits.
+	// Nums are the standard numeric capabilities by index, up to the
+	// last one the entry sets: check the length before indexing.
+	// NumAbsent and NumCancelled mark ones that are not set. Numbers from
+	// the classic format are sign-extended from 16 bits.
 	Nums []int32
 	// Strings are the standard string capabilities that are set, by
 	// index; absent and cancelled ones are left out.

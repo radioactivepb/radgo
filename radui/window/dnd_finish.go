@@ -46,7 +46,7 @@ func (a *App) finishDrops(closing *Window) {
 // XDND). On Windows a source that offers only a move has been told
 // already when the DropDrop comes, so there the app must keep the Data.
 //
-// Experimental: new in 0.5.
+// Experimental: see AcceptDropMove.
 func (e DropEvent) MoveFailed() {
 	if e.late != nil {
 		e.late.refused = true

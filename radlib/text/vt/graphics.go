@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -572,6 +573,7 @@ func (s *Screen) apcDropped(head []byte) {
 func (s *Screen) apc(data []byte) {
 	c, payload := cutKitty(data)
 	if c == nil {
+		s.unknown()
 		return
 	}
 	g := &s.gfx
@@ -601,41 +603,7 @@ func (s *Screen) apc(data []byte) {
 
 	switch c.action {
 	case 't', 'T', 'q':
-		img, err := s.kittyLoad(c, payload)
-		if c.action == 'q' {
-			if err != nil {
-				s.kittyReply(c, err.Error())
-			} else {
-				s.kittyReply(c, "OK")
-			}
-			return
-		}
-		if err != nil {
-			s.kittyReply(c, err.Error())
-			return
-		}
-		if c.id == 0 {
-			// Number-only or anonymous images get an id of our own.
-			img.ID = g.newID()
-			if img.own = c.num == 0; img.own && c.action == 't' {
-				return // nothing can ever show it
-			}
-		}
-		if !s.addImage(img) {
-			s.kittyReply(c, errImageTooLarge.Error())
-			return
-		}
-		if c.action == 'T' {
-			if err := s.kittyPlace(c, img); err != nil {
-				s.freeUnused(img)
-				s.kittyReply(c, err.Error())
-				return
-			}
-		}
-		if c.id != 0 || c.num != 0 {
-			c.id = img.ID
-			s.kittyReply(c, "OK")
-		}
+		s.kittyLoad(c, payload, func(img *Image, err error) { s.kittyShow(c, img, err) })
 	case 'p':
 		img := s.findImage(c)
 		if img == nil {
@@ -653,7 +621,8 @@ func (s *Screen) apc(data []byte) {
 		var err error
 		switch c.action {
 		case 'f':
-			err = s.kittyFrame(c, payload)
+			s.kittyFrame(c, payload)
+			return
 		case 'a':
 			err = s.kittyAnimate(c, time.Now())
 		case 'c':
@@ -661,9 +630,44 @@ func (s *Screen) apc(data []byte) {
 		}
 		if err != nil {
 			s.kittyReply(c, err.Error())
-		} else if c.action == 'f' {
-			s.kittyReply(c, "OK")
 		}
+	default:
+		s.unknown()
+	}
+}
+
+// kittyShow finishes a=t, a=T and a=q once the image is decoded, or err says
+// why it is not.
+func (s *Screen) kittyShow(c *kittyCmd, img *Image, err error) {
+	switch {
+	case err != nil:
+		s.kittyReply(c, err.Error())
+		return
+	case c.action == 'q':
+		s.kittyReply(c, "OK")
+		return
+	}
+	if c.id == 0 {
+		// Number-only or anonymous images get an id of our own.
+		img.ID = s.gfx.newID()
+		if img.own = c.num == 0; img.own && c.action == 't' {
+			return // nothing can ever show it
+		}
+	}
+	if !s.addImage(img) {
+		s.kittyReply(c, errImageTooLarge.Error())
+		return
+	}
+	if c.action == 'T' {
+		if err := s.kittyPlace(c, img); err != nil {
+			s.freeUnused(img)
+			s.kittyReply(c, err.Error())
+			return
+		}
+	}
+	if c.id != 0 || c.num != 0 {
+		c.id = img.ID
+		s.kittyReply(c, "OK")
 	}
 }
 
@@ -708,15 +712,59 @@ func (s *Screen) kittyReply(c *kittyCmd, msg string) {
 	s.send(b.String(), msg, "\x1b\\")
 }
 
-// kittyLoad decodes the payload of a transmit command into an image. The
-// work it takes, for data that is no image too, goes on the budget.
-func (s *Screen) kittyLoad(c *kittyCmd, payload []byte) (*Image, error) {
+// maxInline is the most data of an image that is decoded at once, as it
+// takes no longer than text of that length.
+const maxInline = 16 << 10
+
+// kittyLoad decodes the payload of a transmit command into an image, and
+// runs then with it, now or later (see besides). The work it takes, for data
+// that is no image too, goes on the budget.
+func (s *Screen) kittyLoad(c *kittyCmd, payload []byte, then func(*Image, error)) {
 	// Pixels sent as they are cost no more than their bytes pay for.
 	plain := c.medium == 'd' && c.compress != 'z' && c.format != 100
 	if !plain && !s.workLeft() {
-		return nil, errImageBusy
+		then(nil, errImageBusy)
+		return
 	}
-	defer func() { s.addWork(c.work) }()
+	l := kittyLoader{
+		c: *c, files: !s.noFileMedia, limit: s.imageLimit(), most: s.payloadLimit(),
+		reads: s.gfx.reads.counter(), holds: s.wait.onResume == nil,
+	}
+	finish := func(ok bool) {
+		if !ok {
+			then(nil, errImageBusy) // l is still being worked on
+			return
+		}
+		s.addWork(l.c.work)
+		s.payWork(l.paid)
+		then(l.img, l.err)
+	}
+	if plain && len(payload) <= maxInline {
+		l.load(payload)
+		finish(true)
+		return
+	}
+	s.besides(func() { l.load(payload) }, finish)
+}
+
+// kittyLoader decodes one image. It has nothing of the screen, which goes
+// on meanwhile.
+type kittyLoader struct {
+	c           kittyCmd
+	files       bool          // Options.FileMedia
+	limit, most int64         // Screen.imageLimit and payloadLimit
+	reads       *atomic.Int32 // see inTime
+	holds       bool          // Write waits for it
+
+	img  *Image
+	err  error
+	paid int64 // bytes that count as written
+}
+
+func (l *kittyLoader) load(payload []byte) { l.img, l.err = l.decode(payload) }
+
+func (l *kittyLoader) decode(payload []byte) (*Image, error) {
+	c := &l.c
 	// Decode in place of a copy: a payload can be 85 MiB, or more
 	// with a larger image budget.
 	payload = bytes.TrimRight(payload, "=")
@@ -731,18 +779,18 @@ func (s *Screen) kittyLoad(c *kittyCmd, payload []byte) (*Image, error) {
 	switch c.medium {
 	case 'd':
 	case 'f', 't', 's':
-		if s.noFileMedia {
+		if !l.files {
 			return nil, fmt.Errorf("EPERM:file transfer is disabled")
 		}
 		// Before the file is looked at, so that this tells nothing of it.
-		if err := c.checkFormat(s.imageLimit()); err != nil {
+		if err := c.checkFormat(l.limit); err != nil {
 			return nil, err
 		}
-		limit := s.payloadLimit()
-		if n, ok := c.rawSize(s.imageLimit()); ok {
+		limit := l.most
+		if n, ok := c.rawSize(l.limit); ok {
 			limit = min(limit, n) // a longer file holds nothing more of it
 		}
-		raw, consume, err = s.readMediumInTime(c, string(raw), limit)
+		raw, consume, err = l.readMedium(string(raw), limit)
 		if err != nil {
 			return nil, err
 		}
@@ -750,14 +798,14 @@ func (s *Screen) kittyLoad(c *kittyCmd, payload []byte) (*Image, error) {
 	default:
 		return nil, fmt.Errorf("EINVAL:unsupported medium")
 	}
-	img, err := decodeImage(c, raw, s.imageLimit())
+	img, err := decodeImage(c, raw, l.limit)
 	if err != nil && c.namesFile() {
 		return nil, errMedium
 	}
 	if err == nil && consume(c.used) {
 		// The program made the object for this one image, so its bytes
 		// are paid for as if they had been written.
-		s.payWork(int64(len(raw)))
+		l.paid = int64(len(raw))
 	}
 	return img, err
 }
@@ -895,10 +943,11 @@ var errMedium = errors.New("EBADF:failed to read image file")
 // readMedium reads image data from a file, temp file or shared memory
 // object named in the payload. Program output chooses the name, so it must
 // never touch anything but a regular file. It can block all the same, on a
-// network mount whose server is gone: see readMediumInTime. consume removes a temp file or shm object;
-// the caller runs it once the data has decoded as an image, with how many
-// bytes of it that took, so output can't be used to delete other programs'
-// files. No more than limit bytes are read as data.
+// network mount whose server is gone: see kittyLoader.readMedium. consume
+// removes a temp file or shm object; the caller runs it once the data has
+// decoded as an image, with how many bytes of it that took, so output can't
+// be used to delete other programs' files. No more than limit bytes are read
+// as data.
 //
 // consume reports whether it removed the object: only then can the program
 // not have it read again and again.

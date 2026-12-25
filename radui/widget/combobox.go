@@ -98,8 +98,6 @@ func (c *ComboBox) SetText(s string) {
 // shows v's text now and whenever it changes, and the user's edits
 // set v before OnChange is called. Binding again (or BindText(nil))
 // ends the previous binding. See Bind.
-//
-// Experimental: see Value.
 func (c *ComboBox) BindText(v *Value[string]) (unbind func()) {
 	return c.bound.bind(v, func(s string) {
 		if s != c.field.Text() {

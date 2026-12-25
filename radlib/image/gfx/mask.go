@@ -22,7 +22,7 @@ type Mask struct {
 	// coverage where the surface is opaque, and by the mean of the three
 	// elsewhere, as it does for paints that are not a Color and in blend
 	// modes other than SrcOver. Canvases other than a Surface may not
-	// know LCD masks. Experimental: new in 0.4.
+	// know LCD masks.
 	LCD bool
 }
 
@@ -197,7 +197,7 @@ func (z *Rasterizer) rasterize(dst *Mask, p *Path, m Affine, tol float64, clip *
 //
 // Runs allocates nothing once z's buffers have grown.
 //
-// Experimental: new in 0.5.
+// Experimental: made for gfx/gpu, and may change with it.
 func (z *Rasterizer) Runs(p *Path, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool {
 	if p == nil || p.Empty() {
 		return false
@@ -213,7 +213,7 @@ func (z *Rasterizer) Runs(p *Path, m Affine, tol float64, bounds, clip image.Rec
 // Runs does it: the box that Surface.BackdropFilter works on. It is false
 // for a path with no lines.
 //
-// Experimental: new in 0.5.
+// Experimental: made for gfx/gpu, and may change with it.
 func (z *Rasterizer) PathBounds(p *Path, m Affine, tol float64) (image.Rectangle, bool) {
 	if p == nil || p.Empty() {
 		return image.Rectangle{}, false
@@ -228,7 +228,7 @@ func (z *Rasterizer) PathBounds(p *Path, m Affine, tol float64) (image.Rectangle
 // StrokeRuns is Runs for the outline that Surface.Stroke paints along p
 // with style st. Unlike Runs it allocates, to build the outline.
 //
-// Experimental: new in 0.5.
+// Experimental: made for gfx/gpu, and may change with it.
 func (z *Rasterizer) StrokeRuns(p *Path, st StrokeStyle, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool {
 	if p == nil || p.Empty() {
 		return false

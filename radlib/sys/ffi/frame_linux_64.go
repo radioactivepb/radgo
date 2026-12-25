@@ -87,6 +87,8 @@ func (f *Frame) Stack(v uintptr) *Frame {
 
 // Int64 adds a 64-bit integer argument: one integer argument on amd64
 // and arm64, two 4-byte stack slots (low half first) on 386.
+//
+// Experimental: part of the Linux backend, which is not finished.
 func (f *Frame) Int64(v int64) *Frame { return f.Int(uintptr(v)) }
 
 // Float32 adds a C float argument. On amd64 and arm64 it goes in the low
@@ -97,6 +99,8 @@ func (f *Frame) Float32(v float32) *Frame {
 
 // Int64Result is a 64-bit integer result: R0 on amd64 and arm64, R1:R0
 // (EDX:EAX) on 386.
+//
+// Experimental: part of the Linux backend, which is not finished.
 func (f *Frame) Int64Result() int64 { return int64(f.R0) }
 
 // Float32Result is a C float result: the low half of F[0] (XMM0 on

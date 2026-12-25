@@ -1493,7 +1493,7 @@ func (r *Root) drop(e window.DropEvent) {
 			r.over = sessionDrag(nil) // ours, back from the desktop
 		}
 		if r.over == nil {
-			r.over = &Drag{mimes: r.dropMimes, mime: pickDropMime(r.dropMimes)}
+			r.over = &Drag{id: nextDragID(), mimes: r.dropMimes, mime: pickDropMime(r.dropMimes)}
 		}
 		if r.over.Source != nil {
 			r.over.overOwn = true
@@ -1581,6 +1581,9 @@ func (r *Root) deliverDrop(t Widget, d *Drag, e window.DropEvent, p gfx.Point) {
 			d.fill(e.Mime, e.Data)
 		}
 		dt.DragDrop(d, t.WidgetBase().ToLocal(p), d.action)
+		if d.reordered {
+			d.done = window.DragNone
+		}
 		return
 	}
 	if dt, ok := t.(DropTarget); ok {
@@ -3548,6 +3551,12 @@ func (r *Root) keyTo(f Widget, e *KeyEvent) {
 	}
 	if !e.Repeat {
 		delete(r.navKeys, e.Key)
+	}
+	// The widget that has the pointer may run a drag of its own (a List's
+	// or TabBar's reorder, a GridView's band): Escape cancels it wherever
+	// the focus went during the press.
+	if c := r.capture; e.Key == window.KeyEscape && c != nil && c != f && c.Event(e) {
+		return
 	}
 	if r.sendKey(f, e) {
 		return

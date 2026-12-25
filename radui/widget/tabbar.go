@@ -501,14 +501,19 @@ func (t *TabBar) Event(e Event) bool {
 			}
 		}
 	case *KeyEvent:
-		if !e.Pressed || !t.focused {
+		if !e.Pressed {
 			return false
 		}
 		m := e.Mods &^ (window.ModCapsLock | window.ModNumLock)
+		// Without the focus too: the Root offers it to the bar that has
+		// the pointer.
 		if t.dragging && e.Key == window.KeyEscape {
 			t.finishDrag(false)
 			t.pressTab = -1 // further motion with the button down must not restart the drag
 			return true
+		}
+		if !t.focused {
+			return false
 		}
 		if t.Reorderable && m == window.ModCtrl|window.ModShift && t.sel >= 0 {
 			switch e.Key {

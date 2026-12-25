@@ -70,7 +70,8 @@ type WorkspaceOptions struct {
 	// EditFolders are the folders in which rename, code actions and the
 	// server's own edits (workspace/applyEdit) may change files that no
 	// editor holds; they replace each Binding's Options.EditFolders.
-	// Nil refuses every file that is not open.
+	// Nil refuses every file that is not open. Files in .git, .hg and
+	// .svn folders are never changed (see the package comment).
 	EditFolders []string
 }
 

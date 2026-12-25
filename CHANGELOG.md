@@ -14,6 +14,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## Unreleased (0.5.4)
+
+### RadLib
+- cad/cleanup (Experimental): `ArcsFromSegments` makes a full circle only of a run that goes round. A corner rounded in steps so small that its ends are nearer than `Tolerance` became a circle of any size; it is a short arc now.
+
 ## 0.5.3 (2026-12-25)
 
 Release notes: [release/v0.5.3-notes.md](release/v0.5.3-notes.md).

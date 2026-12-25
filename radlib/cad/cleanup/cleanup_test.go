@@ -41,6 +41,35 @@ func TestArcsFromSegments(t *testing.T) {
 	}
 }
 
+// A run whose ends are nearer than the tolerance is a circle only if it goes
+// round: a corner rounded in tiny steps is a short arc.
+func TestArcsFromSegmentsTinyRun(t *testing.T) {
+	c := drawing.Point{X: 5, Y: 5}
+	o := &ArcOptions{MaxTurn: 0.9, MaxDeviationPct: 6, Tolerance: 0.02, AbsDeviation: 0.01}
+	for _, tc := range []struct {
+		name  string
+		pts   []drawing.Point
+		opt   *ArcOptions
+		round bool
+	}{
+		{"tiny piece of an arc", circlePts(c, 3, 6, 1, 0.005), o, false},
+		{"tiny piece, defaults", circlePts(c, 1, 6, 1, 0.009), nil, false},
+		{"circle", circlePts(c, 3, 24, 0, 2*math.Pi), o, true},
+		{"small circle", circlePts(c, 0.1, 12, 0, 2*math.Pi), o, true},
+		{"clockwise", circlePts(c, 3, 24, 0, -2*math.Pi), o, true},
+		{"square", circlePts(c, 3, 4, 0, 2*math.Pi), &ArcOptions{MaxTurn: 1.6}, true},
+	} {
+		got := ArcsFromSegments(tc.pts, drawing.Style{}, tc.opt)
+		if len(got) != 1 || got[0].Kind != KindArc || got[0].IsFullCircle() != tc.round {
+			t.Errorf("%s: %+v", tc.name, got)
+			continue
+		}
+		if p := got[0]; !tc.round && (math.Abs(p.Sweep) > 0.1 || p.P0 != tc.pts[0] || p.P1 != tc.pts[len(tc.pts)-1]) {
+			t.Errorf("%s: %+v", tc.name, p)
+		}
+	}
+}
+
 func TestArcsFromSegmentsBounded(t *testing.T) {
 	// A long smooth run must not take quadratic time: 200k vertices.
 	pts := circlePts(drawing.Point{}, 1000, 200000, 0, 2*math.Pi)

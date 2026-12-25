@@ -2,6 +2,7 @@ package vt
 
 import (
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -233,6 +234,7 @@ type promptDraw struct {
 	// The width of the grid then, and the width the pty had, which is the
 	// one the shell drew it for.
 	cols, forCols int
+	turn          rowTurn
 	// moved: more line breaks have come since (lfs) than the drawing
 	// has itself (own). bash draws its line without one. zsh ends each
 	// row of its prompt but the last with one; how many that is, is
@@ -281,6 +283,90 @@ type promptDraw struct {
 	copyBurst        bool // the drawing after the clear may still be coming
 }
 
+// rowTurn is what the row under the cursor held when the shell went back to
+// its first column, on a grid of another width than the shell drew for.
+// The shell means the first column of its own row then, which can start
+// further on in the text: after a line that exactly fills its last row zsh
+// sends a space, CR and EL 0, to be on an empty row, while here the end of
+// the line may be on that row. unturned puts this right at the next layout.
+type rowTurn struct {
+	set    bool
+	below  int64  // the row, counted from promptDraw.at
+	row    []Cell // what it held
+	x      int    // the column the cursor was at, len(row) past a full row
+	erased bool   // what was there is off the shell's own row, and the row is that one now
+}
+
+// rowTurns is called before a CR.
+func (s *Screen) rowTurns() {
+	p := &s.prompt
+	if p.cols == p.forCols || p.cols != s.cols || !p.set || s.buf != s.primary {
+		return
+	}
+	x := s.cur.x
+	if s.cur.wrapNext || s.lastAtEdge && x == s.cols-1 {
+		x++ // (zsh erases to the end of the row before the CR.)
+	}
+	n := s.hist.total + int64(s.cur.y) - p.at.Line
+	if t := &p.turn; x > 0 || t.set && t.below != n {
+		*t = rowTurn{set: x > 0 && n >= 0, below: n, row: append(t.row[:0], s.primary.lines[s.cur.y]...), x: x}
+	}
+}
+
+// turnDraws is called before a character is printed. At the turn it is the
+// first of the shell's own row. When that was a new one to the shell, with
+// nothing on it, but here has text from before, that text is not to be taken
+// for what the shell writes over.
+func (s *Screen) turnDraws() {
+	t := &s.prompt.turn
+	here := s.hist.total + int64(s.cur.y)
+	if t.erased || s.cur.x > 0 || s.buf != s.primary || here != s.prompt.at.Line+t.below {
+		return
+	}
+	n := t.x
+	for a := s.cur.y - 1; a >= 0 && here > s.prompt.at.Line && wrappedLine(s.buf.lines[a]); a-- {
+		n += textEnd(s.buf.lines[a])
+		here--
+	}
+	n %= s.prompt.forCols
+	if n == 0 || n >= t.x || !blankRow(t.row[t.x-n:]) {
+		return
+	}
+	t.erased = true
+	s.clearLine(s.cur.y)
+}
+
+// unturned lays out st at cols, the width the shell drew it at, with the
+// shell's own row for what came after a rowTurn. It returns false, and leaves
+// st as it is, if there is none that counts. from and pts are as for rewrap.
+func (s *Screen) unturned(st *editStash, cols int, from int64, pts []*Pos) bool {
+	t := &s.prompt.turn
+	i := int(s.prompt.at.Line + t.below - from)
+	if !t.set || i < 0 || i > st.cy || !t.erased && (i < st.cy || st.cx > 0 || !slices.Equal(st.rows[i], t.row)) {
+		return false
+	}
+	if !t.erased {
+		// Only the cursor's place is another.
+		st.rows, st.cy, _ = rewrap(st.rows, i, t.x, cols, from, pts)
+		st.cx = 0
+		return true
+	}
+	split := 0
+	for split < len(pts) && pts[split].Line <= from+int64(i) { // on the row: from before it was erased
+		split++
+	}
+	rows, y, _ := rewrap(append(slices.Clone(st.rows[:i]), slices.Clone(t.row)), i, t.x, cols, from, pts[:split])
+	for _, p := range pts[:split] {
+		p.Line = min(p.Line, from+int64(y))
+	}
+	for _, p := range pts[split:] {
+		p.Line += int64(y - i)
+	}
+	below, cy, cx := rewrap(st.rows[i:], st.cy-i, st.cx, cols, from+int64(y), pts[split:])
+	st.rows, st.cy, st.cx = append(rows[:y], below...), y+cy, cx
+	return true
+}
+
 // drawingBegins sees the first character of zsh's drawing. A window
 // with no room for the prompt gets only the end of the typed line,
 // after a "<", and none of the prompt's line breaks: one that comes
@@ -303,11 +389,17 @@ func (s *Screen) promptStarts(partial bool) {
 	}
 	s.prompt = promptDraw{
 		set: true, partial: partial,
-		at:   Pos{Line: s.hist.total + int64(s.cur.y), Col: s.cur.x},
-		cols: s.cols, forCols: s.cols,
+		at: Pos{Line: s.hist.total + int64(s.cur.y), Col: s.cur.x},
 	}
+	s.promptDrawn()
+}
+
+// promptDrawn notes the width that the shell starts to draw for.
+func (s *Screen) promptDrawn() {
+	p := &s.prompt
+	p.cols, p.forCols, p.turn.set = s.cols, s.cols, false
 	if s.ptyCols > 0 {
-		s.prompt.forCols = s.ptyCols
+		p.forCols = s.ptyCols
 	}
 }
 
@@ -461,6 +553,7 @@ func (s *Screen) editDraws() {
 			// The last row of the prompt, and the line, are drawn from
 			// here. What is above is not the shell's to draw again.
 			p.at, p.lfs, p.breaks, p.drawn = e.from, p.own, 0, false
+			s.promptDrawn()
 		}
 	} else if e.step == 3 {
 		s.rowBreak()
@@ -494,6 +587,7 @@ func (s *Screen) guessedDraws() {
 		}
 		p.at, p.lfs, p.moved, p.breaks, p.lower = Pos{Line: s.hist.total + int64(s.cur.y)}, p.own, false, 0, false
 		p.drawn = true
+		s.promptDrawn()
 	case cr && p.moved && here > p.at.Line:
 		p.lower = true
 	}
@@ -594,6 +688,7 @@ type upMove struct {
 
 // cursorUp moves the cursor up n rows.
 func (s *Screen) cursorUp(n int) {
+	s.prompt.turn.set = false
 	line := func() int64 { return s.hist.total + int64(s.cur.y) }
 	if u := &s.up; u.to != line() || u.by == 0 {
 		*u = upMove{from: line()}

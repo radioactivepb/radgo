@@ -629,11 +629,13 @@ type Forge struct {
 ```go
 // A stand-in for the server.
 s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-	io.WriteString(w, `{"tag_name":"v1.5.0","html_url":"https://example.org/me/app/releases/tag/v1.5.0"}`)
+	// A real server names its own address here.
+	fmt.Fprintf(w, `{"tag_name":"v1.5.0","html_url":"https://%s/me/app/releases/tag/v1.5.0"}`, "localhost")
 }))
 defer s.Close()
 
-f := &Forge{Server: s.URL, Repo: "me/app", Version: "1.4.0"}
+server := strings.Replace(s.URL, "127.0.0.1", "localhost", 1)
+f := &Forge{Server: server, Repo: "me/app", Version: "1.4.0"}
 rel, err := f.Check(context.Background())
 if err != nil {
 	fmt.Println(err)
@@ -642,13 +644,13 @@ if err != nil {
 if rel != nil {
 	fmt.Println(rel.Version, "is out:", rel.Page)
 }
-// Output: 1.5.0 is out: https://example.org/me/app/releases/tag/v1.5.0
+// Output: 1.5.0 is out: https://localhost/me/app/releases/tag/v1.5.0
 ```
 
 #### Output
 
 ```
-1.5.0 is out: https://example.org/me/app/releases/tag/v1.5.0
+1.5.0 is out: https://localhost/me/app/releases/tag/v1.5.0
 ```
 
 </p>
@@ -661,9 +663,9 @@ if rel != nil {
 func (f *Forge) Check(ctx context.Context) (*Release, error)
 ```
 
-Check asks the server for the repository's newest release, without a token, so the repository must be readable by anyone. It returns nil and no error when the running version is current, and also when the newest release is a draft or a pre\-release (by its mark or its version). Of the Release, only Version, Notes, Page and Date are set; its Download and Install return ErrNoAsset. Page is https, and Notes has no control characters but newlines and tabs.
+Check asks the server for the repository's newest release, without a token, so the repository must be readable by anyone. It returns nil and no error when the running version is current, and also when the newest release is a draft or a pre\-release (by its mark or its version). Of the Release, only Version, Notes, Page and Date are set; its Download and Install return ErrNoAsset. Page is an https URL on Server's host (github.com for GitHub), and Notes has no control characters but newlines and tabs.
 
-Only the release that the server calls the latest is read. It is an error if its tag is not TagPrefix followed by a version, if it has no https page, if the server's answer is over 1 MiB, or if there is no release (the server then answers 404, as for a repository that is not public).
+Only the release that the server calls the latest is read, so TagPrefix does not let several programs share a repository. It is an error if the tag is not TagPrefix followed by a version, if the page is not on Server's host (a server whose own public address differs from Server), if the answer is over 1 MiB or does not arrive within a minute, or if there is no release (the server then answers 404, as for a repository that is not public).
 
 <a name="Manifest"></a>
 ## type Manifest

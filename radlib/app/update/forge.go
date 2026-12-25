@@ -55,6 +55,10 @@ type Forge struct {
 // maxForgeAnswer caps the server's answer, in bytes.
 const maxForgeAnswer = 1 << 20
 
+// forgeTimeout is the longest one Check waits for the server; tests
+// shorten it.
+var forgeTimeout = time.Minute
+
 var errInsecureRedirect = errors.New("redirect to plain http refused")
 
 // Check asks the server for the repository's newest release, without a
@@ -62,14 +66,17 @@ var errInsecureRedirect = errors.New("redirect to plain http refused")
 // no error when the running version is current, and also when the newest
 // release is a draft or a pre-release (by its mark or its version). Of
 // the Release, only Version, Notes, Page and Date are set; its Download
-// and Install return ErrNoAsset. Page is https, and Notes has no control
-// characters but newlines and tabs.
+// and Install return ErrNoAsset. Page is an https URL on Server's host
+// (github.com for GitHub), and Notes has no control characters but
+// newlines and tabs.
 //
-// Only the release that the server calls the latest is read. It is an
-// error if its tag is not TagPrefix followed by a version, if it has no
-// https page, if the server's answer is over 1 MiB, or if there is no
-// release (the server then answers 404, as for a repository that is not
-// public).
+// Only the release that the server calls the latest is read, so
+// TagPrefix does not let several programs share a repository. It is an
+// error if the tag is not TagPrefix followed by a version, if the page is
+// not on Server's host (a server whose own public address differs from
+// Server), if the answer is over 1 MiB or does not arrive within a
+// minute, or if there is no release (the server then answers 404, as for
+// a repository that is not public).
 func (f *Forge) Check(ctx context.Context) (*Release, error) {
 	api, err := f.latestURL()
 	if err != nil {
@@ -105,14 +112,19 @@ func (f *Forge) Check(ctx context.Context) (*Release, error) {
 	if strings.Contains(vercmp.Trim(version), "-") || Compare(version, f.Version) <= 0 {
 		return nil, nil
 	}
-	if p, err := url.Parse(info.Page); err != nil || p.Scheme != "https" || p.Host == "" || p.User != nil {
-		return nil, fmt.Errorf("update: GET %s: the release's page is not an https URL", redact.URL(api))
+	server, err := redact.Parse(f.Server)
+	if err != nil {
+		return nil, err
+	}
+	page, err := url.Parse(info.Page)
+	if err != nil || page.Scheme != "https" || page.User != nil || !onServer(server, page) {
+		return nil, fmt.Errorf("update: GET %s: the release's page is not an https URL on the server's host", redact.URL(api))
 	}
 	return &Release{Manifest: Manifest{
 		Version: version,
 		Date:    info.Published,
 		Notes:   printable(info.Body),
-		Page:    info.Page,
+		Page:    page.String(), // as checked
 	}}, nil
 }
 
@@ -130,8 +142,7 @@ func (f *Forge) latestURL() (string, error) {
 		return "", fmt.Errorf("update: repository %q is not \"owner/name\"", redact.URL(f.Repo))
 	}
 	base := strings.TrimSuffix(u.String(), "/") + "/api/v1"
-	switch strings.ToLower(u.Hostname()) {
-	case "github.com", "www.github.com", "api.github.com":
+	if isGitHubHost(u.Hostname()) {
 		if u.Scheme != "https" {
 			return "", errors.New("update: GitHub must be https")
 		}
@@ -140,7 +151,40 @@ func (f *Forge) latestURL() (string, error) {
 	return base + "/repos/" + owner + "/" + name + "/releases/latest", nil
 }
 
+func isGitHubHost(h string) bool {
+	switch strings.ToLower(h) {
+	case "github.com", "www.github.com", "api.github.com":
+		return true
+	}
+	return false
+}
+
+// onServer reports whether page is on the server that was asked: the same
+// host and, for an https server, the same port. GitHub's pages are on
+// github.com.
+func onServer(server, page *url.URL) bool {
+	host := server.Hostname()
+	if isGitHubHost(host) {
+		host = "github.com"
+	}
+	if !strings.EqualFold(page.Hostname(), host) {
+		return false
+	}
+	if server.Scheme != "https" {
+		return true // localhost, whose http and https ports differ
+	}
+	port := func(u *url.URL) string {
+		if p := u.Port(); p != "" {
+			return p
+		}
+		return "443"
+	}
+	return port(server) == port(page)
+}
+
 func (f *Forge) get(ctx context.Context, api string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, forgeTimeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", api, nil)
 	if err != nil {
 		return nil, err
@@ -164,10 +208,25 @@ func (f *Forge) get(ctx context.Context, api string) ([]byte, error) {
 		}
 		return nil
 	}
+	// Note a redirect: the client's errors about one quote where the
+	// server pointed.
+	transport := client.Transport
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	redirected := false
+	c.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+		resp, err := transport.RoundTrip(r)
+		redirected = redirected || err == nil && resp.StatusCode/100 == 3
+		return resp, err
+	})
 	resp, err := c.Do(req)
 	if errors.Is(err, errInsecureRedirect) {
 		// Not the client's error: it names where the server pointed.
 		return nil, fmt.Errorf("update: GET %s: %w", redact.URL(api), errInsecureRedirect)
+	}
+	if err != nil && redirected {
+		return nil, &redirectError{redact.URL(api), err}
 	}
 	if err != nil {
 		return nil, err
@@ -186,6 +245,28 @@ func (f *Forge) get(ctx context.Context, api string) ([]byte, error) {
 	}
 	return b, nil
 }
+
+type transportFunc func(*http.Request) (*http.Response, error)
+
+func (f transportFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// redirectError is a failure after a redirect. Its message leaves out the
+// cause, which names an address of the server's choosing; errors.Is and
+// errors.As still reach it.
+type redirectError struct {
+	api string
+	err error
+}
+
+func (e *redirectError) Error() string {
+	msg := "update: GET " + e.api + ": following the server's redirect failed"
+	if errors.Is(e.err, context.DeadlineExceeded) || errors.Is(e.err, context.Canceled) {
+		msg = "update: GET " + e.api + ": no answer in time after a redirect"
+	}
+	return msg
+}
+
+func (e *redirectError) Unwrap() error { return e.err }
 
 // secureURL reports whether u is https, or http to this computer.
 func secureURL(u *url.URL) bool {

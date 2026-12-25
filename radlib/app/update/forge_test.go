@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -42,7 +43,7 @@ func release(tag string) map[string]any {
 	return map[string]any{
 		"tag_name":     tag,
 		"body":         "one\r\ntwo\x1b[31m\ttab\u009b",
-		"html_url":     "https://example.org/me/app/releases/tag/" + tag,
+		"html_url":     "https://127.0.0.1/me/app/releases/tag/" + tag,
 		"published_at": "2026-01-02T03:04:05Z",
 	}
 }
@@ -59,7 +60,7 @@ func TestForgeCheck(t *testing.T) {
 		t.Fatalf("Check = %v, %v", rel, err)
 	}
 	if rel.Version != "1.3.0" || rel.Notes != "one\ntwo[31m\ttab" ||
-		rel.Page != "https://example.org/me/app/releases/tag/v1.3.0" ||
+		rel.Page != "https://127.0.0.1/me/app/releases/tag/v1.3.0" ||
 		!rel.Date.Equal(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)) {
 		t.Errorf("release = %+v", rel.Manifest)
 	}
@@ -252,11 +253,13 @@ func TestForgeCheckerRetries(t *testing.T) {
 func ExampleForge() {
 	// A stand-in for the server.
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, `{"tag_name":"v1.5.0","html_url":"https://example.org/me/app/releases/tag/v1.5.0"}`)
+		// A real server names its own address here.
+		fmt.Fprintf(w, `{"tag_name":"v1.5.0","html_url":"https://%s/me/app/releases/tag/v1.5.0"}`, "localhost")
 	}))
 	defer s.Close()
 
-	f := &Forge{Server: s.URL, Repo: "me/app", Version: "1.4.0"}
+	server := strings.Replace(s.URL, "127.0.0.1", "localhost", 1)
+	f := &Forge{Server: server, Repo: "me/app", Version: "1.4.0"}
 	rel, err := f.Check(context.Background())
 	if err != nil {
 		fmt.Println(err)
@@ -265,5 +268,85 @@ func ExampleForge() {
 	if rel != nil {
 		fmt.Println(rel.Version, "is out:", rel.Page)
 	}
-	// Output: 1.5.0 is out: https://example.org/me/app/releases/tag/v1.5.0
+	// Output: 1.5.0 is out: https://localhost/me/app/releases/tag/v1.5.0
+}
+
+// The page of a release is on the server that was asked.
+func TestForgePageHost(t *testing.T) {
+	for _, c := range []struct {
+		server, page string
+		ok           bool
+	}{
+		{"https://git.example.org", "https://git.example.org/a/b/releases/tag/v1", true},
+		{"https://git.example.org:443/sub", "https://GIT.example.org/a", true},
+		{"https://git.example.org:3000", "https://git.example.org:3000/a", true},
+		{"https://git.example.org", "https://git.example.org:8443/a", false},
+		{"https://git.example.org", "https://example.org/a", false},
+		{"https://git.example.org", "https://git.example.org.evil.example/a", false},
+		{"https://github.com", "https://github.com/a/b/releases/tag/v1", true},
+		{"https://api.github.com", "https://github.com/a/b", true},
+		{"https://www.github.com", "https://github.com/a/b", true},
+		{"https://github.com", "https://api.github.com/a", false},
+		{"http://localhost:3000", "https://localhost/a", true},
+		{"http://localhost:3000", "https://example.org/a", false},
+	} {
+		server, _ := url.Parse(c.server)
+		page, _ := url.Parse(c.page)
+		if got := onServer(server, page); got != c.ok {
+			t.Errorf("server %s, page %s: %v, want %v", c.server, c.page, got, c.ok)
+		}
+	}
+	f := forgeServer(t, 0, with(release("v1.3.0"), "html_url", "https://elsewhere.example/get"))
+	if rel, err := f.Check(context.Background()); rel != nil || err == nil || strings.Contains(err.Error(), "elsewhere") {
+		t.Errorf("page on another host: %v, %v", rel, err)
+	}
+}
+
+// A server that does not answer is given up on.
+func TestForgeTimeLimit(t *testing.T) {
+	old := forgeTimeout
+	forgeTimeout = 50 * time.Millisecond
+	defer func() { forgeTimeout = old }()
+	quit := make(chan struct{})
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-quit:
+		}
+	}))
+	defer s.Close()
+	defer close(quit)
+	f := &Forge{Server: s.URL, Repo: "me/app", Version: "1.0.0", Client: s.Client()}
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.Check(context.Background())
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("error %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("Check did not give up")
+	}
+}
+
+// Where a server redirects to is not repeated in the error.
+func TestForgeRedirectErrorText(t *testing.T) {
+	for _, location := range []string{
+		"https://127.0.0.1:1/pay-at-example",
+		"https://pay-at-example %zz/",
+		"/pay-at-example",
+	} {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Location", location)
+			w.WriteHeader(http.StatusFound)
+		}))
+		f := &Forge{Server: s.URL, Repo: "me/app", Version: "1.0.0", Client: s.Client()}
+		if _, err := f.Check(context.Background()); err == nil || strings.Contains(err.Error(), "pay-at-example") {
+			t.Errorf("Location %q: error %v", location, err)
+		}
+		s.Close()
+	}
 }

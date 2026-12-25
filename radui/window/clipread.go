@@ -48,9 +48,8 @@ type ClipboardEvent struct {
 	// Err is nil when the read worked, ErrNoClipboardData when the
 	// clipboard has none of the types, ErrClipboardStalled when its owner
 	// stopped sending, ErrClipboardTooLarge when it sent more than 64
-	// MiB, or another error. ErrClipboardStalled and ErrClipboardTooLarge
-	// come on Linux only: elsewhere data over 64 MiB is
-	// ErrNoClipboardData. Data is nil then: a part is not reported.
+	// MiB, or another error. ErrClipboardStalled comes on Linux only. Data
+	// is nil then: a part is not reported.
 	Err error
 
 	read *clipRead
@@ -194,12 +193,28 @@ func (a *App) clipAnswered(e ClipboardEvent) bool {
 	return true
 }
 
+// clipboardData is ClipboardData with the reason when there is none, from
+// a backend that knows it (clipboardReader).
+func (a *App) clipboardData(mime string) ([]byte, error) {
+	if r, ok := a.be.(clipboardReader); ok && a.err == nil && !a.closed && mime != "" {
+		return r.readClipboardData(mime)
+	}
+	d, ok := a.ClipboardData(mime)
+	if !ok {
+		return nil, ErrNoClipboardData
+	}
+	return d, nil
+}
+
 // readClipboardNow is RequestClipboard on a backend that has the data at
 // hand.
 func (a *App) readClipboardNow(q ClipboardRequest) (string, []byte, error) {
 	for _, m := range q.Types {
 		if !q.Primary {
-			if d, ok := a.ClipboardData(m); ok {
+			switch d, err := a.clipboardData(m); {
+			case errors.Is(err, ErrClipboardTooLarge) || len(d) > maxClipboardData:
+				return "", nil, ErrClipboardTooLarge
+			case err == nil:
 				return m, d, nil
 			}
 		} else if m == MimeText {

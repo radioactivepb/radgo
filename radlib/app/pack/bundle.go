@@ -106,7 +106,8 @@ type App struct {
 	// signature, and only when the Go linker gave it one (arm64). The
 	// signature names no signer, so Gatekeeper treats a downloaded app as
 	// it would without. Each architecture of a universal Executable is
-	// signed.
+	// signed. To sign such a bundle again with a Developer ID, give
+	// codesign --force, as app/build's CodeSign does.
 	//
 	// It covers a program and files in Contents/Resources only. Bundle
 	// returns an error for Programs, for .lproj folders in Resources and

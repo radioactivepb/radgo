@@ -154,36 +154,52 @@ func resourceRules() (rules, rules2 map[string]any) {
 // signProgram returns the Mach-O program b, thin or universal, with an
 // ad-hoc signature in place of the one it may have in each architecture.
 func signProgram(b []byte, id string, info, resources []byte) ([]byte, error) {
-	fat, err := macho.NewFatFile(bytes.NewReader(b))
-	if errors.Is(err, macho.ErrNotFat) {
-		return signThin(b, id, info, resources)
-	}
+	cpus, progs, err := fatSlices(b)
 	if err != nil {
 		return nil, err
 	}
+	if progs == nil {
+		return signThin(b, id, info, resources)
+	}
 	var names []string
-	var signed [][]byte
-	seen := map[macho.Cpu]bool{}
-	for _, a := range fat.Arches {
-		// Refused before any is signed: a damaged header can name the same
-		// bytes many times, each needing a copy.
-		if a.Cpu != macho.CpuAmd64 && a.Cpu != macho.CpuArm64 || seen[a.Cpu] {
-			return nil, errors.New("a universal binary may hold one amd64 and one arm64 program only")
+	for i, p := range progs {
+		if progs[i], err = signThin(p, id, info, resources); err != nil {
+			return nil, fmt.Errorf("%v: %w", cpus[i], err)
 		}
-		seen[a.Cpu] = true
+		names = append(names, cpus[i].String())
 	}
-	for _, a := range fat.Arches {
-		end := uint64(a.Offset) + uint64(a.Size)
+	return merge(names, progs)
+}
+
+// fatSlices returns the architectures of a universal binary, or nothing for a
+// thin one. The header is read here, not by debug/macho, which parses every
+// entry before the caller can count them: a damaged file may list thousands
+// that name the same bytes, and take all memory.
+func fatSlices(b []byte) (cpus []macho.Cpu, progs [][]byte, err error) {
+	const header, entry = 8, 20
+	be := binary.BigEndian
+	if len(b) < header || be.Uint32(b) != macho.MagicFat {
+		return nil, nil, nil
+	}
+	bad := errors.New("a universal binary may hold one amd64 and one arm64 program only")
+	n := int(be.Uint32(b[4:]))
+	if n != 1 && n != 2 || len(b) < header+n*entry {
+		return nil, nil, bad
+	}
+	for i := range n {
+		e := b[header+i*entry:]
+		cpu := macho.Cpu(be.Uint32(e))
+		if cpu != macho.CpuAmd64 && cpu != macho.CpuArm64 || slices.Contains(cpus, cpu) {
+			return nil, nil, bad
+		}
+		off := uint64(be.Uint32(e[8:]))
+		end := off + uint64(be.Uint32(e[12:]))
 		if end > uint64(len(b)) {
-			return nil, fmt.Errorf("%v: the architecture ends past the file", a.Cpu)
+			return nil, nil, fmt.Errorf("%v: the architecture ends past the file", cpu)
 		}
-		s, err := signThin(b[a.Offset:end], id, info, resources)
-		if err != nil {
-			return nil, fmt.Errorf("%v: %w", a.Cpu, err)
-		}
-		names, signed = append(names, a.Cpu.String()), append(signed, s)
+		cpus, progs = append(cpus, cpu), append(progs, b[off:end])
 	}
-	return merge(names, signed)
+	return cpus, progs, nil
 }
 
 // The parts of a signature, with the names and values of Apple's cs_blobs.h

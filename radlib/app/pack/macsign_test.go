@@ -2,6 +2,7 @@ package pack
 
 import (
 	"bytes"
+	"crypto/sha1"
 	"crypto/sha256"
 	"debug/macho"
 	"encoding/binary"
@@ -238,6 +239,7 @@ func checkResources(t *testing.T, contents string) {
 		Files2 map[string]struct {
 			Hash2 []byte `plist:"hash2"`
 		} `plist:"files2"`
+		Rules  map[string]any `plist:"rules"`
 		Rules2 map[string]any `plist:"rules2"`
 	}
 	if _, err := plist.Unmarshal(raw, &list); err != nil {
@@ -249,13 +251,20 @@ func checkResources(t *testing.T, contents string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if h := sha256.Sum256(b); !bytes.Equal(list.Files2[name].Hash2, h[:]) || len(list.Files[name]) != 20 {
+		h1, h2 := sha1.Sum(b), sha256.Sum256(b)
+		if !bytes.Equal(list.Files2[name].Hash2, h2[:]) || !bytes.Equal(list.Files[name], h1[:]) {
 			t.Errorf("%s: not listed with its hashes", name)
 		}
 	}
 	// .DS_Store is in the old list only, as codesign's rules have it.
-	if len(list.Files2) != len(want) || len(list.Files) != len(want)+1 || len(list.Rules2) == 0 {
+	if len(list.Files2) != len(want) || len(list.Files) != len(want)+1 {
 		t.Errorf("CodeResources lists %d and %d files", len(list.Files), len(list.Files2))
+	}
+	// The rules codesign reads for what is sealed here.
+	ds, _ := list.Rules2[`^(.*/)?\.DS_Store$`].(map[string]any)
+	res, _ := list.Rules2[`^Resources/`].(map[string]any)
+	if list.Rules[`^Resources/`] != true || ds["omit"] != true || ds["weight"] != 2000.0 || res["weight"] != 20.0 {
+		t.Errorf("rules %v, rules2 %v", list.Rules, list.Rules2)
 	}
 }
 
@@ -283,6 +292,40 @@ func TestAdHocSignRefuses(t *testing.T) {
 		}
 		if ents, _ := os.ReadDir(out); len(ents) != 0 {
 			t.Errorf("%s: left %v", name, ents)
+		}
+	}
+}
+
+// A universal binary's header may name the same bytes many times; reading it
+// must not parse them all.
+func TestSignProgramFatHeader(t *testing.T) {
+	be := binary.BigEndian
+	fat := func(cpus ...macho.Cpu) []byte {
+		b := make([]byte, 8+20*len(cpus)+8192)
+		be.PutUint32(b, macho.MagicFat)
+		be.PutUint32(b[4:], uint32(len(cpus)))
+		for i, c := range cpus {
+			e := b[8+20*i:]
+			be.PutUint32(e, uint32(c))
+			be.PutUint32(e[4:], uint32(i)) // a subtype of its own
+			be.PutUint32(e[8:], uint32(8+20*len(cpus)))
+			be.PutUint32(e[12:], 8192)
+		}
+		return b
+	}
+	many := make([]macho.Cpu, 20000)
+	for i := range many {
+		many[i] = macho.CpuArm64
+	}
+	for name, b := range map[string][]byte{
+		"many":  fat(many...),
+		"twice": fat(macho.CpuArm64, macho.CpuArm64),
+		"other": fat(macho.CpuPpc64),
+		"none":  fat(),
+		"short": fat(macho.CpuArm64)[:20],
+	} {
+		if _, _, err := fatSlices(b); err == nil {
+			t.Errorf("%s: accepted", name)
 		}
 	}
 }

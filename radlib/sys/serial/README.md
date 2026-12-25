@@ -216,6 +216,20 @@ type Options struct {
     // HardwareFlowControl turns on RTS/CTS handshaking. RTS is then driven
     // by the driver and SetRTS returns an error on Windows.
     HardwareFlowControl bool
+    // RS485 makes RTS the transmit enable of an RS-485 adapter: the
+    // driver asserts it while it sends and clears it afterwards, so the
+    // program need not time it. The driver does the switching
+    // (TIOCSRS485 on Linux, RTS_CONTROL_TOGGLE on Windows); where it has
+    // no such mode, as on macOS and with many USB adapters, Open and
+    // SetOptions return an error matching ErrUnsupported. The RTS field
+    // is then ignored, SetRTS returns an error, and HardwareFlowControl
+    // cannot be on. Turning it off again leaves RTS in no particular
+    // state: set it with SetRTS. On Linux the mode stays on the device
+    // after Close, until a program or a restart turns it off.
+    //
+    // Experimental: tried against a pseudo-terminal, which has no such
+    // mode, and a stand-in for the driver; not with RS-485 hardware.
+    RS485 bool
     // DTR and RTS are the output line states set when the port opens.
     DTR, RTS Line
     // ReadTimeout is how long Read waits for the first byte; zero or less
@@ -432,7 +446,7 @@ SetOptions changes the line settings of an open port (baud rate, framing, flow c
 func (p *Port) SetRTS(on bool) error
 ```
 
-SetRTS asserts (true) or clears (false) the RTS line. After the device goes away the error matches ErrPortLost.
+SetRTS asserts (true) or clears (false) the RTS line. After the device goes away the error matches ErrPortLost. With Options.RS485 the line is the driver's and SetRTS returns an error matching ErrInvalidOptions.
 
 <details><summary>Example</summary>
 <p>

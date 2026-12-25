@@ -13,7 +13,8 @@ import (
 )
 
 type sysPort struct {
-	f *os.File
+	f     *os.File
+	rs485 bool // the driver's RS-485 mode was turned on here
 }
 
 func (s *sysPort) open(name string, o Options) error {
@@ -101,6 +102,14 @@ func (s *sysPort) configure(o Options, open bool) error {
 	if err := s.ioctlPtr(ioctlGetattr, unsafe.Pointer(&t)); err != nil {
 		return err
 	}
+	// First, so that a refusal changes nothing. A port that never had it
+	// on is left as it was.
+	if o.RS485 || s.rs485 {
+		if err := setRS485(s.ioctlPtr, o.RS485); err != nil {
+			return err
+		}
+		s.rs485 = o.RS485
+	}
 	t.Iflag &^= syscall.IGNBRK | syscall.BRKINT | syscall.PARMRK | syscall.ISTRIP |
 		syscall.INLCR | syscall.IGNCR | syscall.ICRNL | syscall.IXON | syscall.IXOFF | syscall.IXANY | syscall.INPCK
 	t.Oflag &^= syscall.OPOST
@@ -161,7 +170,7 @@ func (s *sysPort) configure(o Options, open bool) error {
 		if err := s.setLine(lineDTR, o.DTR == LineOn); err != nil && !errors.Is(err, syscall.ENOTTY) && !errors.Is(err, syscall.EINVAL) {
 			return err
 		}
-		if !o.HardwareFlowControl {
+		if !o.HardwareFlowControl && !o.RS485 {
 			if err := s.setLine(lineRTS, o.RTS == LineOn); err != nil && !errors.Is(err, syscall.ENOTTY) && !errors.Is(err, syscall.EINVAL) {
 				return err
 			}

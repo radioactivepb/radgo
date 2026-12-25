@@ -35,7 +35,7 @@ On macOS, the Entry uses the application's dock tile: SetCount sets its badge la
 
 ### Status
 
-Experimental: new in 0.3. The D\-Bus signal is tested on a private bus against the signal's documented form (the Unity LauncherEntry API as libunity sends it), not yet against a real launcher. The Windows and macOS backends compile for amd64 and arm64 (Windows also 386) but have not yet run on Windows or a Mac; in particular the Windows urgent (task bar flash) path, like the rest of the Windows backend, has not been run on Windows.
+Experimental: new in 0.3. The D\-Bus signal is tested on a private bus against the signal's documented form (the Unity LauncherEntry API as libunity sends it), not yet against a real launcher. The Windows backend's calls have run on a Windows 11 PC by test, without errors; nobody has looked at what they show there. The macOS backend compiles for amd64 and arm64 but has not yet run on a Mac.
 
 ## Index
 

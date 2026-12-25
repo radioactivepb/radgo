@@ -64,7 +64,8 @@
 // only, ScreenPosition and SetScreenPosition on X11 (Xvfb without a window
 // manager). On Windows and macOS tests set sizes and read positions, on
 // GitHub's runners and on a real Windows 11 PC and Mac; SetIcon and
-// SetMaxSize have no test on a window there.
+// SetMaxSize have no test of their own there, and did what they say in a
+// check on a Windows 11 PC.
 //
 // # Opening as it was
 //

@@ -10,7 +10,8 @@ import (
 
 // BadgeOptions say which app a Badge is for.
 //
-// Experimental: sys/launcher is not Stable, and Windows and macOS are untried.
+// Experimental: sys/launcher is not Stable, macOS is untried, and on Windows
+// nobody has looked at what it shows.
 type BadgeOptions struct {
 	// DesktopID is the app's desktop entry ID: the name of its installed
 	// .desktop file, without ".desktop", which is usually the same as
@@ -25,7 +26,8 @@ type BadgeOptions struct {
 // the UI goroutine only, which on macOS is the main thread AppKit
 // needs.
 //
-// Experimental: sys/launcher is not Stable, and Windows and macOS are untried.
+// Experimental: sys/launcher is not Stable, macOS is untried, and on Windows
+// nobody has looked at what it shows.
 type Badge struct {
 	e *launcher.Entry
 }
@@ -38,7 +40,8 @@ type Badge struct {
 // and another error for a nil r, an empty DesktopID on Linux and the
 // BSDs, or a Root with no window on Windows.
 //
-// Experimental: sys/launcher is not Stable, and Windows and macOS are untried.
+// Experimental: sys/launcher is not Stable, macOS is untried, and on Windows
+// nobody has looked at what it shows.
 func NewBadge(ctx context.Context, r *widget.Root, o *BadgeOptions) (*Badge, error) {
 	if r == nil {
 		return nil, errors.New("tray: nil Root")

@@ -30,7 +30,7 @@ This package has no JavaScript engine. When the settings name a PAC script or WP
 
 ### Status
 
-Experimental: tested are the KDE file reader, the GNOME dconf reader (against a database written by dconf itself, GLib 2.80, and made\-up ones for profiles and locks), the Windows proxy and bypass list parsers, the macOS settings logic, and the portal path against a fake portal on a private bus. Untested on a real desktop: the portal's answers from xdg\-desktop\-portal, KDE Plasma's real files, a GNOME session without the portal, the whole Windows reader (the WinHTTP calls compile for windows/amd64, arm64 and 386 but have not run) and the whole macOS reader (the CFNetwork calls compile for darwin/amd64 and arm64 but have not run).
+Experimental: tested are the KDE file reader, the GNOME dconf reader (against a database written by dconf itself, GLib 2.80, and made\-up ones for profiles and locks), the Windows proxy and bypass list parsers, the macOS settings logic, and the portal path against a fake portal on a private bus. Untested on a real desktop: the portal's answers from xdg\-desktop\-portal, KDE Plasma's real files, a GNOME session without the portal, a manual proxy or PAC script on a Windows PC (the reader has run there with automatic detection only) and the whole macOS reader (the CFNetwork calls compile for darwin/amd64 and arm64 but have not run).
 
 <details><summary>Example</summary>
 <p>

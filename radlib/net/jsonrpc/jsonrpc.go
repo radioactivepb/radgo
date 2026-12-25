@@ -211,7 +211,8 @@ type Options struct {
 	MaxConcurrent int
 
 	// MaxQueuedBytes bounds the total size, in bytes, of incoming
-	// requests waiting for a handler. When it is reached the connection
+	// requests waiting for a handler: their JSON text and 512 bytes for
+	// each, about what it takes in memory beside that. When it is reached the connection
 	// stops reading (and so also stops receiving responses) until a
 	// handler finishes; one request is always admitted. Zero means
 	// DefaultMaxQueuedBytes. While reading is stopped, a handler that

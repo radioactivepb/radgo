@@ -14,6 +14,9 @@ import (
 
 func (s *Screen) execute(b byte) {
 	s.gb = segment.GraphemePlain // a control ends the cluster before it
+	if b == '\r' {
+		s.rowTurns()
+	}
 	s.lastAtEdge = false
 	s.breakStep(b)
 	switch b {
@@ -134,6 +137,7 @@ func (s *Screen) holdBelow(bot, n int) {
 }
 
 func (s *Screen) reverseIndex() {
+	s.prompt.turn.set = false
 	s.cur.wrapNext = false
 	if s.cur.y == s.top {
 		if s.inColumns() {
@@ -316,6 +320,7 @@ func (s *Screen) saveCursor() {
 
 func (s *Screen) restoreCursor() {
 	s.cur = s.buf.saved
+	s.prompt.turn.set = false
 	s.cur.x = clamp(s.cur.x, 0, s.cols-1)
 	s.cur.y = clamp(s.cur.y, 0, s.rows-1)
 	if s.cur.origin {
@@ -431,6 +436,7 @@ func (s *Screen) moveTo(x, y int) {
 		minY, maxY = s.top, s.bot
 	}
 	s.cur.y = clamp(y, minY, maxY)
+	s.prompt.turn.set = false
 	s.moveToColumn(x)
 }
 
@@ -981,9 +987,13 @@ func (s *Screen) eraseDisplay(mode int) {
 		if s.eraseStartsPrompt && s.cur.x == 0 && s.buf == s.primary && len(s.marks) == 0 && !below && !s.pend.armed {
 			// (A redraw for a new size records its start itself, when
 			// it has the size: see redrawResize.)
-			sized := s.prompt.set && s.prompt.sized && s.atPrompt()
+			d := s.prompt
+			sized := d.set && d.sized && s.atPrompt()
 			s.promptStarts(false)
 			s.prompt.own, s.prompt.first, s.prompt.sized = s.promptOwn, true, sized
+			if d.unmarked && d.at == s.prompt.at {
+				s.prompt.marked, s.prompt.unmarked = true, true
+			}
 		}
 		if d, u := &s.prompt, s.up; d.moved && s.cur.x == 0 && s.buf == s.primary && s.hist.total+int64(s.cur.y) > d.at.Line {
 			stopped := s.cur.y == 0 && u.to == s.hist.total && u.from-int64(u.by) <= d.at.Line
@@ -1012,7 +1022,11 @@ func (s *Screen) eraseDisplay(mode int) {
 		if !shell && s.buf == s.primary {
 			s.settleCleared(0)
 		}
+		again := false // a prompt that is kept is drawn again, and marked: see markAgain
 		if !shell && s.clearKeeps && s.buf == s.primary {
+			if s.prompt.marked && s.outputState != 1 {
+				again, _ = s.promptErases()
+			}
 			s.keepCleared()
 		}
 		for y := 0; y < s.rows; y++ {
@@ -1026,6 +1040,16 @@ func (s *Screen) eraseDisplay(mode int) {
 			s.clearOutput()
 			if shell {
 				s.prompt = d // where the shell draws again from: see promptClears
+				s.prompt.unmarked = d.marked
+				if s.cleared.sure {
+					// Now, while the history still ends right above the rows:
+					// a line that goes on in them would be cut there once the
+					// shell's drawing has scrolled into it.
+					s.settleCleared(0)
+				}
+			} else if again {
+				s.promptStarts(d.partial)
+				s.prompt.marked, s.prompt.unmarked = true, true
 			}
 		}
 	case 3:
@@ -1082,6 +1106,9 @@ func (s *Screen) eraseLine(mode int) {
 	switch mode {
 	case 0:
 		from = s.cur.x
+		if t := &s.prompt.turn; t.set && from == 0 && s.buf == s.primary && s.hist.total+int64(s.cur.y) == s.prompt.at.Line+t.below {
+			t.erased = true
+		}
 		if s.repaints && s.pend.set && s.pend.home && s.cur.y == 0 && s.buf == s.primary && !s.inErase {
 			s.repaintFirstRow()
 			from, to = min(from, s.cols), s.cols

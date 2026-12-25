@@ -14,9 +14,84 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
-## Unreleased (0.6)
+## 0.6.3 (2026-12-25)
 
-Branch `v0.6`.
+Release notes: [release/v0.6.3-notes.md](release/v0.6.3-notes.md).
+
+### Security
+From an audit of the whole module. Nearly all of these are in earlier versions too, so please update.
+- image/svg: the 16 MB limit on entity expansion holds for every way to write the DOCTYPE; a small file could take about 1 GB of memory. Entities with markup in them work in all of them.
+- text/vt: replies no longer repeat names the terminal doesn't know, which could put text on the shell's command line. OSC 21 answers an unknown key with `unknown=` and the key in base64, as kitty does. `OSC 22 ; ?__current__` names only shapes that `Options.PointerShapeKnown` knows. XTGETTCAP and OSC 52 leave out what isn't valid.
+- text/vt: `WorkingDir` no longer gives a network share as a directory of this machine. OSC 8 links whose URI has control, bidirectional or line-separating characters or invalid UTF-8 are not made into links.
+- sys/assoc (Windows): `Open` percent-encodes quotes, spaces and a trailing backslash in URLs, and refuses control characters and quotes in paths, and a file without an extension when a program of the same name is beside it.
+- sys/elevate (Windows): a `Start` that gives up keeps its pipe names until the helper has ended. On Linux the helper leaves the terminal of the program that started it, so Ctrl-C there no longer ends it in the middle of a command.
+- net/download: a partial download is resumed only from the URL it came from (the query does not count), so partial files of earlier versions start over. `ToDir` never replaces a file or follows a link that appears while it downloads. Files of other users in shared folders such as /tmp are not used.
+- net/ssh: `KnownHosts.Check` returns a `KeyMismatchError`, not a `KeyUnknownError`, when a host with recorded keys presents a key of a type not recorded for it. A connection whose server never re-keys ends before a packet number would repeat under the same keys.
+- net/dtls: a server with `RequestClientCert` or `VerifyClientCertIfGiven` calls `VerifyPeerCertificate` with an empty list when the client sends no certificate, as crypto/tls does. The callback must check the length.
+- net/netrc: a value may start with "#", a keyword without a value no longer takes the next entry's words, and a quoted value ends with its line at the latest, so no entry returns another one's credentials.
+- archive/extract: a path of more than 255 names fails with `ErrTooMany`, folders that no entry names have a limit of their own, and the time for an entry no longer grows with the square of its depth. On Windows, symlinks with names that Windows does not keep as written are refused.
+- app/update: a `Checker` no longer offers or installs a release older than the update that is installed and waits for a restart.
+- app/update, app/build, net/download, net/doh, net/sse, net/websocket, web/pagemeta: a password in a URL no longer appears in error messages or the build log.
+- app/instance: `XDG_RUNTIME_DIR` is used only when it belongs to the user and nobody else can write to it. A lock file that is a link is refused.
+- net/lsp: `FindRoot` passes over a marker that another user put in a folder open to everyone, and `ServerConfig.Start` leaves relative folders out of the server's PATH. `Options.MaxItems` applies before a list is decoded, and many edits on one long line no longer take a minute.
+- net/jsonrpc: `MaxQueuedBytes` also counts what each waiting request takes beside its text.
+- widget/lspedit: on Windows a file URI from a server counts as local only when it names a path on a drive. A server's edit of an open file is also refused when it names the file through a link and "..".
+- sys/thumbnail, widget (`ImageCache`): pictures are opened only when they are regular files; a named pipe no longer blocks the load.
+- sys/notify (macOS): the text of a notification is no longer in the arguments of osascript, which other users can read.
+
+### RadUI
+- window (#556, Wayland): a window with `SessionOwnSize` that comes back maximized, fullscreen or tiled returns to the app's size when it leaves that state; on KDE it stayed as large as the screen. Found and fixed by RadTerm.
+- window (#559, Wayland): on GNOME, opening a menu while another window's menu was open, or over one that had just closed, no longer ends the app.
+- window (#560, Linux): a mouse button held when a drag starts, or when its window is minimized, hidden or loses a menu, is released for the app, and another program can use the pointer again. A drag always ends with a `DragEndEvent` on sway, also when a menu opens during it.
+- window (#561, Wayland): `SetSize` is no longer undone by an older size from the compositor.
+- window (#496): Ctrl and the "+" key of German, Nordic, Spanish and Portuguese keyboard layouts is Ctrl++ (`KeyEqual`); it was `KeyUnknown`, so zooming in did nothing.
+- window (#552, X11): a program that runs for weeks no longer stops opening menus and windows when its 2 million resource ids are used up.
+- platform/wayland (#551): menus, tooltips and dialogs closed before their first frame was shown no longer stay in memory.
+- gfx/gpu (macOS): two or more windows that move at the same time no longer keep a processor core busy while they wait for the screen.
+- gfx/gpu (Windows): opening a window while another App's window with the same `Renderer` draws no longer uses the graphics card from two threads at once, which Direct3D doesn't allow.
+- gfx/gpu: after several very large frames in a row, the memory they needed is given back. All but one kept it until the `Renderer` was closed.
+
+### RadLib
+- text/vt (#528): a drag no longer costs a line of output when the prompt and the typed line exactly fill their last row in zsh or bash.
+- text/vt (#568): a wrapped line of output is no longer cut in two in the history when bash 5.3 clears the screen for a new size and `OSC 133 ; A` comes before its prompt. Found and fixed by RadTerm.
+- text/vt (#576): pictures that a program sends over the kitty protocol with each chunk padded, as chafa does, are shown.
+- sys/notify (#553, Linux): after the notification server restarts, `Send` and `Withdraw` no longer touch other programs' notifications, and the old ones are reported closed.
+- sys/fswatch (#562, Windows): a watcher no longer keeps an entry for every watched folder that was deleted.
+
+## 0.6.2 (2026-12-25)
+
+Release notes: [release/v0.6.2-notes.md](release/v0.6.2-notes.md).
+
+### RadLib
+- app/pack (#535): an AppImage's process is named after its program, not "AppRun". `os.Args[0]` is now the program's path inside the image, and `$ARGV0` has what was typed; the window class, accessibility name and cli name that radgo takes from it by default are the program's name now. An AppImage needs `/bin/sh`.
+- app/build (#536): a .flatpak made with NoSandbox has the software catalogue (version and release notes) where appstreamcli and its compose plugin are installed.
+- app/build: `Licenses` finds Go's license with a Go from Homebrew, MacPorts, Debian or Ubuntu; it failed with "no Go LICENSE in GOROOT".
+- app/pack (#537): AppImages are a few percent smaller, and take longer to write.
+- text/vt (#495): a picture that a program names on a network mount whose server is gone no longer hangs the terminal. `Write` waits for a file for one second at most.
+- font/sysfont (#534): `Match` and `Index.Match` no longer choose a condensed or expanded face, such as Arial Narrow for Arial, where the family has one of normal width.
+- cad/dwg, cad/dxf (531): a comma in the name of a layer, linetype, text style or sheet becomes an underscore, as AutoCAD does not allow it there. `Write` of cad/dwg now does the same with the other characters that are not allowed (`<>/\":;?*|=` and the backquote) and drops spaces around a name, as cad/dxf did already.
+- cad/cleanup (539): `ArcsFromSegments` makes a full circle only of a run that goes round. A corner rounded in steps so small that its ends are nearer than `Tolerance` became a circle; it is a short arc now.
+- cad/dwg (543): `Read` takes large files, of about 8 MB and more, which it refused as malformed.
+- cad/render (#529): a bold or italic text style that names the regular face's font file, as times.ttf, is drawn bold or italic where that file is installed.
+
+## 0.6.1 (2026-12-25)
+
+Release notes: [release/v0.6.1-notes.md](release/v0.6.1-notes.md).
+
+### RadUI
+- widget (#317, Windows): Narrator no longer says "new line" after each letter in a text field that had the focus when the window opened. A main loop of the app's own should call `Root.Step(nil)` for each new window before the next poll, as `Run` now does (see `StartAccess`).
+- text (#530): a program holds each font file in memory once, not once per theme, and uses the system's own straight from disk: about 150 MB less for the first theme on Windows, and as much again for each further one.
+- window (#524, macOS): without the graphics card a window draws only what changed, and a scrolled view moves its pixels, as on Linux: `Window.PreviousFrame` was always nil there. An app that changes something without saying so (`Invalidate`, or its own damage) can now show old pixels there too, as it already could on Linux and Windows; the full redraw had hidden that.
+
+### RadLib
+- text/vt (#513): after Ctrl+L the prompt has its mark again when the shell sends `OSC 133 ; A` before its prompt and not in it, so `Prompt` and `InputStart` find it.
+- text/vt (#521): bash 5.3 with `OSC 133 ; A` in its prompt no longer leaves a copy of a typed line taller than the window in the history, with a mark of its own, each time it draws it again.
+- sys/term/progress (#523): resizing the window of a busy computer no longer erases a line above the bars. Writer lines and finished bars wait until the size has settled, for up to three seconds.
+- font/sysfont (#525, Windows): `Scan` finds the fonts that app packages share, such as the Cascadia Code that comes with Windows Terminal, and others that the registry lists outside the font folders, so that they can be asked for by name. The default monospace font does not change.
+
+## 0.6.0 (2026-12-25)
+
+Release notes: [release/v0.6.0-notes.md](release/v0.6.0-notes.md).
 
 ### RadLib
 - text/vt (#360): the text of kitty's text sizing protocol (`OSC 66`) is shown, at the normal size. It was lost before. Programs that ask are still told that other sizes are not supported, also those that ask with `w=1`, as libvaxis and OpenTUI do.

@@ -77,6 +77,7 @@ func (cw *cocoaWindow) waitRender(timeout time.Duration) error {
 
 func (cw *cocoaWindow) forgetFrames() {
 	clear(cw.frames)
+	cw.unlockLast()
 	if cw.cur != nil { // asked for and not presented
 		cw.cur.Unlock()
 		cw.releaseView(cw.cur)
@@ -128,6 +129,7 @@ func (cw *cocoaWindow) presentRender(damage []gfx.Rect) {
 		return
 	}
 	cw.presents++
+	cw.unlockLast()
 	// The CPU renderer's surfaces aren't needed any more.
 	for _, s := range cw.surfaces {
 		cw.releaseView(s)

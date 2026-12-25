@@ -97,12 +97,18 @@ func ReadInfo(r io.ReaderAt, i int) (Info, int, error) {
 }
 
 func init() {
-	sfnthook.ReadInfo = func(r io.ReaderAt, i int) (any, []string, int, error) {
+	sfnthook.ReadInfo = func(r io.ReaderAt, i int) (any, []string, uint8, int, error) {
 		f, info, n, err := readInfo(r, i)
 		if err != nil {
-			return info, nil, n, err
+			return info, nil, 0, n, err
 		}
-		return info, f.otherFamilies(info.Family), n, nil
+		width := uint8(0)
+		if len(f.os2) >= 8 {
+			if w := f.os2.u16(6); w >= 1 && w <= 9 {
+				width = uint8(w)
+			}
+		}
+		return info, f.otherFamilies(info.Family), width, n, nil
 	}
 }
 

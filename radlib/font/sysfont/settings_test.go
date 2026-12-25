@@ -95,8 +95,23 @@ func TestPreferred(t *testing.T) {
 	if got := preferred("darwin", "system-ui", ""); !slices.Equal(got, sansFor("darwin")) {
 		t.Errorf("darwin: %q", got)
 	}
-	if got := preferred("windows", "monospace", ""); !slices.Equal(got, monoFor("windows")) {
-		t.Errorf("windows: %q", got)
+	// Cascadia Mono is in Windows's list only from a font directory (#525).
+	for _, c := range []struct {
+		fonts []Font
+		want  []string
+	}{
+		{nil, []string{"Consolas", "Courier New"}},
+		{[]Font{{Info: sfnt.Info{Family: "Cascadia Mono"}, registered: true}}, []string{"Consolas", "Courier New"}},
+		{[]Font{{Info: sfnt.Info{Family: "Cascadia Mono"}}}, monoFor("windows")},
+	} {
+		x := NewIndex(c.fonts, nil)
+		installedFonts = func() *Index { return x }
+		if got := preferred("windows", "monospace", ""); !slices.Equal(got, c.want) {
+			t.Errorf("windows with %v: %q, want %q", c.fonts, got, c.want)
+		}
+		if got := preferred("windows", "Cascadia Mono", ""); !slices.Equal(got, []string{"Cascadia Mono"}) {
+			t.Errorf("windows by name: %q", got)
+		}
 	}
 	if got := preferred("windows", "Arial", ""); !slices.Equal(got, []string{"Arial"}) {
 		t.Errorf("windows Arial: %q", got)

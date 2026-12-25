@@ -107,6 +107,7 @@ type graphics struct {
 	oldest *Image // of images, linked by Image.newer
 	newest *Image
 	work   imageWork
+	reads  fileReads
 	empty  emptyRows
 
 	// A chunked (m=1) transmission in progress.
@@ -718,13 +719,10 @@ func (s *Screen) kittyLoad(c *kittyCmd, payload []byte) (*Image, error) {
 	defer func() { s.addWork(c.work) }()
 	// Decode in place of a copy: a payload can be 85 MiB, or more
 	// with a larger image budget.
-	payload = bytes.TrimRight(payload, "=")
-	raw := make([]byte, base64.RawStdEncoding.DecodedLen(len(payload)))
-	n, err := base64.RawStdEncoding.Decode(raw, payload)
+	raw, err := decodeChunks(payload)
 	if err != nil {
 		return nil, fmt.Errorf("EINVAL:bad base64")
 	}
-	raw = raw[:n]
 	// consume removes a temp file or shm object once it proved to be an image.
 	consume := func(int) bool { return false }
 	switch c.medium {
@@ -741,7 +739,7 @@ func (s *Screen) kittyLoad(c *kittyCmd, payload []byte) (*Image, error) {
 		if n, ok := c.rawSize(s.imageLimit()); ok {
 			limit = min(limit, n) // a longer file holds nothing more of it
 		}
-		raw, consume, err = readMedium(c, string(raw), limit)
+		raw, consume, err = s.readMediumInTime(c, string(raw), limit)
 		if err != nil {
 			return nil, err
 		}
@@ -892,9 +890,9 @@ var shmDir = "/dev/shm"
 var errMedium = errors.New("EBADF:failed to read image file")
 
 // readMedium reads image data from a file, temp file or shared memory
-// object named in the payload. Program output chooses the name, and this
-// runs on the UI goroutine, so it must never block and never touch
-// anything but a regular file. consume removes a temp file or shm object;
+// object named in the payload. Program output chooses the name, so it must
+// never touch anything but a regular file. It can block all the same, on a
+// network mount whose server is gone: see readMediumInTime. consume removes a temp file or shm object;
 // the caller runs it once the data has decoded as an image, with how many
 // bytes of it that took, so output can't be used to delete other programs'
 // files. No more than limit bytes are read as data.
@@ -933,7 +931,7 @@ func readMedium(c *kittyCmd, name string, limit int64) (data []byte, consume fun
 	}
 	// Check where the path really leads, so a symlink can't smuggle in a
 	// device or a /proc file.
-	path, err = filepath.EvalSymlinks(path)
+	path, err = resolveMedium(path)
 	if err != nil {
 		return nil, nil, errMedium
 	}
@@ -1152,4 +1150,21 @@ func (s *Screen) kittyDelete(c *kittyCmd) {
 		}
 	}
 	s.markAllDirty()
+}
+
+// decodeChunks decodes base64 that is joined from the chunks of an image.
+// Most programs cut up the base64 of the whole image, but some (chafa) encode
+// each chunk on its own, with padding at its end.
+func decodeChunks(b64 []byte) ([]byte, error) {
+	raw := make([]byte, base64.RawStdEncoding.DecodedLen(len(b64)))
+	n := 0
+	for len(b64) > 0 {
+		chunk, rest, _ := bytes.Cut(b64, []byte("="))
+		m, err := base64.RawStdEncoding.Decode(raw[n:], chunk)
+		if err != nil {
+			return nil, err
+		}
+		n, b64 = n+m, bytes.TrimLeft(rest, "=")
+	}
+	return raw[:n], nil
 }

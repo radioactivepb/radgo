@@ -512,16 +512,28 @@ func (f *Fonts) find(ts *drawing.TextStyle) *face {
 		return f.given[0]
 	}
 	f.scan()
+	// The file that the style names, unless that is the regular face of a
+	// bold or italic style, whose own face is another file.
+	var regular *face
 	if ts.FontFile != "" {
 		for _, m := range f.list {
 			if strings.EqualFold(path.Base(strings.ReplaceAll(m.Path, `\`, "/")), file) && m.Index == 0 {
-				if x := f.load(m, weightOf(bold)); x != nil {
-					return x
+				x := f.load(m, weightOf(bold))
+				if x == nil {
+					continue
 				}
+				if italic && !m.Style.Italic || bold && max(m.Style.Weight, m.MaxWeight) < 600 {
+					regular = x
+					continue
+				}
+				return x
 			}
 		}
 	}
-	for _, more := range [][]string{nil, sysfont.SansSerif(), {"DejaVu Sans"}} {
+	for i, more := range [][]string{nil, sysfont.SansSerif(), {"DejaVu Sans"}} {
+		if i == 1 && regular != nil {
+			return regular
+		}
 		for _, fam := range append(families[:len(families):len(families)], more...) {
 			if m, ok := sysfont.Match(f.list, []string{fam}, weightOf(bold), italic); ok {
 				if x := f.load(m, weightOf(bold)); x != nil && x.sf.GlyphIndex('A') != 0 {

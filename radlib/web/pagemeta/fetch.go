@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 
+	"git.radon.win/radon/radgo/radlib/internal/redact"
 	"git.radon.win/radon/radgo/radlib/web/html"
 )
 
@@ -191,11 +192,11 @@ type StatusError struct {
 }
 
 func (e *StatusError) Error() string {
-	return fmt.Sprintf("pagemeta: %s: HTTP status %d", e.URL, e.StatusCode)
+	return fmt.Sprintf("pagemeta: %s: HTTP status %d", redact.URL(e.URL), e.StatusCode)
 }
 
 func get(ctx context.Context, rawURL string, o *Options, accept string) (*http.Response, error) {
-	u, err := url.Parse(rawURL)
+	u, err := redact.Parse(rawURL)
 	if err != nil {
 		return nil, fmt.Errorf("pagemeta: %w", err)
 	}

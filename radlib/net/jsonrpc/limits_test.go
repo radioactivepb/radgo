@@ -2,7 +2,10 @@ package jsonrpc
 
 import (
 	"context"
+	"io"
 	"math"
+	"net"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -103,5 +106,46 @@ func TestJSONRPCNegativeMaxQueuedBytes(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("the response was not read")
+	}
+}
+
+// Many small requests waiting for a handler take about MaxQueuedBytes of
+// memory, not many times that.
+func TestJSONRPCQueueMemory(t *testing.T) {
+	const limit = 8 << 20
+	for _, msg := range []string{
+		`{"jsonrpc":"2.0","method":""}`,
+		`{"jsonrpc":"2.0","method":"","id":1}`,
+		`[` + strings.Repeat(`{"jsonrpc":"2.0","method":""},`, 99) + `1]`,
+		`[{"jsonrpc":"2.0","method":""}` + strings.Repeat(`,1`, 999) + `]`,
+	} {
+		p1, p2 := net.Pipe()
+		h := HandlerFunc(func(ctx context.Context, _ *Request) (any, error) { <-ctx.Done(); return nil, nil })
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		c := New(p2, &Options{Handler: h, MaxConcurrent: 1, MaxQueuedBytes: limit})
+		go io.Copy(io.Discard, p1)
+		// Far more than fits, until the connection stops reading.
+		chunk := []byte(strings.Repeat(string(appendFrame(nil, HeaderFraming, []byte(msg))), 1+20000/len(msg)))
+		for {
+			p1.SetWriteDeadline(time.Now().Add(time.Second))
+			if _, err := p1.Write(chunk); err != nil {
+				break
+			}
+		}
+		runtime.GC()
+		runtime.ReadMemStats(&after)
+		c.mu.Lock()
+		n := len(c.queue)
+		c.mu.Unlock()
+		if grew := int64(after.HeapAlloc) - int64(before.HeapAlloc); grew > 2*limit {
+			t.Errorf("%.40s: %d messages queued in %d MiB, limit %d MiB", msg, n, grew>>20, limit>>20)
+		} else {
+			t.Logf("%.40s: %d messages queued in %.1f MiB, limit %d MiB", msg, n, float64(grew)/(1<<20), limit>>20)
+		}
+		c.Close()
+		p1.Close()
+		jsonrpcWaitDone(t, c)
 	}
 }

@@ -3,6 +3,7 @@
 package progress
 
 import (
+	"bytes"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -220,7 +221,13 @@ func TestLiveResizeDrag(t *testing.T) {
 		for i := range 60 {
 			w = min(max(w+rng.IntN(9)-5, 30), 80)
 			h = min(max(h+rng.IntN(5)-2, 12), 28)
+			// No draw is on its way to the terminal when the size changes:
+			// one that was sent for the size before can leave a copy of a
+			// bar, which no program can help.
+			d.mu.Lock()
+			drain(t, tm)
 			tm.Resize(w, h)
+			d.mu.Unlock()
 			// The pty is not this process's controlling terminal, so
 			// send the resize signal by hand.
 			syscall.Kill(os.Getpid(), syscall.SIGWINCH)
@@ -256,6 +263,63 @@ func TestLiveResizeDrag(t *testing.T) {
 // Bars in a window made too short for them stand still, so that the
 // rows that scrolled off its top are not left as a copy, and are drawn
 // in the rows there are when the window stays that short (#105).
+// drain waits until the screen has all that was written to the terminal.
+func drain(t *testing.T, tm *termtest.Term) {
+	t.Helper()
+	n := bytes.Count(tm.Raw(), []byte("drain"))
+	fmt.Fprint(tm.TTY, "\x1b]0;drain\a")
+	tm.WaitFor(wait, "the output so far", func([]string) bool { return bytes.Count(tm.Raw(), []byte("drain")) > n })
+}
+
+// The window gets a second size just after the display has asked for the
+// first, once or twice, as on a busy computer. The bars were wrapped at the first and are
+// not at the second, so a draw that goes by the first goes up too far. The
+// lines above the bars stay, whatever the display has to write (#523).
+func TestLiveResizeBetween(t *testing.T) {
+	for name, write := range map[string]func(*Display, *Bar){
+		"redraw": func(*Display, *Bar) {},
+		"Writer": func(d *Display, _ *Bar) { fmt.Fprintln(d.Writer(), "during") },
+		"Done":   func(_ *Display, b *Bar) { b.Done() },
+	} {
+		for _, looks := range []int{1, 2} {
+			t.Run(fmt.Sprint(name, looks), func(t *testing.T) {
+				d, tm := liveDisplay(t, 60, 20)
+				fmt.Fprintln(d.Writer(), "before")
+				d.Bar("alpha", 10, nil)
+				b := d.Bar("beta", 10, nil)
+				d.Spinner("gamma")
+				tm.WaitText(wait, "gamma")
+				d.mu.Lock()
+				drain(t, tm)
+				size, n := d.region.Size, 0
+				d.region.Size = func() (int, int, bool) {
+					cols, rows, ok := size()
+					if cols != 50 {
+						return cols, rows, ok
+					}
+					if n++; n == looks {
+						tm.Resize(60, 20)
+						tm.Resize(59, 20)
+					}
+					return cols, rows, ok
+				}
+				tm.Resize(50, 20)
+				d.mu.Unlock()
+				write(d, b)
+				tm.WaitFor(wait, "the bars at the new width", func(l []string) bool {
+					if name == "redraw" {
+						return strings.HasPrefix(l[1], "alpha") && len([]rune(l[1])) == 58
+					}
+					return strings.Contains(l[1], "during") || strings.Contains(l[1], "✓ beta")
+				})
+				if l := tm.Lines(); l[0] != "before" {
+					t.Errorf("the line above the bars is gone:\n%s", strings.Join(l, "\n"))
+				}
+			})
+		}
+	}
+}
+
 func TestLiveTooShort(t *testing.T) {
 	d, tm := liveDisplay(t, 50, 10)
 	a := d.Bar("alpha", 10, nil)

@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 // TestMain lets the test binary stand in for pkexec: Start runs it as
@@ -70,7 +71,7 @@ func TestMain(m *testing.M) {
 				um := syscall.Umask(0)
 				syscall.Umask(um)
 				fmt.Println("stray print") // must go to stderr, not the channel
-				return map[string]any{"env": os.Environ(), "wd": wd, "umask": um, "uid": r.Caller().UID, "sigpipe": sigpipeCaught(), "limits": readLimits()}, nil
+				return map[string]any{"env": os.Environ(), "wd": wd, "umask": um, "uid": r.Caller().UID, "sigpipe": sigpipeCaught(), "limits": readLimits(), "tty": hasTerminal()}, nil
 			},
 		}})
 		if err != nil {
@@ -465,6 +466,103 @@ func TestServeResetsLimits(t *testing.T) {
 			t.Errorf("RLIMIT_%s in the helper = %d, want %d", name, got, want)
 		}
 	}
+}
+
+// hasTerminal reports that this process has a controlling terminal.
+func hasTerminal() bool {
+	fd, err := syscall.Open("/dev/tty", syscall.O_RDWR|syscall.O_NOCTTY, 0)
+	if err == nil {
+		syscall.Close(fd)
+	}
+	return err == nil
+}
+
+// TestServeLeavesTerminal: the terminal the helper was started from can
+// neither stop nor end it, whatever the helper is in that session.
+func TestServeLeavesTerminal(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	exe, _ := os.Executable()
+	for name, argv := range map[string][]string{
+		"member":         {sh, "-c", `"$0"; :`, exe},
+		"group leader":   {sh, "-c", `set -m; "$0"; :`, exe},
+		"session leader": {exe},
+	} {
+		t.Run(name, func(t *testing.T) {
+			master, slave := openPty(t)
+			cmd := exec.Command(argv[0], argv[1:]...)
+			cmd.Env = []string{"ELEVATE_FAKE_PKEXEC=realserve"}
+			cmd.Stderr = slave
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 2}
+			in, _ := cmd.StdinPipe()
+			outR, outW, _ := os.Pipe()
+			defer outR.Close()
+			cmd.Stdout = outW
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			outW.Close()
+			slave.Close()
+			defer cmd.Wait()
+			defer cmd.Process.Kill()
+			h, err := handshake(outR, in, DefaultMaxMessage, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer syscall.Kill(h.PID(), syscall.SIGKILL)
+			answers := func(after string) {
+				t.Helper()
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				var st struct{ TTY bool }
+				if err := h.Call(ctx, "state", nil, &st, nil); err != nil {
+					t.Fatalf("after %s: %v", after, err)
+				}
+				if st.TTY {
+					t.Errorf("after %s: the helper has a terminal", after)
+				}
+			}
+			answers("the start")
+			for _, k := range []struct{ name, key string }{{"Ctrl-Z", "\x1a"}, {"Ctrl-C", "\x03"}, {"Ctrl-\\", "\x1c"}} {
+				if _, err := master.WriteString(k.key); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(100 * time.Millisecond) // a signal has no other sign
+				answers(k.name)
+			}
+			master.Close()
+			time.Sleep(100 * time.Millisecond)
+			answers("a hangup")
+			h.Close()
+		})
+	}
+}
+
+// openPty opens a new pseudo-terminal, or skips.
+func openPty(t *testing.T) (master, slave *os.File) {
+	fd, err := syscall.Open("/dev/ptmx", syscall.O_RDWR|syscall.O_NOCTTY|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		t.Skip("no pseudo-terminals:", err)
+	}
+	master = os.NewFile(uintptr(fd), "ptmx")
+	t.Cleanup(func() { master.Close() })
+	var unlock, n int32
+	for _, c := range []struct {
+		req uintptr
+		arg *int32
+	}{{syscall.TIOCSPTLCK, &unlock}, {syscall.TIOCGPTN, &n}} {
+		if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, uintptr(fd), c.req, uintptr(unsafe.Pointer(c.arg))); e != 0 {
+			t.Skip("no pseudo-terminals:", e)
+		}
+	}
+	slave, err = os.OpenFile("/dev/pts/"+strconv.Itoa(int(n)), os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Skip("no pseudo-terminals:", err)
+	}
+	t.Cleanup(func() { slave.Close() })
+	return master, slave
 }
 
 // sigpipeCaught reports from /proc/self/status that SIGPIPE has a

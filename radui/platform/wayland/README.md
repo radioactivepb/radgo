@@ -929,6 +929,7 @@ Callback is wl\_callback.
 type Callback struct {
     Proxy
     OnDone func(data uint32)
+    // contains filtered or unexported fields
 }
 ```
 
@@ -3408,6 +3409,7 @@ type Surface struct {
     Proxy
     OnEnter, OnLeave       func(output uint32)
     OnPreferredBufferScale func(scale int32)
+    // contains filtered or unexported fields
 }
 ```
 
@@ -3454,7 +3456,7 @@ DamageBuffer marks a region, in buffer coordinates, as changed (wl\_surface v4\+
 func (s *Surface) Destroy() error
 ```
 
-Destroy deletes the surface.
+Destroy deletes the surface. Callbacks of Frame that are not done yet go with it: OnDone is not called any more.
 
 <a name="Surface.Dispatch"></a>
 ### func (\*Surface) Dispatch
@@ -3472,7 +3474,7 @@ Dispatch decodes event op for the Surface (Object).
 func (s *Surface) Frame() (*Callback, error)
 ```
 
-Frame requests a callback when it is a good time to draw the next frame.
+Frame requests a callback when it is a good time to draw the next frame. It is not called once the surface is destroyed.
 
 <a name="Surface.SetBufferScale"></a>
 ### func (\*Surface) SetBufferScale

@@ -33,6 +33,9 @@ func fxContentOnScreen(w *Window) image.Rectangle {
 // fxCheckSettings checks what can be seen without looking at the screen.
 func fxCheckSettings(t *testing.T, w *Window, translucent, blur bool) {
 	t.Helper()
+	// With Reduce transparency on, as on GitHub's Macs, SetBlur returns
+	// false, but the effect is there and macOS draws it as a plain colour.
+	blur = blur || w.translucent && w.blur
 	cw := w.be.(*cocoaWindow)
 	if cw.win.SendBool("isOpaque") == translucent {
 		t.Errorf("isOpaque is %v", translucent)

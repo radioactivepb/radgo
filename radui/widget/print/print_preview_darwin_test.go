@@ -332,6 +332,9 @@ func TestPrintPreviewStartsAsSetupE2E(t *testing.T) {
 		{"a4-portrait", macPrefs{orient: 1, paperW: pdf.A4.Width, paperH: pdf.A4.Height}.setup(), orientPortrait},
 		{"a5-landscape", macPrefs{orient: 2, paperW: pdf.A5.Width, paperH: pdf.A5.Height}.setup(), orientLandscape},
 	} {
+		for len(shown) > 0 {
+			<-shown // a preview that the panel before made more than once
+		}
 		c := start(func() (*Setup, error) {
 			return Widget(context.Background(), widget.NewMarkdownView("Hello."), &Options{Parent: a.parent, Setup: tc.setup})
 		})

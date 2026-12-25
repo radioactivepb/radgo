@@ -46,7 +46,13 @@ func movePortal(ctx context.Context, abs string) error {
 	}
 	bus, err := dbus.SessionClientContext(ctx)
 	if err != nil {
-		if cerr := ctx.Err(); cerr != nil {
+		cerr := ctx.Err()
+		if d, ok := ctx.Deadline(); cerr == nil && ok && !time.Now().Before(d) {
+			// The connection's own timer, set from ctx's deadline, can
+			// go off a moment before ctx says that it has ended.
+			cerr = context.DeadlineExceeded
+		}
+		if cerr != nil {
 			// Not ErrNoTrash, which has apps offer to delete for good.
 			return fmt.Errorf("trash: %s: %w (portal: %v)", abs, cerr, err)
 		}

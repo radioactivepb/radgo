@@ -212,6 +212,7 @@ func (s *Screen) collectUnderlines() {
 		markLines(s.editStash.rows)
 	}
 	markLines(s.prompt.held)
+	markLines([][]Cell{s.prompt.turn.row})
 	markLines(s.cleared.rows)
 	mark(s.cur.style.UL)
 	markStored := func(cl *cline) { cl.eachUnderline(mark) }

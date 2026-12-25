@@ -42,6 +42,8 @@ Everything runs on the UI goroutine: a Binding asks the server from there and ge
 
 Edits from the server (rename, quick fixes, workspace/applyEdit) change open documents through lsp.Document.Apply, and change other files only inside the folders the program lists (EditFolders). No file that an editor bound by this package holds is written, whichever server it is bound to: an edit that would is refused as a whole. So Detach a binding, or close its Workspace or Servers, when the program is done with the editor, also when its window closes. Every running server whose workspace has a written file, or whose folders are not known (Attach), is told (lsp.Client.FilesChanged).
 
+No rename, quick fix or other workspace edit from a server changes what is in the folder of a version control system (.git, .hg or .svn), whose hooks and settings can name commands to run: one that names such a file, open or not, is refused as a whole, also for a file the user opened there. The name is matched in any case, in the path as the server writes it and where its links lead; on Windows also with dots or spaces after it, with a stream (".git::\$INDEX\_ALLOCATION") or as a short name such as GIT\~1. Format Document and completion, which change only the text of the editor they were asked from, work there. This does not make server edits safe to take from a server that is not trusted: it can still change a build script or another file of the project that something will run.
+
 Many servers, clangd among them, do not say which version of a document their edits are for, and may read the other open documents at any time before they answer. So a rename, quick fix or server command is refused as a whole, with a toast, when a document it changes, other than the one it was asked from, was typed in while the server worked, and when one was opened or closed since the server was asked.
 
 ### Semantic tokens
@@ -258,7 +260,8 @@ type Options struct {
     // EditFolders are the folders in which rename and code actions may
     // change files that no editor holds (lsp.ApplyFile). A workspace
     // edit that touches any other file is refused as a whole, with a
-    // toast. Nil refuses every file that is not open.
+    // toast, and so is one that touches a file in a .git, .hg or .svn
+    // folder, wherever it is. Nil refuses every file that is not open.
     EditFolders []string
     // NoHover turns off hover text; diagnostics still show when the
     // pointer rests on them. NoSignatureHelp turns off signature help.
@@ -554,7 +557,8 @@ type WorkspaceOptions struct {
     // EditFolders are the folders in which rename, code actions and the
     // server's own edits (workspace/applyEdit) may change files that no
     // editor holds; they replace each Binding's Options.EditFolders.
-    // Nil refuses every file that is not open.
+    // Nil refuses every file that is not open. Files in .git, .hg and
+    // .svn folders are never changed (see the package comment).
     EditFolders []string
 }
 ```

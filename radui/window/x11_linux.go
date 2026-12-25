@@ -102,7 +102,10 @@ type x11Backend struct {
 	argbCmap uint32
 	grabber  *x11Window // the popup holding the grab
 	ptrGrab  bool       // it holds the pointer
-	kbGrab   bool       // it holds the keyboard
+	// heldGrab is the window that has the pointer for the buttons held in
+	// it, after a popup's grab that they were pressed under has ended.
+	heldGrab *x11Window
+	kbGrab   bool // it holds the keyboard
 
 	// Monitors (x11monitor_linux.go). rr is nil without RandR 1.2;
 	// monitors is never empty; rootW and rootH are the root window's
@@ -1148,6 +1151,7 @@ func (ww *x11Window) close() {
 	if ww.pop != nil {
 		ww.closePopup()
 	}
+	b.endHeldGrab(ww)
 	b.dropLock(ww)
 	if ww.frameWait && !ww.fenceDone {
 		b.c.Forget(ww.fence)
@@ -1270,13 +1274,7 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			x, y := ww.pos(ie)
 			mods := b.keys.mods(ie.State)
 			if ie.Mode == 1 { // another client grabbed the pointer: end the drag
-				for j := len(ww.held) - 1; j >= 0; j-- {
-					b.app.push(ButtonEvent{ww.w, ww.held[j], false, x, y, mods})
-				}
-				if len(ww.held) > 0 {
-					ww.ups.add(b.app, false, x11Release{})
-				}
-				ww.held = ww.held[:0]
+				ww.releaseHeld(x, y, mods)
 			}
 			if len(ww.held) == 0 {
 				b.app.push(PointerEvent{ww.w, PointerLeave, x, y, mods})
@@ -1286,6 +1284,7 @@ func (b *x11Backend) dispatch(evs [][]byte) {
 			}
 		case x11.EvUnmapNotify:
 			b.dndUnmapped(ww)
+			ww.unmapped()
 		case x11.EvFocusIn:
 			fe := x11.DecodeFocus(ev)
 			if fe.Mode == 1 || fe.Mode == 2 || fe.Detail > 4 { // grabs, pointer and none details
@@ -1560,12 +1559,16 @@ func (ww *x11Window) button(ie x11.InputEvent, pressed bool) {
 			// gets the release (a grab moved the pointer to a popup),
 			// or it was already released for it.
 			b.routeRelease(ww, ie, btn)
+			if h := b.heldGrab; h != nil && len(h.held) == 0 {
+				b.endHeldGrab(h) // the release after a cancelled drag
+			}
 			return
 		}
 	}
 	b.app.push(ButtonEvent{ww.w, btn, pressed, x, y, mods})
 	if !pressed && len(ww.held) == 0 {
 		b.dndUp(ww, ie)
+		b.endHeldGrab(ww)
 	}
 	if !pressed && len(ww.held) == 0 && !ww.inside {
 		// The drag ended outside the window.
@@ -1584,6 +1587,9 @@ func (ww *x11Window) button(ie x11.InputEvent, pressed bool) {
 // being dragged. It reports whether the event is done with.
 func (b *x11Backend) skipPointer(ww *x11Window, code uint8, ie x11.InputEvent) bool {
 	ww.orgX, ww.orgY = int(ie.RootX)-int(ie.X), int(ie.RootY)-int(ie.Y)
+	if b.heldGrab != nil && ie.Mode == 1 && (code == x11.EvEnterNotify || code == x11.EvLeaveNotify) {
+		return true // holdPointer's grab, for the pointer still where it was
+	}
 	if b.grabber == nil || !b.ptrGrab {
 		return false
 	}
@@ -1603,6 +1609,62 @@ func (b *x11Backend) skipPointer(ww *x11Window, code uint8, ie x11.InputEvent) b
 		return len(ww.held) == 0
 	}
 	return false
+}
+
+// releaseHeld releases the buttons held in ww whose own releases will not
+// come, at (x, y).
+func (ww *x11Window) releaseHeld(x, y float64, mods Mods) {
+	if len(ww.held) == 0 {
+		return
+	}
+	b := ww.b
+	for i := len(ww.held) - 1; i >= 0; i-- {
+		b.app.push(ButtonEvent{ww.w, ww.held[i], false, x, y, mods})
+	}
+	ww.held = ww.held[:0]
+	ww.ups.add(b.app, false, x11Release{})
+}
+
+// unmapped is for a window that left the screen (minimized, hidden, on
+// another workspace). The server ends the grab of a press in it then, and
+// sends neither the release nor always a leave.
+func (ww *x11Window) unmapped() {
+	b := ww.b
+	if b.heldGrab == ww {
+		b.heldGrab = nil // over with the window
+	}
+	was := ww.inside || len(ww.held) > 0
+	mods := b.keys.mods(b.state)
+	ww.releaseHeld(lostPos, lostPos, mods)
+	ww.inside = false
+	if was {
+		b.app.push(PointerEvent{ww.w, PointerLeave, lostPos, lostPos, mods})
+	}
+	if b.ptrFocus == ww {
+		b.ptrFocus = nil
+	}
+}
+
+// holdPointer keeps the pointer for a window with a button down, now that the
+// popup's grab ends that the press came under: it has no grab of its own, and
+// its release would go to whatever is under the pointer. It reports whether
+// there is such a window.
+func (b *x11Backend) holdPointer(closing *x11Window) bool {
+	for _, ww := range b.windows {
+		if ww != closing && len(ww.held) > 0 && ww.w.Visible() && b.grabPointer(ww.id) {
+			b.heldGrab = ww
+			return true
+		}
+	}
+	return false
+}
+
+// endHeldGrab ends holdPointer's grab for ww.
+func (b *x11Backend) endHeldGrab(ww *x11Window) {
+	if b.heldGrab == ww {
+		b.heldGrab = nil
+		b.ungrabPointer()
+	}
 }
 
 // routeRelease gives a button release to the app's window that holds

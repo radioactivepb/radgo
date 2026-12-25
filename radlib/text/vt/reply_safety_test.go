@@ -60,58 +60,110 @@ func checkReplySafe(t *testing.T, request, reply string) {
 // Every reply that repeats something from the request is tried with each
 // hostile text in that place.
 func TestNoReplyRepeatsControls(t *testing.T) {
-	requests := map[string]func(p string) string{
-		// XTGETTCAP with a name that isn't hex is answered with the name.
-		"XTGETTCAP":         func(p string) string { return "\x1bP+q" + p + "\x1b\\" },
-		"XTGETTCAP, second": func(p string) string { return "\x1bP+q544e;" + p + ";436f\x1b\\" },
-		// One that is hex for the hostile text: unknown, answered in hex.
-		"XTGETTCAP, hex": func(p string) string { return "\x1bP+q" + hex.EncodeToString([]byte(p)) + "\x1b\\" },
-		// DECRQSS for a setting that doesn't exist.
-		"DECRQSS": func(p string) string { return "\x1bP$q" + p + "\x1b\\" },
-		// Kitty graphics: a file that isn't there, a shared memory name,
-		// a number that isn't one; errors quote what failed.
-		"kitty file":         func(p string) string { return "\x1b_Gi=7,a=t,t=f;" + b64("/tmp/radterm-none"+p) + "\x1b\\" },
-		"kitty file, query":  func(p string) string { return "\x1b_Gi=7,a=q,t=f;" + b64("/tmp/radterm-none"+p) + "\x1b\\" },
-		"kitty temp file":    func(p string) string { return "\x1b_Gi=7,a=t,t=t;" + b64("/tmp/tty-graphics-protocol"+p) + "\x1b\\" },
-		"kitty relative":     func(p string) string { return "\x1b_Gi=7,a=t,t=f;" + b64("relative"+p) + "\x1b\\" },
-		"kitty shm":          func(p string) string { return "\x1b_Gi=7,a=t,t=s;" + b64("radterm-none"+p) + "\x1b\\" },
-		"kitty raw payload":  func(p string) string { return "\x1b_Gi=7,a=t,f=100;" + p + "\x1b\\" },
-		"kitty bad key":      func(p string) string { return "\x1b_Gi=7,a=t,f=" + p + ";AAAA\x1b\\" },
-		"kitty bad action":   func(p string) string { return "\x1b_Gi=7,a=" + p + ";AAAA\x1b\\" },
-		"kitty by number":    func(p string) string { return "\x1b_GI=7,a=p,x=" + p + "\x1b\\" },
-		"kitty unknown key":  func(p string) string { return "\x1b_Gi=7," + p + "=1,a=p\x1b\\" },
-		"kitty put, missing": func(p string) string { return "\x1b_Gi=99,a=p;" + p + "\x1b\\" },
-		// OSC queries that name what they ask about.
-		"OSC 21":          func(p string) string { return "\x1b]21;" + p + "=?\x1b\\" },
-		"OSC 21, BEL":     func(p string) string { return "\x1b]21;foreground=?;" + p + "=?\a" },
-		"OSC 22":          func(p string) string { return "\x1b]22;?" + p + ",__current__\x1b\\" },
-		"OSC 22, set":     func(p string) string { return "\x1b]22;" + p + "\x1b\\\x1b]22;?__current__\x1b\\" },
-		"OSC 4":           func(p string) string { return "\x1b]4;" + p + ";?\x1b\\" },
-		"OSC 4, pair":     func(p string) string { return "\x1b]4;1;?;" + p + ";?\a" },
-		"OSC 10":          func(p string) string { return "\x1b]10;?;" + p + "\x1b\\" },
-		"OSC 52":          func(p string) string { return "\x1b]52;c" + p + ";?\x1b\\" },
-		"OSC 52, primary": func(p string) string { return "\x1b]52;" + p + "p;?\a" },
-		"OSC 99":          func(p string) string { return "\x1b]99;i=" + p + ":p=?;\x1b\\" },
-		"OSC 99, late id": func(p string) string { return "\x1b]99;p=?:i=x" + p + ";\x1b\\" },
-		// CSI requests whose parameters are echoed as numbers.
-		"DECRQM":   func(p string) string { return "\x1b[?" + p + "$p" },
-		"XTMODKEY": func(p string) string { return "\x1b[?" + p + "m" },
-		"DSR":      func(p string) string { return "\x1b[" + p + "6n" },
-	}
-	for name, request := range requests {
+	for name, request := range echoRequests {
 		for _, p := range hostile {
-			s, rep := newTest(20, 5)
-			s.SetColors(testColors())
-			s.SetClipboardHandler(func(req ClipboardRequest) {
-				if req.Query {
-					s.ClipboardReply(req, []byte("clipboard\ntext"))
-				}
-			})
 			in := request(p)
-			feed(s, in)
-			checkReplySafe(t, name+": "+in, string(*rep))
+			checkReplySafe(t, name+": "+in, echoReply(in))
 		}
 	}
+}
+
+// Nor may a reply carry the program's own words, which would be left on
+// the shell's command line for the user's next Enter: neither a command
+// line nor a single word, as the ; of the reply's own form separates
+// commands too.
+func TestNoReplyRepeatsText(t *testing.T) {
+	for name, request := range echoRequests {
+		for _, p := range []string{"|marker x >y #", "x;marker", "$(marker)", "`marker`", "&marker", "marker", "c marker", "p\u00a0marker"} {
+			in := request(p)
+			reply := echoReply(in)
+			if strings.HasPrefix(name, "OSC 99") {
+				// The id is repeated, if it has the form of one.
+				reply = strings.Replace(reply, "i=marker", "", 1)
+				reply = strings.Replace(reply, "i=xmarker", "", 1)
+			}
+			if strings.Contains(reply, "marker") {
+				t.Errorf("%s: request %q: reply %q repeats the program's text", name, in, reply)
+			}
+		}
+	}
+}
+
+// Queries that programs do send keep the answers they get.
+func TestReplyNames(t *testing.T) {
+	for _, tt := range []struct{ in, want string }{
+		{"\x1b]52;c;?\a", "\x1b]52;c;eA==\a"},
+		{"\x1b]52;p;?\a", "\x1b]52;p;eA==\a"},
+		{"\x1b]52;;?\a", "\x1b]52;;eA==\a"},
+		{"\x1b]52;pc;?\a", "\x1b]52;pc;eA==\a"},
+		{"\x1b]52;s0;?\a", "\x1b]52;s0;eA==\a"},
+		{"\x1b]52;cxcc!;?\a", "\x1b]52;c;eA==\a"}, // each known letter once
+		{"\x1b]22;pointer\a\x1b]22;?__current__\a", "\x1b]22;pointer\a"},
+		{"\x1b]22;left_ptr\a\x1b]22;?__current__,left_ptr\a", "\x1b]22;left_ptr,1\a"},
+		{"\x1b]22;marker\a\x1b]22;?__current__,marker\a", "\x1b]22;default,0\a"},
+		{"\x1b]21;cursor=?;no such=?\a", "\x1b]21;cursor=;unknown=bm8gc3VjaA\a"},
+	} {
+		s, rep := newTest(20, 5)
+		s.pointerKnown = func(n string) bool { return n == "pointer" || n == "left_ptr" }
+		s.SetClipboardHandler(func(req ClipboardRequest) { s.ClipboardReply(req, []byte("x")) })
+		feed(s, tt.in)
+		if got := string(*rep); got != tt.want {
+			t.Errorf("%q: reply %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+// echoReply is what a screen with every handler set answers in with.
+func echoReply(in string) string {
+	s, rep := newTest(20, 5)
+	s.SetColors(testColors())
+	s.SetClipboardHandler(func(req ClipboardRequest) {
+		if req.Query {
+			s.ClipboardReply(req, []byte("clipboard\ntext"))
+		}
+	})
+	feed(s, in)
+	return string(*rep)
+}
+
+// echoRequests are requests with room for text p of the program's own.
+var echoRequests = map[string]func(p string) string{
+	// XTGETTCAP with a name that isn't hex is answered with the name.
+	"XTGETTCAP":         func(p string) string { return "\x1bP+q" + p + "\x1b\\" },
+	"XTGETTCAP, second": func(p string) string { return "\x1bP+q544e;" + p + ";436f\x1b\\" },
+	// One that is hex for the hostile text: unknown, answered in hex.
+	"XTGETTCAP, hex": func(p string) string { return "\x1bP+q" + hex.EncodeToString([]byte(p)) + "\x1b\\" },
+	// DECRQSS for a setting that doesn't exist.
+	"DECRQSS": func(p string) string { return "\x1bP$q" + p + "\x1b\\" },
+	// Kitty graphics: a file that isn't there, a shared memory name,
+	// a number that isn't one; errors quote what failed.
+	"kitty file":         func(p string) string { return "\x1b_Gi=7,a=t,t=f;" + b64("/tmp/radterm-none"+p) + "\x1b\\" },
+	"kitty file, query":  func(p string) string { return "\x1b_Gi=7,a=q,t=f;" + b64("/tmp/radterm-none"+p) + "\x1b\\" },
+	"kitty temp file":    func(p string) string { return "\x1b_Gi=7,a=t,t=t;" + b64("/tmp/tty-graphics-protocol"+p) + "\x1b\\" },
+	"kitty relative":     func(p string) string { return "\x1b_Gi=7,a=t,t=f;" + b64("relative"+p) + "\x1b\\" },
+	"kitty shm":          func(p string) string { return "\x1b_Gi=7,a=t,t=s;" + b64("radterm-none"+p) + "\x1b\\" },
+	"kitty raw payload":  func(p string) string { return "\x1b_Gi=7,a=t,f=100;" + p + "\x1b\\" },
+	"kitty bad key":      func(p string) string { return "\x1b_Gi=7,a=t,f=" + p + ";AAAA\x1b\\" },
+	"kitty bad action":   func(p string) string { return "\x1b_Gi=7,a=" + p + ";AAAA\x1b\\" },
+	"kitty by number":    func(p string) string { return "\x1b_GI=7,a=p,x=" + p + "\x1b\\" },
+	"kitty unknown key":  func(p string) string { return "\x1b_Gi=7," + p + "=1,a=p\x1b\\" },
+	"kitty put, missing": func(p string) string { return "\x1b_Gi=99,a=p;" + p + "\x1b\\" },
+	// OSC queries that name what they ask about.
+	"OSC 21":          func(p string) string { return "\x1b]21;" + p + "=?\x1b\\" },
+	"OSC 21, BEL":     func(p string) string { return "\x1b]21;foreground=?;" + p + "=?\a" },
+	"OSC 22":          func(p string) string { return "\x1b]22;?" + p + ",__current__\x1b\\" },
+	"OSC 22, set":     func(p string) string { return "\x1b]22;" + p + "\x1b\\\x1b]22;?__current__\x1b\\" },
+	"OSC 4":           func(p string) string { return "\x1b]4;" + p + ";?\x1b\\" },
+	"OSC 4, pair":     func(p string) string { return "\x1b]4;1;?;" + p + ";?\a" },
+	"OSC 10":          func(p string) string { return "\x1b]10;?;" + p + "\x1b\\" },
+	"OSC 52":          func(p string) string { return "\x1b]52;c" + p + ";?\x1b\\" },
+	"OSC 52, primary": func(p string) string { return "\x1b]52;" + p + "p;?\a" },
+	"OSC 99":          func(p string) string { return "\x1b]99;i=" + p + ":p=?;\x1b\\" },
+	"OSC 99, late id": func(p string) string { return "\x1b]99;p=?:i=x" + p + ";\x1b\\" },
+	// CSI requests whose parameters are echoed as numbers.
+	"DECRQM":   func(p string) string { return "\x1b[?" + p + "$p" },
+	"XTMODKEY": func(p string) string { return "\x1b[?" + p + "m" },
+	"DSR":      func(p string) string { return "\x1b[" + p + "6n" },
 }
 
 // The reply to a kitty graphics error never names the path, and the same
@@ -186,7 +238,7 @@ func TestXTGETTCAPAnswers(t *testing.T) {
 	// Several at once: a reply for each, known or not, in order.
 	s, rep = newTest(80, 24)
 	feed(s, "\x1bP+q"+hex.EncodeToString([]byte("Tc"))+";"+hex.EncodeToString([]byte("nope"))+";zz;;"+hex.EncodeToString([]byte("Co"))+"\x1b\\")
-	want := "\x1bP1+r5463\x1b\\" + "\x1bP0+r6e6f7065\x1b\\" + "\x1bP0+rzz\x1b\\" + "\x1bP0+r\x1b\\" + "\x1bP1+r436f=323536\x1b\\"
+	want := "\x1bP1+r5463\x1b\\" + "\x1bP0+r6e6f7065\x1b\\" + "\x1bP0+r\x1b\\" + "\x1bP0+r\x1b\\" + "\x1bP1+r436f=323536\x1b\\"
 	if got := string(*rep); got != want {
 		t.Errorf("list: reply %q, want %q", got, want)
 	}

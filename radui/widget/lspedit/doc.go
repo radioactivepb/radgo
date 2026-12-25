@@ -55,6 +55,18 @@
 // workspace has a written file, or whose folders are not known (Attach),
 // is told (lsp.Client.FilesChanged).
 //
+// No rename, quick fix or other workspace edit from a server changes what
+// is in the folder of a version control system (.git, .hg or .svn), whose
+// hooks and settings can name commands to run: one that names such a file,
+// open or not, is refused as a whole, also for a file the user opened
+// there. The name is matched in any case, in the path as the server writes
+// it and where its links lead; on Windows also with dots or spaces after
+// it, with a stream (".git::$INDEX_ALLOCATION") or as a short name such as
+// GIT~1. Format Document and completion, which change only the text of the
+// editor they were asked from, work there. This does not make server edits
+// safe to take from a server that is not trusted: it can still change a
+// build script or another file of the project that something will run.
+//
 // Many servers, clangd among them, do not say which version of a document
 // their edits are for, and may read the other open documents at any time
 // before they answer. So a rename, quick fix or server command is refused

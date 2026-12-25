@@ -26,6 +26,14 @@ func text(s *Screen) string {
 	return b.String()
 }
 
+// zshIf is the shell a test runs: zsh, or one that sends OSC 133 marks.
+func zshIf(zsh bool) ShellKind {
+	if zsh {
+		return ShellZsh
+	}
+	return ShellOther
+}
+
 func newTest(cols, rows int) (*Screen, *[]byte) {
 	var replies []byte
 	s := NewScreen(cols, rows, &Options{OnReply: func(b []byte) { replies = append(replies, b...) }})

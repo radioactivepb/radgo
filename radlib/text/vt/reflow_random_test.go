@@ -73,7 +73,7 @@ func TestResizesLoseNoText(t *testing.T) {
 		}
 		s := NewScreen(cols, rows, &Options{Scrollback: 1000, TextSizing: true})
 		zsh := r.IntN(2) == 0
-		s.SetEraseStartsPrompt(zsh)
+		s.SetShell(zshIf(zsh))
 		s.PtySized(cols)
 		for range r.IntN(5) {
 			line()

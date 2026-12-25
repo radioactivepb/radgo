@@ -1,0 +1,335 @@
+package terminal
+
+import (
+	"encoding/base64"
+	"fmt"
+	"image"
+	"image/color"
+	"io"
+	"math/rand/v2"
+	"strings"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/doc/pdf"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/gfx/pdfcanvas"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/widgettest"
+)
+
+// kitty is a command of kitty's graphics protocol that sends m, with the
+// control data ctl.
+func kitty(m *image.NRGBA, ctl string) string {
+	return fmt.Sprintf("\x1b_Gq=2,f=32,s=%d,v=%d,%s;%s\x1b\\", m.Rect.Dx(), m.Rect.Dy(), ctl,
+		base64.StdEncoding.EncodeToString(m.Pix))
+}
+
+// filled is a picture of one colour.
+func filled(w, h int, c color.NRGBA) *image.NRGBA {
+	m := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for i := 0; i < len(m.Pix); i += 4 {
+		m.Pix[i], m.Pix[i+1], m.Pix[i+2], m.Pix[i+3] = c.R, c.G, c.B, c.A
+	}
+	return m
+}
+
+// gradient is a picture no two rows or columns of which are the same.
+func gradient(w, h int, blue, alpha uint8) *image.NRGBA {
+	m := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			m.SetNRGBA(x, y, color.NRGBA{uint8(x * 255 / w), uint8(y * 255 / h), blue, alpha})
+		}
+	}
+	return m
+}
+
+// placeholders is the text that shows the virtual placement of image id on
+// cols by rows cells.
+func placeholders(id, cols, rows int) string {
+	marks := []rune{0x305, 0x30D, 0x30E, 0x310, 0x312, 0x33D, 0x33E, 0x33F}
+	var b strings.Builder
+	fmt.Fprintf(&b, "\x1b[38;5;%dm", id)
+	for y := range rows {
+		for x := range cols {
+			b.WriteRune(0x10EEEE)
+			b.WriteRune(marks[y])
+			b.WriteRune(marks[x])
+		}
+		if y < rows-1 {
+			fmt.Fprintf(&b, "\n\x1b[%dD", cols)
+		}
+	}
+	b.WriteString("\x1b[39m")
+	return b.String()
+}
+
+// randomPicture is a program's command that shows, moves, changes or takes
+// away a picture.
+func randomPicture(rng *rand.Rand, cols, rows int) string {
+	n := rng.IntN
+	id := 1 + n(5)
+	m := gradient(1+n(90), 1+n(70), uint8(n(256)), []uint8{255, 255, 120}[n(3)])
+	z := []int{0, 0, 1, -1, -2, -1 << 30, -1<<30 - 1}[n(7)]
+	at := fmt.Sprintf("\x1b[%d;%dH", 1+n(rows), 1+n(cols))
+	switch n(12) {
+	case 0:
+		return fmt.Sprintf("\x1b_Gq=2,a=d,d=%c,i=%d\x1b\\", "aAiI"[n(4)], id)
+	case 1:
+		return fmt.Sprintf("%s\x1b_Gq=2,a=p,i=%d,p=%d,z=%d,X=%d,Y=%d\x1b\\", at, id, n(3), z, n(6), n(12))
+	case 2:
+		return fmt.Sprintf("%s\x1b_Gq=2,a=p,i=%d,x=%d,y=%d,w=%d,h=%d,c=%d\x1b\\", at, id, n(20), n(20), 1+n(60), 1+n(40), 1+n(12))
+	case 3, 4:
+		w, h := 1+n(8), 1+n(5)
+		return kitty(m, fmt.Sprintf("a=T,U=1,i=%d,c=%d,r=%d", id, w, h)) + at + placeholders(id, w, h)
+	case 5:
+		return at + "\x1bPq#1;2;90;20;10#1!40~-!30N-\x1b\\"
+	case 6:
+		return kitty(gradient(20, 10, 200, 255), fmt.Sprintf("a=f,i=%d,r=1", id)) // changes the frame shown
+	case 7:
+		return at + kitty(m, fmt.Sprintf("a=T,i=%d,c=%d,r=%d,z=%d", id, 1+n(12), 1+n(6), z))
+	}
+	return at + kitty(m, fmt.Sprintf("a=T,i=%d,z=%d,C=%d", id, z, n(2)))
+}
+
+// pictureRig is a grid of the given size in cells, with 1 device pixel to
+// the logical one.
+func pictureRig(t testing.TB, scheme widget.Scheme) (*gridW, *widgettest.Harness) {
+	g := newGridW(&Options{Pictures: PicturesShown})
+	h := harness(t, g, 420, 260, scheme)
+	return g, h
+}
+
+// at returns the colour shown at a pixel of a cell.
+func (g *gridW) at(s *image.RGBA, col, row, x, y int) color.NRGBA {
+	x += int(pad) + col*g.c.cellPx[0]
+	y += int(pad) + row*g.c.cellPx[1]
+	return color.NRGBA(s.RGBAAt(x, y))
+}
+
+// TestPicturesShown shows pictures of all three protocols, and as
+// placeholders, and compares their pixels with what the programs sent.
+func TestPicturesShown(t *testing.T) {
+	g, h := pictureRig(t, widget.Dark)
+	c := g.c
+	cw, ch := c.cellPx[0], c.cellPx[1]
+	m := gradient(3*cw, 2*ch, 90, 255)
+	c.write([]byte("\x1b[2;3H" + kitty(m, "a=T,i=1")))
+	c.write([]byte("\x1b[5;1H\x1bP9;1q#1;2;100;0;0#1!20~\x1b\\"))
+	c.write([]byte("\x1b[6;1H" + kitty(m, "a=T,U=1,i=7,c=3,r=2") + placeholders(7, 3, 2)))
+	h.Frame()
+	s := h.Image()
+	for y := range 2 * ch {
+		for x := range 3 * cw {
+			want := m.NRGBAAt(x, y)
+			if got := g.at(s, 2, 1, x, y); got != want {
+				t.Fatalf("kitty: pixel %d,%d is %v, want %v", x, y, got, want)
+			}
+			if got := g.at(s, 0, 5, x, y); got != want {
+				t.Fatalf("placeholders: pixel %d,%d is %v, want %v", x, y, got, want)
+			}
+		}
+	}
+	if got := g.at(s, 0, 4, 10, 3); got != (color.NRGBA{255, 0, 0, 255}) {
+		t.Errorf("sixel: %v", got)
+	}
+	bg := g.at(s, 20, 8, 0, 0)
+	if got := g.at(s, 5, 1, 0, 0); got != bg {
+		t.Errorf("beside the picture: %v, want %v", got, bg)
+	}
+}
+
+// TestPicturesHidden checks that without the option the place of a picture is
+// blank.
+func TestPicturesHidden(t *testing.T) {
+	for _, m := range []PictureMode{defaultPictures, PicturesHidden} {
+		g := newGridW(&Options{Pictures: m})
+		h := harness(t, g, 420, 260, widget.Dark)
+		g.c.write([]byte("\x1b[2;3H" + kitty(gradient(40, 40, 90, 255), "a=T,i=1")))
+		h.Frame()
+		s := h.Image()
+		if got, bg := g.at(s, 3, 1, 0, 5), g.at(s, 20, 8, 0, 0); m.shows() != (got != bg) {
+			t.Errorf("mode %d: shows %v, the background is %v", m, got, bg)
+		}
+	}
+}
+
+// TestPictureLayers checks what is above what: by z, cells' backgrounds and
+// text, and the cursor above all.
+func TestPictureLayers(t *testing.T) {
+	g, h := pictureRig(t, widget.Dark)
+	c := g.c
+	c.showCursor = true
+	g.Focus()
+	red, green := color.NRGBA{255, 0, 0, 255}, color.NRGBA{0, 255, 0, 255}
+	blue := color.NRGBA{0, 0, 238, 255}
+	mid := func(m color.NRGBA, z int) string {
+		return kitty(filled(c.cellPx[0], c.cellPx[1], m), fmt.Sprintf("a=T,C=1,z=%d", z))
+	}
+	for i, tc := range []struct {
+		out  string
+		want color.NRGBA
+	}{
+		{mid(red, 0) + mid(green, 0), green},
+		{mid(red, 2) + mid(green, 1), red},
+		{"\x1b[48;2;0;0;238m \x1b[m\b" + mid(red, -1), red},
+		{"\x1b[48;2;0;0;238m \x1b[m\b" + mid(red, -1<<30), red},
+		{"\x1b[48;2;0;0;238m \x1b[m\b" + mid(red, -1<<30-1), blue},
+		{" \b" + mid(red, -1<<30-1), red},
+		{"\x1b[38;2;0;0;238m█\x1b[m\b" + mid(red, -1), blue},
+		{"\x1b[38;2;0;0;238m█\x1b[m\b" + mid(red, 0), red},
+	} {
+		c.write([]byte("\x1b[2J\x1b[3;4H" + tc.out + "\x1b[1;1H"))
+		h.Frame()
+		if got := g.at(h.Image(), 3, 2, c.cellPx[0]/2, c.cellPx[1]/2); got != tc.want {
+			t.Errorf("%d: %v, want %v", i, got, tc.want)
+		}
+	}
+	c.write([]byte("\x1b[2J\x1b[3;4H" + mid(red, 5)))
+	h.Frame()
+	if got := g.at(h.Image(), 3, 2, c.cellPx[0]/2, c.cellPx[1]/2); got == red {
+		t.Error("the picture hides the cursor")
+	}
+}
+
+// TestPictureScroll scrolls a picture off at the top and back, by parts of
+// a row too.
+func TestPictureScroll(t *testing.T) {
+	v := NewView(&Options{Pictures: PicturesShown})
+	host := &bufHost{w: 300, h: 200, scale: 1, bufs: make([]*gfx.Surface, 2), keep: true}
+	r := newDirtyRig(t, v, v.c, host, widget.Dark)
+	c := v.c
+	c.write([]byte(strings.Repeat("line\r\n", 40) + kitty(gradient(120, 5*c.cellPx[1], 9, 255), "a=T") + strings.Repeat("\r\nafter", c.rows)))
+	r.frame()
+	r.check("output")
+	if n := len(c.pics.views); n != 0 {
+		t.Fatalf("%d pictures in view, want none", n)
+	}
+	seen := false
+	for i := range 60 {
+		c.bar.SetOffset(c.bar.Offset() - 7)
+		r.frame()
+		r.check(fmt.Sprint("scroll ", i))
+		seen = seen || len(c.pics.views) == 1
+	}
+	if !seen {
+		t.Error("the picture never came into view")
+	}
+}
+
+// TestPictureLater checks that a large picture is prepared by another
+// goroutine, that the frame before stays until then, and that a canvas
+// painted once has it at once.
+func TestPictureLater(t *testing.T) {
+	g, h := pictureRig(t, widget.Dark)
+	c := g.c
+	red, green := color.NRGBA{255, 0, 0, 255}, color.NRGBA{0, 255, 0, 255}
+	show := func(m color.NRGBA) {
+		c.write([]byte("\x1b[1;1H" + kitty(filled(1400, 1000, m), "a=T,C=1,i=1,p=1,c=10,r=5")))
+	}
+	wait := func(m color.NRGBA) {
+		t.Helper()
+		for i := 0; ; i++ {
+			h.Frame()
+			got := g.at(h.Image(), 5, 2, 0, 0)
+			if got == m {
+				return
+			}
+			if got == red && m == green && i < 5000 || got != green && m == red && i < 5000 {
+				time.Sleep(time.Millisecond)
+				continue
+			}
+			t.Fatalf("shows %v while waiting for %v", got, m)
+		}
+	}
+	show(red)
+	for c.scr.Waiting() { // another goroutine reads the command
+		time.Sleep(time.Millisecond)
+		h.Frame()
+	}
+	if c.pics.jobs != 1 {
+		t.Fatalf("%d jobs, want 1", c.pics.jobs)
+	}
+	wait(red)
+	show(green)
+	wait(green)
+	show(red)
+	for c.scr.Waiting() {
+		time.Sleep(time.Millisecond)
+		h.Frame()
+	}
+	w := pdf.NewWriter(io.Discard, nil)
+	h.Root().Paint(pdfcanvas.NewDocument(w).NewCanvas(w.NewPage(pdf.A4), nil))
+	if v := c.pics.views; len(v) != 1 || v[0].pic.s.Pix[2] != 255 {
+		t.Error("a page is painted without the picture of now")
+	}
+	for ; c.pics.jobs > 0; h.Frame() {
+		time.Sleep(time.Millisecond)
+	}
+}
+
+// TestPictureAnimation checks that the frames of an animation follow each
+// other without output, and that nothing runs once it has ended or left.
+func TestPictureAnimation(t *testing.T) {
+	g, h := pictureRig(t, widget.Dark)
+	c := g.c
+	red, green := color.NRGBA{255, 0, 0, 255}, color.NRGBA{0, 255, 0, 255}
+	c.write([]byte(kitty(filled(40, 40, red), "a=T,C=1,i=1") +
+		kitty(filled(40, 40, green), "a=f,i=1,z=40") +
+		"\x1b_Gq=2,a=a,i=1,r=1,z=40\x1b\\\x1b_Gq=2,a=a,i=1,s=3,v=1\x1b\\"))
+	seen := map[color.NRGBA]bool{}
+	for i := 0; i < 200 && len(seen) < 2; i++ {
+		seen[g.at(h.Image(), 1, 0, 0, 0)] = true
+		time.Sleep(16 * time.Millisecond) // vt goes by the clock on the wall
+		h.Advance(16 * time.Millisecond)
+	}
+	if !seen[red] || !seen[green] {
+		t.Fatalf("shows %v, want both frames", seen)
+	}
+	if c.pics.stop == nil {
+		t.Error("no timer for the next frame")
+	}
+	c.write([]byte("\x1b_Gq=2,a=d,d=A\x1b\\"))
+	h.Frame()
+	if c.pics.stop != nil {
+		t.Error("a timer runs without an animation")
+	}
+}
+
+// TestPictureBounds floods the screen with pictures that cover it, and
+// checks that the topmost ones are painted and the copies stay bounded.
+func TestPictureBounds(t *testing.T) {
+	g, h := pictureRig(t, widget.Dark)
+	c := g.c
+	for alpha, most := range map[uint8]int{255: 1, 100: maxPictureArea + 1} {
+		var top color.NRGBA
+		for i := range 200 {
+			top = color.NRGBA{uint8(i), 0, 0, alpha}
+			c.write([]byte("\x1b[1;1H" + kitty(filled(2, 2, top), "a=T,C=1,c=1000,r=1000")))
+		}
+		h.Frame()
+		v := c.pics.views
+		if len(v) == 0 || len(v) > most {
+			t.Errorf("alpha %d: %d pictures painted, want at most %d", alpha, len(v), most)
+			continue
+		}
+		if got := v[len(v)-1].pic.key.pix.RGBAAt(0, 0); got != color.RGBAModel.Convert(top) {
+			t.Errorf("alpha %d: %v is the topmost picture, want %v", alpha, got, top)
+		}
+	}
+	n := 0
+	for _, p := range c.pics.cached {
+		n += p.bytes()
+	}
+	if n > maxPictureBytes+maxIdlePictures {
+		t.Errorf("%d bytes of copies", n)
+	}
+	c.write([]byte("\x1b_Gq=2,a=d,d=A\x1b\\"))
+	for range maxIdleSyncs + 2 {
+		c.refresh()
+	}
+	if len(c.pics.cached)+len(c.pics.places) != 0 {
+		t.Errorf("%d copies kept of pictures long gone", len(c.pics.cached))
+	}
+}

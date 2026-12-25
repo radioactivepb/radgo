@@ -53,8 +53,7 @@ func main() {
 
 - [Constants](<#constants>)
 - [func Encode(k Key, m Modes) []byte](<#Encode>)
-- [func EncodeMouse(code, col, row int, press, sgr bool) []byte](<#EncodeMouse>)
-- [func EncodeMouseAs(f MouseFormat, code, x, y int, press bool) []byte](<#EncodeMouseAs>)
+- [func EncodeMouse(f MouseFormat, code, x, y int, press bool) []byte](<#EncodeMouse>)
 - [func IsModifier(key Code) bool](<#IsModifier>)
 - [func USRune(key Code) rune](<#USRune>)
 - [type Code](<#Code>)
@@ -91,7 +90,7 @@ const (
 )
 ```
 
-<a name="KittyDisambiguate"></a>The protocol's enhancement flags (the same values as vt.Key\*).
+<a name="KittyDisambiguate"></a>The protocol's enhancement flags.
 
 ```go
 const (
@@ -176,10 +175,10 @@ func main() {
 ## func EncodeMouse
 
 ```go
-func EncodeMouse(code, col, row int, press, sgr bool) []byte
+func EncodeMouse(f MouseFormat, code, x, y int, press bool) []byte
 ```
 
-EncodeMouse returns the report for a mouse event: code is a button code above plus modifier and motion bits, col and row are 0\-based cells, and press is false for a button release. sgr selects the SGR encoding (mode 1006); see EncodeMouseAs.
+EncodeMouse returns the report for a mouse event in format f: code is a button code above plus modifier and motion bits, x and y are 0\-based cells, or pixels for FormatSGRPixels, and press is false for a button release. The SGR formats tell releases apart by their final byte and have no size limit; the others report every release as button 3, have no wheel "releases" (nil), and the byte formats can't express positions past 223 (2015 in UTF\-8): nil there.
 
 <details><summary>Example</summary>
 <p>
@@ -196,8 +195,8 @@ import (
 )
 
 func main() {
-	fmt.Printf("%q\n", keys.EncodeMouse(keys.MouseLeft, 10, 5, true, true))
-	fmt.Printf("%q\n", keys.EncodeMouse(keys.MouseLeft, 10, 5, false, true))
+	fmt.Printf("%q\n", keys.EncodeMouse(keys.FormatSGR, keys.MouseLeft, 10, 5, true))
+	fmt.Printf("%q\n", keys.EncodeMouse(keys.FormatSGR, keys.MouseLeft, 10, 5, false))
 }
 ```
 
@@ -210,15 +209,6 @@ func main() {
 
 </p>
 </details>
-
-<a name="EncodeMouseAs"></a>
-## func EncodeMouseAs
-
-```go
-func EncodeMouseAs(f MouseFormat, code, x, y int, press bool) []byte
-```
-
-EncodeMouseAs writes a mouse report in format f. x and y are 0\-based cells, or pixels for FormatSGRPixels. The SGR formats tell releases apart by their final byte and have no size limit; the others report every release as button 3, have no wheel "releases" (nil), and the byte formats can't express positions past 223 (2015 in UTF\-8): nil there.
 
 <a name="IsModifier"></a>
 ## func IsModifier
@@ -674,7 +664,7 @@ type Mods struct {
 <a name="MouseFormat"></a>
 ## type MouseFormat
 
-MouseFormat is how a mouse report is written.
+MouseFormat is how a mouse report is written: vt.Modes.MouseEncoding says which one the program has asked for.
 
 ```go
 type MouseFormat uint8

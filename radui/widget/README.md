@@ -8890,7 +8890,9 @@ Make one with NewDocView; the zero DocView is not usable.
 ```go
 type DocView struct {
     Flex
-    // OnLink is called with a link span's target when it is clicked.
+    // OnLink is called with a link span's target when it is clicked. When
+    // the document comes from elsewhere, treat the target as untrusted:
+    // check its scheme (http, https, mailto) before opening it.
     OnLink func(target any)
     // OnTask is called when the user ticks or unticks a task item's box.
     OnTask func(item *Block, checked bool)
@@ -12260,7 +12262,8 @@ type ImageCacheOptions struct {
     // Open, if set, opens a source for reading: a URL, an archive
     // entry, a key into the app's store. It is called on a background
     // goroutine and should stop when ctx is done. Nil opens a string
-    // source as a file path (os.Open) and refuses others with
+    // source as the path of a regular file (not a named pipe or a
+    // device, which could keep it waiting) and refuses others with
     // ErrImageSource. ImageCache has no HTTP client of its own, to keep
     // net/http out of apps that show only local pictures; an Open that
     // fetches with http.NewRequestWithContext is a few lines.
@@ -15465,7 +15468,9 @@ type RichEditor struct {
     OnSelect func(start, end int)
     // OnLink is called with a link's target on Primary+click, on Enter
     // in a read-only editor, and from the "Open Link" menu item. Nil:
-    // links are not followed.
+    // links are not followed. When the text comes from elsewhere, treat
+    // the target as untrusted: check its scheme (http, https, mailto)
+    // before opening it.
     OnLink func(target any)
     // OnSubmit, if set, makes Enter submit, as in a chat composer:
     // Enter calls it, except inside a list item or code block, where
@@ -15982,7 +15987,9 @@ RichText is a wrapped paragraph of spans in several styles: bold, italic, code, 
 type RichText struct {
     Base
     // OnLink is called with a link span's Link when it is clicked, or
-    // activated with Enter while focused and the link is selected.
+    // activated with Enter while focused and the link is selected. When
+    // the text comes from elsewhere, treat the target as untrusted: check
+    // its scheme (http, https, mailto) before opening it.
     OnLink func(target any)
     // Align aligns the lines.
     Align text.Align

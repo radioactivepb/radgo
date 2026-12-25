@@ -375,3 +375,12 @@ func TestRichPasteWhiteSpace(t *testing.T) {
 		}
 	}
 }
+
+// Visual Studio Code for Windows writes the spaces of code as no-break
+// ones; the code pasted has plain spaces.
+func TestRichPasteCodeNoBreakSpaces(t *testing.T) {
+	e := pasteInto(t, `<div style="font-family: Consolas, 'Courier New', monospace;white-space: pre;"><div><span>if&#160;x:</span></div><div><span>&#160;&#160;&#160;&#160;y</span></div></div>`)
+	if got, want := e.Markdown(), "```\nif x:\n    y\n```\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

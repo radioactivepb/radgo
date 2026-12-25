@@ -41,6 +41,8 @@ func TestMain(m *testing.M) {
 // ("ready", or the PIDs of the helpers it started):
 //
 //	sleep          sleep
+//	succeed        exit with status 0
+//	complain       say why on stderr and exit with status 1
 //	ignoreterm     ignore SIGTERM, then sleep
 //	tree:N:MODE    start N helpers in MODE, print their PIDs, wait
 //	escape:MODE    start one helper in MODE in a new session (Unix),
@@ -55,6 +57,11 @@ func procHelper(mode string) {
 	switch {
 	case mode == "sleep":
 		fmt.Println("ready")
+	case mode == "succeed":
+		os.Exit(0)
+	case mode == "complain":
+		fmt.Fprintln(os.Stderr, "cannot do that")
+		os.Exit(1)
 	case mode == "ignoreterm":
 		signal.Ignore(syscall.SIGTERM)
 		fmt.Println("ready")

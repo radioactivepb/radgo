@@ -56,6 +56,15 @@
 // group is out of reach. Zombies (ended but not yet reaped) count as
 // gone.
 //
+// # Starting apart
+//
+// StartDetached is the opposite of Start: the program belongs to nobody
+// and keeps running when the caller ends. The call waits a moment, so
+// that a program that fails at once is reported.
+//
+//	cmd := exec.Command(path, "--profile", dir)
+//	err := proc.StartDetached(ctx, cmd, 3*time.Second)
+//
 // # Systems
 //
 //   - Linux: /proc, and pidfd_send_signal (Linux 5.3 and later, else

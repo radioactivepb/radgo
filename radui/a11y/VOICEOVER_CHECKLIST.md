@@ -162,9 +162,10 @@ is that the role, name, value and state are all there and right.
     contents from the start "Type here...". Ctrl-Option-Right/Left move
     by word, VO-Shift-Up/Down... Expected: line navigation with Up/Down
     arrows reads the current line.
-44. The rich text: "Rich text mixes bold, ..." as static text, with a
-    "links, link" inside. VO-Space on the link. Expected: status
-    "Link: https://example.com".
+44. The rich text, which takes the keyboard focus: a group named
+    "Rich text mixes bold, ...". VO-Shift-Down: the text before the
+    link, "link, links", the text after it. VO-Space on the link.
+    Expected: status "Link: https://example.com". VO-Shift-Up.
 
 ## G. Lists tab
 
@@ -212,8 +213,9 @@ is that the role, name, value and state are all there and right.
 ## I. Markdown tab
 
 56. "Markdown" tab: a text area with the source and, beside it, the
-    preview: "Markdown, heading level 1", paragraphs, a "links, link",
-    task checkboxes ("Task lists, checked" / unchecked), quote, table,
+    preview: "Markdown, heading level 1", paragraphs, then the text
+    before the link, "link, links" and the text after it, each on its
+    own VO-Right with no group to enter (issue #467), task checkboxes ("Task lists, checked" / unchecked), quote, table,
     code. Record anything read as an empty group.
 
 ## J. More tab

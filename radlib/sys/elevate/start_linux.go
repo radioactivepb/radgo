@@ -281,7 +281,16 @@ func pkexecError(waitErr error, stderr string, readErr error) error {
 	case 126:
 		return ErrCanceled
 	case 127:
-		if stderr != "" {
+		// pkexec does not translate these texts.
+		switch {
+		case strings.HasSuffix(stderr, ": Not authorized"):
+			// A canceled prompt ends like this too with KDE's agent, which
+			// does not tell polkit that the user canceled (#493).
+			return fmt.Errorf("%w: the password prompt was canceled, or the password was not accepted", ErrDenied)
+		case strings.Contains(stderr, "No authentication agent found"),
+			strings.Contains(stderr, "Error creating textual authentication agent"):
+			return fmt.Errorf("%w: this session has no password prompt", ErrDenied)
+		case stderr != "":
 			return fmt.Errorf("%w: %s", ErrDenied, stderr)
 		}
 		return ErrDenied

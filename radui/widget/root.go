@@ -425,6 +425,9 @@ type Root struct {
 	drag       *Drag   // the drag running inside the window (BeginDrag)
 	handed     []*Drag // drags the host has not ended yet, oldest first; nil for one of StartDrag
 	over       *Drag   // a drag through the desktop over the window
+	// refused are the widgets that did not take over when they were last
+	// asked (dropareas.go).
+	refused map[Widget]bool
 	// A drop let go whose data is still to come (DropEvent.Released),
 	// and what it was let go on: apart from dropTarget and over, which
 	// the drags that run meanwhile use.
@@ -1371,7 +1374,7 @@ func (r *Root) drop(e window.DropEvent) {
 		// program's: a drag that has nothing else is only for the
 		// DragTargets of its own process (#313).
 		r.dropMimes = slices.DeleteFunc(slices.Clone(e.Mimes), isDragMime)
-		r.over = nil
+		r.over, r.refused = nil, nil
 		if slices.Contains(e.Mimes, ownDragMime) {
 			r.over = sessionDrag(nil) // ours, back from the desktop
 		}
@@ -1397,7 +1400,7 @@ func (r *Root) drop(e window.DropEvent) {
 					h.freeDrop(d) // OnDragOver closed the window
 				}
 			}
-			r.over, r.dropTarget, r.dropMimes, r.dropMime = nil, nil, nil, ""
+			r.over, r.dropTarget, r.dropMimes, r.dropMime, r.refused = nil, nil, nil, "", nil
 			return
 		}
 		r.dropMove(p)
@@ -1406,11 +1409,11 @@ func (r *Root) drop(e window.DropEvent) {
 			r.over.overOwn, r.over.leftAt = false, r.now()
 		}
 		r.setDropTarget(nil, "")
-		r.dropMimes, r.over = nil, nil
+		r.dropMimes, r.over, r.refused = nil, nil, nil
 	case window.DropDrop:
 		t, d := r.dropTarget, r.over
 		r.setDropTarget(nil, "")
-		r.dropMimes, r.over = nil, nil
+		r.dropMimes, r.over, r.refused = nil, nil, nil
 		r.deliverDrop(t, d, e, p)
 	}
 }
@@ -1510,13 +1513,17 @@ func (r *Root) dropMove(p gfx.Point) {
 			continue
 		}
 		if dt, ok := w.(DropTarget); ok {
-			if m := dt.AcceptDrop(r.dropMimes, w.WidgetBase().ToLocal(p)); m != "" {
+			m := dt.AcceptDrop(r.dropMimes, w.WidgetBase().ToLocal(p))
+			r.noteDropAnswer(w, m != "")
+			if m != "" {
 				target, mime = w, m
 				break
 			}
 		}
 		if dt, ok := w.(DragTarget); ok && r.over != nil && (r.over.Source != nil || r.over.mime != "") {
-			if a := dt.DragOver(r.over, w.WidgetBase().ToLocal(p)); a != window.DragNone {
+			a := dt.DragOver(r.over, w.WidgetBase().ToLocal(p))
+			r.noteDropAnswer(w, a != window.DragNone)
+			if a != window.DragNone {
 				target, mime, r.over.action = w, r.over.mime, a
 				if r.over.Source != nil {
 					mime = ownDragMime
@@ -1526,6 +1533,7 @@ func (r *Root) dropMove(p gfx.Point) {
 		}
 	}
 	r.setDropTarget(target, mime)
+	r.sendDropAreas()
 }
 
 func (r *Root) setDropTarget(w Widget, mime string) {
@@ -2124,6 +2132,7 @@ func (r *Root) Frame() error {
 		}
 	}
 	r.syncTextInput()
+	r.sendDropAreas() // the layout may have moved them
 	// Last before painting: posted functions, timers, animations and
 	// layout may have set another theme or opened a popup.
 	r.syncTextLook()

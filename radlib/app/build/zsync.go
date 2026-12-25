@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -90,7 +91,7 @@ func writeZsync(out, file string, mtime time.Time) error {
 		fmt.Fprintf(w, "MTime: %s\n", mtime.UTC().Format("Mon, 02 Jan 2006 15:04:05 -0700"))
 	}
 	fmt.Fprintf(w, "Blocksize: %d\nLength: %d\nHash-Lengths: %d,%d,%d\nURL: %s\nSHA-1: %s\n\n",
-		blocksize, length, seq, rsumLen, sumLen, name, hex.EncodeToString(whole.Sum(nil)))
+		blocksize, length, seq, rsumLen, sumLen, url.PathEscape(name), hex.EncodeToString(whole.Sum(nil)))
 	w.Write(sums)
 	if err := w.Flush(); err != nil {
 		return err

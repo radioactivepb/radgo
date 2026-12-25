@@ -240,6 +240,7 @@ func (b *Builder) exeStep(name, base, pkg string, opt *ExeOptions, flat bool) *S
 		s.exe.targets = []Target{Host()}
 	}
 	for _, t := range s.exe.targets {
+		s.claim(s.Binary(t), "give one of the programs another name")
 		s.Outputs(s.Binary(t))
 	}
 	return s

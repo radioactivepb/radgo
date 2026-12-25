@@ -157,11 +157,8 @@ func (a *App) Metainfo(exe string) []byte {
 		}
 		m.Screenshots.List = append(m.Screenshots.List, sh)
 	}
-	if a.Version != "" {
-		r := release{Version: a.Version}
-		if !a.ReleaseDate.IsZero() {
-			r.Date = a.ReleaseDate.Format(time.DateOnly)
-		}
+	if a.Version != "" && !a.ReleaseDate.IsZero() { // AppStream needs the date
+		r := release{Version: a.Version, Date: a.ReleaseDate.Format(time.DateOnly)}
 		m.Releases = &releases{List: []release{r}}
 	}
 	b, _ := xml.MarshalIndent(m, "", "  ")
@@ -625,7 +622,7 @@ func packMode(name string, m fs.FileMode) fs.FileMode {
 		return fs.ModeSymlink | 0o777
 	case m.IsDir():
 		return fs.ModeDir | 0o755
-	case m.IsRegular() && path.Dir(name) == "usr/bin":
+	case m.IsRegular() && strings.HasPrefix(name, "usr/bin/"):
 		return 0o755
 	case m.IsRegular():
 		return 0o644

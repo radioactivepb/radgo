@@ -1185,8 +1185,8 @@ func TestRenderErrors(t *testing.T) {
 	}
 }
 
-// After too many failures, or one that is for good, the Renderer isn't
-// tried again.
+// After too many failures the Renderer is tried seldom, but still, and after
+// one that is for good never.
 func TestRenderGivesUp(t *testing.T) {
 	t.Run("too many", func(t *testing.T) {
 		f := newRenderFixture(t, renderWlOptions{}, Options{})
@@ -1201,13 +1201,25 @@ func TestRenderGivesUp(t *testing.T) {
 			}
 			f.cpu()
 		}
+		for i := range 40 { // and the pause grows no more
+			if left := time.Until(f.ww.gpu.after); left > renderRest || left < renderRest-time.Minute {
+				t.Fatalf("a pause of %v after %d failures", left, renderFails+1+i)
+			}
+			n := f.r.made()
+			if f.w.BeginFrame() != nil || f.r.made() != n {
+				t.Fatal("tried again during the pause")
+			}
+			f.info(false, "boom")
+			f.ww.gpu.after = time.Now().Add(-time.Second)
+			if f.w.BeginFrame() != nil || f.r.made() != n+1 {
+				t.Fatalf("not tried again after %d failures", renderFails+1+i)
+			}
+			f.cpu()
+		}
 		f.r.beginErr = nil
 		f.ww.gpu.after = time.Now().Add(-time.Second)
-		if f.w.BeginFrame() != nil || f.r.made() != renderFails+1 {
-			t.Errorf("tried %d times, want %d", f.r.made(), renderFails+1)
-		}
-		f.info(false, "boom")
-		f.cpu()
+		f.frame()
+		f.info(true, "")
 	})
 	for _, where := range []string{"new", "end"} {
 		t.Run("unsupported "+where, func(t *testing.T) {
@@ -1739,6 +1751,45 @@ func TestRenderPopupTrouble(t *testing.T) {
 	f.frame()
 	if !f.w.RendererInfo().GPU {
 		t.Error("the window itself lost its Renderer")
+	}
+}
+
+// Popups that fail too often get the Renderer back later too.
+func TestRenderPopupRests(t *testing.T) {
+	f := newRenderFixture(t, renderWlOptions{}, Options{})
+	f.frame()
+	popup := func(err error) (gpu bool) {
+		t.Helper()
+		p, e := f.w.NewPopup(PopupOptions{Anchor: gfx.Rect{W: 5, H: 5}, Width: 20, Height: 20})
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer p.Close()
+		f.events()
+		f.r.beginErr = err
+		defer func() { f.r.beginErr = nil }()
+		gpu = p.BeginFrame() != nil
+		if i := p.RendererInfo(); i.GPU != gpu || (i.Err == nil) != gpu {
+			t.Errorf("%v, but info %+v", gpu, i)
+		}
+		return gpu
+	}
+	z := &f.ww.gpu.popups
+	for range renderFails + 3 {
+		z.after = time.Now().Add(-time.Second)
+		if popup(errors.New("boom")) {
+			t.Fatal("a canvas")
+		}
+	}
+	if left := time.Until(z.after); left > renderRest || left < renderRest-time.Minute {
+		t.Errorf("a pause of %v", left)
+	}
+	if popup(nil) {
+		t.Error("tried again during the pause")
+	}
+	z.after = time.Now().Add(-time.Second)
+	if !popup(nil) {
+		t.Error("not tried again after the pause")
 	}
 }
 

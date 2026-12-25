@@ -841,7 +841,7 @@ func TestDisplayCloseWhileOpening(t *testing.T) {
 	gone(t)
 }
 
-// A lost card is opened again a few times; then the display gives up.
+// A lost card is opened again a few times; then it is left alone for a while.
 func TestDisplayLostCard(t *testing.T) {
 	f := newFixture(t, 1)
 	defer f.d.Close()
@@ -873,7 +873,7 @@ func TestDisplayLostCard(t *testing.T) {
 	}
 	for range 2 {
 		w, err := f.newWindow(render.WindowOptions{})
-		if w != nil || !errors.Is(err, render.ErrUnsupported) || !strings.Contains(err.Error(), "lost too often") {
+		if w != nil || err == nil || errors.Is(err, render.ErrUnsupported) || !strings.Contains(err.Error(), "lost too often") {
 			t.Fatalf("NewWindow = %v, %v", w, err)
 		}
 	}

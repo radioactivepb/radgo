@@ -39,7 +39,8 @@ a system call.
   app uses it. It isn't a sandbox: it runs with the user's rights.
 - A driver that crashes takes the helper along, not the app. One that hangs
   runs into the limits in `vulkan/limits.go`. The window then draws with the
-  CPU renderer and tries the card again later, a few times.
+  CPU renderer and tries the card again later: soon at first, every ten
+  minutes if it fails again and again.
 - What the driver allocates stays in the helper.
 
 ## The helper on Windows and macOS

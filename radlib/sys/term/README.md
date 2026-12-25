@@ -414,7 +414,7 @@ func main() {
 <a name="Winsize"></a>
 ## type Winsize
 
-Winsize is a terminal's size in cells and, where the system knows it, in pixels. It is the type sys/pty uses.
+Winsize is a terminal's size in cells and, where the system knows it, in pixels. It is the type sys/pty uses, and stays as it is although that package is Experimental.
 
 ```go
 type Winsize = pty.Winsize

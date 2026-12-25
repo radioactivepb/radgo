@@ -16742,7 +16742,7 @@ On a Host that is not a \*window.Window, Close calls the Host's Close method, if
 func (r *Root) Confirm(title, message, confirm, cancel string, onResult func(bool)) *Dialog
 ```
 
-Confirm asks a yes/no question; onResult, if set, gets true for the confirm button and false for the cancel button or Escape. confirm and cancel label the buttons ("" for the Root's Strings.OK and Strings.Cancel). The dialog closes itself. A program with no window of its own uses the Root of NewDialogRoot.
+Confirm asks a yes/no question; onResult, if set, gets true for the confirm button and false for the cancel button or Escape. confirm and cancel label the buttons ("" for the Root's Strings.OK and Strings.Cancel). The dialog closes itself. The keyboard focus starts on the cancel button, so that an Enter meant for something else confirms nothing; Tab moves it to the confirm button. A program with no window of its own uses the Root of NewDialogRoot.
 
 <a name="Root.Content"></a>
 ### func (\*Root) Content

@@ -15203,6 +15203,8 @@ type ParagraphFormat struct {
 
 PointerEvent is pointer input. Pos is in the receiving widget's coordinates: (0, 0) is its top left corner.
 
+A finger is the pointer too. In a view that scrolls, its PointerDown comes once it is clear that it does not scroll: when it has rested for a moment, drags, or lifts, with the PointerUp right after. A swipe that then scrolls after all ends the press with a PointerCancel.
+
 ```go
 type PointerEvent struct {
     // Kind says what happened and Pos where. Button is the button that
@@ -15244,7 +15246,7 @@ const (
     PointerDown                      // a button went down
     PointerUp                        // a button went up
     PointerScroll                    // wheel or touchpad scroll; see Scroll
-    PointerCancel                    // a capture ended without a release (the widget was removed)
+    PointerCancel                    // a capture ended without a release (the widget was removed, or the press became a scroll or a drag)
     // PointerScrollEnd says that fingers left the touchpad: a widget that
     // scrolls on by itself (kinetic scrolling) starts then, unless
     // Momentum is set. It has no Scroll, and widgets that do not scroll
@@ -23783,7 +23785,7 @@ root.SetContent(widget.Column(bar, body))
 
 Dragging the bar's empty space and its labels moves the window, a double click maximizes or restores it, and a right click opens the window menu where the platform has one; the bar's other items are ordinary controls. After each layout the bar gives the window these areas (window.Window.SetTitleBarAreas): the whole bar as window.TitleBarDrag, then every item that is not a Label, Spacer or Separator as window.TitleBarClient, and the maximize button as window.TitleBarMaximize (Snap Layouts on Windows 11). A bar that is hidden (itself or through an ancestor) or taken out of the Root takes its areas back at the next layout, and the window has none: an app that wants the window to stay movable without the bar (in fullscreen, say) sets its own after that layout.
 
-On macOS the window keeps its own close, minimize and zoom buttons at the top left: the bar leaves room for them (window.Window.SystemButtons) and draws none of its own. The room is on the side of the window where the system has its buttons, also in a right-to-left bar, whose items are otherwise mirrored. Elsewhere it draws minimize, maximize (restore while maximized) and close at the right end, as Windows, KDE and GNOME's default layout with all three buttons do; GNOME's own button\-layout setting is not read. In a window without a custom title bar, or a Root with no window, the bar is an ordinary row without window buttons. It turns into one, and back, when window.Options.PreferSystemTitleBar or window.Window.SetDecorated change who draws the title bar.
+On macOS the window keeps its own close, minimize and zoom buttons at the top left: the bar leaves room for them (window.Window.SystemButtons) and draws none of its own. The room is on the side of the window where the system has its buttons, also in a right\-to\-left bar, whose items are otherwise mirrored. Elsewhere it draws minimize, maximize (restore while maximized) and close at the right end, as Windows, KDE and GNOME's default layout with all three buttons do; GNOME's own button\-layout setting is not read. In a window without a custom title bar, or a Root with no window, the bar is an ordinary row without window buttons. It turns into one, and back, when window.Options.PreferSystemTitleBar or window.Window.SetDecorated change who draws the title bar.
 
 It is a Flex: Gap, Padding, Background and Justify work, and SetChildren and Add keep the window buttons at the end. The close button calls Root.Close, so OnClose is asked first.
 

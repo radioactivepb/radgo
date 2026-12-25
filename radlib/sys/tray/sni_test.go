@@ -215,7 +215,7 @@ func TestGroupPropertiesBounded(t *testing.T) {
 	for i := range img.Pix {
 		img.Pix[i] = byte(i * 7)
 	}
-	tr.buildMenu([]*MenuItem{{Label: "x", Image: img}, {Label: "y"}})
+	tr.showTree(tr.newTree([]*MenuItem{{Label: "x", Image: img}, {Label: "y"}}))
 	ids := make([]any, 130000)
 	for i := range ids {
 		ids[i] = int32(1 + i%2)
@@ -357,6 +357,52 @@ type menuHost struct {
 	bus   *dbus.Client
 	svc   string
 	calls chan bool
+	sigs  chan menuSignal
+}
+
+type menuSignal struct {
+	member string
+	args   []any
+}
+
+// layout gets the whole menu and returns its items' ids and labels.
+func (h *menuHost) layout() (ids []int32, labels []string) {
+	h.t.Helper()
+	var walk func(n []any)
+	walk = func(n []any) {
+		for _, c := range n[2].([]any) {
+			c := c.([]any)
+			l, _ := c[1].(map[string]any)["label"].(string)
+			ids, labels = append(ids, c[0].(int32)), append(labels, l)
+			walk(c)
+		}
+	}
+	walk(h.call("GetLayout", "iias", int32(0), int32(-1), []string{})[1].([]any))
+	return ids, labels
+}
+
+// told checks the signals the tray sent before the last call was
+// answered, and returns them.
+func (h *menuHost) told(want ...string) (sigs []menuSignal) {
+	h.t.Helper()
+	h.call("GetProperty", "is", int32(0), "children-display") // the signals are ahead of the answer
+	var got []string
+	for limit := time.After(testutil.Scale(5 * time.Second)); len(got) < len(want); {
+		select {
+		case s := <-h.sigs:
+			got, sigs = append(got, s.member), append(sigs, s)
+		case <-limit:
+			h.t.Fatalf("signals %v, want %v", got, want)
+		}
+	}
+	time.Sleep(20 * time.Millisecond)
+	for len(h.sigs) > 0 {
+		got = append(got, (<-h.sigs).member)
+	}
+	if !slices.Equal(got, want) {
+		h.t.Errorf("signals %v, want %v", got, want)
+	}
+	return sigs
 }
 
 // newMenuHost starts a tray whose OnMenu reports to calls and then runs
@@ -389,6 +435,12 @@ func newMenuHost(t *testing.T, wait time.Duration, onMenu func(*Tray, bool)) *me
 	ready <- h.tr
 	t.Cleanup(func() { h.tr.Close() })
 	h.svc = recv(t, reg)
+	h.sigs = make(chan menuSignal, 16)
+	h.bus.Subscribe(context.Background(), dbus.Match{Iface: menuIface}, func(m *dbus.Message) {
+		vs, _ := m.Values()
+		h.sigs <- menuSignal{m.Member, vs}
+	})
+	h.layout() // as a panel does when it finds the item
 	return h
 }
 
@@ -479,8 +531,8 @@ func TestOnMenuAboutToShowAlone(t *testing.T) {
 func TestOnMenuChanges(t *testing.T) {
 	var n atomic.Int32
 	h := newMenuHost(t, 5*time.Second, func(tr *Tray, open bool) {
-		if open && n.Add(1) != 3 {
-			tr.SetMenu([]*MenuItem{{Label: "Fresh"}})
+		if n := int(n.Load()); open && n < 3 {
+			tr.SetMenu(slices.Repeat([]*MenuItem{{Label: "Fresh"}}, n+1))
 		}
 	})
 	if !h.aboutToShow(0) {
@@ -496,6 +548,7 @@ func TestOnMenuChanges(t *testing.T) {
 	h.call("EventGroup", "a(isvu)", []any{[]any{int32(0), "closed", dbus.Variant{Sig: "i", Value: int32(0)}, uint32(0)}})
 	h.ran(true, false)
 
+	n.Store(1)
 	vs := h.call("AboutToShowGroup", "ai", []any{int32(2), int32(0)})
 	if !reflect.DeepEqual(vs[0], []any{int32(0)}) || len(vs[1].([]any)) != 0 {
 		t.Errorf("AboutToShowGroup after a change: %v", vs)
@@ -503,6 +556,8 @@ func TestOnMenuChanges(t *testing.T) {
 	h.event(0, "closed")
 	h.ran(true, false)
 
+	h.layout()
+	n.Store(3)
 	vs = h.call("AboutToShowGroup", "ai", []any{int32(0)})
 	if len(vs[0].([]any)) != 0 {
 		t.Errorf("AboutToShowGroup without a change: %v", vs)
@@ -552,4 +607,124 @@ func TestOnMenuClose(t *testing.T) {
 	}
 	h.ran(true)
 	h.quiet()
+}
+
+// A menu of the same shape changes the open one item by item: Plasma can
+// crash when the items under an open submenu are replaced.
+func TestSetMenuWhileOpen(t *testing.T) {
+	h := newMenuHost(t, 5*time.Second, nil)
+	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	menu := func(label, deep string, on bool) []*MenuItem {
+		it := &MenuItem{Label: label, Disabled: on, Check: Checkbox, Checked: on, Icon: "go"}
+		if on {
+			it.Icon, it.Image = "", img
+		}
+		return []*MenuItem{it, {Label: "More", Submenu: []*MenuItem{{Label: deep}}}}
+	}
+	h.tr.SetMenu(menu("A", "B", false))
+	h.told("LayoutUpdated")
+	ids, _ := h.layout()
+	h.aboutToShow(0)
+	h.event(0, "opened")
+
+	h.tr.SetMenu(menu("A2", "B2", true))
+	sigs := h.told("ItemsPropertiesUpdated", "ItemsPropertiesUpdated")
+	if want := []any{[]any{}, []any{[]any{ids[0], []string{"icon-name"}}}}; !reflect.DeepEqual(sigs[0].args, want) {
+		t.Errorf("first signal %v, want %v", sigs[0].args, want)
+	}
+	up := sigs[1].args[0].([]any)
+	if len(up) != 2 || up[0].([]any)[0] != ids[0] || up[1].([]any)[0] != ids[2] {
+		t.Fatalf("updated %v", up)
+	}
+	props := up[0].([]any)[1].(map[string]any)
+	if props["label"] != "A2" || props["enabled"] != false || props["toggle-state"] != int32(1) || props["icon-data"] == nil || len(props) != 4 {
+		t.Errorf("first item: %v", props)
+	}
+	if props := up[1].([]any)[1]; !reflect.DeepEqual(props, map[string]any{"label": "B2"}) {
+		t.Errorf("submenu item: %v", props)
+	}
+
+	h.tr.SetMenu(menu("A2", "B2", false))
+	props = h.told("ItemsPropertiesUpdated", "ItemsPropertiesUpdated")[1].args[0].([]any)[0].([]any)[1].(map[string]any)
+	if props["enabled"] != true || props["toggle-state"] != int32(0) {
+		t.Errorf("back again: %v", props)
+	}
+	if now, _ := h.layout(); !slices.Equal(now, ids) {
+		t.Errorf("ids %v, want %v", now, ids)
+	}
+
+	// The callbacks are those of the last menu.
+	clicked := make(chan bool, 1)
+	last := menu("A2", "B2", false)
+	last[1].Submenu[0].OnClick = func() { clicked <- true }
+	h.tr.SetMenu(last)
+	h.event(ids[2], "clicked")
+	recv(t, clicked)
+	h.told()
+}
+
+// A menu of another shape waits until the open one has closed, or until
+// the next opening if "closed" never comes.
+func TestSetMenuOtherShapeWaits(t *testing.T) {
+	one, two := []*MenuItem{{Label: "One"}}, []*MenuItem{{Label: "One"}, {Label: "Two"}}
+	for _, other := range [][]*MenuItem{two, {{Separator: true}}, {{Label: "One", Hidden: true}}, {{Label: "One", Check: Radio}}, {{Label: "One", Submenu: two}}} {
+		h := newMenuHost(t, 5*time.Second, nil)
+		h.tr.SetMenu(one)
+		h.told("LayoutUpdated")
+		before, _ := h.layout()
+		h.aboutToShow(0)
+		h.event(0, "opened")
+		h.tr.SetMenu(other)
+		h.told()
+		if _, l := h.layout(); !slices.Equal(l, []string{"One"}) {
+			t.Errorf("open menu became %v", l)
+		}
+		h.event(0, "closed")
+		h.told("LayoutUpdated")
+		if ids, _ := h.layout(); slices.Contains(ids, before[0]) {
+			t.Error("the other menu did not come")
+		}
+		h.tr.Close()
+	}
+
+	h := newMenuHost(t, 5*time.Second, nil)
+	h.aboutToShow(0)
+	h.event(0, "opened")
+	h.tr.SetMenu(two)
+	h.told()
+	if !h.aboutToShow(0) {
+		t.Error("AboutToShow: false with a menu waiting")
+	}
+	if _, l := h.layout(); !slices.Equal(l, []string{"One", "Two"}) {
+		t.Errorf("opened again with %v", l)
+	}
+	// A menu that waits is dropped for a later one.
+	h.tr.SetMenu(one)
+	h.tr.SetMenu(two)
+	h.event(0, "closed")
+	h.told("LayoutUpdated")
+}
+
+// After a true answer Plasma drops the next LayoutUpdated: it must get
+// one that says nothing new, and none before the answer.
+func TestAboutToShowEcho(t *testing.T) {
+	h := newMenuHost(t, 5*time.Second, func(tr *Tray, open bool) {
+		if open {
+			tr.SetMenu([]*MenuItem{{Label: "Fresh"}})
+		}
+	})
+	if !h.aboutToShow(0) {
+		t.Error("AboutToShow: false after a change")
+	}
+	h.told()
+	h.layout()
+	h.told("LayoutUpdated")
+	h.layout()
+	h.told()
+	h.event(0, "closed")
+	if h.aboutToShow(0) {
+		t.Error("AboutToShow: true for the same menu")
+	}
+	h.layout()
+	h.told()
 }

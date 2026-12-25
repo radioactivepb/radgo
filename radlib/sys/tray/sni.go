@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"math"
 	"os"
+	"reflect"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -51,10 +52,19 @@ type Tray struct {
 	attnPix  []any
 	revision uint32
 	nodes    map[int32]*node
-	nextID   int32 // last menu item id given out; never reset, see buildMenu
+	nextID   int32 // last menu item id given out; never reset, see newTree
 	root     *node
 	old      replaced[int32, *node] // the items of earlier menus, for click
 	closed   bool
+	// fetched is the revision a host last got from GetLayout.
+	fetched uint32
+	// menuState says whether a host shows the menu, and pending is the
+	// menu to show once it no longer does (nil: none).
+	menuState menuState
+	pending   *menuTree
+	// echo asks for a LayoutUpdated when the host next gets the layout:
+	// see aboutToShow.
+	echo bool
 	// menuWait runs from an AboutToShow until "opened" comes, and
 	// menuWaits numbers these waits.
 	menuWait  *time.Timer
@@ -64,6 +74,26 @@ type Tray struct {
 	// It is not mu: OnMenu calls SetMenu.
 	menuMu   sync.Mutex
 	menuOpen bool // what OnMenu was last given
+
+	// setMu is held while SetMenu changes the menu and tells the host, so
+	// that the host hears of changes in their order. It is taken before mu.
+	setMu sync.Mutex
+}
+
+// menuState is what a host does with the menu.
+type menuState uint8
+
+const (
+	menuClosed  menuState = iota
+	menuAsked             // OnMenu(true) runs, the host waits for AboutToShow's answer
+	menuOpening           // OnMenu(true) runs after an "opened"
+	menuShown             // the menu is open, or about to be
+)
+
+// menuTree is a menu's items as nodes, by id and from the root.
+type menuTree struct {
+	root  *node
+	nodes map[int32]*node
 }
 
 // node is the tray's copy of a menu item.
@@ -107,7 +137,7 @@ func New(ctx context.Context, o *Options) (*Tray, error) {
 	t := &Tray{bus: bus, o: *o}
 	t.pixmap = pixmapOf(o.Image)
 	t.attnPix = pixmapOf(o.AttentionImage)
-	t.buildMenu(o.Menu)
+	t.showTree(t.newTree(o.Menu))
 	bus.Export(itemPath, itemIface, t.itemInterface())
 	bus.Export(menuPath, menuIface, t.menuInterface())
 
@@ -121,6 +151,8 @@ func New(ctx context.Context, o *Options) (*Tray, error) {
 	t.stopObs, err = bus.Subscribe(ctx, dbus.Match{Sender: "org.freedesktop.DBus", Iface: "org.freedesktop.DBus", Member: "NameOwnerChanged", Arg0: watcherName}, func(m *dbus.Message) {
 		vs, _ := m.Values()
 		if len(vs) == 3 && vs[2] != "" {
+			// The panel that showed the menu may be gone with its "closed".
+			t.menuEvent("closed")
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			t.register(ctx)
@@ -324,12 +356,55 @@ func (t *Tray) SetStatus(s Status) {
 	t.emit("NewStatus", st)
 }
 
-// SetMenu replaces the menu. KDE Plasma and GNOME show the new menu
-// even while it is open (see "An open menu" in the package doc).
+// SetMenu replaces the menu. An open menu of the same shape changes in
+// place; one of another shape shows once the open menu has closed (see
+// "An open menu" in the package doc).
 func (t *Tray) SetMenu(items []*MenuItem) {
+	t.setMu.Lock()
+	defer t.setMu.Unlock()
 	t.mu.Lock()
 	t.o.Menu = items
-	t.buildMenu(items)
+	tree := t.newTree(items)
+	t.pending = nil
+	switch {
+	case t.menuState != menuClosed && sameNodes(t.root, tree.root):
+		icons, updated := t.updateTree(tree)
+		t.mu.Unlock()
+		// Icons go first, on their own: Plasma clears an item's icon when
+		// either of icon-name and icon-data goes, also after setting the other.
+		if len(icons) > 0 {
+			t.bus.Emit(menuPath, menuIface, "ItemsPropertiesUpdated", "a(ia{sv})a(ias)", []any{}, icons)
+		}
+		if len(updated) > 0 {
+			t.bus.Emit(menuPath, menuIface, "ItemsPropertiesUpdated", "a(ia{sv})a(ias)", updated, []any{})
+		}
+	case t.menuState == menuShown:
+		// Plasma deletes the items of an open menu when others take their
+		// place, and can crash if a submenu is open.
+		t.pending = tree
+		t.mu.Unlock()
+	default:
+		t.showTree(tree)
+		rev, asked := t.revision, t.menuState == menuAsked
+		t.mu.Unlock()
+		if !asked { // else AboutToShow's answer says it
+			t.bus.Emit(menuPath, menuIface, "LayoutUpdated", "ui", rev, int32(0))
+		}
+	}
+}
+
+// showPending shows the menu that waited for the open one to close.
+func (t *Tray) showPending() {
+	t.setMu.Lock()
+	defer t.setMu.Unlock()
+	t.mu.Lock()
+	tree := t.pending
+	if tree == nil || t.closed || t.menuState != menuClosed {
+		t.mu.Unlock()
+		return
+	}
+	t.pending = nil
+	t.showTree(tree)
 	rev := t.revision
 	t.mu.Unlock()
 	t.bus.Emit(menuPath, menuIface, "LayoutUpdated", "ui", rev, int32(0))
@@ -341,40 +416,56 @@ func (t *Tray) SetMenu(items []*MenuItem) {
 // Experimental: new in 0.6.
 func (*Tray) CloseMenu() {}
 
+// aboutToShow handles the host's AboutToShow for the root menu and
+// reports whether the host must get the layout again.
+//
+// After a true answer Plasma gets the layout and pays no attention to the
+// next LayoutUpdated, which it takes for part of the same change. So none
+// is sent before the answer, and one as the host gets the layout (echo):
+// else it would miss the next real change. Plasma does the same after any
+// answer if its menu is empty.
+func (t *Tray) aboutToShow() bool {
+	t.menuEvent("AboutToShow")
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.pending != nil {
+		// The menu opens anew: its "closed" never came.
+		t.showTree(t.pending)
+		t.pending = nil
+	}
+	stale := t.fetched != t.revision
+	t.echo = stale || len(t.root.children) == 0
+	return stale
+}
+
 // menuEvent takes what the host says about the root menu: "AboutToShow",
 // or the events "opened" and "closed". It runs OnMenu when that opens or
-// closes the menu, and reports whether the menu changed while it ran.
+// closes the menu.
 //
 // KDE Plasma calls AboutToShow as the menu opens and sends "opened" right
 // after. GNOME's AppIndicator extension sends "opened" first, and also
 // calls AboutToShow once as it loads the menu, with nothing opened: so an
 // AboutToShow that no "opened" follows counts as closed after openWait.
-func (t *Tray) menuEvent(what string) (changed bool) {
-	if t.o.OnMenu == nil {
-		return false
-	}
+func (t *Tray) menuEvent(what string) {
 	t.menuMu.Lock()
 	defer t.menuMu.Unlock()
-	t.mu.Lock()
-	rev := t.revision
 	if what != "AboutToShow" {
+		t.mu.Lock()
 		t.stopMenuWait()
+		t.mu.Unlock()
 	}
-	t.mu.Unlock()
-	open := what != "closed"
-	if !t.setMenuOpen(open) {
-		return false
+	if !t.setMenuOpen(what) || what != "AboutToShow" {
+		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if what == "AboutToShow" && !t.closed {
+	if !t.closed {
 		// The wait starts once OnMenu has returned: an "opened" that is
 		// already on its way is read after this call's answer.
 		t.menuWaits++
 		n := t.menuWaits
 		t.menuWait = time.AfterFunc(openWait, func() { t.menuNotOpened(n) })
 	}
-	return t.revision != rev
 }
 
 // menuNotOpened ends an opening that no "opened" followed, when wait n
@@ -390,21 +481,39 @@ func (t *Tray) menuNotOpened(n uint64) {
 	}
 	t.mu.Unlock()
 	if current {
-		t.setMenuOpen(false)
+		t.setMenuOpen("closed")
 	}
 }
 
-// setMenuOpen runs OnMenu if open is news and the Tray is not closed,
-// and reports whether it did. menuMu is held, mu is not.
-func (t *Tray) setMenuOpen(open bool) bool {
+// setMenuOpen runs OnMenu if what (see menuEvent) is news and the Tray is
+// not closed, and reports whether it was. menuMu is held, mu is not.
+func (t *Tray) setMenuOpen(what string) bool {
+	open := what != "closed"
 	t.mu.Lock()
-	closed := t.closed
-	t.mu.Unlock()
-	if closed || t.menuOpen == open {
+	if t.closed || t.menuOpen == open {
+		t.mu.Unlock()
 		return false
 	}
 	t.menuOpen = open
-	t.o.OnMenu(open)
+	switch what {
+	case "AboutToShow":
+		t.menuState = menuAsked
+	case "opened":
+		t.menuState = menuOpening
+	default:
+		t.menuState = menuClosed
+	}
+	t.mu.Unlock()
+	if t.o.OnMenu != nil {
+		t.o.OnMenu(open)
+	}
+	if !open {
+		t.showPending()
+		return true
+	}
+	t.mu.Lock()
+	t.menuState = menuShown
+	t.mu.Unlock()
 	return true
 }
 
@@ -416,11 +525,8 @@ func (t *Tray) stopMenuWait() {
 	}
 }
 
-// buildMenu copies items into nodes; t.mu is held (or t is new). Ids
-// go on counting from the previous menu's: a host that still shows the
-// old layout, or whose click was already on the bus, sends an old id,
-// and that must name the item the user saw, never another one.
-func (t *Tray) buildMenu(items []*MenuItem) {
+// showTree makes tree the menu that hosts get; t.mu is held (or t is new).
+func (t *Tray) showTree(tree *menuTree) {
 	t.revision++
 	delete(t.nodes, 0) // the root
 	for _, n := range t.nodes {
@@ -428,7 +534,16 @@ func (t *Tray) buildMenu(items []*MenuItem) {
 		n.png, n.item.Image = nil, nil
 	}
 	t.old.add(t.nodes)
-	t.nodes = map[int32]*node{}
+	t.root, t.nodes = tree.root, tree.nodes
+}
+
+// newTree copies items into nodes; t.mu is held (or t is new). Ids go on
+// counting from the previous menu's: a host that still shows the old
+// layout, or whose click was already on the bus, sends an old id, and
+// that must name the item the user saw, never another one.
+func (t *Tray) newTree(items []*MenuItem) *menuTree {
+	tree := &menuTree{root: &node{}, nodes: map[int32]*node{}}
+	tree.nodes[0] = tree.root
 	var build func(parent *node, items []*MenuItem)
 	build = func(parent *node, items []*MenuItem) {
 		for _, it := range items {
@@ -447,14 +562,62 @@ func (t *Tray) buildMenu(items []*MenuItem) {
 					n.png = buf.Bytes()
 				}
 			}
-			t.nodes[n.id] = n
+			tree.nodes[n.id] = n
 			parent.children = append(parent.children, n)
 			build(n, it.Submenu)
 		}
 	}
-	t.root = &node{}
-	t.nodes[0] = t.root
-	build(t.root, items)
+	build(tree.root, items)
+	return tree
+}
+
+// sameNodes reports whether the items below b can take the place of those
+// below a by a change of properties alone. Plasma reads an item's type
+// and kind of mark only once, and Hidden adds or removes a row.
+func sameNodes(a, b *node) bool {
+	return slices.EqualFunc(a.children, b.children, func(a, b *node) bool {
+		return a.item.Separator == b.item.Separator && a.item.Hidden == b.item.Hidden &&
+			a.item.Check == b.item.Check && sameNodes(a, b)
+	})
+}
+
+// updateTree gives the menu's nodes the items of tree, which has the same
+// shape, and keeps their ids. It returns the two lists for
+// ItemsPropertiesUpdated: the icons that are gone and the properties that
+// changed. t.mu is held.
+func (t *Tray) updateTree(tree *menuTree) (gone, updated []any) {
+	var walk func(old, now *node)
+	walk = func(old, now *node) {
+		for i, n := range old.children {
+			was := n.props(nil)
+			n.item, n.png = now.children[i].item, now.children[i].png
+			is := n.props(nil)
+			var names []string
+			for _, k := range []string{"icon-data", "icon-name"} {
+				if was[k] != nil && is[k] == nil {
+					names = append(names, k)
+				}
+			}
+			if names != nil {
+				gone = append(gone, []any{n.id, names})
+			}
+			changed := map[string]any{}
+			for k, v := range is {
+				if !reflect.DeepEqual(v, was[k]) || names != nil && (k == "icon-data" || k == "icon-name") {
+					changed[k] = v
+				}
+			}
+			if was["enabled"] != nil && is["enabled"] == nil {
+				changed["enabled"] = true
+			}
+			if len(changed) > 0 {
+				updated = append(updated, []any{n.id, changed})
+			}
+			walk(n, now.children[i])
+		}
+	}
+	walk(t.root, tree.root)
+	return gone, updated
 }
 
 // props returns a node's dbusmenu properties; t.mu is held.
@@ -542,6 +705,13 @@ func (t *Tray) menuInterface() *dbus.Interface {
 				if n == nil {
 					return nil, unknown(id)
 				}
+				if id == 0 {
+					t.fetched = t.revision
+					if t.echo {
+						t.echo = false
+						t.bus.Emit(menuPath, menuIface, "LayoutUpdated", "ui", t.revision, int32(0))
+					}
+				}
 				return []any{t.revision, n.layout(depth, names)}, nil
 			}},
 			"GetGroupProperties": {In: "aias", Out: "a(ia{sv})", Call: func(_ *dbus.Message, a []any) ([]any, error) {
@@ -613,14 +783,12 @@ func (t *Tray) menuInterface() *dbus.Interface {
 				}
 				return []any{bad}, nil
 			}},
-			// The answer is true when the host must fetch the layout again:
-			// OnMenu changed the menu as it opened.
 			"AboutToShow": {In: "i", Out: "b", Call: func(_ *dbus.Message, a []any) ([]any, error) {
-				return []any{a[0].(int32) == 0 && t.menuEvent("AboutToShow")}, nil
+				return []any{a[0].(int32) == 0 && t.aboutToShow()}, nil
 			}},
 			"AboutToShowGroup": {In: "ai", Out: "aiai", Call: func(_ *dbus.Message, a []any) ([]any, error) {
 				updated := []any{}
-				if slices.Contains(a[0].([]any), any(int32(0))) && t.menuEvent("AboutToShow") {
+				if slices.Contains(a[0].([]any), any(int32(0))) && t.aboutToShow() {
 					updated = append(updated, int32(0))
 				}
 				return []any{updated, []any{}}, nil

@@ -38,10 +38,14 @@ type chain struct {
 }
 
 // NewChain makes what shows frames in a window of the app. The function wake
-// is called from any goroutine when Missed has changed.
+// is called from any goroutine when Missed has changed. The chain that comes
+// with [device.ErrBusy] may be made later, and has to be closed.
 func (d *Device) NewChain(hwnd uintptr, size image.Point, wake func()) (device.WindowChain, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.stuck && d.err == nil {
+		return nil, device.ErrBusy
+	}
 	d.numbers++
 	c := &chain{d: d, id: d.numbers, size: size, wake: wake, texture: d.newTexture(device.BGRA8, size, false), resized: true, gone: make(chan struct{})}
 	var b Body
@@ -49,10 +53,11 @@ func (d *Device) NewChain(hwnd uintptr, size image.Point, wake func()) (device.W
 	b.U64(uint64(hwnd))
 	b.Int(size.X, size.Y)
 	b.U32(c.texture.id)
-	if _, err := d.callLocked(opChain, b, 0); err != nil {
-		return nil, err
+	_, err := d.callLocked(opChain, b, d.lim.texture)
+	if err != nil && !errors.Is(err, device.ErrBusy) {
+		return nil, err // not a nil *chain
 	}
-	return c, nil
+	return c, err
 }
 
 func (c *chain) Texture() device.Texture { return c.texture }

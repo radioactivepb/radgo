@@ -818,7 +818,7 @@ func TestDisplayCloseWhileOpening(t *testing.T) {
 	gone(t)
 }
 
-// A lost card is opened again, twice; then the display gives up.
+// A lost card is opened again a few times; then the display gives up.
 func TestDisplayLostCard(t *testing.T) {
 	f := newFixture(t, 1)
 	defer f.d.Close()

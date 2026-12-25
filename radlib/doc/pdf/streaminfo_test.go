@@ -18,6 +18,17 @@ func TestReadStreamInfo(t *testing.T) {
 	fw, _ := flate.NewWriter(&raw, flate.BestCompression)
 	fw.Write(plain)
 	fw.Close()
+	// Data that does not compress to almost nothing, so that half of it
+	// still holds something.
+	var varied bytes.Buffer
+	for i := range 2000 {
+		fmt.Fprintf(&varied, "%d %d m %d %d l S\n", i*7919%9973, i*104729%9967, i*12997%9949, i*15485%9941)
+	}
+	var rawBuf bytes.Buffer
+	vw, _ := flate.NewWriter(&rawBuf, flate.BestCompression)
+	vw.Write(varied.Bytes())
+	vw.Close()
+	rawVaried := rawBuf.Bytes()
 	var flushed bytes.Buffer
 	zw := zlib.NewWriter(&flushed)
 	zw.Write(plain)
@@ -28,38 +39,38 @@ func TestReadStreamInfo(t *testing.T) {
 	badHeader[1] ^= 1
 
 	for _, c := range []struct {
-		name            string
-		filter          Name
-		data            []byte
-		damaged, badSum bool
-		out             int
+		name                 string
+		filter               Name
+		data                 []byte
+		cut, damaged, badSum bool
+		out                  int
 	}{
-		{"flate", "FlateDecode", z, false, false, len(plain)},
-		{"flate abbreviated", "Fl", z, false, false, len(plain)},
-		{"flate cut", "FlateDecode", z[:len(z)/2], true, false, -1},
-		{"flate no checksum", "FlateDecode", z[:len(z)-4], false, false, len(plain)},
-		{"flate wrong checksum", "FlateDecode", badSum, false, true, len(plain)},
-		{"flate wrong header", "FlateDecode", badHeader, false, false, len(plain)},
-		{"flate flushed, never closed", "FlateDecode", flushed.Bytes(), false, false, len(plain)},
-		{"flate flushed, then a newline", "FlateDecode", append(bytes.Clone(flushed.Bytes()), '\n'), false, false, len(plain)},
-		{"raw deflate", "FlateDecode", raw.Bytes(), false, false, len(plain)},
-		{"raw deflate cut", "FlateDecode", raw.Bytes()[:raw.Len()/2], true, false, -1},
-		{"flate garbage", "FlateDecode", []byte{0x78, 0x9c, 0xff, 0xff, 0xff}, true, false, 0},
-		{"flate empty", "FlateDecode", nil, false, false, 0},
-		{"hex", "ASCIIHexDecode", []byte("41 42>"), false, false, 2},
-		{"hex cut", "ASCIIHexDecode", []byte("41 4"), true, false, 2},
-		{"hex bad byte", "ASCIIHexDecode", []byte("41x42>"), true, false, 2},
-		{"85", "ASCII85Decode", []byte("<~87cURD]j7BEbo7~>"), false, false, 11},
-		{"85 cut", "ASCII85Decode", []byte("87cURD]j7"), true, false, -1},
-		{"85 bad byte", "ASCII85Decode", []byte("87cUR{~>"), true, false, 4},
-		{"85 too big", "ASCII85Decode", []byte("uuuuu~>"), true, false, 4},
-		{"85 lone character", "ASCII85Decode", []byte("87cUR8~>"), true, false, 4},
-		{"85 zeros", "ASCII85Decode", []byte("z~>"), false, false, 4},
-		{"run length", "RunLengthDecode", []byte{1, 'a', 'b', 128}, false, false, 2},
-		{"run length no end", "RunLengthDecode", []byte{1, 'a', 'b'}, true, false, 2},
-		{"run length cut run", "RunLengthDecode", []byte{4, 'a'}, true, false, 1},
-		{"lzw", "LZWDecode", []byte{0x80, 0x10, 0x48, 0x50, 0x10}, false, false, 2},
-		{"lzw cut", "LZWDecode", []byte{0x80, 0x10, 0x48}, true, false, 1},
+		{"flate", "FlateDecode", z, false, false, false, len(plain)},
+		{"flate abbreviated", "Fl", z, false, false, false, len(plain)},
+		{"flate cut", "FlateDecode", z[:len(z)/2], true, false, false, -1},
+		{"flate no checksum", "FlateDecode", z[:len(z)-4], false, false, false, len(plain)},
+		{"flate wrong checksum", "FlateDecode", badSum, false, false, true, len(plain)},
+		{"flate wrong header", "FlateDecode", badHeader, false, false, false, len(plain)},
+		{"flate flushed, never closed", "FlateDecode", flushed.Bytes(), false, false, false, len(plain)},
+		{"flate flushed, then a newline", "FlateDecode", append(bytes.Clone(flushed.Bytes()), '\n'), false, false, false, len(plain)},
+		{"raw deflate", "FlateDecode", raw.Bytes(), false, false, false, len(plain)},
+		{"raw deflate cut", "FlateDecode", rawVaried[:len(rawVaried)/2], true, false, false, -1},
+		{"flate garbage", "FlateDecode", []byte{0x78, 0x9c, 0xff, 0xff, 0xff}, false, true, false, 0},
+		{"flate empty", "FlateDecode", nil, false, false, false, 0},
+		{"hex", "ASCIIHexDecode", []byte("41 42>"), false, false, false, 2},
+		{"hex cut", "ASCIIHexDecode", []byte("41 4"), true, false, false, 2},
+		{"hex bad byte", "ASCIIHexDecode", []byte("41x42>"), false, true, false, 2},
+		{"85", "ASCII85Decode", []byte("<~87cURD]j7BEbo7~>"), false, false, false, 11},
+		{"85 cut", "ASCII85Decode", []byte("87cURD]j7"), true, false, false, -1},
+		{"85 bad byte", "ASCII85Decode", []byte("87cUR{~>"), false, true, false, 4},
+		{"85 too big", "ASCII85Decode", []byte("uuuuu~>"), false, true, false, 4},
+		{"85 lone character", "ASCII85Decode", []byte("87cUR8~>"), false, true, false, 4},
+		{"85 zeros", "ASCII85Decode", []byte("z~>"), false, false, false, 4},
+		{"run length", "RunLengthDecode", []byte{1, 'a', 'b', 128}, false, false, false, 2},
+		{"run length no end", "RunLengthDecode", []byte{1, 'a', 'b'}, true, false, false, 2},
+		{"run length cut run", "RunLengthDecode", []byte{4, 'a'}, true, false, false, 1},
+		{"lzw", "LZWDecode", []byte{0x80, 0x10, 0x48, 0x50, 0x10}, false, false, false, 2},
+		{"lzw cut", "LZWDecode", []byte{0x80, 0x10, 0x48}, true, false, false, 1},
 	} {
 		s := &Stream{Dict: Dict{"Filter": c.filter}, data: c.data}
 		want, wantErr := r.ReadStream(s)
@@ -67,13 +78,13 @@ func TestReadStreamInfo(t *testing.T) {
 		if !bytes.Equal(data, want) || (err == nil) != (wantErr == nil) {
 			t.Errorf("%s: %d bytes, %v; ReadStream gives %d bytes, %v", c.name, len(data), err, len(want), wantErr)
 		}
-		if len(info.Stages) != 1 {
-			t.Errorf("%s: %d stages", c.name, len(info.Stages))
+		if len(info.Stages) != 1 || info.Stored != int64(len(c.data)) {
+			t.Errorf("%s: %d stages, %d bytes stored", c.name, len(info.Stages), info.Stored)
 			continue
 		}
 		st := info.Stages[0]
-		if st.In != int64(len(c.data)) || st.Damaged != c.damaged || st.BadChecksum != c.badSum || c.out >= 0 && st.Out != int64(c.out) {
-			t.Errorf("%s: %+v, want in %d, out %d, damaged %v, bad checksum %v", c.name, st, len(c.data), c.out, c.damaged, c.badSum)
+		if st.In != int64(len(c.data)) || st.Cut != c.cut || st.Damaged != c.damaged || st.BadChecksum != c.badSum || c.out >= 0 && st.Out != int64(c.out) {
+			t.Errorf("%s: %+v, want in %d, out %d, cut %v, damaged %v, bad checksum %v", c.name, st, len(c.data), c.out, c.cut, c.damaged, c.badSum)
 		}
 		if _, again, _ := r.ReadStreamInfo(s); !reflect.DeepEqual(again, info) {
 			t.Errorf("%s: the second read says %+v, the first %+v", c.name, again, info)
@@ -106,13 +117,13 @@ func TestReadStreamInfoChains(t *testing.T) {
 
 	// The second filter fails: both are there.
 	got, err = read(two, []byte("789CFFFFFF>"))
-	if err == nil || len(got) != 2 || got[0].Out != 5 || got[0].Damaged || !got[1].Damaged {
+	if err == nil || len(got) != 2 || got[0].Out != 5 || got[0].Damaged || got[0].Cut || !got[1].Damaged || got[1].Cut {
 		t.Errorf("failing second filter: %+v, %v", got, err)
 	}
 
 	// A filter past the limit counts what was decoded to find that out.
 	got, err = read(Name("FlateDecode"), zlibBytes(make([]byte, 1<<20)))
-	if !errors.Is(err, ErrTooLarge) || len(got) != 1 || got[0].Out != 1<<16+1 || got[0].Damaged {
+	if !errors.Is(err, ErrTooLarge) || len(got) != 1 || got[0].Out != 1<<16+1 || got[0].Damaged || got[0].Cut {
 		t.Errorf("past the limit: %+v, %v", got, err)
 	}
 
@@ -163,7 +174,7 @@ func TestReadStreamInfoFax(t *testing.T) {
 	for _, c := range []struct {
 		name, entries string
 		data          []byte
-		damaged       bool
+		cut           bool
 	}{
 		{"whole", "/DecodeParms << /K -1 /Columns 61 /Rows 40 >>", data, false},
 		{"no rows given", "/DecodeParms << /K -1 /Columns 61 >>", data, false},
@@ -180,7 +191,7 @@ func TestReadStreamInfoFax(t *testing.T) {
 			t.Errorf("%s: %v, %+v", c.name, err, info)
 			continue
 		}
-		if st := info.Stages[0]; st.Damaged != c.damaged || st.Out != int64(len(out)) || st.In != int64(len(c.data)) {
+		if st := info.Stages[0]; st.Cut != c.cut || st.Damaged || st.Out != int64(len(out)) || st.In != int64(len(c.data)) {
 			t.Errorf("%s: %+v, %d rows", c.name, st, len(out)/stride)
 		}
 	}
@@ -191,7 +202,7 @@ func TestReadStreamInfoFax(t *testing.T) {
 		{"mh_aligned", "<< /Columns 203 /Rows 90 /EncodedByteAlign true /EndOfBlock false >>"},
 	} {
 		r, s := ccittPDF(t, readVector(t, v.name+".bin"), v.parms, nil)
-		if _, info, err := r.ReadStreamInfo(s); err != nil || info.Stages[0].Damaged {
+		if _, info, err := r.ReadStreamInfo(s); err != nil || info.Stages[0].Damaged || info.Stages[0].Cut {
 			t.Errorf("%s: %v, %+v", v.name, err, info)
 		}
 	}
@@ -211,7 +222,7 @@ func TestReadStreamInfoFaxPadding(t *testing.T) {
 	data := append(bytes.Repeat([]byte{0xff}, 5), ' ')
 	for _, c := range []struct {
 		name, entries string
-		damaged       bool
+		cut           bool
 	}{
 		{"Rows above the Height", "/Height 40 /DecodeParms << /K -1 /Columns 61 /Rows 48 >>", false},
 		{"Rows below the Height", "/Height 48 /DecodeParms << /K -1 /Columns 61 /Rows 40 >>", false},
@@ -219,7 +230,7 @@ func TestReadStreamInfoFaxPadding(t *testing.T) {
 	} {
 		r, s := ccittPDFDict(t, data, c.entries, nil)
 		out, info, err := r.ReadStreamInfo(s)
-		if err != nil || len(info.Stages) != 1 || info.Stages[0].Damaged != c.damaged {
+		if err != nil || len(info.Stages) != 1 || info.Stages[0].Cut != c.cut || info.Stages[0].Damaged {
 			t.Errorf("%s: %d rows, %v, %+v", c.name, len(out)/8, err, info)
 		}
 	}
@@ -286,6 +297,29 @@ func TestImageStreamLimitParts(t *testing.T) {
 		}
 		if _, err := r.ReadStream(r.Object(Ref{Num: 5}).(*Stream)); !errors.Is(err, ErrTooLarge) {
 			t.Errorf("%s: ReadStream after: %v", c.name, err)
+		}
+	}
+}
+
+// A caller can tell data that stops early from data that is wrong.
+func TestReadStreamInfoCutAndDamaged(t *testing.T) {
+	r, _ := ccittPDF(t, []byte{0}, "/K -1", nil)
+	for _, c := range []struct {
+		filter       Name
+		data         string
+		cut, damaged bool
+	}{
+		{"ASCIIHexDecode", "41x4", true, true},
+		{"ASCII85Decode", "87cUR{", true, true},
+		{"ASCII85Decode", "87cUR8", true, false}, // one character of a group
+		{"ASCII85Decode", "uuuu", true, false},   // a short group above 32 bits
+		{"FlateDecode", "\x78\x9c", true, false}, // nothing but the header
+		{"FlateDecode", "\x78", true, false},
+		{"FlateDecode", "\x78\x9c\xff\xff\xff", false, true},
+	} {
+		_, info, _ := r.ReadStreamInfo(&Stream{Dict: Dict{"Filter": c.filter}, data: []byte(c.data)})
+		if len(info.Stages) != 1 || info.Stages[0].Cut != c.cut || info.Stages[0].Damaged != c.damaged {
+			t.Errorf("%s %q: %+v, want cut %v, damaged %v", c.filter, c.data, info.Stages, c.cut, c.damaged)
 		}
 	}
 }

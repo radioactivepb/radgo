@@ -885,15 +885,17 @@ type FilterStage struct {
     // one byte past that limit. A FlateDecode that finds nothing it can use
     // counts as 0.
     Out int64
-    // Damaged is set when the filter's data breaks off, lacks the end mark
-    // its format has, or is wrong, or when its parameters cannot be right,
-    // so that the output may lack a part, hold a wrong one, or be missing
-    // altogether. For a fax it is also set when rows are missing: fewer
-    // than Rows, or than the image's Height where that is less or there is
-    // no Rows. FlateDecode data that lacks only its checksum, or only its
-    // last, empty block after a flush, is not damaged. Not all damage can
-    // be told from the data, and how much of it is found may change: false
-    // is no proof that the data is whole.
+    // Cut is set when the filter's data ends early: before the end mark
+    // its format has or, for a fax, before its rows (fewer than Rows, or
+    // than the image's Height where that is less or there is no Rows). The
+    // output may lack the rest. FlateDecode data that lacks only its
+    // checksum, or only its last, empty block after a flush, is not cut.
+    Cut bool
+    // Damaged is set when the filter's data holds something that is wrong,
+    // or its parameters cannot be right, so that the output may hold a
+    // wrong part or stop before the end. Not all damage can be told from
+    // the data, and how much of it is found may change: Cut and Damaged
+    // both false is no proof that the data is whole.
     Damaged bool
     // BadChecksum is set when FlateDecode data was decoded to its end but
     // does not match its checksum. Some bytes may be wrong; some writers
@@ -1746,7 +1748,7 @@ RawStream returns the stream data as stored in the file: decrypted, but with no 
 func (r *Reader) ReadStream(s *Stream) ([]byte, error)
 ```
 
-ReadStream returns the stream data with every filter applied. ReadStreamInfo also says whether the data was damaged.
+ReadStream returns the stream data with every filter applied. ReadStreamInfo also says whether the data was cut short or damaged.
 
 <details><summary>Example</summary>
 <p>
@@ -1808,7 +1810,7 @@ FlateDecode true
 func (r *Reader) ReadStreamInfo(s *Stream) ([]byte, StreamInfo, error)
 ```
 
-ReadStreamInfo is ReadStream, and also says what each filter read and wrote and whether its data was damaged. The data and the error are those of ReadStream; the StreamInfo is filled when the read fails too, as far as the read got, and on every call. Damaged data is often no error: what comes before the damage is returned, as viewers show it.
+ReadStreamInfo is ReadStream, and also says what each filter read and wrote and whether its data was cut short or damaged. The data and the error are those of ReadStream; the StreamInfo is filled when the read fails too, as far as the read got, and on every call. Cut or damaged data is often no error: what comes before the damage is returned, as viewers show it.
 
 <a name="Reader.RectOf"></a>
 ### func (\*Reader) RectOf
@@ -2000,12 +2002,14 @@ StreamInfo says what one read of a stream did. Later versions may add fields.
 
 ```go
 type StreamInfo struct {
+    // Stored is the length of the data as stored, after decryption: what
+    // the first filter reads. It is 0 when the data could not be read or
+    // was past the limit.
+    Stored int64
     // Stages has an entry for each filter that was run, in the order of
     // the stream's Filter. A filter that failed is the last one. A Crypt
     // filter and a closing image filter are not run and have none; a
     // stream without filters has none either, and its data is as stored.
-    // There are none when the stored data could not be read or was past
-    // the limit.
     Stages []FilterStage
 }
 ```

@@ -63,6 +63,11 @@ type menu struct {
 	lays   []*text.Layout
 	keys   []*text.Layout
 
+	// typed is the type-ahead of a Dropdown's list; other menus have
+	// none. from is where it searches from while nothing is highlighted.
+	typed *typeSearch
+	from  int
+
 	// A menu taller than the room it is given scrolls (issue #56).
 	scroll     float64 // how far the rows are scrolled up
 	scrolling  bool    // the rows do not fit; the scroll arrows show
@@ -546,9 +551,28 @@ func (m *menu) Event(e Event) bool {
 			return true
 		}
 		return true
+	case *TextEvent:
+		if m.typed == nil {
+			return false
+		}
+		cur := m.hover
+		if cur < 0 {
+			cur = m.from
+		}
+		i := m.typed.next(m.Root(), e.Text, len(m.items), cur,
+			func(i int) string { return m.items[i].Label },
+			func(i int) bool { return !m.enabled(i) })
+		if i < 0 {
+			return false
+		}
+		m.hoverTo(i)
+		return true
 	case *KeyEvent:
 		if !e.Pressed {
 			return true
+		}
+		if e.Key == window.KeySpace && m.typed != nil && m.typed.typingAhead(m.Root()) {
+			return true // part of the search: its TextEvent follows
 		}
 		// Right to left, submenus open to the left, so Left opens one
 		// and Right goes back, as in the menu bar's mirrored order.
@@ -688,6 +712,11 @@ func (r *Root) PopupMenuAt(items []*MenuItem, anchor gfx.Rect, side window.Popup
 // popupMenu is PopupMenuAt for a menu that belongs to owner and takes its
 // theme.
 func (r *Root) popupMenu(owner Widget, items []*MenuItem, anchor gfx.Rect, side window.PopupSide, onClose func()) (close func()) {
+	return r.pushMenu(owner, items, anchor, side, onClose).onDone
+}
+
+// pushMenu is popupMenu returning the menu it shows.
+func (r *Root) pushMenu(owner Widget, items []*MenuItem, anchor gfx.Rect, side window.PopupSide, onClose func()) *menu {
 	m := &menu{items: items, hover: -1}
 	closed := false
 	m.onDone = func() {
@@ -707,7 +736,7 @@ func (r *Root) popupMenu(owner Widget, items []*MenuItem, anchor gfx.Rect, side 
 	}
 	m.layer = &Layer{Widget: m, Anchor: anchor, Side: side, Dismiss: m.onDone, Owner: owner}
 	r.Push(m.layer)
-	return m.onDone
+	return m
 }
 
 // MenuBar is a row of menu titles, each opening a menu. In a

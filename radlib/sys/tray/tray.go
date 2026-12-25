@@ -40,6 +40,13 @@
 // item the user saw. A check or radio mark flipped that way is not copied
 // to the new menu, which shows what SetMenu was given.
 //
+// On Linux and the BSDs, SetMenu changes an open menu in place if the new
+// one has the same number and kind of items at every level. Any other menu
+// waits until the open one has closed, since KDE Plasma's panel can crash
+// when the items under an open submenu are replaced. The panel is another
+// program: a click made just as SetMenu changes the item under it can run
+// the new item.
+//
 // Nothing calls Poll for you: radui does not, and until something does,
 // menu clicks and OnActivate never run on macOS. Call it from the main
 // thread's event loop. In a radui app, a repeating timer on the

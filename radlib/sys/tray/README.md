@@ -31,6 +31,8 @@ The setters (SetIcon, SetTooltip, SetMenu, ...) update the item while it shows. 
 
 A choice made in a menu that SetMenu has just replaced, as when a program refreshes its menu while it is open, runs the callbacks of the item the user saw. A check or radio mark flipped that way is not copied to the new menu, which shows what SetMenu was given.
 
+On Linux and the BSDs, SetMenu changes an open menu in place if the new one has the same number and kind of items at every level. Any other menu waits until the open one has closed, since KDE Plasma's panel can crash when the items under an open submenu are replaced. The panel is another program: a click made just as SetMenu changes the item under it can run the new item.
+
 Nothing calls Poll for you: radui does not, and until something does, menu clicks and OnActivate never run on macOS. Call it from the main thread's event loop. In a radui app, a repeating timer on the widget.Root does it, since its callbacks run on the UI goroutine, which radui keeps on the main thread on macOS:
 
 ```
@@ -378,7 +380,7 @@ SetImage changes the icon to a picture. Template marks a monochrome image that m
 func (t *Tray) SetMenu(items []*MenuItem)
 ```
 
-SetMenu replaces the menu.
+SetMenu replaces the menu. An open menu of the same shape changes in place; one of another shape shows once the open menu has closed.
 
 <a name="Tray.SetStatus"></a>
 ### func (\*Tray) SetStatus

@@ -217,8 +217,8 @@
 // once the output has paused for 450 ms (or gone on for a second), as
 // Narrator drops one that comes while it reads the caret's row, and on
 // macOS an announcement once it has paused for 150 ms (or gone on for 2
-// seconds), since each cuts off the one before it. While output keeps coming, 100 rows are said, and the last
-// 20 when it stops. On macOS the terminal does not tell of the value and
+// seconds), since each cuts off the one before it. While output keeps
+// coming, 100 rows are said, and the last 20 when it stops. On macOS the terminal does not tell of the value and
 // caret that came with announced output: VoiceOver would read the caret's
 // row over the announcement. A braille display may show the old row until
 // the next change. What is said is tested, on Windows against the package's

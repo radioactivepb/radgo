@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -86,6 +87,11 @@ func normalizeAs(d *drawing.Drawing, v Version) {
 			st.Linetype = "ByBlock"
 		case "CONTINUOUS":
 			st.Linetype = "Continuous"
+		default:
+			// Write takes a name that is not listed for ByLayer.
+			if !slices.ContainsFunc(d.Linetypes, func(lt drawing.Linetype) bool { return key(lt.Name) == key(st.Linetype) }) {
+				st.Linetype = ""
+			}
 		}
 		switch t := e.(type) {
 		case *drawing.Text:

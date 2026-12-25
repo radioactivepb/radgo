@@ -171,7 +171,6 @@ func testReadRoundTrip(t *testing.T, v Version, write func(*drawing.Drawing) []b
 				t.Errorf("header: units %v min %v max %v", got.Units, got.Min, got.Max)
 			}
 			if name == "implicit" {
-				want.Entities[0].EntityStyle().Linetype = "" // not listed
 				want.Entities[1].EntityStyle().Layer = "NEW" // the first spelling
 			}
 			if len(got.Layouts) != len(want.Layouts) {

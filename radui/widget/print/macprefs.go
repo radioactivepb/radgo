@@ -6,7 +6,6 @@ package print
 
 import (
 	"math"
-	"strconv"
 	"strings"
 )
 
@@ -27,126 +26,75 @@ type macPrefs struct {
 var paperPrefixes = []string{"iso", "na", "jis", "om", "roc", "prc"}
 
 // macPrefsFromSetup reads the choices in s that an NSPrintInfo can
-// carry. s may come from a JSON file, so values of the wrong type or out
-// of range are left unknown.
+// carry. s may come from a JSON file, so values out of range are left
+// unknown.
 func macPrefsFromSetup(s *Setup) macPrefs {
 	var p macPrefs
 	if s == nil {
 		return p
 	}
-	str := func(m map[string]any, k string) string { v, _ := m[k].(string); return v }
-	p.printer = str(s.Settings, "printer")
-	if n, err := strconv.Atoi(str(s.Settings, "n-copies")); err == nil && n >= 1 {
-		p.copies = min(n, maxCopies)
-	}
-	switch str(s.Settings, "collate") {
-	case "true":
+	p.printer = s.Printer
+	p.copies = s.copies()
+	switch s.Collate {
+	case Collated:
 		p.collate = 1
-	case "false":
+	case Uncollated:
 		p.collate = 2
 	}
-	p.orient = macOrient(str(s.PageSetup, "Orientation"))
-	if p.orient == 0 {
-		p.orient = macOrient(str(s.Settings, "orientation"))
+	switch s.Orientation {
+	case Portrait, ReversePortrait:
+		p.orient = 1
+	case Landscape, ReverseLandscape:
+		p.orient = 2
 	}
 	// PMDuplexMode numbers the bindings as DMDUP_* does, so the
 	// Windows table serves.
-	d := str(s.Settings, "duplex")
-	for _, g := range gtkDuplex {
-		if g.gtk == d {
-			p.duplex = g.code
-		}
-	}
-	if str(s.Settings, "print-pages") == "ranges" {
-		p.first, p.last = pageSpan(str(s.Settings, "page-ranges"))
-	}
-	w, wok := s.PageSetup["Width"].(float64)
-	h, hok := s.PageSetup["Height"].(float64)
-	if wok && hok && paperMM(w) && paperMM(h) {
+	p.duplex = duplexCode(s.Duplex)
+	p.first, p.last = pageSpan(s.pages())
+	if w, h, ok := s.Paper.size(); ok {
 		p.paperW, p.paperH = min(w, h)*72/25.4, max(w, h)*72/25.4
 	}
-	p.paper = swapPaperSep(str(s.PageSetup, "Name"), "_", "-")
+	p.paper = swapPaperSep(s.Paper.Name, "_", "-")
 	return p
 }
 
 // setup is the Setup p makes; what is unknown is left out.
 func (p macPrefs) setup() *Setup {
-	s := &Setup{Settings: map[string]any{}, PageSetup: map[string]any{}}
-	if p.printer != "" {
-		s.Settings["printer"] = p.printer
-	}
+	s := &Setup{Printer: p.printer, Duplex: codeDuplex(p.duplex)}
 	if p.copies >= 1 {
-		s.Settings["n-copies"] = strconv.Itoa(min(p.copies, maxCopies))
+		s.Copies = min(p.copies, maxCopies)
 	}
-	if p.collate == 1 || p.collate == 2 {
-		s.Settings["collate"] = strconv.FormatBool(p.collate == 1)
+	switch p.collate {
+	case 1:
+		s.Collate = Collated
+	case 2:
+		s.Collate = Uncollated
 	}
 	switch p.orient {
 	case 1:
-		s.Settings["orientation"], s.PageSetup["Orientation"] = "portrait", "portrait"
+		s.Orientation = Portrait
 	case 2:
-		s.Settings["orientation"], s.PageSetup["Orientation"] = "landscape", "landscape"
+		s.Orientation = Landscape
 	}
-	for _, g := range gtkDuplex {
-		if g.code == p.duplex {
-			s.Settings["duplex"] = g.gtk
-		}
-	}
-	s.Settings["print-pages"] = "all"
-	if p.first >= 1 && p.last >= p.first && p.last <= math.MaxInt32 {
-		s.Settings["print-pages"] = "ranges"
-		r := strconv.Itoa(p.first - 1)
-		if p.last > p.first {
-			r += "-" + strconv.Itoa(p.last-1)
-		}
-		s.Settings["page-ranges"] = r
+	if p.first >= 1 && p.last >= p.first && p.last < math.MaxInt32 {
+		s.Pages = []PageRange{{From: p.first, To: p.last}}
 	}
 	w, h := p.paperW*25.4/72, p.paperH*25.4/72
 	if paperMM(w) && paperMM(h) {
-		s.PageSetup["Width"], s.PageSetup["Height"] = min(w, h), max(w, h)
+		s.Paper.Width, s.Paper.Height = min(w, h), max(w, h)
 	}
-	if name := swapPaperSep(p.paper, "-", "_"); name != "" {
-		s.PageSetup["Name"] = name
-	}
+	s.Paper.Name = swapPaperSep(p.paper, "-", "_")
 	return s
 }
 
-// macOrient is macPrefs.orient for a GTK orientation. NSPrintInfo has no
-// reversed ones, so they read as the plain ones.
-func macOrient(o string) int {
-	o = strings.TrimPrefix(strings.TrimPrefix(o, "reverse_"), "reverse-")
-	switch o {
-	case "portrait":
-		return 1
-	case "landscape":
-		return 2
-	}
-	return 0
-}
-
-// pageSpan is the pages, from 1, that GTK's page-ranges (from 0) lie
-// within: NSPrintInfo holds only one range. It is 0, 0 (all pages) if any
-// range is bad, rather than printing part of what was asked for.
-func pageSpan(ranges string) (first, last int) {
-	// Below MaxInt32, so that counting from 1 cannot overflow.
-	page := func(s string) (int, bool) {
-		n, err := strconv.ParseUint(s, 10, 31)
-		return int(n) + 1, err == nil && n < math.MaxInt32
-	}
-	for _, r := range strings.Split(ranges, ",") {
-		from, to, dash := strings.Cut(r, "-")
-		if !dash {
-			to = from
+// pageSpan is the pages the ranges lie within: NSPrintInfo holds only
+// one range. It is 0, 0 (all pages) for none.
+func pageSpan(ranges []PageRange) (first, last int) {
+	for _, r := range ranges {
+		if first == 0 || r.From < first {
+			first = r.From
 		}
-		a, aok := page(from)
-		b, bok := page(to)
-		if !aok || !bok || b < a {
-			return 0, 0
-		}
-		if first == 0 || a < first {
-			first = a
-		}
-		last = max(last, b)
+		last = max(last, r.To)
 	}
 	return first, last
 }

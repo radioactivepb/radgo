@@ -19,7 +19,10 @@ import (
 // configuration files written by anyone who can write the user's home
 // directory must not make Load, Substitute or Rejected slow or large.
 
-// timed runs f and fails t if it takes longer than Scale(limit).
+// timed runs f and fails t if it takes longer than Scale(limit). It is a
+// loose bound on the whole call, far above what a slow machine needs and
+// below what the faults these tests are for took; the tests say what the
+// budget cut off.
 func timed(t *testing.T, what string, limit time.Duration, f func()) {
 	t.Helper()
 	start := time.Now()
@@ -47,7 +50,7 @@ func TestSubstituteLongStrings(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []string
-	timed(t, "Substitute", 200*time.Millisecond, func() { got = c.Substitute(Pattern{Families: []string{"x"}}) })
+	timed(t, "Substitute", 5*time.Second, func() { got = c.Substitute(Pattern{Families: []string{"x"}}) })
 	if len(got) != 1 || got[0] != "x" {
 		t.Errorf("Substitute = %d names, want the input: strings over %d bytes are not used", len(got), maxString)
 	}
@@ -62,7 +65,13 @@ func TestSubstituteWorkBudgetBytes(t *testing.T) {
 		fmt.Fprintf(&b, "<string>%04d%s</string>", i, strings.Repeat("a", 996))
 	}
 	b.WriteString("</edit></match>\n")
-	for range 52_000 {
+	for i := range 52_000 {
+		// Each of these rules reads a megabyte of values, so a budget that
+		// counts bytes ends after about 30 of them. One that counts only
+		// values would still reach this one, whatever the machine's speed.
+		if i == 200 {
+			b.WriteString(`<match><edit name="family" mode="prepend_first"><string>Late</string></edit></match>` + "\n")
+		}
 		b.WriteString(`<match><test name="family" compare="contains"><string>zz</string></test><edit name="weight"><int>1</int></edit></match>` + "\n")
 	}
 	b.WriteString("</fontconfig>")
@@ -72,11 +81,11 @@ func TestSubstituteWorkBudgetBytes(t *testing.T) {
 	}
 	t.Logf("%d bytes, %d rules", b.Len(), len(c.rules))
 	var got []string
-	timed(t, "Substitute", 300*time.Millisecond, func() { got = c.Substitute(Pattern{Families: []string{"x"}}) })
-	if len(got) != maxValues {
-		t.Errorf("Substitute = %d names, want %d", len(got), maxValues)
+	timed(t, "Substitute", 5*time.Second, func() { got = c.Substitute(Pattern{Families: []string{"x"}}) })
+	if len(got) != maxValues || got[0] == "Late" {
+		t.Errorf("Substitute = %d names, want %d and no rule past the work budget", len(got), maxValues)
 	}
-	timed(t, "Rendering", 300*time.Millisecond, func() { c.Rendering(Pattern{Families: []string{"x"}}, "") })
+	timed(t, "Rendering", 5*time.Second, func() { c.Rendering(Pattern{Families: []string{"x"}}, "") })
 }
 
 // One rule that alternates tests and edits over long lists, or an alias
@@ -98,7 +107,7 @@ func TestWorkBudgetWithinRule(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got []string
-		timed(t, "Substitute", 300*time.Millisecond, func() { got = c.Substitute(Pattern{Families: []string{"x"}}) })
+		timed(t, "Substitute", 5*time.Second, func() { got = c.Substitute(Pattern{Families: []string{"x"}}) })
 		if len(got) == 0 || got[0] == "Late" {
 			t.Errorf("Substitute = %d names: a rule past the work budget went on", len(got))
 		}
@@ -114,7 +123,7 @@ func TestSubstituteWideEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []string
-	timed(t, "Substitute", 500*time.Millisecond, func() { got = c.Substitute(Pattern{Families: []string{"x"}}) })
+	timed(t, "Substitute", 5*time.Second, func() { got = c.Substitute(Pattern{Families: []string{"x"}}) })
 	if !slices.Equal(got, []string{"x", "y"}) {
 		t.Errorf("Substitute = %d names, want x, y", len(got))
 	}

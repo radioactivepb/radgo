@@ -510,7 +510,7 @@ func TestPrintWidgetToFileE2E(t *testing.T) {
 	if r.err != nil {
 		t.Fatal(r.err)
 	}
-	t.Logf("setup %v %v", r.setup.Settings, r.setup.PageSetup)
+	t.Logf("setup %+v", *r.setup)
 	size, ok := r.setup.PageSize()
 	if !ok || math.Abs(size.Width-pdf.A5.Height) > 2 || math.Abs(size.Height-pdf.A5.Width) > 2 {
 		t.Errorf("paper %v %v, want A5 landscape", size, ok)

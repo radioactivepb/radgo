@@ -9329,7 +9329,7 @@ type DocumentOptions struct {
 
 Drag is a drag and drop of items between widgets: rows of a List, Table or Tree, tiles of a GridView, or a widget of your own that calls Root.BeginDrag. While the pointer stays in the window the drag runs inside the app: the items travel as Go values (Items), a drag image follows the pointer, and targets (DragTarget) show where the items would go. When the pointer leaves the window the drag is handed to the desktop, carrying Files, Text and Data for other applications, and Items again if it comes back to a window of this process.
 
-A drop moves the items unless the user holds the copy key (Control; Option on macOS), as file managers do; a target may choose otherwise (DragTarget.DragOver).
+A drop moves the items unless the user holds the copy key (Control; Option on macOS), as file managers do; a target may choose otherwise (DragTarget.DragOver). Over another window the copy key is known as far as the system tells it (window.DropEvent.ModsKnown).
 
 A drag that comes from another application is a Drag too, with no Source and no Items, also when that application uses this package: Mimes says what it offers, and at the drop Files, Text and Data hold what was dropped.
 
@@ -9364,7 +9364,10 @@ type Drag struct {
     // target did: window.DragNone (cancelled or refused), DragCopy or
     // DragMove. A drag handed to the desktop ends when the desktop says
     // so; another application may report a move where the user did not
-    // ask for one (see window.DragEndEvent). A drag whose source window
+    // ask for one (see window.DragEndEvent). A drag that reorders the
+    // items of a Reorderable view within it (OnMove) ends with DragNone:
+    // they moved already, and the source must not delete them. A drag
+    // whose source window
     // closes first ends then, with what a drop in this process did, or
     // DragNone. One that was dropped on a program that never answers ends
     // with DragNone when the window begins another (Root.BeginDrag).
@@ -9441,7 +9444,7 @@ func main() {
 func (d *Drag) CopyKey() bool
 ```
 
-CopyKey reports whether the user holds the copy key (Control; Option on macOS): targets that can move or copy should copy.
+CopyKey reports whether the user holds the copy key (Control; Option on macOS): targets that can move or copy should copy. For a drag through the desktop it is what window.DropEvent.Mods says, where it says.
 
 <a name="Drag.DropPoint"></a>
 ### func (\*Drag) DropPoint
@@ -16585,7 +16588,7 @@ App returns the App that RunApp runs the Root in, or nil for a Root made with Ne
 func (r *Root) BeginDrag(d *Drag) bool
 ```
 
-BeginDrag starts dragging d inside the window; call it from a PointerMove while a button is held, as StartDrag. Unlike StartDrag, which hands raw data to the desktop at once, the drag stays in the app while the pointer is in the window (see Drag). The widget that had the press gets a PointerCancel. It reports whether the drag began: false with no button held or a drag already running.
+BeginDrag starts dragging d inside the window; call it from a PointerMove while a button is held, as StartDrag. Unlike StartDrag, which hands raw data to the desktop at once, the drag stays in the app while the pointer is in the window (see Drag). The widget that had the press gets a PointerCancel. It reports whether the drag began: false with no button held or a drag already running. A drag a finger started ends with DragNone when a second finger or a long press takes the touch, or the finger turns out to pan; the views start none before the finger has moved as far as it does to pan.
 
 A drag that left the window and was let go is over when a later one begins, even if the program it was dropped on has not said what it did with it (Wayland sets no time limit for that): its OnEnd gets DragNone, so a source that moves keeps its data. While its end may still be on its way, BeginDrag returns false instead.
 

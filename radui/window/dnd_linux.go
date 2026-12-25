@@ -104,7 +104,13 @@ func (b *wlBackend) setupDnD(dev *wayland.DataDevice) {
 	dev.OnDrop = func() {
 		o, ww, mime, move := d.offer, d.win, d.accepted, d.move
 		d.offer, d.win = nil, nil
-		if o == nil || ww == nil {
+		if o == nil {
+			return
+		}
+		if ww == nil { // closed under the drag (dndClosed)
+			if o != b.clip.offer {
+				o.Destroy()
+			}
 			return
 		}
 		if mime == "" {
@@ -236,10 +242,14 @@ func (b *wlBackend) dropDone(l *wlDrop) {
 func (b *wlBackend) dndClosed(ww *wlWindow) {
 	d := &b.clip.dnd
 	if d.win == ww {
-		if d.offer != nil && d.offer != b.clip.offer {
-			d.offer.Destroy()
+		// The offer stays until the drag leaves or is dropped. With it
+		// destroyed, KWin took what the window had accepted last as the
+		// answer to a drop there, and the source never heard of the end.
+		if d.offer != nil {
+			d.offer.Accept(d.serial, "")
+			d.offer.SetActions(wayland.DndNone, wayland.DndNone)
 		}
-		d.offer, d.win, d.accepted = nil, nil, ""
+		d.win, d.accepted, d.entered = nil, "", false
 	}
 	d.drops = slices.DeleteFunc(d.drops, func(l *wlDrop) bool {
 		if l.win != ww {

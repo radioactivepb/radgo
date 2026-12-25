@@ -50,44 +50,54 @@ func textSpan(t *Text, at int) TextRun {
 	return r
 }
 
-// textLink is one link of a text: its node and its byte range.
-type textLink struct {
+// part is the ID of the node that r ties to its place in the text: its
+// link or its picture, or 0.
+func (r TextRun) part() uint64 {
+	if r.Link != 0 {
+		return r.Link
+	}
+	return r.Image
+}
+
+// textPart is one link or picture of a text: its node and its byte range.
+type textPart struct {
 	id         uint64
 	start, end int
 }
 
-// lastLinks keeps the links of the last text asked for: a client walking
+// lastParts keeps the parts of the last text asked for: a client walking
 // them asks about one text many times. A Text in a tree does not change.
-var lastLinks struct {
+var lastParts struct {
 	sync.Mutex
 	t     *Text
 	value string
 	runs  int
-	links []textLink
+	parts []textPart
 }
 
-// textLinks returns t's links in order, each with the range of all its
-// runs, in whole characters of the text. The caller must not change
-// them.
-func textLinks(t *Text) []textLink {
-	c := &lastLinks
+// textParts returns t's links and pictures in order, each with the range
+// of all its runs, in whole characters of the text. The caller must not
+// change them.
+func textParts(t *Text) []textPart {
+	c := &lastParts
 	c.Lock()
 	defer c.Unlock()
 	if c.t == t && c.value == t.Value && c.runs == len(t.Runs) {
-		return c.links
+		return c.parts
 	}
-	var out []textLink
+	var out []textPart
 	for _, r := range t.Runs {
-		if r.Link == 0 {
+		id := r.part()
+		if id == 0 {
 			continue
 		}
 		s, e := charStart(t.Value, r.Start), charStart(t.Value, r.End)
-		if k := len(out) - 1; k >= 0 && out[k].id == r.Link {
+		if k := len(out) - 1; k >= 0 && out[k].id == id {
 			out[k].end = max(out[k].end, e)
 			continue
 		}
-		out = append(out, textLink{r.Link, s, max(s, e)})
+		out = append(out, textPart{id, s, max(s, e)})
 	}
-	c.t, c.value, c.runs, c.links = t, t.Value, len(t.Runs), out
+	c.t, c.value, c.runs, c.parts = t, t.Value, len(t.Runs), out
 	return out
 }

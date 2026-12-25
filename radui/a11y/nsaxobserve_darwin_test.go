@@ -221,12 +221,19 @@ func TestVoiceOverE2E(t *testing.T) {
 		}
 		{
 			tx := name("a😀bc", 7, 7)
-			tx.Runs = []a11y.TextRun{{Start: 5, End: 6, Attrs: a11y.TextBold | a11y.TextStrikethrough}}
-			ad.Update(1, tree(tx, text("", 0, 0), 2, false))
+			// The first letter stands for a picture.
+			tx.Runs = []a11y.TextRun{{Start: 0, End: 1, Image: 10}, {Start: 5, End: 6, Attrs: a11y.TextBold | a11y.TextStrikethrough}}
+			pictured := tree(tx, text("", 0, 0), 2, false)
+			pictured.Nodes[2].Children = []uint64{10}
+			pictured.Nodes[10] = &a11y.Node{ID: 10, Role: a11y.RoleImage, Name: "cat"}
+			ad.Update(1, pictured)
 			attrs := field.Send("accessibilityAttributedStringForRange:", darwin.Range{Loc: 0, Len: 5})
 			has := func(at uint64, key string) bool {
 				d := attrs.Send("attributesAtIndex:effectiveRange:", at, uintptr(0))
 				return d.Send("objectForKey:", darwin.Global(key)) != 0
+			}
+			if key := "NSAccessibilityAttachmentTextAttribute"; !has(0, key) || has(1, key) {
+				t.Errorf("%s: want it on the picture only", key)
 			}
 			for _, key := range []string{"NSAccessibilityFontTextAttribute", "NSAccessibilityStrikethroughTextAttribute"} {
 				if !has(3, key) || has(4, key) {

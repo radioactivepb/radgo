@@ -18,6 +18,8 @@ On Windows the adapter is a UI Automation provider, written in Go without cgo, a
 
 Experimental, new in 0.4: Text.Runs says how a text is formatted and where its links are, and each link is also a child node (RoleLink) of the text's node. Linux serves bold, italic, strikethrough, code and spelling errors as AT\-SPI text attributes, and the links through Hypertext; it says nothing about headings, lists or quotes, for which AT\-SPI has no attribute. Windows serves the same attributes, headings, lists and quotes as styles, and the links. macOS serves bold, italic, code, strikethrough, spelling errors and links in attributed strings, and nothing about headings, lists or quotes. None of this has been heard with Orca, Narrator or VoiceOver yet. Package widget's RichEditor gives its text this way.
 
+Experimental, new in 0.7: a run also says where a picture is in the text (TextRun.Image), and each such picture is a child node (RoleImage) of the text's node, tied to its place as a link is. Linux lists it in Hypertext with the links, Windows gives it as a child of the ranges that hold it and as their enclosing element when they hold nothing else, and macOS puts it in attributed strings as the attachment of its characters. No screen reader check of this has run yet. Orca decides what it says: 50.3 does not replace U\+FFFC when it reads a line of a native program, and 48 and earlier say "link" after every Hypertext entry, a picture too.
+
 ### Lists
 
 A RoleListItem's Row and Rows are its place in its list, from 1, and the list's size: Windows serves them as PositionInSet and SizeOfSet and Linux as the posinset and setsize attributes; the macOS adapter shows only a list to pick from by them, as a table (see below), and does not say a document's item's place. A list that takes no focus and has nothing to pick, such as a document's bulleted list, is AT\-SPI's list, and others its list box. A list item may have a Text, which then begins with its marker, as a DocView's does. This was heard with Orca and VoiceOver, not with Narrator yet.
@@ -853,6 +855,14 @@ type TextRun struct {
     // Link is the ID of the RoleLink node, a child of the text's node,
     // that the run is part of, or 0.
     Link uint64
+    // Image is the ID of the RoleImage node, a child of the text's
+    // node, for the picture that the run stands for, or 0. The run is
+    // what holds the picture's place in Value, such as U+FFFC, and the
+    // node's name says what the picture shows. A run has a Link or an
+    // Image: with both, only the Link counts.
+    //
+    // Experimental: new in 0.7.
+    Image uint64
 }
 ```
 

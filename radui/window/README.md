@@ -2720,6 +2720,11 @@ type ScrollEvent struct {
     // before they left, or the user turned that scrolling off). Always
     // false elsewhere.
     //
+    // Nothing marks the end of these events: they fade out, or stop short
+    // when the user puts fingers back on the touchpad. An app that must
+    // know, to settle on a row say, waits until none has come for a
+    // moment.
+    //
     // Experimental: new in 0.6.
     Momentum bool
 }

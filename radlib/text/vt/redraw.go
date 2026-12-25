@@ -77,7 +77,7 @@ func (s *Screen) redrawSign() redrawSign {
 
 // ResizeAtRedraw resizes the screen to cols by rows when the shell next
 // starts to draw its prompt again, as it does once it has been told of
-// that size: see pendingSize. Call it while the shell is editing its
+// that size. Call it while the shell is editing its
 // command line (SetShellEditing) and the primary screen is shown; track
 // is as for Resize, and the positions must stay valid until the resize
 // is done or cancelled. TakeResized reports when it has been done. A

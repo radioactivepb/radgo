@@ -7,8 +7,6 @@ import (
 
 // MouseButton is a button of a mouse, or a step of its wheel, by the number
 // that xterm reports.
-//
-// Experimental: new in 0.7.
 type MouseButton uint8
 
 const (
@@ -26,8 +24,6 @@ const (
 
 // Mouse is something that a mouse did: a button that was pressed or released,
 // a step of the wheel, or a movement.
-//
-// Experimental: new in 0.7.
 type Mouse struct {
 	Button MouseButton // for a movement the one held, or MouseNone
 	// Motion says that the mouse has moved, and Release that Button was
@@ -57,8 +53,6 @@ const (
 // limit. The others report every release as button 3, have none for the wheel,
 // and the byte formats can't express positions past 223 (2015 in UTF-8). No
 // format has positions left of or above the screen.
-//
-// Experimental: new in 0.7.
 func EncodeMouse(m Mouse, f MouseFormat) []byte {
 	x, y := m.X+1, m.Y+1
 	if f == FormatSGRPixels {

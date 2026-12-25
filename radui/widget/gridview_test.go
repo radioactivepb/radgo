@@ -3,6 +3,7 @@ package widget
 import (
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -483,5 +484,46 @@ func TestGridViewPageDownKeepsColumn(t *testing.T) {
 	press(r, window.KeyPageUp, 0)
 	if g.cursor != 9 {
 		t.Fatalf("Page Up from 17: cursor %d, want 9", g.cursor)
+	}
+}
+
+// A grid's tiles say where in the whole set they are, as only those in
+// view are in the tree. Not to macOS, whose adapter would make a table of
+// the grid.
+func TestGridViewAccessPosition(t *testing.T) {
+	g := NewGridView(1000, func(i int) string { return fmt.Sprint("photo ", i) })
+	r, _ := newTestRoot(t, 400, 300, g)
+	g.Select(500)
+	for _, mac := range []bool{false, true} {
+		r.accMore, r.accTree = mac, nil
+		g.accessChanged()
+		n := find(r.AccessTree("t"), a11y.RoleListItem, "photo 500")
+		row, rows := 501, 1000
+		if mac {
+			row, rows = 0, 0
+		}
+		if n == nil || n.Row != row || n.Rows != rows {
+			t.Fatalf("macOS %v: tile 500 is %+v, want Row %d of %d", mac, n, row, rows)
+		}
+	}
+}
+
+// A tile whose widget says nothing is named by its number, on macOS too,
+// where it has no Row.
+func TestGridViewAccessSilentTile(t *testing.T) {
+	g := NewGridView(5, nil)
+	g.Tile = func(int, Widget) Widget { return NewSpacer() }
+	r, _ := newTestRoot(t, 400, 300, g)
+	for _, mac := range []bool{false, true} {
+		r.accMore, r.accTree = mac, nil
+		g.accessChanged()
+		var names []string
+		tr := r.AccessTree("t")
+		for _, id := range tr.Nodes[tr.Nodes[tr.Root].Children[0]].Children {
+			names = append(names, tr.Nodes[id].Name)
+		}
+		if got := strings.Join(names, " "); got != "1 2 3 4 5" {
+			t.Errorf("macOS %v: tiles named %q", mac, got)
+		}
 	}
 }

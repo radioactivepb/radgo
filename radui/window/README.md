@@ -59,7 +59,7 @@ Hide takes a window off the screen without closing it (an app that closes to the
 
 RequestAttention marks a window as wanting the user's attention without taking the focus: a highlighted task bar entry, a flashing task bar button, a bouncing dock icon. Experimental too: X11 (\_NET\_WM\_STATE\_DEMANDS\_ATTENTION) and Wayland (an xdg\-activation\-v1 token with no input serial) are checked against a fake server and compositor only; the Windows (FlashWindowEx) and macOS (requestUserAttention:) code is built and vetted but untested.
 
-A SuspendEvent, and Window.Suspended, say when nothing of a window can be seen (minimized, covered, on another workspace, screen locked), so that an app can stop its animations and blinking. It is a hint that covers less on some platforms; SuspendEvent has the list. Experimental: tried on KDE Plasma and macOS 27; checked on X11 against a fake server, and on Windows by reading only.
+A SuspendEvent, and Window.Suspended, say when nothing of a window can be seen (minimized, covered, on another workspace, screen locked), so that an app can stop its animations and blinking. It is a hint that covers less on some platforms; SuspendEvent has the list. Experimental: tried on KDE Plasma, macOS 27 and Windows 11; checked on X11 against a fake server only.
 
 ### Owned and modal windows
 
@@ -1055,9 +1055,8 @@ type ClipboardEvent struct {
     // Err is nil when the read worked, ErrNoClipboardData when the
     // clipboard has none of the types, ErrClipboardStalled when its owner
     // stopped sending, ErrClipboardTooLarge when it sent more than 64
-    // MiB, or another error. ErrClipboardStalled and ErrClipboardTooLarge
-    // come on Linux only: elsewhere data over 64 MiB is
-    // ErrNoClipboardData. Data is nil then: a part is not reported.
+    // MiB, or another error. ErrClipboardStalled comes on Linux only. Data
+    // is nil then: a part is not reported.
     Err error
     // contains filtered or unexported fields
 }
@@ -2890,7 +2889,7 @@ It is a hint. A window can be out of sight without an event, where the platform 
 - Windows: minimized windows, and owned windows while their owner is minimized. Covered windows, other virtual desktops and a locked screen are not reported.
 - macOS: the window's occlusion state, which covers all of the cases, once the window has been on screen; minimized also before that.
 
-There is one event per change. A window that can be seen when it opens gets none, and neither does Close. Popups get none: they go with their top\-level window. Hide is the app's own doing and is not reported (see Visible), but a suspended window stops being suspended when it is hidden, with an event, so that nothing stays stopped after Show; if it is shown where it still cannot be seen, another event may follow.
+There is one event per change, and none for a change that is over before the app gets its event. A window that can be seen when it opens gets none, and neither does Close. Popups get none: they go with their top\-level window. Hide is the app's own doing and is not reported (see Visible), but a suspended window stops being suspended when it is hidden, with an event, so that nothing stays stopped after Show; if it is shown where it still cannot be seen, another event may follow.
 
 A SuspendEvent also reaches a window that a modal window holds back.
 
@@ -2902,6 +2901,7 @@ type SuspendEvent struct {
     // nothing of it can be seen now.
     Window    *Window
     Suspended bool
+    // contains filtered or unexported fields
 }
 ```
 

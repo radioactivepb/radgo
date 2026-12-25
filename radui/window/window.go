@@ -394,6 +394,9 @@ func (a *App) PollTimeout(timeout time.Duration) iter.Seq[Event] {
 			if c, isClip := e.(ClipboardEvent); isClip && !a.clipAnswered(c) {
 				continue // cancelled since it was queued
 			}
+			if s, ok := e.(SuspendEvent); ok && !s.news() {
+				continue
+			}
 			if !yield(e) {
 				a.queue = append(evs[i+1:len(evs):len(evs)], a.queue...)
 				return
@@ -511,6 +514,7 @@ type Window struct {
 	undecorated   bool           // Options.Undecorated, SetDecorated
 	customTitle   bool           // the app draws the title bar now (decorations.go)
 	suspended     bool           // Suspended (suspend.go)
+	toldSuspended bool           // what the last SuspendEvent given to the app said
 	sessionName   string         // Options.SessionName
 	titleMu       sync.Mutex     // guards titleAreas and customTitle: read on the Windows UI thread
 	titleAreas    []TitleBarArea // from SetTitleBarAreas

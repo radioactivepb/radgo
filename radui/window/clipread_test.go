@@ -88,3 +88,46 @@ func TestClipboardAtHand(t *testing.T) {
 		t.Error("an answer for something else")
 	}
 }
+
+// tooLargeBackend is a backend whose clipboard has text, and a picture
+// over the limit.
+type tooLargeBackend struct{ textClipBackend }
+
+func (b *tooLargeBackend) readClipboardData(mime string) ([]byte, error) {
+	switch mime {
+	case MimePNG:
+		return nil, ErrClipboardTooLarge
+	case MimeText:
+		return []byte(b.text), nil
+	}
+	return nil, ErrNoClipboardData
+}
+
+// Data over the limit is ErrClipboardTooLarge, not "nothing there" and not
+// the next type; so is text from a backend that doesn't check its size.
+func TestRequestClipboardTooLarge(t *testing.T) {
+	defer func(n int) { maxClipboardData = n }(maxClipboardData)
+	maxClipboardData = 4
+	a := &App{be: &tooLargeBackend{textClipBackend{text: "12345"}}}
+	w, err := a.NewWindow(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		types []string
+		limit int
+		want  error
+	}{
+		{[]string{MimeHTML, MimePNG, MimeText}, 5, ErrClipboardTooLarge},
+		{[]string{MimeText}, 4, ErrClipboardTooLarge},
+		{[]string{MimeHTML}, 5, ErrNoClipboardData},
+		{[]string{MimeHTML, MimeText}, 5, nil},
+	} {
+		maxClipboardData = c.limit
+		w.RequestClipboard(ClipboardRequest{Types: c.types})
+		evs := clipEvents(a)
+		if len(evs) != 1 || !errors.Is(evs[0].Err, c.want) || (evs[0].Data == nil) != (c.want != nil) {
+			t.Errorf("%v at most %d bytes: %+v, want %v", c.types, c.limit, evs, c.want)
+		}
+	}
+}

@@ -217,6 +217,12 @@ func (p *Pty) File() *os.File { return p.file() }
 // opened with O_NOCTTY, so it does not become the caller's controlling
 // terminal. The caller closes both. Windows has no terminal side, so
 // Open returns ErrUnsupported there.
+//
+// On macOS, closing tty drops what the controller has not read yet,
+// unless tty is in blocking mode, as it is once a program has been given
+// it (os/exec calls Fd). After writing to tty yourself, call tty.Fd
+// before Close: Close then waits a moment for the reader, so keep
+// reading while it does.
 func Open() (ptm *Pty, tty *os.File, err error) {
 	f, tty, err := open()
 	if err != nil {
@@ -239,7 +245,9 @@ func Open() (ptm *Pty, tty *os.File, err error) {
 // until c.Wait returns: on macOS a session leader's exit waits until
 // the output it left in the terminal (an echo of input, say) has been
 // read, so c.Wait does not return while that output sits unread and the
-// controller is open. Closing the controller releases it.
+// controller is open. Closing the controller releases it. With
+// opt.NoCtty there is no session leader's exit to hold the output:
+// macOS waits only a moment at the last close, then drops it.
 //
 // Start returns ErrStdin if c.Stdin is set without opt.NoCtty, and
 // ErrUnsupported on systems other than Linux, macOS and Windows. On

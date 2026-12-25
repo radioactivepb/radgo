@@ -32,6 +32,9 @@ func TestMain(m *testing.M) {
 	switch os.Getenv(helperEnv) {
 	case "":
 		os.Exit(m.Run())
+	case "bye":
+		os.Stdout.WriteString("bye")
+		os.Exit(0)
 	case "ctty":
 		// Whether standard output is a terminal, and whether the
 		// process has a controlling terminal (/dev/tty opens only
@@ -190,8 +193,10 @@ func TestOpen(t *testing.T) {
 // stays so.
 func TestReadEOF(t *testing.T) {
 	ptm, tty := openOrSkip(t)
-	// Not waited for before the read: on macOS the last close of the
-	// terminal side waits until its output has been read.
+	// Blocking, as the terminal side a program gets is (os/exec calls Fd):
+	// macOS drops what is unread when a non-blocking one is closed. The
+	// blocking close waits for the reader, so it runs beside it.
+	tty.Fd()
 	go func() {
 		tty.WriteString("bye")
 		tty.Close()
@@ -205,6 +210,25 @@ func TestReadEOF(t *testing.T) {
 		if n, err := ptm.Read(make([]byte, 8)); n != 0 || err != io.EOF {
 			t.Errorf("Read at the end = %d, %v; want 0, io.EOF", n, err)
 		}
+	}
+}
+
+// What a short program wrote is all there, even when the reading starts
+// after it has nothing left to do but exit.
+func TestStartReadLate(t *testing.T) {
+	ptm, err := Start(helper(t, "bye"), nil)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
+		t.Skip("no ptys here:", err)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ptm.Close()
+	watchdog := time.AfterFunc(deadline, func() { ptm.Close() })
+	defer watchdog.Stop()
+	time.Sleep(time.Second)
+	if got, err := io.ReadAll(ptm); string(got) != "bye" || err != nil {
+		t.Errorf("ReadAll = %q, %v; want \"bye\" and no error", got, err)
 	}
 }
 

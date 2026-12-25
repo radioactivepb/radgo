@@ -154,10 +154,6 @@ func vorbisModes(setup []byte) []bool {
 	if n < 8 || setup[0] != 5 {
 		return nil
 	}
-	rev := make([]byte, n)
-	for i := range setup {
-		rev[i] = setup[n-1-i]
-	}
 	pos, total := 0, n*8
 	get := func(k int) int {
 		v := 0
@@ -165,12 +161,15 @@ func vorbisModes(setup []byte) []bool {
 			if pos >= total {
 				return v << (k - i)
 			}
-			v = v<<1 | int(rev[pos>>3]>>(7-pos&7))&1
+			v = v<<1 | int(setup[n-1-pos>>3]>>(7-pos&7))&1
 			pos++
 		}
 		return v
 	}
 	framing := -1
+	for total-pos > 97+8 && setup[n-1-pos>>3] == 0 {
+		pos += 8 // padding, which can be long
+	}
 	for total-pos > 97 {
 		if get(1) == 1 {
 			framing = pos

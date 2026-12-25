@@ -432,6 +432,9 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 	if cw == nil && b.nativeKeys(ev, typ) {
 		return
 	}
+	if cw != nil && cw.w.hidden {
+		cw = nil // AppKit still had an event for it
+	}
 	if cw != nil && typ == evKeyDown {
 		b.menus.setNative(false) // pollState may not have seen it close yet
 	}
@@ -911,6 +914,7 @@ type cocoaWindow struct {
 	restyled  bool         // title has changed since then
 	modals    int          // attached modal windows this one owns
 	toolsDown bool         // its tool windows are hidden while it is minimized
+	later     laterStates  // asked for while it is hidden (cocoashowhide_darwin.go)
 	keepAbove bool         // SetKeepAbove(true)
 	fx        cocoaEffects // see-through and blurred (cocoaeffects_darwin.go)
 	grab      bool
@@ -1017,6 +1021,7 @@ func (b *cocoaBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 // sync reads the content size and backing scale and reports changes.
 func (cw *cocoaWindow) sync() {
 	w := cw.w
+	cw.stayHidden() // cocoashowhide_darwin.go
 	cw.syncFloating()
 	cw.syncTitleStyle()
 	fr := cw.view.SendRect("frame")
@@ -1051,6 +1056,10 @@ func (cw *cocoaWindow) sync() {
 }
 
 func (cw *cocoaWindow) setMaximized(on bool) {
+	if cw.w.hidden && !cw.asSheet {
+		cw.later.max = laterState(on)
+		return
+	}
 	if !cw.asSheet && cw.win.SendBool("isZoomed") != on {
 		cw.zoom()
 	}
@@ -1058,6 +1067,10 @@ func (cw *cocoaWindow) setMaximized(on bool) {
 }
 
 func (cw *cocoaWindow) setFullscreen(on bool) {
+	if cw.w.hidden && !cw.asSheet { // it would come on the screen
+		cw.later.full = laterState(on)
+		return
+	}
 	if !cw.asSheet && (cw.win.SendUint("styleMask")&styleFullScreen != 0) != on {
 		cw.win.Send("toggleFullScreen:", darwin.ID(0))
 	}
@@ -1205,7 +1218,7 @@ func (b *cocoaBackend) moveTarget(cw *cocoaWindow, ev darwin.ID) *cocoaWindow {
 	for i := len(b.windows) - 1; i >= 0; i-- { // popups come after their parents
 		w := b.windows[i]
 		if w == cw || len(w.held) > 0 || w.w.Toplevel().sheet ||
-			!w.win.SendBool("isVisible") { // hidden, minimized, or a sheet that waits its turn
+			w.w.hidden || !w.win.SendBool("isVisible") { // hidden, minimized, or a sheet that waits its turn
 			continue
 		}
 		if _, _, inside := w.screenPos(sp); inside {

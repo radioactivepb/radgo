@@ -32,13 +32,15 @@ type Options struct {
 	// one Direct3D 12 device for each card in a process, so of several with
 	// a Log any one gets a message.
 	Log func(string)
+	// Windows is for a device that shows its pictures in windows: it opens
+	// Direct3D 11 too, and fails if that can't work together with it.
+	Windows bool
 }
 
 // Device draws with one graphics card. It is a [device.Device].
 type Device struct {
 	info device.Info
-	card [2]uint32 // its LUID
-	dev  object    // ID3D12Device, whose methods can be called by several threads
+	dev  object // ID3D12Device, whose methods can be called by several threads
 	// notZeroed is the flag for memory that needn't be cleared, if this
 	// Windows has it.
 	notZeroed uint32
@@ -49,6 +51,8 @@ type Device struct {
 	fence object        // reaches the number of each frame that is drawn
 	done  atomic.Uint64 // which the fence had when somebody looked last
 	gone  win32.Handle  // the event that the device is lost
+	// screen is nil for a device that shows nothing.
+	screen *screen
 
 	mu        sync.Mutex // guards what follows
 	queue     object
@@ -142,16 +146,13 @@ func Open(o Options) (*Device, error) {
 	d := &Device{pipelines: map[pipelineKey]object{}, wakers: map[waker]func(){}, live: map[*texture]struct{}{}, lim: cardLimits, log: o.Log, gone: gone}
 	// Tickets need it for as long as there are any.
 	runtime.AddCleanup(d, func(h win32.Handle) { win32.CloseHandle(h) }, gone)
-	err = d.open(o)
-	if err == nil {
-		if err = d.setup(); err != nil {
-			// If the card was lost meanwhile, that says why.
+	if err = d.open(o); err != nil {
+		// If the card was lost meanwhile, that says why.
+		if d.dev != 0 {
 			if gone := d.dev.try("the graphics card is gone", devGetRemovedReason); gone != nil {
 				err = gone
 			}
 		}
-	}
-	if err != nil {
 		d.Close()
 		return nil, fmt.Errorf("d3d12: %w", err)
 	}
@@ -179,10 +180,13 @@ func (d *Device) open(o Options) error {
 		if err := factory.try("EnumAdapters1", factoryEnumAdapters1, i, uintptr(unsafe.Pointer(&a))); err != nil {
 			break // there are no more
 		}
-		ok, err := d.tryCard(a, o.Name)
+		ok, err := d.tryCard(a, o)
 		a.release()
 		if ok {
 			return nil
+		}
+		if d.dev != 0 {
+			return err // that is as far as another card would get
 		}
 		if failed == nil {
 			failed = err
@@ -195,7 +199,7 @@ func (d *Device) open(o Options) error {
 		}
 		defer a.release()
 		d.info.Software, d.lim = true, softwareLimits
-		return d.create(a, softwareName)
+		return d.create(a, softwareName, o)
 	}
 	switch {
 	case failed != nil:
@@ -207,30 +211,26 @@ func (d *Device) open(o Options) error {
 }
 
 // tryCard opens a card if it is one and its name fits.
-func (d *Device) tryCard(a object, want string) (bool, error) {
+func (d *Device) tryCard(a object, o Options) (bool, error) {
 	var desc adapterDesc
 	if err := a.try("GetDesc1", adapterGetDesc1, uintptr(unsafe.Pointer(&desc))); err != nil {
 		return false, err
 	}
 	name := syscall.UTF16ToString(desc.Name[:])
 	const softwareFlag, microsoft, basicRender = 2, 0x1414, 0x8c
-	if desc.Flags&softwareFlag != 0 || desc.Vendor == microsoft && desc.Device == basicRender || !strings.Contains(name, want) {
+	if desc.Flags&softwareFlag != 0 || desc.Vendor == microsoft && desc.Device == basicRender || !strings.Contains(name, o.Name) {
 		return false, nil
 	}
-	err := d.create(a, name)
+	err := d.create(a, name, o)
 	return err == nil, err
 }
 
-func (d *Device) create(adapter object, name string) error {
-	var desc adapterDesc
-	if err := adapter.try("GetDesc1", adapterGetDesc1, uintptr(unsafe.Pointer(&desc))); err != nil {
-		return err
-	}
+func (d *Device) create(adapter object, name string, o Options) error {
 	r, _, _ := createDevice.Call(uintptr(adapter), level11_0, uintptr(unsafe.Pointer(&idDevice)), uintptr(unsafe.Pointer(&d.dev)))
 	if err := check("D3D12CreateDevice", r); err != nil {
 		return err
 	}
-	d.info.Name, d.card = name, desc.LUID
+	d.info.Name = name
 	if x, err := d.dev.query(&idDevice8); err == nil {
 		d.notZeroed = heapFlagNotZeroed
 		x.release()
@@ -250,17 +250,24 @@ func (d *Device) create(adapter object, name string) error {
 			}
 		}
 	}
-	return nil
+	if err := d.setup(o); err != nil || !o.Windows {
+		return err
+	}
+	return d.openScreen(adapter, o.Log)
 }
 
-func (d *Device) setup() error {
+func (d *Device) setup(o Options) error {
 	d.info.MaxTexture, d.info.DualSource = 16384, true // as every card of level 11
 	desc := queueDesc{}
 	if err := d.dev.try("CreateCommandQueue", devCreateCommandQueue, uintptr(unsafe.Pointer(&desc)), uintptr(unsafe.Pointer(&idQueue)), uintptr(unsafe.Pointer(&d.queue))); err != nil {
 		return err
 	}
 	var err error
-	if d.fence, err = d.newFence(0); err != nil {
+	flags := uintptr(0)
+	if o.Windows {
+		flags = fenceFlagShared
+	}
+	if d.fence, err = d.newFence(flags); err != nil {
 		return err
 	}
 	d.views = descriptors{d: d, kind: descriptorsShader}
@@ -397,6 +404,9 @@ func (d *Device) Close() {
 	d.live = nil
 	d.mem.Unlock()
 	for _, t := range left { // Free does nothing any more
+		if t.shared != nil {
+			t.shared.texture.Free()
+		}
 		t.memory.release(d)
 	}
 	d.mem.Lock()
@@ -408,6 +418,9 @@ func (d *Device) Close() {
 	}
 	d.views.release()
 	d.outputs.release()
+	if d.screen != nil {
+		d.screen.close()
+	}
 	for _, x := range []object{d.root, d.messages, d.queue, d.fence, d.dev} {
 		x.release()
 	}

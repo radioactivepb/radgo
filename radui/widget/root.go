@@ -3360,8 +3360,12 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 		r.buttons |= bit
 		lc := &r.lastClick
 		now := r.now()
+		near := 5.0
+		if r.touch.emu || r.touch.tapping {
+			near = touchClickSlop // two taps of a finger land further apart
+		}
 		if lc.button == btn && now.Sub(lc.at) < 450*time.Millisecond &&
-			absf(p.X-lc.pos.X) < 5 && absf(p.Y-lc.pos.Y) < 5 {
+			absf(p.X-lc.pos.X) < near && absf(p.Y-lc.pos.Y) < near {
 			lc.count++
 		} else {
 			lc.count = 1
@@ -3444,7 +3448,11 @@ func (r *Root) button(p gfx.Point, btn window.Button, pressed bool) {
 // when that menu was opened by the press and the pointer has moved.
 func (r *Root) releaseInMenu(p gfx.Point, btn window.Button) bool {
 	lc := r.lastClick
-	if absf(p.X-lc.pos.X) < 5 && absf(p.Y-lc.pos.Y) < 5 {
+	near := 5.0
+	if r.touch.upPos == p {
+		near = touchSlop // a finger's tap jitters more
+	}
+	if absf(p.X-lc.pos.X) < near && absf(p.Y-lc.pos.Y) < near {
 		return false // a click: the menu stays open
 	}
 	target := r.hitTest(p)
@@ -3460,8 +3468,14 @@ func (r *Root) releaseInMenu(p gfx.Point, btn window.Button) bool {
 			}
 			if cp := r.capture; cp != nil {
 				r.capture = nil
+				// It does not get the release: tell it, so that it does not
+				// think itself pressed for good.
+				cp.Event(&PointerEvent{Kind: PointerCancel})
 				cp.WidgetBase().pressed = false
 				cp.WidgetBase().Invalidate()
+				if m.root != r {
+					return true // its handler closed the menu
+				}
 			}
 			defer r.actOn(m)()
 			r.pointerEvent(m, PointerEvent{Kind: PointerUp, Pos: p, Button: btn, Clicks: 1})

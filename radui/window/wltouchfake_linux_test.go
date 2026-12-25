@@ -137,6 +137,11 @@ func TestWaylandFakeTouchPenGestures(t *testing.T) {
 	if !strings.HasSuffix(got, want) {
 		t.Errorf("touch events:\n got %s\nwant %s", got, want)
 	}
+	// A touch down is a press: the menu or list it opens grabs with its
+	// serial, without which the compositor closes it at once.
+	if b := a.be.(*wlBackend); b.grabSerial != 11 {
+		t.Errorf("grab serial after two touches: %d, want the last down's 11", b.grabSerial)
+	}
 
 	// A touch on the title bar moves the window, as the left button does.
 	s.send(touch, 0, uint32(20), uint32(5), surf, int32(3), fx(m+40), fx(m+tb/2))

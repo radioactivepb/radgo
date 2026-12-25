@@ -75,6 +75,16 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - window, gfx/gpu: a window whose graphics card failed five times in a row tries it again every ten minutes. Before, it stayed with the CPU until it was closed.
 - widget/terminal: while pictures are switched off, programs that ask are told that there are none, and one sent without asking leaves no blank space.
 
+## 0.7.2 (unreleased)
+
+Fixes only: no name of the API is new, changed or gone.
+
+### RadUI
+
+#### Fixed
+
+- gfx/gpu: pictures that weren't drawn for 30 seconds give the card's memory back, except for the last ones, and a series of large pictures of one size uses the same memory again.
+
 ## 0.7.1 (2026-12-25)
 
 Release notes: [release/v0.7.1-notes.md](release/v0.7.1-notes.md).

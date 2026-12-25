@@ -1,0 +1,132 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: radgo test 1\n"
+"POT-Creation-Date: 2026-01-02 03:04+0000\n"
+"Language: de\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#. string 0
+#: some/rather/long/path/to/a/file.go:0 other/file.go:7
+msgid "A short string stays on the line of its keyword."
+msgstr "A short string stays on the line of its keyword."
+
+#. string 1
+#: some/rather/long/path/to/a/file.go:1 other/file.go:7
+msgid ""
+"A long string is broken at spaces so that no line of the file goes past "
+"seventy-nine columns, as msgcat does it."
+msgstr ""
+"A long string is broken at spaces so that no line of the file goes past "
+"seventy-nine columns, as msgcat does it."
+
+#. string 2
+#: some/rather/long/path/to/a/file.go:2 other/file.go:7
+msgid ""
+"Two lines.\n"
+"The second one is long enough that it has to be broken once more before the "
+"end of it.\n"
+msgstr ""
+"Two lines.\n"
+"The second one is long enough that it has to be broken once more before the "
+"end of it.\n"
+
+#. string 3
+#: some/rather/long/path/to/a/file.go:3 other/file.go:7
+msgid ""
+"Das Straßenverzeichnis wurde nicht gefunden; bitte überprüfen Sie die "
+"Einstellungen für Österreich und die Schweiz."
+msgstr ""
+"Das Straßenverzeichnis wurde nicht gefunden; bitte überprüfen Sie die "
+"Einstellungen für Österreich und die Schweiz."
+
+#. string 4
+#: some/rather/long/path/to/a/file.go:4 other/file.go:7
+msgid ""
+"日本語の長い文章は空白がなくても行を分けることができます。全角文字は二桁とし"
+"て数えられます。もう少し長くします。"
+msgstr ""
+"日本語の長い文章は空白がなくても行を分けることができます。全角文字は二桁とし"
+"て数えられます。もう少し長くします。"
+
+#. string 5
+#: some/rather/long/path/to/a/file.go:5 other/file.go:7
+msgid ""
+"See https://example.org/a/rather/long/path/that/may/be/broken/after/slashes/"
+"only.html for more."
+msgstr ""
+"See https://example.org/a/rather/long/path/that/may/be/broken/after/slashes/"
+"only.html for more."
+
+#. string 6
+#: some/rather/long/path/to/a/file.go:6 other/file.go:7
+msgid ""
+"The reserved value org.example.Interface.Local and also lists.example.net, "
+"and so on, etc., go on."
+msgstr ""
+"The reserved value org.example.Interface.Local and also lists.example.net, "
+"and so on, etc., go on."
+
+#. string 7
+#: some/rather/long/path/to/a/file.go:7 other/file.go:7
+msgid ""
+"The key “%s” of schema “%s” (override file “%s”) is not known; ignoring the "
+"override for this key."
+msgstr ""
+"The key “%s” of schema “%s” (override file “%s”) is not known; ignoring the "
+"override for this key."
+
+#. string 8
+#: some/rather/long/path/to/a/file.go:8 other/file.go:7
+msgid "Unbreakableunbreakableunbreakableunbreakableunbreakableunbreakableunbreakableunbreakable"
+msgstr "Unbreakableunbreakableunbreakableunbreakableunbreakableunbreakableunbreakableunbreakable"
+
+#. string 9
+#: some/rather/long/path/to/a/file.go:9 other/file.go:7
+msgid ""
+"An option such as --output=FILE  or  -o  FILE names the file, {braces} and "
+"[brackets] too: yes."
+msgstr ""
+"An option such as --output=FILE  or  -o  FILE names the file, {braces} and "
+"[brackets] too: yes."
+
+#. string 10
+#: some/rather/long/path/to/a/file.go:10 other/file.go:7
+msgid ""
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "
+"\"quoted\" \\backslash\\ and a tab\there."
+msgstr ""
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "
+"\"quoted\" \\backslash\\ and a tab\there."
+
+#. string 11
+#: some/rather/long/path/to/a/file.go:11 other/file.go:7
+msgid "Exactly at the limit: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+msgstr ""
+"Exactly at the limit: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+#. string 12
+#: some/rather/long/path/to/a/file.go:12 other/file.go:7
+msgid ""
+"Exactly at the limit, one more: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b"
+msgstr ""
+"Exactly at the limit, one more: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b"
+
+#, no-wrap
+msgid ""
+"A \"no-wrap\" entry is left as long as it is, however long that happens to be, to the end.\n"
+"And on."
+msgstr "Unchanged, however long that happens to be, to the very end of the string, and further."
+
+#, fuzzy
+#| msgctxt "menu"
+#| msgid ""
+#| "The old text of this message, which was long enough to need wrapping of "
+#| "its own."
+msgid "New text"
+msgstr "Neuer Text"
+
+#~ msgid ""
+#~ "An obsolete message whose text is long enough to be wrapped over two "
+#~ "lines, like any."
+#~ msgstr "Alt"

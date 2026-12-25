@@ -433,3 +433,20 @@ func TestDamageStaysInRow(t *testing.T) {
 		}
 	}
 }
+
+// Some TIFF writers code runs of no pixels, which T.6 does not have.
+// With KeepEmptyRuns the rows are those libtiff 4.5.1 decodes: a row that
+// starts with two empty runs, a next row whose pass steps over them, and
+// a vertical code that ends a run where it began.
+func TestKeepEmptyRuns(t *testing.T) {
+	data := []byte{0x26, 0xa1, 0xb9, 0x7e, 0x24, 0x7e, 0x73, 0x97, 0xd6, 0x00, 0x20, 0x02}
+	p := Params{K: -1, Columns: 8, Rows: 4, BlackIs1: true, KeepEmptyRuns: true}
+	got, err := Decode(data, p, 4)
+	if want := []byte{0b00110000, 0b01100000, 0b00000110, 0b00111110}; err != nil || !bytes.Equal(got, want) {
+		t.Errorf("Decode = %08b, %v; want %08b", got, err, want)
+	}
+	p.KeepEmptyRuns = false
+	if got, err := Decode(data, p, 4); !errors.Is(err, ErrFormat) {
+		t.Errorf("without KeepEmptyRuns: %08b, %v; want ErrFormat", got, err)
+	}
+}

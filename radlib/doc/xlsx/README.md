@@ -239,7 +239,7 @@ var ErrClosed = errors.New("xlsx: writer closed")
 var ErrFormat = errors.New("xlsx: not a valid workbook")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge reports a sheet or cell that exceeds a size bound. ReadAll returns it for a grid too big to hold; Sheet.Rows reads such sheets.
+<a name="ErrTooLarge"></a>ErrTooLarge reports a sheet or cell that exceeds a size bound. ReadAll returns it for a grid too big to hold; Sheet.Rows reads such sheets. Both return it for a sheet whose formulas expand too far (see Sheet.Rows). A part of the file over Options.MaxPartSize gives it too; from Open, Rows and ReadAll such an error also matches ErrFormat.
 
 ```go
 var ErrTooLarge = errors.New("xlsx: sheet or cell data too large")
@@ -278,7 +278,7 @@ ColumnName returns the letters of a column, from 0: 0 is "A", 26 is "AA".
 func FormatNumber(v float64, code string, date1904 bool) string
 ```
 
-FormatNumber formats a number with an Excel number format code, as Excel shows it in the en\-US locale: digit placeholders (0 \# ?), thousands separators and scaling, percentages, scientific notation, sections for positive, negative and zero values with conditions, literals, dates and times (including elapsed [h]:mm), and General. Colors are ignored, and fractions are shown as decimals. A code longer than 1024 bytes (Excel allows 255 characters) is treated as General.
+FormatNumber formats a number with an Excel number format code, as Excel shows it in the en\-US locale: digit placeholders (0 \# ?), thousands separators and scaling, percentages, scientific notation, sections for positive, negative and zero values with conditions, fractions, literals, dates and times (including elapsed [h]:mm), and General. Colors are ignored. A code longer than 1024 bytes (Excel allows 255 characters) is treated as General.
 
 <details><summary>Example</summary>
 <p>
@@ -446,7 +446,7 @@ Name returns the cell's A1\-style name.
 func (c Cell) String() string
 ```
 
-String returns the cell's value as Excel shows it: numbers and dates through their format, booleans as TRUE or FALSE, text as is.
+String returns the cell's value as Excel shows it: numbers and dates through their format, booleans as TRUE or FALSE, text as is or through its format's text section. A format that shows the text several times leaves it as it is when the result would pass 64 KiB.
 
 <a name="Cell.Time"></a>
 ### func (Cell) Time
@@ -823,7 +823,7 @@ type Row struct {
 func (r Row) Strings() []string
 ```
 
-Strings returns the row's cells as displayed (Cell.String), with empty strings for columns without a cell, from column A to the last column that has one.
+Strings returns the row's cells as displayed (Cell.String), with empty strings for columns without a cell, from column A to the last column that has one. Once number formats have made 64 MiB of text for the row, cells with text show their value as it is.
 
 <a name="Rows"></a>
 ## type Rows
@@ -1045,6 +1045,8 @@ func (s *Sheet) Comments() ([]Comment, error)
 
 Comments returns the sheet's comments, in file order. Excel 365 threaded comments are read through the plain comment Excel saves with each of them. The comments part is read on each call. Past 65,536 comments, 1 MiB of text or author name in one, or Options.MaxPartSize bytes of text in all, Comments returns an error wrapping ErrTooLarge. On any error, the comments read before it are returned with it.
 
+A comments part belongs to one sheet. In a file whose sheets share so many comments, threads or drawing parts that reading them for each sheet means parsing 64 MiB again, only the first sheet referring to a part gets it: Comments, Threads and Images return ErrTooLarge for the others.
+
 Experimental: new in 0.3.
 
 <a name="Sheet.ConditionalFormats"></a>
@@ -1076,7 +1078,7 @@ Experimental: new in 0.3.
 func (s *Sheet) ReadAll() ([][]string, error)
 ```
 
-ReadAll reads a whole sheet as displayed (Cell.String): one slice per row from the first row, each as long as its last non\-empty cell, with empty rows as nil. It gives ErrTooLarge for sheets whose padded grid would exceed MaxReadAllCells.
+ReadAll reads a whole sheet as displayed (Cell.String): one slice per row from the first row, each as long as its last non\-empty cell, with empty rows as nil. It gives ErrTooLarge for sheets whose padded grid would exceed MaxReadAllCells, or whose number formats would make more than 256 MiB of text, not counting 64 bytes for each cell.
 
 <a name="Sheet.Rows"></a>
 ### func (\*Sheet) Rows
@@ -1085,7 +1087,7 @@ ReadAll reads a whole sheet as displayed (Cell.String): one slice per row from t
 func (s *Sheet) Rows() (*Rows, error)
 ```
 
-Rows starts reading the sheet's rows.
+Rows starts reading the sheet's rows. Reading stops with ErrTooLarge on a sheet whose formulas over 8,192 bytes add up to more than 64 MiB, or whose shared formulas add up to more than 512 MiB, counting only what each cell's formula has past 512 bytes.
 
 <details><summary>Example</summary>
 <p>
@@ -1569,7 +1571,11 @@ type Validation struct {
     // a quoted list of up to 8 KiB (longer ones, and all past 1,048,576
     // items in a sheet, are in Formula1 only); when writing, a non-empty
     // List is used instead of Formula1 and must fit in 255 characters,
-    // without commas or quotes in its items, as Excel requires.
+    // without commas or quotes in its items. A file can hold a list with
+    // commas in its items beside the formula: Read gives those items in
+    // List, and in Formula1 what Excel gives programs that do not know
+    // them, with the items run together. AddValidation refuses such a
+    // List.
     List []string
     // AllowBlank accepts empty cells; NoDropdown hides a list's
     // drop-down arrow.
@@ -1616,7 +1622,7 @@ type Workbook struct {
 func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error)
 ```
 
-Open reads a workbook's sheet list, shared strings and styles. Sheet data is read when asked for.
+Open reads a workbook's sheet list, shared strings and styles. Sheet data is read when asked for. A sheet listed with the same part as one before it is left out.
 
 <a name="OpenFile"></a>
 ### func OpenFile

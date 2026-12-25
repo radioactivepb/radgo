@@ -37,6 +37,11 @@ const maxCommentText = 1 << 20
 // all, Comments returns an error wrapping ErrTooLarge. On any error, the
 // comments read before it are returned with it.
 //
+// A comments part belongs to one sheet. In a file whose sheets share so
+// many comments, threads or drawing parts that reading them for each sheet
+// means parsing 64 MiB again, only the first sheet referring to a part gets
+// it: Comments, Threads and Images return ErrTooLarge for the others.
+//
 // Experimental: new in 0.3.
 func (s *Sheet) Comments() ([]Comment, error) {
 	pkg := s.wb.pkg
@@ -54,6 +59,9 @@ func (s *Sheet) Comments() ([]Comment, error) {
 			continue
 		}
 		seen[partKey(rel.Target)] = true
+		if err := s.sharedPart(rel.Target); err != nil {
+			return out, err
+		}
 		if out, err = readComments(pkg, rel.Target, out, &budget); err != nil {
 			return out, err
 		}
@@ -65,7 +73,7 @@ func (s *Sheet) Comments() ([]Comment, error) {
 // most maxImages in all; budget is the text bytes still allowed. Past a
 // limit it returns ErrTooLarge.
 func readComments(pkg *opc.Reader, part string, out []Comment, budget *int64) ([]Comment, error) {
-	rc, err := pkg.Open(part)
+	rc, err := pkg.OpenXML(part)
 	if err != nil {
 		return out, partErr("part", err)
 	}
@@ -139,7 +147,7 @@ func readComments(pkg *opc.Reader, part string, out []Comment, budget *int64) ([
 			case "author":
 				if author != nil {
 					if nauthor++; len(authors) < maxImages {
-						authors = append(authors, author.String())
+						authors = append(authors, unescapeX(author.String()))
 					}
 					author = nil
 				}
@@ -227,7 +235,7 @@ func (s *SheetWriter) writeComments(p *opc.Writer, n int) (comments, vml string,
 	for _, c := range cs {
 		if _, ok := authors[c.Author]; !ok {
 			authors[c.Author] = len(authors)
-			b.WriteString("<author>" + opc.Escape(c.Author) + "</author>")
+			b.WriteString("<author>" + escapeCellText(c.Author) + "</author>")
 		}
 	}
 	b.WriteString("</authors><commentList>")

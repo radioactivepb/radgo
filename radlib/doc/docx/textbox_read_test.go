@@ -323,3 +323,34 @@ func TestReadBoxFromMarginArea(t *testing.T) {
 		t.Errorf("%+v", box.Float)
 	}
 }
+
+// A position can name an alignment of the other axis; it is no value of
+// HAlign or VAlign, and is left out.
+func TestReadBoxAlignAxis(t *testing.T) {
+	align := func(h, v string) string {
+		return `<wp:anchor><wp:positionH relativeFrom="page"><wp:align>` + h + `</wp:align></wp:positionH>` +
+			`<wp:positionV relativeFrom="page"><wp:align>` + v + `</wp:align></wp:positionV><wp:extent cx="1828800" cy="914400"/><wp:wrapNone/>` + wps(srgbRed, "") + `</wp:anchor>`
+	}
+	vml := func(h, v string) string {
+		return `<v:shape style="position:absolute;width:3pt;height:4pt;mso-position-horizontal:` + h + `;mso-position-vertical:` + v + `">TEXT</v:shape>`
+	}
+	for _, c := range []struct {
+		h, v  string
+		wantH HAlign
+		wantV VAlign
+	}{
+		{"top", "left", HAlignNone, VAlignNone},
+		{"bottom", "right", HAlignNone, VAlignNone},
+		{"center", "center", HAlignCenter, VAlignMiddle},
+		{"right", "bottom", HAlignRight, VAlignBottom},
+	} {
+		for name, body := range map[string]string{
+			"drawing": boxBody(align(c.h, c.v), vml("left", "top")),
+			"VML":     boxBody("", vml(c.h, c.v)),
+		} {
+			if f := oneBox(t, body).Float; f == nil || f.HAlign != c.wantH || f.VAlign != c.wantV {
+				t.Errorf("%s %s/%s: %+v", name, c.h, c.v, f)
+			}
+		}
+	}
+}

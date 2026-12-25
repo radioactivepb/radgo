@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/net/webdav/caldav"
 ```
 
-Package caldav is a CalDAV client \(RFC 4791\) on net/webdav and encoding/ics: it finds a user's calendars, creates them, reads and writes events, to\-dos and journal entries, queries them by time range and text, and keeps a local copy in step with sync\-collection.
+Package caldav is a CalDAV client (RFC 4791) on net/webdav and encoding/ics: it finds a user's calendars, creates them, reads and writes events, to\-dos and journal entries, queries them by time range and text, and keeps a local copy in step with sync\-collection.
 
 ### Quick start
 
@@ -25,7 +25,7 @@ for _, o := range objs {
 
 ### Objects
 
-Each calendar object resource holds one VCALENDAR with one kind of component \(VEVENT, VTODO or VJOURNAL\) sharing one UID: a recurring event and its overrides, plus the VTIMEZONEs they use. Put refuses anything else with ErrInvalidObject \(RFC 4791 section 4.1\) rather than fixing it silently. A Put that returns no ETag is normal: the server changed the data \(RFC 4791 section 5.3.4\), so Get it again.
+Each calendar object resource holds one VCALENDAR with one kind of component (VEVENT, VTODO or VJOURNAL) sharing one UID: a recurring event and its overrides, plus the VTIMEZONEs they use. Put refuses anything else with ErrInvalidObject (RFC 4791 section 4.1) rather than fixing it silently. A Put that returns no ETag is normal: the server changed the data (RFC 4791 section 5.3.4), so Get it again.
 
 Recurrences are expanded on the client with ics.Occurrences; the server\-side expand and limit\-recurrence\-set options are not used, since support for them differs between servers.
 
@@ -35,7 +35,7 @@ Sync returns the objects changed since a token, read with calendar\-multiget in 
 
 ### Not supported
 
-Scheduling \(RFC 6638 inbox and outbox, iTIP and iMIP\), free\-busy queries, server\-side expansion and ACLs beyond reading whether a calendar is read\-only.
+Scheduling (RFC 6638 inbox and outbox, iTIP and iMIP), free\-busy queries, server\-side expansion and ACLs beyond reading whether a calendar is read\-only.
 
 ### Concurrency
 
@@ -43,7 +43,7 @@ A Client is safe for concurrent use.
 
 ### Status
 
-Experimental: new in 0.3; checked against a fake server and the RFC 4791 examples, not yet against Nextcloud, iCloud or Fastmail.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Tried against Radicale 3.1.8 and 3.9.4, Xandikos 0.4.11 and Cyrus IMAP 3.8.2. Xandikos 0.2.10, as Ubuntu 24.04 ships it, is not good enough: it drops a new calendar's description, color and component set and answers 500 to some queries and to a bad sync token. Not tried against Nextcloud, Baikal or other SabreDAV servers, iCloud, Fastmail or Google.
 
 <details><summary>Example</summary>
 <p>
@@ -121,21 +121,21 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
-- [func Check\(cal \*ics.Component\) error](<#Check>)
+- [func Check(cal \*ics.Component) error](<#Check>)
 - [type Calendar](<#Calendar>)
 - [type Client](<#Client>)
-  - [func Discover\(ctx context.Context, input string, opt \*webdav.Options, copt \*Options\) \(\*Client, error\)](<#Discover>)
-  - [func New\(dav \*webdav.Client, opt \*Options\) \*Client](<#New>)
-  - [func \(c \*Client\) Calendars\(ctx context.Context, home string\) \(\[\]\*Calendar, error\)](<#Client.Calendars>)
-  - [func \(c \*Client\) CreateCalendar\(ctx context.Context, p string, k \*Calendar\) error](<#Client.CreateCalendar>)
-  - [func \(c \*Client\) Delete\(ctx context.Context, p string, cond \*webdav.Conditions\) error](<#Client.Delete>)
-  - [func \(c \*Client\) Get\(ctx context.Context, p string\) \(\*Object, error\)](<#Client.Get>)
-  - [func \(c \*Client\) HomeSet\(ctx context.Context\) \(\[\]string, error\)](<#Client.HomeSet>)
-  - [func \(c \*Client\) Multiget\(ctx context.Context, cal string, paths \[\]string\) \(\[\]\*Object, error\)](<#Client.Multiget>)
-  - [func \(c \*Client\) Put\(ctx context.Context, p string, cal \*ics.Component, cond \*webdav.Conditions\) \(string, error\)](<#Client.Put>)
-  - [func \(c \*Client\) Query\(ctx context.Context, cal string, q \*Query\) \(\[\]\*Object, error\)](<#Client.Query>)
-  - [func \(c \*Client\) Sync\(ctx context.Context, cal, token string\) \(\*SyncResult, error\)](<#Client.Sync>)
-  - [func \(c \*Client\) WebDAV\(\) \*webdav.Client](<#Client.WebDAV>)
+  - [func Discover(ctx context.Context, input string, opt \*webdav.Options, copt \*Options) (\*Client, error)](<#Discover>)
+  - [func New(dav \*webdav.Client, opt \*Options) \*Client](<#New>)
+  - [func (c \*Client) Calendars(ctx context.Context, home string) ([]\*Calendar, error)](<#Client.Calendars>)
+  - [func (c \*Client) CreateCalendar(ctx context.Context, p string, cal \*Calendar) error](<#Client.CreateCalendar>)
+  - [func (c \*Client) Delete(ctx context.Context, p string, cond \*webdav.Conditions) error](<#Client.Delete>)
+  - [func (c \*Client) Get(ctx context.Context, p string) (\*Object, error)](<#Client.Get>)
+  - [func (c \*Client) HomeSet(ctx context.Context) ([]string, error)](<#Client.HomeSet>)
+  - [func (c \*Client) Multiget(ctx context.Context, cal string, paths []string) ([]\*Object, error)](<#Client.Multiget>)
+  - [func (c \*Client) Put(ctx context.Context, p string, cal \*ics.Component, cond \*webdav.Conditions) (string, error)](<#Client.Put>)
+  - [func (c \*Client) Query(ctx context.Context, cal string, q \*Query) ([]\*Object, error)](<#Client.Query>)
+  - [func (c \*Client) Sync(ctx context.Context, cal, token string) (\*SyncResult, error)](<#Client.Sync>)
+  - [func (c \*Client) WebDAV() \*webdav.Client](<#Client.WebDAV>)
 - [type CompFilter](<#CompFilter>)
 - [type Object](<#Object>)
 - [type Options](<#Options>)
@@ -156,7 +156,7 @@ const DefaultMultigetBatch = 100
 
 ## Variables
 
-<a name="ErrInvalidObject"></a>ErrInvalidObject is returned by Put for a calendar that is not a valid calendar object resource: not a VCALENDAR, a METHOD property, no VEVENT, VTODO or VJOURNAL, more than one kind of them, or more than one UID \(or none\).
+<a name="ErrInvalidObject"></a>ErrInvalidObject is returned by Put for a calendar that is not a valid calendar object resource: not a VCALENDAR, a METHOD property, no VEVENT, VTODO or VJOURNAL, more than one kind of them, or more than one UID (or none).
 
 ```go
 var ErrInvalidObject = errors.New("caldav: not a valid calendar object resource")
@@ -227,7 +227,7 @@ type Client struct {
 func Discover(ctx context.Context, input string, opt *webdav.Options, copt *Options) (*Client, error)
 ```
 
-Discover finds the CalDAV server for input \(a URL, an email address or a domain\) with webdav.DiscoverService and returns a Client for it. opt configures the webdav.Client and copt this one; both may be nil.
+Discover finds the CalDAV server for input (a URL, an email address or a domain) with webdav.DiscoverService and returns a Client for it. opt configures the webdav.Client and copt this one; both may be nil.
 
 <a name="New"></a>
 ### func New
@@ -239,34 +239,36 @@ func New(dav *webdav.Client, opt *Options) *Client
 New returns a Client that talks through dav, whose endpoint is usually the server's DAV root or principal URL.
 
 <a name="Client.Calendars"></a>
-### func \(\*Client\) Calendars
+### func (\*Client) Calendars
 
 ```go
 func (c *Client) Calendars(ctx context.Context, home string) ([]*Calendar, error)
 ```
 
-Calendars lists the calendars in home, sorted by Path. Other members of home \(inboxes, address books, plain collections\) are left out.
+Calendars lists the calendars in home, sorted by Path. Other members of home (inboxes, address books, plain collections) are left out.
 
 <a name="Client.CreateCalendar"></a>
-### func \(\*Client\) CreateCalendar
+### func (\*Client) CreateCalendar
 
 ```go
-func (c *Client) CreateCalendar(ctx context.Context, p string, k *Calendar) error
+func (c *Client) CreateCalendar(ctx context.Context, p string, cal *Calendar) error
 ```
 
-CreateCalendar creates calendar collection p with MKCALENDAR, setting cal's Name, Description, Color, Components and TimeZone where they are not empty. cal may be nil. It returns an error matching webdav.ErrExists when p exists.
+CreateCalendar creates calendar collection p with MKCALENDAR, setting cal's Name, Description, Color, Components and TimeZone where they are not empty; its other fields are ignored, and cal may be nil. It returns an error matching webdav.ErrExists when p exists.
+
+Servers may refuse a name (Cyrus 3.8 refuses non\-ASCII letters and ".") or drop a property without saying so (Xandikos 0.2 keeps only the name): read the calendar back with Calendars to see what was kept.
 
 <a name="Client.Delete"></a>
-### func \(\*Client\) Delete
+### func (\*Client) Delete
 
 ```go
 func (c *Client) Delete(ctx context.Context, p string, cond *webdav.Conditions) error
 ```
 
-Delete removes the object \(or calendar\) at p. cond may be nil.
+Delete removes the object (or calendar) at p. cond may be nil.
 
 <a name="Client.Get"></a>
-### func \(\*Client\) Get
+### func (\*Client) Get
 
 ```go
 func (c *Client) Get(ctx context.Context, p string) (*Object, error)
@@ -275,52 +277,54 @@ func (c *Client) Get(ctx context.Context, p string) (*Object, error)
 Get reads the calendar object at p.
 
 <a name="Client.HomeSet"></a>
-### func \(\*Client\) HomeSet
+### func (\*Client) HomeSet
 
 ```go
 func (c *Client) HomeSet(ctx context.Context) ([]string, error)
 ```
 
-HomeSet returns the user's calendar home collections \(RFC 4791 section 6.2.1\), found through the current\-user\-principal. Most servers have one. On iCloud it is on another host under the same registrable domain, which the webdav credential rule allows.
+HomeSet returns the user's calendar home collections (RFC 4791 section 6.2.1), found through the current\-user\-principal. Most servers have one. On iCloud it is on another host under the same registrable domain, which the webdav credential rule allows.
 
 <a name="Client.Multiget"></a>
-### func \(\*Client\) Multiget
+### func (\*Client) Multiget
 
 ```go
 func (c *Client) Multiget(ctx context.Context, cal string, paths []string) ([]*Object, error)
 ```
 
-Multiget reads the objects at paths in calendar cal with calendar\-multiget, in batches of Options.MultigetBatch. Paths that do not exist are left out of the result.
+Multiget reads the objects at paths in calendar cal with calendar\-multiget, in batches of Options.MultigetBatch. Paths that do not exist are left out of the result. A server that cuts the answer short gives what came and an error matching webdav.ErrTruncated.
 
 <a name="Client.Put"></a>
-### func \(\*Client\) Put
+### func (\*Client) Put
 
 ```go
 func (c *Client) Put(ctx context.Context, p string, cal *ics.Component, cond *webdav.Conditions) (string, error)
 ```
 
-Put stores cal at p \(usually "\<calendar\>/\<UID\>.ics"\) and returns the new ETag, or "" when the server sent none \(it changed the data; Get it again\). cond may be nil; use IfNoneMatch to create and IfMatch to update. cal must pass Check.
+Put stores cal at p (usually "\<calendar\>/\<UID\>.ics") and returns the new ETag, or "" when the server sent none (it changed the data; Get it again). cond may be nil; use IfNoneMatch to create and IfMatch to update. cal must pass Check.
+
+A UID that another object of the calendar has is refused with a \*webdav.StatusError whose Condition names it (usually \{urn:ietf:params:xml:ns:caldav, no\-uid\-conflict\}; the status differs between servers). Old Xandikos (0.2) says it in a \*webdav.MultiStatusError instead. Not every server checks.
 
 <a name="Client.Query"></a>
-### func \(\*Client\) Query
+### func (\*Client) Query
 
 ```go
 func (c *Client) Query(ctx context.Context, cal string, q *Query) ([]*Object, error)
 ```
 
-Query returns the objects in calendar cal that match q, with their data. q may be nil for every object.
+Query returns the objects in calendar cal that match q, with their data. q may be nil for every object. A server that cuts the answer short gives what came and an error matching webdav.ErrTruncated.
 
 <a name="Client.Sync"></a>
-### func \(\*Client\) Sync
+### func (\*Client) Sync
 
 ```go
 func (c *Client) Sync(ctx context.Context, cal, token string) (*SyncResult, error)
 ```
 
-Sync returns the changes to calendar cal since token \("" for all objects\): sync\-collection for the changed hrefs, repeated while the server truncates, then calendar\-multiget for their data. Each Path appears once, in Changed or Removed, in its final state. A server that truncates more than 1000 times in a row, or reports more than a million changes, gets an error wrapping webdav.ErrTooLarge. A changed object that the multiget answers 404 Not Found for is in Removed; one it does not return at all, or returns without calendar data, is in Changed with Err wrapping ErrNoData. See the package doc for the other errors to expect.
+Sync returns the changes to calendar cal since token ("" for all objects): sync\-collection for the changed hrefs, repeated while the server truncates, then calendar\-multiget for their data. Each Path appears once, in Changed or Removed, in its final state. A server that truncates more than 1000 times in a row, or reports more than a million changes, gets an error wrapping webdav.ErrTooLarge. A changed object that the multiget answers 404 Not Found for is in Removed; one it does not return at all, or returns without calendar data, is in Changed with Err wrapping ErrNoData. See the package doc for the other errors to expect.
 
 <a name="Client.WebDAV"></a>
-### func \(\*Client\) WebDAV
+### func (\*Client) WebDAV
 
 ```go
 func (c *Client) WebDAV() *webdav.Client
@@ -331,7 +335,7 @@ WebDAV returns the underlying webdav.Client.
 <a name="CompFilter"></a>
 ## type CompFilter
 
-CompFilter matches a component \(RFC 4791 section 9.7.1\).
+CompFilter matches a component (RFC 4791 section 9.7.1).
 
 ```go
 type CompFilter struct {
@@ -389,7 +393,7 @@ type Options struct {
 <a name="ParamFilter"></a>
 ## type ParamFilter
 
-ParamFilter matches a property parameter \(RFC 4791 section 9.7.3\).
+ParamFilter matches a property parameter (RFC 4791 section 9.7.3).
 
 ```go
 type ParamFilter struct {
@@ -405,7 +409,7 @@ type ParamFilter struct {
 <a name="PropFilter"></a>
 ## type PropFilter
 
-PropFilter matches a property \(RFC 4791 section 9.7.2\).
+PropFilter matches a property (RFC 4791 section 9.7.2).
 
 ```go
 type PropFilter struct {
@@ -425,7 +429,7 @@ type PropFilter struct {
 <a name="Query"></a>
 ## type Query
 
-Query is a calendar\-query \(RFC 4791 section 7.8\). The zero Filter matches every object in the calendar.
+Query is a calendar\-query (RFC 4791 section 7.8). The zero Filter matches every object in the calendar.
 
 ```go
 type Query struct {
@@ -453,7 +457,7 @@ type SyncResult struct {
 <a name="TextMatch"></a>
 ## type TextMatch
 
-TextMatch is a substring match \(RFC 4791 section 9.7.5\).
+TextMatch is a substring match (RFC 4791 section 9.7.5).
 
 ```go
 type TextMatch struct {

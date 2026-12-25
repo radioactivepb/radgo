@@ -20,10 +20,9 @@ type Section struct {
 	Page   PageSetup
 	Header HeaderFooter
 	Footer HeaderFooter
-	// Break is how the section starts: "" on a new page, or
-	// "continuous", "evenPage", "oddPage" or "nextColumn" (Word's
-	// section break types). Write ignores other values.
-	Break string
+	// Break is how the section starts; Write takes a value without a
+	// constant as BreakNextPage.
+	Break SectionBreak
 	// Columns lays the section's text out in columns; the zero value is
 	// one column.
 	//
@@ -35,6 +34,18 @@ type Section struct {
 	// Experimental: new in 0.6.
 	Borders PageBorders
 }
+
+// SectionBreak is how a section starts, by its Word name.
+type SectionBreak string
+
+// Section breaks.
+const (
+	BreakNextPage   SectionBreak = ""           // on a new page
+	BreakContinuous SectionBreak = "continuous" // on the same page
+	BreakEvenPage   SectionBreak = "evenPage"   // on the next even page
+	BreakOddPage    SectionBreak = "oddPage"    // on the next odd page
+	BreakNextColumn SectionBreak = "nextColumn" // in the next column
+)
 
 // Columns is a section's text columns. In a section with columns Write sizes
 // tables, and text boxes of zero Width, to a column, the narrowest one when
@@ -290,8 +301,9 @@ func hfKind(typ string) int {
 // section reads a sectPr element of a part with the given relationships.
 func (rd *reader) section(sp *elem, rels map[string]opc.Rel) *Section {
 	s := &Section{}
-	if t := sp.child("type"); t != nil && sectionBreaks[t.attr("val")] {
-		s.Break = t.attr("val")
+	// "nextPage" is not kept: it is the zero value.
+	if t := sp.child("type"); t != nil && sectionBreaks[SectionBreak(t.attr("val"))] {
+		s.Break = SectionBreak(t.attr("val"))
 	}
 	if sz := sp.child("pgSz"); sz != nil {
 		w := twipAttr(sz, "w")
@@ -364,8 +376,8 @@ func signedTwipAttr(e *elem, name string) float64 {
 	return v / 20
 }
 
-// sectionBreaks are the section break types Section.Break takes.
-var sectionBreaks = map[string]bool{"continuous": true, "evenPage": true, "oddPage": true, "nextColumn": true}
+// sectionBreaks are the section breaks a file names: all but the default.
+var sectionBreaks = map[SectionBreak]bool{BreakContinuous: true, BreakEvenPage: true, BreakOddPage: true, BreakNextColumn: true}
 
 // resolveSections fills each section's headers and footers in document
 // order, applying Word's inheritance between sections.
@@ -576,7 +588,7 @@ func (dw *docWriter) sectPr(b *bytes.Buffer, s *Section) {
 	}
 	// The break type follows the references, before pgSz.
 	if sectionBreaks[s.Break] {
-		b.WriteString(`<w:type w:val="` + s.Break + `"/>`)
+		b.WriteString(`<w:type w:val="` + string(s.Break) + `"/>`)
 	}
 	fmt.Fprintf(b, `<w:pgSz w:w="%d" w:h="%d"%s/><w:pgMar w:top="%d" w:right="%d" w:bottom="%d" w:left="%d" w:header="%d" w:footer="%d" w:gutter="%d"/>`,
 		twips(size.Width), twips(size.Height), orient,

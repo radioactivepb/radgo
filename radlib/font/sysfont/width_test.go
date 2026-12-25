@@ -21,7 +21,7 @@ func widthFace(family, style string, weight uint16, italic bool, width uint16) [
 }
 
 // The faces of another width are of the family too, as Arial Narrow is of
-// Arial. They are not chosen for it, whichever file comes first (#529).
+// Arial. They are not chosen for it, whichever file comes first (#534).
 func TestMatchWidth(t *testing.T) {
 	faces := []struct {
 		name   string

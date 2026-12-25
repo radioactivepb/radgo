@@ -127,6 +127,20 @@ func TestApplyConflictAndSplit(t *testing.T) {
 	if err := d.Apply(from, whole); err != nil || b.String() != "ONE\n2\nthree\nfour\nfive\n" {
 		t.Fatalf("split after a change: %v %q", err, b.String())
 	}
+	// So is a shorter edit over several lines: a mark between the two
+	// lines it changes stays, and a change to that line since does not
+	// stop it.
+	b.SetText([]byte("a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n"))
+	from = d.Version()
+	m = b.NewMark(strings.Index(b.String(), "c")+1, buffer.Before)
+	b.InsertString(strings.Index(b.String(), "c"), "C")
+	short := []TextEdit{{Range: Range{Position{1, 0}, Position{4, 0}}, NewText: "B\nc\nD\n"}}
+	if err := d.Apply(from, short); err != nil || b.String() != "a\nB\nCc\nD\ne\nf\ng\nh\ni\nj\n" {
+		t.Fatalf("short split: %v %q", err, b.String())
+	}
+	if got, want := m.Offset(), strings.Index(b.String(), "c")+1; got != want {
+		t.Fatalf("short split: mark %d, want %d", got, want)
+	}
 	// Inside a group that changed the text, Apply refuses.
 	b.BeginGroup()
 	b.InsertString(0, "x")

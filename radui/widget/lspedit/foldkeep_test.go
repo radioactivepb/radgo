@@ -48,6 +48,12 @@ func TestFormatLineKeepsFolds(t *testing.T) {
 	formatKeepsFolds(t, []lsp.TextEdit{{Range: rng(2, 0, 3, 0), NewText: "func a() {\n"}})
 }
 
+// The same for one edit from the first changed line to the last, of under
+// half the text, as ruff sends it.
+func TestFormatOneBlockKeepsFolds(t *testing.T) {
+	formatKeepsFolds(t, []lsp.TextEdit{{Range: rng(6, 0, 11, 0), NewText: "\ttwo( )\n}\n\nfunc b() {\n\tthree( )\n"}})
+}
+
 // A server that answers with no ranges while the file does not parse, as
 // gopls does, leaves the folds and their column as they are.
 func TestEmptyFoldAnswerKeepsFolds(t *testing.T) {

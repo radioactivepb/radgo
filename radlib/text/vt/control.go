@@ -994,6 +994,7 @@ func (s *Screen) switchScreen(alt, saveCursor, clear bool) {
 			s.alt.lines[y] = reuseLine(s.alt.lines[y], s.cols, Style{})
 		}
 		s.deletePlacements(func(p *Placement) bool { return p.alt })
+		s.freeUnplaced(true)
 	}
 	if alt != s.modes.AltScreen {
 		// Rows of the alternate screen have no line numbers of their own
@@ -1116,6 +1117,9 @@ func (s *Screen) eraseDisplay(mode int) {
 		s.hist.clear()
 		base := s.hist.total
 		s.deletePlacements(func(p *Placement) bool { return !p.alt && p.line < base })
+		if !s.rep.in {
+			s.freeUnplaced(false)
+		}
 		s.markAllDirty()
 	default:
 		s.unknown()

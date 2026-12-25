@@ -464,9 +464,8 @@ func (s *Screen) putBackCleared() {
 			break
 		}
 		if s.gfx.images[p.Image.ID] != p.Image {
-			// One without an id of the program's went with its last
-			// placement at the clear.
-			if !p.Image.own || s.gfx.images[p.Image.ID] != nil || !s.addImage(p.Image) {
+			// It can have gone with its last placement at the clear.
+			if !(p.Image.own || p.Image.cleared) || s.gfx.images[p.Image.ID] != nil || !s.addImage(p.Image) {
 				continue
 			}
 		}

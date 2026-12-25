@@ -316,7 +316,7 @@ Attached starts showing output that writers queued before the Output was in a wi
 func (o *Output) Clear()
 ```
 
-Clear empties the screen and the history. Output still queued from writers is shown after it. While a large picture in the output is being decoded, Clear takes effect only once the picture is ready.
+Clear empties the screen and the history. It gives up a large picture that is being decoded, and does not wait for it. Of a lot of output at once, which is shown over several frames, it first lets through what the screen has taken; what is still queued from writers is shown after it.
 
 <a name="Output.Copy"></a>
 ### func (\*Output) Copy

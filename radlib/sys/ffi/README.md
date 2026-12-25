@@ -50,9 +50,7 @@ On linux/386 calls follow the i386 System V ABI (cdecl) as glibc uses it: every 
 
 ### Status
 
-Stable: on macOS inside the compatibility promise (API.md, "Stability and experimental packages"), except for what is marked Experimental: Stub, StubCall, StubReply, StubCalls, SetStubReply, SetStubNotify and SetStubTrigger, which exist for radui's macOS backend. The Linux backend is outside the promise as a whole (see "Linux" above), also where it has the same names.
-
-A new Go release can break the package, on every system: it calls C through functions of the Go runtime that are not public.
+Experimental: it calls C through parts of the Go runtime that are not public, so a new Go release can break it, and its Linux backend is not finished.
 
 Live tests (live\_darwin\_test.go and callback\_darwin\_test.go), with callbacks (NewCallback) and 32\-bit float and integer arguments and results, run on GitHub's Macs, arm64 and amd64; the live tests without them have also passed on macOS 27. The darwin/arm64 packing of arguments on the stack is checked only at frame level. The Linux backend (linux/amd64, linux/arm64 and linux/386) is experimental and is live\-tested by sys/ffi/dynlink's tests: glibc's libc and libm on all three; on linux/amd64 and linux/arm64 also a hand\-assembled register recorder; on linux/amd64 also Vulkan on lavapipe, and EGL with GLES 2 on llvmpipe (surfaceless platform, pbuffer, glClearColor, glUniform4f, glReadPixels), with fake cgo and real cgo. linux/arm64 runs under qemu\-aarch64 user\-mode emulation (glibc 2.39), with fake cgo and real cgo, and on GitHub's arm64 machines with real cgo only. These need the libraries installed and skip without them. On other systems the package is empty, so nothing runs there.
 

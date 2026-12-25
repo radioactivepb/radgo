@@ -82,7 +82,7 @@
 // quotes as styles, and the links. macOS serves bold, italic, code,
 // strikethrough, spelling errors and links in attributed strings, and
 // nothing about headings, lists or quotes. With a screen reader only part
-// of this has been heard: on Windows 11 Narrator gave a document's heading
+// of this has been checked: on Windows 11 Narrator reported a document's heading
 // with its level and a link in a paragraph (saying "link" once too often);
 // Orca 51 said "link" for a link in a Markdown list item in object
 // navigation only, and VoiceOver did not say that one. The text attributes

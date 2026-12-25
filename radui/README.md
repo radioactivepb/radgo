@@ -939,7 +939,10 @@ useful under a headless compositor.
   are tested in-process. On real machines fractional scales have had
   only a short look by hand, with 0.2: at 125% and 150% on
   KDE Plasma and on Windows 11 on Arm. An Apple silicon Mac was looked
-  at on its Retina display at two sizes.
+  at on its Retina display at two sizes. Pixel checks of 0.7 on KDE
+  Plasma 6.8.4, on a virtual screen with no monitor, passed at 150% and
+  200%, and at 125% in pictures of the whole screen (pictures of a single
+  window came out resampled).
 - **Accessibility.** AT-SPI on Linux; NSAccessibility on macOS is
   Experimental (tested in-process). With VoiceOver a short check passed
   (1.0), and a longer one (0.3) found faults, which are fixed since; that

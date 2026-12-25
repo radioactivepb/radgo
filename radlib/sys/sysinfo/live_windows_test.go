@@ -251,13 +251,29 @@ func TestLiveSysinfoCPUTimes(t *testing.T) {
 	}
 	ticks := func(d time.Duration) uint64 { return uint64(d / 100) }
 	const slack = uint64(5 * time.Second / 100)
+	// Every processor has run as long as the others, so its times add up to
+	// about the same.
+	var least, most time.Duration
+	for i, p := range per {
+		all := p.User + p.System + p.IRQ + p.Idle
+		if i == 0 || all < least {
+			least = all
+		}
+		most = max(most, all)
+	}
+	if most-least > 5*time.Second {
+		t.Errorf("the processors' times add up to %v to %v", least, most)
+	}
 	for i, p := range per {
 		a, b := before[strconv.Itoa(i)], after[strconv.Itoa(i)]
 		if a.Name == "" {
 			continue
 		}
 		name := "processor " + a.Name
-		liveWithin(t, name+" idle", ticks(p.Idle), a.PercentIdleTime, b.PercentIdleTime, slack)
+		// The counter measures idle time more finely than the clock ticks
+		// that the other times are counted in, and drifts from them by up
+		// to about a hundredth over days.
+		liveWithin(t, name+" idle", ticks(p.Idle), a.PercentIdleTime, b.PercentIdleTime, slack+ticks(p.Idle)/50)
 		liveWithin(t, name+" user", ticks(p.User), a.PercentUserTime, b.PercentUserTime, slack)
 		t.Logf("%s system %d + interrupts %d; privileged %d", name, ticks(p.System), ticks(p.IRQ), a.PercentPrivilegedTime)
 		liveWithin(t, name+" system and interrupts", ticks(p.System+p.IRQ), a.PercentPrivilegedTime, b.PercentPrivilegedTime,

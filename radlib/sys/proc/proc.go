@@ -63,7 +63,7 @@
 // that a program that fails at once is reported.
 //
 //	cmd := exec.Command(path, "--profile", dir)
-//	err := proc.StartDetached(ctx, cmd, 3*time.Second)
+//	err := proc.StartDetached(ctx, cmd, nil) // watched for DefaultDetachWait
 //
 // # Systems
 //

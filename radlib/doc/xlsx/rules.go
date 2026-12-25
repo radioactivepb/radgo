@@ -111,19 +111,26 @@ type IconSet struct {
 	// Set names the icons; "" means Icons3TrafficLights1.
 	// AddConditionalFormat refuses a name that has no constant.
 	Set IconSetType
-	// Thresholds are where each icon starts, lowest first, one per icon:
-	// a value gets the icon of the last threshold it reaches. The first
-	// is the lowest icon's and is not compared. Types "num", "percent",
-	// "percentile" and "formula" are allowed. nil means equal percent
-	// steps.
-	Thresholds []Threshold
-	// Strict makes threshold i take only values above it, where
-	// Strict[i] is true; otherwise a value equal to it too.
-	Strict []bool
+	// Stops are where each icon starts, lowest first, one per icon: a
+	// value gets the icon of the last stop it reaches. The first is the
+	// lowest icon's and is not compared. nil means equal percent steps.
+	Stops []IconStop
 	// Reverse shows the icons in the opposite order.
 	Reverse bool
 	// HideValue shows the icon without the cell's value.
 	HideValue bool
+}
+
+// IconStop is where one icon of an IconSet starts.
+//
+// Experimental: new in 0.6.
+type IconStop struct {
+	// At is the value. Types "num", "percent", "percentile" and
+	// "formula" are allowed.
+	At Threshold
+	// Strict takes only values above At; otherwise a value equal to it
+	// too.
+	Strict bool
 }
 
 // ConditionalFormat gives cells a look that depends on their values.
@@ -611,17 +618,9 @@ func (x *xRule) rule(dxf func(int) *Style) Rule {
 		if ic.Set == "" {
 			ic.Set = Icons3TrafficLights1
 		}
-		strict := false
 		for i := 0; i < len(is.Cfvo) && i < 5; i++ {
 			c := is.Cfvo[i]
-			ic.Thresholds = append(ic.Thresholds, Threshold{ThresholdType(c.Type), c.Val})
-			strict = strict || c.Gte != "" && !xmlBool(c.Gte)
-		}
-		if strict {
-			ic.Strict = make([]bool, len(ic.Thresholds))
-			for i := range ic.Strict {
-				ic.Strict[i] = is.Cfvo[i].Gte != "" && !xmlBool(is.Cfvo[i].Gte)
-			}
+			ic.Stops = append(ic.Stops, IconStop{At: Threshold{ThresholdType(c.Type), c.Val}, Strict: c.Gte != "" && !xmlBool(c.Gte)})
 		}
 		r.Icons = ic
 	}
@@ -995,15 +994,15 @@ func writeIconSet(b *strings.Builder, ic *IconSet) error {
 	if n == 0 {
 		return fmt.Errorf("xlsx: icon set %q", ic.Set)
 	}
-	th := ic.Thresholds
-	if th == nil {
+	stops := ic.Stops
+	if stops == nil {
 		for i := range n {
 			// 0, 33 and 67; 0, 25, 50 and 75; 0, 20, 40, 60 and 80.
-			th = append(th, Threshold{"percent", strconv.Itoa((i*200 + n) / (2 * n))})
+			stops = append(stops, IconStop{At: Threshold{"percent", strconv.Itoa((i*200 + n) / (2 * n))}})
 		}
 	}
-	if len(th) != n {
-		return fmt.Errorf("xlsx: icon set %s needs %d thresholds, not %d", name, n, len(th))
+	if len(stops) != n {
+		return fmt.Errorf("xlsx: icon set %s needs %d stops, not %d", name, n, len(stops))
 	}
 	fmt.Fprintf(b, `<iconSet iconSet="%s"`, name)
 	if ic.HideValue {
@@ -1013,7 +1012,8 @@ func writeIconSet(b *strings.Builder, ic *IconSet) error {
 		b.WriteString(` reverse="1"`)
 	}
 	b.WriteString(">")
-	for i, t := range th {
+	for _, stop := range stops {
+		t := stop.At
 		if t.Type == "min" || t.Type == "max" {
 			return fmt.Errorf("xlsx: icon set threshold type %q", t.Type)
 		}
@@ -1022,7 +1022,7 @@ func writeIconSet(b *strings.Builder, ic *IconSet) error {
 			return err
 		}
 		s := c.String()
-		if i < len(ic.Strict) && ic.Strict[i] {
+		if stop.Strict {
 			s = strings.TrimSuffix(s, "/>") + ` gte="0"/>`
 		}
 		b.WriteString(s)

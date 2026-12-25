@@ -45,9 +45,11 @@ type Columns struct {
 	// Count is the number of equal columns, at most 45; 0 and 1 mean one.
 	// It is not used when Widths is set.
 	Count int
-	// Spacing is the gap between equal columns in points; 0 means 36
-	// (Word's default) and a negative value no gap.
-	Spacing float64
+	// Space is the gap between equal columns in points; 0 means 36
+	// (Word's default). It is not used when NoSpace is set.
+	Space float64
+	// NoSpace puts equal columns against each other, with no gap.
+	NoSpace bool
 	// Line draws a line between the columns.
 	Line bool
 	// Widths, when it holds two columns or more, gives unequal columns
@@ -708,12 +710,12 @@ func (c Columns) columnList() []Column {
 // spacing is the gap between equal columns.
 func (c Columns) spacing() float64 {
 	switch {
-	case c.Spacing == 0:
-		return 36
-	case c.Spacing < 0:
+	case c.NoSpace:
 		return 0
+	case c.Space == 0:
+		return 36
 	}
-	return clampPt(c.Spacing, 0, 1584)
+	return clampPt(c.Space, 0, 1584)
 }
 
 // width is the narrowest column's width in a text area textW wide: what has
@@ -805,11 +807,10 @@ func readColumns(e *elem) Columns {
 		return c
 	}
 	c.Count, c.Line = min(n, maxColumns), line
-	c.Spacing = 36
+	c.Space = 36
 	if v := e.attr("space"); v != "" {
-		if c.Spacing = twipAttr(e, "space"); c.Spacing == 0 {
-			c.Spacing = -1
-		}
+		c.Space = twipAttr(e, "space")
+		c.NoSpace = c.Space == 0
 	}
 	return c
 }

@@ -141,6 +141,7 @@ func main() {
 - [type Formula](<#Formula>)
 - [type IconSet](<#IconSet>)
 - [type IconSetType](<#IconSetType>)
+- [type IconStop](<#IconStop>)
 - [type Image](<#Image>)
 - [type Link](<#Link>)
 - [type Marker](<#Marker>)
@@ -600,15 +601,10 @@ type IconSet struct {
     // Set names the icons; "" means Icons3TrafficLights1.
     // AddConditionalFormat refuses a name that has no constant.
     Set IconSetType
-    // Thresholds are where each icon starts, lowest first, one per icon:
-    // a value gets the icon of the last threshold it reaches. The first
-    // is the lowest icon's and is not compared. Types "num", "percent",
-    // "percentile" and "formula" are allowed. nil means equal percent
-    // steps.
-    Thresholds []Threshold
-    // Strict makes threshold i take only values above it, where
-    // Strict[i] is true; otherwise a value equal to it too.
-    Strict []bool
+    // Stops are where each icon starts, lowest first, one per icon: a
+    // value gets the icon of the last stop it reaches. The first is the
+    // lowest icon's and is not compared. nil means equal percent steps.
+    Stops []IconStop
     // Reverse shows the icons in the opposite order.
     Reverse bool
     // HideValue shows the icon without the cell's value.
@@ -651,6 +647,24 @@ const (
     Icons5Rating         IconSetType = "5Rating"         // five bar ratings
     Icons5Quarters       IconSetType = "5Quarters"       // five quartered circles
 )
+```
+
+<a name="IconStop"></a>
+## type IconStop
+
+IconStop is where one icon of an IconSet starts.
+
+Experimental: new in 0.6.
+
+```go
+type IconStop struct {
+    // At is the value. Types "num", "percent", "percentile" and
+    // "formula" are allowed.
+    At  Threshold
+    // Strict takes only values above At; otherwise a value equal to it
+    // too.
+    Strict bool
+}
 ```
 
 <a name="Image"></a>

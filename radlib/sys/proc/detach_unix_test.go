@@ -14,7 +14,7 @@ func TestStartDetachedSession(t *testing.T) {
 	given := &syscall.SysProcAttr{Setpgid: true}
 	c.SysProcAttr = given
 	kill(t, c)
-	if err := StartDetached(context.Background(), c, 200*time.Millisecond); err != nil {
+	if err := StartDetached(context.Background(), c, &DetachOptions{Wait: 200 * time.Millisecond}); err != nil {
 		t.Fatal(err)
 	}
 	pid := c.Process.Pid

@@ -110,7 +110,7 @@ func TestReader(t *testing.T) {
 	}
 
 	// The same as the packets one by one.
-	d, err := NewDecoder(2)
+	d, err := NewDecoder(2, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -737,7 +737,7 @@ func TestLost(t *testing.T) {
 			name       string
 			lost, size int
 		}{{"speech.bit", 11, 5760}, {"speech20.bit", 8, 960}} {
-			d, _ := NewDecoder(1)
+			d, _ := NewDecoder(1, nil)
 			buf := make([]float32, MaxPacketSamples)
 			loud := 0.0
 			for k, p := range bitPackets(file(t, f.name)) {
@@ -764,7 +764,7 @@ func TestLost(t *testing.T) {
 		// they are still wrong at the next one, and it was 35 times too loud.
 		var loud [2]float64
 		for i := range loud {
-			d, _ := NewDecoder(1)
+			d, _ := NewDecoder(1, nil)
 			buf := make([]float32, 120)
 			for k, p := range bitPackets(file(t, "short.bit")) {
 				if i == 1 && k%10 == 7 {
@@ -783,7 +783,7 @@ func TestLost(t *testing.T) {
 	t.Run("reset", func(t *testing.T) {
 		// Reset forgets the loss, too.
 		p := bitPackets(file(t, "speech.bit"))[2]
-		d, _ := NewDecoder(1)
+		d, _ := NewDecoder(1, nil)
 		first, second := make([]float32, MaxPacketSamples), make([]float32, MaxPacketSamples)
 		for _, buf := range [][]float32{first, second} {
 			if _, err := d.Decode(buf, p); err != nil {
@@ -801,7 +801,7 @@ func TestLost(t *testing.T) {
 		for _, name := range []string{"mono", "stereo"} {
 			// Each packet is the last one once.
 			ps := bitPackets(file(t, name+".bit"))
-			d, _ := NewDecoder(2)
+			d, _ := NewDecoder(2, nil)
 			buf := make([]float32, 2*MaxPacketSamples)
 			for last := 3; last < len(ps); last += 3 {
 				d.Reset()
@@ -825,11 +825,11 @@ func TestLost(t *testing.T) {
 }
 
 func TestDecoder(t *testing.T) {
-	if _, err := NewDecoder(3); !errors.Is(err, ErrUnsupported) {
+	if _, err := NewDecoder(3, nil); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("3 channels give %v", err)
 	}
 	_, ps := packets(t, file(t, "a.opus"))
-	d, _ := NewDecoder(1)
+	d, _ := NewDecoder(1, nil)
 	if _, err := d.Decode(make([]float32, 100), ps[0].Data); err != io.ErrShortBuffer {
 		t.Errorf("a short buffer gives %v", err)
 	}
@@ -1008,7 +1008,7 @@ func FuzzDecoder(f *testing.F) {
 		if stereo {
 			channels = 2
 		}
-		d, _ := NewDecoder(channels)
+		d, _ := NewDecoder(channels, nil)
 		buf := make([]float32, MaxPacketSamples*channels)
 		for k := 0; len(b) >= 8 && k < 50; k++ {
 			n := min(int(binary.BigEndian.Uint32(b)&0xfff), len(b)-8)
@@ -1108,7 +1108,7 @@ func BenchmarkDecode(b *testing.B) {
 	for _, name := range []string{"mono", "stereo"} {
 		b.Run(name, func(b *testing.B) {
 			raw := file(b, name+".bit")
-			d, _ := NewDecoder(1 + len(name)/6)
+			d, _ := NewDecoder(1+len(name)/6, nil)
 			buf := make([]float32, 2*MaxPacketSamples)
 			b.ReportAllocs()
 			total := 0

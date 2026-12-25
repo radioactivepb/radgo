@@ -41,7 +41,7 @@ StartDetached is the opposite of Start: the program belongs to nobody and keeps 
 
 ```
 cmd := exec.Command(path, "--profile", dir)
-err := proc.StartDetached(ctx, cmd, 3*time.Second)
+err := proc.StartDetached(ctx, cmd, nil) // watched for DefaultDetachWait
 ```
 
 ### Systems
@@ -63,8 +63,9 @@ Experimental: tested on Linux, macOS and Windows, the last two on GitHub's machi
 - [Variables](<#variables>)
 - [func Cwd(pid int) (string, error)](<#Cwd>)
 - [func EndTree(ctx context.Context, pid int, grace time.Duration) error](<#EndTree>)
-- [func StartDetached(ctx context.Context, cmd \*exec.Cmd, wait time.Duration) error](<#StartDetached>)
+- [func StartDetached(ctx context.Context, cmd \*exec.Cmd, opt \*DetachOptions) error](<#StartDetached>)
 - [func WaitExit(ctx context.Context, pid int) error](<#WaitExit>)
+- [type DetachOptions](<#DetachOptions>)
 - [type Group](<#Group>)
   - [func Start(cmd \*exec.Cmd) (\*Group, error)](<#Start>)
   - [func (g \*Group) Close() error](<#Group.Close>)
@@ -80,6 +81,14 @@ Experimental: tested on Linux, macOS and Windows, the last two on GitHub's machi
 
 
 ## Constants
+
+<a name="DefaultDetachWait"></a>DefaultDetachWait is how long StartDetached watches a program when DetachOptions.Wait is zero. A program that cannot start, such as one with a bad option or a missing file, usually says so well within it.
+
+Experimental: new in 0.6.
+
+```go
+const DefaultDetachWait = 2 * time.Second
+```
 
 <a name="MaxArgBytes"></a>MaxArgBytes is the most bytes of a process's command line that List and Find read, counting a NUL after each argument. A longer command line is cut at an argument boundary where possible and Process.ArgsTruncated is set. Linux allows command lines of several megabytes; a system monitor never needs them whole.
 
@@ -128,12 +137,12 @@ EndTree checks each process's start time before it signals, so a PID that has be
 ## func StartDetached
 
 ```go
-func StartDetached(ctx context.Context, cmd *exec.Cmd, wait time.Duration) error
+func StartDetached(ctx context.Context, cmd *exec.Cmd, opt *DetachOptions) error
 ```
 
-StartDetached starts cmd so that it outlives this program, and watches it for up to wait: the way to start another application and still tell the user when it failed at once.
+StartDetached starts cmd so that it outlives this program, and watches it for a short while: the way to start another application and still tell the user when it failed at once.
 
-If the program ends within wait with a failure (a status other than 0, or on Unix a signal), the error wraps an \*exec.ExitError. If it ends with status 0 (as a program does that hands its work to a running copy of itself), or is still running after wait, the result is nil. A wait of zero or less does not watch at all. If ctx ends first, the error wraps ctx.Err() and the program is left running.
+If the program ends while it is watched with a failure (a status other than 0, or on Unix a signal), the error wraps an \*exec.ExitError. If it ends with status 0 (as a program does that hands its work to a running copy of itself), or is still running when the wait is over, the result is nil. If ctx ends first, the error wraps ctx.Err() and the program is left running.
 
 The program gets a session of its own on Linux and macOS (SysProcAttr.Setsid, with Setpgid cleared), so closing the terminal or ending this program's process group does not reach it. On Windows it gets its own process group and no console window (SysProcAttr may ask for CREATE\_NEW\_CONSOLE or DETACHED\_PROCESS instead), and it leaves this program's job object if the job allows that. What a session or a group does not cover still ends it: a Windows job that forbids leaving (such as a Group of Start), a systemd unit that stops all its processes, or EndTree on this program while it runs.
 
@@ -149,6 +158,24 @@ func WaitExit(ctx context.Context, pid int) error
 ```
 
 WaitExit waits until the process with the given PID has ended (a zombie counts as ended), checking every 50 ms or so, and returns nil; or an error wrapping ctx.Err() if ctx ends first. A process that has already ended returns nil at once, and so does a PID of zero or less. A PID recycled by a new process while WaitExit polls is told apart by its start time. To wait for a child the caller started, prefer exec.Cmd.Wait or Group.Wait, which also collect its exit status.
+
+<a name="DetachOptions"></a>
+## type DetachOptions
+
+DetachOptions configures StartDetached. A nil \*DetachOptions means all defaults.
+
+Experimental: new in 0.6.
+
+```go
+type DetachOptions struct {
+    // Wait is how long StartDetached watches the program for an early
+    // failure. Zero means DefaultDetachWait; a negative one is an error.
+    Wait time.Duration
+    // NoWait returns as soon as the program has started, without watching
+    // it. Wait is then not used.
+    NoWait bool
+}
+```
 
 <a name="Group"></a>
 ## type Group

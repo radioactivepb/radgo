@@ -191,7 +191,8 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error) {
 // is stored as an arc with equal angles.
 //
 // An entity whose linetype the drawing does not list is written as ByLayer,
-// as [drawing.Style] says.
+// as [drawing.Style] says, and a TEXT whose style it does not list has the
+// Standard style.
 //
 // Layers "0" and DEFPOINTS follow the rules in [drawing.Layer]: set ACI to
 // colour layer "0". A layer's linetype that the drawing does not list is

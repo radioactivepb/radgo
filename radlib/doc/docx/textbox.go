@@ -117,7 +117,7 @@ func (dw *docWriter) textBox(b *bytes.Buffer, t *TextBox, rpr string) {
 			hAlign = string(f.HAlign)
 		}
 		switch f.VAlign {
-		case VAlignTop, VAlignCenter, VAlignBottom:
+		case VAlignTop, VAlignMiddle, VAlignBottom:
 			vAlign = string(f.VAlign)
 			if vFrom == "paragraph" {
 				vFrom = "margin"
@@ -375,7 +375,7 @@ func drawingBox(d *elem, float bool) (TextBox, themed) {
 	if !float {
 		return t, th
 	}
-	f := &BoxPosition{Behind: xmlTrue(d.attr("behindDoc"))}
+	f := &FloatPosition{Behind: xmlTrue(d.attr("behindDoc"))}
 	// child also looks into mc:AlternateContent, where Word keeps a
 	// position in percent next to one any reader knows.
 	child := func(name string) *elem {
@@ -391,11 +391,11 @@ func drawingBox(d *elem, float bool) (TextBox, themed) {
 		}
 		return nil
 	}
-	pos := func(p *elem) (from BoxOrigin, align string, offset float64) {
+	pos := func(p *elem) (from Origin, align string, offset float64) {
 		if p == nil {
 			return "", "", 0
 		}
-		switch v := BoxOrigin(p.attr("relativeFrom")); v {
+		switch v := Origin(p.attr("relativeFrom")); v {
 		case OriginPage, OriginMargin:
 			from = v
 		}
@@ -418,10 +418,10 @@ func drawingBox(d *elem, float bool) (TextBox, themed) {
 	f.HFrom, hAlign, f.X = pos(child("positionH"))
 	f.VFrom, vAlign, f.Y = pos(child("positionV"))
 	if boxAlign[hAlign] {
-		f.HAlign = BoxHAlign(hAlign)
+		f.HAlign = HAlign(hAlign)
 	}
 	if boxAlign[vAlign] {
-		f.VAlign = BoxVAlign(vAlign)
+		f.VAlign = VAlign(vAlign)
 	}
 	switch {
 	case child("wrapNone") != nil:
@@ -523,13 +523,13 @@ func vmlBox(e *elem) TextBox {
 		return t
 	}
 	z, _ := strconv.ParseFloat(style["z-index"], 64)
-	f := &BoxPosition{
+	f := &FloatPosition{
 		X:      signedPt(parseCSSLength(style["margin-left"])),
 		Y:      signedPt(parseCSSLength(style["margin-top"])),
 		Behind: z < 0,
 	}
-	from := func(v string) BoxOrigin {
-		if o := BoxOrigin(v); o == OriginPage || o == OriginMargin {
+	from := func(v string) Origin {
+		if o := Origin(v); o == OriginPage || o == OriginMargin {
 			return o
 		}
 		return OriginDefault
@@ -537,10 +537,10 @@ func vmlBox(e *elem) TextBox {
 	f.HFrom = from(style["mso-position-horizontal-relative"])
 	f.VFrom = from(style["mso-position-vertical-relative"])
 	if a := style["mso-position-horizontal"]; boxAlign[a] {
-		f.HAlign, f.X = BoxHAlign(a), 0
+		f.HAlign, f.X = HAlign(a), 0
 	}
 	if a := style["mso-position-vertical"]; boxAlign[a] {
-		f.VAlign, f.Y = BoxVAlign(a), 0
+		f.VAlign, f.Y = VAlign(a), 0
 	}
 	// No w10:wrap is no wrapping.
 	switch sh.child("wrap").attr("type") {

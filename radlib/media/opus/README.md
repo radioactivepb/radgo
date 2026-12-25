@@ -152,10 +152,11 @@ func main() {
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Decoder](<#Decoder>)
-  - [func NewDecoder(channels int) (\*Decoder, error)](<#NewDecoder>)
+  - [func NewDecoder(channels int, opt \*DecoderOptions) (\*Decoder, error)](<#NewDecoder>)
   - [func (d \*Decoder) Conceal(dst []float32)](<#Decoder.Conceal>)
   - [func (d \*Decoder) Decode(dst []float32, packet []byte) (n int, err error)](<#Decoder.Decode>)
   - [func (d \*Decoder) Reset()](<#Decoder.Reset>)
+- [type DecoderOptions](<#DecoderOptions>)
 - [type Options](<#Options>)
 - [type Reader](<#Reader>)
   - [func NewReader(r io.Reader, opt \*Options) (\*Reader, error)](<#NewReader>)
@@ -226,7 +227,7 @@ import (
 )
 
 func main() {
-	d, err := opus.NewDecoder(2)
+	d, err := opus.NewDecoder(2, nil)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -265,10 +266,10 @@ func main() {
 ### func NewDecoder
 
 ```go
-func NewDecoder(channels int) (*Decoder, error)
+func NewDecoder(channels int, opt *DecoderOptions) (*Decoder, error)
 ```
 
-NewDecoder returns a Decoder that gives 1 or 2 channels. It decodes mono and stereo packets alike: a mono packet is given to both channels, and a stereo packet is mixed to one.
+NewDecoder returns a Decoder that gives 1 or 2 channels; for another number the error matches ErrUnsupported. The Decoder takes mono and stereo packets alike: a mono packet is given to both channels, and a stereo packet is mixed to one. opt may be nil.
 
 <a name="Decoder.Conceal"></a>
 ### func (\*Decoder) Conceal
@@ -298,6 +299,15 @@ func (d *Decoder) Reset()
 ```
 
 Reset forgets the packets so far, for the start of another stream.
+
+<a name="DecoderOptions"></a>
+## type DecoderOptions
+
+DecoderOptions configures a Decoder. There are no settings yet; pass nil.
+
+```go
+type DecoderOptions struct{}
+```
 
 <a name="Options"></a>
 ## type Options

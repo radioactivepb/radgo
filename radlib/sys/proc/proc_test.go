@@ -64,7 +64,7 @@ func procHelper(mode string) {
 			bufio.NewReader(os.Stdin).ReadString('\n')
 		}
 		c := procHelperCmd("sleep")
-		if err := StartDetached(context.Background(), c, 100*time.Millisecond); err != nil {
+		if err := StartDetached(context.Background(), c, &DetachOptions{Wait: 100 * time.Millisecond}); err != nil {
 			fmt.Println("error", err)
 			os.Exit(2)
 		}

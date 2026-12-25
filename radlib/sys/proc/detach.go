@@ -10,16 +10,36 @@ import (
 	"time"
 )
 
-// StartDetached starts cmd so that it outlives this program, and watches
-// it for up to wait: the way to start another application and still tell
-// the user when it failed at once.
+// DefaultDetachWait is how long StartDetached watches a program when
+// DetachOptions.Wait is zero. A program that cannot start, such as one
+// with a bad option or a missing file, usually says so well within it.
 //
-// If the program ends within wait with a failure (a status other than 0,
+// Experimental: new in 0.6.
+const DefaultDetachWait = 2 * time.Second
+
+// DetachOptions configures StartDetached. A nil *DetachOptions means all
+// defaults.
+//
+// Experimental: new in 0.6.
+type DetachOptions struct {
+	// Wait is how long StartDetached watches the program for an early
+	// failure. Zero means DefaultDetachWait; a negative one is an error.
+	Wait time.Duration
+	// NoWait returns as soon as the program has started, without watching
+	// it. Wait is then not used.
+	NoWait bool
+}
+
+// StartDetached starts cmd so that it outlives this program, and watches
+// it for a short while: the way to start another application and still
+// tell the user when it failed at once.
+//
+// If the program ends while it is watched with a failure (a status other than 0,
 // or on Unix a signal), the error wraps an *exec.ExitError. If it ends
 // with status 0 (as a program does that hands its work to a running copy
-// of itself), or is still running after wait, the result is nil. A wait
-// of zero or less does not watch at all. If ctx ends first, the error
-// wraps ctx.Err() and the program is left running.
+// of itself), or is still running when the wait is over, the result is
+// nil. If ctx ends first, the error wraps ctx.Err() and the program is
+// left running.
 //
 // The program gets a session of its own on Linux and macOS
 // (SysProcAttr.Setsid, with Setpgid cleared), so closing the terminal or
@@ -39,7 +59,20 @@ import (
 // cmd.Wait, and read cmd.ProcessState only after an *exec.ExitError.
 //
 // Experimental: new in 0.6.
-func StartDetached(ctx context.Context, cmd *exec.Cmd, wait time.Duration) error {
+func StartDetached(ctx context.Context, cmd *exec.Cmd, opt *DetachOptions) error {
+	var o DetachOptions
+	if opt != nil {
+		o = *opt
+	}
+	wait := o.Wait
+	switch {
+	case o.NoWait:
+		wait = 0
+	case wait < 0:
+		return fmt.Errorf("proc: start detached: negative wait %v", wait)
+	case wait == 0:
+		wait = DefaultDetachWait
+	}
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("proc: start: %w", err)
 	}
@@ -60,7 +93,7 @@ func StartDetached(ctx context.Context, cmd *exec.Cmd, wait time.Duration) error
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }() // collects it, however long it runs
-	if wait <= 0 {
+	if wait == 0 {
 		return nil
 	}
 	timer := time.NewTimer(wait)

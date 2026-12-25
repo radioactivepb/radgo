@@ -64,7 +64,6 @@ Branch `v0.6`.
 - app/build (#479): two steps that would write one file are refused; `Publish` refuses two files of one name and uploads SHA256SUMS and signatures last.
 - app/build, app/pack (#479): spaces in .zsync URLs, programs below bin/ in AppImages, a changed `RuntimeURL`, relative `App.Icons`, and metainfo without a date.
 - doc/odf (#95): comment replies (`docx.Comment.Parent`) and resolved comments (`Done`) are written and read, as LibreOffice's extension attributes; a reply no run marks was dropped.
-- Windows on ARM, 32-bit programs (#47): closing a COM-backed object, the setup window or the app's windows no longer ends the program now and then. This works around golang/go#84216.
 - net/lsp: `Document.InlayHints` works in files with more than `Options.MaxItems` hints when the server answers for the whole file, as gopls does.
 
 ### RadUI
@@ -106,7 +105,7 @@ Branch `v0.6`.
 - widget/terminal: the pointer over a View takes the shape the program asks for with OSC 22. text/vt: the main and the alternate screen each have a shape of their own. (#393)
 - window: on Wayland a drop no longer stops the window while the other program sends its data; it may now take as long as it keeps sending. `DropEvent.Released` comes with every accepted drop there. (#392)
 - widget, terminal: pasting into text fields, editors and the terminal no longer stops the window on Linux while another program sends the text; what is typed meanwhile follows the paste, after at most 2 seconds. `Paste` of TextArea, CodeEditor and RichEditor can return before the text is in. (#391)
-- widget/lspedit (#483): lines that come into view without a scroll, as in a taller window, get their semantic colours. Code lenses, inlay hints and semantic colours follow folding and a changing view height, and lines hidden in closed folds are not asked about.
+- widget/lspedit (#483): code lenses, inlay hints and semantic colours follow folding and a changing view height, and lines hidden in closed folds are not asked about.
 - widget/lspedit: a snippet's `TM_CURRENT_LINE` and `TM_CURRENT_WORD` no longer put half a character into the file when the line or word is over 4096 bytes.
 - widget (#432): a Dropdown cuts a choice too wide for it with an ellipsis before the arrow. Typing in a Dropdown goes to the next option that starts with what was typed, closed and open.
 
@@ -134,6 +133,7 @@ Branch `v0.6`.
 - app/pack (#477): `Flatpak` no longer deletes an `app` folder it did not write.
 - app/build (#479): `Archive` refuses two files of one name; `Publish` fails on a redirect that would upload nothing.
 - cad/dwg (#482, Experimental): lineweights that are not standard ones round as in cad/dxf; 0.01 and 0.02 mm no longer become hairlines. **Behaviour change**: an entity whose linetype the drawing does not list is written as ByLayer, as `drawing.Style` says and cad/dxf does, no longer with an empty linetype of that name.
+- Windows on ARM, 32-bit programs (#47): closing a COM-backed object, the setup window or the app's windows no longer ends the program now and then. This works around golang/go#84216.
 
 ### RadUI
 - widget/terminal (#434): text of a terminal drawn into a PDF can be copied and searched; it came out as wrong characters.
@@ -161,6 +161,8 @@ Branch `v0.6`.
 - widget/lspedit (#471): Format Document asked twice no longer formats twice; a completion's import is no longer lost or misplaced when resolving the item fails or gives the edit again; a code action that turns out disabled on resolve says why and no longer runs its command.
 - widget: Left and Right go along an open menu bar also while the pointer rests on a title. (#460)
 - widget (#480): a Spinner spins again when it is shown after being hidden, and a Spinner or indeterminate ProgressBar keeps animating when moved to another window. A list or scroll view moved in the middle of a wheel scroll still takes the wheel there.
+- widget (#461): a focused List, Table or Tree with nothing selected outlines the row the keyboard is on, and the first Down selects the first row instead of the second.
+- widget/lspedit (#483): lines that come into view without a scroll, as in a taller window, get their semantic colours.
 
 ## 0.5.1 (2026-12-24)
 

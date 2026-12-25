@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 
@@ -134,16 +135,30 @@ func (h *InlayHint) spanJobs(d *Document, jobs []spanJob) []spanJob {
 // server gave them. Many servers give none until a setting asks for them
 // (Options.Settings).
 //
+// Some servers, gopls among them, answer with hints outside the range too.
+// Those are left out when there are more than Options.MaxItems in all.
+//
 // Experimental: new in 0.6.
 func (d *Document) InlayHints(start, end int) *Pending[[]InlayHint] {
 	if !d.c.caps.InlayHints {
 		return unsupported[[]InlayHint](d, "inlay hints")
 	}
+	var asked Range // set before the request is sent, read once it is answered
 	params := func(at func(int) Position) any {
-		return map[string]any{"textDocument": map[string]any{"uri": d.uri}, "range": Range{at(start), at(end)}}
+		asked = Range{at(start), at(end)}
+		return map[string]any{"textDocument": map[string]any{"uri": d.uri}, "range": asked}
 	}
 	return request(d, "textDocument/inlayHint", params, func(raw json.RawMessage, t *docsync.Text, v int32) ([]InlayHint, error) {
 		list, err := elements(raw, d.c.opt.MaxItems)
+		if errors.Is(err, ErrTooLarge) {
+			list, err = elementsIf(raw, d.c.opt.MaxItems, func(x json.RawMessage) bool {
+				var h struct {
+					Position *Position `json:"position"`
+				}
+				return json.Unmarshal(x, &h) == nil && h.Position != nil &&
+					!h.Position.before(asked.Start) && !asked.End.before(*h.Position)
+			})
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -172,6 +187,11 @@ func (d *Document) InlayHints(start, end int) *Pending[[]InlayHint] {
 		}
 		return out, nil
 	})
+}
+
+// before reports whether p comes before q.
+func (p Position) before(q Position) bool {
+	return p.Line < q.Line || p.Line == q.Line && p.Character < q.Character
 }
 
 // ResolveInlayHint asks for the rest of a hint (inlayHint/resolve), such

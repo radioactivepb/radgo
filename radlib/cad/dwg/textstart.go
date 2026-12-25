@@ -19,6 +19,10 @@ const (
 	arialCapital = 1466 // the height of the capitals, which is a TEXT's height
 	arialDescent = 434
 	arialOther   = 1229 // the width taken for a character not in the tables
+
+	// Of Courier New, which stands for the fonts of fixed pitch.
+	courierWidth   = 1229
+	courierCapital = 1170
 )
 
 // Alignments that cad/drawing has no names for.
@@ -42,19 +46,13 @@ func placeText(e *drawing.Text, ts drawing.TextStyle, width float64) placed {
 	if e.HAlign == drawing.AlignLeft && e.VAlign == drawing.VAlignBaseline {
 		return p
 	}
-	natural, known := textWidth(e.Value, ts) // of a text 1 high, by a width factor of 1
-	// How far, as a factor, what e has may be from what is worked out.
-	slack := 1.5
-	if known {
-		slack = 1.01
-	}
-	near := func(v, want float64) bool { return v >= want/slack && v <= want*slack }
+	natural := textWidth(e.Value, ts) // of a text 1 high, by a width factor of 1
 
 	switch e.HAlign {
 	case alignAligned, drawing.AlignFit:
 		dx, dy := e.Align.X-e.Insert.X, e.Align.Y-e.Insert.Y
 		long := math.Hypot(dx, dy)
-		if !(long > 0) || math.IsInf(long, 0) || !(natural > 0) {
+		if !(long > 0) || math.IsInf(long, 0) || !(natural.guess > 0) {
 			return p
 		}
 		q := p
@@ -63,10 +61,10 @@ func placeText(e *drawing.Text, ts drawing.TextStyle, width float64) placed {
 			q.rotation = p.rotation
 		}
 		if e.HAlign == alignAligned {
-			if h := long / (natural * width); !near(e.Height, h) {
+			if h := long / (natural.guess * width); !natural.may(long / (e.Height * width)) {
 				q.height = h
 			}
-		} else if w := long / (natural * e.Height); !near(width, w) || width == 1 {
+		} else if w := long / (natural.guess * e.Height); !natural.may(long/(e.Height*width)) || width == 1 {
 			q.width = w
 		}
 		if !q.sound() {
@@ -75,14 +73,15 @@ func placeText(e *drawing.Text, ts drawing.TextStyle, width float64) placed {
 		return q
 	}
 
-	along, up := 0.0, 0.0 // from the start to Align
-	long := natural * e.Height * width
+	along, up, part := 0.0, 0.0, 0.0 // from the start to Align; part is along of the text's width
+	long := natural.guess * e.Height * width
 	switch e.HAlign {
 	case drawing.AlignCenter, alignMiddle:
-		along = long / 2
+		part = 0.5
 	case drawing.AlignRight:
-		along = long
+		part = 1
 	}
+	along = part * long
 	switch {
 	case e.HAlign == alignMiddle || e.VAlign == drawing.VAlignMiddle:
 		up = e.Height / 2
@@ -99,11 +98,12 @@ func placeText(e *drawing.Text, ts drawing.TextStyle, width float64) placed {
 	switch { // the font tells
 	case e.HAlign == alignMiddle:
 		low, high = 0.3*e.Height, 0.7*e.Height
-	case e.VAlign == drawing.VAlignBottom && !known:
+	case e.VAlign == drawing.VAlignBottom && !natural.known:
 		low, high = -0.5*e.Height, -0.1*e.Height
 	}
 	if hasUp >= low && hasUp <= high &&
-		(along == 0 && math.Abs(hasAlong) <= 0.02*e.Height || along > 0 && near(hasAlong, along)) {
+		(along == 0 && math.Abs(hasAlong) <= 0.02*e.Height ||
+			along > 0 && natural.may(hasAlong/(part*e.Height*width))) {
 		return p
 	}
 	p.start = drawing.Point{X: e.Align.X - along*cos + up*sin, Y: e.Align.Y - along*sin - up*cos}
@@ -119,15 +119,52 @@ func (p placed) sound() bool {
 		p.height > 0 && finite(p.height) && p.width > 0 && finite(p.width)
 }
 
-// textWidth returns how wide s is, for capitals 1 high. It is known for
-// Arial, and otherwise a guess: 1 for each character of an SHX font, about
-// what txt.shx has, and Arial's width for other fonts.
-func textWidth(s string, ts drawing.TextStyle) (width float64, known bool) {
-	s, known = drawnText(s)
+// textSize is how wide a text is, for capitals 1 high.
+type textSize struct {
+	guess     float64
+	low, high float64 // what it may be in the fonts that the guess stands for
+	known     bool    // the guess is the width
+}
+
+// may reports whether the text may be w wide.
+func (t textSize) may(w float64) bool {
+	slack := 1.5
+	if t.known {
+		slack = 1.01
+	}
+	return w >= t.low/slack && w <= t.high*slack
+}
+
+// The narrow characters of the SHX fonts that are not of fixed pitch. In
+// romans.shx they are a third to two thirds as wide as the others.
+const shxNarrow = "Iijlfrt.,:;'`|!()[]{}"
+
+// textWidth returns how wide s is. It is known for Arial. For other fonts it
+// is a guess: Arial's width, or for an SHX font 1 for a character, about
+// what txt.shx has, and half as much for a narrow one. As the font may be of
+// fixed pitch, where a narrow character is as wide as the others, the text
+// may also be as wide as there.
+func textWidth(s string, ts drawing.TextStyle) textSize {
+	s, known := drawnText(s)
+	count := float64(utf8.RuneCountInString(s))
+	either := func(guess, other float64) textSize {
+		return textSize{guess: guess, low: min(guess, other), high: max(guess, other)}
+	}
 	file := strings.ToLower(path.Base(strings.ReplaceAll(ts.FontFile, `\`, "/")))
 	if !strings.HasSuffix(file, ".ttf") { // Family counts for these only
-		return float64(utf8.RuneCountInString(s)), false
+		narrow := 0
+		for _, r := range s {
+			if strings.ContainsRune(shxNarrow, r) {
+				narrow++
+			}
+		}
+		wide, mixed := count, count-float64(narrow)/2
+		if strings.HasPrefix(file, "mono") {
+			return either(wide, mixed)
+		}
+		return either(mixed, wide)
 	}
+	fixed := count * courierWidth / courierCapital
 	bold := ts.Bold
 	switch file {
 	case "arialbd.ttf", "arialbi.ttf":
@@ -153,7 +190,23 @@ func textWidth(s string, ts drawing.TextStyle) (width float64, known bool) {
 			known = false
 		}
 	}
-	return units / arialCapital, known
+	width := units / arialCapital
+	switch {
+	case known:
+		return textSize{width, width, width, true}
+	case isCourier(file, ts.Family):
+		return either(fixed, width)
+	}
+	return either(width, fixed)
+}
+
+// isCourier reports whether a style is of Courier New.
+func isCourier(file, family string) bool {
+	switch file {
+	case "cour.ttf", "couri.ttf", "courbd.ttf", "courbi.ttf":
+		return true
+	}
+	return strings.EqualFold(family, "Courier New")
 }
 
 // charCode is a character given by its number, as %%065.

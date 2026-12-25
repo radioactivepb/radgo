@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"unsafe"
 
+	"git.radon.win/radon/radgo/internal/threadexit"
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
@@ -179,7 +180,17 @@ func StartThread(winrt bool) (*Thread, error) {
 func (t *Thread) loop(winrt bool, started chan<- error) {
 	runtime.LockOSThread()
 	// No UnlockOSThread: the thread ends with the goroutine, so no other
-	// goroutine runs on a thread whose apartment this one changed.
+	// goroutine runs on a thread whose apartment this one changed. Where a
+	// thread may not end (package threadexit), it is used again once its
+	// apartment is left, and kept idle if it was never ours to set up.
+	entered := false
+	defer func() {
+		if entered {
+			threadexit.Unlock()
+		} else {
+			threadexit.Park()
+		}
+	}()
 	defer close(t.exited)
 	var r uintptr
 	var p *win32.Proc = procCoInitializeEx
@@ -200,6 +211,7 @@ func (t *Thread) loop(winrt bool, started chan<- error) {
 		return
 	}
 	started <- nil
+	entered = true
 	defer func() {
 		if winrt {
 			procRoUninitialize.Call()

@@ -21,6 +21,8 @@ const (
 	maxRunes  = 1 << 14 // of a text that is drawn
 	maxGlyphs = 1 << 12 // kept for each font
 	maxFaces  = 32      // kept open
+	maxMarks  = 64      // that are shaped with their letter
+	turnRunes = 256     // set before another text gets its turn
 )
 
 // Fonts finds the fonts for the text of drawings and keeps the letters it has
@@ -37,6 +39,7 @@ type Fonts struct {
 	stroke  map[rune]*glyph
 	list    []sysfont.Font
 	index   *sysfont.Index
+	sans    []string                    // the families to take a character from
 	open    map[string]*face            // by path and index
 	styles  map[drawing.TextStyle]*face // nil is the stroke font
 	instead map[fallback]*face          // for characters that a font lacks
@@ -178,8 +181,9 @@ type letter struct {
 	scale float64 // of the glyph's units
 }
 
-// layout sets s in one line that starts at 0, and returns how wide it is.
-func (f *Fonts) layout(s string, ts *drawing.TextStyle) ([]letter, float64) {
+// layout sets s in one line that starts at 0, and returns how wide it is. It
+// gives up when stop returns true.
+func (f *Fonts) layout(s string, ts *drawing.TextStyle, stop func() bool) ([]letter, float64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !f.ready {
@@ -216,12 +220,12 @@ func (f *Fonts) layout(s string, ts *drawing.TextStyle) ([]letter, float64) {
 	var out []letter
 	x := 0.0
 	if strings.IndexFunc(s, func(r rune) bool { return r >= 0x590 }) < 0 { // the first right-to-left letter
-		f.run(s, main, ts.Bold, shape.LTR, &out, &x)
+		f.run(s, main, ts.Bold, shape.LTR, stop, &out, &x)
 		return out, x
 	}
 	res := bidi.Resolve(s, bidi.Auto)
 	if !res.IsMixed() {
-		f.run(s, main, ts.Bold, shape.LTR, &out, &x)
+		f.run(s, main, ts.Bold, shape.LTR, stop, &out, &x)
 		return out, x
 	}
 	for _, r := range res.VisualRuns(0, len(s)) {
@@ -229,13 +233,13 @@ func (f *Fonts) layout(s string, ts *drawing.TextStyle) ([]letter, float64) {
 		if r.RTL() {
 			dir = shape.RTL
 		}
-		f.run(s[r.Start:r.End], main, ts.Bold, dir, &out, &x)
+		f.run(s[r.Start:r.End], main, ts.Bold, dir, stop, &out, &x)
 	}
 	return out, x
 }
 
 // run sets text of one direction, part by part as fonts have it.
-func (f *Fonts) run(s string, main *face, bold bool, dir shape.Direction, out *[]letter, x *float64) {
+func (f *Fonts) run(s string, main *face, bold bool, dir shape.Direction, stop func() bool, out *[]letter, x *float64) {
 	type part struct {
 		text  string
 		in    *face
@@ -245,13 +249,22 @@ func (f *Fonts) run(s string, main *face, bold bool, dir shape.Direction, out *[
 	start := 0
 	var in *face
 	plain := true
+	marks, n := 0, 0
 	for i, r := range s {
-		if joins(r) && i > start {
-			plain = false // it stays with its letter, which is to be shaped with it
-			continue
+		if n++; n%turnRunes == 0 && f.turn(stop) {
+			return
 		}
+		piled := false
+		if joins(r) && i > start {
+			if marks++; marks <= maxMarks {
+				plain = false // it stays with its letter, which is to be shaped with it
+				continue
+			}
+			piled = true
+		}
+		marks = 0
 		g, p := f.faceFor(r, main, bold), plainRune(r)
-		if i > start && (g != in || p != plain && r != ' ') {
+		if i > start && (piled || g != in || p != plain && r != ' ') {
 			parts = append(parts, part{s[start:i], in, plain})
 			start = i
 		}
@@ -263,6 +276,11 @@ func (f *Fonts) run(s string, main *face, bold bool, dir shape.Direction, out *[
 		parts = append(parts, part{s[start:], in, plain})
 	}
 	for i := range parts {
+		if n += len(parts[i].text); n >= turnRunes {
+			if n = 0; f.turn(stop) {
+				return
+			}
+		}
 		p := parts[i]
 		if dir == shape.RTL {
 			p = parts[len(parts)-1-i]
@@ -290,6 +308,14 @@ func (f *Fonts) run(s string, main *face, bold bool, dir shape.Direction, out *[
 	}
 }
 
+// turn lets the texts of other drawings have f, which a long text would keep
+// from them. It returns what stop does.
+func (f *Fonts) turn(stop func() bool) bool {
+	f.mu.Unlock()
+	defer f.mu.Lock()
+	return stop()
+}
+
 // strokes sets text in the stroke font.
 func (f *Fonts) strokes(s string, dir shape.Direction, out *[]letter, x *float64) {
 	rs := []rune(s)
@@ -297,6 +323,9 @@ func (f *Fonts) strokes(s string, dir shape.Direction, out *[]letter, x *float64
 		r := rs[i]
 		if dir == shape.RTL {
 			r = rs[len(rs)-1-i]
+			if m, ok := bidi.Mirror(r); ok {
+				r = m
+			}
 		}
 		g := f.stroke[r]
 		if g == nil {
@@ -345,8 +374,9 @@ func (f *Fonts) faceFor(r rune, main *face, bold bool) *face {
 		f.scan()
 		if f.index == nil {
 			f.index = sysfont.NewIndex(f.list, nil)
+			f.sans = sysfont.SansSerif() // slow
 		}
-		if m, ok := f.index.Match(r, sysfont.SansSerif(), weightOf(bold), false); ok {
+		if m, ok := f.index.Match(r, f.sans, weightOf(bold), false); ok {
 			g = f.load(m, weightOf(bold))
 			if g != nil && g.sf.GlyphIndex(r) == 0 {
 				g = nil

@@ -60,6 +60,12 @@ Branch `v0.6`.
 - cad/dwg (#11, Experimental): `Read` goes by the code page of an R2000 or R2004 file for Central European (1250) and Cyrillic (1251) text. It took all text as Western (1252).
 - cad/dwg (#11, Experimental): `Write` can make drawings of AutoCAD 2007, 2010, 2013 and 2018 too, with Unicode strings and true colours, when `Options.Version` is the new `R2007`, `R2010`, `R2013` or `R2018`; `ParseVersion` takes their names. **They have not yet been opened in AutoCAD**: none newer than 2004 was at hand. They follow 97 drawings that AutoCAD saved, and `PROVENANCE.md` lists what is still different. R2000 stays the default.
 - cad/render (#445, new, Experimental): draws a DXF or DWG drawing, or one of its sheets, on any `gfx.Canvas`, as a PNG (`Image`) or an SVG (`WriteSVG`), and in a PDF through radui/gfx/pdfcanvas. Layers, colours, lineweights, dashes, sheets and text look as in a CAD program, and `Fit` gives a `View` to pan and zoom.
+- app/build (#479): `Licenses` keeps a dependency's license files under go.work and vendor/.
+- app/build (#479): two steps that would write one file are refused; `Publish` refuses two files of one name and uploads SHA256SUMS and signatures last.
+- app/build, app/pack (#479): spaces in .zsync URLs, programs below bin/ in AppImages, a changed `RuntimeURL`, relative `App.Icons`, and metainfo without a date.
+- doc/odf (#95): comment replies (`docx.Comment.Parent`) and resolved comments (`Done`) are written and read, as LibreOffice's extension attributes; a reply no run marks was dropped.
+- Windows on ARM, 32-bit programs (#47): closing a COM-backed object, the setup window or the app's windows no longer ends the program now and then. This works around golang/go#84216.
+- net/lsp: `Document.InlayHints` works in files with more than `Options.MaxItems` hints when the server answers for the whole file, as gopls does.
 
 ### RadUI
 - window (#281): new `SuspendEvent` and `Window.Suspended` say when nothing of a window can be seen, so that an app can stop animations, blinking and polling and start them again later. Wayland reports what the compositor marks suspended, macOS the window's occlusion state, X11 `_NET_WM_STATE_HIDDEN` (minimized) and Windows minimized windows only; there covered windows, other desktops and a locked screen are not reported. `Window.State` is as before, and package widget passes the event to `Root.OnEvent`. Tested against a fake Wayland compositor and a fake X server; untested on Windows, macOS and real desktops.
@@ -94,6 +100,14 @@ Branch `v0.6`.
 - widget/dock (#96): a linked Dock taken out of its window gives the panels it borrowed back and leaves its Group, so none is left in a Dock nobody sees.
 - gfx/gpu (#263, Experimental): the GPU renderer works on Windows, with Direct3D 11, for apps that turn it on. Popups are drawn by the CPU there.
 - window (Windows, #400): frames follow the compositor's clock instead of a timer, so animations run at the screen's full rate, also after a window moved to another screen. While a window is resized each size is drawn at once, so the content keeps up with the edge.
+- platform/wayland (Experimental): new `Conn.Sync`, which tells by a callback when the compositor has processed the requests sent so far. (#278)
+- widget: F10 opens the first menu of a MenuBar drawn in the window, and closes it. (#462)
+- widget: a sideways scroll no longer moves a text field's or combo box's suggestion list, and touchpad scrolls move it by the distance scrolled. (#394)
+- widget/terminal: the pointer over a View takes the shape the program asks for with OSC 22. text/vt: the main and the alternate screen each have a shape of their own. (#393)
+- window: on Wayland a drop no longer stops the window while the other program sends its data; it may now take as long as it keeps sending. `DropEvent.Released` comes with every accepted drop there. (#392)
+- widget, terminal: pasting into text fields, editors and the terminal no longer stops the window on Linux while another program sends the text; what is typed meanwhile follows the paste, after at most 2 seconds. `Paste` of TextArea, CodeEditor and RichEditor can return before the text is in. (#391)
+- widget/lspedit (#483): lines that come into view without a scroll, as in a taller window, get their semantic colours. Code lenses, inlay hints and semantic colours follow folding and a changing view height, and lines hidden in closed folds are not asked about.
+- widget/lspedit: a snippet's `TM_CURRENT_LINE` and `TM_CURRENT_WORD` no longer put half a character into the file when the line or word is over 4096 bytes.
 
 ## Unreleased (0.5.2)
 
@@ -115,6 +129,10 @@ Branch `v0.6`.
 - text/vt (#474): a character printed after IL, DL, IND or RI, with the line before full to its last column, lands where xterm puts it, not a row off, and EL with an unknown parameter erases nothing.
 - cad/dxf (#443, Experimental): a `^` in a text or name is written as `^ `, as DXF wants it, and `Read` takes that back. In a TEXT, `Read` makes a tab or line break (`^I`, `^J`, `^M`) a space. CAD programs took the `^` and the character after it for a control character, so `10^3` showed wrong.
 - cad/dwg, cad/dxf (#443, Experimental): PSLTSCALE is 0 for every sheet; the DXF had it in the header only, the DWG not at all. On a sheet that shows the model at a scale, dashes had their length on paper and not in the drawing.
+- app/build (#478): a step that failed runs again on the next run; its old output was called up to date, so a program whose signing failed could be released unsigned.
+- app/pack (#477): `Flatpak` no longer deletes an `app` folder it did not write.
+- app/build (#479): `Archive` refuses two files of one name; `Publish` fails on a redirect that would upload nothing.
+- cad/dwg (#482, Experimental): lineweights that are not standard ones round as in cad/dxf; 0.01 and 0.02 mm no longer become hairlines. **Behaviour change**: an entity whose linetype the drawing does not list is written as ByLayer, as `drawing.Style` says and cad/dxf does, no longer with an empty linetype of that name.
 
 ### RadUI
 - widget/terminal (#434): text of a terminal drawn into a PDF can be copied and searched; it came out as wrong characters.
@@ -140,6 +158,8 @@ Branch `v0.6`.
 - widget/CodeEditor (#469): with the completion list open, moving the caret or changing the text from the program (Select, SelectAll, Go to Definition, Replace, Undo, buffer edits) no longer makes Enter, Tab or a click delete text or panic, and a late answer's item no longer deletes a line break or program text put inside its range.
 - widget/lspedit (#470), **behaviour change**: with a server that names no versions, such as clangd, a rename, quick fix or server command no longer puts edits in the wrong place in another open document that was typed in while the server worked: the whole edit is now refused with a toast, also when a document it names was opened or closed meanwhile.
 - widget/lspedit (#471): Format Document asked twice no longer formats twice; a completion's import is no longer lost or misplaced when resolving the item fails or gives the edit again; a code action that turns out disabled on resolve says why and no longer runs its command.
+- widget: Left and Right go along an open menu bar also while the pointer rests on a title. (#460)
+- widget (#480): a Spinner spins again when it is shown after being hidden, and a Spinner or indeterminate ProgressBar keeps animating when moved to another window. A list or scroll view moved in the middle of a wheel scroll still takes the wheel there.
 
 ## 0.5.1 (2026-12-24)
 

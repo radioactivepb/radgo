@@ -5,6 +5,7 @@ package window
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/platform/wayland"
@@ -96,6 +97,23 @@ func (d *decoWl) configure(w, h int32, states ...uint32) {
 	d.s.send(top, 0, w, h, states)
 	d.s.send(xs, 0, 100+d.last)
 	d.pump()
+}
+
+// settle draws the frame that answers the last configure, and lets the time
+// pass in which the compositor's sizes don't count (wlWindow.holdSize).
+func (d *decoWl) settle() {
+	d.t.Helper()
+	d.w.Framebuffer()
+	if err := d.w.Present(); err != nil {
+		d.t.Fatal(err)
+	}
+	for range 3 {
+		d.pump()
+	}
+	if d.ww.frame.settle != frameSettled {
+		d.t.Fatalf("not settled after its frame: %v", d.ww.frame.settle)
+	}
+	d.ww.frame.late = time.Time{}
 }
 
 // want checks who draws the title bar, the content's size, the frame that
@@ -194,6 +212,50 @@ func TestWaylandDecorationsOwn(t *testing.T) {
 	d.want("on while hidden", true, 300, 200, m, 0, true)
 }
 
+// sway answers modes that change again at once only with sizes, or late, and
+// these have the size of neither frame around the content.
+func TestWaylandDecorationsTwice(t *testing.T) {
+	const client, server = wayland.DecorationClientSide, wayland.DecorationServerSide
+	d := newDecoWl(t, true, server, Options{Width: 300, Height: 200})
+	for range 3 {
+		d.w.SetDecorations(false)
+		d.w.SetDecorations(true)
+		d.configure(304, 227, wayland.StateActivated)
+		d.want("a size alone", false, 300, 200, 0, 0)
+		d.configure(300, 232, wayland.StateActivated)
+		d.want("another one", false, 300, 200, 0, 0)
+	}
+	d.w.SetDecorations(false)
+	d.answer(client, 304, 227)
+	d.want("off", false, 300, 200, 0, 0)
+	d.w.Framebuffer()
+	if err := d.w.Present(); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		d.pump()
+	}
+	if d.ww.frame.settle != frameSettled {
+		t.Error("not settled after its frame")
+	}
+	d.configure(296, 173, wayland.StateActivated)
+	d.want("a late one", false, 300, 200, 0, 0)
+
+	// The user's resizing counts at once, and so does its last size.
+	d.configure(350, 250, wayland.StateActivated, wayland.StateResizing)
+	d.want("resizing", false, 350, 250, 0, 0)
+	d.configure(360, 260, wayland.StateActivated)
+	d.want("resized", false, 360, 260, 0, 0)
+
+	// The answers that never came don't keep a later mode from counting.
+	d.w.SetDecorations(true)
+	d.w.SetDecorations(false)
+	d.w.SetDecorations(true)
+	d.settle()
+	d.answer(client, 360, 260)
+	d.want("the compositor's own change", false, 360, 260, decoMargin, decoTitle)
+}
+
 // With xdg-decoration the compositor is asked, and nothing changes before it
 // has answered.
 func TestWaylandDecorationsCompositor(t *testing.T) {
@@ -214,6 +276,7 @@ func TestWaylandDecorationsCompositor(t *testing.T) {
 	d.want("off", false, 300, 200, 0, 0)
 	d.configure(300, 230, wayland.StateActivated)
 	d.want("activated", false, 300, 200, 0, 0)
+	d.settle()
 	d.configure(310, 240)
 	d.want("resized", false, 310, 240, 0, 0)
 	d.w.SetDecorations(true)

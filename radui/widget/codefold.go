@@ -431,6 +431,7 @@ func (c *CodeEditor) keepPlace(at int, f func()) {
 			c.s.target = c.s.snap(to)
 		}
 		c.placeCompletions()
+		c.noteView() // rows may have come or gone without a scroll
 	}
 }
 

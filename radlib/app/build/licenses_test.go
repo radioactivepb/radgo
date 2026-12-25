@@ -151,10 +151,37 @@ func TestLicenses(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := folderFiles(t, out)
-	for _, f := range []string{"example.com-dep/LICENSE.md", "example.com-dep/sub/deep/Notice.txt", "example.com-app/internal/font/OFL.txt"} {
+	// go mod vendor leaves LICENSES folders out; they are still found.
+	for _, f := range []string{"example.com-dep/LICENSES/MIT.txt", "example.com-dep/LICENSE.md", "example.com-dep/sub/deep/Notice.txt", "example.com-app/internal/font/OFL.txt"} {
 		if !slices.Contains(got, f) {
 			t.Errorf("vendored: no %s in %v", f, got)
 		}
+	}
+}
+
+// Every module of a go.work is a main module to go. Only the program's own
+// gives nothing from its root, and none of them has to have a license.
+func TestLicensesWorkspace(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go command")
+	}
+	dir := licensedProject(t)
+	writeFile(t, filepath.Join(dir, "go.work"), "go 1.22\n\nuse (\n\t.\n\t../dep\n\t../win\n)\n")
+	if err := os.Remove(filepath.Join(dir, "..", "win", "LICENSE")); err != nil {
+		t.Fatal(err)
+	}
+	both := &ExeOptions{Targets: MustTargets("linux/amd64", "windows/amd64")}
+	if err := runLicenses(dir, both, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := folderFiles(t, filepath.Join(dir, "dist", "licenses"))
+	for _, f := range []string{"example.com-dep/LICENSE.md", "example.com-dep/LICENSES/MIT.txt", "example.com-dep/NOTICE"} {
+		if !slices.Contains(got, f) {
+			t.Errorf("no %s in %v", f, got)
+		}
+	}
+	if slices.Contains(got, "example.com-app/LICENSE") {
+		t.Errorf("the program's own license is in %v", got)
 	}
 }
 

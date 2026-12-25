@@ -32,7 +32,8 @@ func ReadTextFile(name string, opt *Options) (*docx.Document, error) {
 // properties. Tracked deletions are left out.
 //
 // Comments (annotations) are Document.Comments, marked in the text by
-// runs with CommentStart and CommentEnd, as docx.Read gives them. A
+// runs with CommentStart and CommentEnd, as docx.Read gives them,
+// with Parent and Done for replies and resolved comments. A
 // document with headers or footers has a Document.Section with its
 // page, header and footer, from the master page the document starts
 // with; their page numbers and page counts are runs with Run.Field set.
@@ -62,6 +63,7 @@ func ReadText(r io.ReaderAt, size int64, opt *Options) (*docx.Document, error) {
 	t.ends = map[string]bool{}
 	annotationEnds(body, t.ends)
 	t.doc.Blocks = t.blocks(body, nil)
+	t.threads()
 	t.readHeaders(body)
 	if t.tooLarge {
 		return nil, ErrTooLarge
@@ -89,8 +91,12 @@ type textReader struct {
 	// ends are the names of the annotations that have an end; open maps
 	// those started to their comment. inComment and inHeader are set
 	// while reading a comment or a header or footer.
-	ends      map[string]bool
-	open      map[string]int
+	ends map[string]bool
+	open map[string]int
+	// names are the comments by the names of their annotations, and
+	// parents the names of those that replies answer.
+	names     map[string]int
+	parents   map[int]string
 	inComment bool
 	inHeader  bool
 }

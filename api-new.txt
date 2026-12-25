@@ -10,3 +10,4 @@
 #
 # The lines are deleted at the release that ships the names.
 radlib/sys/objc: ID.Format
+radui/widget: SnippetRange

@@ -152,6 +152,14 @@ type heldOutput struct {
 	text []byte
 }
 
+// plainLines takes the lines Writer completes in plain output.
+type plainLines struct{ w io.Writer }
+
+func (p plainLines) WriteAbove(b []byte) error {
+	_, err := p.w.Write(b)
+	return err
+}
+
 // heldLines takes the lines Writer completes while output is held.
 type heldLines struct{ d *Display }
 
@@ -328,8 +336,10 @@ func (d *Display) Bar(label string, total int64, opt *BarOptions) *Bar {
 // Spinner adds a bar with an unknown total.
 func (d *Display) Spinner(label string) *Bar { return d.Bar(label, -1, nil) }
 
-// Writer returns a writer whose lines appear above the bars. It is safe
-// for concurrent use. While the window's size changes, and in a window too
+// Writer returns a writer whose lines appear above the bars, and in
+// plain output between the bars' lines. It writes whole lines: text
+// without a line break waits for one (or for Close, or 4 KiB). After
+// Close it writes straight to Out. It is safe for concurrent use. While the window's size changes, and in a window too
 // short for the bars, the lines may show a few seconds late (see the
 // package comment).
 func (d *Display) Writer() io.Writer { return displayWriter{d} }
@@ -352,6 +362,12 @@ func (w displayWriter) Write(p []byte) (int, error) {
 		d.partial.Write(heldLines{d}, p)
 		d.draw()
 		return n, nil
+	}
+	if !d.closed {
+		if err := d.partial.Write(plainLines{d.out}, p); err != nil {
+			return 0, err
+		}
+		return len(p), nil
 	}
 	return d.out.Write(p)
 }
@@ -376,6 +392,12 @@ func (d *Display) Close() error {
 	defer d.mu.Unlock()
 	d.closed = true
 	if !d.live {
+		if t := d.partial.Take(); t != nil {
+			if len(d.bars) > 0 {
+				t = append(t, '\n') // the bars' lines follow
+			}
+			d.out.Write(t)
+		}
 		for _, b := range d.bars {
 			d.plainLine(b) // bars not ended; ended ones printed already
 		}

@@ -76,8 +76,12 @@
 //
 // On Linux and the BSDs, OnMenu runs on a goroutine of the tray's own.
 // On KDE Plasma a SetMenu made inside OnMenu(true) is in the menu as it
-// opens. Plasma and GNOME also show every later SetMenu in the open
-// menu, whatever its shape; an open submenu may close. The panel decides
+// opens. A later SetMenu changes the open menu in place if the shape is
+// the same; here Hidden items count too, and Hidden and Check must not
+// differ. A menu of another shape waits until the open one has closed,
+// since Plasma's panel can crash when the items under an open submenu are
+// replaced. The panel is another program: a click made just as SetMenu
+// changes the item under it can run the new item. The panel also decides
 // whether OnMenu(false) comes before or after the callbacks of the
 // choice. CloseMenu does nothing: a program cannot ask a panel to close
 // a menu. GNOME also asks for the menu once as it loads it, with nothing
@@ -93,10 +97,13 @@
 // from OnMenu or another goroutine changes the open menu if the shape is
 // the same; here Hidden items count too, except hidden separators. A
 // menu of another shape, such as one with one more item, waits for Poll
-// and shows the next time. OnMenu(false) and the callbacks of the
-// choice, which Poll runs, come in no set order. CloseMenu closes the
-// menu. In a radui app (radui/widget/tray) the UI goroutine is the main
-// thread, so its changes show the next time the menu opens.
+// and shows the next time, also when OnMenu(true) sets it. The menu
+// keeps its width here too. A program that reads the closed menu through
+// accessibility makes OnMenu run with true and at once with false.
+// OnMenu(false) and the callbacks of the choice, which Poll runs, come in
+// no set order. CloseMenu closes the menu. In a radui app
+// (radui/widget/tray) the UI goroutine is the main thread, so its changes
+// show the next time the menu opens.
 //
 // # Status
 //
@@ -109,13 +116,11 @@
 // 11 (0.3), where the menu opened at the bottom right of the screen instead
 // of at the pointer; that is fixed since (#113), not tried by hand again.
 //
-// OnMenu, CloseMenu and changing an open menu are new in 0.6 and tested
-// against fakes only: a fake shell for Windows and a fake panel on a
-// private bus for Linux. Opening, changing and closing a Windows menu was
-// also tried under Wine. The macOS side compiles, and the parts of its
-// logic that need no AppKit are tested on Linux. What the panels send was
-// read in the sources of KDE Plasma 6.6.4 and GNOME's AppIndicator
-// extension 57. None of this has been tried on a real desktop yet.
+// OnMenu, CloseMenu and changing an open menu are new in 0.6. They were
+// tried on Windows 11 and macOS 27. On Linux they are tested against a
+// fake panel on a private bus; what the panels send was read in the
+// sources of KDE Plasma 6.6.4 and GNOME's AppIndicator extension 57, and
+// neither has been tried.
 //
 // # Windows limits
 //

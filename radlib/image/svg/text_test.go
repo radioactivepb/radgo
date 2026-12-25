@@ -456,11 +456,11 @@ func TestTextSyntheticOblique(t *testing.T) {
 }
 
 func TestTextS5ReviewFixes(t *testing.T) {
-	// As in resvg, textLength applies to the element's own characters:
-	// the tspan keeps its width.
+	// textLength is that of all the text of an element, less than a pixel of
+	// which is beside the letters here.
 	plain := textBounds(t, buildText(t, `<text x="10" y="50">ab<tspan>cd</tspan></text>`, nil))
 	b := textBounds(t, buildText(t, `<text x="10" y="50" textLength="150">ab<tspan>cd</tspan></text>`, nil))
-	if b.W < 150 || plain.W > 50 {
+	if b.W < 146 || b.W > 150 || plain.W > 50 {
 		t.Errorf("textLength: width %v (plain %v)", b.W, plain.W)
 	}
 	// Two runs: the leading and the trailing space both go.

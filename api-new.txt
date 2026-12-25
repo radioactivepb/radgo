@@ -18,7 +18,6 @@ radlib/net/netrc: -
 radui/a11y: Node.Pos, Node.SetSize
 radui/widget: ToolWindowOptions.ScreenX, ToolWindowOptions.ScreenY
 radlib/net/webdav: -
-radlib/net/ftp: -
 radlib/net/download: -
 radlib/auth/oauth2: -
 radlib/auth/oidc: -

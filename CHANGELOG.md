@@ -30,15 +30,6 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - sys/trash (behaviour): in a Flatpak or Snap, `Move` with a ctx that ended returns an error that matches ctx's and no longer `ErrNoTrash`.
 - sys/serial (breaking): on Linux and macOS `Read` at a lost port returns an error that matches both `ErrPortLost` and `io.EOF`, where it was `io.EOF` itself. `io.ReadAll` and `io.Copy` now report the lost port.
 - sys/pty (but for `Pty.File`), text/vt and text/vt/keys are Stable; `NoCtty`'s documentation says what macOS drops when a program exits.
-- **Experimental again** (no code changes): net/webdav/carddav, net/mailsubmit, sys/ffi and sys/objc, which 0.7.0 called Stable.
-- storage/lru: `Cache.AddTTL` and `Unlocked.AddTTL` are Experimental again: what a ttl of zero or less means may change.
-- auth/oauth2: `Config.PasswordCredentials` and `ParseRedirect` are Experimental again.
-- net/netrc: `Options.Path` is Experimental again: a file named there that does not exist may become an error.
-- sys/tray: `Options.OnScroll`, `Status` with its constants, `Options.Status`, `Tray.SetStatus`, `Options.AttentionIcon`, `Options.AttentionImage` and `Tray.SetAttention` are Experimental again: not tried on a real desktop.
-- net/webdav: `DiscoverService`, `MkcolOptions.Calendar` and `ErrTruncated` are Experimental again.
-- net/ftp: `Options.ListHidden` is Experimental again.
-- sys/serial: `Port.Drain` and `ErrDrainStalled` are Experimental again.
-- media/opus: `Decoder`, `NewDecoder` and `DecoderOptions` are Experimental again.
 - sys/winname (Experimental, breaking): `MaxPath` is no longer exported.
 - sys/appctl (Experimental, breaking): `AskQuit` and `BringToFront` take a `proc.Process` instead of a PID.
 - sys/sandbox (Experimental): `Any` is false for a classic snap, which isn't confined.
@@ -60,6 +51,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 #### Fixed
 
+- sys/fswatch (Windows, #612): a directory renamed while it was being listed no longer has entries that left it reported removed from its old name.
 - net/download (behaviour): a download cut short is continued from a URL with another query only when the server gives a strong ETag. With only a date it starts over; before, two files of one path could be joined without an error.
 - sys/elevate: a program accepts a helper built with a later version that says more in its first message, and `Start` returns the new `ErrVersion` when the two speak different versions of the channel.
 - storage/lru: a panic in `Options.Cost` or `Options.Now`, or a key that cannot be hashed, no longer leaves the cache locked for ever.
@@ -90,7 +82,6 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 - Windows and macOS (Apple silicon) are supported platforms of RadUI; [radui/README.md](radui/README.md) lists the parts that are Experimental or untried there.
 - gfx/gpu is Stable.
-- widget/tray is Experimental again; 0.7.0 called it Stable.
 - widget (touch screens): lists, tables, trees, tabs, sliders and the like no longer act as the finger lands, but when it lifts or drags, so a swipe that scrolls selects and changes nothing.
 
 #### Added
@@ -99,6 +90,10 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 #### Fixed
 
+- window (macOS, #600): Command-grave and Command-Shift-grave go to the app's next and previous window.
+- widget: a closed fold in a `CodeEditor` shows the errors, warnings and notes of the lines it hides: on its first line's gutter, in the colour of its "…" and in their tooltips (#501).
+- widget (right to left): `SettingsView`'s sidebar no longer draws Hebrew or Arabic page titles at the far edge, and on macOS a `TitleBar` no longer puts its end items under the close, minimize and zoom buttons.
+- widget (right to left): tooltips, table badges, drag labels, suggestion details, chart legends and gauges, wrapped Labels and popovers are as wide as their Hebrew or Arabic text.
 - widget (touch screens): long menus, drop-down lists, suggestions, `DiffView`, a full `TabBar` and the terminal scroll with the finger, and a swipe up or down over a sideways strip scrolls the page around it. Sliders, seek bars, dividers, column edges and text selection can be dragged inside a view that scrolls, also after the finger has rested on them. Double taps register, holding a spin arrow repeats, tapping a gliding list only stops it, a tap that jitters is not taken for a drag, and tabs can be dragged out of a tab bar that scrolls.
 - widget (touch screens): swiping or tapping outside an open menu closes it, a tap near the bottom of a menu title no longer picks the first item, and a tap right after a flick to a list's end is no longer lost.
 - widget: a widget that opens a menu on a press gets a `PointerCancel` when the release picks from the menu.
@@ -116,7 +111,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 Release notes: [release/v0.7.0-notes.md](release/v0.7.0-notes.md).
 
 ### RadLib
-- **Became Stable:** crypto/age, text/editorconfig, sys/trash, sys/term, sys/objc, sys/ffi (not its `Stub` names, and not on Linux), sys/serial, sys/sound, app/settings, app/logging, app/crash, encoding/terminfo, media/audio, media/wav, media/flac, media/mp3, media/vorbis, media/opus, sys/proc, sys/tray, image/tiff, image/xcursor, encoding/urilist, intl/po, storage/lru, net/netrc, net/retry, auth/sasl, text/ansi (not `Cut`), text/columns, encoding/feed (not `Item.Key` and the `Explicit` fields), encoding/vcard, text/fuzzy, web/html/sanitize, web/pagemeta, net/socks, net/webdav with carddav, net/ftp, net/download, net/mailsubmit, auth/oauth2 and auth/oidc. Single names in some of them are still marked. In packages that were Stable, most names marked Experimental lost the mark (app/pack, app/instance, sys/assoc, text/buffer, font/sfnt, font/sysfont, image/gfx, unicode/emoji, unicode/segment). 50 missing doc comments are written.
+- **Became Stable:** crypto/age, text/editorconfig, sys/trash, sys/term, sys/serial, sys/sound, app/settings, app/logging, app/crash, encoding/terminfo, media/audio, media/wav, media/flac, media/mp3, media/vorbis, media/opus, sys/proc, sys/tray, image/tiff, image/xcursor, encoding/urilist, intl/po, storage/lru, net/netrc, net/retry, auth/sasl, text/ansi (not `Cut`), text/columns, encoding/feed (not `Item.Key` and the `Explicit` fields), encoding/vcard, text/fuzzy, web/html/sanitize, web/pagemeta, net/socks, net/webdav, net/ftp, net/download, auth/oauth2 and auth/oidc. Single names in some of them are still marked. In packages that were Stable, most names marked Experimental lost the mark (app/pack, app/instance, sys/assoc, text/buffer, font/sfnt, font/sysfont, image/gfx, unicode/emoji, unicode/segment). 50 missing doc comments are written.
 - cad/dxf, font/woff, image/gifanim, image/jpegmeta, sys/assoc (and widget and platform/wayland/staging in RadUI) (breaking): the 13 deprecated names are gone; the upgrade guide has what to write instead.
 - text/vt/keys (#546, breaking; the package is Experimental): `Encode` takes a whole key event, a `Key` with the `Code`, what it types on the layout in use, its text and its modifiers, and does the work of `EncodeKitty`, `EncodeKeypad`, `EncodeModifyOther` and `EncodeRune`, which are gone. A key is a `keys.Code` everywhere, never an X11 keysym, with a constant for every key. `USKey` makes a `Key` of a US layout, and `vt.Modes.Keys` fills the modes. Without the kitty protocol, Ctrl+Shift with 3, 4, 5, 7, 8, `` ` `` and / sends what xterm sends, other bytes than in 0.6.3.
 - text/vt, text/vt/keys (#547, breaking): names that were there twice are there once: `vt.Modes.MouseEncoding` is a `keys.MouseFormat`, `vt.Modes.MouseSGR` is gone, the kitty keyboard flags are a `keys.KittyFlags` and `vt.Modes.KeyFlags` is `vt.Modes.KittyFlags`, and `ColorOverrides.HasCur` is `HasCursor`.
@@ -233,7 +228,7 @@ Small files made to cost a program minutes or gigabytes no longer do; no file wa
 - text/vt (#555): a few KB of REP (`CSI b`) no longer keep `Write` busy for seconds. Found by RadTerm.
 
 ### RadUI
-- **Became Stable:** most names marked Experimental in window, widget, a11y, text, widget/spellcheck, gfx and platform/wayland, and widget/tray but for its badge names and `NotifyEvents`. Still Experimental in window: window sessions, `Options.Sheet` (and widget's `Root.DialogSheets`), drops taken as a move, a drop's modifier keys, pointer lock and custom cursors, Option as Alt, `NewAppWithOptions` with `AppOptions`, and `RendererInfo.NoHelper`; in widget also `DocumentOptions.Recent` and `SystemRecent`, `List.SetSelected` and `Tree.SetExpandedNodes`; in a11y `Text.Runs` and `Text.Typed`.
+- **Became Stable:** most names marked Experimental in window, widget, a11y, text, widget/spellcheck, gfx and platform/wayland. Still Experimental in window: window sessions, `Options.Sheet` (and widget's `Root.DialogSheets`), drops taken as a move, a drop's modifier keys, pointer lock and custom cursors, Option as Alt, `NewAppWithOptions` with `AppOptions`, and `RendererInfo.NoHelper`; in widget also `DocumentOptions.Recent` and `SystemRecent`, `List.SetSelected` and `Tree.SetExpandedNodes`; in a11y `Text.Runs` and `Text.Typed`.
 - widget/tray (Experimental, breaking): `Status` is sys/tray's `Status`, a string.
 - window (breaking): `Mods` is a `uint32`.
 - a11y (breaking): `State` and `RequestKinds` are a `uint64`; `Node.Row` and `Rows` are `Pos` and `SetSize`.

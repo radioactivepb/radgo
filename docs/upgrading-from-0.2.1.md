@@ -152,6 +152,7 @@ What compiles and behaves differently:
 
 - **doc/odf**: `Sheet.Rows` also has cells with a look and no content. Rows can be longer and there can be more of them, so skip a `Cell` whose `Text`, `Value` and `Formula` are empty where you count content.
 - **doc/docx, doc/xlsx, doc/odf**: files whose zip entries overlap are refused, and limits on what a small file can unpack hold in all: a document with very much repeated text or pictures can end with `ErrTooLarge`.
+- **doc/pdf**: a fax image whose `Rows` is less than its `Height` is read to `Height` rows, unless `EndOfBlock` is false. A memory budget worked out from `Rows` is too low now.
 - **net/netrc**: files are read as curl 8.23 reads them. A `default` entry that stands first hides the machines after it, and a file with a quoted value that never ends gives nothing (`Lookup` returns `ErrSyntax`).
 - **radui/widget**: `WizardPage.Next` is called for every frame, so that the button can follow the choice on the page; keep it quick and without side effects. A reorder inside a list gives its drag's `OnEnd` a `DragNone`.
 - **radui/widget**: a character typed into a text field runs no menu or action shortcut that is only a character, such as "N". Menus and popovers close when the widget they belong to is removed or hidden. Whole-word search counts letters outside ASCII.

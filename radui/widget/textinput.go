@@ -100,7 +100,7 @@ type TextField struct {
 	vmsg    fieldMsg // the validation message (SetError)
 	// lateCommit is set while commitHeld delivers a composition that
 	// ended with a focus move, or a paste comes that was waited for, so
-	// onChange validates it if the focus has left.
+	// onChange validates it (a SpinBox takes it) if the focus has left.
 	lateCommit bool
 
 	leftPad    float64              // room kept free at the start, the left or, right to left, the right (search icon)
@@ -160,6 +160,10 @@ func (f *TextField) init(placeholder string) {
 				f.changeHook(s)
 			}
 		})
+		if f.spin != nil && f.lateCommit && !f.focused {
+			// Likewise a spin box, which took the number before this.
+			blurCheck(f.spin, &f.spin.vmsg, f.spin.commit)
+		}
 		f.suggestEdited()
 	}
 	f.ed.late = func(paste func()) {

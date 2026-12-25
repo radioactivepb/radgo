@@ -231,6 +231,10 @@ func TestFrozenPicture(t *testing.T) {
 		if !drawn(all) {
 			t.Errorf("%d: not read after it was frozen again", size)
 		}
+		s.Clear(gfx.RGB(10, 20, 30))
+		if !drawn(all) {
+			t.Errorf("%d: drawn on since it was frozen, but not read", size)
+		}
 		// Another one in the same memory.
 		s = &gfx.Surface{Pix: s.Pix, Stride: s.Stride, W: size, H: size}
 		change()

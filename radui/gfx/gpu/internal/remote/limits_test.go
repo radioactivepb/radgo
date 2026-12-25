@@ -181,3 +181,58 @@ func TestErrorText(t *testing.T) {
 		t.Errorf("the reason is %q", got)
 	}
 }
+
+// Once everything is drawn the helper isn't late with anything.
+func TestNotLateAtRest(t *testing.T) {
+	d := limited(t, "slow draw 1", limits{quiet: 400 * time.Millisecond, drawing: time.Minute, texture: time.Minute, slot: time.Minute})
+	x := texture8(t, d, 10, 10)
+	if _, err := paint(d, x, 1); err != nil {
+		t.Fatal(err)
+	}
+	for begin := time.Now(); ; time.Sleep(5 * time.Millisecond) {
+		d.mu.Lock()
+		drawn, quiet, err := d.drawn, d.quiet, d.err
+		d.mu.Unlock()
+		if drawn == 1 {
+			if quiet > 0 {
+				t.Errorf("it counts as silent for %v", quiet)
+			}
+			return
+		}
+		if err != nil || time.Since(begin) > 10*time.Second {
+			t.Fatalf("the frame isn't drawn: %v", err)
+		}
+	}
+}
+
+// failsLate is a frame that the card gives up at the moment in which somebody
+// asks whether it is done.
+type failsLate struct{ d *fake }
+
+func (t failsLate) Done() bool {
+	t.d.mu.Lock()
+	defer t.d.mu.Unlock()
+	t.d.err = errors.New("the card fell out")
+	return true
+}
+
+func (t failsLate) Wait(time.Duration) bool { return t.Done() }
+
+// A frame that failed never counts as drawn: after the last one nobody would
+// find out that the card is lost.
+func TestLateFailure(t *testing.T) {
+	r, w, err := newPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	d := &fake{}
+	s := &Server{dev: d, out: w}
+	if n, err := s.look(failsLate{d}); n != 0 || err == nil {
+		t.Errorf("%d frames are drawn, error %v", n, err)
+	}
+	if op, _, err := readMessage(r); op != sayLost || err != nil {
+		t.Errorf("the helper says %d, %v", op, err)
+	}
+}

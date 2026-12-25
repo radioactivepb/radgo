@@ -337,20 +337,18 @@ func (s *Server) look(added ...device.Ticket) (drawn uint64, err error) {
 	s.flying = append(s.flying, added...)
 	for len(s.flying) > 0 {
 		t := s.flying[0]
-		done, err := false, s.dev.Err()
+		if !t.Done() { // first, or it could fail between the looks at errors and at this
+			break
+		}
+		err := s.dev.Err()
 		if d, ok := s.dev.(interface {
 			Drawn(t device.Ticket, caller any, wake func()) (bool, error)
 		}); ok && err == nil {
-			done, err = d.Drawn(t, s, nil) // which also looks how it went
-		} else if err == nil {
-			done = t.Done()
+			_, err = d.Drawn(t, s, nil) // which looks how it went
 		}
 		if err != nil {
 			s.sayLost(err)
 			return s.drawn, err
-		}
-		if !done {
-			break
 		}
 		s.drawn++
 		s.flying[0] = nil

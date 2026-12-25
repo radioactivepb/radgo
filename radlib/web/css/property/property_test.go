@@ -162,3 +162,16 @@ func FuzzValid(f *testing.F) {
 		r.Valid(names[len(val)%len(names)], vs)
 	})
 }
+
+// Browsers take bare numbers for the stroke's lengths, but none below zero.
+func TestStrokeNumbers(t *testing.T) {
+	for text, want := range map[string]bool{
+		"stroke-width: 2": true, "stroke-width: 2px": true, "stroke-width: -1": false, "stroke-width: -1px": false,
+		"stroke-dashoffset: -2": true, "stroke-dasharray: 1 2, 3px": true, "stroke-dasharray: 1 -2": false,
+	} {
+		d := css.ParseDeclarations(text)[0]
+		if got := Standard().Valid(d.Name, d.Value); got != want {
+			t.Errorf("%s: %v", text, got)
+		}
+	}
+}

@@ -36,7 +36,7 @@
 // with internal/svgsuite, whose README.md has the results and the
 // differences that are left:
 //
-//   - resvg: 1,755 of 1,854 tests match its reference images
+//   - resvg: 1,754 of 1,854 tests match its reference images
 //     (testdata/resvg-pass.txt), and most of the others match Chrome
 //     instead or need what is listed as not supported.
 //   - The W3C's tests (web-platform-tests) that need no script: 704 of
@@ -158,7 +158,8 @@
 //     is drawn as it stands without them.
 //   - References into other files from <use>, gradients, patterns,
 //     markers, clip-path, mask and filter. <image>, <feImage>, style
-//     sheets and fonts load through [Options].Load.
+//     sheets and fonts load through [Options].Load. The same goes for
+//     references from one inline SVG of a web page into another.
 //   - SVG fonts, <tref>, <altGlyph> and SVG-in-OpenType colour glyphs
 //     (such an emoji draws its plain outline in the fill colour).
 //   - Text in several lines: inline-size, shape-inside, and line breaks

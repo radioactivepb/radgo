@@ -115,10 +115,10 @@ func TestFloatRefused(t *testing.T) {
 		t.Fatal("NoFloat panel floats")
 	}
 	ps := []*Panel{{ID: "a", Title: "A"}, {ID: "b", Title: "B"}}
-	d2 := New(ps, Layout{Root: lay(t, "H([a b] C)"), Floating: []Float{{Group: Node{Panels: []string{"b"}}}}}, &Options{NoFloat: true})
+	d2 := New(ps, Layout{Root: lay(t, "H([a b] C)"), Floating: []Float{{Group: Node{Panels: []string{"b"}}}}}, &Options{Floating: FloatNone})
 	widgettest.New(t, d2, nil)
 	if d2.Floating("b") || d2.Float("a") || d2.floatItem("a") != nil {
-		t.Fatal("Options.NoFloat: panels float")
+		t.Fatal("FloatNone: panels float")
 	}
 	// Not in a Root.
 	d3 := New(ps, Layout{Root: lay(t, "H([a b] C)")}, nil)

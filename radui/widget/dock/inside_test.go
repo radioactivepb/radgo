@@ -13,7 +13,7 @@ import (
 	"git.radon.win/radon/radgo/radui/window"
 )
 
-// insideDock is testDock with Options.InWindowFloat: its harness is no
+// insideDock is testDock with FloatWindowsOrInside: its harness is no
 // window.Window, so panels float inside it.
 func insideDock(t *testing.T, root string, rtl bool) (*Dock, *widgettest.Harness, map[string]*widget.TextField) {
 	t.Helper()
@@ -24,7 +24,7 @@ func insideDock(t *testing.T, root string, rtl bool) (*Dock, *widgettest.Harness
 		contents[id] = f
 		ps = append(ps, &Panel{ID: id, Title: "Panel " + id, Content: f})
 	}
-	d := New(ps, Layout{Root: lay(t, root)}, &Options{Center: widget.NewTextField(""), InWindowFloat: true})
+	d := New(ps, Layout{Root: lay(t, root)}, &Options{Center: widget.NewTextField(""), Floating: FloatWindowsOrInside})
 	h := widgettest.New(t, d, &widgettest.Options{Width: 800, Height: 600})
 	if rtl {
 		h.Root().SetDirection(widget.DirRTL)
@@ -101,11 +101,11 @@ func TestInsideFloatAndRedock(t *testing.T) {
 }
 
 // Without the option a host that cannot open windows has no floating
-// panels, as before, and NoFloat wins over it.
+// panels, as before, and FloatNone floats none.
 func TestInsideFloatOptIn(t *testing.T) {
 	d, _, _ := testDock(t, "H([a b] C)", false)
 	if d.Float("b") || d.Floating("b") {
-		t.Fatal("floated without InWindowFloat")
+		t.Fatal("floated with FloatWindows")
 	}
 	l := Layout{Root: lay(t, "H([a] C)"), Floating: []Float{{Group: Node{Panels: []string{"b"}}, Inside: FloatRect{X: 1, Y: 2, Width: 300, Height: 200}}}}
 	if err := d.SetLayout(l); err != nil {
@@ -115,10 +115,10 @@ func TestInsideFloatOptIn(t *testing.T) {
 		t.Fatalf("got %s", layStr(d))
 	}
 	ps := []*Panel{{ID: "a"}, {ID: "b"}}
-	d = New(ps, Layout{Root: lay(t, "H([a b] C)")}, &Options{InWindowFloat: true, NoFloat: true})
+	d = New(ps, Layout{Root: lay(t, "H([a b] C)")}, &Options{Floating: FloatNone})
 	widgettest.New(t, d, nil)
 	if d.Float("b") || d.floatItem("a") != nil {
-		t.Fatal("NoFloat: floated")
+		t.Fatal("FloatNone: floated")
 	}
 }
 
@@ -401,7 +401,7 @@ func TestInsideLayout(t *testing.T) {
 // A layout given to New shows its floating panels at the first frame.
 func TestInsideFromDefault(t *testing.T) {
 	ps := []*Panel{{ID: "a", Title: "A"}, {ID: "b", Title: "B", Content: widget.NewLabel("bee")}}
-	d := New(ps, Layout{Root: lay(t, "H([a] C)"), Floating: []Float{{Group: Node{Panels: []string{"b"}}}}}, &Options{InWindowFloat: true})
+	d := New(ps, Layout{Root: lay(t, "H([a] C)"), Floating: []Float{{Group: Node{Panels: []string{"b"}}}}}, &Options{Floating: FloatWindowsOrInside})
 	h := widgettest.New(t, d, nil)
 	h.Frame()
 	h.Frame()
@@ -609,7 +609,7 @@ func TestInsideRepaint(t *testing.T) {
 	sv := widget.NewScrollView(widget.Column(items...))
 	ps := []*Panel{{ID: "a", Title: "A", Content: sv}, {ID: "b", Title: "B", Content: widget.NewLabel("floating")}}
 	d := New(ps, Layout{Root: lay(t, "H([a] C)"), Floating: []Float{{Group: Node{Panels: []string{"b"}},
-		Inside: FloatRect{X: 20, Y: 100, Width: 200, Height: 150}}}}, &Options{InWindowFloat: true, Center: widget.NewLabel("")})
+		Inside: FloatRect{X: 20, Y: 100, Width: 200, Height: 150}}}}, &Options{Floating: FloatWindowsOrInside, Center: widget.NewLabel("")})
 	h := widgettest.New(t, d, &widgettest.Options{Width: 600, Height: 400})
 	h.Frame()
 	h.Frame()

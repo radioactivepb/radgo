@@ -1,4 +1,4 @@
-// Command dockwindows shows linked docks (widget/dock, dock.Group): two
+// Command dockwindows shows linked docks (widget/dock, dock.Link): two
 // windows, "Project" and "Tools", whose panels move between them. Drag a
 // tab or a group's grip from one window onto the other, or pick "Move to
 // Tools" (or "Move to Project") in a group's "⋯" menu. Closing the
@@ -38,7 +38,7 @@ type docks struct {
 // are made before either is restored, so each finds the other's panels.
 // From then on every change of either saves both.
 func build(path string) *docks {
-	group := &dock.Group{}
+	link := &dock.Link{}
 	list := func(label string, items ...string) widget.Widget {
 		l := widget.NewList(len(items), func(i int) string { return items[i] })
 		l.SetLabel(label)
@@ -57,14 +57,14 @@ func build(path string) *docks {
 	}, dock.Layout{Root: dock.Node{Children: []dock.Node{
 		{Panels: []string{"files", "outline"}},
 		{Center: true, Fill: true},
-	}}}, &dock.Options{Center: editor, AutoHide: true, Group: group})
+	}}}, &dock.Options{Center: editor, AutoHide: true, Link: link})
 	a.tools = dock.New([]*dock.Panel{
 		{ID: "notes", Title: "Notes", Content: notes},
 		{ID: "problems", Title: "Problems", Content: list("Problems", "none")},
 	}, dock.Layout{Root: dock.Node{Axis: widget.Vertical, Children: []dock.Node{
 		{Panels: []string{"notes"}, Fill: true},
 		{Panels: []string{"problems"}, Size: 160},
-	}}}, &dock.Options{AutoHide: true, Group: group})
+	}}}, &dock.Options{AutoHide: true, Link: link})
 
 	if s := load(path); s != nil {
 		if err := a.project.SetLayout(s.Project); err != nil {

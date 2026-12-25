@@ -730,9 +730,6 @@ func codeScanBracket(snap buffer.Snapshot, q int, self, other byte, forward bool
 // ln, laid out as row, whose top is y.
 func (c *CodeEditor) paintBracket(p *Painter, row *codeRow, ln, off int, ox, y float64) {
 	x0, x1 := c.spanX(row, ln, off, off+1)
-	if x1 < x0 {
-		x0, x1 = x1, x0
-	}
 	if x1-x0 < 1 {
 		return
 	}

@@ -197,25 +197,22 @@ func (l *paraLayout) drawWavy(pt *Painter, x, y float64, p int) {
 			if s >= e {
 				continue
 			}
-			x0, _, _ := b.lay.Caret(s)
-			x1, _, _ := b.lay.Caret(e)
-			if x1 < x0 {
-				x0, x1 = x1, x0
-			}
 			base := y + b.y + ln.Y + 2
-			var pts []gfx.Point
-			const step = 2.0
-			up := true
-			for px := x + x0; px <= x+x1; px += step {
-				dy := 1.0
-				if up {
-					dy = -1
+			for _, sp := range lineSpans(&b.lay.Lines[k], s, e, func(i int) float64 { x, _, _ := b.lay.Caret(i); return x }) {
+				var pts []gfx.Point
+				const step = 2.0
+				up := true
+				for px := x + sp.lo; px <= x+sp.hi; px += step {
+					dy := 1.0
+					if up {
+						dy = -1
+					}
+					pts = append(pts, gfx.Point{X: px, Y: base + dy})
+					up = !up
 				}
-				pts = append(pts, gfx.Point{X: px, Y: base + dy})
-				up = !up
-			}
-			if len(pts) > 1 {
-				pt.Polyline(pts, 1, m.color)
+				if len(pts) > 1 {
+					pt.Polyline(pts, 1, m.color)
+				}
 			}
 		}
 	}

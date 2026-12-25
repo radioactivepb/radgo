@@ -810,10 +810,12 @@ func (c *CodeEditor) paintSnippet(p *Painter, row *codeRow, ln int, ox, y float6
 		x0, x1 := c.spanX(row, ln, a, b)
 		// Text being composed at the end of the current stop is in it.
 		if cur && row.shift > 0 && b == c.caret.Offset() {
-			x1 = row.caretAt(row.rightEdge(row.at + row.shift))
-		}
-		if x1 < x0 {
-			x0, x1 = x1, x0
+			if s := row.spans(row.leftEdge(row.at), row.rightEdge(row.at+row.shift)); len(s) > 0 {
+				if a == b {
+					x0, x1 = s[0].lo, s[len(s)-1].hi
+				}
+				x0, x1 = min(x0, s[0].lo), max(x1, s[len(s)-1].hi)
+			}
 		}
 		if x1-x0 < 1 {
 			if x.start < ls && a == b {

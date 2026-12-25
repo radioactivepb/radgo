@@ -1717,15 +1717,25 @@ func (c *CodeEditor) lineByte(r *codeRow, ln, off int) int {
 	return i
 }
 
-// spanX returns where the text [a, b) of line ln starts and ends, in
-// layout coordinates, without the hints before and after it.
-func (c *CodeEditor) spanX(r *codeRow, ln, a, b int) (x0, x1 float64) {
+// spans returns where the text [a, b) of line ln is drawn, in layout
+// coordinates, without the hints before and after it.
+func (c *CodeEditor) spans(r *codeRow, ln, a, b int) []xSpan {
 	i, j := c.lineByte(r, ln, a), c.lineByte(r, ln, b)
-	x0 = r.caretAt(r.leftEdge(i))
 	if j <= i {
-		return x0, x0
+		return nil
 	}
-	return x0, r.caretAt(r.rightEdge(j))
+	return r.spans(r.leftEdge(i), r.rightEdge(j))
+}
+
+// spanX returns the left and right ends of what spans gives: the box
+// around the text [a, b) of line ln. With no text in it both are where it
+// would go.
+func (c *CodeEditor) spanX(r *codeRow, ln, a, b int) (x0, x1 float64) {
+	if s := c.spans(r, ln, a, b); len(s) > 0 {
+		return s[0].lo, s[len(s)-1].hi
+	}
+	x0 = r.caretAt(r.leftEdge(c.lineByte(r, ln, a)))
+	return x0, x0
 }
 
 // caretX returns the x of offset off in line ln, in layout coordinates.
@@ -1833,13 +1843,19 @@ func (c *CodeEditor) Paint(p *Painter) {
 		}
 		ls, le := c.buf.LineStart(ln), c.buf.LineEnd(ln)
 		if a, b := max(sa, ls), min(sb, le); sa != sb && a <= b && sa <= le && sb >= ls {
-			x0, x1 := c.spanX(row, ln, a, b)
+			spans := c.spans(row, ln, a, b)
 			if sb > le && ln < c.buf.LineCount()-1 {
 				// The line break, after any hints at the line's end.
-				x1 = row.caretAt(row.leftEdge(c.lineByte(row, ln, le))) + c.cellW()*0.6
+				i := c.lineByte(row, ln, le)
+				x1 := row.caretAt(row.leftEdge(i))
+				x0 := x1
+				if a < b {
+					x0 = min(x0, row.caretAt(row.rightEdge(i)))
+				}
+				spans = addSpan(spans, xSpan{x0, x1 + c.cellW()*0.6})
 			}
-			if x1 > x0 {
-				p.Fill(gfx.Rect{X: ox + x0, Y: y, W: x1 - x0, H: lh}, sel)
+			for _, s := range spans {
+				p.Fill(gfx.Rect{X: ox + s.lo, Y: y, W: s.hi - s.lo, H: lh}, sel)
 			}
 		}
 		c.paintSnippet(p, row, ln, ox, y)
@@ -1861,9 +1877,9 @@ func (c *CodeEditor) Paint(p *Painter) {
 			p.DrawLayout(row.lay, ox, ty, col)
 		}
 		if ln == caretLine && c.preedit != "" {
-			x0 := row.caretAt(row.leftEdge(row.at))
-			x1 := row.caretAt(row.rightEdge(row.at + row.shift))
-			p.Fill(gfx.Rect{X: ox + min(x0, x1), Y: y + lh - 2, W: absf(x1 - x0), H: 1}, col)
+			for _, s := range row.spans(row.leftEdge(row.at), row.rightEdge(row.at+row.shift)) {
+				p.Fill(gfx.Rect{X: ox + s.lo, Y: y + lh - 2, W: s.hi - s.lo, H: 1}, col)
+			}
 		}
 		if c.closedAt(ln) {
 			// Selected with the lines it stands for.

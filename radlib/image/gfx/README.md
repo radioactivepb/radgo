@@ -186,7 +186,6 @@ func main() {
   - [func (s \*Surface) Fill(p \*Path, paint Paint)](<#Surface.Fill>)
   - [func (s \*Surface) FillRect(r Rect, paint Paint)](<#Surface.FillRect>)
   - [func (s \*Surface) Freeze()](<#Surface.Freeze>)
-  - [func (s \*Surface) Frozen() uint64](<#Surface.Frozen>)
   - [func (s \*Surface) Pixel(x, y int) Color](<#Surface.Pixel>)
   - [func (s \*Surface) ResetClip()](<#Surface.ResetClip>)
   - [func (s \*Surface) ResetState()](<#Surface.ResetState>)
@@ -1869,20 +1868,9 @@ FillRect fills r. Rectangles that land on whole device pixels take a fast path; 
 func (s *Surface) Freeze()
 ```
 
-Freeze promises that the pixels stay as they are, also those that are written to Pix directly. A renderer that has a copy of the picture on the graphics card then needn't read it each time it is drawn, only to find out whether it is still the same. That pays for large pictures that are drawn in many frames, such as the background of a window. Nothing else changes, and without the promise the picture is right too.
+Freeze promises that nothing writes to Pix from now on. A renderer that has a copy of the picture on the graphics card then needn't read it each time it is drawn, only to find out whether it is still the same. That pays for large pictures that are drawn in many frames, such as the background of a window. Nothing else changes, and without the promise the picture is right too.
 
-After changing the pixels all the same, call Freeze again before the next time the picture is drawn, or the old one may be shown.
-
-Experimental: new in 0.7.
-
-<a name="Surface.Frozen"></a>
-### func (\*Surface) Frozen
-
-```go
-func (s *Surface) Frozen() uint64
-```
-
-Frozen returns a number for the pixels that Freeze was called for last, or 0 if it never was. No other call of Freeze in this process gives the same one. It is for renderers.
+Drawing on s, Set and CopyFrom end the promise by themselves: call Freeze again when the picture is finished. They can't know of other writes, those to Pix or through another Surface with the same memory. After such a write call Freeze before the picture is drawn, or the old one may be shown.
 
 Experimental: new in 0.7.
 

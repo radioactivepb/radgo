@@ -299,7 +299,7 @@ func (c *core) themeColors() (fg, bg, cur, selFG, selBG gfx.Color) {
 		if ov.HasBackground {
 			bg = fromRGB24(ov.Background)
 		}
-		if ov.HasCur {
+		if ov.HasCursor {
 			cur = fromRGB24(ov.Cursor)
 		}
 		if ov.HasSelection {

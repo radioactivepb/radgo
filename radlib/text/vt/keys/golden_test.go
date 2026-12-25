@@ -140,32 +140,33 @@ func TestGoldenMouse(t *testing.T) {
 	cases := []struct {
 		name           string
 		code, col, row int
-		press, sgr     bool
+		press          bool
+		format         MouseFormat
 		want           string
 	}{
-		{"sgr left press", MouseLeft, 0, 0, true, true, "\x1b[<0;1;1M"},
-		{"sgr left release", MouseLeft, 0, 0, false, true, "\x1b[<0;1;1m"},
-		{"sgr right release keeps button", MouseRight, 9, 4, false, true, "\x1b[<2;10;5m"},
-		{"sgr ctrl+shift middle", MouseMiddle | MouseCtrl | MouseShift, 2, 3, true, true, "\x1b[<21;3;4M"},
-		{"sgr drag", MouseLeft | MouseMotion, 5, 6, true, true, "\x1b[<32;6;7M"},
-		{"sgr motion no button", MouseNone | MouseMotion, 5, 6, true, true, "\x1b[<35;6;7M"},
-		{"sgr wheel up", MouseWheelUp, 1, 1, true, true, "\x1b[<64;2;2M"},
-		{"sgr wheel down alt", MouseWheelDown | MouseAlt, 1, 1, true, true, "\x1b[<73;2;2M"},
-		{"sgr back", MouseBack, 0, 0, true, true, "\x1b[<128;1;1M"},
-		{"sgr beyond 223", MouseLeft, 299, 499, true, true, "\x1b[<0;300;500M"},
-		{"legacy left press", MouseLeft, 0, 0, true, false, "\x1b[M !!"},
-		{"legacy release", MouseRight, 0, 0, false, false, "\x1b[M#!!"},
-		{"legacy release keeps mods", MouseLeft | MouseCtrl, 0, 0, false, false, "\x1b[M3!!"},
-		{"legacy wheel down", MouseWheelDown, 2, 1, true, false, "\x1b[Ma#\""},
-		{"legacy wheel release", MouseWheelUp, 0, 0, false, false, ""},
-		{"legacy drag", MouseLeft | MouseMotion, 0, 0, true, false, "\x1b[M@!!"},
-		{"legacy last cell", MouseLeft, 222, 222, true, false, "\x1b[M \xff\xff"},
-		{"legacy past 223", MouseLeft, 223, 0, true, false, ""},
-		{"legacy back", MouseBack, 0, 0, true, false, "\x1b[M\xa0!!"},
-		{"legacy back release", MouseBack, 0, 0, false, false, "\x1b[M#!!"},
+		{"sgr left press", MouseLeft, 0, 0, true, FormatSGR, "\x1b[<0;1;1M"},
+		{"sgr left release", MouseLeft, 0, 0, false, FormatSGR, "\x1b[<0;1;1m"},
+		{"sgr right release keeps button", MouseRight, 9, 4, false, FormatSGR, "\x1b[<2;10;5m"},
+		{"sgr ctrl+shift middle", MouseMiddle | MouseCtrl | MouseShift, 2, 3, true, FormatSGR, "\x1b[<21;3;4M"},
+		{"sgr drag", MouseLeft | MouseMotion, 5, 6, true, FormatSGR, "\x1b[<32;6;7M"},
+		{"sgr motion no button", MouseNone | MouseMotion, 5, 6, true, FormatSGR, "\x1b[<35;6;7M"},
+		{"sgr wheel up", MouseWheelUp, 1, 1, true, FormatSGR, "\x1b[<64;2;2M"},
+		{"sgr wheel down alt", MouseWheelDown | MouseAlt, 1, 1, true, FormatSGR, "\x1b[<73;2;2M"},
+		{"sgr back", MouseBack, 0, 0, true, FormatSGR, "\x1b[<128;1;1M"},
+		{"sgr beyond 223", MouseLeft, 299, 499, true, FormatSGR, "\x1b[<0;300;500M"},
+		{"legacy left press", MouseLeft, 0, 0, true, FormatX10, "\x1b[M !!"},
+		{"legacy release", MouseRight, 0, 0, false, FormatX10, "\x1b[M#!!"},
+		{"legacy release keeps mods", MouseLeft | MouseCtrl, 0, 0, false, FormatX10, "\x1b[M3!!"},
+		{"legacy wheel down", MouseWheelDown, 2, 1, true, FormatX10, "\x1b[Ma#\""},
+		{"legacy wheel release", MouseWheelUp, 0, 0, false, FormatX10, ""},
+		{"legacy drag", MouseLeft | MouseMotion, 0, 0, true, FormatX10, "\x1b[M@!!"},
+		{"legacy last cell", MouseLeft, 222, 222, true, FormatX10, "\x1b[M \xff\xff"},
+		{"legacy past 223", MouseLeft, 223, 0, true, FormatX10, ""},
+		{"legacy back", MouseBack, 0, 0, true, FormatX10, "\x1b[M\xa0!!"},
+		{"legacy back release", MouseBack, 0, 0, false, FormatX10, "\x1b[M#!!"},
 	}
 	for _, c := range cases {
-		if got := string(EncodeMouse(c.code, c.col, c.row, c.press, c.sgr)); got != c.want {
+		if got := string(EncodeMouse(c.format, c.code, c.col, c.row, c.press)); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
 	}

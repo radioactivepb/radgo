@@ -8,6 +8,7 @@ import (
 	"io"
 	"math/rand/v2"
 	"strings"
+	"runtime"
 	"testing"
 	"time"
 
@@ -320,7 +321,7 @@ func TestPictureAnimationPace(t *testing.T) {
 		kitty(filled(40, 40, color.NRGBA{0, 255, 0, 255}), "a=f,i=1,z=20")+
 		"\x1b_Gq=2,a=a,i=1,r=1,z=20\x1b\\\x1b_Gq=2,a=a,i=1,s=3,v=1\x1b\\")
 	h.Frame()
-	if c.pics.paint <= 0 {
+	if c.pics.paint <= 0 && runtime.GOOS != "windows" { // its clock can stand still for 15 ms
 		t.Fatal("the time a paint takes is not measured")
 	}
 	if c.pics.stop == nil {

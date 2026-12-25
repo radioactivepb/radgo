@@ -48,6 +48,7 @@ radui/window: PointerLockEvent: became Experimental — v0.7.0 — the package d
 radui/window: RelativeMotionEvent: became Experimental — v0.7.0 — the package doc has called pointer lock and custom cursors experimental all along (no try on a real desktop); now the names say it too
 
 # radgo 0.7: the breaks of the 1.0 API list.
+radlib/sys/mpris: Options.OnVolume and Options.OnShuffle and Options.OnLoop: signature changed, each returns an error that refuses the change; Options.OnSetVolume, OnSetShuffle and OnSetLoop are removed — v0.7.0 — one callback for one request, before the package becomes Stable
 radlib/sys/portal: OpenContext, Open, Portal.OpenFile, Portal.OpenFolder, Portal.SaveFile, Portal.Screenshot, Portal.RequestBackground, FileOptions.Multiple: OpenContext removed (Open takes its ctx); Screenshot takes its parent window as ScreenshotOptions.Parent; OpenFile takes its multiple argument as FileOptions.Multiple, which OpenFolder honours too; FileOptions, ScreenshotOptions and BackgroundOptions became pointers, nil meaning the zero value — v0.7.0 — one constructor with a context, and options passed one way, as PrintOptions already was
 radlib/script/js/ast: -: package removed from the public tree, kept as a sketch in radlib/internal/sketch/script/js/ast — v0.7.0 — no parser or engine builds its trees yet (API.md keeps such designs out of the public tree)
 radlib/web/fetch: -: package removed from the public tree, kept as a sketch in radlib/internal/sketch/web/fetch — v0.7.0 — it has no loader, so it cannot load anything

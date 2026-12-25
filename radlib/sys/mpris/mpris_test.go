@@ -102,9 +102,9 @@ func fullOptions(r *recorder) *Options {
 			r.add("open " + uri)
 			return nil
 		},
-		OnVolume:  func(v float64) { r.add("volume") },
-		OnShuffle: func(b bool) { r.add("shuffle") },
-		OnLoop:    func(l Loop) { r.add("loop " + string(l)) },
+		OnVolume:  func(v float64) error { r.add("volume"); return nil },
+		OnShuffle: func(b bool) error { r.add("shuffle"); return nil },
+		OnLoop:    func(l Loop) error { r.add("loop " + string(l)); return nil },
 	}
 }
 
@@ -657,7 +657,7 @@ func TestResendAfterFailedSend(t *testing.T) {
 	}
 }
 
-// TestRefusedChange checks that OnSetVolume, OnSetShuffle and OnSetLoop
+// TestRefusedChange checks that OnVolume, OnShuffle and OnLoop
 // can refuse the desktop's change.
 func TestRefusedChange(t *testing.T) {
 	startBus(t)
@@ -669,12 +669,10 @@ func TestRefusedChange(t *testing.T) {
 		}
 		return nil
 	}
-	old := func() { t.Error("the callback without an error was called") }
 	p, err := New(ctx, "refuse", &Options{
-		OnSetVolume:  func(float64) error { return answer() },
-		OnSetShuffle: func(bool) error { return answer() },
-		OnSetLoop:    func(Loop) error { return answer() },
-		OnVolume:     func(float64) { old() }, OnShuffle: func(bool) { old() }, OnLoop: func(Loop) { old() },
+		OnVolume:  func(float64) error { return answer() },
+		OnShuffle: func(bool) error { return answer() },
+		OnLoop:    func(Loop) error { return answer() },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -706,6 +704,138 @@ func TestRefusedChange(t *testing.T) {
 				t.Errorf("%s is %v, want %v (refused: %v)", tc.prop, v, want, no)
 			}
 		}
+	}
+}
+
+// A value the callback sets itself is not overwritten by the desktop's,
+// also when the property had that value already.
+func TestCallbackSetsValue(t *testing.T) {
+	startBus(t)
+	ctx := context.Background()
+	var player atomic.Pointer[Player]
+	p, err := New(ctx, "clamp", &Options{
+		OnVolume: func(v float64) error {
+			if v > 1 {
+				return player.Load().SetVolume(1)
+			}
+			return player.Load().SetShuffle(false) // another property's setter does not count
+		},
+		OnShuffle: func(bool) error { return player.Load().SetShuffle(false) },
+		OnLoop:    func(Loop) error { return player.Load().SetLoop(LoopPlaylist) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	player.Store(p)
+	defer p.Close()
+	c := controller(t)
+	for _, tc := range []struct {
+		prop, sig string
+		to, want  any
+	}{
+		{"Volume", "d", 1.5, 1.0}, // unchanged by the clamp
+		{"Volume", "d", 0.5, 0.5},
+		{"Volume", "d", 1.5, 1.0}, // changed by the clamp
+		{"Shuffle", "b", true, false},
+		{"LoopStatus", "s", "Track", "Playlist"},
+	} {
+		if err := c.SetProperty(ctx, p.BusName(), ObjectPath, playerIface, tc.prop, dbus.Variant{Sig: tc.sig, Value: tc.to}); err != nil {
+			t.Fatalf("%s: %v", tc.prop, err)
+		}
+		if v, _ := c.GetProperty(ctx, p.BusName(), ObjectPath, playerIface, tc.prop); v != tc.want {
+			t.Errorf("%s set to %v is %v, want %v", tc.prop, tc.to, v, tc.want)
+		}
+	}
+}
+
+// A New that cannot have the name closes the connection it opened.
+func TestNameTakenClosesConnection(t *testing.T) {
+	startBus(t)
+	ctx := context.Background()
+	c := controller(t)
+	connections := func() (n int) {
+		t.Helper()
+		vs, err := c.Call(ctx, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range vs[0].([]string) {
+			if strings.HasPrefix(name, ":") {
+				n++
+			}
+		}
+		return n
+	}
+	p, err := New(ctx, "taken", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	before := connections()
+	for range 5 {
+		if _, err := New(ctx, "taken", nil); !errors.Is(err, ErrNameTaken) {
+			t.Fatal(err)
+		}
+	}
+	// The bus notices a closed connection a moment later.
+	deadline := time.Now().Add(testutil.Scale(5 * time.Second))
+	for connections() > before {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d connections, want %d", connections(), before)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// Two players on one connection would export the same object: the second
+// is refused and leaves the first as it was.
+func TestOnePlayerPerBus(t *testing.T) {
+	startBus(t)
+	ctx := context.Background()
+	bus, c := controller(t), controller(t)
+	p, err := New(ctx, "first", &Options{Bus: bus, Identity: "First"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	identity := func(q *Player) any {
+		t.Helper()
+		v, err := c.GetProperty(ctx, q.BusName(), ObjectPath, rootIface, "Identity")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	for _, name := range []string{"second", "first"} {
+		if q, err := New(ctx, name, &Options{Bus: bus, Identity: "Second"}); err == nil {
+			q.Close()
+			t.Fatalf("New(%q) on a bus with a Player: no error", name)
+		} else if errors.Is(err, ErrNameTaken) {
+			t.Fatalf("New(%q): %v", name, err) // nowplaying would try another name
+		}
+	}
+	if v := identity(p); v != "First" {
+		t.Fatalf("Identity %v", v)
+	}
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// A New that fails leaves the connection free, and so does Close.
+	other, err := New(ctx, "owner", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if _, err := New(ctx, "owner", &Options{Bus: bus}); !errors.Is(err, ErrNameTaken) {
+		t.Fatal(err)
+	}
+	q, err := New(ctx, "second", &Options{Bus: bus, Identity: "Second"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	if v := identity(q); v != "Second" {
+		t.Fatalf("Identity %v", v)
 	}
 }
 

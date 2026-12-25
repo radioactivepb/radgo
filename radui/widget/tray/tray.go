@@ -82,8 +82,8 @@
 //
 // # Status
 //
-// Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages"). Names marked Experimental are outside it.
+// Experimental: a thin layer over sys/tray that no app uses yet and that has
+// not been tried with a real system tray.
 //
 // Tested on Linux against a fake StatusNotifierWatcher and menu host on a
 // private D-Bus bus and with a stand-in tray, and on macOS with the

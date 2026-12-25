@@ -35,6 +35,42 @@ func (f Frequency) String() string {
 
 var dayNames = [...]string{"SU", "MO", "TU", "WE", "TH", "FR", "SA"}
 
+// WeekStart is the day a recurrence rule's weeks begin on (WKST). The
+// zero value is Monday, RFC 5545's default; WeekStartOn makes the
+// others.
+type WeekStart uint8
+
+// badWeekStart is what WeekStartOn returns for a day that is none.
+const badWeekStart WeekStart = 7
+
+// WeekStartOn returns the WeekStart for weeks that begin on d. For a d
+// outside time.Sunday to time.Saturday it returns a value that
+// Rule.Validate rejects.
+func WeekStartOn(d time.Weekday) WeekStart {
+	if d < time.Sunday || d > time.Saturday {
+		return badWeekStart
+	}
+	return WeekStart((d + 6) % 7)
+}
+
+// Weekday returns the day the weeks begin on, or -1 for an invalid
+// WeekStart.
+func (w WeekStart) Weekday() time.Weekday {
+	if w >= badWeekStart {
+		return -1
+	}
+	return time.Weekday((w + 1) % 7)
+}
+
+// String returns the WKST value, such as "MO" or "SU", or "" for an
+// invalid WeekStart.
+func (w WeekStart) String() string {
+	if w >= badWeekStart {
+		return ""
+	}
+	return dayNames[w.Weekday()]
+}
+
 // WeekdayNum is one BYDAY entry: a weekday, with an optional ordinal
 // such as the 2 of 2TU (second Tuesday) or the -1 of -1FR (last Friday).
 type WeekdayNum struct {
@@ -77,11 +113,9 @@ type Rule struct {
 	// on a date, floating when the start is floating, and UTC otherwise.
 	Until Time
 	// WeekStart is the first day of the week (WKST), which matters for
-	// WEEKLY rules with an Interval over 1 and for BYWEEKNO. RFC 5545's
-	// default is Monday: ParseRule sets time.Monday when WKST is absent,
-	// and String leaves WKST out for Monday. The zero value is Sunday, so
-	// set it when building a Rule by hand.
-	WeekStart time.Weekday
+	// WEEKLY rules with an Interval over 1 or a BySetPos, and for
+	// BYWEEKNO. The zero value is Monday; String leaves WKST out then.
+	WeekStart WeekStart
 
 	BySecond   []int // 0 to 60
 	ByMinute   []int // 0 to 59
@@ -107,7 +141,7 @@ func ParseRule(s string) (Rule, error) {
 	if len(s) > 6 && strings.EqualFold(s[:6], "RRULE:") {
 		s = s[6:]
 	}
-	r := Rule{WeekStart: time.Monday}
+	var r Rule
 	bad := func(msg string) (Rule, error) {
 		return Rule{}, errors.New("ics: bad RRULE " + quote(s) + ": " + msg)
 	}
@@ -154,7 +188,7 @@ func ParseRule(s string) (Rule, error) {
 			if !ok {
 				return bad("unknown WKST " + quote(val))
 			}
-			r.WeekStart = d
+			r.WeekStart = WeekStartOn(d)
 		case "BYSECOND":
 			r.BySecond, err = ruleInts(val, 0, 60, false)
 		case "BYMINUTE":
@@ -279,7 +313,7 @@ func (r Rule) Validate() error {
 	if r.Count > 0 && !r.Until.IsZero() {
 		return bad("both COUNT and UNTIL")
 	}
-	if r.WeekStart < time.Sunday || r.WeekStart > time.Saturday {
+	if r.WeekStart >= badWeekStart {
 		return bad("bad WKST")
 	}
 	lists := []struct {
@@ -375,8 +409,8 @@ func (r Rule) String() string {
 	list("BYWEEKNO", r.ByWeekNo)
 	list("BYMONTH", r.ByMonth)
 	list("BYSETPOS", r.BySetPos)
-	if r.WeekStart != time.Monday && r.WeekStart >= time.Sunday && r.WeekStart <= time.Saturday {
-		b.WriteString(";WKST=" + dayNames[r.WeekStart])
+	if r.WeekStart != 0 && r.WeekStart < badWeekStart {
+		b.WriteString(";WKST=" + r.WeekStart.String())
 	}
 	return b.String()
 }

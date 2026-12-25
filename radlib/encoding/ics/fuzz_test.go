@@ -100,7 +100,7 @@ func FuzzRule(f *testing.F) {
 				}
 				break
 			}
-			if n > 0 && !tm.After(last) {
+			if n > 0 && !tm.Time.After(last) {
 				t.Fatalf("%q: %v after %v", s, tm, last)
 			}
 			last = tm.Time
@@ -130,7 +130,7 @@ func FuzzOccurrences(f *testing.F) {
 				if err != nil {
 					continue
 				}
-				s := oc.Start.Unix() // floating and dates are held in UTC, the default Floating zone
+				s := oc.Start.Time.Unix() // floating and dates are held in UTC, the default Floating zone
 				if n > 0 && s < last {
 					t.Fatalf("out of order: %v after %d", oc.Start, last)
 				}

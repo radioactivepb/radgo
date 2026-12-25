@@ -32,13 +32,13 @@ func run(ctx context.Context, opt *Options, j job) (*Setup, error) {
 
 	po := &portal.PrintOptions{AcceptLabel: str.Print}
 	if o.Setup != nil {
-		po.Settings, po.PageSetup = o.Setup.Settings, o.Setup.PageSetup
+		po.Settings, po.PageSetup = o.Setup.portal()
 	}
 	ps, err := p.PreparePrint(ctx, o.Parent, str.Title, po)
 	if err != nil {
 		return nil, portalErr(ctx, err)
 	}
-	setup := &Setup{Settings: ps.Settings, PageSetup: ps.PageSetup}
+	setup := setupFromPortal(ps.Settings, ps.PageSetup)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

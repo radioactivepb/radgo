@@ -128,64 +128,96 @@ var papers = []struct {
 	{"iso_a5", 11}, {"iso_b5", 13}, {"na_executive", 7},
 }
 
-// gtkDuplex pairs GTK's duplex setting with DMDUP_*: GTK "horizontal"
-// is CUPS DuplexNoTumble, binding on the long edge (DMDUP_VERTICAL).
-// GTK's own Windows backend maps the names name to name ("horizontal"
-// to DMDUP_HORIZONTAL); the CUPS meaning is intended here, so a Setup
-// from the portal prints the same binding on Windows.
-var gtkDuplex = []struct {
-	gtk  string
+// duplexModes pairs Setup's duplex modes with DMDUP_*: DMDUP_VERTICAL
+// is bound on the long edge.
+var duplexModes = []struct {
+	mode Duplex
 	code int
-}{{"simplex", dmDupSimplex}, {"horizontal", dmDupVertical}, {"vertical", dmDupHorizontal}}
+}{{OneSided, dmDupSimplex}, {LongEdge, dmDupVertical}, {ShortEdge, dmDupHorizontal}}
 
-// prefsFromSetup reads the choices in s that a DEVMODE can carry.
+// duplexCode is the DMDUP_* value of d, or 0.
+func duplexCode(d Duplex) int {
+	for _, m := range duplexModes {
+		if m.mode == d {
+			return m.code
+		}
+	}
+	return 0
+}
+
+// codeDuplex is the Duplex of a DMDUP_* value, or "".
+func codeDuplex(code int) Duplex {
+	for _, m := range duplexModes {
+		if m.code == code {
+			return m.mode
+		}
+	}
+	return ""
+}
+
+// prefsFromSetup reads the choices in s that a DEVMODE can carry. The
+// page ranges are not among them: dialogRanges has those.
 func prefsFromSetup(s *Setup) devPrefs {
 	var p devPrefs
 	if s == nil {
 		return p
 	}
-	str := func(m map[string]any, k string) string { v, _ := m[k].(string); return v }
-	p.printer = str(s.Settings, "printer")
-	if n, err := strconv.Atoi(str(s.Settings, "n-copies")); err == nil && n >= 1 {
-		p.copies = min(n, maxCopies)
-	}
-	switch str(s.Settings, "collate") {
-	case "true":
+	p.printer = s.Printer
+	p.copies = s.copies()
+	switch s.Collate {
+	case Collated:
 		p.collate = 1
-	case "false":
+	case Uncollated:
 		p.collate = 2
 	}
-	o := str(s.PageSetup, "Orientation")
-	if o == "" {
-		o = strings.ReplaceAll(str(s.Settings, "orientation"), "-", "_")
-	}
-	switch o {
-	case "landscape", "reverse_landscape":
+	switch s.Orientation {
+	case Landscape, ReverseLandscape:
 		p.landscape = 1
-	case "portrait", "reverse_portrait":
+	case Portrait, ReversePortrait:
 		p.landscape = 2
 	}
-	d := str(s.Settings, "duplex")
-	for _, g := range gtkDuplex {
-		if g.gtk == d {
-			p.duplex = g.code
-		}
-	}
-	name := str(s.PageSetup, "Name")
+	p.duplex = duplexCode(s.Duplex)
 	for _, pp := range papers {
-		if pp.name == name {
+		if pp.name == s.Paper.Name {
 			p.paper = pp.code
 		}
 	}
-	if p.paper == 0 {
-		w, wok := s.PageSetup["Width"].(float64)
-		h, hok := s.PageSetup["Height"].(float64)
-		if wok && hok && paperMM(w) && paperMM(h) &&
-			w*10 <= math.MaxInt16 && h*10 <= math.MaxInt16 {
+	if p.paper == 0 && s.Paper.sized() {
+		if w, h := s.Paper.Width, s.Paper.Height; w*10 <= math.MaxInt16 && h*10 <= math.MaxInt16 {
 			p.paperW, p.paperL = int(math.Round(w*10)), int(math.Round(h*10))
 		}
 	}
 	return p
+}
+
+// dialogRanges are s's page ranges as PrintDlgEx takes them: none when
+// there are more than it has room for or one ends past its last page,
+// so that the dialog starts with all pages.
+func dialogRanges(s *Setup) []pageRange {
+	if s == nil {
+		return nil
+	}
+	ranges := s.pages()
+	if len(ranges) > maxPageRanges {
+		return nil
+	}
+	var out []pageRange
+	for _, r := range ranges {
+		if r.To > maxDialogPage {
+			return nil
+		}
+		out = append(out, pageRange{From: uint32(r.From), To: uint32(r.To)})
+	}
+	return out
+}
+
+// setupRanges are the dialog's page ranges as Setup keeps them.
+func setupRanges(rs []pageRange) []PageRange {
+	var out []PageRange
+	for _, r := range rs {
+		out = append(out, PageRange{From: int(r.From), To: int(r.To)})
+	}
+	return out
 }
 
 // devmode is a DEVMODEW holding p, with no driver data.
@@ -331,39 +363,29 @@ func (p paper) size() pdf.Size {
 // setup is the Setup the dialog's choices make: d from its DEVMODE and
 // DEVNAMES, the paper from the printer's DC.
 func (p paper) setup(d devPrefs) *Setup {
-	s := &Setup{Settings: map[string]any{}, PageSetup: map[string]any{}}
-	if d.printer != "" {
-		s.Settings["printer"] = d.printer
-	}
-	if d.copies >= 1 {
-		s.Settings["n-copies"] = strconv.Itoa(d.copies)
-	}
-	if d.collate != 0 {
-		s.Settings["collate"] = strconv.FormatBool(d.collate == 1)
-	}
-	for _, g := range gtkDuplex {
-		if g.code == d.duplex {
-			s.Settings["duplex"] = g.gtk
-		}
+	s := &Setup{Printer: d.printer, Copies: d.copies, Duplex: codeDuplex(d.duplex)}
+	switch d.collate {
+	case 1:
+		s.Collate = Collated
+	case 2:
+		s.Collate = Uncollated
 	}
 	landscape := d.landscape == 1 || d.landscape == 0 && p.w > p.h
-	orient := "portrait"
+	s.Orientation = Portrait
 	if landscape {
-		orient = "landscape"
+		s.Orientation = Landscape
 	}
-	s.Settings["orientation"] = orient
-	s.PageSetup["Orientation"] = orient
 	for _, pp := range papers {
 		if pp.code == d.paper {
-			s.PageSetup["Name"] = pp.name
+			s.Paper.Name = pp.name
 		}
 	}
 	if p.ok() {
 		w, h := p.w/p.dpiX*25.4, p.h/p.dpiY*25.4
 		if landscape {
-			w, h = h, w // PageSetup's size is the portrait paper's
+			w, h = h, w // Paper's size is the upright sheet's
 		}
-		s.PageSetup["Width"], s.PageSetup["Height"] = w, h
+		s.Paper.Width, s.Paper.Height = w, h
 	}
 	return s
 }

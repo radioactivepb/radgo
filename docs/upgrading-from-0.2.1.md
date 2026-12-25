@@ -97,3 +97,10 @@ No Stable API was removed. The [0.6.0 release notes](../release/v0.6.0-notes.md#
 - **Quitting on Macs:** a program without windows has to end on a `QuitEvent`, which now also comes from the Dock and at log out.
 - **Screen reader tests:** an item of a list in a document is `"• first item"`, where it was `"first item"`.
 - **Pasting on Linux:** `Paste` can return before the text is in.
+
+## 0.7
+
+What breaks:
+
+- **text/vt/keys** (Experimental, #546): a key is a `keys.Code` in place of a `uint32`, in `Encode`, `KittyKey`, `IsModifier`, `USRune`, `USText`, `KeyForRune`, `KeyForRuneShifted` and `Input.Key`. `KeyEsc` is `KeyEscape`, and `KeyLeftMeta` and `KeyRightMeta` are `KeyLeftSuper` and `KeyRightSuper`. `EncodeKeypad` takes a `Code`, not a keysym. `EncodeRune(r, ctrl, alt)` is `EncodeRune(r, Mods{Ctrl: ctrl, Alt: alt})`. `USText(key, shift)` is `USText(key, Mods{Shift: shift})`, and Caps Lock counts there. `KittyCodeForSym` is gone: use `KittyKey(code, Mods{}).Code`. `radui/widget/terminal/keymap` turns a `window.KeyEvent` into a `Code` and `Mods`.
+- **cad/drawing** (Experimental): `Text` has two new fields, `Backwards` and `UpsideDown`. A `Text` made without field names stops compiling.

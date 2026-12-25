@@ -19,8 +19,8 @@ func decodeAll(d *Decoder, chunks ...[]byte) []Input {
 // TestDecodeRoundTrip encodes keys with every modifier combination and
 // checks that the decoder gives them back.
 func TestDecodeRoundTrip(t *testing.T) {
-	ks := []uint32{KeyUp, KeyDown, KeyLeft, KeyRight, KeyHome, KeyEnd, KeyInsert, KeyDelete, KeyPageUp, KeyPageDown}
-	for k := uint32(KeyF1); k <= KeyF10; k++ {
+	ks := []Code{KeyUp, KeyDown, KeyLeft, KeyRight, KeyHome, KeyEnd, KeyInsert, KeyDelete, KeyPageUp, KeyPageDown}
+	for k := KeyF1; k <= KeyF10; k++ {
 		ks = append(ks, k)
 	}
 	ks = append(ks, KeyF11, KeyF12)
@@ -42,7 +42,7 @@ func TestDecodeRoundTrip(t *testing.T) {
 		}
 	}
 	for _, tt := range []struct {
-		k    uint32
+		k    Code
 		m    Mods
 		want Input
 	}{
@@ -53,7 +53,7 @@ func TestDecodeRoundTrip(t *testing.T) {
 		{KeyBackspace, Mods{}, Input{Key: KeyBackspace}},
 		{KeyBackspace, Mods{Alt: true}, Input{Key: KeyBackspace, Mods: Mods{Alt: true}}},
 		{KeyBackspace, Mods{Ctrl: true}, Input{Key: KeyBackspace, Mods: Mods{Ctrl: true}}},
-		{KeyEsc, Mods{}, Input{Key: KeyEsc}},
+		{KeyEscape, Mods{}, Input{Key: KeyEscape}},
 	} {
 		b := Encode(tt.k, tt.m, Modes{})
 		if got := decodeAll(&Decoder{}, b); !reflect.DeepEqual(got, []Input{tt.want}) {
@@ -62,7 +62,7 @@ func TestDecodeRoundTrip(t *testing.T) {
 	}
 	for r := 'a'; r <= 'z'; r++ {
 		for _, m := range []Mods{{}, {Ctrl: true}, {Alt: true}, {Ctrl: true, Alt: true}} {
-			b := EncodeRune(r, m.Ctrl, m.Alt)
+			b := EncodeRune(r, m)
 			want := Input{Rune: r, Mods: m}
 			switch {
 			case m.Ctrl && r == 'i':
@@ -124,7 +124,7 @@ func TestDecodeEscFlush(t *testing.T) {
 		t.Fatalf("ESC alone decoded at once: %+v", got)
 	}
 	d.Flush(emit)
-	if !reflect.DeepEqual(got, []Input{{Key: KeyEsc}}) || d.Pending() {
+	if !reflect.DeepEqual(got, []Input{{Key: KeyEscape}}) || d.Pending() {
 		t.Errorf("after Flush: %+v", got)
 	}
 	got = nil
@@ -261,7 +261,7 @@ func TestDecodeDiscardEsc(t *testing.T) {
 	d2.Flush(emit)
 	d2.Flush(emit)
 	d2.Feed([]byte("x"), emit)
-	if !reflect.DeepEqual(got, []Input{{Key: KeyEsc}, {Rune: 'x'}}) || d2.Pending() {
+	if !reflect.DeepEqual(got, []Input{{Key: KeyEscape}, {Rune: 'x'}}) || d2.Pending() {
 		t.Errorf("Esc during a dropped OSC: %+v", got)
 	}
 }

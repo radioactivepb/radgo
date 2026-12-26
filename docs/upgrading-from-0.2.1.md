@@ -2,7 +2,7 @@
 
 For an app that requires any `git.radon.win/radon/radgo` from v0.2.1 on. Read the sections for the versions after yours: [0.3](#03), [0.4](#04), [0.5](#05), [0.6](#06), [0.7](#07). An app on 0.6 only needs the last one. Coming from radlib-go or radui-go, start with [upgrading-from-0.5.md](upgrading-from-0.5.md) (0.5) or [MIGRATING.md](../MIGRATING.md) (2.0).
 
-For 1.0, `go get git.radon.win/radon/radgo@v1.0.0` in place of the version below, and read [upgrading-from-0.6.md](upgrading-from-0.6.md) after this.
+For 1.0, `go get git.radon.win/radon/radgo@v1.0.1` in place of the version below, and read [upgrading-from-0.6.md](upgrading-from-0.6.md) after this.
 
 ## Steps
 

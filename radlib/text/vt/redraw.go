@@ -1040,6 +1040,11 @@ func (s *Screen) renumber(track []*Pos, move func(*int64)) {
 // history, so it keeps its top row where it was and leaves the new rows
 // blank, and lines brought back would be painted over.
 //
+// An app that runs a shell in a Windows pseudo console and feeds a Screen by
+// itself should set it, and use ResizeAtRedraw and RepaintDone: after plain
+// Resize calls, the console may paint over output that Resize has moved.
+// RadUI's terminal widget does all of it.
+//
 // Experimental: how a shell's redraw is followed may still change.
 func (s *Screen) SetRepaintsOnResize(on bool) { s.repaints = on }
 

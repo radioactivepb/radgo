@@ -60,6 +60,7 @@ type Adapter struct {
 	hushed darwin.ID
 	clock  darwin.ID
 	tick   time.Time
+	news   fieldNews // what the focused field's description says and isn't said yet
 }
 
 type axRef struct {
@@ -346,6 +347,7 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 	w.src = t
 	t = w.pieces.split(t)
 	a.speech.update(win, w.tree, t, time.Now()) // before the elements tell of their text
+	a.news.update(win, t, time.Now())
 	w.tree = t
 	a.syncDialog(w, t.Nodes[t.Root])
 	size := w.view.SendRect("bounds").Size
@@ -389,12 +391,17 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 	a.setClock()
 }
 
-// setClock has sayOutput called when the terminal's output is due, or
-// ends the hush when none waits.
+// setClock has sayOutput called when the terminal's output or a field's
+// description is due, and ends the hush when no output waits.
 func (a *Adapter) setClock() {
 	at, ok := a.speech.due()
 	if !ok {
 		a.unhush()
+	}
+	if t, news := a.news.due(); news && (!ok || t.Before(at)) {
+		at, ok = t, true
+	}
+	if !ok {
 		return
 	}
 	if !a.tick.IsZero() && !at.Before(a.tick) {
@@ -414,6 +421,8 @@ func (a *Adapter) setClock() {
 // VoiceOver reads the caret's new row at that, over the announcement, and
 // a finished line of output was never heard (radgo #544, macOS 27). The
 // next change tells of both.
+//
+// It also announces a field's description that is due.
 func (a *Adapter) sayOutput() {
 	a.tick = time.Time{}
 	if at, ok := a.speech.due(); ok && !time.Now().Before(at) {
@@ -422,6 +431,7 @@ func (a *Adapter) sayOutput() {
 			announce(text, axPriorityHigh)
 		}
 	}
+	announce(a.news.say(time.Now()), axPriorityMedium)
 	a.setClock()
 }
 
@@ -504,6 +514,7 @@ func (a *Adapter) dropClosed() {
 func (a *Adapter) forget(win uint32, w *axWindow) {
 	delete(a.windows, win)
 	a.release(win, w)
+	a.news.drop(win)
 	if a.speech.win == win {
 		a.speech.drop()
 	}
@@ -906,9 +917,9 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 	if msg := announcement(n, old, &p); msg != "" {
 		announce(msg, axPriorityHigh)
 	}
-	if old != nil && e.obj == w.focus && n.ID == w.tree.Focus && p.desc != old.desc && (!described || p.name == old.name) {
+	if old != nil && e.obj == w.focus && n.ID == w.tree.Focus && !saysNews(n) && p.desc != old.desc && (!described || p.name == old.name) {
 		// VoiceOver has no notification for it. A row's is what the user
-		// changes there, a field's what comes of the typing.
+		// changes there. A text field's waits for the typing (fieldNews).
 		prio := axPriorityMedium
 		if described {
 			prio = axPriorityHigh

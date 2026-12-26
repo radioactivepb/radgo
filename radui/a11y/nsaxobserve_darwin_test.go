@@ -530,7 +530,7 @@ func TestDescriptionE2E(t *testing.T) {
 		}
 		defer o.close()
 		told := func() (out []string) {
-			pump(app, 100*time.Millisecond)
+			pump(app, 600*time.Millisecond) // a field's waits for a pause
 			for _, n := range o.take(app) {
 				s := n.name
 				if n.info != 0 && s == "AXAnnouncementRequested" {

@@ -26,6 +26,12 @@ Fixes only: no name of the API is new, changed or gone.
 - image/jbig2 (#669): the picture of data that is cut short no longer ends in noise. The missing rows stay white, and the letters before the end of a text region and the rows of a region of unknown length are kept. The error is the same as before.
 - text/vt (Windows, #671): a line no longer shows twice when a program prints while the window is resized.
 
+### RadUI
+
+#### Fixed
+
+- window (Wayland, #673): a menu on a layer surface (`Options.Layer`) stays open when its submenu opens. The whole menu closed.
+
 ## 1.1.0 (2026-12-26)
 
 Release notes: [release/v1.1.0-notes.md](release/v1.1.0-notes.md).

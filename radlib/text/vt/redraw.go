@@ -1040,6 +1040,12 @@ func (s *Screen) renumber(track []*Pos, move func(*int64)) {
 // history, so it keeps its top row where it was and leaves the new rows
 // blank, and lines brought back would be painted over.
 //
+// Give the console one size at a time: the next, the newest there is, only
+// when TakeResized has reported the last. The repaint does not say which size
+// it is for, and one that is taken for another size leaves lines twice or
+// loses some. When no repaint comes for a second or two, CancelResize and
+// Resize end the wait.
+//
 // Experimental: how a shell's redraw is followed may still change.
 func (s *Screen) SetRepaintsOnResize(on bool) { s.repaints = on }
 

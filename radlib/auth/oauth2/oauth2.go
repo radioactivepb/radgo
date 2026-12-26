@@ -42,6 +42,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"git.radon.win/radon/radgo/radlib/internal/securehttp"
 )
 
 // AuthStyle says how the client authenticates to the token endpoint.
@@ -135,7 +137,7 @@ func (c *Config) checkSecure(endpoint string) error {
 	if err != nil {
 		return fmt.Errorf("oauth2: %w", err)
 	}
-	if u.Scheme == "https" || u.Scheme == "http" && isLoopbackHost(u.Hostname()) {
+	if securehttp.URL(u) {
 		return nil
 	}
 	return fmt.Errorf("%w: %s", ErrInsecureAuth, u.Scheme+"://"+u.Host)
@@ -730,6 +732,10 @@ func (s staticSource) Token(context.Context) (*Token, error) { return s.t, nil }
 // Authorization header the caller set, which also allows subdomains. The
 // chain is read from Request.Response, which http.Client sets on
 // redirected requests.
+//
+// The token is sent to whatever URL the request names, plain http
+// included: Config.AllowInsecureAuth covers only the authorization server's
+// endpoints.
 type Transport struct {
 	Source TokenSource       // required
 	Base   http.RoundTripper // nil means http.DefaultTransport
@@ -823,13 +829,16 @@ func effectivePort(u *url.URL) string {
 
 // Client returns an HTTP client that authenticates with tok and refreshes
 // it when it expires. Its requests use the transport of the context's
-// HTTPClientKey client, else of c.HTTPClient, if any.
+// HTTPClientKey client, else of c.HTTPClient, if any. Like Transport, it
+// sends the token to whatever URL a request names, plain http included.
 func (c *Config) Client(ctx context.Context, tok *Token) *http.Client {
 	return &http.Client{Transport: &Transport{Source: c.TokenSource(tok), Base: c.httpClient(ctx).Transport}}
 }
 
 // NewClient returns an HTTP client that adds tokens from src. The
-// transport comes from the context's HTTPClientKey client, if set.
+// transport comes from the context's HTTPClientKey client, if set. Like
+// Transport, it sends the token to whatever URL a request names, plain http
+// included.
 func NewClient(ctx context.Context, src TokenSource) *http.Client {
 	var base http.RoundTripper
 	if hc, ok := ctx.Value(HTTPClientKey).(*http.Client); ok && hc != nil {

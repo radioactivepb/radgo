@@ -532,7 +532,8 @@ func smooth(bm []uint8, w, h int, sw float64, most int) (hairs bool) {
 
 // Limits for keepHairs: a stroke 1 px wide is at least hairSW stroke widths
 // and hairLeast pixels long, and noise is shorter. Dust bends, so a stroke is
-// straight to a pixel or hairBent times that long. No more than one in
+// straight to a pixel, has no end in the open, as a small circle, or has
+// hairBent times that many pixels. No more than one in
 // hairShare of the shapes that Trace accepts may be such strokes.
 const (
 	hairSW    = 2.5
@@ -571,7 +572,7 @@ func keepHairs(bm, out []uint8, w int, hairs []int, least float64, most int) boo
 			}
 		}
 		long, bent := extent(px[from:], w)
-		if float64(long) < least || bent && float64(long) < hairBent*least {
+		if float64(long) < least || bent && float64(len(px)-from) < hairBent*least && freeEnd(bm, px[from:], w) {
 			px = px[:from]
 			continue
 		}
@@ -599,6 +600,22 @@ func keepHairs(bm, out []uint8, w int, hairs []int, least float64, most int) boo
 		}
 	}
 	return len(strokes) > 0
+}
+
+// freeEnd reports whether a stroke 1 px wide, the pixels px of the drawing
+// bm, ends in the open: one of them has fewer than two ink neighbours. The
+// others are closed, or run from ink to ink.
+func freeEnd(bm []uint8, px []int, w int) bool {
+	for _, p := range px {
+		n := 0
+		for _, q := range [8]int{p - w - 1, p - w, p - w + 1, p - 1, p + 1, p + w - 1, p + w, p + w + 1} {
+			n += int(bm[q])
+		}
+		if n < 2 {
+			return true
+		}
+	}
+	return false
 }
 
 // extent returns how far the pixels px reach across or down, and whether one

@@ -60,6 +60,7 @@ type Adapter struct {
 	hushed darwin.ID
 	clock  darwin.ID
 	tick   time.Time
+	news   fieldNews // what the focused field's description says and isn't said yet
 }
 
 type axRef struct {
@@ -346,6 +347,7 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 	w.src = t
 	t = w.pieces.split(t)
 	a.speech.update(win, w.tree, t, time.Now()) // before the elements tell of their text
+	a.news.update(win, t, time.Now())
 	w.tree = t
 	a.syncDialog(w, t.Nodes[t.Root])
 	size := w.view.SendRect("bounds").Size
@@ -389,12 +391,17 @@ func (a *Adapter) Update(win uint32, t *Tree) {
 	a.setClock()
 }
 
-// setClock has sayOutput called when the terminal's output is due, or
-// ends the hush when none waits.
+// setClock has sayOutput called when the terminal's output or a field's
+// description is due, and ends the hush when no output waits.
 func (a *Adapter) setClock() {
 	at, ok := a.speech.due()
 	if !ok {
 		a.unhush()
+	}
+	if t, news := a.news.due(); news && (!ok || t.Before(at)) {
+		at, ok = t, true
+	}
+	if !ok {
 		return
 	}
 	if !a.tick.IsZero() && !at.Before(a.tick) {
@@ -414,6 +421,8 @@ func (a *Adapter) setClock() {
 // VoiceOver reads the caret's new row at that, over the announcement, and
 // a finished line of output was never heard (radgo #544, macOS 27). The
 // next change tells of both.
+//
+// It also announces a field's description that is due.
 func (a *Adapter) sayOutput() {
 	a.tick = time.Time{}
 	if at, ok := a.speech.due(); ok && !time.Now().Before(at) {
@@ -422,6 +431,7 @@ func (a *Adapter) sayOutput() {
 			announce(text, axPriorityHigh)
 		}
 	}
+	announce(a.news.say(time.Now()), axPriorityMedium)
 	a.setClock()
 }
 
@@ -504,6 +514,7 @@ func (a *Adapter) dropClosed() {
 func (a *Adapter) forget(win uint32, w *axWindow) {
 	delete(a.windows, win)
 	a.release(win, w)
+	a.news.drop(win)
 	if a.speech.win == win {
 		a.speech.drop()
 	}
@@ -885,6 +896,15 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 		rowCell = true
 		p.label = "" // said by the text in it
 	}
+	described := len(n.Children) == 0 && cellText(n) != n.Name
+	if described {
+		// VoiceOver says a row's label when the focus comes to it, and the
+		// text in the row when its cursor does.
+		p.label, p.help = cellText(n), ""
+		if n.States&Invalid != 0 {
+			p.help = invalidHelp("")
+		}
+	}
 	var old *axProps
 	if !created {
 		old = &e.props
@@ -896,6 +916,15 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 	applyProps(e.obj, old, &p, old != nil && a.hush(win, n, e.obj))
 	if msg := announcement(n, old, &p); msg != "" {
 		announce(msg, axPriorityHigh)
+	}
+	if old != nil && e.obj == w.focus && n.ID == w.tree.Focus && !saysNews(n) && p.desc != old.desc && (!described || p.name == old.name) {
+		// VoiceOver has no notification for it. A row's is what the user
+		// changes there. A text field's waits for the typing (fieldNews).
+		prio := axPriorityMedium
+		if described {
+			prio = axPriorityHigh
+		}
+		announce(p.desc, prio)
 	}
 	e.props = p
 	row := n.Role == RoleTreeItem || n.Role == RoleTableRow
@@ -927,7 +956,7 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 		if row {
 			a.makeCell(e, ref, p.frame.Size)
 		}
-		a.showText(e, ref, n.Name, level, p.frame.Size)
+		a.showText(e, ref, cellText(n), level, p.frame.Size)
 		kids = []darwin.ID{e.cell.text}
 		if row {
 			kids[0] = e.cell.obj
@@ -1092,6 +1121,7 @@ func (a *Adapter) class(mask uint8) darwin.ID {
 // axProps are the properties set on an element.
 type axProps struct {
 	role, subrole, label, help string
+	name, desc                 string // the node's
 	roleDesc                   string // in place of the role's own, if set
 	valueKind                  uint8  // 0 none, 1 string, 2 number
 	str                        string
@@ -1117,7 +1147,7 @@ const (
 )
 
 func propsOf(n *Node, pb gfx.Rect) axProps {
-	p := axProps{label: n.Name, help: n.Description, enabled: n.States&Disabled == 0,
+	p := axProps{name: n.Name, desc: n.Description, label: n.Name, help: n.Description, enabled: n.States&Disabled == 0,
 		selected: n.States&Selected != 0, level: -1,
 		expandable: n.States&Expandable != 0, expanded: n.States&Expanded != 0}
 	b := n.Bounds
@@ -1325,7 +1355,7 @@ func applyProps(obj darwin.ID, old, p *axProps, hush bool) {
 	}
 	if p.label != old.label {
 		obj.Send("setAccessibilityLabel:", nsString(p.label))
-		if !isNew {
+		if !isNew && (p.name != old.name || p.desc == old.desc) {
 			post(obj, "AXTitleChanged")
 		}
 	}
@@ -1404,7 +1434,7 @@ func applyProps(obj darwin.ID, old, p *axProps, hush bool) {
 // closes moves other rows into its element, which is no such thing.
 func toggled(old, p *axProps) bool {
 	return p.level >= 0 && p.expanded != old.expanded &&
-		p.expandable && old.expandable && p.level == old.level && p.label == old.label
+		p.expandable && old.expandable && p.level == old.level && p.name == old.name
 }
 
 // setOwn sends obj one of the setters that its class may implement by

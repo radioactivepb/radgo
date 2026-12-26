@@ -29,6 +29,7 @@ Fixes only: no name of the API is new, changed or gone.
 #### Fixed
 
 - a11y (Windows, #613): Narrator no longer says the letters of a password typed in a terminal that shows stars for them; it says the stars.
+- a11y (macOS, #653): VoiceOver says the `Description` of a row in a list, tree or table with its name, such as a command's keys or a setting's value. It says a new `Description` of the node with the focus: a row's at once, a text field's when the typing pauses.
 
 ## 1.0.0 (2026-12-26)
 

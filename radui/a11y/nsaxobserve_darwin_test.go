@@ -481,3 +481,101 @@ func TestTerminalE2E(t *testing.T) {
 		}
 	})
 }
+
+// TestDescriptionE2E changes the description of a focused row, as a setting's
+// value changes, and of a focused field, as a palette's first match does: the
+// row says it in its label and in the text in it, and each is told once.
+func TestDescriptionE2E(t *testing.T) {
+	if os.Getenv("RADUI_E2E") == "" {
+		t.Skip("set RADUI_E2E=1 to open real windows")
+	}
+	onMain(func() {
+		app := window.NewApp()
+		if app.Err() != nil {
+			t.Error(app.Err())
+			return
+		}
+		defer app.Close()
+		w, err := app.NewWindow(window.Options{Title: "a11y", Width: 200, Height: 200})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer w.Close()
+		pump(app, 200*time.Millisecond)
+		ad, err := a11y.Open(context.Background(), &a11y.Options{Native: func(uint32) uintptr { return w.Native() }})
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer ad.Close()
+		pool := darwin.PoolPush()
+		defer darwin.PoolPop(pool)
+		show := func(focus uint64, match, name, value string) {
+			t := &a11y.Tree{Root: 1, Focus: focus, Nodes: map[uint64]*a11y.Node{
+				1: {ID: 1, Role: a11y.RoleWindow, Name: "a11y", States: a11y.Active, Children: []uint64{2, 3}},
+				2: {ID: 2, Role: a11y.RoleTextField, Name: "Search", Description: match, States: a11y.Focusable | a11y.Editable,
+					Bounds: gfx.Rect{W: 200, H: 20}, Text: &a11y.Text{}},
+				3: {ID: 3, Role: a11y.RoleList, Name: "Settings", Bounds: gfx.Rect{Y: 20, W: 200, H: 20}, Children: []uint64{4}},
+				4: {ID: 4, Role: a11y.RoleListItem, Name: name, Description: value, Pos: 1, SetSize: 1, States: a11y.Focusable,
+					Bounds: gfx.Rect{Y: 20, W: 200, H: 20}},
+			}}
+			t.Nodes[focus].States |= a11y.Focused
+			ad.Update(1, t)
+		}
+		show(4, "", "Size", "11")
+		o := observe(t, "AXTitleChanged", "AXAnnouncementRequested")
+		if o == nil {
+			return
+		}
+		defer o.close()
+		told := func() (out []string) {
+			pump(app, 600*time.Millisecond) // a field's waits for a pause
+			for _, n := range o.take(app) {
+				s := n.name
+				if n.info != 0 && s == "AXAnnouncementRequested" {
+					s += " " + n.info.Send("objectForKey:", darwin.String("AXAnnouncementKey")).GoString()
+				}
+				out = append(out, s)
+			}
+			return out
+		}
+		first := func(e darwin.ID, name string) darwin.ID {
+			if a := axAttr(e, name); a.SendUint("count") > 0 {
+				return a.Send("objectAtIndex:", 0)
+			}
+			return 0
+		}
+		row := func(want string) {
+			t.Helper()
+			list := axAttr(first(o.app, "AXWindows"), "AXChildren").Send("objectAtIndex:", 1)
+			r := first(list, "AXRows")
+			text := first(first(r, "AXChildren"), "AXChildren")
+			if l, v, h := axAttr(r, "AXDescription").GoString(), axAttr(text, "AXValue").GoString(), axAttr(r, "AXHelp").GoString(); l != want || v != want || h != "" {
+				t.Errorf("the row is %q with the text %q and the help %q, want %q in both and no help", l, v, h, want)
+			}
+		}
+		told()
+		row("Size, 11")
+		for _, c := range []struct {
+			what               string
+			focus              uint64
+			match, name, value string
+			want               []string
+		}{
+			{"value", 4, "", "Size", "11.5", []string{"AXAnnouncementRequested 11.5"}},
+			{"nothing", 4, "", "Size", "11.5", nil},
+			{"another row in its place", 4, "", "Family", "Go Mono", []string{"AXTitleChanged"}},
+			{"to the field", 2, "", "Family", "Go Mono", nil},
+			{"value without the focus", 2, "", "Family", "Hack", nil},
+			{"match", 2, "New Tab", "Family", "Hack", []string{"AXAnnouncementRequested New Tab"}},
+		} {
+			show(c.focus, c.match, c.name, c.value)
+			if got := told(); !slices.Equal(got, c.want) {
+				t.Errorf("%s: %q, want %q", c.what, got, c.want)
+			}
+			row(c.name + ", " + c.value)
+		}
+		ad.Remove(1)
+	})
+}

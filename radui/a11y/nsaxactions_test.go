@@ -317,3 +317,21 @@ func TestBareRow(t *testing.T) {
 		}
 	}
 }
+
+// A row's description, such as a command's keys or a setting's value, is in
+// the text of its cell.
+func TestCellText(t *testing.T) {
+	for _, c := range []struct {
+		n    *Node
+		want string
+	}{
+		{&Node{Role: RoleTableRow, Name: "Size", Description: "12.5"}, "Size, 12.5"},
+		{tableRow(&Node{Role: RoleListItem, Pos: 1, Name: "New Tab", Description: "Ctrl+T"}), "New Tab, Ctrl+T"},
+		{&Node{Role: RoleTreeItem, Name: "src"}, "src"},
+		{&Node{Role: RoleTableCell, Name: "12.5", Description: "points"}, "12.5"}, // its help
+	} {
+		if got := cellText(c.n); got != c.want {
+			t.Errorf("cellText(%q, %q) = %q, want %q", c.n.Name, c.n.Description, got, c.want)
+		}
+	}
+}

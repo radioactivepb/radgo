@@ -95,6 +95,7 @@ What is marked Stable changes only in compatible ways from here on ([API.md](API
 
 #### Fixed
 
+- window (macOS, #647): after the screen was locked with Control-Command-Q, clicks work again at once; they counted as Control-clicks, which buttons ignore, until the next key press.
 - window, gfx/gpu: a window whose graphics card failed five times in a row tries it again every ten minutes. Before, it stayed with the CPU until it was closed.
 - widget/terminal: while pictures are switched off, programs that ask are told that there are none, and one sent without asking leaves no blank space.
 

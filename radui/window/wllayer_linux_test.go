@@ -22,6 +22,7 @@ type layerFake struct {
 	mute  atomic.Bool   // answers the first commit with closed, not configure
 	first bool          // the surface's next commit is its first
 
+	placePopups  atomic.Bool  // configures each popup at 100,100
 	closeOnPopup atomic.Bool  // answers get_popup with closed for the layer surface
 	scale        atomic.Int32 // preferred_buffer_scale to send before the configure, 0 none
 }
@@ -52,6 +53,10 @@ func newLayerFake(t *testing.T, version uint32, w, h uint32) *layerFake {
 				return true // no toplevel to configure
 			case iface == "xdg_surface" && op == 2:
 				s.bind(wle.Uint32(a), "xdg_popup")
+				if f.placePopups.Load() {
+					s.send(wle.Uint32(a), 0, uint32(100), uint32(100), uint32(50), uint32(40))
+					s.send(id, 0, uint32(7))
+				}
 				return true
 			case iface == "zwlr_layer_surface_v1" && op == 5 && f.closeOnPopup.Swap(false):
 				s.send(f.layer.Load(), 1)
@@ -377,6 +382,39 @@ func TestLayerPopup(t *testing.T) {
 	}
 	if parent != 0 || f.sent(5)[0][0] != id {
 		t.Errorf("popup %d with parent %d; the layer surface has popup %v", id, parent, f.sent(5))
+	}
+}
+
+// A menu over a layer surface stays when it is drawn with a submenu open.
+func TestLayerSubmenu(t *testing.T) {
+	f := newLayerFake(t, 4, 800, 600)
+	f.placePopups.Store(true)
+	a := newLayerApp(t)
+	w, err := a.NewWindow(Options{Layer: &LayerOptions{Anchor: layerAll}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	draw := func(w *Window) {
+		w.Framebuffer()
+		if err := w.Present(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	draw(w)
+	parent := w
+	for range 2 {
+		p, err := parent.NewPopup(PopupOptions{Anchor: gfx.Rect{X: 5, Y: 5}, Width: 50, Height: 40})
+		if err != nil {
+			t.Fatal(err)
+		}
+		draw(p)
+		parent = p
+	}
+	draw(parent.Parent())
+	for e := range a.PollTimeout(0) {
+		if e, ok := e.(CloseEvent); ok {
+			t.Errorf("popup closed: the submenu %v, the menu %v", e.Window == parent, e.Window == parent.Parent())
+		}
 	}
 }
 

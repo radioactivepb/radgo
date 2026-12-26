@@ -249,7 +249,7 @@ type App struct {
 func (a *App) AppDir(dir, exe string) (string, error)
 ```
 
-AppDir writes an AppDir (the unpacked form of an AppImage) for the Linux executable exe as dir/Name.AppDir and returns its path: AppRun, the desktop entry, icon and .DirIcon at the top, and the program, metainfo, icons and MIME types under usr. AppRun is a /bin/sh script that starts usr/bin/NAME, so that the process has the program's name (os.Args[0] is that path inside the AppDir; \$ARGV0 is what was typed to start an AppImage).
+AppDir writes an AppDir (the unpacked form of an AppImage) for the Linux executable exe as dir/Name.AppDir and returns its path: AppRun, the desktop entry, icon and .DirIcon at the top, and the program, metainfo, icons and MIME types under usr. AppRun is a /bin/sh script that starts usr/bin/NAME, so that the process has the program's name (os.Args[0] is that path inside the AppDir; \$ARGV0 is what was typed to start an AppImage). The desktop entry has the app's Version as X\-AppImage\-Version, unless DesktopKeys sets that key.
 
 <a name="App.AppImage"></a>
 ### func (\*App) AppImage

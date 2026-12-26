@@ -1,0 +1,246 @@
+n 66 19
+s 10000 0
+g 0 0
+k 2 0
+x 18 39
+k 2 0
+e 1 0
+p 66 0
+x 18 39
+x 18 39
+w "\x1b[1m\x1b[7m%\x1b[27m\x1b[1m\x1b[0m                                                                 \r \r"
+w "\x1b]133;D;1\a\x1b]7;file://linux/home/alice\a\x1b[?2027r\x1b[?2027s\x1b[?2027l"
+w "\r\x1b[0m\x1b[27m\x1b[24m\x1b[J"
+w "\x1b]133;A\a\x1b[90m╭─\x1b[39m \x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n\x1b[90m╰─\x1b[39m \x1b[33m☢\x1b[39m  "
+w "\x1b]133;B\a\x1b[K\x1b[?2004h"
+w "\x1b[1m\x1b[31me\x1b[0m\x1b[39m"
+w "\b\x1b[1m\x1b[31me\x1b[0m\x1b[39m\x1b[90mcho second command\x1b[39m\x1b[18D"
+w "\b\x1b[1m\x1b[31me\x1b[1m\x1b[31mc\x1b[0m\x1b[39m"
+w "\b\b\x1b[1m\x1b[31me\x1b[1m\x1b[31mc\x1b[1m\x1b[31mh\x1b[0m\x1b[39m"
+w "\b\b\b\x1b[0m\x1b[32me\x1b[0m\x1b[32mc\x1b[0m\x1b[32mh\x1b[32mo\x1b[39m"
+w "\x1b[39m "
+w "\x1b[4m\x1b[35mh\x1b[24m\x1b[39m\x1b[39m \x1b[39m \x1b[39m \x1b[39m \x1b[39m \x1b[39m \x1b[39m \x1b[39m \x1b[39m \x1b[39m \x1b[39m \x1b[39m \x1b[39m \x1b[13D"
+w "\x1b[90mello world\x1b[39m\x1b[10D"
+w "\b\x1b[24m\x1b[39mh\x1b[39me"
+w "\x1b[39ml"
+w "\x1b[39ml"
+w "\x1b[39mo"
+w "\x1b[39m "
+w "\x1b[39mw"
+w "\x1b[39mo"
+w "\x1b[39mr"
+w "\x1b[39ml"
+w "\x1b[39md"
+w "\x1b[?2004l\r\r\n"
+w "\x1b[?2027r"
+w "\x1b]133;C\a"
+w "hello world\r\n\x1b[1m\x1b[7m%\x1b[27m\x1b[1m\x1b[0m                                                                 \r \r"
+w "\x1b]133;D;0\a\x1b]7;file://linux/home/alice\a\x1b[?2027r\x1b[?2027s\x1b[?2027l"
+w "\r\x1b[0m\x1b[27m\x1b[24m\x1b[J"
+w "\x1b]133;A\a\r\n\x1b[90m╭─\x1b[39m \x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n\x1b[90m╰─\x1b[39m \x1b[33m☢\x1b[39m  "
+w "\x1b]133;B\a\x1b[K\x1b[?2004h"
+w "\x1b[1m\x1b[31me\x1b[0m\x1b[39m"
+w "\b\x1b[1m\x1b[31me\x1b[0m\x1b[39m\x1b[90mcho hello world\x1b[39m\x1b[15D"
+w "\b\x1b[1m\x1b[31me\x1b[1m\x1b[31mc\x1b[0m\x1b[39m"
+w "\b\b\x1b[1m\x1b[31me\x1b[1m\x1b[31mc\x1b[1m\x1b[31mh\x1b[0m\x1b[39m"
+w "\b\b\b\x1b[0m\x1b[32me\x1b[0m\x1b[32mc\x1b[0m\x1b[32mh\x1b[32mo\x1b[39m"
+w "\x1b[39m "
+w "\x1b[39ms\x1b[39m \x1b[39m \x1b[39m \x1b[39m \x1b[39m \x1b[39m \x1b[39m \x1b[39m \x1b[39m \x1b[39m \x1b[10D"
+w "\x1b[90mecond command\x1b[39m\x1b[13D"
+w "\x1b[39me"
+w "\x1b[39mc"
+w "\x1b[39mo"
+w "\x1b[39mn"
+w "\x1b[39md"
+w "\x1b[39m "
+w "\x1b[39mc"
+w "\x1b[39mo"
+w "\x1b[39mm"
+w "\x1b[39mm"
+w "\x1b[39ma"
+w "\x1b[39mn"
+w "\x1b[39md"
+w "\x1b[?2004l\r\r\n"
+w "\x1b[?2027r"
+w "\x1b]133;C\a"
+w "second command\r\n\x1b[1m\x1b[7m%\x1b[27m\x1b[1m\x1b[0m                                                                 \r \r"
+w "\x1b]133;D;0\a\x1b]7;file://linux/home/alice\a\x1b[?2027r\x1b[?2027s\x1b[?2027l"
+w "\r\x1b[0m\x1b[27m\x1b[24m\x1b[J"
+w "\x1b]133;A\a\r\n\x1b[90m╭─\x1b[39m \x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n\x1b[90m╰─\x1b[39m \x1b[33m☢\x1b[39m  "
+w "\x1b]133;B\a\x1b[K\x1b[?2004h"
+e 1 0
+r 54 16
+x 18 39
+e 1 0
+r 42 13
+x 18 39
+e 1 0
+r 29 9
+x 18 39
+e 1 0
+p 29 0
+w "\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J"
+w "\x1b]133;A\a\r\n\x1b[90m╭─\x1b[39m \x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n\x1b[90m╰─\x1b[39m \x1b[33m☢\x1b[39m  "
+w "\x1b]133;B\a"
+e 1 0
+r 32 10
+x 18 39
+e 1 0
+r 35 10
+x 18 39
+e 1 0
+r 38 11
+x 18 39
+e 1 0
+r 41 11
+x 18 39
+e 1 0
+r 45 12
+x 18 39
+e 1 0
+r 49 14
+x 18 39
+e 1 0
+r 54 15
+x 18 39
+e 1 0
+r 58 17
+x 18 39
+e 1 0
+r 62 18
+x 18 39
+e 1 0
+r 66 19
+x 18 39
+e 1 0
+p 66 0
+w "\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J"
+w "\x1b]133;A\a\r\n\x1b[90m╭─\x1b[39m \x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n\x1b[90m╰─\x1b[39m \x1b[33m☢\x1b[39m  "
+w "\x1b]133;B\a"
+e 1 0
+r 63 18
+x 18 39
+e 1 0
+r 59 17
+x 18 39
+e 1 0
+r 56 16
+x 18 39
+e 1 0
+r 52 15
+x 18 39
+e 1 0
+r 49 14
+x 18 39
+e 1 0
+r 46 14
+x 18 39
+e 1 0
+r 42 13
+x 18 39
+e 1 0
+r 39 12
+x 18 39
+e 1 0
+r 35 11
+x 18 39
+e 1 0
+r 32 10
+x 18 39
+e 1 0
+r 28 9
+x 18 39
+e 1 0
+r 25 8
+x 18 39
+e 1 0
+p 25 0
+w "\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J"
+w "\x1b]133;A\a\r\n\x1b[90m╭─\x1b[39m \x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n\x1b[90m╰─\x1b[39m \x1b[33m☢\x1b[39m  "
+w "\x1b]133;B\a"
+e 1 0
+r 24 7
+x 18 39
+e 1 0
+r 23 7
+x 18 39
+e 1 0
+r 22 7
+x 18 39
+x 18 39
+e 1 0
+r 21 6
+x 18 39
+e 1 0
+r 20 6
+x 18 39
+e 1 0
+r 19 6
+x 18 39
+e 1 0
+r 18 6
+x 18 39
+e 1 0
+r 17 5
+x 18 39
+e 1 0
+r 16 5
+x 18 39
+x 18 39
+e 1 0
+r 15 4
+x 18 39
+e 1 0
+p 15 0
+w "\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J"
+w "\x1b]133;A\a\r\n\x1b[90m╭─\x1b[39m \x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n\x1b[90m╰─\x1b[39m \x1b[33m☢\x1b[39m  "
+w "\x1b]133;B\a"
+e 1 0
+r 13 4
+x 18 39
+e 1 0
+r 11 3
+x 18 39
+e 1 0
+r 9 3
+x 18 39
+e 1 0
+p 9 0
+w "\r\r\x1b[3A\x1b[0m\x1b[27m\x1b[24m\x1b[J"
+w "\x1b]133;A\a\r\n\x1b[90m╭─\x1b[39m \x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n\x1b[90m╰─\x1b[39m \x1b[33m☢\x1b[39m  "
+w "\x1b]133;B\a"
+e 1 0
+r 13 3
+x 18 39
+e 1 0
+r 17 3
+x 18 39
+e 1 0
+r 21 4
+x 18 39
+e 1 0
+r 25 4
+x 18 39
+e 1 0
+r 32 7
+x 18 39
+e 1 0
+r 39 9
+x 18 39
+e 1 0
+r 46 12
+x 18 39
+e 1 0
+r 52 14
+x 18 39
+e 1 0
+r 59 17
+x 18 39
+e 1 0
+r 66 19
+x 18 39
+e 1 0
+p 66 0
+w "\r\r\x1b[3A\x1b[0m\x1b[27m\x1b[24m\x1b[J"
+w "\x1b]133;A\a\r\n\x1b[90m╭─\x1b[39m \x1b[32malice@linux\x1b[39m \x1b[34m~\x1b[39m\r\n\x1b[90m╰─\x1b[39m \x1b[33m☢\x1b[39m  "
+w "\x1b]133;B\a"

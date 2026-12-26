@@ -15,7 +15,8 @@ import (
 
 // TypedKeys counts what the user typed into a terminal, for Text.Typed: how
 // many letters, and what kind of key came last. It does not hold the letters,
-// which may be a password. Keep one for each terminal, tell it of each key as
+// which may be a password, only which of the last ones were a character that
+// programs show in place of letters, such as *. Keep one for each terminal, tell it of each key as
 // that goes to the program, and copy it to the Text of every tree. The zero
 // value is ready to use.
 //
@@ -25,6 +26,46 @@ type TypedKeys struct {
 	line  uint64 // those of them before the last Enter
 	last  typedKind
 	at    time.Time // of the last key
+	// masks has 4 bits for each of the last maskedLetters letters, the
+	// newest in the lowest: its maskOf.
+	masks uint64
+}
+
+// maskedLetters is how many letters TypedKeys.masks has room for.
+const maskedLetters = 16
+
+// maskOf returns which of the characters that programs show in place of a
+// password's letters r is, or 0.
+func maskOf(r rune) uint64 {
+	switch r {
+	case '*':
+		return 1
+	case '•':
+		return 2
+	case '●':
+		return 3
+	case '∗':
+		return 4
+	case '⁎':
+		return 5
+	case '∙':
+		return 6
+	case '·':
+		return 7
+	case '○':
+		return 8
+	case '◦':
+		return 9
+	case '■':
+		return 10
+	case '▪':
+		return 11
+	case '⬤':
+		return 12
+	case '#':
+		return 13
+	}
+	return 0
 }
 
 type typedKind uint8
@@ -39,7 +80,10 @@ const (
 // Text notes that a key press or an input method typed s, which the reader
 // echoes itself. Pasted text is not typed: use Key for it.
 func (t *TypedKeys) Text(s string) {
-	t.chars += uint64(utf8.RuneCountInString(s))
+	for _, r := range s {
+		t.chars++
+		t.masks = t.masks<<4 | maskOf(r)
+	}
 	t.key(typedChar)
 }
 
@@ -79,6 +123,9 @@ const (
 	// rowLate comes by itself, and may be progress: it is said once the
 	// row has rested for speechPause.
 	rowLate
+	// rowHidden is typed, but shows other characters, such as the * of a
+	// password: rowKeys.hidden.
+	rowHidden
 )
 
 // rowKeys follows a terminal's TypedKeys and the letters that have shown.
@@ -90,7 +137,8 @@ type rowKeys struct {
 	// shown: a blank that comes with the next letter was typed too.
 	// Otherwise it may be the prompt's, which the text left out.
 	typing bool
-	asked  bool // a key other than a letter or Enter was last, and is not answered
+	asked  bool   // a key other than a letter or Enter was last, and is not answered
+	hidden string // with rowHidden, what shows
 
 	// redrawn says that the program wrote over the caret's row by itself,
 	// and heard has the words last said of what came late there.
@@ -156,10 +204,10 @@ func (k *rowKeys) change(o, n *Text, now time.Time) (typed, out bool, c rowChang
 			if !ok {
 				rest = "x" // one letter
 			}
-			k.echo(rest)
+			c = k.echo(rest)
 			out = false
 		}
-		return typed, out, rowNone, skip
+		return typed, out, c, skip
 	}
 	rest, added := strings.CutPrefix(nr.before, or.before)
 	switch {
@@ -179,8 +227,7 @@ func (k *rowKeys) change(o, n *Text, now time.Time) (typed, out bool, c rowChang
 		}
 		return skip > 0, false, rowNone, 0
 	case added && shown(rest, skip):
-		k.echo(rest)
-		return true, false, rowNone, 0
+		return true, false, k.echo(rest), 0
 	case startsRow(o, n) && !k.redrawn:
 		k.echo(rest)
 		return false, true, rowNone, 0
@@ -198,13 +245,26 @@ func (k *rowKeys) change(o, n *Text, now time.Time) (typed, out bool, c rowChang
 	return false, false, rowNone, 0
 }
 
-// echo notes that the letters of s have shown.
-func (k *rowKeys) echo(s string) {
-	n := letters(s)
-	if k.typing {
-		n = utf8.RuneCountInString(strings.ReplaceAll(s, "\n", ""))
+// echo notes that the letters of s have shown. It returns rowHidden if they
+// are not the ones typed but stand for them. No other letters are compared, as
+// TypedKeys doesn't have them.
+func (k *rowKeys) echo(s string) rowChange {
+	s = strings.ReplaceAll(s, "\n", "")
+	if !k.typing {
+		s = strings.TrimLeft(s, " ")
 	}
-	k.echoed += uint64(min(k.waiting(), n))
+	c, left := rowNone, k.waiting()
+	for _, r := range s {
+		if left == 0 {
+			break
+		}
+		left--
+		if m := maskOf(r); m != 0 && left < maskedLetters && k.seen.masks>>(4*left)&15 != m {
+			c, k.hidden = rowHidden, strings.TrimSpace(s)
+		}
+	}
+	k.echoed = k.seen.chars - uint64(left)
+	return c
 }
 
 // output returns what to say of the change c in the caret's row from o to

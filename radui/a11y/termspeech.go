@@ -59,6 +59,11 @@ type termSpeech struct {
 	// comes next. Of long output the last rows are said then, not the
 	// first.
 	latest bool
+	// echoes is set where the reader says the keys themselves, whatever they
+	// show: Narrator and NVDA say the letters of a password that shows as
+	// "***". What shows is said at once then, which stops that, as in Windows
+	// Terminal. VoiceOver says what shows.
+	echoes bool
 
 	win uint32
 	id  uint64
@@ -67,7 +72,8 @@ type termSpeech struct {
 	told, cur   *Text
 	wait        []string // rows not said yet
 	first, last time.Time
-	said        int // rows of this burst
+	said        int  // rows of this burst
+	hurry       bool // wait has something that stops the reader's echo
 	// change is what waits, and skip how many letters at its start were
 	// typed.
 	change rowChange
@@ -108,7 +114,7 @@ func (s *termSpeech) update(win uint32, old, t *Tree, now time.Time) {
 		return
 	}
 	if s.win != win || s.id != n.ID {
-		*s = termSpeech{quiet: s.quiet, most: s.most, latest: s.latest, win: win, id: n.ID}
+		*s = termSpeech{quiet: s.quiet, most: s.most, latest: s.latest, echoes: s.echoes, win: win, id: n.ID}
 	}
 	o := focusedTerminal(old)
 	if o == nil || o.ID != n.ID {
@@ -128,6 +134,13 @@ func (s *termSpeech) update(win uint32, old, t *Tree, now time.Time) {
 	}
 	if blank(n.Text.Value) || !typed && !out && change == rowNone && screenChanged(o.Text.Value, n.Text.Value) {
 		s.keepScreen(o.Text) // a program draws its own, the caret in the first row
+	}
+	if change == rowHidden {
+		if s.echoes {
+			s.sayHidden(o.Text, n.Text, now)
+			return
+		}
+		change = rowNone
 	}
 	inRow := s.told != nil && s.change != rowNone
 	switch {
@@ -163,8 +176,22 @@ func (s *termSpeech) update(win uint32, old, t *Tree, now time.Time) {
 	}
 }
 
+// sayHidden has what shows in place of typed letters said, after what waits
+// already.
+func (s *termSpeech) sayHidden(o, n *Text, now time.Time) {
+	if s.told != nil {
+		s.take(o)
+	} else if now.Sub(s.last) >= speechPause {
+		s.said = 0
+	}
+	s.wait = append(s.wait, s.keys.hidden)
+	s.told, s.cur, s.change, s.skip = n, n, rowNone, 0
+	s.first, s.last, s.hurry = now, now, true
+}
+
 // drop forgets what waits.
 func (s *termSpeech) drop() {
+	s.hurry = false
 	s.told, s.cur, s.wait, s.change, s.skip = nil, nil, nil, rowNone, 0
 }
 
@@ -179,6 +206,9 @@ func (s *termSpeech) waits(win uint32, id uint64) bool {
 func (s *termSpeech) due() (time.Time, bool) {
 	if s.told == nil {
 		return time.Time{}, false
+	}
+	if s.hurry {
+		return s.first, true
 	}
 	if s.said >= speechRows {
 		return s.last.Add(speechPause), true
@@ -199,7 +229,7 @@ func (s *termSpeech) say() (rows []string) {
 	rows = s.wait
 	if left := speechRows - s.said; !s.latest && left > 0 && len(rows) > left {
 		s.wait = slices.Clone(rows[left:])
-		s.said = speechRows
+		s.said, s.hurry = speechRows, false
 		return rows[:left]
 	}
 	s.said += len(rows)

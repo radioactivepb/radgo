@@ -151,7 +151,7 @@ func newUIAAdapter(opt *Options) *uiaAdapter {
 		popups:   map[uint32][]a11ypopup.Popup{},
 		reqs:     make(chan uiaQueued, maxQueuedRequests),
 		stop:     make(chan struct{}),
-		speech:   termSpeech{quiet: terminalHold, most: terminalHold}, // All queues
+		speech:   termSpeech{quiet: terminalHold, most: terminalHold, echoes: true}, // All queues
 		jobReady: make(chan struct{}, 1),
 		done:     make(chan struct{}),
 	}

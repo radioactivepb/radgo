@@ -26,9 +26,9 @@ const (
 // A dialog taller than its window keeps the title and the buttons in
 // view and scrolls the body: with the wheel, the arrow keys, Page Up and
 // Page Down, and by moving the focus to a widget in it. A body that
-// scrolls by itself (a ScrollView, a List, a Column with a growing one)
-// is made lower instead, until it is only a few lines high, and so is an
-// Image that grows.
+// scrolls by itself (a ScrollView, a List, a Column with one that has Grow
+// or Shrink) is made lower instead, until it is only a few lines high, and
+// so is an Image with Grow or Shrink.
 type Dialog struct {
 	Base
 	layer *Layer

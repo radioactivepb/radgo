@@ -1,5 +1,7 @@
 package widget
 
+import "math"
+
 // The body of a Dialog sits in a ScrollView that is out of the way while
 // the dialog fits: it hands the body its own constraints and bounds, does
 // not clip, and screen readers do not see it. When the dialog is taller
@@ -130,7 +132,7 @@ func leastHeight(w Widget, wide float64) float64 {
 	}
 	switch w := w.(type) {
 	case *Image: // scales down to the room there is
-		if b.Grow > 0 {
+		if b.Grow > 0 || b.Shrink > 0 {
 			return min(h, max(b.MinH, bodyLeast))
 		}
 		return h
@@ -150,6 +152,11 @@ func leastHeight(w Widget, wide float64) float64 {
 		vis := w.visible()
 		in := max(0, wide-w.Padding.H())
 		fixed, grow, most := w.Padding.V()+w.gap()*float64(max(0, len(vis)-1)), 0.0, 0.0
+		// The other children with Shrink give up height together, each
+		// in proportion to its Shrink times its height: weight is the
+		// sum of those, and give how far that goes before one of them
+		// is below its least.
+		weight, give := 0.0, math.Inf(1)
 		for _, c := range vis {
 			cb := c.WidgetBase()
 			cw := max(0, in-cb.Margin.H())
@@ -157,14 +164,25 @@ func leastHeight(w Widget, wide float64) float64 {
 				grow += cb.Grow
 				most = max(most, (leastHeight(c, cw)+cb.Margin.V())/cb.Grow)
 			} else {
-				fixed += natural(c, cw) + cb.Margin.V()
+				n := natural(c, cw)
+				fixed += n + cb.Margin.V()
+				if cb.Shrink > 0 && n > 0 {
+					weight += cb.Shrink * n
+					give = min(give, (n-leastHeight(c, cw))/(cb.Shrink*n))
+				}
 			}
+		}
+		// Growing children get only what the others leave at their
+		// natural height, so one that needs height gains nothing by it.
+		if weight > 0 && grow*most == 0 {
+			fixed -= give * weight
 		}
 		return min(h, max(b.MinH, fixed+grow*most))
 	}
 	// Another container (Tabs, a NavView, an app's own) that was told to
-	// take the room there is and holds something that scrolls.
-	if b.Grow > 0 && holdsScroller(w) {
+	// take the room there is, or to give way, and holds something that
+	// scrolls.
+	if (b.Grow > 0 || b.Shrink > 0) && holdsScroller(w) {
 		return min(h, max(b.MinH, bodyLeast))
 	}
 	return h

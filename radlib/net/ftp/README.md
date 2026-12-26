@@ -28,7 +28,7 @@ if cerr := r.Close(); err == nil {
 }
 ```
 
-Transfers are binary (TYPE I); listings are sent as ASCII (TYPE A) and returned as lines. Data connections are passive by default (EPSV, then PASV when the server refuses EPSV), or active (EPRT, then PORT) with [Options.Active]. Connections go through [Options.Dial], so a SOCKS dialer such as net/socks's Dialer.DialContext can carry both the control and the passive data connections.
+Transfers are binary (TYPE I); listings are sent as ASCII (TYPE A) and returned as lines. Data connections are passive by default (EPSV, then PASV when the server refuses EPSV), or active (EPRT, then PORT) with [Options.Active](<#Options>). Connections go through [Options.Dial](<#Options>), so a SOCKS dialer such as net/socks's Dialer.DialContext can carry both the control and the passive data connections.
 
 A server reply that a command did not expect is returned as a \*[ReplyError](<#ReplyError>) with the reply code; network, TLS and context errors are returned wrapped.
 
@@ -38,7 +38,7 @@ Not supported: ASCII\-mode file transfers (line end conversion), MLSD machine li
 
 ### Security
 
-Without TLS, FTP sends the password and all data in clear text: use [ExplicitTLS](<#NoTLS>) or [ImplicitTLS](<#NoTLS>) for anything private. Dial refuses to send a named user's password that way, except to a loopback address, with [ErrInsecureAuth](<#ErrTooLarge>) unless [Options.AllowInsecureAuth] is set. With TLS, data connections are protected too (PROT P), and a server that refuses that fails the login. Passive data connections go to the control connection's server, not to the address in the PASV reply (which a hostile server could point at another host), unless [Options.UsePASVAddress] is set. Paths and commands containing CR, LF or NUL are refused, so a caller's path cannot add a command. Server replies are bounded by [Options.MaxReplySize] and listings by [Options.MaxListSize]; file downloads are not bounded (wrap the reader in an io.LimitReader).
+Without TLS, FTP sends the password and all data in clear text: use [ExplicitTLS](<#NoTLS>) or [ImplicitTLS](<#NoTLS>) for anything private. Dial refuses to send a named user's password or an account that way, except to a loopback address, with [ErrInsecureAuth](<#ErrTooLarge>) unless [Options.AllowInsecureAuth](<#Options>) is set. With TLS, data connections are protected too (PROT P), and a server that refuses that fails the login. Passive data connections go to the control connection's server, not to the address in the PASV reply (which a hostile server could point at another host), unless [Options.UsePASVAddress](<#Options>) is set. Paths and commands containing CR, LF or NUL are refused, so a caller's path cannot add a command. Server replies are bounded by [Options.MaxReplySize](<#Options>) and listings by [Options.MaxListSize](<#Options>); file downloads are not bounded (wrap the reader in an io.LimitReader).
 
 A download can end early without an error: crypto/tls reports a TCP close at a record boundary like a TLS close\_notify, and many FTP servers send none, so an attacker on the path can cut a TLS data connection short, and the server may still answer 226 since it wrote everything. Plain FTP has the same weakness. Check the length with [Conn.Size](<#Conn.Size>) when it matters.
 
@@ -181,9 +181,9 @@ var (
     // error of every call after one that made the Conn unusable: Dial again.
     ErrClosed = errors.New("ftp: connection closed")
     // ErrInsecureAuth is returned by Dial when Options.User names a user
-    // other than "anonymous" or "ftp", TLS is NoTLS, the connection is not to
-    // a loopback address through the default dialer, and AllowInsecureAuth
-    // is false. Nothing has been sent then.
+    // other than "anonymous" or "ftp" or Options.Account is set, TLS is
+    // NoTLS, the connection is not to a loopback address through the default
+    // dialer, and AllowInsecureAuth is false. Nothing has been sent then.
     ErrInsecureAuth = errors.New("ftp: refusing to send a password without TLS")
 )
 ```
@@ -206,7 +206,7 @@ type Conn struct {
 func Dial(ctx context.Context, addr string, opt *Options) (*Conn, error)
 ```
 
-Dial connects to the FTP server at addr ("host:port", or "host" for the default port), and logs in. ctx bounds the connection and login; Dial returns an error wrapping ctx.Err() when it ends first. A refused login or TLS upgrade is a \*[ReplyError](<#ReplyError>). A password is not sent over plain FTP to another machine unless Options.AllowInsecureAuth is set (see ErrInsecureAuth).
+Dial connects to the FTP server at addr ("host:port", or "host" for the default port), and logs in. ctx bounds the connection and login; Dial returns an error wrapping ctx.Err() when it ends first. A refused login or TLS upgrade is a \*[ReplyError](<#ReplyError>). A password or Account is not sent over plain FTP to another machine unless Options.AllowInsecureAuth is set (see ErrInsecureAuth).
 
 <a name="Conn.Append"></a>
 ### func (\*Conn) Append
@@ -420,14 +420,14 @@ type Options struct {
     Account string
 
     // TLS selects plain FTP, explicit or implicit TLS. Zero means NoTLS,
-    // with which Dial refuses a User and Password with ErrInsecureAuth
+    // with which Dial refuses a User or an Account with ErrInsecureAuth
     // unless the default dialer reached a loopback address or
     // AllowInsecureAuth is set.
     TLS TLSMode
     // AllowInsecureAuth allows logging in as User over plain FTP (NoTLS) to
     // a host that is not loopback, where anyone on the way can read the
-    // password. False refuses it with ErrInsecureAuth. Anonymous logins
-    // are always allowed.
+    // password and Account. False refuses it with ErrInsecureAuth.
+    // Anonymous logins without an Account are always allowed.
     AllowInsecureAuth bool
     // TLSConfig configures TLS. Nil means a default configuration.
     // It is cloned; an empty ServerName becomes the host of addr, and a

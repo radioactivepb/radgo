@@ -1135,7 +1135,10 @@ type Options struct {
     //
     // The document chooses the url, which may be file:///etc/passwd, an
     // address inside your network, or, without a BaseURL, a path such as
-    // ../../x: for a document you don't trust, Load must check it.
+    // ../../x. It also chooses how many images there are: Load is called for
+    // every address, without a limit. For a document you don't trust, Load
+    // must check each address and bound the size and number of what it
+    // fetches.
     Load func(url string) ([]byte, error)
     // BaseURL is the document's address.
     BaseURL string

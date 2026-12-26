@@ -320,6 +320,13 @@ type Provider struct {
 
     // Keys is the provider's JWKS, fetched on demand.
     Keys *RemoteKeySet `json:"-"`
+
+    // AllowInsecureAuth allows UserInfo to send the access token over plain
+    // http to a host other than loopback. False refuses it with
+    // oauth2.ErrInsecureAuth. OAuth2Config copies it to
+    // oauth2.Config.AllowInsecureAuth. A redirect from https to plain http
+    // is refused either way.
+    AllowInsecureAuth bool `json:"-"`
     // contains filtered or unexported fields
 }
 ```
@@ -331,7 +338,7 @@ type Provider struct {
 func Discover(ctx context.Context, issuer string) (*Provider, error)
 ```
 
-Discover fetches the provider's configuration from \<issuer\>/.well\-known/openid\-configuration and checks that its issuer matches exactly. The context's oauth2.HTTPClientKey client is used if set.
+Discover fetches the provider's configuration from \<issuer\>/.well\-known/openid\-configuration and checks that its issuer matches exactly. The context's oauth2.HTTPClientKey client is used if set. A redirect from https to plain http is refused.
 
 Experimental: it may take options, such as for providers whose issuer is a template.
 
@@ -388,7 +395,7 @@ https://accounts.example.com/logout?client_id=client-id&id_token_hint=id-token&p
 func (p *Provider) OAuth2Config(clientID, clientSecret, redirectURL string, scopes ...string) *oauth2.Config
 ```
 
-OAuth2Config returns an oauth2.Config for this provider.
+OAuth2Config returns an oauth2.Config for this provider, with its AllowInsecureAuth.
 
 <a name="Provider.UserInfo"></a>
 ### func (\*Provider) UserInfo
@@ -397,7 +404,7 @@ OAuth2Config returns an oauth2.Config for this provider.
 func (p *Provider) UserInfo(ctx context.Context, src oauth2.TokenSource, idt *IDToken) (*UserInfo, error)
 ```
 
-UserInfo calls the UserInfo endpoint with the token. When idt is not nil, the response's sub must match the ID token's (Core 5.3.2). Signed or encrypted UserInfo responses are not supported. A refusal wraps an \*oauth2.Error with the status and, when the provider says it, the code, such as "invalid\_token".
+UserInfo calls the UserInfo endpoint with the token. When idt is not nil, the response's sub must match the ID token's (Core 5.3.2). Signed or encrypted UserInfo responses are not supported. A refusal wraps an \*oauth2.Error with the status and, when the provider says it, the code, such as "invalid\_token". An endpoint that is plain http is refused with oauth2.ErrInsecureAuth unless it is on this computer ("localhost" or a loopback IP address) or AllowInsecureAuth is set.
 
 <a name="Provider.Verifier"></a>
 ### func (\*Provider) Verifier
@@ -411,7 +418,7 @@ Verifier returns an ID token verifier for clientID that uses the provider's keys
 <a name="RemoteKeySet"></a>
 ## type RemoteKeySet
 
-RemoteKeySet is a provider's JWK Set fetched over HTTPS and cached. It refetches when a token names a "kid" it does not have (key rotation), at most once per MinRefresh, and when the cache's max\-age runs out. Only refetches for an unknown kid, and failed fetches, count against MinRefresh (10 seconds by default): a key that rotates in just after the cache was filled is found at once.
+RemoteKeySet is a provider's JWK Set, fetched from URL and cached. URL should be https: whoever can change the answer to a plain http request can forge ID tokens, and a plain http URL is fetched all the same, also when it is the jwks\_uri of a provider found over https. A redirect from https to plain http is refused. It refetches when a token names a "kid" it does not have (key rotation), at most once per MinRefresh, and when the cache's max\-age runs out. Only refetches for an unknown kid, and failed fetches, count against MinRefresh (10 seconds by default): a key that rotates in just after the cache was filled is found at once.
 
 A fetch runs in its own goroutine, detached from the ctx of the caller that started it: callers only wait for it (see KeySet), so one caller giving up neither stops the fetch nor decides its outcome. At most one fetch runs at a time per RemoteKeySet. It is bounded by Client.Timeout, or by DefaultFetchTimeout when the client has none.
 

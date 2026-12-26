@@ -14,6 +14,16 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## Unreleased
+
+Fixes only: no name of the API is new, changed or gone.
+
+### RadUI
+
+#### Fixed
+
+- gfx/gpu (#658): an app that stops drawing after frames with large pictures gives the memory for sending them to the graphics card back after 10 to 20 seconds. It kept it until 100 more frames were drawn.
+
 ## 1.0.1 (2026-12-26)
 
 Fixes only: no name of the API is new, changed or gone.

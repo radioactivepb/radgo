@@ -14,7 +14,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
-## Unreleased
+## 1.1.0 (2026-12-26)
 
 Release notes: [release/v1.1.0-notes.md](release/v1.1.0-notes.md).
 

@@ -104,7 +104,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 - **v0.7.1 released Dec 25, 2026** with the same yes. Fixes only: [release/v0.7.1-notes.md](release/v0.7.1-notes.md). Josh, Dec 25: 0.7.x is in effect the prerelease of 1.0 until he says so; changes of the API go to the branch `v1.0`.
 - **v0.7.2 and v0.7.3 released Dec 25, 2026** with Josh's yes (Dec 25, 7:05 PM CT: "Release everything and anything when you're satisfied and they pass ci"). Fixes only: [release/v0.7.2-notes.md](release/v0.7.2-notes.md), [release/v0.7.3-notes.md](release/v0.7.3-notes.md).
 - **v1.0.0 released Dec 26, 2026** with the same yes: [release/v1.0.0-notes.md](release/v1.0.0-notes.md).
-- **v1.1.0 released DATE** with the same yes. Josh, Dec 26, 2:31 PM CT: "just make this one big 1.1 release", so 1.0.1 and 1.0.2 were never tagged; their fixes are in it. [release/v1.1.0-notes.md](release/v1.1.0-notes.md).
+- **v1.1.0 released Dec 26, 2026** with the same yes. Josh, Dec 26, 2:31 PM CT: "just make this one big 1.1 release", so 1.0.1 and 1.0.2 were never tagged; their fixes are in it. [release/v1.1.0-notes.md](release/v1.1.0-notes.md).
 - The release review (Fable 5.2) found small things only, all settled before the tag; what waits is in issues #501, #503, #504, #507, #523 and #529.
 - Nothing that changes how text or controls look merges before Josh has seen it.
 

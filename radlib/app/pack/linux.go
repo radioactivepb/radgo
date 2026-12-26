@@ -304,7 +304,8 @@ func (a *App) installTree(prefix, exePath string) (rootIcon string, err error) {
 // metainfo, icons and MIME types under usr. AppRun is a /bin/sh script
 // that starts usr/bin/NAME, so that the process has the program's name
 // (os.Args[0] is that path inside the AppDir; $ARGV0 is what was typed to
-// start an AppImage).
+// start an AppImage). The desktop entry has the app's Version as
+// X-AppImage-Version, unless DesktopKeys sets that key.
 func (a *App) AppDir(dir, exe string) (string, error) {
 	if err := a.check(); err != nil {
 		return "", err
@@ -316,7 +317,7 @@ func (a *App) AppDir(dir, exe string) (string, error) {
 	if err := os.RemoveAll(root); err != nil {
 		return "", err
 	}
-	icon, err := a.installTree(filepath.Join(root, "usr"), exe)
+	icon, err := a.withImageVersion().installTree(filepath.Join(root, "usr"), exe)
 	if err != nil {
 		return "", err
 	}
@@ -338,6 +339,21 @@ func (a *App) AppDir(dir, exe string) (string, error) {
 		}
 	}
 	return root, os.Chmod(root, 0o755)
+}
+
+// withImageVersion returns a copy of a whose desktop entry also has
+// X-AppImage-Version, which tools such as Gear Lever show as an
+// AppImage's version. Without a Version, or with the key in DesktopKeys,
+// that is a itself.
+func (a *App) withImageVersion() *App {
+	const key = "X-AppImage-Version"
+	if _, ok := a.DesktopKeys[key]; ok || a.Version == "" {
+		return a
+	}
+	c := *a
+	c.DesktopKeys = map[string]string{key: a.Version}
+	maps.Copy(c.DesktopKeys, a.DesktopKeys)
+	return &c
 }
 
 // appRun is the AppRun script of the program usr/bin/name. The AppImage

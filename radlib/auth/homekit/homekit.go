@@ -40,7 +40,8 @@
 // is between the two sides can read and change it, and can pose as the
 // receiver. Session.Transient tells the two kinds apart. The PIN is short;
 // its arithmetic uses math/big, which does not run in constant time, as is
-// usual for SRP clients. Identity.Key is a secret that opens every device paired with it.
+// usual for SRP clients. Identity.Key is a secret that opens every device
+// paired with it.
 //
 // # Not supported
 //

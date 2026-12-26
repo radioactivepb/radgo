@@ -123,7 +123,7 @@ var (
 ```
 
 <a name="Channel"></a>
-## type [Channel](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L69-L71>)
+## type Channel
 
 Channel names the keys of one connection: the salt, and the info texts of the keys that this side writes and reads with.
 
@@ -134,7 +134,7 @@ type Channel struct {
 ```
 
 <a name="Conn"></a>
-## type [Conn](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L123-L139>)
+## type Conn
 
 Conn is an encrypted connection. It is a net.Conn: Read and Write are for the plain data, and the other methods are those of the connection below. Like other connections it is safe for concurrent use.
 
@@ -147,7 +147,7 @@ type Conn struct {
 ```
 
 <a name="Conn.Close"></a>
-### func (\*Conn) [Close](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L142>)
+### func (\*Conn) Close
 
 ```go
 func (c *Conn) Close() error
@@ -156,7 +156,7 @@ func (c *Conn) Close() error
 Close closes the connection below.
 
 <a name="Conn.LocalAddr"></a>
-### func (\*Conn) [LocalAddr](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L145>)
+### func (\*Conn) LocalAddr
 
 ```go
 func (c *Conn) LocalAddr() net.Addr
@@ -165,7 +165,7 @@ func (c *Conn) LocalAddr() net.Addr
 LocalAddr is that of the connection below.
 
 <a name="Conn.Read"></a>
-### func (\*Conn) [Read](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L207>)
+### func (\*Conn) Read
 
 ```go
 func (c *Conn) Read(p []byte) (int, error)
@@ -174,7 +174,7 @@ func (c *Conn) Read(p []byte) (int, error)
 Read reads decrypted data. The end of the connection is io.EOF between blocks and io.ErrUnexpectedEOF inside one.
 
 <a name="Conn.RemoteAddr"></a>
-### func (\*Conn) [RemoteAddr](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L148>)
+### func (\*Conn) RemoteAddr
 
 ```go
 func (c *Conn) RemoteAddr() net.Addr
@@ -183,7 +183,7 @@ func (c *Conn) RemoteAddr() net.Addr
 RemoteAddr is that of the connection below.
 
 <a name="Conn.SetDeadline"></a>
-### func (\*Conn) [SetDeadline](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L151>)
+### func (\*Conn) SetDeadline
 
 ```go
 func (c *Conn) SetDeadline(t time.Time) error
@@ -192,7 +192,7 @@ func (c *Conn) SetDeadline(t time.Time) error
 SetDeadline sets the deadlines of Read and Write.
 
 <a name="Conn.SetReadDeadline"></a>
-### func (\*Conn) [SetReadDeadline](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L154>)
+### func (\*Conn) SetReadDeadline
 
 ```go
 func (c *Conn) SetReadDeadline(t time.Time) error
@@ -201,7 +201,7 @@ func (c *Conn) SetReadDeadline(t time.Time) error
 SetReadDeadline sets the deadline of Read.
 
 <a name="Conn.SetWriteDeadline"></a>
-### func (\*Conn) [SetWriteDeadline](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L157>)
+### func (\*Conn) SetWriteDeadline
 
 ```go
 func (c *Conn) SetWriteDeadline(t time.Time) error
@@ -210,7 +210,7 @@ func (c *Conn) SetWriteDeadline(t time.Time) error
 SetWriteDeadline sets the deadline of Write.
 
 <a name="Conn.Write"></a>
-### func (\*Conn) [Write](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L170>)
+### func (\*Conn) Write
 
 ```go
 func (c *Conn) Write(p []byte) (n int, err error)
@@ -219,7 +219,7 @@ func (c *Conn) Write(p []byte) (n int, err error)
 Write encrypts p and sends it.
 
 <a name="Exchange"></a>
-## type [Exchange](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/homekit.go#L161>)
+## type Exchange
 
 Exchange sends one pairing message to the accessory and returns the body of its answer. All messages of one Setup, SetupTransient or Verify must go over the same connection. An error ends the pairing and comes back wrapped.
 
@@ -230,7 +230,7 @@ type Exchange func(ctx context.Context, message []byte) (answer []byte, err erro
 ```
 
 <a name="Identity"></a>
-## type [Identity](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/homekit.go#L111-L116>)
+## type Identity
 
 Identity is a controller, such as an app on one computer, to the accessories it is paired with. Make it once with NewIdentity and keep it. It can be stored as JSON. It is not changed by this package and is safe for concurrent use. Printing it does not show the key.
 
@@ -244,7 +244,7 @@ type Identity struct {
 ```
 
 <a name="NewIdentity"></a>
-### func [NewIdentity](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/homekit.go#L120>)
+### func NewIdentity
 
 ```go
 func NewIdentity(id string) *Identity
@@ -282,7 +282,7 @@ living room computer 64
 </details>
 
 <a name="Identity.Format"></a>
-### func (Identity) [Format](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/homekit.go#L132>)
+### func (Identity) Format
 
 ```go
 func (id Identity) Format(f fmt.State, _ rune)
@@ -291,7 +291,7 @@ func (id Identity) Format(f fmt.State, _ rune)
 Format prints the ID and not the key, for all verbs.
 
 <a name="Peer"></a>
-## type [Peer](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/homekit.go#L145-L152>)
+## type Peer
 
 Peer is an accessory that Setup paired with. It can be stored as JSON.
 
@@ -307,7 +307,7 @@ type Peer struct {
 ```
 
 <a name="Setup"></a>
-### func [Setup](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/homekit.go#L170>)
+### func Setup
 
 ```go
 func Setup(ctx context.Context, post Exchange, pin string, id *Identity) (*Peer, error)
@@ -388,7 +388,7 @@ func main() {
 </details>
 
 <a name="Session"></a>
-## type [Session](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L21-L27>)
+## type Session
 
 Session is what SetupTransient and Verify agree on with the accessory: the secret that the keys of its connections come from. It is safe for concurrent use. Do not copy it. Printing it does not show the secret.
 
@@ -399,7 +399,7 @@ type Session struct {
 ```
 
 <a name="SetupTransient"></a>
-### func [SetupTransient](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/homekit.go#L219>)
+### func SetupTransient
 
 ```go
 func SetupTransient(ctx context.Context, post Exchange) (*Session, error)
@@ -408,7 +408,7 @@ func SetupTransient(ctx context.Context, post Exchange) (*Session, error)
 SetupTransient pairs with an AirPlay 2 receiver for this connection only. Neither side keeps anything. There is no PIN to enter, as the receivers that allow this all have the same. The connection is encrypted from the next byte on, but not authenticated: whoever is between the two sides can read and change it, and can pose as the receiver.
 
 <a name="Verify"></a>
-### func [Verify](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/homekit.go#L267>)
+### func Verify
 
 ```go
 func Verify(ctx context.Context, post Exchange, id *Identity, peer *Peer) (*Session, error)
@@ -492,7 +492,7 @@ func main() {
 </details>
 
 <a name="Session.Conn"></a>
-### func (\*Session) [Conn](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L93>)
+### func (\*Session) Conn
 
 ```go
 func (s *Session) Conn(c net.Conn, ch Channel) *Conn
@@ -503,7 +503,7 @@ Conn encrypts and decrypts what goes over c from now on. Nothing that came after
 A session can have one Conn for each Channel, because a second one would use the same keys again, which breaks the encryption: for another connection, pair or verify again. Conn panics for a key that a Conn of s already has, in either direction, and if ch.Write and ch.Read are the same.
 
 <a name="Session.Format"></a>
-### func (\*Session) [Format](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L34>)
+### func (\*Session) Format
 
 ```go
 func (s *Session) Format(f fmt.State, _ rune)
@@ -512,7 +512,7 @@ func (s *Session) Format(f fmt.State, _ rune)
 Format prints what kind of session it is, for all verbs.
 
 <a name="Session.Key"></a>
-### func (\*Session) [Key](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L48>)
+### func (\*Session) Key
 
 ```go
 func (s *Session) Key(salt, info string) []byte
@@ -521,7 +521,7 @@ func (s *Session) Key(salt, info string) []byte
 Key derives a 32\-byte key with HKDF\-SHA\-512, for uses that Conn does not cover. The salt and info are fixed texts of the protocol in question. It panics if s is not from SetupTransient or Verify.
 
 <a name="Session.Transient"></a>
-### func (\*Session) [Transient](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L31>)
+### func (\*Session) Transient
 
 ```go
 func (s *Session) Transient() bool

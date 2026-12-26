@@ -19,7 +19,7 @@ Then run your tests and use the app.
 
 The [0.7 part of upgrading-from-0.2.1.md](upgrading-from-0.2.1.md#07) lists what breaks from 0.6, under "What breaks", and what to write instead. From 0.7.0 to 1.0, nothing that was Stable breaks.
 
-Two Experimental packages changed on the way to becoming Stable:
+These Experimental packages changed on the way to becoming Stable, and so did `image/svg` ([below](#what-10-changes-after-07)):
 
 - **sys/mpris** (from 0.7.0 or older): `Options.OnVolume`, `OnShuffle` and `OnLoop` return an error, which refuses the change; end an old callback with `return nil`. `OnSetVolume`, `OnSetShuffle` and `OnSetLoop` are gone: give their functions to `OnVolume`, `OnShuffle` and `OnLoop`. `Metadata.TrackNumber` and `DiscNumber` are `int`. `New` refuses an `Options.Bus` that already has a player.
 - **sys/mimeinfo**: `CheckInterval` is gone. An app that used it writes `5 * time.Second`.
@@ -69,9 +69,12 @@ The whole list is [What is Stable in 1.0](stable-in-1.0.md). What is still marke
 - `radlib/sys/power`, only on systems other than Linux, macOS and Windows: `Read` returns `ErrUnsupported` with a status without a battery (`Percent` -1), where the error was nil.
 - `radlib/sys/volume`: `Eject` returns `ErrBusy` for a drive with swap, LVM or RAID in use on it, and for one that says it is busy, where it returned nil.
 - `radlib/sys/appctl` (Experimental): `AskQuit` and `BringToFront` take a `proc.Process`; `proc.Find(pid)` gives one.
-- `radlib/image/svg` (Experimental), only for programs that read or change an `Element`: `Children` and `Content` are iterators now (`for c := range e.Children()`), and the field `Attr` is gone; read attributes with `Attrib` or `EachAttr`. Edit with `SetAttrib`, `RemoveAttrib`, `AppendChild`, `InsertBefore`, `RemoveChild`, `Remove`, `AppendText` and `SetText`, not by appending to the fields.
+- `radlib/image/svg` (Experimental in 0.7), only for programs that read or change an `Element`: `Children` and `Content` are iterators now (`for c := range e.Children()`), and the field `Attr` is gone; read attributes with `Attrib` or `EachAttr`. Edit with `SetAttrib`, `RemoveAttrib`, `AppendChild`, `InsertBefore`, `RemoveChild`, `Remove`, `AppendText` and `SetText`, not by appending to the fields.
 - `radlib/image/svg`: `Render` and `RenderNode` no longer use the canvas's opacity and blend mode, which only some content followed; to fade a drawing, call them between `SaveLayer` and `Restore`. A document of more than 256 MB gives `ErrTooLarge` and isn't cut off any more.
 - `radui/widget/terminal/keymap` (Experimental): `Key` has a second parameter, the text the key typed; pass "" for none.
+- `radui/gfx` and `radlib/image/gfx`: `Surface.Frozen` (Experimental) is gone; only the renderer needed it. Drawing on a frozen `Surface` ends the promise of `Freeze` by itself. After writing to `Pix` directly, call `Freeze` again before the next frame that draws it.
+- `radlib/sys/winname` (Experimental): `MaxPath` is gone; an app that used it writes 1024.
+- `radlib/net/retry`, `net/download`, `net/doh`, `net/websocket` and `app/build` (since 0.7.3): the text of an error holds the status code and Go's words for it, not the server's. Test `StatusCode`, not the text.
 - `radlib/image/exif`: `Orient` keeps an `*image.Gray` or `*image.Gray16` as it is where it returned an `*image.NRGBA`. An app that asserts the result to `*image.NRGBA` draws it into one with `image/draw`.
 
 ## New

@@ -107,6 +107,18 @@ func TestLayerE2E(t *testing.T) {
 		} else {
 			t.Logf("no screen capture: %v", err)
 		}
+		// A submenu, with the menu under it drawn again.
+		sub, err := p.NewPopup(PopupOptions{Anchor: gfx.Rect{X: 130, Y: 115, W: 30, H: 10}, Side: PopupRight, Width: 60, Height: 40})
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(panel, l, p, sub)
+		p.wantFrame()
+		settle(panel, l, p, sub)
+		if x, y := sub.Position(); x != 160 || y != 115 || len(closes(evs)) != 0 {
+			t.Errorf("submenu at %d,%d, want 160,115; %d CloseEvents", x, y, len(closes(evs)))
+		}
+		sub.Close()
 		p.Close()
 		l.Hide()
 		settle(panel, l)

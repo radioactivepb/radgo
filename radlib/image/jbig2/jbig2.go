@@ -172,7 +172,7 @@ type segment struct {
 	kind   int
 	refs   []uint32
 	data   []byte
-	open   bool // its length was not known
+	open   bool // its length was not known, and its height comes last
 	short  bool // its end is missing
 
 	symbols         []*bitmap
@@ -388,7 +388,9 @@ func readSegment(r *bitReader) (s *segment, whole bool) {
 	length := r.bits(32)
 	switch {
 	case length == 0xFFFFFFFF && s.kind == 38:
-		s.data, s.open = r.take(openLength(r.rest())), true
+		n, whole := openLength(r.rest())
+		s.data, s.open, s.short = r.take(n), whole, !whole
+		return s, whole
 	case int64(length) > int64(len(r.rest())):
 		s.data, s.short = r.rest(), true // what there is may be most of it
 		return s, false
@@ -399,8 +401,8 @@ func readSegment(r *bitReader) (s *segment, whole bool) {
 }
 
 // openLength finds the end of a generic region whose length is not stored,
-// 7.2.7.
-func openLength(b []byte) int {
+// 7.2.7. If that is missing, whole is false, and the region may be all of b.
+func openLength(b []byte) (n int, whole bool) {
 	if len(b) < 19 {
 		fail("the data ends too early")
 	}
@@ -411,11 +413,10 @@ func openLength(b []byte) int {
 	}
 	for i := from; i+6 <= len(b); i++ {
 		if b[i] == end[0] && b[i+1] == end[1] {
-			return i + 6
+			return i + 6, true
 		}
 	}
-	fail("a region has no end")
-	return 0
+	return len(b), false
 }
 
 func (d *decoder) segment(s *segment, h int) {

@@ -1423,6 +1423,37 @@ func TestOpenLength(t *testing.T) {
 	}
 }
 
+// Of a region of unknown length whose end is missing the rows before that stay.
+func TestOpenLengthCutShort(t *testing.T) {
+	pic := testPicture()
+	w := &bitWriter{}
+	w.mmr(pic)
+	for name, d := range map[string][]byte{
+		"arithmetic": genericSegment(pic, 0, 0, opOr, 0, defaultAT(0), false),
+		"MMR":        append(append(append(regionInfo(testW, testH, 0, 0, opOr), 1), w.b...), 0, 0),
+	} {
+		f := &file{}
+		f.page(testW, testH, 0)
+		start := len(f.b)
+		f.add(38, d)
+		copy(f.b[start+7:], []byte{255, 255, 255, 255})
+		f.b = append(f.b, u32(testH)...)
+		for _, less := range []int{1, 4, 5, 6, 20, 60, 120} { // the height, the mark and more
+			pix, err := decode(f.b[:len(f.b)-less], nil, testW, testH)
+			if !errors.Is(err, ErrFormat) || len(pix) != testW*testH {
+				t.Fatalf("%s, %d bytes less: %v", name, less, err)
+			}
+			right := 0
+			for right < testH && bytes.Equal(pix[right*testW:][:testW], pic.row(right)) {
+				right++
+			}
+			if less <= 6 && right < testH || right < 20 {
+				t.Errorf("%s, %d of %d bytes less: %d rows, %v", name, less, len(f.b), right, err)
+			}
+		}
+	}
+}
+
 // Some coders leave out the end of the last strip.
 func TestTextWithoutEnd(t *testing.T) {
 	c := textCase{name: "text", huff: true, symHuff: 1, corner: 1}

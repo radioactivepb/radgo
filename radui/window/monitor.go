@@ -135,6 +135,8 @@ func (w *Window) Monitor() (m Monitor, ok bool) {
 // fullscreen or tiled the window manager keeps the size it chose (on
 // Wayland the request is dropped then, as xdg-shell requires), and it
 // may refuse at any time. A ResizeEvent reports the size the window got.
+// For a layer surface (Options.Layer) 0 fills the screen between two
+// anchored edges, as in Options.
 //
 // It fails for a closed window or a popup (use Reposition), and where
 // there is no backend.
@@ -143,7 +145,11 @@ func (w *Window) SetSize(width, height int) error {
 		return err
 	}
 	width, height = min(width, maxWindowSide), min(height, maxWindowSide)
-	width, height = clampSize(width, w.minW, w.maxW), clampSize(height, w.minH, w.maxH)
+	if w.layer != nil {
+		width, height = w.layer.size(width, height, 1, 1)
+	} else {
+		width, height = clampSize(width, w.minW, w.maxW), clampSize(height, w.minH, w.maxH)
+	}
 	return w.be.setSize(width, height)
 }
 
@@ -164,6 +170,9 @@ func (w *Window) SetMinSize(width, height int) error {
 	if err := w.topLevelCall(); err != nil {
 		return err
 	}
+	if w.layer != nil {
+		return nil // the app or the screen gives it its size
+	}
 	w.minW, w.minH = min(max(width, 0), maxWindowSide), min(max(height, 0), maxWindowSide)
 	return w.be.setSizeLimits(w.minW, w.minH, w.maxW, w.maxH)
 }
@@ -175,6 +184,9 @@ func (w *Window) SetMinSize(width, height int) error {
 func (w *Window) SetMaxSize(width, height int) error {
 	if err := w.topLevelCall(); err != nil {
 		return err
+	}
+	if w.layer != nil {
+		return nil // the app or the screen gives it its size
 	}
 	w.maxW, w.maxH = min(max(width, 0), maxWindowSide), min(max(height, 0), maxWindowSide)
 	return w.be.setSizeLimits(w.minW, w.minH, w.maxW, w.maxH)

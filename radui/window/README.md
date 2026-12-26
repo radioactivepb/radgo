@@ -95,6 +95,30 @@ With Options.PreferSystemTitleBar the app draws its bar only where the desktop h
 
 A window shows what is behind it where the app leaves the background partly transparent, if Options.Translucent or SetTranslucent says that it may; SetTranslucent(false) tells the desktop that it needn't draw what is behind. SetBlur blurs what shows through, on desktops that can: Wayland compositors with a protocol for it, macOS, and Windows 11 from 22H2 on. None of it is there on X11. It is checked with KDE Plasma 6.8, macOS 27 and Windows 11.
 
+### Layer surfaces
+
+Options.Layer makes a window a layer surface: a launcher, a panel, an on\-screen display or a wallpaper, which is above or below all windows and which the app places on the screen itself. Only Wayland has them, with zwlr\_layer\_shell\_v1, and there not GNOME. NewWindow returns ErrNoLayerShell elsewhere and opens nothing, so the app chooses what to fall back on:
+
+```
+o := window.Options{AppID: "org.example.Launcher", Translucent: true}
+o.Layer = &window.LayerOptions{ // fills the screen, over the panels
+	Layer:         window.LayerOverlay,
+	Anchor:        window.LayerEdgeTop | window.LayerEdgeBottom | window.LayerEdgeLeft | window.LayerEdgeRight,
+	ExclusiveZone: -1,
+	Keyboard:      window.LayerKeyboardExclusive,
+}
+w, err := app.NewWindow(o)
+if errors.Is(err, window.ErrNoLayerShell) {
+	w, err = app.NewWindow(window.Options{AppID: o.AppID, Width: 720, Height: 400, Undecorated: true})
+}
+```
+
+The compositor chooses the monitor, usually the one in use, each time the surface is opened or shown again. Popups, Hide and Show, SetSize, Activate and input work as in a window. SetMaximized, SetFullscreen, Minimize, SetMinSize, SetMaxSize and SetIcon do nothing, and SetKeepAbove and SetDecorated return false. A layer surface has no Owner and can't be one.
+
+The compositor may take a layer surface away, as when its monitor is unplugged, and sway does so at once where no monitor is on. The window is then hidden (Visible is false), as with Hide, and a CloseEvent comes: close it, or Show it later.
+
+Layer surfaces are new in 1.1 and experimental (the names are marked): they are checked with a fake compositor, headless sway 1.9 and 1.12 and headless KWin 5.27 and 6.7, and not yet on a real desktop.
+
 ### Clipboard
 
 SetClipboard and Clipboard copy and paste text. SetClipboardData puts one item on the clipboard in several types at once, keyed by MIME type (MimeText, MimeHTML, MimeURIList, MimePNG or any other), and ClipboardTypes and ClipboardData read what another app copied: a screenshot, rich text from a browser, files from the file manager. Each backend maps the MIME types to its own formats (Wayland and X11 use them as they are; Windows uses CF\_UNICODETEXT, "HTML Format", CF\_HDROP, PNG or CF\_DIBV5 and "Rich Text Format"; macOS uses NSPasteboard types). Reads are capped at 64 MiB. The primary selection stays text only. On macOS a picture another app offers only as TIFF (public.tiff) is listed as image/tiff, not converted to PNG. The rich clipboard is checked on Wayland against a fake compositor and on X11 against Xvfb; on Windows the format conversions ("HTML Format", CF\_HDROP, CF\_DIBV5) are unit\-tested. Copying rich text, and pasting it and pictures, were tried by hand on Windows 11 and macOS (0.3); other types, files among them, were not.
@@ -261,6 +285,10 @@ func main() {
   - [func (e KeyEvent) NavKey() Key](<#KeyEvent.NavKey>)
   - [func (e KeyEvent) Target() \*Window](<#KeyEvent.Target>)
 - [type KeyLayout](<#KeyLayout>)
+- [type Layer](<#Layer>)
+- [type LayerEdges](<#LayerEdges>)
+- [type LayerKeyboard](<#LayerKeyboard>)
+- [type LayerOptions](<#LayerOptions>)
 - [type MenuEvent](<#MenuEvent>)
   - [func (e MenuEvent) Target() \*Window](<#MenuEvent.Target>)
 - [type MenuItem](<#MenuItem>)
@@ -460,7 +488,7 @@ var (
 )
 ```
 
-<a name="ErrBadOwner"></a>ErrBadOwner is returned by NewWindow when Options.Owner is closed, hidden, a popup, or a window of another App.
+<a name="ErrBadOwner"></a>ErrBadOwner is returned by NewWindow when Options.Owner is closed, hidden, a popup, a layer surface (Options.Layer) or a window of another App, and for a layer surface with any Owner.
 
 ```go
 var ErrBadOwner = errors.New("window: owner must be an open, shown top-level window of the same app")
@@ -482,6 +510,14 @@ var ErrIconUnsupported error = errUnsupportedHere("window icons are")
 
 ```go
 var ErrNoBeginFrame = errors.New("window: the app doesn't call BeginFrame, so the CPU draws")
+```
+
+<a name="ErrNoLayerShell"></a>ErrNoLayerShell is returned by NewWindow for Options.Layer where the desktop has no layer surfaces: GNOME and other Wayland compositors without zwlr\_layer\_shell\_v1, X11, Windows and macOS. It matches errors.ErrUnsupported under errors.Is.
+
+Experimental: new in 1.1.
+
+```go
+var ErrNoLayerShell error = unsupportedError("window: the desktop has no layer surfaces")
 ```
 
 <a name="ErrNoPopups"></a>ErrNoPopups is returned by NewPopup where the platform has no popup windows.
@@ -1953,6 +1989,151 @@ type KeyLayout struct {
 }
 ```
 
+<a name="Layer"></a>
+## type Layer
+
+Layer is where a layer surface is in the stack of the desktop (LayerOptions.Layer).
+
+Experimental: new in 1.1.
+
+```go
+type Layer uint8
+```
+
+<a name="LayerTop"></a>
+
+```go
+const (
+    // LayerTop is over the windows, usually under a fullscreen one: panels
+    // and docks.
+    //
+    // Experimental: new in 1.1.
+    LayerTop Layer = iota
+    // LayerOverlay is over everything, fullscreen windows too: launchers,
+    // notifications, on-screen displays.
+    //
+    // Experimental: new in 1.1.
+    LayerOverlay
+    // LayerBottom is under the windows and over the background: desktop
+    // widgets.
+    //
+    // Experimental: new in 1.1.
+    LayerBottom
+    // LayerBackground is the lowest layer: wallpapers.
+    //
+    // Experimental: new in 1.1.
+    LayerBackground
+)
+```
+
+<a name="LayerEdges"></a>
+## type LayerEdges
+
+LayerEdges is a set of screen edges (LayerOptions.Anchor), such as LayerEdgeTop | LayerEdgeLeft | LayerEdgeRight.
+
+Experimental: new in 1.1.
+
+```go
+type LayerEdges uint8
+```
+
+<a name="LayerEdgeTop"></a>
+
+```go
+const (
+    // LayerEdgeTop is the top edge.
+    //
+    // Experimental: new in 1.1.
+    LayerEdgeTop LayerEdges = 1 << iota
+    // LayerEdgeBottom is the bottom edge.
+    //
+    // Experimental: new in 1.1.
+    LayerEdgeBottom
+    // LayerEdgeLeft is the left edge.
+    //
+    // Experimental: new in 1.1.
+    LayerEdgeLeft
+    // LayerEdgeRight is the right edge.
+    //
+    // Experimental: new in 1.1.
+    LayerEdgeRight
+)
+```
+
+<a name="LayerKeyboard"></a>
+## type LayerKeyboard
+
+LayerKeyboard says how a layer surface gets the keyboard focus (LayerOptions.Keyboard).
+
+Experimental: new in 1.1.
+
+```go
+type LayerKeyboard uint8
+```
+
+<a name="LayerKeyboardNone"></a>
+
+```go
+const (
+    // LayerKeyboardNone never gets the focus.
+    //
+    // Experimental: new in 1.1.
+    LayerKeyboardNone LayerKeyboard = iota
+    // LayerKeyboardExclusive has the focus for as long as the surface is
+    // shown, on LayerTop and LayerOverlay. Give the user a way out, such as
+    // Escape.
+    //
+    // Experimental: new in 1.1.
+    LayerKeyboardExclusive
+    // LayerKeyboardOnDemand gets it as an ordinary window does, such as
+    // with a click. A compositor with a layer-shell older than version 4
+    // doesn't know it, and the surface never gets the focus there, as with
+    // LayerKeyboardNone.
+    //
+    // Experimental: new in 1.1.
+    LayerKeyboardOnDemand
+)
+```
+
+<a name="LayerOptions"></a>
+## type LayerOptions
+
+LayerOptions make a window a layer surface (Options.Layer): a part of the desktop itself, such as a launcher, a panel or a wallpaper, that the app places on the screen, instead of a window that the window manager does. See "Layer surfaces" in the package doc. The zero value is a surface in the middle of the screen, on LayerTop, without the keyboard focus.
+
+Experimental: new in 1.1.
+
+```go
+type LayerOptions struct {
+    // Layer is what the surface is above and below.
+    //
+    // Experimental: new in 1.1.
+    Layer Layer
+    // Anchor are the edges of the screen that the surface sticks to. Along
+    // a side with neither or both of its edges it is centered. With both
+    // edges and an Options.Width or Height of 0 it fills that side.
+    //
+    // Experimental: new in 1.1.
+    Anchor LayerEdges
+    // ExclusiveZone is how many logical units from the anchored edge other
+    // windows keep clear, for a panel. With 0 the surface keeps clear of
+    // what panels have reserved; with -1 it ignores them and goes up to the
+    // edge of the screen.
+    //
+    // Experimental: new in 1.1.
+    ExclusiveZone int
+    // Keyboard is how the surface gets the keyboard focus.
+    //
+    // Experimental: new in 1.1.
+    Keyboard LayerKeyboard
+    // Namespace tells the compositor what the surface is for, such as
+    // "launcher"; users write rules for it. It is Options.AppID when empty,
+    // and at most 1024 bytes.
+    //
+    // Experimental: new in 1.1.
+    Namespace string
+}
+```
+
 <a name="MenuEvent"></a>
 ## type MenuEvent
 
@@ -2388,6 +2569,18 @@ type Options struct {
     // Window.Translucent stays false. SetTranslucent changes it later, and
     // SetBlur blurs what shows through.
     Translucent bool
+    // Layer, when not nil, makes the window a layer surface: a launcher, a
+    // panel or another part of the desktop that is above or below all
+    // windows and that the app places on the screen. Nil means an ordinary
+    // window. Width or Height may then be 0 to fill the screen between two
+    // anchored edges. Owner is an error (ErrBadOwner), and Maximized,
+    // SessionName, the size limits and the options for title bars and
+    // positions are ignored. NewWindow returns ErrNoLayerShell where the
+    // desktop has none, and an error when the desktop closes the surface at
+    // once, as it may without a monitor.
+    //
+    // Experimental: new in 1.1.
+    Layer *LayerOptions
 }
 ```
 
@@ -4079,7 +4272,7 @@ SetShortcutCapture, while on, gives the window the key presses that the system's
 func (w *Window) SetSize(width, height int) error
 ```
 
-SetSize asks for the window's content to be width by height logical units, clamped to its size limits (Options and SetMinSize/SetMaxSize), to at least 1 and to at most 16384 (see Options for Wayland's smaller device\-pixel limit). It is a request: while the window is maximized, fullscreen or tiled the window manager keeps the size it chose (on Wayland the request is dropped then, as xdg\-shell requires), and it may refuse at any time. A ResizeEvent reports the size the window got.
+SetSize asks for the window's content to be width by height logical units, clamped to its size limits (Options and SetMinSize/SetMaxSize), to at least 1 and to at most 16384 (see Options for Wayland's smaller device\-pixel limit). It is a request: while the window is maximized, fullscreen or tiled the window manager keeps the size it chose (on Wayland the request is dropped then, as xdg\-shell requires), and it may refuse at any time. A ResizeEvent reports the size the window got. For a layer surface (Options.Layer) 0 fills the screen between two anchored edges, as in Options.
 
 It fails for a closed window or a popup (use Reposition), and where there is no backend.
 

@@ -85,10 +85,15 @@ func (ww *wlWindow) openPopup(o PopupOptions, serial uint32) error {
 	if err != nil {
 		return err
 	}
-	ww.popup, err = ww.xsurf.GetPopup(ww.parent.xsurf, pos)
+	ww.popup, err = ww.xsurf.GetPopup(ww.parent.xsurf, pos) // a layer surface has no xsurf
 	pos.Destroy()
 	if err != nil {
 		return err
+	}
+	if l := ww.parent.layer.surf; l != nil {
+		if err := l.GetPopup(ww.popup); err != nil {
+			return err
+		}
 	}
 	ww.popup.OnConfigure = func(x, y, width, height int32) {
 		ww.pendX, ww.pendY, ww.pendW, ww.pendH = int(x), int(y), int(width), int(height)

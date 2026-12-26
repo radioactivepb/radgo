@@ -260,6 +260,42 @@
 // None of it is there on X11. It is checked with KDE Plasma 6.8,
 // macOS 27 and Windows 11.
 //
+// # Layer surfaces
+//
+// Options.Layer makes a window a layer surface: a launcher, a panel, an
+// on-screen display or a wallpaper, which is above or below all windows and
+// which the app places on the screen itself. Only Wayland has them, with
+// zwlr_layer_shell_v1, and there not GNOME. NewWindow returns
+// ErrNoLayerShell elsewhere and opens nothing, so the app chooses what to
+// fall back on:
+//
+//	o := window.Options{AppID: "org.example.Launcher", Translucent: true}
+//	o.Layer = &window.LayerOptions{ // fills the screen, over the panels
+//		Layer:         window.LayerOverlay,
+//		Anchor:        window.LayerEdgeTop | window.LayerEdgeBottom | window.LayerEdgeLeft | window.LayerEdgeRight,
+//		ExclusiveZone: -1,
+//		Keyboard:      window.LayerKeyboardExclusive,
+//	}
+//	w, err := app.NewWindow(o)
+//	if errors.Is(err, window.ErrNoLayerShell) {
+//		w, err = app.NewWindow(window.Options{AppID: o.AppID, Width: 720, Height: 400, Undecorated: true})
+//	}
+//
+// The compositor chooses the monitor, usually the one in use, each time the
+// surface is opened or shown again. Popups, Hide and Show, SetSize, Activate
+// and input work as in a window. SetMaximized, SetFullscreen, Minimize,
+// SetMinSize, SetMaxSize and SetIcon do nothing, and SetKeepAbove and
+// SetDecorated return false. A layer surface has no Owner and can't be one.
+//
+// The compositor may take a layer surface away, as when its monitor is
+// unplugged, and sway does so at once where no monitor is on. The window is
+// then hidden (Visible is false), as with Hide, and a CloseEvent comes: close
+// it, or Show it later.
+//
+// Layer surfaces are new in 1.1 and experimental (the names are marked): they
+// are checked with a fake compositor, headless sway 1.9 and 1.12 and headless
+// KWin 5.27 and 6.7, and not yet on a real desktop.
+//
 // # Clipboard
 //
 // SetClipboard and Clipboard copy and paste text. SetClipboardData puts

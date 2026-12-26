@@ -15,7 +15,7 @@ package window
 // starts the initial configure sequence again behind the app's back.
 
 func (ww *wlWindow) hide() {
-	if ww.top == nil || ww.hidden {
+	if !ww.hasRole() || ww.hidden {
 		return
 	}
 	ww.letGo()
@@ -32,10 +32,15 @@ func (ww *wlWindow) hide() {
 		ww.dialog.Destroy() // before its toplevel, as xdg-dialog asks
 		ww.dialog = nil
 	}
-	ww.top.Destroy()
-	ww.leaveSession() // after its toplevel
-	ww.xsurf.Destroy()
-	ww.top, ww.xsurf = nil, nil
+	if ww.layer.surf != nil {
+		ww.layer.surf.Destroy()
+		ww.layer.surf = nil
+	} else {
+		ww.top.Destroy()
+		ww.leaveSession() // after its toplevel
+		ww.xsurf.Destroy()
+		ww.top, ww.xsurf = nil, nil
+	}
 	// A new xdg_surface needs a surface with no buffer.
 	ww.surface.Attach(nil, 0, 0)
 	ww.surface.Commit()
@@ -54,8 +59,14 @@ func (ww *wlWindow) show() {
 	b := ww.b
 	ww.hidden = false
 	resized, w, h := ww.sizeSet, ww.w.width, ww.w.height
-	ww.csd = b.decoMgr == nil
-	if err := ww.makeToplevel(ww.w.title); err != nil {
+	var err error
+	if ww.w.layer != nil {
+		err = ww.makeLayer()
+	} else {
+		ww.csd = b.decoMgr == nil
+		err = ww.makeToplevel(ww.w.title)
+	}
+	if err != nil {
 		b.app.fail(err)
 		return
 	}
@@ -72,11 +83,12 @@ func (ww *wlWindow) show() {
 		b.app.fail(err)
 		return
 	}
-	for !ww.configured {
-		if err := b.conn.Dispatch(); err != nil {
-			b.app.fail(err)
-			return
-		}
+	if err := ww.awaitRole(); err != nil {
+		b.app.fail(err)
+		return
+	}
+	if !ww.hasRole() {
+		return // hidden again (layerClosed)
 	}
 	ww.afterShow(resized, w, h)
 	ww.remapped = true
@@ -84,7 +96,7 @@ func (ww *wlWindow) show() {
 
 func (ww *wlWindow) activate(token string) bool {
 	b := ww.b
-	if b.activation == nil || ww.top == nil {
+	if b.activation == nil || !ww.hasRole() {
 		return false
 	}
 	if token != "" {
@@ -100,7 +112,7 @@ func (ww *wlWindow) activate(token string) bool {
 // input: compositors do not give the focus for it and show the window
 // as wanting attention instead.
 func (ww *wlWindow) requestAttention() bool {
-	if ww.b.activation == nil || ww.top == nil {
+	if ww.b.activation == nil || !ww.hasRole() {
 		return false
 	}
 	return ww.requestToken(false)

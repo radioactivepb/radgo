@@ -1,7 +1,8 @@
 // Package staging has Wayland bindings for protocols that are still
 // settling: ext-background-effect-v1 and xdg-session-management-v1 from the
-// wayland-protocols staging/ directory, and KDE's org_kde_kwin_blur from
-// plasma-wayland-protocols. Each binding is at version 1.
+// wayland-protocols staging/ directory, KDE's org_kde_kwin_blur from
+// plasma-wayland-protocols, and wlr-layer-shell-unstable-v1 from
+// wlr-protocols. Each binding is at version 1, that of layer-shell at 4.
 //
 // xdg-activation-v1, xdg-dialog-v1 and xdg-toplevel-icon-v1 have
 // graduated: package wayland has them, and package window uses them. The
@@ -49,6 +50,7 @@
 // the protocol XML, and RadTerm has used the same requests on KWin. From
 // radui, session management and a window blur (through whichever of the
 // two blur protocols was in use) have run against KWin of KDE Plasma 6.8;
-// no other compositor has been tried. The staging protocols may still
-// change upstream.
+// no other compositor has been tried. Layer surfaces have run on headless
+// sway 1.9 and 1.12 and KWin 5.27 and 6.7. The staging protocols may
+// still change upstream.
 package staging

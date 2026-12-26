@@ -130,7 +130,7 @@ short quick start; `go doc` on it is the reference.
 | `widget/icon` | Working | 43 vector line icons (`icon.Search`, `icon.Delete`, ...) for buttons, menu items and toolbars, with `Lookup` by name. |
 | `a11y` | Working on Linux and macOS; Windows experimental | Accessibility: a platform-neutral tree of nodes (roles, names, states, actions, values, text) and an AT-SPI adapter that serves it over D-Bus to screen readers such as Orca, sends change events, and passes their requests back. On macOS an NSAccessibility adapter serves the same tree (tested in-process; tried with VoiceOver on macOS 27), and on Windows a UI Automation adapter (tested against a fake UI Automation core and on GitHub's Windows machines; on Windows 11 Narrator has read a document and followed typing, NVDA has not been tried); elsewhere `Open` returns `ErrUnsupported`. `widget` builds the tree; `widget.Run` connects it. |
 | `platform/wayland` | Working | Wayland client over the Unix socket: wire encoding, fd passing, object ids, and hand-written bindings for the core protocol, xdg-shell, seat, pointer, keyboard, output, data device, fractional-scale-v1, viewporter, xdg-decoration, cursor-shape-v1, primary selection, text-input-v3, xdg-foreign-v2, xdg-activation-v1, xdg-dialog-v1 and, Experimental, linux-dmabuf-v1, presentation-time and linux-drm-syncobj-v1. `ShmImage` and `Pointer.SetCursorImage` (Linux) put a still image, such as an XCursor frame from radlib's `image/xcursor`, in a wl_shm buffer and show it as the cursor. |
-| `platform/wayland/staging` | Experimental | Hand-written bindings, on `platform/wayland`'s raw layer, for xdg-toplevel-icon-v1, ext-background-effect-v1, xdg-session-management-v1 and KDE's org_kde_kwin_blur. Wire-tested against the protocol XML. Session management and a window blur have run from radui against KWin (KDE Plasma 6.8); no other compositor has been tried. |
+| `platform/wayland/staging` | Experimental | Hand-written bindings, on `platform/wayland`'s raw layer, for xdg-toplevel-icon-v1, ext-background-effect-v1, xdg-session-management-v1, KDE's org_kde_kwin_blur and wlr-layer-shell-unstable-v1. Wire-tested against the protocol XML. Session management and a window blur have run from radui against KWin (KDE Plasma 6.8); no other compositor has been tried. Layer surfaces have run on headless sway 1.9 and 1.12 and KWin 5.27 and 6.7. |
 | `platform/wayland/xkb` | Working | XKB text keymap parser (keycodes, key types, groups, virtual modifiers) that maps keys to keysyms and characters, with the full keysym name and Unicode table. Came from RadTerm, where it is in daily use. |
 | `platform/wayland/xkb/compose` | Working | X11 Compose tables: dead keys and the Compose key, locale lookup, `~/.XCompose` with includes. |
 | `platform/darwin` | Experimental | Objective-C runtime bridge over `radlib/sys/ffi` (message sends with struct arguments and returns, autorelease pools), classes defined at run time whose methods `ffi.Stub` answers (`DefineClass`, `SetReply`, `Recorded`), IOSurface, and keyboard layout translation. Live tests pass on macOS 27 arm64 and on amd64 under Rosetta. |
@@ -280,6 +280,15 @@ with no input serial on Wayland, `FlashWindowEx` on Windows,
 a second launch hands its arguments to `OnOpen` in the first and the
 window is raised with the launch's activation token. On Windows and
 macOS only parts of this are tested (see the package documentation).
+
+### Layer surfaces
+
+`Options.Layer` (Experimental, new in 1.1) opens a launcher, a panel or another
+part of the desktop instead of a window, on Wayland compositors with
+`zwlr_layer_shell_v1`: KDE Plasma, sway and others, not GNOME. The app chooses
+the layer, the screen edges it sticks to, the space other windows keep clear
+and how it gets the keyboard. `NewWindow` returns `ErrNoLayerShell` where the
+desktop has no layer surfaces, and the app chooses its own fallback.
 
 ### Popups
 

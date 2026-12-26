@@ -9,7 +9,7 @@ For an app that requires radgo 0.6.x. From an older release, read [upgrading-fro
 Import paths and the Go version that `go.mod` asks for do not change.
 
 ```bash
-go get git.radon.win/radon/radgo@v1.0.1 && go mod tidy
+go get git.radon.win/radon/radgo@v1.0.2 && go mod tidy
 go vet ./...
 ```
 

@@ -23,6 +23,7 @@ Fixes only: no name of the API is new, changed or gone.
 #### Fixed
 
 - text/vt (#664): dragging a window quickly by its corner no longer leaves half prompts and blank rows above a zsh prompt. In a window too low for the whole prompt a row can still stay.
+- text/vt (#646): bash no longer erases the end of a command's output in a rare case that 1.0.1 left, when a very small window changes its size quickly.
 
 ### RadUI
 

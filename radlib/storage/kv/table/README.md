@@ -333,7 +333,7 @@ type Collection[T any] struct {
 func New[T any](db *kv.DB, s Schema[T]) (*Collection[T], error)
 ```
 
-New opens the collection described by s in db, creating its bucket if needed. In one write transaction it runs pending Migrations, builds new indexes from the stored records, rebuilds any whose Unique flag changed and drops those the schema no longer declares; if a unique index cannot be built because two records share a value, nothing changes and New returns a \*DuplicateError.
+New opens the collection described by s in db, creating its bucket if needed. In one write transaction it runs pending Migrations, builds new indexes from the stored records, rebuilds any that became unique and drops those the schema no longer declares; if a unique index cannot be built because two records share a value, nothing changes and New returns a \*DuplicateError.
 
 A unique index that the schema does not declare as unique is not dropped, since an older version of the program would then let in records that the newer one's index refuses: New returns ErrNewerSchema. To give up a unique index, append a Migration, which may return every record as it is: all indexes are built anew after one, and older versions stay out.
 

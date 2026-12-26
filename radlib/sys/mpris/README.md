@@ -232,7 +232,7 @@ type Metadata struct {
 
 Options configure a Player. A nil \*Options means all defaults: a player that only reports what plays and accepts no commands.
 
-The On… callbacks are the desktop's requests. A nil callback means the player does not support that request, and the matching capability (CanRaise, CanGoNext, CanSeek, …) is false. Callbacks run one at a time on the bus connection's handler goroutine (see dbus.Client), so they should return quickly, for example by posting the work to the program's own event loop; they may call the Player's methods.
+The On… callbacks are the desktop's requests. A nil callback means the player does not support that request, and the matching capability (CanRaise, CanGoNext, CanSeek, …) is false. Callbacks run one at a time on the bus connection's handler goroutine (see dbus.Client), so they should return quickly, for example by posting the work to the program's own event loop; they may call the Player's methods. A callback can run before New returns.
 
 ```go
 type Options struct {

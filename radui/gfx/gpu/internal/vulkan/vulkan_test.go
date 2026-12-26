@@ -465,6 +465,44 @@ func TestShrinkResting(t *testing.T) {
 	}
 }
 
+// When no frame follows a large one, that gives its memory back by itself.
+func TestShrinkAtRest(t *testing.T) {
+	d := open(t)
+	d.mu.Lock()
+	d.restIn = 50 * time.Millisecond
+	d.mu.Unlock()
+	x := texture2(t, d, device.BGRA8, 1500, 1500, true)
+	held := func() (n int) {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		for _, f := range slices.Concat(d.free, d.flying) {
+			n += f.held()
+		}
+		return n
+	}
+	for i := range 2 { // and it can be used again
+		f := newFrame(t, d)
+		b := f.Upload(x, whole(x), false)
+		for j := range b {
+			b[j] = byte(255 - i*(3-j%4)) // an opaque colour
+		}
+		submit(t, d, f)
+		for end := time.Now().Add(time.Minute); held() > large; time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("still %d bytes", held())
+			}
+		}
+	}
+	d.mu.Lock()
+	if len(d.dying) > 0 {
+		t.Errorf("%d objects are still to be destroyed", len(d.dying))
+	}
+	d.mu.Unlock()
+	if got := read(t, d, x).Pixel(1499, 1499); got != gfx.RGB(254, 253, 252) {
+		t.Errorf("%v", got)
+	}
+}
+
 // A frame with a mistake is refused, and the device goes on.
 func TestMistakes(t *testing.T) {
 	d, e := open(t), open(t)

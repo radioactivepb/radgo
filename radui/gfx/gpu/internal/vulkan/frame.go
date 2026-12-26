@@ -4,6 +4,7 @@ package vulkan
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/chelper"
@@ -29,6 +30,7 @@ type frame struct {
 	serial   uint64
 	ticket   *ticket
 	sent     time.Time
+	back     time.Time // when it was last put back
 }
 
 type state uint8
@@ -151,13 +153,48 @@ func (f *frame) held() int {
 	return n
 }
 
+// A frame that held more than large and needed little of it so often gives
+// it back, and so does one that isn't used again for restAfter.
+const (
+	large     = 4 << 20
+	often     = 100
+	restAfter = 10 * time.Second
+)
+
+// settle sees to it that large frames that nobody uses again are given back:
+// after a frame with many pictures an app can come to rest, and then no other
+// frames follow that would do it. d.mu is held.
+func (d *Device) settle() {
+	big := func(f *frame) bool { return f.held() > large }
+	if d.resting == nil && d.Err() == nil && (slices.ContainsFunc(d.flying, big) || slices.ContainsFunc(d.free, big)) {
+		d.resting = time.AfterFunc(d.restIn, d.rest)
+	}
+}
+
+// rest gives back what large frames hold that weren't used for a while.
+func (d *Device) rest() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.resting = nil
+	if d.collect() != nil {
+		return // whoever draws finds out about the error
+	}
+	for _, f := range d.free {
+		if f.held() > large && time.Since(f.back) >= d.restIn {
+			f.shrink()
+		}
+	}
+	if d.collect() == nil { // it destroys the buffers
+		d.settle()
+	}
+}
+
 // recycle puts the frame back for the next use. The card is done with it.
 func (f *frame) recycle() {
 	if f.d.Err() != nil {
 		f.release()
 		return
 	}
-	const large, often = 4 << 20, 100
 	need, have := 0, f.held()
 	for _, s := range f.streams() {
 		need += s.Len()
@@ -179,7 +216,7 @@ func (f *frame) recycle() {
 	if f.err != nil || have > large && f.small > often {
 		f.shrink()
 	}
-	f.err, f.ticket, f.state = nil, nil, resting
+	f.err, f.ticket, f.state, f.back = nil, nil, resting, time.Now()
 	// The frame that came back last is used first, so those below it may
 	// rest for good. This use counts for them too.
 	for _, r := range f.d.free {
@@ -223,6 +260,7 @@ func (d *Device) Drop(df *device.Frame) {
 	defer d.mu.Unlock()
 	if f, ok := df.Private.(*frame); ok && f.d == d && f.state == filling {
 		f.recycle()
+		d.settle()
 	}
 }
 

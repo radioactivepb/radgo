@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"slices"
+	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 )
@@ -34,9 +36,10 @@ type frame struct {
 	f      *device.Frame
 	taken  bool // with the caller
 	blocks [numStreams]*block
-	old    []*block // what the streams have outgrown
-	err    error    // no memory for a stream
-	small  int      // frames in a row that needed little of the memory
+	old    []*block  // what the streams have outgrown
+	err    error     // no memory for a stream
+	small  int       // frames in a row that needed little of the memory
+	back   time.Time // when it was last put back
 }
 
 // grow is a stream's Grow. The frame is the caller's then.
@@ -77,6 +80,7 @@ func (f *frame) recycle() {
 	}
 	// The frame that comes back last is used first, so after a while with
 	// many frames under way the others only lie there.
+	f.back = time.Now()
 	f.d.free = append(f.d.free, f)
 	for _, r := range f.d.free {
 		if r != f {
@@ -86,7 +90,36 @@ func (f *frame) recycle() {
 			r.release()
 		}
 	}
+	f.d.settle()
 }
+
+// settle sees to it that large frames that nobody uses again are given back:
+// after a frame with many pictures an app can come to rest, and then no other
+// frames follow that would do it. d.mu is held.
+func (d *Device) settle() {
+	if d.resting == nil && !d.released && slices.ContainsFunc(d.free, func(f *frame) bool { return f.held() > large }) {
+		d.resting = time.AfterFunc(d.restIn, d.rest)
+	}
+}
+
+// rest gives back what large frames hold that weren't used for a while.
+func (d *Device) rest() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.resting = nil
+	if d.released {
+		return
+	}
+	for _, f := range d.free {
+		if f.held() > large && time.Since(f.back) >= d.restIn {
+			f.release()
+		}
+	}
+	d.settle()
+}
+
+// restAfter is how long a large frame is kept for its next use.
+const restAfter = 10 * time.Second
 
 // A frame that held more than large and needed little of it so often gives
 // it back.

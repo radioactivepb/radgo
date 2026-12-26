@@ -201,6 +201,7 @@ func (d *Device) send(f *frame, end func(r *recorder)) error {
 		t.last = d.serial
 	}
 	d.flying = append(d.flying, f)
+	d.settle()
 	return nil
 }
 

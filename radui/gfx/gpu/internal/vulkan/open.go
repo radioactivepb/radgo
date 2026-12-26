@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/chelper"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
@@ -61,9 +62,11 @@ type Device struct {
 	pipelines map[pipelineKey]uint64
 	dummy     *texture // where a draw has no texture
 	free      []*frame
-	flying    []*frame // submitted, oldest first
-	serial    uint64   // of the last submitted frame
-	mark      uint64   // see texture.mark
+	restIn    time.Duration // restAfter, but for tests
+	resting   *time.Timer   // until rest, or nil
+	flying    []*frame      // submitted, oldest first
+	serial    uint64        // of the last submitted frame
+	mark      uint64        // see texture.mark
 	dying     []dead
 	wake      map[any]func() // see Ready; a goroutine will call them unless it is nil
 }
@@ -76,7 +79,7 @@ func Open(o Options) (*Device, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &Device{p: p, batch: p.NewBatch(), pipelines: map[pipelineKey]uint64{}, lim: openLimits, ended: make(chan struct{})}
+	d := &Device{p: p, batch: p.NewBatch(), pipelines: map[pipelineKey]uint64{}, lim: openLimits, restIn: restAfter, ended: make(chan struct{})}
 	if err := d.open(o); err != nil {
 		d.Close()
 		return nil, fmt.Errorf("vulkan: %w", err)
@@ -467,6 +470,9 @@ func (d *Device) end() {
 				f.release()
 			}
 			d.flying, d.free, d.dying = nil, nil, nil
+			if d.resting != nil {
+				d.resting.Stop()
+			}
 			d.batch.Free()
 		}()
 	})

@@ -770,6 +770,42 @@ func TestMemoryShrinks(t *testing.T) {
 	}
 }
 
+// So it is when nothing follows a large frame.
+func TestMemoryAtRest(t *testing.T) {
+	d := openFake(t, "")
+	d.mu.Lock()
+	d.lim.texture, d.restIn = time.Minute, 50*time.Millisecond
+	d.mu.Unlock()
+	x := texture8(t, d, 2000, 1000)
+	k, err := paint(d, x, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.Wait(10 * time.Second)
+	held := func() (n int) {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		for _, f := range d.free {
+			n += f.held()
+		}
+		return n
+	}
+	for end := time.Now().Add(10 * time.Second); held() > large; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("the frame still holds %d bytes", held())
+		}
+	}
+	// It can be used again.
+	if k, err = paint(d, x, 2); err != nil {
+		t.Fatal(err)
+	}
+	k.Wait(10 * time.Second)
+	pix := make([]byte, 4)
+	if err := d.Read(x, image.Rect(1999, 999, 2000, 1000), pix, 4); err != nil || pix[0] != 2 {
+		t.Errorf("%v %v", pix, err)
+	}
+}
+
 // Freed textures are given back without another frame: the driver is asked to.
 func TestFreeAtRest(t *testing.T) {
 	d := openFake(t, "lose idle 1")

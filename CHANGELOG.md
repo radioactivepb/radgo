@@ -28,6 +28,11 @@ Release notes: [release/v1.1.0-notes.md](release/v1.1.0-notes.md).
 
 ### RadUI
 
+#### Added
+
+- window (Experimental, #661): `Options.Layer` opens a layer surface on Wayland compositors with zwlr_layer_shell_v1, for launchers, panels and other parts of the desktop. `NewWindow` returns `ErrNoLayerShell` where there is none, such as on GNOME, X11, Windows and macOS.
+- platform/wayland/staging (Experimental, #661): bindings for wlr-layer-shell-unstable-v1, version 4.
+
 #### Fixed
 
 - gfx/gpu (#658): an app that stops drawing after frames with large pictures gives the memory for sending them to the graphics card back after 10 to 20 seconds. It kept it until 100 more frames were drawn.

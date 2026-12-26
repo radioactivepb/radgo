@@ -14,7 +14,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
-## Unreleased
+## 1.1.1 (2026-12-26)
+
+Release notes: [release/v1.1.1-notes.md](release/v1.1.1-notes.md).
 
 Fixes only: no name of the API is new, changed or gone.
 
@@ -23,6 +25,7 @@ Fixes only: no name of the API is new, changed or gone.
 #### Fixed
 
 - text/vt (Windows, #671): a line no longer shows twice when a program prints while the window is resized.
+- text/vt, widget/terminal (Windows, #670): lines no longer show twice after the window changed its size while a full-screen program ran.
 
 ## 1.1.0 (2026-12-26)
 

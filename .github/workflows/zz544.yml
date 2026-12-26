@@ -37,15 +37,11 @@ jobs:
           $env:ZZ_V = "base"
           ./zzuiac.exe -dump | Out-Null
           stopAll
-          foreach ($v in @('nofocus', 'newid')) {
-            $env:ZZ_V = $v
-            $env:RADUI_UIA_LOG = "$PWD\$v.log"
-            "=================== radui, away and back, $v"
-            ./zzuiac.exe -narrator -viawpf | Select-String 'RESULT.*Narrator|Narrator last' | ForEach-Object { "$_" }
-            Get-Content $env:RADUI_UIA_LOG | Where-Object { $_ -match ' advise |identities|raised again' } | Select-String 'identities|raised again|20035' | ForEach-Object { "$_" }
-            stopAll
-            "=================== radui, started before Narrator, $v"
-            ./zzuiac.exe -narrator -appfirst | Select-String 'RESULT.*Narrator|Narrator last' | ForEach-Object { "$_" }
+          $env:ZZ_V = "base"
+          foreach ($run in @(@('radui', '-viawpf'), @('WPF', '-control'), @('radui', ''), @('radui', '-appfirst'), @('WPF', '-control -appfirst'))) {
+            $a = @('-narrator') + ($run[1] -split ' ' | Where-Object { $_ })
+            "=================== events: $($run[0]) $($run[1])"
+            ./zzuiac.exe @a | Where-Object { $_ -notmatch 'notification "[a-z]"' } | ForEach-Object { if ($_.Length -gt 220) { $_.Substring(0, 220) } else { $_ } }
             stopAll
           }
           exit 0

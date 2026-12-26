@@ -37,7 +37,8 @@ func readAT(r *bitReader, n int) (at [][2]int) {
 }
 
 // generic decodes a generic region with the arithmetic decoder. skip, if not
-// nil, tells pixels that are white and not coded.
+// nil, tells pixels that are white and not coded. The rows after the end of data
+// that is cut short stay white.
 func (d *decoder) generic(a *arithDecoder, cx []context, w, h, tmpl int, at [][2]int, typical bool, skip *bitmap) *bitmap {
 	b := d.newBitmap(w, h)
 	d.spend(8 * area(w, h))
@@ -56,7 +57,13 @@ func (d *decoder) generic(a *arithDecoder, cx []context, w, h, tmpl int, at [][2
 	up1, up2 := make([]uint8, w+4), make([]uint8, w+4)
 	mask2, mask1, mask0 := 1<<t.n2-1, 1<<t.n1-1, 1<<t.n0-1
 	same := uint8(0)
+	good := 0 // rows that were there
 	for y := range h {
+		if a.sure() {
+			good = y
+		} else if a.ended() {
+			break
+		}
 		row := b.row(y)
 		if y > 0 {
 			up1, up2 = up2, up1
@@ -98,6 +105,9 @@ func (d *decoder) generic(a *arithDecoder, cx []context, w, h, tmpl int, at [][2
 			c0 = (c0<<1 | int(v)) & mask0
 		}
 	}
+	if a.ended() {
+		clear(b.pix[good*w:])
+	}
 	return b
 }
 
@@ -107,7 +117,8 @@ var refineAT = [][2]int{{-1, -1}, {-1, -1}}
 func refineContexts() []context { return make([]context, 1<<13) }
 
 // refine decodes a generic refinement region: a bitmap that is much like ref
-// moved by dx, dy.
+// moved by dx, dy. The rows after the end of data that is cut short are those of
+// ref.
 func (d *decoder) refine(a *arithDecoder, cx []context, w, h, tmpl int, ref *bitmap, dx, dy int, at [][2]int, typical bool) *bitmap {
 	b := d.newBitmap(w, h)
 	d.spend(24 * area(w, h))
@@ -116,7 +127,13 @@ func (d *decoder) refine(a *arithDecoder, cx []context, w, h, tmpl int, ref *bit
 	if tmpl == 1 {
 		ltp = 1 << 7
 	}
+	good := 0 // rows that were there
 	for y := range h {
+		if a.sure() {
+			good = y
+		} else if a.ended() {
+			break
+		}
 		if typical {
 			same ^= a.bit(&cx[ltp])
 		}
@@ -145,6 +162,13 @@ func (d *decoder) refine(a *arithDecoder, cx []context, w, h, tmpl int, ref *bit
 					int(ref.at(rx, ry-1))<<9
 			}
 			row[x] = a.bit(&cx[c])
+		}
+	}
+	if a.ended() {
+		for y := good; y < h; y++ {
+			for x := range b.row(y) {
+				b.pix[y*w+x] = ref.at(x-dx, y-dy)
+			}
 		}
 	}
 	return b

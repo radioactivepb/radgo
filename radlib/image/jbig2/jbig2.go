@@ -130,6 +130,7 @@ type decoder struct {
 	room            int64 // bytes that may still be taken
 	segments        map[uint32]*segment
 	page            *bitmap
+	short           bool  // the segment that is decoded is cut short
 	fault           error // the first one that did not end the decoding
 }
 
@@ -171,7 +172,8 @@ type segment struct {
 	kind   int
 	refs   []uint32
 	data   []byte
-	open   bool // its length was not known
+	open   bool // its length was not known, and its height comes last
+	short  bool // its end is missing
 
 	symbols         []*bitmap
 	patterns        []*bitmap
@@ -200,10 +202,10 @@ const (
 //
 // If the data is damaged or cut short after the start of the page, Decode
 // returns what it decoded, with an error: the picture is not nil, and what is
-// missing in it has the colour of the empty page, mostly white. A region that
-// is cut short may end in noise. After the end of the page only a second page
-// is an error; before it, zeros and line ends may follow the last segment. All
-// errors wrap ErrFormat, ErrTooLarge or ErrUnsupported.
+// missing in it has the colour of the empty page, mostly white. Where a region
+// is cut short, a few wrong rows or letters may be left. After the end of the
+// page only a second page is an error; before it, zeros and line ends may follow
+// the last segment. All errors wrap ErrFormat, ErrTooLarge or ErrUnsupported.
 func Decode(data []byte, opt *Options) (*image.Paletted, error) {
 	if opt == nil {
 		opt = &Options{}
@@ -386,9 +388,11 @@ func readSegment(r *bitReader) (s *segment, whole bool) {
 	length := r.bits(32)
 	switch {
 	case length == 0xFFFFFFFF && s.kind == 38:
-		s.data, s.open = r.take(openLength(r.rest())), true
+		n, whole := openLength(r.rest())
+		s.data, s.open, s.short = r.take(n), whole, !whole
+		return s, whole
 	case int64(length) > int64(len(r.rest())):
-		s.data = r.rest() // what there is may be most of it
+		s.data, s.short = r.rest(), true // what there is may be most of it
 		return s, false
 	default:
 		s.data = r.take(int(length))
@@ -397,8 +401,8 @@ func readSegment(r *bitReader) (s *segment, whole bool) {
 }
 
 // openLength finds the end of a generic region whose length is not stored,
-// 7.2.7.
-func openLength(b []byte) int {
+// 7.2.7. If that is missing, whole is false, and the region may be all of b.
+func openLength(b []byte) (n int, whole bool) {
 	if len(b) < 19 {
 		fail("the data ends too early")
 	}
@@ -409,15 +413,14 @@ func openLength(b []byte) int {
 	}
 	for i := from; i+6 <= len(b); i++ {
 		if b[i] == end[0] && b[i+1] == end[1] {
-			return i + 6
+			return i + 6, true
 		}
 	}
-	fail("a region has no end")
-	return 0
+	return len(b), false
 }
 
 func (d *decoder) segment(s *segment, h int) {
-	d.segments[s.number] = s
+	d.segments[s.number], d.short = s, s.short
 	switch s.kind {
 	case segSymbols:
 		d.symbolDict(s)

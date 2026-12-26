@@ -45,6 +45,7 @@ What is marked Stable changes only in compatible ways from here on ([API.md](API
 - sys/winname (Experimental, breaking): `MaxPath` is no longer exported.
 - sys/appctl (Experimental, breaking): `AskQuit` and `BringToFront` take a `proc.Process` instead of a PID.
 - sys/mpris is Stable (breaking against 0.7): `OnVolume`, `OnShuffle` and `OnLoop` return an error that refuses the change, `OnSetVolume`, `OnSetShuffle` and `OnSetLoop` are gone, `TrackNumber` and `DiscNumber` are `int`, and `New` refuses a `Bus` that already has a player. A NUL in a tag no longer makes the player vanish.
+- sys/idle is Stable.
 - sys/mimeinfo is Stable (breaking against 0.7): `CheckInterval` is no longer exported.
 - sys/sysinfo is Stable, but for the sensors (`ReadSensors`, `Sensor`, `SensorKind`).
 - sys/volume is Stable, but for `Eject` and `Watch`. `Unmount` and `Eject` now unmount every mount of a file system, and `Eject` returns `ErrBusy` when swap, LVM or RAID uses the drive or the system says it is busy, instead of saying it may be unplugged. A cancelled `Mount`, `Unmount` or `Eject` matches only the context's error; it matched `ErrUnsupported` too.

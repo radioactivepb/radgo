@@ -279,6 +279,12 @@ func getPropertyValue(o *comObject, a *callArgs) uintptr {
 		pv = property(c.n, id, focused, c.w.ad.o.Toolkit)
 	}
 	switch {
+	case zzV == "nofocus" && id == 30008 && c.id == c.s.tree.Root:
+		// Another toolkit's window says it does not have the keyboard
+		// when an element inside it has it; the host says it does.
+		if f := c.s.tree.Focus; f != 0 && f != c.id {
+			pv = pBool(false)
+		}
 	case zzV == "class" && id == 30012 && c.id == c.s.tree.Root:
 		pv = pStr(fmt.Sprintf("RaduiWindow%d", os.Getpid()))
 	case zzV == "fw" && id == 30024:

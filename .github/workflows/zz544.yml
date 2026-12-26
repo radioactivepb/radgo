@@ -35,12 +35,17 @@ jobs:
           function stopAll { Get-Process zzsr, Narrator -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 3 }
           function stopAll { Get-Process zzsr, Narrator, pwsh -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID } | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 3 }
           $env:ZZ_V = "base"
-          foreach ($v in @('newid', 'focusroot', 'doc', 'textctl')) {
+          ./zzuiac.exe -dump | Out-Null
+          stopAll
+          foreach ($v in @('nofocus', 'newid')) {
             $env:ZZ_V = $v
             $env:RADUI_UIA_LOG = "$PWD\$v.log"
             "=================== radui, away and back, $v"
             ./zzuiac.exe -narrator -viawpf | Select-String 'RESULT.*Narrator|Narrator last' | ForEach-Object { "$_" }
             Get-Content $env:RADUI_UIA_LOG | Where-Object { $_ -match ' advise |identities|raised again' } | Select-String 'identities|raised again|20035' | ForEach-Object { "$_" }
+            stopAll
+            "=================== radui, started before Narrator, $v"
+            ./zzuiac.exe -narrator -appfirst | Select-String 'RESULT.*Narrator|Narrator last' | ForEach-Object { "$_" }
             stopAll
           }
           exit 0

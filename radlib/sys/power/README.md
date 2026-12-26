@@ -10,7 +10,7 @@ Package power reports the battery and power state, keeps the system awake while 
 
 ```
 st, err := power.Read(ctx)
-if st.OnBattery && st.Percent < 20 { pauseBackgroundWork() }
+if st.OnBattery && st.Percent >= 0 && st.Percent < 20 { pauseBackgroundWork() }
 
 release, err := power.Inhibit(ctx, power.InhibitIdle, "Playing a video")
 defer release()
@@ -263,7 +263,8 @@ type Status struct {
     // OnBattery is true when running on battery power.
     OnBattery bool
     // Percent is the charge of all batteries together, or -1 without a
-    // battery.
+    // battery or when the charge is not known (on Windows, also with
+    // OnBattery true).
     Percent   float64
     Batteries []Battery
     // PowerSaver is true when the user turned on a low power mode.

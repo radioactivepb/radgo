@@ -34,7 +34,11 @@ Clicks on the notification's body arrive as the action DefaultAction (not on mac
 
 Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), but for the names marked Experimental: the backends Portal and Balloon, and Options.StartOnClick with what belongs to it. New can still choose those two backends by itself.
 
-The freedesktop.org and portal backends are tested against a fake notification server and a fake portal on a private bus. On KDE Plasma 6.8 the freedesktop.org backend was also tried by hand (0.2): a click on a button and one on the body arrived, and so did the close when the user dismissed a notification. It has not been tried with GNOME Shell, dunst or mako, and the portal backend has not run against xdg\-desktop\-portal itself. On macOS the AppleScript route, for a program outside an app bundle, was tried by hand (0.2): a banner showed. Clicks on macOS are new in 0.7.1 and were tried by hand on macOS 27 with an ad hoc signed app: clicks on the notification and on its buttons arrived, with the app in front and behind another one. The Windows balloon backend's message handling is tested with a fake shell. The Windows backends compile for 386, amd64 and arm64. A WinRT toast with a picture and a button was tried by hand on Windows 11 (0.3); the balloon backend has not been tried by hand.
+The freedesktop.org and portal backends are tested against a fake notification server and a fake portal on a private bus. On KDE Plasma 6.8 the freedesktop.org backend was also tried by hand (0.2): a click on a button and one on the body arrived, and so did the close when the user dismissed a notification. It has not been tried with GNOME Shell, dunst or mako, and the portal backend has not run against xdg\-desktop\-portal itself. On macOS the AppleScript route, for a program outside an app bundle, was tried by hand (0.2): a banner showed. Clicks on macOS are new in 0.7.1 and were tried by hand on macOS 27 with an ad hoc signed app: clicks on the notification and on its buttons arrived, with the app in front and behind another one. The Windows balloon backend's message handling is tested with a fake shell. The Windows backends compile for 386, amd64 and arm64. A WinRT toast with a picture and a button was tried by hand on Windows 11 (0.3), and so was a click on one that starts the program (0.6.0); the balloon backend has not been tried by hand.
+
+### The portal
+
+The portal shows no file path as Icon and ignores AppIcon, Sound, Silent, Transient and Timeout. It never reports that a notification closed, so don't wait for an Event with Closed in a Flatpak or Snap.
 
 ### macOS
 
@@ -290,7 +294,7 @@ var (
 func IsActivation(args []string) bool
 ```
 
-IsActivation reports whether args (os.Args) are those of a program that a click on a notification started (Options.StartOnClick). Check it before parsing flags: the click itself then arrives in Events. It is always false on systems other than Windows.
+IsActivation reports whether args (os.Args) are those of a program that a click on a notification started (Options.StartOnClick). Check it before parsing flags: the click itself then arrives in Events. Only Windows starts programs this way, but IsActivation looks at args alone, on every system.
 
 Experimental: goes with Options.StartOnClick.
 
@@ -428,10 +432,14 @@ type Notification struct {
     Timeout time.Duration
 
     // Category is a freedesktop category such as "email.arrived" or
-    // "transfer.complete" (hint only).
+    // "transfer.complete" (hint only). In an .app bundle on macOS,
+    // notifications of one Category are also grouped by it; a field of its
+    // own may take that over.
     Category string
     // Sound is a sound theme name ("message-new-instant"); Silent asks
-    // for no sound at all.
+    // for no sound at all. In an .app bundle macOS plays its default sound
+    // whatever the name is; outside one the name is handed to AppleScript,
+    // which knows the names of macOS's sounds only.
     Sound  string
     Silent bool
     // Transient notifications skip the notification history.

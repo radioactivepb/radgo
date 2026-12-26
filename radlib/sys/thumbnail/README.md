@@ -13,6 +13,7 @@ c, err := thumbnail.New(&thumbnail.Options{App: "myviewer-1.0"})
 if err != nil {
 	return err
 }
+// When only saving fails, there is an img beside the error.
 img, err := c.Thumbnail(ctx, "/home/me/Pictures/cat.jpg", thumbnail.Large)
 // img is at most 256×256: from the cache when a valid thumbnail is
 // there, otherwise made, saved for every program, and returned.
@@ -26,7 +27,7 @@ On Linux and the other Unixes the cache is \$XDG\_CACHE\_HOME/thumbnails (defaul
 
 Save writes the thumbnail atomically (a temporary file renamed over the old one, through sys/atomicfile) with permissions 0600 in folders made with 0700, as the standard asks, and writes Thumb::URI, Thumb::MTime, Thumb::Size, Thumb::Mimetype (when known) and Software (Options.App). Failures are recorded in fail/\<App\>/ with the same name, as a 1×1 PNG with the same chunks, so the program does not try that version of the file again.
 
-On macOS and Windows there is no shared cache, so the same layout is kept in a folder of the program's own: \<cache\>/\<App\>/thumbnails, where \<cache\> is \~/Library/Caches or %LocalAppData% (sys/dirs). App usually holds the program's version, so set Options.Dir there to keep one cache across versions.
+On macOS and Windows there is no shared cache, so the same layout is kept in a folder of the program's own: \<cache\>/\<App\>/thumbnails, where \<cache\> is \~/Library/Caches or %LocalAppData% (sys/dirs). App usually holds the program's version, so set Options.Dir there to keep one cache across versions. Where the default folder is on macOS and Windows may change.
 
 ### URIs
 
@@ -384,13 +385,13 @@ func main() {
 		log.Fatal(err)
 	}
 	img, err := c.Thumbnail(context.Background(), "/home/me/Pictures/cat.jpg", thumbnail.Normal)
-	switch {
-	case errors.Is(err, thumbnail.ErrFailed):
-		// Not an image this program can read: show a generic icon.
-	case err != nil:
+	if err != nil && !errors.Is(err, thumbnail.ErrFailed) {
 		log.Print(err)
-	default:
+	}
+	if img != nil { // also when only saving it in the cache failed
 		_ = img // draw it
+	} else {
+		// Not an image this program can read: show a generic icon.
 	}
 }
 ```
@@ -401,7 +402,7 @@ func main() {
 <a name="MakeOptions"></a>
 ## type MakeOptions
 
-MakeOptions bound Make. A nil \*MakeOptions means all defaults.
+MakeOptions bound Make. A nil \*MakeOptions means all defaults. A Cache records a file over a limit as failed under Options.App: change App when you raise a limit or add a decoder, or such files stay failed.
 
 ```go
 type MakeOptions struct {

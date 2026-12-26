@@ -43,7 +43,7 @@ It costs little memory, although the lists of processes suggest more. A small wi
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). The package is new in 0.5, on Windows and macOS in 0.6, with a helper there in 0.7. Which cards and drivers it uses, and how, can change in any release; so can the picture, within the level or two said above.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). The package is new in 0.5, on Windows and macOS in 0.6, with a helper there in 0.7. Which cards and drivers it uses, and how, can change in any release; so can the picture, within the level or two said above. RADUI\_GPU=off and RADUI\_GPU\_HELPER=off stay. RADUI\_GPU=d3d12 is outside the promise: a release can take it away, or make Direct3D 12 what is used without it.
 
 <details><summary>Example</summary>
 <p>

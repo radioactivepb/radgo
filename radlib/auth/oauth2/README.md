@@ -235,14 +235,16 @@ type Config struct {
     // "iss" parameter, which then must equal Issuer (RFC 9207 section
     // 2.4). ServerMetadata.Config sets it when the server says that it
     // sends one. An app that receives the redirect itself and calls
-    // ParseRedirect has to check that "iss" is there.
+    // ParseRedirect has to check that "iss" is there. AuthorizeLoopback
+    // fails when RequireIssuer is set and Issuer is empty.
     RequireIssuer bool
 
     // AllowInsecureAuth allows requests to the token, device
     // authorization, revocation and introspection endpoints over plain
     // http to a host other than loopback. False refuses them with
     // ErrInsecureAuth, since they carry the client secret, tokens and
-    // codes.
+    // codes. It is about these endpoints only: Client and Transport add the
+    // token to whatever request the program makes, over plain http too.
     AllowInsecureAuth bool
 
     // HTTPClient sends the requests; nil means http.DefaultClient. A

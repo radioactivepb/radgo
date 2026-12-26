@@ -60,3 +60,23 @@ func TestResizeAtRedrawLateBashDrawing(t *testing.T) {
 		}
 	}
 }
+
+// bash can go up twice without an erase between. The second move stops at the
+// prompt's first row as the first does, though that row has text.
+func TestResizeBashGoesUpTwice(t *testing.T) {
+	const prompt = "/home/u/projects/radgo $ \x1b]133;B\a"
+	for _, up := range []string{"\x1b[2A", "\x1b[A\x1b[A", "\x1b[A\x1b[A\x1b[A"} {
+		s, _ := newTest(34, 6)
+		s.SetScrollback(100)
+		s.SetShell(ShellBash)
+		s.SetShellEditing(true)
+		s.PtySized(34)
+		feed(s, "\x1b]133;C\aone\r\ntwo\r\n\x1b]133;D;0\a\x1b]133;A;redraw=0\a\x1b[?2004h"+prompt+"echo typed text here")
+		s.Resize(8, 6)
+		s.PtySized(8)
+		feed(s, "\r\x1b[K\r"+up+"\x1b[K\r"+prompt+"echo typed text here")
+		if got := logicalLines(s); len(got) < 2 || got[0] != "one" || got[1] != "two" {
+			t.Errorf("up %q: the lines are %q, want one and two first", up, got)
+		}
+	}
+}

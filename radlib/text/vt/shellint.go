@@ -552,9 +552,10 @@ func (s *Screen) promptBound() int {
 			top = int(r)
 		}
 	}
-	if s.shell == ShellBash && s.cur.x == 0 && blankRow(s.buf.lines[s.cur.y]) && s.resizedPrompt() {
+	if s.shell == ShellBash && s.cur.x == 0 && (blankRow(s.buf.lines[s.cur.y]) || s.up.goesOn(s)) && s.resizedPrompt() {
 		// Not on the way up from a row with text: a job can go up from the
-		// prompt to write above it, while bash erases each row first.
+		// prompt to write above it, while bash erases a row first. (Not each:
+		// it can go up twice in a row then.)
 		if r := s.prompt.at.Line - s.hist.total; r > int64(top) && r <= int64(s.cur.y) {
 			top = int(r)
 		}
@@ -853,6 +854,16 @@ func (s *Screen) editErases(row bool) {
 type upMove struct {
 	from, to int64
 	by       int
+	// blank: it began in the first column of a blank row, when Screen.writes
+	// was writes.
+	blank  bool
+	writes uint64
+}
+
+// goesOn reports whether the cursor is where a way up from a blank row has
+// brought it, with nothing printed since: a move up now is part of that one.
+func (u *upMove) goesOn(s *Screen) bool {
+	return u.blank && u.by > 0 && u.to == s.hist.total+int64(s.cur.y) && u.writes == s.writes
 }
 
 // cursorUp moves the cursor up n rows.
@@ -860,7 +871,7 @@ func (s *Screen) cursorUp(n int) {
 	s.prompt.turn.set = false
 	line := func() int64 { return s.hist.total + int64(s.cur.y) }
 	if u := &s.up; u.to != line() || u.by == 0 {
-		*u = upMove{from: line()}
+		*u = upMove{from: line(), blank: s.cur.x == 0 && blankRow(s.buf.lines[s.cur.y]), writes: s.writes}
 	}
 	s.cur.y = clamp(s.cur.y-n, s.promptBound(), s.rows-1)
 	s.up.to = line()

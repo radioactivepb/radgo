@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -375,6 +376,63 @@ func TestAppRunName(t *testing.T) {
 			if want := name + "\na b\n$x\n"; err != nil || string(out) != want {
 				t.Errorf("%s: %q, %v; want %q", run, out, err, want)
 			}
+		}
+	}
+}
+
+// An AppImage's desktop entry names the version, once, and the app's own
+// value wins; a Flatpak's has no such key (#672).
+func TestAppImageVersionKey(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("an AppDir needs symbolic links")
+	}
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "pad")
+	if err := os.WriteFile(exe, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	keys := func(p string) []string {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for line := range strings.Lines(string(data)) {
+			if strings.HasPrefix(line, "X-AppImage-Version=") {
+				out = append(out, strings.TrimSpace(line))
+			}
+		}
+		return out
+	}
+	for _, c := range []struct {
+		version string
+		own     map[string]string
+		want    []string
+	}{
+		{"1.2.0", nil, []string{"X-AppImage-Version=1.2.0"}},
+		{"1.2.0", map[string]string{"X-Other": "y"}, []string{"X-AppImage-Version=1.2.0"}},
+		{"1.2.0", map[string]string{"X-AppImage-Version": "nightly"}, []string{"X-AppImage-Version=nightly"}},
+		{"", nil, nil},
+	} {
+		a := &App{ID: "org.example.Pad", Name: "Pad", Executable: exe, Version: c.version, DesktopKeys: c.own}
+		before := maps.Clone(c.own)
+		root, err := a.AppDir(filepath.Join(dir, "appdir"), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := keys(filepath.Join(root, "usr/share/applications/org.example.Pad.desktop")); !slices.Equal(got, c.want) {
+			t.Errorf("version %q, keys %v: %q, want %q", c.version, c.own, got, c.want)
+		}
+		if !maps.Equal(a.DesktopKeys, before) {
+			t.Errorf("DesktopKeys changed to %v", a.DesktopKeys)
+		}
+		if _, err := a.Flatpak(filepath.Join(dir, "flatpak"), nil); err != nil {
+			t.Fatal(err)
+		}
+		// Only what the app set itself.
+		got := keys(filepath.Join(dir, "flatpak/app/share/applications/org.example.Pad.desktop"))
+		if _, own := c.own["X-AppImage-Version"]; own != (len(got) == 1) {
+			t.Errorf("Flatpak, keys %v: %q", c.own, got)
 		}
 	}
 }

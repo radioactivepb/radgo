@@ -803,3 +803,48 @@ func TestRepaintAfterFullScreenRecorded(t *testing.T) {
 		}
 	}
 }
+
+// TestAfterFullScreenWaits: what is waited for when a full-screen program has
+// ended is not kept past the next one, and takes a size given meanwhile.
+func TestAfterFullScreenWaits(t *testing.T) {
+	want := append(numbered(1, 20), "$text")
+	// The window went small and back while a program ran. The console, unlike
+	// the grid, still has rows 11 to 20 on its screen.
+	start := func() *console {
+		c := newConsole(40, 11)
+		c.print(strings.Join(numbered(1, 20), "\r\n") + "\r\n$ ")
+		c.term.Write([]byte("\x1b[?1049h\x1b[Hfull"))
+		for _, rows := range []int{5, 11} {
+			c.term.ResizeAtRedraw(40, rows)
+			c.term.Write([]byte("\x1b[Hfull"))
+		}
+		c.term.Write([]byte("\x1b[?1049l"))
+		return c
+	}
+
+	c := start()
+	c.term.Write([]byte("\x1b[?1049h\x1b[2;2Hfull\x1b[?1049l"))
+	c.term.Write([]byte("text"))
+	if c.term.ResizePending() {
+		t.Error("still waits after a second program and text")
+	}
+	wantLines(t, c.term, want)
+
+	c = start()
+	c.term.Write([]byte("\x1b[?1049h\x1b[2;2Hfull\x1b[?1049l")) // the paint comes only now
+	c.painting()
+	c.send(0)
+	c.print("text")
+	wantLines(t, c.term, want)
+
+	c = start()
+	c.term.Resize(35, 8)
+	c.con.Resize(35, 8)
+	c.painting()
+	c.send(0)
+	c.print("text")
+	if cols, rows := c.term.Size(); cols != 35 || rows != 8 {
+		t.Errorf("size %dx%d after Resize to 35x8", cols, rows)
+	}
+	wantLines(t, c.term, want)
+}

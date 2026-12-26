@@ -980,6 +980,11 @@ func (s *Screen) switchScreen(alt, saveCursor, clear bool) {
 	}
 	s.settleCleared(0)
 	s.repaintStop()
+	if s.pend.armed && s.repaints {
+		// What the console paints when a full-screen program ends has not
+		// come, and the next one starts: it may come when that ends.
+		s.pend, s.altSized = pendingSize{}, true
+	}
 	s.pend.armed = false
 	if p := s.pend; p.set && !s.repaints {
 		// No prompt is drawn: a full-screen program starts, or ends. It
@@ -1025,7 +1030,7 @@ func (s *Screen) switchScreen(alt, saveCursor, clear bool) {
 		}
 	}
 	s.modes.AltScreen = alt
-	if s.altSized && s.repaints && !s.pend.set {
+	if !alt && s.altSized && s.repaints && !s.pend.set {
 		// The console leaves its main screen as it was until the program
 		// has gone, and paints it for the new size then. That is looked up
 		// like any other repaint. armed: text before it means that none
@@ -1033,7 +1038,9 @@ func (s *Screen) switchScreen(alt, saveCursor, clear bool) {
 		s.ResizeAtRedraw(s.cols, s.rows)
 		s.pend.armed = true
 	}
-	s.altSized = false
+	if !alt {
+		s.altSized = false
+	}
 	s.pointerShape, s.otherPointer = s.otherPointer, s.pointerShape
 	s.pointerStack, s.otherStack = s.otherStack, s.pointerStack
 	s.syncKeyFlags()

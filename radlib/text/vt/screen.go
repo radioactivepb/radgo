@@ -618,6 +618,9 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	}
 	s.settleCleared(0)
 	s.repaintDrop()
+	if s.repaints && s.pend.armed {
+		s.pend.cols, s.pend.rows = cols, rows // nobody asked for that one: see switchScreen
+	}
 	s.above = lineAbove{}
 	// Rows that a Resize cut under a shell which now will not draw them
 	// again (see ResizeAtRedraw) are laid out whole again, whatever changes.

@@ -465,7 +465,15 @@ func (v *View) givePtySize() {
 // the next size is given.
 func (v *View) sizeAnswered() {
 	z := &v.sz
-	if !z.awaiting || v.c.scr.ResizePending() {
+	if v.c.scr.ResizePending() {
+		return
+	}
+	if !z.awaiting {
+		if conPTY && v.c.scr.TakeResized() {
+			// Not asked for: a full-screen program has ended, and the
+			// console has painted its main screen for the size the grid has.
+			v.repaintTimer()
+		}
 		return
 	}
 	z.awaiting = false

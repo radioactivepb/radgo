@@ -73,11 +73,26 @@ func (t *textRegion) must(cx *intContext, h *huffTable) int {
 	return v
 }
 
-func (d *decoder) text(t *textRegion) *bitmap {
-	b := d.newBitmap(t.w, t.h)
+// text decodes a text region. Of one that is cut short it gives the symbols
+// before the end.
+func (d *decoder) text(t *textRegion) (b *bitmap) {
+	b = d.newBitmap(t.w, t.h)
 	if t.black {
 		b.fill()
 	}
+	defer func() {
+		if t.a == nil || t.a.sure() {
+			return
+		}
+		// What was read after the end makes no sense.
+		if e := recover(); e != nil {
+			f, ok := e.(failure)
+			if !ok || f.kind != ErrFormat {
+				panic(e)
+			}
+			d.note(f.what)
+		}
+	}()
 	cx := t.cx
 	place := func(v int) int {
 		if v < -maxSide || v > maxSide {
@@ -96,6 +111,9 @@ func (d *decoder) text(t *textRegion) *bitmap {
 			d.spend(64)
 			if done == t.instances && t.alone {
 				break // some coders leave out the end of the last strip
+			}
+			if t.a != nil && t.a.ended() {
+				return b // what follows is noise
 			}
 			if n > 0 {
 				ds, ok := t.integer(&cx.ds, t.tab.ds)

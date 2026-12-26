@@ -1248,6 +1248,144 @@ func TestCutShort(t *testing.T) {
 	}
 }
 
+// What a region would show after the end of its data is noise: it is left out.
+func TestCutShortIsNoNoise(t *testing.T) {
+	const w, h = 400, 300
+	r := rand.New(rand.NewPCG(5, 6))
+	pic := newTestBitmap(w, h)
+	for range 400 { // lines, some of them ragged
+		x, y, dx, n := r.IntN(w), r.IntN(h), r.IntN(2), r.IntN(80)
+		for k := range n {
+			if n > 40 || r.IntN(2) == 0 {
+				set(pic, min(w-1, x+k*dx), min(h-1, y+k*(1-dx)))
+			}
+		}
+	}
+	old := near(pic, 7)
+	black := func(pix []uint8) int { return bytes.Count(pix, []byte{1}) }
+
+	type region struct {
+		name  string
+		add   func(f *file, cut int)
+		size  int
+		below []uint8 // what stands where rows are missing
+	}
+	var regions []region
+	for tmpl := range 4 {
+		for _, typical := range []bool{false, true} {
+			d := genericSegment(pic, 0, 0, opOr, tmpl, defaultAT(tmpl), typical)
+			regions = append(regions, region{fmt.Sprintf("generic %d %v", tmpl, typical), func(f *file, cut int) {
+				f.add(38, d[:len(d)-cut])
+			}, len(d), make([]uint8, w*h)})
+		}
+	}
+	for tmpl := range 2 {
+		e := newEncoder()
+		e.refine(refineContexts(), pic, old, 0, 0, tmpl, refineAT, false)
+		d := append(regionInfo(w, h, 0, 0, opReplace), byte(tmpl))
+		if tmpl == 0 {
+			d = append(d, atBytes(refineAT)...)
+		}
+		d = append(d, e.flush()...)
+		regions = append(regions, region{fmt.Sprintf("refined %d", tmpl), func(f *file, cut int) {
+			f.add(38, genericSegment(old, 0, 0, opOr, 0, defaultAT(0), false))
+			f.add(42, d[:len(d)-cut])
+		}, len(d), old.pix})
+	}
+	for _, c := range regions {
+		for cut := 1; cut < c.size-40; cut += c.size/25 + 1 {
+			short := &file{} // the data of the region is, or the file
+			short.page(w, h, 0)
+			c.add(short, cut)
+			short.add(segEndOfPage, nil)
+			file := &file{}
+			file.page(w, h, 0)
+			c.add(file, 0)
+			for i, data := range [][]byte{short.b, file.b[:len(file.b)-cut]} {
+				pix, err := decode(data, nil, w, h)
+				if err == nil && cut > 40 || !known(err) || len(pix) != w*h {
+					t.Fatalf("%s, %d bytes less: %v", c.name, cut, err)
+				}
+				wrong := 0
+				for y := range h {
+					row := pix[y*w:][:w]
+					if !bytes.Equal(row, pic.row(y)) && !bytes.Equal(row, c.below[y*w:][:w]) {
+						wrong++
+					}
+				}
+				if wrong > 3 || cut <= 2 && !bytes.Equal(pix, pic.pix) {
+					t.Errorf("%s, %d of %d bytes less (%d): %d wrong rows, %d black, not %d", c.name, cut, c.size, i, wrong, black(pix), black(pic.pix))
+				}
+			}
+		}
+	}
+}
+
+// The letters before the end of a text region that is cut short stay, and no more
+// than a few wrong ones come after them.
+func TestCutShortText(t *testing.T) {
+	const w, h, rows, columns, size = 1000, 800, 35, 60, 12 * 16
+	r := rand.New(rand.NewPCG(1, 2))
+	var syms []*bitmap
+	for range 20 {
+		b := newTestBitmap(12, 16)
+		for range 90 {
+			set(b, r.IntN(12), r.IntN(16))
+		}
+		syms = append(syms, b)
+	}
+	e, cx := newEncoder(), newTextContexts(codeLen(len(syms)))
+	want := newTestBitmap(w, h)
+	d := &decoder{work: 1 << 40}
+	var until []int // the bytes that are out after each letter
+	e.integer(&cx.dt, 0)
+	for row := range rows {
+		e.integer(&cx.dt, 22)
+		e.integer(&cx.fs, int64(b2i(row == 0)*10))
+		for k := range columns {
+			if k > 0 {
+				e.integer(&cx.ds, 4)
+			}
+			id := r.IntN(len(syms))
+			e.id(cx.id, codeLen(len(syms)), id)
+			d.lay(want, syms[id], 10+15*k, 22*(row+1), opOr)
+			until = append(until, len(e.out))
+		}
+		e.integer(&cx.ds, oob)
+	}
+	data := e.flush()
+	for n := 10; n < len(data); n += 7 {
+		f := &file{}
+		f.page(w, h, 0)
+		dict := f.add(segSymbols, arithDict(syms, 0, 0, 0, genericContexts()))
+		text := append(append(regionInfo(w, h, 0, 0, opOr), 0, 1<<4), u32(rows*columns)...)
+		f.add(6, append(text, data[:n]...), dict)
+		f.add(segEndOfPage, nil)
+		pix, err := decode(f.b, nil, w, h)
+		if !known(err) || err == nil && n < len(data)-20 {
+			t.Fatalf("%d of %d bytes: %v", n, len(data), err)
+		}
+		wrong := 0
+		for i, v := range pix {
+			wrong += b2i(v > want.pix[i])
+		}
+		if wrong > 12*size {
+			t.Errorf("%d of %d bytes: %d pixels too many", n, len(data), wrong)
+		}
+		for i, last := range until {
+			if last > n-3 {
+				break
+			}
+			x, y := 10+15*(i%columns), 22*(i/columns+1)
+			for j := y; j < y+16; j++ {
+				if row := want.row(j)[x : x+12]; !slices.EqualFunc(pix[j*w+x:][:12], row, func(got, w uint8) bool { return got >= w }) {
+					t.Fatalf("%d of %d bytes: letter %d is lost, %v", n, len(data), i, err)
+				}
+			}
+		}
+	}
+}
+
 // What may follow the last segment, and what not.
 func TestAfterTheSegments(t *testing.T) {
 	pic := testPicture()
@@ -1281,6 +1419,37 @@ func TestOpenLength(t *testing.T) {
 		f.add(segEndOfPage, nil)
 		if pix, err := decode(f.b, nil, testW, testH); err != nil || !bytes.Equal(pix, pic.pix) {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// Of a region of unknown length whose end is missing the rows before that stay.
+func TestOpenLengthCutShort(t *testing.T) {
+	pic := testPicture()
+	w := &bitWriter{}
+	w.mmr(pic)
+	for name, d := range map[string][]byte{
+		"arithmetic": genericSegment(pic, 0, 0, opOr, 0, defaultAT(0), false),
+		"MMR":        append(append(append(regionInfo(testW, testH, 0, 0, opOr), 1), w.b...), 0, 0),
+	} {
+		f := &file{}
+		f.page(testW, testH, 0)
+		start := len(f.b)
+		f.add(38, d)
+		copy(f.b[start+7:], []byte{255, 255, 255, 255})
+		f.b = append(f.b, u32(testH)...)
+		for _, less := range []int{1, 4, 5, 6, 20, 60, 120} { // the height, the mark and more
+			pix, err := decode(f.b[:len(f.b)-less], nil, testW, testH)
+			if !errors.Is(err, ErrFormat) || len(pix) != testW*testH {
+				t.Fatalf("%s, %d bytes less: %v", name, less, err)
+			}
+			right := 0
+			for right < testH && bytes.Equal(pix[right*testW:][:testW], pic.row(right)) {
+				right++
+			}
+			if less <= 6 && right < testH || right < 20 {
+				t.Errorf("%s, %d of %d bytes less: %d rows, %v", name, less, len(f.b), right, err)
+			}
 		}
 	}
 }

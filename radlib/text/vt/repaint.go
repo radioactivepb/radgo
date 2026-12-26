@@ -260,7 +260,7 @@ func (s *Screen) repaintScrolls(n int) {
 	}
 	// A program's output, not a line editor's: the repaint is over.
 	r.printed = true
-	if r.live && s.repaintWhole() {
+	if r.live && (r.done || s.repaintWhole()) {
 		s.takeRepaint()
 	}
 	if !r.live {

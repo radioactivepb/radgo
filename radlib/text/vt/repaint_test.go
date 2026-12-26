@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -108,6 +109,29 @@ func numbered(from, to int) (out []string) {
 		out = append(out, fmt.Sprintf("line-%d", i))
 	}
 	return out
+}
+
+// TestRepaintInPiecesThenOutput: a program prints right after a repaint
+// that comes in several Writes. The repaint can look whole before its last
+// piece, which only places the cursor; the rows the output then scrolls off
+// are the repaint's, and not there a second time.
+func TestRepaintInPiecesThenOutput(t *testing.T) {
+	for piece := range 60 {
+		c := newConsole(80, 25)
+		for _, l := range numbered(1, 40) {
+			c.print(l + "\r\n")
+		}
+		c.print("$ ")
+		c.size(49, 24)
+		c.con.Write([]byte("\r\nline-41\r\n$ "))
+		c.paint += "\r\nline-41\r\n$ "
+		c.send(piece)
+		c.term.RepaintDone()
+		want := append(numbered(1, 40), "$", "line-41", "$")
+		if got := c.term.testLines(); !slices.Equal(got, want) {
+			t.Errorf("in pieces of %d:\n got %q\nwant %q", piece, got, want)
+		}
+	}
 }
 
 // TestRepaintRecorded plays back what a real pseudo console sent for

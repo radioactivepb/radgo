@@ -533,8 +533,10 @@ func smooth(bm []uint8, w, h int, sw float64, most int) (hairs bool) {
 // Limits for keepHairs: a stroke 1 px wide is at least hairSW stroke widths
 // and hairLeast pixels long, and noise is shorter. Dust bends, so a stroke is
 // straight to a pixel, has no end in the open, as a small circle, or has
-// hairBent times that many pixels. No more than one in
-// hairShare of the shapes that Trace accepts may be such strokes.
+// hairBent times that many pixels. A shorter one counts where it joins wider
+// ink at both ends: the stroke of a scan can be 1 px wide in places only. No
+// more than one in hairShare of the shapes that Trace accepts may be such
+// strokes.
 const (
 	hairSW    = 2.5
 	hairLeast = 7.0
@@ -544,9 +546,9 @@ const (
 
 // keepHairs puts the strokes 1 px wide back into out, which smooth took out
 // of the drawing bm: of the pixels hairs, those that hang together over at
-// least least pixels, each where it bridges two runs of ink. Of more than
-// most strokes, as in a tint of fine lines, it takes the longest. It
-// reports whether there are any.
+// least least pixels, or join wider ink, each where it bridges two runs of
+// ink. Of more than most strokes, as in a tint of fine lines, it takes the
+// longest. It reports whether there are any.
 func keepHairs(bm, out []uint8, w int, hairs []int, least float64, most int) bool {
 	const hair = 2
 	for _, i := range hairs {
@@ -572,7 +574,12 @@ func keepHairs(bm, out []uint8, w int, hairs []int, least float64, most int) boo
 			}
 		}
 		long, bent := extent(px[from:], w)
-		if float64(long) < least || bent && float64(len(px)-from) < hairBent*least && freeEnd(bm, px[from:], w) {
+		if float64(long) < least {
+			if !joins(out, px[from:], w) {
+				px = px[:from]
+				continue
+			}
+		} else if bent && float64(len(px)-from) < hairBent*least && freeEnd(bm, px[from:], w) {
 			px = px[:from]
 			continue
 		}
@@ -600,6 +607,32 @@ func keepHairs(bm, out []uint8, w int, hairs []int, least float64, most int) boo
 		}
 	}
 	return len(strokes) > 0
+}
+
+// joins reports whether the pixels px touch ink that smooth keeps, 1 in out,
+// at two places or more that do not touch each other.
+func joins(out []uint8, px []int, w int) bool {
+	var on []int
+	for _, p := range px {
+		for _, q := range [8]int{p - w - 1, p - w, p - w + 1, p - 1, p + 1, p + w - 1, p + w, p + w + 1} {
+			if out[q] == 1 && !slices.Contains(on, q) {
+				on = append(on, q)
+			}
+		}
+	}
+	if len(on) == 0 {
+		return false
+	}
+	first := on[:1:1] // and what touches it, and what touches that
+	for k := 0; k < len(first); k++ {
+		for _, q := range on {
+			dx, dy := q%w-first[k]%w, q/w-first[k]/w
+			if dx*dx <= 1 && dy*dy <= 1 && !slices.Contains(first, q) {
+				first = append(first, q)
+			}
+		}
+	}
+	return len(first) < len(on)
 }
 
 // freeEnd reports whether a stroke 1 px wide, the pixels px of the drawing

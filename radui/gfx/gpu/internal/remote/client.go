@@ -77,6 +77,8 @@ type Device struct {
 	last     time.Time // when the last one was submitted
 	flying   []*frame
 	free     []*frame
+	restIn   time.Duration // restAfter, but for tests
+	resting  *time.Timer   // until rest, or nil
 	wakers   map[waker]func()
 	released bool
 	// stuck means that somebody has waited in vain and the helper has said
@@ -114,7 +116,7 @@ func Open(o Options) (*Device, error) {
 	if err != nil {
 		return nil, fmt.Errorf("remote: %w: %w", ErrStart, err)
 	}
-	d := &Device{proc: p, log: o.Log, lim: cardLimits, lost: make(chan struct{}), wakers: map[waker]func(){}, more: make(chan struct{}, 1)}
+	d := &Device{proc: p, log: o.Log, lim: cardLimits, restIn: restAfter, lost: make(chan struct{}), wakers: map[waker]func(){}, more: make(chan struct{}, 1)}
 	if o.Software {
 		d.lim = softwareLimits
 	}
@@ -836,6 +838,9 @@ func (d *Device) Close() {
 	d.proc.kill()
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.resting != nil {
+		d.resting.Stop()
+	}
 	for _, f := range d.free {
 		f.release()
 	}

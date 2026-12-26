@@ -40,7 +40,7 @@ The [CHANGELOG](../CHANGELOG.md) has every fix.
 
 ## What you can now rely on
 
-These packages were Experimental in 0.6 and are Stable now, so from 1.0 they change only in compatible ways ([API.md](../API.md#compatibility-and-deprecation)):
+These packages were Experimental in 0.6 and are Stable now, so from 1.0 they change only in compatible ways ([API.md](../API.md#compatibility-and-deprecation), which also lists [what the promise leaves out](../API.md#what-the-promise-leaves-out)):
 
 - `radlib/app/crash`, `app/logging`, `app/settings`
 - `radlib/auth/oauth2`, `auth/oidc`, `auth/sasl`
@@ -56,7 +56,7 @@ These packages were Experimental in 0.6 and are Stable now, so from 1.0 they cha
 - `radlib/web/html/sanitize`, `web/pagemeta`
 - `radui/gfx/gpu`
 
-Some names in them are still marked Experimental, among them: `Item.Key` and the `Explicit` fields of `encoding/feed`; `ansi.Cut`; `StartDetached`, `End`, `Ancestors`, `CleanEnviron` and `Holders` of `sys/proc`, with their types; `Cache.AddTTL` and `Unlocked.AddTTL` of `storage/lru`; `Config.PasswordCredentials` and `ParseRedirect` of `auth/oauth2`; `Decoder` of `media/opus`; `Port.Drain` of `sys/serial`; `Options.Path` of `net/netrc`; `Options.ListHidden` of `net/ftp`; `DiscoverService` of `net/webdav`; `Eject` and `Watch` of `sys/volume`; `ReadSensors` of `sys/sysinfo`, with its types; `Sleeping`, `Resumed` and `Event.Slept` of `sys/power`; the backends `Portal` and `Balloon`, `Options.StartOnClick`, `IsActivation` and `ActivationArg` of `sys/notify`; in `text/vt` the calls that follow a shell's redraw (such as `ResizeAtRedraw`, `SetShellEditing` and `PtySized`), `CachedHistory`, `PromptMark.Out` and others; `Renderer.WindowRenderer` of `gfx/gpu`; and in `sys/tray` `OnMenu`, `CloseMenu`, `WaitForHost`, `OnScroll`, the status and the attention icon. Many single names in `radui/widget`, `radui/window` and other packages that were already Stable lost their mark too.
+Some names in them are still marked Experimental, among them: `Item.Key` and the `Explicit` fields of `encoding/feed`; `ansi.Cut`; `StartDetached`, `End`, `Ancestors`, `CleanEnviron` and `Holders` of `sys/proc`, with their types; `Cache.AddTTL` and `Unlocked.AddTTL` of `storage/lru`; `Config.PasswordCredentials` and `ParseRedirect` of `auth/oauth2`; `Verifier.Verify` of `auth/oidc`; `Decoder` of `media/opus`; `Port.Drain` of `sys/serial`; `Options.Path` of `net/netrc`; `Options.ListHidden` of `net/ftp`; `DiscoverService` of `net/webdav`; `Eject` and `Watch` of `sys/volume`; `ReadSensors` of `sys/sysinfo`, with its types; `Sleeping`, `Resumed` and `Event.Slept` of `sys/power`; the backends `Portal` and `Balloon`, `Options.StartOnClick`, `IsActivation` and `ActivationArg` of `sys/notify`; in `text/vt` the calls that follow a shell's redraw (such as `ResizeAtRedraw`, `SetShellEditing` and `PtySized`), `CachedHistory`, `PromptMark.Out` and others; `Renderer.WindowRenderer` of `gfx/gpu`; and in `sys/tray` `OnMenu`, `CloseMenu`, `WaitForHost`, `OnScroll`, the status and the attention icon. Many single names in `radui/widget`, `radui/window` and other packages that were already Stable lost their mark too.
 
 The whole list is [What is Stable in 1.0](stable-in-1.0.md). What is still marked Experimental, a package or a name, can change in any minor release. A package says so under "Status" in its documentation, and a name in its own comment.
 
@@ -73,6 +73,7 @@ The whole list is [What is Stable in 1.0](stable-in-1.0.md). What is still marke
 - `radlib/sys/appctl` (Experimental): `AskQuit` and `BringToFront` take a `proc.Process`; `proc.Find(pid)` gives one.
 - `radlib/image/svg` (Experimental), only for programs that read or change an `Element`: `Children` and `Content` are iterators now (`for c := range e.Children()`), and the field `Attr` is gone; read attributes with `Attrib` or `EachAttr`. Edit with `SetAttrib`, `RemoveAttrib`, `AppendChild`, `InsertBefore`, `RemoveChild`, `Remove`, `AppendText` and `SetText`, not by appending to the fields.
 - `radlib/image/svg`: `Render` and `RenderNode` no longer use the canvas's opacity and blend mode, which only some content followed; to fade a drawing, call them between `SaveLayer` and `Restore`. A document of more than 256 MB gives `ErrTooLarge` and isn't cut off any more.
+- `radlib/text/vt`: `Screen.CellText` gives "" for the right half of a wide character, where it gave "\x00".
 - `radui/widget/terminal/keymap` (Experimental): `Key` has a second parameter, the text the key typed; pass "" for none.
 - `radui/gfx` and `radlib/image/gfx`: `Surface.Frozen` (Experimental) is gone; only the renderer needed it. Drawing on a frozen `Surface` ends the promise of `Freeze` by itself. After writing to `Pix` directly, call `Freeze` again before the next frame that draws it.
 - `radlib/sys/winname` (Experimental): `MaxPath` is gone; an app that used it writes 1024.

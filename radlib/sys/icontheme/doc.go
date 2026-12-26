@@ -71,4 +71,5 @@
 // reported; call UserTheme again. On Windows and macOS there are no icon
 // themes: UserTheme returns "hicolor" and lookups find only what the
 // search path holds (the tests run there on GitHub's machines).
+// Which of a theme's files is chosen when none matches exactly may be refined.
 package icontheme

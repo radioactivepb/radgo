@@ -27,7 +27,9 @@ import (
 type Image struct {
 	ID     uint32
 	Number uint32
-	Pix    *image.RGBA // the frame shown
+	// Pix is the frame shown. It must not be modified. When the pixels
+	// change it is another *image.RGBA.
+	Pix *image.RGBA
 
 	animation *animation // frames, once a=f adds some (animation.go)
 
@@ -158,7 +160,8 @@ type emptyRows struct {
 // SetCellPixels tells the screen the size of a cell in pixels, so images
 // can be sized in cells and size queries answered. Images that are shown
 // already get larger or smaller with the cells, so that they stay on the
-// cells they cover.
+// cells they cover. Until it is called a cell is 8 by 16 pixels. Each side is
+// limited to 1 to 1024.
 func (s *Screen) SetCellPixels(w, h int) {
 	w, h = min(max(w, 1), maxCellPixels), min(max(h, 1), maxCellPixels)
 	if w == s.cellW && h == s.cellH {
@@ -204,7 +207,9 @@ func (s *Screen) DroppedImageBytes() int64 { return s.gfx.dropped }
 
 // Images returns the placements visible in a view scrolled back by offset,
 // from the lowest to the topmost: by z, and with the same z in the order
-// in which the program first sent the images, as in kitty.
+// in which the program first sent the images, as in kitty. The placements and
+// images belong to the Screen: only read them, and only until the next call
+// that changes it.
 func (s *Screen) Images(offset int) []ImageView {
 	s.dropScrolledOff()
 	var out []ImageView

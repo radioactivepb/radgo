@@ -28,7 +28,9 @@ const (
 	DefaultMaxPixels = 1 << 26
 )
 
-// MakeOptions bound Make. A nil *MakeOptions means all defaults.
+// MakeOptions bound Make. A nil *MakeOptions means all defaults. A Cache
+// records a file over a limit as failed under Options.App: change App when you
+// raise a limit or add a decoder, or such files stay failed.
 type MakeOptions struct {
 	// MaxFileBytes bounds the bytes read from the file. Zero or negative
 	// means DefaultMaxFileBytes.

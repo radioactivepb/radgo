@@ -16,7 +16,12 @@
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages"). Checked with the OIDC Core at_hash/c_hash
+// experimental packages"), with one large exception: [Verifier.Verify], the
+// call that checks an ID token and so the main one of the package, is still
+// Experimental. It leaves the nonce to the caller, who can forget it, and may
+// take options that check it.
+//
+// Checked with the OIDC Core at_hash/c_hash
 // examples and tried against Keycloak 26.8.4 and Dex (the module of
 // December 2026), each run locally: discovery, ID tokens signed with
 // RS256, RS384, RS512, PS256, PS384, PS512, ES256, ES384, ES512 and EdDSA

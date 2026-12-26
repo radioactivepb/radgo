@@ -15,12 +15,16 @@ import (
 // ActivationArg is the first argument Windows gives the program when a
 // click on one of its notifications starts it (Options.StartOnClick).
 // COM adds "-Embedding" after it. See IsActivation.
+//
+// Experimental: goes with Options.StartOnClick; the argument may change.
 const ActivationArg = "--radlib-notification"
 
 // IsActivation reports whether args (os.Args) are those of a program that
 // a click on a notification started (Options.StartOnClick). Check it
 // before parsing flags: the click itself then arrives in Events. It is
 // always false on systems other than Windows.
+//
+// Experimental: goes with Options.StartOnClick.
 func IsActivation(args []string) bool {
 	return len(args) > 1 && args[1] == ActivationArg
 }

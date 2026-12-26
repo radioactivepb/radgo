@@ -48,7 +48,9 @@
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages").
+// experimental packages"), but for the names marked Experimental: the
+// backends Portal and Balloon, and Options.StartOnClick with what belongs
+// to it. New can still choose those two backends by itself.
 //
 // The freedesktop.org and portal backends are tested against
 // a fake notification server and a fake portal on a private bus. On KDE
@@ -358,6 +360,9 @@ type Options struct {
 	// with ActivationArg as its first argument. See "Clicks that start
 	// the program" in the package doc. Other systems and backends ignore
 	// it.
+	//
+	// Experimental: Windows only, tried by hand once, and how a click
+	// starts a program on Linux and macOS is not designed yet.
 	StartOnClick bool
 	// CallTimeout bounds Send, Withdraw and Capabilities, and each of
 	// New's setup requests, when the context they were given has no
@@ -398,9 +403,19 @@ type Backend string
 
 const (
 	Freedesktop Backend = "freedesktop" // org.freedesktop.Notifications
-	Portal      Backend = "portal"      // org.freedesktop.portal.Notification
 	MacOS       Backend = "macos"       // UserNotifications or AppleScript
-	Balloon     Backend = "balloon"     // Windows notification area balloon (Shell_NotifyIconW NIF_INFO)
+
+	// Portal is org.freedesktop.portal.Notification.
+	//
+	// Experimental: only run against a fake portal, never against
+	// xdg-desktop-portal itself.
+	Portal Backend = "portal"
+
+	// Balloon is the Windows notification area balloon (Shell_NotifyIconW
+	// with NIF_INFO).
+	//
+	// Experimental: no balloon has been seen on a real Windows desktop.
+	Balloon Backend = "balloon"
 )
 
 // WinRT is the Windows toast backend (Windows.UI.Notifications): buttons,

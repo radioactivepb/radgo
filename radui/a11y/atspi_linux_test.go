@@ -281,10 +281,11 @@ func TestAdapter(t *testing.T) {
 	}
 	next := sampleTree("Save", "héllo, wörld", 3)
 	next.Nodes[4].Value.Now = 4
+	next.Nodes[3].Description = "Copy"
 	a.Update(7, next)
 	var got []string
 	deadline := time.After(5 * time.Second)
-	for len(got) < 6 {
+	for len(got) < 5 {
 		select {
 		case m := <-cl.sig:
 			vs, _ := m.Values()
@@ -293,25 +294,34 @@ func TestAdapter(t *testing.T) {
 			t.Fatalf("events so far: %q", got)
 		}
 	}
+	// The field gets the focus and changes at once: nothing of its text
+	// is told, as Orca would take the caret as the focus having moved and
+	// say nothing (radgo #651). The focus comes last.
 	want := []string{
 		"7_2 StateChanged:focused:0 0 0",
 		"7_2 PropertyChange:accessible-name:0 0 Save",
-		"7_3 TextChanged:insert:5 1 ,",
-		"7_3 TextCaretMoved::12 0 0",
-		"7_3 TextSelectionChanged::0 0 0",
+		"7_3 PropertyChange:accessible-description:0 0 Copy",
 		"7_4 PropertyChange:accessible-value:0 0 4",
+		"7_3 StateChanged:focused:1 0 0",
 	}
-	if !reflect.DeepEqual(got, want) {
+	if !reflect.DeepEqual(got[:len(want)], want) {
 		t.Errorf("events\n got %q\nwant %q", got, want)
 	}
-	select {
-	case m := <-cl.sig:
-		vs, _ := m.Values()
-		if m.Path != field || m.Member != "StateChanged" || vs[0] != "focused" || vs[1] != int32(1) {
-			t.Errorf("last event %s %s %v", m.Path, m.Member, vs)
+	// Typing in the field that has the focus is told.
+	typed := sampleTree("Save", "héllo, wörld!", 3)
+	typed.Nodes[4].Value.Now = 4
+	typed.Nodes[3].Description = "Copy"
+	a.Update(7, typed)
+	for _, want := range []string{"TextChanged insert", "TextCaretMoved ", "TextSelectionChanged "} {
+		select {
+		case m := <-cl.sig:
+			vs, _ := m.Values()
+			if got := fmt.Sprintf("%s %s", m.Member, vs[0]); m.Path != field || got != want {
+				t.Errorf("typing: %s on %s, want %s", got, m.Path, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("no text event", want)
 		}
-	case <-time.After(5 * time.Second):
-		t.Error("no focus event")
 	}
 	a.Remove(7)
 	select {

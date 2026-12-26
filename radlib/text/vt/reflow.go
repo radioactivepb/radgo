@@ -1076,8 +1076,8 @@ func (s *Screen) joinCutLine() {
 // toLineEnd is called before a line break that comes after a CR, with a Resize
 // between the two. The cursor went back on a line that was printed, and that
 // line can take more rows now: the line break is after the last of them, and
-// what comes next must not be written over the others. (A line editor moves
-// by the rows it counts itself.)
+// what comes next must not be written over the others, or start further right.
+// (A line editor moves by the rows it counts itself.)
 func (s *Screen) toLineEnd() {
 	if s.buf != s.primary || s.repaints || s.editStash != nil || s.atReadline() {
 		return
@@ -1085,6 +1085,7 @@ func (s *Screen) toLineEnd() {
 	for s.cur.y < s.bot && wrappedLine(s.primary.lines[s.cur.y]) {
 		s.cur.y++
 	}
+	s.carriageReturn() // a wider window has the character it was on further right
 }
 
 // endCutLine is called before a line break. When that scrolls the line that has

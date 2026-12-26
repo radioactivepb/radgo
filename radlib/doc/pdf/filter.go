@@ -544,7 +544,7 @@ func applyFilter(name Name, parms Dict, data []byte, max int64, stage *FilterSta
 	case "ASCIIHexDecode":
 		out, found = asciiHexDecode(data)
 	case "ASCII85Decode":
-		out, found = ascii85Decode(data)
+		out, found, err = ascii85Decode(data, max)
 	case "RunLengthDecode":
 		out, found, err = runLengthDecode(data, max)
 	case "CCITTFaxDecode":
@@ -560,7 +560,7 @@ func applyFilter(name Name, parms Dict, data []byte, max int64, stage *FilterSta
 		return nil, err
 	}
 	if name == "FlateDecode" || name == "LZWDecode" {
-		p, err := predict(out, parms)
+		p, err := predict(out, parms, max)
 		if err != nil {
 			// Return what was decoded with the error, so runPlan charges
 			// it to MaxDecodeTotal; the data is not used.
@@ -745,11 +745,13 @@ func asciiHexDecode(data []byte) (out []byte, found flaws) {
 // ascii85Decode finds the data cut when it lacks its '~', and damaged when it
 // has bytes that cannot be there (they are skipped), a group above 32 bits
 // or, before the '~', a last group of one character.
-func ascii85Decode(data []byte) (out []byte, found flaws) {
+//
+// Four bytes for a 'z' can pass max; every other group shrinks.
+func ascii85Decode(data []byte, max int64) (out []byte, found flaws, err error) {
 	if i := bytes.Index(data, []byte("<~")); i >= 0 && bytes.TrimSpace(data[:i]) == nil {
 		data = data[i+2:]
 	}
-	out = make([]byte, 0, len(data)*4/5)
+	out = make([]byte, 0, min(int64(len(data))/5*4+4, max))
 	var v uint32
 	n := 0
 	ended := false
@@ -762,6 +764,9 @@ func ascii85Decode(data []byte) (out []byte, found flaws) {
 			continue
 		case c == 'z' && n == 0:
 			out = append(out, 0, 0, 0, 0)
+			if int64(len(out)) > max {
+				return nil, 0, ErrTooLarge
+			}
 			continue
 		case c < '!' || c > 'u':
 			found |= flawDamaged
@@ -794,7 +799,10 @@ end:
 	case n == 1:
 		found |= flawDamaged
 	}
-	return out, found
+	if int64(len(out)) > max {
+		return nil, 0, ErrTooLarge
+	}
+	return out, found, nil
 }
 
 // runLengthDecode finds the data cut when it ends without its end mark.
@@ -825,8 +833,9 @@ func runLengthDecode(data []byte, max int64) (out []byte, found flaws, err error
 	return out, flawCut, nil
 }
 
-// predict undoes a PNG or TIFF predictor.
-func predict(data []byte, d Dict) ([]byte, error) {
+// predict undoes a PNG or TIFF predictor. A PNG row that the data cuts short
+// is filled with zeros, which can pass max; nothing else grows.
+func predict(data []byte, d Dict, max int64) ([]byte, error) {
 	pred := intParm(d, "Predictor", 1)
 	if pred <= 1 {
 		return data, nil
@@ -867,6 +876,9 @@ func predict(data []byte, d Dict) ([]byte, error) {
 	}
 	if rowLen == 0 {
 		return nil, nil
+	}
+	if rows := (int64(len(data)) + rowLen64) / (rowLen64 + 1); rows*rowLen64 > max {
+		return nil, ErrTooLarge
 	}
 	out := make([]byte, 0, len(data)/(rowLen+1)*rowLen)
 	prior := make([]byte, rowLen)

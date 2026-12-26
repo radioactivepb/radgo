@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"runtime"
 	"strings"
 	"sync"
@@ -80,7 +81,7 @@ func TestPredictHugeRow(t *testing.T) {
 		d["Predictor"] = pred
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
-		out, err := predict([]byte{2, 1, 2, 3, 4, 5, 6, 7, 8}, d)
+		out, err := predict([]byte{2, 1, 2, 3, 4, 5, 6, 7, 8}, d, math.MaxInt64)
 		runtime.ReadMemStats(&after)
 		if err != nil {
 			t.Fatal(err)
@@ -97,7 +98,7 @@ func TestPredictHugeRow(t *testing.T) {
 // Rows that do fit still decode.
 func TestPredictPNGRows(t *testing.T) {
 	d := Dict{"Predictor": int64(12), "Columns": int64(3)}
-	out, err := predict([]byte{2, 1, 2, 3, 2, 1, 1, 1}, d)
+	out, err := predict([]byte{2, 1, 2, 3, 2, 1, 1, 1}, d, math.MaxInt64)
 	if err != nil || !bytes.Equal(out, []byte{1, 2, 3, 2, 3, 4}) {
 		t.Errorf("got %v, %v", out, err)
 	}

@@ -1346,6 +1346,16 @@ func TestUIATerminalOutput(t *testing.T) {
 	if d := time.Since(start); d >= speechPause {
 		t.Errorf("completed: said after %v", d)
 	}
+
+	// So is the * for a letter of a password, which Narrator would say.
+	keys.Enter()
+	row("$ make\nbuild failed\nPassword: |")
+	r.notesOf(1)
+	keys.Text("z")
+	row("$ make\nbuild failed\nPassword: *|")
+	if got, want := r.notesOf(1), []string{"*" + how}; !slices.Equal(got, want) {
+		t.Errorf("hidden letter: %q, want %q", got, want)
+	}
 	show("$ make\nbuild failed\n$ ls|")
 
 	// The provider raising it is the terminal's element.

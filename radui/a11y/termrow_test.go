@@ -66,7 +66,7 @@ func TestTerminalRow(t *testing.T) {
 		{"a suggestion drawn before the cursor is back", []string{"$ g|", "!i", "$ git commit|", "$ gi|t commit"}, nil},
 		{"with the command's output", []string{"$ |", "!ls -l\r", "$ ls -l\nfile\n$ |"}, []string{"file/$"}},
 		{"ahead of the prompt", []string{"$ a|", "!\rls", "$ a\nls|", "$ a\nout\n$ ls|"}, []string{"out/$ ls"}},
-		{"stars", []string{"Password: |", "!abc", "Password: ***|"}, nil},
+		{"stars that were typed", []string{"$ |", "!ls *", "$ ls *|", "!.go", "$ ls *.go|", "!*•#", "$ ls *.go*•#|"}, nil},
 		{"erased", []string{"$ lsx|", "!^", "$ ls|", "!^", "$ l|"}, nil},
 		{"the caret moves over a word", []string{"$ make |test", "!^", "$ make test|"}, nil},
 		{"Tab in a form", []string{"[|a ] [b ]", "!\t", "[a ] [|b ]"}, nil},
@@ -120,7 +120,7 @@ func TestTerminalRow(t *testing.T) {
 // that doesn't show leaves no more than a count.
 func TestTerminalRowTyping(t *testing.T) {
 	rng := rand.New(rand.NewSource(2))
-	const text = "git commit -m 'two words' é日 /usr/lib"
+	const text = "git commit -m 'two words' é日 /usr/lib *.go ** #1 •·"
 	runes := []rune(text)
 	for range 3000 {
 		r := newSpeechRun(rng.Intn(2) == 0)
@@ -144,5 +144,61 @@ func TestTerminalRowTyping(t *testing.T) {
 		if got := r.take(); got != nil {
 			t.Fatalf("said %q", got)
 		}
+	}
+}
+
+// What shows for the letters of a password is said on Windows, where that
+// stops Narrator's own echo of the letters (#613). VoiceOver has none.
+func TestTerminalHiddenLetters(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		steps []string
+		want  []string
+	}{
+		{"one by one", []string{"Password: |", "!z", "Password: *|", "!q", "Password: **|"}, []string{"*", "*"}},
+		{"at once", []string{"Password: |", "!abc", "Password: ***|"}, []string{"***"}},
+		{"in two", []string{"Password: |", "!abc", "Password: **|", "Password: ***|"}, []string{"**", "*"}},
+		{"dots", []string{"PIN |", "!1", "PIN •|", "!2", "PIN ••|"}, []string{"•", "•"}},
+		{"a star among them", []string{"Password: |", "!a*b", "Password: ***|"}, []string{"***"}},
+		{"stars shown as dots", []string{"PIN |", "!*", "PIN •|"}, []string{"•"}},
+		{"in a box", []string{"[|    ]", "!a", "[*|   ]", "!b", "[**|  ]"}, []string{"*", "*"}},
+		{"on an empty row", []string{"PIN?\n|", "!1", "PIN?\n*|"}, []string{"*"}},
+		{"into the next row", []string{"a\nPIN *|\n", "!1", "a\nPIN **\n|", "!22", "a\nPIN **\n**|"}, []string{"**"}},
+		{"after output", []string{"x|", "!\r", "x\nPIN: |", "!1", "x\nPIN: *|"}, []string{"PIN:/*"}},
+		{"before output", []string{"PIN: |", "!1", "PIN: *|", "!\r", "PIN: *\nok\n$ |"}, []string{"*", "ok/$"}},
+		{"nothing shows", []string{"PIN: |", "!12", "PIN: |"}, nil},
+	} {
+		for _, latest := range []bool{false, true} {
+			r := newSpeechRun(latest)
+			var keys TypedKeys
+			for _, s := range c.steps {
+				if k, ok := strings.CutPrefix(s, "!"); ok {
+					press(&keys, k, r.now)
+				} else {
+					i := strings.Index(s, "|")
+					r.show(termTree(&Text{Value: s[:i] + s[i+1:], Caret: i, Typed: keys}))
+				}
+			}
+			got := r.take()
+			if latest {
+				if s := strings.Join(got, ""); strings.ContainsAny(s, "*•") {
+					t.Errorf("%s: said %q for VoiceOver", c.name, got)
+				}
+			} else if !reflect.DeepEqual(got, c.want) {
+				t.Errorf("%s: said %q, want %q", c.name, got, c.want)
+			}
+		}
+	}
+}
+
+// It is said without a wait for more, or Narrator is through with the letter.
+func TestTerminalHiddenLetterAtOnce(t *testing.T) {
+	r := newSpeechRun(false)
+	var keys TypedKeys
+	r.show(termTree(&Text{Value: "Password: ", Caret: 10, Typed: keys}))
+	press(&keys, "z", r.now)
+	r.show(termTree(&Text{Value: "Password: *", Caret: 11, Typed: keys}))
+	if at, ok := r.s.due(); !ok || at.After(r.now) {
+		t.Errorf("due at %v, %v; want now, %v", at, ok, r.now)
 	}
 }

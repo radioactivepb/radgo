@@ -200,7 +200,9 @@
 // Tree.Focus in a window whose root is Active: an app does not Announce
 // output. Output is what ends at Text.Caret, which must be at the cursor,
 // with the prompt that follows it. Not said are:
-//   - what the user typed, which the reader echoes itself;
+//   - what the user typed, which the reader echoes itself; but on Windows,
+//     with Text.Typed, a * that shows for a letter of a password is said, as
+//     that stops the reader's echo of the letter;
 //   - what is added to a row that has text, if the app does not fill in
 //     Text.Typed, as nothing tells it from typed letters then. With it, a
 //     name completed with Tab is said, a recalled command as far as it

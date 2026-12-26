@@ -428,7 +428,8 @@ NetIO is the traffic counters of one network interface since it came up (usually
 ```go
 type NetIO struct {
     // Name is the interface name ("eth0", "en0"), or on Windows its
-    // alias ("Ethernet", "Wi-Fi").
+    // alias ("Ethernet", "Wi-Fi"), which the user may have chosen: think
+    // of that before you send it, in a crash report for example.
     Name        string
     RecvBytes   uint64
     SentBytes   uint64

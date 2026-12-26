@@ -34,7 +34,7 @@ err = volume.Eject(ctx, v.Device, nil) // "safely remove" a USB stick
 
 On Linux the list comes from /proc/self/mountinfo, labels from /dev/disk/by\-label, the removable flag from /sys/dev/block, and change notifications from the kernel (polling /proc/self/mountinfo for priority events, as systemd and GIO do). Mount, Unmount and Eject go through UDisks2 on the system bus, as file managers do, so the system's polkit rules decide what the user may do and may ask for a password. On macOS the list comes from getfsstat and change notifications from polling. On Windows the list is the drive letters (GetLogicalDrives, GetDriveType, GetVolumeInformation) and changes are found by polling. Free space comes from statfs or GetDiskFreeSpaceEx.
 
-What is not supported: Mount, Unmount and Eject return ErrUnsupported on macOS and Windows; the Windows list has drive letters only, not volumes mounted on folders, and a USB hard disk there is reported as not Removable (Windows calls it a fixed drive); on macOS a volume's Label is the last element of its mount point under /Volumes and empty otherwise. In a Flatpak or Snap sandbox the list is the sandbox's own view of the mounts, and UDisks2 is usually out of reach.
+What is not supported yet: Mount, Unmount and Eject return ErrUnsupported on macOS and Windows; the Windows list has drive letters only, not volumes mounted on folders, and a USB hard disk there is reported as not Removable (Windows calls it a fixed drive); on macOS a volume's Label is the last element of its mount point under /Volumes and empty otherwise. In a Flatpak or Snap sandbox the list is the sandbox's own view of the mounts, and UDisks2 is usually out of reach.
 
 ### Status
 

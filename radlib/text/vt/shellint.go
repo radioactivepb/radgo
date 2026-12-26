@@ -897,6 +897,32 @@ func (s *Screen) backToPrompt() {
 	}
 }
 
+// dropUnreached is called at an erase to the end of the screen from column 0.
+// A window too low for the prompt has its first rows in the history, out of
+// the shell's reach: zsh goes up as far as the top of the screen and draws all
+// of the prompt again from there, which left a copy of those rows behind.
+// They are dropped, only when the mark says where the prompt starts, no line
+// break but its own has come since, and there are no more rows than zsh counts
+// (see longerThan), so that no output is among them.
+func (s *Screen) dropUnreached() {
+	p, top := &s.prompt, s.hist.total
+	// (With a size from ResizeAtRedraw still to come, redrawResize sees to it.)
+	if s.pend.armed || s.shell != ShellZsh || s.buf != s.primary || s.repaints || s.cur.y != 0 || !s.shellEditing || s.commandRuns() {
+		return
+	}
+	if !p.set || !p.marked || p.partial || p.lfs > max(p.own, s.promptOwn) || !s.atPrompt() {
+		return
+	}
+	from := p.at.Line
+	if p.at.Col > 0 {
+		from++ // the row is shared with the end of a command's output
+	}
+	if u := s.up; from >= top || from < s.FirstLine() || u.to != top || u.by == 0 || s.longerThan(from) {
+		return
+	}
+	s.dropHistoryFrom(from, nil)
+}
+
 // backToEndMark is called at an erase to the end of the screen from column 0,
 // as zsh starts its prompt with. Before that zsh writes a "%", or "#" for root,
 // in reverse, and as many spaces as go up to the end of the row, and goes back to

@@ -333,3 +333,93 @@ func TestReflowEraseBelowAFullTypedLine(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// In a window too low for the prompt its first rows are in the history, where
+// zsh can't reach them: it goes up to the top of the screen and draws all of it
+// again from there. The old rows are dropped, not left above the new ones.
+func TestReflowDropsPromptRowsZshCannotReach(t *testing.T) {
+	const head, line = "~/project", "> typed"
+	drawing := "\x1b[J\x1b]133;A\a\r\n" + head + "\r\n" + line
+	s, _ := newTest(30, 8)
+	s.SetScrollback(100)
+	s.SetShellEditing(true)
+	s.SetShell(ShellZsh)
+	s.PtySized(30)
+	feed(s, "output\r\n\r"+drawing+"\x1b[?2004h")
+	for _, rows := range []int{2, 8} {
+		s.Resize(30, rows)
+		s.PtySized(30)
+		feed(s, "\r\x1b[2A"+drawing)
+	}
+	if got, want := allText(s), "output\n\n"+head+"\n"+line; got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// Rows in the history are not dropped when something else has printed since the
+// prompt was drawn: it may be among them.
+func TestReflowKeepsRowsAfterOtherOutput(t *testing.T) {
+	const head, line = "~/project", "> typed"
+	drawing := "\x1b[J\x1b]133;A\a\r\n" + head + "\r\n" + line
+	s, _ := newTest(30, 8)
+	s.SetScrollback(100)
+	s.SetShellEditing(true)
+	s.SetShell(ShellZsh)
+	s.PtySized(30)
+	feed(s, "output\r\n\r"+drawing+"\x1b[?2004h")
+	feed(s, "\r\njob one\r\njob two\r\njob three\r\n")
+	s.Resize(30, 2)
+	s.PtySized(30)
+	feed(s, "\r\x1b[2A"+drawing)
+	got := allText(s)
+	for _, want := range []string{"output", "job one", "job two"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q is gone:\n%s", want, got)
+		}
+	}
+}
+
+// Nor are they when a job has printed without a line break, or when the prompt
+// began on the row where a command's output ended.
+func TestReflowKeepsOutputNextToUnreachedPrompt(t *testing.T) {
+	const mark, prompt = "\x1b]133;A\a", "\r\n~/project\r\n> typed"
+	job := strings.Repeat("j", 60) // two rows
+	for _, c := range []struct{ name, out, keeps string }{
+		{"a job", "output\r\n\r\x1b[J" + mark + prompt + "\x1b[?2004h" + job, "typed" + job[:20]},
+		{"no line break", "output\r\nthe end" + mark + prompt + "\x1b[?2004h", "the end"},
+	} {
+		s, _ := newTest(30, 8)
+		s.SetScrollback(100)
+		s.SetShellEditing(true)
+		s.SetShell(ShellZsh)
+		s.PtySized(30)
+		feed(s, c.out)
+		s.Resize(30, 2)
+		s.PtySized(30)
+		feed(s, "\r\x1b[2A\x1b[J"+mark+prompt)
+		if got := allText(s); !strings.Contains(got, c.keeps) {
+			t.Errorf("%s: %q is gone:\n%s", c.name, c.keeps, got)
+		}
+	}
+}
+
+// Once rows were dropped, a cleared screen still grows at the bottom only.
+func TestReflowGrowsAfterDroppedPromptRows(t *testing.T) {
+	const drawing = "\x1b[J\x1b]133;A\a\r\n~/project\r\n> typed"
+	s, _ := newTest(30, 8)
+	s.SetScrollback(100)
+	s.SetShellEditing(true)
+	s.SetShell(ShellZsh)
+	s.PtySized(30)
+	feed(s, "output\r\n\r"+drawing+"\x1b[?2004h")
+	for _, rows := range []int{2, 8} {
+		s.Resize(30, rows)
+		s.PtySized(30)
+		feed(s, "\r\x1b[2A"+drawing)
+	}
+	feed(s, "\x1b[?2004l\r\r\n\x1b]133;C\a\x1b[H\x1b[2Jtop\r\n")
+	s.Resize(30, 12)
+	if got := strings.TrimSpace(rowText(s, 0)); got != "top" {
+		t.Errorf("the first row is %q, want %q", got, "top")
+	}
+}

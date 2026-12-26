@@ -147,8 +147,12 @@ func argRange(a *ffi.CallbackArgs, i int) axRange {
 
 // origin is where the window content's top left is on the screen, y up,
 // from where the element is. It asks AppKit off the main thread, which
-// waits for the answer meanwhile.
+// waits for the answer meanwhile. The handler's thread has no autorelease
+// pool of its own: without one here, the window and view that AppKit looks
+// at on the way would stay as long as the thread does.
 func (s *axShown) origin(self darwin.ID) gfx.Point {
+	pool := darwin.PoolPush()
+	defer darwin.PoolPop(pool)
 	f := self.SendRect("accessibilityFrame")
 	return gfx.Point{X: f.Origin.X - s.bounds.X, Y: f.Origin.Y + f.Size.H + s.bounds.Y}
 }

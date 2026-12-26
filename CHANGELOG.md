@@ -18,6 +18,12 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 Fixes only: no name of the API is new, changed or gone.
 
+### RadLib
+
+#### Fixed
+
+- text/vt (#664): dragging a window quickly by its corner no longer leaves half prompts and blank rows above a zsh prompt. In a window too low for the whole prompt a row can still stay.
+
 ### RadUI
 
 #### Fixed

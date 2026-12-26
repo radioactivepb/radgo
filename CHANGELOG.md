@@ -14,7 +14,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
-## Unreleased
+## 1.0.2 (2026-12-26)
 
 Fixes only: no name of the API is new, changed or gone.
 

@@ -620,6 +620,8 @@ func (s *Screen) Trim() {
 }
 
 // CachedHistory reports how many decoded history lines the screen holds.
+//
+// Experimental: it is for measuring and may go.
 func (s *Screen) CachedHistory() int {
 	n := 0
 	if s.hist.cache != nil {

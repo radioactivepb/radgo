@@ -133,7 +133,10 @@ func New(opt *Options) *Renderer {
 	return r
 }
 
-// WindowRenderer is for package window.
+// WindowRenderer is for package window. No app has a use for it.
+//
+// Experimental: it returns a type of an internal package, which changes with
+// package window, so it is never part of the promise.
 func (r *Renderer) WindowRenderer() *render.Renderer {
 	if r == nil {
 		return nil

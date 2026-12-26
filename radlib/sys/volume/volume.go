@@ -54,7 +54,7 @@
 // UDisks2 2.10.1 and polkit 124 on loop devices and a fake; no physical
 // drive was used, so Eject is Experimental. On a Windows 11 x64 PC the list
 // and free space agreed with the system's own tools; Watch on Windows has
-// never been seen to report a change. On a Mac (Apple silicon, macOS 27)
+// never been seen to report a change, so Watch is Experimental. On a Mac (Apple silicon, macOS 27)
 // the list, free space, Containing and Watch over a disk image agreed with
 // mount, df and diskutil. Other systems return ErrUnsupported.
 package volume
@@ -377,6 +377,8 @@ const DefaultWatchInterval = 2 * time.Second
 // several may be merged. On Linux each Watch keeps one OS thread blocked
 // waiting for the kernel's notice until ctx ends, so programs should
 // share one Watch rather than start many.
+//
+// Experimental: never seen to report a change on a real Windows machine.
 func Watch(ctx context.Context, interval time.Duration) (<-chan Event, error) {
 	if interval <= 0 {
 		interval = DefaultWatchInterval

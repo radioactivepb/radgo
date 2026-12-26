@@ -38,7 +38,7 @@ What is not supported: Mount, Unmount and Eject return ErrUnsupported on macOS a
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). On Linux (kernel 6.18, a virtual machine) the list, free space and Containing were compared with findmnt and df, Watch was run over mounts and unmounts, and Mount, Unmount and Eject against UDisks2 2.10.1 and polkit 124 on loop devices and a fake; no physical drive was used, so Eject is Experimental. On a Windows 11 x64 PC the list and free space agreed with the system's own tools; Watch on Windows has never been seen to report a change. On a Mac (Apple silicon, macOS 27) the list, free space, Containing and Watch over a disk image agreed with mount, df and diskutil. Other systems return ErrUnsupported.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). On Linux (kernel 6.18, a virtual machine) the list, free space and Containing were compared with findmnt and df, Watch was run over mounts and unmounts, and Mount, Unmount and Eject against UDisks2 2.10.1 and polkit 124 on loop devices and a fake; no physical drive was used, so Eject is Experimental. On a Windows 11 x64 PC the list and free space agreed with the system's own tools; Watch on Windows has never been seen to report a change, so Watch is Experimental. On a Mac (Apple silicon, macOS 27) the list, free space, Containing and Watch over a disk image agreed with mount, df and diskutil. Other systems return ErrUnsupported.
 
 ## Index
 
@@ -140,6 +140,8 @@ func Watch(ctx context.Context, interval time.Duration) (<-chan Event, error)
 ```
 
 Watch reports volumes that are mounted, unmounted or changed until ctx ends, which closes the channel. On Linux the kernel announces changes; elsewhere the list is read every interval (0 means DefaultWatchInterval, and it is at least 100 ms). Events for one change come in mount point order. Watch returns the error List would for the first reading; later errors from reading the list are skipped, and the next reading compares against the last good one. The channel is buffered; while the receiver is slow, Watch waits for it and reports the changes it then finds, so no change is lost but several may be merged. On Linux each Watch keeps one OS thread blocked waiting for the kernel's notice until ctx ends, so programs should share one Watch rather than start many.
+
+Experimental: never seen to report a change on a real Windows machine.
 
 <details><summary>Example</summary>
 <p>

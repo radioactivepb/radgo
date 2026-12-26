@@ -72,6 +72,7 @@ Josh's rules in force on Dec 20, 2026. Sources in parentheses: "DECISIONS" means
 
 ### 2026-12-25
 
+- [radlib] 2026-12-25, 1.0 release review, merged by the lead: text/vt's `SetShellEditing`, `PtySized`, `PromptMark.Out` and `CachedHistory` are Experimental in 1.0, because how a shell's redraw is followed still changes with the shells. RadTerm uses the first two at every resize at a shell prompt and `PromptMark.Out` to find where a command's output starts. **Tell RadTerm before one of the three changes** (its request, Dec 25, 8:36 PM CT).
 - [radlib] 2026-12-25, second API review before 1.0 ("Review radgo 0.7 before release", Opus 5.6), merged by the lead: net/ftp and auth/oauth2 refuse to send a password or token over a plain connection to another machine unless `AllowInsecureAuth` is set, as net/mailsubmit and net/webdav already did. The default could not be made safe after 1.0. Source: reviews/stable-reread-1.0 in the project files.
 - [radlib] 2026-12-25, same review: sys/serial's `Read` at a lost port matches `ErrPortLost` and `io.EOF` on every system. This overrules #371, which gave a bare `io.EOF` on Linux and macOS: `io.ReadAll` and `io.Copy` took a pulled cable for a good end.
 - [radlib] 2026-12-25, same review: storage/kv/table refuses a layout it does not know (`ErrNewerSchema`), and dropping a unique index needs a migration, because an old program and one that gave the index up look the same in the file.

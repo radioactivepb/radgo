@@ -20,31 +20,37 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 #### Changed
 
-- image/svg (breaking): elements are edited with `SetAttrib`, `AppendChild`, `Remove` and others; `Children` and `Content` are iterators and `Attr` is gone. With `Options.Parent` an SVG inside a web page inherits from the page. `Render` no longer uses the canvas's opacity and blend mode, and documents over 256 MB give `ErrTooLarge`.
+- image/svg (Experimental, breaking): elements are edited with `SetAttrib`, `AppendChild`, `Remove` and others; `Children` and `Content` are iterators and `Attr` is gone. With `Options.Parent` an SVG inside a web page inherits from the page. `Render` no longer uses the canvas's opacity and blend mode, and documents over 256 MB give `ErrTooLarge`.
 - image/gfx (#522, breaking): drawing on a `Surface`, `Set` and `CopyFrom` end the promise of `Freeze` by themselves; only writes to `Pix` stay with the caller. `Surface.Frozen` is gone, only the renderer needed it.
-- image/svg (behaviour): with `Options.Parent`, rules such as `a:link svg` match, values the page's cascade computes are taken over, `color-scheme` and `light-dark()` count, and thousands of custom properties no longer take seconds. An SVG without size and viewBox is 300 by 150, not 100 by 100.
+- image/svg (Experimental, behaviour): with `Options.Parent`, rules such as `a:link svg` match, values the page's cascade computes are taken over, `color-scheme` and `light-dark()` count, and thousands of custom properties no longer take seconds. An SVG without size and viewBox is 300 by 150, not 100 by 100.
 - web/css/property (behaviour): `stroke-width`, `stroke-dashoffset` and `stroke-dasharray` take bare numbers; negative widths and dashes are invalid.
-- image/svg is Stable, except for filters and color glyphs in the tree.
+- image/svg stays Experimental for 1.0: its API was rebuilt after 0.7 and no app uses it yet. The docs of `Options.Load` warn that the document chooses the address, and `Options.MaxNodes` says that what is past the limit is left out without an error.
+- image/exif (behaviour): `Orient` keeps an `*image.Gray` and `*image.Gray16` as they are, where it returned an `*image.NRGBA` (#623).
+- doc/pdf (behaviour): ASCII85 data and the rows of a PNG predictor count against `MaxStreamSize` and give `ErrTooLarge`. A file of 17 KB could take more than 7 GB, and on 32-bit systems it made `ReadStreamInfo` panic.
 - image/gfx: `Surface.Freeze` is Stable (#522).
 - auth/oauth2 (breaking): a token, device, revocation or introspection endpoint over plain http on another host is refused with `ErrInsecureAuth` before anything is sent, unless `Config.AllowInsecureAuth` is set. Loopback hosts stay allowed.
 - auth/oauth2 (behaviour): `Config.RequireIssuer` and `LoopbackOptions.RequireIssuer` refuse a redirect without `iss` (RFC 9207). `ServerMetadata.Config` sets it when the server's metadata promises one.
-- net/ftp (breaking): `Dial` with a `User` over plain FTP to another machine, or through `Options.Dial`, fails with `ErrInsecureAuth` unless `Options.AllowInsecureAuth` is set. Anonymous logins and loopback addresses stay as they were.
+- auth/oidc (breaking): `Provider.UserInfo` refuses an endpoint over plain http on another host with `oauth2.ErrInsecureAuth` before anything is sent, unless the new `Provider.AllowInsecureAuth` is set, which `OAuth2Config` copies to the `Config`. Loopback hosts stay allowed.
+- auth/oidc, auth/oauth2 (behaviour): `UserInfo`, `Discover`, `RemoteKeySet` and `oauth2.FetchMetadata` refuse a redirect from https to plain http, where someone on the way could take the token or supply keys of their own.
+- net/ftp (breaking): `Dial` with a `User` or an `Options.Account` over plain FTP to another machine, or through `Options.Dial`, fails with `ErrInsecureAuth` unless `Options.AllowInsecureAuth` is set. Anonymous logins without an `Account` and loopback addresses stay as they were.
 - net/ftp (behaviour): after a call that made the `Conn` unusable, later calls match `ErrClosed`, and no longer the earlier call's `context.Canceled`. A deadline that ends a call always matches `context.DeadlineExceeded`; at times it was a plain network timeout.
-- storage/kv/table (Experimental, behaviour): `New` returns `ErrNewerSchema` for a layout or a kind of index that it does not know, and for a unique index that the schema does not declare as unique, which it dropped before.
+- storage/kv/table (Experimental, behaviour): `New` returns `ErrNewerSchema` for a layout or a kind of index that it does not know, and for a unique index that the schema does not declare as unique, which it dropped before; also on a read-only DB, which gave `kv.ErrReadOnly`.
 - storage/kv/table (Experimental, behaviour): a `Query.After` from another index, or from before the index was built again, gives the new `ErrAfter`; it gave page 1 or nothing. An empty `After` is the first page.
 - sys/serial (breaking): on Linux and macOS `Read` at a lost port returns an error that matches both `ErrPortLost` and `io.EOF`, where it was `io.EOF` itself. `io.ReadAll` and `io.Copy` now report the lost port.
-- sys/pty (but for `Pty.File`), text/vt and text/vt/keys are Stable; `NoCtty`'s documentation says what macOS drops when a program exits.
+- sys/pty (but for `Pty.File`), text/vt (but for the names marked Experimental) and text/vt/keys are Stable; `NoCtty`'s documentation says what macOS drops when a program exits.
 - sys/winname (Experimental, breaking): `MaxPath` is no longer exported.
 - sys/appctl (Experimental, breaking): `AskQuit` and `BringToFront` take a `proc.Process` instead of a PID.
-- widget/terminal/keymap (Experimental, breaking, #594): `Key` takes the text that the key has typed and uses it; pass "" for none. `Text` need not be set afterwards.
 - sys/mpris is Stable (breaking against 0.7): `OnVolume`, `OnShuffle` and `OnLoop` return an error that refuses the change, `OnSetVolume`, `OnSetShuffle` and `OnSetLoop` are gone, `TrackNumber` and `DiscNumber` are `int`, and `New` refuses a `Bus` that already has a player. A NUL in a tag no longer makes the player vanish.
 - sys/mimeinfo is Stable (breaking against 0.7): `CheckInterval` is no longer exported.
 - sys/sysinfo is Stable, but for the sensors (`ReadSensors`, `Sensor`, `SensorKind`).
-- sys/volume is Stable, but for `Eject`. `Unmount` and `Eject` now unmount every mount of a file system, and `Eject` returns `ErrBusy` when swap, LVM or RAID uses the drive or the system says it is busy, instead of saying it may be unplugged.
-- sys/power is Stable, but for `Sleeping`, `Resumed` and `Event.Slept` (behaviour): `Watch` no longer takes a stall of a few seconds for a sleep, without logind `Inhibit` returns `ErrUnsupported`, on unsupported systems `Read` returns `ErrUnsupported` instead of an empty status, and `State.String` no longer panics for a value out of range.
-- sys/notify is Stable.
+- sys/volume is Stable, but for `Eject` and `Watch`. `Unmount` and `Eject` now unmount every mount of a file system, and `Eject` returns `ErrBusy` when swap, LVM or RAID uses the drive or the system says it is busy, instead of saying it may be unplugged. A cancelled `Mount`, `Unmount` or `Eject` matches only the context's error; it matched `ErrUnsupported` too.
+- sys/power is Stable, but for `Sleeping`, `Resumed` and `Event.Slept` (behaviour): `Watch` no longer takes a stall of a few seconds for a sleep, without logind `Inhibit` returns `ErrUnsupported`, on unsupported systems `Read` returns `ErrUnsupported` instead of an empty status, and `State.String` no longer panics for a value out of range. The release function of `Inhibit` waits at most 2 seconds for a service that has stopped answering; it could hang for ever.
+- sys/notify is Stable, but for the backends `Portal` and `Balloon`, `Options.StartOnClick`, `IsActivation` and `ActivationArg` (behaviour): after `Close`, `Withdraw` and `Capabilities` return `ErrClosed`, as `Send` does.
 - sys/thumbnail is Stable: thumbnails made by KDE and by Xfce's Tumbler are found, and a named pipe or unreadable entry in the cache no longer hangs or fails `Thumbnail`.
-- sys/icontheme is Stable and picks files as GTK and KDE do: a missing size shrinks a larger icon, `UserTheme` is right on KDE and on unchanged desktops, themes installed later are found, and `Theme.MaxFileSize` is new.
+- sys/icontheme is Stable and picks files as GTK and KDE do: a missing size shrinks a larger icon, `UserTheme` is right on KDE and on unchanged desktops, themes installed later are found, and `Theme.MaxFileSize` is new. `CheckInterval` is no longer exported (breaking against 0.7), and on Windows `/usr/share/pixmaps` is not searched any more.
+- text/vt: `SetShellEditing`, `PtySized`, `CachedHistory` and `PromptMark.Out` are marked Experimental, as the package was in 0.7.
+- text/vt (behaviour): `Screen.CellText` gives "" for the right half of a wide character; it gave "\x00".
+- API.md lists what the compatibility promise leaves out.
 
 #### Added
 
@@ -52,17 +58,18 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - image/gfx/filtergraph (Experimental): `Image` has a field `Content` for the caller.
 - doc/pdf: `Reader.ReadStreamInfo` returns what `ReadStream` does, the stored length, what each filter read and wrote, and whether its data was cut short, damaged or failed its checksum (#617, #618); its `ReadOptions.MaxStreamSize` and `ImageOptions.MaxStreamSize` set a stream limit for one call (#619).
 - image/tiff: `Page` has `Orientation`, `Reduced`, `Mask`, `HasSubIFDs`, `DNG` and, Experimental, `Camera` (#624).
-- image/exif: `Orient` keeps an `*image.Gray` and `*image.Gray16` as they are (#623).
 - sys/serial (#631): `Options.RS485` (Experimental) makes RTS the transmit enable of an RS-485 adapter.
 - image/jbig2 (new, Experimental): decodes JBIG2, the coding of many black and white scans in PDFs. doc/pdf: `Reader.DecodeImage` decodes JBIG2Decode images with it; it returned `*UnsupportedFilterError` for them.
-- text/vt/keys (Experimental, #594): `Code.Main` gives the main block's key for one of the keypad that navigates; widget/terminal/keymap: `WindowKey` gives the `window.Key` for a `keys.Code`.
+- text/vt/keys (#594): `Code.Main` gives the main block's key for one of the keypad that navigates.
 - doc/docx: `PageSetup.ZeroMargins`, `ZeroHeader` and `ZeroFooter` say that 0 means none.
-- text/vt (Experimental): `Options.NoPictures`, for front ends that draw no pictures: programs that ask are told so. `Placement.Compare` gives the order in which pictures are drawn.
-- text/vt (Experimental): `Screen.DroppedImageBytes` counts the bytes of the pictures that the screen has let go of, so that an idle program knows when it is worth giving memory back.
+- text/vt: `Options.NoPictures` (Experimental), for front ends that draw no pictures: programs that ask are told so. `Placement.Compare` (Experimental) gives the order in which pictures are drawn.
+- text/vt: `Screen.DroppedImageBytes` (Experimental) counts the bytes of the pictures that the screen has let go of, so that an idle program knows when it is worth giving memory back.
 
 #### Fixed
 
 - text/vt (#633): making the window smaller while a program prints no longer cuts off or overwrites the end of a line.
+- cad/cleanup: `ArcsFromSegments` no longer makes wide false arcs out of long lines beside a small bend, such as the sides of a rectangle with rounded corners or a hairpin.
+- image/vectorize: `Trace` keeps small bent strokes 1 px wide in a drawing of wider ones, such as small circles and digits, when they have no open end or are long enough along the stroke.
 - sys/elevate: a program accepts a helper built with a later version that says more in its first message, and `Start` returns the new `ErrVersion` when the two speak different versions of the channel.
 
 ### RadUI
@@ -70,11 +77,14 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 #### Changed
 
 - Windows and macOS (Apple silicon) are supported platforms of RadUI; [radui/README.md](radui/README.md) lists the parts that are Experimental or untried there.
-- gfx/gpu is Stable.
+- gfx/gpu is Stable, but for `Renderer.WindowRenderer`, which is for package window and returns an internal type. `RADUI_GPU=off` and `RADUI_GPU_HELPER=off` stay, `RADUI_GPU=d3d12` is outside the promise.
+- widget/terminal/keymap (Experimental, breaking, #594): `Key` takes the text that the key has typed and uses it; pass "" for none. `Text` need not be set afterwards.
+- widget: `Banner` draws the `BorderColor` and `BorderWidth` that it gets through `Flex`.
 
 #### Added
 
 - widget: `TextField.OnSuggestion` says which suggestion was picked and can leave the field's text alone (#628). `SegmentedControl.SetSegmentDisabled` and `SegmentDisabled` disable single segments (#629). `Flex` has `BorderColor` and `BorderWidth` (#630).
+- widget/terminal/keymap (Experimental, #594): `WindowKey` gives the `window.Key` for a `keys.Code`.
 - gfx/gpu (Windows, #510, Experimental): a Direct3D 12 renderer, off unless asked for; see gfx/gpu/DESIGN.md.
 
 #### Fixed
@@ -315,7 +325,7 @@ Small files made to cost a program minutes or gigabytes no longer do; no file wa
 - cad/render: a drawing that would take minutes to paint is drawn in part, with an error that wraps `ErrTooLarge`; huge dashed circles and very wide lines are drawn quickly.
 - media/mp4: a file whose tables claim millions of samples, such as PCM audio, no longer takes 56 bytes of memory for each, and opening and seeking it are much faster. The decode time of a track no longer passes the presentation time when only its first sample has a negative offset.
 - media/opus, media/vorbis: a small file whose times jump again and again no longer gives days of silence: past a limit that grows with the size of the file, a read reports `ErrTooLarge` and `audio.ErrDamaged` and goes on behind the jump.
-- doc/docx, doc/odf, doc/xlsx, doc/epub: a small file of millions of XML elements, or of many parts that decompress far past their size, is refused with `ErrTooLarge`. doc/epub: `Text` returns it for a document that it reads only in part. doc/xlsx: a picture shown on many sheets is read once.
+- doc/docx, doc/odf, doc/xlsx, doc/epub: a small file of millions of XML elements, or of many parts that decompress far past their size, is refused with `ErrTooLarge` (docx: `ErrFormat`). doc/epub: `Text` returns it for a document that it reads only in part. doc/xlsx: a picture shown on many sheets is read once.
 - text/vt (#555): a few KB of REP (`CSI b`) no longer keep `Write` busy for seconds. Found by RadTerm.
 
 ### RadUI

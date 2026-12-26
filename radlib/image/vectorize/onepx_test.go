@@ -338,3 +338,34 @@ func TestTrace1pxBentAmongWider(t *testing.T) {
 		}
 	}
 }
+
+// The thin strokes of a scan are 1 px wide in places and 2 px in others. The
+// places of 1 px are short, and without them only crumbs are left.
+func TestTrace1pxInPlaces(t *testing.T) {
+	const w, h = 700, 400
+	g := blank(w, h)
+	inkSeg(g, Point{20, 20.5}, Point{680, 20.5}, 4)
+	const n, high = 12, 40
+	for i := range n {
+		for k := range high { // slanted strokes, 5 rows of 2 px and 4 of 1 px
+			x := 40 + 50*i + k*i/n
+			g.Pix[(200+k)*w+x] = 0
+			if k%9 < 5 {
+				g.Pix[(200+k)*w+x+1] = 0
+			}
+		}
+	}
+	res, err := Trace(g, &Options{StrokeWidth: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	drawn := 0.0
+	for _, s := range res.Shapes {
+		if s.P0.Y > 100 {
+			drawn += s.Length()
+		}
+	}
+	if want := 0.9 * n * high; drawn < want || len(res.Shapes) > n+3 {
+		t.Errorf("%.0f px drawn, want %.0f: %s", drawn, want, describe(res.Shapes))
+	}
+}

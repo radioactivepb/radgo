@@ -444,6 +444,10 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 	if cw != nil && typ == evKeyDown {
 		b.menus.setNative(false) // pollState may not have seen it close yet
 	}
+	// Not the mouse-up that watchRelease made: it says no key is down.
+	if isPointer(typ) && !(typ == evLeftUp && int(ev.SendUint("eventNumber")) == watchNumber) {
+		b.syncModifiers(ev.SendUint("modifierFlags"))
+	}
 	if b.ownDragEvent(ev, typ) || b.edgeDragEvent(ev, typ) {
 		return
 	}
@@ -465,8 +469,7 @@ func (b *cocoaBackend) handle(ev darwin.ID) {
 			}
 			b.sheetKey = 0
 		}
-		b.flags = ev.SendUint("modifierFlags")
-		b.mods = modsFromFlags(b.flags)
+		b.syncModifiers(ev.SendUint("modifierFlags"))
 		// Command-W goes to the app, not the Close menu item, when the
 		// focused window asked for it (Options.HandleCloseKey). Only
 		// exactly Command: Shift-, Option- and Control-Command-W keep
@@ -837,6 +840,53 @@ func printable(s string) bool {
 	return true
 }
 
+// modifierFlag returns the NSEvent modifier flag of the Shift, Control,
+// Option or Command key code, and 0 for any other key.
+func modifierFlag(code uint16) uint64 {
+	switch code {
+	case 0x38, 0x3C:
+		return darwin.FlagShift
+	case 0x3B, 0x3E:
+		return darwin.FlagControl
+	case 0x3A, 0x3D:
+		return darwin.FlagOption
+	case 0x37, 0x36:
+		return darwin.FlagCommand
+	}
+	return 0
+}
+
+// syncModifiers takes the modifiers that are down from an event and
+// releases the modifier keys that the app holds and the event says are up.
+// A release can go to someone else: the lock screen takes those of
+// Control-Command-Q, and no NSFlagsChanged tells of them later (#647).
+func (b *cocoaBackend) syncModifiers(flags uint64) {
+	b.flags, b.mods = flags, modsFromFlags(flags)
+	if b.kbFocus == nil {
+		return
+	}
+	n := len(b.app.queue)
+	for i := len(b.keysDown) - 1; i >= 0; i-- {
+		code := b.keysDown[i]
+		if bit := modifierFlag(code); bit != 0 && flags&bit == 0 {
+			b.keyEvent(b.kbFocus, code, false, false, 0)
+		}
+	}
+	b.app.loseKeys(n) // not the user letting go: no menu bar for an Alt
+}
+
+// isPointer reports whether an event of type typ is the mouse's, the
+// trackpad's or a pen's, and so says which modifiers are down.
+func isPointer(typ uint64) bool {
+	switch typ {
+	case evLeftDown, evLeftUp, evRightDown, evRightUp, evOtherDown, evOtherUp,
+		evMouseMoved, evLeftDragged, evRightDragged, evOtherDragged,
+		evScrollWheel, evRotate, evMagnify, evSwipe, evTabletPoint:
+		return true
+	}
+	return false
+}
+
 // flagsChanged turns a modifier key's NSFlagsChanged event into a press
 // or release.
 func (b *cocoaBackend) flagsChanged(ev darwin.ID) {
@@ -848,22 +898,14 @@ func (b *cocoaBackend) flagsChanged(ev darwin.ID) {
 	if cw == nil {
 		return
 	}
-	var bit uint64
-	switch code {
-	case 0x38, 0x3C:
-		bit = darwin.FlagShift
-	case 0x3B, 0x3E:
-		bit = darwin.FlagControl
-	case 0x3A, 0x3D:
-		bit = darwin.FlagOption
-	case 0x37, 0x36:
-		bit = darwin.FlagCommand
-	case 0x39:
+	if code == 0x39 {
 		// Caps Lock reports its lock state, not the key: send a tap.
 		b.keyEvent(cw, code, true, false, 0)
 		b.keyEvent(cw, code, false, false, 0)
 		return
-	default:
+	}
+	bit := modifierFlag(code)
+	if bit == 0 {
 		return
 	}
 	// The flag covers both keys of a pair, so a release of one while the

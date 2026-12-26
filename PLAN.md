@@ -14,7 +14,8 @@ Everything finished (the old 0.x and 1.x history of both libraries, 0.2.0 harden
 | none | v0.5.3 | none any more |
 | none | v0.6.3 | none any more |
 | none | v0.7.3 | none any more |
-| none | v1.0.2 | `main` |
+| none | v1.0.0 | none any more |
+| none | v1.1.0 | `main` |
 
 Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570). [docs/issue-map.md](docs/issue-map.md) gives the radgo number for each issue that was open at the cutover. Sizes: S under 1k lines, M 1-5k, L 5-20k.
 
@@ -65,8 +66,7 @@ Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570).
 ## 1.0
 
 - **v1.0.0** is the compatibility promise: what is Stable changes only in compatible ways until 2.0. [release/v1.0.0-notes.md](release/v1.0.0-notes.md), and [what is Stable](docs/stable-in-1.0.md). Fixes go into 1.0.x on `fix/...` branches off `main` (milestone v1.0.1); new API goes into 1.1 (milestone v1.1.0). 0.7.x ended with it.
-- **v1.0.1** has fixes only: [release/v1.0.1-notes.md](release/v1.0.1-notes.md).
-- **v1.0.2** has fixes only: [release/v1.0.2-notes.md](release/v1.0.2-notes.md).
+- **v1.1.0** has the fixes that were meant for 1.0.1 and 1.0.2, and layer-shell windows on Wayland (Experimental): [release/v1.1.0-notes.md](release/v1.1.0-notes.md). Fixes after it go into 1.1.x (milestone v1.1.1), new API into 1.2 (milestone v1.2.0).
 
 ## 0.7 (released as v0.7.0)
 

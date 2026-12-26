@@ -68,6 +68,7 @@ Josh's rules in force on Dec 20, 2026. Sources in parentheses: "DECISIONS" means
 
 ### 2026-12-26
 
+- [radlib, radui] 2026-12-26, Josh: "just make this one big 1.1 release". 1.0.1 and 1.0.2, both ready or nearly so, are not tagged; 1.1.0 has their fixes and #661. Direct3D 12 (#510), driver failures (#508) and the NVIDIA helper's growth (#650) go to 1.2 (lead).
 - [radlib] 2026-12-26, lead's ruling in the release review of 1.0 (findings editors-3 and sysdesk-4): on Windows sys/notify's `Send` succeeds and shows nothing when the user has turned the program's notifications off, and this stays so in 1.x. Windows doesn't report it with the toast, and an error later would break callers. A method in the style of `Allowed`, on all systems, may come in a 1.x release. macOS stays as it is: `Send` returns an error matching `ErrUnavailable`, and `fs.ErrPermission` when the user said no. Source: reviews/release-1.0/sysdesk.md in the project files.
 - [radlib, radui] 2026-12-26, Josh: "breaking changes only occur in the front number changing". From 1.0.0 on nothing Stable breaks before 2.0, and every later 1.x reads the files that a Stable package wrote. What is marked Experimental may still change in a minor release.
 - [radui] 2026-12-26, lead (#650): the graphics helper's growth on NVIDIA, 32 bytes for each frame, is the driver's and is documented as a known limit of 1.0. For 1.1 a new helper is started at a quiet moment after some millions of frames.

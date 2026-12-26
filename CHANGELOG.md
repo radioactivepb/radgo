@@ -14,37 +14,22 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
-## 1.0.2 (2026-12-26)
+## Unreleased
 
-Fixes only: no name of the API is new, changed or gone.
+Release notes: [release/v1.1.0-notes.md](release/v1.1.0-notes.md).
 
 ### RadLib
 
 #### Fixed
 
 - text/vt (#664): dragging a window quickly by its corner no longer leaves half prompts and blank rows above a zsh prompt. In a window too low for the whole prompt a row can still stay.
-- text/vt (#646): bash no longer erases the end of a command's output in a rare case that 1.0.1 left, when a very small window changes its size quickly.
-
-### RadUI
-
-#### Fixed
-
-- gfx/gpu (#658): an app that stops drawing after frames with large pictures gives the memory for sending them to the graphics card back after 10 to 20 seconds. It kept it until 100 more frames were drawn.
-
-## 1.0.1 (2026-12-26)
-
-Fixes only: no name of the API is new, changed or gone.
-
-### RadLib
-
-#### Fixed
-
 - text/vt (#646): bash no longer erases the last line of a command's output when a very small window changes its size several times quickly and the prompt is marked with `redraw=0`.
 
 ### RadUI
 
 #### Fixed
 
+- gfx/gpu (#658): an app that stops drawing after frames with large pictures gives the memory for sending them to the graphics card back after 10 to 20 seconds. It kept it until 100 more frames were drawn.
 - a11y (Windows, #613): Narrator no longer says the letters of a password typed in a terminal that shows stars for them; it says the stars.
 - a11y (macOS, #653): VoiceOver says the `Description` of a row in a list, tree or table with its name, such as a command's keys or a setting's value. It says a new `Description` of the node with the focus: a row's at once, a text field's when the typing pauses.
 - a11y (Windows, #657): Narrator reads the `Description` of a row in a list, tree or table, and a new one of the row with the focus. The row's UI Automation Name includes it.

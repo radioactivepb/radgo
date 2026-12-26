@@ -36,7 +36,7 @@ Release notes: [release/v1.1.0-notes.md](release/v1.1.0-notes.md).
 #### Fixed
 
 - gfx/gpu (#658): an app that stops drawing after frames with large pictures gives the memory for sending them to the graphics card back after 10 to 20 seconds. It kept it until 100 more frames were drawn.
-- a11y (Windows, #613): Narrator no longer says the letters of a password typed in a terminal that shows stars for them; it says the stars.
+- a11y (Windows, #613): for a letter of a password typed in a terminal that shows stars, Narrator is told the star too. It still says the letter first.
 - a11y (macOS, #653): VoiceOver says the `Description` of a row in a list, tree or table with its name, such as a command's keys or a setting's value. It says a new `Description` of the node with the focus: a row's at once, a text field's when the typing pauses.
 - a11y (Windows, #657): Narrator reads the `Description` of a row in a list, tree or table, and a new one of the row with the focus. The row's UI Automation Name includes it.
 - window (Windows, #656): no `PointerMove` comes for a mouse that has not moved, so a menu keeps the highlight that the arrow keys set while Narrator or another program draws over it.

@@ -41,6 +41,9 @@ type udisks struct {
 
 func openUDisks(ctx context.Context, opt Options) (*udisks, error) {
 	c, err := dbus.SystemClientContext(ctx)
+	if cerr := ctx.Err(); err != nil && cerr != nil {
+		return nil, cerr // cancelled: that says nothing about the system
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnsupported, err)
 	}

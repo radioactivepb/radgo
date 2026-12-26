@@ -390,3 +390,14 @@ func TestUnicode18MarkAttaches(t *testing.T) {
 		}
 	}
 }
+
+// The right half of a wide character has no text of its own.
+func TestCellTextRightHalf(t *testing.T) {
+	s := NewScreen(10, 2, nil)
+	feed(s, "日")
+	for x, want := range []string{"日", "", " "} {
+		if got := s.CellText(s.Cell(x, 0)); got != want {
+			t.Errorf("cell %d: %q, want %q", x, got, want)
+		}
+	}
+}

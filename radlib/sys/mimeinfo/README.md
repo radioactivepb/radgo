@@ -155,7 +155,7 @@ IconNames returns icon names for the type, best first, for sys/icontheme's Theme
 func IsA(mime, parent string) bool
 ```
 
-IsA reports whether the type is parent or a kind of it, following aliases and the subclass tree: "application/x\-shellscript" is a "text/plain", every text/ type is a "text/plain", every type outside inode/ is an "application/octet\-stream", and parent "image/\*" matches every image/ type.
+IsA reports whether the type is parent or a kind of it, following aliases and the subclass tree: "application/x\-shellscript" is a "text/plain", every text/ type is a "text/plain", every type outside inode/ is an "application/octet\-stream", and parent "image/\*" matches every image/ type. On Windows only the general rules are known, not which application/ types are text: application/json is not a "text/plain" there. This may get better.
 
 <details><summary>Example</summary>
 <p>

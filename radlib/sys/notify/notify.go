@@ -48,7 +48,9 @@
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages").
+// experimental packages"), but for the names marked Experimental: the
+// backends Portal and Balloon, and Options.StartOnClick with what belongs
+// to it. New can still choose those two backends by itself.
 //
 // The freedesktop.org and portal backends are tested against
 // a fake notification server and a fake portal on a private bus. On KDE
@@ -63,8 +65,15 @@
 // its buttons arrived, with the app in front and behind another one. The
 // Windows balloon backend's message handling is tested with a fake shell.
 // The Windows backends compile for 386, amd64 and arm64. A WinRT toast
-// with a picture and a button was tried by hand on Windows 11 (0.3); the
-// balloon backend has not been tried by hand.
+// with a picture and a button was tried by hand on Windows 11 (0.3), and so
+// was a click on one that starts the program (0.6.0); the balloon backend has
+// not been tried by hand.
+//
+// # The portal
+//
+// The portal shows no file path as Icon and ignores AppIcon, Sound, Silent,
+// Transient and Timeout. It never reports that a notification closed,
+// so don't wait for an Event with Closed in a Flatpak or Snap.
 //
 // # macOS
 //
@@ -301,10 +310,14 @@ type Notification struct {
 	Timeout time.Duration
 
 	// Category is a freedesktop category such as "email.arrived" or
-	// "transfer.complete" (hint only).
+	// "transfer.complete" (hint only). In an .app bundle on macOS,
+	// notifications of one Category are also grouped by it; a field of its
+	// own may take that over.
 	Category string
 	// Sound is a sound theme name ("message-new-instant"); Silent asks
-	// for no sound at all.
+	// for no sound at all. In an .app bundle macOS plays its default sound
+	// whatever the name is; outside one the name is handed to AppleScript,
+	// which knows the names of macOS's sounds only.
 	Sound  string
 	Silent bool
 	// Transient notifications skip the notification history.
@@ -358,6 +371,9 @@ type Options struct {
 	// with ActivationArg as its first argument. See "Clicks that start
 	// the program" in the package doc. Other systems and backends ignore
 	// it.
+	//
+	// Experimental: Windows only, tried by hand once, and how a click
+	// starts a program on Linux and macOS is not designed yet.
 	StartOnClick bool
 	// CallTimeout bounds Send, Withdraw and Capabilities, and each of
 	// New's setup requests, when the context they were given has no
@@ -398,9 +414,19 @@ type Backend string
 
 const (
 	Freedesktop Backend = "freedesktop" // org.freedesktop.Notifications
-	Portal      Backend = "portal"      // org.freedesktop.portal.Notification
 	MacOS       Backend = "macos"       // UserNotifications or AppleScript
-	Balloon     Backend = "balloon"     // Windows notification area balloon (Shell_NotifyIconW NIF_INFO)
+
+	// Portal is org.freedesktop.portal.Notification.
+	//
+	// Experimental: only run against a fake portal, never against
+	// xdg-desktop-portal itself.
+	Portal Backend = "portal"
+
+	// Balloon is the Windows notification area balloon (Shell_NotifyIconW
+	// with NIF_INFO).
+	//
+	// Experimental: no balloon has been seen on a real Windows desktop.
+	Balloon Backend = "balloon"
 )
 
 // WinRT is the Windows toast backend (Windows.UI.Notifications): buttons,
@@ -522,10 +548,7 @@ func (n *Notifier) Events() <-chan Event { return n.events }
 // package doc. With the WinRT backend of Windows it also succeeds when
 // notifications are turned off, and nothing shows.
 func (n *Notifier) Send(ctx context.Context, msg Notification) (string, error) {
-	n.mu.Lock()
-	closed := n.closed
-	n.mu.Unlock()
-	if closed {
+	if n.isClosed() {
 		return "", ErrClosed
 	}
 	if msg.Title == "" {
@@ -558,8 +581,20 @@ func bound(ctx context.Context, timeout time.Duration) (context.Context, context
 	return context.WithTimeout(ctx, timeout)
 }
 
-// Withdraw removes a notification the program sent.
+func (n *Notifier) isClosed() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.closed
+}
+
+// Withdraw removes a notification the program sent. For an ID that is not
+// showing it returns ErrUnknownID where the backend can tell; the portal
+// and macOS cannot, and it returns nil there. Outside an .app bundle on
+// macOS it returns an error matching errors.ErrUnsupported.
 func (n *Notifier) Withdraw(ctx context.Context, id string) error {
+	if n.isClosed() {
+		return ErrClosed
+	}
 	ctx, cancel := n.bound(ctx)
 	defer cancel()
 	return n.b.withdraw(ctx, id)
@@ -572,6 +607,9 @@ func (n *Notifier) Withdraw(ctx context.Context, id string) error {
 // on macOS only where clicks are reported). "body-markup" is about the server only:
 // Notification.Body is plain text all the same, as Send escapes it there.
 func (n *Notifier) Capabilities(ctx context.Context) ([]string, error) {
+	if n.isClosed() {
+		return nil, ErrClosed
+	}
 	ctx, cancel := n.bound(ctx)
 	defer cancel()
 	return n.b.capabilities(ctx)

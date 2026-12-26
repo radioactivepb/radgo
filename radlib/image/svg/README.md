@@ -21,7 +21,7 @@ The render tree is plain data, so a caller can inspect or change it (recolour pa
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what a symbol's documentation marks experimental: [Filter](<#Filter>), Group.Filters and [Glyph](<#Glyph>). How a document is drawn can still change where it comes closer to the browsers'. Structure, shapes, paths, gradients, patterns, clipping, masks, markers, images, filters and text are in; what is missing is listed under "Not supported".
+Experimental: the API may still change: how elements are edited, what Options.Load is given, and the fields of the render tree. The nodes that a document becomes, and how it is drawn, can change in any version. Structure, shapes, paths, gradients, patterns, clipping, masks, markers, images, filters and text are in; what is missing is listed under "Not supported".
 
 ### Conformance
 
@@ -1132,6 +1132,13 @@ type Options struct {
     // refers to, and the sheets that Sheets import, for every document
     // again (url is resolved against BaseURL). When nil, only data: URLs
     // load. A document loads at most 64 style sheets.
+    //
+    // The document chooses the url, which may be file:///etc/passwd, an
+    // address inside your network, or, without a BaseURL, a path such as
+    // ../../x. It also chooses how many images there are: Load is called for
+    // every address, without a limit. For a document you don't trust, Load
+    // must check each address and bound the size and number of what it
+    // fetches.
     Load func(url string) ([]byte, error)
     // BaseURL is the document's address.
     BaseURL string
@@ -1147,7 +1154,7 @@ type Options struct {
     // very large documents such as detailed maps. A negative value means
     // no limit, for trusted input only: a document of a few hundred bytes
     // can then nest <use> references into billions of nodes and exhaust
-    // memory and time.
+    // memory and time. What is past the limit is left out, without an error.
     MaxNodes int
     // Fonts supplies the fonts for <text>. Nil means text is not drawn,
     // so that a program never reads the system's fonts unless it asks

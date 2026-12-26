@@ -2,6 +2,8 @@
 
 For an app that requires any `git.radon.win/radon/radgo` from v0.2.1 on. Read the sections for the versions after yours: [0.3](#03), [0.4](#04), [0.5](#05), [0.6](#06), [0.7](#07). An app on 0.6 only needs the last one. Coming from radlib-go or radui-go, start with [upgrading-from-0.5.md](upgrading-from-0.5.md) (0.5) or [MIGRATING.md](../MIGRATING.md) (2.0).
 
+For 1.0, `go get git.radon.win/radon/radgo@v1.0.0` in place of the version below, and read [upgrading-from-0.6.md](upgrading-from-0.6.md) after this.
+
 ## Steps
 
 Import paths do not change.
@@ -189,7 +191,7 @@ What compiles and behaves differently:
 - **app/crash** (Experimental before 0.7): the JSON of a `Report` has no `uptime` (it was in nanoseconds). Before, read `uptime`; now take `time` minus `start`, when `start` is there. `Report.Uptime` in Go is unchanged, but it is 0 in a `Report` read from JSON.
 - **doc/docx** (`Outline` was Experimental): no border is `TextBox{NoOutline: true}`, not `TextBox{Outline: "none"}`. The old line still compiles and now draws a black border. `Read` sets `NoOutline` and leaves `Outline` "", so test `box.NoOutline` where you compared with "none".
 - **doc/odf**: `Sheet.Rows` also has cells with a look and no content. Rows can be longer and there can be more of them, so skip a `Cell` whose `Text`, `Value` and `Formula` are empty where you count content.
-- **doc/docx, doc/xlsx, doc/odf**: files whose zip entries overlap are refused, and limits on what a small file can unpack hold in all: a document with very much repeated text or pictures can end with `ErrTooLarge`.
+- **doc/docx, doc/xlsx, doc/odf**: files whose zip entries overlap are refused, and limits on what a small file can unpack hold in all: a document with very much repeated text or pictures can end with `ErrTooLarge` (in doc/docx, which has no such error, with `ErrFormat`).
 - **net/netrc**: files are read as curl 8.23 reads them. A `default` entry that stands first hides the machines after it, and a file with a quoted value that never ends gives nothing (`Lookup` returns `ErrSyntax`). Entries with no login and no password are passed over, keywords count in any case, and only ASCII letters of a host name match in either case.
 - **encoding/ics**: a time that a daylight saving change skips or repeats is read as RFC 5545 says: 02:30 on the night the clocks go forward is 03:30, where it was 01:30. `Occurrences` adds the days of a duration as calendar days. A huge `Interval` is an error.
 - **intl/po, encoding/urilist, text/ansi**: `po` wraps lines and writes MO headers as GNU gettext does, so a test that compares written bytes needs new files, and `WriteMO` returns `ErrUnsupported` for `<PRI...>` macros. `urilist.FilePath` refuses "%2F". In `ansi`, BEL ends only an OSC sequence.
@@ -209,6 +211,9 @@ What compiles and behaves differently:
 - **text/fuzzy**: scores follow fzf 0.76.0, so hits can come in a slightly different order.
 - **encoding/feed, encoding/vcard**: two-digit years 50 to 99 are 19xx in a feed. A vCard's `Text` keeps the backslash of an escape it doesn't know, and a line break in a 2.1 card reads as `\n`, not `\r\n`.
 - **web/pagemeta, web/html/sanitize**: URLs come out as a browser writes them (lower-case host, no default port), and `data:` URLs only for icons and images in `pagemeta`.
+- **net/retry**: a negative `MaxRetryAfter` means no limit; it meant the default.
+- **sys/notify** on macOS: in an .app bundle, `Send` returns an error matching `ErrUnavailable` (also `fs.ErrPermission` when the user has refused) where nothing can be shown; it returned nil.
+- **auth/oauth2**: a redirect without `state` is refused. **auth/oidc**: access and logout tokens are refused as ID tokens.
 - **net/socks**: "tcp4" with an IPv6 literal, and "tcp6" with an IPv4 one, are refused, as `net.Dialer` refuses them.
 - **radui/widget**: `WizardPage.Next` is called for every frame, so that the button can follow the choice on the page; keep it quick and without side effects. A reorder inside a list gives its drag's `OnEnd` a `DragNone`.
 - **radui/window** on Windows: signing out or shutting down sends a `QuitEvent` and a `CloseEvent` per window. An app that shows a window when it gets them holds up the sign-out until the user decides; one that shows none has 4 seconds to end.

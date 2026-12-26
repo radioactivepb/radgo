@@ -128,10 +128,10 @@ const maxIndexName = 128
 
 // New opens the collection described by s in db, creating its bucket if
 // needed. In one write transaction it runs pending Migrations, builds new
-// indexes from the stored records, rebuilds any whose Unique flag changed
-// and drops those the schema no longer declares; if a unique index cannot
-// be built because two records share a value, nothing changes and New
-// returns a *DuplicateError.
+// indexes from the stored records, rebuilds any that became unique and
+// drops those the schema no longer declares; if a unique index cannot be
+// built because two records share a value, nothing changes and New returns
+// a *DuplicateError.
 //
 // A unique index that the schema does not declare as unique is not dropped,
 // since an older version of the program would then let in records that the

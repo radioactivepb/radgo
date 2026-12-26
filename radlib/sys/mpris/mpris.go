@@ -161,7 +161,8 @@ type Metadata struct {
 // (CanRaise, CanGoNext, CanSeek, …) is false. Callbacks run one at a time
 // on the bus connection's handler goroutine (see dbus.Client), so they
 // should return quickly, for example by posting the work to the program's
-// own event loop; they may call the Player's methods.
+// own event loop; they may call the Player's methods. A callback can run
+// before New returns.
 type Options struct {
 	// Identity is the player's name as the desktop shows it. Empty means
 	// the name given to New.

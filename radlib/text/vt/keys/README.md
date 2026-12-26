@@ -18,6 +18,8 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 
 The package comes from RadTerm (internal/keys) with package vt, and widget/terminal and sys/term/lineedit use it too. [Key](<#Key>) and [Encode](<#Encode>) for a whole key event are new in 0.7.
 
+The bytes that Encode and EncodeMouse send are not part of the promise. They follow xterm and kitty, except where their documentation says otherwise. Any other difference is a fault, and a release that corrects it breaks nothing that was promised. New keys, modifiers, modes and kinds of [Input](<#Input>) can come in any release: a program ignores an Input in which it knows nothing.
+
 <details><summary>Example</summary>
 <p>
 

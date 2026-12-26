@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -178,7 +179,7 @@ func TestUnsupportedFilterError(t *testing.T) {
 func TestPNGPredictor(t *testing.T) {
 	// Two rows of 3 bytes: Sub then Up.
 	in := []byte{1, 1, 1, 1, 2, 1, 1, 1}
-	got, err := predict(in, Dict{"Predictor": int64(12), "Columns": int64(3)})
+	got, err := predict(in, Dict{"Predictor": int64(12), "Columns": int64(3)}, math.MaxInt64)
 	if err != nil || fmt.Sprint(got) != "[1 2 3 2 3 4]" {
 		t.Errorf("got %v, %v", got, err)
 	}

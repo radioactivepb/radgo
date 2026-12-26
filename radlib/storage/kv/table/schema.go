@@ -194,6 +194,9 @@ func (c *Collection[T]) verifyOpen(tx *kv.Tx) error {
 	for i := range c.indexes {
 		x := &c.indexes[i]
 		mi, ok := m.idx[x.Name]
+		if ok && mi.unique && !x.Unique {
+			return fmt.Errorf("table: %s has the unique index %q, which this program does not declare as unique: %w", c.name, x.Name, ErrNewerSchema)
+		}
 		if !ok || mi.unique != x.Unique {
 			return stale(fmt.Sprintf("needs index %q built", x.Name))
 		}

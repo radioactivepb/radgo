@@ -9,7 +9,7 @@ import (
 )
 
 // Colors are the theme colours programs may ask about (OSC 4, 10-12, 17, 19),
-// as 0xRRGGBB.
+// as 0xRRGGBB. Set all of them: one left 0 is answered as black.
 type Colors struct {
 	Foreground, Background, Cursor uint32
 	// Selection and SelectionFG are the selection's colours (OSC 17, 19).

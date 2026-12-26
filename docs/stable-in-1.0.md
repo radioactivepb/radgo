@@ -89,7 +89,6 @@ These packages are inside the compatibility promise: from 1.0.0 they change only
 - [`image/meta`](../radlib/image/meta)
 - [`image/qr`](../radlib/image/qr)
 - [`image/sixel`](../radlib/image/sixel)
-- [`image/svg`](../radlib/image/svg)
 - [`image/tiff`](../radlib/image/tiff)
 - [`image/webp`](../radlib/image/webp)
 - [`image/xcursor`](../radlib/image/xcursor)

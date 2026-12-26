@@ -230,6 +230,7 @@ func (b *Banner) Paint(p *Painter) {
 	}
 	p.FillRound(r, b.Radius, c)
 	p.FillRound(in, b.Radius, bg)
+	b.paintBorder(p)
 }
 
 // Event closes a closable banner on Escape while one of its buttons has

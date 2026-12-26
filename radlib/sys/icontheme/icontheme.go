@@ -21,9 +21,9 @@ import (
 // follows below the theme it starts from.
 const MaxInheritDepth = 16
 
-// CheckInterval is how long a Theme trusts what it has read before the
+// checkInterval is how long a Theme trusts what it has read before the
 // next lookup checks the directories' modification times again.
-const CheckInterval = 5 * time.Second
+const checkInterval = 5 * time.Second
 
 // DefaultMaxFileSize is the largest icon file Load reads, in bytes,
 // unless Theme.MaxFileSize says otherwise.
@@ -77,7 +77,11 @@ func searchPath(getenv func(string) string) []string {
 			out = append(out, filepath.Join(d, "icons"))
 		}
 	}
-	return append(out, "/usr/share/pixmaps")
+	// Not on Windows, where it would be a folder of the current drive.
+	if filepath.IsAbs("/usr/share/pixmaps") {
+		out = append(out, "/usr/share/pixmaps")
+	}
+	return out
 }
 
 // Theme finds icons in an installed theme. The zero value looks in
@@ -191,7 +195,7 @@ func validName(s string) bool {
 // cacheLocked returns the cache, starting over when it is stale.
 func (t *Theme) cacheLocked() *cache {
 	now := time.Now()
-	if t.c != nil && now.Sub(t.c.checked) >= CheckInterval {
+	if t.c != nil && now.Sub(t.c.checked) >= checkInterval {
 		if t.c.stale() {
 			t.c = nil
 		} else {

@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/text/vt"
 
 Package vt implements a terminal emulator core: an escape sequence parser and a screen model that understands the subset of xterm a shell and common TUI programs need, with scrollback and reflow, selection and search, OSC 8 links, OSC 133 shell integration marks, left and right margins, kitty graphics, sixel and iTerm2 inline images, and the kitty keyboard protocol's modes. Package keys, below it, turns key presses into the bytes a terminal sends.
 
-The front end owns the pty. It feeds the program's output to [Screen.Write](<#Screen.Write>), writes what [Options.OnReply] receives back to the pty, and draws [Screen.Line](<#Screen.Line>) (or [Screen.ViewLine](<#Screen.ViewLine>) when scrolled back):
+The front end owns the pty. It feeds the program's output to [Screen.Write](<#Screen.Write>), writes what [Options.OnReply](<#Options>) receives back to the pty, and draws [Screen.Line](<#Screen.Line>) (or [Screen.ViewLine](<#Screen.ViewLine>) when scrolled back):
 
 ```
 s := vt.NewScreen(80, 24, &vt.Options{
@@ -23,9 +23,11 @@ for y := range 24 {
 }
 ```
 
-A Screen is not safe for concurrent use: feed it and read it from one goroutine, or under one lock. Callbacks (OnReply, the clipboard handler, PointerShapeKnown) run inside Write or [Screen.Resume](<#Screen.Resume>); only OnResume comes from another goroutine.
+A Screen is not safe for concurrent use: feed it and read it from one goroutine, or under one lock. Callbacks (OnReply, the clipboard handler, PointerShapeKnown) run inside the call that causes them: Write and [Screen.Resume](<#Screen.Resume>), and for OnReply also [Screen.SetColors](<#Screen.SetColors>), [Screen.ReportSize](<#Screen.ReportSize>) and [Screen.ClipboardReply](<#Screen.ClipboardReply>). So they must not take a lock that is held around these calls, and must not call what changes the Screen, except ClipboardReply. Only OnResume comes from another goroutine.
 
-Decoding a large image takes long: a PNG of 4K a third of a second. With [Options.OnResume] Write does not wait for it. The screen then keeps the output that comes after the image until the front end calls [Screen.Resume](<#Screen.Resume>):
+What a Screen returns can be its own memory: slices of cells, placements, images and the map of [Screen.UserVars](<#Screen.UserVars>). Don't modify it, and use it only as long as the method's documentation says.
+
+Decoding a large image takes long: a PNG of 4K a third of a second. With [Options.OnResume](<#Options>) Write does not wait for it. The screen then keeps the output that comes after the image until the front end calls [Screen.Resume](<#Screen.Resume>):
 
 ```
 OnResume: func() { ui.Post(func() { s.Resume(); redraw() }) },
@@ -37,7 +39,7 @@ Grapheme clusters and character widths come from unicode/segment and unicode/wid
 
 ### Text of other sizes
 
-With [Options.TextSizing] programs can send text of other sizes, by kitty's text sizing protocol (OSC 66). A piece of text then takes a block of cells, up to 49 wide and 7 high. [Screen.SizedText](<#Screen.SizedText>) says of each of them which text and size it is and where in the block the cell lies; a front end draws the text once over the block, cut to the cells that hold it. The rows of a block can be partly in the history. Copying and searching find the text once, in the block's first cell.
+With [Options.TextSizing](<#Options>) programs can send text of other sizes, by kitty's text sizing protocol (OSC 66). A piece of text then takes a block of cells, up to 49 wide and 7 high. [Screen.SizedText](<#Screen.SizedText>) says of each of them which text and size it is and where in the block the cell lies; a front end draws the text once over the block, cut to the cells that hold it. The rows of a block can be partly in the history. Copying and searching find the text once, in the block's first cell.
 
 Writing over or erasing a cell of a block removes the block. What of it is in the history already stays there, and a block that scrolls down partly off the screen keeps the rows still on it. Resize keeps the text: blocks of one row wrap like a wide character, and rows with taller ones stay as they are when the new width has room for them. If it has not, their text becomes normal text. A block can be left cut where Resize cuts rows: on the alternate screen, at the bottom, and where the shell draws again.
 
@@ -45,7 +47,7 @@ One text has at most 4096 bytes, as the protocol says; a longer one is shown at 
 
 ### Differences from xterm and kitty
 
-What the public test suites esctest and vttest (for xterm) and kitty's own tests show to be different. internal/vtsuite runs them, and its testdata names each test.
+What the public test suites esctest and vttest (for xterm) and kitty's own tests show to be different. radlib/internal/vtsuite runs them, and its testdata names each test.
 
 Not supported:
 
@@ -88,23 +90,25 @@ Everything Write receives is untrusted: a program on another machine (over ssh) 
 
 - CSI parameters are capped at 32 a sequence and each at about a million; a sequence with more than four intermediate bytes is ignored.
 - An OSC string over 8 MiB, and a DCS or APC string over about 85 MiB (64 MiB of image data in base64), is dropped whole. Only a kitty command for a larger image as plain pixels (f=24, f=32), within Options.MaxImageBytes, may have as much as those pixels take. An image sent in chunks can hold what came before, up to the same limit, and one more string. Of a kitty command's control data at most 64 KiB is read; one with more is ignored. The parser lets go of a big string's buffer once the string ends or is too long. An OSC with an iTerm2 image may have 85 MiB too, and an iTerm2 image sent in parts 64 MiB once decoded from base64.
-- Images: at most [DefaultMaxImageBytes](<#DefaultMaxImageBytes>) (64 MiB) of decoded pixels a screen ([Options.MaxImageBytes]), 4096 images, 4096 placements and 4096 virtual placements, 1000 frames an image, and 1000 cells either way for one placement. The oldest images and placements are dropped first. One image may take at most that whole budget as RGBA (4 bytes a pixel); its size is checked before it is decoded and a larger one is refused (kitty: EFBIG; sixel: drawing past the limit is dropped; iTerm2: not shown), so decoding one allocates at most a few times that. A zlib stream that inflates past 64 MiB (Options.MaxImageBytes if that is less), or the size of the pixels asked for if that is more, is refused too. Sixel drawing is bounded in work (pixels painted over and over stop being drawn).
+- Images: at most [DefaultMaxImageBytes](<#DefaultMaxImageBytes>) (64 MiB) of decoded pixels a screen ([Options.MaxImageBytes](<#Options>)), 4096 images, 4096 placements and 4096 virtual placements, 1000 frames an image, and 1000 cells either way for one placement. The oldest images and placements are dropped first. One image may take at most that whole budget as RGBA (4 bytes a pixel); its size is checked before it is decoded and a larger one is refused (kitty: EFBIG; sixel: drawing past the limit is dropped; iTerm2: not shown), so decoding one allocates at most a few times that. A zlib stream that inflates past 64 MiB (Options.MaxImageBytes if that is less), or the size of the pixels asked for if that is more, is refused too. Sixel drawing is bounded in work (pixels painted over and over stop being drawn).
 - Work on images: decoding, reading files, copying frames and scrolling rows for a tall image is counted as bytes of pixels, a PNG two to four times, a JPEG, GIF or TIFF about the same and a sixel twice. A JPEG counts for each of its scans, and may have 4, or 30 if it is progressive. After an allowance of 256 MiB (four times Options.MaxImageBytes if that is more), each byte written pays for 256 bytes and each second for 256 MiB. Past that a kitty command gets EBUSY and a sixel or iTerm2 image is not drawn. Data in shared memory or a temporary file that is removed after reading counts as written.
 - A file is waited for for a second, as it can be on a network mount whose server is gone. While two such files are still without an answer others are refused.
-- With [Options.OnResume], one image is decoded at a time, and at most 8 MiB of output, and one Write, are kept meanwhile. Past that Write waits for the image.
-- Titles, notifications, user variables, colour, title and pointer stacks, prompt marks and command events are each bounded; history is [Options.Scrollback] lines.
+- With [Options.OnResume](<#Options>), one image is decoded at a time, and at most 8 MiB of output, and one Write, are kept meanwhile. Past that Write waits for the image.
+- Titles, notifications, user variables, colour, title and pointer stacks, prompt marks and command events are each bounded; history is [Options.Scrollback](<#Options>) lines.
 
-Replies never echo a control character or free text from the request, so a query cannot type a command into the shell: what they repeat are names the terminal knows, ids of a restricted form, and hex or base64. Images are read from files only when [Options.FileMedia] allows it, and then only regular files outside /proc, /sys and /dev.
+Replies never echo a control character or free text from the request, so a query cannot type a command into the shell: what they repeat are names the terminal knows, ids of a restricted form, and hex or base64. Images are read from files only when [Options.FileMedia](<#Options>) allows it, and then only regular files outside /proc, /sys and /dev.
 
-Grapheme clusters and OSC 8 link URIs are interned in tables of each Screen's own, so a Cell stays 20 bytes: a Cell's Rune (when [IsCluster](<#IsCluster>)) and its Link are ids in the Screen that produced the cell, and mean nothing in another; [Screen.CellText](<#Screen.CellText>), [Screen.ClusterText](<#Screen.ClusterText>) and [Screen.LinkURI](<#Screen.LinkURI>) read them. Each table holds up to 2^20 clusters, and 65535 links with 16 MiB of URIs. When one is full, ids no cell refers to any more are reclaimed (on the screens, in the history, and for links in the cursors); if none can be, a mark that would make a new cluster is dropped and a new link shows as plain text. One pane filling its tables does not affect another.
+Grapheme clusters and OSC 8 link URIs are interned in tables of each Screen's own, which keeps a Cell small (20 bytes now): a Cell's Rune (when [IsCluster](<#IsCluster>)) and its Link are ids in the Screen that produced the cell, and mean nothing in another; [Screen.CellText](<#Screen.CellText>), [Screen.ClusterText](<#Screen.ClusterText>) and [Screen.LinkURI](<#Screen.LinkURI>) read them. Each table holds up to 2^20 clusters, and 65535 links with 16 MiB of URIs. When one is full, ids no cell refers to any more are reclaimed (on the screens, in the history, and for links in the cursors); if none can be, a mark that would make a new cluster is dropped and a new link shows as plain text. One pane filling its tables does not affect another.
 
 Because ids are reclaimed once no cell of the Screen uses them, a Cell copied out by the caller (a renderer's cache of the last frame, say) may read as different text or another link after later Writes. Read ids only from cells the Screen still holds, or copy the text out when the cell is taken.
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), but for the names marked Experimental: those new in 0.7 that no app has used for long yet, text of other sizes, and the calls that take a new size when the shell draws its prompt again ([Screen.ResizeAtRedraw](<#Screen.ResizeAtRedraw>) and what belongs to it) or say which shell that is ([Screen.SetShell](<#Screen.SetShell>)), which still change with the shells they follow.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), but for the names marked Experimental: those new in 0.7 that no app has used for long yet, text of other sizes, and the calls that take a new size when the shell draws its prompt again ([Screen.ResizeAtRedraw](<#Screen.ResizeAtRedraw>), [Screen.SetShellEditing](<#Screen.SetShellEditing>), [Screen.PtySized](<#Screen.PtySized>) and what belongs to them) or say which shell that is ([Screen.SetShell](<#Screen.SetShell>)), which still change with the shells they follow.
 
-The package comes from RadTerm (internal/vt), where it is the terminal every window runs. Besides RadTerm's own tests and daily use it is checked with the public test suites esctest and vttest and with kitty's own tests: what differs is not supported or on purpose, and listed under "Differences from xterm and kitty". They don't cover sixel and iTerm2 pictures, the shell integration, and most of reflow, which are the least checked parts. How a sequence is taken may still get closer to what xterm does.
+The package comes from RadTerm (internal/vt), where it is the terminal every window runs. Besides RadTerm's own tests and daily use it is checked with the public test suites esctest and vttest and with kitty's own tests: what differs is not supported or on purpose, and listed under "Differences from xterm and kitty". They don't cover sixel and iTerm2 pictures, the shell integration, and most of reflow, which are the least checked parts.
+
+The promise is for the Go API: names, types and what their documentation says. What a Screen makes of the bytes that a program sends, and what it answers, follows xterm, kitty and the shells and is no part of it. A sequence may be taken differently, be supported or be answered in any release when that is closer to them or safer. The same goes for the differences listed above, for how Resize and the prompt calls tell a prompt from output, and for the limits under "Security". The changelog says when.
 
 <details><summary>Example</summary>
 <p>
@@ -330,7 +334,7 @@ ParseColorSpec reads a colour the way xterm does (XParseColor): "rgb:R/G/B" with
 <a name="Attr"></a>
 ## type Attr
 
-Attr is a set of text attributes.
+Attr is a set of text attributes. Use the names: the values of the bits may change, so don't store or send them.
 
 ```go
 type Attr uint16
@@ -377,7 +381,7 @@ WithUnderline returns a with the underline style set to u.
 <a name="Cell"></a>
 ## type Cell
 
-Cell is one grid position. A wide character occupies two cells: the first has Width 2, the second has Width 0 and Rune 0.
+Cell is one grid position. A wide character occupies two cells: the first has Width 2, the second has Width 0 and Rune 0. Cells of one Screen can be compared with ==.
 
 Rune, when it is a cluster (see IsCluster), and Link are ids in the tables of the Screen the cell came from: read them with that Screen's CellText, ClusterText and LinkURI. In another Screen they mean nothing.
 
@@ -390,8 +394,7 @@ type Cell struct {
     Width   uint8
     Wrapped bool // set on a line's last cell when the text continues on the next line
     // Link is the OSC 8 hyperlink the cell belongs to, an id in the
-    // Screen's link table (see Screen.LinkURI); 0 for none. It fits in
-    // padding, so cells stay 20 bytes.
+    // Screen's link table (see Screen.LinkURI); 0 for none.
     Link  uint16
     Style Style
 }
@@ -501,7 +504,7 @@ type ColorOverrides struct {
 <a name="Colors"></a>
 ## type Colors
 
-Colors are the theme colours programs may ask about (OSC 4, 10\-12, 17, 19), as 0xRRGGBB.
+Colors are the theme colours programs may ask about (OSC 4, 10\-12, 17, 19), as 0xRRGGBB. Set all of them: one left 0 is answered as black.
 
 ```go
 type Colors struct {
@@ -562,7 +565,9 @@ Image is a picture a program sent with the kitty graphics protocol or sixel. Pix
 type Image struct {
     ID     uint32
     Number uint32
-    Pix    *image.RGBA // the frame shown
+    // Pix is the frame shown. It must not be modified. When the pixels
+    // change it is another *image.RGBA.
+    Pix *image.RGBA
     // contains filtered or unexported fields
 }
 ```
@@ -715,12 +720,13 @@ Options configure a Screen. A nil \*Options, or a zero field, means the default.
 
 ```go
 type Options struct {
-    // OnReply is called, inside Write, with bytes the terminal must send
-    // back to the program: answers to status, size, colour and capability
-    // queries, kitty graphics and clipboard replies. The front end writes
-    // them to the pty. The slice is not used again by the screen, so it
-    // may be kept. Nil drops every reply, which suits a screen that only
-    // renders output.
+    // OnReply is called, inside Write or another call of the Screen (see
+    // the package documentation), with bytes the terminal must send back to
+    // the program: answers to status, size, colour and capability queries,
+    // kitty graphics and clipboard replies. The front end writes them to
+    // the pty. The slice is not used again by the screen, so it may be
+    // kept. Nil drops every reply, which suits a screen that only renders
+    // output.
     OnReply func(reply []byte)
 
     // OnResume lets Write leave a picture that takes long to decode, a PNG
@@ -882,7 +888,7 @@ Experimental: new in 1.0.
 <a name="Pos"></a>
 ## type Pos
 
-Pos is a position in the combined history\+screen buffer. Line numbers are stable while new output arrives: the bottom screen row is [Screen.LastLine](<#Screen.LastLine>), the row above it one less, and so on up into the history, whose oldest line is [Screen.FirstLine](<#Screen.FirstLine>). A change of width renumbers them; see [Screen.Resize](<#Screen.Resize>).
+Pos is a position in the combined history\+screen buffer. Line numbers are stable while new output arrives: the bottom screen row is [Screen.LastLine](<#Screen.LastLine>), the row above it one less, and so on up into the history, whose oldest line is [Screen.FirstLine](<#Screen.FirstLine>). A change of width renumbers them; see [Screen.Resize](<#Screen.Resize>). The alternate screen's rows have the numbers of the main screen's, so a Pos taken on one names another row after a switch.
 
 ```go
 type Pos struct {
@@ -948,6 +954,8 @@ type PromptMark struct {
     // Out is where the command's output starts (the 133 C mark), also
     // when it starts with blank lines. Without Ran, Out.Line is -1; it is
     // below FirstLine if that row is no longer in the history.
+    //
+    // Experimental: new in 0.7.
     Out Pos
 }
 ```
@@ -968,7 +976,7 @@ type Query struct {
 <a name="Screen"></a>
 ## type Screen
 
-Screen is the terminal state: two grids (primary and alternate), the cursor and modes. It is not safe for concurrent use.
+Screen is the terminal state: two grids (primary and alternate), the cursor and modes. Make one with NewScreen; the zero Screen doesn't work. It is not safe for concurrent use.
 
 ```go
 type Screen struct {
@@ -992,7 +1000,7 @@ NewScreen makes a screen of cols by rows cells (each at least 1). opt may be nil
 func (s *Screen) AbsLine(n int64) []Cell
 ```
 
-AbsLine returns the line with stable number n, or nil if it is gone.
+AbsLine returns the line with stable number n (see Pos), or nil if there is none or it is gone. The slice is valid as long as that of ViewLine and must not be modified either.
 
 <a name="Screen.Animate"></a>
 ### func (\*Screen) Animate
@@ -1020,6 +1028,8 @@ func (s *Screen) CachedHistory() int
 ```
 
 CachedHistory reports how many decoded history lines the screen holds.
+
+Experimental: it is for measuring and may go.
 
 <a name="Screen.CancelResize"></a>
 ### func (\*Screen) CancelResize
@@ -1050,7 +1060,7 @@ Experimental: new in 0.7.
 func (s *Screen) Cell(x, y int) Cell
 ```
 
-Cell returns the cell at column x, row y.
+Cell returns the cell at column x, row y. It panics outside the screen.
 
 <a name="Screen.CellText"></a>
 ### func (\*Screen) CellText
@@ -1059,7 +1069,7 @@ Cell returns the cell at column x, row y.
 func (s *Screen) CellText(c Cell) string
 ```
 
-CellText returns the text of c, a cell of s: its rune or its whole cluster. A spacer (see Cell.Spacer) reads as a blank.
+CellText returns the text of c, a cell of s: its rune or its whole cluster. A spacer (see Cell.Spacer) reads as a blank. The right half of a wide character has none: it gives "".
 
 <a name="Screen.ClearDirty"></a>
 ### func (\*Screen) ClearDirty
@@ -1115,7 +1125,7 @@ Cursor returns the cursor position.
 func (s *Screen) Dirty(y int) bool
 ```
 
-Dirty reports whether row y changed since the last ClearDirty.
+Dirty reports whether row y changed since the last ClearDirty. It panics if there is no row y.
 
 <a name="Screen.DroppedImageBytes"></a>
 ### func (\*Screen) DroppedImageBytes
@@ -1184,7 +1194,7 @@ HistoryEdits counts the changes to lines that were in the history already: a ref
 func (s *Screen) HistoryLen() int
 ```
 
-HistoryLen returns how many lines of history are available.
+HistoryLen returns how many lines of history the main screen has, also while the alternate screen shows, which has none: ViewLine then gives nil for them.
 
 <a name="Screen.Images"></a>
 ### func (\*Screen) Images
@@ -1193,7 +1203,7 @@ HistoryLen returns how many lines of history are available.
 func (s *Screen) Images(offset int) []ImageView
 ```
 
-Images returns the placements visible in a view scrolled back by offset, from the lowest to the topmost: by z, and with the same z in the order in which the program first sent the images, as in kitty.
+Images returns the placements visible in a view scrolled back by offset, from the lowest to the topmost: by z, and with the same z in the order in which the program first sent the images, as in kitty. The placements and images belong to the Screen: only read them, and only until the next call that changes it.
 
 <a name="Screen.InputStart"></a>
 ### func (\*Screen) InputStart
@@ -1238,7 +1248,7 @@ LastOutput returns where the output of the last finished command starts and ends
 func (s *Screen) Line(y int) []Cell
 ```
 
-Line returns row y. The slice must not be modified.
+Line returns row y. The slice belongs to the Screen: don't modify it, and use it only until the next call that changes the Screen. Line panics if there is no row y.
 
 <a name="Screen.LinkURI"></a>
 ### func (\*Screen) LinkURI
@@ -1285,7 +1295,7 @@ OutputAt returns where the output of the command whose prompt or output holds li
 func (s *Screen) Placeholders(line []Cell) []PlaceholderView
 ```
 
-Placeholders returns the placeholder cells of a row (as ViewLine gives it) that show a virtual placement.
+Placeholders returns the placeholder cells of a row (as ViewLine gives it) that show a virtual placement. What it returns belongs to the Screen, as with Images.
 
 <a name="Screen.PointerShape"></a>
 ### func (\*Screen) PointerShape
@@ -1340,6 +1350,8 @@ func (s *Screen) PtySized(cols int, track ...*Pos)
 ```
 
 PtySized tells the screen that the pty has been given cols columns, the width programs now believe. The front end resizes the grid at once but tells the pty later (a shell must not be told of every step of a drag), so a shell can draw its prompt for one width on a grid of another; what it drew is laid out here as it counts it, before it is told and redraws. track is as for Resize.
+
+Experimental: how a shell's redraw is followed may still change.
 
 <a name="Screen.RectText"></a>
 ### func (\*Screen) RectText
@@ -1421,7 +1433,7 @@ Experimental: new in 0.7.
 func (s *Screen) SetCellPixels(w, h int)
 ```
 
-SetCellPixels tells the screen the size of a cell in pixels, so images can be sized in cells and size queries answered. Images that are shown already get larger or smaller with the cells, so that they stay on the cells they cover.
+SetCellPixels tells the screen the size of a cell in pixels, so images can be sized in cells and size queries answered. Images that are shown already get larger or smaller with the cells, so that they stay on the cells they cover. Until it is called a cell is 8 by 16 pixels. Each side is limited to 1 to 1024.
 
 <a name="Screen.SetClearKeeps"></a>
 ### func (\*Screen) SetClearKeeps
@@ -1530,7 +1542,9 @@ Experimental: how a shell's redraw is followed may still change.
 func (s *Screen) SetShellEditing(on bool)
 ```
 
-SetShellEditing says whether the shell is in the foreground, editing its command line, so that it will redraw that line when told of a new size. The line is then not rewrapped by Resize: see reflower.
+SetShellEditing says whether the shell is in the foreground, editing its command line, so that it will redraw that line when told of a new size. The line is then not rewrapped by Resize, as the shell draws it again.
+
+Experimental: how a shell's redraw is followed may still change.
 
 <a name="Screen.SetTracer"></a>
 ### func (\*Screen) SetTracer
@@ -1715,7 +1729,7 @@ UnderlineColor returns st's underline colour, and false when the underline takes
 func (s *Screen) UserVars() map[string]string
 ```
 
-UserVars are the variables programs set with OSC 1337 ; SetUserVar (iTerm2, WezTerm): shell integration uses them to say what runs.
+UserVars are the variables programs set with OSC 1337 ; SetUserVar (iTerm2, WezTerm): shell integration uses them to say what runs. The map must not be modified and is valid until the next Write.
 
 <a name="Screen.ViewLine"></a>
 ### func (\*Screen) ViewLine
@@ -1724,7 +1738,7 @@ UserVars are the variables programs set with OSC 1337 ; SetUserVar (iTerm2, WezT
 func (s *Screen) ViewLine(y, offset int) []Cell
 ```
 
-ViewLine returns the line shown at screen row y when the view is scrolled back by offset lines (0 = live screen).
+ViewLine returns the line shown at screen row y when the view is scrolled back by offset lines (0 = live screen), or nil if the history has no such line. The slice belongs to the Screen: don't modify it, and use it only until the next call that changes the Screen or reads another line of the history. ViewLine panics if y\-offset is below the last row.
 
 <a name="Screen.ViewToPos"></a>
 ### func (\*Screen) ViewToPos
@@ -1839,15 +1853,14 @@ type SizedText struct {
 <a name="Style"></a>
 ## type Style
 
-Style is how a cell is drawn.
+Style is how a cell is drawn. Styles of one Screen can be compared with ==.
 
 ```go
 type Style struct {
     FG, BG Color
     Attr   Attr
     // UL is the underline colour (SGR 58) as an index into the screen's
-    // table (see UnderlineColor); 0 means the text colour. It fits in the
-    // padding after Attr, so cells stay 20 bytes.
+    // table (see UnderlineColor); 0 means the text colour.
     UL  uint16
 }
 ```

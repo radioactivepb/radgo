@@ -7,6 +7,7 @@
 //	if err != nil {
 //		return err
 //	}
+//	// When only saving fails, there is an img beside the error.
 //	img, err := c.Thumbnail(ctx, "/home/me/Pictures/cat.jpg", thumbnail.Large)
 //	// img is at most 256×256: from the cache when a valid thumbnail is
 //	// there, otherwise made, saved for every program, and returned.
@@ -43,7 +44,8 @@
 // kept in a folder of the program's own: <cache>/<App>/thumbnails, where
 // <cache> is ~/Library/Caches or %LocalAppData% (sys/dirs). App usually
 // holds the program's version, so set Options.Dir there to keep one cache
-// across versions.
+// across versions. Where the default folder is on macOS and Windows may
+// change.
 //
 // # URIs
 //

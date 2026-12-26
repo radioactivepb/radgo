@@ -77,8 +77,12 @@ func (s *Screen) Base(r rune) rune {
 }
 
 // CellText returns the text of c, a cell of s: its rune or its whole
-// cluster. A spacer (see Cell.Spacer) reads as a blank.
+// cluster. A spacer (see Cell.Spacer) reads as a blank. The right half of a
+// wide character has none: it gives "".
 func (s *Screen) CellText(c Cell) string {
+	if c.Width == 0 && c.Rune == 0 {
+		return ""
+	}
 	if c.Rune == 0 && c.Width == 1 || c.Rune == sizedPad {
 		return " "
 	}

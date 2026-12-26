@@ -51,6 +51,6 @@
 // radui, session management and a window blur (through whichever of the
 // two blur protocols was in use) have run against KWin of KDE Plasma 6.8;
 // no other compositor has been tried. Layer surfaces have run on headless
-// sway 1.9 and KWin 5.27. The staging protocols may still
-// change upstream.
+// sway 1.9 and 1.12 and KWin 5.27 and 6.7. The staging protocols may
+// still change upstream.
 package staging

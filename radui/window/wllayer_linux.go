@@ -72,6 +72,14 @@ func (ww *wlWindow) layerClosed() {
 		ww.layer.surf = nil
 		return
 	}
+	for _, c := range ww.b.windows {
+		// NewPopup is waiting for this one, over all others and not yet among
+		// the children: it returns once the popup is dismissed.
+		if c.popup != nil && !c.configured && c.under(ww) {
+			c.dismissPopup()
+			break
+		}
+	}
 	for i := len(w.children) - 1; i >= 0; i-- {
 		if c, ok := w.children[i].be.(*wlWindow); ok {
 			c.dismissPopup()

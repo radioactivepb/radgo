@@ -100,8 +100,9 @@ func TestLayerE2E(t *testing.T) {
 			if !is(img, 5, 5, 0, 0, 255) {
 				t.Errorf("the panel's pixel is %v", img.At(5, 5))
 			}
-			if y := sh - c.h + 120; !is(img, 110, y, 0, 255, 0) {
-				t.Errorf("the popup's pixel is %v", img.At(110, y))
+			s := ms[0].Scale
+			if x, y := int(110*s), int(float64(sh-c.h+120)*s); !is(img, x, y, 0, 255, 0) {
+				t.Errorf("the popup's pixel is %v", img.At(x, y))
 			}
 		} else {
 			t.Logf("no screen capture: %v", err)
@@ -109,7 +110,9 @@ func TestLayerE2E(t *testing.T) {
 		p.Close()
 		l.Hide()
 		settle(panel, l)
-		if l.Focused() {
+		// With no other window to focus, sway says so only on Show, also for
+		// an ordinary window.
+		if l.Focused() && !wltest.IsSway() {
 			t.Error("focused while hidden")
 		}
 		l.Show()

@@ -645,13 +645,19 @@ func (ww *wlWindow) updateScale() {
 	if s != ww.w.scale {
 		w := ww.w
 		w.scale = s
-		if nw, nh := ww.fitScale(w.width, w.height, s); ww.top != nil && (nw < w.width || nh < w.height) { // only shrinks
+		if nw, nh := ww.fitScale(w.width, w.height, s); ww.hasRole() && (nw < w.width || nh < w.height) { // only shrinks
 			w.width, w.height = nw, nh
-			ww.sendGeometry(nw, nh)
+			if ww.top != nil {
+				ww.sendGeometry(nw, nh)
+			}
 		}
 		ww.b.app.push(ScaleEvent{w, s})
-		fw, fh := w.FramebufferSize()
-		ww.b.app.push(ResizeEvent{w, w.width, w.height, fw, fh})
+		// A layer surface that fills a side has no size before its first
+		// configure, which then sends the event.
+		if w.layer == nil || ww.configured {
+			fw, fh := w.FramebufferSize()
+			ww.b.app.push(ResizeEvent{w, w.width, w.height, fw, fh})
+		}
 		w.wantFrame()
 		if ww.b.ptrFocus == ww {
 			ww.b.applyCursor() // a cursor picture is made for the scale
@@ -883,7 +889,7 @@ func (ww *wlWindow) commitFrame(damage []gfx.Rect, at image.Rectangle, bw, bh in
 		return err
 	}
 	ww.geomWaits = false
-	if ww.parent == nil {
+	if ww.top != nil {
 		ww.geomShown()
 	}
 	if ww.frame.settle == frameDraws {

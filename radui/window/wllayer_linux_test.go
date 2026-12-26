@@ -21,6 +21,9 @@ type layerFake struct {
 	layer atomic.Uint32 // the latest zwlr_layer_surface_v1
 	mute  atomic.Bool   // answers the first commit with closed, not configure
 	first bool          // the surface's next commit is its first
+
+	closeOnPopup atomic.Bool  // answers get_popup with closed for the layer surface
+	scale        atomic.Int32 // preferred_buffer_scale to send before the configure, 0 none
 }
 
 func newLayerFake(t *testing.T, version uint32, w, h uint32) *layerFake {
@@ -39,6 +42,9 @@ func newLayerFake(t *testing.T, version uint32, w, h uint32) *layerFake {
 				if f.mute.Load() {
 					s.send(f.layer.Load(), 1)
 				} else {
+					if n := f.scale.Load(); n > 0 {
+						s.send(id, 2, uint32(n))
+					}
 					s.send(f.layer.Load(), 0, uint32(5), f.size[0], f.size[1])
 				}
 				return true
@@ -46,6 +52,9 @@ func newLayerFake(t *testing.T, version uint32, w, h uint32) *layerFake {
 				return true // no toplevel to configure
 			case iface == "xdg_surface" && op == 2:
 				s.bind(wle.Uint32(a), "xdg_popup")
+				return true
+			case iface == "zwlr_layer_surface_v1" && op == 5 && f.closeOnPopup.Swap(false):
+				s.send(f.layer.Load(), 1)
 				return true
 			}
 			return false
@@ -251,6 +260,63 @@ func TestLayerClosedAtOnce(t *testing.T) {
 	w.Show()
 	if !w.Visible() || a.Err() != nil {
 		t.Errorf("visible %v with a monitor again, err %v", w.Visible(), a.Err())
+	}
+}
+
+// The surface is closed while NewPopup waits for the popup's first configure.
+// The fake never sends popup_done, so NewPopup must not wait for it.
+func TestLayerClosedUnderNewPopup(t *testing.T) {
+	f := newLayerFake(t, 4, 800, 600)
+	a := newLayerApp(t)
+	w, err := a.NewWindow(Options{Layer: &LayerOptions{Anchor: layerAll}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Framebuffer()
+	w.Present()
+	f.closeOnPopup.Store(true)
+	p, err := w.NewPopup(PopupOptions{Width: 50, Height: 40})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Visible() {
+		t.Error("visible after closed")
+	}
+	evs := wlPump(t, a, "the CloseEvents", func() bool { return true })
+	if got := closes(evs); len(got) != 2 || got[0] != p || got[1] != w {
+		t.Errorf("CloseEvents %v, want the popup's and the window's", got)
+	}
+	p.Close()
+	w.Show()
+	if !w.Visible() || a.Err() != nil {
+		t.Errorf("visible %v after Show, err %v", w.Visible(), a.Err())
+	}
+}
+
+// A scale that comes before the first configure gives no ResizeEvent with the
+// size of 0 that a surface filling the screen asks for.
+func TestLayerScaleFirst(t *testing.T) {
+	f := newLayerFake(t, 4, 1000, 800)
+	f.scale.Store(2)
+	a := newLayerApp(t)
+	w, err := a.NewWindow(Options{Layer: &LayerOptions{Anchor: layerAll}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Scale() != 2 {
+		t.Errorf("scale %v, want 2", w.Scale())
+	}
+	n := 0
+	for _, e := range wlPump(t, a, "the events", func() bool { return true }) {
+		if e, ok := e.(ResizeEvent); ok {
+			n++
+			if e.Width != 1000 || e.Height != 800 || e.FramebufferWidth != 2000 || e.FramebufferHeight != 1600 {
+				t.Errorf("%+v", e)
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d ResizeEvents, want 1", n)
 	}
 }
 

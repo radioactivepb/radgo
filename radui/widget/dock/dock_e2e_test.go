@@ -204,7 +204,7 @@ func (d *dragTrace) add(ev window.Event) {
 			e.Kind, actions[e.Action], e.ScreenX, e.ScreenY, e.ScreenKnown)
 	case window.ButtonEvent:
 		d.held = e.Pressed && e.Window == d.float
-		d.note("Button %s: pressed %t at %.1f,%.1f", d.name(e.Window), e.Pressed, e.X, e.Y)
+		d.note("Button %s: button %d pressed %t at %.1f,%.1f, modifiers %#x", d.name(e.Window), e.Button, e.Pressed, e.X, e.Y, e.Mods)
 	case window.FocusEvent:
 		d.note("Focus %s: %t", d.name(e.Window), e.Focused)
 		if d.held && !e.Focused && e.Window == d.float {

@@ -32,7 +32,7 @@ func NeedMouse(t *testing.T) {
 
 // PostMouse posts a mouse event of the left button at desktop point x,
 // y (from the top left of the main screen, in points), as the mouse
-// itself would. It moves the real pointer.
+// itself would, with no modifier key down. It moves the real pointer.
 func PostMouse(typ MouseType, x, y float64) {
 	const (
 		hidEventTap = 0 // kCGHIDEventTap
@@ -44,6 +44,9 @@ func PostMouse(typ MouseType, x, y float64) {
 		return
 	}
 	ev := f.R0
+	// A new event has the modifiers of the last key event posted, which may
+	// be another test's.
+	ffi.Call(darwin.Func("CGEventSetFlags"), ev, 0)
 	if typ != MouseMove {
 		ffi.Call(darwin.Func("CGEventSetIntegerValueField"), ev, clickState, 1)
 	}

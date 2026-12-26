@@ -255,6 +255,7 @@ type Screen struct {
 	shellEditing     bool           // see SetShellEditing
 	writes           uint64         // calls to Write, for editStash
 	editStash        *editStash     // see keep
+	cutLine          *cutLine       // see cutLine
 	prompt           promptDraw     // where the shell started its prompt
 	backTo           promptBack     // see pasteEnds
 	ptyCols          int            // see PtySized; 0 until it is called
@@ -400,6 +401,7 @@ func NewScreen(cols, rows int, opt *Options) *Screen {
 
 func (s *Screen) reset() {
 	s.cleared = clearedRows{}
+	s.cutLine = nil
 	s.repaintStop()
 	s.cur = cursor{}
 	s.top, s.bot = 0, s.rows-1
@@ -621,8 +623,15 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	if s.edit.step == 3 {
 		s.rowBreak() // the last row of the line is empty
 	}
-	s.edit.step, s.edit.start = 0, false // the row may be elsewhere now
+	switch s.edit.step { // the row may be elsewhere now
+	case 1, 3, stepResized:
+		s.edit.step = stepResized
+	default:
+		s.edit.step = 0
+	}
+	s.edit.start = false
 	s.up = upMove{}
+	s.joinCutLine()
 	// A taller screen goes through the reflow too when there is history
 	// for it to take rows back from. With the width unchanged that leaves
 	// the history alone but for its newest rows.
@@ -652,6 +661,9 @@ func (s *Screen) resizeBuffer(b *buffer, cols, rows int) {
 	shift := 0
 	if cur != nil && cur.y >= rows {
 		shift = cur.y - rows + 1
+	}
+	if b == s.primary && cur != nil && len(b.lines) > rows+shift {
+		s.cutCursorLine(b.lines[shift:], cur.y-shift, rows)
 	}
 	if b == s.primary {
 		for y := 0; y < shift; y++ {

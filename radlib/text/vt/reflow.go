@@ -48,7 +48,8 @@ import (
 //     more rows than fit, the top ones go into history until the last row
 //     with text is on screen, but never so far that the cursor's row would
 //     leave it: rows below the screen are lost then, as rows below the
-//     cursor are when the height shrinks.
+//     cursor are when the height shrinks. Only what is left of the cursor's
+//     own line is kept: see cutLine.
 //
 //   - The prompt. A front end that can give the shell its new size
 //     first uses ResizeAtRedraw, which resizes when the shell has gone
@@ -560,7 +561,8 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	}
 	// Blank rows below the cursor and the text are not lines yet, unless a
 	// resize cut off what they had.
-	last, cutTo := s.rows-1, cy
+	screen := len(b.lines) // there can be more than s.rows: see joinCutLine
+	last, cutTo := screen-1, cy
 	if onPrimary && top == nil {
 		b.lines, cutTo = s.cutBelow(cy)
 		last = len(b.lines) - 1
@@ -584,7 +586,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		start = h.tailStart(h.n)
 		lazy = start > 0
 	}
-	oldLast := oldTotal + int64(s.rows) - 1
+	oldLast := oldTotal + int64(screen) - 1
 
 	// Everything that holds a position, in order.
 	curPos := Pos{oldTotal + int64(cy), cx}
@@ -643,7 +645,9 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	if onPrimary {
 		for _, p := range user {
 			// A position below the screen has no text to follow.
-			p.Line = min(p.Line, oldLast)
+			if p.Line >= oldTotal+int64(s.rows) {
+				p.Line = oldLast
+			}
 			pts = append(pts, p)
 		}
 	}
@@ -770,7 +774,9 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 			h.thaw(c - start)
 		}
 	}
-	s.editStash = stash
+	if s.editStash = stash; stash != nil {
+		s.cutLine = nil
+	}
 	// (Still so for the next size, when the shell has yet to draw for this.)
 	s.edit.tall = topAt != oldTotal || s.edit.tall && s.edit.redraw && keepTo >= keepFrom
 	s.edit.redraw = keepTo >= keepFrom || topAt != oldTotal
@@ -943,8 +949,10 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		scr = append(back, scr...)
 	}
 	if len(scr) > rows {
-		for _, l := range scr[rows:] {
-			w.release(l)
+		if cut := s.cutCursorLine(scr, int(curPos.Line-nh.total), rows); cut < len(scr) {
+			for _, l := range scr[cut:] {
+				w.release(l)
+			}
 		}
 		scr = scr[:rows]
 		scr[rows-1][cols-1].Wrapped = false
@@ -1005,6 +1013,92 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		}
 	}
 	s.deletePlacements(func(p *Placement) bool { return !p.alt && p.line > newLast })
+}
+
+// cutLine is the rest of the cursor's logical line, the rows of it that a Resize
+// has pushed off the bottom of a primary screen too low for all of them. It is
+// text that is printed already, and the cursor can be on the line only because
+// the line break has yet to come. The next Resize lays it out again, and a line
+// break puts it into the history with the rows above it. It counts only while
+// the last row of the screen is what it was: a program that has written over
+// the line does not get the end of the old one.
+type cutLine struct {
+	last []Cell   // the last row of the screen, which rows go on from
+	rows [][]Cell // as wide as that
+}
+
+// cutCursorLine is called with the rows of the new primary screen, of which it
+// has room for the first n, and with the cursor's row among them. It keeps those
+// of the cursor's line that have none, and returns the first row it has not kept.
+// The last row on the screen does not go on in another one then.
+func (s *Screen) cutCursorLine(lines [][]Cell, cy, n int) int {
+	s.cutLine = nil
+	if s.repaints || s.editStash != nil { // the program draws them again, or they are kept there
+		return n
+	}
+	end := cy
+	for end < len(lines) && end >= 0 && wrappedLine(lines[end]) {
+		end++
+	}
+	if end = min(end+1, len(lines)); end <= n || cy < 0 {
+		return n
+	}
+	last := lines[n-1]
+	last[len(last)-1].Wrapped = false
+	s.cutLine = &cutLine{last: slices.Clone(last), rows: slices.Clone(lines[n:end])}
+	return end
+}
+
+// takeCutLine returns the rows of the cut line, with the last row of the
+// screen going on in them again, or nil when there is none that counts.
+func (s *Screen) takeCutLine() [][]Cell {
+	c := s.cutLine
+	s.cutLine = nil
+	if c == nil || s.repaints {
+		return nil
+	}
+	last := s.primary.lines[len(s.primary.lines)-1]
+	if !slices.Equal(last, c.last) {
+		return nil
+	}
+	last[len(last)-1].Wrapped = true
+	return c.rows
+}
+
+// joinCutLine puts the rows of the cut line below the screen again, for a
+// Resize to lay them out with it.
+func (s *Screen) joinCutLine() {
+	if rows := s.takeCutLine(); rows != nil {
+		s.primary.lines = append(slices.Clip(s.primary.lines), rows...)
+	}
+}
+
+// toLineEnd is called before a line break that comes after a CR, with a Resize
+// between the two. The cursor went back on a line that was printed, and that
+// line can take more rows now: the line break is after the last of them, and
+// what comes next must not be written over the others, or start further right.
+// (A line editor moves by the rows it counts itself.)
+func (s *Screen) toLineEnd() {
+	if s.buf != s.primary || s.repaints || s.editStash != nil || s.atReadline() {
+		return
+	}
+	for s.cur.y < s.bot && wrappedLine(s.primary.lines[s.cur.y]) {
+		s.cur.y++
+	}
+	s.carriageReturn() // a wider window has the character it was on further right
+}
+
+// endCutLine is called before a line break. When that scrolls the line that has
+// been cut, its rest goes along. (Not for a line editor, which goes down over
+// its own line that way before it draws it again.)
+func (s *Screen) endCutLine() {
+	if s.atReadline() || s.buf != s.primary || s.cur.y != s.rows-1 || s.top > 0 || s.bot != s.rows-1 || s.margined() {
+		return
+	}
+	for _, l := range s.takeCutLine() {
+		s.scrollUp(0, s.rows-1, 1)
+		s.primary.lines[s.rows-1] = l
+	}
 }
 
 // cutBelow returns the rows of the screen, and after them those of the line

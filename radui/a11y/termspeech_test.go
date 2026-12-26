@@ -34,7 +34,7 @@ type speechRun struct {
 }
 
 func newSpeechRun(latest bool) *speechRun {
-	r := &speechRun{s: termSpeech{quiet: terminalHold, most: terminalHold}, now: time.Unix(1000, 0)}
+	r := &speechRun{s: termSpeech{quiet: terminalHold, most: terminalHold, echoes: true}, now: time.Unix(1000, 0)}
 	if latest {
 		r.s = termSpeech{quiet: 150 * time.Millisecond, most: 2 * time.Second, latest: true}
 	}

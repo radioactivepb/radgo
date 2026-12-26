@@ -14,6 +14,22 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## Unreleased
+
+Fixes only: no name of the API is new, changed or gone.
+
+### RadLib
+
+#### Fixed
+
+- text/vt (#646): bash no longer erases the last line of a command's output when a very small window changes its size several times quickly and the prompt is marked with `redraw=0`.
+
+### RadUI
+
+#### Fixed
+
+- a11y (Windows, #613): Narrator no longer says the letters of a password typed in a terminal that shows stars for them; it says the stars.
+
 ## 1.0.0 (2026-12-26)
 
 Release notes: [release/v1.0.0-notes.md](release/v1.0.0-notes.md).

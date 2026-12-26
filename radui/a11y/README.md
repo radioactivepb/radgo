@@ -57,7 +57,7 @@ Such a goroutine also ends when the program itself calls Close, so it must tell 
 
 The adapter works out what a terminal (RoleTerminal) printed from one tree to the next, and has the screen reader say it while the terminal is Tree.Focus in a window whose root is Active: an app does not Announce output. Output is what ends at Text.Caret, which must be at the cursor, with the prompt that follows it. Not said are:
 
-- what the user typed, which the reader echoes itself;
+- what the user typed, which the reader echoes itself; but on Windows, with Text.Typed, a \* that shows for a letter of a password is said, as that stops the reader's echo of the letter;
 - what is added to a row that has text, if the app does not fill in Text.Typed, as nothing tells it from typed letters then. With it, a name completed with Tab is said, a recalled command as far as it differs from what was there, pasted text, and the "ok" that comes after "Checking... ". Still not said are a single letter no key asked for, what a key takes away, and a row that a program writes over without a key, as progress bars and spinners do;
 - what is not in the Text, such as a password typed without echo;
 - what a full\-screen program draws away from its cursor, and the screen that comes back when it ends;
@@ -947,7 +947,7 @@ Clear [click focus]
 <a name="TypedKeys"></a>
 ## type TypedKeys
 
-TypedKeys counts what the user typed into a terminal, for Text.Typed: how many letters, and what kind of key came last. It does not hold the letters, which may be a password. Keep one for each terminal, tell it of each key as that goes to the program, and copy it to the Text of every tree. The zero value is ready to use.
+TypedKeys counts what the user typed into a terminal, for Text.Typed: how many letters, and what kind of key came last. It does not hold the letters, which may be a password, only which of the last ones were a character that programs show in place of letters, such as \*. Keep one for each terminal, tell it of each key as that goes to the program, and copy it to the Text of every tree. The zero value is ready to use.
 
 Experimental: new in v0.7.
 

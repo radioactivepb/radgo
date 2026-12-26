@@ -1511,11 +1511,9 @@ func (s *Screen) SetRepaintsOnResize(on bool)
 
 SetRepaintsOnResize says that what feeds the screen keeps a screen of its own and answers every new size by painting all of it again from the top\-left corner, as a Windows pseudo console does. Two things follow. A size given to ResizeAtRedraw is taken when that repaint has come, and the history then ends where it starts. Call RepaintDone a moment after TakeResized has reported the size. And a taller screen is not filled from the history: the console has no history, so it keeps its top row where it was and leaves the new rows blank, and lines brought back would be painted over.
 
-<<<<<<< HEAD
 An app that runs a shell in a Windows pseudo console and feeds a Screen by itself should set it, and use ResizeAtRedraw and RepaintDone: after plain Resize calls, the console may paint over output that Resize has moved. RadUI's terminal widget does all of it.
-=======
+
 Give the console one size at a time: the next, the newest there is, only when TakeResized has reported the last. The repaint does not say which size it is for, and one that is taken for another size leaves lines twice or loses some. When no repaint comes for a second or two, CancelResize and Resize end the wait.
->>>>>>> 7c0d433f
 
 Experimental: how a shell's redraw is followed may still change.
 

@@ -23,6 +23,7 @@ Fixes only: no name of the API is new, changed or gone.
 #### Fixed
 
 - app/pack (#672): an AppImage's desktop entry has `X-AppImage-Version`, so Gear Lever and similar tools show its version.
+- text/vt (Windows, #671): a line no longer shows twice when a program prints while the window is resized.
 
 ## 1.1.0 (2026-12-26)
 

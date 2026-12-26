@@ -290,3 +290,51 @@ func TestTrace1pxDust(t *testing.T) {
 		t.Errorf("%d shapes, want the one line", len(res.Shapes))
 	}
 }
+
+// Bent strokes 1 px wide that are no dust: small circles, and digits, whose
+// stroke is long though it does not reach far. They were lost with no error.
+func TestTrace1pxBentAmongWider(t *testing.T) {
+	const w, h = 600, 400
+	draw := func(x, y int, path []image.Point) *image.Gray {
+		g := blank(w, h)
+		inkSeg(g, Point{20, 20.5}, Point{580, 20.5}, 4)
+		for i := 1; i < len(path); i++ {
+			a, b := path[i-1], path[i]
+			n := max(a.X-b.X, b.X-a.X, a.Y-b.Y, b.Y-a.Y)
+			for k := range n + 1 {
+				g.Pix[(y+a.Y+(b.Y-a.Y)*k/n)*w+x+a.X+(b.X-a.X)*k/n] = 0
+			}
+		}
+		return g
+	}
+	five := []image.Point{{12, 0}, {0, 0}, {0, 9}, {8, 9}, {12, 13}, {12, 16}, {8, 20}, {0, 20}}
+	var ring []image.Point
+	for i := range 33 {
+		s, c := math.Sincos(float64(i) * math.Pi / 16)
+		p := image.Point{int(math.Round(6 * c)), int(math.Round(6 * s))}
+		if len(ring) == 0 || p != ring[len(ring)-1] {
+			ring = append(ring, p)
+		}
+	}
+	for name, c := range map[string]struct {
+		path  []image.Point
+		least float64 // px of line and arc
+	}{"digit": {five, 38}, "circle": {ring, 25}} {
+		for x := 100; x < 104; x++ {
+			g := draw(x, 200, c.path)
+			res, err := Trace(g, &Options{StrokeWidth: 4})
+			if err != nil {
+				t.Fatal(err)
+			}
+			drawn := 0.0
+			for _, s := range res.Shapes {
+				if s.P0.Y > 100 || s.Center.Y > 100 {
+					drawn += s.Length()
+				}
+			}
+			if drawn < c.least {
+				t.Errorf("%s at %d: %.0f px drawn, want %.0f: %s", name, x, drawn, c.least, describe(res.Shapes))
+			}
+		}
+	}
+}

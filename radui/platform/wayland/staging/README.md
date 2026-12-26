@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radui/platform/wayland/staging"
 ```
 
-Package staging has Wayland bindings for protocols that are still settling: ext\-background\-effect\-v1 and xdg\-session\-management\-v1 from the wayland\-protocols staging/ directory, and KDE's org\_kde\_kwin\_blur from plasma\-wayland\-protocols. Each binding is at version 1.
+Package staging has Wayland bindings for protocols that are still settling: ext\-background\-effect\-v1 and xdg\-session\-management\-v1 from the wayland\-protocols staging/ directory, KDE's org\_kde\_kwin\_blur from plasma\-wayland\-protocols, and wlr\-layer\-shell\-unstable\-v1 from wlr\-protocols. Each binding is at version 1, that of layer\-shell at 4.
 
 xdg\-activation\-v1, xdg\-dialog\-v1 and xdg\-toplevel\-icon\-v1 have graduated: package wayland has them, and package window uses them. The toplevel icon names here stay for code written against them.
 
@@ -40,7 +40,7 @@ The opcodes, argument types, nullability and enum values follow the protocol XML
 
 ### Status
 
-Experimental: the messages are checked byte for byte in tests against the protocol XML, and RadTerm has used the same requests on KWin. From radui, session management and a window blur (through whichever of the two blur protocols was in use) have run against KWin of KDE Plasma 6.8; no other compositor has been tried. The staging protocols may still change upstream.
+Experimental: the messages are checked byte for byte in tests against the protocol XML, and RadTerm has used the same requests on KWin. From radui, session management and a window blur (through whichever of the two blur protocols was in use) have run against KWin of KDE Plasma 6.8; no other compositor has been tried. Layer surfaces have run on headless sway 1.9 and KWin 5.27. The staging protocols may still change upstream.
 
 ## Index
 
@@ -62,6 +62,21 @@ Experimental: the messages are checked byte for byte in tests against the protoc
   - [func (m \*KWinBlurManager) Create(s \*wayland.Surface) (\*KWinBlur, error)](<#KWinBlurManager.Create>)
   - [func (\*KWinBlurManager) Dispatch(uint16, \*wayland.Decoder) error](<#KWinBlurManager.Dispatch>)
   - [func (m \*KWinBlurManager) Unset(s \*wayland.Surface) error](<#KWinBlurManager.Unset>)
+- [type LayerShell](<#LayerShell>)
+  - [func (l \*LayerShell) Destroy() error](<#LayerShell.Destroy>)
+  - [func (\*LayerShell) Dispatch(uint16, \*wayland.Decoder) error](<#LayerShell.Dispatch>)
+  - [func (l \*LayerShell) GetLayerSurface(s \*wayland.Surface, o \*wayland.Output, layer uint32, namespace string) (\*LayerSurface, error)](<#LayerShell.GetLayerSurface>)
+- [type LayerSurface](<#LayerSurface>)
+  - [func (l \*LayerSurface) AckConfigure(serial uint32) error](<#LayerSurface.AckConfigure>)
+  - [func (l \*LayerSurface) Destroy() error](<#LayerSurface.Destroy>)
+  - [func (l \*LayerSurface) Dispatch(op uint16, d \*wayland.Decoder) error](<#LayerSurface.Dispatch>)
+  - [func (l \*LayerSurface) GetPopup(p \*wayland.Popup) error](<#LayerSurface.GetPopup>)
+  - [func (l \*LayerSurface) SetAnchor(edges uint32) error](<#LayerSurface.SetAnchor>)
+  - [func (l \*LayerSurface) SetExclusiveZone(zone int32) error](<#LayerSurface.SetExclusiveZone>)
+  - [func (l \*LayerSurface) SetKeyboardInteractivity(mode uint32) error](<#LayerSurface.SetKeyboardInteractivity>)
+  - [func (l \*LayerSurface) SetLayer(layer uint32) error](<#LayerSurface.SetLayer>)
+  - [func (l \*LayerSurface) SetMargin(top, right, bottom, left int32) error](<#LayerSurface.SetMargin>)
+  - [func (l \*LayerSurface) SetSize(width, height uint32) error](<#LayerSurface.SetSize>)
 - [type Session](<#Session>)
   - [func (s \*Session) AddToplevel(t \*wayland.Toplevel, name string) (\*ToplevelSession, error)](<#Session.AddToplevel>)
   - [func (s \*Session) Destroy() error](<#Session.Destroy>)
@@ -90,6 +105,38 @@ Experimental: the messages are checked byte for byte in tests against the protoc
 
 
 ## Constants
+
+<a name="LayerBackground"></a>Layers for LayerShell.GetLayerSurface and LayerSurface.SetLayer, from the lowest to the highest. Ordinary windows are between LayerBottom and LayerTop.
+
+```go
+const (
+    LayerBackground = 0
+    LayerBottom     = 1
+    LayerTop        = 2
+    LayerOverlay    = 3
+)
+```
+
+<a name="LayerAnchorTop"></a>Bits for LayerSurface.SetAnchor.
+
+```go
+const (
+    LayerAnchorTop    = 1
+    LayerAnchorBottom = 2
+    LayerAnchorLeft   = 4
+    LayerAnchorRight  = 8
+)
+```
+
+<a name="LayerKeyboardNone"></a>Values for LayerSurface.SetKeyboardInteractivity.
+
+```go
+const (
+    LayerKeyboardNone      = 0 // never the focus
+    LayerKeyboardExclusive = 1 // the focus while the surface is shown, on the top and overlay layers
+    LayerKeyboardOnDemand  = 2 // the focus as an ordinary window gets it; version 4 and later
+)
+```
 
 <a name="SessionReasonLaunch"></a>Reasons for SessionManager.GetSession.
 
@@ -266,6 +313,150 @@ func (m *KWinBlurManager) Unset(s *wayland.Surface) error
 ```
 
 Unset removes the blur from s.
+
+<a name="LayerShell"></a>
+## type LayerShell
+
+LayerShell is zwlr\_layer\_shell\_v1: surfaces that belong to the desktop rather than among the windows, such as panels, launchers, lock\-like overlays and wallpapers.
+
+```go
+type LayerShell struct{ wayland.Proxy }
+```
+
+<a name="LayerShell.Destroy"></a>
+### func (\*LayerShell) Destroy
+
+```go
+func (l *LayerShell) Destroy() error
+```
+
+Destroy destroys the LayerShell; its surfaces stay. Before version 3 there is no request for it, and Destroy does nothing.
+
+<a name="LayerShell.Dispatch"></a>
+### func (\*LayerShell) Dispatch
+
+```go
+func (*LayerShell) Dispatch(uint16, *wayland.Decoder) error
+```
+
+Dispatch decodes event op for the LayerShell (Object).
+
+<a name="LayerShell.GetLayerSurface"></a>
+### func (\*LayerShell) GetLayerSurface
+
+```go
+func (l *LayerShell) GetLayerSurface(s *wayland.Surface, o *wayland.Output, layer uint32, namespace string) (*LayerSurface, error)
+```
+
+GetLayerSurface gives s the layer role on output o; with a nil o the compositor picks the output, usually the one in use. s must have no other role and no buffer. namespace says what the surface is for and can't be changed later. Set the size and anchors, commit s without a buffer, and wait for LayerSurface.OnConfigure before attaching one. A namespace too long for one request gives an error and a nil LayerSurface, and uses up no object id.
+
+<a name="LayerSurface"></a>
+## type LayerSurface
+
+LayerSurface is zwlr\_layer\_surface\_v1. What the Set methods set is applied with the surface's next commit.
+
+```go
+type LayerSurface struct {
+    wayland.Proxy
+    // OnConfigure gives the size the surface should have, in surface-local
+    // units; 0 leaves that side to the client. Answer it with AckConfigure
+    // before the next commit.
+    OnConfigure func(serial, width, height uint32)
+    // OnClosed says that the surface is no longer shown, as when its output
+    // is gone. It should be destroyed.
+    OnClosed func()
+}
+```
+
+<a name="LayerSurface.AckConfigure"></a>
+### func (\*LayerSurface) AckConfigure
+
+```go
+func (l *LayerSurface) AckConfigure(serial uint32) error
+```
+
+AckConfigure answers OnConfigure.
+
+<a name="LayerSurface.Destroy"></a>
+### func (\*LayerSurface) Destroy
+
+```go
+func (l *LayerSurface) Destroy() error
+```
+
+Destroy takes the surface off the screen.
+
+<a name="LayerSurface.Dispatch"></a>
+### func (\*LayerSurface) Dispatch
+
+```go
+func (l *LayerSurface) Dispatch(op uint16, d *wayland.Decoder) error
+```
+
+Dispatch decodes event op for the LayerSurface (Object).
+
+<a name="LayerSurface.GetPopup"></a>
+### func (\*LayerSurface) GetPopup
+
+```go
+func (l *LayerSurface) GetPopup(p *wayland.Popup) error
+```
+
+GetPopup makes the surface the parent of p, which was made with a nil parent (wayland.XdgSurface.GetPopup) and has not been committed.
+
+<a name="LayerSurface.SetAnchor"></a>
+### func (\*LayerSurface) SetAnchor
+
+```go
+func (l *LayerSurface) SetAnchor(edges uint32) error
+```
+
+SetAnchor anchors the surface to the edges in the LayerAnchor bits. It is centered along a side with neither or both of its edges.
+
+<a name="LayerSurface.SetExclusiveZone"></a>
+### func (\*LayerSurface) SetExclusiveZone
+
+```go
+func (l *LayerSurface) SetExclusiveZone(zone int32) error
+```
+
+SetExclusiveZone reserves zone units from the anchored edge, which windows and other surfaces then keep clear. With 0 the surface itself keeps clear of what others have reserved, and with \-1 it goes over it.
+
+<a name="LayerSurface.SetKeyboardInteractivity"></a>
+### func (\*LayerSurface) SetKeyboardInteractivity
+
+```go
+func (l *LayerSurface) SetKeyboardInteractivity(mode uint32) error
+```
+
+SetKeyboardInteractivity says how the surface gets the keyboard focus (LayerKeyboardNone and the others).
+
+<a name="LayerSurface.SetLayer"></a>
+### func (\*LayerSurface) SetLayer
+
+```go
+func (l *LayerSurface) SetLayer(layer uint32) error
+```
+
+SetLayer moves the surface to another layer. It needs version 2.
+
+<a name="LayerSurface.SetMargin"></a>
+### func (\*LayerSurface) SetMargin
+
+```go
+func (l *LayerSurface) SetMargin(top, right, bottom, left int32) error
+```
+
+SetMargin sets the distances from the anchored edges.
+
+<a name="LayerSurface.SetSize"></a>
+### func (\*LayerSurface) SetSize
+
+```go
+func (l *LayerSurface) SetSize(width, height uint32) error
+```
+
+SetSize asks for a size in surface\-local units. 0 leaves a side to the compositor, and needs the surface anchored to both edges of that side.
 
 <a name="Session"></a>
 ## type Session

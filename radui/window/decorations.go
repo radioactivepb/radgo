@@ -54,7 +54,7 @@ func (e TitleBarEvent) Target() *Window { return e.Window }
 // request. On macOS the window keeps its shadow and its round corners, and
 // can still be resized at its edges; Windows 11 may round the corners.
 func (w *Window) SetDecorated(on bool) bool {
-	if w.closed || w.parent != nil || w.neverDecorated() {
+	if w.closed || w.parent != nil || w.layer != nil || w.neverDecorated() {
 		return false
 	}
 	b, ok := w.be.(decorationsBackend)

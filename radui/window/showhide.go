@@ -115,7 +115,7 @@ func (w *Window) Activate(token string) bool {
 // has no protocol for it and returns false. It also returns false for a
 // closed window or a popup.
 func (w *Window) SetKeepAbove(on bool) bool {
-	if w.closed || w.parent != nil || w.be == nil {
+	if w.closed || w.parent != nil || w.layer != nil || w.be == nil {
 		return false
 	}
 	return w.be.setKeepAbove(on)

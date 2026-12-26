@@ -6,12 +6,14 @@ import (
 	"errors"
 	"image"
 	"math"
+	"slices"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/sys/memfd"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/internal/render"
 	"git.radon.win/radon/radgo/radui/platform/wayland"
+	"git.radon.win/radon/radgo/radui/platform/wayland/staging"
 	"git.radon.win/radon/radgo/radui/platform/wayland/xkb"
 	"git.radon.win/radon/radgo/radui/platform/wayland/xkb/compose"
 )
@@ -94,6 +96,8 @@ type wlBackend struct {
 
 	effects wlEffects // blur (wleffects_linux.go)
 
+	layerShell *staging.LayerShell // zwlr_layer_shell_v1, or nil (wllayer_linux.go)
+
 	renderers renderDisplays[render.Display]
 
 	session wlSession // wlsession_linux.go
@@ -172,6 +176,9 @@ func newWayland(a *App) (*wlBackend, error) {
 	}
 	if dm := (&wayland.WmDialog{}); bind("xdg_wm_dialog_v1", 1, &dm.Proxy, dm) {
 		b.dialogMgr = dm
+	}
+	if ls := (&staging.LayerShell{}); bind("zwlr_layer_shell_v1", 4, &ls.Proxy, ls) {
+		b.layerShell = ls
 	}
 	for _, g := range sortedGlobals(b.reg.Globals) {
 		if g.Interface == "wl_output" {
@@ -327,6 +334,9 @@ func (b *wlBackend) close() {
 	if b.iconMgr != nil {
 		b.iconMgr.Destroy()
 	}
+	if b.layerShell != nil {
+		b.layerShell.Destroy()
+	}
 	b.conn.Roundtrip()
 	b.conn.Close()
 }
@@ -340,6 +350,7 @@ type wlWindow struct {
 	surface  *wayland.Surface
 	xsurf    *wayland.XdgSurface
 	top      *wayland.Toplevel
+	layer    wlLayer // with Options.Layer, in place of xsurf and top
 	deco     *wayland.ToplevelDecoration
 	frac     *wayland.FractionalScale
 	viewport *wayland.Viewport
@@ -440,7 +451,13 @@ func (b *wlBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	ww.surface.OnLeave = func(id uint32) { delete(ww.entered, id); ww.updateScale(); ww.updateMonitor() }
 	ww.surface.OnPreferredBufferScale = func(s int32) { ww.preferredScale = s; ww.updateScale() }
 	ww.appID = o.AppID
-	if err := ww.makeToplevel(o.Title); err != nil {
+	ww.layer.w, ww.layer.h = o.Width, o.Height
+	if w.layer != nil {
+		err = ww.makeLayer()
+	} else {
+		err = ww.makeToplevel(o.Title)
+	}
+	if err != nil {
 		return nil, err
 	}
 	if b.fracMgr != nil {
@@ -456,10 +473,13 @@ func (b *wlBackend) newWindow(w *Window, o Options) (windowBackend, error) {
 	if err := ww.surface.Commit(); err != nil { // asks for the first configure
 		return nil, err
 	}
-	for !ww.configured {
-		if err := b.conn.Dispatch(); err != nil {
-			return nil, err
-		}
+	if err := ww.awaitRole(); err != nil {
+		return nil, err
+	}
+	if !ww.hasRole() {
+		ww.close()
+		b.app.queue = slices.DeleteFunc(b.app.queue, func(e Event) bool { return e.Target() == w })
+		return nil, errLayerClosed
 	}
 	if err := ww.openMaximized(o, true); err != nil {
 		return nil, err
@@ -863,7 +883,7 @@ func (ww *wlWindow) commitFrame(damage []gfx.Rect, at image.Rectangle, bw, bh in
 		return err
 	}
 	ww.geomWaits = false
-	if ww.top != nil {
+	if ww.parent == nil {
 		ww.geomShown()
 	}
 	if ww.frame.settle == frameDraws {
@@ -939,6 +959,9 @@ func (ww *wlWindow) close() {
 		ww.top.Destroy()
 	}
 	ww.leaveSession() // after its toplevel
+	if ww.layer.surf != nil {
+		ww.layer.surf.Destroy()
+	}
 	if ww.popup != nil {
 		ww.popup.Destroy()
 	}
@@ -1566,7 +1589,7 @@ func (ww *wlWindow) exportHandle() string {
 	if b.exporter == nil {
 		return ""
 	}
-	if ww.hidden {
+	if ww.hidden || ww.w.layer != nil {
 		return "" // only a toplevel can be exported
 	}
 	if ww.exported == nil {

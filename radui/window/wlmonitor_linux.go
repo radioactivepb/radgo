@@ -167,7 +167,7 @@ func (ww *wlWindow) monitorID() uint32 {
 
 // updateMonitor reports a change of the window's output.
 func (ww *wlWindow) updateMonitor() {
-	if ww.top == nil {
+	if !ww.hasRole() {
 		return // popups follow their top-level
 	}
 	if id := ww.monitorID(); id != ww.mon {
@@ -240,6 +240,9 @@ func (ww *wlWindow) geomShown() {
 }
 
 func (ww *wlWindow) setSize(width, height int) error {
+	if ww.w.layer != nil {
+		return ww.setLayerSize(width, height)
+	}
 	width, height = ww.fitScale(width, height, ww.w.scale) // #330
 	if ww.hidden {
 		// Kept for Show, whose first configure usually leaves the

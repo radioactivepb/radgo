@@ -203,6 +203,18 @@ type Options struct {
 	// Window.Translucent stays false. SetTranslucent changes it later, and
 	// SetBlur blurs what shows through.
 	Translucent bool
+	// Layer, when not nil, makes the window a layer surface: a launcher, a
+	// panel or another part of the desktop that is above or below all
+	// windows and that the app places on the screen. Nil means an ordinary
+	// window. Width or Height may then be 0 to fill the screen between two
+	// anchored edges. Owner is an error (ErrBadOwner), and Maximized,
+	// SessionName, the size limits and the options for title bars and
+	// positions are ignored. NewWindow returns ErrNoLayerShell where the
+	// desktop has none, and an error when the desktop closes the surface at
+	// once, as it may without a monitor.
+	//
+	// Experimental: new in 1.1.
+	Layer *LayerOptions
 }
 
 // AppOptions are the settings of an app as a whole, for
@@ -336,11 +348,18 @@ func (a *App) NewWindow(o Options) (*Window, error) {
 		// return no window at all (#161).
 		return nil, errAppClosed
 	}
-	if o.Width <= 0 {
-		o.Width = 640
-	}
-	if o.Height <= 0 {
-		o.Height = 480
+	if o.Layer != nil {
+		var err error
+		if o, err = a.layerOptions(o); err != nil {
+			return nil, err
+		}
+	} else {
+		if o.Width <= 0 {
+			o.Width = defaultWidth
+		}
+		if o.Height <= 0 {
+			o.Height = defaultHeight
+		}
 	}
 	if err := a.checkOwner(o); err != nil {
 		return nil, err
@@ -352,6 +371,7 @@ func (a *App) NewWindow(o Options) (*Window, error) {
 	o = a.placeStart(o)
 	w := &Window{owner: o.Owner, modal: o.Modal && o.Owner != nil && !o.ToolWindow, tool: o.ToolWindow && o.Owner != nil, app: a, width: o.Width, height: o.Height, scale: 1, title: o.Title, customOption: o.CustomTitleBar, preferSystem: o.PreferSystemTitleBar, undecorated: o.Undecorated, sessionName: o.SessionName,
 		minW: max(o.MinWidth, 0), minH: max(o.MinHeight, 0), maxW: max(o.MaxWidth, 0), maxH: max(o.MaxHeight, 0)}
+	w.layer = o.Layer
 	w.customTitle = w.appTitleBar(true) // until the backend knows better
 	wb, err := a.be.newWindow(w, o)
 	if err != nil {
@@ -571,7 +591,9 @@ type Window struct {
 	// window does (App.admitted).
 	sheet bool
 	// tool is Options.ToolWindow with an Owner (toolwindow.go).
-	tool        bool
+	tool bool
+	// layer is Options.Layer, a copy (layer.go).
+	layer       *LayerOptions
 	held        heldInput
 	pressedHere uint64
 
@@ -604,6 +626,10 @@ func (w *Window) FramebufferSize() (width, height int) {
 // accepts, in logical units. Bigger sizes wrapped in the int32 sizes the
 // platforms take (#330).
 const maxWindowSide = 16384
+
+// defaultWidth and defaultHeight are the size of a window whose Options.Width
+// or Height is 0.
+const defaultWidth, defaultHeight = 640, 480
 
 // capOptions caps o's sizes at maxWindowSide; a MaxWidth or MaxHeight of
 // 0 stays unlimited.
@@ -947,7 +973,7 @@ func (w *Window) State() WindowState { return w.state }
 // SetMaximized asks the window manager to maximize or restore the
 // window. It may refuse; a StateEvent reports what happened.
 func (w *Window) SetMaximized(on bool) {
-	if !w.closed && w.parent == nil {
+	if !w.closed && w.parent == nil && w.layer == nil {
 		w.be.setMaximized(on)
 	}
 }
@@ -955,14 +981,14 @@ func (w *Window) SetMaximized(on bool) {
 // SetFullscreen asks for the window to fill its screen without
 // decorations, or to leave fullscreen. A StateEvent reports the result.
 func (w *Window) SetFullscreen(on bool) {
-	if !w.closed && w.parent == nil {
+	if !w.closed && w.parent == nil && w.layer == nil {
 		w.be.setFullscreen(on)
 	}
 }
 
 // Minimize asks for the window to be hidden to the dock or task bar.
 func (w *Window) Minimize() {
-	if !w.closed && w.parent == nil {
+	if !w.closed && w.parent == nil && w.layer == nil {
 		w.be.minimize()
 	}
 }

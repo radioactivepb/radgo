@@ -24,6 +24,7 @@ Release notes: [release/v1.1.0-notes.md](release/v1.1.0-notes.md).
 
 - text/vt (#664): dragging a window quickly by its corner no longer leaves half prompts and blank rows above a zsh prompt. In a window too low for the whole prompt a row can still stay.
 - text/vt (#646): bash no longer erases the last line of a command's output when a very small window changes its size several times quickly and the prompt is marked with `redraw=0`.
+- image/vectorize (#660): in a drawing of wider strokes, `Trace` draws thin strokes that are 1 px wide only in places, such as the letters and small symbols of a scan, whole instead of in pieces. A sheet with many curved specks can give more stray shapes.
 
 ### RadUI
 

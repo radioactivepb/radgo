@@ -850,6 +850,12 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 			a.emit(path, evObject, "StateChanged", "modal", on, 0, dbus.Variant{Sig: "i", Value: int32(0)})
 			a.emit(path, evObject, "PropertyChange", "accessible-role", 0, 0, dbus.Variant{Sig: "u", Value: atspiRole(target{win: win, n: n})})
 		}
+		if n.Role == RoleList && o.Role == RoleList {
+			// Whether a list is a list or a list box goes by its items.
+			if r := atspiRole(target{win: win, w: w, n: n}); r != atspiRole(target{win: win, w: old, n: o}) {
+				a.emit(path, evObject, "PropertyChange", "accessible-role", 0, 0, dbus.Variant{Sig: "u", Value: r})
+			}
+		}
 		for _, se := range stateEvents {
 			if n.States&se.s == o.States&se.s {
 				continue
@@ -1368,13 +1374,22 @@ func atspiRole(t target) uint32 {
 		return roleMap[RoleDialog]
 	}
 	r := t.n.Role
-	if staticList(t) {
+	if staticList(t) || partialList(t) {
 		return 31 // list
 	}
 	if int(r) < len(roleMap) {
 		return roleMap[r]
 	}
 	return 67 // unknown
+}
+
+// partialList reports whether t is a list with nodes for only some of its
+// items. Orca says of such a list box how many of its items are "available",
+// meaning the ones with nodes, and of a list how many there are (radgo #652).
+// A multi-select one stays a list box, which is what Orca calls multi-select.
+func partialList(t target) bool {
+	size, ok := listSize(t)
+	return ok && size > len(t.n.Children) && t.n.States&MultiSelect == 0
 }
 
 // staticList reports whether t is a list that is only read, such as a

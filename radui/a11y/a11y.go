@@ -628,9 +628,12 @@ type Cell struct{ Row, Col, RowSpan, ColSpan int }
 
 // Node is one element of the interface.
 type Node struct {
-	ID          uint64 // unique within the tree and stable across trees
-	Role        Role
-	Name        string
+	ID   uint64 // unique within the tree and stable across trees
+	Role Role
+	Name string
+	// Description says more about the node, such as a setting's value or
+	// a command's keys. On macOS and Windows a row with no children has it
+	// in its name, which is what those screen readers read.
 	Description string
 	States      State
 	// Bounds is the node's rectangle in the window's content area, in

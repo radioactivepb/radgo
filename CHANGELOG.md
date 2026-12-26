@@ -62,6 +62,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 #### Fixed
 
+- text/vt (#633): making the window smaller while a program prints no longer cuts off or overwrites the end of a line.
 - sys/elevate: a program accepts a helper built with a later version that says more in its first message, and `Start` returns the new `ErrVersion` when the two speak different versions of the channel.
 
 ### RadUI

@@ -44,11 +44,12 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 | 2.2.x | 0.4.x | `v0.4.3` | none any more |
 | none | 0.5.x | `v0.5.3` | none any more |
 | none | 0.6.x | `v0.6.3` | none any more |
-| none | 0.7.x | `v0.7.3` | `main` |
+| none | 0.7.x | `v0.7.3` | none any more |
+| none | 1.0.x | `v1.0.0` | `main` |
 
-- **`main` = the 0.7.x line, the way to try 1.0 before it is out: fixes only, no API changes.** Fixes go on small `fix/...` branches off `main`, merged with `git merge --no-ff`.
-- The integration branches `v0.3` to `v0.7` ended with their releases. **`v1.0` is where 1.0 comes together:** each API change is made and tested on a branch of its own off `v1.0`, and merged with `--no-ff` once its CI is green. `main` is merged into `v1.0` after each 0.7.x release. Josh, Dec 25, 2026, 7:05 PM CT: release when the lead is satisfied and CI passes. That takes a full green run on the final commit, RadTerm's round on three machines, the long memory run and the release review.
-- No long-lived branches but these two. Delete every short-lived branch on the server as soon as it is merged; storage is low.
+- **`main` = the 1.0.x line: fixes only.** Fixes go on small `fix/...` branches off `main`, merged with `git merge --no-ff`.
+- The integration branches `v0.3` to `v0.7` and `v1.0` ended with their releases. New API for the next minor release comes together on a branch named after it, such as `v1.1`: each piece is made and tested on a branch of its own and merged with `--no-ff`, and `main` is merged into it after each 1.0.x release. Every change keeps the promise in [API.md](API.md#compatibility-and-deprecation); `internal/apicompat` checks it against the last tag.
+- No long-lived branches but `main` and the one for the next minor release. Delete every short-lived branch on the server as soon as it is merged; storage is low.
 - Old tags are kept as `legacy/radlib-go/vX` and `legacy/radui-go/vX`.
 - The old GitHub mirror CI work (branches `v2.0.1-ci-tools` in radlib-go and `v2.0.1-ci-all-branches` in radui-go) is ported into radgo's `.github/` and `scripts/`. In radgo it is kept as tags `legacy/radlib-go/branch/v2.0.1-ci-tools` and `legacy/radui-go/branch/v2.0.1-ci-all-branches`; the old repos still have the branches.
 - A cleaned copy of radgo is pushed to the public GitHub repo radioactivepb/radgo by `.forgejo/workflows/mirror.yml` (every push, and hourly; by hand with `scripts/mirror-github.sh` when the Forgejo queue is long). Private details and one author address are replaced in the whole history, so hashes there differ; `scripts/ci-status.sh` matches runs by the `Mirrored-from:` line. Never turn Forgejo's own push mirror on again: it sends the original history. `.github/workflows/ci-desktop.yml` runs there on every branch: Linux, macOS and Windows. The account is on the Free plan (20 jobs at once, 5 macOS), so pushes to work branches skip linux-arm64 and linux-386; `main` and `v0.5` run everything. Read results with `scripts/ci-status.sh <commit>` (needs RADON_GH_TOKEN).
@@ -100,6 +101,8 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 - **v0.6.3 released Dec 25, 2026** with the same yes. A security audit's fixes and others, no new API: [release/v0.6.3-notes.md](release/v0.6.3-notes.md).
 - **v0.7.0 released Dec 25, 2026** with Josh's yes of 1:28 AM CT for releases with a green CI. The last breaking changes before 1.0: [release/v0.7.0-notes.md](release/v0.7.0-notes.md), and what to write instead in the [upgrade guide](docs/upgrading-from-0.2.1.md#07).
 - **v0.7.1 released Dec 25, 2026** with the same yes. Fixes only: [release/v0.7.1-notes.md](release/v0.7.1-notes.md). Josh, Dec 25: 0.7.x is in effect the prerelease of 1.0 until he says so; changes of the API go to the branch `v1.0`.
+- **v0.7.2 and v0.7.3 released Dec 25, 2026** with Josh's yes (Dec 25, 7:05 PM CT: "Release everything and anything when you're satisfied and they pass ci"). Fixes only: [release/v0.7.2-notes.md](release/v0.7.2-notes.md), [release/v0.7.3-notes.md](release/v0.7.3-notes.md).
+- **v1.0.0 released Dec 26, 2026** with the same yes: [release/v1.0.0-notes.md](release/v1.0.0-notes.md).
 - The release review (Fable 5.2) found small things only, all settled before the tag; what waits is in issues #501, #503, #504, #507, #523 and #529.
 - Nothing that changes how text or controls look merges before Josh has seen it.
 
@@ -113,7 +116,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 
 **Process**
 - Tags and releases only on Josh's explicit yes.
-- Reviewed, gate-passing merges to `main` (fixes) and `v0.7` (0.7 work) are the lead's call.
+- Reviewed, gate-passing merges to `main` (fixes) and the next minor release's branch are the lead's call.
 - DECISIONS.md changes that set policy need Josh's yes.
 - Forgejo issues and milestones are THE tracker; keep them current. Feature ideas go under the `idea` label. Other app teams file issues there too.
 - Keep HANDOFF.md pushed as you go, so work can stop at any time.
@@ -141,7 +144,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 
 **Communication.** All times in US Central. Lead with what needs Josh, keep it short, skip the praise.
 
-## 6. Gates (before any push to `main` or `v0.7`)
+## 6. Gates (before any push to `main` or the next minor release's branch)
 
 Run from the repo root; everything is one module.
 - `gofmt -l .` prints nothing. `CGO_ENABLED=0 go build ./...` and `go vet ./...` pass.

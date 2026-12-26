@@ -39,6 +39,7 @@ Release notes: [release/v1.1.0-notes.md](release/v1.1.0-notes.md).
 - a11y (Windows, #613): for a letter of a password typed in a terminal that shows stars, Narrator is told the star too. It still says the letter first.
 - a11y (macOS, #653): VoiceOver says the `Description` of a row in a list, tree or table with its name, such as a command's keys or a setting's value. It says a new `Description` of the node with the focus: a row's at once, a text field's when the typing pauses.
 - a11y (Windows, #657): Narrator reads the `Description` of a row in a list, tree or table, and a new one of the row with the focus. The row's UI Automation Name includes it.
+- a11y (Linux, #651): Orca reads a field that gets the focus and changes its text in the same update, such as a palette's search field when typing goes back to it from the list. It said nothing.
 - window (Windows, #656): no `PointerMove` comes for a mouse that has not moved, so a menu keeps the highlight that the arrow keys set while Narrator or another program draws over it.
 
 ## 1.0.0 (2026-12-26)

@@ -46,6 +46,10 @@ type Options struct {
 	// refers to, and the sheets that Sheets import, for every document
 	// again (url is resolved against BaseURL). When nil, only data: URLs
 	// load. A document loads at most 64 style sheets.
+	//
+	// The document chooses the url, which may be file:///etc/passwd, an
+	// address inside your network, or, without a BaseURL, a path such as
+	// ../../x: for a document you don't trust, Load must check it.
 	Load func(url string) ([]byte, error)
 	// BaseURL is the document's address.
 	BaseURL string
@@ -61,7 +65,7 @@ type Options struct {
 	// very large documents such as detailed maps. A negative value means
 	// no limit, for trusted input only: a document of a few hundred bytes
 	// can then nest <use> references into billions of nodes and exhaust
-	// memory and time.
+	// memory and time. What is past the limit is left out, without an error.
 	MaxNodes int
 	// Fonts supplies the fonts for <text>. Nil means text is not drawn,
 	// so that a program never reads the system's fonts unless it asks

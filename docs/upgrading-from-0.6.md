@@ -51,7 +51,7 @@ These packages were Experimental in 0.6 and are Stable now, so from 1.0 they cha
 - `radlib/media/audio`, `flac`, `mp3`, `opus`, `vorbis`, `wav`
 - `radlib/net/download`, `ftp`, `netrc`, `retry`, `socks`, `webdav`
 - `radlib/storage/lru`
-- `radlib/sys/icontheme`, `idle`, `mimeinfo`, `mpris`, `notify`, `power`, `proc`, `pty`, `serial`, `sound`, `sysinfo`, `term`, `thumbnail`, `trash`, `tray`, `volume`
+- `radlib/sys/icontheme`, `idle`, `launcher`, `mimeinfo`, `mpris`, `notify`, `power`, `proc`, `pty`, `serial`, `sound`, `sysinfo`, `term`, `thumbnail`, `trash`, `tray`, `volume`
 - `radlib/text/ansi`, `columns`, `editorconfig`, `fuzzy`, `vt`, `vt/keys`
 - `radlib/web/html/sanitize`, `web/pagemeta`
 - `radui/gfx/gpu`

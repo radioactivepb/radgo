@@ -40,6 +40,7 @@ Release notes: [release/v1.1.0-notes.md](release/v1.1.0-notes.md).
 - a11y (macOS, #653): VoiceOver says the `Description` of a row in a list, tree or table with its name, such as a command's keys or a setting's value. It says a new `Description` of the node with the focus: a row's at once, a text field's when the typing pauses.
 - a11y (Windows, #657): Narrator reads the `Description` of a row in a list, tree or table, and a new one of the row with the focus. The row's UI Automation Name includes it.
 - a11y (Linux, #651): Orca reads a field that gets the focus and changes its text in the same update, such as a palette's search field when typing goes back to it from the list. It said nothing.
+- widget (#654): a dialog taller than its window again makes a `ScrollView` or other scrolling child with `Shrink` lower, as it does one with `Grow`, instead of scrolling its whole body. It had changed in 0.5.2.
 - window (Windows, #656): no `PointerMove` comes for a mouse that has not moved, so a menu keeps the highlight that the arrow keys set while Narrator or another program draws over it.
 
 ## 1.0.0 (2026-12-26)

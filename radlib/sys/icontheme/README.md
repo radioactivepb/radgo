@@ -23,7 +23,7 @@ FindAny takes a list of names, best first, and returns the first name found in t
 
 ### Caching
 
-A Theme reads index.theme files and lists icon directories once and keeps what it found. At most every CheckInterval, the next lookup checks the modification times of the directories and index.theme files it used or looked for in vain, and starts over if one changed, appeared or went. So a theme installed while the program runs is found, and so are new icons whose installer touched their directory. Whether a listed icon is still a file is checked at every lookup. Refresh forgets everything at once.
+A Theme reads index.theme files and lists icon directories once and keeps what it found. At most every 5 seconds, the next lookup checks the modification times of the directories and index.theme files it used or looked for in vain, and starts over if one changed, appeared or went. So a theme installed while the program runs is found, and so are new icons whose installer touched their directory. Whether a listed icon is still a file is checked at every lookup. Refresh forgets everything at once.
 
 ### Limits
 
@@ -84,12 +84,6 @@ func main() {
 
 
 ## Constants
-
-<a name="CheckInterval"></a>CheckInterval is how long a Theme trusts what it has read before the next lookup checks the directories' modification times again.
-
-```go
-const CheckInterval = 5 * time.Second
-```
 
 <a name="DefaultMaxFileSize"></a>DefaultMaxFileSize is the largest icon file Load reads, in bytes, unless Theme.MaxFileSize says otherwise.
 

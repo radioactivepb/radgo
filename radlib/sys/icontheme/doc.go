@@ -36,7 +36,7 @@
 // # Caching
 //
 // A Theme reads index.theme files and lists icon directories once and
-// keeps what it found. At most every CheckInterval, the next lookup
+// keeps what it found. At most every 5 seconds, the next lookup
 // checks the modification times of the directories and index.theme files
 // it used or looked for in vain, and starts over if one changed, appeared
 // or went. So a theme installed while the program runs is found, and so

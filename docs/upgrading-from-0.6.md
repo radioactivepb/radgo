@@ -22,7 +22,7 @@ The [0.7 part of upgrading-from-0.2.1.md](upgrading-from-0.2.1.md#07) lists what
 These Experimental packages changed on the way to becoming Stable (`image/svg` changed too and stays Experimental, [below](#what-10-changes-after-07)):
 
 - **sys/mpris** (from 0.7.0 or older): `Options.OnVolume`, `OnShuffle` and `OnLoop` return an error, which refuses the change; end an old callback with `return nil`. `OnSetVolume`, `OnSetShuffle` and `OnSetLoop` are gone: give their functions to `OnVolume`, `OnShuffle` and `OnLoop`. `Metadata.TrackNumber` and `DiscNumber` are `int`. `New` refuses an `Options.Bus` that already has a player.
-- **sys/mimeinfo**: `CheckInterval` is gone. An app that used it writes `5 * time.Second`.
+- **sys/mimeinfo** and **sys/icontheme**: `CheckInterval` is gone. An app that used it writes `5 * time.Second`.
 
 ## What behaves differently
 
@@ -68,7 +68,8 @@ The whole list is [What is Stable in 1.0](stable-in-1.0.md). What is still marke
 - `radlib/storage/kv/table`: to drop a unique index, rename it or make it one that is not unique, append a migration that returns each record as it is.
 - `radlib/sys/trash`, only for apps that tested both errors: look at `ctx.Err()` first; the item may have been moved.
 - `radlib/sys/power`, only on systems other than Linux, macOS and Windows: `Read` returns `ErrUnsupported` with a status without a battery (`Percent` -1), where the error was nil.
-- `radlib/sys/volume`: `Eject` returns `ErrBusy` for a drive with swap, LVM or RAID in use on it, and for one that says it is busy, where it returned nil.
+- `radlib/sys/volume`: `Eject` returns `ErrBusy` for a drive with swap, LVM or RAID in use on it, and for one that says it is busy, where it returned nil. A cancelled `Mount`, `Unmount` or `Eject` matches only the context's error, not `ErrUnsupported` as well.
+- `radlib/sys/notify`: after `Close`, `Withdraw` and `Capabilities` return `ErrClosed`, as `Send` does.
 - `radlib/sys/appctl` (Experimental): `AskQuit` and `BringToFront` take a `proc.Process`; `proc.Find(pid)` gives one.
 - `radlib/image/svg` (Experimental), only for programs that read or change an `Element`: `Children` and `Content` are iterators now (`for c := range e.Children()`), and the field `Attr` is gone; read attributes with `Attrib` or `EachAttr`. Edit with `SetAttrib`, `RemoveAttrib`, `AppendChild`, `InsertBefore`, `RemoveChild`, `Remove`, `AppendText` and `SetText`, not by appending to the fields.
 - `radlib/image/svg`: `Render` and `RenderNode` no longer use the canvas's opacity and blend mode, which only some content followed; to fade a drawing, call them between `SaveLayer` and `Restore`. A document of more than 256 MB gives `ErrTooLarge` and isn't cut off any more.

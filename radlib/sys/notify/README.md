@@ -552,7 +552,7 @@ func main() {
 func (n *Notifier) Withdraw(ctx context.Context, id string) error
 ```
 
-Withdraw removes a notification the program sent.
+Withdraw removes a notification the program sent. For an ID that is not showing it returns ErrUnknownID where the backend can tell; the portal and macOS cannot, and it returns nil there. Outside an .app bundle on macOS it returns an error matching errors.ErrUnsupported.
 
 <a name="Options"></a>
 ## type Options

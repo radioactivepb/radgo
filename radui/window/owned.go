@@ -15,7 +15,8 @@ import (
 // window type and the modal state.
 
 // ErrBadOwner is returned by NewWindow when Options.Owner is closed,
-// hidden, a popup, or a window of another App.
+// hidden, a popup, a layer surface (Options.Layer) or a window of another
+// App, and for a layer surface with any Owner.
 var ErrBadOwner = errors.New("window: owner must be an open, shown top-level window of the same app")
 
 // Owner returns the window this one belongs to (Options.Owner), or nil.
@@ -33,7 +34,7 @@ func (a *App) checkOwner(o Options) error {
 	if ow == nil {
 		return nil
 	}
-	if ow.app != a || ow.closed || ow.hidden || ow.parent != nil {
+	if ow.app != a || ow.closed || ow.hidden || ow.parent != nil || ow.layer != nil {
 		return ErrBadOwner
 	}
 	return nil

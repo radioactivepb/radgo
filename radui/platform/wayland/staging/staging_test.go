@@ -430,3 +430,64 @@ func TestDialogWire(t *testing.T) {
 	noErr(t, m.Destroy())
 	p.expect("wm_dialog destroy", m.ID(), 0)
 }
+
+// TestLayerShellWire checks zwlr_layer_shell_v1 and zwlr_layer_surface_v1
+// against wlr-layer-shell-unstable-v1.xml, version 4.
+func TestLayerShellWire(t *testing.T) {
+	p := newWirePair(t)
+	m := &staging.LayerShell{}
+	p.reg(&m.Proxy, m)
+	surf, out := &wayland.Surface{}, &wayland.Output{}
+	p.reg(&surf.Proxy, surf)
+	p.reg(&out.Proxy, out)
+
+	l, err := m.GetLayerSurface(surf, nil, staging.LayerOverlay, "launcher")
+	noErr(t, err)
+	p.expect("get_layer_surface", m.ID(), 0, l.ID(), surf.ID(), uint32(0), uint32(3), "launcher")
+	l2, err := m.GetLayerSurface(surf, out, staging.LayerBackground, "")
+	noErr(t, err)
+	p.expect("get_layer_surface on an output", m.ID(), 0, l2.ID(), surf.ID(), out.ID(), uint32(0), "")
+
+	noErr(t, l.SetSize(0, 32))
+	p.expect("set_size", l.ID(), 0, uint32(0), uint32(32))
+	noErr(t, l.SetAnchor(staging.LayerAnchorTop|staging.LayerAnchorLeft|staging.LayerAnchorRight))
+	p.expect("set_anchor", l.ID(), 1, uint32(13))
+	noErr(t, l.SetExclusiveZone(-1))
+	p.expect("set_exclusive_zone", l.ID(), 2, int32(-1))
+	noErr(t, l.SetMargin(1, 2, 3, -4))
+	p.expect("set_margin", l.ID(), 3, int32(1), int32(2), int32(3), int32(-4))
+	noErr(t, l.SetKeyboardInteractivity(staging.LayerKeyboardOnDemand))
+	p.expect("set_keyboard_interactivity", l.ID(), 4, uint32(2))
+	pop := &wayland.Popup{}
+	p.reg(&pop.Proxy, pop)
+	noErr(t, l.GetPopup(pop))
+	p.expect("get_popup", l.ID(), 5, pop.ID())
+	noErr(t, l.AckConfigure(77))
+	p.expect("ack_configure", l.ID(), 6, uint32(77))
+	noErr(t, l.SetLayer(staging.LayerBottom))
+	p.expect("set_layer", l.ID(), 8, uint32(1))
+
+	var got [3]uint32
+	closed := 0
+	l.OnConfigure = func(s, w, h uint32) { got = [3]uint32{s, w, h} }
+	l.OnClosed = func() { closed++ }
+	p.event(l.ID(), 0, le.AppendUint32(le.AppendUint32(le.AppendUint32(nil, 9), 800), 600))
+	if got != [3]uint32{9, 800, 600} {
+		t.Errorf("configure = %v", got)
+	}
+	p.event(l.ID(), 1, nil)
+	if closed != 1 {
+		t.Errorf("closed ran %d times", closed)
+	}
+	noErr(t, l.Destroy())
+	p.expect("layer surface destroy", l.ID(), 7)
+
+	// A refused namespace uses up no id, and the longest one that fits is sent.
+	long := strings.Repeat("x", 4096)
+	if l, err := m.GetLayerSurface(surf, nil, 0, long); err == nil || l != nil {
+		t.Fatalf("oversized namespace = %v, %v; want nil and an error", l, err)
+	}
+	l3, err := m.GetLayerSurface(surf, nil, 0, long[:4067])
+	noErr(t, err)
+	p.expect("longest namespace", m.ID(), 0, l3.ID(), surf.ID(), uint32(0), uint32(0), long[:4067])
+}

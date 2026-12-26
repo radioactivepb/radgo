@@ -44,6 +44,8 @@ func TestInsecureAuth(t *testing.T) {
 		{"allowed", Options{User: "bob", Password: "secret", Dial: remote, AllowInsecureAuth: true}, false},
 		{"anonymous", Options{Dial: remote}, false},
 		{"anonymous by name", Options{User: "anonymous", Password: "anonymous@", Dial: remote}, false},
+		{"anonymous with account", Options{User: "anonymous", Account: "dept", Dial: remote}, true},
+		{"anonymous with account, allowed", Options{Account: "dept", Dial: remote, AllowInsecureAuth: true}, false},
 	} {
 		sent := len(fs.commands())
 		c, err := Dial(ctx, fs.addr(), &tc.opt)

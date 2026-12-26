@@ -47,7 +47,7 @@
 //
 // Without TLS, FTP sends the password and all data in clear text: use
 // [ExplicitTLS] or [ImplicitTLS] for anything private. Dial refuses to send a
-// named user's password that way, except to a loopback address, with
+// named user's password or an account that way, except to a loopback address, with
 // [ErrInsecureAuth] unless [Options.AllowInsecureAuth] is set. With TLS, data
 // connections are protected too (PROT P), and a server that refuses that
 // fails the login. Passive data connections go to the control

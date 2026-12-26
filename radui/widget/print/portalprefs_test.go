@@ -10,14 +10,14 @@ import (
 // portalDicts is what a GTK backend of the portal gives after a choice.
 func portalDicts() (settings, pageSetup map[string]any) {
 	return map[string]any{
-			"printer": "Büro Laser", "n-copies": "3", "collate": "false", "duplex": "horizontal",
-			"orientation": "reverse_landscape", "print-pages": "ranges", "page-ranges": "0-2,4",
-			"resolution": "600", "use-color": "false",
-		}, map[string]any{
-			"Name": "iso_a4", "DisplayName": "A4", "PPDName": "A4", "Width": 210.0, "Height": 297.0,
-			"MarginTop": 4.0, "MarginBottom": 14.0, "MarginLeft": 6.0, "MarginRight": 6.0,
-			"Orientation": "reverse-landscape",
-		}
+		"printer": "Büro Laser", "n-copies": "3", "collate": "false", "duplex": "horizontal",
+		"orientation": "reverse_landscape", "print-pages": "ranges", "page-ranges": "0-2,4",
+		"resolution": "600", "use-color": "false",
+	}, map[string]any{
+		"Name": "iso_a4", "DisplayName": "A4", "PPDName": "A4", "Width": 210.0, "Height": 297.0,
+		"MarginTop": 4.0, "MarginBottom": 14.0, "MarginLeft": 6.0, "MarginRight": 6.0,
+		"Orientation": "reverse-landscape",
+	}
 }
 
 func TestPortalSetup(t *testing.T) {

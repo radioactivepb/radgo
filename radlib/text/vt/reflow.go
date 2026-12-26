@@ -311,6 +311,33 @@ func (st *editStash) row(n int64) []Cell {
 	return st.rows[i]
 }
 
+// forgetCutFrom is for when the shell erases line n and all below it to draw
+// there again: what a Resize cut on those rows is gone, and the new drawing,
+// often the same text wrapped another way, is not to be made whole from it.
+// The rows above stay.
+func (s *Screen) forgetCutFrom(n int64) {
+	st := s.editStash
+	if st == nil {
+		return
+	}
+	k := n - st.at
+	if k > int64(st.cy)+1 && st.spills() {
+		k-- // keep has added a row below the cursor's
+	}
+	switch {
+	case k >= int64(len(st.rows)):
+	case k <= 0:
+		s.editStash = nil
+	default:
+		above := *st
+		above.rows, above.writes = st.rows[:k], 0 // the cursor's place is no longer in them
+		if above.cy >= int(k) {
+			above.cy, above.cx = int(k)-1, 0
+		}
+		s.editStash = &above
+	}
+}
+
 // uncut returns a copy of line n as the shell wrote it, when l, what is
 // there now, is what is left of it after a Resize cut it. Otherwise it
 // returns nil.

@@ -1073,6 +1073,9 @@ func (s *Screen) eraseDisplay(mode int) {
 			stopped := s.cur.y == 0 && u.to == s.hist.total && u.from-int64(u.by) <= d.at.Line
 			d.lower = d.lower || !stopped
 		}
+		if s.cur.x == 0 && s.buf == s.primary {
+			s.forgetCutFrom(s.hist.total + int64(s.cur.y))
+		}
 		s.inErase = true
 		s.eraseLine(0)
 		s.inErase = false

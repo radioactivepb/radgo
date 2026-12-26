@@ -282,3 +282,54 @@ func TestReflowCutRowsFromTheMiddleOfALine(t *testing.T) {
 		t.Errorf("got %q", logicalLines(s))
 	}
 }
+
+// Rows that a Resize cut are not made whole from before once the shell has
+// erased them and drawn there again. The new drawing can be the start of
+// the old row, wrapped: restoring the old one then left the second half on
+// a row of its own, the shell counted one row too few above the cursor,
+// and the top of its prompt stayed behind with every such drag.
+func TestReflowKeepsNoCutRowsTheShellErased(t *testing.T) {
+	const head, line = "~/project", "> echo some typed text"
+	drawing := "\x1b]133;A\a\r\n" + head + "\r\n" + line
+	s, _ := newTest(40, 8)
+	s.SetScrollback(100)
+	s.SetShellEditing(true)
+	s.SetShell(ShellZsh)
+	s.PtySized(40)
+	feed(s, "output\r\n"+drawing)
+	// The shell is told of 30 columns, but the grid is at 14 by the time
+	// its drawing for that width arrives.
+	s.Resize(30, 8)
+	s.PtySized(30)
+	s.Resize(14, 8)
+	feed(s, "\r\x1b[2A\x1b[J"+drawing)
+	// It counts two rows up, which holds only if its line is one row again
+	// at the width it knows.
+	s.Resize(12, 8)
+	s.PtySized(12)
+	feed(s, "\r\x1b[2A\x1b[J"+drawing)
+	s.Resize(40, 8)
+	s.PtySized(40)
+	feed(s, "\r\x1b[3A\x1b[J"+drawing)
+	if got, want := allText(s), "output\n\n"+head+"\n"+line; got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// A typed line that fills its row leaves the cursor on a row of its own after a
+// Resize. An erase there is below the line, whose cut end still comes back.
+func TestReflowEraseBelowAFullTypedLine(t *testing.T) {
+	const line = "% abcdefghijklmnopqr"
+	s, _ := newTest(len(line), 8)
+	s.SetScrollback(50)
+	s.SetShell(ShellZsh)
+	s.SetShellEditing(true)
+	s.PtySized(len(line))
+	feed(s, "out\r\n\x1b]133;A\a\x1b[?2004h"+line)
+	s.Resize(10, 8)
+	feed(s, "\x1b[J")
+	s.Resize(len(line), 8)
+	if got, want := allText(s), "out\n"+line; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

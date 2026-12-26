@@ -119,7 +119,7 @@ GenerateVerifier returns a new PKCE code verifier: 32 random bytes, base64url\-e
 func NewClient(ctx context.Context, src TokenSource) *http.Client
 ```
 
-NewClient returns an HTTP client that adds tokens from src. The transport comes from the context's HTTPClientKey client, if set.
+NewClient returns an HTTP client that adds tokens from src. The transport comes from the context's HTTPClientKey client, if set. Like Transport, it sends the token to whatever URL a request names, plain http included.
 
 <a name="ParseRedirect"></a>
 ## func ParseRedirect
@@ -235,14 +235,16 @@ type Config struct {
     // "iss" parameter, which then must equal Issuer (RFC 9207 section
     // 2.4). ServerMetadata.Config sets it when the server says that it
     // sends one. An app that receives the redirect itself and calls
-    // ParseRedirect has to check that "iss" is there.
+    // ParseRedirect has to check that "iss" is there. AuthorizeLoopback
+    // fails when RequireIssuer is set and Issuer is empty.
     RequireIssuer bool
 
     // AllowInsecureAuth allows requests to the token, device
     // authorization, revocation and introspection endpoints over plain
     // http to a host other than loopback. False refuses them with
     // ErrInsecureAuth, since they carry the client secret, tokens and
-    // codes.
+    // codes. It is about these endpoints only: Client and Transport add the
+    // token to whatever request the program makes, over plain http too.
     AllowInsecureAuth bool
 
     // HTTPClient sends the requests; nil means http.DefaultClient. A
@@ -325,7 +327,7 @@ AuthorizeLoopback runs the whole desktop sign\-in: it starts a loopback listener
 func (c *Config) Client(ctx context.Context, tok *Token) *http.Client
 ```
 
-Client returns an HTTP client that authenticates with tok and refreshes it when it expires. Its requests use the transport of the context's HTTPClientKey client, else of c.HTTPClient, if any.
+Client returns an HTTP client that authenticates with tok and refreshes it when it expires. Its requests use the transport of the context's HTTPClientKey client, else of c.HTTPClient, if any. Like Transport, it sends the token to whatever URL a request names, plain http included.
 
 <a name="Config.ClientCredentials"></a>
 ### func (\*Config) ClientCredentials
@@ -668,7 +670,7 @@ type ServerMetadata struct {
 func FetchMetadata(ctx context.Context, client *http.Client, issuer, wellKnown string) (*ServerMetadata, error)
 ```
 
-FetchMetadata fetches and checks a metadata document. wellKnown is the suffix, "oauth\-authorization\-server" (RFC 8414) or "openid\-configuration" (OpenID Connect Discovery). The document's issuer must equal issuer. A nil client means the context's HTTPClientKey client, else http.DefaultClient.
+FetchMetadata fetches and checks a metadata document. wellKnown is the suffix, "oauth\-authorization\-server" (RFC 8414) or "openid\-configuration" (OpenID Connect Discovery). The document's issuer must equal issuer. A redirect from https to plain http is refused. A nil client means the context's HTTPClientKey client, else http.DefaultClient.
 
 RFC 8414 inserts the well\-known path before the issuer's path; OpenID Connect appends it. For an issuer with a path, both are tried.
 
@@ -758,6 +760,8 @@ StaticSource returns a TokenSource that always returns tok.
 Transport is an http.RoundTripper that adds the token from Source to each request. When a response is 401 with a Bearer "invalid\_token" challenge and Source is a \*RefreshingSource, the token is refreshed (once for requests rejected together) and the request is retried once, if it has no body or a GetBody to read the body again.
 
 When an http.Client follows a redirect, the token is added only if every hop so far, the new one included, has the same scheme, host and port as the request the caller made. A redirect to another host (a subdomain included), another port, or from https to http is sent without the token, and so is every later hop of that chain, even one back to the first host. This is stricter than net/http's rule for an Authorization header the caller set, which also allows subdomains. The chain is read from Request.Response, which http.Client sets on redirected requests.
+
+The token is sent to whatever URL the request names, plain http included: Config.AllowInsecureAuth covers only the authorization server's endpoints.
 
 ```go
 type Transport struct {

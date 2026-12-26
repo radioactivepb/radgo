@@ -315,3 +315,50 @@ breaking release:
 - Zero values and nil options keep their meaning forever.
 - The values of `Default…` and `Max…` constants may change; such a
   change then takes a line in api-breaks.txt.
+
+### What the promise leaves out
+
+The promise covers the Go API of the stable packages: its names, its types,
+and what their documentation says they do. The things below are not part of
+it and can change in any 1.x release. The changelog names the changes that
+can be noticed.
+
+In Go code:
+
+- Struct literals without field names, conversions between struct types,
+  and `==` or map keys on option and result structs, unless the type's
+  documentation says that its values can be compared. Any struct can get
+  new fields.
+- Dot imports, and types that embed a type of radgo and have a name of
+  their own that a later field or method of that type also has.
+- Names marked Experimental, `internal/` packages, commands and examples.
+- The Go version. A minor release can need a newer one
+  ([SUPPORT.md](SUPPORT.md)).
+
+In what the code does:
+
+- The text of errors, and of `String` methods where the documentation
+  doesn't give it. Test errors with `errors.Is` and `errors.As`; an error
+  can come to match more than it did.
+- How things look: colours, sizes, exact pixels, and the wording of
+  built-in texts. This includes how `image/svg` and the other renderers
+  draw, and which graphics card or driver is used.
+- Limits that are lowered for safety, and input that is refused because it
+  is hostile or was never valid.
+- Terminal emulation (`text/vt`): what each escape sequence does, how it is
+  answered, and how the shell's prompt, input and output are recognised.
+  Coming closer to xterm or kitty is a fix.
+- The bytes that `Encode` and `EncodeMouse` of `text/vt/keys` produce. They
+  follow xterm and kitty, and correcting them is a fix.
+- Environment variables and values that the documentation calls outside the
+  promise, such as `RADUI_GPU=d3d12`.
+
+In files:
+
+- What a stable package wrote for itself to read again, such as a
+  `storage/kv` database, every later 1.x can read. An earlier version may
+  refuse a file that a later one wrote, or a part of it, with an error,
+  unless the package's documentation says otherwise.
+- How such a file is laid out inside is part of the API only where the
+  package documents it. Caches and unfinished work, such as the `.part`
+  file of a download, may be started afresh.

@@ -23,7 +23,7 @@ FindAny takes a list of names, best first, and returns the first name found in t
 
 ### Caching
 
-A Theme reads index.theme files and lists icon directories once and keeps what it found. At most every CheckInterval, the next lookup checks the modification times of the directories and index.theme files it used or looked for in vain, and starts over if one changed, appeared or went. So a theme installed while the program runs is found, and so are new icons whose installer touched their directory. Whether a listed icon is still a file is checked at every lookup. Refresh forgets everything at once.
+A Theme reads index.theme files and lists icon directories once and keeps what it found. At most every 5 seconds, the next lookup checks the modification times of the directories and index.theme files it used or looked for in vain, and starts over if one changed, appeared or went. So a theme installed while the program runs is found, and so are new icons whose installer touched their directory. Whether a listed icon is still a file is checked at every lookup. Refresh forgets everything at once.
 
 ### Limits
 
@@ -33,7 +33,7 @@ Theme files come from the user's disk and are treated as untrusted: index.theme 
 
 Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
-On Ubuntu 24.04 the lookup was compared with GTK 4.14's GtkIconTheme, for every icon name of the Adwaita 46 and Breeze 5.115 themes at ten sizes and three scales, and with KDE Frameworks 5.115's KIconTheme for Breeze. With Adwaita 94 of 142,140 lookups differ from GTK's, all of them application and file type icons from hicolor. With Breeze the file found has other contents than GTK's in about 3 lookups in 100 and than KDE's in about 4, where GTK's and KDE's own differ in about 7. UserTheme read the setting through the portals of GNOME (gtk and gnome backends) and KDE, on private session buses, not on a running desktop. Changes of the user's theme setting are not reported; call UserTheme again. On Windows and macOS there are no icon themes: UserTheme returns "hicolor" and lookups find only what the search path holds (the tests run there on GitHub's machines).
+On Ubuntu 24.04 the lookup was compared with GTK 4.14's GtkIconTheme, for every icon name of the Adwaita 46 and Breeze 5.115 themes at ten sizes and three scales, and with KDE Frameworks 5.115's KIconTheme for Breeze. With Adwaita 94 of 142,140 lookups differ from GTK's, all of them application and file type icons from hicolor. With Breeze the file found has other contents than GTK's in about 3 lookups in 100 and than KDE's in about 4, where GTK's and KDE's own differ in about 7. UserTheme read the setting through the portals of GNOME (gtk and gnome backends) and KDE, on private session buses, not on a running desktop. Changes of the user's theme setting are not reported; call UserTheme again. On Windows and macOS there are no icon themes: UserTheme returns "hicolor" and lookups find only what the search path holds (the tests run there on GitHub's machines). Which of a theme's files is chosen when none matches exactly may be refined.
 
 <details><summary>Example</summary>
 <p>
@@ -84,12 +84,6 @@ func main() {
 
 
 ## Constants
-
-<a name="CheckInterval"></a>CheckInterval is how long a Theme trusts what it has read before the next lookup checks the directories' modification times again.
-
-```go
-const CheckInterval = 5 * time.Second
-```
 
 <a name="DefaultMaxFileSize"></a>DefaultMaxFileSize is the largest icon file Load reads, in bytes, unless Theme.MaxFileSize says otherwise.
 

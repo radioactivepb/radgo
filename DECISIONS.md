@@ -66,6 +66,10 @@ Josh's rules in force on Dec 20, 2026. Sources in parentheses: "DECISIONS" means
 
 ## Dated log
 
+### 2026-12-26
+
+- [radlib] 2026-12-26, lead's ruling in the release review of 1.0 (findings editors-3 and sysdesk-4): on Windows sys/notify's `Send` succeeds and shows nothing when the user has turned the program's notifications off, and this stays so in 1.x. Windows doesn't report it with the toast, and an error later would break callers. A method in the style of `Allowed`, on all systems, may come in a 1.x release. macOS stays as it is: `Send` returns an error matching `ErrUnavailable`, and `fs.ErrPermission` when the user said no. Source: reviews/release-1.0/sysdesk.md in the project files.
+
 ### 2026-12-25
 
 - [radlib] 2026-12-25, second API review before 1.0 ("Review radgo 0.7 before release", Opus 5.6), merged by the lead: net/ftp and auth/oauth2 refuse to send a password or token over a plain connection to another machine unless `AllowInsecureAuth` is set, as net/mailsubmit and net/webdav already did. The default could not be made safe after 1.0. Source: reviews/stable-reread-1.0 in the project files.

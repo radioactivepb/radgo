@@ -12,8 +12,8 @@
 radlib/doc/docx: PageSetup.ZeroMargins, PageSetup.ZeroHeader, PageSetup.ZeroFooter
 radlib/sys/icontheme: -
 radlib/auth/oauth2: Config.AllowInsecureAuth, Config.RequireIssuer, ErrInsecureAuth, LoopbackOptions.RequireIssuer
+radlib/auth/oidc: Provider.AllowInsecureAuth
 radlib/net/ftp: ErrInsecureAuth, Options.AllowInsecureAuth
 radui/widget: TextField.OnSuggestion, SegmentedControl.SetSegmentDisabled, SegmentedControl.SegmentDisabled, Flex.BorderColor, Flex.BorderWidth
 radlib/doc/pdf: Reader.ReadStreamInfo, ReadOptions, StreamInfo, FilterStage, ImageOptions.MaxStreamSize
 radlib/image/tiff: Page.Orientation, Page.Reduced, Page.Mask, Page.HasSubIFDs, Page.DNG
-radlib/image/svg: -

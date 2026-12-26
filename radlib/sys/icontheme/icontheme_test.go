@@ -394,12 +394,12 @@ func TestIconthemeCache(t *testing.T) {
 	l.mod = old
 	th.c.dirs[dir] = l
 	th.mu.Unlock()
-	// Within CheckInterval the cache is trusted.
+	// Within checkInterval the cache is trusted.
 	if _, err := th.Find("new", 48, 1); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("before interval: %v", err)
 	}
 	th.mu.Lock()
-	th.c.checked = time.Now().Add(-2 * CheckInterval)
+	th.c.checked = time.Now().Add(-2 * checkInterval)
 	th.mu.Unlock()
 	if _, err := th.Find("new", 48, 1); err != nil {
 		t.Fatalf("after interval: %v", err)
@@ -431,7 +431,7 @@ func TestIconthemeCache(t *testing.T) {
 // expire makes the next lookup check the disk.
 func expire(th *Theme) {
 	th.mu.Lock()
-	th.c.checked = time.Now().Add(-2 * CheckInterval)
+	th.c.checked = time.Now().Add(-2 * checkInterval)
 	th.mu.Unlock()
 }
 

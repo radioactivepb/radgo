@@ -91,7 +91,9 @@
 // experimental packages").
 // The package is new in 0.5, on Windows and macOS in 0.6, with a helper there
 // in 0.7. Which cards and drivers it uses, and how, can change in any release;
-// so can the picture, within the level or two said above.
+// so can the picture, within the level or two said above. RADUI_GPU=off and
+// RADUI_GPU_HELPER=off stay. RADUI_GPU=d3d12 is outside the promise: a release
+// can take it away, or make Direct3D 12 what is used without it.
 package gpu
 
 import (
@@ -133,7 +135,10 @@ func New(opt *Options) *Renderer {
 	return r
 }
 
-// WindowRenderer is for package window.
+// WindowRenderer is for package window. No app has a use for it.
+//
+// Experimental: it returns a type of an internal package, which changes with
+// package window, so it is never part of the promise.
 func (r *Renderer) WindowRenderer() *render.Renderer {
 	if r == nil {
 		return nil

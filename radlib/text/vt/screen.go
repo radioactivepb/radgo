@@ -8,7 +8,8 @@ import (
 )
 
 // Cell is one grid position. A wide character occupies two cells: the first
-// has Width 2, the second has Width 0 and Rune 0.
+// has Width 2, the second has Width 0 and Rune 0. Cells of one Screen can be
+// compared with ==.
 //
 // Rune, when it is a cluster (see IsCluster), and Link are ids in the
 // tables of the Screen the cell came from: read them with that Screen's
@@ -24,8 +25,7 @@ type Cell struct {
 	Width   uint8
 	Wrapped bool // set on a line's last cell when the text continues on the next line
 	// Link is the OSC 8 hyperlink the cell belongs to, an id in the
-	// Screen's link table (see Screen.LinkURI); 0 for none. It fits in
-	// padding, so cells stay 20 bytes.
+	// Screen's link table (see Screen.LinkURI); 0 for none.
 	Link  uint16
 	Style Style
 }
@@ -241,7 +241,8 @@ const (
 )
 
 // Screen is the terminal state: two grids (primary and alternate), the
-// cursor and modes. It is not safe for concurrent use.
+// cursor and modes. Make one with NewScreen; the zero Screen doesn't work. It
+// is not safe for concurrent use.
 type Screen struct {
 	// Shell integration (shellint.go): the OSC 7 directory, and the stable
 	// line numbers of OSC 133 prompts on the primary screen, in order.
@@ -536,10 +537,12 @@ func (s *Screen) write(k keptOutput, first func()) {
 // Size returns columns and rows.
 func (s *Screen) Size() (int, int) { return s.cols, s.rows }
 
-// Cell returns the cell at column x, row y.
+// Cell returns the cell at column x, row y. It panics outside the screen.
 func (s *Screen) Cell(x, y int) Cell { return s.buf.lines[y][x] }
 
-// Line returns row y. The slice must not be modified.
+// Line returns row y. The slice belongs to the Screen: don't modify it, and
+// use it only until the next call that changes the Screen. Line panics if there
+// is no row y.
 func (s *Screen) Line(y int) []Cell { return s.buf.lines[y] }
 
 // Cursor returns the cursor position.
@@ -558,7 +561,8 @@ func (s *Screen) TakeBell() bool {
 // Title returns the window title set by the program.
 func (s *Screen) Title() string { return s.title }
 
-// Dirty reports whether row y changed since the last ClearDirty.
+// Dirty reports whether row y changed since the last ClearDirty. It panics if
+// there is no row y.
 func (s *Screen) Dirty(y int) bool { return s.dirty[y] }
 
 // ClearDirty marks every row as drawn.

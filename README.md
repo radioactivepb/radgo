@@ -10,7 +10,7 @@ They used to be two repos, radlib-go and radui-go. Since Dec 20, 2026 they are o
 **Promises**
 
 - **Pure Go, no CGO.** `go build` is all you need. Native OS features are reached through Go-only bindings, never a C toolchain.
-- **Stable APIs.** Semantic versioning, strictly kept: nothing breaks within a major version, and breaks are rare, batched and documented. The one exception is a package marked Experimental, which says so in its docs and may change in a minor release.
+- **Stable APIs.** Semantic versioning, strictly kept: nothing breaks within a major version, and breaks are rare, batched and documented. The exceptions are packages and names marked Experimental, which say so in their documentation and may change in a minor release ([API.md](API.md)).
 - **Feels like the standard library.** Same naming, error handling and `io` interfaces, so it sits beside stdlib code without friction.
 - **Cross-platform desktop.** Linux (Wayland, with X11 supported but untested), macOS and Windows, on amd64 and arm64, and on 32-bit x86 where FFI allows. RadUI supports macOS on Apple silicon as it does Linux; what is not yet proven there is named in [radui/README.md](radui/README.md). What on Windows is Experimental or untried is listed under [Windows](radui/README.md#windows).
 - **Documented and tested.** Every package has docs, most have runnable examples, and tests run in CI on Linux, macOS and Windows.

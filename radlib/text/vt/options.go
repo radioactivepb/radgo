@@ -6,12 +6,13 @@ package vt
 // runs have setters on Screen instead (SetScrollback, SetFileMedia,
 // SetColors, SetClipboardHandler and the others).
 type Options struct {
-	// OnReply is called, inside Write, with bytes the terminal must send
-	// back to the program: answers to status, size, colour and capability
-	// queries, kitty graphics and clipboard replies. The front end writes
-	// them to the pty. The slice is not used again by the screen, so it
-	// may be kept. Nil drops every reply, which suits a screen that only
-	// renders output.
+	// OnReply is called, inside Write or another call of the Screen (see
+	// the package documentation), with bytes the terminal must send back to
+	// the program: answers to status, size, colour and capability queries,
+	// kitty graphics and clipboard replies. The front end writes them to
+	// the pty. The slice is not used again by the screen, so it may be
+	// kept. Nil drops every reply, which suits a screen that only renders
+	// output.
 	OnReply func(reply []byte)
 
 	// OnResume lets Write leave a picture that takes long to decode, a PNG

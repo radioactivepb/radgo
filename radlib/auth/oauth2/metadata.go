@@ -6,10 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
+
+	"git.radon.win/radon/radgo/radlib/internal/securehttp"
 )
 
 // ServerMetadata is OAuth 2.0 authorization server metadata (RFC 8414).
@@ -49,7 +50,8 @@ func (m *ServerMetadata) Config(clientID, clientSecret, redirectURL string, scop
 
 // FetchMetadata fetches and checks a metadata document. wellKnown is the
 // suffix, "oauth-authorization-server" (RFC 8414) or "openid-configuration"
-// (OpenID Connect Discovery). The document's issuer must equal issuer.
+// (OpenID Connect Discovery). The document's issuer must equal issuer. A
+// redirect from https to plain http is refused.
 // A nil client means the context's HTTPClientKey client, else
 // http.DefaultClient.
 //
@@ -66,7 +68,7 @@ func FetchMetadata(ctx context.Context, client *http.Client, issuer, wellKnown s
 		client = http.DefaultClient
 	}
 	u, err := url.Parse(issuer)
-	if err != nil || u.Scheme != "https" && !(u.Scheme == "http" && isLoopbackHost(u.Hostname())) || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || !securehttp.URL(u) || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
 		return nil, fmt.Errorf("oauth2: issuer %q must be an https URL without query or fragment", issuer)
 	}
 	path := strings.TrimSuffix(u.Path, "/")
@@ -106,7 +108,7 @@ func fetchMetadata(ctx context.Context, client *http.Client, u string) (*ServerM
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
-	resp, err := client.Do(req)
+	resp, err := securehttp.Client(client).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("oauth2: fetching metadata: %w", err)
 	}
@@ -129,11 +131,4 @@ func fetchMetadata(ctx context.Context, client *http.Client, u string) (*ServerM
 		return nil, errors.New("oauth2: metadata without issuer")
 	}
 	return m, nil
-}
-
-// isLoopbackHost reports whether h is "localhost" or a loopback IP address:
-// the hosts net/http never sends through a proxy.
-func isLoopbackHost(h string) bool {
-	ip := net.ParseIP(h)
-	return strings.EqualFold(h, "localhost") || ip != nil && ip.IsLoopback()
 }

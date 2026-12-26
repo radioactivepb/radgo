@@ -24,10 +24,9 @@
 //
 // # Status
 //
-// Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages"), except for what a symbol's documentation
-// marks experimental: [Filter], Group.Filters and [Glyph]. How a document
-// is drawn can still change where it comes closer to the browsers'.
+// Experimental: the API may still change: how elements are edited, what
+// Options.Load is given, and the fields of the render tree. The nodes that
+// a document becomes, and how it is drawn, can change in any version.
 // Structure, shapes, paths, gradients, patterns, clipping, masks, markers,
 // images, filters and text are in; what is missing is listed under "Not
 // supported".

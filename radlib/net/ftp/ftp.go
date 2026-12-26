@@ -51,9 +51,9 @@ var (
 	// error of every call after one that made the Conn unusable: Dial again.
 	ErrClosed = errors.New("ftp: connection closed")
 	// ErrInsecureAuth is returned by Dial when Options.User names a user
-	// other than "anonymous" or "ftp", TLS is NoTLS, the connection is not to
-	// a loopback address through the default dialer, and AllowInsecureAuth
-	// is false. Nothing has been sent then.
+	// other than "anonymous" or "ftp" or Options.Account is set, TLS is
+	// NoTLS, the connection is not to a loopback address through the default
+	// dialer, and AllowInsecureAuth is false. Nothing has been sent then.
 	ErrInsecureAuth = errors.New("ftp: refusing to send a password without TLS")
 )
 
@@ -118,14 +118,14 @@ type Options struct {
 	Account string
 
 	// TLS selects plain FTP, explicit or implicit TLS. Zero means NoTLS,
-	// with which Dial refuses a User and Password with ErrInsecureAuth
+	// with which Dial refuses a User or an Account with ErrInsecureAuth
 	// unless the default dialer reached a loopback address or
 	// AllowInsecureAuth is set.
 	TLS TLSMode
 	// AllowInsecureAuth allows logging in as User over plain FTP (NoTLS) to
 	// a host that is not loopback, where anyone on the way can read the
-	// password. False refuses it with ErrInsecureAuth. Anonymous logins
-	// are always allowed.
+	// password and Account. False refuses it with ErrInsecureAuth.
+	// Anonymous logins without an Account are always allowed.
 	AllowInsecureAuth bool
 	// TLSConfig configures TLS. Nil means a default configuration.
 	// It is cloned; an empty ServerName becomes the host of addr, and a
@@ -223,8 +223,8 @@ type Conn struct {
 // Dial connects to the FTP server at addr ("host:port", or "host" for the
 // default port), and logs in. ctx bounds the connection and login; Dial
 // returns an error wrapping ctx.Err() when it ends first. A refused login
-// or TLS upgrade is a *[ReplyError]. A password is not sent over plain FTP
-// to another machine unless Options.AllowInsecureAuth is set (see
+// or TLS upgrade is a *[ReplyError]. A password or Account is not sent over
+// plain FTP to another machine unless Options.AllowInsecureAuth is set (see
 // ErrInsecureAuth).
 func Dial(ctx context.Context, addr string, opt *Options) (*Conn, error) {
 	c := &Conn{}
@@ -278,7 +278,7 @@ func Dial(ctx context.Context, addr string, opt *Options) (*Conn, error) {
 		return nil, fmt.Errorf("ftp: %w", err)
 	}
 	c.setCtrl(conn)
-	if o.TLS == NoTLS && !o.AllowInsecureAuth && !isAnonymous(o.User) && (c.customDial || !isLoopback(conn.RemoteAddr())) {
+	if o.TLS == NoTLS && !o.AllowInsecureAuth && (!isAnonymous(o.User) || o.Account != "") && (c.customDial || !isLoopback(conn.RemoteAddr())) {
 		c.cancel()
 		conn.Close()
 		return nil, ErrInsecureAuth

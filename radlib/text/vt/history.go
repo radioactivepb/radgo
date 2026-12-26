@@ -620,6 +620,8 @@ func (s *Screen) Trim() {
 }
 
 // CachedHistory reports how many decoded history lines the screen holds.
+//
+// Experimental: it is for measuring and may go.
 func (s *Screen) CachedHistory() int {
 	n := 0
 	if s.hist.cache != nil {
@@ -648,7 +650,8 @@ func (s *Screen) SetScrollback(lines int) {
 	s.hist.setCap(max(lines, 0))
 }
 
-// HistoryLen returns how many lines of history are available.
+// HistoryLen returns how many lines of history the main screen has, also while
+// the alternate screen shows, which has none: ViewLine then gives nil for them.
 func (s *Screen) HistoryLen() int { return s.hist.n }
 
 // TakeScrolled returns how many lines went into history since the last
@@ -660,7 +663,10 @@ func (s *Screen) TakeScrolled() int {
 }
 
 // ViewLine returns the line shown at screen row y when the view is scrolled
-// back by offset lines (0 = live screen).
+// back by offset lines (0 = live screen), or nil if the history has no such
+// line. The slice belongs to the Screen: don't modify it, and use it only until
+// the next call that changes the Screen or reads another line of the history.
+// ViewLine panics if y-offset is below the last row.
 func (s *Screen) ViewLine(y, offset int) []Cell {
 	i := y - offset
 	if i >= 0 {
@@ -680,7 +686,8 @@ func (s *Screen) ViewLine(y, offset int) []Cell {
 // stable while new output arrives: the bottom screen row is
 // [Screen.LastLine], the row above it one less, and so on up into the history,
 // whose oldest line is [Screen.FirstLine]. A change of width renumbers them;
-// see [Screen.Resize].
+// see [Screen.Resize]. The alternate screen's rows have the numbers of the main
+// screen's, so a Pos taken on one names another row after a switch.
 type Pos struct {
 	Line int64
 	Col  int
@@ -702,7 +709,9 @@ func (s *Screen) PosToView(p Pos, offset int) int {
 	return int(p.Line-s.hist.total) + offset
 }
 
-// AbsLine returns the line with stable number n, or nil if it is gone.
+// AbsLine returns the line with stable number n (see Pos), or nil if there is
+// none or it is gone. The slice is valid as long as that of ViewLine and must
+// not be modified either.
 func (s *Screen) AbsLine(n int64) []Cell { return s.absLine(s.buf, n) }
 
 // absLine is AbsLine while screen b shows.

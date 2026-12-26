@@ -497,6 +497,8 @@ func (s *Screen) SetShell(k ShellKind) { s.shell = k }
 // so a shell can draw its prompt for one width on a grid of another; what
 // it drew is laid out here as it counts it, before it is told and
 // redraws. track is as for Resize.
+//
+// Experimental: how a shell's redraw is followed may still change.
 func (s *Screen) PtySized(cols int, track ...*Pos) {
 	if p := &s.prompt; p.set && p.cols == s.cols && p.forCols != p.cols && s.buf == s.primary {
 		s.settleCleared(0)
@@ -513,7 +515,10 @@ func (s *Screen) PtySized(cols int, track ...*Pos) {
 
 // SetShellEditing says whether the shell is in the foreground, editing
 // its command line, so that it will redraw that line when told of a new
-// size. The line is then not rewrapped by Resize: see reflower.
+// size. The line is then not rewrapped by Resize, as the shell draws it
+// again.
+//
+// Experimental: how a shell's redraw is followed may still change.
 func (s *Screen) SetShellEditing(on bool) { s.shellEditing = on }
 
 // commandRuns reports whether what is on the screen last is the output of a
@@ -1022,6 +1027,8 @@ type PromptMark struct {
 	// Out is where the command's output starts (the 133 C mark), also
 	// when it starts with blank lines. Without Ran, Out.Line is -1; it is
 	// below FirstLine if that row is no longer in the history.
+	//
+	// Experimental: new in 0.7.
 	Out Pos
 }
 

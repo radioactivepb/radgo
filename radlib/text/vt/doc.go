@@ -22,9 +22,16 @@
 //	}
 //
 // A Screen is not safe for concurrent use: feed it and read it from one
-// goroutine, or under one lock. Callbacks (OnReply, the clipboard
-// handler, PointerShapeKnown) run inside Write or [Screen.Resume]; only
-// OnResume comes from another goroutine.
+// goroutine, or under one lock. Callbacks (OnReply, the clipboard handler,
+// PointerShapeKnown) run inside the call that causes them: Write and
+// [Screen.Resume], and for OnReply also [Screen.SetColors],
+// [Screen.ReportSize] and [Screen.ClipboardReply]. So they must not take a
+// lock that is held around these calls, and must not call what changes the
+// Screen, except ClipboardReply. Only OnResume comes from another goroutine.
+//
+// What a Screen returns can be its own memory: slices of cells, placements,
+// images and the map of [Screen.UserVars]. Don't modify it, and use it only as
+// long as the method's documentation says.
 //
 // Decoding a large image takes long: a PNG of 4K a third of a second. With
 // [Options.OnResume] Write does not wait for it. The screen then keeps the
@@ -67,7 +74,7 @@
 // # Differences from xterm and kitty
 //
 // What the public test suites esctest and vttest (for xterm) and kitty's own
-// tests show to be different. internal/vtsuite runs them, and its testdata
+// tests show to be different. radlib/internal/vtsuite runs them, and its testdata
 // names each test.
 //
 // Not supported:
@@ -158,7 +165,7 @@
 // regular files outside /proc, /sys and /dev.
 //
 // Grapheme clusters and OSC 8 link URIs are interned in tables of each
-// Screen's own, so a Cell stays 20 bytes: a Cell's Rune (when [IsCluster])
+// Screen's own, which keeps a Cell small (20 bytes now): a Cell's Rune (when [IsCluster])
 // and its Link are ids in the Screen that produced the cell, and mean
 // nothing in another; [Screen.CellText], [Screen.ClusterText] and
 // [Screen.LinkURI] read them. Each table holds up to 2^20 clusters, and
@@ -180,9 +187,10 @@
 // experimental packages"),
 // but for the names marked Experimental: those new in 0.7 that no app has
 // used for long yet, text of other sizes, and the calls that take a new size
-// when the shell draws its prompt again ([Screen.ResizeAtRedraw] and what
-// belongs to it) or say which shell that is ([Screen.SetShell]), which still
-// change with the shells they follow.
+// when the shell draws its prompt again ([Screen.ResizeAtRedraw],
+// [Screen.SetShellEditing], [Screen.PtySized] and what belongs to them) or say
+// which shell that is ([Screen.SetShell]), which still change with the shells
+// they follow.
 //
 // The package comes from RadTerm (internal/vt), where it is the terminal
 // every window runs. Besides RadTerm's own tests and daily use it is checked
@@ -190,5 +198,12 @@
 // what differs is not supported or on purpose, and listed under "Differences
 // from xterm and kitty". They don't cover sixel and iTerm2 pictures, the
 // shell integration, and most of reflow, which are the least checked parts.
-// How a sequence is taken may still get closer to what xterm does.
+//
+// The promise is for the Go API: names, types and what their documentation
+// says. What a Screen makes of the bytes that a program sends, and what it
+// answers, follows xterm, kitty and the shells and is no part of it. A
+// sequence may be taken differently, be supported or be answered in any
+// release when that is closer to them or safer. The same goes for the
+// differences listed above, for how Resize and the prompt calls tell a prompt
+// from output, and for the limits under "Security". The changelog says when.
 package vt

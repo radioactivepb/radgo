@@ -457,11 +457,16 @@ func (f *Flex) arrangeLines(lines [][]Widget, inner gfx.Rect) {
 	}
 }
 
-// Paint fills the background.
+// Paint fills the background and draws the border.
 func (f *Flex) Paint(p *Painter) {
 	if f.Background.A > 0 {
 		p.FillRound(f.Bounds(), f.Radius, f.Background)
 	}
+	f.paintBorder(p)
+}
+
+// paintBorder draws the line of BorderColor, if there is one.
+func (f *Flex) paintBorder(p *Painter) {
 	if f.BorderColor.A > 0 {
 		w := f.BorderWidth
 		if w <= 0 {

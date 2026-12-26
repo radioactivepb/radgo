@@ -31,6 +31,7 @@ Fixes only: no name of the API is new, changed or gone.
 
 #### Fixed
 
+- a11y (macOS, #643): a closed window no longer stays in memory after VoiceOver has asked where a letter of its text is.
 - window (macOS, #641): a window that the app had placed with `SetScreenPosition` could stay in memory after it was closed.
 
 ## 0.7.2 (2026-12-25)

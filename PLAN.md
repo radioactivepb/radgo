@@ -61,7 +61,7 @@ Issue numbers below are old-repo numbers ("radlib #570" is radlib-go issue 570).
 
 ## 1.0
 
-- 0.7.x is in effect the prerelease of 1.0 until Josh says so (Dec 25, 2026): it gets fixes and no API changes. API changes go to branch `v1.0`, each from a branch of its own with a green CI. No date is set.
+- 0.7.x is the way to try 1.0: it gets fixes and no API changes. API changes go to branch `v1.0`, each from a branch of its own with a green CI. Josh, Dec 25, 2026: release when the lead is satisfied and CI passes. Notes: [release/v1.0.0-notes.md](release/v1.0.0-notes.md).
 
 ## 0.7 (released as v0.7.0)
 

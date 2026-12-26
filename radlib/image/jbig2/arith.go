@@ -38,7 +38,8 @@ type arithDecoder struct {
 	ct   int
 
 	past int    // bytes made up after the end
-	cut  func() // called once there are too many of them
+	most int    // so many are too many
+	cut  func() // called once there are
 }
 
 // maxPast is how many bytes may be made up after the end. A coder writes all
@@ -46,16 +47,31 @@ type arithDecoder struct {
 // reads two or three ahead.
 const maxPast = 8
 
+// shortPast is maxPast for data of which some is missing. That may be no more
+// than the mark at its end, after which up to two bytes are made up.
+const shortPast = 3
+
+// lookAhead is how many of them are read before a pixel rests on them.
+const lookAhead = 2
+
+// sure reports whether no pixel decoded so far rests on made up bytes, and
+// ended whether the data ended too early: the pixels that do are noise then.
+func (d *arithDecoder) sure() bool  { return d.past < lookAhead }
+func (d *arithDecoder) ended() bool { return d.past >= d.most }
+
 // arith starts to decode b, and notes a fault if b ends much too early.
 func (d *decoder) arith(b []byte) *arithDecoder {
 	a := newArith(b)
+	if d.short {
+		a.most = shortPast
+	}
 	a.cut = func() { d.note("the data of a region ends too early") }
 	return a
 }
 
 // newArith starts to decode b. Past its end there are only ones.
 func newArith(b []byte) *arithDecoder {
-	d := &arithDecoder{b: b}
+	d := &arithDecoder{b: b, most: maxPast}
 	d.c = uint32(d.byteAt(0)) << 16
 	d.byteIn()
 	d.c <<= 7
@@ -76,7 +92,7 @@ func (d *arithDecoder) byteIn() {
 		if next := d.byteAt(d.p + 1); next > 0x8F {
 			d.c += 0xFF00
 			d.ct = 8
-			if d.past++; d.past == maxPast && d.cut != nil {
+			if d.past++; d.past == d.most && d.cut != nil {
 				d.cut()
 			}
 		} else {

@@ -66,18 +66,13 @@ func (d *dock) apply(st state, what field) error {
 // progress draws the application's icon with a bar p full over its
 // bottom as the dock tile's content, or puts the plain icon back for
 // p < 0. AppKit has no dock progress bar of its own.
+//
+// Each value gets a new view and bar: the Dock goes on showing the first
+// drawing of a progress bar, whatever value it is given later.
 func (d *dock) progress(tile objc.ID, p float64) {
-	if p < 0 {
-		if d.view != 0 {
-			tile.Send("setContentView:", objc.ID(0))
-			d.bar.Release()
-			d.view.Release()
-			d.view, d.bar = 0, 0
-		}
-		tile.Send("display")
-		return
-	}
-	if d.view == 0 {
+	view, bar := d.view, d.bar
+	d.view, d.bar = 0, 0
+	if p >= 0 {
 		size := tile.SendSize("size")
 		d.view = objc.Class("NSImageView").Send("alloc").Send("initWithFrame:", objc.Rect{Size: size})
 		d.view.Send("setImage:", d.app.Send("applicationIconImage"))
@@ -86,11 +81,18 @@ func (d *dock) progress(tile objc.ID, p float64) {
 		d.bar.Send("setIndeterminate:", false)
 		d.bar.Send("setMinValue:", 0.0)
 		d.bar.Send("setMaxValue:", 1.0)
+		d.bar.Send("setDoubleValue:", p)
 		d.view.Send("addSubview:", d.bar)
 		tile.Send("setContentView:", d.view)
+	} else if view != 0 {
+		// Only a view this Entry set is taken away.
+		tile.Send("setContentView:", objc.ID(0))
 	}
-	d.bar.Send("setDoubleValue:", p)
 	tile.Send("display")
+	if view != 0 {
+		bar.Release()
+		view.Release()
+	}
 }
 
 func (d *dock) close(st state) error {

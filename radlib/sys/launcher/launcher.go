@@ -56,13 +56,15 @@
 //
 // # Status
 //
-// Experimental: nobody has looked at the Dock tile. On Linux the signal was
-// received by the real code of KDE Plasma 5.27.12's task manager and Ubuntu's
-// dock 90ubuntu3 on a private bus, and each showed it as sent; neither was
-// looked at on screen, and other launchers were not tried. On a Windows 11
-// x64 PC the live test's calls all succeeded, and the count and the progress
-// bar were looked at. On a Mac (Apple silicon, macOS 27) the live test set
-// the badge and the progress bar and read them back from the Dock tile.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"). On a Mac (Apple silicon, macOS 27) the badge,
+// the progress bar at several values, their removal and the bounce were
+// looked at on the Dock. On a Windows 11 x64 PC the live test's calls all
+// succeeded, and the count and the progress bar were looked at on the task
+// bar button; the flashing was not. On Linux the signal was received by
+// the real code of KDE Plasma 5.27.12's task manager and Ubuntu's dock
+// 90ubuntu3 on a private bus, and each showed it as sent; neither was
+// looked at on screen, and other launchers were not tried.
 package launcher
 
 import (

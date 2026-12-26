@@ -22,15 +22,7 @@ Fixes only: no name of the API is new, changed or gone.
 
 #### Fixed
 
-- app/pack (#672): an AppImage's desktop entry has `X-AppImage-Version`, so Gear Lever and similar tools show its version.
-- image/jbig2 (#669): the picture of data that is cut short no longer ends in noise. The missing rows stay white, and the letters before the end of a text region and the rows of a region of unknown length are kept. The error is the same as before.
 - text/vt (Windows, #671): a line no longer shows twice when a program prints while the window is resized.
-
-### RadUI
-
-#### Fixed
-
-- window (Wayland, #673): a menu on a layer surface (`Options.Layer`) stays open when its submenu opens. The whole menu closed.
 
 ## 1.1.0 (2026-12-26)
 
@@ -43,6 +35,8 @@ Release notes: [release/v1.1.0-notes.md](release/v1.1.0-notes.md).
 - text/vt (#664): dragging a window quickly by its corner no longer leaves half prompts and blank rows above a zsh prompt. In a window too low for the whole prompt this needs a prompt marked with OSC 133, and a row can still stay.
 - text/vt (#646): bash no longer erases the last line of a command's output when a very small window changes its size several times quickly and the prompt is marked with `redraw=0`.
 - image/vectorize (#660): in a drawing of wider strokes, `Trace` draws thin strokes that are 1 px wide only in places, such as the letters and small symbols of a scan, whole instead of in pieces. A sheet with many curved specks can give more stray shapes.
+- app/pack (#672): an AppImage's desktop entry has `X-AppImage-Version`, so Gear Lever and similar tools show its version.
+- image/jbig2 (#669): the picture of data that is cut short no longer ends in noise. The missing rows stay white, and the letters before the end of a text region and the rows of a region of unknown length are kept. The error is the same as before.
 
 ### RadUI
 
@@ -53,6 +47,7 @@ Release notes: [release/v1.1.0-notes.md](release/v1.1.0-notes.md).
 
 #### Fixed
 
+- window (Wayland, #673): a menu on a layer surface (`Options.Layer`) stays open when its submenu opens. The whole menu closed.
 - gfx/gpu (#658): an app that stops drawing after frames with large pictures gives the memory for sending them to the graphics card back after 10 to 20 seconds. It kept it until 100 more frames were drawn.
 - a11y (Windows, #613): for a letter of a password typed in a terminal that shows stars, Narrator is told the star too. It still says the letter first.
 - a11y (macOS, #653): VoiceOver says the `Description` of a row in a list, tree or table with its name, such as a command's keys or a setting's value. It says a new `Description` of the node with the focus: a row's at once, a text field's when the typing pauses.

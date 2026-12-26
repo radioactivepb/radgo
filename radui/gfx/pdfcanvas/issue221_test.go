@@ -10,7 +10,8 @@ import (
 	"git.radon.win/radon/radgo/radui/gfx"
 )
 
-var issue221ID = regexp.MustCompile(`/ID \[<[0-9A-F]+> <[0-9A-F]+>\]`)
+// The ID is random. If all of it can be printed, it is written as (text).
+var issue221ID = regexp.MustCompile(`(?s)/ID \[.*?\]/Info`)
 
 func issue221PDF(alpha float64, layer bool, draw func(c *Canvas)) []byte {
 	var buf bytes.Buffer

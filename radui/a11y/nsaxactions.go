@@ -242,7 +242,7 @@ func allRows[E any](rows []E, places []int, count int, filler E) []E {
 
 // cellText is the text that the row or cell n, which has nothing in it, shows
 // VoiceOver: its name, and for a row its description, which VoiceOver does
-// not read as the help of a row.
+// not read as the help of a row. The row's label is the same.
 func cellText(n *Node) string {
 	if n.Description == "" || n.Role != RoleTableRow && n.Role != RoleTreeItem {
 		return n.Name

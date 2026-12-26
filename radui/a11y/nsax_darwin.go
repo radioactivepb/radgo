@@ -90,7 +90,6 @@ type axElem struct {
 	parent darwin.ID
 	kids   []darwin.ID
 	props  axProps
-	desc   string // the node's Description
 	// asked is the text an assistive technology set since the last
 	// update, or nil: a selection it sets next is a range of that.
 	asked *string
@@ -886,8 +885,11 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 		rowCell = true
 		p.label = "" // said by the text in it
 	}
-	if len(n.Children) == 0 && cellText(n) != n.Name {
-		p.help = "" // said by the text in the row
+	described := len(n.Children) == 0 && cellText(n) != n.Name
+	if described {
+		// VoiceOver says a row's label when the focus comes to it, and the
+		// text in the row when its cursor does.
+		p.label, p.help = cellText(n), ""
 		if n.States&Invalid != 0 {
 			p.help = invalidHelp("")
 		}
@@ -904,11 +906,15 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 	if msg := announcement(n, old, &p); msg != "" {
 		announce(msg, axPriorityHigh)
 	}
-	if !created && e.obj == w.focus && n.ID == w.tree.Focus && n.Description != e.desc && n.Description != "" {
-		// VoiceOver has no notification for it.
-		announce(n.Description, axPriorityMedium)
+	if old != nil && e.obj == w.focus && n.ID == w.tree.Focus && p.desc != old.desc && (!described || p.name == old.name) {
+		// VoiceOver has no notification for it. A row's is what the user
+		// changes there, a field's what comes of the typing.
+		prio := axPriorityMedium
+		if described {
+			prio = axPriorityHigh
+		}
+		announce(p.desc, prio)
 	}
-	e.desc = n.Description
 	e.props = p
 	row := n.Role == RoleTreeItem || n.Role == RoleTableRow
 	bare := row && bareRow(w.tree, n)
@@ -1104,6 +1110,7 @@ func (a *Adapter) class(mask uint8) darwin.ID {
 // axProps are the properties set on an element.
 type axProps struct {
 	role, subrole, label, help string
+	name, desc                 string // the node's
 	roleDesc                   string // in place of the role's own, if set
 	valueKind                  uint8  // 0 none, 1 string, 2 number
 	str                        string
@@ -1129,7 +1136,7 @@ const (
 )
 
 func propsOf(n *Node, pb gfx.Rect) axProps {
-	p := axProps{label: n.Name, help: n.Description, enabled: n.States&Disabled == 0,
+	p := axProps{name: n.Name, desc: n.Description, label: n.Name, help: n.Description, enabled: n.States&Disabled == 0,
 		selected: n.States&Selected != 0, level: -1,
 		expandable: n.States&Expandable != 0, expanded: n.States&Expanded != 0}
 	b := n.Bounds
@@ -1337,7 +1344,7 @@ func applyProps(obj darwin.ID, old, p *axProps, hush bool) {
 	}
 	if p.label != old.label {
 		obj.Send("setAccessibilityLabel:", nsString(p.label))
-		if !isNew {
+		if !isNew && (p.name != old.name || p.desc == old.desc) {
 			post(obj, "AXTitleChanged")
 		}
 	}
@@ -1416,7 +1423,7 @@ func applyProps(obj darwin.ID, old, p *axProps, hush bool) {
 // closes moves other rows into its element, which is no such thing.
 func toggled(old, p *axProps) bool {
 	return p.level >= 0 && p.expanded != old.expanded &&
-		p.expandable && old.expandable && p.level == old.level && p.label == old.label
+		p.expandable && old.expandable && p.level == old.level && p.name == old.name
 }
 
 // setOwn sends obj one of the setters that its class may implement by

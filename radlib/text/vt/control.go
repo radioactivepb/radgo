@@ -644,6 +644,9 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		if home := p.get(0, 1) == 1 && p.get(1, 1) == 1; !s.repaints {
 		} else if s.buf == s.primary {
 			s.above.again = true
+			if s.pend.armed && !home {
+				s.redrawResize() // not a repaint: see switchScreen
+			}
 			if s.pend.set || s.rep.on {
 				if !home && s.pend.set && s.pend.home && s.cur.y == 0 && s.cur.x > 0 {
 					s.repaintFirstRow() // it was filled with blanks, not erased
@@ -977,6 +980,11 @@ func (s *Screen) switchScreen(alt, saveCursor, clear bool) {
 	}
 	s.settleCleared(0)
 	s.repaintStop()
+	if s.pend.armed && s.repaints {
+		// What the console paints when a full-screen program ends has not
+		// come, and the next one starts: it may come when that ends.
+		s.pend, s.altSized = pendingSize{}, true
+	}
 	s.pend.armed = false
 	if p := s.pend; p.set && !s.repaints {
 		// No prompt is drawn: a full-screen program starts, or ends. It
@@ -1022,6 +1030,17 @@ func (s *Screen) switchScreen(alt, saveCursor, clear bool) {
 		}
 	}
 	s.modes.AltScreen = alt
+	if !alt && s.altSized && s.repaints && !s.pend.set {
+		// The console leaves its main screen as it was until the program
+		// has gone, and paints it for the new size then. That is looked up
+		// like any other repaint. armed: text before it means that none
+		// comes.
+		s.ResizeAtRedraw(s.cols, s.rows)
+		s.pend.armed = true
+	}
+	if !alt {
+		s.altSized = false
+	}
 	s.pointerShape, s.otherPointer = s.otherPointer, s.pointerShape
 	s.pointerStack, s.otherStack = s.otherStack, s.pointerStack
 	s.syncKeyFlags()

@@ -153,7 +153,7 @@ func (s *Screen) redrawStarts(sign redrawSign) {
 // the size is taken now.
 func (s *Screen) redrawClears() bool {
 	p := &s.pend
-	if !p.armed || s.redrawSign() != redrawErases || s.buf != s.primary || s.cur.x != 0 || s.cur.y != 0 {
+	if !p.armed || s.repaints || s.redrawSign() != redrawErases || s.buf != s.primary || s.cur.x != 0 || s.cur.y != 0 {
 		return false
 	}
 	// As in redrawStarts: with bracketed paste off in a shell that uses
@@ -1050,6 +1050,11 @@ func (s *Screen) renumber(track []*Pos, move func(*int64)) {
 // it is for, and one that is taken for another size leaves lines twice or
 // loses some. When no repaint comes for a second or two, CancelResize and
 // Resize end the wait.
+//
+// The console paints its main screen for sizes that came under a full-screen
+// program only when that program ends. The screen looks for that repaint by
+// itself: ResizePending is true then without a call to ResizeAtRedraw, and
+// TakeResized reports it as usual.
 //
 // Experimental: how a shell's redraw is followed may still change.
 func (s *Screen) SetRepaintsOnResize(on bool) { s.repaints = on }

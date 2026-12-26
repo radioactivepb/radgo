@@ -33,6 +33,12 @@ func (c *console) print(s string) {
 func (c *console) size(cols, rows int, track ...*Pos) {
 	c.term.ResizeAtRedraw(cols, rows, track...)
 	c.con.Resize(cols, rows)
+	c.painting()
+}
+
+// painting has the console paint all of its screen.
+func (c *console) painting() {
+	_, rows := c.con.Size()
 	var b strings.Builder
 	b.WriteString("\x1b[?25l\x1b[H")
 	for y := range rows {
@@ -134,6 +140,51 @@ func TestRepaintInPiecesThenOutput(t *testing.T) {
 	}
 }
 
+// playConsole gives a screen what a real pseudo console sent, as recorded in
+// testdata/conpty-<name>.txt, in Writes of at most piece bytes (0: as it was
+// read), and the sizes when the console got them.
+func playConsole(t *testing.T, name string, piece int) *Screen {
+	t.Helper()
+	b, err := os.ReadFile("testdata/conpty-" + name + ".txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s *Screen
+	for l := range strings.Lines(string(b)) {
+		l = strings.TrimSuffix(strings.TrimSuffix(l, "\n"), "\r")
+		var cols, rows int
+		if n, _ := fmt.Sscanf(l, "size %dx%d", &cols, &rows); n == 2 {
+			if s == nil {
+				s = NewScreen(cols, rows, &Options{Scrollback: 1000})
+				s.SetRepaintsOnResize(true)
+				continue
+			}
+			s.RepaintDone()
+			s.ResizeAtRedraw(cols, rows)
+			continue
+		}
+		if !strings.HasPrefix(l, `"`) {
+			continue
+		}
+		out, err := strconv.Unquote(l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for out != "" {
+			n := len(out)
+			if piece > 0 {
+				n = min(n, piece)
+			}
+			s.Write([]byte(out[:n]))
+			out = out[n:]
+		}
+	}
+	if s.ResizePending() {
+		t.Fatal("a size was not taken")
+	}
+	return s
+}
+
 // TestRepaintRecorded plays back what a real pseudo console sent for
 // PowerShell and cmd with a long line typed, while the window went small
 // and large again.
@@ -142,43 +193,7 @@ func TestRepaintRecorded(t *testing.T) {
 	for name, prompt := range map[string]string{"powershell": `PSC:\>`, "cmd": `C:\>`} {
 		for _, piece := range []int{0, 7} {
 			t.Run(fmt.Sprint(name, piece), func(t *testing.T) {
-				b, err := os.ReadFile("testdata/conpty-" + name + ".txt")
-				if err != nil {
-					t.Fatal(err)
-				}
-				var s *Screen
-				for l := range strings.Lines(string(b)) {
-					l = strings.TrimSuffix(strings.TrimSuffix(l, "\n"), "\r")
-					var cols, rows int
-					if n, _ := fmt.Sscanf(l, "size %dx%d", &cols, &rows); n == 2 {
-						if s == nil {
-							s = NewScreen(cols, rows, &Options{Scrollback: 1000})
-							s.SetRepaintsOnResize(true)
-							continue
-						}
-						s.RepaintDone()
-						s.ResizeAtRedraw(cols, rows)
-						continue
-					}
-					if !strings.HasPrefix(l, `"`) {
-						continue
-					}
-					out, err := strconv.Unquote(l)
-					if err != nil {
-						t.Fatal(err)
-					}
-					for out != "" {
-						n := len(out)
-						if piece > 0 {
-							n = min(n, piece)
-						}
-						s.Write([]byte(out[:n]))
-						out = out[n:]
-					}
-				}
-				if s.ResizePending() {
-					t.Fatal("a size was not taken")
-				}
+				s := playConsole(t, name, piece)
 				var want []string
 				for i := range 40 {
 					want = append(want, fmt.Sprintf("outputline%d", i+1))
@@ -692,4 +707,144 @@ func FuzzRepaint(f *testing.F) {
 			s.Images(0)
 		}
 	})
+}
+
+// alt runs a full-screen program while the console gets sizes. The console
+// leaves its main screen alone meanwhile, and paints it when the program has
+// gone if the size is another then, or was in between.
+func (c *console) alt(piece int, sizes ...[2]int) {
+	main := c.con
+	cols, rows := main.Size()
+	c.con = NewScreen(cols, rows, &Options{})
+	c.print("\x1b[?1049h\x1b[Hfull screen")
+	for _, z := range sizes {
+		c.size(z[0], z[1])
+		c.send(piece)
+		c.term.TakeResized()
+		c.term.RepaintDone()
+		cols, rows = z[0], z[1]
+	}
+	c.term.Write([]byte("\x1b[?1049l"))
+	c.con = main
+	if len(sizes) > 0 {
+		main.Resize(cols, rows)
+		c.painting()
+		c.send(piece)
+		c.term.TakeResized()
+		c.term.RepaintDone()
+	}
+}
+
+// TestRepaintAfterFullScreen: sizes that come while a full-screen program
+// runs leave every line there once when it ends.
+func TestRepaintAfterFullScreen(t *testing.T) {
+	for seed := range uint64(300) {
+		rnd := rand.New(rand.NewPCG(seed, 3))
+		c := newConsole(100, 30)
+		for _, l := range numbered(1, 40) {
+			c.print(l + "\r\n")
+		}
+		c.print("$ ")
+		var sizes [][2]int
+		for range rnd.IntN(5) {
+			sizes = append(sizes, [2]int{20 + rnd.IntN(120), 2 + rnd.IntN(50)})
+		}
+		if seed%3 == 0 && len(sizes) > 0 {
+			sizes = append(sizes, [2]int{100, 30})
+		}
+		c.alt([]int{0, 7, 40}[rnd.IntN(3)], sizes...)
+		if c.term.ResizePending() {
+			t.Fatalf("seed %d, sizes %v: still waits", seed, sizes)
+		}
+		c.print("after\r\n$ ")
+		if got, want := c.term.testLines(), append(numbered(1, 40), "$after", "$"); !slices.Equal(got, want) {
+			t.Fatalf("seed %d, sizes %v:\n got %q\nwant %q", seed, sizes, got, want)
+		}
+	}
+}
+
+// TestNoRepaintAfterFullScreen: a console that paints nothing then keeps
+// nobody waiting, and loses nothing.
+func TestNoRepaintAfterFullScreen(t *testing.T) {
+	for _, next := range []string{"text", "\x1b[3;5Htext"} {
+		s := NewScreen(40, 6, &Options{Scrollback: 100})
+		s.SetRepaintsOnResize(true)
+		s.Write([]byte("one\r\ntwo\r\n\x1b[?1049h\x1b[Hfull"))
+		s.ResizeAtRedraw(30, 5)
+		s.Write([]byte("\x1b[Hfull"))
+		s.Write([]byte("\x1b[?1049l"))
+		s.Write([]byte(next))
+		if s.ResizePending() {
+			t.Errorf("%q: still waits", next)
+		}
+		if got := s.testLines(); !slices.Equal(got, []string{"one", "two", "text"}) {
+			t.Errorf("%q: %q", next, got)
+		}
+	}
+}
+
+// TestRepaintAfterFullScreenRecorded plays back what a real pseudo console
+// sent when the window got another size under a full-screen program: a went
+// smaller and back, b only smaller, c only larger, d stayed as it was.
+func TestRepaintAfterFullScreenRecorded(t *testing.T) {
+	want := []string{`PS>1..40|%{"outputline$_"}`}
+	for i := range 40 {
+		want = append(want, fmt.Sprintf("outputline%d", i+1))
+	}
+	want = append(want,
+		`PS>$e=[char]27;[Console]::Write("$e[?1049h");"afewwords";Start-Sleep6;[Console]::Write("$e[?1049l")`,
+		"PS>echoafter", "after", "PS>exit")
+	for _, name := range []string{"a", "b", "c", "d"} {
+		for _, piece := range []int{0, 1, 7, 40} {
+			s := playConsole(t, "altscreen-"+name, piece)
+			if got := s.testLines(); !slices.Equal(got, want) {
+				t.Errorf("%s, in pieces of %d:\n got %q\nwant %q", name, piece, got, want)
+			}
+		}
+	}
+}
+
+// TestAfterFullScreenWaits: what is waited for when a full-screen program has
+// ended is not kept past the next one, and takes a size given meanwhile.
+func TestAfterFullScreenWaits(t *testing.T) {
+	want := append(numbered(1, 20), "$text")
+	// The window went small and back while a program ran. The console, unlike
+	// the grid, still has rows 11 to 20 on its screen.
+	start := func() *console {
+		c := newConsole(40, 11)
+		c.print(strings.Join(numbered(1, 20), "\r\n") + "\r\n$ ")
+		c.term.Write([]byte("\x1b[?1049h\x1b[Hfull"))
+		for _, rows := range []int{5, 11} {
+			c.term.ResizeAtRedraw(40, rows)
+			c.term.Write([]byte("\x1b[Hfull"))
+		}
+		c.term.Write([]byte("\x1b[?1049l"))
+		return c
+	}
+
+	c := start()
+	c.term.Write([]byte("\x1b[?1049h\x1b[2;2Hfull\x1b[?1049l"))
+	c.term.Write([]byte("text"))
+	if c.term.ResizePending() {
+		t.Error("still waits after a second program and text")
+	}
+	wantLines(t, c.term, want)
+
+	c = start()
+	c.term.Write([]byte("\x1b[?1049h\x1b[2;2Hfull\x1b[?1049l")) // the paint comes only now
+	c.painting()
+	c.send(0)
+	c.print("text")
+	wantLines(t, c.term, want)
+
+	c = start()
+	c.term.Resize(35, 8)
+	c.con.Resize(35, 8)
+	c.painting()
+	c.send(0)
+	c.print("text")
+	if cols, rows := c.term.Size(); cols != 35 || rows != 8 {
+		t.Errorf("size %dx%d after Resize to 35x8", cols, rows)
+	}
+	wantLines(t, c.term, want)
 }

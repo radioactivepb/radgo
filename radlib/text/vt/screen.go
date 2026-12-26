@@ -342,6 +342,7 @@ type Screen struct {
 	parser      *parser
 	hist        history
 	altSaved    bool // the alternate screen was entered saving the cursor
+	altSized    bool // and has another size since
 	scrolled    int
 	gfx         graphics
 	cellW       int // cell size in pixels, for images
@@ -617,6 +618,9 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	}
 	s.settleCleared(0)
 	s.repaintDrop()
+	if s.repaints && s.pend.armed {
+		s.pend.cols, s.pend.rows = cols, rows // nobody asked for that one: see switchScreen
+	}
 	s.above = lineAbove{}
 	// Rows that a Resize cut under a shell which now will not draw them
 	// again (see ResizeAtRedraw) are laid out whole again, whatever changes.
@@ -647,6 +651,7 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	}
 	s.resizeBuffer(s.alt, cols, rows)
 	s.cols, s.rows = cols, rows
+	s.altSized = s.buf == s.alt
 	s.top, s.bot = 0, rows-1
 	s.resetColumns()
 	s.growTabs()

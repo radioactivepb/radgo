@@ -811,6 +811,13 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 			a.emit(nodePath(win, n.ID), evObject, "StateChanged", "focused", 0, 0, dbus.Variant{Sig: "i", Value: int32(0)})
 		}
 	}
+	// The node that gets the focus in this update, if any. It is said
+	// again when the window becomes active, as Orca takes the window
+	// itself as focused then (radgo #264).
+	var gained uint64
+	if f := w.tree.Focus; (f != old.tree.Focus || !activeWindow(old.tree) && activeWindow(w.tree)) && w.tree.Nodes[f] != nil {
+		gained = f
+	}
 	var shown []uint64
 	for _, id := range ids {
 		n, o := w.tree.Nodes[id], old.tree.Nodes[id]
@@ -886,7 +893,11 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 		if n.Value != nil && o.Value != nil && n.Value.Now != o.Value.Now {
 			a.emit(path, evObject, "PropertyChange", "accessible-value", 0, 0, dbus.Variant{Sig: "d", Value: n.Value.Now})
 		}
-		if n.Text != nil && o.Text != nil {
+		// The text of a node that just got the focus is read with the
+		// focus. Its caret events would come first, and Orca takes one
+		// as the focus having moved, says nothing for it, and then
+		// drops the focus event (radgo #651).
+		if n.Text != nil && o.Text != nil && id != gained {
 			h := heldText{win, id}
 			if n.Role == RoleTerminal && (a.held[h] != nil || isOutput(o.Text, n.Text)) {
 				a.holdText(h, o.Text)
@@ -902,10 +913,8 @@ func (a *Adapter) diff(win uint32, old, w *window, ids []uint64) {
 		a.emit(nodePath(win, id), evObject, "StateChanged", "showing", 1, 0, dbus.Variant{Sig: "i", Value: int32(0)})
 	}
 	// Gaining focus comes last, after the changes that led to it.
-	// It is said again when the window becomes active, as Orca takes the
-	// window itself as focused then (radgo #264).
-	if f := w.tree.Focus; (f != old.tree.Focus || !activeWindow(old.tree) && activeWindow(w.tree)) && w.tree.Nodes[f] != nil {
-		a.emit(nodePath(win, f), evObject, "StateChanged", "focused", 1, 0, dbus.Variant{Sig: "i", Value: int32(0)})
+	if gained != 0 {
+		a.emit(nodePath(win, gained), evObject, "StateChanged", "focused", 1, 0, dbus.Variant{Sig: "i", Value: int32(0)})
 	}
 }
 

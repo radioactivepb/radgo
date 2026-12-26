@@ -45,7 +45,7 @@ What is marked Stable changes only in compatible ways from here on ([API.md](API
 - sys/winname (Experimental, breaking): `MaxPath` is no longer exported.
 - sys/appctl (Experimental, breaking): `AskQuit` and `BringToFront` take a `proc.Process` instead of a PID.
 - sys/mpris is Stable (breaking against 0.7): `OnVolume`, `OnShuffle` and `OnLoop` return an error that refuses the change, `OnSetVolume`, `OnSetShuffle` and `OnSetLoop` are gone, `TrackNumber` and `DiscNumber` are `int`, and `New` refuses a `Bus` that already has a player. A NUL in a tag no longer makes the player vanish.
-- sys/idle is Stable.
+- sys/idle and sys/launcher are Stable.
 - sys/mimeinfo is Stable (breaking against 0.7): `CheckInterval` is no longer exported.
 - sys/sysinfo is Stable, but for the sensors (`ReadSensors`, `Sensor`, `SensorKind`).
 - sys/volume is Stable, but for `Eject` and `Watch`. `Unmount` and `Eject` now unmount every mount of a file system, and `Eject` returns `ErrBusy` when swap, LVM or RAID uses the drive or the system says it is busy, instead of saying it may be unplugged. A cancelled `Mount`, `Unmount` or `Eject` matches only the context's error; it matched `ErrUnsupported` too.
@@ -75,6 +75,7 @@ What is marked Stable changes only in compatible ways from here on ([API.md](API
 - text/vt (#633): making the window smaller while a program prints no longer cuts off or overwrites the end of a line.
 - cad/cleanup: `ArcsFromSegments` no longer makes wide false arcs out of long lines beside a small bend, such as the sides of a rectangle with rounded corners or a hairpin.
 - image/vectorize: `Trace` keeps small bent strokes 1 px wide in a drawing of wider ones, such as small circles and digits, when they have no open end or are long enough along the stroke.
+- sys/launcher (macOS, #648): a later `SetProgress` now shows on the Dock tile; the Dock kept showing the first value.
 - sys/elevate: a program accepts a helper built with a later version that says more in its first message, and `Start` returns the new `ErrVersion` when the two speak different versions of the channel.
 
 ### RadUI

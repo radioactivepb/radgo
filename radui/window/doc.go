@@ -293,8 +293,8 @@
 // it, or Show it later.
 //
 // Layer surfaces are new in 1.1 and experimental (the names are marked): they
-// are checked with a fake compositor, headless sway 1.9 and 1.12 and headless
-// KWin 5.27 and 6.7, and not yet on a real desktop.
+// are checked with a fake compositor, headless sway 1.9 and 1.12, headless KWin
+// 5.27 and 6.7, and KDE Plasma 6.8 with two monitors at 100%.
 //
 // # Clipboard
 //

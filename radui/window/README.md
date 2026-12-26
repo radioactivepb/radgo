@@ -117,7 +117,7 @@ The compositor chooses the monitor, usually the one in use, each time the surfac
 
 The compositor may take a layer surface away, as when its monitor is unplugged, and sway does so at once where no monitor is on. The window is then hidden (Visible is false), as with Hide, and a CloseEvent comes: close it, or Show it later.
 
-Layer surfaces are new in 1.1 and experimental (the names are marked): they are checked with a fake compositor, headless sway 1.9 and 1.12 and headless KWin 5.27 and 6.7, and not yet on a real desktop.
+Layer surfaces are new in 1.1 and experimental (the names are marked): they are checked with a fake compositor, headless sway 1.9 and 1.12, headless KWin 5.27 and 6.7, and KDE Plasma 6.8 with two monitors at 100%.
 
 ### Clipboard
 

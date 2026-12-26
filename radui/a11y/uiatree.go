@@ -476,10 +476,10 @@ func property(n *Node, id int32, focused bool, toolkit string) propValue {
 	case uiaControlTypePropertyID:
 		return pI4(controlType(n.Role))
 	case uiaNamePropertyID:
-		return pStr(n.Name)
+		return pStr(uiaName(n))
 	case uiaHelpTextPropertyID:
-		if n.Description != "" {
-			return pStr(n.Description)
+		if h := uiaHelp(n); h != "" {
+			return pStr(h)
 		}
 	case uiaIsEnabledPropertyID:
 		return pBool(n.States&Disabled == 0)

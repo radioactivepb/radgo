@@ -220,8 +220,8 @@ func (ad *uiaAdapter) events(w *uiaWin, old, s *uiaSnap, first bool) []uiaEv {
 			continue
 		}
 		props := []propChange{
-			{n.Name != o.Name, uiaNamePropertyID, pStr(n.Name)},
-			{n.Description != o.Description, uiaHelpTextPropertyID, pStr(n.Description)},
+			{uiaName(n) != uiaName(o), uiaNamePropertyID, pStr(uiaName(n))},
+			{uiaHelp(n) != uiaHelp(o), uiaHelpTextPropertyID, pStr(uiaHelp(n))},
 			{n.States&Disabled != o.States&Disabled, uiaIsEnabledPropertyID, pBool(n.States&Disabled == 0)},
 			{n.States&Offscreen != o.States&Offscreen, uiaIsOffscreenPropertyID, pBool(n.States&Offscreen != 0)},
 			{n.States&Invalid != o.States&Invalid, uiaIsDataValidForFormPropertyID, pBool(n.States&Invalid == 0)},

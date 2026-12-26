@@ -342,6 +342,7 @@ type Screen struct {
 	parser      *parser
 	hist        history
 	altSaved    bool // the alternate screen was entered saving the cursor
+	altSized    bool // and has another size since
 	scrolled    int
 	gfx         graphics
 	cellW       int // cell size in pixels, for images
@@ -647,6 +648,7 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	}
 	s.resizeBuffer(s.alt, cols, rows)
 	s.cols, s.rows = cols, rows
+	s.altSized = s.buf == s.alt
 	s.top, s.bot = 0, rows-1
 	s.resetColumns()
 	s.growTabs()

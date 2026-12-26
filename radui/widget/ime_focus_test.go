@@ -757,6 +757,14 @@ func TestListFocusMovesToListOnScroll(t *testing.T) {
 	}
 }
 
+// panicWidget panics when it is added. A nil Widget would too, but by a
+// memory fault, and on Windows on some processors that ends the program: the
+// system puts the processor's state on the goroutine's stack, where Go keeps
+// too little room for it.
+type panicWidget struct{ Widget }
+
+func (panicWidget) WidgetBase() *Base { panic("no base") }
+
 // TestHoldOtherRootsPanic checks #71 N3: a nil widget after one from
 // another Root must not leave that Root holding.
 func TestHoldOtherRootsPanic(t *testing.T) {
@@ -768,8 +776,12 @@ func TestHoldOtherRootsPanic(t *testing.T) {
 	mine := Column()
 	r1.SetContent(mine)
 	func() {
-		defer func() { recover() }()
-		mine.Add(other, nil)
+		defer func() {
+			if recover() == nil {
+				t.Error("Add did not panic")
+			}
+		}()
+		mine.Add(other, panicWidget{})
 	}()
 	if r1.batch != 0 || r2.batch != 0 {
 		t.Errorf("holds left: r1 %d, r2 %d, want 0", r1.batch, r2.batch)

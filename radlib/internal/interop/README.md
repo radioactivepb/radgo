@@ -86,7 +86,7 @@ from requirements-mail.txt (pinned with hashes) and sets the variables
 
 ## HomeKit pairing
 
-    /tmp/venv/bin/pip install HAP-python
+    /tmp/venv/bin/pip install HAP-python==6.0.1
     /tmp/venv/bin/python internal/interop/hap.py 51826 /tmp/hap.state &
     RADLIB_HOMEKIT_HAP=127.0.0.1:51826 go test -run TestInteropHAP -v ./auth/homekit
 

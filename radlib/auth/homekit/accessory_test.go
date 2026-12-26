@@ -90,7 +90,7 @@ func (a *accessory) setup(_ context.Context, msg []byte) ([]byte, error) {
 		if !bytes.Equal(proof, m[tlvProof]) {
 			return fail(4, 2), nil
 		}
-		a.session = &Session{key}
+		a.session = &Session{secret: key}
 		return a.answer(4, tlvItem{tlvProof, hash512(srpPad(A), proof, key)}), nil
 	case 5:
 		in, err := openTLV(a.session.aead("Pair-Setup-Encrypt-Salt", "Pair-Setup-Encrypt-Info"), "PS-Msg05", m)
@@ -128,7 +128,7 @@ func (a *accessory) verify(_ context.Context, msg []byte) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		a.session, a.verified = &Session{secret}, nil
+		a.session, a.verified = &Session{secret: secret}, nil
 		a.mine, a.theirs = eph.PublicKey().Bytes(), other.Bytes()
 		items := []tlvItem{{tlvIdentifier, []byte(a.id)}, {tlvSignature, ed25519.Sign(a.key, slices.Concat(a.mine, []byte(a.id), a.theirs))}}
 		if a.inner != nil {

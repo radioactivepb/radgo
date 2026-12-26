@@ -1,17 +1,23 @@
 package homekit
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net"
+	"net/http"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -167,13 +173,13 @@ func TestPairAndVerify(t *testing.T) {
 }
 
 func TestTransient(t *testing.T) {
-	a := newAccessory(TransientPIN)
-	s, err := SetupTransient(context.Background(), a.setup, TransientPIN)
+	a := newAccessory(transientPIN)
+	s, err := SetupTransient(context.Background(), a.setup)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !a.transient {
-		t.Error("the transient flag was not sent")
+	if !a.transient || !s.Transient() {
+		t.Error("the session is not transient")
 	}
 	checkConn(t, s, a.session)
 }
@@ -191,22 +197,22 @@ func TestFalseAccessory(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 	a.change = func(state byte, b []byte) []byte { return tlvEncode(tlvItem{tlvState, []byte{state}}) }
-	if _, err := SetupTransient(context.Background(), a.setup, testPIN); !errors.Is(err, ErrProtocol) {
+	if _, err := setupTransient(context.Background(), a.setup, testPIN, rand.Reader); !errors.Is(err, ErrProtocol) {
 		t.Errorf("without a key: %v", err)
 	}
 }
 
 func TestErrorCodes(t *testing.T) {
 	for code, want := range map[byte]error{
-		1: ErrRefused, 2: ErrAuth, 3: ErrTooManyTries, 4: ErrTooManyPeers, 5: ErrTooManyTries, 6: ErrRefused, 7: ErrBusy, 99: ErrRefused,
+		1: ErrRefused, 2: ErrAuth, 3: ErrTooManyTries, 4: ErrTooManyPeers, 5: ErrTooManyTries, 6: ErrUnavailable, 7: ErrBusy, 99: ErrRefused,
 	} {
-		_, err := SetupTransient(context.Background(), func(context.Context, []byte) ([]byte, error) { return fail(2, code), nil }, "1")
+		_, err := SetupTransient(context.Background(), func(context.Context, []byte) ([]byte, error) { return fail(2, code), nil })
 		if !errors.Is(err, want) || want != ErrAuth && !errors.Is(err, ErrRefused) {
 			t.Errorf("code %d: %v", code, err)
 		}
 	}
 	mine := errors.New("status 470")
-	_, err := SetupTransient(context.Background(), func(context.Context, []byte) ([]byte, error) { return nil, mine }, "1")
+	_, err := SetupTransient(context.Background(), func(context.Context, []byte) ([]byte, error) { return nil, mine })
 	if !errors.Is(err, mine) {
 		t.Errorf("got %v", err)
 	}
@@ -239,7 +245,7 @@ func TestBadState(t *testing.T) {
 	for _, state := range [][]byte{nil, {4}, bytes.Repeat([]byte{200}, 16000)} {
 		_, err := SetupTransient(context.Background(), func(context.Context, []byte) ([]byte, error) {
 			return tlvEncode(tlvItem{tlvState, state}), nil
-		}, "1")
+		})
 		if !errors.Is(err, ErrProtocol) || len(err.Error()) > 100 {
 			t.Errorf("state of %d bytes: %.200v", len(state), err)
 		}
@@ -450,7 +456,7 @@ func FuzzSetup(f *testing.F) {
 			t.Error("paired")
 		}
 		n = 0
-		if _, err := SetupTransient(context.Background(), post, testPIN); err == nil {
+		if _, err := SetupTransient(context.Background(), post); err == nil {
 			t.Error("paired for one connection")
 		}
 	})
@@ -499,7 +505,7 @@ func (c *bytesConn) Read(p []byte) (int, error)  { return c.r.Read(p) }
 func (c *bytesConn) Write(p []byte) (int, error) { return c.w.Write(p) }
 
 func TestConnDamage(t *testing.T) {
-	s := &Session{[]byte("secret")}
+	s := testSession()
 	var wire bytesConn
 	w := s.Conn(&wire, Control)
 	_, _ = w.Write([]byte("first"))
@@ -507,7 +513,7 @@ func TestConnDamage(t *testing.T) {
 	_, _ = w.Write([]byte("second"))
 	good := wire.w.Bytes()
 	read := func(b []byte) (string, error) {
-		c := s.Conn(&bytesConn{r: bytes.NewReader(b)}, other(Control))
+		c := testSession().Conn(&bytesConn{r: bytes.NewReader(b)}, other(Control))
 		out, err := io.ReadAll(c)
 		if _, again := c.Read(make([]byte, 1)); err != nil && again != err {
 			t.Errorf("a second Read gave %v after %v", again, err)
@@ -544,7 +550,7 @@ func TestConnDamage(t *testing.T) {
 // FuzzConnRead reads a good stream that goes on with anything from some
 // place on. Only the blocks before that place may come out.
 func FuzzConnRead(f *testing.F) {
-	s := &Session{[]byte("secret")}
+	s := testSession()
 	var wire bytesConn
 	w := s.Conn(&wire, Control)
 	texts := []string{"first", "second", "third"}
@@ -569,7 +575,7 @@ func FuzzConnRead(f *testing.F) {
 				whole = end
 			}
 		}
-		out, err := io.ReadAll(s.Conn(&bytesConn{r: bytes.NewReader(b)}, other(Control)))
+		out, err := io.ReadAll(testSession().Conn(&bytesConn{r: bytes.NewReader(b)}, other(Control)))
 		if string(out) != want {
 			t.Errorf("read %q instead of %q", out, want)
 		}
@@ -585,7 +591,7 @@ type shortConn struct{ net.Conn }
 func (shortConn) Write(p []byte) (int, error) { return len(p) - 1, nil }
 
 func TestConnShortWrite(t *testing.T) {
-	c := (&Session{[]byte("secret")}).Conn(shortConn{}, Control)
+	c := testSession().Conn(shortConn{}, Control)
 	for range 2 { // the error stays
 		if n, err := c.Write([]byte("hello")); n != 0 || err != io.ErrShortWrite {
 			t.Errorf("wrote %d: %v", n, err)
@@ -607,5 +613,192 @@ func TestZeroSession(t *testing.T) {
 			}()
 			f(&Session{})
 		}()
+	}
+}
+
+// testSession is one end of a session: both ends need one, as a Session
+// gives each key out once.
+func testSession() *Session { return &Session{secret: []byte("secret")} }
+
+func TestConnReuse(t *testing.T) {
+	panics := func(f func()) (did bool) {
+		defer func() { did = recover() != nil }()
+		f()
+		return
+	}
+	s := testSession()
+	s.Conn(&bytesConn{}, Control)
+	s.Conn(&bytesConn{}, AirPlayEvents)
+	s.Key(Control.Salt, Control.Write) // not a Conn
+	for _, ch := range []Channel{
+		Control, AirPlayEvents, other(Control), {}, {"x", "same", "same"},
+		{Control.Salt, Control.Write, "new"}, {Control.Salt, "new", Control.Write},
+	} {
+		if !panics(func() { s.Conn(&bytesConn{}, ch) }) {
+			t.Errorf("%+v was given out again", ch)
+		}
+	}
+	if panics(func() { s.Conn(&bytesConn{}, Channel{"other", Control.Write, Control.Read}) }) {
+		t.Error("another salt was refused")
+	}
+
+	// At the same time, one gets it.
+	s = testSession()
+	var wg sync.WaitGroup
+	var got atomic.Int32
+	for range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if !panics(func() { s.Conn(&bytesConn{}, Control) }) {
+				got.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if got.Load() != 1 {
+		t.Errorf("%d Conns", got.Load())
+	}
+}
+
+// slowConn gives one byte, then a timeout, and so on.
+type slowConn struct {
+	bytesConn
+	wait bool
+}
+
+func (c *slowConn) Read(p []byte) (int, error) {
+	if c.wait = !c.wait; c.wait {
+		return 0, os.ErrDeadlineExceeded
+	}
+	return c.r.Read(p[:1])
+}
+
+func TestConnReadTimeout(t *testing.T) {
+	var wire bytesConn
+	w := testSession().Conn(&wire, Control)
+	want := strings.Repeat("0123456789", 300) // three blocks
+	_, _ = w.Write([]byte(want))
+	c := testSession().Conn(&slowConn{bytesConn: bytesConn{r: &wire.w}}, other(Control))
+	var got []byte
+	timeouts := 0
+	buf := make([]byte, 100)
+	for {
+		n, err := c.Read(buf)
+		got = append(got, buf[:n]...)
+		if err == io.EOF {
+			break
+		}
+		if ne, ok := err.(net.Error); ok && ne.Timeout() {
+			timeouts++
+		} else if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if string(got) != want || timeouts < len(want) {
+		t.Errorf("%d bytes after %d timeouts", len(got), timeouts)
+	}
+
+	// A timeout of Write is final: part of a block may be sent.
+	p, q := net.Pipe()
+	defer p.Close()
+	defer q.Close()
+	c = testSession().Conn(p, Control)
+	_ = c.SetWriteDeadline(time.Now().Add(-time.Second))
+	if _, err := c.Write([]byte("x")); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("got %v", err)
+	}
+	_ = c.SetWriteDeadline(time.Time{})
+	if _, err := c.Write([]byte("x")); !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("then %v", err)
+	}
+}
+
+// oneListener accepts one connection.
+type oneListener struct {
+	net.Listener
+	c chan net.Conn
+}
+
+func (l oneListener) Accept() (net.Conn, error) {
+	if c, ok := <-l.c; ok {
+		return c, nil
+	}
+	return nil, net.ErrClosed
+}
+
+// net/http.Server ends its own background reads by deadline, on every
+// request.
+func TestConnHTTPServer(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	out, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	in, err := ln.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	conns := make(chan net.Conn, 1)
+	conns <- testSession().Conn(in, AirPlayEvents)
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		_, _ = w.Write(append([]byte("got "), b...))
+	})}
+	done := make(chan struct{})
+	go func() { defer close(done); _ = srv.Serve(oneListener{ln, conns}) }()
+	defer func() { close(conns); <-done; _ = srv.Close() }()
+
+	c := testSession().Conn(out, other(AirPlayEvents))
+	_ = c.SetDeadline(time.Now().Add(20 * time.Second))
+	br := bufio.NewReader(c)
+	for i := range 5 {
+		body := fmt.Sprint("request ", i)
+		req, _ := http.NewRequest("POST", "http://x/command", strings.NewReader(body))
+		if err := req.Write(c); err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.ReadResponse(br, req)
+		if err != nil {
+			t.Fatalf("request %d: %v", i, err)
+		}
+		b, err := io.ReadAll(resp.Body)
+		if string(b) != "got "+body || err != nil {
+			t.Errorf("request %d: %q %v", i, b, err)
+		}
+	}
+}
+
+func TestPrintedSecrets(t *testing.T) {
+	id := NewIdentity("me")
+	s := testSession()
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%d"} {
+		for _, x := range []any{id, *id, []*Identity{id}} {
+			out := fmt.Sprintf(verb, x)
+			if strings.Contains(out, fmt.Sprintf(strings.Trim(verb, "+#"), []byte(id.Key))) || len(out) > 80 {
+				t.Errorf("%s: %s", verb, out)
+			}
+		}
+		if out := fmt.Sprintf(verb, s); out != "homekit.Session(verified)" {
+			t.Errorf("%s: %s", verb, out)
+		}
+	}
+	if out := fmt.Sprint(id); out != `homekit.Identity("me")` {
+		t.Error(out)
+	}
+}
+
+// An Identity whose key was put together wrongly signs what nobody accepts.
+func TestIdentityHalves(t *testing.T) {
+	id := NewIdentity("me")
+	copy(id.Key[32:], NewIdentity("other").Key[32:])
+	post := func(context.Context, []byte) ([]byte, error) { t.Error("sent something"); return nil, io.EOF }
+	if _, err := Setup(context.Background(), post, "1", id); err == nil {
+		t.Error("no error")
 	}
 }

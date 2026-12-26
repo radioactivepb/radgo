@@ -30,17 +30,17 @@
 // AirPlay receivers that anyone on the network may use need no PIN and keep
 // nothing: SetupTransient takes the place of both steps.
 //
-//	s, err := homekit.SetupTransient(ctx, postSetup, homekit.TransientPIN)
+//	s, err := homekit.SetupTransient(ctx, postSetup)
 //
 // # Security
 //
 // An accessory is untrusted until it has proved that it knows the PIN
-// (Setup) or has the paired key (Verify). TransientPIN is public, so a
-// transient session is encrypted but not authenticated: whoever is between
-// the two sides can read and change it, and can pose as the receiver. The
-// PIN is short; its arithmetic uses math/big, which does not run in constant
-// time, as is usual for SRP clients.
-// Identity.Key is a secret that opens every device paired with it.
+// (Setup) or has the paired key (Verify). A transient pairing uses a PIN
+// that is public, so its session is encrypted but not authenticated: whoever
+// is between the two sides can read and change it, and can pose as the
+// receiver. Session.Transient tells the two kinds apart. The PIN is short;
+// its arithmetic uses math/big, which does not run in constant time, as is
+// usual for SRP clients. Identity.Key is a secret that opens every device paired with it.
 //
 // # Not supported
 //
@@ -57,6 +57,7 @@
 package homekit
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdh"
 	"crypto/ed25519"
@@ -71,9 +72,9 @@ import (
 	"git.radon.win/radon/radgo/radlib/encoding/uuid"
 )
 
-// TransientPIN is the PIN of AirPlay 2 receivers that everyone on the
-// network may use, for SetupTransient.
-const TransientPIN = "3939"
+// transientPIN is the PIN of every AirPlay 2 receiver that lets everyone on
+// the network play.
+const transientPIN = "3939"
 
 // Errors of Setup, SetupTransient and Verify.
 var (
@@ -83,8 +84,8 @@ var (
 	// it: do not delete a Peer or pair again because of it without asking
 	// the user.
 	ErrAuth = errors.New("homekit: wrong PIN or not paired")
-	// ErrRefused means that the accessory does not pair now. The three
-	// errors below wrap it; an error with only ErrRefused has another or
+	// ErrRefused means that the accessory does not pair now. The
+	// four errors below wrap it; an error with only ErrRefused has another or
 	// an unknown code.
 	ErrRefused = errors.New("homekit: the accessory refused to pair")
 	// ErrTooManyTries means that there were too many wrong PINs. Accessories
@@ -95,6 +96,9 @@ var (
 	ErrTooManyPeers = fmt.Errorf("%w: it has too many pairings", ErrRefused)
 	// ErrBusy means that the accessory is pairing with someone else.
 	ErrBusy = fmt.Errorf("%w: it is busy", ErrRefused)
+	// ErrUnavailable means that the accessory can't be paired with, mostly
+	// because it already is, with someone else.
+	ErrUnavailable = fmt.Errorf("%w: it is not available, or already paired", ErrRefused)
 	// ErrProtocol means that an answer makes no sense: it is cut off, out
 	// of order, too large, or has a wrong signature or encryption.
 	ErrProtocol = errors.New("homekit: invalid message")
@@ -103,7 +107,7 @@ var (
 // Identity is a controller, such as an app on one computer, to the
 // accessories it is paired with. Make it once with NewIdentity and keep it.
 // It can be stored as JSON. It is not changed by this package and is safe
-// for concurrent use.
+// for concurrent use. Printing it does not show the key.
 type Identity struct {
 	// ID is the controller's name to accessories, at most 255 bytes.
 	ID string `json:"id"`
@@ -124,8 +128,14 @@ func NewIdentity(id string) *Identity {
 	return &Identity{ID: id, Key: key}
 }
 
+// Format prints the ID and not the key, for all verbs.
+func (id Identity) Format(f fmt.State, _ rune) {
+	fmt.Fprintf(f, "homekit.Identity(%q)", id.ID)
+}
+
 func (id *Identity) check() error {
-	if id == nil || len(id.Key) != ed25519.PrivateKeySize || id.ID == "" || len(id.ID) > 255 {
+	if id == nil || len(id.Key) != ed25519.PrivateKeySize || id.ID == "" || len(id.ID) > 255 ||
+		!bytes.Equal(ed25519.NewKeyFromSeed(id.Key.Seed()), id.Key) { // the public half fits
 		return errors.New("homekit: invalid Identity")
 	}
 	return nil
@@ -169,7 +179,7 @@ func setup(ctx context.Context, post Exchange, pin string, id *Identity, random 
 	if err != nil {
 		return nil, err
 	}
-	s := &Session{secret}
+	s := &Session{secret: secret}
 	// M5 and M6: both sides show their long-term keys.
 	mine := s.Key("Pair-Setup-Controller-Sign-Salt", "Pair-Setup-Controller-Sign-Info")
 	pub := id.Key.Public().(ed25519.PublicKey)
@@ -202,11 +212,12 @@ func setup(ctx context.Context, post Exchange, pin string, id *Identity, random 
 }
 
 // SetupTransient pairs with an AirPlay 2 receiver for this connection only.
-// Neither side keeps anything. The PIN is TransientPIN. The connection is
-// encrypted from the next byte on, but not authenticated: whoever is between
+// Neither side keeps anything. There is no PIN to enter, as the receivers
+// that allow this all have the same. The connection is encrypted from the
+// next byte on, but not authenticated: whoever is between
 // the two sides can read and change it, and can pose as the receiver.
-func SetupTransient(ctx context.Context, post Exchange, pin string) (*Session, error) {
-	return setupTransient(ctx, post, pin, rand.Reader)
+func SetupTransient(ctx context.Context, post Exchange) (*Session, error) {
+	return setupTransient(ctx, post, transientPIN, rand.Reader)
 }
 
 func setupTransient(ctx context.Context, post Exchange, pin string, random io.Reader) (*Session, error) {
@@ -214,7 +225,7 @@ func setupTransient(ctx context.Context, post Exchange, pin string, random io.Re
 	if err != nil {
 		return nil, err
 	}
-	return &Session{secret}, nil
+	return &Session{secret: secret, transient: true}, nil
 }
 
 // setupSRP is the steps M1 to M4: SRP with the PIN as the password.
@@ -285,7 +296,7 @@ func verify(ctx context.Context, post Exchange, id *Identity, peer *Peer, random
 	if err != nil {
 		return nil, fmt.Errorf("%w: the accessory's key: %w", ErrProtocol, err)
 	}
-	s := &Session{secret}
+	s := &Session{secret: secret}
 	box := s.aead("Pair-Verify-Encrypt-Salt", "Pair-Verify-Encrypt-Info")
 	in, err := openTLV(box, "PV-Msg02", m2)
 	if err != nil {

@@ -91,6 +91,8 @@ func step(ctx context.Context, post Exchange, state byte, items ...tlvItem) (map
 			return nil, ErrTooManyTries
 		case 4:
 			return nil, ErrTooManyPeers
+		case 6:
+			return nil, ErrUnavailable
 		case 7:
 			return nil, ErrBusy
 		}

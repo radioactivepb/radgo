@@ -119,7 +119,7 @@ func TestInteropPairAP(t *testing.T) {
 	// Many times, as the numbers' leading zero bytes matter.
 	for range 300 {
 		c := dial(t, addr, "RTSP/1.0")
-		s, err := homekit.SetupTransient(context.Background(), c.post("/pair-setup"), homekit.TransientPIN)
+		s, err := homekit.SetupTransient(context.Background(), c.post("/pair-setup"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -131,7 +131,7 @@ func TestInteropPairAP(t *testing.T) {
 		}
 		_ = c.c.Close()
 	}
-	c := pairAndVerify(t, addr, "RTSP/1.0", homekit.TransientPIN)
+	c := pairAndVerify(t, addr, "RTSP/1.0", "3939")
 	if _, err := c.do("OPTIONS", "*", nil); err != nil {
 		t.Fatal(err)
 	}

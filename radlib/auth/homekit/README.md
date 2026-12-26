@@ -32,12 +32,12 @@ conn := s.Conn(tcp, homekit.Control)
 AirPlay receivers that anyone on the network may use need no PIN and keep nothing: SetupTransient takes the place of both steps.
 
 ```
-s, err := homekit.SetupTransient(ctx, postSetup, homekit.TransientPIN)
+s, err := homekit.SetupTransient(ctx, postSetup)
 ```
 
 ### Security
 
-An accessory is untrusted until it has proved that it knows the PIN (Setup) or has the paired key (Verify). TransientPIN is public, so a transient session is encrypted but not authenticated: whoever is between the two sides can read and change it, and can pose as the receiver. The PIN is short; its arithmetic uses math/big, which does not run in constant time, as is usual for SRP clients. Identity.Key is a secret that opens every device paired with it.
+An accessory is untrusted until it has proved that it knows the PIN (Setup) or has the paired key (Verify). A transient pairing uses a PIN that is public, so its session is encrypted but not authenticated: whoever is between the two sides can read and change it, and can pose as the receiver. Session.Transient tells the two kinds apart. The PIN is short; its arithmetic uses math/big, which does not run in constant time, as is usual for SRP clients. Identity.Key is a secret that opens every device paired with it.
 
 ### Not supported
 
@@ -49,31 +49,31 @@ Experimental: checked against pair\_ap and HAP\-python, but not yet against a de
 
 ## Index
 
-- [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Channel](<#Channel>)
 - [type Conn](<#Conn>)
+  - [func (c \*Conn) Close() error](<#Conn.Close>)
+  - [func (c \*Conn) LocalAddr() net.Addr](<#Conn.LocalAddr>)
   - [func (c \*Conn) Read(p []byte) (int, error)](<#Conn.Read>)
+  - [func (c \*Conn) RemoteAddr() net.Addr](<#Conn.RemoteAddr>)
+  - [func (c \*Conn) SetDeadline(t time.Time) error](<#Conn.SetDeadline>)
+  - [func (c \*Conn) SetReadDeadline(t time.Time) error](<#Conn.SetReadDeadline>)
+  - [func (c \*Conn) SetWriteDeadline(t time.Time) error](<#Conn.SetWriteDeadline>)
   - [func (c \*Conn) Write(p []byte) (n int, err error)](<#Conn.Write>)
 - [type Exchange](<#Exchange>)
 - [type Identity](<#Identity>)
   - [func NewIdentity(id string) \*Identity](<#NewIdentity>)
+  - [func (id Identity) Format(f fmt.State, \_ rune)](<#Identity.Format>)
 - [type Peer](<#Peer>)
   - [func Setup(ctx context.Context, post Exchange, pin string, id \*Identity) (\*Peer, error)](<#Setup>)
 - [type Session](<#Session>)
-  - [func SetupTransient(ctx context.Context, post Exchange, pin string) (\*Session, error)](<#SetupTransient>)
+  - [func SetupTransient(ctx context.Context, post Exchange) (\*Session, error)](<#SetupTransient>)
   - [func Verify(ctx context.Context, post Exchange, id \*Identity, peer \*Peer) (\*Session, error)](<#Verify>)
   - [func (s \*Session) Conn(c net.Conn, ch Channel) \*Conn](<#Session.Conn>)
+  - [func (s \*Session) Format(f fmt.State, \_ rune)](<#Session.Format>)
   - [func (s \*Session) Key(salt, info string) []byte](<#Session.Key>)
+  - [func (s \*Session) Transient() bool](<#Session.Transient>)
 
-
-## Constants
-
-<a name="TransientPIN"></a>TransientPIN is the PIN of AirPlay 2 receivers that everyone on the network may use, for SetupTransient.
-
-```go
-const TransientPIN = "3939"
-```
 
 ## Variables
 
@@ -101,8 +101,8 @@ var (
     // it: do not delete a Peer or pair again because of it without asking
     // the user.
     ErrAuth = errors.New("homekit: wrong PIN or not paired")
-    // ErrRefused means that the accessory does not pair now. The three
-    // errors below wrap it; an error with only ErrRefused has another or
+    // ErrRefused means that the accessory does not pair now. The
+    // four errors below wrap it; an error with only ErrRefused has another or
     // an unknown code.
     ErrRefused = errors.New("homekit: the accessory refused to pair")
     // ErrTooManyTries means that there were too many wrong PINs. Accessories
@@ -113,6 +113,9 @@ var (
     ErrTooManyPeers = fmt.Errorf("%w: it has too many pairings", ErrRefused)
     // ErrBusy means that the accessory is pairing with someone else.
     ErrBusy = fmt.Errorf("%w: it is busy", ErrRefused)
+    // ErrUnavailable means that the accessory can't be paired with, mostly
+    // because it already is, with someone else.
+    ErrUnavailable = fmt.Errorf("%w: it is not available, or already paired", ErrRefused)
     // ErrProtocol means that an answer makes no sense: it is cut off, out
     // of order, too large, or has a wrong signature or encryption.
     ErrProtocol = errors.New("homekit: invalid message")
@@ -120,7 +123,7 @@ var (
 ```
 
 <a name="Channel"></a>
-## type Channel
+## type [Channel](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L69-L71>)
 
 Channel names the keys of one connection: the salt, and the info texts of the keys that this side writes and reads with.
 
@@ -131,21 +134,38 @@ type Channel struct {
 ```
 
 <a name="Conn"></a>
-## type Conn
+## type [Conn](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L123-L139>)
 
 Conn is an encrypted connection. It is a net.Conn: Read and Write are for the plain data, and the other methods are those of the connection below. Like other connections it is safe for concurrent use.
 
-An error of Read or Write is final, as part of a block may be gone; after a timeout, too, the connection can only be closed. What was changed on the way gives an error that matches ErrProtocol.
+After a timeout of Read, reading can go on with a new deadline, and nothing is lost. All other errors of Read are final, and so are all of Write, also a timeout, as part of a block may be sent. What was changed on the way gives an error that matches ErrProtocol.
 
 ```go
 type Conn struct {
-    net.Conn
     // contains filtered or unexported fields
 }
 ```
 
+<a name="Conn.Close"></a>
+### func (\*Conn) [Close](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L142>)
+
+```go
+func (c *Conn) Close() error
+```
+
+Close closes the connection below.
+
+<a name="Conn.LocalAddr"></a>
+### func (\*Conn) [LocalAddr](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L145>)
+
+```go
+func (c *Conn) LocalAddr() net.Addr
+```
+
+LocalAddr is that of the connection below.
+
 <a name="Conn.Read"></a>
-### func (\*Conn) Read
+### func (\*Conn) [Read](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L207>)
 
 ```go
 func (c *Conn) Read(p []byte) (int, error)
@@ -153,8 +173,44 @@ func (c *Conn) Read(p []byte) (int, error)
 
 Read reads decrypted data. The end of the connection is io.EOF between blocks and io.ErrUnexpectedEOF inside one.
 
+<a name="Conn.RemoteAddr"></a>
+### func (\*Conn) [RemoteAddr](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L148>)
+
+```go
+func (c *Conn) RemoteAddr() net.Addr
+```
+
+RemoteAddr is that of the connection below.
+
+<a name="Conn.SetDeadline"></a>
+### func (\*Conn) [SetDeadline](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L151>)
+
+```go
+func (c *Conn) SetDeadline(t time.Time) error
+```
+
+SetDeadline sets the deadlines of Read and Write.
+
+<a name="Conn.SetReadDeadline"></a>
+### func (\*Conn) [SetReadDeadline](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L154>)
+
+```go
+func (c *Conn) SetReadDeadline(t time.Time) error
+```
+
+SetReadDeadline sets the deadline of Read.
+
+<a name="Conn.SetWriteDeadline"></a>
+### func (\*Conn) [SetWriteDeadline](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L157>)
+
+```go
+func (c *Conn) SetWriteDeadline(t time.Time) error
+```
+
+SetWriteDeadline sets the deadline of Write.
+
 <a name="Conn.Write"></a>
-### func (\*Conn) Write
+### func (\*Conn) [Write](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L170>)
 
 ```go
 func (c *Conn) Write(p []byte) (n int, err error)
@@ -163,7 +219,7 @@ func (c *Conn) Write(p []byte) (n int, err error)
 Write encrypts p and sends it.
 
 <a name="Exchange"></a>
-## type Exchange
+## type [Exchange](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/homekit.go#L161>)
 
 Exchange sends one pairing message to the accessory and returns the body of its answer. All messages of one Setup, SetupTransient or Verify must go over the same connection. An error ends the pairing and comes back wrapped.
 
@@ -174,9 +230,9 @@ type Exchange func(ctx context.Context, message []byte) (answer []byte, err erro
 ```
 
 <a name="Identity"></a>
-## type Identity
+## type [Identity](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/homekit.go#L111-L116>)
 
-Identity is a controller, such as an app on one computer, to the accessories it is paired with. Make it once with NewIdentity and keep it. It can be stored as JSON. It is not changed by this package and is safe for concurrent use.
+Identity is a controller, such as an app on one computer, to the accessories it is paired with. Make it once with NewIdentity and keep it. It can be stored as JSON. It is not changed by this package and is safe for concurrent use. Printing it does not show the key.
 
 ```go
 type Identity struct {
@@ -188,7 +244,7 @@ type Identity struct {
 ```
 
 <a name="NewIdentity"></a>
-### func NewIdentity
+### func [NewIdentity](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/homekit.go#L120>)
 
 ```go
 func NewIdentity(id string) *Identity
@@ -225,8 +281,17 @@ living room computer 64
 </p>
 </details>
 
+<a name="Identity.Format"></a>
+### func (Identity) [Format](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/homekit.go#L132>)
+
+```go
+func (id Identity) Format(f fmt.State, _ rune)
+```
+
+Format prints the ID and not the key, for all verbs.
+
 <a name="Peer"></a>
-## type Peer
+## type [Peer](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/homekit.go#L145-L152>)
 
 Peer is an accessory that Setup paired with. It can be stored as JSON.
 
@@ -242,7 +307,7 @@ type Peer struct {
 ```
 
 <a name="Setup"></a>
-### func Setup
+### func [Setup](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/homekit.go#L170>)
 
 ```go
 func Setup(ctx context.Context, post Exchange, pin string, id *Identity) (*Peer, error)
@@ -323,9 +388,9 @@ func main() {
 </details>
 
 <a name="Session"></a>
-## type Session
+## type [Session](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L21-L27>)
 
-Session is what SetupTransient and Verify agree on with the accessory: the secret that the keys of its connections come from. It is safe for concurrent use.
+Session is what SetupTransient and Verify agree on with the accessory: the secret that the keys of its connections come from. It is safe for concurrent use. Do not copy it. Printing it does not show the secret.
 
 ```go
 type Session struct {
@@ -334,16 +399,16 @@ type Session struct {
 ```
 
 <a name="SetupTransient"></a>
-### func SetupTransient
+### func [SetupTransient](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/homekit.go#L219>)
 
 ```go
-func SetupTransient(ctx context.Context, post Exchange, pin string) (*Session, error)
+func SetupTransient(ctx context.Context, post Exchange) (*Session, error)
 ```
 
-SetupTransient pairs with an AirPlay 2 receiver for this connection only. Neither side keeps anything. The PIN is TransientPIN. The connection is encrypted from the next byte on, but not authenticated: whoever is between the two sides can read and change it, and can pose as the receiver.
+SetupTransient pairs with an AirPlay 2 receiver for this connection only. Neither side keeps anything. There is no PIN to enter, as the receivers that allow this all have the same. The connection is encrypted from the next byte on, but not authenticated: whoever is between the two sides can read and change it, and can pose as the receiver.
 
 <a name="Verify"></a>
-### func Verify
+### func [Verify](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/homekit.go#L267>)
 
 ```go
 func Verify(ctx context.Context, post Exchange, id *Identity, peer *Peer) (*Session, error)
@@ -427,21 +492,41 @@ func main() {
 </details>
 
 <a name="Session.Conn"></a>
-### func (\*Session) Conn
+### func (\*Session) [Conn](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L93>)
 
 ```go
 func (s *Session) Conn(c net.Conn, ch Channel) *Conn
 ```
 
-Conn encrypts and decrypts what goes over c from now on. Nothing that came after the pairing may have been read from c yet, for example into a bufio.Reader. A session can have one Conn for each Channel: a second one would use the same keys again, which breaks the encryption.
+Conn encrypts and decrypts what goes over c from now on. Nothing that came after the pairing may have been read from c yet, for example into a bufio.Reader.
+
+A session can have one Conn for each Channel, because a second one would use the same keys again, which breaks the encryption: for another connection, pair or verify again. Conn panics for a key that a Conn of s already has, in either direction, and if ch.Write and ch.Read are the same.
+
+<a name="Session.Format"></a>
+### func (\*Session) [Format](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L34>)
+
+```go
+func (s *Session) Format(f fmt.State, _ rune)
+```
+
+Format prints what kind of session it is, for all verbs.
 
 <a name="Session.Key"></a>
-### func (\*Session) Key
+### func (\*Session) [Key](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L48>)
 
 ```go
 func (s *Session) Key(salt, info string) []byte
 ```
 
 Key derives a 32\-byte key with HKDF\-SHA\-512, for uses that Conn does not cover. The salt and info are fixed texts of the protocol in question. It panics if s is not from SetupTransient or Verify.
+
+<a name="Session.Transient"></a>
+### func (\*Session) [Transient](<https://git.radon.win/radon/radgo/blob/main/radlib/auth/homekit/conn.go#L31>)
+
+```go
+func (s *Session) Transient() bool
+```
+
+Transient reports whether the session is from SetupTransient, so that it is encrypted but the accessory is not authenticated.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

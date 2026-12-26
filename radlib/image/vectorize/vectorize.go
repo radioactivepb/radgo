@@ -610,12 +610,14 @@ func keepHairs(bm, out []uint8, w int, hairs []int, least float64, most int) boo
 }
 
 // joins reports whether the pixels px touch ink that smooth keeps, 1 in out,
-// at two places or more that do not touch each other.
+// at two places or more that do not touch each other. It leaves out as it is.
 func joins(out []uint8, px []int, w int) bool {
+	const touched, reached = 3, 4 // in out, for now
 	var on []int
 	for _, p := range px {
 		for _, q := range [8]int{p - w - 1, p - w, p - w + 1, p - 1, p + 1, p + w - 1, p + w, p + w + 1} {
-			if out[q] == 1 && !slices.Contains(on, q) {
+			if out[q] == 1 {
+				out[q] = touched
 				on = append(on, q)
 			}
 		}
@@ -623,14 +625,19 @@ func joins(out []uint8, px []int, w int) bool {
 	if len(on) == 0 {
 		return false
 	}
-	first := on[:1:1] // and what touches it, and what touches that
+	first := []int{on[0]} // and what touches it, and what touches that
+	out[on[0]] = reached
 	for k := 0; k < len(first); k++ {
-		for _, q := range on {
-			dx, dy := q%w-first[k]%w, q/w-first[k]/w
-			if dx*dx <= 1 && dy*dy <= 1 && !slices.Contains(first, q) {
+		p := first[k]
+		for _, q := range [8]int{p - w - 1, p - w, p - w + 1, p - 1, p + 1, p + w - 1, p + w, p + w + 1} {
+			if out[q] == touched {
+				out[q] = reached
 				first = append(first, q)
 			}
 		}
+	}
+	for _, q := range on {
+		out[q] = 1
 	}
 	return len(first) < len(on)
 }

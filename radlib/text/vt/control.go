@@ -19,6 +19,7 @@ func (s *Screen) execute(b byte) {
 		s.rowTurns()
 	}
 	s.lastAtEdge = false
+	resized := s.edit.step == stepResized
 	s.breakStep(b)
 	switch b {
 	case 0x07: // BEL
@@ -44,6 +45,12 @@ func (s *Screen) execute(b byte) {
 					s.settleCleared(0) // or it waits for what comes: see editDraws
 				}
 			}
+		}
+		if resized {
+			s.toLineEnd()
+		}
+		if s.cutLine != nil {
+			s.endCutLine()
 		}
 		s.index()
 		if d := &s.prompt; d.moved {
@@ -1032,6 +1039,9 @@ func (s *Screen) eraseDisplay(mode int) {
 		}
 	} else if mode >= 2 && s.buf == s.primary {
 		s.repaintSettle() // what it erases is not to come back
+	}
+	if mode != 1 && s.buf == s.primary {
+		s.cutLine = nil // it is below the cursor
 	}
 	switch mode {
 	case 0:

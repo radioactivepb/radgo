@@ -630,7 +630,8 @@ type editRows struct {
 	set      bool
 	from, to Pos // Col is 0; to is the row the last break went to
 	// step is how much of readline's line break has come: 1 a CR, 2 the LF
-	// after it, 3 the CR after that. See breakStep. at is the row it began
+	// after it, 3 the CR after that. See breakStep. It is stepResized when the
+	// last of it was a CR and a Resize has come since. at is the row it began
 	// on, full whether that row was.
 	step uint8
 	at   int64
@@ -659,6 +660,10 @@ type editRows struct {
 	// and counts the rows above the one it draws on.
 	due, answers, byRow bool
 }
+
+// stepResized is the value of editRows.step after a CR and then a Resize, which
+// ends readline's line break: see toLineEnd.
+const stepResized = 4
 
 // breakStep follows the control characters with which readline goes on from
 // one row of its line to the next: CR LF CR, right before the next

@@ -23,6 +23,7 @@ Fixes only: no name of the API is new, changed or gone.
 #### Fixed
 
 - app/pack (#672): an AppImage's desktop entry has `X-AppImage-Version`, so Gear Lever and similar tools show its version.
+- image/jbig2 (#669): the picture of data that is cut short no longer ends in noise. The missing rows stay white, and the letters before the end of a text region and the rows of a region of unknown length are kept. The error is the same as before.
 - text/vt (Windows, #671): a line no longer shows twice when a program prints while the window is resized.
 
 ## 1.1.0 (2026-12-26)

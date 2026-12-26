@@ -135,6 +135,7 @@ func TestLiveLauncherDarwin(t *testing.T) {
 	// Read the tile back: the badge, and the bar if there is one.
 	type tile struct {
 		badge    string
+		view     objc.ID // the tile's content view
 		content  bool
 		value    float64
 		min, max float64
@@ -149,7 +150,7 @@ func TestLiveLauncherDarwin(t *testing.T) {
 			if view == 0 {
 				return
 			}
-			r.content = true
+			r.view, r.content = view, true
 			// The image view may have subviews of its own.
 			var bar objc.ID
 			for _, v := range view.Send("subviews").Items() {
@@ -190,6 +191,7 @@ func TestLiveLauncherDarwin(t *testing.T) {
 	}
 
 	var pictures [][]string
+	var first objc.ID
 	for _, p := range []float64{0.1, 0.9} {
 		set(fmt.Sprintf("SetProgress(%v)", p), 1500*time.Millisecond, func() error { return e.SetProgress(p) })
 		r := read(true)
@@ -199,6 +201,15 @@ func TestLiveLauncherDarwin(t *testing.T) {
 			t.Errorf("SetProgress(%v) read back as %+v", p, r)
 		}
 		pictures = append(pictures, r.picture)
+		// The Dock does not redraw a bar it has shown: each value
+		// needs a new view. Holding the first keeps its address its own.
+		if first == 0 {
+			first = r.view
+			onMain(0, func() { first.Retain() })
+			defer onMain(0, first.Release)
+		} else if r.view == first {
+			t.Error("SetProgress kept the view the Dock had already drawn")
+		}
 	}
 	differ := 0
 	for i := range min(len(pictures[0]), len(pictures[1])) {

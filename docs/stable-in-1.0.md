@@ -155,6 +155,7 @@ These packages are inside the compatibility promise: from 1.0.0 they change only
 - [`sys/icontheme`](../radlib/sys/icontheme)
 - [`sys/idle`](../radlib/sys/idle)
 - [`sys/keyring`](../radlib/sys/keyring)
+- [`sys/launcher`](../radlib/sys/launcher)
 - [`sys/memfd`](../radlib/sys/memfd)
 - [`sys/mimeinfo`](../radlib/sys/mimeinfo)
 - [`sys/mpris`](../radlib/sys/mpris)

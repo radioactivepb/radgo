@@ -537,10 +537,7 @@ func (n *Notifier) Events() <-chan Event { return n.events }
 // package doc. With the WinRT backend of Windows it also succeeds when
 // notifications are turned off, and nothing shows.
 func (n *Notifier) Send(ctx context.Context, msg Notification) (string, error) {
-	n.mu.Lock()
-	closed := n.closed
-	n.mu.Unlock()
-	if closed {
+	if n.isClosed() {
 		return "", ErrClosed
 	}
 	if msg.Title == "" {
@@ -573,8 +570,20 @@ func bound(ctx context.Context, timeout time.Duration) (context.Context, context
 	return context.WithTimeout(ctx, timeout)
 }
 
-// Withdraw removes a notification the program sent.
+func (n *Notifier) isClosed() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.closed
+}
+
+// Withdraw removes a notification the program sent. For an ID that is not
+// showing it returns ErrUnknownID where the backend can tell; the portal
+// and macOS cannot, and it returns nil there. Outside an .app bundle on
+// macOS it returns an error matching errors.ErrUnsupported.
 func (n *Notifier) Withdraw(ctx context.Context, id string) error {
+	if n.isClosed() {
+		return ErrClosed
+	}
 	ctx, cancel := n.bound(ctx)
 	defer cancel()
 	return n.b.withdraw(ctx, id)
@@ -587,6 +596,9 @@ func (n *Notifier) Withdraw(ctx context.Context, id string) error {
 // on macOS only where clicks are reported). "body-markup" is about the server only:
 // Notification.Body is plain text all the same, as Send escapes it there.
 func (n *Notifier) Capabilities(ctx context.Context) ([]string, error) {
+	if n.isClosed() {
+		return nil, ErrClosed
+	}
 	ctx, cancel := n.bound(ctx)
 	defer cancel()
 	return n.b.capabilities(ctx)

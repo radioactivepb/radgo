@@ -185,9 +185,7 @@ func Inhibit(ctx context.Context, what Inhibition, reason string) (release func(
 			if err == nil && len(vs) == 1 {
 				cookie, _ := vs[0].(uint32)
 				return func() {
-					bus.Call(context.Background(), "org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver",
-						"org.freedesktop.ScreenSaver", "UnInhibit", "u", cookie)
-					bus.Close()
+					uninhibit(bus, "org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver", "UnInhibit", cookie)
 				}, nil
 			}
 			bus.Close()
@@ -211,6 +209,18 @@ func Inhibit(ctx context.Context, what Inhibition, reason string) (release func(
 		}
 	}
 	return release, err
+}
+
+// releaseTimeout is how long release waits for a service that does not
+// answer. Closing the connection ends the inhibitor as well.
+const releaseTimeout = 2 * time.Second
+
+// uninhibit gives cookie back to the service name, and closes bus.
+func uninhibit(bus *dbus.Client, name, path, member string, cookie uint32) {
+	ctx, cancel := context.WithTimeout(context.Background(), releaseTimeout)
+	defer cancel()
+	bus.Call(ctx, name, path, name, member, "u", cookie)
+	bus.Close()
 }
 
 // logindInhibit takes a block lock of logind's, which lasts as long as
@@ -269,8 +279,7 @@ func desktopSleepInhibit(ctx context.Context, app, reason string) func() {
 			return nil
 		}
 		return func() {
-			bus.Call(context.Background(), name, path, name, undo, "u", cookie)
-			bus.Close()
+			uninhibit(bus, name, path, undo, cookie)
 		}
 	}
 	var release func()

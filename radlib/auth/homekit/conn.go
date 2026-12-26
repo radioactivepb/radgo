@@ -21,8 +21,12 @@ type Session struct {
 }
 
 // Key derives a 32-byte key with HKDF-SHA-512, for uses that Conn does not
-// cover. The salt and info are fixed texts of the protocol in question.
+// cover. The salt and info are fixed texts of the protocol in question. It
+// panics if s is not from SetupTransient or Verify.
 func (s *Session) Key(salt, info string) []byte {
+	if len(s.secret) == 0 { // anyone could compute the key
+		panic("homekit: Session without a secret: it is not from SetupTransient or Verify")
+	}
 	k, err := hkdf.Key(sha512.New, s.secret, []byte(salt), info, chacha20poly1305.KeySize)
 	if err != nil {
 		panic(err) // only for lengths that are too large
@@ -119,7 +123,11 @@ func (c *Conn) Write(p []byte) (n int, err error) {
 			size += len(b)
 			p = p[len(b):]
 		}
-		if _, err := c.Conn.Write(c.out); err != nil {
+		sent, err := c.Conn.Write(c.out)
+		if err == nil && sent < len(c.out) {
+			err = io.ErrShortWrite
+		}
+		if err != nil {
 			c.werr = err
 			return n, err
 		}

@@ -96,6 +96,9 @@ func newSRP(user, pin string, salt, pubB []byte, random io.Reader) (*srpClient, 
 	c := &srpClient{public: pubA.Bytes(), key: hash512(s.Bytes())}
 	group := hash512(srpN.Bytes())
 	subtle.XORBytes(group, group, hash512(srpG.Bytes()))
+	// B is hashed without its leading zero bytes. An accessory that hashes
+	// them too fails about once in 256 times, as if the PIN was wrong, and
+	// trying again helps.
 	c.proof = hash512(group, hash512([]byte(user)), salt, c.public, b.Bytes(), c.key)
 	c.expect = hash512(c.public, c.proof, c.key)
 	return c, nil

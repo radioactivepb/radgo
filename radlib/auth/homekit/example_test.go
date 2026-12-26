@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/auth/homekit"
 )
@@ -19,6 +20,7 @@ func post(conn net.Conn, path string) homekit.Exchange {
 	return func(ctx context.Context, message []byte) ([]byte, error) {
 		if d, ok := ctx.Deadline(); ok {
 			conn.SetDeadline(d)
+			defer conn.SetDeadline(time.Time{})
 		}
 		req, err := http.NewRequestWithContext(ctx, "POST", "http://"+conn.RemoteAddr().String()+path, bytes.NewReader(message))
 		if err != nil {
@@ -54,7 +56,7 @@ func ExampleSetup() {
 		fmt.Println(err)
 		return
 	}
-	fmt.Println("paired with", peer.ID)
+	fmt.Printf("paired with %q\n", peer.ID)
 }
 
 // Start an encrypted connection to an accessory that was paired before.

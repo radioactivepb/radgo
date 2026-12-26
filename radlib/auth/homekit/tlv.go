@@ -80,7 +80,10 @@ func step(ctx context.Context, post Exchange, state byte, items ...tlvItem) (map
 	if err != nil {
 		return nil, err
 	}
-	if e := m[tlvError]; len(e) > 0 {
+	if e, ok := m[tlvError]; ok {
+		if len(e) != 1 {
+			return nil, fmt.Errorf("%w: error code of %d bytes", ErrProtocol, len(e))
+		}
 		switch e[0] {
 		case 2:
 			return nil, ErrAuth
@@ -93,8 +96,12 @@ func step(ctx context.Context, post Exchange, state byte, items ...tlvItem) (map
 		}
 		return nil, fmt.Errorf("%w: code %d", ErrRefused, e[0])
 	}
-	if s := m[tlvState]; len(s) != 1 || s[0] != state {
-		return nil, fmt.Errorf("%w: at step %d instead of %d", ErrProtocol, s, state)
+	s := m[tlvState]
+	if len(s) != 1 {
+		return nil, fmt.Errorf("%w: state of %d bytes at step %d", ErrProtocol, len(s), state)
+	}
+	if s[0] != state {
+		return nil, fmt.Errorf("%w: at step %d instead of %d", ErrProtocol, s[0], state)
 	}
 	return m, nil
 }

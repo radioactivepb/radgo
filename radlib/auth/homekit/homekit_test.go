@@ -68,6 +68,35 @@ func TestSRPLeadingZero(t *testing.T) {
 	}
 }
 
+// The same for a secret whose S has one.
+func TestSRPLeadingZeroS(t *testing.T) {
+	a, b := big.NewInt(2866), big.NewInt(12345)
+	pubA, pubB := new(big.Int).Exp(srpG, a, srpN), new(big.Int).Exp(srpG, b, srpN)
+	// S = (B - k*g^x)^(a + u*x)
+	x := number(hash512([]byte("salt"), hash512([]byte(srpUser+":"+testPIN))))
+	k := number(hash512(srpN.Bytes(), srpPad(srpG)))
+	base := new(big.Int).Exp(srpG, x, srpN)
+	base.Sub(pubB, base.Mul(base, k)).Mod(base, srpN)
+	u := number(hash512(srpPad(pubA), srpPad(pubB)))
+	s := new(big.Int).Exp(base, u.Mul(u, x).Add(u, a), srpN)
+	if len(pubA.Bytes()) != srpLen || len(s.Bytes()) >= srpLen {
+		t.Fatalf("A has %d bytes and S %d", len(pubA.Bytes()), len(s.Bytes()))
+	}
+
+	good := bytes.Repeat([]byte{7}, 32)
+	want, err := newSRP(srpUser, testPIN, []byte("salt"), pubB.Bytes(), bytes.NewReader(good))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := newSRP(srpUser, testPIN, []byte("salt"), pubB.Bytes(), bytes.NewReader(append(a.FillBytes(make([]byte, 32)), good...)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(c.public, want.public) || !bytes.Equal(c.key, want.key) {
+		t.Error("the secret was not drawn again")
+	}
+}
+
 func TestSRPBadKeys(t *testing.T) {
 	over := new(big.Int).Add(srpN, big.NewInt(1))
 	x := number(hash512([]byte("salt"), hash512([]byte(srpUser+":"+testPIN))))
@@ -180,6 +209,61 @@ func TestErrorCodes(t *testing.T) {
 	_, err := SetupTransient(context.Background(), func(context.Context, []byte) ([]byte, error) { return nil, mine }, "1")
 	if !errors.Is(err, mine) {
 		t.Errorf("got %v", err)
+	}
+}
+
+// An Error item is an error whatever is in it, also in the last answer of
+// Verify, which has nothing else to check.
+func TestBadErrorItem(t *testing.T) {
+	ctx := context.Background()
+	id := NewIdentity("me")
+	a := newAccessory("1")
+	peer, err := Setup(ctx, a.setup, "1", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range [][]byte{nil, {2, 2}} {
+		a.change = func(state byte, b []byte) []byte {
+			if state == 4 {
+				b = append(b, tlvEncode(tlvItem{tlvError, code})...)
+			}
+			return b
+		}
+		if _, err := Verify(ctx, a.verify, id, peer); !errors.Is(err, ErrProtocol) {
+			t.Errorf("code %v: %v", code, err)
+		}
+	}
+}
+
+func TestBadState(t *testing.T) {
+	for _, state := range [][]byte{nil, {4}, bytes.Repeat([]byte{200}, 16000)} {
+		_, err := SetupTransient(context.Background(), func(context.Context, []byte) ([]byte, error) {
+			return tlvEncode(tlvItem{tlvState, state}), nil
+		}, "1")
+		if !errors.Is(err, ErrProtocol) || len(err.Error()) > 100 {
+			t.Errorf("state of %d bytes: %.200v", len(state), err)
+		}
+	}
+}
+
+func TestPeerID(t *testing.T) {
+	for _, x := range []struct {
+		id string
+		ok bool
+	}{
+		{"x", true}, {strings.Repeat("x", 255), true}, {"Küche", true},
+		{"", false}, {strings.Repeat("x", 256), false}, {"\xff\xfe", false},
+	} {
+		a := newAccessory("1")
+		a.id = x.id // signed as it is
+		peer, err := Setup(context.Background(), a.setup, "1", NewIdentity("me"))
+		if x.ok {
+			if err != nil || peer.ID != x.id {
+				t.Errorf("%.10q: %+v %v", x.id, peer, err)
+			}
+		} else if !errors.Is(err, ErrProtocol) {
+			t.Errorf("%.10q of %d bytes: %v", x.id, len(x.id), err)
+		}
 	}
 }
 
@@ -340,6 +424,38 @@ func FuzzVerify(f *testing.F) {
 	})
 }
 
+// FuzzSetup answers both messages of SRP with anything. Nobody without the
+// PIN gets to the third one.
+func FuzzSetup(f *testing.F) {
+	id := NewIdentity("me")
+	key := new(big.Int).Exp(srpG, big.NewInt(12345), srpN).Bytes()
+	m2 := tlvEncode(tlvItem{tlvState, []byte{2}}, tlvItem{tlvSalt, make([]byte, 16)}, tlvItem{tlvPublicKey, key})
+	f.Add(m2, tlvEncode(tlvItem{tlvState, []byte{4}}, tlvItem{tlvProof, make([]byte, 64)}))
+	f.Add(m2, tlvEncode(tlvItem{tlvState, []byte{4}}))
+	f.Add(m2, fail(4, 2))
+	f.Add([]byte{6, 1, 2, 2, 1, 1, 3, 1, 5}, []byte{6, 1, 4, 7, 0})
+	f.Fuzz(func(t *testing.T, m2, m4 []byte) {
+		var n int
+		post := func(context.Context, []byte) ([]byte, error) {
+			switch n++; n {
+			case 1:
+				return m2, nil
+			case 2:
+				return m4, nil
+			}
+			t.Error("went on after the proof")
+			return nil, io.EOF
+		}
+		if _, err := Setup(context.Background(), post, testPIN, id); err == nil {
+			t.Error("paired")
+		}
+		n = 0
+		if _, err := SetupTransient(context.Background(), post, testPIN); err == nil {
+			t.Error("paired for one connection")
+		}
+	})
+}
+
 // checkConn talks over the channels between the two sides of a session.
 func checkConn(t *testing.T, mine, theirs *Session) {
 	t.Helper()
@@ -422,5 +538,74 @@ func TestConnDamage(t *testing.T) {
 	}
 	if s, err := read(append(bytes.Clone(good[:first]), good[:first]...)); s != "first" || !errors.Is(err, ErrProtocol) {
 		t.Errorf("repeated: %q %v", s, err)
+	}
+}
+
+// FuzzConnRead reads a good stream that goes on with anything from some
+// place on. Only the blocks before that place may come out.
+func FuzzConnRead(f *testing.F) {
+	s := &Session{[]byte("secret")}
+	var wire bytesConn
+	w := s.Conn(&wire, Control)
+	texts := []string{"first", "second", "third"}
+	var ends []int
+	for _, text := range texts {
+		_, _ = w.Write([]byte(text))
+		ends = append(ends, wire.w.Len())
+	}
+	good := wire.w.Bytes()
+	f.Add(uint8(0), []byte{1, 0, 3})
+	f.Add(uint8(0), []byte{0xff, 0xff})
+	f.Add(uint8(0), good)
+	f.Add(uint8(ends[0]), good[:ends[0]])
+	f.Add(uint8(ends[0]), good[ends[1]:])
+	f.Add(uint8(ends[1]), make([]byte, 18)) // an empty block
+	f.Fuzz(func(t *testing.T, at uint8, b []byte) {
+		b = append(bytes.Clone(good[:min(int(at), len(good))]), b...)
+		want, whole := "", 0
+		for i, end := range ends {
+			if bytes.HasPrefix(b, good[:end]) {
+				want += texts[i]
+				whole = end
+			}
+		}
+		out, err := io.ReadAll(s.Conn(&bytesConn{r: bytes.NewReader(b)}, other(Control)))
+		if string(out) != want {
+			t.Errorf("read %q instead of %q", out, want)
+		}
+		if (err == nil) != (len(b) == whole) {
+			t.Errorf("%d bytes after the good blocks: %v", len(b)-whole, err)
+		}
+	})
+}
+
+// shortConn takes one byte less than it is given, and does not say why.
+type shortConn struct{ net.Conn }
+
+func (shortConn) Write(p []byte) (int, error) { return len(p) - 1, nil }
+
+func TestConnShortWrite(t *testing.T) {
+	c := (&Session{[]byte("secret")}).Conn(shortConn{}, Control)
+	for range 2 { // the error stays
+		if n, err := c.Write([]byte("hello")); n != 0 || err != io.ErrShortWrite {
+			t.Errorf("wrote %d: %v", n, err)
+		}
+	}
+}
+
+// Without a secret anyone could compute the keys.
+func TestZeroSession(t *testing.T) {
+	for name, f := range map[string]func(*Session){
+		"Key":  func(s *Session) { s.Key("salt", "info") },
+		"Conn": func(s *Session) { s.Conn(&bytesConn{}, Control) },
+	} {
+		func() {
+			defer func() {
+				if msg, _ := recover().(string); !strings.Contains(msg, "without a secret") {
+					t.Errorf("%s: %q", name, msg)
+				}
+			}()
+			f(&Session{})
+		}()
 	}
 }

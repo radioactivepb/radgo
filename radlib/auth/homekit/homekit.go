@@ -37,8 +37,9 @@
 // An accessory is untrusted until it has proved that it knows the PIN
 // (Setup) or has the paired key (Verify). TransientPIN is public, so a
 // transient session is encrypted but not authenticated: whoever is between
-// the two sides can read it. The PIN is short; its arithmetic uses math/big,
-// which does not run in constant time, as is usual for SRP clients.
+// the two sides can read and change it, and can pose as the receiver. The
+// PIN is short; its arithmetic uses math/big, which does not run in constant
+// time, as is usual for SRP clients.
 // Identity.Key is a secret that opens every device paired with it.
 //
 // # Not supported
@@ -64,6 +65,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/crypto/chacha20poly1305"
 	"git.radon.win/radon/radgo/radlib/encoding/uuid"
@@ -76,7 +78,10 @@ const TransientPIN = "3939"
 // Errors of Setup, SetupTransient and Verify.
 var (
 	// ErrAuth means that the PIN is wrong, or that the two sides are not,
-	// or no longer, paired with each other.
+	// or no longer, paired with each other. The error answers of an
+	// accessory are not authenticated, so anyone on the network can cause
+	// it: do not delete a Peer or pair again because of it without asking
+	// the user.
 	ErrAuth = errors.New("homekit: wrong PIN or not paired")
 	// ErrRefused means that the accessory does not pair now. The three
 	// errors below wrap it; an error with only ErrRefused has another or
@@ -128,14 +133,21 @@ func (id *Identity) check() error {
 
 // Peer is an accessory that Setup paired with. It can be stored as JSON.
 type Peer struct {
-	ID  string            `json:"id"`  // such as "AA:BB:CC:DD:EE:FF"
-	Key ed25519.PublicKey `json:"key"` // its long-term key
+	// ID is the accessory's name, such as "AA:BB:CC:DD:EE:FF". It is the
+	// accessory's own text, only checked to be 1 to 255 bytes of UTF-8, so
+	// do not print it to a terminal unescaped.
+	ID string `json:"id"`
+	// Key is its long-term key.
+	Key ed25519.PublicKey `json:"key"`
 }
 
 // Exchange sends one pairing message to the accessory and returns the body
 // of its answer. All messages of one Setup, SetupTransient or Verify must go
 // over the same connection. An error ends the pairing and comes back
 // wrapped.
+//
+// Limit how much of an answer is read. Answers are under 1 KB, and the
+// package refuses those over 16 KB, but only once it has the whole answer.
 type Exchange func(ctx context.Context, message []byte) (answer []byte, err error)
 
 // Setup pairs with an accessory for good, by the PIN. HomeKit PINs are
@@ -176,18 +188,23 @@ func setup(ctx context.Context, post Exchange, pin string, id *Identity, random 
 	if err != nil {
 		return nil, err
 	}
+	name := in[tlvIdentifier]
+	if len(name) == 0 || len(name) > 255 || !utf8.Valid(name) {
+		return nil, fmt.Errorf("%w: the accessory's identifier is not 1 to 255 bytes of UTF-8", ErrProtocol)
+	}
 	key := in[tlvPublicKey]
 	theirs := s.Key("Pair-Setup-Accessory-Sign-Salt", "Pair-Setup-Accessory-Sign-Info")
 	if len(key) != ed25519.PublicKeySize ||
-		!ed25519.Verify(key, slices.Concat(theirs, in[tlvIdentifier], key), in[tlvSignature]) {
+		!ed25519.Verify(key, slices.Concat(theirs, name, key), in[tlvSignature]) {
 		return nil, fmt.Errorf("%w: the accessory's signature is wrong", ErrProtocol)
 	}
-	return &Peer{ID: string(in[tlvIdentifier]), Key: key}, nil
+	return &Peer{ID: string(name), Key: key}, nil
 }
 
 // SetupTransient pairs with an AirPlay 2 receiver for this connection only.
 // Neither side keeps anything. The PIN is TransientPIN. The connection is
-// encrypted from the next byte on.
+// encrypted from the next byte on, but not authenticated: whoever is between
+// the two sides can read and change it, and can pose as the receiver.
 func SetupTransient(ctx context.Context, post Exchange, pin string) (*Session, error) {
 	return setupTransient(ctx, post, pin, rand.Reader)
 }
@@ -230,7 +247,12 @@ func setupSRP(ctx context.Context, post Exchange, pin string, transient bool, ra
 // Verify starts an encrypted connection with an accessory that Setup paired
 // with. The connection is encrypted from the next byte on. An error that
 // matches ErrAuth means that one side is not the one that was paired, for
-// example because the accessory was reset.
+// example because the accessory was reset. But the error answers of an
+// accessory are not authenticated, so anyone on the network can cause it: do
+// not delete the Peer or pair again because of it without asking the user.
+//
+// Only peer.Key is trusted. The name that the accessory gives is covered by
+// its signature, but not compared with peer.ID.
 func Verify(ctx context.Context, post Exchange, id *Identity, peer *Peer) (*Session, error) {
 	return verify(ctx, post, id, peer, rand.Reader)
 }

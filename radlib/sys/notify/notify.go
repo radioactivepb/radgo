@@ -65,8 +65,15 @@
 // its buttons arrived, with the app in front and behind another one. The
 // Windows balloon backend's message handling is tested with a fake shell.
 // The Windows backends compile for 386, amd64 and arm64. A WinRT toast
-// with a picture and a button was tried by hand on Windows 11 (0.3); the
-// balloon backend has not been tried by hand.
+// with a picture and a button was tried by hand on Windows 11 (0.3), and so
+// was a click on one that starts the program (0.6.0); the balloon backend has
+// not been tried by hand.
+//
+// # The portal
+//
+// The portal shows no file path as Icon and ignores AppIcon, Sound, Silent,
+// Transient and Timeout. It never reports that a notification closed,
+// so don't wait for an Event with Closed in a Flatpak or Snap.
 //
 // # macOS
 //
@@ -303,10 +310,14 @@ type Notification struct {
 	Timeout time.Duration
 
 	// Category is a freedesktop category such as "email.arrived" or
-	// "transfer.complete" (hint only).
+	// "transfer.complete" (hint only). In an .app bundle on macOS,
+	// notifications of one Category are also grouped by it; a field of its
+	// own may take that over.
 	Category string
 	// Sound is a sound theme name ("message-new-instant"); Silent asks
-	// for no sound at all.
+	// for no sound at all. In an .app bundle macOS plays its default sound
+	// whatever the name is; outside one the name is handed to AppleScript,
+	// which knows the names of macOS's sounds only.
 	Sound  string
 	Silent bool
 	// Transient notifications skip the notification history.

@@ -20,13 +20,13 @@ func ExampleCache_Thumbnail() {
 		log.Fatal(err)
 	}
 	img, err := c.Thumbnail(context.Background(), "/home/me/Pictures/cat.jpg", thumbnail.Normal)
-	switch {
-	case errors.Is(err, thumbnail.ErrFailed):
-		// Not an image this program can read: show a generic icon.
-	case err != nil:
+	if err != nil && !errors.Is(err, thumbnail.ErrFailed) {
 		log.Print(err)
-	default:
+	}
+	if img != nil { // also when only saving it in the cache failed
 		_ = img // draw it
+	} else {
+		// Not an image this program can read: show a generic icon.
 	}
 }
 

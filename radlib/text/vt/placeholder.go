@@ -77,7 +77,8 @@ func colorID(c Color) uint32 {
 }
 
 // Placeholders returns the placeholder cells of a row (as ViewLine gives
-// it) that show a virtual placement.
+// it) that show a virtual placement. What it returns belongs to the Screen, as
+// with Images.
 func (s *Screen) Placeholders(line []Cell) []PlaceholderView {
 	if len(s.gfx.virtual) == 0 {
 		return nil

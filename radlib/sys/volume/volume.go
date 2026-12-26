@@ -37,7 +37,7 @@
 // GetDriveType, GetVolumeInformation) and changes are found by polling.
 // Free space comes from statfs or GetDiskFreeSpaceEx.
 //
-// What is not supported: Mount, Unmount and Eject return ErrUnsupported
+// What is not supported yet: Mount, Unmount and Eject return ErrUnsupported
 // on macOS and Windows; the Windows list has drive letters only, not
 // volumes mounted on folders, and a USB hard disk there is reported as
 // not Removable (Windows calls it a fixed drive); on macOS a volume's

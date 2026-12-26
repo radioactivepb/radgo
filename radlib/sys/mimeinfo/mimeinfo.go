@@ -129,7 +129,9 @@ func IconNames(mime string) []string { return system().IconNames(mime) }
 // aliases and the subclass tree: "application/x-shellscript" is a
 // "text/plain", every text/ type is a "text/plain", every type outside
 // inode/ is an "application/octet-stream", and parent "image/*" matches
-// every image/ type.
+// every image/ type. On Windows only the general rules are known, not which
+// application/ types are text: application/json is not a "text/plain" there.
+// This may get better.
 func IsA(mime, parent string) bool { return system().IsA(mime, parent) }
 
 // MagicSize returns how many bytes of a file the system's content rules

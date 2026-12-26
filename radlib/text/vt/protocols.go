@@ -105,7 +105,8 @@ func (s *Screen) osc22(p []byte) {
 }
 
 // UserVars are the variables programs set with OSC 1337 ; SetUserVar
-// (iTerm2, WezTerm): shell integration uses them to say what runs.
+// (iTerm2, WezTerm): shell integration uses them to say what runs. The map
+// must not be modified and is valid until the next Write.
 func (s *Screen) UserVars() map[string]string { return s.userVars }
 
 // osc1337 handles the parts of iTerm2's OSC 1337 that mean something

@@ -33,7 +33,8 @@ func (c Color) RGB() (r, g, b uint8, ok bool) {
 	return uint8(c >> 16), uint8(c >> 8), uint8(c), c>>colorKindShift == kindRGB
 }
 
-// Attr is a set of text attributes.
+// Attr is a set of text attributes. Use the names: the values of the bits may
+// change, so don't store or send them.
 type Attr uint16
 
 const (
@@ -92,13 +93,12 @@ func (a Attr) WithUnderline(u UnderlineStyle) Attr {
 	return a
 }
 
-// Style is how a cell is drawn.
+// Style is how a cell is drawn. Styles of one Screen can be compared with ==.
 type Style struct {
 	FG, BG Color
 	Attr   Attr
 	// UL is the underline colour (SGR 58) as an index into the screen's
-	// table (see UnderlineColor); 0 means the text colour. It fits in the
-	// padding after Attr, so cells stay 20 bytes.
+	// table (see UnderlineColor); 0 means the text colour.
 	UL uint16
 }
 

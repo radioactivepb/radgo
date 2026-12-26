@@ -36,7 +36,7 @@ The lock state comes from the screen saver service (KDE) or logind's LockedHint 
 
 ### Status
 
-Experimental: no real lock and unlock has been tried on a Mac, where locks are noticed by polling. The Linux backend was tried against KWin 5.27 and GNOME Shell 46 headless (idle, input, lock and unlock), KDE's screen locker on X11 (idle time) and systemd\-logind 255; not on a real desktop, nor on Sway, Hyprland, Xfce or a BSD. On a Windows 11 x64 PC and a Mac (Apple silicon, macOS 27) the idle time and lock state agreed with the system's own and Watch reported the current state; on Windows lock, unlock, idle and active again were tried by hand.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). The Linux backend was tried against KWin 5.27 and GNOME Shell 46 headless (idle, input, lock and unlock), KDE's screen locker on X11 (idle time) and systemd\-logind 255; not on a real desktop, nor on Sway, Hyprland, Xfce or a BSD. On a Windows 11 x64 PC and a Mac (Apple silicon, macOS 27) the idle time and lock state agreed with the system's own, and Watch reported lock and unlock, both done by hand; on Windows idle and active again too.
 
 ## Index
 

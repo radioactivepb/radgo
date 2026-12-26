@@ -153,6 +153,7 @@ These packages are inside the compatibility promise: from 1.0.0 they change only
 - [`sys/flock`](../radlib/sys/flock)
 - [`sys/fswatch`](../radlib/sys/fswatch)
 - [`sys/icontheme`](../radlib/sys/icontheme)
+- [`sys/idle`](../radlib/sys/idle)
 - [`sys/keyring`](../radlib/sys/keyring)
 - [`sys/memfd`](../radlib/sys/memfd)
 - [`sys/mimeinfo`](../radlib/sys/mimeinfo)

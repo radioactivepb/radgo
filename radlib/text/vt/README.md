@@ -1063,7 +1063,7 @@ Cell returns the cell at column x, row y.
 func (s *Screen) CellText(c Cell) string
 ```
 
-CellText returns the text of c, a cell of s: its rune or its whole cluster. A spacer (see Cell.Spacer) reads as a blank.
+CellText returns the text of c, a cell of s: its rune or its whole cluster. A spacer (see Cell.Spacer) reads as a blank. The right half of a wide character has none: it gives "".
 
 <a name="Screen.ClearDirty"></a>
 ### func (\*Screen) ClearDirty

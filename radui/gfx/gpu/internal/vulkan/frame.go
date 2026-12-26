@@ -175,9 +175,10 @@ func (d *Device) settle() {
 func (d *Device) rest() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.resting = nil
-	if d.collect() != nil {
-		return // whoever draws finds out about the error
+	err := d.collect()
+	d.resting = nil // not before: collect puts frames back, which looks at it
+	if err != nil {
+		return // whoever draws finds out about it
 	}
 	for _, f := range d.free {
 		if f.held() > large && time.Since(f.back) >= d.restIn {
@@ -225,6 +226,7 @@ func (f *frame) recycle() {
 		}
 	}
 	f.d.free = append(f.d.free, f)
+	f.d.settle()
 }
 
 // release gives back the shared memory of a frame of a lost device, so that
@@ -260,7 +262,6 @@ func (d *Device) Drop(df *device.Frame) {
 	defer d.mu.Unlock()
 	if f, ok := df.Private.(*frame); ok && f.d == d && f.state == filling {
 		f.recycle()
-		d.settle()
 	}
 }
 

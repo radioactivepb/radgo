@@ -480,6 +480,22 @@ func TestShrinkAtRest(t *testing.T) {
 		}
 		return n
 	}
+	freed := texture2(t, d, device.BGRA8, 1500, 1500, false)
+	freed.Free()
+	refused := newFrame(t, d)
+	refused.Upload(freed, whole(freed), false)
+	if _, err := d.Submit(refused); err == nil {
+		t.Fatal("an upload to a freed texture was taken")
+	}
+	small := func() {
+		t.Helper()
+		for end := time.Now().Add(time.Minute); held() > large; time.Sleep(time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("still %d bytes", held())
+			}
+		}
+	}
+	small()
 	for i := range 2 { // and it can be used again
 		f := newFrame(t, d)
 		b := f.Upload(x, whole(x), false)
@@ -487,11 +503,7 @@ func TestShrinkAtRest(t *testing.T) {
 			b[j] = byte(255 - i*(3-j%4)) // an opaque colour
 		}
 		submit(t, d, f)
-		for end := time.Now().Add(time.Minute); held() > large; time.Sleep(time.Millisecond) {
-			if time.Now().After(end) {
-				t.Fatalf("still %d bytes", held())
-			}
-		}
+		small()
 	}
 	d.mu.Lock()
 	if len(d.dying) > 0 {

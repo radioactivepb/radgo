@@ -55,6 +55,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/auth/jose"
 	"git.radon.win/radon/radgo/radlib/auth/oauth2"
+	"git.radon.win/radon/radgo/radlib/internal/securehttp"
 )
 
 // Provider is a discovered OpenID provider.
@@ -68,13 +69,20 @@ type Provider struct {
 	// Keys is the provider's JWKS, fetched on demand.
 	Keys *RemoteKeySet `json:"-"`
 
+	// AllowInsecureAuth allows UserInfo to send the access token over plain
+	// http to a host other than loopback. False refuses it with
+	// oauth2.ErrInsecureAuth. OAuth2Config copies it to
+	// oauth2.Config.AllowInsecureAuth. A redirect from https to plain http
+	// is refused either way.
+	AllowInsecureAuth bool `json:"-"`
+
 	client *http.Client
 }
 
 // Discover fetches the provider's configuration from
 // <issuer>/.well-known/openid-configuration and checks that its issuer
 // matches exactly. The context's oauth2.HTTPClientKey client is used if
-// set.
+// set. A redirect from https to plain http is refused.
 //
 // Experimental: it may take options, such as for providers whose issuer is
 // a template.
@@ -100,10 +108,12 @@ func Discover(ctx context.Context, issuer string) (*Provider, error) {
 	return p, nil
 }
 
-// OAuth2Config returns an oauth2.Config for this provider.
+// OAuth2Config returns an oauth2.Config for this provider, with its
+// AllowInsecureAuth.
 func (p *Provider) OAuth2Config(clientID, clientSecret, redirectURL string, scopes ...string) *oauth2.Config {
 	c := p.ServerMetadata.Config(clientID, clientSecret, redirectURL, scopes...)
 	c.HTTPClient = p.client
+	c.AllowInsecureAuth = p.AllowInsecureAuth
 	return c
 }
 
@@ -144,12 +154,15 @@ func supportedAlgs(adv []string) []string {
 // no Timeout of its own.
 const DefaultFetchTimeout = 30 * time.Second
 
-// RemoteKeySet is a provider's JWK Set fetched over HTTPS and cached. It
-// refetches when a token names a "kid" it does not have (key rotation),
-// at most once per MinRefresh, and when the cache's max-age runs out.
-// Only refetches for an unknown kid, and failed fetches, count against
-// MinRefresh (10 seconds by default): a key that rotates in just after the cache was filled is
-// found at once.
+// RemoteKeySet is a provider's JWK Set, fetched from URL and cached. URL
+// should be https: whoever can change the answer to a plain http request
+// can forge ID tokens, and a plain http URL is fetched all the same, also
+// when it is the jwks_uri of a provider found over https. A redirect from
+// https to plain http is refused. It refetches when a token names a "kid"
+// it does not have (key rotation), at most once per MinRefresh, and when
+// the cache's max-age runs out. Only refetches for an unknown kid, and
+// failed fetches, count against MinRefresh (10 seconds by default): a key
+// that rotates in just after the cache was filled is found at once.
 //
 // A fetch runs in its own goroutine, detached from the ctx of the caller
 // that started it: callers only wait for it (see KeySet), so one caller
@@ -369,7 +382,7 @@ func (r *RemoteKeySet) download(ctx context.Context) (*jose.KeySet, time.Duratio
 		return nil, 0, err
 	}
 	req.Header.Set("Accept", "application/jwk-set+json, application/json")
-	resp, err := client.Do(req)
+	resp, err := securehttp.Client(client).Do(req)
 	if err != nil {
 		return nil, 0, fmt.Errorf("oidc: fetching JWKS: %w", err)
 	}
@@ -704,16 +717,21 @@ func (u *UserInfo) Claims(v any) error { return json.Unmarshal(u.raw, v) }
 // nil, the response's sub must match the ID token's (Core 5.3.2).
 // Signed or encrypted UserInfo responses are not supported. A refusal
 // wraps an *oauth2.Error with the status and, when the provider says it,
-// the code, such as "invalid_token".
+// the code, such as "invalid_token". An endpoint that is plain http is
+// refused with oauth2.ErrInsecureAuth unless it is on this computer
+// ("localhost" or a loopback IP address) or AllowInsecureAuth is set.
 func (p *Provider) UserInfo(ctx context.Context, src oauth2.TokenSource, idt *IDToken) (*UserInfo, error) {
 	if p.UserInfoEndpoint == "" {
 		return nil, errors.New("oidc: provider has no userinfo_endpoint")
 	}
-	tok, err := src.Token(ctx)
+	req, err := http.NewRequestWithContext(ctx, "GET", p.UserInfoEndpoint, nil)
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, "GET", p.UserInfoEndpoint, nil)
+	if !p.AllowInsecureAuth && !securehttp.URL(req.URL) {
+		return nil, fmt.Errorf("oidc: userinfo: %w: %s", oauth2.ErrInsecureAuth, req.URL.Scheme+"://"+req.URL.Host)
+	}
+	tok, err := src.Token(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -723,7 +741,7 @@ func (p *Provider) UserInfo(ctx context.Context, src oauth2.TokenSource, idt *ID
 	if client == nil {
 		client = http.DefaultClient
 	}
-	resp, err := client.Do(req)
+	resp, err := securehttp.Client(client).Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("oidc: userinfo: %w", err)
 	}

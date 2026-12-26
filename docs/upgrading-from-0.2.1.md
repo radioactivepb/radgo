@@ -2,6 +2,8 @@
 
 For an app that requires any `git.radon.win/radon/radgo` from v0.2.1 on. Read the sections for the versions after yours: [0.3](#03), [0.4](#04), [0.5](#05), [0.6](#06), [0.7](#07). An app on 0.6 only needs the last one. Coming from radlib-go or radui-go, start with [upgrading-from-0.5.md](upgrading-from-0.5.md) (0.5) or [MIGRATING.md](../MIGRATING.md) (2.0).
 
+For 1.0, `go get git.radon.win/radon/radgo@v1.0.0` in place of the version below, and read [upgrading-from-0.6.md](upgrading-from-0.6.md) after this.
+
 ## Steps
 
 Import paths do not change.
@@ -209,6 +211,9 @@ What compiles and behaves differently:
 - **text/fuzzy**: scores follow fzf 0.76.0, so hits can come in a slightly different order.
 - **encoding/feed, encoding/vcard**: two-digit years 50 to 99 are 19xx in a feed. A vCard's `Text` keeps the backslash of an escape it doesn't know, and a line break in a 2.1 card reads as `\n`, not `\r\n`.
 - **web/pagemeta, web/html/sanitize**: URLs come out as a browser writes them (lower-case host, no default port), and `data:` URLs only for icons and images in `pagemeta`.
+- **net/retry**: a negative `MaxRetryAfter` means no limit; it meant the default.
+- **sys/notify** on macOS: in an .app bundle, `Send` returns an error matching `ErrUnavailable` (also `fs.ErrPermission` when the user has refused) where nothing can be shown; it returned nil.
+- **auth/oauth2**: a redirect without `state` is refused. **auth/oidc**: access and logout tokens are refused as ID tokens.
 - **net/socks**: "tcp4" with an IPv6 literal, and "tcp6" with an IPv4 one, are refused, as `net.Dialer` refuses them.
 - **radui/widget**: `WizardPage.Next` is called for every frame, so that the button can follow the choice on the page; keep it quick and without side effects. A reorder inside a list gives its drag's `OnEnd` a `DragNone`.
 - **radui/window** on Windows: signing out or shutting down sends a `QuitEvent` and a `CloseEvent` per window. An app that shows a window when it gets them holds up the sign-out until the user decides; one that shows none has 4 seconds to end.

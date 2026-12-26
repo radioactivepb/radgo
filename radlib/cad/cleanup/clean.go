@@ -449,19 +449,18 @@ func ArcsFromSegments(pts []drawing.Point, st drawing.Style, opt *ArcOptions) []
 				if !fits {
 					break
 				}
-				best = j
-				bestArc = arcFromPoints(pts[i], mid, pts[j], c, r, st)
+				arc := arcFromPoints(pts[i], mid, pts[j], c, r, st)
+				if !sidesFit(pts[i:j+1], r, math.Abs(arc.Sweep), dev) {
+					continue // the next vertices may make up for it
+				}
 				// Closed: the ends meet after going round, which turns by more
 				// than a half even with three sides. A run that is no longer
 				// than tol is a piece of an arc.
 				if pts[j].Dist(pts[i]) < tol && round > math.Pi {
-					bestArc.P1 = bestArc.P0
-					if bestArc.Sweep > 0 {
-						bestArc.Sweep = 2 * math.Pi
-					} else {
-						bestArc.Sweep = -2 * math.Pi
-					}
+					arc.P1 = arc.P0
+					arc.Sweep = math.Copysign(2*math.Pi, arc.Sweep)
 				}
+				best, bestArc = j, arc
 			}
 		}
 		if best > 0 {
@@ -473,6 +472,34 @@ func ArcsFromSegments(pts []drawing.Point, st drawing.Style, opt *ArcOptions) []
 		i++
 	}
 	return out
+}
+
+// sidesFit reports whether the segments of a run whose vertices lie on a
+// circle of radius r can be sides of a polygon that stands for the arc
+// of that circle that turns by sweep. The vertices alone do not tell an
+// arc from a long line with a tiny bend at its end, or a hairpin, which
+// turns back beside itself: those lie near two points, and circles as
+// wide as the line is long pass through both. So a segment whose middle
+// is more than dev off the circle needs a neighbour at least a tenth as
+// long. And a run that goes out and comes back on a nearly flat circle
+// is no arc round the far side of it: even the three sides of a triangle
+// are 0.83 times as long as the circle through its corners.
+func sidesFit(pts []drawing.Point, r, sweep, dev float64) bool {
+	// The longest chord with its middle within dev of the circle.
+	free := math.Inf(1)
+	if dev < r {
+		free = 2 * math.Sqrt(dev*(2*r-dev))
+	}
+	prev, sum := 0.0, 0.0 // length of the segment before, and of all
+	for k := 1; k < len(pts); k++ {
+		l := pts[k].Dist(pts[k-1])
+		if l > free && prev < l/10 && (k+1 == len(pts) || pts[k+1].Dist(pts[k]) < l/10) {
+			return false
+		}
+		prev = l
+		sum += l
+	}
+	return sum >= r*sweep/2
 }
 
 // Chain is a sequence of connected pieces, as [Join] makes them: each

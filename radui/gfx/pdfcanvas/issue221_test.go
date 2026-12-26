@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"regexp"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/doc/pdf"
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -13,7 +14,8 @@ var issue221ID = regexp.MustCompile(`/ID \[<[0-9A-F]+> <[0-9A-F]+>\]`)
 
 func issue221PDF(alpha float64, layer bool, draw func(c *Canvas)) []byte {
 	var buf bytes.Buffer
-	w := pdf.NewWriter(&buf, &pdf.WriterOptions{NoCompress: true})
+	// One date for all, or two that are compared may differ by a second.
+	w := pdf.NewWriter(&buf, &pdf.WriterOptions{NoCompress: true, Info: pdf.Info{Created: time.Unix(1e9, 0)}})
 	c := NewDocument(w).NewCanvas(w.NewPage(pdf.A4), nil)
 	if layer {
 		c.SaveLayer(alpha, gfx.SrcOver)

@@ -1043,8 +1043,11 @@ func TestPlayerSeekDropsOldSound(t *testing.T) {
 		if _, h, _ := d.snapshot(); h[mark]*65536 < float32(to) || h[mark]*65536 > float32(to)+200 {
 			t.Fatalf("seek %d to %d: heard %v", i, to, h[mark]*65536)
 		}
-		if pos := p.Position(); pos < int64(to) || pos > int64(to)+200 {
-			t.Fatalf("seek %d to %d: position %d", i, to, pos)
+		// It plays on, for long if this test is kept waiting.
+		pos := p.Position()
+		_, h, _ := d.snapshot()
+		if played := int64(len(h) - mark); pos < int64(to) || pos > int64(to)+played+200 {
+			t.Fatalf("seek %d to %d: position %d, %d frames heard since", i, to, pos, played)
 		}
 	}
 }

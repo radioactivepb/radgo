@@ -10673,7 +10673,7 @@ Measure returns the natural size, or fills the main axis when a child grows and 
 func (f *Flex) Paint(p *Painter)
 ```
 
-Paint fills the background.
+Paint fills the background and draws the border.
 
 <a name="Flex.WithAlign"></a>
 ### func (\*Flex) WithAlign

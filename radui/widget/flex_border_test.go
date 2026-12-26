@@ -54,3 +54,23 @@ func TestFlexBorderSqueezed(t *testing.T) {
 		}
 	}
 }
+
+// A Banner, which paints itself, draws the border it gets through Flex.
+func TestBannerBorder(t *testing.T) {
+	red := gfx.RGB(200, 0, 0)
+	b := NewBanner(BannerInfo, "Saved.")
+	r, h := newTestRoot(t, 200, 80, Column(b))
+	middleTop := func() gfx.Color {
+		b.Invalidate()
+		fb := frameOf(r, h)
+		o := b.WindowRect()
+		return pixelAt(fb, o.X+o.W/2, o.Y)
+	}
+	if c := middleTop(); colorDist(c, red) < 50 {
+		t.Fatalf("top edge without a border is %v", c)
+	}
+	b.BorderColor, b.BorderWidth = red, 2
+	if c := middleTop(); colorDist(c, red) > 6 {
+		t.Errorf("top edge is %v, want the border's %v", c, red)
+	}
+}

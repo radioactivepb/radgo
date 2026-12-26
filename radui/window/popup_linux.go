@@ -190,7 +190,10 @@ func (ww *wlWindow) leaveOutside() {
 	r := image.Rect(0, 0, ww.w.width, ww.w.height).Add(image.Pt(ww.pendX-ww.popupMargin, ww.pendY-ww.popupMargin))
 	p := ww.parent
 	in := image.Rect(0, 0, p.popupW, p.popupH).Inset(-p.popupMargin)
-	if p.parent == nil {
+	switch {
+	case p.w.layer != nil: // without a window geometry
+		in = image.Rect(0, 0, p.w.width, p.w.height)
+	case p.parent == nil:
 		in = image.Rect(0, 0, p.geoms.shown[0], p.geoms.shown[1]).Inset(-p.geoms.margin)
 	}
 	if r.Min.X > in.Max.X || r.Max.X < in.Min.X || r.Min.Y > in.Max.Y || r.Max.Y < in.Min.Y {

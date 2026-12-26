@@ -14,12 +14,14 @@ import (
 
 // postChord presses and releases a key with all four modifiers, as the
 // keyboard would: whatever program is in front gets it, unless it is a
-// global shortcut.
+// global shortcut. It lets go of the modifiers at the end: macOS keeps those
+// of the last key event posted, and puts them on every mouse event that a
+// test of any program makes later, which turns a click into a Control-click.
 func postChord(t *testing.T, code uint16) {
 	// Shift, Control, Option, Command, and Fn, which a keyboard sends with
 	// a function key: without it macOS takes F19 for no shortcut.
 	const flags = 0x20000 | 0x40000 | 0x80000 | 0x100000 | 0x800000
-	for _, down := range []uintptr{1, 0} {
+	post := func(code uint16, down, flags uintptr) {
 		var f ffi.Frame
 		f.Int(0).Int(uintptr(code)).Int(down)
 		if err := f.Call(darwin.Func("CGEventCreateKeyboardEvent")); err != nil || f.R0 == 0 {
@@ -30,6 +32,11 @@ func postChord(t *testing.T, code uint16) {
 		ffi.Call(darwin.Func("CGEventPost"), 0, ev) // kCGHIDEventTap
 		darwin.CFRelease(ev)
 		time.Sleep(50 * time.Millisecond)
+	}
+	post(code, 1, flags)
+	post(code, 0, flags)
+	for _, mod := range []uint16{0x38, 0x3B, 0x3A, 0x37} { // Shift, Control, Option, Command
+		post(mod, 0, 0)
 	}
 }
 

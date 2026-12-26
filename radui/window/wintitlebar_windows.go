@@ -155,16 +155,9 @@ func (ww *winWindow) titleBarMessage(h win32.HWND, msg uint32, wp, lp uintptr) (
 		// for the client area, which the pointer is not in, so Windows
 		// would answer with a WM_MOUSELEAVE at once and the button's
 		// hover would flicker.
-		w := ww.w
 		x, y := ww.pos(p.X, p.Y)
-		ww.lastX, ww.lastY = x, y
-		kind := PointerMove
-		if !ww.inContent {
-			ww.inContent = true
-			kind = PointerEnter
-		}
 		ww.trackLeave(h, trackNonClient)
-		ww.b.app.push(PointerEvent{w, kind, x, y, ww.b.mods()})
+		ww.pointerAt(x, y)
 		return 0, true
 	case wmNCMouseLeave:
 		if ww.mouseTrack == trackNonClient {

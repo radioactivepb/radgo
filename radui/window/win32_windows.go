@@ -731,14 +731,8 @@ func (ww *winWindow) handle(h win32.HWND, msg uint32, wp, lp uintptr) (uintptr, 
 			return 0, true // not the mouse
 		}
 		x, y := ww.pos(win32.XLParam(lp), win32.YLParam(lp))
-		ww.lastX, ww.lastY = x, y
-		kind := PointerMove
-		if !ww.inContent {
-			ww.inContent = true
-			kind = PointerEnter
-		}
 		ww.trackLeave(h, trackClient)
-		b.app.push(PointerEvent{w, kind, x, y, b.mods()})
+		ww.pointerAt(x, y)
 		return 0, true
 	case win32.WM_MOUSELEAVE:
 		if ww.mouseTrack == trackClient {
@@ -897,6 +891,23 @@ func fillRects(dc win32.HDC, rs [][4]int, color uint32) {
 		fillRect(dc, &win32.Rect{Left: int32(r[0]), Top: int32(r[1]), Right: int32(r[2]), Bottom: int32(r[3])}, brush)
 	}
 	win32.DeleteObject(win32.HGDIOBJ(brush))
+}
+
+// pointerAt tells the app that the pointer is over the content at x, y.
+// Windows also sends a mouse move for a mouse at rest when a window over
+// it changes, such as Narrator's frame around what has the focus. That is
+// no movement and is not passed on: a menu that highlights what is under
+// the pointer would take the highlight from the keyboard.
+func (ww *winWindow) pointerAt(x, y float64) {
+	kind := PointerMove
+	if !ww.inContent {
+		ww.inContent = true
+		kind = PointerEnter
+	} else if x == ww.lastX && y == ww.lastY {
+		return
+	}
+	ww.lastX, ww.lastY = x, y
+	ww.b.app.push(PointerEvent{ww.w, kind, x, y, ww.b.mods()})
 }
 
 func (ww *winWindow) button(btn Button, pressed bool, lp uintptr) {

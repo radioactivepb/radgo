@@ -90,6 +90,7 @@ type axElem struct {
 	parent darwin.ID
 	kids   []darwin.ID
 	props  axProps
+	desc   string // the node's Description
 	// asked is the text an assistive technology set since the last
 	// update, or nil: a selection it sets next is a range of that.
 	asked *string
@@ -885,6 +886,12 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 		rowCell = true
 		p.label = "" // said by the text in it
 	}
+	if len(n.Children) == 0 && cellText(n) != n.Name {
+		p.help = "" // said by the text in the row
+		if n.States&Invalid != 0 {
+			p.help = invalidHelp("")
+		}
+	}
 	var old *axProps
 	if !created {
 		old = &e.props
@@ -897,6 +904,11 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 	if msg := announcement(n, old, &p); msg != "" {
 		announce(msg, axPriorityHigh)
 	}
+	if !created && e.obj == w.focus && n.ID == w.tree.Focus && n.Description != e.desc && n.Description != "" {
+		// VoiceOver has no notification for it.
+		announce(n.Description, axPriorityMedium)
+	}
+	e.desc = n.Description
 	e.props = p
 	row := n.Role == RoleTreeItem || n.Role == RoleTableRow
 	bare := row && bareRow(w.tree, n)
@@ -927,7 +939,7 @@ func (a *Adapter) element(win uint32, w *axWindow, n *Node, parent darwin.ID, pb
 		if row {
 			a.makeCell(e, ref, p.frame.Size)
 		}
-		a.showText(e, ref, n.Name, level, p.frame.Size)
+		a.showText(e, ref, cellText(n), level, p.frame.Size)
 		kids = []darwin.ID{e.cell.text}
 		if row {
 			kids[0] = e.cell.obj

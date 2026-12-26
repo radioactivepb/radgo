@@ -51,7 +51,7 @@ These packages were Experimental in 0.6 and are Stable now, so from 1.0 they cha
 - `radlib/media/audio`, `flac`, `mp3`, `opus`, `vorbis`, `wav`
 - `radlib/net/download`, `ftp`, `netrc`, `retry`, `socks`, `webdav`
 - `radlib/storage/lru`
-- `radlib/sys/icontheme`, `mimeinfo`, `mpris`, `notify`, `power`, `proc`, `pty`, `serial`, `sound`, `sysinfo`, `term`, `thumbnail`, `trash`, `tray`, `volume`
+- `radlib/sys/icontheme`, `idle`, `mimeinfo`, `mpris`, `notify`, `power`, `proc`, `pty`, `serial`, `sound`, `sysinfo`, `term`, `thumbnail`, `trash`, `tray`, `volume`
 - `radlib/text/ansi`, `columns`, `editorconfig`, `fuzzy`, `vt`, `vt/keys`
 - `radlib/web/html/sanitize`, `web/pagemeta`
 - `radui/gfx/gpu`
@@ -83,7 +83,7 @@ Counted from 0.7.0. If you are on 0.7.1 or later, some of it is in your version 
 - `radlib/text/vt`: `Screen.CellText` gives "" for the right half of a wide character, where it gave "\x00". `CSI 2 J`, `CSI 3 J` and entering the alternate screen let go of pictures that nothing shows any more, also those with an id; a program that wants to place one again sends it again.
 - `radlib/web/css/property`: negative stroke widths and dashes are invalid.
 - `radlib/sys/sandbox` (Experimental): `Any` is false for a classic snap.
-- `radlib/sys/idle` (Experimental): under Plasma and other Wayland desktops `Time` gives `ErrUnsupported` instead of 0. Use `Watch` there.
+- `radlib/sys/idle`: under Plasma and other Wayland desktops `Time` gives `ErrUnsupported` instead of 0. Use `Watch` there.
 - `radui/widget/terminal/keymap` (Experimental): `Key` has a second parameter, the text the key typed; pass "" for none.
 - `radui/widget/lspedit` (Experimental): a `.jj` folder, or a git repository under another name, is refused as `.git` is.
 - `radui/gfx` and `radlib/image/gfx`: `Surface.Frozen` (Experimental) is gone; only the renderer needed it. Drawing on a frozen `Surface` ends the promise of `Freeze` by itself. After writing to `Pix` directly, call `Freeze` again before the next frame that draws it.

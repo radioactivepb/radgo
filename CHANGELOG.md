@@ -14,7 +14,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
-## Unreleased
+## 1.0.1 (2026-12-26)
 
 Fixes only: no name of the API is new, changed or gone.
 
@@ -30,6 +30,7 @@ Fixes only: no name of the API is new, changed or gone.
 
 - a11y (Windows, #613): Narrator no longer says the letters of a password typed in a terminal that shows stars for them; it says the stars.
 - a11y (macOS, #653): VoiceOver says the `Description` of a row in a list, tree or table with its name, such as a command's keys or a setting's value. It says a new `Description` of the node with the focus: a row's at once, a text field's when the typing pauses.
+- a11y (Windows, #657): Narrator reads the `Description` of a row in a list, tree or table, and a new one of the row with the focus. The row's UI Automation Name includes it.
 - window (Windows, #656): no `PointerMove` comes for a mouse that has not moved, so a menu keeps the highlight that the arrow keys set while Narrator or another program draws over it.
 
 ## 1.0.0 (2026-12-26)

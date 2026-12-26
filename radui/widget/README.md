@@ -8186,7 +8186,7 @@ type Detacher interface {
 
 Dialog is a modal panel above the window's content: a title, a body and a row of buttons. Make one with NewDialog (the zero Dialog has no content), add its buttons with AddButton and AddCancelButton, which close it themselves, and show it with Root.ShowDialog. Root.Alert, Confirm and Prompt build and show common dialogs.
 
-A dialog taller than its window keeps the title and the buttons in view and scrolls the body: with the wheel, the arrow keys, Page Up and Page Down, and by moving the focus to a widget in it. A body that scrolls by itself (a ScrollView, a List, a Column with a growing one) is made lower instead, until it is only a few lines high, and so is an Image that grows.
+A dialog taller than its window keeps the title and the buttons in view and scrolls the body: with the wheel, the arrow keys, Page Up and Page Down, and by moving the focus to a widget in it. A body that scrolls by itself (a ScrollView, a List, a Column with one that has Grow or Shrink) is made lower instead, until it is only a few lines high, and so is an Image with Grow or Shrink.
 
 ```go
 type Dialog struct {

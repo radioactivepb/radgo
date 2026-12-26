@@ -359,3 +359,46 @@ func TestDialogScrollRepaint(t *testing.T) {
 		}
 	}
 }
+
+// TestDialogBodyShrinks: in a dialog taller than its window, a ScrollView
+// with Shrink gives way as one with Grow does (#654), and the body scrolls
+// instead when a child with Shrink cannot.
+func TestDialogBodyShrinks(t *testing.T) {
+	try := func(name string, set func(top, scroll *Base)) (list, at float64, mode bodyMode) {
+		t.Helper()
+		rows := Column()
+		for range 20 {
+			rows.Add(NewLabel("row"))
+		}
+		scroll := NewScrollView(rows)
+		ok := NewButton("Close", nil)
+		top := NewLabel("Banner")
+		top.MinH = 60
+		set(top.WidgetBase(), scroll.WidgetBase())
+		body := Column(top, scroll, Row(NewSpacer(), ok))
+		body.Shrink = 1
+		d := NewDialog("Title", body)
+		r, _ := newTestRoot(t, 600, 360, NewLabel(""))
+		r.ShowDialog(d)
+		r.Layout()
+		checkDialogFits(t, d, 600, 360)
+		if b := ok.WindowRect(); d.bodyMode == bodySqueeze && b.Y+b.H > d.row.WindowRect().Y {
+			t.Errorf("%s: the body's button %+v is cut off", name, b)
+		}
+		return scroll.WindowRect().H, top.WindowRect().Y, d.bodyMode
+	}
+	list, at, _ := try("grow", func(_, s *Base) { s.Grow = 1 })
+	for name, set := range map[string]func(top, scroll *Base){
+		"shrink":           func(_, s *Base) { s.Shrink = 1 },
+		"shrink, weighted": func(_, s *Base) { s.Shrink = 3 },
+		"shrink and grow":  func(_, s *Base) { s.Grow, s.Shrink = 1, 1 },
+	} {
+		if l, y, m := try(name, set); m != bodySqueeze || math.Abs(l-list) > 0.5 || math.Abs(y-at) > 0.5 {
+			t.Errorf("%s: mode %d, list %.0f high, top at %.0f; with Grow %.0f and %.0f", name, m, l, y, list, at)
+		}
+	}
+	// A label with Shrink would be cut off, so the body scrolls.
+	if _, _, m := try("shrinking label", func(top, s *Base) { s.Shrink, top.Shrink = 1, 1 }); m != bodyScroll {
+		t.Errorf("shrinking label: mode %d, want the body to scroll", m)
+	}
+}

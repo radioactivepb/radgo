@@ -542,7 +542,7 @@ func (s *Screen) commandRuns() bool { return s.outputState == 1 && !s.innerShell
 // row of its prompt too: see goesBackTo.
 func (s *Screen) promptBound() int {
 	top := s.upperBound()
-	if p := &s.prompt; (s.pend.set || p.sized && s.shell != ShellZsh && s.atPrompt()) && s.shellEditing && p.set && !p.partial && s.buf == s.primary && !s.commandRuns() {
+	if p := &s.prompt; (s.pend.set || p.sized && s.shell != ShellZsh && s.atPrompt()) && s.shellEditing && s.promptTopKnown() && s.buf == s.primary && !s.commandRuns() {
 		if r := p.at.Line - s.hist.total; r > int64(top) && r <= int64(s.cur.y) {
 			top = int(r)
 		}
@@ -588,8 +588,16 @@ func (s *Screen) goesBackTo() (line int64, ok bool) {
 // drawn when the size changes again while they draw, and draw twice then.
 func (s *Screen) resizedPrompt() bool {
 	p := &s.prompt
-	return p.set && !p.partial && (p.sized || p.resized || s.edit.due && !p.guessed) && !s.pend.set &&
+	return s.promptTopKnown() && (p.sized || p.resized || s.edit.due && !p.guessed) && !s.pend.set &&
 		s.shellEditing && s.buf == s.primary && !s.commandRuns() && s.atPrompt()
+}
+
+// promptTopKnown reports whether the shell at the prompt never goes up past
+// promptDraw.at. bash with redraw=0 doesn't: it draws only the last row of its
+// prompt again. Of another shell with redraw=0 nothing is known.
+func (s *Screen) promptTopKnown() bool {
+	p := &s.prompt
+	return p.set && (!p.partial || s.shell == ShellBash)
 }
 
 // startKnown reports whether at is where the shell started to draw, and will

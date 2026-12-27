@@ -61,6 +61,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - a11y: on Windows, Narrator no longer goes silent about a terminal's output, and about what an app announces, after another program had the keyboard (#544).
 - a11y: on Windows, Narrator says a new Description of the field or button that has the focus, such as a palette's first match; a text field's once the typing pauses (#657).
 - a11y: on macOS and Windows, a terminal's row that only got another one below it is not said again, as the "~" above the command row when you type ":" in vim (PR 695).
+- gfx/gpu: on Linux with NVIDIA's driver, the graphics helper no longer grows without end (about 7 MB an hour at 60 frames a second). After 50 MB a new helper takes over at a moment when no window draws (#650).
 
 ## 1.1.1 (2026-12-26)
 

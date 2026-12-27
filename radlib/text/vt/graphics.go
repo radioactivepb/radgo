@@ -238,6 +238,10 @@ func (s *Screen) Images(offset int) []ImageView {
 	}
 	s.locate(offset, func(p *Placement, ok bool) {
 		if ok && p.Col < s.cols && p.Col+p.Cols > 0 {
+			if p.root().virtual {
+				at := *p // where it is depends on offset
+				p = &at
+			}
 			add(p)
 		}
 	})

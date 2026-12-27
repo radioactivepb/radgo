@@ -214,6 +214,26 @@ func TestRelativeToVirtual(t *testing.T) {
 	}
 }
 
+// What Images has returned for one offset stays when it is asked for another,
+// where the placeholders are elsewhere.
+func TestRelativeTwoOffsets(t *testing.T) {
+	s, _ := newGfxScreen(12, 6)
+	s.SetScrollback(100)
+	s.Write([]byte(px1(42, "p=1,U=1,c=2,r=1") + px1(2, "p=1,c=1,r=1,P=42,H=1")))
+	at := func(row, col int) string {
+		return fmt.Sprintf("\x1b[38;5;42m\x1b[%d;%dH%s%s\x1b[m", row, col, ph(0, 0, -1), ph(0, 1, -1))
+	}
+	s.Write([]byte(at(1, 1) + "\x1b[6;1H\n\n\n\n\n\n" + at(3, 7)))
+	now := s.Images(0)
+	then := s.Images(6)
+	if len(now) != 1 || len(then) != 1 {
+		t.Fatalf("%d and %d pictures", len(now), len(then))
+	}
+	if now[0].Col != 7 || now[0].Row != 2 || then[0].Col != 1 || then[0].Row != 0 {
+		t.Errorf("at %d,%d and %d,%d; want 7,2 and 1,0", now[0].Col, now[0].Row, then[0].Col, then[0].Row)
+	}
+}
+
 // An animation shown as a relative placement runs while it is on the screen.
 func TestRelativeAnimation(t *testing.T) {
 	s, _ := newGfxScreen(10, 4)

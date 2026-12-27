@@ -894,7 +894,7 @@ func (l *List) Event(e Event) bool {
 				}
 				// A double click on a cell that can be edited edits it
 				// instead of activating the row.
-				if c := t.colAt(e.Pos.X); e.Clicks == 2 && t.editable(c) && !t.Disabled() && t.EditCell(i, c) {
+				if c := t.colAt(e.Pos.X); e.Clicks == 2 && !t.EditOnF2 && t.editable(c) && !t.Disabled() && t.EditCell(i, c) {
 					return true
 				}
 			}

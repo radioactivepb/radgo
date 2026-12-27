@@ -953,6 +953,10 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 - [type MatchStyler](<#MatchStyler>)
   - [func (m \*MatchStyler) StyleLine(i int, line string) []TextStyle](<#MatchStyler.StyleLine>)
   - [func (m \*MatchStyler) TextChanged(start, end int, text string)](<#MatchStyler.TextChanged>)
+- [type Menu](<#Menu>)
+  - [func (m \*Menu) Close()](<#Menu.Close>)
+  - [func (m \*Menu) Open() bool](<#Menu.Open>)
+  - [func (m \*Menu) SetItems(items []\*MenuItem)](<#Menu.SetItems>)
 - [type MenuBar](<#MenuBar>)
   - [func NewMenuBar() \*MenuBar](<#NewMenuBar>)
   - [func (b \*MenuBar) Access(c \*AccessContext)](<#MenuBar.Access>)
@@ -1210,6 +1214,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (r \*Root) ShowDialog(d \*Dialog)](<#Root.ShowDialog>)
   - [func (r \*Root) ShowDialogWindow(d \*Dialog) error](<#Root.ShowDialogWindow>)
   - [func (r \*Root) ShowFileDialog(d window.FileDialog, done func(window.FileDialogEvent))](<#Root.ShowFileDialog>)
+  - [func (r \*Root) ShowMenu(items []\*MenuItem, anchor gfx.Rect, side window.PopupSide, onClose func()) \*Menu](<#Root.ShowMenu>)
   - [func (r \*Root) ShowPopoverAt(content Widget, anchor gfx.Rect, side window.PopupSide, onClose func()) (close func())](<#Root.ShowPopoverAt>)
   - [func (r \*Root) ShowToast(t Toast) (close func())](<#Root.ShowToast>)
   - [func (r \*Root) ShowWizard(title string, w \*Wizard) \*Dialog](<#Root.ShowWizard>)
@@ -13893,6 +13898,48 @@ func (m *MatchStyler) TextChanged(start, end int, text string)
 
 TextChanged does nothing: matches are found per line when styled.
 
+<a name="Menu"></a>
+## type Menu
+
+Menu is a popup menu that Root.ShowMenu opened. Its items can change while it is open. Use it on the UI goroutine.
+
+Experimental: new in 1.2.
+
+```go
+type Menu struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="Menu.Close"></a>
+### func (\*Menu) Close
+
+```go
+func (m *Menu) Close()
+```
+
+Close closes the menu and its submenus. On a closed menu it does nothing.
+
+<a name="Menu.Open"></a>
+### func (\*Menu) Open
+
+```go
+func (m *Menu) Open() bool
+```
+
+Open reports whether the menu is still open.
+
+<a name="Menu.SetItems"></a>
+### func (\*Menu) SetItems
+
+```go
+func (m *Menu) SetItems(items []*MenuItem)
+```
+
+SetItems replaces the menu's items; on a closed menu it does nothing.
+
+The highlight and an open submenu stay with their item: the same \*MenuItem, or else the item with the same Label, the nearest to the old place if there are several. Where that is gone, can't be chosen any more or has no Submenu, the highlight goes and the submenu closes. The items of open submenus change the same way. The menu takes the size of the new items and stays beside what it was opened from.
+
 <a name="MenuBar"></a>
 ## type MenuBar
 
@@ -17370,6 +17417,17 @@ func (r *Root) ShowFileDialog(d window.FileDialog, done func(window.FileDialogEv
 ```
 
 ShowFileDialog shows the desktop's file dialog and calls done with the answer, on the UI goroutine once Handle receives it (its Err is window.ErrDialogCancelled if the user dismissed it, and window.ErrNoFileDialogs where the desktop has no file dialog service). When the host is not a FileDialoger, done is called at once with window.ErrNoFileDialogs.
+
+<a name="Root.ShowMenu"></a>
+### func (\*Root) ShowMenu
+
+```go
+func (r *Root) ShowMenu(items []*MenuItem, anchor gfx.Rect, side window.PopupSide, onClose func()) *Menu
+```
+
+ShowMenu is PopupMenuAt for a menu whose items may change while it is open, such as a list that is still being fetched.
+
+Experimental: new in 1.2.
 
 <a name="Root.ShowPopoverAt"></a>
 ### func (\*Root) ShowPopoverAt

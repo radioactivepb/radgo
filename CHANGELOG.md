@@ -34,6 +34,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - gfx/gpu (Windows): an app that comes to rest after a frame with very many shapes gives those buffers, up to a few MB, back after 10 to 20 seconds, too.
 - widget (#686): a list, grid or tab bar moved to another window while a drop waited for its data showed the drop's place there.
 - widget (#686): a `Tree` could select another node with the same label when a move put one in a closed folder and opened a different one.
+- window (Wayland, #577): on GNOME, a click outside the app no longer ends it when a popup without `Grab`, such as a field's suggestions, is open over a menu or popover.
 
 ## 1.1.1 (2026-12-26)
 

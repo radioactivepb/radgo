@@ -548,6 +548,30 @@ func TestUIAWordAtLinkStart(t *testing.T) {
 			t.Errorf("word from %d: %q (moved %d), want %q", c.off, s, *(*int32)(ptrAt(moved)), c.want)
 		}
 	}
+	// Any other shape of call from the same place is left alone.
+	one := at(6)
+	comCall(one, 14, textEndpointEnd, textUnitCharacter, 1, moved)
+	if s := text(one); s != "a" {
+		t.Errorf("a character from the link's start: %q", s)
+	}
+	two := at(6)
+	comCall(two, 14, textEndpointEnd, textUnitWord, 2, moved)
+	if s := text(two); s != "a new " {
+		t.Errorf("two words from the link's start: %q", s)
+	}
+	begin := at(6)
+	comCall(begin, 14, textEndpointStart, textUnitWord, 1, moved)
+	comCall(begin, 14, textEndpointEnd, textUnitCharacter, 1, moved)
+	if s := text(begin); s != "n" {
+		t.Errorf("start moved a word from the link's start, then one character: %q", s)
+	}
+	full := at(0)
+	comCall(full, 14, textEndpointEnd, textUnitCharacter, 6, moved)
+	comCall(full, 14, textEndpointEnd, textUnitWord, 1, moved)
+	if s := text(full); s != "Plain a " {
+		t.Errorf("a range with text, up to the link, moved a word on: %q", s)
+	}
+
 	rg := at(6)
 	comCall(rg, 6, textUnitWord)
 	if s := text(rg); s != "a " {

@@ -351,8 +351,11 @@ func terminalOutput(o, n *Text, typed int) string {
 	// row of an editor.
 	if start != oc-len(gone) {
 		// Not written at the cursor, but over a row that starts the same:
-		// "123" over "100".
-		ins = n.Value[len(rowsAbove(n.Value, start)):start] + ins
+		// "123" over "100". A row that only has another below it now was not
+		// written: vim's ":" under a last "~".
+		if !strings.HasPrefix(ins, "\n") {
+			ins = n.Value[len(rowsAbove(n.Value, start)):start] + ins
+		}
 	} else if row, rest, ok := strings.Cut(ins, "\n"); ok &&
 		(oneLetter(row) && rowText(o.Value, oc) != "" || letters(row) <= typed) {
 		return rest

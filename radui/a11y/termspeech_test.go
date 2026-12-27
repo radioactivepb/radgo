@@ -111,6 +111,7 @@ func TestTerminalSpeech(t *testing.T) {
 		{"password with stars", []string{"Password: |", "Password: *|", "Password: **|", "Password: **\nok\n|"}, []string{"ok"}},
 
 		// Full-screen programs.
+		{"a command row that was blank", []string{"$ vi f\n|", "|\n~\n~", "~", "\n~\n~\n:|", "\n~\n~\n:q|"}, nil},
 		{"an editor", []string{"$ vi f\n|\n\n", "|text\nmore\n~\nf 1,1", "text\n|more\n~\nf 2,1", "$ vi f\n$ |\n\n"}, []string{"$"}},
 		{"an editor scrolls", []string{"a\nb\n|c\nf 1", "b\nc\n|d\nf 2"}, nil},
 		{"a table drawn anew", []string{"top 1\nPID CPU\n10 1%\n11 2%\n|", "top 2\nPID CPU\n10 3%\n11 4%\n|"}, nil},

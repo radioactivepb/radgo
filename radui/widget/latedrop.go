@@ -62,13 +62,14 @@ func (h *heldDrop) hold(d *Drag, at DropAt, act window.DragAction, n int) {
 	*h = heldDrop{d: d, at: at, gone: gone}
 }
 
-// shown is the place to draw, given what DragOver last showed (at, show):
-// a drag over the widget meanwhile, else the waiting drop's place.
-func (h *heldDrop) shown(at DropAt, show bool) (DropAt, bool) {
+// shown is the place to draw in r, given what DragOver last showed (at,
+// show): a drag over the widget meanwhile, else the waiting drop's place. A
+// widget that moved to another Root meanwhile does not get the drop.
+func (h *heldDrop) shown(r *Root, at DropAt, show bool) (DropAt, bool) {
 	if show {
 		return at, true
 	}
-	return h.at, h.d != nil && !h.gone
+	return h.at, h.d != nil && !h.gone && r != nil && r.late == h.d
 }
 
 func (l *List) holdDrop(d *Drag, pos gfx.Point) {

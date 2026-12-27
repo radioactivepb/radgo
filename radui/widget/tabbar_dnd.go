@@ -83,8 +83,8 @@ func (t *TabBar) dragSpring(d *Drag, i int) {
 // paintDrop rings the tab a drop would go onto.
 func (t *TabBar) paintDrop(p *Painter) {
 	i := t.dnd.over
-	if i < 0 {
-		i = t.heldTab()
+	if r := t.root; i < 0 && r != nil && t.dnd.held != nil && r.late == t.dnd.held {
+		i = t.heldTab() // not in another Root: the drop does not come there
 	}
 	if i >= 0 && i+1 < len(t.tabX) {
 		r := t.tabRect(i)

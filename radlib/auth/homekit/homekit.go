@@ -53,10 +53,10 @@
 //
 // # Status
 //
-// Experimental: checked against pair_ap and HAP-python. SetupTransient and
-// the encrypted connection also work with a HomePod mini and a Mac as
-// AirPlay receivers. Setup and Verify, the pairing with a PIN, have not been
-// tried with a device made by Apple yet.
+// Experimental: checked against pair_ap and HAP-python, and with AirPlay
+// receivers made by Apple: SetupTransient with a HomePod mini and a Mac,
+// pairing with a PIN with an Apple TV, and the encrypted connection with
+// all three.
 package homekit
 
 import (

@@ -34,6 +34,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 - text/vt: the last line of a command's output was lost if it had no line break at its end (`printf hello`) and the prompt of zsh or fish came while the window was dragged wider (#687).
 - text/vt: on Windows, output printed right after a new size is no longer lost in windows of one or two rows, and fewer lines are there twice (#693).
+- text/vt: bash no longer leaves old copies of its typed line above the prompt after a window was dragged to fewer rows than the line has, also with bash 5.3 (#667).
 
 ### RadUI
 

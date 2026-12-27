@@ -92,6 +92,49 @@ func TestTitleBarAreasAndButtons(t *testing.T) {
 	}
 }
 
+// The window buttons are at the end of a bar that has nothing to push them
+// there, in both directions; Justify and a growing item keep their layout,
+// and a bar too narrow for its items does not put the buttons over them.
+func TestTitleBarButtonsAtEnd(t *testing.T) {
+	app := titleBarX11App(t)
+	const width, buttons = 400.0, 3 * 46.0
+	for _, c := range []struct {
+		name  string
+		width float64 // of the item
+		set   func(bar *TitleBar, item *Spacer)
+		x     float64 // of the buttons
+	}{
+		{"no spacer", 50, func(*TitleBar, *Spacer) {}, width - buttons},
+		{"end padding", 50, func(b *TitleBar, _ *Spacer) { b.Padding.Right = 10 }, width - buttons - 10},
+		{"right to left", 50, func(b *TitleBar, _ *Spacer) { b.SetDirection(DirRTL) }, 0},
+		{"right to left, end padding", 50, func(b *TitleBar, _ *Spacer) { b.SetDirection(DirRTL); b.Padding.Right = 10 }, 10},
+		{"growing item", 50, func(_ *TitleBar, i *Spacer) { i.Grow = 1 }, width - buttons},
+		{"centred", 50, func(b *TitleBar, _ *Spacer) { b.Justify = JustifyCenter }, 8 + (width-8-(4+50+4+buttons))/2 + 4 + 50 + 4},
+		{"too narrow", 390, func(*TitleBar, *Spacer) {}, 8 + 4 + 390 + 4},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w, err := app.NewWindow(window.Options{Title: "T", Width: width, Height: 100, CustomTitleBar: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := NewRoot(w, testTheme(t, Light))
+			item := WithSize(&Spacer{}, c.width, 20)
+			bar := NewTitleBar(item)
+			c.set(bar, item)
+			r.SetContent(Column(bar, NewLabel("body")))
+			r.Layout()
+			got := bar.buttons.WindowRect()
+			if got.X != c.x || got.W != buttons {
+				t.Errorf("buttons at %v, want x %v and width %v", got, c.x, buttons)
+			}
+			cl := bar.close.WindowRect()
+			if a := w.TitleBarAreas(); len(a) == 0 || a[len(a)-1].Rect != cl {
+				t.Errorf("areas %v, want the close button's last, %v", a, cl)
+			}
+		})
+	}
+}
+
 func TestTitleBarWithoutCustomTitleBar(t *testing.T) {
 	app := titleBarX11App(t)
 	w, err := app.NewWindow(window.Options{Title: "T", Width: 300, Height: 200})

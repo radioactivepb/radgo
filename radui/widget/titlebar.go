@@ -39,9 +39,10 @@ import (
 // where macOS hides its buttons, the bar leaves no room. Elsewhere it
 // draws minimize, maximize (restore while maximized) and close at the
 // right end, as Windows, KDE and GNOME's default layout with all three
-// buttons do; GNOME's own button-layout setting is not read. In a window
-// without a custom title bar, or a Root with no window, the bar is an
-// ordinary row without window buttons. It turns into one, and back, when
+// buttons do, also without a Spacer unless the bar sets Justify or Wrap;
+// GNOME's own button-layout setting is not read. In a window without a
+// custom title bar, or a Root with no window, the bar is an ordinary row
+// without window buttons. It turns into one, and back, when
 // window.Options.PreferSystemTitleBar or window.Window.SetDecorated change
 // who draws the title bar.
 //
@@ -204,6 +205,7 @@ func (t *TitleBar) Measure(c Constraints) Size {
 func (t *TitleBar) Arrange() {
 	t.syncWindow()
 	t.Flex.Arrange()
+	t.buttonsToEnd()
 	w := t.window()
 	if w == nil {
 		return
@@ -233,6 +235,31 @@ func (t *TitleBar) Arrange() {
 	t.areas = areas
 	t.Root().titleBar = t
 	t.publishAreas()
+}
+
+// buttonsToEnd moves the window buttons from beside the last item to the
+// end of the bar, in a bar where nothing takes up the free room: no
+// visible item grows, and Justify and Wrap are not set.
+func (t *TitleBar) buttonsToEnd() {
+	if t.buttons.hidden || t.Justify != JustifyStart || t.Wrap {
+		return
+	}
+	for _, it := range t.items {
+		if b := it.WidgetBase(); !b.hidden && b.Grow > 0 {
+			return
+		}
+	}
+	inner := t.Padding.Shrink(t.Bounds())
+	was := t.buttons.rect
+	r := was
+	r.X = inner.X + inner.W - r.W
+	if t.rtl() {
+		r = mirrorX(r, t.rect.W)
+		r.X = min(r.X, was.X) // a bar too narrow for its items stays as it is
+	} else {
+		r.X = max(r.X, was.X)
+	}
+	t.buttons.SetRect(r)
 }
 
 // publishAreas gives the window the bar's areas, then, as

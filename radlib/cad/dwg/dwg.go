@@ -26,15 +26,15 @@ type Version string
 const (
 	R2000 Version = "AC1015"
 	// R2004 stores true colours. AutoCAD 2004 opens the files that [Write]
-	// makes; no other version has been tried.
+	// makes.
 	R2004 Version = "AC1018"
 	// R2007, R2010, R2013 and R2018 store Unicode strings too. They are the
 	// formats of AutoCAD 2007 to 2009, 2010 to 2012, 2013 to 2017, and 2018
 	// and later.
 	//
-	// Experimental: the files that [Write] makes in them have not yet been
-	// opened in AutoCAD. They follow files that AutoCAD saved, and [Read]
-	// reads them back.
+	// Experimental: AutoCAD Web opens the files that [Write] makes in them; no
+	// AutoCAD for the desktop has been tried. They follow files that AutoCAD
+	// saved, and [Read] reads them back.
 	R2007 Version = r2007
 	R2010 Version = r2010
 	R2013 Version = r2013

@@ -27,6 +27,7 @@ Release notes: [release/v1.2.0-notes.md](release/v1.2.0-notes.md).
 - text/vt, widget/terminal (#610): pictures that a program places relative to another picture (kitty graphics `P=`, `Q=`, `H=`, `V=`), also to one shown through Unicode placeholders. They were refused with ENOTSUP. For a front end of its own: `Placement.Col` can be negative for these.
 - crypto/ocsp (Experimental, #5): `Response.CheckFresh` and `ErrStale` tell whether a response is current, with an allowance for clocks that are off.
 - cad/dwg (Experimental, #621): `Options.Mend` writes what cad/dxf would write of a drawing, leaving out or mending what a DWG file can't hold; `Options.TextHeight` goes with it. In cad/dwg and cad/dxf `Skipped` in the write options says how many entities were left out, by type.
+- image/vectorize (Experimental): `StrokeWidth` measures the stroke width of a picture as `Trace` does, also where `Trace` gives up (#626).
 
 #### Changed
 

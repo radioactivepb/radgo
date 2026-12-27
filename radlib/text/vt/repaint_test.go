@@ -848,3 +848,36 @@ func TestAfterFullScreenWaits(t *testing.T) {
 	}
 	wantLines(t, c.term, want)
 }
+
+// TestRepaintOutputRightAfter: a program prints right after the repaint, and
+// a Write ends in the middle of that. The first characters of the new line are
+// like those of the lines before it, which the repaint does not show then.
+func TestRepaintOutputRightAfter(t *testing.T) {
+	for _, prompt := range []string{"$ ", "$ dir ", "C:\\Work\\dir>"} {
+		for _, size := range [][2]int{{26, 1}, {12, 1}, {60, 1}, {59, 3}, {7, 2}} {
+			for _, out := range []string{"line-14\r\n", "line-14\r\nline-15\r\n", "\rwork 1\x1b[K\rwork 2\x1b[K\r" + prompt + "\x1b[K\r\nline-14\r\n"} {
+				for piece := range 40 {
+					c := newConsole(40, 10)
+					for _, l := range numbered(1, 9) {
+						c.print(l + "\r\n")
+					}
+					c.print(prompt + "\r\n" + strings.Join(numbered(10, 13), "\r\n") + "\r\n" + prompt)
+					c.size(size[0], size[1])
+					if !strings.HasPrefix(out, "\r") {
+						c.paint += "\r\n"
+					}
+					c.paint += out + prompt
+					c.send(piece)
+					got, last := strings.Join(c.term.testLines(), " "), -1
+					for i := 1; i < 14+strings.Count(out, "line"); i++ {
+						n := strings.Index(got, fmt.Sprintf("line-%d", i))
+						if n < 0 || n < last {
+							t.Fatalf("prompt %q, size %v, output %q, pieces of %d: no line %d in its place: %q", prompt, size, out, piece, i, got)
+						}
+						last = n
+					}
+				}
+			}
+		}
+	}
+}

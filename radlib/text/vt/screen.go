@@ -261,6 +261,8 @@ type Screen struct {
 	backTo           promptBack     // see pasteEnds
 	ptyCols          int            // see PtySized; 0 until it is called
 	ptyRows          int            // the grid's rows at the last PtySized; 0 until then
+	told             toldCols       // see unended
+	unendedAt        unendedRow     // see unended
 	pend             pendingSize    // see ResizeAtRedraw
 	edit             editRows       // see shellint.go
 	pasteSeen        bool           // a program on the primary screen has turned bracketed paste on
@@ -395,6 +397,7 @@ func NewScreen(cols, rows int, opt *Options) *Screen {
 	s.primary = newBuffer(cols, rows)
 	s.alt = newBuffer(cols, rows)
 	s.buf = s.primary
+	s.tellCols(cols, false)
 	s.reset()
 	s.parser = newParser(s)
 	s.SetScrollback(o.Scrollback)
@@ -652,6 +655,7 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	}
 	s.resizeBuffer(s.alt, cols, rows)
 	s.cols, s.rows = cols, rows
+	s.tellCols(cols, false)
 	s.altSized = s.buf == s.alt
 	s.top, s.bot = 0, rows-1
 	s.resetColumns()

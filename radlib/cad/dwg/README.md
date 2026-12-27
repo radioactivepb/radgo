@@ -308,7 +308,7 @@ The characters that AutoCAD does not allow in the name of a layer, linetype or t
 
 Layers "0" and DEFPOINTS follow the rules in [drawing.Layer]: set ACI to colour layer "0". A layer's linetype that the drawing does not list is written as Continuous; spaces around the name do not count.
 
-With [Options.Mend](<#Options>) it writes most of the drawings too that it otherwise refuses, as cad/dxf does.
+With [Options.Mend] it writes most of the drawings too that it otherwise refuses, as cad/dxf does.
 
 It returns an error wrapping ErrUnsupported for an unknown version or an Entity type not defined in cad/drawing, ErrInvalid for a drawing it cannot store (a non\-finite number, a string or list too long for the format, a degenerate entity, a sheet whose sizes are out of range, see [drawing.Layout]), or the error from out.
 

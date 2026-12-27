@@ -32,6 +32,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - window (Wayland, #676): on KDE Plasma 5.27 at a fractional scale, a partial redraw that reaches the right or bottom edge no longer leaves the old content on the screen.
 - a11y (Windows, #436): Narrator said the name of a picture at the end of a line twice.
 - gfx/gpu (Windows): an app that comes to rest after a frame with very many shapes gives those buffers, up to a few MB, back after 10 to 20 seconds, too.
+- widget (#686): a list, grid or tab bar moved to another window while a drop waited for its data showed the drop's place there.
+- widget (#686): a `Tree` could select another node with the same label when a move put one in a closed folder and opened a different one.
 
 ## 1.1.1 (2026-12-26)
 

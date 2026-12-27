@@ -373,3 +373,37 @@ func TestRenewShared(t *testing.T) {
 	y.s.Close()
 	g.d.Close()
 }
+
+// Each card that a slot has had goes out of it when it is closed, in whatever
+// order that happens.
+func TestRenewSlot(t *testing.T) {
+	for _, order := range [][]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}} {
+		c := newCards()
+		s := &slot{opens: 1}
+		var all []*openedCard
+		for range 3 {
+			s.card = &openedCard{Device: noCard{}, cards: c, slot: s, users: 1, former: s.card}
+			all = append(all, s.card)
+		}
+		left := map[*openedCard]bool{all[0]: true, all[1]: true, all[2]: true}
+		for _, i := range order {
+			all[i].drop()
+			delete(left, all[i])
+			n := 0
+			for o := s.card; o != nil; o = o.former {
+				if n++; !left[o] {
+					t.Errorf("%v: card %d closed, and a closed one is in the slot", order, i)
+				}
+			}
+			if n != len(left) || (s.opens == 0) != (n == 0) {
+				t.Errorf("%v: card %d closed: %d of %d in the slot, opened %d times", order, i, n, len(left), s.opens)
+			}
+		}
+	}
+}
+
+// noCard is a card that is only closed.
+type noCard struct{ device.Device }
+
+func (noCard) Err() error { return nil }
+func (noCard) Close()     {}

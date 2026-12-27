@@ -356,4 +356,22 @@ func TestTerminalStarts(t *testing.T) {
 	r = newSpeechRun(true)
 	step("a window with a prompt", "~ % |", none, false)
 	step("erased", "|", none, false)
+
+	// An app that does not tell of the keys.
+	for _, screens := range [][]string{{"|", "l|", "ls|"}, {"|", "~\n~|", "~|\n~"}} {
+		r = newSpeechRun(true)
+		for _, screen := range screens {
+			r.show(termTree(textAt(screen)))
+		}
+		if r.s.starts(1, 2) {
+			t.Errorf("still starting after %q", screens)
+		}
+	}
+	// One that does: any key ends it, over a full-screen program too.
+	r = newSpeechRun(true)
+	keys = TypedKeys{}
+	step("a new window", "|", keys, true)
+	step("a program's screen", "|~\n~\n~", keys, true)
+	keys.Key()
+	step("an arrow key", "~\n|~\n~", keys, false)
 }

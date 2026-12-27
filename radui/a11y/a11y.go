@@ -224,10 +224,10 @@
 // 20 when it stops. On macOS the terminal does not tell of the value and
 // caret that came with announced output: VoiceOver would read the caret's
 // row over the announcement. A braille display may show the old row until
-// the next change. Nor does it tell of what a shell draws in a blank terminal
-// before its first prompt, which is announced after the window's name. What is said is tested, on Windows against the package's
-// fake UI Automation; VoiceOver has read it on macOS 27, and Narrator only
-// in part.
+// the next change. Nor does it tell of what a shell draws in a blank
+// terminal before its first prompt, which is announced after the window's
+// name. What is said is tested, on Windows against the package's fake UI
+// Automation; VoiceOver has read it on macOS 27, and Narrator only in part.
 //
 // # Announcements, invalid and busy states, and checking names
 //

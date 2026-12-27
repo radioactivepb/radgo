@@ -139,6 +139,9 @@ func (s *termSpeech) update(win uint32, old, t *Tree, now time.Time) {
 	} else {
 		typed = typedLetter(o.Text, n.Text)
 		out = !typed && (isOutput(o.Text, n.Text) || startsRow(o.Text, n.Text))
+		if typed || o.Text.Value == n.Text.Value && !blank(n.Text.Value) {
+			s.starting = false // a letter, or the caret went about
+		}
 	}
 	if blank(n.Text.Value) || !typed && !out && change == rowNone && screenChanged(o.Text.Value, n.Text.Value) {
 		s.keepScreen(o.Text) // a program draws its own, the caret in the first row

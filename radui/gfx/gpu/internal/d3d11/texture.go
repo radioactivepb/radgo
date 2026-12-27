@@ -107,7 +107,7 @@ const (
 // fill puts b in the buffer.
 func (d *Device) fill(which int, b []byte) error {
 	s := &d.streams[which]
-	if len(b) > s.size || s.size > 1<<20 && len(b) < s.size/16 {
+	if len(b) > s.size || s.size > largeBuffer && len(b) < s.size/16 {
 		s.release()
 		desc := bufferDesc{Size: uint32(max(len(b)+len(b)/2+3, 1<<16) &^ 3), Usage: usageDynamic, Bind: bindVertex, CPU: cpuWrite}
 		if which == paints {

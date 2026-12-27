@@ -136,6 +136,9 @@ that for another process's window.
 - See-through windows work as with the CPU renderer: Windows takes the alpha
   of a chain of this kind once `DwmSetClientAlpha` has told it to
   (`radui/window/wineffects_windows.go`).
+- When an app comes to rest after a large frame, no other frame follows that
+  would let go of its memory. So a timer gives back what wasn't used for 10
+  seconds, and flushes: Direct3D 11 frees nothing before the next flush.
 - `check.go` looks at each frame before the card gets it. Direct3D passes
   over most mistakes without a word.
 - Popups stay on the CPU: they are layered windows, which need the picture in

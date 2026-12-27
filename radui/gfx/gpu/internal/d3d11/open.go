@@ -56,8 +56,11 @@ type Device struct {
 	args     arguments
 	lim      limits
 	free     []*frame
-	flying   []flying  // in the order they were submitted
-	looked   time.Time // at them, the last time
+	flying   []flying      // in the order they were submitted
+	looked   time.Time     // at them, the last time
+	sent     time.Time     // when the last one was submitted
+	restIn   time.Duration // restAfter, but for tests
+	resting  *time.Timer   // until rest, or nil
 	wakers   map[waker]func()
 	flush    bool // textures were freed since the last one
 	released bool
@@ -98,7 +101,7 @@ func Open(o Options) (*Device, error) {
 	if err != nil {
 		return nil, fmt.Errorf("d3d11: %w", err)
 	}
-	d := &Device{info: device.Info{NoHelper: o.NoHelper}, blends: map[device.Blend]object{}, wakers: map[waker]func(){}, lim: cardLimits, log: o.Log, gone: gone}
+	d := &Device{info: device.Info{NoHelper: o.NoHelper}, blends: map[device.Blend]object{}, wakers: map[waker]func(){}, lim: cardLimits, restIn: restAfter, log: o.Log, gone: gone}
 	// Tickets need it for as long as there are any.
 	runtime.AddCleanup(d, func(h win32.Handle) { win32.CloseHandle(h) }, gone)
 	err = d.open(o)
@@ -356,6 +359,9 @@ func (d *Device) Close() {
 		return
 	}
 	d.released = true
+	if d.resting != nil {
+		d.resting.Stop()
+	}
 	for _, f := range d.flying {
 		f.Done() // closes its event
 	}

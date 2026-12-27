@@ -841,17 +841,55 @@ func (ww *wlWindow) commitState() error {
 	return ww.surface.Commit()
 }
 
+// damageSpan widens the pixels from lo to hi, of a buffer of buf pixels that
+// is shown at size logical units, by the few pixels KWin 5.27 needs (#676).
+//
+// It keeps damage in whole logical units, and turns it into pixels again by
+// rounding start and length each on its own. A start on half a pixel then
+// rounds up, as does the length to the buffer's end: the rectangle ends one
+// pixel past the texture, OpenGL refuses all of it and the old content stays.
+// So no edge may land on a unit that starts on half a pixel. The end counts
+// too, since a region of several rectangles is cut anew at their edges.
+func damageSpan(lo, hi, buf, size int) (int, int) {
+	if buf == size {
+		return lo, hi
+	}
+	b, n := int64(buf), int64(size)
+	// KWin's matrices are 32-bit floats, so an edge right at a unit may go
+	// to either side, and nearly half a pixel counts as half.
+	const near = 256
+	half := func(unit int64) bool {
+		d := 2*(unit*b%n) - n
+		return max(d, -d)*near/4 <= n
+	}
+	for ; lo > 0; lo-- {
+		at := int64(lo) * n * near
+		if !half((at-b)/(b*near)) && !half((at+b)/(b*near)) {
+			break
+		}
+	}
+	for ; hi < buf; hi++ {
+		at := int64(hi)*n*near + b*near - 1 // rounds up
+		if !half((at-b)/(b*near)) && !half((at+b)/(b*near)) {
+			break
+		}
+	}
+	return lo, hi
+}
+
 // commitFrame shows the buffer that was attached, of bw x bh pixels with
 // the content at at. damage is as for present.
 func (ww *wlWindow) commitFrame(damage []gfx.Rect, at image.Rectangle, bw, bh int) error {
 	s := ww.surface
+	dw, dh := bw, bh // the surface's size when it isn't a whole part of the buffer's
 	if ww.viewport != nil && ww.scale120 > 0 {
 		if ww.bufferScale != 1 {
 			s.SetBufferScale(1)
 			ww.bufferScale = 1
 		}
 		m, t := ww.marginW(), ww.titleH()
-		ww.viewport.SetDestination(int32(ww.w.width+2*m), int32(ww.w.height+t+2*m))
+		dw, dh = ww.w.width+2*m, ww.w.height+t+2*m
+		ww.viewport.SetDestination(int32(dw), int32(dh))
 	} else if s.Version() >= 3 {
 		if bs := int32(math.Round(ww.w.scale)); bs != ww.bufferScale && bs >= 1 {
 			s.SetBufferScale(bs)
@@ -862,6 +900,8 @@ func (ww *wlWindow) commitFrame(damage []gfx.Rect, at image.Rectangle, bw, bh in
 	case s.Version() >= 4 && damage != nil:
 		for _, r := range deviceRects(damage, ww.w.scale, image.Rectangle{Max: at.Size()}) {
 			r = r.Add(at.Min)
+			r.Min.X, r.Max.X = damageSpan(r.Min.X, r.Max.X, bw, dw)
+			r.Min.Y, r.Max.Y = damageSpan(r.Min.Y, r.Max.Y, bh, dh)
 			s.DamageBuffer(int32(r.Min.X), int32(r.Min.Y), int32(r.Dx()), int32(r.Dy()))
 		}
 	case s.Version() >= 4:

@@ -167,7 +167,8 @@ func TestDisplayNoDriver(t *testing.T) {
 	t.Setenv("VK_ICD_FILENAMES", "/nonexistent/driver.json")
 	woken := make(chan struct{}, 4)
 	sc := &testScreen{t: t, ring: 1}
-	d := &display{cards: newCards(), cacheBytes: 1 << 20, show: sc, wake: func() { woken <- struct{}{} }}
+	x := &waylandDisplay{display: display{cards: newCards(), cacheBytes: 1 << 20, show: sc, wake: func() { woken <- struct{}{} }}}
+	d := &x.display
 	w, err := d.newWindow(render.WindowOptions{}, nil)
 	if w != nil || err != nil {
 		t.Fatalf("NewWindow = %v, %v while opening", w, err)
@@ -177,7 +178,7 @@ func TestDisplayNoDriver(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("not woken")
 	}
-	refused(t, &waylandDisplay{display: *d}, "")
+	refused(t, x, "")
 	if len(sc.chains) != 0 || d.opens() != 0 { // it wasn't lost
 		t.Errorf("%d chains, opened %d times", len(sc.chains), d.opens())
 	}

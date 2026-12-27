@@ -36,7 +36,7 @@ func openHelped(o remote.Options, inside func(noHelper error) (device.Device, er
 		return nil, err // not a nil *remote.Device
 	}
 	if driverFailed() {
-		// It would take the app along. The CPU draws from now on.
+		// It would take the app along. The CPU draws while no helper starts.
 		return nil, fmt.Errorf("gpu: the driver has failed before, so it isn't run inside the app: %w", err)
 	}
 	return inside(err)

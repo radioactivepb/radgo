@@ -291,9 +291,9 @@ func (t *Tree[N]) Refresh() {
 // selected where movedTo finds them.
 func (t *Tree[N]) followMove(rows []int, to int) func() (int, bool) {
 	was, labels := t.rowNodes(), t.rowLabels()
-	parents := make([]int, len(t.flat))
+	parents, closed := make([]int, len(t.flat)), make([]bool, len(t.flat))
 	for i, r := range t.flat {
-		parents[i] = r.parent
+		parents[i], closed[i] = r.parent, r.kids && !t.expanded[r.node]
 	}
 	sel := t.selected[rows[0]]
 	had := make(map[N]bool, len(t.selected))
@@ -306,7 +306,7 @@ func (t *Tree[N]) followMove(rows []int, to int) func() (int, bool) {
 				return -1, true // OnMove selected another
 			}
 		}
-		at, stay := t.movedTo(rows, to, was, labels, parents)
+		at, stay := t.movedTo(rows, to, was, labels, parents, closed)
 		if len(at) == 0 {
 			return -1, true
 		}
@@ -325,13 +325,13 @@ func (t *Tree[N]) followMove(rows []int, to int) func() (int, bool) {
 }
 
 // movedTo returns the rows, in order, that the nodes on rows have after
-// a move to the gap to; was, labels and parents are what the rows showed
-// before it. A node that is gone is taken for the new one with its label
+// a move to the gap to; was, labels, parents and closed are what the rows
+// showed before it, closed which were folders with their children hidden. A node that is gone is taken for the new one with its label
 // if there can be no mistake, and left out otherwise: the application
 // may have turned the move down, sorted the nodes or put them in a
 // closed folder, and to select another node is worse than to select
 // none. stay is the row of a moved node that is still there, or -1.
-func (t *Tree[N]) movedTo(rows []int, to int, was []N, labels []string, parents []int) (at []int, stay int) {
+func (t *Tree[N]) movedTo(rows []int, to int, was []N, labels []string, parents []int, closed []bool) (at []int, stay int) {
 	stay = -1
 	now := rowsNow(was, t.rowNodes())
 	moved := make(map[int]bool, len(rows))
@@ -353,6 +353,7 @@ func (t *Tree[N]) movedTo(rows []int, to int, was []N, labels []string, parents 
 	type change struct {
 		moved, other int   // went: how many were moved, and were not
 		came         []int // rows
+		unsure       bool  // one of them may have been hidden before
 	}
 	changes := map[string]*change{}
 	changeOf := func(label string) *change {
@@ -374,10 +375,25 @@ func (t *Tree[N]) movedTo(rows []int, to int, was []N, labels []string, parents 
 		}
 	}
 	is := t.rowLabels()
+	// A folder that was closed may have had the node all along, and the moved
+	// one be hidden in another. Only the folder just before the gap is
+	// taken to be open because of the move.
+	shut := map[int]bool{}
+	for i := range was {
+		if closed[i] && i != to-1 {
+			if j := now(i); j >= 0 {
+				shut[j] = true
+			}
+		}
+	}
 	for j, label := range is {
+		if p := t.flat[j].parent; p >= 0 && !old[j] && shut[p] {
+			shut[j] = true // and what is in it
+		}
 		if !old[j] {
 			c := changeOf(label)
 			c.came = append(c.came, j)
+			c.unsure = c.unsure || shut[j]
 		}
 	}
 	var unclear []int // moved rows whose label others have too
@@ -388,7 +404,7 @@ func (t *Tree[N]) movedTo(rows []int, to int, was []N, labels []string, parents 
 		}
 		if c := changes[labels[i]]; c.other > 0 {
 			unclear = append(unclear, i)
-		} else if len(c.came) == c.moved {
+		} else if len(c.came) == c.moved && !c.unsure {
 			done[labels[i]] = true
 			at = append(at, c.came...)
 		}

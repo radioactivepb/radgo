@@ -14,6 +14,53 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## Unreleased (1.2.0)
+
+### RadLib
+
+#### Added
+
+- auth/homekit (new, Experimental, #675): pairs with HomeKit accessories and AirPlay 2 receivers, with a PIN or without one (AirPlay's transient pairing), checks a stored pairing, and encrypts the connection after it. In pure Go, over any transport.
+- app/update (Experimental, #668): `Forge.Check`'s errors match `ErrUnavailable` when the server is the trouble and `ErrNoRelease` when there is no release.
+- text/vt, widget/terminal (#610): pictures that a program places relative to another picture (kitty graphics `P=`, `Q=`, `H=`, `V=`), also to one shown through Unicode placeholders. They were refused with ENOTSUP. For a front end of its own: `Placement.Col` can be negative for these.
+- crypto/ocsp (Experimental, #5): `Response.CheckFresh` and `ErrStale` tell whether a response is current, with an allowance for clocks that are off.
+- cad/dwg (Experimental, #621): `Options.Mend` writes what cad/dxf would write of a drawing, leaving out or mending what a DWG file can't hold; `Options.TextHeight` goes with it. In cad/dwg and cad/dxf `Skipped` in the write options says how many entities were left out, by type.
+
+#### Changed
+
+- cad/cleanup (#622): `MergeCollinear` allocates 330 bytes a piece instead of 5,100 and is four times as fast; `Join` 500 instead of 830.
+
+#### Fixed
+
+- text/vt: the last line of a command's output was lost if it had no line break at its end (`printf hello`) and the prompt of zsh or fish came while the window was dragged wider (#687).
+- text/vt: on Windows, output printed right after a new size is no longer lost in windows of one or two rows, and fewer lines are there twice (#693).
+
+### RadUI
+
+#### Added
+
+- widget (Experimental, #690): `Root.ShowMenu` opens a popup menu whose items can change while it is open.
+- widget: GridView.SetSelected selects several tiles, as List.SetSelected does for rows (#679). Experimental.
+- widget: Table.EditOnF2: Enter and a double click open the row, and only F2 edits the cell, as in a file manager (#681). Experimental.
+- widget: Root.SetDialogOwner names the window that the dialogs of a Root without a window belong to (#682). Experimental.
+- widget/tray: Options.WaitForHost and OnReady wait for the panel after login without holding up the app (#683). Experimental.
+
+#### Fixed
+
+- window (Wayland, #676): on KDE Plasma 5.27 at a fractional scale, a partial redraw that reaches the right or bottom edge no longer leaves the old content on the screen.
+- a11y (Windows, #436): Narrator said the name of a picture at the end of a line twice.
+- gfx/gpu (Windows): an app that comes to rest after a frame with very many shapes gives those buffers, up to a few MB, back after 10 to 20 seconds, too.
+- widget (#686): a list, grid or tab bar moved to another window while a drop waited for its data showed the drop's place there.
+- widget (#686): a `Tree` could select another node with the same label when a move put one in a closed folder and opened a different one.
+- window (Wayland, #577): on GNOME, a click outside the app no longer ends it when a popup without `Grab`, such as a field's suggestions, is open over a menu or popover.
+- widget: List, GridView, Table and Tree leave keys pressed with Alt to the app's shortcuts. On macOS, Option+Up and Option+Down go to the first and the last item (#680).
+- widget: Run and RunApp draw Roots without a window last, so a dialog of theirs asked for at the start no longer opens behind a window made at the start (#682).
+- gfx/gpu: on Linux, a graphics card that can't be found for a while after it failed is used again once it is back. Before, the app drew with the CPU until it was restarted (#508).
+- a11y: on macOS, VoiceOver no longer says "selection replaced space" as a terminal's shell starts, and says the window's name before the prompt (PR 685).
+- a11y: on Windows, Narrator no longer goes silent about a terminal's output, and about what an app announces, after another program had the keyboard (#544).
+- a11y: on Windows, Narrator says a new Description of the field or button that has the focus, such as a palette's first match; a text field's once the typing pauses (#657).
+- a11y: on macOS and Windows, a terminal's row that only got another one below it is not said again, as the "~" above the command row when you type ":" in vim (PR 695).
+
 ## 1.1.1 (2026-12-26)
 
 Release notes: [release/v1.1.1-notes.md](release/v1.1.1-notes.md).

@@ -151,14 +151,24 @@ func (s *Screen) placeVirtual(p *Placement, cols, rows int) {
 	p.Cols, p.Rows = min(p.Cols, len(placeholderMarks)), min(p.Rows, len(placeholderMarks))
 	p.X, p.Y, p.W, p.H = 0, 0, 0, 0 // the renderer fits the image to the grid
 	g := &s.gfx
+	p.virtual = true
 	p.Image.virtual++ // before the old one goes, so the image stays
-	s.deleteVirtual(func(q *Placement) bool { return q.Image == p.Image && q.ID == p.ID })
+	s.deleteVirtual(func(q *Placement) bool {
+		if q.Image != p.Image || q.ID != p.ID {
+			return false
+		}
+		p.order = q.order
+		s.handOver(q, p)
+		return true
+	})
+	if p.order == 0 {
+		g.order++
+		p.order = g.order
+	}
 	g.virtual, g.byID = append(g.virtual, p), nil
 	if len(g.virtual) > maxPlacements {
 		first := g.virtual[0]
-		g.virtual = slices.Delete(g.virtual, 0, 1)
-		first.Image.virtual--
-		s.freeUnused(first.Image)
+		s.deleteVirtual(func(q *Placement) bool { return q == first })
 	}
 	s.markAllDirty()
 }
@@ -170,12 +180,14 @@ func (s *Screen) deleteVirtual(del func(*Placement) bool) {
 		if !del(p) {
 			return false
 		}
+		p.gone = true
 		p.Image.virtual--
 		s.freeUnused(p.Image)
 		return true
 	})
 	if len(g.virtual) != n {
 		g.byID = nil
+		s.dropOrphans()
 		s.markAllDirty()
 	}
 }

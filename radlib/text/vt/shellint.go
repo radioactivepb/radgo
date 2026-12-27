@@ -511,12 +511,20 @@ func (s *Screen) PtySized(cols int, track ...*Pos) {
 		s.edit.due = true
 	}
 	s.ptyCols, s.ptyRows = cols, s.rows
+	s.tellCols(cols, true)
 }
 
 // SetShellEditing says whether the shell is in the foreground, editing
 // its command line, so that it will redraw that line when told of a new
 // size. The line is then not rewrapped by Resize, as the shell draws it
 // again.
+//
+// Being in the foreground is not enough: a shell that runs a loop or a
+// function is there too, and what it prints can be cut off if a new size
+// comes then with on true. While a shell's line editor reads keys, the
+// terminal doesn't hand it whole lines: the ForegroundPgrp of its pty.Pty is
+// the shell, and Canonical is false. Ask before each new size. A shell without
+// a line editor, such as dash, draws nothing again and is never editing.
 //
 // Experimental: how a shell's redraw is followed may still change.
 func (s *Screen) SetShellEditing(on bool) { s.shellEditing = on }

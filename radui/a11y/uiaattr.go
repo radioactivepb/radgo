@@ -41,7 +41,8 @@ const (
 // line break moves past it, so the break stays with the text it ends. A
 // place inside a link or a picture does not count: Narrator says "link"
 // for every unit, so a link with a bold word would be read as three
-// (#296).
+// (#296). After a picture the break is not taken along: in a longer unit
+// the picture is a child, and Narrator says its name twice (#436).
 func formatSpan(t *Text, b int) (int, int) {
 	s := t.Value
 	n := 2 * len(t.Runs)
@@ -51,6 +52,9 @@ func formatSpan(t *Text, b int) (int, int) {
 			p = t.Runs[k/2].End
 		}
 		p = max(0, min(p, len(s)))
+		if k%2 == 1 && t.Runs[k/2].Image != 0 {
+			return p
+		}
 		for p < len(s) && s[p] == '\n' {
 			p++
 		}

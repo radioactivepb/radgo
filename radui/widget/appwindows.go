@@ -308,19 +308,20 @@ func (s *rootSet) rootOf(w *window.Window) *Root {
 	if r := s.byWin[t]; r != nil {
 		return r
 	}
+	// The dialogs of a Root without a window have no owner that leads to
+	// it (NewDialogRoot): they have none, or one of another Root
+	// (SetDialogOwner). So these Roots are asked first.
+	for _, r := range s.roots {
+		if r.windowless() && r.drivesDialogWindow(t) {
+			return r
+		}
+	}
 	for o := t.Owner(); o != nil; o = o.Owner() {
 		if r := s.byWin[o]; r != nil {
 			if r.drivesDialogWindow(t) {
 				return r
 			}
 			return nil // a window the app opened itself
-		}
-	}
-	// The dialogs of a Root without a window have no owner that leads to
-	// it (NewDialogRoot).
-	for _, r := range s.roots {
-		if r.windowless() && r.drivesDialogWindow(t) {
-			return r
 		}
 	}
 	return nil

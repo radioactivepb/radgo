@@ -1,19 +1,29 @@
 package cleanup
 
 import (
+	"cmp"
 	"math"
+	"slices"
 	"sort"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 )
 
-// lineRec is one line piece with its direction bucket, angle, offset and
+// span is a line of MergeCollinear: one of the pieces it was given, or one
+// that it made of several.
+type span struct {
+	p0, p1 drawing.Point
+	piece  int // of the pieces given, or -1
+	style  int // number of the style, or -1 for a line that is not compared
+}
+
+// lineRec is one span with its direction bucket, angle, offset and
 // parameter range along the line, as MergeCollinear sorts and groups them.
 type lineRec struct {
 	bucket   int64
 	ang, off float64
 	t0, t1   float64
-	p        Piece
+	span     int
 }
 
 // MergeCollinear merges line pieces of the same style that lie on the same
@@ -51,11 +61,46 @@ func MergeCollinear(lines []Piece, tol float64) []Piece {
 	if !(tol >= 0) || math.IsInf(tol, 0) {
 		tol = 0 // NaN, negative or infinite
 	}
+	// The pieces are large, so what is sorted and merged is small records
+	// that point to them.
+	m := collinear{tol: tol}
+	numbers := map[drawing.Style]int{}
+	spans := make([]span, 0, len(lines))
+	for i := range lines {
+		p := &lines[i]
+		if p.P1.Dist(p.P0) <= tol*0.01 {
+			continue // degenerate, including a zero-length line at tol 0
+		}
+		st := -1
+		// Not comparable: NaN offsets would defeat the sorted scan and make
+		// it quadratic.
+		if finite(p.P0.X, p.P0.Y, p.P1.X, p.P1.Y) {
+			ok := false
+			if st, ok = numbers[p.Style]; !ok {
+				st = len(m.styles)
+				numbers[p.Style] = st
+				m.styles = append(m.styles, p.Style)
+			}
+		}
+		spans = append(spans, span{p.P0, p.P1, i, st})
+	}
 	// Lines are compared only within one bucket of direction, so two
 	// lines whose directions straddle a bucket edge are not merged. A
 	// second pass with the edges moved half a bucket merges the pairs
 	// the first one split (the ones less than half a bucket apart).
-	return mergeCollinear(mergeCollinear(lines, tol, 0.5), tol, 0)
+	spans = m.merge(m.merge(spans, 0.5), 0)
+	if len(spans) == 0 {
+		return nil
+	}
+	out := make([]Piece, len(spans))
+	for i, s := range spans {
+		if s.piece >= 0 {
+			out[i] = lines[s.piece] // keep exact original coordinates
+		} else {
+			out[i] = Piece{Kind: KindLine, P0: s.p0, P1: s.p1, Style: m.styles[s.style]}
+		}
+	}
+	return out
 }
 
 // angleBuckets is the number of buckets of line directions in a half
@@ -66,20 +111,31 @@ const angleBuckets = 314159
 // angleBucket is the width in radians of a bucket of line directions.
 const angleBucket = math.Pi / angleBuckets
 
-func mergeCollinear(lines []Piece, tol, shift float64) []Piece {
-	groups := map[drawing.Style][]lineRec{}
-	var order []drawing.Style // first-seen order keeps output deterministic
-	var out []Piece
-	for _, p := range lines {
-		d := p.P1.Sub(p.P0)
-		l := d.Len()
-		if l <= tol*0.01 {
-			continue // degenerate, including a zero-length line at tol 0
+// collinear is the work of one MergeCollinear.
+type collinear struct {
+	tol    float64
+	styles []drawing.Style // by number, in the order of their first line
+
+	recs, cl []lineRec // kept from pass to pass
+	used     []bool
+	spare    []span
+}
+
+// merge merges the spans whose directions are in one bucket. The buckets are
+// moved by shift of one. It keeps spans
+// to reuse, so they are not valid afterwards.
+func (m *collinear) merge(spans []span, shift float64) []span {
+	tol := m.tol
+	out := slices.Grow(m.spare[:0], len(spans))
+	recs := slices.Grow(m.recs[:0], len(spans))
+	for i := range spans {
+		s := &spans[i]
+		d := s.p1.Sub(s.p0)
+		if s.style < 0 {
+			out = append(out, *s)
+			continue
 		}
-		if !finite(p.P0.X, p.P0.Y, p.P1.X, p.P1.Y) {
-			// Not comparable: NaN offsets would defeat the sorted scan
-			// below and make it quadratic.
-			out = append(out, p)
+		if d.Len() <= tol*0.01 {
 			continue
 		}
 		// The direction as an angle in [0, π), so a line drawn the other
@@ -101,92 +157,79 @@ func mergeCollinear(lines []Piece, tol, shift float64) []Piece {
 		}
 		dir := drawing.Point{X: math.Cos(ang), Y: math.Sin(ang)}
 		n := drawing.Point{X: -dir.Y, Y: dir.X}
-		off := n.Dot(p.P0)
-		t0, t1 := dir.Dot(p.P0), dir.Dot(p.P1)
+		off := n.Dot(s.p0)
+		t0, t1 := dir.Dot(s.p0), dir.Dot(s.p1)
 		if !finite(off, t0, t1) {
-			out = append(out, p) // coordinates so large that the sums overflow
+			out = append(out, *s) // coordinates so large that the sums overflow
 			continue
 		}
 		if t0 > t1 {
 			t0, t1 = t1, t0
 		}
-		if _, ok := groups[p.Style]; !ok {
-			order = append(order, p.Style)
-		}
-		groups[p.Style] = append(groups[p.Style], lineRec{bucket, ang, off, t0, t1, p})
+		recs = append(recs, lineRec{bucket, ang, off, t0, t1, i})
 	}
-	for _, st := range order {
-		rs := groups[st]
-		sort.Slice(rs, func(i, j int) bool {
-			if rs[i].bucket != rs[j].bucket {
-				return rs[i].bucket < rs[j].bucket
-			}
-			return rs[i].off < rs[j].off
-		})
-		used := make([]bool, len(rs))
-		for i := range rs {
-			if used[i] {
+	slices.SortFunc(recs, func(a, b lineRec) int {
+		if c := cmp.Compare(spans[a.span].style, spans[b.span].style); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.bucket, b.bucket); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(a.off, b.off); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.span, b.span)
+	})
+	used := slices.Grow(m.used[:0], len(recs))[:len(recs)]
+	clear(used)
+	cl := m.cl
+	for i := range recs {
+		if used[i] {
+			continue
+		}
+		// collect a cluster of lines on the same carrier line
+		first := &recs[i]
+		style := spans[first.span].style
+		cl = append(cl[:0], *first)
+		for j := i + 1; j < len(recs); j++ {
+			if used[j] {
 				continue
 			}
-			// collect a cluster of lines on the same carrier line
-			cl := []lineRec{rs[i]}
-			used[i] = true
-			for j := i + 1; j < len(rs); j++ {
-				if used[j] {
-					continue
-				}
-				if rs[j].bucket != rs[i].bucket || rs[j].off-rs[i].off > tol {
-					break
-				}
-				if !sameCarrier(rs[i], rs[j], tol) {
-					continue
-				}
-				cl = append(cl, rs[j])
-				used[j] = true
+			r := &recs[j]
+			if r.bucket != first.bucket || r.off-first.off > tol || spans[r.span].style != style {
+				break
 			}
-			// merge intervals along the carrier
-			sort.Slice(cl, func(a, b int) bool { return cl[a].t0 < cl[b].t0 })
-			ang, off := cl[0].ang, cl[0].off
-			dir := drawing.Point{X: math.Cos(ang), Y: math.Sin(ang)}
-			n := drawing.Point{X: -dir.Y, Y: dir.X}
-			emit := func(t0, t1 float64) {
-				out = append(out, Piece{Kind: KindLine, P0: dir.Scale(t0).Add(n.Scale(off)), P1: dir.Scale(t1).Add(n.Scale(off)), Style: st})
-			}
-			if len(cl) == 1 {
-				out = append(out, cl[0].p) // keep exact original coordinates
+			if !sameCarrier(first, &spans[r.span], tol) {
 				continue
 			}
-			s0, s1 := cl[0].t0, cl[0].t1
-			count := 1
-			first := cl[0].p
-			for _, r := range cl[1:] {
-				if r.t0 <= s1+tol {
-					s1 = math.Max(s1, r.t1)
-					count++
-					continue
-				}
-				if count == 1 {
-					out = append(out, first)
-				} else {
-					emit(s0, s1)
-				}
-				s0, s1, count, first = r.t0, r.t1, 1, r.p
+			cl = append(cl, *r)
+			used[j] = true
+		}
+		// merge intervals along the carrier
+		slices.SortStableFunc(cl, func(a, b lineRec) int { return cmp.Compare(a.t0, b.t0) })
+		dir := drawing.Point{X: math.Cos(cl[0].ang), Y: math.Sin(cl[0].ang)}
+		foot := drawing.Point{X: -dir.Y, Y: dir.X}.Scale(cl[0].off)
+		for k := 0; k < len(cl); {
+			from, end := k, cl[k].t1
+			for k++; k < len(cl) && cl[k].t0 <= end+tol; k++ {
+				end = math.Max(end, cl[k].t1)
 			}
-			if count == 1 {
-				out = append(out, first)
+			if k == from+1 {
+				out = append(out, spans[cl[from].span])
 			} else {
-				emit(s0, s1)
+				out = append(out, span{dir.Scale(cl[from].t0).Add(foot), dir.Scale(end).Add(foot), -1, style})
 			}
 		}
 	}
+	m.recs, m.cl, m.used, m.spare = recs, cl, used, spans
 	return out
 }
 
-func sameCarrier(a, b lineRec, tol float64) bool {
+func sameCarrier(a *lineRec, b *span, tol float64) bool {
 	// distance of b's end points from a's carrier line
 	dir := drawing.Point{X: math.Cos(a.ang), Y: math.Sin(a.ang)}
 	n := drawing.Point{X: -dir.Y, Y: dir.X}
-	return math.Abs(n.Dot(b.p.P0)-a.off) <= tol && math.Abs(n.Dot(b.p.P1)-a.off) <= tol
+	return math.Abs(n.Dot(b.p0)-a.off) <= tol && math.Abs(n.Dot(b.p1)-a.off) <= tol
 }
 
 // MergeArcs merges arcs of the same style, centre and radius whose angular
@@ -529,145 +572,177 @@ type Chain struct {
 // Chains come in the order of their first input piece. The result and its
 // Pieces slices are new; pieces is not modified.
 func Join(pieces []Piece, tol float64) []Chain {
-	type end struct {
-		piece int
-		atEnd bool // true = P1, false = P0
-	}
 	cell := tol * 2
 	if cell <= 0 {
 		cell = 1e-6
 	}
 	type ck struct{ x, y int64 }
-	grid := map[ck][]end{}
 	key := func(p drawing.Point) ck { return ck{int64(math.Floor(p.X / cell)), int64(math.Floor(p.Y / cell))} }
-	pt := func(e end) drawing.Point {
-		if e.atEnd {
-			return pieces[e.piece].P1
-		}
-		return pieces[e.piece].P0
-	}
-	for i, p := range pieces {
-		if p.IsFullCircle() {
+	// The first end in each cell, and the next one after each: ends are in
+	// the order of the pieces, so they go in from the last to the first.
+	grid := make(map[ck]end, len(pieces))
+	next := make([]end, 2*len(pieces))
+	for i := len(pieces) - 1; i >= 0; i-- {
+		if pieces[i].IsFullCircle() {
 			continue
 		}
-		grid[key(p.P0)] = append(grid[key(p.P0)], end{i, false})
-		grid[key(p.P1)] = append(grid[key(p.P1)], end{i, true})
+		for _, e := range [2]end{endOf(i, true), endOf(i, false)} {
+			k := key(e.point(pieces))
+			next[e] = noEnd
+			if o, ok := grid[k]; ok {
+				next[e] = o
+			}
+			grid[k] = e
+		}
 	}
-	near := func(e end) []end {
-		p := pt(e)
+	// near returns the ends at e, itself among them, and how many there are.
+	near := func(e end) (res [3]end, n int) {
+		p := e.point(pieces)
 		k := key(p)
 		// Callers only tell one or two ends from more, so stop at
 		// three; a crowded cell (over 64 ends) counts as a junction,
 		// which keeps the work per end bounded.
-		var res []end
 		seen := 0
 		for dx := int64(-1); dx <= 1; dx++ {
 			for dy := int64(-1); dy <= 1; dy++ {
-				for _, o := range grid[ck{k.x + dx, k.y + dy}] {
+				o, ok := grid[ck{k.x + dx, k.y + dy}]
+				for ; ok && o != noEnd; o = next[o] {
 					if seen++; seen > 64 {
-						return append(res, e, e, e)[:3]
+						return res, 3
 					}
-					if pt(o).Dist(p) <= tol {
-						if res = append(res, o); len(res) == 3 {
-							return res
+					if o.point(pieces).Dist(p) <= tol {
+						res[n] = o
+						if n++; n == 3 {
+							return res, n
 						}
 					}
 				}
 			}
 		}
-		return res
+		return res, n
 	}
-	used := make([]bool, len(pieces))
 	// partner returns the single other end meeting at e, if the node has degree 2.
 	partner := func(e end) (end, bool) {
-		ns := near(e)
-		if len(ns) != 2 {
-			return end{}, false
+		ns, n := near(e)
+		if n != 2 {
+			return noEnd, false
 		}
-		for _, o := range ns {
-			if o != e {
-				if pieces[o.piece].Style != pieces[e.piece].Style {
-					return end{}, false
-				}
-				return o, true
-			}
+		o := ns[0]
+		if o == e {
+			o = ns[1]
 		}
-		return end{}, false
+		if o == e || pieces[o.piece()].Style != pieces[e.piece()].Style {
+			return noEnd, false
+		}
+		return o, true
 	}
-	var chains []Chain
+	// First only the order: the end at which each piece of a chain starts,
+	// all chains one after the other, and where each of them stops.
+	type run struct {
+		stop   int
+		closed bool
+	}
+	var runs []run
+	starts := make([]end, 0, len(pieces))
+	used := make([]bool, len(pieces))
+	// follow adds the pieces that go on from the end e of a chain. It reports
+	// whether that leads back to the piece i.
+	follow := func(e end, i int) bool {
+		for {
+			o, ok := partner(e)
+			if !ok {
+				return false
+			}
+			if o.piece() == i {
+				return true
+			}
+			if used[o.piece()] {
+				return false
+			}
+			used[o.piece()] = true
+			starts = append(starts, o)
+			e = o.other()
+		}
+	}
 	for i := range pieces {
 		if used[i] {
 			continue
 		}
 		used[i] = true
+		from := len(starts)
+		starts = append(starts, endOf(i, false))
 		if pieces[i].IsFullCircle() {
-			chains = append(chains, Chain{Pieces: []Piece{pieces[i]}, Closed: true})
+			runs = append(runs, run{len(starts), true})
 			continue
 		}
-		seq := []Piece{pieces[i]}
-		closed := false
-		// extend forward from P1
-		cur := end{i, true}
-		for {
-			o, ok := partner(cur)
-			if !ok {
-				break
-			}
-			if o.piece == i {
-				closed = true
-				break
-			}
-			if used[o.piece] {
-				break
-			}
-			used[o.piece] = true
-			p := pieces[o.piece]
-			if o.atEnd {
-				p = p.Reverse()
-			}
-			seq = append(seq, p)
-			cur = end{o.piece, !o.atEnd}
-		}
+		closed := follow(endOf(i, true), i)
 		if !closed {
-			// extend backward from P0
-			cur = end{i, false}
-			var pre []Piece
-			for {
-				o, ok := partner(cur)
-				if !ok || used[o.piece] {
-					break
-				}
-				used[o.piece] = true
-				p := pieces[o.piece]
-				if !o.atEnd {
-					p = p.Reverse()
-				}
-				pre = append(pre, p)
-				cur = end{o.piece, !o.atEnd}
+			// Backward from P0: these come before the others, the last one
+			// first, and run the other way.
+			mid := len(starts)
+			follow(endOf(i, false), i)
+			seq := starts[from:]
+			for k := mid - from; k < len(seq); k++ {
+				seq[k] = seq[k].other()
 			}
-			if len(pre) > 0 {
-				for l, r := 0, len(pre)-1; l < r; l, r = l+1, r-1 {
-					pre[l], pre[r] = pre[r], pre[l]
-				}
-				seq = append(pre, seq...)
-			}
-			if len(seq) > 2 && seq[0].P0.Dist(seq[len(seq)-1].P1) <= tol {
+			slices.Reverse(seq[:mid-from])
+			slices.Reverse(seq)
+			if n := len(seq); n > 2 && seq[0].point(pieces).Dist(seq[n-1].other().point(pieces)) <= tol {
 				// closed through a degree-2 node already consumed
-				if _, ok := partner(end{i, false}); ok {
-					closed = true
-				}
+				_, closed = partner(endOf(i, false))
 			}
 		}
-		// snap consecutive joints exactly
-		for k := 1; k < len(seq); k++ {
-			seq[k].P0 = seq[k-1].P1
+		runs = append(runs, run{len(starts), closed})
+	}
+	if len(runs) == 0 {
+		return nil
+	}
+	grid, next, used = nil, nil, nil // for the collector, before the pieces are copied
+
+	chains := make([]Chain, len(runs))
+	from := 0
+	for c, r := range runs {
+		seq := make([]Piece, r.stop-from)
+		for k, e := range starts[from:r.stop] {
+			seq[k] = pieces[e.piece()]
+			if e.atEnd() {
+				seq[k] = seq[k].Reverse()
+			}
+			if k > 0 {
+				seq[k].P0 = seq[k-1].P1 // snap the joints exactly
+			}
 		}
-		if closed && len(seq) > 1 {
+		if r.closed && len(seq) > 1 {
 			seq[len(seq)-1].P1 = seq[0].P0
 		}
-		chains = append(chains, Chain{Pieces: seq, Closed: closed})
+		chains[c] = Chain{Pieces: seq, Closed: r.closed}
+		from = r.stop
 	}
 	return chains
+}
+
+// end is an end of one of the pieces that Join gets.
+type end int
+
+const noEnd end = -1
+
+func endOf(piece int, atEnd bool) end {
+	e := end(piece) * 2
+	if atEnd {
+		e++
+	}
+	return e
+}
+
+func (e end) piece() int  { return int(e) / 2 }
+func (e end) atEnd() bool { return e&1 != 0 } // P1, not P0
+func (e end) other() end  { return e ^ 1 }
+
+func (e end) point(pieces []Piece) drawing.Point {
+	if e.atEnd() {
+		return pieces[e.piece()].P1
+	}
+	return pieces[e.piece()].P0
 }
 
 // PurgeCollinear merges consecutive straight pieces in a chain that are

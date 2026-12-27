@@ -263,10 +263,14 @@ func getPropertyValue(o *comObject, a *callArgs) uintptr {
 	var pv propValue
 	if c.id == c.s.tree.Root {
 		// The window's own properties come from the host provider;
-		// only its name comes from the tree (section 5.2), and
-		// IsDialog for a modal dialog window (dialogWindow).
+		// only its name comes from the tree (section 5.2), IsDialog
+		// for a modal dialog window (dialogWindow), and the control type:
+		// with the host's, Narrator hears no notification of the window
+		// once another program had the keyboard (#544).
 		if id == uiaNamePropertyID && c.n.Name != "" {
 			pv = pStr(c.n.Name)
+		} else if id == uiaControlTypePropertyID && c.n.Role == RoleWindow {
+			pv = pI4(uiaWindowControlTypeID)
 		} else if id == uiaIsDialogPropertyID && dialogWindow(c.n) {
 			pv = pBool(true)
 		}

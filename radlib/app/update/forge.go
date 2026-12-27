@@ -84,6 +84,11 @@ var errInsecureRedirect = errors.New("redirect to plain http refused")
 // Server), if the answer is over 1 MiB or does not arrive within a
 // minute, or if there is no release (the server then answers 404, as for
 // a repository that is not public).
+//
+// errors.Is tells the errors apart: ErrUnavailable for trouble with the
+// network or the server, ErrNoRelease for a 404, context.Canceled when
+// ctx was cancelled; any other error says that something is wrong with
+// Forge's fields or with what the server answered, and is worth showing.
 func (f *Forge) Check(ctx context.Context) (*Release, error) {
 	api, err := f.latestURL()
 	if err != nil {
@@ -190,8 +195,17 @@ func onServer(server, page *url.URL) bool {
 }
 
 func (f *Forge) get(ctx context.Context, api string) ([]byte, error) {
+	caller := ctx
 	ctx, cancel := context.WithTimeout(ctx, forgeTimeout)
 	defer cancel()
+	// A failure to get an answer is the network's or the server's, unless
+	// the caller gave up.
+	unavailable := func(err error) error {
+		if errors.Is(caller.Err(), context.Canceled) {
+			return err
+		}
+		return &kindError{err, ErrUnavailable}
+	}
 	req, err := http.NewRequestWithContext(ctx, "GET", api, nil)
 	if err != nil {
 		return nil, err
@@ -221,10 +235,11 @@ func (f *Forge) get(ctx context.Context, api string) ([]byte, error) {
 	if transport == nil {
 		transport = http.DefaultTransport
 	}
-	redirected := false
+	redirected, failed := false, false
 	c.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
 		resp, err := transport.RoundTrip(r)
 		redirected = redirected || err == nil && resp.StatusCode/100 == 3
+		failed = err != nil
 		return resp, err
 	})
 	resp, err := c.Do(req)
@@ -232,20 +247,33 @@ func (f *Forge) get(ctx context.Context, api string) ([]byte, error) {
 		// Not the client's error: it names where the server pointed.
 		return nil, fmt.Errorf("update: GET %s: %w", redact.URL(api), errInsecureRedirect)
 	}
-	if err != nil && redirected {
-		return nil, &redirectError{redact.URL(api), err}
-	}
 	if err != nil {
+		if redirected {
+			err = &redirectError{redact.URL(api), err}
+		}
+		// Not an error about a redirect the client would not follow.
+		if failed {
+			err = unavailable(err)
+		}
 		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		// Not resp.Status: its words are the server's own.
-		return nil, fmt.Errorf("update: GET %s: %d %s", redact.URL(api), resp.StatusCode, http.StatusText(resp.StatusCode))
+		err := fmt.Errorf("update: GET %s: %d %s", redact.URL(api), resp.StatusCode, http.StatusText(resp.StatusCode))
+		switch code := resp.StatusCode; {
+		case code == http.StatusNotFound:
+			return nil, &kindError{err, ErrNoRelease}
+		case code/100 == 5 || code == http.StatusRequestTimeout || code == http.StatusTooManyRequests,
+			// GitHub's limit on requests without a token.
+			code == http.StatusForbidden && (resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != ""):
+			return nil, &kindError{err, ErrUnavailable}
+		}
+		return nil, err
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxForgeAnswer+1))
 	if err != nil {
-		return nil, err
+		return nil, unavailable(err)
 	}
 	if len(b) > maxForgeAnswer {
 		return nil, fmt.Errorf("update: %s is larger than %d bytes", redact.URL(api), maxForgeAnswer)

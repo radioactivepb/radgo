@@ -876,7 +876,7 @@ that is untried may work, and nobody has seen it work.
 | Tray icon (`widget/tray`) | Supported. The count and progress bar on the task bar (`NewBadge`) were looked at on a PC |
 | Graphics card drawing (`gfx/gpu`) | Supported, and off unless the app asks for it. Popups are drawn by the CPU. Direct3D 12 (`RADUI_GPU=d3d12`) is for trying out only |
 | Terminal (`widget/terminal`) | Experimental, as on every system |
-| Screen readers (`a11y`) | Experimental: Narrator was heard reading a document and following typing. In scripted checks it read buttons, checkboxes, radio buttons, a slider, text and password fields, a dropdown and a list (checkbox, password field and list much as Windows' own), and a terminal only in part. Menus, tables, the other steps of a11y/NARRATOR_CHECKLIST.md, NVDA and Accessibility Insights are untried |
+| Screen readers (`a11y`) | Experimental: Narrator was heard reading a document and following typing. In scripted checks it read buttons, checkboxes, radio buttons, a slider, text and password fields, a dropdown and a list (checkbox, password field and list much as Windows' own), and it says what a terminal prints, also after a switch to another program and back. Menus, tables, the other steps of a11y/NARRATOR_CHECKLIST.md, NVDA and Accessibility Insights are untried |
 | Printing (`widget/print`) | Experimental, and untried on a PC |
 | Input methods | Untried with a real input method; tested with stand-ins |
 | Touch, pen and touchpad gestures | Untried with devices |

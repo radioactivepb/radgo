@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -367,6 +369,7 @@ func TestForgeSuffixedTags(t *testing.T) {
 		{"0.4.0", "v0.4.0-2", false}, // before 0.4.0
 		{"0.4.0", "v0.5.0-1", false}, // a pre-release of 0.5.0
 		{"1.2.0-7-g1a2b3c4", "v1.3.0-rc.1", false},
+		{"1.0.0-7-gabc1234", "v1.0.0", false},
 	} {
 		f := forgeServer(t, 0, release(c.tag))
 		f.Version = c.running
@@ -380,5 +383,76 @@ func TestForgeSuffixedTags(t *testing.T) {
 	f.Version = "3.0.17-radon.1"
 	if rel, err := f.Check(context.Background()); rel != nil || err != nil {
 		t.Errorf("marked pre-release: %v, %v", rel, err)
+	}
+}
+
+// An app tells trouble with the server from what is worth saying (#668).
+func TestForgeErrorKinds(t *testing.T) {
+	check := func(name string, ctx context.Context, f *Forge, want error) {
+		t.Helper()
+		_, err := f.Check(ctx)
+		if err == nil {
+			t.Errorf("%s: no error", name)
+			return
+		}
+		for _, kind := range []error{ErrUnavailable, ErrNoRelease} {
+			if errors.Is(err, kind) != (kind == want) {
+				t.Errorf("%s: errors.Is(%v, %v) = %v", name, err, kind, kind != want)
+			}
+		}
+	}
+	bg := context.Background()
+	for status, want := range map[int]error{
+		404: ErrNoRelease, 408: ErrUnavailable, 429: ErrUnavailable, 500: ErrUnavailable, 503: ErrUnavailable,
+		401: nil, 403: nil, 410: nil,
+	} {
+		check(strconv.Itoa(status), bg, forgeServer(t, status, nil), want)
+	}
+	check("not JSON", bg, forgeServer(t, 0, "<html>"), nil)
+
+	serve := func(h http.HandlerFunc) *Forge {
+		s := httptest.NewServer(h)
+		t.Cleanup(s.Close)
+		return &Forge{Server: s.URL, Repo: "me/app", Version: "1.0.0", Client: s.Client()}
+	}
+	for header, value := range map[string]string{"X-RateLimit-Remaining": "0", "Retry-After": "60"} {
+		check(header, bg, serve(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set(header, value)
+			w.WriteHeader(http.StatusForbidden)
+		}), ErrUnavailable)
+	}
+	check("answer cut off", bg, serve(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		io.WriteString(w, "{")
+	}), ErrUnavailable)
+	check("redirect to nowhere", bg, serve(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://127.0.0.1:1/", http.StatusFound)
+	}), ErrUnavailable)
+	check("redirect loop", bg, serve(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, r.URL.Path, http.StatusFound)
+	}), nil)
+	check("redirect off https", bg, serve(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://example.invalid/", http.StatusFound)
+	}), nil)
+
+	gone := serve(func(http.ResponseWriter, *http.Request) {})
+	gone.Server = "http://127.0.0.1:1"
+	check("no connection", bg, gone, ErrUnavailable)
+	var ne net.Error
+	if _, err := gone.Check(bg); !errors.As(err, &ne) {
+		t.Errorf("no net.Error in %v", err)
+	}
+
+	block := make(chan struct{})
+	slow := serve(func(http.ResponseWriter, *http.Request) { <-block })
+	t.Cleanup(func() { close(block) }) // before the server closes
+	late, stop := context.WithTimeout(bg, 50*time.Millisecond)
+	defer stop()
+	check("caller's deadline", late, slow, ErrUnavailable)
+	cancelled, cancel := context.WithCancel(bg)
+	cancel()
+	check("cancelled", cancelled, slow, nil)
+	if _, err := slow.Check(cancelled); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled: %v", err)
 	}
 }

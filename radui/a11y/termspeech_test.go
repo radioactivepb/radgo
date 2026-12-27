@@ -111,6 +111,7 @@ func TestTerminalSpeech(t *testing.T) {
 		{"password with stars", []string{"Password: |", "Password: *|", "Password: **|", "Password: **\nok\n|"}, []string{"ok"}},
 
 		// Full-screen programs.
+		{"a command row that was blank", []string{"$ vi f\n|", "|\n~\n~", "~", "\n~\n~\n:|", "\n~\n~\n:q|"}, nil},
 		{"an editor", []string{"$ vi f\n|\n\n", "|text\nmore\n~\nf 1,1", "text\n|more\n~\nf 2,1", "$ vi f\n$ |\n\n"}, []string{"$"}},
 		{"an editor scrolls", []string{"a\nb\n|c\nf 1", "b\nc\n|d\nf 2"}, nil},
 		{"a table drawn anew", []string{"top 1\nPID CPU\n10 1%\n11 2%\n|", "top 2\nPID CPU\n10 3%\n11 4%\n|"}, nil},
@@ -317,4 +318,61 @@ func TestSpeechParts(t *testing.T) {
 	if speechParts(nil) != nil {
 		t.Error("parts of nothing")
 	}
+}
+
+// While a shell starts in a blank terminal, what it draws is no edit: zsh
+// writes a mark and a row of blanks, and takes them back (radterm #308). It
+// is over once the prompt is said, or with the first key.
+func TestTerminalStarts(t *testing.T) {
+	blanks := strings.Repeat(" ", 78)
+	r := newSpeechRun(true)
+	step := func(what, screen string, keys TypedKeys, want bool) {
+		t.Helper()
+		tx := textAt(screen)
+		tx.Typed = keys
+		r.show(termTree(tx))
+		if got := r.s.starts(1, 2); got != want {
+			t.Errorf("%s: starting %v, want %v", what, got, want)
+		}
+	}
+	var none TypedKeys
+	step("a new window", "|", none, true)
+	step("zsh's mark", "%"+blanks+"|", none, true)
+	step("taken back", " |", none, true)
+	r.wait(time.Second)
+	step("an empty row", "|", none, true)
+	step("the prompt", "~ % |", none, true)
+	if got, want := r.take(), []string{"~ %"}; !slices.Equal(got, want) {
+		t.Errorf("said %q, want %q", got, want)
+	}
+	step("said", "~ % |", none, false)
+	step("cleared", "|", none, false)
+
+	r = newSpeechRun(true)
+	step("a new window", "|", none, true)
+	var keys TypedKeys
+	keys.Text("l")
+	step("a letter before the prompt", "l|", keys, false)
+
+	r = newSpeechRun(true)
+	step("a window with a prompt", "~ % |", none, false)
+	step("erased", "|", none, false)
+
+	// An app that does not tell of the keys.
+	for _, screens := range [][]string{{"|", "l|", "ls|"}, {"|", "~\n~|", "~|\n~"}} {
+		r = newSpeechRun(true)
+		for _, screen := range screens {
+			r.show(termTree(textAt(screen)))
+		}
+		if r.s.starts(1, 2) {
+			t.Errorf("still starting after %q", screens)
+		}
+	}
+	// One that does: any key ends it, over a full-screen program too.
+	r = newSpeechRun(true)
+	keys = TypedKeys{}
+	step("a new window", "|", keys, true)
+	step("a program's screen", "|~\n~\n~", keys, true)
+	keys.Key()
+	step("an arrow key", "~\n|~\n~", keys, false)
 }

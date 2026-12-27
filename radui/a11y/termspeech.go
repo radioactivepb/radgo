@@ -74,6 +74,9 @@ type termSpeech struct {
 	first, last time.Time
 	said        int  // rows of this burst
 	hurry       bool // wait has something that stops the reader's echo
+	// starting is set from when the reader comes to a blank terminal until
+	// something is said or typed there: the shell is starting.
+	starting bool
 	// change is what waits, and skip how many letters at its start were
 	// typed.
 	change rowChange
@@ -110,6 +113,7 @@ func (s *termSpeech) update(win uint32, old, t *Tree, now time.Time) {
 	if n == nil {
 		if win == s.win {
 			s.drop() // the reader speaks of where the keyboard went
+			s.starting = false
 		}
 		return
 	}
@@ -120,7 +124,11 @@ func (s *termSpeech) update(win uint32, old, t *Tree, now time.Time) {
 	if o == nil || o.ID != n.ID {
 		s.drop() // the reader reads the field it came to
 		s.keys = rowKeys{seen: n.Text.Typed, echoed: n.Text.Typed.chars}
+		s.starting = blank(n.Text.Value)
 		return
+	}
+	if n.Text.Typed != o.Text.Typed {
+		s.starting = false
 	}
 	if n == o {
 		return
@@ -131,6 +139,9 @@ func (s *termSpeech) update(win uint32, old, t *Tree, now time.Time) {
 	} else {
 		typed = typedLetter(o.Text, n.Text)
 		out = !typed && (isOutput(o.Text, n.Text) || startsRow(o.Text, n.Text))
+		if typed || o.Text.Value == n.Text.Value && !blank(n.Text.Value) {
+			s.starting = false // a letter, or the caret went about
+		}
 	}
 	if blank(n.Text.Value) || !typed && !out && change == rowNone && screenChanged(o.Text.Value, n.Text.Value) {
 		s.keepScreen(o.Text) // a program draws its own, the caret in the first row
@@ -201,6 +212,15 @@ func (s *termSpeech) waits(win uint32, id uint64) bool {
 	return s.told != nil && s.change != rowLate && s.win == win && s.id == id
 }
 
+// starts reports whether node id of window win is a terminal whose shell is
+// starting. What it draws until its first prompt stands is not told of:
+// VoiceOver takes a change of the text for the user's, so for the blanks that
+// zsh writes and takes back it said "selection replaced space" (radterm
+// #308).
+func (s *termSpeech) starts(win uint32, id uint64) bool {
+	return s.starting && s.win == win && s.id == id
+}
+
 // due returns when say is to be called, or false when nothing waits. More
 // output may put it off.
 func (s *termSpeech) due() (time.Time, bool) {
@@ -227,6 +247,7 @@ func (s *termSpeech) due() (time.Time, bool) {
 func (s *termSpeech) say() (rows []string) {
 	s.take(s.cur)
 	rows = s.wait
+	s.starting = s.starting && len(rows) == 0
 	if left := speechRows - s.said; !s.latest && left > 0 && len(rows) > left {
 		s.wait = slices.Clone(rows[left:])
 		s.said, s.hurry = speechRows, false
@@ -330,8 +351,11 @@ func terminalOutput(o, n *Text, typed int) string {
 	// row of an editor.
 	if start != oc-len(gone) {
 		// Not written at the cursor, but over a row that starts the same:
-		// "123" over "100".
-		ins = n.Value[len(rowsAbove(n.Value, start)):start] + ins
+		// "123" over "100". A row that only has another below it now was not
+		// written: vim's ":" under a last "~".
+		if !strings.HasPrefix(ins, "\n") {
+			ins = n.Value[len(rowsAbove(n.Value, start)):start] + ins
+		}
 	} else if row, rest, ok := strings.Cut(ins, "\n"); ok &&
 		(oneLetter(row) && rowText(o.Value, oc) != "" || letters(row) <= typed) {
 		return rest

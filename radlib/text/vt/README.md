@@ -66,7 +66,6 @@ CSI ? 53 n, 62, 63, 75, 85  reports of a locator, macros, checksums, sessions
 CSI n + T                   scrolling back rows from the history (kitty)
 CSI > ... SP q              more than one cursor (kitty)
 CSI ? 2033 h                reports whether the window can be seen (kitty)
-APC G ... P= Q= H= V=       images placed relative to others (kitty)
 ```
 
 On purpose:
@@ -90,7 +89,7 @@ Everything Write receives is untrusted: a program on another machine (over ssh) 
 
 - CSI parameters are capped at 32 a sequence and each at about a million; a sequence with more than four intermediate bytes is ignored.
 - An OSC string over 8 MiB, and a DCS or APC string over about 85 MiB (64 MiB of image data in base64), is dropped whole. Only a kitty command for a larger image as plain pixels (f=24, f=32), within Options.MaxImageBytes, may have as much as those pixels take. An image sent in chunks can hold what came before, up to the same limit, and one more string. Of a kitty command's control data at most 64 KiB is read; one with more is ignored. The parser lets go of a big string's buffer once the string ends or is too long. An OSC with an iTerm2 image may have 85 MiB too, and an iTerm2 image sent in parts 64 MiB once decoded from base64.
-- Images: at most [DefaultMaxImageBytes](<#DefaultMaxImageBytes>) (64 MiB) of decoded pixels a screen ([Options.MaxImageBytes](<#Options>)), 4096 images, 4096 placements and 4096 virtual placements, 1000 frames an image, and 1000 cells either way for one placement. The oldest images and placements are dropped first. One image may take at most that whole budget as RGBA (4 bytes a pixel); its size is checked before it is decoded and a larger one is refused (kitty: EFBIG; sixel: drawing past the limit is dropped; iTerm2: not shown), so decoding one allocates at most a few times that. A zlib stream that inflates past 64 MiB (Options.MaxImageBytes if that is less), or the size of the pixels asked for if that is more, is refused too. Sixel drawing is bounded in work (pixels painted over and over stop being drawn).
+- Images: at most [DefaultMaxImageBytes](<#DefaultMaxImageBytes>) (64 MiB) of decoded pixels a screen ([Options.MaxImageBytes](<#Options>)), 4096 images, 4096 placements, 4096 virtual ones and 4096 relative to another (up to 8 levels deep), 1000 frames an image, and 1000 cells either way for one placement. The oldest images and placements are dropped first. One image may take at most that whole budget as RGBA (4 bytes a pixel); its size is checked before it is decoded and a larger one is refused (kitty: EFBIG; sixel: drawing past the limit is dropped; iTerm2: not shown), so decoding one allocates at most a few times that. A zlib stream that inflates past 64 MiB (Options.MaxImageBytes if that is less), or the size of the pixels asked for if that is more, is refused too. Sixel drawing is bounded in work (pixels painted over and over stop being drawn).
 - Work on images: decoding, reading files, copying frames and scrolling rows for a tall image is counted as bytes of pixels, a PNG two to four times, a JPEG, GIF or TIFF about the same and a sixel twice. A JPEG counts for each of its scans, and may have 4, or 30 if it is progressive. After an allowance of 256 MiB (four times Options.MaxImageBytes if that is more), each byte written pays for 256 bytes and each second for 256 MiB. Past that a kitty command gets EBUSY and a sixel or iTerm2 image is not drawn. Data in shared memory or a temporary file that is removed after reading counts as written.
 - A file is waited for for a second, as it can be on a network mount whose server is gone. While two such files are still without an answer others are refused.
 - With [Options.OnResume](<#Options>), one image is decoded at a time, and at most 8 MiB of output, and one Write, are kept meanwhile. Past that Write waits for the image.
@@ -856,7 +855,7 @@ type PlaceholderView struct {
 <a name="Placement"></a>
 ## type Placement
 
-Placement shows (part of) an image at a cell. Its line is a stable line number, so it scrolls with the text.
+Placement shows (part of) an image at a cell. Its line is a stable line number, so it scrolls with the text. One that a program placed relative to another (kitty graphics P=) goes where that one goes, and away with it.
 
 ```go
 type Placement struct {
@@ -869,6 +868,9 @@ type Placement struct {
     Cols  int // cells covered
     Rows  int
 
+    // Col is the column of the first cell. It is negative for one that is
+    // placed relative to another (kitty graphics P=) and starts left of the
+    // screen.
     Col int
     // contains filtered or unexported fields
 }
@@ -1514,6 +1516,8 @@ SetRepaintsOnResize says that what feeds the screen keeps a screen of its own an
 An app that runs a shell in a Windows pseudo console and feeds a Screen by itself should set it, and use ResizeAtRedraw and RepaintDone: after plain Resize calls, the console may paint over output that Resize has moved. RadUI's terminal widget does all of it.
 
 Give the console one size at a time: the next, the newest there is, only when TakeResized has reported the last. The repaint does not say which size it is for, and one that is taken for another size leaves lines twice or loses some. When no repaint comes for a second or two, CancelResize and Resize end the wait.
+
+The console paints its main screen for sizes that came under a full\-screen program only when that program ends. The screen looks for that repaint by itself: ResizePending is true then without a call to ResizeAtRedraw, and TakeResized reports it as usual.
 
 Experimental: how a shell's redraw is followed may still change.
 

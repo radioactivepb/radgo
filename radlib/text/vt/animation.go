@@ -261,15 +261,23 @@ func (s *Screen) frameChanged(img *Image) {
 // asked for, in one pass however many cover the same rows.
 func (s *Screen) markPlaced(want func(*Placement) bool) {
 	from := make([]int, s.rows+1) // how many more cover this row than the one above
-	for _, p := range s.gfx.placements {
+	mark := func(p *Placement) {
 		if p.alt != s.modes.AltScreen || !want(p) {
-			continue
+			return
 		}
 		top := p.line - s.hist.total
 		y0, y1 := max(top, 0), min(top+int64(p.Rows), int64(s.rows))
 		if y0 < y1 {
 			from[y0]++
 			from[y1]--
+		}
+	}
+	for _, p := range s.gfx.placements {
+		mark(p)
+	}
+	for _, p := range s.gfx.relative {
+		if p.shown {
+			mark(p)
 		}
 	}
 	n := 0
@@ -347,9 +355,12 @@ func (s *Screen) Animate(now time.Time) (next time.Time, changed bool) {
 			next = a.due
 		}
 	}
-	for _, p := range s.gfx.placements {
-		row := int(p.line - s.hist.total)
-		visit(p.Image, p.alt == s.modes.AltScreen && row+p.Rows > 0 && row < s.rows)
+	s.settleRelative()
+	for _, list := range [][]*Placement{s.gfx.placements, s.gfx.relative} {
+		for _, p := range list {
+			row := int(p.line - s.hist.total)
+			visit(p.Image, p.alt == s.modes.AltScreen && p.hasPlace() && row+p.Rows > 0 && row < s.rows)
+		}
 	}
 	if slices.ContainsFunc(s.gfx.virtual, func(p *Placement) bool { return p.Image.Animated() }) {
 		for _, line := range s.buf.lines {

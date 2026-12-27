@@ -1,0 +1,513 @@
+package update
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"hash"
+	"io"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+
+	"git.radon.win/radon/radgo/radlib/internal/vercmp"
+	"git.radon.win/radon/radgo/radlib/sys/elevate"
+)
+
+// ElevateOptions configures updates with administrator rights
+// (Updater.Elevate). The zero value is ready to use.
+//
+// Experimental: new in 1.2.
+type ElevateOptions struct {
+	// Window is the HWND that owns the prompt on Windows, so that it opens
+	// in front. Zero means none.
+	Window uintptr
+	// Prerelease lets the helper install a pre-release ("2.0.0-beta.1")
+	// over a release. Without it only a pre-release that runs already gets
+	// a later one, whatever Updater.Prerelease says. Set it to a constant,
+	// and only in a program whose users can choose pre-releases: any
+	// program can then have the helper install one.
+	Prerelease bool
+}
+
+// The helper's commands. A session is one begin, the program's bytes in
+// order, and one finish.
+const (
+	cmdBegin  = "radgo.update.begin"
+	cmdData   = "radgo.update.data"
+	cmdFinish = "radgo.update.finish"
+)
+
+// Limits of the channel. []byte crosses it as base64, 4 bytes for 3.
+const (
+	maxHelperManifest  = 1 << 20
+	maxHelperSignature = 64 << 10
+	helperPiece        = 1 << 20
+	helperMessage      = 2 << 20
+)
+
+type beginArgs struct {
+	Manifest  []byte `json:"manifest"`
+	Signature []byte `json:"signature"`
+}
+
+type dataArgs struct {
+	Data []byte `json:"data"`
+}
+
+// helperConn is what applyElevated needs of an *elevate.Helper.
+type helperConn interface {
+	Call(ctx context.Context, cmd string, args, reply any, progress func(done, total int64)) error
+	Close() error
+}
+
+// elevateSys is what tests replace: none may show a prompt.
+var elevateSys = struct {
+	start     func(ctx context.Context, opt *elevate.Options) (helperConn, error)
+	checkPath func(p string) error
+	// self opens the file this process runs from.
+	self func() (*os.File, string, error)
+	// probe tries to create a file.
+	probe func(name string) error
+}{
+	start: func(ctx context.Context, opt *elevate.Options) (helperConn, error) {
+		h, err := elevate.Start(ctx, opt)
+		if err != nil {
+			return nil, err // not a nil *Helper in the interface
+		}
+		return h, nil
+	},
+	checkPath: elevate.CheckPath,
+	self:      openSelf,
+	probe: func(name string) error {
+		f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return err
+		}
+		f.Close()
+		return os.Remove(name)
+	},
+}
+
+// installedFile is what the manifest signs of the program as it is
+// installed, not as it is downloaded.
+func installedFile(a *Asset) (size int64, sum string, err error) {
+	switch {
+	case a.Archive:
+		return 0, "", fmt.Errorf("update: an archive cannot be installed with administrator rights: %w", errors.ErrUnsupported)
+	case a.FileSHA256 == "" || strings.EqualFold(a.FileSHA256, a.SHA256):
+		size, sum = a.Size, a.SHA256
+	default:
+		size, sum = a.FileSize, a.FileSHA256
+	}
+	if size <= 0 || len(sum) != 2*sha256.Size {
+		return 0, "", errors.New("update: the manifest lacks the installed file's size or SHA-256")
+	}
+	return size, sum, nil
+}
+
+// helperTakes applies the helper's rules for versions, which are stricter
+// than Check's: neither may be something Compare can only guess about, and
+// a pre-release needs ElevateOptions.Prerelease.
+func helperTakes(u *Updater, version string) error {
+	for _, v := range []string{u.Version, version} {
+		core, _, _ := strings.Cut(vercmp.Trim(v), "-")
+		for _, n := range strings.Split(core, ".") {
+			if n == "" || strings.Trim(n, "0123456789") != "" {
+				return fmt.Errorf("update: %q is no version that can be updated with administrator rights", v)
+			}
+		}
+	}
+	switch {
+	case Compare(version, u.Version) <= 0:
+		return fmt.Errorf("update: not newer than the installed version %s", u.Version)
+	case heldBack(u.Version, version) && (u.Elevate == nil || !u.Elevate.Prerelease):
+		return errors.New("update: the program does not take pre-releases with administrator rights (ElevateOptions.Prerelease)")
+	}
+	return nil
+}
+
+// packaged reports a path that a package manager owns.
+func packaged(p string) bool {
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		return false
+	}
+	if strings.HasPrefix(p, "/usr/local/") {
+		return false
+	}
+	for _, d := range []string{"/usr/", "/bin/", "/sbin/", "/lib/", "/lib64/", "/nix/", "/gnu/"} {
+		if strings.HasPrefix(p, d) {
+			return true
+		}
+	}
+	return false
+}
+
+// prepareElevated sets r.private when the target's folder refuses the user
+// and the helper can update the target. Everything that would make the
+// helper refuse is found here, before a download and a prompt.
+func (r *Release) prepareElevated() error {
+	denied := elevateSys.probe(tempName(r.target, "new"))
+	if !errors.Is(denied, fs.ErrPermission) {
+		return denied
+	}
+	self, name, err := elevateSys.self()
+	if err != nil {
+		return errors.Join(denied, err)
+	}
+	self.Close()
+	switch {
+	case name != r.target:
+		return fmt.Errorf("%w (only the running program itself can be updated with administrator rights)", denied)
+	case packaged(r.target):
+		return fmt.Errorf("%w (%s belongs to the system's packages)", ErrManaged, r.target)
+	case r.u.Name == "":
+		return errors.New("update: Updater.Name must be set to update with administrator rights")
+	case len(r.body) > maxHelperManifest || len(r.sig) > maxHelperSignature:
+		return errors.New("update: the manifest is too large to update with administrator rights")
+	}
+	if err := helperTakes(r.u, r.Version); err != nil {
+		return err
+	}
+	if _, _, err := installedFile(&r.Asset); err != nil {
+		return err
+	}
+	if err := elevateSys.checkPath(r.target); err != nil {
+		return errors.Join(denied, err)
+	}
+	r.private, err = os.MkdirTemp("", "update-*")
+	return err
+}
+
+// checkElevated checks the staged file against what the helper will ask of
+// it. A download whose compression the manifest does not mention ends here.
+func (r *Release) checkElevated() error {
+	size, sum, err := installedFile(&r.Asset)
+	if err != nil {
+		return err
+	}
+	st, err := os.Lstat(r.staged)
+	if err != nil {
+		return err
+	}
+	if st.Size() != size || checkHash(r.stagedSum, sum) != nil {
+		return fmt.Errorf("%w: the program is not what the manifest signs (a compressed download needs file_size and file_sha256)", ErrChecksum)
+	}
+	return nil
+}
+
+// applyElevated has the helper put the staged file in place. The staged
+// file stays when the user refuses, so that Apply can be tried again.
+func (r *Release) applyElevated(ctx context.Context) error {
+	if err := r.reverify(); err != nil {
+		r.Discard()
+		return err
+	}
+	f, err := os.Open(r.staged)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	h, err := elevateSys.start(ctx, &elevate.Options{Window: r.u.Elevate.Window, MaxMessage: helperMessage})
+	if err != nil {
+		return fmt.Errorf("update: %w", err)
+	}
+	defer h.Close()
+	if err := h.Call(ctx, cmdBegin, beginArgs{r.body, r.sig}, nil, nil); err != nil {
+		return fmt.Errorf("update: %w", err)
+	}
+	b := make([]byte, helperPiece)
+	for {
+		n, err := io.ReadFull(f, b)
+		if n > 0 {
+			if err := h.Call(ctx, cmdData, dataArgs{b[:n]}, nil, nil); err != nil {
+				return fmt.Errorf("update: %w", err)
+			}
+		}
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
+			break
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if err := h.Call(ctx, cmdFinish, nil, nil, nil); err != nil {
+		return fmt.Errorf("update: %w", err)
+	}
+	f.Close()
+	r.Discard()
+	return nil
+}
+
+// ServeHelper runs the helper that puts an update in place with
+// administrator rights, for a program that sets Elevate. Call it first in
+// main when elevate.IsHelper(os.Args), before flags, settings and logging,
+// and exit when it returns: what runs before it runs with administrator
+// rights in the caller's environment, package init functions included. Of
+// u it uses PublicKey, Version, Name and Elevate.Prerelease, which must be
+// constants of the program.
+//
+// The helper installs any release that is signed for this program and newer
+// than itself, once for each start, and starts nothing.
+//
+// s may be nil. A program whose helper has commands of its own gives its
+// Server here instead of calling elevate.Serve; ServeHelper adds its
+// commands to a copy of it, whose MaxMessage is at least 2 MiB. Names that
+// start with "radgo." are taken.
+//
+// Experimental: new in 1.2.
+func (u *Updater) ServeHelper(ctx context.Context, s *elevate.Server) error {
+	var srv elevate.Server
+	if s != nil {
+		srv = *s
+	}
+	h, err := newUpdateHelper(u)
+	if err != nil {
+		return err
+	}
+	defer h.close()
+	cmds := h.commands()
+	for name := range srv.Commands {
+		if strings.HasPrefix(name, "radgo.") {
+			return fmt.Errorf("update: the helper command name %q is taken", name)
+		}
+	}
+	maps.Copy(cmds, srv.Commands)
+	srv.Commands = cmds
+	srv.MaxMessage = max(srv.MaxMessage, helperMessage)
+	return elevate.Serve(ctx, &srv)
+}
+
+// updateHelper is the state of the helper: one update. All it is given is
+// hostile until begin has checked the signature.
+type updateHelper struct {
+	u    Updater
+	self *os.File // the file this process runs from
+	name string
+
+	mu     sync.Mutex
+	begun  bool
+	unlock func()
+	rel    *Release
+	sum    string // what the manifest signs of the program
+	size   int64
+	mode   fs.FileMode
+	f      *os.File // the new program, beside the old one
+	path   string
+	hash   hash.Hash
+	n      int64
+}
+
+// newUpdateHelper runs before elevate.Serve has reset the environment, so
+// it only opens the running program: from here on another file at its path
+// is noticed.
+func newUpdateHelper(u *Updater) (*updateHelper, error) {
+	if u.Name == "" || u.Version == "" {
+		return nil, errors.New("update: the helper needs Updater.Name and Updater.Version")
+	}
+	self, name, err := elevateSys.self()
+	if err != nil {
+		return nil, fmt.Errorf("update: finding the running program: %w", err)
+	}
+	return &updateHelper{
+		// Prerelease: helperTakes decides. The rest keeps its strict
+		// default.
+		u:    Updater{PublicKey: u.PublicKey, Version: u.Version, Name: u.Name, Elevate: u.Elevate, Prerelease: true},
+		self: self, name: name,
+	}, nil
+}
+
+func (h *updateHelper) commands() map[string]elevate.Handler {
+	return map[string]elevate.Handler{
+		cmdBegin: func(_ context.Context, r *elevate.Request) (any, error) {
+			var a beginArgs
+			if err := r.Decode(&a); err != nil {
+				return nil, err
+			}
+			return nil, h.begin(a.Manifest, a.Signature)
+		},
+		cmdData: func(_ context.Context, r *elevate.Request) (any, error) {
+			var a dataArgs
+			if err := r.Decode(&a); err != nil {
+				return nil, err
+			}
+			return nil, h.data(a.Data)
+		},
+		cmdFinish: func(ctx context.Context, _ *elevate.Request) (any, error) { return nil, h.finish(ctx) },
+	}
+}
+
+var errHelperOrder = errors.New("update: the helper's commands are out of order")
+
+// begin checks what the caller wants to install and makes room for it.
+func (h *updateHelper) begin(body, sig []byte) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.begun {
+		return errHelperOrder
+	}
+	h.begun = true
+	if len(body) > maxHelperManifest || len(sig) > maxHelperSignature {
+		return errors.New("update: the manifest is too large")
+	}
+	keys, err := h.u.keys()
+	if err != nil {
+		return err
+	}
+	if _, err := verify(keys, body, sig, false); err != nil {
+		return err
+	}
+	rel, err := h.u.release(body)
+	if err != nil {
+		return err
+	}
+	if rel == nil {
+		return fmt.Errorf("update: not newer than the installed version %s", h.u.Version)
+	}
+	if err := helperTakes(&h.u, rel.Version); err != nil {
+		return err
+	}
+	if h.size, h.sum, err = installedFile(&rel.Asset); err != nil {
+		return err
+	}
+	if packaged(h.name) {
+		return ErrManaged
+	}
+	// Any program can start this one, wherever a copy of it lies.
+	if err := elevateSys.checkPath(h.name); err != nil {
+		return err
+	}
+	if h.unlock, err = lockTarget(h.name); err != nil {
+		return fmt.Errorf("update: another update is running: %w", err)
+	}
+	if err := h.unchanged(); err != nil {
+		return err
+	}
+	st, err := h.self.Stat()
+	if err != nil {
+		return err
+	}
+	h.mode = st.Mode().Perm()
+	// With the lock held, these are of an update that was cut off.
+	removeTemps(h.name, "new")
+	rel.target = h.name
+	path := rel.tempName("new")
+	f, err := createPrivate(path)
+	if err != nil {
+		return err
+	}
+	h.rel, h.f, h.path, h.hash = rel, f, path, sha256.New()
+	return nil
+}
+
+// unchanged checks that the program at the target's path is still the one
+// this process runs. Another update may have replaced it, and the version
+// this one was compared with is then the wrong one.
+func (h *updateHelper) unchanged() error {
+	a, err := h.self.Stat()
+	if err != nil {
+		return err
+	}
+	f, err := os.Open(h.name)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	b, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(a, b) {
+		return errors.New("update: the program was replaced meanwhile; restart it first")
+	}
+	return nil
+}
+
+func (h *updateHelper) data(b []byte) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	switch {
+	case h.f == nil:
+		return errHelperOrder
+	case len(b) == 0 || int64(len(b)) > h.size-h.n:
+		h.drop()
+		return fmt.Errorf("%w: not the size the manifest signs", ErrChecksum)
+	}
+	if _, err := h.f.Write(b); err != nil {
+		h.drop()
+		return err
+	}
+	h.hash.Write(b)
+	h.n += int64(len(b))
+	return nil
+}
+
+func (h *updateHelper) finish(ctx context.Context) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.f == nil {
+		return errHelperOrder
+	}
+	defer h.drop()
+	sum := h.hash.Sum(nil)
+	if h.n != h.size {
+		return fmt.Errorf("%w: got %d bytes, want %d", ErrChecksum, h.n, h.size)
+	}
+	if err := checkHash(sum, h.sum); err != nil {
+		return err
+	}
+	if err := h.f.Sync(); err != nil {
+		return err
+	}
+	if err := h.f.Close(); err != nil {
+		return err
+	}
+	if err := h.unchanged(); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err // the caller has gone
+	}
+	// Only now may others use it: programs trust what lies in this folder.
+	if err := makePublic(h.path, h.mode); err != nil {
+		return err
+	}
+	// Windows cannot move the running program aside while it is open here.
+	h.self.Close()
+	h.rel.staged, h.rel.stagedSum = h.path, sum
+	return h.rel.apply("")
+}
+
+// drop removes the new program if it is not in its place yet.
+func (h *updateHelper) drop() {
+	if h.f != nil {
+		h.f.Close()
+		os.Remove(h.path) // gone after the swap
+		h.f = nil
+	}
+}
+
+func (h *updateHelper) close() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.drop()
+	if h.unlock != nil {
+		h.unlock()
+		h.unlock = nil
+	}
+	h.self.Close()
+}
+
+// resolvedSelf is the running program's path without links.
+func resolvedSelf() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(exe)
+}

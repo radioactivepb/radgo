@@ -34,6 +34,9 @@ func (r *Release) Install(ctx context.Context, progress func(done, total int64))
 	if err := r.Download(ctx, progress); err != nil {
 		return err
 	}
+	if r.private != "" {
+		return r.applyElevated(ctx)
+	}
 	return r.Apply()
 }
 
@@ -60,6 +63,22 @@ func (r *Release) Download(ctx context.Context, progress func(done, total int64)
 	r.Discard()
 	r.target = target
 	removeAside(target)
+	if r.u.Elevate != nil {
+		if err := r.prepareElevated(); err != nil {
+			return err
+		}
+	}
+	err := r.download(ctx, progress)
+	if err == nil && r.private != "" {
+		err = r.checkElevated()
+	}
+	if err != nil {
+		r.Discard()
+	}
+	return err
+}
+
+func (r *Release) download(ctx context.Context, progress func(done, total int64)) error {
 	if !r.Asset.Archive {
 		if err := r.tryPatch(ctx, progress); err == nil {
 			return nil
@@ -76,12 +95,24 @@ func (r *Release) Staged() string { return r.staged }
 
 // Discard removes a staged update.
 func (r *Release) Discard() error {
-	if r.staged == "" {
-		return nil
+	var err error
+	if r.staged != "" {
+		err = os.RemoveAll(r.staged)
 	}
-	err := os.RemoveAll(r.staged)
-	r.staged, r.stagedSum = "", nil
+	if r.private != "" {
+		err = errors.Join(err, os.RemoveAll(r.private))
+	}
+	r.staged, r.stagedSum, r.private = "", nil, ""
 	return err
+}
+
+// tempName is where the next temporary file goes: beside the target, or in
+// the private folder.
+func (r *Release) tempName(tag string) string {
+	if r.private != "" {
+		return tempName(filepath.Join(r.private, filepath.Base(r.target)), tag)
+	}
+	return tempName(r.target, tag)
 }
 
 // tempName returns a hidden name in the target's directory, so renames
@@ -119,7 +150,7 @@ func (r *Release) fetch(ctx context.Context, ref string, size int64, sum string,
 		return "", err
 	}
 	defer resp.Body.Close()
-	name := tempName(r.target, "download")
+	name := r.tempName("download")
 	f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", err
@@ -275,7 +306,7 @@ func (r *Release) stageFile(src io.Reader, check bool) error {
 	if st, err := os.Stat(r.target); err == nil {
 		mode = st.Mode().Perm()
 	}
-	name := tempName(r.target, "new")
+	name := r.tempName("new")
 	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o700)
 	if err != nil {
 		return err
@@ -310,7 +341,7 @@ func (r *Release) stageFile(src io.Reader, check bool) error {
 // target.
 func (r *Release) stageArchive(dl string) error {
 	defer os.Remove(dl)
-	dir := tempName(r.target, "new")
+	dir := r.tempName("new")
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		return err
 	}
@@ -325,7 +356,7 @@ func (r *Release) stageArchive(dl string) error {
 	if ents, err := os.ReadDir(dir); err == nil && len(ents) == 1 && ents[0].IsDir() &&
 		(ents[0].Name() == filepath.Base(r.target) || filepath.Ext(ents[0].Name()) == filepath.Ext(r.target) && filepath.Ext(r.target) != "") {
 		root = filepath.Join(dir, ents[0].Name())
-		inner := tempName(r.target, "new")
+		inner := r.tempName("new")
 		if err := os.Rename(root, inner); err != nil {
 			os.RemoveAll(dir)
 			return err
@@ -465,6 +496,11 @@ func (r *Release) reverify() error {
 // Download and Apply, not a process that can write to the target's
 // directory while Apply runs (such a process could replace the target
 // itself).
+//
+// With Updater.Elevate, Apply shows the system's prompt for administrator
+// rights when the target's directory needs them, and returns when the user
+// has answered and the update is in place. Install does the same, and
+// gives up when its ctx ends.
 func (r *Release) Apply() error { return r.apply("") }
 
 // apply is Apply; if keep is not empty, the replaced target is kept
@@ -475,6 +511,9 @@ func (r *Release) Apply() error { return r.apply("") }
 func (r *Release) apply(keep string) error {
 	if r.staged == "" {
 		return errors.New("update: nothing downloaded")
+	}
+	if r.private != "" {
+		return r.applyElevated(context.Background())
 	}
 	if err := r.reverify(); err != nil {
 		r.Discard()
@@ -572,9 +611,12 @@ const asideTag = "old"
 // removeAside removes what an earlier Apply moved aside from target and
 // could not remove then: on Windows the old executable, which was still
 // running. Errors are ignored: it may still be running.
-func removeAside(target string) {
+func removeAside(target string) { removeTemps(target, asideTag) }
+
+// removeTemps removes what tempName(target, tag) named.
+func removeTemps(target, tag string) {
 	dir := filepath.Dir(target)
-	prefix := "." + filepath.Base(target) + "." + asideTag + "-"
+	prefix := "." + filepath.Base(target) + "." + tag + "-"
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return

@@ -66,6 +66,8 @@ func helperPath(p string) (string, error) {
 	return filepath.EvalSymlinks(p)
 }
 
+func checkPath(p string) error { return checkUnix(osUnixFS{}, p, false) }
+
 func start(ctx context.Context, o *Options) (*Helper, error) {
 	if startHooks.sandbox() {
 		return nil, fmt.Errorf("%w (inside Flatpak or Snap)", ErrUnsupported)

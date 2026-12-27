@@ -2,6 +2,8 @@ package pdf
 
 import (
 	"bytes"
+	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
@@ -12,6 +14,7 @@ import (
 	"sync"
 
 	"git.radon.win/radon/radgo/radlib/image/jbig2"
+	"git.radon.win/radon/radgo/radlib/image/jpx"
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 	"git.radon.win/radon/radgo/radlib/internal/jpegrecode"
 )
@@ -85,15 +88,16 @@ func (o *ImageOptions) maxPixels() int64 {
 //   - a stencil mask (ImageMask true): *image.Alpha, opaque where it paints
 //     with the current colour, so that it can be the mask of
 //     draw.DrawMask;
-//   - with a soft mask (SMask), a stencil mask (Mask stream) or a colour
+//   - with a soft mask (SMask, or SMaskInData for the opacity inside a
+//     JPEG 2000 image), a stencil mask (Mask stream) or a colour
 //     key (Mask array): *image.NRGBA, or *image.NRGBA64 for 16-bit
 //     samples (the mask's own samples are rounded to 8 bits). When the
 //     mask has more pixels than the image in a direction, the result has
 //     the mask's size in that direction, with the image's pixels repeated,
 //     since the mask often holds the fine detail;
 //   - otherwise *image.Gray, *image.RGBA (opaque) or *image.CMYK,
-//     *image.Gray16 or *image.RGBA64 for 16-bit samples (16-bit CMYK is
-//     rounded to 8 bits), and *image.Paletted for an Indexed colour space.
+//     *image.Gray16 or *image.RGBA64 for 16-bit samples, and for JPEG 2000
+//     images of more than 8 bits (16-bit CMYK is rounded to 8 bits), and *image.Paletted for an Indexed colour space.
 //
 // Colours: CalGray and CalRGB are converted to sRGB. An ICC profile is not
 // applied: its samples are taken as grey, RGB or CMYK by their number of
@@ -102,18 +106,24 @@ func (o *ImageOptions) maxPixels() int64 {
 // pixels with a mask, and an Indexed CMYK palette, are converted as the
 // image/color package does.
 //
+// A JPEG 2000 image (JPXDecode) without a ColorSpace has the colours that its
+// own data names: grey, sRGB, sYCC (given as RGB) or CMYK, with its palette, or
+// by the number of its channels if it names none. A ColorSpace goes before that
+// if the data has as many channels, or more of which it does not say what they
+// are. As ISO 32000-1, 7.4.9 says, BitsPerComponent and, but for a mask, Decode
+// are ignored; samples, and a colour key, are of the depth in the data.
+//
 // Row 0 is the top of the image as it is drawn with an upright matrix.
-// Interpolate is ignored. A JPEG's own size is used when the dictionary
-// says another; one that is cut short in the middle of its coded data is
+// Interpolate is ignored. The own size of a JPEG or JPEG 2000 image is used
+// when the dictionary says another; a JPEG one that is cut short in the middle of its coded data is
 // an error. In the other formats, pixels that are missing at the end of
 // the data have all bits set, which is white in grey and RGB and "not
 // painted" in a stencil mask, as in poppler.
 //
-// A damaged JBIG2 image is an error, too, and one that image/jbig2 does not
-// decode is ErrUnsupportedImage.
+// A damaged JBIG2 or JPEG 2000 image is an error, too, and one that image/jbig2
+// or image/jpx does not decode is ErrUnsupportedImage.
 //
-// JPXDecode is not supported (*UnsupportedFilterError).
-// Neither are the colour spaces Lab, Separation, DeviceN and Pattern, and
+// Not supported are the colour spaces Lab, Separation, DeviceN and Pattern, and
 // arithmetic-coded, lossless or 12-bit JPEGs (ErrUnsupportedImage). The
 // other errors wrap ErrMalformed, ErrTooLarge or ErrDecodeBudget, or come
 // from the file's reader.
@@ -130,7 +140,9 @@ func (o *ImageOptions) maxPixels() int64 {
 // The size of the unpacked samples counts against Options.MaxStreamSize
 // (or ImageOptions.MaxStreamSize) and Options.MaxDecodeTotal, whether the
 // data has them all or not, and a pixel counts as at least half a byte
-// against the total, one of a JBIG2 image as a byte more. The masks and
+// against the total, one of a JBIG2 image as a byte more. A JPEG 2000 image
+// counts with all its channels, and up to four times if its data has far more
+// coding passes than a scan has. The masks and
 // colour tables of an image (and the profile, in ImageICC) are counted
 // again for each image that uses them. A book of many hundred scanned colour pages can need a larger
 // MaxDecodeTotal.
@@ -145,6 +157,9 @@ func (r *Reader) DecodeImage(s *Stream, opt *ImageOptions) (image.Image, error) 
 	}
 	if d.noMask {
 		return m.opaque(), nil
+	}
+	if m.opacity != nil {
+		return d.masked(m, m.opacity, nil, m.matte)
 	}
 	if ms, ok := d.get(s.Dict["SMask"]).(*Stream); ok {
 		sm, err := d.load(ms, kindSoftMask)
@@ -177,12 +192,12 @@ func (r *Reader) DecodeImage(s *Stream, opt *ImageOptions) (image.Image, error) 
 
 // ImageICC returns the ICC profile of an image's colour space, or of the
 // base space of an Indexed one. It returns nil when there is none, or when
-// a JPEG has another number of components than the colour space, which
-// DecodeImage then does not use. Pass the profile with the
+// a JPEG or JPEG 2000 image has another number of components than the colour
+// space, which DecodeImage then does not use. Pass the profile with the
 // result of DecodeImage to icc.ToSRGB in image/icc for exact colours; for
 // a CMYK image with a mask, decode with NoMask, since the mask makes
-// DecodeImage convert it. A profile inside the JPEG itself is not looked
-// for. Of opt, only Resources and MaxStreamSize are used, as in
+// DecodeImage convert it. A profile inside the JPEG or JPEG 2000 data itself
+// is not looked for (image/jpx gives it). Of opt, only Resources and MaxStreamSize are used, as in
 // DecodeImage. The errors are
 // those of ReadStream and, for the colour space, of DecodeImage.
 func (r *Reader) ImageICC(s *Stream, opt *ImageOptions) ([]byte, error) {
@@ -208,6 +223,19 @@ func (r *Reader) ImageICC(s *Stream, opt *ImageOptions) ([]byte, error) {
 			return nil, jpegError(err)
 		}
 		if jpegComps(cfg) != cs.comps() {
+			return nil, nil
+		}
+	} else if n > 0 && p.steps[n-1].name == "JPXDecode" {
+		data, _, err := r.runPlan(&p, true, d.ps, nil)
+		if err != nil {
+			return nil, err
+		}
+		cfg, err := jpx.DecodeConfig(data, &jpx.Options{Components: cs.palette != nil})
+		if err != nil {
+			return nil, jpxError(err)
+		}
+		soft, _ := Int(d.get(s.Dict["SMaskInData"]))
+		if _, own := jpxChannels(cfg, cs, soft != 0); own {
 			return nil, nil
 		}
 	}
@@ -442,6 +470,13 @@ type rawImage struct {
 	cs      *imageSpace
 	stencil bool
 	data    []byte
+	// depth is how many bits of the bpc hold a sample of a JPEG 2000 image,
+	// or 0 for all.
+	depth int
+	// opacity is that inside a JPEG 2000 image, or nil, and matte the colour
+	// that it was blended with, or nil.
+	opacity *image.Alpha
+	matte   []float64
 	// decode holds the Decode array, two numbers for each sample of a
 	// pixel, or is nil for the default.
 	decode []float64
@@ -526,6 +561,15 @@ func (d *imageDecoder) load(s *Stream, kind imageKind) (*rawImage, error) {
 		if m.cs == nil || m.cs.comps() != 1 {
 			m.cs = &imageSpace{model: modelGray}
 		}
+	case last.name == "JPXDecode":
+		soft := int64(0)
+		if kind == kindImage && !m.stencil && !d.noMask {
+			soft, _ = Int(d.get(s.Dict["SMaskInData"]))
+		}
+		if err := d.jpx(m, soft); err != nil {
+			return nil, err
+		}
+		bpc = int64(m.bpc)
 	default:
 		return nil, &UnsupportedFilterError{last.name}
 	}
@@ -550,7 +594,9 @@ func (d *imageDecoder) load(s *Stream, kind imageKind) (*rawImage, error) {
 	if len(m.data) == 0 {
 		return nil, fmt.Errorf("%w: image without data", ErrMalformed)
 	}
-	m.decode = d.floats(s.Dict["Decode"], 2*m.cs.comps())
+	if m.depth == 0 || m.stencil || kind == kindSoftMask { // see DecodeImage
+		m.decode = d.floats(s.Dict["Decode"], 2*m.cs.comps())
+	}
 	if d.err != nil {
 		return nil, d.err
 	}
@@ -641,6 +687,135 @@ func (d *imageDecoder) jbig2(m *rawImage, parms Dict) error {
 	}
 	m.data = out
 	return nil
+}
+
+const (
+	// jpxSteps is how many of the steps that image/jpx counts a sample of a
+	// JPEG 2000 image pays for: a scan takes 10 to 30. Work beyond that is
+	// charged a byte for each jpxSteps.
+	jpxSteps = 32
+
+	// jpxTimes is how many times that the decoding may take. No valid data
+	// needs more: it is what image/jpx allows by itself.
+	jpxTimes = jpx.DefaultWork / jpxSteps
+)
+
+// jpxError wraps an error of image/jpx.
+func jpxError(err error) error {
+	switch {
+	case errors.Is(err, jpx.ErrUnsupported):
+		return fmt.Errorf("%w: %v", ErrUnsupportedImage, err)
+	case errors.Is(err, jpx.ErrTooLarge):
+		return fmt.Errorf("%w: %v", ErrTooLarge, err)
+	}
+	return fmt.Errorf("%w: %v", ErrMalformed, err)
+}
+
+// jpxChannels returns how many channels of a JPEG 2000 image are colours, and
+// whether they are in its own colour space, not in cs, which may be nil. soft
+// tells that the PDF says that there is opacity: it is the last channel, even
+// if the data does not say so.
+func jpxChannels(cfg jpx.Config, cs *imageSpace, soft bool) (colors int, own bool) {
+	unknown := cfg.Space == jpx.SpaceUnknown
+	n := cfg.Colors
+	if cs != nil && (cs.comps() == n || unknown && cs.comps() < n) {
+		return cs.comps(), false
+	}
+	if soft && unknown && !cfg.Alpha && n > 1 {
+		n--
+	}
+	return n, true
+}
+
+// jpx decodes m.data, a JPEG 2000 image, to samples of 8 or 16 bits, of which
+// m.depth count. It sets m's size and, where it has another than the
+// dictionary's, its colour space. If soft, the value of SMaskInData, is not 0,
+// it also sets the opacity that the image has.
+func (d *imageDecoder) jpx(m *rawImage, soft int64) error {
+	// An Indexed space of the PDF, and a stencil mask, take the numbers that
+	// are stored.
+	opt := &jpx.Options{MaxPixels: -1, Components: m.stencil || m.cs != nil && m.cs.palette != nil}
+	cfg, err := jpx.DecodeConfig(m.data, opt)
+	if err != nil {
+		return jpxError(err)
+	}
+	if err := d.checkSize(int64(cfg.Width), int64(cfg.Height)); err != nil {
+		return err
+	}
+	n, own := jpxChannels(cfg, m.cs, soft != 0)
+	if own {
+		if cfg.Space == jpx.SpaceOther || n != 1 && n != 3 && n != 4 {
+			return fmt.Errorf("%w: JPEG 2000 image of %d channels in a colour space of its own", ErrUnsupportedImage, n)
+		}
+		m.cs = &imageSpace{model: colorModel(n)}
+	}
+	channels := cfg.Channels()
+	masked := soft != 0 && (cfg.Alpha || channels > n)
+	if masked && soft == 2 && (m.cs.palette != nil || m.cs.cal != nil) {
+		return fmt.Errorf("%w: premultiplied opacity with an Indexed, CalGray or CalRGB image", ErrUnsupportedImage)
+	}
+
+	samples := int64(cfg.Width) * int64(cfg.Height) * int64(channels)
+	if samples > math.MaxInt64>>12 {
+		return fmt.Errorf("%w: JPEG 2000 image of %d x %d pixels", ErrTooLarge, cfg.Width, cfg.Height)
+	}
+	if err := d.chargeSamples(samples*int64(cfg.SampleBytes()), 0); err != nil {
+		return err
+	}
+	// The work that these samples pay for, and what is left for more.
+	left := d.r.budgetLeft(d.ps)
+	more := min(left, (jpxTimes-1)*samples)
+	paid := jpxSteps*samples + 1024*int64(len(m.data)) + 1<<20
+	opt.MaxWork = paid + jpxSteps*more
+	if samples > jpx.DefaultMaxMemory/32 {
+		opt.MaxMemory = 32 * samples // the size is within ImageOptions.MaxPixels
+	}
+	p, err := jpx.Decode(context.Background(), m.data, opt)
+	if p == nil {
+		d.r.spend(d.ps, more) // it may have been done
+		if errors.Is(err, jpx.ErrTooLarge) && more == left {
+			return ErrDecodeBudget
+		}
+		return jpxError(err)
+	}
+	if err := d.charge((p.Work - paid) / jpxSteps); err != nil {
+		return err
+	}
+	if err != nil {
+		return jpxError(err)
+	}
+
+	m.w, m.h, m.depth, m.bpc = p.Width, p.Height, p.Depth, 8*p.SampleBytes()
+	if masked {
+		m.opacity = jpxOpacity(p)
+		if soft == 2 {
+			m.matte = make([]float64, n) // multiplied, as if blended with 0
+		}
+	}
+	if m.data = p.Pix; channels > n { // only the colours
+		size, pixel := n*p.SampleBytes(), channels*p.SampleBytes()
+		for i := range p.Width * p.Height {
+			copy(m.data[i*size:][:size], p.Pix[i*pixel:])
+		}
+		m.data = m.data[:p.Width*p.Height*size]
+	}
+	return nil
+}
+
+// jpxOpacity returns the last channel of p.
+func jpxOpacity(p *jpx.Picture) *image.Alpha {
+	out := image.NewAlpha(image.Rect(0, 0, p.Width, p.Height))
+	size := p.SampleBytes()
+	pixel, top := p.Channels()*size, uint32(1)<<p.Depth-1
+	for i := range out.Pix {
+		v := p.Pix[i*pixel+pixel-size:]
+		if size == 2 {
+			out.Pix[i] = uint8((uint32(binary.BigEndian.Uint16(v))*255 + top/2) / top)
+		} else {
+			out.Pix[i] = uint8((uint32(v[0])*255 + top/2) / top)
+		}
+	}
+	return out
 }
 
 // jpegWork returns the pixels that one scan of a w x h JPEG works on at
@@ -867,7 +1042,7 @@ func (m *rawImage) reader(w, h int) *pixelReader {
 	p.buf = make([]uint16, n*min(m.w, chunkPixels))
 	// A table for 16 bits is worth it only for more pixels than it has
 	// entries.
-	if m.bpc <= 8 || (m.decode != nil || m.cs.cal != nil) && w >= 1<<16/h {
+	if m.bpc <= 8 || m.converts() && w >= 1<<16/h {
 		for c := range n {
 			p.lut[c] = make([]uint16, 1<<m.bpc)
 			for v := range p.lut[c] {
@@ -878,11 +1053,20 @@ func (m *rawImage) reader(w, h int) *pixelReader {
 	return p
 }
 
+// converts reports whether 16-bit samples are not the components themselves.
+func (m *rawImage) converts() bool {
+	return m.decode != nil || m.cs.cal != nil || m.depth != 0 && m.depth != 16
+}
+
 // decoded applies the Decode array, and the curve of a CalGray or CalRGB
 // space, to sample v of component c. The result is a colour component from
 // 0 to 65535, or an index into the palette.
 func (m *rawImage) decoded(c int, v uint16) uint16 {
-	top := float64(uint32(1)<<m.bpc - 1)
+	bits := m.bpc
+	if m.depth != 0 {
+		bits = m.depth
+	}
+	top := float64(uint32(1)<<bits - 1)
 	if m.cs.palette != nil {
 		x := float64(v)
 		if m.decode != nil {
@@ -893,7 +1077,8 @@ func (m *rawImage) decoded(c int, v uint16) uint16 {
 		return uint16(clamp01(x/float64(max(last, 1)))*float64(last) + 0.5)
 	}
 	if m.decode == nil && m.cs.cal == nil {
-		return uint16(uint32(v) * 65535 / (uint32(1)<<m.bpc - 1))
+		most := uint32(1)<<bits - 1
+		return uint16((uint32(v)*65535 + most/2) / most)
 	}
 	x := float64(v) / top
 	if m.decode != nil {
@@ -969,7 +1154,7 @@ func (p *pixelReader) decode(raw []uint16) []uint16 {
 		return val
 	}
 	for c, v := range raw {
-		if p.m.decode != nil || p.m.cs.cal != nil {
+		if p.m.converts() {
 			v = p.m.decoded(c, v)
 		}
 		val[c] = v

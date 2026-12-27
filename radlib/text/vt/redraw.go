@@ -87,6 +87,7 @@ func (s *Screen) redrawSign() redrawSign {
 func (s *Screen) ResizeAtRedraw(cols, rows int, track ...*Pos) {
 	line := s.rep.line
 	s.repaintDrop()
+	s.countLine()
 	drawn := line == ""
 	if drawn && s.repaints {
 		line = s.cursorLine() // the program may leave it before it draws
@@ -646,6 +647,10 @@ func (s *Screen) redrawResize() {
 			s.pull = true
 		}
 	}
+	// Rows above that may be left of bash's drawing go when it has drawn.
+	if a, ok := s.lineAgain(p.armed); ok {
+		s.copyAbove(a)
+	}
 	// Nothing of the prompt is left for Resize to keep count of: the
 	// shell has erased it and stands where it starts.
 	editing := s.shellEditing
@@ -1033,6 +1038,11 @@ func (s *Screen) renumber(track []*Pos, move func(*int64)) {
 	move(&s.prompt.before.Line)
 	move(&s.edit.from.Line)
 	move(&s.edit.to.Line)
+	move(&s.edit.line.Line)
+	for i := range s.copies {
+		move(&s.copies[i].from.Line)
+		move(&s.copies[i].to.Line)
+	}
 	move(&s.edit.at)
 	move(&s.cleared.at)
 	move(&s.up.from)

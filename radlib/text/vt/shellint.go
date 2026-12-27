@@ -139,7 +139,7 @@ func (s *Screen) oscPrompt(data []byte) {
 		s.prompt, s.backTo.set = promptDraw{}, false // the prompt is done with
 		s.output = [2]Pos{here, here}
 		s.outputState, s.innerShell, s.atEditor = 1, false, false
-		s.inputSet = false
+		s.inputSet, s.copies = false, nil
 		if in := last(); in != nil && in.out.Line < 0 {
 			in.out = here
 		}
@@ -540,7 +540,9 @@ func (s *Screen) commandRuns() bool { return s.outputState == 1 && !s.innerShell
 // A bash without bracketed paste (3.2 on macOS) also counts rows too many
 // where a prompt with colours wraps. When it has begun to draw for a new
 // size (editRows.answers) it is stopped at the first row it was seen to
-// draw on. Not before: a job may go up to write on rows of its own.
+// draw on. Not before: a job may go up to write on rows of its own. Any bash
+// is: it counts from its last row, and is further down when a job has printed
+// lines since, or knows of rows that a wider window doesn't have any more.
 //
 // fish counts the rows its last drawing took at the width it had then. After a
 // Resize to a wider window there can be fewer here, so it is stopped at the first
@@ -565,7 +567,7 @@ func (s *Screen) promptBound() int {
 			top = int(r)
 		}
 	}
-	if e := &s.edit; e.set && e.answers && !s.pasteSeen && s.atReadline() {
+	if e := &s.edit; e.set && e.answers && (!s.pasteSeen || s.shell == ShellBash) && s.atReadline() {
 		if r := e.from.Line - s.hist.total; r > int64(top) && r <= int64(s.cur.y) {
 			top = int(r)
 		}
@@ -623,7 +625,7 @@ func (s *Screen) pasteEnds() {
 	s.settleHeld(true)
 	s.settleCleared(0)
 	s.prompt = promptDraw{}
-	s.edit = editRows{}
+	s.edit, s.copies = editRows{}, nil
 }
 
 // promptBack is where the prompt started that a shell has left, until it
@@ -673,6 +675,12 @@ type editRows struct {
 	// was a single row, as readline does. zsh erases the rest of the screen,
 	// and counts the rows above the one it draws on.
 	due, answers, byRow bool
+	// line is where the line bash draws starts, and rows how many bash counts
+	// from there, 0 when that isn't known or something has been printed since:
+	// see countLine. That was when Screen.writes was counted.
+	line    Pos
+	rows    int
+	counted uint64
 }
 
 // stepResized is the value of editRows.step after a CR and then a Resize, which
@@ -711,6 +719,11 @@ func (s *Screen) breakStep(b byte) {
 func (s *Screen) editDraws() {
 	e := &s.edit
 	s.prompt.resized = s.prompt.resized || s.prompt.set && e.due
+	if a, ok := s.lineAgain(e.answers && e.byRow); ok && !s.pend.set {
+		s.copyAbove(a)
+		e.start = true
+	}
+	e.rows = 0
 	if s.cur.x == 0 && !e.start && s.prompt.guessed {
 		s.guessedDraws()
 	}
@@ -737,6 +750,136 @@ func (s *Screen) editDraws() {
 		}
 	}
 	e.step, e.start, e.due, e.answers, e.byRow = 0, false, false, false, false
+}
+
+// lineMost is more rows than a typed line has.
+const lineMost = 200
+
+// countLine is called before the grid gets another size. When bash hears of
+// that size it goes up over its line by the rows it counts there, at the width
+// it knows, and draws all of it again. By then the line can have other rows here:
+// a window too low for it has the first of them in the history, where bash
+// can't go, and one that starts there is laid out anew (see tall lines, at
+// reflower). So what bash counts is noted while it can still be seen.
+func (s *Screen) countLine() {
+	e, p := &s.edit, &s.prompt
+	if s.shell != ShellBash || s.buf != s.primary || s.repaints || e.counted == s.writes {
+		return
+	}
+	e.rows, e.counted = 0, s.writes
+	if !p.set || !s.shellEditing || s.commandRuns() || !s.atPrompt() {
+		return
+	}
+	here, a := s.hist.total+int64(s.cur.y), int64(0)
+	switch {
+	case e.set:
+		a = e.from.Line
+	case s.inputSet && !p.moved:
+		for a = s.input.Line; a > s.FirstLine() && s.lineWrapped(a-1); {
+			a--
+		}
+		if p.at.Line >= a && p.at.Col > 0 {
+			return // the row begins with the end of a command's output
+		}
+	default:
+		return
+	}
+	if a > here || a < s.FirstLine() || here-a > lineMost || !s.ownFrom(a) {
+		return
+	}
+	var rows [][]Cell
+	for n := a; n <= here || n <= s.LastLine() && s.lineWrapped(n-1); n++ {
+		rows = append(rows, append([]Cell(nil), s.AbsLine(n)...))
+	}
+	if s.ptyCols > 0 && s.ptyCols != s.cols {
+		cx := s.cur.x
+		if s.cur.wrapNext {
+			cx++
+		}
+		rows, _, _ = rewrap(rows, int(here-a), cx, s.ptyCols, a, nil)
+	}
+	e.line, e.rows = Pos{Line: a}, len(rows)
+}
+
+// ownFrom reports whether no line break has come from line a on but
+// readline's own.
+func (s *Screen) ownFrom(a int64) bool { return !s.prompt.moved || s.prompt.after.Line <= a }
+
+// lineAgain returns where bash's line starts, if bash has gone up over all the
+// rows it counts for it (see countLine) to draw it again, and that is above the
+// cursor. All from there on is the line then. If something else had been printed
+// into it that takes rows, bash would have counted fewer than there were.
+// erased is whether bash has erased a row from column 0 first, as it does.
+func (s *Screen) lineAgain(erased bool) (a int64, ok bool) {
+	e, here := &s.edit, s.hist.total+int64(s.cur.y)
+	if e.rows == 0 || !erased || s.shell != ShellBash || s.cur.x != 0 ||
+		s.repaints || s.buf != s.primary || !s.shellEditing || s.commandRuns() || !s.atPrompt() {
+		return 0, false
+	}
+	by := 0
+	if s.up.to == here {
+		by = s.up.by
+	}
+	a = e.line.Line
+	return a, by >= e.rows-1 && a < here && a >= s.FirstLine() && s.ownFrom(a)
+}
+
+// lineCopy is rows above bash's drawing of its line that may be left of an
+// older drawing, from from to before to. The columns are 0.
+type lineCopy struct{ from, to Pos }
+
+// lineCopies is how many drawings can wait for dropLineCopies.
+const lineCopies = 16
+
+// copyAbove notes that the rows from line a to above the cursor may be such
+// rows: bash is about to draw its line.
+func (s *Screen) copyAbove(a int64) {
+	here := s.hist.total + int64(s.cur.y)
+	s.endLineAbove()
+	if len(s.copies) == lineCopies {
+		s.copies = slices.Delete(s.copies, 0, 1)
+	}
+	s.copies = append(s.copies, lineCopy{Pos{Line: a}, Pos{Line: here}})
+}
+
+// dropLineCopies takes away the rows noted by copyAbove that bash's drawing
+// repeats. It is called at the end of a Write. Rows go only once their text
+// stands in the drawing: a job may have printed words into the line, which
+// look just like typed ones, and those are nowhere else.
+//
+// Where the window has no room for the line, bash draws only the end of it,
+// after a "<". The other rows wait for a drawing with all of the line then.
+func (s *Screen) dropLineCopies(size int) {
+	// Of a full piece the rest may still come (see dropCopy). What comes after
+	// any other can be a job's, and is not compared.
+	s.copiesDue = size%stdioBuf == 0 || size%stdioBuf == stdioBuf-1
+	if s.buf != s.primary || !s.edit.set {
+		return
+	}
+	var now []rune
+	for n := s.edit.from.Line; n <= s.hist.total+int64(s.cur.y); n++ {
+		now = squeezed(now, s.AbsLine(n))
+	}
+	if len(now) == 0 {
+		return
+	}
+	for i := len(s.copies) - 1; i >= 0; i-- {
+		c := s.copies[i]
+		if c.from.Col != 0 || c.to.Col != 0 || c.from.Line < s.FirstLine() || c.to.Line > s.edit.from.Line || c.from.Line >= c.to.Line {
+			s.copies = slices.Delete(s.copies, i, i+1)
+			continue
+		}
+		var old []rune
+		for n := c.from.Line; n < c.to.Line; n++ {
+			old = squeezed(old, s.AbsLine(n))
+		}
+		short := len(old) > 1 && old[0] == '<' && strings.Contains(string(now[1:]), string(old[1:]))
+		if !short && !strings.HasPrefix(string(now), string(old)) {
+			continue // a later drawing may show it
+		}
+		s.copies = slices.Delete(s.copies, i, i+1)
+		s.replaceRows(c.from.Line, c.to.Line, nil, false)
+	}
 }
 
 // guessedDraws is called when a character comes in the first column at a
@@ -806,6 +949,7 @@ func (s *Screen) atReadline() bool {
 func (s *Screen) editStarts() {
 	at := Pos{Line: s.hist.total + int64(s.cur.y)}
 	s.edit = editRows{set: true, from: at, to: at}
+	s.copiesDue = len(s.copies) > 0
 }
 
 // inEdit reports whether the logical line of row n is one of the rows known
@@ -815,8 +959,7 @@ func (s *Screen) inEdit(n int64) bool {
 	if !e.set || n < e.from.Line {
 		return false
 	}
-	const most = 200 // more rows than a typed line has
-	for lo := max(e.to.Line, s.FirstLine(), n-most); n > lo && s.lineWrapped(n-1); {
+	for lo := max(e.to.Line, s.FirstLine(), n-lineMost); n > lo && s.lineWrapped(n-1); {
 		n--
 	}
 	return n <= e.to.Line

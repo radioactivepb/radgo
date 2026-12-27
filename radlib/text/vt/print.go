@@ -15,7 +15,7 @@ func (s *Screen) textBegins(r rune) {
 	if s.pend.armed && s.buf == s.primary {
 		s.redrawResize()
 	}
-	if s.edit.step != 0 || s.edit.start || s.edit.due || s.edit.answers {
+	if s.edit.step != 0 || s.edit.start || s.edit.due || s.edit.answers || s.edit.rows != 0 {
 		s.editDraws()
 	}
 	s.backTo.set = false
@@ -179,7 +179,7 @@ func (s *Screen) printASCII(run []byte) {
 	if s.pend.armed && s.buf == s.primary {
 		s.redrawResize()
 	}
-	if s.edit.step != 0 || s.edit.start || s.edit.due || s.edit.answers {
+	if s.edit.step != 0 || s.edit.start || s.edit.due || s.edit.answers || s.edit.rows != 0 {
 		s.editDraws()
 	}
 	s.backTo.set = false

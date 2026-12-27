@@ -251,6 +251,8 @@ type Screen struct {
 	markInfo         []promptInfo   // what followed each mark, index for index
 	input            Pos            // where typing starts at the last prompt (133 B)
 	inputSet         bool           // input is that prompt's, and no command runs
+	copies           []lineCopy     // rows bash may have left of its line: see dropLineCopies
+	copiesDue        bool           // bash has begun to draw its line since the last Write
 	cmdEvents        []CommandEvent // since TakeCommandEvents
 	output           [2]Pos         // the last command's output, from OSC 133 C to D
 	shellEditing     bool           // see SetShellEditing
@@ -426,7 +428,7 @@ func (s *Screen) reset() {
 	s.resetColors()
 	s.savedModes = nil
 	s.marks, s.markInfo, s.inputSet = nil, nil, false
-	s.edit = editRows{}
+	s.edit, s.copies = editRows{}, nil
 	s.outputState, s.cmdEvents, s.atEditor = 0, nil, false
 	s.settleHeld(true)
 	s.prompt, s.backTo = promptDraw{}, promptBack{}
@@ -531,6 +533,9 @@ func (s *Screen) write(k keptOutput, first func()) {
 	if len(s.cleared.rows) > 0 {
 		s.settleCleared(len(p))
 	}
+	if s.copiesDue {
+		s.dropLineCopies(len(p))
+	}
 	if s.prompt.copyBurst {
 		s.dropCopy(len(p))
 	}
@@ -632,6 +637,7 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	if s.edit.step == 3 {
 		s.rowBreak() // the last row of the line is empty
 	}
+	s.countLine()
 	switch s.edit.step { // the row may be elsewhere now
 	case 1, 3, stepResized:
 		s.edit.step = stepResized

@@ -188,9 +188,10 @@ Only Macs with Apple silicon have it: Intel Macs keep the CPU renderer.
 - **The app makes the pictures and shows them; the helper only draws.** An
   IOSurface goes to the helper once, as a Mach port in a message
   (`internal/mach`), since a pipe can't carry one. So does the memory of a
-  frame's streams. The app finds the helper by a name that it has registered
-  with the system and that can't be guessed; the kernel says which process a
-  message came from.
+  frame's streams. The two find each other without a name: the app keeps a
+  right to send to it (`mach_ports_register`) while it starts the helper, and
+  macOS copies what a process keeps to those that it starts. The kernel says
+  which process a message came from.
 - **Nobody waits for the card.** Once the driver has taken a frame over
   (`waitUntilScheduled`), the system lets the screen wait for it. The app does
   wait for that, a second at most: a picture that no driver has yet would be
@@ -198,8 +199,15 @@ Only Macs with Apple silicon have it: Intel Macs keep the CPU renderer.
 - **The app, the helper and the card share memory**, so a frame's streams are
   Metal buffers over the memory that the app writes to
   (`newBufferWithBytesNoCopy`). Nothing is copied.
-- **In Apple's App Sandbox** an app may not register a name, so no helper can
-  be started, and the driver runs in the app.
+- **In Apple's App Sandbox** (`internal/remote/program_darwin.go`) an app may
+  not register a name, which is why there is none. Its own program can't be the
+  helper there: it is signed with `com.apple.security.app-sandbox`, and macOS
+  ends a program that asks for a sandbox if it is in one already. With
+  `com.apple.security.inherit` as well a program takes over the sandbox it was
+  started in, but then it can't be started outside of one. So the app ships a
+  second program, `gpuhelper`, which is signed so. Its version has to fit, but
+  it is another program, so only the versions of radgo and Go are compared.
+  If it is missing or doesn't start, the driver runs in the app.
 - **Frames in flight** (`frame_darwin.go`, `ticket_darwin.go`): a shared
   event gets the number of each frame that is drawn. A command buffer keeps
   what it uses, so textures are let go at once.

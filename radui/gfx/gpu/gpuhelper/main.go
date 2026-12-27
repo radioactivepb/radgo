@@ -16,6 +16,8 @@
 // build.Program and build.CodeSignOptions.
 //
 // Without it, or if it doesn't start, the driver runs inside the app.
+//
+// Experimental: new in 1.2.
 package main
 
 import (

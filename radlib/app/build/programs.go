@@ -17,6 +17,20 @@ type Program struct {
 	// GUI links it for Windows without a console window
 	// (ExeOptions.GUI). The zero value makes a command-line program.
 	GUI bool
+	// OS limits it to one operating system, a GOOS value such as "darwin":
+	// then it is built only for the targets with that one and ships in
+	// their packages alone. Empty means all targets.
+	//
+	// Experimental: new in 1.2.
+	OS string
+}
+
+// targets returns those of ts that the program is built for.
+func (p Program) targets(ts []Target) []Target {
+	if p.OS == "" {
+		return ts
+	}
+	return slices.DeleteFunc(slices.Clone(ts), func(t Target) bool { return t.OS != p.OS })
 }
 
 // checkPrograms panics unless each of steps is an Exe step whose program
@@ -41,10 +55,14 @@ func checkPrograms(what string, exe *Step, steps []*Step, taken ...string) {
 }
 
 // binaries returns the programs of steps as built for t, panicking if
-// one is not built for it: the package would be short of a program.
+// one is not built for it: the package would be short of a program. One that
+// Program.OS limits to another system is left out.
 func binaries(what string, steps []*Step, t Target) []string {
 	var out []string
 	for _, p := range steps {
+		if p.exe != nil && p.exe.os != "" && p.exe.os != t.OS {
+			continue
+		}
 		bin := p.Binary(t)
 		if bin == "" {
 			panic(fmt.Sprintf("build: %s needs %s built for %s", what, p.name, t))
@@ -52,6 +70,11 @@ func binaries(what string, steps []*Step, t Target) []string {
 		out = append(out, bin)
 	}
 	return out
+}
+
+// forOS returns the steps whose programs ship on a system.
+func forOS(steps []*Step, os string) []*Step {
+	return slices.DeleteFunc(slices.Clone(steps), func(s *Step) bool { return s.exe.os != "" && s.exe.os != os })
 }
 
 // programSteps returns a copy of steps.

@@ -167,7 +167,8 @@ type exeInfo struct {
 	// for [Builder.Licenses].
 	pkg              string
 	tags, flags, env []string
-	signed           bool // its Windows programs are signed
+	signed           bool   // its Windows programs are signed
+	os               string // Program.OS
 }
 
 // Exe adds a step named name that builds the main package pkg (an

@@ -23,11 +23,11 @@ Two things that an app draws itself can differ. Text on a canvas that the app de
 
 ### What it needs
 
-Nothing is linked in or shipped with the app, which remains one file.
+Nothing is linked in or shipped with the app, which remains one file, except in Apple's App Sandbox (see below).
 
 The graphics driver, which is part of the system, runs in a process of its own, a helper that the app starts and shares memory with. If the driver crashes or hangs, the helper ends and the window goes on with the CPU renderer. The helper also ends when the last window closes, and with the app. It protects from drivers that fail, not from hostile ones: it runs with the rights of the user, as the app does.
 
-On Linux the helper is a few hundred bytes of machine code that load the system's Vulkan driver. On Windows and on Macs it is the app's own program, started a second time, which calls Direct3D or Metal and never gets to main. See the next section for what that means for an app. Should it not start there, because something on the computer forbids it, say, the driver runs inside the app, and one that crashes takes the app along; RendererInfo.NoHelper has the reason. That is always so in Apple's App Sandbox, which apps in the App Store need. A driver that has failed in a helper is never run inside the app afterwards.
+On Linux the helper is a few hundred bytes of machine code that load the system's Vulkan driver. On Windows and on Macs it is the app's own program, started a second time, which calls Direct3D or Metal and never gets to main. See the next section for what that means for an app. Should it not start there, because something on the computer forbids it, say, the driver runs inside the app, and one that crashes takes the app along; RendererInfo.NoHelper has the reason. A driver that has failed in a helper is never run inside the app afterwards.
 
 A window that lost the card goes back to it by itself after some seconds, and after ten minutes if that happens again and again. While there is no card at all, as during an update of the driver on Windows, it asks at least once a minute.
 
@@ -41,9 +41,24 @@ The second process shows up beside the app in the system's list of processes, wi
 
 It costs little memory, although the lists of processes suggest more. A small window on Windows 11 with an integrated card uses about 12 MB of memory in the app and 17 MB in the helper, against 27 MB in the app when the driver runs there. What the system only reserves, "private bytes" or "commit size", grows by about 50 MB: 34 MB of that are a table in Go's crypto packages, which each process has and only programs in FIPS 140 mode use.
 
+### The helper in Apple's App Sandbox
+
+Apps in the Mac's App Store have to run in the App Sandbox, and there an app can't start its own program again: macOS ends it at once. So such an app ships a second, small program beside its own, Contents/MacOS/gpuhelper, which is signed to run in the app's sandbox. With radlib/app/build that is
+
+```
+Programs: []build.Program{{Name: "gpuhelper", Main: "git.radon.win/radon/radgo/radui/gfx/gpu/gpuhelper", OS: "darwin"}},
+MacApp: build.MacAppOptions{Sign: build.CodeSign(&build.CodeSignOptions{
+	Identity:     identity,
+	Entitlements: "app.entitlements", // with com.apple.security.app-sandbox
+	Inherit:      "gpuhelper",
+})},
+```
+
+and the documentation of gpuhelper has the commands for doing it by hand. Without that program the driver runs inside the app, and RendererInfo.NoHelper says so. Apps outside the sandbox don't need it.
+
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). The package is new in 0.5, on Windows and macOS in 0.6, with a helper there in 0.7. Which cards and drivers it uses, and how, can change in any release; so can the picture, within the level or two said above. RADUI\_GPU=off and RADUI\_GPU\_HELPER=off stay. RADUI\_GPU=d3d12 is outside the promise: a release can take it away, or make Direct3D 12 what is used without it.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). The package is new in 0.5, on Windows and macOS in 0.6, with a helper there in 0.7. Which cards and drivers it uses, and how, can change in any release; so can the picture, within the level or two said above. RADUI\_GPU=off and RADUI\_GPU\_HELPER=off stay. RADUI\_GPU=d3d12 is outside the promise: a release can take it away, or make Direct3D 12 what is used without it. The program gpuhelper is Experimental: new in 1.2.
 
 <details><summary>Example</summary>
 <p>

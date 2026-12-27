@@ -35,6 +35,10 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 #### Added
 
 - widget (Experimental, #690): `Root.ShowMenu` opens a popup menu whose items can change while it is open.
+- widget: GridView.SetSelected selects several tiles, as List.SetSelected does for rows (#679). Experimental.
+- widget: Table.EditOnF2: Enter and a double click open the row, and only F2 edits the cell, as in a file manager (#681). Experimental.
+- widget: Root.SetDialogOwner names the window that the dialogs of a Root without a window belong to (#682). Experimental.
+- widget/tray: Options.WaitForHost and OnReady wait for the panel after login without holding up the app (#683). Experimental.
 
 #### Fixed
 
@@ -44,6 +48,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget (#686): a list, grid or tab bar moved to another window while a drop waited for its data showed the drop's place there.
 - widget (#686): a `Tree` could select another node with the same label when a move put one in a closed folder and opened a different one.
 - window (Wayland, #577): on GNOME, a click outside the app no longer ends it when a popup without `Grab`, such as a field's suggestions, is open over a menu or popover.
+- widget: List, GridView, Table and Tree leave keys pressed with Alt to the app's shortcuts. On macOS, Option+Up and Option+Down go to the first and the last item (#680).
+- widget: Run and RunApp draw Roots without a window last, so a dialog of theirs asked for at the start no longer opens behind a window made at the start (#682).
 
 ## 1.1.1 (2026-12-26)
 

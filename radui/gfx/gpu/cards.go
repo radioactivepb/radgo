@@ -66,6 +66,7 @@ type openedCard struct {
 
 	// Guarded by cards.mu.
 	users   int
+	former  *openedCard          // that it is to take over from, while that is open
 	engines map[*engine]struct{} // of the users who are told when the card is lost
 }
 
@@ -226,6 +227,9 @@ func (c *cards) run(s *slot, o *opening, number uint64, open func(uint64) (devic
 		}
 	} else {
 		o.card = &openedCard{Device: d, cards: c, slot: s, users: len(o.waiting)}
+		if o.renews {
+			o.card.former = s.card
+		}
 		s.card, s.worked = o.card, true
 		if alone = len(o.waiting) == 0; alone {
 			o.card.users = 1
@@ -269,11 +273,13 @@ func (o *openedCard) drop() {
 	c.mu.Lock()
 	o.users--
 	last := o.users == 0
-	if last && o.slot.card == o {
-		o.slot.card = nil
-		if o.Err() == nil {
+	if now := o.slot.card; last && now == o {
+		o.slot.card = o.former // which is still in use, if it isn't nil
+		if o.former == nil && o.Err() == nil {
 			o.slot.opens = 0
 		}
+	} else if last && now != nil && now.former == o {
+		now.former = nil
 	}
 	c.mu.Unlock()
 	if last {

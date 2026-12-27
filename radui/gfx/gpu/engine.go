@@ -424,6 +424,10 @@ func (s *surface) Close() {
 		s.canvas.Close()
 	}
 	s.freeBorder()
-	delete(s.display.surfaces, s)
+	d := s.display
+	delete(d.surfaces, s)
+	if len(d.surfaces) == 0 {
+		d.renewal.drop(d) // nobody asks for it any more
+	}
 	s.drop()
 }

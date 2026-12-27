@@ -173,7 +173,7 @@ func TestRenewFails(t *testing.T) {
 		}
 		return d, err
 	}
-	f.d.renewal.after = time.Time{}
+	f.d.renewal.after, f.d.renewal.timed = time.Time{}, false
 	x.more(t, "again")
 	if !f.poll(func() bool { return !f.d.renewal.after.IsZero() }, 30*time.Second, x.s) {
 		t.Fatal("it wasn't tried again")
@@ -269,12 +269,75 @@ func TestRenewNoMoment(t *testing.T) {
 	if f.poll(func() bool { return x.s.card != old || f.d.renewal.running() }, 2*renewRest, x.s) {
 		t.Error("it is tried again at once")
 	}
-	f.d.renewal.after = time.Time{}
+	f.d.renewal.after, f.d.renewal.timed = time.Time{}, false
 	x.more(t, "later")
 	if !f.poll(func() bool { return x.s.card != old }, 30*time.Second, x.s) {
 		t.Fatal("no new card later")
 	}
 	x.more(t, "after")
+}
+
+// The display finds out about its new card before a frame that then doesn't
+// come.
+func TestRenewSeenByReady(t *testing.T) {
+	f := newFixture(t, 2)
+	x := newInFrame(f, image.Pt(64, 50), image.Rect(6, 11, 56, 44), 1)
+	defer x.s.Close()
+	old := x.s.card
+	grow(x.s, renewAt)
+	x.more(t, "before")
+	if !f.poll(func() bool { return f.d.renewal.running() }, 30*time.Second, x.s) {
+		t.Fatal("no new card is opened")
+	}
+	for end := time.Now().Add(30 * time.Second); f.d.renewal.card == nil; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the new card isn't there")
+		}
+		f.d.renew(false)
+	}
+	if !f.poll(func() bool { return x.s.card != old }, 10*time.Second, x.s) {
+		t.Fatal("both cards stay open")
+	}
+}
+
+// A display that couldn't change tries again later without a frame. The new
+// card that it gave back doesn't make others forget the old one.
+func TestRenewAgain(t *testing.T) {
+	f := newFixture(t, 2)
+	x := newInFrame(f, image.Pt(64, 50), image.Rect(6, 11, 56, 44), 1)
+	defer x.s.Close()
+	old := x.s.card
+	grow(x.s, renewAt)
+	x.more(t, "before")
+	if !f.poll(func() bool { return f.d.renewal.running() }, 30*time.Second, x.s) {
+		t.Fatal("no new card is opened")
+	}
+	for end := time.Now().Add(30 * time.Second); f.d.renewal.card == nil; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the new card isn't there")
+		}
+		f.d.renew(false)
+	}
+	f.d.renewal.drop(f.d)
+	f.d.renewal.after = time.Now().Add(2 * time.Second)
+	for end := time.Now().Add(10 * time.Second); testCards.Load() != 1; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the new card is still open")
+		}
+	}
+	if s := f.slot(); s.card != old || s.opens != 1 {
+		t.Errorf("the slot has %p, not %p, opened %d times", s.card, old, s.opens)
+	}
+	f.d.renewal.due.Store(true) // another display has changed
+	if f.poll(func() bool { return x.s.card != old }, time.Second, x.s) {
+		t.Error("it didn't wait")
+	}
+	if !f.poll(func() bool { return x.s.card != old }, 30*time.Second, x.s) {
+		t.Fatal("it didn't try again")
+	}
+	if s := f.slot(); s.card != x.s.card {
+		t.Error("the slot has another card")
+	}
 }
 
 // Displays that share a card also share the new one.

@@ -81,16 +81,16 @@ func (d *display) grown() int64 {
 	return 0
 }
 
-// renewLater has renewNow look whether the display rests once it may. It is
-// called after each frame.
+// renewLater has renewNow look whether the display rests, once it can and may
+// change. It is called after each frame.
 func (d *display) renewLater() {
 	r := &d.renewal
-	if r.timed || d.grown() < renewAt || time.Now().Before(r.after) {
+	if r.timed || d.grown() < renewAt {
 		return
 	}
 	r.timed = true
 	wake := d.wake
-	time.AfterFunc(max(renewRest-time.Since(d.engine.last), time.Millisecond), func() {
+	time.AfterFunc(max(renewRest-time.Since(d.engine.last), time.Until(r.after), time.Millisecond), func() {
 		r.due.Store(true)
 		wake()
 	})
@@ -101,14 +101,16 @@ func (d *display) renewNow() {
 	r := &d.renewal
 	if r.due.Swap(false) {
 		r.timed = false
-	} else if r.opening == nil {
+	} else if !r.running() {
 		return
 	}
 	if d.engine != nil && time.Since(d.engine.last) < renewRest {
 		d.renewLater()
 		return
 	}
-	d.renew(true)
+	if d.renew(true); !r.running() {
+		d.renewLater() // if it couldn't change
+	}
 }
 
 // renew changes to a new card if that is worth it. Rest is whether the display

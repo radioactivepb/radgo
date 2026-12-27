@@ -1,15 +1,12 @@
 # The tests of kitty 0.48.2 for its parser, screen, text sizes, graphics and keys, by test and
 # screen, and by key.
-# 689 of 738 are the same. These are not:
+# 690 of 738 are the same. These are not:
 
 not supported: 132 columns (DECCOLM); it clears nothing either
 	screen.test_margins/0
 
 not supported: more than one cursor (CSI > SP q)
 	screen.test_multi_cursors/0
-
-not supported: placements relative to another (P, Q, H, V)
-	graphics.test_image_parents/0 graphics.test_image_parents/1
 
 not supported: rectangles (DECCRA, DECFRA, DECERA, DECSERA, DECCARA, DECRARA)
 	parser.test_deccara/0
@@ -54,6 +51,9 @@ on purpose: a new size of the alternate screen cuts text of other sizes
 
 on purpose: a soft hyphen is one cell wide
 	multicell.test_multicell/2 screen.test_soft_hyphen/0
+
+on purpose: a picture relative to a virtual one shows; the recording has none of those that placeholders show
+	graphics.test_image_parents/1
 
 on purpose: a zero width space is dropped
 	screen.test_zwj/0

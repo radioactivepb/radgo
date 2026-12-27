@@ -114,6 +114,7 @@ func FuzzScreen(f *testing.F) {
 	f.Add([]byte("\x1b]52;c;aGVsbG8=\x07\x1b]99;i=1:d=0;hi\x1b\\\x1b]1337;SetUserVar=a=Yg==\x07\x1b[22;0t\x1b[#P\x1b[#Q"), uint8(10), uint8(4))
 	f.Add([]byte("\x1b]66;s=3:w=2:n=1:d=2;abc\a\x1b]66;s=2;de\a\x1b[2;2Hx\x1b[L\x1b]66;w=3;f\a\x1b[P"), uint8(20), uint8(4))
 	f.Add([]byte("\x1b[?69h\x1b[3;9s日本語 wide text\x1b[2;6r\x1b[?6h\x1b[S\x1b[2'}\x1b[3'~\x1b[ @\x1b[2 A\x1b6\x1b9\x1b[4hx\x1b[2;4H\x1bM"), uint8(12), uint8(8))
+	f.Add([]byte("\x1b_Ga=T,f=24,s=1,v=1,i=1,p=1,U=1;AAAA\x1b\\\x1b_Ga=p,i=1,p=2,P=1,H=-1\x1b\\\x1b_Ga=p,i=1,p=3,P=1,Q=2,V=2000000000\x1b\\\x1b[38;5;1m\U0010eeee\u0305\x1b[2;4r\x1b[S"), uint8(5), uint8(5))
 	// Each over the fuzz targets' image budget (B1 of the v2-219-vt review).
 	f.Add([]byte("\x1bPq\"1;1;300;300#1!300~-!300~\x1b\\"), uint8(20), uint8(10))
 	f.Add([]byte("\x1b_Ga=T,f=32,s=200,v=200,o=z;eNrtwYEAAAAAw6D5U1/hAFUBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHwGcR4AAQ==\x1b\\"), uint8(20), uint8(10))
@@ -129,7 +130,7 @@ func FuzzScreen(f *testing.F) {
 		}
 		checkImageBytes(t, s, fuzzImageBytes)
 		if len(s.gfx.images) > maxImages ||
-			len(s.gfx.placements) > maxPlacements || len(s.gfx.virtual) > maxPlacements {
+			len(s.gfx.placements) > maxPlacements || len(s.gfx.virtual) > maxPlacements || len(s.gfx.relative) > maxPlacements {
 			t.Fatalf("images: %d bytes, %d images, %d+%d placements",
 				s.gfx.bytes, len(s.gfx.images), len(s.gfx.placements), len(s.gfx.virtual))
 		}

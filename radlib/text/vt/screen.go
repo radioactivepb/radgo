@@ -500,6 +500,7 @@ func (s *Screen) Write(p []byte) (int, error) {
 // write parses k, after first has run if that is not nil. What comes after a
 // picture that is waited for is kept.
 func (s *Screen) write(k keptOutput, first func()) {
+	defer s.settleRelative()
 	p := k.b
 	s.writes++
 	if !k.paid {

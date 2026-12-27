@@ -93,7 +93,6 @@
 //	CSI n + T                   scrolling back rows from the history (kitty)
 //	CSI > ... SP q              more than one cursor (kitty)
 //	CSI ? 2033 h                reports whether the window can be seen (kitty)
-//	APC G ... P= Q= H= V=       images placed relative to others (kitty)
 //
 // On purpose:
 //
@@ -128,9 +127,9 @@
 //     too long. An OSC with an iTerm2 image may have 85 MiB too, and an
 //     iTerm2 image sent in parts 64 MiB once decoded from base64.
 //   - Images: at most [DefaultMaxImageBytes] (64 MiB) of decoded pixels a
-//     screen ([Options.MaxImageBytes]), 4096 images, 4096 placements and
-//     4096 virtual placements, 1000 frames an image, and 1000 cells either
-//     way for one placement. The oldest images and placements are dropped
+//     screen ([Options.MaxImageBytes]), 4096 images, 4096 placements,
+//     4096 virtual ones and 4096 relative to another (up to 8 levels deep),
+//     1000 frames an image, and 1000 cells either way for one placement. The oldest images and placements are dropped
 //     first. One image may take at most that whole budget as RGBA (4 bytes
 //     a pixel); its size is checked before it is decoded and a larger one is refused (kitty:
 //     EFBIG; sixel: drawing past the limit is dropped; iTerm2: not shown), so decoding one

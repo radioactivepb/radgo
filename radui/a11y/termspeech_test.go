@@ -376,3 +376,59 @@ func TestTerminalStarts(t *testing.T) {
 	keys.Key()
 	step("an arrow key", "~\n|~\n~", keys, false)
 }
+
+// VoiceOver reads all of a terminal that it comes to, until the caret's row
+// is said (radterm #308).
+func TestTerminalArrives(t *testing.T) {
+	const full = "$ seq 3\n1\n2\n3\n$ |"
+	after := func(name, screen string) (r *speechRun) {
+		r = newSpeechRun(true)
+		r.s.arrives = true
+		tr := termTree(textAt(screen))
+		tr.Nodes[2].Name = name
+		r.show(tr)
+		return r
+	}
+	check := func(what string, r *speechRun, want ...string) {
+		t.Helper()
+		if got := r.take(); !slices.Equal(got, want) {
+			t.Errorf("%s: said %q, want %q", what, got, want)
+		}
+	}
+	check("a full screen", after("zsh", full), "$")
+	check("the caret in a row", after("vim", "one\nt|wo\nthree"), "two")
+	check("no prompt", after("make", "one\ntwo\n\n|\n\n"), "two")
+	check("one row", after("zsh", "$ |"))
+	check("a blank one", after("zsh", "|"))
+
+	r := after("zsh", full)
+	r.wait(arriveWait)
+	if len(r.said) > 0 {
+		t.Errorf("said %q over the names", r.said)
+	}
+	r = after(strings.Repeat("long name ", 30), full)
+	r.wait(arriveMost - time.Millisecond)
+	if len(r.said) > 0 {
+		t.Errorf("said %q over a long name", r.said)
+	}
+	check("a long name", r, "$")
+
+	// What comes meanwhile is newer.
+	r = after("zsh", full)
+	r.show(termTree(textAt("$ seq 3\n1\n2\n3\n$ l|")))
+	check("a letter", r)
+	r = after("zsh", full)
+	r.show(termTree(textAt("$ seq 3\n1\n2\n3\n$ sl\nno sl\n$ |")))
+	check("output", r, "sl/no sl/$")
+	r = after("zsh", full)
+	away := termTree(textAt(full))
+	away.Focus = 3
+	r.show(away)
+	check("the focus went on", r)
+	r.show(termTree(textAt(full)))
+	check("and came back", r, "$")
+	// Not where the reader is quiet by itself.
+	r = newSpeechRun(true)
+	r.show(termTree(textAt(full)))
+	check("another reader", r)
+}

@@ -63,7 +63,7 @@ The adapter works out what a terminal (RoleTerminal) printed from one tree to th
 - what a full\-screen program draws away from its cursor, and the screen that comes back when it ends;
 - what is at the caret again after the size or the scroll position changed.
 
-On Linux the adapter sends text events and Orca decides. On Windows it raises the notification that Windows Terminal does (TerminalTextOutput), up to 50 ms after the output, and on macOS an announcement once the output has paused for 150 ms (or gone on for 2 seconds), since each cuts off the one before it. While output keeps coming, 100 rows are said, and the last 20 when it stops. On macOS the terminal does not tell of the value and caret that came with announced output: VoiceOver would read the caret's row over the announcement. A braille display may show the old row until the next change. What is said is tested, on Windows against the package's fake UI Automation; VoiceOver has read it on macOS 27, and Narrator only in part.
+On Linux the adapter sends text events and Orca decides. On Windows it raises the notification that Windows Terminal does (TerminalTextOutput), up to 50 ms after the output, and on macOS an announcement once the output has paused for 150 ms (or gone on for 2 seconds), since each cuts off the one before it. While output keeps coming, 100 rows are said, and the last 20 when it stops. On macOS the terminal does not tell of the value and caret that came with announced output: VoiceOver would read the caret's row over the announcement. A braille display may show the old row until the next change. What is said is tested, on Windows against the package's fake UI Automation; VoiceOver has read it on macOS 27, and Narrator on Windows Server 2025.
 
 ### Announcements, invalid and busy states, and checking names
 
@@ -341,8 +341,10 @@ type Node struct {
     Role Role
     Name string
     // Description says more about the node, such as a setting's value or
-    // a command's keys. On macOS and Windows a row with no children has it
-    // in its name, which is what those screen readers read.
+    // a command's keys. Screen readers say it with the name, or after it.
+    // On macOS and Windows a new one of the node with the focus is said too,
+    // a text field's once the typing pauses, and a row with no children
+    // has it in its name, which those screen readers read.
     Description string
     States      State
     // Bounds is the node's rectangle in the window's content area, in

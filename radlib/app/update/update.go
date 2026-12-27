@@ -281,7 +281,7 @@ type Updater struct {
 	// administrator rights (sys/elevate). See "Administrator rights" in
 	// the package doc; main must call ServeHelper.
 	//
-	// Experimental: new in 1.2.
+	// Experimental: new in 1.3.
 	Elevate *ElevateOptions
 }
 

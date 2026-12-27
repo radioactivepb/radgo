@@ -22,7 +22,7 @@ import (
 // ElevateOptions configures updates with administrator rights
 // (Updater.Elevate). The zero value is ready to use.
 //
-// Experimental: new in 1.2.
+// Experimental: new in 1.3.
 type ElevateOptions struct {
 	// Window is the HWND that owns the prompt on Windows, so that it opens
 	// in front. Zero means none.
@@ -260,7 +260,7 @@ func (r *Release) applyElevated(ctx context.Context) error {
 // commands to a copy of it, whose MaxMessage is at least 2 MiB. Names that
 // start with "radgo." are taken.
 //
-// Experimental: new in 1.2.
+// Experimental: new in 1.3.
 func (u *Updater) ServeHelper(ctx context.Context, s *elevate.Server) error {
 	var srv elevate.Server
 	if s != nil {

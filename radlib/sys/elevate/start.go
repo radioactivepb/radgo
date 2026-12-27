@@ -32,7 +32,7 @@ func Start(ctx context.Context, opt *Options) (*Helper, error) {
 // beside its own program: any program can start the helper without Start,
 // also a copy of it that lies somewhere else.
 //
-// Experimental: new in 1.2.
+// Experimental: new in 1.3.
 func CheckPath(p string) error { return checkPath(p) }
 
 // CheckFolder is CheckPath's rule for a folder that programs are to be put

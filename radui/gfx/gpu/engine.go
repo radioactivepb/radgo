@@ -76,8 +76,10 @@ type display struct {
 	show       screen
 	engine     *engine  // nil until the card is open
 	opening    *opening // that the display waits for
-	number     uint64   // of the card that was opened
-	recheck    bool     // the screen may be another card's now
+	surfaces   map[*surface]struct{}
+	renewal    renewal
+	number     uint64 // of the card that was opened
+	recheck    bool   // the screen may be another card's now
 	err        error
 	about      render.Card
 }
@@ -88,8 +90,9 @@ type engine struct {
 	card    *openedCard
 	display *display
 	painter *paint.Painter
-	users   int  // windows, and the display
-	worked  bool // the screen took a frame of some window
+	users   int       // windows, and the display
+	worked  bool      // the screen took a frame of some window
+	last    time.Time // when a window had its last frame
 }
 
 func (e *engine) drop() {
@@ -118,6 +121,9 @@ func (d *display) open() error {
 	if d.engine != nil && d.engine.card.Err() != nil {
 		d.engine.drop()
 		d.engine = nil
+	}
+	if d.engine == nil {
+		d.renewal.drop(d)
 	}
 	if d.engine != nil || d.err != nil {
 		return d.err
@@ -160,6 +166,7 @@ func (d *display) Close() {
 		d.cards.leave(d.opening, d)
 		d.opening = nil
 	}
+	d.renewal.drop(d)
 	if d.engine != nil {
 		d.engine.drop()
 		d.engine = nil
@@ -181,7 +188,12 @@ func (d *display) newWindow(o render.WindowOptions, newChain func(card device.De
 		return nil, err
 	}
 	d.engine.users++
-	return &surface{engine: d.engine, chain: chain, options: o}, nil
+	s := &surface{engine: d.engine, chain: chain, options: o}
+	if d.surfaces == nil {
+		d.surfaces = map[*surface]struct{}{}
+	}
+	d.surfaces[s] = struct{}{}
+	return s, nil
 }
 
 // surface draws a window.
@@ -209,9 +221,10 @@ const restPause = time.Second
 
 func (s *surface) lookLater() {
 	s.looking, s.seen = true, s.frames
+	wake := s.display.wake // s.display is read through s.engine, which can change
 	time.AfterFunc(restPause, func() {
 		s.due.Store(true)
-		s.display.wake()
+		wake()
 	})
 }
 
@@ -224,6 +237,9 @@ func (s *surface) look() {
 	}
 	if s.frames == s.seen {
 		if idle, err := c.Idle(); idle || err != nil {
+			if err == nil {
+				s.display.renew(true)
+			}
 			return
 		}
 	}
@@ -251,6 +267,7 @@ func (s *surface) problem(err error) error {
 }
 
 func (s *surface) Ready(size image.Point) (bool, error) {
+	s.display.renew(false)
 	if ok, err := s.card.Ready(s.display, s.display.wake); !ok {
 		return false, err
 	}
@@ -335,6 +352,7 @@ func (s *surface) End(damage []image.Rectangle, border *gfx.Surface) error {
 	}
 	s.whole, s.worked = true, true
 	s.frames++
+	s.last = time.Now()
 	if !s.looking {
 		s.lookLater()
 	}
@@ -388,6 +406,8 @@ func around(all, in image.Rectangle) []image.Rectangle {
 func (s *surface) Err() error {
 	if s.due.Swap(false) {
 		s.look()
+	} else if s.display.renewal.running() {
+		s.display.renew(true) // what it waited for may be there
 	}
 	return s.card.Err()
 }
@@ -406,5 +426,6 @@ func (s *surface) Close() {
 		s.canvas.Close()
 	}
 	s.freeBorder()
+	delete(s.display.surfaces, s)
 	s.drop()
 }

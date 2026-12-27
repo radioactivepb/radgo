@@ -7,7 +7,7 @@ package documentation (README.md).
 
 | Package | What it does |
 | --- | --- |
-| `gpu` | The `Renderer`. Opens the card in the background, one *surface* per window, tells `radui/window` when it can't draw. `engine.go` and `cards.go` are for every system; `wayland.go`, `windows.go` and `cocoa.go` have what differs. |
+| `gpu` | The `Renderer`. Opens the card in the background, one *surface* per window, tells `radui/window` when it can't draw. `engine.go`, `cards.go` and `renew.go` are for every system; `wayland.go`, `windows.go` and `cocoa.go` have what differs. |
 | `internal/paint` | `gfx.Canvas` on a card: turns paths, pictures, text, shadows and filters into instances of quads. Holds the cache of masks, pictures and shadows. |
 | `internal/device` | What `paint` needs from a card: frames, passes, textures, buffers, 14 programs. No graphics API in it. |
 | `internal/vulkan` | `device.Device` with Vulkan 1.3. |
@@ -42,6 +42,13 @@ a system call.
   CPU renderer and tries the card again later: soon at first, every ten
   minutes if it fails again and again.
 - What the driver allocates stays in the helper.
+- NVIDIA's driver keeps 32 bytes for each frame until its device is destroyed
+  (#650), 7 MB an hour at 60 frames a second. When that comes to 50 MB and no
+  window has drawn for a second, the display opens the card once more in a
+  second helper, copies the windows' canvases there through ordinary memory
+  and ends the first (`renew.go`). The app draws nothing for it. The buffer on
+  the screen stays until the window's next frame. An app that never rests
+  gets the new helper at 200 MB, between two frames.
 
 ## The helper on Windows and macOS
 

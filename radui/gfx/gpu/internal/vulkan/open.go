@@ -436,6 +436,24 @@ func (d *Device) Err() error {
 	return d.err
 }
 
+// Grown returns how many bytes the driver keeps for the frames sent so far.
+// It gives them back only when the device is closed.
+//
+// NVIDIA's driver keeps 32 bytes for each vkQueueSubmit that has a command
+// buffer and exports a sync_file, measured with version 620.85.02 over
+// millions of frames (#650). At 60 frames a second that is 7 MB an hour.
+func (d *Device) Grown() int64 {
+	if d.driver != nvidiaDriver {
+		return 0
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return int64(d.serial) * 32
+}
+
+// nvidiaDriver is VK_DRIVER_ID_NVIDIA_PROPRIETARY.
+const nvidiaDriver = 4
+
 // Lost returns a channel that is closed when the helper has ended, which is
 // how a card is lost between frames.
 func (d *Device) Lost() <-chan struct{} { return d.p.Done() }

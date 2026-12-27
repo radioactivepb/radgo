@@ -74,6 +74,8 @@ func (d *waylandDisplay) NewWindow(s *wayland.Surface, o render.WindowOptions) (
 
 type waylandChain struct{ *present.Chain }
 
+func (c waylandChain) Renew(card device.Device) { c.Chain.Renew(card.(present.Card)) }
+
 func (c waylandChain) Next(size image.Point) (picture, error) {
 	p, err := c.Chain.Next(size)
 	if p == nil {

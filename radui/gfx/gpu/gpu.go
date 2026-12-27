@@ -56,6 +56,11 @@
 // at all, as during an update of the driver on Windows, it asks at least once
 // a minute.
 //
+// NVIDIA's driver for Linux keeps a little memory for each frame until the
+// helper ends. After 1.6 million frames, or 7 hours of 60 a second, a new
+// helper takes over at a moment when no window draws. The windows show the same
+// as before, and the app hears nothing of it.
+//
 // The card is opened in the background when the first window appears, so an
 // app starts as fast as without it; the CPU renderer draws until then.
 //

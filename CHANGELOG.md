@@ -14,6 +14,14 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## Unreleased (1.1.2)
+
+### RadUI
+
+#### Fixed
+
+- window (Wayland, #676): on KDE Plasma 5.27 at a fractional scale, a partial redraw that reaches the right or bottom edge no longer leaves the old content on the screen.
+
 ## 1.1.1 (2026-12-26)
 
 Release notes: [release/v1.1.1-notes.md](release/v1.1.1-notes.md).

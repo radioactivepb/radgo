@@ -539,6 +539,19 @@ func TestRenew(t *testing.T) {
 		}
 		f.next(size)
 		f.wait(qb, 0)
+
+		// Once more, with nothing asked of the chain since the last frame.
+		p = f.get(size)
+		f.show(p)
+		id := p.buffer.ID()
+		f.chain.Renew(&fakeCard{mods: f.card.mods, implicit: true})
+		q = f.get(size)
+		f.show(q)
+		sb := q.buffer.ID()
+		f.chain.Renew(&fakeCard{mods: f.card.mods, implicit: true})
+		f.wait(id, 0)
+		f.chain.Close()
+		f.wait(sb, 0)
 	}
 }
 

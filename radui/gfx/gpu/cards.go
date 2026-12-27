@@ -113,6 +113,21 @@ func (o *openedCard) forget(e *engine) {
 	delete(o.engines, e)
 }
 
+// moveOn has the displays that still use o change to the card that has taken
+// over from it. They may rest, and wouldn't find out.
+func (o *openedCard) moveOn() {
+	o.cards.mu.Lock()
+	var wake []func()
+	for e := range o.engines {
+		e.display.renewal.due.Store(true)
+		wake = append(wake, e.display.wake)
+	}
+	o.cards.mu.Unlock()
+	for _, f := range wake {
+		f()
+	}
+}
+
 // opening is a card that is being opened.
 type opening struct {
 	before  time.Time // the slot's opened

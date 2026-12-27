@@ -4,6 +4,7 @@ package gpu
 
 import (
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
@@ -32,14 +33,28 @@ var (
 
 var errNotRenewable = errors.New("gpu: the window can't change to another card")
 
-// renewPause is how long a display waits after it couldn't change.
-const renewPause = 10 * time.Minute
+const (
+	// A display rests when its windows had no frame for so long. It is less
+	// than a blinking caret takes from one frame to the next.
+	renewRest = 300 * time.Millisecond
+	// So long a display waits after it couldn't change.
+	renewPause = 10 * time.Minute
+	// A display that found no moment for the new card tries again after so long.
+	renewAgain = time.Minute
+)
+
+// renewWait is how long an open card waits for a good moment. Then it is
+// closed, as two of them take much memory.
+var renewWait = 10 * time.Second
 
 // renewal is the way to a new card.
 type renewal struct {
 	opening *opening    // that the display waits for, or nil
 	card    *openedCard // that is there and not yet used, or nil
+	since   time.Time   // when card came
 	after   time.Time   // not before that
+	timed   bool        // due is set after a while
+	due     atomic.Bool // the display may rest now
 }
 
 func (r *renewal) running() bool { return r.opening != nil || r.card != nil }
@@ -55,50 +70,95 @@ func (r *renewal) drop(d *display) {
 	r.opening, r.card = nil, nil
 }
 
-// renew changes to a new card if that is worth it and the moment is good. It
-// is called with rest false before each frame, and with true after one that no
-// other follows and when the new card may be open.
+// grown returns how much memory the driver keeps for the frames so far.
+func (d *display) grown() int64 {
+	if d.engine == nil || d.engine.card.Err() != nil {
+		return 0 // open sees to it
+	}
+	if g, ok := d.engine.card.Device.(grower); ok {
+		return g.Grown()
+	}
+	return 0
+}
+
+// renewLater has renewNow look whether the display rests once it may. It is
+// called after each frame.
+func (d *display) renewLater() {
+	r := &d.renewal
+	if r.timed || d.grown() < renewAt || time.Now().Before(r.after) {
+		return
+	}
+	r.timed = true
+	wake := d.wake
+	time.AfterFunc(max(renewRest-time.Since(d.engine.last), time.Millisecond), func() {
+		r.due.Store(true)
+		wake()
+	})
+}
+
+// renewNow changes to a new card if the display rests.
+func (d *display) renewNow() {
+	r := &d.renewal
+	if r.due.Swap(false) {
+		r.timed = false
+	} else if r.opening == nil {
+		return
+	}
+	if d.engine != nil && time.Since(d.engine.last) < renewRest {
+		d.renewLater()
+		return
+	}
+	d.renew(true)
+}
+
+// renew changes to a new card if that is worth it. Rest is whether the display
+// rests; it is false before each frame.
 func (d *display) renew(rest bool) {
 	e, r := d.engine, &d.renewal
-	if e == nil || e.card.Err() != nil {
-		return // open sees to it
-	}
-	g, ok := e.card.Device.(grower)
-	if !ok {
+	grown := d.grown()
+	if grown < renewAt {
 		return
-	}
-	grown := g.Grown()
-	rest = rest && time.Since(e.last) >= restPause
-	if grown < renewAt || !rest && grown < renewAnyway {
-		return
-	}
-	if !r.running() {
-		if time.Now().Before(r.after) {
-			return
-		}
-		r.card, r.opening = d.cards.renew(d.number, e.card, d)
 	}
 	if r.opening != nil {
 		card, err := d.cards.opened(r.opening)
 		if card == nil && err == nil {
 			return
 		}
-		r.card, r.opening = card, nil
+		r.card, r.opening, r.since = card, nil, time.Now()
 		if err != nil {
 			r.after = time.Now().Add(renewPause)
 			return
 		}
 	}
+	if r.card != nil && time.Since(r.since) > renewWait && !rest && grown < renewAnyway {
+		r.drop(d)
+		r.after = time.Now().Add(renewAgain)
+	}
+	if !rest && grown < renewAnyway {
+		return
+	}
+	if r.card == nil {
+		if time.Now().Before(r.after) {
+			return
+		}
+		r.card, r.opening = d.cards.renew(d.number, e.card, d)
+		if r.since = time.Now(); r.card == nil {
+			return // d is woken when it is there
+		}
+	}
 	for s := range d.surfaces {
 		if s.engine == e && s.picture != nil {
-			return // in the middle of a frame
+			return // in the middle of a frame, after which it looks again
 		}
 	}
 	card := r.card
 	r.card = nil
 	if err := d.change(card); err != nil {
 		r.after = time.Now().Add(renewPause)
+		return
 	}
+	e.card.moveOn()
+	d.wake() // a window may have waited for a picture of the old card
 }
 
 // moved is what a surface has on the new card.

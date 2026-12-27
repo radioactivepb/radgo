@@ -223,6 +223,60 @@ func TestRenewTooLate(t *testing.T) {
 	}
 }
 
+// A caret that blinks in a window doesn't keep it from resting.
+func TestRenewCaret(t *testing.T) {
+	f := newFixture(t, 2)
+	x := newInFrame(f, image.Pt(64, 50), image.Rect(6, 11, 56, 44), 1)
+	defer x.s.Close()
+	old := x.s.card
+	grow(x.s, renewAt)
+	for end := time.Now().Add(30 * time.Second); x.s.card == old; {
+		if time.Now().After(end) {
+			t.Fatal("no new card")
+		}
+		x.more(t, "blinking")
+		f.poll(func() bool { return x.s.card != old }, 530*time.Millisecond, x.s)
+	}
+	x.more(t, "after")
+}
+
+// A new card that no moment is found for doesn't stay open beside the old one.
+func TestRenewNoMoment(t *testing.T) {
+	defer func(d time.Duration) { renewWait = d }(renewWait)
+	renewWait = 500 * time.Millisecond
+	f := newFixture(t, 2)
+	x := newInFrame(f, image.Pt(64, 50), image.Rect(6, 11, 56, 44), 1)
+	defer x.s.Close()
+	old := x.s.card
+	grow(x.s, renewAt)
+	x.more(t, "before")
+	if !f.poll(func() bool { return f.d.renewal.running() }, 30*time.Second, x.s) {
+		t.Fatal("no new card is opened")
+	}
+	draw := func(ok func() bool, what string) {
+		t.Helper()
+		for end := time.Now().Add(30 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal(what)
+			}
+			x.more(t, "drawing")
+			f.poll(func() bool { return false }, 0, x.s)
+		}
+	}
+	draw(func() bool { return f.d.renewal.card != nil }, "the new card isn't there")
+	draw(func() bool { return !f.d.renewal.running() }, "the new card waits on")
+	draw(func() bool { return testCards.Load() == 1 }, "the new card is still open")
+	if f.poll(func() bool { return x.s.card != old || f.d.renewal.running() }, 2*renewRest, x.s) {
+		t.Error("it is tried again at once")
+	}
+	f.d.renewal.after = time.Time{}
+	x.more(t, "later")
+	if !f.poll(func() bool { return x.s.card != old }, 30*time.Second, x.s) {
+		t.Fatal("no new card later")
+	}
+	x.more(t, "after")
+}
+
 // Displays that share a card also share the new one.
 func TestRenewShared(t *testing.T) {
 	f := newFixture(t, 2)
@@ -235,12 +289,20 @@ func TestRenewShared(t *testing.T) {
 	if !f.poll(func() bool { return x.s.card != old }, 30*time.Second, x.s) {
 		t.Fatal("no new card")
 	}
-	y.more(t, "on the old card")
+	// Its windows rest, and nothing wakes it but this.
+	if !g.d.renewal.due.Load() {
+		t.Error("the other display isn't told")
+	}
 	if !g.poll(func() bool { return y.s.card != old }, 30*time.Second, y.s) {
 		t.Fatal("no new card for the other display")
 	}
 	if x.s.card != y.s.card {
 		t.Error("two new cards")
+	}
+	for end := time.Now().Add(10 * time.Second); testCards.Load() != 1; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d cards are open", testCards.Load())
+		}
 	}
 	x.more(t, "after")
 	y.more(t, "after")

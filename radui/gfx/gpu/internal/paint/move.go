@@ -9,7 +9,7 @@ import (
 
 // MoveTo returns a canvas of p, which can be another device's, with the size
 // and the pixels of c. c stays as it is, but what SaveBackdrop has kept isn't
-// taken along. It goes through ordinary memory and waits for both cards.
+// taken along. It goes through ordinary memory and waits for c's card.
 func (c *Canvas) MoveTo(p *Painter) (*Canvas, error) {
 	n, err := p.NewCanvas(c.size.X, c.size.Y)
 	if err != nil {

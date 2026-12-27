@@ -92,7 +92,7 @@ type engine struct {
 	painter *paint.Painter
 	users   int       // windows, and the display
 	worked  bool      // the screen took a frame of some window
-	last    time.Time // when a window had its last frame
+	last    time.Time // when a window of the display had its last frame
 }
 
 func (e *engine) drop() {
@@ -237,9 +237,6 @@ func (s *surface) look() {
 	}
 	if s.frames == s.seen {
 		if idle, err := c.Idle(); idle || err != nil {
-			if err == nil {
-				s.display.renew(true)
-			}
 			return
 		}
 	}
@@ -353,6 +350,7 @@ func (s *surface) End(damage []image.Rectangle, border *gfx.Surface) error {
 	s.whole, s.worked = true, true
 	s.frames++
 	s.last = time.Now()
+	s.display.renewLater()
 	if !s.looking {
 		s.lookLater()
 	}
@@ -406,15 +404,15 @@ func around(all, in image.Rectangle) []image.Rectangle {
 func (s *surface) Err() error {
 	if s.due.Swap(false) {
 		s.look()
-	} else if s.display.renewal.running() {
-		s.display.renew(true) // what it waited for may be there
 	}
+	s.display.renewNow()
 	return s.card.Err()
 }
 
 func (s *surface) Drop() {
 	s.picture = nil
 	s.canvas.End(nil)
+	s.display.renewLater()
 }
 
 func (s *surface) Close() {

@@ -615,6 +615,9 @@ func (c *Chain) Renew(card Card) {
 	}
 	for _, p := range c.pictures {
 		if c.frames > 0 && p.shown == c.frames {
+			if c.last != nil {
+				c.last.free() // p has been shown since
+			}
 			c.last = p // its wl_buffer has to stay
 			p.Texture.Free()
 		} else {

@@ -44,11 +44,14 @@ a system call.
 - What the driver allocates stays in the helper.
 - NVIDIA's driver keeps 32 bytes for each frame until its device is destroyed
   (#650), 7 MB an hour at 60 frames a second. When that comes to 50 MB and no
-  window has drawn for a second, the display opens the card once more in a
-  second helper, copies the windows' canvases there through ordinary memory
-  and ends the first (`renew.go`). The app draws nothing for it. The buffer on
-  the screen stays until the window's next frame. An app that never rests
-  gets the new helper at 200 MB, between two frames.
+  window has drawn for 0.3 seconds (a caret blinks more slowly), the display
+  opens the card once more in a second helper, copies the windows' canvases
+  there through ordinary memory and ends the first (`renew.go`). The app draws
+  nothing for it. The buffer on the screen stays until the window's next frame.
+  An app that never rests gets the new helper at 200 MB, between two frames.
+  Displays that share a card follow the first one that changed. A display that
+  finds no moment for its new helper closes that after 10 seconds, so that
+  there aren't two for long.
 
 ## The helper on Windows and macOS
 

@@ -273,13 +273,15 @@ func (o *openedCard) drop() {
 	c.mu.Lock()
 	o.users--
 	last := o.users == 0
-	if now := o.slot.card; last && now == o {
-		o.slot.card = o.former // which is still in use, if it isn't nil
-		if o.former == nil && o.Err() == nil {
+	for p := &o.slot.card; last && *p != nil; p = &(*p).former {
+		if *p != o {
+			continue
+		}
+		*p = o.former // which is still in use, if it isn't nil
+		if o.slot.card == nil && o.Err() == nil {
 			o.slot.opens = 0
 		}
-	} else if last && now != nil && now.former == o {
-		now.former = nil
+		break
 	}
 	c.mu.Unlock()
 	if last {

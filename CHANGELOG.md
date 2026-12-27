@@ -30,6 +30,11 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 - cad/cleanup (#622): `MergeCollinear` allocates 330 bytes a piece instead of 5,100 and is four times as fast; `Join` 500 instead of 830.
 
+#### Fixed
+
+- text/vt: the last line of a command's output was lost if it had no line break at its end (`printf hello`) and the prompt of zsh or fish came while the window was dragged wider (#687).
+- text/vt: on Windows, output printed right after a new size is no longer lost in windows of one or two rows, and fewer lines are there twice (#693).
+
 ### RadUI
 
 #### Added
@@ -52,6 +57,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget: Run and RunApp draw Roots without a window last, so a dialog of theirs asked for at the start no longer opens behind a window made at the start (#682).
 - gfx/gpu: on Linux, a graphics card that can't be found for a while after it failed is used again once it is back. Before, the app drew with the CPU until it was restarted (#508).
 - a11y: on macOS, VoiceOver no longer says "selection replaced space" as a terminal's shell starts, and says the window's name before the prompt (PR 685).
+- a11y: on Windows, Narrator no longer goes silent about a terminal's output, and about what an app announces, after another program had the keyboard (#544).
+- a11y: on Windows, Narrator says a new Description of the field or button that has the focus, such as a palette's first match; a text field's once the typing pauses (#657).
+- a11y: on macOS and Windows, a terminal's row that only got another one below it is not said again, as the "~" above the command row when you type ":" in vim (PR 695).
 
 ## 1.1.1 (2026-12-26)
 

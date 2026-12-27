@@ -266,7 +266,7 @@ func RegisterAllUsers(context.Context, App, Types) error
 
 RegisterAllUsers registers for every user of a Windows computer. It is not supported on this system, where packages do that.
 
-Experimental: new in 1.2.
+Experimental: new in 1.3.
 
 <a name="Reveal"></a>
 ## func Reveal
@@ -404,7 +404,7 @@ func UnregisterAllUsers(context.Context, App) error
 
 UnregisterAllUsers is not supported on this system.
 
-Experimental: new in 1.2.
+Experimental: new in 1.3.
 
 <a name="App"></a>
 ## type App

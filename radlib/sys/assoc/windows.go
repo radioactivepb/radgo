@@ -81,7 +81,7 @@ func Register(ctx context.Context, app App, t Types) error {
 // offers. What a user registered or chose for themselves wins over all of
 // it. UnregisterAllUsers removes it.
 //
-// Experimental: new in 1.2.
+// Experimental: new in 1.3.
 func RegisterAllUsers(ctx context.Context, app App, t Types) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("assoc: %w", err)
@@ -106,7 +106,7 @@ func RegisterAllUsers(ctx context.Context, app App, t Types) error {
 // UnregisterAllUsers removes what RegisterAllUsers wrote, by the rules of
 // Unregister. It needs administrator rights.
 //
-// Experimental: new in 1.2.
+// Experimental: new in 1.3.
 func UnregisterAllUsers(ctx context.Context, app App) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("assoc: %w", err)

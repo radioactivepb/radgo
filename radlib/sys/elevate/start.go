@@ -39,7 +39,7 @@ func CheckPath(p string) error { return checkPath(p) }
 // in: only an administrator can change what is in it, and nobody else can
 // put another folder in its place.
 //
-// Experimental: new in 1.2.
+// Experimental: new in 1.3.
 func CheckFolder(p string) error { return checkFolder(p) }
 
 // IsElevated reports whether this process has administrator rights:

@@ -265,7 +265,7 @@ func CheckFolder(p string) error
 
 CheckFolder is CheckPath's rule for a folder that programs are to be put in: only an administrator can change what is in it, and nobody else can put another folder in its place.
 
-Experimental: new in 1.2.
+Experimental: new in 1.3.
 
 <a name="CheckPath"></a>
 ## func CheckPath

@@ -55,7 +55,9 @@ const (
 // toggles the cursor tile and Ctrl (Command) + A selects every tile.
 // Typing letters moves the selection to the next tile whose label
 // (Text) starts with them (type-ahead, as in List; NoTypeAhead turns
-// it off).
+// it off). Keys with Alt are left to the application's shortcuts, except
+// that on macOS Option+Up and Option+Down go to the first and the last
+// tile.
 //
 // With OnRename set, F2 or a slow second click on the selected tile
 // renames it in place; see BeginEdit.
@@ -1129,13 +1131,17 @@ func (g *GridView) keyEvent(e *KeyEvent) bool {
 	if m.Has(window.ModCtrl) && (e.Key == window.KeyPageUp || e.Key == window.KeyPageDown) {
 		return false // next or previous tab (Tabs)
 	}
+	key, ok := altNav(e.Key, m, macKeys)
+	if !ok {
+		return false
+	}
 	cur := g.cursor
 	forward := 1 // Right goes forward, Left back; mirrored right to left
 	if g.rtl() {
 		forward = -1
 	}
 	next := -1
-	switch e.Key {
+	switch key {
 	case window.KeyRight:
 		next = g.stepTile(cur, forward)
 	case window.KeyLeft:

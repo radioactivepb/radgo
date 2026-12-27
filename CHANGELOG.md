@@ -32,6 +32,10 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ### RadUI
 
+#### Added
+
+- widget (Experimental, #690): `Root.ShowMenu` opens a popup menu whose items can change while it is open.
+
 #### Fixed
 
 - window (Wayland, #676): on KDE Plasma 5.27 at a fractional scale, a partial redraw that reaches the right or bottom edge no longer leaves the old content on the screen.

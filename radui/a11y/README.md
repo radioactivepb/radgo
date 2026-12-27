@@ -67,7 +67,7 @@ On Linux the adapter sends text events and Orca decides. On Windows it raises th
 
 ### Announcements, invalid and busy states, and checking names
 
-Adapter.Announce asks the screen reader to say a status change that shows nowhere focusable ("3 files copied"), politely or assertively, as a web live region does. A node's Invalid state marks a value that failed validation and Busy one whose content a background task is still changing. Check walks a tree and reports controls without a name, for tests. Platform mapping: on Linux, Announce sends AT\-SPI's object:announcement event (Orca 46 and later) and Invalid is the invalid\-entry state; these are tested against a private D\-Bus, not yet with Orca. On macOS, Announce posts an NSAccessibility announcement (Polite at medium priority, Assertive at high) and Invalid adds "invalid entry" to the help text, as NSAccessibility has no invalid property; Busy shows only on a progress bar (an indeterminate one). The macOS mapping of Invalid and Busy is untested with VoiceOver (it is built and vetted only). On Windows, Announce raises a UI Automation notification on the window (Polite as MostRecent, Assertive as ImportantMostRecent; nothing before Windows 10 1709), Invalid sets IsDataValidForForm to false, and Busy sets the AriaProperties string to "busy=true" (and hides a progress bar's value, as on macOS); this is tested against the package's fake UI Automation, not yet with Narrator or NVDA. Elsewhere Announce does nothing.
+Adapter.Announce asks the screen reader to say a status change that shows nowhere focusable ("3 files copied"), politely or assertively, as a web live region does. A node's Invalid state marks a value that failed validation and Busy one whose content a background task is still changing. Check walks a tree and reports controls without a name, for tests. Platform mapping: on Linux, Announce sends AT\-SPI's object:announcement event (Orca 46 and later) and Invalid is the invalid\-entry state; these are tested against a private D\-Bus, not yet with Orca. On macOS, Announce posts an NSAccessibility announcement (Polite at medium priority, Assertive at high) and Invalid adds "invalid entry" to the help text, as NSAccessibility has no invalid property; Busy shows only on a progress bar (an indeterminate one). The macOS mapping of Invalid and Busy is untested with VoiceOver (it is built and vetted only). On Windows, Announce raises a UI Automation notification on the window (Polite as MostRecent, Assertive as ImportantMostRecent; nothing before Windows 10 1709), Invalid sets IsDataValidForForm to false, and Busy sets the AriaProperties string to "busy=true" (and hides a progress bar's value, as on macOS); this is tested against the package's fake UI Automation, and Announce was heard with Narrator, but not yet with NVDA. Elsewhere Announce does nothing.
 
 ### When to use it
 
@@ -341,8 +341,10 @@ type Node struct {
     Role Role
     Name string
     // Description says more about the node, such as a setting's value or
-    // a command's keys. On macOS and Windows a row with no children has it
-    // in its name, which is what those screen readers read.
+    // a command's keys. Screen readers say it with the name, or after it.
+    // On macOS and Windows a new one of the node with the focus is said too,
+    // a text field's once the typing pauses, and a row with no children
+    // has it in its name, which those screen readers read.
     Description string
     States      State
     // Bounds is the node's rectangle in the window's content area, in

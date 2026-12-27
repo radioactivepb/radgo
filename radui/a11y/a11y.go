@@ -227,7 +227,8 @@
 // the next change. Nor does it tell of what a shell draws in a blank
 // terminal before its first prompt, which is announced after the window's
 // name. What is said is tested, on Windows against the package's fake UI
-// Automation; VoiceOver has read it on macOS 27, and Narrator only in part.
+// Automation; VoiceOver has read it on macOS 27, and Narrator on Windows 11
+// and Windows Server 2025.
 //
 // # Announcements, invalid and busy states, and checking names
 //
@@ -250,8 +251,8 @@
 // Invalid sets IsDataValidForForm to false, and Busy sets the
 // AriaProperties string to "busy=true" (and hides a progress bar's
 // value, as on macOS); this is tested against the package's fake UI
-// Automation, not yet with Narrator or NVDA. Elsewhere Announce does
-// nothing.
+// Automation, and Announce was heard with Narrator, but not yet with NVDA.
+// Elsewhere Announce does nothing.
 //
 // # When to use it
 //
@@ -633,8 +634,10 @@ type Node struct {
 	Role Role
 	Name string
 	// Description says more about the node, such as a setting's value or
-	// a command's keys. On macOS and Windows a row with no children has it
-	// in its name, which is what those screen readers read.
+	// a command's keys. Screen readers say it with the name, or after it.
+	// On macOS and Windows a new one of the node with the focus is said too,
+	// a text field's once the typing pauses, and a row with no children
+	// has it in its name, which those screen readers read.
 	Description string
 	States      State
 	// Bounds is the node's rectangle in the window's content area, in

@@ -320,8 +320,8 @@ func TestUIATreeMapping(t *testing.T) {
 	if v, _ := prop(root, uiaNamePropertyID); v != "App" {
 		t.Errorf("root name %v", v)
 	}
-	if v, _ := prop(root, uiaControlTypePropertyID); v != nil {
-		t.Errorf("root answers control type %v; the host provider does", v)
+	if v, _ := prop(root, uiaControlTypePropertyID); v != int32(uiaWindowControlTypeID) {
+		t.Errorf("root control type %v, want a window: Narrator stops listening to another (#544)", v)
 	}
 
 	// Bounds: origin (100, 200) plus logical * 1.5.

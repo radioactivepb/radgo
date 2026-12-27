@@ -55,6 +55,7 @@ type slot struct {
 	failed  time.Time     // when that was
 	pause   time.Duration // from then on
 	missed  int           // openings in a row that found the card away
+	worked  bool          // it was open before
 }
 
 // openedCard is a card that displays use.
@@ -199,11 +200,14 @@ func (c *cards) renew(number uint64, old *openedCard, d *display) (*openedCard, 
 // run opens a card for those that wait for it.
 func (c *cards) run(s *slot, o *opening, number uint64, open func(uint64) (device.Device, error)) {
 	d, err := open(number)
-	gone := err != nil && away(err)
+	c.mu.Lock()
+	// What a card or driver lacks it will lack again. But if this one has
+	// worked, it lacks nothing: it isn't there, or its driver can't start yet,
+	// as after a long sleep or while the driver is updated.
+	gone := err != nil && (away(err) || s.worked && !passing(err))
 	if gone {
 		err = awayError{err}
 	}
-	c.mu.Lock()
 	s.opening, s.failure, o.err = nil, nil, err
 	s.pause = crashPause
 	if gone {
@@ -214,7 +218,7 @@ func (c *cards) run(s *slot, o *opening, number uint64, open func(uint64) (devic
 	}
 	alone := false
 	if err != nil {
-		if passing(err) {
+		if gone || passing(err) {
 			s.failure, s.failed = err, time.Now()
 		}
 		if !o.renews && (gone || !passing(err)) {
@@ -222,7 +226,7 @@ func (c *cards) run(s *slot, o *opening, number uint64, open func(uint64) (devic
 		}
 	} else {
 		o.card = &openedCard{Device: d, cards: c, slot: s, users: len(o.waiting)}
-		s.card = o.card
+		s.card, s.worked = o.card, true
 		if alone = len(o.waiting) == 0; alone {
 			o.card.users = 1
 		}

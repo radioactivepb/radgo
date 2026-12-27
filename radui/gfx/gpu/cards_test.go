@@ -325,6 +325,37 @@ func TestDisplaysCardAway(t *testing.T) {
 	y.Close()
 }
 
+// A card that has worked and now isn't found, or that its driver can't start,
+// as after a long sleep, is only away. For a card that never worked, the same
+// error is final.
+func TestDisplaysCardNotFound(t *testing.T) {
+	f := newFixture(t, 1)
+	real := openCard
+	defer func() { openCard = real }()
+	x := f.window(render.WindowOptions{})
+	kill(t, x.card.Device)
+	x.Close()
+	opened := f.slot().opened
+	none := errors.New("no graphics card can be used")
+	openCard = func(uint64) (device.Device, error) { return nil, none }
+	for i := range 6 {
+		if w, err := f.newWindow(render.WindowOptions{}); w != nil || err != nil {
+			t.Fatalf("%d: NewWindow = %v, %v while the card opens", i, w, err)
+		}
+		f.wait()
+		w, err := f.newWindow(render.WindowOptions{})
+		if w != nil || !errors.Is(err, none) || errors.Is(err, render.ErrUnsupported) || !errors.Is(err, render.ErrBusy) {
+			t.Fatalf("%d: NewWindow = %v, %v", i, w, err)
+		}
+		rested(f)
+	}
+	if s := f.slot(); s.opens != 1 || s.opened != opened {
+		t.Errorf("counts as opened %d times", s.opens)
+	}
+	openCard = real
+	f.window(render.WindowOptions{}).Close()
+}
+
 // slot returns a copy of the only slot.
 func (f *fixture) slot() slot {
 	f.d.cards.mu.Lock()

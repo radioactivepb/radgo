@@ -318,3 +318,42 @@ func TestSpeechParts(t *testing.T) {
 		t.Error("parts of nothing")
 	}
 }
+
+// While a shell starts in a blank terminal, what it draws is no edit: zsh
+// writes a mark and a row of blanks, and takes them back (radterm #308). It
+// is over once the prompt is said, or with the first key.
+func TestTerminalStarts(t *testing.T) {
+	blanks := strings.Repeat(" ", 78)
+	r := newSpeechRun(true)
+	step := func(what, screen string, keys TypedKeys, want bool) {
+		t.Helper()
+		tx := textAt(screen)
+		tx.Typed = keys
+		r.show(termTree(tx))
+		if got := r.s.starts(1, 2); got != want {
+			t.Errorf("%s: starting %v, want %v", what, got, want)
+		}
+	}
+	var none TypedKeys
+	step("a new window", "|", none, true)
+	step("zsh's mark", "%"+blanks+"|", none, true)
+	step("taken back", " |", none, true)
+	r.wait(time.Second)
+	step("an empty row", "|", none, true)
+	step("the prompt", "~ % |", none, true)
+	if got, want := r.take(), []string{"~ %"}; !slices.Equal(got, want) {
+		t.Errorf("said %q, want %q", got, want)
+	}
+	step("said", "~ % |", none, false)
+	step("cleared", "|", none, false)
+
+	r = newSpeechRun(true)
+	step("a new window", "|", none, true)
+	var keys TypedKeys
+	keys.Text("l")
+	step("a letter before the prompt", "l|", keys, false)
+
+	r = newSpeechRun(true)
+	step("a window with a prompt", "~ % |", none, false)
+	step("erased", "|", none, false)
+}

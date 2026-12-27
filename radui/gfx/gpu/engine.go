@@ -137,7 +137,7 @@ func (d *display) open() error {
 		var err error
 		if card, err = d.cards.opened(d.opening); err != nil {
 			d.opening = nil
-			if passing(err) {
+			if errors.As(err, new(awayError)) || passing(err) {
 				return err // the window asks again after a while
 			}
 			d.err = unsupported(err)

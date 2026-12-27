@@ -479,6 +479,21 @@ func TestTerminalE2E(t *testing.T) {
 		if got, want := names(0), []string{"AXSelectedTextChanged"}; !slices.Equal(got, want) {
 			t.Errorf("the caret moved: %q, want %q", got, want)
 		}
+		// A shell that starts in a blank terminal is no user who edits.
+		ad.Remove(1)
+		show("", 0)
+		names(0)
+		show("%"+strings.Repeat(" ", 78), 79)
+		show(" ", 1)
+		show("", 0)
+		show("~ % ", 4)
+		if got, want := names(time.Second), []string{"AXAnnouncementRequested ~ %"}; !slices.Equal(got, want) {
+			t.Errorf("a shell starts: %q, want %q", got, want)
+		}
+		show("~ % l", 5)
+		if got, want := names(0), []string{"AXSelectedTextChanged", "AXValueChanged"}; !slices.Equal(got, want) {
+			t.Errorf("typed at its prompt: %q, want %q", got, want)
+		}
 	})
 }
 

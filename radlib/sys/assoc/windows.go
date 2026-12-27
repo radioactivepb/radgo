@@ -62,11 +62,59 @@ func Register(ctx context.Context, app App, t Types) error {
 	if err != nil {
 		return err
 	}
-	ops, _, err := winRegisterPlan(app, exec, t, mime.ExtensionsByType, winReadManifest(app.ID))
+	ops, _, err := winRegisterPlan(app, exec, t, mime.ExtensionsByType, winReadManifest(win32.HKEY_CURRENT_USER, app.ID))
 	if err != nil {
 		return err
 	}
-	return winRun(ctx, ops)
+	return winRun(ctx, win32.HKEY_CURRENT_USER, ops)
+}
+
+// RegisterAllUsers is Register for every user of the computer
+// (HKEY_LOCAL_MACHINE\Software\Classes). It needs administrator rights,
+// and App.Exec must name a program that only an administrator can change:
+// every user's shell will start it. Set App.Exec, never leave it to the
+// running executable.
+//
+// What is there of other programs stays: a URL scheme that another program
+// registered for all users is left out, and an extension that has a default
+// or a Content Type keeps it. The program is then one that "Open with"
+// offers. What a user registered or chose for themselves wins over all of
+// it. UnregisterAllUsers removes it.
+//
+// Experimental: new in 1.2.
+func RegisterAllUsers(ctx context.Context, app App, t Types) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("assoc: %w", err)
+	}
+	if err := checkID(app.ID); err != nil {
+		return err
+	}
+	if len(app.Exec) == 0 {
+		return errors.New("assoc: RegisterAllUsers needs App.Exec")
+	}
+	there := func(key, name string) string {
+		v, _ := win32.RegString(win32.HKEY_LOCAL_MACHINE, winClasses+key, name)
+		return v
+	}
+	ops, _, err := winRegisterPlanFor(app, app.Exec, t, mime.ExtensionsByType, winReadManifest(win32.HKEY_LOCAL_MACHINE, app.ID), there)
+	if err != nil {
+		return err
+	}
+	return winRun(ctx, win32.HKEY_LOCAL_MACHINE, ops)
+}
+
+// UnregisterAllUsers removes what RegisterAllUsers wrote, by the rules of
+// Unregister. It needs administrator rights.
+//
+// Experimental: new in 1.2.
+func UnregisterAllUsers(ctx context.Context, app App) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("assoc: %w", err)
+	}
+	if err := checkID(app.ID); err != nil {
+		return err
+	}
+	return winRun(ctx, win32.HKEY_LOCAL_MACHINE, winUnregisterPlan(app, winReadManifest(win32.HKEY_LOCAL_MACHINE, app.ID)))
 }
 
 // Unregister removes what Register wrote for the app: its
@@ -81,12 +129,12 @@ func Unregister(ctx context.Context, app App) error {
 	if err := checkID(app.ID); err != nil {
 		return err
 	}
-	return winRun(ctx, winUnregisterPlan(app, winReadManifest(app.ID)))
+	return winRun(ctx, win32.HKEY_CURRENT_USER, winUnregisterPlan(app, winReadManifest(win32.HKEY_CURRENT_USER, app.ID)))
 }
 
-func winReadManifest(id string) winManifest {
-	s, _ := win32.RegString(win32.HKEY_CURRENT_USER, winManifestKey+id, "Schemes")
-	f, _ := win32.RegString(win32.HKEY_CURRENT_USER, winManifestKey+id, "Files")
+func winReadManifest(hive win32.HKEY, id string) winManifest {
+	s, _ := win32.RegString(hive, winManifestKey+id, "Schemes")
+	f, _ := win32.RegString(hive, winManifestKey+id, "Files")
 	return parseWinManifest(s, f)
 }
 
@@ -97,8 +145,7 @@ func winNotFound(err error) bool {
 
 // winRun applies the changes, then tells the shell the associations
 // changed.
-func winRun(ctx context.Context, ops []winOp) error {
-	const hkcu = win32.HKEY_CURRENT_USER
+func winRun(ctx context.Context, hive win32.HKEY, ops []winOp) error {
 	changed := false
 	defer func() {
 		if changed {
@@ -110,20 +157,20 @@ func winRun(ctx context.Context, ops []winOp) error {
 			return fmt.Errorf("assoc: %w", err)
 		}
 		if op.guarded {
-			if v, err := win32.RegString(hkcu, op.key, op.name); err != nil || v != op.data {
+			if v, err := win32.RegString(hive, op.key, op.name); err != nil || v != op.data {
 				continue
 			}
 		}
 		var err error
 		switch op.kind {
 		case winSet:
-			err = win32.RegSetString(hkcu, op.key, op.name, op.data)
+			err = win32.RegSetString(hive, op.key, op.name, op.data)
 		case winDelValue:
-			err = win32.RegDeleteValue(hkcu, op.key, op.name)
+			err = win32.RegDeleteValue(hive, op.key, op.name)
 		case winDelTree:
-			err = win32.RegDeleteTree(hkcu, op.key)
+			err = win32.RegDeleteTree(hive, op.key)
 		case winDelEmpty:
-			if winDeleteEmptyKey(op.key) != nil {
+			if winDeleteEmptyKey(hive, op.key) != nil {
 				continue // in use (a subkey), or gone: an empty key does no harm
 			}
 		}
@@ -131,7 +178,11 @@ func winRun(ctx context.Context, ops []winOp) error {
 			continue
 		}
 		if err != nil {
-			return fmt.Errorf(`assoc: registry HKCU\%s: %w`, op.key, err)
+			root := "HKCU"
+			if hive == win32.HKEY_LOCAL_MACHINE {
+				root = "HKLM"
+			}
+			return fmt.Errorf(`assoc: registry %s\%s: %w`, root, op.key, err)
 		}
 		changed = true
 	}
@@ -142,11 +193,14 @@ func winRun(ctx context.Context, ops []winOp) error {
 // and no subkey; a key with a value stays without an error. HKCU's
 // Software\Classes is itself a registry link, to HKEY_USERS\<SID>_Classes,
 // so the key is opened there: RegDeleteKeyNoLink follows no link.
-func winDeleteEmptyKey(key string) error {
+func winDeleteEmptyKey(hive win32.HKEY, key string) error {
 	const hkeyUsers win32.HKEY = 0x80000003
 	sub, ok := strings.CutPrefix(key, winClasses)
 	if !ok || sub == "" {
 		return syscall.EINVAL
+	}
+	if hive != win32.HKEY_CURRENT_USER {
+		return win32.RegDeleteKeyNoLink(hive, key, nil)
 	}
 	u, err := user.Current()
 	if err != nil {
@@ -219,7 +273,8 @@ func IsDefault(app App, t Types) (bool, error) {
 		if !strings.EqualFold(winSchemeDefault(s), s) {
 			return false, nil
 		}
-		if owner, err := win32.RegString(win32.HKEY_CURRENT_USER, winClasses+s, winOwner); err != nil || owner != app.ID {
+		// As the shell sees it: a user's own key wins over all users'.
+		if owner, err := win32.RegString(win32.HKEY_CLASSES_ROOT, s, winOwner); err != nil || owner != app.ID {
 			return false, nil
 		}
 	}

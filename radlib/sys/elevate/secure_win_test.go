@@ -523,3 +523,14 @@ func TestValidPipeName(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckWinFolderForm(t *testing.T) {
+	for p, ok := range map[string]bool{`C:\Program Files\Pad`: true, `C:\Program Files\Pad\`: false, `\\host\share\Pad`: false, `Pad`: false, `C:\a\..\b`: false} {
+		if err := winDirForm(p); (err == nil) != ok {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	if winPathForm(`C:\Program Files\Pad`) == nil {
+		t.Error("a folder passed as a program")
+	}
+}

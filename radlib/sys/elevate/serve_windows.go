@@ -9,6 +9,7 @@ import (
 	"os"
 	"syscall"
 
+	"git.radon.win/radon/radgo/radlib/internal/privilege"
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
@@ -27,21 +28,11 @@ func splitArgs(args []string) (string, []string, error) {
 	return args[2], args[3:], nil
 }
 
-// prepare resets the environment (SR0 B2). In admin approval mode the
-// elevated process gets the user's own environment, HKCU\Environment
-// included, which the unelevated user can write; so nothing of it is
-// kept. Then the working folder is System32.
+// prepare resets the environment and the working folder (SR0 B2).
 func prepare() (Caller, error) {
 	c := Caller{UID: -1}
-	win, err := win32.GetSystemWindowsDirectory()
-	if err != nil {
-		return c, fmt.Errorf("elevate: Windows folder: %w", err)
-	}
-	sys32 := win + `\System32`
-	os.Clearenv()
-	fixedEnv("SystemRoot="+win, "windir="+win, "PATH="+sys32+";"+win, "TEMP="+win+`\Temp`, "TMP="+win+`\Temp`)
-	if err := os.Chdir(sys32); err != nil {
-		return c, err
+	if err := privilege.ResetEnv(); err != nil {
+		return c, fmt.Errorf("elevate: %w", err)
 	}
 	return c, nil
 }

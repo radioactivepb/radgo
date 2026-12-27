@@ -95,10 +95,12 @@ func main() {
 - [func Open(ctx context.Context, target string) error](<#Open>)
 - [func OpenWith(ctx context.Context, h Handler, targets ...string) error](<#OpenWith>)
 - [func Register(ctx context.Context, app App, t Types) error](<#Register>)
+- [func RegisterAllUsers(context.Context, App, Types) error](<#RegisterAllUsers>)
 - [func Reveal(ctx context.Context, paths ...string) error](<#Reveal>)
 - [func ShowDefaultAppsSettings(ctx context.Context) error](<#ShowDefaultAppsSettings>)
 - [func Targets(args []string, dir string) (urls []\*url.URL, files []string)](<#Targets>)
 - [func Unregister(ctx context.Context, app App) error](<#Unregister>)
+- [func UnregisterAllUsers(context.Context, App) error](<#UnregisterAllUsers>)
 - [type App](<#App>)
 - [type FileType](<#FileType>)
 - [type Handler](<#Handler>)
@@ -255,6 +257,17 @@ The ID must be usable as a file name, schemes must follow RFC 3986 and MIME type
 
 ctx bounds the cache refresh, which runs update\-desktop\-database and update\-mime\-database (each also capped at 20 seconds). If ctx ends, the tools are stopped and the error wraps ctx.Err(); the files written before that stay in place, and desktops pick them up on their own.
 
+<a name="RegisterAllUsers"></a>
+## func RegisterAllUsers
+
+```go
+func RegisterAllUsers(context.Context, App, Types) error
+```
+
+RegisterAllUsers registers for every user of a Windows computer. It is not supported on this system, where packages do that.
+
+Experimental: new in 1.2.
+
 <a name="Reveal"></a>
 ## func Reveal
 
@@ -381,6 +394,17 @@ func main() {
 
 </p>
 </details>
+
+<a name="UnregisterAllUsers"></a>
+## func UnregisterAllUsers
+
+```go
+func UnregisterAllUsers(context.Context, App) error
+```
+
+UnregisterAllUsers is not supported on this system.
+
+Experimental: new in 1.2.
 
 <a name="App"></a>
 ## type App

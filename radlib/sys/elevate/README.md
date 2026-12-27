@@ -183,6 +183,7 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
+- [func CheckFolder(p string) error](<#CheckFolder>)
 - [func CheckPath(p string) error](<#CheckPath>)
 - [func IsElevated() bool](<#IsElevated>)
 - [func IsHelper(args []string) bool](<#IsHelper>)
@@ -254,6 +255,17 @@ var (
     ErrVersion = errs.Kind("elevate: the helper and the app were built with different versions of radgo", errProtocol)
 )
 ```
+
+<a name="CheckFolder"></a>
+## func CheckFolder
+
+```go
+func CheckFolder(p string) error
+```
+
+CheckFolder is CheckPath's rule for a folder that programs are to be put in: only an administrator can change what is in it, and nobody else can put another folder in its place.
+
+Experimental: new in 1.2.
 
 <a name="CheckPath"></a>
 ## func CheckPath

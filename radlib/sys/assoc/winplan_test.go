@@ -385,3 +385,40 @@ func TestWinOwnProgID(t *testing.T) {
 		}
 	}
 }
+
+// For all users there is no user's own key over what others wrote, so what
+// is there of other programs stays.
+func TestWinRegisterPlanAllUsers(t *testing.T) {
+	app := App{ID: "org.example.Pad", Name: "Pad"}
+	types := Types{
+		Schemes: []string{"pad", "other"},
+		Files: []FileType{
+			{MIME: "text/x-pad", Patterns: []string{"*.pad"}},
+			{MIME: "application/json", Patterns: []string{"*.json"}},
+		},
+	}
+	there := map[string]string{
+		"other|":                    "URL:Other",
+		".json|":                    "jsonfile",
+		".json|Content Type":        "application/json",
+		"other|" + winOwner:         "org.example.Other",
+		`other\shell\open\command|`: `"C:\other.exe" "%1"`,
+	}
+	ops, m, err := winRegisterPlanFor(app, []string{`C:\pad.exe`}, types, winPlanByType, winManifest{},
+		func(key, name string) string { return there[key+"|"+name] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := m.schemesValue(), "pad"; got != want {
+		t.Errorf("schemes %q, want %q", got, want)
+	}
+	// No MIME type for .json: Unregister would remove the one that is there.
+	if got, want := m.filesValue(), ".json=org.example.Pad.json=;.pad=org.example.Pad.pad=text/x-pad"; got != want {
+		t.Errorf("files %q, want %q", got, want)
+	}
+	for _, op := range ops {
+		if op.key == winClasses+".json" || strings.HasPrefix(op.key, winClasses+"other") {
+			t.Errorf("changes %s, value %q", op.key, op.name)
+		}
+	}
+}

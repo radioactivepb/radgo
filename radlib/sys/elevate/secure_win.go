@@ -184,8 +184,32 @@ func checkWindows(fsys winFS, p string) error {
 			return err
 		}
 	}
+	return checkWinFolders(fsys, winDir(p))
+}
+
+// checkWinFolder is the rule for a folder that programs are to be put in.
+func checkWinFolder(fsys winFS, p string) error {
+	if err := winDirForm(p); err != nil {
+		return err
+	}
+	fp, err := fsys.finalPath(p)
+	if err != nil {
+		return &PathError{p, "final path: " + err.Error()}
+	}
+	fp, ok := strings.CutPrefix(fp, `\\?\`)
+	if !ok || !strings.EqualFold(fp, p) {
+		return &PathError{p, "is not its own final path " + strconv.Quote(fp) + " (a short name, a link or a junction)"}
+	}
+	if t := fsys.driveType(p[:3]); t != driveFixed {
+		return &PathError{p, fmt.Sprintf("not on a fixed drive (drive type %d)", t)}
+	}
+	return checkWinFolders(fsys, p)
+}
+
+// checkWinFolders checks the program's folder dir and every folder above it.
+func checkWinFolders(fsys winFS, dir string) error {
 	bad := uint32(badExeDir)
-	for dir := winDir(p); ; dir = winDir(dir) {
+	for ; ; dir = winDir(dir) {
 		if len(dir) == 3 {
 			// The drive root cannot be renamed, so DELETE there does
 			// not matter; when it is the program's own folder, the
@@ -235,6 +259,17 @@ func winDir(p string) string {
 // ".." component, none ending in a dot or space (Windows drops those, so
 // two names would open one file), and a .exe name.
 func winPathForm(p string) error {
+	if err := winDirForm(p); err != nil {
+		return err
+	}
+	if !strings.EqualFold(p[len(p)-4:], ".exe") {
+		return &PathError{p, "not a .exe file"}
+	}
+	return nil
+}
+
+// winDirForm is winPathForm for a folder.
+func winDirForm(p string) error {
 	bad := func(why string) error { return &PathError{p, why} }
 	if len(p) < 4 || !(p[0] >= 'A' && p[0] <= 'Z' || p[0] >= 'a' && p[0] <= 'z') || p[1] != ':' || p[2] != '\\' {
 		return bad(`not an absolute X:\ path`)
@@ -254,9 +289,6 @@ func winPathForm(p string) error {
 				return bad("has a control character")
 			}
 		}
-	}
-	if !strings.EqualFold(p[len(p)-4:], ".exe") {
-		return bad("not a .exe file")
 	}
 	return nil
 }

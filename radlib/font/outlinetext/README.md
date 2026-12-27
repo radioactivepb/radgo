@@ -10,7 +10,9 @@ Package outlinetext recognises text that was drawn as filled glyph outlines rath
 
 It is not OCR on pixels. Every glyph outline of a line of text is compared with the same glyph of a known font rendered at the line's em size and baseline, using a coverage score that tolerates the coordinate quantisation of plot files. Characters made of several pieces, touching kerned pairs, rotated and upside\-down lines and vertical text are handled; runs are split at large gaps and spaces are put back.
 
-The templates come from the text's own font when it is given ([Options](<#Options>).Regular), else the installed Arial or Helvetica, else the bundled Liberation Sans (SIL Open Font License, fonts/OFL.txt), which is metric\-compatible with Arial. With the bundled font the recogniser also tries a footless "1", Liberation stretched to Arial's cap height, a re\-reading of a line as capitals, and look\-alike rules (S rather than \$, round brackets rather than braces, Q when the shape descends), so Arial and Helvetica text reads without the font.
+The templates come from the text's own font when it is given ([Options](<#Options>).Regular), else the installed Arial or Helvetica, else the bundled Liberation Sans (SIL Open Font License, fonts/OFL.txt), which is metric\-compatible with Arial. With the bundled font the recogniser also tries a footless "1", Liberation stretched to Arial's cap height, a re\-reading of a line as capitals, and look\-alike rules (S rather than \$, round brackets rather than braces, Q when the shape descends), so Arial and Helvetica text reads without the font. A line of a few letters that the voted weight and variant reads poorly is read with the others too. Lettering set wider or narrower than the font, as with a CAD width factor, is read at its own width ([Run](<#Run>).Width).
+
+Programs that draw with Python put DejaVu Sans Condensed in place of a font they lack, so that is a template font too (bundled, see fonts/DejaVu\-LICENSE.txt). It takes a line only where it explains clearly more of it than the text's font does.
 
 ```
 rz, err := outlinetext.New(nil)
@@ -26,17 +28,21 @@ Some programs write every ring as a polygon of its own. A polygon inside another
 
 Filled shapes that are not text (hatch dots, arrowheads, symbols) are mostly rejected before scoring by two font\-independent shape facts: a template is tried only on a cluster with as many counters (holes) and a similar solidity (area over convex hull area), and a convex blob is never read as two touching letters. In a single polygon, a counter joined to the outline by a zero\-width bridge is also counted, once the edges such input has twice, in opposite directions, cancel. See [Options](<#Options>).ShapeTol, MaxPairSolidity and NoHoleMatch.
 
-Doubtful lettering stays out: words of which a good part does not read, and lettering wider or narrower than the template font with letters that do not read (a logo), give no run at all, and a ring that is a circle inside and out is a symbol, not an "O", unless the template font's own "O" is a circle.
+Recognised words are also put right from what stands around them: a bar is an I or an l by the letters beside it, a percent sign of another font is one after a number, an underscore belongs to its word and a rule under it does not, and the dot of an i or an accent belongs to its letter.
 
-The character set is ASCII letters, digits and punctuation plus °±µØΩ²³.
+Doubtful lettering stays out: a word with a sign against it that was not read (a footnote mark, an asterisk), words of which a good part does not read, and lettering wider or narrower than the template font with letters that do not read (a logo), give no run at all, and a ring that is a circle inside and out is a symbol, not an "O", unless the template font's own "O" is a circle.
+
+So does lettering in another typeface. Its letters often fit a template, but not always the right one ("S" as "5"), so the typeface is judged over all letters of a size, or of the page: by how wide each kind of letter is and how far apart they stand, against the template font (typeface.go). A line of eight letters or more that is clearly in the template font reads whatever stands beside it, and one that is clearly not stays out from four letters on. What is too little to tell stays as read. Lettering of the template font set narrow or wide is judged at that width, when its longer lines read well at it. A word with a letter that is not in the character set, such as an "å", stays out too, and the words beside it read.
+
+The character set is ASCII letters, digits and punctuation, °±µØΔΩ²³, Ç and ç, and the vowels and Ñ with a grave, acute, circumflex, tilde or diaeresis as Western European languages have them (font.go lists them).
 
 ### Untrusted input
 
-Work grows with the number of glyph\-sized shapes. Before a template is rasterised for a shape, the share of its box each one fills is compared, so solid blobs, dots and squares (grids, hatching, filled symbols) are tried only against the few solid glyphs: a row of 1,000 small squares takes milliseconds instead of seconds. A page can still hold up to Options.MaxPolys glyph\-like shapes, so bound the time with RecognizeContext and a deadline. Comparing the outlines of polygons whose boxes touch has a work limit, but shapes made to be slow can still take many seconds (20,000 squares one inside the other took about 7 on one machine, more on a busy one), so do not rely on it in place of a deadline. Past it, and for two polygons with very many edges side by side, polygons whose boxes touch are joined without a look at their outlines, and one whose box is inside another's makes the whole shape even\-odd: a counter that is a polygon of its own is still a hole, but shapes that only lean over each other are not told apart. A deadline that passes during that work stops it within some hundredths of a second, plus the time to go over one pair of polygons.
+Work grows with the number of glyph\-sized shapes. Before a template is rasterised for a shape, the share of its box each one fills is compared, so solid blobs, dots and squares (grids, hatching, filled symbols) are tried only against the few solid glyphs: a row of 1,000 small squares takes milliseconds instead of seconds. A page can still hold up to Options.MaxPolys glyph\-like shapes, so bound the time with RecognizeContext and a deadline. Comparing the outlines of polygons whose boxes touch has a work limit, but shapes made to be slow can still take many seconds (20,000 squares one inside the other took about 7 on one machine, more on a busy one), so do not rely on it in place of a deadline. Past it, and for two polygons with very many edges side by side, polygons whose boxes touch are joined without a look at their outlines, and one whose box is inside another's makes the whole shape even\-odd: a counter that is a polygon of its own is still a hole, but shapes that only lean over each other are not told apart. A deadline that passes during that work stops it within some hundredths of a second, plus the time to go over one pair of polygons. Polygons too large for text ([Options](<#Options>).MaxCapH) are not compared with each other, and more than some thousand million pairs side by side give [ErrTooLarge](<#ErrTooLarge>).
 
 ### Status
 
-Experimental: the tests read labels drawn in the bundled Liberation Sans, whole and cut into pieces as a printer driver does; an optional one reads 40 labels in other fonts, and gets 97% of the characters right in FreeSans and 80% in DejaVu Sans. Fonts other than Arial\-like sans serifs (SHX stroke fonts, serif faces) are not supported.
+Experimental: the tests read labels drawn in the bundled Liberation Sans, whole and cut into pieces as a printer driver does; an optional one reads 40 labels in other fonts, and gets 36 of them exactly right in FreeSans and FreeSans Bold and 30 in DejaVu Sans. Other fonts than these, Arial, Helvetica and DejaVu Sans Condensed (SHX stroke fonts, serif faces) are not supported: their lettering is mostly left out, but not all of it, and short labels in them may read wrong.
 
 <details><summary>Example</summary>
 <p>
@@ -89,11 +95,16 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
+- [func ArialAdvance(r rune) (w float64, ok bool)](<#ArialAdvance>)
+- [func Bundled() (regular, bold []byte)](<#Bundled>)
 - [type Glyph](<#Glyph>)
 - [type Options](<#Options>)
+- [type Outline](<#Outline>)
 - [type Poly](<#Poly>)
 - [type Recognizer](<#Recognizer>)
   - [func New(opt \*Options) (\*Recognizer, error)](<#New>)
+  - [func (rz \*Recognizer) Advance(char string) float64](<#Recognizer.Advance>)
+  - [func (rz \*Recognizer) Outlines(char string, bold bool) (out []Outline)](<#Recognizer.Outlines>)
   - [func (rz \*Recognizer) Recognize(polys []Poly) ([]Run, error)](<#Recognizer.Recognize>)
   - [func (rz \*Recognizer) RecognizeContext(ctx context.Context, polys []Poly) ([]Run, error)](<#Recognizer.RecognizeContext>)
 - [type Run](<#Run>)
@@ -130,6 +141,24 @@ var ErrBadOption = errors.New("outlinetext: invalid option")
 ```go
 var ErrTooLarge = errors.New("outlinetext: too many polygons")
 ```
+
+<a name="ArialAdvance"></a>
+## func ArialAdvance
+
+```go
+func ArialAdvance(r rune) (w float64, ok bool)
+```
+
+ArialAdvance is how far Arial moves on after a character, in em, also for one that a [Recognizer](<#Recognizer>) does not read. It comes from the bundled Liberation Sans, which has Arial's widths. ok is false when that font does not have the character.
+
+<a name="Bundled"></a>
+## func Bundled
+
+```go
+func Bundled() (regular, bold []byte)
+```
+
+Bundled returns the TrueType files of Liberation Sans that are built into the package: the template font a [Recognizer](<#Recognizer>) uses when it has no other. The bytes are the caller's own.
 
 <a name="Glyph"></a>
 ## type Glyph
@@ -222,6 +251,19 @@ type Options struct {
 }
 ```
 
+<a name="Outline"></a>
+## type Outline
+
+Outline is a character as a [Recognizer](<#Recognizer>) holds it: its closed outlines in em, the pen's origin at (0, 0) and y up.
+
+```go
+type Outline struct {
+    Rings [][]drawing.Point
+    Adv   float64 // how far the pen moves on, in em
+    CapH  float64 // height of the font's capitals, in em
+}
+```
+
 <a name="Poly"></a>
 ## type Poly
 
@@ -244,7 +286,7 @@ type Poly struct {
     // other ink. A character is taken for strips when they are three
     // quarters of its area or more.
     Strip bool
-    Tag   int // caller's index
+    Tag   int // caller's index, returned in Run.Tags; it need not be unique
 }
 ```
 
@@ -268,6 +310,24 @@ func New(opt *Options) (*Recognizer, error)
 
 New loads the template fonts and returns a recognizer. It returns an error if Options.Regular or Bold is not a usable font. The recognizer keeps the font data but not opt.
 
+<a name="Recognizer.Advance"></a>
+### func (\*Recognizer) Advance
+
+```go
+func (rz *Recognizer) Advance(char string) float64
+```
+
+Advance returns how far the regular template font moves on after a character, as a multiple of its size. For a character it has no template of, it returns the width of the space; [ArialAdvance](<#ArialAdvance>) knows more.
+
+<a name="Recognizer.Outlines"></a>
+### func (\*Recognizer) Outlines
+
+```go
+func (rz *Recognizer) Outlines(char string, bold bool) (out []Outline)
+```
+
+Outlines returns every shape the recognizer tries for a character in one weight: of the template font and its variants and of the bundled DejaVu Sans Condensed. A character that is not read has none. A caller can set them over the shapes of a run to see how well they fit. The rings are the caller's own.
+
 <a name="Recognizer.Recognize"></a>
 ### func (\*Recognizer) Recognize
 
@@ -275,7 +335,7 @@ New loads the template fonts and returns a recognizer. It returns an error if Op
 func (rz *Recognizer) Recognize(polys []Poly) ([]Run, error)
 ```
 
-Recognize finds text among the polygons and returns it as runs, best first by score. Each polygon is used by at most one run (see Run.Tags). It does not keep polys. It returns an error wrapping ErrTooLarge for more than Options.MaxPolys polygons.
+Recognize finds text among the polygons and returns it as runs, best first by score. Each polygon is used by at most one run (see Run.Tags). It does not keep polys. It returns an error wrapping ErrTooLarge for more than Options.MaxPolys polygons, or for so many over each other that comparing them would take minutes.
 
 Recognition costs roughly linear time in the number of glyph\-sized shapes, which on hostile input can be minutes; use RecognizeContext to bound it.
 
@@ -350,9 +410,10 @@ type Run struct {
     Size   float64 // em size in drawing units
     CapH   float64 // cap height in drawing units
     Angle  float64 // radians
+    Width  float64 // how wide the letters are set, as a multiple of the font's
     Bold   bool
     Key    string
-    Tags   []int // polygons consumed
+    Tags   []int // Poly.Tag of each polygon consumed
     Score  float64
     // contains filtered or unexported fields
 }

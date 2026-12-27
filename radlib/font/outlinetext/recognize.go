@@ -6,11 +6,14 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/bits"
 	"os"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/font/sysfont"
@@ -36,7 +39,7 @@ type Poly struct {
 	// other ink. A character is taken for strips when they are three
 	// quarters of its area or more.
 	Strip bool
-	Tag   int // caller's index
+	Tag   int // caller's index, returned in Run.Tags; it need not be unique
 }
 
 // Glyph is a recognised character with its pen origin and advance end.
@@ -44,7 +47,13 @@ type Glyph struct {
 	Rune        string
 	Origin, End drawing.Point
 	kind        inkKind
-	tags        []int // polygons of the cluster (on its first glyph)
+	tags        []int // indexes of the cluster's polygons (on its first glyph)
+	score       float64
+	// For misfit, in em: how much wider the ink is than the template's, and
+	// the room before it over what the font leaves. NaN: not known.
+	off, gap float64
+	ink      float64 // the template's ink width in em, 0 where off is NaN
+	cut      bool    // in a word that has lost a sign (markCut)
 }
 
 // Run is a recognised piece of text on one baseline.
@@ -53,12 +62,18 @@ type Run struct {
 	Size   float64 // em size in drawing units
 	CapH   float64 // cap height in drawing units
 	Angle  float64 // radians
+	Width  float64 // how wide the letters are set, as a multiple of the font's
 	Bold   bool
 	Key    string
-	Tags   []int // polygons consumed
+	Tags   []int // Poly.Tag of each polygon consumed
 	Score  float64
 
-	doubt bool // see markPartWords: not text after all, and nor are Tags
+	// A sign that was not read stands against the first or the last word,
+	// which is then no whole word (cutWords).
+	cutHead, cutTail bool
+	doubt            bool  // see markPartWords: not text after all, and nor are Tags
+	substitute       bool  // read with a DejaVu face, see dropForeign
+	shadow           []Run // the line as the other faces read it
 }
 
 // Text returns the run's string.
@@ -187,6 +202,9 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 type Recognizer struct {
 	opt   Options
 	faces []*face
+	// own is how many of faces stand for the drawing's font; the rest are
+	// the DejaVu faces put in its place by programs that lack it.
+	own int
 }
 
 // New loads the template fonts and returns a recognizer. It returns an
@@ -263,31 +281,48 @@ func New(opt *Options) (*Recognizer, error) {
 		// line-level face vote keeps whichever fits.
 		faces = append(faces, r.scaledY(1.045), b.scaledY(1.045))
 	}
+	own := len(faces)
+	// Whatever the drawing's font, a program that lacked it may have put
+	// another in its place.
+	for _, f := range []struct {
+		name string
+		data []byte
+		bold bool
+	}{{"dejavu", dejaVuTTF, false}, {"dejavu-bold", dejaVuBoldTTF, true}} {
+		d, err := loadFace(f.name, f.data, f.bold)
+		if err != nil {
+			return nil, fmt.Errorf("outlinetext: %s font: %w", f.name, err)
+		}
+		d.substitute = true
+		faces = append(faces, d)
+	}
 	// A line can be read with the other weight's templates (the face
 	// vote picks one face per line), so a template accepts the solidity
 	// range of its character over all faces and variants.
-	lo, hi := map[string]float64{}, map[string]float64{}
-	for _, f := range faces {
-		for _, t := range f.glyphs {
-			t.holes = holeCount(t.rings)
-			if strings.Contains("Oo0", t.r) {
-				t.round = circular(t)
+	for _, group := range [][]*face{faces[:own], faces[own:]} {
+		lo, hi := map[string]float64{}, map[string]float64{}
+		for _, f := range group {
+			for _, t := range f.glyphs {
+				t.holes = holeCount(t.rings)
+				if strings.Contains("Oo0", t.r) {
+					t.round = circular(t)
+				}
+				s := solidity(t.rings)
+				if v, ok := lo[t.r]; !ok || s < v {
+					lo[t.r] = s
+				}
+				if v, ok := hi[t.r]; !ok || s > v {
+					hi[t.r] = s
+				}
 			}
-			s := solidity(t.rings)
-			if v, ok := lo[t.r]; !ok || s < v {
-				lo[t.r] = s
-			}
-			if v, ok := hi[t.r]; !ok || s > v {
-				hi[t.r] = s
+		}
+		for _, f := range group {
+			for _, t := range f.glyphs {
+				t.solLo, t.solHi = lo[t.r], hi[t.r]
 			}
 		}
 	}
-	for _, f := range faces {
-		for _, t := range f.glyphs {
-			t.solLo, t.solHi = lo[t.r], hi[t.r]
-		}
-	}
-	return &Recognizer{opt: o, faces: faces}, nil
+	return &Recognizer{opt: o, faces: faces, own: own}, nil
 }
 
 // systemArial returns the installed Arial or Helvetica, regular and bold,
@@ -349,6 +384,7 @@ type framed struct {
 	seamDone       bool
 	sol            float64 // see clusterSolidity
 	solDone        bool
+	percent        bool // a ring, a slash and a ring (joinPercent)
 }
 
 func (f *framed) w() float64 { return f.x1 - f.x0 }
@@ -359,13 +395,18 @@ type rec struct {
 	blobs []blob
 	opt   Options
 	faces []*face
+	own   int             // as in Recognizer
 	done  <-chan struct{} // the context's Done channel
+	// tooMany is set when more polygons lie side by side than makeBlobs
+	// compares.
+	tooMany bool
 }
 
 // Recognize finds text among the polygons and returns it as runs, best
 // first by score. Each polygon is used by at most one run (see Run.Tags).
 // It does not keep polys. It returns an error wrapping ErrTooLarge for
-// more than Options.MaxPolys polygons.
+// more than Options.MaxPolys polygons, or for so many over each other that
+// comparing them would take minutes.
 //
 // Recognition costs roughly linear time in the number of glyph-sized
 // shapes, which on hostile input can be minutes; use RecognizeContext to
@@ -384,11 +425,25 @@ func (rz *Recognizer) RecognizeContext(ctx context.Context, polys []Poly) ([]Run
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	r := &rec{polys: polys, opt: rz.opt, faces: rz.faces, done: ctx.Done()}
+	r := &rec{polys: polys, opt: rz.opt, faces: rz.faces, own: rz.own, done: ctx.Done()}
 	r.makeBlobs()
-	runs := r.run()
+	if r.tooMany {
+		return nil, fmt.Errorf("%w: they lie over each other", ErrTooLarge)
+	}
+	// Words that lost a sign are taken out last: they still tell the
+	// typeface and hold their places until then.
+	runs := cutWords(r.dropPartWords(dropForeign(r.run())))
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	// Until here a run's Tags are indexes into polys: the caller's tags need
+	// not tell the polygons apart.
+	for i := range runs {
+		tags := make([]int, len(runs[i].Tags))
+		for k, p := range runs[i].Tags {
+			tags[k] = polys[p].Tag
+		}
+		runs[i].Tags, runs[i].shadow = tags, nil
 	}
 	return runs, nil
 }
@@ -467,24 +522,52 @@ func (r *rec) makeBlobs() {
 	around := make([][]int, n) // the polygons it lies inside one level up, at most maxAround
 	unsure := make([]bool, n)  // it may be a hole in another, see ringsUnsure
 	touch := &toucher{rec: r}
+	// A polygon too large for text drops the blob it is in, so all such can be
+	// one blob from the start: a page can have a great many over each other.
+	huge, first := make([]bool, n), -1
+	for _, i := range idx {
+		m := 2 * r.opt.MaxCapH
+		if huge[i] = m > 0 && (bbs[i][2]-bbs[i][0] > m || bbs[i][3]-bbs[i][1] > m); !huge[i] {
+			continue
+		}
+		if first < 0 {
+			first = i
+		}
+		par[i] = first
+	}
+	sorted := make([][4]float64, len(idx)) // side by side: there may be billions of pairs
+	for a, i := range idx {
+		sorted[a] = bbs[i]
+	}
+	pairs := touchPairs
 	for a, i := range idx {
 		if a%1024 == 0 && r.stopped() {
 			return
 		}
 		e := r.opt.TouchEps + rounding(bbs[i])
-		for _, j := range idx[a+1:] {
-			if bbs[j][0] > bbs[i][2]+e {
+		p := sorted[a]
+		for b := a + 1; b < len(sorted); b++ {
+			q := &sorted[b]
+			if q[0] > p[2]+e {
 				break
+			}
+			if pairs--; pairs < 0 {
+				r.tooMany = true
+				return
 			}
 			if !touch.spend(1) {
 				return
 			}
-			if r.polys[i].Key != r.polys[j].Key || bbs[j][1] > bbs[i][3]+e || bbs[i][1] > bbs[j][3]+e {
+			if q[1] > p[3]+e || p[1] > q[3]+e {
+				continue
+			}
+			j := idx[b]
+			if huge[i] && huge[j] || r.polys[i].Key != r.polys[j].Key {
 				continue
 			}
 			// idx is in order of the left sides, so j is never around i, and
 			// level[i] is final: all that lies around i came before it.
-			nested := boxInside(bbs[j], bbs[i])
+			nested := !huge[i] && boxInside(bbs[j], bbs[i])
 			if !nested && find(i) == find(j) {
 				continue
 			}
@@ -529,6 +612,16 @@ func (r *rec) makeBlobs() {
 			b.bb[0], b.bb[1] = math.Min(b.bb[0], bbs[i][0]), math.Min(b.bb[1], bbs[i][1])
 			b.bb[2], b.bb[3] = math.Max(b.bb[2], bbs[i][2]), math.Max(b.bb[3], bbs[i][3])
 		}
+		w, h := b.bb[2]-b.bb[0], b.bb[3]-b.bb[1]
+		// A blob whose width or height overflows is never text, and its
+		// infinite size would join every blob beside it into its line
+		// and turn the line's sizes into infinities and NaNs (#86).
+		if math.IsInf(w, 0) || math.IsInf(h, 0) {
+			continue
+		}
+		if r.opt.MaxCapH > 0 && (w > 2*r.opt.MaxCapH || h > 2*r.opt.MaxCapH) {
+			continue
+		}
 		rings, sure := 0, true
 		for _, i := range g {
 			rings += len(r.polys[i].Rings)
@@ -555,16 +648,6 @@ func (r *rec) makeBlobs() {
 					}
 				}
 			}
-		}
-		w, h := b.bb[2]-b.bb[0], b.bb[3]-b.bb[1]
-		// A blob whose width or height overflows is never text, and its
-		// infinite size would join every blob beside it into its line
-		// and turn the line's sizes into infinities and NaNs (#86).
-		if math.IsInf(w, 0) || math.IsInf(h, 0) {
-			continue
-		}
-		if r.opt.MaxCapH > 0 && (w > 2*r.opt.MaxCapH || h > 2*r.opt.MaxCapH) {
-			continue
 		}
 		r.blobs = append(r.blobs, b)
 	}
@@ -635,6 +718,8 @@ func (r *rec) lines(cands []int, a float64) [][]int {
 	if reach <= 0 {
 		reach = math.Inf(1)
 	}
+	var below [][2]int   // a letter and the underscore beside it
+	ruled := []*framed{} // bars that lie under a letter: rules, not underscores
 	for x, i := range idx {
 		if x%1024 == 0 && r.stopped() {
 			return nil
@@ -650,6 +735,19 @@ func (r *rec) lines(cands []int, a float64) [][]int {
 			}
 			hmin, hmax := math.Min(fi.h(), fj.h()), math.Max(fi.h(), fj.h())
 			ov := math.Min(fi.y1, fj.y1) - math.Max(fi.y0, fj.y0)
+			for _, p := range [2][2]int{{i, j}, {j, i}} {
+				switch beside, under := underscore(fr[p[0]], fr[p[1]]); {
+				case beside:
+					below = append(below, p)
+				case under:
+					ruled = append(ruled, fr[p[1]])
+				}
+			}
+			if dotOver(fi, fj) || dotOver(fj, fi) || markOver(fi, fj) && r.accent(cands[i], cands[j], a) ||
+				markOver(fj, fi) && r.accent(cands[j], cands[i], a) {
+				par[find(i)] = find(j)
+				continue
+			}
 			if ov < 0.4*hmin || hmin <= 0 {
 				continue
 			}
@@ -660,6 +758,16 @@ func (r *rec) lines(cands []int, a float64) [][]int {
 			// a much taller neighbour is not part of the same line unless the
 			// small one sits inside its band (punctuation)
 			par[find(i)] = find(j)
+		}
+	}
+	for _, p := range below {
+		a, b := fr[p[0]], fr[p[1]]
+		// Nor is a bar in a row with such a rule: a dashed line.
+		if !slices.ContainsFunc(ruled, func(c *framed) bool {
+			return math.Abs(c.y1-b.y1) < 0.5*b.h() && max(c.x0-b.x1, b.x0-c.x1) < 3*a.h()
+		}) {
+
+			par[find(p[0])] = find(p[1])
 		}
 	}
 	groups := map[int][]int{}
@@ -676,6 +784,55 @@ func (r *rec) lines(cands []int, a float64) [][]int {
 		out = append(out, groups[root])
 	}
 	return out
+}
+
+// underscore looks at whether b is an underscore of the letter a: a flat bar
+// about as wide as a letter, under the baseline, so that it shares no height
+// with the letters of its word. beside is set if it stands next to the
+// letter, as an underscore does, and under if it lies below the letter.
+func underscore(a, b *framed) (beside, under bool) {
+	h := a.h()
+	gap := a.y0 - b.y1
+	if !(gap > 0.05*h && gap < 0.45*h && b.h() < 0.2*h && b.w() > 0.45*h) || a.h() < 0.3*a.w() {
+		return false, false
+	}
+	if over := math.Min(a.x1, b.x1) - math.Max(a.x0, b.x0); over > 0.4*math.Min(a.w(), b.w()) {
+		return false, true
+	}
+	return b.w() < 1.4*h && max(b.x0-a.x1, a.x0-b.x1) < 0.35*h, false
+}
+
+// accent reports whether blob b is shaped like an accent of the letter in
+// blob a, in frame angle.
+func (r *rec) accent(a, b int, angle float64) bool {
+	return r.faces[0].accentShaped(r.frame([]int{a}, angle), r.frame([]int{b}, angle))
+}
+
+// markOver reports whether b is the accent of the letter a: small, close
+// above it and over its middle.
+func markOver(a, b *framed) bool {
+	h := a.h()
+	gap := b.y0 - a.y1
+	mid := (b.x0 + b.x1) / 2
+	wide, lean := 1.2*a.w(), 0.0
+	if a.w() < 0.3*h {
+		// The accent of an í is wider than its stem and leans off it.
+		wide, lean = 3*a.w(), a.w()
+	}
+	return gap > 0.03*h && gap < 0.3*h && b.h() < 0.4*h && b.w() < wide && b.w() > 0.1*h &&
+		mid > a.x0-lean && mid < a.x1+lean
+}
+
+// dotOver reports whether b is the dot of the i or j whose stem is a. Beside
+// low letters only ("rev") nothing else of the line reaches up to it. It
+// stands a fifth of the stem's height above an i and a seventh above a j,
+// a tenth in bold; what lies closer is a piece of a symbol.
+func dotOver(a, b *framed) bool {
+	h := a.h()
+	gap := b.y0 - a.y1
+	return gap > 0.07*h && gap < 0.25*h && a.w() < 0.35*h &&
+		b.h() < 0.3*h && b.w() < 0.35*h && b.w() < 1.5*a.w() && b.w() > 0.4*b.h() && b.w() < 2.5*b.h() &&
+		math.Min(a.x1, b.x1)-math.Max(a.x0, b.x0) >= 0.5*math.Min(a.w(), b.w())
 }
 
 func (r *rec) run() []Run {
@@ -714,30 +871,44 @@ func (r *rec) run() []Run {
 	}
 	results := make([][]Run, len(jobs))
 	var wg sync.WaitGroup
+	var once sync.Once
+	var panicked any // the first panic of a worker
 	next := make(chan int)
-	for w := 0; w < runtime.NumCPU(); w++ {
+	read := func(i int) {
+		// A panic in a goroutine of ours would end the program whatever
+		// the caller recovers, so it is raised again in the caller's.
+		defer func() {
+			if v := recover(); v != nil {
+				once.Do(func() { panicked = v })
+			}
+		}()
+		var best []Run
+		bestScore := 0.0
+		for k, a := range jobs[i].angles {
+			// Prefer upright readings (6/9, u/n). A character alone
+			// ("0", "N") has four: upside down it must fit clearly
+			// better than upright, since many look the same both ways,
+			// and it is read from the right side of the sheet rather
+			// than from the left.
+			weight := [...]float64{1, 0.97, 0.97 * 0.97, 0.97 * 0.97 * 0.98}[k]
+			// A shape scores at most 1, so the angles left cannot
+			// change the result once the best is as good as that.
+			if bestScore >= weight*float64(len(jobs[i].blobs)) {
+				break
+			}
+			rs, sc := r.recognizeLine(jobs[i].blobs, a)
+			if sc *= weight; sc > bestScore {
+				best, bestScore = rs, sc
+			}
+		}
+		results[i] = best
+	}
+	for range min(len(jobs), runtime.GOMAXPROCS(0)) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for i := range next {
-				var best []Run
-				bestScore := 0.0
-				for k, a := range jobs[i].angles {
-					// Prefer upright readings (6/9, u/n), and for a character
-					// alone ("0", "N") the one read from the right side of
-					// the sheet to the one read from the left.
-					weight := [...]float64{1, 0.97, 0.97, 0.97 * 0.98}[k]
-					// A shape scores at most 1, so the angles left cannot
-					// change the result once the best is as good as that.
-					if bestScore >= weight*float64(len(jobs[i].blobs)) {
-						break
-					}
-					rs, sc := r.recognizeLine(jobs[i].blobs, a)
-					if sc *= weight; sc > bestScore {
-						best, bestScore = rs, sc
-					}
-				}
-				results[i] = best
+				read(i)
 			}
 		}()
 	}
@@ -751,6 +922,9 @@ feed:
 	}
 	close(next)
 	wg.Wait()
+	if panicked != nil {
+		panic(panicked)
+	}
 	if r.stopped() {
 		return nil
 	}
@@ -782,6 +956,10 @@ feed:
 	return runs
 }
 
+// wellRead is the mean score per character, spaces counted, from which
+// lettering set at another width than the font's is taken to read well.
+const wellRead = 0.85
+
 type match struct {
 	t      *template
 	f      *face
@@ -803,8 +981,8 @@ func place(c *framed, t *template, em, x, base float64) float64 {
 // buffer. It is not safe for concurrent use.
 type placeCache struct {
 	c       *framed
-	windows map[placeKey][]bool
-	buf     []bool
+	windows map[placeKey][]uint64
+	buf     []uint64
 	edges   []edge
 	fs      fillScratch
 }
@@ -829,33 +1007,24 @@ func placeAbove(c *framed, t *template, em, x, base, floor float64, strict bool,
 	if bits, ok := pc.windows[key]; ok {
 		b0.bits = bits
 	} else {
-		b0.bits = make([]bool, b0.w*b0.h)
+		b0.blank()
 		c.fillInto(&b0)
 		if pc.windows == nil {
-			pc.windows = map[placeKey][]bool{}
+			pc.windows = map[placeKey][]uint64{}
 		}
 		pc.windows[key] = b0.bits
 	}
-	n := b0.w * b0.h
+	n := len(b0.bits)
 	if cap(pc.buf) < n {
-		pc.buf = make([]bool, n)
+		pc.buf = make([]uint64, n)
 	}
 	b1 := b0
 	b1.bits = pc.buf[:n]
-	pc.edges = pc.edges[:0]
-	for _, rg := range t.rings {
-		m := len(rg)
-		for k := 0; k < m; k++ {
-			p, q := rg[k], rg[(k+1)%m]
-			pc.edges = appendEdge(pc.edges,
-				drawing.Point{X: ox + p.X*em, Y: base + p.Y*em},
-				drawing.Point{X: ox + q.X*em, Y: base + q.Y*em})
-		}
-	}
+	pc.edges = placedEdges(pc.edges[:0], t, em, ox, base)
 	box := b1.fillEdges(pc.edges, &pc.fs, false)
 	s := tolerantAbove(&b0, &b1, floor, strict)
 	for j := box.j0; j <= box.j1; j++ {
-		clear(b1.bits[j*b1.w+box.i0 : j*b1.w+box.i1+1])
+		clear(b1.row(j))
 	}
 	return s
 }
@@ -870,10 +1039,10 @@ type scorer struct {
 	dil      *bitmap
 	n        int
 
-	buf   []bool // template raster, all false between calls
+	drawn bitmap // template raster, blank between calls
 	edges []edge
+	hits  []hit
 	winds map[placed]*windRaster
-	sum   []int32
 }
 
 func newScorer(c *framed, em, base float64) *scorer {
@@ -900,18 +1069,8 @@ func (s *scorer) wind(pl placed) *windRaster {
 	if w, ok := s.winds[pl]; ok {
 		return w
 	}
-	em := s.em
-	s.edges = s.edges[:0]
-	for _, rg := range pl.t.rings {
-		n := len(rg)
-		for k := 0; k < n; k++ {
-			p, q := rg[k], rg[(k+1)%n]
-			s.edges = appendEdge(s.edges,
-				drawing.Point{X: pl.ox + p.X*em, Y: s.base + p.Y*em},
-				drawing.Point{X: pl.ox + q.X*em, Y: s.base + q.Y*em})
-		}
-	}
-	w := s.win.windEdges(s.edges)
+	s.edges = placedEdges(s.edges[:0], pl.t, s.em, pl.ox, s.base)
+	w := s.win.windEdges(s.edges, &s.hits)
 	if s.winds == nil {
 		s.winds = map[placed]*windRaster{}
 	}
@@ -937,92 +1096,66 @@ func (s *scorer) scoreAbove(ps []placed, floor float64, strict bool) float64 {
 	if s.n == 0 {
 		return 0
 	}
-	if s.buf == nil {
-		s.buf = make([]bool, len(s.win.bits))
+	if s.drawn.bits == nil {
+		s.drawn = *s.win
+		s.drawn.blank()
 	}
 	var ws [4]*windRaster
 	list := ws[:0]
-	box := pixBox{s.win.w, s.win.h, -1, -1}
+	j0, j1 := s.win.h, -1 // the rows drawn in
 	for _, pl := range ps {
-		w := s.wind(pl)
-		if w.box.empty() {
-			continue
+		if w := s.wind(pl); !w.box.empty() {
+			list = append(list, w)
+			j0, j1 = min(j0, w.box.j0), max(j1, w.box.j1)
 		}
-		list = append(list, w)
-		box = pixBox{min(box.i0, w.box.i0), min(box.j0, w.box.j0), max(box.i1, w.box.i1), max(box.j1, w.box.j1)}
 	}
-	if box.empty() {
-		return 0
-	}
-	w, h := s.win.w, s.win.h
-	win, dil, v := s.win.bits, s.dil.bits, s.buf
+	defer func() {
+		for j := j0; j <= j1; j++ {
+			clear(s.drawn.row(j))
+		}
+	}()
 	nb, mb, in := 0, 0, 0
-	set := pixBox{w, h, -1, -1}
-	if n := box.i1 - box.i0 + 1; cap(s.sum) < n {
-		s.sum = make([]int32, n)
-	}
-	sum := s.sum[:box.i1-box.i0+1]
-	for j := box.j0; j <= box.j1; j++ {
-		clear(sum)
-		for _, r := range list {
-			if j < r.box.j0 || j > r.box.j1 {
-				continue
-			}
-			bw := r.box.i1 - r.box.i0 + 1
-			row := r.wind[(j-r.box.j0)*bw : (j-r.box.j0+1)*bw]
-			dst := sum[r.box.i0-box.i0:]
-			for i, x := range row {
-				dst[i] += x
-			}
-		}
-		for i := box.i0; i <= box.i1; i++ {
-			if sum[i-box.i0] == 0 {
-				continue
-			}
-			k := j*w + i
-			v[k] = true
-			set = pixBox{min(set.i0, i), min(set.j0, j), max(set.i1, i), max(set.j1, j)}
-			nb++
-			if dil[k] {
-				mb++
-			}
-			if win[k] {
-				in++
+	n := words(s.win.w)
+	for i, r := range list {
+		for j := r.box.j0; j <= r.box.j1; j++ {
+			row := s.drawn.row(j)
+			for k, v := range r.ink[(j-r.box.j0)*n:][:n] {
+				// Where two are drawn, their windings may cancel.
+				for both := row[k] & v; both != 0; both &= both - 1 {
+					if x := k*64 + bits.TrailingZeros64(both); windAt(list[:i+1], x, j) == 0 {
+						v &^= both & -both
+						row[k] &^= both & -both
+					}
+				}
+				row[k] |= v
 			}
 		}
 	}
-	if set.empty() {
+	for j := j0; j <= j1; j++ {
+		win, dil := s.win.row(j), s.dil.row(j)
+		for k, v := range s.drawn.row(j) {
+			nb += bits.OnesCount64(v)
+			mb += bits.OnesCount64(v & dil[k])
+			in += bits.OnesCount64(v & win[k])
+		}
+	}
+	if nb == 0 {
 		return 0
 	}
 	if un := s.n + nb - in; un > 0 {
 		ub := 0.5*(float64(mb)/float64(nb)) + 0.5*float64(in)/float64(un)
 		if ub < floor || (strict && ub == floor) {
-			for j := set.j0; j <= set.j1; j++ {
-				clear(v[j*w+set.i0 : j*w+set.i1+1])
-			}
 			return 0
 		}
 	}
 	// cluster pixels with a template pixel in their 3×3 neighbourhood
 	ma := 0
-	for j := max(set.j0-1, 0); j <= min(set.j1+1, h-1); j++ {
-		for i := max(set.i0-1, 0); i <= min(set.i1+1, w-1); i++ {
-			if !win[j*w+i] {
-				continue
-			}
-		near:
-			for y := max(j-1, 0); y <= min(j+1, h-1); y++ {
-				for x := max(i-1, 0); x <= min(i+1, w-1); x++ {
-					if v[y*w+x] {
-						ma++
-						break near
-					}
-				}
+	for j := max(j0-1, 0); j <= min(j1+1, s.win.h-1); j++ {
+		for k, v := range s.win.row(j) {
+			if v != 0 {
+				ma += bits.OnesCount64(v & s.drawn.near(j, k))
 			}
 		}
-	}
-	for j := set.j0; j <= set.j1; j++ {
-		clear(v[j*w+set.i0 : j*w+set.i1+1])
 	}
 	un := s.n + nb - in
 	if un == 0 {
@@ -1030,6 +1163,16 @@ func (s *scorer) scoreAbove(ps []placed, floor float64, strict bool) float64 {
 	}
 	ra, rb := float64(ma)/float64(s.n), float64(mb)/float64(nb)
 	return 0.5*(ra*rb) + 0.5*float64(in)/float64(un)
+}
+
+// windAt is the winding number of pixel (i, j) in all of ws together.
+func windAt(ws []*windRaster, i, j int) (n int32) {
+	for _, w := range ws {
+		if b := w.box; i >= b.i0 && i <= b.i1 && j >= b.j0 && j <= b.j1 {
+			n += w.wind[(j-b.j0)*(b.i1-b.i0+1)+i-b.i0]
+		}
+	}
+	return n
 }
 
 // tidy drops strip-only glyphs standing apart at the ends of a run (wire
@@ -1051,6 +1194,9 @@ func tidy(r *Run, em float64, f *face) {
 			g = g[:len(g)-1]
 		}
 	}
+	if f.substitute {
+		g = dropBarPairs(g, em, f, stub)
+	}
 	// The strokes of a double quote stand 0.18 em apart and two single
 	// quotes typed one after the other 0.19 em, which cannot be told apart
 	// on a plotter's grid; it is taken for the double quote.
@@ -1068,10 +1214,100 @@ func tidy(r *Run, em float64, f *face) {
 		}
 		out = append(out, g[i])
 	}
+	settleBars(out)
 	r.Glyphs = out
 	r.Tags = nil
 	for _, q := range out {
 		r.Tags = append(r.Tags, q.tags...)
+	}
+}
+
+// barRoom is how much further apart than its advance, in em, two bars must
+// be for them to be no letters of one word, and wordRoom how much further a
+// bar must be from the letter beside it than the letters of a word are.
+const barRoom, wordRoom = 0.07, 0.02
+
+// dropBarPairs takes off either end of a run two bars that stand further
+// apart than letters do: the contacts of a drawing. In the drawing's font
+// the second of them is a word of its own, which tidy drops, but the bars
+// of DejaVu are wide enough to reach each other.
+func dropBarPairs(g []Glyph, em float64, f *face, stub func(Glyph) bool) []Glyph {
+	blank := func(q Glyph) bool { return q.Rune == " " }
+	// Lettering may be spaced wide: the bars are held against the closest
+	// letters of the run, two bars side by side left out.
+	wide := math.Inf(1)
+	for i := range len(g) - 1 {
+		if a, b := g[i], g[i+1]; !blank(a) && !blank(b) && !(stub(a) && stub(b)) {
+			wide = min(wide, max(0, a.Origin.Dist(b.Origin)-f.adv(a.Rune)*em))
+		}
+	}
+	loose := func(a, b Glyph, room float64) bool {
+		return a.Origin.Dist(b.Origin) > (f.adv(a.Rune)+room)*em+wide
+	}
+	apart := func(a, b Glyph) bool { return stub(a) && stub(b) && loose(a, b, barRoom) }
+	trim := func() {
+		for len(g) > 0 && blank(g[0]) {
+			g = g[1:]
+		}
+		for len(g) > 0 && blank(g[len(g)-1]) {
+			g = g[:len(g)-1]
+		}
+	}
+	if len(g) > 2 {
+		j := 1
+		for j < len(g)-1 && blank(g[j]) {
+			j++
+		}
+		// The second bar must stand off the word too: it may be its
+		// first letter, an I, with one contact before it.
+		if apart(g[0], g[j]) && (blank(g[j+1]) || loose(g[j], g[j+1], wordRoom)) {
+			g = g[j+1:]
+			trim()
+		}
+	}
+	if len(g) > 2 {
+		i := len(g) - 2
+		for i > 0 && blank(g[i]) {
+			i--
+		}
+		if apart(g[i], g[len(g)-1]) && i > 0 && (blank(g[i-1]) || loose(g[i-1], g[i], wordRoom)) {
+			g = g[:i]
+			trim()
+		}
+	}
+	return g
+}
+
+// settleBars tells I and l apart by the letters beside them: in Arial both
+// are a bar, a hair apart in width. A word in capitals has I, and after a
+// small letter comes l. Where a word does not say, the shape decides.
+func settleBars(g []Glyph) {
+	bar := func(i int) bool { return g[i].Rune == "I" || g[i].Rune == "l" }
+	// beside is the nearest letter from i on in steps of d, past other bars.
+	beside := func(i, d int) rune {
+		for i += d; i >= 0 && i < len(g) && bar(i); i += d {
+		}
+		if i < 0 || i >= len(g) {
+			return 0
+		}
+		return []rune(g[i].Rune)[0]
+	}
+	to := map[int]string{}
+	for i := range g {
+		if !bar(i) {
+			continue
+		}
+		prev, next := beside(i, -1), beside(i, 1)
+		switch {
+		case unicode.IsLower(prev), unicode.IsUpper(prev) && unicode.IsLower(next):
+			to[i] = "l"
+		case unicode.IsUpper(next) && !unicode.IsLetter(prev), unicode.IsUpper(prev) && unicode.IsUpper(next),
+			unicode.IsUpper(prev) && next == '_': // DI_1: a name, in capitals
+			to[i] = "I"
+		}
+	}
+	for i, s := range to {
+		g[i].Rune = s
 	}
 }
 
@@ -1109,19 +1345,14 @@ func (r *rec) recognizeLine(blobs []int, a float64) ([]Run, float64) {
 		fs[i] = r.frame([]int{b}, a)
 	}
 	sort.Slice(fs, func(i, j int) bool { return fs[i].x0 < fs[j].x0 })
+	fs = joinPercent(fs)
 	var cl []*framed
 	for _, f := range fs {
 		if n := len(cl); n > 0 {
 			p := cl[n-1]
 			ov := math.Min(p.x1, f.x1) - math.Max(p.x0, f.x0)
 			if ov >= 0.5*math.Min(p.w(), f.w()) {
-				p.blobs = append(p.blobs, f.blobs...)
-				for _, e := range f.ends {
-					p.ends = append(p.ends, len(p.rings)+e)
-				}
-				p.rings = append(p.rings, f.rings...)
-				p.x0, p.y0 = math.Min(p.x0, f.x0), math.Min(p.y0, f.y0)
-				p.x1, p.y1 = math.Max(p.x1, f.x1), math.Max(p.y1, f.y1)
+				p.add(f)
 				continue
 			}
 		}
@@ -1135,9 +1366,16 @@ func (r *rec) recognizeLine(blobs []int, a float64) ([]Run, float64) {
 	if maxH <= 0 || (r.opt.MinCapH > 0 && maxH < r.opt.MinCapH) {
 		return nil, 0
 	}
-	// pass 1: size-free matching of the taller clusters
-	var ems, bases []float64
-	faceScore := make([]float64, len(r.faces))
+	// pass 1: size-free matching of the taller clusters, with the faces of
+	// the drawing's font (0) and apart from them with the DejaVu faces (1)
+	var vote [2]vote
+	for g := range vote {
+		vote[g].faces = r.faces[:r.own]
+	}
+	vote[1].faces = r.faces[r.own:]
+	for g := range vote {
+		vote[g].score = make([]float64, len(vote[g].faces))
+	}
 	for _, c := range cl {
 		if r.stopped() {
 			return nil, 0
@@ -1145,57 +1383,240 @@ func (r *rec) recognizeLine(blobs []int, a float64) ([]Run, float64) {
 		if c.h() < 0.5*maxH || r.kind(c) == inkBar {
 			continue
 		}
-		var best match
 		pc := &placeCache{c: c}
-		for fi, f := range r.faces {
-			for _, t := range f.glyphs {
-				if t.h() < 0.3 {
-					continue
-				}
-				em := c.h() / t.h()
-				if math.Abs(c.w()/em-t.w()) > 0.12+0.15*t.w() || !r.mayMatch(c, t) {
-					continue
-				}
-				// best is kept only if it reaches MinScore, so a
-				// template that can neither beat it nor reach MinScore
-				// need not be scored in full
-				floor, strict := r.opt.MinScore, false
-				if best.score >= floor {
-					floor, strict = best.score, true
-				}
-				s := placeAbove(c, t, em, c.x0, c.y0-t.minY*em, floor, strict, pc)
-				if s > best.score {
-					best = match{t: t, f: r.faces[fi], score: s, em: em, base: c.y0 - t.minY*em}
+		for g := range vote {
+			var best match
+			for _, f := range vote[g].faces {
+				for _, t := range f.glyphs {
+					if t.h() < 0.3 || t.mark != nil || cedilla(t.r) {
+						// The other letters give the size of a line: a
+						// shape without a mark would take that of a letter
+						// with one.
+						continue
+					}
+					em := c.h() / t.h()
+					if math.Abs(c.w()/em-t.w()) > 0.12+0.15*t.w() || !r.mayMatch(c, t) {
+						continue
+					}
+					// best is kept only if it reaches MinScore, so a
+					// template that can neither beat it nor reach MinScore
+					// need not be scored in full
+					floor, strict := r.opt.MinScore, false
+					if best.score >= floor {
+						floor, strict = best.score, true
+					}
+					s := placeAbove(c, t, em, c.x0, c.y0-t.minY*em, floor, strict, pc)
+					if s > best.score {
+						best = match{t: t, f: f, score: s, em: em, base: c.y0 - t.minY*em}
+					}
 				}
 			}
-		}
-		if best.score >= r.opt.MinScore {
-			ems = append(ems, best.em)
-			bases = append(bases, best.base)
-			for fi, f := range r.faces {
-				if f == best.f {
-					faceScore[fi] += best.score
+			if best.score >= r.opt.MinScore {
+				v := &vote[g]
+				v.ems = append(v.ems, best.em)
+				v.bases = append(v.bases, best.base)
+				v.total += best.score
+				for fi, f := range v.faces {
+					if f == best.f {
+						v.score[fi] += best.score
+					}
 				}
 			}
 		}
 	}
-	if len(ems) == 0 {
+	runs, total := r.readVoted(cl, a, vote[0], maxH)
+	// The DejaVu faces take a line only where they explain clearly more of
+	// it: many of their letters are close to Arial's.
+	if vote[1].total > dejaVuWorth*vote[0].total {
+		runs2, total2 := r.readVoted(cl, a, vote[1], maxH)
+		n, fit := glyphs(runs2), dejaVuFit
+		if n < dejaVuFew {
+			fit = dejaVuSure // a block with two holes is nearly a B
+		}
+		if total2 > total*dejaVuBetter && total2 >= fit*float64(n) && !sameButCase(runs, runs2) && tellsCase(runs2) {
+			if len(runs2) > 0 {
+				runs2[0].shadow = runs
+			}
+			return runs2, total2
+		}
+	}
+	return runs, total
+}
+
+// vote is what the letters of a line say about its face and size.
+type vote struct {
+	faces      []*face
+	score      []float64 // by face
+	total      float64
+	ems, bases []float64
+}
+
+// A line is read with the DejaVu faces too when its letters fit them nearly
+// as well as those of the drawing's font. That reading is kept when it scores
+// this much more and its letters fit: lettering of a third kind matches
+// neither, and a little more of it with DejaVu says nothing.
+const (
+	dejaVuWorth  = 0.97
+	dejaVuBetter = 1.02
+	dejaVuFit    = 0.9 // mean score of a character; its own lettering has 0.98
+	dejaVuFew    = 3   // fewer characters than this must fit dejaVuSure
+	dejaVuSure   = 0.96
+)
+
+// sameButCase reports whether the two readings differ in the case of their
+// letters at most. The shapes of "cs" and "CS" are alike, and only the size
+// tells them apart: the drawing's font says it better.
+func sameButCase(a, b []Run) bool {
+	text := func(runs []Run) string {
+		var s []string
+		for i := range runs {
+			s = append(s, runs[i].Text())
+		}
+		return strings.Join(s, " ")
+	}
+	x, y := text(a), text(b)
+	return x != y && strings.EqualFold(x, y)
+}
+
+// tellsCase reports whether some character of the runs is more than a small
+// or a large one of the same shape: "xcs" alone may as well be "XCS".
+func tellsCase(runs []Run) bool {
+	for i := range runs {
+		if strings.Trim(runs[i].Text(), "cosuvwxzCOSUVWXZ ") != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// glyphs counts the characters of runs, without the spaces.
+func glyphs(runs []Run) (n int) {
+	for _, r := range runs {
+		for _, g := range r.Glyphs {
+			if g.Rune != " " {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// readVoted reads a line with the face that v votes for.
+func (r *rec) readVoted(cl []*framed, a float64, v vote, maxH float64) ([]Run, float64) {
+	if len(v.ems) == 0 {
 		return nil, 0
 	}
-	em, base := median(ems), median(bases)
+	em, base := median(v.ems), median(v.bases)
 	fbest := 0
-	for fi := range r.faces {
-		if faceScore[fi] > faceScore[fbest] {
+	for fi := range v.faces {
+		if v.score[fi] > v.score[fbest] {
 			fbest = fi
 		}
 	}
-	f := r.faces[fbest]
+	f := v.faces[fbest]
+	runs, total := r.readFace(cl, a, f, em, base, maxH)
+	well := clearVote * float64(len(cl))
+	if len(v.ems) > maxVoteless || v.total >= clearVote*float64(len(v.ems)) || total >= well {
+		return runs, total
+	}
+	// Too few letters for a vote, and the voted face reads the line poorly:
+	// the face that fits one shape best at its own size can be the wrong one
+	// ("1" as a bold "l"). Another face is taken only if it reads the line
+	// well, its scores over all the shapes: with every face free to read what
+	// it can, more of logos and other shapes came out as text.
+	for i, g := range v.faces {
+		if i == fbest {
+			continue
+		}
+		if other, t := r.readFace(cl, a, g, em, base, maxH); t > total && t >= well {
+			runs, total = other, t
+		}
+	}
+	return runs, total
+}
+
+// maxVoteless is the most letters a line may have for other faces than the
+// voted one to be tried on it.
+const maxVoteless = 4
+
+// clearVote is the mean score from which the voted face is trusted however
+// few letters voted, and which another face has to reach.
+const clearVote = 0.85
+
+// add makes the shapes of g part of f.
+func (f *framed) add(g *framed) {
+	f.blobs = append(f.blobs, g.blobs...)
+	for _, e := range g.ends {
+		f.ends = append(f.ends, len(f.rings)+e)
+	}
+	f.rings = append(f.rings, g.rings...)
+	f.x0, f.y0 = math.Min(f.x0, g.x0), math.Min(f.y0, g.y0)
+	f.x1, f.y1 = math.Max(f.x1, g.x1), math.Max(f.y1, g.y1)
+	f.percent = false
+}
+
+// joinPercent makes one cluster of the three shapes of a % sign: a slash, a
+// ring at its upper left and one at its lower right. A ring and the slash
+// lie over each other by half the ring or a little less, which is too near
+// the limit for clusters: the sign fell apart and was left off its number.
+// The shapes are sorted by x0.
+func joinPercent(fs []*framed) []*framed {
+	var used []bool
+	for i, s := range fs {
+		if len(s.rings) != 1 || s.h() <= 0 || s.w() > s.h() {
+			continue
+		}
+		// half reports whether f is a ring of about half the slash's height.
+		half := func(f *framed) bool {
+			return len(f.rings) == 2 && f.h() > 0.35*s.h() && f.h() < 0.65*s.h() && f.w() < s.w() &&
+				math.Min(f.x1, s.x1)-math.Max(f.x0, s.x0) > 0.2*f.w()
+		}
+		up, down := -1, -1
+		for j := i - 1; j >= 0 && fs[j].x0 > s.x0-s.w(); j-- {
+			if f := fs[j]; (used == nil || !used[j]) && half(f) && math.Abs(f.y1-s.y1) < 0.1*s.h() {
+				up = j
+				break
+			}
+		}
+		for j := i + 1; up >= 0 && j < len(fs) && fs[j].x0 < s.x1; j++ {
+			if f := fs[j]; half(f) && math.Abs(f.y0-s.y0) < 0.1*s.h() && f.x1 > s.x1 {
+				down = j
+				break
+			}
+		}
+		if down < 0 {
+			continue
+		}
+		if used == nil {
+			used = make([]bool, len(fs))
+		}
+		cp := *fs[up] // fs[up] holds one shape, so nothing is shared with it
+		cp.add(s)
+		cp.add(fs[down])
+		cp.percent = true
+		fs[up], used[i], used[down] = &cp, true, true
+	}
+	if used == nil {
+		return fs
+	}
+	out := fs[:0]
+	for i, f := range fs {
+		if !used[i] {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// readFace reads a line's clusters with one face at em size em, and at the
+// size that makes its tallest clusters, of height maxH, capitals.
+func (r *rec) readFace(cl []*framed, a float64, f *face, em, base, maxH float64) ([]Run, float64) {
 	// The size-free pass can read a line of capitals as a larger line of
 	// lower case (SOV1 as "sov", dropping the 1), most often when the
 	// drawing's font is not available. Also try the size that makes the
 	// tallest characters capitals, and keep the reading that explains
 	// more of the line.
-	runs, total := r.pass2(cl, a, f, em, base)
+	runs, total, width := r.pass2(cl, a, f, em, base)
 	var capBases []float64
 	for _, c := range cl {
 		if c.h() > 0.9*maxH && r.kind(c) != inkBar {
@@ -1203,12 +1624,101 @@ func (r *rec) recognizeLine(blobs []int, a float64) ([]Run, float64) {
 		}
 	}
 	if em2 := maxH / f.capH; len(capBases) > 0 && math.Abs(em2-em) > 0.08*em {
-		if runs2, total2 := r.pass2(cl, a, f, em2, median(capBases)); total2 > total || em2 < em && total2 > sameCase*total {
+		base2 := median(capBases)
+		if runs2, total2, width2 := r.pass2(cl, a, f, em2, base2); total2 > total || em2 < em && total2 > sameCase*total {
+			runs, total, width, em, base = runs2, total2, width2, em2, base2
+		}
+	}
+	// Lettering set wider or narrower than the font fits it poorly, and
+	// letters that touch do not fit at all. At its own width it must read
+	// well, or it is another typeface.
+	if math.Abs(width-1) > minStretch && width > 0.6 && width < 1.6 {
+		n := 0
+		runs2, total2, more := r.pass2(cl, a, f.scaledX(width), em, base)
+		// The first measure is rough where letters were misread.
+		if w := width * more; math.Abs(more-1) > 0.01 && w > 0.6 && w < 1.6 {
+			if runs3, total3, _ := r.pass2(cl, a, f.scaledX(w), em, base); total3 > total2 {
+				runs2, total2, width = runs3, total3, w
+			}
+		}
+		for i := range runs2 {
+			runs2[i].Width = width
+			n += runs2[i].shapes()
+		}
+		if total2 > total && total2 >= wellRead*float64(n) {
 			runs, total = runs2, total2
+		}
+	}
+	if n := r.tall(cl, maxH, nil); n >= minNarrow && total < wellRead*float64(n) {
+		if runs2, total2 := r.readNarrow(cl, a, f, em, base, maxH); total2 > total {
+			return runs2, total2
+		}
+		if em2 := maxH / f.capH; len(capBases) > 0 && math.Abs(em2-em) > 0.02*em {
+			if runs2, total2 := r.readNarrow(cl, a, f, em2, median(capBases), maxH); total2 > total {
+				return runs2, total2
+			}
 		}
 	}
 	return runs, total
 }
+
+// Lettering set narrow, of which too little reads at the font's own width to
+// tell how narrow it is, is tried at a common width. All of it must read
+// then, and well.
+const (
+	commonNarrow = 0.85
+	minNarrow    = 4 // letters
+)
+
+// tall counts the clusters of a line that are as high as letters. If read is
+// not nil, only those with a polygon in it.
+func (r *rec) tall(cl []*framed, maxH float64, read map[int]bool) (n int) {
+	for _, c := range cl {
+		if c.h() > 0.5*maxH && (read == nil || read[r.blobs[c.blobs[0]].polys[0]]) {
+			n++
+		}
+	}
+	return n
+}
+
+// readNarrow reads a line with the face set narrow. It returns nothing if
+// a letter does not read or they do not read well.
+func (r *rec) readNarrow(cl []*framed, a float64, f *face, em, base, maxH float64) (best []Run, most float64) {
+	w := commonNarrow
+	for range 3 {
+		runs, total, more := r.pass2(cl, a, f.scaledX(w), em, base)
+		read, n := map[int]bool{}, 0
+		for i := range runs {
+			runs[i].Width = w
+			for _, t := range runs[i].Tags {
+				read[t] = !runs[i].doubt
+			}
+			n += runs[i].shapes()
+		}
+		if total > most && total >= wellRead*float64(n) && r.tall(cl, maxH, read) == r.tall(cl, maxH, nil) {
+			best, most = runs, total
+		}
+		if w *= more; math.Abs(more-1) < 0.01 || w < 0.6 || w > 1 {
+			break
+		}
+	}
+	return best, most
+}
+
+// shapes is how many shapes the run was read from: two letters that touch
+// are one, with one score.
+func (r *Run) shapes() (n int) {
+	for _, g := range r.Glyphs {
+		if len(g.tags) > 0 {
+			n++
+		}
+	}
+	return n
+}
+
+// minStretch is how far the letters' widths must be off the font's to try
+// the font at their width.
+const minStretch = 0.025
 
 // markFits reports whether a small mark (a period, a hyphen, a quote) has
 // the proportions of template t. The limits above are shares of the em,
@@ -1244,18 +1754,22 @@ func gapSpaces(sp float64) int {
 }
 
 // pass2 recognises the clusters of a line at a fixed em size and baseline.
-func (r *rec) pass2(cl []*framed, a float64, f *face, em, base float64) ([]Run, float64) {
+// width is the median width of the letters over the font's, or 1 when there
+// are too few to tell.
+func (r *rec) pass2(cl []*framed, a float64, f *face, em, base float64) (_ []Run, total, width float64) {
 	if r.opt.MinCapH > 0 && em*f.capH < r.opt.MinCapH {
-		return nil, 0
+		return nil, 0, 1
 	}
 	var runs []Run
-	total := 0.0
 	var cur *Run
 	var lastEnd float64
+	var unread *framed               // the last cluster that did not read, if it is a sign
+	before := -1                     // the run that ends against unread
 	var n [3]int                     // glyphs of each inkKind
 	first, past := 0, 0              // the clusters of cur are among cl[first:past]
 	read := make([]int, len(cl))     // 1 + index in runs of the run each cluster went to; 0 unread
 	wide := make([]float64, len(cl)) // ink width over the template's, for whole letters; 0 unknown, -1 a pair
+	odd := make([]bool, len(cl))     // read with an accent or a cedilla
 	flush := func() {
 		if cur != nil {
 			tidy(cur, em, f)
@@ -1268,7 +1782,7 @@ func (r *rec) pass2(cl []*framed, a float64, f *face, em, base float64) ([]Run, 
 			// quadratic for a long line of runs that are dropped
 			for i := first; i < past; i++ {
 				if read[i] == len(runs)+1 {
-					read[i] = 0
+					read[i], odd[i] = 0, false
 				}
 			}
 		}
@@ -1278,7 +1792,7 @@ func (r *rec) pass2(cl []*framed, a float64, f *face, em, base float64) ([]Run, 
 	alt := map[string]match{}
 	for ci, c := range cl {
 		if r.stopped() {
-			return nil, 0
+			return nil, 0, 1
 		}
 		if c.w() > 4*em || c.h() > 4*em {
 			// Not a character, and too big to rasterise at glyph
@@ -1288,7 +1802,15 @@ func (r *rec) pass2(cl []*framed, a float64, f *face, em, base float64) ([]Run, 
 		}
 		var best match
 		sc := newScorer(c, em, base)
+		accented := c.accented(em)
+		var marked []*template
+		if accented {
+			marked = c.marked(f, em)
+		}
 		for _, t := range f.glyphs {
+			if accented != (t.mark != nil) || accented && !slices.Contains(marked, t) {
+				continue // a mark over the letter is part of it, or it is not
+			}
 			if math.Abs(c.w()-t.w()*em) > 0.12*em+0.2*t.w()*em {
 				continue
 			}
@@ -1328,6 +1850,13 @@ func (r *rec) pass2(cl []*framed, a float64, f *face, em, base float64) ([]Run, 
 			fmt.Fprintf(r.opt.Debug, "outlinetext a=%.0f em=%.4f cl w=%.3f h=%.3f y0=%.3f base=%.3f best=%q %.2f\n", a*180/math.Pi, em, c.w()/em, c.h()/em, (c.y0-base)/em, base, name, best.score)
 		}
 		kind := r.kind(c)
+		if best.score < r.opt.MinScore && c.percent && kind == inkGlyph && r.afterNumber(cur, c, lastEnd, em, f.capH*em, base) {
+			// The % of one font can be far from that of another, but
+			// nothing else after a number is made like this.
+			if t := f.byRune["%"]; t != nil {
+				best = match{t: t, f: f, score: r.opt.MinScore}
+			}
+		}
 		var glyphs []placed
 		score := best.score
 		if best.t != nil && strings.Contains("Oo0", best.t.r) && !best.t.round && c.assembled().circle {
@@ -1337,21 +1866,41 @@ func (r *rec) pass2(cl []*framed, a float64, f *face, em, base float64) ([]Run, 
 		}
 		if best.score >= r.opt.MinScore && !(kind != inkGlyph && !strings.Contains(straightChars, best.t.r)) {
 			glyphs = []placed{{best.t, c.x0 - best.t.minX*em}}
-		} else if kind == inkGlyph && c.w() > 0.45*em {
+		}
+		if poor := best.score < r.opt.MinScore+pairMargin && best.t != nil && c.w() > max((best.t.w()+farOff)*em, farWide*best.t.w()*em); (glyphs == nil || poor) &&
+			kind == inkGlyph && c.w() > 0.45*em {
 			// kerned letters that touch (TA, WY, AV...) form one blob
-			if ps, sc2 := r.splitPair(sc, f); sc2 >= r.opt.MinScore+pairMargin {
+			if ps, sc2 := r.splitPair(sc, f, accented, marked); sc2 >= math.Max(r.opt.MinScore, score)+pairMargin {
 				glyphs, score = ps, sc2
 			}
 		}
 		if glyphs == nil {
+			if isSign(c, em, f.capH*em, base) {
+				unread, before = c, -1
+				if cur != nil && math.Abs(c.x0-lastEnd) < attach*em {
+					if c.drawnAsSign() {
+						cur.cutTail = true
+					}
+					n := len(runs)
+					flush()
+					if len(runs) > n {
+						before = n
+					}
+				}
+			}
 			flush()
 			continue
 		}
 		for gi, pl := range glyphs {
 			t, ox := pl.t, pl.ox
 			end := ox + t.adv*em
+			off, room, ink := math.NaN(), math.NaN(), 0.0
+			if len(glyphs) == 1 {
+				off, ink = c.w()/em-t.w(), t.w()
+			}
 			if cur != nil && gi == 0 {
 				gap := ox - lastEnd
+				room = gap / em
 				if gap > r.opt.MaxGapEm*em || gap < -0.4*em {
 					flush()
 				} else if sp := gap / (f.spaceAdv * em); sp > r.opt.SpaceRatio {
@@ -1365,16 +1914,26 @@ func (r *rec) pass2(cl []*framed, a float64, f *face, em, base float64) ([]Run, 
 			}
 			if cur == nil {
 				first = ci
-				cur = &Run{Size: em, CapH: em * f.capH, Angle: a, Bold: f.bold, Key: r.blobs[c.blobs[0]].key}
+				cur = &Run{Size: em, CapH: em * f.capH, Angle: a, Width: 1, Bold: f.bold, Key: r.blobs[c.blobs[0]].key, substitute: f.substitute}
+				if unread != nil && math.Abs(c.x0-unread.x1) < attach*em {
+					// A rectangle or a triangle may be of the drawing,
+					// but not with letters against both its sides.
+					cur.cutHead = unread.drawnAsSign() || before >= 0
+					if before >= 0 {
+						runs[before].cutTail = true
+					}
+				}
+				unread, before = nil, -1
 			}
 			cur.Glyphs = append(cur.Glyphs, Glyph{Rune: t.r,
 				Origin: unrotPt(drawing.Point{X: ox, Y: base}, a),
-				End:    unrotPt(drawing.Point{X: end, Y: base}, a)})
+				End:    unrotPt(drawing.Point{X: end, Y: base}, a),
+				score:  score / float64(len(glyphs)), off: off, gap: room, ink: ink})
 			lastEnd = end
 		}
 		first := len(cur.Glyphs) - len(glyphs)
 		for _, b := range c.blobs {
-			cur.Glyphs[first].tags = append(cur.Glyphs[first].tags, r.blobTags(b)...)
+			cur.Glyphs[first].tags = append(cur.Glyphs[first].tags, r.blobs[b].polys...)
 		}
 		for k := first; k < len(cur.Glyphs); k++ {
 			cur.Glyphs[k].kind = kind
@@ -1382,17 +1941,158 @@ func (r *rec) pass2(cl []*framed, a float64, f *face, em, base float64) ([]Run, 
 		n[kind]++
 		read[ci] = len(runs) + 1
 		past = ci + 1
+		for _, g := range glyphs {
+			odd[ci] = odd[ci] || g.t.mark != nil || cedilla(g.t.r)
+		}
 		if len(glyphs) > 1 {
 			wide[ci] = -1
-		} else if kind == inkGlyph {
+		} else if kind == inkGlyph && !c.percent {
 			wide[ci] = c.w() / (glyphs[0].t.w() * em)
 		}
 		cur.Score += score
 		total += score
 	}
 	flush()
-	r.markPartWords(cl, read, wide, runs, em, f.capH*em)
-	return runs, total
+	r.markPartWords(cl, read, odd, wide, runs, em, f.capH*em, f.substitute)
+	if f.substitute {
+		markStrange(runs)
+	}
+	markCut(runs)
+	// Thin letters are left out: their width is mostly that of the pen.
+	var ws []float64
+	for i, w := range wide {
+		if w > 0 && read[i] > 0 && cl[i].w() > 0.3*em {
+			ws = append(ws, w)
+		}
+	}
+	if len(ws) < 4 {
+		return runs, total, 1
+	}
+	return runs, total, median(ws)
+}
+
+// attach is the widest gap, in em, between a word and a sign of it: less
+// than a space.
+const attach = 0.2
+
+// isSign reports whether a cluster that did not read looks like a sign of
+// the lettering on the line: smaller than its capitals and at their height,
+// and no dot, which is read on its own later, nor a ring or a long bar. A
+// lost sign is small or raised; symbols as high as the capitals are drawn
+// against labels.
+func isSign(c *framed, em, capH, base float64) bool {
+	size := math.Max(c.w(), c.h())
+	in := math.Min(c.y1, base+capH) - math.Max(c.y0, base)
+	return size > 0.28*em && c.h() < 0.6*capH && c.w() < em &&
+		in > 0.5*math.Min(c.h(), capH) && !c.assembled().circle
+}
+
+// drawnAsSign reports whether a cluster has the outline of a sign such as an
+// asterisk: many corners, or a hole, and not convex all round. Arrowheads and
+// bars are drawn against labels too.
+func (c *framed) drawnAsSign() bool {
+	n, dents := 0, 0
+	for _, ring := range c.rings {
+		n += len(ring)
+		turn := [2]bool{}
+		for i, p := range ring {
+			q, s := ring[(i+1)%len(ring)], ring[(i+2)%len(ring)]
+			x := (q.X-p.X)*(s.Y-q.Y) - (q.Y-p.Y)*(s.X-q.X)
+			turn[0], turn[1] = turn[0] || x > 0, turn[1] || x < 0
+		}
+		if turn[0] && turn[1] {
+			dents++
+		}
+	}
+	return n >= 8 && (dents > 0 || len(c.rings) > 1)
+}
+
+// A line set in a DejaVu face fits its templates all but exactly: one whose
+// letters fit exactScore as the median does not end in a letter that fits
+// less than strangeScore. That is a symbol beside it.
+const exactScore, strangeScore = 0.97, 0.86
+
+// markStrange marks the DejaVu runs that have such a shape at an end, for
+// markCut: whether the word is whole without it cannot be told.
+func markStrange(runs []Run) {
+	for i := range runs {
+		g := runs[i].Glyphs
+		// Only shapes read as one letter count: a letter of a pair has a
+		// share of the pair's score, and no width of its own (off).
+		var scores []float64
+		for _, q := range g {
+			if !math.IsNaN(q.off) && q.Rune != " " {
+				scores = append(scores, q.score)
+			}
+		}
+		if len(scores) < 3 || median(scores) < exactScore {
+			continue
+		}
+		strange := func(q Glyph) bool { return !math.IsNaN(q.off) && q.score < strangeScore }
+		runs[i].cutHead = runs[i].cutHead || strange(g[0])
+		runs[i].cutTail = runs[i].cutTail || strange(g[len(g)-1])
+	}
+}
+
+// markCut marks the letters of the words that have lost a sign: a value
+// without its sign is wrong, and the whole of it stays as drawn (cutWords).
+func markCut(runs []Run) {
+	for _, run := range runs {
+		g := run.Glyphs
+		if run.cutHead {
+			for i := 0; i < len(g) && g[i].Rune != " "; i++ {
+				g[i].cut = true
+			}
+		}
+		if run.cutTail {
+			for i := len(g) - 1; i >= 0 && g[i].Rune != " "; i-- {
+				g[i].cut = true
+			}
+		}
+	}
+}
+
+// cutWords takes the letters that markCut marked out of their runs.
+func cutWords(runs []Run) []Run {
+	out := runs[:0]
+	for _, run := range runs {
+		g := run.Glyphs
+		if !slices.ContainsFunc(g, func(q Glyph) bool { return q.cut }) {
+			out = append(out, run)
+			continue
+		}
+		skip := func(q Glyph) bool { return q.cut || q.Rune == " " }
+		for len(g) > 0 && skip(g[0]) {
+			g = g[1:]
+		}
+		for len(g) > 0 && skip(g[len(g)-1]) {
+			g = g[:len(g)-1]
+		}
+		run.Glyphs, run.Tags, run.Score = g, nil, 0
+		for _, q := range g {
+			run.Tags = append(run.Tags, q.tags...)
+			run.Score += q.score
+		}
+		if len(g) > 0 && hasAlnum(&run) {
+			out = append(out, run)
+		}
+	}
+	return out
+}
+
+// afterNumber reports whether c stands on the line's baseline, as high as a
+// capital, right after or one space after a number that run cur ends in.
+func (r *rec) afterNumber(cur *Run, c *framed, lastEnd, em, capH, base float64) bool {
+	if cur == nil || math.Abs(c.h()-capH) > 0.15*capH || math.Abs(c.y0-base) > 0.1*em ||
+		c.x0-lastEnd > min(r.opt.MaxGapEm, 0.6)*em || c.x0-lastEnd < -0.2*em {
+		return false
+	}
+	for i := len(cur.Glyphs) - 1; i >= 0; i-- {
+		if g := cur.Glyphs[i].Rune; g != " " {
+			return g >= "0" && g <= "9"
+		}
+	}
+	return false
 }
 
 // maxMisfit is how far the letters of a line may be off the template
@@ -1418,7 +2118,18 @@ const maxMisfit = 0.07
 // doubtful run is not returned, but it takes its letters and the lost ones
 // beside them with it, or they would come out as other text read upside
 // down or one by one across the line.
-func (r *rec) markPartWords(cl []*framed, read []int, wide []float64, runs []Run, em, capH float64) {
+func (r *rec) markPartWords(cl []*framed, read []int, odd []bool, wide []float64, runs []Run, em, capH float64, substitute bool) {
+	tall := capH
+	// Capitals read as small letters are as high as those.
+	top := 0.0
+	for i, c := range cl {
+		if read[i] > 0 && r.kind(c) == inkGlyph {
+			top = math.Max(top, c.h())
+		}
+	}
+	if top > 0 && top < 0.8*capH {
+		capH = top
+	}
 	letter := func(c *framed) bool {
 		return c.h() > 0.8*capH && c.h() < 1.25*capH && c.w() < 1.2*em && r.kind(c) == inkGlyph
 	}
@@ -1461,7 +2172,7 @@ func (r *rec) markPartWords(cl []*framed, read []int, wide []float64, runs []Run
 		for k := i; k < j; k++ {
 			if read[k] == 0 && letter(cl[k]) {
 				for _, b := range cl[k].blobs {
-					runs[first].Tags = append(runs[first].Tags, r.blobTags(b)...)
+					runs[first].Tags = append(runs[first].Tags, r.blobs[b].polys...)
 				}
 			}
 		}
@@ -1469,6 +2180,22 @@ func (r *rec) markPartWords(cl []*framed, read []int, wide []float64, runs []Run
 	chains(0.35*em, func(i, j, got, lost int) {
 		if lost >= 2 && 2*lost >= got {
 			mark(i, j, func(run *Run) bool { return !strings.Contains(run.Text(), " ") })
+		}
+	})
+	// Letters of other alphabets can look like Latin ones with an accent (a
+	// Greek ό is an ó), and those beside them do not read: a word with an
+	// accent against such a shape is left as drawn. So is one read with a
+	// DejaVu face, whose letters are close to those of other typefaces.
+	chains(0.2*em, func(i, j, _, _ int) {
+		accent, unread := substitute, false
+		for k := i; k < j; k++ {
+			c := cl[k]
+			accent = accent || odd[k]
+			// as large as a letter, or two that touch
+			unread = unread || read[k] == 0 && c.h() > 0.45*em && c.h() < 1.6*tall && c.w() < 2.2*em
+		}
+		if accent && unread {
+			mark(i, j, func(*Run) bool { return true })
 		}
 	})
 	chains(em, func(i, j, got, lost int) {
@@ -1508,6 +2235,15 @@ func (r *rec) markPartWords(cl []*framed, read []int, wide []float64, runs []Run
 // read as 34 runs instead of 29 (TestJunkDense).
 const pairMargin = 0.1
 
+// farOff is how much wider than a letter, in em, a shape is that passes for
+// it only for want of a better one, so that a pair is tried too: an "r" and
+// a "t" that touch come near an "h".
+const farOff = 0.08
+
+// farWide is the same over the letter's own width: a W of lettering set a
+// little wide is no two V.
+const farWide = 1.2
+
 // canTouch reports whether a character may be one of two that touch.
 // Letters, digits and the signs that reach as far to the side as they do
 // may, and so may the signs of drawings beyond ASCII ("10KΩ", "5µA",
@@ -1532,9 +2268,17 @@ func kerned(l, r string) bool {
 
 // splitPair reads a cluster as two touching characters. The first is
 // placed at the cluster's left ink edge, the second so its right ink edge
-// meets the cluster's; the implied kerning must be small.
-func (r *rec) splitPair(sc *scorer, f *face) ([]placed, float64) {
+// meets the cluster's; the implied kerning must be small. One of the two has
+// the accent of an accented cluster (RÁ), one of marked, neither that of any
+// other.
+func (r *rec) splitPair(sc *scorer, f *face, accented bool, marked []*template) ([]placed, float64) {
 	c, em := sc.c, sc.em
+	touches := func(t *template) bool {
+		if t.mark != nil {
+			return slices.Contains(marked, t)
+		}
+		return canTouch(t.r)
+	}
 	shape := c.shapeChecked()
 	if mp := r.opt.MaxPairSolidity; shape && mp < 1 && c.clusterSolidity() > mp {
 		return nil, 0 // a convex blob, not two touching letters
@@ -1548,7 +2292,7 @@ func (r *rec) splitPair(sc *scorer, f *face) ([]placed, float64) {
 	for _, t1 := range f.glyphs {
 		// A superscript follows what it is raised on ("m²"), so it is only
 		// ever the second of a pair; first, it made "²t" of junk.
-		if t1.w()*em > c.w() || !canTouch(t1.r) || t1.r == "²" || t1.r == "³" {
+		if t1.w()*em > c.w() || !touches(t1) || t1.r == "²" || t1.r == "³" {
 			continue
 		}
 		if t1.minY*em+sc.base < c.y0-0.1*em || t1.maxY*em+sc.base > c.y1+0.1*em {
@@ -1558,7 +2302,7 @@ func (r *rec) splitPair(sc *scorer, f *face) ([]placed, float64) {
 		for _, t2 := range f.glyphs {
 			o2 := c.x1 - t2.maxX*em
 			kern := (o2 - (o1 + t1.adv*em)) / em
-			if !canTouch(t2.r) || kern > loose || kern < -0.1 && (kern < -0.2 || !kerned(t1.r, t2.r)) {
+			if accented != (t1.mark != nil != (t2.mark != nil)) || !touches(t2) || kern > loose || kern < -0.1 && (kern < -0.2 || !kerned(t1.r, t2.r)) {
 				continue
 			}
 			if t2.minY*em+sc.base < c.y0-0.1*em || t2.maxY*em+sc.base > c.y1+0.1*em {
@@ -1580,7 +2324,27 @@ func (r *rec) splitPair(sc *scorer, f *face) ([]placed, float64) {
 			}
 		}
 	}
+	// The second letter's right side is the cluster's: see preferCommon.
+	if len(best) == 2 && (best[1].t.r == "f" || best[1].t.r == "t") {
+		if other := f.byRune[c.footTells(best[1].t.r, em)]; other != nil {
+			ps := []placed{best[0], {other, c.x1 - other.maxX*em}}
+			if s := sc.scoreAt(ps); s >= bestScore-0.1 {
+				return ps, s
+			}
+		}
+	}
 	return best, bestScore
+}
+
+// footTells returns the other of f and t if the foot of a cluster says that
+// r is that one.
+func (c *framed) footTells(r string, em float64) string {
+	if d := c.footReach(); r == "f" && d > 0.05*em {
+		return "t"
+	} else if r == "t" && d < -0.05*em {
+		return "f"
+	}
+	return ""
 }
 
 // inkKind says what a cluster is made of, as evidence that it is a letter
@@ -1639,14 +2403,6 @@ func lettering(n [3]int) bool {
 	return n[inkBars] >= 2 && n[inkBar] <= n[inkBars]
 }
 
-func (r *rec) blobTags(b int) []int {
-	out := make([]int, len(r.blobs[b].polys))
-	for i, p := range r.blobs[b].polys {
-		out[i] = r.polys[p].Tag
-	}
-	return out
-}
-
 // preferCommon settles look-alike shapes by what drawings usually contain,
 // so a font that differs from the templates still reads right: S over $,
 // round brackets over braces, and Q over O when the shape descends below
@@ -1658,6 +2414,14 @@ func preferCommon(best match, alt map[string]match, c *framed, em, base float64)
 	near := func(r string, margin float64) bool {
 		a, ok := alt[r]
 		return ok && a.score >= best.score-margin
+	}
+	if _, gap := c.markGap(em); gap && best.t.r != "i" && best.t.r != "j" {
+		// The dot stands clear of the stem.
+		if near("i", 0.2) && alt["i"].score >= alt["j"].score {
+			return alt["i"]
+		} else if near("j", 0.2) {
+			return alt["j"]
+		}
 	}
 	switch best.t.r {
 	case "$":
@@ -1675,6 +2439,12 @@ func preferCommon(best match, alt map[string]match, c *framed, em, base float64)
 	case "O", "0":
 		if c.y0 < base-0.04*em && near("Q", 0.25) {
 			return alt["Q"]
+		}
+	case "f", "t":
+		// An f reaches out at the top and a t at the foot. The bundled t is
+		// shorter than Arial's, which an f then fits as well.
+		if other := c.footTells(best.t.r, em); near(other, 0.1) {
+			return alt[other]
 		}
 	case "²", "³":
 		for _, r := range []string{"2", "3", "a"} {

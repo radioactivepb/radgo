@@ -34,6 +34,14 @@ func junkPolysOn(seed int64, n int, w, h float64) []Poly {
 	return polys
 }
 
+// allRuns reads polys without a look at the typeface as a whole, which
+// would take most junk away by itself.
+func allRuns(rz *Recognizer, polys []Poly) []Run {
+	r := &rec{polys: polys, opt: rz.opt, faces: rz.faces, own: rz.own}
+	r.makeBlobs()
+	return r.run()
+}
+
 var junkOpts = Options{NoSystemFonts: true, MaxCapH: 40, MinCapH: 1, TouchEps: 0.03}
 
 // TestJunkDense reads 400 junk polygons at the density of 2,000 on A3
@@ -47,10 +55,7 @@ func TestJunkDense(t *testing.T) {
 		t.Fatal(err)
 	}
 	k := math.Sqrt(5)
-	runs, err := rz.Recognize(junkPolysOn(1, 400, 1150/k, 800/k))
-	if err != nil {
-		t.Fatal(err)
-	}
+	runs := allRuns(rz, junkPolysOn(1, 400, 1150/k, 800/k))
 	t.Logf("400 dense junk polygons: %d runs", len(runs))
 	if len(runs) > 30 {
 		t.Errorf("400 dense junk polygons read as %d runs, want at most 30", len(runs))
@@ -72,10 +77,7 @@ func TestJunkShapes(t *testing.T) {
 		// 2,000 polygons (#143). At 400 (seed 1): 18 runs on, 334 off.
 		n = 400
 	}
-	runs, err := rz.Recognize(junkPolys(1, n))
-	if err != nil {
-		t.Fatal(err)
-	}
+	runs := allRuns(rz, junkPolys(1, n))
 	t.Logf("%d junk polygons: %d runs", n, len(runs))
 	if limit := 150 * n / 2000; len(runs) > limit {
 		t.Errorf("%d junk polygons read as %d runs, want at most %d", n, len(runs), limit)
@@ -88,7 +90,7 @@ func TestJunkShapes(t *testing.T) {
 	off := junkOpts
 	off.ShapeTol, off.MaxPairSolidity, off.NoHoleMatch = -1, 1, true
 	rz0, _ := New(&off)
-	runs0, _ := rz0.Recognize(junkPolys(1, n))
+	runs0 := allRuns(rz0, junkPolys(1, n))
 	t.Logf("checks off: %d runs", len(runs0))
 	if len(runs0) <= 3*len(runs) {
 		t.Errorf("checks off %d runs, on %d: expected the checks to remove most", len(runs0), len(runs))

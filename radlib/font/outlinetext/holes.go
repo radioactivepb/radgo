@@ -91,12 +91,19 @@ func inRing(p drawing.Point, q []drawing.Point) bool {
 	return in
 }
 
+// cedilla reports whether r is a c with a cedilla.
+func cedilla(r string) bool { return r == "ç" || r == "Ç" }
+
 // holesOK reports whether a cluster with n holes may be template t. The
 // ampersand has two counters in Arial and Liberation Sans but one in
 // DejaVu Sans and others, so it accepts either.
 func holesOK(n int, t *template) bool {
 	if t.r == "&" {
 		return n == 1 || n == 2
+	}
+	if cedilla(t.r) {
+		// Its hook crosses the c in some fonts, as a second outline.
+		return n <= 1
 	}
 	return n == t.holes
 }

@@ -16,6 +16,13 @@ d.Entities = append(d.Entities, &drawing.Line{P2: drawing.Point{X: 10}})
 err := dwg.Write(w, &d, nil)
 ```
 
+Write refuses a drawing with entities, names or strings that a DWG file can't hold, where cad/dxf leaves them out or mends them. [Options](<#Options>).Mend does the same here, and says what it left out:
+
+```
+var left map[string]int
+err := dwg.Write(w, &d, &dwg.Options{Mend: true, Skipped: &left})
+```
+
 [Read](<#Read>) reads files of all these versions into a drawing: everything Write stores, in the form cad/dxf's Read gives for the same drawing written as DXF, so a DWG file can be checked against the DXF of the same drawing (but for where aligned text starts and how wide it is, which Write works out):
 
 ```
@@ -301,6 +308,8 @@ The characters that AutoCAD does not allow in the name of a layer, linetype or t
 
 Layers "0" and DEFPOINTS follow the rules in [drawing.Layer]: set ACI to colour layer "0". A layer's linetype that the drawing does not list is written as Continuous; spaces around the name do not count.
 
+With [Options.Mend](<#Options>) it writes most of the drawings too that it otherwise refuses, as cad/dxf does.
+
 It returns an error wrapping ErrUnsupported for an unknown version or an Entity type not defined in cad/drawing, ErrInvalid for a drawing it cannot store (a non\-finite number, a string or list too long for the format, a degenerate entity, a sheet whose sizes are out of range, see [drawing.Layout]), or the error from out.
 
 Write and WriteFile are safe for concurrent use with different arguments.
@@ -411,6 +420,43 @@ Options are options for [Write](<#Write>). The zero value and nil are the defaul
 type Options struct {
     // Version is the file version. Empty means DefaultVersion.
     Version Version
+    // Mend writes what cad/dxf's Write would write of a drawing that a DWG
+    // file cannot hold as it is, where Write otherwise returns ErrInvalid or
+    // stores what AutoCAD may refuse:
+    //
+    //   - It leaves out the entities that have no valid form, and counts them
+    //     in Skipped: circles and arcs without a positive radius, arcs that
+    //     sweep nothing, polylines with fewer than two vertices, hatches with
+    //     no loop that bounds an area, ellipses with no axis, ratio or sweep,
+    //     splines whose degree, point count or knots do not fit, and text
+    //     with no characters or a negative height.
+    //   - It mends the others: a text of height 0 gets TextHeight, one with an
+    //     alignment that does not exist the default one, and one with a
+    //     negative WidthScale the normal width. The major axis of an ellipse
+    //     becomes the longer one, and a hatch loses the loops that bound no
+    //     area.
+    //   - It cuts texts, descriptions and font names to 255 characters, table
+    //     names to 255 bytes and linetype patterns to 12 elements. It leaves
+    //     out table entries without a name.
+    //
+    // Numbers that are not finite, nil entities, negative line widths and
+    // bad sheets are ErrInvalid still. The drawing is not changed.
+    //
+    // Experimental: new in 1.2.
+    Mend bool
+    // TextHeight is the height, in drawing units, that Mend gives a TEXT whose
+    // Height is 0. Zero means AutoCAD's default for the drawing's units:
+    // 2.5 mm, 0.2 in, or 2.5 mm in points. Negative or non-finite values are
+    // ErrInvalid.
+    //
+    // Experimental: new in 1.2.
+    TextHeight float64
+    // Skipped, if not nil, is set to how many entities Mend left out, by the
+    // name of their type in DXF, such as "CIRCLE" or "LWPOLYLINE"; to nil if
+    // there are none. It is set only when the file was written.
+    //
+    // Experimental: new in 1.2.
+    Skipped *map[string]int
 }
 ```
 

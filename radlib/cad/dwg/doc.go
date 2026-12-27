@@ -13,6 +13,13 @@
 //	d.Entities = append(d.Entities, &drawing.Line{P2: drawing.Point{X: 10}})
 //	err := dwg.Write(w, &d, nil)
 //
+// Write refuses a drawing with entities, names or strings that a DWG file can't
+// hold, where cad/dxf leaves them out or mends them. [Options].Mend does the
+// same here, and says what it left out:
+//
+//	var left map[string]int
+//	err := dwg.Write(w, &d, &dwg.Options{Mend: true, Skipped: &left})
+//
 // [Read] reads files of all these versions into a drawing: everything Write
 // stores, in the form cad/dxf's Read gives for the same drawing written
 // as DXF, so a DWG file can be checked against the DXF of the same

@@ -135,6 +135,72 @@ func TestTitleBarButtonsAtEnd(t *testing.T) {
 	}
 }
 
+// An app's own window buttons take the place of the bar's, in the app's
+// order, and the one named as maximize gets the area for Snap Layouts.
+func TestTitleBarSetWindowButtons(t *testing.T) {
+	app := titleBarX11App(t)
+	w, err := app.NewWindow(window.Options{Title: "T", Width: 400, Height: 100, CustomTitleBar: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRoot(w, testTheme(t, Light))
+	bar := NewTitleBar(NewLabel("Notes"))
+	r.SetContent(Column(bar, NewLabel("body")))
+	own := func() *Button { return WithSize(NewIconButton(closeIcon, "Own", nil), 30, 30) }
+	check := func(maximize Widget, buttons ...*Button) {
+		t.Helper()
+		kids := make([]Widget, len(buttons))
+		for i, b := range buttons {
+			kids[i] = b
+		}
+		bar.SetWindowButtons(maximize, kids...)
+		r.Layout()
+		areas := w.TitleBarAreas()
+		if len(areas) != 1+len(buttons) {
+			t.Fatalf("areas %v, want the bar's and %d buttons'", areas, len(buttons))
+		}
+		end := 400.0
+		for i := len(buttons) - 1; i >= 0; i-- {
+			rc := buttons[i].WindowRect()
+			if rc.W <= 0 || rc.X+rc.W != end {
+				t.Errorf("button %d at %v, want its right end at %v", i, rc, end)
+			}
+			end = rc.X
+			want := window.TitleBarArea{Rect: rc, Part: window.TitleBarClient}
+			if Widget(buttons[i]) == maximize {
+				want.Part = window.TitleBarMaximize
+			}
+			if areas[i+1] != want {
+				t.Errorf("button %d's area %v, want %v", i, areas[i+1], want)
+			}
+		}
+	}
+	mini, maxi, closer := bar.WindowButtons()
+	a, b, c := own(), own(), own()
+	check(b, a, b, c)
+	if closer.Root() != nil {
+		t.Error("the bar's own close button is still in the Root")
+	}
+	check(nil, a, c)
+	check(nil)
+	if !bar.buttons.Hidden() {
+		t.Error("the empty row of buttons still takes a gap")
+	}
+	check(maxi, closer, a, maxi) // some of each, in another order
+	check(maxi, mini, maxi, closer)
+
+	bar.SetWindowButtons(b, a, b, c)
+	bar.SetChildren(NewLabel("Other")) // keeps them
+	r.Layout()
+	if b.Root() != r || b.WindowRect().X+b.WindowRect().W != c.WindowRect().X {
+		t.Errorf("SetChildren lost the app's buttons: %v %v", b.WindowRect(), c.WindowRect())
+	}
+	r.SetStrings(Strings{Close: "Schließen"})
+	if c.Label != "Own" || closer.Label != "Schließen" {
+		t.Errorf("after SetStrings: own button %q, the bar's %q", c.Label, closer.Label)
+	}
+}
+
 func TestTitleBarWithoutCustomTitleBar(t *testing.T) {
 	app := titleBarX11App(t)
 	w, err := app.NewWindow(window.Options{Title: "T", Width: 300, Height: 200})

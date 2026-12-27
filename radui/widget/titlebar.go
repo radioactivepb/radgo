@@ -48,7 +48,8 @@ import (
 //
 // It is a Flex: Gap, Padding, Background and Justify work, and
 // SetChildren and Add keep the window buttons at the end. The close
-// button calls Root.Close, so OnClose is asked first.
+// button calls Root.Close, so OnClose is asked first. SetWindowButtons
+// changes the buttons' order or puts the app's own in their place.
 type TitleBar struct {
 	Flex
 	// Divider draws a line along the bottom edge. NewTitleBar turns it
@@ -58,7 +59,11 @@ type TitleBar struct {
 	lead, trail          *Spacer // room for macOS's buttons at the start or end
 	minimize, max, close *Button
 	buttons              *Flex // the three, side by side; hidden unless the bar draws them
-	items                []Widget
+	// maximize is the one of buttons that maximizes, for Snap Layouts: max
+	// unless SetWindowButtons said otherwise.
+	maximize  Widget
+	maximized bool // the window's state that maximize was last drawn for
+	items     []Widget
 	// areas are the bar's own title bar areas from the last Arrange,
 	// window units; publishAreas adds the layers over the bar.
 	areas []window.TitleBarArea
@@ -82,7 +87,7 @@ func NewTitleBar(items ...Widget) *TitleBar {
 			r.Close()
 		}
 	}
-	t.buttons = Row(t.minimize, t.max, t.close)
+	t.buttons, t.maximize = Row(t.minimize, t.max, t.close), t.max
 	t.buttons.Gap = 0
 	t.buttons.hidden = true // until a layout finds a window with a custom title bar
 	t.SetChildren(items...)
@@ -121,6 +126,40 @@ func (t *TitleBar) SetChildren(items ...Widget) {
 	t.rebuild()
 }
 
+// SetWindowButtons replaces the bar's window buttons with buttons, side by
+// side in that order: the app's own widgets, those of WindowButtons, or some
+// of each. With none, the bar draws no window buttons. maximize is the one
+// of them that maximizes the window, or nil: resting the pointer on it shows
+// Snap Layouts on Windows 11. The bar repaints it when the window has been
+// maximized or restored, so that its icon can follow State().Maximized.
+//
+// The app's own buttons act through the window's Minimize and SetMaximized
+// and the Root's Close:
+//
+//	min := widget.NewIconButton(minIcon, "Minimize", func() { root.Window().Minimize() })
+//	quit := widget.NewIconButton(quitIcon, "Close", func() { root.Close() })
+//	_, max, _ := bar.WindowButtons()
+//	bar.SetWindowButtons(max, quit, min, max)
+//
+// They show where the bar's own would: not on macOS, whose close, minimize
+// and zoom buttons stay, and not in a window without a custom title bar.
+//
+// Experimental: new in 1.3.
+func (t *TitleBar) SetWindowButtons(maximize Widget, buttons ...Widget) {
+	t.maximize = maximize
+	t.buttons.SetChildren(buttons...)
+	t.Relayout()
+}
+
+// WindowButtons returns the bar's own window buttons, to change their look
+// (Icon, Kind, MinW) or to give them to SetWindowButtons. The bar sets their
+// Label and Tooltip from the Root's Strings.
+//
+// Experimental: new in 1.3.
+func (t *TitleBar) WindowButtons() (minimize, maximize, closeButton *Button) {
+	return t.minimize, t.max, t.close
+}
+
 // Add appends items before the window buttons.
 func (t *TitleBar) Add(items ...Widget) {
 	t.items = append(t.items, items...)
@@ -146,7 +185,7 @@ func (t *TitleBar) syncWindow() {
 	if w != nil {
 		sys = w.SystemButtons()
 	}
-	t.buttons.hidden = w == nil || sys.W > 0 || runtime.GOOS == "darwin"
+	t.buttons.hidden = w == nil || sys.W > 0 || runtime.GOOS == "darwin" || len(t.buttons.Children()) == 0
 	t.setRoom(sys)
 	t.syncMaximize()
 }
@@ -176,7 +215,8 @@ func (t *TitleBar) setRoom(sys gfx.Rect) {
 }
 
 // syncMaximize names the maximize button Restore while the window is
-// maximized, and Maximize otherwise. It runs on each layout, and the
+// maximized, and Maximize otherwise, and repaints an app's own one when
+// that changes. It runs on each layout, and the
 // Root lays out again on a window.StateEvent.
 func (t *TitleBar) syncMaximize() {
 	if t.Root() == nil {
@@ -184,8 +224,16 @@ func (t *TitleBar) syncMaximize() {
 	}
 	s := stringsOf(t)
 	label := s.Maximize
-	if w := t.window(); w != nil && w.State().Maximized {
+	w := t.window()
+	maximized := w != nil && w.State().Maximized
+	if maximized {
 		label = s.Restore
+	}
+	if maximized != t.maximized {
+		t.maximized = maximized
+		if t.maximize != nil {
+			t.maximize.WidgetBase().Invalidate()
+		}
 	}
 	if t.max.Label != label || t.max.Tooltip != label {
 		t.max.Label, t.max.Tooltip = label, label
@@ -216,7 +264,7 @@ func (t *TitleBar) Arrange() {
 	items := t.Children()
 	if !t.buttons.hidden {
 		t.buttons.Arrange() // place the buttons now, to read their rectangles
-		items = append(items[:len(items)-1:len(items)-1], t.minimize, t.max, t.close)
+		items = append(items[:len(items)-1:len(items)-1], t.buttons.Children()...)
 	}
 	for _, it := range items {
 		switch it.(type) {
@@ -227,7 +275,7 @@ func (t *TitleBar) Arrange() {
 			continue
 		}
 		part := window.TitleBarClient
-		if it == Widget(t.max) {
+		if it == t.maximize {
 			part = window.TitleBarMaximize
 		}
 		areas = append(areas, window.TitleBarArea{Rect: win(it.WidgetBase().WindowRect()), Part: part})

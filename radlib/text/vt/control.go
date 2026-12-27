@@ -1115,6 +1115,7 @@ func (s *Screen) eraseDisplay(mode int) {
 		}
 	case 2:
 		// (With SetClearKeeps all of the screen is kept, whoever clears.)
+		gone := s.lineCleared()
 		shell := s.buf == s.primary && !s.clearKeeps && s.promptClears()
 		if !shell && s.buf == s.primary {
 			s.settleCleared(0)
@@ -1143,6 +1144,9 @@ func (s *Screen) eraseDisplay(mode int) {
 					// a line that goes on in them would be cut there once the
 					// shell's drawing has scrolled into it.
 					s.settleCleared(0)
+				}
+				if gone {
+					s.clearedLine()
 				}
 			} else if again {
 				s.promptStarts(d.partial)

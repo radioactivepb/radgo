@@ -11,14 +11,19 @@ import (
 // up over its line by the rows it counted when it drew that last, erasing each,
 // and prints all of the line again, or, where the window has no room for that,
 // "<" and the end of it. With breaks it ends the first row itself, as it does where
-// it is wrong about the column.
+// it is wrong about the column. With pieces the mark at the end of the prompt and
+// what is typed come in a Write of their own. With clears it erases the whole
+// screen before it draws a line taller than the window, as bash 5.3 does.
 type lowBash struct {
 	s          *Screen
 	late       bool // ResizeAtRedraw, as RadUI's terminal widget does
 	line       string
-	cols, rows int // of its last drawing
-	breaks     bool
+	typed      string // the end of line
+	cols, rows int    // of its last drawing
+	lowBashWays
 }
+
+type lowBashWays struct{ breaks, pieces, clears bool }
 
 func (b *lowBash) resize(cols, rows int) {
 	b.s.SetShellEditing(true)
@@ -35,8 +40,13 @@ func (b *lowBash) draws(cols, rows int) {
 		b.s.PtySized(cols)
 	}
 	out := "\r\x1b[K" + strings.Repeat("\r\x1b[A\x1b[K", b.rows-1) + "\r"
+	const mark = "\x1b]133;B\a"
 	line := b.line
-	if n := cols * rows; len(line) > n {
+	switch n := cols * rows; {
+	case len(line) <= n:
+	case b.clears && rows > 1:
+		out += "\x1b[H\x1b[2J"
+	default:
 		line = "<" + line[len(line)-n+2:]
 	}
 	first := 0
@@ -46,6 +56,14 @@ func (b *lowBash) draws(cols, rows int) {
 		line = line[first:]
 	}
 	b.cols, b.rows = cols, (len(line)-1)/cols+1+min(first, 1)
+	if i := len(line) - len(b.typed); line[0] != '<' && i > 0 {
+		out += line[:i]
+		line = mark + line[i:]
+		if b.pieces {
+			b.s.Write([]byte(out))
+			out = ""
+		}
+	}
 	b.s.Write([]byte(out + line))
 }
 
@@ -59,7 +77,7 @@ func newLowBash(t *testing.T, late bool, typed string) *lowBash {
 	}
 	fmt.Fprintf(s, "\x1b[?2004h\x1b]133;A;redraw=0\a%s\x1b]133;B\a", host)
 	s.Write([]byte(typed))
-	return &lowBash{s: s, late: late, line: host + typed, cols: 60, rows: (len(host+typed)-1)/60 + 1}
+	return &lowBash{s: s, late: late, line: host + typed, typed: typed, cols: 60, rows: (len(host+typed)-1)/60 + 1}
 }
 
 func eachWay(t *testing.T, f func(t *testing.T, late bool)) {
@@ -79,19 +97,20 @@ func TestBashLowWindow(t *testing.T) {
 		{{30, 1}, {14, 4}, {9, 3}, {40, 6}, {60, 12}},
 		{{16, 6}, {16, 2}, {16, 6}, {60, 12}},
 	} {
-		for _, breaks := range []bool{false, true} {
+		for _, ways := range []lowBashWays{{}, {breaks: true}, {pieces: true}, {clears: true}, {pieces: true, clears: true}} {
 			eachWay(t, func(t *testing.T, late bool) {
 				b := newLowBash(t, late, typed)
 				want := logicalLines(b.s)
 				for range 3 {
 					for i, z := range sizes {
-						b.breaks = breaks && i < len(sizes)-1
+						b.lowBashWays = ways
+						b.breaks = ways.breaks && i < len(sizes)-1
 						b.resize(z[0], z[1])
 						b.draws(z[0], z[1])
 					}
 				}
 				if got := logicalLines(b.s); !slices.Equal(got, want) {
-					t.Errorf("%v, breaks %v:\n%s\n-- want:\n%s", sizes, breaks, lastLines(got), lastLines(want))
+					t.Errorf("%v, %+v:\n%s\n-- want:\n%s", sizes, ways, lastLines(got), lastLines(want))
 				}
 			})
 		}

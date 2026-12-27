@@ -258,6 +258,7 @@ func (s *Screen) promptClears() bool {
 		s.cleared.was = was
 	}
 	s.cleared.sure = s.edit.due && s.edit.answers
+	s.cleared.line, s.cleared.copies = s.edit.line, slices.Clone(s.copies)
 	own, guessed, marked := d.own, d.guessed, d.marked
 	s.promptStarts(d.partial)
 	d = &s.prompt
@@ -279,6 +280,10 @@ type clearedRows struct {
 	was []rune
 	// sure: the shell cleared the screen on its own for a new size.
 	sure bool
+	// line is editRows.line and copies are Screen.copies, which can be on
+	// the rows.
+	line   Pos
+	copies []lineCopy
 	// marks are the prompts on the rows, outs where the output of older
 	// ones starts on them.
 	marks []int64
@@ -445,6 +450,9 @@ func (s *Screen) putBackCleared() {
 	}
 	s.insertRows(c.at, c.rows, nil)
 	s.scrolled += len(c.rows)
+	if c.sure { // right after the clear
+		s.edit.line, s.copies = c.line, c.copies
+	}
 	// What was on the rows has its old line numbers again.
 	i := sort.Search(len(s.marks), func(i int) bool { return s.marks[i] >= c.at })
 	for j := range i {

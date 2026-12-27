@@ -129,6 +129,7 @@ func (s *Screen) oscPrompt(data []byte) {
 	switch data[0] {
 	case 'B':
 		s.markAgain()
+		s.edit.input = true
 		if len(s.marks) > 0 && s.outputState != 1 {
 			s.input, s.inputSet = here, true
 		}
@@ -681,6 +682,8 @@ type editRows struct {
 	line    Pos
 	rows    int
 	counted uint64
+	// input: an OSC 133 B has come in the drawing.
+	input bool
 }
 
 // stepResized is the value of editRows.step after a CR and then a Resize, which
@@ -811,17 +814,42 @@ func (s *Screen) ownFrom(a int64) bool { return !s.prompt.moved || s.prompt.afte
 // into it that takes rows, bash would have counted fewer than there were.
 // erased is whether bash has erased a row from column 0 first, as it does.
 func (s *Screen) lineAgain(erased bool) (a int64, ok bool) {
-	e, here := &s.edit, s.hist.total+int64(s.cur.y)
-	if e.rows == 0 || !erased || s.shell != ShellBash || s.cur.x != 0 ||
-		s.repaints || s.buf != s.primary || !s.shellEditing || s.commandRuns() || !s.atPrompt() {
-		return 0, false
-	}
+	here := s.hist.total + int64(s.cur.y)
 	by := 0
 	if s.up.to == here {
 		by = s.up.by
 	}
-	a = e.line.Line
-	return a, by >= e.rows-1 && a < here && a >= s.FirstLine() && s.ownFrom(a)
+	return s.edit.line.Line, erased && s.edit.line.Line < here && s.overLine(by)
+}
+
+// lineCleared is lineAgain for an erase of the whole screen. bash from 5.3 on
+// sends one from the top-left corner, after it has gone up over its line, when
+// the line will be taller than the window. What is left of it then is in the
+// history: see clearedLine.
+func (s *Screen) lineCleared() bool {
+	return s.edit.answers && s.edit.due && s.cur.y == 0 && s.overLine(s.up.by)
+}
+
+// clearedLine is called after the erase that lineCleared is about.
+func (s *Screen) clearedLine() {
+	top := Pos{Line: s.hist.total}
+	for i := range s.copies {
+		if c := &s.copies[i]; top.Less(c.to) {
+			c.to = top // the rest is erased
+		}
+	}
+	if a := s.edit.line.Line; a < top.Line {
+		s.copyAbove(a)
+	}
+	s.edit.start = true
+}
+
+// overLine reports whether bash, back in the first column, has gone up over its
+// line if it went up by rows.
+func (s *Screen) overLine(by int) bool {
+	e := &s.edit
+	return e.rows > 0 && by >= e.rows-1 && s.shell == ShellBash && s.cur.x == 0 && e.line.Line >= s.FirstLine() && s.ownFrom(e.line.Line) &&
+		!s.repaints && s.buf == s.primary && s.shellEditing && !s.commandRuns() && s.atPrompt()
 }
 
 // lineCopy is rows above bash's drawing of its line that may be left of an
@@ -851,7 +879,8 @@ func (s *Screen) copyAbove(a int64) {
 // after a "<". The other rows wait for a drawing with all of the line then.
 func (s *Screen) dropLineCopies(size int) {
 	// Of a full piece the rest may still come (see dropCopy). What comes after
-	// any other can be a job's, and is not compared.
+	// any other can be a job's, and is not compared. But bash 5.3 writes the
+	// prompt first and then the mark at its end with what is typed.
 	s.copiesDue = size%stdioBuf == 0 || size%stdioBuf == stdioBuf-1
 	if s.buf != s.primary || !s.edit.set {
 		return
@@ -875,6 +904,9 @@ func (s *Screen) dropLineCopies(size int) {
 		}
 		short := len(old) > 1 && old[0] == '<' && strings.Contains(string(now[1:]), string(old[1:]))
 		if !short && !strings.HasPrefix(string(now), string(old)) {
+			if s.inputSet && !s.edit.input && now[0] != '<' && (strings.HasPrefix(string(old), string(now)) || old[0] == '<') {
+				s.copiesDue = true // the typed line is still to come
+			}
 			continue // a later drawing may show it
 		}
 		s.copies = slices.Delete(s.copies, i, i+1)

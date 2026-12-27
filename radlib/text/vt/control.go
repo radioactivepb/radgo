@@ -61,6 +61,7 @@ func (s *Screen) execute(b byte) {
 			s.carriageReturn()
 		}
 	case 0x0d: // CR
+		s.unended()
 		s.carriageReturn()
 	case 0x0e: // SO: use G1
 		s.cur.gl = 1

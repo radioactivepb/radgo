@@ -511,6 +511,7 @@ func (s *Screen) PtySized(cols int, track ...*Pos) {
 		s.edit.due = true
 	}
 	s.ptyCols, s.ptyRows = cols, s.rows
+	s.tellCols(cols, true)
 }
 
 // SetShellEditing says whether the shell is in the foreground, editing

@@ -2738,9 +2738,10 @@ type PopupOptions struct {
     // click outside the app's windows then dismisses it with a
     // CloseEvent. It needs a recent button press or key press.
     //
-    // Give a popup over one with Grab a Grab too. On GNOME a click outside
-    // the app closes the lower one first and ends an app that still has a
-    // popup without Grab on top of it (#577).
+    // GNOME ends an app whose menu it closes under a popup without Grab.
+    // There such a popup gets a grab too (the menu keeps the keyboard), so
+    // a click outside the app closes both, and it goes when another popup
+    // is opened over the same menu (#577).
     Grab bool
     // Passive popups (tooltips) let pointer input fall through to
     // what is below them.

@@ -61,6 +61,8 @@ type wlBackend struct {
 	pressSerial uint32 // of the latest pointer button press
 	pressButton uint32 // which button that was
 	grabSerial  uint32 // of the latest button or key press, for popup grabs
+	quietSerial uint32 // of the latest press, or release of a key (quietSerials)
+	mutter      bool   // the compositor is Mutter
 
 	windows map[uint32]*wlWindow // by wl_surface id
 
@@ -70,6 +72,8 @@ type wlBackend struct {
 	xmods       uint32         // real modifiers from wl_keyboard.modifiers
 	xgroup      uint32
 	kbFocus     *wlWindow
+	kbSurface   uint32 // that has the keyboard: kbFocus's, or a popup's with a quiet grab
+	kbLeaving   bool   // a leave came that may not concern kbFocus (keysMayStay)
 	mods        Mods
 	repeatRate  int32
 	repeatDelay int32
@@ -142,6 +146,7 @@ func newWayland(a *App) (*wlBackend, error) {
 		}
 		return b.reg.Bind(g, maxVer, p, obj) == nil
 	}
+	_, b.mutter = b.reg.Find("gtk_shell1") // no other compositor has it
 	b.comp, b.shm, b.wm = &wayland.Compositor{}, &wayland.Shm{}, &wayland.WmBase{}
 	if !bind("wl_compositor", 6, &b.comp.Proxy, b.comp) ||
 		!bind("wl_shm", 1, &b.shm.Proxy, b.shm) ||
@@ -283,6 +288,7 @@ func (b *wlBackend) wait(timeout time.Duration) error {
 		if _, err := b.conn.DispatchTimeout(t); err != nil {
 			return err
 		}
+		b.keysLeft()
 		b.app.takePosted()
 		b.tickRepeat()
 		b.pollRender()
@@ -435,6 +441,7 @@ type wlWindow struct {
 	pendX, pendY   int // from xdg_popup.configure, relative to the parent's geometry
 	dismissed      bool
 	grabbed        bool        // has an xdg_popup grab (grabFree)
+	quiet          quietGrab   // a grab the app didn't ask for
 	early          *earlyPopup // until a popup that waits for its parent is configured
 	repositions    uint32
 }
@@ -1138,19 +1145,30 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 	}
 	k.OnEnter = func(serial, surf uint32, _ []uint32) {
 		b.serial = serial
-		if ww := b.windows[surf]; ww != nil {
+		b.kbSurface = surf
+		ww := b.windows[surf]
+		if ww != nil {
+			ww = ww.keysTo()
+		}
+		if b.kbLeaving {
+			if ww != nil && ww == b.kbFocus {
+				b.kbLeaving = false
+				return // it never left, for the app
+			}
+			b.keysLeft()
+		}
+		if ww != nil {
 			b.kbFocus = ww
 			ww.w.focused = true
 			b.app.push(FocusEvent{ww.w, true})
 		}
 	}
 	k.OnLeave = func(_, surf uint32) {
-		if ww := b.windows[surf]; ww != nil {
-			b.keyboardLeft(ww)
-			ww.unlockPointer() // the lock ends with the focus, as elsewhere
+		if b.keysMayStay(surf) {
+			b.kbLeaving = true // the enter comes with it
+			return
 		}
-		b.kbFocus, b.repeatCode, b.keysDown = nil, 0, b.keysDown[:0]
-		b.compose.Reset()
+		b.keyboardGone(b.windows[surf])
 	}
 	k.OnModifiers = func(_, dep, lat, loc, group uint32) {
 		b.xmods, b.xgroup = (dep|lat|loc)&0xff, group
@@ -1170,7 +1188,7 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 	}
 	k.OnRepeatInfo = func(rate, delay int32) { b.repeatRate, b.repeatDelay = rate, delay }
 	k.OnKey = func(serial, _, key, state uint32) {
-		b.serial = serial
+		b.serial, b.quietSerial = serial, serial
 		if state == wayland.KeyPressed {
 			b.grabSerial = serial
 		}
@@ -1193,6 +1211,16 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 	}
 }
 
+// keyboardGone handles a leave: ww, if there is one, loses the keyboard.
+func (b *wlBackend) keyboardGone(ww *wlWindow) {
+	if ww != nil {
+		b.keyboardLeft(ww)
+		ww.unlockPointer() // the lock ends with the focus, as elsewhere
+	}
+	b.kbFocus, b.kbLeaving, b.repeatCode, b.keysDown = nil, false, 0, b.keysDown[:0]
+	b.compose.Reset()
+}
+
 // keyboardLeft is the focus loss of ww: keys still down are released, so
 // the app never sees a modifier or key stuck down, and it hears that the
 // window lost focus.
@@ -1213,7 +1241,7 @@ func (b *wlBackend) keyboardLost() {
 	if b.kbFocus != nil {
 		b.keyboardLeft(b.kbFocus)
 	}
-	b.kbFocus, b.repeatCode, b.keysDown = nil, 0, b.keysDown[:0]
+	b.kbFocus, b.kbLeaving, b.repeatCode, b.keysDown = nil, false, 0, b.keysDown[:0]
 	b.compose.Reset()
 }
 
@@ -1427,6 +1455,7 @@ func (b *wlBackend) setupPointer(p *wayland.Pointer) {
 		b.serial = serial
 		if state == wayland.ButtonPressed {
 			b.pressSerial, b.grabSerial, b.pressButton = serial, serial, button
+			b.quietSerial = serial
 		} else if b.dragging() && button == b.pressButton {
 			// The compositor keeps the release that ends a drag: it had
 			// sent this one before it read start_drag, and ignored that.

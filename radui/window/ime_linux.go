@@ -17,7 +17,7 @@ func (b *wlBackend) setupTextInput(m *wayland.TextInputManager) {
 	ti.OnEnter = func(surf uint32) {
 		b.tiSurface = surf
 		b.tiEnabled = false
-		if ww := b.windows[surf]; ww != nil && ww.tiSpec != nil {
+		if ww := b.textWindow(); ww != nil && ww.tiSpec != nil {
 			b.sendTextInput(ww)
 		}
 	}
@@ -28,7 +28,7 @@ func (b *wlBackend) setupTextInput(m *wayland.TextInputManager) {
 		}
 	}
 	ti.OnDone = func(st wayland.TextInputState) {
-		ww := b.windows[b.tiSurface]
+		ww := b.textWindow()
 		if ww == nil || ww.tiSpec == nil {
 			return
 		}
@@ -39,11 +39,19 @@ func (b *wlBackend) setupTextInput(m *wayland.TextInputManager) {
 	}
 }
 
+// textWindow returns the window whose field gets the text input, or nil.
+func (b *wlBackend) textWindow() *wlWindow {
+	if ww := b.windows[b.tiSurface]; ww != nil {
+		return ww.keysTo()
+	}
+	return nil
+}
+
 // sendTextInput enables the text input for ww (when it has it) and
 // sends the field's state.
 func (b *wlBackend) sendTextInput(ww *wlWindow) {
 	ti := b.ti
-	if ti == nil || b.tiSurface != ww.surface.ID() {
+	if ti == nil || b.textWindow() != ww {
 		return
 	}
 	sp := ww.tiSpec
@@ -64,6 +72,11 @@ func (b *wlBackend) sendTextInput(ww *wlWindow) {
 	ti.SetTextChangeCause(1)
 	ti.SetContentType(contentType(sp))
 	m, t := float64(ww.marginW()), float64(ww.titleH())
+	if on := b.windows[b.tiSurface]; on != ww { // the caret counts from the popup that has the keyboard
+		x, y := ww.w.Position()
+		px, py := on.w.Position()
+		m, t = float64(x-px), float64(y-py)
+	}
 	ti.SetCursorRectangle(int32(math.Round(sp.CaretX+m)), int32(math.Round(sp.CaretY+m+t)),
 		int32(math.Max(1, math.Round(sp.CaretW))), int32(math.Max(1, math.Round(sp.CaretH))))
 	ti.Commit()

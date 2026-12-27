@@ -141,6 +141,9 @@ func (ww *wlWindow) requestToken(withInput bool) bool {
 			t.SetSerial(b.serial, b.seat)
 		}
 		if f := b.kbFocus; f != nil {
+			if x := b.windows[b.kbSurface]; x != nil && x.keysTo() == f {
+				f = x // a popup with a quiet grab has the keyboard
+			}
 			t.SetSurface(f.surface)
 		}
 	}

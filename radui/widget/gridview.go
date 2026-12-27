@@ -368,6 +368,37 @@ func (g *GridView) Select(i int) {
 	g.Invalidate()
 }
 
+// SetSelected selects the given tiles (only the first of them without
+// Multi), without calling OnSelect, as List.SetSelected does for rows:
+// numbers outside the tiles are passed over, and the cursor and the
+// anchor of a Shift range move to the first of the tiles, which is
+// scrolled into view. An empty list clears the selection. It is for
+// keeping a selection of several tiles when the application sorts or
+// reloads them.
+//
+// Experimental: new in 1.2.
+func (g *GridView) SetSelected(tiles []int) {
+	clear(g.selected)
+	first := -1
+	for _, i := range tiles {
+		if i < 0 || i >= g.count {
+			continue
+		}
+		g.selected[i] = true
+		if first < 0 {
+			first = i
+		}
+		if !g.Multi {
+			break
+		}
+	}
+	if first >= 0 {
+		g.cursor, g.anchor = first, first
+		g.ScrollToTile(first)
+	}
+	g.Invalidate()
+}
+
 // ScrollToTile scrolls the least distance that shows tile i's row
 // completely, and stops any scroll animation in progress. It does not
 // select the tile.

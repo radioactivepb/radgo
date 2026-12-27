@@ -658,6 +658,9 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 			s.redrawResize()
 		}
 		s.moveTo(p.get(1, 1)-1, p.get(0, 1)-1)
+		if s.rep.begun && s.buf == s.primary && (s.cur.x > 0 || s.cur.y > 0) {
+			s.repaintSent()
+		}
 	case 'I': // CHT
 		s.tabForward(p.get(0, 1))
 	case 'Z': // CBT

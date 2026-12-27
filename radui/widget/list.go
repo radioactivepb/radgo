@@ -41,7 +41,10 @@ type RowState struct {
 // selection need Multi. Without Multi, Down selects the first row of a
 // list with nothing selected. Typing letters moves the selection to the
 // next row whose label (Text) starts with them (type-ahead; NoTypeAhead
-// turns it off).
+// turns it off). Keys with Alt are left to the application's shortcuts,
+// except that Alt+Up and Alt+Down move the rows of a Reorderable list,
+// and that on macOS Option+Up and Option+Down go to the first and the
+// last row.
 //
 // With OnRename set, F2 or a slow second click on the selected row
 // renames it in place; see BeginEdit.
@@ -931,8 +934,12 @@ func (l *List) Event(e Event) bool {
 		if m.Has(window.ModCtrl) && (e.Key == window.KeyPageUp || e.Key == window.KeyPageDown) {
 			return false // next or previous tab (Tabs)
 		}
+		key, ok := altNav(e.Key, m, macKeys)
+		if !ok {
+			return false
+		}
 		next := -1
-		switch e.Key {
+		switch key {
 		case window.KeyDown:
 			next = l.cursor + 1
 		case window.KeyUp:
@@ -970,7 +977,7 @@ func (l *List) Event(e Event) bool {
 		default:
 			return false
 		}
-		if !l.Multi && !l.picked && e.Key == window.KeyDown && len(l.selected) == 0 && l.cursor == l.selectableFrom(0, 1) {
+		if !l.Multi && !l.picked && key == window.KeyDown && len(l.selected) == 0 && l.cursor == l.selectableFrom(0, 1) {
 			next = l.cursor // nothing selected yet: start at the first row, do not pass over it
 		}
 		next = max(0, min(next, l.count-1))
@@ -978,9 +985,9 @@ func (l *List) Event(e Event) bool {
 			// Pass over headers, the way the key moved (Home forward,
 			// End back).
 			switch {
-			case e.Key == window.KeyHome:
+			case key == window.KeyHome:
 				dir = 1
-			case e.Key == window.KeyEnd:
+			case key == window.KeyEnd:
 				dir = -1
 			case dir == 0:
 				dir = 1
@@ -1001,6 +1008,27 @@ func (l *List) Event(e Event) bool {
 		l.Invalidate()
 	}
 	return false
+}
+
+// altNav decides whether a List or GridView takes a key pressed with
+// the modifiers m, and as which key. A press with Alt belongs to the
+// application's shortcuts (Alt+Up to the parent folder, Alt+Home), so
+// it is left alone. On macOS (mac), where the lists of the system take
+// Option+Up and Option+Down to the first and the last item, those two
+// act as Home and End.
+func altNav(k window.Key, m window.Mods, mac bool) (window.Key, bool) {
+	if !m.Has(window.ModAlt) {
+		return k, true
+	}
+	if mac && m&^window.ModShift == window.ModAlt {
+		switch k {
+		case window.KeyUp:
+			return window.KeyHome, true
+		case window.KeyDown:
+			return window.KeyEnd, true
+		}
+	}
+	return k, false
 }
 
 // moved returns the rows a drag or Alt+arrow moves: the selection when

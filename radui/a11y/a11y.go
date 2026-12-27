@@ -249,8 +249,8 @@
 // Invalid sets IsDataValidForForm to false, and Busy sets the
 // AriaProperties string to "busy=true" (and hides a progress bar's
 // value, as on macOS); this is tested against the package's fake UI
-// Automation, not yet with Narrator or NVDA. Elsewhere Announce does
-// nothing.
+// Automation, and Announce was heard with Narrator, but not yet with NVDA.
+// Elsewhere Announce does nothing.
 //
 // # When to use it
 //

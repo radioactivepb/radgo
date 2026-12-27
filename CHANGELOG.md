@@ -29,6 +29,7 @@ Release notes: [release/v1.2.0-notes.md](release/v1.2.0-notes.md).
 - cad/dwg (Experimental, #621): `Options.Mend` writes what cad/dxf would write of a drawing, leaving out or mending what a DWG file can't hold; `Options.TextHeight` goes with it. In cad/dwg and cad/dxf `Skipped` in the write options says how many entities were left out, by type.
 - image/vectorize (Experimental): `StrokeWidth` measures the stroke width of a picture as `Trace` does, also where `Trace` gives up (#626).
 - doc/docx, doc/xlsx, doc/odf (Experimental, #634): `Options.MaxTotalSize` limits what all the parts of a file may decompress to together. Off by default.
+- image/docscan (Experimental, #625): `FindBrightPage` runs only the first step of `FindPage`, the bright region, for callers with finders of their own for the rest.
 
 #### Changed
 

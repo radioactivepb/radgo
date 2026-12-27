@@ -828,6 +828,8 @@ func (a *App) NewWindow(o Options) (*Window, error)
 
 NewWindow opens a window of o's size (Width and Height in logical units, 640 by 480 where not positive) and returns it. Call it on the goroutine that called NewApp.
 
+Normally it comes up in front with the keyboard while one of the app's windows has it. Desktops may put the window of a program in the background behind the one in use; Activate asks for the front then.
+
 It fails with the app's error when the app already has one (App.Err), such as no connection to the compositor, with ErrUnsupported on a platform without a backend, with an error after App.Close, or with the backend's error when the desktop refuses the window. On failure no window is made. The App owns the window until Close.
 
 <a name="App.OpenSession"></a>

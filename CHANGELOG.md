@@ -21,6 +21,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 #### Added
 
 - app/update (Experimental, #668): `Forge.Check`'s errors match `ErrUnavailable` when the server is the trouble and `ErrNoRelease` when there is no release.
+- text/vt, widget/terminal (#610): pictures that a program places relative to another picture (kitty graphics `P=`, `Q=`, `H=`, `V=`), also to one shown through Unicode placeholders. They were refused with ENOTSUP. For a front end of its own: `Placement.Col` can be negative for these.
 
 ## 1.1.1 (2026-12-26)
 

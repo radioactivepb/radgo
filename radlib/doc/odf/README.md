@@ -82,7 +82,7 @@ const MaxCells = 1 << 22
 var ErrFormat = errors.New("odf: not a valid OpenDocument file")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge reports a spreadsheet with more than MaxCells cells, a text document whose tables expand to more than MaxCells cells, a file that repeats too much text, link targets or images (see ReadText and ReadSpreadsheet), XML with more nodes than a file of its size may have (see Options.MaxPartSize), a flat XML file over that limit (both match ErrFormat too), or a flat file with more than 512 MiB of pictures to write.
+<a name="ErrTooLarge"></a>ErrTooLarge reports a spreadsheet with more than MaxCells cells, a text document whose tables expand to more than MaxCells cells, a file that repeats too much text, link targets or images (see ReadText and ReadSpreadsheet), XML with more nodes than a file of its size may have (see Options.MaxPartSize), a flat XML file over that limit, parts that together are over Options.MaxTotalSize (these three match ErrFormat too), or a flat file with more than 512 MiB of pictures to write.
 
 ```go
 var ErrTooLarge = errors.New("odf: document too large")
@@ -354,6 +354,17 @@ type Options struct {
     // nodes (elements and runs of text) than 524,288 plus 32 for each of
     // its bytes fails with ErrTooLarge; documents are far below that.
     MaxPartSize int64
+    // MaxTotalSize limits what all the parts read may decompress to
+    // together, in bytes. 0, the default, and negative values mean no
+    // limit, so that large documents open; MaxPartSize applies either way.
+    // It counts the bytes that are decompressed, not the sizes the file
+    // states, and each part once, however often the document refers to it;
+    // parts that are not read, such as images with NoImages, don't
+    // count. A flat XML file counts as one part. A document past it fails
+    // with an error wrapping ErrTooLarge and ErrFormat.
+    //
+    // Experimental: new in 1.2.
+    MaxTotalSize int64
     // NoImages skips loading image data.
     NoImages bool
 }

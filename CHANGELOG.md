@@ -23,6 +23,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - auth/homekit (new, Experimental, #675): pairs with HomeKit accessories and AirPlay 2 receivers, with a PIN or without one (AirPlay's transient pairing), checks a stored pairing, and encrypts the connection after it. In pure Go, over any transport.
 - app/update (Experimental, #668): `Forge.Check`'s errors match `ErrUnavailable` when the server is the trouble and `ErrNoRelease` when there is no release.
 - text/vt, widget/terminal (#610): pictures that a program places relative to another picture (kitty graphics `P=`, `Q=`, `H=`, `V=`), also to one shown through Unicode placeholders. They were refused with ENOTSUP. For a front end of its own: `Placement.Col` can be negative for these.
+- crypto/ocsp (Experimental, #5): `Response.CheckFresh` and `ErrStale` tell whether a response is current, with an allowance for clocks that are off.
 
 ### RadUI
 

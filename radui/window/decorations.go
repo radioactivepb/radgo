@@ -52,7 +52,8 @@ func (e TitleBarEvent) Target() *Window { return e.Window }
 // for a popup, a closed window and a macOS sheet (Options.Sheet), which never
 // has any. A Wayland compositor or a window manager on X11 may ignore the
 // request. On macOS the window keeps its shadow and its round corners, and
-// can still be resized at its edges; Windows 11 may round the corners.
+// can still be resized at its edges. What the corners look like elsewhere,
+// SetCorners says.
 func (w *Window) SetDecorated(on bool) bool {
 	if w.closed || w.parent != nil || w.layer != nil || w.neverDecorated() {
 		return false

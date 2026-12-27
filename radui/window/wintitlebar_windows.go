@@ -102,6 +102,7 @@ func (ww *winWindow) decorationsChanged() {
 			_ = win32.SetWindowPos(h, 0, r.Left, r.Top, r.Width(), r.Height(), changed)
 		}
 	}
+	ww.applyCorners()
 	ww.sync()
 	ww.w.wantFrame()
 }

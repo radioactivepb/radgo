@@ -100,6 +100,12 @@ type Options struct {
 	// Undecorated opens the window without a title bar and border; see
 	// Window.SetDecorated, which changes it later.
 	Undecorated bool
+	// Corners says whether the window has round corners: by default as the
+	// desktop's own windows do. See Window.SetCorners, which changes it
+	// later. It is ignored for popups and layer surfaces.
+	//
+	// Experimental: new in 1.3.
+	Corners Corners
 	// NoTouchEmulation stops touch and pen input from also being
 	// reported as pointer and button events (see TouchEvent and
 	// PenEvent), for apps that handle TouchEvent and PenEvent
@@ -369,7 +375,7 @@ func (a *App) NewWindow(o Options) (*Window, error) {
 	}
 	o = capOptions(o)
 	o = a.placeStart(o)
-	w := &Window{owner: o.Owner, modal: o.Modal && o.Owner != nil && !o.ToolWindow, tool: o.ToolWindow && o.Owner != nil, app: a, width: o.Width, height: o.Height, scale: 1, title: o.Title, customOption: o.CustomTitleBar, preferSystem: o.PreferSystemTitleBar, undecorated: o.Undecorated, sessionName: o.SessionName,
+	w := &Window{owner: o.Owner, modal: o.Modal && o.Owner != nil && !o.ToolWindow, tool: o.ToolWindow && o.Owner != nil, app: a, width: o.Width, height: o.Height, scale: 1, title: o.Title, customOption: o.CustomTitleBar, preferSystem: o.PreferSystemTitleBar, undecorated: o.Undecorated, corners: min(o.Corners, CornersRound), sessionName: o.SessionName,
 		minW: max(o.MinWidth, 0), minH: max(o.MinHeight, 0), maxW: max(o.MaxWidth, 0), maxH: max(o.MaxHeight, 0)}
 	w.layer = o.Layer
 	w.customTitle = w.appTitleBar(true) // until the backend knows better
@@ -605,6 +611,7 @@ type Window struct {
 	translucent bool     // Options.Translucent, and always for a popup
 	opaque      bool     // the app said so with SetTranslucent(false)
 	blur        bool     // SetBlur
+	corners     Corners  // Options.Corners, SetCorners
 }
 
 // Size returns the window's content size in logical units.

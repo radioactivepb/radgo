@@ -72,6 +72,9 @@ func ReadText(r io.ReaderAt, size int64, opt *Options) (*docx.Document, error) {
 	t.doc.Blocks = t.blocks(body, nil)
 	t.threads()
 	t.readHeaders(body)
+	if err := p.totalErr(); err != nil {
+		return nil, err
+	}
 	switch {
 	case t.tooLarge:
 		return nil, ErrTooLarge

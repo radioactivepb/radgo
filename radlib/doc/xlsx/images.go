@@ -234,7 +234,7 @@ func (s *Sheet) readDrawing(part string, rd *drawingReader, out []Image) ([]Imag
 }
 
 // partErr wraps an error reading a part: ErrTooLarge for a part past
-// MaxPartSize, ErrFormat otherwise.
+// MaxPartSize or MaxTotalSize, ErrFormat otherwise.
 func partErr(what string, err error) error {
 	if errors.Is(err, opc.ErrTooLarge) {
 		return fmt.Errorf("%w: %s: %w", ErrTooLarge, what, err)
@@ -279,7 +279,7 @@ func (rd *drawingReader) read(pkg *opc.Reader, name string) ([]byte, error) {
 	}
 	b, err := rd.readPart(pkg, name)
 	if err != nil {
-		if errors.Is(err, ErrTooLarge) {
+		if errors.Is(err, ErrTooLarge) && !errors.Is(err, opc.ErrTotal) {
 			err = overBudget
 		}
 		return nil, err
@@ -307,7 +307,7 @@ func (rd *drawingReader) readPart(pkg *opc.Reader, name string) ([]byte, error) 
 		n++
 	}
 	b, err := io.ReadAll(io.LimitReader(rc, n))
-	if errors.Is(err, opc.ErrTooLarge) {
+	if errors.Is(err, opc.ErrTooLarge) && !errors.Is(err, opc.ErrTotal) {
 		return nil, ErrTooLarge
 	}
 	if err != nil {

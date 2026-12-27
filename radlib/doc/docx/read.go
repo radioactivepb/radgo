@@ -31,6 +31,16 @@ type Options struct {
 	// more bytes than memory holds. It also lifts the total on long link
 	// targets.
 	MaxPartSize int64
+	// MaxTotalSize limits what all the parts read may decompress to
+	// together, in bytes. 0, the default, and negative values mean no
+	// limit, so that large documents open; MaxPartSize applies either way.
+	// It counts the bytes that are decompressed, not the sizes the file
+	// states, and each part once, however often the document refers to it;
+	// parts that are not read, such as images with NoImages, don't
+	// count. A document past it fails with an error wrapping ErrFormat.
+	//
+	// Experimental: new in 1.2.
+	MaxTotalSize int64
 	// NoImages skips loading image data (Image.Data stays nil).
 	NoImages bool
 }
@@ -62,13 +72,14 @@ func ReadFile(name string, opt *Options) (*Document, error) {
 // more XML nodes in all than 524,288 plus 32 for each byte of the file,
 // or whose XML parts together decompress to more than MaxPartSize beyond
 // 256 times their compressed sizes, or with relationships of over
-// 2,097,152 tags. Documents are far below all of these.
+// 2,097,152 tags. Documents are far below all of these. Options.MaxTotalSize
+// can limit what all the parts decompress to together.
 func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 	var o Options
 	if opt != nil {
 		o = *opt
 	}
-	pkg, err := opc.NewReader(r, size, o.MaxPartSize)
+	pkg, err := opc.NewReaderTotal(r, size, o.MaxPartSize, o.MaxTotalSize)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
 	}
@@ -155,6 +166,11 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error) {
 		}
 	}
 	rd.readCore()
+	// Images and optional parts that cannot be read are passed over, but not
+	// those refused for the total.
+	if err := pkg.TotalErr(); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
+	}
 	if rd.tooLarge != "" {
 		return nil, fmt.Errorf("%w: %s", ErrFormat, rd.tooLarge)
 	}

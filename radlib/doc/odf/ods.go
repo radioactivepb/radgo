@@ -181,8 +181,9 @@ const MaxCells = 1 << 22
 // document whose tables expand to more than MaxCells cells, a file that
 // repeats too much text, link targets or images (see ReadText and
 // ReadSpreadsheet), XML with more nodes than a file of its size may have
-// (see Options.MaxPartSize), a flat XML file over that limit (both match
-// ErrFormat too), or a flat file with more than 512 MiB of pictures to
+// (see Options.MaxPartSize), a flat XML file over that limit, parts that
+// together are over Options.MaxTotalSize (these three match ErrFormat
+// too), or a flat file with more than 512 MiB of pictures to
 // write.
 var ErrTooLarge = errors.New("odf: document too large")
 

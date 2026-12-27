@@ -36,7 +36,7 @@ One key for several programs. The signature covers the manifest only, not its UR
 
 Policy. A Checker wraps an Updater with what every self\-updating program needs around Check and Install: checks on a schedule with jitter (Run), "skip this version" and "remind me later" (Skip, Later, ShouldOffer), and a trial for each installed update: the replaced version is kept next to the target until the new one calls Healthy, and Start rolls back to it if the new one keeps failing to start. Its State is a plain struct for the program's settings. The release notes are Manifest.Notes, and Trial.Notes after the restart.
 
-Notice only. A program that only says that a newer version is out, and installs nothing, needs no manifest or key: a Forge reads the newest release of a repository on GitHub, Forgejo or Gitea, and NewForgeChecker runs it on the same schedule. None of that is signed, so never run or install what such a release points to.
+Notice only. A program that only says that a newer version is out, and installs nothing, needs no manifest or key: a Forge reads the newest release of a repository on GitHub, Forgejo or Gitea, and NewForgeChecker runs it on the same schedule. None of that is signed, so never run or install what such a release points to. A Forge's errors match ErrUnavailable when the server is the trouble, which an app need not show.
 
 Limits: a version is offered only when it is newer than the running one (Compare), and by a Checker only when it is not older than one installed and awaiting restart, which stops rollbacks to old signed releases, but a server can still withhold new releases; use the trusted comment or Manifest.Date if that matters. The directory swap for .app bundles is two renames, not one atomic exchange.
 
@@ -170,6 +170,22 @@ var (
     ErrSignature = errors.New("update: manifest signature is not valid")
     ErrChecksum  = errors.New("update: download does not match its checksum")
     ErrName      = errors.New("update: manifest is for a different program")
+
+    // ErrUnavailable is matched by an error of [Forge.Check] when the
+    // server could not be reached (no network, a failed TLS connection,
+    // no answer in time) or said that it has trouble of its own (a 5xx
+    // status, 408, 429, or GitHub's 403 for too many requests). An app
+    // can stay quiet about it and try again later. It is not matched when
+    // the caller cancelled. The error's text says what happened.
+    //
+    // Experimental: new in 1.2.
+    ErrUnavailable = errors.New("update: the server is unavailable")
+    // ErrNoRelease is matched by an error of [Forge.Check] when the
+    // server answers 404: there is no release yet, or the repository does
+    // not exist or is not public, which servers answer the same way.
+    //
+    // Experimental: new in 1.2.
+    ErrNoRelease = errors.New("update: the server has no release")
 )
 ```
 
@@ -668,6 +684,8 @@ Check asks the server for the repository's newest release, without a token, so t
 A version with a "\-", such as a tag v0.4.0\-2 or v3.0.17\-radon.2, is a pre\-release to Compare: it sorts before the version without the suffix, and, as with an Updater, it is offered only to a running version that is a pre\-release too. A program that numbers its own builds of a version this way must give every release a suffix, the first one included, or those releases are never offered. Build metadata ("\+2") is not compared.
 
 Only the release that the server calls the latest is read, so TagPrefix does not let several programs share a repository. It is an error if the tag is not TagPrefix followed by a version, if the page is not on Server's host (a server whose own public address differs from Server), if the answer is over 1 MiB or does not arrive within a minute, or if there is no release (the server then answers 404, as for a repository that is not public).
+
+errors.Is tells the errors apart: ErrUnavailable for trouble with the network or the server, ErrNoRelease for a 404, context.Canceled when ctx was cancelled; any other error says that something is wrong with Forge's fields or with what the server answered, and is worth showing.
 
 <a name="Manifest"></a>
 ## type Manifest

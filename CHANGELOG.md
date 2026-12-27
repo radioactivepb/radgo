@@ -51,6 +51,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget: List, GridView, Table and Tree leave keys pressed with Alt to the app's shortcuts. On macOS, Option+Up and Option+Down go to the first and the last item (#680).
 - widget: Run and RunApp draw Roots without a window last, so a dialog of theirs asked for at the start no longer opens behind a window made at the start (#682).
 - gfx/gpu: on Linux, a graphics card that can't be found for a while after it failed is used again once it is back. Before, the app drew with the CPU until it was restarted (#508).
+- a11y: on macOS, VoiceOver no longer says "selection replaced space" as a terminal's shell starts, and says the window's name before the prompt (PR 685).
 
 ## 1.1.1 (2026-12-26)
 

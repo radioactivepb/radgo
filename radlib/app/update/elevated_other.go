@@ -31,7 +31,20 @@ func createPrivate(name string) (*os.File, error) {
 	return os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 }
 
-func makePublic(name string, mode fs.FileMode) error { return os.Chmod(name, mode) }
+// openToOthers gives the new program the old one's group and mode. The
+// owner stays the administrator, whom the location check wants there.
+func openToOthers(f *os.File, old fs.FileInfo) error {
+	if gid, ok := groupOf(old); ok {
+		if err := f.Chown(-1, gid); err != nil {
+			return err
+		}
+	}
+	return f.Chmod(old.Mode().Perm())
+}
+
+func publish(string) error { return nil }
+
+func removeOld(name string) { os.Remove(name) }
 
 var errLocked = errors.New("locked")
 

@@ -80,6 +80,7 @@
 //			Elevate: &update.ElevateOptions{}}
 //		if elevate.IsHelper(os.Args) {
 //			if err := u.ServeHelper(context.Background(), nil); err != nil {
+//				fmt.Fprintln(os.Stderr, err)
 //				os.Exit(1)
 //			}
 //			return
@@ -101,11 +102,24 @@
 // Call Apply, or Install, when the user asks for the update and not on a
 // schedule: it shows a password prompt. A user who refuses it gets
 // elevate.ErrCancelled or elevate.ErrDenied; Apply can then be called
-// again, and Discard removes the download. A compressed download needs FileSize and FileSHA256 in its Asset.
+// again, and Discard removes the download. The Asset needs FileSize and
+// FileSHA256, also when the download is not compressed: they are what the
+// helper installs, and it does not guess them from the download's own.
 // A Checker keeps no previous version of such an update, so it cannot roll
 // it back. Not covered: archives (so .app bundles), an AppImage, a program
 // that another one updates (Updater.Target), and on Linux what a package
-// manager owns (/usr but not /usr/local).
+// manager owns (/usr but not /usr/local; a .deb or .rpm that installs
+// under /opt is not noticed, so leave Elevate nil in that build).
+//
+// The new program has the old one's group and mode, and on Windows the
+// access list of its folder; entries given to the old file alone are not
+// carried over. While a caller's session lasts, at most an hour, no other
+// update gets in. On Windows an update fails, and changes nothing, while
+// somebody holds the program's file open in a way that keeps it from being
+// renamed, and two files stay beside the program: the lock file, and the
+// old program until the next restart. If the channel breaks at the very
+// end, Apply can report an error although the update is in place; the next
+// start then runs the new version.
 //
 // Limits: a version is offered only when it is newer than the running
 // one (Compare), and by a Checker only when it is not older than one
@@ -179,7 +193,8 @@ type Asset struct {
 	// such as a .app bundle, that replaces the installed directory.
 	Archive bool `json:"archive,omitempty"`
 	// FileSize and FileSHA256 describe the installed file when the
-	// download is compressed. Patches need FileSHA256.
+	// download is compressed. Patches need FileSHA256, and updates with
+	// administrator rights need both, compressed or not.
 	FileSize   int64  `json:"file_size,omitempty"`
 	FileSHA256 string `json:"file_sha256,omitempty"`
 	// Patches from earlier versions to this one.

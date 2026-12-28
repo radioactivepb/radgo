@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -72,6 +73,8 @@ var elevateSys = struct {
 	checkPath func(p string) error
 	// self opens the file this process runs from.
 	self func() (*os.File, string, error)
+	// publish opens the new program to others once it is in place.
+	publish func(name string) error
 	// probe tries to create a file.
 	probe func(name string) error
 }{
@@ -84,6 +87,7 @@ var elevateSys = struct {
 	},
 	checkPath: elevate.CheckPath,
 	self:      openSelf,
+	publish:   publish,
 	probe: func(name string) error {
 		f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
@@ -94,21 +98,51 @@ var elevateSys = struct {
 	},
 }
 
-// installedFile is what the manifest signs of the program as it is
-// installed, not as it is downloaded.
-func installedFile(a *Asset) (size int64, sum string, err error) {
-	switch {
-	case a.Archive:
-		return 0, "", fmt.Errorf("update: an archive cannot be installed with administrator rights: %w", errors.ErrUnsupported)
-	case a.FileSHA256 == "" || strings.EqualFold(a.FileSHA256, a.SHA256):
-		size, sum = a.Size, a.SHA256
-	default:
-		size, sum = a.FileSize, a.FileSHA256
+// signedUpdate is what the helper takes from a manifest.
+type signedUpdate struct {
+	version string
+	asset   Asset
+	size    int64 // of the program as it is installed
+	sum     string
+}
+
+// readSigned checks a manifest by the helper's rules. The program runs it
+// too, before the download, so that nobody is asked for a password for an
+// update that the helper then refuses. Of u it uses only what ServeHelper
+// says.
+func readSigned(u *Updater, body, sig []byte) (*signedUpdate, error) {
+	if len(body) > maxHelperManifest || len(sig) > maxHelperSignature {
+		return nil, errors.New("update: the manifest is too large to update with administrator rights")
 	}
-	if size <= 0 || len(sum) != 2*sha256.Size {
-		return 0, "", errors.New("update: the manifest lacks the installed file's size or SHA-256")
+	// Prerelease: helperTakes decides. The rest keeps its strict default.
+	strict := &Updater{PublicKey: u.PublicKey, Version: u.Version, Name: u.Name, Elevate: u.Elevate, Prerelease: true}
+	keys, err := strict.keys()
+	if err != nil {
+		return nil, err
 	}
-	return size, sum, nil
+	if _, err := verify(keys, body, sig, false); err != nil {
+		return nil, err
+	}
+	rel, err := strict.release(body)
+	if err != nil {
+		return nil, err
+	}
+	if rel == nil {
+		return nil, fmt.Errorf("update: not newer than the installed version %s", u.Version)
+	}
+	if err := helperTakes(strict, rel.Version); err != nil {
+		return nil, err
+	}
+	a := &rel.Asset
+	if a.Archive {
+		return nil, fmt.Errorf("update: an archive cannot be installed with administrator rights: %w", errors.ErrUnsupported)
+	}
+	// Never the download's own in their place: that may be compressed, and
+	// a caller could then have the compressed bytes installed.
+	if a.FileSize <= 0 || len(a.FileSHA256) != 2*sha256.Size {
+		return nil, errors.New("update: the manifest lacks file_size or file_sha256, which updates with administrator rights need")
+	}
+	return &signedUpdate{rel.Version, *a, a.FileSize, a.FileSHA256}, nil
 }
 
 // helperTakes applies the helper's rules for versions, which are stricter
@@ -116,11 +150,19 @@ func installedFile(a *Asset) (size int64, sum string, err error) {
 // a pre-release needs ElevateOptions.Prerelease.
 func helperTakes(u *Updater, version string) error {
 	for _, v := range []string{u.Version, version} {
-		core, _, _ := strings.Cut(vercmp.Trim(v), "-")
+		core, pre, _ := strings.Cut(vercmp.Trim(v), "-")
+		ok := true
 		for _, n := range strings.Split(core, ".") {
-			if n == "" || strings.Trim(n, "0123456789") != "" {
-				return fmt.Errorf("update: %q is no version that can be updated with administrator rights", v)
-			}
+			_, err := strconv.ParseUint(n, 10, 64)
+			ok = ok && err == nil
+		}
+		for _, n := range strings.Split(pre, ".") {
+			// A number that Compare would compare as text.
+			_, err := strconv.ParseUint(n, 10, 64)
+			ok = ok && !errors.Is(err, strconv.ErrRange)
+		}
+		if !ok {
+			return fmt.Errorf("update: %q is no version that can be updated with administrator rights", v)
 		}
 	}
 	switch {
@@ -168,14 +210,13 @@ func (r *Release) prepareElevated() error {
 		return fmt.Errorf("%w (%s belongs to the system's packages)", ErrManaged, r.target)
 	case r.u.Name == "":
 		return errors.New("update: Updater.Name must be set to update with administrator rights")
-	case len(r.body) > maxHelperManifest || len(r.sig) > maxHelperSignature:
-		return errors.New("update: the manifest is too large to update with administrator rights")
 	}
-	if err := helperTakes(r.u, r.Version); err != nil {
+	s, err := readSigned(r.u, r.body, r.sig)
+	if err != nil {
 		return err
 	}
-	if _, _, err := installedFile(&r.Asset); err != nil {
-		return err
+	if s.asset.OS != r.Asset.OS || s.asset.Arch != r.Asset.Arch || !strings.EqualFold(s.sum, r.Asset.FileSHA256) {
+		return errors.New("update: Updater.OS and Arch must be the program's own to update with administrator rights")
 	}
 	if err := elevateSys.checkPath(r.target); err != nil {
 		return errors.Join(denied, err)
@@ -185,18 +226,14 @@ func (r *Release) prepareElevated() error {
 }
 
 // checkElevated checks the staged file against what the helper will ask of
-// it. A download whose compression the manifest does not mention ends here.
+// it.
 func (r *Release) checkElevated() error {
-	size, sum, err := installedFile(&r.Asset)
-	if err != nil {
-		return err
-	}
 	st, err := os.Lstat(r.staged)
 	if err != nil {
 		return err
 	}
-	if st.Size() != size || checkHash(r.stagedSum, sum) != nil {
-		return fmt.Errorf("%w: the program is not what the manifest signs (a compressed download needs file_size and file_sha256)", ErrChecksum)
+	if st.Size() != r.Asset.FileSize || checkHash(r.stagedSum, r.Asset.FileSHA256) != nil {
+		return fmt.Errorf("%w: the program is not what the manifest signs as file_size and file_sha256", ErrChecksum)
 	}
 	return nil
 }
@@ -293,11 +330,9 @@ type updateHelper struct {
 	mu     sync.Mutex
 	begun  bool
 	unlock func()
-	rel    *Release
-	sum    string // what the manifest signs of the program
-	size   int64
-	mode   fs.FileMode
-	f      *os.File // the new program, beside the old one
+	want   *signedUpdate
+	old    fs.FileInfo // of self, whose permissions the new program gets
+	f      *os.File    // the new program, beside the old one
 	path   string
 	hash   hash.Hash
 	n      int64
@@ -314,12 +349,7 @@ func newUpdateHelper(u *Updater) (*updateHelper, error) {
 	if err != nil {
 		return nil, fmt.Errorf("update: finding the running program: %w", err)
 	}
-	return &updateHelper{
-		// Prerelease: helperTakes decides. The rest keeps its strict
-		// default.
-		u:    Updater{PublicKey: u.PublicKey, Version: u.Version, Name: u.Name, Elevate: u.Elevate, Prerelease: true},
-		self: self, name: name,
-	}, nil
+	return &updateHelper{u: *u, self: self, name: name}, nil
 }
 
 func (h *updateHelper) commands() map[string]elevate.Handler {
@@ -352,27 +382,8 @@ func (h *updateHelper) begin(body, sig []byte) error {
 		return errHelperOrder
 	}
 	h.begun = true
-	if len(body) > maxHelperManifest || len(sig) > maxHelperSignature {
-		return errors.New("update: the manifest is too large")
-	}
-	keys, err := h.u.keys()
+	want, err := readSigned(&h.u, body, sig)
 	if err != nil {
-		return err
-	}
-	if _, err := verify(keys, body, sig, false); err != nil {
-		return err
-	}
-	rel, err := h.u.release(body)
-	if err != nil {
-		return err
-	}
-	if rel == nil {
-		return fmt.Errorf("update: not newer than the installed version %s", h.u.Version)
-	}
-	if err := helperTakes(&h.u, rel.Version); err != nil {
-		return err
-	}
-	if h.size, h.sum, err = installedFile(&rel.Asset); err != nil {
 		return err
 	}
 	if packaged(h.name) {
@@ -388,20 +399,19 @@ func (h *updateHelper) begin(body, sig []byte) error {
 	if err := h.unchanged(); err != nil {
 		return err
 	}
-	st, err := h.self.Stat()
-	if err != nil {
+	if h.old, err = h.self.Stat(); err != nil {
 		return err
 	}
-	h.mode = st.Mode().Perm()
-	// With the lock held, these are of an update that was cut off.
-	removeTemps(h.name, "new")
-	rel.target = h.name
-	path := rel.tempName("new")
+	// With the lock held, these are of an update that was cut off. Tags of
+	// the helper's own: the program run by root stages without the lock.
+	removeTemps(h.name, helperNewTag, os.Remove)
+	removeTemps(h.name, helperOldTag, os.Remove)
+	path := tempName(h.name, helperNewTag)
 	f, err := createPrivate(path)
 	if err != nil {
 		return err
 	}
-	h.rel, h.f, h.path, h.hash = rel, f, path, sha256.New()
+	h.want, h.f, h.path, h.hash = want, f, path, sha256.New()
 	return nil
 }
 
@@ -434,7 +444,7 @@ func (h *updateHelper) data(b []byte) error {
 	switch {
 	case h.f == nil:
 		return errHelperOrder
-	case len(b) == 0 || int64(len(b)) > h.size-h.n:
+	case len(b) == 0 || int64(len(b)) > h.want.size-h.n:
 		h.drop()
 		return fmt.Errorf("%w: not the size the manifest signs", ErrChecksum)
 	}
@@ -454,11 +464,15 @@ func (h *updateHelper) finish(ctx context.Context) error {
 		return errHelperOrder
 	}
 	defer h.drop()
-	sum := h.hash.Sum(nil)
-	if h.n != h.size {
-		return fmt.Errorf("%w: got %d bytes, want %d", ErrChecksum, h.n, h.size)
+	if h.n != h.want.size {
+		return fmt.Errorf("%w: got %d bytes, want %d", ErrChecksum, h.n, h.want.size)
 	}
-	if err := checkHash(sum, h.sum); err != nil {
+	if err := checkHash(h.hash.Sum(nil), h.want.sum); err != nil {
+		return err
+	}
+	// Only now may others use it: programs trust what lies in this folder.
+	// On Windows that waits until it is in place (publish).
+	if err := openToOthers(h.f, h.old); err != nil {
 		return err
 	}
 	if err := h.f.Sync(); err != nil {
@@ -473,14 +487,41 @@ func (h *updateHelper) finish(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err // the caller has gone
 	}
-	// Only now may others use it: programs trust what lies in this folder.
-	if err := makePublic(h.path, h.mode); err != nil {
-		return err
-	}
 	// Windows cannot move the running program aside while it is open here.
 	h.self.Close()
-	h.rel.staged, h.rel.stagedSum = h.path, sum
-	return h.rel.apply("")
+	return h.swap()
+}
+
+// The tempName tags of the helper's files.
+const (
+	helperNewTag = "admin-new"
+	helperOldTag = "admin-old"
+)
+
+// swap puts the new program in the old one's place. Where the old one has
+// to be moved aside first, the new one is still closed to everybody else,
+// so that nobody can open it and keep it from being moved: the program
+// would then be missing.
+func (h *updateHelper) swap() error {
+	if !replaceAside {
+		if err := os.Rename(h.path, h.name); err != nil {
+			return err
+		}
+		syncDir(filepath.Dir(h.name))
+		return nil
+	}
+	old := tempName(h.name, helperOldTag)
+	if err := os.Rename(h.name, old); err != nil {
+		return err
+	}
+	if err := os.Rename(h.path, h.name); err != nil {
+		return errors.Join(err, os.Rename(old, h.name))
+	}
+	if err := elevateSys.publish(h.name); err != nil {
+		return errors.Join(err, os.Rename(h.name, h.path), os.Rename(old, h.name))
+	}
+	removeOld(old)
+	return nil
 }
 
 // drop removes the new program if it is not in its place yet.

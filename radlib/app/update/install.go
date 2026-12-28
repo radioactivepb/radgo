@@ -553,7 +553,9 @@ func (r *Release) apply(keep string) error {
 		return err
 	}
 	if err := os.Rename(r.staged, r.target); err != nil {
-		os.Rename(old, r.target)
+		if back := os.Rename(old, r.target); back != nil && !errors.Is(back, fs.ErrNotExist) {
+			err = errors.Join(err, back) // old is where the program is now
+		}
 		return err
 	}
 	r.staged = ""
@@ -611,10 +613,10 @@ const asideTag = "old"
 // removeAside removes what an earlier Apply moved aside from target and
 // could not remove then: on Windows the old executable, which was still
 // running. Errors are ignored: it may still be running.
-func removeAside(target string) { removeTemps(target, asideTag) }
+func removeAside(target string) { removeTemps(target, asideTag, os.RemoveAll) }
 
-// removeTemps removes what tempName(target, tag) named.
-func removeTemps(target, tag string) {
+// removeTemps calls remove for what tempName(target, tag) named.
+func removeTemps(target, tag string, remove func(name string) error) {
 	dir := filepath.Dir(target)
 	prefix := "." + filepath.Base(target) + "." + tag + "-"
 	ents, err := os.ReadDir(dir)
@@ -629,7 +631,7 @@ func removeTemps(target, tag string) {
 		if _, err := hex.DecodeString(rest); err != nil {
 			continue
 		}
-		os.RemoveAll(filepath.Join(dir, e.Name()))
+		remove(filepath.Join(dir, e.Name()))
 	}
 }
 

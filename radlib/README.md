@@ -187,7 +187,7 @@ HTTP/1.1, HTTP/2 and TLS come from the standard library (`net/http`,
 | `net/netrc` | Finds login credentials in `.netrc` files (`$NETRC`, `~/.netrc`, `~/_netrc`) read as curl reads them: the first machine or default entry that applies and gives a login or password; quoted tokens; macro definitions skipped. Contributed from gurl. |
 | `net/jsonrpc` | JSON-RPC 2.0 over a byte stream with `Content-Length` framing, as language servers speak it: calls, notifications, requests from the other side, cancellation and message size limits. |
 | `net/retry` | Exponential backoff with full jitter (`Do`, `Backoff`), Retry-After and transient HTTP status handling (`ResponseError`), and a token-bucket `Limiter` with `io.Reader`/`io.Writer` wrappers for bandwidth caps. |
-| `net/download` | Downloads a URL into a file over `net/http`: resumes an interrupted download, verifies it (Subresource Integrity or any hash), publishes only the whole file, retries, limits bandwidth and reports progress. |
+| `net/download` | Downloads a URL into a file over `net/http`: resumes an interrupted download, verifies it (Subresource Integrity or any hash), publishes only the whole file, retries, limits bandwidth and reports progress. `NewReader` reads a remote file at any offset with Range requests, a block cache and optional read-ahead, so `media/demux` and `archive/zip` work on a URL. |
 | `net/sysproxy` | **Experimental.** Picks the HTTP proxy from the desktop's own settings (the XDG portal, KDE, GNOME, Windows, macOS), for `http.Transport.Proxy`. |
 
 ### net: WebRTC building blocks (experimental)

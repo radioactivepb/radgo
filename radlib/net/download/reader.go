@@ -9,7 +9,10 @@ import (
 	"io/fs"
 	"math"
 	"net/http"
+	"os"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/internal/redact"
 	"git.radon.win/radon/radgo/radlib/net/retry"
@@ -25,6 +28,11 @@ const (
 	MaxBlockSize = 64 << 20
 	// MaxCacheBytes is the largest BlockSize times CacheBlocks accepted.
 	MaxCacheBytes = 1 << 30
+	// DefaultIdleTimeout is how long a Reader's request waits for the
+	// server's next byte unless ReaderOptions.IdleTimeout says otherwise.
+	//
+	// Experimental: new in 1.3.
+	DefaultIdleTimeout = time.Minute
 )
 
 // Errors returned by NewReader and a Reader's methods.
@@ -72,6 +80,23 @@ type ReaderOptions struct {
 	// dropped first. Zero means DefaultCacheBlocks. BlockSize times
 	// CacheBlocks must not be over MaxCacheBytes.
 	CacheBlocks int
+
+	// ReadAhead is how many blocks past the one being read are fetched in
+	// the background while reads go forward, so that what reads on, such
+	// as a media player, does not wait for a round trip at every block.
+	// Zero means none. It is held below CacheBlocks; a file that is read
+	// at two places in turn, as picture and sound can be, needs
+	// CacheBlocks of at least twice ReadAhead plus two.
+	//
+	// Experimental: new in 1.3.
+	ReadAhead int
+
+	// IdleTimeout is how long a request may wait for the server's answer
+	// or its next bytes before it is given up and tried again by Retry.
+	// Zero means DefaultIdleTimeout, negative no limit.
+	//
+	// Experimental: new in 1.3.
+	IdleTimeout time.Duration
 }
 
 // Reader reads a remote file at any offset with HTTP Range requests
@@ -108,6 +133,11 @@ type Reader struct {
 	blocks map[int64]*readerBlock
 	lru    list.List // of *readerBlock, most recent first
 	closed bool
+	ahead  int // blocks being fetched ahead
+	// held stops reading ahead after it failed, until a block that was
+	// asked for arrives, so that a server that refuses is not asked again
+	// with every read.
+	held bool
 
 	posMu sync.Mutex
 	pos   int64
@@ -145,6 +175,10 @@ func NewReader(ctx context.Context, rawURL string, opt *ReaderOptions) (*Reader,
 	}
 	if o.CacheBlocks < 0 || int64(o.BlockSize)*int64(o.CacheBlocks) > MaxCacheBytes {
 		return nil, fmt.Errorf("download: CacheBlocks %d out of range (cache over %d bytes)", o.CacheBlocks, MaxCacheBytes)
+	}
+	o.ReadAhead = max(min(o.ReadAhead, o.CacheBlocks-1), 0)
+	if o.IdleTimeout == 0 {
+		o.IdleTimeout = DefaultIdleTimeout
 	}
 	if _, err := redact.Parse(rawURL); err != nil {
 		return nil, fmt.Errorf("download: %w", err)
@@ -203,6 +237,9 @@ func (r *Reader) ReadAtContext(ctx context.Context, p []byte, off int64) (int, e
 			return n, io.EOF
 		}
 		bs := int64(r.opt.BlockSize)
+		if r.opt.ReadAhead > 0 {
+			r.readAhead(at / bs)
+		}
 		data, err := r.block(ctx, at/bs)
 		if err != nil {
 			return n, err
@@ -303,13 +340,8 @@ func (r *Reader) block(ctx context.Context, idx int64) ([]byte, error) {
 			r.mu.Unlock()
 			data, err := r.fetch(ctx, idx)
 			r.mu.Lock()
-			b.data, b.err = data, err
-			if err != nil && !r.closed && r.blocks[idx] == b {
-				// Not cached: the next call tries again.
-				delete(r.blocks, idx)
-				r.lru.Remove(b.elem)
-			}
-			close(b.done)
+			r.held = r.held && err != nil
+			r.fetched(b, data, err)
 			r.mu.Unlock()
 			return data, err
 		}
@@ -330,6 +362,51 @@ func (r *Reader) block(ctx context.Context, idx int64) ([]byte, error) {
 			continue // another caller's context ended; fetch it ourselves
 		}
 		return nil, b.err
+	}
+}
+
+// fetched gives a block what was fetched for it. r.mu is held.
+func (r *Reader) fetched(b *readerBlock, data []byte, err error) {
+	b.data, b.err = data, err
+	if err != nil && !r.closed && r.blocks[b.idx] == b {
+		// Not cached: the next call tries again.
+		delete(r.blocks, b.idx)
+		r.lru.Remove(b.elem)
+	}
+	close(b.done)
+}
+
+// readAhead starts fetching the blocks after idx, which is about to be
+// read, if reads are going forward: from the start of the file, or from a
+// block that is here.
+func (r *Reader) readAhead(idx int64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed || r.held || idx > 0 && r.blocks[idx-1] == nil {
+		return
+	}
+	// What is being read must not be what makes room.
+	if b := r.blocks[idx]; b != nil {
+		r.lru.MoveToFront(b.elem)
+	}
+	last := (r.size - 1) / int64(r.opt.BlockSize)
+	for next := idx + 1; next <= min(idx+int64(r.opt.ReadAhead), last) && r.ahead < r.opt.ReadAhead; next++ {
+		if r.blocks[next] != nil {
+			continue
+		}
+		b := &readerBlock{idx: next, done: make(chan struct{})}
+		b.elem = r.lru.PushFront(b)
+		r.blocks[next] = b
+		r.ahead++
+		r.evict()
+		go func() {
+			data, err := r.fetch(context.Background(), b.idx)
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.ahead--
+			r.held = r.held || err != nil
+			r.fetched(b, data, err)
+		}()
 	}
 }
 
@@ -411,13 +488,75 @@ func (r *Reader) request(ctx context.Context, first, last int64, ifRange bool) (
 	return client.Do(req)
 }
 
+// idle gives up a request that the server leaves waiting.
+type idle struct {
+	d      time.Duration
+	timer  *time.Timer // nil: no limit
+	cancel context.CancelFunc
+	fired  atomic.Bool
+}
+
+// watch returns a context for one request that ends when the server is
+// silent for too long. The clock runs until answered is called, and then
+// while the answer's body is being read.
+func (r *Reader) watch(ctx context.Context) (context.Context, *idle) {
+	ctx, cancel := context.WithCancel(ctx)
+	w := &idle{d: r.opt.IdleTimeout, cancel: cancel}
+	if w.d > 0 {
+		w.timer = time.AfterFunc(w.d, func() {
+			w.fired.Store(true)
+			cancel()
+		})
+	}
+	return ctx, w
+}
+
+// answered stops the clock and makes resp's body start it for every read.
+func (w *idle) answered(resp *http.Response) {
+	if w.timer != nil {
+		w.timer.Stop()
+		resp.Body = &watchedBody{resp.Body, w}
+	}
+}
+
+// err returns err, or what says that the request was given up, which is
+// worth another try.
+func (w *idle) err(err error) error {
+	if err != nil && w.fired.Load() {
+		return fmt.Errorf("download: nothing from the server for %v: %w", w.d, os.ErrDeadlineExceeded)
+	}
+	return err
+}
+
+func (w *idle) stop() {
+	if w.timer != nil {
+		w.timer.Stop()
+	}
+	w.cancel()
+}
+
+type watchedBody struct {
+	io.ReadCloser
+	w *idle
+}
+
+func (b *watchedBody) Read(p []byte) (int, error) {
+	b.w.timer.Reset(b.w.d)
+	defer b.w.timer.Stop()
+	return b.ReadCloser.Read(p)
+}
+
 // open makes the first request: it learns the size and validator and
 // returns the first block.
-func (r *Reader) open(ctx context.Context) ([]byte, error) {
+func (r *Reader) open(ctx context.Context) (data []byte, err error) {
+	ctx, w := r.watch(ctx)
+	defer w.stop()
+	defer func() { err = w.err(err) }()
 	resp, err := r.request(ctx, 0, int64(r.opt.BlockSize)-1, false)
 	if err != nil {
 		return nil, err
 	}
+	w.answered(resp)
 	defer resp.Body.Close()
 	if err := retry.ResponseError(resp); err != nil {
 		return nil, err
@@ -456,11 +595,15 @@ func (r *Reader) open(ctx context.Context) ([]byte, error) {
 }
 
 // fetchOnce makes one request for bytes first to last.
-func (r *Reader) fetchOnce(ctx context.Context, first, last int64) ([]byte, error) {
+func (r *Reader) fetchOnce(ctx context.Context, first, last int64) (data []byte, err error) {
+	ctx, w := r.watch(ctx)
+	defer w.stop()
+	defer func() { err = w.err(err) }()
 	resp, err := r.request(ctx, first, last, true)
 	if err != nil {
 		return nil, err
 	}
+	w.answered(resp)
 	defer resp.Body.Close()
 	if err := retry.ResponseError(resp); err != nil {
 		return nil, err

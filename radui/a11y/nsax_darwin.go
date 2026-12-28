@@ -426,9 +426,13 @@ func (a *Adapter) setClock() {
 func (a *Adapter) sayOutput() {
 	a.tick = time.Time{}
 	if at, ok := a.speech.due(); ok && !time.Now().Before(at) {
+		prio := axPriorityHigh
+		if a.speech.starting {
+			prio = axPriorityMedium // VoiceOver may be saying the window's name
+		}
 		if text := strings.Join(a.speech.say(), "\n"); text != "" {
 			a.hushed = 0
-			announce(text, axPriorityHigh)
+			announce(text, prio)
 		}
 	}
 	announce(a.news.say(time.Now()), axPriorityMedium)
@@ -439,6 +443,9 @@ func (a *Adapter) sayOutput() {
 // new text and caret yet, because it is a terminal whose output waits:
 // VoiceOver would read the caret's row, the prompt, before the output.
 func (a *Adapter) hush(win uint32, n *Node, obj darwin.ID) bool {
+	if a.speech.starts(win, n.ID) {
+		return true // and nothing to tell later
+	}
 	if !a.speech.waits(win, n.ID) {
 		return false
 	}

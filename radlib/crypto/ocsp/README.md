@@ -17,10 +17,8 @@ if err != nil {
 }
 // Refuse a stale response: a captured "good" one could be replayed
 // after the certificate was revoked (RFC 6960 3.2).
-now, skew := time.Now(), 5*time.Minute
-if resp.ThisUpdate.After(now.Add(skew)) ||
-	!resp.NextUpdate.IsZero() && resp.NextUpdate.Before(now.Add(-skew)) {
-	return errors.New("stale OCSP response")
+if err := resp.CheckFresh(time.Now(), 5*time.Minute); err != nil {
+	return err
 }
 if resp.Status == ocsp.Good {
 	// the certificate is not revoked
@@ -58,9 +56,6 @@ func cert(file string) *x509.Certificate {
 	return c
 }
 
-// A response (from an OCSP responder or a stapled TLS response, see
-// tls.ConnectionState.OCSPResponse) is checked against the certificate
-// and its issuer before its status is trusted.
 func main() {
 	issuer, leaf := cert("testdata/ca.pem"), cert("testdata/revoked.pem")
 	der, _ := os.ReadFile("testdata/revoked.ocsp")
@@ -84,13 +79,25 @@ revoked 1
 
 ## Index
 
+- [Variables](<#variables>)
 - [type Response](<#Response>)
   - [func ParseResponseForCert(der []byte, cert, issuer \*x509.Certificate) (\*Response, error)](<#ParseResponseForCert>)
+  - [func (r \*Response) CheckFresh(now time.Time, skew time.Duration) error](<#Response.CheckFresh>)
 - [type ResponseError](<#ResponseError>)
   - [func (e ResponseError) Error() string](<#ResponseError.Error>)
 - [type Status](<#Status>)
   - [func (s Status) String() string](<#Status.String>)
 
+
+## Variables
+
+<a name="ErrStale"></a>ErrStale is the error of CheckFresh for a response that is not current.
+
+Experimental: new in 1.2 with CheckFresh.
+
+```go
+var ErrStale = errors.New("ocsp: response is not current")
+```
 
 <a name="Response"></a>
 ## type Response
@@ -116,7 +123,7 @@ type Response struct {
 func ParseResponseForCert(der []byte, cert, issuer *x509.Certificate) (*Response, error)
 ```
 
-ParseResponseForCert parses a DER OCSP response, picks the entry for cert and checks the signature: by issuer itself, or by a responder certificate in the response that issuer signed for OCSP signing. It does not compare ThisUpdate and NextUpdate with the current time, so that saved responses can still be read: before trusting the status, the caller must check that the response is current, as the package example shows, or an old response replayed by an attacker is accepted.
+ParseResponseForCert parses a DER OCSP response, picks the entry for cert and checks the signature: by issuer itself, or by a responder certificate in the response that issuer signed for OCSP signing. It does not compare ThisUpdate and NextUpdate with the current time, so that saved responses can still be read: before trusting the status, the caller must check that the response is current, with CheckFresh as the package example shows, or an old response replayed by an attacker is accepted.
 
 <details><summary>Example</summary>
 <p>
@@ -137,6 +144,73 @@ fmt.Println(err != nil)
 #### Output
 
 ```
+true
+```
+
+</p>
+</details>
+
+<a name="Response.CheckFresh"></a>
+### func (\*Response) CheckFresh
+
+```go
+func (r *Response) CheckFresh(now time.Time, skew time.Duration) error
+```
+
+CheckFresh reports whether the response is current at now, usually time.Now(): its ThisUpdate is not after now and its NextUpdate, the time by which the responder has a newer answer, is not before now. A clock may be off by skew in either direction; a few minutes is usual, and a negative skew counts as none. Otherwise the error matches ErrStale and says which time is off. So do a nil Response, one without ThisUpdate and one whose NextUpdate is before its ThisUpdate.
+
+A response without NextUpdate has no end: the responder always has a newer answer (RFC 6960 4.2.2.1), and CheckFresh only refuses it for a ThisUpdate in the future. Compare its ThisUpdate with the oldest answer the program accepts, or refuse it.
+
+Experimental: new in 1.2. The treatment of a response without NextUpdate may change.
+
+<details><summary>Example</summary>
+<p>
+
+A saved response is refused once a newer one was due. With a live response, pass time.Now().
+
+```go
+package main
+
+import (
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/crypto/ocsp"
+)
+
+func cert(file string) *x509.Certificate {
+	b, _ := os.ReadFile(file)
+	blk, _ := pem.Decode(b)
+	c, err := x509.ParseCertificate(blk.Bytes)
+	if err != nil {
+		panic(err)
+	}
+	return c
+}
+
+func main() {
+	issuer, leaf := cert("testdata/ca.pem"), cert("testdata/revoked.pem")
+	der, _ := os.ReadFile("testdata/revoked.ocsp")
+	resp, err := ocsp.ParseResponseForCert(der, leaf, issuer)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	skew := 5 * time.Minute
+	fmt.Println(resp.CheckFresh(resp.ThisUpdate.Add(time.Hour), skew))
+	err = resp.CheckFresh(resp.NextUpdate.Add(time.Hour), skew)
+	fmt.Println(errors.Is(err, ocsp.ErrStale))
+}
+```
+
+#### Output
+
+```
+<nil>
 true
 ```
 

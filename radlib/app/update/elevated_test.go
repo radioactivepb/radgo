@@ -67,6 +67,13 @@ func (c *memConn) Close() error {
 // elevatedSetup is setup for a program in a folder that refuses the user.
 // The helper it starts is one of this process.
 func elevatedSetup(t *testing.T, installed []byte) (*fixture, *memConn) {
+	if runtime.GOOS == "windows" {
+		p, err := createPrivate(filepath.Join(t.TempDir(), "try"))
+		if err != nil {
+			t.Skip("needs administrator rights: ", err) // the Windows tests look closer
+		}
+		p.Close()
+	}
 	f := setup(t, installed)
 	f.u.Name, f.u.Elevate = "app", &ElevateOptions{}
 	f.u.OS, f.u.Arch = runtime.GOOS, runtime.GOARCH
@@ -96,7 +103,8 @@ func elevatedSetup(t *testing.T, installed []byte) (*fixture, *memConn) {
 
 func (f *fixture) asset(name string, content []byte) Asset {
 	f.srv.put("/rel/"+name, content)
-	return Asset{OS: runtime.GOOS, Arch: runtime.GOARCH, URL: name, Size: int64(len(content)), SHA256: sum(content)}
+	return Asset{OS: runtime.GOOS, Arch: runtime.GOARCH, URL: name, Size: int64(len(content)), SHA256: sum(content),
+		FileSize: int64(len(content)), FileSHA256: sum(content)}
 }
 
 // onlyApp checks that nothing but the program is left in its folder and
@@ -109,6 +117,9 @@ func (f *fixture) onlyApp(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, e := range ents {
+			if runtime.GOOS == "windows" && want != "" && e.Name() == ".app.update-lock" {
+				continue // stays there
+			}
 			if e.Name() != want {
 				t.Errorf("left behind: %s", filepath.Join(dir, e.Name()))
 			}
@@ -224,7 +235,13 @@ func TestElevatedRefusedEarly(t *testing.T) {
 		"location": {func(f *fixture, m *Manifest) {
 			elevateSys.checkPath = func(p string) error { return &elevate.PathError{Path: p, Reason: "writable by everyone"} }
 		}, "writable by everyone"},
-		"no file size": {func(f *fixture, m *Manifest) { m.Assets[0].FileSHA256 = sum(v1) }, "installed file's size"},
+		"no file size":   {func(f *fixture, m *Manifest) { m.Assets[0].FileSize = 0 }, "file_size"},
+		"no file sha256": {func(f *fixture, m *Manifest) { m.Assets[0].FileSHA256 = "" }, "file_sha256"},
+		"other system": {func(f *fixture, m *Manifest) {
+			o := m.Assets[0]
+			o.OS, o.FileSHA256 = "beos", sum(v1)
+			m.Assets, f.u.OS = append(m.Assets, o), "beos"
+		}, "Updater.OS"},
 	} {
 		f, _ := elevatedSetup(t, v1)
 		elevateSys.start = func(context.Context, *elevate.Options) (helperConn, error) {
@@ -247,16 +264,32 @@ func TestElevatedRefusedEarly(t *testing.T) {
 		f.onlyApp(t)
 	}
 
-	// Compressed, and the manifest does not say so.
+	// A legacy signature, which AllowLegacySignature lets Check take.
 	f, _ := elevatedSetup(t, v1)
+	elevateSys.start = nil
+	f.u.AllowLegacySignature = true
+	f.publish(t, &Manifest{Name: "app", Version: "1.1.0", Assets: []Asset{f.asset("app", v2)}})
+	body, _ := json.Marshal(&Manifest{Name: "app", Version: "1.1.0", Assets: []Asset{f.asset("app", v2)}})
+	f.srv.put("/rel/latest.json", body)
+	f.srv.put("/rel/latest.json.minisig", legacySign(f.key, body, "legacy"))
+	rel, err := f.u.Check(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rel.Install(context.Background(), nil); !errors.Is(err, ErrSignature) {
+		t.Errorf("legacy signature: %v", err)
+	}
+	f.onlyApp(t)
+
+	// Compressed, and the manifest signs that as the program.
+	f, _ = elevatedSetup(t, v1)
 	elevateSys.start = nil
 	var z bytes.Buffer
 	w := gzip.NewWriter(&z)
 	w.Write(v2)
 	w.Close()
 	f.publish(t, &Manifest{Name: "app", Version: "1.1.0", Assets: []Asset{f.asset("app", z.Bytes())}})
-	rel, err := f.u.Check(context.Background())
-	if err != nil {
+	if rel, err = f.u.Check(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if err := rel.Install(context.Background(), nil); !errors.Is(err, ErrChecksum) {
@@ -309,7 +342,8 @@ func (x *hostile) begin(t *testing.T, m *Manifest, key *minisign.PrivateKey) err
 
 func (x *hostile) manifest(version string, content []byte) *Manifest {
 	return &Manifest{Name: "app", Version: version, Assets: []Asset{
-		{OS: runtime.GOOS, Arch: runtime.GOARCH, URL: "x", Size: int64(len(content)), SHA256: sum(content)}}}
+		{OS: runtime.GOOS, Arch: runtime.GOARCH, URL: "x", Size: int64(len(content)), SHA256: sum(content),
+			FileSize: int64(len(content)), FileSHA256: sum(content)}}}
 }
 
 func TestHelperRefuses(t *testing.T) {
@@ -330,6 +364,9 @@ func TestHelperRefuses(t *testing.T) {
 		"pre-release":         {change: func(_ *hostile, m *Manifest) { m.Version = "1.2.0-rc1" }, want: "pre-releases"},
 		"no number":           {change: func(_ *hostile, m *Manifest) { m.Version = "latest" }, want: "no version"},
 		"running no number":   {running: "devel", want: "version"},
+		"no file size":        {change: func(_ *hostile, m *Manifest) { m.Assets[0].FileSize = 0 }, want: "file_size"},
+		"no file sha256":      {change: func(_ *hostile, m *Manifest) { m.Assets[0].FileSHA256 = "" }, want: "file_sha256"},
+		"huge number":         {change: func(_ *hostile, m *Manifest) { m.Version = "99999999999999999999.0.0" }, want: "no version"},
 		"archive":             {change: func(_ *hostile, m *Manifest) { m.Assets[0].Archive = true }, want: "archive"},
 		"other system":        {change: func(_ *hostile, m *Manifest) { m.Assets[0].OS = "beos" }, want: ErrNoAsset.Error()},
 		"location": {change: func(*hostile, *Manifest) {
@@ -440,7 +477,7 @@ func TestHelperTwo(t *testing.T) {
 	}
 	defer late.close()
 	// A file left by a helper that was killed.
-	left := tempName(x.target, "new")
+	left := tempName(x.target, helperNewTag)
 	if err := os.WriteFile(left, v1, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -477,6 +514,84 @@ func TestHelperTwo(t *testing.T) {
 		t.Error("not version 3")
 	}
 	x.onlyApp(t)
+}
+
+// What the helper removes before it begins: its own files, no link's
+// target, and not what the program stages when root runs it.
+func TestHelperLeftovers(t *testing.T) {
+	v1, v2 := binaries()
+	x := newHostile(t, v1)
+	out := t.TempDir()
+	keep := []string{filepath.Join(out, "file"), tempName(x.target, "new"), tempName(x.target, asideTag), x.target + ".admin-new-000000000000"}
+	for _, p := range keep {
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone := []string{tempName(x.target, helperNewTag), tempName(x.target, helperOldTag)}
+	if err := os.WriteFile(gone[0], nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(out, gone[1]); err != nil {
+		gone = gone[:1] // Windows may not allow it
+	}
+	if err := x.begin(t, x.manifest("1.1.0", v2), x.key); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range keep {
+		if _, err := os.Lstat(p); err != nil {
+			t.Error(err)
+		}
+	}
+	for _, p := range gone {
+		if _, err := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("left: %s (%v)", p, err)
+		}
+	}
+}
+
+// The swap that moves the program aside, as on Windows: the new one is
+// opened to others only in its place, and the old one is back when any
+// step fails.
+func TestHelperSwapAside(t *testing.T) {
+	v1, v2 := binaries()
+	aside := replaceAside
+	t.Cleanup(func() { replaceAside = aside })
+	for _, fail := range []string{"", "publish", "rename"} {
+		x := newHostile(t, v1)
+		replaceAside = true
+		if err := errors.Join(x.begin(t, x.manifest("1.1.0", v2), x.key), x.h.data(v2)); err != nil {
+			t.Fatal(err)
+		}
+		published := false
+		elevateSys.publish = func(name string) error {
+			b, err := os.ReadFile(name)
+			published = name == x.target && bytes.Equal(b, v2) && err == nil
+			if fail == "publish" {
+				return errors.New("no publish")
+			}
+			return nil
+		}
+		if fail == "rename" {
+			// The file has gone; Unix lets go of an open one.
+			if err := os.Remove(x.h.path); err != nil {
+				t.Skip(err)
+			}
+		}
+		err := x.h.finish(context.Background())
+		x.h.close()
+		want := v2
+		if fail != "" {
+			want = v1
+		}
+		if (err != nil) != (fail != "") || published != (fail != "rename") {
+			t.Errorf("%q: %v, published %v", fail, err, published)
+		}
+		if b, err := os.ReadFile(x.target); err != nil || !bytes.Equal(b, want) {
+			t.Errorf("%q: wrong program installed (%v)", fail, err)
+		}
+		x.onlyApp(t)
+	}
 }
 
 func TestServeHelperNames(t *testing.T) {

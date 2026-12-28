@@ -77,7 +77,11 @@ func TestFindPageNotCutAtLine(t *testing.T) {
 		}, [4]Point{}},
 	} {
 		for _, w := range []int{2000, 1000} {
-			q, ok := FindPage(scanOf(w, w*3/4, c.draw))
+			g := scanOf(w, w*3/4, c.draw)
+			if b, ok := FindBrightPage(g); ok && c.page == ([4]Point{}) {
+				t.Errorf("%s, %d wide: FindBrightPage gives %v", c.name, w, b)
+			}
+			q, ok := FindPage(g)
 			if c.page == ([4]Point{}) {
 				if ok {
 					t.Errorf("%s at %d: a sheet at %.0f", c.name, w, q)

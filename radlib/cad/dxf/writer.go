@@ -13,6 +13,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
 	"git.radon.win/radon/radgo/radlib/cad/internal/arcsweep"
+	"git.radon.win/radon/radgo/radlib/cad/internal/fit"
 	"git.radon.win/radon/radgo/radlib/cad/internal/fontfile"
 	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
 	"git.radon.win/radon/radgo/radlib/internal/errs"
@@ -72,21 +73,13 @@ type WriteOptions struct {
 	// drawing's units: 2.5 mm, 0.2 in, or 2.5 mm in points. Negative or
 	// non-finite values are ErrInvalid.
 	TextHeight float64
-}
-
-// textHeight returns the height Write gives TEXT of height 0 (see
-// WriteOptions.TextHeight).
-func textHeight(u drawing.Units, opt float64) float64 {
-	if opt > 0 {
-		return opt
-	}
-	switch u {
-	case drawing.Inches:
-		return 0.2
-	case drawing.Points:
-		return 2.5 * 72 / 25.4
-	}
-	return 2.5
+	// Skipped, if not nil, is set to how many entities have no valid form
+	// and are left out (see [Write]), by the DXF name of their type, such as
+	// "CIRCLE" or "LWPOLYLINE"; to nil if there are none. It is set only
+	// when the file was written.
+	//
+	// Experimental: new in 1.2.
+	Skipped *map[string]int
 }
 
 // WriteFile writes d to a new file at path, as [Write] does.
@@ -113,7 +106,15 @@ func WriteFile(path string, d *drawing.Drawing, opt *WriteOptions) error {
 		os.Remove(path)
 		return err
 	}
+	opt.report(w)
 	return nil
+}
+
+// report sets Skipped once w has written the file.
+func (o *WriteOptions) report(w *writer) {
+	if o != nil && o.Skipped != nil {
+		*o.Skipped = w.skipped
+	}
 }
 
 // Write writes d to out as an ASCII DXF file. The file has the header
@@ -144,7 +145,8 @@ func WriteFile(path string, d *drawing.Drawing, opt *WriteOptions) error {
 // a full turn to within a rounding step of the written angles, is
 // written as a circle, and an
 // ellipse with a ratio over 1 with its axes swapped. Entities that have
-// no valid form are left out: polylines with fewer than two vertices,
+// no valid form are left out, and counted in
+// [WriteOptions.Skipped]: polylines with fewer than two vertices,
 // hatches with no loop of three vertices, circles and arcs without a
 // positive radius or a sweep, ellipses with no axis, ratio or sweep,
 // splines whose degree, point count or knots do not fit, and text with
@@ -162,7 +164,11 @@ func Write(out io.Writer, d *drawing.Drawing, opt *WriteOptions) error {
 	if err != nil {
 		return err
 	}
-	return w.run()
+	if err := w.run(); err != nil {
+		return err
+	}
+	opt.report(w)
+	return nil
 }
 
 // newWriter validates d and prepares the tables; it writes nothing.
@@ -188,7 +194,7 @@ func newWriter(out io.Writer, d *drawing.Drawing, opt *WriteOptions) (*writer, e
 	if err := check(d); err != nil {
 		return nil, err
 	}
-	w := &writer{w: bufio.NewWriterSize(out, 1<<16), ver: string(ver), d: d, handle: 0x20, textHeight: textHeight(d.Units, th)}
+	w := &writer{w: bufio.NewWriterSize(out, 1<<16), ver: string(ver), d: d, handle: 0x20, textHeight: fit.TextHeight(d.Units, th)}
 	w.prepare()
 	// Pre-assign fixed handles for cross references.
 	w.msBlockRecord = w.next()
@@ -306,6 +312,7 @@ type writer struct {
 	styles   []drawing.TextStyle
 	styleIdx map[string]bool
 	names    map[string]string // see name
+	skipped  map[string]int    // the entities that are not written, by type
 	extra    uint64            // handles the file needs besides the fixed ones
 	seed     uint64            // above every handle the file uses
 	lo, hi   drawing.Point     // the extents, lo the smaller
@@ -369,9 +376,9 @@ func fmtFloat(f float64) string {
 // characters, and a group value at most 2049 bytes; names are at most 255
 // bytes.
 const (
-	maxTextRunes = 255
+	maxTextRunes = fit.MaxText
 	maxValueLen  = 2049
-	maxNameLen   = 255
+	maxNameLen   = fit.MaxName
 )
 
 // enc encodes s for the target version: UTF-8 for R2007+, and \U+XXXX
@@ -486,16 +493,7 @@ func (w *writer) prepare() {
 			continue
 		}
 		w.ltypeIdx[u] = n
-		if len(lt.Pattern) > 12 { // AutoCAD allows 12 elements
-			lt.Pattern = lt.Pattern[:12]
-		}
-		total := 0.0
-		for _, v := range lt.Pattern {
-			total += math.Abs(v)
-		}
-		if total == 0 || math.IsInf(total, 0) {
-			lt.Pattern = nil // a pattern with no length is a solid line
-		}
+		lt.Pattern = fit.Pattern(lt.Pattern)
 		lt.Name = n
 		w.ltypes = append(w.ltypes, lt)
 	}
@@ -512,7 +510,8 @@ func (w *writer) prepare() {
 	// Each entity uses one handle and each table record one.
 	w.extra = uint64(len(d.Entities)) + 2*uint64(len(w.layers)+len(w.ltypes)+len(w.styles))
 	for _, e := range d.Entities {
-		if !writable(e) {
+		if !fit.Writable(e) {
+			fit.Count(&w.skipped, e)
 			continue
 		}
 		w.useLayer(e.EntityStyle().Layer)
@@ -1016,7 +1015,7 @@ func (w *writer) entities() {
 	w.pair(0, "SECTION")
 	w.pair(2, "ENTITIES")
 	for _, e := range w.d.Entities {
-		if !writable(e) {
+		if !fit.Writable(e) {
 			continue
 		}
 		switch v := e.(type) {
@@ -1031,7 +1030,7 @@ func (w *writer) entities() {
 			w.point(10, v.Center)
 			w.pair(40, v.Radius)
 		case *drawing.Arc:
-			kind, a, b := arcAngles(v)
+			kind, a, b := fit.ArcAngles(v)
 			if kind == arcsweep.Circle {
 				// A full turn: an ARC with equal angles is nothing, a
 				// CIRCLE is what was meant.
@@ -1066,7 +1065,7 @@ func (w *writer) entities() {
 				}
 			}
 		case *drawing.Ellipse:
-			major, ratio, p0, p1 := normEllipse(v)
+			major, ratio, p0, p1 := fit.Ellipse(v)
 			w.entityStart("ELLIPSE", &v.Style)
 			w.pair(100, "AcDbEllipse")
 			w.point(10, v.Center)
@@ -1152,7 +1151,7 @@ func (w *writer) entities() {
 			w.pair(2, "SOLID")
 			w.pair(70, 1)
 			w.pair(71, 0)
-			loops := hatchLoops(v.Loops)
+			loops := fit.HatchLoops(v.Loops)
 			w.pair(91, len(loops))
 			for i, loop := range loops {
 				flag := 2 // polyline
@@ -1188,91 +1187,6 @@ func (w *writer) entities() {
 	w.pair(0, "ENDSEC")
 }
 
-// writable reports whether e makes a valid entity. The writer leaves out
-// the ones that cannot: polylines with fewer than two vertices, hatches
-// with no usable loop, circles and arcs with no positive radius, arcs
-// that sweep nothing, ellipses and splines that are not well formed, and
-// text with no characters or a negative height (height 0 is written at
-// WriteOptions.TextHeight).
-func writable(e drawing.Entity) bool {
-	switch v := e.(type) {
-	case *drawing.Line:
-		return true
-	case *drawing.Circle:
-		return v.Radius > 0
-	case *drawing.Arc:
-		kind, _, _ := arcAngles(v)
-		return v.Radius > 0 && kind != arcsweep.Empty
-	case *drawing.Polyline:
-		return len(v.Vertices) >= 2
-	case *drawing.Ellipse:
-		_, ratio, p0, p1 := normEllipse(v)
-		return ratio > 0 && p0 != p1
-	case *drawing.Spline:
-		n := len(v.ControlPoints)
-		if v.Degree < 1 || v.Degree > 25 || n < v.Degree+1 || len(v.Knots) != n+v.Degree+1 {
-			return false
-		}
-		for i := 1; i < len(v.Knots); i++ {
-			if v.Knots[i] < v.Knots[i-1] {
-				return false
-			}
-		}
-		return v.Knots[len(v.Knots)-1] > v.Knots[0]
-	case *drawing.Text:
-		return v.Height >= 0 && !math.IsInf(v.Height, 0) && strings.TrimSpace(v.Value) != ""
-	case *drawing.Hatch:
-		return len(hatchLoops(v.Loops)) > 0
-	}
-	return false
-}
-
-// hatchLoops returns the loops of a hatch that can bound an area: three
-// or more vertices, or two with a bulge (a circle).
-func hatchLoops(loops [][]drawing.Vertex) [][]drawing.Vertex {
-	var out [][]drawing.Vertex
-	for _, l := range loops {
-		if len(l) >= 3 || (len(l) == 2 && (l[0].Bulge != 0 || l[1].Bulge != 0)) {
-			out = append(out, l)
-		}
-	}
-	return out
-}
-
-// normEllipse returns the major axis, ratio and start and end parameters
-// of e as the ELLIPSE entity needs them: ratio at most 1 (a larger one
-// swaps the axes), parameters in [0, 2π), and a full turn as 0 to 2π. A
-// ratio of 0 means the ellipse is not valid.
-func normEllipse(e *drawing.Ellipse) (major drawing.Point, ratio, p0, p1 float64) {
-	major, ratio, p0, p1 = e.MajorAxis, e.Ratio, e.StartParam, e.EndParam
-	if !(ratio >= 1e-10) || (major.X == 0 && major.Y == 0) {
-		return major, 0, 0, 0
-	}
-	if ratio > 1 {
-		// The minor axis is the longer one: make it the major axis, which
-		// moves the parameter by a quarter turn.
-		major = drawing.Point{X: -major.Y * ratio, Y: major.X * ratio}
-		if math.IsInf(major.X, 0) || math.IsInf(major.Y, 0) {
-			return major, 0, 0, 0
-		}
-		ratio = 1 / ratio
-		p0 -= math.Pi / 2
-		p1 -= math.Pi / 2
-	}
-	const turn = 2 * math.Pi
-	if span := p1 - p0; span >= turn || span <= -turn {
-		return major, ratio, 0, turn
-	}
-	p0, p1 = math.Mod(p0, turn), math.Mod(p1, turn)
-	if p0 < 0 {
-		p0 += turn
-	}
-	if p1 < 0 {
-		p1 += turn
-	}
-	return major, ratio, p0, p1
-}
-
 // lineweight returns the group 370 value for st.
 func lineweight(st *drawing.Style) int {
 	switch {
@@ -1289,15 +1203,6 @@ func lineweight(st *drawing.Style) int {
 
 // normDeg maps degrees to [0, 360).
 func normDeg(a float64) float64 { return arcsweep.Reduce(a, 360) }
-
-// arcAngles returns how v is written and its group 50 and 51 angles in
-// [0, 360). The sweep comes from the angle difference before either
-// angle is reduced (see cad/internal/arcsweep), so a near-full turn is
-// not collapsed to nothing, nor a sliver turned into a full turn.
-func arcAngles(v *drawing.Arc) (arcsweep.Kind, float64, float64) {
-	a, b := normDeg(v.StartAngle), normDeg(v.EndAngle)
-	return arcsweep.Classify(arcsweep.Sweep(v.StartAngle, v.EndAngle), a, b, 360), a, b
-}
 
 // ---------- OBJECTS ----------
 

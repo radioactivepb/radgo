@@ -2,14 +2,13 @@ package a11y
 
 import "time"
 
-// What VoiceOver is asked to say of a text field whose description changes
-// with what is typed, such as a palette's first match. It is the
-// platform-independent part of nsax_darwin.go, kept without a build tag so
-// that it is tested on every platform.
+// What a screen reader is asked to say of a text field whose description
+// changes with what is typed, such as a palette's first match, on macOS
+// and Windows. It has no build tag, so that it is tested on every platform.
 
 const (
 	// newsPause is how long the typing has to pause before a description is
-	// said: VoiceOver drops it for the next letter.
+	// said: the reader drops it for the next letter.
 	newsPause = 400 * time.Millisecond
 	// newsHeard is how long after a description was said it is taken to have
 	// been heard. Typing before that has it said again.

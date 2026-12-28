@@ -20,10 +20,11 @@ import (
 type evKind uint8
 
 const (
-	evAutomation evKind = iota // UiaRaiseAutomationEvent(o, id)
-	evProperty                 // UiaRaiseAutomationPropertyChangedEvent(o, id, empty, val)
-	evStructure                // UiaRaiseStructureChangedEvent(o, id, rid)
-	evNotify                   // UiaRaiseNotificationEvent(o, text), or LiveRegionChanged
+	evAutomation  evKind = iota // UiaRaiseAutomationEvent(o, id)
+	evProperty                  // UiaRaiseAutomationPropertyChangedEvent(o, id, empty, val)
+	evStructure                 // UiaRaiseStructureChangedEvent(o, id, rid)
+	evNotify                    // UiaRaiseNotificationEvent(o, text), or LiveRegionChanged
+	evDescription               // UiaRaiseNotificationEvent(o, text), of a new Description
 )
 
 // uiaEv is one event record. o carries a reference that raiseAll drops.
@@ -271,6 +272,13 @@ func (ad *uiaAdapter) events(w *uiaWin, old, s *uiaSnap, first bool) []uiaEv {
 				evs = append(evs, uiaEv{kind: evAutomation, o: e, id: uiaTextTextSelectionChangedEventID})
 			}
 		}
+		// Narrator says nothing of a new HelpText. A row's is in its new
+		// Name, which it does read, and a text field's waits for the
+		// typing (fieldNews).
+		if id == s.tree.Focus && old.tree.Focus == id && activeWindow(s.tree) && n.Description != o.Description &&
+			n.Description != "" && n.Name == o.Name && !describedRow(n) && !saysNews(n) && e.addRef() {
+			evs = append(evs, uiaEv{kind: evDescription, o: e, text: n.Description})
+		}
 		e.decRef() // the cache still holds one: never the last
 	}
 	for _, c := range sortedKeys(sel) {
@@ -432,6 +440,8 @@ func raiseAll(evs []uiaEv) {
 			if raiseNotification(e.o, e.text) != sOK {
 				raiseEvent(e.o, uiaLiveRegionChangedEventID)
 			}
+		case evDescription:
+			raiseDescription(e.o, e.text)
 		}
 		e.o.release()
 	}

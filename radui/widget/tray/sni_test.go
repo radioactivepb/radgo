@@ -4,6 +4,8 @@ package tray
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,5 +77,62 @@ func TestTraySNI(t *testing.T) {
 	props := items[0].([]any)[1].(map[string]any)
 	if props["label"] != "Mute" || props["toggle-state"] != int32(1) {
 		t.Errorf("props %v", props)
+	}
+}
+
+// A Tray made before the panel is up shows once the panel does (#683),
+// through radlib's real backend on a private bus.
+func TestTraySNIWaitForHost(t *testing.T) {
+	testutil.StartBus(t, testutil.SessionBusEnv)
+	h := widgettest.New(t, widget.NewLabel("x"), nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	var ready []error
+	tr, err := New(ctx, h.Root(), &Options{ID: "org.example.Test", WaitForHost: true, OnReady: func(err error) { ready = append(ready, err) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Close()
+	tr.SetTitle("Later")
+
+	host, err := dbus.SessionClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close()
+	reg := make(chan string, 4)
+	host.Export("/StatusNotifierWatcher", "org.kde.StatusNotifierWatcher", &dbus.Interface{
+		Methods: map[string]dbus.Method{
+			"RegisterStatusNotifierItem": {In: "s", Call: func(m *dbus.Message, a []any) ([]any, error) {
+				reg <- a[0].(string)
+				return nil, nil
+			}},
+		},
+		Props: map[string]dbus.Prop{
+			"IsStatusNotifierHostRegistered": {Sig: "b", Get: func() any { return true }},
+		},
+	})
+	if _, err := host.RequestName(ctx, "org.kde.StatusNotifierWatcher", dbus.NameFlagDoNotQueue); err != nil {
+		t.Fatal(err)
+	}
+	trayFrames(t, h, func() bool { return len(ready) == 1 })
+	if ready[0] != nil {
+		t.Fatalf("OnReady(%v)", ready[0])
+	}
+	var svc string
+	select {
+	case svc = <-reg:
+	case <-ctx.Done():
+		t.Fatal("not registered")
+	}
+	title := func() any {
+		vs, err := host.Call(ctx, svc, "/StatusNotifierItem", "org.freedesktop.DBus.Properties", "Get", "ss", "org.kde.StatusNotifierItem", "Title")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return vs[0]
+	}
+	if got := title(); !strings.Contains(fmt.Sprint(got), "Later") {
+		t.Errorf("title %v", got)
 	}
 }

@@ -16,6 +16,13 @@ d.Entities = append(d.Entities, &drawing.Line{P2: drawing.Point{X: 10}})
 err := dwg.Write(w, &d, nil)
 ```
 
+Write refuses a drawing with entities, names or strings that a DWG file can't hold, where cad/dxf leaves them out or mends them. [Options](<#Options>).Mend does the same here, and says what it left out:
+
+```
+var left map[string]int
+err := dwg.Write(w, &d, &dwg.Options{Mend: true, Skipped: &left})
+```
+
 [Read](<#Read>) reads files of all these versions into a drawing: everything Write stores, in the form cad/dxf's Read gives for the same drawing written as DXF, so a DWG file can be checked against the DXF of the same drawing (but for where aligned text starts and how wide it is, which Write works out):
 
 ```
@@ -35,11 +42,11 @@ Write and WriteFile are safe for concurrent use with different arguments; Read a
 
 ### Status
 
-Experimental: no AutoCAD after 2004 has been tried. AutoCAD 2004 opens the files Write makes: one line, a drawing with every entity and lineweight, and one of 3,060 entities. It opens a file of 12 sheets too, each on its tab, and its AUDIT finds no errors. Layers with a weight, a linetype, a colour and a state of their own look and behave as set there too. No other AutoCAD version and no other program has been tried. What the spec leaves open or gets wrong follows drawings that AutoCAD 2004 saved in the AutoCAD 2000 format; see "Observed" in PROVENANCE.md. Files written by radgo 0.3.2 and before crash AutoCAD 2004: write them again.
+Experimental: tried in AutoCAD 2004 and in AutoCAD Web, in no other AutoCAD for the desktop. AutoCAD 2004 opens the files Write makes: one line, a drawing with every entity and lineweight, and one of 3,060 entities. It opens a file of 12 sheets too, each on its tab, and its AUDIT finds no errors. Layers with a weight, a linetype, a colour and a state of their own look and behave as set there too. What the spec leaves open or gets wrong follows drawings that AutoCAD 2004 saved in the AutoCAD 2000 format; see "Observed" in PROVENANCE.md. Files written by radgo 0.3.2 and before crash AutoCAD 2004: write them again.
 
-All of that is about R2000, the default. R2004 follows four drawings that AutoCAD 2004 saved in that format. Read has read them, and gives what cad/dxf's Read gives for the DXF files they were made from, but for what AutoCAD works out again (see "R2004 drawings" in PROVENANCE.md). AutoCAD 2004 opens what Write makes of the same kinds of drawing: every entity, true colours, 3,300 entities, 12 sheets. No other version has been tried. Text that is not left\-aligned started at its alignment point in files of radgo 0.5.1 and before, until it was edited; [Write](<#Write>) tells how its place is found now. Read is not tested on R2000 files that AutoCAD wrote.
+All of that is about R2000, the default. R2004 follows four drawings that AutoCAD 2004 saved in that format. Read has read them, and gives what cad/dxf's Read gives for the DXF files they were made from, but for what AutoCAD works out again (see "R2004 drawings" in PROVENANCE.md). AutoCAD 2004 opens what Write makes of the same kinds of drawing: every entity, true colours, 3,300 entities, 12 sheets. Text that is not left\-aligned started at its alignment point in files of radgo 0.5.1 and before, until it was edited; [Write](<#Write>) tells how its place is found now. Read is not tested on R2000 files that AutoCAD wrote.
 
-R2007, R2010, R2013 and R2018 (AC1021, AC1024, AC1027 and AC1032): files that Write makes have not yet been opened in AutoCAD, or in any other program, because no AutoCAD newer than 2004 was at hand. They follow drawings that AutoCAD saved in these versions, as far as they could be compared; PROVENANCE.md lists what is still different and why. Check one before you depend on them, or use R2000 or R2004, which later versions of AutoCAD are made to open too.
+R2007, R2010, R2013 and R2018 (AC1021, AC1024, AC1027 and AC1032): AutoCAD Web opened a drawing of each that Write made, with every entity, without an error, and showed it as it should. AUDIT has not been run on them, and no AutoCAD for the desktop has opened them. They follow drawings that AutoCAD saved in these versions, as far as they could be compared; PROVENANCE.md lists what is still different and why. AutoCAD Web has few fonts, so how it draws text says little about the file.
 
 Read has been tried on drawings that AutoCAD saved in them: every object this package knows, in every block, decodes to its exact end, and what it holds is what cad/dxf's Read gives for the DXF files beside them, but for the extents and a few small things (see "Drawings of AutoCAD 2007 and later" in PROVENANCE.md). About two in three hold something else in model space, such as MTEXT or an INSERT, for which Read returns ErrUnsupported unless SkipUnsupported or Expand is set. With Expand the 58 of them that have a DXF file beside them, and the four of R2004, give what cad/dxf's Read gives with its Expand, but for what [Read](<#Read>) lists.
 
@@ -301,6 +308,8 @@ The characters that AutoCAD does not allow in the name of a layer, linetype or t
 
 Layers "0" and DEFPOINTS follow the rules in [drawing.Layer]: set ACI to colour layer "0". A layer's linetype that the drawing does not list is written as Continuous; spaces around the name do not count.
 
+With [Options.Mend] it writes most of the drawings too that it otherwise refuses, as cad/dxf does.
+
 It returns an error wrapping ErrUnsupported for an unknown version or an Entity type not defined in cad/drawing, ErrInvalid for a drawing it cannot store (a non\-finite number, a string or list too long for the format, a degenerate entity, a sheet whose sizes are out of range, see [drawing.Layout]), or the error from out.
 
 Write and WriteFile are safe for concurrent use with different arguments.
@@ -411,6 +420,43 @@ Options are options for [Write](<#Write>). The zero value and nil are the defaul
 type Options struct {
     // Version is the file version. Empty means DefaultVersion.
     Version Version
+    // Mend writes what cad/dxf's Write would write of a drawing that a DWG
+    // file cannot hold as it is, where Write otherwise returns ErrInvalid or
+    // stores what AutoCAD may refuse:
+    //
+    //   - It leaves out the entities that have no valid form, and counts them
+    //     in Skipped: circles and arcs without a positive radius, arcs that
+    //     sweep nothing, polylines with fewer than two vertices, hatches with
+    //     no loop that bounds an area, ellipses with no axis, ratio or sweep,
+    //     splines whose degree, point count or knots do not fit, and text
+    //     with no characters or a negative height.
+    //   - It mends the others: a text of height 0 gets TextHeight, one with an
+    //     alignment that does not exist the default one, and one with a
+    //     negative WidthScale the normal width. The major axis of an ellipse
+    //     becomes the longer one, and a hatch loses the loops that bound no
+    //     area.
+    //   - It cuts texts, descriptions and font names to 255 characters, table
+    //     names to 255 bytes and linetype patterns to 12 elements. It leaves
+    //     out table entries without a name.
+    //
+    // Numbers that are not finite, nil entities, negative line widths and
+    // bad sheets are ErrInvalid still. The drawing is not changed.
+    //
+    // Experimental: new in 1.2.
+    Mend bool
+    // TextHeight is the height, in drawing units, that Mend gives a TEXT whose
+    // Height is 0. Zero means AutoCAD's default for the drawing's units:
+    // 2.5 mm, 0.2 in, or 2.5 mm in points. Negative or non-finite values are
+    // ErrInvalid.
+    //
+    // Experimental: new in 1.2.
+    TextHeight float64
+    // Skipped, if not nil, is set to how many entities Mend left out, by the
+    // name of their type in DXF, such as "CIRCLE" or "LWPOLYLINE"; to nil if
+    // there are none. It is set only when the file was written.
+    //
+    // Experimental: new in 1.2.
+    Skipped *map[string]int
 }
 ```
 
@@ -534,15 +580,15 @@ type Version string
 const (
     R2000 Version = "AC1015"
     // R2004 stores true colours. AutoCAD 2004 opens the files that [Write]
-    // makes; no other version has been tried.
+    // makes.
     R2004 Version = "AC1018"
     // R2007, R2010, R2013 and R2018 store Unicode strings too. They are the
     // formats of AutoCAD 2007 to 2009, 2010 to 2012, 2013 to 2017, and 2018
     // and later.
     //
-    // Experimental: the files that [Write] makes in them have not yet been
-    // opened in AutoCAD. They follow files that AutoCAD saved, and [Read]
-    // reads them back.
+    // Experimental: AutoCAD Web opens the files that [Write] makes in them; no
+    // AutoCAD for the desktop has been tried. They follow files that AutoCAD
+    // saved, and [Read] reads them back.
     R2007 Version = r2007
     R2010 Version = r2010
     R2013 Version = r2013

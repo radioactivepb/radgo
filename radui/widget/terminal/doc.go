@@ -35,7 +35,8 @@
 //
 // The widgets draw the pictures that programs show with kitty's graphics
 // protocol, sixel or iTerm2's inline images, with kitty's layers (z),
-// animations and Unicode placeholders, and they scroll with the text. With
+// animations, Unicode placeholders and pictures placed relative to others,
+// and they scroll with the text. With
 // Options.Pictures set to PicturesHidden programs are told that there are no
 // pictures, so that they can show text instead, and pictures that come all
 // the same are ignored. After a change of the font or the scale they still

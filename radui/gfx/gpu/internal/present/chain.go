@@ -127,6 +127,7 @@ type Chain struct {
 
 	pictures []*Picture
 	making   *Picture // the compositor hasn't answered yet
+	last     *Picture // of the card before Renew, on the screen until the next frame
 	err      error
 	frames   uint64
 
@@ -294,6 +295,10 @@ func readTable(fd int, size uint32) []byte {
 // An error means that this chain won't work any more.
 func (c *Chain) Next(size image.Point) (*Picture, error) {
 	c.stopWaiting()
+	if c.last != nil && c.frames > c.last.shown {
+		c.last.free()
+		c.last = nil
+	}
 	if c.err != nil {
 		return nil, c.err
 	}
@@ -572,7 +577,10 @@ func (c *Chain) Close() {
 	for _, p := range c.pictures {
 		p.free()
 	}
-	c.pictures, c.making = nil, nil
+	if c.last != nil {
+		c.last.free()
+	}
+	c.pictures, c.making, c.last = nil, nil, nil
 	if c.feedback != nil {
 		c.feedback.Destroy()
 		c.feedback = nil
@@ -592,6 +600,31 @@ func (c *Chain) Close() {
 		*fd = -1
 	}
 	c.fail(errors.New("present: the chain is closed"))
+}
+
+// Renew has the chain go on with another device of the same card and driver.
+// The surface keeps showing the last picture, whose memory the compositor
+// has too, until there is a next one, which is then drawn as a whole. The old
+// device can be closed.
+func (c *Chain) Renew(card Card) {
+	c.stopWaiting()
+	c.card = card
+	if c.making != nil {
+		c.pictures = append(c.pictures, c.making)
+		c.making = nil
+	}
+	for _, p := range c.pictures {
+		if c.frames > 0 && p.shown == c.frames {
+			if c.last != nil {
+				c.last.free() // p has been shown since
+			}
+			c.last = p // its wl_buffer has to stay
+			p.Texture.Free()
+		} else {
+			p.free()
+		}
+	}
+	c.pictures = nil
 }
 
 // Released returns the pictures that were shown and have been given back

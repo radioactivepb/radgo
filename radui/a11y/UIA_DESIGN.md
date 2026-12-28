@@ -655,7 +655,9 @@ https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-automation-elemen
 | `UIA_LiveSettingPropertyId` (30135) | `VT_I4` | Assertive (2) for `RoleAlert`: https://learn.microsoft.com/en-us/windows/win32/api/uiautomationcore/ne-uiautomationcore-livesetting |
 
 The root also gets its `Name` from the tree (the window title as the app
-gave it); everything else about the window (class name, process ID,
+gave it), and answers Window as its control type: with the host
+provider's, Narrator takes no notification of the window any more once
+another program had the keyboard (#544). Everything else about the window (class name, process ID,
 native window handle, the Window pattern) comes from the host provider.
 The provider overview lists what the host supplies.
 

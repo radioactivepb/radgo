@@ -24,6 +24,9 @@ func checkImageCounts(t *testing.T, s *Screen) {
 	for _, p := range g.placements {
 		placed[p.Image]++
 	}
+	for _, p := range g.relative {
+		placed[p.Image]++
+	}
 	for _, p := range g.virtual {
 		virtual[p.Image]++
 	}

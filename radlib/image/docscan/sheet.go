@@ -89,6 +89,61 @@ func FindSheet(g *image.Gray) (Sheet, bool) {
 	return s, ok
 }
 
+// FindBrightPage runs only the first step of FindPage: it takes the largest
+// bright region of g that a quadrilateral fits, and does not go on to look
+// for straight sides where there is none. It is for callers with finders
+// of their own for the photos in which it finds nothing. The corners are
+// ordered and placed as those of FindPage, and as there a side can lie
+// along the photo's edge.
+//
+// Where FindPage finds the sheet by its brightness it can still return other
+// corners, for a sheet turned far from the photo's directions or one that
+// reaches the photo's edge: it then compares the outline with the straight
+// sides.
+//
+// It returns false when no bright region has a sharp edge along each of its
+// sides, when the outline ends at a line of the drawing instead of the
+// paper's edge, and for a g that FindPage refuses. Safe for concurrent use
+// as long as nothing writes to g.
+//
+// Experimental: new in 1.2.
+func FindBrightPage(g *image.Gray) ([4]Point, bool) {
+	if g == nil || !grayValid(g) || g.Rect.Empty() || tooLarge(g.Rect, DefaultMaxPixels) {
+		return [4]Point{}, false
+	}
+	p := toGray(g)
+	small, f := reduce(p)
+	if min(small.Rect.Dx(), small.Rect.Dy()) < 16 {
+		return [4]Point{}, false
+	}
+	q, ok := brightSheet(p, small, f)
+	if !ok {
+		return [4]Point{}, false
+	}
+	for i := range q {
+		q[i].X += float64(g.Rect.Min.X)
+		q[i].Y += float64(g.Rect.Min.Y)
+	}
+	return q, true
+}
+
+// reduce returns the copy of g that the sheet is looked for on, and the
+// factor it is reduced by (see workSide).
+func reduce(g *image.Gray) (*image.Gray, int) {
+	f := (max(g.Rect.Dx(), g.Rect.Dy()) + workSide - 1) / workSide
+	return downscale(g, f), f
+}
+
+// brightSheet is brightPage without the outlines that reach the photo's
+// edge and end at a line drawn on the paper.
+func brightSheet(g, small *image.Gray, f int) ([4]Point, bool) {
+	q, ok := brightPage(g, small, f)
+	if !ok || onBorder(g.Rect.Dx(), g.Rect.Dy(), q) && drawnSides(g, q) {
+		return [4]Point{}, false
+	}
+	return q, true
+}
+
 // findIn checks g and calls findSheet; the corners are in g's
 // coordinates.
 func findIn(g *image.Gray) (s Sheet, whole, ok bool) {
@@ -124,12 +179,11 @@ const workSide = 800
 // (drawnSides) is none.
 func findSheet(g *image.Gray) (s Sheet, whole, ok bool) {
 	w, h := g.Rect.Dx(), g.Rect.Dy()
-	f := (max(w, h) + workSide - 1) / workSide
-	small := downscale(g, f)
+	small, f := reduce(g)
 	if min(small.Rect.Dx(), small.Rect.Dy()) < 16 {
 		return s, false, false
 	}
-	if q, ok := brightPage(g, small, f); ok && !(onBorder(w, h, q) && drawnSides(g, q)) {
+	if q, ok := brightSheet(g, small, f); ok {
 		var r Sheet
 		var found bool
 		if offAxis(q) >= rolledMin {

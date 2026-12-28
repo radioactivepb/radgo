@@ -76,8 +76,7 @@ func (d *Device) SyncFile(t device.Ticket) (int, error) {
 // ImplicitSync reports whether the driver puts its fences into dma-bufs
 // and waits for those of others. NVIDIA's doesn't.
 func (d *Device) ImplicitSync() bool {
-	const nvidia = 4 // VK_DRIVER_ID_NVIDIA_PROPRIETARY
-	return d.driver != nvidia
+	return d.driver != nvidiaDriver
 }
 
 // Modifiers returns the layouts, as DRM format modifiers, that shared

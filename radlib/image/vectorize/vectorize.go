@@ -131,6 +131,49 @@ type Result struct {
 	StrokeWidth float64
 }
 
+// StrokeWidth measures the typical stroke width of ink (pixels darker than
+// 128 are ink) in pixels, as Trace does when Options.StrokeWidth is not set:
+// for an image within its limits, Result.StrokeWidth has the same value. It
+// is for setting options that go with the width, such as
+// Options.MinLength, and works on images that Trace refuses with
+// ErrTooLarge. Its time and memory grow with the image's size only. It
+// returns 1 for an image with no stroke to measure, and 0 for a nil, empty
+// or malformed one.
+func StrokeWidth(ink *image.Gray) float64 {
+	if ink == nil || ink.Rect.Empty() || !wellFormed(ink) {
+		return 0
+	}
+	bm, W, H := bitmap(ink)
+	return strokeWidth(bm, W, H)
+}
+
+// wellFormed reports whether Pix holds all of the rows of ink, which is not
+// empty, as Rect and Stride say.
+func wellFormed(ink *image.Gray) bool {
+	w, h := ink.Rect.Dx(), ink.Rect.Dy()
+	// Dx and Dy wrap for bounds wider than an int.
+	return w > 0 && h > 0 && ink.Stride >= w && len(ink.Pix) >= w && h-1 <= (len(ink.Pix)-w)/ink.Stride
+}
+
+// bitmap returns ink, which is well formed, as one byte per pixel, 1 for
+// ink, with a one-pixel white border so neighbours never go out of range,
+// and the size with the border.
+func bitmap(ink *image.Gray) (bm []uint8, W, H int) {
+	b := ink.Rect
+	w, h := b.Dx(), b.Dy()
+	W, H = w+2, h+2
+	bm = make([]uint8, W*H)
+	for y := 0; y < h; y++ {
+		row := ink.Pix[y*ink.Stride:]
+		for x := 0; x < w; x++ {
+			if row[x] < 128 {
+				bm[(y+1)*W+x+1] = 1
+			}
+		}
+	}
+	return bm, W, H
+}
+
 // Trace vectorizes ink (pixels darker than 128 are ink). It returns
 // ErrTooLarge for images over Options.MaxPixels or that trace to more
 // than Options.MaxShapes shapes, and an error for a nil
@@ -170,7 +213,7 @@ func Trace(ink *image.Gray, opt *Options) (*Result, error) {
 	if w > o.MaxPixels || h > o.MaxPixels || h > o.MaxPixels/w {
 		return nil, fmt.Errorf("%w: %dx%d", ErrTooLarge, w, h)
 	}
-	if ink.Stride < w || len(ink.Pix) < w || h-1 > (len(ink.Pix)-w)/ink.Stride {
+	if !wellFormed(ink) {
 		return nil, errors.New("vectorize: malformed *image.Gray (Pix shorter than Rect and Stride need)")
 	}
 	// Clamp lengths to the image: nothing is wider or longer than the
@@ -186,18 +229,7 @@ func Trace(ink *image.Gray, opt *Options) (*Result, error) {
 	if o.MinLength > 0 {
 		o.MinLength = min(o.MinLength, side)
 	}
-	// Bitmap with a one-pixel white border so neighbours never go out of
-	// range.
-	W, H := w+2, h+2
-	bm := make([]uint8, W*H)
-	for y := 0; y < h; y++ {
-		row := ink.Pix[(b.Min.Y-ink.Rect.Min.Y+y)*ink.Stride+(b.Min.X-ink.Rect.Min.X):]
-		for x := 0; x < w; x++ {
-			if row[x] < 128 {
-				bm[(y+1)*W+x+1] = 1
-			}
-		}
-	}
+	bm, W, H := bitmap(ink)
 	sw := o.StrokeWidth
 	if sw <= 0 {
 		sw = strokeWidth(bm, W, H)

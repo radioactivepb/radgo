@@ -73,7 +73,7 @@ func TestLateDropFollowsItem342(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("%s: dropped %v, want %v", c.name, got, want)
 		}
-		if _, shown := l.dnd.held.shown(l.dnd.at, l.dnd.show); shown || l.dnd.held.d != nil {
+		if _, shown := l.dnd.held.shown(r, l.dnd.at, l.dnd.show); shown || l.dnd.held.d != nil {
 			t.Errorf("%s: the place is still held", c.name)
 		}
 	}
@@ -101,12 +101,12 @@ func TestLateDropSecondDrag342(t *testing.T) {
 		r, _ := dnd235Root(t, 500, 400, Row(a, b))
 		ev := late342(r, dnd235Row(b, 2, 0.5))
 		dnd235Drag(r, dnd235Row(a, 3, 0.5), dnd235Row(b, 6, 0.5), 0, false)
-		if at, _ := b.dnd.held.shown(b.dnd.at, b.dnd.show); at != (DropAt{Index: 6, On: true}) {
+		if at, _ := b.dnd.held.shown(r, b.dnd.at, b.dnd.show); at != (DropAt{Index: 6, On: true}) {
 			t.Errorf("during the second drag the list shows %+v", at)
 		}
 		b.InsertRows(0, 1)
 		r.Handle(window.KeyEvent{Key: window.KeyEscape, Pressed: true})
-		if at, shown := b.dnd.held.shown(b.dnd.at, b.dnd.show); !shown || at != (DropAt{Index: 3, On: true}) {
+		if at, shown := b.dnd.held.shown(r, b.dnd.at, b.dnd.show); !shown || at != (DropAt{Index: 3, On: true}) {
 			t.Errorf("after it the list shows %+v %v, want the waiting drop", at, shown)
 		}
 		r.Frame()
@@ -224,6 +224,46 @@ func TestLateDropTabBar342(t *testing.T) {
 		}
 		if tb.dnd.held != nil || tb.heldTab() >= 0 {
 			t.Errorf("%s: the tab is still held", c.name)
+		}
+	}
+}
+
+// #686: a widget that moves to another Root while a drop waits does not
+// show the place there, as the drop is not for that window. Back in its own
+// it shows it again.
+func TestLateDropOtherRoot686(t *testing.T) {
+	l := NewList(5, func(int) string { return "row" })
+	l.OnDragOver = func(*Drag, DropAt) window.DragAction { return window.DragCopy }
+	g := NewGridView(5, func(int) string { return "tile" })
+	g.OnDragOver = l.OnDragOver
+	tb := NewTabBar()
+	tb.Add("one")
+	tb.Add("two")
+	tb.OnDragOver = func(*Drag, int) window.DragAction { return window.DragCopy }
+	tb.OnDrop = func(*Drag, int, window.DragAction) {}
+	for _, w := range []Widget{l, g, tb} {
+		pix := func(host *dnd235Host, r *Root) []uint8 {
+			r.Frame()
+			return slices.Clone(host.fb.Pix)
+		}
+		other, host2 := dnd235Root(t, 300, 200, w)
+		clean := pix(host2, other)
+		other.SetContent(nil)
+		r, host := dnd235Root(t, 300, 200, w)
+		plain := pix(host, r)
+		late342(r, gfx.Point{X: 30, Y: 15})
+		if slices.Equal(pix(host, r), plain) {
+			t.Fatalf("%T: a waiting drop shows nothing", w)
+		}
+		r.SetContent(nil)
+		other.SetContent(w)
+		if !slices.Equal(pix(host2, other), clean) {
+			t.Errorf("%T: the place shows in the other window", w)
+		}
+		other.SetContent(nil)
+		r.SetContent(w)
+		if slices.Equal(pix(host, r), plain) {
+			t.Errorf("%T: the place is gone after the way back", w)
 		}
 	}
 }

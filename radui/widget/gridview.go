@@ -55,7 +55,9 @@ const (
 // toggles the cursor tile and Ctrl (Command) + A selects every tile.
 // Typing letters moves the selection to the next tile whose label
 // (Text) starts with them (type-ahead, as in List; NoTypeAhead turns
-// it off).
+// it off). Keys with Alt are left to the application's shortcuts, except
+// that on macOS Option+Up and Option+Down go to the first and the last
+// tile.
 //
 // With OnRename set, F2 or a slow second click on the selected tile
 // renames it in place; see BeginEdit.
@@ -362,6 +364,37 @@ func (g *GridView) Select(i int) {
 		g.selected[i] = true
 		g.cursor, g.anchor = i, i
 		g.ScrollToTile(i)
+	}
+	g.Invalidate()
+}
+
+// SetSelected selects the given tiles (only the first of them without
+// Multi), without calling OnSelect, as List.SetSelected does for rows:
+// numbers outside the tiles are passed over, and the cursor and the
+// anchor of a Shift range move to the first of the tiles, which is
+// scrolled into view. An empty list clears the selection. It is for
+// keeping a selection of several tiles when the application sorts or
+// reloads them.
+//
+// Experimental: new in 1.2.
+func (g *GridView) SetSelected(tiles []int) {
+	clear(g.selected)
+	first := -1
+	for _, i := range tiles {
+		if i < 0 || i >= g.count {
+			continue
+		}
+		g.selected[i] = true
+		if first < 0 {
+			first = i
+		}
+		if !g.Multi {
+			break
+		}
+	}
+	if first >= 0 {
+		g.cursor, g.anchor = first, first
+		g.ScrollToTile(first)
 	}
 	g.Invalidate()
 }
@@ -1129,13 +1162,17 @@ func (g *GridView) keyEvent(e *KeyEvent) bool {
 	if m.Has(window.ModCtrl) && (e.Key == window.KeyPageUp || e.Key == window.KeyPageDown) {
 		return false // next or previous tab (Tabs)
 	}
+	key, ok := altNav(e.Key, m, macKeys)
+	if !ok {
+		return false
+	}
 	cur := g.cursor
 	forward := 1 // Right goes forward, Left back; mirrored right to left
 	if g.rtl() {
 		forward = -1
 	}
 	next := -1
-	switch e.Key {
+	switch key {
 	case window.KeyRight:
 		next = g.stepTile(cur, forward)
 	case window.KeyLeft:

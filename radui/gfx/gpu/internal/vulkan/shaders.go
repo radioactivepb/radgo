@@ -19,6 +19,7 @@ var shaders = [device.NumShaders][2]string{
 	device.Composite: {"paint.vert", "composite.frag"},
 	device.PaintLCD:  {"paint.vert", "paint_lcd.frag"},
 	device.Effects:   {"paint.vert", "effects.frag"},
+	device.Video:     {"paint.vert", "video.frag"},
 }
 
 type pipelineKey struct {
@@ -27,7 +28,9 @@ type pipelineKey struct {
 	format device.Format
 }
 
-var formats = [...]uint32{device.R8: formatR8, device.BGRA8: formatBGRA8}
+var formats = [device.NumFormats]uint32{
+	device.R8: formatR8, device.BGRA8: formatBGRA8, device.RG8: formatRG8, device.R16: formatR16, device.RG16: formatRG16,
+}
 
 var factors = [device.NumFactors]uint32{
 	device.Zero: 0, device.One: 1, device.SrcAlpha: 6, device.OneMinusSrcAlpha: 7,
@@ -57,7 +60,8 @@ func usualPipelines(dualSource bool) []pipelineKey {
 	} {
 		ks = append(ks, pipelineKey{device.Paint, b, device.BGRA8})
 	}
-	ks = append(ks, pipelineKey{device.Composite, device.Replace, device.BGRA8}, pipelineKey{device.Effects, device.Replace, device.BGRA8})
+	ks = append(ks, pipelineKey{device.Composite, device.Replace, device.BGRA8}, pipelineKey{device.Effects, device.Replace, device.BGRA8},
+		pipelineKey{device.Video, device.Over, device.BGRA8})
 	if dualSource {
 		ks = append(ks, pipelineKey{device.PaintLCD, device.Blend{Src: one, Dst: device.OneMinusSrc1Color}, device.BGRA8})
 	}

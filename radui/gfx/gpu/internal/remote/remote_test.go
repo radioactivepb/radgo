@@ -64,6 +64,8 @@ func init() {
 		card.Bool(true)
 		card.Int(5000)
 		card.Bool(false)
+		card.U32(0)
+		card = append(card, make([]byte, 32)...)
 		s.say(sayAnswer, card)
 		s.say(sayLost, nil) // without saying why
 		time.Sleep(time.Hour)

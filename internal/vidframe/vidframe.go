@@ -4,7 +4,12 @@
 // when it is initialised; nothing else may set them.
 package vidframe
 
-import "git.radon.win/radon/radgo/internal/yuv"
+import (
+	"image"
+	"sync/atomic"
+
+	"git.radon.win/radon/radgo/internal/yuv"
+)
 
 // Of returns a number for the pixels of a frame (a *video.Frame): no other
 // frame of this process has it, and the same frame has another one after its
@@ -17,3 +22,47 @@ var (
 	Conversion func(frame any) yuv.Conversion
 	Chroma     func(frame any) yuv.Chroma
 )
+
+// Shared is memory with the planes of luma and of chroma pairs that a graphics
+// card can draw from without a copy.
+type Shared struct {
+	// Handle is an IOSurface on macOS. On Windows it is an NT handle of a
+	// texture of Direct3D 11, NV12 or P010, for shaders; what was copied into
+	// it is there. It is good as long as the frame is kept, and so are the
+	// descriptors in Memory.
+	Handle uintptr
+	// Card is which card has the memory: on Linux deviceUUID and driverUUID
+	// of Vulkan, on Windows the adapter's LUID and zeros, on macOS only zeros.
+	Card [32]byte
+	// Memory is for Linux and has the memory of each plane. A plane
+	// is an image of R8 and R8G8, or R16 and R16G16, of one level and layer,
+	// with optimal tiling, for transfers in both directions and sampling. It
+	// is in the general layout and belongs to VK_QUEUE_FAMILY_EXTERNAL.
+	Memory [2]VulkanMemory
+
+	// ID is a number for the memory. Later frames in the same have it too,
+	// but nothing else as long as somebody has the memory.
+	ID    uint64
+	Sizes [2]image.Point // of the planes, in samples and pairs
+	At    image.Point    // the picture's first pixel, at even numbers
+}
+
+// VulkanMemory is memory of a card, all of it for one image.
+type VulkanMemory struct {
+	FD   int // VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT
+	Size uint64
+	Type uint32 // memoryTypeIndex
+}
+
+// DrawsWith is the Shared.Card of the card that draws the app's windows, if
+// they are drawn on one: a decoder on the same card needs no copies.
+var DrawsWith atomic.Pointer[[32]byte]
+
+// AnyCard has a test on Windows give the decoders the device of a card that
+// says that it doesn't decode the video. Some then decode on the processor into
+// its textures, so that these can be tested without a video unit.
+var AnyCard bool
+
+// SharedOf returns the memory of a frame. It reports false for one that is
+// in ordinary memory only. It is nil if the program has no system decoder.
+var SharedOf func(frame any) (Shared, bool)

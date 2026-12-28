@@ -44,6 +44,7 @@ Experimental: new in 1.3; the way frames of a system decoder reach the graphics 
   - [func (f \*Frame) DisplaySize() (w, h int)](<#Frame.DisplaySize>)
   - [func (f \*Frame) Draw(c gfx.Canvas, dst gfx.Rect)](<#Frame.Draw>)
   - [func (f \*Frame) DrawTo(s \*gfx.Surface)](<#Frame.DrawTo>)
+  - [func (f \*Frame) Load() error](<#Frame.Load>)
   - [func (f \*Frame) Release()](<#Frame.Release>)
   - [func (f \*Frame) Retain()](<#Frame.Retain>)
 
@@ -69,7 +70,8 @@ Canvas is a gfx.Canvas that draws frames itself, as those of the graphics card d
 type Canvas interface {
     gfx.Canvas
     // DrawVideo draws f scaled into dst, as Frame.Draw says. f has been
-    // checked. The canvas has what it needs of f when the call returns.
+    // checked, except for the planes of one whose samples are elsewhere: see
+    // Frame.Load. The canvas has what it needs of f when the call returns.
     DrawVideo(f *Frame, dst gfx.Rect)
 }
 ```
@@ -228,6 +230,10 @@ type Frame struct {
     Duration time.Duration // 0 if unknown
     Key      bool          // it can be decoded without earlier ones
 
+    // OnLoad, if it isn't nil, is called by the first Load: it sets Planes and
+    // Stride.
+    OnLoad func(*Frame) error
+
     // OnRelease, if it isn't nil, is called by the last Release: whoever
     // made the frame can use its memory again.
     OnRelease func(*Frame)
@@ -251,7 +257,7 @@ NewFrame returns a frame with memory for its planes, without padding.
 func (f *Frame) Check() error
 ```
 
-Check returns an error if the size, the format and the planes don't fit together.
+Check returns an error if the size, the format and the planes don't fit together. It is for a frame whose samples are there, see Load.
 
 <a name="Frame.DisplaySize"></a>
 ### func (\*Frame) DisplaySize
@@ -279,6 +285,15 @@ func (f *Frame) DrawTo(s *gfx.Surface)
 ```
 
 DrawTo fills s with the picture, scaled to its size. It works on several CPU cores at once. A frame that Check has an error for isn't drawn.
+
+<a name="Frame.Load"></a>
+### func (\*Frame) Load
+
+```go
+func (f *Frame) Load() error
+```
+
+Load makes sure that Planes has the samples, and returns an error if they are lost. A decoder that was asked to (decode.Options.KeepOnCard) leaves them on the graphics card, with Planes empty, because drawing a frame there needs nothing else. Draw calls Load where it has to; who reads Planes calls it first. For all other frames it does nothing.
 
 <a name="Frame.Release"></a>
 ### func (\*Frame) Release

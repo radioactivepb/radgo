@@ -1,14 +1,15 @@
 # Video decoding on Linux
 
 `vkvideo` decodes H.264, H.265, VP9 and AV1 on the graphics card, for
-`radlib/video/decode`. It gives out `video.Frame`s in ordinary memory.
+`radlib/video/decode`. It gives out `video.Frame`s in ordinary memory, or on
+the card with `Options.KeepOnCard`.
 
 ## Why Vulkan Video
 
 - It works with NVIDIA's own driver and with Mesa's for AMD and Intel. VA-API
   has no driver from NVIDIA.
-- RadUI draws with Vulkan. Later a frame can go to the renderer without
-  leaving the card.
+- RadUI draws with Vulkan, so a frame can go to the renderer without leaving
+  the card.
 - The driver only decodes. Everything about the stream is ours, in plain Go,
   and the same on every card.
 
@@ -27,6 +28,7 @@ it, not the app: the decoder then gives `ErrLost`.
 | `open.go`, `caps.go` | The choice of the card, and what its driver can do for a stream. |
 | `session.go`, `memory.go` | The session with its images, bitstream buffers and parameters; memory for the frames. |
 | `decode.go`, `record.go` | The `Decoder`: sends jobs, watches them, gives out frames. |
+| `card.go` | Frames that stay on the card: their images, and loading them after all. |
 | `types*.go`, `api.go` | The part of the Vulkan headers that is used. |
 
 ## The way of a frame
@@ -97,9 +99,17 @@ device and a dead helper give `ErrLost`; the caller opens a new decoder.
 The fake doesn't decode, so only a real card shows that the numbers in the
 `StdVideo` structs make sense to a driver.
 
-## Later
+## Frames that stay on the card
 
-The renderer has a Vulkan device of its own in another helper. To draw frames
-without a copy, the output images would be exported (`VK_KHR_external_memory_fd`
-with DRM modifiers) together with a semaphore, and `video.Frame` would need a
-way to carry them.
+The renderer has a Vulkan device of its own in another helper. With
+`KeepOnCard` step 3 copies the picture into two images, one for each plane, and
+their memory is exported as file descriptors (`VK_KHR_external_memory_fd`).
+The renderer imports them, which needs the same card and the same driver.
+Images of the decoder itself won't do: it has few and wants them back, and most
+drivers can't export those.
+
+- A frame comes out when its job is done, so no semaphore goes along.
+- `video.Frame.Load` copies the images to ordinary memory. Who asks for that
+  once will ask again, so the next 30 frames are ordinary ones from the start.
+- `Close` loads the frames that are still out, as nobody could do it later.
+- A driver that can't export such images gives ordinary frames.

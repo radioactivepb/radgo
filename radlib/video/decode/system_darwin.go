@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"image"
 	"math"
 	"runtime"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"unsafe"
 	"weak"
 
+	"git.radon.win/radon/radgo/internal/vidframe"
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/sys/ffi"
 	"git.radon.win/radon/radgo/radlib/sys/objc"
@@ -655,12 +657,24 @@ func (d *videoToolbox) collect() {
 // picture is a locked CVPixelBuffer that a frame shows.
 type picture struct {
 	buffer uintptr
+	shared vidframe.Shared
 	frame  weak.Pointer[video.Frame]
 	freed  atomic.Bool
 }
 
 // pictures has the buffers of the frames that are in use.
 var pictures sync.Map // weak.Pointer[video.Frame] -> *picture
+
+func init() {
+	vidframe.SharedOf = func(f any) (vidframe.Shared, bool) {
+		p, ok := pictures.Load(weak.Make(f.(*video.Frame)))
+		if !ok {
+			return vidframe.Shared{}, false
+		}
+		s := p.(*picture).shared
+		return s, s.Handle != 0
+	}
+}
 
 // pixelBuffer returns the CVPixelBuffer whose memory a frame's planes are, or
 // 0. It has an IOSurface, which a renderer can show without a copy. It is the
@@ -747,6 +761,9 @@ func (d *videoToolbox) frame(buffer uintptr, m meta) (*video.Frame, error) {
 		return fail()
 	}
 	x, y, cw, ch := cleanRect(buffer, w, h)
+	if s := ffi.Call(vt.ioSurface, buffer); s != 0 {
+		p.shared = vidframe.Shared{Handle: s, ID: uint64(uint32(ffi.Call(vt.surfaceID, s))), At: image.Pt(x, y)}
+	}
 	f := &video.Frame{Width: cw, Height: ch, Format: kind, Time: m.time, Duration: m.duration, Key: m.key}
 	for i := range 2 {
 		base := ffi.Call(vt.baseAddress, buffer, uintptr(i))
@@ -759,6 +776,7 @@ func (d *videoToolbox) frame(buffer uintptr, m meta) (*video.Frame, error) {
 		}
 		f.Planes[i] = memory(base+uintptr(top*stride+left), (rows-1)*stride+row)
 		f.Stride[i] = stride
+		p.shared.Sizes[i] = image.Pt(int(ffi.Call(vt.planeWidth, buffer, uintptr(i))), height)
 	}
 
 	// The container's word on colours counts over the stream's, and that

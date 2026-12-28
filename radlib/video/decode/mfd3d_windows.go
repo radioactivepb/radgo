@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"unsafe"
 
+	"git.radon.win/radon/radgo/internal/vidframe"
 	"git.radon.win/radon/radgo/radlib/internal/wincom"
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/sys/win32"
@@ -27,9 +28,6 @@ var (
 	profileAV1        = wincom.MustGUID("b8be4ccb-cf53-46ba-8d59-d6b8a6da5d2a")
 	errNoVideoSupport = errors.New("no Direct3D 11 device with video support")
 )
-
-// mfAnyCard has a test use a card that says it doesn't decode the video.
-var mfAnyCard = false
 
 const (
 	driverHardware     = 1 // D3D_DRIVER_TYPE_HARDWARE
@@ -61,9 +59,14 @@ type mappedResource struct {
 
 // mfCard is a Direct3D 11 device for video and the manager that hands it to a
 // decoder. A nil one stands for none.
-type mfCard struct{ dev, ctx, manager uintptr }
+type mfCard struct {
+	dev, ctx, manager uintptr
+	id                [32]byte // as in vidframe.Shared
+}
 
-func mfOpenCard() (*mfCard, error) {
+// mfOpenCard opens the card with the vidframe.Shared.Card on, or the one that
+// Windows takes if on is nil.
+func mfOpenCard(on *[32]byte) (*mfCard, error) {
 	if err := procCreateDevice.Find(); err != nil {
 		return nil, err
 	}
@@ -72,9 +75,18 @@ func mfOpenCard() (*mfCard, error) {
 	}
 	levels := &[...]uint32{0xb100, 0xb000, 0xa100, 0xa000, 0x9300} // 11.1 down to 9.3
 	out := new([2]uintptr)
-	var r uintptr
+	var r, adapter uintptr
+	driver := uintptr(driverHardware)
+	if on != nil {
+		var err error
+		if adapter, err = mfAdapter(*on); err != nil {
+			return nil, err
+		}
+		defer wincom.Release(adapter)
+		driver = 0 // D3D_DRIVER_TYPE_UNKNOWN: the adapter says it
+	}
 	for first := 0; first < 2; first++ { // a system without 11.1 refuses the list with it
-		r, _, _ = procCreateDevice.Call(0, driverHardware, 0, createBGRA|createVideoSupport,
+		r, _, _ = procCreateDevice.Call(adapter, driver, 0, createBGRA|createVideoSupport,
 			uintptr(unsafe.Pointer(&levels[first])), uintptr(len(levels)-first), 7,
 			uintptr(unsafe.Pointer(&out[0])), 0, uintptr(unsafe.Pointer(&out[1])))
 		if uint32(r) != 0x80070057 { // E_INVALIDARG
@@ -85,6 +97,7 @@ func mfOpenCard() (*mfCard, error) {
 		return nil, fmt.Errorf("%w: %w", errNoVideoSupport, err)
 	}
 	c := &mfCard{dev: out[0], ctx: out[1]}
+	c.identify()
 	// The decoder uses the device from threads of its own.
 	protect, err := wincom.QueryInterface(c.dev, &iidMultithread)
 	if err != nil {
@@ -123,7 +136,7 @@ func (c *mfCard) decodes(codec string, bits, w, h int) bool {
 	if c == nil {
 		return false
 	}
-	if mfAnyCard {
+	if vidframe.AnyCard {
 		return true
 	}
 	var profile *wincom.GUID
@@ -176,8 +189,9 @@ func (c *mfCard) removed() error {
 }
 
 // mfStage is a texture that the processor can read, and what is on its way
-// into it.
+// into it, or into kept instead.
 type mfStage struct {
+	kept   *mfOnCard
 	tex    uintptr
 	desc   textureDesc
 	layout mfLayout
@@ -191,20 +205,33 @@ type mfRing struct {
 	head, n int
 }
 
-// copy starts the copy of a slice of the texture src. There has to be a free
-// slot, see full.
-func (r *mfRing) copy(c *mfCard, src uintptr, slice uint32, l mfLayout, p mfPacket) error {
+// mfTexture describes a decoder's texture, if it has pictures as l says.
+func mfTexture(src uintptr, l *mfLayout) (*textureDesc, error) {
 	desc := new(textureDesc)
 	wincom.Call(src, texture2DGetDesc, uintptr(unsafe.Pointer(desc)))
 	format := uint32(formatNV12)
 	if l.format == video.P010 {
 		format = formatP010
 	}
-	if desc.format != format || desc.width > 2*mfMaxSize || desc.height > 2*mfMaxSize || int(desc.width) < l.x+l.w {
-		return fmt.Errorf("%w: the decoder's texture is %d x %d of format %d, for %v of %d x %d",
+	if desc.format != format || desc.width > 2*mfMaxSize || desc.height > 2*mfMaxSize || int(desc.width) < l.x+l.w || int(desc.height) < l.y+l.h {
+		return nil, fmt.Errorf("%w: the decoder's texture is %d x %d of format %d, for %v of %d x %d",
 			ErrData, desc.width, desc.height, desc.format, l.format, l.w, l.h)
 	}
+	return desc, nil
+}
+
+// copy starts the copy of a slice of the texture src, which desc describes,
+// into kept if that isn't nil. There has to be a free slot, see full.
+func (r *mfRing) copy(c *mfCard, src uintptr, slice uint32, desc *textureDesc, kept *mfOnCard, l mfLayout, p mfPacket) error {
 	s := &r.slots[(r.head+r.n)%len(r.slots)]
+	if kept != nil {
+		wincom.Call(c.ctx, slotContextCopySubresource, kept.tex, 0, 0, 0, 0, src, uintptr(slice), 0)
+		wincom.Call(c.ctx, slotContextEnd, kept.query)
+		wincom.Call(c.ctx, slotContextFlush)
+		s.layout, s.packet, s.kept = l, p, kept
+		r.n++
+		return nil
+	}
 	if s.tex == 0 || s.desc.width != desc.width || s.desc.height != desc.height || s.desc.format != desc.format {
 		wincom.Release(s.tex)
 		s.tex = 0
@@ -226,13 +253,23 @@ func (r *mfRing) copy(c *mfCard, src uintptr, slice uint32, l mfLayout, p mfPack
 
 func (r *mfRing) full() bool { return r.n == len(r.slots) }
 
-// read reads the oldest picture into f. Without wait it says false if the
-// card isn't done with it.
-func (r *mfRing) read(c *mfCard, wait bool, deliver func(mfLayout, mfPacket, *mfPlanes)) (done bool, err error) {
+// read gives the oldest picture to deliver: its samples, or where it was kept.
+// Without wait it says false if the card isn't done with it.
+func (r *mfRing) read(c *mfCard, wait bool, deliver func(mfLayout, mfPacket, *mfPlanes, *mfOnCard)) (done bool, err error) {
 	if r.n == 0 {
 		return false, nil
 	}
 	s := &r.slots[r.head]
+	if s.kept != nil {
+		if done, err := s.kept.done(c, wait); !done {
+			return false, err
+		}
+		l, p, kept := s.layout, s.packet, s.kept
+		s.kept = nil
+		r.head, r.n = (r.head+1)%len(r.slots), r.n-1
+		deliver(l, p, nil, kept)
+		return true, nil
+	}
 	m := new(mappedResource)
 	flags := uintptr(mapDoNotWait)
 	if wait {
@@ -257,17 +294,29 @@ func (r *mfRing) read(c *mfCard, wait bool, deliver func(mfLayout, mfPacket, *mf
 	if err != nil {
 		return true, err
 	}
-	deliver(l, p, &planes)
+	deliver(l, p, &planes, nil)
 	return true, nil
 }
 
-// drop forgets what is on its way.
-func (r *mfRing) drop() { r.head, r.n = 0, 0 }
+// drop forgets what is on its way, and returns the textures that it was to be
+// kept in.
+func (r *mfRing) drop() (kept []*mfOnCard) {
+	for i := range r.slots {
+		if k := r.slots[i].kept; k != nil {
+			kept = append(kept, k)
+			r.slots[i].kept = nil
+		}
+	}
+	r.head, r.n = 0, 0
+	return kept
+}
 
 func (r *mfRing) close() {
+	for _, k := range r.drop() {
+		k.release()
+	}
 	for i := range r.slots {
 		wincom.Release(r.slots[i].tex)
 		r.slots[i] = mfStage{}
 	}
-	r.drop()
 }

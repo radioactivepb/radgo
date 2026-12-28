@@ -217,6 +217,9 @@ func drain(t testing.TB, d *decode.Decoder, got func(*video.Frame)) {
 // yuv420p10le have them.
 func sum(t testing.TB, f *video.Frame) string {
 	t.Helper()
+	if err := f.Load(); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.Check(); err != nil {
 		t.Fatal(err)
 	}

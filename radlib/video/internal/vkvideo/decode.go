@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"sync"
 	"time"
 
 	"git.radon.win/radon/radgo/internal/chelper"
@@ -16,6 +17,8 @@ import (
 // Decoder decodes one track. Its methods are for one goroutine at a time; the
 // frames can be used and released in any.
 type Decoder struct {
+	mu sync.Mutex // locked by the methods, and by frames that want their samples
+
 	o     Options
 	track media.Track
 	codec codec
@@ -32,6 +35,8 @@ type Decoder struct {
 	instance, dev uint64
 	memory        physicalDeviceMemoryProperties
 	imports       bool // the card can write into the shared memory
+	keep          bool // the card can lend pictures to other programs
+	plain         int  // how many of the next frames go to ordinary memory even so
 	copier        int  // the queue family that copies the pictures out
 	// queues has the one that decodes and, if that can't copy, another.
 	queues [2]struct {
@@ -39,6 +44,9 @@ type Decoder struct {
 		semaphore uint64 // counts the jobs that are done
 		buffers   [maxFlying]uint64
 	}
+
+	// loader copies pictures that were kept on the card.
+	loader struct{ buffer, semaphore, count uint64 }
 
 	s      *session
 	dying  []dead
@@ -143,6 +151,8 @@ func (d *Decoder) fail(err error) error {
 // Decode takes a packet and returns the frames that are ready. It waits only
 // if the card has more to do than it should.
 func (d *Decoder) Decode(p media.Packet) ([]*video.Frame, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if d.err != nil {
 		return nil, d.err
 	}
@@ -156,6 +166,8 @@ func (d *Decoder) Decode(p media.Packet) ([]*video.Frame, error) {
 
 // Drain returns all frames that are left.
 func (d *Decoder) Drain() ([]*video.Frame, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if d.err != nil {
 		return nil, d.err
 	}
@@ -170,6 +182,8 @@ func (d *Decoder) Drain() ([]*video.Frame, error) {
 
 // Reset throws away what is left.
 func (d *Decoder) Reset() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if d.err != nil {
 		return d.err
 	}
@@ -203,9 +217,12 @@ func (d *Decoder) drop(id uint64) {
 
 // Close ends the decoder. Its frames stay as they are.
 func (d *Decoder) Close() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if d.p == nil {
 		return
 	}
+	d.loadLent()
 	d.fail(errors.New("it is closed"))
 	d.forget()
 	d.pool.close() // the helper is gone after it, and with it all that the driver holds
@@ -266,10 +283,21 @@ func (d *Decoder) collect(err error) ([]*video.Frame, error) {
 	if d.err != nil {
 		return nil, d.err
 	}
+	for _, q := range d.queue {
+		if q.job > d.done {
+			break
+		}
+		if q.px.planes != nil && q.lone() {
+			// Its lines have to be shown twice, which is done in memory.
+			if err := d.load(q.px); err != nil {
+				return nil, d.fail(err)
+			}
+		}
+	}
 	n, size := 0, 0
 	d.b.Reset()
 	for n < len(d.queue) && d.queue[n].job <= d.done {
-		if x := d.queue[n].px; !x.fetched {
+		if x := d.queue[n].px; !x.fetched && x.planes == nil {
 			d.b.Call(d.p.Memcpy(), uint64(x.block.Ptr), x.buf.mapped, uint64(x.size))
 			x.fetched = true
 			size += x.size
@@ -295,7 +323,7 @@ func (d *Decoder) collect(err error) ([]*video.Frame, error) {
 }
 
 func (d *Decoder) newFrame(q shown) *video.Frame {
-	l, s, data := q.look, q.s, q.px.block.Data
+	l, s := q.look, q.s
 	f := &video.Frame{
 		Width: l.crop.Dx(), Height: l.crop.Dy(), RenderWidth: l.render.X, RenderHeight: l.render.Y,
 		Color: l.color, Chroma: l.chroma, Key: q.at.Key,
@@ -311,12 +339,28 @@ func (d *Decoder) newFrame(q shown) *video.Frame {
 		f.Format = video.NV12
 	default: // there is no gray format with the bits at the top
 		f.Format, sample = video.P010, 2
-		if l.gray {
-			// Drivers leave the chroma of monochrome video as it was.
-			fillGray(data[s.chromaAt:s.size])
+	}
+	stride, chromaAt, size, crop := s.stride, s.chromaAt, s.size, l.crop
+	fill := func(f *video.Frame, data []byte) {
+		top := crop.Min.Y*stride + crop.Min.X*sample
+		f.Planes[0], f.Stride[0] = data[top:chromaAt:chromaAt], stride
+		if f.Format.Planes() == 2 {
+			top = chromaAt + crop.Min.Y/2*stride + crop.Min.X/2*2*sample
+			f.Planes[1], f.Stride[1] = data[top:size:size], stride
 		}
 	}
-	if q.fields == 1 || q.fields == 2 {
+	x := q.px
+	if x.planes != nil && !q.lone() {
+		d.lend(f, x, crop, func(f *video.Frame) { fill(f, x.block.Data) })
+		x.give(f)
+		return f
+	}
+	data := x.block.Data
+	if s.bits > 8 && l.gray {
+		// Drivers leave the chroma of monochrome video as it was.
+		fillGray(data[s.chromaAt:s.size])
+	}
+	if q.lone() {
 		// The other field never came: show each line twice.
 		from := int(q.fields - 1)
 		for y := from; y < s.size/s.stride; y += 2 {
@@ -325,15 +369,13 @@ func (d *Decoder) newFrame(q shown) *video.Frame {
 			}
 		}
 	}
-	top := l.crop.Min.Y*s.stride + l.crop.Min.X*sample
-	f.Planes[0], f.Stride[0] = data[top:s.chromaAt:s.chromaAt], s.stride
-	if f.Format.Planes() == 2 {
-		top = s.chromaAt + l.crop.Min.Y/2*s.stride + l.crop.Min.X/2*2*sample
-		f.Planes[1], f.Stride[1] = data[top:s.size:s.size], s.stride
-	}
-	q.px.give(f)
+	fill(f, data)
+	x.give(f)
 	return f
 }
+
+// lone reports whether f is a field whose other half never came.
+func (f *frame) lone() bool { return f.fields == 1 || f.fields == 2 }
 
 func fillGray(b []byte) {
 	for i := range b {
@@ -463,7 +505,7 @@ func (d *Decoder) send(pics []*picture, packet media.Packet) error {
 	if err := r.placeData(); err != nil {
 		return d.problem(err)
 	}
-	px, err := d.take(s.size)
+	px, err := d.take(s, s.keep && d.plain == 0 && !p.look.gray)
 	if err != nil {
 		return d.problem(err)
 	}
@@ -490,6 +532,7 @@ func (d *Decoder) send(pics []*picture, packet media.Packet) error {
 		f.fields |= p.fields
 	}
 	sent = true
+	d.plain = max(d.plain-1, 0)
 	r.record(f)
 	d.jobs++
 	px.retain()

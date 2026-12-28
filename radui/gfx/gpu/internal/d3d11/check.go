@@ -26,7 +26,7 @@ func (d *Device) checkUpload(f *device.Frame, u device.Upload) error {
 	if err != nil {
 		return err
 	}
-	if !inside(t, u.Rect) || u.Offset < 0 || u.Offset%4 != 0 || u.Offset > f.Texels.Len()-u.Rect.Dx()*u.Rect.Dy()*t.format.Size() {
+	if t.image == 0 || !inside(t, u.Rect) || u.Offset < 0 || u.Offset%4 != 0 || u.Offset > f.Texels.Len()-u.Rect.Dx()*u.Rect.Dy()*t.format.Size() {
 		return fmt.Errorf("d3d11: an upload to %v of a texture of %v", u.Rect, t.size)
 	}
 	return nil
@@ -76,7 +76,7 @@ func (d *Device) checkCopy(c device.Copy) error {
 		return err
 	}
 	to := image.Rectangle{Min: c.At, Max: c.At.Add(c.Rect.Size())}
-	if !inside(src, c.Rect) || !inside(dst, to) || src.format != dst.format || src == dst && to.Overlaps(c.Rect) {
+	if src.image == 0 || dst.image == 0 || !inside(src, c.Rect) || !inside(dst, to) || src.format != dst.format || src == dst && to.Overlaps(c.Rect) {
 		return fmt.Errorf("d3d11: a copy of %v to %v", c.Rect, c.At)
 	}
 	return nil

@@ -174,6 +174,77 @@ type 1000072000
 field sType 0 4
 field pNext 8 8
 field handleTypes 16 4
+struct VkExternalMemoryImageCreateInfo 24
+type 1000072001
+field sType 0 4
+field pNext 8 8
+field handleTypes 16 4
+struct VkExportMemoryAllocateInfo 24
+type 1000072002
+field sType 0 4
+field pNext 8 8
+field handleTypes 16 4
+struct VkMemoryDedicatedAllocateInfo 32
+type 1000127001
+field sType 0 4
+field pNext 8 8
+field image 16 8
+field buffer 24 8
+struct VkMemoryGetFdInfoKHR 32
+type 1000074002
+field sType 0 4
+field pNext 8 8
+field memory 16 8
+field handleType 24 4
+struct VkPhysicalDeviceIDProperties 64
+type 1000071004
+field sType 0 4
+field pNext 8 8
+field deviceUUID 16 16
+field driverUUID 32 16
+field deviceLUID 48 8
+field deviceNodeMask 56 4
+field deviceLUIDValid 60 4
+struct VkPhysicalDeviceImageFormatInfo2 40
+type 1000059004
+field sType 0 4
+field pNext 8 8
+field format 16 4
+field type 20 4
+field tiling 24 4
+field usage 28 4
+field flags 32 4
+struct VkPhysicalDeviceExternalImageFormatInfo 24
+type 1000071000
+field sType 0 4
+field pNext 8 8
+field handleType 16 4
+struct VkImageFormatProperties 32
+field maxExtent 0 12
+field maxMipLevels 12 4
+field maxArrayLayers 16 4
+field sampleCounts 20 4
+field maxResourceSize 24 8
+struct VkImageFormatProperties2 48
+type 1000059003
+field sType 0 4
+field pNext 8 8
+field imageFormatProperties 16 32
+struct VkExternalMemoryProperties 12
+field externalMemoryFeatures 0 4
+field exportFromImportedHandleTypes 4 4
+field compatibleHandleTypes 8 4
+struct VkExternalImageFormatProperties 32
+type 1000071001
+field sType 0 4
+field pNext 8 8
+field externalMemoryProperties 16 12
+struct VkImageCopy 68
+field srcSubresource 0 16
+field srcOffset 16 12
+field dstSubresource 28 16
+field dstOffset 44 12
+field extent 56 12
 struct VkDeviceQueueCreateInfo 40
 type 2
 field sType 0 4
@@ -1203,18 +1274,25 @@ number VK_ERROR_VIDEO_PROFILE_CODEC_NOT_SUPPORTED_KHR -1000023004
 number VK_ERROR_VIDEO_PROFILE_FORMAT_NOT_SUPPORTED_KHR -1000023003
 number VK_ERROR_VIDEO_PROFILE_OPERATION_NOT_SUPPORTED_KHR -1000023002
 number VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT 128
+number VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT 1
 number VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16 1000156013
 number VK_FORMAT_G8_B8R8_2PLANE_420_UNORM 1000156003
 number VK_FORMAT_R10X6_UNORM_PACK16 1000156007
+number VK_FORMAT_R16G16_UNORM 77
+number VK_FORMAT_R16_UNORM 70
+number VK_FORMAT_R8G8_UNORM 16
 number VK_FORMAT_R8_UNORM 9
 number VK_IMAGE_ASPECT_COLOR_BIT 1
 number VK_IMAGE_ASPECT_PLANE_0_BIT 16
 number VK_IMAGE_ASPECT_PLANE_1_BIT 32
+number VK_IMAGE_LAYOUT_GENERAL 1
 number VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL 6
 number VK_IMAGE_LAYOUT_UNDEFINED 0
 number VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR 1000024002
 number VK_IMAGE_LAYOUT_VIDEO_DECODE_DST_KHR 1000024000
 number VK_IMAGE_TYPE_2D 1
+number VK_IMAGE_USAGE_SAMPLED_BIT 4
+number VK_IMAGE_USAGE_TRANSFER_DST_BIT 2
 number VK_IMAGE_USAGE_TRANSFER_SRC_BIT 1
 number VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR 4096
 number VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR 1024
@@ -1234,6 +1312,7 @@ number VK_QUERY_RESULT_STATUS_COMPLETE_KHR 1
 number VK_QUERY_RESULT_WITH_STATUS_BIT_KHR 16
 number VK_QUERY_TYPE_RESULT_STATUS_ONLY_KHR 1000023000
 number VK_QUEUE_COMPUTE_BIT 2
+number VK_QUEUE_FAMILY_EXTERNAL 4294967294
 number VK_QUEUE_FAMILY_IGNORED 4294967295
 number VK_QUEUE_GRAPHICS_BIT 1
 number VK_QUEUE_TRANSFER_BIT 4

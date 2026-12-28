@@ -112,13 +112,17 @@ func (r *recorder) record(f *frame) {
 		if n := d.jobs; n > d.done && (s.caps.coincide || r.second) {
 			wait = n
 		}
-		r.submit(q.handle, cb, d.queues[1].semaphore, wait, q.semaphore)
+		r.submit(q.handle, cb, d.queues[1].semaphore, wait, q.semaphore, d.jobs+1)
 		q = &d.queues[1]
 		cb = q.buffers[r.job]
 		r.begin(cb)
 	}
 	r.barrier(cb, out.to(nil, layoutTransferSrc))
-	r.copy(cb, out, f.px)
+	if f.px.planes != nil {
+		r.copyPlanes(cb, out, f.px.planes)
+	} else {
+		r.copy(cb, out, f.px)
+	}
 	if f.output < 0 {
 		bars = out.to(nil, layoutDecodeDPB)
 	} else {
@@ -127,9 +131,9 @@ func (r *recorder) record(f *frame) {
 	r.barrier(cb, bars)
 	b.Call(d.dv.EndCommandBuffer, cb).Check()
 	if own {
-		r.submit(q.handle, cb, d.queues[0].semaphore, d.jobs+1, q.semaphore)
+		r.submit(q.handle, cb, d.queues[0].semaphore, d.jobs+1, q.semaphore, d.jobs+1)
 	} else {
-		r.submit(q.handle, cb, 0, 0, q.semaphore)
+		r.submit(q.handle, cb, 0, 0, q.semaphore, d.jobs+1)
 	}
 }
 
@@ -169,14 +173,14 @@ func (r *recorder) barrier(cb uint64, bars []imageMemoryBarrier2) {
 	r.b.Call(r.d.dv.CmdPipelineBarrier2, cb, uint64(dp))
 }
 
-// submit sends a command buffer off. It raises signal to the number of the
-// job, once wait has reached value; a value of 0 is nothing to wait for.
-func (r *recorder) submit(queue, cb, wait, value, signal uint64) {
+// submit sends a command buffer off, once wait has reached value; a value of 0
+// is nothing to wait for. When it is done signal goes up to n.
+func (r *recorder) submit(queue, cb, wait, value, signal, n uint64) {
 	b := r.b
 	cp, c := chelper.New[commandBufferSubmitInfo](b)
 	*c = commandBufferSubmitInfo{SType: 1000314006, CommandBuffer: cb}
 	gp, g := chelper.New[semaphoreSubmitInfo](b)
-	*g = semaphoreSubmitInfo{SType: 1000314005, Semaphore: signal, Value: r.d.jobs + 1, StageMask: stageAll}
+	*g = semaphoreSubmitInfo{SType: 1000314005, Semaphore: signal, Value: n, StageMask: stageAll}
 	sp, s := chelper.New[submitInfo2](b)
 	*s = submitInfo2{SType: 1000314004, CommandBufferInfoCount: 1, PCommandBufferInfos: cp, SignalSemaphoreInfoCount: 1, PSignalSemaphoreInfos: gp}
 	if value > 0 {

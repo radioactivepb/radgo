@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/internal/vidframe"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 	"git.radon.win/radon/radgo/radui/internal/render"
@@ -500,5 +501,38 @@ func (f *fixture) late() *surface {
 			f.t.Error("the card wasn't opened")
 			return nil
 		}
+	}
+}
+
+// sharingCard is a card that can draw from the memory of others.
+type sharingCard struct {
+	device.Device
+	refilled int
+}
+
+var errShared = errors.New("asked for planes")
+
+func (c *sharingCard) Planes(vidframe.Shared, [2]device.Format) ([2]device.Texture, error) {
+	return [2]device.Texture{}, errShared
+}
+func (c *sharingCard) Refilled([2]device.Texture) { c.refilled++ }
+
+// The painter, which gets an openedCard, reaches the card's own memory sharing.
+func TestOpenedCardShares(t *testing.T) {
+	c := &sharingCard{}
+	var d device.Device = &openedCard{Device: c}
+	s, ok := d.(device.Sharer)
+	if !ok {
+		t.Fatal("no device.Sharer")
+	}
+	if _, err := s.Planes(vidframe.Shared{}, [2]device.Format{}); err != errShared {
+		t.Errorf("Planes: %v", err)
+	}
+	if s.Refilled([2]device.Texture{}); c.refilled != 1 {
+		t.Error("Refilled wasn't passed on")
+	}
+	s = &openedCard{Device: struct{ device.Device }{}}
+	if _, err := s.Planes(vidframe.Shared{}, [2]device.Format{}); err != errNoSharing {
+		t.Errorf("Planes of a card that can't: %v", err)
 	}
 }

@@ -135,7 +135,8 @@ func Open(o Options) (*Device, error) {
 		return nil, err
 	}
 	d.mu.Lock()
-	d.info = device.Info{Name: r.Text(), Software: r.Bool(), MaxTexture: r.Int(), DualSource: r.Bool()}
+	d.info = device.Info{Name: r.Text(), Software: r.Bool(), MaxTexture: r.Int(), DualSource: r.Bool(), Missing: r.U32()}
+	copy(d.info.Card[:], r.take(len(d.info.Card)))
 	d.lim = lim
 	d.mu.Unlock()
 	if r.Over {
@@ -246,14 +247,16 @@ func (d *Device) callLocked(op Op, body Body, limit time.Duration) (r *Reader, e
 	return r, err
 }
 
-// callTexture sends an order that makes the texture t, and waits.
-func (d *Device) callTexture(op Op, body Body, t *texture) error {
+// callTexture sends an order that makes textures, and waits.
+func (d *Device) callTexture(op Op, body Body, ts ...*texture) error {
 	if d.stuck && d.err == nil {
-		return device.ErrBusy // the helper hasn't heard of t
+		return device.ErrBusy // the helper hasn't heard of them
 	}
 	_, err := d.callLocked(op, body, d.lim.texture)
 	if errors.Is(err, device.ErrBusy) {
-		t.free() // when it is there
+		for _, t := range ts {
+			t.free() // when it is there
+		}
 	}
 	return err
 }
@@ -508,7 +511,7 @@ func (d *Device) look() {
 
 // NewTexture makes a texture.
 func (d *Device) NewTexture(f device.Format, w, h int, target bool) (device.Texture, error) {
-	if w <= 0 || h <= 0 || w > d.info.MaxTexture || h > d.info.MaxTexture || f > device.BGRA8 {
+	if w <= 0 || h <= 0 || w > d.info.MaxTexture || h > d.info.MaxTexture || !d.info.Has(f) {
 		return nil, fmt.Errorf("remote: a texture of %d x %d", w, h)
 	}
 	d.mu.Lock()

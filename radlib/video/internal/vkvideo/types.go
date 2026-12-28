@@ -179,6 +179,80 @@ type (
 		PNext       ptr
 		HandleTypes uint32
 	}
+	externalMemoryImageCreateInfo struct {
+		SType       uint32
+		PNext       ptr
+		HandleTypes uint32
+	}
+	exportMemoryAllocateInfo struct {
+		SType       uint32
+		PNext       ptr
+		HandleTypes uint32
+	}
+	memoryDedicatedAllocateInfo struct {
+		SType  uint32
+		PNext  ptr
+		Image  uint64
+		Buffer uint64
+	}
+	memoryGetFdInfo struct {
+		SType      uint32
+		PNext      ptr
+		Memory     uint64
+		HandleType uint32
+	}
+	physicalDeviceIDProperties struct {
+		SType           uint32
+		PNext           ptr
+		DeviceUUID      [16]byte
+		DriverUUID      [16]byte
+		DeviceLUID      [8]byte
+		DeviceNodeMask  uint32
+		DeviceLUIDValid uint32
+	}
+	physicalDeviceImageFormatInfo2 struct {
+		SType  uint32
+		PNext  ptr
+		Format uint32
+		Type   uint32
+		Tiling uint32
+		Usage  uint32
+		Flags  uint32
+	}
+	physicalDeviceExternalImageFormatInfo struct {
+		SType      uint32
+		PNext      ptr
+		HandleType uint32
+	}
+	imageFormatProperties struct {
+		MaxExtent       extent3D
+		MaxMipLevels    uint32
+		MaxArrayLayers  uint32
+		SampleCounts    uint32
+		MaxResourceSize uint64
+	}
+	imageFormatProperties2 struct {
+		SType                 uint32
+		PNext                 ptr
+		ImageFormatProperties imageFormatProperties
+	}
+	externalMemoryProperties struct {
+		ExternalMemoryFeatures        uint32
+		ExportFromImportedHandleTypes uint32
+		CompatibleHandleTypes         uint32
+	}
+	externalImageFormatProperties struct {
+		SType                    uint32
+		PNext                    ptr
+		ExternalMemoryProperties externalMemoryProperties
+	}
+	imageCopy struct {
+		SrcSubresource imageSubresourceLayers
+		SrcOffset      offset3D
+		DstSubresource imageSubresourceLayers
+		DstOffset      offset3D
+		Extent         extent3D
+	}
 	deviceQueueCreateInfo struct {
 		SType            uint32
 		PNext            ptr

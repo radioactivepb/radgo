@@ -10,6 +10,7 @@ import (
 	"unsafe"
 
 	"git.radon.win/radon/radgo/internal/chelper"
+	"git.radon.win/radon/radgo/internal/vidframe"
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
 
@@ -35,6 +36,8 @@ type Options struct {
 	// even if the decode queue can, and NoImport doesn't let the card write
 	// into the app's memory.
 	Distinct, CopyQueue, NoImport bool
+	// KeepOnCard leaves the samples of frames on the card until Frame.Load.
+	KeepOnCard bool
 }
 
 // gpu is a graphics card and its driver, as look finds it.
@@ -42,6 +45,7 @@ type gpu struct {
 	phys       uint64
 	name       string
 	kind       uint32
+	id         [32]byte // see vidframe.Shared
 	driver     uint32
 	driverInfo string
 	decode     int  // the queue family that decodes
@@ -148,7 +152,7 @@ func (d *Decoder) chooseGPU(op uint32, s *stream) (*gpu, error) {
 			}
 		}
 		if g.why == nil {
-			if best == nil || rank(g.kind) > rank(best.kind) {
+			if best == nil || d.rank(g) > d.rank(best) {
 				best = g
 			}
 		} else if g.kind != typeCPU {
@@ -164,8 +168,11 @@ func (d *Decoder) chooseGPU(op uint32, s *stream) (*gpu, error) {
 	return best, nil
 }
 
-func rank(kind uint32) int {
-	switch kind {
+func (d *Decoder) rank(g *gpu) int {
+	if id := vidframe.DrawsWith.Load(); d.o.KeepOnCard && id != nil && *id == g.id {
+		return 4
+	}
+	switch g.kind {
 	case typeDiscrete:
 		return 3
 	case typeIntegrated:
@@ -182,7 +189,9 @@ func (d *Decoder) look(phys uint64, op uint32) (*gpu, error) {
 	b := d.b
 	b.Reset()
 	rp, driver := chelper.New[physicalDeviceDriverProperties](b)
-	*driver = physicalDeviceDriverProperties{SType: 1000196000}
+	dp, id := chelper.New[physicalDeviceIDProperties](b)
+	*id = physicalDeviceIDProperties{SType: 1000071004}
+	*driver = physicalDeviceDriverProperties{SType: 1000196000, PNext: dp}
 	pp, props := chelper.New[physicalDeviceProperties2](b)
 	*props = physicalDeviceProperties2{SType: 1000059001, PNext: rp}
 	b.Call(d.vk.GetPhysicalDeviceProperties2, phys, uint64(pp))
@@ -198,6 +207,8 @@ func (d *Decoder) look(phys uint64, op uint32) (*gpu, error) {
 		phys: phys, name: text(p.DeviceName[:]), kind: p.DeviceType, decode: -1, copier: -1,
 		driver: driver.DriverID, driverInfo: strings.TrimSpace(text(driver.DriverName[:]) + " " + text(driver.DriverInfo[:])),
 	}
+	copy(g.id[:16], id.DeviceUUID[:])
+	copy(g.id[16:], id.DriverUUID[:])
 	n, err := chelper.Count(en, maxExtensions)
 	if err != nil {
 		return nil, err
@@ -314,6 +325,9 @@ func (d *Decoder) createDevice(op uint32) error {
 		enable = append(enable, "VK_EXT_external_memory_host")
 		b.Call(d.vk.GetPhysicalDeviceProperties2, g.phys, uint64(pp))
 	}
+	if d.keep = d.o.KeepOnCard && slices.Contains(g.extensions, "VK_KHR_external_memory_fd"); d.keep {
+		enable = append(enable, "VK_KHR_external_memory_fd")
+	}
 	ep, names := chelper.Slice[ptr](b, len(enable))
 	for i, s := range enable {
 		names[i] = b.String(s)
@@ -354,7 +368,7 @@ func (d *Decoder) createDevice(op uint32) error {
 	}
 	// The blocks of shared memory begin at multiples of 64 KiB.
 	align := hostProps.MinImportedHostPointerAlignment
-	d.imports = len(enable) > len(needed(op)) && align > 0 && align <= 64<<10
+	d.imports = slices.Contains(enable, "VK_EXT_external_memory_host") && align > 0 && align <= 64<<10
 
 	b.Reset()
 	err := functions(&d.dv, func(name string) (fn, error) {
@@ -394,16 +408,23 @@ func (d *Decoder) createQueues() error {
 			return err
 		}
 		ap, alloc := chelper.New[commandBufferAllocateInfo](b)
-		*alloc = commandBufferAllocateInfo{SType: 40, CommandPool: *poolH, CommandBufferCount: maxFlying}
-		bp, buffers := chelper.Slice[uint64](b, maxFlying)
+		*alloc = commandBufferAllocateInfo{SType: 40, CommandPool: *poolH, CommandBufferCount: maxFlying + 1}
+		bp, buffers := chelper.Slice[uint64](b, maxFlying+1)
 		b.Call(d.dv.AllocateCommandBuffers, d.dev, uint64(ap), uint64(bp)).Check()
 		tp, typ := chelper.New[semaphoreTypeCreateInfo](b)
 		*typ = semaphoreTypeCreateInfo{SType: 1000207002, SemaphoreType: semaphoreTimeline}
 		sp, sem := chelper.New[semaphoreCreateInfo](b)
 		*sem = semaphoreCreateInfo{SType: 9, PNext: tp}
-		hp, h := chelper.New[uint64](b)
+		hp, h := chelper.Slice[uint64](b, 2)
 		b.Call(d.dv.CreateSemaphore, d.dev, uint64(sp), 0, uint64(hp)).Check()
-		fill = append(fill, func() { q.handle, q.semaphore = *queue, *h; copy(q.buffers[:], buffers) })
+		if family == d.copier {
+			b.Call(d.dv.CreateSemaphore, d.dev, uint64(sp), 0, uint64(at(hp, h, 1))).Check()
+		}
+		fill = append(fill, func() {
+			q.handle, q.semaphore = *queue, h[0]
+			copy(q.buffers[:], buffers)
+			d.loader.buffer, d.loader.semaphore = buffers[maxFlying], h[1] // the last queue is the one that copies
+		})
 	}
 	if err := d.run(0); err != nil {
 		return err

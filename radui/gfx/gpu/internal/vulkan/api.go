@@ -67,7 +67,7 @@ const (
 
 	typeDiscrete, typeIntegrated, typeCPU = 2, 1, 4
 
-	formatR8, formatBGRA8 = 9, 44
+	formatR8, formatRG8, formatBGRA8, formatR16, formatRG16 = 9, 16, 44, 70, 77
 
 	usageTransferSrc, usageTransferDst, usageSampled, usageColor = 1, 2, 4, 16
 
@@ -89,6 +89,8 @@ const (
 	aspectColor    = 1
 	familyIgnored  = 1<<32 - 1
 	familyForeign  = 1<<32 - 3
+	familyExternal = 1<<32 - 2
+	opaqueFD       = 1     // VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT
 	dmaBuf         = 0x200 // VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT
 	tilingModifier = 1000158000
 	syncFD         = 0x10 // VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT

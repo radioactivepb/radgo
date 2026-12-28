@@ -74,7 +74,7 @@ var vt struct {
 
 	// CoreVideo
 	lock, unlock, baseAddress, bytesPerRow, planeWidth, planeHeight, pixelType, planeCount uintptr
-	ioSurface, cleanRect, attachment, primariesCode, transferCode, matrixCode              uintptr
+	ioSurface, surfaceID, cleanRect, attachment, primariesCode, transferCode, matrixCode   uintptr
 	pixelTypeKey, ioSurfaceKey, metalKey, primariesKey, transferKey, matrixKey             uintptr
 	chromaKey, chromaLeft, chromaCenter, chromaTopLeft, aspectKey, aspectH, aspectV        uintptr
 
@@ -173,6 +173,7 @@ func load() error {
 		"kCVImageBufferPixelAspectRatioHorizontalSpacingKey": &vt.aspectH,
 		"kCVImageBufferPixelAspectRatioVerticalSpacingKey":   &vt.aspectV,
 	}, nil)
+	open("IOSurface", map[string]*uintptr{"IOSurfaceGetID": &vt.surfaceID}, nil, nil)
 	open("VideoToolbox", map[string]*uintptr{
 		"VTDecompressionSessionCreate": &vt.sessionCreate, "VTDecompressionSessionDecodeFrame": &vt.sessionDecode,
 		"VTDecompressionSessionWaitForAsynchronousFrames":  &vt.sessionWait,

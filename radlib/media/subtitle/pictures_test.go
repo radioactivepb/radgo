@@ -394,6 +394,15 @@ func TestPictureLimits(t *testing.T) {
 	if _, err := dec.Decode(media.Packet{Data: data}); !errors.Is(err, subtitle.ErrTooLarge) {
 		t.Errorf("many pixels: %v", err)
 	}
+	// The same with a Screen for each of them.
+	data = append(segment(0x14, pgsColors...), segment(0x15, 0, 1, 0, 0xc0, 0, 0, 4, 0x0f, 0x00, 0x08, 0x00)...)
+	for range 16 {
+		c := append(append(u16(1920), u16(1080)...), 0x10, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0)
+		data = append(append(data, segment(0x16, c...)...), segment(0x80)...)
+	}
+	if _, err := dec.Decode(media.Packet{Data: data}); !errors.Is(err, subtitle.ErrTooLarge) {
+		t.Errorf("many Screens: %v", err)
+	}
 	for _, codec := range []string{media.CodecText, "dvb_subtitle"} {
 		if _, err := subtitle.NewPictureDecoder(media.Track{Codec: codec, Timescale: 1000}); !errors.Is(err, media.ErrUnsupported) {
 			t.Errorf("%s: %v", codec, err)

@@ -55,6 +55,7 @@ type pgs struct {
 // Screen at each end segment.
 func (g *pgs) decode(b []byte, at time.Duration) ([]Screen, error) {
 	var out []Screen
+	pixels := maxPixels // of all Screens of these segments
 	for len(b) >= 3 {
 		typ, n := b[0], int(binary.BigEndian.Uint16(b[1:]))
 		if n > len(b)-3 {
@@ -75,7 +76,7 @@ func (g *pgs) decode(b []byte, at time.Duration) ([]Screen, error) {
 				continue
 			}
 			g.set = false
-			screen, e := g.render()
+			screen, e := g.render(&pixels)
 			if e != nil {
 				return out, e
 			}
@@ -189,7 +190,8 @@ func (g *pgs) object(s []byte) error {
 	return nil
 }
 
-func (g *pgs) render() (Screen, error) {
+// render draws the composition. It takes the pixels it needs from left.
+func (g *pgs) render(left *int) (Screen, error) {
 	out := Screen{Start: g.start, Width: g.width, Height: g.height}
 	palette := g.palettes[g.palette]
 	if palette == nil {
@@ -203,7 +205,6 @@ func (g *pgs) render() (Screen, error) {
 			colors[i] = [4]byte{r, gr, b, c[3]}
 		}
 	}
-	pixels := 0
 	for _, p := range g.places {
 		o := g.objects[p.object]
 		if o == nil {
@@ -216,8 +217,8 @@ func (g *pgs) render() (Screen, error) {
 		if area.Empty() {
 			continue
 		}
-		if pixels += o.w * o.h; pixels > maxPixels {
-			return out, fmt.Errorf("%w: a screen of too many pixels", ErrTooLarge)
+		if *left -= o.w * o.h; *left < 0 {
+			return out, fmt.Errorf("%w: too many pixels in one packet", ErrTooLarge)
 		}
 		img := image.NewNRGBA(image.Rect(0, 0, o.w, o.h))
 		pgsRLE(img, o.rle, &colors)

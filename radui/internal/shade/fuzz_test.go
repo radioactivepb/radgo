@@ -62,7 +62,7 @@ func (m *maker) expr(t string, deep int) string {
 	}
 	e := func(t string) string { return m.expr(t, deep-1) }
 	if deep > 0 && t != "bool" && m.IntN(12) == 0 {
-		return "(-" + e(t) + ")"
+		return "(- " + e(t) + ")"
 	}
 	if deep > 0 && m.IntN(8) == 0 {
 		return "(" + e("bool") + " ? " + e(t) + " : " + e(t) + ")"

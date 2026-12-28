@@ -386,6 +386,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (b \*Button) Text() string](<#Button.Text>)
   - [func (b \*Button) ThemeChanged()](<#Button.ThemeChanged>)
 - [type ButtonKind](<#ButtonKind>)
+- [type ButtonSide](<#ButtonSide>)
 - [type Calendar](<#Calendar>)
   - [func NewCalendar(sel time.Time, onChange func(day time.Time)) \*Calendar](<#NewCalendar>)
   - [func (c \*Calendar) Access(ac \*AccessContext)](<#Calendar.Access>)
@@ -5463,6 +5464,36 @@ const (
     // an action that needs attention, such as saving unsaved changes.
     // The label is white, on a shade of it deep enough to read well.
     ButtonWarning
+)
+```
+
+<a name="ButtonSide"></a>
+## type ButtonSide
+
+ButtonSide says at which end of a TitleBar the window buttons are. In a right\-to\-left bar the start is at the right.
+
+Experimental: new in 1.3.
+
+```go
+type ButtonSide uint8
+```
+
+<a name="ButtonsAsDesktop"></a>ButtonSide values.
+
+Experimental: new in 1.3.
+
+```go
+const (
+    // ButtonsAsDesktop has the buttons where the desktop's own title bars
+    // have them (window.App.TitleButtons). Those of SetWindowButtons stay
+    // together, at the end where the desktop has its close button.
+    ButtonsAsDesktop ButtonSide = iota
+    // ButtonsAtStart has close, minimize and maximize at the start of the
+    // bar, whichever of them the desktop has.
+    ButtonsAtStart
+    // ButtonsAtEnd has minimize, maximize and close at the end of the bar,
+    // whichever of them the desktop has.
+    ButtonsAtEnd
 )
 ```
 
@@ -23924,9 +23955,9 @@ root.SetContent(widget.Column(bar, body))
 
 Dragging the bar's empty space and its labels moves the window, a double click maximizes or restores it, and a right click opens the window menu where the platform has one; the bar's other items are ordinary controls. After each layout the bar gives the window these areas (window.Window.SetTitleBarAreas): the whole bar as window.TitleBarDrag, then every item that is not a Label, Spacer or Separator as window.TitleBarClient, and the maximize button as window.TitleBarMaximize (Snap Layouts on Windows 11). A bar that is hidden (itself or through an ancestor) or taken out of the Root takes its areas back at the next layout, and the window has none: an app that wants the window to stay movable without the bar (in fullscreen, say) sets its own after that layout.
 
-On macOS the window keeps its own close, minimize and zoom buttons at the top left: the bar leaves room for them (window.Window.SystemButtons) and draws none of its own. The room is on the side of the window where the system has its buttons, also in a right\-to\-left bar, whose items are otherwise mirrored; in fullscreen, where macOS hides its buttons, the bar leaves no room. Elsewhere it draws minimize, maximize (restore while maximized) and close at the right end, as Windows, KDE and GNOME's default layout with all three buttons do, also without a Spacer unless the bar sets Justify or Wrap; GNOME's own button\-layout setting is not read. In a window without a custom title bar, or a Root with no window, the bar is an ordinary row without window buttons. It turns into one, and back, when window.Options.PreferSystemTitleBar or window.Window.SetDecorated change who draws the title bar.
+On macOS the window keeps its own close, minimize and zoom buttons at the top left: the bar leaves room for them (window.Window.SystemButtons) and draws none of its own. The room is on the side of the window where the system has its buttons, also in a right\-to\-left bar, whose items are otherwise mirrored; in fullscreen, where macOS hides its buttons, the bar leaves no room. Elsewhere it draws minimize, maximize (restore while maximized) and close, at the end of the bar also without a Spacer, unless the bar sets Justify or Wrap. On KDE and GNOME it has the buttons that the user chose for the desktop's own title bars, on the side they chose (window.App.TitleButtons): GNOME, left as it comes, has a close button only. ButtonSide and SetWindowButtons override that. In a window without a custom title bar, or a Root with no window, the bar is an ordinary row without window buttons. It turns into one, and back, when window.Options.PreferSystemTitleBar or window.Window.SetDecorated change who draws the title bar.
 
-It is a Flex: Gap, Padding, Background and Justify work, and SetChildren and Add keep the window buttons at the end. The close button calls Root.Close, so OnClose is asked first. SetWindowButtons changes the buttons' order or puts the app's own in their place.
+It is a Flex: Gap, Padding, Background and Justify work, and SetChildren and Add keep the window buttons at their end. The close button calls Root.Close, so OnClose is asked first. SetWindowButtons changes the buttons' order or puts the app's own in their place.
 
 ```go
 type TitleBar struct {
@@ -23934,6 +23965,12 @@ type TitleBar struct {
     // Divider draws a line along the bottom edge. NewTitleBar turns it
     // on.
     Divider bool
+    // ButtonSide is the end of the bar that the window buttons are at, where
+    // the bar draws them: the desktop's by default. Set it before the bar is
+    // shown, or call Relayout after.
+    //
+    // Experimental: new in 1.3.
+    ButtonSide ButtonSide
     // contains filtered or unexported fields
 }
 ```
@@ -24064,7 +24101,7 @@ _, max, _ := bar.WindowButtons()
 bar.SetWindowButtons(max, quit, min, max)
 ```
 
-They show where the bar's own would: not on macOS, whose close, minimize and zoom buttons stay, and not in a window without a custom title bar.
+They show where the bar's own would, but not on macOS, whose close, minimize and zoom buttons stay, and not in a window without a custom title bar. The bar keeps their order, also at its start; an app that wants the desktop's asks window.App.TitleButtons. ButtonSide holds for them too.
 
 Experimental: new in 1.3.
 

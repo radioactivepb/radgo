@@ -3,7 +3,9 @@
 package widget
 
 import (
+	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"git.radon.win/radon/radgo/internal/x11/x11test"
@@ -198,6 +200,122 @@ func TestTitleBarSetWindowButtons(t *testing.T) {
 	r.SetStrings(Strings{Close: "Schließen"})
 	if c.Label != "Own" || closer.Label != "Schließen" {
 		t.Errorf("after SetStrings: own button %q, the bar's %q", c.Label, closer.Label)
+	}
+}
+
+// The bar has the window buttons that KDE's settings name, where they name
+// them, and an app can override that.
+func TestTitleBarButtonSide(t *testing.T) {
+	const width = 400.0
+	for _, c := range []struct {
+		name, kwinrc string
+		own          bool
+		side         ButtonSide
+		pad          float64
+		rtl          bool
+		left, right  string // m, M, x and an app's a, b
+	}{
+		{name: "KDE as it comes", right: "mMx", pad: 8},
+		{name: "left", kwinrc: "ButtonsOnLeft=XIA\nButtonsOnRight=\n", left: "xmM", pad: 8},
+		{name: "both", kwinrc: "ButtonsOnLeft=X\nButtonsOnRight=IA\n", left: "x", right: "mM", pad: 8},
+		{name: "close only", kwinrc: "ButtonsOnLeft=\nButtonsOnRight=X\n", right: "x", pad: 8},
+		{name: "none", kwinrc: "ButtonsOnLeft=M\nButtonsOnRight=H\n", pad: 8},
+		{name: "left, right to left", kwinrc: "ButtonsOnLeft=XIA\nButtonsOnRight=\n", rtl: true, right: "Mmx", pad: 8},
+		{name: "left, padded bar", kwinrc: "ButtonsOnLeft=XIA\nButtonsOnRight=\n", left: "xmM", pad: 20},
+		{name: "own on KDE as it comes", own: true, right: "ab", pad: 8},
+		{name: "own at the left", kwinrc: "ButtonsOnLeft=X\nButtonsOnRight=IA\n", own: true, left: "ab", pad: 8},
+		{name: "own forced to the end", kwinrc: "ButtonsOnLeft=X\n", own: true, side: ButtonsAtEnd, right: "ab", pad: 8},
+		{name: "forced to the start", side: ButtonsAtStart, left: "xmM", pad: 8},
+		{name: "forced to the end", kwinrc: "ButtonsOnLeft=X\nButtonsOnRight=\n", side: ButtonsAtEnd, right: "mMx", pad: 8},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("XDG_CURRENT_DESKTOP", "KDE")
+			t.Setenv("XDG_CONFIG_HOME", dir)
+			t.Setenv("XDG_CONFIG_DIRS", dir)
+			if err := os.WriteFile(filepath.Join(dir, "kwinrc"), []byte("[org.kde.kdecoration2]\n"+c.kwinrc), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			app := titleBarX11App(t)
+			w, err := app.NewWindow(window.Options{Title: "T", Width: width, Height: 100, CustomTitleBar: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := NewRoot(w, testTheme(t, Light))
+			label := NewLabel("Notes")
+			bar := NewTitleBar(label)
+			bar.ButtonSide, bar.Padding.Left = c.side, c.pad
+			if c.rtl {
+				bar.SetDirection(DirRTL)
+			}
+			names := map[byte]*Button{}
+			names['m'], names['M'], names['x'] = bar.WindowButtons()
+			if c.own {
+				names['a'], names['b'] = WithSize(NewIconButton(closeIcon, "a", nil), 30, 30), WithSize(NewIconButton(closeIcon, "b", nil), 30, 30)
+				bar.SetWindowButtons(names['b'], names['a'], names['b'])
+			}
+			r.SetContent(Column(bar, NewLabel("body")))
+			r.Layout()
+			if r.needLayout {
+				r.Layout()
+				if r.needLayout {
+					t.Error("the layout does not settle")
+				}
+			}
+			var want []window.TitleBarArea
+			row := func(x float64, buttons string) float64 {
+				for i := range len(buttons) {
+					b := names[buttons[i]]
+					rc := b.WindowRect()
+					if b.Root() != r || rc.X != x || rc.W <= 0 {
+						t.Errorf("button %c at %v, want x %v", buttons[i], rc, x)
+					}
+					part := window.TitleBarClient
+					if buttons[i] == 'M' || buttons[i] == 'b' {
+						part = window.TitleBarMaximize
+					}
+					want = append(want, window.TitleBarArea{Rect: rc, Part: part})
+					x += rc.W
+				}
+				return x
+			}
+			end := row(c.pad-8, c.left)
+			if lr := label.WindowRect(); !c.rtl && (lr.X < end || c.left != "" && lr.X != end+8) {
+				t.Errorf("label at %v, buttons end at %v", lr, end)
+			}
+			total := 0.0
+			for i := range len(c.right) {
+				total += names[c.right[i]].WindowRect().W
+			}
+			row(width-total, c.right)
+			got := w.TitleBarAreas()
+			if len(got) != 1+len(want) {
+				t.Fatalf("areas %v, want the bar and %v", got, want)
+			}
+			for _, a := range want {
+				if !slices.Contains(got[1:], a) {
+					t.Errorf("no area %v in %v", a, got)
+				}
+			}
+		})
+	}
+}
+
+// The desktop's buttons may be known only later: the bar is laid out again.
+func TestTitleBarButtonsEvent(t *testing.T) {
+	app := titleBarX11App(t)
+	w, err := app.NewWindow(window.Options{Title: "T", Width: 300, Height: 100, CustomTitleBar: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := NewRoot(w, testTheme(t, Light))
+	r.SetContent(Column(NewTitleBar(NewLabel("Notes")), NewLabel("body")))
+	r.Layout()
+	told := false
+	r.OnEvent = func(e window.Event) { _, told = e.(window.TitleButtonsEvent) }
+	r.Handle(window.TitleButtonsEvent{})
+	if !r.needLayout || !told {
+		t.Errorf("layout asked for %v, app told %v", r.needLayout, told)
 	}
 }
 

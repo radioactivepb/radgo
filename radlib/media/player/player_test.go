@@ -641,6 +641,42 @@ func TestSubtitles(t *testing.T) {
 	})
 }
 
+func TestReadAhead(t *testing.T) {
+	for _, noPos := range []bool{false, true} {
+		m := film{fps: 25, gop: 25, frames: 1000, sound: 40000, noPos: noPos}
+		play(t, m, &Options{ReadAhead: 20 * time.Second}, func(r *rig) {
+			d := r.d.(*filmReader)
+			r.Play()
+			r.watch(60, time.Second)
+			if b := r.Buffered(); b < 19*time.Second || b > 23*time.Second {
+				t.Errorf("read up to %v", b)
+			}
+			n := d.seeks
+			check := func(to time.Duration, seeks int) {
+				t.Helper()
+				r.Seek(to)
+				time.Sleep(100 * time.Millisecond)
+				got := r.watch(60, time.Second)
+				r.inTime(got, 25)
+				if at := time.Duration(got[0].n) * time.Second / 25; at < to || at > to+300*time.Millisecond {
+					t.Errorf("a seek to %v went to %v", to, at)
+				}
+				if d.seeks-n != seeks {
+					t.Errorf("to %v took %d seeks in the file, want %d", to, d.seeks-n, seeks)
+				}
+				n = d.seeks
+			}
+			check(9300*time.Millisecond, 0) // what is there already will do
+			check(15*time.Second, 0)
+			more := 1
+			if !noPos {
+				more = 3 // for the picture, for the sound, and to the first of them
+			}
+			check(3*time.Second, more)
+		})
+	}
+}
+
 func TestNoSeek(t *testing.T) {
 	play(t, film{fps: 25, gop: 25, frames: 50, sound: 2000, noSeek: true}, nil, func(r *rig) {
 		if r.CanSeek() || !errors.Is(r.Seek(0), ErrNotSeekable) || !errors.Is(r.SetTrack(media.KindAudio, Off), ErrNotSeekable) {

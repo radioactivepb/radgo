@@ -133,6 +133,7 @@ type parametric struct {
 	// What the stream said last.
 	hasHeader         bool
 	levels, likes     bool // are there
+	known             bool // lastLevel and lastLike are
 	steps             int  // of levels, 1 for fine ones
 	levelRes, likeRes int  // 0 for 10 bands, 1 for 20, 2 for 34
 	lastLevel         [34]int8
@@ -159,10 +160,26 @@ type parametric struct {
 	synth synthesisState
 }
 
-func (p *parametric) reset() {
-	*p = parametric{}
+// reset forgets the sound, and at the start of a stream all.
+func (p *parametric) reset(start bool) {
+	if start {
+		*p = parametric{known: true}
+		return
+	}
+	p.known, p.mixed = false, false
+	p.lastLevel, p.lastLike = [34]int8{}, [34]int8{}
+	p.split, p.low, p.mid = [3][2*psDelay + slots]cpx{}, [psSplit]delayed{}, [allPassEnd - 3]delayed{}
+	p.long, p.short = [longEnd - allPassEnd][longDelay]cpx{}, [64 - longEnd]cpx{}
+	p.peak, p.power, p.fall = [psBands]float32{}, [psBands]float32{}, [psBands]float32{}
+	clear(p.synth[:])
+	p.top = 0
+	p.setMono()
+}
+
+// setMono makes both channels the same from here on.
+func (p *parametric) setMono() {
 	for i := range p.last {
-		p.last[i] = mix{}
+		p.last[i] = mix{la: 1, ra: 1}
 	}
 }
 
@@ -182,6 +199,7 @@ func (p *parametric) read(r *bitReader) {
 		r.bit() // more, which only improves on this
 	}
 	if !p.hasHeader {
+		p.setMono()
 		return
 	}
 	var ends [maxMixes + 1]int
@@ -200,21 +218,23 @@ func (p *parametric) read(r *bitReader) {
 	var level, like [maxMixes][34]int8
 	most := len(psLevels[p.steps])
 	lastLevel, lastLike := &p.lastLevel, &p.lastLike
+	byTime := n == 0 // the first is a difference to the last packet
 	if p.levels {
 		for i := range n {
-			readPS(r, &psTables.level[p.steps], &level[i], lastLevel, p.levelRes, -most, most)
+			byTime = readPS(r, &psTables.level[p.steps], &level[i], lastLevel, p.levelRes, -most, most) && i == 0 || byTime
 			lastLevel = &level[i]
 		}
 	}
 	if p.likes {
 		for i := range n {
-			readPS(r, &psTables.like, &like[i], lastLike, p.likeRes, 0, len(psLikeness)-1)
+			byTime = readPS(r, &psTables.like, &like[i], lastLike, p.likeRes, 0, len(psLikeness)-1) && i == 0 || byTime
 			lastLike = &like[i]
 		}
 	}
-	if r.over() {
+	if r.over() || byTime && !p.known {
 		return
 	}
+	p.known = true
 	if n == 0 {
 		// It stays as it is.
 		n = 1
@@ -253,8 +273,8 @@ func (p *parametric) read(r *bitReader) {
 }
 
 // readPS reads the values of an envelope, each as the difference to the one
-// below or to the one before.
-func readPS(r *bitReader, books *[2]table, x, last *[34]int8, res, least, most int) {
+// below or to the one before. It says whether it was the latter.
+func readPS(r *bitReader, books *[2]table, x, last *[34]int8, res, least, most int) bool {
 	n, step := [3]int{10, 20, 34}[res], 1
 	if res == 0 {
 		step = 2
@@ -271,6 +291,7 @@ func readPS(r *bitReader, books *[2]table, x, last *[34]int8, res, least, most i
 		v = min(max(v+r.symbol(*book), least), most)
 		x[i], x[i+step-1] = int8(v), int8(v)
 	}
+	return byTime
 }
 
 // fewerBands makes 20 bands of 34.

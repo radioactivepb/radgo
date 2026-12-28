@@ -84,7 +84,7 @@ func (d *decoder) probe(p []byte) {
 }
 
 // Reset is pktdec.Codec's.
-func (d *decoder) Reset(bool) {
+func (d *decoder) Reset(start bool) {
 	for i := range d.channels {
 		c := &d.channels[i]
 		clear(c.tail[:])
@@ -94,7 +94,7 @@ func (d *decoder) Reset(bool) {
 		d.sbr[i].reset()
 	}
 	if d.stereo != nil {
-		d.stereo.reset()
+		d.stereo.reset(start)
 	}
 }
 

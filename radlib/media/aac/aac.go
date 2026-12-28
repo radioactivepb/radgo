@@ -1,3 +1,97 @@
+// Package aac decodes AAC, the sound of most .m4a files and of most videos:
+// AAC-LC, HE-AAC and HE-AAC v2, from .m4a, .mp4, .caf and .aac files and from
+// tracks of MP4, QuickTime, Matroska and Core Audio Format files.
+//
+// It decodes sample rates of 7,350 to 96,000 Hz and up to 16 channels, with a
+// layout for the usual ones up to 7.1.4. HE-AAC has half the sample rate in
+// its core and tells how to make the high notes; the Reader gives the full
+// rate. In HE-AAC v2 it also tells how to make stereo of one channel. There is
+// no encoder.
+//
+// Reader is an audio.Decoder (package media/audio), so everything that takes
+// an audio.Source can play or convert it: sys/sound plays it, and the filters
+// of media/audio/dsp change its volume, speed or sample rate. Titles, cover
+// art and other tags are read by media/tags.
+//
+// # Quick start
+//
+//	f, err := os.Open("song.m4a")
+//	if err != nil {
+//		return err
+//	}
+//	defer f.Close()
+//	r, err := aac.NewReader(f, nil)
+//	if err != nil {
+//		return err
+//	}
+//	buf := make([]float32, 4096*r.Format().Channels)
+//	for {
+//		n, err := r.ReadFloat32(buf)
+//		if err == io.EOF {
+//			break
+//		}
+//		if errors.Is(err, audio.ErrDamaged) {
+//			continue // a packet is lost, and silence takes its place
+//		}
+//		if err != nil {
+//			return err
+//		}
+//		play(buf[:n]) // interleaved samples, usually -1 to 1
+//	}
+//
+// An .m4a file holds AAC or Apple Lossless. For one with the latter,
+// NewReader returns an error that matches ErrFormat; package media/alac reads
+// it.
+//
+// # Exactness
+//
+// The samples are not limited: a loud song goes a little over 1, which a
+// program that makes integers has to cut off. AAC has bands that are stated as
+// noise only, and what noise that is differs between decoders. Here it
+// depends on the packet, so that the same file always gives the same samples.
+//
+// A seek goes to the exact frame. The sound after it is that of reading up to
+// there, in AAC-LC bit for bit and in HE-AAC with differences far below what
+// can be heard. The encoder's delay at the start is left out when the
+// container states it; .aac files don't, and begin with some 20 to 50 ms of
+// silence.
+//
+// # Damaged files
+//
+// Packets have no checksum that says which part is wrong, so damage shows only
+// when a packet does not fit its own rules. Then a read returns an error that
+// matches audio.ErrDamaged, once, silence takes the place of the packet, and
+// the next read goes on. Damage to the high notes of HE-AAC alone leaves them
+// out for a moment.
+//
+// # Untrusted input
+//
+// Memory does not depend on what the file claims: a Reader has about 100 KB
+// for each channel, and media/mp4 and the other containers have limits of
+// their own. A packet with a late time stands for up to 2^20 frames of
+// silence, so a program that stores what it decodes needs its own limit.
+//
+// # What is not decoded
+//
+// AAC Main, SSR and LTP, the low-delay kinds, xHE-AAC (USAC), packets of 960
+// frames as in digital radio, and the coupling channel, which is read and left
+// out; files with any of these are very rare. They give an error that matches
+// ErrUnsupported. LATM streams are not read. HE-AAC v2 has a coarse and a fine
+// way to state stereo; the fine one is decoded as the standard's baseline
+// decoder does, with the steps of the coarse one.
+//
+// # Patents
+//
+// AAC is an old format, AAC-LC of 1997 and HE-AAC v2 of 2004, but companies
+// had patents on it, and Via LA still runs a licence programme for makers of
+// products with AAC. Whether that concerns a program of yours is a question
+// for a lawyer, not for this package.
+//
+// # Status
+//
+// Experimental: new in 1.3. It is compared with FFmpeg's decoder for files
+// of the encoders of FFmpeg and fdk-aac, and for HE-AAC with random streams
+// that use its settings. Files from Apple's encoder have not been tried.
 package aac
 
 import (
@@ -37,9 +131,11 @@ type Options struct{}
 // NewReader or NewTrackReader; the zero value is not usable. Use it from one
 // goroutine at a time.
 type Reader struct {
-	p   *pktdec.Reader
-	dec *decoder
-	f   audio.Format
+	p    *pktdec.Reader
+	dec  *decoder
+	raw  *adts // the input, when it is no container
+	f    audio.Format
+	size int // frames of a packet
 
 	off, n int  // frames of dec.pcm: given out, and in it
 	silent bool // instead of dec.pcm
@@ -47,6 +143,13 @@ type Reader struct {
 
 var _ audio.Decoder = (*Reader)(nil)
 
+// NewReader opens an .m4a, .mp4, .mov, .caf or .aac file. A file with
+// several tracks gives the first one with AAC. It reads up to the first
+// packet, so that Format is right for HE-AAC.
+//
+// If r is an io.ReadSeeker the Reader can seek, and the file begins at the
+// position of r. Otherwise r is only read; an MP4 file then needs its tables
+// in front. Do not use r while the Reader is in use.
 func NewReader(r io.Reader, opt *Options) (*Reader, error) {
 	f := pktdec.Input(r, 8)
 	if f.Err != nil {
@@ -54,7 +157,16 @@ func NewReader(r io.Reader, opt *Options) (*Reader, error) {
 	}
 	kind := pktdec.Sniff(f.Head)
 	if kind == pktdec.Unknown {
-		return nil, ErrFormat
+		a, err := openADTS(f)
+		if err != nil {
+			return nil, err
+		}
+		r, err := newReader(a, &a.tracks[0], a.c)
+		if err != nil {
+			return nil, err
+		}
+		r.raw = a
+		return r, nil
 	}
 	d, err := f.Container(kind)
 	switch {
@@ -69,6 +181,11 @@ func NewReader(r io.Reader, opt *Options) (*Reader, error) {
 	return NewTrackReader(d, 0, opt)
 }
 
+// NewTrackReader decodes a track of a container: the one with the ID, or the
+// first one with AAC for 0. d is a reader of media/mp4, media/matroska,
+// media/caf or your own. The Reader takes packets from d until it ends and
+// passes over those of other tracks, so nothing else may read from d. It can
+// seek if d is a media.Seeker.
 func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
 	t := pktdec.Track(d, id, media.CodecAAC)
 	if t == nil {
@@ -78,6 +195,10 @@ func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
 	if err != nil {
 		return nil, err
 	}
+	return newReader(d, t, c)
+}
+
+func newReader(d media.Demuxer, t *media.Track, c config) (*Reader, error) {
 	p, err := pktdec.Open(d, *t)
 	if err == io.EOF {
 		return nil, fmt.Errorf("%w: no sound in the track", ErrFormat)
@@ -88,8 +209,9 @@ func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
 	r.dec.probe(p.First())
 	rate, size, preroll := c.rate, frameSize, 1
 	if r.dec.sbr != nil {
-		rate, size, preroll = 2*rate, 2*size, 8
+		rate, size, preroll = 2*rate, 2*size, 32
 	}
+	r.size = size
 	r.f = audio.Format{SampleRate: rate, Channels: c.layout.channels, Layout: c.layout.speakers}
 	if r.dec.stereo != nil {
 		r.f.Channels, r.f.Layout = 2, audio.Stereo
@@ -102,8 +224,22 @@ func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
 // Format describes the samples.
 func (r *Reader) Format() audio.Format { return r.f }
 
-// Length returns the length in frames that the file states, or -1.
-func (r *Reader) Length() int64 { return r.p.Length() }
+// Length returns the length in frames that the container states, or -1. For
+// a file without a container it is counted: the first call reads through the
+// file, if the input can seek.
+//
+// That count moves the input and puts it back, so like a read it must not
+// run while another goroutine uses the Reader.
+func (r *Reader) Length() int64 {
+	if r.raw == nil {
+		return r.p.Length()
+	}
+	n := r.raw.packets()
+	if n < 0 {
+		return -1
+	}
+	return n * int64(r.size)
+}
 
 // SeekFrame moves to a frame, counted from 0. It is exact. See
 // audio.Decoder.

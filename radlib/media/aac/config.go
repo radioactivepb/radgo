@@ -219,7 +219,6 @@ const maxChannels = 16
 // where their speakers are. config gets the object type and sample rate that
 // it states, if it is not nil.
 func readProgram(r *bitReader, c *config) (channelLayout, error) {
-	start := r.pos
 	r.skip(4) // the tag
 	object, index := r.read(2)+1, r.read(4)
 	if c != nil && index < len(rates) {
@@ -249,11 +248,7 @@ func readProgram(r *bitReader, c *config) (channelLayout, error) {
 		low = append(low, element{kind: lfe, tag: r.read(4)})
 	}
 	r.skip(4*notes + 5*couplings)
-	r.pos = start + (r.pos-start+7)&^7
-	if align := r.end & 7; align != 0 && c == nil {
-		// Never: the end is that of whole bytes.
-		return l, errEnd
-	}
+	r.pos = (r.pos + 7) &^ 7
 	r.skip(8 * r.read(8)) // a comment
 	l.place(groups, low)
 	if l.channels == 0 || l.channels > maxChannels {

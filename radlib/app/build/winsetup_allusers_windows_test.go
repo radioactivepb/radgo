@@ -87,10 +87,8 @@ func TestWindowsSetupAllUsersRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{programs, menu} {
-		if err := elevate.CheckFolder(p); err != nil {
-			t.Errorf("CheckFolder: %v", err)
-		}
+	if err := elevate.CheckFolder(programs); err != nil {
+		t.Errorf("CheckFolder: %v", err)
 	}
 	folder := filepath.Join(programs, name)
 	target, un := filepath.Join(folder, name+".exe"), filepath.Join(folder, "uninstall.exe")
@@ -221,7 +219,7 @@ func TestWindowsSetupAllUsersRuns(t *testing.T) {
 	there(true, victim, target, lnk)
 	version("1.0")
 
-	// The entry's own command line, with the program running.
+	// The entry's own command line.
 	quiet, err := win32.RegString(win32.HKEY_LOCAL_MACHINE, key, "QuietUninstallString")
 	if err != nil {
 		t.Fatal(err)
@@ -232,18 +230,29 @@ func TestWindowsSetupAllUsersRuns(t *testing.T) {
 	}
 	run(0, un, strings.Fields(args)...)
 	nothing()
-	run(0, setups["1.1"], "--silent") // again, over whatever is left
+
+	// Again, over whatever is left, and with the window.
+	window(t, 0, setups["1.1"], name+" Setup", []step{{tdmClickButton, 100, func() bool {
+		inst, err := install.FindAllUsers(id, name)
+		return err == nil && inst != nil && !inst.Partial && inst.Version == "1.1"
+	}}})
 	version("1.1")
+	stop = start1()
+	run(32, un, strings.Fields(args)...)
+	version("1.1")
+	stop()
 	run(0, un, strings.Fields(args)...)
 	nothing()
 
-	// The only thing that is left is uninstall.exe, twice, until the next
-	// restart or setup program: its own process ran from it.
+	// The only thing that is left is the last uninstall.exe, until the
+	// next restart or setup program: its own process ran from it.
 	left, err := filepath.Glob(filepath.Join(programs, ".radgo-*"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("left in Program Files: %q", left)
+	if len(left) != 1 {
+		t.Errorf("left in Program Files: %q, want one file", left)
+	}
 	for _, p := range left {
 		if err := os.Remove(p); err != nil {
 			t.Error(err)

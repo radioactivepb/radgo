@@ -276,6 +276,7 @@ type buffered struct {
 	playing bool
 	clock   [8]byte
 	offset  int64 // of that clock, when the anchor was set
+	settled bool  // the speaker knew that clock then
 	retry   *time.Timer
 	refused int // anchors in a row
 }
@@ -300,10 +301,11 @@ func (sp *Speaker) keepAnchor(ctx context.Context) error {
 	flushed := s.flushed
 	over := !ep.playing && now >= slotStart(ep.slotOf(ep.next)) // all was heard
 	s.mu.Unlock()
+	settled := sp.settled()
 	id, offset := sp.clock.line(sp.addr)
 	b.mu.Lock()
 	told, flushes, playing := b.epoch, b.flushes, b.playing
-	moved := id != b.clock || abs(offset-b.offset) > int64(anchorSlack)
+	moved := id != b.clock || abs(offset-b.offset) > int64(anchorSlack) || settled && !b.settled
 	b.mu.Unlock()
 
 	var refused *statusError
@@ -362,7 +364,7 @@ func (sp *Speaker) keepAnchor(ctx context.Context) error {
 	}
 	b.mu.Lock()
 	b.epoch, b.playing = ep.id, playing
-	b.clock, b.offset = id, offset
+	b.clock, b.offset, b.settled = id, offset, settled
 	b.mu.Unlock()
 	sp.wakeUp()
 	return nil

@@ -91,7 +91,7 @@ func (sp *Speaker) Stats() Stats {
 }
 
 // Timed reports whether the speaker and this computer agree on a clock.
-// Without one it plays nothing. It takes up to 2 s after Connect; if it is
+// Without one it plays nothing. Connect waits for it for up to 2 s; if it is
 // false later, a firewall on this computer is the usual reason.
 func (sp *Speaker) Timed() bool {
 	return sp.clockAsks.Load() > 0 || sp.clock != nil && sp.clock.followed(sp.addr)
@@ -239,7 +239,41 @@ func connect(ctx context.Context, s *Sender, d Device, peer *homekit.Peer, volum
 			return nil, err
 		}
 	}
+	if err := sp.settle(ctx); err != nil {
+		return nil, err
+	}
 	return sp, nil
+}
+
+const (
+	settledAsks = 2 // questions for the time until a speaker knows our clock
+	settleWait  = 2 * time.Second
+)
+
+// settled reports whether the speaker knows the clock that it is told times
+// in.
+func (sp *Speaker) settled() bool {
+	return sp.clock == nil || sp.clockAsks.Load() >= settledAsks || sp.clock.followed(sp.addr)
+}
+
+// settle waits for that. A HomePod says yes to the anchor of a clock that it
+// doesn't know yet, and then plays nothing until the next one. The error is
+// only ctx's: without a clock Timed tells.
+func (sp *Speaker) settle(ctx context.Context) error {
+	t := time.NewTicker(10 * time.Millisecond)
+	defer t.Stop()
+	for began := time.Now(); !sp.settled(); {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-t.C:
+		}
+		if time.Since(began) > settleWait {
+			sp.s.trace("%s: no clock after %v", sp.dev.Name, settleWait)
+			return nil
+		}
+	}
+	return nil
 }
 
 // openStream sets up the stream, a buffered one if that is wanted and the
@@ -401,6 +435,7 @@ func timedOut(err error) bool {
 func (sp *Speaker) start() {
 	sp.running.Go(sp.serve)
 	if sp.data != nil {
+		sp.ask() // for an anchor: the sound may be running already
 		sp.running.Go(sp.sendBuffered)
 	} else {
 		sp.running.Go(sp.answerControl)

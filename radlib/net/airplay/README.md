@@ -654,7 +654,7 @@ Stats returns the numbers up to now.
 func (sp *Speaker) Timed() bool
 ```
 
-Timed reports whether the speaker and this computer agree on a clock. Without one it plays nothing. It takes up to 2 s after Connect; if it is false later, a firewall on this computer is the usual reason.
+Timed reports whether the speaker and this computer agree on a clock. Without one it plays nothing. Connect waits for it for up to 2 s; if it is false later, a firewall on this computer is the usual reason.
 
 <a name="Stats"></a>
 ## type Stats

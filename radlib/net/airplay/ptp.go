@@ -431,14 +431,14 @@ func (p *ptpClock) handle(m []byte, from netip.Addr, raw time.Duration) {
 	at := uint64(p.clk.unix(p.clk.of(raw)))
 	switch kind {
 	case ptpDelayReq:
-		peer.asks.Add(1)
+		p.asked(peer)
 		r := p.message(ptpDelayResp, 20, ptpUnicast|ptpTimescale, seq, -3)
 		copy(r[8:16], m[8:16]) // the correction
 		putPTPTime(r[ptpHeader:], at)
 		copy(r[ptpHeader+10:], m[20:30])
 		p.sendGeneral(from, r)
 	case ptpPdelayReq:
-		peer.asks.Add(1)
+		p.asked(peer)
 		r := p.message(ptpPdelayResp, 20, ptpTwoStep|ptpUnicast|ptpTimescale, seq, 0x7f)
 		putPTPTime(r[ptpHeader:], at)
 		copy(r[ptpHeader+10:], m[20:30])
@@ -453,6 +453,13 @@ func (p *ptpClock) handle(m []byte, from netip.Addr, raw time.Duration) {
 		if r := p.grant(m); r != nil {
 			p.sendGeneral(from, r)
 		}
+	}
+}
+
+// asked counts a question for the time.
+func (p *ptpClock) asked(peer *ptpPeer) {
+	if peer.asks.Add(1) == settledAsks && p.changed != nil {
+		p.changed()
 	}
 }
 

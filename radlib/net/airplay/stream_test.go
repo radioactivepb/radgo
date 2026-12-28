@@ -11,6 +11,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/netip"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -23,8 +24,34 @@ func musicSender(t *testing.T, opt Options) (s *Sender, buffered, realtime *rece
 	t.Helper()
 	buffered, realtime = newReceiver(t), newReceiver(t)
 	buffered.model, buffered.ptp, buffered.buf = "AudioAccessory11,1", newPTPListener(t), true
-	s, _ = ptpSender(t, buffered.ptp, opt)
+	s, clk := ptpSender(t, buffered.ptp, opt)
+	askTimes(t, clk)
 	return s, buffered, realtime
+}
+
+// askTimes asks for the time as a speaker does that has taken the clock.
+func askTimes(t *testing.T, clk *ptpClock) (stop func()) {
+	u, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: int(udpPort(clk.event))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	quit := make(chan struct{})
+	stop = sync.OnceFunc(func() { close(quit) })
+	t.Cleanup(stop)
+	go func() {
+		defer u.Close()
+		q := make([]byte, 44)
+		q[0], q[1] = 0x10|ptpDelayReq, 2
+		for {
+			_, _ = u.Write(q)
+			select {
+			case <-quit:
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+	}()
+	return stop
 }
 
 // busy is what a computer that does other things too may be late by.
@@ -253,6 +280,39 @@ func TestAnchorRetry(t *testing.T) {
 	connectTo(t, s, b, 1)
 	_, _ = s.Write(ramp(1, SampleRate))
 	b.waitFor("sound", func() bool { return len(b.frames) > 50 && len(b.anchors) == 1 })
+}
+
+// TestAnchorWaits has a speaker that takes a while to ask for the time.
+// Before that an anchor says nothing to it.
+func TestAnchorWaits(t *testing.T) {
+	b := newReceiver(t)
+	b.model, b.ptp, b.buf = "AudioAccessory11,1", newPTPListener(t), true
+	s, clk := ptpSender(t, b.ptp, Options{})
+	_, _ = s.Write(ramp(1, SampleRate))
+	var asks atomic.Int64
+	time.AfterFunc(300*time.Millisecond, func() {
+		b.with(func() { asks.Store(int64(len(b.anchors)) + 1) })
+		askTimes(t, clk)
+	})
+	connectTo(t, s, b, 1)
+	b.waitFor("an anchor", func() bool { return len(b.anchors) > 0 })
+	if n := asks.Load(); n != 1 {
+		t.Errorf("%d anchors before the speaker knew the clock", n-1)
+	}
+}
+
+// TestAnchorRepeated has one that is so late that Connect didn't wait.
+func TestAnchorRepeated(t *testing.T) {
+	b := newReceiver(t)
+	b.model, b.ptp, b.buf = "AudioAccessory11,1", newPTPListener(t), true
+	s, clk := ptpSender(t, b.ptp, Options{})
+	if connectTo(t, s, b, 1).Timed() {
+		t.Fatal("timed")
+	}
+	_, _ = s.Write(ramp(1, 5*SampleRate))
+	b.waitFor("an anchor", func() bool { return len(b.anchors) == 1 })
+	askTimes(t, clk)
+	b.waitFor("another", func() bool { return len(b.anchors) == 2 })
 }
 
 // TestAnchorRefused has a speaker that never takes one.

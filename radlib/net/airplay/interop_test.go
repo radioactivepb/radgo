@@ -19,7 +19,8 @@ import (
 // anchors, and whether packets get lost. AIRPLAY_DELAY is in ms, and
 // AIRPLAY_STREAM can be "realtime" or "buffered" for only one kind. With a volume
 // there are ticks, two in a second, in which speakers that are not in step
-// can be heard; during each stream there is a pause and a jump. It needs UDP
+// can be heard: 8, a pause, 2 more, silence as the sound has ended, and after a
+// jump 20 from the start. The ticks of the buffered stream are lower. It needs UDP
 // ports 319 and 320, and speakers that want no PIN.
 func TestInterop(t *testing.T) {
 	name := os.Getenv("AIRPLAY_SPEAKERS")
@@ -49,12 +50,15 @@ func TestInterop(t *testing.T) {
 		t.Fatal("no such speaker")
 	}
 
-	ticks := make([]byte, 10*SampleRate*frameBytes)
-	for i := range len(ticks) / frameBytes {
-		in := i % (SampleRate / 2)
-		v := 20000 * math.Exp(-float64(in)/2000) * math.Sin(float64(in)*2*math.Pi*1500/SampleRate)
-		binary.LittleEndian.PutUint16(ticks[4*i:], uint16(int16(v)))
-		binary.LittleEndian.PutUint16(ticks[4*i+2:], uint16(int16(v)))
+	tick := func(pitch float64) []byte {
+		b := make([]byte, 10*SampleRate*frameBytes)
+		for i := range len(b) / frameBytes {
+			in := i % (SampleRate / 2)
+			v := 20000 * math.Exp(-float64(in)/2000) * math.Sin(float64(in)*2*math.Pi*pitch/SampleRate)
+			binary.LittleEndian.PutUint16(b[4*i:], uint16(int16(v)))
+			binary.LittleEndian.PutUint16(b[4*i+2:], uint16(int16(v)))
+		}
+		return b
 	}
 	kinds := []StreamKind{RealtimeStream, BufferedStream}
 	switch v := os.Getenv("AIRPLAY_STREAM"); v {
@@ -67,6 +71,7 @@ func TestInterop(t *testing.T) {
 		t.Fatalf("AIRPLAY_STREAM is %q", v)
 	}
 	for _, kind := range kinds {
+		ticks := tick(map[StreamKind]float64{RealtimeStream: 1500, BufferedStream: 800}[kind])
 		s := NewSender(NewIdentity(), &Options{
 			Name: "radgo test", Delay: time.Duration(ms) * time.Millisecond, Stream: kind,
 			Trace:  t.Logf,
@@ -108,5 +113,6 @@ func TestInterop(t *testing.T) {
 			}
 		}
 		_ = s.Close()
+		time.Sleep(2 * time.Second)
 	}
 }

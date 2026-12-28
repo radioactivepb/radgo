@@ -42,6 +42,7 @@ Accuracy on clean binary ink (accuracy\_test.go): the measured stroke width is w
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
+- [func StrokeWidth(ink \*image.Gray) float64](<#StrokeWidth>)
 - [type Kind](<#Kind>)
   - [func (k Kind) String() string](<#Kind.String>)
 - [type Options](<#Options>)
@@ -73,6 +74,15 @@ const DefaultMaxShapes = 10000
 ```go
 var ErrTooLarge = errors.New("vectorize: image too large")
 ```
+
+<a name="StrokeWidth"></a>
+## func StrokeWidth
+
+```go
+func StrokeWidth(ink *image.Gray) float64
+```
+
+StrokeWidth measures the typical stroke width of ink (pixels darker than 128 are ink) in pixels, as Trace does when Options.StrokeWidth is not set: for an image within its limits, Result.StrokeWidth has the same value. It is for setting options that go with the width, such as Options.MinLength, and works on images that Trace refuses with ErrTooLarge. Its time and memory grow with the image's size only. It returns 1 for an image with no stroke to measure, and 0 for a nil, empty or malformed one.
 
 <a name="Kind"></a>
 ## type Kind

@@ -31,6 +31,8 @@ On Linux the helper is a few hundred bytes of machine code that load the system'
 
 A window that lost the card goes back to it by itself after some seconds, and after ten minutes if that happens again and again. While there is no card at all, as during an update of the driver on Windows, it asks at least once a minute.
 
+NVIDIA's driver for Linux keeps a little memory for each frame until the helper ends. After 1.6 million frames, or 7 hours of 60 a second, a new helper takes over at a moment when no window draws, or between two frames if none comes until there are four times as many. The windows show the same as before, and the app hears nothing of it.
+
 The card is opened in the background when the first window appears, so an app starts as fast as without it; the CPU renderer draws until then.
 
 ### The app's program as the helper

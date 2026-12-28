@@ -70,6 +70,7 @@ type Reader struct {
 	types contentTypes
 	max   int64
 	nodes int // NodeBudget of the file
+	total *Total
 
 	// The parts opened as XML, and what they may still decompress to
 	// beyond freeXMLInflation times their compressed sizes (see OpenXML).
@@ -103,6 +104,13 @@ type contentTypes struct {
 // guards against ZIP bombs. Unless there is no limit, the XML of the parts
 // is bounded together too: see OpenXML and ReadXML.
 func NewReader(ra io.ReaderAt, size int64, maxPart int64) (*Reader, error) {
+	return NewReaderTotal(ra, size, maxPart, 0)
+}
+
+// NewReaderTotal is NewReader with a limit on what all the parts read may
+// decompress to together (0 or less means none): see Total. Reading past it
+// returns ErrTotal.
+func NewReaderTotal(ra io.ReaderAt, size, maxPart, maxTotal int64) (*Reader, error) {
 	zr, err := zip.NewReader(ra, size)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrFormat, err)
@@ -116,7 +124,7 @@ func NewReader(ra io.ReaderAt, size int64, maxPart int64) (*Reader, error) {
 	if Overlapping(zr.File) {
 		return nil, fmt.Errorf("%w: entries overlap", ErrFormat)
 	}
-	r := &Reader{zr: zr, files: map[string]*zip.File{}, max: maxPart, nodes: NodeBudget(size), charged: map[*zip.File]bool{}, xmlLeft: maxPart}
+	r := &Reader{zr: zr, files: map[string]*zip.File{}, max: maxPart, nodes: NodeBudget(size), charged: map[*zip.File]bool{}, xmlLeft: maxPart, total: NewTotal(maxTotal)}
 	if maxPart == math.MaxInt64 {
 		r.nodes = math.MaxInt
 	}
@@ -204,14 +212,19 @@ func (r *Reader) Parts() []string {
 	return out
 }
 
+// TotalErr returns ErrTotal once a part was refused for the limit on all
+// the parts together, or nil. A caller that passes over parts it cannot
+// read asks it whether the document is complete.
+func (r *Reader) TotalErr() error { return r.total.Err() }
+
 // Open opens a part for reading. Reading more than the reader's size
-// limit returns ErrTooLarge.
+// limit returns ErrTooLarge, and past the limit on all the parts ErrTotal.
 func (r *Reader) Open(name string) (io.ReadCloser, error) {
 	f, ok := r.files[strings.ToLower(Clean(name))]
 	if !ok {
 		return nil, fmt.Errorf("opc: no part %q", name)
 	}
-	rc, err := f.Open()
+	rc, err := r.total.Open(f)
 	if err != nil {
 		return nil, err
 	}

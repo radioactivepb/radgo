@@ -49,11 +49,18 @@ type repaint struct {
 	// printed them prints others too: they are kept then (printed).
 	own     [][]Cell
 	printed bool
-	alike   int       // how many rows at the end of own are the same
-	hidden  bool      // the cursor was hidden, so where it was is not known
-	other   gridState // the old grid, or the new one while live and not in
-	pos     savedPos
-	last    lookup
+	alike   int  // how many rows at the end of own are the same
+	hidden  bool // the cursor was hidden, so where it was is not known
+	// begun is set from the address of the corner to the next one, which ends
+	// the repaint: it puts the cursor back where it was (sent). before is what
+	// was drawn before that place, and off how many characters have been scrolled
+	// off since.
+	begun, sent bool
+	before      []rune
+	off         int
+	other       gridState // the old grid, or the new one while live and not in
+	pos         savedPos
+	last        lookup
 }
 
 // lookup is what the last lookup of a repaint came to. Rewrapping a long
@@ -171,6 +178,7 @@ func (s *Screen) repaintAddress(home bool) {
 	if home {
 		r.ended = s.repaintWhole()
 		r.home, r.bottom = true, s.rows == 1
+		r.begun = true
 	}
 }
 
@@ -244,10 +252,12 @@ func (s *Screen) repaintWhole() bool {
 // history while rep.on.
 func (s *Screen) repaintScrolls(n int) {
 	r := &s.rep
-	own := true
+	own, off := true, 0
 	for _, l := range s.primary.lines[:n] {
 		own = own && s.ownRow(l)
+		off += len(appendText(nil, l))
 	}
+	defer func() { s.rep.off += off }()
 	if own {
 		if !r.live {
 			for _, l := range s.primary.lines[:n] {
@@ -314,6 +324,9 @@ func (s *Screen) repaintWrite() {
 func (s *Screen) takeRepaint() {
 	r := &s.rep
 	live := s.grid()
+	for i := range live.hist.n {
+		r.printed = r.printed || !s.ownRow(live.hist.at(i))
+	}
 	top := s.repaintTop(live, r.other, r.hidden, r.line != "")
 	if s.sameLookup(live, top) {
 		return
@@ -328,7 +341,6 @@ func (s *Screen) takeRepaint() {
 		if l := live.hist.at(i); s.ownRow(l) {
 			s.keepOwn(l)
 		} else {
-			r.printed = true
 			more = append(more, l)
 		}
 	}
@@ -556,9 +568,11 @@ func readOld(g gridState, want int) oldText {
 
 // repaintTop returns the place in the old grid g that the top-left corner
 // of the repainted grid live shows. Every row above it is to be in the
-// history. The repaint shows the rows around the cursor, so its text is
-// only looked for where it takes in the cursor's place, first where the
-// two cursors agree. Of several places that fit the last is taken, and
+// history. The repaint ends by putting the cursor back, which tells the
+// place even if a program has printed since (repaintCursor). If the text
+// before the cursor isn't the same any more, the place is looked for by the
+// text: it shows the rows around the cursor, so only where it takes in the
+// cursor's place, first where the two cursors agree. Of several places that fit the last is taken, and
 // when none does all of the old text counts as above: a row then shows
 // twice sooner than it is lost. Where the text repeats itself the place
 // can still be the wrong one.
@@ -577,7 +591,7 @@ func (s *Screen) repaintTop(live, g gridState, hidden, editing bool) Pos {
 	}
 	// The console can cut off the end of the line the cursor is on, so the
 	// cursor may be up to a row past what it shows.
-	o := readOld(g, len(text)+live.cols)
+	o := readOld(g, max(len(text), len(s.rep.before))+live.cols)
 	screen := len(o.text) // the first character on the old screen
 	for screen > 0 && o.at[screen-1].Line >= g.hist.total {
 		screen--
@@ -590,8 +604,25 @@ func (s *Screen) repaintTop(live, g gridState, hidden, editing bool) Pos {
 	all := hidden && textless(live.lines[live.rows-1])
 	agree := agreement(text, o.text[lo:])
 	same := func(a int) int { return agree[a-lo] }
-	at, best := -1, 0
-	for a := hi; a >= lo; a-- {
+	end := func() Pos { // all of it is above, less the blank rows the grid ends in
+		p := Pos{Line: g.hist.total}
+		if n := len(o.at); n > 0 {
+			p.Line = max(p.Line, o.at[n-1].Line+1)
+		}
+		if len(text) == 0 {
+			p.Line = max(p.Line, g.hist.total+int64(g.cur.y-live.cur.y))
+		}
+		return p
+	}
+	sure, best := -1, 0
+	if !hidden {
+		sure = s.repaintCursor(o)
+	}
+	if sure >= len(o.text) {
+		return end()
+	}
+	at := sure
+	for a := hi; sure < 0 && a >= lo; a-- {
 		n := same(a)
 		if n == len(text) {
 			if n == 0 || all && a+n < len(o.text) || !hidden && !editing && a+n < o.line {
@@ -625,23 +656,17 @@ func (s *Screen) repaintTop(live, g gridState, hidden, editing bool) Pos {
 		return Pos{Line: g.hist.total}
 	}
 	if at < 0 {
-		// All of it is above, less the blank rows the grid ends in.
-		p := Pos{Line: g.hist.total}
-		if n := len(o.at); n > 0 {
-			p.Line = max(p.Line, o.at[n-1].Line+1)
-		}
-		if len(text) == 0 {
-			p.Line = max(p.Line, g.hist.total+int64(g.cur.y-live.cur.y))
-		}
-		return p
+		return end()
 	}
 	// Back over the blanks before the first character.
 	p := o.at[at]
-	y := 0
-	for textless(live.lines[y]) {
+	y, x := 0, 0
+	for y < len(live.lines) && textless(live.lines[y]) {
 		y++
 	}
-	x := 0
+	if y == len(live.lines) {
+		return p
+	}
 	for !textCell(live.lines[y][x]) {
 		x++
 	}
@@ -668,6 +693,35 @@ func (s *Screen) repaintTop(live, g gridState, hidden, editing bool) Pos {
 		p.Line--
 	}
 	return p
+}
+
+// repaintSent is called when a cursor address has put the cursor where it
+// is after the repaint. What the program prints from there on is new.
+func (s *Screen) repaintSent() {
+	r := &s.rep
+	r.begun, r.sent, r.before, r.off = false, true, r.before[:0], 0
+	for y, l := range s.primary.lines[:s.cur.y+1] {
+		if y == s.cur.y {
+			l = l[:s.cur.x]
+		}
+		r.before = appendText(r.before, l)
+	}
+}
+
+// repaintCursor returns the place in the old text o of the first character
+// that the repainted grid shows, by where the repaint has put the cursor:
+// that is where it was, if the same text was before it. It returns -1 if
+// that isn't so, or not known.
+func (s *Screen) repaintCursor(o oldText) int {
+	r := &s.rep
+	at := o.cursor - len(r.before)
+	if !r.sent || at < 0 || !slices.Equal(r.before, o.text[at:o.cursor]) {
+		return -1
+	}
+	if r.printed {
+		return at // what was scrolled off comes below what is above it
+	}
+	return min(at+r.off, len(o.text))
 }
 
 // agreement returns for every place in old how many characters of text

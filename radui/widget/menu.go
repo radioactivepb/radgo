@@ -63,10 +63,12 @@ type menu struct {
 	child  *menu
 	// childAt is the row child is the submenu of.
 	childAt int
-	onDone  func()    // closes the whole menu tree
-	rowY    []float64 // row tops as shown, scroll applied; one more for the end
-	lays    []*text.Layout
-	keys    []*text.Layout
+	// The items at hover and childAt, for setItems.
+	hoverItem, childItem *MenuItem
+	onDone               func()    // closes the whole menu tree
+	rowY                 []float64 // row tops as shown, scroll applied; one more for the end
+	lays                 []*text.Layout
+	keys                 []*text.Layout
 
 	// typed is the type-ahead of a Dropdown's list; other menus have
 	// none. from is where it searches from while nothing is highlighted.
@@ -391,7 +393,10 @@ func (m *menu) setHover(i int) {
 	if i == m.hover {
 		return
 	}
-	m.hover = i
+	m.hover, m.hoverItem = i, nil
+	if i >= 0 {
+		m.hoverItem = m.items[i]
+	}
 	m.Invalidate()
 	if m.child != nil && i != m.childAt {
 		m.closeChild()
@@ -426,7 +431,8 @@ func (m *menu) openSub(i int, focusFirst bool) {
 		// mirrors PopupRight and the submenu opens to the left.
 		row := func() gfx.Rect {
 			wr := m.WindowRect()
-			if i+1 >= len(m.rowY) {
+			i := m.childAt
+			if m.child != c || i+1 >= len(m.rowY) {
 				return c.layer.Anchor
 			}
 			a := gfx.Rect{X: wr.X, Y: wr.Y + m.rowY[i] - menuPad, W: wr.W - 4, H: m.rowY[i+1] - m.rowY[i] + 2*menuPad}
@@ -436,8 +442,8 @@ func (m *menu) openSub(i int, focusFirst bool) {
 			return a
 		}
 		c.layer = &Layer{Widget: c, Side: window.PopupRight, Dismiss: m.onDone, Owner: m}
+		m.child, m.childAt, m.childItem = c, i, it
 		c.layer.Anchor = row()
-		m.child, m.childAt = c, i
 		r := m.Root()
 		r.Push(c.layer)
 		r.reanchor(c.layer, m, row)

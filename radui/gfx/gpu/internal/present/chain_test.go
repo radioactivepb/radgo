@@ -500,6 +500,61 @@ func TestChain(t *testing.T) {
 	}
 }
 
+// With another device the last picture stays on the screen until the next
+// frame, which comes at once and as a whole.
+func TestRenew(t *testing.T) {
+	for _, explicit := range []bool{true, false} {
+		f := newFixture(t, explicit, false)
+		size := image.Pt(10, 10)
+		f.feedback(f.chain, testTable, wantTranche{11, []uint16{0}})
+		p := f.get(size)
+		f.show(p)
+		q := f.get(size)
+		f.show(q)
+		f.next(size) // asks for a third
+		pb, qb := p.buffer.ID(), q.buffer.ID()
+		card := &fakeCard{mods: f.card.mods, implicit: true}
+		for range 2 {
+			f.chain.Renew(card)
+		}
+		old := f.card
+		for _, s := range old.made {
+			if !s.Texture.(*fakeTexture).freed {
+				t.Error("the old card has a texture left")
+			}
+		}
+		r := f.next(size)
+		if r == nil || len(card.made) != 1 || r.Texture != card.made[0] {
+			t.Fatalf("picture %v, %d made by the new card", r, len(card.made))
+		}
+		f.wait(pb, 0)
+		if n := f.count(qb, 0); n > 0 {
+			t.Error("the picture on the screen is gone")
+		}
+		if c := f.show(r, image.Rect(1, 1, 2, 2)); len(c) != 1 || c[0] != (image.Rectangle{Max: size}) {
+			t.Errorf("copied %v", c)
+		}
+		if n := f.count(qb, 0); n > 0 {
+			t.Error("the picture is gone before the commit")
+		}
+		f.next(size)
+		f.wait(qb, 0)
+
+		// Once more, with nothing asked of the chain since the last frame.
+		p = f.get(size)
+		f.show(p)
+		id := p.buffer.ID()
+		f.chain.Renew(&fakeCard{mods: f.card.mods, implicit: true})
+		q = f.get(size)
+		f.show(q)
+		sb := q.buffer.ID()
+		f.chain.Renew(&fakeCard{mods: f.card.mods, implicit: true})
+		f.wait(id, 0)
+		f.chain.Close()
+		f.wait(sb, 0)
+	}
+}
+
 func TestIdle(t *testing.T) {
 	f := newFixture(t, true, false)
 	size := image.Pt(10, 10)

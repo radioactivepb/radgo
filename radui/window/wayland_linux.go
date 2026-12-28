@@ -61,6 +61,8 @@ type wlBackend struct {
 	pressSerial uint32 // of the latest pointer button press
 	pressButton uint32 // which button that was
 	grabSerial  uint32 // of the latest button or key press, for popup grabs
+	quietSerial uint32 // of the latest press, or release of a key (quietSerials)
+	mutter      bool   // the compositor is Mutter
 
 	windows map[uint32]*wlWindow // by wl_surface id
 
@@ -70,6 +72,8 @@ type wlBackend struct {
 	xmods       uint32         // real modifiers from wl_keyboard.modifiers
 	xgroup      uint32
 	kbFocus     *wlWindow
+	kbSurface   uint32 // that has the keyboard: kbFocus's, or a popup's with a quiet grab
+	kbLeaving   bool   // a leave came that may not concern kbFocus (keysMayStay)
 	mods        Mods
 	repeatRate  int32
 	repeatDelay int32
@@ -142,6 +146,7 @@ func newWayland(a *App) (*wlBackend, error) {
 		}
 		return b.reg.Bind(g, maxVer, p, obj) == nil
 	}
+	_, b.mutter = b.reg.Find("gtk_shell1") // no other compositor has it
 	b.comp, b.shm, b.wm = &wayland.Compositor{}, &wayland.Shm{}, &wayland.WmBase{}
 	if !bind("wl_compositor", 6, &b.comp.Proxy, b.comp) ||
 		!bind("wl_shm", 1, &b.shm.Proxy, b.shm) ||
@@ -283,6 +288,7 @@ func (b *wlBackend) wait(timeout time.Duration) error {
 		if _, err := b.conn.DispatchTimeout(t); err != nil {
 			return err
 		}
+		b.keysLeft()
 		b.app.takePosted()
 		b.tickRepeat()
 		b.pollRender()
@@ -435,6 +441,7 @@ type wlWindow struct {
 	pendX, pendY   int // from xdg_popup.configure, relative to the parent's geometry
 	dismissed      bool
 	grabbed        bool        // has an xdg_popup grab (grabFree)
+	quiet          quietGrab   // a grab the app didn't ask for
 	early          *earlyPopup // until a popup that waits for its parent is configured
 	repositions    uint32
 }
@@ -841,17 +848,55 @@ func (ww *wlWindow) commitState() error {
 	return ww.surface.Commit()
 }
 
+// damageSpan widens the pixels from lo to hi, of a buffer of buf pixels that
+// is shown at size logical units, by the few pixels KWin 5.27 needs (#676).
+//
+// It keeps damage in whole logical units, and turns it into pixels again by
+// rounding start and length each on its own. A start on half a pixel then
+// rounds up, as does the length to the buffer's end: the rectangle ends one
+// pixel past the texture, OpenGL refuses all of it and the old content stays.
+// So no edge may land on a unit that starts on half a pixel. The end counts
+// too, since a region of several rectangles is cut anew at their edges.
+func damageSpan(lo, hi, buf, size int) (int, int) {
+	if buf == size {
+		return lo, hi
+	}
+	b, n := int64(buf), int64(size)
+	// KWin's matrices are 32-bit floats, so an edge right at a unit may go
+	// to either side, and nearly half a pixel counts as half.
+	const near = 256
+	half := func(unit int64) bool {
+		d := 2*(unit*b%n) - n
+		return max(d, -d)*near/4 <= n
+	}
+	for ; lo > 0; lo-- {
+		at := int64(lo) * n * near
+		if !half((at-b)/(b*near)) && !half((at+b)/(b*near)) {
+			break
+		}
+	}
+	for ; hi < buf; hi++ {
+		at := int64(hi)*n*near + b*near - 1 // rounds up
+		if !half((at-b)/(b*near)) && !half((at+b)/(b*near)) {
+			break
+		}
+	}
+	return lo, hi
+}
+
 // commitFrame shows the buffer that was attached, of bw x bh pixels with
 // the content at at. damage is as for present.
 func (ww *wlWindow) commitFrame(damage []gfx.Rect, at image.Rectangle, bw, bh int) error {
 	s := ww.surface
+	dw, dh := bw, bh // the surface's size when it isn't a whole part of the buffer's
 	if ww.viewport != nil && ww.scale120 > 0 {
 		if ww.bufferScale != 1 {
 			s.SetBufferScale(1)
 			ww.bufferScale = 1
 		}
 		m, t := ww.marginW(), ww.titleH()
-		ww.viewport.SetDestination(int32(ww.w.width+2*m), int32(ww.w.height+t+2*m))
+		dw, dh = ww.w.width+2*m, ww.w.height+t+2*m
+		ww.viewport.SetDestination(int32(dw), int32(dh))
 	} else if s.Version() >= 3 {
 		if bs := int32(math.Round(ww.w.scale)); bs != ww.bufferScale && bs >= 1 {
 			s.SetBufferScale(bs)
@@ -862,6 +907,8 @@ func (ww *wlWindow) commitFrame(damage []gfx.Rect, at image.Rectangle, bw, bh in
 	case s.Version() >= 4 && damage != nil:
 		for _, r := range deviceRects(damage, ww.w.scale, image.Rectangle{Max: at.Size()}) {
 			r = r.Add(at.Min)
+			r.Min.X, r.Max.X = damageSpan(r.Min.X, r.Max.X, bw, dw)
+			r.Min.Y, r.Max.Y = damageSpan(r.Min.Y, r.Max.Y, bh, dh)
 			s.DamageBuffer(int32(r.Min.X), int32(r.Min.Y), int32(r.Dx()), int32(r.Dy()))
 		}
 	case s.Version() >= 4:
@@ -1098,19 +1145,30 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 	}
 	k.OnEnter = func(serial, surf uint32, _ []uint32) {
 		b.serial = serial
-		if ww := b.windows[surf]; ww != nil {
+		b.kbSurface = surf
+		ww := b.windows[surf]
+		if ww != nil {
+			ww = ww.keysTo()
+		}
+		if b.kbLeaving {
+			if ww != nil && ww == b.kbFocus {
+				b.kbLeaving = false
+				return // it never left, for the app
+			}
+			b.keysLeft()
+		}
+		if ww != nil {
 			b.kbFocus = ww
 			ww.w.focused = true
 			b.app.push(FocusEvent{ww.w, true})
 		}
 	}
 	k.OnLeave = func(_, surf uint32) {
-		if ww := b.windows[surf]; ww != nil {
-			b.keyboardLeft(ww)
-			ww.unlockPointer() // the lock ends with the focus, as elsewhere
+		if b.keysMayStay(surf) {
+			b.kbLeaving = true // the enter comes with it
+			return
 		}
-		b.kbFocus, b.repeatCode, b.keysDown = nil, 0, b.keysDown[:0]
-		b.compose.Reset()
+		b.keyboardGone(b.windows[surf])
 	}
 	k.OnModifiers = func(_, dep, lat, loc, group uint32) {
 		b.xmods, b.xgroup = (dep|lat|loc)&0xff, group
@@ -1130,7 +1188,7 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 	}
 	k.OnRepeatInfo = func(rate, delay int32) { b.repeatRate, b.repeatDelay = rate, delay }
 	k.OnKey = func(serial, _, key, state uint32) {
-		b.serial = serial
+		b.serial, b.quietSerial = serial, serial
 		if state == wayland.KeyPressed {
 			b.grabSerial = serial
 		}
@@ -1153,6 +1211,16 @@ func (b *wlBackend) setupKeyboard(k *wayland.Keyboard) {
 	}
 }
 
+// keyboardGone handles a leave: ww, if there is one, loses the keyboard.
+func (b *wlBackend) keyboardGone(ww *wlWindow) {
+	if ww != nil {
+		b.keyboardLeft(ww)
+		ww.unlockPointer() // the lock ends with the focus, as elsewhere
+	}
+	b.kbFocus, b.kbLeaving, b.repeatCode, b.keysDown = nil, false, 0, b.keysDown[:0]
+	b.compose.Reset()
+}
+
 // keyboardLeft is the focus loss of ww: keys still down are released, so
 // the app never sees a modifier or key stuck down, and it hears that the
 // window lost focus.
@@ -1173,7 +1241,7 @@ func (b *wlBackend) keyboardLost() {
 	if b.kbFocus != nil {
 		b.keyboardLeft(b.kbFocus)
 	}
-	b.kbFocus, b.repeatCode, b.keysDown = nil, 0, b.keysDown[:0]
+	b.kbFocus, b.kbLeaving, b.repeatCode, b.keysDown = nil, false, 0, b.keysDown[:0]
 	b.compose.Reset()
 }
 
@@ -1387,6 +1455,7 @@ func (b *wlBackend) setupPointer(p *wayland.Pointer) {
 		b.serial = serial
 		if state == wayland.ButtonPressed {
 			b.pressSerial, b.grabSerial, b.pressButton = serial, serial, button
+			b.quietSerial = serial
 		} else if b.dragging() && button == b.pressButton {
 			// The compositor keeps the release that ends a drag: it had
 			// sent this one before it read start_drag, and ignored that.

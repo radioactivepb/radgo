@@ -87,6 +87,7 @@ func (s *Screen) redrawSign() redrawSign {
 func (s *Screen) ResizeAtRedraw(cols, rows int, track ...*Pos) {
 	line := s.rep.line
 	s.repaintDrop()
+	s.countLine()
 	drawn := line == ""
 	if drawn && s.repaints {
 		line = s.cursorLine() // the program may leave it before it draws
@@ -257,6 +258,7 @@ func (s *Screen) promptClears() bool {
 		s.cleared.was = was
 	}
 	s.cleared.sure = s.edit.due && s.edit.answers
+	s.cleared.line, s.cleared.copies = s.edit.line, slices.Clone(s.copies)
 	own, guessed, marked := d.own, d.guessed, d.marked
 	s.promptStarts(d.partial)
 	d = &s.prompt
@@ -278,14 +280,19 @@ type clearedRows struct {
 	was []rune
 	// sure: the shell cleared the screen on its own for a new size.
 	sure bool
+	// line is editRows.line and copies are Screen.copies, which can be on
+	// the rows.
+	line   Pos
+	copies []lineCopy
 	// marks are the prompts on the rows, outs where the output of older
 	// ones starts on them.
 	marks []int64
 	info  []promptInfo
 	outs  map[int64]Pos
 	// own: the last of marks is that of the prompt itself.
-	own    bool
-	images []*Placement
+	own      bool
+	images   []*Placement
+	relative []*Placement // those relative to them, or on the rows themselves
 	// The last command's output: see Screen.output.
 	output      [2]Pos
 	outputState uint8
@@ -320,6 +327,11 @@ func (s *Screen) holdCleared(y, old int) {
 			c.images = append(c.images, p)
 		}
 	}
+	s.locateReal(func(p *Placement) {
+		if p.line < end && p.line+int64(p.Rows) > c.at || slices.Contains(c.images, p.root()) {
+			c.relative = append(c.relative, p)
+		}
+	})
 	s.cleared = c
 }
 
@@ -438,6 +450,9 @@ func (s *Screen) putBackCleared() {
 	}
 	s.insertRows(c.at, c.rows, nil)
 	s.scrolled += len(c.rows)
+	if c.sure { // right after the clear
+		s.edit.line, s.copies = c.line, c.copies
+	}
 	// What was on the rows has its old line numbers again.
 	i := sort.Search(len(s.marks), func(i int) bool { return s.marks[i] >= c.at })
 	for j := range i {
@@ -459,18 +474,28 @@ func (s *Screen) putBackCleared() {
 	if s.outputState != 1 {
 		s.output, s.outputState = c.output, c.outputState
 	}
+	hasImage := func(img *Image) bool {
+		// It can have gone with its last placement at the clear.
+		return s.gfx.images[img.ID] == img ||
+			(img.own || img.cleared) && s.gfx.images[img.ID] == nil && s.addImage(img)
+	}
 	for _, p := range c.images {
 		if len(s.gfx.placements) >= maxPlacements {
 			break
 		}
-		if s.gfx.images[p.Image.ID] != p.Image {
-			// It can have gone with its last placement at the clear.
-			if !(p.Image.own || p.Image.cleared) || s.gfx.images[p.Image.ID] != nil || !s.addImage(p.Image) {
-				continue
-			}
+		if hasImage(p.Image) {
+			s.addPlacement(p)
 		}
-		s.addPlacement(p)
 	}
+	for _, p := range c.relative {
+		if len(s.gfx.relative) >= maxPlacements {
+			break
+		}
+		if p.gone && hasImage(p.Image) {
+			s.addRelative(p)
+		}
+	}
+	s.dropOrphans() // whose parents did not come back
 }
 
 // drawn is how many characters there are from line n on. It stops
@@ -629,6 +654,10 @@ func (s *Screen) redrawResize() {
 			s.dropHistoryFrom(lo, p.track)
 			s.pull = true
 		}
+	}
+	// Rows above that may be left of bash's drawing go when it has drawn.
+	if a, ok := s.lineAgain(p.armed); ok {
+		s.copyAbove(a)
 	}
 	// Nothing of the prompt is left for Resize to keep count of: the
 	// shell has erased it and stands where it starts.
@@ -1017,6 +1046,11 @@ func (s *Screen) renumber(track []*Pos, move func(*int64)) {
 	move(&s.prompt.before.Line)
 	move(&s.edit.from.Line)
 	move(&s.edit.to.Line)
+	move(&s.edit.line.Line)
+	for i := range s.copies {
+		move(&s.copies[i].from.Line)
+		move(&s.copies[i].to.Line)
+	}
 	move(&s.edit.at)
 	move(&s.cleared.at)
 	move(&s.up.from)

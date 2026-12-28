@@ -187,9 +187,18 @@ func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error
 		if opt.OnTick != nil {
 			opt.OnTick()
 		}
-		for _, r := range s.roots {
-			if err := r.Step(nil); err != nil {
-				return err
+		// Roots without a window draw last: a dialog of theirs may belong
+		// to another Root's window (SetDialogOwner), which has to be on
+		// screen first. Not every compositor puts an owned window above an
+		// owner that appears after it (sway).
+		for _, windowless := range []bool{false, true} {
+			for _, r := range s.roots {
+				if r.windowless() != windowless {
+					continue
+				}
+				if err := r.Step(nil); err != nil {
+					return err
+				}
 			}
 		}
 		if s.shed {

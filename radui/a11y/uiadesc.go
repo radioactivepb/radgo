@@ -31,3 +31,7 @@ func uiaHelp(n *Node) string {
 	}
 	return n.Description
 }
+
+// descriptionActivity is the activity ID of the notifications that say a
+// new Description of the node with the focus.
+const descriptionActivity = "radui.description"

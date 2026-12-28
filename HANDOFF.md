@@ -46,10 +46,11 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 | none | 0.6.x | `v0.6.3` | none any more |
 | none | 0.7.x | `v0.7.3` | none any more |
 | none | 1.0.x | `v1.0.0` | none any more |
-| none | 1.1.x | `v1.1.1` | `main` |
+| none | 1.1.x | `v1.1.1` | none any more |
+| none | 1.2.x | `v1.2.0` | `main` |
 
-- **`main` = the 1.1.x line: fixes only.** Fixes go on small `fix/...` branches off `main`, merged with `git merge --no-ff`.
-- The integration branches `v0.3` to `v0.7` and `v1.0` ended with their releases. New API for the next minor release comes together on a branch named after it, such as `v1.2`: each piece is made and tested on a branch of its own and merged with `--no-ff`, and `main` is merged into it after each release. Every change keeps the promise in [API.md](API.md#compatibility-and-deprecation); `internal/apicompat` checks it against the last tag.
+- **`main` = the 1.2.x line: fixes only.** Fixes go on small `fix/...` branches off `main`, merged with `git merge --no-ff`.
+- The integration branches `v0.3` to `v0.7` and `v1.0` ended with their releases. New API for the next minor release comes together on a branch named after it, such as `v1.3`: each piece is made and tested on a branch of its own and merged with `--no-ff`, and `main` is merged into it after each release. Every change keeps the promise in [API.md](API.md#compatibility-and-deprecation); `internal/apicompat` checks it against the last tag.
 - No long-lived branches but `main` and the one for the next minor release. Delete every short-lived branch on the server as soon as it is merged; storage is low.
 - Old tags are kept as `legacy/radlib-go/vX` and `legacy/radui-go/vX`.
 - The old GitHub mirror CI work (branches `v2.0.1-ci-tools` in radlib-go and `v2.0.1-ci-all-branches` in radui-go) is ported into radgo's `.github/` and `scripts/`. In radgo it is kept as tags `legacy/radlib-go/branch/v2.0.1-ci-tools` and `legacy/radui-go/branch/v2.0.1-ci-all-branches`; the old repos still have the branches.
@@ -106,6 +107,7 @@ Versions restarted in v0 on Dec 20 (Josh). The old minor lines carry on:
 - **v1.0.0 released Dec 26, 2026** with the same yes: [release/v1.0.0-notes.md](release/v1.0.0-notes.md).
 - **v1.1.0 released Dec 26, 2026** with the same yes. Josh, Dec 26, 2:31 PM CT: "just make this one big 1.1 release", so 1.0.1 and 1.0.2 were never tagged; their fixes are in it. [release/v1.1.0-notes.md](release/v1.1.0-notes.md).
 - **v1.1.1 released Dec 26, 2026** with the same yes. Fixes only: [release/v1.1.1-notes.md](release/v1.1.1-notes.md).
+- **v1.2.0** has Josh's yes of Dec 26, 6:41 PM CT: "ci green, release, let em know". What it takes: "all fixes, bugs, and smaller features, everything needed by imminent releases of our projects"; the rest is for 1.3. Bugs reported after it go into 1.2.x. [release/v1.2.0-notes.md](release/v1.2.0-notes.md).
 - The release review (Fable 5.2) found small things only, all settled before the tag; what waits is in issues #501, #503, #504, #507, #523 and #529.
 - Nothing that changes how text or controls look merges before Josh has seen it.
 

@@ -265,6 +265,31 @@ func TestUIAPicture(t *testing.T) {
 	if id := enclosing(doc); id != 7 {
 		t.Errorf("enclosing element of the text is %d", id)
 	}
+
+	// A picture at the end of a row: the line break is not in its Format
+	// unit, or Narrator says the name twice (#436).
+	n = &Node{ID: 7, Role: n.Role, States: n.States, Bounds: n.Bounds, Children: n.Children,
+		Text: &Text{Value: "See\n\ufffc\nnow", Runs: []TextRun{{Start: 4, End: 7, Image: pic}}}}
+	tr = testTree()
+	tr.Nodes[7], tr.Nodes[pic] = n, &Node{ID: pic, Role: RoleImage, Name: "A red kite"}
+	r.ad.Update(1, tr)
+	r.flush()
+	comCall(tp, 5, objs[0], out)
+	in = r.keep(readWord(out))
+	comCall(in, 6, 1) // ExpandToEnclosingUnit, Format
+	if got := text(in); got != "\ufffc" {
+		t.Errorf("the picture's Format unit %q", got)
+	}
+	if id := enclosing(in); id != pic {
+		t.Errorf("enclosing element of the picture's unit is %d", id)
+	}
+	if ids, _ := children(in); len(ids) != 0 {
+		t.Errorf("children of the picture's unit %v", ids)
+	}
+	comCall(in, 6, 5) // Document
+	if ids, _ := children(in); !slices.Equal(ids, []uint64{pic}) || enclosing(in) != 7 {
+		t.Errorf("children of the text %v in %d", ids, enclosing(in))
+	}
 }
 
 // TestFormatSpan: offsets from a widget that are out of order or past

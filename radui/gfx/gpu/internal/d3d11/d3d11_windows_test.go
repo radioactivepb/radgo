@@ -363,6 +363,59 @@ func TestShrinkResting(t *testing.T) {
 	}
 }
 
+// When no frame follows, the memory of a large one goes back by itself, and
+// so do the buffers that its instances and paints were in.
+func TestShrinkAtRest(t *testing.T) {
+	d := open(t)
+	d.mu.Lock()
+	d.restIn = 50 * time.Millisecond
+	d.mu.Unlock()
+	x := texture2(t, d, device.BGRA8, 1500, 1500, true)
+	held := func() (frames, buffers int) {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		for _, f := range d.free {
+			frames += f.held()
+		}
+		for _, s := range d.streams {
+			buffers += s.size
+		}
+		return frames, buffers
+	}
+	for i := range 2 { // and it can be used again
+		f := newFrame(t, d)
+		b := f.Upload(x, whole(x), false)
+		for j := range b {
+			b[j] = byte(255 - i*(3-j%4)) // an opaque colour
+		}
+		p := f.Pass(x, device.Keep, [4]float32{})
+		const many = 4 << 20 / device.InstanceSize
+		white := device.Instance{X1: 10, Y1: 10, Paint: color(gfx.RGB(255, 255, 255))}
+		first := device.Add(&f.Instances, white)
+		for range many - 1 {
+			device.Add(&f.Instances, white)
+		}
+		p.Draws = append(p.Draws, device.Draw{Shader: device.Paint, Blend: device.Over, Clip: image.Rect(5, 5, 6, 6), First: first, Count: many})
+		submit(t, d, f)
+		for end := time.Now().Add(time.Minute); ; time.Sleep(time.Millisecond) {
+			frames, buffers := held()
+			if frames <= large && buffers <= 2*largeBuffer {
+				break
+			}
+			if time.Now().After(end) {
+				t.Fatalf("still %d bytes of frames and %d of buffers", frames, buffers)
+			}
+		}
+	}
+	s := gfx.NewSurface(1500, 1500)
+	if err := d.Read(x, whole(x), s.Pix, s.Stride); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := s.Pixel(1499, 1499), s.Pixel(5, 5); a != gfx.RGB(254, 253, 252) || b != gfx.RGB(255, 255, 255) {
+		t.Errorf("%v and %v", a, b)
+	}
+}
+
 // A frame with a mistake is refused, and the device goes on.
 func TestMistakes(t *testing.T) {
 	d, e := open(t), open(t)

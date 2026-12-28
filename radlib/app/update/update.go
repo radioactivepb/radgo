@@ -64,7 +64,9 @@
 // installs nothing, needs no manifest or key: a Forge reads the newest
 // release of a repository on GitHub, Forgejo or Gitea, and
 // NewForgeChecker runs it on the same schedule. None of that is signed,
-// so never run or install what such a release points to.
+// so never run or install what such a release points to. A Forge's errors
+// match ErrUnavailable when the server is the trouble, which an app need
+// not show.
 //
 // Limits: a version is offered only when it is newer than the running
 // one (Compare), and by a Checker only when it is not older than one
@@ -161,7 +163,30 @@ var (
 	ErrSignature = errors.New("update: manifest signature is not valid")
 	ErrChecksum  = errors.New("update: download does not match its checksum")
 	ErrName      = errors.New("update: manifest is for a different program")
+
+	// ErrUnavailable is matched by an error of [Forge.Check] when the
+	// server could not be reached (no network, a failed TLS connection,
+	// no answer in time) or said that it has trouble of its own (a 5xx
+	// status, 408, 429, or GitHub's 403 for too many requests). An app
+	// can stay quiet about it and try again later. It is not matched when
+	// the caller cancelled. The error's text says what happened.
+	//
+	// Experimental: new in 1.2.
+	ErrUnavailable = errors.New("update: the server is unavailable")
+	// ErrNoRelease is matched by an error of [Forge.Check] when the
+	// server answers 404: there is no release yet, or the repository does
+	// not exist or is not public, which servers answer the same way.
+	//
+	// Experimental: new in 1.2.
+	ErrNoRelease = errors.New("update: the server has no release")
 )
+
+// kindError is err, matching kind as well: errors.Is and errors.As reach
+// both, and the text stays err's.
+type kindError struct{ err, kind error }
+
+func (e *kindError) Error() string   { return e.err.Error() }
+func (e *kindError) Unwrap() []error { return []error{e.err, e.kind} }
 
 // Updater checks for and installs updates. Only ManifestURL, PublicKey
 // and Version are required.

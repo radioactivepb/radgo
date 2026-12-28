@@ -157,7 +157,15 @@ type Table struct {
 	// the row (List.OnActivate), nor does a double click on an
 	// editable cell. The field's accessible name is the column's
 	// Title, or Strings.EditCell for a column without one. New in 0.3.
+	// See EditOnF2 to keep Enter and a double click for the row.
 	OnEdit func(row, col int, text string) bool
+	// EditOnF2 keeps Enter and a double click for opening the row while
+	// OnEdit is set, as in a file manager's details view: they call
+	// List.OnActivate, and only F2 and EditCell open the editor. Mark
+	// every column but the name ReadOnly to make F2 a rename.
+	//
+	// Experimental: new in 1.2.
+	EditOnF2 bool
 
 	curCol  int // the column last clicked or edited, which Enter edits
 	list    *List

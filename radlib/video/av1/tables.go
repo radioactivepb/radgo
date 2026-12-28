@@ -6634,7 +6634,7 @@ var quantizerMatrix = [15][2][3344]uint8{
 // cdfContext holds every adaptive CDF (the arrays named in the semantics
 // of init_non_coeff_cdfs and init_coeff_cdfs).
 type cdfContext struct {
-	intraFrameYMode [5][5][14]uint16
+	intraFrameYMode     [5][5][14]uint16
 	yMode               [4][14]uint16
 	uvModeCflNotAllowed [13][14]uint16
 	uvModeCflAllowed    [13][15]uint16

@@ -1,9 +1,13 @@
 package codec
 
-// The deblocking filter of VP9 (section 8.8.5 of its specification) for 8
-// samples along an edge. Its narrow filter is that of VP8 inside macroblocks;
+// The deblocking filters of VP9 (section 8.8.5 of its specification) for 8
+// samples along an edge. Their narrow filter is that of VP8 inside macroblocks;
 // size 6 is the one of VP8 between them (section 15.3 of RFC 6386), for 8 bits
-// only.
+// only. AV1 (section 7.14.6) shares size 8 for luma and has three of its own:
+//
+//   - 5 is the narrow filter, for which only two samples on each side matter.
+//   - 7 is for chroma: three samples matter, and a flat region gets 6 taps.
+//   - 14 is size 8 with 13 taps where 7 samples on each side are flat.
 
 // DeblockLimits are how strong an edge is filtered, and the constants of a
 // bit depth, each 8 times for the vectors.
@@ -36,6 +40,18 @@ func NewDeblockLimits(limit, blimit, thresh, bitDepth int) (l DeblockLimits) {
 	return
 }
 
+// Set gives one half of the 8 samples limits of its own, which are for the bit
+// depth: half 0 are the first 4.
+func (l *DeblockLimits) Set(half int, limit, blimit, thresh int16) {
+	half *= 4
+	*(*[4]int16)(l.limit[half:]) = [4]int16{limit, limit, limit, limit}
+	*(*[4]int16)(l.blimit[half:]) = [4]int16{blimit, blimit, blimit, blimit}
+	*(*[4]int16)(l.thresh[half:]) = [4]int16{thresh, thresh, thresh, thresh}
+}
+
+// Off leaves one half of the samples as they are.
+func (l *DeblockLimits) Off(half int) { l.Set(half, 0, -1, 0) }
+
 func abs32(x int32) int32 {
 	m := x >> 31
 	return (x ^ m) - m
@@ -43,16 +59,18 @@ func abs32(x int32) int32 {
 
 // deblockGo filters 8 samples along an edge; pix[pos] is the first after it,
 // pix[pos-step] the one across, pix[pos+along] the next. size is 4, 8 or 16,
-// the largest filter that may be used, or 6. It reads 4 samples to each side of the
-// edge, 8 with size 16.
+// the largest filter that may be used, or one of those above. It reads 4 samples
+// to each side of the edge, 7 with size 14 and 8 with size 16.
 func deblockGo(pix []uint16, pos, step, along, size int, l *DeblockLimits) {
-	limit, blimit, thresh, one := int32(l.limit[0]), int32(l.blimit[0]), int32(l.thresh[0]), int32(l.one[0])
+	one := int32(l.one[0])
 	for i := 0; i < 8; i, pos = i+1, pos+along {
+		limit, blimit, thresh := int32(l.limit[i]), int32(l.blimit[i]), int32(l.thresh[i])
 		p3, p2, p1, p0 := int32(pix[pos-4*step]), int32(pix[pos-3*step]), int32(pix[pos-2*step]), int32(pix[pos-step])
 		q0, q1, q2, q3 := int32(pix[pos]), int32(pix[pos+step]), int32(pix[pos+2*step]), int32(pix[pos+3*step])
 		dp, dq := abs32(p1-p0), abs32(q1-q0)
-		if max(dp, dq, abs32(p3-p2), abs32(p2-p1), abs32(q2-q1), abs32(q3-q2)) > limit ||
-			abs32(p0-q0)*2+abs32(p1-q1)>>1 > blimit {
+		if max(dp, dq) > limit || abs32(p0-q0)*2+abs32(p1-q1)>>1 > blimit ||
+			size != 5 && max(abs32(p2-p1), abs32(q2-q1)) > limit ||
+			size != 5 && size != 7 && max(abs32(p3-p2), abs32(q3-q2)) > limit {
 			continue
 		}
 		if size == 6 && dp <= thresh && dq <= thresh {
@@ -66,7 +84,8 @@ func deblockGo(pix []uint16, pos, step, along, size int, l *DeblockLimits) {
 			}
 			continue
 		}
-		if size == 4 || size == 6 || max(dp, dq, abs32(p2-p0), abs32(q2-q0), abs32(p3-p0), abs32(q3-q0)) > one {
+		if size <= 6 || max(dp, dq, abs32(p2-p0), abs32(q2-q0)) > one ||
+			size != 7 && max(abs32(p3-p0), abs32(q3-q0)) > one {
 			// The narrow filter.
 			lo, hi, top := int32(l.lo[0]), int32(l.hi[0]), int32(l.top[0])
 			hev := dp > thresh || dq > thresh
@@ -85,8 +104,48 @@ func deblockGo(pix []uint16, pos, step, along, size int, l *DeblockLimits) {
 			}
 			continue
 		}
+		if size == 7 {
+			pix[pos-2*step] = uint16((p2*3 + p1*2 + p0*2 + q0 + 4) >> 3)
+			pix[pos-step] = uint16((p2 + p1*2 + p0*2 + q0*2 + q1 + 4) >> 3)
+			pix[pos] = uint16((p1 + p0*2 + q0*2 + q1*2 + q2 + 4) >> 3)
+			pix[pos+step] = uint16((p0 + q0*2 + q1*2 + q2*3 + 4) >> 3)
+			continue
+		}
 		// In the wide filters each step moves the window of the sum by one
 		// sample.
+		if size == 14 {
+			q4, q5, q6 := int32(pix[pos+4*step]), int32(pix[pos+5*step]), int32(pix[pos+6*step])
+			p4, p5, p6 := int32(pix[pos-5*step]), int32(pix[pos-6*step]), int32(pix[pos-7*step])
+			if abs32(p6-p0) <= one && abs32(q6-q0) <= one && abs32(p5-p0) <= one &&
+				abs32(q5-q0) <= one && abs32(p4-p0) <= one && abs32(q4-q0) <= one {
+				// Each step moves the window of the sum by one sample.
+				s := p6*7 + p5*2 + p4*2 + p3 + p2 + p1 + p0 + q0 + 8
+				pix[pos-6*step] = uint16(s >> 4)
+				s += p3 + q1 - p6*2
+				pix[pos-5*step] = uint16(s >> 4)
+				s += p2 + q2 - p6 - p5
+				pix[pos-4*step] = uint16(s >> 4)
+				s += p1 + q3 - p6 - p4
+				pix[pos-3*step] = uint16(s >> 4)
+				s += p0 + q4 - p6 - p3
+				pix[pos-2*step] = uint16(s >> 4)
+				s += q0 + q5 - p6 - p2
+				pix[pos-step] = uint16(s >> 4)
+				s += q1 + q6 - p6 - p1
+				pix[pos] = uint16(s >> 4)
+				s += q2 + q6 - p5 - p0
+				pix[pos+step] = uint16(s >> 4)
+				s += q3 + q6 - p4 - q0
+				pix[pos+2*step] = uint16(s >> 4)
+				s += q4 + q6 - p3 - q1
+				pix[pos+3*step] = uint16(s >> 4)
+				s += q5 + q6 - p2 - q2
+				pix[pos+4*step] = uint16(s >> 4)
+				s += q6*2 - p1 - q3
+				pix[pos+5*step] = uint16(s >> 4)
+				continue
+			}
+		}
 		if size == 16 {
 			p7, p6, p5, p4 := int32(pix[pos-8*step]), int32(pix[pos-7*step]), int32(pix[pos-6*step]), int32(pix[pos-5*step])
 			q4, q5, q6, q7 := int32(pix[pos+4*step]), int32(pix[pos+5*step]), int32(pix[pos+6*step]), int32(pix[pos+7*step])

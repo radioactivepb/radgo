@@ -43,6 +43,17 @@ for _, s := range screens {
 }
 ```
 
+Find lists the subtitle files that lie beside a video, by their names, and Sidecar.Load reads one:
+
+```
+list, err := subtitle.Find(os.DirFS(dir), "Film.mkv")
+...
+for _, s := range list {
+	subs, err := s.Load(os.DirFS(dir), nil)
+	// each has a Script, or Pictures to read at any place
+}
+```
+
 The picture subtitles of digital television (DVB) are not read.
 
 Files are hostile input: ReadOptions bounds what one may take.
@@ -62,11 +73,13 @@ Experimental: new in 1.3.
   - [func (d \*Decoder) Decode(p media.Packet) ([]Cue, error)](<#Decoder.Decode>)
 - [type Format](<#Format>)
   - [func (f Format) String() string](<#Format.String>)
+- [type Loaded](<#Loaded>)
 - [type Picture](<#Picture>)
 - [type PictureDecoder](<#PictureDecoder>)
   - [func NewPictureDecoder(t media.Track) (\*PictureDecoder, error)](<#NewPictureDecoder>)
   - [func (d \*PictureDecoder) Decode(p media.Packet) ([]Screen, error)](<#PictureDecoder.Decode>)
   - [func (d \*PictureDecoder) Reset()](<#PictureDecoder.Reset>)
+- [type PictureList](<#PictureList>)
 - [type Point](<#Point>)
 - [type ReadOptions](<#ReadOptions>)
 - [type Run](<#Run>)
@@ -78,6 +91,9 @@ Experimental: new in 1.3.
   - [func Parse(r io.Reader) (\*Script, error)](<#Parse>)
   - [func ParseOptions(r io.Reader, opt \*ReadOptions) (\*Script, error)](<#ParseOptions>)
   - [func (s \*Script) At(t time.Duration) []Cue](<#Script.At>)
+- [type Sidecar](<#Sidecar>)
+  - [func Find(fsys fs.FS, video string) ([]Sidecar, error)](<#Find>)
+  - [func (s Sidecar) Load(fsys fs.FS, opt \*ReadOptions) ([]Loaded, error)](<#Sidecar.Load>)
 - [type Style](<#Style>)
 - [type VobSub](<#VobSub>)
   - [func OpenVobSub(idx io.Reader, sub io.ReaderAt) (\*VobSub, error)](<#OpenVobSub>)
@@ -253,6 +269,11 @@ const (
     SRT
     WebVTT
     ASS
+    // SUP and IDX are files of picture subtitles, those of Blu-ray discs
+    // and the pairs of .idx and .sub files of DVDs. Parse does not read
+    // them; Sidecar.Load does.
+    SUP
+    IDX
 )
 ```
 
@@ -264,6 +285,23 @@ func (f Format) String() string
 ```
 
 String returns the format's name.
+
+<a name="Loaded"></a>
+## type Loaded
+
+Loaded is one set of subtitles of a file beside a video: a script, or pictures.
+
+Experimental: new in 1.3.
+
+```go
+type Loaded struct {
+    Language                string
+    Forced, HearingImpaired bool
+    Label                   string
+    Script                  *Script     // of .srt, .vtt and .ass files
+    Pictures                PictureList // of .sup files and .idx pairs
+}
+```
 
 <a name="Picture"></a>
 ## type Picture
@@ -322,6 +360,26 @@ func (d *PictureDecoder) Reset()
 ```
 
 Reset forgets what was taken from earlier packets. Call it after a seek.
+
+<a name="PictureList"></a>
+## type PictureList
+
+PictureList is a set of picture subtitles that can be read in any order. Its methods may not be used by several goroutines at once.
+
+Experimental: new in 1.3.
+
+```go
+type PictureList interface {
+    // Len returns the number of Screens.
+    Len() int
+    // Start returns when the i-th Screen begins. The starts do not go
+    // back as i goes up.
+    Start(i int) time.Duration
+    // Screen reads the i-th Screen. An End of 0 means that it stays until
+    // the next.
+    Screen(i int) (Screen, error)
+}
+```
 
 <a name="Point"></a>
 ## type Point
@@ -495,6 +553,61 @@ func (s *Script) At(t time.Duration) []Cue
 ```
 
 At returns the cues that are on screen at t, lower layers first.
+
+<a name="Sidecar"></a>
+## type Sidecar
+
+Sidecar is a subtitle file that lies beside a video.
+
+Experimental: new in 1.3.
+
+```go
+type Sidecar struct {
+    // Path is the file's path in the file system it was found in. For
+    // IDX it is that of the .idx file, whose .sub file lies beside it.
+    Path   string
+    Format Format
+    // Language is what the file's name says, as a tag such as "en" or
+    // "pt-BR"; "" if it says nothing.
+    Language string
+    // Forced and HearingImpaired are what the name says of the kind of
+    // subtitles.
+    Forced, HearingImpaired bool
+    // Label is what else the name says, such as "Commentary".
+    Label string
+    // contains filtered or unexported fields
+}
+```
+
+<a name="Find"></a>
+### func Find
+
+```go
+func Find(fsys fs.FS, video string) ([]Sidecar, error)
+```
+
+Find returns the subtitle files that belong to a video, given by its path in fsys; os.DirFS makes one of a folder:
+
+```
+list, err := subtitle.Find(os.DirFS(dir), "Film.mkv")
+```
+
+A file belongs to the video when its name is the video's, or begins with it: "Film.srt", "Film.en.srt", "Film.pt\-BR.forced.ass". After a dot anything may follow; after a space, "\_", "\-" or a bracket only a language and words such as "forced". Files in a folder "Subs" or "Subtitles" beside the video count too, and all of them when the video is the only one in its folder, or when they are in a folder under it with the video's name.
+
+Those named as the video come first, then by language and path.
+
+Experimental: new in 1.3.
+
+<a name="Sidecar.Load"></a>
+### func (Sidecar) Load
+
+```go
+func (s Sidecar) Load(fsys fs.FS, opt *ReadOptions) ([]Loaded, error)
+```
+
+Load reads the file. A script file gives one set of subtitles; an .idx pair one for each of its languages. Pictures are read from the file as they are asked for, so it has to stay where it is. opt is for script files and may be nil.
+
+Experimental: new in 1.3.
 
 <a name="Style"></a>
 ## type Style

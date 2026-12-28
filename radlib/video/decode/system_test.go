@@ -52,6 +52,7 @@ var clips = []clip{
 	{name: "h265.mp4", bits: 8, size: fixed(150, 98)},
 	{name: "h265-full.mp4", bits: 8, size: fixed(128, 96), color: media.ColorInfo{FullRange: true}},
 	{name: "h265-10.mp4", bits: 10, size: fixed(144, 96), color: media.ColorInfo{Primaries: 9, Transfer: 16, Matrix: 9}},
+	{name: "vp8.webm", bits: 8, size: fixed(150, 98)},
 	{name: "vp9.webm", bits: 8, size: fixed(150, 98)},
 	{name: "vp9-10.mp4", bits: 10, size: fixed(144, 96)},
 	{name: "av1.mp4", bits: 8, size: fixed(150, 98)},
@@ -177,7 +178,9 @@ var runnerFault = func(error) string { return "" }
 func feed(t testing.TB, d *decode.Decoder, packets []media.Packet, got func(*video.Frame)) {
 	t.Helper()
 	for i, p := range packets {
+		p.Data = slices.Clone(p.Data)
 		frames, err := d.Decode(p)
+		clear(p.Data) // the caller may use it again
 		if errors.Is(err, decode.ErrUnsupported) {
 			t.Skipf("no decoder for this here: %v", err)
 		}

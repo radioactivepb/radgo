@@ -1,8 +1,9 @@
 // Package decode decodes video with the decoder that comes with the system:
 // VideoToolbox on macOS, Media Foundation on Windows, Vulkan Video on Linux.
 // They use the graphics card's video unit where there is one, so a film costs
-// next to no processor time. AV1 falls back to this module's own decoder
-// (radlib/video/av1), which needs nothing from the system.
+// next to no processor time. Where the system has none, AV1, VP9 and VP8 fall
+// back to this module's own decoders (radlib/video/av1, vp9 and vp8), which
+// need nothing from it.
 //
 // # Quick start
 //
@@ -110,8 +111,10 @@ func Open(t media.Track, o *Options) (*Decoder, error) {
 		return nil, fmt.Errorf("%w: %v track %q", ErrUnsupported, t.Kind, t.Codec)
 	}
 	b, err := openSystem(t, *o)
-	if err != nil && t.Codec == media.CodecAV1 && !o.OnlyHardware {
-		b, err = openAV1(t)
+	if err != nil && !o.OnlyHardware {
+		if own := openOwn(t); own != nil {
+			b, err = own, nil
+		}
 	}
 	if err != nil && !o.OnlyHardware {
 		b, err = openComponent(t, *o, err)
@@ -132,9 +135,14 @@ func (d *Decoder) Info() Info { return d.info }
 // with a key frame. It returns the frames that are ready, in the order they are
 // to be shown: none at first, since a decoder works on several at once and
 // some are shown later than others that follow them. The Time of a frame is
-// that of its packet.
+// that of its packet. The packet's Data is the caller's again when Decode
+// returns.
+//
+// A packet with Discard set is decoded, for others that need it, but gives no
+// frame. Set it on the way from a key frame to the place that a user jumps to.
 //
 // Frames hold memory of the decoder: Release them soon, or it has to get more.
+// After an error that wraps ErrData, go on; frames may come with it.
 func (d *Decoder) Decode(p media.Packet) ([]*video.Frame, error) {
 	if d.b == nil {
 		return nil, ErrClosed

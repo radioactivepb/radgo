@@ -1,6 +1,6 @@
 #!/bin/sh
 # Makes the clips of the tests and the MD5 of each of their frames, which
-# ffmpeg's own decoders give: H.264, H.265, VP9 and AV1 are exact, so every
+# ffmpeg's own decoders give: H.264, H.265, VP8, VP9 and AV1 are exact, so every
 # decoder must give the same samples. Run in this directory. Another version
 # of an encoder gives other clips; the sums are always made from the clips.
 set -e
@@ -65,3 +65,7 @@ sums av1.mp4 yuv420p >av1.mp4.md5
 f $(src 150x98 40) -pix_fmt yuv420p -c:v libx264 -preset slow -crf 34 -bf 3 \
 	-x264-params b-pyramid=normal:partitions=none:keyint=16:min-keyint=16:scenecut=0:threads=1 h264-whole.mp4
 sums h264-whole.mp4 yuv420p >h264-whole.mp4.md5
+
+# VP8 in WebM, with hidden reference frames.
+f $(src 150x98 40) -pix_fmt yuv420p -c:v libvpx -b:v 300k -crf 40 -g 16 -auto-alt-ref 1 -lag-in-frames 10 -threads 1 vp8.webm
+sums vp8.webm yuv420p >vp8.webm.md5

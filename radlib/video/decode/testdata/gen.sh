@@ -56,3 +56,9 @@ sums vp9-10.mp4 yuv420p10le >vp9-10.mp4.md5
 # AV1, av1C.
 f $(src 150x98 32) -pix_fmt yuv420p -c:v libsvtav1 -preset 6 -crf 45 -g 16 av1.mp4
 sums av1.mp4 yuv420p >av1.mp4.md5
+
+# H.264 with B frames in order of importance but without blocks of 16x8 and
+# 8x16, which OpenH264 before 2.7.0 gets slightly wrong in B frames.
+f $(src 150x98 40) -pix_fmt yuv420p -c:v libx264 -preset slow -crf 34 -bf 3 \
+	-x264-params b-pyramid=normal:partitions=none:keyint=16:min-keyint=16:scenecut=0:threads=1 h264-whole.mp4
+sums h264-whole.mp4 yuv420p >h264-whole.mp4.md5

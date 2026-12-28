@@ -88,6 +88,7 @@ func main() {
 ## Index
 
 - [Variables](<#variables>)
+- [func CheckAllUsers(t Types) error](<#CheckAllUsers>)
 - [func CheckWindows(t Types) error](<#CheckWindows>)
 - [func Default(mime string) (string, error)](<#Default>)
 - [func IsDefault(app App, t Types) (bool, error)](<#IsDefault>)
@@ -129,6 +130,17 @@ var (
     ErrDefaults = errors.New("assoc: the default programs could not be changed")
 )
 ```
+
+<a name="CheckAllUsers"></a>
+## func CheckAllUsers
+
+```go
+func CheckAllUsers(t Types) error
+```
+
+CheckAllUsers is CheckWindows for RegisterAllUsers: each file type must also have a "\*.ext" pattern.
+
+Experimental: new in 1.3.
 
 <a name="CheckWindows"></a>
 ## func CheckWindows

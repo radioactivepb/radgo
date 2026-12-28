@@ -16,7 +16,7 @@ It never asks for administrator rights and refuses to run with them: it would th
 
 A setup program made with WindowsInstallerOptions.AllUsers installs for every user of the computer, with install.InstallAllUsers: into Program Files\\\<Name\>, with an entry in everybody's Start menu and in "Installed apps", and the file types for all users. Windows asks for administrator rights when it starts, and names the publisher there only when the file is signed: an unsigned one says "Unknown publisher", which people should refuse. It is another file than the setup program for one user, and neither becomes the other.
 
-It is made to be started by somebody without administrator rights while an administrator types the password. So it keeps nothing of the environment, refuses to start with GODEBUG set, reads the files it installs from its own image and not from its file, writes only where administrators can, shows no window that leads to another program, and starts nothing: there is no "Open" at the end. uninstall.exe removes the one program it was built for and refuses to run from another folder.
+It is made to be started by somebody without administrator rights while an administrator types the password. So it keeps nothing of the environment, refuses to start with GODEBUG set or beside a folder "\<setup program\>.local" (which redirects DLLs), reads the files it installs from its own image and not from its file, writes only where administrators can, shows no window that leads to another program, and starts nothing: there is no "Open" at the end. uninstall.exe removes the one program it was built for and refuses to run from another folder.
 
 What is different: \-\-desktop is refused. Files that are in use go at the next restart of Windows, uninstall.exe always. Not covered: a copy that a user installed for themselves stays beside it, and its file types win for that user; what the program registered for a user at run time (sys/notify, sys/autostart) stays after an uninstall; a program whose Name changed, or that another kind of setup program put in Program Files, has to be uninstalled first. Any user can keep an update from finishing by holding a file of the program open; starting the setup program again completes it. An older setup program replaces a newer version if whoever starts it agrees, or with \-\-allow\-downgrade.
 
@@ -34,7 +34,8 @@ An update keeps the Desktop shortcut the user chose earlier. The exit codes are 
 0     done
 1     failed; with --silent the reason is written to standard error
 5     refused to run with administrator rights, or for all users without
-32    uninstall: the program is running
+32    uninstall: the program is running, or for all users a file of it is
+      held open; uninstall again
 87    wrong arguments
 1602  the user cancelled
 1605  uninstall: not installed

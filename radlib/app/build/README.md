@@ -1918,7 +1918,8 @@ type WindowsInstallerOptions struct {
     // only if it is signed: set Sign, or people read "Unknown publisher",
     // which they are right to refuse. The choice is made here and not by
     // who runs it: make two steps to offer both. See app/install/setup
-    // for what is different. Not together with AppUninstalls: its
+    // for what is different. File types in App.Types need a "*.ext"
+    // pattern. Not together with AppUninstalls: its
     // uninstall.exe is made for it and runs nothing of the program.
     //
     // Experimental: new in 1.3.

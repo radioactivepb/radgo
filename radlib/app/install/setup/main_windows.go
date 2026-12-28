@@ -121,7 +121,9 @@ var procRtlGetCurrentPeb = win32.NewDLL("ntdll.dll").Proc("RtlGetCurrentPeb")
 // file "<program>.local". Windows then takes the DLLs in there for its own,
 // comctl32.dll among them, whatever SetDefaultDllDirectories says, and
 // whoever asks for the administrator's password owns the folder that a
-// setup program lies in. It asks how the process was started and does not
+// setup program lies in. Windows Server 2025 does that only to programs
+// without a manifest, which this one has; whether every older Windows holds
+// to it is not known. It asks how the process was started and does not
 // look for the folder, which could be gone again. There is no window: it
 // would load those DLLs.
 func refuseRedirection() {

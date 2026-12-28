@@ -212,7 +212,7 @@ func UninstallAllUsers(ctx context.Context, id, name string, opt *UninstallOptio
 
 UninstallAllUsers removes what InstallAllUsers installed for the program with this ID and name. It needs administrator rights (ErrNotElevated). id and name must be constants of the program that calls it. It looks for nothing but Program Files\\\<name\>, and removes there what the record in that folder lists; files that are in use go at the next restart, the calling uninstaller among them. What the program registered at run time for each user (sys/notify, sys/autostart) stays.
 
-opt.OnUninstall runs first. Files that others put in the folder stay, and are listed in a \*LeftoverError.
+opt.OnUninstall runs first. Files that others put in the folder stay, and are listed in a \*LeftoverError. So does a file of the program that somebody holds open so that it cannot be moved away. The program is then still installed in part (FindAllUsers says so): its uninstaller and its entry in "Installed apps" stay, to try again, and installing repairs it.
 
 Experimental: new in 1.3.
 

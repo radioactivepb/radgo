@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"math/rand/v2"
@@ -1124,6 +1125,41 @@ func BenchmarkDecode(b *testing.B) {
 				}
 			}
 			b.ReportMetric(float64(total)/SampleRate/b.Elapsed().Seconds(), "x-realtime")
+		})
+	}
+}
+
+// BenchmarkTransform times the inverse MDCT of CELT's four frame sizes,
+// from 2.5 ms to 20 ms.
+func BenchmarkTransform(b *testing.B) {
+	var tmp scratch
+	src, dst := make([]float32, 960), make([]float32, 960)
+	for i := range src {
+		src[i] = float32(i%17) - 8
+	}
+	for _, t := range transforms() {
+		b.Run(fmt.Sprint(t.n), func(b *testing.B) {
+			for b.Loop() {
+				t.dct4(dst, src, 1, &tmp)
+			}
+		})
+	}
+}
+
+// BenchmarkResampler times the conversion of 20 ms of SILK's three rates to
+// 48 kHz.
+func BenchmarkResampler(b *testing.B) {
+	for _, khz := range []int{8, 12, 16} {
+		b.Run(fmt.Sprintf("%dkHz", khz), func(b *testing.B) {
+			var r resampler
+			r.start(khz)
+			src, dst := make([]int16, 20*khz), make([]float32, 960)
+			for i := range src {
+				src[i] = int16(i * 977)
+			}
+			for b.Loop() {
+				r.run(dst, src, 1)
+			}
 		})
 	}
 }

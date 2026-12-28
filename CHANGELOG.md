@@ -106,7 +106,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/mp4: reading from a stream, a sample no longer takes the memory it claims before its bytes are there.
 - media/flac: FLAC in Matroska and MP4 with missing packets keeps its times: silence takes the place of what is missing.
 - media/wav: silence for gaps in a track has a limit, so that a small file can't play for days; Length works for sound over 4.6 hours.
-- video/av1: one packet that shows the same frame again and again no longer takes gigabytes of memory: frames that are shown again count against MaxPixels.
+- video/av1: a limit on how many frames one packet can show, as 326 bytes could ask for over a gigabyte of memory: frames that are shown again count against MaxPixels. A sequence header inside a frame is an error.
 
 ### RadUI
 

@@ -74,6 +74,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/flv (new, Experimental): reads FLV files, those of Flash and with the newer codecs of enhanced RTMP: H.264, H.265, AV1, VP9, VP8, AAC, MP3, AC-3, E-AC-3, Opus, FLAC and PCM, and seeking. Flash's older codecs are listed, not decoded. media/demux opens them.
 - media: CodecDTS names DTS sound in MP4, Matroska, AVI and transport stream files; there is no decoder for it (Experimental).
 - video, video/decode: with decode.Options.KeepOnCard, frames of the system's decoder stay on the graphics card and radui draws them without a copy; Frame.Load brings their samples when something else needs them, Frame.OnLoad is for who makes such frames (Experimental) (#707).
+- video/decode: Options.MaxPixels limits the size of pictures, 8192 x 8192 if it's zero, and ErrTooLarge says so, since a few bytes can ask for the largest picture there is (Experimental) (#706).
 
 #### Changed
 

@@ -10,3 +10,5 @@
 #
 # The lines are deleted at the release that ships the names.
 radlib/media: CodecALAC, CodecAC3, CodecEAC3, CodecDTS, CodecASS, CodecMPEG1, CodecMPEG2, CodecPGS, CodecVobSub
+radui/widget: Strings.AudioTrack, Strings.Chapters, Strings.FullScreen, Strings.LeaveFullScreen, Strings.NormalSpeed, Strings.Off, Strings.PlaybackSettings, Strings.Speed, Strings.Subtitles
+radui/widget/icon: FullScreen, LeaveFullScreen, Subtitles

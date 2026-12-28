@@ -33,12 +33,27 @@ var cardPaths = []string{
 
 const sumsPath = "testdata/sums.txt"
 
+// wrongSum is what ffmpeg 6.1 makes of the 14th frame of h265's opengop.mp4. It
+// has a few samples off by one from there to the next key frame; ffmpeg 9.1 and
+// libde265 agree on others.
+const wrongSum = "99545184"
+
 // TestSums checks testdata/sums.txt, the start of the MD5 of each frame that
 // ffmpeg makes of the clips.
 func TestSums(t *testing.T) {
 	var out bytes.Buffer
 	for _, p := range slices.Concat(cardPaths, fakePaths) {
 		c := loadClip(t, p, new(bytes.Buffer))
+		if p == "../h265/testdata/opengop.mp4" && c.sums[13][:8] == wrongSum {
+			b, err := os.ReadFile(sumsPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, l, _ := strings.Cut(string(b), p)
+			l, _, _ = strings.Cut(l, "\n")
+			fmt.Fprintln(&out, p+l)
+			continue
+		}
 		fmt.Fprint(&out, p)
 		for _, s := range c.sums {
 			fmt.Fprint(&out, " ", s[:8])

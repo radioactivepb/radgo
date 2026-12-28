@@ -1,5 +1,5 @@
-// Package audio holds what the audio decoders (media/wav, media/flac,
-// media/mp3, media/opus, media/vorbis) share: the description of a stream,
+// Package audio holds what the audio decoders (media/aiff, media/flac,
+// media/mp3, media/opus, media/vorbis, media/wav) share: the description of a stream,
 // the channel layout, and the small interfaces that decoders, filters and
 // playback use to pass samples along. It has no codec code; open a file with
 // the package of its format.
@@ -46,7 +46,7 @@
 // Stable: inside the compatibility promise (API.md, "Stability and
 // experimental packages"). Source, IntSource and Decoder never get another
 // method, since programs implement them; what is new comes as an interface
-// of its own. The five decoders, the filters in media/audio/dsp (which is
+// of its own. The decoders, the filters in media/audio/dsp (which is
 // Experimental) and playback in sys/sound use them, and a test checks that
 // the decoders do the same at the end of a file, with damage, after an error
 // of the input and when they seek.

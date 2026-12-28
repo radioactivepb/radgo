@@ -347,18 +347,23 @@ func dct3(a, b, c float32) [3]float32 {
 }
 
 // synth runs the synthesis filter over the subband samples of a granule
-// and puts the output in pcm.
+// and puts the output in pcm. n is how many time slots there are, 18 except
+// in Layer I, which has 12; the 18 of the output are always computed, and
+// those past n have no meaning.
 //
 // The standard keeps the last 16 vectors V of 64 values, of which only 32
 // are different: with the DCT-II s of the subband samples they are
 // V[i] = s[16+i] up to 16 and -s[|48-i|] above. history keeps s, for each
 // index the values of 33 time slots side by side.
-func (d *decoder) synth(ch, g int) {
+//
+// The same steps are taken for each of the 18 time slots, so amd64 and
+// arm64 do the DCT and most of the windowing for four of them at a time,
+// with SIMD instructions that every such processor has (synth_amd64.s,
+// synth_arm64.s). Other machines use dct32 and windowRow.
+func (d *decoder) synth(ch, g, n int) {
 	x := &d.x[ch]
 	h := &d.history[ch]
-	for t := range 18 {
-		dct32((*[31*18 + 1]float32)(x[t:]), h, 15+t)
-	}
+	dct32Slots(x, h)
 	pcm := d.pcm[g*2*granule+ch:]
 	win := &d.t.win
 
@@ -375,23 +380,29 @@ func (d *decoder) synth(ch, g int) {
 			b[6]*w[9] + b[4]*w[11] + b[2]*w[13] + b[0]*w[15])
 	}
 	for j := 1; j < 16; j++ {
-		up, down := &h[16+j], &h[16-j]
-		w, v := &win[j], &win[32-j]
-		for t := range 18 {
-			a, b := (*[16]float32)(up[t:]), (*[16]float32)(down[t:])
-			out := (*[61]float32)(pcm[64*t+2:])
-			out[2*j-2] = a[15]*w[0] - b[14]*w[1] + a[13]*w[2] - b[12]*w[3] +
-				a[11]*w[4] - b[10]*w[5] + a[9]*w[6] - b[8]*w[7] +
-				a[7]*w[8] - b[6]*w[9] + a[5]*w[10] - b[4]*w[11] +
-				a[3]*w[12] - b[2]*w[13] + a[1]*w[14] - b[0]*w[15]
-			out[62-2*j] = -(a[15]*v[0] + b[14]*v[1] + a[13]*v[2] + b[12]*v[3] +
-				a[11]*v[4] + b[10]*v[5] + a[9]*v[6] + b[8]*v[7] +
-				a[7]*v[8] + b[6]*v[9] + a[5]*v[10] + b[4]*v[11] +
-				a[3]*v[12] + b[2]*v[13] + a[1]*v[14] + b[0]*v[15])
-		}
+		// Row j gives the samples 2*j and 64-2*j of each time slot.
+		windowSlots((*[17*64 + 1]float32)(pcm[2*j:]), (*[17*64 + 1]float32)(pcm[64-2*j:]),
+			&h[16+j], &h[16-j], &win[j], &win[32-j])
 	}
 	for i := range h {
-		copy(h[i][:15], h[i][18:])
+		copy(h[i][:15], h[i][n:])
+	}
+}
+
+// windowRow computes one sample of lo and one of hi in each of 18 time
+// slots, 64 values apart, from the history of two DCT outputs: w weighs
+// them for lo, v for hi.
+func windowRow(lo, hi *[17*64 + 1]float32, up, down *[33]float32, w, v *[16]float32) {
+	for t := range 18 {
+		a, b := (*[16]float32)(up[t:]), (*[16]float32)(down[t:])
+		lo[64*t] = a[15]*w[0] - b[14]*w[1] + a[13]*w[2] - b[12]*w[3] +
+			a[11]*w[4] - b[10]*w[5] + a[9]*w[6] - b[8]*w[7] +
+			a[7]*w[8] - b[6]*w[9] + a[5]*w[10] - b[4]*w[11] +
+			a[3]*w[12] - b[2]*w[13] + a[1]*w[14] - b[0]*w[15]
+		hi[64*t] = -(a[15]*v[0] + b[14]*v[1] + a[13]*v[2] + b[12]*v[3] +
+			a[11]*v[4] + b[10]*v[5] + a[9]*v[6] + b[8]*v[7] +
+			a[7]*v[8] + b[6]*v[9] + a[5]*v[10] + b[4]*v[11] +
+			a[3]*v[12] + b[2]*v[13] + a[1]*v[14] + b[0]*v[15])
 	}
 }
 

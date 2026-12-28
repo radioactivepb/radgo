@@ -188,7 +188,9 @@ func (d *Reader) seek(frame int64) error {
 func (d *Reader) approach(frame int64, start, final bool) (bool, error) {
 	d.reset()
 	d.dec.restart(start)
-	known := start || final
+	// Layers I and II have no main data in earlier frames.
+	layer3 := d.w.h.layer == 3
+	known := start || final || !layer3
 	for began := false; ; {
 		pos := d.w.pos
 		s, err := d.step()
@@ -203,7 +205,7 @@ func (d *Reader) approach(frame int64, start, final bool) (bool, error) {
 			if s.lost {
 				d.dec.tear()
 			}
-			if s.data != nil {
+			if s.data != nil && layer3 {
 				d.dec.push(s.data[s.h.mainOffset:])
 			}
 			continue

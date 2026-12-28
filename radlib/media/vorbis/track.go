@@ -154,7 +154,8 @@ func (d *Reader) fetch() {
 		if err == nil {
 			d.gaps.Read(p.Pos, len(p.Data))
 		}
-		if te := (*matroska.TrackError)(nil); errors.As(err, &te) {
+		var te *matroska.TrackError
+		if err != nil && errors.As(err, &te) {
 			if te.Track == d.id {
 				d.aheadErr = fmt.Errorf("%w: %w", errDamaged, err)
 				return

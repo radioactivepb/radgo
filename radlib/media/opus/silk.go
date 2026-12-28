@@ -579,18 +579,44 @@ func (c *silkChannel) filter(at, n, lag int, a []int32, taps *[5]int32) {
 			res[lag+2+i] = exc[i] << 1
 		}
 	}
+	c.shortTerm(at, n, a)
+}
+
+// shortTerm runs the excitation from at on through the linear predictor a,
+// of 10 or 16 taps, and applies the gain. Every sample needs the one before
+// it, which the loops keep in a register and weigh last. The order of the
+// terms of the sum does not change it, since each is rounded on its own.
+func (c *silkChannel) shortTerm(at, n int, a []int32) {
 	out := c.out[silkMaxLag+at:][:n]
 	gain := c.gain >> 6
+	exc := c.exc[at : at+n][:len(out)]
 	order := len(a)
-	for i, r := range exc {
-		last := c.syn[16+at+i-order:][:order+1]
-		v := int32(order / 2)
-		for k, t := range a {
-			v += mulQ16(last[order-1-k], t)
+	syn := c.syn[16+at-order:][:order+n]
+	prev := syn[order-1]
+	if order == 16 {
+		t := (*[16]int32)(a)
+		for i, r := range exc {
+			h := (*[17]int32)(syn[i:])
+			v := 8 + mulQ16(h[14], t[1]) + mulQ16(h[13], t[2]) + mulQ16(h[12], t[3]) +
+				mulQ16(h[11], t[4]) + mulQ16(h[10], t[5]) + mulQ16(h[9], t[6]) +
+				mulQ16(h[8], t[7]) + mulQ16(h[7], t[8]) + mulQ16(h[6], t[9]) +
+				mulQ16(h[5], t[10]) + mulQ16(h[4], t[11]) + mulQ16(h[3], t[12]) +
+				mulQ16(h[2], t[13]) + mulQ16(h[1], t[14]) + mulQ16(h[0], t[15])
+			prev = r + (v+mulQ16(prev, t[0]))<<4
+			h[16] = prev
+			out[i] = clamp16((mulQ16(prev, gain)>>7 + 1) >> 1)
 		}
-		v = r + v<<4
-		last[order] = v
-		out[i] = clamp16((mulQ16(v, gain)>>7 + 1) >> 1)
+		return
+	}
+	t := (*[10]int32)(a)
+	for i, r := range exc {
+		h := (*[11]int32)(syn[i:])
+		v := 5 + mulQ16(h[8], t[1]) + mulQ16(h[7], t[2]) + mulQ16(h[6], t[3]) +
+			mulQ16(h[5], t[4]) + mulQ16(h[4], t[5]) + mulQ16(h[3], t[6]) +
+			mulQ16(h[2], t[7]) + mulQ16(h[1], t[8]) + mulQ16(h[0], t[9])
+		prev = r + (v+mulQ16(prev, t[0]))<<4
+		h[10] = prev
+		out[i] = clamp16((mulQ16(prev, gain)>>7 + 1) >> 1)
 	}
 }
 

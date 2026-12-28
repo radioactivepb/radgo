@@ -622,7 +622,7 @@ func (c *bandCoder) pyramid(x []float32, k, blocks int, gain float32) uint {
 	i := uint64(c.d.uint(t[n][k]))
 	total := k
 	v := c.pulses[:n]
-	energy := float32(0)
+	energy := 0 // a whole number below 2^24, which a float32 takes exactly
 	for j := range v {
 		if k == 0 {
 			clear(v[j:])
@@ -630,10 +630,11 @@ func (c *bandCoder) pyramid(x []float32, k, blocks int, gain float32) uint {
 		}
 		row := &t[n-j-1]
 		p := (uint64(row[k]) + uint64(t[n-j][k])) / 2
-		minus := i >= p
-		if minus {
-			i -= p
-		}
+		// The sign, all ones for minus, without a branch: it is a coin
+		// flip. i and p are below 2^63, so the top bit of p-1-i says
+		// whether i is p or more.
+		minus := int64(p-1-i) >> 63
+		i -= p & uint64(minus)
 		was := k
 		p -= uint64(row[k])
 		for p > i {
@@ -641,14 +642,11 @@ func (c *bandCoder) pyramid(x []float32, k, blocks int, gain float32) uint {
 			p -= uint64(row[k])
 		}
 		i -= p
-		m := int32(was - k)
-		energy += float32(m * m)
-		if minus {
-			m = -m
-		}
-		v[j] = m
+		m := was - k
+		energy += m * m
+		v[j] = int32((m ^ int(minus)) - int(minus))
 	}
-	g := gain * inverseRoot(energy)
+	g := gain * inverseRoot(float32(energy))
 	for j, p := range v {
 		x[j] = g * float32(p)
 	}
@@ -696,6 +694,22 @@ func (c *bandCoder) rotate(x []float32, k, blocks int) {
 }
 
 func rotate(x []float32, stride int, cos, sin float32) {
+	if stride == 1 && len(x) >= 3 {
+		// Each step goes on from the value that the last one made, which
+		// stays in a register instead of going to memory and back.
+		a := x[0]
+		for i, b := range x[1:] {
+			x[i], a = cos*a-sin*b, cos*b+sin*a
+		}
+		x[len(x)-1] = a
+		b := x[len(x)-2]
+		for i := len(x) - 3; i >= 0; i-- {
+			a := x[i]
+			x[i+1], b = cos*b+sin*a, cos*a-sin*b
+		}
+		x[0] = b
+		return
+	}
 	for i := range len(x) - stride {
 		a, b := x[i], x[i+stride]
 		x[i], x[i+stride] = cos*a-sin*b, cos*b+sin*a

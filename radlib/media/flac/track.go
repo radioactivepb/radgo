@@ -181,7 +181,8 @@ func (t *track) next(in *input) error {
 	for !t.held {
 		t.gate.reset()
 		p, err := t.dm.ReadPacket()
-		if te := (*matroska.TrackError)(nil); errors.As(err, &te) {
+		var te *matroska.TrackError
+		if err != nil && errors.As(err, &te) {
 			if te.Track == t.id {
 				return fmt.Errorf("%w: %w", errDamaged, err)
 			}

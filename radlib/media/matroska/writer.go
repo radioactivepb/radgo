@@ -114,6 +114,9 @@ func (w *Writer) AddTrack(t media.Track) (int, error) {
 			t.SeekPreroll = 80000000
 		}
 	}
+	if t.Codec == media.CodecPCM && t.PCM.Signed && t.PCM.BitsPerSample <= 8 {
+		return 0, fmt.Errorf("matroska: 8-bit PCM is unsigned here: %w", media.ErrUnsupported)
+	}
 	scale := t.Timescale
 	if scale <= 0 {
 		scale = 1000

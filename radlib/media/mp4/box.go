@@ -5,7 +5,9 @@
 // Reader implements media.Demuxer and media.Seeker. It reads progressive
 // files (moov before or after mdat) and fragmented ones (moof/mdat
 // pairs, also from a plain io.Reader as a live stream), applies the
-// edit list, and returns samples in file order. Codec setup records are
+// edit list, and returns samples in file order; uncompressed sound, of which
+// a file counts every frame as a sample, comes up to 1,024 frames to a
+// packet. Codec setup records are
 // returned in the form media.Track documents: avcC, hvcC, av1C and vpcC
 // payloads, the AAC AudioSpecificConfig from esds, an OpusHead rebuilt
 // from dOps, and a "fLaC" header rebuilt from dfLa.

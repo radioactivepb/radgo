@@ -18,6 +18,11 @@ type stream struct {
 
 	out []float32 // where emit writes
 	add [2][2 * 240]float32
+
+	// The range decoders of a frame and of its redundant frame. They are
+	// kept here because the CELT layer holds on to the one it reads from,
+	// which would put a new one on the heap for every frame.
+	main, extra rangeDecoder
 }
 
 func newStream(channels int) *stream {
@@ -68,7 +73,7 @@ func (s *stream) decode(p *packet, data []byte, out []float32) bool {
 		return true
 	}
 	s.made = 0
-	var d rangeDecoder
+	d := &s.main
 	d.init(data)
 	const (
 		quarter = 120 // 2.5 ms
@@ -90,7 +95,7 @@ func (s *stream) decode(p *packet, data []byte, out []float32) bool {
 			s.rate = 0
 		}
 		s.out = out
-		s.silk.decode(&d, p.bandwidth, p.size, p.stereo, ch == 2, s.emit)
+		s.silk.decode(d, p.bandwidth, p.size, p.stereo, ch == 2, s.emit)
 	}
 	s.bandwidth, s.stereo = p.bandwidth, p.stereo
 
@@ -143,7 +148,7 @@ func (s *stream) decode(p *packet, data []byte, out []float32) bool {
 			lm++
 		}
 		if len(d.buf) > 1 {
-			s.celt.decode(&d, lm, start, end, p.stereo, out)
+			s.celt.decode(d, lm, start, end, p.stereo, out)
 			if d.tell() > 8*len(d.buf) || d.wrong {
 				good = false
 			}
@@ -181,9 +186,9 @@ func (s *stream) decode(p *packet, data []byte, out []float32) bool {
 // decodeExtra decodes a redundant frame.
 func (s *stream) decodeExtra(data []byte, end int, stereo bool, out []float32) {
 	clear(out)
-	var d rangeDecoder
+	d := &s.extra
 	d.init(data)
-	s.celt.decode(&d, 1, 0, end, stereo, out)
+	s.celt.decode(d, 1, 0, end, stereo, out)
 	s.final = d.rng
 }
 

@@ -52,10 +52,13 @@ func blendAVX2(dst *uint16, ds int, a *uint16, as int, b *uint16, bs int, m *uin
 //go:noescape
 func cdefAVX2(dst *uint16, ds int, src *uint16, ss, w, h int, p *CdefParams)
 
+// Where the samples of src end too soon after the last one that is needed for
+// vectors to read, the filters and Cdef are done in Go.
+
 func FilterH(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd int32, shift uint, lo, hi int32) {
 	for {
 		n := vectorWidth(w)
-		if n == 0 {
+		if n == 0 || h <= 0 || cap(src) < (h-1)*ss+max(n, 8)+7 {
 			filterHGo(dst, ds, src, ss, w, h, f, rnd, shift, lo, hi)
 			return
 		}
@@ -71,7 +74,7 @@ func FilterH(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd 
 func FilterV(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd int32, shift uint, lo, hi int32) {
 	for {
 		n := vectorWidth(w)
-		if n == 0 {
+		if n == 0 || h <= 0 || cap(src) < (h+6)*ss+max(n, 8) {
 			filterVGo(dst, ds, src, ss, w, h, f, rnd, shift, lo, hi)
 			return
 		}
@@ -84,19 +87,30 @@ func FilterV(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd 
 	}
 }
 
-// The blocks of Weigh and Blend have a power of two as their width.
+// wholeVectors reports whether blendAVX2 can do blocks of this size
+// without writing past their rows.
+func wholeVectors(w, h int) bool {
+	return h > 0 && (w == 4 || w == 8 || w >= 16 && w&15 == 0)
+}
 
 func Weigh(dst []uint16, ds int, a []uint16, as int, b []uint16, bs, w, h int, w0, w1, rnd int32, shift uint, hi int32) {
-	if !hasAVX2 || w < 4 {
-		weighGo(dst, ds, a, as, b, bs, w, h, w0, w1, rnd, shift, hi)
-		return
+	for { // VP9 cuts blocks at the edge of the frame to any multiple of 4
+		n := vectorWidth(w)
+		if n == 0 || h <= 0 {
+			weighGo(dst, ds, a, as, b, bs, w, h, w0, w1, rnd, shift, hi)
+			return
+		}
+		_, _, _ = dst[(h-1)*ds+n-1], a[(h-1)*as+n-1], b[(h-1)*bs+n-1]
+		weighAVX2(&dst[0], 2*ds, &a[0], 2*as, &b[0], 2*bs, n, h, uint32(w1)<<16|uint32(w0), rnd, int32(shift), hi)
+		if w -= n; w == 0 {
+			return
+		}
+		dst, a, b = dst[n:], a[n:], b[n:]
 	}
-	_, _, _ = dst[(h-1)*ds+w-1], a[(h-1)*as+w-1], b[(h-1)*bs+w-1]
-	weighAVX2(&dst[0], 2*ds, &a[0], 2*as, &b[0], 2*bs, w, h, uint32(w1)<<16|uint32(w0), rnd, int32(shift), hi)
 }
 
 func Blend(dst []uint16, ds int, a []uint16, as int, b []uint16, bs int, m []uint16, ms, w, h int, rnd int32, shift uint, hi int32) {
-	if !hasAVX2 || w < 4 {
+	if !hasAVX2 || !wholeVectors(w, h) {
 		blendGo(dst, ds, a, as, b, bs, m, ms, w, h, rnd, shift, hi)
 		return
 	}
@@ -105,7 +119,7 @@ func Blend(dst []uint16, ds int, a []uint16, as int, b []uint16, bs int, m []uin
 }
 
 func Cdef(dst []uint16, ds int, src []uint16, pos, ss, w, h int, p *CdefParams) {
-	if !hasAVX2 {
+	if !hasAVX2 || w != 4 && w != 8 || h <= 0 || h&1 != 0 || cap(src) < pos+(h-1+CdefPad)*ss+CdefPad+8 {
 		cdefGo(dst, ds, src, pos, ss, w, h, p)
 		return
 	}
@@ -139,7 +153,7 @@ func deblockAVX2(q0 *uint16, stride, size int, l *DeblockLimits) bool
 func transposeAVX2(dst *uint16, ds int, src *uint16, ss int)
 
 // DeblockH filters the 8 samples from pix[pos] and those above them, across a
-// horizontal edge. size is 4, 8 or 16, or 6 for the edges of VP8's macroblocks.
+// horizontal edge. size is one that deblockGo knows.
 func DeblockH(pix []uint16, pos, stride, size int, l *DeblockLimits) {
 	if !hasAVX2 {
 		deblockGo(pix, pos, stride, 1, size, l)
@@ -158,7 +172,7 @@ func DeblockV(pix []uint16, pos, stride, size int, l *DeblockLimits) {
 		return
 	}
 	var turned [16 * 8]uint16
-	if size < 16 {
+	if size < 14 {
 		_, _ = pix[pos-4], pix[pos+7*stride+3]
 		transposeAVX2(&turned[0], 16, &pix[pos-4], 2*stride)
 		if deblockAVX2(&turned[4*8], 16, size, l) {

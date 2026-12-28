@@ -115,7 +115,7 @@ func (t *frameState) wiener(dst []uint16, ds int, src []uint16, ss, w, h int, co
 	bd := uint(t.bitDepth)
 	offset := int32(1) << (bd + filterBits - round0 - 1)
 	limit := int32(1)<<(bd+1+filterBits-round0) - 1
-	s.tmp = grow(s.tmp, w*(h+7))
+	s.tmp = grow(s.tmp, w*(h+7)+codec.ReadMargin)
 	codec.FilterH(s.tmp, w, src, ss, w, h+6, &hf, 1<<(round0-1), round0, -offset, limit-offset)
 	codec.FilterV(dst, ds, s.tmp, w, w, h, &vf, 1<<(round1-1), round1, 0, 1<<bd-1)
 }

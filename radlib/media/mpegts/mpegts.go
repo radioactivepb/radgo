@@ -50,8 +50,8 @@ const (
 	DefaultMaxPacket = 32 << 20 // bytes of one packet
 )
 
-// ReaderOptions changes how a Reader reads. A nil *ReaderOptions means the
-// defaults.
+// ReaderOptions changes how a Reader reads. A nil *ReaderOptions, or a zero or
+// negative field, means the default.
 type ReaderOptions struct {
 	// Program is the number of the program to read; 0 is the first that
 	// has pictures, or else the first.

@@ -63,6 +63,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/player: SetNext plays one file after another without a gap in the sound, for albums (#721).
 - media/player: the picture follows the times that the file gives its sound, so that long recordings, whose clocks differ, stay together; gaps in the sound that a decoder leaves out are silent (#721).
 - media/player: after the sound device was gone, a video has its sound back once there is a device; a file with sound only becomes Failed and goes on with Play (#721).
+- media/subtitle: Find lists the subtitle files that lie beside a video, with the language their names say, and Sidecar.Load reads them (Experimental) (#720).
 - media/ac3 (new, Experimental): decodes AC-3 (Dolby Digital) and E-AC-3 (Dolby Digital Plus), mono to 7.1, from .ac3, .eac3, .mp4 and .mov files and from tracks of MP4, Matroska, AVI and transport streams; media/player plays them (#724).
 - media/player, widget/videoview: show the picture subtitles of Blu-ray discs and DVDs (Player.Pictures, PictureSubtitler) (#721, #720).
 - gfx: FromImage takes an *image.NRGBA at least three times as fast.
@@ -77,6 +78,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - text/vt: `ImageView.Col` is the column of a picture in the view asked for, and `Screen.Images` gives a placement the same pointer in every call, so a front end can keep what it scaled by it (#697).
 - app/update: when a swap on Windows fails and cannot be undone, the error says where the old program is now.
 - video/av1: decodes 14 to 26 times as fast: on all cores, several frames at once, with AVX2 and NEON code. 1080p runs at 44 to 114 frames a second on four 2.1 GHz cores (3 to 4 before). The build tag `purego` leaves the vector code out (#705).
+- video/av1: the deblocking filter uses AVX2 and NEON, which saves 5 to 7 percent of the processor time.
 - font/outlinetext: Lettering in a typeface unlike the templates is now mostly left as drawn, and words with a lost sign are left out (#627).
 - font/outlinetext: Better reading of dots and accents, underscores, percent signs, narrow and wide lettering, short lines, cut letters and decimal points (#627).
 - media/mp3, media/flac, media/vorbis, media/opus: Faster with the same output: MP3 1.5 to 1.6 times, FLAC 1.3 to 1.6 times, Vorbis up to 1.3 times, Opus 1.1 to 1.3 times (#715).
@@ -102,6 +104,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/matroska: sound packets are Key even when the file doesn't mark them, as GStreamer's files don't.
 - media/mp3: NewTrackReader takes the tracks "mp2" and "mp1" of transport streams.
 - media/mp3, media/opus, media/vorbis: a track in a container ends where the container says, to the sample. media/matroska, media/mp4: the length of packets and the sample rate of HE-AAC.
+- media/mp4: reading from a stream, a sample no longer takes the memory it claims before its bytes are there.
 
 ### RadUI
 

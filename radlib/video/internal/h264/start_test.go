@@ -12,14 +12,17 @@ import (
 // base, and the errors.
 func play(t testing.TB, d *Decoder, packets [][]byte, base int) (order []int, errs []error) {
 	of := map[uint64]int{}
-	take := func(show []uint64) {
-		for _, n := range show {
+	take := func(show []Output) {
+		for _, o := range show {
+			n := o.Frame
 			i, ok := of[n]
 			if !ok {
 				t.Fatalf("frame %d is shown twice or was never decoded", n)
 			}
 			delete(of, n)
-			order = append(order, i)
+			if !o.Hidden {
+				order = append(order, i)
+			}
 		}
 	}
 	for i, p := range packets {
@@ -36,6 +39,9 @@ func play(t testing.TB, d *Decoder, packets [][]byte, base int) (order []int, er
 		take(show)
 	}
 	take(d.Drain())
+	if len(of) > 0 {
+		t.Fatalf("frames that nobody hears of again: %v", of)
+	}
 	return order, errs
 }
 

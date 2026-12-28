@@ -94,8 +94,9 @@ type result struct {
 func decodeAll(t testing.TB, d *Decoder, packets [][]byte) *result {
 	r := &result{fives: map[uint64]bool{}}
 	of := map[uint64]int{}
-	shown := func(ns []uint64) {
-		for _, n := range ns {
+	shown := func(ns []Output) {
+		for _, o := range ns {
+			n := o.Frame
 			i, ok := of[n]
 			if !ok {
 				t.Fatalf("frame %d is shown twice or was never decoded", n)

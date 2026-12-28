@@ -41,7 +41,7 @@ type dpb struct {
 	sps     *SPS
 	refs    []*frame // those that are marked as references
 	waiting []*frame // decoded and not yet shown, in decoding order
-	show    []uint64
+	show    []Output
 	next    uint64 // the number of the next frame
 
 	// cur is the last frame while its second field may still follow.
@@ -126,7 +126,7 @@ func (d *dpb) add(p, next *picture) (ok bool, err error) {
 	case Bottom:
 		f.poc[0] = f.poc[1]
 	}
-	p.Frame, p.Slot, p.POC = f.number, f.slot, f.poc
+	p.Frame, p.Slot, p.POC, p.Second = f.number, f.slot, f.poc, second
 	p.Complete = f.fields == Both || next == nil || !d.second(f, next)
 	for _, r := range d.refs {
 		x := Ref{
@@ -223,9 +223,7 @@ func (d *dpb) showFirst() {
 			first = i
 		}
 	}
-	if !d.waiting[first].hidden {
-		d.show = append(d.show, d.waiting[first].number)
-	}
+	d.show = append(d.show, Output{d.waiting[first].number, d.waiting[first].hidden})
 	d.waiting = slices.Delete(d.waiting, first, first+1)
 }
 

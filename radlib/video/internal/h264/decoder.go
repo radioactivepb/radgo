@@ -41,6 +41,7 @@ type Picture struct {
 	// same packet. If the second comes in another packet it is true for both,
 	// since nobody can know that it will.
 	Complete bool
+	Second   bool // the second field of a frame
 
 	// Slot is where to decode to. The slot is in use as long as a picture has
 	// it among its Refs, and otherwise until the frame is complete.
@@ -63,6 +64,14 @@ type Ref struct {
 	NonExisting bool   // a frame that is missing in the stream; the slot was never decoded to
 	FrameNum    uint16 // or LongTermFrameIdx
 	POC         [2]int32
+}
+
+// Output is a frame that is to be shown now, or never. Each frame comes once.
+type Output struct {
+	Frame uint64
+	// Hidden is set after a start in the middle of a stream for frames that
+	// refer to ones before it, and so can't be right.
+	Hidden bool
 }
 
 // Decoder keeps the state of a stream. The zero value is not ready, see New.
@@ -245,11 +254,11 @@ func (d *Decoder) units(b []byte, f func(nal []byte)) error {
 }
 
 // Decode takes a packet: one frame, or two fields. It returns the pictures to
-// decode, in that order, and after them the frames to show, by their numbers.
+// decode, in that order, and what to show after them.
 // An error is about a part of the packet; what is returned with it is good.
 //
 // The pictures refer to the packet's bytes.
-func (d *Decoder) Decode(packet []byte) (pics []Picture, show []uint64, err error) {
+func (d *Decoder) Decode(packet []byte) (pics []Picture, show []Output, err error) {
 	fail := func(e error) {
 		if err == nil {
 			err = e
@@ -315,7 +324,7 @@ func (d *Decoder) Decode(packet []byte) (pics []Picture, show []uint64, err erro
 
 // Drain returns the frames that are left, in the order to show them. After it
 // the stream begins anew.
-func (d *Decoder) Drain() []uint64 {
+func (d *Decoder) Drain() []Output {
 	d.buf.endFrame()
 	d.buf.showAll()
 	show := d.buf.show

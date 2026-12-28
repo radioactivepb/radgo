@@ -47,6 +47,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/mpegts (Experimental): MPEG transport streams (.ts, .m2ts and the segments of HTTP live streams), with seeking (#720).
 - media/aac (Experimental): AAC sound: AAC-LC, HE-AAC and HE-AAC v2, mono to 7.1, from .m4a, .mp4, .caf and .aac files and from the tracks of videos, with exact seeks (#718).
 - media/player (Experimental): plays video and sound files in a few lines: it decodes ahead, plays the sound and gives the picture that belongs to the moment, with exact and fast seeking, single steps, speed, volume and choice of tracks (#721). It opens what media/demux does and sound files, gives the subtitles of a file or of a script beside it (Cues, AddSubtitles) and its title and chapters.
+- media/player/remote (Experimental): plays a file or an HTTP Live Streaming stream from a web address (#721).
+- media/player: Options.ReadAhead and Buffered for slow sources, Options.Closer, and seeks forward that stay within what was read take no new reading (#721).
 - media/avi: new (Experimental), reads AVI files, those over 2 GB included, and seeks in them with or without an index.
 - media/demux: new (Experimental), opens MP4, Matroska, WebM, Ogg, MPEG transport streams and AVI by what is in the file, and gives title, chapters and duration.
 - media: CodecMPEG1 and CodecMPEG2, used by the MP4, Matroska, transport stream and AVI readers. MP4 files called such a track "mp4v" before, Matroska files "V_MPEG1" or "V_MPEG2".

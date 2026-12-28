@@ -281,7 +281,7 @@ func TestDecoder(t *testing.T) {
 		t.Error(c)
 	}
 
-	for _, codec := range []string{"S_HDMV/PGS", "S_VOBSUB", "stpp", ""} {
+	for _, codec := range []string{media.CodecPGS, media.CodecVobSub, "stpp", ""} {
 		if _, err := NewDecoder(media.Track{Codec: codec, Timescale: 1000}); !errors.Is(err, media.ErrUnsupported) || !errors.Is(err, errors.ErrUnsupported) {
 			t.Errorf("%q: %v", codec, err)
 		}

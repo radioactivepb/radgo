@@ -686,6 +686,10 @@ func codecName(id string) string {
 		return media.CodecH265
 	case id == "V_THEORA":
 		return media.CodecTheora
+	case id == "S_HDMV/PGS":
+		return media.CodecPGS
+	case id == "S_VOBSUB":
+		return media.CodecVobSub
 	case id == "V_MPEG1":
 		return media.CodecMPEG1
 	case id == "V_MPEG2":
@@ -743,6 +747,10 @@ func codecID(t media.Track) string {
 		return "V_MPEGH/ISO/HEVC"
 	case media.CodecTheora:
 		return "V_THEORA"
+	case media.CodecPGS:
+		return "S_HDMV/PGS"
+	case media.CodecVobSub:
+		return "S_VOBSUB"
 	case media.CodecMPEG1:
 		return "V_MPEG1"
 	case media.CodecMPEG2:

@@ -165,6 +165,12 @@ func parseStsd(t *media.Track, p []byte) error {
 		if t.Kind != media.KindAudio || !pcmEntry(t, format, e.data, cs) {
 			t.Codec = format
 		}
+	case "mp4s":
+		// Subpictures of DVDs, as Nero and ffmpeg store them.
+		t.Codec = format
+		if oti, dsi := parseEsds(find(cs, "esds")); oti == 0xe0 {
+			t.Codec, t.CodecPrivate = media.CodecVobSub, dsi
+		}
 	case "wvtt":
 		t.Codec = media.CodecWebVTT
 		t.CodecPrivate = find(cs, "vttC")

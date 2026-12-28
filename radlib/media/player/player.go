@@ -55,6 +55,19 @@ type Options struct {
 	// Video is the ID of the video track to show and Audio that of the
 	// sound track to play: 0 for the file's default one, Off for none.
 	Video, Audio int
+	// Subtitle is the ID of the subtitle track to show at the start: 0 for
+	// one that the file wants shown always, if it has any, Off for none.
+	Subtitle int
+
+	// ReadAhead is how much of the file is read ahead; 0 is the same as 2
+	// seconds. A slow source, such as one on the network, needs more. No
+	// more than some 48 MiB are held.
+	ReadAhead time.Duration
+
+	// Closer, if not nil, is closed by Close, which waits for a read of the
+	// file that is under way: that read should end then. If opening fails
+	// it stays open.
+	Closer io.Closer
 
 	// Decode is passed on to decode.Open.
 	Decode *decode.Options
@@ -94,13 +107,16 @@ func (s State) String() string {
 // Player plays one file. Make it with OpenFile, Open or New, and close it when
 // it is no longer needed.
 type Player struct {
-	opt     Options
-	closer  io.Closer
-	tracks  []media.Track
-	can     bool // seek
-	again   func() (media.Demuxer, error)
-	output  openOutput
-	decoder openDecoder
+	opt      Options
+	closer   io.Closer
+	tracks   []media.Track // of the file
+	texts    *texts
+	can      bool // seek
+	chapters []media.Chapter
+	title    string
+	again    func() (media.Demuxer, error)
+	output   openOutput
+	decoder  openDecoder
 
 	// Its lock is taken before mu: don't call it with mu held.
 	clock *clock
@@ -111,27 +127,33 @@ type Player struct {
 	screen *screen
 	voice  *voice
 
-	mu       sync.Mutex
-	play     bool    // what the user wants
-	seek     *seekTo // not begun yet
-	seeking  *seekTo // begun, and no frame yet
-	rebuild  bool    // other tracks are wanted
-	split    bool    // so is a second feed
-	resync   bool    // the picture was stepped away from the sound
-	video    int     // IDs of the tracks, or Off
-	audio    int
-	loop     bool
-	speed    float64
-	volume   float64
-	muted    bool
-	state    State
-	waiting  bool
-	err      error
-	videoErr error
-	audioErr error
-	duration time.Duration
-	device   string
-	closed   bool
+	mu        sync.Mutex
+	play      bool    // what the user wants
+	seek      *seekTo // not begun yet
+	seeking   *seekTo // begun, and no frame yet
+	rebuild   bool    // other tracks are wanted
+	split     bool    // so is a second feed
+	resync    bool    // the picture was stepped away from the sound
+	video     int     // IDs of the tracks, or Off
+	audio     int
+	subtitle  int
+	all       []media.Track // with those of AddSubtitles
+	loop      bool
+	speed     float64
+	volume    float64
+	muted     bool
+	state     State
+	waiting   bool
+	err       error
+	videoErr  error
+	audioErr  error
+	duration  time.Duration
+	device    string
+	closed    bool
+	recalling bool // remember runs
+
+	recalls chan time.Duration // where to
+	helpers sync.WaitGroup
 
 	kick     chan struct{}
 	stopped  chan struct{} // closed when control has ended
@@ -166,7 +188,6 @@ func OpenFile(name string, o *Options) (*Player, error) {
 func Open(r io.Reader, o *Options) (*Player, error) { return open(r, nil, o) }
 
 func open(r io.Reader, c io.Closer, o *Options) (*Player, error) {
-	const n = 64
 	var head []byte
 	p := newPlayer(o)
 	p.closer = c
@@ -177,7 +198,7 @@ func open(r io.Reader, c io.Closer, o *Options) (*Player, error) {
 		ok, base = err == nil, at
 	}
 	if ok {
-		head = make([]byte, n)
+		head = make([]byte, headSize)
 		k, err := io.ReadFull(rs, head)
 		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
 			return nil, err
@@ -194,7 +215,7 @@ func open(r io.Reader, c io.Closer, o *Options) (*Player, error) {
 	} else {
 		b := bufio.NewReaderSize(r, 1<<16)
 		var err error
-		if head, err = b.Peek(n); err != nil && err != io.EOF {
+		if head, err = b.Peek(headSize); err != nil && err != io.EOF {
 			return nil, err
 		}
 		head = slices.Clone(head)
@@ -230,7 +251,7 @@ func newPlayer(o *Options) *Player {
 	p := &Player{
 		output: systemOutput, decoder: systemDecoder,
 		speed: 1, volume: 1,
-		kick: make(chan struct{}, 1), stopped: make(chan struct{}),
+		kick: make(chan struct{}, 1), recalls: make(chan time.Duration, 1), stopped: make(chan struct{}),
 		news: make(chan struct{}, 1), change: make(chan struct{}),
 		watchers: map[int]func(){},
 	}
@@ -261,6 +282,26 @@ func newPlayer(o *Options) *Player {
 // start opens the tracks of a container and begins to run.
 func (p *Player) start(d media.Demuxer) (*Player, error) {
 	p.tracks = slices.Clone(d.Tracks())
+	p.all, p.texts = p.tracks, newTexts(p.tracks)
+	if c, ok := d.(interface{ Chapters() []media.Chapter }); ok {
+		p.chapters = c.Chapters()
+	}
+	if c, ok := d.(interface{ Title() string }); ok {
+		p.title = c.Title()
+	}
+	if c, ok := d.(interface{ Duration() time.Duration }); ok {
+		p.duration = max(c.Duration(), 0)
+	}
+	p.subtitle = p.opt.Subtitle
+	if t := p.find(p.subtitle); p.subtitle != Off && (t == nil || t.Kind != media.KindSubtitle || p.texts.check(t.ID) != nil) {
+		p.subtitle = Off
+		for _, t := range p.tracks {
+			if t.Kind == media.KindSubtitle && t.Forced && p.texts.check(t.ID) == nil {
+				p.subtitle = t.ID
+				break
+			}
+		}
+	}
 	p.video = p.choose(media.KindVideo, p.opt.Video)
 	p.audio = p.choose(media.KindAudio, p.opt.Audio)
 	p.feed = p.newFeed(d)
@@ -292,7 +333,8 @@ func (p *Player) startSound(dec audio.Decoder) (*Player, error) {
 		t.Duration = n
 		p.duration = media.ToDuration(n, t.Timescale)
 	}
-	p.tracks, p.video, p.audio = []media.Track{t}, Off, 1
+	p.tracks, p.video, p.audio, p.subtitle = []media.Track{t}, Off, 1, Off
+	p.all, p.texts = p.tracks, newTexts(nil)
 	v, err := newVoice(t, nil, dec, &p.opt, 1, noPicture, p.poke)
 	if err != nil {
 		return nil, err
@@ -307,6 +349,15 @@ func noPicture() (time.Duration, bool) { return 0, true }
 
 func (p *Player) newFeed(d media.Demuxer) *feed {
 	f := newFeed(d)
+	if p.opt.ReadAhead > 0 {
+		f.ahead = p.opt.ReadAhead
+	}
+	for _, t := range p.tracks {
+		if t.Kind == media.KindSubtitle {
+			f.texts = append(f.texts, t.ID)
+		}
+	}
+	f.text = p.text
 	f.apart = func(l *lane) {
 		p.mu.Lock()
 		ok := p.again != nil && p.second == nil && p.can
@@ -614,6 +665,9 @@ func (p *Player) place(to *seekTo) {
 		if p.state != Playing {
 			p.state = Paused
 		}
+		if !to.key && p.seek == nil {
+			p.recall(t)
+		}
 	}
 	p.mu.Unlock()
 	p.changed()
@@ -905,6 +959,26 @@ func (p *Player) jump(to seekTo) error {
 	return nil
 }
 
+// Buffered returns up to which moment the file has been read ahead, or 0 if
+// that isn't known.
+func (p *Player) Buffered() time.Duration {
+	p.mu.Lock()
+	fs := [2]*feed{p.feed, p.second}
+	p.mu.Unlock()
+	end, known := time.Duration(math.MaxInt64), false
+	for _, f := range fs {
+		if f != nil {
+			if t, ok := f.buffered(); ok {
+				end, known = min(end, t), true
+			}
+		}
+	}
+	if !known {
+		return 0
+	}
+	return max(end, 0)
+}
+
 // CanSeek reports whether Seek works.
 func (p *Player) CanSeek() bool { return p.can }
 
@@ -1080,10 +1154,15 @@ func (p *Player) Loop() bool {
 	return p.loop
 }
 
-// Tracks returns the file's tracks. Do not change the slice.
-func (p *Player) Tracks() []media.Track { return p.tracks }
+// Tracks returns the file's tracks and those of AddSubtitles. Do not change the
+// slice.
+func (p *Player) Tracks() []media.Track {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.all
+}
 
-// Track returns the ID of the video or sound track that is chosen, or Off.
+// Track returns the ID of the track of a kind that is chosen, or Off.
 func (p *Player) Track(k media.Kind) int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -1092,13 +1171,18 @@ func (p *Player) Track(k media.Kind) int {
 		return p.video
 	case media.KindAudio:
 		return p.audio
+	case media.KindSubtitle:
+		return p.subtitle
 	}
 	return Off
 }
 
-// SetTrack chooses another video or sound track by its ID, or Off, and goes on
-// where the Player is. That needs a file that can seek.
+// SetTrack chooses another track of a kind by its ID, or Off, and goes on where
+// the Player is. For picture and sound that needs a file that can seek.
 func (p *Player) SetTrack(k media.Kind, id int) error {
+	if k == media.KindSubtitle {
+		return p.setSubtitle(id)
+	}
 	if id != Off {
 		if t := p.find(id); t == nil || t.Kind != k {
 			return fmt.Errorf("player: the file has no %v track %d", k, id)
@@ -1126,6 +1210,29 @@ func (p *Player) SetTrack(k media.Kind, id int) error {
 	}
 	*at, p.rebuild = id, true
 	p.poke()
+	return nil
+}
+
+func (p *Player) setSubtitle(id int) error {
+	if id != Off {
+		if !slices.ContainsFunc(p.Tracks(), func(t media.Track) bool { return t.ID == id && t.Kind == media.KindSubtitle }) {
+			return fmt.Errorf("player: the file has no subtitle track %d", id)
+		}
+		if err := p.texts.check(id); err != nil {
+			return err
+		}
+	}
+	p.mu.Lock()
+	same := p.subtitle == id
+	p.subtitle = id
+	p.mu.Unlock()
+	now := p.Position()
+	p.mu.Lock()
+	p.recall(now)
+	p.mu.Unlock()
+	if !same {
+		p.changed()
+	}
 	return nil
 }
 
@@ -1245,14 +1352,19 @@ func (p *Player) Close() error {
 	was := p.closed
 	p.closed = true
 	p.mu.Unlock()
+	var err error
+	if p.opt.Closer != nil && !was {
+		err = p.opt.Closer.Close()
+	}
 	p.poke()
 	<-p.stopped
+	p.helpers.Wait()
 	if was {
 		return nil
 	}
 	p.changed()
 	if p.closer != nil {
-		return p.closer.Close()
+		err = errors.Join(err, p.closer.Close())
 	}
-	return nil
+	return err
 }

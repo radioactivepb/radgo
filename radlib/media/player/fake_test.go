@@ -30,6 +30,14 @@ type film struct {
 	apart      int // how many packets the sound lies behind the picture in the file
 	size       int // of a video packet
 	noSeek     bool
+	noPos      bool   // nothing says where packets lie
+	texts      []text // subtitles, in track 3
+	forced     bool   // they are
+}
+
+type text struct {
+	from, to int // milliseconds
+	s        string
 }
 
 func (m film) demuxer() media.Demuxer {
@@ -61,10 +69,20 @@ func (m film) demuxer() media.Demuxer {
 		at := i + m.soundStart
 		ps = append(ps, timed{media.Packet{Track: 2, PTS: int64(at), DTS: int64(at), Duration: int64(n), Key: true, Data: data}, at + m.apart})
 	}
+	if m.texts != nil {
+		d.tracks = append(d.tracks, media.Track{ID: 3, Kind: media.KindSubtitle, Codec: media.CodecText, Timescale: 1000, Forced: m.forced},
+			media.Track{ID: 4, Kind: media.KindSubtitle, Codec: "pictures", Timescale: 1000})
+	}
+	for _, x := range m.texts {
+		ps = append(ps, timed{media.Packet{Track: 3, PTS: int64(x.from), DTS: int64(x.from), Duration: int64(x.to - x.from), Key: true, Data: []byte(x.s)}, x.from})
+	}
 	slices.SortStableFunc(ps, func(a, b timed) int { return a.at - b.at })
 	pos := int64(100)
 	for _, p := range ps {
 		p.p.Pos = pos
+		if m.noPos {
+			p.p.Pos = -1
+		}
 		pos += int64(len(p.p.Data))
 		d.packets = append(d.packets, p.p)
 	}
@@ -82,6 +100,10 @@ type filmReader struct {
 	stall   func() // called before each read
 	fail    error  // in place of the end
 	seeks   int
+}
+
+func (d *filmReader) Chapters() []media.Chapter {
+	return []media.Chapter{{Title: "One", End: 5 * time.Second}, {Title: "Two", Start: 5 * time.Second}}
 }
 
 func (d *filmReader) Tracks() []media.Track { return d.tracks }

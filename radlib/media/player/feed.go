@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	readAhead = 2 * time.Second // that a feed keeps of each track
+	readAhead = 2 * time.Second // that a feed keeps of each track, if not told otherwise
 	softBytes = 48 << 20        // at which it stops reading ahead
 	hardBytes = 128 << 20       // at which it gives up finding a track's next packet
 )
@@ -30,7 +30,12 @@ var (
 // feed reads the packets of a file ahead and sorts them by track. A lane has
 // those of one track; packets of other tracks are dropped.
 type feed struct {
-	d media.Demuxer
+	d     media.Demuxer
+	ahead time.Duration // to keep of each track
+
+	// text, if not nil, is given the packets of the tracks in texts.
+	texts []int
+	text  func(media.Packet)
 
 	io sync.Mutex // held while d is used; taken before mu
 
@@ -74,7 +79,7 @@ type item struct {
 // newFeed returns a feed that is halted, so that lanes can be added before it
 // reads anything.
 func newFeed(d media.Demuxer) *feed {
-	f := &feed{d: d, halted: true, done: make(chan struct{})}
+	f := &feed{d: d, ahead: readAhead, halted: true, done: make(chan struct{})}
 	f.need.L, f.have.L = &f.mu, &f.mu
 	go f.run()
 	return f
@@ -131,9 +136,18 @@ func (f *feed) wants() bool {
 			}
 			continue
 		}
-		low = low || l.err == nil && l.ahead() < readAhead
+		low = low || l.err == nil && l.ahead() < f.ahead
 	}
 	return low && f.bytes < softBytes
+}
+
+// read reads a packet. io is held.
+func (f *feed) read() (media.Packet, error) {
+	p, err := f.d.ReadPacket()
+	if err == nil && slices.Contains(f.texts, p.Track) {
+		f.text(p)
+	}
+	return p, err
 }
 
 func (f *feed) run() {
@@ -153,7 +167,7 @@ func (f *feed) run() {
 		ok := !f.closed && f.wants() // a seek may have come first
 		f.mu.Unlock()
 		if ok {
-			p, err := f.d.ReadPacket()
+			p, err := f.read()
 			f.mu.Lock()
 			f.put(p, err)
 			f.mu.Unlock()
@@ -251,7 +265,7 @@ func (f *feed) probe(g *goal) ([]media.Packet, error) {
 	g.known, g.start, g.key, g.pts = true, -1, -1, 0
 	var read []media.Packet
 	for size := 0; size < hardBytes; {
-		p, err := f.d.ReadPacket()
+		p, err := f.read()
 		var te *matroska.TrackError
 		if errors.As(err, &te) {
 			continue
@@ -286,6 +300,9 @@ func (f *feed) probe(g *goal) ([]media.Packet, error) {
 // file: so the feed begins at the goal that lies first and leaves out what the
 // other lanes don't need. A goal that was known before isn't looked up again.
 func (f *feed) seek(goals ...*goal) error {
+	if f.forward(goals) {
+		return nil
+	}
 	f.io.Lock()
 	defer f.io.Unlock()
 	f.mu.Lock()
@@ -298,6 +315,12 @@ func (f *feed) seek(goals ...*goal) error {
 	var read []media.Packet
 	var at, first *goal // where the demuxer is, and where it should be
 	for _, g := range goals {
+		if at != nil && at.start < 0 && len(read) > 0 {
+			// Nothing tells which lies first, as in a stream over the
+			// network. Those begin with a part that has all tracks, so
+			// one place will do.
+			break
+		}
 		if !g.known {
 			var err error
 			if read, err = f.probe(g); err != nil {
@@ -328,6 +351,48 @@ func (f *feed) seek(goals ...*goal) error {
 	}
 	f.need.Signal()
 	return nil
+}
+
+// forward moves the lanes of all goals within what has been read already, if it
+// holds what they need. This spares a stream over the network the reading.
+func (f *feed) forward(goals []*goal) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(goals) != len(f.lanes) {
+		return false
+	}
+	at := make([]int, len(goals))
+	for i, g := range goals {
+		l := g.l
+		scale := max(l.track.Timescale, 1)
+		// A decoder is fine with beginning earlier. What a container has
+		// the sound's time moved by is far less than this.
+		t := g.t
+		if l.track.Kind == media.KindAudio {
+			t -= time.Duration(l.track.SeekPreroll) + 200*time.Millisecond
+		}
+		n := len(l.items)
+		if l.err != nil || n == 0 || g.t < 0 || media.ToDuration(l.items[n-1].p.PTS, scale) < g.t {
+			return false
+		}
+		at[i] = -1
+		for k, it := range l.items {
+			if it.err == nil && it.p.Key && media.ToDuration(it.p.PTS, scale) <= t {
+				at[i] = k
+			}
+		}
+		if at[i] < 0 {
+			return false
+		}
+	}
+	for i, g := range goals {
+		g.l.drop(at[i])
+		p := g.l.items[0].p
+		g.known, g.start, g.key, g.pts = true, p.Pos, p.Pos, p.PTS
+	}
+	f.halted = false
+	f.need.Signal()
+	return true
 }
 
 // Tracks implements media.Demuxer.
@@ -402,11 +467,33 @@ func (l *lane) skip(t time.Duration) int {
 	if n == 0 {
 		return 0
 	}
+	l.drop(n)
+	f.need.Signal()
+	return n
+}
+
+// drop drops the first n packets. f.mu is held.
+func (l *lane) drop(n int) {
 	for i := range n {
-		f.bytes -= len(l.items[i].p.Data)
+		l.f.bytes -= len(l.items[i].p.Data)
 		l.items[i] = item{}
 	}
 	l.items = l.items[n:]
-	f.need.Signal()
-	return n
+}
+
+// buffered returns the time up to which every lane has packets, and whether it
+// is known.
+func (f *feed) buffered() (time.Duration, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	end, ok := time.Duration(math.MaxInt64), false
+	for _, l := range f.lanes {
+		if n := len(l.items); n > 0 {
+			p := l.items[n-1].p
+			end, ok = min(end, media.ToDuration(p.DTS+p.Duration, max(l.track.Timescale, 1))), true
+		} else if f.err == nil && l.err == nil {
+			return 0, false
+		}
+	}
+	return end, ok
 }

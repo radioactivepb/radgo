@@ -23,8 +23,22 @@
 // The text of a cue is plain: the markup of the file is in Cue.Runs. What is
 // read of the styling is bold, italic, underline, strike-out, colours, font,
 // size, alignment and position. Animations, karaoke timing, vector drawings
-// and fonts attached to a script are left out, and so are subtitles that are
-// pictures (PGS, VobSub, DVB).
+// and fonts attached to a script are left out.
+//
+// Subtitles of Blu-ray discs (PGS) and DVDs (VobSub) are pictures, not text.
+// A PictureDecoder turns their tracks' packets into Screens, SUPReader reads
+// .sup files and OpenVobSub a pair of .idx and .sub files:
+//
+//	d, err := subtitle.NewPictureDecoder(track)
+//	...
+//	screens, err := d.Decode(packet)
+//	for _, s := range screens {
+//		for _, p := range s.Pictures {
+//			draw(p.Image, p.X, p.Y, s.Width, s.Height)
+//		}
+//	}
+//
+// The picture subtitles of digital television (DVB) are not read.
 //
 // Files are hostile input: ReadOptions bounds what one may take.
 //

@@ -50,7 +50,7 @@ const (
 )
 
 // ReaderOptions bounds what a Reader loads into memory. A nil
-// *ReaderOptions or a zero field means the default.
+// *ReaderOptions, or a zero or negative field, means the default.
 type ReaderOptions struct {
 	MaxHeader int64
 	MaxPacket int64

@@ -184,7 +184,7 @@ Tracks returns the file's streams; their IDs count from 1. Do not change the sli
 <a name="ReaderOptions"></a>
 ## type ReaderOptions
 
-ReaderOptions bounds what a Reader loads into memory. A nil \*ReaderOptions or a zero field means the default.
+ReaderOptions bounds what a Reader loads into memory. A nil \*ReaderOptions, or a zero or negative field, means the default.
 
 ```go
 type ReaderOptions struct {

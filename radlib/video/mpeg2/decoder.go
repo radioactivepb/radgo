@@ -72,8 +72,9 @@ var (
 	ErrTooLarge = errors.New("mpeg2: frame exceeds the pixel limit")
 )
 
-// DefaultMaxPixels bounds the area of a frame when Decoder.MaxPixels is zero.
-const DefaultMaxPixels = 1 << 28
+// DefaultMaxPixels bounds the area of a frame when Decoder.MaxPixels is zero:
+// 8192x8192, as a few bytes can ask for a frame of any size.
+const DefaultMaxPixels = 1 << 26
 
 // Decoder decodes an MPEG-2 or MPEG-1 stream. The zero value is ready to use.
 // A Decoder is for one goroutine at a time, though it starts others itself.

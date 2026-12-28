@@ -3,7 +3,9 @@ package audio_test
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -211,5 +213,47 @@ func TestGaplessFiles(t *testing.T) {
 				t.Errorf("%d frames late", late)
 			}
 		})
+	}
+}
+
+// overPadded says of every packet that it is nothing but padding, for longer
+// than a time.Duration can be rounded.
+type overPadded struct{ media.Demuxer }
+
+func (o overPadded) ReadPacket() (media.Packet, error) {
+	p, err := o.Demuxer.ReadPacket()
+	p.Padding = math.MaxInt64
+	return p, err
+}
+
+func TestHugePadding(t *testing.T) {
+	for _, name := range []string{"../opus/testdata/a.opus", "../vorbis/testdata/stereo.ogg", "../aac/testdata/lc.m4a", "../matroska/testdata/gst.mkv"} {
+		f, err := os.Open(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		d, err := demux.Open(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dm := overPadded{d}
+		var r audio.Decoder
+		if name == "../matroska/testdata/gst.mkv" {
+			r, err = mp3.NewTrackReader(dm, 0, nil)
+		} else {
+			r, err = openTrack(dm)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		buf := make([]float32, 4096*r.Format().Channels)
+		for {
+			if _, err := r.ReadFloat32(buf); err == io.EOF {
+				break
+			} else if err != nil && !errors.Is(err, audio.ErrDamaged) {
+				t.Fatalf("%s: %v", name, err)
+			}
+		}
 	}
 }

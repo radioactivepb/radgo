@@ -216,7 +216,7 @@ func (t *track) take(p *media.Packet) {
 	t.vague = !t.exact && (l.early || !l.settled) && p.PTS <= l.first
 	t.missing = min(max(l.samples(p.Duration), 0), maxPacket)
 	t.timed = p.Duration
-	t.padding = media.FromDuration(max(p.Padding, 0)+time.Second/(2*SampleRate), SampleRate) // to the nearest
+	t.padding = media.FromDuration(min(max(p.Padding, 0), time.Hour)+time.Second/(2*SampleRate), SampleRate) // to the nearest
 	if t.timed == 0 && !t.exact {
 		t.timed = -1 // not known
 	}

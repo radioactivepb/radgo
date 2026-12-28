@@ -987,7 +987,7 @@ func (rd *Reader) step() error {
 			case idReferenceBlock:
 				ref = true
 			case idDiscardPadding:
-				pad = readInt(d)
+				pad = min(readInt(d), int64(time.Hour)) // no packet is longer
 			}
 			return nil
 		})

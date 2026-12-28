@@ -246,7 +246,7 @@ func (r *Reader) Next() (lo, hi int, silent bool, err error) {
 		r.lost = false
 		// The last packet of a file says in this way how much of it counts.
 		if p.Padding > 0 {
-			n -= int(min(media.FromDuration(p.Padding+time.Second/time.Duration(2*r.Rate), int64(r.Rate)), int64(n)))
+			n -= int(min(media.FromDuration(min(p.Padding, time.Hour)+time.Second/time.Duration(2*r.Rate), int64(r.Rate)), int64(n)))
 		} else if span > 0 && span < int64(n)-r.tick {
 			n = int(span)
 		}

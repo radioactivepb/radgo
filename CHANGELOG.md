@@ -64,6 +64,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/player, widget/videoview: show the picture subtitles of Blu-ray discs and DVDs (Player.Pictures, PictureSubtitler) (#721, #720).
 - gfx: FromImage takes an *image.NRGBA at least three times as fast.
 - media/mpegps (new, Experimental): reads MPEG program streams, the .mpg and .vob files of DVDs and Video CDs: MPEG-1 and MPEG-2 video, MPEG, AC-3, DTS and PCM sound, subtitle pictures, seeking; encrypted discs are refused. media/demux opens them.
+- media/mp4: reads the delay and the padding that iTunes writes for AAC, so that albums play without gaps (#718).
+- media, media/matroska: Packet.Padding, how much of the end of a packet is to be left out (Experimental).
+- media/aac: the build tag radgo_no_heaac builds a program without the code of HE-AAC; such files then play by their AAC-LC core (#718).
 
 #### Changed
 
@@ -94,6 +97,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - sys/dbusapp: the program's name is free when Close returns, so that another copy can start at once.
 - media/matroska: sound packets are Key even when the file doesn't mark them, as GStreamer's files don't.
 - media/mp3: NewTrackReader takes the tracks "mp2" and "mp1" of transport streams.
+- media/mp3, media/opus, media/vorbis: a track in a container ends where the container says, to the sample. media/matroska, media/mp4: the length of packets and the sample rate of HE-AAC.
 
 ### RadUI
 

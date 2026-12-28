@@ -57,8 +57,9 @@ const maxTrim = 1 << 45
 // Samples that the container hides at the start (Track.CodecDelay) are
 // left out: position 0 is the first one after them. If it hides none, a
 // LAME header in the first packet is used. Padding at the end is left out
-// when the container says how long it is (Track.ExactEnd, Packet.Padding). A jump in the times of the
-// packets stands for lost ones and is reported as damage.
+// when the container says how long it is (Track.ExactEnd, Packet.Padding). A
+// jump in the times of the packets stands for lost ones and is reported as
+// damage.
 //
 // The Reader calls d.ReadPacket and drops the packets of other tracks;
 // NewTrackReader reads up to the packet with the first sample that is not
@@ -261,7 +262,7 @@ func (t *track) next(w *walker) (step, error) {
 		t.rest = nil
 	}
 	if t.pad > 0 && len(t.rest) == 0 {
-		w.cut = int(min(nearest(t.pad, h.rate), int64(h.samples)))
+		w.cut = int(min(nearest(min(t.pad, time.Hour), h.rate), int64(h.samples)))
 	}
 	return w.emit(step{h: h, data: data}), nil
 }

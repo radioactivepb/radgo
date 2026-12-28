@@ -578,6 +578,8 @@ func (w *text) plain(e Expr) string {
 		switch {
 		case e.Op == oNeg && t.isInt():
 			return w.wrap(t, "0u - "+w.asUint(t, x))
+		case e.Op == oNeg && t.isMatrix() && w.metal:
+			return "(" + x + " * -1.0)"
 		case e.Op == oNeg:
 			return "(-" + x + ")"
 		case t.Kind == kBool:

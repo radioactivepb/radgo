@@ -19,6 +19,14 @@ type Subtitler interface {
 	Cues() (cues []subtitle.Cue, stays time.Duration)
 }
 
+// PictureSubtitler is implemented by a Source that has subtitles which are
+// pictures, as a *player.Player is. The View draws them over the picture.
+type PictureSubtitler interface {
+	// Pictures returns what to show now, or nil, and when to ask again, as
+	// Cues does. What it has returned must not change.
+	Pictures() (s *subtitle.Screen, stays time.Duration)
+}
+
 // textSize is the height of the letters, as em, for a picture of height 1.
 const textSize = 0.052
 

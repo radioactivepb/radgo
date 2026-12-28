@@ -13,6 +13,8 @@ import (
 
 // trackMeta is what a track's boxes say about it beside how to decode it.
 type trackMeta struct {
+	width, height int // from the track header
+
 	enabled  bool
 	chapters []uint32 // the tracks that "tref" names as its chapters
 }

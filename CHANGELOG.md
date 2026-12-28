@@ -58,6 +58,10 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - video/decode: on Linux, H.264 without a decoder in the graphics card plays through the OpenH264 library that the user has installed, if the app allows it (Components, Options.Allow). An app has to show Cisco's credit, a switch and the licence's text (#713).
 - media/hls: new (Experimental), plays HTTP Live Streaming: transport stream, fragmented MP4 and sound-only segments, the variant and the language an app picks, WebVTT subtitles, live streams, seeking, AES-128. Streams with DRM are refused.
 - video/mpeg2: new (Experimental), decodes MPEG-2 and MPEG-1 video, as on DVDs, in television recordings and older files, interlaced too. Go alone; 421 frames a second of 1920x1080 interlaced on four 2.1 GHz cores (#725).
+- video/decode: plays MPEG-2 and MPEG-1 (DVDs, television recordings, older files) on every system (#725).
+- media/subtitle: the picture subtitles of Blu-ray discs (PGS) and DVDs (VobSub), from tracks, .sup files and .idx/.sub pairs: PictureDecoder, Screen, Picture, SUPReader, VobSub (Experimental) (#720).
+- media/player, widget/videoview: show the picture subtitles of Blu-ray discs and DVDs (Player.Pictures, PictureSubtitler) (#721, #720).
+- gfx: FromImage takes an *image.NRGBA at least three times as fast.
 
 #### Changed
 
@@ -73,6 +77,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/mp4: Track.Default says what the file says, where it was always true; track titles, language tags such as "pt-BR" and the languages of QuickTime files are read; chapter tracks are data tracks, no longer subtitles; TTML tracks are no longer called "text" (#720).
 - media/matroska: ASS, AC-3 and E-AC-3 tracks have the codec names "ass", "ac3" and "eac3", where they had Matroska's own IDs; the forced flag is read and written (#720).
 - net/download: a Reader's request that gets no byte for a minute is given up and tried again; before, it waited for ever. ReaderOptions.IdleTimeout (Experimental) sets the time.
+- media/matroska, media/mp4: PGS and VobSub tracks have the codecs "pgs" and "vobsub"; Matroska gave their IDs in the file, MP4 gave them as data tracks (#720).
 
 #### Fixed
 
@@ -84,6 +89,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/matroska: copying a timed text track from MP4 or QuickTime writes plain text, without the length and styles around it.
 - media/mp4: fragmented files give their tracks' durations.
 - sys/dbusapp: the program's name is free when Close returns, so that another copy can start at once.
+- media/matroska: sound packets are Key even when the file doesn't mark them, as GStreamer's files don't.
 
 ### RadUI
 

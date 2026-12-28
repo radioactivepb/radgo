@@ -160,6 +160,12 @@ func (f *frame) begin(b []byte, h *header) error {
 		f.cplFirst[ch], f.extension.first[ch] = true, true
 		f.width[ch] = 0
 	}
+	// Nothing of the frame before is left, whatever this one leaves out.
+	clear(f.exp[:])
+	clear(f.cplGain[:])
+	clear(f.cplFlip[:])
+	clear(f.extension.signal[:])
+	clear(f.extension.noise[:])
 	f.leakFirst = true
 	f.joinedCpl = [2][22]bool{defaultCoupling, defaultEnhanced}
 	if h.enhanced {
@@ -502,7 +508,7 @@ func (f *frame) enhancedGains() {
 // readRematrix reads which bands of stereo are sum and difference, clause
 // 6.5.
 func (f *frame) readRematrix(blk int) {
-	if f.mode != 2 || !(f.enhanced && blk == 0) && !f.r.bit() {
+	if f.mode != 2 {
 		return
 	}
 	n := 4
@@ -517,8 +523,11 @@ func (f *frame) readRematrix(blk int) {
 	case f.extension.used && f.extension.begin < 4:
 		n = 3
 	}
-	for i := range n {
-		f.rematrix[i] = f.r.bit()
+	clear(f.rematrix[n:])
+	if f.enhanced && blk == 0 || f.r.bit() {
+		for i := range n {
+			f.rematrix[i] = f.r.bit()
+		}
 	}
 }
 

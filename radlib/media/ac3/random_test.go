@@ -18,6 +18,11 @@ type writer struct {
 	f    frame
 	m    mantissas
 	loud int // the coarse signal-to-noise ratio
+	// Values of the hybrid transform have no bits, or would have none in a
+	// later block. FFmpeg makes noise of the first and nothing of the others,
+	// whatever the flags say. And its table E.3.4 (quantizer 4) lacks the first
+	// row of the specification's, so all others are off by one.
+	noise bool
 
 	enhanced, extension, hybrid, coupling bool
 	blocks, mode, rate                    int
@@ -70,7 +75,10 @@ const (
 // frame returns the next frame.
 func (w *writer) frame(t *testing.T) []byte {
 	for w.loud = 14 + w.IntN(20); ; w.loud -= 3 {
-		w.b, w.n = nil, 0
+		if w.hybrid && !w.own {
+			w.loud = 20 + w.IntN(24)
+		}
+		w.b, w.n, w.noise = nil, 0, false
 		w.header()
 		h, err := parseHeader(append(w.b, make([]byte, 4096)...))
 		if err != nil {
@@ -269,7 +277,9 @@ func (w *writer) write(t *testing.T, h *header) bool {
 			for b := range h.blocks {
 				newCoupling[b] = b == 0 || w.flag(b2f(!hybrid)*0.3)
 				if newCoupling[b] {
-					coupled[b] = w.flag(b2f(w.coupling) * 0.8)
+					// FFmpeg has no default for the fast gain of coupling that
+					// starts later.
+					coupled[b] = w.flag(b2f(w.coupling && (b == 0 || fast && deltas || coupled[0])) * 0.8)
 				} else {
 					coupled[b] = coupled[b-1]
 				}
@@ -283,7 +293,7 @@ func (w *writer) write(t *testing.T, h *header) bool {
 					if hybrid {
 						s = 0
 					}
-					if s == 0 && (b == 0 || ch == coupling && newCoupling[b]) {
+					if s == 0 && (b == 0 || newCoupling[b]) {
 						s = 1 + w.IntN(3)
 					}
 					w.put(s, 2)
@@ -296,9 +306,15 @@ func (w *writer) write(t *testing.T, h *header) bool {
 			}
 		} else {
 			pick := func(ch int) {
+			again:
 				v := w.IntN(32)
 				if hybrid && w.IntN(2) == 0 {
 					v = 0
+				}
+				for b, s := range frameStrategies[v] {
+					if newCoupling[b] && s == 0 {
+						goto again
+					}
 				}
 				w.put(v, 5)
 				for b, s := range frameStrategies[v] {
@@ -372,27 +388,29 @@ func (w *writer) write(t *testing.T, h *header) bool {
 		level[ch] = 6 + w.IntN(8)
 	}
 	var (
-		ext      bool
-		extBegin int
-		extBands int
-		inExt    [maxFull]bool
-		extTold  [maxFull]bool
-		joinExt  = defaultSpectral
-		cpl      bool
-		own      bool
-		phases   bool
-		start    int // of the coupling channel
-		end      int
-		bands    int
-		inCpl    [maxFull]bool
-		cplTold  [maxFull]bool
-		leakTold bool
-		joined   = [2][22]bool{defaultCoupling, defaultEnhanced}
-		width    [maxFull]int
-		delta    [coupling + 1]bool
-		fastTold bool
-		cplNoise bool // it has its ratio
-		reach    int // bands from the start of the coupling channel that are changed
+		ext        bool
+		extBegin   int
+		extBands   int
+		extDefault bool
+		inExt      [maxFull]bool
+		extTold    [maxFull]bool
+		joinExt    = defaultSpectral
+		cpl        bool
+		own        bool
+		phases     bool
+		start      int // of the coupling channel
+		end        int
+		bands      int
+		inCpl      [maxFull]bool
+		cplTold    [maxFull]bool
+		leakTold   bool
+		joined     = [2][22]bool{defaultCoupling, defaultEnhanced}
+		width      [maxFull]int
+		delta      [coupling + 1]bool
+		fastTold   bool
+		cplNoise   bool // it has its ratio
+		cplDelta   bool
+		reach      int // bands from the start of the coupling channel that are changed
 	)
 	join := func(from, to int, j *[22]bool) {
 		for i := from; i < to; i++ {
@@ -434,10 +452,19 @@ func (w *writer) write(t *testing.T, h *header) bool {
 				w.put((w.IntN(96)-64)&255, 8)
 			}
 		}
-		if w.enhanced && (b == 0 || w.flag(0.2)) {
-			if ext = w.flag(b2f(w.extension) * 0.8); ext {
+		extNew := false
+		// Extension can only change with new exponents and coupling.
+		fresh := !coupled[b] || newCoupling[b]
+		for ch := range full {
+			fresh = fresh && strategies[b][ch] != 0
+		}
+		if w.enhanced && (b == 0 || w.flag(b2f(fresh)*0.4)) {
+			ext = w.flag(b2f(w.extension) * 0.8)
+			extNew = true
+			extDefault = extDefault || b == 0 && ext
+			if ext {
 				each(func(ch int) { inExt[ch] = h.mode == 1 || w.flag(0.7) })
-				from, first, last := w.IntN(4), w.IntN(8), w.IntN(8)
+				from, first, last := w.IntN(4), w.IntN(6), w.IntN(6)
 				extBegin = first + 2
 				if first >= 6 {
 					extBegin = 2*first - 3
@@ -452,12 +479,12 @@ func (w *writer) write(t *testing.T, h *header) bool {
 					return 2*last + 3
 				}
 				if extEnd() <= extBegin {
-					last = 7
+					last = 5
 				}
 				w.put(from, 2)
 				w.put(first, 3)
 				w.put(last, 3)
-				if w.flag(0.5) {
+				if w.flag(0.5 + b2f(b > 0 && !extDefault)) { // like in coupling
 					join(extBegin+1, extEnd(), &joinExt)
 				}
 				extBands = count(extBegin, extEnd(), &joinExt)
@@ -471,9 +498,9 @@ func (w *writer) write(t *testing.T, h *header) bool {
 					extTold[ch] = false
 					return
 				}
-				if !extTold[ch] || w.flag(0.4) {
+				if !extTold[ch] || w.flag(0.4+b2f(extNew)) {
 					extTold[ch] = true
-					w.any(5)
+					w.put(31, 5) // no noise, up to part 13
 					w.any(2)
 					for range extBands {
 						w.put(4+w.IntN(12), 4)
@@ -520,7 +547,8 @@ func (w *writer) write(t *testing.T, h *header) bool {
 				if !ext {
 					w.put(last-3, 4)
 				}
-				if !w.enhanced || w.flag(0.5) {
+				// FFmpeg only has the default in the first block.
+				if !w.enhanced || w.flag(0.5+b2f(b > 0 && !coupled[0])) {
 					join(first+1, last, &joined[0])
 				}
 				start, end, bands = 37+12*first, 37+12*last, count(first, last, &joined[0])
@@ -547,7 +575,7 @@ func (w *writer) write(t *testing.T, h *header) bool {
 				start, end, bands = enhancedStart(first), enhancedStart(last), count(first, last, &joined[1])
 			}
 		} else if news {
-			cpl, own, phases, leakTold = false, false, false, false
+			cpl, own, phases, leakTold, cplDelta = false, false, false, false, false
 			inCpl, cplTold = [maxFull]bool{}, [maxFull]bool{}
 		}
 		if cpl && !own {
@@ -560,8 +588,10 @@ func (w *writer) write(t *testing.T, h *header) bool {
 				put := true
 				if cplTold[ch] || !w.enhanced {
 					p := 0.3 + b2f(!cplTold[ch])
-					if phases && (ch == 1 || news) { // FFmpeg keeps the signs in the gains
-						p = b2f(told || news)
+					if news || phases && ch == 1 && told { // FFmpeg keeps the signs in the gains
+						p = 1
+					} else if phases && ch == 1 {
+						p = 0
 					}
 					put = w.flag(p)
 				}
@@ -610,7 +640,7 @@ func (w *writer) write(t *testing.T, h *header) bool {
 				first = false
 			})
 		}
-		if h.mode == 2 && (w.enhanced && b == 0 || w.flag(0.3+b2f(b == 0))) {
+		if h.mode == 2 && (w.enhanced && b == 0 || w.flag(0.3+b2f(b == 0 || news || extNew))) {
 			n := 4
 			if cpl {
 				n = 0
@@ -696,7 +726,7 @@ func (w *writer) write(t *testing.T, h *header) bool {
 			}
 			// The syntax has the default without new codes, FFmpeg the last
 			// ones. So there are always new ones after the first.
-			if fast && w.flag(0.4+b2f(fastTold)) {
+			if fast && w.flag(0.4+b2f(fastTold || cpl && !coupled[0])) {
 				fastTold = true
 				for range coded + b2i(cpl) {
 					w.any(3)
@@ -716,7 +746,10 @@ func (w *writer) write(t *testing.T, h *header) bool {
 				w.any(6)
 			}
 		}
-		if deltas && w.flag(0.3) {
+		// FFmpeg keeps those of coupling from the frame before when it starts
+		// later in the frame.
+		if deltas && w.flag(0.3+b2f(cpl && !cplDelta)) {
+			cplDelta = cpl
 			var how []int
 			for ch := range full + b2i(cpl) {
 				if cpl {
@@ -762,7 +795,7 @@ func (w *writer) write(t *testing.T, h *header) bool {
 		run(func() error { return f.block(b) })
 		w.values(b, cpl, inCpl)
 		run(func() error { f.readMantissas(b); return nil })
-		if w.n > 8*h.size-32 {
+		if w.n > 8*h.size-32 || w.noise && !w.own {
 			return false
 		}
 	}
@@ -843,7 +876,13 @@ func (w *writer) values(b int, cpl bool, inCpl [maxFull]bool) {
 	write := func(ch int) {
 		if !f.hybrid[ch] {
 			ordinary(ch)
-		} else if b == 0 {
+			return
+		}
+		for i := f.alloc[ch].start; i < f.alloc[ch].end; i++ {
+			q := f.quant[ch][i]
+			w.noise = w.noise || q == 0 && ch != f.full || q == 4
+		}
+		if b == 0 {
 			hybrid(ch)
 		}
 	}

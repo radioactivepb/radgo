@@ -30,7 +30,7 @@ type film struct {
 	apart      int // how many packets the sound lies behind the picture in the file
 	size       int // of a video packet
 	noSeek     bool
-	noPos      bool // nothing says where packets lie
+	noPos      bool   // nothing says where packets lie
 	texts      []text // subtitles, in track 3
 	forced     bool   // they are
 }

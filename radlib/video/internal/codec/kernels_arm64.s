@@ -541,3 +541,404 @@ pack:
 	SUBS $16, R2
 	BNE pack
 	RET
+
+// func deblockNEON(q0 *uint16, stride, size int, l *DeblockLimits) bool
+TEXT ·deblockNEON(SB), NOSPLIT, $0-33
+	MOVD q0+0(FP), R0
+	MOVD stride+8(FP), R1
+	MOVD size+16(FP), R2
+	MOVD l+24(FP), R3
+	WORD $0x3dc00070 // ldr q16, [x3, #0]
+	WORD $0x3dc00471 // ldr q17, [x3, #16]
+	WORD $0x3dc00872 // ldr q18, [x3, #32]
+	WORD $0x3dc00c73 // ldr q19, [x3, #48]
+	WORD $0x3dc01074 // ldr q20, [x3, #64]
+	WORD $0x3dc01475 // ldr q21, [x3, #80]
+	WORD $0x3dc01876 // ldr q22, [x3, #96]
+	WORD $0x3dc01c77 // ldr q23, [x3, #112]
+	WORD $0x3dc02078 // ldr q24, [x3, #128]
+	WORD $0x3dc02479 // ldr q25, [x3, #144]
+	SUB R1<<2, R0, R4
+	MOVD R4, R6
+	WORD $0x3dc000c4 // ldr q4, [x6]
+	ADD R1, R6
+	WORD $0x3dc000c5 // ldr q5, [x6]
+	ADD R1, R6
+	WORD $0x3dc000c6 // ldr q6, [x6]
+	ADD R1, R6
+	WORD $0x3dc000c7 // ldr q7, [x6]
+	ADD R1, R6
+	WORD $0x3dc000c8 // ldr q8, [x6]
+	ADD R1, R6
+	WORD $0x3dc000c9 // ldr q9, [x6]
+	ADD R1, R6
+	WORD $0x3dc000ca // ldr q10, [x6]
+	ADD R1, R6
+	WORD $0x3dc000cb // ldr q11, [x6]
+	ADD R1, R6
+	WORD $0x6e6774de // uabd v30.8h, v6.8h, v7.8h
+	WORD $0x6e68753f // uabd v31.8h, v9.8h, v8.8h
+	WORD $0x6e7f67de // umax v30.8h, v30.8h, v31.8h
+	WORD $0x4e7237db // cmgt v27.8h, v30.8h, v18.8h
+	WORD $0x4ebe1fdc // orr v28.16b, v30.16b, v30.16b
+	WORD $0x6e65749f // uabd v31.8h, v4.8h, v5.8h
+	WORD $0x6e7f67de // umax v30.8h, v30.8h, v31.8h
+	WORD $0x6e6674bf // uabd v31.8h, v5.8h, v6.8h
+	WORD $0x6e7f67de // umax v30.8h, v30.8h, v31.8h
+	WORD $0x6e69755f // uabd v31.8h, v10.8h, v9.8h
+	WORD $0x6e7f67de // umax v30.8h, v30.8h, v31.8h
+	WORD $0x6e6a757f // uabd v31.8h, v11.8h, v10.8h
+	WORD $0x6e7f67de // umax v30.8h, v30.8h, v31.8h
+	WORD $0x4e7037da // cmgt v26.8h, v30.8h, v16.8h
+	WORD $0x6e6874fe // uabd v30.8h, v7.8h, v8.8h
+	WORD $0x4e7e87de // add v30.8h, v30.8h, v30.8h
+	WORD $0x6e6974df // uabd v31.8h, v6.8h, v9.8h
+	WORD $0x6f1f07ff // ushr v31.8h, v31.8h, #1
+	WORD $0x4e7f87de // add v30.8h, v30.8h, v31.8h
+	WORD $0x4e7137de // cmgt v30.8h, v30.8h, v17.8h
+	WORD $0x4eba1fde // orr v30.16b, v30.16b, v26.16b
+	WORD $0x0e212bdf // xtn v31.8b, v30.8h
+	VMOV V31.D[0], R7
+	CMN $1, R7
+	BEQ dnone
+	MOVD $-1, R7
+	WORD $0x4e020cfa // dup v26.8h, w7
+	WORD $0x6e3e1f5a // eor v26.16b, v26.16b, v30.16b
+	WORD $0x6e3d1fbd // eor v29.16b, v29.16b, v29.16b
+	CMP $4, R2
+	BNE dflat
+	WORD $0x6e3c1f9c // eor v28.16b, v28.16b, v28.16b
+	B dnarrow
+dflat:
+	WORD $0x6e6774bf // uabd v31.8h, v5.8h, v7.8h
+	WORD $0x6e7f679c // umax v28.8h, v28.8h, v31.8h
+	WORD $0x6e68755f // uabd v31.8h, v10.8h, v8.8h
+	WORD $0x6e7f679c // umax v28.8h, v28.8h, v31.8h
+	WORD $0x6e67749f // uabd v31.8h, v4.8h, v7.8h
+	WORD $0x6e7f679c // umax v28.8h, v28.8h, v31.8h
+	WORD $0x6e68757f // uabd v31.8h, v11.8h, v8.8h
+	WORD $0x6e7f679c // umax v28.8h, v28.8h, v31.8h
+	WORD $0x4e73379c // cmgt v28.8h, v28.8h, v19.8h
+	WORD $0x4e7c1f5c // bic v28.16b, v26.16b, v28.16b
+dnarrow:
+	WORD $0x6e6984c0 // sub v0.8h, v6.8h, v9.8h
+	WORD $0x4e746400 // smax v0.8h, v0.8h, v20.8h
+	WORD $0x4e756c00 // smin v0.8h, v0.8h, v21.8h
+	WORD $0x4e3b1c00 // and v0.16b, v0.16b, v27.16b
+	WORD $0x6e678501 // sub v1.8h, v8.8h, v7.8h
+	WORD $0x4e618400 // add v0.8h, v0.8h, v1.8h
+	WORD $0x4e618421 // add v1.8h, v1.8h, v1.8h
+	WORD $0x4e618400 // add v0.8h, v0.8h, v1.8h
+	WORD $0x4e746400 // smax v0.8h, v0.8h, v20.8h
+	WORD $0x4e756c00 // smin v0.8h, v0.8h, v21.8h
+	WORD $0x4e3a1c00 // and v0.16b, v0.16b, v26.16b
+	WORD $0x4e778401 // add v1.8h, v0.8h, v23.8h
+	WORD $0x4e788402 // add v2.8h, v0.8h, v24.8h
+	WORD $0x4e756c21 // smin v1.8h, v1.8h, v21.8h
+	WORD $0x4e756c42 // smin v2.8h, v2.8h, v21.8h
+	WORD $0x4f1d0421 // sshr v1.8h, v1.8h, #3
+	WORD $0x4f1d0442 // sshr v2.8h, v2.8h, #3
+	WORD $0x6e3f1fff // eor v31.16b, v31.16b, v31.16b
+	WORD $0x4e6184e1 // add v1.8h, v7.8h, v1.8h
+	WORD $0x4e7f6421 // smax v1.8h, v1.8h, v31.8h
+	WORD $0x4e766c21 // smin v1.8h, v1.8h, v22.8h
+	MOVD $1, R7
+	WORD $0x4e020ce3 // dup v3.8h, w7
+	WORD $0x4e628463 // add v3.8h, v3.8h, v2.8h
+	WORD $0x4f1f0463 // sshr v3.8h, v3.8h, #1
+	WORD $0x4e7b1c63 // bic v3.16b, v3.16b, v27.16b
+	WORD $0x6e628502 // sub v2.8h, v8.8h, v2.8h
+	WORD $0x4e7f6442 // smax v2.8h, v2.8h, v31.8h
+	WORD $0x4e766c42 // smin v2.8h, v2.8h, v22.8h
+	WORD $0x4e6384c0 // add v0.8h, v6.8h, v3.8h
+	WORD $0x4e7f6400 // smax v0.8h, v0.8h, v31.8h
+	WORD $0x4e766c00 // smin v0.8h, v0.8h, v22.8h
+	WORD $0x6e638523 // sub v3.8h, v9.8h, v3.8h
+	WORD $0x4e7f6463 // smax v3.8h, v3.8h, v31.8h
+	WORD $0x4e766c63 // smin v3.8h, v3.8h, v22.8h
+	WORD $0x4ea51cba // orr v26.16b, v5.16b, v5.16b
+	WORD $0x4eaa1d5b // orr v27.16b, v10.16b, v10.16b
+	WORD $0x0e212b9f // xtn v31.8b, v28.8h
+	VMOV V31.D[0], R8
+	CBZ R8, dwrite
+	WORD $0x4e65849e // add v30.8h, v4.8h, v5.8h
+	WORD $0x4e7e87de // add v30.8h, v30.8h, v30.8h
+	WORD $0x4e6487de // add v30.8h, v30.8h, v4.8h
+	WORD $0x4e6687de // add v30.8h, v30.8h, v6.8h
+	WORD $0x4e6787de // add v30.8h, v30.8h, v7.8h
+	WORD $0x4e6887de // add v30.8h, v30.8h, v8.8h
+	WORD $0x4e7887de // add v30.8h, v30.8h, v24.8h
+	WORD $0x6f1d07df // ushr v31.8h, v30.8h, #3
+	WORD $0x6ebc1ffa // bit v26.16b, v31.16b, v28.16b
+	WORD $0x4e6687de // add v30.8h, v30.8h, v6.8h
+	WORD $0x4e6987de // add v30.8h, v30.8h, v9.8h
+	WORD $0x6e6487de // sub v30.8h, v30.8h, v4.8h
+	WORD $0x6e6587de // sub v30.8h, v30.8h, v5.8h
+	WORD $0x6f1d07df // ushr v31.8h, v30.8h, #3
+	WORD $0x6ebc1fe0 // bit v0.16b, v31.16b, v28.16b
+	WORD $0x4e6787de // add v30.8h, v30.8h, v7.8h
+	WORD $0x4e6a87de // add v30.8h, v30.8h, v10.8h
+	WORD $0x6e6487de // sub v30.8h, v30.8h, v4.8h
+	WORD $0x6e6687de // sub v30.8h, v30.8h, v6.8h
+	WORD $0x6f1d07df // ushr v31.8h, v30.8h, #3
+	WORD $0x6ebc1fe1 // bit v1.16b, v31.16b, v28.16b
+	WORD $0x4e6887de // add v30.8h, v30.8h, v8.8h
+	WORD $0x4e6b87de // add v30.8h, v30.8h, v11.8h
+	WORD $0x6e6487de // sub v30.8h, v30.8h, v4.8h
+	WORD $0x6e6787de // sub v30.8h, v30.8h, v7.8h
+	WORD $0x6f1d07df // ushr v31.8h, v30.8h, #3
+	WORD $0x6ebc1fe2 // bit v2.16b, v31.16b, v28.16b
+	WORD $0x4e6987de // add v30.8h, v30.8h, v9.8h
+	WORD $0x4e6b87de // add v30.8h, v30.8h, v11.8h
+	WORD $0x6e6587de // sub v30.8h, v30.8h, v5.8h
+	WORD $0x6e6887de // sub v30.8h, v30.8h, v8.8h
+	WORD $0x6f1d07df // ushr v31.8h, v30.8h, #3
+	WORD $0x6ebc1fe3 // bit v3.16b, v31.16b, v28.16b
+	WORD $0x4e6a87de // add v30.8h, v30.8h, v10.8h
+	WORD $0x4e6b87de // add v30.8h, v30.8h, v11.8h
+	WORD $0x6e6687de // sub v30.8h, v30.8h, v6.8h
+	WORD $0x6e6987de // sub v30.8h, v30.8h, v9.8h
+	WORD $0x6f1d07df // ushr v31.8h, v30.8h, #3
+	WORD $0x6ebc1ffb // bit v27.16b, v31.16b, v28.16b
+	CMP $16, R2
+	BNE dwrite
+	SUB R1<<2, R4, R5
+	MOVD R5, R6
+	WORD $0x3dc000d0 // ldr q16, [x6]
+	ADD R1, R6
+	WORD $0x3dc000d1 // ldr q17, [x6]
+	ADD R1, R6
+	WORD $0x3dc000d2 // ldr q18, [x6]
+	ADD R1, R6
+	WORD $0x3dc000d4 // ldr q20, [x6]
+	ADD R1, R6
+	ADD R1<<2, R0, R9
+	MOVD R9, R6
+	WORD $0x3dc000d5 // ldr q21, [x6]
+	ADD R1, R6
+	WORD $0x3dc000d6 // ldr q22, [x6]
+	ADD R1, R6
+	WORD $0x3dc000d7 // ldr q23, [x6]
+	ADD R1, R6
+	WORD $0x3dc000d8 // ldr q24, [x6]
+	ADD R1, R6
+	WORD $0x6e67761d // uabd v29.8h, v16.8h, v7.8h
+	WORD $0x6e67763f // uabd v31.8h, v17.8h, v7.8h
+	WORD $0x6e7f67bd // umax v29.8h, v29.8h, v31.8h
+	WORD $0x6e67765f // uabd v31.8h, v18.8h, v7.8h
+	WORD $0x6e7f67bd // umax v29.8h, v29.8h, v31.8h
+	WORD $0x6e67769f // uabd v31.8h, v20.8h, v7.8h
+	WORD $0x6e7f67bd // umax v29.8h, v29.8h, v31.8h
+	WORD $0x6e6876bf // uabd v31.8h, v21.8h, v8.8h
+	WORD $0x6e7f67bd // umax v29.8h, v29.8h, v31.8h
+	WORD $0x6e6876df // uabd v31.8h, v22.8h, v8.8h
+	WORD $0x6e7f67bd // umax v29.8h, v29.8h, v31.8h
+	WORD $0x6e6876ff // uabd v31.8h, v23.8h, v8.8h
+	WORD $0x6e7f67bd // umax v29.8h, v29.8h, v31.8h
+	WORD $0x6e68771f // uabd v31.8h, v24.8h, v8.8h
+	WORD $0x6e7f67bd // umax v29.8h, v29.8h, v31.8h
+	WORD $0x4e7337bd // cmgt v29.8h, v29.8h, v19.8h
+	WORD $0x4e7d1f9d // bic v29.16b, v28.16b, v29.16b
+	WORD $0x0e212bbf // xtn v31.8b, v29.8h
+	VMOV V31.D[0], R8
+	CBZ R8, dwrite
+	WORD $0x4f13561e // shl v30.8h, v16.8h, #3
+	WORD $0x4e7187de // add v30.8h, v30.8h, v17.8h
+	WORD $0x4e7187de // add v30.8h, v30.8h, v17.8h
+	WORD $0x4e7287de // add v30.8h, v30.8h, v18.8h
+	WORD $0x4e7487de // add v30.8h, v30.8h, v20.8h
+	WORD $0x4e6487de // add v30.8h, v30.8h, v4.8h
+	WORD $0x4e6587de // add v30.8h, v30.8h, v5.8h
+	WORD $0x4e6687de // add v30.8h, v30.8h, v6.8h
+	WORD $0x4e6787de // add v30.8h, v30.8h, v7.8h
+	WORD $0x4e6887de // add v30.8h, v30.8h, v8.8h
+	WORD $0x4e7987de // add v30.8h, v30.8h, v25.8h
+	WORD $0x6e7087de // sub v30.8h, v30.8h, v16.8h
+	ADD R1, R5
+	WORD $0x6f1c07df // ushr v31.8h, v30.8h, #4
+	WORD $0x4eb11e3c // orr v28.16b, v17.16b, v17.16b
+	WORD $0x6ebd1ffc // bit v28.16b, v31.16b, v29.16b
+	WORD $0x3d8000bc // str q28, [x5]
+	ADD R1, R5
+	WORD $0x4e7287de // add v30.8h, v30.8h, v18.8h
+	WORD $0x4e6987de // add v30.8h, v30.8h, v9.8h
+	WORD $0x6e7087de // sub v30.8h, v30.8h, v16.8h
+	WORD $0x6e7187de // sub v30.8h, v30.8h, v17.8h
+	WORD $0x6f1c07df // ushr v31.8h, v30.8h, #4
+	WORD $0x4eb21e5c // orr v28.16b, v18.16b, v18.16b
+	WORD $0x6ebd1ffc // bit v28.16b, v31.16b, v29.16b
+	WORD $0x3d8000bc // str q28, [x5]
+	ADD R1, R5
+	WORD $0x4e7487de // add v30.8h, v30.8h, v20.8h
+	WORD $0x4e6a87de // add v30.8h, v30.8h, v10.8h
+	WORD $0x6e7087de // sub v30.8h, v30.8h, v16.8h
+	WORD $0x6e7287de // sub v30.8h, v30.8h, v18.8h
+	WORD $0x6f1c07df // ushr v31.8h, v30.8h, #4
+	WORD $0x4eb41e9c // orr v28.16b, v20.16b, v20.16b
+	WORD $0x6ebd1ffc // bit v28.16b, v31.16b, v29.16b
+	WORD $0x3d8000bc // str q28, [x5]
+	ADD R1, R5
+	WORD $0x4e6487de // add v30.8h, v30.8h, v4.8h
+	WORD $0x4e6b87de // add v30.8h, v30.8h, v11.8h
+	WORD $0x6e7087de // sub v30.8h, v30.8h, v16.8h
+	WORD $0x6e7487de // sub v30.8h, v30.8h, v20.8h
+	WORD $0x6f1c07df // ushr v31.8h, v30.8h, #4
+	WORD $0x4ea41c9c // orr v28.16b, v4.16b, v4.16b
+	WORD $0x6ebd1ffc // bit v28.16b, v31.16b, v29.16b
+	WORD $0x3d8000bc // str q28, [x5]
+	ADD R1, R5
+	WORD $0x4e6587de // add v30.8h, v30.8h, v5.8h
+	WORD $0x4e7587de // add v30.8h, v30.8h, v21.8h
+	WORD $0x6e7087de // sub v30.8h, v30.8h, v16.8h
+	WORD $0x6e6487de // sub v30.8h, v30.8h, v4.8h
+	WORD $0x6f1c07df // ushr v31.8h, v30.8h, #4
+	WORD $0x6ebd1ffa // bit v26.16b, v31.16b, v29.16b
+	WORD $0x4e6687de // add v30.8h, v30.8h, v6.8h
+	WORD $0x4e7687de // add v30.8h, v30.8h, v22.8h
+	WORD $0x6e7087de // sub v30.8h, v30.8h, v16.8h
+	WORD $0x6e6587de // sub v30.8h, v30.8h, v5.8h
+	WORD $0x6f1c07df // ushr v31.8h, v30.8h, #4
+	WORD $0x6ebd1fe0 // bit v0.16b, v31.16b, v29.16b
+	WORD $0x4e6787de // add v30.8h, v30.8h, v7.8h
+	WORD $0x4e7787de // add v30.8h, v30.8h, v23.8h
+	WORD $0x6e7087de // sub v30.8h, v30.8h, v16.8h
+	WORD $0x6e6687de // sub v30.8h, v30.8h, v6.8h
+	WORD $0x6f1c07df // ushr v31.8h, v30.8h, #4
+	WORD $0x6ebd1fe1 // bit v1.16b, v31.16b, v29.16b
+	WORD $0x4e6887de // add v30.8h, v30.8h, v8.8h
+	WORD $0x4e7887de // add v30.8h, v30.8h, v24.8h
+	WORD $0x6e7087de // sub v30.8h, v30.8h, v16.8h
+	WORD $0x6e6787de // sub v30.8h, v30.8h, v7.8h
+	WORD $0x6f1c07df // ushr v31.8h, v30.8h, #4
+	WORD $0x6ebd1fe2 // bit v2.16b, v31.16b, v29.16b
+	WORD $0x4e6987de // add v30.8h, v30.8h, v9.8h
+	WORD $0x4e7887de // add v30.8h, v30.8h, v24.8h
+	WORD $0x6e7187de // sub v30.8h, v30.8h, v17.8h
+	WORD $0x6e6887de // sub v30.8h, v30.8h, v8.8h
+	WORD $0x6f1c07df // ushr v31.8h, v30.8h, #4
+	WORD $0x6ebd1fe3 // bit v3.16b, v31.16b, v29.16b
+	WORD $0x4e6a87de // add v30.8h, v30.8h, v10.8h
+	WORD $0x4e7887de // add v30.8h, v30.8h, v24.8h
+	WORD $0x6e7287de // sub v30.8h, v30.8h, v18.8h
+	WORD $0x6e6987de // sub v30.8h, v30.8h, v9.8h
+	WORD $0x6f1c07df // ushr v31.8h, v30.8h, #4
+	WORD $0x6ebd1ffb // bit v27.16b, v31.16b, v29.16b
+	WORD $0x4e6b87de // add v30.8h, v30.8h, v11.8h
+	WORD $0x4e7887de // add v30.8h, v30.8h, v24.8h
+	WORD $0x6e7487de // sub v30.8h, v30.8h, v20.8h
+	WORD $0x6e6a87de // sub v30.8h, v30.8h, v10.8h
+	SUB R1, R9
+	WORD $0x6f1c07df // ushr v31.8h, v30.8h, #4
+	WORD $0x4eab1d7c // orr v28.16b, v11.16b, v11.16b
+	WORD $0x6ebd1ffc // bit v28.16b, v31.16b, v29.16b
+	WORD $0x3d80013c // str q28, [x9]
+	ADD R1, R9
+	WORD $0x4e7587de // add v30.8h, v30.8h, v21.8h
+	WORD $0x4e7887de // add v30.8h, v30.8h, v24.8h
+	WORD $0x6e6487de // sub v30.8h, v30.8h, v4.8h
+	WORD $0x6e6b87de // sub v30.8h, v30.8h, v11.8h
+	WORD $0x6f1c07df // ushr v31.8h, v30.8h, #4
+	WORD $0x4eb51ebc // orr v28.16b, v21.16b, v21.16b
+	WORD $0x6ebd1ffc // bit v28.16b, v31.16b, v29.16b
+	WORD $0x3d80013c // str q28, [x9]
+	ADD R1, R9
+	WORD $0x4e7687de // add v30.8h, v30.8h, v22.8h
+	WORD $0x4e7887de // add v30.8h, v30.8h, v24.8h
+	WORD $0x6e6587de // sub v30.8h, v30.8h, v5.8h
+	WORD $0x6e7587de // sub v30.8h, v30.8h, v21.8h
+	WORD $0x6f1c07df // ushr v31.8h, v30.8h, #4
+	WORD $0x4eb61edc // orr v28.16b, v22.16b, v22.16b
+	WORD $0x6ebd1ffc // bit v28.16b, v31.16b, v29.16b
+	WORD $0x3d80013c // str q28, [x9]
+	ADD R1, R9
+	WORD $0x4e7787de // add v30.8h, v30.8h, v23.8h
+	WORD $0x4e7887de // add v30.8h, v30.8h, v24.8h
+	WORD $0x6e6687de // sub v30.8h, v30.8h, v6.8h
+	WORD $0x6e7687de // sub v30.8h, v30.8h, v22.8h
+	WORD $0x6f1c07df // ushr v31.8h, v30.8h, #4
+	WORD $0x4eb71efc // orr v28.16b, v23.16b, v23.16b
+	WORD $0x6ebd1ffc // bit v28.16b, v31.16b, v29.16b
+	WORD $0x3d80013c // str q28, [x9]
+dwrite:
+	ADD R1, R4
+	WORD $0x3d80009a // str q26, [x4]
+	ADD R1, R4
+	WORD $0x3d800080 // str q0, [x4]
+	ADD R1, R4
+	WORD $0x3d800081 // str q1, [x4]
+	ADD R1, R4
+	WORD $0x3d800082 // str q2, [x4]
+	ADD R1, R4
+	WORD $0x3d800083 // str q3, [x4]
+	ADD R1, R4
+	WORD $0x3d80009b // str q27, [x4]
+	MOVD $1, R7
+	MOVB R7, ret+32(FP)
+	RET
+dnone:
+	MOVB ZR, ret+32(FP)
+	RET
+
+// func transposeNEON(dst *uint16, ds int, src *uint16, ss int)
+TEXT ·transposeNEON(SB), NOSPLIT, $0-32
+	MOVD dst+0(FP), R0
+	MOVD ds+8(FP), R1
+	MOVD src+16(FP), R2
+	MOVD ss+24(FP), R3
+	WORD $0x3dc00040 // ldr q0, [x2]
+	ADD R3, R2
+	WORD $0x3dc00041 // ldr q1, [x2]
+	ADD R3, R2
+	WORD $0x3dc00042 // ldr q2, [x2]
+	ADD R3, R2
+	WORD $0x3dc00043 // ldr q3, [x2]
+	ADD R3, R2
+	WORD $0x3dc00044 // ldr q4, [x2]
+	ADD R3, R2
+	WORD $0x3dc00045 // ldr q5, [x2]
+	ADD R3, R2
+	WORD $0x3dc00046 // ldr q6, [x2]
+	ADD R3, R2
+	WORD $0x3dc00047 // ldr q7, [x2]
+	ADD R3, R2
+	WORD $0x4e412810 // trn1 v16.8h, v0.8h, v1.8h
+	WORD $0x4e416811 // trn2 v17.8h, v0.8h, v1.8h
+	WORD $0x4e432852 // trn1 v18.8h, v2.8h, v3.8h
+	WORD $0x4e436853 // trn2 v19.8h, v2.8h, v3.8h
+	WORD $0x4e452894 // trn1 v20.8h, v4.8h, v5.8h
+	WORD $0x4e456895 // trn2 v21.8h, v4.8h, v5.8h
+	WORD $0x4e4728d6 // trn1 v22.8h, v6.8h, v7.8h
+	WORD $0x4e4768d7 // trn2 v23.8h, v6.8h, v7.8h
+	WORD $0x4e922a00 // trn1 v0.4s, v16.4s, v18.4s
+	WORD $0x4e926a02 // trn2 v2.4s, v16.4s, v18.4s
+	WORD $0x4e932a21 // trn1 v1.4s, v17.4s, v19.4s
+	WORD $0x4e936a23 // trn2 v3.4s, v17.4s, v19.4s
+	WORD $0x4e962a84 // trn1 v4.4s, v20.4s, v22.4s
+	WORD $0x4e966a86 // trn2 v6.4s, v20.4s, v22.4s
+	WORD $0x4e972aa5 // trn1 v5.4s, v21.4s, v23.4s
+	WORD $0x4e976aa7 // trn2 v7.4s, v21.4s, v23.4s
+	WORD $0x4ec42810 // trn1 v16.2d, v0.2d, v4.2d
+	WORD $0x4ec46814 // trn2 v20.2d, v0.2d, v4.2d
+	WORD $0x4ec52831 // trn1 v17.2d, v1.2d, v5.2d
+	WORD $0x4ec56835 // trn2 v21.2d, v1.2d, v5.2d
+	WORD $0x4ec62852 // trn1 v18.2d, v2.2d, v6.2d
+	WORD $0x4ec66856 // trn2 v22.2d, v2.2d, v6.2d
+	WORD $0x4ec72873 // trn1 v19.2d, v3.2d, v7.2d
+	WORD $0x4ec76877 // trn2 v23.2d, v3.2d, v7.2d
+	WORD $0x3d800010 // str q16, [x0]
+	ADD R1, R0
+	WORD $0x3d800011 // str q17, [x0]
+	ADD R1, R0
+	WORD $0x3d800012 // str q18, [x0]
+	ADD R1, R0
+	WORD $0x3d800013 // str q19, [x0]
+	ADD R1, R0
+	WORD $0x3d800014 // str q20, [x0]
+	ADD R1, R0
+	WORD $0x3d800015 // str q21, [x0]
+	ADD R1, R0
+	WORD $0x3d800016 // str q22, [x0]
+	ADD R1, R0
+	WORD $0x3d800017 // str q23, [x0]
+	ADD R1, R0
+	RET

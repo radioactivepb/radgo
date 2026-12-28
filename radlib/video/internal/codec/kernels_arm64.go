@@ -103,3 +103,43 @@ func PackBytes(dst []byte, src []uint16) {
 	}
 	packBytesGo(dst, src)
 }
+
+// deblockNEON filters 8 samples along the edge above q0. It reports whether
+// it may have changed any.
+//
+//go:noescape
+func deblockNEON(q0 *uint16, stride, size int, l *DeblockLimits) bool
+
+// transposeNEON makes the rows of 8x8 samples columns.
+//
+//go:noescape
+func transposeNEON(dst *uint16, ds int, src *uint16, ss int)
+
+// DeblockH filters the 8 samples from pix[pos] and those above them, across a
+// horizontal edge. size is 4, 8 or 16.
+func DeblockH(pix []uint16, pos, stride, size int, l *DeblockLimits) {
+	reach := max(4, size/2)
+	_, _ = pix[pos-reach*stride], pix[pos+(reach-1)*stride+7]
+	deblockNEON(&pix[pos], 2*stride, size, l)
+}
+
+// DeblockV filters the 8 samples down from pix[pos] and those left of them,
+// across a vertical edge.
+func DeblockV(pix []uint16, pos, stride, size int, l *DeblockLimits) {
+	var turned [16 * 8]uint16
+	if size < 16 {
+		_, _ = pix[pos-4], pix[pos+7*stride+3]
+		transposeNEON(&turned[0], 16, &pix[pos-4], 2*stride)
+		if deblockNEON(&turned[4*8], 16, size, l) {
+			transposeNEON(&pix[pos-4], 2*stride, &turned[0], 16)
+		}
+		return
+	}
+	_, _ = pix[pos-8], pix[pos+7*stride+7]
+	transposeNEON(&turned[0], 16, &pix[pos-8], 2*stride)
+	transposeNEON(&turned[8*8], 16, &pix[pos], 2*stride)
+	if deblockNEON(&turned[8*8], 16, size, l) {
+		transposeNEON(&pix[pos-8], 2*stride, &turned[0], 16)
+		transposeNEON(&pix[pos], 2*stride, &turned[8*8], 16)
+	}
+}

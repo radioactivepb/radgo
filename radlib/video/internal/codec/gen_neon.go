@@ -24,6 +24,10 @@ var encodings = map[string]uint32{
 	"xtn 8b": 0x0e212800, "xtn2 16b": 0x4e212800,
 	"smax 8h": 0x4e606400, "smin 8h": 0x4e606c00, "umin 8h": 0x6e606c00,
 	"uqsub 8h": 0x6e602c00, "abs 8h": 0x4e60b800, "eor 16b": 0x6e201c00,
+	"uabd 8h": 0x6e607400, "umax 8h": 0x6e606400, "cmgt 8h": 0x4e603400,
+	"and 16b": 0x4e201c00, "bic 16b": 0x4e601c00, "orr 16b": 0x4ea01c00, "bit 16b": 0x6ea01c00,
+	"trn1 8h": 0x4e402800, "trn2 8h": 0x4e406800, "trn1 4s": 0x4e802800, "trn2 4s": 0x4e806800,
+	"trn1 2d": 0x4ec02800, "trn2 2d": 0x4ec06800,
 	"dup 4s": 0x4e040c00, "dup 8h": 0x4e020c00,
 }
 
@@ -91,6 +95,10 @@ func encode(line string) uint32 {
 		return enc | 0x6e000000 | imm<<11
 	case name == "sshr" && arrangement == "8h":
 		return enc | 0x4f000400 | (32-imm)<<16
+	case name == "ushr" && arrangement == "8h":
+		return enc | 0x6f000400 | (32-imm)<<16
+	case name == "shl" && arrangement == "8h":
+		return enc | 0x4f005400 | (16+imm)<<16
 	case index >= 0:
 		i := uint32(index)
 		enc |= 0x0f400000 | i>>2<<11 | i>>1&1<<21 | i&1<<20
@@ -276,7 +284,227 @@ func source() string {
 	p("TEXT ·packBytesNEON(SB), NOSPLIT, $0-24\n\tMOVD dst+0(FP), R0\n\tMOVD src+8(FP), R1\n\tMOVD n+16(FP), R2\n")
 	p("pack:\n\t@ ldr q0, [x1]\n\t@ ldr q1, [x1, #16]\n\t@ xtn v0.8b, v0.8h\n\t@ xtn2 v0.16b, v1.8h\n\t@ str q0, [x0]\n")
 	p("\tADD $32, R1\n\tADD $16, R0\n\tSUBS $16, R2\n\tBNE pack\n\tRET\n")
+	p("\n")
+	deblock(p)
 	return b.String()
+}
+
+// deblock writes the deblocking filter and the transposition for its vertical
+// edges.
+func deblock(p func(string, ...any)) {
+	// v0 to v15 are the samples p7 to p0 and q0 to q7 as they were, v16 to
+	// v25 the numbers of DeblockLimits. v26 is what is filtered, v27 where
+	// the variance is high, v28 and v29 where the region is flat for the
+	// two wide filters.
+	const p7, p6, p5, p4, p3, p2, p1, p0, q0, q1, q2, q3, q4, q5, q6, q7 = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+	const limit, blimit, thresh, one, lo, hi, top, three, four, eight = 16, 17, 18, 19, 20, 21, 22, 23, 24, 25
+	h := func(name string, d, n, m int) { p("\t@ %s v%d.8h, v%d.8h, v%d.8h\n", name, d, n, m) }
+	bits := func(name string, d, n, m int) { p("\t@ %s v%d.16b, v%d.16b, v%d.16b\n", name, d, n, m) }
+	// most puts the largest of v[d] and the differences into v[d].
+	most := func(d int, pairs ...[2]int) {
+		for _, q := range pairs {
+			h("uabd", 31, q[0], q[1])
+			h("umax", d, d, 31)
+		}
+	}
+	test := func(v int, reg string) { p("\t@ xtn v31.8b, v%d.8h\n\tVMOV V31.D[0], %s\n", v, reg) }
+
+	p("// func deblockNEON(q0 *uint16, stride, size int, l *DeblockLimits) bool\n")
+	p("TEXT ·deblockNEON(SB), NOSPLIT, $0-33\n")
+	p("\tMOVD q0+0(FP), R0\n\tMOVD stride+8(FP), R1\n\tMOVD size+16(FP), R2\n\tMOVD l+24(FP), R3\n")
+	for i := range 10 {
+		p("\t@ ldr q%d, [x3, #%d]\n", limit+i, 16*i)
+	}
+	p("\tSUB R1<<2, R0, R4\n\tMOVD R4, R6\n")
+	for v := p3; v <= q3; v++ {
+		p("\t@ ldr q%d, [x6]\n\tADD R1, R6\n", v)
+	}
+	h("uabd", 30, p1, p0)
+	most(30, [2]int{q1, q0})
+	h("cmgt", 27, 30, thresh)
+	bits("orr", 28, 30, 30)
+	most(30, [2]int{p3, p2}, [2]int{p2, p1}, [2]int{q2, q1}, [2]int{q3, q2})
+	h("cmgt", 26, 30, limit)
+	h("uabd", 30, p0, q0)
+	h("add", 30, 30, 30)
+	h("uabd", 31, p1, q1)
+	p("\t@ ushr v31.8h, v31.8h, #1\n")
+	h("add", 30, 30, 31)
+	h("cmgt", 30, 30, blimit)
+	bits("orr", 30, 30, 26) // what isn't filtered
+	test(30, "R7")
+	p("\tCMN $1, R7\n\tBEQ dnone\n")
+	p("\tMOVD $-1, R7\n\t@ dup v26.8h, w7\n")
+	bits("eor", 26, 26, 30)
+	bits("eor", 29, 29, 29)
+	p("\tCMP $4, R2\n\tBNE dflat\n")
+	bits("eor", 28, 28, 28)
+	p("\tB dnarrow\ndflat:\n")
+	most(28, [2]int{p2, p0}, [2]int{q2, q0}, [2]int{p3, p0}, [2]int{q3, q0})
+	h("cmgt", 28, 28, one)
+	bits("bic", 28, 26, 28)
+	p("dnarrow:\n")
+
+	// The narrow filter, into v0 to v3, where the filter mask is zero without
+	// effect.
+	put := func(v int) { // clip a sample
+		h("smax", v, v, 31)
+		h("smin", v, v, top)
+	}
+	h("sub", 0, p1, q1)
+	h("smax", 0, 0, lo)
+	h("smin", 0, 0, hi)
+	bits("and", 0, 0, 27)
+	h("sub", 1, q0, p0)
+	h("add", 0, 0, 1)
+	h("add", 1, 1, 1)
+	h("add", 0, 0, 1)
+	h("smax", 0, 0, lo)
+	h("smin", 0, 0, hi)
+	bits("and", 0, 0, 26)
+	h("add", 1, 0, three)
+	h("add", 2, 0, four)
+	h("smin", 1, 1, hi)
+	h("smin", 2, 2, hi)
+	p("\t@ sshr v1.8h, v1.8h, #3\n\t@ sshr v2.8h, v2.8h, #3\n")
+	bits("eor", 31, 31, 31)
+	h("add", 1, p0, 1) // p0
+	put(1)
+	p("\tMOVD $1, R7\n\t@ dup v3.8h, w7\n")
+	h("add", 3, 3, 2)
+	p("\t@ sshr v3.8h, v3.8h, #1\n")
+	bits("bic", 3, 3, 27)
+	h("sub", 2, q0, 2) // q0
+	put(2)
+	h("add", 0, p1, 3) // p1
+	put(0)
+	h("sub", 3, q1, 3) // q1
+	put(3)
+
+	// The samples to write: v26, v0 to v3, v27 are p2 to q2.
+	bits("orr", 26, p2, p2)
+	bits("orr", 27, q2, q2)
+	test(28, "R8")
+	p("\tCBZ R8, dwrite\n")
+	sum := func(plus, minus []int) {
+		for _, v := range plus {
+			h("add", 30, 30, v)
+		}
+		for _, v := range minus {
+			h("sub", 30, 30, v)
+		}
+	}
+	result := func(v, mask, shift int) {
+		p("\t@ ushr v31.8h, v30.8h, #%d\n", shift)
+		bits("bit", v, 31, mask)
+	}
+	h("add", 30, p3, p2)
+	h("add", 30, 30, 30)
+	sum([]int{p3, p1, p0, q0, four}, nil)
+	result(26, 28, 3)
+	sum([]int{p1, q1}, []int{p3, p2})
+	result(0, 28, 3)
+	sum([]int{p0, q2}, []int{p3, p1})
+	result(1, 28, 3)
+	sum([]int{q0, q3}, []int{p3, p0})
+	result(2, 28, 3)
+	sum([]int{q1, q3}, []int{p2, q0})
+	result(3, 28, 3)
+	sum([]int{q2, q3}, []int{p1, q1})
+	result(27, 28, 3)
+	p("\tCMP $16, R2\n\tBNE dwrite\n")
+
+	// The numbers of the limits are not needed any more but one, four and
+	// eight: v16 to v18 and v20 to v23 take p7 to p4 and q4 to q7 with v24.
+	const w7, w6, w5, w4, x4, x5, x6, x7 = 16, 17, 18, 20, 21, 22, 23, 24
+	p("\tSUB R1<<2, R4, R5\n\tMOVD R5, R6\n")
+	for _, v := range []int{w7, w6, w5, w4} {
+		p("\t@ ldr q%d, [x6]\n\tADD R1, R6\n", v)
+	}
+	p("\tADD R1<<2, R0, R9\n\tMOVD R9, R6\n")
+	for _, v := range []int{x4, x5, x6, x7} {
+		p("\t@ ldr q%d, [x6]\n\tADD R1, R6\n", v)
+	}
+	h("uabd", 29, w7, p0)
+	most(29, [2]int{w6, p0}, [2]int{w5, p0}, [2]int{w4, p0}, [2]int{x4, q0}, [2]int{x5, q0}, [2]int{x6, q0}, [2]int{x7, q0})
+	h("cmgt", 29, 29, one)
+	bits("bic", 29, 28, 29)
+	test(29, "R8")
+	p("\tCBZ R8, dwrite\n")
+	p("\t@ shl v30.8h, v%d.8h, #3\n", w7)
+	sum([]int{w6, w6, w5, w4, p3, p2, p1, p0, q0, eight}, []int{w7})
+	// far writes one of the outer samples at once. The rest of the sums needs
+	// it as it was.
+	far := func(v, reg, row int) {
+		p("\t@ ushr v31.8h, v30.8h, #4\n")
+		bits("orr", 28, v, v)
+		bits("bit", 28, 31, 29)
+		p("\t@ str q28, [x%d]\n", reg)
+		if row != 0 {
+			p("\tADD R1, R%d\n", reg)
+		}
+	}
+	p("\tADD R1, R5\n")
+	far(w6, 5, 1)
+	sum([]int{w5, q1}, []int{w7, w6})
+	far(w5, 5, 1)
+	sum([]int{w4, q2}, []int{w7, w5})
+	far(w4, 5, 1)
+	sum([]int{p3, q3}, []int{w7, w4})
+	far(p3, 5, 1)
+	sum([]int{p2, x4}, []int{w7, p3})
+	result(26, 29, 4)
+	sum([]int{p1, x5}, []int{w7, p2})
+	result(0, 29, 4)
+	sum([]int{p0, x6}, []int{w7, p1})
+	result(1, 29, 4)
+	sum([]int{q0, x7}, []int{w7, p0})
+	result(2, 29, 4)
+	sum([]int{q1, x7}, []int{w6, q0})
+	result(3, 29, 4)
+	sum([]int{q2, x7}, []int{w5, q1})
+	result(27, 29, 4)
+	sum([]int{q3, x7}, []int{w4, q2})
+	p("\tSUB R1, R9\n")
+	far(q3, 9, 1)
+	sum([]int{x4, x7}, []int{p3, q3})
+	far(x4, 9, 1)
+	sum([]int{x5, x7}, []int{p2, x4})
+	far(x5, 9, 1)
+	sum([]int{x6, x7}, []int{p1, x5})
+	far(x6, 9, 0)
+
+	p("dwrite:\n")
+	for _, v := range []int{26, 0, 1, 2, 3, 27} {
+		p("\tADD R1, R4\n\t@ str q%d, [x4]\n", v)
+	}
+	p("\tMOVD $1, R7\n\tMOVB R7, ret+32(FP)\n\tRET\ndnone:\n\tMOVB ZR, ret+32(FP)\n\tRET\n\n")
+
+	p("// func transposeNEON(dst *uint16, ds int, src *uint16, ss int)\n")
+	p("TEXT ·transposeNEON(SB), NOSPLIT, $0-32\n")
+	p("\tMOVD dst+0(FP), R0\n\tMOVD ds+8(FP), R1\n\tMOVD src+16(FP), R2\n\tMOVD ss+24(FP), R3\n")
+	for i := range 8 {
+		p("\t@ ldr q%d, [x2]\n\tADD R3, R2\n", i)
+	}
+	// Each step exchanges halves of twice the size.
+	from, to := 0, 16
+	for _, s := range []struct {
+		arrangement string
+		apart       int
+	}{{"8h", 1}, {"4s", 2}, {"2d", 4}} {
+		for i := range 8 {
+			if i&s.apart == 0 {
+				for k, name := range []string{"trn1", "trn2"} {
+					p("\t@ %s v%d.%s, v%d.%s, v%d.%s\n", name, to+i+k*s.apart, s.arrangement, from+i, s.arrangement, from+i+s.apart, s.arrangement)
+				}
+			}
+		}
+		from, to = to, from
+	}
+	for i := range 8 {
+		p("\t@ str q%d, [x0]\n\tADD R1, R0\n", from+i)
+	}
+	p("\tRET\n")
 }
 
 func main() {

@@ -184,3 +184,42 @@ func TestPackBytes(t *testing.T) {
 		}
 	}
 }
+
+// TestDeblockKernels filters steps between regions of every roughness.
+func TestDeblockKernels(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	const stride = 40
+	for i := range 40000 {
+		bitDepth := 8 + 2*r.Intn(3)
+		sharpness, level := r.Intn(8), 1+r.Intn(63)
+		limit := max(1, level>>(sharpness/4))
+		l := NewDeblockLimits(limit, 2*(level+2)+limit, level>>4, bitDepth)
+		size := 4 << r.Intn(3)
+		hi := 1<<bitDepth - 1
+		pix := make([]uint16, stride*24)
+		up := 1 << (bitDepth - 8)
+		level1, step := r.Intn(hi+1), (r.Intn(2*level+4)-level-2)*up
+		noise := []int{1, up, 2*up + 1, 3 * up, 8 * up, 40 * up}[r.Intn(6)]
+		vertical := i&1 != 0
+		for y := range 24 {
+			for x := range stride {
+				v := level1 + r.Intn(noise)
+				if vertical && x >= 16 || !vertical && y >= 12 {
+					v += step
+				}
+				pix[y*stride+x] = uint16(max(0, min(hi, v)))
+			}
+		}
+		want := slices.Clone(pix)
+		if vertical {
+			deblockGo(want, 8*stride+16, 1, stride, size, &l)
+			DeblockV(pix, 8*stride+16, stride, size, &l)
+		} else {
+			deblockGo(want, 12*stride+16, stride, 1, size, &l)
+			DeblockH(pix, 12*stride+16, stride, size, &l)
+		}
+		if !slices.Equal(pix, want) {
+			t.Fatalf("%d bits, size %d, level %d, vertical %v: another result than the Go version", bitDepth, size, level, vertical)
+		}
+	}
+}

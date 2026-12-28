@@ -9,19 +9,19 @@ import "sync"
 type interPredState struct {
 	interRound0, interRound1, interPostRound int
 
-	localValid      bool
-	localWarpParams [6]int
-	fwdWeight       int
-	bckWeight       int
+	fwdWeight int
+	bckWeight int
 
-	preds        [2][maxSbSize * maxSbSize]int32
-	obmcPred     [maxSbSize * maxSbSize]int32
-	intermediate [(2*maxSbSize + 16 + 8) * maxSbSize]int32
-	mask         [maxSbSize * maxSbSize]int32 // stride maxSbSize
+	preds        [2][maxSbSize * maxSbSize]uint16
+	obmcPred     [maxSbSize * maxSbSize]uint16
+	intermediate [(2*maxSbSize + 16 + 8) * maxSbSize]uint16 // rows of maxSbSize
+	mask         [maxSbSize * maxSbSize]uint16              // rows of maxSbSize
+	maskC        [maxSbSize * maxSbSize]uint16              // mask at the size of a chroma block
+	edge         [(maxSbSize + 8) * (maxSbSize + 8)]uint16
 }
 
 // computePrediction is compute_prediction.
-func (t *frameState) computePrediction() {
+func (t *tileState) computePrediction() {
 	sbMask := 15
 	if t.seq.use128 {
 		sbMask = 31
@@ -98,7 +98,7 @@ func (t *frameState) computePrediction() {
 }
 
 // roundingVariables is the rounding variables derivation process (7.11.3.2).
-func (t *frameState) roundingVariables(isCompound bool) {
+func (t *tileState) roundingVariables(isCompound bool) {
 	p := t.pred
 	p.interRound0 = 3
 	p.interRound1 = 11
@@ -121,7 +121,7 @@ type refDims struct {
 	pic                                    *picture
 }
 
-func (t *frameState) refDims(refIdx int) refDims {
+func (t *tileState) refDims(refIdx int) refDims {
 	if refIdx < 0 {
 		return refDims{t.fh.upscaledWidth, t.fh.frameWidth, t.fh.frameHeight, t.frame}
 	}
@@ -129,115 +129,8 @@ func (t *frameState) refDims(refIdx int) refDims {
 	return refDims{r.upscaledWidth, r.frameWidth, r.frameHeight, r.frame}
 }
 
-// predictInter is the inter prediction process (7.11.3.1).
-func (t *frameState) predictInter(plane, x, y, w, h, candRow, candCol int) {
-	p := t.pred
-	fh := t.fh
-	ci := t.mi(candRow, candCol)
-	isCompound := t.refFrames[ci][1] > intraFrame
-	t.roundingVariables(isCompound)
-	if plane == 0 && t.motionMode == localwarp {
-		t.warpEstimation()
-		if p.localValid {
-			p.localValid, _, _, _, _ = setupShear(&p.localWarpParams)
-		}
-	}
-	isGlobal := t.yMode == globalmv || t.yMode == globalGlobalmv
-	for refList := 0; refList < 1+b2i(isCompound); refList++ {
-		refFrame := int(t.refFrames[ci][refList])
-		globalValid := false
-		if isGlobal && fh.gmType[refFrame] > translation {
-			globalValid, _, _, _, _ = setupShear(&fh.gmParams[refFrame])
-		}
-		useWarp := 0
-		switch {
-		case w < 8 || h < 8:
-		case fh.forceIntegerMv:
-		case t.motionMode == localwarp && p.localValid:
-			useWarp = 1
-		case isGlobal && fh.gmType[refFrame] > translation && !t.isScaled(refFrame) && globalValid:
-			useWarp = 2
-		}
-		m := t.mvs[ci][refList]
-		refIdx := -1
-		var rd refDims
-		if !t.useIntrabc {
-			refIdx = fh.refFrameIdx[refFrame-lastFrame]
-			rd = t.refDims(refIdx)
-		} else {
-			rd = t.refDims(-1)
-		}
-		startX, startY, stepX, stepY := t.mvScaling(plane, rd, x, y, m)
-		if t.useIntrabc {
-			rd.frameWidth = t.miCols * 4
-			rd.frameHeight = t.miRows * 4
-			rd.upscaledWidth = t.miCols * 4
-		}
-		pred := p.preds[refList][:]
-		if useWarp != 0 {
-			var params *[6]int
-			if useWarp == 1 {
-				params = &p.localWarpParams
-			} else {
-				params = &fh.gmParams[refFrame]
-			}
-			for i8 := 0; i8 <= (h-1)>>3; i8++ {
-				for j8 := 0; j8 <= (w-1)>>3; j8++ {
-					t.blockWarp(params, rd, plane, x, y, i8, j8, w, h, pred)
-				}
-			}
-		} else {
-			t.blockInterPrediction(plane, rd, startX, startY, stepX, stepY, w, h, candRow, candCol, pred, w)
-		}
-	}
-	switch {
-	case t.compoundType == compoundWedge && plane == 0:
-		t.wedgeMask(w, h)
-	case t.compoundType == compoundIntra:
-		t.intraModeVariantMask(w, h)
-	case t.compoundType == compoundDiffwtd && plane == 0:
-		t.differenceWeightMask(w, h)
-	}
-	if t.compoundType == compoundDistance {
-		t.distanceWeights(candRow, candCol)
-	}
-	cur := &t.frame.planes[plane]
-	isInterIntra := t.isInter && t.refFrame[1] == intraFrame
-	switch {
-	case !isCompound && !isInterIntra:
-		for i := 0; i < h; i++ {
-			row := cur.pix[(y+i)*cur.stride+x:]
-			src := p.preds[0][i*w:]
-			for j := 0; j < w; j++ {
-				row[j] = uint16(t.clip1(int(src[j])))
-			}
-		}
-	case t.compoundType == compoundAverage:
-		for i := 0; i < h; i++ {
-			row := cur.pix[(y+i)*cur.stride+x:]
-			for j := 0; j < w; j++ {
-				v := int(p.preds[0][i*w+j]) + int(p.preds[1][i*w+j])
-				row[j] = uint16(t.clip1(round2(v, uint(1+p.interPostRound))))
-			}
-		}
-	case t.compoundType == compoundDistance:
-		for i := 0; i < h; i++ {
-			row := cur.pix[(y+i)*cur.stride+x:]
-			for j := 0; j < w; j++ {
-				v := p.fwdWeight*int(p.preds[0][i*w+j]) + p.bckWeight*int(p.preds[1][i*w+j])
-				row[j] = uint16(t.clip1(round2(v, uint(4+p.interPostRound))))
-			}
-		}
-	default:
-		t.maskBlend(plane, x, y, w, h)
-	}
-	if t.motionMode == obmc {
-		t.overlappedMotionCompensation(plane, w, h)
-	}
-}
-
 // mvScaling is the motion vector scaling process (7.11.3.3).
-func (t *frameState) mvScaling(plane int, rd refDims, x, y int, m mv) (startX, startY, stepX, stepY int) {
+func (t *tileState) mvScaling(plane int, rd refDims, x, y int, m mv) (startX, startY, stepX, stepY int) {
 	fh := t.fh
 	if 2*fh.frameWidth < rd.upscaledWidth || 2*fh.frameHeight < rd.frameHeight ||
 		fh.frameWidth > 16*rd.upscaledWidth || fh.frameHeight > 16*rd.frameHeight {
@@ -257,118 +150,6 @@ func (t *frameState) mvScaling(plane int, rd refDims, x, y int, m mv) (startX, s
 	stepX = round2Signed(xScale, refScaleShift-scaleSubpelBits)
 	stepY = round2Signed(yScale, refScaleShift-scaleSubpelBits)
 	return
-}
-
-// blockInterPrediction is the block inter prediction process (7.11.3.4).
-// The output goes to pred with row stride ps.
-func (t *frameState) blockInterPrediction(plane int, rd refDims, x, y, xStep, yStep, w, h, candRow, candCol int, pred []int32, ps int) {
-	p := t.pred
-	if rd.pic == nil || plane >= rd.pic.nplanes {
-		t.d.failf("missing reference frame")
-	}
-	ref := &rd.pic.planes[plane]
-	subX, subY := t.planeSub(plane)
-	lastX := ((rd.upscaledWidth + subX) >> subX) - 1
-	lastY := ((rd.frameHeight + subY) >> subY) - 1
-	// The reference planes may be smaller than the clamped area when the
-	// reference frame is malformed; guard reads against the allocation.
-	lastX = min(lastX, ref.stride-1)
-	lastY = min(lastY, len(ref.pix)/ref.stride-1)
-	interH := (((h-1)*yStep + (1 << scaleSubpelBits) - 1) >> scaleSubpelBits) + 8
-	ip := t.interpFilters[t.mi(candRow, candCol)]
-	filt := int(ip[1])
-	if w <= 4 {
-		if filt == eighttap || filt == eighttapSharp {
-			filt = 4
-		} else if filt == eighttapSmooth {
-			filt = 5
-		}
-	}
-	im := p.intermediate[:]
-	r0 := p.interRound0
-	for r := 0; r < interH; r++ {
-		row := ref.pix[clip3(0, lastY, (y>>10)+r-3)*ref.stride:]
-		for c := 0; c < w; c++ {
-			pos := x + xStep*c
-			f := &subpelFilters[filt][(pos>>6)&subpelMask]
-			s := 0
-			for k := 0; k < 8; k++ {
-				s += int(f[k]) * int(row[clip3(0, lastX, (pos>>10)+k-3)])
-			}
-			im[r*w+c] = int32(round2(s, uint(r0)))
-		}
-	}
-	filt = int(ip[0])
-	if h <= 4 {
-		if filt == eighttap || filt == eighttapSharp {
-			filt = 4
-		} else if filt == eighttapSmooth {
-			filt = 5
-		}
-	}
-	r1 := uint(p.interRound1)
-	for r := 0; r < h; r++ {
-		pos := (y & 1023) + yStep*r
-		f := &subpelFilters[filt][(pos>>6)&subpelMask]
-		base := (pos >> 10) * w
-		for c := 0; c < w; c++ {
-			s := 0
-			for k := 0; k < 8; k++ {
-				s += int(f[k]) * int(im[base+k*w+c])
-			}
-			pred[r*ps+c] = int32(round2(s, r1))
-		}
-	}
-}
-
-// blockWarp is the block warp process (7.11.3.5).
-func (t *frameState) blockWarp(params *[6]int, rd refDims, plane, x, y, i8, j8, w, h int, pred []int32) {
-	p := t.pred
-	if rd.pic == nil || plane >= rd.pic.nplanes {
-		t.d.failf("missing reference frame")
-	}
-	ref := &rd.pic.planes[plane]
-	subX, subY := t.planeSub(plane)
-	lastX := min(((rd.upscaledWidth+subX)>>subX)-1, ref.stride-1)
-	lastY := min(((rd.frameHeight+subY)>>subY)-1, len(ref.pix)/ref.stride-1)
-	srcX := (x + j8*8 + 4) << subX
-	srcY := (y + i8*8 + 4) << subY
-	sx64, sy64 := int64(srcX), int64(srcY)
-	dstX := int64(params[2])*sx64 + int64(params[3])*sy64 + int64(params[0])
-	dstY := int64(params[4])*sx64 + int64(params[5])*sy64 + int64(params[1])
-	_, alpha, beta, gamma, delta := setupShear(params)
-	x4 := dstX >> subX
-	y4 := dstY >> subY
-	ix4 := int(x4 >> warpedmodelPrecBits)
-	sx4 := int(x4 & (1<<warpedmodelPrecBits - 1))
-	iy4 := int(y4 >> warpedmodelPrecBits)
-	sy4 := int(y4 & (1<<warpedmodelPrecBits - 1))
-	var im [15][8]int
-	for i1 := -7; i1 < 8; i1++ {
-		row := ref.pix[clip3(0, lastY, iy4+i1)*ref.stride:]
-		for i2 := -4; i2 < 4; i2++ {
-			sx := sx4 + alpha*i2 + beta*i1
-			offs := round2(sx, warpeddiffPrecBits) + warpedpixelPrecShifts
-			f := &warpedFilters[offs]
-			s := 0
-			for i3 := 0; i3 < 8; i3++ {
-				s += int(f[i3]) * int(row[clip3(0, lastX, ix4+i2-3+i3)])
-			}
-			im[i1+7][i2+4] = round2(s, uint(p.interRound0))
-		}
-	}
-	for i1 := -4; i1 < min(4, h-i8*8-4); i1++ {
-		for i2 := -4; i2 < min(4, w-j8*8-4); i2++ {
-			sy := sy4 + gamma*i2 + delta*i1
-			offs := round2(sy, warpeddiffPrecBits) + warpedpixelPrecShifts
-			f := &warpedFilters[offs]
-			s := 0
-			for i3 := 0; i3 < 8; i3++ {
-				s += int(f[i3]) * im[i1+i3+4][i2+4]
-			}
-			pred[(i8*8+i1+4)*w+j8*8+i2+4] = int32(round2(s, uint(p.interRound1)))
-		}
-	}
 }
 
 // setupShear is the setup shear process (7.11.3.6).
@@ -422,8 +203,7 @@ func resolveDivisor(d int64) (divShift int, divFactor int64) {
 }
 
 // warpEstimation is the warp estimation process (7.11.3.8).
-func (t *frameState) warpEstimation() {
-	p := t.pred
+func (t *tileState) warpEstimation() {
 	s := &t.inter
 	var A [2][2]int64
 	var Bx, By [2]int64
@@ -447,7 +227,7 @@ func (t *frameState) warpEstimation() {
 		}
 	}
 	det := A[0][0]*A[1][1] - A[0][1]*A[0][1]
-	p.localValid = det != 0
+	t.localValid = det != 0
 	if det == 0 {
 		return
 	}
@@ -464,7 +244,7 @@ func (t *frameState) warpEstimation() {
 		return int(clip64(1<<warpedmodelPrecBits-warpedmodelNondiagaffineClamp+1, 1<<warpedmodelPrecBits+warpedmodelNondiagaffineClamp-1,
 			round2Signedw(v*divFactor, uint(divShift))))
 	}
-	lw := &p.localWarpParams
+	lw := &t.localWarpParams
 	lw[2] = diag(A[1][1]*Bx[0] - A[0][1]*Bx[1])
 	lw[3] = nondiag(-A[0][1]*Bx[0] + A[0][0]*Bx[1])
 	lw[4] = nondiag(A[1][1]*By[0] - A[0][1]*By[1])
@@ -475,11 +255,12 @@ func (t *frameState) warpEstimation() {
 	vy := mvy*(1<<(warpedmodelPrecBits-3)) - (mx*int64(lw[4]) + my*int64(lw[5]-(1<<warpedmodelPrecBits)))
 	lw[0] = int(clip64(-warpedmodelTransClamp, warpedmodelTransClamp-1, vx))
 	lw[1] = int(clip64(-warpedmodelTransClamp, warpedmodelTransClamp-1, vy))
+	t.localValid, _, _, _, _ = setupShear(lw)
 }
 
 // overlappedMotionCompensation is the overlapped motion compensation
 // process (7.11.3.9).
-func (t *frameState) overlappedMotionCompensation(plane, w, h int) {
+func (t *tileState) overlappedMotionCompensation(plane, w, h int) {
 	subX, subY := t.planeSub(plane)
 	if t.availU && t.planeResidualSize(t.miSize, plane) >= block8x8 {
 		x4, y4 := t.miCol, t.miRow
@@ -529,35 +310,6 @@ func obmcMask(n int) []int32 {
 		return obmcMask16[:]
 	}
 	return obmcMask32[:]
-}
-
-// predictOverlap is predict_overlap followed by the overlap blending
-// process (7.11.3.10).
-func (t *frameState) predictOverlap(plane, candRow, candCol, x4, y4, predW, predH, pass int, mask []int32) {
-	p := t.pred
-	ci := t.mi(candRow, candCol)
-	m := t.mvs[ci][0]
-	refIdx := t.fh.refFrameIdx[int(t.refFrames[ci][0])-lastFrame]
-	subX, subY := t.planeSub(plane)
-	predX := (x4 * 4) >> subX
-	predY := (y4 * 4) >> subY
-	rd := t.refDims(refIdx)
-	startX, startY, stepX, stepY := t.mvScaling(plane, rd, predX, predY, m)
-	t.blockInterPrediction(plane, rd, startX, startY, stepX, stepY, predW, predH, candRow, candCol, p.obmcPred[:], predW)
-	cur := &t.frame.planes[plane]
-	for i := 0; i < predH; i++ {
-		row := cur.pix[(predY+i)*cur.stride+predX:]
-		for j := 0; j < predW; j++ {
-			o := t.clip1(int(p.obmcPred[i*predW+j]))
-			var mm int
-			if pass == 0 {
-				mm = int(mask[i])
-			} else {
-				mm = int(mask[j])
-			}
-			row[j] = uint16(round2(mm*int(row[j])+(64-mm)*o, 6))
-		}
-	}
 }
 
 // wedgeMasks is WedgeMasks[bsize][flipSign][wedge], each a w*h array.
@@ -629,93 +381,8 @@ func initWedgeMasks() {
 	}
 }
 
-// wedgeMask is the wedge mask process (7.11.3.11).
-func (t *frameState) wedgeMask(w, h int) {
-	wedgeOnce.Do(initWedgeMasks)
-	src := wedgeMasks[t.miSize][t.wedgeSign][t.wedgeIndex]
-	bw := blockWidth(t.miSize)
-	if src == nil {
-		t.d.failf("wedge mask for block size %d", t.miSize)
-	}
-	for i := 0; i < h; i++ {
-		for j := 0; j < w; j++ {
-			t.pred.mask[i*maxSbSize+j] = int32(src[i*bw+j])
-		}
-	}
-}
-
-// differenceWeightMask is the difference weight mask process (7.11.3.12).
-func (t *frameState) differenceWeightMask(w, h int) {
-	p := t.pred
-	sh := uint(t.bitDepth - 8 + p.interPostRound)
-	for i := 0; i < h; i++ {
-		for j := 0; j < w; j++ {
-			diff := abs(int(p.preds[0][i*w+j]) - int(p.preds[1][i*w+j]))
-			diff = round2(diff, sh)
-			m := clip3(0, 64, 38+diff/16)
-			if t.maskType != 0 {
-				m = 64 - m
-			}
-			p.mask[i*maxSbSize+j] = int32(m)
-		}
-	}
-}
-
-// intraModeVariantMask is the intra mode variant mask process (7.11.3.13).
-func (t *frameState) intraModeVariantMask(w, h int) {
-	sizeScale := maxSbSize / max(h, w)
-	for i := 0; i < h; i++ {
-		for j := 0; j < w; j++ {
-			var m int32
-			switch t.interintraMode {
-			case iiVPred:
-				m = iiWeights1d[i*sizeScale]
-			case iiHPred:
-				m = iiWeights1d[j*sizeScale]
-			case iiSmoothPred:
-				m = iiWeights1d[min(i, j)*sizeScale]
-			default:
-				m = 32
-			}
-			t.pred.mask[i*maxSbSize+j] = m
-		}
-	}
-}
-
-// maskBlend is the mask blend process (7.11.3.14).
-func (t *frameState) maskBlend(plane, dstX, dstY, w, h int) {
-	p := t.pred
-	subX, subY := t.planeSub(plane)
-	cur := &t.frame.planes[plane]
-	mk := p.mask[:]
-	const ms = maxSbSize
-	for y := 0; y < h; y++ {
-		row := cur.pix[(y+dstY)*cur.stride+dstX:]
-		for x := 0; x < w; x++ {
-			var m int
-			switch {
-			case (subX == 0 && subY == 0) || (t.interintra && !t.wedgeInterintra):
-				m = int(mk[y*ms+x])
-			case subX != 0 && subY == 0:
-				m = round2(int(mk[y*ms+2*x])+int(mk[y*ms+2*x+1]), 1)
-			default:
-				m = round2(int(mk[2*y*ms+2*x])+int(mk[2*y*ms+2*x+1])+int(mk[(2*y+1)*ms+2*x])+int(mk[(2*y+1)*ms+2*x+1]), 2)
-			}
-			if t.interintra {
-				pred0 := t.clip1(round2(int(p.preds[0][y*w+x]), uint(p.interPostRound)))
-				pred1 := int(row[x])
-				row[x] = uint16(round2(m*pred1+(64-m)*pred0, 6))
-			} else {
-				pred0 := int(p.preds[0][y*w+x])
-				pred1 := int(p.preds[1][y*w+x])
-				row[x] = uint16(t.clip1(round2(m*pred0+(64-m)*pred1, uint(6+p.interPostRound))))
-			}
-		}
-	}
-}
-
 // distanceWeights is the distance weights process (7.11.3.15).
-func (t *frameState) distanceWeights(candRow, candCol int) {
+func (t *tileState) distanceWeights(candRow, candCol int) {
 	p := t.pred
 	fh := t.fh
 	var dist [2]int
@@ -745,4 +412,221 @@ func (t *frameState) distanceWeights(candRow, candCol int) {
 	}
 	p.fwdWeight = int(quantDistLookup[i][order])
 	p.bckWeight = int(quantDistLookup[i][1-order])
+}
+
+// predictInter is the inter prediction process (7.11.3.1).
+func (t *tileState) predictInter(plane, x, y, w, h, candRow, candCol int) {
+	p := t.pred
+	fh := t.fh
+	ci := t.mi(candRow, candCol)
+	isCompound := t.refFrames[ci][1] > intraFrame
+	isInterIntra := t.isInter && t.refFrame[1] == intraFrame
+	t.roundingVariables(isCompound)
+	cur := &t.frame.planes[plane]
+	dst, ds := cur.pix[y*cur.stride+x:], cur.stride
+	isGlobal := t.yMode == globalmv || t.yMode == globalGlobalmv
+	for refList := 0; refList < 1+b2i(isCompound); refList++ {
+		refFrame := int(t.refFrames[ci][refList])
+		globalValid := false
+		if isGlobal && fh.gmType[refFrame] > translation {
+			globalValid, _, _, _, _ = setupShear(&fh.gmParams[refFrame])
+		}
+		var warp *[6]int
+		switch {
+		case w < 8 || h < 8:
+		case fh.forceIntegerMv:
+		case t.motionMode == localwarp && t.localValid:
+			warp = &t.localWarpParams
+		case isGlobal && fh.gmType[refFrame] > translation && !t.isScaled(refFrame) && globalValid:
+			warp = &fh.gmParams[refFrame]
+		}
+		m := t.mvs[ci][refList].mv()
+		var rd refDims
+		if !t.useIntrabc {
+			rd = t.refDims(fh.refFrameIdx[refFrame-lastFrame])
+		} else {
+			rd = t.refDims(-1)
+		}
+		startX, startY, stepX, stepY := t.mvScaling(plane, rd, x, y, m)
+		if t.useIntrabc {
+			rd.frameWidth = t.miCols * 4
+			rd.frameHeight = t.miRows * 4
+			rd.upscaledWidth = t.miCols * 4
+		}
+		pd, ps := dst, ds
+		if isCompound || isInterIntra {
+			pd, ps = p.preds[refList][:], w
+		}
+		if warp != nil {
+			for i8 := 0; i8 <= (h-1)>>3; i8++ {
+				for j8 := 0; j8 <= (w-1)>>3; j8++ {
+					t.blockWarp(warp, rd, plane, x, y, i8, j8, w, h, pd, ps, isCompound)
+				}
+			}
+		} else {
+			t.blockInterPrediction(plane, rd, startX, startY, stepX, stepY, w, h, candRow, candCol, pd, ps, isCompound)
+		}
+	}
+	hi := int32(1)<<t.bitDepth - 1
+	a, b := p.preds[0][:], p.preds[1][:]
+	post := uint(p.interPostRound)
+	switch {
+	case isInterIntra:
+		var m []uint16
+		ms := maxSbSize
+		if t.compoundType == compoundWedge {
+			if plane == 0 {
+				t.wedgeMask(w, h)
+			}
+			m = t.planeMask(plane, w, h)
+		} else {
+			t.intraModeVariantMask(w, h)
+			m = p.mask[:]
+		}
+		// The intra prediction is in the frame already.
+		blend(dst, ds, dst, ds, a, w, m, ms, w, h, 32, 6, hi)
+	case !isCompound:
+	case t.compoundType == compoundAverage:
+		weigh(dst, ds, a, w, b, w, w, h, 1, 1, 1<<post+2*prepBias, 1+post, hi)
+	case t.compoundType == compoundDistance:
+		t.distanceWeights(candRow, candCol)
+		weigh(dst, ds, a, w, b, w, w, h, int32(p.fwdWeight), int32(p.bckWeight), 1<<(3+post)+16*prepBias, 4+post, hi)
+	default:
+		if plane == 0 {
+			if t.compoundType == compoundWedge {
+				t.wedgeMask(w, h)
+			} else {
+				t.differenceWeightMask(w, h)
+			}
+		}
+		blend(dst, ds, a, w, b, w, t.planeMask(plane, w, h), maxSbSize, w, h, 1<<(5+post)+64*prepBias, 6+post, hi)
+	}
+	if t.motionMode == obmc {
+		t.overlappedMotionCompensation(plane, w, h)
+	}
+}
+
+// predictOverlap is predict_overlap followed by the overlap blending
+// process (7.11.3.10).
+func (t *tileState) predictOverlap(plane, candRow, candCol, x4, y4, predW, predH, pass int, mask []int32) {
+	p := t.pred
+	ci := t.mi(candRow, candCol)
+	m := t.mvs[ci][0].mv()
+	refIdx := t.fh.refFrameIdx[int(t.refFrames[ci][0])-lastFrame]
+	subX, subY := t.planeSub(plane)
+	predX := (x4 * 4) >> subX
+	predY := (y4 * 4) >> subY
+	rd := t.refDims(refIdx)
+	startX, startY, stepX, stepY := t.mvScaling(plane, rd, predX, predY, m)
+	t.blockInterPrediction(plane, rd, startX, startY, stepX, stepY, predW, predH, candRow, candCol, p.obmcPred[:], predW, false)
+	cur := &t.frame.planes[plane]
+	for i := 0; i < predH; i++ {
+		row := cur.pix[(predY+i)*cur.stride+predX:][:predW]
+		o := p.obmcPred[i*predW:][:len(row)]
+		if pass == 0 {
+			mm := uint32(mask[i])
+			for j := range row {
+				row[j] = uint16((mm*uint32(row[j]) + (64-mm)*uint32(o[j]) + 32) >> 6)
+			}
+			continue
+		}
+		mk := mask[:len(row)]
+		for j := range row {
+			mm := uint32(mk[j])
+			row[j] = uint16((mm*uint32(row[j]) + (64-mm)*uint32(o[j]) + 32) >> 6)
+		}
+	}
+}
+
+// wedgeMask is the wedge mask process (7.11.3.11).
+func (t *tileState) wedgeMask(w, h int) {
+	wedgeOnce.Do(initWedgeMasks)
+	src := wedgeMasks[t.miSize][t.wedgeSign][t.wedgeIndex]
+	bw := blockWidth(t.miSize)
+	if src == nil {
+		t.d.failf("wedge mask for block size %d", t.miSize)
+	}
+	for i := 0; i < h; i++ {
+		m := t.pred.mask[i*maxSbSize:][:w]
+		for j, v := range src[i*bw:][:w] {
+			m[j] = uint16(v)
+		}
+	}
+}
+
+// differenceWeightMask is the difference weight mask process (7.11.3.12).
+func (t *tileState) differenceWeightMask(w, h int) {
+	p := t.pred
+	// Rounding and the division by 16 at once: floor(floor(x/a)/b) is
+	// floor(x/(a*b)).
+	sh := uint(t.bitDepth-8+p.interPostRound) & 31
+	rnd := int32(1) << (sh - 1)
+	for i := 0; i < h; i++ {
+		m := p.mask[i*maxSbSize:][:w]
+		a := p.preds[0][i*w:][:len(m)]
+		b := p.preds[1][i*w:][:len(m)]
+		for j := range m {
+			d := int32(int16(a[j])) - int32(int16(b[j]))
+			if d < 0 {
+				d = -d
+			}
+			v := min(64, 38+(d+rnd)>>(sh+4))
+			if t.maskType != 0 {
+				v = 64 - v
+			}
+			m[j] = uint16(v)
+		}
+	}
+}
+
+// intraModeVariantMask is the intra mode variant mask process (7.11.3.13).
+func (t *tileState) intraModeVariantMask(w, h int) {
+	sizeScale := maxSbSize / max(h, w)
+	for i := 0; i < h; i++ {
+		row := t.pred.mask[i*maxSbSize:][:w]
+		for j := range row {
+			var m int32
+			switch t.interintraMode {
+			case iiVPred:
+				m = iiWeights1d[i*sizeScale]
+			case iiHPred:
+				m = iiWeights1d[j*sizeScale]
+			case iiSmoothPred:
+				m = iiWeights1d[min(i, j)*sizeScale]
+			default:
+				m = 32
+			}
+			row[j] = uint16(m)
+		}
+	}
+}
+
+// planeMask returns the mask for a w x h block of the plane, in rows of
+// maxSbSize: the luma mask, or its average over the luma samples of each
+// chroma sample.
+func (t *tileState) planeMask(plane, w, h int) []uint16 {
+	p := t.pred
+	subX, subY := t.planeSub(plane)
+	if subX == 0 {
+		return p.mask[:]
+	}
+	if plane == 2 {
+		return p.maskC[:] // made for plane 1
+	}
+	for y := 0; y < h; y++ {
+		d := p.maskC[y*maxSbSize:][:w]
+		if subY == 0 {
+			m := p.mask[y*maxSbSize:][:2*w]
+			for x := range d {
+				d[x] = (m[2*x] + m[2*x+1] + 1) >> 1
+			}
+			continue
+		}
+		m0 := p.mask[2*y*maxSbSize:][:2*w]
+		m1 := p.mask[(2*y+1)*maxSbSize:][:2*w]
+		for x := range d {
+			d[x] = (m0[2*x] + m0[2*x+1] + m1[2*x] + m1[2*x+1] + 2) >> 2
+		}
+	}
+	return p.maskC[:]
 }

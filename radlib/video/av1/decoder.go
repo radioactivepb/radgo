@@ -94,6 +94,10 @@ type Decoder struct {
 	// in the specification); 0, the default, is the highest quality. Out
 	// of range values mean 0.
 	OperatingPoint int
+	// Threads is the number of goroutines that decode a frame. Zero means
+	// as many as there are processors, up to 16. The frames are the same
+	// with any number.
+	Threads int
 
 	seq    *SequenceHeader
 	seqRaw []byte
@@ -113,7 +117,8 @@ type Decoder struct {
 
 	cur *frameState // the frame being decoded
 
-	predScratch *interPredState
+	spare *frameState // the last frame's, for its memory
+	pools pools
 
 	out []*Frame
 }
@@ -132,7 +137,7 @@ type refSlot struct {
 	savedOrderHints           [totalRefsPerFrame]int
 	frame                     *picture
 	savedRefFrames            []int8
-	savedMvs                  []mv
+	savedMvs                  []smv
 	gmParams                  [totalRefsPerFrame][6]int
 	segmentIDs                []uint8
 	cdfs                      *cdfContext
@@ -142,43 +147,6 @@ type refSlot struct {
 	featureEnabled            [maxSegments][segLvlMax]bool
 	featureData               [maxSegments][segLvlMax]int
 	showable                  bool
-}
-
-// picture is a set of planes. Planes are padded so that whole superblocks
-// fit; w and h give the visible size of each plane.
-type picture struct {
-	planes   [3]planeBuf
-	nplanes  int
-	bitDepth int
-	subX     int
-	subY     int
-}
-
-type planeBuf struct {
-	pix    []uint16
-	stride int
-	w, h   int // valid area
-}
-
-func (p *planeBuf) at(x, y int) uint16 { return p.pix[y*p.stride+x] }
-
-func newPicture(w, h, padW, padH, subX, subY, nplanes, bitDepth int) *picture {
-	pic := &picture{nplanes: nplanes, bitDepth: bitDepth, subX: subX, subY: subY}
-	for i := 0; i < nplanes; i++ {
-		sx, sy := 0, 0
-		if i > 0 {
-			sx, sy = subX, subY
-		}
-		pw := (padW + sx) >> sx
-		ph := (padH + sy) >> sy
-		pic.planes[i] = planeBuf{
-			pix:    make([]uint16, pw*ph),
-			stride: pw,
-			w:      (w + sx) >> sx,
-			h:      (h + sy) >> sy,
-		}
-	}
-	return pic
 }
 
 // decodeError carries an error out of the deeply nested tile decoder.
@@ -284,7 +252,7 @@ func (d *Decoder) obu(data []byte) (int, error) {
 		if d.seq != nil && !sameSequence(d.seq, s) {
 			// A new coded video sequence: references are dropped.
 			for i := range d.ref {
-				d.ref[i] = refSlot{}
+				d.setRef(i, refSlot{})
 			}
 		}
 		d.seq = s
@@ -372,6 +340,7 @@ func (d *Decoder) tileGroup(data []byte) error {
 		return invalid("tile group %d..%d out of order", tgStart, tgEnd)
 	}
 	pos := r.pos / 8
+	var tiles []tileData
 	for d.tileNum = tgStart; d.tileNum <= tgEnd; d.tileNum++ {
 		tileRow := d.tileNum / h.tileCols
 		tileCol := d.tileNum % h.tileCols
@@ -394,21 +363,13 @@ func (d *Decoder) tileGroup(data []byte) error {
 			}
 			size = int(sz)
 		}
-		t := d.cur
-		t.miRowStart = h.miRowStarts[tileRow]
-		t.miRowEnd = h.miRowStarts[tileRow+1]
-		t.miColStart = h.miColStarts[tileCol]
-		t.miColEnd = h.miColStarts[tileCol+1]
-		t.currentQIndex = h.baseQIdx
-		t.cdf = d.cdf
-		t.sd.init(data[pos:pos+size], h.disableCdfUpdate)
-		t.intraFrameYModeCdf = defaultIntraFrameYModeCdf
-		d.decodeTile()
-		if d.tileNum == h.contextUpdateTileID {
-			d.savedCdf = t.cdf
-		}
+		tiles = append(tiles, tileData{
+			row: tileRow, col: tileCol, data: data[pos : pos+size],
+			saveCdf: d.tileNum == h.contextUpdateTileID,
+		})
 		pos += size
 	}
+	d.decodeTiles(tiles)
 	d.tileNum = tgEnd + 1
 	if tgEnd == numTiles-1 {
 		if !h.disableFrameEndCdf {
@@ -437,7 +398,7 @@ func (d *Decoder) showExisting() error {
 		h.orderHint = slot.orderHint
 		saved := *slot
 		for i := range d.ref {
-			d.ref[i] = saved
+			d.setRef(i, saved)
 		}
 	}
 	d.output(pic, slot.upscaledWidth, slot.frameHeight, slot.renderWidth, slot.renderHeight, slot.frameType, true, h.grain)
@@ -453,6 +414,7 @@ func (d *Decoder) decodeFrameWrapup() {
 		d.loopFilterFrame()
 	}
 	lr := d.postFilter()
+	t.frame = nil
 	d.motionFieldStorage()
 	if h.segmentationEnabled && !h.segmentationUpdateMap {
 		if d.prevSegmentIDsValid {
@@ -471,7 +433,7 @@ func (d *Decoder) decodeFrameWrapup() {
 			c := d.cdf
 			cdfs = &c
 		}
-		d.ref[i] = refSlot{
+		d.setRef(i, refSlot{
 			valid:           true,
 			frameID:         h.currentFrameID,
 			upscaledWidth:   h.upscaledWidth,
@@ -499,12 +461,15 @@ func (d *Decoder) decodeFrameWrapup() {
 			featureEnabled:  h.featureEnabled,
 			featureData:     h.featureData,
 			showable:        h.showableFrame,
-		}
+		})
 	}
 	if h.showFrame {
 		d.output(lr, h.upscaledWidth, h.frameHeight, h.renderWidth, h.renderHeight, h.frameType, false, h.grain)
 	}
-	d.cur = nil
+	if lr.refs == 0 {
+		d.recycle(lr)
+	}
+	d.spare, d.cur = t, nil
 }
 
 // output is the output process (7.18).

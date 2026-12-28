@@ -34,16 +34,32 @@ type interBlockState struct {
 	leftSingle, aboveSingle     bool
 }
 
-// motionFieldState holds MotionFieldMvs, indexed [ref][y8*w8+x8].
+// smv is a motion vector as the frame's arrays store it. Valid vectors
+// have at most 15 bits.
+type smv [2]int16
+
+func (m smv) mv() mv { return mv{int(m[0]), int(m[1])} }
+
+// motionFieldState holds the projected motion of the reference frames, by
+// 8x8 block. MotionFieldMvs[ref] of the specification is the vector scaled
+// to the distance of ref, which is done when it is read.
 type motionFieldState struct {
 	w8, h8 int
-	mvs    [totalRefsPerFrame][]mv
+	mvs    []smv
+	dist   []int8                 // the frames that the vector spans, 0 where there is none
+	refs   [totalRefsPerFrame]int // the distance of each reference frame from this one
 }
 
-const invalidMv = -1 << 15
+func (mf *motionFieldState) at(ref, i int) (mv, bool) {
+	d := mf.dist[i]
+	if d == 0 {
+		return mv{}, false
+	}
+	return getMvProjection(mf.mvs[i].mv(), mf.refs[ref], int(d)), true
+}
 
 // findMvStack is the find MV stack process (7.10.2).
-func (t *frameState) findMvStack(isCompound bool) {
+func (t *tileState) findMvStack(isCompound bool) {
 	s := &t.inter
 	bw4, bh4 := t.bw4, t.bh4
 	s.numMvFound = 0
@@ -121,7 +137,7 @@ func b2i(b bool) int {
 }
 
 // setupGlobalMv is the setup global MV process (7.10.2.1).
-func (t *frameState) setupGlobalMv(refList int) mv {
+func (t *tileState) setupGlobalMv(refList int) mv {
 	h := t.fh
 	ref := t.refFrame[refList]
 	var m mv
@@ -154,7 +170,7 @@ func (t *frameState) setupGlobalMv(refList int) mv {
 }
 
 // scanRow is the scan row process (7.10.2.2).
-func (t *frameState) scanRow(deltaRow int, isCompound bool) {
+func (t *tileState) scanRow(deltaRow int, isCompound bool) {
 	bw4 := t.bw4
 	end4 := min(bw4, t.miCols-t.miCol, 16)
 	deltaCol := 0
@@ -182,7 +198,7 @@ func (t *frameState) scanRow(deltaRow int, isCompound bool) {
 }
 
 // scanCol is the scan col process (7.10.2.3).
-func (t *frameState) scanCol(deltaCol int, isCompound bool) {
+func (t *tileState) scanCol(deltaCol int, isCompound bool) {
 	bh4 := t.bh4
 	end4 := min(bh4, t.miRows-t.miRow, 16)
 	deltaRow := 0
@@ -210,14 +226,14 @@ func (t *frameState) scanCol(deltaCol int, isCompound bool) {
 }
 
 // written reports whether RefFrames[r][c] has been written for this frame.
-func (t *frameState) written(r, c int) bool { return t.refFrames[t.mi(r, c)][0] != unwritten }
+func (t *tileState) written(r, c int) bool { return t.refFrames[t.mi(r, c)][0] != unwritten }
 
 // unwritten marks RefFrames entries not yet written for this frame (a real
 // RefFrame[0] is never NONE).
 const unwritten = none
 
 // scanPoint is the scan point process (7.10.2.4).
-func (t *frameState) scanPoint(deltaRow, deltaCol int, isCompound bool) {
+func (t *tileState) scanPoint(deltaRow, deltaCol int, isCompound bool) {
 	mvRow := t.miRow + deltaRow
 	mvCol := t.miCol + deltaCol
 	if t.isInside(mvRow, mvCol) && t.written(mvRow, mvCol) {
@@ -226,7 +242,7 @@ func (t *frameState) scanPoint(deltaRow, deltaCol int, isCompound bool) {
 }
 
 // temporalScan is the temporal scan process (7.10.2.5).
-func (t *frameState) temporalScan(isCompound bool) {
+func (t *tileState) temporalScan(isCompound bool) {
 	bw4, bh4 := t.bw4, t.bh4
 	stepW4 := 2
 	if bw4 >= 16 {
@@ -256,7 +272,7 @@ func (t *frameState) temporalScan(isCompound bool) {
 }
 
 // addTplRefMv is the temporal sample process (7.10.2.6).
-func (t *frameState) addTplRefMv(deltaRow, deltaCol int, isCompound bool) {
+func (t *tileState) addTplRefMv(deltaRow, deltaCol int, isCompound bool) {
 	s := &t.inter
 	mvRow := (t.miRow + deltaRow) | 1
 	mvCol := (t.miCol + deltaCol) | 1
@@ -269,8 +285,8 @@ func (t *frameState) addTplRefMv(deltaRow, deltaCol int, isCompound bool) {
 		s.zeroMvContext = 1
 	}
 	if !isCompound {
-		cand := mf.mvs[t.refFrame[0]][i8]
-		if cand[0] == invalidMv {
+		cand, ok := mf.at(t.refFrame[0], i8)
+		if !ok {
 			return
 		}
 		t.lowerMvPrecision(&cand)
@@ -294,14 +310,11 @@ func (t *frameState) addTplRefMv(deltaRow, deltaCol int, isCompound bool) {
 		}
 		return
 	}
-	c0 := mf.mvs[t.refFrame[0]][i8]
-	if c0[0] == invalidMv {
+	c0, ok := mf.at(t.refFrame[0], i8)
+	if !ok {
 		return
 	}
-	c1 := mf.mvs[t.refFrame[1]][i8]
-	if c1[0] == invalidMv {
-		return
-	}
+	c1, _ := mf.at(t.refFrame[1], i8)
 	t.lowerMvPrecision(&c0)
 	t.lowerMvPrecision(&c1)
 	if deltaRow == 0 && deltaCol == 0 {
@@ -327,7 +340,7 @@ func (t *frameState) addTplRefMv(deltaRow, deltaCol int, isCompound bool) {
 }
 
 // addRefMvCandidate is the add reference motion vector process (7.10.2.7).
-func (t *frameState) addRefMvCandidate(mvRow, mvCol int, isCompound bool, weight int) {
+func (t *tileState) addRefMvCandidate(mvRow, mvCol int, isCompound bool, weight int) {
 	i := t.mi(mvRow, mvCol)
 	if !t.isInters[i] {
 		return
@@ -355,7 +368,7 @@ func hasNewmv(mode int) bool {
 }
 
 // searchStack is the search stack process (7.10.2.8).
-func (t *frameState) searchStack(i, candList, weight int) {
+func (t *tileState) searchStack(i, candList, weight int) {
 	s := &t.inter
 	candMode := int(t.yModes[i])
 	candSize := int(t.miSizes[i])
@@ -364,7 +377,7 @@ func (t *frameState) searchStack(i, candList, weight int) {
 	if (candMode == globalmv || candMode == globalGlobalmv) && t.fh.gmType[t.refFrame[0]] > translation && large {
 		cand = s.globalMvs[0]
 	} else {
-		cand = t.mvs[i][candList]
+		cand = t.mvs[i][candList].mv()
 	}
 	t.lowerMvPrecision(&cand)
 	if hasNewmv(candMode) {
@@ -385,9 +398,9 @@ func (t *frameState) searchStack(i, candList, weight int) {
 }
 
 // compoundSearchStack is the compound search stack process (7.10.2.9).
-func (t *frameState) compoundSearchStack(i, weight int) {
+func (t *tileState) compoundSearchStack(i, weight int) {
 	s := &t.inter
-	cand := t.mvs[i]
+	cand := [2]mv{t.mvs[i][0].mv(), t.mvs[i][1].mv()}
 	candMode := int(t.yModes[i])
 	if candMode == globalGlobalmv {
 		for l := 0; l < 2; l++ {
@@ -416,7 +429,7 @@ func (t *frameState) compoundSearchStack(i, weight int) {
 }
 
 // lowerMvPrecision is the lower precision process (7.10.2.10).
-func (t *frameState) lowerMvPrecision(m *mv) {
+func (t *tileState) lowerMvPrecision(m *mv) {
 	h := t.fh
 	if h.allowHighPrecisionM {
 		return
@@ -441,7 +454,7 @@ func (t *frameState) lowerMvPrecision(m *mv) {
 }
 
 // sortStack is the sorting process (7.10.2.11).
-func (t *frameState) sortStack(start, end int, isCompound bool) {
+func (t *tileState) sortStack(start, end int, isCompound bool) {
 	s := &t.inter
 	for end > start {
 		newEnd := start
@@ -460,7 +473,7 @@ func (t *frameState) sortStack(start, end int, isCompound bool) {
 }
 
 // extraSearch is the extra search process (7.10.2.12).
-func (t *frameState) extraSearch(isCompound bool) {
+func (t *tileState) extraSearch(isCompound bool) {
 	s := &t.inter
 	s.refIdCount = [2]int{}
 	s.refDiffCount = [2]int{}
@@ -527,7 +540,7 @@ func (t *frameState) extraSearch(isCompound bool) {
 }
 
 // addExtraMvCandidate is the add extra MV candidate process (7.10.2.13).
-func (t *frameState) addExtraMvCandidate(mvRow, mvCol int, isCompound bool) {
+func (t *tileState) addExtraMvCandidate(mvRow, mvCol int, isCompound bool) {
 	s := &t.inter
 	h := t.fh
 	i := t.mi(mvRow, mvCol)
@@ -538,7 +551,7 @@ func (t *frameState) addExtraMvCandidate(mvRow, mvCol int, isCompound bool) {
 				continue
 			}
 			for list := 0; list < 2; list++ {
-				cand := t.mvs[i][candList]
+				cand := t.mvs[i][candList].mv()
 				if candRef == t.refFrame[list] && s.refIdCount[list] < 2 {
 					s.refIdMvs[list][s.refIdCount[list]] = cand
 					s.refIdCount[list]++
@@ -559,7 +572,7 @@ func (t *frameState) addExtraMvCandidate(mvRow, mvCol int, isCompound bool) {
 		if candRef <= intraFrame {
 			continue
 		}
-		cand := t.mvs[i][candList]
+		cand := t.mvs[i][candList].mv()
 		if h.refFrameSignBias[candRef] != h.refFrameSignBias[t.refFrame[0]] {
 			cand[0] *= -1
 			cand[1] *= -1
@@ -576,20 +589,20 @@ func (t *frameState) addExtraMvCandidate(mvRow, mvCol int, isCompound bool) {
 	}
 }
 
-func (t *frameState) clampMvRow(v, border int) int {
+func (t *tileState) clampMvRow(v, border int) int {
 	top := -(t.miRow * 4 * 8)
 	bottom := (t.miRows - t.bh4 - t.miRow) * 4 * 8
 	return clip3(top-border, bottom+border, v)
 }
 
-func (t *frameState) clampMvCol(v, border int) int {
+func (t *tileState) clampMvCol(v, border int) int {
 	left := -(t.miCol * 4 * 8)
 	right := (t.miCols - t.bw4 - t.miCol) * 4 * 8
 	return clip3(left-border, right+border, v)
 }
 
 // contextAndClamping is the context and clamping process (7.10.2.14).
-func (t *frameState) contextAndClamping(isCompound bool, numNew int) {
+func (t *tileState) contextAndClamping(isCompound bool, numNew int) {
 	s := &t.inter
 	bw, bh := blockWidth(t.miSize), blockHeight(t.miSize)
 	for idx := 0; idx < s.numMvFound; idx++ {
@@ -627,7 +640,7 @@ func (t *frameState) contextAndClamping(isCompound bool, numNew int) {
 }
 
 // hasOverlappableCandidates is 7.10.3.
-func (t *frameState) hasOverlappableCandidates() bool {
+func (t *tileState) hasOverlappableCandidates() bool {
 	if t.availU {
 		for x4 := t.miCol; x4 < min(t.miCols, t.miCol+t.bw4); x4 += 2 {
 			if t.refFrames[t.mi(t.miRow-1, x4|1)][0] > intraFrame {
@@ -646,7 +659,7 @@ func (t *frameState) hasOverlappableCandidates() bool {
 }
 
 // findWarpSamples is the find warp samples process (7.10.4).
-func (t *frameState) findWarpSamples() {
+func (t *tileState) findWarpSamples() {
 	s := &t.inter
 	s.numSamples = 0
 	s.numSamplesScanned = 0
@@ -699,7 +712,7 @@ func (t *frameState) findWarpSamples() {
 }
 
 // addSample is the add sample process (7.10.4.2).
-func (t *frameState) addSample(deltaRow, deltaCol int) {
+func (t *tileState) addSample(deltaRow, deltaCol int) {
 	s := &t.inter
 	if s.numSamplesScanned >= leastSquaresSamplesMax {
 		return
@@ -721,7 +734,7 @@ func (t *frameState) addSample(deltaRow, deltaCol int) {
 	midY := candRow*4 + candH4*2 - 1
 	midX := candCol*4 + candW4*2 - 1
 	threshold := clip3(16, 112, max(blockWidth(t.miSize), blockHeight(t.miSize)))
-	cm := t.mvs[t.mi(candRow, candCol)][0]
+	cm := t.mvs[t.mi(candRow, candCol)][0].mv()
 	mvDiffRow := abs(cm[0] - t.mvv[0][0])
 	mvDiffCol := abs(cm[1] - t.mvv[0][1])
 	valid := mvDiffRow+mvDiffCol <= threshold
@@ -735,6 +748,34 @@ func (t *frameState) addSample(deltaRow, deltaCol int) {
 	}
 }
 
+// getMvProjection is the get MV projection process (7.9.3).
+func getMvProjection(m mv, numerator, denominator int) mv {
+	cd := min(maxFrameDistance, denominator)
+	cn := clip3(-maxFrameDistance, maxFrameDistance, numerator)
+	var p mv
+	for i := 0; i < 2; i++ {
+		scaled := round2Signedw(int64(m[i])*int64(cn)*int64(divMult[cd]), 14)
+		p[i] = int(max(-(1<<14)+1, min((1<<14)-1, scaled)))
+	}
+	return p
+}
+
+// project is the project function of the get block position process (7.9.4).
+func project(v8, delta, dstSign, max8, maxOff8 int) (int, bool) {
+	base8 := (v8 >> 3) << 3
+	var offset8 int
+	if delta >= 0 {
+		offset8 = delta >> (3 + 1 + miSizeLog2)
+	} else {
+		offset8 = -((-delta) >> (3 + 1 + miSizeLog2))
+	}
+	v8 += dstSign * offset8
+	if v8 < 0 || v8 >= max8 || v8 < base8-maxOff8 || v8 >= base8+8+maxOff8 {
+		return v8, false
+	}
+	return v8, true
+}
+
 // motionFieldEstimation is the motion field estimation process (7.9).
 func (d *Decoder) motionFieldEstimation() {
 	t := d.cur
@@ -742,12 +783,11 @@ func (d *Decoder) motionFieldEstimation() {
 	mf := &t.motionField
 	mf.w8, mf.h8 = t.miCols>>1, t.miRows>>1
 	n := mf.w8 * mf.h8 // MiCols and MiRows are even
+	mf.mvs = grow(mf.mvs, n)
+	mf.dist = grow(mf.dist, n)
+	clear(mf.dist)
 	for ref := lastFrame; ref <= altrefFrame; ref++ {
-		m := make([]mv, n)
-		for i := range m {
-			m[i] = mv{invalidMv, invalidMv}
-		}
-		mf.mvs[ref] = m
+		mf.refs[ref] = d.getRelativeDist(h.orderHint, h.orderHints[ref])
 	}
 	lastIdx := h.refFrameIdx[0]
 	curGoldOrderHint := h.orderHints[goldenFrame]
@@ -786,86 +826,73 @@ func (d *Decoder) projection(src, dstSign int) bool {
 	if ref.miRows != t.miRows || ref.miCols != t.miCols || ref.frameType == intraOnlyFrame || ref.frameType == keyFrame {
 		return false
 	}
-	w8, h8 := t.miCols>>1, t.miRows>>1
+	w8, h8 := mf.w8, mf.h8
+	refToCur := d.getRelativeDist(h.orderHints[src], h.orderHint)
+	if abs(refToCur) > maxFrameDistance {
+		return true
+	}
+	var refOffsets [totalRefsPerFrame]int
+	for r := lastFrame; r <= altrefFrame; r++ {
+		refOffsets[r] = d.getRelativeDist(h.orderHints[src], ref.savedOrderHints[r])
+	}
 	for y8 := 0; y8 < h8; y8++ {
-		for x8 := 0; x8 < w8; x8++ {
-			row := 2*y8 + 1
-			col := 2*x8 + 1
-			i := row*t.miCols + col
-			srcRef := int(ref.savedRefFrames[i])
-			if srcRef <= intraFrame {
+		refs := ref.savedRefFrames[y8*w8:][:w8]
+		mvs := ref.savedMvs[y8*w8:][:len(refs)]
+		for x8, r := range refs {
+			if r <= intraFrame {
 				continue
 			}
-			refToCur := d.getRelativeDist(h.orderHints[src], h.orderHint)
-			refOffset := d.getRelativeDist(h.orderHints[src], ref.savedOrderHints[srcRef])
-			if abs(refToCur) > maxFrameDistance || abs(refOffset) > maxFrameDistance || refOffset <= 0 {
+			refOffset := refOffsets[r&7]
+			if refOffset > maxFrameDistance || refOffset <= 0 {
 				continue
 			}
-			m := ref.savedMvs[i]
-			proj := getMvProjection(m, refToCur*dstSign, refOffset)
-			posY8, ok1 := project(y8, proj[0], dstSign, h8, maxOffsetHeight)
-			posX8, ok2 := project(x8, proj[1], dstSign, w8, maxOffsetWidth)
-			if !ok1 || !ok2 {
+			m := mvs[x8]
+			proj := getMvProjection(m.mv(), refToCur*dstSign, refOffset)
+			posY8, ok := project(y8, proj[0], dstSign, h8, maxOffsetHeight)
+			if !ok {
 				continue
 			}
-			for dst := lastFrame; dst <= altrefFrame; dst++ {
-				refToDst := d.getRelativeDist(h.orderHint, h.orderHints[dst])
-				mf.mvs[dst][posY8*mf.w8+posX8] = getMvProjection(m, refToDst, refOffset)
+			posX8, ok := project(x8, proj[1], dstSign, w8, maxOffsetWidth)
+			if !ok {
+				continue
 			}
+			mf.mvs[posY8*w8+posX8] = m
+			mf.dist[posY8*w8+posX8] = int8(refOffset)
 		}
 	}
 	return true
 }
 
-// getMvProjection is the get MV projection process (7.9.3).
-func getMvProjection(m mv, numerator, denominator int) mv {
-	cd := min(maxFrameDistance, denominator)
-	cn := clip3(-maxFrameDistance, maxFrameDistance, numerator)
-	var p mv
-	for i := 0; i < 2; i++ {
-		scaled := round2Signedw(int64(m[i])*int64(cn)*int64(divMult[cd]), 14)
-		p[i] = int(max(-(1<<14)+1, min((1<<14)-1, scaled)))
-	}
-	return p
-}
-
-// project is the project function of the get block position process (7.9.4).
-func project(v8, delta, dstSign, max8, maxOff8 int) (int, bool) {
-	base8 := (v8 >> 3) << 3
-	var offset8 int
-	if delta >= 0 {
-		offset8 = delta >> (3 + 1 + miSizeLog2)
-	} else {
-		offset8 = -((-delta) >> (3 + 1 + miSizeLog2))
-	}
-	v8 += dstSign * offset8
-	if v8 < 0 || v8 >= max8 || v8 < base8-maxOff8 || v8 >= base8+8+maxOff8 {
-		return v8, false
-	}
-	return v8, true
-}
-
-// motionFieldStorage is the motion field motion vector storage process (7.19).
+// motionFieldStorage is the motion field motion vector storage process
+// (7.19). Only the vectors that the projection reads are kept: those of the
+// bottom right 4x4 block of each 8x8 block.
 func (d *Decoder) motionFieldStorage() {
 	t := d.cur
 	h := &d.fh
-	for i := range t.mfRefFrames {
-		t.mfRefFrames[i] = none
-		t.mfMvs[i] = mv{}
-		for list := 0; list < 2; list++ {
-			r := int(t.refFrames[i][list])
-			if r <= intraFrame {
-				continue
+	var use [totalRefsPerFrame]bool
+	for r := lastFrame; r <= altrefFrame; r++ {
+		if h.frameIsIntra {
+			break
+		}
+		use[r] = d.getRelativeDist(d.ref[h.refFrameIdx[r-lastFrame]].orderHint, h.orderHint) < 0
+	}
+	w8 := t.miCols >> 1
+	for y8 := 0; y8 < t.miRows>>1; y8++ {
+		base := (2*y8+1)*t.miCols + 1
+		for x8 := 0; x8 < w8; x8++ {
+			i := base + 2*x8
+			ref, m := int8(none), smv{}
+			for list, r := range t.refFrames[i] {
+				if r <= intraFrame || !use[r&7] {
+					continue
+				}
+				v := t.mvs[i][list]
+				if abs(int(v[0])) <= refmvsLimit && abs(int(v[1])) <= refmvsLimit {
+					ref, m = r, v
+				}
 			}
-			refIdx := h.refFrameIdx[r-lastFrame]
-			if d.getRelativeDist(d.ref[refIdx].orderHint, h.orderHint) >= 0 {
-				continue
-			}
-			m := t.mvs[i][list]
-			if abs(m[0]) <= refmvsLimit && abs(m[1]) <= refmvsLimit {
-				t.mfRefFrames[i] = int8(r)
-				t.mfMvs[i] = m
-			}
+			t.mfRefFrames[y8*w8+x8] = ref
+			t.mfMvs[y8*w8+x8] = m
 		}
 	}
 }

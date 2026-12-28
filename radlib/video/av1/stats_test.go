@@ -18,7 +18,7 @@ func TestToolStats(t *testing.T) {
 	files, _ := filepath.Glob(filepath.Join(dir, "*.obu"))
 	for _, f := range files {
 		st := map[string]int{}
-		blockHook = func(b *frameState) {
+		blockHook = func(b *tileState) {
 			h := b.fh
 			if !b.isInter {
 				return

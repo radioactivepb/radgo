@@ -93,6 +93,10 @@ func (d *Decoder) newPictureLike(p *picture) *picture {
 	return d.withSamples(&c, len(p.planes[0].pix)/p.planes[0].stride)
 }
 
+// readMargin is the number of samples that follow each plane in memory, as
+// vector code may read past the last one that it needs.
+const readMargin = 16
+
 // withSamples gives the planes of p memory, from a picture that is not used
 // any more if there is one that fits.
 func (d *Decoder) withSamples(p *picture, padH int) *picture {
@@ -124,7 +128,7 @@ func (d *Decoder) withSamples(p *picture, padH int) *picture {
 		if old != nil {
 			p.planes[i].pix = old.planes[i].pix
 		} else {
-			p.planes[i].pix = make([]uint16, size[i])
+			p.planes[i].pix = make([]uint16, size[i]+readMargin)[:size[i]]
 		}
 	}
 	return p

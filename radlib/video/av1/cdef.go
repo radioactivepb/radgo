@@ -197,7 +197,16 @@ func cdefKernelGo(dst []uint16, ds int, src []uint16, pos, ss, w, h int, p *cdef
 			mx, mn := int16(x), uint16(x)
 			sum := int32(0)
 			tap := int32(p.priTap0)
-			for k := 0; k < 6; k++ {
+			// A strength of zero has no effect: the sum stays within the
+			// range of the samples it is made of.
+			first, last := 0, 6
+			if pri == 0 {
+				first = 2
+			}
+			if sec == 0 {
+				last = 2
+			}
+			for k := first; k < last; k++ {
 				str, shift := sec, sh
 				switch k {
 				case 0:

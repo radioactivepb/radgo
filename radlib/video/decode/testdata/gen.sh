@@ -1,0 +1,61 @@
+#!/bin/sh
+# Makes the clips of the tests and the MD5 of each of their frames, which
+# ffmpeg's own decoders give: H.264, H.265, VP9 and AV1 are exact, so every
+# decoder must give the same samples. Run in this directory. Another version
+# of an encoder gives other clips; the sums are always made from the clips.
+set -e
+
+f() { ffmpeg -v error -y "$@"; }
+src() { echo "-f lavfi -i testsrc2=size=$1:rate=30 -frames:v $2"; }
+
+# sums FILE PIXFMT: the MD5 of the samples of each frame, in the order shown.
+sums() {
+	ffmpeg -v error -i "$1" -map 0:v:0 -fps_mode passthrough -pix_fmt "$2" -f framemd5 - |
+		awk -F', *' '!/^#/ {print $6}'
+}
+
+# H.264, avcC, with B frames that others refer to, a size that needs cropping
+# and three key frames.
+f $(src 150x98 40) -pix_fmt yuv420p -c:v libx264 -preset slow -crf 34 -bf 3 -g 16 \
+	-x264-params b-pyramid=normal:keyint=16:min-keyint=16:scenecut=0:threads=1 \
+	-color_primaries bt709 -color_trc bt709 -colorspace bt709 -color_range tv h264.mp4
+sums h264.mp4 yuv420p >h264.mp4.md5
+
+# H.264 of the whole range of values.
+f $(src 128x96 8) -vf scale=out_range=full -pix_fmt yuvj420p -c:v libx264 -crf 34 -bf 0 -color_range pc h264-full.mp4
+sums h264-full.mp4 yuvj420p >h264-full.mp4.md5
+
+# H.264 whose pixels are not square, which the SPS says.
+f $(src 128x96 4) -vf setsar=4/3 -pix_fmt yuv420p -c:v libx264 -crf 34 -bf 0 h264-sar.mp4
+
+# H.264 whose size changes, with the new parameter sets inside the packets
+# (avc3): two streams one after the other.
+x="-pix_fmt yuv420p -c:v libx264 -crf 34 -bf 0 -g 6 -x264-params repeat-headers=1:scenecut=0:threads=1 -f h264"
+f $(src 128x96 10) $x a.264
+f $(src 176x144 10) $x b.264
+cat a.264 b.264 >ab.264
+f -r 30 -i ab.264 -c copy h264-sizes.mp4
+{ sums a.264 yuv420p; sums b.264 yuv420p; } >h264-sizes.mp4.md5
+rm a.264 b.264 ab.264
+
+# H.265, hvcC, 8 and 10 bits, with B frames and closed groups.
+p="bframes=4:b-pyramid=1:keyint=16:min-keyint=16:scenecut=0:no-open-gop=1:log-level=error:pools=1:frame-threads=1:info=0"
+f $(src 150x98 40) -pix_fmt yuv420p -c:v libx265 -crf 34 -x265-params $p -tag:v hvc1 h265.mp4
+sums h265.mp4 yuv420p >h265.mp4.md5
+f $(src 128x96 8) -vf scale=out_range=full -pix_fmt yuvj420p -c:v libx265 -crf 34 -x265-params $p:range=full -tag:v hvc1 -color_range pc h265-full.mp4
+sums h265-full.mp4 yuvj420p >h265-full.mp4.md5
+f $(src 144x96 24) -pix_fmt yuv420p10le -c:v libx265 -crf 34 -x265-params $p:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc \
+	-tag:v hvc1 h265-10.mp4
+sums h265-10.mp4 yuv420p10le >h265-10.mp4.md5
+
+# VP9 in WebM, which has no CodecPrivate, with hidden reference frames; and
+# 10 bits in MP4, which has a vpcC.
+v="-c:v libvpx-vp9 -b:v 0 -crf 45 -g 16 -auto-alt-ref 1 -lag-in-frames 16 -threads 1 -row-mt 0"
+f $(src 150x98 40) -pix_fmt yuv420p $v vp9.webm
+sums vp9.webm yuv420p >vp9.webm.md5
+f $(src 144x96 24) -pix_fmt yuv420p10le $v vp9-10.mp4
+sums vp9-10.mp4 yuv420p10le >vp9-10.mp4.md5
+
+# AV1, av1C.
+f $(src 150x98 32) -pix_fmt yuv420p -c:v libsvtav1 -preset 6 -crf 45 -g 16 av1.mp4
+sums av1.mp4 yuv420p >av1.mp4.md5

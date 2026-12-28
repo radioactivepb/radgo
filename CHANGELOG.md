@@ -30,6 +30,16 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ### RadUI
 
+#### Added
+
+- window (Experimental): `Options.Corners` and `Window.SetCorners` make a window's corners square or round, where the system can (#701).
+- widget (Experimental): `TitleBar.SetWindowButtons` and `WindowButtons` give the title bar the app's own window buttons, or its own three in another order (#704).
+
+#### Changed
+
+- window: a window whose title bar the app draws, or that has none, gets round corners where the desktop's own windows have them: on Windows 11, and on Wayland under GNOME and under KDE Plasma with Breeze (#701). `Options.Corners` keeps them square.
+- widget: `TitleBar` keeps its window buttons at the end of the bar without a Spacer too (#701).
+
 #### Fixed
 
 - widget/terminal: after very fast size jumps the prompt no longer reads "<" for up to two seconds, in a window with no room for it or when bash misses a new size (#160).

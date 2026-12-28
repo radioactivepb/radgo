@@ -34,7 +34,8 @@
 //	t := d.Tracks()[0]
 //	fmt.Println(t.Codec, t.SampleRate, t.Channels)
 //
-// MP3, Opus and FLAC tracks play with NewTrackReader of their packages.
+// Uncompressed, A-law and mu-law tracks play with wav.NewTrackReader of
+// media/wav, and MP3, Opus and FLAC with NewTrackReader of their packages.
 //
 // # Packets and time
 //

@@ -1,12 +1,15 @@
-// Package mp3 decodes MP3 audio: Layer III of MPEG-1 (ISO 11172-3),
-// MPEG-2 (ISO 13818-3) and the unofficial MPEG-2.5, from .mp3 files and
-// from tracks of Matroska and MP4 files.
+// Package mp3 decodes MPEG audio: Layers I, II and III (.mp1, .mp2 and
+// .mp3 files) of MPEG-1 (ISO 11172-3) and MPEG-2 (ISO 13818-3), and Layer
+// III of the unofficial MPEG-2.5, from such files and from tracks of
+// Matroska and MP4 files.
 //
 // It decodes every sample rate from 8 to 48 kHz, constant and variable bit
 // rates, the free format, mono, and stereo in all its codings. Its output
 // is as exact as the standard asks of a "full accuracy" decoder, in
-// float32 and without dither. Layers I and II (.mp1, .mp2) are refused
-// with ErrUnsupported. There is no encoder.
+// float32 and without dither. Layers I and II of MPEG-2.5, which no
+// standard describes, are refused with ErrUnsupported, as are the channels
+// of MPEG-2 beyond the first two, which are not looked for: such a file
+// plays in stereo. There is no encoder.
 //
 // Reader is an audio.Decoder (package media/audio), so everything that
 // takes an audio.Source can play or convert it: sys/sound plays it, and the
@@ -56,7 +59,9 @@
 // encoder and the decoder together) and up to 2,000 at the end are extra,
 // as in other decoders. The Info frame itself is never played, also not
 // that of a VBRI header, whose delay is not used, nor is iTunes' own
-// comment "iTunSMPB".
+// comment "iTunSMPB". Files of Layers I and II have no such header, so
+// nothing is cut: the first 481 samples of what an encoder was given come
+// out as its delay.
 //
 // Files put one behind another play as one, each cut by its own header.
 //
@@ -65,8 +70,8 @@
 // The first frame says how many channels the stream has. The standard lets
 // frames change between mono and stereo; mono frames in a stereo stream are
 // given to both channels, and stereo frames in a mono stream are mixed to
-// one. A change of the sample rate or of the MPEG version ends the stream
-// with ErrUnsupported.
+// one. A change of the sample rate, of the MPEG version or of the layer
+// ends the stream with ErrUnsupported.
 //
 // # Damaged files
 //
@@ -96,8 +101,8 @@
 // Files of another kind are refused: a WAVE file unless it says that it
 // holds MPEG audio, and data in which something looks like a few frames by
 // chance. The frames have to begin at the start, behind tags and zeros at
-// most, or six have to follow each other. The free format is found only at
-// the start.
+// most, or six have to follow each other. The free format and Layer I are
+// found only at the start.
 //
 // # Status
 //
@@ -107,7 +112,10 @@
 // LAME and on random streams that use every feature. Two things that no
 // known encoder writes could not be checked, since other decoders do not
 // support them or disagree: mixed blocks at 8 kHz, and mixed blocks with
-// intensity stereo in MPEG-2.
+// intensity stereo in MPEG-2. Layers I and II agree with FFmpeg on files
+// from its Layer II encoder and on random streams of both layers that use
+// every bit allocation; there is no other encoder for Layer I, and the ISO
+// conformance streams for these layers have not been run.
 package mp3
 
 import (
@@ -123,16 +131,17 @@ import (
 // Errors returned, possibly wrapped. Damage inside the stream gives an
 // error that matches audio.ErrDamaged instead.
 var (
-	// ErrFormat means that the input is not MP3, or that no frame was
+	// ErrFormat means that the input is not MPEG audio, or that no frame was
 	// found within Options.MaxJunk bytes.
 	ErrFormat = errors.New("mp3: not an MP3 stream")
-	// ErrUnsupported means that the input is MPEG audio of Layer I or II,
-	// or that the sample rate changes in mid stream. It matches
+	// ErrUnsupported means that the input is MPEG audio of Layer I or II
+	// at the rates of MPEG-2.5, or that the sample rate, the MPEG version or
+	// the layer changes in mid stream. It matches
 	// media.ErrUnsupported and errors.ErrUnsupported.
 	ErrUnsupported = errs.Kind("mp3: unsupported feature", media.ErrUnsupported)
 
-	errLayer       = fmt.Errorf("%w: MPEG audio Layer I or II", ErrUnsupported)
-	errChange      = fmt.Errorf("%w: the sample rate or the MPEG version changes", ErrUnsupported)
+	errLayer25     = fmt.Errorf("%w: MPEG-2.5 audio Layer I or II", ErrUnsupported)
+	errChange      = fmt.Errorf("%w: the sample rate, the MPEG version or the layer changes", ErrUnsupported)
 	errNotSeekable = errs.Kind("mp3: input is not seekable", audio.ErrNotSeekable)
 	errDamaged     = errs.Kind("mp3: damaged data", audio.ErrDamaged)
 	errGap         = fmt.Errorf("%w: no frame where one should begin", errDamaged)
@@ -155,7 +164,8 @@ type Options struct {
 	MaxJunk int
 }
 
-// Reader decodes an MP3 stream. It implements audio.Decoder. Make one with
+// Reader decodes a stream of MPEG audio, of any layer. It implements
+// audio.Decoder. Make one with
 // NewReader or NewTrackReader; the zero value is not usable. Use it from
 // one goroutine at a time.
 type Reader struct {
@@ -180,13 +190,14 @@ type Reader struct {
 
 var _ audio.Decoder = (*Reader)(nil)
 
-// NewReader finds the first frame of an MP3 stream and returns a Reader at
+// NewReader finds the first frame of an MPEG audio stream and returns a Reader at
 // its first sample. The stream begins at r's current position. If r is an
 // io.ReadSeeker that can seek, SeekFrame works and Length is known.
 //
 // The Reader does not close r. NewReader returns an error that matches
-// ErrFormat or ErrUnsupported, or the error of r. To tell MP3 from noise it
-// reads up to six frames, about a sixth of a second, before it returns.
+// ErrFormat or ErrUnsupported, or the error of r. To tell MPEG audio from
+// noise it reads up to six frames, about a sixth of a second, before it
+// returns.
 func NewReader(r io.Reader, opt *Options) (*Reader, error) {
 	d := &Reader{length: -1}
 	d.w.in.src = r
@@ -278,8 +289,9 @@ func (d *Reader) Length() int64 {
 	return d.length
 }
 
-// ReadFloat32 implements audio.Source. A read gives samples of one MP3
-// frame at most: 1,152 per channel, or 576 below 32 kHz.
+// ReadFloat32 implements audio.Source. A read gives samples of one frame
+// at most: 1,152 per channel, 576 for Layer III below 32 kHz, and 384 for
+// Layer I.
 func (d *Reader) ReadFloat32(dst []float32) (int, error) {
 	size := len(dst) / d.f.Channels
 	if size < 1 {

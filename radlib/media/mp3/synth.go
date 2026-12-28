@@ -347,7 +347,9 @@ func dct3(a, b, c float32) [3]float32 {
 }
 
 // synth runs the synthesis filter over the subband samples of a granule
-// and puts the output in pcm.
+// and puts the output in pcm. n is how many time slots there are, 18 except
+// in Layer I, which has 12; the 18 of the output are always computed, and
+// those past n have no meaning.
 //
 // The standard keeps the last 16 vectors V of 64 values, of which only 32
 // are different: with the DCT-II s of the subband samples they are
@@ -358,7 +360,7 @@ func dct3(a, b, c float32) [3]float32 {
 // arm64 do the DCT and most of the windowing for four of them at a time,
 // with SIMD instructions that every such processor has (synth_amd64.s,
 // synth_arm64.s). Other machines use dct32 and windowRow.
-func (d *decoder) synth(ch, g int) {
+func (d *decoder) synth(ch, g, n int) {
 	x := &d.x[ch]
 	h := &d.history[ch]
 	dct32Slots(x, h)
@@ -383,7 +385,7 @@ func (d *decoder) synth(ch, g int) {
 			&h[16+j], &h[16-j], &win[j], &win[32-j])
 	}
 	for i := range h {
-		copy(h[i][:15], h[i][18:])
+		copy(h[i][:15], h[i][n:])
 	}
 }
 

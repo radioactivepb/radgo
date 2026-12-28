@@ -391,7 +391,7 @@ func TestTrackErrors(t *testing.T) {
 			}
 		}, ErrFormat, nil},
 		{"errors", 0, func(p *packets) { p.list = make([]media.Packet, 1000); p.track.ID = 0 }, ErrFormat, nil},
-		{"Layer II", 0, func(p *packets) { p.list[0].Data = append([]byte("\xff\xfd\x80\x00"), make([]byte, 413)...) }, ErrUnsupported, nil},
+		{"Layer II of MPEG-2.5", 0, func(p *packets) { p.list[0].Data = append([]byte("\xff\xe5\x80\x00"), make([]byte, 835)...) }, ErrUnsupported, nil},
 		{"input fails at once", 0, func(p *packets) { p.list, p.err = nil, bad }, bad, nil},
 		{"input fails later", 0, func(p *packets) { p.err = bad }, nil, bad},
 		{"the rate changes", 0, func(p *packets) { p.list = append(p.list, other...) }, nil, ErrUnsupported},
@@ -475,6 +475,9 @@ func FuzzReader(f *testing.F) {
 		f.Add(b, int64(5000))
 	}
 	f.Add(append(id3(20, true), newSynth(910, 1, 0, 5).encode()...), int64(1))
+	for _, b := range seeds12() {
+		f.Add(b, int64(1500))
+	}
 	f.Fuzz(func(t *testing.T, b []byte, pos int64) {
 		fuzzOne(t, b, pos)
 	})
@@ -486,12 +489,22 @@ func FuzzDecode(f *testing.F) {
 	for i := range 6 {
 		f.Add(uint64(i), uint8(i), make([]byte, 50), uint16(100))
 	}
+	f.Add(uint64(6), uint8(64), make([]byte, 50), uint16(100))
+	f.Add(uint64(7), uint8(128+32), make([]byte, 50), uint16(100))
 	f.Fuzz(func(t *testing.T, seed uint64, kind uint8, noise []byte, at uint16) {
-		s := newSynth(seed, 1+int(kind%3), int(kind/3%3), 8)
-		s.mono = kind&32 != 0
-		b := s.encode()
-		for i, start := range s.starts[:8] {
-			for j := start + headerSize; j < s.starts[i+1]; j++ {
+		var b []byte
+		var starts []int
+		if layer := int(kind >> 6); layer == 1 || layer == 2 {
+			s := newStream12(seed, layer, 1+int(kind%2), int(kind/3%3), 8)
+			s.mono, s.crc, s.kbit = kind&32 != 0, kind&16 != 0, 8
+			b, starts = s.encode(), s.starts
+		} else {
+			s := newSynth(seed, 1+int(kind%3), int(kind/3%3), 8)
+			s.mono = kind&32 != 0
+			b, starts = s.encode(), s.starts
+		}
+		for i, start := range starts[:8] {
+			for j := start + headerSize; j < starts[i+1]; j++ {
 				if k := j - headerSize - int(at)%len(b); k >= 0 && k < len(noise) {
 					b[j] ^= noise[k]
 				}
@@ -579,6 +592,9 @@ func FuzzTrack(f *testing.F) {
 			cuts = append(cuts, byte(n>>8), byte(n), 0, byte(j&1))
 		}
 		f.Add(b, cuts, int64(i*700), int64(5000))
+	}
+	for _, b := range seeds12() {
+		f.Add(b, []byte{1, 0, 0, 0, 2, 0, 0, 1}, int64(481), int64(2000))
 	}
 	f.Fuzz(func(t *testing.T, b, cuts []byte, trim, pos int64) {
 		p := &seekPackets{packets: packets{track: media.Track{ID: 1, Codec: media.CodecMP3, Timescale: 44100, CodecDelay: trim}}}

@@ -12,6 +12,8 @@ Reader decodes PCM of 8, 16, 24 and 32 bits, floating point of 32 and 64 bits, A
 
 Both use the types of media/audio: a Reader is an audio.Decoder, so everything that takes an audio.Source can play or convert it. For tags and other metadata this package does nothing: it skips those chunks.
 
+NewTrackReader reads uncompressed sound, A\-law and mu\-law from a track of a Matroska, MP4, MOV or CAF file the same way.
+
 ### Quick start
 
 ```
@@ -142,6 +144,7 @@ func main() {
 - [type Options](<#Options>)
 - [type Reader](<#Reader>)
   - [func NewReader(r io.Reader, opt \*Options) (\*Reader, error)](<#NewReader>)
+  - [func NewTrackReader(d media.Demuxer, id int, opt \*Options) (\*Reader, error)](<#NewTrackReader>)
   - [func (d \*Reader) Format() audio.Format](<#Reader.Format>)
   - [func (d \*Reader) Length() int64](<#Reader.Length>)
   - [func (d \*Reader) ReadFloat32(dst []float32) (int, error)](<#Reader.ReadFloat32>)
@@ -220,6 +223,23 @@ func NewReader(r io.Reader, opt *Options) (*Reader, error)
 NewReader reads the header of a WAVE file and returns a Reader at its first frame. The file begins at r's current position. If r is an io.ReadSeeker that can seek, SeekFrame works, and the length is checked against the size of the input. A nil opt means the defaults.
 
 NewReader reads no more than the header, and the Reader does not close r. It returns an error that matches ErrFormat, ErrUnsupported or ErrTooLarge, or the error of r.
+
+<a name="NewTrackReader"></a>
+### func NewTrackReader
+
+```go
+func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)
+```
+
+NewTrackReader returns a Reader for a track of uncompressed sound of a container opened with media/matroska, media/mp4 (MP4 and MOV) or media/caf: a track of codec media.CodecPCM, or of "alaw" or "ulaw", as MOV and CAF name A\-law and mu\-law. id is the Track.ID, or 0 for the first such track. SeekFrame works when d is a media.Seeker that can seek. The layout of the channels is d's Layout(), if it has such a method, as a caf.Reader has, and otherwise the usual one for their number.
+
+Samples that the container hides at the start (Track.CodecDelay) are left out: position 0 is the first one after them. A jump in the times of the packets stands for lost ones: it is reported as damage, and silence takes its place. Where a container rounds times, as Matroska does, a position after a seek is exact if the packets are all of one size, and otherwise right to the rounding. Length is Track.Duration, or \-1.
+
+The Reader calls d.ReadPacket and drops the packets of other tracks; NewTrackReader reads up to the first packet of the track. To decode several tracks of one file, give each decoder a Demuxer of your own that hands out the packets of its track.
+
+It returns an error that matches ErrFormat when there is no such track or no packet in it, one that matches ErrUnsupported for a sample size that this package does not have, ErrTooLarge for more than MaxChannels channels, or the error of d.
+
+Experimental: new in 1.3.
 
 <a name="Reader.Format"></a>
 ### func (\*Reader) Format

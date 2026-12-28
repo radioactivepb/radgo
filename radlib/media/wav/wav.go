@@ -9,6 +9,9 @@
 // everything that takes an audio.Source can play or convert it. For tags
 // and other metadata this package does nothing: it skips those chunks.
 //
+// NewTrackReader reads uncompressed sound, A-law and mu-law from a track of
+// a Matroska, MP4, MOV or CAF file the same way.
+//
 // # Quick start
 //
 //	f, err := os.Open("bell.wav")
@@ -153,6 +156,8 @@ type Reader struct {
 	buf      []byte
 	off, end int   // the part of buf that is not decoded yet
 	err      error // returned once buf holds no whole frame
+
+	track *track // nil for a WAVE file
 }
 
 var (
@@ -393,6 +398,9 @@ func (d *Reader) Length() int64 { return d.frames }
 // changes nothing, when the input cannot seek. A negative frame is an error
 // and changes nothing either.
 func (d *Reader) SeekFrame(frame int64) error {
+	if d.track != nil {
+		return d.seekTrack(frame)
+	}
 	if d.rs == nil {
 		return errNotSeekable
 	}
@@ -454,6 +462,8 @@ func (d *Reader) fill() error {
 			d.left -= int64(n)
 		}
 		switch {
+		case d.track != nil && errors.Is(err, audio.ErrDamaged):
+			return err // once: the next read goes on behind it
 		case err == io.EOF:
 			d.err = io.EOF
 		case err != nil:

@@ -76,6 +76,12 @@ type PCMFormat struct {
 	BitsPerSample int
 	Float         bool
 	BigEndian     bool
+	// Signed says that 8-bit integer samples are signed, as in CAF and in
+	// QuickTime's "twos" and "sowt". Without it they are unsigned, as in
+	// Matroska and WAVE. Wider integers are always signed.
+	//
+	// Experimental: new in 1.3.
+	Signed bool
 }
 
 // Track describes one elementary stream.

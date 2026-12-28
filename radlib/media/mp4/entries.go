@@ -134,6 +134,10 @@ func parseStsd(t *media.Track, p []byte) error {
 		if d := find(cs, "dfLa"); len(d) > 4 {
 			t.CodecPrivate = append([]byte("fLaC"), d[4:]...)
 		}
+	case "raw ", "NONE", "twos", "sowt", "in24", "in32", "fl32", "fl64", "lpcm", "ipcm", "fpcm":
+		if t.Kind != media.KindAudio || !pcmEntry(t, format, e.data, cs) {
+			t.Codec = format
+		}
 	case "wvtt":
 		t.Codec = media.CodecWebVTT
 	case "tx3g", "stpp":

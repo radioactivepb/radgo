@@ -380,7 +380,10 @@ func TestWindowsSetupAllUsersPlantedDLLs(t *testing.T) {
 	// Few of them: a second kernel32.dll would end it at once.
 	p = put(bare.OutputPaths()[0], []string{filepath.Join(system, "version.dll")}, local)
 	code, loaded = loadedDLLs(t, p, "")
-	if in := planted(loaded, p); code != 3 || len(in) == 0 {
+	if in := planted(loaded, p); runtime.GOARCH == "arm64" && code == 4 && len(in) == 0 {
+		// Windows 11 for ARM took no notice of the folder on GitHub.
+		t.Log("this Windows does not redirect even a program without a manifest")
+	} else if code != 3 || len(in) == 0 {
 		t.Fatalf("a program without a manifest beside a .local folder: code %d, want 3, and it loaded %q from there, so this test shows nothing", code, in)
 	}
 	// With a manifest it depends on the version of Windows.

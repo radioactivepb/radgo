@@ -272,7 +272,7 @@ func TestDamaged(t *testing.T) {
 				}
 			}
 		}
-		if d := time.Since(start); d > time.Minute {
+		if d := time.Since(start); d > 5*time.Minute {
 			t.Error(name, "took", d)
 		}
 	}

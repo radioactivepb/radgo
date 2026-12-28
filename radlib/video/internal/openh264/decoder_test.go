@@ -21,7 +21,8 @@ func stub(t *testing.T, what string) string {
 		t.Skip("no C compiler")
 	}
 	out := filepath.Join(t.TempDir(), "stub.so")
-	if b, err := exec.Command(cc, "-shared", "-fPIC", "-w", "-DWHAT="+what, "-o", out, "testdata/stub.c").CombinedOutput(); err != nil {
+	if b, err := exec.Command(cc, "-shared", "-fPIC", "-w", "-DWHAT="+what, "-o", out, "testdata/stub.c",
+		"-Wl,--no-as-needed", "-lc") // setrlimit is looked for through it.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, b)
 	}
 	return out

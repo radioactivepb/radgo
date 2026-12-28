@@ -225,6 +225,23 @@ func CheckWindows(t Types) error {
 	return err
 }
 
+// CheckAllUsers is CheckWindows for RegisterAllUsers: each file type must
+// also have a "*.ext" pattern.
+//
+// Experimental: new in 1.3.
+func CheckAllUsers(t Types) error {
+	_, _, err := winRegisterPlan(App{ID: "a.b"}, []string{`C:\a.exe`}, t, winPatternsOnly, winManifest{})
+	return err
+}
+
+// winPatternsOnly stands in for mime.ExtensionsByType where a file type has
+// to name its extensions itself: Go fills that table from HKEY_CLASSES_ROOT,
+// so from what any program of the user wrote, and it must not decide what is
+// registered for everybody.
+func winPatternsOnly(m string) ([]string, error) {
+	return nil, fmt.Errorf("assoc: the file type %s needs a \"*.ext\" pattern to be registered for all users", m)
+}
+
 // winRegisterPlan returns the registry changes that register t for app,
 // with cmd as the command, and the manifest to record, merged with prev
 // (what an earlier Register wrote).

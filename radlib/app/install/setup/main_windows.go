@@ -38,6 +38,7 @@ func Main() {
 //
 // Experimental: new in 1.3.
 func MainAllUsers(payload string) {
+	refuseRedirection()
 	safeDLLs()
 	h := allUsersHost("", "")
 	name := ""
@@ -61,14 +62,16 @@ func MainAllUsers(payload string) {
 //
 // Experimental: new in 1.3.
 func MainAllUsersUninstall(id, name string) {
+	refuseRedirection()
 	safeDLLs()
 	os.Exit(allUsersHost(id, name).run(context.Background(), os.Args[1:]))
 }
 
 // allUsersHost is what MainAllUsers and MainAllUsersUninstall share.
 func allUsersHost(id, name string) host {
+	godebug := os.Getenv("GODEBUG") // the runtime has read it already
 	return host{
-		elevated: privilege.Elevated,
+		elevated: elevate.IsElevated,
 		find:     func(id string) (*install.Installation, error) { return install.FindAllUsers(id, name) },
 		install:  install.InstallAllUsers,
 		uninstall: func(ctx context.Context, id string, first func(context.Context) error) error {
@@ -80,13 +83,13 @@ func allUsersHost(id, name string) host {
 		window:  &taskDialog{},
 		stderr:  os.Stderr,
 		allUsers: &allUsers{
-			id: id,
+			id:       id,
+			resetEnv: privilege.ResetEnv,
 			prepare: func() error {
-				// The runtime has read it already.
-				if os.Getenv("GODEBUG") != "" {
+				if godebug != "" {
 					return errors.New("the environment variable GODEBUG is set")
 				}
-				return errors.Join(privilege.ResetEnv(), privilege.OwnAsAdministrators())
+				return privilege.OwnAsAdministrators()
 			},
 			inPlace: func() error { return inPlace(name) },
 		},
@@ -110,6 +113,34 @@ func inPlace(name string) error {
 		return fmt.Errorf("%s is not %s", exe, want)
 	}
 	return elevate.CheckPath(exe)
+}
+
+var procRtlGetCurrentPeb = win32.NewDLL("ntdll.dll").Proc("RtlGetCurrentPeb")
+
+// refuseRedirection ends the process when it was started beside a folder or
+// file "<program>.local". Windows then takes the DLLs in there for its own,
+// comctl32.dll among them, whatever SetDefaultDllDirectories says, and
+// whoever asks for the administrator's password owns the folder that a
+// setup program lies in. It asks how the process was started and does not
+// look for the folder, which could be gone again. There is no window: it
+// would load those DLLs.
+func refuseRedirection() {
+	const (
+		processParameters = unsafe.Sizeof(uintptr(0)) * 4 // in the PEB
+		flags             = 8                             // in the parameters
+		redirectionLocal  = 0x1000                        // RTL_USER_PROC_DLL_REDIRECTION_LOCAL
+	)
+	why := "Windows does not say how it was started"
+	if procRtlGetCurrentPeb.Find() == nil {
+		peb, _, _ := procRtlGetCurrentPeb.Call()
+		params := *(*unsafe.Pointer)(unsafe.Add(*(*unsafe.Pointer)(unsafe.Pointer(&peb)), processParameters))
+		if *(*uint32)(unsafe.Add(params, flags))&redirectionLocal == 0 {
+			return
+		}
+		why = "something named like it, with .local at the end, lies beside it and would change which libraries it loads"
+	}
+	fmt.Fprintln(os.Stderr, "Setup cannot start safely: "+why)
+	os.Exit(exitFailed)
 }
 
 func safeDLLs() {
@@ -161,13 +192,15 @@ func run() int {
 }
 
 // running reports whether the program at path runs, or an older version
-// that an update moved aside to ".<name>.old-<hex>" beside it. A virus
+// that an update moved aside to ".<name>.old-<hex>" or
+// ".<name>.admin-old-<hex>" beside it. A virus
 // scanner may hold a file for a moment, so it looks again for a while.
 func running(path string) bool {
 	paths := []string{path}
 	ents, _ := os.ReadDir(filepath.Dir(path))
 	for _, e := range ents {
-		if strings.HasPrefix(e.Name(), "."+filepath.Base(path)+".old-") && e.Type().IsRegular() {
+		n, ok := strings.CutPrefix(e.Name(), "."+filepath.Base(path)+".")
+		if ok && (strings.HasPrefix(n, "old-") || strings.HasPrefix(n, "admin-old-")) && e.Type().IsRegular() {
 			paths = append(paths, filepath.Join(filepath.Dir(path), e.Name()))
 		}
 	}

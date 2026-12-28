@@ -13,7 +13,7 @@ import (
 func init() {
 	const hive = win32.HKEY_LOCAL_MACHINE
 	allUsersSys = &allUsersHost{
-		elevated: privilege.Elevated,
+		elevated: elevate.IsElevated,
 		folders: func() (programFiles, startMenu string, err error) {
 			if programFiles, err = win32.SHGetKnownFolderPath(&win32.FOLDERID_ProgramFiles, win32.KF_FLAG_DONT_VERIFY); err != nil {
 				return "", "", err
@@ -22,6 +22,7 @@ func init() {
 			return programFiles, startMenu, err
 		},
 		checkFolder:   elevate.CheckFolder,
+		checkMenu:     func(dir string) error { return privilege.CheckMenuFolder(dir) },
 		lock:          privilege.LockProgram,
 		lockName:      privilege.LockName,
 		mkdirPrivate:  privilege.MkdirPrivate,

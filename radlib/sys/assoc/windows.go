@@ -73,7 +73,8 @@ func Register(ctx context.Context, app App, t Types) error {
 // (HKEY_LOCAL_MACHINE\Software\Classes). It needs administrator rights,
 // and App.Exec must name a program that only an administrator can change:
 // every user's shell will start it. Set App.Exec, never leave it to the
-// running executable.
+// running executable. Each file type needs a "*.ext" pattern
+// (CheckAllUsers).
 //
 // What is there of other programs stays: a URL scheme that another program
 // registered for all users is left out, and an extension that has a default
@@ -96,7 +97,7 @@ func RegisterAllUsers(ctx context.Context, app App, t Types) error {
 		v, _ := win32.RegString(win32.HKEY_LOCAL_MACHINE, winClasses+key, name)
 		return v
 	}
-	ops, _, err := winRegisterPlanFor(app, app.Exec, t, mime.ExtensionsByType, winReadManifest(win32.HKEY_LOCAL_MACHINE, app.ID), there)
+	ops, _, err := winRegisterPlanFor(app, app.Exec, t, winPatternsOnly, winReadManifest(win32.HKEY_LOCAL_MACHINE, app.ID), there)
 	if err != nil {
 		return err
 	}
@@ -221,6 +222,21 @@ func winSchemeDefault(s string) string {
 	return ""
 }
 
+// winSchemeOwner is the App.ID that Register or RegisterAllUsers wrote into
+// the scheme's key, the one the shell uses: a user's own wins over all
+// users'. HKEY_CLASSES_ROOT shows the values of both as one key, so the
+// user's is looked at by itself first.
+func winSchemeOwner(s string) string {
+	hive := win32.HKEY_LOCAL_MACHINE
+	for _, v := range [][2]string{{"", "URL Protocol"}, {`\shell\open\command`, ""}} {
+		if _, err := win32.RegString(win32.HKEY_CURRENT_USER, winClasses+s+v[0], v[1]); err == nil {
+			hive = win32.HKEY_CURRENT_USER
+		}
+	}
+	owner, _ := win32.RegString(hive, winClasses+s, winOwner)
+	return owner
+}
+
 // winExtDefault returns the ProgID that opens an extension: the user's
 // choice, else the extension's default value.
 func winExtDefault(ext string) string {
@@ -273,8 +289,7 @@ func IsDefault(app App, t Types) (bool, error) {
 		if !strings.EqualFold(winSchemeDefault(s), s) {
 			return false, nil
 		}
-		// As the shell sees it: a user's own key wins over all users'.
-		if owner, err := win32.RegString(win32.HKEY_CLASSES_ROOT, s, winOwner); err != nil || owner != app.ID {
+		if winSchemeOwner(s) != app.ID {
 			return false, nil
 		}
 	}

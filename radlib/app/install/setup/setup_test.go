@@ -280,6 +280,7 @@ func TestAllUsers(t *testing.T) {
 		name string
 		f    fake
 		un   bool // uninstall.exe
+		env  error
 		prep error
 		away error
 		args string
@@ -287,33 +288,40 @@ func TestAllUsers(t *testing.T) {
 		want string
 	}{
 		{name: "install", f: fake{elevated: true, answers: []string{"yes", "no"}}, code: 0,
-			want: "prepare|ask Install Pad 1.2?|busy Installing Pad|install desktop=false|ask Pad is installed|close"},
-		{name: "silent", f: fake{elevated: true}, args: "--silent", want: "prepare|install desktop=false|close"},
-		{name: "always elevated", f: fake{elevated: true, always: true}, args: "--silent", want: "prepare|install desktop=false|close"},
+			want: "env|prepare|ask Install Pad 1.2?|busy Installing Pad|install desktop=false|ask Pad is installed|close"},
+		{name: "silent", f: fake{elevated: true}, args: "--silent", want: "env|prepare|install desktop=false|close"},
+		{name: "always elevated", f: fake{elevated: true, always: true}, args: "--silent", want: "env|prepare|install desktop=false|close"},
 		{name: "no rights", args: "--silent", code: 5, want: "close"},
-		{name: "unsafe", f: fake{elevated: true}, prep: boom, args: "--silent", code: 1, want: "prepare|close"},
-		{name: "older", f: fake{elevated: true, old: installed("2.0")}, args: "--silent", code: 1638, want: "prepare|close"},
-		{name: "older, asked for", f: fake{elevated: true, old: installed("2.0")}, args: "--silent --allow-downgrade", want: "prepare|install desktop=false|close"},
-		{name: "damaged", f: fake{elevated: true, packErr: setuppack.ErrDamaged}, args: "--silent", code: 1, want: "prepare|close"},
-		{name: "undo", f: fake{elevated: true, instErr: boom}, args: "--silent", code: 1, want: "prepare|install desktop=false|uninstall org.example.Pad|close"},
-		{name: "desktop", f: fake{elevated: true}, args: "--silent --desktop", code: 87, want: "close"},
-		{name: "names a program", f: fake{elevated: true}, args: "--silent --radlib-uninstall --id org.example.Other", code: 87, want: "close"},
-		{name: "setup does not uninstall", f: fake{elevated: true}, args: "--silent --radlib-uninstall", code: 87, want: "close"},
+		{name: "unsafe environment", f: fake{elevated: true}, env: boom, code: 1, want: "env|close"}, // and no window
+		{name: "unsafe", f: fake{elevated: true}, prep: boom, args: "--silent", code: 1, want: "env|prepare|close"},
+		{name: "older", f: fake{elevated: true, old: installed("2.0")}, args: "--silent", code: 1638, want: "env|prepare|close"},
+		{name: "older, asked for", f: fake{elevated: true, old: installed("2.0")}, args: "--silent --allow-downgrade", want: "env|prepare|install desktop=false|close"},
+		{name: "damaged", f: fake{elevated: true, packErr: setuppack.ErrDamaged}, args: "--silent", code: 1, want: "env|prepare|close"},
+		{name: "undo", f: fake{elevated: true, instErr: boom}, args: "--silent", code: 1, want: "env|prepare|install desktop=false|uninstall org.example.Pad|close"},
+		{name: "desktop", f: fake{elevated: true}, args: "--silent --desktop", code: 87, want: "env|prepare|close"},
+		{name: "names a program", f: fake{elevated: true}, args: "--silent --radlib-uninstall --id org.example.Other", code: 87, want: "env|prepare|close"},
+		{name: "setup does not uninstall", f: fake{elevated: true}, args: "--silent --radlib-uninstall", code: 87, want: "env|prepare|close"},
 
 		{name: "uninstall", un: true, f: fake{elevated: true, old: installed("1.2"), answers: []string{"yes", "no"}}, args: "--radlib-uninstall",
-			want: "prepare|place|ask Uninstall Pad?|busy Uninstalling Pad|uninstall org.example.Pad|cleanup org.example.Pad|ask Pad is uninstalled|close"},
+			want: "env|prepare|place|ask Uninstall Pad?|busy Uninstalling Pad|uninstall org.example.Pad|cleanup org.example.Pad|ask Pad is uninstalled|close"},
 		{name: "uninstall, double-click", un: true, f: fake{elevated: true, old: installed("1.2"), answers: []string{"no"}}, code: 1602,
-			want: "prepare|place|ask Uninstall Pad?|close"},
-		{name: "uninstall elsewhere", un: true, f: fake{elevated: true, old: installed("1.2")}, away: boom, args: "--silent", code: 1, want: "prepare|place|close"},
+			want: "env|prepare|place|ask Uninstall Pad?|close"},
+		{name: "uninstall elsewhere", un: true, f: fake{elevated: true, old: installed("1.2")}, away: boom, args: "--silent", code: 1, want: "env|prepare|place|close"},
+		{name: "uninstall, a file held", un: true, f: fake{elevated: true, old: installed("1.2"), uninsErr: &install.LeftoverError{Paths: []string{"a"}}, answers: []string{"yes", "no"}}, code: 32,
+			want: "env|prepare|place|ask Uninstall Pad?|busy Uninstalling Pad|uninstall org.example.Pad|ask Pad was not uninstalled completely|close"},
+		{name: "uninstall, a file of others", un: true, f: fake{elevated: true, old: installed("1.2"), gone: true, uninsErr: &install.LeftoverError{Paths: []string{"a"}}}, args: "--silent",
+			want: "env|prepare|place|uninstall org.example.Pad|cleanup org.example.Pad|close"},
+		{name: "wrong argument, with a window", f: fake{elevated: true, answers: []string{"no"}}, args: "--what", code: 87, want: "env|prepare|ask Setup was started with wrong arguments|close"},
 		{name: "uninstall without rights", un: true, f: fake{old: installed("1.2")}, args: "--silent", code: 5, want: "close"},
-		{name: "uninstall another", un: true, f: fake{elevated: true, old: installed("1.2")}, args: "--silent --id org.example.Other", code: 87, want: "close"},
+		{name: "uninstall another", un: true, f: fake{elevated: true, old: installed("1.2")}, args: "--silent --id org.example.Other", code: 87, want: "env|prepare|close"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := tc.f
 			f.t = t
 			f.all = &allUsers{
-				prepare: func() error { f.add("prepare"); return tc.prep },
-				inPlace: func() error { f.add("place"); return tc.away },
+				resetEnv: func() error { f.add("env"); return tc.env },
+				prepare:  func() error { f.add("prepare"); return tc.prep },
+				inPlace:  func() error { f.add("place"); return tc.away },
 			}
 			if tc.un {
 				f.all.id = "org.example.Pad"

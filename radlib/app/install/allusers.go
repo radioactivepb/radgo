@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -45,6 +46,8 @@ type allUsersHost struct {
 	// checkFolder fails when a user can change what is in the folder or put
 	// another in its place.
 	checkFolder func(p string) error
+	// checkMenu is a smaller check for the Start menu.
+	checkMenu func(p string) error
 	// lock keeps other installs and updates of the program out.
 	lock     func(program string) (unlock func(), err error)
 	lockName func(program string) string
@@ -82,7 +85,6 @@ const (
 // while a program still runs.
 var (
 	stageName = regexp.MustCompile(`^\.radgo-new-[0-9a-f]{12}$`)
-	awayName  = regexp.MustCompile(`^\.radgo-old-[0-9a-f]{12}$`)
 	// updateName is what app/update names beside the program.
 	updateName = regexp.MustCompile(`^\..+\.(?:old|new|admin-old|admin-new)-[0-9a-f]{12}$`)
 )
@@ -99,6 +101,8 @@ type machineRecord struct {
 	// Files and Dirs are slash paths in the install folder.
 	Files []string `json:"files"`
 	Dirs  []string `json:"dirs,omitempty"`
+	// Uninstaller is one of Files: it goes last.
+	Uninstaller string `json:"uninstaller,omitempty"`
 	// Shortcut: the Start menu's is ours.
 	Shortcut bool         `json:"shortcut,omitempty"`
 	Types    *assoc.Types `json:"types,omitempty"` // registered last
@@ -110,6 +114,16 @@ type errOccupied struct{ dir, why string }
 func (e *errOccupied) Error() string { return fmt.Sprintf("install: %s %s", e.dir, e.why) }
 func (e *errOccupied) Is(t error) bool {
 	return t == ErrExists
+}
+
+// uninstaller is the file of r that goes last, "" when there is none.
+func (r *machineRecord) uninstaller() string {
+	for _, p := range r.Files {
+		if foldName(p) == foldName(r.Uninstaller) {
+			return p
+		}
+	}
+	return ""
 }
 
 // machine is the install folder of one program for all users.
@@ -140,6 +154,14 @@ func newMachine(id, name string) (*machine, error) {
 	dir := filepath.Join(pf, name)
 	return &machine{id: id, name: name, programFiles: pf, dir: dir,
 		target: filepath.Join(dir, name+".exe"), shortcut: filepath.Join(menu, name+".lnk")}, nil
+}
+
+// awayPrefix starts the names of what is moved out of the install folder. It
+// is this program's own, so that no other setup program removes a file that
+// this one may still put back.
+func (m *machine) awayPrefix() string {
+	h := sha256.Sum256([]byte(m.id))
+	return allUsersPrefix + "old-" + hex.EncodeToString(h[:4]) + "-"
 }
 
 // path is where the slash path p of a record is.
@@ -307,6 +329,9 @@ func InstallAllUsers(ctx context.Context, opt *Options) (inst *Installation, err
 	if err := checkApp(a); err != nil {
 		return nil, err
 	}
+	if err := assoc.CheckAllUsers(a.Types); err != nil {
+		return nil, err
+	}
 	m, err := newMachine(a.ID, a.Name)
 	if err != nil {
 		return nil, err
@@ -329,6 +354,9 @@ func InstallAllUsers(ctx context.Context, opt *Options) (inst *Installation, err
 	}
 
 	if err := allUsersSys.checkFolder(m.programFiles); err != nil {
+		return nil, err
+	}
+	if err := allUsersSys.checkMenu(filepath.Dir(m.shortcut)); err != nil {
 		return nil, err
 	}
 	old, err := m.read()
@@ -374,6 +402,16 @@ func InstallAllUsers(ctx context.Context, opt *Options) (inst *Installation, err
 	if err := m.inTheWay(old, files, dirs); err != nil {
 		return nil, err
 	}
+	// The folders that are there already: one that somebody opened to users
+	// would hold programs that they can change.
+	for _, d := range slices.Compact(slices.Sorted(slices.Values(slices.Concat(dirs, m.oldDirs(old))))) {
+		if _, err := os.Lstat(m.path(d)); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err := allUsersSys.checkFolder(m.path(d)); err != nil {
+			return nil, err
+		}
+	}
 
 	// Everything is unpacked before anything is changed, so a damaged
 	// setup program or a full disk leaves what is there.
@@ -403,11 +441,12 @@ func InstallAllUsers(ctx context.Context, opt *Options) (inst *Installation, err
 	// From here on the record says "installing". ctx no longer counts: what
 	// is left takes moments, and stopping would leave half of each version.
 	rec := &machineRecord{Format: 1, State: stateInstalling, ID: a.ID, Name: a.Name, Version: a.Version,
-		Installed: sys.now().UTC(), Shortcut: true}
+		Installed: sys.now().UTC(), Shortcut: true, Uninstaller: opt.Uninstaller}
 	names := slices.Sorted(maps.Keys(files))
 	rec.Files, rec.Dirs = names, dirs
 	if old != nil {
 		rec.Files, rec.Dirs, rec.Types = addNames(names, old.Files), addNames(dirs, old.Dirs), old.Types
+		rec.Version = old.Version // until the new program is there
 	}
 	if err := m.write(rec); err != nil {
 		return nil, err
@@ -429,6 +468,12 @@ func InstallAllUsers(ctx context.Context, opt *Options) (inst *Installation, err
 	// The program last: one that is there is complete.
 	if err := m.place(filepath.Join(stage, program), m.target, list); err != nil {
 		return nil, err
+	}
+	if rec.Version != a.Version {
+		rec.Version = a.Version
+		if err := m.write(rec); err != nil {
+			return nil, err
+		}
 	}
 	// The shell reads the program's details into the shortcut. It works in
 	// the folder of the user who starts it.
@@ -474,22 +519,30 @@ func InstallAllUsers(ctx context.Context, opt *Options) (inst *Installation, err
 	}
 
 	// What only the old version had. One that is still in use stays until
-	// the next restart.
+	// the next restart, and one that cannot even be moved stays recorded, for
+	// the next install or uninstall.
 	if old != nil {
 		keep := map[string]bool{}
 		for _, p := range slices.Concat(names, dirs) {
 			keep[foldName(p)] = true
 		}
 		gone := func(p string) bool { return !keep[foldName(p)] }
-		m.removeFiles(filterNames(old.Files, gone))
-		m.removeDirs(filterNames(old.Dirs, gone))
+		rec.Files = slices.Concat(names, m.removeFiles(filterNames(old.Files, gone)))
+		rec.Dirs = slices.Sorted(slices.Values(slices.Concat(dirs, m.removeDirs(filterNames(old.Dirs, gone)))))
 	}
-	rec.Files, rec.Dirs, rec.State = names, dirs, stateInstalled
+	rec.State = stateInstalled
 	if err := m.write(rec); err != nil {
 		return nil, err
 	}
 	allUsersSys.changed()
 	return m.installation(rec), nil
+}
+
+func (m *machine) oldDirs(old *machineRecord) []string {
+	if old == nil {
+		return nil
+	}
+	return old.Dirs
 }
 
 func randomName() string {
@@ -570,7 +623,7 @@ func (m *machine) inTheWay(old *machineRecord, files map[string]string, dirs []s
 			return &errOccupied{m.path(d), "is in the way"}
 		}
 	}
-	if _, err := os.Lstat(m.shortcut); err == nil && (old == nil || !old.Shortcut) {
+	if fi, err := os.Lstat(m.shortcut); err == nil && (old == nil || !old.Shortcut || !fi.Mode().IsRegular()) {
 		return &errOccupied{m.shortcut, "is in the way: another program has that name in the Start menu"}
 	}
 	if dir, found := allUsersSys.location(uninstallKey(m.id)); found && !samePathName(filepath.Clean(dir), m.dir) {
@@ -613,8 +666,10 @@ func (m *machine) fileAccess() ([]byte, error) {
 
 // place moves the staged file src to dst and gives it the access list. What
 // is at dst goes away first: a program that runs from there cannot be
-// replaced, only renamed. A user who has it open can make that wait, but
-// not what follows, so dst is not missing for longer than a moment.
+// replaced, only renamed. A user who has it open can make that wait. One who
+// watches for src and opens it between the access list and the rename can
+// make that wait too, with dst missing meanwhile; no way into dst comes from
+// it, and the next setup program finishes what this one could not.
 func (m *machine) place(src, dst string, list []byte) error {
 	away := ""
 	if _, err := os.Lstat(dst); err == nil {
@@ -639,19 +694,20 @@ func (m *machine) place(src, dst string, list []byte) error {
 // moveAway gives a file in use a name of its own in Program Files, out of
 // the install folder, which can then be removed.
 func (m *machine) moveAway(name string) (away string, err error) {
-	away = filepath.Join(m.programFiles, allUsersPrefix+"old-"+randomName())
+	away = filepath.Join(m.programFiles, m.awayPrefix()+randomName())
 	return away, os.Rename(name, away)
 }
 
-// removeFiles removes files of the record and returns those that stayed.
+// removeFiles removes files of the record and returns the names of those
+// that stayed.
 func (m *machine) removeFiles(names []string) (left []string) {
 	root, err := os.OpenRoot(m.dir)
 	if err != nil {
-		return nil // no folder, no files
+		return names
 	}
 	defer root.Close()
-	for _, p := range names {
-		p = filepath.FromSlash(p)
+	for _, n := range names {
+		p := filepath.FromSlash(n)
 		err := root.Remove(p)
 		if err == nil || errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -663,34 +719,56 @@ func (m *machine) removeFiles(names []string) (left []string) {
 				continue
 			}
 		}
-		left = append(left, name)
+		left = append(left, n)
 	}
 	return left
 }
 
-// removeDirs removes the folders that are empty, the deepest first.
-func (m *machine) removeDirs(names []string) {
+// removeDirs removes the folders that are empty, the deepest first, and
+// returns the names of those that stayed.
+func (m *machine) removeDirs(names []string) (left []string) {
 	root, err := os.OpenRoot(m.dir)
 	if err != nil {
-		return
+		return names
 	}
 	defer root.Close()
 	names = slices.Sorted(slices.Values(names))
 	for _, d := range slices.Backward(names) {
-		root.Remove(filepath.FromSlash(d))
+		if err := root.Remove(filepath.FromSlash(d)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			left = append(left, d)
+		}
 	}
+	return left
 }
 
 // sweep removes what earlier installs and updates left, where nothing uses
 // it any more.
 func (m *machine) sweep(old *machineRecord) {
-	sweepNames(m.programFiles, awayName, os.Remove)
+	away := regexp.MustCompile(`^` + regexp.QuoteMeta(m.awayPrefix()) + `[0-9a-f]{12}$`)
+	sweepNames(m.programFiles, away, os.Remove)
 	sweepNames(m.dir, stageName, os.RemoveAll)
 	sweepNames(m.dir, updateName, os.Remove)
 	sweepNames(filepath.Dir(m.shortcut), stageName, os.Remove)
-	if old != nil {
-		for _, d := range old.Dirs {
-			sweepNames(m.path(d), updateName, os.Remove)
+	if len(m.oldDirs(old)) == 0 {
+		return
+	}
+	root, err := os.OpenRoot(m.dir)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	for _, d := range old.Dirs { // through root: one may have become a link
+		d = filepath.FromSlash(d)
+		f, err := root.Open(d)
+		if err != nil {
+			continue
+		}
+		ents, _ := f.ReadDir(-1)
+		f.Close()
+		for _, e := range ents {
+			if updateName.MatchString(e.Name()) {
+				root.Remove(filepath.Join(d, e.Name()))
+			}
 		}
 	}
 }
@@ -702,6 +780,30 @@ func sweepNames(dir string, ours *regexp.Regexp, remove func(string) error) {
 			remove(filepath.Join(dir, e.Name()))
 		}
 	}
+}
+
+// removeLast removes the uninstaller, unless it is "", and the record, both or
+// neither. It returns the one that stayed.
+func (m *machine) removeLast(uninstaller string) (left []string) {
+	away, name := "", m.path(uninstaller)
+	if uninstaller != "" {
+		var err error
+		if away, err = m.moveAway(name); errors.Is(err, fs.ErrNotExist) {
+			away = ""
+		} else if err != nil {
+			return []string{name}
+		}
+	}
+	if err := os.Remove(m.path(allUsersRecord)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if away != "" {
+			os.Rename(away, name)
+		}
+		return []string{m.path(allUsersRecord)}
+	}
+	if away != "" {
+		allUsersSys.removeLater(away)
+	}
+	return nil
 }
 
 // addNames is a and those of b that are not in it.
@@ -732,7 +834,10 @@ func filterNames(names []string, keep func(string) bool) []string {
 // for each user (sys/notify, sys/autostart) stays.
 //
 // opt.OnUninstall runs first. Files that others put in the folder stay,
-// and are listed in a *LeftoverError.
+// and are listed in a *LeftoverError. So does a file of the program that
+// somebody holds open so that it cannot be moved away. The program is then
+// still installed in part (FindAllUsers says so): its uninstaller and its
+// entry in "Installed apps" stay, to try again, and installing repairs it.
 //
 // Experimental: new in 1.3.
 func UninstallAllUsers(ctx context.Context, id, name string, opt *UninstallOptions) error {
@@ -784,22 +889,34 @@ func UninstallAllUsers(ctx context.Context, id, name string, opt *UninstallOptio
 	// A failure here does not stop the removal of files. Always: an app may
 	// have registered more types than the record knows.
 	errs := []error{allUsersSys.unregister(ctx, assoc.App{ID: r.ID, Name: r.Name})}
+	m.sweep(r)
+	last := r.uninstaller()
 	var left []string
+	for _, p := range m.removeFiles(filterNames(r.Files, func(p string) bool { return p != last })) {
+		left = append(left, m.path(p))
+	}
 	if r.Shortcut {
 		if err := os.Remove(m.shortcut); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			left = append(left, m.shortcut)
 		}
 	}
-	m.sweep(r)
-	left = append(left, m.removeFiles(r.Files)...)
 	m.removeDirs(r.Dirs)
+	// Only when all of it is gone do the uninstaller, the record and the
+	// entry go. Without them nothing could remove or repair what is left.
+	if len(left) == 0 {
+		left = m.removeLast(last)
+	}
+	if len(left) > 0 {
+		allUsersSys.changed()
+		return errors.Join(append(errs, &LeftoverError{Paths: left})...)
+	}
+	m.removeDirs(r.Dirs) // the uninstaller's
 	if dir, found := allUsersSys.location(uninstallKey(m.id)); found && (dir == "" || samePathName(filepath.Clean(dir), m.dir)) {
 		if err := allUsersSys.deleteKey(uninstallKey(m.id)); err != nil {
 			errs = append(errs, fmt.Errorf(`install: registry HKLM\%s: %w`, uninstallKey(m.id), err))
 		}
 	}
 	allUsersSys.changed()
-	os.Remove(m.path(allUsersRecord))
 	unlock()
 	os.Remove(allUsersSys.lockName(m.target))
 	if os.Remove(m.dir) != nil {

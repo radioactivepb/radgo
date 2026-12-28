@@ -26,7 +26,8 @@
 //
 // It is made to be started by somebody without administrator rights while
 // an administrator types the password. So it keeps nothing of the
-// environment, refuses to start with GODEBUG set, reads the files it
+// environment, refuses to start with GODEBUG set or beside a folder
+// "<setup program>.local" (which redirects DLLs), reads the files it
 // installs from its own image and not from its file, writes only where
 // administrators can, shows no window that leads to another program, and
 // starts nothing: there is no "Open" at the end. uninstall.exe removes the
@@ -55,7 +56,8 @@
 //	0     done
 //	1     failed; with --silent the reason is written to standard error
 //	5     refused to run with administrator rights, or for all users without
-//	32    uninstall: the program is running
+//	32    uninstall: the program is running, or for all users a file of it is
+//	      held open; uninstall again
 //	87    wrong arguments
 //	1602  the user cancelled
 //	1605  uninstall: not installed
@@ -235,7 +237,9 @@ type host struct {
 
 // allUsers is what differs in a setup program for all users.
 type allUsers struct {
-	// prepare makes the process safe to go on with administrator rights.
+	// resetEnv replaces the environment that the caller gave the process.
+	resetEnv func() error
+	// prepare does what else it takes to go on with administrator rights.
 	prepare func() error
 	// id is the program that uninstall.exe was built for, or "" in a setup
 	// program.
@@ -256,13 +260,19 @@ type session struct {
 func (h host) run(ctx context.Context, args []string) int {
 	defer h.window.close()
 	s := &session{host: h, title: "Setup"}
+	// Never a window when a script asked for none.
+	s.silent = slices.Contains(args, "--silent") || slices.Contains(args, "/S")
+	if h.allUsers != nil {
+		// Before anything else, as a window loads much of Windows.
+		if code := s.startAllUsers(); code != exitOK {
+			return code
+		}
+	}
 	o, err := parseArgs(args, h.allUsers != nil)
-	s.options = o
 	if err != nil {
-		// Never a window when a script asked for none.
-		s.silent = slices.Contains(args, "--silent") || slices.Contains(args, "/S")
 		return s.fail(exitArgs, "Setup was started with wrong arguments", err)
 	}
+	s.options = o
 	if a := h.allUsers; a != nil {
 		switch {
 		case a.id != "":
@@ -275,13 +285,6 @@ func (h host) run(ctx context.Context, args []string) int {
 		s.title = "Uninstall"
 	}
 	if a := h.allUsers; a != nil {
-		if !h.elevated() {
-			return s.fail(exitElevated, "This needs administrator rights",
-				errors.New("Start it again and agree when Windows asks."))
-		}
-		if err := a.prepare(); err != nil {
-			return s.fail(exitFailed, s.title+" cannot start safely", err)
-		}
 		if s.remove {
 			if err := a.inPlace(); err != nil {
 				return s.fail(exitFailed, "This program is not where it was installed",
@@ -310,6 +313,27 @@ func (h host) run(ctx context.Context, args []string) int {
 		return s.fail(exitFailed, "The setup file cannot be read", err)
 	}
 	return s.runInstall(ctx, p)
+}
+
+// startAllUsers checks and prepares a process for all users. It shows no
+// window before the environment is no longer the caller's.
+func (s *session) startAllUsers() int {
+	a := s.allUsers
+	if a.id != "" {
+		s.title = "Uninstall"
+	}
+	if !s.elevated() { // nothing to gain here
+		return s.fail(exitElevated, "This needs administrator rights",
+			errors.New("Start it again and agree when Windows asks."))
+	}
+	if err := a.resetEnv(); err != nil {
+		fmt.Fprintf(s.stderr, "%s cannot start safely. %s\n", s.title, message(err))
+		return exitFailed
+	}
+	if err := a.prepare(); err != nil {
+		return s.fail(exitFailed, s.title+" cannot start safely", err)
+	}
+	return exitOK
 }
 
 // fail reports err and returns code.
@@ -588,6 +612,10 @@ func (s *session) runUninstall(ctx context.Context) int {
 	left, other := splitLeftovers(err)
 	if other != nil {
 		return s.fail(exitFailed, name+" was not uninstalled completely", err)
+	}
+	if left != nil && !gone && s.allUsers != nil {
+		return s.failDetails(exitRunning, name+" was not uninstalled completely",
+			"Another program holds files of it open. Close it, or restart Windows, then uninstall "+name+" again.", left)
 	}
 	done := page{title: s.title, heading: name + " is uninstalled"}
 	if left != nil {

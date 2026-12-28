@@ -2,6 +2,7 @@ package build
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -264,4 +265,111 @@ func loadedDLLs(t *testing.T, exe, title string, args ...string) (int, []string)
 	}
 	cmd.Wait()
 	return cmd.ProcessState.ExitCode(), loaded
+}
+
+// commonControls loads version 6 of a DLL that its manifest asks for, and
+// one that is not in the list of DLLs that Windows never looks for elsewhere.
+const commonControls = `package main
+
+import "syscall"
+
+func main() {
+	syscall.MustLoadDLL("comctl32.dll")
+	syscall.MustLoadDLL("version.dll")
+}
+`
+
+// TestWindowsSetupAllUsersPlantedDLLs starts the setup program for all users
+// from a folder of a user who wants administrator rights: with DLLs beside
+// it, and with a folder "<setup program>.local", which redirects even the
+// DLLs that Windows takes from WinSxS.
+func TestWindowsSetupAllUsersPlantedDLLs(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go command")
+	}
+	if !privilege.Elevated() {
+		t.Skip("needs administrator rights")
+	}
+	dir := radgoModule(t)
+	writeFile(t, filepath.Join(dir, "cmd/hello/main.go"), setupProgram)
+	writeFile(t, filepath.Join(dir, "cmd/control/main.go"), commonControls)
+	name := fmt.Sprintf("radgo all users dll test %d", os.Getpid())
+	b, _ := newTest(t, dir, "-Dversion=1.0", "setup", "control")
+	exe := b.Exe("hello", "./cmd/hello", &ExeOptions{Targets: []Target{Host()}})
+	other := b.Exe("control", "./cmd/control", &ExeOptions{Targets: []Target{Host()}, Windows: &WinResources{}})
+	s := b.WindowsInstaller("setup", exe, &pack.App{ID: "radgo.test.alldll", Name: name, Developer: "radgo tests"}, &WindowsInstallerOptions{AllUsers: true})
+	if err := b.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	system := filepath.Join(os.Getenv("SystemRoot"), "System32")
+	// put copies the program from into a folder of its own, with a real copy
+	// of each of dlls in the folder at.
+	put := func(from string, dlls []string, at func(exe string) string) string {
+		t.Helper()
+		to := filepath.Join(t.TempDir(), filepath.Base(from))
+		copyTo := func(from, to string) error {
+			data, err := os.ReadFile(from)
+			if err != nil {
+				return nil // not on this Windows
+			}
+			return os.WriteFile(to, data, 0o700)
+		}
+		if err := errors.Join(copyTo(from, to), os.MkdirAll(at(to), 0o755)); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range dlls {
+			dst := filepath.Join(at(to), filepath.Base(p))
+			if d := filepath.Dir(p); strings.EqualFold(filepath.Base(filepath.Dir(d)), "WinSxS") { // in a folder with the assembly's name
+				dst = filepath.Join(at(to), filepath.Base(d), filepath.Base(p))
+				if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := copyTo(p, dst); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return to
+	}
+	beside := func(exe string) string { return filepath.Dir(exe) }
+	local := func(exe string) string { return exe + ".local" }
+	planted := func(loaded []string, exe string) (in []string) {
+		for _, p := range loaded {
+			if strings.HasPrefix(strings.ToLower(p), strings.ToLower(filepath.Dir(exe))+`\`) || strings.Contains(strings.ToLower(p), ".local") {
+				in = append(in, p)
+			}
+		}
+		return in
+	}
+	out := s.OutputPaths()[0]
+
+	// What it loads, with its window and to the end of an install that is
+	// cancelled, and more that Windows loads on other machines.
+	plain := put(out, nil, beside)
+	code, all := loadedDLLs(t, plain, name+" Setup")
+	if code != 1602 {
+		t.Fatalf("exit code %d", code)
+	}
+	t.Logf("loads %q", all)
+	for _, n := range []string{"version.dll", "uxtheme.dll", "dwmapi.dll", "cryptbase.dll", "bcryptprimitives.dll", "powrprof.dll", "umpdc.dll",
+		"winmm.dll", "ws2_32.dll", "mswsock.dll", "profapi.dll", "propsys.dll", "sspicli.dll", "userenv.dll", "wldp.dll", "ntmarta.dll", "apphelp.dll", "comctl32.dll"} {
+		all = append(all, filepath.Join(system, n))
+	}
+
+	p := put(out, all, beside)
+	code, loaded := loadedDLLs(t, p, name+" Setup")
+	if in := planted(loaded, p); code != 1602 || len(in) > 0 {
+		t.Errorf("DLLs beside it: exit code %d, loaded %q", code, in)
+	}
+
+	p = put(other.OutputPaths()[0], all, local)
+	_, loaded = loadedDLLs(t, p, "")
+	in := planted(loaded, p)
+	t.Logf("with a .local folder this Windows gives a program without protection %q", in)
+	p = put(out, all, local)
+	code, loaded = loadedDLLs(t, p, name+" Setup", "--what") // the window would say so
+	if in := planted(loaded, p); code != 1 || len(in) > 0 {
+		t.Errorf("with a .local folder: exit code %d, want 1, loaded %q", code, in)
+	}
+	t.Logf("the setup program loaded %q before it stopped", loaded)
 }

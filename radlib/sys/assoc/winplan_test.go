@@ -422,3 +422,18 @@ func TestWinRegisterPlanAllUsers(t *testing.T) {
 		}
 	}
 }
+
+// What a user's own registry says of a MIME type does not count for all
+// users.
+func TestCheckAllUsers(t *testing.T) {
+	bare := Types{Files: []FileType{{MIME: "text/x-pad"}}}
+	if err := CheckWindows(bare); err != nil {
+		t.Error(err)
+	}
+	if err := CheckAllUsers(bare); err == nil || !strings.Contains(err.Error(), "text/x-pad") {
+		t.Errorf("no pattern: %v", err)
+	}
+	if err := CheckAllUsers(Types{Schemes: []string{"pad"}, Files: []FileType{{MIME: "text/x-pad", Patterns: []string{"*.pad"}}}}); err != nil {
+		t.Error(err)
+	}
+}

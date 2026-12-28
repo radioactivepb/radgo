@@ -66,7 +66,7 @@ func TestWindowsSetupAllUsersRuns(t *testing.T) {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, exe, args...)
 		cmd.Dir = trap
-		cmd.Env = append(os.Environ(), "TEMP="+trap, "TMP="+trap, "ProgramFiles="+trap, "ProgramW6432="+trap, "ProgramData="+trap, "ALLUSERSPROFILE="+trap)
+		cmd.Env = append(os.Environ(), "TEMP="+trap, "TMP="+trap, "ProgramFiles="+trap, "ProgramW6432="+trap, "ProgramData="+trap, "ALLUSERSPROFILE="+trap, "SystemRoot="+trap, "windir="+trap)
 		out, err := cmd.CombinedOutput()
 		if cmd.ProcessState == nil {
 			t.Fatal(err)
@@ -219,7 +219,8 @@ func TestWindowsSetupAllUsersRuns(t *testing.T) {
 	there(true, victim, target, lnk)
 	version("1.0")
 
-	// The entry's own command line.
+	// The entry's own command line, while a user reads a file of the program
+	// and lets nobody move it: it can be tried again.
 	quiet, err := win32.RegString(win32.HKEY_LOCAL_MACHINE, key, "QuietUninstallString")
 	if err != nil {
 		t.Fatal(err)
@@ -228,6 +229,16 @@ func TestWindowsSetupAllUsersRuns(t *testing.T) {
 	if !ok {
 		t.Fatalf("QuietUninstallString %s", quiet)
 	}
+	held, err := syscall.CreateFile(win32.UTF16Ptr(filepath.Join(folder, "data", "a.txt")), syscall.GENERIC_READ, syscall.FILE_SHARE_READ, nil, syscall.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(32, un, strings.Fields(args)...)
+	syscall.CloseHandle(held)
+	there(false, target, lnk)
+	there(true, un, filepath.Join(folder, "data", "a.txt"))
+	run(0, setups["1.0"], "--silent") // repairs it
+	version("1.0")
 	run(0, un, strings.Fields(args)...)
 	nothing()
 

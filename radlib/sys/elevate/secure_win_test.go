@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -532,5 +533,84 @@ func TestCheckWinFolderForm(t *testing.T) {
 	}
 	if winPathForm(`C:\Program Files\Pad`) == nil {
 		t.Error("a folder passed as a program")
+	}
+}
+
+func TestCheckWinFolder(t *testing.T) {
+	const pad = `C:\Program Files\Pad`
+	with := func(a winACE) *fakeWin {
+		f := stdWindows()
+		o := f.objs[pad]
+		o.DACL = append(slices.Clone(o.DACL), a)
+		f.objs[pad] = o
+		return f
+	}
+	flags := func(a winACE, fl byte) winACE { a.Flags = fl; return a }
+	for name, tc := range map[string]struct {
+		f    *fakeWin
+		p    string
+		want string // in the error, "" for none
+	}{
+		"Program Files":                     {stdWindows(), `C:\Program Files`, ""},
+		"a folder in it":                    {stdWindows(), pad, ""},
+		"a user's":                          {stdWindows(), `C:\Users\pat\AppData\Local\Programs\Pad`, "owned by"},
+		"open to everybody":                 {stdWindows(), `C:\Tools`, "Authenticated Users may"},
+		"attributes, for a junction":        {with(allow(sidUsers, fileWriteAttributes)), pad, "write attributes"},
+		"extended attributes":               {with(allow(sidUsers, fileWriteEA)), pad, "write extended attributes"},
+		"full access to what comes in":      {with(flags(allow(sidUsers, maskFull), flagsIOCIOI)), pad, "what is put in it"},
+		"writing to files that come in":     {with(flags(allow(sidUsers, fileWriteData), aceObjectInherit|aceInheritOnly)), pad, "what is put in it"},
+		"reading what comes in":             {with(flags(allow(sidUsers, genericRead|genericExecute), flagsIOCIOI)), pad, ""},
+		"whoever makes a file":              {with(flags(allow(sidCreatorGroup, genericAll), flagsIOCIOI)), pad, ""},
+		"an inherit-only one for nothing":   {with(flags(allow(sidUsers, maskFull), aceInheritOnly)), pad, ""},
+		"administrators, for what comes in": {with(flags(allow(sidAdmins, maskFull), flagsIOCIOI)), pad, ""},
+	} {
+		err := checkWinFolder(tc.f, tc.p)
+		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Errorf("%s: %v, want %q", name, err, tc.want)
+		}
+	}
+}
+
+func TestCheckMenuFolder(t *testing.T) {
+	const (
+		data  = `C:\ProgramData`
+		menu  = data + `\Microsoft\Windows\Start Menu\Programs`
+		admin = "S-1-5-21-1004336348-1177238915-682003330-500"
+	)
+	std := func(aces ...winACE) *fakeWin {
+		f := &fakeWin{drive: driveFixed, objs: map[string]winObject{}}
+		// Users can add to ProgramData, and it may be a junction.
+		f.objs[data] = winObject{Owner: sidSystem, Attrs: fileAttrDirectory | fileAttrReparse, DACL: []winACE{allow(sidUsers, fileWriteData|fileAppendData)}}
+		for p := menu; p != data; p = winDir(p) {
+			f.objs[p] = winObject{Owner: sidAdmins, Attrs: fileAttrDirectory, DACL: append([]winACE{allow(sidAdmins, maskFull), allow(sidUsers, maskRX)}, aces...)}
+		}
+		return f
+	}
+	link := std()
+	o := link.objs[winDir(menu)]
+	o.Attrs |= fileAttrReparse
+	link.objs[winDir(menu)] = o
+	mine := std()
+	o = mine.objs[menu]
+	o.Owner = sidUser
+	mine.objs[menu] = o
+	for name, tc := range map[string]struct {
+		f    *fakeWin
+		want string
+	}{
+		"as Windows makes it":         {std(), ""},
+		"rights to delete":            {std(allow(sidUser, fileDeleteChild|rightDelete)), ""},
+		"an administrator's account":  {std(allow(admin, maskFull)), ""},
+		"users add files":             {std(allow(sidUsers, fileWriteData)), "add file"},
+		"users add folders":           {std(allow(sidUsers, fileAppendData)), "add folder"},
+		"users write attributes":      {std(allow(sidUsers, fileWriteAttributes)), "write attributes"},
+		"users change its permission": {std(allow(sidUsers, rightWriteDAC)), "change permissions"},
+		"a link above it":             {link, "reparse point"},
+		"a user's":                    {mine, "owned by"},
+	} {
+		err := checkMenuFolder(tc.f, menu, data, builtinAdmin)
+		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Errorf("%s: %v, want %q", name, err, tc.want)
+		}
 	}
 }

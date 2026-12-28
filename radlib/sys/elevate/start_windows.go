@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/internal/privilege"
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
@@ -385,6 +386,30 @@ func checkFolder(p string) error {
 	}
 	defer hp.close()
 	return checkWinFolder(hp, p)
+}
+
+func init() { privilege.CheckMenuFolder = checkMenu }
+
+// checkMenu is checkMenuFolder on this computer. This process must have
+// administrator rights: its own account counts as an administrator's.
+func checkMenu(dir string) error {
+	if err := winDirForm(dir); err != nil {
+		return err
+	}
+	self, err := currentUser()
+	if err != nil {
+		return err
+	}
+	data, err := win32.SHGetKnownFolderPath(&win32.FOLDERID_ProgramData, win32.KF_FLAG_DONT_VERIFY)
+	if err != nil {
+		return err
+	}
+	hp, err := hold("", dir)
+	if err != nil {
+		return err
+	}
+	defer hp.close()
+	return checkMenuFolder(hp, dir, data, func(sid string) bool { return sid == self || builtinAdmin(sid) })
 }
 
 func holdPath(p string) (*heldPath, error) {

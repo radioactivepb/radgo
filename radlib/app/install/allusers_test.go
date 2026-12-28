@@ -48,6 +48,15 @@ func newMachineFake(t *testing.T) *machineFake {
 			if p == m.bad {
 				return errors.New("a user can change it")
 			}
+			if fi, err := os.Lstat(p); err != nil || !fi.IsDir() {
+				return errors.New("a link, or no folder")
+			}
+			return nil
+		},
+		checkMenu: func(p string) error {
+			if p == m.bad {
+				return errors.New("a user can change it")
+			}
 			return nil
 		},
 		lockName: func(p string) string { return filepath.Join(filepath.Dir(p), "."+filepath.Base(p)+".update-lock") },
@@ -152,6 +161,9 @@ func machineOptions(version string, files map[string]string) *Options {
 		Files: fsys, Program: "app/main.exe", Uninstaller: "uninstall.exe"}
 }
 
+// awayTag is in the names of what the tests' program moves away.
+const awayTag = "0536ba6e"
+
 func TestInstallAllUsers(t *testing.T) {
 	m := newMachineFake(t)
 	ctx := context.Background()
@@ -176,7 +188,7 @@ func TestInstallAllUsers(t *testing.T) {
 
 	// An update: a file less, one that differs in case, and what an elevated
 	// update and a killed setup program left.
-	for _, p := range []string{filepath.Join(dir, ".Pad.exe.admin-old-0123456789ab"), filepath.Join(m.pf, ".radgo-old-0123456789ab")} {
+	for _, p := range []string{filepath.Join(dir, ".Pad.exe.admin-old-0123456789ab"), filepath.Join(m.pf, ".radgo-old-"+awayTag+"-0123456789ab")} {
 		if err := os.WriteFile(p, nil, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -263,8 +275,12 @@ func TestInstallAllUsersRefuses(t *testing.T) {
 		text   string
 		leaves bool // the test's own things are left as they are
 	}{
-		"no rights":        {do: func(_ *testing.T, m *machineFake, _ *Options) { m.elevated = false }, is: ErrNotElevated},
-		"Program Files":    {do: func(_ *testing.T, m *machineFake, _ *Options) { m.bad = m.pf }, text: "a user can change it"},
+		"no rights":     {do: func(_ *testing.T, m *machineFake, _ *Options) { m.elevated = false }, is: ErrNotElevated},
+		"Program Files": {do: func(_ *testing.T, m *machineFake, _ *Options) { m.bad = m.pf }, text: "a user can change it"},
+		"Start menu":    {do: func(_ *testing.T, m *machineFake, _ *Options) { m.bad = m.menu }, text: "a user can change it"},
+		"a type without a pattern": {do: func(_ *testing.T, _ *machineFake, o *Options) {
+			o.App.Types.Files = []assoc.FileType{{MIME: "text/x-pad"}}
+		}, text: "pattern"},
 		"folder of a user": {do: func(_ *testing.T, m *machineFake, _ *Options) { m.bad = filepath.Join(m.pf, "Pad") }, text: "a user can change it"},
 		"locked":           {do: func(_ *testing.T, m *machineFake, _ *Options) { m.locked = true }, text: "at work"},
 		"confirm":          {do: func(_ *testing.T, _ *machineFake, o *Options) { o.Confirm = func(*Installation) error { return boom } }, is: boom},
@@ -429,4 +445,154 @@ func TestAllUsersUnsupported(t *testing.T) {
 	if _, err := InstallAllUsers(context.Background(), machineOptions("1", nil)); !errors.Is(err, ErrUnsupported) {
 		t.Error(err)
 	}
+}
+
+// stuck puts something at p that can be neither removed nor moved away, as
+// a file that a user holds open on Windows. It returns the way back.
+func stuck(t *testing.T, p string) (free func()) {
+	t.Helper()
+	if err := errors.Join(os.Remove(p), os.Mkdir(p, 0o755), os.WriteFile(filepath.Join(p, "x"), nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if err := errors.Join(os.RemoveAll(p), os.WriteFile(p, nil, 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A file that somebody holds open leaves an installation that can be
+// removed or repaired later, not one that blocks every other.
+func TestAllUsersFileHeld(t *testing.T) {
+	ctx := context.Background()
+	files := map[string]string{"data/a.txt": "a", "z.txt": "z"}
+	for _, then := range []string{"uninstall", "install"} {
+		m := newMachineFake(t)
+		if _, err := InstallAllUsers(ctx, machineOptions("1.0", files)); err != nil {
+			t.Fatal(err)
+		}
+		held := filepath.Join(m.pf, "Pad", "data", "a.txt")
+		free := stuck(t, held)
+		var left *LeftoverError
+		if err := UninstallAllUsers(ctx, "org.example.Pad", "Pad", nil); !errors.As(err, &left) || !slices.Equal(left.Paths, []string{held}) {
+			t.Errorf("uninstall: %v", err)
+		}
+		if inst, err := FindAllUsers("org.example.Pad", "Pad"); err != nil || inst == nil || !inst.Partial {
+			t.Errorf("after it: %+v, %v", inst, err)
+		}
+		if _, err := os.Stat(filepath.Join(m.pf, "Pad", "uninstall.exe")); err != nil || len(m.reg) != 1 {
+			t.Errorf("no way to try again: %v, %v", err, m.reg)
+		}
+		free()
+		if then == "install" {
+			if inst, err := InstallAllUsers(ctx, machineOptions("1.1", files)); err != nil || inst.Partial {
+				t.Errorf("install after it: %+v, %v", inst, err)
+			}
+		}
+		if err := UninstallAllUsers(ctx, "org.example.Pad", "Pad", nil); err != nil {
+			t.Errorf("uninstall again: %v", err)
+		}
+		m.want(t, map[string]string{})
+		if len(m.reg) != 0 {
+			t.Errorf("left: %v", m.reg)
+		}
+	}
+
+	// The same for a file that only the old version has.
+	m := newMachineFake(t)
+	if _, err := InstallAllUsers(ctx, machineOptions("1.0", files)); err != nil {
+		t.Fatal(err)
+	}
+	held := filepath.Join(m.pf, "Pad", "data", "a.txt")
+	free := stuck(t, held)
+	if inst, err := InstallAllUsers(ctx, machineOptions("1.1", nil)); err != nil || inst.Partial {
+		t.Errorf("update: %+v, %v", inst, err)
+	}
+	if _, err := os.Stat(held); err != nil {
+		t.Error(err)
+	}
+	free()
+	if err := UninstallAllUsers(ctx, "org.example.Pad", "Pad", nil); err != nil {
+		t.Error(err)
+	}
+	m.want(t, map[string]string{})
+}
+
+// A folder of the program that became a link, or that users can change,
+// stops an install, and nothing is removed through the link.
+func TestAllUsersSubfolders(t *testing.T) {
+	ctx := context.Background()
+	m := newMachineFake(t)
+	if _, err := InstallAllUsers(ctx, machineOptions("1.0", map[string]string{"data/a.txt": "a"})); err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(m.pf, "Pad", "data")
+	m.bad = data
+	for _, files := range []map[string]string{nil, {"data/a.txt": "b"}} {
+		before := m.tree(t)
+		if _, err := InstallAllUsers(ctx, machineOptions("1.1", files)); err == nil || !strings.Contains(err.Error(), "a user can change it") {
+			t.Errorf("a folder that a user can change: %v", err)
+		}
+		m.want(t, before)
+	}
+	m.bad = ""
+
+	out := t.TempDir()
+	victim := filepath.Join(out, ".x.old-0123456789ab")
+	if err := errors.Join(os.WriteFile(victim, nil, 0o600), os.RemoveAll(data)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(out, data); err != nil {
+		t.Skip(err)
+	}
+	if _, err := InstallAllUsers(ctx, machineOptions("1.1", nil)); err == nil {
+		t.Error("a link in place of a folder: no error")
+	}
+	var left *LeftoverError // data/a.txt: what is behind the link is not it
+	if err := UninstallAllUsers(ctx, "org.example.Pad", "Pad", nil); !errors.As(err, &left) || len(left.Paths) != 1 {
+		t.Error(err)
+	}
+	if _, err := os.Stat(victim); err != nil {
+		t.Error(err)
+	}
+}
+
+// The uninstaller goes last whatever its name, and the record names the
+// version whose program is there.
+func TestAllUsersOrder(t *testing.T) {
+	ctx := context.Background()
+	m := newMachineFake(t)
+	o := machineOptions("1.0", map[string]string{"zz.txt": "z"})
+	if _, err := InstallAllUsers(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	m.noAccess = true
+	if _, err := InstallAllUsers(ctx, machineOptions("2.0", nil)); err == nil {
+		t.Error("no error")
+	}
+	if inst, err := FindAllUsers("org.example.Pad", "Pad"); err != nil || inst.Version != "1.0" || !inst.Partial {
+		t.Errorf("an update that stopped before the program: %+v, %v", inst, err)
+	}
+	m.noAccess = false
+	allUsersSys.shortcut = func(shortcut) ([]byte, error) { return nil, errors.New("shortcut") }
+	if _, err := InstallAllUsers(ctx, machineOptions("2.0", nil)); err == nil {
+		t.Error("no error")
+	}
+	if inst, err := FindAllUsers("org.example.Pad", "Pad"); err != nil || inst.Version != "2.0" || !inst.Partial {
+		t.Errorf("an update that stopped after the program: %+v, %v", inst, err)
+	}
+	un := filepath.Join(m.pf, "Pad", "uninstall.exe")
+	allUsersSys.removeLater = func(p string) error {
+		if ents, err := os.ReadDir(filepath.Join(m.pf, "Pad")); err != nil || len(ents) > 1 { // the lock's file
+			t.Errorf("when the uninstaller goes there is %v, %v", ents, err)
+		}
+		return os.Remove(p)
+	}
+	if _, err := os.Stat(un); err != nil {
+		t.Fatal(err)
+	}
+	if err := UninstallAllUsers(ctx, "org.example.Pad", "Pad", nil); err != nil {
+		t.Error(err)
+	}
+	m.want(t, map[string]string{})
 }

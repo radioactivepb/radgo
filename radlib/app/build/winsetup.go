@@ -50,7 +50,8 @@ type WindowsInstallerOptions struct {
 	// only if it is signed: set Sign, or people read "Unknown publisher",
 	// which they are right to refuse. The choice is made here and not by
 	// who runs it: make two steps to offer both. See app/install/setup
-	// for what is different. Not together with AppUninstalls: its
+	// for what is different. File types in App.Types need a "*.ext"
+	// pattern. Not together with AppUninstalls: its
 	// uninstall.exe is made for it and runs nothing of the program.
 	//
 	// Experimental: new in 1.3.
@@ -239,7 +240,7 @@ func (b *Builder) WindowsInstaller(name string, exe *Step, app *pack.App, opt *W
 	}
 	// The radgo that the setup program is built from.
 	s.Inputs("go.mod", "go.sum")
-	s.invalid = cmp.Or(checkSetupApp(&a), checkFileName(a.Name))
+	s.invalid = cmp.Or(checkSetupApp(&a, o.AllUsers), checkFileName(a.Name))
 	for _, t := range targets {
 		s.claim(out[t], "give the App another name")
 	}
@@ -335,7 +336,7 @@ func checkAllUsers(p string, m *setuppack.Manifest) error {
 
 // checkSetupApp applies app/install's rules to what the setup program
 // will hand it.
-func checkSetupApp(a *pack.App) error {
+func checkSetupApp(a *pack.App, allUsers bool) error {
 	if err := checkVersion(a.Version); err != nil {
 		return err
 	}
@@ -350,7 +351,11 @@ func checkSetupApp(a *pack.App) error {
 			return fmt.Errorf("App.%s %w", v.what, err)
 		}
 	}
-	if err := assoc.CheckWindows(a.Types); err != nil {
+	check := assoc.CheckWindows
+	if allUsers {
+		check = assoc.CheckAllUsers
+	}
+	if err := check(a.Types); err != nil {
 		return fmt.Errorf("App.Types: %w", err)
 	}
 	return nil

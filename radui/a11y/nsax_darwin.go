@@ -299,7 +299,7 @@ func Open(ctx context.Context, opt *Options) (*Adapter, error) {
 		classes: map[uint8]darwin.ID{},
 		views:   map[darwin.ID]bool{},
 		replies: focusReplies{set: setFocusReply},
-		speech:  termSpeech{quiet: outputQuiet, most: outputMost, latest: true},
+		speech:  termSpeech{quiet: outputQuiet, most: outputMost, latest: true, arrives: true},
 	}
 	a.watchActive()
 	return a, nil

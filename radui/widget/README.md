@@ -17196,6 +17196,8 @@ func (r *Root) SetDialogOwner(w *window.Window)
 
 SetDialogOwner says which window the dialogs of a Root without a window (NewDialogRoot, App.DialogRoot) belong to, for a program that has a window some of the time, such as a tray program's settings or main window. While w shows, each dialog window opened from then on is owned by it (window.Options.Owner): the desktop places the dialog over w and keeps it above (sway still raises a window that is clicked), and it hides and shows with w. It is not modal. When w is hidden or closed at the time a dialog opens, and after SetDialogOwner(nil), the dialog is an ordinary window, as without it. Dialogs that are already open stay as they are.
 
+A loop of your own must call Step(nil) of the Root of w before that of r, as Run does. Otherwise a dialog that opens together with w can be on screen first, and not every desktop then puts it above w.
+
 Closing w closes its dialogs, and then each one's OnCancel is posted, so Alert's onOK runs and Confirm's and Prompt's callbacks get false. A Root with a window ignores SetDialogOwner: its dialogs are its window's already.
 
 Experimental: new in 1.2.
@@ -17533,7 +17535,7 @@ Step advances r. With an event, it only handles ev, if ev belongs to r's window 
 
 With a nil event, Step runs the frame: Frame (due timers and animations, layout, paint), and then, when r was added to an Access and an assistive technology listens, sends r's tree if it changed. It returns Frame's error. Call it once after each poll, so a burst of events costs one frame. Once r's window has closed there is no Frame: Step(nil) only runs the functions given to Post, and drops r's timers and animations, so r.Deadline() is \-1 from then on and a loop that serves several windows sleeps.
 
-Step is for loops that serve one root per window; call it on the UI goroutine. Sleep until r.Deadline() between polls, or timers and animations stall. This is the loop Run runs, for one root:
+Step is for loops that serve one root per window; call it on the UI goroutine. Sleep until r.Deadline() between polls, or timers and animations stall. With several roots, call Step(nil) of those without a window (NewDialogRoot) last: a dialog of theirs may belong to another root's window (SetDialogOwner), which has to be on screen first. This is the loop Run runs, for one root:
 
 ```
 acc := widget.StartAccess(ctx, app, nil)

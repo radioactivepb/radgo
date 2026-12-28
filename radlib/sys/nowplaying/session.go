@@ -155,6 +155,7 @@ func newSession(ctx context.Context, o *Options, nb func(context.Context, *Sessi
 	}
 	if o != nil {
 		s.o = *o
+		s.o.ArtHeader = o.ArtHeader.Clone()
 	}
 	if s.o.SkipInterval < 0 {
 		return nil, fmt.Errorf("%w: negative SkipInterval", ErrInvalidValue)

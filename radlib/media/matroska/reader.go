@@ -1,6 +1,7 @@
 package matroska
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -591,6 +592,12 @@ func frameSamples(t media.Track) func([]byte) int64 {
 		return pktdur.Opus
 	case media.CodecAAC:
 		return func([]byte) int64 { return 1024 }
+	case media.CodecALAC:
+		if len(t.CodecPrivate) >= 24 {
+			if n := binary.BigEndian.Uint32(t.CodecPrivate); n > 0 && n <= 1<<16 {
+				return func(p []byte) int64 { return pktdur.ALAC(p, int64(n)) }
+			}
+		}
 	case media.CodecMP3:
 		return func(p []byte) int64 {
 			if len(p) < 4 || p[0] != 0xff || p[1]&0xe0 != 0xe0 {
@@ -631,6 +638,8 @@ func codecName(id string) string {
 		return media.CodecFLAC
 	case strings.HasPrefix(id, "A_AAC"):
 		return media.CodecAAC
+	case id == "A_ALAC":
+		return media.CodecALAC
 	case id == "A_MPEG/L3":
 		return media.CodecMP3
 	case strings.HasPrefix(id, "A_PCM/"):
@@ -666,6 +675,8 @@ func codecID(t media.Track) string {
 		return "A_FLAC"
 	case media.CodecAAC:
 		return "A_AAC"
+	case media.CodecALAC:
+		return "A_ALAC"
 	case media.CodecMP3:
 		return "A_MPEG/L3"
 	case media.CodecPCM:

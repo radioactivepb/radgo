@@ -151,6 +151,23 @@
 // through [Options].Load. Like a browser's SVG-in-<img>, an SVG used as
 // an image gets no outside style sheets and loads only data: URLs.
 //
+// # Icons in the text color
+//
+// KDE's icon themes, such as Breeze, mark the parts of an icon that follow
+// the desktop's colors with a class, ColorScheme-Text for the text color,
+// and fill them with currentColor. [Options].ClassColors sets those colors,
+// so that a dark icon shows on a dark background:
+//
+//	doc, err := svg.Parse(f, &svg.Options{ClassColors: map[string]gfx.Color{
+//		"ColorScheme-Text": textColor,
+//	}})
+//
+// Other classes of these themes are ColorScheme-Background,
+// ColorScheme-Highlight, ColorScheme-PositiveText, ColorScheme-NeutralText
+// and ColorScheme-NegativeText. A class that ClassColors leaves out keeps
+// the file's color. GNOME's icons whose names end in -symbolic have no such
+// classes, and are not changed.
+//
 // # Not supported
 //
 // What a document has of these is left out, or drawn as said here:

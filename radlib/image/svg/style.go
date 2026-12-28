@@ -2,7 +2,9 @@ package svg
 
 import (
 	"errors"
+	"fmt"
 	stdhtml "html"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -171,9 +173,24 @@ func newStyler(root *Element, opts *Options, budget *imageBudget) *styler {
 		}
 	}
 	walk(root)
+	if len(opts.ClassColors) > 0 {
+		c.Add(cascade.NewSheet(classColors(opts.ClassColors), cascade.Author))
+	}
 	st := &styler{c: c, memo: map[styleKey]*cascade.Style{}, rem: 16}
 	c.Compute = st.compute
 	return st
+}
+
+// classColors writes the style sheet of Options.ClassColors, in the order of
+// the names: an element with two of the classes looks the same every time.
+func classColors(colors map[string]gfx.Color) string {
+	var b strings.Builder
+	for _, class := range slices.Sorted(maps.Keys(colors)) {
+		if class != "" {
+			fmt.Fprintf(&b, ".%s{color:%s}\n", css.EscapeIdent(class), colors[class])
+		}
+	}
+	return b.String()
 }
 
 // maxSheets is the most style sheets a document may link and import.

@@ -33,6 +33,9 @@
 // names at dashes ("text-x-go" to "text-x" to "text") is left to the
 // caller: list the names it wants tried.
 //
+// KDE's one-colour icons follow the desktop's text colour: image/svg draws
+// them in it with Options.ClassColors.
+//
 // # Caching
 //
 // A Theme reads index.theme files and lists icon directories once and

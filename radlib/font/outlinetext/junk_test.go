@@ -37,7 +37,7 @@ func junkPolysOn(seed int64, n int, w, h float64) []Poly {
 // allRuns reads polys without a look at the typeface as a whole, which
 // would take most junk away by itself.
 func allRuns(rz *Recognizer, polys []Poly) []Run {
-	r := &rec{polys: polys, opt: rz.opt, faces: rz.faces, own: rz.own}
+	r := &rec{polys: polys, opt: rz.opt, faces: rz.faces}
 	r.makeBlobs()
 	return r.run()
 }

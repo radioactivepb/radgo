@@ -20,7 +20,7 @@ type Outline struct {
 // them over the shapes of a run to see how well they fit. The rings are the
 // caller's own.
 func (rz *Recognizer) Outlines(char string, bold bool) (out []Outline) {
-	for _, f := range rz.faces {
+	for _, f := range slices.Concat(rz.faces, dejaVuFaces()) {
 		if f.bold != bold {
 			continue
 		}

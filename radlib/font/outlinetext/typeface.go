@@ -1,7 +1,9 @@
 package outlinetext
 
 import (
+	"cmp"
 	"math"
+	"math/bits"
 	"slices"
 	"sort"
 	"strings"
@@ -213,9 +215,9 @@ func dropForeign(runs []Run) []Run {
 // judge a size at that width.
 const minProof = 12
 
-// atWidth takes lettering of one size that is set narrower or wider than the font, as
-// CAD programs do with a width factor, and measures it against the font at
-// that width. Only lines of some length tell their width and are read at it;
+// atWidth takes lettering of one size that is set narrower or wider than the
+// font, as CAD programs do with a width factor, and measures it against the
+// font at that width. Only lines of some length tell their width and are read at it;
 // short labels among them would else make the page look like another
 // typeface. It does so only when at that width the letters are clearly the
 // template font's. The runs are changed, their glyphs replaced.
@@ -363,25 +365,26 @@ func (c *framed) marked(f *face, em float64) (out []*template) {
 	if !ok {
 		return nil
 	}
-	have := ringsAbove(c.rings, bar)
-	if len(have) == 0 {
+	above := ringsAbove(c.rings, bar)
+	if len(above) == 0 {
 		return nil
 	}
+	have := newMark(above)
 	for _, t := range f.glyphs {
-		if t.mark != nil && sameShape(have, t.mark, em, c.seam) {
+		if t.mark != nil && have.like(t.mark, em, c.seam) {
 			out = append(out, t)
 		}
 	}
 	return out
 }
 
-// accentShaped reports whether b, over the letter a, has the shape of the
-// accent of some letter of the face, at the size that makes a a capital or a
-// small letter.
-func (f *face) accentShaped(a, b *framed) bool {
-	for _, em := range [2]float64{a.h() / f.capH, a.h() / (0.74 * f.capH)} {
+// accentShaped reports whether b, over a letter of height h, has the shape of
+// the accent of some letter of the face, at the size that makes the letter a
+// capital or a small one. seam is the step b is rounded to.
+func (f *face) accentShaped(h float64, b *mark, seam float64) bool {
+	for _, em := range [2]float64{h / f.capH, h / (0.74 * f.capH)} {
 		for _, t := range f.glyphs {
-			if t.mark != nil && em > 0 && sameShape(b.rings, t.mark, em, b.seam) {
+			if t.mark != nil && em > 0 && b.like(t.mark, em, seam) {
 				return true
 			}
 		}
@@ -389,41 +392,57 @@ func (f *face) accentShaped(a, b *framed) bool {
 	return false
 }
 
-// sameShape reports whether the rings have, em times as large, the size and
-// the shape of want. seam is the step the rings are rounded to.
-func sameShape(have, want [][]drawing.Point, em, seam float64) bool {
-	a, b := bbox(slices.Concat(have...)), bbox(slices.Concat(want...))
-	near := func(got, want float64) bool { return math.Abs(got-want) < 0.3*want+seam/em }
-	if !near((a[2]-a[0])/em, b[2]-b[0]) || !near((a[3]-a[1])/em, b[3]-b[1]) {
-		return false
-	}
-	// Both stretched to their boxes, on a grid.
-	const n = 16
-	inside := func(rings [][]drawing.Point, box [4]float64, i, j int) bool {
-		x := box[0] + (float64(i)+0.5)/n*(box[2]-box[0])
-		y := box[1] + (float64(j)+0.5)/n*(box[3]-box[1])
-		in := false
+// mark is the size and the shape of an accent. The shape is drawn once, so
+// that comparing two of them costs next to nothing: a page can hold a great
+// many small shapes over a great many others.
+type mark struct {
+	w, h float64
+	bits [markGrid * markGrid / 64]uint64 // the shape stretched to its box
+}
+
+const markGrid = 16
+
+// newMark returns the mark that rings make, by the even-odd rule.
+func newMark(rings [][]drawing.Point) *mark {
+	box := bbox(slices.Concat(rings...))
+	m := &mark{w: box[2] - box[0], h: box[3] - box[1]}
+	for j := range markGrid {
+		y := box[1] + (float64(j)+0.5)/markGrid*m.h
+		var row [markGrid]bool // whether it turns over between ink and paper right of here
 		for _, r := range rings {
 			for k, p := range r {
 				q := r[(k+1)%len(r)]
-				if (p.Y <= y) != (q.Y <= y) && x < p.X+(y-p.Y)/(q.Y-p.Y)*(q.X-p.X) {
-					in = !in
+				if (p.Y <= y) == (q.Y <= y) {
+					continue
+				}
+				x := p.X + (y-p.Y)/(q.Y-p.Y)*(q.X-p.X)
+				for i := range markGrid {
+					if box[0]+(float64(i)+0.5)/markGrid*m.w < x {
+						row[i] = !row[i]
+					}
 				}
 			}
 		}
-		return in
-	}
-	both, either := 0, 0
-	for i := range n {
-		for j := range n {
-			u, v := inside(have, a, i, j), inside(want, b, i, j)
-			if u && v {
-				both++
-			}
-			if u || v {
-				either++
+		for i, in := range row {
+			if in {
+				m.bits[(j*markGrid+i)/64] |= 1 << ((j*markGrid + i) % 64)
 			}
 		}
+	}
+	return m
+}
+
+// like reports whether m has, em times as large, the size and the shape of
+// want. seam is the step m is rounded to.
+func (m *mark) like(want *mark, em, seam float64) bool {
+	near := func(got, want float64) bool { return math.Abs(got-want) < 0.3*want+seam/em }
+	if !near(m.w/em, want.w) || !near(m.h/em, want.h) {
+		return false
+	}
+	both, either := 0, 0
+	for i, v := range m.bits {
+		both += bits.OnesCount64(v & want.bits[i])
+		either += bits.OnesCount64(v | want.bits[i])
 	}
 	return both*10 >= either*7
 }
@@ -572,15 +591,23 @@ func (r *rec) wholeWords(run *Run, left []int, at map[int]int, gone map[int]bool
 	for _, t := range run.Tags {
 		all = join(all, r.blobs[at[t]].bb)
 	}
-	var marks, letters [][4]float64
-	var solid []bool // of each mark: not the ring of an å
-	var ids []int    // the blobs of letters
+	type sign struct {
+		box   [4]float64
+		mid   float64 // of its width
+		solid bool    // not the ring of an å
+	}
+	var marks []sign
+	var letters [][4]float64
+	var ids []int // the blobs of letters
 	own := map[int]bool{}
 	for _, t := range run.Tags {
 		own[at[t]] = true
 	}
 	from := sort.Search(len(left), func(i int) bool { return r.blobs[left[i]].bb[0] >= all[0]-em-1.5*largest })
 	for _, i := range left[from:] {
+		if r.stopped() {
+			return nil
+		}
 		b := r.blobs[i].bb
 		if b[0] > all[2]+em {
 			break
@@ -591,8 +618,8 @@ func (r *rec) wholeWords(run *Run, left []int, at map[int]int, gone map[int]bool
 		switch q := box(b); {
 		case r.corners(i) <= 3: // an arrow
 		case q[2]-q[0] > 0.08 && q[2]-q[0] < 0.5 && q[3]-q[1] > 0.04 && q[3]-q[1] < 0.35 && q[1] > 0.45:
-			marks = append(marks, q)
-			solid = append(solid, len(r.blobs[i].polys) == 1 && len(r.polys[r.blobs[i].polys[0]].Rings) == 1 && r.corners(i) > 5)
+			marks = append(marks, sign{q, (q[0] + q[2]) / 2,
+				len(r.blobs[i].polys) == 1 && len(r.polys[r.blobs[i].polys[0]].Rings) == 1 && r.corners(i) > 5})
 		case q[3]-q[1] > 0.45 && q[3]-q[1] < 1.1 && q[1] > -0.35 && q[1] < 0.08 &&
 			// Two letters that touch are one path where one has an accent.
 			(q[2]-q[0] < 1.1 || q[2]-q[0] < 2.2 && r.frame([]int{i}, run.Angle).accented(em)):
@@ -604,15 +631,20 @@ func (r *rec) wholeWords(run *Run, left []int, at map[int]int, gone map[int]bool
 	}
 	// A single dot is a mark over few letters (ż, ė); over others it is a
 	// junction of the drawing.
+	slices.SortFunc(marks, func(a, b sign) int { return cmp.Compare(a.mid, b.mid) })
 	marked := func(l [4]float64, on rune) bool {
 		if l[3]-l[1] <= 0.4 {
 			return false
 		}
 		n, dots := 0, 0
-		for i, m := range marks {
-			if mid := (m[0] + m[2]) / 2; mid > l[0] && mid < l[2] && m[1] > l[3]-0.02 && m[1] < l[3]+0.14 {
+		from := sort.Search(len(marks), func(i int) bool { return marks[i].mid > l[0] })
+		for _, m := range marks[from:] {
+			if !(m.mid < l[2]) {
+				break
+			}
+			if m.box[1] > l[3]-0.02 && m.box[1] < l[3]+0.14 {
 				n++
-				if w, h := m[2]-m[0], m[3]-m[1]; solid[i] && w < 1.3*h && h < 1.3*w {
+				if w, h := m.box[2]-m.box[0], m.box[3]-m.box[1]; m.solid && w < 1.3*h && h < 1.3*w {
 					dots++
 				}
 			}
@@ -677,6 +709,9 @@ func (r *rec) wholeWords(run *Run, left []int, at map[int]int, gone map[int]bool
 			}
 			ink = join(ink, l)
 			part = part || marked(l, []rune(run.Glyphs[j].Rune)[0])
+		}
+		if r.stopped() {
+			return nil
 		}
 		if part || beside(ink[0], -1) || beside(ink[2], 1) {
 			cut = true

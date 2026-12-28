@@ -186,7 +186,7 @@ func TestTouchingPairFoot(t *testing.T) {
 	polys := layout(reg, "o", em, 0, drawing.Point{X: 10, Y: 10}, "k")
 	polys = append(polys, layout(reg, "f", em, 0, drawing.Point{X: 10 + (a.maxX-b.minX-0.05)*em, Y: 10}, "k")...)
 	polys[1].Tag = 1
-	r := &rec{polys: polys, opt: rz.opt, faces: rz.faces, own: rz.own}
+	r := &rec{polys: polys, opt: rz.opt, faces: rz.faces}
 	r.makeBlobs()
 	if len(r.blobs) != 1 {
 		t.Fatalf("%d shapes, want the letters to touch", len(r.blobs))

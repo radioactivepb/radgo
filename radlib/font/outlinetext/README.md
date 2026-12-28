@@ -136,7 +136,7 @@ const (
 var ErrBadOption = errors.New("outlinetext: invalid option")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge is returned, wrapped, when a call has more polygons than Options.MaxPolys.
+<a name="ErrTooLarge"></a>ErrTooLarge is returned, wrapped, when a call has more polygons than Options.MaxPolys, or so many over each other that comparing them would take minutes.
 
 ```go
 var ErrTooLarge = errors.New("outlinetext: too many polygons")

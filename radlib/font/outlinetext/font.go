@@ -56,12 +56,12 @@ type template struct {
 	minX, minY float64
 	maxX, maxY float64
 	adv        float64
-	fill       float64           // share of its ink box the glyph covers (prefilter.go)
-	holes      int               // counters (holes.go)
-	round      bool              // an "O", "o" or "0" that is a circle (assemble.go)
-	solLo      float64           // solidity range of this character over all
-	solHi      float64           // faces and variants (holes.go)
-	mark       [][]drawing.Point // the accent over the letter, if it has one
+	fill       float64 // share of its ink box the glyph covers (prefilter.go)
+	holes      int     // counters (holes.go)
+	round      bool    // an "O", "o" or "0" that is a circle (assemble.go)
+	solLo      float64 // solidity range of this character over all
+	solHi      float64 // faces and variants (holes.go)
+	mark       *mark   // the accent over the letter, if it has one
 }
 
 func (t *template) w() float64 { return t.maxX - t.minX }
@@ -152,7 +152,9 @@ func loadFace(name string, data []byte, bold bool) (*face, error) {
 		if strings.ContainsRune(accentsAbove, r) {
 			m := &framed{rings: t.rings, x0: t.minX, y0: t.minY, x1: t.maxX, y1: t.maxY}
 			if bar, ok := m.markGap(1); ok {
-				t.mark = ringsAbove(t.rings, bar)
+				if above := ringsAbove(t.rings, bar); len(above) > 0 {
+					t.mark = newMark(above)
+				}
 			}
 		}
 		t.fill = templateFill(t)
@@ -329,6 +331,11 @@ func (f *face) scaled(sx, sy float64) *face {
 		}
 		u.minX, u.maxX, u.adv = t.minX*sx, t.maxX*sx, t.adv*sx
 		u.minY, u.maxY = t.minY*sy, t.maxY*sy
+		if t.mark != nil {
+			m := *t.mark
+			m.w, m.h = m.w*sx, m.h*sy
+			u.mark = &m
+		}
 		g.glyphs[i] = &u
 	}
 	g.index()

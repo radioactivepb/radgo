@@ -98,7 +98,8 @@ const (
 )
 
 // ErrTooLarge is returned, wrapped, when a call has more polygons than
-// Options.MaxPolys.
+// Options.MaxPolys, or so many over each other that comparing them would
+// take minutes.
 var ErrTooLarge = errors.New("outlinetext: too many polygons")
 
 // ErrBadOption is returned, wrapped with the option's name, by [New] for
@@ -201,10 +202,7 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 // for concurrent use.
 type Recognizer struct {
 	opt   Options
-	faces []*face
-	// own is how many of faces stand for the drawing's font; the rest are
-	// the DejaVu faces put in its place by programs that lack it.
-	own int
+	faces []*face // of the drawing's font; see also dejaVuFaces
 }
 
 // New loads the template fonts and returns a recognizer. It returns an
@@ -281,9 +279,16 @@ func New(opt *Options) (*Recognizer, error) {
 		// line-level face vote keeps whichever fits.
 		faces = append(faces, r.scaledY(1.045), b.scaledY(1.045))
 	}
-	own := len(faces)
-	// Whatever the drawing's font, a program that lacked it may have put
-	// another in its place.
+	setShapes(faces)
+	return &Recognizer{opt: o, faces: faces}, nil
+}
+
+// dejaVuFaces are the faces that a program may have put in place of the
+// drawing's font, whatever that is, for want of it. All recognizers share
+// them, and they are made when the first one reads something: that takes as
+// long as the rest of [New]. They are not changed after.
+var dejaVuFaces = sync.OnceValue(func() []*face {
+	var faces []*face
 	for _, f := range []struct {
 		name string
 		data []byte
@@ -291,38 +296,42 @@ func New(opt *Options) (*Recognizer, error) {
 	}{{"dejavu", dejaVuTTF, false}, {"dejavu-bold", dejaVuBoldTTF, true}} {
 		d, err := loadFace(f.name, f.data, f.bold)
 		if err != nil {
-			return nil, fmt.Errorf("outlinetext: %s font: %w", f.name, err)
+			// They are part of the package, and tested.
+			panic(fmt.Sprintf("outlinetext: bundled font %s: %v", f.name, err))
 		}
 		d.substitute = true
 		faces = append(faces, d)
 	}
-	// A line can be read with the other weight's templates (the face
-	// vote picks one face per line), so a template accepts the solidity
-	// range of its character over all faces and variants.
-	for _, group := range [][]*face{faces[:own], faces[own:]} {
-		lo, hi := map[string]float64{}, map[string]float64{}
-		for _, f := range group {
-			for _, t := range f.glyphs {
-				t.holes = holeCount(t.rings)
-				if strings.Contains("Oo0", t.r) {
-					t.round = circular(t)
-				}
-				s := solidity(t.rings)
-				if v, ok := lo[t.r]; !ok || s < v {
-					lo[t.r] = s
-				}
-				if v, ok := hi[t.r]; !ok || s > v {
-					hi[t.r] = s
-				}
+	setShapes(faces)
+	return faces
+})
+
+// setShapes fills in the counters and the solidity of the templates of the
+// faces and variants of one font. A line can be read with the other weight's
+// templates (the face vote picks one face per line), so a template accepts
+// the solidity range of its character over all of them.
+func setShapes(faces []*face) {
+	lo, hi := map[string]float64{}, map[string]float64{}
+	for _, f := range faces {
+		for _, t := range f.glyphs {
+			t.holes = holeCount(t.rings)
+			if strings.Contains("Oo0", t.r) {
+				t.round = circular(t)
 			}
-		}
-		for _, f := range group {
-			for _, t := range f.glyphs {
-				t.solLo, t.solHi = lo[t.r], hi[t.r]
+			s := solidity(t.rings)
+			if v, ok := lo[t.r]; !ok || s < v {
+				lo[t.r] = s
+			}
+			if v, ok := hi[t.r]; !ok || s > v {
+				hi[t.r] = s
 			}
 		}
 	}
-	return &Recognizer{opt: o, faces: faces, own: own}, nil
+	for _, f := range faces {
+		for _, t := range f.glyphs {
+			t.solLo, t.solHi = lo[t.r], hi[t.r]
+		}
+	}
 }
 
 // systemArial returns the installed Arial or Helvetica, regular and bold,
@@ -395,7 +404,6 @@ type rec struct {
 	blobs []blob
 	opt   Options
 	faces []*face
-	own   int             // as in Recognizer
 	done  <-chan struct{} // the context's Done channel
 	// tooMany is set when more polygons lie side by side than makeBlobs
 	// compares.
@@ -425,7 +433,7 @@ func (rz *Recognizer) RecognizeContext(ctx context.Context, polys []Poly) ([]Run
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	r := &rec{polys: polys, opt: rz.opt, faces: rz.faces, own: rz.own, done: ctx.Done()}
+	r := &rec{polys: polys, opt: rz.opt, faces: rz.faces, done: ctx.Done()}
 	r.makeBlobs()
 	if r.tooMany {
 		return nil, fmt.Errorf("%w: they lie over each other", ErrTooLarge)
@@ -718,56 +726,98 @@ func (r *rec) lines(cands []int, a float64) [][]int {
 	if reach <= 0 {
 		reach = math.Inf(1)
 	}
-	var below [][2]int   // a letter and the underscore beside it
-	ruled := []*framed{} // bars that lie under a letter: rules, not underscores
-	for x, i := range idx {
-		if x%1024 == 0 && r.stopped() {
-			return nil
-		}
-		fi := fr[i]
-		for _, j := range idx[x+1:] {
-			fj := fr[j]
-			if fj.x0 > fi.x1+reach {
-				break
-			}
-			if r.blobs[cands[i]].key != r.blobs[cands[j]].key {
-				continue
-			}
-			hmin, hmax := math.Min(fi.h(), fj.h()), math.Max(fi.h(), fj.h())
-			ov := math.Min(fi.y1, fj.y1) - math.Max(fi.y0, fj.y0)
-			for _, p := range [2][2]int{{i, j}, {j, i}} {
-				switch beside, under := underscore(fr[p[0]], fr[p[1]]); {
-				case beside:
-					below = append(below, p)
-				case under:
-					ruled = append(ruled, fr[p[1]])
+	// pairs calls f for every two blobs of a key that are no further apart
+	// than reach, and reports false if it was stopped. There may be billions.
+	steps := 0
+	pairs := func(f func(i, j int)) bool {
+		for x, i := range idx {
+			for _, j := range idx[x+1:] {
+				if steps++; steps%4096 == 0 && r.stopped() {
+					return false
+				}
+				if fr[j].x0 > fr[i].x1+reach {
+					break
+				}
+				if r.blobs[cands[i]].key == r.blobs[cands[j]].key {
+					f(i, j)
 				}
 			}
-			if dotOver(fi, fj) || dotOver(fj, fi) || markOver(fi, fj) && r.accent(cands[i], cands[j], a) ||
-				markOver(fj, fi) && r.accent(cands[j], cands[i], a) {
-				par[find(i)] = find(j)
-				continue
-			}
-			if ov < 0.4*hmin || hmin <= 0 {
-				continue
-			}
-			gap := fj.x0 - fi.x1
-			if gap > 0.9*hmax {
-				continue
-			}
-			// a much taller neighbour is not part of the same line unless the
-			// small one sits inside its band (punctuation)
-			par[find(i)] = find(j)
 		}
+		return !r.stopped()
 	}
-	for _, p := range below {
-		a, b := fr[p[0]], fr[p[1]]
-		// Nor is a bar in a row with such a rule: a dashed line.
-		if !slices.ContainsFunc(ruled, func(c *framed) bool {
-			return math.Abs(c.y1-b.y1) < 0.5*b.h() && max(c.x0-b.x1, b.x0-c.x1) < 3*a.h()
+	marks := make([]*mark, len(cands)) // the blobs that may be accents, drawn once each
+	accent := func(i, j int) bool {
+		if !markOver(fr[i], fr[j]) {
+			return false
+		}
+		if marks[j] == nil {
+			if r.stopped() {
+				return false
+			}
+			marks[j] = newMark(r.frame([]int{cands[j]}, a).rings)
+		}
+		return r.faces[0].accentShaped(fr[i].h(), marks[j], r.opt.TouchEps)
+	}
+	bars := make([]bool, len(cands))  // a letter is beside it, as beside an underscore
+	ruled := make([]bool, len(cands)) // a letter is over it: a rule, not an underscore
+	if !pairs(func(i, j int) {
+		fi, fj := fr[i], fr[j]
+		for _, p := range [2][2]int{{i, j}, {j, i}} {
+			beside, under := underscore(fr[p[0]], fr[p[1]])
+			bars[p[1]], ruled[p[1]] = bars[p[1]] || beside, ruled[p[1]] || under
+		}
+		if dotOver(fi, fj) || dotOver(fj, fi) || accent(i, j) || accent(j, i) {
+			par[find(i)] = find(j)
+			return
+		}
+		hmin, hmax := math.Min(fi.h(), fj.h()), math.Max(fi.h(), fj.h())
+		ov := math.Min(fi.y1, fj.y1) - math.Max(fi.y0, fj.y0)
+		if ov < 0.4*hmin || hmin <= 0 || fj.x0-fi.x1 > 0.9*hmax {
+			return
+		}
+		// a much taller neighbour is not part of the same line unless the
+		// small one sits inside its band (punctuation)
+		par[find(i)] = find(j)
+	}) {
+		return nil
+	}
+	if slices.Contains(bars, true) {
+		// A bar in a row with a rule is none either: a dashed line. rule is
+		// how far the next one is from each bar.
+		var rules []*framed
+		for i, is := range ruled {
+			if is {
+				rules = append(rules, fr[i])
+			}
+		}
+		rule := make([]float64, len(cands))
+		for i, is := range bars {
+			rule[i] = math.Inf(1)
+			if !is {
+				continue
+			}
+			if r.stopped() {
+				return nil
+			}
+			b := fr[i]
+			for _, c := range rules {
+				if math.Abs(c.y1-b.y1) < 0.5*b.h() {
+					rule[i] = min(rule[i], max(c.x0-b.x1, b.x0-c.x1))
+				}
+			}
+		}
+		// The letters of each bar are looked for again: to keep them from the
+		// first time could take a list as long as all the pairs.
+		if !pairs(func(i, j int) {
+			for _, p := range [2][2]int{{i, j}, {j, i}} {
+				if a, b := p[0], p[1]; bars[b] && rule[b] >= 3*fr[a].h() {
+					if beside, _ := underscore(fr[a], fr[b]); beside {
+						par[find(a)] = find(b)
+					}
+				}
+			}
 		}) {
-
-			par[find(p[0])] = find(p[1])
+			return nil
 		}
 	}
 	groups := map[int][]int{}
@@ -800,12 +850,6 @@ func underscore(a, b *framed) (beside, under bool) {
 		return false, true
 	}
 	return b.w() < 1.4*h && max(b.x0-a.x1, a.x0-b.x1) < 0.35*h, false
-}
-
-// accent reports whether blob b is shaped like an accent of the letter in
-// blob a, in frame angle.
-func (r *rec) accent(a, b int, angle float64) bool {
-	return r.faces[0].accentShaped(r.frame([]int{a}, angle), r.frame([]int{b}, angle))
 }
 
 // markOver reports whether b is the accent of the letter a: small, close
@@ -1283,31 +1327,34 @@ func dropBarPairs(g []Glyph, em float64, f *face, stub func(Glyph) bool) []Glyph
 // small letter comes l. Where a word does not say, the shape decides.
 func settleBars(g []Glyph) {
 	bar := func(i int) bool { return g[i].Rune == "I" || g[i].Rune == "l" }
-	// beside is the nearest letter from i on in steps of d, past other bars.
-	beside := func(i, d int) rune {
-		for i += d; i >= 0 && i < len(g) && bar(i); i += d {
-		}
+	at := func(i int) rune {
 		if i < 0 || i >= len(g) {
 			return 0
 		}
 		return []rune(g[i].Rune)[0]
 	}
-	to := map[int]string{}
-	for i := range g {
+	for i := 0; i < len(g); i++ {
 		if !bar(i) {
 			continue
 		}
-		prev, next := beside(i, -1), beside(i, 1)
+		// All bars in a row have the same letters beside them.
+		j := i + 1
+		for j < len(g) && bar(j) {
+			j++
+		}
+		prev, next, to := at(i-1), at(j), ""
 		switch {
 		case unicode.IsLower(prev), unicode.IsUpper(prev) && unicode.IsLower(next):
-			to[i] = "l"
+			to = "l"
 		case unicode.IsUpper(next) && !unicode.IsLetter(prev), unicode.IsUpper(prev) && unicode.IsUpper(next),
 			unicode.IsUpper(prev) && next == '_': // DI_1: a name, in capitals
-			to[i] = "I"
+			to = "I"
 		}
-	}
-	for i, s := range to {
-		g[i].Rune = s
+		for ; i < j; i++ {
+			if to != "" {
+				g[i].Rune = to
+			}
+		}
 	}
 }
 
@@ -1345,7 +1392,7 @@ func (r *rec) recognizeLine(blobs []int, a float64) ([]Run, float64) {
 		fs[i] = r.frame([]int{b}, a)
 	}
 	sort.Slice(fs, func(i, j int) bool { return fs[i].x0 < fs[j].x0 })
-	fs = joinPercent(fs)
+	fs = r.joinPercent(fs)
 	var cl []*framed
 	for _, f := range fs {
 		if n := len(cl); n > 0 {
@@ -1368,11 +1415,7 @@ func (r *rec) recognizeLine(blobs []int, a float64) ([]Run, float64) {
 	}
 	// pass 1: size-free matching of the taller clusters, with the faces of
 	// the drawing's font (0) and apart from them with the DejaVu faces (1)
-	var vote [2]vote
-	for g := range vote {
-		vote[g].faces = r.faces[:r.own]
-	}
-	vote[1].faces = r.faces[r.own:]
+	vote := [2]vote{{faces: r.faces}, {faces: dejaVuFaces()}}
 	for g := range vote {
 		vote[g].score = make([]float64, len(vote[g].faces))
 	}
@@ -1560,9 +1603,12 @@ func (f *framed) add(g *framed) {
 // lie over each other by half the ring or a little less, which is too near
 // the limit for clusters: the sign fell apart and was left off its number.
 // The shapes are sorted by x0.
-func joinPercent(fs []*framed) []*framed {
+func (r *rec) joinPercent(fs []*framed) []*framed {
 	var used []bool
 	for i, s := range fs {
+		if r.stopped() {
+			return nil
+		}
 		if len(s.rings) != 1 || s.h() <= 0 || s.w() > s.h() {
 			continue
 		}

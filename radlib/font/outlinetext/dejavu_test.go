@@ -16,7 +16,7 @@ func TestDejaVuCondensed(t *testing.T) {
 	}
 	const em = 5.0
 	for _, bold := range []int{0, 1} {
-		f := rz.faces[rz.own+bold]
+		f := dejaVuFaces()[bold]
 		for _, s := range []string{"Feeder to pump 7", "DC SIDE 400 V", "Cabo de 6 mm²"} {
 			polys, _ := setIn(f, s, em)
 			readsAs(t, rz, f.name, s, polys)
@@ -59,7 +59,7 @@ func TestDejaVuBesideSymbols(t *testing.T) {
 	}
 	const em = 5.0
 	for _, bold := range []int{0, 1} {
-		f := rz.faces[rz.own+bold]
+		f := dejaVuFaces()[bold]
 		h := f.capH * em
 		for _, gap := range []float64{.5, .9} {
 			for _, tall := range []float64{1, 1.5} {
@@ -105,7 +105,7 @@ func TestDejaVuSpacedBars(t *testing.T) {
 	}
 	const em = 5.0
 	for _, bold := range []int{0, 1} {
-		f := rz.faces[rz.own+bold]
+		f := dejaVuFaces()[bold]
 		for _, s := range []string{"wall", "bill", "llama"} {
 			polys, _ := setIn(f, s, em)
 			for i := range polys {

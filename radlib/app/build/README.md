@@ -1016,7 +1016,7 @@ Vet adds a step that runs go vet for each target, all at once. It panics like [B
 func (b *Builder) WindowsInstaller(name string, exe *Step, app *pack.App, opt *WindowsInstallerOptions) *Step
 ```
 
-WindowsInstaller adds a step that writes a setup program for each Windows target exe is built for, as OutDir/Name\-Version\-windows\-ARCH\-setup.exe: one file that installs the program for the user who runs it, without administrator rights (see app/install/setup). app is copied and completed as for [Builder.AppImage](<#Builder.AppImage>) when the step is made; its ID, Name, Developer (as publisher), Summary, Homepage and Types describe the installation.
+WindowsInstaller adds a step that writes a setup program for each Windows target exe is built for, as OutDir/Name\-Version\-windows\-ARCH\-setup.exe: one file that installs the program for the user who runs it, without administrator rights, or for every user with WindowsInstallerOptions.AllUsers (see app/install/setup). app is copied and completed as for [Builder.AppImage](<#Builder.AppImage>) when the step is made; its ID, Name, Developer (as publisher), Summary, Homepage and Types describe the installation.
 
 The setup program is a small Go program that the step writes into CacheDir/setup and builds with the go command, so the module of the project root must require radgo. When CacheDir is outside the project or its path has no element starting with "." or "\_", which "./..." would then take for a package of the project, it is written into .appbuild\-setup in the project root instead (add it to .gitignore).
 
@@ -1911,6 +1911,18 @@ type WindowsInstallerOptions struct {
     // stops at one that was changed. Programs and libraries in them are
     // packed as they are, so sign those first if the rest is signed.
     Files map[string]string
+    // AllUsers makes a setup program that installs for every user of the
+    // computer, in Program Files, as
+    // OutDir/Name-Version-windows-ARCH-setup-allusers.exe. Windows asks
+    // for administrator rights when it is started, and names the publisher
+    // only if it is signed: set Sign, or people read "Unknown publisher",
+    // which they are right to refuse. The choice is made here and not by
+    // who runs it: make two steps to offer both. See app/install/setup
+    // for what is different. Not together with AppUninstalls: its
+    // uninstall.exe is made for it and runs nothing of the program.
+    //
+    // Experimental: new in 1.3.
+    AllUsers bool
     // AppUninstalls says that the program uninstalls itself: it checks
     // install.IsUninstall early in main and calls install.Uninstall.
     // Without it an uninstall.exe is installed beside the program, which

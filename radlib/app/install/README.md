@@ -22,6 +22,8 @@ On Windows the program is copied (the downloaded copy is running) to %LOCALAPPDA
 
 A setup program installs the program it carries instead of itself: Options.Files holds the files, Options.Program names the program among them, and Options.Uninstaller the program that "Installed apps" runs to uninstall, which calls Uninstall. Both are for Windows only, and experimental: new in 0.4. An uninstaller that runs Uninstall is moved to %TEMP% as a running program is.
 
+InstallAllUsers and UninstallAllUsers are the same for every user of a Windows computer, in Program Files, with administrator rights and with a record of their own. They are for setup programs (app/install/setup), not for a program that installs itself: Install refuses to run with administrator rights. Find does not see such an install (FindAllUsers does), and Install leaves a program that runs from there alone (ErrManaged). Experimental: new in 1.3.
+
 On Windows Install first checks the names in Options.Files and refuses those Windows would not keep as written: with \\ : \* ? " \< \> | or a control character, ending in a dot or space, a device name (CON, NUL, COM1, ...), longer than 255 characters (1024 bytes for the whole path), and two that differ only in case, also from the program's \<Name\>.exe.
 
 On macOS the running .app bundle moves to /Applications/\<Name\>.app, or to \~/Applications/\<Name\>.app when /Applications is not writable (Options.KeepSource copies it instead; Options.Dir is not supported). A bundle that macOS runs from a translocated copy (a quarantined app opened where it was downloaded) is found where it was opened from. Its CFBundleIdentifier must be App.ID. A bundle of the same app at the destination goes to the Trash first; one of another app gives ErrExists. The quarantine attribute stays: Install does not bypass Gatekeeper. Uninstall moves the bundle, and what app/update kept beside it, to the Trash, when its identifier is still the record's. When registering the file types fails, the app is already in its new place and stays there: Find says Partial, and Uninstall or a second Install from there work.
@@ -131,10 +133,13 @@ func main() {
 - [func IsUninstall(args []string) bool](<#IsUninstall>)
 - [func Relaunch(inst \*Installation, args ...string) error](<#Relaunch>)
 - [func Uninstall(ctx context.Context, id string, opt \*UninstallOptions) error](<#Uninstall>)
+- [func UninstallAllUsers(ctx context.Context, id, name string, opt \*UninstallOptions) error](<#UninstallAllUsers>)
 - [type App](<#App>)
 - [type Installation](<#Installation>)
   - [func Find(id string) (\*Installation, error)](<#Find>)
+  - [func FindAllUsers(id, name string) (\*Installation, error)](<#FindAllUsers>)
   - [func Install(ctx context.Context, opt \*Options) (\*Installation, error)](<#Install>)
+  - [func InstallAllUsers(ctx context.Context, opt \*Options) (inst \*Installation, err error)](<#InstallAllUsers>)
 - [type LeftoverError](<#LeftoverError>)
   - [func (e \*LeftoverError) Error() string](<#LeftoverError.Error>)
 - [type Options](<#Options>)
@@ -163,6 +168,14 @@ var (
 )
 ```
 
+<a name="ErrNotElevated"></a>ErrNotElevated is returned by InstallAllUsers and UninstallAllUsers without administrator rights.
+
+Experimental: new in 1.3.
+
+```go
+var ErrNotElevated = errors.New("install: needs administrator rights")
+```
+
 <a name="IsUninstall"></a>
 ## func IsUninstall
 
@@ -189,6 +202,19 @@ func Uninstall(ctx context.Context, id string, opt *UninstallOptions) error
 ```
 
 Uninstall removes the installation of the program with this ID: its file type registrations, menu entries, icons, links, files and the folders Install created, then the record. It runs opt.OnUninstall first. Files it leaves (see the package doc) are listed in a \*LeftoverError; the record is removed even then. On Linux it can return an error matching assoc.ErrDefaults after everything else was removed, when mimeapps.list still names the program and could not be changed.
+
+<a name="UninstallAllUsers"></a>
+## func UninstallAllUsers
+
+```go
+func UninstallAllUsers(ctx context.Context, id, name string, opt *UninstallOptions) error
+```
+
+UninstallAllUsers removes what InstallAllUsers installed for the program with this ID and name. It needs administrator rights (ErrNotElevated). id and name must be constants of the program that calls it. It looks for nothing but Program Files\\\<name\>, and removes there what the record in that folder lists; files that are in use go at the next restart, the calling uninstaller among them. What the program registered at run time for each user (sys/notify, sys/autostart) stays.
+
+opt.OnUninstall runs first. Files that others put in the folder stay, and are listed in a \*LeftoverError.
+
+Experimental: new in 1.3.
 
 <a name="App"></a>
 ## type App
@@ -275,6 +301,17 @@ func Find(id string) (*Installation, error)
 
 Find returns the installation of the program with this ID, or nil and no error when there is none. Like Install it refuses to run with administrator rights (ErrElevated): the record is the user's file.
 
+<a name="FindAllUsers"></a>
+### func FindAllUsers
+
+```go
+func FindAllUsers(id, name string) (*Installation, error)
+```
+
+FindAllUsers returns what InstallAllUsers installed for the program with this ID and name, or nil and no error when there is nothing. It needs no administrator rights. Installation.Running and DesktopShortcut are not set.
+
+Experimental: new in 1.3.
+
 <a name="Install"></a>
 ### func Install
 
@@ -285,6 +322,21 @@ func Install(ctx context.Context, opt *Options) (*Installation, error)
 Install installs the program for the current user and returns what it wrote. Installing again over an existing installation of the same ID replaces it (an upgrade or a repair). Install never deletes a file it did not write: a file or link in its way (a desktop file, icon, command link or file in Dir) that its record does not list with that content gives ErrExists. A Windows shortcut Install wrote is replaced while it still starts the program, with any change made to it.
 
 ctx is checked between files; when it ends, Install stops and the record says what was written, so Uninstall removes it.
+
+<a name="InstallAllUsers"></a>
+### func InstallAllUsers
+
+```go
+func InstallAllUsers(ctx context.Context, opt *Options) (inst *Installation, err error)
+```
+
+InstallAllUsers installs a program for every user of a Windows computer: in Program Files\\\<Name\>, with an entry in every user's Start menu and in "Installed apps", and the file types for all users. Installing again updates or repairs. app/install/setup uses it for the setup programs that app/build makes with WindowsInstallerOptions.AllUsers.
+
+It needs administrator rights (ErrNotElevated) and does not ask for them. The process must be one that a user without them cannot steer: see sys/elevate for what that takes, the environment and the source of Files above all. TEMP and TMP point into the install folder while it runs.
+
+Options.Program and Options.Uninstaller must be set. The uninstaller has to call UninstallAllUsers. Dir, DesktopShortcut, Command and KeepSource must not be set. A folder of that name that another program made gives ErrExists, and so does an entry in "Installed apps" or the Start menu.
+
+Experimental: new in 1.3.
 
 <a name="LeftoverError"></a>
 ## type LeftoverError

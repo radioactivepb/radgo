@@ -289,6 +289,7 @@ func (s *Server) open(r *Reader) {
 		b.Int(i.MaxTexture)
 		b.Bool(i.DualSource)
 		b.U32(i.Missing)
+		b = append(b, i.Card[:]...)
 	}
 	s.say(sayAnswer, b)
 }

@@ -13,9 +13,6 @@ import (
 
 var _ device.Sharer = (*Device)(nil)
 
-// ID is the card and its driver, as in vidframe.Shared.
-func (d *Device) ID() [32]byte { return d.id }
-
 // sampled returns how a draw uses t.
 func (t *texture) sampled() use {
 	if t.lent {
@@ -32,7 +29,7 @@ func (d *Device) Planes(s vidframe.Shared, formats [2]device.Format) (ts [2]devi
 	if err := d.Err(); err != nil {
 		return ts, err
 	}
-	if !d.borrow || s.Card != d.id {
+	if !d.borrow || s.Card != d.info.Card {
 		return ts, errors.New("vulkan: the frame is on another card")
 	}
 	var made [2]*texture

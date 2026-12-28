@@ -64,6 +64,8 @@ type Info struct {
 	DualSource bool
 	// Missing has the bit 1<<f for each format f that textures can't have.
 	Missing uint32
+	// Card is which card it is, as in vidframe.Shared. It is zero on macOS.
+	Card [32]byte
 	// NoHelper is why the driver runs in the app and not in a helper
 	// process, where that is meant to be.
 	NoHelper error

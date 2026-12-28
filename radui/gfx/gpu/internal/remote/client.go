@@ -136,6 +136,7 @@ func Open(o Options) (*Device, error) {
 	}
 	d.mu.Lock()
 	d.info = device.Info{Name: r.Text(), Software: r.Bool(), MaxTexture: r.Int(), DualSource: r.Bool(), Missing: r.U32()}
+	copy(d.info.Card[:], r.take(len(d.info.Card)))
 	d.lim = lim
 	d.mu.Unlock()
 	if r.Over {

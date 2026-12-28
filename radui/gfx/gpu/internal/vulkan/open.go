@@ -37,7 +37,7 @@ type Device struct {
 	info device.Info
 	// The nodes in /dev/dri, zero if unknown.
 	primary, render uint64
-	id              [32]byte // see ID
+	id              [32]byte // see vidframe.Shared
 	extensions      []string
 
 	instance, phys, dev, queue uint64
@@ -199,8 +199,8 @@ func (d *Device) chooseCard(b *chelper.Batch, o Options) error {
 		return errors.Join(why...)
 	}
 	d.phys, d.family, d.primary, d.render = best.phys, uint32(best.family), best.primary, best.render
-	d.extensions, d.id = best.extensions, best.id
-	d.info = device.Info{Name: best.name, Software: best.kind == typeCPU, MaxTexture: best.maxTexture, DualSource: best.dualSource}
+	d.extensions = best.extensions
+	d.info = device.Info{Name: best.name, Software: best.kind == typeCPU, MaxTexture: best.maxTexture, DualSource: best.dualSource, Card: best.id}
 	d.maxStream, d.driver = best.maxStream, best.driver
 	return d.findFormats(b)
 }

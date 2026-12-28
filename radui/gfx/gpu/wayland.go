@@ -7,7 +7,6 @@ import (
 	"image"
 
 	"git.radon.win/radon/radgo/internal/chelper"
-	"git.radon.win/radon/radgo/internal/vidframe"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/present"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/vulkan"
@@ -21,8 +20,6 @@ var openCard = func(number uint64) (device.Device, error) {
 	if err != nil {
 		return nil, err // not a nil *vulkan.Device
 	}
-	id := d.ID()
-	vidframe.DrawsWith.Store(&id)
 	return d, nil
 }
 

@@ -23,7 +23,8 @@ type texture struct {
 	format device.Format
 
 	// Guarded by d.mu. Direct3D keeps what a frame uses until it is drawn,
-	// so they can be released at any time.
+	// so they can be released at any time. A plane of a decoder's texture has
+	// no image, only a view: it can't be copied.
 	image, view, target object
 	freed               bool
 }
@@ -154,8 +155,8 @@ func (d *Device) Read(t device.Texture, r image.Rectangle, pix []byte, stride in
 		return err
 	}
 	x, ok := t.(*texture)
-	if !ok || x.d != d || x.freed {
-		return errors.New("d3d11: a read of a texture that is freed or another device's")
+	if !ok || x.d != d || x.freed || x.image == 0 {
+		return errors.New("d3d11: a read of a texture that is freed, a plane or another device's")
 	}
 	row := r.Dx() * x.format.Size()
 	if r.Empty() || !r.In(image.Rectangle{Max: x.size}) || stride < row || len(pix) < row || (len(pix)-row)/stride < r.Dy()-1 {

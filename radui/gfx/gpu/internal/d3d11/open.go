@@ -4,6 +4,7 @@ package d3d11
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"runtime"
@@ -212,6 +213,17 @@ func (d *Device) create(adapter object, driver uintptr, debug bool) error {
 	if d.dxgi, err = d.dev.query(&idDXGIDevice); err != nil {
 		return err
 	}
+	var a object
+	if err := d.dxgi.try("GetAdapter", dxgiGetAdapter, uintptr(unsafe.Pointer(&a))); err != nil {
+		return err
+	}
+	defer a.release()
+	var about adapterDesc
+	if err := a.try("GetDesc1", adapterGetDesc1, uintptr(unsafe.Pointer(&about))); err != nil {
+		return err
+	}
+	binary.LittleEndian.PutUint32(d.info.Card[:], about.LUID[0])
+	binary.LittleEndian.PutUint32(d.info.Card[4:], about.LUID[1])
 	// Present waits for the card when this many frames of all windows are
 	// under way, 3 unless told otherwise, and other Apps would wait with it.
 	// Each window has a lower limit of its own.

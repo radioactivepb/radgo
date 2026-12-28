@@ -1,4 +1,4 @@
-//go:build (darwin && arm64) || (linux && (amd64 || arm64))
+//go:build (darwin && arm64) || (linux && (amd64 || arm64)) || windows
 
 package paint
 
@@ -7,6 +7,7 @@ import (
 	"errors"
 	"image"
 	"os"
+	"runtime"
 	"testing"
 
 	"git.radon.win/radon/radgo/internal/vidframe"
@@ -51,39 +52,54 @@ func TestShareSystem(t *testing.T) {
 	c, e := newCanvas(t, p, w, h), newCanvas(t, plain, w, h)
 	defer c.Close()
 	defer e.Close()
-	for _, name := range []string{"h264.mp4", "h265-10.mp4", "h265-full.mp4"} {
-		track, packets := readVideo(t, "../../../../../radlib/video/decode/testdata/"+name)
-		// The same frames in ordinary memory.
-		var uploaded []*video.Frame
-		decodeAll(t, track, packets, nil, func(f *video.Frame) { uploaded = append(uploaded, f) })
-		n := 0
-		d.bytes, d.planes = 0, 0
-		info := decodeAll(t, track, packets, &decode.Options{KeepOnCard: true}, func(f *video.Frame) {
-			if _, ok := vidframe.SharedOf(f); !ok {
-				t.Fatalf("%s: frame %d can't be shared", name, n)
-			}
-			pictures := [2]*gfx.Surface{}
-			for i, x := range []*Canvas{c, e} {
-				begin(t, x)
-				[]*video.Frame{f, uploaded[n]}[i].Draw(x, gfx.Rect{W: w, H: h})
-				end(t, x)
-				pictures[i] = gfx.NewSurface(w, h)
-				if err := inner.Device.Read(x.Texture(), image.Rect(0, 0, w, h), pictures[i].Pix, 4*w); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if k, worst := difference(pictures[0], pictures[1], 0); k > 0 {
-				t.Errorf("%s: frame %d: %d pixels, %s", name, n, k, worst)
-			}
-			f.Release()
-			uploaded[n].Release()
-			n++
-		})
-		if d.bytes != 0 || d.planes == 0 || d.planes > n || n != len(uploaded) {
-			t.Errorf("%s: %d bytes uploaded for %d frames of %d, %d pairs of planes", name, d.bytes, n, len(uploaded), d.planes)
-		}
-		t.Logf("shared: %s with %+v: %d frames, %d pairs of planes", name, info, n, d.planes)
+	names := []string{"h264.mp4", "h265-10.mp4", "h265-full.mp4"}
+	if runtime.GOOS == "windows" {
+		// Without a video unit only the decoder of AV1 uses the card.
+		names = append(names, "av1.mp4", "vp9-10.mp4")
+		vidframe.AnyCard = true
+		defer func() { vidframe.AnyCard = false }()
 	}
+	for _, name := range names {
+		t.Run(name, func(t *testing.T) { testShareSystem(t, name, d, inner, c, e) })
+	}
+}
+
+func testShareSystem(t *testing.T, name string, d *sharing, inner *noRead, c, e *Canvas) {
+	const w, h = 200, 150
+	track, packets := readVideo(t, "../../../../../radlib/video/decode/testdata/"+name)
+	// The same frames in ordinary memory.
+	var uploaded []*video.Frame
+	decodeAll(t, track, packets, nil, func(f *video.Frame) { uploaded = append(uploaded, f) })
+	n := 0
+	d.bytes, d.planes = 0, 0
+	info := decodeAll(t, track, packets, &decode.Options{KeepOnCard: true}, func(f *video.Frame) {
+		if _, ok := vidframe.SharedOf(f); !ok {
+			if runtime.GOOS == "windows" && n == 0 {
+				t.Skip("not decoded on the card")
+			}
+			t.Fatalf("%s: frame %d can't be shared", name, n)
+		}
+		pictures := [2]*gfx.Surface{}
+		for i, x := range []*Canvas{c, e} {
+			begin(t, x)
+			[]*video.Frame{f, uploaded[n]}[i].Draw(x, gfx.Rect{W: w, H: h})
+			end(t, x)
+			pictures[i] = gfx.NewSurface(w, h)
+			if err := inner.Device.Read(x.Texture(), image.Rect(0, 0, w, h), pictures[i].Pix, 4*w); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if k, worst := difference(pictures[0], pictures[1], 0); k > 0 {
+			t.Errorf("%s: frame %d: %d pixels, %s", name, n, k, worst)
+		}
+		f.Release()
+		uploaded[n].Release()
+		n++
+	})
+	if d.bytes != 0 || d.planes == 0 || d.planes > n || n != len(uploaded) {
+		t.Errorf("%s: %d bytes uploaded for %d frames of %d, %d pairs of planes", name, d.bytes, n, len(uploaded), d.planes)
+	}
+	t.Logf("shared: %s with %+v: %d frames, %d pairs of planes", name, info, n, d.planes)
 }
 
 func readVideo(t *testing.T, path string) (track media.Track, packets []media.Packet) {

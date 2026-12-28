@@ -275,7 +275,7 @@ func TestVideoFilms(t *testing.T) {
 	const w, h = 64, 48
 	d := &uploads{Device: open(t)}
 	p := New(d, 1<<20)
-	p.restIn = 50 * time.Millisecond
+	p.restIn = time.Hour // a slow computer isn't at rest
 	defer p.Close()
 	c := newCanvas(t, p, w, h)
 	defer c.Close()
@@ -331,6 +331,10 @@ func TestVideoFilms(t *testing.T) {
 		t.Errorf("%d bytes for a frame that two canvases had", n)
 	}
 	// At rest one stays, and none when others were drawn for long.
+	p.mu.Lock()
+	p.restIn = 50 * time.Millisecond
+	p.mu.Unlock()
+	show(g)
 	for end := time.Now().Add(5 * time.Second); films() > 1 && time.Now().Before(end); {
 		time.Sleep(10 * time.Millisecond)
 	}

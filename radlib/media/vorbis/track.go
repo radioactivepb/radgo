@@ -289,8 +289,11 @@ func (d *Reader) ticks(samples int64) int64 {
 // duration in the container. In Ogg that is exact. In Matroska it is less than
 // n when the file says how much padding there is, but also by a tick for the
 // rounding, and 0 can mean that it is not known.
-func (d *Reader) trim(n int, duration int64) int {
+func (d *Reader) trim(n int, p media.Packet) int {
+	duration := p.Duration
 	switch {
+	case p.Padding > 0:
+		return int(max(int64(n)-media.FromDuration(min(p.Padding, time.Hour)+media.ToDuration(1, 2*int64(d.dec.id.rate)), int64(d.dec.id.rate)), 0))
 	case d.exact:
 		return int(min(max(duration, 0), int64(n)))
 	case duration > 0 && duration < d.ticks(int64(n)-1)-1:

@@ -18,3 +18,8 @@ ff -i "$tmp/in.wav" -t 0.25 -filter_complex "[0]pan=5.1|FL=c0|FR=c1|FC=.5*c0|LFE
 "$AACENC" -t 29 -r 32000 "$tmp/in.wav" "$tmp/hev2.aac"
 for f in he hev2; do ff -i "$tmp/$f.aac" -c copy -movflags +faststart -fflags +bitexact "$f.m4a"; done
 for f in lc.m4a he.m4a hev2.m4a surround.aac; do ff -i "$f" -c:a flac -compression_level 12 -sample_fmt s16 -bitexact "${f%.*}.flac"; done
+# Files whose delay and padding are stated in the way of iTunes, by fdkaac 1.0.0.
+# The second needs a fdk-aac library that has HE-AAC, in the folder $FDKLIB.
+ff -f lavfi -i "aevalsrc=0.4*sin(2*PI*(300+2000*t)*t)|0.3*sin(2*PI*900*t):s=44100:d=0.4" -c:a pcm_s16le "$tmp/gapless.wav"
+fdkaac -S -p 2 -b 64k -o gapless.m4a "$tmp/gapless.wav"
+LD_LIBRARY_PATH="$FDKLIB" fdkaac -S -p 5 -b 32k -o gapless-he.m4a "$tmp/gapless.wav"

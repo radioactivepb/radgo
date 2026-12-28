@@ -46,7 +46,7 @@ An .m4a file holds AAC or Apple Lossless. For one with the latter, NewReader ret
 
 The samples are not limited: a loud song goes a little over 1, which a program that makes integers has to cut off. AAC has bands that are stated as noise only, and what noise that is differs between decoders. Here it depends on the packet, so that the same file always gives the same samples.
 
-A seek goes to the exact frame. The sound after it is that of reading up to there, in AAC\-LC bit for bit and in HE\-AAC with differences far below what can be heard. The encoder's delay at the start is left out when the container states it; .aac files don't, and begin with some 20 to 50 ms of silence.
+A seek goes to the exact frame. The sound after it is that of reading up to there, in AAC\-LC bit for bit and in HE\-AAC with differences far below what can be heard. The encoder's delay at the start is left out when the container states it, and so is the padding at the end: in MP4 by an edit list or in the way of iTunes, in Matroska by the padding of the last packet. .aac files don't state it, and begin with some 20 to 50 ms of silence.
 
 ### Damaged files
 
@@ -63,6 +63,14 @@ AAC Main, SSR and LTP, the low\-delay kinds, xHE\-AAC (USAC), packets of 960 fra
 ### Patents
 
 AAC is an old format, AAC\-LC of 1997 and HE\-AAC v2 of 2004, but companies had patents on it, and Via LA still runs a licence programme for makers of products with AAC. Whether that concerns a program of yours is a question for a lawyer, not for this package.
+
+The two parts that HE\-AAC adds are the younger ones, and sources differ on whether all patents on them have ended. A program built with
+
+```
+go build -tags radgo_no_heaac
+```
+
+has none of their code. HE\-AAC files still play then, by their AAC\-LC core: at half the sample rate, without the high notes, and HE\-AAC v2 in mono.
 
 ### Status
 
@@ -231,7 +239,7 @@ import (
 )
 
 func main() {
-	f, err := os.Open("testdata/hev2.m4a")
+	f, err := os.Open("testdata/lc.m4a")
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -251,7 +259,6 @@ func main() {
 			fmt.Println(err)
 			return
 		}
-		// HE-AAC v2 looks like one channel at half the rate from outside.
 		fmt.Println(r.Format().SampleRate, "Hz,", r.Format().Channels, "channels")
 	}
 }

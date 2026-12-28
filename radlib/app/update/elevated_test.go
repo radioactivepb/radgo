@@ -68,11 +68,11 @@ func (c *memConn) Close() error {
 // The helper it starts is one of this process.
 func elevatedSetup(t *testing.T, installed []byte) (*fixture, *memConn) {
 	if runtime.GOOS == "windows" {
-		p, err := createPrivate(filepath.Join(t.TempDir(), "try"))
+		unlock, err := lockTarget(filepath.Join(t.TempDir(), "try"))
 		if err != nil {
 			t.Skip("needs administrator rights: ", err) // the Windows tests look closer
 		}
-		p.Close()
+		unlock()
 	}
 	f := setup(t, installed)
 	f.u.Name, f.u.Elevate = "app", &ElevateOptions{}
@@ -551,8 +551,8 @@ func TestHelperLeftovers(t *testing.T) {
 }
 
 // The swap that moves the program aside, as on Windows: the new one is
-// opened to others only in its place, and the old one is back when any
-// step fails.
+// opened to others only once the old one is out of the way, and that is
+// back when any step fails.
 func TestHelperSwapAside(t *testing.T) {
 	v1, v2 := binaries()
 	aside := replaceAside
@@ -564,19 +564,16 @@ func TestHelperSwapAside(t *testing.T) {
 			t.Fatal(err)
 		}
 		published := false
-		elevateSys.publish = func(name string) error {
-			b, err := os.ReadFile(name)
-			published = name == x.target && bytes.Equal(b, v2) && err == nil
-			if fail == "publish" {
+		elevateSys.publish = func(staged string, list []byte) error {
+			_, err := os.Lstat(x.target)
+			published = staged == x.h.path && errors.Is(err, fs.ErrNotExist)
+			switch fail {
+			case "publish":
 				return errors.New("no publish")
+			case "rename":
+				return os.Remove(staged)
 			}
-			return nil
-		}
-		if fail == "rename" {
-			// The file has gone; Unix lets go of an open one.
-			if err := os.Remove(x.h.path); err != nil {
-				t.Skip(err)
-			}
+			return publish(staged, list)
 		}
 		err := x.h.finish(context.Background())
 		x.h.close()
@@ -584,7 +581,7 @@ func TestHelperSwapAside(t *testing.T) {
 		if fail != "" {
 			want = v1
 		}
-		if (err != nil) != (fail != "") || published != (fail != "rename") {
+		if (err != nil) != (fail != "") || !published {
 			t.Errorf("%q: %v, published %v", fail, err, published)
 		}
 		if b, err := os.ReadFile(x.target); err != nil || !bytes.Equal(b, want) {

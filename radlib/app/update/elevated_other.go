@@ -25,11 +25,17 @@ func openSelf() (*os.File, string, error) {
 	return f, name, err
 }
 
-// createPrivate makes a new file that only its owner, the administrator,
-// can use.
-func createPrivate(name string) (*os.File, error) {
-	return os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+// stage makes the new program's file beside target. Only its owner, the
+// administrator, can use it.
+func stage(target string) (*os.File, error) {
+	return os.OpenFile(tempName(target, helperNewTag), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 }
+
+// unstage removes what stage made. The file may have been moved.
+func unstage(name string) { os.Remove(name) }
+
+// removeStaged removes what the stage of a helper that was killed left.
+func removeStaged(name string) error { return os.Remove(name) }
 
 // openToOthers gives the new program the old one's group and mode. The
 // owner stays the administrator, whom the location check wants there.
@@ -42,7 +48,9 @@ func openToOthers(f *os.File, old fs.FileInfo) error {
 	return f.Chmod(old.Mode().Perm())
 }
 
-func publish(string) error { return nil }
+func accessList(string) ([]byte, error) { return nil, nil }
+
+func publish(string, []byte) error { return nil }
 
 func removeOld(name string) { os.Remove(name) }
 

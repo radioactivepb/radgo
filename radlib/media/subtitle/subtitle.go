@@ -38,6 +38,16 @@
 //		}
 //	}
 //
+// Find lists the subtitle files that lie beside a video, by their names, and
+// Sidecar.Load reads one:
+//
+//	list, err := subtitle.Find(os.DirFS(dir), "Film.mkv")
+//	...
+//	for _, s := range list {
+//		subs, err := s.Load(os.DirFS(dir), nil)
+//		// each has a Script, or Pictures to read at any place
+//	}
+//
 // The picture subtitles of digital television (DVB) are not read.
 //
 // Files are hostile input: ReadOptions bounds what one may take.
@@ -75,6 +85,11 @@ const (
 	SRT
 	WebVTT
 	ASS
+	// SUP and IDX are files of picture subtitles, those of Blu-ray discs
+	// and the pairs of .idx and .sub files of DVDs. Parse does not read
+	// them; Sidecar.Load does.
+	SUP
+	IDX
 )
 
 // String returns the format's name.
@@ -86,6 +101,10 @@ func (f Format) String() string {
 		return "WebVTT"
 	case ASS:
 		return "ASS"
+	case SUP:
+		return "SUP"
+	case IDX:
+		return "IDX"
 	}
 	return "unknown"
 }

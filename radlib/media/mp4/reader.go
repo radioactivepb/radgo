@@ -1182,6 +1182,8 @@ func (rd *Reader) readStream() (media.Packet, error) {
 			if int64(s.size) > rd.maxSample {
 				return media.Packet{}, ErrTooLarge
 			}
+			// Grown as it is read: a sample can say more than the stream
+			// holds.
 			data, err := rd.payload(box{data: s.off, size: int64(s.size)}, rd.maxSample)
 			if err != nil {
 				return media.Packet{}, eofOK(err)

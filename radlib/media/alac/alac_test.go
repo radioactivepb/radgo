@@ -339,3 +339,39 @@ func FuzzFile(f *testing.F) {
 		}
 	})
 }
+
+// TestSeekRoundedTimes seeks to the last frames of a file whose container
+// counts in milliseconds, so that the time of its short last packet is
+// rounded down.
+func TestSeekRoundedTimes(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 5))
+	c := config{frames: 4096, depth: 16, factor: 40, mean: 10, maxParam: 14, channels: 1, rate: 44100}
+	pcm := makeSound(r, c, 30870)
+	f, err := os.Create(filepath.Join(t.TempDir(), "a.mka"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	encodeFile(t, r, c, pcm, matroska.NewWriter(f))
+	b, err := os.ReadFile(f.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := matroska.NewReader(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	x, err := NewTrackReader(d, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]int32, 200)
+	for at := len(pcm) - 100; at < len(pcm); at++ {
+		if err := x.SeekFrame(int64(at)); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := x.ReadInt32(buf); err != nil || !slices.Equal(buf[:n], pcm[at:]) {
+			t.Fatalf("seek to %d of %d: %d samples, %v", at, len(pcm), n, err)
+		}
+	}
+}

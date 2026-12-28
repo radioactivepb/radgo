@@ -226,7 +226,7 @@ func (r *Reader) Next() (lo, hi int, silent bool, err error) {
 				span = r.size // rounded
 			}
 		}
-		if before := r.want - int64(r.Preroll)*r.size; span > 0 && span <= r.size && r.pos+span <= before {
+		if before := r.want - int64(r.Preroll)*r.size; span > 0 && span <= r.size && r.pos+span+r.tick <= before {
 			r.pos += span // on the way to the frame of a seek
 			r.jumped = true
 			continue

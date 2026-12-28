@@ -82,6 +82,7 @@ const (
     CodecVorbis = "vorbis"
     CodecFLAC   = "flac"
     CodecAAC    = "aac"
+    CodecALAC   = "alac" // Apple Lossless
     CodecMP3    = "mp3"
     CodecPCM    = "pcm" // see Track.PCM
     CodecAV1    = "av1"
@@ -299,7 +300,8 @@ type Track struct {
 
     // CodecPrivate is the codec's out-of-band setup data in the form its
     // decoder expects: the OpusHead packet for Opus, the
-    // AudioSpecificConfig for AAC, the AVCDecoderConfigurationRecord for
+    // AudioSpecificConfig for AAC, the 24-byte ALACSpecificConfig for
+    // Apple Lossless, the AVCDecoderConfigurationRecord for
     // H.264, the av1C box payload for AV1, the vpcC payload for VP9 in MP4,
     // the three Xiph-laced headers for Vorbis and Theora, the STREAMINFO
     // based fLaC header for FLAC.
@@ -321,6 +323,11 @@ type Track struct {
     // target decoding must start, in nanoseconds.
     CodecDelay  int64
     SeekPreroll int64
+    // ExactEnd says that Duration is exact and that sound past it is padding
+    // of the encoder, to be left out like the CodecDelay at the start.
+    //
+    // Experimental: new in 1.3.
+    ExactEnd bool
 
     // Video.
     Width, Height               int

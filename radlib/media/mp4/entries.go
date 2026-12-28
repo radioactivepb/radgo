@@ -134,6 +134,25 @@ func parseStsd(t *media.Track, p []byte) error {
 		if d := find(cs, "dfLa"); len(d) > 4 {
 			t.CodecPrivate = append([]byte("fLaC"), d[4:]...)
 		}
+	case "alac":
+		t.Codec = media.CodecALAC
+		c := find(cs, "alac")
+		if c == nil {
+			// QuickTime puts it inside a wave box.
+			ws, _ := children(find(cs, "wave"))
+			c = find(ws, "alac")
+		}
+		if len(c) >= 4+24 {
+			t.CodecPrivate = append([]byte(nil), c[4:4+24]...)
+			// The sample entry has no room for high rates and some depths.
+			if n := int(c[4+9]); n > 0 {
+				t.Channels = n
+			}
+			if n := binary.BigEndian.Uint32(c[4+20:]); n > 0 && n <= math.MaxInt32 {
+				t.SampleRate = int(n)
+			}
+			t.PCM.BitsPerSample = int(c[4+5])
+		}
 	case "raw ", "NONE", "twos", "sowt", "in24", "in32", "fl32", "fl64", "lpcm", "ipcm", "fpcm":
 		if t.Kind != media.KindAudio || !pcmEntry(t, format, e.data, cs) {
 			t.Codec = format
@@ -384,13 +403,20 @@ func writeStsd(w *buf, t media.Track) error {
 				}
 			})
 		case media.KindAudio:
-			typ := map[string]string{media.CodecAAC: "mp4a", media.CodecMP3: "mp4a", media.CodecOpus: "Opus", media.CodecFLAC: "fLaC"}[t.Codec]
+			typ := map[string]string{media.CodecAAC: "mp4a", media.CodecMP3: "mp4a", media.CodecOpus: "Opus", media.CodecFLAC: "fLaC", media.CodecALAC: "alac"}[t.Codec]
 			if typ == "" {
 				err = errors.New("mp4: no sample entry for audio codec " + t.Codec)
 				return
 			}
 			var extra []byte
+			depth := uint16(16)
 			switch t.Codec {
+			case media.CodecALAC:
+				if len(t.CodecPrivate) != 24 {
+					err = errors.New("mp4: Apple Lossless CodecPrivate must have 24 bytes")
+					return
+				}
+				depth = uint16(t.CodecPrivate[5])
 			case media.CodecOpus:
 				extra, err = dOps(t.CodecPrivate)
 			case media.CodecFLAC:
@@ -410,7 +436,7 @@ func writeStsd(w *buf, t media.Track) error {
 				w.u16(1)
 				w.zeros(8)
 				w.u16(uint16(max(t.Channels, 1)))
-				w.u16(16)
+				w.u16(depth)
 				w.u32(0)
 				if rate >= 1<<16 {
 					w.u32(0)
@@ -426,6 +452,8 @@ func writeStsd(w *buf, t media.Track) error {
 					w.full("esds", 0, 0, func(w *buf) { w.raw(esds(oti, t.CodecPrivate)) })
 				case media.CodecOpus:
 					w.box("dOps", func(w *buf) { w.raw(extra) })
+				case media.CodecALAC:
+					w.full("alac", 0, 0, func(w *buf) { w.raw(t.CodecPrivate) })
 				case media.CodecFLAC:
 					w.full("dfLa", 0, 0, func(w *buf) { w.raw(t.CodecPrivate[4:]) })
 				}

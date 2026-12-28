@@ -42,6 +42,20 @@ func Opus(p []byte) int64 {
 	return n * fs
 }
 
+// ALAC returns the number of frames in a packet of Apple Lossless. size is
+// that of a full one, which a packet does not repeat.
+func ALAC(p []byte, size int64) int64 {
+	// A 3-bit tag and 4 bits of number, 12 unused, then a flag that says
+	// that a count of 32 bits follows the 3 bits behind it.
+	if len(p) >= 7 && p[0]>>5 <= 3 && p[0]>>5 != 2 && p[2]&0x10 != 0 {
+		n := binary.BigEndian.Uint64(append(p[2:7:7], 0, 0, 0)) << 7 >> 32
+		if int64(n) <= size {
+			return int64(n)
+		}
+	}
+	return size
+}
+
 // FLAC returns the block size of a FLAC frame, or -1. fixed is the
 // stream's block size when STREAMINFO says it is constant (0 if not).
 func FLAC(p []byte, fixed int64) int64 {

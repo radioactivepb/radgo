@@ -7,7 +7,7 @@
 //   - media.CodecPCM for linear PCM of 8 to 32 bits and floating point of
 //     32 and 64 bits, big or little-endian, described by Track.PCM;
 //   - media.CodecAAC, with the AudioSpecificConfig as CodecPrivate;
-//   - "alac" for Apple Lossless, with the 24 bytes of its
+//   - media.CodecALAC for Apple Lossless, with the 24 bytes of its
 //     ALACSpecificConfig as CodecPrivate;
 //   - media.CodecOpus, with an OpusHead packet as CodecPrivate; a file
 //     without one, such as FFmpeg writes, gets one made for it, without the
@@ -483,6 +483,7 @@ func (rd *Reader) setup(i *info) error {
 	case i.havePakt:
 		t.CodecDelay = i.priming
 		t.Duration = i.valid
+		t.ExactEnd = true
 	case rd.packets >= 0 && rd.framesPerPacket > 0 && rd.packets <= math.MaxInt64/rd.framesPerPacket:
 		t.Duration = rd.packets * rd.framesPerPacket
 	}

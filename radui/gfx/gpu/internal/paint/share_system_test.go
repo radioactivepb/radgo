@@ -8,6 +8,7 @@ import (
 	"image"
 	"os"
 	"runtime"
+	"strings"
 	"testing"
 
 	"git.radon.win/radon/radgo/internal/vidframe"
@@ -59,10 +60,9 @@ func TestShareSystem(t *testing.T) {
 	c, e := newCanvas(t, p, w, h), newCanvas(t, plain, w, h)
 	defer c.Close()
 	defer e.Close()
-	names := []string{"h264.mp4", "h265-10.mp4", "h265-full.mp4"}
+	names := []string{"h264.mp4", "h265-10.mp4", "h265-full.mp4", "av1.mp4", "vp9-10.mp4"}
 	if runtime.GOOS == "windows" {
 		// Without a video unit only the decoder of AV1 uses the card.
-		names = append(names, "av1.mp4", "vp9-10.mp4")
 		vidframe.AnyCard = true
 		defer func() { vidframe.AnyCard = false }()
 	}
@@ -82,7 +82,8 @@ func testShareSystem(t *testing.T, name string, d *sharing, inner *noRead, c, e 
 	d.bytes, d.planes = 0, 0
 	info := decodeAll(t, track, packets, &decode.Options{KeepOnCard: true}, func(f *video.Frame) {
 		if _, ok := vidframe.SharedOf(f); !ok {
-			if runtime.GOOS == "windows" && n == 0 {
+			everywhere := strings.HasPrefix(name, "h26") && runtime.GOOS != "windows"
+			if !everywhere && n == 0 {
 				t.Skip("not decoded on the card")
 			}
 			t.Fatalf("%s: frame %d can't be shared", name, n)

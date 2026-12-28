@@ -462,6 +462,9 @@ func FuzzFile(f *testing.F) {
 // BenchmarkFiles decodes the files of the folder RADLIB_AC3_FILES. "x" is how
 // many times faster than they play.
 func BenchmarkFiles(b *testing.B) {
+	if os.Getenv("RADLIB_AC3_FILES") == "" {
+		b.Skip("RADLIB_AC3_FILES is not set")
+	}
 	names, _ := filepath.Glob(filepath.Join(os.Getenv("RADLIB_AC3_FILES"), "*"))
 	for _, name := range names {
 		b.Run(filepath.Base(name), func(b *testing.B) {

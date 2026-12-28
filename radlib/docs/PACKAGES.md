@@ -127,6 +127,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`media/aiff`](../media/aiff) | reads AIFF and AIFF-C audio files (.aif, .aiff, .aifc), the format of Apple's computers that is like WAVE with the bytes the other way round. |
 | [`media/audio`](../media/audio) | holds what the audio decoders (media/aiff, media/wav, media/flac, media/mp3, media/opus, media/vorbis) share: the description of a stream, the channel layout, and the small interfaces that decoders, filters and playback use to pass samples along. |
 | [`media/audio/dsp`](../media/audio/dsp) | has the filters between an audio decoder and what takes its samples: a sample rate converter, a channel mapper, a gain with a limiter, a tempo changer and a mixer. |
+| [`media/caf`](../media/caf) | reads Core Audio Format files (.caf), Apple's container for sound, with one audio track: linear PCM, AAC, Apple Lossless, Opus, MP3 and FLAC. |
 | [`media/flac`](../media/flac) | decodes FLAC audio (RFC 9639): .flac files, and FLAC inside Ogg, Matroska and MP4. |
 | [`media/matroska`](../media/matroska) | reads and writes Matroska (.mkv, .mka) and WebM files. |
 | [`media/mp3`](../media/mp3) | decodes MPEG audio: Layers I, II and III (.mp1, .mp2 and .mp3 files) of MPEG-1 (ISO 11172-3) and MPEG-2 (ISO 13818-3), and Layer III of the unofficial MPEG-2.5, from such files and from tracks of Matroska and MP4 files. |

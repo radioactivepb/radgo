@@ -22,6 +22,9 @@ const (
 	minMajor, minMinor = 2, 6
 
 	memorySize = 4 << 30 // address space, not memory
+	// ownMemory is what the library may take for itself. The largest pictures
+	// that it knows are 14 MB, and it holds 17 of them or a few more.
+	ownMemory = 1 << 30
 	// maxPacket is more than a picture of the highest level takes.
 	maxPacket = 64 << 20
 	// The library's own limit is 9216 x 4096 or so; this only keeps sizes
@@ -147,22 +150,40 @@ func Open(o Options) (d *Decoder, err error) {
 	if err != nil {
 		return d, fmt.Errorf("%w: %w", ErrMissing, err)
 	}
+	// The C library is looked through too.
+	limits, err := lib.Funcs("setrlimit")
+	if err != nil {
+		return d, fmt.Errorf("openh264: %w", err)
+	}
 	b := d.b
+	const rlimitData = 2
+	rp, most := chelper.Slice[uint64](b, 2)
+	most[0], most[1] = ownMemory, ownMemory
+	limited := b.Call(limits[0], rlimitData, uint64(rp))
 	vp, v := chelper.New[version](b)
 	b.Call(f[0], uint64(vp))
+	if err := b.Run(); err != nil {
+		return d, fmt.Errorf("openh264: %w", err)
+	}
+	if limited.Int32() != 0 {
+		return d, errors.New("openh264: the system sets no limit to its memory")
+	}
+	// Nothing more is asked of an old one.
+	d.version = *v
+	if d.version != (version{}) && (d.version.Major < minMajor || d.version.Major == minMajor && d.version.Minor < minMinor) {
+		return d, fmt.Errorf("%w: %s, and %d.%d is needed", ErrOld, d.Version(), minMajor, minMinor)
+	}
+	b.Reset()
 	op, object := chelper.New[uint64](b)
 	created := b.Call(f[1], uint64(op))
 	if err := b.Run(); err != nil {
 		return d, fmt.Errorf("openh264: %w", err)
 	}
-	d.version, d.object = *v, *object
+	d.object = *object
 	if created.Int32() != 0 || d.object == 0 {
 		// noopenh264, which Fedora has in its place until the first update,
 		// has no decoder.
 		return d, fmt.Errorf("%w: %s is only a stand-in for it", ErrMissing, name)
-	}
-	if d.version.Major < minMajor || d.version.Major == minMajor && d.version.Minor < minMinor {
-		return d, fmt.Errorf("%w: %s, and %d.%d is needed", ErrOld, d.Version(), minMajor, minMinor)
 	}
 	// A C++ object begins with the address of its class's functions.
 	if d.table, err = p.Alloc(8 * fnCount); err != nil {

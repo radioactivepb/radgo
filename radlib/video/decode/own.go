@@ -15,18 +15,18 @@ import (
 )
 
 // openOwn returns this module's own decoder for the track, or nil.
-func openOwn(t media.Track) backend {
+func openOwn(t media.Track, maxPixels int) backend {
 	var name string
 	var make func() pusher
 	switch t.Codec {
 	case media.CodecAV1:
-		name, make = "radgo AV1", func() pusher { return &ownAV1{} }
+		name, make = "radgo AV1", func() pusher { return &ownAV1{av1.Decoder{MaxPixels: maxPixels}} }
 	case media.CodecVP9:
-		name, make = "radgo VP9", func() pusher { return &ownVP9{} }
+		name, make = "radgo VP9", func() pusher { return &ownVP9{vp9.Decoder{MaxPixels: maxPixels}} }
 	case media.CodecVP8:
-		name, make = "radgo VP8", func() pusher { return &ownVP8{} }
+		name, make = "radgo VP8", func() pusher { return &ownVP8{vp8.Decoder{MaxPixels: maxPixels}} }
 	case media.CodecMPEG2, media.CodecMPEG1:
-		name, make = "radgo MPEG-2", func() pusher { return newMPEG2(t.CodecPrivate) }
+		name, make = "radgo MPEG-2", func() pusher { return newMPEG2(t.CodecPrivate, maxPixels) }
 	default:
 		return nil
 	}
@@ -140,6 +140,8 @@ func ownError(err error) error {
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, av1.ErrTooLarge), errors.Is(err, vp9.ErrTooLarge), errors.Is(err, vp8.ErrTooLarge), errors.Is(err, mpeg2.ErrTooLarge):
+		return fmt.Errorf("%w: %w", ErrTooLarge, err)
 	case errors.Is(err, errors.ErrUnsupported):
 		return fmt.Errorf("%w: %w", ErrLost, err)
 	}
@@ -260,8 +262,8 @@ type ownMPEG2 struct{ d mpeg2.Decoder }
 
 // newMPEG2 returns a decoder that has the file's headers, if it has them apart
 // from the packets.
-func newMPEG2(private []byte) *ownMPEG2 {
-	s := new(ownMPEG2)
+func newMPEG2(private []byte, maxPixels int) *ownMPEG2 {
+	s := &ownMPEG2{mpeg2.Decoder{MaxPixels: maxPixels}}
 	if len(private) > 0 {
 		s.d.Push(private, 0) // what is wrong with them shows with the packets
 	}

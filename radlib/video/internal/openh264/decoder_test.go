@@ -44,7 +44,7 @@ func TestNotUsable(t *testing.T) {
 // A library that crashes, hangs or gives nonsense costs the decoder, not the
 // app.
 func TestRunsWild(t *testing.T) {
-	for _, what := range []string{"CRASH", "HANG", "HUGE_PICTURE", "WILD_STRIDE", "WILD_PLANE", "STATE"} {
+	for _, what := range []string{"CRASH", "HANG", "HUGE_PICTURE", "WILD_STRIDE", "WILD_PLANE", "STATE", "GREEDY"} {
 		t.Run(what, func(t *testing.T) {
 			d, err := Open(Options{Library: stub(t, what)})
 			if err != nil {

@@ -176,11 +176,11 @@ type slot struct {
 	out     Output
 }
 
-// Limits against hostile packets, far above what streams have: level 6 allows
-// 600 slice segments a picture.
+// Limits against hostile packets, far above what streams have: a packet is one
+// picture, and level 6 allows 600 slice segments in it.
 const (
-	maxSlices   = 4096
-	maxPictures = 256 // of one packet
+	maxSlices   = 4096 // of one packet, since each keeps its header
+	maxPictures = 64
 )
 
 // Decoder keeps the state of a stream: its parameter sets and its picture
@@ -300,14 +300,62 @@ func (s *SPS) check() error {
 	ctb := minCb + int(s.Log2DiffMaxMinLumaCodingBlockSize)
 	minTb := int(s.Log2MinLumaTransformBlockSizeMinus2) + 2
 	maxTb := minTb + int(s.Log2DiffMaxMinLumaTransformBlockSize)
+	minPCM := int(s.Log2MinPCMLumaCodingBlockSizeMinus3) + 3
+	maxPCM := minPCM + int(s.Log2DiffMaxMinPCMLumaCodingBlockSize)
+	luma, chroma := s.BitDepth()
 	switch {
 	case s.PicWidthInLumaSamples%(1<<minCb) != 0 || s.PicHeightInLumaSamples%(1<<minCb) != 0:
 		return fmt.Errorf("%w: SPS: a picture of %dx%d with blocks of %d", ErrData,
 			s.PicWidthInLumaSamples, s.PicHeightInLumaSamples, 1<<minCb)
 	case minTb >= minCb || maxTb > min(ctb, 5):
 		return fmt.Errorf("%w: SPS: transform blocks of %d to %d", ErrData, 1<<minTb, 1<<maxTb)
+	case ctb < 4: // no profile has it
+		return fmt.Errorf("%w: SPS: coding tree blocks of %d", ErrData, 1<<ctb)
+	case int(max(s.MaxTransformHierarchyDepthInter, s.MaxTransformHierarchyDepthIntra)) > ctb-minTb:
+		return fmt.Errorf("%w: SPS: transform blocks split more often than they can be", ErrData)
+	case s.PCMEnabledFlag && (minPCM < min(minCb, 5) || maxPCM > min(ctb, 5)):
+		return fmt.Errorf("%w: SPS: PCM blocks of %d to %d", ErrData, 1<<minPCM, 1<<maxPCM)
+	case s.PCMEnabledFlag && (int(s.PCMSampleBitDepthLumaMinus1) >= luma || int(s.PCMSampleBitDepthChromaMinus1) >= chroma):
+		return fmt.Errorf("%w: SPS: PCM samples of more bits than the others", ErrData)
 	}
 	return nil
+}
+
+// Check refuses a picture parameter set that doesn't fit its SPS (7.4.3.3). A
+// driver must not be given one: it takes the numbers for good.
+func (p *PPS) Check(s *SPS) error {
+	if _, _, err := p.Tiles(s); err != nil {
+		return err
+	}
+	minCb := int(s.Log2MinLumaCodingBlockSizeMinus3) + 3
+	depths := int(s.Log2DiffMaxMinLumaCodingBlockSize)
+	ctb := minCb + depths
+	maxTb := int(s.Log2MinLumaTransformBlockSizeMinus2) + 2 + int(s.Log2DiffMaxMinLumaTransformBlockSize)
+	luma, chroma := s.BitDepth()
+	what := ""
+	switch {
+	case int(p.InitQpMinus26) < -26-6*(luma-8):
+		what = "init_qp_minus26"
+	case int(p.DiffCuQpDeltaDepth) > depths:
+		what = "diff_cu_qp_delta_depth"
+	case int(p.DiffCuChromaQpOffsetDepth) > depths:
+		what = "diff_cu_chroma_qp_offset_depth"
+	case int(p.Log2ParallelMergeLevelMinus2)+2 > ctb:
+		what = "log2_parallel_merge_level_minus2"
+	case p.Log2MaxTransformSkipBlockSizeMinus2 > 0 && int(p.Log2MaxTransformSkipBlockSizeMinus2)+2 > maxTb:
+		what = "log2_max_transform_skip_block_size_minus2"
+	case int(p.Log2SaoOffsetScaleLuma) > max(luma-10, 0):
+		what = "log2_sao_offset_scale_luma"
+	case int(p.Log2SaoOffsetScaleChroma) > max(chroma-10, 0):
+		what = "log2_sao_offset_scale_chroma"
+	case p.CrossComponentPredictionEnabledFlag && s.ChromaArrayType() != 3:
+		what = "cross_component_prediction_enabled_flag"
+	case p.ChromaQpOffsetListEnabledFlag && s.ChromaArrayType() == 0:
+		what = "chroma_qp_offset_list_enabled_flag"
+	default:
+		return nil
+	}
+	return fmt.Errorf("%w: %s doesn't fit the sequence", ErrData, what)
 }
 
 // Decode takes a packet with whole pictures, in decoding order, and returns
@@ -333,6 +381,7 @@ func (d *Decoder) Decode(p media.Packet) ([]Picture, error) {
 	var out []Picture
 	var cur *Picture // the picture that slices are added to
 	var indep *SliceHeader
+	segments := 0
 	note := sei{picStruct: -1}
 	fail := func(e error) {
 		if err == nil {
@@ -363,8 +412,8 @@ func (d *Decoder) Decode(p media.Packet) ([]Picture, error) {
 		case t.slice():
 			if len(b) > 2 && b[2]&0x80 != 0 { // first_slice_segment_in_pic_flag
 				cur, indep = nil, nil
-				if len(out) == maxPictures {
-					fail(fmt.Errorf("%w: more than %d pictures in a packet", ErrData, maxPictures))
+				if len(out) == maxPictures || segments == maxSlices {
+					fail(fmt.Errorf("%w: more than %d pictures or %d slice segments in a packet", ErrData, maxPictures, maxSlices))
 					continue
 				}
 				h, e := ParseSliceHeader(b, &d.sets, nil)
@@ -383,11 +432,16 @@ func (d *Decoder) Decode(p media.Packet) ([]Picture, error) {
 				out = append(out, *pic)
 				cur, indep = &out[len(out)-1], h
 				cur.Slices = []Slice{{n, h}}
+				segments++
 				continue
 			}
 			if cur == nil {
 				// The rest of a picture that was passed over, or one
 				// whose first segment is lost.
+				continue
+			}
+			if segments == maxSlices {
+				fail(fmt.Errorf("%w: more than %d slice segments in a packet", ErrData, maxSlices))
 				continue
 			}
 			h, e := ParseSliceHeader(b, &d.sets, indep)
@@ -396,13 +450,12 @@ func (d *Decoder) Decode(p media.Packet) ([]Picture, error) {
 				fail(e)
 			case h.SlicePicParameterSetID != cur.Slices[0].Header.SlicePicParameterSetID || t != cur.NALType:
 				fail(fmt.Errorf("%w: slice segments of different pictures", ErrData))
-			case len(cur.Slices) == maxSlices:
-				fail(fmt.Errorf("%w: more than %d slice segments", ErrData, maxSlices))
 			default:
 				if !h.DependentSliceSegmentFlag {
 					indep = h
 				}
 				cur.Slices = append(cur.Slices, Slice{n, h})
+				segments++
 			}
 		}
 	}
@@ -437,7 +490,7 @@ func sameFormat(a, b *SPS) bool {
 func (d *Decoder) begin(t NALType, tid int, h *SliceHeader, note sei, packet media.Packet) (*Picture, error) {
 	pps := d.sets.PPS[h.SlicePicParameterSetID]
 	sps := d.sets.SPS[pps.PPSSeqParameterSetID]
-	if _, _, err := pps.Tiles(sps); err != nil {
+	if err := pps.Check(sps); err != nil {
 		return nil, fmt.Errorf("PPS: %w", err)
 	}
 

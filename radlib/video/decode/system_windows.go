@@ -729,6 +729,9 @@ func (s *mfSession) output(frames *[]*video.Frame) (more bool, err error) {
 			s.lost = fmt.Errorf("%w: the video changed to what the decoder can't give out: %w", ErrLost, err)
 			return false, s.lost
 		}
+		if err := s.tooLarge(); err != nil {
+			return false, err
+		}
 		return true, nil
 	case int32(hr) < 0:
 		drop()
@@ -737,8 +740,23 @@ func (s *mfSession) output(frames *[]*video.Frame) (more bool, err error) {
 		drop()
 		return true, nil
 	}
+	// If the file didn't tell the size, the MFT began with one of its own, and
+	// that may be the right one.
+	if err := s.tooLarge(); err != nil {
+		drop()
+		return false, err
+	}
 	s.changes = 0
 	return true, s.picture(sample, own, frames)
+}
+
+// tooLarge ends the session if its pictures are over Options.MaxPixels.
+func (s *mfSession) tooLarge() error {
+	if err := s.opts.fits(s.layout.codedW, s.layout.codedH); err != nil {
+		s.lost = fmt.Errorf("%w: %w", ErrLost, err)
+		return s.lost
+	}
+	return nil
 }
 
 // sample returns a sample of ours for the next picture.

@@ -107,3 +107,67 @@ func TestHugeParameterSets(t *testing.T) {
 		}
 	}
 }
+
+// A slice has to begin inside of its picture, and a picture has no more slices
+// than macroblocks.
+func TestSlicesOutside(t *testing.T) {
+	sps := &SPS{ProfileIdc: 77, LevelIdc: 40, ChromaFormatIdc: 1, BitDepthLuma: 8, BitDepthChroma: 8,
+		Log2MaxFrameNum: 4, PicOrderCntType: 2, MaxNumRefFrames: 1, PicWidthInMbs: 2, PicHeightInMapUnits: 2,
+		FrameMbsOnly: true, Direct8x8Inference: true, VUI: &VUI{}}
+	find := func(uint8) (*SPS, *PPS, error) { return sps, &PPS{NumRefIdxL0Default: 1, NumRefIdxL1Default: 1}, nil }
+	slice := func(first int, field bool) []byte {
+		w := new(bitWriter)
+		w.ue(first)
+		w.ue(7) // I
+		w.ue(0)
+		w.u(4, 0) // frame_num
+		if !sps.FrameMbsOnly {
+			w.flag(field)
+			if field {
+				w.flag(false)
+			}
+		}
+		w.ue(0) // idr_pic_id
+		w.u(2, 0)
+		w.u(8, 0x55)
+		return w.nal(0x65)
+	}
+	for _, c := range []struct {
+		what               string
+		first              int
+		progressive, mbaff bool
+		field, good        bool
+	}{
+		{"the last macroblock", 3, true, false, false, true},
+		{"after the last", 4, true, false, false, false},
+		{"far outside", 1 << 30, true, false, false, false},
+		{"the last of an interlaced frame", 7, false, false, false, true},
+		{"the last of a field", 3, false, false, true, true},
+		{"after the last of a field", 4, false, false, true, false},
+		{"the last pair", 3, false, true, false, true},
+		{"after the last pair", 4, false, true, false, false},
+	} {
+		sps.FrameMbsOnly, sps.MbAdaptiveFrameField = c.progressive, c.mbaff
+		_, _, _, _, err := parseSlice(slice(c.first, c.field), nil, find)
+		if (err == nil) != c.good || err != nil && !errors.Is(err, ErrData) {
+			t.Errorf("%s: %v", c.what, err)
+		}
+	}
+}
+
+func TestTooManySlices(t *testing.T) {
+	pkt := hostilePacket(1, 0) // one macroblock
+	d, err := New([]byte{1, 77, 0, 40, 0xff, 0xe0, 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := pkt
+	for b := pkt; len(b) > 4; b = b[4+binary.BigEndian.Uint32(b):] {
+		last = b
+	}
+	pkt = append(pkt, last...)
+	pics, _, err := d.Decode(pkt)
+	if !errors.Is(err, ErrData) || len(pics) != 1 || len(pics[0].Slices) != 1 {
+		t.Errorf("%d pictures, %v", len(pics), err)
+	}
+}

@@ -38,6 +38,7 @@ func components() []Component {
 // keeps damaged ones away from it.
 type openH264 struct {
 	d      *openh264.Decoder
+	opts   Options
 	heads  *h264.Decoder
 	track  media.Track
 	params *h264.Params // the library has them
@@ -58,13 +59,13 @@ type waiting struct {
 // out. It holds 16 at most, so after more the frame isn't coming.
 const maxBehind = 17
 
-func openOpenH264(t media.Track) (backend, error) {
+func openOpenH264(t media.Track, opts Options) (backend, error) {
 	h, err := h264.New(t.CodecPrivate)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnsupported, err)
 	}
 	for _, s := range h.Params().SPS {
-		if err := openH264Takes(s); err != nil {
+		if err := openH264Takes(s, &opts); err != nil {
 			return nil, err
 		}
 	}
@@ -72,12 +73,16 @@ func openOpenH264(t media.Track) (backend, error) {
 	if err != nil {
 		return nil, openH264Error(err)
 	}
-	return &openH264{d: d, heads: h, track: t, packet: map[uint64]waiting{}}, nil
+	return &openH264{d: d, opts: opts, heads: h, track: t, packet: map[uint64]waiting{}}, nil
 }
 
 // openH264Takes says whether the library decodes a stream.
-func openH264Takes(s *h264.SPS) error {
+func openH264Takes(s *h264.SPS, opts *Options) error {
 	what := ""
+	w, h := s.CodedSize()
+	if err := opts.fits(w, h); err != nil {
+		return err
+	}
 	switch {
 	case !s.FrameMbsOnly:
 		what = "interlaced video"
@@ -85,6 +90,8 @@ func openH264Takes(s *h264.SPS) error {
 		what = "more than 8 bits"
 	case s.ChromaFormatIdc != 1:
 		what = "4:2:2, 4:4:4 and gray"
+	case w*h > 36864*256: // level 5.2, its highest
+		what = fmt.Sprintf("pictures of %d x %d", w, h)
 	default:
 		return nil
 	}
@@ -118,7 +125,7 @@ func (o *openH264) decode(p media.Packet) ([]*video.Frame, error) {
 	p.Data = nil
 	for i := range pics {
 		pic := &pics[i]
-		if e := openH264Takes(pic.SPS); e != nil {
+		if e := openH264Takes(pic.SPS, &o.opts); e != nil {
 			return nil, fmt.Errorf("%w: %w", ErrLost, e)
 		}
 		if pic.SPS != o.sps && o.sps != nil && pic.Header.IDR {

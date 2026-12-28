@@ -27,7 +27,7 @@ func openSystem(t media.Track, o Options) (backend, error) {
 	if o.OnlySoftware {
 		return nil, fmt.Errorf("%w: Vulkan Video is no software decoder", ErrUnsupported)
 	}
-	d, err := vkvideo.Open(t, vkvideo.Options{KeepOnCard: o.KeepOnCard})
+	d, err := vkvideo.Open(t, vkvideo.Options{KeepOnCard: o.KeepOnCard, MaxPixels: o.MaxPixels})
 	if err != nil {
 		return nil, vulkanError(err)
 	}
@@ -54,7 +54,7 @@ func (v *vulkanVideo) close() { v.d.Close() }
 
 // vulkanError makes an error of vkvideo one of this package's.
 func vulkanError(err error) error {
-	for _, e := range [][2]error{{vkvideo.ErrUnsupported, ErrUnsupported}, {vkvideo.ErrData, ErrData}, {vkvideo.ErrLost, ErrLost}} {
+	for _, e := range [][2]error{{vkvideo.ErrUnsupported, ErrUnsupported}, {vkvideo.ErrData, ErrData}, {vkvideo.ErrTooLarge, ErrTooLarge}, {vkvideo.ErrLost, ErrLost}} {
 		if errors.Is(err, e[0]) {
 			return fmt.Errorf("%w: %s", e[1], strings.TrimPrefix(err.Error(), e[0].Error()+": "))
 		}

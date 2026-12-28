@@ -33,7 +33,7 @@ func TestNames(t *testing.T) {
 	type names = map[string]string
 
 	{
-		s := h264.SPS{BitDepthLuma: 12 /* so the profile stays the same */, BitDepthChroma: 8, Log2MaxFrameNum: 4, Log2MaxPicOrderCntLsb: 4, PicWidthInMbs: 1, PicHeightInMapUnits: 1, LevelIdc: 10}
+		s := h264.SPS{ChromaFormatIdc: 1, BitDepthLuma: 12 /* so the profile stays the same */, BitDepthChroma: 12, Log2MaxFrameNum: 4, Log2MaxPicOrderCntLsb: 4, PicWidthInMbs: 1, PicHeightInMapUnits: 1, LevelIdc: 10}
 		probe(t, layout, b, &s, func() any { return h264SPS(b, &s) }, names{
 			"ProfileIdc": "", "Constraints": "constraintset0", "LevelIdc": "", "ID": "seqparametersetid", "BitDepthLuma": "bitdepthlumaminus8",
 			"BitDepthChroma": "bitdepthchromaminus8", "Log2MaxFrameNum": "log2maxframenumminus4", "Log2MaxPicOrderCntLsb": "log2maxpicordercntlsbminus4",
@@ -67,7 +67,7 @@ func TestNames(t *testing.T) {
 	}
 
 	{
-		s := h265.SPS{Log2MinLumaCodingBlockSizeMinus3: 1, PicWidthInLumaSamples: 64, PicHeightInLumaSamples: 64}
+		s := h265.SPS{Log2MinLumaCodingBlockSizeMinus3: 1, PicWidthInLumaSamples: 64, PicHeightInLumaSamples: 64, ChromaFormatIDC: 1}
 		probe(t, layout, b, &s, func() any { return h265SPS(b, &s) }, names{
 			"SPSScalingListDataPresentFlag": "", "VUIParametersPresentFlag": "", "VUI": "", "SPSMultilayerExtensionFlag": "", "SPS3DExtensionFlag": "",
 			"SPSExtension4Bits": "", "InterViewMvVertConstraintFlag": "", "LtRefPicPocLsbSPS": "", "UsedByCurrPicLtSPSFlag": "",

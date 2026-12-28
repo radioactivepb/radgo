@@ -552,7 +552,7 @@ func (d *Decoder) problem(err error) error {
 	switch {
 	case d.lost(err):
 		return d.fail(err)
-	case errors.Is(err, ErrUnsupported), errors.Is(err, ErrData), errors.Is(err, ErrLost):
+	case errors.Is(err, ErrUnsupported), errors.Is(err, ErrData), errors.Is(err, ErrLost), errors.Is(err, ErrTooLarge):
 		return err
 	}
 	return fmt.Errorf("%w: %w", ErrUnsupported, err)

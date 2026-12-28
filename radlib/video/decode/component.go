@@ -41,7 +41,7 @@ type Component struct {
 	License string   // to show with the app's licences
 
 	check func() error
-	open  func(media.Track) (backend, error)
+	open  func(media.Track, Options) (backend, error)
 }
 
 // Components returns the components that there are for this system, installed or
@@ -76,7 +76,7 @@ func openComponent(t media.Track, o Options, why error) (backend, error) {
 			why = fmt.Errorf("%w; %s, which could decode it, is not turned on", why, c.Name)
 			continue
 		}
-		b, err := c.open(t)
+		b, err := c.open(t, o)
 		if err == nil {
 			return b, nil
 		}

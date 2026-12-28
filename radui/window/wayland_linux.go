@@ -19,6 +19,8 @@ import (
 )
 
 type wlBackend struct {
+	deskCorners *wlRadii // desktopCorners
+
 	app     *App
 	deco    decoText // title bar font for client-side decorations
 	conn    *wayland.Conn
@@ -373,6 +375,8 @@ type wlWindow struct {
 	frameWait bool
 	gpu       wlRender     // with a Renderer (wlrender_linux.go)
 	effects   wlWinEffects // opaque region and blur (wleffects_linux.go)
+	round     wlCorners    // wlcorners_linux.go
+	back      wlBack       // what the app draws on with round corners
 	cursor    Cursor
 	plock     wlWinLock         // the window's pointer lock (wlpointerlock_linux.go)
 	exported  *wayland.Exported // xdg-foreign export, made on first use
@@ -714,6 +718,9 @@ func (ww *wlWindow) framebuffer() (*gfx.Surface, error) {
 	// Also with a buffer in hand: the Renderer may have come since.
 	ww.stopRender()
 	if ww.cur != nil {
+		if ww.back.s != nil {
+			return ww.back.s, nil
+		}
 		return ww.cur.view, nil
 	}
 	fw, fh, m, t, bw, bh := ww.bufferLayout()
@@ -747,11 +754,9 @@ func (ww *wlWindow) framebuffer() (*gfx.Surface, error) {
 		if pick != nil {
 			pick.setView(m, m+t, fw, fh)
 			ww.cur = pick
-			ww.age = 0
-			if pick.frame != 0 {
-				ww.age = int(ww.presents + 1 - pick.frame)
-			}
-			return pick.view, nil
+			var on *gfx.Surface
+			on, ww.age = ww.drawOn(pick)
+			return on, nil
 		}
 		// Every buffer is still with the compositor; wait for a release.
 		if err := ww.b.conn.Dispatch(); err != nil {
@@ -765,6 +770,12 @@ func (ww *wlWindow) previousFrame() *gfx.Surface {
 		return nil
 	}
 	fw, fh, m, t := ww.layout()
+	if b := &ww.back; b.s != nil {
+		if b.shown && b.s.W == fw && b.s.H == fh {
+			return b.s
+		}
+		return nil
+	}
 	for _, sb := range ww.buffers {
 		if sb.frame == ww.presents && sb.viewAt == [4]int{m, m + t, fw, fh} {
 			return sb.view
@@ -796,14 +807,19 @@ func (ww *wlWindow) present(damage []gfx.Rect) error {
 	if ww.roleless() {
 		// No role, so nothing may be attached. The buffer's contents
 		// are no frame the age count knows.
-		sb.frame = 0
+		sb.frame, ww.back.shown = 0, false
 		return nil
 	}
 	if ww.remapped || ww.gpu.fresh {
 		damage = nil
 	}
 	ww.gpu.fresh = false
-	ww.judge(sb.view, damage)
+	if ww.back.s != nil {
+		ww.judge(ww.back.s, damage)
+	} else {
+		ww.judge(sb.view, damage)
+	}
+	drawn := damage
 	if ww.ownFrame() {
 		// Decorations are redrawn only when they change, and then the
 		// whole buffer is damaged.
@@ -814,6 +830,16 @@ func (ww *wlWindow) present(damage []gfx.Rect) error {
 		}
 	} else {
 		sb.hasDec = false
+	}
+	if ww.back.s != nil {
+		if ww.takeFrame(sb, drawn) {
+			damage = nil
+		}
+		if ww.corners() == (wlRadii{}) {
+			ww.w.wantFrame() // on the buffers again
+		}
+	} else if ww.corners() != (wlRadii{}) {
+		ww.w.wantFrame() // they came while it was drawn
 	}
 	if err := ww.surface.Attach(sb.buf, 0, 0); err != nil {
 		return err
@@ -1030,6 +1056,7 @@ func (ww *wlWindow) close() {
 		sb.destroy()
 	}
 	ww.buffers, ww.cur = nil, nil
+	ww.dropBack()
 	ww.freeIcons()
 	delete(b.windows, ww.surface.ID())
 	if ww.w.renderer != nil {
@@ -1056,6 +1083,8 @@ type shmBuffer struct {
 	frame  uint64  // the window's present count when last shown; 0 never
 	deco   decoKey // decorations drawn into it
 	hasDec bool
+	// corners are those cut out of it, for a frame drawn on wlBack.
+	corners wlCornerKey
 }
 
 // setView points view at the content rectangle and resets its state.

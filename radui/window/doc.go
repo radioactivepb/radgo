@@ -250,6 +250,23 @@
 // Windows 11, and without a screen with Mutter 46, Weston 13 and, on X11,
 // Openbox.
 //
+// # Window corners
+//
+// A window has the corners that the desktop gives its own windows, without a
+// word from the app: round on macOS and Windows 11, and on Wayland under GNOME
+// and under KDE Plasma with its Breeze decoration. A desktop's own title bar
+// brings its corners along. Where the app draws the title bar, or there is
+// none, Windows is asked for them, and on Wayland this package cuts them out
+// of what the app draws, with the CPU and with a Renderer, and shapes the
+// shadow after them. No protocol says how round a desktop's windows are, so
+// that goes by the desktop's name and, for KDE, its settings and version, read
+// once. A maximized, fullscreen or tiled window is square.
+//
+// Options.Corners and SetCorners ask for square or round corners instead.
+// macOS has no square ones, Windows 10 and X11 no round ones. New in 1.3: it
+// is checked on Wayland against a fake compositor and headless sway and KWin
+// 5.27, and not yet tried on Windows 11.
+//
 // # Translucent windows
 //
 // A window shows what is behind it where the app leaves the background

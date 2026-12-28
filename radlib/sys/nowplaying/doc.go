@@ -93,7 +93,8 @@
 // cover to the same file). Windows takes only paths with a drive letter,
 // never a network (UNC) path, which would send the user's credentials
 // to that server. Windows fetches an http(s) cover itself; on macOS the
-// Session downloads it (at most DefaultMaxArtBytes, 15 seconds) and
+// Session downloads it (at most DefaultMaxArtBytes, 15 seconds, with
+// Options.ArtHeader) and
 // shows the track again when it arrives.
 //
 // # Status

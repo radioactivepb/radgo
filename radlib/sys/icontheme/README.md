@@ -21,6 +21,8 @@ Find follows the specification's lookup algorithm: in each theme, from the theme
 
 FindAny takes a list of names, best first, and returns the first name found in the nearest theme, so a theme's own generic icon beats an inherited theme's specific one, as the specification asks. Shortening names at dashes ("text\-x\-go" to "text\-x" to "text") is left to the caller: list the names it wants tried.
 
+KDE's one\-colour icons follow the desktop's text colour: image/svg draws them in it with Options.ClassColors.
+
 ### Caching
 
 A Theme reads index.theme files and lists icon directories once and keeps what it found. At most every 5 seconds, the next lookup checks the modification times of the directories and index.theme files it used or looked for in vain, and starts over if one changed, appeared or went. So a theme installed while the program runs is found, and so are new icons whose installer touched their directory. Whether a listed icon is still a file is checked at every lookup. Refresh forgets everything at once.

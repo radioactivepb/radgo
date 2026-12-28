@@ -91,6 +91,12 @@ Options.CustomTitleBar opens a window without the system's title bar, keeping it
 
 With Options.PreferSystemTitleBar the app draws its bar only where the desktop has none for the window, as under GNOME on Wayland. Options.Undecorated and SetDecorated take the title bar and border away altogether, also while the window is open. Window.CustomTitleBar says whether the app has to draw a bar now, and a TitleBarEvent when that changes. All of this is checked with KDE Plasma 6.8, macOS 27 and Windows 11, and without a screen with Mutter 46, Weston 13 and, on X11, Openbox.
 
+### Window corners
+
+A window has the corners that the desktop gives its own windows, without a word from the app: round on macOS and Windows 11, and on Wayland under GNOME and under KDE Plasma with its Breeze decoration. A desktop's own title bar brings its corners along. Where the app draws the title bar, or there is none, Windows is asked for them, and on Wayland this package cuts them out of what the app draws, with the CPU and with a Renderer, and shapes the shadow after them. No protocol says how round a desktop's windows are, so that goes by the desktop's name and, for KDE, its settings and version, read once. A maximized, fullscreen or tiled window is square.
+
+Options.Corners and SetCorners ask for square or round corners instead. macOS has no square ones, Windows 10 and X11 no round ones. New in 1.3: it is checked on Wayland against a fake compositor and headless sway and KWin 5.27, and not yet tried on Windows 11.
+
 ### Translucent windows
 
 A window shows what is behind it where the app leaves the background partly transparent, if Options.Translucent or SetTranslucent says that it may; SetTranslucent(false) tells the desktop that it needn't draw what is behind. SetBlur blurs what shows through, on desktops that can: Wayland compositors with a protocol for it, macOS, and Windows 11 from 22H2 on. None of it is there on X11. It is checked with KDE Plasma 6.8, macOS 27 and Windows 11.
@@ -253,6 +259,7 @@ func main() {
 - [type CloseEvent](<#CloseEvent>)
   - [func (e CloseEvent) Target() \*Window](<#CloseEvent.Target>)
 - [type ColorScheme](<#ColorScheme>)
+- [type Corners](<#Corners>)
 - [type Cursor](<#Cursor>)
   - [func CursorByName(css string) (c Cursor, ok bool)](<#CursorByName>)
 - [type DragAction](<#DragAction>)
@@ -359,6 +366,7 @@ func main() {
   - [func (w \*Window) ClipboardTypes() []string](<#Window.ClipboardTypes>)
   - [func (w \*Window) Close()](<#Window.Close>)
   - [func (w \*Window) Closed() bool](<#Window.Closed>)
+  - [func (w \*Window) Corners() Corners](<#Window.Corners>)
   - [func (w \*Window) CustomTitleBar() bool](<#Window.CustomTitleBar>)
   - [func (w \*Window) Decorated() bool](<#Window.Decorated>)
   - [func (w \*Window) DisableTextInput()](<#Window.DisableTextInput>)
@@ -395,6 +403,7 @@ func main() {
   - [func (w \*Window) SetBlur(on bool) bool](<#Window.SetBlur>)
   - [func (w \*Window) SetClipboard(text string)](<#Window.SetClipboard>)
   - [func (w \*Window) SetClipboardData(data map[string][]byte) error](<#Window.SetClipboardData>)
+  - [func (w \*Window) SetCorners(c Corners) bool](<#Window.SetCorners>)
   - [func (w \*Window) SetCursor(c Cursor)](<#Window.SetCursor>)
   - [func (w \*Window) SetDecorated(on bool) bool](<#Window.SetDecorated>)
   - [func (w \*Window) SetFullscreen(on bool)](<#Window.SetFullscreen>)
@@ -828,6 +837,8 @@ func (a *App) NewWindow(o Options) (*Window, error)
 
 NewWindow opens a window of o's size (Width and Height in logical units, 640 by 480 where not positive) and returns it. Call it on the goroutine that called NewApp.
 
+Normally it comes up in front with the keyboard while one of the app's windows has it. Desktops may put the window of a program in the background behind the one in use; Activate asks for the front then.
+
 It fails with the app's error when the app already has one (App.Err), such as no connection to the compositor, with ErrUnsupported on a platform without a backend, with an error after App.Close, or with the backend's error when the desktop refuses the window. On failure no window is made. The App owns the window until Close.
 
 <a name="App.OpenSession"></a>
@@ -1216,6 +1227,36 @@ const (
     NoPreference ColorScheme = iota
     PreferDark
     PreferLight
+)
+```
+
+<a name="Corners"></a>
+## type Corners
+
+Corners says what the corners of a window look like (Options.Corners, Window.SetCorners).
+
+Experimental: new in 1.3.
+
+```go
+type Corners uint8
+```
+
+<a name="CornersAuto"></a>
+
+```go
+const (
+    // CornersAuto is what the desktop does with its own windows, and the
+    // default: round on macOS, on Windows 11, and on Wayland under KDE
+    // Plasma with its Breeze window decoration and under GNOME; square
+    // elsewhere. An undecorated window that is translucent has the shape
+    // that the app draws, so its corners are left alone on Wayland and
+    // Windows.
+    CornersAuto Corners = iota
+    // CornersSquare is square corners.
+    CornersSquare
+    // CornersRound is round corners also where the desktop has square ones.
+    // Where it has round ones, theirs is the radius.
+    CornersRound
 )
 ```
 
@@ -2466,6 +2507,12 @@ type Options struct {
     // Undecorated opens the window without a title bar and border; see
     // Window.SetDecorated, which changes it later.
     Undecorated bool
+    // Corners says whether the window has round corners: by default as the
+    // desktop's own windows do. See Window.SetCorners, which changes it
+    // later. It is ignored for popups and layer surfaces.
+    //
+    // Experimental: new in 1.3.
+    Corners Corners
     // NoTouchEmulation stops touch and pen input from also being
     // reported as pointer and button events (see TouchEvent and
     // PenEvent), for apps that handle TouchEvent and PenEvent
@@ -3524,6 +3571,17 @@ func (w *Window) Closed() bool
 
 Closed reports whether the window has been closed and destroyed.
 
+<a name="Window.Corners"></a>
+### func (\*Window) Corners
+
+```go
+func (w *Window) Corners() Corners
+```
+
+Corners returns what Options.Corners or the last SetCorners asked for.
+
+Experimental: new in 1.3.
+
 <a name="Window.CustomTitleBar"></a>
 ### func (\*Window) CustomTitleBar
 
@@ -4099,6 +4157,21 @@ func (w *Window) SetClipboardData(data map[string][]byte) error
 
 SetClipboardData puts data on the clipboard (App.SetClipboardData).
 
+<a name="Window.SetCorners"></a>
+### func (\*Window) SetCorners
+
+```go
+func (w *Window) SetCorners(c Corners) bool
+```
+
+SetCorners changes the window's corners while it is open; Options.Corners opens it with them.
+
+Round corners are cut out of what the app draws, its title bar included, so keep what must be seen a few units away from them. A maximized, fullscreen or tiled window has square ones for as long as it is that.
+
+It reports whether the system can do it. On Wayland it can, but a title bar that the desktop draws comes with the desktop's corners, whatever is asked for here. Windows can from Windows 11 on, macOS has only round corners, and X11 only what the window manager does: there only CornersAuto is true. It does nothing and returns false for a popup, a layer surface and a closed window.
+
+Experimental: new in 1.3.
+
 <a name="Window.SetCursor"></a>
 ### func (\*Window) SetCursor
 
@@ -4119,7 +4192,7 @@ SetDecorated takes the window's title bar and border away, or puts them back, wh
 
 The content of a floating window keeps its size. In a maximized or tiled window it takes the title bar's room.
 
-It reports whether the platform can do it, which all of them can. False is for a popup, a closed window and a macOS sheet (Options.Sheet), which never has any. A Wayland compositor or a window manager on X11 may ignore the request. On macOS the window keeps its shadow and its round corners, and can still be resized at its edges; Windows 11 may round the corners.
+It reports whether the platform can do it, which all of them can. False is for a popup, a closed window and a macOS sheet (Options.Sheet), which never has any. A Wayland compositor or a window manager on X11 may ignore the request. On macOS the window keeps its shadow and its round corners, and can still be resized at its edges. What the corners look like elsewhere, SetCorners says.
 
 <a name="Window.SetFullscreen"></a>
 ### func (\*Window) SetFullscreen

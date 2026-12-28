@@ -456,10 +456,12 @@ type winWindow struct {
 	popup *popupState // nil for a top-level window (popup_windows.go)
 	drop  *dropTarget // its IDropTarget, nil without OLE (dnd_windows.go)
 
-	fx     winEffects     // see-through and blurred (wineffects_windows.go)
-	hmon   win32.HMONITOR // the monitor last seen (winmonitor_windows.go)
-	subpix atomic.Uint32  // the Subpixel last seen (winsubpixel_windows.go)
-	icons  [2]win32.HICON // small and big icons from SetIcon, or 0
+	fx winEffects // see-through and blurred (wineffects_windows.go)
+	// cornersTold is the DWMWCP value Windows has (corners_windows.go).
+	cornersTold uint32
+	hmon        win32.HMONITOR // the monitor last seen (winmonitor_windows.go)
+	subpix      atomic.Uint32  // the Subpixel last seen (winsubpixel_windows.go)
+	icons       [2]win32.HICON // small and big icons from SetIcon, or 0
 }
 
 func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
@@ -518,6 +520,7 @@ func (b *winBackend) newWindow(w *Window, o Options) (*winWindow, error) {
 	// with its first frame only if that is when it is told (#507).
 	w.translucent = o.Translucent
 	ww.applyEffects()
+	ww.applyCorners()
 	win32.ShowWindow(h, show)
 	win32.UpdateWindow(h)
 	ww.holdOwner()

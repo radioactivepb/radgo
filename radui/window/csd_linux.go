@@ -70,6 +70,11 @@ func (ww *wlWindow) titleH() int {
 func (ww *wlWindow) hit(x, y float64) (decoPart, uint32) {
 	m, t := float64(ww.marginW()), float64(ww.titleH())
 	gw, gh := float64(ww.w.width), float64(ww.w.height)+t
+	if m > 0 && x >= m && x < m+gw && y >= m && y < m+gh {
+		if e := ww.corners().cutOff(x-m, y-m, gw, gh); e != 0 {
+			return partEdge, e
+		}
+	}
 	if x >= m && x < m+gw && y >= m+t && y < m+gh {
 		if ww.w.titleBarPart(x-m, y-m-t) == TitleBarDrag {
 			return partTitle, 0 // the app's own title bar (Options.CustomTitleBar)
@@ -276,7 +281,7 @@ func (ww *wlWindow) drawDecorations(s *gfx.Surface) {
 	s.ResetState()
 	sc := ww.w.scale
 	m, t := float64(ww.marginW()), float64(ww.titleH())
-	gw, gh := float64(ww.w.width), float64(ww.w.height)+t
+	gw := float64(ww.w.width)
 
 	// Clear only the decoration area; the content belongs to the app.
 	_, _, mp, tp := ww.layout()
@@ -291,20 +296,22 @@ func (ww *wlWindow) drawDecorations(s *gfx.Surface) {
 		s.Save()
 		s.ClipRect(r)
 		s.Clear(gfx.Transparent)
-		s.Scale(sc, sc)
-		// Soft shadow: concentric outlines fading outwards.
-		// Its corners are round, so it is kept out of the content's (#289).
-		for i := 1.0; i <= m; i++ {
-			a := uint8(60 * (1 - i/m) * (1 - i/m))
-			var p gfx.Path
-			p.RoundRect(gfx.Rect{X: m - i + 0.5, Y: m - i + 1.5, W: gw + 2*i - 1, H: gh + 2*i - 1}, i+2)
-			s.Stroke(&p, gfx.StrokeStyle{Width: 1}, gfx.RGBA(0, 0, 0, a))
-		}
+		// Its corners are round, so it is kept out of the content's
+		// (#289). Round corners of the content bring their own part.
+		ww.drawShadow(s)
 		s.Restore()
 	}
 	if t == 0 {
 		return
 	}
+	defer func() {
+		_, list := ww.cornersFor(fw, fh, mp, tp)
+		for i := range list {
+			if list[i].at.Min.Y < mp+tp {
+				list[i].apply(s)
+			}
+		}
+	}()
 	// At a scale such as 1.1 the bar ends inside a pixel row of the content.
 	s.Save()
 	defer s.Restore()
@@ -386,9 +393,10 @@ type decoKey struct {
 	title                                   string
 	maximized, fullscreen, tiled, activated bool
 	hover, press                            decoPart
+	corners                                 wlRadii
 }
 
 func (ww *wlWindow) decoState() decoKey {
 	fw, fh, m, t := ww.layout()
-	return decoKey{fw, fh, m, t, ww.w.scale, ww.w.title, ww.maximized, ww.fullscreen, ww.tiled, ww.activated, ww.hover, ww.press}
+	return decoKey{fw, fh, m, t, ww.w.scale, ww.w.title, ww.maximized, ww.fullscreen, ww.tiled, ww.activated, ww.hover, ww.press, ww.corners()}
 }

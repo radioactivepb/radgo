@@ -205,6 +205,7 @@ type surface struct {
 	picture picture     // that the frame goes to, nil outside of frames
 	size    image.Point // of the picture that the last frame went to
 	content image.Rectangle
+	corners []render.Corner
 	border  []device.Texture // the strips around the content, nil without a border
 	whole   bool             // the canvas has the last frame shown
 	kept    bool             // whole when the frame began
@@ -302,6 +303,11 @@ func (s *surface) Begin(size image.Point, content image.Rectangle) (render.Canva
 	return &frame{s.canvas, s.kept}, nil
 }
 
+// SetCorners is for render.CornerWindow.
+func (s *surface) SetCorners(c []render.Corner) { s.corners = c }
+
+var _ render.CornerWindow = (*surface)(nil)
+
 func (s *surface) End(damage []image.Rectangle, border *gfx.Surface) error {
 	p := s.picture
 	s.picture = nil
@@ -323,6 +329,7 @@ func (s *surface) End(damage []image.Rectangle, border *gfx.Surface) error {
 			damage = append(damage, strips...)
 		}
 	}
+	s.canvas.Cut(s.corners)
 	t, err := s.canvas.End(func(f *device.Frame) {
 		parts := []device.Part{{Texture: s.canvas.Texture(), From: image.Rectangle{Max: s.content.Size()}, At: s.content.Min}}
 		for i, x := range s.border {

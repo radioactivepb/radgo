@@ -66,6 +66,7 @@ func (ww *winWindow) applyEffects() (changed bool) {
 		}
 	}
 	*fx = want
+	ww.applyCorners() // they can go by translucent
 	return true
 }
 

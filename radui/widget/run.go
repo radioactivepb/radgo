@@ -232,7 +232,10 @@ func runSet(ctx context.Context, app loopApp, opt *RunOptions, s *rootSet) error
 //
 // Step is for loops that serve one root per window; call it on the UI
 // goroutine. Sleep until r.Deadline() between polls, or timers and
-// animations stall. This is the loop Run runs, for one root:
+// animations stall. With several roots, call Step(nil) of those without a
+// window (NewDialogRoot) last: a dialog of theirs may belong to another
+// root's window (SetDialogOwner), which has to be on screen first. This is
+// the loop Run runs, for one root:
 //
 //	acc := widget.StartAccess(ctx, app, nil)
 //	defer acc.Close()

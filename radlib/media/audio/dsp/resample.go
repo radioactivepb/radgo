@@ -16,9 +16,10 @@ const (
 	// Nyquist frequencies (20 kHz at 44.1 kHz) and suppresses what cannot
 	// be kept, and all artifacts, by more than 120 dB. It is the default.
 	QualityBest Quality = iota
-	// QualityFast needs about a third of the time, which makes it the one
-	// for small ARM boards. It keeps everything up to 84% (18.5 kHz at
-	// 44.1 kHz) and suppresses the rest by more than 78 dB.
+	// QualityFast has a filter a third as long and so needs less time,
+	// for when every bit counts, as on a small ARM board. It keeps
+	// everything up to 84% (18.5 kHz at 44.1 kHz) and suppresses the rest
+	// by more than 78 dB.
 	QualityFast
 )
 

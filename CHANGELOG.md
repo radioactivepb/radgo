@@ -74,6 +74,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - text/vt: `ImageView.Col` is the column of a picture in the view asked for, and `Screen.Images` gives a placement the same pointer in every call, so a front end can keep what it scaled by it (#697).
 - app/update: when a swap on Windows fails and cannot be undone, the error says where the old program is now.
 - video/av1: decodes 14 to 26 times as fast: on all cores, several frames at once, with AVX2 and NEON code. 1080p runs at 44 to 114 frames a second on four 2.1 GHz cores (3 to 4 before). The build tag `purego` leaves the vector code out (#705).
+- video/av1: the deblocking filter uses AVX2 and NEON, which saves 5 to 7 percent of the processor time.
 - font/outlinetext: Lettering in a typeface unlike the templates is now mostly left as drawn, and words with a lost sign are left out (#627).
 - font/outlinetext: Better reading of dots and accents, underscores, percent signs, narrow and wide lettering, short lines, cut letters and decimal points (#627).
 - media/mp3, media/flac, media/vorbis, media/opus: Faster with the same output: MP3 1.5 to 1.6 times, FLAC 1.3 to 1.6 times, Vorbis up to 1.3 times, Opus 1.1 to 1.3 times (#715).

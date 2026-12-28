@@ -38,6 +38,10 @@ const (
 // MiB plus 16 times the file, as a small file could otherwise be read for
 // hours; a negative MaxPacket lifts that too, for a file that is known to
 // repeat its media.
+//
+// Uncompressed sound, of which a file counts every frame as a sample, is read
+// up to 1,024 frames to a packet, and the limits on samples count the
+// packets.
 type ReaderOptions struct {
 	MaxHeader   int64 // bytes of the moov box; zero means DefaultMaxHeader
 	MaxFragment int64 // bytes of one moof box; zero means DefaultMaxFragment
@@ -110,6 +114,8 @@ type trackState struct {
 	codec                              string
 	maxSamples                         int // per track; zero means DefaultMaxSamples
 	bare                               int // samples of a fixed-size stsz, which no table backs
+	frame                              int // bytes of a sample of uncompressed sound, or 0
+	fileSize, maxPacket                int64
 }
 
 // sample is one sample, as a run has it.
@@ -478,6 +484,13 @@ func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, error) {
 		return nil, nil, nil
 	}
 	ts.codec = t.Codec
+	ts.frame = pcmFrame(t)
+	ts.fileSize, ts.maxPacket = rd.size, rd.maxSample
+	// A rate of 65536 Hz or more does not fit a sample entry of version 0.
+	// FFmpeg writes 0; the time base then is the rate.
+	if t.Codec == media.CodecPCM && t.SampleRate == 0 {
+		t.SampleRate = int(min(ts.timescale, math.MaxInt32))
+	}
 	// Fixed-size samples are backed by no table, so they share one
 	// budget across every track (and fragment) of the file.
 	if err := ts.parseStbl(ss, rd.sampleLimit()-rd.bareSamples, rd.samplesLeft()); err != nil {
@@ -569,6 +582,9 @@ func (ts *trackState) sampleCap() int {
 	return ts.maxSamples
 }
 
+// pcmGroup is the most frames of uncompressed sound in one packet.
+const pcmGroup = 1024
+
 // parseStbl expands the sample tables. limit bounds the samples of a
 // fixed-size stsz (which no table backs); their number is left in ts.bare.
 // left bounds the samples of the other size tables.
@@ -577,17 +593,37 @@ func (ts *trackState) parseStbl(ss []child, limit, left int) error {
 	var sizes []uint32
 	var fixed uint32
 	count := 0
+	group := 1
 	if sz := find(ss, "stsz"); sz != nil {
 		r := bits{b: sz}
 		r.fullBox()
 		fixed = r.u32()
 		count = int(r.u32())
-		if count > ts.sampleCap() || count < 0 {
+		// Old QuickTime files give uncompressed sound a sample size of 1,
+		// and mean a frame of the sample entry.
+		if fixed > 0 && uint64(fixed) < uint64(ts.frame) {
+			fixed = uint32(ts.frame)
+		}
+		// A frame of uncompressed sound is a sample of the file. Many go
+		// into one packet, and the limits count the packets.
+		if ts.frame > 0 && int(fixed) == ts.frame && find(ss, "stss") == nil {
+			group = int(max(min(int64(pcmGroup), ts.maxPacket/int64(ts.frame)), 1))
+		}
+		if count < 0 || count/group > ts.sampleCap() || count/group == ts.sampleCap() && count%group != 0 {
 			return ErrTooLarge
 		}
 		if fixed > 0 {
-			count = min(count, max(limit, 0)) // more samples than bytes in the file
-			ts.bare = count
+			// Not more packets than the file has bytes for, and no more
+			// frames.
+			most := int64(max(limit, 0)) * int64(group)
+			if group > 1 && ts.fileSize >= 0 {
+				most = min(most, ts.fileSize/int64(ts.frame))
+			}
+			count = int(min(int64(count), most))
+			ts.bare = count / group
+			if count%group != 0 {
+				ts.bare++
+			}
 		}
 		if fixed == 0 {
 			if count > left {
@@ -699,6 +735,7 @@ func (ts *trackState) parseStbl(ss []child, limit, left int) error {
 		ts.runs = make([]run, 0, count)
 	}
 	var dts int64
+	done := 0 // samples of the file
 	for ri, ru := range perChunk {
 		last := uint32(len(chunks))
 		if ri+1 < len(perChunk) {
@@ -707,16 +744,26 @@ func (ts *trackState) parseStbl(ss []child, limit, left int) error {
 		if ru.per == 0 {
 			continue // no samples: do not walk the chunks
 		}
-		for c := ru.first; c <= last && ts.count < count; c++ {
+		for c := ru.first; c <= last && done < count; c++ {
 			off := chunks[c-1]
-			for k := uint32(0); k < ru.per && ts.count < count; k++ {
-				i := ts.count
-				s := sample{off: off, size: fixed, dts: dts, key: ts.isKey(i)}
+			for k := uint32(0); k < ru.per && done < count; k++ {
+				s := sample{off: off, size: fixed, dts: dts, key: ts.isKey(ts.count)}
 				if sizes != nil {
-					s.size = sizes[i]
+					s.size = sizes[done]
 				}
 				s.dur = times.next()
 				s.cts = int32(offsets.next())
+				n := 1
+				if group > 1 {
+					// Uncompressed sound, which is not reordered.
+					n = int(min(uint32(group), ru.per-k))
+					n = min(n, count-done)
+					s.size = fixed * uint32(n)
+					s.dur = uint32(min(uint64(s.dur)+times.sum(n-1), math.MaxUint32))
+					offsets.sum(n - 1)
+					k += uint32(n - 1)
+				}
+				done += n
 				ts.add(s, true)
 				off += int64(s.size)
 				dts += int64(s.dur)
@@ -746,6 +793,25 @@ func newSpans(p []byte) spans {
 		s.entries = int(s.r.u32())
 	}
 	return s
+}
+
+// sum returns the sum of the values of the next n samples, n at most 2^31.
+func (s *spans) sum(n int) (total uint64) {
+	for n > 0 {
+		if s.left == 0 {
+			if s.entries <= 0 || s.r.err {
+				break
+			}
+			s.entries--
+			s.left, s.value = s.r.u32(), s.r.u32()
+			continue
+		}
+		m := min(uint32(n), s.left)
+		total += uint64(m) * uint64(s.value)
+		s.left -= m
+		n -= int(m)
+	}
+	return total
 }
 
 // next returns the value of the next sample, 0 behind the end of the table.

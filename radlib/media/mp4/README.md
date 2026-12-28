@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/media/mp4"
 
 Package mp4 reads and writes MP4 files (ISO/IEC 14496\-12 ISOBMFF and 14496\-14), including QuickTime .mov files and fragmented MP4 as used by DASH, HLS and Media Source Extensions.
 
-Reader implements media.Demuxer and media.Seeker. It reads progressive files (moov before or after mdat) and fragmented ones (moof/mdat pairs, also from a plain io.Reader as a live stream), applies the edit list, and returns samples in file order. Codec setup records are returned in the form media.Track documents: avcC, hvcC, av1C and vpcC payloads, the AAC AudioSpecificConfig from esds, an OpusHead rebuilt from dOps, and a "fLaC" header rebuilt from dfLa.
+Reader implements media.Demuxer and media.Seeker. It reads progressive files (moov before or after mdat) and fragmented ones (moof/mdat pairs, also from a plain io.Reader as a live stream), applies the edit list, and returns samples in file order; uncompressed sound, of which a file counts every frame as a sample, comes up to 1,024 frames to a packet. Codec setup records are returned in the form media.Track documents: avcC, hvcC, av1C and vpcC payloads, the AAC AudioSpecificConfig from esds, an OpusHead rebuilt from dOps, and a "fLaC" header rebuilt from dfLa.
 
 Writer implements media.Muxer. Given an io.WriteSeeker it writes a progressive file (mdat, then moov); with Fragmented set, or given a plain io.Writer, it writes a fragmented file whose fragments can be sent as they are produced.
 
@@ -214,6 +214,8 @@ Tracks returns the tracks, in moov order. Timestamps are in each track's media t
 ## type ReaderOptions
 
 ReaderOptions bounds what a Reader loads into memory. A nil \*ReaderOptions or a zero field means the default; a negative field means no limit (as far as an int can count on the platform), for trusted input only. Going over a limit gives an error wrapping ErrTooLarge, which also matches media.ErrTooLarge. Samples that no table lists one by one (a fixed sample size, or a trun with no per\-sample fields) are also capped, over all tracks together, at one per byte of the file (2^22 for input of unknown size, per fragment), whatever the options. A Reader keeps what the tables say rather than each sample, so a few bytes that claim millions of samples, as PCM audio does, take next to no memory. The samples that a table does list are also capped over all tracks together, at MaxSamples or DefaultMaxSamples, whichever is more. Samples can share bytes of the file, but all of them together may not be larger than 256 MiB plus 16 times the file, as a small file could otherwise be read for hours; a negative MaxPacket lifts that too, for a file that is known to repeat its media.
+
+Uncompressed sound, of which a file counts every frame as a sample, is read up to 1,024 frames to a packet, and the limits on samples count the packets.
 
 ```go
 type ReaderOptions struct {

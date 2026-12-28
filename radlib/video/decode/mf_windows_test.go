@@ -68,7 +68,8 @@ func TestMFRing(t *testing.T) {
 	}
 	levels := [...]uint32{0xb100, 0xb000}
 	var dev, ctx uintptr
-	r, _, _ := procCreateDevice.Call(0, driverHardware, 0, createBGRA, uintptr(unsafe.Pointer(&levels)), 2, 7,
+	// With video support where there is, which arrays of decoder textures need.
+	r, _, _ := procCreateDevice.Call(0, driverHardware, 0, createBGRA|createVideoSupport, uintptr(unsafe.Pointer(&levels)), 2, 7,
 		uintptr(unsafe.Pointer(&dev)), 0, uintptr(unsafe.Pointer(&ctx)))
 	if err := mfResult("D3D11CreateDevice", r); err != nil {
 		t.Skip(err)
@@ -87,7 +88,7 @@ func TestMFRing(t *testing.T) {
 		bps := format.SampleBytes()
 		pitch := w * bps
 		// An array, as decoders use, if the device makes one.
-		desc := textureDesc{width: w, height: h, mips: 1, array: 5, format: formatNV12, samples: 1, bind: 0x8}
+		desc := textureDesc{width: w, height: h, mips: 1, array: 5, format: formatNV12, samples: 1, bind: 0x200} // D3D11_BIND_DECODER
 		if format == video.P010 {
 			desc.format = formatP010
 		}
@@ -106,7 +107,7 @@ func TestMFRing(t *testing.T) {
 		}
 		tex, from := create(&desc), create(&upload)
 		if tex == 0 {
-			desc.array = 1
+			desc.array, desc.bind = 1, 0x8
 			tex = create(&desc)
 		}
 		if tex == 0 || from == 0 {

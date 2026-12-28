@@ -160,6 +160,10 @@ func open(t testing.TB, f *file, o *decode.Options) *decode.Decoder {
 	return d
 }
 
+// runnerFault says why an error is the fault of the machine that runs the
+// tests and not of the decoder, "" if it isn't. A system's test file sets it.
+var runnerFault = func(error) string { return "" }
+
 // feed decodes packets and gives each frame to got.
 func feed(t testing.TB, d *decode.Decoder, packets []media.Packet, got func(*video.Frame)) {
 	t.Helper()
@@ -167,6 +171,9 @@ func feed(t testing.TB, d *decode.Decoder, packets []media.Packet, got func(*vid
 		frames, err := d.Decode(p)
 		if errors.Is(err, decode.ErrUnsupported) {
 			t.Skipf("no decoder for this here: %v", err)
+		}
+		if why := runnerFault(err); why != "" {
+			t.Skip(why)
 		}
 		if err != nil {
 			t.Fatalf("packet %d: %v", i, err)
@@ -180,6 +187,9 @@ func feed(t testing.TB, d *decode.Decoder, packets []media.Packet, got func(*vid
 func drain(t testing.TB, d *decode.Decoder, got func(*video.Frame)) {
 	t.Helper()
 	frames, err := d.Drain()
+	if why := runnerFault(err); why != "" {
+		t.Skip(why)
+	}
 	if err != nil {
 		t.Fatalf("drain: %v", err)
 	}

@@ -54,7 +54,11 @@ func TestWindowsGiveBack(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			alive, loans := decode.Session(d)
+			alive, loans, ok := decode.Session(d)
+			if !ok {
+				d.Close()
+				t.Skipf("not the system's decoder: %+v", d.Info())
+			}
 			var frames []*video.Frame
 			keep := func(v *video.Frame) { frames = append(frames, v) }
 			feed(t, d, f.packets, keep)
@@ -82,13 +86,19 @@ func TestWindowsGiveBack(t *testing.T) {
 // A Decoder that is dropped without Close is closed by the garbage collector.
 func TestWindowsDropped(t *testing.T) {
 	forClips(t, func(t *testing.T, f *file) {
-		open(t, f, nil).Close()
+		if d := open(t, f, nil); true {
+			_, _, ok := decode.Session(d)
+			d.Close()
+			if !ok {
+				t.Skipf("not the system's decoder: %+v", d.Info())
+			}
+		}
 		alive := func() func() bool {
 			d, err := decode.Open(f.track, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			alive, _ := decode.Session(d)
+			alive, _, _ := decode.Session(d)
 			feed(t, d, f.packets[:8], func(*video.Frame) {})
 			return alive
 		}()

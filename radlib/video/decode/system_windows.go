@@ -30,6 +30,7 @@ const (
 	mfMostChanges    = 8    // of the output type in a row
 	mfMostSample     = 1 << 28
 	mfSpareSamples   = 8
+	mfMostLoans      = 16 // frames with memory of the system; more are copies
 	mfAsyncPatience  = 5 * time.Second
 	mfMostFrameBytes = 1 << 30
 )
@@ -826,8 +827,10 @@ func (s *mfSession) picture(sample uintptr, own *mfMemory, frames *[]*video.Fram
 	}
 	f := s.frame(&s.layout, packet)
 	// The frame takes the memory itself if it is ours. What an MFT lends is
-	// copied, since it may have only a few.
-	if own != nil && planes.direct(f) {
+	// copied, since it may have only a few. So are frames of a caller who
+	// holds many: the garbage collector doesn't see the system's memory, and
+	// would be late to take what isn't released.
+	if own != nil && s.lent() < mfMostLoans && planes.direct(f) {
 		kept = true
 		s.mu.Lock()
 		s.loans++
@@ -840,6 +843,13 @@ func (s *mfSession) picture(sample uintptr, own *mfMemory, frames *[]*video.Fram
 	}
 	*frames = append(*frames, f)
 	return nil
+}
+
+// lent returns how many frames have memory of the system.
+func (s *mfSession) lent() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loans
 }
 
 // lock locks the buffer of a picture that is in memory and finds its planes.

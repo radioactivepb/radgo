@@ -13,14 +13,19 @@ func UseWARP(t testing.TB) {
 	t.Cleanup(func() { mfDriver, mfAnyCard = driver, any })
 }
 
-// Session tells how a decoder's thread and the memory it lent are.
-func Session(d *Decoder) (alive func() bool, loans func() int) {
-	s := d.b.(*mfBackend).s
+// Session tells how a decoder's thread and the memory it lent are. ok is
+// false for a decoder that isn't the system's.
+func Session(d *Decoder) (alive func() bool, loans func() int, ok bool) {
+	b, ok := d.b.(*mfBackend)
+	if !ok {
+		return nil, nil, false
+	}
+	s := b.s
 	alive = func() bool { return s.thread.Run(context.Background(), func() error { return nil }) == nil }
 	loans = func() int {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		return s.loans
 	}
-	return alive, loans
+	return alive, loans, true
 }

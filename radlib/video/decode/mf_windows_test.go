@@ -6,6 +6,7 @@ import (
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/internal/wincom"
+	"git.radon.win/radon/radgo/radlib/sys/win32"
 	"git.radon.win/radon/radgo/radlib/video"
 )
 
@@ -76,31 +77,54 @@ func TestMFRing(t *testing.T) {
 	defer card.close()
 
 	const w, h, slices = 64, 48, 5
+	read := 0
+	defer func() {
+		if read == 0 {
+			t.Skip("WARP makes no textures of these formats")
+		}
+	}()
 	for _, format := range []video.Format{video.NV12, video.P010} {
 		bps := format.SampleBytes()
 		pitch := w * bps
-		var data [slices][]byte
-		var initial [slices]struct {
-			p            uintptr
-			pitch, depth uint32
+		desc := textureDesc{width: w, height: h, mips: 1, array: slices, format: formatNV12, samples: 1}
+		if format == video.P010 {
+			desc.format = formatP010
 		}
+		// The pictures are written into a texture that the processor can
+		// write and copied from it into the slices.
+		upload := desc
+		upload.array, upload.usage, upload.cpu = 1, usageStaging, 0x10000 // D3D11_CPU_ACCESS_WRITE
+		create := func(d *textureDesc) uintptr {
+			out := new(uintptr)
+			if err := mfCheck("CreateTexture2D", wincom.Call(card.dev, slotDeviceCreateTexture2D,
+				uintptr(unsafe.Pointer(d)), 0, uintptr(unsafe.Pointer(out)))); err != nil {
+				t.Logf("%v: %v", format, err)
+				return 0
+			}
+			return *out
+		}
+		tex, from := create(&desc), create(&upload)
+		if tex == 0 || from == 0 {
+			continue
+		}
+		var data [slices][]byte
 		for i := range data {
 			data[i] = make([]byte, pitch*h*3/2)
 			for j := range data[i] {
 				data[i][j] = byte(j%251 + 7*i)
 			}
-			initial[i].p, initial[i].pitch = uintptr(unsafe.Pointer(&data[i][0])), uint32(pitch)
+			m := new(mappedResource)
+			if err := mfCheck("Map", wincom.Call(card.ctx, slotContextMap, from, 0, 2, 0, uintptr(unsafe.Pointer(m)))); err != nil {
+				t.Fatal(err)
+			}
+			mem := unsafe.Slice(win32.FromLParam[byte](m.data), int(m.rowPitch)*h*3/2)
+			for y := range h * 3 / 2 {
+				copy(mem[y*int(m.rowPitch):], data[i][y*pitch:][:pitch])
+			}
+			wincom.Call(card.ctx, slotContextUnmap, from, 0)
+			wincom.Call(card.ctx, slotContextCopySubresource, tex, uintptr(i), 0, 0, 0, from, 0, 0)
 		}
-		desc := &textureDesc{width: w, height: h, mips: 1, array: slices, format: formatNV12, samples: 1, bind: 0x8}
-		if format == video.P010 {
-			desc.format = formatP010
-		}
-		var tex uintptr
-		if err := mfCheck("CreateTexture2D", wincom.Call(card.dev, slotDeviceCreateTexture2D, uintptr(unsafe.Pointer(desc)),
-			uintptr(unsafe.Pointer(&initial)), uintptr(unsafe.Pointer(&tex)))); err != nil {
-			t.Logf("%v: %v", format, err)
-			continue
-		}
+		defer wincom.Release(from)
 		s := &mfSession{card: card, pool: &mfPool{}}
 		l := mfLayout{format: format, codedW: w, codedH: h}
 		l.crop(2, 4, w-6, h-8)
@@ -143,6 +167,7 @@ func TestMFRing(t *testing.T) {
 			}
 			f.Release()
 		}
+		read++
 		s.ring.close()
 		wincom.Release(tex)
 	}

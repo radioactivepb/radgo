@@ -1,5 +1,7 @@
 package vp9
 
+import "git.radon.win/radon/radgo/radlib/video/internal/codec"
+
 // Reading the coefficients of the transform blocks (6.4.21 to 6.4.26).
 
 // scanOrder is the order of the coefficients of a transform block, and the
@@ -199,7 +201,7 @@ func (t *tileReader) tokens(plane, ref, tx, typ, ctx int) int {
 	// The first reads are written out, on copies that needn't be in memory:
 	// this loop is what decoding high bit rates takes most time for.
 	b := t.b
-	value, rng := b.value, b.rng
+	value, rng := b.Value, b.Range
 	order := &scans[tx][typ]
 	pos := order.pos
 	neighbors := order.neighbors[:len(pos)]
@@ -219,21 +221,21 @@ func (t *tileReader) tokens(plane, ref, tx, typ, ctx int) int {
 		}
 		k := band[c] & 7 % 6
 		p := &probs[k][ctx]
-		if b.count < 4*7 {
+		if b.Count < 4*7 {
 			// Enough for the four reads up to the sign.
-			b.value = value
-			b.fill()
-			value = b.value
+			b.Value = value
+			b.Fill()
+			value = b.Value
 		}
 
 		if !afterZero { // more_coefs doesn't follow ZERO_TOKEN
 			split := 1 + ((rng-1)*uint32(p[0]))>>8
 			big := uint64(split) << 56
 			if value < big {
-				s := norm[uint8(split)] & 7
+				s := codec.Norm[uint8(split)] & 7
 				rng = split << s
 				value <<= s
-				b.count -= int(s)
+				b.Count -= int(s)
 				if t.counting {
 					more[k][ctx][0]++
 				}
@@ -241,10 +243,10 @@ func (t *tileReader) tokens(plane, ref, tx, typ, ctx int) int {
 			}
 			rng -= split
 			value -= big
-			s := norm[uint8(rng)] & 7
+			s := codec.Norm[uint8(rng)] & 7
 			rng <<= s
 			value <<= s
-			b.count -= int(s)
+			b.Count -= int(s)
 			if t.counting {
 				more[k][ctx][1]++
 			}
@@ -254,10 +256,10 @@ func (t *tileReader) tokens(plane, ref, tx, typ, ctx int) int {
 		split := 1 + ((rng-1)*uint32(p[1]))>>8
 		big := uint64(split) << 56
 		if value < big {
-			s := norm[uint8(split)] & 7
+			s := codec.Norm[uint8(split)] & 7
 			rng = split << s
 			value <<= s
-			b.count -= int(s)
+			b.Count -= int(s)
 			if t.counting {
 				tokens[k][ctx][0]++
 			}
@@ -268,20 +270,20 @@ func (t *tileReader) tokens(plane, ref, tx, typ, ctx int) int {
 		}
 		rng -= split
 		value -= big
-		s := norm[uint8(rng)] & 7
+		s := codec.Norm[uint8(rng)] & 7
 		rng <<= s
 		value <<= s
-		b.count -= int(s)
+		b.Count -= int(s)
 		afterZero = false
 
 		v := 1
 		split = 1 + ((rng-1)*uint32(p[2]))>>8
 		big = uint64(split) << 56
 		if value < big {
-			s := norm[uint8(split)] & 7
+			s := codec.Norm[uint8(split)] & 7
 			rng = split << s
 			value <<= s
-			b.count -= int(s)
+			b.Count -= int(s)
 			cache[at] = 1
 			if t.counting {
 				tokens[k][ctx][1]++
@@ -289,15 +291,15 @@ func (t *tileReader) tokens(plane, ref, tx, typ, ctx int) int {
 		} else {
 			rng -= split
 			value -= big
-			s := norm[uint8(rng)] & 7
-			b.rng = rng << s
-			b.value = value << s
-			b.count -= int(s)
+			s := codec.Norm[uint8(rng)] & 7
+			b.Range = rng << s
+			b.Value = value << s
+			b.Count -= int(s)
 			if t.counting {
 				tokens[k][ctx][2]++
 			}
 			v, cache[at] = largeToken(&b, &pareto[p[2]], t.bitDepth)
-			value, rng = b.value, b.rng
+			value, rng = b.Value, b.Range
 		}
 		v = v * dq >> half
 		dq = int(t.dequant[plane][1])
@@ -310,15 +312,15 @@ func (t *tileReader) tokens(plane, ref, tx, typ, ctx int) int {
 			value -= big
 			split = rng - split
 		}
-		s = norm[uint8(split)] & 7
+		s = codec.Norm[uint8(split)] & 7
 		rng = split << s
 		value <<= s
-		b.count -= int(s)
+		b.Count -= int(s)
 		coefs = append(coefs, packCoef(int(at), v))
 	}
-	b.value, b.rng = value, rng
-	if b.count < 0 {
-		b.fill()
+	b.Value, b.Range = value, rng
+	if b.Count < 0 {
+		b.Fill()
 	}
 	t.b, t.out.coefs = b, coefs
 	return c
@@ -326,39 +328,39 @@ func (t *tileReader) tokens(plane, ref, tx, typ, ctx int) int {
 
 // largeToken reads the rest of a token from TWO_TOKEN on, and its extra bits.
 // It returns the coefficient and its energy class.
-func largeToken(b *boolDecoder, p *[8]uint8, bitDepth int) (int, uint8) {
-	if b.read(p[0]) == 0 {
-		if b.read(p[1]) == 0 {
+func largeToken(b *codec.BoolDecoder, p *[8]uint8, bitDepth int) (int, uint8) {
+	if b.Read(p[0]) == 0 {
+		if b.Read(p[1]) == 0 {
 			return 2, 2
 		}
-		return 3 + b.read(p[2]), 3
+		return 3 + b.Read(p[2]), 3
 	}
-	if b.read(p[3]) == 0 {
-		if b.read(p[4]) == 0 {
-			return 5 + b.read(159), 4
+	if b.Read(p[3]) == 0 {
+		if b.Read(p[4]) == 0 {
+			return 5 + b.Read(159), 4
 		}
 		return 7 + extraBits(b, catProbs[2][:2]), 4
 	}
-	if b.read(p[5]) == 0 {
-		if b.read(p[6]) == 0 {
+	if b.Read(p[5]) == 0 {
+		if b.Read(p[6]) == 0 {
 			return 11 + extraBits(b, catProbs[3][:3]), 5
 		}
 		return 19 + extraBits(b, catProbs[4][:4]), 5
 	}
-	if b.read(p[7]) == 0 {
+	if b.Read(p[7]) == 0 {
 		return 35 + extraBits(b, catProbs[5][:5]), 5
 	}
 	v := 0
 	for i := 8; i < bitDepth; i++ {
-		v = 2*v + b.read(255)
+		v = 2*v + b.Read(255)
 	}
 	return 67 + v<<14 + extraBits(b, catProbs[6][:]), 5
 }
 
-func extraBits(b *boolDecoder, probs []uint8) int {
+func extraBits(b *codec.BoolDecoder, probs []uint8) int {
 	v := 0
 	for _, p := range probs {
-		v = 2*v + b.read(p)
+		v = 2*v + b.Read(p)
 	}
 	return v
 }

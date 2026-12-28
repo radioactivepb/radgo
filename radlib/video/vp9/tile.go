@@ -1,13 +1,14 @@
 package vp9
 
 import (
+	"git.radon.win/radon/radgo/radlib/video/internal/codec"
 	hdr "git.radon.win/radon/radgo/radlib/video/internal/vp9"
 )
 
 // tileReader is the first step of decoding: it reads the symbols of a tile.
 type tileReader struct {
 	*frame
-	b                    boolDecoder
+	b                    codec.BoolDecoder
 	probs                *probTables
 	counts               counters
 	counting             bool
@@ -47,7 +48,7 @@ type tileReader struct {
 // start prepares the reader for a tile.
 func (t *tileReader) start(data []byte, miColStart, miColEnd int) {
 	t.miColStart, t.miColEnd = miColStart, miColEnd
-	if err := t.b.init(data); err != nil {
+	if err := initBool(&t.b, data); err != nil {
 		panic(decodeError{err})
 	}
 }
@@ -93,15 +94,15 @@ func (t *tileReader) partition(r, c, bsize int) {
 	var part int
 	switch {
 	case hasRows && hasCols:
-		part = t.b.tree(partitionTree[:], probs[:])
+		part = t.b.Tree(partitionTree[:], probs[:])
 	case hasCols:
 		part = partitionHorz
-		if t.b.read(probs[1]) != 0 {
+		if t.b.Read(probs[1]) != 0 {
 			part = partitionSplit
 		}
 	case hasRows:
 		part = partitionVert
-		if t.b.read(probs[2]) != 0 {
+		if t.b.Read(probs[2]) != 0 {
 			part = partitionSplit
 		}
 	default:
@@ -226,7 +227,7 @@ func (t *tileReader) readSkip() {
 	if t.left != nil && t.left.skip {
 		ctx++
 	}
-	v := t.b.read(t.probs.skip[ctx])
+	v := t.b.Read(t.probs.skip[ctx])
 	if t.counting {
 		t.counts.skip[ctx][v]++
 	}
@@ -257,7 +258,7 @@ func (t *tileReader) readTxSize(allowSelect bool) {
 	if above+left > largest {
 		ctx = 1
 	}
-	v := t.b.tree(txSizeTrees[largest], t.probs.tx[largest][ctx][:])
+	v := t.b.Tree(txSizeTrees[largest], t.probs.tx[largest][ctx][:])
 	if t.counting {
 		t.counts.tx[largest][ctx][v]++
 	}
@@ -269,7 +270,7 @@ func (t *tileReader) intraFrameModes() {
 	s := &t.hdr.Segmentation
 	id := 0
 	if s.Enabled && s.UpdateMap {
-		id = t.b.tree(segmentTree[:], s.TreeProbs[:])
+		id = t.b.Tree(segmentTree[:], s.TreeProbs[:])
 		t.setSegmentMap(id)
 	}
 	t.setSegment(id)
@@ -279,7 +280,7 @@ func (t *tileReader) intraFrameModes() {
 	above := t.aboveModes[2*t.miCol:][:2*t.width8]
 	left := t.leftModes[2*(t.miRow&7):][:2*t.height8]
 	if t.size >= block8x8 {
-		m := uint8(t.b.tree(intraModeTree[:], kfYModeProbs[above[0]][left[0]][:]))
+		m := uint8(t.b.Tree(intraModeTree[:], kfYModeProbs[above[0]][left[0]][:]))
 		b.mode = m
 		b.subModes = [4]uint8{m, m, m, m}
 		for i := range above {
@@ -292,7 +293,7 @@ func (t *tileReader) intraFrameModes() {
 		w, h := int(num4x4BlocksWide[t.size]), int(num4x4BlocksHigh[t.size])
 		for y := 0; y < 2; y += h {
 			for x := 0; x < 2; x += w {
-				m := uint8(t.b.tree(intraModeTree[:], kfYModeProbs[above[x]][left[y]][:]))
+				m := uint8(t.b.Tree(intraModeTree[:], kfYModeProbs[above[x]][left[y]][:]))
 				t.setSubModes(x, y, w, h, m)
 				above[x], above[x+w-1] = m, m
 				left[y], left[y+h-1] = m, m
@@ -300,7 +301,7 @@ func (t *tileReader) intraFrameModes() {
 			}
 		}
 	}
-	b.uvMode = uint8(t.b.tree(intraModeTree[:], kfUvModeProbs[b.mode][:]))
+	b.uvMode = uint8(t.b.Tree(intraModeTree[:], kfUvModeProbs[b.mode][:]))
 }
 
 func (t *tileReader) setSubModes(x, y, w, h int, m uint8) {
@@ -317,7 +318,7 @@ func (t *tileReader) interSegment() {
 	id := 0
 	if s.Enabled {
 		if s.UpdateMap && !s.TemporalUpdate {
-			id = t.b.tree(segmentTree[:], s.TreeProbs[:])
+			id = t.b.Tree(segmentTree[:], s.TreeProbs[:])
 			t.setSegmentMap(id)
 		} else {
 			// get_segment_id
@@ -331,9 +332,9 @@ func (t *tileReader) interSegment() {
 		}
 		if s.UpdateMap && s.TemporalUpdate {
 			above, left := t.aboveSegPred[t.miCol:][:t.width8], t.leftSegPred[t.miRow&7:][:t.height8]
-			predicted := uint8(t.b.read(s.PredProbs[above[0]+left[0]]))
+			predicted := uint8(t.b.Read(s.PredProbs[above[0]+left[0]]))
 			if predicted == 0 {
-				id = t.b.tree(segmentTree[:], s.TreeProbs[:])
+				id = t.b.Tree(segmentTree[:], s.TreeProbs[:])
 			}
 			for i := range above {
 				above[i] = predicted
@@ -384,7 +385,7 @@ func (t *tileReader) readIsInter() bool {
 	case t.above != nil && t.aboveIntra, t.left != nil && t.leftIntra:
 		ctx = 2
 	}
-	v := t.b.read(t.probs.isInter[ctx])
+	v := t.b.Read(t.probs.isInter[ctx])
 	if t.counting {
 		t.counts.isInter[ctx][v]++
 	}
@@ -395,7 +396,7 @@ func (t *tileReader) readIsInter() bool {
 func (t *tileReader) intraModes() {
 	b := &t.blk
 	read := func(ctx int) uint8 {
-		m := t.b.tree(intraModeTree[:], t.probs.yMode[ctx][:])
+		m := t.b.Tree(intraModeTree[:], t.probs.yMode[ctx][:])
 		if t.counting {
 			t.counts.yMode[ctx][m]++
 		}
@@ -413,7 +414,7 @@ func (t *tileReader) intraModes() {
 			}
 		}
 	}
-	m := t.b.tree(intraModeTree[:], t.probs.uvMode[b.mode][:])
+	m := t.b.Tree(intraModeTree[:], t.probs.uvMode[b.mode][:])
 	if t.counting {
 		t.counts.uvMode[b.mode][m]++
 	}
@@ -477,7 +478,7 @@ func (t *tileReader) interModes() {
 }
 
 func (t *tileReader) readInterMode() uint8 {
-	v := t.b.tree(interModeTree[:], t.probs.interMode[t.modeContext][:])
+	v := t.b.Tree(interModeTree[:], t.probs.interMode[t.modeContext][:])
 	if t.counting {
 		t.counts.interMode[t.modeContext][v]++
 	}
@@ -499,7 +500,7 @@ func (t *tileReader) readInterpFilter() uint8 {
 	case left == 3:
 		ctx = above
 	}
-	v := t.b.tree(interpFilterTree[:], t.probs.interpFilter[ctx&3][:])
+	v := t.b.Tree(interpFilterTree[:], t.probs.interpFilter[ctx&3][:])
 	if t.counting {
 		t.counts.interpFilter[ctx&3][v]++
 	}
@@ -518,7 +519,7 @@ func (t *tileReader) readRefFrames() {
 	compound := t.comp.referenceMode == compoundReference
 	if t.comp.referenceMode == referenceModeSelect {
 		ctx := t.compModeContext()
-		v := t.b.read(t.probs.compMode[ctx])
+		v := t.b.Read(t.probs.compMode[ctx])
 		if t.counting {
 			t.counts.compMode[ctx][v]++
 		}
@@ -527,7 +528,7 @@ func (t *tileReader) readRefFrames() {
 	if compound {
 		idx := t.signBias(t.comp.compFixedRef)
 		ctx := t.compRefContext()
-		v := t.b.read(t.probs.compRef[ctx])
+		v := t.b.Read(t.probs.compRef[ctx])
 		if t.counting {
 			t.counts.compRef[ctx][v]++
 		}
@@ -536,7 +537,7 @@ func (t *tileReader) readRefFrames() {
 		return
 	}
 	ctx := t.singleRefContext1()
-	v := t.b.read(t.probs.singleRef[ctx][0])
+	v := t.b.Read(t.probs.singleRef[ctx][0])
 	if t.counting {
 		t.counts.singleRef[ctx][0][v]++
 	}
@@ -545,7 +546,7 @@ func (t *tileReader) readRefFrames() {
 		return
 	}
 	ctx = t.singleRefContext2()
-	v = t.b.read(t.probs.singleRef[ctx][1])
+	v = t.b.Read(t.probs.singleRef[ctx][1])
 	if t.counting {
 		t.counts.singleRef[ctx][1][v]++
 	}
@@ -570,7 +571,7 @@ func (t *tileReader) assignMv(refs int) (m [2]mv) {
 // readMv is read_mv.
 func (t *tileReader) readMv(best mv) mv {
 	hp := t.hdr.AllowHighPrecisionMV && useMvHp(best)
-	joint := t.b.tree(mvJointTree[:], t.probs.mvJoint[:])
+	joint := t.b.Tree(mvJointTree[:], t.probs.mvJoint[:])
 	if t.counting {
 		t.counts.mvJoint[joint]++
 	}
@@ -591,24 +592,24 @@ func (t *tileReader) readMv(best mv) mv {
 // readMvComponent is read_mv_component.
 func (t *tileReader) readMvComponent(comp int, useHp bool) int {
 	p, b := t.probs, &t.b
-	sign := b.read(p.mvSign[comp])
-	class := b.tree(mvClassTree[:], p.mvClass[comp][:])
+	sign := b.Read(p.mvSign[comp])
+	class := b.Tree(mvClassTree[:], p.mvClass[comp][:])
 	var d, fr, mag int
 	hp := 1
 	if class == 0 {
-		d = b.read(p.mvClass0Bit[comp])
-		fr = b.tree(mvFrTree[:], p.mvClass0Fr[comp][d][:])
+		d = b.Read(p.mvClass0Bit[comp])
+		fr = b.Tree(mvFrTree[:], p.mvClass0Fr[comp][d][:])
 		if useHp {
-			hp = b.read(p.mvClass0Hp[comp])
+			hp = b.Read(p.mvClass0Hp[comp])
 		}
 	} else {
 		for i := 0; i < class; i++ {
-			d |= b.read(p.mvBits[comp][i]) << i
+			d |= b.Read(p.mvBits[comp][i]) << i
 		}
 		mag = 2 << (class + 2)
-		fr = b.tree(mvFrTree[:], p.mvFr[comp][:])
+		fr = b.Tree(mvFrTree[:], p.mvFr[comp][:])
 		if useHp {
-			hp = b.read(p.mvHp[comp])
+			hp = b.Read(p.mvHp[comp])
 		}
 	}
 	mag += (d<<3 | fr<<1 | hp) + 1

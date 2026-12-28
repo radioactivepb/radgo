@@ -108,7 +108,7 @@ func (f *frame) decodeTiles(packet []byte, p *hdr.Picture, probs *probTables, co
 			counts.add(&t.counts)
 			mu.Unlock()
 		}
-		t.frame, t.probs, t.out, t.above, t.left, t.dequant, t.b = nil, nil, nil, nil, nil, nil, boolDecoder{}
+		t.frame, t.probs, t.out, t.above, t.left, t.dequant, t.b = nil, nil, nil, nil, nil, nil, codec.BoolDecoder{}
 		give(&f.d.pools, &f.d.pools.readers, t)
 	}
 	if f.threads == 1 {

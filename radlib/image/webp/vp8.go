@@ -4,6 +4,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"math/bits"
+
+	"git.radon.win/radon/radgo/radlib/internal/vp8data"
 )
 
 // VP8 lossy key frames (RFC 6386). The decoder follows libwebp's
@@ -389,15 +391,15 @@ func (d *vp8Decoder) parseQuant() {
 			q = baseQ
 		}
 		m := &d.dqm[i]
-		m.y1[0] = int(dcTable[clipQ(q+dqy1DC, 127)])
-		m.y1[1] = int(acTable[clipQ(q, 127)])
-		m.y2[0] = int(dcTable[clipQ(q+dqy2DC, 127)]) * 2
-		m.y2[1] = (int(acTable[clipQ(q+dqy2AC, 127)]) * 101581) >> 16
+		m.y1[0] = int(vp8data.DC[clipQ(q+dqy1DC, 127)])
+		m.y1[1] = int(vp8data.AC[clipQ(q, 127)])
+		m.y2[0] = int(vp8data.DC[clipQ(q+dqy2DC, 127)]) * 2
+		m.y2[1] = (int(vp8data.AC[clipQ(q+dqy2AC, 127)]) * 101581) >> 16
 		if m.y2[1] < 8 {
 			m.y2[1] = 8
 		}
-		m.uv[0] = int(dcTable[clipQ(q+dquvDC, 117)])
-		m.uv[1] = int(acTable[clipQ(q+dquvAC, 127)])
+		m.uv[0] = int(vp8data.DC[clipQ(q+dquvDC, 117)])
+		m.uv[1] = int(vp8data.AC[clipQ(q+dquvAC, 127)])
 	}
 }
 
@@ -407,8 +409,8 @@ func (d *vp8Decoder) parseProba() {
 		for b := 0; b < 8; b++ {
 			for c := 0; c < 3; c++ {
 				for p := 0; p < 11; p++ {
-					v := coeffsProba0[t][b][c][p]
-					if br.bit(coeffsUpdateProba[t][b][c][p]) == 1 {
+					v := vp8data.CoefProbs[t][b][c][p]
+					if br.bit(vp8data.CoefUpdates[t][b][c][p]) == 1 {
 						v = uint8(br.value8(8))
 					}
 					d.bands[t][b][c][p] = v
@@ -595,7 +597,7 @@ func (d *vp8Decoder) parseIntraMode(mbx int, mb *mbData) {
 		for y := 0; y < 4; y++ {
 			ymode := left[y]
 			for x := 0; x < 4; x++ {
-				p := &bmodesProba[top[x]][ymode]
+				p := &vp8data.BlockModes[top[x]][ymode]
 				switch {
 				case br.bit(p[0]) == 0:
 					ymode = bDC

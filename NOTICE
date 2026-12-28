@@ -885,13 +885,15 @@ License:
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
 
-23. libwebp (radlib/image/webp)
--------------------------------
+23. libwebp and RFC 6386 (radlib/image/webp, radlib/video/vp8)
+--------------------------------------------------------------
 
-The VP8 tables of radlib/image/webp (vp8tables.go: quantizer steps,
-coefficient and mode probabilities) are those of RFC 6386, laid out as in
-libwebp (https://chromium.googlesource.com/webm/libwebp). The RFC's code
-and libwebp are under the BSD 3-Clause License:
+The VP8 tables of radlib/image/webp and radlib/video/vp8 (in
+radlib/internal/vp8data and vp8/tables.go: quantizer steps, probabilities
+of coefficients, modes and motion vectors, interpolation filters) are those
+of RFC 6386, the first of them laid out as in libwebp
+(https://chromium.googlesource.com/webm/libwebp). The RFC's code and
+libwebp are under the BSD 3-Clause License:
 
     Copyright (c) 2010, Google Inc. All rights reserved.
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -97,7 +98,14 @@ const (
 	aceDeniedCallback        = 0xA
 	aceAllowedCallbackObject = 0xB
 	aceDeniedCallbackObject  = 0xC
+	aceObjectInherit         = 0x01
+	aceContainerInherit      = 0x02
 	aceInheritOnly           = 0x08
+)
+
+const (
+	sidCreatorOwner = "S-1-3-0"
+	sidCreatorGroup = "S-1-3-1"
 )
 
 // winACE is one access control entry.
@@ -184,8 +192,107 @@ func checkWindows(fsys winFS, p string) error {
 			return err
 		}
 	}
+	return checkWinFolders(fsys, winDir(p))
+}
+
+// checkWinFolder is the rule for a folder that programs are to be put in.
+func checkWinFolder(fsys winFS, p string) error {
+	if err := winDirForm(p); err != nil {
+		return err
+	}
+	fp, err := fsys.finalPath(p)
+	if err != nil {
+		return &PathError{p, "final path: " + err.Error()}
+	}
+	fp, ok := strings.CutPrefix(fp, `\\?\`)
+	if !ok || !strings.EqualFold(fp, p) {
+		return &PathError{p, "is not its own final path " + strconv.Quote(fp) + " (a short name, a link or a junction)"}
+	}
+	if t := fsys.driveType(p[:3]); t != driveFixed {
+		return &PathError{p, fmt.Sprintf("not on a fixed drive (drive type %d)", t)}
+	}
+	if err := checkWinFolders(fsys, p); err != nil {
+		return err
+	}
+	// More than for a program that is there already: with the first two an
+	// empty folder can be made a junction, and what new files inherit counts.
+	o, err := fsys.object(p)
+	if err != nil {
+		return &PathError{p, err.Error()}
+	}
+	if err := checkACL(p, o, badExeDir|fileWriteEA|fileWriteAttributes); err != nil {
+		return err
+	}
+	return checkInherited(p, o, badFile|badExeDir)
+}
+
+// checkInherited refuses an entry of o that gives an untrusted SID a right in
+// bad on what is made in the folder p. CREATOR OWNER and GROUP are whoever
+// makes it.
+func checkInherited(p string, o winObject, bad uint32) error {
+	for _, a := range o.DACL {
+		if a.Flags&(aceObjectInherit|aceContainerInherit) == 0 || a.SID == sidCreatorOwner || a.SID == sidCreatorGroup {
+			continue
+		}
+		a.Flags &^= aceInheritOnly
+		in := winObject{Owner: o.Owner, DACL: []winACE{a}}
+		if err := checkACL(p, in, bad); err != nil {
+			var pe *PathError
+			if errors.As(err, &pe) {
+				pe.Reason = "gives rights to what is put in it: " + pe.Reason
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+// builtinAdmin reports whether sid is the built-in Administrator of a
+// computer or domain, or a domain's administrators.
+func builtinAdmin(sid string) bool {
+	return strings.HasPrefix(sid, "S-1-5-21-") && (strings.HasSuffix(sid, "-500") || strings.HasSuffix(sid, "-512"))
+}
+
+// checkMenuFolder is the rule for the common Start menu, dir, where an
+// administrator's program writes a shortcut that nothing trusts later. below
+// is the folder that need not be looked at any more, with those above it.
+// Windows itself and others give accounts rights to delete there, and
+// administrators' accounts more; admin says which those are.
+func checkMenuFolder(fsys winFS, dir, below string, admin func(sid string) bool) error {
+	if err := winDirForm(dir); err != nil {
+		return err
+	}
+	o, err := fsys.object(dir)
+	if err != nil {
+		return &PathError{dir, err.Error()}
+	}
+	o.DACL = slices.DeleteFunc(slices.Clone(o.DACL), func(a winACE) bool { return admin(a.SID) })
+	if err := checkACL(dir, o, badExeDir&^(fileDeleteChild|rightDelete)|fileWriteAttributes); err != nil {
+		return err
+	}
+	// The shortcut inherits from the folder. Deleting it is no harm either.
+	if err := checkInherited(dir, o, badFile&^rightDelete); err != nil {
+		return err
+	}
+	for d := dir; len(d) > 3 && !strings.EqualFold(d, below); d = winDir(d) {
+		o, err := fsys.object(d)
+		if err != nil {
+			return &PathError{d, err.Error()}
+		}
+		switch {
+		case o.Attrs&fileAttrReparse != 0:
+			return &PathError{d, "is a reparse point (link or junction)"}
+		case o.Attrs&fileAttrDirectory == 0:
+			return &PathError{d, "not a folder"}
+		}
+	}
+	return nil
+}
+
+// checkWinFolders checks the program's folder dir and every folder above it.
+func checkWinFolders(fsys winFS, dir string) error {
 	bad := uint32(badExeDir)
-	for dir := winDir(p); ; dir = winDir(dir) {
+	for ; ; dir = winDir(dir) {
 		if len(dir) == 3 {
 			// The drive root cannot be renamed, so DELETE there does
 			// not matter; when it is the program's own folder, the
@@ -235,6 +342,17 @@ func winDir(p string) string {
 // ".." component, none ending in a dot or space (Windows drops those, so
 // two names would open one file), and a .exe name.
 func winPathForm(p string) error {
+	if err := winDirForm(p); err != nil {
+		return err
+	}
+	if !strings.EqualFold(p[len(p)-4:], ".exe") {
+		return &PathError{p, "not a .exe file"}
+	}
+	return nil
+}
+
+// winDirForm is winPathForm for a folder.
+func winDirForm(p string) error {
 	bad := func(why string) error { return &PathError{p, why} }
 	if len(p) < 4 || !(p[0] >= 'A' && p[0] <= 'Z' || p[0] >= 'a' && p[0] <= 'z') || p[1] != ':' || p[2] != '\\' {
 		return bad(`not an absolute X:\ path`)
@@ -254,9 +372,6 @@ func winPathForm(p string) error {
 				return bad("has a control character")
 			}
 		}
-	}
-	if !strings.EqualFold(p[len(p)-4:], ".exe") {
-		return bad("not a .exe file")
 	}
 	return nil
 }

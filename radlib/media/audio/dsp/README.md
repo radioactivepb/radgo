@@ -6,15 +6,19 @@
 import "git.radon.win/radon/radgo/radlib/media/audio/dsp"
 ```
 
-Package dsp has the filters between an audio decoder and what takes its samples: a sample rate converter, a channel mapper, a gain with a limiter, a tempo changer and a mixer.
+Package dsp has the filters between an audio decoder and what takes its samples: a sample rate converter, a channel mapper, an equalizer, a gain with a limiter, a tempo changer and a mixer. It also tells what the sound is like, for level meters and visualizers.
 
 Each filter is an audio.Source that reads from another audio.Source, so they chain, and whatever takes a Source (playback, a file writer) can use the end of the chain:
 
 - Resampler changes the sample rate.
 - Remix changes the channels, such as 5.1 to stereo, by their speakers.
+- Equalizer raises and lowers parts of the spectrum.
 - Gain changes the volume and keeps the result within full scale.
 - Tempo plays faster or slower without a change of pitch.
 - Mixer adds several sources into one.
+- Tap changes nothing and keeps the latest samples to look at.
+
+What a Tap keeps, or any other slice of samples, can be measured: Levels gives peak and RMS of each channel, and a Spectrum the level at each frequency or in bands.
 
 ### Quick start
 
@@ -38,9 +42,25 @@ func convert(dec audio.Source) (audio.Source, error) {
 }
 ```
 
-Put a Remix that reduces the channels first, since everything after it then has less to do, and a Gain last: a Tempo (up to 1.42 times), a Resampler (slightly) and a Mixer (by the number of its inputs) can go above full scale even when their sources do not, and the Gain brings that back.
+Put a Remix that reduces the channels first, since everything after it then has less to do, and a Gain last but for a Tap: an Equalizer with raised bands, a Tempo (up to 1.42 times), a Resampler (slightly) and a Mixer (by the number of its inputs) can go above full scale even when their sources do not, and the Gain brings that back.
 
 Make the filters with their constructors; their zero values are not usable.
+
+### Showing what is heard
+
+A player reads ahead of what comes out of the speakers, so a meter must not show the samples read last. Put a Tap at the end of the chain and ask it for those around the position that is heard:
+
+```
+spec, err := dsp.NewSpectrum(tap.Format(), nil)
+// ...
+window := make([]float32, spec.Size()*tap.Format().Channels)
+bars := make([]float32, 32)
+// At every frame of the display:
+tap.Window(window, player.Position()+int64(spec.Size()/2))
+spec.Bands(bars, window) // in dB; 0 is a tone at full scale
+```
+
+The window is centred on the position, since a Spectrum weighs the middle of its window the most. The half behind it is there because the player reads ahead by its latency, 100 ms by default.
 
 ### Reading, errors and seeking
 
@@ -55,7 +75,7 @@ Filters keep samples between calls. After the source was moved, such as with aud
 
 To seek while the end of a chain plays, use sound.Player.Do of sys/sound, which keeps the player from reading meanwhile and drops what it has queued: in the function given to Do call SeekFrame of the decoder, then Reset of the last filter. SeekFrame of the player itself works only for a decoder without filters behind it.
 
-Reads and Reset belong to one goroutine at a time, as with every Source. The methods whose doc says so, among them everything that changes a gain or the speed, may be called from any goroutine while another one reads. Such a change is ramped or blended in, so it does not click.
+Reads and Reset belong to one goroutine at a time, as with every Source. The methods whose doc says so, among them everything that changes a gain, the speed or the bands, may be called from any goroutine while another one reads. Such a change is ramped or blended in, so it does not click.
 
 The constructors panic when the source is nil.
 
@@ -71,7 +91,7 @@ The memory of a filter depends on its format, not on the length of the stream. A
 
 ### Status
 
-Experimental: the filters may still change; the interfaces of media/audio they work on are stable. The resampler and the channel factors are checked against ffmpeg, the rest by measurement. Not there yet: joining sources without a gap, looping, a source over samples in memory, pausing an input of a Mixer, pan, dither for files of 16 bits, a limiter for the wave between the samples (true peak), and a filter that changes the pitch.
+Experimental: the filters may still change; the interfaces of media/audio they work on are stable. The resampler, the channel factors and the equalizer are checked against ffmpeg, the rest by measurement. Not there yet: joining sources without a gap, looping, a source over samples in memory, pausing an input of a Mixer, pan, dither for files of 16 bits, a limiter for the wave between the samples (true peak), and a filter that changes the pitch.
 
 <details><summary>Example</summary>
 <p>
@@ -215,6 +235,20 @@ func main() {
 
 - [Constants](<#constants>)
 - [Variables](<#variables>)
+- [func Levels(dst []ChannelLevel, samples []float32)](<#Levels>)
+- [type Band](<#Band>)
+  - [func GraphicBands(gains [10]float64) []Band](<#GraphicBands>)
+- [type BandType](<#BandType>)
+- [type ChannelLevel](<#ChannelLevel>)
+- [type Equalizer](<#Equalizer>)
+  - [func NewEqualizer(src audio.Source, opt \*EqualizerOptions) (\*Equalizer, error)](<#NewEqualizer>)
+  - [func (e \*Equalizer) Bands() []Band](<#Equalizer.Bands>)
+  - [func (e \*Equalizer) Format() audio.Format](<#Equalizer.Format>)
+  - [func (e \*Equalizer) ReadFloat32(dst []float32) (int, error)](<#Equalizer.ReadFloat32>)
+  - [func (e \*Equalizer) Reset()](<#Equalizer.Reset>)
+  - [func (e \*Equalizer) Response(freq float64) float64](<#Equalizer.Response>)
+  - [func (e \*Equalizer) SetBands(bands []Band) error](<#Equalizer.SetBands>)
+- [type EqualizerOptions](<#EqualizerOptions>)
 - [type Gain](<#Gain>)
   - [func NewGain(src audio.Source, opt \*GainOptions) (\*Gain, error)](<#NewGain>)
   - [func (g \*Gain) Format() audio.Format](<#Gain.Format>)
@@ -251,6 +285,21 @@ func main() {
   - [func (r \*Resampler) ReadFloat32(dst []float32) (int, error)](<#Resampler.ReadFloat32>)
   - [func (r \*Resampler) Reset()](<#Resampler.Reset>)
 - [type ResamplerOptions](<#ResamplerOptions>)
+- [type Spectrum](<#Spectrum>)
+  - [func NewSpectrum(f audio.Format, opt \*SpectrumOptions) (\*Spectrum, error)](<#NewSpectrum>)
+  - [func (s \*Spectrum) Band(i, count int) (low, high float64)](<#Spectrum.Band>)
+  - [func (s \*Spectrum) Bands(dst, samples []float32)](<#Spectrum.Bands>)
+  - [func (s \*Spectrum) Bins(dst, samples []float32)](<#Spectrum.Bins>)
+  - [func (s \*Spectrum) Size() int](<#Spectrum.Size>)
+- [type SpectrumOptions](<#SpectrumOptions>)
+- [type Tap](<#Tap>)
+  - [func NewTap(src audio.Source, opt \*TapOptions) (\*Tap, error)](<#NewTap>)
+  - [func (t \*Tap) Format() audio.Format](<#Tap.Format>)
+  - [func (t \*Tap) Frames() int64](<#Tap.Frames>)
+  - [func (t \*Tap) ReadFloat32(dst []float32) (int, error)](<#Tap.ReadFloat32>)
+  - [func (t \*Tap) Reset()](<#Tap.Reset>)
+  - [func (t \*Tap) Window(dst []float32, end int64) int](<#Tap.Window>)
+- [type TapOptions](<#TapOptions>)
 - [type Tempo](<#Tempo>)
   - [func NewTempo(src audio.Source, opt \*TempoOptions) (\*Tempo, error)](<#NewTempo>)
   - [func (t \*Tempo) Format() audio.Format](<#Tempo.Format>)
@@ -264,6 +313,26 @@ func main() {
 
 ## Constants
 
+<a name="MaxBandGain"></a>
+
+```go
+const (
+    // MaxBandGain is the most that a Band can raise or lower, in dB.
+    MaxBandGain = 24
+    // MaxBands is the most bands an Equalizer takes.
+    MaxBands = 64
+)
+```
+
+<a name="MinSpectrumSize"></a>The sizes that a Spectrum can have.
+
+```go
+const (
+    MinSpectrumSize = 64
+    MaxSpectrumSize = 1 << 16
+)
+```
+
 <a name="MinSpeed"></a>The speeds that Tempo can play at.
 
 ```go
@@ -271,6 +340,12 @@ const (
     MinSpeed = 0.5
     MaxSpeed = 3.0
 )
+```
+
+<a name="Floor"></a>Floor is the lowest level in dB that Levels and a Spectrum report. It stands for silence.
+
+```go
+const Floor = -120
 ```
 
 <a name="MaxGain"></a>MaxGain is the highest gain of Gain and of a mixer input, in dB.
@@ -283,6 +358,12 @@ const MaxGain = 60
 
 ```go
 const MaxSampleRate = 1 << 22
+```
+
+<a name="MaxTapHistory"></a>MaxTapHistory is the longest History of a Tap.
+
+```go
+const MaxTapHistory = 30 * time.Second
 ```
 
 ## Variables
@@ -314,6 +395,299 @@ var (
     // Mixer.Close, and by Input.Err for the inputs that Close took out.
     ErrClosed = errors.New("dsp: mixer is closed")
 )
+```
+
+<a name="ErrBand"></a>ErrBand means that a Band cannot be used.
+
+```go
+var ErrBand = errors.New("dsp: band not usable")
+```
+
+<a name="Levels"></a>
+## func Levels
+
+```go
+func Levels(dst []ChannelLevel, samples []float32)
+```
+
+Levels measures interleaved samples with len(dst) channels, one entry of dst for each, for a level meter. Samples that are not numbers count as silence. Without any whole frame all entries are Floor.
+
+It measures the slice as a whole and holds nothing between calls. A meter usually takes the last 50 ms or so from a Tap and lets its bar fall slowly:
+
+```
+dsp.Levels(levels, window)
+for i, l := range levels {
+	shown[i] = max(l.Peak, shown[i]-fall) // fall: dB since the last frame
+}
+```
+
+<a name="Band"></a>
+## type Band
+
+Band is one filter of an Equalizer. A band whose frequency is not below half the sample rate does nothing, so the same bands fit any file.
+
+```go
+type Band struct {
+    // Type is what the band does. The zero value is Peak.
+    Type BandType
+    // Freq is the frequency in Hz, more than 0: the middle of a Peak, the
+    // half way point of a shelf, the -3 dB point of a LowPass or HighPass
+    // with the default Q.
+    Freq float64
+    // Gain is what a Peak or a shelf adds in dB, from -MaxBandGain to
+    // MaxBandGain; a band with 0 does nothing and costs nothing. LowPass
+    // and HighPass ignore it.
+    Gain float64
+    // Q says how narrow the band is, from 0.05 to 50; higher is narrower.
+    // Zero means 1.414 for a Peak (one octave) and 0.707 for the others
+    // (the flattest shape).
+    Q   float64
+}
+```
+
+<a name="GraphicBands"></a>
+### func GraphicBands
+
+```go
+func GraphicBands(gains [10]float64) []Band
+```
+
+GraphicBands returns the ten octave bands of a graphic equalizer, at 31.25 Hz to 16 kHz, with the given gains in dB.
+
+<a name="BandType"></a>
+## type BandType
+
+BandType is what a Band of an Equalizer does.
+
+```go
+type BandType int
+```
+
+<a name="Peak"></a>
+
+```go
+const (
+    // Peak raises or lowers the sound around Freq and leaves what is far
+    // from it: the bell of a parametric or graphic equalizer.
+    Peak BandType = iota
+    // LowShelf raises or lowers everything below Freq: a bass control.
+    LowShelf
+    // HighShelf raises or lowers everything above Freq: a treble control.
+    HighShelf
+    // LowPass takes away what is above Freq, 12 dB for each octave.
+    LowPass
+    // HighPass takes away what is below Freq, 12 dB for each octave.
+    HighPass
+)
+```
+
+<a name="ChannelLevel"></a>
+## type ChannelLevel
+
+ChannelLevel is how loud one channel is, in dB relative to full scale: 0 is the largest sample that plays without clipping.
+
+```go
+type ChannelLevel struct {
+    // Peak is the largest sample, which tells how near to clipping the
+    // sound is.
+    Peak float32
+    // RMS is the root mean square, which is nearer to how loud it sounds.
+    // A sine at full scale has -3 dB.
+    RMS float32
+}
+```
+
+<a name="Equalizer"></a>
+## type Equalizer
+
+Equalizer is an audio.Source that changes how loud parts of the spectrum of another are: a graphic or parametric equalizer, or bass and treble controls. All channels are treated the same.
+
+The bands can change at any time, from any goroutine. The change is blended in over 20 ms, so a slider can be dragged while the music plays.
+
+Raised bands can bring the sound above full scale. Put a Gain behind the Equalizer, whose limiter takes care of that; a negative gain there (a preamp) keeps the limiter from having to work.
+
+While no band does anything the samples pass bit for bit. The time needed grows with the number of bands that do something: ten of them on 48 kHz stereo take well under 1% of one core of a desktop computer. The output has no delay.
+
+Make an Equalizer with NewEqualizer. Use it from one goroutine at a time, except for SetBands, Bands and Response, which are safe to call from any.
+
+```go
+type Equalizer struct {
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+An equalizer with more bass, a limiter for what that makes too loud, and a Tap for the meters.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"math"
+
+	"git.radon.win/radon/radgo/radlib/media/audio"
+	"git.radon.win/radon/radgo/radlib/media/audio/dsp"
+)
+
+// beep is a source of a sine wave, as an example of a source of your own.
+type beep struct {
+	f      audio.Format
+	hz     float64
+	at, to int
+}
+
+func (b *beep) Format() audio.Format { return b.f }
+
+func (b *beep) ReadFloat32(dst []float32) (int, error) {
+	ch := b.f.Channels
+	if len(dst) < ch {
+		return 0, io.ErrShortBuffer
+	}
+	if b.at == b.to {
+		return 0, io.EOF
+	}
+	n := min(len(dst)/ch, b.to-b.at)
+	for i := range n {
+		v := float32(math.Sin(2 * math.Pi * b.hz * float64(b.at) / float64(b.f.SampleRate)))
+		for c := range ch {
+			dst[i*ch+c] = v
+		}
+		b.at++
+	}
+	return n * ch, nil
+}
+
+func newBeep(rate, channels int, hz float64) *beep {
+	f := audio.Format{SampleRate: rate, Channels: channels, Layout: audio.DefaultLayout(channels), BitsPerSample: 16}
+	return &beep{f: f, hz: hz, to: rate}
+}
+
+// readAll returns the frames of src and the highest sample.
+func readAll(src audio.Source) (frames int, peak float32, err error) {
+	buf := make([]float32, 1024*src.Format().Channels)
+	for {
+		n, err := src.ReadFloat32(buf)
+		for _, v := range buf[:n] {
+			peak = max(peak, v, -v)
+		}
+		frames += n / src.Format().Channels
+		if err == io.EOF {
+			return frames, peak, nil
+		}
+		if err != nil && !errors.Is(err, audio.ErrDamaged) {
+			return frames, peak, err
+		}
+	}
+}
+
+func main() {
+	eq, err := dsp.NewEqualizer(newBeep(48000, 2, 100), &dsp.EqualizerOptions{
+		Bands: []dsp.Band{{Type: dsp.LowShelf, Freq: 200, Gain: 6}},
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	limited, err := dsp.NewGain(eq, nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	frames, peak, err := readAll(limited)
+	fmt.Printf("%d frames, peak %.2f, %v\n", frames, peak, err)
+	fmt.Printf("at 100 Hz %+.1f dB, at 5 kHz %+.1f dB\n", eq.Response(100), eq.Response(5000))
+}
+```
+
+#### Output
+
+```
+48000 frames, peak 1.00, <nil>
+at 100 Hz +5.6 dB, at 5 kHz +0.0 dB
+```
+
+</p>
+</details>
+
+<a name="NewEqualizer"></a>
+### func NewEqualizer
+
+```go
+func NewEqualizer(src audio.Source, opt *EqualizerOptions) (*Equalizer, error)
+```
+
+NewEqualizer returns an Equalizer that reads src. Nil options mean no bands. The errors are ErrFormat, ErrTooLarge and ErrBand.
+
+<a name="Equalizer.Bands"></a>
+### func (\*Equalizer) Bands
+
+```go
+func (e *Equalizer) Bands() []Band
+```
+
+Bands returns a copy of the bands that were set last. It is safe to call from any goroutine.
+
+<a name="Equalizer.Format"></a>
+### func (\*Equalizer) Format
+
+```go
+func (e *Equalizer) Format() audio.Format
+```
+
+Format returns the format of the source.
+
+<a name="Equalizer.ReadFloat32"></a>
+### func (\*Equalizer) ReadFloat32
+
+```go
+func (e *Equalizer) ReadFloat32(dst []float32) (int, error)
+```
+
+ReadFloat32 implements audio.Source.
+
+<a name="Equalizer.Reset"></a>
+### func (\*Equalizer) Reset
+
+```go
+func (e *Equalizer) Reset()
+```
+
+Reset forgets all samples and errors, and calls Reset of the source if it has that method. The bands that were set apply at once, without a blend.
+
+<a name="Equalizer.Response"></a>
+### func (\*Equalizer) Response
+
+```go
+func (e *Equalizer) Response(freq float64) float64
+```
+
+Response returns what the bands that were set last do to a tone of freq Hz, in dB, to draw the curve of the equalizer. It is safe to call from any goroutine.
+
+<a name="Equalizer.SetBands"></a>
+### func (\*Equalizer) SetBands
+
+```go
+func (e *Equalizer) SetBands(bands []Band) error
+```
+
+SetBands replaces the bands. They act in the order given. If one of them cannot be used, or there are more than MaxBands, the error matches ErrBand and nothing changes. The slice is copied. SetBands is safe to call from any goroutine.
+
+<a name="EqualizerOptions"></a>
+## type EqualizerOptions
+
+EqualizerOptions are the options of NewEqualizer. A nil \*EqualizerOptions means the zero value.
+
+```go
+type EqualizerOptions struct {
+    // Bands are the bands at the start, as for SetBands. None leaves the
+    // sound as it is.
+    Bands []Band
+}
 ```
 
 <a name="Gain"></a>
@@ -785,9 +1159,10 @@ const (
     // Nyquist frequencies (20 kHz at 44.1 kHz) and suppresses what cannot
     // be kept, and all artifacts, by more than 120 dB. It is the default.
     QualityBest Quality = iota
-    // QualityFast needs about a third of the time, which makes it the one
-    // for small ARM boards. It keeps everything up to 84% (18.5 kHz at
-    // 44.1 kHz) and suppresses the rest by more than 78 dB.
+    // QualityFast has a filter a third as long and so needs less time,
+    // for when every bit counts, as on a small ARM board. It keeps
+    // everything up to 84% (18.5 kHz at 44.1 kHz) and suppresses the rest
+    // by more than 78 dB.
     QualityFast
 )
 ```
@@ -1073,6 +1448,297 @@ type ResamplerOptions struct {
     // Quality is the filter to use. Zero means QualityBest. NewResampler
     // returns an error for a value that is not one of the constants.
     Quality Quality
+}
+```
+
+<a name="Spectrum"></a>
+## type Spectrum
+
+Spectrum tells how loud the sound is at each frequency, for the bars of a visualizer and other displays. It is a fast Fourier transform under a Hann window.
+
+Its methods take interleaved samples of the format given to NewSpectrum, usually a window from a Tap, and look at the last Size frames of them; if there are fewer, silence is taken to come before. Nothing is held between calls. A smooth display lets its bars fall slowly, as in the example of Levels.
+
+The channels count by their power, so two that are out of phase do not cancel. With more than two channels, the first, third and so on are added up into a left one and the others into a right one.
+
+One call for 4096 frames takes well under 0.2 ms on a desktop computer.
+
+Make a Spectrum with NewSpectrum, and use it from one goroutine at a time.
+
+```go
+type Spectrum struct {
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+The level and the loudest bar of a tone, from a Tap.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"math"
+
+	"git.radon.win/radon/radgo/radlib/media/audio"
+	"git.radon.win/radon/radgo/radlib/media/audio/dsp"
+)
+
+// beep is a source of a sine wave, as an example of a source of your own.
+type beep struct {
+	f      audio.Format
+	hz     float64
+	at, to int
+}
+
+func (b *beep) Format() audio.Format { return b.f }
+
+func (b *beep) ReadFloat32(dst []float32) (int, error) {
+	ch := b.f.Channels
+	if len(dst) < ch {
+		return 0, io.ErrShortBuffer
+	}
+	if b.at == b.to {
+		return 0, io.EOF
+	}
+	n := min(len(dst)/ch, b.to-b.at)
+	for i := range n {
+		v := float32(math.Sin(2 * math.Pi * b.hz * float64(b.at) / float64(b.f.SampleRate)))
+		for c := range ch {
+			dst[i*ch+c] = v
+		}
+		b.at++
+	}
+	return n * ch, nil
+}
+
+func newBeep(rate, channels int, hz float64) *beep {
+	f := audio.Format{SampleRate: rate, Channels: channels, Layout: audio.DefaultLayout(channels), BitsPerSample: 16}
+	return &beep{f: f, hz: hz, to: rate}
+}
+
+// readAll returns the frames of src and the highest sample.
+func readAll(src audio.Source) (frames int, peak float32, err error) {
+	buf := make([]float32, 1024*src.Format().Channels)
+	for {
+		n, err := src.ReadFloat32(buf)
+		for _, v := range buf[:n] {
+			peak = max(peak, v, -v)
+		}
+		frames += n / src.Format().Channels
+		if err == io.EOF {
+			return frames, peak, nil
+		}
+		if err != nil && !errors.Is(err, audio.ErrDamaged) {
+			return frames, peak, err
+		}
+	}
+}
+
+func main() {
+	tap, err := dsp.NewTap(newBeep(48000, 2, 1000), nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	spec, err := dsp.NewSpectrum(tap.Format(), nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	// A player would read the Tap; Player.Position would be heard.
+	if _, _, err := readAll(tap); err != nil {
+		fmt.Println(err)
+		return
+	}
+	window := make([]float32, 2*spec.Size())
+	tap.Window(window, 24000)
+
+	levels := make([]dsp.ChannelLevel, 2)
+	dsp.Levels(levels, window)
+	fmt.Printf("peak %.1f dB, RMS %.1f dB\n", levels[0].Peak, levels[0].RMS)
+
+	bars := make([]float32, 10)
+	spec.Bands(bars, window)
+	loudest := 0
+	for i, v := range bars {
+		if v > bars[loudest] {
+			loudest = i
+		}
+	}
+	low, high := spec.Band(loudest, len(bars))
+	fmt.Printf("loudest: %.0f to %.0f Hz, at full scale: %t\n", low, high, bars[loudest] > -0.5)
+}
+```
+
+#### Output
+
+```
+peak 0.0 dB, RMS -3.0 dB
+loudest: 632 to 1262 Hz, at full scale: true
+```
+
+</p>
+</details>
+
+<a name="NewSpectrum"></a>
+### func NewSpectrum
+
+```go
+func NewSpectrum(f audio.Format, opt *SpectrumOptions) (*Spectrum, error)
+```
+
+NewSpectrum returns a Spectrum for sound of format f, of which SampleRate and Channels count. It fails with ErrFormat for a format or options that cannot be used, and with ErrTooLarge.
+
+<a name="Spectrum.Band"></a>
+### func (\*Spectrum) Band
+
+```go
+func (s *Spectrum) Band(i, count int) (low, high float64)
+```
+
+Band returns the range in Hz of band i of the count that Bands was given, to label a display.
+
+<a name="Spectrum.Bands"></a>
+### func (\*Spectrum) Bands
+
+```go
+func (s *Spectrum) Bands(dst, samples []float32)
+```
+
+Bands fills dst with the levels of len(dst) bands, each the same number of octaves wide, from Low to High of the options: the bars of a visualizer, 10 to 100 of them. A level is what all the sound in the band adds up to, in dB relative to a sine at full scale, not below Floor. So a tone at full scale gives 0 in its band, however wide the bands are.
+
+<a name="Spectrum.Bins"></a>
+### func (\*Spectrum) Bins
+
+```go
+func (s *Spectrum) Bins(dst, samples []float32)
+```
+
+Bins fills dst with the level at evenly spaced frequencies, in dB relative to a sine at full scale, not below Floor: dst[i] is at i times the sample rate divided by Size, in Hz. There are Size/2\+1 of them; a shorter dst gets the lowest, and what a longer one has over is left.
+
+<a name="Spectrum.Size"></a>
+### func (\*Spectrum) Size
+
+```go
+func (s *Spectrum) Size() int
+```
+
+Size returns how many frames one analysis looks at.
+
+<a name="SpectrumOptions"></a>
+## type SpectrumOptions
+
+SpectrumOptions are the options of NewSpectrum. A nil \*SpectrumOptions means the zero value.
+
+```go
+type SpectrumOptions struct {
+    // Size is how many frames one analysis looks at, a power of two from
+    // MinSpectrumSize to MaxSpectrumSize. A large one tells low tones
+    // apart better, a small one follows the music more closely. Zero means
+    // about 85 ms: 4096 at 44.1 and 48 kHz.
+    Size int
+    // Low and High are the ends of what Bands shows, in Hz. Zero means 20
+    // and 20000. High is brought down to half the sample rate.
+    Low, High float64
+}
+```
+
+<a name="Tap"></a>
+## type Tap
+
+Tap is an audio.Source that passes the samples of another on unchanged and keeps the latest of them, so that a level meter or a visualizer can look at the sound that is heard now.
+
+What is read from a source is heard a little later. So the Tap counts the frames that go through it, and Window gives those before a given one. Put the Tap last in the chain, give it to sound.Play of sys/sound, and ask for the window before Player.Position:
+
+```
+n := tap.Window(buf, player.Position())
+```
+
+Both count from 0 at the start, and again from 0 after Player.Do if it calls Reset of the Tap, as it must after a seek.
+
+Make a Tap with NewTap. Use it from one goroutine at a time, except for Window and Frames, which are safe to call from any.
+
+```go
+type Tap struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewTap"></a>
+### func NewTap
+
+```go
+func NewTap(src audio.Source, opt *TapOptions) (*Tap, error)
+```
+
+NewTap returns a Tap that reads src. The errors are ErrFormat and ErrTooLarge.
+
+<a name="Tap.Format"></a>
+### func (\*Tap) Format
+
+```go
+func (t *Tap) Format() audio.Format
+```
+
+Format returns the format of the source.
+
+<a name="Tap.Frames"></a>
+### func (\*Tap) Frames
+
+```go
+func (t *Tap) Frames() int64
+```
+
+Frames returns how many frames went through since the start or the last Reset. It is safe to call from any goroutine.
+
+<a name="Tap.ReadFloat32"></a>
+### func (\*Tap) ReadFloat32
+
+```go
+func (t *Tap) ReadFloat32(dst []float32) (int, error)
+```
+
+ReadFloat32 implements audio.Source.
+
+<a name="Tap.Reset"></a>
+### func (\*Tap) Reset
+
+```go
+func (t *Tap) Reset()
+```
+
+Reset forgets all samples and errors, counts from 0 again, and calls Reset of the source if it has that method.
+
+<a name="Tap.Window"></a>
+### func (\*Tap) Window
+
+```go
+func (t *Tap) Window(dst []float32, end int64) int
+```
+
+Window fills dst with the interleaved frames that end just before the frame end, so that the last of dst is the newest of them: with end from Player.Position, the sound that has just been heard. Frames that the Tap does not have, from before the start, not read yet, or older than its History, are silence. It returns how many frames it had.
+
+len(dst) should be a multiple of the channel count; what is left over is silence too. Window is safe to call from any goroutine.
+
+<a name="TapOptions"></a>
+## type TapOptions
+
+TapOptions are the options of NewTap. A nil \*TapOptions means the zero value.
+
+```go
+type TapOptions struct {
+    // History is how much sound the Tap keeps. It must cover how far the
+    // reading runs ahead of what is heard, which is the latency of the
+    // output and of the device (a few seconds for some wireless
+    // speakers), plus the longest window that is asked for. Zero means
+    // 1 second, and more than MaxTapHistory counts as that. About 0.4 MB
+    // for each second of 48 kHz stereo.
+    History time.Duration
 }
 ```
 

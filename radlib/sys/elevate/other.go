@@ -14,6 +14,8 @@ func start(ctx context.Context, o *Options) (*Helper, error) { return nil, ErrUn
 
 func checkPath(string) error { return ErrUnsupported }
 
+func checkFolder(string) error { return ErrUnsupported }
+
 func prepare() (Caller, error) { return Caller{UID: -1}, ErrUnsupported }
 
 func splitArgs(args []string) (string, []string, error) { return "", args[2:], nil }

@@ -35,6 +35,12 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - radlib/media/mp3: Plays MPEG audio Layers I and II, as .mp1 and .mp2 files and as tracks (#716).
 - radlib/media/wav: NewTrackReader (Experimental) plays uncompressed, A-law and mu-law tracks of MOV, MP4, Matroska and CAF; media.PCMFormat.Signed (Experimental) (#716).
 - radlib/video/vp8 (Experimental): New package, a VP8 decoder in Go, bit for bit that of libvpx, for older WebM files and video calls (#713).
+- radlib/app/build, app/install (Experimental): WindowsInstallerOptions.AllUsers makes a setup program that installs in Program Files for everybody, with administrator rights, and updates, repairs and uninstalls; install.InstallAllUsers, UninstallAllUsers, FindAllUsers and ErrNotElevated, setup.MainAllUsers and MainAllUsersUninstall (#76).
+- radlib/sys/assoc, sys/elevate, sys/win32 (Experimental): assoc.RegisterAllUsers, UnregisterAllUsers and CheckAllUsers; elevate.CheckFolder; win32.FOLDERID_ProgramFiles, FOLDERID_CommonPrograms and FOLDERID_ProgramData (#76).
+- radlib/media/audio/dsp (Experimental): Equalizer, a graphic or parametric equalizer that can change while playing (#712).
+- radlib/media/audio/dsp (Experimental): Tap, Spectrum and Levels for level meters and visualizers that match what is heard (#712).
+- radlib/media/alac (Experimental): New package, an Apple Lossless decoder: 16 to 32 bits, 1 to 8 channels, exact seeks. media.CodecALAC, and Track.ExactEnd (Experimental), which says that Duration is exact to the sample (#717).
+- radlib/media/mp4, media/matroska, media/caf: Apple Lossless tracks, which mp4 also writes; mp4 reads files with their index in front from a plain io.Reader (#717).
 
 #### Changed
 
@@ -43,14 +49,18 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - video/av1: decodes 14 to 26 times as fast: on all cores, several frames at once, with AVX2 and NEON code. 1080p runs at 44 to 114 frames a second on four 2.1 GHz cores (3 to 4 before). The build tag `purego` leaves the vector code out (#705).
 - radlib/font/outlinetext: Lettering in a typeface unlike the templates is now mostly left as drawn, and words with a lost sign are left out (#627).
 - radlib/font/outlinetext: Better reading of dots and accents, underscores, percent signs, narrow and wide lettering, short lines, cut letters and decimal points (#627).
-- radlib/media/mp3, media/flac, media/vorbis, media/opus: Faster with the same output: MP3 about 1.6 times, FLAC and Vorbis about 1.3 times, Opus 1.1 to 1.2 times (#715).
+- radlib/media/mp3, media/flac, media/vorbis, media/opus: Faster with the same output: MP3 1.5 to 1.6 times, FLAC 1.3 to 1.6 times, Vorbis up to 1.3 times, Opus 1.1 to 1.3 times (#715).
 - radlib/media/mp4: Uncompressed tracks have the codec "pcm" with Track.PCM set, no longer the file's own names "sowt", "twos" and so on, and their packets hold up to 1,024 frames, so long ones open and read far faster (#716).
+- radlib/image/gfx: DrawImage on a Surface is much faster, with the same pixels: an opaque 1080p copy takes 0.2 ms instead of 6.7, a 1080p to 4K draw 7 ms instead of 217 on four cores (#714).
+- radlib/media/audio/dsp: Resampler is about 6 times as fast (#712).
 
 #### Fixed
 
 - video/av1: intra-only frames that take their probabilities from an earlier frame used the default ones for the luma mode (#705).
 - radlib/font/outlinetext: Repeated polygon tags were mixed up, and a panic in a worker did not reach the caller; input with too many polygon pairs gives ErrTooLarge (#627).
 - radlib/media/matroska: The writer refuses signed 8-bit PCM, which Matroska does not have (#716).
+- radlib/sys/assoc: IsDefault on Windows sees a scheme that is registered for all users (#76).
+- radlib/media/mp4: Track.Duration of sound with an edit list is exact, not rounded to the time base of the file (#717).
 
 ### RadUI
 

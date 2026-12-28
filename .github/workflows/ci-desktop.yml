@@ -432,6 +432,9 @@ jobs:
           # sys/sound plays a quiet tone on the default device (radgo #7);
           # it skips on a runner without one.
           RADLIB_SOUND_LIVE: "1"
+          # app/build installs a program for all users of a Windows machine
+          # that is thrown away after the run, and removes it (radgo #76).
+          RADGO_TEST_ALL_USERS: ${{ runner.environment == 'github-hosted' && '1' || '' }}
         run: |
           set -o pipefail
           args=(-json -timeout 35m)

@@ -1806,6 +1806,8 @@ func (s *Surface) DrawImage(src *Surface, dst Rect)
 
 DrawImage draws all of src scaled into dst, given in user coordinates, with source\-over blending. When the result lands on whole device pixels at 1:1 scale the pixels are copied directly; otherwise they are sampled with bilinear filtering and the edges are anti\-aliased.
 
+A large picture is drawn on several cores at once.
+
 <a name="Surface.DrawImageResampled"></a>
 ### func (\*Surface) DrawImageResampled
 

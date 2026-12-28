@@ -242,6 +242,12 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 		}
 	}
 	rd.buildOrder()
+	if rd.rs == nil {
+		// A stream whose moov lists samples: they come first.
+		rd.pending, rd.order = rd.order, queue{}
+		_, _, rd.scanDone = rd.pending.peek()
+		rd.scanDone = rd.scanDone && !rd.fragmented
+	}
 	return rd, nil
 }
 
@@ -529,6 +535,7 @@ func (rd *Reader) applyEdits(t *media.Track, ts *trackState, el []byte) {
 	v, _ := r.fullBox()
 	n := r.u32()
 	var total int64
+	edits := 0
 	start := int64(-1)
 	for i := uint32(0); i < n && !r.err && i < 1<<16; i++ {
 		var segDur uint64
@@ -542,6 +549,7 @@ func (rd *Reader) applyEdits(t *media.Track, ts *trackState, el []byte) {
 		if mt == -1 {
 			continue // empty edit (delay): ignored
 		}
+		edits++
 		if start < 0 {
 			start = mt
 		}
@@ -560,7 +568,15 @@ func (rd *Reader) applyEdits(t *media.Track, ts *trackState, el []byte) {
 		}
 	}
 	if total > 0 && rd.movieTS > 0 {
+		stored := t.Duration - max(start, 0) // by the media, which counts in finer steps
 		t.Duration = total * int64(ts.timescale) / int64(rd.movieTS)
+		if t.Kind == media.KindAudio && edits == 1 && stored > 0 && !rd.fragmented {
+			// The time base of the movie is often a millisecond.
+			if tick := int64(ts.timescale)/int64(rd.movieTS) + 1; t.Duration > stored-tick {
+				t.Duration = stored
+			}
+			t.ExactEnd = true
+		}
 	} else if start > 0 && t.Duration > start {
 		t.Duration -= start
 	}

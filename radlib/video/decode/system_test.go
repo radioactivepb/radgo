@@ -100,11 +100,11 @@ func load(t testing.TB, c clip) *file {
 		}
 	}
 	sums, err := os.ReadFile(filepath.Join("testdata", c.name+".md5"))
-	if err != nil {
+	if err != nil && c.size != nil {
 		t.Fatal(err)
 	}
 	f.sums = strings.Fields(string(sums))
-	if len(f.packets) == 0 || len(f.packets) != len(f.sums) {
+	if len(f.packets) == 0 || c.size != nil && len(f.packets) != len(f.sums) {
 		t.Fatalf("%d packets and %d sums", len(f.packets), len(f.sums))
 	}
 	return f

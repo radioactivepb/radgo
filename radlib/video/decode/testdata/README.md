@@ -8,6 +8,7 @@ yuv420p10le for 10 bits).
 |------|----------------|
 | h264.mp4 | B frames that others refer to, cropping, three key frames, BT.709 |
 | h264-full.mp4 | samples of the whole range |
+| h264-sar.mp4 | pixels that are not square (the Mac's test only) |
 | h264-sizes.mp4 | the size changes with parameter sets inside the packets |
 | h265.mp4 | B frames, cropping |
 | h265-full.mp4 | samples of the whole range |

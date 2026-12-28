@@ -105,3 +105,33 @@ func TestMacGivesBack(t *testing.T) {
 	kept = nil
 	zero()
 }
+
+// The pixel aspect ratio is the container's, or else the stream's.
+func TestMacPixelShape(t *testing.T) {
+	f := load(t, clip{name: "h264-sar.mp4"})
+	for _, fromContainer := range []bool{true, false} {
+		track := f.track
+		if !fromContainer {
+			track.DisplayWidth, track.DisplayHeight = 0, 0
+		} else if track.DisplayWidth != 170 {
+			t.Fatalf("the track is shown %d wide", track.DisplayWidth)
+		}
+		d, err := decode.Open(track, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var frames []*video.Frame
+		feed(t, d, f.packets, func(v *video.Frame) { frames = append(frames, v) })
+		drain(t, d, func(v *video.Frame) { frames = append(frames, v) })
+		d.Close()
+		if len(frames) != 4 {
+			t.Fatalf("%d frames", len(frames))
+		}
+		for _, v := range frames {
+			if w, h := v.DisplaySize(); w < 170 || w > 171 || h != 96 {
+				t.Errorf("from the container %v: shown at %d x %d", fromContainer, w, h)
+			}
+			v.Release()
+		}
+	}
+}

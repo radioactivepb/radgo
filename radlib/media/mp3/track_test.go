@@ -201,6 +201,67 @@ func TestTrackInfo(t *testing.T) {
 	}
 }
 
+// ending changes what a container says about the end.
+type ending struct {
+	media.Demuxer
+	track media.Track
+	last  int // packets before the one with padding
+	pad   time.Duration
+}
+
+func (e *ending) Tracks() []media.Track { return []media.Track{e.track} }
+
+func (e *ending) ReadPacket() (media.Packet, error) {
+	p, err := e.Demuxer.ReadPacket()
+	if e.last == 0 {
+		p.Padding = e.pad
+	}
+	e.last--
+	return p, err
+}
+
+func (e *ending) Seek(id int, at time.Duration) error {
+	return e.Demuxer.(media.Seeker).Seek(id, at)
+}
+
+// TestTrackEnd has containers that say where the sound ends, by the length of
+// the track or by the padding in the last packet.
+func TestTrackEnd(t *testing.T) {
+	const frames, trim, cut = 60, 1105, 700
+	s := newSynth(860, 1, 0, frames)
+	b := containers[1].file(t, s, nil, 0, trim)
+	plain, _ := decodeAll(t, open(t, bytes.NewReader(s.out)))
+	want := plain[2*trim : len(plain)-2*cut]
+	rate := int64(s.header().rate)
+	for _, exact := range []bool{true, false} {
+		d, err := containers[1].open(bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := &ending{Demuxer: d, track: d.Tracks()[0], last: -1}
+		e.track.ExactEnd = exact
+		if exact {
+			e.track.Duration = int64(len(want) / 2)
+		} else {
+			e.last, e.pad = frames-1, media.ToDuration(cut, rate)
+		}
+		r, err := NewTrackReader(e, 0, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, damaged := decodeAll(t, r)
+		if damaged != 0 || len(got) != len(want) {
+			t.Errorf("exact %v: %d errors, %d values, want %d", exact, damaged, len(got), len(want))
+		}
+		same(t, "track", got, want)
+		if exact {
+			for _, pos := range []int64{0, 5000, int64(len(got)/2) - 1, int64(len(got) / 2)} {
+				checkSeek(t, r, got, pos)
+			}
+		}
+	}
+}
+
 // TestLongDelay has tracks that hide more than they hold, by a delay that
 // may not fit in 32 bits.
 func TestLongDelay(t *testing.T) {

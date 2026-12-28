@@ -307,7 +307,7 @@ func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)
 
 NewTrackReader returns a Reader for an MPEG audio track of a container opened with one of the readers of containers: a track of codec media.CodecMP3, or of one of the names of the other layers, "mp2" and "mp1" or Matroska's "A\_MPEG/L2" and "A\_MPEG/L1". The packets may hold any layer. id is the Track.ID, or 0 for the first track of codec media.CodecMP3, and if there is none the first of the other layers. SeekFrame works when d is a media.Seeker that can seek.
 
-Samples that the container hides at the start (Track.CodecDelay) are left out: position 0 is the first one after them. If it hides none, a LAME header in the first packet is used. Padding at the end stays, since containers do not say exactly how long it is. A jump in the times of the packets stands for lost ones and is reported as damage.
+Samples that the container hides at the start (Track.CodecDelay) are left out: position 0 is the first one after them. If it hides none, a LAME header in the first packet is used. Padding at the end is left out when the container says how long it is (Track.ExactEnd, Packet.Padding). A jump in the times of the packets stands for lost ones and is reported as damage.
 
 The Reader calls d.ReadPacket and drops the packets of other tracks; NewTrackReader reads up to the packet with the first sample that is not hidden. To decode several tracks of one file, give each decoder a Demuxer of your own that hands out the packets of its track.
 

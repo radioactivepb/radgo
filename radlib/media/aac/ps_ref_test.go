@@ -90,6 +90,9 @@ func (p *psWriter) packet(s *rand.Rand) bitWriter {
 // out 34 bands and the corrections of phase, which decoders of the baseline
 // kind, this one too, simplify.
 func TestRandomStereo(t *testing.T) {
+	if !highEfficiency {
+		t.Skip("built without HE-AAC")
+	}
 	if os.Getenv("RADLIB_AAC_REF") == "" {
 		t.Skip("RADLIB_AAC_REF is not set")
 	}

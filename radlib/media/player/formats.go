@@ -8,6 +8,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/aac"
+	"git.radon.win/radon/radgo/radlib/media/ac3"
 	"git.radon.win/radon/radgo/radlib/media/aiff"
 	"git.radon.win/radon/radgo/radlib/media/alac"
 	"git.radon.win/radon/radgo/radlib/media/audio"
@@ -88,6 +89,9 @@ func openSoundFile(head []byte, r io.Reader) (audio.Decoder, error) {
 	if len(head) >= 2 && head[0] == 0xff && head[1]&0xf6 == 0xf0 { // MP3 never has these bits so
 		return decoder(aac.NewReader(r, nil))
 	}
+	if has(0, "\x0b\x77") {
+		return decoder(ac3.NewReader(r, nil))
+	}
 	// MP3 has no mark of its own, so it comes last.
 	d, err := decoder(mp3.NewReader(r, nil))
 	if errors.Is(err, mp3.ErrFormat) {
@@ -96,23 +100,40 @@ func openSoundFile(head []byte, r io.Reader) (audio.Decoder, error) {
 	return d, err
 }
 
+// soundTracks has the decoder of each codec that a sound track can have.
+var soundTracks = map[string]func(d media.Demuxer, id int) (audio.Decoder, error){
+	media.CodecOpus: func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(opus.NewTrackReader(d, id, nil)) },
+	media.CodecVorbis: func(d media.Demuxer, id int) (audio.Decoder, error) {
+		return decoder(vorbis.NewTrackReader(d, id, nil))
+	},
+	media.CodecFLAC: func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(flac.NewTrackReader(d, id, nil)) },
+	media.CodecMP3:  mpegTrack,
+	"mp2":           mpegTrack,
+	"mp1":           mpegTrack,
+	"A_MPEG/L2":     mpegTrack,
+	"A_MPEG/L1":     mpegTrack,
+	media.CodecALAC: func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(alac.NewTrackReader(d, id, nil)) },
+	media.CodecAAC:  func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(aac.NewTrackReader(d, id, nil)) },
+	media.CodecAC3:  func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(ac3.NewTrackReader(d, id, nil)) },
+	media.CodecEAC3: func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(ac3.NewTrackReader(d, id, nil)) },
+	media.CodecPCM:  func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(wav.NewTrackReader(d, id, nil)) },
+}
+
+// mpegTrack opens a track of any layer of MPEG audio.
+func mpegTrack(d media.Demuxer, id int) (audio.Decoder, error) {
+	return decoder(mp3.NewTrackReader(d, id, nil))
+}
+
 // openSoundTrack returns the decoder of a sound track of d.
 func openSoundTrack(d media.Demuxer, t media.Track) (audio.Decoder, error) {
+	if open := soundTracks[t.Codec]; open != nil {
+		return open(d, t.ID)
+	}
 	switch t.Codec {
-	case media.CodecOpus:
-		return decoder(opus.NewTrackReader(d, t.ID, nil))
-	case media.CodecVorbis:
-		return decoder(vorbis.NewTrackReader(d, t.ID, nil))
-	case media.CodecFLAC:
-		return decoder(flac.NewTrackReader(d, t.ID, nil))
-	case media.CodecMP3:
-		return decoder(mp3.NewTrackReader(d, t.ID, nil))
-	case media.CodecALAC:
-		return decoder(alac.NewTrackReader(d, t.ID, nil))
-	case media.CodecAAC:
-		return decoder(aac.NewTrackReader(d, t.ID, nil))
-	case media.CodecPCM:
-		return decoder(wav.NewTrackReader(d, t.ID, nil))
+	case media.CodecDTS:
+		return nil, fmt.Errorf("%w: DTS sound", ErrUnsupported)
+	case "A_TRUEHD", "mlpa":
+		return nil, fmt.Errorf("%w: Dolby TrueHD sound", ErrUnsupported)
 	}
 	return nil, fmt.Errorf("%w: sound in %q", ErrUnsupported, t.Codec)
 }

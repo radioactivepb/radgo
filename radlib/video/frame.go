@@ -3,6 +3,7 @@ package video
 import (
 	"errors"
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -173,12 +174,20 @@ type Frame struct {
 	Duration time.Duration // 0 if unknown
 	Key      bool          // it can be decoded without earlier ones
 
+	// OnLoad, if it isn't nil, is called by the first Load: it sets Planes and
+	// Stride.
+	OnLoad func(*Frame) error
+
 	// OnRelease, if it isn't nil, is called by the last Release: whoever
 	// made the frame can use its memory again.
 	OnRelease func(*Frame)
 
 	refs   atomic.Int32 // Retains without a Release
 	number atomic.Uint64
+
+	loading sync.Mutex
+	loaded  bool
+	loadErr error
 }
 
 var (
@@ -227,6 +236,23 @@ func NewFrame(format Format, w, h int) (*Frame, error) {
 	return f, nil
 }
 
+// Load makes sure that Planes has the samples, and returns an error if they are
+// lost. A decoder that was asked to (decode.Options.KeepOnCard) leaves them on
+// the graphics card, with Planes empty, because drawing a frame there needs
+// nothing else. Draw calls Load where it has to; who reads Planes calls it
+// first. For all other frames it does nothing.
+func (f *Frame) Load() error {
+	if f.OnLoad == nil {
+		return nil
+	}
+	f.loading.Lock()
+	defer f.loading.Unlock()
+	if !f.loaded {
+		f.loaded, f.loadErr = true, f.OnLoad(f)
+	}
+	return f.loadErr
+}
+
 // Retain keeps the frame's memory until one more Release.
 func (f *Frame) Retain() { f.refs.Add(1) }
 
@@ -246,13 +272,28 @@ func (f *Frame) Release() {
 }
 
 // Check returns an error if the size, the format and the planes don't fit
-// together.
-func (f *Frame) Check() error {
+// together. It is for a frame whose samples are there, see Load.
+func (f *Frame) Check() error { return f.check(true) }
+
+// there reports whether Planes has the samples.
+func (f *Frame) there() bool {
+	if f.OnLoad == nil {
+		return true
+	}
+	f.loading.Lock()
+	defer f.loading.Unlock()
+	return f.loaded && f.loadErr == nil
+}
+
+func (f *Frame) check(planes bool) error {
 	const most = 1 << 16
 	if f.Width <= 0 || f.Height <= 0 || f.Width > most || f.Height > most || !f.Format.Valid() {
 		return fmt.Errorf("%w: %v of %d x %d", ErrFrame, f.Format, f.Width, f.Height)
 	}
 	for i := range f.Format.Planes() {
+		if !planes {
+			break
+		}
 		row, rows := f.Format.PlaneSize(i, f.Width, f.Height)
 		if n := len(f.Planes[i]); f.Stride[i] < row || n < row || (n-row)/f.Stride[i] < rows-1 {
 			return fmt.Errorf("%w: plane %d of a %v of %d x %d has %d bytes with a stride of %d",

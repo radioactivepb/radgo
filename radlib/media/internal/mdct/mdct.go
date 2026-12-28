@@ -1,5 +1,5 @@
-// Package mdct has the transforms that media/vorbis and media/aac share: the
-// inverse MDCT and, under it, a complex FFT of a power of two.
+// Package mdct has the transforms that media/vorbis, media/aac and media/ac3
+// share: the inverse MDCT and, under it, a complex FFT of a power of two.
 package mdct
 
 import (

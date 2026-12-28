@@ -45,7 +45,7 @@ func TestMFTs(t *testing.T) {
 				}
 			}
 		}
-		card, err := mfOpenCard()
+		card, err := mfOpenCard(nil)
 		if err != nil {
 			t.Logf("card: %v", err)
 			return nil
@@ -75,6 +75,7 @@ func TestMFRing(t *testing.T) {
 		t.Skip(err)
 	}
 	card := &mfCard{dev: dev, ctx: ctx}
+	card.identify()
 	defer card.close()
 
 	const w, h = 64, 48
@@ -145,7 +146,11 @@ func TestMFRing(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := s.ring.copy(card, tex, uint32(i%slices), l, mfPacket{time: 1000}); err != nil {
+			desc, err := mfTexture(tex, &l)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.ring.copy(card, tex, uint32(i%slices), desc, nil, l, mfPacket{time: 1000}); err != nil {
 				t.Fatal(err)
 			}
 			if err := s.collect(&frames, false); err != nil {

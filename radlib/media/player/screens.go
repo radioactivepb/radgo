@@ -32,6 +32,10 @@ type screens struct {
 	out  []*subtitle.Screen // the one that shows, and later ones
 }
 
+// maxLater is how many Screens are kept that show later. A DVD's can wait for
+// a moment after its packet, but the next one comes only then.
+const maxLater = 8
+
 type held struct {
 	at time.Duration
 	p  media.Packet
@@ -134,6 +138,14 @@ func (s *screens) at(now time.Duration) (show *subtitle.Screen, next time.Durati
 		for i := range got {
 			s.out = append(s.out, &got[i])
 		}
+		// Many packets can come before the one that shows: their pictures
+		// are let go at once.
+		if k := s.showing(now); k > 0 {
+			s.out = slices.Delete(s.out, 0, k)
+		}
+		if len(s.out) > maxLater {
+			s.out = slices.Delete(s.out, maxLater, len(s.out))
+		}
 	}
 	if n < len(s.packets) {
 		next = s.packets[n].at
@@ -143,14 +155,10 @@ func (s *screens) at(now time.Duration) (show *subtitle.Screen, next time.Durati
 			next = t
 		}
 	}
-	k := -1
-	for i, c := range s.out {
-		if c.Start <= now {
-			k = i
-		} else {
-			sooner(c.Start)
-		}
+	for _, c := range s.out {
+		sooner(c.Start)
 	}
+	k := s.showing(now)
 	if k < 0 {
 		return nil, next
 	}
@@ -161,6 +169,16 @@ func (s *screens) at(now time.Duration) (show *subtitle.Screen, next time.Durati
 	}
 	sooner(c.End)
 	return c, next
+}
+
+// showing returns the index in out of the last Screen that has begun, or -1.
+func (s *screens) showing(now time.Duration) int {
+	for i := len(s.out) - 1; i >= 0; i-- {
+		if s.out[i].Start <= now {
+			return i
+		}
+	}
+	return -1
 }
 
 // screen returns what a track of pictures shows at a moment. ok is false if

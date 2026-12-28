@@ -1,6 +1,6 @@
 // Package mpeg2 decodes MPEG-2 and MPEG-1 video, as on DVDs, in recordings of
-// television and in older files. It is written in Go alone and needs nothing
-// from the system.
+// television and in older files. It is written in Go alone, with
+// vector instructions on amd64 and arm64, and needs nothing from the system.
 //
 // It decodes the Main, High and 4:2:2 profiles with interlaced pictures of
 // every kind. The scalable profiles, which nothing uses, are not supported.
@@ -35,9 +35,10 @@
 //
 // # Speed
 //
-// The decoder uses all processors. On four cores of a 2.1 GHz server Push
-// gives about 420 frames a second of interlaced 1920x1080 at 17 Mbit/s, and
-// 125 on one.
+// The decoder uses all processors, and AVX2 or NEON where there is one. On
+// four cores of a 2.1 GHz server Push gives about 620 frames a second of
+// interlaced 1920x1080 at 17 Mbit/s, and 185 on one. The build tag purego
+// leaves out the vector code.
 //
 // # Exactness
 //
@@ -71,8 +72,9 @@ var (
 	ErrTooLarge = errors.New("mpeg2: frame exceeds the pixel limit")
 )
 
-// DefaultMaxPixels bounds the area of a frame when Decoder.MaxPixels is zero.
-const DefaultMaxPixels = 1 << 28
+// DefaultMaxPixels bounds the area of a frame when Decoder.MaxPixels is zero:
+// 8192x8192, as a few bytes can ask for a frame of any size.
+const DefaultMaxPixels = 1 << 26
 
 // Decoder decodes an MPEG-2 or MPEG-1 stream. The zero value is ready to use.
 // A Decoder is for one goroutine at a time, though it starts others itself.

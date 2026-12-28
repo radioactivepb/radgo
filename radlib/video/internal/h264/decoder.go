@@ -83,7 +83,8 @@ type Decoder struct {
 	sps        [32]*SPS
 	spsNAL     [32][]byte
 	pps        map[uint8][]byte
-	params     *Params // nil if something has changed
+	params     *Params        // nil if something has changed
+	parsed     map[uint8]*PPS // of pps; nil for a broken one
 	scratch    []byte
 
 	pictures []*picture // of the packet
@@ -101,7 +102,7 @@ type picture struct {
 // track (ISO/IEC 14496-15), as in media.Track's CodecPrivate; without one, or
 // if it has start codes, the packets are taken as a byte stream (Annex B).
 func New(config []byte) (*Decoder, error) {
-	d := &Decoder{pps: map[uint8][]byte{}}
+	d := &Decoder{pps: map[uint8][]byte{}, parsed: map[uint8]*PPS{}}
 	d.Reset()
 	if len(config) == 0 {
 		return d, nil
@@ -148,6 +149,14 @@ func New(config []byte) (*Decoder, error) {
 	return d, nil
 }
 
+// What a hostile file may cost. A packet has one frame or two fields; more is
+// taken from files that put several into one.
+const (
+	maxPictures = 64
+	maxSPSSize  = 1 << 14 // real ones have less than 4 KB, with all lists and 255 offsets
+	maxPPSSize  = 1 << 12
+)
+
 // parameters keeps a parameter set. NAL units of other types are ignored.
 func (d *Decoder) parameters(nal []byte) error {
 	if len(nal) == 0 {
@@ -155,14 +164,21 @@ func (d *Decoder) parameters(nal []byte) error {
 	}
 	switch nal[0] & 31 {
 	case nalSPS:
+		if len(nal) > maxSPSSize {
+			return fmt.Errorf("%w: a sequence parameter set of %d bytes", ErrData, len(nal))
+		}
 		s, err := ParseSPS(nal)
 		if err != nil {
 			return err
 		}
 		if !bytes.Equal(d.spsNAL[s.ID], nal) {
 			d.sps[s.ID], d.spsNAL[s.ID], d.params = s, bytes.Clone(nal), nil
+			clear(d.parsed) // they are read with their SPS
 		}
 	case nalPPS:
+		if len(nal) > maxPPSSize {
+			return fmt.Errorf("%w: a picture parameter set of %d bytes", ErrData, len(nal))
+		}
 		r := bitReader{b: unescape(nil, nal[1:], 8)}
 		id := uint8(r.ueMax(255))
 		if r.bad {
@@ -170,6 +186,7 @@ func (d *Decoder) parameters(nal []byte) error {
 		}
 		if !bytes.Equal(d.pps[id], nal) {
 			d.pps[id], d.params = bytes.Clone(nal), nil
+			delete(d.parsed, id)
 		}
 	}
 	return nil
@@ -189,7 +206,12 @@ func (d *Decoder) Params() *Params {
 	for id := range 256 {
 		if nal := d.pps[uint8(id)]; nal != nil {
 			// A broken one matters only to the slices that name it.
-			if x, err := ParsePPS(nal, func(id uint8) *SPS { return d.sps[id] }); err == nil {
+			x, ok := d.parsed[uint8(id)]
+			if !ok {
+				x, _ = ParsePPS(nal, func(id uint8) *SPS { return d.sps[id] })
+				d.parsed[uint8(id)] = x
+			}
+			if x != nil {
 				p.PPS, p.Units = append(p.PPS, x), append(p.Units, nal)
 			}
 		}
@@ -275,6 +297,10 @@ func (d *Decoder) Decode(packet []byte) (pics []Picture, show []Output, err erro
 	fail(d.units(packet, func(nal []byte) {
 		switch typ := nal[0] & 31; typ {
 		case nalSlice, nalIDR:
+			if len(d.pictures) == maxPictures && !open {
+				fail(fmt.Errorf("%w: more than %d pictures in a packet", ErrData, maxPictures))
+				return
+			}
 			h, sps, pps, buf, e := parseSlice(nal, d.scratch, d.find)
 			d.scratch = buf
 			if e != nil {
@@ -285,6 +311,11 @@ func (d *Decoder) Decode(packet []byte) (pics []Picture, show []Output, err erro
 				return
 			}
 			if n := len(d.pictures); n == 0 || !open || newPicture(prev, h) {
+				if n == maxPictures {
+					fail(fmt.Errorf("%w: more than %d pictures in a packet", ErrData, maxPictures))
+					open = false
+					return
+				}
 				d.pictures = append(d.pictures, &picture{
 					Picture:  Picture{Params: d.params, SPS: sps, PPS: pps, Header: h, Intra: true},
 					recovery: recovery,

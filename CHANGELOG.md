@@ -57,17 +57,30 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - video/decode: new (Experimental), decodes video with the system's decoder: H.264, H.265, VP9 and AV1 with VideoToolbox on macOS, Media Foundation and Direct3D 11 on Windows (H.265, VP9 and AV1 need the video extensions from the Microsoft Store) and Vulkan Video on Linux (Vulkan 1.3). Without one, VP9, VP8 and AV1 are decoded by video/vp9, vp8 and av1 (#706).
 - video/decode: on Linux, H.264 without a decoder in the graphics card plays through the OpenH264 library that the user has installed, if the app allows it (Components, Options.Allow). An app has to show Cisco's credit, a switch and the licence's text (#713).
 - media/hls: new (Experimental), plays HTTP Live Streaming: transport stream, fragmented MP4 and sound-only segments, the variant and the language an app picks, WebVTT subtitles, live streams, seeking, AES-128. Streams with DRM are refused.
-- video/mpeg2: new (Experimental), decodes MPEG-2 and MPEG-1 video, as on DVDs, in television recordings and older files, interlaced too. Go alone; 421 frames a second of 1920x1080 interlaced on four 2.1 GHz cores (#725).
+- video/mpeg2: new (Experimental), decodes MPEG-2 and MPEG-1 video, as on DVDs, in television recordings and older files, interlaced too. With AVX2 or NEON about 620 frames a second of 1920x1080 interlaced on four 2.1 GHz cores (#725).
 - video/decode: plays MPEG-2 and MPEG-1 (DVDs, television recordings, older files) on every system (#725).
 - media/subtitle: the picture subtitles of Blu-ray discs (PGS) and DVDs (VobSub), from tracks, .sup files and .idx/.sub pairs: PictureDecoder, Screen, Picture, SUPReader, VobSub (Experimental) (#720).
+- media/player: SetNext plays one file after another without a gap in the sound, for albums (Experimental) (#721).
+- media/player: the picture follows the times that the file gives its sound, so that long recordings, whose clocks differ, stay together; gaps in the sound that a decoder leaves out are silent (#721).
+- media/player: after the sound device was gone, a video has its sound back once there is a device; a file with sound only becomes Failed and goes on with Play (#721).
+- media/subtitle: Find lists the subtitle files that lie beside a video, with the language their names say, and Sidecar.Load reads them (Experimental) (#720).
+- media/ac3 (new, Experimental): decodes AC-3 (Dolby Digital) and E-AC-3 (Dolby Digital Plus), mono to 7.1, from .ac3, .eac3, .mp4 and .mov files and from tracks of MP4, Matroska, AVI and transport streams; media/player plays them (#724).
 - media/player, widget/videoview: show the picture subtitles of Blu-ray discs and DVDs (Player.Pictures, PictureSubtitler) (#721, #720).
 - gfx: FromImage takes an *image.NRGBA at least three times as fast.
+- media/mpegps (new, Experimental): reads MPEG program streams, the .mpg and .vob files of DVDs and Video CDs: MPEG-1 and MPEG-2 video, MPEG, AC-3, DTS and PCM sound, subtitle pictures, seeking; encrypted discs are refused. media/demux opens them.
+- media/mp4: reads the delay and the padding that iTunes writes for AAC, so that albums play without gaps (#718).
+- media, media/matroska: Packet.Padding, how much of the end of a packet is to be left out (Experimental).
+- media/aac: the build tag radgo_no_heaac builds a program without the code of HE-AAC; such files then play by their AAC-LC core (#718).
+- media/flv (new, Experimental): reads FLV files, those of Flash and with the newer codecs of enhanced RTMP: H.264, H.265, AV1, VP9, VP8, AAC, MP3, AC-3, E-AC-3, Opus, FLAC and PCM, and seeking. Flash's older codecs are listed, not decoded. media/demux opens them.
+- media: CodecDTS names DTS sound in MP4, Matroska, AVI and transport stream files; there is no decoder for it (Experimental).
+- video, video/decode: with decode.Options.KeepOnCard, frames of the system's decoder stay on the graphics card and radui draws them without a copy; Frame.Load brings their samples when something else needs them, Frame.OnLoad is for who makes such frames (Experimental) (#707).
 
 #### Changed
 
 - text/vt: `ImageView.Col` is the column of a picture in the view asked for, and `Screen.Images` gives a placement the same pointer in every call, so a front end can keep what it scaled by it (#697).
 - app/update: when a swap on Windows fails and cannot be undone, the error says where the old program is now.
 - video/av1: decodes 14 to 26 times as fast: on all cores, several frames at once, with AVX2 and NEON code. 1080p runs at 44 to 114 frames a second on four 2.1 GHz cores (3 to 4 before). The build tag `purego` leaves the vector code out (#705).
+- video/av1: the deblocking filter uses AVX2 and NEON, which saves 5 to 7 percent of the processor time.
 - font/outlinetext: Lettering in a typeface unlike the templates is now mostly left as drawn, and words with a lost sign are left out (#627).
 - font/outlinetext: Better reading of dots and accents, underscores, percent signs, narrow and wide lettering, short lines, cut letters and decimal points (#627).
 - media/mp3, media/flac, media/vorbis, media/opus: Faster with the same output: MP3 1.5 to 1.6 times, FLAC 1.3 to 1.6 times, Vorbis up to 1.3 times, Opus 1.1 to 1.3 times (#715).
@@ -78,6 +91,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/matroska: ASS, AC-3 and E-AC-3 tracks have the codec names "ass", "ac3" and "eac3", where they had Matroska's own IDs; the forced flag is read and written (#720).
 - net/download: a Reader's request that gets no byte for a minute is given up and tried again; before, it waited for ever. ReaderOptions.IdleTimeout (Experimental) sets the time.
 - media/matroska, media/mp4: PGS and VobSub tracks have the codecs "pgs" and "vobsub"; Matroska gave their IDs in the file, MP4 gave them as data tracks (#720).
+- media/mpegts: MPEG-1 and MPEG-2 pictures that are split over PES packets come as one packet; the track has the display size and the frame rate.
 
 #### Fixed
 
@@ -90,6 +104,12 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/mp4: fragmented files give their tracks' durations.
 - sys/dbusapp: the program's name is free when Close returns, so that another copy can start at once.
 - media/matroska: sound packets are Key even when the file doesn't mark them, as GStreamer's files don't.
+- media/mp3: NewTrackReader takes the tracks "mp2" and "mp1" of transport streams.
+- media/mp3, media/opus, media/vorbis: a track in a container ends where the container says, to the sample. media/matroska, media/mp4: the length of packets and the sample rate of HE-AAC.
+- media/mp4: reading from a stream, a sample no longer takes the memory it claims before its bytes are there.
+- media/flac: FLAC in Matroska and MP4 with missing packets keeps its times: silence takes the place of what is missing.
+- media/wav: silence for gaps in a track has a limit, so that a small file can't play for days; Length works for sound over 4.6 hours.
+- video/av1: a limit on how many frames one packet can show, as 326 bytes could ask for over a gigabyte of memory: frames that are shown again count against MaxPixels. A sequence header inside a frame is an error.
 
 ### RadUI
 
@@ -104,6 +124,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget/playerview (Experimental): PlayerView, a whole video player: the picture with a seek bar, play, volume, subtitles, speed, sound track, chapters and full screen over it, which fade away while it plays; examples/player is a program made of it (#721).
 - widget: SeekBar.SetMarks shows where chapters begin (Experimental), and Strings has the words of a video player's controls, in all built-in languages (#721).
 - widget/icon: FullScreen, LeaveFullScreen and Subtitles (#721).
+- gfx/gpu: video frames are drawn by the graphics card, the conversion of their colours included, with Vulkan, Direct3D 11 and Metal (#707).
 
 #### Changed
 

@@ -722,3 +722,105 @@ func (h hidden) AddTrack(t media.Track) (int, error) {
 	t.CodecDelay = h.delay
 	return h.Muxer.AddTrack(t)
 }
+
+// holes moves the packets number 20 and 50 and those after them by skip each.
+type holes struct {
+	media.Muxer
+	skip int64
+	n    int
+	at   [2]int64 // the times of the two in the sound
+}
+
+func (l *holes) WritePacket(p media.Packet) error {
+	if l.n == 20 {
+		l.at[0] = p.PTS
+	}
+	if l.n == 50 {
+		l.at[1] = p.PTS
+	}
+	if l.n >= 20 {
+		p.PTS += l.skip
+	}
+	if l.n >= 50 {
+		p.PTS += l.skip
+	}
+	p.DTS = p.PTS
+	l.n++
+	return l.Muxer.WritePacket(p)
+}
+
+// TestHoles reads tracks from which sound was cut out before the encoder, so
+// that only the times of the packets tell of it.
+func TestHoles(t *testing.T) {
+	const total, block, skip = 40000, 576, 30000
+	for _, variable := range []bool{false, true} {
+		s := newSynth(120, 16, 2, total)
+		s.block, s.variable = block, variable
+		all := s.interleaved()
+		for _, name := range []string{"mp4", "matroska"} {
+			m := &memFile{}
+			h := &holes{Muxer: mp4.NewWriter(m), skip: skip}
+			if name == "matroska" {
+				h.Muxer = matroska.NewWriter(m)
+			}
+			mux(t, h, s, 0)
+			first, second := int(h.at[0]), int(h.at[1])
+			open := func() *Reader {
+				if name == "matroska" {
+					return openMatroska(t, m.b)
+				}
+				d, err := mp4.NewReader(bytes.NewReader(m.b))
+				if err != nil {
+					t.Fatal(err)
+				}
+				r, err := NewTrackReader(d, 0, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return r
+			}
+			r := open()
+			got, errs := readAll(t, r.ReadInt32, 2)
+			tick := s.rate/1000 + 1 // Matroska counts in ms
+			if name == "mp4" {
+				tick = 0
+			}
+			if errs != 2 {
+				t.Errorf("%s: %d errors", name, errs)
+			}
+			// Where the parts begin that were not cut.
+			a := 2 * first
+			b := a
+			for b < len(got) && got[b] == 0 && got[b+1] == 0 {
+				b += 2
+			}
+			n := (len(got) - 2*total) / 2
+			if n < 2*skip-2*tick || n > 2*skip+2*tick || !slices.Equal(got[:a], all[:a]) || !slices.Equal(got[len(got)-2*(total-second):], all[2*second:]) {
+				t.Fatalf("%s: %d frames of silence, want %d", name, n, 2*skip)
+			}
+			if x := (b - a) / 2; x < skip-tick || x > skip+tick+2 {
+				t.Errorf("%s: the first hole has %d frames", name, x)
+			}
+			for _, read := range []bool{true, false} { // the holes are known, or not
+				for range 40 {
+					pos := s.rng.IntN(len(got) / 2)
+					if !read {
+						r = open()
+					}
+					if err := r.SeekFrame(int64(pos)); err != nil {
+						t.Fatal(err)
+					}
+					x, _ := readAll(t, r.ReadInt32, 2)
+					off := len(got)/2 - pos - len(x)/2
+					if read && off != 0 || off < -tick || off > tick {
+						t.Fatalf("%s, read %v: %d frames from %d, want %d", name, read, len(x)/2, pos, len(got)/2-pos)
+					}
+					end := min(len(x), 2*(total-second))
+					if !slices.Equal(x[len(x)-end:], got[len(got)-end:]) || read && !slices.Equal(x, got[2*pos:]) {
+						t.Fatalf("%s, read %v: other samples from %d", name, read, pos)
+					}
+				}
+			}
+		}
+	}
+}

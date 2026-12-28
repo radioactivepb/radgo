@@ -16,10 +16,13 @@ import (
 // The instructions by name and the arrangement of the result. Operands go
 // to Rd, Rn and Rm in their order.
 var encodings = map[string]uint32{
+	"sub 4s": 0x6ea08400, "mul 4s": 0x4ea09c00,
 	"add 4s": 0x4ea08400, "add 8h": 0x4e608400, "sub 8h": 0x6e608400,
 	"mul 8h": 0x4e609c00, "smull 4s": 0x0e60c000, "smull2 4s": 0x4e60c000,
 	"smlal 4s": 0x0e608000, "smlal2 4s": 0x4e608000,
 	"sshl 4s": 0x4ea04400, "ushl 8h": 0x6e604400,
+	"zip1 4s": 0x4e803800, "zip2 4s": 0x4e807800, "sxtl 4s": 0x0f10a400,
+	"sqadd 8h": 0x4e600c00, "sqxtun 8b": 0x2e212800, "uxtl 8h": 0x2f08a400,
 	"sqxtn 4h": 0x0e614800, "sqxtn2 8h": 0x4e614800,
 	"xtn 8b": 0x0e212800, "xtn2 16b": 0x4e212800,
 	"smax 8h": 0x4e606400, "smin 8h": 0x4e606c00, "umin 8h": 0x6e606c00,
@@ -97,6 +100,10 @@ func encode(line string) uint32 {
 		return enc | 0x4f000400 | (32-imm)<<16
 	case name == "ushr" && arrangement == "8h":
 		return enc | 0x6f000400 | (32-imm)<<16
+	case name == "sshr" && arrangement == "4s":
+		return enc | 0x4f000400 | (64-imm)<<16
+	case name == "shl" && arrangement == "4s":
+		return enc | 0x4f005400 | (32+imm)<<16
 	case name == "shl" && arrangement == "8h":
 		return enc | 0x4f005400 | (16+imm)<<16
 	case index >= 0:
@@ -323,7 +330,11 @@ func deblock(p func(string, ...any)) {
 	most(30, [2]int{q1, q0})
 	h("cmgt", 27, 30, thresh)
 	bits("orr", 28, 30, 30)
-	most(30, [2]int{p3, p2}, [2]int{p2, p1}, [2]int{q2, q1}, [2]int{q3, q2})
+	p("\tCMP $5, R2\n\tBEQ dnear\n")
+	most(30, [2]int{p2, p1}, [2]int{q2, q1})
+	p("\tCMP $7, R2\n\tBEQ dnear\n")
+	most(30, [2]int{p3, p2}, [2]int{q3, q2})
+	p("dnear:\n")
 	h("cmgt", 26, 30, limit)
 	h("uabd", 30, p0, q0)
 	h("add", 30, 30, 30)
@@ -337,10 +348,13 @@ func deblock(p func(string, ...any)) {
 	p("\tMOVD $-1, R7\n\t@ dup v26.8h, w7\n")
 	bits("eor", 26, 26, 30)
 	bits("eor", 29, 29, 29)
-	p("\tCMP $6, R2\n\tBEQ douter\n\tCMP $4, R2\n\tBNE dflat\n")
+	p("\tCMP $6, R2\n\tBEQ douter\n\tCMP $5, R2\n\tBGT dflat\n")
 	bits("eor", 28, 28, 28)
 	p("\tB dnarrow\ndflat:\n")
-	most(28, [2]int{p2, p0}, [2]int{q2, q0}, [2]int{p3, p0}, [2]int{q3, q0})
+	most(28, [2]int{p2, p0}, [2]int{q2, q0})
+	p("\tCMP $7, R2\n\tBEQ dflat7\n")
+	most(28, [2]int{p3, p0}, [2]int{q3, q0})
+	p("dflat7:\n")
 	h("cmgt", 28, 28, one)
 	bits("bic", 28, 26, 28)
 	p("dnarrow:\n")
@@ -398,6 +412,7 @@ func deblock(p func(string, ...any)) {
 		p("\t@ ushr v31.8h, v30.8h, #%d\n", shift)
 		bits("bit", v, 31, mask)
 	}
+	p("\tCMP $7, R2\n\tBEQ dsix\n")
 	h("add", 30, p3, p2)
 	h("add", 30, 30, 30)
 	sum([]int{p3, p1, p0, q0, four}, nil)
@@ -412,7 +427,7 @@ func deblock(p func(string, ...any)) {
 	result(3, 28, 3)
 	sum([]int{q2, q3}, []int{p1, q1})
 	result(27, 28, 3)
-	p("\tCMP $16, R2\n\tBNE dwrite\n")
+	p("\tCMP $14, R2\n\tBEQ d13\n\tCMP $16, R2\n\tBNE dwrite\n")
 
 	// The numbers of the limits are not needed any more but one, four and
 	// eight: v16 to v18 and v20 to v23 take p7 to p4 and q4 to q7 with v24.
@@ -479,6 +494,65 @@ func deblock(p func(string, ...any)) {
 		p("\tADD R1, R4\n\t@ str q%d, [x4]\n", v)
 	}
 	p("\tMOVD $1, R7\n\tMOVB R7, ret+32(FP)\n\tRET\n")
+
+	// The filter for flat regions of size 7.
+	p("dsix:\n")
+	h("add", 30, p2, p1)
+	sum([]int{p0}, nil)
+	h("add", 30, 30, 30)
+	sum([]int{p2, q0, four}, nil)
+	result(0, 28, 3)
+	sum([]int{q0, q1}, []int{p2, p2})
+	result(1, 28, 3)
+	sum([]int{q1, q2}, []int{p2, p1})
+	result(2, 28, 3)
+	sum([]int{q2, q2}, []int{p1, p0})
+	result(3, 28, 3)
+	p("\tB dwrite\n")
+
+	// The widest filter of size 14.
+	p("d13:\n\tSUB R1<<1, R4, R5\n\tSUB R1, R5\n\tMOVD R5, R6\n")
+	for _, v := range []int{w6, w5, w4} {
+		p("\t@ ldr q%d, [x6]\n\tADD R1, R6\n", v)
+	}
+	p("\tADD R1<<2, R0, R9\n\tMOVD R9, R6\n")
+	for _, v := range []int{x4, x5, x6} {
+		p("\t@ ldr q%d, [x6]\n\tADD R1, R6\n", v)
+	}
+	h("uabd", 29, w6, p0)
+	most(29, [2]int{w5, p0}, [2]int{w4, p0}, [2]int{x4, q0}, [2]int{x5, q0}, [2]int{x6, q0})
+	h("cmgt", 29, 29, one)
+	bits("bic", 29, 28, 29)
+	test(29, "R8")
+	p("\tCBZ R8, dwrite\n")
+	p("\t@ shl v30.8h, v%d.8h, #3\n", w6)
+	sum([]int{w5, w5, w4, w4, p3, p2, p1, p0, q0, eight}, []int{w6})
+	p("\tADD R1, R5\n")
+	far(w5, 5, 1)
+	sum([]int{p3, q1}, []int{w6, w6})
+	far(w4, 5, 1)
+	sum([]int{p2, q2}, []int{w6, w5})
+	far(p3, 5, 1)
+	sum([]int{p1, q3}, []int{w6, w4})
+	result(26, 29, 4)
+	sum([]int{p0, x4}, []int{w6, p3})
+	result(0, 29, 4)
+	sum([]int{q0, x5}, []int{w6, p2})
+	result(1, 29, 4)
+	sum([]int{q1, x6}, []int{w6, p1})
+	result(2, 29, 4)
+	sum([]int{q2, x6}, []int{w5, p0})
+	result(3, 29, 4)
+	sum([]int{q3, x6}, []int{w4, q0})
+	result(27, 29, 4)
+	sum([]int{x4, x6}, []int{p3, q1})
+	p("\tSUB R1, R9\n")
+	far(q3, 9, 1)
+	sum([]int{x5, x6}, []int{p2, q2})
+	far(x4, 9, 1)
+	sum([]int{x6, x6}, []int{p1, q3})
+	far(x5, 9, 0)
+	p("\tB dwrite\n")
 
 	// The filter of size 6: v0 is what of the difference the narrow filter
 	// gets, v3 the rest.
@@ -551,17 +625,22 @@ func deblock(p func(string, ...any)) {
 	p("\tRET\n")
 }
 
-func main() {
+// writeNEON writes a file with the lines that start with an @ encoded.
+func writeNEON(name, text string) {
 	var out strings.Builder
-	out.WriteString("// Code generated by gen_neon.go. DO NOT EDIT.\n\n//go:build !purego\n\n#include \"textflag.h\"\n\n")
-	for _, line := range strings.SplitAfter(source(), "\n") {
+	for _, line := range strings.SplitAfter(text, "\n") {
 		if text, ok := strings.CutPrefix(line, "\t@ "); ok {
 			text = strings.TrimSpace(text)
 			line = fmt.Sprintf("\tWORD $0x%08x // %s\n", encode(text), text)
 		}
 		out.WriteString(line)
 	}
-	if err := os.WriteFile("kernels_arm64.s", []byte(out.String()), 0o666); err != nil {
+	if err := os.WriteFile(name, []byte(out.String()), 0o666); err != nil {
 		panic(err)
 	}
+}
+
+func main() {
+	writeNEON("kernels_arm64.s", "// Code generated by gen_neon.go. DO NOT EDIT.\n\n//go:build !purego\n\n#include \"textflag.h\"\n\n"+source())
+	writeTransforms()
 }

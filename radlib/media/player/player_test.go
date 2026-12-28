@@ -41,7 +41,7 @@ func playWith(t *testing.T, d media.Demuxer, dec *numbers, o *Options, f func(r 
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		r := &rig{t: t, dec: dec, d: d}
-		p := newPlayer(o)
+		p := silentPlayer(o)
 		p.output, p.decoder = openSpeaker(&r.out), r.dec.open
 		_, p.can = d.(media.Seeker)
 		p, err := p.start(d)
@@ -268,7 +268,7 @@ func TestSpeed(t *testing.T) {
 func TestNoDevice(t *testing.T) {
 	for _, sounds := range []int{0, 2000, 4000} {
 		synctest.Test(t, func(t *testing.T) {
-			p := newPlayer(nil)
+			p := silentPlayer(nil)
 			dec := &numbers{}
 			p.output = func(context.Context, audio.Source, *sound.PlayOptions) (output, error) { return nil, sound.ErrNoDevice }
 			p.decoder, p.can = dec.open, true
@@ -312,6 +312,89 @@ func TestDeviceLost(t *testing.T) {
 			t.Errorf("%v, %+v", err, r.Stats())
 		}
 	})
+}
+
+// The sound comes back with a device, but a file with sound only waits for the
+// user.
+func TestDeviceBack(t *testing.T) {
+	for _, frames := range []int{500, 0} {
+		synctest.Test(t, func(t *testing.T) {
+			r := &rig{t: t, dec: &numbers{}}
+			p := silentPlayer(nil)
+			var gone atomic.Bool
+			plug := make(chan []sound.Device)
+			var waits atomic.Bool
+			open := openSpeaker(&r.out)
+			p.output = func(ctx context.Context, src audio.Source, o *sound.PlayOptions) (output, error) {
+				if gone.Load() {
+					return nil, sound.ErrNoDevice
+				}
+				return open(ctx, src, o)
+			}
+			p.devices = func(ctx context.Context, fn func([]sound.Device)) error {
+				fn(nil)
+				waits.Store(true)
+				defer waits.Store(false)
+				for {
+					select {
+					case ds := <-plug:
+						fn(ds)
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}
+			}
+			p.decoder, p.can = r.dec.open, true
+			m := film{fps: 25, gop: 25, frames: frames, sound: 20000}
+			p, err := p.start(m.demuxer())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer p.Close()
+			r.Player = p
+			p.Play()
+			time.Sleep(2 * time.Second)
+			synctest.Wait()
+			gone.Store(true)
+			r.out.mu.Lock()
+			r.out.dead = sound.ErrDeviceLost
+			r.out.mu.Unlock()
+			time.Sleep(3 * time.Second)
+			at := p.Position()
+			if frames == 0 {
+				if p.State() != Failed || !errors.Is(p.Err(), sound.ErrDeviceLost) || at < 1900*time.Millisecond || at > 2100*time.Millisecond {
+					t.Errorf("without a device: %v, %v at %v", p.State(), p.Err(), at)
+				}
+				p.Play()
+				time.Sleep(time.Second)
+				if p.State() != Failed || !errors.Is(p.Err(), sound.ErrNoDevice) || p.Position() != at {
+					t.Errorf("still without a device: %v, %v at %v", p.State(), p.Err(), p.Position())
+				}
+				gone.Store(false)
+				p.Play()
+			} else {
+				if p.State() != Playing || at < 4900*time.Millisecond {
+					t.Errorf("without a device: %v at %v", p.State(), at)
+				}
+				gone.Store(false)
+				plug <- []sound.Device{{ID: "a"}}
+			}
+			time.Sleep(time.Second)
+			synctest.Wait()
+			if h, ok := r.hear(m); !ok || (h-p.Position()).Abs() > 40*time.Millisecond || p.State() != Playing || p.Err() != nil || p.Stats().AudioErr != nil {
+				t.Errorf("with a device again: %v at %v, the sound is of %v, %v; %v", p.State(), p.Position(), h, ok, p.Stats().AudioErr)
+			}
+			if d := p.Position() - at; d < 800*time.Millisecond || d > 1100*time.Millisecond {
+				t.Errorf("it went on by %v in a second", d)
+			}
+			if waits.Load() {
+				t.Error("it still waits for a device")
+			}
+			if err := r.wait(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
 }
 
 // Sound that begins later or is shorter than the picture.
@@ -606,7 +689,7 @@ func TestSubtitles(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			m := m
 			m.texts = []text{{5000, 11000, "long"}}
-			p := newPlayer(&Options{Audio: Off, Subtitle: 3})
+			p := silentPlayer(&Options{Audio: Off, Subtitle: 3})
 			p.decoder, p.can = (&numbers{}).open, true
 			p.again = func() (media.Demuxer, error) { return m.demuxer(), nil }
 			p, err := p.start(m.demuxer())
@@ -698,7 +781,7 @@ func TestApart(t *testing.T) {
 	for _, again := range []bool{true, false} {
 		synctest.Test(t, func(t *testing.T) {
 			r := &rig{t: t, dec: &numbers{}}
-			p := newPlayer(nil)
+			p := silentPlayer(nil)
 			p.output, p.decoder, p.can = openSpeaker(&r.out), r.dec.open, true
 			if again {
 				p.again = func() (media.Demuxer, error) { return m.demuxer(), nil }
@@ -872,7 +955,7 @@ func TestClipUnrest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := newPlayer(nil)
+	p := silentPlayer(nil)
 	p.output, p.can = openSpeaker(&out), true
 	if p, err = p.start(d); err != nil {
 		t.Fatal(err)

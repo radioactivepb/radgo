@@ -142,7 +142,9 @@ type Decoder struct {
 	work    []<-chan struct{} // frames and outputs that may still be in work
 	frames  []*decoded        // since the last call returned
 	outputs []*output
-	bytes   bool // Push is at work
+	shown   int    // frames that the call at work has shown
+	area    uint64 // of those frames
+	bytes   bool   // Push is at work
 	tag     int64
 }
 
@@ -171,6 +173,18 @@ type refSlot struct {
 	featureData               [maxSegments][segLvlMax]int
 	showable                  bool
 }
+
+// maxShown is the number of frames that one call may show whatever their size,
+// and maxShownArea the area of all if there are more. Each is a picture of its
+// own in memory until the call returns, and showing one again takes 3 bytes. A
+// temporal unit shows one for each spatial layer, of which there are at most 4.
+//
+// Some give Decode a whole stream at once. There only frames that are shown
+// again count, against MaxPixels.
+const (
+	maxShown     = 8
+	maxShownArea = 1 << 26
+)
 
 // decodeError carries an error out of the deeply nested tile decoder.
 type decodeError struct{ err error }
@@ -217,6 +231,7 @@ func (d *Decoder) decode(data []byte) (err error) {
 			d.seenFrameHeader = false
 		}
 	}()
+	d.shown, d.area = 0, 0
 	for len(data) > 0 {
 		n, err := d.obu(data)
 		if err != nil {
@@ -284,6 +299,9 @@ func (d *Decoder) obu(data []byte) (int, error) {
 	}
 	switch obuType {
 	case obuSequenceHeader:
+		if d.seenFrameHeader {
+			return 0, invalid("sequence header inside a frame")
+		}
 		s, err := ParseSequenceHeader(payload)
 		if err != nil {
 			return 0, err

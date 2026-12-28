@@ -468,6 +468,9 @@ func corePackets(t *testing.T, rate, channels, seconds int) (packets [][]byte, s
 // TestRandomSBR compares SBR with FFmpeg's decoder for streams with all the
 // settings there are.
 func TestRandomSBR(t *testing.T) {
+	if !highEfficiency {
+		t.Skip("built without HE-AAC")
+	}
 	if os.Getenv("RADLIB_AAC_REF") == "" {
 		t.Skip("RADLIB_AAC_REF is not set")
 	}

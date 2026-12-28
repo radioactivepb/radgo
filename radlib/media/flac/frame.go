@@ -213,8 +213,8 @@ func (f *frame) join(h *header, bps int) bool {
 func magnitudes(s []int32) (over int32) {
 	for ; len(s) >= 8; s = s[8:] {
 		h := (*[8]int32)(s)
-		a, b := h[0]^h[0]>>31|h[1]^h[1]>>31, h[2]^h[2]>>31|h[3]^h[3]>>31
-		c, d := h[4]^h[4]>>31|h[5]^h[5]>>31, h[6]^h[6]>>31|h[7]^h[7]>>31
+		a, b := (h[0]^h[0]>>31)|(h[1]^h[1]>>31), (h[2]^h[2]>>31)|(h[3]^h[3]>>31)
+		c, d := (h[4]^h[4]>>31)|(h[5]^h[5]>>31), (h[6]^h[6]>>31)|(h[7]^h[7]>>31)
 		over |= a | b | c | d
 	}
 	for _, v := range s {

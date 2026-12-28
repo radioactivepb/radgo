@@ -2,6 +2,8 @@ package aac
 
 import (
 	"errors"
+
+	"git.radon.win/radon/radgo/radlib/media/internal/pktdec"
 )
 
 // frameSize is how many samples of each channel a packet holds, before SBR
@@ -41,13 +43,16 @@ const (
 )
 
 func newDecoder(c config) *decoder {
+	if !highEfficiency {
+		c.sbr, c.ps = 0, 0
+	}
 	makeTables()
 	d := &decoder{config: c, tables: &byRate[c.index], bank: newFilterBank()}
 	d.channels = make([]channel, c.layout.channels)
 	d.pcm = make([]float32, 2*frameSize*c.layout.channels)
-	if c.sbr == 1 {
+	if highEfficiency && c.sbr == 1 {
 		d.addSBR()
-		if c.ps == 1 {
+		if c.ps == 1 && c.layout.channels == 1 {
 			d.addStereo()
 		}
 	}
@@ -65,6 +70,9 @@ func (d *decoder) addStereo() {
 // probe looks at the first packet for the parts that the setup data doesn't
 // tell of.
 func (d *decoder) probe(p []byte) {
+	if !highEfficiency {
+		return
+	}
 	if d.config.sbr < 0 {
 		d.Decode(p)
 		if d.foundSBR && d.rate <= 48000 {
@@ -90,6 +98,9 @@ func (d *decoder) Reset(start bool) {
 		clear(c.tail[:])
 		c.done, c.lastShape = false, 0
 	}
+	if !highEfficiency {
+		return
+	}
 	for i := range d.sbr {
 		d.sbr[i].reset()
 	}
@@ -101,6 +112,7 @@ func (d *decoder) Reset(start bool) {
 var (
 	errNoSound  = errors.New("a packet without sound")
 	errElements = errors.New("more elements than channels")
+	errLoud     = errors.New("far too loud")
 )
 
 // Decode is pktdec.Codec's. After an error the next packet begins from
@@ -188,7 +200,17 @@ func (d *decoder) decode(p []byte) (int, error) {
 			if filled == 0 {
 				return 0, errNoSound
 			}
-			return d.finish(filled), nil
+			n := d.finish(filled)
+			channels := len(d.channels)
+			if d.stereo != nil {
+				channels = 2
+			}
+			// What is no number would stay in the filters of SBR and parametric
+			// stereo; an error resets them.
+			if pktdec.TooLoud(d.pcm[:n*channels]) {
+				return 0, errLoud
+			}
+			return n, nil
 		}
 	}
 }
@@ -214,7 +236,7 @@ func (d *decoder) find(kind, tag, nth int) int {
 // goes on without a high band.
 func (d *decoder) readSBR(r bitReader, at, end int, crc bool) {
 	d.foundSBR = true
-	if d.sbr == nil {
+	if !highEfficiency || d.sbr == nil {
 		return
 	}
 	r.end = end
@@ -321,7 +343,7 @@ func (d *decoder) finish(filled uint32) int {
 				c.quiet()
 			}
 			c.synthesize(d.bank)
-			if d.sbr == nil {
+			if !highEfficiency || d.sbr == nil {
 				continue
 			}
 			sbr := &d.sbr[i]

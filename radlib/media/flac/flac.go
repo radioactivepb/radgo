@@ -413,7 +413,8 @@ func (d *Reader) begin(h *header) {
 	}
 	d.origin = d.base
 	if d.track != nil {
-		d.track.zero = d.track.now() - media.ToDuration(max(d.number(h)-d.base, 0)+d.trim, int64(d.f.SampleRate))
+		d.track.start = d.track.now() - media.ToDuration(max(d.number(h)-d.base, 0), int64(d.f.SampleRate))
+		d.track.zero = d.track.start - media.ToDuration(d.trim, int64(d.f.SampleRate))
 	}
 }
 
@@ -458,8 +459,19 @@ func (d *Reader) place(h *header) error {
 	}
 	d.n = h.block
 	gap := int64(0)
-	if num := d.number(h); num >= 0 {
+	num := d.number(h)
+	if d.sought && d.track != nil {
+		d.base = d.track.base(d, num, h)
+	}
+	if num >= 0 {
 		gap = num - d.base - d.pos
+	}
+	total := d.info.total
+	if hole := d.hole(num, gap, h); hole > 0 {
+		gap += hole
+	}
+	if d.base < d.origin {
+		total = 0 // which doesn't count the holes
 	}
 	reported, sought := d.lost, d.sought
 	d.lost, d.sought = false, false
@@ -467,7 +479,7 @@ func (d *Reader) place(h *header) error {
 		d.off = int(-gap)
 		d.pos += gap
 		gap = 0
-	} else if gap > 0 && gap <= maxGap && (d.info.total == 0 || d.pos+gap <= d.info.total) {
+	} else if gap > 0 && gap <= maxGap && (total == 0 || d.pos+gap <= total) {
 		d.silence = gap
 	} else if gap != 0 {
 		d.base += gap // go on without a gap
@@ -487,6 +499,30 @@ func (d *Reader) place(h *header) error {
 		return fmt.Errorf("%w: missing frames", errDamaged)
 	}
 	return nil
+}
+
+// hole returns how much sound is missing before the frame just decoded by the
+// time of its packet, more than gap, which its number says.
+func (d *Reader) hole(num, gap int64, h *header) int64 {
+	t := d.track
+	if t == nil || !t.timed || d.sought {
+		return 0
+	}
+	at, slack := t.place(d.f.SampleRate, h.block)
+	n := at - d.pos - max(gap, 0)
+	if n <= slack {
+		return 0
+	}
+	if max(gap, 0)+n > maxGap || !t.gaps.Fill(n, d.f.Channels) {
+		// The times count from here.
+		t.start += media.ToDuration(n, int64(d.f.SampleRate))
+		return 0
+	}
+	d.base -= n
+	if num >= 0 && (len(t.holes) == 0 || num > t.holes[len(t.holes)-1].number) {
+		t.holes = append(t.holes, hole{num, d.base})
+	}
+	return n
 }
 
 // finish ends the stream.

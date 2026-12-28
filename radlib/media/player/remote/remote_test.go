@@ -155,7 +155,11 @@ func TestSilence(t *testing.T) {
 			w.(http.Flusher).Flush()
 			<-r.Context().Done()
 		})
-		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		limit := 300 * time.Millisecond
+		if after > 0 {
+			limit = 20 * time.Second // a Mac takes seconds for its first decoder
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), limit)
 		start := time.Now()
 		p, err := remote.Open(ctx, url, &remote.Options{Player: &player.Options{Audio: player.Off}})
 		cancel()
@@ -169,7 +173,7 @@ func TestSilence(t *testing.T) {
 			frame(t, p, 0)
 			p.Close()
 		}
-		if d := time.Since(start); d > 5*time.Second {
+		if d := time.Since(start); d > limit+5*time.Second {
 			t.Errorf("silent after %d bytes: it took %v", after, d)
 		}
 	}

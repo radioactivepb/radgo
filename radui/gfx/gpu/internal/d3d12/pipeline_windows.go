@@ -15,7 +15,8 @@ const copying = device.NumShaders
 
 var pixelShaders = [copying + 1]string{
 	device.Paint: "paint.frag", device.Composite: "composite.frag", device.PaintLCD: "paint_lcd.frag", device.Effects: "effects.frag",
-	copying: "copy.frag",
+	device.Video: "video.frag",
+	copying:      "copy.frag",
 }
 
 type pipelineKey struct {
@@ -41,6 +42,7 @@ func usualPipelines() []pipelineKey {
 	}
 	return append(ks,
 		pipelineKey{device.Composite, device.Replace, device.BGRA8}, pipelineKey{device.Effects, device.Replace, device.BGRA8},
+		pipelineKey{device.Video, device.Over, device.BGRA8},
 		pipelineKey{device.PaintLCD, device.Blend{Src: one, Dst: device.OneMinusSrc1Color}, device.BGRA8},
 		pipelineKey{copying, device.Replace, device.BGRA8})
 }

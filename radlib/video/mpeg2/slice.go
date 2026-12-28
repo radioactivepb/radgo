@@ -11,9 +11,9 @@ type coded struct {
 	mpeg1      bool
 	tall       bool // slices have an extension of their row
 	chroma     int
-	mbW, mbH   int // of the picture, half the rows for a field
-	scan       *[64]uint8
-	matrices   [4][64]uint8 // in the order of scan
+	mbW, mbH   int          // of the picture, half the rows for a field
+	scan       [64]uint8    // to where slice.block has each coefficient
+	matrices   [4][64]uint8 // in the order of the scan
 	resetDC    int32
 	slices     []sliceData
 	done       []bool // by macroblock: each slice has its own
@@ -39,16 +39,19 @@ func (d *Decoder) newCoded(pic *picture) *coded {
 	if c.structure != wholeFrame {
 		c.mbH /= 2
 	}
-	c.scan = &zigzag
+	scan := &zigzag
 	if c.alternate {
-		c.scan = &alternate
+		scan = &alternate
+	}
+	for i, pos := range scan {
+		c.scan[i] = pos&7<<3 | pos>>3
 	}
 	for i := range c.matrices {
 		var byPos [64]uint8
 		for j, pos := range zigzag {
 			byPos[pos] = p.matrices[i][j]
 		}
-		for j, pos := range c.scan {
+		for j, pos := range scan {
 			c.matrices[i][j] = byPos[pos]
 		}
 	}
@@ -130,7 +133,8 @@ type slice struct {
 	// vectors are those that the next ones are predicted from: the first and
 	// the second, each forward and backward, horizontal and vertical.
 	vectors [2][2][2]int32
-	block   [64]int16
+	block   [64]int32 // coefficients, with rows and columns exchanged
+	samples [64]int32 // block after its transform
 
 	// Of the last macroblock, for those that are skipped after it.
 	last uint8
@@ -302,8 +306,7 @@ func (s *slice) macroblock() bool {
 			return false
 		}
 		dst, stride := s.blockAt(i, fieldDCT)
-		idct(&s.block, rows)
-		addBlock(dst, stride, &s.block)
+		s.residual(dst, stride, rows, true)
 	}
 	return true
 }
@@ -316,8 +319,7 @@ func (s *slice) intra(fieldDCT bool) bool {
 			return false
 		}
 		dst, stride := s.blockAt(i, fieldDCT)
-		idct(&s.block, rows)
-		putBlock(dst, stride, &s.block)
+		s.residual(dst, stride, rows, false)
 	}
 	return s.typ != pictureD || s.bits.flag()
 }

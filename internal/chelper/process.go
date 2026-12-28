@@ -42,14 +42,15 @@ type Options struct {
 type Process struct {
 	mem     *memory
 	timeout time.Duration
-	libc    struct{ dlopen, dlsym, dlerror, memcpy, strncpy, sendmsg, close Func }
+	libc    struct{ dlopen, dlsym, dlerror, memcpy, strncpy, sendmsg, recvmsg, close Func }
 
 	wordMu sync.Mutex
 	words  int // used in the memory's first unit
 
 	runMu   sync.Mutex // held during a batch
 	sock    int        // batches and answers
-	fdSock  int        // descriptors from the helper
+	fdSock  int        // descriptors, both ways
+	giving  sync.Mutex // held by GiveFD
 	current time.Duration
 
 	proc *os.Process
@@ -534,11 +535,11 @@ func (p *Process) findLibc() error {
 	// The code has put these two into the first words.
 	c.dlopen = Func{"dlopen", p.mem.base, (*uint64)(p.mem.at(p.mem.base))}
 	c.dlsym = Func{"dlsym", p.mem.base + 8, (*uint64)(p.mem.at(p.mem.base + 8))}
-	f, err := (&Library{p: p, name: "the C library"}).Funcs("dlerror", "memcpy", "strncpy", "sendmsg", "close")
+	f, err := (&Library{p: p, name: "the C library"}).Funcs("dlerror", "memcpy", "strncpy", "sendmsg", "recvmsg", "close")
 	if err != nil {
 		return err
 	}
-	c.dlerror, c.memcpy, c.strncpy, c.sendmsg, c.close = f[0], f[1], f[2], f[3], f[4]
+	c.dlerror, c.memcpy, c.strncpy, c.sendmsg, c.recvmsg, c.close = f[0], f[1], f[2], f[3], f[4], f[5]
 	return nil
 }
 

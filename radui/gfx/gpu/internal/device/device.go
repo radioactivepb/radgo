@@ -8,6 +8,8 @@ import (
 	"image"
 	"time"
 	"unsafe"
+
+	"git.radon.win/radon/radgo/internal/vidframe"
 )
 
 // ErrBusy means that the card is still at work on as many frames as may be
@@ -22,12 +24,22 @@ const (
 	R8 Format = iota
 	// BGRA8 has blue, green, red and alpha bytes, as gfx.Surface does.
 	BGRA8
+	// RG8, R16 and RG16 have one or two numbers of 8 or 16 bits: the planes
+	// of videos. A shader reads them as 0 to 1. Not every card has those of
+	// 16 bits, see [Info.Has].
+	RG8
+	R16
+	RG16
+	NumFormats
 )
 
 // Size returns the bytes a pixel takes.
 func (f Format) Size() int {
-	if f == R8 {
+	switch f {
+	case R8:
 		return 1
+	case RG8, R16:
+		return 2
 	}
 	return 4
 }
@@ -50,10 +62,18 @@ type Info struct {
 	// DualSource: a shader may give each colour channel an alpha of its
 	// own, which RGB text needs.
 	DualSource bool
+	// Missing has the bit 1<<f for each format f that textures can't have.
+	Missing uint32
+	// Card is which card it is, as in vidframe.Shared. It is zero on macOS.
+	Card [32]byte
 	// NoHelper is why the driver runs in the app and not in a helper
 	// process, where that is meant to be.
 	NoHelper error
 }
+
+// Has reports whether textures can have the format. All cards have R8, BGRA8
+// and RG8. Only R8 and BGRA8 can be drawn on everywhere.
+func (i Info) Has(f Format) bool { return f < NumFormats && i.Missing&(1<<f) == 0 }
 
 // Device is an open graphics card. Its methods can be called from any
 // goroutine. When the driver fails, the device is lost: Err returns the
@@ -108,6 +128,17 @@ type Importer interface {
 	Forget(mem []byte)
 }
 
+// Sharer is a [Device] that can draw from the memory of a video decoder.
+type Sharer interface {
+	// Planes returns textures with the memory of the two planes of a frame,
+	// which are of these formats. They keep the memory. Nobody may write to
+	// it while a frame that draws them is in flight.
+	Planes(s vidframe.Shared, formats [2]Format) ([2]Texture, error)
+	// Refilled says that the memory of textures from Planes has another frame
+	// in it than when they were last drawn.
+	Refilled(ts [2]Texture)
+}
+
 // WindowChain shows what a card draws in a window of Windows. Its methods
 // belong on the window's thread.
 type WindowChain interface {
@@ -160,6 +191,9 @@ const (
 	// Effects runs one pass of a blur, shadow or colour filter on the
 	// texture [Image], as the paint's words say.
 	Effects
+	// Video draws a frame of a video, whose luma is in the texture [Image]
+	// and whose chroma is in [Below], as the paint's words say.
+	Video
 	NumShaders
 )
 

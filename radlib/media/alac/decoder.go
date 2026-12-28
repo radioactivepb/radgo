@@ -290,18 +290,20 @@ func (d *decoder) store(ch [][]int32, first, cut int) {
 			}
 		}
 	}
+	// Damaged data can give values of more bits.
+	up := uint(32-d.depth) & 31
 	if d.channels == 2 && len(ch) == 2 {
 		l, r := ch[0], ch[1][:len(ch[0])]
 		pcm := d.pcm[:2*len(l)]
 		for i := range l {
-			pcm[2*i], pcm[2*i+1] = l[i], r[i]
+			pcm[2*i], pcm[2*i+1] = l[i]<<up>>up, r[i]<<up>>up
 		}
 		return
 	}
 	for c, s := range ch {
 		pcm := d.pcm[order[d.channels][first+c]:]
 		for i, v := range s {
-			pcm[i*d.channels] = v
+			pcm[i*d.channels] = v << up >> up
 		}
 	}
 }

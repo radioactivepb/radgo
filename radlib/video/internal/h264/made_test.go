@@ -610,7 +610,7 @@ func TestPainted(t *testing.T) {
 		}
 		t.Run(fmt.Sprintf("%d", seed), func(t *testing.T) {
 			checkMade(t, m, path)
-			c := exec.Command("ffmpeg", "-v", "error", "-i", path, "-fps_mode", "passthrough", "-f", "rawvideo", "-y", "/dev/null")
+			c := exec.Command("ffmpeg", "-v", "error", "-i", path, "-fps_mode", "passthrough", "-f", "null", "-")
 			out, err := c.CombinedOutput()
 			if err != nil {
 				t.Error(err)

@@ -5,7 +5,9 @@ import (
 	"image"
 	"math"
 
+	"git.radon.win/radon/radgo/internal/yuv"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radlib/video"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 )
 
@@ -43,13 +45,17 @@ type Canvas struct {
 	kept      device.Texture // their pixels
 	cutOpaque opaqueArea
 
-	tables   map[uint64]uint32 // where the frame has gradients' tables
-	uploaded map[*picture]bool // again, see Painter.picture
-	added    []maskKey         // to the atlas, by this frame
-	pictured []pictureKey      // added by this frame
-	draws    int               // in the device's frame
-	holds    *picture          // that is being drawn: see sendOff
-	solid    bool              // the last draw has only solid colours, source-over
+	tables   map[uint64]uint32      // where the frame has gradients' tables
+	uploaded map[*picture]bool      // again, see Painter.picture
+	lights   map[*yuv.Tables]uint32 // where the frame has the tables of a video
+	films    map[*film]bool         // the same, see Painter.film
+	lent     []*video.Frame         // whose own memory the frame draws with
+	filmed   []*film                // added by this frame
+	added    []maskKey              // to the atlas, by this frame
+	pictured []pictureKey           // added by this frame
+	draws    int                    // in the device's frame
+	holds    *picture               // that is being drawn: see sendOff
+	solid    bool                   // the last draw has only solid colours, source-over
 
 	// For use again.
 	ras          gfx.Rasterizer
@@ -95,7 +101,7 @@ type layer struct {
 
 // NewCanvas returns a canvas of w x h transparent pixels.
 func (p *Painter) NewCanvas(w, h int) (*Canvas, error) {
-	c := &Canvas{p: p, tables: map[uint64]uint32{}, uploaded: map[*picture]bool{}}
+	c := &Canvas{p: p, tables: map[uint64]uint32{}, uploaded: map[*picture]bool{}, films: map[*film]bool{}, lights: map[*yuv.Tables]uint32{}}
 	if err := c.Resize(w, h); err != nil {
 		return nil, err
 	}
@@ -195,6 +201,7 @@ func (c *Canvas) End(finish func(f *device.Frame)) (device.Ticket, error) {
 	c.f, c.cut = nil, c.cut[:0]
 	c.settle()
 	c.dropBackdrop()
+	c.p.lend(c, t, c.err)
 	c.p.end(c, c.err == nil)
 	return t, c.err
 }
@@ -214,6 +221,8 @@ func (c *Canvas) forget() {
 	c.pass, c.draws = nil, 0
 	clear(c.tables)
 	clear(c.uploaded)
+	clear(c.films)
+	clear(c.lights)
 }
 
 // flush sends off what is drawn so far and goes on in a new frame.
@@ -221,7 +230,8 @@ func (c *Canvas) flush() {
 	if c.err != nil {
 		return
 	}
-	_, err := c.p.dev.Submit(c.f)
+	t, err := c.p.dev.Submit(c.f)
+	c.p.lend(c, t, err)
 	c.p.flushed(c, err == nil)
 	c.forget()
 	var f *device.Frame
@@ -558,20 +568,8 @@ func (c *Canvas) DrawImage(src *gfx.Surface, dst gfx.Rect) {
 		return
 	}
 	m := inv.Then(gfx.Translate(-dst.X, -dst.Y)).Then(gfx.Scale(float64(src.W)/dst.W, float64(src.H)/dst.H))
-	if box, ok := pixels(dst, c.st.xf); ok {
-		copied := box.Size() == image.Pt(src.W, src.H) && c.st.path == nil && c.st.fade == 0 && c.st.mode == gfx.SrcOver
-		if box = box.Intersect(c.st.clip); !copied {
-			// A Surface cuts only shapes, not copies, to its size. It can
-			// be seen in layers with a blur, which are larger.
-			box = box.Intersect(c.base.box)
-		}
-		c.shape.setRect(box)
-	} else {
-		c.path.Reset()
-		c.shape.reset()
-		if !c.ras.Runs(c.path.Rect(dst), c.st.xf, gfx.DefaultTolerance, c.base.box, c.st.clip, c.adder()) {
-			return
-		}
+	if !c.imageShape(dst, image.Pt(src.W, src.H)) {
+		return
 	}
 	c.compose(&c.shape, func(t *target, box image.Rectangle) (brush, bool) {
 		b, ok := c.imageBrush(src, m, clampEdges, t, box)
@@ -585,6 +583,24 @@ func (c *Canvas) DrawImage(src *gfx.Surface, dst gfx.Rect) {
 			s.DrawImage(src, dst)
 		})
 	})
+}
+
+// imageShape sets c.shape to what a picture of the size that is drawn into dst
+// covers. It reports false if that is nothing.
+func (c *Canvas) imageShape(dst gfx.Rect, size image.Point) bool {
+	if box, ok := pixels(dst, c.st.xf); ok {
+		copied := box.Size() == size && c.st.path == nil && c.st.fade == 0 && c.st.mode == gfx.SrcOver
+		if box = box.Intersect(c.st.clip); !copied {
+			// A Surface cuts only shapes, not copies, to its size. It can
+			// be seen in layers with a blur, which are larger.
+			box = box.Intersect(c.base.box)
+		}
+		c.shape.setRect(box)
+		return true
+	}
+	c.path.Reset()
+	c.shape.reset()
+	return c.ras.Runs(c.path.Rect(dst), c.st.xf, gfx.DefaultTolerance, c.base.box, c.st.clip, c.adder())
 }
 
 func (c *Canvas) DrawMask(m *gfx.Mask, x, y int, paint gfx.Paint) {
@@ -678,7 +694,7 @@ func (c *Canvas) compose(s *shape, brush func(t *target, box image.Rectangle) (b
 			return
 		}
 		b.flags |= flags
-		c.draw(t, s, b, device.Paint, blend)
+		c.draw(t, s, b, b.shader, blend)
 		c.done(b)
 		return
 	}
@@ -695,7 +711,7 @@ func (c *Canvas) compose(s *shape, brush func(t *target, box image.Rectangle) (b
 	if !s.box.Empty() {
 		c.alloc(&l) // first, as above
 		if b, ok := brush(&l, s.box); ok && c.err == nil {
-			c.draw(&l, s, b, device.Paint, device.Over)
+			c.draw(&l, s, b, b.shader, device.Over)
 			c.done(b)
 		}
 	}

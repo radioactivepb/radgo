@@ -188,7 +188,7 @@ Tracks returns the program's streams; their IDs are the PIDs. Do not change the 
 <a name="ReaderOptions"></a>
 ## type ReaderOptions
 
-ReaderOptions changes how a Reader reads. A nil \*ReaderOptions means the defaults.
+ReaderOptions changes how a Reader reads. A nil \*ReaderOptions, or a zero or negative field, means the default.
 
 ```go
 type ReaderOptions struct {

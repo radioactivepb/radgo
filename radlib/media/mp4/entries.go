@@ -107,7 +107,7 @@ func parseStsd(t *media.Track, p []byte) error {
 		case 0x40, 0x66, 0x67, 0x68:
 			t.Codec = media.CodecAAC
 			t.CodecPrivate = dsi
-			if rate, ch, ok := aacInfo(dsi); ok {
+			if rate, ch, _, ok := aacInfo(dsi); ok {
 				t.SampleRate = rate
 				if ch > 0 {
 					t.Channels = ch
@@ -115,6 +115,8 @@ func parseStsd(t *media.Track, p []byte) error {
 			}
 		case 0x69, 0x6b:
 			t.Codec = media.CodecMP3
+		case 0xa9:
+			t.Codec = media.CodecDTS
 		case 0xad:
 			t.Codec = media.CodecOpus
 		default:
@@ -190,6 +192,8 @@ func parseStsd(t *media.Track, p []byte) error {
 	case "ec-3":
 		t.Codec = media.CodecEAC3
 		t.CodecPrivate = find(cs, "dec3")
+	case "dtsc", "dtsh", "dtsl", "dtse", "dtsx":
+		t.Codec = media.CodecDTS
 	default:
 		t.Codec = format
 	}
@@ -268,9 +272,9 @@ func parseEsds(p []byte) (oti uint8, dsi []byte) {
 // aacInfo reads the sample rate and channel count from an
 // AudioSpecificConfig, using the SBR extension rate when signalled. The
 // channel count is 0 when the channelConfiguration does not give one.
-func aacInfo(asc []byte) (rate, ch int, ok bool) {
+func aacInfo(asc []byte) (rate, ch int, sbr, ok bool) {
 	if len(asc) < 2 {
-		return 0, 0, false
+		return 0, 0, false, false
 	}
 	br := bitReader{b: asc}
 	rates := []int{96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350}
@@ -291,9 +295,23 @@ func aacInfo(asc []byte) (rate, ch int, ok bool) {
 	rate = readRate()
 	ch = aacChannels(br.read(4))
 	if ot == 5 || ot == 29 {
-		rate = readRate() // explicit SBR: extension sampling frequency
+		rate, sbr = readRate(), true // explicit SBR: extension sampling frequency
 	}
-	return rate, ch, rate > 0 && !br.err
+	ok = rate > 0 && !br.err
+	// Or SBR stated after the rest, where older decoders overlook it.
+	if ok && ot == 2 && ch > 0 {
+		br.read(1)
+		if br.read(1) == 1 {
+			br.read(14)
+		}
+		br.read(1)
+		if br.read(11) == 0x2b7 && br.read(5) == 5 && br.read(1) == 1 {
+			if r := readRate(); r > 0 && !br.err {
+				rate, sbr = r, true
+			}
+		}
+	}
+	return rate, ch, sbr, ok
 }
 
 // aacChannels returns the channel count of an AAC channelConfiguration

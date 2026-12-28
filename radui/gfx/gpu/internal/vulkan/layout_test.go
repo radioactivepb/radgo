@@ -52,7 +52,7 @@ func TestLayout(t *testing.T) {
 		semaphoreCreateInfo{}, exportSemaphoreCreateInfo{}, semaphoreGetFdInfoKHR{}, imageMemoryBarrier{}, memoryBarrier{},
 		imageSubresourceLayers{}, bufferImageCopy{}, imageCopy{}, renderingAttachmentInfo{}, renderingInfo{},
 		descriptorImageInfo{}, descriptorBufferInfo{}, writeDescriptorSet{}, submitInfo{},
-		externalMemoryImageCreateInfo{}, exportMemoryAllocateInfo{}, memoryGetFdInfoKHR{},
+		externalMemoryImageCreateInfo{}, exportMemoryAllocateInfo{}, memoryGetFdInfoKHR{}, importMemoryFdInfoKHR{}, physicalDeviceIDProperties{},
 		imageDrmFormatModifierListCreateInfoEXT{}, drmFormatModifierPropertiesListEXT{}, drmFormatModifierPropertiesEXT{},
 		formatProperties2{}, physicalDeviceImageFormatInfo2{}, physicalDeviceExternalImageFormatInfo{},
 		physicalDeviceImageDrmFormatModifierInfoEXT{}, imageFormatProperties{}, imageFormatProperties2{},

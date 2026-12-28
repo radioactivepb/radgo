@@ -1,6 +1,6 @@
 // Package pktdec gives the decoders whose packets hold a fixed number of
-// frames (media/aac, media/alac) what they share: it takes the packets of a
-// track from a container, finds the frames that the container hides, fills
+// frames (media/aac, media/ac3, media/alac) what they share: it takes the packets
+// of a track from a container, finds the frames that the container hides, fills
 // gaps with silence, and seeks to an exact frame. The decoder keeps its
 // samples and hands them out itself, by the ranges that Next returns.
 package pktdec
@@ -133,7 +133,7 @@ func rescale(n, to, from int64) int64 {
 // Length returns the length by the container, or -1.
 func (r *Reader) Length() int64 {
 	t := &r.track
-	if t.Duration <= 0 || t.Timescale <= 0 || t.Duration/t.Timescale >= maxFrames/math.MaxInt32 {
+	if t.Duration <= 0 || t.Timescale <= 0 || t.Duration/t.Timescale >= maxFrames/int64(r.Rate) {
 		return -1
 	}
 	return rescale(t.Duration, int64(r.Rate), t.Timescale)
@@ -240,12 +240,17 @@ func (r *Reader) Next() (lo, hi int, silent bool, err error) {
 			if span <= 0 || span > r.size {
 				span = r.size
 			}
+			if !r.gaps.Fill(span, r.Channels) {
+				span = 0
+			}
 			r.lose(span, err)
 			continue
 		}
 		r.lost = false
 		// The last packet of a file says in this way how much of it counts.
-		if span > 0 && span < int64(n)-r.tick {
+		if p.Padding > 0 {
+			n -= int(min(media.FromDuration(min(p.Padding, time.Hour)+time.Second/time.Duration(2*r.Rate), int64(r.Rate)), int64(n)))
+		} else if span > 0 && span < int64(n)-r.tick {
 			n = int(span)
 		}
 		if lo, hi = r.clip(n); lo < hi {

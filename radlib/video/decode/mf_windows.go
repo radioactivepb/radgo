@@ -128,6 +128,9 @@ const (
 	slotContextUnmap           = 15
 	slotContextCopySubresource = 46
 	slotContextFlush           = 111
+	slotContextEnd             = 28
+	slotContextGetData         = 29
+	slotDeviceCreateQuery      = 24
 )
 
 var (

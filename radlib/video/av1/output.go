@@ -1,6 +1,8 @@
 package av1
 
 import (
+	"fmt"
+
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/video/internal/codec"
 )
@@ -14,6 +16,19 @@ type output struct {
 
 // output is the output process (7.18).
 func (d *Decoder) output(f *decoded, w, h, rw, rh, frameType int, existing bool, grain filmGrainParams) {
+	limit := maxShownArea
+	if !d.bytes {
+		if limit = d.MaxPixels; limit == 0 {
+			limit = DefaultMaxPixels
+		}
+	}
+	if existing || d.bytes {
+		d.shown++
+		d.area += uint64(w) * uint64(h)
+	}
+	if d.MaxPixels >= 0 && d.shown > maxShown && d.area > uint64(limit) {
+		panic(decodeError{fmt.Errorf("%w: %d frames of %dx%d shown at once", ErrTooLarge, d.shown, w, h)})
+	}
 	o := &output{done: make(chan struct{})}
 	d.retain(f)
 	seq, bytes, tag, threads := d.seq, d.bytes, d.tag, d.threads()

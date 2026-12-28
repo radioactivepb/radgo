@@ -87,6 +87,7 @@ const (
     CodecMP3    = "mp3"
     CodecAC3    = "ac3"  // AC-3 (Dolby Digital)
     CodecEAC3   = "eac3" // E-AC-3 (Dolby Digital Plus)
+    CodecDTS    = "dts"  // DTS, also DTS-HD; there is no decoder for it here
     CodecPCM    = "pcm"  // see Track.PCM
     CodecAV1    = "av1"
     CodecVP8    = "vp8"
@@ -300,6 +301,12 @@ type Packet struct {
     Discard bool
     // Pos is the packet's byte offset in the file, -1 when unknown.
     Pos int64
+    // Padding is how much sound at the end of the packet is to be left out,
+    // when the container says so (Matroska's DiscardPadding). Duration is
+    // without it, but may be rounded. The audio decoders leave it out.
+    //
+    // Experimental: new in 1.3.
+    Padding time.Duration
 }
 ```
 

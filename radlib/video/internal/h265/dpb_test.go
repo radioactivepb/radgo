@@ -105,9 +105,10 @@ func play(t testing.TB, config []byte, packets []media.Packet) (*caller, []Pictu
 	return c, all
 }
 
+// Newer ones of ffmpeg say the layer first, as in "POC 0/8".
 var (
-	decodedPOC = regexp.MustCompile(`Decoded frame with POC (-?\d+)\.`)
-	outputPOC  = regexp.MustCompile(`Output frame with POC (-?\d+)\.`)
+	decodedPOC = regexp.MustCompile(`Decoded frame with POC (?:\d+/)?(-?\d+)\.`)
+	outputPOC  = regexp.MustCompile(`Output frame with POC (?:\d+/)?(-?\d+)\.`)
 )
 
 func numbers(re *regexp.Regexp, b []byte) []int32 {

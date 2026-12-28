@@ -3,6 +3,7 @@ package mp4
 import (
 	"encoding/binary"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -58,10 +59,73 @@ func ilst(udta []byte) []child {
 	return out
 }
 
+// sbrDelay is how much later than its core an HE-AAC decoder gives the sound,
+// in samples of the core. iTunes leaves it out of its numbers.
+const sbrDelay = 481
+
+// gapless reads what iTunes writes about the encoder's delay and padding of
+// AAC, for players to leave out: hexadecimal numbers, of which the second is
+// the delay, the third the padding and the fourth the length without them.
+// They count in the track's time base. An edit list that says something of
+// the kind goes first.
+func (rd *Reader) gapless(items []child) {
+	var text string
+	for _, c := range items {
+		if c.typ != "----" {
+			continue
+		}
+		cs, _ := children(c.data)
+		mean, name, data := find(cs, "mean"), find(cs, "name"), find(cs, "data")
+		if len(data) > 8 && len(name) > 4 && string(name[4:]) == "iTunSMPB" && len(mean) > 4 && string(mean[4:]) == "com.apple.iTunes" {
+			text = string(data[8:min(len(data), 8+256)])
+			break
+		}
+	}
+	f := strings.Fields(text)
+	if len(f) < 4 {
+		return
+	}
+	var v [3]int64
+	for i := range v {
+		n, err := strconv.ParseUint(f[i+1], 16, 40)
+		if err != nil {
+			return
+		}
+		v[i] = int64(n)
+	}
+	// The numbers don't say which track they are for.
+	at := -1
+	for i, t := range rd.tracks {
+		if t.Kind == media.KindAudio {
+			if at >= 0 {
+				return
+			}
+			at = i
+		}
+	}
+	if at < 0 || rd.fragmented {
+		return
+	}
+	t := &rd.tracks[at]
+	delay, length := v[0], v[2]
+	// Numbers that don't add up to the packets are left from another file
+	// or another encoder.
+	if t.Codec != media.CodecAAC || t.CodecDelay != 0 || t.SampleRate <= 0 || length == 0 || delay+v[1]+length != t.Duration {
+		return
+	}
+	if _, _, sbr, _ := aacInfo(t.CodecPrivate); sbr && v[1] >= sbrDelay {
+		delay += sbrDelay
+	}
+	t.CodecDelay = delay * int64(t.SampleRate) / max(t.Timescale, 1)
+	t.Duration, t.ExactEnd = length, true
+}
+
 // parseMovieData reads the movie's title and its chapter list of the Nero
 // kind from the "udta" of "moov".
 func (rd *Reader) parseMovieData(udta []byte) {
-	if name := find(ilst(udta), "\xa9nam"); len(name) > 0 {
+	items := ilst(udta)
+	rd.gapless(items)
+	if name := find(items, "\xa9nam"); len(name) > 0 {
 		cs, _ := children(name)
 		if d := find(cs, "data"); len(d) > 8 {
 			rd.Title = chapters.Title(d[8:])

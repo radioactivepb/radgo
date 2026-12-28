@@ -2,7 +2,7 @@
 
 package codec
 
-//go:generate go run gen_neon.go
+//go:generate go run gen_neon.go gen_transforms.go
 
 // The kernels in NEON, which every arm64 processor has. They work on blocks 4
 // samples wide or a multiple of 8. They may read a few samples more than they
@@ -35,10 +35,13 @@ func blendNEON(dst *uint16, ds int, a *uint16, as int, b *uint16, bs int, m *uin
 //go:noescape
 func cdefNEON(dst *uint16, ds int, src *uint16, ss, w, h int, p *CdefParams)
 
+// Where the samples of src end too soon after the last one that is needed for
+// vectors to read, the filters and Cdef are done in Go.
+
 func FilterH(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd int32, shift uint, lo, hi int32) {
 	for {
 		n := vectorWidth(w)
-		if n == 0 {
+		if n == 0 || h <= 0 || cap(src) < (h-1)*ss+max(n, 8)+8 {
 			filterHGo(dst, ds, src, ss, w, h, f, rnd, shift, lo, hi)
 			return
 		}
@@ -54,7 +57,7 @@ func FilterH(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd 
 func FilterV(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd int32, shift uint, lo, hi int32) {
 	for {
 		n := vectorWidth(w)
-		if n == 0 {
+		if n == 0 || h <= 0 || cap(src) < (h+6)*ss+max(n, 8) {
 			filterVGo(dst, ds, src, ss, w, h, f, rnd, shift, lo, hi)
 			return
 		}
@@ -67,10 +70,14 @@ func FilterV(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd 
 	}
 }
 
-// The blocks of Weigh and Blend have a power of two as their width.
+// wholeVectors reports whether Weigh and Blend can do blocks of this size
+// without writing past their rows.
+func wholeVectors(w, h int) bool {
+	return h > 0 && w >= 4 && w&3 == 0
+}
 
 func Weigh(dst []uint16, ds int, a []uint16, as int, b []uint16, bs, w, h int, w0, w1, rnd int32, shift uint, hi int32) {
-	if w < 4 {
+	if !wholeVectors(w, h) {
 		weighGo(dst, ds, a, as, b, bs, w, h, w0, w1, rnd, shift, hi)
 		return
 	}
@@ -79,7 +86,7 @@ func Weigh(dst []uint16, ds int, a []uint16, as int, b []uint16, bs, w, h int, w
 }
 
 func Blend(dst []uint16, ds int, a []uint16, as int, b []uint16, bs int, m []uint16, ms, w, h int, rnd int32, shift uint, hi int32) {
-	if w < 4 {
+	if !wholeVectors(w, h) {
 		blendGo(dst, ds, a, as, b, bs, m, ms, w, h, rnd, shift, hi)
 		return
 	}
@@ -88,6 +95,10 @@ func Blend(dst []uint16, ds int, a []uint16, as int, b []uint16, bs int, m []uin
 }
 
 func Cdef(dst []uint16, ds int, src []uint16, pos, ss, w, h int, p *CdefParams) {
+	if w != 4 && w != 8 || h <= 0 || h&1 != 0 || cap(src) < pos+(h-1+CdefPad)*ss+CdefPad+8 {
+		cdefGo(dst, ds, src, pos, ss, w, h, p)
+		return
+	}
 	_, _, _ = dst[(h-1)*ds+w-1], src[pos-CdefPad*ss-CdefPad], src[pos+(h-1+CdefPad)*ss+w-1+CdefPad]
 	cdefNEON(&dst[0], 2*ds, &src[pos], 2*ss, w, h, p)
 }
@@ -116,7 +127,7 @@ func deblockNEON(q0 *uint16, stride, size int, l *DeblockLimits) bool
 func transposeNEON(dst *uint16, ds int, src *uint16, ss int)
 
 // DeblockH filters the 8 samples from pix[pos] and those above them, across a
-// horizontal edge. size is 4, 8 or 16, or 6 for the edges of VP8's macroblocks.
+// horizontal edge. size is one that deblockGo knows.
 func DeblockH(pix []uint16, pos, stride, size int, l *DeblockLimits) {
 	reach := max(4, size/2)
 	_, _ = pix[pos-reach*stride], pix[pos+(reach-1)*stride+7]
@@ -127,7 +138,7 @@ func DeblockH(pix []uint16, pos, stride, size int, l *DeblockLimits) {
 // across a vertical edge.
 func DeblockV(pix []uint16, pos, stride, size int, l *DeblockLimits) {
 	var turned [16 * 8]uint16
-	if size < 16 {
+	if size < 14 {
 		_, _ = pix[pos-4], pix[pos+7*stride+3]
 		transposeNEON(&turned[0], 16, &pix[pos-4], 2*stride)
 		if deblockNEON(&turned[4*8], 16, size, l) {

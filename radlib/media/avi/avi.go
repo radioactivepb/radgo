@@ -50,7 +50,7 @@ const (
 )
 
 // ReaderOptions bounds what a Reader loads into memory. A nil
-// *ReaderOptions or a zero field means the default.
+// *ReaderOptions, or a zero or negative field, means the default.
 type ReaderOptions struct {
 	MaxHeader int64
 	MaxPacket int64
@@ -224,6 +224,24 @@ func (rd *Reader) load(size, limit int64) ([]byte, error) {
 	}
 	b := make([]byte, size)
 	return b, rd.read(b)
+}
+
+// grow reads size bytes, taking memory as they come: a chunk can say more
+// than the file holds.
+func (rd *Reader) grow(size int64) ([]byte, error) {
+	const step = 1 << 20
+	b := make([]byte, min(size, step))
+	if err := rd.read(b); err != nil {
+		return nil, err
+	}
+	for int64(len(b)) < size {
+		n := int(min(size-int64(len(b)), step))
+		b = append(b, make([]byte, n)...)
+		if err := rd.read(b[len(b)-n:]); err != nil {
+			return nil, err
+		}
+	}
+	return b, nil
 }
 
 // headers reads up to the first chunk of the "movi" list.
@@ -474,7 +492,7 @@ func audioFormat(s *stream, t *media.Track, f []byte) {
 	case 0x2000:
 		t.Codec, s.kind = media.CodecAC3, kindAC3
 	case 0x2001:
-		t.Codec = "dts"
+		t.Codec = media.CodecDTS
 	case 0x0161:
 		t.Codec = "wmav2"
 		t.CodecPrivate = slices.Clone(extra)
@@ -624,8 +642,8 @@ func (rd *Reader) step() error {
 	if size > rd.maxPacket {
 		return fmt.Errorf("%w: a chunk of %d bytes", ErrTooLarge, size)
 	}
-	data := make([]byte, size)
-	if err := rd.read(data); err != nil {
+	data, err := rd.grow(size)
+	if err != nil {
 		return io.EOF
 	}
 	if size&1 != 0 {

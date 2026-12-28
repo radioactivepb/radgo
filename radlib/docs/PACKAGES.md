@@ -1,4 +1,4 @@
-# radlib-go package index
+# RadLib package index
 
 One line per package, from its package comment. Use `go doc <import path>` for the full overview and examples.
 
@@ -126,19 +126,27 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`math/geom`](../math/geom) | is 2D computational geometry in float64: points and affine transforms, rectangles, segments and lines, polylines and polygons with holes, quadratic and cubic Bézier curves, elliptical arcs, the algorithms built on them (exact orientation and in-circle predicates, segment and curve intersection, point-in-polygon, area and centroid, convex hull, simplification, flattening), polygon boolean operations, offsets and Minkowski sums, triangulation and an R-tree spatial index for hit testing and culling over many shapes. |
 | [`media`](../media) | holds the types shared by the container packages (media/mp4, media/matroska, media/ogg) and the codecs: tracks, packets and the codec names that tie a track to its decoder. |
 | [`media/aac`](../media/aac) | decodes AAC, the sound of most .m4a files and of most videos: AAC-LC, HE-AAC and HE-AAC v2, from .m4a, .mp4, .caf and .aac files and from tracks of MP4, QuickTime, Matroska and Core Audio Format files. |
+| [`media/ac3`](../media/ac3) | decodes AC-3 (Dolby Digital) and E-AC-3 (Dolby Digital Plus), the sound of DVDs, Blu-ray discs, digital television and many videos, from .ac3, .eac3, .mp4 and .mov files and from tracks of video files. |
 | [`media/aiff`](../media/aiff) | reads AIFF and AIFF-C audio files (.aif, .aiff, .aifc), the format of Apple's computers that is like WAVE with the bytes the other way round. |
 | [`media/alac`](../media/alac) | decodes Apple Lossless (ALAC): .m4a and .caf files, and tracks of MP4, QuickTime, Matroska and Core Audio Format files. |
-| [`media/audio`](../media/audio) | holds what the audio decoders (media/aac, media/aiff, media/alac, media/wav, media/flac, media/mp3, media/opus, media/vorbis) share: the description of a stream, the channel layout, and the small interfaces that decoders, filters and playback use to pass samples along. |
+| [`media/audio`](../media/audio) | holds what the audio decoders (media/aac, media/ac3, media/aiff, media/alac, media/wav, media/flac, media/mp3, media/opus, media/vorbis) share: the description of a stream, the channel layout, and the small interfaces that decoders, filters and playback use to pass samples along. |
 | [`media/audio/dsp`](../media/audio/dsp) | has the filters between an audio decoder and what takes its samples: a sample rate converter, a channel mapper, a gain with a limiter, a tempo changer and a mixer. |
+| [`media/avi`](../media/avi) | reads AVI files (RIFF, with the OpenDML extension that lets them pass 2 GB). |
 | [`media/caf`](../media/caf) | reads Core Audio Format files (.caf), Apple's container for sound, with one audio track: linear PCM, AAC, Apple Lossless, Opus, MP3 and FLAC. |
+| [`media/demux`](../media/demux) | opens a video or sound file without knowing what kind of file it is: MP4 and QuickTime, Matroska and WebM, Ogg, MPEG transport streams, MPEG program streams (.mpg, .vob), FLV and AVI. |
 | [`media/flac`](../media/flac) | decodes FLAC audio (RFC 9639): .flac files, and FLAC inside Ogg, Matroska and MP4. |
+| [`media/flv`](../media/flv) | reads FLV files (Flash Video), as recorders of live streams still write them, with the codecs of the first FLV and those that enhanced RTMP added. |
+| [`media/hls`](../media/hls) | plays HTTP Live Streaming (RFC 8216): the .m3u8 playlists that name a video's segments, transport streams or fragmented MP4, on a web server. |
 | [`media/matroska`](../media/matroska) | reads and writes Matroska (.mkv, .mka) and WebM files. |
 | [`media/mp3`](../media/mp3) | decodes MPEG audio: Layers I, II and III (.mp1, .mp2 and .mp3 files) of MPEG-1 (ISO 11172-3) and MPEG-2 (ISO 13818-3), and Layer III of the unofficial MPEG-2.5, from such files and from tracks of Matroska and MP4 files. |
 | [`media/mp4`](../media/mp4) | reads and writes MP4 files (ISO/IEC 14496-12 ISOBMFF and 14496-14), including QuickTime .mov files and fragmented MP4 as used by DASH, HLS and Media Source Extensions. |
+| [`media/mpegps`](../media/mpegps) | reads MPEG program streams (ISO/IEC 11172-1 and 13818-1): .mpg and .mpeg files, Video CDs and the .vob files of DVDs. |
+| [`media/mpegts`](../media/mpegts) | reads MPEG transport streams (ISO/IEC 13818-1): .ts files, the .m2ts and .mts files of cameras and Blu-ray discs, broadcast recordings and the segments of HTTP live streams. |
 | [`media/ogg`](../media/ogg) | reads and writes Ogg files (RFC 3533) with the Opus (RFC 7845), Vorbis, FLAC and Theora mappings. |
 | [`media/opus`](../media/opus) | decodes Opus audio (RFC 6716 with the changes of RFC 8251) from .opus files, from tracks of WebM, Matroska and MP4 files, and from single packets of a network. |
 | [`media/player`](../media/player) | plays video and sound files: it reads the container, decodes picture and sound, plays the sound and says which picture belongs to it. |
 | [`media/player/remote`](../media/player/remote) | opens a video or sound on a web server for media/player: a file, or a stream of the HTTP Live Streaming kind (.m3u8). |
+| [`media/subtitle`](../media/subtitle) | reads subtitles and gives them as timed cues: SubRip (.srt), WebVTT (.vtt) and Advanced SubStation (.ass, .ssa), as files and as tracks of video files. |
 | [`media/tags`](../media/tags) | reads and writes the metadata of audio files: title, artist, album, track and disc numbers, date, genre, ReplayGain, duration and cover art. |
 | [`media/vorbis`](../media/vorbis) | decodes Vorbis audio (the Vorbis I specification of Xiph.Org): .ogg and .oga files, and Vorbis tracks of Matroska and WebM files. |
 | [`media/wav`](../media/wav) | reads and writes WAVE audio files (.wav), and plays the uncompressed sound of Matroska, MP4, MOV and CAF files. |
@@ -176,8 +184,8 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`net/srtp`](../net/srtp) | implements the Secure Real-time Transport Protocol (RFC 3711) and its AES-GCM mode (RFC 7714) for RTP and RTCP: the AES_CM_128_HMAC_SHA1_80, AES_CM_128_HMAC_SHA1_32, AEAD_AES_128_GCM and AEAD_AES_256_GCM protection profiles used by WebRTC. |
 | [`net/sse`](../net/sse) | implements Server-Sent Events: the text/event-stream format and the EventSource processing model from the WHATWG HTML Standard (section 9.2). |
 | [`net/ssh`](../net/ssh) | is an SSH-2 client (RFC 4251-4254) with the algorithms current OpenSSH servers use, built only on the standard library. |
-| [`net/sysproxy`](../net/sysproxy) | picks the proxy for an HTTP request from the desktop's own proxy settings, for net/http.Transport.Proxy. |
 | [`net/stun`](../net/stun) | encodes and decodes STUN messages (RFC 8489) and provides a small Binding client. |
+| [`net/sysproxy`](../net/sysproxy) | picks the proxy for an HTTP request from the desktop's own proxy settings, for net/http.Transport.Proxy. |
 | [`net/turn`](../net/turn) | is a TURN client (RFC 8656). |
 | [`net/url`](../net/url) | implements the WHATWG URL Standard: the URL parser, serializer and setters that web browsers use, plus application/x-www-form-urlencoded parsing (see Params). |
 | [`net/webdav`](../net/webdav) | is a WebDAV client (RFC 4918, class 1 and 2): it lists, reads, writes, copies, moves, deletes and locks resources on a WebDAV server such as Nextcloud, ownCloud, Apache mod_dav, SabreDAV or WsgiDAV. |
@@ -265,7 +273,12 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`unicode/norm`](../unicode/norm) | implements the Unicode normalization forms NFC, NFD, NFKC and NFKD (UAX #15). |
 | [`unicode/segment`](../unicode/segment) | finds grapheme cluster, word and sentence boundaries in UTF-8 text, following UAX #29 (Unicode Text Segmentation). |
 | [`unicode/width`](../unicode/width) | tells how many terminal cells text takes. |
+| [`video`](../video) | has the frames that video decoders give out, and draws them. |
 | [`video/av1`](../video/av1) | is a pure-Go AV1 video decoder. |
+| [`video/decode`](../video/decode) | decodes video with the decoder that comes with the system: VideoToolbox on macOS, Media Foundation on Windows, Vulkan Video on Linux. |
+| [`video/mpeg2`](../video/mpeg2) | decodes MPEG-2 and MPEG-1 video, as on DVDs, in recordings of television and in older files. |
+| [`video/vp8`](../video/vp8) | decodes VP8 video, as in older WebM files and video calls. |
+| [`video/vp9`](../video/vp9) | decodes VP9 video: all four profiles, with 8, 10 and 12 bits and every kind of chroma subsampling. |
 | [`web/css`](../web/css) | parses CSS following CSS Syntax Module Level 3 (Editor's Draft, December 2026), including CSS Nesting: blocks mix declarations and nested rules, and declarations that follow a nested rule are kept in order as NestedDeclarations rules. |
 | [`web/css/cascade`](../web/css/cascade) | applies CSS style sheets to a document tree: it finds the declarations that apply to each element, resolves which one wins for every property, and produces the element's values. |
 | [`web/css/media`](../web/css/media) | parses, evaluates and serializes CSS media queries (Media Queries Level 4, with the Level 5 features), as used by @media, @import, <link media>, <source media> and matchMedia(). |

@@ -6,6 +6,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/internal/annexb"
+	"git.radon.win/radon/radgo/radlib/media/internal/mpegvideo"
 )
 
 // program is one program of a transport stream.
@@ -231,7 +232,7 @@ func describe(e entry) (streamKind, media.Track) {
 	case 0x80:
 		return audio(kindOther, "pcm_bluray")
 	case 0x82, 0x85, 0x86:
-		return audio(kindOther, "dts")
+		return audio(kindOther, media.CodecDTS)
 	case 0x90:
 		return other(media.KindSubtitle, media.CodecPGS)
 	}
@@ -243,7 +244,7 @@ func describe(e entry) (streamKind, media.Track) {
 	case registration == "HEVC":
 		return video(kindHEVC, media.CodecH265)
 	case registration == "DTS1" || registration == "DTS2" || registration == "DTS3" || has[0x7b]:
-		return audio(kindOther, "dts")
+		return audio(kindOther, media.CodecDTS)
 	case registration == "Opus":
 		return audio(kindOther, media.CodecOpus)
 	case has[0x59]:
@@ -280,6 +281,8 @@ func (rd *Reader) addStreams(pr *program) {
 		switch kind {
 		case kindAVC, kindHEVC:
 			s.annex = &annexb.Stream{HEVC: kind == kindHEVC}
+		case kindMPEGVideo:
+			s.video = &mpegvideo.Splitter{MaxPicture: rd.maxPacket}
 		case kindOther:
 			s.ready = true
 		}

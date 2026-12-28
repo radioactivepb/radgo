@@ -24,7 +24,7 @@
 // # Speed
 //
 // The decoder uses all processors, and AVX2 or NEON where there is one. On
-// four cores of a 2.1 GHz server Push gives 210 to 240 frames a second of
+// four cores of a 2.1 GHz server Push gives 220 to 255 frames a second of
 // 1920x1080 at 5 to 9 Mbit/s. The build tag purego leaves out the vector code.
 //
 // # Status
@@ -52,8 +52,9 @@ var (
 	ErrTooLarge = errors.New("vp8: frame exceeds the pixel limit")
 )
 
-// DefaultMaxPixels bounds the area of a frame when Decoder.MaxPixels is zero.
-const DefaultMaxPixels = 1 << 28
+// DefaultMaxPixels bounds the area of a frame when Decoder.MaxPixels is zero:
+// 8192x8192, as a few bytes can ask for a frame of any size.
+const DefaultMaxPixels = 1 << 26
 
 // Decoder decodes a VP8 stream. The zero value is ready to use. A Decoder is
 // for one goroutine at a time, though it starts others itself.

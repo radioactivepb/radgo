@@ -28,7 +28,7 @@ Packets come from a demuxer such as radlib/media/matroska (WebM). To play video 
 
 ### Speed
 
-The decoder uses all processors, and AVX2 or NEON where there is one. On four cores of a 2.1 GHz server Push gives 210 to 240 frames a second of 1920x1080 at 5 to 9 Mbit/s. The build tag purego leaves out the vector code.
+The decoder uses all processors, and AVX2 or NEON where there is one. On four cores of a 2.1 GHz server Push gives 220 to 255 frames a second of 1920x1080 at 5 to 9 Mbit/s. The build tag purego leaves out the vector code.
 
 ### Status
 
@@ -90,10 +90,10 @@ true true
 
 ## Constants
 
-<a name="DefaultMaxPixels"></a>DefaultMaxPixels bounds the area of a frame when Decoder.MaxPixels is zero.
+<a name="DefaultMaxPixels"></a>DefaultMaxPixels bounds the area of a frame when Decoder.MaxPixels is zero: 8192x8192, as a few bytes can ask for a frame of any size.
 
 ```go
-const DefaultMaxPixels = 1 << 28
+const DefaultMaxPixels = 1 << 26
 ```
 
 ## Variables

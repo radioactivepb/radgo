@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"git.radon.win/radon/radgo/internal/vidframe"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 	"git.radon.win/radon/radgo/radui/internal/render"
 )
@@ -78,6 +79,22 @@ func (o *openedCard) Idle() (bool, error) {
 	}
 	return true, nil
 }
+
+// Planes implements [device.Sharer], with an error if the card can't.
+func (o *openedCard) Planes(s vidframe.Shared, formats [2]device.Format) ([2]device.Texture, error) {
+	if d, ok := o.Device.(device.Sharer); ok {
+		return d.Planes(s, formats)
+	}
+	return [2]device.Texture{}, errNoSharing
+}
+
+// Refilled implements [device.Sharer].
+func (o *openedCard) Refilled(ts [2]device.Texture) { o.Device.(device.Sharer).Refilled(ts) }
+
+var (
+	_            device.Sharer = (*openedCard)(nil)
+	errNoSharing               = errors.New("gpu: this device can't draw from the memory of others")
+)
 
 // losable is a card that can say when it is lost: the channel is closed then,
 // or when the card is closed.
@@ -231,6 +248,9 @@ func (c *cards) run(s *slot, o *opening, number uint64, open func(uint64) (devic
 			o.card.former = s.card
 		}
 		s.card, s.worked = o.card, true
+		if id := d.Info().Card; id != [32]byte{} {
+			vidframe.DrawsWith.Store(&id)
+		}
 		if alone = len(o.waiting) == 0; alone {
 			o.card.users = 1
 		}

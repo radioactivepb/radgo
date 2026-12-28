@@ -37,6 +37,7 @@ type session struct {
 	outputs []texture         // of the decodes that don't show the slot itself
 	next    int               // the output to use next
 	fresh   bool              // the card has to be told to reset it
+	keep    bool              // its pictures can stay on the card
 	queries uint64            // two for each job, or 0
 	streams [maxFlying]buffer // the bitstream of each job
 
@@ -130,6 +131,9 @@ func (d *Decoder) newSession(v *stream) error {
 		}
 		s.queries = *h
 		s.owns = append(s.owns, dead{queries: *h})
+	}
+	if s.keep, err = d.canKeep(s); err != nil {
+		return err
 	}
 	d.s = s
 	return nil

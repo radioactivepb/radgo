@@ -370,6 +370,7 @@ func (rd *Reader) parseTracks(p []byte) error {
 		t := media.Track{Default: true, Language: "eng"}
 		ti := &trackInfo{lacing: true}
 		var num uint64
+		var sbr bool // see frameSamples
 		var codecID string
 		var bcp47 string
 		seenEnc := false
@@ -417,7 +418,7 @@ func (rd *Reader) parseTracks(p []byte) error {
 			case idVideo:
 				parseVideo(&t, d)
 			case idAudio:
-				parseAudio(&t, d)
+				sbr = parseAudio(&t, d)
 			case idContentEncodings:
 				if seenEnc {
 					// Which one applies is undefined: fail the track.
@@ -494,7 +495,7 @@ func (rd *Reader) parseTracks(p []byte) error {
 			ti.vorbis = vorbisDurations(t.CodecPrivate)
 			ti.restart(false)
 		} else {
-			ti.samples = frameSamples(t)
+			ti.samples = frameSamples(t, sbr)
 		}
 		ti.rate = int64(t.SampleRate)
 		if t.Codec == media.CodecOpus {
@@ -561,7 +562,8 @@ func parseVideo(t *media.Track, d []byte) {
 	}
 }
 
-func parseAudio(t *media.Track, d []byte) {
+// parseAudio reads the format of sound. sbr is frameSamples's.
+func parseAudio(t *media.Track, d []byte) (sbr bool) {
 	t.SampleRate, t.Channels = 8000, 1
 	out := 0.0
 	children(d, func(id uint32, d []byte) error {
@@ -580,8 +582,11 @@ func parseAudio(t *media.Track, d []byte) {
 		return nil
 	})
 	if out > 0 && out < 1e7 {
+		core := t.SampleRate
 		t.SampleRate = int(out + 0.5) // SBR output rate
+		sbr = t.SampleRate >= 2*core-1
 	}
+	return sbr
 }
 
 // vorbisDurations reads the headers of a Vorbis track, or returns nil. It is
@@ -609,13 +614,18 @@ func (ti *trackInfo) restart(inside bool) {
 }
 
 // frameSamples returns a function giving the samples in one frame of
-// an audio codec whose frames say so by themselves.
-func frameSamples(t media.Track) func([]byte) int64 {
+// an audio codec whose frames say so by themselves. sbr says that
+// t.SampleRate is that of HE-AAC, twice the rate of its core.
+func frameSamples(t media.Track, sbr bool) func([]byte) int64 {
 	switch t.Codec {
 	case media.CodecOpus:
 		return pktdur.Opus
 	case media.CodecAAC:
-		return func([]byte) int64 { return 1024 }
+		n := int64(1024)
+		if sbr {
+			n = 2048
+		}
+		return func([]byte) int64 { return n }
 	case media.CodecALAC:
 		if len(t.CodecPrivate) >= 24 {
 			if n := binary.BigEndian.Uint32(t.CodecPrivate); n > 0 && n <= 1<<16 {
@@ -670,6 +680,8 @@ func codecName(id string) string {
 		return media.CodecAC3
 	case id == "A_EAC3":
 		return media.CodecEAC3
+	case id == "A_DTS", strings.HasPrefix(id, "A_DTS/"):
+		return media.CodecDTS
 	case id == "S_TEXT/ASS", id == "S_TEXT/SSA", id == "S_ASS", id == "S_SSA":
 		return media.CodecASS
 	case strings.HasPrefix(id, "A_PCM/"):
@@ -977,7 +989,7 @@ func (rd *Reader) step() error {
 			case idReferenceBlock:
 				ref = true
 			case idDiscardPadding:
-				pad = readInt(d)
+				pad = min(readInt(d), int64(time.Hour)) // no packet is longer
 			}
 			return nil
 		})
@@ -1116,6 +1128,9 @@ func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group boo
 			// Some muxers have taken the padding off BlockDuration already
 			// (#418), so begin with the length that the codec gives.
 			pk.Duration = fs * rd.ticks / ti.rate
+		}
+		if i == len(frames)-1 && pad > 0 {
+			pk.Padding = time.Duration(pad)
 		}
 		if i == len(frames)-1 && pad > 0 && pk.Duration > 0 {
 			pk.Duration -= pad * rd.ticks / 1e9

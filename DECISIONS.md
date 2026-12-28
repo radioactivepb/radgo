@@ -66,6 +66,10 @@ Josh's rules in force on Dec 20, 2026. Sources in parentheses: "DECISIONS" means
 
 ## Dated log
 
+### 2026-12-27
+
+- [radlib] 2026-12-27, engineer-senior (Sonnet 5.6), 1.3 playback speed: `gfx.Surface.DrawImage` copies opaque runs, scales pictures that aren't rotated by mixing each source row across once and two rows down (assembly on amd64 and arm64, `-tags purego` without), and draws large pictures on several cores. The pixels are those of the old code, a pixel at a time, which `TestDrawImageSamePixels` holds it to; a picture drawn onto itself keeps the old loop. No new API: nothing has to mark a surface as opaque. Source: image/gfx/scale.go.
+
 ### 2026-12-26
 
 - [radlib, radui] 2026-12-26, Josh: "just make this one big 1.1 release". 1.0.1 and 1.0.2, both ready or nearly so, are not tagged; 1.1.0 has their fixes and #661. Direct3D 12 (#510), driver failures (#508) and the NVIDIA helper's growth (#650) go to 1.2 (lead).

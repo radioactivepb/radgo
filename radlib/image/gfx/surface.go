@@ -31,6 +31,7 @@ type Surface struct {
 	ras     rasterizer
 	mp      maskedPainter // reused by wrap
 	lcdFull []uint8       // full coverage, for drawLCD
+	sampled scaleScratch  // memory for scaled pictures, reused
 	layer   *layer        // innermost SaveLayer target, nil for the surface
 	frozen  uint64        // see Freeze; 0 without a promise
 }

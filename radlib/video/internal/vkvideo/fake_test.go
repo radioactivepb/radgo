@@ -101,7 +101,8 @@ func readFile(t testing.TB, path string) (media.Track, []media.Packet) {
 	}
 }
 
-// loadClip reads a clip and appends its pictures to data.
+// loadClip reads a clip and appends its pictures to data. If data is nil it
+// only finds out what is shown, which takes no ffmpeg.
 func loadClip(t testing.TB, path string, data *bytes.Buffer) *clip {
 	t.Helper()
 	c := &clip{name: filepath.Base(path)}
@@ -163,6 +164,9 @@ func loadClip(t testing.TB, path string, data *bytes.Buffer) *clip {
 		do(steps, p)
 	}
 	do(k.drain(), media.Packet{})
+	if data == nil {
+		return c
+	}
 	decoder := []string{"-v", "error"}
 	if c.track.Codec == media.CodecVP9 {
 		decoder = append(decoder, "-c:v", "libvpx-vp9") // ffmpeg's own shows every layer of a picture

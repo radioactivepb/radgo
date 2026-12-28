@@ -354,6 +354,10 @@ func (r *receiver) serve(c net.Conn) {
 				break
 			}
 			a := anchorInfo{rate: in["rate"].(int64), at: time.Now()}
+			if _, ok := in["networkTimeFlags"].(int64); a.rate == 1 && !ok { // as HomePods do
+				code = 400
+				break
+			}
 			if a.rate == 1 {
 				a.frame, a.clock = uint32(in["rtpTime"].(int64)), in["networkTimeTimelineID"].(int64)
 				frac := uint64(in["networkTimeFrac"].(int64))

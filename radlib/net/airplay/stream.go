@@ -323,6 +323,7 @@ func (sp *Speaker) keepAnchor(ctx context.Context) error {
 			"networkTimeSecs":       int64(t / 1e9),
 			"networkTimeFrac":       int64(fraction(t % 1e9)),
 			"networkTimeTimelineID": int64(binary.BigEndian.Uint64(id[:])),
+			"networkTimeFlags":      0, // without it, HomePods on OS 27 refuse
 		}, nil)
 		if errors.As(err, &refused) {
 			// It may not have settled on a clock yet.

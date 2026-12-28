@@ -28,7 +28,22 @@ d, err := subtitle.NewDecoder(track)
 cues, err := d.Decode(packet)
 ```
 
-The text of a cue is plain: the markup of the file is in Cue.Runs. What is read of the styling is bold, italic, underline, strike\-out, colours, font, size, alignment and position. Animations, karaoke timing, vector drawings and fonts attached to a script are left out, and so are subtitles that are pictures (PGS, VobSub, DVB).
+The text of a cue is plain: the markup of the file is in Cue.Runs. What is read of the styling is bold, italic, underline, strike\-out, colours, font, size, alignment and position. Animations, karaoke timing, vector drawings and fonts attached to a script are left out.
+
+Subtitles of Blu\-ray discs (PGS) and DVDs (VobSub) are pictures, not text. A PictureDecoder turns their tracks' packets into Screens, SUPReader reads .sup files and OpenVobSub a pair of .idx and .sub files:
+
+```
+d, err := subtitle.NewPictureDecoder(track)
+...
+screens, err := d.Decode(packet)
+for _, s := range screens {
+	for _, p := range s.Pictures {
+		draw(p.Image, p.X, p.Y, s.Width, s.Height)
+	}
+}
+```
+
+The picture subtitles of digital television (DVB) are not read.
 
 Files are hostile input: ReadOptions bounds what one may take.
 
@@ -47,14 +62,27 @@ Experimental: new in 1.3.
   - [func (d \*Decoder) Decode(p media.Packet) ([]Cue, error)](<#Decoder.Decode>)
 - [type Format](<#Format>)
   - [func (f Format) String() string](<#Format.String>)
+- [type Picture](<#Picture>)
+- [type PictureDecoder](<#PictureDecoder>)
+  - [func NewPictureDecoder(t media.Track) (\*PictureDecoder, error)](<#NewPictureDecoder>)
+  - [func (d \*PictureDecoder) Decode(p media.Packet) ([]Screen, error)](<#PictureDecoder.Decode>)
+  - [func (d \*PictureDecoder) Reset()](<#PictureDecoder.Reset>)
 - [type Point](<#Point>)
 - [type ReadOptions](<#ReadOptions>)
 - [type Run](<#Run>)
+- [type SUPReader](<#SUPReader>)
+  - [func NewSUPReader(r io.Reader) \*SUPReader](<#NewSUPReader>)
+  - [func (s \*SUPReader) Next() (Screen, error)](<#SUPReader.Next>)
+- [type Screen](<#Screen>)
 - [type Script](<#Script>)
   - [func Parse(r io.Reader) (\*Script, error)](<#Parse>)
   - [func ParseOptions(r io.Reader, opt \*ReadOptions) (\*Script, error)](<#ParseOptions>)
   - [func (s \*Script) At(t time.Duration) []Cue](<#Script.At>)
 - [type Style](<#Style>)
+- [type VobSub](<#VobSub>)
+  - [func OpenVobSub(idx io.Reader, sub io.ReaderAt) (\*VobSub, error)](<#OpenVobSub>)
+  - [func (v \*VobSub) Screen(stream, i int) (Screen, error)](<#VobSub.Screen>)
+- [type VobSubStream](<#VobSubStream>)
 
 
 ## Constants
@@ -237,6 +265,64 @@ func (f Format) String() string
 
 String returns the format's name.
 
+<a name="Picture"></a>
+## type Picture
+
+Picture is one picture of a Screen.
+
+Experimental: new in 1.3.
+
+```go
+type Picture struct {
+    X, Y  int // its place in the Screen's frame
+    Image *image.NRGBA
+    // Forced marks a picture to be shown even with subtitles off.
+    Forced bool
+}
+```
+
+<a name="PictureDecoder"></a>
+## type PictureDecoder
+
+PictureDecoder turns the packets of one track of picture subtitles into Screens.
+
+Experimental: new in 1.3.
+
+```go
+type PictureDecoder struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewPictureDecoder"></a>
+### func NewPictureDecoder
+
+```go
+func NewPictureDecoder(t media.Track) (*PictureDecoder, error)
+```
+
+NewPictureDecoder returns a PictureDecoder for a subtitle track of codec "pgs" or "vobsub". For other codecs the error matches media.ErrUnsupported: text subtitles go to NewDecoder.
+
+Experimental: new in 1.3.
+
+<a name="PictureDecoder.Decode"></a>
+### func (\*PictureDecoder) Decode
+
+```go
+func (d *PictureDecoder) Decode(p media.Packet) ([]Screen, error)
+```
+
+Decode takes the next packet of the track and returns the Screens that are now complete: none, or one.
+
+<a name="PictureDecoder.Reset"></a>
+### func (\*PictureDecoder) Reset
+
+```go
+func (d *PictureDecoder) Reset()
+```
+
+Reset forgets what was taken from earlier packets. Call it after a seek.
+
 <a name="Point"></a>
 ## type Point
 
@@ -273,6 +359,60 @@ Run is a piece of a cue's text that has one style.
 type Run struct {
     Text string
     Style
+}
+```
+
+<a name="SUPReader"></a>
+## type SUPReader
+
+SUPReader reads a .sup file, which is a PGS track on its own.
+
+Experimental: new in 1.3.
+
+```go
+type SUPReader struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewSUPReader"></a>
+### func NewSUPReader
+
+```go
+func NewSUPReader(r io.Reader) *SUPReader
+```
+
+NewSUPReader returns a reader of the .sup file that r gives.
+
+Experimental: new in 1.3.
+
+<a name="SUPReader.Next"></a>
+### func (\*SUPReader) Next
+
+```go
+func (s *SUPReader) Next() (Screen, error)
+```
+
+Next returns the next Screen, with its End set from the one after it, or io.EOF.
+
+<a name="Screen"></a>
+## type Screen
+
+Screen is what picture subtitles (PGS of Blu\-ray discs, VobSub of DVDs) show from a time on. It takes the place of the Screen before it.
+
+Experimental: new in 1.3.
+
+```go
+type Screen struct {
+    Start time.Duration
+    // End is when the pictures go away; 0 if nothing says, and then they
+    // stay until the next Screen.
+    End time.Duration
+    // Width and Height are of the frame that positions are in, which need
+    // not be the size of the video: scale the pictures with it.
+    Width, Height int
+    // Pictures is what to show; none clears the screen.
+    Pictures []Picture
 }
 ```
 
@@ -371,6 +511,57 @@ type Style struct {
 
     Font string  // family name
     Size float64 // height of a line of the font, as a fraction of the picture's height
+}
+```
+
+<a name="VobSub"></a>
+## type VobSub
+
+VobSub is a pair of .idx and .sub files.
+
+Experimental: new in 1.3.
+
+```go
+type VobSub struct {
+    // Streams are the languages in the files.
+    Streams []VobSubStream
+    // contains filtered or unexported fields
+}
+```
+
+<a name="OpenVobSub"></a>
+### func OpenVobSub
+
+```go
+func OpenVobSub(idx io.Reader, sub io.ReaderAt) (*VobSub, error)
+```
+
+OpenVobSub reads the .idx file and returns what it lists of the .sub file, which is read as Screens are asked for.
+
+Experimental: new in 1.3.
+
+<a name="VobSub.Screen"></a>
+### func (\*VobSub) Screen
+
+```go
+func (v *VobSub) Screen(stream, i int) (Screen, error)
+```
+
+Screen reads the i\-th subtitle of Streams[stream]. Where its commands say no end, it lasts until the next one.
+
+<a name="VobSubStream"></a>
+## type VobSubStream
+
+VobSubStream is one language of a VobSub.
+
+Experimental: new in 1.3.
+
+```go
+type VobSubStream struct {
+    Language string // as the .idx names it, such as "en"
+    // Times are when each of its Screens begins.
+    Times []time.Duration
+    // contains filtered or unexported fields
 }
 ```
 

@@ -233,7 +233,7 @@ func describe(e entry) (streamKind, media.Track) {
 	case 0x82, 0x85, 0x86:
 		return audio(kindOther, "dts")
 	case 0x90:
-		return other(media.KindSubtitle, "hdmv_pgs")
+		return other(media.KindSubtitle, media.CodecPGS)
 	}
 	switch {
 	case registration == "AC-3" || has[0x6a]:

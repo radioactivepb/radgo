@@ -437,6 +437,8 @@ func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, trackMeta, err
 			m[i] = int32(r.u32())
 		}
 		t.Rotation = rotation(m)
+		// The frame of a subtitle track, which its pictures are placed in.
+		meta.width, meta.height = int(r.u32()>>16), int(r.u32()>>16)
 	}
 	if ts.id == 0 {
 		return nil, nil, meta, nil
@@ -481,7 +483,7 @@ func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, trackMeta, err
 			t.Kind = media.KindVideo
 		case "soun":
 			t.Kind = media.KindAudio
-		case "text", "sbtl", "subt", "clcp":
+		case "text", "sbtl", "subt", "clcp", "subp":
 			t.Kind = media.KindSubtitle
 		default:
 			t.Kind = media.KindData
@@ -542,6 +544,9 @@ func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, trackMeta, err
 	}
 	if t.Kind == media.KindVideo && ts.count > 1 && t.Duration > 0 {
 		t.FrameRate = float64(ts.count) * float64(ts.timescale) / float64(t.Duration)
+	}
+	if t.Codec == media.CodecVobSub && t.Width == 0 {
+		t.Width, t.Height = meta.width, meta.height
 	}
 	return t, ts, meta, nil
 }

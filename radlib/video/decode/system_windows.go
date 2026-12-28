@@ -224,30 +224,38 @@ func (s *mfSession) open() error {
 	}
 	var failed error
 	found := false
-	for _, flags := range lists {
-		for _, subtype := range subtypes {
-			activates, err := mfEnum(flags, subtype)
-			if err != nil {
-				return err
-			}
-			for _, a := range activates {
+	for {
+		for _, flags := range lists {
+			for _, subtype := range subtypes {
+				activates, err := mfEnum(flags, subtype)
+				if err != nil {
+					return err
+				}
+				for _, a := range activates {
+					if s.mft != 0 {
+						wincom.Release(a)
+						continue
+					}
+					found = true
+					if err := s.use(a, subtype, flags&mftEnumHardware != 0); err != nil {
+						failed = err
+					}
+				}
 				if s.mft != 0 {
-					wincom.Release(a)
-					continue
+					if !s.info.Hardware {
+						s.card.close()
+						s.card = nil
+					}
+					return nil
 				}
-				found = true
-				if err := s.use(a, subtype, flags&mftEnumHardware != 0); err != nil {
-					failed = err
-				}
-			}
-			if s.mft != 0 {
-				if !s.info.Hardware {
-					s.card.close()
-					s.card = nil
-				}
-				return nil
 			}
 		}
+		if !found || s.card == nil || s.opts.OnlyHardware {
+			break
+		}
+		// None could be set up with the card: again without it.
+		s.card.close()
+		s.card = nil
 	}
 	name := mfNames[s.track.Codec]
 	switch {

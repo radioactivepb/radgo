@@ -57,15 +57,13 @@ const (
 
 // HRESULTs.
 const (
-	eNotImpl            = 0x80004001
-	mfeInvalidMediaType = 0xC00D36B4
-	mfeNotAccepting     = 0xC00D36B5
-	mfeNoMoreTypes      = 0xC00D36B9
-	mfeNoEvents         = 0xC00D3E80
-	mfeShutdown         = 0xC00D3E85
-	mfeTypeNotSet       = 0xC00D6D60
-	mfeStreamChange     = 0xC00D6D61
-	mfeNeedMoreInput    = 0xC00D6D72
+	mfeNotAccepting  = 0xC00D36B5
+	mfeNoMoreTypes   = 0xC00D36B9
+	mfeNoEvents      = 0xC00D3E80
+	mfeShutdown      = 0xC00D3E85
+	mfeTypeNotSet    = 0xC00D6D60
+	mfeStreamChange  = 0xC00D6D61
+	mfeNeedMoreInput = 0xC00D6D72
 
 	dxgiDeviceRemoved  = 0x887A0005
 	dxgiDeviceHung     = 0x887A0006
@@ -102,7 +100,6 @@ const (
 
 	bufferLock             = 3
 	bufferUnlock           = 4
-	bufferGetCurrentLength = 5
 	bufferSetCurrentLength = 6
 
 	buffer2DLock     = 3

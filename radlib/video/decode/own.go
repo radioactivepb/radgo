@@ -105,8 +105,7 @@ func (s *own) finish(fs []ownFrame) []*video.Frame {
 		// MPEG-2's frames come in the order shown, which is not that of the
 		// packets.
 		if i := slices.IndexFunc(s.packets, func(p ownPacket) bool { return p.tag == f.tag }); i >= 0 {
-			p := s.packets[i]
-			s.packets = slices.Delete(s.packets, i, i+1)
+			p := s.packets[i] // it stays, for a packet of two frames
 			if p.discard {
 				f.Release()
 				continue

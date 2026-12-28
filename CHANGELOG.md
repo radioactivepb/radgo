@@ -58,6 +58,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - video/decode: on Linux, H.264 without a decoder in the graphics card plays through the OpenH264 library that the user has installed, if the app allows it (Components, Options.Allow). An app has to show Cisco's credit, a switch and the licence's text (#713).
 - media/hls: new (Experimental), plays HTTP Live Streaming: transport stream, fragmented MP4 and sound-only segments, the variant and the language an app picks, WebVTT subtitles, live streams, seeking, AES-128. Streams with DRM are refused.
 - video/mpeg2: new (Experimental), decodes MPEG-2 and MPEG-1 video, as on DVDs, in television recordings and older files, interlaced too. Go alone; 421 frames a second of 1920x1080 interlaced on four 2.1 GHz cores (#725).
+- video/decode: plays MPEG-2 and MPEG-1 (DVDs, television recordings, older files) on every system (#725).
 
 #### Changed
 

@@ -24,6 +24,7 @@ var (
 	errEnd       = errors.New("the frame ends too early")
 	errChecksum  = errors.New("the checksum is wrong")
 	errRate      = errors.New("the sample rate changes")
+	errPacket    = errors.New("the packet holds too many frames")
 )
 
 // frame reads the blocks of a frame. The fields up to coef are the state

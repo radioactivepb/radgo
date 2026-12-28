@@ -6,6 +6,10 @@ import (
 	"git.radon.win/radon/radgo/radlib/media/audio"
 )
 
+// maxPacket is how many samples of each channel a packet can hold, about five
+// seconds. Frames of a few bytes would otherwise fill the memory.
+const maxPacket = 1 << 18
+
 // decoder decodes packets of one or more frames. It implements pktdec.Codec.
 type decoder struct {
 	fullRange bool // leaves out the dynamic range compression
@@ -162,6 +166,9 @@ func (d *decoder) decode(p []byte) (total int, err error) {
 				if err := d.parse(i, p[at[i]:], &hs[i]); err != nil {
 					return 0, err
 				}
+			}
+			if total >= maxPacket {
+				return 0, errPacket
 			}
 			d.synthesize(len(hs))
 			total += hs[0].blocks * blockSize

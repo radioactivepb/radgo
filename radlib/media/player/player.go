@@ -53,7 +53,9 @@ type Options struct {
 	Latency time.Duration
 
 	// Video is the ID of the video track to show and Audio that of the
-	// sound track to play: 0 for the file's default one, Off for none.
+	// sound track to play: 0 for the file's default one, Off for none. If
+	// there is no decoder for the default sound, such as DTS, 0 takes
+	// another sound track.
 	Video, Audio int
 	// Subtitle is the ID of the subtitle track to show at the start: 0 for
 	// one that the file wants shown always, if it has any, Off for none.
@@ -376,7 +378,8 @@ func (p *Player) newFeed(d media.Demuxer) *feed {
 }
 
 // choose returns the ID of a track of a kind: the one asked for, or the first
-// of the file's default ones that may be played.
+// of the file's default ones that may be played. Sound that has no decoder is
+// chosen only when there is no other, so that the error can name it.
 func (p *Player) choose(k media.Kind, id int) int {
 	best := Off
 	for i := range p.tracks {
@@ -386,11 +389,21 @@ func (p *Player) choose(k media.Kind, id int) int {
 		case id == t.ID:
 			return id
 		case id != 0:
-		case best == Off, t.Default && !p.find(best).Default:
+		case best == Off, rank(t) > rank(p.find(best)):
 			best = t.ID
 		}
 	}
 	return best
+}
+
+func rank(t *media.Track) (n int) {
+	if t.Kind != media.KindAudio || soundTracks[t.Codec] != nil {
+		n = 2
+	}
+	if t.Default {
+		n++
+	}
+	return n
 }
 
 func (p *Player) find(id int) *media.Track {

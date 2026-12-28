@@ -33,7 +33,7 @@ A few pictures are decoded ahead, and about two seconds of the file are read ahe
 
 ### What it plays
 
-Containers: MP4 and MOV, Matroska and WebM, MPEG transport streams and AVI. Sound in them, or in files of its own (also Ogg, WAVE, AIFF and CAF): AAC, AC\-3 and E\-AC\-3, MP3, Opus, Vorbis, FLAC, Apple Lossless and uncompressed samples. Video is what video/decode takes on this computer. A file with a track that can't be played plays without it, and Stats says why.
+Containers: MP4 and MOV, Matroska and WebM, MPEG transport streams and AVI. Sound in them, or in files of its own (also Ogg, WAVE, AIFF and CAF): AAC, AC\-3 and E\-AC\-3, MP3, Opus, Vorbis, FLAC, Apple Lossless and uncompressed samples, but not DTS and Dolby TrueHD. Video is what video/decode takes on this computer. A file with a track that can't be played plays without it, and Stats says why.
 
 Subtitles that are text, in the file or in one beside it (AddSubtitles), are what Cues gives. Those that are pictures, from Blu\-ray discs (PGS) and DVDs (VobSub), are what Pictures gives. A View draws both.
 
@@ -189,7 +189,9 @@ type Options struct {
     Latency time.Duration
 
     // Video is the ID of the video track to show and Audio that of the
-    // sound track to play: 0 for the file's default one, Off for none.
+    // sound track to play: 0 for the file's default one, Off for none. If
+    // there is no decoder for the default sound, such as DTS, 0 takes
+    // another sound track.
     Video, Audio int
     // Subtitle is the ID of the subtitle track to show at the start: 0 for
     // one that the file wants shown always, if it has any, Off for none.

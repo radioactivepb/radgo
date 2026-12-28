@@ -474,7 +474,7 @@ func audioFormat(s *stream, t *media.Track, f []byte) {
 	case 0x2000:
 		t.Codec, s.kind = media.CodecAC3, kindAC3
 	case 0x2001:
-		t.Codec = "dts"
+		t.Codec = media.CodecDTS
 	case 0x0161:
 		t.Codec = "wmav2"
 		t.CodecPrivate = slices.Clone(extra)

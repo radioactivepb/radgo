@@ -49,7 +49,7 @@ AirPlay 2 has realtime streams, over UDP and at most 2 s ahead, and buffered one
 
 ### Security
 
-Speakers are untrusted: all that comes from the network has a limit. A speaker that needs no PIN is not authenticated (see auth/homekit), so someone on the network can pose as it and hear the sound.
+Speakers are untrusted: all that comes from the network has a limit. A speaker that needs no PIN is not authenticated (see auth/homekit), so someone on the network can pose as it and hear the sound. Its clock is not authenticated either: who can send packets in the speaker's name can stop the sound.
 
 ### Not supported
 
@@ -207,7 +207,8 @@ var (
     // ErrRefused means that the speaker's settings don't let this computer
     // play on it.
     ErrRefused = errors.New("airplay: the speaker refused")
-    // ErrUnreachable means that no connection to the speaker could be made.
+    // ErrUnreachable means that no connection to the speaker could be made,
+    // or that it hung up or stopped answering.
     ErrUnreachable = errors.New("airplay: can't reach the speaker")
     // ErrBlocked means that the speaker could be reached, but could not
     // reach this computer to ask for the time: a firewall blocks it.
@@ -234,7 +235,7 @@ func Browse(ctx context.Context) (<-chan []Device, error)
 
 Browse looks for speakers until ctx ends. The channel gets all that are there, sorted by name, whenever that changes; a list that was not received is replaced by the next one. It is closed when ctx ends or the network fails.
 
-The halves of a stereo pair are one Device, and what can't play sound is left out. Browse needs multicast, which net/mdns does not have on Windows yet.
+The halves of a stereo pair are one Device, and what can't play sound is left out. Names and addresses are what the network says: anyone on it can claim any. Browse needs multicast, which net/mdns does not have on Windows yet.
 
 <a name="NewIdentity"></a>
 ## func NewIdentity

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,7 +27,8 @@ const maxAddrs = 16
 // is replaced by the next one. It is closed when ctx ends or the network fails.
 //
 // The halves of a stereo pair are one Device, and what can't play sound is
-// left out. Browse needs multicast, which net/mdns does not have on Windows
+// left out. Names and addresses are what the network says: anyone on it can
+// claim any. Browse needs multicast, which net/mdns does not have on Windows
 // yet.
 func Browse(ctx context.Context) (<-chan []Device, error) {
 	events, err := mdns.Browse(ctx, service, nil)
@@ -42,15 +44,15 @@ func Browse(ctx context.Context) (<-chan []Device, error) {
 
 // browse is Browse with the network as arguments.
 func browse(ctx context.Context, events <-chan mdns.BrowseEvent, out chan []Device, resolve func(context.Context, string, string) (mdns.Service, error)) {
-	b := &browser{found: map[string]Device{}, seen: map[string]int{}, out: out}
+	b := &browser{found: map[string]Device{}, seen: map[string]event{}, out: out}
 	ctx, cancel := context.WithCancel(ctx)
 	var wg group
 	defer close(out)
 	defer wg.Wait()
 	defer cancel()
-	slots := make(chan struct{}, 8)
+	slots := make(chan struct{}, 32)
 	for ev := range events {
-		n, ok := b.note(ev.Instance)
+		look, n, ok := b.note(ctx, ev.Instance)
 		if !ok {
 			continue
 		}
@@ -59,9 +61,15 @@ func browse(ctx context.Context, events <-chan mdns.BrowseEvent, out chan []Devi
 			continue
 		}
 		wg.Go(func() {
-			for wait := time.Second; ctx.Err() == nil && wait < time.Minute; wait *= 2 {
-				slots <- struct{}{}
-				c, cancel := context.WithTimeout(ctx, 6*time.Second)
+			// Names that nobody answers for must not hold up the others for
+			// long, so the first tries are short.
+			for wait := time.Second; wait < time.Minute; wait *= 2 {
+				select {
+				case slots <- struct{}{}:
+				case <-look.Done():
+					return
+				}
+				c, cancel := context.WithTimeout(look, min(2*wait, 6*time.Second))
 				s, err := resolve(c, ev.Instance, ev.Service)
 				cancel()
 				<-slots
@@ -71,7 +79,8 @@ func browse(ctx context.Context, events <-chan mdns.BrowseEvent, out chan []Devi
 					return
 				}
 				select {
-				case <-ctx.Done():
+				case <-look.Done():
+					return
 				case <-time.After(wait):
 				}
 			}
@@ -82,27 +91,41 @@ func browse(ctx context.Context, events <-chan mdns.BrowseEvent, out chan []Devi
 type browser struct {
 	mu    sync.Mutex
 	found map[string]Device // by instance name
-	seen  map[string]int    // events per instance; a late lookup is dropped
+	seen  map[string]event  // the last one of each instance
+	count int               // events
 	out   chan []Device
 }
 
-// note counts an event. It is false for one device too many.
-func (b *browser) note(instance string) (int, bool) {
+type event struct {
+	n    int
+	stop context.CancelFunc // of its lookup
+}
+
+// note counts an event and ends the lookup of the instance's last one. It is
+// false for one device too many.
+func (b *browser) note(ctx context.Context, instance string) (look context.Context, n int, ok bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if _, ok := b.seen[instance]; !ok && len(b.seen) >= maxDevices {
-		return 0, false
+	old, ok := b.seen[instance]
+	if ok {
+		old.stop()
+	} else if len(b.seen) >= maxDevices {
+		return nil, 0, false
 	}
-	b.seen[instance]++
-	return b.seen[instance], true
+	b.count++ // never one that a late lookup has
+	look, stop := context.WithCancel(ctx)
+	b.seen[instance] = event{b.count, stop}
+	return look, b.count, true
 }
 
 func (b *browser) set(instance string, n int, d *Device) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.seen[instance] != n {
-		return
+	e := b.seen[instance]
+	if e.n != n {
+		return // a late lookup
 	}
+	e.stop()
 	if d == nil {
 		delete(b.found, instance)
 		delete(b.seen, instance)
@@ -143,7 +166,13 @@ func list(found map[string]Device) []Device {
 }
 
 func parseDevice(s mdns.Service) Device {
-	d := Device{Name: s.Instance, Addrs: s.Addrs, Port: s.Port}
+	d := Device{Name: s.Instance, Port: s.Port}
+	for _, a := range s.Addrs {
+		// No speaker is there, but maybe a program of this computer.
+		if u := a.Unmap(); !u.IsLoopback() && !u.IsUnspecified() && !u.IsMulticast() && u != netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
+			d.Addrs = append(d.Addrs, a)
+		}
+	}
 	group := ""
 	for _, t := range s.Text {
 		k, v, _ := strings.Cut(t, "=")

@@ -34,7 +34,7 @@ const (
 )
 
 const (
-	maxBody    = 1 << 20
+	maxBody    = 64 << 10 // the longest known is 2 kB; plists take 500 times theirs in memory
 	maxHeaders = 64
 	rtspWait   = 8 * time.Second
 
@@ -62,6 +62,9 @@ func (m *message) status() int {
 func readMessage(br *bufio.Reader) (*message, error) {
 	line := func() (string, error) {
 		b, err := br.ReadSlice('\n') // at most the reader's buffer
+		if err == bufio.ErrBufferFull {
+			err = fmt.Errorf("%w: a line is too long", ErrProtocol)
+		}
 		return strings.TrimRight(string(b), "\r\n"), err
 	}
 	m := &message{header: map[string]string{}}
@@ -106,9 +109,12 @@ func (e *statusError) Error() string {
 	return fmt.Sprintf("airplay: %s was answered with status %d", e.what, e.code)
 }
 
-// Unwrap makes the codes for "not allowed" match ErrRefused.
+// Unwrap makes the codes for "not allowed" match ErrRefused, and what is no
+// status ErrProtocol.
 func (e *statusError) Unwrap() error {
 	switch e.code {
+	case 0:
+		return ErrProtocol
 	case 401, 403, 470:
 		return ErrRefused
 	}
@@ -226,6 +232,8 @@ func (c *control) do(ctx context.Context, method, url, ctype string, body []byte
 	fail := func(err error) (*message, error) {
 		if ctx.Err() != nil {
 			err = ctx.Err()
+		} else if !errors.Is(err, ErrProtocol) {
+			err = fmt.Errorf("%w: %w", ErrUnreachable, err) // it hung up or says nothing
 		}
 		c.broken = fmt.Errorf("airplay: %s: %w", method, err)
 		return nil, c.broken

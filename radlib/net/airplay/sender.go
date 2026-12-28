@@ -201,6 +201,12 @@ func openClockPorts() (event, general *net.UDPConn, err error) {
 func (s *Sender) clockPTP() (*ptpClock, error) {
 	s.clockMu.Lock()
 	defer s.clockMu.Unlock()
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return nil, ErrClosed // Close has been here, or waits for clockMu
+	}
 	if s.ptp == nil {
 		event, general, err := s.opt.ClockPorts()
 		if err != nil {

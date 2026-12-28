@@ -40,7 +40,8 @@ type Speaker struct {
 	timing *net.UDPConn
 	events net.Conn
 	ctlTo  netip.AddrPort
-	timeTo netip.AddrPort // where the speaker asks the time from, if it told
+	from   map[netip.Addr]bool // whose UDP packets count; others are strangers
+	timeTo netip.AddrPort      // where the speaker asks the time from, if it told
 
 	clock *ptpClock // nil: the speaker follows NTP
 	addr  netip.Addr
@@ -58,8 +59,8 @@ type Speaker struct {
 		flushSeq   uint16
 		flushFrame uint32
 	}
-	flushed                    atomic.Bool // since the last sync packet
-	clockAsks                  atomic.Int64
+	flushed                    atomic.Bool  // since the last sync packet
+	clockAsks                  atomic.Int64 // of the clock in use, NTP or PTP
 	resent, missed, late, sent atomic.Int64
 
 	quit    chan struct{} // ends serve
@@ -145,10 +146,17 @@ func connect(ctx context.Context, s *Sender, d Device, peer *homekit.Peer, volum
 		return nil, err
 	}
 	sp.addr = remote
+	sp.from = map[netip.Addr]bool{remote: true}
+	for _, a := range d.addrs() {
+		sp.from[a.Addr().WithZone("")] = true
+	}
 	var noPTP error
 	if d.Features&featPTP != 0 {
 		if sp.clock, noPTP = s.clockPTP(); noPTP != nil {
 			s.trace("no PTP: %v", noPTP)
+			if errors.Is(noPTP, ErrClosed) {
+				return nil, noPTP
+			}
 			if d.Kind() == HomePod {
 				return nil, fmt.Errorf("%w: %w", ErrClockPorts, noPTP) // it won't take NTP
 			}
@@ -200,7 +208,7 @@ func connect(ctx context.Context, s *Sender, d Device, peer *homekit.Peer, volum
 	}
 	err = c.doPlist(ctx, "SETUP", "", setup, &first)
 	if timedOut(err) && sp.clock == nil && sp.clockAsks.Load() == 0 {
-		return nil, fmt.Errorf("%w: %w", ErrBlocked, err)
+		return nil, fmt.Errorf("%w: %v", ErrBlocked, err) // not ErrUnreachable
 	}
 	if err != nil {
 		return nil, fmt.Errorf("opening the session: %w (the speaker asked for the time %d times)", err, sp.clockAsks.Load())
@@ -468,13 +476,18 @@ func (sp *Speaker) answerTime() {
 			continue
 		}
 		got := sp.s.clk.ntp(sp.s.clk.now())
+		if !sp.knows(from) {
+			continue
+		}
 		if sp.clockAsks.Load() < 3 {
 			sp.s.trace("%d bytes from %v at the time port: % x", n, from, b[:min(n, 8)])
 		}
 		if n < 32 || b[0] != 0x80 || b[1] != 0xd2 {
 			continue
 		}
-		sp.clockAsks.Add(1)
+		if sp.clock == nil {
+			sp.clockAsks.Add(1)
+		}
 		r := make([]byte, 32)
 		r[0], r[1], r[3] = 0x80, 0xd3, 7
 		copy(r[8:16], b[24:32])
@@ -482,6 +495,11 @@ func (sp *Speaker) answerTime() {
 		binary.BigEndian.PutUint64(r[24:], sp.s.clk.ntp(sp.s.clk.now()))
 		_, _ = sp.timing.WriteToUDPAddrPort(r, from)
 	}
+}
+
+// knows reports whether a packet is from one of the speaker's addresses.
+func (sp *Speaker) knows(from netip.AddrPort) bool {
+	return sp.from[from.Addr().Unmap().WithZone("")]
 }
 
 // openFirewall sends something to where the speaker's questions for the

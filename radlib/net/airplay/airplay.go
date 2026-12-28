@@ -70,7 +70,9 @@
 //
 // Speakers are untrusted: all that comes from the network has a limit. A
 // speaker that needs no PIN is not authenticated (see auth/homekit), so
-// someone on the network can pose as it and hear the sound.
+// someone on the network can pose as it and hear the sound. Its clock is not
+// authenticated either: who can send packets in the speaker's name can stop
+// the sound.
 //
 // # Not supported
 //
@@ -118,7 +120,8 @@ var (
 	// ErrRefused means that the speaker's settings don't let this computer
 	// play on it.
 	ErrRefused = errors.New("airplay: the speaker refused")
-	// ErrUnreachable means that no connection to the speaker could be made.
+	// ErrUnreachable means that no connection to the speaker could be made,
+	// or that it hung up or stopped answering.
 	ErrUnreachable = errors.New("airplay: can't reach the speaker")
 	// ErrBlocked means that the speaker could be reached, but could not
 	// reach this computer to ask for the time: a firewall blocks it.

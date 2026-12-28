@@ -233,7 +233,7 @@ func (sp *Speaker) answerControl() {
 	var second time.Duration
 	left := maxResend
 	for {
-		n, _, err := sp.ctl.ReadFromUDPAddrPort(b[:])
+		n, from, err := sp.ctl.ReadFromUDPAddrPort(b[:])
 		if err != nil {
 			if sp.ctx.Err() != nil {
 				return
@@ -242,7 +242,7 @@ func (sp *Speaker) answerControl() {
 			continue
 		}
 		seq, count, ok := parseResend(b[:n])
-		if !ok {
+		if !ok || !sp.knows(from) {
 			continue
 		}
 		now := sp.s.clk.now()

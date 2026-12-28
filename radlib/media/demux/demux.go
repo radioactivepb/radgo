@@ -1,7 +1,7 @@
 // Package demux opens a video or sound file without knowing what kind of
 // file it is: MP4 and QuickTime, Matroska and WebM, Ogg, MPEG transport
-// streams, MPEG program streams (.mpg, .vob) and AVI. The kind is found from
-// the file's first bytes, not from its name.
+// streams, MPEG program streams (.mpg, .vob), FLV and AVI. The kind is found
+// from the file's first bytes, not from its name.
 //
 //	f, err := demux.Open(file)
 //	if err != nil { … }
@@ -51,6 +51,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/avi"
+	"git.radon.win/radon/radgo/radlib/media/flv"
 	"git.radon.win/radon/radgo/radlib/media/matroska"
 	"git.radon.win/radon/radgo/radlib/media/mp4"
 	"git.radon.win/radon/radgo/radlib/media/mpegps"
@@ -66,6 +67,7 @@ const (
 	MPEGTS   = "mpegts"
 	MPEGPS   = "mpegps"
 	AVI      = "avi"
+	FLV      = "flv"
 )
 
 // ErrUnknown is returned for a file that is none of the kinds that can be
@@ -164,6 +166,12 @@ func Open(r io.Reader) (*File, error) {
 			return nil, err
 		}
 		f.r, f.duration = d, d.Duration()
+	case FLV:
+		d, err := flv.NewReader(r)
+		if err != nil {
+			return nil, err
+		}
+		f.r, f.title, f.duration = d, d.Title, d.Duration()
 	case AVI:
 		d, err := avi.NewReader(r)
 		if err != nil {
@@ -186,6 +194,8 @@ func sniff(head []byte) string {
 		return Matroska
 	case at(0, "OggS"):
 		return Ogg
+	case at(0, "FLV\x01"):
+		return FLV
 	case at(0, "\x00\x00\x01\xba"):
 		return MPEGPS
 	}
@@ -221,12 +231,13 @@ func transport(head []byte) bool {
 	return false
 }
 
-// Format names the kind of file: MP4, Matroska, Ogg, MPEGTS, MPEGPS or AVI.
+// Format names the kind of file: MP4, Matroska, Ogg, MPEGTS, MPEGPS, AVI or FLV.
 func (f *File) Format() string { return f.format }
 
 // Reader returns the container's own reader, a *mp4.Reader,
-// *matroska.Reader, *ogg.Reader, *mpegts.Reader, *mpegps.Reader or
-// *avi.Reader. Reading or seeking through it moves the File too.
+// *matroska.Reader, *ogg.Reader, *mpegts.Reader, *mpegps.Reader,
+// *avi.Reader or *flv.Reader. Reading or seeking through it moves the File
+// too.
 func (f *File) Reader() media.Demuxer { return f.r }
 
 // Tracks returns the file's tracks. Do not change the slice. An Ogg file

@@ -1,3 +1,5 @@
+//go:build !darwin
+
 package decode
 
 import "git.radon.win/radon/radgo/radlib/media"

@@ -1,0 +1,159 @@
+// Package decode decodes video with the decoder that comes with the system:
+// VideoToolbox on macOS, Media Foundation on Windows, Vulkan Video on Linux.
+// They use the graphics card's video unit where there is one, so a film costs
+// next to no processor time. AV1 falls back to this module's own decoder
+// (radlib/video/av1), which needs nothing from the system.
+//
+// # Quick start
+//
+//	r, err := mp4.NewReader(file)
+//	...
+//	d, err := decode.Open(track, nil) // a video track of r.Tracks()
+//	if err != nil { ... }
+//	defer d.Close()
+//	for {
+//		p, err := r.ReadPacket()
+//		if err != nil { break } // io.EOF at the end; then d.Drain()
+//		if p.Track != track.ID { continue }
+//		frames, err := d.Decode(p)
+//		if err != nil { ... }
+//		for _, f := range frames {
+//			// show f at f.Time, see video.Frame.Draw; then f.Release()
+//		}
+//	}
+//
+// # Status
+//
+// Experimental: new in 1.3 and not yet tried on many machines.
+package decode
+
+import (
+	"errors"
+	"fmt"
+	"io"
+
+	"git.radon.win/radon/radgo/radlib/internal/errs"
+	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/video"
+)
+
+var (
+	// ErrUnsupported is wrapped by Open's error when nothing on this
+	// computer decodes the track. It matches errors.ErrUnsupported.
+	ErrUnsupported = errs.Unsupported("decode: no decoder for this video")
+	// ErrData is wrapped by the errors for packets that are damaged. The
+	// decoder goes on; pictures may be wrong until the next key frame.
+	ErrData = errors.New("decode: damaged video")
+	// ErrLost is wrapped by the errors after which a decoder is of no more
+	// use, as when the graphics card's driver was restarted. Open another
+	// one and begin at a key frame.
+	ErrLost = errors.New("decode: the decoder is lost")
+	// ErrClosed is returned by a Decoder after Close.
+	ErrClosed = errors.New("decode: the decoder is closed")
+)
+
+// Options are for Open. The zero value is what a player wants.
+type Options struct {
+	// OnlyHardware refuses decoders that run on the processor.
+	OnlyHardware bool
+	// OnlySoftware uses decoders that run on the processor, for tests and
+	// for graphics cards that decode wrongly.
+	OnlySoftware bool
+}
+
+// Info says what decodes.
+type Info struct {
+	Name     string // such as "VideoToolbox"
+	Hardware bool   // the graphics card's video unit does the work
+}
+
+// Decoder decodes one track. Its methods are for one goroutine at a time; the
+// frames that it returns can be used in any.
+type Decoder struct {
+	b    backend
+	info Info
+}
+
+// backend is a system's decoder.
+type backend interface {
+	info() Info
+	// decode takes one packet in decoding order and returns the frames that
+	// are ready, in the order they are shown.
+	decode(p media.Packet) ([]*video.Frame, error)
+	// drain returns the frames that are still inside. Then the next packet
+	// is a key frame.
+	drain() ([]*video.Frame, error)
+	// reset throws away what is inside. The next packet is a key frame.
+	reset() error
+	close()
+}
+
+// Open returns a decoder for a video track of a demuxer such as mp4.Reader or
+// matroska.Reader. Close it when it is no longer needed.
+func Open(t media.Track, o *Options) (*Decoder, error) {
+	if o == nil {
+		o = new(Options)
+	}
+	if t.Kind != media.KindVideo && t.Kind != media.KindUnknown || o.OnlyHardware && o.OnlySoftware {
+		return nil, fmt.Errorf("%w: %v track %q", ErrUnsupported, t.Kind, t.Codec)
+	}
+	b, err := openSystem(t, *o)
+	if err != nil && t.Codec == media.CodecAV1 && !o.OnlyHardware {
+		b, err = openAV1(t)
+	}
+	if err != nil {
+		if !errors.Is(err, ErrUnsupported) {
+			err = fmt.Errorf("%w: %w", ErrUnsupported, err)
+		}
+		return nil, err
+	}
+	return &Decoder{b: b, info: b.info()}, nil
+}
+
+// Info says what decodes.
+func (d *Decoder) Info() Info { return d.info }
+
+// Decode decodes a packet. Packets come in the order of the file, beginning
+// with a key frame. It returns the frames that are ready, in the order they are
+// to be shown: none at first, since a decoder works on several at once and
+// some are shown later than others that follow them. The Time of a frame is
+// that of its packet.
+//
+// Frames hold memory of the decoder: Release them soon, or it has to get more.
+func (d *Decoder) Decode(p media.Packet) ([]*video.Frame, error) {
+	if d.b == nil {
+		return nil, ErrClosed
+	}
+	if len(p.Data) == 0 {
+		return nil, nil
+	}
+	return d.b.decode(p)
+}
+
+// Drain returns the frames that are left at the end of the track.
+func (d *Decoder) Drain() ([]*video.Frame, error) {
+	if d.b == nil {
+		return nil, ErrClosed
+	}
+	return d.b.drain()
+}
+
+// Reset throws away the frames that are left, for a jump to another place. The
+// next packet has to be a key frame.
+func (d *Decoder) Reset() error {
+	if d.b == nil {
+		return ErrClosed
+	}
+	return d.b.reset()
+}
+
+// Close ends the decoder. Frames that it has returned stay as they are.
+func (d *Decoder) Close() error {
+	if d.b != nil {
+		d.b.close()
+		d.b = nil
+	}
+	return nil
+}
+
+var _ io.Closer = (*Decoder)(nil)

@@ -225,6 +225,23 @@ func CheckWindows(t Types) error {
 	return err
 }
 
+// CheckAllUsers is CheckWindows for RegisterAllUsers: each file type must
+// also have a "*.ext" pattern.
+//
+// Experimental: new in 1.3.
+func CheckAllUsers(t Types) error {
+	_, _, err := winRegisterPlan(App{ID: "a.b"}, []string{`C:\a.exe`}, t, winPatternsOnly, winManifest{})
+	return err
+}
+
+// winPatternsOnly stands in for mime.ExtensionsByType where a file type has
+// to name its extensions itself: Go fills that table from HKEY_CLASSES_ROOT,
+// so from what any program of the user wrote, and it must not decide what is
+// registered for everybody.
+func winPatternsOnly(m string) ([]string, error) {
+	return nil, fmt.Errorf("assoc: the file type %s needs a \"*.ext\" pattern to be registered for all users", m)
+}
+
 // winRegisterPlan returns the registry changes that register t for app,
 // with cmd as the command, and the manifest to record, merged with prev
 // (what an earlier Register wrote).
@@ -241,6 +258,17 @@ func CheckWindows(t Types) error {
 // lists it under OpenWithProgids and names it as its default; an
 // extension from Patterns also gets the MIME type as Content Type.
 func winRegisterPlan(app App, cmd []string, t Types, byType func(string) ([]string, error), prev winManifest) ([]winOp, winManifest, error) {
+	return winRegisterPlanFor(app, cmd, t, byType, prev, nil)
+}
+
+// winLookup returns a value under winClasses, "" when there is none.
+type winLookup func(key, name string) string
+
+// winRegisterPlanFor is winRegisterPlan. With there, the plan is for all
+// users (HKEY_LOCAL_MACHINE), where no user's own keys lie over what other
+// programs and Windows wrote: it leaves alone a scheme of another program,
+// and an extension's default and Content Type that are not the app's.
+func winRegisterPlanFor(app App, cmd []string, t Types, byType func(string) ([]string, error), prev winManifest, there winLookup) ([]winOp, winManifest, error) {
 	if err := checkID(app.ID); err != nil {
 		return nil, prev, err
 	}
@@ -270,6 +298,9 @@ func winRegisterPlan(app App, cmd []string, t Types, byType func(string) ([]stri
 		if err := winCheckScheme(s); err != nil {
 			return nil, prev, err
 		}
+		if there != nil && there(s, winOwner) != app.ID && (there(s, "") != "" || there(s+`\shell\open\command`, "") != "") {
+			continue
+		}
 		set(s, "", "URL:"+name)
 		set(s, "URL Protocol", "")
 		set(s, winOwner, app.ID)
@@ -298,13 +329,23 @@ func winRegisterPlan(app App, cmd []string, t Types, byType func(string) ([]stri
 		handler(pid, winIcon(cmd[0], f.Icon, app.Icon))
 		for _, e := range exts {
 			set(e+`\OpenWithProgids`, pid, "")
-			set(e, "", pid)
+			i := slices.IndexFunc(m.files, func(x winFile) bool { return x.ext == e })
+			free := func(name string, ours func(v string) bool) bool {
+				if there == nil {
+					return true
+				}
+				v := there(e, name)
+				return v == "" || ours(v)
+			}
+			if free("", func(v string) bool { return winOwnProgID(app, v) }) {
+				set(e, "", pid)
+			}
 			wf := winFile{ext: e, progID: pid}
-			if defined {
+			if defined && free("Content Type", func(v string) bool { return i >= 0 && m.files[i].mime == v }) {
 				set(e, "Content Type", f.MIME)
 				wf.mime = f.MIME
 			}
-			if i := slices.IndexFunc(m.files, func(x winFile) bool { return x.ext == e }); i >= 0 {
+			if i >= 0 {
 				if old := m.files[i].progID; old != pid && winOwnProgID(app, old) {
 					stale = append(stale, winOp{kind: winDelValue, key: winClasses + e + `\OpenWithProgids`, name: old})
 					oldPIDs = append(oldPIDs, old)

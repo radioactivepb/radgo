@@ -1,7 +1,7 @@
 #!/bin/sh
 # Makes the clips of this directory, with ffmpeg 6.1 and libx265 3.5. Run it
 # here. A different build gives different bytes: then update the golden files
-# with "go test -run TestGolden -update" after TestFFmpeg has passed.
+# with "go test -run TestGolden -update" after TestFFmpegTrace and TestFFmpegOrder have passed.
 set -e
 x265=info=0:log-level=error:pools=1:frame-threads=1:crf=40
 
@@ -15,7 +15,7 @@ small=testsrc2=s=128x96:r=25
 clip opengop $small 40 yuv420p bframes=4:b-pyramid=1:ref=4:keyint=12:min-keyint=12:open-gop=1:scenecut=0:hrd=1:vbv-bufsize=200:vbv-maxrate=200:repeat-headers=1:aud=1:ctu=16
 # IDR pictures with leading pictures.
 clip idr $small 30 yuv420p bframes=3:ref=3:keyint=10:min-keyint=10:open-gop=0:scenecut=0:ctu=32
-# Several slices, no wavefront, other PPS tools, VUI colours.
+# Several slices, other PPS tools, VUI colours.
 clip slices $small 12 yuv420p slices=4:wpp=1:ctu=16:tskip=1:constrained-intra=1:cbqpoffs=2:crqpoffs=-3:deblock=2,-1:sar=12\\:11:overscan=show:videoformat=pal:range=full:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:chromaloc=2:display-window=2,2,2,2
 # Weighted prediction of P and B slices on a fade.
 clip weighted "testsrc2=s=128x96:r=25,fade=t=out:st=0:d=0.8" 20 yuv420p weightp=1:weightb=1:bframes=3:ctu=16

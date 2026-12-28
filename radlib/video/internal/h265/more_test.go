@@ -251,3 +251,28 @@ func TestDecodeErrors(t *testing.T) {
 		t.Error("drained", out)
 	}
 }
+
+func TestStdLevel(t *testing.T) {
+	for idc, want := range map[uint8]int{30: 0, 60: 1, 63: 2, 120: 5, 153: 8, 186: 12, 255: 12} {
+		p := ProfileTierLevel{GeneralLevelIDC: idc}
+		if got := p.StdLevelIDC(); got != want {
+			t.Errorf("level %d: %d, want %d", idc, got, want)
+		}
+	}
+}
+
+func BenchmarkDecode(b *testing.B) {
+	track, packets := readClip(b, "testdata/opengop.mp4")
+	d, err := NewDecoder(track.CodecPrivate)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	i := 0
+	for b.Loop() {
+		if _, err := d.Decode(packets[i%len(packets)]); err != nil {
+			b.Fatal(err)
+		}
+		i++
+	}
+}

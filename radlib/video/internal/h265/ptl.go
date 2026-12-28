@@ -4,7 +4,7 @@ package h265
 const SubLayers = 7
 
 // ProfileTierLevel is profile_tier_level() (7.3.3). Vulkan's level is not
-// general_level_idc: see Level.
+// general_level_idc: see StdLevelIDC.
 type ProfileTierLevel struct {
 	GeneralProfileSpace                 uint8
 	GeneralTierFlag                     bool
@@ -33,6 +33,19 @@ type ProfileTierLevel struct {
 
 // Level returns the level as its number times ten, such as 51 for 5.1.
 func (p *ProfileTierLevel) Level() int { return int(p.GeneralLevelIDC) / 3 }
+
+// StdLevelIDC returns the level as Vulkan's StdVideoH265LevelIdc counts it,
+// from 0 for level 1 to 12 for level 6.2; a level between two of those gives
+// the higher one.
+func (p *ProfileTierLevel) StdLevelIDC() int {
+	levels := [...]int{10, 20, 21, 30, 31, 40, 41, 50, 51, 52, 60, 61, 62}
+	for i, l := range levels {
+		if p.Level() <= l {
+			return i
+		}
+	}
+	return len(levels) - 1
+}
 
 func (r *reader) profileTierLevel(p *ProfileTierLevel, profilePresent bool, maxSub int) {
 	if profilePresent {
@@ -168,10 +181,10 @@ func (r *reader) hrdParameters(h *HRDParameters, common bool, maxSub int) {
 			h.DPBOutputDelayLengthMinus1 = uint8(r.u(5))
 		}
 	}
-	if h.NALHRDParametersPresentFlag {
+	if h.NALHRDParametersPresentFlag && len(h.NAL) != maxSub+1 {
 		h.NAL = make([]SubLayerHRDParameters, maxSub+1)
 	}
-	if h.VCLHRDParametersPresentFlag {
+	if h.VCLHRDParametersPresentFlag && len(h.VCL) != maxSub+1 {
 		h.VCL = make([]SubLayerHRDParameters, maxSub+1)
 	}
 	for i := 0; i <= maxSub && r.err == nil; i++ {

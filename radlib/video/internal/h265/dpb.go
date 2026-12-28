@@ -59,7 +59,8 @@ func (r Ref) Info() ReferenceInfo {
 type Output struct {
 	Slot int
 	POC  int32
-	// Packet is the one the picture came in, without its Data.
+	// Packet is the one the picture came in, without its Data. A picture of
+	// a packet with Discard set is decoded and not to be shown.
 	Packet media.Packet
 	// SPS is the picture's: its size, crop and colours. It differs from that
 	// of later pictures where the size of the video changes.
@@ -490,6 +491,14 @@ func (d *Decoder) begin(t NALType, tid int, h *SliceHeader, note sei, packet med
 		},
 	}
 
+	// A picture that is refused leaves the buffer as it was: the caller does
+	// not hear of the slots that it would have taken or emptied.
+	saved := d.slots
+	refuse := func(err error) (*Picture, error) {
+		d.slots = saved
+		return nil, err
+	}
+
 	// Reference picture set (8.3.2): mark what stays.
 	if noRasl || recovery {
 		for i := range d.slots {
@@ -498,7 +507,7 @@ func (d *Decoder) begin(t NALType, tid int, h *SliceHeader, note sei, packet med
 	}
 	rps, err := d.references(h, sps, poc)
 	if err != nil {
-		return nil, err
+		return refuse(err)
 	}
 
 	// Output and removal before the current picture (C.5.2.2).
@@ -554,7 +563,7 @@ func (d *Decoder) begin(t NALType, tid int, h *SliceHeader, note sei, packet med
 			}
 			n, ok := d.free(size, &current, &pic.Before)
 			if !ok {
-				return nil, fmt.Errorf("%w: the picture buffer is full", ErrData)
+				return refuse(fmt.Errorf("%w: the picture buffer is full", ErrData))
 			}
 			d.slots[n] = slot{held: true, ref: e.kind, missing: true, poc: e.poc}
 			current[n], e.slot = true, n
@@ -563,7 +572,7 @@ func (d *Decoder) begin(t NALType, tid int, h *SliceHeader, note sei, packet med
 	}
 	n, ok := d.free(size, &current, &pic.Before)
 	if !ok {
-		return nil, fmt.Errorf("%w: the picture buffer is full", ErrData)
+		return refuse(fmt.Errorf("%w: the picture buffer is full", ErrData))
 	}
 	pic.Slot = n
 

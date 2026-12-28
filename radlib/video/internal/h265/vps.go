@@ -65,7 +65,6 @@ func ParseVPS(nal []byte) (*VPS, error) {
 			if i > 0 {
 				common = r.flag() // cprms_present_flag
 			}
-			h.NAL, h.VCL = nil, nil
 			h.FixedPicRateGeneralFlag, h.FixedPicRateWithinCvsFlag, h.LowDelayHRDFlag = 0, 0, 0
 			r.hrdParameters(&h, common, maxSub)
 			if r.err != nil {
@@ -74,6 +73,9 @@ func ParseVPS(nal []byte) (*VPS, error) {
 			if i == 0 {
 				first := h
 				v.HRD = &first
+				// The others are read into one place of their own: a few
+				// bytes can list a thousand.
+				h.NAL, h.VCL = nil, nil
 			}
 		}
 	}

@@ -8,7 +8,8 @@ const (
 	MaxTileRows    = 22
 )
 
-// PPS is a picture parameter set (7.3.2.3).
+// PPS is a picture parameter set (7.3.2.3). The sps_video_parameter_set_id
+// of Vulkan's structure is that of the SPS it names.
 type PPS struct {
 	PPSPicParameterSetID                   uint8
 	PPSSeqParameterSetID                   uint8

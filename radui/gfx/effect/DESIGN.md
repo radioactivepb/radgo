@@ -5,7 +5,7 @@ documentation.
 
 ## The way of a program
 
-`internal/shade` reads a program in one pass (`lex.go`, `macro.go`,
+`radui/internal/shade` reads a program in one pass (`lex.go`, `macro.go`,
 `parse.go`, `expr.go`) and makes a small tree of it (`tree.go`). Each target
 is written from that tree. Today there is one, for the processor (`code.go`,
 `run.go`); the graphics card's formats follow (#709).

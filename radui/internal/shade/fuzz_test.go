@@ -184,6 +184,11 @@ func (m *maker) program() string {
 	return m.b.String()
 }
 
+func made(seed uint64) string {
+	m := &maker{Rand: rand.New(rand.NewPCG(seed, 709))}
+	return m.program()
+}
+
 // TestMade compiles and runs programs made at random. All are right, so an
 // error is a mistake of ours, or says that the program is too large.
 func TestMade(t *testing.T) {
@@ -193,8 +198,7 @@ func TestMade(t *testing.T) {
 	}
 	refused := 0
 	for seed := range n {
-		m := &maker{Rand: rand.New(rand.NewPCG(uint64(seed), 709))}
-		src := m.program()
+		src := made(uint64(seed))
 		if p, err := Compile(src, "last"); err != nil {
 			t.Fatalf("seed %d: %v\n%s", seed, err, src)
 		} else if _, err := p.CPU(); err != nil {

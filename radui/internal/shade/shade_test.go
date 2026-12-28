@@ -33,6 +33,10 @@ func draw(t testing.TB, src string, w, h int, s *Set) [][4]float32 {
 			}
 		})
 	}
+	outputs(t, p, src)
+	if err := p.Keep(src, s, w, h, out); err != nil {
+		t.Fatal(err)
+	}
 	return out
 }
 

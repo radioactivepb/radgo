@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
-	"git.radon.win/radon/radgo/radui/gfx/effect/internal/shade"
+	"git.radon.win/radon/radgo/radui/internal/shade"
 )
 
 // sizeOf returns the size of a layer when the effect has size.

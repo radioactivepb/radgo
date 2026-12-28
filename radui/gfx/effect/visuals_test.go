@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radgo/radui/internal/shade"
 )
 
 // visuals are written as people write them, to see that such programs work.
@@ -186,6 +188,42 @@ func TestVisuals(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// TestKeep saves the layers of the visuals for shade.Program.Keep.
+func TestKeep(t *testing.T) {
+	if os.Getenv("SHADE_CASES") == "" {
+		t.Skip("SHADE_CASES isn't set")
+	}
+	for name, layers := range visuals {
+		e := play(t, name, 160, 90, 20)
+		var names []string
+		for _, l := range layers {
+			if l.Name != "" {
+				names = append(names, l.Name)
+			}
+		}
+		for i, l := range e.layers {
+			p, err := shade.Compile(layers[i].Source, names...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w, h := l.last.W, l.last.H
+			e.value("iResolution", float64(w), float64(h), 1)
+			picture := make([][4]float32, w*h)
+			worker := l.code.Start(&e.set, w, h).Worker(nil)
+			for y := 0; y < h; y += 2 {
+				worker.Rows(y, func(x, y, n int, c *[4][]float32) {
+					for i := range n {
+						picture[y*w+x+i] = [4]float32{c[0][i], c[1][i], c[2][i], c[3][i]}
+					}
+				})
+			}
+			if err := p.Keep("// "+name+"\n"+l.Source, &e.set, w, h, picture); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }
 

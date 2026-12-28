@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
-	"git.radon.win/radon/radgo/radui/gfx/effect/internal/shade"
+	"git.radon.win/radon/radgo/radui/internal/shade"
 )
 
 // Layer is one picture of an [Effect], and the program that draws it.

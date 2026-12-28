@@ -381,6 +381,22 @@ func (s *Surface) Pixel(x, y int) Color {
 func FromImage(img image.Image) *Surface {
 	b := img.Bounds()
 	s := NewSurface(b.Dx(), b.Dy())
+	if n, ok := img.(*image.NRGBA); ok {
+		for y := range s.H {
+			from, to := n.Pix[y*n.Stride:][:s.W*4], s.Pix[y*s.Stride:][:s.W*4]
+			for i := 0; i+4 <= len(from) && i+4 <= len(to); i += 4 {
+				c, d := from[i:i+4:i+4], to[i:i+4:i+4]
+				if a := uint32(c[3]); a != 0 { // as color.NRGBA.RGBA does it
+					a *= 0x101
+					d[0] = uint8(uint32(c[2]) * a / 0xff >> 8)
+					d[1] = uint8(uint32(c[1]) * a / 0xff >> 8)
+					d[2] = uint8(uint32(c[0]) * a / 0xff >> 8)
+					d[3] = c[3]
+				}
+			}
+		}
+		return s
+	}
 	for y := b.Min.Y; y < b.Max.Y; y++ {
 		for x := b.Min.X; x < b.Max.X; x++ {
 			s.Set(x-b.Min.X, y-b.Min.Y, img.At(x, y))

@@ -1,6 +1,7 @@
 package videoview
 
 import (
+	"image"
 	"math"
 	"strings"
 	"testing"
@@ -327,5 +328,72 @@ func TestSubtitles(t *testing.T) {
 	h.Advance(time.Second)
 	if d := s.n - n; d < 9 || d > 12 {
 		t.Errorf("it asked %d times in a second", d)
+	}
+}
+
+// drawn is a source with subtitles that are pictures.
+type drawn struct {
+	*slides
+	screen *subtitle.Screen
+}
+
+func (s *drawn) Pictures() (*subtitle.Screen, time.Duration) { return s.screen, 0 }
+
+func TestPictureSubtitles(t *testing.T) {
+	v := New(nil)
+	v.AllowSleep = true
+	h := widgettest.New(t, v, &widgettest.Options{Width: 400, Height: 300})
+	block := func(x, y, w, h int) subtitle.Picture {
+		m := image.NewNRGBA(image.Rect(0, 0, w, h))
+		for i := range m.Pix {
+			m.Pix[i] = 255
+		}
+		return subtitle.Picture{X: x, Y: y, Image: m}
+	}
+	for _, c := range []struct {
+		name   string
+		w, h   int // of the video
+		sw, sh int // of the frame of the subtitles
+		bottom float64
+		in     subtitle.Picture
+		want   gfx.Rect
+	}{
+		// The View is 400 by 300, a video of 2 to 1 is 200 high, from 50 on.
+		{"same size", 1920, 960, 1920, 960, 0, block(480, 720, 960, 48), gfx.Rect{X: 100, Y: 200, W: 200, H: 10}},
+		{"bars cut off", 1920, 960, 1920, 1080, 0, block(480, 540, 960, 48), gfx.Rect{X: 100, Y: 150, W: 200, H: 10}},
+		{"in the bar", 1920, 960, 1920, 1080, 0, block(480, 1032, 960, 48), gfx.Rect{X: 100, Y: 252.5, W: 200, H: 10}},
+		{"4K", 3840, 1920, 1920, 1080, 0, block(480, 540, 960, 48), gfx.Rect{X: 100, Y: 150, W: 200, H: 10}},
+		{"sides cut off", 1440, 1080, 1920, 1080, 0, block(960, 540, 360, 108), gfx.Rect{X: 200, Y: 150, W: 100, H: 30}},
+		{"DVD made larger", 960, 480, 720, 480, 0, block(180, 240, 360, 48), gfx.Rect{X: 100, Y: 150, W: 200, H: 20}},
+		{"over controls", 1920, 960, 1920, 960, 100, block(480, 864, 960, 48), gfx.Rect{X: 100, Y: 190, W: 200, H: 10}},
+		{"outside", 1920, 960, 1920, 960, 0, block(1900, 2000, 480, 48), gfx.Rect{X: 300, Y: 290, W: 100, H: 10}},
+	} {
+		s := &drawn{slides: &slides{h: h, step: time.Hour, w: c.w, hh: c.h}}
+		v.SetSource(s)
+		v.TextBottom = c.bottom
+		h.Advance(20 * time.Millisecond)
+		plain := h.Image()
+		s.screen = &subtitle.Screen{Width: c.sw, Height: c.sh, Pictures: []subtitle.Picture{c.in}}
+		s.watcher()
+		h.Advance(20 * time.Millisecond)
+		got := v.layScreen(v.PictureRect())[0]
+		if math.Abs(got.X-c.want.X)+math.Abs(got.Y-c.want.Y)+math.Abs(got.W-c.want.W)+math.Abs(got.H-c.want.H) > 0.1 {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+		if x, y := int(got.X+got.W/2), int(got.Y+got.H/2); h.Image().RGBAAt(x, y) == plain.RGBAAt(x, y) || h.Image().RGBAAt(x, y).G != 255 {
+			t.Errorf("%s: %v is drawn", c.name, h.Image().RGBAAt(x, y))
+		}
+		s.screen = nil
+		s.watcher()
+		h.Advance(20 * time.Millisecond)
+		if len(v.screen.surfaces) != 0 {
+			t.Errorf("%s: it stays", c.name)
+		}
+	}
+	// Two lines keep their distance when controls push them up.
+	v.TextBottom = 100
+	v.screen.of = &subtitle.Screen{Width: 400, Height: 200, Pictures: []subtitle.Picture{block(0, 150, 9, 10), block(0, 170, 9, 10)}}
+	if r := v.layScreen(gfx.Rect{Y: 50, W: 400, H: 200}); r[1].Y+r[1].H != 200 || r[1].Y-r[0].Y != 20 {
+		t.Errorf("two lines are at %v", r)
 	}
 }

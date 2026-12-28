@@ -60,6 +60,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - video/mpeg2: new (Experimental), decodes MPEG-2 and MPEG-1 video, as on DVDs, in television recordings and older files, interlaced too. Go alone; 421 frames a second of 1920x1080 interlaced on four 2.1 GHz cores (#725).
 - video/decode: plays MPEG-2 and MPEG-1 (DVDs, television recordings, older files) on every system (#725).
 - media/subtitle: the picture subtitles of Blu-ray discs (PGS) and DVDs (VobSub), from tracks, .sup files and .idx/.sub pairs: PictureDecoder, Screen, Picture, SUPReader, VobSub (Experimental) (#720).
+- media/player, widget/videoview: show the picture subtitles of Blu-ray discs and DVDs (Player.Pictures, PictureSubtitler) (#721, #720).
+- gfx: FromImage takes an *image.NRGBA at least three times as fast.
 
 #### Changed
 

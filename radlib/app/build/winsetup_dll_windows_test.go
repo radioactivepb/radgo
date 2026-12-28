@@ -206,6 +206,7 @@ func loadedDLLs(t *testing.T, exe, title string, args ...string) (int, []string)
 			case <-stop:
 				return
 			case <-limit:
+				t.Errorf("%s did not end by itself", filepath.Base(exe))
 				cmd.Process.Kill()
 				return
 			case <-time.After(300 * time.Millisecond):
@@ -267,15 +268,26 @@ func loadedDLLs(t *testing.T, exe, title string, args ...string) (int, []string)
 	return cmd.ProcessState.ExitCode(), loaded
 }
 
-// commonControls loads version 6 of a DLL that its manifest asks for, and
-// one that is not in the list of DLLs that Windows never looks for elsewhere.
-const commonControls = `package main
+// redirected loads two DLLs as the setup program does and ends with code 3
+// when Windows says that the process was started with DLL redirection, else
+// with 4. It reads that as app/install/setup does.
+const redirected = `package main
 
-import "syscall"
+import (
+	"os"
+	"syscall"
+	"unsafe"
+)
 
 func main() {
 	syscall.MustLoadDLL("comctl32.dll")
 	syscall.MustLoadDLL("version.dll")
+	peb, _, _ := syscall.NewLazyDLL("ntdll.dll").NewProc("RtlGetCurrentPeb").Call()
+	params := *(*unsafe.Pointer)(unsafe.Add(*(*unsafe.Pointer)(unsafe.Pointer(&peb)), 4*unsafe.Sizeof(peb)))
+	if *(*uint32)(unsafe.Add(params, 8))&0x1000 != 0 {
+		os.Exit(3)
+	}
+	os.Exit(4)
 }
 `
 
@@ -292,11 +304,12 @@ func TestWindowsSetupAllUsersPlantedDLLs(t *testing.T) {
 	}
 	dir := radgoModule(t)
 	writeFile(t, filepath.Join(dir, "cmd/hello/main.go"), setupProgram)
-	writeFile(t, filepath.Join(dir, "cmd/control/main.go"), commonControls)
+	writeFile(t, filepath.Join(dir, "cmd/control/main.go"), redirected)
 	name := fmt.Sprintf("radgo all users dll test %d", os.Getpid())
-	b, _ := newTest(t, dir, "-Dversion=1.0", "setup", "control")
+	b, _ := newTest(t, dir, "-Dversion=1.0", "setup", "control", "bare")
 	exe := b.Exe("hello", "./cmd/hello", &ExeOptions{Targets: []Target{Host()}})
 	other := b.Exe("control", "./cmd/control", &ExeOptions{Targets: []Target{Host()}, Windows: &WinResources{}})
+	bare := b.Exe("bare", "./cmd/control", &ExeOptions{Targets: []Target{Host()}})
 	s := b.WindowsInstaller("setup", exe, &pack.App{ID: "radgo.test.alldll", Name: name, Developer: "radgo tests"}, &WindowsInstallerOptions{AllUsers: true})
 	if err := b.Run(context.Background()); err != nil {
 		t.Fatal(err)
@@ -362,14 +375,26 @@ func TestWindowsSetupAllUsersPlantedDLLs(t *testing.T) {
 		t.Errorf("DLLs beside it: exit code %d, loaded %q", code, in)
 	}
 
-	p = put(other.OutputPaths()[0], all, local)
-	_, loaded = loadedDLLs(t, p, "")
-	in := planted(loaded, p)
-	t.Logf("with a .local folder this Windows gives a program without protection %q", in)
-	p = put(out, all, local)
-	code, loaded = loadedDLLs(t, p, name+" Setup", "--what") // the window would say so
-	if in := planted(loaded, p); code != 1 || len(in) > 0 {
-		t.Errorf("with a .local folder: exit code %d, want 1, loaded %q", code, in)
+	// Without a manifest the folder works, which shows that this test plants
+	// the DLLs right and that the flag is where setup looks for it.
+	p = put(bare.OutputPaths()[0], all, local)
+	code, loaded = loadedDLLs(t, p, "")
+	if in := planted(loaded, p); code != 3 || len(in) == 0 {
+		t.Fatalf("a program without a manifest beside a .local folder: code %d, want 3, and it loaded %q from there, so this test shows nothing", code, in)
 	}
-	t.Logf("the setup program loaded %q before it stopped", loaded)
+	// With a manifest it depends on the version of Windows.
+	p = put(other.OutputPaths()[0], all, local)
+	code, loaded = loadedDLLs(t, p, "")
+	in, want := planted(loaded, p), 87
+	if code == 3 {
+		want = 1
+	} else if len(in) > 0 {
+		t.Errorf("redirected to %q without the flag", in)
+	}
+	t.Logf("a program with a manifest beside a .local folder: redirection %v, loads from there %q", code == 3, in)
+	p = put(out, all, local)
+	code, loaded = loadedDLLs(t, p, "Setup", "--what")
+	if in := planted(loaded, p); code != want || len(in) > 0 {
+		t.Errorf("with a .local folder: exit code %d, want %d, loaded %q", code, want, in)
+	}
 }

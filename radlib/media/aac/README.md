@@ -46,7 +46,7 @@ An .m4a file holds AAC or Apple Lossless. For one with the latter, NewReader ret
 
 The samples are not limited: a loud song goes a little over 1, which a program that makes integers has to cut off. AAC has bands that are stated as noise only, and what noise that is differs between decoders. Here it depends on the packet, so that the same file always gives the same samples.
 
-A seek goes to the exact frame. The sound after it is that of reading up to there, in AAC\-LC bit for bit and in HE\-AAC with differences far below what can be heard. The encoder's delay at the start is left out when the container states it; .aac files don't, and begin with some 20 to 50 ms of silence.
+A seek goes to the exact frame. The sound after it is that of reading up to there, in AAC\-LC bit for bit and in HE\-AAC with differences far below what can be heard. The encoder's delay at the start is left out when the container states it, and so is the padding at the end: in MP4 by an edit list or in the way of iTunes, in Matroska by the padding of the last packet. .aac files don't state it, and begin with some 20 to 50 ms of silence.
 
 ### Damaged files
 

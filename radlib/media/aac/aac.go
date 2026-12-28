@@ -53,8 +53,9 @@
 // A seek goes to the exact frame. The sound after it is that of reading up to
 // there, in AAC-LC bit for bit and in HE-AAC with differences far below what
 // can be heard. The encoder's delay at the start is left out when the
-// container states it; .aac files don't, and begin with some 20 to 50 ms of
-// silence.
+// container states it, and so is the padding at the end: in MP4 by an edit list
+// or in the way of iTunes, in Matroska by the padding of the last packet. .aac
+// files don't state it, and begin with some 20 to 50 ms of silence.
 //
 // # Damaged files
 //

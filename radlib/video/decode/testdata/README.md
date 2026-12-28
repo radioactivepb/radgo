@@ -18,3 +18,6 @@ yuv420p10le for 10 bits).
 | vp9.webm | no CodecPrivate, hidden reference frames |
 | vp9-10.mp4 | 10 bits, vpcC |
 | av1.mp4 | av1C |
+| mpeg2.mkv | MPEG-2 with B frames, its headers in the CodecPrivate |
+| mpeg2-tv.mp4 | interlaced MPEG-2 |
+| mpeg1.mkv | MPEG-1 |

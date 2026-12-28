@@ -56,6 +56,9 @@ var clips = []clip{
 	{name: "vp9.webm", bits: 8, size: fixed(150, 98)},
 	{name: "vp9-10.mp4", bits: 10, size: fixed(144, 96)},
 	{name: "av1.mp4", bits: 8, size: fixed(150, 98)},
+	{name: "mpeg2.mkv", bits: 8, size: fixed(160, 96)},
+	{name: "mpeg2-tv.mp4", bits: 8, size: fixed(160, 96)},
+	{name: "mpeg1.mkv", bits: 8, size: fixed(150, 98)},
 }
 
 // file is a clip read into memory.

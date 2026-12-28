@@ -3,11 +3,13 @@ package decode
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/video"
 	"git.radon.win/radon/radgo/radlib/video/av1"
+	"git.radon.win/radon/radgo/radlib/video/mpeg2"
 	"git.radon.win/radon/radgo/radlib/video/vp8"
 	"git.radon.win/radon/radgo/radlib/video/vp9"
 )
@@ -23,6 +25,8 @@ func openOwn(t media.Track) backend {
 		name, make = "radgo VP9", func() pusher { return &ownVP9{} }
 	case media.CodecVP8:
 		name, make = "radgo VP8", func() pusher { return &ownVP8{} }
+	case media.CodecMPEG2, media.CodecMPEG1:
+		name, make = "radgo MPEG-2", func() pusher { return newMPEG2(t.CodecPrivate) }
 	default:
 		return nil
 	}
@@ -48,7 +52,7 @@ type own struct {
 	d       pusher
 	track   media.Track
 	next    int64
-	packets []ownPacket // whose frames may still come, oldest first
+	packets []ownPacket // whose frames may still come, in the order they came
 }
 
 // ownPacket is what a frame gets from its packet.
@@ -98,11 +102,11 @@ func (s *own) close() { s.d, s.packets = nil, nil }
 func (s *own) finish(fs []ownFrame) []*video.Frame {
 	var out []*video.Frame
 	for _, f := range fs {
-		for len(s.packets) > 0 && s.packets[0].tag < f.tag {
-			s.packets = s.packets[1:]
-		}
-		if len(s.packets) > 0 && s.packets[0].tag == f.tag {
-			p := s.packets[0]
+		// MPEG-2's frames come in the order shown, which is not that of the
+		// packets.
+		if i := slices.IndexFunc(s.packets, func(p ownPacket) bool { return p.tag == f.tag }); i >= 0 {
+			p := s.packets[i]
+			s.packets = slices.Delete(s.packets, i, i+1)
 			if p.discard {
 				f.Release()
 				continue
@@ -247,6 +251,41 @@ func framesOfVP8(fs []*vp8.Frame) []ownFrame {
 		out[i] = ownFrame{&video.Frame{
 			Width: f.Width, Height: f.Height, RenderWidth: f.RenderWidth, RenderHeight: f.RenderHeight,
 			Format: video.I420, Planes: f.Planes, Stride: f.Strides, Color: f.Color,
+			OnRelease: func(*video.Frame) { f.Release() },
+		}, f.Tag}
+	}
+	return out
+}
+
+type ownMPEG2 struct{ d mpeg2.Decoder }
+
+// newMPEG2 returns a decoder that has the file's headers, if it has them apart
+// from the packets.
+func newMPEG2(private []byte) *ownMPEG2 {
+	s := new(ownMPEG2)
+	if len(private) > 0 {
+		s.d.Push(private, 0) // what is wrong with them shows with the packets
+	}
+	return s
+}
+
+func (s *ownMPEG2) push(data []byte, tag int64) ([]ownFrame, error) {
+	fs, err := s.d.Push(data, tag)
+	return framesOfMPEG2(fs), err
+}
+
+func (s *ownMPEG2) drain() ([]ownFrame, error) {
+	fs, err := s.d.Drain()
+	return framesOfMPEG2(fs), err
+}
+
+func framesOfMPEG2(fs []*mpeg2.Frame) []ownFrame {
+	out := make([]ownFrame, len(fs))
+	for i, f := range fs {
+		out[i] = ownFrame{&video.Frame{
+			Width: f.Width, Height: f.Height, RenderWidth: f.RenderWidth, RenderHeight: f.RenderHeight,
+			Format: ownFormat(8, f.SubsamplingX, f.SubsamplingY, false, false),
+			Planes: f.Planes, Stride: f.Strides, Color: f.Color,
 			OnRelease: func(*video.Frame) { f.Release() },
 		}, f.Tag}
 	}

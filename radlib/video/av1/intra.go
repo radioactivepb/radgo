@@ -7,7 +7,7 @@ const eo = 16
 type edgeBuf [eo + 288]int
 
 // predictIntra is the intra prediction process (7.11.2).
-func (t *frameState) predictIntra(plane, x, y int, haveLeft, haveAbove, haveAboveRight, haveBelowLeft bool, mode, log2W, log2H int) {
+func (t *tileState) predictIntra(plane, x, y int, haveLeft, haveAbove, haveAboveRight, haveBelowLeft bool, mode, log2W, log2H int) {
 	w := 1 << log2W
 	h := 1 << log2H
 	maxX := t.miCols*miSize - 1
@@ -118,7 +118,7 @@ func (t *frameState) predictIntra(plane, x, y int, haveLeft, haveAbove, haveAbov
 	}
 }
 
-func (t *frameState) recursiveIntra(pred []int32, above, left *edgeBuf, w, h int) {
+func (t *tileState) recursiveIntra(pred []int32, above, left *edgeBuf, w, h int) {
 	w4 := w >> 2
 	h2 := h >> 1
 	mx := 1<<t.bitDepth - 1
@@ -155,7 +155,7 @@ func (t *frameState) recursiveIntra(pred []int32, above, left *edgeBuf, w, h int
 	}
 }
 
-func (t *frameState) directionalIntra(pred []int32, above, left *edgeBuf, plane, x, y int, haveLeft, haveAbove bool, mode, w, h, maxX, maxY int) {
+func (t *tileState) directionalIntra(pred []int32, above, left *edgeBuf, plane, x, y int, haveLeft, haveAbove bool, mode, w, h, maxX, maxY int) {
 	angleDelta := t.angleDeltaY
 	if plane > 0 {
 		angleDelta = t.angleDeltaUV
@@ -272,7 +272,7 @@ func (t *frameState) directionalIntra(pred []int32, above, left *edgeBuf, plane,
 	}
 }
 
-func (t *frameState) isSmooth(row, col, plane int) bool {
+func (t *tileState) isSmooth(row, col, plane int) bool {
 	var mode int
 	i := t.mi(row, col)
 	if plane == 0 {
@@ -286,7 +286,7 @@ func (t *frameState) isSmooth(row, col, plane int) bool {
 	return mode == smoothPred || mode == smoothVPred || mode == smoothHPred
 }
 
-func (t *frameState) intraFilterType(plane int) int {
+func (t *tileState) intraFilterType(plane int) int {
 	aboveSmooth, leftSmooth := false, false
 	availU, availL := t.availU, t.availL
 	if plane > 0 {
@@ -420,7 +420,7 @@ func intraEdgeFilter(buf *edgeBuf, sz, strength int) {
 	}
 }
 
-func (t *frameState) intraEdgeUpsampleProc(buf *edgeBuf, numPx int) {
+func (t *tileState) intraEdgeUpsampleProc(buf *edgeBuf, numPx int) {
 	var dup [80]int
 	dup[0] = buf[eo-1]
 	for i := -1; i < numPx; i++ {
@@ -481,7 +481,7 @@ func smoothIntra(pred []int32, above, left *edgeBuf, mode, log2W, log2H, w, h in
 	}
 }
 
-func (t *frameState) dcIntra(pred []int32, above, left *edgeBuf, haveLeft, haveAbove bool, log2W, log2H, w, h int) {
+func (t *tileState) dcIntra(pred []int32, above, left *edgeBuf, haveLeft, haveAbove bool, log2W, log2H, w, h int) {
 	mx := 1<<t.bitDepth - 1
 	var v int
 	switch {
@@ -516,7 +516,7 @@ func (t *frameState) dcIntra(pred []int32, above, left *edgeBuf, haveLeft, haveA
 }
 
 // predictPalette is the palette prediction process.
-func (t *frameState) predictPalette(plane, startX, startY, x, y, txSz int) {
+func (t *tileState) predictPalette(plane, startX, startY, x, y, txSz int) {
 	w := int(txWidth[txSz])
 	h := int(txHeight[txSz])
 	var palette []uint16
@@ -543,7 +543,7 @@ func (t *frameState) predictPalette(plane, startX, startY, x, y, txSz int) {
 }
 
 // predictChromaFromLuma is the CfL process.
-func (t *frameState) predictChromaFromLuma(plane, startX, startY, txSz int) {
+func (t *tileState) predictChromaFromLuma(plane, startX, startY, txSz int) {
 	w := int(txWidth[txSz])
 	h := int(txHeight[txSz])
 	subX, subY := t.subX, t.subY

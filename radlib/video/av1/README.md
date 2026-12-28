@@ -23,9 +23,15 @@ for _, f := range frames {
 }
 ```
 
+A player uses Push, Drain and Frame.Release instead: they work on several frames at once, give 8\-bit samples as bytes and use the memory of frames again.
+
+### Speed
+
+The decoder uses all processors, and AVX2 or NEON where there is one. On four cores of a 2.1 GHz server Push gives 45 to 110 frames a second of 1920x1080, depending on the bit rate. The build tag purego leaves out the vector code.
+
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what Push gives and needs, and Decoder.Threads, which are new in 1.3 and experimental.
 
 <details><summary>Example</summary>
 <p>
@@ -75,8 +81,11 @@ true 0
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Decoder](<#Decoder>)
-  - [func (d \*Decoder) Decode(data []byte) (frames []\*Frame, err error)](<#Decoder.Decode>)
+  - [func (d \*Decoder) Decode(data []byte) ([]\*Frame, error)](<#Decoder.Decode>)
+  - [func (d \*Decoder) Drain() ([]\*Frame, error)](<#Decoder.Drain>)
+  - [func (d \*Decoder) Push(data []byte, tag int64) ([]\*Frame, error)](<#Decoder.Push>)
 - [type Frame](<#Frame>)
+  - [func (f \*Frame) Release()](<#Frame.Release>)
 - [type SequenceHeader](<#SequenceHeader>)
   - [func ParseSequenceHeader(b []byte) (\*SequenceHeader, error)](<#ParseSequenceHeader>)
 
@@ -122,7 +131,7 @@ var (
 <a name="Decoder"></a>
 ## type Decoder
 
-Decoder decodes an AV1 stream. The zero value is ready to use. A Decoder is for one goroutine at a time; the Frames Decode returns do not share memory with it or with each other's later results.
+Decoder decodes an AV1 stream. The zero value is ready to use. A Decoder is for one goroutine at a time, though it starts others itself; the Frames Decode returns do not share memory with it or with each other's later results.
 
 ```go
 type Decoder struct {
@@ -138,6 +147,10 @@ type Decoder struct {
     // in the specification); 0, the default, is the highest quality. Out
     // of range values mean 0.
     OperatingPoint int
+    // Experimental: Threads is the number of goroutines that decode a
+    // frame. Zero means as many as there are processors, up to 16; one
+    // starts none. The frames are the same with any number.
+    Threads int
     // contains filtered or unexported fields
 }
 ```
@@ -146,7 +159,7 @@ type Decoder struct {
 ### func (\*Decoder) Decode
 
 ```go
-func (d *Decoder) Decode(data []byte) (frames []*Frame, err error)
+func (d *Decoder) Decode(data []byte) ([]*Frame, error)
 ```
 
 Decode decodes one temporal unit: a sequence of OBUs in the low\-overhead format, each with obu\_has\_size\_field set (the last OBU may omit its size). It returns the frames shown by the temporal unit, usually one.
@@ -196,6 +209,32 @@ true
 </p>
 </details>
 
+<a name="Decoder.Drain"></a>
+### func (\*Decoder) Drain
+
+```go
+func (d *Decoder) Drain() ([]*Frame, error)
+```
+
+Drain waits for the frames that are still in work and returns them. After an error the next call returns those that follow.
+
+Experimental: new in 1.3.
+
+<a name="Decoder.Push"></a>
+### func (\*Decoder) Push
+
+```go
+func (d *Decoder) Push(data []byte, tag int64) ([]*Frame, error)
+```
+
+Push decodes a temporal unit as Decode does, but for playback: it doesn't wait for its frames. While they are still in work, on other goroutines, it returns those of earlier calls that are ready, in the order they are shown. Call Drain at the end.
+
+The frames have Planes instead of Y, U and V. Release them when they were shown. Their Tag is the tag of the call they came with, such as a time stamp.
+
+An error may be about data of an earlier call. The decoder can go on after it with the next key frame.
+
+Experimental: new in 1.3.
+
 <a name="Frame"></a>
 ## type Frame
 
@@ -231,10 +270,29 @@ type Frame struct {
     // keep the exact code points.
     Color media.ColorInfo
 
+    // Experimental: Planes and Strides are what Push gives instead of Y, U and V: rows of
+    // Strides bytes. Samples of more than 8 bits take two bytes, the low one
+    // first.
+    Planes  [3][]byte
+    Strides [3]int
+    Tag     int64 // of the call of Push
+
     FrameType int  // KeyFrame, InterFrame, IntraOnlyFrame or SwitchFrame
     Existing  bool // output by show_existing_frame
+    // contains filtered or unexported fields
 }
 ```
+
+<a name="Frame.Release"></a>
+### func (\*Frame) Release
+
+```go
+func (f *Frame) Release()
+```
+
+Release gives the memory of a frame that Push or Drain returned back to the decoder, for a later frame. The frame must not be used any more. Without it the garbage collector takes the memory. It may be called from any goroutine.
+
+Experimental: new in 1.3.
 
 <a name="SequenceHeader"></a>
 ## type SequenceHeader

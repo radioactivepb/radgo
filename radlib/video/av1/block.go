@@ -13,11 +13,11 @@ func blockWidth(bs int) int  { return int(num4x4BlocksWide[bs]) * 4 }
 func blockHeight(bs int) int { return int(num4x4BlocksHigh[bs]) * 4 }
 
 // Symbol helpers.
-func (t *frameState) sym(cdf []uint16) int { return t.sd.symbol(cdf) }
-func (t *frameState) lit(n int) int        { return t.sd.literal(n) }
+func (t *tileState) sym(cdf []uint16) int { return t.sd.symbol(cdf) }
+func (t *tileState) lit(n int) int        { return t.sd.literal(n) }
 
 // nsSym is NS(n) read with the symbol decoder.
-func (t *frameState) nsSym(n int) int {
+func (t *tileState) nsSym(n int) int {
 	w := floorLog2(n) + 1
 	m := 1<<w - n
 	v := t.lit(w - 1)
@@ -27,54 +27,12 @@ func (t *frameState) nsSym(n int) int {
 	return v<<1 - m + t.lit(1)
 }
 
-func (t *frameState) isInside(r, c int) bool {
+func (t *tileState) isInside(r, c int) bool {
 	return c >= t.miColStart && c < t.miColEnd && r >= t.miRowStart && r < t.miRowEnd
 }
 
-// decodeTile is decode_tile.
-func (d *Decoder) decodeTile() {
-	t := d.cur
-	h := &d.fh
-	// clear_above_context
-	for p := 0; p < t.numPlanes; p++ {
-		clear(t.aboveLevelCtx[p])
-		clear(t.aboveDcCtx[p])
-	}
-	clear(t.aboveSegPred)
-	for i := range t.deltaLF {
-		t.deltaLF[i] = 0
-	}
-	for p := 0; p < t.numPlanes; p++ {
-		for pass := 0; pass < 2; pass++ {
-			t.refSgrXqd[p][pass] = int(sgrprojXqdMid[pass])
-			for i := 0; i < wienerCoeffs; i++ {
-				t.refLrWiener[p][pass][i] = int(wienerTapsMid[i])
-			}
-		}
-	}
-	sbSize := block64x64
-	if d.seq.use128 {
-		sbSize = block128x128
-	}
-	sbSize4 := int(num4x4BlocksWide[sbSize])
-	for r := t.miRowStart; r < t.miRowEnd; r += sbSize4 {
-		// clear_left_context
-		for p := 0; p < t.numPlanes; p++ {
-			clear(t.leftLevelCtx[p])
-			clear(t.leftDcCtx[p])
-		}
-		clear(t.leftSegPred)
-		for c := t.miColStart; c < t.miColEnd; c += sbSize4 {
-			t.readDeltas = h.deltaQPresent
-			t.clearCdef(r, c)
-			t.clearBlockDecodedFlags(r, c, sbSize4)
-			t.readLr(r, c, sbSize)
-			t.decodePartition(r, c, sbSize)
-		}
-	}
-}
-
-func (t *frameState) clearBlockDecodedFlags(r, c, sbSize4 int) {
+// clearBlockDecodedFlags is clear_block_decoded_flags.
+func (t *tileState) clearBlockDecodedFlags(r, c, sbSize4 int) {
 	for p := 0; p < t.numPlanes; p++ {
 		subX, subY := 0, 0
 		if p > 0 {
@@ -98,9 +56,9 @@ func (t *frameState) clearBlockDecodedFlags(r, c, sbSize4 int) {
 	}
 }
 
-func (t *frameState) bd(p, y, x int) bool { return t.blockDecoded[p][(y+1)*bdStride+x+1] }
+func (t *tileState) bd(p, y, x int) bool { return t.blockDecoded[p][(y+1)*bdStride+x+1] }
 
-func (t *frameState) clearCdef(r, c int) {
+func (t *tileState) clearCdef(r, c int) {
 	t.cdefIdx[(r>>4)*t.cdefStride+(c>>4)] = -1
 	if t.seq.use128 {
 		t.cdefIdx[(r>>4)*t.cdefStride+(c>>4)+1] = -1
@@ -110,7 +68,7 @@ func (t *frameState) clearCdef(r, c int) {
 }
 
 // decodePartition is decode_partition.
-func (t *frameState) decodePartition(r, c, bSize int) {
+func (t *tileState) decodePartition(r, c, bSize int) {
 	if r >= t.miRows || c >= t.miCols {
 		return
 	}
@@ -223,12 +181,12 @@ func cdfProb(cdf []uint16, s int) int {
 // boolCdf reads a symbol from the synthesised cdf {(1<<15)-psum, 1<<15, 0}
 // of split_or_horz/split_or_vert and returns whether it is 1. The
 // temporary CDF is discarded, so adaptation does not matter.
-func (t *frameState) boolCdf(psum int) bool {
+func (t *tileState) boolCdf(psum int) bool {
 	cdf := [3]uint16{uint16(1<<15 - psum), 1 << 15, 0}
 	return t.sym(cdf[:]) == 1
 }
 
-func (t *frameState) partitionCdf(r, c, bSize int, availU, availL bool) []uint16 {
+func (t *tileState) partitionCdf(r, c, bSize int, availU, availL bool) []uint16 {
 	bsl := int(miWidthLog2[bSize])
 	ctx := 0
 	if availU && int(miWidthLog2[t.miSizes[t.mi(r-1, c)]]) < bsl {
@@ -251,115 +209,8 @@ func (t *frameState) partitionCdf(r, c, bSize int, availU, availL bool) []uint16
 }
 
 // decodeBlock is decode_block.
-// blockHook, when set (by tests), sees every block after prediction.
-var blockHook func(*frameState)
 
-func (t *frameState) decodeBlock(r, c, subSize int) {
-	t.miRow, t.miCol, t.miSize = r, c, subSize
-	bw4 := int(num4x4BlocksWide[subSize])
-	bh4 := int(num4x4BlocksHigh[subSize])
-	t.bw4, t.bh4 = bw4, bh4
-	if bh4 == 1 && t.subY != 0 && r&1 == 0 {
-		t.hasChroma = false
-	} else if bw4 == 1 && t.subX != 0 && c&1 == 0 {
-		t.hasChroma = false
-	} else {
-		t.hasChroma = t.numPlanes > 1
-	}
-	t.availU = t.isInside(r-1, c)
-	t.availL = t.isInside(r, c-1)
-	t.availUChroma = t.availU
-	t.availLChroma = t.availL
-	if t.hasChroma {
-		if t.subY != 0 && bh4 == 1 {
-			t.availUChroma = t.isInside(r-2, c)
-		}
-		if t.subX != 0 && bw4 == 1 {
-			t.availLChroma = t.isInside(r, c-2)
-		}
-	} else {
-		t.availUChroma = false
-		t.availLChroma = false
-	}
-	// Reset per-block state that later stages read.
-	t.useIntrabc = false
-	t.useFilterIntra = false
-	t.paletteSizeY, t.paletteSizeUV = 0, 0
-	t.interintra = false
-	t.motionMode = simple
-	t.compoundType = compoundAverage
-	t.compGroupIdx, t.compoundIdx = 0, 0
-	t.interpFilter = [2]int{}
-	t.skipMode = false
-	t.angleDeltaY, t.angleDeltaUV = 0, 0
-	t.yMode, t.uvMode = dcPred, dcPred
-
-	if t.fh.frameIsIntra {
-		t.intraFrameModeInfo()
-	} else {
-		t.interFrameModeInfo()
-	}
-	t.paletteTokens()
-	t.readBlockTxSize()
-	if t.skip {
-		t.resetBlockContext(bw4, bh4)
-	}
-	isCompound := t.refFrame[1] > intraFrame
-	rEnd := min(r+bh4, t.miRows)
-	cEnd := min(c+bw4, t.miCols)
-	for y := r; y < rEnd; y++ {
-		for x := c; x < cEnd; x++ {
-			i := t.mi(y, x)
-			t.yModes[i] = uint8(t.yMode)
-			if t.refFrame[0] == intraFrame && t.hasChroma {
-				t.uvModes[i] = uint8(t.uvMode)
-			}
-			t.refFrames[i] = [2]int8{int8(t.refFrame[0]), int8(t.refFrame[1])}
-			if t.isInter {
-				if !t.useIntrabc {
-					t.compGroupIdxs[i] = uint8(t.compGroupIdx)
-					t.compoundIdxs[i] = uint8(t.compoundIdx)
-				}
-				t.interpFilters[i] = [2]uint8{uint8(t.interpFilter[0]), uint8(t.interpFilter[1])}
-				t.mvs[i][0] = t.mvv[0]
-				if isCompound {
-					t.mvs[i][1] = t.mvv[1]
-				}
-			}
-			t.motionModes[i] = uint8(t.motionMode)
-			t.isInterIntras[i] = t.isInter && t.refFrame[1] == intraFrame
-		}
-	}
-	t.computePrediction()
-	if blockHook != nil {
-		blockHook(t)
-	}
-	t.residual()
-	for y := r; y < rEnd; y++ {
-		for x := c; x < cEnd; x++ {
-			i := t.mi(y, x)
-			t.isInters[i] = t.isInter
-			t.skipModes[i] = t.skipMode
-			t.skips[i] = t.skip
-			t.txSizes[i] = uint8(t.txSize)
-			t.miSizes[i] = uint8(t.miSize)
-			t.segmentIDs[i] = uint8(t.segmentID)
-			t.paletteSizes[0][i] = uint8(t.paletteSizeY)
-			t.paletteSizes[1][i] = uint8(t.paletteSizeUV)
-			for k := 0; k < t.paletteSizeY; k++ {
-				t.paletteColors[0][i][k] = t.paletteColorsY[k]
-			}
-			for k := 0; k < t.paletteSizeUV; k++ {
-				t.paletteColors[1][i][k] = t.paletteColorsU[k]
-			}
-			for k := 0; k < frameLfCount; k++ {
-				t.deltaLFs[i][k] = int8(t.deltaLF[k])
-			}
-		}
-	}
-}
-
-func (t *frameState) resetBlockContext(bw4, bh4 int) {
+func (t *tileState) resetBlockContext(bw4, bh4 int) {
 	n := 1
 	if t.hasChroma {
 		n = 3
@@ -373,15 +224,15 @@ func (t *frameState) resetBlockContext(bw4, bh4 int) {
 			t.aboveLevelCtx[p][i] = 0
 			t.aboveDcCtx[p][i] = 0
 		}
-		for i := t.miRow >> subY; i < (t.miRow+bh4)>>subY; i++ {
-			t.leftLevelCtx[p][i] = 0
-			t.leftDcCtx[p][i] = 0
-		}
+		base := (t.miRow & 31) >> subY
+		n := (t.miRow+bh4)>>subY - t.miRow>>subY
+		clear(t.leftLevelCtx[p][base:][:n])
+		clear(t.leftDcCtx[p][base:][:n])
 	}
 }
 
 // intraFrameModeInfo is intra_frame_mode_info.
-func (t *frameState) intraFrameModeInfo() {
+func (t *tileState) intraFrameModeInfo() {
 	h := t.fh
 	t.skip = false
 	if h.segIDPreSkip {
@@ -422,7 +273,7 @@ func (t *frameState) intraFrameModeInfo() {
 	if t.availL {
 		left = int(t.yModes[t.mi(t.miRow, t.miCol-1)])
 	}
-	t.yMode = t.sym(t.intraFrameYModeCdf[intraModeContext[above]][intraModeContext[left]][:])
+	t.yMode = t.sym(t.cdf.intraFrameYMode[intraModeContext[above]][intraModeContext[left]][:])
 	t.intraAngleInfoY()
 	if t.hasChroma {
 		t.uvMode = t.sym(t.uvModeCdf())
@@ -438,7 +289,7 @@ func (t *frameState) intraFrameModeInfo() {
 	t.filterIntraModeInfo()
 }
 
-func (t *frameState) uvModeCdf() []uint16 {
+func (t *tileState) uvModeCdf() []uint16 {
 	cflAllowed := false
 	if t.lossless && subsampledSize[t.miSize][t.subX][t.subY] == block4x4 {
 		cflAllowed = true
@@ -452,7 +303,7 @@ func (t *frameState) uvModeCdf() []uint16 {
 }
 
 // intraBlockModeInfo is intra_block_mode_info (intra blocks in inter frames).
-func (t *frameState) intraBlockModeInfo() {
+func (t *tileState) intraBlockModeInfo() {
 	h := t.fh
 	t.refFrame = [2]int{intraFrame, none}
 	t.yMode = t.sym(t.cdf.yMode[sizeGroup[t.miSize]][:])
@@ -471,7 +322,7 @@ func (t *frameState) intraBlockModeInfo() {
 	t.filterIntraModeInfo()
 }
 
-func (t *frameState) intraSegmentID() {
+func (t *tileState) intraSegmentID() {
 	if t.fh.segmentationEnabled {
 		t.readSegmentID()
 	} else {
@@ -480,7 +331,7 @@ func (t *frameState) intraSegmentID() {
 	t.lossless = t.fh.losslessArray[t.segmentID]
 }
 
-func (t *frameState) readSegmentID() {
+func (t *tileState) readSegmentID() {
 	prevUL, prevU, prevL := -1, -1, -1
 	if t.availU && t.availL {
 		prevUL = int(t.segmentIDs[t.mi(t.miRow-1, t.miCol-1)])
@@ -548,11 +399,11 @@ func negDeinterleave(diff, ref, mx int) int {
 	return mx - (diff + 1)
 }
 
-func (t *frameState) segFeatureActive(feature int) bool {
+func (t *tileState) segFeatureActive(feature int) bool {
 	return t.fh.segmentationEnabled && t.fh.featureEnabled[t.segmentID][feature]
 }
 
-func (t *frameState) readSkip() {
+func (t *tileState) readSkip() {
 	if t.fh.segIDPreSkip && t.segFeatureActive(segLvlSkip) {
 		t.skip = true
 		return
@@ -567,7 +418,7 @@ func (t *frameState) readSkip() {
 	t.skip = t.sym(t.cdf.skip[ctx][:]) != 0
 }
 
-func (t *frameState) readCdef() {
+func (t *tileState) readCdef() {
 	h := t.fh
 	if t.skip || h.codedLossless || !t.seq.enableCdef || h.allowIntrabc {
 		return
@@ -595,7 +446,7 @@ func (t *frameState) sbSize() int {
 	return block64x64
 }
 
-func (t *frameState) readDeltaQIndex() {
+func (t *tileState) readDeltaQIndex() {
 	if t.miSize == t.sbSize() && t.skip {
 		return
 	}
@@ -614,7 +465,7 @@ func (t *frameState) readDeltaQIndex() {
 	}
 }
 
-func (t *frameState) readDeltaLf() {
+func (t *tileState) readDeltaLf() {
 	h := t.fh
 	if t.miSize == t.sbSize() && t.skip {
 		return
@@ -649,7 +500,7 @@ func (t *frameState) readDeltaLf() {
 }
 
 // readTxSize is read_tx_size.
-func (t *frameState) readTxSize(allowSelect bool) {
+func (t *tileState) readTxSize(allowSelect bool) {
 	if t.lossless {
 		t.txSize = tx4x4
 		return
@@ -665,7 +516,7 @@ func (t *frameState) readTxSize(allowSelect bool) {
 	}
 }
 
-func (t *frameState) txDepthCdf(maxRect, maxDepth int) []uint16 {
+func (t *tileState) txDepthCdf(maxRect, maxDepth int) []uint16 {
 	maxW := int(txWidth[maxRect])
 	maxH := int(txHeight[maxRect])
 	aboveW, leftH := 0, 0
@@ -703,7 +554,7 @@ func (t *frameState) txDepthCdf(maxRect, maxDepth int) []uint16 {
 	return t.cdf.tx8x8[ctx][:]
 }
 
-func (t *frameState) aboveTxWidth(row, col int) int {
+func (t *tileState) aboveTxWidth(row, col int) int {
 	if row == t.miRow {
 		if !t.availU {
 			return 64
@@ -716,7 +567,7 @@ func (t *frameState) aboveTxWidth(row, col int) int {
 	return int(txWidth[t.interTxSizes[t.mi(row-1, col)]])
 }
 
-func (t *frameState) leftTxHeight(row, col int) int {
+func (t *tileState) leftTxHeight(row, col int) int {
 	if col == t.miCol {
 		if !t.availL {
 			return 64
@@ -730,7 +581,7 @@ func (t *frameState) leftTxHeight(row, col int) int {
 }
 
 // readBlockTxSize is read_block_tx_size.
-func (t *frameState) readBlockTxSize() {
+func (t *tileState) readBlockTxSize() {
 	bw4, bh4 := t.bw4, t.bh4
 	if t.fh.txMode == txModeSelect && t.miSize > block4x4 && t.isInter && !t.skip && !t.lossless {
 		maxTx := int(maxTxSizeRect[t.miSize])
@@ -760,7 +611,7 @@ func findTxSize(w, h int) int {
 	return txSizesAll
 }
 
-func (t *frameState) readVarTxSize(row, col, txSz, depth int) {
+func (t *tileState) readVarTxSize(row, col, txSz, depth int) {
 	if row >= t.miRows || col >= t.miCols {
 		return
 	}
@@ -808,21 +659,21 @@ func (t *frameState) readVarTxSize(row, col, txSz, depth int) {
 
 func isDirectionalMode(mode int) bool { return mode >= vPred && mode <= d67Pred }
 
-func (t *frameState) intraAngleInfoY() {
+func (t *tileState) intraAngleInfoY() {
 	t.angleDeltaY = 0
 	if t.miSize >= block8x8 && isDirectionalMode(t.yMode) {
 		t.angleDeltaY = t.sym(t.cdf.angleDelta[t.yMode-vPred][:]) - maxAngleDelta
 	}
 }
 
-func (t *frameState) intraAngleInfoUV() {
+func (t *tileState) intraAngleInfoUV() {
 	t.angleDeltaUV = 0
 	if t.miSize >= block8x8 && isDirectionalMode(t.uvMode) {
 		t.angleDeltaUV = t.sym(t.cdf.angleDelta[t.uvMode-vPred][:]) - maxAngleDelta
 	}
 }
 
-func (t *frameState) readCflAlphas() {
+func (t *tileState) readCflAlphas() {
 	signs := t.sym(t.cdf.cflSign[:])
 	signU := (signs + 1) / 3
 	signV := (signs + 1) % 3
@@ -843,7 +694,7 @@ func (t *frameState) readCflAlphas() {
 	}
 }
 
-func (t *frameState) filterIntraModeInfo() {
+func (t *tileState) filterIntraModeInfo() {
 	t.useFilterIntra = false
 	if t.seq.enableFilterIntra && t.yMode == dcPred && t.paletteSizeY == 0 &&
 		max(blockWidth(t.miSize), blockHeight(t.miSize)) <= 32 {
@@ -857,7 +708,7 @@ func (t *frameState) filterIntraModeInfo() {
 func (t *frameState) clip1(v int) int { return clip3(0, 1<<t.bitDepth-1, v) }
 
 // paletteModeInfo is palette_mode_info.
-func (t *frameState) paletteModeInfo() {
+func (t *tileState) paletteModeInfo() {
 	bd := t.bitDepth
 	bsizeCtx := int(miWidthLog2[t.miSize]) + int(miHeightLog2[t.miSize]) - 2
 	if t.yMode == dcPred {
@@ -965,7 +816,7 @@ func sortColors(a []uint16) {
 	}
 }
 
-func (t *frameState) getPaletteCache(plane int, cache *[16]uint16) int {
+func (t *tileState) getPaletteCache(plane int, cache *[16]uint16) int {
 	aboveN, leftN := 0, 0
 	var above, left []uint16
 	if (t.miRow*miSize)%64 != 0 {
@@ -1014,7 +865,7 @@ func (t *frameState) getPaletteCache(plane int, cache *[16]uint16) int {
 }
 
 // paletteTokens is palette_tokens.
-func (t *frameState) paletteTokens() {
+func (t *tileState) paletteTokens() {
 	bh := blockHeight(t.miSize)
 	bw := blockWidth(t.miSize)
 	onH := min(bh, (t.miRows-t.miRow)*miSize)
@@ -1040,7 +891,7 @@ func (t *frameState) paletteTokens() {
 }
 
 // readColorMap reads a colour index map into m (stride 64).
-func (t *frameState) readColorMap(m []uint8, bw, bh, onW, onH, n, plane int) {
+func (t *tileState) readColorMap(m []uint8, bw, bh, onW, onH, n, plane int) {
 	m[0] = uint8(t.nsSym(n))
 	for i := 1; i < onH+onW-1; i++ {
 		for j := min(i, onW-1); j >= max(0, i-onH+1); j-- {
@@ -1139,7 +990,7 @@ func paletteColorCtx(m []uint8, r, c, n int, order *[paletteColors]uint8) int {
 }
 
 // readLr is read_lr.
-func (t *frameState) readLr(r, c, bSize int) {
+func (t *tileState) readLr(r, c, bSize int) {
 	h := t.fh
 	if h.allowIntrabc {
 		return
@@ -1177,7 +1028,7 @@ func (t *frameState) readLr(r, c, bSize int) {
 	}
 }
 
-func (t *frameState) readLrUnit(p, ur, uc int) {
+func (t *tileState) readLrUnit(p, ur, uc int) {
 	h := t.fh
 	var typ int
 	switch h.frameRestorationType[p] {
@@ -1232,11 +1083,11 @@ func (t *frameState) readLrUnit(p, ur, uc int) {
 	}
 }
 
-func (t *frameState) decodeSignedSubexpWithRefBool(low, high, k, r int) int {
+func (t *tileState) decodeSignedSubexpWithRefBool(low, high, k, r int) int {
 	return t.decodeUnsignedSubexpWithRefBool(high-low, k, r-low) + low
 }
 
-func (t *frameState) decodeUnsignedSubexpWithRefBool(mx, k, r int) int {
+func (t *tileState) decodeUnsignedSubexpWithRefBool(mx, k, r int) int {
 	v := t.decodeSubexpBool(mx, k)
 	if r<<1 <= mx {
 		return inverseRecenter(r, v)
@@ -1244,7 +1095,7 @@ func (t *frameState) decodeUnsignedSubexpWithRefBool(mx, k, r int) int {
 	return mx - 1 - inverseRecenter(mx-1-r, v)
 }
 
-func (t *frameState) decodeSubexpBool(numSyms, k int) int {
+func (t *tileState) decodeSubexpBool(numSyms, k int) int {
 	i, mk := 0, 0
 	for {
 		b2 := k

@@ -382,12 +382,12 @@ func tileLog2(blk, target int) int {
 }
 
 // getRelativeDist is get_relative_dist.
-func (d *Decoder) getRelativeDist(a, b int) int {
-	if !d.seq.enableOrderHint {
+func (s *SequenceHeader) relativeDist(a, b int) int {
+	if !s.enableOrderHint {
 		return 0
 	}
 	diff := a - b
-	m := 1 << (d.seq.orderHintBits - 1)
+	m := 1 << (s.orderHintBits - 1)
 	return (diff & (m - 1)) - (diff & m)
 }
 
@@ -601,7 +601,7 @@ func (d *Decoder) uncompressedHeader(r *bitReader) error {
 			hint := d.ref[h.refFrameIdx[i]].orderHint
 			h.orderHints[refFrame] = hint
 			h.refFrameSignBias[refFrame] = 0
-			if s.enableOrderHint && d.getRelativeDist(hint, h.orderHint) > 0 {
+			if s.enableOrderHint && d.seq.relativeDist(hint, h.orderHint) > 0 {
 				h.refFrameSignBias[refFrame] = 1
 			}
 		}
@@ -748,7 +748,7 @@ func (d *Decoder) setFrameRefs(last, gold int) {
 	cur := 1 << (d.seq.orderHintBits - 1)
 	var shifted [numRefFrames]int
 	for i := range shifted {
-		shifted[i] = cur + d.getRelativeDist(d.ref[i].orderHint, h.orderHint)
+		shifted[i] = cur + d.seq.relativeDist(d.ref[i].orderHint, h.orderHint)
 	}
 	// ALTREF: latest backward.
 	ref, best := -1, 0
@@ -1196,12 +1196,12 @@ func (d *Decoder) skipModeParams(r *bitReader) {
 		var fwdHint, bwdHint int
 		for i := 0; i < refsPerFrame; i++ {
 			hint := d.ref[h.refFrameIdx[i]].orderHint
-			if d.getRelativeDist(hint, h.orderHint) < 0 {
-				if fwd < 0 || d.getRelativeDist(hint, fwdHint) > 0 {
+			if d.seq.relativeDist(hint, h.orderHint) < 0 {
+				if fwd < 0 || d.seq.relativeDist(hint, fwdHint) > 0 {
 					fwd, fwdHint = i, hint
 				}
-			} else if d.getRelativeDist(hint, h.orderHint) > 0 {
-				if bwd < 0 || d.getRelativeDist(hint, bwdHint) < 0 {
+			} else if d.seq.relativeDist(hint, h.orderHint) > 0 {
+				if bwd < 0 || d.seq.relativeDist(hint, bwdHint) < 0 {
 					bwd, bwdHint = i, hint
 				}
 			}
@@ -1217,8 +1217,8 @@ func (d *Decoder) skipModeParams(r *bitReader) {
 			var fwd2Hint int
 			for i := 0; i < refsPerFrame; i++ {
 				hint := d.ref[h.refFrameIdx[i]].orderHint
-				if d.getRelativeDist(hint, fwdHint) < 0 {
-					if fwd2 < 0 || d.getRelativeDist(hint, fwd2Hint) > 0 {
+				if d.seq.relativeDist(hint, fwdHint) < 0 {
+					if fwd2 < 0 || d.seq.relativeDist(hint, fwd2Hint) > 0 {
 						fwd2, fwd2Hint = i, hint
 					}
 				}

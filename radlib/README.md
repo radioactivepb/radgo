@@ -396,7 +396,7 @@ ezdxf, but not yet by AutoCAD itself in an automated test.
 
 | Package | What it does |
 |---|---|
-| `video/av1` | AV1 decoder, a port of the AV1 specification's decoding process: every intra and inter tool (compound modes, warped and global motion, OBMC, intra block copy, palette, film grain), loop filter, CDEF, superres, loop restoration, reference scaling, 8/10/12-bit, 4:2:0/4:2:2/4:4:4 and monochrome, operating point selection. Takes the low-overhead bitstream (as in MP4, Matroska and AVIF) and returns the frames it shows. Output is bit-exact with dav1d. Large scale tile is not supported. |
+| `video/av1` | AV1 decoder, a port of the AV1 specification's decoding process: every intra and inter tool (compound modes, warped and global motion, OBMC, intra block copy, palette, film grain), loop filter, CDEF, superres, loop restoration, reference scaling, 8/10/12-bit, 4:2:0/4:2:2/4:4:4 and monochrome, operating point selection. Takes the low-overhead bitstream (as in MP4, Matroska and AVIF) and returns the frames it shows. Output is bit-exact with dav1d. Uses all processors and AVX2 or NEON. Large scale tile is not supported. |
 
 ### media
 

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -92,6 +93,23 @@ func quiet(t testing.TB, b []byte) []byte {
 	return out
 }
 
+// TestQuiet is for testdata/gen.sh.
+func TestQuiet(t *testing.T) {
+	names := strings.Fields(os.Getenv("RADLIB_AC3_QUIET"))
+	if len(names) == 0 {
+		t.Skip("RADLIB_AC3_QUIET is not set")
+	}
+	for _, name := range names {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, quiet(t, b), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // seal puts the right checksum at the end of a frame.
 func seal(f []byte) {
 	n := len(f) - 2
@@ -99,18 +117,21 @@ func seal(f []byte) {
 }
 
 // compare decodes a file with FFmpeg too and says how far apart the two are.
-func compare(t *testing.T, name string, half bool) float64 {
+func compare(t *testing.T, name string, half, full bool) float64 {
 	t.Helper()
 	b, err := os.ReadFile(name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := NewReader(bytes.NewReader(b), nil)
+	r, err := NewReader(bytes.NewReader(b), &Options{FullRange: full})
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := readAll(t, r)
 	args := []string{"-i", name}
+	if full {
+		args = append([]string{"-drc_scale", "0"}, args...)
+	}
 	if r.Format().Channels == 1 {
 		args = append(args, "-af", "pan=mono|c0=c0")
 	}
@@ -136,7 +157,7 @@ func TestFiles(t *testing.T) {
 	}
 	for _, name := range names {
 		t.Run(filepath.Base(name), func(t *testing.T) {
-			t.Logf("%.1f dB", compare(t, name, false))
+			t.Logf("%.1f dB", compare(t, name, false, false))
 		})
 	}
 }

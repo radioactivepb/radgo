@@ -204,7 +204,7 @@ func (a *file) Seek(_ int, t time.Duration) error {
 		return errSeek
 	}
 	want := int64(max(t, 0).Seconds() * float64(a.rate))
-	i := min(int(want/placeEvery), len(a.places)-1)
+	i := int(min(want/placeEvery, int64(len(a.places)-1)))
 	for i > 0 && a.places[i].n > want {
 		i--
 	}

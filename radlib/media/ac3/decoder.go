@@ -114,7 +114,7 @@ func (d *decoder) expect(rate int, s audio.Layout) {
 	if s&(audio.BackLeft|audio.BackRight) != 0 && s&(sideL|sideR) == 0 {
 		s ^= sideL | sideR | audio.BackLeft | audio.BackRight
 	}
-	d.speakers = s
+	d.speakers, d.made = s, routing{}
 	d.format = audio.Format{SampleRate: rate, Channels: s.Channels(), Layout: layoutOf(s)}
 }
 

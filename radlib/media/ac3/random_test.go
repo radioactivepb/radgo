@@ -1,10 +1,15 @@
 package ac3
 
 import (
+	"bytes"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -27,7 +32,7 @@ type writer struct {
 	enhanced, extension, hybrid, coupling bool
 	blocks, mode, rate                    int
 	lfe                                   bool
-	kind, channels                        int  // of a dependent frame
+	kind, channels, id                    int  // of a dependent frame
 	own                                   bool // enhanced coupling, which FFmpeg doesn't have
 }
 
@@ -128,7 +133,7 @@ func (w *writer) header() {
 		return
 	}
 	w.put(w.kind, 2)
-	w.put(0, 3)
+	w.put(w.id, 3)
 	w.put(randomSize/2-1, 11)
 	if w.rate >= 3 {
 		w.put(3, 2)
@@ -896,42 +901,141 @@ func (w *writer) values(b int, cpl bool, inCpl [maxFull]bool) {
 	}
 }
 
+// randomStream is a file of random frames: of one writer, or of one for each
+// substream.
+type randomStream struct {
+	name string
+	ws   []writer
+}
+
+func (s randomStream) enhanced() bool { return s.ws[0].enhanced }
+
+func (s randomStream) file(t *testing.T, frames int) (b []byte) {
+	r := rand.New(rand.NewPCG(uint64(len(s.name)), uint64(s.name[len(s.name)-1])))
+	ws := slices.Clone(s.ws)
+	for range frames {
+		for i := range ws {
+			ws[i].Rand = r
+			b = append(b, ws[i].frame(t)...)
+		}
+	}
+	return b
+}
+
+// randomStreams returns those that FFmpeg decodes as the specification says.
+func randomStreams() (list []randomStream) {
+	add := func(name string, ws ...writer) { list = append(list, randomStream{name, ws}) }
+	// No LFE channel with two programs: FFmpeg gives it the gain of the
+	// second.
+	for mode := range 8 {
+		for i := range 2 {
+			add(fmt.Sprint("ac3 mode ", mode, " ", i), writer{blocks: 6, mode: mode, lfe: i == 1 && mode > 0, rate: mode % 3, coupling: i == 1})
+		}
+		for i, blocks := range []int{1, 2, 3, 6, 6, 6, 6, 6} {
+			add(fmt.Sprint("eac3 mode ", mode, " blocks ", blocks, " ", i), writer{enhanced: true, blocks: blocks, mode: mode, lfe: i%2 == 1 && mode > 0, rate: mode % 3,
+				coupling: i > 3, extension: i == 5 || i == 7, hybrid: i > 5})
+		}
+	}
+	main := writer{enhanced: true, blocks: 6, mode: 7, lfe: true}
+	add("eac3 7.1", main, writer{enhanced: true, blocks: 6, mode: 6, kind: dependent, channels: 0x1a00})
+	main.mode, main.lfe = 2, false
+	add("eac3 stereo and lfe", main, writer{enhanced: true, blocks: 6, mode: 1, kind: dependent, channels: 0x0001})
+	return list
+}
+
+// otherStreams returns those that FFmpeg can't decode or gets wrong.
+func otherStreams() (list []randomStream) {
+	add := func(name string, ws ...writer) { list = append(list, randomStream{name, ws}) }
+	for mode := range 8 {
+		add(fmt.Sprint("eac3 own ", mode), writer{enhanced: true, own: true, blocks: 6, mode: mode, lfe: mode > 0, coupling: true, extension: mode%2 == 1, hybrid: mode&2 != 0})
+	}
+	for rate := 3; rate < 6; rate++ {
+		add(fmt.Sprint("eac3 half rate ", rate), writer{enhanced: true, blocks: 6, mode: 2, rate: rate, coupling: true})
+	}
+	add("eac3 7.1 with two channels more", writer{enhanced: true, blocks: 6, mode: 7, lfe: true},
+		writer{enhanced: true, blocks: 6, mode: 2, kind: dependent, channels: 0x0200})
+	return list
+}
+
 // TestRandom compares files with random settings with FFmpeg's decoder.
 func TestRandom(t *testing.T) {
 	if os.Getenv("RADLIB_AC3_REF") == "" {
 		t.Skip("RADLIB_AC3_REF is not set")
 	}
 	dir := t.TempDir()
-	try := func(name string, w writer) {
-		t.Run(name, func(t *testing.T) {
+	for _, s := range randomStreams() {
+		t.Run(s.name, func(t *testing.T) {
 			t.Parallel()
-			w.Rand = rand.New(rand.NewPCG(uint64(len(name)), uint64(name[len(name)-1])))
-			var b []byte
-			for range 20 {
-				b = append(b, w.frame(t)...)
-			}
-			file := filepath.Join(dir, fmt.Sprintf("%x.%s", name, map[bool]string{false: "ac3", true: "eac3"}[w.enhanced]))
+			b := s.file(t, 20)
+			file := filepath.Join(dir, fmt.Sprintf("%x.%s", s.name, map[bool]string{false: "ac3", true: "eac3"}[s.enhanced()]))
 			// FFmpeg forgets half a block at the first block in which the
 			// transforms of the channels differ, so everything comes twice.
 			if err := os.WriteFile(file, append(b, b...), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if db := compare(t, file, true); db < 90 {
-				t.Errorf("RES %s %.1f", name, db)
+			if db := compare(t, file, true, len(s.ws) > 1); db < 90 {
+				t.Errorf("%.1f dB", db)
 			} else {
-				t.Logf("RES %s %.1f", name, db)
+				t.Logf("%.1f dB", db)
 			}
 		})
 	}
-	// No LFE channel with two programs: FFmpeg gives it the gain of the
-	// second.
-	for mode := range 8 {
-		for i := range 2 {
-			try(fmt.Sprint("ac3 mode ", mode, " ", i), writer{blocks: 6, mode: mode, lfe: i == 1 && mode > 0, rate: mode % 3, coupling: i == 1})
+}
+
+// TestSamples compares a few samples of random files with those of a decoder
+// that TestRandom had passed with. RADLIB_AC3_REF=write writes them.
+func TestSamples(t *testing.T) {
+	const name = "testdata/samples.txt"
+	b, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]float64{}
+	for line := range strings.Lines(string(b)) {
+		stream, list, _ := strings.Cut(strings.TrimSpace(line), ": ")
+		for _, v := range strings.Fields(list) {
+			x, err := strconv.ParseFloat(v, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want[stream] = append(want[stream], x)
 		}
-		for i, blocks := range []int{1, 2, 3, 6, 6, 6, 6, 6} {
-			try(fmt.Sprint("eac3 mode ", mode, " blocks ", blocks, " ", i), writer{enhanced: true, blocks: blocks, mode: mode, lfe: i%2 == 1 && mode > 0, rate: mode % 3,
-				coupling: i > 3, extension: i == 5 || i == 7, hybrid: i > 5})
+	}
+	var out strings.Builder
+	for _, s := range append(randomStreams(), otherStreams()...) {
+		r, err := NewReader(bytes.NewReader(s.file(t, 4)), nil)
+		if err != nil {
+			t.Fatal(s.name, err)
+		}
+		x := readAll(t, r)
+		fmt.Fprintf(&out, "%s:", s.name)
+		loud := 0.0
+		var got []float64
+		for _, v := range x {
+			loud += float64(v) * float64(v) / float64(len(x))
+		}
+		got = append(got, math.Sqrt(loud), float64(len(x)))
+		for i := range 10 {
+			got = append(got, float64(x[(2*i+1)*len(x)/20+i%r.Format().Channels]))
+		}
+		for _, v := range got {
+			fmt.Fprintf(&out, " %.7g", v)
+		}
+		out.WriteString("\n")
+		w := want[s.name]
+		if len(w) != len(got) {
+			t.Errorf("%s: no samples in %s", s.name, name)
+			continue
+		}
+		for i := range got {
+			if math.Abs(got[i]-w[i]) > 2e-5*got[0] {
+				t.Errorf("%s: value %d is %g, want %g", s.name, i, got[i], w[i])
+			}
+		}
+	}
+	if os.Getenv("RADLIB_AC3_REF") == "write" {
+		if err := os.WriteFile(name, []byte(out.String()), 0o644); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

@@ -23,6 +23,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 - [type Reader](<#Reader>)
   - [func NewReader(r io.Reader) (\*Reader, error)](<#NewReader>)
   - [func NewReaderOptions(r io.Reader, opt \*ReaderOptions) (\*Reader, error)](<#NewReaderOptions>)
+  - [func (rd \*Reader) Chapters() []media.Chapter](<#Reader.Chapters>)
   - [func (rd \*Reader) ReadPacket() (media.Packet, error)](<#Reader.ReadPacket>)
   - [func (rd \*Reader) Seek(track int, t time.Duration) error](<#Reader.Seek>)
   - [func (rd \*Reader) Tracks() []media.Track](<#Reader.Tracks>)
@@ -68,6 +69,10 @@ Reader demultiplexes an MP4 file.
 type Reader struct {
     Brand  string   // major brand from ftyp
     Brands []string // compatible brands
+    // Title is the movie's title, or "".
+    //
+    // Experimental: new in 1.3.
+    Title string
     // contains filtered or unexported fields
 }
 ```
@@ -182,6 +187,17 @@ true
 
 </p>
 </details>
+
+<a name="Reader.Chapters"></a>
+### func (\*Reader) Chapters
+
+```go
+func (rd *Reader) Chapters() []media.Chapter
+```
+
+Chapters returns the file's chapters, ordered by their start: those of a chapter track (QuickTime), which needs a seekable input, or else of the "chpl" box (Nero).
+
+Experimental: new in 1.3.
 
 <a name="Reader.ReadPacket"></a>
 ### func (\*Reader) ReadPacket

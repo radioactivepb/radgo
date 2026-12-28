@@ -57,6 +57,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 - [type Reader](<#Reader>)
   - [func NewReader(r io.Reader) (\*Reader, error)](<#NewReader>)
   - [func NewReaderOptions(r io.Reader, opt \*ReaderOptions) (\*Reader, error)](<#NewReaderOptions>)
+  - [func (rd \*Reader) Chapters() []media.Chapter](<#Reader.Chapters>)
   - [func (rd \*Reader) ReadPacket() (media.Packet, error)](<#Reader.ReadPacket>)
   - [func (rd \*Reader) Seek(track int, t time.Duration) error](<#Reader.Seek>)
   - [func (rd \*Reader) TrackErr(id int) error](<#Reader.TrackErr>)
@@ -392,6 +393,17 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
 ```
 
 NewReaderOptions is NewReader with limits on what the Reader loads into memory; nil means the defaults, as for NewReader. The limits apply from the first element.
+
+<a name="Reader.Chapters"></a>
+### func (\*Reader) Chapters
+
+```go
+func (rd *Reader) Chapters() []media.Chapter
+```
+
+Chapters returns the file's chapters, ordered by their start. When they are at the end of the file, only a seekable input has them before ReadPacket gets there.
+
+Experimental: new in 1.3.
 
 <a name="Reader.ReadPacket"></a>
 ### func (\*Reader) ReadPacket

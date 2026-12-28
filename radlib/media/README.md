@@ -61,6 +61,7 @@ func main() {
 - [Variables](<#variables>)
 - [func FromDuration(d time.Duration, timescale int64) int64](<#FromDuration>)
 - [func ToDuration(ticks, timescale int64) time.Duration](<#ToDuration>)
+- [type Chapter](<#Chapter>)
 - [type ColorInfo](<#ColorInfo>)
 - [type Demuxer](<#Demuxer>)
 - [type Kind](<#Kind>)
@@ -130,6 +131,21 @@ func ToDuration(ticks, timescale int64) time.Duration
 ```
 
 ToDuration converts ticks in the given time base to a time.Duration, without overflow for any timestamp that fits a Duration.
+
+<a name="Chapter"></a>
+## type Chapter
+
+Chapter is a titled part of a recording.
+
+Experimental: new in 1.3.
+
+```go
+type Chapter struct {
+    Start, End time.Duration // from the start of the recording
+    Title      string
+    Language   string // of the title, as Track.Language
+}
+```
 
 <a name="ColorInfo"></a>
 ## type ColorInfo
@@ -312,9 +328,16 @@ type Track struct {
 
     Timescale int64 // ticks per second of the track's timestamps
     Duration  int64 // presentation length in Timescale ticks (after CodecDelay); 0 if unknown
-    Language  string
-    Name      string
-    Default   bool
+    // Language is an ISO 639-2 code, such as "eng", or a BCP 47 tag, such
+    // as "pt-BR", as the file has it; "" if it says nothing.
+    Language string
+    Name     string // the track's title
+    Default  bool   // one to play when the user chose no other
+    // Forced marks subtitles that are to be shown even when the user has
+    // subtitles off: those for signs and for speech in other languages.
+    //
+    // Experimental: new in 1.3.
+    Forced bool
 
     // Audio.
     SampleRate int

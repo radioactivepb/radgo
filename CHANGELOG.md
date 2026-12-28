@@ -87,6 +87,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/matroska: copying a timed text track from MP4 or QuickTime writes plain text, without the length and styles around it.
 - media/mp4: fragmented files give their tracks' durations.
 - sys/dbusapp: the program's name is free when Close returns, so that another copy can start at once.
+- media/matroska: sound packets are Key even when the file doesn't mark them, as GStreamer's files don't.
 
 ### RadUI
 

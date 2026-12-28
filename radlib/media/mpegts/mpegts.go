@@ -205,6 +205,13 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 // change the slice.
 func (rd *Reader) Tracks() []media.Track { return rd.tracks }
 
+// Start returns the stream's own time, in ticks of 90 kHz, that the
+// Reader's time 0 stands for: what a transport stream's times are counted
+// from, which is rarely 0.
+//
+// Experimental: new in 1.3.
+func (rd *Reader) Start() int64 { return rd.start }
+
 // Duration returns the length of the stream, or 0 when the input cannot
 // seek.
 func (rd *Reader) Duration() time.Duration { return rd.duration }

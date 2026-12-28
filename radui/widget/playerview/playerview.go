@@ -508,6 +508,7 @@ func (w *PlayerView) open(b *widget.Button, items []*widget.MenuItem) {
 	at.Y, at.H = top, at.Y+at.H-top // clear of the seek bar
 	videohook.Menu(w.bar, items, at, window.PopupAbove, func() {
 		w.menus = max(w.menus-1, 0)
+		w.Focus() // or Space would open the menu again
 		w.ShowControls()
 	})
 }

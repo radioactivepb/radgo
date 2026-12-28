@@ -275,7 +275,7 @@ func (p *Player) AddSubtitles(s *subtitle.Script, name, language string) (id int
 // if the file isn't an io.ReaderAt, or if it began more than 10 seconds before.
 func (p *Player) Cues() (cues []subtitle.Cue, stays time.Duration) {
 	p.mu.Lock()
-	id, playing := p.subtitle, p.state == Playing && !p.waiting
+	id, playing := p.subtitle, p.play && p.state == Playing && !p.waiting
 	p.mu.Unlock()
 	if id == Off {
 		return nil, 0

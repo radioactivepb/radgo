@@ -33,6 +33,7 @@ func main() {
 		Window: window.Options{Title: "Player", Width: 960, Height: 540},
 	}, func(r *widget.Root) widget.Widget {
 		a = newApp(r)
+		r.Post(a.Focus) // the keys work at once
 		if len(os.Args) > 1 {
 			a.open(os.Args[1])
 		} else {
@@ -87,6 +88,7 @@ func (a *app) open(name string) {
 		}()
 		return
 	}
+	a.Focus() // after the file dialog too
 	p, err := player.OpenFile(name, o)
 	if err != nil {
 		a.failed(name, err)

@@ -297,27 +297,27 @@ var preludes = map[string]string{
 	"acosh":  `T acosh(T x) { return log(x + sqrt(x * x - 1.0)); }`,
 	"atanh":  `T atanh(T x) { return 0.5 * log((1.0 + x) / (1.0 - x)); }`,
 
-	"outerProduct2": `mat2 outerProduct(vec2 a, vec2 b) { return mat2(a * b.x, a * b.y); }`,
-	"outerProduct3": `mat3 outerProduct(vec3 a, vec3 b) { return mat3(a * b.x, a * b.y, a * b.z); }`,
-	"outerProduct4": `mat4 outerProduct(vec4 a, vec4 b) { return mat4(a * b.x, a * b.y, a * b.z, a * b.w); }`,
-	"determinant2":  `float determinant(mat2 m) { return m[0].x * m[1].y - m[1].x * m[0].y; }`,
-	"determinant3":  `float determinant(mat3 m) { return dot(m[0], cross(m[1], m[2])); }`,
-	"determinant4": `float determinant(mat4 m) {
+	"outerProduct 2": `mat2 outerProduct(vec2 a, vec2 b) { return mat2(a * b.x, a * b.y); }`,
+	"outerProduct 3": `mat3 outerProduct(vec3 a, vec3 b) { return mat3(a * b.x, a * b.y, a * b.z); }`,
+	"outerProduct 4": `mat4 outerProduct(vec4 a, vec4 b) { return mat4(a * b.x, a * b.y, a * b.z, a * b.w); }`,
+	"determinant 2":  `float determinant(mat2 m) { return m[0].x * m[1].y - m[1].x * m[0].y; }`,
+	"determinant 3":  `float determinant(mat3 m) { return dot(m[0], cross(m[1], m[2])); }`,
+	"determinant 4": `float determinant(mat4 m) {
 		vec4 a = m[0].xxxy * m[1].yzwz - m[1].xxxy * m[0].yzwz;
 		vec2 b = m[0].yz * m[1].ww - m[1].yz * m[0].ww;
 		vec4 c = m[2].xxxy * m[3].yzwz - m[3].xxxy * m[2].yzwz;
 		vec2 d = m[2].yz * m[3].ww - m[3].yz * m[2].ww;
 		return a.x * d.y - a.y * d.x + a.z * c.w + a.w * c.z - b.x * c.y + b.y * c.x;
 	}`,
-	"inverse2": `mat2 inverse(mat2 m) {
+	"inverse 2": `mat2 inverse(mat2 m) {
 		float d = m[0].x * m[1].y - m[1].x * m[0].y;
 		return mat2(m[1].y, -m[0].y, -m[1].x, m[0].x) / d;
 	}`,
-	"inverse3": `mat3 inverse(mat3 m) {
+	"inverse 3": `mat3 inverse(mat3 m) {
 		vec3 a = cross(m[1], m[2]), b = cross(m[2], m[0]), c = cross(m[0], m[1]);
 		return transpose(mat3(a, b, c)) / dot(m[0], a);
 	}`,
-	"inverse4": `mat4 inverse(mat4 m) {
+	"inverse 4": `mat4 inverse(mat4 m) {
 		vec4 a = m[0].xxxy * m[1].yzwz - m[1].xxxy * m[0].yzwz;
 		vec2 b = m[0].yz * m[1].ww - m[1].yz * m[0].ww;
 		vec4 c = m[2].xxxy * m[3].yzwz - m[3].xxxy * m[2].yzwz;
@@ -347,7 +347,7 @@ var preludes = map[string]string{
 func (p *parser) prelude(name string, t *Type, args []Expr) Expr {
 	key := name
 	if _, ok := preludes[name]; !ok {
-		key += string(rune('0' + t.Rows))
+		key += " " + string(rune('0'+t.Rows)) // no name that a text can have
 	}
 	id := name + " " + t.String()
 	if !p.ready[id] {

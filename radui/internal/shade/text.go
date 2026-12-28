@@ -21,6 +21,9 @@ func (p *Program) HLSL() (string, error) { return p.text(false) }
 // function is effect. The block is buffer 0.
 func (p *Program) Metal() (string, error) { return p.text(true) }
 
+// maxUnrolled is how many turns of loops Direct3D's compiler has to write out.
+const maxUnrolled = 512
+
 type text struct {
 	metal   bool
 	b       *strings.Builder // where statements go
@@ -32,6 +35,7 @@ type text struct {
 	depth   int
 	derives derives
 	next    [][]Stmt // of the loops around
+	turns   int      // of those that are written out
 }
 
 func (p *Program) text(metal bool) (s string, err error) {
@@ -154,8 +158,9 @@ func (w *text) bitsAs(t, x string) string {
 }
 
 // typ returns the name of a type, and declares it if it is made up of others.
-// An array is in a struct, since neither language can return one or give it a
-// value as a whole.
+// In Metal an array is in a struct, since it can't be returned or get a value
+// as a whole otherwise. In HLSL it isn't: its compiler can only change elements
+// at run time in an array that stands for itself.
 func (w *text) typ(t *Type) string {
 	switch {
 	case t.Elem != nil:
@@ -163,7 +168,11 @@ func (w *text) typ(t *Type) string {
 		name := fmt.Sprintf("A%d_%s", t.Len, e)
 		if !w.made[name] {
 			w.made[name] = true
-			fmt.Fprintf(&w.head, "struct %s { %s e[%d]; };\n", name, e, t.Len)
+			how := "typedef %s %s[%d];\n"
+			if w.metal {
+				how = "struct %[2]s { %[1]s e[%[3]d]; };\n"
+			}
+			fmt.Fprintf(&w.head, how, e, name, t.Len)
 		}
 		return name
 	case t.Struct != nil:
@@ -187,6 +196,14 @@ func (w *text) typ(t *Type) string {
 		name += strconv.Itoa(t.Rows)
 	}
 	return name
+}
+
+// e is what leads from a value to what has a number in it.
+func (w *text) e(t *Type) string {
+	if w.metal && t.Elem != nil {
+		return ".e"
+	}
+	return ""
 }
 
 func digits(k scalar, b uint32) string {
@@ -254,7 +271,11 @@ func (w *text) braces(t *Type, v []uint32) string {
 		for i := range t.Len {
 			parts = append(parts, w.braces(t.Elem, v[i*t.Elem.size:][:t.Elem.size]))
 		}
-		return "{ { " + strings.Join(parts, ", ") + " } }"
+		s := "{ " + strings.Join(parts, ", ") + " }"
+		if w.metal {
+			s = "{ " + s + " }"
+		}
+		return s
 	case t.Struct != nil:
 		for _, f := range t.Struct.Fields {
 			parts = append(parts, w.braces(f.Type, v[f.at:][:f.Type.size]))
@@ -352,10 +373,19 @@ func (w *text) stmt(s Stmt) {
 }
 
 func (w *text) loop(s *Loop) {
-	if !w.metal && !(w.derives.block(s.Head) || w.derives.expr(s.Cond) || w.derives.block(s.Body) || w.derives.block(s.Next)) {
-		// Direct3D's compiler would write it out turn by turn, and take long.
-		// Only where neighbours are compared it has to.
-		w.line("[loop]")
+	turns := w.turns
+	defer func() { w.turns = turns }()
+	if !w.metal {
+		if w.derives.block(s.Head) || w.derives.expr(s.Cond) || w.derives.block(s.Body) || w.derives.block(s.Next) {
+			// Where neighbours are compared, all have to be in the same turn.
+			// Direct3D's compiler sees to that by writing the loop out.
+			if w.turns = max(w.turns, 1) * max(s.Max, 1); w.turns > maxUnrolled {
+				tooMuch("a loop with dFdx, dFdy or fwidth inside runs too often for Direct3D")
+			}
+			w.line("[unroll(%d)]", max(s.Max, 1))
+		} else {
+			w.line("[loop]") // or it would write this out as well, and take long
+		}
 	}
 	if floatCounter(s) {
 		w.temps++
@@ -390,8 +420,8 @@ func (w *text) once(e Expr) string {
 	return w.temp(e.Type(), x)
 }
 
-// fixed reports whether HLSL can assign to e: it can't to a part of a vector
-// or matrix that is only known when the effect runs.
+// fixed reports whether HLSL can assign to e: it can't to a part of a vector or
+// matrix that is only known when the effect runs, or of an array in a struct.
 func (w *text) fixed(e Expr) bool {
 	for {
 		switch x := e.(type) {
@@ -400,12 +430,25 @@ func (w *text) fixed(e Expr) bool {
 		case *Swizzle:
 			e = x.X
 		case *Index:
-			if _, ok := element(x); !ok && x.X.Type().basic() && !w.metal {
+			if _, ok := element(x); !ok && !w.metal && (x.X.Type().basic() || inStruct(x.X)) {
 				return false
 			}
 			e = x.X
 		default:
 			return true
+		}
+	}
+}
+
+func inStruct(e Expr) bool {
+	for {
+		switch x := e.(type) {
+		case *Member:
+			return true
+		case *Index:
+			e = x.X
+		default:
+			return false
 		}
 	}
 }
@@ -512,10 +555,7 @@ func (w *text) plain(e Expr) string {
 		} else {
 			i = fmt.Sprintf("clamp(%s, 0, %d)", w.expr(e.I), last)
 		}
-		if e.X.Type().Elem != nil {
-			x += ".e"
-		}
-		return x + "[" + i + "]"
+		return x + w.e(e.X.Type()) + "[" + i + "]"
 	case *Swizzle:
 		x := w.expr(e.X)
 		if e.X.Type().Rows == 1 {
@@ -659,7 +699,7 @@ func (w *text) build(e *Build) string {
 		w.line("%s %s;", w.typ(t), n)
 		for i, x := range xs {
 			if t.Elem != nil {
-				w.line("%s.e[%d] = %s;", n, i, x)
+				w.line("%s%s[%d] = %s;", n, w.e(t), i, x)
 			} else {
 				w.line("%s.m%d = %s;", n, i, x)
 			}
@@ -1098,7 +1138,7 @@ func (w *text) same(t *Type) {
 	switch {
 	case t.Elem != nil:
 		w.helper("same", t.Elem)
-		body = fmt.Sprintf("bool r = true; for (int i = 0; i < %d; i++) { r = r && same_%s(x.e[i], y.e[i]); } return r;", t.Len, w.typ(t.Elem))
+		body = fmt.Sprintf("bool r = true; for (int i = 0; i < %d; i++) { r = r && same_%s(x%[3]s[i], y%[3]s[i]); } return r;", t.Len, w.typ(t.Elem), w.e(t))
 	case t.Struct != nil:
 		body = "bool r = true;"
 		for i, f := range t.Struct.Fields {

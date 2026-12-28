@@ -3,9 +3,11 @@ package effect
 import (
 	"image"
 	"image/png"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -196,7 +198,8 @@ func TestKeep(t *testing.T) {
 	if os.Getenv("SHADE_CASES") == "" {
 		t.Skip("SHADE_CASES isn't set")
 	}
-	for name, layers := range visuals {
+	for _, name := range slices.Sorted(maps.Keys(visuals)) {
+		layers := visuals[name]
 		e := play(t, name, 160, 90, 20)
 		var names []string
 		for _, l := range layers {

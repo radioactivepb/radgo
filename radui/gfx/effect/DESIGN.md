@@ -78,9 +78,11 @@ that a costly part of the picture doesn't hold up one of them.
 - Where a language has a gap, `text.go` writes a small function of ours. In
   HLSL the rows of a matrix are GLSL's columns, and products are turned round.
 - HLSL can't assign to a part of a vector that is only known when the effect
-  runs. A function with one `if` for each part does it.
+  runs. A function with one `if` for each part does it. Nor can it to an element
+  of an array in a struct: the array is copied out, changed, and copied back.
 - Loops in HLSL are marked `[loop]`, or Direct3D's compiler writes them out turn
-  by turn and takes seconds. Only a loop with `dFdx` inside has to be written out.
+  by turn and takes seconds. Only a loop with `dFdx` inside has to be written
+  out, so it is told how often. Above 512 turns the effect isn't for Direct3D.
 - A loop that counts with a float also counts its turns: a card may take tiny
   steps for zero, and would never come to the end.
 - Brackets go at most 20 deep, then a part gets a variable. Metal's compiler

@@ -371,6 +371,7 @@ func TestErrors(t *testing.T) {
 		{"float f() { return y; }", "1:20: there is no y"},
 		{"float f() { return g(1.0); }", "1:20: there is no function g"},
 		{"float f() { return lerp(1.0, 2.0, 0.5); }", "1:20: that is HLSL: write mix"},
+		{"float f() { return inverse4(1.0); }", "1:20: there is no function inverse4"},
 		{"float f() { return sin(true); }", "1:20: there is no sin for (bool)"},
 		{"float f() { return f(); } void mainImage(out vec4 c, in vec2 p) { c = vec4(f()); }", "1:7: f calls itself"},
 		{"float f() { while (true) {} }", "1:13: while isn't there"},

@@ -79,7 +79,9 @@ func (m *maker) expr(t string, deep int) string {
 	}
 	switch t {
 	case "float":
-		switch m.IntN(9) {
+		switch m.IntN(11) {
+		case 7:
+			return m.place()
 		case 0:
 			return m.pick("sin", "exp", "sqrt", "fract", "abs", "log", "atan", "floor", "tan") + "(" + e(t) + ")"
 		case 1:
@@ -138,6 +140,20 @@ func (m *maker) expr(t string, deep int) string {
 	return "(" + e(t) + m.pick(" + ", " - ", " * ", " / ") + e(t) + ")"
 }
 
+// place returns a float in an array, a struct or both.
+func (m *maker) place() string {
+	at := func(n int) string { return fmt.Sprintf("[clamp(%s, 0, %d)]", m.expr("int", 1), n-1) }
+	switch m.IntN(4) {
+	case 0:
+		return "q" + at(4)
+	case 1:
+		return "s" + at(2) + ".a" + at(3) + m.pick(".x", ".y", at(2))
+	case 2:
+		return "s" + at(2) + ".m" + at(2) + m.pick(".x", at(2))
+	}
+	return "g.a" + at(3) + ".y"
+}
+
 func (m *maker) block(deep int) {
 	saved := map[string][]string{}
 	for t, v := range m.vars {
@@ -145,7 +161,12 @@ func (m *maker) block(deep int) {
 	}
 	for range 1 + m.IntN(4) {
 		t := m.pick(makes...)
-		switch k := m.IntN(7); {
+		switch k := m.IntN(9); {
+		case k == 7:
+			fmt.Fprintf(&m.b, "%s %s %s;\n", m.place(), m.pick("=", "+="), m.expr("float", 2))
+		case k == 8:
+			m.b.WriteString(m.pick("s[1] = g;\n", "g = s["+"clamp("+m.expr("int", 1)+", 0, 1)];\n", "g.a = s[0].a;\n", "g = change(g, q);\n",
+				"if (g == s[0]) g.n++;\n", "s[0] = "+m.expr("bool", 1)+" ? g : s[1];\n"))
 		case k < 2 || len(m.vars[t]) == 0:
 			m.n++
 			v := fmt.Sprint("v", m.n)
@@ -177,7 +198,14 @@ func (m *maker) block(deep int) {
 func (m *maker) program() string {
 	m.b.Reset()
 	m.vars = map[string][]string{"vec2": {"p"}, "vec4": {"c"}, "float": {"t"}}
-	m.b.WriteString("void mainImage(out vec4 c, in vec2 p) {\nc = vec4(0);\nfloat t = iTime + p.x;\n")
+	m.b.WriteString(`struct S { vec2 a[3]; mat2 m; int n; };
+S g;
+S change(S s, inout float q[4]) { s.a[1] = vec2(q[s.n & 3]); q[1] += 1.0; return s; }
+void mainImage(out vec4 c, in vec2 p) {
+c = vec4(0);
+float t = iTime + p.x, q[4];
+S s[2];
+`)
 	m.block(3)
 	m.block(2)
 	fmt.Fprintf(&m.b, "c += %s;\n}", m.expr("vec4", 4))

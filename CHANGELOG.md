@@ -50,6 +50,10 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - radlib/media/avi: new (Experimental), reads AVI files, those over 2 GB included, and seeks in them with or without an index.
 - radlib/media/demux: new (Experimental), opens MP4, Matroska, WebM, Ogg, MPEG transport streams and AVI by what is in the file, and gives title, chapters and duration.
 - radlib/media: CodecMPEG1 and CodecMPEG2, used by the MP4, Matroska, transport stream and AVI readers. MP4 files called such a track "mp4v" before, Matroska files "V_MPEG1" or "V_MPEG2".
+- radlib/net/download: ReaderOptions.ReadAhead (Experimental) fetches ahead while reads go forward, so that a player reading a web address doesn't wait at every block.
+- radlib/video: new (Experimental), video frames with their colours, drawn without a graphics card, HDR included (#706).
+- radlib/video/decode: new (Experimental), decodes video with the system's decoder: H.264, H.265, VP9 and AV1 with VideoToolbox on macOS, Media Foundation and Direct3D 11 on Windows (H.265, VP9 and AV1 need the video extensions from the Microsoft Store) and Vulkan Video on Linux (Vulkan 1.3). Without one, VP9, VP8 and AV1 are decoded by video/vp9, vp8 and av1 (#706).
+- radlib/video/decode: on Linux, H.264 without a decoder in the graphics card plays through the OpenH264 library that the user has installed, if the app allows it (Components, Options.Allow). An app has to show Cisco's credit, a switch and the licence's text (#713).
 
 #### Changed
 
@@ -64,6 +68,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - radlib/media/audio/dsp: Resampler is about 6 times as fast (#712).
 - media/mp4: Track.Default says what the file says, where it was always true; track titles, language tags such as "pt-BR" and the languages of QuickTime files are read; chapter tracks are data tracks, no longer subtitles; TTML tracks are no longer called "text" (#720).
 - media/matroska: ASS, AC-3 and E-AC-3 tracks have the codec names "ass", "ac3" and "eac3", where they had Matroska's own IDs; the forced flag is read and written (#720).
+- radlib/net/download: a Reader's request that gets no byte for a minute is given up and tried again; before, it waited for ever. ReaderOptions.IdleTimeout (Experimental) sets the time.
 
 #### Fixed
 

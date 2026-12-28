@@ -44,10 +44,11 @@ const maxHead = 64
 const maxTrim = 1 << 45
 
 // NewTrackReader returns a Reader for an MPEG audio track of a container
-// opened with media/matroska or media/mp4: a track of codec media.CodecMP3,
-// or of "A_MPEG/L2" or "A_MPEG/L1", as Matroska names the other layers. The
-// packets may hold any layer. id is the Track.ID, or 0 for the first track
-// of codec media.CodecMP3, and if there is none the first of the other two.
+// opened with one of the readers of containers: a track of codec
+// media.CodecMP3, or of one of the names of the other layers, "mp2" and "mp1"
+// or Matroska's "A_MPEG/L2" and "A_MPEG/L1". The packets may hold any layer.
+// id is the Track.ID, or 0 for the first track of codec media.CodecMP3, and
+// if there is none the first of the other layers.
 // SeekFrame works when d is a media.Seeker that can seek.
 //
 // Samples that the container hides at the start (Track.CodecDelay) are
@@ -86,7 +87,12 @@ func pickTrack(tracks []media.Track, id int) (media.Track, bool) {
 		for _, t := range tracks {
 			mpeg := t.Codec == media.CodecMP3
 			if other {
-				mpeg = t.Codec == "A_MPEG/L2" || t.Codec == "A_MPEG/L1"
+				switch t.Codec {
+				case "mp1", "mp2", "A_MPEG/L1", "A_MPEG/L2":
+					mpeg = true
+				default:
+					mpeg = false
+				}
 			}
 			if mpeg && (id == 0 || t.ID == id) {
 				return t, true

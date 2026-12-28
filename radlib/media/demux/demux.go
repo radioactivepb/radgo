@@ -1,6 +1,6 @@
 // Package demux opens a video or sound file without knowing what kind of
 // file it is: MP4 and QuickTime, Matroska and WebM, Ogg, MPEG transport
-// streams and AVI. The kind is found from the file's first bytes, not from
+// streams, MPEG program streams (.mpg, .vob) and AVI. The kind is found from the file's first bytes, not from
 // its name.
 //
 //	f, err := demux.Open(file)
@@ -53,6 +53,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media/avi"
 	"git.radon.win/radon/radgo/radlib/media/matroska"
 	"git.radon.win/radon/radgo/radlib/media/mp4"
+	"git.radon.win/radon/radgo/radlib/media/mpegps"
 	"git.radon.win/radon/radgo/radlib/media/mpegts"
 	"git.radon.win/radon/radgo/radlib/media/ogg"
 )
@@ -63,6 +64,7 @@ const (
 	Matroska = "matroska" // Matroska and WebM
 	Ogg      = "ogg"
 	MPEGTS   = "mpegts"
+	MPEGPS   = "mpegps"
 	AVI      = "avi"
 )
 
@@ -150,6 +152,12 @@ func Open(r io.Reader) (*File, error) {
 			return nil, err
 		}
 		f.r = d
+	case MPEGPS:
+		d, err := mpegps.NewReader(r)
+		if err != nil {
+			return nil, err
+		}
+		f.r, f.duration = d, d.Duration()
 	case MPEGTS:
 		d, err := mpegts.NewReader(r)
 		if err != nil {
@@ -178,6 +186,8 @@ func sniff(head []byte) string {
 		return Matroska
 	case at(0, "OggS"):
 		return Ogg
+	case at(0, "\x00\x00\x01\xba"):
+		return MPEGPS
 	}
 	for _, box := range []string{"ftyp", "styp", "moov", "mdat", "wide", "free", "skip", "pnot"} {
 		if at(4, box) {
@@ -211,11 +221,12 @@ func transport(head []byte) bool {
 	return false
 }
 
-// Format names the kind of file: MP4, Matroska, Ogg, MPEGTS or AVI.
+// Format names the kind of file: MP4, Matroska, Ogg, MPEGTS, MPEGPS or AVI.
 func (f *File) Format() string { return f.format }
 
 // Reader returns the container's own reader, a *mp4.Reader,
-// *matroska.Reader, *ogg.Reader, *mpegts.Reader or *avi.Reader. Reading or
+// *matroska.Reader, *ogg.Reader, *mpegts.Reader, *mpegps.Reader or
+// *avi.Reader. Reading or
 // seeking through it moves the File too.
 func (f *File) Reader() media.Demuxer { return f.r }
 

@@ -20,6 +20,7 @@ type lender struct {
 	planes  int // calls of Planes
 	hold    bool
 	uploads int
+	refills int
 }
 
 type held struct {
@@ -35,9 +36,9 @@ func (d *lender) Submit(f *device.Frame) (device.Ticket, error) {
 	return held{t, d}, err
 }
 
-func (d *lender) Planes(handle uintptr, formats [2]device.Format, sizes [2]image.Point) (ts [2]device.Texture, err error) {
+func (d *lender) Planes(s vidframe.Shared, formats [2]device.Format) (ts [2]device.Texture, err error) {
 	d.planes++
-	v := d.frames[handle]
+	v, sizes := d.frames[s.Handle], s.Sizes
 	f, err := d.Device.NewFrame()
 	if err != nil {
 		return ts, err
@@ -51,6 +52,8 @@ func (d *lender) Planes(handle uintptr, formats [2]device.Format, sizes [2]image
 	_, err = d.Device.Submit(f)
 	return ts, err
 }
+
+func (d *lender) Refilled([2]device.Texture) { d.refills++ }
 
 // Frames in a decoder's memory are drawn from there, and are kept until the
 // card is done with them.
@@ -103,6 +106,9 @@ func TestShare(t *testing.T) {
 		}
 		if d.uploads != 0 || d.planes != i+1 {
 			t.Errorf("%v: %d bytes uploaded, %d pairs of planes", f, d.uploads, d.planes)
+		}
+		if d.refills != i+1 {
+			t.Errorf("%v: %d frames in the memory", f, d.refills)
 		}
 		v.Release()
 		if released != i {

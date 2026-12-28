@@ -22,6 +22,18 @@ type lentTo struct {
 	frames []*video.Frame
 }
 
+// shares reports whether f can probably be drawn from its own memory.
+func (p *Painter) shares(f *video.Frame) bool {
+	if _, ok := p.dev.(device.Sharer); !ok || vidframe.SharedOf == nil {
+		return false
+	}
+	p.mu.Lock()
+	un := p.unshared
+	p.mu.Unlock()
+	_, ok := vidframe.SharedOf(f)
+	return ok && !un
+}
+
 // share returns textures with the memory of f itself, and where the picture
 // begins in the luma. It reports false if the frame has to be uploaded.
 func (p *Painter) share(c *Canvas, f *video.Frame) (*film, image.Point, bool) {
@@ -44,7 +56,7 @@ func (p *Painter) share(c *Canvas, f *video.Frame) (*film, image.Point, bool) {
 		if p.unshared {
 			return nil, image.Point{}, false
 		}
-		ts, err := d.Planes(s.Handle, formats, s.Sizes)
+		ts, err := d.Planes(s, formats)
 		if err != nil {
 			// It won't do with the next one either.
 			p.unshared = !errors.Is(err, device.ErrBusy)
@@ -55,6 +67,10 @@ func (p *Painter) share(c *Canvas, f *video.Frame) (*film, image.Point, bool) {
 		}
 		x = &film{luma: ts[0], chroma: ts[1]}
 		p.shared[s.ID] = x
+	}
+	if n := vidframe.Of(f); x.number != n {
+		d.Refilled([2]device.Texture{x.luma, x.chroma})
+		x.number = n
 	}
 	x.used, x.seen = p.clock, p.now
 	if !slices.Contains(c.lent, f) {

@@ -37,6 +37,7 @@ type Device struct {
 	info device.Info
 	// The nodes in /dev/dri, zero if unknown.
 	primary, render uint64
+	id              [32]byte // see ID
 	extensions      []string
 
 	instance, phys, dev, queue uint64
@@ -47,6 +48,7 @@ type Device struct {
 	layouts                    []layout
 	lim                        limits
 	share                      bool // NewShared works
+	borrow                     bool // Planes works
 	syncFiles                  bool // frames end with a sync_file; else the helper waits
 	pool                       uint64
 	setLayout, layout          uint64
@@ -145,6 +147,7 @@ type card struct {
 	name            string
 	kind            uint32
 	primary, render uint64
+	id              [32]byte
 	extensions      []string
 	family          int
 	maxTexture      int
@@ -196,7 +199,7 @@ func (d *Device) chooseCard(b *chelper.Batch, o Options) error {
 		return errors.Join(why...)
 	}
 	d.phys, d.family, d.primary, d.render = best.phys, uint32(best.family), best.primary, best.render
-	d.extensions = best.extensions
+	d.extensions, d.id = best.extensions, best.id
 	d.info = device.Info{Name: best.name, Software: best.kind == typeCPU, MaxTexture: best.maxTexture, DualSource: best.dualSource}
 	d.maxStream, d.driver = best.maxStream, best.driver
 	return d.findFormats(b)
@@ -246,8 +249,10 @@ func (d *Device) look(b *chelper.Batch, phys uint64) (*card, error) {
 	b.Reset()
 	dp, drm := chelper.New[physicalDeviceDrmPropertiesEXT](b)
 	drm.SType = 1000353000
+	idp, id := chelper.New[physicalDeviceIDProperties](b)
+	*id = physicalDeviceIDProperties{SType: 1000071004, PNext: dp}
 	rp, driver := chelper.New[physicalDeviceDriverProperties](b)
-	*driver = physicalDeviceDriverProperties{SType: 1000196000, PNext: dp}
+	*driver = physicalDeviceDriverProperties{SType: 1000196000, PNext: idp}
 	pp, props := chelper.New[physicalDeviceProperties2](b)
 	*props = physicalDeviceProperties2{SType: 1000059001, PNext: rp}
 	b.Call(d.vk.GetPhysicalDeviceProperties2, phys, uint64(pp))
@@ -275,6 +280,8 @@ func (d *Device) look(b *chelper.Batch, phys uint64) (*card, error) {
 		dualSource: features.Features.DualSrcBlend != 0,
 		driver:     driver.DriverID,
 	}
+	copy(c.id[:16], id.DeviceUUID[:])
+	copy(c.id[16:], id.DriverUUID[:])
 	n, err := chelper.Count(en, maxExtensions)
 	if err != nil {
 		return nil, err
@@ -327,6 +334,11 @@ func (d *Device) createDevice(b *chelper.Batch) error {
 	share := !slices.ContainsFunc(shareExtensions, func(s string) bool { return !slices.Contains(d.extensions, s) })
 	if share {
 		enable = append(enable, shareExtensions...)
+	}
+	const memoryFD = "VK_KHR_external_memory_fd"
+	d.borrow = slices.Contains(d.extensions, memoryFD)
+	if d.borrow && !share { // it is one of shareExtensions
+		enable = append(enable, memoryFD)
 	}
 	np, list := chelper.Slice[ptr](b, len(enable))
 	for i, s := range enable {

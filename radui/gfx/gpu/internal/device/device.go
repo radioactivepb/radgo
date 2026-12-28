@@ -8,6 +8,8 @@ import (
 	"image"
 	"time"
 	"unsafe"
+
+	"git.radon.win/radon/radgo/internal/vidframe"
 )
 
 // ErrBusy means that the card is still at work on as many frames as may be
@@ -127,9 +129,12 @@ type Importer interface {
 // Sharer is a [Device] that can draw from the memory of a video decoder.
 type Sharer interface {
 	// Planes returns textures with the memory of the two planes of a frame,
-	// see vidframe.Shared. They keep the memory. Nobody may write to it
-	// while a frame that draws them is in flight.
-	Planes(handle uintptr, formats [2]Format, sizes [2]image.Point) ([2]Texture, error)
+	// which are of these formats. They keep the memory. Nobody may write to
+	// it while a frame that draws them is in flight.
+	Planes(s vidframe.Shared, formats [2]Format) ([2]Texture, error)
+	// Refilled says that the memory of textures from Planes has another frame
+	// in it than when they were last drawn.
+	Refilled(ts [2]Texture)
 }
 
 // WindowChain shows what a card draws in a window of Windows. Its methods

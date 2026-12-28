@@ -18,6 +18,7 @@ type texture struct {
 	format              device.Format
 	target              bool
 	shared              bool // see NewShared
+	lent                bool // see Planes
 	image, view, memory uint64
 
 	// Guarded by d.mu.
@@ -32,7 +33,7 @@ type texture struct {
 type use struct {
 	layout, stage, access uint32
 	write                 bool
-	foreign               bool // the compositor has it
+	foreign               bool // the compositor or a decoder has it
 }
 
 var (
@@ -40,6 +41,7 @@ var (
 	useCopy    = use{layoutTransferSrc, stageTransfer, accessTransferRead, false, false}
 	useSampled = use{layoutShaderRead, stageFragment, accessShaderRead, false, false}
 	useTarget  = use{layoutColor, stageColorOutput, accessColorRead | accessColorWrite, true, false}
+	useLent    = use{layoutGeneral, stageFragment, accessShaderRead, false, false}
 	useForeign = use{layoutGeneral, stageBottom, 0, false, true}
 )
 

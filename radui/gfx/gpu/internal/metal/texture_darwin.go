@@ -8,6 +8,7 @@ import (
 	"image"
 	"unsafe"
 
+	"git.radon.win/radon/radgo/internal/vidframe"
 	"git.radon.win/radon/radgo/radlib/sys/objc"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 )
@@ -76,7 +77,7 @@ func (d *Device) NewShared(surface uintptr, w, h int) (device.Texture, error) {
 }
 
 // Planes implements [device.Sharer] for an IOSurface.
-func (d *Device) Planes(surface uintptr, formats [2]device.Format, sizes [2]image.Point) (ts [2]device.Texture, err error) {
+func (d *Device) Planes(s vidframe.Shared, formats [2]device.Format) (ts [2]device.Texture, err error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err := d.Err(); err != nil {
@@ -84,8 +85,8 @@ func (d *Device) Planes(surface uintptr, formats [2]device.Format, sizes [2]imag
 	}
 	var made [2]*texture
 	for i := range made {
-		made[i], err = d.makeTexture(formats[i], sizes[i].X, sizes[i].Y, false, func(desc objc.ID) objc.ID {
-			return d.card.Send("newTextureWithDescriptor:iosurface:plane:", desc, surface, i)
+		made[i], err = d.makeTexture(formats[i], s.Sizes[i].X, s.Sizes[i].Y, false, func(desc objc.ID) objc.ID {
+			return d.card.Send("newTextureWithDescriptor:iosurface:plane:", desc, s.Handle, i)
 		})
 		if err != nil {
 			if i == 1 {
@@ -96,6 +97,9 @@ func (d *Device) Planes(surface uintptr, formats [2]device.Format, sizes [2]imag
 	}
 	return [2]device.Texture{made[0], made[1]}, nil
 }
+
+// Refilled implements [device.Sharer]. The system sees to it.
+func (d *Device) Refilled([2]device.Texture) {}
 
 func (d *Device) makeTexture(f device.Format, w, h int, target bool, create func(desc objc.ID) objc.ID) (*texture, error) {
 	if w <= 0 || h <= 0 || w > d.info.MaxTexture || h > d.info.MaxTexture || !d.info.Has(f) {

@@ -52,6 +52,9 @@ func (c *Canvas) DrawVideo(f *video.Frame, dst gfx.Rect) {
 	if dst.Empty() || !c.ready() {
 		return
 	}
+	if !c.p.shares(f) && (f.Load() != nil || f.Check() != nil) {
+		return // its samples are lost
+	}
 	inv, ok := c.st.xf.Invert()
 	if !ok || !c.imageShape(dst, image.Pt(f.Width, f.Height)) {
 		return
@@ -83,8 +86,10 @@ func (c *Canvas) videoBrush(f *video.Frame, m gfx.Affine, t *target) (brush, boo
 	var at, chromaAt image.Point
 	x, at, shared := c.p.share(c, f)
 	if chromaAt = at.Div(2); !shared {
-		var err error
-		x, err = c.p.film(c, f)
+		err := f.Load() // if the device has just refused its memory
+		if err == nil {
+			x, err = c.p.film(c, f)
+		}
 		if err != nil && c.sendOff() {
 			x, err = c.p.film(c, f)
 		}

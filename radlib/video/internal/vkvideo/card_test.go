@@ -3,6 +3,10 @@
 package vkvideo
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -129,5 +133,33 @@ func TestKeepPlain(t *testing.T) {
 	take(d.Drain())
 	if card == 0 || card > n/3 {
 		t.Errorf("%d of %d frames were on the card", card, n)
+	}
+}
+
+// The renderer draws what this package decoded, over the fake driver: the
+// memory goes from one helper process to the other.
+func TestKeepDraw(t *testing.T) {
+	gotool, err := exec.LookPath("go")
+	if err != nil {
+		missing(t, "no go command")
+	}
+	f := newFake(t)
+	const dir = "../../../../radui/gfx/gpu/internal/paint"
+	exe := filepath.Join(t.TempDir(), "paint.test")
+	c := exec.Command(gotool, "test", "-c", "-o", exe, ".")
+	c.Dir = dir
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, w := range ways[:4] {
+		f.use(t, false, w.env...)
+		c = exec.Command(exe, "-test.v", "-test.run=ShareSystem")
+		c.Dir = dir
+		// The renderer needs the plain driver.
+		c.Env = append(os.Environ(), "SHARE_TEST_LAYERS="+os.Getenv("VK_INSTANCE_LAYERS"), "VK_INSTANCE_LAYERS=")
+		out, err := c.CombinedOutput()
+		if text := string(out); err != nil || strings.Count(text, "shared: ") != 3 || strings.Contains(text, "fake:") {
+			t.Errorf("%s: %v\n%s", w.name, err, text)
+		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"image"
 	"time"
 
+	"git.radon.win/radon/radgo/internal/vidframe"
 	"git.radon.win/radon/radgo/radlib/sys/ffi"
 	"git.radon.win/radon/radgo/radlib/sys/objc"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
@@ -70,13 +71,13 @@ func portOf(surface uintptr) (mach.Right, error) {
 }
 
 // Planes implements [device.Sharer] for an IOSurface.
-func (d *Device) Planes(surface uintptr, formats [2]device.Format, sizes [2]image.Point) (ts [2]device.Texture, err error) {
-	for i, s := range sizes {
+func (d *Device) Planes(p vidframe.Shared, formats [2]device.Format) (ts [2]device.Texture, err error) {
+	for i, s := range p.Sizes {
 		if s.X <= 0 || s.Y <= 0 || s.X > d.info.MaxTexture || s.Y > d.info.MaxTexture || !d.info.Has(formats[i]) {
 			return ts, fmt.Errorf("remote: a plane of %d x %d", s.X, s.Y)
 		}
 	}
-	right, err := portOf(surface)
+	right, err := portOf(p.Handle)
 	if err != nil {
 		return ts, err
 	}
@@ -94,15 +95,18 @@ func (d *Device) Planes(surface uintptr, formats [2]device.Format, sizes [2]imag
 	b.U64(token)
 	var made [2]*texture
 	for i := range made {
-		made[i] = d.newTexture(formats[i], sizes[i], false)
+		made[i] = d.newTexture(formats[i], p.Sizes[i], false)
 		b.U32(made[i].id, uint32(formats[i]))
-		b.Int(sizes[i].X, sizes[i].Y)
+		b.Int(p.Sizes[i].X, p.Sizes[i].Y)
 	}
 	if err := d.callTexture(opPlanes, b, made[:]...); err != nil {
 		return ts, err
 	}
 	return [2]device.Texture{made[0], made[1]}, nil
 }
+
+// Refilled implements [device.Sharer]. The system sees to it.
+func (d *Device) Refilled([2]device.Texture) {}
 
 // Scheduled waits until the driver has the frame that t stands for. It
 // returns [device.ErrBusy] if that takes too long.
@@ -166,7 +170,7 @@ func (s *Server) planes(r *Reader) error {
 	if !ok {
 		return errors.New("remote: the card has no planes of others")
 	}
-	ts, err := d.Planes(surface, formats, sizes)
+	ts, err := d.Planes(vidframe.Shared{Handle: surface, Sizes: sizes}, formats)
 	if err != nil {
 		return err
 	}

@@ -12,6 +12,8 @@
 //	VK_FAKE_ARRAY      the slots have to be layers of one image
 //	VK_FAKE_FAIL       every how many pictures one fails
 //	VK_FAKE_NOSTATUS   there are no status queries
+//	VK_FAKE_HANG       the submission that the card never ends, from 1
+//	VK_FAKE_LOST       the submission that says that the card is gone
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -319,7 +321,15 @@ static VKAPI_ATTR void VKAPI_CALL GetDeviceQueue_(VkDevice d, uint32_t family, u
 }
 
 static VKAPI_ATTR VkResult VKAPI_CALL QueueSubmit2_(VkQueue q, uint32_t n, const VkSubmitInfo2 *s, VkFence f) {
+	static int count;
+	count++;
+	if (count == option("VK_FAKE_LOST", 0)) return VK_ERROR_DEVICE_LOST;
 	for (uint32_t i = 0; i < n; i++) submitted(q == (VkQueue)&videoQueue, &s[i]);
+	VkSubmitInfo2 silent;
+	if (option("VK_FAKE_HANG", 0) && count >= option("VK_FAKE_HANG", 0)) {
+		silent = *s, silent.signalSemaphoreInfoCount = 0, silent.waitSemaphoreInfoCount = 0;
+		s = &silent;
+	}
 	return DOWN(QueueSubmit2)(q == (VkQueue)&videoQueue ? videoQueue.real : q, n, s, f);
 }
 

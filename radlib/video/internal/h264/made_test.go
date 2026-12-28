@@ -8,10 +8,12 @@ import (
 	"math/bits"
 	"math/rand/v2"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/media"
@@ -22,8 +24,13 @@ import (
 // and no long-term references. maker makes streams with them: the pictures are
 // two macroblocks high and all gray, but their headers are real. ffmpeg says
 // whether they are read rightly.
+//
+// With paint set they are larger and have something in them: new macroblocks
+// of plain colours, and between them what is copied from the one reference
+// that the slice names. So a decoder that takes the wrong one shows it.
 type maker struct {
 	r      *rand.Rand
+	paint  *rand.Rand
 	sps    *SPS
 	pps    *PPS
 	follow *Decoder // sees every field as it is made, for what there is to refer to
@@ -35,7 +42,7 @@ type maker struct {
 	idr                        int
 	maxLong                    int  // LongTermFrameIdx must be less
 	reset                      bool // the last picture had operation 5
-	long2                      bool // operation 2 for a field
+	long2                      bool // a long-term field was named by its number
 	noFives                    bool
 	gaps, longs, fives, splits int
 }
@@ -130,6 +137,23 @@ func (s *SPS) write() []byte {
 	return w.nal(0x67)
 }
 
+func newPainter(seed uint64, pocType uint8) *maker {
+	m := newMaker(seed)
+	m.paint = rand.New(rand.NewPCG(seed, 707))
+	m.noFives = true
+	s := m.sps
+	s.PicWidthInMbs, s.PicHeightInMapUnits, s.FrameMbsOnly = 8, 4, false
+	s.GapsInFrameNumAllowed, s.PicOrderCntType, s.MaxNumRefFrames = false, pocType, 4
+	s.OffsetForNonRefPic, s.OffsetForTopToBottomField, s.OffsetForRefFrame = 0, 1, nil
+	s.VUI.MaxNumReorderFrames = reorderDepth
+	if pocType == 2 {
+		s.VUI.MaxNumReorderFrames = 0
+	}
+	s.VUI.MaxDecFrameBuffering = 4 + reorderDepth + 1
+	m.follow, _ = New(m.config())
+	return m
+}
+
 func newMaker(seed uint64) *maker {
 	r := rand.New(rand.NewPCG(seed, 706))
 	m := &maker{r: r}
@@ -216,7 +240,7 @@ func (m *maker) frame(poc int, idr, ref, five bool) {
 	if fields {
 		n, first = 2, m.r.IntN(2)
 	}
-	long, longRef := -1, idr && !m.sps.GapsInFrameNumAllowed && m.r.IntN(3) == 0
+	long, longRef := -1, idr && !m.sps.GapsInFrameNumAllowed && m.r.IntN(3) == 0 && m.paint == nil
 	if longRef {
 		m.maxLong = 1
 	}
@@ -329,7 +353,8 @@ func (m *maker) choose(h *SliceHeader, second, five bool, long *int) {
 		s.short, s.long, s.idx = false, true, idx
 		m.longs++
 	}
-	if m.maxLong > 0 && m.r.IntN(3) == 0 {
+	// ffmpeg loses one field of a pair where both have operation 6.
+	if m.maxLong > 0 && m.r.IntN(3) == 0 && m.paint == nil {
 		*long = m.r.IntN(m.maxLong)
 		add(MMCO{Op: 6, LongTermFrameIdx: uint8(*long)})
 		free(*long)
@@ -397,7 +422,9 @@ func (m *maker) slice(h *SliceHeader, poc int, restarted bool) []byte {
 	}
 	if inter {
 		w.flag(false)
-		w.flag(false)
+		if w.flag(m.paint != nil); m.paint != nil {
+			m.modify(w, h, want)
+		}
 	}
 	if h.NalRefIdc != 0 {
 		if h.IDR {
@@ -422,14 +449,19 @@ func (m *maker) slice(h *SliceHeader, poc int, restarted bool) []byte {
 			w.ue(0)
 		}
 	}
-	w.se(0)
-	mbs := 2
-	if h.FieldPic {
-		mbs = 1
+	mbs := int(m.sps.PicWidthInMbs*m.sps.PicHeightInMapUnits) * 2
+	if m.sps.FrameMbsOnly || h.FieldPic {
+		mbs /= 2
 	}
-	if inter {
+	switch {
+	case m.paint != nil:
+		w.se(10)
+		m.macroblocks(w, mbs, inter)
+	case inter:
+		w.se(0)
 		w.ue(mbs) // all skipped
-	} else {
+	default:
+		w.se(0)
 		for range mbs {
 			w.ue(3) // I_16x16_2_0_0, chroma DC, no change of the quantizer, no coefficients
 			w.ue(0)
@@ -443,6 +475,68 @@ func (m *maker) slice(h *SliceHeader, poc int, restarted bool) []byte {
 	}
 	nal := w.nal(header | h.NalRefIdc<<5)
 	return append(binary.BigEndian.AppendUint32(nil, uint32(len(nal))), nal...)
+}
+
+// modify puts one of the references first in the list (8.2.4.3).
+func (m *maker) modify(w *bitWriter, h *SliceHeader, want uint8) {
+	maxNum := 1 << m.sps.Log2MaxFrameNum
+	type choice struct{ op, value int }
+	var all []choice
+	for _, f := range m.follow.buf.refs {
+		n := wrap(f, int(h.FrameNum), maxNum)
+		if !h.FieldPic {
+			switch {
+			case f.short == want:
+				all = append(all, choice{0, int(h.FrameNum) - n - 1})
+			case f.long == want:
+				all = append(all, choice{2, f.longIdx})
+			}
+			continue
+		}
+		for _, field := range []uint8{Top, Bottom} {
+			same := int(num(h.BottomField == (field == Bottom)))
+			switch {
+			case f.short&field != 0:
+				all = append(all, choice{0, 2*int(h.FrameNum) + 1 - 2*n - same - 1})
+			case f.long&field != 0:
+				all = append(all, choice{2, 2*f.longIdx + same})
+			}
+		}
+	}
+	c := all[m.paint.IntN(len(all))]
+	m.long2 = m.long2 || c.op == 2 && h.FieldPic
+	w.ue(c.op)
+	w.ue(c.value)
+	w.ue(3)
+}
+
+// macroblocks writes n of them: new ones, and in a P picture others that are
+// skipped.
+func (m *maker) macroblocks(w *bitWriter, n int, inter bool) {
+	r := m.paint
+	for i := 0; i < n; i++ {
+		typ := 3 // I_16x16_2_0_0: DC prediction and nothing but the DC of each block
+		if inter {
+			skip := min(r.IntN(24), n-i)
+			w.ue(skip)
+			if i += skip; i == n {
+				break
+			}
+			typ += 5
+		}
+		w.ue(typ)
+		w.ue(0)
+		w.se(0)
+		level := r.IntN(9)
+		if level < 2 {
+			w.u(1, 1) // no coefficient
+			continue
+		}
+		code := 2*level - 4 + r.IntN(2) // 9.2.2.1, with the sign last
+		w.u(6, 5)                       // one coefficient
+		w.u(code+1, 1)
+		w.u(1, 1)
+	}
 }
 
 // stream makes about n frames in groups that are shown in another order than
@@ -495,49 +589,81 @@ func TestMade(t *testing.T) {
 		m.noFives = seed%2 == 0
 		m.stream(60)
 		total.gaps, total.longs, total.fives = total.gaps+m.gaps, total.longs+m.longs, total.fives+m.fives
-		t.Run(fmt.Sprintf("%d", seed), func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "made.mp4")
-			writeMP4(t, path, m.config(), m.packets)
-			d, err := New(m.config())
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := decodeAll(t, d, m.packets)
-			if !m.long2 { // trace_headers takes only numbers of frames in it
-				compareTrace(t, m.config(), m.packets, path)
-			}
-			out := ffmpeg(t, "ffprobe", "-v", "error", "-threads", "1", "-show_entries", "frame=pts", "-of", "csv=p=0", path)
-			var want []int
-			for _, l := range framePTS.FindAllString(string(out), -1) {
-				n, _ := strconv.Atoi(l)
-				want = append(want, n)
-			}
-			// ffmpeg loses the frames with operation 5, and sometimes the order after them.
-			if m.fives == 0 && !slices.Equal(got.order, want) {
-				t.Errorf("shown %v\nffmpeg  %v\n%s", got.order, want, got.text.String())
-			}
-			// The same with a packet for each field.
-			d, _ = New(m.config())
-			var each [][]byte
-			var of []int
-			for i, p := range m.packets {
-				for len(p) > 0 {
-					n := 4 + int(binary.BigEndian.Uint32(p))
-					each, of, p = append(each, p[:n]), append(of, i), p[n:]
-				}
-			}
-			split := decodeAll(t, d, each)
-			compareMarks(t, split.marks, ffmpegMarks(t, path), m.gaps > 0)
-			for i, o := range split.order {
-				split.order[i] = of[o]
-			}
-			if !slices.Equal(split.order, got.order) {
-				t.Errorf("with a packet for each field: %v, not %v", split.order, got.order)
-			}
-		})
+		t.Run(fmt.Sprintf("%d", seed), func(t *testing.T) { checkMade(t, m, filepath.Join(t.TempDir(), "made.mp4")) })
 	}
 	if total.gaps == 0 || total.longs == 0 || total.fives == 0 {
 		t.Errorf("%d gaps, %d long-term references, %d operations 5", total.gaps, total.longs, total.fives)
+	}
+}
+
+// TestPainted does the same with streams that have pictures. The first three
+// are clips for the tests of decoders too, since nothing else makes such.
+func TestPainted(t *testing.T) {
+	for seed := range max(*made/6, 3) {
+		m := newPainter(seed, uint8(seed%3))
+		m.stream(40)
+		path := filepath.Join(t.TempDir(), "made.mp4")
+		if seed < 3 {
+			if path = fmt.Sprintf("testdata/fields-%d.mp4", seed); *update {
+				writeMP4(t, path, m.config(), m.packets)
+			}
+		}
+		t.Run(fmt.Sprintf("%d", seed), func(t *testing.T) {
+			checkMade(t, m, path)
+			c := exec.Command("ffmpeg", "-v", "error", "-i", path, "-fps_mode", "passthrough", "-f", "rawvideo", "-y", "/dev/null")
+			out, err := c.CombinedOutput()
+			if err != nil {
+				t.Error(err)
+			}
+			for l := range strings.Lines(string(out)) {
+				if !strings.Contains(l, "monotonically") { // the clips say nothing of the order to show frames in
+					t.Errorf("ffmpeg: %s", l)
+				}
+			}
+		})
+	}
+}
+
+func checkMade(t *testing.T, m *maker, path string) {
+	t.Helper()
+	if !strings.HasPrefix(path, "testdata") {
+		writeMP4(t, path, m.config(), m.packets)
+	}
+	d, err := New(m.config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := decodeAll(t, d, m.packets)
+	if !m.long2 { // trace_headers takes only numbers of frames in it
+		compareTrace(t, m.config(), m.packets, path)
+	}
+	out := ffmpeg(t, "ffprobe", "-v", "error", "-threads", "1", "-show_entries", "frame=pts", "-of", "csv=p=0", path)
+	var want []int
+	for _, l := range framePTS.FindAllString(string(out), -1) {
+		n, _ := strconv.Atoi(l)
+		want = append(want, n)
+	}
+	// ffmpeg loses the frames with operation 5, and sometimes the order after them.
+	if m.fives == 0 && !slices.Equal(got.order, want) {
+		t.Errorf("shown %v\nffmpeg  %v\n%s", got.order, want, got.text.String())
+	}
+	// The same with a packet for each field.
+	d, _ = New(m.config())
+	var each [][]byte
+	var of []int
+	for i, p := range m.packets {
+		for len(p) > 0 {
+			n := 4 + int(binary.BigEndian.Uint32(p))
+			each, of, p = append(each, p[:n]), append(of, i), p[n:]
+		}
+	}
+	split := decodeAll(t, d, each)
+	compareMarks(t, split.marks, ffmpegMarks(t, path), m.gaps > 0)
+	for i, o := range split.order {
+		split.order[i] = of[o]
+	}
+	if !slices.Equal(split.order, got.order) {
+		t.Errorf("with a packet for each field: %v, not %v", split.order, got.order)
 	}
 }
 
@@ -545,7 +671,7 @@ func writeMP4(t testing.TB, path string, config []byte, packets [][]byte) {
 	t.Helper()
 	var b bytes.Buffer
 	w := mp4.NewWriter(&b)
-	id, err := w.AddTrack(media.Track{Kind: media.KindVideo, Codec: media.CodecH264, CodecPrivate: config, Timescale: 25, Width: 16, Height: 32})
+	id, err := w.AddTrack(media.Track{Kind: media.KindVideo, Codec: media.CodecH264, CodecPrivate: config, Timescale: 25, Width: 16, Height: 32}) // of most: nobody looks
 	if err != nil {
 		t.Fatal(err)
 	}

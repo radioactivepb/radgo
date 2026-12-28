@@ -155,7 +155,6 @@ func loadClip(t testing.TB, path string, data *bytes.Buffer) *clip {
 			}
 		}
 	}
-	format := "nv12"
 	for _, p := range c.packets {
 		steps, err := k.next(p)
 		if err != nil {
@@ -164,25 +163,21 @@ func loadClip(t testing.TB, path string, data *bytes.Buffer) *clip {
 		do(steps, p)
 	}
 	do(k.drain(), media.Packet{})
-	bytesPer := 1
-	if len(c.pics) > 0 && c.pics[0].bits > 8 {
-		format, bytesPer = "p010le", 2
-	}
-	if order[0].look.gray {
-		if format = "gray"; bytesPer == 2 {
-			format = "p010le"
-		}
-	}
 	decoder := []string{"-v", "error"}
 	if c.track.Codec == media.CodecVP9 {
 		decoder = append(decoder, "-c:v", "libvpx-vp9") // ffmpeg's own shows every layer of a picture
 	}
-	raw := ffmpeg(t, append(decoder, "-i", path, "-autoscale", "0", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", format, "-")...)
+	raw := ffmpeg(t, append(decoder, "-i", path, "-autoscale", "0", "-fps_mode", "passthrough", "-f", "rawvideo", "-")...)
+	wide := 1
+	if c.pics[0].bits > 8 {
+		wide = 2
+	}
 	for _, s := range order {
 		w, h := s.look.crop.Dx(), s.look.crop.Dy()
-		size := w * h * bytesPer
-		if format != "gray" {
-			size += (w + 1) / 2 * 2 * ((h + 1) / 2) * bytesPer
+		size, cw, ch := w*h*wide, (w+1)/2, (h+1)/2
+		half := cw * ch * wide
+		if !s.look.gray || c.track.Codec == media.CodecH264 { // ffmpeg adds gray chroma there
+			size += 2 * half
 		}
 		if len(raw) < size {
 			t.Fatalf("%s: ffmpeg gives fewer than %d frames", c.name, len(order))
@@ -190,11 +185,31 @@ func loadClip(t testing.TB, path string, data *bytes.Buffer) *clip {
 		for _, i := range at[s.frame] {
 			c.pics[i].missing, c.pics[i].offset = 0, uint64(data.Len())
 		}
-		data.Write(raw[:size])
-		if format == "gray" { // the layer draws chroma too
-			data.Write(make([]byte, (w+1)/2*2*((h+1)/2)))
+		// NV12 or P010, as the card has it.
+		pic := bytes.Clone(raw[:w*h*wide])
+		for i := 0; i < half; i += wide {
+			if s.look.gray {
+				pic = append(pic, make([]byte, 2*wide)...) // what drivers leave there is nobody's business
+				continue
+			}
+			u := raw[w*h*wide:]
+			pic = append(append(pic, u[i:i+wide]...), u[half+i:half+i+wide]...)
 		}
-		c.sums = append(c.sums, fmt.Sprintf("%x", md5.Sum(raw[:size])))
+		if wide == 2 {
+			for i := 0; i < len(pic); i += 2 {
+				binary.LittleEndian.PutUint16(pic[i:], binary.LittleEndian.Uint16(pic[i:])<<6)
+			}
+		}
+		data.Write(pic)
+		if s.look.gray {
+			pic = pic[:w*h*wide]
+			if wide == 2 { // there is no gray format for it
+				for range cw * ch * 2 {
+					pic = append(pic, 0, 0x80)
+				}
+			}
+		}
+		c.sums = append(c.sums, fmt.Sprintf("%x", md5.Sum(pic)))
 		raw = raw[size:]
 	}
 	if len(raw) > 0 {
@@ -239,6 +254,7 @@ var fakePaths = []string{
 	"../h264/testdata/pyramid.mp4", "../h264/testdata/refs.mp4", "../h264/testdata/opengop.mp4", "../h264/testdata/tff.mp4",
 	"../h264/testdata/bff.mp4", "../h264/testdata/fakeinterlaced.mp4", "../h264/testdata/crop.mp4", "../h264/testdata/slices.mp4",
 	"../h264/testdata/high10.mp4", "../h264/testdata/gray.mp4", "../h264/testdata/vui.mp4", "../h264/testdata/baseline.mp4",
+	"../h264/testdata/fields-0.mp4", "../h264/testdata/fields-1.mp4", "../h264/testdata/fields-2.mp4",
 	sharedClips + "h264.mp4", sharedClips + "h264-full.mp4", sharedClips + "h264-sizes.mp4",
 	"../h265/testdata/opengop.mp4", "../h265/testdata/idr.mp4", "../h265/testdata/slices.mp4", "../h265/testdata/weighted.mp4",
 	"../h265/testdata/scaling.mp4", "../h265/testdata/lists.mp4", "../h265/testdata/main10.mp4", "../h265/testdata/hd.mp4",

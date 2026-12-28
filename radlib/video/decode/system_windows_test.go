@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/internal/vidframe"
 	"git.radon.win/radon/radgo/radlib/video"
 	"git.radon.win/radon/radgo/radlib/video/decode"
 )
@@ -14,8 +15,54 @@ import (
 // decode on the processor into the device's textures; the others refuse it.
 func TestWindowsTextures(t *testing.T) {
 	decode.UseAnyCard(t)
+	testTextures(t, nil)
+}
+
+// The same with frames that stay on the card until their samples are asked for.
+func TestWindowsKeepOnCard(t *testing.T) {
+	decode.UseAnyCard(t)
+	decode.KeepLoaded(t)
+	testTextures(t, &decode.Options{KeepOnCard: true})
 	forClips(t, func(t *testing.T, f *file) {
-		d := open(t, f, nil)
+		// Frames that are held, more than the decoder leaves on the card, and
+		// loaded only after Close.
+		d := open(t, f, &decode.Options{KeepOnCard: true})
+		if !d.Info().Hardware {
+			t.Skipf("the decoder takes no device: %+v", d.Info())
+		}
+		alive, loans, _ := decode.Session(d)
+		c := &checker{t: t, f: f, want: f.wants(f.packets)}
+		var held []*video.Frame
+		hold := func(v *video.Frame) { held = append(held, v) }
+		feed(t, d, f.packets, hold)
+		drain(t, d, hold)
+		kept := 0
+		for _, v := range held {
+			if s, ok := vidframe.SharedOf(v); ok {
+				if kept++; s.Handle == 0 || s.Card == [32]byte{} || v.Planes[0] != nil {
+					t.Errorf("a frame with %+v", s)
+				}
+			}
+		}
+		t.Logf("%d of %d frames on the card", kept, len(held))
+		if kept == 0 || kept != loans() {
+			t.Errorf("%d frames on the card, %d loans", kept, loans())
+		}
+		d.Close()
+		if !alive() {
+			t.Fatal("the decoder's thread has ended before its frames")
+		}
+		for _, v := range held {
+			c.got(v)
+		}
+		c.end()
+		ends(t, alive)
+	})
+}
+
+func testTextures(t *testing.T, o *decode.Options) {
+	forClips(t, func(t *testing.T, f *file) {
+		d := open(t, f, o)
 		if !d.Info().Hardware {
 			t.Skipf("the decoder takes no device: %+v", d.Info())
 		}

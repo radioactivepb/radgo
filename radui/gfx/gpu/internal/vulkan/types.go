@@ -532,6 +532,21 @@ type (
 		PNext       ptr
 		HandleTypes uint32
 	}
+	importMemoryFdInfoKHR struct {
+		SType      uint32
+		PNext      ptr
+		HandleType uint32
+		Fd         int32
+	}
+	physicalDeviceIDProperties struct {
+		SType           uint32
+		PNext           ptr
+		DeviceUUID      [16]byte
+		DriverUUID      [16]byte
+		DeviceLUID      [8]byte
+		DeviceNodeMask  uint32
+		DeviceLUIDValid uint32
+	}
 	memoryGetFdInfoKHR struct {
 		SType      uint32
 		PNext      ptr

@@ -11,13 +11,14 @@ import (
 // brush is what a shape is painted with, as the shader Paint takes it on
 // one target.
 type brush struct {
-	flags uint32
-	word  uint32 // Instance.Paint, unless it is a Blit
-	image device.Texture
-	at    image.Point    // Blit: where the target's pixel (0,0) is in image
-	spare device.Texture // image, if it is to be given back
+	shader device.Shader // Paint or Video
+	flags  uint32
+	word   uint32 // Instance.Paint, unless it is a Blit
+	image  device.Texture
+	at     image.Point    // Blit: where the target's pixel (0,0) is in image
+	spare  device.Texture // image, if it is to be given back
 
-	below   device.Texture // for the shader Composite
+	below   device.Texture // for the shaders Composite and Video
 	belowAt image.Point    // as at
 }
 

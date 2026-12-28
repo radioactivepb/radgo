@@ -21,7 +21,7 @@ type (
 		EnumeratePhysicalDevices, EnumerateDeviceExtensionProperties, GetPhysicalDeviceProperties2,
 		GetPhysicalDeviceQueueFamilyProperties2, GetPhysicalDeviceMemoryProperties,
 		GetPhysicalDeviceVideoCapabilitiesKHR, GetPhysicalDeviceVideoFormatPropertiesKHR,
-		CreateDevice, GetDeviceProcAddr fn
+		GetPhysicalDeviceImageFormatProperties2, CreateDevice, GetDeviceProcAddr fn
 	}
 	deviceAPI struct {
 		GetDeviceQueue, CreateImage, DestroyImage, GetImageMemoryRequirements, BindImageMemory,
@@ -29,11 +29,11 @@ type (
 		AllocateMemory, FreeMemory, MapMemory, CreateCommandPool, AllocateCommandBuffers, BeginCommandBuffer, EndCommandBuffer,
 		CreateSemaphore, GetSemaphoreCounterValue, WaitSemaphores, QueueSubmit2,
 		CreateQueryPool, DestroyQueryPool, GetQueryPoolResults, CmdResetQueryPool, CmdBeginQuery, CmdEndQuery,
-		CmdPipelineBarrier2, CmdCopyImageToBuffer,
+		CmdPipelineBarrier2, CmdCopyImageToBuffer, CmdCopyImage,
 		CreateVideoSessionKHR, DestroyVideoSessionKHR, GetVideoSessionMemoryRequirementsKHR, BindVideoSessionMemoryKHR,
 		CreateVideoSessionParametersKHR, DestroyVideoSessionParametersKHR,
 		CmdBeginVideoCodingKHR, CmdEndVideoCodingKHR, CmdControlVideoCodingKHR, CmdDecodeVideoKHR,
-		GetMemoryHostPointerPropertiesEXT fn
+		GetMemoryHostPointerPropertiesEXT, GetMemoryFdKHR fn
 	}
 )
 
@@ -82,12 +82,15 @@ const (
 	queueGraphics, queueCompute, queueTransfer, queueVideoDecode = 1, 2, 4, 0x20
 
 	formatR8, formatR10X6                       = 9, 1000156007
+	formatRG8, formatR16, formatRG16            = 16, 70, 77
 	formatNV12, formatP010                      = 1000156003, 1000156013
-	usageTransferSrc                            = 1
+	usageTransferSrc, usageTransferDst          = 1, 2
+	usageSampled                                = 4
 	usageDecodeDst, usageDecodeDPB              = 0x400, 0x1000
 	bufferTransferDst, bufferDecodeSrc          = 2, 0x2000
 	aspectColor, aspectPlane0, aspectPlane1     = 1, 0x10, 0x20
-	familyIgnored                               = 1<<32 - 1
+	familyIgnored, familyExternal               = 1<<32 - 1, 1<<32 - 2
+	opaqueFD                                    = 1 // VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT
 	sharingConcurrent                           = 1
 	viewType2D, viewType2DArray                 = 1, 5
 	imageType2D                                 = 1
@@ -95,6 +98,7 @@ const (
 	memoryDeviceLocal, memoryHostVisible        = 1, 2
 	memoryHostCoherent, memoryHostCached        = 4, 8
 	layoutUndefined, layoutTransferSrc          = 0, 6
+	layoutGeneral                               = 1
 	layoutDecodeDst, layoutDecodeDPB            = 1000024000, 1000024002
 	stageAll, stageHost                         = 0x10000, 0x4000
 	accessHostRead, accessRead, accessWrite     = 0x2000, 0x8000, 0x10000

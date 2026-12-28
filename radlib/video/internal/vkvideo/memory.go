@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"weak"
 
 	"git.radon.win/radon/radgo/internal/chelper"
 	"git.radon.win/radon/radgo/radlib/video"
@@ -160,13 +161,18 @@ func (d *Decoder) bury() {
 }
 
 // pixels is memory for one frame: a block that the app reads and, unless the
-// card writes to it itself, a buffer that it is copied from.
+// card writes to it itself, a buffer that it is copied from. With planes the
+// frame stays on the card, and there is a block only if somebody asked for the
+// samples.
 type pixels struct {
 	pool     *pool
 	block    *chelper.Block
-	size     int
 	buf      buffer
 	imported bool
+	planes   *planes
+
+	// Where the samples are in block, see session.
+	stride, chromaAt, size int
 
 	users   atomic.Int32 // the decoder and the frames given out
 	fetched bool         // the block has what the card wrote
@@ -198,9 +204,19 @@ func (x *pixels) release() {
 		p.free = append(p.free, x)
 		return
 	}
-	x.block.Free()
+	x.free()
 	if p.out == 0 {
 		p.p.Close()
+	}
+}
+
+// free gives back what isn't the driver's.
+func (x *pixels) free() {
+	if x.block != nil {
+		x.block.Free()
+	}
+	if x.planes != nil {
+		x.planes.close()
 	}
 }
 
@@ -214,7 +230,7 @@ func (p *pool) close() {
 	p.closed = true
 	p.p.Stop()
 	for _, x := range p.free {
-		x.block.Free()
+		x.free()
 	}
 	p.free = nil
 	if p.out == 0 {
@@ -222,14 +238,15 @@ func (p *pool) close() {
 	}
 }
 
-// take returns pixels of a size with one user, new ones if all are in use.
-func (d *Decoder) take(size int) (*pixels, error) {
-	p := d.pool
+// take returns pixels for a frame of s with one user, new ones if all are in
+// use. With card the frame stays on the card, if the driver goes along.
+func (d *Decoder) take(s *session, card bool) (*pixels, error) {
+	p, size := d.pool, s.size
 	p.mu.Lock()
 	var x *pixels
 	p.free = slices.DeleteFunc(p.free, func(f *pixels) bool {
-		if f.size == size {
-			if x == nil {
+		if f.size == size && (f.planes == nil || f.planes.fits(s)) {
+			if x == nil && card == (f.planes != nil) {
 				x = f
 				return true
 			}
@@ -237,7 +254,10 @@ func (d *Decoder) take(size int) (*pixels, error) {
 		}
 		// The size of the video has changed.
 		d.dying = append(d.dying, dead{buffer: f.buf.handle, memory: f.buf.memory, job: d.jobs})
-		f.block.Free()
+		if f.planes != nil {
+			d.bin(f.planes, d.jobs)
+		}
+		f.free()
 		return true
 	})
 	if x != nil {
@@ -249,11 +269,26 @@ func (d *Decoder) take(size int) (*pixels, error) {
 		x.users.Store(1)
 		return x, nil
 	}
+	x = &pixels{pool: p, stride: s.stride, chromaAt: s.chromaAt, size: size}
+	if card {
+		var err error
+		if x.planes, err = d.newPlanes(s); err == nil {
+			p.mu.Lock()
+			p.out++
+			p.mu.Unlock()
+			x.users.Store(1)
+			return x, nil
+		}
+		if d.lost(err) {
+			return nil, err
+		}
+		s.keep = false
+	}
 	k, err := d.p.Alloc(size)
 	if err != nil {
 		return nil, err
 	}
-	x = &pixels{pool: p, block: k, size: size}
+	x.block = k
 	if d.imports {
 		x.buf, err = d.importBuffer(k, size, bufferTransferDst)
 		if x.imported = err == nil; !x.imported {
@@ -283,10 +318,17 @@ func (d *Decoder) take(size int) (*pixels, error) {
 // garbage collector finds that nobody has it.
 func (x *pixels) give(f *video.Frame) {
 	x.retain()
-	c := runtime.AddCleanup(f, (*pixels).release, x)
-	f.OnRelease = func(*video.Frame) {
+	key := weak.Make(f)
+	back := func(x *pixels) {
+		if x.planes != nil {
+			lent.Delete(key)
+		}
+		x.release()
+	}
+	c := runtime.AddCleanup(f, back, x)
+	f.OnRelease = func(f *video.Frame) {
 		c.Stop()
 		f.OnRelease = nil
-		x.release()
+		back(x)
 	}
 }

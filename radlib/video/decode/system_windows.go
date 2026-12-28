@@ -17,6 +17,7 @@ import (
 	"time"
 	"unsafe"
 
+	"git.radon.win/radon/radgo/internal/vidframe"
 	"git.radon.win/radon/radgo/radlib/internal/wincom"
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/sys/win32"
@@ -73,16 +74,24 @@ type mfSession struct {
 	damaged   bool        // an output failed: start again at a key frame
 	lost      error
 	pool      *mfPool
+
+	// For Options.KeepOnCard.
+	kept   []*mfOnCard // free
+	loader mfRing      // for frames whose samples are asked for
+	plain  int         // so many of the next pictures go to ordinary memory
+	refuse bool        // the card can't share textures
+
 	// What calls point to, in one place in memory.
 	arg struct {
 		buffer mftOutputBuffer
 		status uint32
 	}
 
-	mu     sync.Mutex
-	back   []*mfMemory // given back by frames
-	loans  int         // frames that have memory of the system
-	closed bool
+	mu       sync.Mutex
+	back     []*mfMemory // given back by frames
+	loans    int         // frames that have memory of the system or of the card
+	keptBack []*mfOnCard
+	closed   bool
 
 	closing, ending sync.Once
 }
@@ -99,12 +108,15 @@ type mfMemory struct {
 
 // give gives a frame's memory back, once.
 func (m *mfMemory) give() {
-	if m.given.Swap(true) {
-		return
+	if !m.given.Swap(true) {
+		m.s.returned(func() { m.s.back = append(m.s.back, m) })
 	}
-	s := m.s
+}
+
+// returned ends the loan of a frame. note is called with s.mu held.
+func (s *mfSession) returned(note func()) {
 	s.mu.Lock()
-	s.back = append(s.back, m)
+	note()
 	s.loans--
 	closed, idle := s.closed, s.loans == 0
 	s.mu.Unlock()
@@ -200,10 +212,7 @@ func (s *mfSession) open() error {
 	}
 	s.started = true // MF counts these
 	if !s.opts.OnlySoftware {
-		if card, err := mfOpenCard(); err == nil {
-			s.card = card
-			s.decodes = card.decodes(s.track.Codec, s.stream.bits, s.track.Width, s.track.Height)
-		}
+		s.openCard()
 	}
 	subtypes := []*wincom.GUID{&subH264}
 	switch s.track.Codec {
@@ -265,6 +274,26 @@ func (s *mfSession) open() error {
 		return fmt.Errorf("no Media Foundation decoder takes this %s", name[0])
 	}
 	return fmt.Errorf("no Media Foundation decoder takes this %s: %w", name[0], failed)
+}
+
+// openCard opens the graphics card: the one that draws the app's windows if
+// frames are to stay there and it decodes this.
+func (s *mfSession) openCard() {
+	on := vidframe.DrawsWith.Load()
+	if !s.opts.KeepOnCard {
+		on = nil
+	}
+	for {
+		if card, err := mfOpenCard(on); err == nil {
+			s.card = card
+			s.decodes = card.decodes(s.track.Codec, s.stream.bits, s.track.Width, s.track.Height)
+		}
+		if on == nil || s.decodes {
+			return
+		}
+		s.card.close()
+		s.card, on = nil, nil
+	}
 }
 
 var errSoftwareOnly = errors.New("the graphics card does not decode this video")
@@ -769,9 +798,10 @@ func (m *mfMemory) unlock() {
 // reclaim takes back the memory that frames have given.
 func (s *mfSession) reclaim() {
 	s.mu.Lock()
-	back := s.back
-	s.back = nil
+	back, kept := s.back, s.keptBack
+	s.back, s.keptBack = nil, nil
 	s.mu.Unlock()
+	s.keepFree(kept)
 	for _, m := range back {
 		m.unlock()
 		s.recycle(m)
@@ -967,8 +997,12 @@ func (s *mfSession) texture(dxgi uintptr, p mfPacket, frames *[]*video.Frame) er
 	if err == nil && s.ring.full() {
 		err = s.read(frames, true)
 	}
+	var desc *textureDesc
 	if err == nil {
-		err = s.ring.copy(s.card, *tex, *slice, s.layout, p)
+		desc, err = mfTexture(*tex, &s.layout)
+	}
+	if err == nil {
+		err = s.ring.copy(s.card, *tex, *slice, desc, s.keep(desc), s.layout, p)
 	}
 	if err == nil || errors.Is(err, ErrData) || errors.Is(err, ErrLost) {
 		return err
@@ -983,9 +1017,13 @@ func (s *mfSession) texture(dxgi uintptr, p mfPacket, frames *[]*video.Frame) er
 // read makes a frame of the oldest picture in the ring. Without wait it does
 // nothing if the card isn't done with it.
 func (s *mfSession) read(frames *[]*video.Frame, wait bool) error {
-	_, err := s.ring.read(s.card, wait, func(l mfLayout, p mfPacket, planes *mfPlanes) {
+	_, err := s.ring.read(s.card, wait, func(l mfLayout, p mfPacket, planes *mfPlanes, kept *mfOnCard) {
 		f := s.frame(&l, p)
-		s.copied(f, planes)
+		if kept != nil {
+			s.lend(f, kept, l)
+		} else {
+			s.copied(f, planes)
+		}
 		*frames = append(*frames, f)
 	})
 	var e *mfError
@@ -1056,7 +1094,7 @@ func (s *mfSession) reset() error {
 
 // flush throws away what is inside. The next sample follows a jump.
 func (s *mfSession) flush() error {
-	s.ring.drop()
+	s.keepFree(s.ring.drop())
 	s.times.clear()
 	s.fed, s.restart, s.damaged, s.needInput = false, true, false, 0
 	err := s.message(mftCommandFlush)
@@ -1094,14 +1132,13 @@ func (s *mfSession) dropTransform() {
 }
 
 // close frees the decoder. The thread and Media Foundation stay until the
-// last frame that has their memory is released.
+// last frame that has their memory is released, and so does the card.
 func (s *mfSession) close() {
 	s.closing.Do(func() {
 		s.run(func() error {
 			s.dropTransform()
 			s.ring.close()
-			s.card.close()
-			s.card = nil
+			s.keepNone()
 			return nil
 		})
 		s.mu.Lock()
@@ -1117,6 +1154,10 @@ func (s *mfSession) close() {
 func (s *mfSession) end() {
 	s.ending.Do(func() {
 		s.run(func() error {
+			s.loader.close()
+			s.keepNone()
+			s.card.close()
+			s.card = nil
 			if s.started {
 				procMFShutdown.Call()
 				s.started = false

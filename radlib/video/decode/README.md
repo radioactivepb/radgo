@@ -259,6 +259,13 @@ type Options struct {
     // OnlySoftware uses decoders that run on the processor, for tests and
     // for graphics cards that decode wrongly.
     OnlySoftware bool
+    // KeepOnCard lets frames stay on the graphics card that decoded them: their
+    // Planes are empty until video.Frame.Load. It is for frames that radui draws
+    // in a window on the same card, which then needs no copy through the
+    // processor's memory. Whatever else reads them has to call Load first, and
+    // that takes longer than without this. Decoders that can't do it give frames
+    // as always.
+    KeepOnCard bool
     // Allow is asked before Open uses a [Component], with its ID, and says
     // whether the app's user has it turned on. Nil allows none: an app has to
     // do what the component's licence asks of it first.

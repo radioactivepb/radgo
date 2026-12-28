@@ -353,6 +353,11 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateCommandPool_(VkDevice d, const VkCom
 
 static VKAPI_ATTR VkResult VKAPI_CALL CreateImage_(VkDevice d, const VkImageCreateInfo *c, const VkAllocationCallbacks *a, VkImage *p) {
 	VkImageCreateInfo x = *c;
+	if (find(c->pNext, VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO)) { // for other programs
+		VkResult r = DOWN(CreateImage)(d, c, a, p);
+		if (!r) object((uint64_t)*p)->layers = 1;
+		return r;
+	}
 	if (!find(c->pNext, VK_STRUCTURE_TYPE_VIDEO_PROFILE_LIST_INFO_KHR)) wrong("an image without a profile");
 	drop(&x.pNext, VK_STRUCTURE_TYPE_VIDEO_PROFILE_LIST_INFO_KHR);
 	x.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -434,6 +439,8 @@ static VKAPI_ATTR void VKAPI_CALL CmdPipelineBarrier2_(VkCommandBuffer c, const 
 			o->layout[l] = b[k].newLayout;
 			uses(c, o->handle, l, 1);
 		}
+		if (b[k].srcQueueFamilyIndex == videoFamily) b[k].srcQueueFamilyIndex = 0;
+		if (b[k].dstQueueFamilyIndex == videoFamily) b[k].dstQueueFamilyIndex = 0;
 		b[k].oldLayout = real(b[k].oldLayout);
 		b[k].newLayout = real(b[k].newLayout);
 	}
@@ -447,6 +454,16 @@ static VKAPI_ATTR void VKAPI_CALL CmdCopyImageToBuffer_(VkCommandBuffer c, VkIma
 		uses(c, o->handle, r[k].imageSubresource.baseArrayLayer, 0);
 	}
 	DOWN(CmdCopyImageToBuffer)(c, i, l, b, n, r);
+}
+
+static VKAPI_ATTR void VKAPI_CALL CmdCopyImage_(VkCommandBuffer c, VkImage i, VkImageLayout l, VkImage to, VkImageLayout m, uint32_t n, const VkImageCopy *r) {
+	struct object *o = object((uint64_t)i), *t = object((uint64_t)to);
+	for (uint32_t k = 0; k < n; k++) {
+		if (o->layout[r[k].srcSubresource.baseArrayLayer] != l || t->layout[r[k].dstSubresource.baseArrayLayer] != m) wrong("a copy between images in another layout");
+		uses(c, o->handle, r[k].srcSubresource.baseArrayLayer, 0);
+		uses(c, t->handle, r[k].dstSubresource.baseArrayLayer, 1);
+	}
+	DOWN(CmdCopyImage)(c, i, l, to, m, n, r);
 }
 
 // Status queries.
@@ -798,7 +815,7 @@ static const struct { const char *name; PFN_vkVoidFunction f; } instanceLevel[] 
 	F(GetPhysicalDeviceVideoCapabilitiesKHR), F(GetPhysicalDeviceVideoFormatPropertiesKHR),
 }, deviceLevel[] = {
 	F(GetDeviceQueue), F(QueueSubmit2), F(WaitSemaphores), F(GetSemaphoreCounterValue), F(CreateCommandPool), F(CreateImage), F(DestroyImage), F(CreateImageView), F(DestroyImageView),
-	F(CreateBuffer), F(DestroyBuffer), F(BindBufferMemory), F(MapMemory), F(FreeMemory), F(CmdPipelineBarrier2), F(CmdCopyImageToBuffer),
+	F(CreateBuffer), F(DestroyBuffer), F(BindBufferMemory), F(MapMemory), F(FreeMemory), F(CmdPipelineBarrier2), F(CmdCopyImageToBuffer), F(CmdCopyImage),
 	F(CreateQueryPool), F(DestroyQueryPool), F(GetQueryPoolResults), F(CmdResetQueryPool), F(CmdBeginQuery), F(CmdEndQuery),
 	F(CreateVideoSessionKHR), F(DestroyVideoSessionKHR), F(GetVideoSessionMemoryRequirementsKHR), F(BindVideoSessionMemoryKHR),
 	F(CreateVideoSessionParametersKHR), F(DestroyVideoSessionParametersKHR),

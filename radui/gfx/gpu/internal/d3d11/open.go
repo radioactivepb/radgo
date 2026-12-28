@@ -4,6 +4,7 @@ package d3d11
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"runtime"
@@ -92,6 +93,7 @@ const resources = device.Slots + 1
 
 var pixelShaders = [device.NumShaders]string{
 	device.Paint: "paint.frag", device.Composite: "composite.frag", device.PaintLCD: "paint_lcd.frag", device.Effects: "effects.frag",
+	device.Video: "video.frag",
 }
 
 // Open opens the graphics card that Windows puts first, or the first whose
@@ -145,6 +147,8 @@ func (d *Device) open(o Options) error {
 	}
 	defer factory.release()
 	var failed error
+	var warp object // the program, as the system's list has it
+	defer func() { warp.release() }()
 	for i := uintptr(0); ; i++ {
 		var a object
 		if err := factory.try("EnumAdapters1", factoryEnumAdapters1, i, uintptr(unsafe.Pointer(&a))); err != nil {
@@ -158,6 +162,10 @@ func (d *Device) open(o Options) error {
 				return nil
 			}
 		}
+		if err == nil && software && warp == 0 {
+			warp = a
+			continue
+		}
 		a.release()
 		if err != nil && failed == nil {
 			failed = err
@@ -165,6 +173,9 @@ func (d *Device) open(o Options) error {
 	}
 	if o.Software && strings.Contains(softwareName, o.Name) {
 		d.info.Name, d.info.Software, d.lim = softwareName, true, softwareLimits
+		if warp != 0 { // so that a decoder can open the same one
+			return d.create(warp, driverUnknown, o.Log != nil)
+		}
 		return d.create(0, driverWARP, o.Log != nil)
 	}
 	if failed == nil {
@@ -211,6 +222,17 @@ func (d *Device) create(adapter object, driver uintptr, debug bool) error {
 	if d.dxgi, err = d.dev.query(&idDXGIDevice); err != nil {
 		return err
 	}
+	var a object
+	if err := d.dxgi.try("GetAdapter", dxgiGetAdapter, uintptr(unsafe.Pointer(&a))); err != nil {
+		return err
+	}
+	defer a.release()
+	var about adapterDesc
+	if err := a.try("GetDesc1", adapterGetDesc1, uintptr(unsafe.Pointer(&about))); err != nil {
+		return err
+	}
+	binary.LittleEndian.PutUint32(d.info.Card[:], about.LUID[0])
+	binary.LittleEndian.PutUint32(d.info.Card[4:], about.LUID[1])
 	// Present waits for the card when this many frames of all windows are
 	// under way, 3 unless told otherwise, and other Apps would wait with it.
 	// Each window has a lower limit of its own.

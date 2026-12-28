@@ -64,6 +64,8 @@ func init() {
 		card.Bool(true)
 		card.Int(5000)
 		card.Bool(false)
+		card.U32(0)
+		card = append(card, make([]byte, 32)...)
 		s.say(sayAnswer, card)
 		s.say(sayLost, nil) // without saying why
 		time.Sleep(time.Hour)
@@ -896,7 +898,12 @@ func TestAtOnce(t *testing.T) {
 					t.Error(err)
 					return
 				}
-				if _, err := paint(d, x, g<<4+i&15); err != nil {
+				_, err = paint(d, x, g<<4+i&15)
+				for errors.Is(err, device.ErrBusy) { // the machine has other work
+					time.Sleep(time.Millisecond)
+					_, err = paint(d, x, g<<4+i&15)
+				}
+				if err != nil {
 					t.Error(err)
 					return
 				}

@@ -1771,8 +1771,16 @@ const minStretch = 0.025
 // which for a mark are as large as the mark itself: a round dot half way
 // up a line passed for a bold hyphen. The size may be off by TouchEps,
 // the step the plotter rounds to, before it counts.
+//
+// A period may be that of either weight: lettering set a little wide fits
+// the letters of the bold face, but its period is a third smaller. Without
+// it "24.5" read as "24" and "5". That goes for square ones, as Arial has:
+// a round dot may be a junction of the drawing.
 func markFits(c *framed, t *template, em float64) bool {
 	if math.Max(t.w(), t.h()) > 0.45 {
+		return true
+	}
+	if least, most := lightDot*em, heavyDot*em; t.r == "." && min(c.w(), c.h()) >= least && max(c.w(), c.h()) <= most && c.clusterFill() > squareDot {
 		return true
 	}
 	off := func(have, want float64) float64 {
@@ -1781,6 +1789,14 @@ func markFits(c *framed, t *template, em float64) bool {
 	}
 	return off(c.w(), t.w()*em)+off(c.h(), t.h()*em) < 0.4
 }
+
+// The sides of a period, in em, lie between these: 0.09 in Arial and 0.14 in
+// its bold, less or more by the width the lettering is set at.
+const lightDot, heavyDot = 0.08, 0.16
+
+// squareDot is the share of its box that a square dot fills at least; a
+// round one fills 0.79.
+const squareDot = 0.9
 
 // sameCase is how near the reading of a line as capitals must come to the
 // one as small letters to be preferred. "SOV", "X" and "COZ" have the same

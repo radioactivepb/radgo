@@ -27,6 +27,34 @@ func TestShortLinesEveryFace(t *testing.T) {
 // an odd letter in it, a face that reads just a part must not give that part.
 // TestPartWordsStay covers that side.
 
+// A number set a little wide fits the bold face, and one in bold set narrow
+// the regular one; its decimal point stays with it all the same. A round dot
+// of another size than the font's is no point: it may be a junction.
+func TestPointOfOtherWeight(t *testing.T) {
+	rz, reg, bold := bundled(t)
+	for _, c := range []struct {
+		f *face
+		k float64
+		s string
+	}{{reg, 1.08, "24.5"}, {reg, 1.15, "1.5A"}, {reg, 1.12, "1.2KΩ 20W"}, {reg, 1.12, "3.15"}, {bold, 0.8, "3.15"}} {
+		polys := layout(c.f.scaledX(c.k), c.s, 5, 0, drawing.Point{X: 10, Y: 10}, "k")
+		if got := lineTexts(t, rz, polys); !slices.Equal(got, []string{c.s}) {
+			t.Errorf("%s (bold %v) %v wide: read %q", c.s, c.f.bold, c.k, got)
+		}
+	}
+	dot := bold.byRune["."]
+	square := &framed{rings: dot.rings, x0: dot.minX, y0: dot.minY, x1: dot.maxX, y1: dot.maxY}
+	var ring []drawing.Point
+	for i := range 24 {
+		s, c := math.Sincos(2 * math.Pi * float64(i) / 24)
+		ring = append(ring, drawing.Point{X: 0.07 + 0.07*c, Y: 0.07 + 0.07*s})
+	}
+	round := &framed{rings: [][]drawing.Point{ring}, x1: 0.14, y1: 0.14}
+	if want := reg.byRune["."]; !markFits(square, want, 1) || markFits(round, want, 1) {
+		t.Errorf("square dot fits: %v, want true; round dot fits: %v, want false", markFits(square, want, 1), markFits(round, want, 1))
+	}
+}
+
 // CAD programs set lettering narrow or wide with a width factor. A page of
 // it reads, short labels too: by themselves they do not tell their width,
 // and next to lines that do they looked like another typeface, which left

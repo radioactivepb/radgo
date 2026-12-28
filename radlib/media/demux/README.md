@@ -23,6 +23,15 @@ A File is a media.Demuxer and a media.Seeker over the reader of the file's conta
 
 Given an io.ReadSeeker, such as an \*os.File, the file is read as its packets are asked for, every packet says where in the file it is (Pos) and Seek works. Given a reader that cannot seek, such as a network stream, the packets come in file order; an MP4 file must then have its index before its data. An io.ReaderAt of a known size is read through io.NewSectionReader. A packet's Data stays good after the next ReadPacket.
 
+A file on a web server is opened through net/download's Reader, which asks for the parts that are read, so that Seek works without the whole file. A read\-ahead keeps playback from waiting at every block:
+
+```
+r, err := download.NewReader(ctx, url, &download.ReaderOptions{ReadAhead: 6})
+if err != nil { … } // download.ErrNoRange: open the response's body instead
+defer r.Close()
+f, err := demux.Open(r)
+```
+
 Sound files that are one stream and no container (MP3, FLAC, WAV, AIFF, CAF, AAC with ADTS headers) are not opened here: their decoder packages read them.
 
 ### Status

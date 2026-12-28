@@ -337,11 +337,16 @@ func TestDisplaysCardNotFound(t *testing.T) {
 	x.Close()
 	opened := f.slot().opened
 	none := errors.New("no graphics card can be used")
-	openCard = func(uint64) (device.Device, error) { return nil, none }
+	tries := make(chan struct{})
+	openCard = func(uint64) (device.Device, error) {
+		<-tries // so that it isn't done before NewWindow returns
+		return nil, none
+	}
 	for i := range 6 {
 		if w, err := f.newWindow(render.WindowOptions{}); w != nil || err != nil {
 			t.Fatalf("%d: NewWindow = %v, %v while the card opens", i, w, err)
 		}
+		tries <- struct{}{}
 		f.wait()
 		w, err := f.newWindow(render.WindowOptions{})
 		if w != nil || !errors.Is(err, none) || errors.Is(err, render.ErrUnsupported) || !errors.Is(err, render.ErrBusy) {

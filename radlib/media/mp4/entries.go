@@ -120,6 +120,14 @@ func parseStsd(t *media.Track, p []byte) error {
 		default:
 			t.Codec = "mp4a"
 		}
+	case "mp4v":
+		t.Codec = format
+		switch oti, dsi := parseEsds(find(cs, "esds")); {
+		case oti >= 0x60 && oti <= 0x65:
+			t.Codec, t.CodecPrivate = media.CodecMPEG2, dsi
+		case oti == 0x6a:
+			t.Codec, t.CodecPrivate = media.CodecMPEG1, dsi
+		}
 	case ".mp3":
 		t.Codec = media.CodecMP3
 	case "Opus":
@@ -157,10 +165,31 @@ func parseStsd(t *media.Track, p []byte) error {
 		if t.Kind != media.KindAudio || !pcmEntry(t, format, e.data, cs) {
 			t.Codec = format
 		}
+	case "mp4s":
+		// Subpictures of DVDs, as Nero and ffmpeg store them.
+		t.Codec = format
+		if oti, dsi := parseEsds(find(cs, "esds")); oti == 0xe0 {
+			t.Codec, t.CodecPrivate = media.CodecVobSub, dsi
+		}
 	case "wvtt":
 		t.Codec = media.CodecWebVTT
-	case "tx3g", "stpp":
+		t.CodecPrivate = find(cs, "vttC")
+	case "tx3g", "text":
+		// Timed text and QuickTime text: every sample starts with the
+		// length of its text. CodecPrivate is the whole sample entry.
 		t.Codec = media.CodecText
+		entry := binary.BigEndian.AppendUint32(make([]byte, 0, 8+len(e.data)), uint32(8+len(e.data)))
+		t.CodecPrivate = append(append(entry, format...), e.data...)
+		// The display flags: every sample is a forced subtitle.
+		if format == "tx3g" && len(e.data) >= 12 && e.data[8]&0x80 != 0 {
+			t.Forced = true
+		}
+	case "ac-3":
+		t.Codec = media.CodecAC3
+		t.CodecPrivate = find(cs, "dac3")
+	case "ec-3":
+		t.Codec = media.CodecEAC3
+		t.CodecPrivate = find(cs, "dec3")
 	default:
 		t.Codec = format
 	}

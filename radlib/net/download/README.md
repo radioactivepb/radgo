@@ -114,6 +114,11 @@ const (
     MaxBlockSize = 64 << 20
     // MaxCacheBytes is the largest BlockSize times CacheBlocks accepted.
     MaxCacheBytes = 1 << 30
+    // DefaultIdleTimeout is how long a Reader's request waits for the
+    // server's next byte unless ReaderOptions.IdleTimeout says otherwise.
+    //
+    // Experimental: new in 1.3.
+    DefaultIdleTimeout = time.Minute
 )
 ```
 
@@ -488,6 +493,23 @@ type ReaderOptions struct {
     // dropped first. Zero means DefaultCacheBlocks. BlockSize times
     // CacheBlocks must not be over MaxCacheBytes.
     CacheBlocks int
+
+    // ReadAhead is how many blocks past the one being read are fetched in
+    // the background while reads go forward, so that what reads on, such
+    // as a media player, does not wait for a round trip at every block.
+    // Zero means none. It is held below CacheBlocks; a file that is read
+    // at two places in turn, as picture and sound can be, needs
+    // CacheBlocks of at least twice ReadAhead plus two.
+    //
+    // Experimental: new in 1.3.
+    ReadAhead int
+
+    // IdleTimeout is how long a request may wait for the server's answer
+    // or its next bytes before it is given up and tried again by Retry.
+    // Zero means DefaultIdleTimeout, negative no limit.
+    //
+    // Experimental: new in 1.3.
+    IdleTimeout time.Duration
 }
 ```
 

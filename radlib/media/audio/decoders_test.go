@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/aac"
+	"git.radon.win/radon/radgo/radlib/media/ac3"
 	"git.radon.win/radon/radgo/radlib/media/aiff"
 	"git.radon.win/radon/radgo/radlib/media/alac"
 	"git.radon.win/radon/radgo/radlib/media/audio"
@@ -30,6 +32,11 @@ var decoders = []struct {
 }{
 	{"wav", wavFile, func(r io.Reader) (audio.Decoder, error) { return wav.NewReader(r, nil) }},
 	{"aiff", testdata("../aiff/testdata/s16.aiff"), func(r io.Reader) (audio.Decoder, error) { return aiff.NewReader(r, nil) }},
+	{"aac", testdata("../aac/testdata/lc.m4a"), func(r io.Reader) (audio.Decoder, error) { return aac.NewReader(r, nil) }},
+	{"he-aac", testdata("../aac/testdata/he.m4a"), func(r io.Reader) (audio.Decoder, error) { return aac.NewReader(r, nil) }},
+	{"adts", testdata("../aac/testdata/surround.aac"), func(r io.Reader) (audio.Decoder, error) { return aac.NewReader(r, nil) }},
+	{"ac3", testdata("../ac3/testdata/surround.ac3"), func(r io.Reader) (audio.Decoder, error) { return ac3.NewReader(r, nil) }},
+	{"eac3", testdata("../ac3/testdata/surround.mp4"), func(r io.Reader) (audio.Decoder, error) { return ac3.NewReader(r, nil) }},
 	{"alac", testdata("../alac/testdata/stereo.m4a"), func(r io.Reader) (audio.Decoder, error) { return alac.NewReader(r, nil) }},
 	{"flac", testdata("../flac/testdata/tool.flac"), func(r io.Reader) (audio.Decoder, error) { return flac.NewReader(r, nil) }},
 	{"mp3", testdata("../mp3/testdata/stereo.mp3"), func(r io.Reader) (audio.Decoder, error) { return mp3.NewReader(r, nil) }},
@@ -302,17 +309,17 @@ func TestDecodersAlike(t *testing.T) {
 // TestErrorsAlike checks that what a decoder refuses can be told without
 // its package.
 func TestErrorsAlike(t *testing.T) {
-	for _, err := range []error{aiff.ErrUnsupported, alac.ErrUnsupported, wav.ErrUnsupported, flac.ErrUnsupported, mp3.ErrUnsupported, vorbis.ErrUnsupported, opus.ErrUnsupported} {
+	for _, err := range []error{aac.ErrUnsupported, ac3.ErrUnsupported, aiff.ErrUnsupported, alac.ErrUnsupported, wav.ErrUnsupported, flac.ErrUnsupported, mp3.ErrUnsupported, vorbis.ErrUnsupported, opus.ErrUnsupported} {
 		if !errors.Is(err, media.ErrUnsupported) || !errors.Is(err, errors.ErrUnsupported) {
 			t.Errorf("%v does not match media.ErrUnsupported and errors.ErrUnsupported", err)
 		}
 	}
-	for _, err := range []error{aiff.ErrTooLarge, alac.ErrTooLarge, wav.ErrTooLarge, flac.ErrTooLarge, vorbis.ErrTooLarge, opus.ErrTooLarge} {
+	for _, err := range []error{aac.ErrTooLarge, ac3.ErrTooLarge, aiff.ErrTooLarge, alac.ErrTooLarge, wav.ErrTooLarge, flac.ErrTooLarge, vorbis.ErrTooLarge, opus.ErrTooLarge} {
 		if !errors.Is(err, media.ErrTooLarge) {
 			t.Errorf("%v does not match media.ErrTooLarge", err)
 		}
 	}
-	formats := map[string]error{"aiff": aiff.ErrFormat, "alac": alac.ErrFormat, "wav": wav.ErrFormat, "flac": flac.ErrFormat, "mp3": mp3.ErrFormat, "mp2": mp3.ErrFormat, "vorbis": vorbis.ErrFormat, "opus": opus.ErrFormat}
+	formats := map[string]error{"aac": aac.ErrFormat, "he-aac": aac.ErrFormat, "adts": aac.ErrFormat, "ac3": ac3.ErrFormat, "eac3": ac3.ErrFormat, "aiff": aiff.ErrFormat, "alac": alac.ErrFormat, "wav": wav.ErrFormat, "flac": flac.ErrFormat, "mp3": mp3.ErrFormat, "mp2": mp3.ErrFormat, "vorbis": vorbis.ErrFormat, "opus": opus.ErrFormat}
 	for _, dc := range decoders {
 		if formats[dc.name] == nil {
 			continue // a container, whose package refuses the input

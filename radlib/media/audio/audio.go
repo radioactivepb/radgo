@@ -1,5 +1,5 @@
-// Package audio holds what the audio decoders (media/aiff, media/alac,
-// media/flac, media/mp3, media/opus, media/vorbis, media/wav) share: the
+// Package audio holds what the audio decoders (media/aac, media/ac3, media/aiff,
+// media/alac, media/flac, media/mp3, media/opus, media/vorbis, media/wav) share: the
 // description of a stream, the channel layout, and the small interfaces that
 // decoders, filters and playback use to pass samples along. It has no codec
 // code; open a file with the package of its format.

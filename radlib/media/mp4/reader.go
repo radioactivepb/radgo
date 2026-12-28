@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/internal/chapters"
 	"git.radon.win/radon/radgo/radlib/media/internal/seekat"
 )
 
@@ -74,16 +75,24 @@ const (
 
 // Reader demultiplexes an MP4 file.
 type Reader struct {
-	r       io.Reader
-	rs      io.ReadSeeker
-	pos     int64    // stream position (for non-seekable input)
-	size    int64    // file size, -1 if unknown
-	Brand   string   // major brand from ftyp
-	Brands  []string // compatible brands
-	tracks  []media.Track
-	ti      []*trackState
-	byID    map[uint32]*trackState
-	movieTS uint32
+	r      io.Reader
+	rs     io.ReadSeeker
+	pos    int64    // stream position (for non-seekable input)
+	size   int64    // file size, -1 if unknown
+	Brand  string   // major brand from ftyp
+	Brands []string // compatible brands
+	// Title is the movie's title, or "".
+	//
+	// Experimental: new in 1.3.
+	Title        string
+	chpl         []media.Chapter // chapters of the "chpl" box
+	chapterList  []media.Chapter // chapters of the chapter track
+	chapterTrack *trackState
+	meta         []trackMeta // of tracks
+	tracks       []media.Track
+	ti           []*trackState
+	byID         map[uint32]*trackState
+	movieTS      uint32
 
 	tableSamples int // samples held that a table lists one by one, of every track
 	bareSamples  int // samples no table backs: fixed-size stsz of every track, and truns with no per-sample fields
@@ -206,6 +215,7 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 				if err := rd.streamMoof(b); err != nil {
 					return nil, err
 				}
+				rd.linkTracks()
 				return rd, nil
 			}
 		case "mdat":
@@ -240,7 +250,10 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 		if err := rd.checkOverlap(); err != nil {
 			return nil, err
 		}
+		rd.fragmentDurations()
 	}
+	rd.linkTracks()
+	rd.readChapterTrack()
 	rd.buildOrder()
 	if rd.rs == nil {
 		// A stream whose moov lists samples: they come first.
@@ -371,7 +384,7 @@ func (rd *Reader) parseMoov(p []byte) error {
 		if c.typ != "trak" {
 			continue
 		}
-		t, ts, err := rd.parseTrak(c.data)
+		t, ts, m, err := rd.parseTrak(c.data)
 		if err != nil {
 			return err
 		}
@@ -386,22 +399,26 @@ func (rd *Reader) parseMoov(p []byte) error {
 		}
 		ts.idx = len(rd.tracks)
 		rd.tracks = append(rd.tracks, *t)
+		rd.meta = append(rd.meta, m)
 		rd.ti = append(rd.ti, ts)
 		rd.byID[ts.id] = ts
 	}
 	if len(rd.tracks) == 0 {
 		return fmt.Errorf("%w: no tracks", ErrFormat)
 	}
+	rd.parseMovieData(find(cs, "udta"))
 	return nil
 }
 
-func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, error) {
+func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, trackMeta, error) {
+	var meta trackMeta
 	cs, _ := children(p)
 	t := &media.Track{Default: true}
 	ts := &trackState{maxSamples: rd.maxSamples}
 	if tk := find(cs, "tkhd"); tk != nil {
 		r := bits{b: tk}
 		v, flags := r.fullBox()
+		meta.enabled = flags&1 != 0
 		if v == 1 {
 			r.skip(16)
 		} else {
@@ -420,15 +437,16 @@ func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, error) {
 			m[i] = int32(r.u32())
 		}
 		t.Rotation = rotation(m)
-		_ = flags
+		// The frame of a subtitle track, which its pictures are placed in.
+		meta.width, meta.height = int(r.u32()>>16), int(r.u32()>>16)
 	}
 	if ts.id == 0 {
-		return nil, nil, nil
+		return nil, nil, meta, nil
 	}
 	t.ID = int(ts.id & 0x7fffffff)
 	mdia := find(cs, "mdia")
 	if mdia == nil {
-		return nil, nil, nil
+		return nil, nil, meta, nil
 	}
 	ms, _ := children(mdia)
 	if md := find(ms, "mdhd"); md != nil {
@@ -447,13 +465,16 @@ func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, error) {
 		if dur != 0xffffffff && dur < 1<<62 {
 			t.Duration = int64(dur)
 		}
-		lang := r.u16()
-		if lang != 0 && lang != 0x7fff {
-			t.Language = string([]byte{byte(lang>>10&31) + 0x60, byte(lang>>5&31) + 0x60, byte(lang&31) + 0x60})
+		t.Language = language(r.u16(), rd.Brand == "qt  ")
+	}
+	// The extended language tag (BCP 47) says more than the code.
+	if el := find(ms, "elng"); len(el) > 4 {
+		if tag := chapters.Title(el[4:min(len(el), 4+64)]); tag != "" {
+			t.Language = tag
 		}
 	}
 	if ts.timescale == 0 {
-		return nil, nil, ErrFormat
+		return nil, nil, meta, ErrFormat
 	}
 	t.Timescale = int64(ts.timescale)
 	if hd := find(ms, "hdlr"); len(hd) >= 12 {
@@ -462,7 +483,7 @@ func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, error) {
 			t.Kind = media.KindVideo
 		case "soun":
 			t.Kind = media.KindAudio
-		case "text", "sbtl", "subt", "clcp":
+		case "text", "sbtl", "subt", "clcp", "subp":
 			t.Kind = media.KindSubtitle
 		default:
 			t.Kind = media.KindData
@@ -475,6 +496,10 @@ func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, error) {
 					break
 				}
 			}
+			// QuickTime writes the length first.
+			if len(name) > 0 && int(name[0]) == len(name)-1 && name[0] < 0x20 {
+				name = name[1:]
+			}
 			t.Name = string(name)
 		}
 	}
@@ -484,10 +509,10 @@ func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, error) {
 	ss, _ := children(stbl)
 	if sd := find(ss, "stsd"); sd != nil {
 		if err := parseStsd(t, sd); err != nil {
-			return nil, nil, err
+			return nil, nil, meta, err
 		}
 	} else {
-		return nil, nil, nil
+		return nil, nil, meta, nil
 	}
 	ts.codec = t.Codec
 	ts.frame = pcmFrame(t)
@@ -500,7 +525,7 @@ func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, error) {
 	// Fixed-size samples are backed by no table, so they share one
 	// budget across every track (and fragment) of the file.
 	if err := ts.parseStbl(ss, rd.sampleLimit()-rd.bareSamples, rd.samplesLeft()); err != nil {
-		return nil, nil, err
+		return nil, nil, meta, err
 	}
 	rd.bareSamples += ts.bare
 	// Edit list.
@@ -510,10 +535,20 @@ func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, error) {
 			rd.applyEdits(t, ts, el)
 		}
 	}
+	parseUserData(t, find(cs, "udta"))
+	if tr := find(cs, "tref"); tr != nil {
+		refs, _ := children(tr)
+		for r := (bits{b: find(refs, "chap")}); r.left() >= 4 && len(meta.chapters) < 8; {
+			meta.chapters = append(meta.chapters, r.u32())
+		}
+	}
 	if t.Kind == media.KindVideo && ts.count > 1 && t.Duration > 0 {
 		t.FrameRate = float64(ts.count) * float64(ts.timescale) / float64(t.Duration)
 	}
-	return t, ts, nil
+	if t.Codec == media.CodecVobSub && t.Width == 0 {
+		t.Width, t.Height = meta.width, meta.height
+	}
+	return t, ts, meta, nil
 }
 
 // rotation derives a clockwise rotation from a tkhd matrix.
@@ -851,6 +886,24 @@ func (rd *Reader) sampleLimit() int {
 		return int(min(rd.size, int64(rd.maxSamples)))
 	}
 	return 1 << 22
+}
+
+// fragmentDurations gives the tracks of a fragmented file, whose header
+// says nothing about how long it plays, the length of their fragments.
+func (rd *Reader) fragmentDurations() {
+	if !rd.fragmented {
+		return
+	}
+	for _, ts := range rd.byID {
+		t := &rd.tracks[ts.idx]
+		if t.Duration != 0 || ts.fragDTS <= ts.shift {
+			continue
+		}
+		t.Duration = ts.fragDTS - max(ts.shift, 0)
+		if t.Kind == media.KindVideo && t.FrameRate == 0 && ts.count > 1 && ts.fragDTS > 0 {
+			t.FrameRate = float64(ts.count) * float64(ts.timescale) / float64(ts.fragDTS)
+		}
+	}
 }
 
 // loadAllFragments parses every moof of a seekable fragmented file.

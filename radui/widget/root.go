@@ -2928,6 +2928,14 @@ func (r *Root) handle(ev window.Event) {
 		if r.OnEvent != nil {
 			r.OnEvent(ev)
 		}
+	case window.TitleButtonsEvent:
+		if r.titleBar != nil {
+			r.needLayout = true // TitleBar.syncWindow
+			r.dirty = true
+		}
+		if r.OnEvent != nil {
+			r.OnEvent(ev)
+		}
 	case window.TitleBarEvent:
 		if from == nil {
 			// The window buttons come or go (TitleBar.syncWindow). The

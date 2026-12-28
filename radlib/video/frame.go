@@ -40,8 +40,17 @@ const (
 	Gray
 	GrayP10
 	GrayP12
+	// I440 has chroma planes half as high: a video of I422 that was turned.
+	I440
+	I440P10
+	I440P12
+	// GBR has no luma: its planes are green, blue and red, of one size.
+	// Color.Matrix isn't looked at.
+	GBR
+	GBRP10
+	GBRP12
 
-	lastFormat = GrayP12
+	lastFormat = GBRP12
 )
 
 var formatInfo = [lastFormat + 1]struct {
@@ -65,6 +74,12 @@ var formatInfo = [lastFormat + 1]struct {
 	Gray:    {"Gray", 8, 0, 1, 0, 0},
 	GrayP10: {"GrayP10", 10, 0, 1, 0, 0},
 	GrayP12: {"GrayP12", 12, 0, 1, 0, 0},
+	I440:    {"I440", 8, 0, 3, 0, 1},
+	I440P10: {"I440P10", 10, 0, 3, 0, 1},
+	I440P12: {"I440P12", 12, 0, 3, 0, 1},
+	GBR:     {"GBR", 8, 0, 3, 0, 0},
+	GBRP10:  {"GBRP10", 10, 0, 3, 0, 0},
+	GBRP12:  {"GBRP12", 12, 0, 3, 0, 0},
 }
 
 // Valid reports whether f is one of the formats.
@@ -144,7 +159,8 @@ type Frame struct {
 	Format Format
 	// Planes has the samples, rows of Stride bytes. The first byte is that
 	// of the picture's upper left corner. The last row may end after its
-	// last sample.
+	// last sample. A slice of a decoder's frame is good only as long as the
+	// Frame is kept and not released: the memory may be the system's.
 	Planes [3][]byte
 	Stride [3]int
 
@@ -257,7 +273,7 @@ func (f *Frame) DisplaySize() (w, h int) {
 // conversion returns how to turn the frame's samples into colours.
 func (f *Frame) conversion() yuv.Conversion {
 	d := formatInfo[f.Format]
-	return yuv.For(f.Color, yuv.Samples{Bits: int(d.bits), Shift: uint(d.shift), Gray: d.planes == 1}, f.Width, f.Height)
+	return yuv.For(f.Color, yuv.Samples{Bits: int(d.bits), Shift: uint(d.shift), Gray: d.planes == 1, GBR: f.Format >= GBR}, f.Width, f.Height)
 }
 
 func (f *Frame) chroma() yuv.Chroma {

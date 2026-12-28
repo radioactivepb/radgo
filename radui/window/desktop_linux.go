@@ -29,11 +29,14 @@ type portalDesktop struct {
 	p     *portal.Portal
 	err   error
 
+	gnome bool // the desktop is GNOME
+
 	mu   sync.Mutex
 	look AppearanceEvent
 	// motion holds what the desktop's settings say about animations:
 	// look.ReduceMotion is motion.reduce().
 	motion  motionSettings
+	buttons TitleButtonLayout
 	dialogs map[int]dialogRun
 }
 
@@ -43,7 +46,11 @@ type dialogRun struct {
 }
 
 func newDesktop(a *App) desktop {
-	d := &portalDesktop{app: a, ready: make(chan struct{}), dialogs: map[int]dialogRun{}}
+	d := &portalDesktop{app: a, ready: make(chan struct{}), dialogs: map[int]dialogRun{}, buttons: defaultTitleButtons()}
+	if onDesktop(os.Getenv, "KDE") {
+		d.buttons = kdeTitleButtons(os.Getenv, readSmall)
+	}
+	d.gnome = onDesktop(os.Getenv, "GNOME")
 	d.ctx, d.cancel = context.WithCancel(context.Background())
 	go d.start()
 	return d
@@ -114,6 +121,11 @@ func (d *portalDesktop) start() {
 	d.motion = motion
 	d.mu.Unlock()
 	d.publish(look)
+	if d.gnome {
+		if v, err := d.p.Setting(ctx, gnomeWM, buttonLayoutKey); err == nil {
+			d.setTitleButtons(v)
+		}
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	for _, c := range early {
@@ -124,6 +136,12 @@ func (d *portalDesktop) start() {
 
 // changed sends the app the look after setting ns/key changed to v.
 func (d *portalDesktop) changed(ns, key string, v any) {
+	if ns == gnomeWM {
+		if d.gnome && key == buttonLayoutKey {
+			d.setTitleButtons(v)
+		}
+		return
+	}
 	d.mu.Lock()
 	look := d.look
 	isMotion := d.motion.set(ns, key, v)

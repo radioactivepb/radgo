@@ -1,6 +1,6 @@
 #!/bin/sh
 # Makes the clips of the tests and the MD5 of each of their frames, which
-# ffmpeg's own decoders give: H.264, H.265, VP9 and AV1 are exact, so every
+# ffmpeg's own decoders give: H.264, H.265, VP8, VP9 and AV1 are exact, so every
 # decoder must give the same samples. Run in this directory. Another version
 # of an encoder gives other clips; the sums are always made from the clips.
 set -e
@@ -24,6 +24,9 @@ sums h264.mp4 yuv420p >h264.mp4.md5
 # H.264 of the whole range of values.
 f $(src 128x96 8) -vf scale=out_range=full -pix_fmt yuvj420p -c:v libx264 -crf 34 -bf 0 -color_range pc h264-full.mp4
 sums h264-full.mp4 yuvj420p >h264-full.mp4.md5
+
+# H.264 whose pixels are not square, which the SPS says.
+f $(src 128x96 4) -vf setsar=4/3 -pix_fmt yuv420p -c:v libx264 -crf 34 -bf 0 h264-sar.mp4
 
 # H.264 whose size changes, with the new parameter sets inside the packets
 # (avc3): two streams one after the other.
@@ -62,3 +65,16 @@ sums av1.mp4 yuv420p >av1.mp4.md5
 f $(src 150x98 40) -pix_fmt yuv420p -c:v libx264 -preset slow -crf 34 -bf 3 \
 	-x264-params b-pyramid=normal:partitions=none:keyint=16:min-keyint=16:scenecut=0:threads=1 h264-whole.mp4
 sums h264-whole.mp4 yuv420p >h264-whole.mp4.md5
+
+# VP8 in WebM, with hidden reference frames.
+f $(src 150x98 40) -pix_fmt yuv420p -c:v libvpx -b:v 300k -crf 40 -g 16 -auto-alt-ref 1 -lag-in-frames 10 -threads 1 vp8.webm
+sums vp8.webm yuv420p >vp8.webm.md5
+
+# MPEG-2 with B frames and closed groups, whose headers Matroska has apart from the packets;
+# interlaced in MP4; and MPEG-1.
+f $(src 160x96 40) -pix_fmt yuv420p -c:v mpeg2video -flags +cgop -q:v 12 -bf 2 -g 16 -sc_threshold 1000000000 -threads 1 -bitexact mpeg2.mkv
+sums mpeg2.mkv yuv420p >mpeg2.mkv.md5
+f $(src 160x96 24) -pix_fmt yuv420p -c:v mpeg2video -q:v 12 -bf 2 -g 12 -sc_threshold 1000000000 -flags +cgop+ildct+ilme -top 1 -threads 1 -bitexact mpeg2-tv.mp4
+sums mpeg2-tv.mp4 yuv420p >mpeg2-tv.mp4.md5
+f $(src 150x98 24) -pix_fmt yuv420p -c:v mpeg1video -flags +cgop -q:v 12 -bf 2 -g 12 -sc_threshold 1000000000 -threads 1 -bitexact mpeg1.mkv
+sums mpeg1.mkv yuv420p >mpeg1.mkv.md5

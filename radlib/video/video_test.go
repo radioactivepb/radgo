@@ -74,6 +74,9 @@ func TestColours(t *testing.T) {
 		{"BT.2020 grey", media.ColorInfo{Primaries: 9, Transfer: 14, Matrix: 9}, 16, 126, 128, 128, gfx.RGB(128, 128, 128)},
 	} {
 		for format := NV12; format <= lastFormat; format++ {
+			if format >= GBR {
+				continue // has a test of its own
+			}
 			if format.Planes() == 1 && (c.cb != 128 || c.cr != 128) {
 				continue
 			}
@@ -88,6 +91,18 @@ func TestColours(t *testing.T) {
 					}
 				}
 			}
+		}
+	}
+}
+
+func TestGBR(t *testing.T) {
+	for _, format := range []Format{GBR, GBRP10, GBRP12} {
+		f := flat(t, format, 9, 5, 200, 100, 50)
+		f.Color = media.ColorInfo{Primaries: 1, Transfer: 13, FullRange: true}
+		s := gfx.NewSurface(12, 5)
+		f.DrawTo(s)
+		if p := s.Pix; !near(p[2], 50, 1) || !near(p[1], 200, 1) || !near(p[0], 100, 1) {
+			t.Errorf("%v: %v", format, p[:4])
 		}
 	}
 }

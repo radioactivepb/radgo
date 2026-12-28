@@ -101,7 +101,8 @@ func readFile(t testing.TB, path string) (media.Track, []media.Packet) {
 	}
 }
 
-// loadClip reads a clip and appends its pictures to data.
+// loadClip reads a clip and appends its pictures to data. If data is nil it
+// only finds out what is shown, which takes no ffmpeg.
 func loadClip(t testing.TB, path string, data *bytes.Buffer) *clip {
 	t.Helper()
 	c := &clip{name: filepath.Base(path)}
@@ -163,6 +164,9 @@ func loadClip(t testing.TB, path string, data *bytes.Buffer) *clip {
 		do(steps, p)
 	}
 	do(k.drain(), media.Packet{})
+	if data == nil {
+		return c
+	}
 	decoder := []string{"-v", "error"}
 	if c.track.Codec == media.CodecVP9 {
 		decoder = append(decoder, "-c:v", "libvpx-vp9") // ffmpeg's own shows every layer of a picture
@@ -255,7 +259,7 @@ var fakePaths = []string{
 	"../h264/testdata/bff.mp4", "../h264/testdata/fakeinterlaced.mp4", "../h264/testdata/crop.mp4", "../h264/testdata/slices.mp4",
 	"../h264/testdata/high10.mp4", "../h264/testdata/gray.mp4", "../h264/testdata/vui.mp4", "../h264/testdata/baseline.mp4",
 	"../h264/testdata/fields-0.mp4", "../h264/testdata/fields-1.mp4", "../h264/testdata/fields-2.mp4",
-	sharedClips + "h264.mp4", sharedClips + "h264-full.mp4", sharedClips + "h264-sizes.mp4",
+	sharedClips + "h264.mp4", sharedClips + "h264-whole.mp4", sharedClips + "h264-full.mp4", sharedClips + "h264-sizes.mp4",
 	"../h265/testdata/opengop.mp4", "../h265/testdata/idr.mp4", "../h265/testdata/slices.mp4", "../h265/testdata/weighted.mp4",
 	"../h265/testdata/scaling.mp4", "../h265/testdata/lists.mp4", "../h265/testdata/main10.mp4", "../h265/testdata/hd.mp4",
 	"../h265/testdata/field.mp4", "../h265/testdata/layers.mp4", "../h265/testdata/refresh.mp4",

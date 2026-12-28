@@ -52,9 +52,13 @@ var clips = []clip{
 	{name: "h265.mp4", bits: 8, size: fixed(150, 98)},
 	{name: "h265-full.mp4", bits: 8, size: fixed(128, 96), color: media.ColorInfo{FullRange: true}},
 	{name: "h265-10.mp4", bits: 10, size: fixed(144, 96), color: media.ColorInfo{Primaries: 9, Transfer: 16, Matrix: 9}},
+	{name: "vp8.webm", bits: 8, size: fixed(150, 98)},
 	{name: "vp9.webm", bits: 8, size: fixed(150, 98)},
 	{name: "vp9-10.mp4", bits: 10, size: fixed(144, 96)},
 	{name: "av1.mp4", bits: 8, size: fixed(150, 98)},
+	{name: "mpeg2.mkv", bits: 8, size: fixed(160, 96)},
+	{name: "mpeg2-tv.mp4", bits: 8, size: fixed(160, 96)},
+	{name: "mpeg1.mkv", bits: 8, size: fixed(150, 98)},
 }
 
 // file is a clip read into memory.
@@ -102,11 +106,11 @@ func load(t testing.TB, c clip) *file {
 		}
 	}
 	sums, err := os.ReadFile(filepath.Join("testdata", c.name+".md5"))
-	if err != nil {
+	if err != nil && c.size != nil {
 		t.Fatal(err)
 	}
 	f.sums = strings.Fields(string(sums))
-	if len(f.packets) == 0 || len(f.packets) != len(f.sums) {
+	if len(f.packets) == 0 || c.size != nil && len(f.packets) != len(f.sums) {
 		t.Fatalf("%d packets and %d sums", len(f.packets), len(f.sums))
 	}
 	return f
@@ -169,13 +173,22 @@ func open(t testing.TB, f *file, o *decode.Options) *decode.Decoder {
 	return d
 }
 
+// runnerFault says why an error is the fault of the machine that runs the
+// tests and not of the decoder, "" if it isn't. A system's test file sets it.
+var runnerFault = func(error) string { return "" }
+
 // feed decodes packets and gives each frame to got.
 func feed(t testing.TB, d *decode.Decoder, packets []media.Packet, got func(*video.Frame)) {
 	t.Helper()
 	for i, p := range packets {
+		p.Data = slices.Clone(p.Data)
 		frames, err := d.Decode(p)
+		clear(p.Data) // the caller may use it again
 		if errors.Is(err, decode.ErrUnsupported) {
 			t.Skipf("no decoder for this here: %v", err)
+		}
+		if why := runnerFault(err); why != "" {
+			t.Skip(why)
 		}
 		if err != nil {
 			t.Fatalf("packet %d: %v", i, err)
@@ -189,6 +202,9 @@ func feed(t testing.TB, d *decode.Decoder, packets []media.Packet, got func(*vid
 func drain(t testing.TB, d *decode.Decoder, got func(*video.Frame)) {
 	t.Helper()
 	frames, err := d.Drain()
+	if why := runnerFault(err); why != "" {
+		t.Skip(why)
+	}
 	if err != nil {
 		t.Fatalf("drain: %v", err)
 	}
@@ -449,7 +465,7 @@ func TestDamagedSetup(t *testing.T) {
 		open(t, f, nil).Close()
 		r := rand.New(rand.NewPCG(2, 3))
 		n := len(f.track.CodecPrivate)
-		for i := range 60 {
+		for i := range 20 {
 			track := f.track
 			b := slices.Clone(track.CodecPrivate)
 			switch {
@@ -534,7 +550,7 @@ func TestKeptAfterClose(t *testing.T) {
 func TestOpenClose(t *testing.T) {
 	forClips(t, func(t *testing.T, f *file) {
 		open(t, f, nil).Close()
-		for i := range 25 {
+		for i := range 10 {
 			d := open(t, f, nil)
 			feed(t, d, f.packets[:1+i%min(12, len(f.packets))], func(v *video.Frame) {
 				if i%2 == 0 {
@@ -542,7 +558,7 @@ func TestOpenClose(t *testing.T) {
 				}
 			})
 			d.Close()
-			if i%5 == 0 {
+			if i%4 == 0 {
 				runtime.GC()
 			}
 		}

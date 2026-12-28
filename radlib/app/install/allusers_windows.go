@@ -21,13 +21,16 @@ func init() {
 			startMenu, err = win32.SHGetKnownFolderPath(&win32.FOLDERID_CommonPrograms, win32.KF_FLAG_DONT_VERIFY)
 			return programFiles, startMenu, err
 		},
-		checkFolder: elevate.CheckFolder,
-		lock:        privilege.LockProgram,
-		lockName:    privilege.LockName,
-		removeLater: privilege.RemoveNowOrLater,
-		shortcut:    shellLink,
-		register:    assoc.RegisterAllUsers,
-		unregister:  assoc.UnregisterAllUsers,
+		checkFolder:   elevate.CheckFolder,
+		lock:          privilege.LockProgram,
+		lockName:      privilege.LockName,
+		mkdirPrivate:  privilege.MkdirPrivate,
+		accessList:    privilege.AccessList,
+		setAccessList: privilege.SetAccessList,
+		removeLater:   privilege.RemoveNowOrLater,
+		shortcut:      shellLink,
+		register:      assoc.RegisterAllUsers,
+		unregister:    assoc.UnregisterAllUsers,
 		location: func(key string) (string, bool) {
 			// The name first: some installers write no location.
 			_, err := win32.RegString(hive, key, "DisplayName")

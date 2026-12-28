@@ -48,6 +48,13 @@ type allUsersHost struct {
 	// lock keeps other installs and updates of the program out.
 	lock     func(program string) (unlock func(), err error)
 	lockName func(program string) string
+	// mkdirPrivate makes a folder that users cannot list, so that nobody
+	// has a file in it open and can keep it from being moved.
+	mkdirPrivate func(name string) error
+	// accessList reads a file's access list, and setAccessList gives it to
+	// another as it is.
+	accessList    func(name string) ([]byte, error)
+	setAccessList func(name string, list []byte) error
 	// removeLater removes a file, at the next restart if it is in use.
 	removeLater func(name string) error
 	shortcut    func(s shortcut) ([]byte, error)
@@ -368,10 +375,14 @@ func InstallAllUsers(ctx context.Context, opt *Options) (inst *Installation, err
 	// setup program or a full disk leaves what is there.
 	m.sweep(old)
 	stage := m.path(allUsersPrefix + "new-" + randomName())
-	if err := os.Mkdir(stage, 0o755); err != nil {
+	if err := allUsersSys.mkdirPrivate(stage); err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(stage)
+	list, err := m.fileAccess()
+	if err != nil {
+		return nil, err
+	}
 	defer setTemp(stage)()
 	for p, src := range files {
 		if err := ctx.Err(); err != nil {
@@ -406,13 +417,13 @@ func InstallAllUsers(ctx context.Context, opt *Options) (inst *Installation, err
 	program := a.Name + ".exe"
 	for _, p := range names {
 		if p != program {
-			if err := m.place(filepath.Join(stage, filepath.FromSlash(p)), m.path(p)); err != nil {
+			if err := m.place(filepath.Join(stage, filepath.FromSlash(p)), m.path(p), list); err != nil {
 				return nil, err
 			}
 		}
 	}
 	// The program last: one that is there is complete.
-	if err := m.place(filepath.Join(stage, program), m.target); err != nil {
+	if err := m.place(filepath.Join(stage, program), m.target, list); err != nil {
 		return nil, err
 	}
 	// The shell reads the program's details into the shortcut. It works in
@@ -584,25 +595,41 @@ func unpack(dst string, files fs.FS, src string) error {
 	return errors.Join(err, out.Close())
 }
 
-// place moves the file src to dst. A program that runs from dst goes on
-// from another name, where Windows lets it be renamed.
-func (m *machine) place(src, dst string) error {
-	err := os.Rename(src, dst)
+// fileAccess is the access list that a new file in the install folder gets.
+func (m *machine) fileAccess() ([]byte, error) {
+	name := m.path(allUsersPrefix + "new-" + randomName())
+	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	f.Close()
+	defer os.Remove(name)
+	return allUsersSys.accessList(name)
+}
+
+// place moves the staged file src to dst and gives it the access list. What
+// is at dst goes away first: a program that runs from there cannot be
+// replaced, only renamed. A user who has it open can make that wait, but
+// not what follows, so dst is not missing for longer than a moment.
+func (m *machine) place(src, dst string, list []byte) error {
+	away := ""
+	if _, err := os.Lstat(dst); err == nil {
+		if away, err = m.moveAway(dst); err != nil {
+			return err
+		}
+	}
+	err := allUsersSys.setAccessList(src, list)
 	if err == nil {
-		return nil
+		err = os.Rename(src, dst)
 	}
-	if fi, serr := os.Lstat(dst); serr != nil || !fi.Mode().IsRegular() {
-		return err
+	switch {
+	case away == "":
+	case err != nil:
+		err = errors.Join(err, os.Rename(away, dst))
+	default:
+		allUsersSys.removeLater(away)
 	}
-	away, merr := m.moveAway(dst)
-	if merr != nil {
-		return errors.Join(err, merr)
-	}
-	if err := os.Rename(src, dst); err != nil {
-		return errors.Join(err, os.Rename(away, dst))
-	}
-	allUsersSys.removeLater(away)
-	return nil
+	return err
 }
 
 // moveAway gives a file in use a name of its own in Program Files, out of

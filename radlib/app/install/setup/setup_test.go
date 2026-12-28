@@ -31,7 +31,7 @@ func TestParseArgs(t *testing.T) {
 		{"--quiet", options{}, true},
 		{"file.txt", options{}, true},
 	} {
-		got, err := parseArgs(strings.Fields(tc.in))
+		got, err := parseArgs(strings.Fields(tc.in), false)
 		if (err != nil) != tc.bad || !tc.bad && got != tc.want {
 			t.Errorf("%q: %+v, %v", tc.in, got, err)
 		}

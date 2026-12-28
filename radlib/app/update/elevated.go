@@ -73,8 +73,9 @@ var elevateSys = struct {
 	checkPath func(p string) error
 	// self opens the file this process runs from.
 	self func() (*os.File, string, error)
-	// publish opens the new program to others once it is in place.
-	publish func(name string) error
+	// publish opens the new program to others, with the old one's access
+	// list, right before it goes into place.
+	publish func(staged string, list []byte) error
 	// probe tries to create a file.
 	probe func(name string) error
 }{
@@ -332,7 +333,7 @@ type updateHelper struct {
 	unlock func()
 	want   *signedUpdate
 	old    fs.FileInfo // of self, whose permissions the new program gets
-	f      *os.File    // the new program, beside the old one
+	f      *os.File    // the new program, on the old one's drive
 	path   string
 	hash   hash.Hash
 	n      int64
@@ -404,14 +405,13 @@ func (h *updateHelper) begin(body, sig []byte) error {
 	}
 	// With the lock held, these are of an update that was cut off. Tags of
 	// the helper's own: the program run by root stages without the lock.
-	removeTemps(h.name, helperNewTag, os.Remove)
+	removeTemps(h.name, helperNewTag, removeStaged)
 	removeTemps(h.name, helperOldTag, os.Remove)
-	path := tempName(h.name, helperNewTag)
-	f, err := createPrivate(path)
+	f, err := stage(h.name)
 	if err != nil {
 		return err
 	}
-	h.want, h.f, h.path, h.hash = want, f, path, sha256.New()
+	h.want, h.f, h.path, h.hash = want, f, f.Name(), sha256.New()
 	return nil
 }
 
@@ -471,7 +471,7 @@ func (h *updateHelper) finish(ctx context.Context) error {
 		return err
 	}
 	// Only now may others use it: programs trust what lies in this folder.
-	// On Windows that waits until it is in place (publish).
+	// On Windows that waits for swap.
 	if err := openToOthers(h.f, h.old); err != nil {
 		return err
 	}
@@ -499,9 +499,9 @@ const (
 )
 
 // swap puts the new program in the old one's place. Where the old one has
-// to be moved aside first, the new one is still closed to everybody else,
-// so that nobody can open it and keep it from being moved: the program
-// would then be missing.
+// to be moved aside first, nobody else can open the new one until then, or
+// they could keep it from being moved: the program would be missing.
+// Whatever a user can make wait, the old program's file, comes before that.
 func (h *updateHelper) swap() error {
 	if !replaceAside {
 		if err := os.Rename(h.path, h.name); err != nil {
@@ -510,15 +510,20 @@ func (h *updateHelper) swap() error {
 		syncDir(filepath.Dir(h.name))
 		return nil
 	}
+	list, err := accessList(h.name)
+	if err != nil {
+		return err
+	}
 	old := tempName(h.name, helperOldTag)
 	if err := os.Rename(h.name, old); err != nil {
 		return err
 	}
-	if err := os.Rename(h.path, h.name); err != nil {
-		return errors.Join(err, os.Rename(old, h.name))
+	err = elevateSys.publish(h.path, list)
+	if err == nil {
+		err = os.Rename(h.path, h.name)
 	}
-	if err := elevateSys.publish(h.name); err != nil {
-		return errors.Join(err, os.Rename(h.name, h.path), os.Rename(old, h.name))
+	if err != nil {
+		return errors.Join(err, os.Rename(old, h.name))
 	}
 	removeOld(old)
 	return nil
@@ -528,7 +533,7 @@ func (h *updateHelper) swap() error {
 func (h *updateHelper) drop() {
 	if h.f != nil {
 		h.f.Close()
-		os.Remove(h.path) // gone after the swap
+		unstage(h.path)
 		h.f = nil
 	}
 }

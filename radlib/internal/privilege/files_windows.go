@@ -1,7 +1,6 @@
 package privilege
 
 import (
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -12,39 +11,70 @@ import (
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
-// What programs with administrator rights share when they change files in
-// Program Files: app/update's helper and app/install's setup for all users.
+// What programs with administrator rights share when they replace files in
+// Program Files.
+//
+// A folder there lets every user list it, and with that open each file in
+// it for its attributes, whatever the file's own access list says. Such a
+// handle is enough for an oplock, which makes a rename or a delete of the
+// file wait for as long as its owner likes (tried on Windows Server 2025).
+// So a file that must go into place without waiting is made in a private
+// folder, which users cannot list, and gets its access list there.
 
-// privateSDDL names the owner too: with an administrator's token that can
-// be the person, whose programs without administrator rights could then
-// change the access list.
-const privateSDDL = "O:BAD:P(A;;FA;;;BA)(A;;FA;;;SY)"
+// The owner is named too: with an administrator's token that can be the
+// person, whose programs without administrator rights could then change
+// the access list.
+const (
+	privateFile   = "O:BAD:P(A;;FA;;;BA)(A;;FA;;;SY)"
+	privateFolder = "O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)"
+)
 
-// CreatePrivate makes a new file that only administrators and the system
-// can use, whatever the folder would give it, and opens it for writing.
-func CreatePrivate(name string) (*os.File, error) {
-	return openPrivate(name, syscall.CREATE_NEW, syscall.FILE_ATTRIBUTE_NORMAL)
-}
-
-// openPrivate opens name for writing and for nobody else meanwhile. A new
-// file gets privateSDDL.
-func openPrivate(name string, disposition, flags uint32) (*os.File, error) {
-	sd, err := win32.SecurityDescriptorFromString(privateSDDL)
+// withPrivate calls f with security attributes for a new file or folder.
+func withPrivate(sddl, name string, f func(name *uint16, sa *syscall.SecurityAttributes) error) error {
+	sd, err := win32.SecurityDescriptorFromString(sddl)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	p, err := syscall.UTF16PtrFromString(name)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	sa := &syscall.SecurityAttributes{SecurityDescriptor: uintptr(unsafe.Pointer(&sd[0]))}
 	sa.Length = uint32(unsafe.Sizeof(*sa))
-	h, err := syscall.CreateFile(p, syscall.GENERIC_WRITE, 0, sa, disposition, flags, 0)
+	err = f(p, sa)
 	runtime.KeepAlive(sd)
+	return err
+}
+
+// MkdirPrivate makes a new folder that only administrators and the system
+// can use, with all that is made in it.
+func MkdirPrivate(name string) error {
+	return withPrivate(privateFolder, name, func(p *uint16, sa *syscall.SecurityAttributes) error {
+		if err := syscall.CreateDirectory(p, sa); err != nil {
+			return &fs.PathError{Op: "mkdir", Path: name, Err: err}
+		}
+		return nil
+	})
+}
+
+// CreatePrivate makes a new file that only administrators and the system
+// can use and opens it for writing, for nobody else meanwhile.
+func CreatePrivate(name string) (*os.File, error) {
+	h, err := openPrivate(name, syscall.CREATE_NEW, syscall.FILE_ATTRIBUTE_NORMAL)
 	if err != nil {
-		return nil, &fs.PathError{Op: "open", Path: name, Err: err}
+		return nil, err
 	}
 	return os.NewFile(uintptr(h), name), nil
+}
+
+func openPrivate(name string, disposition, flags uint32) (h syscall.Handle, err error) {
+	err = withPrivate(privateFile, name, func(p *uint16, sa *syscall.SecurityAttributes) error {
+		if h, err = syscall.CreateFile(p, syscall.GENERIC_WRITE, 0, sa, disposition, flags, 0); err != nil {
+			return &fs.PathError{Op: "open", Path: name, Err: err}
+		}
+		return nil
+	})
+	return h, err
 }
 
 // LockName is the file LockProgram uses for the program at path.
@@ -58,21 +88,53 @@ func LockName(program string) string {
 // and one that is deleted while such a handle is open blocks its name for
 // as long, so every later update.
 func LockProgram(program string) (unlock func(), err error) {
-	f, err := openPrivate(LockName(program), syscall.OPEN_ALWAYS, syscall.FILE_ATTRIBUTE_HIDDEN|syscall.FILE_FLAG_OPEN_REPARSE_POINT)
+	h, err := openPrivate(LockName(program), syscall.OPEN_ALWAYS, syscall.FILE_ATTRIBUTE_HIDDEN|syscall.FILE_FLAG_OPEN_REPARSE_POINT)
 	if err != nil {
 		return nil, err
 	}
-	return func() { f.Close() }, nil
+	return func() { syscall.CloseHandle(h) }, nil
 }
 
 var (
-	procMoveFileExW          = win32.NewDLL("kernel32.dll").Proc("MoveFileExW")
-	procSetTokenInformation  = win32.NewDLL("advapi32.dll").Proc("SetTokenInformation")
-	administratorsSID        = "S-1-5-32-544"
-	tokenOwner               = uintptr(4)
-	tokenAdjustDefault       = uint32(0x0080)
-	moveFileDelayUntilReboot = uintptr(0x4)
+	advapi32             = win32.NewDLL("advapi32.dll")
+	procGetFileSecurityW = advapi32.Proc("GetFileSecurityW")
+	procSetFileSecurityW = advapi32.Proc("SetFileSecurityW")
+	procMoveFileExW      = win32.NewDLL("kernel32.dll").Proc("MoveFileExW")
 )
+
+const daclInformation = 0x4 // DACL_SECURITY_INFORMATION
+
+// AccessList reads the access list of the file at name, for
+// SetAccessList.
+func AccessList(name string) ([]byte, error) {
+	p, err := syscall.UTF16PtrFromString(name)
+	if err != nil {
+		return nil, err
+	}
+	var n uint32
+	procGetFileSecurityW.Call(uintptr(unsafe.Pointer(p)), daclInformation, 0, 0, uintptr(unsafe.Pointer(&n)))
+	b := make([]byte, max(n, 64))
+	r, _, err := procGetFileSecurityW.Call(uintptr(unsafe.Pointer(p)), daclInformation, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)), uintptr(unsafe.Pointer(&n)))
+	if r == 0 {
+		return nil, &fs.PathError{Op: "read access list", Path: name, Err: err}
+	}
+	return b, nil
+}
+
+// SetAccessList gives the file at name a list that AccessList read. It
+// copies the entries as they are, inherited ones too, and takes nothing
+// from the folder that the file is in now.
+func SetAccessList(name string, list []byte) error {
+	p, err := syscall.UTF16PtrFromString(name)
+	if err != nil {
+		return err
+	}
+	r, _, err := procSetFileSecurityW.Call(uintptr(unsafe.Pointer(p)), daclInformation, uintptr(unsafe.Pointer(&list[0])))
+	if r == 0 {
+		return &fs.PathError{Op: "set access list", Path: name, Err: err}
+	}
+	return nil
+}
 
 // RemoveNowOrLater removes a file, or has Windows remove it at the next
 // restart when it is in use: a program that still runs.
@@ -85,34 +147,9 @@ func RemoveNowOrLater(name string) error {
 	if perr != nil {
 		return perr
 	}
-	if r, _, _ := procMoveFileExW.Call(uintptr(unsafe.Pointer(p)), 0, moveFileDelayUntilReboot); r == 0 {
+	const delayUntilReboot = 0x4
+	if r, _, _ := procMoveFileExW.Call(uintptr(unsafe.Pointer(p)), 0, delayUntilReboot); r == 0 {
 		return err
-	}
-	return nil
-}
-
-// OwnAsAdministrators makes administrators the owner of all that this
-// process creates from now on. It is the default with administrator rights,
-// but a policy can make it the person, who could then change the files
-// without them.
-func OwnAsAdministrators() error {
-	sid, err := syscall.StringToSid(administratorsSID)
-	if err != nil {
-		return err
-	}
-	self, err := syscall.GetCurrentProcess()
-	if err != nil {
-		return err
-	}
-	var t syscall.Token
-	if err := syscall.OpenProcessToken(self, syscall.TOKEN_QUERY|tokenAdjustDefault, &t); err != nil {
-		return err
-	}
-	defer t.Close()
-	r, _, err := procSetTokenInformation.Call(uintptr(t), tokenOwner, uintptr(unsafe.Pointer(&sid)), unsafe.Sizeof(sid))
-	runtime.KeepAlive(sid)
-	if r == 0 {
-		return fmt.Errorf("SetTokenInformation: %w", err)
 	}
 	return nil
 }

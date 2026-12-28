@@ -307,9 +307,9 @@ func (r *Resampler) frame(dst []float32) {
 	r.phase %= r.den
 }
 
-// dot returns the sum of a[i]*b[i]. The slices have the same length, a
-// multiple of 4.
-func dot(a, b []float32) float32 {
+// dotGo is dot without the vector instructions of a processor: the sum of
+// a[i]*b[i]. The slices have the same length, a multiple of 4.
+func dotGo(a, b []float32) float32 {
 	var s0, s1, s2, s3 float32
 	for len(a) >= 4 && len(b) >= 4 {
 		s0 += a[0] * b[0]

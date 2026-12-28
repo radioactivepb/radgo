@@ -143,3 +143,36 @@ func TestFFmpegRemix(t *testing.T) {
 		}
 	}
 }
+
+// TestFFmpegEqualizer compares the equalizer's filters with those of
+// ffmpeg, which follow the same formulas. RADLIB_DSP_REF=1 enables it.
+func TestFFmpegEqualizer(t *testing.T) {
+	needRef(t)
+	s := noise(5, 2*48000, 0.2)
+	for _, c := range []struct {
+		band   Band
+		filter string
+	}{
+		{Band{Freq: 1000, Gain: 9}, "equalizer=f=1000:t=q:w=1.4142135623730951:g=9"},
+		{Band{Freq: 60, Gain: -12, Q: 4}, "equalizer=f=60:t=q:w=4:g=-12"},
+		{Band{Type: LowShelf, Freq: 200, Gain: 8}, "lowshelf=f=200:t=q:w=0.7071067811865476:g=8"},
+		{Band{Type: HighShelf, Freq: 4000, Gain: -6}, "highshelf=f=4000:t=q:w=0.7071067811865476:g=-6"},
+		{Band{Type: LowPass, Freq: 1000}, "lowpass=f=1000:t=q:w=0.7071067811865476"},
+		{Band{Type: HighPass, Freq: 1000}, "highpass=f=1000:t=q:w=0.7071067811865476"},
+	} {
+		want := ffmpeg(t, s, 48000, "stereo", c.filter+":precision=f64")
+		got := all(t, must(NewEqualizer(newClip(48000, 2, s), &EqualizerOptions{[]Band{c.band}})))
+		if len(got) != len(want) {
+			t.Fatalf("%s: %d and %d samples", c.filter, len(got), len(want))
+		}
+		diff := make([]float32, len(got))
+		for i := range diff {
+			diff[i] = got[i] - want[i]
+		}
+		d := db(rms(diff) / rms(want))
+		t.Logf("%s: %.0f dB apart", c.filter, d)
+		if d > -100 {
+			t.Errorf("%s: %.0f dB apart", c.filter, d)
+		}
+	}
+}

@@ -232,6 +232,11 @@ var chains = []struct {
 	{"tempo 0.7", func(s audio.Source) (audio.Source, error) { return NewTempo(s, &TempoOptions{0.7}) }},
 	{"tempo 1", func(s audio.Source) (audio.Source, error) { return NewTempo(s, &TempoOptions{1}) }},
 	{"tempo 2.2", func(s audio.Source) (audio.Source, error) { return NewTempo(s, &TempoOptions{2.2}) }},
+	{"equalizer", func(s audio.Source) (audio.Source, error) {
+		return NewEqualizer(s, &EqualizerOptions{GraphicBands([10]float64{6, 4, 2, 0, -2, -4, 0, 3, 5, 6})})
+	}},
+	{"equalizer flat", func(s audio.Source) (audio.Source, error) { return NewEqualizer(s, nil) }},
+	{"tap", func(s audio.Source) (audio.Source, error) { return NewTap(s, nil) }},
 	{"mixer", func(s audio.Source) (audio.Source, error) {
 		m, err := NewMixer(s.Format())
 		if err == nil {

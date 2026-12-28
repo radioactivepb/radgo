@@ -190,6 +190,35 @@ func TestTerminalSpeechFocus(t *testing.T) {
 	}
 }
 
+// What a key was answered with is told of at once, and said as before, but
+// output after it is kept back (radterm #308).
+func TestTerminalTellsCompletion(t *testing.T) {
+	var keys TypedKeys
+	show := func(r *speechRun, screen string) {
+		tx := textAt(screen)
+		tx.Typed = keys
+		r.show(termTree(tx))
+	}
+	r := newSpeechRun(true)
+	show(r, "$ cd Doc|")
+	keys.Tab()
+	show(r, "$ cd Documents/|")
+	if r.s.waits(1, 2) {
+		t.Error("the completed name is kept back")
+	}
+	if got := r.take(); !slices.Equal(got, []string{"Documents/"}) {
+		t.Errorf("completed: said %q", got)
+	}
+	show(r, "$ cd Doc|")
+	r.take()
+	show(r, "$ cd Documents/|")
+	keys = TypedKeys{}
+	show(r, "$ cd Documents/\nno such directory\n$ |")
+	if !r.s.waits(1, 2) {
+		t.Error("the output is told of at once")
+	}
+}
+
 // flood prints lines from lo to hi on a full screen of 5 rows, one every d.
 func (r *speechRun) flood(lo, hi int, d time.Duration) {
 	for i := lo; i <= hi; i++ {
@@ -375,4 +404,60 @@ func TestTerminalStarts(t *testing.T) {
 	step("a program's screen", "|~\n~\n~", keys, true)
 	keys.Key()
 	step("an arrow key", "~\n|~\n~", keys, false)
+}
+
+// VoiceOver reads all of a terminal that it comes to, until the caret's row
+// is said (radterm #308).
+func TestTerminalArrives(t *testing.T) {
+	const full = "$ seq 3\n1\n2\n3\n$ |"
+	after := func(name, screen string) (r *speechRun) {
+		r = newSpeechRun(true)
+		r.s.arrives = true
+		tr := termTree(textAt(screen))
+		tr.Nodes[2].Name = name
+		r.show(tr)
+		return r
+	}
+	check := func(what string, r *speechRun, want ...string) {
+		t.Helper()
+		if got := r.take(); !slices.Equal(got, want) {
+			t.Errorf("%s: said %q, want %q", what, got, want)
+		}
+	}
+	check("a full screen", after("zsh", full), "$")
+	check("the caret in a row", after("vim", "one\nt|wo\nthree"), "two")
+	check("no prompt", after("make", "one\ntwo\n\n|\n\n"), "two")
+	check("one row", after("zsh", "$ |"))
+	check("a blank one", after("zsh", "|"))
+
+	r := after("zsh", full)
+	r.wait(arriveWait)
+	if len(r.said) > 0 {
+		t.Errorf("said %q over the names", r.said)
+	}
+	r = after(strings.Repeat("long name ", 30), full)
+	r.wait(arriveMost - time.Millisecond)
+	if len(r.said) > 0 {
+		t.Errorf("said %q over a long name", r.said)
+	}
+	check("a long name", r, "$")
+
+	// What comes meanwhile is newer.
+	r = after("zsh", full)
+	r.show(termTree(textAt("$ seq 3\n1\n2\n3\n$ l|")))
+	check("a letter", r)
+	r = after("zsh", full)
+	r.show(termTree(textAt("$ seq 3\n1\n2\n3\n$ sl\nno sl\n$ |")))
+	check("output", r, "sl/no sl/$")
+	r = after("zsh", full)
+	away := termTree(textAt(full))
+	away.Focus = 3
+	r.show(away)
+	check("the focus went on", r)
+	r.show(termTree(textAt(full)))
+	check("and came back", r, "$")
+	// Not where the reader is quiet by itself.
+	r = newSpeechRun(true)
+	r.show(termTree(textAt(full)))
+	check("another reader", r)
 }

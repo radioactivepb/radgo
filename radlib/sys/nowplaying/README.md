@@ -55,7 +55,7 @@ Set Options.DesktopEntry to the program's ID and install the program with such a
 
 Metadata.ArtURL names a cover image by file:// or https:// URL. Metadata.Art holds the encoded image itself (PNG, JPEG, GIF, WebP or BMP), as media/tags reads it from a file; it wins over ArtURL. On Linux the Session writes Art to a file of its own, mode 0600, under \$XDG\_RUNTIME\_DIR (in a Flatpak, the folder of that directory that the host can see), or else the user cache folder; it removes the file when the track changes and on Close.
 
-On Windows and macOS the Session reads a file:// cover itself, at most DefaultMaxArtBytes, again for every track (a program may write each cover to the same file). Windows takes only paths with a drive letter, never a network (UNC) path, which would send the user's credentials to that server. Windows fetches an http(s) cover itself; on macOS the Session downloads it (at most DefaultMaxArtBytes, 15 seconds) and shows the track again when it arrives.
+On Windows and macOS the Session reads a file:// cover itself, at most DefaultMaxArtBytes, again for every track (a program may write each cover to the same file). Windows takes only paths with a drive letter, never a network (UNC) path, which would send the user's credentials to that server. Windows fetches an http(s) cover itself; on macOS the Session downloads it (at most DefaultMaxArtBytes, 15 seconds, with Options.ArtHeader) and shows the track again when it arrives.
 
 ### Status
 
@@ -341,6 +341,16 @@ type Options struct {
     // of next and previous, so it offers them only when OnNext and
     // OnPrevious are both nil (a podcast or audiobook player).
     SkipInterval time.Duration
+    // ArtHeader is sent when the Session downloads an http or https
+    // ArtURL, which it does on macOS only. Some servers refuse Go's
+    // own User-Agent, so a program should name itself here:
+    //
+    //	ArtHeader: http.Header{"User-Agent": {"Example/1.0"}}
+    //
+    // A download that fails leaves the cover out.
+    //
+    // Experimental: new in 1.3.
+    ArtHeader http.Header
 
     // OnPlay, OnPause, OnStop, OnNext and OnPrevious are the transport
     // commands. A command turned off with a SetCan… method is dropped

@@ -467,6 +467,11 @@ valid.
   to Line when there is no paragraph notion, Page to Document, as the
   text-pattern guide asks ("next largest unit supported"):
   https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-implementingtextandtextrange
+  One exception, for Narrator (#316): `MoveEndpointByUnit` moving the end
+  of an empty range at a link's first letter by one word takes the whole
+  link. Narrator reads a link that way when scan mode comes to it from
+  below, and said "link" once more before its last word. Word moves by
+  `ExpandToEnclosingUnit` and `Move` still stop at every word.
 - `GetText(max)`, `GetBoundingRectangles` (one rectangle per visual line
   touched, from `TextLine.Bounds` and `X`; empty array when `Lines` is
   empty), `GetEnclosingElement`, `Clone`, `Compare`, `CompareEndpoints`,

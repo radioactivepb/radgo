@@ -6,6 +6,7 @@ package nowplaying
 import (
 	"context"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -94,15 +95,16 @@ func localArtPath(u string) string {
 const artFetchTimeout = 15 * time.Second
 
 // fetchArt downloads an http or https cover of at most
-// DefaultMaxArtBytes, or returns nil. Redirects to other schemes are
-// refused.
-func fetchArt(ctx context.Context, u string) []byte {
+// DefaultMaxArtBytes, sending header, or returns nil. Redirects to other
+// schemes are refused.
+func fetchArt(ctx context.Context, u string, header http.Header) []byte {
 	ctx, cancel := context.WithTimeout(ctx, artFetchTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil || (req.URL.Scheme != "http" && req.URL.Scheme != "https") {
 		return nil
 	}
+	maps.Copy(req.Header, header)
 	c := &http.Client{CheckRedirect: func(r *http.Request, via []*http.Request) error {
 		// No other scheme, and no step down from https to http.
 		if len(via) >= 5 || (r.URL.Scheme != "http" && r.URL.Scheme != "https") ||

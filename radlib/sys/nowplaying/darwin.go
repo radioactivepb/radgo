@@ -419,7 +419,7 @@ func (b *macBackend) remoteArt(u string) []byte {
 	gen := b.fetchGen
 	go func() {
 		defer cancel()
-		data := fetchArt(ctx, u)
+		data := fetchArt(ctx, u, b.s.o.ArtHeader)
 		b.fetchMu.Lock()
 		if b.fetchGen == gen { // not replaced by a later download
 			b.fetching, b.fetchCancel = "", nil

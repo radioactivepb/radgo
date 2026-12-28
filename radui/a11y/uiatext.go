@@ -20,6 +20,7 @@ package a11y
 import (
 	"math"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"unicode"
@@ -835,6 +836,9 @@ func rangeMoveEndpointByUnit(o *comObject, a *callArgs) uintptr {
 		from = rc.be
 	}
 	b, moved := moveBy(rc.tx, unit, from, count)
+	if ep == textEndpointEnd && count == 1 && rc.bs == rc.be && unitOf(unit) == textUnitWord {
+		b = max(b, linkEndFrom(rc.tx, from))
+	}
 	setEndpoint(&rc, ep, b)
 	writeI4(a, 3, int32(moved))
 	return uintptr(sOK)
@@ -856,6 +860,22 @@ func setEndpoint(rc *rangeCtx, ep int32, b int) {
 	} else {
 		rc.setBytes(b, rc.be)
 	}
+}
+
+// linkEndFrom is the end of the link that starts at byte offset b, or 0.
+//
+// Narrator, arriving at a link in scan mode from below, reads it a word at
+// a time by moving the end of an empty range, and says "link" once more
+// before the last word (#316). Taken from its first letter, the link is
+// therefore one word here. Ctrl+arrow word reading uses
+// ExpandToEnclosingUnit and Move, which still stop at every word.
+func linkEndFrom(t *Text, b int) int {
+	links := textLinks(t)
+	i := sort.Search(len(links), func(k int) bool { return links[k].start >= b })
+	if i == len(links) || links[i].start != b {
+		return 0
+	}
+	return links[i].end
 }
 
 func rangeMoveEndpointByRange(o *comObject, a *callArgs) uintptr {

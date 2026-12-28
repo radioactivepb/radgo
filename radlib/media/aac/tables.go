@@ -112,6 +112,9 @@ var makeTables = sync.OnceFunc(func() {
 	}
 	windowLong = [2][]float32{sine(1024), kaiser(1024, 4)}
 	windowShort = [2][]float32{sine(128), kaiser(128, 6)}
+	if !highEfficiency {
+		return
+	}
 	makeBanks()
 	makeParametric()
 	levelTables = [2][2][2]table{

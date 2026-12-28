@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/media/demux"
 ```
 
-Package demux opens a video or sound file without knowing what kind of file it is: MP4 and QuickTime, Matroska and WebM, Ogg, MPEG transport streams and AVI. The kind is found from the file's first bytes, not from its name.
+Package demux opens a video or sound file without knowing what kind of file it is: MP4 and QuickTime, Matroska and WebM, Ogg, MPEG transport streams, MPEG program streams (.mpg, .vob), FLV and AVI. The kind is found from the file's first bytes, not from its name.
 
 ```
 f, err := demux.Open(file)
@@ -64,7 +64,9 @@ const (
     Matroska = "matroska" // Matroska and WebM
     Ogg      = "ogg"
     MPEGTS   = "mpegts"
+    MPEGPS   = "mpegps"
     AVI      = "avi"
+    FLV      = "flv"
 )
 ```
 
@@ -179,7 +181,7 @@ Duration returns how long the file plays, or 0 if it does not say.
 func (f *File) Format() string
 ```
 
-Format names the kind of file: MP4, Matroska, Ogg, MPEGTS or AVI.
+Format names the kind of file: MP4, Matroska, Ogg, MPEGTS, MPEGPS, AVI or FLV.
 
 <a name="File.ReadPacket"></a>
 ### func (\*File) ReadPacket
@@ -197,7 +199,7 @@ ReadPacket returns the next packet in file order, or io.EOF. A matroska.TrackErr
 func (f *File) Reader() media.Demuxer
 ```
 
-Reader returns the container's own reader, a \*mp4.Reader, \*matroska.Reader, \*ogg.Reader, \*mpegts.Reader or \*avi.Reader. Reading or seeking through it moves the File too.
+Reader returns the container's own reader, a \*mp4.Reader, \*matroska.Reader, \*ogg.Reader, \*mpegts.Reader, \*mpegps.Reader, \*avi.Reader or \*flv.Reader. Reading or seeking through it moves the File too.
 
 <a name="File.Seek"></a>
 ### func (\*File) Seek

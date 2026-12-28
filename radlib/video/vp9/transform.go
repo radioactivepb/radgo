@@ -1,5 +1,7 @@
 package vp9
 
+import "git.radon.win/radon/radgo/radlib/video/internal/codec"
+
 // The inverse transforms (8.7) and the reconstruct process (8.6.2).
 
 //go:generate go run gen_itx.go
@@ -51,18 +53,47 @@ func transform1d[T int32 | int64](t []T, step, tx int, adst bool) {
 // of samples with more than 8 bits need 64.
 type itxState struct {
 	narrow [32 * 32]int32
+	result [32 * 32]int32 // of the vector code
 	wide   [32 * 32]int64
 }
 
 // reconstruct adds the inverse transform of coefs to the samples of dst.
 func (b *builder) reconstruct(dst []uint16, stride, tx, typ int, coefs []uint32) {
 	if b.bitDepth == 8 {
+		if codec.HaveTransforms && !b.hdr.Lossless && (len(coefs) > 1 || coefs[0]>>20 != 0 || typ != dctDct) {
+			b.transform(dst, stride, tx, typ, coefs)
+			return
+		}
 		reconstruct(b.itx.narrow[:], dst, stride, tx, typ, coefs, b.hdr.Lossless, 255)
 	} else {
 		reconstruct(b.itx.wide[:], dst, stride, tx, typ, coefs, b.hdr.Lossless, 1<<b.bitDepth-1)
 	}
 }
 
+// transform is reconstruct in vector code, for samples of 8 bits.
+func (b *builder) transform(dst []uint16, stride, tx, typ int, coefs []uint32) {
+	n := 4 << tx
+	t := b.itx.narrow[:n*n]
+	used := 0
+	for _, c := range coefs {
+		pos, v := unpackCoef(c)
+		row := pos >> (2 + tx)
+		t[pos&(n-1)<<(2+tx)|row] = v
+		used = max(used, row)
+	}
+	rows, columns := codec.VP9DCT[tx], codec.VP9DCT[tx]
+	if typ&dctAdst != 0 {
+		rows = codec.VP9ADST[tx]
+	}
+	if typ&adstDct != 0 {
+		columns = codec.VP9ADST[tx]
+	}
+	codec.Inverse(t, b.itx.result[:], n, used+1, rows, columns)
+	codec.AddSamples(dst, stride, b.itx.result[:], n, uint(min(6, 4+tx)), 255)
+}
+
+// reconstruct does so in Go, with t for the coefficients, which is zero before
+// and after.
 func reconstruct[T int32 | int64](t []T, dst []uint16, stride, tx, typ int, coefs []uint32, lossless bool, hi T) {
 	n := 4 << tx
 	shift := uint(min(6, 4+tx))
@@ -73,6 +104,10 @@ func reconstruct[T int32 | int64](t []T, dst []uint16, stride, tx, typ int, coef
 		_, c := unpackCoef(coefs[0])
 		v := (T(c)*11585 + 8192) >> 14
 		v = ((v*11585+8192)>>14 + rnd) >> shift
+		if hi == 255 {
+			codec.AddDC(dst, stride, n, int32(v))
+			return
+		}
 		for y := range n {
 			d := dst[y*stride:][:n]
 			for x, p := range d {

@@ -420,7 +420,7 @@ func (d *Reader) packet() error {
 		}
 	}
 	if !d.blind && d.aheadErr != nil && !errors.Is(d.aheadErr, errDamaged) {
-		n = d.trim(n, p.Duration)
+		n = d.trim(n, p)
 	}
 	start := d.next + d.silence
 	d.silence -= min(max(d.want-d.next, 0), d.silence)

@@ -8,6 +8,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/aac"
+	"git.radon.win/radon/radgo/radlib/media/ac3"
 	"git.radon.win/radon/radgo/radlib/media/aiff"
 	"git.radon.win/radon/radgo/radlib/media/alac"
 	"git.radon.win/radon/radgo/radlib/media/audio"
@@ -88,6 +89,9 @@ func openSoundFile(head []byte, r io.Reader) (audio.Decoder, error) {
 	if len(head) >= 2 && head[0] == 0xff && head[1]&0xf6 == 0xf0 { // MP3 never has these bits so
 		return decoder(aac.NewReader(r, nil))
 	}
+	if has(0, "\x0b\x77") {
+		return decoder(ac3.NewReader(r, nil))
+	}
 	// MP3 has no mark of its own, so it comes last.
 	d, err := decoder(mp3.NewReader(r, nil))
 	if errors.Is(err, mp3.ErrFormat) {
@@ -105,12 +109,14 @@ func openSoundTrack(d media.Demuxer, t media.Track) (audio.Decoder, error) {
 		return decoder(vorbis.NewTrackReader(d, t.ID, nil))
 	case media.CodecFLAC:
 		return decoder(flac.NewTrackReader(d, t.ID, nil))
-	case media.CodecMP3:
+	case media.CodecMP3, "mp2", "mp1", "A_MPEG/L2", "A_MPEG/L1": // it reads all layers
 		return decoder(mp3.NewTrackReader(d, t.ID, nil))
 	case media.CodecALAC:
 		return decoder(alac.NewTrackReader(d, t.ID, nil))
 	case media.CodecAAC:
 		return decoder(aac.NewTrackReader(d, t.ID, nil))
+	case media.CodecAC3, media.CodecEAC3:
+		return decoder(ac3.NewTrackReader(d, t.ID, nil))
 	case media.CodecPCM:
 		return decoder(wav.NewTrackReader(d, t.ID, nil))
 	}

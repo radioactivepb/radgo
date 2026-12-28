@@ -68,6 +68,8 @@ type walker struct {
 	h    header        // of the first frame; all others match it
 	free int           // the frame size of a free format stream, without padding
 	info info          // from the last Info frame
+	stop int64         // for a track, the pos where the sound ends
+	cut  int           // for a track, samples to leave out at the end of the next frame
 	place
 }
 
@@ -286,6 +288,10 @@ func (w *walker) emit(s step) step {
 			s.hi = int(min(max(w.left*int64(n)-int64(w.pad), int64(s.lo)), int64(n)))
 		}
 		w.left--
+	}
+	if w.stop > 0 {
+		s.hi = max(int(min(w.stop-w.pos, int64(s.hi-w.cut-s.lo))), 0) + s.lo
+		w.cut = 0
 	}
 	w.pos += int64(s.hi - s.lo)
 	w.unit++

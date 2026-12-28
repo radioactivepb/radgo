@@ -423,3 +423,13 @@ func (s *speaker) all() []heard {
 	defer s.mu.Unlock()
 	return slices.Clone(s.heard)
 }
+
+// silentPlayer is newPlayer, but looks for no devices of the computer.
+func silentPlayer(o *Options) *Player {
+	p := newPlayer(o)
+	p.devices = func(ctx context.Context, _ func([]sound.Device)) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return p
+}

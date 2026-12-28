@@ -19,7 +19,7 @@ func album(t *testing.T, out **speaker, ms ...film) []*rig {
 	var rs []*rig
 	for _, m := range ms {
 		r := &rig{t: t, dec: &numbers{depth: 2}, d: m.demuxer()}
-		p := newPlayer(nil)
+		p := silentPlayer(nil)
 		p.output, p.decoder = openSpeaker(&r.out), r.dec.open
 		if out != nil {
 			p.output = openSpeaker(out)
@@ -139,7 +139,9 @@ func TestNextFilm(t *testing.T) {
 		if hs[n-1].n != 0 || hs[n-11].n != 1990 { // silence up to the picture's end
 			t.Errorf("before the second one there are %d and %d", hs[n-1].n, hs[n-11].n)
 		}
+		out.mu.Lock()
 		out.heard = hs[n:]
+		out.mu.Unlock()
 		rs[1].out = out
 		rs[1].inTime(got, 25)
 		for _, r := range rs {

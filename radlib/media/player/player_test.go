@@ -41,7 +41,7 @@ func playWith(t *testing.T, d media.Demuxer, dec *numbers, o *Options, f func(r 
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		r := &rig{t: t, dec: dec, d: d}
-		p := newPlayer(o)
+		p := silentPlayer(o)
 		p.output, p.decoder = openSpeaker(&r.out), r.dec.open
 		_, p.can = d.(media.Seeker)
 		p, err := p.start(d)
@@ -268,7 +268,7 @@ func TestSpeed(t *testing.T) {
 func TestNoDevice(t *testing.T) {
 	for _, sounds := range []int{0, 2000, 4000} {
 		synctest.Test(t, func(t *testing.T) {
-			p := newPlayer(nil)
+			p := silentPlayer(nil)
 			dec := &numbers{}
 			p.output = func(context.Context, audio.Source, *sound.PlayOptions) (output, error) { return nil, sound.ErrNoDevice }
 			p.decoder, p.can = dec.open, true
@@ -320,7 +320,7 @@ func TestDeviceBack(t *testing.T) {
 	for _, frames := range []int{500, 0} {
 		synctest.Test(t, func(t *testing.T) {
 			r := &rig{t: t, dec: &numbers{}}
-			p := newPlayer(nil)
+			p := silentPlayer(nil)
 			var gone atomic.Bool
 			plug := make(chan []sound.Device)
 			var waits atomic.Bool
@@ -689,7 +689,7 @@ func TestSubtitles(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			m := m
 			m.texts = []text{{5000, 11000, "long"}}
-			p := newPlayer(&Options{Audio: Off, Subtitle: 3})
+			p := silentPlayer(&Options{Audio: Off, Subtitle: 3})
 			p.decoder, p.can = (&numbers{}).open, true
 			p.again = func() (media.Demuxer, error) { return m.demuxer(), nil }
 			p, err := p.start(m.demuxer())
@@ -781,7 +781,7 @@ func TestApart(t *testing.T) {
 	for _, again := range []bool{true, false} {
 		synctest.Test(t, func(t *testing.T) {
 			r := &rig{t: t, dec: &numbers{}}
-			p := newPlayer(nil)
+			p := silentPlayer(nil)
 			p.output, p.decoder, p.can = openSpeaker(&r.out), r.dec.open, true
 			if again {
 				p.again = func() (media.Demuxer, error) { return m.demuxer(), nil }
@@ -955,7 +955,7 @@ func TestClipUnrest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := newPlayer(nil)
+	p := silentPlayer(nil)
 	p.output, p.can = openSpeaker(&out), true
 	if p, err = p.start(d); err != nil {
 		t.Fatal(err)

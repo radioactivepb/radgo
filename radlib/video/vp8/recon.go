@@ -103,41 +103,49 @@ func (b *builder) rebuildBlocks(y *plane, at int, modes *[16]uint8, set blockSet
 	return coefs
 }
 
+// idct4 is the inverse transform of the 4 numbers of t that are step apart
+// (section 14.3).
+func idct4(t []int32, step int) {
+	c0, c1, c2, c3 := t[0], t[step], t[2*step], t[3*step]
+	a, b := c0+c2, c0-c2
+	s := c1*35468>>16 - (c3 + c3*20091>>16)
+	d := c1 + c1*20091>>16 + c3*35468>>16
+	t[0], t[step], t[2*step], t[3*step] = a+d, b+s, b-s, a-d
+}
+
 // addResidual adds the inverse transform (section 14.4) of the first of coefs
 // to a block, and returns the coefficients that follow.
 func addResidual(p *plane, at int, more bool, coefs []int16) []int16 {
 	pix, stride := p.pix[at:], p.stride
 	if !more {
-		dc := (int32(coefs[0]) + 4) >> 3
-		for y := range 4 {
-			d := (*[4]uint16)(pix[y*stride:])
-			for x := range d {
-				d[x] = clip(int32(d[x]) + dc)
-			}
-		}
+		codec.AddDC(pix, stride, 4, (int32(coefs[0])+4)>>3)
 		return coefs[1:]
 	}
 	c := (*[16]int16)(coefs)
-	var t [16]int32
-	for i := range 4 {
-		c0, c1, c2, c3 := int32(c[i]), int32(c[4+i]), int32(c[8+i]), int32(c[12+i])
-		a, b := c0+c2, c0-c2
-		s := c1*35468>>16 - (c3 + c3*20091>>16)
-		d := c1 + c1*20091>>16 + c3*35468>>16
-		t[4*i], t[4*i+1], t[4*i+2], t[4*i+3] = a+d, b+s, b-s, a-d
+	if codec.HaveTransforms {
+		codec.VP8Residual(pix, stride, c)
+		return coefs[16:]
 	}
-	for i := range 4 {
-		c0, c1, c2, c3 := t[i]+4, t[4+i], t[8+i], t[12+i]
-		a, b := c0+c2, c0-c2
-		s := c1*35468>>16 - (c3 + c3*20091>>16)
-		d := c1 + c1*20091>>16 + c3*35468>>16
-		q := (*[4]uint16)(pix[i*stride:])
-		q[0] = clip(int32(q[0]) + (a+d)>>3)
-		q[1] = clip(int32(q[1]) + (b+s)>>3)
-		q[2] = clip(int32(q[2]) + (b-s)>>3)
-		q[3] = clip(int32(q[3]) + (a-d)>>3)
-	}
+	residual(pix, stride, c)
 	return coefs[16:]
+}
+
+// residual is codec.VP8Residual in Go.
+func residual(pix []uint16, stride int, c *[16]int16) {
+	var t [16]int32
+	for i, v := range c {
+		t[i] = int32(v)
+	}
+	for i := range 4 {
+		idct4(t[i:], 4)
+	}
+	for i := range 4 {
+		idct4(t[4*i:], 1)
+		q := (*[4]uint16)(pix[i*stride:])
+		for x := range q {
+			q[x] = clip(int32(q[x]) + (t[4*i+x]+4)>>3)
+		}
+	}
 }
 
 func clip(v int32) uint16 { return uint16(max(0, min(255, v))) }

@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"runtime"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
@@ -43,9 +44,7 @@ func TestLong(t *testing.T) {
 		m := film{fps: 5, gop: 25, frames: sec * 5, sound: sec * 1000}
 		play(t, m, nil, func(r *rig) {
 			r.Play()
-			for r.out == nil {
-				time.Sleep(time.Millisecond)
-			}
+			synctest.Wait() // for the output
 			r.out.mu.Lock()
 			r.out.pace, r.out.forget = pace, true
 			r.out.mu.Unlock()

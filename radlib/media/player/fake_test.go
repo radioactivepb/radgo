@@ -1,3 +1,5 @@
+//go:build go1.25
+
 package player
 
 import (
@@ -232,7 +234,9 @@ func openSpeaker(s **speaker) openOutput {
 
 func (s *speaker) loop() {
 	defer close(s.stopped)
-	buf := make([]float32, 10)
+	f := s.src.Format()
+	ten := f.SampleRate / 100 * f.Channels // samples in 10 ms
+	buf := make([]float32, ten)
 	for {
 		time.Sleep(10 * time.Millisecond)
 		s.srcMu.Lock()
@@ -252,7 +256,7 @@ func (s *speaker) loop() {
 		}
 		s.mu.Unlock()
 		if run {
-			for !s.ended && s.queued() < 100 {
+			for !s.ended && s.queued() < 10*ten {
 				n, err := s.src.ReadFloat32(buf)
 				if err != nil && !errors.Is(err, audio.ErrDamaged) {
 					if err != io.EOF {
@@ -269,13 +273,13 @@ func (s *speaker) loop() {
 		s.mu.Lock()
 		end := false
 		if s.run {
-			n := min(10, len(s.queue))
+			n := min(ten, len(s.queue))
 			for i, v := range s.queue[:n] {
-				s.heard = append(s.heard, heard{time.Now().Add(time.Duration(i) * time.Millisecond), int(v*32768 + 0.5)})
+				s.heard = append(s.heard, heard{time.Now().Add(time.Duration(i) * 10 * time.Millisecond / time.Duration(ten)), int(v*32768 + 0.5)})
 			}
 			s.queue = s.queue[n:]
-			s.pos += int64(n)
-			if n < 10 && !s.ended {
+			s.pos += int64(n / f.Channels)
+			if n < ten && !s.ended {
 				s.gaps++
 			}
 			end = s.ended && len(s.queue) == 0 && !s.told

@@ -48,6 +48,7 @@ type line struct {
 	pos   int64
 	over  bool         // dec has ended
 	last  atomic.Int64 // pos when it did
+	eof   atomic.Bool  // so has the line
 	// end returns the frame at which the picture ends, or false while
 	// that isn't known.
 	end func() (int64, bool)
@@ -82,6 +83,7 @@ func (l *line) ReadFloat32(dst []float32) (int, error) {
 	if l.pos < end {
 		return l.silence(dst, min(room, end-l.pos)), nil
 	}
+	l.eof.Store(true)
 	return 0, io.EOF
 }
 
@@ -99,6 +101,7 @@ func (l *line) seek(frame int64) error {
 	}
 	l.pos, l.over = frame, false
 	l.last.Store(0)
+	l.eof.Store(false)
 	return nil
 }
 
@@ -246,7 +249,7 @@ func (v *voice) open(open openOutput, o *Options, volume float64) error {
 				return // a seek follows
 			}
 			v.mu.Lock()
-			v.ended = err == nil
+			v.ended = err == nil && v.line.eof.Load() // else a seek came in between
 			v.err = err
 			v.mu.Unlock()
 			v.changed()

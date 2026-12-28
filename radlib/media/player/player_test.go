@@ -1,3 +1,5 @@
+//go:build go1.25
+
 package player
 
 import (
@@ -672,5 +674,56 @@ func TestClip(t *testing.T) {
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
+	}
+}
+
+// Seeks, pauses and other tracks with real decoders, for the race detector.
+func TestClipUnrest(t *testing.T) {
+	var out *speaker
+	f, err := os.Open("testdata/clip.mkv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	d, err := openContainer([]byte("\x1a\x45\xdf\xa3"), f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := newPlayer(nil)
+	p.output, p.can = openSpeaker(&out), true
+	if p, err = p.start(d); err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	audio := p.Track(media.KindAudio)
+	p.Play()
+	for i := range 150 {
+		switch i % 10 {
+		case 3:
+			p.Toggle()
+		case 5:
+			p.Step()
+		case 6:
+			p.SetSpeed(1 + float64(i%3)/2)
+		case 7:
+			p.SetTrack(media.KindAudio, []int{Off, audio}[i/10%2])
+		case 8:
+			p.SeekKey(time.Duration(i*37%3000) * time.Millisecond)
+		default:
+			p.Seek(time.Duration(i*71%3000) * time.Millisecond)
+		}
+		if f := p.Frame(); f != nil {
+			f.Release()
+		}
+		p.NextFrame()
+		p.Stats()
+		time.Sleep(time.Duration(i%5) * time.Millisecond)
+	}
+	p.SetTrack(media.KindAudio, audio)
+	p.SetSpeed(1)
+	p.Seek(2500 * time.Millisecond)
+	p.Play()
+	if err := (&rig{Player: p}).wait(); err != nil || p.State() != Ended {
+		t.Errorf("%v, %v, %+v", err, p.State(), p.Stats())
 	}
 }

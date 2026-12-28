@@ -52,7 +52,7 @@ func TestInterop(t *testing.T) {
 	ticks := make([]byte, 10*SampleRate*frameBytes)
 	for i := range len(ticks) / frameBytes {
 		in := i % (SampleRate / 2)
-		v := 20000 * math.Exp(-float64(in)/200) * math.Sin(float64(in)*2*math.Pi*1500/SampleRate)
+		v := 20000 * math.Exp(-float64(in)/2000) * math.Sin(float64(in)*2*math.Pi*1500/SampleRate)
 		binary.LittleEndian.PutUint16(ticks[4*i:], uint16(int16(v)))
 		binary.LittleEndian.PutUint16(ticks[4*i+2:], uint16(int16(v)))
 	}

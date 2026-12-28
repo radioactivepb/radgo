@@ -40,8 +40,8 @@
 // Options.Delay is the time from the first Write, or from Resume, until it is
 // heard, and with Options.Live for all of the sound. Within it a lost packet
 // has to be missed, asked for and sent again. So a short one suits wired
-// networks and good Wi-Fi, and a long one poor Wi-Fi. HomePods are
-// said to need about 70 ms of it for themselves.
+// networks and good Wi-Fi, and a long one poor Wi-Fi. A HomePod mini
+// says that it needs 68 ms of it for itself.
 //
 // # Clocks and ports
 //
@@ -83,11 +83,15 @@
 //
 // # Status
 //
-// Experimental: the protocol is not public and can change. The realtime
-// stream is that of RadMusic, which has played on a HomePod mini, a Mac and an
-// Apple TV with a delay of 1.5 s. The buffered stream, shorter delays, and
-// Pause and Resume are tested only against the speaker in this package's
-// tests, not yet on a real one.
+// Experimental: the protocol is not public and can change. Both kinds of
+// stream were heard on a HomePod mini with software 27.3, with a delay of
+// 300 ms. The realtime one is that of RadMusic, which has also played on a Mac
+// and an Apple TV with a delay of 1.5 s. Pause, Resume and Flush are tested
+// only against the speaker in this package's tests, not yet on a real one.
+//
+// A HomePod can get into a state in which it takes a stream and plays nothing,
+// or sounds wrong with other senders too. Stats can't show that. A restart of
+// the HomePod helped.
 package airplay
 
 import (

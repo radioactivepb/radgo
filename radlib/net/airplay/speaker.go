@@ -71,7 +71,8 @@ type Speaker struct {
 // Device is the speaker's Device.
 func (sp *Speaker) Device() Device { return sp.dev }
 
-// Stats is how a speaker's stream has gone so far.
+// Stats is how a speaker's stream has gone so far. It tells what was sent,
+// and not whether the speaker plays it.
 type Stats struct {
 	Buffered bool // the kind of stream
 	// Sent counts the packets, of 8 ms each. A realtime stream has silence

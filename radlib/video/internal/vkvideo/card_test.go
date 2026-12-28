@@ -1,0 +1,133 @@
+//go:build linux && (amd64 || arm64)
+
+package vkvideo
+
+import (
+	"syscall"
+	"testing"
+
+	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/video"
+)
+
+// Frames that stay on the card have the same samples once they are loaded.
+func TestKeep(t *testing.T) {
+	old := plainFrames
+	t.Cleanup(func() { plainFrames = old })
+	for _, w := range ways {
+		t.Run(w.name, func(t *testing.T) {
+			f := newFake(t)
+			for _, c := range f.clips {
+				t.Run(string(c.track.Codec)+"/"+c.name, func(t *testing.T) {
+					f.use(t, c.track.Codec == media.CodecH264 || c.track.Codec == media.CodecH265, w.env...)
+					o := w.o
+					o.KeepOnCard = true
+					plainFrames = 0
+					d := openFake(t, c, o)
+					play(t, d, c, c.packets)
+					if s := d.s; s == nil || !s.keep {
+						t.Error("nothing was kept on the card")
+					}
+				})
+			}
+		})
+	}
+}
+
+func descriptorOpen(fd int) bool {
+	_, _, e := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_GETFD, 0)
+	return e == 0
+}
+
+// What is on the card can be loaded after the decoder was closed too, its
+// memory is used again, and nothing is left at the end.
+func TestKeepMemory(t *testing.T) {
+	f := newFake(t)
+	f.use(t, false, "VK_FAKE_TRANSFER=1")
+	c := f.clip(t, "h264.mp4")
+	d := openFake(t, c, Options{KeepOnCard: true})
+	ids, fds := map[uint64]bool{}, map[int]bool{}
+	var kept []*video.Frame
+	seen := 0
+	take := func(fs []*video.Frame, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range fs {
+			s, ok := SharedOf(f)
+			if !ok || f.Planes[0] != nil {
+				t.Fatalf("frame %d isn't on the card", seen)
+			}
+			if s.Sizes[0].X < f.Width || s.Sizes[0].Y < f.Height || s.Card == [32]byte{} {
+				t.Errorf("%+v", s)
+			}
+			ids[s.ID] = true
+			for _, m := range s.Memory {
+				fds[m.FD] = true
+				if !descriptorOpen(m.FD) {
+					t.Error("a closed descriptor")
+				}
+			}
+			if seen++; seen%10 == 0 {
+				kept = append(kept, f)
+			} else {
+				f.Release()
+			}
+		}
+	}
+	for _, p := range c.packets {
+		take(d.Decode(p))
+	}
+	take(d.Drain())
+	if len(ids) >= seen/2 || seen != len(c.shown) {
+		t.Errorf("%d pieces of memory for %d of %d frames", len(ids), seen, len(c.shown))
+	}
+	d.Close()
+	for i, f := range kept {
+		if s := frameSum(t, f); s != c.sums[10*i+9] {
+			t.Errorf("frame %d is wrong", 10*i+9)
+		}
+		f.Release()
+		if _, ok := SharedOf(f); ok {
+			t.Error("a released frame has memory")
+		}
+	}
+	for fd := range fds {
+		if descriptorOpen(fd) {
+			t.Error("a descriptor is left open")
+		}
+	}
+	lent.Range(func(k, v any) bool { t.Error("a frame is left"); return false })
+}
+
+// A program that asks for the samples gets the next frames in its memory.
+func TestKeepPlain(t *testing.T) {
+	f := newFake(t)
+	f.use(t, false, "VK_FAKE_TRANSFER=1")
+	c := f.clip(t, "h264.mp4")
+	d := openFake(t, c, Options{KeepOnCard: true})
+	card, n := 0, 0
+	take := func(fs []*video.Frame, err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range fs {
+			if _, ok := SharedOf(f); ok {
+				card++
+			}
+			if s := frameSum(t, f); s != c.sums[n] {
+				t.Errorf("frame %d is wrong", n)
+			}
+			n++
+			f.Release()
+		}
+	}
+	for _, p := range c.packets {
+		take(d.Decode(p))
+	}
+	take(d.Drain())
+	if card == 0 || card > n/3 {
+		t.Errorf("%d of %d frames were on the card", card, n)
+	}
+}

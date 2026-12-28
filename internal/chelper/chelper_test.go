@@ -940,3 +940,44 @@ func TestProgramSealed(t *testing.T) {
 		t.Errorf("seals %#x, %v; want SEAL, SHRINK, GROW and WRITE", seals, e)
 	}
 }
+
+// Each caller of GiveFD gets its own descriptor, and the helper can use it.
+func TestGiveFD(t *testing.T) {
+	p := startTest(t, Options{})
+	c := libc(t, p, "pread")
+	var wg sync.WaitGroup
+	for i := range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			f, err := os.Create(filepath.Join(t.TempDir(), "x"))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer f.Close()
+			f.Write([]byte{byte(i)})
+			fd, err := p.GiveFD(int(f.Fd()))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			b := p.NewBatch()
+			defer b.Free()
+			at, v := New[uint64](b)
+			n := b.Call(c[0], fd, uint64(at), 8, 0)
+			b.CloseFD(fd)
+			if err := b.Run(); err != nil || n.Uint64() != 1 || *v != uint64(i) {
+				t.Errorf("the helper read %d bytes, %d instead of %d: %v", n.Uint64(), *v, i, err)
+			}
+		}()
+	}
+	wg.Wait()
+	if _, err := p.GiveFD(9999); err == nil {
+		t.Error("it took a closed descriptor")
+	}
+	p.Close()
+	if _, err := p.GiveFD(0); !errors.Is(err, ErrEnded) {
+		t.Errorf("after Close: %v", err)
+	}
+}

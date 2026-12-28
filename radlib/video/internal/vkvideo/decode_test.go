@@ -216,32 +216,37 @@ func TestFields(t *testing.T) {
 		})
 	}
 	// A field whose other half is missing is shown with each line twice.
-	f.use(t, true, "VK_FAKE_TRANSFER=1")
-	d := openFake(t, c, Options{})
-	last := media.ToDuration(lone[len(lone)-1].PTS, c.track.Timescale)
-	found := false
-	look := func(frames []*video.Frame, err error) {
-		if err != nil {
-			t.Error(err)
-		}
-		for _, f := range frames {
-			if f.Time == last {
-				found = true
-				for y := 0; y+1 < f.Height; y += 2 {
-					if !bytes.Equal(f.Planes[0][y*f.Stride[0]:][:f.Width], f.Planes[0][(y+1)*f.Stride[0]:][:f.Width]) {
-						t.Fatalf("line %d has no twin", y)
+	for _, o := range []Options{{}, {KeepOnCard: true}} {
+		f.use(t, true, "VK_FAKE_TRANSFER=1")
+		d := openFake(t, c, o)
+		last := media.ToDuration(lone[len(lone)-1].PTS, c.track.Timescale)
+		found := false
+		look := func(frames []*video.Frame, err error) {
+			if err != nil {
+				t.Error(err)
+			}
+			for _, f := range frames {
+				if f.Time == last {
+					found = true
+					if err := f.Load(); err != nil {
+						t.Fatal(err)
+					}
+					for y := 0; y+1 < f.Height; y += 2 {
+						if !bytes.Equal(f.Planes[0][y*f.Stride[0]:][:f.Width], f.Planes[0][(y+1)*f.Stride[0]:][:f.Width]) {
+							t.Fatalf("line %d has no twin", y)
+						}
 					}
 				}
+				f.Release()
 			}
-			f.Release()
 		}
-	}
-	for _, p := range lone {
-		look(d.Decode(p))
-	}
-	look(d.Drain())
-	if !found {
-		t.Error("the lone field isn't shown")
+		for _, p := range lone {
+			look(d.Decode(p))
+		}
+		look(d.Drain())
+		if !found {
+			t.Error("the lone field isn't shown")
+		}
 	}
 }
 

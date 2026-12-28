@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/md5"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -392,7 +393,7 @@ func openFake(t *testing.T, c *clip, o Options) *Decoder {
 
 func frameSum(t testing.TB, f *video.Frame) string {
 	t.Helper()
-	if err := f.Check(); err != nil {
+	if err := errors.Join(f.Load(), f.Check()); err != nil {
 		t.Fatal(err)
 	}
 	h := md5.New()

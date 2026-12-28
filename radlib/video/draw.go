@@ -17,7 +17,8 @@ import (
 type Canvas interface {
 	gfx.Canvas
 	// DrawVideo draws f scaled into dst, as Frame.Draw says. f has been
-	// checked. The canvas has what it needs of f when the call returns.
+	// checked, except for the planes of one whose samples are elsewhere: see
+	// Frame.Load. The canvas has what it needs of f when the call returns.
 	DrawVideo(f *Frame, dst gfx.Rect)
 }
 
@@ -25,7 +26,7 @@ type Canvas interface {
 // opacity and blend mode. Turn the canvas for a video that was filmed upright
 // (media.Track.Rotation). A frame that Check has an error for isn't drawn.
 func (f *Frame) Draw(c gfx.Canvas, dst gfx.Rect) {
-	if dst.Empty() || f.Check() != nil {
+	if dst.Empty() || f.check(f.there()) != nil {
 		return
 	}
 	if v, ok := c.(Canvas); ok {
@@ -61,7 +62,7 @@ var surfaces = sync.Pool{New: func() any { return new(gfx.Surface) }}
 // DrawTo fills s with the picture, scaled to its size. It works on several
 // CPU cores at once. A frame that Check has an error for isn't drawn.
 func (f *Frame) DrawTo(s *gfx.Surface) {
-	if s.W <= 0 || s.H <= 0 || f.Check() != nil {
+	if s.W <= 0 || s.H <= 0 || f.Load() != nil || f.Check() != nil {
 		return
 	}
 	m := gfx.Scale(float64(f.Width)/float64(s.W), float64(f.Height)/float64(s.H))

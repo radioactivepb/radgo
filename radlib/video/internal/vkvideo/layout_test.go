@@ -34,7 +34,10 @@ var structs = []any{
 	physicalDeviceVulkan12Features{}, physicalDeviceVulkan13Features{}, physicalDeviceVideoDecodeVP9Features{}, queueFamilyProperties2{},
 	queueFamilyProperties{}, queueFamilyVideoProperties{}, queueFamilyQueryResultStatusProperties{}, physicalDeviceMemoryProperties{},
 	memoryType{}, memoryHeap{}, physicalDeviceExternalMemoryHostPropertiesEXT{}, memoryHostPointerPropertiesEXT{},
-	importMemoryHostPointerInfoEXT{}, externalMemoryBufferCreateInfo{}, deviceQueueCreateInfo{}, deviceCreateInfo{}, imageCreateInfo{},
+	importMemoryHostPointerInfoEXT{}, externalMemoryBufferCreateInfo{},
+	externalMemoryImageCreateInfo{}, exportMemoryAllocateInfo{}, memoryDedicatedAllocateInfo{}, memoryGetFdInfo{},
+	physicalDeviceIDProperties{}, physicalDeviceImageFormatInfo2{}, physicalDeviceExternalImageFormatInfo{}, imageFormatProperties{},
+	imageFormatProperties2{}, externalMemoryProperties{}, externalImageFormatProperties{}, imageCopy{}, deviceQueueCreateInfo{}, deviceCreateInfo{}, imageCreateInfo{},
 	imageViewCreateInfo{}, componentMapping{}, imageSubresourceRange{}, memoryRequirements{}, memoryAllocateInfo{}, bufferCreateInfo{},
 	commandPoolCreateInfo{}, commandBufferAllocateInfo{}, commandBufferBeginInfo{}, semaphoreCreateInfo{}, semaphoreTypeCreateInfo{},
 	semaphoreWaitInfo{}, queryPoolCreateInfo{}, imageMemoryBarrier2{}, memoryBarrier2{}, dependencyInfo{}, bufferImageCopy{},
@@ -93,7 +96,9 @@ var constants = map[string]int64{
 	"VK_SEMAPHORE_TYPE_TIMELINE":                                               semaphoreTimeline, "VK_TIMEOUT": resultTimeout, "VK_INCOMPLETE": resultIncomplete,
 	"VK_ERROR_VIDEO_PICTURE_LAYOUT_NOT_SUPPORTED_KHR": errorLayout, "VK_ERROR_VIDEO_PROFILE_OPERATION_NOT_SUPPORTED_KHR": errorOperation,
 	"VK_ERROR_VIDEO_PROFILE_FORMAT_NOT_SUPPORTED_KHR": errorFormat, "VK_ERROR_VIDEO_PROFILE_CODEC_NOT_SUPPORTED_KHR": errorCodec,
-	"VK_ERROR_INVALID_VIDEO_STD_PARAMETERS_KHR": errorStdParameters,
+	"VK_ERROR_INVALID_VIDEO_STD_PARAMETERS_KHR": errorStdParameters, "VK_FORMAT_R8G8_UNORM": formatRG8, "VK_FORMAT_R16_UNORM": formatR16,
+	"VK_FORMAT_R16G16_UNORM": formatRG16, "VK_IMAGE_USAGE_TRANSFER_DST_BIT": usageTransferDst, "VK_IMAGE_USAGE_SAMPLED_BIT": usageSampled,
+	"VK_QUEUE_FAMILY_EXTERNAL": familyExternal, "VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT": opaqueFD, "VK_IMAGE_LAYOUT_GENERAL": layoutGeneral,
 }
 
 // plain makes names of Go and C the same.

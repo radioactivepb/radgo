@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"git.radon.win/radon/radgo/internal/vidframe"
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/video"
 	"git.radon.win/radon/radgo/radlib/video/internal/vkvideo"
@@ -17,12 +18,16 @@ type vulkanVideo struct {
 	d *vkvideo.Decoder
 }
 
+func init() {
+	vidframe.SharedOf = func(f any) (vidframe.Shared, bool) { return vkvideo.SharedOf(f.(*video.Frame)) }
+}
+
 // openSystem opens the system's decoder.
 func openSystem(t media.Track, o Options) (backend, error) {
 	if o.OnlySoftware {
 		return nil, fmt.Errorf("%w: Vulkan Video is no software decoder", ErrUnsupported)
 	}
-	d, err := vkvideo.Open(t, vkvideo.Options{})
+	d, err := vkvideo.Open(t, vkvideo.Options{KeepOnCard: o.KeepOnCard})
 	if err != nil {
 		return nil, vulkanError(err)
 	}

@@ -20,6 +20,23 @@ type FD struct {
 	sent Result
 }
 
+// These are C's, cmsg with one descriptor.
+type (
+	cmsg struct {
+		length      uint64
+		level, kind int32
+		fd, _       int32
+	}
+	iovec  struct{ base, length uint64 }
+	msghdr struct {
+		name             uint64
+		nameLen, _       uint32
+		iov, iovLen      uint64
+		control, ctrlLen uint64
+		flags, _         int32
+	}
+)
+
 // SendFD adds the calls that pass the descriptor in the C int at p on to
 // the app and close it in the helper. The 8 bytes at p must be in the
 // batch's memory. Use Check on the call that fills the int, or set it to
@@ -30,20 +47,6 @@ func (b *Batch) SendFD(p Ptr) *FD {
 		return &FD{fd: -1, err: b.err}
 	}
 	c := &b.p.libc
-	type cmsg struct {
-		length      uint64
-		level, kind int32
-		fd          int32
-		_           int32
-	}
-	type iovec struct{ base, length uint64 }
-	type msghdr struct {
-		name             uint64
-		nameLen, _       uint32
-		iov, iovLen      uint64
-		control, ctrlLen uint64
-		flags, _         int32
-	}
 	cp, cm := New[cmsg](b)
 	*cm = cmsg{length: 20, level: syscall.SOL_SOCKET, kind: syscall.SCM_RIGHTS}
 	ip, iv := New[iovec](b)
@@ -116,3 +119,45 @@ func receiveFD(sock int) (int, error) {
 	}
 	return got[0], nil
 }
+
+// GiveFD passes a copy of the app's descriptor fd to the helper and returns its
+// number there. The helper keeps it until a call takes it over or CloseFD.
+func (p *Process) GiveFD(fd int) (uint64, error) {
+	p.giving.Lock() // or two could get each other's
+	defer p.giving.Unlock()
+	b := p.NewBatch()
+	defer b.Free()
+	cp, cm := New[cmsg](b)
+	cm.fd = -1
+	dp, _ := New[uint64](b)
+	ip, iv := New[iovec](b)
+	*iv = iovec{uint64(dp), 1}
+	mp, m := New[msghdr](b)
+	*m = msghdr{iov: uint64(ip), iovLen: 1, control: uint64(cp), ctrlLen: uint64(unsafe.Sizeof(cmsg{}))}
+	const cloexec, dontWait = 0x40000000, 0x40
+	r := b.Call(p.libc.recvmsg, 4, uint64(mp), cloexec|dontWait)
+	if err := p.sendFD(fd); err != nil {
+		return 0, err
+	}
+	if err := b.Run(); err != nil {
+		return 0, err
+	}
+	if int64(r.Uint64()) != 1 || cm.kind != syscall.SCM_RIGHTS || cm.fd < 0 {
+		return 0, errors.New("chelper: the helper didn't get the descriptor")
+	}
+	return uint64(cm.fd), nil
+}
+
+func (p *Process) sendFD(fd int) error {
+	p.runMu.Lock() // the socket stays open
+	defer p.runMu.Unlock()
+	if err := p.Err(); err != nil {
+		return err
+	}
+	const noSignal = 0x4000
+	_, err := syscall.SendmsgN(p.fdSock, []byte("d"), syscall.UnixRights(fd), nil, noSignal|syscall.MSG_DONTWAIT)
+	return os.NewSyscallError("sendmsg", err)
+}
+
+// CloseFD adds the call that closes a descriptor of the helper's.
+func (b *Batch) CloseFD(fd uint64) { b.Call(b.p.libc.close, fd) }

@@ -81,6 +81,9 @@ func newEffectsTest(t *testing.T, fake renderWlOptions, o Options) *effectsTest 
 	}
 	t.Cleanup(a.Close)
 	o.Width, o.Height = 300, 200
+	if o.Corners == CornersAuto {
+		o.Corners = CornersSquare // not what the desktop that runs the test has
+	}
 	w, err := a.NewWindow(o)
 	if err != nil {
 		t.Fatal(err)

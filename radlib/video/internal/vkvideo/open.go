@@ -182,7 +182,7 @@ func (d *Decoder) look(phys uint64, op uint32) (*gpu, error) {
 	b := d.b
 	b.Reset()
 	rp, driver := chelper.New[physicalDeviceDriverProperties](b)
-	driver.SType = 1000196000
+	*driver = physicalDeviceDriverProperties{SType: 1000196000}
 	pp, props := chelper.New[physicalDeviceProperties2](b)
 	*props = physicalDeviceProperties2{SType: 1000059001, PNext: rp}
 	b.Call(d.vk.GetPhysicalDeviceProperties2, phys, uint64(pp))
@@ -223,7 +223,7 @@ func (d *Decoder) look(phys uint64, op uint32) (*gpu, error) {
 	vp, videos := chelper.Slice[queueFamilyVideoProperties](b, maxFamilies)
 	sp, status := chelper.Slice[queueFamilyQueryResultStatusProperties](b, maxFamilies)
 	for i := range families {
-		status[i].SType = 1000023016
+		status[i] = queueFamilyQueryResultStatusProperties{SType: 1000023016}
 		videos[i] = queueFamilyVideoProperties{SType: 1000023012, PNext: at(sp, status, i)}
 		families[i] = queueFamilyProperties2{SType: 1000059005, PNext: at(vp, videos, i)}
 	}
@@ -306,7 +306,7 @@ func (d *Decoder) createDevice(op uint32) error {
 	mp, mem := chelper.New[physicalDeviceMemoryProperties](b)
 	b.Call(d.vk.GetPhysicalDeviceMemoryProperties, g.phys, uint64(mp))
 	host, hostProps := chelper.New[physicalDeviceExternalMemoryHostPropertiesEXT](b)
-	hostProps.SType = 1000178002
+	*hostProps = physicalDeviceExternalMemoryHostPropertiesEXT{SType: 1000178002}
 	pp, props := chelper.New[physicalDeviceProperties2](b)
 	*props = physicalDeviceProperties2{SType: 1000059001, PNext: host}
 	enable := needed(op)

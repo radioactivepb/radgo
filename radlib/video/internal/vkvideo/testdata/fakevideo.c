@@ -516,7 +516,7 @@ static VKAPI_ATTR void VKAPI_CALL CmdBeginVideoCodingKHR_(VkCommandBuffer c, con
 	struct session *s = (struct session *)b->videoSession;
 	struct params *p = (struct params *)b->videoSessionParameters;
 	if (now.s) wrong("a scope in a scope");
-	if (!s->live || !p || !p->live || p->s != s) wrong("a dead session or parameters of another");
+	if (!s->live || (s->op == 8 ? !!p : !p || !p->live || p->s != s)) wrong("a dead session or parameters of another");
 	now.s = s, now.n = 0, now.decoded = 0, now.query = -1;
 	for (uint32_t i = 0; i < b->referenceSlotCount; i++) {
 		const VkVideoReferenceSlotInfoKHR *r = &b->pReferenceSlots[i];

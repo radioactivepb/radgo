@@ -247,7 +247,7 @@ func (r *recorder) decode(cb uint64, i int, p *picture, out *texture) {
 		b.Call(d.dv.CmdEndQuery, cb, s.queries, uint64(2*r.job+i))
 	}
 	ep, end := chelper.New[videoEndCodingInfo](b)
-	end.SType = 1000023009
+	*end = videoEndCodingInfo{SType: 1000023009}
 	b.Call(d.dv.CmdEndVideoCodingKHR, cb, uint64(ep))
 }
 

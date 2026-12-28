@@ -440,6 +440,10 @@ func (d *Decoder) send(pics []*picture, packet media.Packet) error {
 		}
 	}()
 	for i, p := range pics {
+		p.grain = p.grain && s.caps.grain
+		if p.coded.X < s.caps.min.X || p.coded.Y < s.caps.min.Y {
+			return fmt.Errorf("%w: a picture of %d x %d, the driver decodes from %d x %d", ErrUnsupported, p.coded.X, p.coded.Y, s.caps.min.X, s.caps.min.Y)
+		}
 		refs, err := s.present(p)
 		if err != nil {
 			if missing = err; s.grows {

@@ -97,7 +97,7 @@ func (d *Decoder) importBuffer(k *chelper.Block, size int, usage uint32) (f buff
 		}
 	}()
 	pp, props := chelper.New[memoryHostPointerPropertiesEXT](b)
-	props.SType = 1000178001
+	*props = memoryHostPointerPropertiesEXT{SType: 1000178001}
 	b.Call(d.dv.GetMemoryHostPointerPropertiesEXT, d.dev, hostPointer, uint64(k.Ptr), uint64(pp)).Check()
 	ep, e := chelper.New[externalMemoryBufferCreateInfo](b)
 	*e = externalMemoryBufferCreateInfo{SType: 1000072000, HandleTypes: hostPointer}

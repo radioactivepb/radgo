@@ -21,6 +21,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media/matroska"
 	"git.radon.win/radon/radgo/radlib/media/mp4"
 	"git.radon.win/radon/radgo/radlib/video"
+	"git.radon.win/radon/radgo/radlib/video/internal/streamtest"
 )
 
 // These tests run the decoder over testdata/fakevideo.c, a Vulkan layer that
@@ -61,6 +62,21 @@ func readFile(t testing.TB, path string) (media.Track, []media.Packet) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if strings.HasSuffix(path, ".ivf") {
+		data, err := streamtest.IVF(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		k := media.Track{Kind: media.KindVideo, Codec: media.CodecVP9, Timescale: 30}
+		if string(b[8:12]) == "AV01" {
+			k.Codec = media.CodecAV1
+		}
+		var ps []media.Packet
+		for i, d := range data {
+			ps = append(ps, media.Packet{PTS: int64(i), DTS: int64(i), Duration: 1, Data: d})
+		}
+		return k, ps
 	}
 	var r media.Demuxer
 	if strings.HasSuffix(path, ".mp4") {
@@ -157,7 +173,11 @@ func loadClip(t testing.TB, path string, data *bytes.Buffer) *clip {
 			format = "p010le"
 		}
 	}
-	raw := ffmpeg(t, "-v", "error", "-i", path, "-autoscale", "0", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", format, "-")
+	decoder := []string{"-v", "error"}
+	if c.track.Codec == media.CodecVP9 {
+		decoder = append(decoder, "-c:v", "libvpx-vp9") // ffmpeg's own shows every layer of a picture
+	}
+	raw := ffmpeg(t, append(decoder, "-i", path, "-autoscale", "0", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", format, "-")...)
 	for _, s := range order {
 		w, h := s.look.crop.Dx(), s.look.crop.Dy()
 		size := w * h * bytesPer
@@ -220,6 +240,16 @@ var fakePaths = []string{
 	"../h264/testdata/bff.mp4", "../h264/testdata/fakeinterlaced.mp4", "../h264/testdata/crop.mp4", "../h264/testdata/slices.mp4",
 	"../h264/testdata/high10.mp4", "../h264/testdata/gray.mp4", "../h264/testdata/vui.mp4", "../h264/testdata/baseline.mp4",
 	sharedClips + "h264.mp4", sharedClips + "h264-full.mp4", sharedClips + "h264-sizes.mp4",
+	"../h265/testdata/opengop.mp4", "../h265/testdata/idr.mp4", "../h265/testdata/slices.mp4", "../h265/testdata/weighted.mp4",
+	"../h265/testdata/scaling.mp4", "../h265/testdata/lists.mp4", "../h265/testdata/main10.mp4", "../h265/testdata/hd.mp4",
+	"../h265/testdata/field.mp4", "../h265/testdata/layers.mp4", "../h265/testdata/refresh.mp4",
+	sharedClips + "h265.mp4", sharedClips + "h265-full.mp4", sharedClips + "h265-10.mp4",
+	"../vp9/testdata/altref.ivf", "../vp9/testdata/intraonly.ivf", "../vp9/testdata/lossless.ivf", "../vp9/testdata/resize.ivf",
+	"../vp9/testdata/roi.ivf", "../vp9/testdata/svc.ivf", "../vp9/testdata/tiles.ivf", sharedClips + "vp9.webm", sharedClips + "vp9-10.mp4",
+	"../av1hdr/testdata/10bit.ivf", "../av1hdr/testdata/altref.ivf", "../av1hdr/testdata/fwdkf.ivf", "../av1hdr/testdata/grain.ivf",
+	"../av1hdr/testdata/qm.ivf", "../av1hdr/testdata/resize.ivf", "../av1hdr/testdata/screen.ivf", "../av1hdr/testdata/sframe.ivf",
+	"../av1hdr/testdata/still.ivf", "../av1hdr/testdata/superres.ivf", "../av1hdr/testdata/svc.ivf", "../av1hdr/testdata/svt.ivf",
+	"../av1hdr/testdata/tiles.ivf", "../av1hdr/testdata/timing.ivf", sharedClips + "av1.mp4",
 }
 
 func TestMain(m *testing.M) {
@@ -230,9 +260,8 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// newFake builds the layer and makes the environment use it. The validation
-// layer goes on top if validate is set and it is installed.
-func newFake(t *testing.T, validate bool, env ...string) *fake {
+// newFake builds the layer.
+func newFake(t *testing.T) *fake {
 	t.Helper()
 	theFake.once.Do(func() {
 		cc, err := exec.LookPath("cc")
@@ -277,6 +306,13 @@ func newFake(t *testing.T, validate bool, env ...string) *fake {
 	if f == nil {
 		missing(t, theFake.skip)
 	}
+	return f
+}
+
+// use makes the environment use the layer. The validation layer goes on top if
+// validate is set and it is installed.
+func (f *fake) use(t *testing.T, validate bool, env ...string) {
+	t.Helper()
 	layers := "VK_LAYER_RADGO_fake_video"
 	if _, err := os.Stat("/usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json"); err == nil && validate {
 		layers = "VK_LAYER_KHRONOS_validation:" + layers
@@ -292,7 +328,6 @@ func newFake(t *testing.T, validate bool, env ...string) *fake {
 		k, v, _ := strings.Cut(e, "=")
 		t.Setenv(k, v)
 	}
-	return f
 }
 
 // complaints collects what the layers print.
@@ -405,9 +440,11 @@ var ways = []struct {
 func TestFake(t *testing.T) {
 	for _, w := range ways {
 		t.Run(w.name, func(t *testing.T) {
-			f := newFake(t, true, w.env...)
+			f := newFake(t)
 			for _, c := range f.clips {
-				t.Run(c.name, func(t *testing.T) {
+				t.Run(string(c.track.Codec)+"/"+c.name, func(t *testing.T) {
+					// The validation layer of 2024 knows nothing of the other two.
+					f.use(t, c.track.Codec == media.CodecH264 || c.track.Codec == media.CodecH265, w.env...)
 					play(t, openFake(t, c, w.o), c, c.packets)
 				})
 			}

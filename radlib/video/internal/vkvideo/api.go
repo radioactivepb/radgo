@@ -73,7 +73,7 @@ const (
 
 	typeDiscrete, typeIntegrated, typeCPU = 2, 1, 4
 
-	driverRADV, driverNVIDIA, driverANV, driverNVK = 3, 4, 5, 23
+	driverRADV, driverNVIDIA, driverANV, driverNVK = 3, 4, 6, 24
 
 	opH264, opH265, opAV1, opVP9 = 1, 2, 4, 8
 

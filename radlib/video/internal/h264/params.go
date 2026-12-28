@@ -412,13 +412,21 @@ var aspectRatios = [...][2]uint16{
 // SampleAspect returns the shape of a pixel, or 0, 0 if it isn't known.
 func (s *SPS) SampleAspect() (w, h int) {
 	v := s.VUI
+	if v == nil || !v.AspectRatioInfoPresent {
+		return 0, 0
+	}
+	return SampleAspect(uint8(v.AspectRatioIdc), v.SarWidth, v.SarHeight)
+}
+
+// SampleAspect returns the shape that an aspect_ratio_idc stands for, with
+// sar_width and sar_height, or zeros if it isn't known (table E-1, which is
+// that of H.265 too).
+func SampleAspect(idc uint8, width, height uint16) (w, h int) {
 	switch {
-	case v == nil || !v.AspectRatioInfoPresent:
-	case v.AspectRatioIdc == 255 && v.SarWidth != 0 && v.SarHeight != 0:
-		return int(v.SarWidth), int(v.SarHeight)
-	case int(v.AspectRatioIdc) < len(aspectRatios):
-		a := aspectRatios[v.AspectRatioIdc]
-		return int(a[0]), int(a[1])
+	case idc == 255 && width != 0 && height != 0:
+		return int(width), int(height)
+	case int(idc) < len(aspectRatios):
+		return int(aspectRatios[idc][0]), int(aspectRatios[idc][1])
 	}
 	return 0, 0
 }

@@ -143,7 +143,7 @@ func (d *Decoder) bindSession(s *session) error {
 	*n = most
 	rp, needs := chelper.Slice[videoSessionMemoryRequirements](b, most)
 	for i := range needs {
-		needs[i].SType = 1000023003
+		needs[i] = videoSessionMemoryRequirements{SType: 1000023003}
 	}
 	b.Call(d.dv.GetVideoSessionMemoryRequirementsKHR, d.dev, s.handle, uint64(np), uint64(rp)).Check()
 	if err := d.run(0); err != nil {
@@ -246,7 +246,7 @@ func (d *Decoder) kill(s *session) {
 // setParams makes the parameter sets of p those of the session.
 func (d *Decoder) setParams(p *picture) error {
 	s, b := d.s, d.b
-	if s.params != 0 && s.paramsKey == p.params {
+	if p.makeParams == nil || s.params != 0 && s.paramsKey == p.params { // VP9 has none
 		return nil
 	}
 	cp, c := chelper.New[videoSessionParametersCreateInfo](b)

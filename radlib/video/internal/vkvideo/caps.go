@@ -120,20 +120,20 @@ func (d *Decoder) query(g *gpu, s *stream, grain bool) (capabilities, error) {
 	cp, caps := chelper.New[videoCapabilities](b)
 	dp, decode := chelper.New[videoDecodeCapabilities](b)
 	*caps = videoCapabilities{SType: 1000023001, PNext: dp}
-	decode.SType = 1000024001
+	*decode = videoDecodeCapabilities{SType: 1000024001}
 	switch s.op {
 	case opH264:
 		p, v := chelper.New[videoDecodeH264Capabilities](b)
-		v.SType, decode.PNext = 1000040000, p
+		*v, decode.PNext = videoDecodeH264Capabilities{SType: 1000040000}, p
 	case opH265:
 		p, v := chelper.New[videoDecodeH265Capabilities](b)
-		v.SType, decode.PNext = 1000187000, p
+		*v, decode.PNext = videoDecodeH265Capabilities{SType: 1000187000}, p
 	case opAV1:
 		p, v := chelper.New[videoDecodeAV1Capabilities](b)
-		v.SType, decode.PNext = 1000512000, p
+		*v, decode.PNext = videoDecodeAV1Capabilities{SType: 1000512000}, p
 	case opVP9:
 		p, v := chelper.New[videoDecodeVP9Capabilities](b)
-		v.SType, decode.PNext = 1000514001, p
+		*v, decode.PNext = videoDecodeVP9Capabilities{SType: 1000514001}, p
 	}
 	b.Call(d.vk.GetPhysicalDeviceVideoCapabilitiesKHR, g.phys, uint64(s.writeProfile(b, grain)), uint64(cp)).Check()
 	if err := d.run(0); err != nil {
@@ -212,7 +212,7 @@ func (d *Decoder) imageFormat(g *gpu, s *stream, grain bool, usage uint32) (imag
 	*n = most
 	fp, formats := chelper.Slice[videoFormatProperties](b, most)
 	for i := range formats {
-		formats[i].SType = 1000023015
+		formats[i] = videoFormatProperties{SType: 1000023015}
 	}
 	b.Call(d.vk.GetPhysicalDeviceVideoFormatPropertiesKHR, g.phys, uint64(ip), uint64(np), uint64(fp)).Check()
 	if err := d.run(0); err != nil {

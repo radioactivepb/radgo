@@ -3,12 +3,26 @@ package decode_test
 import (
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/video"
 	"git.radon.win/radon/radgo/radlib/video/decode"
 )
+
+// The video unit of a virtual Mac, as GitHub's runners with Apple's chips are,
+// now and then fails a picture with kIOReturnError: about one session in 600,
+// also with one picture at a time, and never with OnlySoftware.
+func init() {
+	runnerFault = func(err error) string {
+		virtual, _ := syscall.SysctlUint32("kern.hv_vmm_present")
+		if err == nil || virtual != 1 || !strings.Contains(err.Error(), "OSStatus -536870212") {
+			return ""
+		}
+		return "the virtual machine's video unit failed: " + err.Error()
+	}
+}
 
 // Every Mac decodes H.264 and H.265, and Apple's own chips VP9 too, so there
 // they aren't skipped.
@@ -34,6 +48,10 @@ func TestMacCodecs(t *testing.T) {
 		frames := 0
 		for _, p := range f.packets {
 			out, err := d.Decode(p)
+			if why := runnerFault(err); why != "" {
+				t.Log(why)
+				break
+			}
 			if err != nil {
 				t.Errorf("%s: %v", c.name, err)
 			}

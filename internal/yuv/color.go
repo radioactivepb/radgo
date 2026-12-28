@@ -32,6 +32,7 @@ type Samples struct {
 	Bits  int  // significant bits
 	Shift uint // how far left they are in a 16-bit word
 	Gray  bool // there is no chroma
+	GBR   bool // the planes are green, blue and red
 }
 
 // Conversion makes red, green and blue of samples.
@@ -110,6 +111,12 @@ func For(c media.ColorInfo, s Samples, w, h int) Conversion {
 	full := 255.0
 	if v.Tables = tablesFor(c); v.Tables != nil {
 		full = TableSize - 1
+	}
+	if s.GBR {
+		for i, plane := range [3]int{2, 0, 1} {
+			v.M[i][plane], v.M[i][3] = full/lumaRange, -full*low/lumaRange
+		}
+		return v
 	}
 	for i, r := range rows {
 		v.M[i] = [4]float64{

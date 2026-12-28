@@ -385,6 +385,7 @@ func (p *frameParser) uncompressedHeader() error {
 	} else if err := p.interRefs(); err != nil {
 		return err
 	}
+	h.OrderHints = p.orderHints // an intra frame keeps the last ones
 	if s.ReducedStillPictureHeader || h.DisableCdfUpdate {
 		h.DisableFrameEndUpdateCdf = true
 	} else {

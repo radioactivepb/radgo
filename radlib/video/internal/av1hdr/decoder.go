@@ -19,6 +19,11 @@
 // a slot longer calls Hold and sets Extra to the number of slots it may hold
 // at once.
 //
+// A hardware decoder that adds film grain does so while decoding, into
+// another picture than the reference. For show_existing_frame there is then
+// nothing to decode: the caller shows the grained picture it made of
+// ShownSlot, and so keeps one for each slot.
+//
 // A packet of a stream with several spatial layers holds several shown
 // pictures; libaom and dav1d by default output only the last.
 package av1hdr
@@ -158,7 +163,8 @@ type pending struct {
 // Decoder follows the state of one AV1 stream. The zero value is ready.
 type Decoder struct {
 	// Extra is the number of slots beyond NumSlots, for a caller that holds
-	// slots. It is read at the first Decode and after Reset.
+	// slots. It is read at the first Decode and after Reset; slots are never
+	// taken away.
 	Extra int
 	// OperatingPoint selects the operating point of a scalable stream; 0,
 	// the default, is all layers or the best.

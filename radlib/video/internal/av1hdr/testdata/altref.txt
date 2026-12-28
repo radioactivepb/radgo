@@ -22,7 +22,7 @@ packet 1: 128x96@2+836 slot 1 type 1 refs [0 0 0 0 0 0 0] refresh 02 free [2 3 4
   info {FrameType:1 OrderHint:16 SavedOrderHints:[0 0 0 0 0 0 0 0] RefFrameSignBias:0 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
   header 5+19 tiles 0,0:24+814
 packet 1: 128x96@838+354 slot 2 type 1 refs [0 0 0 0 0 0 1] refresh 04 free [3 4 5 6 7 8]
-  layer 0/0 showable true resilient false screen true intmv false intrabc false order 8 hints [0 0 0 0 0 0 0 0] bias 80 primary 7
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 8 hints [0 0 0 0 0 0 0 16] bias 80 primary 7
   size 128/128 render 128x96 superres false 8 mi 32x24 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
   tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 32] MiRowStarts:[0 24] WidthInSbsMinus1:[1] HeightInSbsMinus1:[1] ContextUpdateTileID:0 TileSizeBytes:0}
   q {BaseQIdx:150 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq true 2 dlf false 0 false lossless false false
@@ -33,7 +33,7 @@ packet 1: 128x96@838+354 slot 2 type 1 refs [0 0 0 0 0 0 1] refresh 04 free [3 4
   info {FrameType:1 OrderHint:8 SavedOrderHints:[0 0 0 0 0 0 0 16] RefFrameSignBias:128 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
   header 841+18 tiles 0,0:859+333
 packet 1: 128x96@1192+220 slot 3 type 1 refs [0 0 0 0 2 0 1] refresh 08 free [4 5 6 7 8]
-  layer 0/0 showable true resilient false screen true intmv false intrabc false order 4 hints [0 0 0 0 0 0 0 0] bias a0 primary 4
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 4 hints [0 0 0 0 0 8 0 16] bias a0 primary 4
   size 128/128 render 128x96 superres false 8 mi 32x24 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
   tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 32] MiRowStarts:[0 24] WidthInSbsMinus1:[1] HeightInSbsMinus1:[1] ContextUpdateTileID:0 TileSizeBytes:0}
   q {BaseQIdx:163 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq true 2 dlf false 0 false lossless false false
@@ -44,7 +44,7 @@ packet 1: 128x96@1192+220 slot 3 type 1 refs [0 0 0 0 2 0 1] refresh 08 free [4 
   info {FrameType:1 OrderHint:4 SavedOrderHints:[0 0 0 0 0 8 0 16] RefFrameSignBias:160 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
   header 1195+18 tiles 0,0:1213+199
 packet 1: 128x96@1412+138 slot 4 type 1 refs [0 0 0 0 3 2 1] refresh 10 free [5 6 7 8]
-  layer 0/0 showable true resilient false screen true intmv false intrabc false order 2 hints [0 0 0 0 0 0 0 0] bias e0 primary 4
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 2 hints [0 0 0 0 0 4 8 16] bias e0 primary 4
   size 128/128 render 128x96 superres false 8 mi 32x24 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
   tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 32] MiRowStarts:[0 24] WidthInSbsMinus1:[1] HeightInSbsMinus1:[1] ContextUpdateTileID:0 TileSizeBytes:0}
   q {BaseQIdx:170 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
@@ -55,7 +55,7 @@ packet 1: 128x96@1412+138 slot 4 type 1 refs [0 0 0 0 3 2 1] refresh 10 free [5 
   info {FrameType:1 OrderHint:2 SavedOrderHints:[0 0 0 0 0 4 8 16] RefFrameSignBias:224 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
   header 1415+18 tiles 0,0:1433+117
 packet 1: 128x96@1550+148 slot 5 show 5 type 1 refs [0 0 2 0 4 3 1] refresh 20 free [6 7 8]
-  layer 0/0 showable true resilient false screen true intmv false intrabc false order 1 hints [0 0 0 0 0 0 0 0] bias e8 primary 7
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 1 hints [0 0 0 8 0 2 4 16] bias e8 primary 7
   size 128/128 render 128x96 superres false 8 mi 32x24 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
   tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 32] MiRowStarts:[0 24] WidthInSbsMinus1:[1] HeightInSbsMinus1:[1] ContextUpdateTileID:0 TileSizeBytes:0}
   q {BaseQIdx:173 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
@@ -67,7 +67,7 @@ packet 1: 128x96@1550+148 slot 5 show 5 type 1 refs [0 0 2 0 4 3 1] refresh 20 f
   header 1553+18 tiles 0,0:1571+127
 packet 2: 128x96@2+3 slot -1 show 4 existing 4 type 1 refresh 00 free [6 7 8]
 packet 3: 128x96@2+103 slot 6 show 6 type 1 refs [4 5 0 0 3 2 1] refresh 40 free [7 8]
-  layer 0/0 showable true resilient false screen true intmv false intrabc false order 3 hints [0 0 0 0 0 0 0 0] bias e0 primary 1
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 3 hints [0 2 1 0 0 4 8 16] bias e0 primary 1
   size 128/128 render 128x96 superres false 8 mi 32x24 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
   tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 32] MiRowStarts:[0 24] WidthInSbsMinus1:[1] HeightInSbsMinus1:[1] ContextUpdateTileID:0 TileSizeBytes:0}
   q {BaseQIdx:173 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
@@ -79,7 +79,7 @@ packet 3: 128x96@2+103 slot 6 show 6 type 1 refs [4 5 0 0 3 2 1] refresh 40 free
   header 4+18 tiles 0,0:22+83
 packet 4: 128x96@2+3 slot -1 show 3 existing 3 type 1 refresh 00 free [7 8]
 packet 5: 128x96@2+154 slot 7 type 1 refs [3 6 4 0 2 5 1] refresh 80 free [8]
-  layer 0/0 showable true resilient false screen true intmv false intrabc false order 6 hints [0 0 0 0 0 0 0 0] bias a0 primary 2
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 6 hints [0 4 3 2 0 8 1 16] bias a0 primary 2
   size 128/128 render 128x96 superres false 8 mi 32x24 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
   tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 32] MiRowStarts:[0 24] WidthInSbsMinus1:[1] HeightInSbsMinus1:[1] ContextUpdateTileID:0 TileSizeBytes:0}
   q {BaseQIdx:170 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq true 2 dlf false 0 false lossless false false
@@ -90,7 +90,7 @@ packet 5: 128x96@2+154 slot 7 type 1 refs [3 6 4 0 2 5 1] refresh 80 free [8]
   info {FrameType:1 OrderHint:6 SavedOrderHints:[0 4 3 2 0 8 1 16] RefFrameSignBias:160 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
   header 5+18 tiles 0,0:23+133
 packet 5: 128x96@156+140 slot 8 show 8 type 1 refs [3 6 4 0 7 2 1] refresh 20 free [5]
-  layer 0/0 showable true resilient false screen true intmv false intrabc false order 5 hints [0 0 0 0 0 0 0 0] bias e0 primary 1
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 5 hints [0 4 3 2 0 6 8 16] bias e0 primary 1
   size 128/128 render 128x96 superres false 8 mi 32x24 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
   tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 32] MiRowStarts:[0 24] WidthInSbsMinus1:[1] HeightInSbsMinus1:[1] ContextUpdateTileID:0 TileSizeBytes:0}
   q {BaseQIdx:173 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
@@ -102,7 +102,7 @@ packet 5: 128x96@156+140 slot 8 show 8 type 1 refs [3 6 4 0 7 2 1] refresh 20 fr
   header 159+18 tiles 0,0:177+119
 packet 6: 128x96@2+3 slot -1 show 7 existing 7 type 1 refresh 00 free [5]
 packet 7: 128x96@2+137 slot 5 show 5 type 1 refs [7 8 3 0 2 6 1] refresh 10 free [4]
-  layer 0/0 showable true resilient false screen true intmv false intrabc false order 7 hints [0 0 0 0 0 0 0 0] bias a0 primary 1
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 7 hints [0 6 5 4 0 8 3 16] bias a0 primary 1
   size 128/128 render 128x96 superres false 8 mi 32x24 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
   tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 32] MiRowStarts:[0 24] WidthInSbsMinus1:[1] HeightInSbsMinus1:[1] ContextUpdateTileID:0 TileSizeBytes:0}
   q {BaseQIdx:173 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
@@ -114,7 +114,7 @@ packet 7: 128x96@2+137 slot 5 show 5 type 1 refs [7 8 3 0 2 6 1] refresh 10 free
   header 5+18 tiles 0,0:23+116
 packet 8: 128x96@2+3 slot -1 show 2 existing 2 type 1 refresh 00 free [4]
 packet 9: 128x96@2+250 slot 4 type 1 refs [2 5 7 0 8 3 1] refresh 40 free [6]
-  layer 0/0 showable true resilient false screen true intmv false intrabc false order 12 hints [0 0 0 0 0 0 0 0] bias 80 primary 2
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 12 hints [0 8 7 6 0 5 4 16] bias 80 primary 2
   size 128/128 render 128x96 superres false 8 mi 32x24 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
   tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 32] MiRowStarts:[0 24] WidthInSbsMinus1:[1] HeightInSbsMinus1:[1] ContextUpdateTileID:0 TileSizeBytes:0}
   q {BaseQIdx:163 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq true 2 dlf false 0 false lossless false false
@@ -125,7 +125,7 @@ packet 9: 128x96@2+250 slot 4 type 1 refs [2 5 7 0 8 3 1] refresh 40 free [6]
   info {FrameType:1 OrderHint:12 SavedOrderHints:[0 8 7 6 0 5 4 16] RefFrameSignBias:128 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
   header 5+18 tiles 0,0:23+229
 packet 9: 128x96@252+142 slot 6 type 1 refs [2 5 7 0 4 8 1] refresh 08 free [3]
-  layer 0/0 showable true resilient false screen true intmv false intrabc false order 10 hints [0 0 0 0 0 0 0 0] bias a0 primary 4
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 10 hints [0 8 7 6 0 12 5 16] bias a0 primary 4
   size 128/128 render 128x96 superres false 8 mi 32x24 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
   tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 32] MiRowStarts:[0 24] WidthInSbsMinus1:[1] HeightInSbsMinus1:[1] ContextUpdateTileID:0 TileSizeBytes:0}
   q {BaseQIdx:170 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq true 2 dlf false 0 false lossless false false
@@ -136,7 +136,7 @@ packet 9: 128x96@252+142 slot 6 type 1 refs [2 5 7 0 4 8 1] refresh 08 free [3]
   info {FrameType:1 OrderHint:10 SavedOrderHints:[0 8 7 6 0 12 5 16] RefFrameSignBias:160 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
   header 255+18 tiles 0,0:273+121
 packet 9: 128x96@394+132 slot 3 show 3 type 1 refs [2 5 7 0 6 4 1] refresh 20 free [8]
-  layer 0/0 showable true resilient false screen true intmv false intrabc false order 9 hints [0 0 0 0 0 0 0 0] bias e0 primary 1
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 9 hints [0 8 7 6 0 10 12 16] bias e0 primary 1
   size 128/128 render 128x96 superres false 8 mi 32x24 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
   tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 32] MiRowStarts:[0 24] WidthInSbsMinus1:[1] HeightInSbsMinus1:[1] ContextUpdateTileID:0 TileSizeBytes:0}
   q {BaseQIdx:173 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
@@ -148,7 +148,7 @@ packet 9: 128x96@394+132 slot 3 show 3 type 1 refs [2 5 7 0 6 4 1] refresh 20 fr
   header 397+18 tiles 0,0:415+111
 packet 10: 128x96@2+3 slot -1 show 6 existing 3 type 1 refresh 00 free [8]
 packet 11: 128x96@2+143 slot 8 show 8 type 1 refs [6 3 2 0 4 5 1] refresh 80 free [7]
-  layer 0/0 showable true resilient false screen true intmv false intrabc false order 11 hints [0 0 0 0 0 0 0 0] bias a0 primary 1
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 11 hints [0 10 9 8 0 12 7 16] bias a0 primary 1
   size 128/128 render 128x96 superres false 8 mi 32x24 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
   tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 32] MiRowStarts:[0 24] WidthInSbsMinus1:[1] HeightInSbsMinus1:[1] ContextUpdateTileID:0 TileSizeBytes:0}
   q {BaseQIdx:173 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
@@ -160,7 +160,7 @@ packet 11: 128x96@2+143 slot 8 show 8 type 1 refs [6 3 2 0 4 5 1] refresh 80 fre
   header 5+18 tiles 0,0:23+122
 packet 12: 128x96@2+3 slot -1 show 4 existing 6 type 1 refresh 00 free [7]
 packet 13: 128x96@2+160 slot 7 type 1 refs [4 8 6 0 3 2 1] refresh 10 free [5]
-  layer 0/0 showable true resilient false screen true intmv false intrabc false order 14 hints [0 0 0 0 0 0 0 0] bias 80 primary 2
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 14 hints [0 12 11 10 0 9 8 16] bias 80 primary 2
   size 128/128 render 128x96 superres false 8 mi 32x24 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
   tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 32] MiRowStarts:[0 24] WidthInSbsMinus1:[1] HeightInSbsMinus1:[1] ContextUpdateTileID:0 TileSizeBytes:0}
   q {BaseQIdx:170 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
@@ -171,7 +171,7 @@ packet 13: 128x96@2+160 slot 7 type 1 refs [4 8 6 0 3 2 1] refresh 10 free [5]
   info {FrameType:1 OrderHint:14 SavedOrderHints:[0 12 11 10 0 9 8 16] RefFrameSignBias:128 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
   header 5+18 tiles 0,0:23+139
 packet 13: 128x96@162+137 slot 5 show 5 type 1 refs [4 8 6 0 7 3 1] refresh 04 free [2]
-  layer 0/0 showable true resilient false screen true intmv false intrabc false order 13 hints [0 0 0 0 0 0 0 0] bias a0 primary 1
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 13 hints [0 12 11 10 0 14 9 16] bias a0 primary 1
   size 128/128 render 128x96 superres false 8 mi 32x24 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
   tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 32] MiRowStarts:[0 24] WidthInSbsMinus1:[1] HeightInSbsMinus1:[1] ContextUpdateTileID:0 TileSizeBytes:0}
   q {BaseQIdx:173 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
@@ -183,7 +183,7 @@ packet 13: 128x96@162+137 slot 5 show 5 type 1 refs [4 8 6 0 7 3 1] refresh 04 f
   header 165+18 tiles 0,0:183+116
 packet 14: 128x96@2+3 slot -1 show 7 existing 4 type 1 refresh 00 free [2]
 packet 15: 128x96@2+156 slot 2 show 2 type 1 refs [7 5 4 0 8 6 1] refresh 20 free [3]
-  layer 0/0 showable true resilient false screen true intmv false intrabc false order 15 hints [0 0 0 0 0 0 0 0] bias 80 primary 1
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 15 hints [0 14 13 12 0 11 10 16] bias 80 primary 1
   size 128/128 render 128x96 superres false 8 mi 32x24 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
   tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 32] MiRowStarts:[0 24] WidthInSbsMinus1:[1] HeightInSbsMinus1:[1] ContextUpdateTileID:0 TileSizeBytes:0}
   q {BaseQIdx:173 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
@@ -194,7 +194,7 @@ packet 15: 128x96@2+156 slot 2 show 2 type 1 refs [7 5 4 0 8 6 1] refresh 20 fre
   info {FrameType:1 OrderHint:15 SavedOrderHints:[0 14 13 12 0 11 10 16] RefFrameSignBias:128 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
   header 5+18 tiles 0,0:23+135
 packet 16: 128x96@2+22 slot 3 show 3 type 1 refs [2 7 5 0 4 8 1] refresh 00 free [3]
-  layer 0/0 showable true resilient false screen true intmv false intrabc false order 16 hints [0 0 0 0 0 0 0 0] bias 00 primary 0
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 16 hints [0 15 14 13 0 12 11 16] bias 00 primary 0
   size 128/128 render 128x96 superres false 8 mi 32x24 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
   tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 32] MiRowStarts:[0 24] WidthInSbsMinus1:[1] HeightInSbsMinus1:[1] ContextUpdateTileID:0 TileSizeBytes:0}
   q {BaseQIdx:176 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
@@ -205,7 +205,7 @@ packet 16: 128x96@2+22 slot 3 show 3 type 1 refs [2 7 5 0 4 8 1] refresh 00 free
   info {FrameType:1 OrderHint:16 SavedOrderHints:[0 15 14 13 0 12 11 16] RefFrameSignBias:0 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
   header 4+17 tiles 0,0:21+3
 packet 17: 128x96@2+161 slot 3 show 3 type 1 refs [2 7 5 1 0 4 8] refresh 08 free [6]
-  layer 0/0 showable true resilient false screen true intmv false intrabc false order 17 hints [0 0 0 0 0 0 0 0] bias 00 primary 4
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 17 hints [0 15 14 13 16 0 12 11] bias 00 primary 4
   size 128/128 render 128x96 superres false 8 mi 32x24 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
   tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 32] MiRowStarts:[0 24] WidthInSbsMinus1:[1] HeightInSbsMinus1:[1] ContextUpdateTileID:0 TileSizeBytes:0}
   q {BaseQIdx:176 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false

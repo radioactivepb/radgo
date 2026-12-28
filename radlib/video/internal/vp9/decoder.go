@@ -103,7 +103,8 @@ type slotState struct {
 // Decoder follows the state of one VP9 stream. The zero value is ready.
 type Decoder struct {
 	// Extra is the number of slots beyond NumSlots, for a caller that holds
-	// slots. It is read at the first Decode and after Reset.
+	// slots. It is read at the first Decode and after Reset; slots are never
+	// taken away.
 	Extra int
 
 	started bool

@@ -22,6 +22,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`widget/inspect`](../widget/inspect) | is a debugging overlay for a radui window, for app developers working on layout, focus, accessibility and repaint cost. |
 | [`widget/lspedit`](../widget/lspedit) | gives a widget.CodeEditor the features of a language server, through radlib's net/lsp: diagnostics as gutter marks and wavy underlines, completion, hover text, signature help, go to definition, find references, rename, formatting and quick fixes. |
 | [`widget/pdfexport`](../widget/pdfexport) | prints radui widget trees to PDF: a Markdown document, a report, a form, anything built from widgets. |
+| [`widget/playerview`](../widget/playerview) | is a video player for a radui window: the picture and the controls over it. |
 | [`widget/print`](../widget/print) | prints through the desktop's own print dialog: a radui widget tree (laid out on pages by widget/pdfexport) or a PDF the app already has. |
 | [`widget/spellcheck`](../widget/spellcheck) | marks misspelled words in a radui TextArea with a wavy underline and offers corrections, using radlib-go's text/spell (Hunspell dictionaries, as LibreOffice, Firefox and most Linux desktops install them). |
 | [`widget/syntax`](../widget/syntax) | colours text in radui widgets with TextMate grammars and VS Code colour themes, using radlib-go's text/highlight: the same grammars and themes VS Code, Sublime Text and GitHub use, so any language with a grammar can be highlighted. |

@@ -90,6 +90,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - window: App.TitleButtons and TitleButtonsEvent say which buttons the desktop's title bars have, and where (Experimental, #722).
 - widget: TitleBar.ButtonSide and TitleBar.Buttons choose the side and the buttons of a title bar in one line each (Experimental, #722).
 - widget/videoview (Experimental): View, a widget that shows a player's video, or pictures of the app's own, at the pace of the display, and keeps the screen on meanwhile; subtitles show over it (#721).
+- widget/playerview (Experimental): PlayerView, a whole video player: the picture with a seek bar, play, volume, subtitles, speed, sound track, chapters and full screen over it, which fade away while it plays; examples/player is a program made of it (#721).
+- widget: SeekBar.SetMarks shows where chapters begin (Experimental), and Strings has the words of a video player's controls, in all built-in languages (#721).
+- widget/icon: FullScreen, LeaveFullScreen and Subtitles (#721).
 
 #### Changed
 

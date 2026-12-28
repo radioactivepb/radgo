@@ -9,7 +9,7 @@ package documentation (README.md).
 | --- | --- |
 | `gpu` | The `Renderer`. Opens the card in the background, one *surface* per window, tells `radui/window` when it can't draw. `engine.go`, `cards.go` and `renew.go` are for every system; `wayland.go`, `windows.go` and `cocoa.go` have what differs. |
 | `internal/paint` | `gfx.Canvas` on a card: turns paths, pictures, text, shadows and filters into instances of quads. Holds the cache of masks, pictures and shadows. |
-| `internal/device` | What `paint` needs from a card: frames, passes, textures, buffers, 14 programs. No graphics API in it. |
+| `internal/device` | What `paint` needs from a card: frames, passes, textures, buffers and the programs. No graphics API in it. |
 | `internal/vulkan` | `device.Device` with Vulkan 1.3. |
 | `internal/d3d11` | `device.Device` with Direct3D 11, and the swap chain of a window. |
 | `internal/d3d12` | `device.Device` with Direct3D 12, tried with `RADUI_GPU=d3d12`. |
@@ -222,6 +222,37 @@ Only Macs with Apple silicon have it: Intel Macs keep the CPU renderer.
 - The shaders are compiled from their source by the system when the card is
   opened, in about a quarter of a second the first time; the system keeps
   the result. They must stay the same as the GLSL ones.
+
+## Video frames
+
+`Canvas.DrawVideo` (`paint/video.go`) draws a `video.Frame` with one quad. The
+program `Video` reads the planes as textures and turns them into colours with
+the numbers of `internal/yuv`, which the CPU uses too, so both look the same.
+
+- **Two textures, luma and chroma pairs.** Three planes are woven into two when
+  they are uploaded, so there is one program for all frames. The formats are
+  R8 and RG8, or R16 and RG16 for more than 8 bits. A card may lack those of
+  16 bits: `Info.Has` says so, and then 8 bits of each sample are uploaded.
+- **A few frames keep their textures** (films), so that a frame that is drawn
+  again isn't uploaded again. At rest one stays.
+- **Without a copy** (`paint/share.go`): the system's decoders can leave a
+  frame on the card (`decode.Options.KeepOnCard`). `internal/vidframe` has what
+  other devices and processes need to open it, and a device that can is a
+  `device.Sharer`. The painter keeps the textures by the memory's number, since
+  a decoder fills a few by turns, and retains a frame until the card has drawn
+  it. If it doesn't work, the frame is loaded and uploaded, and the painter
+  doesn't try again.
+
+| System | The decoder's memory | Goes to the driver as |
+| --- | --- | --- |
+| macOS | an IOSurface of VideoToolbox | a Mach port |
+| Linux | an image for each plane, from the decoder's helper | a file descriptor for each |
+| Windows | a texture of NV12 or P010, with a view for each plane | an NT handle |
+
+On Linux and Windows both sides have to use the same card. `Info.Card` says
+which one that is, and the decoder prefers the one that drew last
+(`vidframe.DrawsWith`). A decoder gives a frame out when its card has written
+it, so there is no fence between the two.
 
 ## Why the CPU still computes coverage
 

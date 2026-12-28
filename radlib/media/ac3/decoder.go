@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"git.radon.win/radon/radgo/radlib/media/audio"
+	"git.radon.win/radon/radgo/radlib/media/internal/pktdec"
 )
 
 // maxPacket is how many samples of each channel a packet can hold, about five
@@ -174,6 +175,9 @@ func (d *decoder) decode(p []byte) (total int, err error) {
 			total += hs[0].blocks * blockSize
 		}
 		p = p[rest:]
+	}
+	if pktdec.TooLoud(d.pcm) {
+		return 0, errLoud
 	}
 	return total, nil
 }

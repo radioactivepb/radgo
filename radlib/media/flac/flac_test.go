@@ -1107,3 +1107,25 @@ func BenchmarkSeek(b *testing.B) {
 		}
 	}
 }
+
+// TestMagnitudes puts one wide sample among narrow ones of both signs, at
+// each place of the eight that the loop takes at once.
+func TestMagnitudes(t *testing.T) {
+	for _, narrow := range []int32{0, 5, -5} {
+		for _, wide := range []int32{1 << 15, -1<<15 - 1} {
+			for i := range 11 {
+				s := make([]int32, 11)
+				for j := range s {
+					s[j] = narrow
+				}
+				if magnitudes(s)>>15 != 0 {
+					t.Fatalf("%d needs more than 16 bits", narrow)
+				}
+				s[i] = wide
+				if magnitudes(s)>>15 == 0 {
+					t.Errorf("%d at %d among %d is not seen", wide, i, narrow)
+				}
+			}
+		}
+	}
+}

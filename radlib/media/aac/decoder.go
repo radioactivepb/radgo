@@ -2,6 +2,8 @@ package aac
 
 import (
 	"errors"
+
+	"git.radon.win/radon/radgo/radlib/media/internal/pktdec"
 )
 
 // frameSize is how many samples of each channel a packet holds, before SBR
@@ -50,7 +52,7 @@ func newDecoder(c config) *decoder {
 	d.pcm = make([]float32, 2*frameSize*c.layout.channels)
 	if highEfficiency && c.sbr == 1 {
 		d.addSBR()
-		if c.ps == 1 {
+		if c.ps == 1 && c.layout.channels == 1 {
 			d.addStereo()
 		}
 	}
@@ -110,6 +112,7 @@ func (d *decoder) Reset(start bool) {
 var (
 	errNoSound  = errors.New("a packet without sound")
 	errElements = errors.New("more elements than channels")
+	errLoud     = errors.New("far too loud")
 )
 
 // Decode is pktdec.Codec's. After an error the next packet begins from
@@ -197,7 +200,17 @@ func (d *decoder) decode(p []byte) (int, error) {
 			if filled == 0 {
 				return 0, errNoSound
 			}
-			return d.finish(filled), nil
+			n := d.finish(filled)
+			channels := len(d.channels)
+			if d.stereo != nil {
+				channels = 2
+			}
+			// What is no number would stay in the filters of SBR and parametric
+			// stereo; an error resets them.
+			if pktdec.TooLoud(d.pcm[:n*channels]) {
+				return 0, errLoud
+			}
+			return n, nil
 		}
 	}
 }

@@ -787,7 +787,7 @@ func (d *Decoder) motionFieldEstimation() {
 	mf.dist = grow(mf.dist, n)
 	clear(mf.dist)
 	for ref := lastFrame; ref <= altrefFrame; ref++ {
-		mf.refs[ref] = d.getRelativeDist(h.orderHint, h.orderHints[ref])
+		mf.refs[ref] = d.seq.relativeDist(h.orderHint, h.orderHints[ref])
 	}
 	lastIdx := h.refFrameIdx[0]
 	curGoldOrderHint := h.orderHints[goldenFrame]
@@ -796,17 +796,17 @@ func (d *Decoder) motionFieldEstimation() {
 		d.projection(lastFrame, -1)
 	}
 	refStamp := mfmvStackSize - 2
-	if d.getRelativeDist(h.orderHints[bwdrefFrame], h.orderHint) > 0 {
+	if d.seq.relativeDist(h.orderHints[bwdrefFrame], h.orderHint) > 0 {
 		if d.projection(bwdrefFrame, 1) {
 			refStamp--
 		}
 	}
-	if d.getRelativeDist(h.orderHints[altref2Frame], h.orderHint) > 0 {
+	if d.seq.relativeDist(h.orderHints[altref2Frame], h.orderHint) > 0 {
 		if d.projection(altref2Frame, 1) {
 			refStamp--
 		}
 	}
-	if d.getRelativeDist(h.orderHints[altrefFrame], h.orderHint) > 0 && refStamp >= 0 {
+	if d.seq.relativeDist(h.orderHints[altrefFrame], h.orderHint) > 0 && refStamp >= 0 {
 		if d.projection(altrefFrame, 1) {
 			refStamp--
 		}
@@ -827,13 +827,13 @@ func (d *Decoder) projection(src, dstSign int) bool {
 		return false
 	}
 	w8, h8 := mf.w8, mf.h8
-	refToCur := d.getRelativeDist(h.orderHints[src], h.orderHint)
+	refToCur := d.seq.relativeDist(h.orderHints[src], h.orderHint)
 	if abs(refToCur) > maxFrameDistance {
 		return true
 	}
 	var refOffsets [totalRefsPerFrame]int
 	for r := lastFrame; r <= altrefFrame; r++ {
-		refOffsets[r] = d.getRelativeDist(h.orderHints[src], ref.savedOrderHints[r])
+		refOffsets[r] = d.seq.relativeDist(h.orderHints[src], ref.savedOrderHints[r])
 	}
 	for y8 := 0; y8 < h8; y8++ {
 		refs := ref.savedRefFrames[y8*w8:][:w8]
@@ -874,7 +874,7 @@ func (d *Decoder) motionFieldStorage() {
 		if h.frameIsIntra {
 			break
 		}
-		use[r] = d.getRelativeDist(d.ref[h.refFrameIdx[r-lastFrame]].orderHint, h.orderHint) < 0
+		use[r] = d.seq.relativeDist(d.ref[h.refFrameIdx[r-lastFrame]].orderHint, h.orderHint) < 0
 	}
 	w8 := t.miCols >> 1
 	for y8 := 0; y8 < t.miRows>>1; y8++ {

@@ -115,27 +115,23 @@ func (t *tileState) roundingVariables(isCompound bool) {
 }
 
 // refDims gives RefUpscaledWidth, RefFrameHeight and the samples of a
-// reference (refIdx -1 is the current frame, for intrabc).
+// reference (intraFrame is the current frame, for intrabc).
 type refDims struct {
 	upscaledWidth, frameWidth, frameHeight int
 	pic                                    *picture
 }
 
-func (t *tileState) refDims(refIdx int) refDims {
-	if refIdx < 0 {
+func (t *tileState) refDims(refFrame int) refDims {
+	if refFrame < lastFrame {
 		return refDims{t.fh.upscaledWidth, t.fh.frameWidth, t.fh.frameHeight, t.frame}
 	}
-	r := &t.d.ref[refIdx]
-	return refDims{r.upscaledWidth, r.frameWidth, r.frameHeight, r.frame}
+	r := &t.refs[refFrame]
+	return refDims{r.upscaledWidth, r.frameWidth, r.frameHeight, r.pic}
 }
 
 // mvScaling is the motion vector scaling process (7.11.3.3).
 func (t *tileState) mvScaling(plane int, rd refDims, x, y int, m mv) (startX, startY, stepX, stepY int) {
 	fh := t.fh
-	if 2*fh.frameWidth < rd.upscaledWidth || 2*fh.frameHeight < rd.frameHeight ||
-		fh.frameWidth > 16*rd.upscaledWidth || fh.frameHeight > 16*rd.frameHeight {
-		t.d.failf("reference frame scale out of range")
-	}
 	xScale := ((rd.upscaledWidth << refScaleShift) + fh.frameWidth/2) / fh.frameWidth
 	yScale := ((rd.frameHeight << refScaleShift) + fh.frameHeight/2) / fh.frameHeight
 	subX, subY := t.planeSub(plane)
@@ -389,7 +385,7 @@ func (t *tileState) distanceWeights(candRow, candCol int) {
 	ci := t.mi(candRow, candCol)
 	for l := 0; l < 2; l++ {
 		h := fh.orderHints[t.refFrames[ci][l]]
-		dist[l] = clip3(0, maxFrameDistance, abs(t.d.getRelativeDist(h, fh.orderHint)))
+		dist[l] = clip3(0, maxFrameDistance, abs(t.seq.relativeDist(h, fh.orderHint)))
 	}
 	d0, d1 := dist[1], dist[0]
 	order := b2i(d0 <= d1)
@@ -443,9 +439,9 @@ func (t *tileState) predictInter(plane, x, y, w, h, candRow, candCol int) {
 		m := t.mvs[ci][refList].mv()
 		var rd refDims
 		if !t.useIntrabc {
-			rd = t.refDims(fh.refFrameIdx[refFrame-lastFrame])
+			rd = t.refDims(refFrame)
 		} else {
-			rd = t.refDims(-1)
+			rd = t.refDims(intraFrame)
 		}
 		startX, startY, stepX, stepY := t.mvScaling(plane, rd, x, y, m)
 		if t.useIntrabc {
@@ -512,11 +508,10 @@ func (t *tileState) predictOverlap(plane, candRow, candCol, x4, y4, predW, predH
 	p := t.pred
 	ci := t.mi(candRow, candCol)
 	m := t.mvs[ci][0].mv()
-	refIdx := t.fh.refFrameIdx[int(t.refFrames[ci][0])-lastFrame]
 	subX, subY := t.planeSub(plane)
 	predX := (x4 * 4) >> subX
 	predY := (y4 * 4) >> subY
-	rd := t.refDims(refIdx)
+	rd := t.refDims(int(t.refFrames[ci][0]))
 	startX, startY, stepX, stepY := t.mvScaling(plane, rd, predX, predY, m)
 	t.blockInterPrediction(plane, rd, startX, startY, stepX, stepY, predW, predH, candRow, candCol, p.obmcPred[:], predW, false)
 	cur := &t.frame.planes[plane]

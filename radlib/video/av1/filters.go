@@ -7,19 +7,18 @@ import "slices"
 // process, 7.4).
 
 // loopFilterFrame is the loop filter process (7.14) over CurrFrame.
-func (d *Decoder) loopFilterFrame() {
-	t := d.cur
-	f := d.newEdgeFilter()
+func (t *frameState) loopFilterFrame() {
+	f := t.newEdgeFilter()
 	const n = 16 // luma 4x4 blocks in a piece of work
 	rows, cols := (t.miRows+n-1)/n, (t.miCols+2*n-1)/(2*n)
-	d.parallel(rows, func(i int, _ *filterScratch) {
+	t.d.parallel(t.threads, rows, func(i int, _ *filterScratch) {
 		for plane := 0; plane < t.numPlanes; plane++ {
 			if f.enabled(plane) {
 				f.filter(plane, 0, i*n, (i+1)*n, 0, t.miCols)
 			}
 		}
 	})
-	d.parallel(cols, func(i int, _ *filterScratch) {
+	t.d.parallel(t.threads, cols, func(i int, _ *filterScratch) {
 		for plane := 0; plane < t.numPlanes; plane++ {
 			if f.enabled(plane) {
 				f.filter(plane, 1, 0, t.miRows, i*2*n, (i+1)*2*n)
@@ -30,29 +29,28 @@ func (d *Decoder) loopFilterFrame() {
 
 // postFilter runs CDEF, superres upscaling and loop restoration (steps 2-5
 // of the decode frame wrapup process) and returns LrFrame.
-func (d *Decoder) postFilter() *picture {
-	t := d.cur
-	h := &d.fh
+func (t *frameState) postFilter() *picture {
+	d, h := t.d, t.fh
 	cur := t.frame
 	cdefFrame := cur
-	if d.seq.enableCdef && !h.codedLossless && !h.allowIntrabc && t.cdefUsed() {
+	if t.seq.enableCdef && !h.codedLossless && !h.allowIntrabc && t.cdefUsed() {
 		cdefFrame = d.newPictureLike(cur)
-		d.parallel((t.miRows+15)/16, func(i int, s *filterScratch) {
+		d.parallel(t.threads, (t.miRows+15)/16, func(i int, s *filterScratch) {
 			t.cdefRows(cdefFrame, i, s)
 		})
 	}
 	upCdef, upCur := cdefFrame, cur
 	if h.useSuperres {
-		upCdef = d.upscale(cdefFrame)
+		upCdef = t.upscale(cdefFrame)
 		if cdefFrame == cur {
 			upCur = upCdef
 		} else {
-			upCur = d.upscale(cur)
+			upCur = t.upscale(cur)
 		}
 	}
 	result := upCdef
 	if h.usesLr {
-		result = d.restoreFrame(upCur, upCdef)
+		result = t.restoreFrame(upCur, upCdef)
 	}
 	used := [4]*picture{cur, cdefFrame, upCur, upCdef}
 	for i, p := range used {
@@ -64,9 +62,8 @@ func (d *Decoder) postFilter() *picture {
 }
 
 // restoreFrame is the loop restoration process (7.17).
-func (d *Decoder) restoreFrame(upCur, upCdef *picture) *picture {
-	t := d.cur
-	h := &d.fh
+func (t *frameState) restoreFrame(upCur, upCdef *picture) *picture {
+	d, h := t.d, t.fh
 	lr := d.newPictureLike(upCdef)
 	stripes := (h.frameHeight+8+63)/64 + 1
 	for plane := 0; plane < t.numPlanes; plane++ {
@@ -75,7 +72,7 @@ func (d *Decoder) restoreFrame(upCur, upCdef *picture) *picture {
 			lr.planes[plane], upCdef.planes[plane] = upCdef.planes[plane], lr.planes[plane]
 		}
 	}
-	d.parallel(stripes, func(i int, s *filterScratch) {
+	d.parallel(t.threads, stripes, func(i int, s *filterScratch) {
 		for plane := 0; plane < t.numPlanes; plane++ {
 			if h.frameRestorationType[plane] != restoreNone {
 				t.restoreStripe(lr, upCur, upCdef, plane, i, s)

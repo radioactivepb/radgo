@@ -439,7 +439,7 @@ func (t *tileState) readCdef() {
 	}
 }
 
-func (t *tileState) sbSize() int {
+func (t *frameState) sbSize() int {
 	if t.seq.use128 {
 		return block128x128
 	}

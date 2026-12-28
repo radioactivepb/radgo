@@ -703,7 +703,7 @@ func (t *tileState) readInterintraMode(isCompound bool) {
 // isScaled is is_scaled.
 func (t *tileState) isScaled(refFrame int) bool {
 	h := t.fh
-	ref := &t.d.ref[h.refFrameIdx[refFrame-lastFrame]]
+	ref := &t.refs[refFrame]
 	xScale := ((ref.upscaledWidth << refScaleShift) + h.frameWidth/2) / h.frameWidth
 	yScale := ((ref.frameHeight << refScaleShift) + h.frameHeight/2) / h.frameHeight
 	return xScale != 1<<refScaleShift || yScale != 1<<refScaleShift
@@ -807,8 +807,8 @@ func (t *tileState) ctxCompGroupIdx() int {
 func (t *tileState) ctxCompoundIdx() int {
 	s := &t.inter
 	h := t.fh
-	fwd := abs(t.d.getRelativeDist(h.orderHints[t.refFrame[0]], h.orderHint))
-	bck := abs(t.d.getRelativeDist(h.orderHints[t.refFrame[1]], h.orderHint))
+	fwd := abs(t.seq.relativeDist(h.orderHints[t.refFrame[0]], h.orderHint))
+	bck := abs(t.seq.relativeDist(h.orderHints[t.refFrame[1]], h.orderHint))
 	ctx := 0
 	if fwd == bck {
 		ctx = 3

@@ -10,8 +10,8 @@ type edgeFilter struct {
 	levels [maxSegments][totalRefsPerFrame][2][4]uint8
 }
 
-func (d *Decoder) newEdgeFilter() *edgeFilter {
-	f := &edgeFilter{t: d.cur}
+func (t *frameState) newEdgeFilter() *edgeFilter {
+	f := &edgeFilter{t: t}
 	for seg := range f.levels {
 		for ref := range f.levels[seg] {
 			for m := range f.levels[seg][ref] {

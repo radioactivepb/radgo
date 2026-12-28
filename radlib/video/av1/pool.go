@@ -5,6 +5,7 @@ import "sync"
 // pools keeps memory that frames need again and again.
 type pools struct {
 	mu        sync.Mutex
+	frames    []*frameState
 	tiles     []*tileState
 	rows      []*sbRow
 	scratches []*filterScratch
@@ -30,9 +31,9 @@ func give[T any](p *pools, s *[]*T, v *T) {
 	p.mu.Unlock()
 }
 
-func (d *Decoder) getTile() *tileState {
+func (d *Decoder) getTile(f *frameState) *tileState {
 	t := take(&d.pools, &d.pools.tiles)
-	t.frameState = d.cur
+	t.frameState = f
 	if t.pred == nil {
 		t.pred = new(interPredState)
 	}
@@ -58,7 +59,6 @@ type picture struct {
 	bitDepth int
 	subX     int
 	subY     int
-	refs     int // reference frame slots that hold it
 }
 
 type planeBuf struct {
@@ -67,10 +67,8 @@ type planeBuf struct {
 	w, h   int // valid area
 }
 
-// newPicture returns a picture for the current sequence whose samples are
-// not set.
-func (d *Decoder) newPicture(w, h, padW, padH int) *picture {
-	s := d.seq
+// newPicture returns a picture of a sequence whose samples are not set.
+func (d *Decoder) newPicture(s *SequenceHeader, w, h, padW, padH int) *picture {
 	pic := &picture{nplanes: s.numPlanes, bitDepth: s.BitDepth, subX: s.SubsamplingX, subY: s.SubsamplingY}
 	for i := 0; i < pic.nplanes; i++ {
 		sx, sy := 0, 0
@@ -89,7 +87,6 @@ func (d *Decoder) newPicture(w, h, padW, padH int) *picture {
 
 func (d *Decoder) newPictureLike(p *picture) *picture {
 	c := *p
-	c.refs = 0
 	return d.withSamples(&c, len(p.planes[0].pix)/p.planes[0].stride)
 }
 
@@ -108,8 +105,9 @@ func (d *Decoder) withSamples(p *picture, padH int) *picture {
 		}
 		size[i] = p.planes[i].stride * ((padH + sy) >> sy)
 	}
+	d.pools.mu.Lock()
 	free := d.pools.pictures
-	d.pools.pictures = nil
+	d.pools.pictures = free[:0]
 	var old *picture
 	for _, f := range free {
 		fits := true
@@ -124,6 +122,7 @@ func (d *Decoder) withSamples(p *picture, padH int) *picture {
 			d.pools.pictures = append(d.pools.pictures, f)
 		}
 	}
+	d.pools.mu.Unlock()
 	for i := 0; i < p.nplanes; i++ {
 		if old != nil {
 			p.planes[i].pix = old.planes[i].pix
@@ -134,22 +133,58 @@ func (d *Decoder) withSamples(p *picture, padH int) *picture {
 	return p
 }
 
-// recycle takes back a picture that no reference slot holds.
+// recycle takes back a picture that nothing uses any more.
 func (d *Decoder) recycle(p *picture) {
-	if p != nil && p.refs == 0 && len(d.pools.pictures) < 4 {
+	d.pools.mu.Lock()
+	defer d.pools.mu.Unlock()
+	if p != nil && len(d.pools.pictures) < maxPictures {
 		d.pools.pictures = append(d.pools.pictures, p)
+	}
+}
+
+// maxPictures bounds the pictures that are kept for later frames.
+const maxPictures = 8
+
+// decoded is a frame that may still be in work: a reference frame of later
+// ones, or one to output.
+type decoded struct {
+	done  chan struct{} // closed when pic or err is set
+	pic   *picture
+	err   any // what decoding failed with
+	users int // see retain
+}
+
+// wait waits until the frame is decoded.
+func (f *decoded) wait() *picture {
+	<-f.done
+	return f.pic
+}
+
+// retain keeps the frame's memory until one more release.
+func (d *Decoder) retain(f *decoded) {
+	d.pools.mu.Lock()
+	f.users++
+	d.pools.mu.Unlock()
+}
+
+func (d *Decoder) release(f *decoded) {
+	d.pools.mu.Lock()
+	f.users--
+	unused := f.users == 0
+	d.pools.mu.Unlock()
+	if unused {
+		d.recycle(f.pic)
 	}
 }
 
 // setRef puts s into reference frame slot i.
 func (d *Decoder) setRef(i int, s refSlot) {
 	if s.frame != nil {
-		s.frame.refs++
+		d.retain(s.frame)
 	}
 	old := d.ref[i].frame
 	d.ref[i] = s
 	if old != nil {
-		old.refs--
-		d.recycle(old)
+		d.release(old)
 	}
 }

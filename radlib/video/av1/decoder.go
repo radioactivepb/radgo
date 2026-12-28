@@ -27,7 +27,6 @@
 package av1
 
 import (
-	"errors"
 	"fmt"
 	"runtime"
 
@@ -117,10 +116,10 @@ type Decoder struct {
 
 	cur *frameState // the frame being decoded
 
-	spare *frameState // the last frame's, for its memory
-	pools pools
-
-	out []*Frame
+	pools   pools
+	work    []<-chan struct{} // frames and outputs that may still be in work
+	frames  []*decoded        // since the last call returned
+	outputs []*output
 }
 
 // refSlot is one entry of the reference frame store (section 7.20).
@@ -135,7 +134,7 @@ type refSlot struct {
 	subX, subY, bitDepth      int
 	orderHint                 int
 	savedOrderHints           [totalRefsPerFrame]int
-	frame                     *picture
+	frame                     *decoded
 	savedRefFrames            []int8
 	savedMvs                  []smv
 	gmParams                  [totalRefsPerFrame][6]int
@@ -179,24 +178,31 @@ func (d *Decoder) Decode(data []byte) (frames []*Frame, err error) {
 					panic(r)
 				}
 				err = fmt.Errorf("av1: internal error: %v", e)
+			case error:
+				err = e
 			default:
 				panic(r)
 			}
+			frames = nil
+		}
+		if err != nil {
+			d.dropFrame()
 			d.seenFrameHeader = false
-			d.cur = nil
 		}
 	}()
-	d.out = d.out[:0]
+	defer func() {
+		if e := d.settle(); e != nil && err == nil {
+			panic(e)
+		}
+	}()
 	for len(data) > 0 {
 		n, err := d.obu(data)
 		if err != nil {
-			d.seenFrameHeader = false
 			return nil, err
 		}
 		data = data[n:]
 	}
-	frames = append([]*Frame(nil), d.out...)
-	return frames, nil
+	return d.collect(), nil
 }
 
 // obu decodes one OBU and returns its length.
@@ -257,6 +263,7 @@ func (d *Decoder) obu(data []byte) (int, error) {
 		}
 		d.seq = s
 	case obuTemporalDelimiter:
+		d.dropFrame()
 		d.seenFrameHeader = false
 	case obuFrameHeader, obuRedundantFrameHeader, obuFrame:
 		if d.seq == nil {
@@ -369,9 +376,10 @@ func (d *Decoder) tileGroup(data []byte) error {
 		})
 		pos += size
 	}
-	d.decodeTiles(tiles)
+	last := tgEnd == numTiles-1
+	d.decodeTiles(tiles, last)
 	d.tileNum = tgEnd + 1
-	if tgEnd == numTiles-1 {
+	if last {
 		if !h.disableFrameEndCdf {
 			d.savedCdf.resetCounts()
 			d.cdf = d.savedCdf
@@ -405,24 +413,31 @@ func (d *Decoder) showExisting() error {
 	return nil
 }
 
-// decodeFrameWrapup is the decode frame wrapup process (7.4) for a decoded
-// (not show-existing) frame.
+// decodeFrameWrapup is the part of the decode frame wrapup process (7.4) for
+// a decoded (not show-existing) frame that later frames are read with. The
+// filters are in frameState.finish.
 func (d *Decoder) decodeFrameWrapup() {
 	h := &d.fh
 	t := d.cur
-	if h.loopFilterLevel[0] != 0 || h.loopFilterLevel[1] != 0 {
-		d.loopFilterFrame()
-	}
-	lr := d.postFilter()
-	t.frame = nil
 	d.motionFieldStorage()
+	segmentIDs := t.segmentIDs
 	if h.segmentationEnabled && !h.segmentationUpdateMap {
-		if d.prevSegmentIDsValid {
-			copy(t.segmentIDs, d.prevSegmentIDs)
-		} else {
-			clear(t.segmentIDs)
+		// The loop filter still reads those of the blocks.
+		if segmentIDs = d.prevSegmentIDs; !d.prevSegmentIDsValid {
+			segmentIDs = make([]uint8, len(t.segmentIDs))
 		}
 	}
+	result := t.result
+	d.retain(result)
+	if t.threads == 1 {
+		t.finish()
+		t.end()
+	} else {
+		close(t.queue)
+	}
+	d.cur = nil
+	d.working(result.done)
+	d.frames = append(d.frames, result)
 	// Reference frame update process (7.20).
 	var cdfs *cdfContext
 	for i := 0; i < numRefFrames; i++ {
@@ -449,11 +464,11 @@ func (d *Decoder) decodeFrameWrapup() {
 			bitDepth:        d.seq.BitDepth,
 			orderHint:       h.orderHint,
 			savedOrderHints: h.orderHints,
-			frame:           lr,
+			frame:           result,
 			savedRefFrames:  t.mfRefFrames,
 			savedMvs:        t.mfMvs,
 			gmParams:        h.gmParams,
-			segmentIDs:      t.segmentIDs,
+			segmentIDs:      segmentIDs,
 			cdfs:            cdfs,
 			grain:           h.grain,
 			lfRefDeltas:     h.loopFilterRefDeltas,
@@ -464,51 +479,9 @@ func (d *Decoder) decodeFrameWrapup() {
 		})
 	}
 	if h.showFrame {
-		d.output(lr, h.upscaledWidth, h.frameHeight, h.renderWidth, h.renderHeight, h.frameType, false, h.grain)
+		d.output(result, h.upscaledWidth, h.frameHeight, h.renderWidth, h.renderHeight, h.frameType, false, h.grain)
 	}
-	if lr.refs == 0 {
-		d.recycle(lr)
-	}
-	d.spare, d.cur = t, nil
-}
-
-// output is the output process (7.18).
-func (d *Decoder) output(pic *picture, w, h, rw, rh, frameType int, existing bool, grain filmGrainParams) {
-	s := d.seq
-	f := &Frame{
-		Width: w, Height: h, RenderWidth: rw, RenderHeight: rh,
-		BitDepth:                pic.bitDepth,
-		SubsamplingX:            pic.subX,
-		SubsamplingY:            pic.subY,
-		Monochrome:              pic.nplanes == 1,
-		ColorPrimaries:          s.ColorPrimaries,
-		TransferCharacteristics: s.TransferCharacteristics,
-		MatrixCoefficients:      s.MatrixCoefficients,
-		FullRange:               s.FullRange,
-		ChromaSamplePosition:    s.ChromaSamplePosition,
-		FrameType:               frameType,
-		Existing:                existing,
-		Color: media.ColorInfo{
-			Primaries: unspecifiedZero(s.ColorPrimaries),
-			Transfer:  unspecifiedZero(s.TransferCharacteristics),
-			Matrix:    unspecifiedZero(s.MatrixCoefficients),
-			FullRange: s.FullRange,
-			BitDepth:  pic.bitDepth,
-		},
-	}
-	f.YStride = w
-	f.Y = copyPlane(&pic.planes[0], w, h)
-	if pic.nplanes > 1 {
-		cw := (w + pic.subX) >> pic.subX
-		ch := (h + pic.subY) >> pic.subY
-		f.CStride = cw
-		f.U = copyPlane(&pic.planes[1], cw, ch)
-		f.V = copyPlane(&pic.planes[2], cw, ch)
-	}
-	if s.FilmGrainPresent && grain.applyGrain {
-		filmGrain(f, &grain, s)
-	}
-	d.out = append(d.out, f)
+	d.release(result)
 }
 
 func copyPlane(p *planeBuf, w, h int) []uint16 {
@@ -518,8 +491,6 @@ func copyPlane(p *planeBuf, w, h int) []uint16 {
 	}
 	return out
 }
-
-var errNoFrame = errors.New("av1: no frame decoded")
 
 // unspecifiedZero maps the H.273 "unspecified" code point (2, the same
 // for primaries, transfer and matrix) to 0, media.ColorInfo's unspecified.

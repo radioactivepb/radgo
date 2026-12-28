@@ -10,9 +10,17 @@ type mv [2]int
 // Tiles write the arrays for their own blocks only, and read those of
 // blocks decoded before, so that tiles can be decoded at the same time.
 type frameState struct {
-	d   *Decoder
-	seq *SequenceHeader
-	fh  *frameHeader
+	d    *Decoder
+	seq  *SequenceHeader
+	fh   *frameHeader // hdr
+	hdr  frameHeader
+	refs [totalRefsPerFrame]reference // for inter frames, from lastFrame on
+
+	threads int
+	job     *frameJob
+	queue   chan *sbRow // from the first step to the second
+	started bool        // the second step runs in goroutines of its own
+	result  *decoded
 
 	miRows, miCols int
 	subX, subY     int
@@ -154,13 +162,14 @@ func zeroed[T any](s []T, n int) []T {
 func (d *Decoder) startFrame() {
 	h := &d.fh
 	s := d.seq
-	t := d.spare
-	if t == nil {
-		t = new(frameState)
-	}
-	d.spare = nil
+	d.dropFrame() // one without its last tiles
+	t := take(&d.pools, &d.pools.frames)
 	d.cur = t
-	t.d, t.seq, t.fh = d, s, h
+	t.d, t.seq, t.hdr, t.fh = d, s, *h, &t.hdr
+	t.threads = d.threads()
+	t.job, t.queue, t.started = newFrameJob(), nil, false
+	t.result = &decoded{done: make(chan struct{}), users: 1}
+	d.findReferences(t)
 	t.miRows, t.miCols = h.miRows, h.miCols
 	t.subX, t.subY = s.SubsamplingX, s.SubsamplingY
 	t.numPlanes = s.numPlanes
@@ -223,7 +232,7 @@ func (d *Decoder) startFrame() {
 	// CurrFrame, padded to whole 128x128 superblocks plus a margin.
 	padW := (t.miCols*4 + 127) &^ 127
 	padH := (t.miRows*4 + 127) &^ 127
-	t.frame = d.newPicture(h.frameWidth, h.frameHeight, padW, padH)
+	t.frame = d.newPicture(s, h.frameWidth, h.frameHeight, padW, padH)
 	if h.useRefFrameMvs {
 		d.motionFieldEstimation()
 	}

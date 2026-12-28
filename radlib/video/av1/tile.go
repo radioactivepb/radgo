@@ -111,6 +111,13 @@ func (t *tileState) decodeBlock(r, c, subSize int) {
 	} else {
 		t.interFrameModeInfo()
 	}
+	if t.isInter && !t.useIntrabc {
+		for _, ref := range t.refFrame {
+			if ref > intraFrame && !t.refs[ref].usable {
+				t.d.failf("reference frame that is missing or of an unsuitable size")
+			}
+		}
+	}
 	t.paletteTokens()
 	t.readBlockTxSize()
 	if t.skip {

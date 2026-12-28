@@ -9,12 +9,13 @@ import (
 
 // rebuildRow is the second step of decoding a row of superblocks: it
 // predicts and reconstructs the samples of the blocks that readRow read.
-func (t *tileState) rebuildRow(r *sbRow, job *frameJob) {
+func (t *tileState) rebuildRow(r *sbRow) {
 	t.in = r
 	t.next = rowCursor{}
 	t.miRowStart, t.miRowEnd = r.miRowStart, r.miRowEnd
 	t.miColStart, t.miColEnd = r.miColStart, r.miColEnd
 	sbSize4 := int(num4x4BlocksWide[t.sbSize()])
+	job := t.job
 	// Intra prediction reads samples of the superblock above and to the
 	// right. Intra block copy reaches further.
 	ahead := 2
@@ -94,15 +95,20 @@ func (j *frameJob) run(f func()) {
 		if _, ok := r.(runtime.Error); ok && debugPanics {
 			panic(r)
 		}
-		j.mu.Lock()
-		if !j.failed.Load() {
-			j.failure = r
-			j.failed.Store(true)
-		}
-		j.cond.Broadcast()
-		j.mu.Unlock()
+		j.stop(r)
 	}()
 	f()
+}
+
+// stop makes the goroutines of the job stop, because of a failure.
+func (j *frameJob) stop(failure any) {
+	j.mu.Lock()
+	if !j.failed.Load() {
+		j.failure = failure
+		j.failed.Store(true)
+	}
+	j.cond.Broadcast()
+	j.mu.Unlock()
 }
 
 // tileData is a tile of the frame and its symbols.
@@ -125,105 +131,126 @@ func (d *Decoder) threads() int {
 	return n
 }
 
-// decodeTiles decodes the tiles of a tile group.
-func (d *Decoder) decodeTiles(tiles []tileData) {
-	n := d.threads()
-	job := newFrameJob()
-	sbSize4 := 16
-	if d.seq.use128 {
-		sbSize4 = 32
-	}
-	read := func(t *tileState, tile *tileData, each func(*sbRow)) {
-		t.startTile(tile.data, tile.row, tile.col)
-		progress := make([]rowProgress, (t.miRowEnd-t.miRowStart+sbSize4-1)/sbSize4)
-		for i := range progress {
-			if job.failed.Load() {
-				return
-			}
-			r := d.getRow()
-			t.readRow(t.miRowStart+i*sbSize4, r)
-			r.progress = &progress[i]
-			r.above = nil
-			if i > 0 {
-				r.above = &progress[i-1]
-			}
-			each(r)
+// readTile is the first step of decoding a tile. It passes every row on.
+func (t *tileState) readTile(tile *tileData, each func(*sbRow)) {
+	d := t.d
+	sbSize4 := int(num4x4BlocksWide[t.sbSize()])
+	t.startTile(tile.data, tile.row, tile.col)
+	progress := make([]rowProgress, (t.miRowEnd-t.miRowStart+sbSize4-1)/sbSize4)
+	for i := range progress {
+		if t.job.failed.Load() {
+			return
 		}
-		if tile.saveCdf {
-			d.savedCdf = t.cdf
+		r := d.getRow()
+		t.readRow(t.miRowStart+i*sbSize4, r)
+		r.progress = &progress[i]
+		r.above = nil
+		if i > 0 {
+			r.above = &progress[i-1]
 		}
+		each(r)
 	}
-	rebuild := func(t *tileState, r *sbRow) {
-		t.rebuildRow(r, job)
-		d.putRow(r)
+	if tile.saveCdf {
+		d.savedCdf = t.cdf
 	}
-	if n == 1 {
-		first, second := d.getTile(), d.getTile()
+}
+
+// decodeTiles decodes the tiles of a tile group. With more than one thread
+// it returns when they are read; the last group starts the goroutines that
+// rebuild the frame, see rebuildFrame.
+func (d *Decoder) decodeTiles(tiles []tileData, last bool) {
+	t := d.cur
+	if t.threads == 1 {
+		t.waitReferences()
+		first, second := d.getTile(t), d.getTile(t)
 		for i := range tiles {
-			read(first, &tiles[i], func(r *sbRow) { rebuild(second, r) })
+			first.readTile(&tiles[i], func(r *sbRow) {
+				second.rebuildRow(r)
+				d.putRow(r)
+			})
 		}
 		d.putTile(first)
 		d.putTile(second)
 		return
 	}
-	rows := 0
-	for i := range tiles {
-		r := tiles[i].row
-		rows += (d.fh.miRowStarts[r+1] - d.fh.miRowStarts[r] + sbSize4 - 1) / sbSize4
+	if t.queue == nil {
+		// Room for every row, so that readers never wait. The rows of a
+		// tile enter it in order, so a row that another one waits for is
+		// always being worked on already.
+		rows := 0
+		h, sbSize4 := t.fh, int(num4x4BlocksWide[t.sbSize()])
+		for i := 0; i < h.tileRows; i++ {
+			rows += (h.miRowStarts[i+1] - h.miRowStarts[i] + sbSize4 - 1) / sbSize4
+		}
+		t.queue = make(chan *sbRow, rows*h.tileCols)
 	}
-	// Rows of a tile enter the queue in order, so a row that another one
-	// waits for is always being worked on already.
-	queue := make(chan *sbRow, rows)
-	var readers, all sync.WaitGroup
+	if last {
+		t.started = true
+		go t.rebuildFrame()
+	}
+	var readers sync.WaitGroup
 	var next atomic.Int32
-	for i := 0; i < min(n, len(tiles)); i++ {
+	for i := 0; i < min(t.threads, len(tiles)); i++ {
 		readers.Add(1)
-		all.Add(1)
-		go func() {
-			defer all.Done()
+		read := func() {
 			defer readers.Done()
-			job.run(func() {
-				t := d.getTile()
+			t.job.run(func() {
+				ts := d.getTile(t)
 				for {
 					i := int(next.Add(1)) - 1
 					if i >= len(tiles) {
 						break
 					}
-					read(t, &tiles[i], func(r *sbRow) { queue <- r })
+					ts.readTile(&tiles[i], func(r *sbRow) { t.queue <- r })
 				}
-				d.putTile(t)
+				d.putTile(ts)
 			})
-		}()
+		}
+		if len(tiles) == 1 {
+			read()
+		} else {
+			go read()
+		}
 	}
-	go func() {
-		readers.Wait()
-		close(queue)
-	}()
-	for i := 0; i < n; i++ {
-		all.Add(1)
-		go func() {
-			defer all.Done()
-			job.run(func() {
-				t := d.getTile()
-				for r := range queue {
-					if job.failed.Load() {
-						break
-					}
-					rebuild(t, r)
-				}
-				d.putTile(t)
-			})
-		}()
-	}
-	all.Wait()
-	if job.failed.Load() {
-		panic(job.failure)
+	readers.Wait()
+	if t.job.failed.Load() {
+		panic(t.job.failure)
 	}
 }
 
-// parallel calls f for 0 to n-1 on several goroutines.
-func (d *Decoder) parallel(n int, f func(i int, s *filterScratch)) {
-	workers := min(d.threads(), n)
+// rebuildFrame is the second step of decoding a frame, and all that comes
+// after it. It has its own goroutine, while the next frame is read.
+func (t *frameState) rebuildFrame() {
+	d, job := t.d, t.job
+	job.run(t.waitReferences)
+	var workers sync.WaitGroup
+	for i := 0; i < t.threads; i++ {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			job.run(func() {
+				ts := d.getTile(t)
+				for r := range t.queue {
+					if job.failed.Load() {
+						continue
+					}
+					ts.rebuildRow(r)
+					d.putRow(r)
+				}
+				d.putTile(ts)
+			})
+		}()
+	}
+	workers.Wait()
+	if !job.failed.Load() {
+		job.run(t.finish)
+	}
+	t.end()
+}
+
+// parallel calls f for 0 to n-1 on up to threads goroutines.
+func (d *Decoder) parallel(threads, n int, f func(i int, s *filterScratch)) {
+	workers := min(threads, n)
 	if workers <= 1 {
 		s := d.getScratch()
 		for i := 0; i < n; i++ {

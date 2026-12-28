@@ -1,12 +1,11 @@
 package av1
 
 // upscale is the upscaling process (7.16).
-func (d *Decoder) upscale(in *picture) *picture {
-	t := d.cur
+func (t *frameState) upscale(in *picture) *picture {
 	h := t.fh
 	padW := (h.upscaledWidth + 127) &^ 127
 	padH := (t.miRows*4 + 127) &^ 127
-	out := d.newPicture(h.upscaledWidth, h.frameHeight, padW, padH)
+	out := t.d.newPicture(t.seq, h.upscaledWidth, h.frameHeight, padW, padH)
 	mxv := 1<<t.bitDepth - 1
 	for plane := 0; plane < t.numPlanes; plane++ {
 		subX, subY := t.planeSub(plane)

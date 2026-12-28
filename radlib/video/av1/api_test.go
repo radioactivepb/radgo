@@ -100,24 +100,26 @@ func TestFrameColorDescribed(t *testing.T) {
 		t.Fatal("no reference picture")
 	}
 	d.seq.ColorPrimaries, d.seq.TransferCharacteristics, d.seq.MatrixCoefficients, d.seq.FullRange = 1, 13, 1, true
-	d.out = nil
 	d.output(r.frame, r.upscaledWidth, r.frameHeight, r.renderWidth, r.renderHeight, KeyFrame, false, filmGrainParams{})
-	if len(d.out) != 1 {
-		t.Fatalf("%d frames output", len(d.out))
+	out := d.collect()
+	d.settle()
+	if len(out) != 1 {
+		t.Fatalf("%d frames output", len(out))
 	}
 	want := media.ColorInfo{Primaries: 1, Transfer: 13, Matrix: 1, FullRange: true, BitDepth: 8}
-	if got := d.out[0].Color; got != want {
+	if got := out[0].Color; got != want {
 		t.Fatalf("Color %+v, want %+v", got, want)
 	}
 	// Only the values left unspecified (2) become 0; Identity (0) stays.
 	d.seq.ColorPrimaries, d.seq.TransferCharacteristics, d.seq.MatrixCoefficients, d.seq.FullRange = 1, 2, 0, false
-	d.out = nil
 	d.output(r.frame, r.upscaledWidth, r.frameHeight, r.renderWidth, r.renderHeight, KeyFrame, false, filmGrainParams{})
+	out = d.collect()
+	d.settle()
 	want = media.ColorInfo{Primaries: 1, BitDepth: 8}
-	if got := d.out[0].Color; got != want {
+	if got := out[0].Color; got != want {
 		t.Fatalf("partly described: Color %+v, want %+v", got, want)
 	}
-	if f := d.out[0]; f.ColorPrimaries != 1 || f.TransferCharacteristics != 2 || f.MatrixCoefficients != 0 {
+	if f := out[0]; f.ColorPrimaries != 1 || f.TransferCharacteristics != 2 || f.MatrixCoefficients != 0 {
 		t.Fatalf("raw code points %d/%d/%d changed", f.ColorPrimaries, f.TransferCharacteristics, f.MatrixCoefficients)
 	}
 }

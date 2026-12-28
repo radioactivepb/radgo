@@ -114,9 +114,6 @@ func filterIndex(filt, n int) int {
 // compound block, intermediate values minus prepBias.
 func (t *tileState) blockInterPrediction(plane int, rd refDims, x, y, xStep, yStep, w, h, candRow, candCol int, dst []uint16, ds int, compound bool) {
 	p := t.pred
-	if rd.pic == nil || plane >= rd.pic.nplanes {
-		t.d.failf("missing reference frame")
-	}
 	ref := &rd.pic.planes[plane]
 	subX, subY := t.planeSub(plane)
 	lastX := ((rd.upscaledWidth + subX) >> subX) - 1
@@ -263,9 +260,6 @@ var warpFilters = func() (t [193][8]int16) {
 // output is that of blockInterPrediction.
 func (t *tileState) blockWarp(params *[6]int, rd refDims, plane, x, y, i8, j8, w, h int, dst []uint16, ds int, compound bool) {
 	p := t.pred
-	if rd.pic == nil || plane >= rd.pic.nplanes {
-		t.d.failf("missing reference frame")
-	}
 	ref := &rd.pic.planes[plane]
 	subX, subY := t.planeSub(plane)
 	lastX := min(((rd.upscaledWidth+subX)>>subX)-1, ref.stride-1)

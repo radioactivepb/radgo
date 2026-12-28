@@ -515,6 +515,41 @@ func TestSurfaceBorder(t *testing.T) {
 	same(t, "no new border", f.last().read(), composed(size, at, want, border2))
 }
 
+// Round corners are cut out of what is shown, and only once.
+func TestSurfaceCorners(t *testing.T) {
+	f := newFixture(t, 2)
+	s := f.window(render.WindowOptions{Decorated: true})
+	defer s.Close()
+	size := image.Pt(80, 60)
+	at := image.Rectangle{Max: size}
+	c := render.Corner{At: image.Pt(72, 52), Cut: &gfx.Mask{Pix: make([]uint8, 64), Stride: 8, W: 8, H: 8}, Under: gfx.NewSurface(8, 8)}
+	for i := range c.Cut.Pix {
+		c.Cut.Pix[i] = 255
+	}
+	c.Under.Clear(gfx.RGBA(0, 0, 0, 90))
+	s.SetCorners([]render.Corner{c})
+	blue := gfx.RGB(10, 20, 200)
+	want := gfx.NewSurface(size.X, size.Y)
+	want.Clear(blue)
+	want.CopyFrom(c.Under, 0, 0, 8, 8, 72, 52)
+	begin(t, s, size, at).Clear(blue)
+	end(t, s, nil, nil)
+	same(t, "first frame", f.last().read(), want)
+	for range 3 {
+		b := begin(t, s, size, at)
+		if !b.Kept() {
+			t.Fatal("the canvas lost its pixels")
+		}
+		end(t, s, []image.Rectangle{image.Rect(60, 40, 80, 60)}, nil)
+		same(t, "next frame", f.last().read(), want)
+	}
+	s.SetCorners(nil)
+	begin(t, s, size, at)
+	end(t, s, nil, nil)
+	want.Clear(blue)
+	same(t, "square", f.last().read(), want)
+}
+
 // Only what the damage names is copied into a picture that has the last
 // frame, and damage outside the content is cut off.
 func TestSurfaceDamage(t *testing.T) {

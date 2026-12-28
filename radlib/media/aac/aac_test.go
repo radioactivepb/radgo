@@ -195,6 +195,8 @@ func TestADTS(t *testing.T) {
 	packets := adtsPackets(file)
 	tag := []byte("ID3\x04\x00\x00\x00\x00\x01\x05")
 	tag = append(tag, make([]byte, 133)...)
+	// 10 and 2 have a bit in common: the length is a sum.
+	short := append([]byte("ID3\x04\x00\x00\x00\x00\x00\x02"), 0xff, 0)
 	frame := func(i int) []byte { return adtsFile(packets[i:i+1], 48000, 6) }
 	half := len(file) - len(adtsFile(packets[5:], 48000, 6))
 
@@ -240,6 +242,7 @@ func TestADTS(t *testing.T) {
 	}
 	for name, b := range map[string][]byte{
 		"tags":           slices.Concat(tag, tag, file[:half], tag, file[half:], []byte("TAG"), make([]byte, 125)),
+		"short tags":     slices.Concat(short, file[:half], short, file[half:]),
 		"junk in front":  slices.Concat([]byte{1, 2, 0xff, 0xf1, 3, 4}, make([]byte, 1000), file),
 		"a cut end":      slices.Concat(file, frame(3)[:50]),
 		"joined":         joined(false, all...),

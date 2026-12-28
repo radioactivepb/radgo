@@ -44,6 +44,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/subtitle (Experimental): SRT, WebVTT and ASS/SSA subtitles, from files and from tracks of video files, as timed cues (#720).
 - media: Chapter, Track.Forced and the codec names CodecAC3, CodecEAC3 and CodecASS (Experimental, #720).
 - media/mp4, media/matroska: Chapters gives a file's chapters; media/mp4 also has the movie's Title (Experimental, #720).
+- media/mpegts (Experimental): MPEG transport streams (.ts, .m2ts and the segments of HTTP live streams), with seeking (#720).
+- media/aac (Experimental): AAC sound: AAC-LC, HE-AAC and HE-AAC v2, mono to 7.1, from .m4a, .mp4, .caf and .aac files and from the tracks of videos, with exact seeks (#718).
 
 #### Changed
 
@@ -74,11 +76,14 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - window (Experimental): `Options.Corners` and `Window.SetCorners` make a window's corners square or round, where the system can (#701).
 - widget (Experimental): `TitleBar.SetWindowButtons` and `WindowButtons` give the title bar the app's own window buttons, or its own three in another order (#704).
 - gfx/effect (Experimental): New package: moving pictures from small programs in the language of WebGL and Shadertoy (a part of GLSL ES 3.00), for music visualizers and animated backgrounds. Layers can read their own last picture; uniforms, rows of data such as a spectrum, and pictures come from the app. The processor draws them for now, in fewer pixels when a frame would take too long (#709).
+- window: App.TitleButtons and TitleButtonsEvent say which buttons the desktop's title bars have, and where (Experimental, #722).
+- widget: TitleBar.ButtonSide and TitleBar.Buttons choose the side and the buttons of a title bar in one line each (Experimental, #722).
 
 #### Changed
 
 - window: a window whose title bar the app draws, or that has none, gets round corners where the desktop's own windows have them: on Windows 11, and on Wayland under GNOME and under KDE Plasma with Breeze (#701). `Options.Corners` keeps them square.
 - widget: `TitleBar` keeps its window buttons at the end of the bar without a Spacer too (#701).
+- widget: TitleBar's window buttons follow the desktop's setting on KDE and GNOME. GNOME, left as it comes, has a close button only (#722).
 
 #### Fixed
 

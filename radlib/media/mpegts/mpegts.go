@@ -272,40 +272,32 @@ func (rd *Reader) setup(s *stream) {
 // their ends are in the stream. Times count from the earliest timestamp at
 // the start of the stream.
 func (rd *Reader) ReadPacket() (media.Packet, error) {
-	var held []media.Packet
+	var held []media.Packet // as they are in the queue
+	size := 0               // bytes of held
 	for {
 		for len(rd.queue) > 0 {
 			p := rd.queue[0]
 			rd.queue = rd.queue[1:]
-			p.PTS -= rd.start
-			p.DTS -= rd.start
 			if rd.firstTrack != 0 {
 				if p.Track != rd.firstTrack {
 					held = append(held, p)
+					size += len(p.Data)
 					continue
 				}
-				if p.PTS < rd.from {
+				if p.PTS-rd.start < rd.from {
 					continue
 				}
 				rd.firstTrack = 0
-				// The others follow it.
-				for _, q := range slices.Backward(held) {
-					q.PTS += rd.start
-					q.DTS += rd.start
-					rd.queue = append([]media.Packet{q}, rd.queue...)
-				}
-				return p, nil
+				rd.queue = append(held, rd.queue...) // the others follow it
 			}
+			p.PTS -= rd.start
+			p.DTS -= rd.start
 			return p, nil
 		}
-		if rd.eof && len(held) > 0 {
-			// The track never came: give the others.
+		if len(held) > 0 && (rd.eof || rd.fail != nil || len(held) > maxHeld || size > maxHeldBytes) {
+			// The track does not come: give the others.
 			rd.firstTrack = 0
-			for i := range held {
-				held[i].PTS += rd.start
-				held[i].DTS += rd.start
-			}
-			rd.queue, held = held, nil
+			rd.queue, held, size = held, nil, 0
 			continue
 		}
 		if rd.fail != nil {
@@ -316,20 +308,18 @@ func (rd *Reader) ReadPacket() (media.Packet, error) {
 		if rd.eof {
 			return media.Packet{}, io.EOF
 		}
-		if len(held) > 1<<14 {
-			rd.firstTrack = 0
-			for i := range held {
-				held[i].PTS += rd.start
-				held[i].DTS += rd.start
-			}
-			rd.queue, held = held, nil
-			continue
-		}
 		if err := rd.step(); err != nil {
 			return media.Packet{}, err
 		}
 	}
 }
+
+// maxHeld and maxHeldBytes bound the packets that wait after a Seek for the
+// first one of its track.
+const (
+	maxHeld      = 1 << 14
+	maxHeldBytes = 64 << 20
+)
 
 // step reads one transport packet.
 func (rd *Reader) step() error {

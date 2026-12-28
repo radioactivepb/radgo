@@ -28,6 +28,7 @@ Experimental: new in 1.3.
   - [func (rd \*Reader) Duration() time.Duration](<#Reader.Duration>)
   - [func (rd \*Reader) ReadPacket() (media.Packet, error)](<#Reader.ReadPacket>)
   - [func (rd \*Reader) Seek(track int, t time.Duration) error](<#Reader.Seek>)
+  - [func (rd \*Reader) Start() int64](<#Reader.Start>)
   - [func (rd \*Reader) Tracks() []media.Track](<#Reader.Tracks>)
 - [type ReaderOptions](<#ReaderOptions>)
 
@@ -163,6 +164,17 @@ func (rd *Reader) Seek(track int, t time.Duration) error
 ```
 
 Seek moves to the last packet at or before t on the given track that decoding can begin with (0: the first video track, else the first track). The next ReadPacket returns it; packets of other tracks that end after it follow. It needs an io.ReadSeeker.
+
+<a name="Reader.Start"></a>
+### func (\*Reader) Start
+
+```go
+func (rd *Reader) Start() int64
+```
+
+Start returns the stream's own time, in ticks of 90 kHz, that the Reader's time 0 stands for: what a transport stream's times are counted from, which is rarely 0.
+
+Experimental: new in 1.3.
 
 <a name="Reader.Tracks"></a>
 ### func (\*Reader) Tracks

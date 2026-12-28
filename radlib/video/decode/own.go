@@ -1,0 +1,292 @@
+package decode
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/video"
+	"git.radon.win/radon/radgo/radlib/video/av1"
+	"git.radon.win/radon/radgo/radlib/video/mpeg2"
+	"git.radon.win/radon/radgo/radlib/video/vp8"
+	"git.radon.win/radon/radgo/radlib/video/vp9"
+)
+
+// openOwn returns this module's own decoder for the track, or nil.
+func openOwn(t media.Track) backend {
+	var name string
+	var make func() pusher
+	switch t.Codec {
+	case media.CodecAV1:
+		name, make = "radgo AV1", func() pusher { return &ownAV1{} }
+	case media.CodecVP9:
+		name, make = "radgo VP9", func() pusher { return &ownVP9{} }
+	case media.CodecVP8:
+		name, make = "radgo VP8", func() pusher { return &ownVP8{} }
+	case media.CodecMPEG2, media.CodecMPEG1:
+		name, make = "radgo MPEG-2", func() pusher { return newMPEG2(t.CodecPrivate) }
+	default:
+		return nil
+	}
+	return &own{name: name, make: make, d: make(), track: t}
+}
+
+// pusher is one of this module's decoders.
+type pusher interface {
+	push(data []byte, tag int64) ([]ownFrame, error)
+	drain() ([]ownFrame, error)
+}
+
+// ownFrame is a frame with the tag of its packet.
+type ownFrame struct {
+	*video.Frame
+	tag int64
+}
+
+// own decodes with one of this module's decoders.
+type own struct {
+	name    string
+	make    func() pusher
+	d       pusher
+	track   media.Track
+	next    int64
+	packets []ownPacket // whose frames may still come, in the order they came
+}
+
+// ownPacket is what a frame gets from its packet.
+type ownPacket struct {
+	tag            int64
+	time, duration time.Duration
+	key, discard   bool
+}
+
+func (s *own) info() Info { return Info{Name: s.name} }
+
+func (s *own) decode(p media.Packet) ([]*video.Frame, error) {
+	s.next++
+	s.packets = append(s.packets, ownPacket{s.next, timeOf(p.PTS, s.track.Timescale), timeOf(p.Duration, s.track.Timescale), p.Key, p.Discard})
+	// The decoders are many frames behind at most; a packet without a frame
+	// would stay forever.
+	if len(s.packets) > 256 {
+		s.packets = append(s.packets[:0], s.packets[1:]...)
+	}
+	fs, err := s.d.push(p.Data, s.next)
+	return s.finish(fs), ownError(err)
+}
+
+func (s *own) drain() ([]*video.Frame, error) {
+	fs, err := s.d.drain()
+	out := s.finish(fs)
+	for err != nil {
+		// What follows the damaged packet is still there.
+		more, next := s.d.drain()
+		out = append(out, s.finish(more)...)
+		if next == nil {
+			break
+		}
+		err = errors.Join(err, next)
+	}
+	return out, errors.Join(ownError(err), s.reset())
+}
+
+func (s *own) reset() error {
+	s.d, s.packets = s.make(), s.packets[:0]
+	return nil
+}
+
+func (s *own) close() { s.d, s.packets = nil, nil }
+
+// finish gives the frames what their packets say of them.
+func (s *own) finish(fs []ownFrame) []*video.Frame {
+	var out []*video.Frame
+	for _, f := range fs {
+		// MPEG-2's frames come in the order shown, which is not that of the
+		// packets.
+		if i := slices.IndexFunc(s.packets, func(p ownPacket) bool { return p.tag == f.tag }); i >= 0 {
+			p := s.packets[i] // it stays, for a packet of two frames
+			if p.discard {
+				f.Release()
+				continue
+			}
+			f.Time, f.Duration, f.Key = p.time, p.duration, p.key
+		}
+		f.Color = trackColor(s.track.Color, f.Color)
+		out = append(out, f.Frame)
+	}
+	return out
+}
+
+// trackColor returns the colours of a stream, with what the file says of them
+// going first.
+func trackColor(file, stream media.ColorInfo) media.ColorInfo {
+	if file.Primaries == 0 && file.Transfer == 0 && file.Matrix == 0 {
+		return stream
+	}
+	known := func(a, b int) int {
+		if a == 0 || a == 2 {
+			return b
+		}
+		return a
+	}
+	return media.ColorInfo{
+		Primaries: known(file.Primaries, stream.Primaries), Transfer: known(file.Transfer, stream.Transfer),
+		Matrix: known(file.Matrix, stream.Matrix), FullRange: file.FullRange || stream.FullRange, BitDepth: stream.BitDepth,
+	}
+}
+
+func ownError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, errors.ErrUnsupported):
+		return fmt.Errorf("%w: %w", ErrLost, err)
+	}
+	return fmt.Errorf("%w: %w", ErrData, err)
+}
+
+// timeOf returns ticks of a track as a time.
+func timeOf(ticks, scale int64) time.Duration {
+	if scale <= 0 {
+		return 0
+	}
+	return media.ToDuration(ticks, scale)
+}
+
+// ownFormat returns the format for planes of the kind that the decoders give.
+func ownFormat(bits, subX, subY int, gray, gbr bool) video.Format {
+	var of [3]video.Format
+	switch {
+	case gray:
+		of = [3]video.Format{video.Gray, video.GrayP10, video.GrayP12}
+	case gbr && subX == 0 && subY == 0:
+		of = [3]video.Format{video.GBR, video.GBRP10, video.GBRP12}
+	case subX == 0 && subY == 0:
+		of = [3]video.Format{video.I444, video.I444P10, video.I444P12}
+	case subX == 0:
+		of = [3]video.Format{video.I440, video.I440P10, video.I440P12}
+	case subY == 0:
+		of = [3]video.Format{video.I422, video.I422P10, video.I422P12}
+	default:
+		of = [3]video.Format{video.I420, video.I420P10, video.I420P12}
+	}
+	return of[min(max(bits-8, 0)/2, 2)]
+}
+
+type ownAV1 struct{ d av1.Decoder }
+
+func (s *ownAV1) push(data []byte, tag int64) ([]ownFrame, error) {
+	fs, err := s.d.Push(data, tag)
+	return framesOfAV1(fs), err
+}
+
+func (s *ownAV1) drain() ([]ownFrame, error) {
+	fs, err := s.d.Drain()
+	return framesOfAV1(fs), err
+}
+
+func framesOfAV1(fs []*av1.Frame) []ownFrame {
+	out := make([]ownFrame, len(fs))
+	for i, f := range fs {
+		v := &video.Frame{
+			Width: f.Width, Height: f.Height, RenderWidth: f.RenderWidth, RenderHeight: f.RenderHeight,
+			Format: ownFormat(f.BitDepth, f.SubsamplingX, f.SubsamplingY, f.Monochrome, f.MatrixCoefficients == 0),
+			Planes: f.Planes, Stride: f.Strides, Color: f.Color,
+			OnRelease: func(*video.Frame) { f.Release() },
+		}
+		switch f.ChromaSamplePosition {
+		case 1:
+			v.Chroma = video.ChromaLeft
+		case 2:
+			v.Chroma = video.ChromaTopLeft
+		}
+		out[i] = ownFrame{v, f.Tag}
+	}
+	return out
+}
+
+type ownVP9 struct{ d vp9.Decoder }
+
+func (s *ownVP9) push(data []byte, tag int64) ([]ownFrame, error) {
+	fs, err := s.d.Push(data, tag)
+	return framesOfVP9(fs), err
+}
+
+func (s *ownVP9) drain() ([]ownFrame, error) {
+	fs, err := s.d.Drain()
+	return framesOfVP9(fs), err
+}
+
+func framesOfVP9(fs []*vp9.Frame) []ownFrame {
+	out := make([]ownFrame, len(fs))
+	for i, f := range fs {
+		const sRGB = 13
+		out[i] = ownFrame{&video.Frame{
+			Width: f.Width, Height: f.Height, RenderWidth: f.RenderWidth, RenderHeight: f.RenderHeight,
+			Format: ownFormat(f.BitDepth, f.SubsamplingX, f.SubsamplingY, false, f.Color.Matrix == 0 && f.Color.Transfer == sRGB),
+			Planes: f.Planes, Stride: f.Strides, Color: f.Color,
+			OnRelease: func(*video.Frame) { f.Release() },
+		}, f.Tag}
+	}
+	return out
+}
+
+type ownVP8 struct{ d vp8.Decoder }
+
+func (s *ownVP8) push(data []byte, tag int64) ([]ownFrame, error) {
+	fs, err := s.d.Push(data, tag)
+	return framesOfVP8(fs), err
+}
+
+func (s *ownVP8) drain() ([]ownFrame, error) {
+	fs, err := s.d.Drain()
+	return framesOfVP8(fs), err
+}
+
+func framesOfVP8(fs []*vp8.Frame) []ownFrame {
+	out := make([]ownFrame, len(fs))
+	for i, f := range fs {
+		out[i] = ownFrame{&video.Frame{
+			Width: f.Width, Height: f.Height, RenderWidth: f.RenderWidth, RenderHeight: f.RenderHeight,
+			Format: video.I420, Planes: f.Planes, Stride: f.Strides, Color: f.Color,
+			OnRelease: func(*video.Frame) { f.Release() },
+		}, f.Tag}
+	}
+	return out
+}
+
+type ownMPEG2 struct{ d mpeg2.Decoder }
+
+// newMPEG2 returns a decoder that has the file's headers, if it has them apart
+// from the packets.
+func newMPEG2(private []byte) *ownMPEG2 {
+	s := new(ownMPEG2)
+	if len(private) > 0 {
+		s.d.Push(private, 0) // what is wrong with them shows with the packets
+	}
+	return s
+}
+
+func (s *ownMPEG2) push(data []byte, tag int64) ([]ownFrame, error) {
+	fs, err := s.d.Push(data, tag)
+	return framesOfMPEG2(fs), err
+}
+
+func (s *ownMPEG2) drain() ([]ownFrame, error) {
+	fs, err := s.d.Drain()
+	return framesOfMPEG2(fs), err
+}
+
+func framesOfMPEG2(fs []*mpeg2.Frame) []ownFrame {
+	out := make([]ownFrame, len(fs))
+	for i, f := range fs {
+		out[i] = ownFrame{&video.Frame{
+			Width: f.Width, Height: f.Height, RenderWidth: f.RenderWidth, RenderHeight: f.RenderHeight,
+			Format: ownFormat(8, f.SubsamplingX, f.SubsamplingY, false, false),
+			Planes: f.Planes, Stride: f.Strides, Color: f.Color,
+			OnRelease: func(*video.Frame) { f.Release() },
+		}, f.Tag}
+	}
+	return out
+}

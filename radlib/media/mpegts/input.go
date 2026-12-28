@@ -60,31 +60,37 @@ func (in *input) jump(off int64) error {
 // that Blu-ray adds, and with the 16 bytes of error correction after.
 var sizes = [...]int{188, 192, 204}
 
-// sync finds the first packet and the size of the packets.
+// sync finds the first packet and the size of the packets. It reads no more
+// than it needs to, since a live stream has only so much to give.
 func (rd *Reader) sync() error {
 	const look, run = 64 << 10, 5
-	b, err := rd.in.need(look)
-	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
-		return err
-	}
-	for i := 0; i+tsSize <= len(b); i++ {
-		if b[i] != syncByte {
-			continue
+	for want := 2 << 10; ; want = min(4*want, look) {
+		b, err := rd.in.need(want)
+		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			return err
 		}
-		for _, size := range sizes {
-			n := 1
-			for n < run && i+n*size < len(b) && b[i+n*size] == syncByte {
-				n++
+		all := err != nil || want == look // no more will be looked at
+		for i := 0; i+tsSize <= len(b); i++ {
+			if b[i] != syncByte {
+				continue
 			}
-			// A short file has fewer packets than a run.
-			if n == run || n > 1 && i+n*size >= len(b) || i == 0 && len(b) == size {
-				rd.pktSize, rd.begin = size, rd.in.off+int64(rd.in.at+i)
-				rd.in.at += i
-				return nil
+			for _, size := range sizes {
+				n := 1
+				for n < run && i+n*size < len(b) && b[i+n*size] == syncByte {
+					n++
+				}
+				// A short file has fewer packets than a run.
+				if n == run || all && (n > 1 && i+n*size >= len(b) || i == 0 && len(b) == size) {
+					rd.pktSize, rd.begin = size, rd.in.off+int64(rd.in.at+i)
+					rd.in.at += i
+					return nil
+				}
 			}
 		}
+		if all {
+			return fmt.Errorf("%w: no transport packets", ErrFormat)
+		}
 	}
-	return fmt.Errorf("%w: no transport packets", ErrFormat)
 }
 
 // packet returns the next transport packet, from its sync byte, and where it

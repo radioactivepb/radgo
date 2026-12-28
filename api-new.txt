@@ -9,4 +9,4 @@
 # its fields and methods.
 #
 # The lines are deleted at the release that ships the names.
-radlib/media: CodecALAC, CodecAC3, CodecEAC3, CodecASS
+radlib/media: CodecALAC, CodecAC3, CodecEAC3, CodecASS, CodecMPEG1, CodecMPEG2, CodecPGS, CodecVobSub

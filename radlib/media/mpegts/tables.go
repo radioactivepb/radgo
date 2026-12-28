@@ -207,9 +207,9 @@ func describe(e entry) (streamKind, media.Track) {
 	}
 	switch e.streamType {
 	case 0x01:
-		return video(kindMPEGVideo, "mpeg1video")
+		return video(kindMPEGVideo, media.CodecMPEG1)
 	case 0x02:
-		return video(kindMPEGVideo, "mpeg2video")
+		return video(kindMPEGVideo, media.CodecMPEG2)
 	case 0x10:
 		return video(kindOther, "mpeg4")
 	case 0x1b:
@@ -233,7 +233,7 @@ func describe(e entry) (streamKind, media.Track) {
 	case 0x82, 0x85, 0x86:
 		return audio(kindOther, "dts")
 	case 0x90:
-		return other(media.KindSubtitle, "hdmv_pgs")
+		return other(media.KindSubtitle, media.CodecPGS)
 	}
 	switch {
 	case registration == "AC-3" || has[0x6a]:

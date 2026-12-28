@@ -120,6 +120,14 @@ func parseStsd(t *media.Track, p []byte) error {
 		default:
 			t.Codec = "mp4a"
 		}
+	case "mp4v":
+		t.Codec = format
+		switch oti, dsi := parseEsds(find(cs, "esds")); {
+		case oti >= 0x60 && oti <= 0x65:
+			t.Codec, t.CodecPrivate = media.CodecMPEG2, dsi
+		case oti == 0x6a:
+			t.Codec, t.CodecPrivate = media.CodecMPEG1, dsi
+		}
 	case ".mp3":
 		t.Codec = media.CodecMP3
 	case "Opus":
@@ -156,6 +164,12 @@ func parseStsd(t *media.Track, p []byte) error {
 	case "raw ", "NONE", "twos", "sowt", "in24", "in32", "fl32", "fl64", "lpcm", "ipcm", "fpcm":
 		if t.Kind != media.KindAudio || !pcmEntry(t, format, e.data, cs) {
 			t.Codec = format
+		}
+	case "mp4s":
+		// Subpictures of DVDs, as Nero and ffmpeg store them.
+		t.Codec = format
+		if oti, dsi := parseEsds(find(cs, "esds")); oti == 0xe0 {
+			t.Codec, t.CodecPrivate = media.CodecVobSub, dsi
 		}
 	case "wvtt":
 		t.Codec = media.CodecWebVTT

@@ -196,15 +196,17 @@ func Serve(ctx context.Context, id string, o *Options) (*App, error) {
 // same result.
 func (a *App) Close() error {
 	a.closing.Do(func() {
-		if a.ownBus {
-			a.closeErr = a.bus.Close()
-			return
-		}
-		// The name goes first, so that no call finds it without the object.
+		// The name goes first, so that no call finds it without the object,
+		// and it is free when Close returns: the bus takes a moment to see
+		// that a connection has ended.
 		if a.ownName {
 			ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
 			defer cancel()
 			a.closeErr = a.bus.ReleaseName(ctx, a.id)
+		}
+		if a.ownBus {
+			a.closeErr = a.bus.Close()
+			return
 		}
 		a.bus.Export(ObjectPath(a.id), Interface, nil)
 	})

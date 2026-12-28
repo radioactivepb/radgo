@@ -686,6 +686,14 @@ func codecName(id string) string {
 		return media.CodecH265
 	case id == "V_THEORA":
 		return media.CodecTheora
+	case id == "S_HDMV/PGS":
+		return media.CodecPGS
+	case id == "S_VOBSUB":
+		return media.CodecVobSub
+	case id == "V_MPEG1":
+		return media.CodecMPEG1
+	case id == "V_MPEG2":
+		return media.CodecMPEG2
 	case id == "S_TEXT/UTF8":
 		return media.CodecText
 	case id == "S_TEXT/WEBVTT", id == "D_WEBVTT/SUBTITLES", id == "D_WEBVTT/CAPTIONS", id == "D_WEBVTT/DESCRIPTIONS":
@@ -739,6 +747,14 @@ func codecID(t media.Track) string {
 		return "V_MPEGH/ISO/HEVC"
 	case media.CodecTheora:
 		return "V_THEORA"
+	case media.CodecPGS:
+		return "S_HDMV/PGS"
+	case media.CodecVobSub:
+		return "S_VOBSUB"
+	case media.CodecMPEG1:
+		return "V_MPEG1"
+	case media.CodecMPEG2:
+		return "V_MPEG2"
 	case media.CodecText:
 		return "S_TEXT/UTF8"
 	case media.CodecWebVTT:
@@ -1029,6 +1045,13 @@ func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group boo
 		key = flags&0x80 != 0
 	}
 	invisible := flags&0x08 != 0
+	// Every packet of these stands alone, whether the muxer marked it or
+	// not: GStreamer's leaves the key flag off all sound.
+	switch t.Codec {
+	case media.CodecAAC, media.CodecAC3, media.CodecEAC3, media.CodecALAC, media.CodecFLAC,
+		media.CodecMP3, media.CodecOpus, media.CodecPCM, media.CodecVorbis:
+		key = true
+	}
 	if ti.err != nil {
 		return ti.err
 	}

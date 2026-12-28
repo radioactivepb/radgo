@@ -194,7 +194,7 @@ func (d *Device) submit(f *frame, end func(*recorder)) error {
 		err = f.err
 	}
 	if err == nil {
-		err = f.f.Check(d.look, maxStream)
+		err = f.f.Check(d.look, d.known, maxStream)
 	}
 	if err == nil {
 		err = d.prepare(f.f)
@@ -241,6 +241,11 @@ func (d *Device) collect() error {
 			return d.fail(err)
 		}
 		n++
+	}
+	if n > 0 {
+		if err := d.readTimes(d.flying[n-1].ticket.value); err != nil {
+			return d.fail(err)
+		}
 	}
 	for _, f := range d.flying[:n] {
 		f.recycle()

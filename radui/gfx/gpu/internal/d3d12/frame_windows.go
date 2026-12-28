@@ -271,7 +271,7 @@ func (d *Device) Submit(df *device.Frame) (device.Ticket, error) {
 		return nil, err
 	}
 	if err = f.err; err == nil {
-		err = df.Check(d.look, maxStream)
+		err = df.Check(d.look, func(device.Program, device.Format) bool { return false }, maxStream)
 	}
 	if err == nil {
 		err = d.prepare(f)

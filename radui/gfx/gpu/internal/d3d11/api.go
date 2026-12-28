@@ -56,6 +56,8 @@ const (
 	devCreatePixelShader        = 15
 	devCreateBlendState         = 20
 	devCreateRasterizerState    = 22
+	devCreateSamplerState       = 23
+	devCreateQuery              = 24
 	devGetRemovedReason         = 39
 
 	dxgiSetMaximumFrameLatency = 12
@@ -64,13 +66,18 @@ const (
 	ctxVSSetConstantBuffers  = 7
 	ctxPSSetShaderResources  = 8
 	ctxPSSetShader           = 9
+	ctxPSSetSamplers         = 10
 	ctxVSSetShader           = 11
 	ctxMap                   = 14
 	ctxUnmap                 = 15
+	ctxPSSetConstantBuffers  = 16
 	ctxIASetInputLayout      = 17
 	ctxIASetVertexBuffers    = 18
 	ctxDrawInstanced         = 21
 	ctxIASetTopology         = 24
+	ctxBegin                 = 27
+	ctxEnd                   = 28
+	ctxGetData               = 29
 	ctxOMSetRenderTargets    = 33
 	ctxOMSetBlendState       = 35
 	ctxRSSetState            = 43
@@ -82,9 +89,13 @@ const (
 	ctxClearState            = 110
 	ctxFlush                 = 111
 	ctxDiscardView           = 118
+
+	// ID3DBlob
+	blobPointer, blobSize = 3, 4
 )
 
 const (
+	formatRGBA16F = 10
 	formatR32UInt = 42
 	formatRG16    = 35
 	formatRG8     = 49
@@ -164,6 +175,12 @@ type inputElement struct {
 
 type rasterizerDesc struct {
 	Fill, Cull, FrontCCW, DepthBias, DepthBiasClamp, SlopeBias, DepthClip, Scissor, Multisample, LineAA uint32
+}
+
+type samplerDesc struct {
+	Filter, U, V, W, LODBias, Anisotropy, Compare uint32
+	Border                                        [4]float32
+	MinLOD, MaxLOD                                float32
 }
 
 type blendDesc struct {

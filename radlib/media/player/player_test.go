@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -14,6 +15,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/audio"
+	"git.radon.win/radon/radgo/radlib/media/subtitle"
 	"git.radon.win/radon/radgo/radlib/sys/sound"
 	"git.radon.win/radon/radgo/radlib/video/decode"
 )
@@ -490,6 +492,151 @@ func TestTracks(t *testing.T) {
 		}
 		if err := r.SetTrack(media.KindAudio, 7); err == nil {
 			t.Error("there is no track 7")
+		}
+	})
+}
+
+func shown(p *Player) string {
+	cues, _ := p.Cues()
+	var s []string
+	for _, c := range cues {
+		s = append(s, c.Text)
+	}
+	return strings.Join(s, "|")
+}
+
+func TestSubtitles(t *testing.T) {
+	m := film{fps: 25, gop: 25, frames: 500, sound: 20000, texts: []text{
+		{500, 1500, "one"}, {1000, 2000, "two"}, {3010, 3500, "<i>three</i>"}, {15000, 16000, "late"}}}
+	play(t, m, nil, func(r *rig) {
+		if id := r.Track(media.KindSubtitle); id != Off {
+			t.Errorf("track %d shows unasked", id)
+		}
+		if err := r.SetTrack(media.KindSubtitle, 4); !errors.Is(err, ErrUnsupported) {
+			t.Errorf("subtitles that are pictures: %v", err)
+		}
+		if err := r.SetTrack(media.KindSubtitle, 2); err == nil {
+			t.Error("sound was taken for subtitles")
+		}
+		if err := r.SetTrack(media.KindSubtitle, 3); err != nil {
+			t.Fatal(err)
+		}
+		if n := len(r.Chapters()); n != 2 {
+			t.Errorf("%d chapters", n)
+		}
+		r.Play()
+		start := time.Now()
+		time.Sleep(time.Millisecond) // for it to begin
+		// Asking only when Cues says so must bring each change in time.
+		type change struct {
+			at int64
+			s  string
+		}
+		var got []change
+		last := ""
+		for time.Since(start) < 4*time.Second {
+			cues, stays := r.Cues()
+			if s := shown(r.Player); s != last {
+				got, last = append(got, change{time.Since(start).Milliseconds(), s}), s
+			}
+			if len(cues) == 1 && cues[0].Text == "three" && (cues[0].Runs == nil || !cues[0].Runs[0].Italic) {
+				t.Error("the style is lost")
+			}
+			if stays <= 0 {
+				t.Fatal("nothing moves while it plays")
+			}
+			time.Sleep(stays)
+		}
+		want := []change{{500, "one"}, {1000, "one|two"}, {1500, "two"}, {2000, ""}, {3010, "three"}, {3500, ""}}
+		if len(got) != len(want) {
+			t.Fatalf("got %v", got)
+		}
+		for i, w := range want {
+			if d := got[i].at - w.at; got[i].s != w.s || d < -30 || d > 60 {
+				t.Errorf("got %v, want %v", got[i], w)
+			}
+		}
+		r.Pause()
+		news := make(chan struct{}, 1)
+		defer r.Watch(func() {
+			if shown(r.Player) == "late" {
+				select {
+				case news <- struct{}{}:
+				default:
+				}
+			}
+		})()
+		r.Seek(15500 * time.Millisecond)
+		select {
+		case <-news:
+		case <-time.After(time.Second):
+			t.Error("nobody told of the subtitle at the place of the seek")
+		}
+		if _, stays := r.Cues(); stays != 0 {
+			t.Errorf("paused, it stays %v", stays)
+		}
+		// What was read before isn't there twice.
+		r.Seek(1200 * time.Millisecond)
+		time.Sleep(time.Second)
+		if s := shown(r.Player); s != "one|two" {
+			t.Errorf("after a seek back: %q", s)
+		}
+		s, err := subtitle.Parse(strings.NewReader("1\n00:00:01,000 --> 00:00:09,000\nbeside\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := r.Tracks()
+		id := r.AddSubtitles(s, "film.srt", "de")
+		if id != 5 || len(r.Tracks()) != len(before)+1 {
+			t.Errorf("the script is track %d of %v", id, r.Tracks())
+		}
+		if err := r.SetTrack(media.KindSubtitle, id); err != nil {
+			t.Fatal(err)
+		}
+		if s := shown(r.Player); s != "beside" {
+			t.Errorf("of the script: %q", s)
+		}
+		r.SetTrack(media.KindSubtitle, Off)
+		if s := shown(r.Player); s != "" {
+			t.Errorf("switched off: %q", s)
+		}
+	})
+	// One that began long before the key frame of a seek.
+	for _, late := range []bool{false, true} { // the subtitles are switched on after
+		synctest.Test(t, func(t *testing.T) {
+			m := m
+			m.texts = []text{{5000, 11000, "long"}}
+			p := newPlayer(&Options{Audio: Off, Subtitle: 3})
+			p.decoder, p.can = (&numbers{}).open, true
+			p.again = func() (media.Demuxer, error) { return m.demuxer(), nil }
+			p, err := p.start(m.demuxer())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer p.Close()
+			if late {
+				p.SetTrack(media.KindSubtitle, Off)
+			}
+			p.Seek(10500 * time.Millisecond)
+			time.Sleep(time.Second)
+			if late {
+				p.SetTrack(media.KindSubtitle, 3)
+				time.Sleep(time.Second)
+			}
+			if s := shown(p); s != "long" {
+				t.Errorf("late %v: %q shows after the seek", late, s)
+			}
+		})
+	}
+	m.forced = true
+	play(t, m, nil, func(r *rig) {
+		if id := r.Track(media.KindSubtitle); id != 3 {
+			t.Errorf("forced ones: track %d", id)
+		}
+	})
+	play(t, m, &Options{Subtitle: Off}, func(r *rig) {
+		if id := r.Track(media.KindSubtitle); id != Off {
+			t.Errorf("track %d although it is off", id)
 		}
 	})
 }

@@ -46,7 +46,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/mp4, media/matroska: Chapters gives a file's chapters; media/mp4 also has the movie's Title (Experimental, #720).
 - media/mpegts (Experimental): MPEG transport streams (.ts, .m2ts and the segments of HTTP live streams), with seeking (#720).
 - media/aac (Experimental): AAC sound: AAC-LC, HE-AAC and HE-AAC v2, mono to 7.1, from .m4a, .mp4, .caf and .aac files and from the tracks of videos, with exact seeks (#718).
-- media/player (Experimental): plays video and sound files in a few lines: it decodes ahead, plays the sound and gives the picture that belongs to the moment, with exact and fast seeking, single steps, speed, volume and choice of tracks (#721).
+- media/player (Experimental): plays video and sound files in a few lines: it decodes ahead, plays the sound and gives the picture that belongs to the moment, with exact and fast seeking, single steps, speed, volume and choice of tracks (#721). It opens what media/demux does and sound files, gives the subtitles of a file or of a script beside it (Cues, AddSubtitles) and its title and chapters.
 - radlib/media/avi: new (Experimental), reads AVI files, those over 2 GB included, and seeks in them with or without an index.
 - radlib/media/demux: new (Experimental), opens MP4, Matroska, WebM, Ogg, MPEG transport streams and AVI by what is in the file, and gives title, chapters and duration.
 - radlib/media: CodecMPEG1 and CodecMPEG2, used by the MP4, Matroska, transport stream and AVI readers. MP4 files called such a track "mp4v" before, Matroska files "V_MPEG1" or "V_MPEG2".
@@ -84,7 +84,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - gfx/effect (Experimental): New package: moving pictures from small programs in the language of WebGL and Shadertoy (a part of GLSL ES 3.00), for music visualizers and animated backgrounds. Layers can read their own last picture; uniforms, rows of data such as a spectrum, and pictures come from the app. The processor draws them for now, in fewer pixels when a frame would take too long (#709).
 - window: App.TitleButtons and TitleButtonsEvent say which buttons the desktop's title bars have, and where (Experimental, #722).
 - widget: TitleBar.ButtonSide and TitleBar.Buttons choose the side and the buttons of a title bar in one line each (Experimental, #722).
-- widget/videoview (Experimental): View, a widget that shows a player's video, or pictures of the app's own, at the pace of the display, and keeps the screen on meanwhile (#721).
+- widget/videoview (Experimental): View, a widget that shows a player's video, or pictures of the app's own, at the pace of the display, and keeps the screen on meanwhile; subtitles show over it (#721).
 
 #### Changed
 

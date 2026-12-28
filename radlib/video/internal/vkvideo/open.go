@@ -97,6 +97,11 @@ func (d *Decoder) createInstance() error {
 	hp, h := chelper.New[uint64](b)
 	b.Call(d.ld.CreateInstance, uint64(ip), 0, uint64(hp)).Check()
 	if err := d.run(0); err != nil {
+		const incompatibleDriver = -9
+		var c *chelper.CallError
+		if errors.As(err, &c) && c.Result == incompatibleDriver {
+			return fmt.Errorf("%w: no driver for Vulkan is installed", ErrUnsupported)
+		}
 		return err
 	}
 	if *version < version13 {

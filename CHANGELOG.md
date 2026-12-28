@@ -69,6 +69,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media, media/matroska: Packet.Padding, how much of the end of a packet is to be left out (Experimental).
 - media/aac: the build tag radgo_no_heaac builds a program without the code of HE-AAC; such files then play by their AAC-LC core (#718).
 - media/flv (new, Experimental): reads FLV files, those of Flash and with the newer codecs of enhanced RTMP: H.264, H.265, AV1, VP9, VP8, AAC, MP3, AC-3, E-AC-3, Opus, FLAC and PCM, and seeking. Flash's older codecs are listed, not decoded. media/demux opens them.
+- media: CodecDTS names DTS sound in MP4, Matroska, AVI and transport stream files; there is no decoder for it (Experimental).
+- video, video/decode: with decode.Options.KeepOnCard, frames of the system's decoder stay on the graphics card and radui draws them without a copy; Frame.Load brings their samples when something else needs them, Frame.OnLoad is for who makes such frames (Experimental) (#707).
 
 #### Changed
 
@@ -102,6 +104,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/mp3: NewTrackReader takes the tracks "mp2" and "mp1" of transport streams.
 - media/mp3, media/opus, media/vorbis: a track in a container ends where the container says, to the sample. media/matroska, media/mp4: the length of packets and the sample rate of HE-AAC.
 - media/mp4: reading from a stream, a sample no longer takes the memory it claims before its bytes are there.
+- media/flac: FLAC in Matroska and MP4 with missing packets keeps its times: silence takes the place of what is missing.
+- media/wav: silence for gaps in a track has a limit, so that a small file can't play for days; Length works for sound over 4.6 hours.
+- video/av1: one packet that shows the same frame again and again no longer takes gigabytes of memory: frames that are shown again count against MaxPixels.
 
 ### RadUI
 
@@ -113,6 +118,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - window: App.TitleButtons and TitleButtonsEvent say which buttons the desktop's title bars have, and where (Experimental, #722).
 - widget: TitleBar.ButtonSide and TitleBar.Buttons choose the side and the buttons of a title bar in one line each (Experimental, #722).
 - widget/videoview (Experimental): View, a widget that shows a player's video, or pictures of the app's own, at the pace of the display, and keeps the screen on meanwhile; subtitles show over it (#721).
+- gfx/gpu: video frames are drawn by the graphics card, the conversion of their colours included, with Vulkan, Direct3D 11 and Metal (#707).
 
 #### Changed
 

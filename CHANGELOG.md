@@ -25,11 +25,17 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - image/svg (Experimental): `Options.ClassColors` draws KDE's one-colour icons in the text colour (#692).
 - app/update (Experimental): `Updater.Elevate` and `Updater.ServeHelper` update a program that only an administrator can replace, such as one in Program Files or /opt, with the system's own prompt (#77). The manifest needs `file_size` and `file_sha256` for that.
 - sys/elevate (Experimental): `CheckPath` tells beforehand whether a program may be started with administrator rights (#77).
+- video/av1 (Experimental): `Decoder.Push` and `Drain` decode for playback. They don't wait for the frame, give 8-bit samples as bytes (`Frame.Planes`, `Strides`, `Tag`), and `Frame.Release` gives the memory back. `Decoder.Threads` limits the goroutines (#705).
 
 #### Changed
 
 - text/vt: `ImageView.Col` is the column of a picture in the view asked for, and `Screen.Images` gives a placement the same pointer in every call, so a front end can keep what it scaled by it (#697).
 - app/update: when a swap on Windows fails and cannot be undone, the error says where the old program is now.
+- video/av1: decodes 14 to 26 times as fast: on all cores, several frames at once, with AVX2 and NEON code. 1080p runs at 44 to 114 frames a second on four 2.1 GHz cores (3 to 4 before). The build tag `purego` leaves the vector code out (#705).
+
+#### Fixed
+
+- video/av1: intra-only frames that take their probabilities from an earlier frame used the default ones for the luma mode (#705).
 
 ### RadUI
 

@@ -6634,6 +6634,7 @@ var quantizerMatrix = [15][2][3344]uint8{
 // cdfContext holds every adaptive CDF (the arrays named in the semantics
 // of init_non_coeff_cdfs and init_coeff_cdfs).
 type cdfContext struct {
+	intraFrameYMode [5][5][14]uint16
 	yMode               [4][14]uint16
 	uvModeCflNotAllowed [13][14]uint16
 	uvModeCflAllowed    [13][15]uint16
@@ -6734,6 +6735,7 @@ type cdfContext struct {
 
 // initNonCoeff is init_non_coeff_cdfs.
 func (c *cdfContext) initNonCoeff() {
+	c.intraFrameYMode = defaultIntraFrameYModeCdf
 	c.yMode = defaultYModeCdf
 	c.uvModeCflNotAllowed = defaultUvModeCflNotAllowedCdf
 	c.uvModeCflAllowed = defaultUvModeCflAllowedCdf
@@ -6868,6 +6870,11 @@ func (c *cdfContext) initCoeff(idx int) {
 
 // resetCounts zeroes the adaptation counter that ends every CDF (load_cdfs).
 func (c *cdfContext) resetCounts() {
+	for i1 := range c.intraFrameYMode {
+		for i2 := range c.intraFrameYMode[i1] {
+			c.intraFrameYMode[i1][i2][13] = 0
+		}
+	}
 	for i1 := range c.yMode {
 		c.yMode[i1][13] = 0
 	}

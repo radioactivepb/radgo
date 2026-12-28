@@ -1,0 +1,172 @@
+package av1
+
+import (
+	"math/rand"
+	"slices"
+	"testing"
+)
+
+// The kernels have to give what their Go versions give, and write nothing
+// else.
+
+const kernelStride = 150
+
+func randomSamples(r *rand.Rand, n int, lo, hi int) []uint16 {
+	s := make([]uint16, n, n+readMargin)
+	for i := range s {
+		switch r.Intn(8) {
+		case 0:
+			s[i] = uint16(lo)
+		case 1:
+			s[i] = uint16(hi)
+		default:
+			s[i] = uint16(lo + r.Intn(hi-lo+1))
+		}
+	}
+	return s
+}
+
+func eachBlock(t *testing.T, f func(r *rand.Rand, bitDepth, w, h int, compound bool, out func() []uint16)) {
+	r := rand.New(rand.NewSource(1))
+	for _, bitDepth := range []int{8, 10, 12} {
+		for w := 2; w <= 128; w *= 2 {
+			for h := 2; h <= 128; h *= 2 {
+				for i := 0; i < 4; i++ {
+					var outs [][]uint16
+					base := randomSamples(r, kernelStride*h, 0, 4095)
+					f(r, bitDepth, w, h, i&1 != 0, func() []uint16 {
+						outs = append(outs, slices.Clone(base))
+						return outs[len(outs)-1]
+					})
+					if len(outs) != 2 || !slices.Equal(outs[0], outs[1]) {
+						t.Fatalf("%d bits, %dx%d, compound %v: another result than the Go version", bitDepth, w, h, i&1 != 0)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestFilterKernels(t *testing.T) {
+	eachBlock(t, func(r *rand.Rand, bitDepth, w, h int, compound bool, out func() []uint16) {
+		src := randomSamples(r, (h+7)*kernelStride, 0, 1<<bitDepth-1)
+		f := &subpel[r.Intn(6)][1+r.Intn(15)]
+		if r.Intn(4) == 0 { // as loop restoration does
+			w = 1 + r.Intn(w)
+		}
+		if compound {
+			a, b := out(), out()
+			filterH(a, kernelStride, src, kernelStride, w, h, f, 4-prepBias<<3, 3, -1<<15, 1<<15-1)
+			filterHGo(b, kernelStride, src, kernelStride, w, h, f, 4-prepBias<<3, 3, -1<<15, 1<<15-1)
+			return
+		}
+		a, b := out(), out()
+		filterH(a, kernelStride, src, kernelStride, w, h, f, 64, 7, 0, 1<<bitDepth-1)
+		filterHGo(b, kernelStride, src, kernelStride, w, h, f, 64, 7, 0, 1<<bitDepth-1)
+	})
+	eachBlock(t, func(r *rand.Rand, bitDepth, w, h int, compound bool, out func() []uint16) {
+		src := randomSamples(r, (h+7)*kernelStride, -4000, 1<<15-1)
+		f := &subpel[r.Intn(6)][1+r.Intn(15)]
+		if r.Intn(4) == 0 { // as loop restoration does
+			w = 1 + r.Intn(w)
+		}
+		lo, hi, rnd, shift := int32(0), int32(1)<<bitDepth-1, int32(1024), uint(11)
+		if compound {
+			lo, hi, rnd, shift = -1<<15, 1<<15-1, 64-prepBias<<7, 7
+		}
+		a, b := out(), out()
+		filterV(a, kernelStride, src, kernelStride, w, h, f, rnd, shift, lo, hi)
+		filterVGo(b, kernelStride, src, kernelStride, w, h, f, rnd, shift, lo, hi)
+	})
+}
+
+func TestBlendKernels(t *testing.T) {
+	eachBlock(t, func(r *rand.Rand, bitDepth, w, h int, distance bool, out func() []uint16) {
+		p := randomSamples(r, h*w, -1<<14, 1<<14)
+		q := randomSamples(r, h*w, -1<<14, 1<<14)
+		w0, w1, shift := int32(1), int32(1), uint(5)
+		if distance {
+			w0 = int32(r.Intn(17))
+			w1, shift = 16-w0, 8
+		}
+		rnd := int32(1)<<(shift-1) + (w0+w1)*prepBias
+		a, b := out(), out()
+		weigh(a, kernelStride, p, w, q, w, w, h, w0, w1, rnd, shift, 1<<bitDepth-1)
+		weighGo(b, kernelStride, p, w, q, w, w, h, w0, w1, rnd, shift, 1<<bitDepth-1)
+	})
+	eachBlock(t, func(r *rand.Rand, bitDepth, w, h int, samples bool, out func() []uint16) {
+		p := randomSamples(r, h*w, -1<<14, 1<<14)
+		q := randomSamples(r, h*w, -1<<14, 1<<14)
+		m := randomSamples(r, h*maxSbSize, 0, 64)
+		rnd, shift := int32(512+64*prepBias), uint(10)
+		if samples {
+			p = randomSamples(r, h*w, 0, 1<<bitDepth-1)
+			q = randomSamples(r, h*w, 0, 1<<bitDepth-1)
+			rnd, shift = 32, 6
+		}
+		a, b := out(), out()
+		blend(a, kernelStride, p, w, q, w, m, maxSbSize, w, h, rnd, shift, 1<<bitDepth-1)
+		blendGo(b, kernelStride, p, w, q, w, m, maxSbSize, w, h, rnd, shift, 1<<bitDepth-1)
+	})
+}
+
+func TestCdefKernel(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	const ss, ds = 20, 24
+	for i := 0; i < 20000; i++ {
+		depth := uint(i%3) * 2
+		lo := r.Intn(200) << depth
+		src := randomSamples(r, 12*ss, lo, min(lo+1+r.Intn(256)<<depth, 256<<depth-1))
+		// Samples outside, on some sides.
+		sides := r.Intn(16) * r.Intn(2)
+		for j := range src {
+			x, y := j%ss, j/ss
+			if sides&1 != 0 && x < 2 || sides&2 != 0 && x >= 10 || sides&4 != 0 && y < 2 || sides&8 != 0 && y >= 10 {
+				src[j] = cdefOutside
+			}
+		}
+		pri, sec := r.Intn(16)<<depth, []int{0, 1, 2, 4}[r.Intn(4)]<<depth
+		if r.Intn(2) == 0 {
+			pri = pri * (4 + r.Intn(13)) >> 4
+		}
+		damping := 2 + r.Intn(5) + int(depth)
+		p := cdefParams{
+			pri: int16(pri), sec: int16(sec),
+			priShift: int16(max(0, damping-floorLog2(pri))), secShift: int16(max(0, damping-floorLog2(sec))),
+			priTap0: int16(cdefPriTaps[i&1][0]), priTap1: int16(cdefPriTaps[i&1][1]),
+		}
+		dir := r.Intn(8)
+		for i, d := range [3]int{dir, (dir + 2) & 7, (dir - 2) & 7} {
+			for k := 0; k < 2; k++ {
+				p.off[2*i+k] = cdefDirections[d][k][0]*ss + cdefDirections[d][k][1]
+			}
+		}
+		w, h := 8, 8
+		if i&4 != 0 {
+			w = 4
+		}
+		if i&12 == 12 {
+			h = 4
+		}
+		a := randomSamples(r, 8*ds, 0, 4095)
+		b := slices.Clone(a)
+		cdefKernel(a, ds, src, 2*ss+2, ss, w, h, &p)
+		cdefKernelGo(b, ds, src, 2*ss+2, ss, w, h, &p)
+		if !slices.Equal(a, b) {
+			t.Fatalf("%dx%d, %+v: another result than the Go version", w, h, p)
+		}
+	}
+}
+
+func TestPackBytes(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	for n := 0; n < 100; n++ {
+		src := randomSamples(r, n, 0, 255)
+		a, b := make([]byte, n+1), make([]byte, n+1)
+		packBytes(a[:n], src)
+		packBytesGo(b[:n], src)
+		if !slices.Equal(a, b) {
+			t.Fatalf("%d samples: another result than the Go version", n)
+		}
+	}
+}

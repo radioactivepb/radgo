@@ -5,7 +5,7 @@ package vulkan
 import (
 	"time"
 
-	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/chelper"
+	"git.radon.win/radon/radgo/internal/chelper"
 )
 
 // The app's UI goroutine calls the device, so nothing waits long for a

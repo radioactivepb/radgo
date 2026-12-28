@@ -2,7 +2,7 @@
 
 package vulkan
 
-import "git.radon.win/radon/radgo/radui/gfx/gpu/internal/chelper"
+import "git.radon.win/radon/radgo/internal/chelper"
 
 // Vulkan's structs, with the field names of vulkan_core.h in upper case.
 // A test compares their layout with the header. Handles and pointers are

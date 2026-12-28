@@ -1,11 +1,13 @@
 package av1
 
+import "git.radon.win/radon/radgo/radlib/video/internal/codec"
+
 // Loop restoration (7.17), a stripe of 64 luma rows at a time.
 
 // filterScratch holds the buffers of one goroutine of the in-loop filters.
 type filterScratch struct {
 	cdef  [16 * 12]uint16
-	cdefP cdefParams
+	cdefP codec.CdefParams
 
 	out   [3][]uint16 // see Decoder.fill
 	rows  []uint16    // the samples of a stripe with its borders
@@ -114,8 +116,8 @@ func (t *frameState) wiener(dst []uint16, ds int, src []uint16, ss, w, h int, co
 	offset := int32(1) << (bd + filterBits - round0 - 1)
 	limit := int32(1)<<(bd+1+filterBits-round0) - 1
 	s.tmp = grow(s.tmp, w*(h+7))
-	filterH(s.tmp, w, src, ss, w, h+6, &hf, 1<<(round0-1), round0, -offset, limit-offset)
-	filterV(dst, ds, s.tmp, w, w, h, &vf, 1<<(round1-1), round1, 0, 1<<bd-1)
+	codec.FilterH(s.tmp, w, src, ss, w, h+6, &hf, 1<<(round0-1), round0, -offset, limit-offset)
+	codec.FilterV(dst, ds, s.tmp, w, w, h, &vf, 1<<(round1-1), round1, 0, 1<<bd-1)
 }
 
 // sgrA maps z of the box filter process to a2.

@@ -1,5 +1,7 @@
 package av1
 
+import "git.radon.win/radon/radgo/radlib/video/internal/codec"
+
 // Motion compensation kernels and the block inter prediction process
 // (7.11.3.4) built from them.
 //
@@ -21,82 +23,6 @@ var subpel = func() (t [6][16][8]int16) {
 	}
 	return
 }()
-
-// filterHGo computes, for w x h samples,
-//
-//	dst[x] = clip(lo, hi, (sum of f[k]*src[x+k] + rnd) >> shift)
-//
-// where the samples of src are signed 16-bit numbers.
-func filterHGo(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd int32, shift uint, lo, hi int32) {
-	shift &= 31
-	f0, f1, f2, f3 := int32(f[0]), int32(f[1]), int32(f[2]), int32(f[3])
-	f4, f5, f6, f7 := int32(f[4]), int32(f[5]), int32(f[6]), int32(f[7])
-	for y := 0; y < h; y++ {
-		s := src[y*ss : y*ss+w+7]
-		d := dst[y*ds : y*ds+w]
-		for x := range d {
-			q := s[x : x+8 : x+8]
-			v := f0*int32(int16(q[0])) + f1*int32(int16(q[1])) + f2*int32(int16(q[2])) + f3*int32(int16(q[3])) +
-				f4*int32(int16(q[4])) + f5*int32(int16(q[5])) + f6*int32(int16(q[6])) + f7*int32(int16(q[7]))
-			d[x] = uint16(max(lo, min(hi, (v+rnd)>>shift)))
-		}
-	}
-}
-
-// filterVGo is filterHGo down the columns: tap k reads src[k*ss+x].
-func filterVGo(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd int32, shift uint, lo, hi int32) {
-	shift &= 31
-	f0, f1, f2, f3 := int32(f[0]), int32(f[1]), int32(f[2]), int32(f[3])
-	f4, f5, f6, f7 := int32(f[4]), int32(f[5]), int32(f[6]), int32(f[7])
-	for y := 0; y < h; y++ {
-		d := dst[y*ds:][:w]
-		s0 := src[(y+0)*ss:][:len(d)]
-		s1 := src[(y+1)*ss:][:len(d)]
-		s2 := src[(y+2)*ss:][:len(d)]
-		s3 := src[(y+3)*ss:][:len(d)]
-		s4 := src[(y+4)*ss:][:len(d)]
-		s5 := src[(y+5)*ss:][:len(d)]
-		s6 := src[(y+6)*ss:][:len(d)]
-		s7 := src[(y+7)*ss:][:len(d)]
-		for x := range d {
-			v := f0*int32(int16(s0[x])) + f1*int32(int16(s1[x])) + f2*int32(int16(s2[x])) + f3*int32(int16(s3[x])) +
-				f4*int32(int16(s4[x])) + f5*int32(int16(s5[x])) + f6*int32(int16(s6[x])) + f7*int32(int16(s7[x]))
-			d[x] = uint16(max(lo, min(hi, (v+rnd)>>shift)))
-		}
-	}
-}
-
-// weighGo computes dst = clip(0, hi, (w0*a + w1*b + rnd) >> shift) for w x h
-// samples; a and b have rows of as and bs signed 16-bit numbers.
-func weighGo(dst []uint16, ds int, a []uint16, as int, b []uint16, bs, w, h int, w0, w1, rnd int32, shift uint, hi int32) {
-	shift &= 31
-	for y := 0; y < h; y++ {
-		d := dst[y*ds:][:w]
-		p := a[y*as:][:len(d)]
-		q := b[y*bs:][:len(d)]
-		for x := range d {
-			v := w0*int32(int16(p[x])) + w1*int32(int16(q[x]))
-			d[x] = uint16(max(0, min(hi, (v+rnd)>>shift)))
-		}
-	}
-}
-
-// blendGo computes dst = clip(0, hi, (m*a + (64-m)*b + rnd) >> shift) for
-// w x h samples; the mask m has rows of ms samples.
-func blendGo(dst []uint16, ds int, a []uint16, as int, b []uint16, bs int, m []uint16, ms, w, h int, rnd int32, shift uint, hi int32) {
-	shift &= 31
-	for y := 0; y < h; y++ {
-		d := dst[y*ds:][:w]
-		p := a[y*as:][:len(d)]
-		q := b[y*bs:][:len(d)]
-		k := m[y*ms:][:len(d)]
-		for x := range d {
-			c := int32(k[x])
-			v := c*int32(int16(p[x])) + (64-c)*int32(int16(q[x]))
-			d[x] = uint16(max(0, min(hi, (v+rnd)>>shift)))
-		}
-	}
-}
 
 func filterIndex(filt, n int) int {
 	if n <= 4 {
@@ -163,25 +89,25 @@ func (t *tileState) blockInterPrediction(plane int, rd refDims, x, y, xStep, ySt
 		}
 	case fy == 0:
 		if compound {
-			filterH(dst, ds, src[3*ss:], ss, w, h, &fh[fx], 1<<(r0-1)-prepBias<<r0, r0, lo16, hi16)
+			codec.FilterH(dst, ds, src[3*ss:], ss, w, h, &fh[fx], 1<<(r0-1)-prepBias<<r0, r0, lo16, hi16)
 		} else {
 			// The rounding of both passes at once.
-			filterH(dst, ds, src[3*ss:], ss, w, h, &fh[fx], 1<<(r0-1)+64, 7, 0, hi)
+			codec.FilterH(dst, ds, src[3*ss:], ss, w, h, &fh[fx], 1<<(r0-1)+64, 7, 0, hi)
 		}
 	case fx == 0:
 		sh := r1 + r0 - 7
 		if compound {
-			filterV(dst, ds, src[3:], ss, w, h, &fv[fy], 1<<(sh-1)-prepBias<<sh, sh, lo16, hi16)
+			codec.FilterV(dst, ds, src[3:], ss, w, h, &fv[fy], 1<<(sh-1)-prepBias<<sh, sh, lo16, hi16)
 		} else {
-			filterV(dst, ds, src[3:], ss, w, h, &fv[fy], 1<<(sh-1), sh, 0, hi)
+			codec.FilterV(dst, ds, src[3:], ss, w, h, &fv[fy], 1<<(sh-1), sh, 0, hi)
 		}
 	default:
 		im := p.intermediate[:]
-		filterH(im, maxSbSize, src, ss, w, h+7, &fh[fx], 1<<(r0-1), r0, lo16, hi16)
+		codec.FilterH(im, maxSbSize, src, ss, w, h+7, &fh[fx], 1<<(r0-1), r0, lo16, hi16)
 		if compound {
-			filterV(dst, ds, im, maxSbSize, w, h, &fv[fy], 1<<(r1-1)-prepBias<<r1, r1, lo16, hi16)
+			codec.FilterV(dst, ds, im, maxSbSize, w, h, &fv[fy], 1<<(r1-1)-prepBias<<r1, r1, lo16, hi16)
 		} else {
-			filterV(dst, ds, im, maxSbSize, w, h, &fv[fy], 1<<(r1-1), r1, 0, hi)
+			codec.FilterV(dst, ds, im, maxSbSize, w, h, &fv[fy], 1<<(r1-1), r1, 0, hi)
 		}
 	}
 }

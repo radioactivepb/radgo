@@ -1,5 +1,7 @@
 package av1
 
+import "git.radon.win/radon/radgo/radlib/video/internal/codec"
+
 // With more than one thread, several frames are in work at once: while one
 // is rebuilt and filtered, the next is read. Reading needs only what the
 // first step gives of the frames before; the second step waits for the
@@ -79,8 +81,8 @@ func (t *frameState) end() {
 		t.frame = nil
 	}
 	if result.pic == nil {
-		if result.err = t.job.failure; result.err == nil {
-			result.err = errStopped
+		if result.err = t.job.Failure(); result.err == nil {
+			result.err = codec.ErrStopped
 		}
 	}
 	for i := range t.refs {
@@ -107,7 +109,7 @@ func (d *Decoder) dropFrame() {
 		return
 	}
 	done := t.result.done
-	t.job.stop(errStopped)
+	t.job.Stop(codec.ErrStopped)
 	close(t.queue)
 	<-done
 }

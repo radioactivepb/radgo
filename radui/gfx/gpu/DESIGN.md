@@ -16,7 +16,7 @@ package documentation (README.md).
 | `internal/metal` | `device.Device` with Metal, for Apple silicon. |
 | `internal/remote` | `device.Device` whose driver runs in a helper process, on Windows and macOS: both sides of it. |
 | `internal/helper` | Turns the app's program into that helper. |
-| `internal/chelper` | Calls C functions without cgo, in the helper process on Linux. |
+| `radgo/internal/chelper` | Calls C functions without cgo, in the helper process on Linux. |
 | `internal/present` | Hands pictures to the Wayland compositor (`zwp_linux_dmabuf_v1`, `wp_linux_drm_syncobj_v1`). |
 | `internal/stale` | What each of a window's pictures lacks. |
 | `internal/wintest`, `internal/showtest` | Programs that test real windows and a compositor on a machine with a card. |

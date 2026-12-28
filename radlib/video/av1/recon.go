@@ -1,10 +1,11 @@
 package av1
 
 import (
-	"fmt"
 	"runtime"
 	"sync"
 	"sync/atomic"
+
+	"git.radon.win/radon/radgo/radlib/video/internal/codec"
 )
 
 // rebuildRow is the second step of decoding a row of superblocks: it
@@ -24,7 +25,7 @@ func (t *tileState) rebuildRow(r *sbRow) {
 	}
 	for i, end := range r.sbEnd {
 		if r.above != nil {
-			job.wait(r.above, min(i+ahead, len(r.sbEnd)))
+			job.Wait(r.above, min(i+ahead, len(r.sbEnd)))
 		}
 		t.clearBlockDecodedFlags(r.miRow, r.miColStart+i*sbSize4, sbSize4)
 		for t.next.block < int(end) {
@@ -32,83 +33,8 @@ func (t *tileState) rebuildRow(r *sbRow) {
 			t.computePrediction()
 			t.residual(false)
 		}
-		job.done(r.progress, i+1)
+		job.Done(r.progress, i+1)
 	}
-}
-
-// rowProgress counts the finished superblocks of a row.
-type rowProgress struct{ n atomic.Int32 }
-
-// frameJob ties together the goroutines that decode a frame. When one
-// fails, the others stop at the next superblock they wait for or row they
-// start.
-type frameJob struct {
-	mu      sync.Mutex
-	cond    sync.Cond
-	waiting int
-	failed  atomic.Bool
-	failure any // what the first one to fail panicked with
-}
-
-func newFrameJob() *frameJob {
-	j := new(frameJob)
-	j.cond.L = &j.mu
-	return j
-}
-
-// errStopped stops a goroutine because of another one's failure.
-var errStopped = fmt.Errorf("av1: stopped")
-
-// wait waits until p has reached n.
-func (j *frameJob) wait(p *rowProgress, n int) {
-	if int(p.n.Load()) >= n {
-		return
-	}
-	j.mu.Lock()
-	j.waiting++
-	for int(p.n.Load()) < n && !j.failed.Load() {
-		j.cond.Wait()
-	}
-	j.waiting--
-	j.mu.Unlock()
-	if j.failed.Load() {
-		panic(errStopped)
-	}
-}
-
-func (j *frameJob) done(p *rowProgress, n int) {
-	p.n.Store(int32(n))
-	j.mu.Lock()
-	if j.waiting > 0 {
-		j.cond.Broadcast()
-	}
-	j.mu.Unlock()
-}
-
-// run calls f and keeps the panic it ends with, if any.
-func (j *frameJob) run(f func()) {
-	defer func() {
-		r := recover()
-		if r == nil {
-			return
-		}
-		if _, ok := r.(runtime.Error); ok && debugPanics {
-			panic(r)
-		}
-		j.stop(r)
-	}()
-	f()
-}
-
-// stop makes the goroutines of the job stop, because of a failure.
-func (j *frameJob) stop(failure any) {
-	j.mu.Lock()
-	if !j.failed.Load() {
-		j.failure = failure
-		j.failed.Store(true)
-	}
-	j.cond.Broadcast()
-	j.mu.Unlock()
 }
 
 // tileData is a tile of the frame and its symbols.
@@ -136,9 +62,9 @@ func (t *tileState) readTile(tile *tileData, each func(*sbRow)) {
 	d := t.d
 	sbSize4 := int(num4x4BlocksWide[t.sbSize()])
 	t.startTile(tile.data, tile.row, tile.col)
-	progress := make([]rowProgress, (t.miRowEnd-t.miRowStart+sbSize4-1)/sbSize4)
+	progress := make([]codec.Progress, (t.miRowEnd-t.miRowStart+sbSize4-1)/sbSize4)
 	for i := range progress {
-		if t.job.failed.Load() {
+		if t.job.Failed() {
 			return
 		}
 		r := d.getRow()
@@ -194,7 +120,7 @@ func (d *Decoder) decodeTiles(tiles []tileData, last bool) {
 		readers.Add(1)
 		read := func() {
 			defer readers.Done()
-			t.job.run(func() {
+			t.job.Run(func() {
 				ts := d.getTile(t)
 				for {
 					i := int(next.Add(1)) - 1
@@ -213,8 +139,8 @@ func (d *Decoder) decodeTiles(tiles []tileData, last bool) {
 		}
 	}
 	readers.Wait()
-	if t.job.failed.Load() {
-		panic(t.job.failure)
+	if t.job.Failed() {
+		panic(t.job.Failure())
 	}
 }
 
@@ -222,16 +148,16 @@ func (d *Decoder) decodeTiles(tiles []tileData, last bool) {
 // after it. It has its own goroutine, while the next frame is read.
 func (t *frameState) rebuildFrame() {
 	d, job := t.d, t.job
-	job.run(t.waitReferences)
+	job.Run(t.waitReferences)
 	var workers sync.WaitGroup
 	for i := 0; i < t.threads; i++ {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			job.run(func() {
+			job.Run(func() {
 				ts := d.getTile(t)
 				for r := range t.queue {
-					if job.failed.Load() {
+					if job.Failed() {
 						continue
 					}
 					ts.rebuildRow(r)
@@ -242,45 +168,13 @@ func (t *frameState) rebuildFrame() {
 		}()
 	}
 	workers.Wait()
-	if !job.failed.Load() {
-		job.run(t.finish)
+	if !job.Failed() {
+		job.Run(t.finish)
 	}
 	t.end()
 }
 
 // parallel calls f for 0 to n-1 on up to threads goroutines.
 func (d *Decoder) parallel(threads, n int, f func(i int, s *filterScratch)) {
-	workers := min(threads, n)
-	if workers <= 1 {
-		s := d.getScratch()
-		for i := 0; i < n; i++ {
-			f(i, s)
-		}
-		d.putScratch(s)
-		return
-	}
-	job := newFrameJob()
-	var next atomic.Int32
-	var wg sync.WaitGroup
-	for w := 0; w < workers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			job.run(func() {
-				s := d.getScratch()
-				for {
-					i := int(next.Add(1)) - 1
-					if i >= n || job.failed.Load() {
-						break
-					}
-					f(i, s)
-				}
-				d.putScratch(s)
-			})
-		}()
-	}
-	wg.Wait()
-	if job.failed.Load() {
-		panic(job.failure)
-	}
+	codec.Parallel(threads, n, d.getScratch, d.putScratch, f)
 }

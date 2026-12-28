@@ -5,7 +5,7 @@ package vulkan
 import (
 	"reflect"
 
-	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/chelper"
+	"git.radon.win/radon/radgo/internal/chelper"
 )
 
 type fn = chelper.Func

@@ -175,6 +175,12 @@ type Packet struct {
 	Discard bool
 	// Pos is the packet's byte offset in the file, -1 when unknown.
 	Pos int64
+	// Padding is how much sound at the end of the packet is to be left out,
+	// when the container says so (Matroska's DiscardPadding). Duration is
+	// without it, but may be rounded. The audio decoders leave it out.
+	//
+	// Experimental: new in 1.3.
+	Padding time.Duration
 }
 
 // Chapter is a titled part of a recording.

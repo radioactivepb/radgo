@@ -1,0 +1,115 @@
+package player
+
+import (
+	"errors"
+	"fmt"
+	"io"
+
+	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/aiff"
+	"git.radon.win/radon/radgo/radlib/media/alac"
+	"git.radon.win/radon/radgo/radlib/media/audio"
+	"git.radon.win/radon/radgo/radlib/media/caf"
+	"git.radon.win/radon/radgo/radlib/media/flac"
+	"git.radon.win/radon/radgo/radlib/media/matroska"
+	"git.radon.win/radon/radgo/radlib/media/mp3"
+	"git.radon.win/radon/radgo/radlib/media/mp4"
+	"git.radon.win/radon/radgo/radlib/media/opus"
+	"git.radon.win/radon/radgo/radlib/media/vorbis"
+	"git.radon.win/radon/radgo/radlib/media/wav"
+)
+
+// This file has all that depends on the formats: a new container or codec is
+// a line here.
+
+// openContainer returns the demuxer for a file that begins with head, or nil
+// if it isn't a container that can hold video.
+func openContainer(head []byte, r io.Reader) (media.Demuxer, error) {
+	switch {
+	case len(head) >= 4 && string(head[:4]) == "\x1a\x45\xdf\xa3":
+		return demuxer(matroska.NewReader(r))
+	case len(head) >= 8:
+		switch string(head[4:8]) {
+		case "ftyp", "moov", "mdat", "free", "skip", "wide", "pnot", "styp":
+			return demuxer(mp4.NewReader(r))
+		}
+	}
+	return nil, nil
+}
+
+func demuxer[T media.Demuxer](d T, err error) (media.Demuxer, error) {
+	if err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func decoder[T audio.Decoder](d T, err error) (audio.Decoder, error) {
+	if err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// openSoundFile returns the decoder for a file that has sound only.
+
+func openSoundFile(head []byte, r io.Reader) (audio.Decoder, error) {
+	has := func(at int, s string) bool { return len(head) >= at+len(s) && string(head[at:at+len(s)]) == s }
+	switch {
+	case has(0, "fLaC"):
+		return decoder(flac.NewReader(r, nil))
+	case has(0, "RIFF"), has(0, "RF64"), has(0, "RIFX"):
+		return decoder(wav.NewReader(r, nil))
+	case has(0, "FORM"):
+		return decoder(aiff.NewReader(r, nil))
+	case has(0, "OggS"):
+		// The first page names the codec.
+		for _, c := range []struct {
+			mark string
+			open func() (audio.Decoder, error)
+		}{
+			{"OpusHead", func() (audio.Decoder, error) { return decoder(opus.NewReader(r, nil)) }},
+			{"\x01vorbis", func() (audio.Decoder, error) { return decoder(vorbis.NewReader(r, nil)) }},
+			{"\x7fFLAC", func() (audio.Decoder, error) { return decoder(flac.NewReader(r, nil)) }},
+		} {
+			if has(28, c.mark) {
+				return c.open()
+			}
+		}
+		return nil, fmt.Errorf("%w: this Ogg file", ErrUnsupported)
+	case has(0, "caff"):
+		d, err := caf.NewReader(r)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range d.Tracks() {
+			return openSoundTrack(d, t)
+		}
+		return nil, fmt.Errorf("%w: a CAF file without a track", ErrUnsupported)
+	}
+	// MP3 has no mark of its own, so it comes last.
+	d, err := decoder(mp3.NewReader(r, nil))
+	if errors.Is(err, mp3.ErrFormat) {
+		return nil, fmt.Errorf("%w: this kind of file", ErrUnsupported)
+	}
+	return d, err
+}
+
+// openSoundTrack returns the decoder of a sound track of d.
+func openSoundTrack(d media.Demuxer, t media.Track) (audio.Decoder, error) {
+	switch t.Codec {
+	case media.CodecOpus:
+		return decoder(opus.NewTrackReader(d, t.ID, nil))
+	case media.CodecVorbis:
+		return decoder(vorbis.NewTrackReader(d, t.ID, nil))
+	case media.CodecFLAC:
+		return decoder(flac.NewTrackReader(d, t.ID, nil))
+	case media.CodecMP3:
+		return decoder(mp3.NewTrackReader(d, t.ID, nil))
+	case media.CodecALAC:
+		return decoder(alac.NewTrackReader(d, t.ID, nil))
+	case media.CodecPCM:
+		return decoder(wav.NewTrackReader(d, t.ID, nil))
+	}
+	return nil, fmt.Errorf("%w: sound in %q", ErrUnsupported, t.Codec)
+}

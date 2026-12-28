@@ -1,0 +1,346 @@
+package player
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"io"
+	"slices"
+	"sync"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/audio"
+	"git.radon.win/radon/radgo/radlib/sys/sound"
+	"git.radon.win/radon/radgo/radlib/video"
+	"git.radon.win/radon/radgo/radlib/video/decode"
+)
+
+const rate = 1000 // of the fake sound; frame n has the sample n+1
+
+// film is a made-up file: a video track 1 whose packets hold the number of
+// their frame, and a sound track 2 of 16-bit samples that count up.
+type film struct {
+	fps, gop   int
+	frames     int // of video; 0 for no such track
+	sound      int // frames of sound; 0 for no such track
+	soundStart int
+	apart      int // how many packets the sound lies behind the picture in the file
+	size       int // of a video packet
+	noSeek     bool
+}
+
+func (m film) demuxer() media.Demuxer {
+	d := &filmReader{m: m}
+	if m.frames > 0 {
+		d.tracks = append(d.tracks, media.Track{ID: 1, Kind: media.KindVideo, Codec: "numbers", Timescale: 1000, Duration: int64(m.frames * 1000 / m.fps), Width: 16, Height: 16})
+	}
+	if m.sound > 0 {
+		d.tracks = append(d.tracks, media.Track{ID: 2, Kind: media.KindAudio, Codec: media.CodecPCM, Timescale: rate, Duration: int64(m.sound), SampleRate: rate, Channels: 1, PCM: media.PCMFormat{BitsPerSample: 16}})
+	}
+	type timed struct {
+		p  media.Packet
+		at int
+	}
+	var ps []timed
+	for i := range m.frames {
+		data := make([]byte, max(m.size, 4))
+		binary.LittleEndian.PutUint32(data, uint32(i))
+		at := i * 1000 / m.fps
+		ps = append(ps, timed{media.Packet{Track: 1, PTS: int64(at), DTS: int64(at), Duration: int64((i+1)*1000/m.fps - at), Key: i%m.gop == 0, Data: data}, at})
+	}
+	const block = 20
+	for i := 0; i < m.sound; i += block {
+		n := min(block, m.sound-i)
+		data := make([]byte, 2*n)
+		for k := range n {
+			binary.LittleEndian.PutUint16(data[2*k:], uint16(i+k+1))
+		}
+		at := i + m.soundStart
+		ps = append(ps, timed{media.Packet{Track: 2, PTS: int64(at), DTS: int64(at), Duration: int64(n), Key: true, Data: data}, at + m.apart})
+	}
+	slices.SortStableFunc(ps, func(a, b timed) int { return a.at - b.at })
+	pos := int64(100)
+	for _, p := range ps {
+		p.p.Pos = pos
+		pos += int64(len(p.p.Data))
+		d.packets = append(d.packets, p.p)
+	}
+	if m.noSeek {
+		return struct{ media.Demuxer }{d}
+	}
+	return d
+}
+
+type filmReader struct {
+	m       film
+	tracks  []media.Track
+	packets []media.Packet
+	next    int
+	stall   func() // called before each read
+	fail    error  // in place of the end
+	seeks   int
+}
+
+func (d *filmReader) Tracks() []media.Track { return d.tracks }
+
+func (d *filmReader) ReadPacket() (media.Packet, error) {
+	if d.stall != nil {
+		d.stall()
+	}
+	if d.next == len(d.packets) {
+		if d.fail != nil {
+			return media.Packet{}, d.fail
+		}
+		return media.Packet{}, io.EOF
+	}
+	d.next++
+	return d.packets[d.next-1], nil
+}
+
+func (d *filmReader) Seek(track int, t time.Duration) error {
+	d.seeks++
+	found := -1
+	for i, p := range d.packets {
+		if p.Track == track && p.Key && (found < 0 || p.PTS <= t.Milliseconds()) {
+			found = i
+		}
+	}
+	d.next = max(found, 0)
+	return nil
+}
+
+// numbers decodes the film's picture.
+type numbers struct {
+	mu     sync.Mutex
+	cost   time.Duration // of a packet
+	held   []*video.Frame
+	depth  int // frames that it keeps back
+	key    bool
+	fail   error // of the next packet
+	resets int
+	opened int
+	out    int // frames that were not released
+	wrong  error
+}
+
+func (d *numbers) open(t media.Track, _ *decode.Options) (frameDecoder, error) {
+	if t.Codec != "numbers" {
+		return nil, decode.ErrUnsupported
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.opened++
+	d.key = true
+	return d, nil
+}
+
+func (d *numbers) Info() decode.Info { return decode.Info{Name: "numbers"} }
+
+func (d *numbers) Decode(p media.Packet) ([]*video.Frame, error) {
+	time.Sleep(d.cost)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.fail; err != nil {
+		d.fail = nil
+		return nil, err
+	}
+	if d.key && !p.Key {
+		d.wrong = errors.New("the decoder didn't begin at a key frame")
+	}
+	d.key = false
+	f, err := video.NewFrame(video.Gray, 16, 16)
+	if err != nil {
+		return nil, err
+	}
+	copy(f.Planes[0], p.Data[:4])
+	f.Time, f.Duration = time.Duration(p.PTS)*time.Millisecond, time.Duration(p.Duration)*time.Millisecond
+	d.out++
+	f.OnRelease = func(*video.Frame) {
+		d.mu.Lock()
+		d.out--
+		d.mu.Unlock()
+	}
+	d.held = append(d.held, f)
+	if len(d.held) <= d.depth {
+		return nil, nil
+	}
+	f = d.held[0]
+	d.held = d.held[1:]
+	return []*video.Frame{f}, nil
+}
+
+func (d *numbers) Drain() ([]*video.Frame, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	h := d.held
+	d.held, d.key = nil, true
+	return h, nil
+}
+
+func (d *numbers) Reset() error {
+	h, _ := d.Drain()
+	for _, f := range h {
+		f.Release()
+	}
+	d.mu.Lock()
+	d.resets++
+	d.mu.Unlock()
+	return nil
+}
+
+func (d *numbers) Close() error { return d.Reset() }
+
+func number(f *video.Frame) int { return int(binary.LittleEndian.Uint32(f.Planes[0])) }
+
+// speaker is an output that takes 10 ms of sound at a time from a queue of
+// 100 ms, by the clock of the bubble.
+type speaker struct {
+	src   audio.Source
+	o     *sound.PlayOptions
+	srcMu sync.Mutex
+
+	mu      sync.Mutex
+	queue   []float32
+	run     bool
+	pos     int64
+	gaps    int64
+	volume  float64
+	ended   bool
+	told    bool
+	heard   []heard
+	closed  bool
+	dead    error
+	fail    error // of the source
+	stopped chan struct{}
+}
+
+// heard is a sample and when it was played.
+type heard struct {
+	at time.Time
+	n  int // the number of the sound frame, or 0 for silence
+}
+
+func openSpeaker(s **speaker) openOutput {
+	return func(_ context.Context, src audio.Source, o *sound.PlayOptions) (output, error) {
+		x := &speaker{src: src, o: o, run: !o.Paused, stopped: make(chan struct{})}
+		*s = x
+		go x.loop()
+		return x, nil
+	}
+}
+
+func (s *speaker) loop() {
+	defer close(s.stopped)
+	buf := make([]float32, 10)
+	for {
+		time.Sleep(10 * time.Millisecond)
+		s.srcMu.Lock()
+		s.mu.Lock()
+		if s.closed {
+			s.mu.Unlock()
+			s.srcMu.Unlock()
+			return
+		}
+		run := s.run
+		if err := s.dead; err != nil && !s.told {
+			s.told = true
+			s.mu.Unlock()
+			s.srcMu.Unlock()
+			s.o.OnEnd(err)
+			continue
+		}
+		s.mu.Unlock()
+		if run {
+			for !s.ended && s.queued() < 100 {
+				n, err := s.src.ReadFloat32(buf)
+				if err != nil && !errors.Is(err, audio.ErrDamaged) {
+					if err != io.EOF {
+						s.fail = err
+					}
+					s.ended = !errors.Is(err, errHalted)
+					break
+				}
+				s.mu.Lock()
+				s.queue = append(s.queue, buf[:n]...)
+				s.mu.Unlock()
+			}
+		}
+		s.mu.Lock()
+		end := false
+		if s.run {
+			n := min(10, len(s.queue))
+			for i, v := range s.queue[:n] {
+				s.heard = append(s.heard, heard{time.Now().Add(time.Duration(i) * time.Millisecond), int(v*32768 + 0.5)})
+			}
+			s.queue = s.queue[n:]
+			s.pos += int64(n)
+			if n < 10 && !s.ended {
+				s.gaps++
+			}
+			end = s.ended && len(s.queue) == 0 && !s.told
+			s.told = s.told || end
+		}
+		s.mu.Unlock()
+		s.srcMu.Unlock()
+		if end {
+			s.o.OnEnd(s.fail)
+		}
+	}
+}
+
+func (s *speaker) queued() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.queue)
+}
+
+func (s *speaker) Do(f func() error) error {
+	s.srcMu.Lock()
+	defer s.srcMu.Unlock()
+	if err := f(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.queue, s.pos, s.ended, s.told, s.fail = nil, 0, false, false, nil
+	return nil
+}
+
+func (s *speaker) set(run bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.run = run
+	return nil
+}
+func (s *speaker) Pause() error  { return s.set(false) }
+func (s *speaker) Resume() error { return s.set(true) }
+func (s *speaker) Position() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pos
+}
+func (s *speaker) SetVolume(v float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.volume = v
+}
+func (s *speaker) SetDevice(context.Context, string) error { return nil }
+func (s *speaker) Underruns() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.gaps
+}
+func (s *speaker) Close() error {
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+	<-s.stopped
+	return nil
+}
+
+func (s *speaker) all() []heard {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.heard)
+}

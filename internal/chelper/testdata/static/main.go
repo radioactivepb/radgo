@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/chelper"
+	"git.radon.win/radon/radgo/internal/chelper"
 )
 
 func main() {

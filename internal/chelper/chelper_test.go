@@ -712,7 +712,7 @@ func TestClash(t *testing.T) {
 // A program that uses the helper needs no C compiler and no libraries, and
 // radgo depends on nobody else's code.
 func TestStatic(t *testing.T) {
-	root := filepath.Join("..", "..", "..", "..", "..")
+	root := filepath.Join("..", "..")
 	mod, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
 		t.Fatal(err)

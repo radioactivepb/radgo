@@ -122,6 +122,12 @@ func FuzzDecodeImage(f *testing.F) {
 		}
 		f.Add([]byte("/Width 37 /Height 29 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /DCTDecode"), b)
 	}
+	for _, name := range []string{"levels.jp2", "alpha.jp2"} {
+		b := jpxFile(f, name)
+		f.Add([]byte("/Width 117 /Height 83 /Filter /JPXDecode /SMaskInData 1 /Mask [0 9 0 9 0 9]"), b)
+		f.Add([]byte("/Width 117 /Height 83 /Filter /JPXDecode /SMaskInData 2 /ColorSpace /DeviceRGB"), b)
+		f.Add([]byte("/Width 117 /Height 83 /Filter /JPXDecode /ColorSpace [/I /RGB 3 <000102030405060708090a0b>]"), b)
+	}
 	f.Add([]byte("/Width 16 /Height 4 /ColorSpace /DeviceGray /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns 16 >>"), []byte{0x26, 0xa0, 0x10, 0x01})
 	f.Fuzz(func(t *testing.T, dict, data []byte) {
 		if len(dict) > 4<<10 || len(data) > 64<<10 {

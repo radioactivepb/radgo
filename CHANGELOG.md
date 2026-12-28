@@ -26,16 +26,22 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - app/update (Experimental): `Updater.Elevate` and `Updater.ServeHelper` update a program that only an administrator can replace, such as one in Program Files or /opt, with the system's own prompt (#77). The manifest needs `file_size` and `file_sha256` for that.
 - sys/elevate (Experimental): `CheckPath` tells beforehand whether a program may be started with administrator rights (#77).
 - video/av1 (Experimental): `Decoder.Push` and `Drain` decode for playback. They don't wait for the frame, give 8-bit samples as bytes (`Frame.Planes`, `Strides`, `Tag`), and `Frame.Release` gives the memory back. `Decoder.Threads` limits the goroutines (#705).
+- radlib/font/outlinetext: Recognizer.Advance, Recognizer.Outlines and Outline, ArialAdvance, Bundled and Run.Width; bundled DejaVu Sans Condensed faces, by which an importing program grows by about 190 KB (#627).
+- radlib/image/jpx (Experimental): New package, a JPEG 2000 (ITU-T T.800) decoder for JP2 files and bare codestreams: part 1 at up to 16 bits, with palettes, opacity, gray, RGB, sYCC and CMYK, and limits for pixels, memory and time (#620).
+- radlib/doc/pdf: Reader.DecodeImage decodes JPXDecode images, with the PDF's colour space or their own, SMaskInData, soft and stencil masks and colour keys (#620).
 
 #### Changed
 
 - text/vt: `ImageView.Col` is the column of a picture in the view asked for, and `Screen.Images` gives a placement the same pointer in every call, so a front end can keep what it scaled by it (#697).
 - app/update: when a swap on Windows fails and cannot be undone, the error says where the old program is now.
 - video/av1: decodes 14 to 26 times as fast: on all cores, several frames at once, with AVX2 and NEON code. 1080p runs at 44 to 114 frames a second on four 2.1 GHz cores (3 to 4 before). The build tag `purego` leaves the vector code out (#705).
+- radlib/font/outlinetext: Lettering in a typeface unlike the templates is now mostly left as drawn, and words with a lost sign are left out (#627).
+- radlib/font/outlinetext: Better reading of dots and accents, underscores, percent signs, narrow and wide lettering, short lines, cut letters and decimal points (#627).
 
 #### Fixed
 
 - video/av1: intra-only frames that take their probabilities from an earlier frame used the default ones for the luma mode (#705).
+- radlib/font/outlinetext: Repeated polygon tags were mixed up, and a panic in a worker did not reach the caller; input with too many polygon pairs gives ErrTooLarge (#627).
 
 ### RadUI
 

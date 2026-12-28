@@ -1,0 +1,403 @@
+// butterfliesGo with SSE2, two butterflies at once. Each lane takes the
+// steps of the Go code in its order, or one that rounds the same, so the
+// results are the same to the last bit.
+
+#include "textflag.h"
+
+DATA negRe<>+0(SB)/4, $0x80000000
+DATA negRe<>+4(SB)/4, $0x00000000
+DATA negRe<>+8(SB)/4, $0x80000000
+DATA negRe<>+12(SB)/4, $0x00000000
+GLOBL negRe<>(SB), RODATA|NOPTR, $16
+
+DATA negIm<>+0(SB)/4, $0x00000000
+DATA negIm<>+4(SB)/4, $0x80000000
+DATA negIm<>+8(SB)/4, $0x00000000
+DATA negIm<>+12(SB)/4, $0x80000000
+GLOBL negIm<>(SB), RODATA|NOPTR, $16
+
+// h = 0.8660254037844386
+DATA h<>+0(SB)/4, $0x3f5db3d7
+DATA h<>+4(SB)/4, $0x3f5db3d7
+DATA h<>+8(SB)/4, $0x3f5db3d7
+DATA h<>+12(SB)/4, $0x3f5db3d7
+GLOBL h<>(SB), RODATA|NOPTR, $16
+
+// half = 0.5
+DATA half<>+0(SB)/4, $0x3f000000
+DATA half<>+4(SB)/4, $0x3f000000
+DATA half<>+8(SB)/4, $0x3f000000
+DATA half<>+12(SB)/4, $0x3f000000
+GLOBL half<>(SB), RODATA|NOPTR, $16
+
+// c1 = 0.30901699437494745
+DATA c1<>+0(SB)/4, $0x3e9e377a
+DATA c1<>+4(SB)/4, $0x3e9e377a
+DATA c1<>+8(SB)/4, $0x3e9e377a
+DATA c1<>+12(SB)/4, $0x3e9e377a
+GLOBL c1<>(SB), RODATA|NOPTR, $16
+
+// c2 = -0.80901699437494734
+DATA c2<>+0(SB)/4, $0xbf4f1bbd
+DATA c2<>+4(SB)/4, $0xbf4f1bbd
+DATA c2<>+8(SB)/4, $0xbf4f1bbd
+DATA c2<>+12(SB)/4, $0xbf4f1bbd
+GLOBL c2<>(SB), RODATA|NOPTR, $16
+
+// s1 = 0.95105651629515353
+DATA s1<>+0(SB)/4, $0x3f737871
+DATA s1<>+4(SB)/4, $0x3f737871
+DATA s1<>+8(SB)/4, $0x3f737871
+DATA s1<>+12(SB)/4, $0x3f737871
+GLOBL s1<>(SB), RODATA|NOPTR, $16
+
+// s2 = 0.58778525229247325
+DATA s2<>+0(SB)/4, $0x3f167918
+DATA s2<>+4(SB)/4, $0x3f167918
+DATA s2<>+8(SB)/4, $0x3f167918
+DATA s2<>+12(SB)/4, $0x3f167918
+GLOBL s2<>(SB), RODATA|NOPTR, $16
+
+// func butterfly2(y, x, turn *complex64, done, left int)
+TEXT ·butterfly2(SB), NOSPLIT, $8-40
+	MOVQ y+0(FP), DI
+	MOVQ x+8(FP), SI
+	MOVQ turn+16(FP), DX
+	MOVQ done+24(FP), CX
+	SHLQ $3, CX           // bytes of done values
+	MOVQ left+32(FP), R13
+	MOVQ CX, R12
+	IMULQ R13, R12        // bytes between the inputs of a butterfly
+
+place:
+	MOVSS 0(DX), X8
+	SHUFPS $0x00, X8, X8
+	MOVSS 4(DX), X9
+	SHUFPS $0x00, X9, X9
+	XORPS negRe<>(SB), X9
+	ADDQ $8, DX
+	XORQ BX, BX
+
+values:
+	MOVUPS (SI)(BX*1), X0
+	LEAQ (SI)(R12*1), R8
+	MOVUPS (R8)(BX*1), X1
+	LEAQ (DI)(CX*1), R8
+	MOVAPS X0, X4
+	ADDPS X1, X4
+	MOVUPS X4, (DI)(BX*1)
+	SUBPS X1, X0
+	MOVAPS X0, X5
+	SHUFPS $0xB1, X5, X5
+	MULPS X8, X0
+	MULPS X9, X5
+	ADDPS X5, X0
+	MOVUPS X0, (R8)(BX*1)
+
+	ADDQ $16, BX
+	CMPQ BX, CX
+	JB   values
+
+	ADDQ CX, SI
+	LEAQ (DI)(CX*2), DI
+	DECQ R13
+	JNE  place
+	RET
+
+// func butterfly3(y, x, turn *complex64, done, left int)
+TEXT ·butterfly3(SB), NOSPLIT, $8-40
+	MOVQ y+0(FP), DI
+	MOVQ x+8(FP), SI
+	MOVQ turn+16(FP), DX
+	MOVQ done+24(FP), CX
+	SHLQ $3, CX           // bytes of done values
+	MOVQ left+32(FP), R13
+	MOVQ CX, R12
+	IMULQ R13, R12        // bytes between the inputs of a butterfly
+
+place:
+	MOVSS 0(DX), X8
+	SHUFPS $0x00, X8, X8
+	MOVSS 4(DX), X9
+	SHUFPS $0x00, X9, X9
+	XORPS negRe<>(SB), X9
+	MOVSS 8(DX), X10
+	SHUFPS $0x00, X10, X10
+	MOVSS 12(DX), X11
+	SHUFPS $0x00, X11, X11
+	XORPS negRe<>(SB), X11
+	ADDQ $16, DX
+	XORQ BX, BX
+
+values:
+	MOVUPS (SI)(BX*1), X0
+	LEAQ (SI)(R12*1), R8
+	MOVUPS (R8)(BX*1), X1
+	LEAQ (R8)(R12*1), R9
+	MOVUPS (R9)(BX*1), X2
+	LEAQ (DI)(CX*1), R8
+	LEAQ (R8)(CX*1), R9
+	MOVAPS X1, X3
+	ADDPS X2, X3
+	SUBPS X2, X1
+	SHUFPS $0xB1, X1, X1
+	MULPS h<>(SB), X1
+	XORPS negIm<>(SB), X1
+	MOVAPS X3, X4
+	MULPS half<>(SB), X4
+	MOVAPS X0, X5
+	SUBPS X4, X5
+	ADDPS X3, X0
+	MOVUPS X0, (DI)(BX*1)
+	MOVAPS X5, X6
+	ADDPS X1, X6
+	SUBPS X1, X5
+	MOVAPS X6, X7
+	SHUFPS $0xB1, X7, X7
+	MULPS X8, X6
+	MULPS X9, X7
+	ADDPS X7, X6
+	MOVUPS X6, (R8)(BX*1)
+	MOVAPS X5, X2
+	SHUFPS $0xB1, X2, X2
+	MULPS X10, X5
+	MULPS X11, X2
+	ADDPS X2, X5
+	MOVUPS X5, (R9)(BX*1)
+
+	ADDQ $16, BX
+	CMPQ BX, CX
+	JB   values
+
+	ADDQ CX, SI
+	LEAQ (CX)(CX*2), AX
+	ADDQ AX, DI
+	DECQ R13
+	JNE  place
+	RET
+
+// func butterfly4(y, x, turn *complex64, done, left int)
+TEXT ·butterfly4(SB), NOSPLIT, $8-40
+	MOVQ y+0(FP), DI
+	MOVQ x+8(FP), SI
+	MOVQ turn+16(FP), DX
+	MOVQ done+24(FP), CX
+	SHLQ $3, CX           // bytes of done values
+	MOVQ left+32(FP), R13
+	MOVQ CX, R12
+	IMULQ R13, R12        // bytes between the inputs of a butterfly
+
+place:
+	MOVSS 0(DX), X8
+	SHUFPS $0x00, X8, X8
+	MOVSS 4(DX), X9
+	SHUFPS $0x00, X9, X9
+	XORPS negRe<>(SB), X9
+	MOVSS 8(DX), X10
+	SHUFPS $0x00, X10, X10
+	MOVSS 12(DX), X11
+	SHUFPS $0x00, X11, X11
+	XORPS negRe<>(SB), X11
+	MOVSS 16(DX), X12
+	SHUFPS $0x00, X12, X12
+	MOVSS 20(DX), X13
+	SHUFPS $0x00, X13, X13
+	XORPS negRe<>(SB), X13
+	ADDQ $24, DX
+	XORQ BX, BX
+
+values:
+	MOVUPS (SI)(BX*1), X0
+	LEAQ (SI)(R12*1), R8
+	MOVUPS (R8)(BX*1), X1
+	LEAQ (R8)(R12*1), R9
+	MOVUPS (R9)(BX*1), X2
+	LEAQ (R9)(R12*1), R10
+	MOVUPS (R10)(BX*1), X3
+	LEAQ (DI)(CX*1), R8
+	LEAQ (R8)(CX*1), R9
+	LEAQ (R9)(CX*1), R10
+	MOVAPS X0, X4
+	ADDPS X2, X4
+	SUBPS X2, X0
+	MOVAPS X1, X5
+	ADDPS X3, X5
+	SUBPS X3, X1
+	SHUFPS $0xB1, X1, X1
+	XORPS negIm<>(SB), X1
+	MOVAPS X4, X6
+	ADDPS X5, X6
+	MOVUPS X6, (DI)(BX*1)
+	SUBPS X5, X4
+	MOVAPS X0, X7
+	ADDPS X1, X7
+	SUBPS X1, X0
+	MOVAPS X7, X2
+	SHUFPS $0xB1, X2, X2
+	MULPS X8, X7
+	MULPS X9, X2
+	ADDPS X2, X7
+	MOVUPS X7, (R8)(BX*1)
+	MOVAPS X4, X3
+	SHUFPS $0xB1, X3, X3
+	MULPS X10, X4
+	MULPS X11, X3
+	ADDPS X3, X4
+	MOVUPS X4, (R9)(BX*1)
+	MOVAPS X0, X5
+	SHUFPS $0xB1, X5, X5
+	MULPS X12, X0
+	MULPS X13, X5
+	ADDPS X5, X0
+	MOVUPS X0, (R10)(BX*1)
+
+	ADDQ $16, BX
+	CMPQ BX, CX
+	JB   values
+
+	ADDQ CX, SI
+	LEAQ (DI)(CX*4), DI
+	DECQ R13
+	JNE  place
+	RET
+
+// func butterfly5(y, x, turn *complex64, done, left int)
+TEXT ·butterfly5(SB), NOSPLIT, $128-40
+	MOVQ y+0(FP), DI
+	MOVQ x+8(FP), SI
+	MOVQ turn+16(FP), DX
+	MOVQ done+24(FP), CX
+	SHLQ $3, CX           // bytes of done values
+	MOVQ left+32(FP), R13
+	MOVQ CX, R12
+	IMULQ R13, R12        // bytes between the inputs of a butterfly
+
+place:
+	MOVSS 0(DX), X8
+	SHUFPS $0x00, X8, X8
+	MOVSS 4(DX), X9
+	SHUFPS $0x00, X9, X9
+	XORPS negRe<>(SB), X9
+	MOVUPS X8, 0(SP)
+	MOVUPS X9, 16(SP)
+	MOVSS 8(DX), X8
+	SHUFPS $0x00, X8, X8
+	MOVSS 12(DX), X9
+	SHUFPS $0x00, X9, X9
+	XORPS negRe<>(SB), X9
+	MOVUPS X8, 32(SP)
+	MOVUPS X9, 48(SP)
+	MOVSS 16(DX), X8
+	SHUFPS $0x00, X8, X8
+	MOVSS 20(DX), X9
+	SHUFPS $0x00, X9, X9
+	XORPS negRe<>(SB), X9
+	MOVUPS X8, 64(SP)
+	MOVUPS X9, 80(SP)
+	MOVSS 24(DX), X8
+	SHUFPS $0x00, X8, X8
+	MOVSS 28(DX), X9
+	SHUFPS $0x00, X9, X9
+	XORPS negRe<>(SB), X9
+	MOVUPS X8, 96(SP)
+	MOVUPS X9, 112(SP)
+	ADDQ $32, DX
+	XORQ BX, BX
+
+values:
+	MOVUPS (SI)(BX*1), X0
+	LEAQ (SI)(R12*1), R8
+	MOVUPS (R8)(BX*1), X1
+	LEAQ (R8)(R12*1), R9
+	MOVUPS (R9)(BX*1), X2
+	LEAQ (R9)(R12*1), R10
+	MOVUPS (R10)(BX*1), X3
+	LEAQ (R10)(R12*1), R11
+	MOVUPS (R11)(BX*1), X4
+	LEAQ (DI)(CX*1), R8
+	LEAQ (R8)(CX*1), R9
+	LEAQ (R9)(CX*1), R10
+	LEAQ (R10)(CX*1), R11
+	MOVAPS X1, X5
+	ADDPS X4, X5
+	SUBPS X4, X1
+	MOVAPS X2, X6
+	ADDPS X3, X6
+	SUBPS X3, X2
+	MOVAPS X0, X7
+	ADDPS X5, X7
+	ADDPS X6, X7
+	MOVUPS X7, (DI)(BX*1)
+	MOVAPS X5, X3
+	MULPS c1<>(SB), X3
+	MOVAPS X6, X4
+	MULPS c2<>(SB), X4
+	ADDPS X4, X3
+	MOVAPS X0, X7
+	ADDPS X3, X7
+	MULPS c2<>(SB), X5
+	MULPS c1<>(SB), X6
+	ADDPS X6, X5
+	ADDPS X5, X0
+	SHUFPS $0xB1, X1, X1
+	SHUFPS $0xB1, X2, X2
+	MOVAPS X1, X3
+	MULPS s1<>(SB), X3
+	MOVAPS X2, X4
+	MULPS s2<>(SB), X4
+	ADDPS X4, X3
+	XORPS negIm<>(SB), X3
+	MULPS s2<>(SB), X1
+	MULPS s1<>(SB), X2
+	SUBPS X2, X1
+	XORPS negIm<>(SB), X1
+	MOVAPS X7, X5
+	ADDPS X3, X5
+	SUBPS X3, X7
+	MOVAPS X0, X6
+	ADDPS X1, X6
+	SUBPS X1, X0
+	MOVAPS X5, X2
+	SHUFPS $0xB1, X2, X2
+	MOVUPS 0(SP), X8
+	MULPS X8, X5
+	MOVUPS 16(SP), X8
+	MULPS X8, X2
+	ADDPS X2, X5
+	MOVUPS X5, (R8)(BX*1)
+	MOVAPS X6, X3
+	SHUFPS $0xB1, X3, X3
+	MOVUPS 32(SP), X8
+	MULPS X8, X6
+	MOVUPS 48(SP), X8
+	MULPS X8, X3
+	ADDPS X3, X6
+	MOVUPS X6, (R9)(BX*1)
+	MOVAPS X0, X4
+	SHUFPS $0xB1, X4, X4
+	MOVUPS 64(SP), X8
+	MULPS X8, X0
+	MOVUPS 80(SP), X8
+	MULPS X8, X4
+	ADDPS X4, X0
+	MOVUPS X0, (R10)(BX*1)
+	MOVAPS X7, X1
+	SHUFPS $0xB1, X1, X1
+	MOVUPS 96(SP), X8
+	MULPS X8, X7
+	MOVUPS 112(SP), X8
+	MULPS X8, X1
+	ADDPS X1, X7
+	MOVUPS X7, (R11)(BX*1)
+
+	ADDQ $16, BX
+	CMPQ BX, CX
+	JB   values
+
+	ADDQ CX, SI
+	LEAQ (CX)(CX*4), AX
+	ADDQ AX, DI
+	DECQ R13
+	JNE  place
+	RET
+

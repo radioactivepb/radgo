@@ -466,6 +466,11 @@ var groups2 = [6][3][4]uint8{
 
 // huffman reads the spectrum up to the bit end. It returns how many lines
 // it read; false means that the codes run past the end.
+//
+// Most of the time of decoding goes here. The loop over the pairs is in
+// functions of its own, so that its variables stay in registers, and sign
+// bits are put into the values without branches: they are as random as
+// coins, and a branch on each would cost more than the rest of the line.
 func (d *decoder) huffman(r *bitReader, c *channelInfo, x *[granule]float32, end int) (int, bool) {
 	pow := &d.t.pow43
 	b, pos := r.b, r.pos
@@ -481,64 +486,15 @@ func (d *decoder) huffman(r *bitReader, c *channelInfo, x *[granule]float32, end
 			n = to
 			continue
 		}
-		codes := pairCodes[start:]
-		extra := uint(linBits[c.table[i]])
-		for ; n < to-1; n += 2 {
-			if pos > end {
-				return n, false
-			}
-			// A pair takes at most 19 bits, and 14 more for each value.
-			w := binary.BigEndian.Uint64(b[pos>>3:]) << (pos & 7)
-			used := 5
-			e := int(codes[w>>59])
-			for e < 0 {
-				w <<= uint(used)
-				pos += used
-				used = e & 7
-				e = int(codes[int(w>>1>>(63-uint(used)))-e>>3])
-			}
-			w <<= uint(e >> 8)
-			pos += e >> 8
-			u, v := e&15, e>>4&15
-			if extra == 0 {
-				var a float32
-				if u != 0 {
-					a = pow[u]
-					if w>>63 != 0 {
-						a = -a
-					}
-					w <<= 1
-					pos++
-				}
-				x[n] = a
-				a = 0
-				if v != 0 {
-					a = pow[v]
-					if w>>63 != 0 {
-						a = -a
-					}
-					pos++
-				}
-				x[n+1] = a
-				continue
-			}
-			for j, u := range [2]int{u, v} {
-				if u == 15 {
-					u += int(w >> (64 - extra))
-					w <<= extra
-					pos += int(extra)
-				}
-				var a float32
-				if u != 0 {
-					a = pow[u]
-					if w>>63 != 0 {
-						a = -a
-					}
-					w <<= 1
-					pos++
-				}
-				x[n+j] = a
-			}
+		var done int
+		if extra := uint(linBits[c.table[i]]); extra == 0 {
+			done, pos = pairs(x[n:to], pairCodes[start:], pow, b, pos, end)
+		} else {
+			done, pos = longPairs(x[n:to], pairCodes[start:], pow, b, pos, end, extra)
+		}
+		n += done
+		if n < to-1 {
+			return n, false
 		}
 	}
 	if pos > end {
@@ -548,36 +504,97 @@ func (d *decoder) huffman(r *bitReader, c *channelInfo, x *[granule]float32, end
 	for n+4 <= granule && pos < end {
 		w := binary.BigEndian.Uint64(b[pos>>3:]) << (pos & 7)
 		from := pos
-		var e int
+		var e uint
 		if c.quadTable == 1 {
-			e = int(w>>60) ^ 15
+			e = uint(w>>60) ^ 15
 			w <<= 4
 			pos += 4
 		} else {
 			q := d.t.quad[w>>58]
-			e = int(q & 15)
+			e = uint(q & 15)
 			w <<= q >> 4
 			pos += int(q >> 4)
 		}
-		var q [4]float32
+		q := (*[4]float32)(x[n:])
 		for j := range q {
-			if e>>(3-j)&1 != 0 {
-				q[j] = 1
-				if w>>63 != 0 {
-					q[j] = -1
-				}
-				w <<= 1
-				pos++
-			}
+			nz := e >> ((3 - j) & 3) & 1
+			one := math.Float32frombits(uint32(-int32(nz)) & math.Float32bits(1))
+			q[j] = signed(one, w, nz)
+			w <<= nz & 1
+			pos += int(nz)
 		}
 		if pos > end { // not a code but the bits after the last one
 			pos = from
 			break
 		}
-		*(*[4]float32)(x[n:]) = q
 		n += 4
 	}
 	return n, true
+}
+
+// signed gives a the sign that the top bit of w states, if nz is 1. A
+// value of 0, where nz is 0, has no sign bit and stays as it is.
+func signed(a float32, w uint64, nz uint) float32 {
+	return math.Float32frombits(math.Float32bits(a) | uint32(w>>32)&(uint32(nz)<<31))
+}
+
+// code looks up the pair at the top of w, in a table of pairCodes. It
+// returns the entry, what is left of w and where that begins.
+func code(codes []int16, w uint64, pos int) (int, uint64, int) {
+	used := 5
+	e := int(codes[w>>59])
+	for e < 0 {
+		w <<= uint(used)
+		pos += used
+		used = e & 7
+		e = int(codes[int(w>>1>>(63-uint(used)))-e>>3])
+	}
+	return e, w << uint(e>>8), pos + e>>8
+}
+
+// pairs reads pairs of values up to 15 into x until it is full or the bit
+// pos is past end. It returns the lines it filled and the new pos.
+func pairs(x []float32, codes []int16, pow *[15 + 1<<13]float32, b []byte, pos, end int) (int, int) {
+	n := 0
+	for ; n+1 < len(x) && pos <= end; n += 2 {
+		// A pair takes at most 19 bits and 2 for the signs.
+		e, w, at := code(codes, binary.BigEndian.Uint64(b[pos>>3:])<<(pos&7), pos)
+		u, v := uint(e&15), uint(e>>4&15)
+		nu, nv := (u+15)>>4, (v+15)>>4 // 1 if the value is not 0
+		x[n] = signed(pow[u], w, nu)
+		x[n+1] = signed(pow[v], w<<(nu&1), nv)
+		pos = at + int(nu+nv)
+	}
+	return n, pos
+}
+
+// longPairs is pairs for the tables whose value 15 goes on in extra bits.
+func longPairs(x []float32, codes []int16, pow *[15 + 1<<13]float32, b []byte, pos, end int, extra uint) (int, int) {
+	n := 0
+	for ; n+1 < len(x) && pos <= end; n += 2 {
+		// A pair takes at most 19 bits, and 14 more for each value.
+		e, w, at := code(codes, binary.BigEndian.Uint64(b[pos>>3:])<<(pos&7), pos)
+		pos = at
+		u, v := uint(e&15), uint(e>>4&15)
+		nu := (u + 15) >> 4 // 1 if the value is not 0
+		if u == 15 {
+			u += uint(w >> ((64 - extra) & 63))
+			w <<= extra & 63
+			pos += int(extra)
+		}
+		x[n] = signed(pow[u], w, nu)
+		w <<= nu & 1
+		pos += int(nu)
+		nv := (v + 15) >> 4
+		if v == 15 {
+			v += uint(w >> ((64 - extra) & 63))
+			w <<= extra & 63
+			pos += int(extra)
+		}
+		x[n+1] = signed(pow[v], w, nv)
+		pos += int(nv)
+	}
+	return n, pos
 }
 
 // quadCodes is table A of 3-B.7: the codes for four values up to 1, whose

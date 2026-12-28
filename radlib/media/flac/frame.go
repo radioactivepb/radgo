@@ -202,11 +202,25 @@ func (f *frame) join(h *header, bps int) bool {
 	}
 	over := int32(0)
 	for _, ch := range f.ch[:h.channels] {
-		for _, v := range ch {
-			over |= v ^ v>>31
-		}
+		over |= magnitudes(ch)
 	}
 	return over>>(bps-1) == 0
+}
+
+// magnitudes returns the OR of v, or of ^v for a negative v, of every v
+// in s: its highest set bit tells how many bits the widest sample needs.
+// It takes eight samples a turn, since the loop's own work is much of it.
+func magnitudes(s []int32) (over int32) {
+	for ; len(s) >= 8; s = s[8:] {
+		h := (*[8]int32)(s)
+		a, b := h[0]^h[0]>>31|h[1]^h[1]>>31, h[2]^h[2]>>31|h[3]^h[3]>>31
+		c, d := h[4]^h[4]>>31|h[5]^h[5]>>31, h[6]^h[6]>>31|h[7]^h[7]>>31
+		over |= a | b | c | d
+	}
+	for _, v := range s {
+		over |= v ^ v>>31
+	}
+	return over
 }
 
 func (f *frame) joinWide(stereo int) {
@@ -397,6 +411,11 @@ func predictFixed[T int32 | int64](s []T, order int) {
 // s[order:]. coef[0] is for the sample just before; the coefficients
 // from order on are 0. The sum of 32 products of 33 and 15 bits fits 53
 // bits.
+//
+// This is where most of the time of decoding goes. Every sample needs the
+// one before it, so the loops keep that one in a register instead of
+// reading it back from memory, and add its product last: the other terms
+// are summed while it is still being made.
 func predict[T int32 | int64](s []T, order int, coef *[32]int64, shift uint) {
 	shift &= 63
 	// The unrolled loops take 4, 8, 12 or 32 samples of history, so the
@@ -420,37 +439,47 @@ func predict[T int32 | int64](s []T, order int, coef *[32]int64, shift uint) {
 	if n >= len(s) {
 		return
 	}
-	c := coef
+	last := int64(s[n-1])
+	c0, c1, c2, c3 := coef[0], coef[1], coef[2], coef[3]
 	switch n {
 	case 4:
-		for ; len(s) > 4; s = s[1:] {
-			h := (*[5]T)(s)
-			h[4] += T((int64(h[3])*c[0] + int64(h[2])*c[1] + int64(h[1])*c[2] + int64(h[0])*c[3]) >> shift)
+		for i := 4; i < len(s); i++ {
+			h := (*[5]T)(s[i-4:])
+			p := int64(h[2])*c1 + int64(h[1])*c2 + int64(h[0])*c3
+			v := h[4] + T((p+last*c0)>>(shift&63))
+			h[4], last = v, int64(v)
 		}
 	case 8:
-		for ; len(s) > 8; s = s[1:] {
-			h := (*[9]T)(s)
-			h[8] += T((int64(h[7])*c[0] + int64(h[6])*c[1] + int64(h[5])*c[2] + int64(h[4])*c[3] +
-				int64(h[3])*c[4] + int64(h[2])*c[5] + int64(h[1])*c[6] + int64(h[0])*c[7]) >> shift)
+		c4, c5, c6, c7 := coef[4], coef[5], coef[6], coef[7]
+		for i := 8; i < len(s); i++ {
+			h := (*[9]T)(s[i-8:])
+			p := int64(h[6])*c1 + int64(h[5])*c2 + int64(h[4])*c3 + int64(h[3])*c4 +
+				int64(h[2])*c5 + int64(h[1])*c6 + int64(h[0])*c7
+			v := h[8] + T((p+last*c0)>>(shift&63))
+			h[8], last = v, int64(v)
 		}
 	case 12:
-		for ; len(s) > 12; s = s[1:] {
-			h := (*[13]T)(s)
-			h[12] += T((int64(h[11])*c[0] + int64(h[10])*c[1] + int64(h[9])*c[2] + int64(h[8])*c[3] +
-				int64(h[7])*c[4] + int64(h[6])*c[5] + int64(h[5])*c[6] + int64(h[4])*c[7] +
-				int64(h[3])*c[8] + int64(h[2])*c[9] + int64(h[1])*c[10] + int64(h[0])*c[11]) >> shift)
+		for i := 12; i < len(s); i++ {
+			h := (*[13]T)(s[i-12:])
+			p := int64(h[10])*c1 + int64(h[9])*c2 + int64(h[8])*c3 + int64(h[7])*coef[4] +
+				int64(h[6])*coef[5] + int64(h[5])*coef[6] + int64(h[4])*coef[7] + int64(h[3])*coef[8] +
+				int64(h[2])*coef[9] + int64(h[1])*coef[10] + int64(h[0])*coef[11]
+			v := h[12] + T((p+last*c0)>>(shift&63))
+			h[12], last = v, int64(v)
 		}
 	case 32:
-		for ; len(s) > 32; s = s[1:] {
-			h := (*[33]T)(s)
-			h[32] += T((int64(h[31])*c[0] + int64(h[30])*c[1] + int64(h[29])*c[2] + int64(h[28])*c[3] +
-				int64(h[27])*c[4] + int64(h[26])*c[5] + int64(h[25])*c[6] + int64(h[24])*c[7] +
-				int64(h[23])*c[8] + int64(h[22])*c[9] + int64(h[21])*c[10] + int64(h[20])*c[11] +
-				int64(h[19])*c[12] + int64(h[18])*c[13] + int64(h[17])*c[14] + int64(h[16])*c[15] +
-				int64(h[15])*c[16] + int64(h[14])*c[17] + int64(h[13])*c[18] + int64(h[12])*c[19] +
-				int64(h[11])*c[20] + int64(h[10])*c[21] + int64(h[9])*c[22] + int64(h[8])*c[23] +
-				int64(h[7])*c[24] + int64(h[6])*c[25] + int64(h[5])*c[26] + int64(h[4])*c[27] +
-				int64(h[3])*c[28] + int64(h[2])*c[29] + int64(h[1])*c[30] + int64(h[0])*c[31]) >> shift)
+		for i := 32; i < len(s); i++ {
+			h := (*[33]T)(s[i-32:])
+			p := int64(h[30])*c1 + int64(h[29])*c2 + int64(h[28])*c3 + int64(h[27])*coef[4] +
+				int64(h[26])*coef[5] + int64(h[25])*coef[6] + int64(h[24])*coef[7] + int64(h[23])*coef[8] +
+				int64(h[22])*coef[9] + int64(h[21])*coef[10] + int64(h[20])*coef[11] + int64(h[19])*coef[12] +
+				int64(h[18])*coef[13] + int64(h[17])*coef[14] + int64(h[16])*coef[15] + int64(h[15])*coef[16] +
+				int64(h[14])*coef[17] + int64(h[13])*coef[18] + int64(h[12])*coef[19] + int64(h[11])*coef[20] +
+				int64(h[10])*coef[21] + int64(h[9])*coef[22] + int64(h[8])*coef[23] + int64(h[7])*coef[24] +
+				int64(h[6])*coef[25] + int64(h[5])*coef[26] + int64(h[4])*coef[27] + int64(h[3])*coef[28] +
+				int64(h[2])*coef[29] + int64(h[1])*coef[30] + int64(h[0])*coef[31]
+			v := h[32] + T((p+last*c0)>>(shift&63))
+			h[32], last = v, int64(v)
 		}
 	}
 }

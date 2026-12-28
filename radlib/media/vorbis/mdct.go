@@ -79,16 +79,25 @@ func fft(z, roots []cpx) {
 		q[1], q[3] = cpx{b.re + d.im, b.im - d.re}, cpx{b.re - d.im, b.im + d.re}
 	}
 	for h := 4; h < len(z); h *= 2 {
-		w := roots[:h]
+		butterflies(z, roots[:h])
 		roots = roots[h:]
-		for i := 0; i < len(z); i += 2 * h {
-			lo, hi := z[i:i+h], z[i+h:i+2*h]
-			lo, hi = lo[:len(w)], hi[:len(w)]
-			for j, t := range w {
-				a, b := lo[j], hi[j].mul(t)
-				lo[j] = cpx{a.re + b.re, a.im + b.im}
-				hi[j] = cpx{a.re - b.re, a.im - b.im}
-			}
+	}
+}
+
+// butterfliesGo is one stage of fft: it joins pairs of transforms of
+// len(w) points, which is a power of two from 4 on, into transforms of
+// twice as many. amd64 and arm64 do it with SIMD instructions that every
+// such processor has (fft_amd64.s, fft_arm64.s), since most of the time of
+// the inverse transform goes here.
+func butterfliesGo(z, w []cpx) {
+	h := len(w)
+	for i := 0; i+2*h <= len(z); i += 2 * h {
+		lo, hi := z[i:i+h], z[i+h:i+2*h]
+		lo, hi = lo[:len(w)], hi[:len(w)]
+		for j, t := range w {
+			a, b := lo[j], hi[j].mul(t)
+			lo[j] = cpx{a.re + b.re, a.im + b.im}
+			hi[j] = cpx{a.re - b.re, a.im - b.im}
 		}
 	}
 }

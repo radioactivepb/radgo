@@ -91,63 +91,12 @@ func (t *transform) dct4(dst, src []float32, stride int, tmp *scratch) {
 	left, done := n/2, 1
 	for _, s := range t.stages {
 		left /= s.radix
-		for p := range left {
-			w := s.turn[p*(s.radix-1):][:s.radix-1]
-			in, out := x[p*done:], y[p*done*s.radix:]
-			step := left * done
-			switch s.radix {
-			case 2:
-				for q := range done {
-					a, b := in[q], in[q+step]
-					out[q] = a + b
-					out[q+done] = mul(a-b, w[0])
-				}
-			case 3:
-				for q := range done {
-					a, b, c := in[q], in[q+step], in[q+2*step]
-					s, d := b+c, b-c
-					m := a - complex(real(s)/2, imag(s)/2)
-					const h = 0.8660254037844386
-					e := complex(imag(d)*h, -real(d)*h)
-					out[q] = a + s
-					out[q+done] = mul(m+e, w[0])
-					out[q+2*done] = mul(m-e, w[1])
-				}
-			case 4:
-				for q := range done {
-					a, b, c, d := in[q], in[q+step], in[q+2*step], in[q+3*step]
-					s, u := a+c, a-c
-					v, e := b+d, b-d
-					e = complex(imag(e), -real(e))
-					out[q] = s + v
-					out[q+done] = mul(u+e, w[0])
-					out[q+2*done] = mul(s-v, w[1])
-					out[q+3*done] = mul(u-e, w[2])
-				}
-			case 5:
-				const (
-					c1 = 0.30901699437494745
-					c2 = -0.8090169943749473
-					s1 = 0.9510565162951535
-					s2 = 0.5877852522924732
-				)
-				for q := range done {
-					a := in[q]
-					b, e := in[q+step], in[q+4*step]
-					c, d := in[q+2*step], in[q+3*step]
-					sb, db := b+e, b-e
-					sc, dc := c+d, c-d
-					m1 := a + complex(real(sb)*c1+real(sc)*c2, imag(sb)*c1+imag(sc)*c2)
-					m2 := a + complex(real(sb)*c2+real(sc)*c1, imag(sb)*c2+imag(sc)*c1)
-					e1 := complex(imag(db)*s1+imag(dc)*s2, -real(db)*s1-real(dc)*s2)
-					e2 := complex(imag(db)*s2-imag(dc)*s1, -real(db)*s2+real(dc)*s1)
-					out[q] = a + sb + sc
-					out[q+done] = mul(m1+e1, w[0])
-					out[q+2*done] = mul(m2+e2, w[1])
-					out[q+3*done] = mul(m2-e2, w[2])
-					out[q+4*done] = mul(m1-e1, w[3])
-				}
-			}
+		// done is 1 in the first stage and a multiple of 4 after it, and
+		// the SIMD kernels take four values or two at a time.
+		if done%4 != 0 {
+			butterfliesGo(y, x, s.turn, s.radix, done, left)
+		} else {
+			butterflies(y, x, s.turn, s.radix, done, left)
 		}
 		done *= s.radix
 		x, y = y, x
@@ -156,6 +105,72 @@ func (t *transform) dct4(dst, src []float32, stride int, tmp *scratch) {
 		v := mul(x[i], w)
 		dst[2*i] = real(v)
 		dst[n-1-2*i] = -imag(v)
+	}
+}
+
+// butterfliesGo is one stage of the Fourier transform, by the factor
+// radix: it joins done times left groups of values from x into y. turn has
+// radix-1 factors for each of left places. amd64 and arm64 do the stages
+// after the first with SIMD instructions that every such processor has
+// (fft_amd64.s, fft_arm64.s).
+func butterfliesGo(y, x, turn []complex64, radix, done, left int) {
+	for p := range left {
+		w := turn[p*(radix-1):][:radix-1]
+		in, out := x[p*done:], y[p*done*radix:]
+		step := left * done
+		switch radix {
+		case 2:
+			for q := range done {
+				a, b := in[q], in[q+step]
+				out[q] = a + b
+				out[q+done] = mul(a-b, w[0])
+			}
+		case 3:
+			for q := range done {
+				a, b, c := in[q], in[q+step], in[q+2*step]
+				s, d := b+c, b-c
+				m := a - complex(real(s)/2, imag(s)/2)
+				const h = 0.8660254037844386
+				e := complex(imag(d)*h, -real(d)*h)
+				out[q] = a + s
+				out[q+done] = mul(m+e, w[0])
+				out[q+2*done] = mul(m-e, w[1])
+			}
+		case 4:
+			for q := range done {
+				a, b, c, d := in[q], in[q+step], in[q+2*step], in[q+3*step]
+				s, u := a+c, a-c
+				v, e := b+d, b-d
+				e = complex(imag(e), -real(e))
+				out[q] = s + v
+				out[q+done] = mul(u+e, w[0])
+				out[q+2*done] = mul(s-v, w[1])
+				out[q+3*done] = mul(u-e, w[2])
+			}
+		case 5:
+			const (
+				c1 = 0.30901699437494745
+				c2 = -0.8090169943749473
+				s1 = 0.9510565162951535
+				s2 = 0.5877852522924732
+			)
+			for q := range done {
+				a := in[q]
+				b, e := in[q+step], in[q+4*step]
+				c, d := in[q+2*step], in[q+3*step]
+				sb, db := b+e, b-e
+				sc, dc := c+d, c-d
+				m1 := a + complex(real(sb)*c1+real(sc)*c2, imag(sb)*c1+imag(sc)*c2)
+				m2 := a + complex(real(sb)*c2+real(sc)*c1, imag(sb)*c2+imag(sc)*c1)
+				e1 := complex(imag(db)*s1+imag(dc)*s2, -real(db)*s1-real(dc)*s2)
+				e2 := complex(imag(db)*s2-imag(dc)*s1, -real(db)*s2+real(dc)*s1)
+				out[q] = a + sb + sc
+				out[q+done] = mul(m1+e1, w[0])
+				out[q+2*done] = mul(m2+e2, w[1])
+				out[q+3*done] = mul(m2-e2, w[2])
+				out[q+4*done] = mul(m1-e1, w[3])
+			}
+		}
 	}
 }
 

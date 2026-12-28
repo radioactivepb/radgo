@@ -142,7 +142,8 @@ func (t *track) place(unit int64, h *header) place {
 func (t *track) packet() error {
 	for {
 		p, err := t.dm.ReadPacket()
-		if te := (*matroska.TrackError)(nil); errors.As(err, &te) {
+		var te *matroska.TrackError
+		if err != nil && errors.As(err, &te) {
 			if te.Track == t.id {
 				return fmt.Errorf("%w: %w", errDamaged, err)
 			}

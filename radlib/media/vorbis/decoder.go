@@ -1,11 +1,17 @@
 package vorbis
 
+import "math"
+
 // decoder turns packets into samples (section 4.3).
 type decoder struct {
 	id    ident
 	setup *setup
 	mdct  [2]*mdct
 	slope [2][]float32
+	// r reads the packet at hand. It is kept here because the floors, to
+	// which it is passed through an interface, would put a new one on the
+	// heap for every packet.
+	r bitReader
 
 	// tail is, for each channel, the quarter of the last block after its
 	// middle, before the window. last is the size of that block, 0 if there
@@ -97,11 +103,23 @@ func (d *decoder) blockSize(p []byte) int {
 	return d.id.blocks[0]
 }
 
+// tooLoud reports whether a value of the spectrum s is maxValue or more,
+// or is no number. The bits of a float without its sign are in the order
+// of the magnitudes, with what is no number above all of them.
+func tooLoud(s []float32) bool {
+	limit := int32(math.Float32bits(maxValue))
+	over := int32(0)
+	for _, x := range s {
+		over |= limit - 1 - int32(math.Float32bits(x)&^(1<<31))
+	}
+	return over < 0
+}
+
 // decode sets out and n. A packet that is not good or loud gives no
 // samples and changes nothing.
 func (d *decoder) decode(p []byte) verdict {
 	d.n = 0
-	var r bitReader
+	r := &d.r
 	if r.reset(p); r.flag() || r.end {
 		return ignored
 	}
@@ -124,16 +142,12 @@ func (d *decoder) decode(p []byte) verdict {
 	for _, s := range d.specs {
 		clear(s[:half])
 	}
-	d.spectra(&r, &d.setup.mappings[mode.mapping], half)
+	d.spectra(r, &d.setup.mappings[mode.mapping], half)
 
 	v := good
 	for ch, s := range d.specs {
-		if !d.silent[ch] {
-			for _, x := range s[:half] {
-				if !(x < maxValue && x > -maxValue) {
-					v = loud
-				}
-			}
+		if !d.silent[ch] && tooLoud(s[:half]) {
+			v = loud
 		}
 	}
 	for ch, s := range d.specs {
@@ -200,8 +214,9 @@ func (d *decoder) spectra(r *bitReader, m *mapping, half int) {
 	}
 }
 
-// decouple turns magnitude and angle into two channels.
-func decouple(ms, as []float32) {
+// decoupleBranches turns magnitude and angle into two channels. It is what
+// decouple does, written plainly.
+func decoupleBranches(ms, as []float32) {
 	as = as[:len(ms)]
 	for i, m := range ms {
 		a := as[i]

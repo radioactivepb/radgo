@@ -152,6 +152,11 @@ func (sp *Speaker) sendRealtime() {
 				l.fresh = true
 			}
 		}
+		if sp.flushed.Swap(false) {
+			// A HomePod forgets the sync packets from before a FLUSH, and
+			// would play nothing until the next.
+			l.fresh = true
+		}
 		if l.fresh || now-l.sync >= syncEvery {
 			sp.sendSync(sp.syncPacket(&l, now, id, offset))
 			l.clock, l.sync = id, now

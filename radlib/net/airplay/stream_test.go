@@ -282,6 +282,29 @@ func TestAnchorRetry(t *testing.T) {
 	b.waitFor("sound", func() bool { return len(b.frames) > 50 && len(b.anchors) == 1 })
 }
 
+// TestSyncAfterFlush: a speaker forgets the line with a FLUSH, so it needs the
+// new one after it, not up to a second later.
+func TestSyncAfterFlush(t *testing.T) {
+	r := newReceiver(t)
+	r.flushTime = 80 * time.Millisecond
+	s := NewSender(NewIdentity(), &Options{ClockPorts: noPorts})
+	defer s.Close()
+	connectTo(t, s, r, 1)
+	for range 5 { // or the regular sync packet could come just then
+		_, _ = s.Write(ramp(1, 2*SampleRate))
+		n := 0
+		r.with(func() { n = len(r.flushes) })
+		s.Flush()
+		r.waitFor("a FLUSH", func() bool { return len(r.flushes) > n })
+		time.Sleep(200 * time.Millisecond)
+		r.with(func() {
+			if y := r.syncs[len(r.syncs)-1]; !y.first || y.arrivedAt.Before(r.flushedAt) {
+				t.Error("no new start after the FLUSH")
+			}
+		})
+	}
+}
+
 // TestAnchorWaits has a speaker that takes a while to ask for the time.
 // Before that an anchor says nothing to it.
 func TestAnchorWaits(t *testing.T) {

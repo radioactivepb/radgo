@@ -37,28 +37,30 @@ type receiver struct {
 	noAnchor int          // how many anchors it refuses
 	ptp      *ptpListener // as HomePods do on OS 27, it takes no other clock if set
 
-	mu       sync.Mutex
-	requests []string // methods and paths
-	volumes  []string
-	flushes  []string
-	stream   map[string]any
-	frames   map[uint32][]byte // PCM of a packet by its timestamp
-	seqs     map[uint16]bool
-	syncs    []syncInfo
-	ptpSyncs []ptpSyncInfo
-	anchors  []anchorInfo
-	bufFlush []map[string]any
-	arrived  map[uint32]time.Time
-	clock    int // answers to time requests
-	badClock string
-	usesPTP  bool
-	peer     map[string]any
-	eventOK  int
-	conn     net.Conn // the current one
-	data     net.Conn // of a buffered stream
-	drop     map[uint16]bool
-	lossy    bool // it loses every tenth packet once
-	ctl      *net.UDPConn
+	mu        sync.Mutex
+	requests  []string // methods and paths
+	volumes   []string
+	flushes   []string
+	flushedAt time.Time     // the last of them
+	flushTime time.Duration // that it takes
+	stream    map[string]any
+	frames    map[uint32][]byte // PCM of a packet by its timestamp
+	seqs      map[uint16]bool
+	syncs     []syncInfo
+	ptpSyncs  []ptpSyncInfo
+	anchors   []anchorInfo
+	bufFlush  []map[string]any
+	arrived   map[uint32]time.Time
+	clock     int // answers to time requests
+	badClock  string
+	usesPTP   bool
+	peer      map[string]any
+	eventOK   int
+	conn      net.Conn // the current one
+	data      net.Conn // of a buffered stream
+	drop      map[uint16]bool
+	lossy     bool // it loses every tenth packet once
+	ctl       *net.UDPConn
 }
 
 // anchorInfo is a SETRATEANCHORTIME.
@@ -375,8 +377,10 @@ func (r *receiver) serve(c net.Conn) {
 			r.volumes = append(r.volumes, strings.TrimSpace(string(m.body)))
 			r.mu.Unlock()
 		case "FLUSH ":
+			time.Sleep(r.flushTime)
 			r.mu.Lock()
 			r.flushes = append(r.flushes, m.header["rtp-info"])
+			r.flushedAt = time.Now()
 			r.mu.Unlock()
 		case "RECORD ", "POST /feedback", "TEARDOWN ", "POST /pair-pin-start":
 		default:

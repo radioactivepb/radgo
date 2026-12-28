@@ -58,6 +58,7 @@ type Speaker struct {
 		flushSeq   uint16
 		flushFrame uint32
 	}
+	flushed                    atomic.Bool // since the last sync packet
 	clockAsks                  atomic.Int64
 	resent, missed, late, sent atomic.Int64
 
@@ -604,6 +605,7 @@ func (sp *Speaker) serve() {
 				if lost(err) {
 					return
 				}
+				sp.flushed.Store(true)
 			}
 			if sp.data != nil && lost(sp.keepAnchor(sp.ctx)) {
 				return

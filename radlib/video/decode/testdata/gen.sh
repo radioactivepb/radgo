@@ -69,3 +69,12 @@ sums h264-whole.mp4 yuv420p >h264-whole.mp4.md5
 # VP8 in WebM, with hidden reference frames.
 f $(src 150x98 40) -pix_fmt yuv420p -c:v libvpx -b:v 300k -crf 40 -g 16 -auto-alt-ref 1 -lag-in-frames 10 -threads 1 vp8.webm
 sums vp8.webm yuv420p >vp8.webm.md5
+
+# MPEG-2 with B frames and closed groups, whose headers Matroska has apart from the packets;
+# interlaced in MP4; and MPEG-1.
+f $(src 160x96 40) -pix_fmt yuv420p -c:v mpeg2video -flags +cgop -q:v 12 -bf 2 -g 16 -sc_threshold 1000000000 -threads 1 -bitexact mpeg2.mkv
+sums mpeg2.mkv yuv420p >mpeg2.mkv.md5
+f $(src 160x96 24) -pix_fmt yuv420p -c:v mpeg2video -q:v 12 -bf 2 -g 12 -sc_threshold 1000000000 -flags +cgop+ildct+ilme -top 1 -threads 1 -bitexact mpeg2-tv.mp4
+sums mpeg2-tv.mp4 yuv420p >mpeg2-tv.mp4.md5
+f $(src 150x98 24) -pix_fmt yuv420p -c:v mpeg1video -flags +cgop -q:v 12 -bf 2 -g 12 -sc_threshold 1000000000 -threads 1 -bitexact mpeg1.mkv
+sums mpeg1.mkv yuv420p >mpeg1.mkv.md5

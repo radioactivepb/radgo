@@ -29,6 +29,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - radlib/font/outlinetext: Recognizer.Advance, Recognizer.Outlines and Outline, ArialAdvance, Bundled and Run.Width; bundled DejaVu Sans Condensed faces, by which an importing program grows by about 190 KB (#627).
 - radlib/image/jpx (Experimental): New package, a JPEG 2000 (ITU-T T.800) decoder for JP2 files and bare codestreams: part 1 at up to 16 bits, with palettes, opacity, gray, RGB, sYCC and CMYK, and limits for pixels, memory and time (#620).
 - radlib/doc/pdf: Reader.DecodeImage decodes JPXDecode images, with the PDF's colour space or their own, SMaskInData, soft and stencil masks and colour keys (#620).
+- radlib/video/vp9 (Experimental): New package, a VP9 decoder in Go for all profiles, bit for bit that of libvpx, 1080p at 180 to 275 frames a second on four cores (#713).
 
 #### Changed
 
@@ -49,6 +50,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 - window (Experimental): `Options.Corners` and `Window.SetCorners` make a window's corners square or round, where the system can (#701).
 - widget (Experimental): `TitleBar.SetWindowButtons` and `WindowButtons` give the title bar the app's own window buttons, or its own three in another order (#704).
+- gfx/effect (Experimental): New package: moving pictures from small programs in the language of WebGL and Shadertoy (a part of GLSL ES 3.00), for music visualizers and animated backgrounds. Layers can read their own last picture; uniforms, rows of data such as a spectrum, and pictures come from the app. The processor draws them for now, in fewer pixels when a frame would take too long (#709).
 
 #### Changed
 

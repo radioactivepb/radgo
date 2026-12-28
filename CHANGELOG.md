@@ -34,6 +34,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - radlib/media/caf (Experimental): New package for Apple's Core Audio Format container (#716).
 - radlib/media/mp3: Plays MPEG audio Layers I and II, as .mp1 and .mp2 files and as tracks (#716).
 - radlib/media/wav: NewTrackReader (Experimental) plays uncompressed, A-law and mu-law tracks of MOV, MP4, Matroska and CAF; media.PCMFormat.Signed (Experimental) (#716).
+- radlib/video/vp8 (Experimental): New package, a VP8 decoder in Go, bit for bit that of libvpx, for older WebM files and video calls (#713).
 
 #### Changed
 

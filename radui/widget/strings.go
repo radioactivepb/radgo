@@ -192,6 +192,18 @@ type Strings struct {
 	Unmute           string // "Unmute"
 	Volume           string // "Volume"
 
+	// The controls over a video (widget/videoview): buttons, and what
+	// their menus offer. Off stands for no subtitles.
+	FullScreen       string // "Full screen"
+	LeaveFullScreen  string // "Leave full screen"
+	PlaybackSettings string // "Playback settings"
+	Speed            string // "Speed"
+	NormalSpeed      string // "Normal"
+	AudioTrack       string // "Audio track"
+	Subtitles        string // "Subtitles"
+	Chapters         string // "Chapters"
+	Off              string // "Off"
+
 	// DiffView: its accessible name (when its Label is empty) and the
 	// accessible descriptions of its added and removed lines.
 	Differences string // "Differences"
@@ -359,6 +371,15 @@ var englishStrings = Strings{
 	Mute:                      "Mute",
 	Unmute:                    "Unmute",
 	Volume:                    "Volume",
+	FullScreen:                "Full screen",
+	LeaveFullScreen:           "Leave full screen",
+	PlaybackSettings:          "Playback settings",
+	Speed:                     "Speed",
+	NormalSpeed:               "Normal",
+	AudioTrack:                "Audio track",
+	Subtitles:                 "Subtitles",
+	Chapters:                  "Chapters",
+	Off:                       "Off",
 	SearchSettings:            "Search settings",
 	SettingsCategories:        "Categories",
 	FilterShortcuts:           "Filter",

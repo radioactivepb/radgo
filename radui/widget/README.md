@@ -1276,6 +1276,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (s \*SeekBar) Position() time.Duration](<#SeekBar.Position>)
   - [func (s \*SeekBar) SetBuffered(start, end time.Duration)](<#SeekBar.SetBuffered>)
   - [func (s \*SeekBar) SetDuration(d time.Duration)](<#SeekBar.SetDuration>)
+  - [func (s \*SeekBar) SetMarks(at []time.Duration)](<#SeekBar.SetMarks>)
   - [func (s \*SeekBar) SetPosition(pos time.Duration)](<#SeekBar.SetPosition>)
   - [func (s \*SeekBar) ThemeChanged()](<#SeekBar.ThemeChanged>)
 - [type SegmentedControl](<#SegmentedControl>)
@@ -18414,6 +18415,17 @@ func (s *SeekBar) SetDuration(d time.Duration)
 
 SetDuration sets the length of the media (a negative one is taken as 0, not known) and clamps the position and the buffered part to it.
 
+<a name="SeekBar.SetMarks"></a>
+### func (\*SeekBar) SetMarks
+
+```go
+func (s *SeekBar) SetMarks(at []time.Duration)
+```
+
+SetMarks shows a gap in the track at each of the moments, such as those at which chapters begin. Marks at the start or past the end don't show. The slice must not change afterwards; nil takes the marks off.
+
+Experimental: new in 1.3.
+
 <a name="SeekBar.SetPosition"></a>
 ### func (\*SeekBar) SetPosition
 
@@ -20414,6 +20426,18 @@ type Strings struct {
     Mute             string // "Mute"
     Unmute           string // "Unmute"
     Volume           string // "Volume"
+
+    // The controls over a video (widget/videoview): buttons, and what
+    // their menus offer. Off stands for no subtitles.
+    FullScreen       string // "Full screen"
+    LeaveFullScreen  string // "Leave full screen"
+    PlaybackSettings string // "Playback settings"
+    Speed            string // "Speed"
+    NormalSpeed      string // "Normal"
+    AudioTrack       string // "Audio track"
+    Subtitles        string // "Subtitles"
+    Chapters         string // "Chapters"
+    Off              string // "Off"
 
     // DiffView: its accessible name (when its Label is empty) and the
     // accessible descriptions of its added and removed lines.

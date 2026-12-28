@@ -96,6 +96,10 @@ var (
     Volume        = wrap(icons.Volume)        // speaker with two sound waves
     VolumeLow     = wrap(icons.VolumeLow)     // speaker with one sound wave
     VolumeMute    = wrap(icons.VolumeMute)    // speaker with a cross: muted
+    // FullScreen, LeaveFullScreen and Subtitles are new in 1.3.
+    FullScreen      = wrap(icons.FullScreen)      // four corners pointing out
+    LeaveFullScreen = wrap(icons.LeaveFullScreen) // four corners pointing in
+    Subtitles       = wrap(icons.Subtitles)       // screen with lines of text at its foot
 )
 ```
 

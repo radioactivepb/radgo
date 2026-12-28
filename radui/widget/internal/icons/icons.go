@@ -487,6 +487,27 @@ func VolumeMute(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
 	k.poly(15, 9, 21, 15).poly(21, 9, 15, 15).stroke()
 }
 
+// FullScreen is four corners that point outwards, LeaveFullScreen the same
+// pointing inwards.
+func FullScreen(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.poly(4, 9, 4, 4, 9, 4).poly(15, 4, 20, 4, 20, 9)
+	k.poly(20, 15, 20, 20, 15, 20).poly(9, 20, 4, 20, 4, 15).stroke()
+}
+
+func LeaveFullScreen(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.poly(9, 4, 9, 9, 4, 9).poly(20, 9, 15, 9, 15, 4)
+	k.poly(15, 20, 15, 15, 20, 15).poly(4, 15, 9, 15, 9, 20).stroke()
+}
+
+func Subtitles(c gfx.Canvas, r gfx.Rect, col gfx.Color) {
+	k := newPen(c, r, col)
+	k.rrect(2.5, 4.5, 19, 15, 2.5)
+	k.poly(6.5, 12, 9.5, 12).poly(13, 12, 17.5, 12)
+	k.poly(6.5, 15.75, 12.5, 15.75).poly(16, 15.75, 17.5, 15.75).stroke()
+}
+
 // All lists every icon by name, in the order the gallery shows them.
 var All = []struct {
 	Name string
@@ -510,4 +531,5 @@ var All = []struct {
 	{"play", Play}, {"pause", Pause}, {"stop", Stop},
 	{"skip-previous", SkipPrevious}, {"skip-next", SkipNext},
 	{"volume", Volume}, {"volume-low", VolumeLow}, {"volume-mute", VolumeMute},
+	{"full-screen", FullScreen}, {"leave-full-screen", LeaveFullScreen}, {"subtitles", Subtitles},
 }

@@ -23,7 +23,7 @@ import (
 type sharing struct {
 	device.Device
 	device.Sharer
-	t     *testing.T
+	t             *testing.T
 	bytes, planes int
 }
 

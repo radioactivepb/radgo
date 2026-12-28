@@ -147,6 +147,8 @@ func (d *Device) open(o Options) error {
 	}
 	defer factory.release()
 	var failed error
+	var warp object // the program, as the system's list has it
+	defer func() { warp.release() }()
 	for i := uintptr(0); ; i++ {
 		var a object
 		if err := factory.try("EnumAdapters1", factoryEnumAdapters1, i, uintptr(unsafe.Pointer(&a))); err != nil {
@@ -160,6 +162,10 @@ func (d *Device) open(o Options) error {
 				return nil
 			}
 		}
+		if err == nil && software && warp == 0 {
+			warp = a
+			continue
+		}
 		a.release()
 		if err != nil && failed == nil {
 			failed = err
@@ -167,6 +173,9 @@ func (d *Device) open(o Options) error {
 	}
 	if o.Software && strings.Contains(softwareName, o.Name) {
 		d.info.Name, d.info.Software, d.lim = softwareName, true, softwareLimits
+		if warp != 0 { // so that a decoder can open the same one
+			return d.create(warp, driverUnknown, o.Log != nil)
+		}
 		return d.create(0, driverWARP, o.Log != nil)
 	}
 	if failed == nil {

@@ -1,0 +1,41 @@
+packet 0; I fields=3 complete=true slot=0 poc=0,0 slices=1 intra=true
+packet 1; P fields=3 complete=true slot=1 poc=8,8 slices=1 intra=false 0:0
+packet 2; B fields=3 complete=true slot=2 poc=4,4 slices=1 intra=false 0:0 1:1 show 0
+packet 3; B fields=3 complete=true slot=3 poc=2,2 slices=1 intra=false 0:0 1:1 2:2 show 3
+packet 4; B fields=3 complete=true slot=3 poc=6,6 slices=1 intra=false 0:0 1:1 2:2 show 2
+packet 5; P fields=3 complete=true slot=3 poc=16,16 slices=1 intra=false 0:0 1:1 2:2 show 4
+packet 6; B fields=3 complete=true slot=4 poc=12,12 slices=1 intra=false 0:0 1:1 2:2 3:3 show 1
+packet 7; B fields=3 complete=true slot=5 poc=10,10 slices=1 intra=false 0:0 1:1 2:2 3:3 4:4 show 7
+packet 8; B fields=3 complete=true slot=5 poc=14,14 slices=1 intra=false 0:0 1:1 2:2 3:3 4:4 show 6
+packet 9; P fields=3 complete=true slot=5 poc=22,22 slices=1 intra=false 0:0 1:1 2:2 3:3 4:4 show 8
+packet 10; B fields=3 complete=true slot=6 poc=18,18 slices=1 intra=false 0:0 1:1 2:2 3:3 4:4 5:5 show 5
+packet 11; B fields=3 complete=true slot=7 poc=20,20 slices=1 intra=false 0:0 1:1 2:2 3:3 4:4 5:5 6:6 show 10
+packet 12; I fields=3 complete=true slot=0 poc=0,0 slices=1 intra=true show 11 show 9
+packet 13; P fields=3 complete=true slot=1 poc=8,8 slices=1 intra=false 0:0
+packet 14; B fields=3 complete=true slot=2 poc=4,4 slices=1 intra=false 0:0 1:1 show 12
+packet 15; B fields=3 complete=true slot=3 poc=2,2 slices=1 intra=false 0:0 1:1 2:2 show 15
+packet 16; B fields=3 complete=true slot=3 poc=6,6 slices=1 intra=false 0:0 1:1 2:2 show 14
+packet 17; P fields=3 complete=true slot=3 poc=16,16 slices=1 intra=false 0:0 1:1 2:2 show 16
+packet 18; B fields=3 complete=true slot=4 poc=12,12 slices=1 intra=false 0:0 1:1 2:2 3:3 show 13
+packet 19; B fields=3 complete=true slot=5 poc=10,10 slices=1 intra=false 0:0 1:1 2:2 3:3 4:4 show 19
+packet 20; B fields=3 complete=true slot=5 poc=14,14 slices=1 intra=false 0:0 1:1 2:2 3:3 4:4 show 18
+packet 21; P fields=3 complete=true slot=5 poc=22,22 slices=1 intra=false 0:0 1:1 2:2 3:3 4:4 show 20
+packet 22; B fields=3 complete=true slot=6 poc=18,18 slices=1 intra=false 0:0 1:1 2:2 3:3 4:4 5:5 show 17
+packet 23; B fields=3 complete=true slot=7 poc=20,20 slices=1 intra=false 0:0 1:1 2:2 3:3 4:4 5:5 6:6 show 22
+packet 24; I fields=3 complete=true slot=0 poc=0,0 slices=1 intra=true show 23 show 21
+packet 25; P fields=3 complete=true slot=1 poc=8,8 slices=1 intra=false 0:0
+packet 26; B fields=3 complete=true slot=2 poc=4,4 slices=1 intra=false 0:0 1:1 show 24
+packet 27; B fields=3 complete=true slot=3 poc=2,2 slices=1 intra=false 0:0 1:1 2:2 show 27
+packet 28; B fields=3 complete=true slot=3 poc=6,6 slices=1 intra=false 0:0 1:1 2:2 show 26
+packet 29; P fields=3 complete=true slot=3 poc=16,16 slices=1 intra=false 0:0 1:1 2:2 show 28
+packet 30; B fields=3 complete=true slot=4 poc=12,12 slices=1 intra=false 0:0 1:1 2:2 3:3 show 25
+packet 31; B fields=3 complete=true slot=5 poc=10,10 slices=1 intra=false 0:0 1:1 2:2 3:3 4:4 show 31
+packet 32; B fields=3 complete=true slot=5 poc=14,14 slices=1 intra=false 0:0 1:1 2:2 3:3 4:4 show 30
+packet 33; P fields=3 complete=true slot=5 poc=22,22 slices=1 intra=false 0:0 1:1 2:2 3:3 4:4 show 32
+packet 34; B fields=3 complete=true slot=6 poc=18,18 slices=1 intra=false 0:0 1:1 2:2 3:3 4:4 5:5 show 29
+packet 35; B fields=3 complete=true slot=7 poc=20,20 slices=1 intra=false 0:0 1:1 2:2 3:3 4:4 5:5 6:6 show 34
+packet 36; I fields=3 complete=true slot=0 poc=0,0 slices=1 intra=true show 35 show 33
+packet 37; P fields=3 complete=true slot=1 poc=6,6 slices=1 intra=false 0:0
+packet 38; B fields=3 complete=true slot=2 poc=2,2 slices=1 intra=false 0:0 1:1 show 36
+packet 39; B fields=3 complete=true slot=3 poc=4,4 slices=1 intra=false 0:0 1:1 2:2 show 38
+drain show 39 show 37

@@ -97,6 +97,12 @@ const (
     CodecWebVTT = "webvtt"
     CodecText   = "text" // plain UTF-8 subtitles (S_TEXT/UTF8, tx3g)
     CodecASS    = "ass"  // ASS and SSA subtitles
+    // CodecMPEG1 and CodecMPEG2 are MPEG-1 and MPEG-2 video. A packet is a
+    // picture with its start codes and the headers that come before it;
+    // Key marks an I picture. CodecPrivate is the sequence header where the
+    // container keeps one apart, otherwise nil.
+    CodecMPEG1 = "mpeg1"
+    CodecMPEG2 = "mpeg2"
 )
 ```
 

@@ -783,12 +783,14 @@ func (d *videoToolbox) frame(buffer uintptr, m meta) (*video.Frame, error) {
 
 	f.Chroma = d.chroma
 	if site := attached(buffer, vt.chromaKey); site != 0 {
-		for name, c := range map[uintptr]video.ChromaSite{
-			vt.chromaLeft: video.ChromaLeft, vt.chromaCenter: video.ChromaCenter, vt.chromaTopLeft: video.ChromaTopLeft,
-		} {
-			if ffi.Call(vt.equal, site, name)&0xff != 0 {
-				f.Chroma = c
-			}
+		is := func(name uintptr) bool { return ffi.Call(vt.equal, site, name)&0xff != 0 }
+		switch {
+		case is(vt.chromaLeft):
+			f.Chroma = video.ChromaLeft
+		case is(vt.chromaCenter):
+			f.Chroma = video.ChromaCenter
+		case is(vt.chromaTopLeft):
+			f.Chroma = video.ChromaTopLeft
 		}
 	}
 	d.shape(f, buffer)

@@ -28,14 +28,11 @@ var (
 	errNoVideoSupport = errors.New("no Direct3D 11 device with video support")
 )
 
-// Tests change these: the card's driver type, and whether to use a card that
-// says it doesn't decode the video.
-var (
-	mfDriver  uintptr = 1 // D3D_DRIVER_TYPE_HARDWARE
-	mfAnyCard         = false
-)
+// mfAnyCard has a test use a card that says it doesn't decode the video.
+var mfAnyCard = false
 
 const (
+	driverHardware     = 1 // D3D_DRIVER_TYPE_HARDWARE
 	createBGRA         = 0x20
 	createVideoSupport = 0x800
 	formatNV12         = 103
@@ -77,7 +74,7 @@ func mfOpenCard() (*mfCard, error) {
 	out := new([2]uintptr)
 	var r uintptr
 	for first := 0; first < 2; first++ { // a system without 11.1 refuses the list with it
-		r, _, _ = procCreateDevice.Call(0, mfDriver, 0, createBGRA|createVideoSupport,
+		r, _, _ = procCreateDevice.Call(0, driverHardware, 0, createBGRA|createVideoSupport,
 			uintptr(unsafe.Pointer(&levels[first])), uintptr(len(levels)-first), 7,
 			uintptr(unsafe.Pointer(&out[0])), 0, uintptr(unsafe.Pointer(&out[1])))
 		if uint32(r) != 0x80070057 { // E_INVALIDARG

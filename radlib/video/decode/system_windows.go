@@ -441,11 +441,9 @@ func (s *mfSession) readLayout(mt uintptr, format video.Format) (l mfLayout, err
 	transfer, _ := getUint32(mt, &mtTransfer)
 	matrix, _ := getUint32(mt, &mtMatrix)
 	nominal, _ := getUint32(mt, &mtNominal)
-	l.color = mfColor(s.track.Color, primaries, transfer, matrix, nominal)
+	l.color = mfSystemColor(primaries, transfer, matrix, nominal)
 	siting, _ := getUint32(mt, &mtSiting)
-	if l.chroma = mfSiting(siting); l.chroma == video.ChromaUnknown {
-		l.chroma = s.stream.chroma
-	}
+	l.chroma = mfSiting(siting)
 	return l, nil
 }
 
@@ -506,11 +504,11 @@ func (s *mfSession) decode(p media.Packet, frames *[]*video.Frame) error {
 		s.damaged = false
 	}
 	if s.track.Codec == media.CodecVP9 && p.Key {
-		if depth, ok := mfVP9Depth(p.Data); ok {
+		if depth, color, ok := mfVP9Header(p.Data); ok {
 			if depth > 10 {
 				return fmt.Errorf("%w: VP9 of %d bits", ErrData, depth)
 			}
-			s.stream.bits = depth
+			s.stream.bits, s.stream.color = depth, color
 		}
 	}
 	var params []byte
@@ -521,6 +519,9 @@ func (s *mfSession) decode(p media.Packet, frames *[]*video.Frame) error {
 	s.data = data
 	if err != nil {
 		return err
+	}
+	if s.stream.hevc && p.Key {
+		s.stream.sequence(data)
 	}
 	packet := mfPacket{
 		time: timeOf(p.PTS, s.track.Timescale), duration: timeOf(p.Duration, s.track.Timescale),
@@ -923,8 +924,12 @@ func mfLock2D(buffer uintptr) (two, scan0 uintptr, pitch int, end uintptr) {
 // frame returns a frame without its samples.
 func (s *mfSession) frame(l *mfLayout, p mfPacket) *video.Frame {
 	f := &video.Frame{
-		Width: l.w, Height: l.h, Format: l.format, Color: l.color, Chroma: l.chroma,
-		Time: p.time, Duration: p.duration, Key: p.key,
+		Width: l.w, Height: l.h, Format: l.format, Chroma: s.stream.chroma,
+		Color: mfColor(s.track.Color, s.stream.color, l.color),
+		Time:  p.time, Duration: p.duration, Key: p.key,
+	}
+	if f.Chroma == video.ChromaUnknown {
+		f.Chroma = l.chroma
 	}
 	f.RenderWidth, f.RenderHeight = l.render(s.track)
 	return f

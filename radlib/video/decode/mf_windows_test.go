@@ -60,7 +60,7 @@ func TestMFTs(t *testing.T) {
 	}
 }
 
-// The reading of pictures through textures, with textures of WARP made here,
+// The reading of pictures through textures, with textures made here,
 // so that it is tested where no decoder gives any.
 func TestMFRing(t *testing.T) {
 	if err := procCreateDevice.Find(); err != nil {
@@ -68,7 +68,7 @@ func TestMFRing(t *testing.T) {
 	}
 	levels := [...]uint32{0xb100, 0xb000}
 	var dev, ctx uintptr
-	r, _, _ := procCreateDevice.Call(0, 5, 0, createBGRA, uintptr(unsafe.Pointer(&levels)), 2, 7,
+	r, _, _ := procCreateDevice.Call(0, driverHardware, 0, createBGRA, uintptr(unsafe.Pointer(&levels)), 2, 7,
 		uintptr(unsafe.Pointer(&dev)), 0, uintptr(unsafe.Pointer(&ctx)))
 	if err := mfResult("D3D11CreateDevice", r); err != nil {
 		t.Skip(err)
@@ -76,24 +76,25 @@ func TestMFRing(t *testing.T) {
 	card := &mfCard{dev: dev, ctx: ctx}
 	defer card.close()
 
-	const w, h, slices = 64, 48, 5
+	const w, h = 64, 48
 	read := 0
 	defer func() {
 		if read == 0 {
-			t.Skip("WARP makes no textures of these formats")
+			t.Skip("the device makes no textures of these formats")
 		}
 	}()
 	for _, format := range []video.Format{video.NV12, video.P010} {
 		bps := format.SampleBytes()
 		pitch := w * bps
-		desc := textureDesc{width: w, height: h, mips: 1, array: slices, format: formatNV12, samples: 1}
+		// An array, as decoders use, if the device makes one.
+		desc := textureDesc{width: w, height: h, mips: 1, array: 5, format: formatNV12, samples: 1, bind: 0x8}
 		if format == video.P010 {
 			desc.format = formatP010
 		}
 		// The pictures are written into a texture that the processor can
 		// write and copied from it into the slices.
 		upload := desc
-		upload.array, upload.usage, upload.cpu = 1, usageStaging, 0x10000 // D3D11_CPU_ACCESS_WRITE
+		upload.array, upload.bind, upload.usage, upload.cpu = 1, 0, usageStaging, 0x10000 // D3D11_CPU_ACCESS_WRITE
 		create := func(d *textureDesc) uintptr {
 			out := new(uintptr)
 			if err := mfCheck("CreateTexture2D", wincom.Call(card.dev, slotDeviceCreateTexture2D,
@@ -104,10 +105,16 @@ func TestMFRing(t *testing.T) {
 			return *out
 		}
 		tex, from := create(&desc), create(&upload)
+		if tex == 0 {
+			desc.array = 1
+			tex = create(&desc)
+		}
 		if tex == 0 || from == 0 {
 			continue
 		}
-		var data [slices][]byte
+		slices := int(desc.array)
+		t.Logf("%v: a texture of %d slices", format, slices)
+		data := make([][]byte, slices)
 		for i := range data {
 			data[i] = make([]byte, pitch*h*3/2)
 			for j := range data[i] {

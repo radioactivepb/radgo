@@ -4,12 +4,14 @@ package decode
 // It calls nothing of Windows, so that it is tested and fuzzed everywhere.
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/video"
+	"git.radon.win/radon/radgo/radlib/video/internal/h265"
 )
 
 // mfMaxSize is the largest width and height that a decoder is asked for.
@@ -25,7 +27,9 @@ type mfStream struct {
 	hevc   bool
 	// bits of a sample: 8 or 10.
 	bits int
-	// chroma is where the track says the chroma samples are.
+	// color and chroma are what the stream's own headers say, where the
+	// decoder doesn't pass it on; zeros are unknown.
+	color  media.ColorInfo
 	chroma video.ChromaSite
 }
 
@@ -67,6 +71,7 @@ func mfParse(t media.Track) (s mfStream, err error) {
 			return s, err
 		}
 		chroma, depth = int(p[16]&3), int(p[17]&7)+8
+		s.sequence(s.params)
 	case media.CodecVP9:
 		// MP4 has the box with its version and flags, Matroska a list of
 		// pairs or nothing: the first key frame says it then.
@@ -109,6 +114,59 @@ func mfParse(t media.Track) (s mfStream, err error) {
 	}
 	s.bits = depth
 	return s, nil
+}
+
+// sequence reads the colours from the last H.265 sequence parameter set in
+// Annex B data, if there is one. HEVC Video Extensions don't pass on the
+// matrix.
+func (s *mfStream) sequence(data []byte) {
+	const spsType = 33
+	var sps []byte
+	for len(data) > 0 {
+		i := bytes.Index(data, mfStart[1:])
+		if i < 0 {
+			break
+		}
+		data = data[i+3:]
+		if len(data) == 0 || data[0]>>1&63 != spsType {
+			continue
+		}
+		n := bytes.Index(data, mfStart[1:])
+		if n < 0 {
+			n = len(data)
+		}
+		// The zero before the next start code belongs to it.
+		sps = bytes.TrimRight(data[:n], "\x00")
+	}
+	if sps == nil || len(sps) > 1<<16 {
+		return
+	}
+	p, err := h265.ParseSPS(sps)
+	if err != nil || p.VUI == nil {
+		return
+	}
+	v := p.VUI
+	s.color = media.ColorInfo{}
+	if v.ColourDescriptionPresentFlag {
+		known := func(n uint8) int {
+			if n == 2 { // unspecified
+				return 0
+			}
+			return int(n)
+		}
+		s.color.Primaries, s.color.Transfer, s.color.Matrix = known(v.ColourPrimaries), known(v.TransferCharacteristics), known(v.MatrixCoeffs)
+	}
+	s.color.FullRange = v.VideoSignalTypePresentFlag && v.VideoFullRangeFlag
+	if v.ChromaLocInfoPresentFlag {
+		switch v.ChromaSampleLocTypeTopField {
+		case 0:
+			s.chroma = video.ChromaLeft
+		case 1:
+			s.chroma = video.ChromaCenter
+		case 2:
+			s.chroma = video.ChromaTopLeft
+		}
+	}
 }
 
 // mfStartCode reports whether p begins as an Annex B stream does.
@@ -254,12 +312,12 @@ func mfSPS(p []byte) (chroma, depth int, ok bool) {
 	return chroma, depth, !b.bad
 }
 
-// mfVP9Depth reads the bits of a sample from the header of a VP9 key frame
-// (VP9 bitstream specification, 6.2).
-func mfVP9Depth(p []byte) (depth int, ok bool) {
+// mfVP9Header reads the bits of a sample and the colours from the header of a
+// VP9 key frame (VP9 bitstream specification, 6.2).
+func mfVP9Header(p []byte) (depth int, c media.ColorInfo, ok bool) {
 	b := mfBits{p: p[:min(len(p), 16)], zeros: -1 << 30} // VP9 has no escapes
 	if b.bits(2) != 2 {
-		return 0, false
+		return 0, c, false
 	}
 	profile := b.bit()
 	profile |= b.bit() << 1
@@ -267,12 +325,12 @@ func mfVP9Depth(p []byte) (depth int, ok bool) {
 		b.bit()
 	}
 	if b.bit() != 0 { // show_existing_frame
-		return 0, false
+		return 0, c, false
 	}
 	key := b.bit() == 0
 	b.bits(2) // show_frame, error_resilient_mode
 	if !key || b.bits(24) != 0x498342 {
-		return 0, false
+		return 0, c, false
 	}
 	depth = 8
 	if profile >= 2 {
@@ -281,7 +339,14 @@ func mfVP9Depth(p []byte) (depth int, ok bool) {
 			depth = 12
 		}
 	}
-	return depth, !b.bad
+	// The colour space names the matrix only: BT.601, BT.709, SMPTE 170,
+	// SMPTE 240, BT.2020.
+	space := b.bits(3)
+	c.Matrix = [8]int{1: 6, 2: 1, 3: 6, 4: 7, 5: 9}[space]
+	if space != 7 {
+		c.FullRange = b.bit() != 0
+	}
+	return depth, c, !b.bad
 }
 
 // mfAnnexB appends a sample to dst with start codes where it has lengths. With
@@ -383,31 +448,47 @@ func (t *mfTimes) clear() {
 	t.order, t.next = t.order[:0], 0
 }
 
-// mfColor turns the colour attributes of a media type into the numbers of
-// H.273. What the track says wins.
-func mfColor(track media.ColorInfo, primaries, transfer, matrix, nominal uint32) media.ColorInfo {
+// mfSystemColor turns the colour attributes of a media type into the numbers
+// of H.273.
+func mfSystemColor(primaries, transfer, matrix, nominal uint32) media.ColorInfo {
 	// MFVideoPrimaries, MFVideoTransferFunction, MFVideoTransferMatrix.
 	toPrimaries := [...]int{2: 1, 3: 4, 4: 5, 5: 6, 6: 7, 7: 22, 8: 6, 9: 9, 10: 10, 11: 11}
 	toTransfer := [...]int{1: 8, 4: 4, 5: 1, 6: 7, 7: 13, 8: 5, 9: 9, 10: 10, 11: 11, 12: 14, 13: 14, 15: 16, 16: 18, 18: 12, 19: 17}
 	toMatrix := [...]int{1: 1, 2: 6, 3: 7, 4: 9, 5: 9}
-	pick := func(said int, v uint32, table []int) int {
-		if said != 0 && said != 2 {
-			return said
-		}
+	look := func(v uint32, table []int) int {
 		if uint64(v) < uint64(len(table)) {
 			return table[v]
 		}
 		return 0
 	}
-	c := media.ColorInfo{
-		Primaries: pick(track.Primaries, primaries, toPrimaries[:]),
-		Transfer:  pick(track.Transfer, transfer, toTransfer[:]),
-		Matrix:    pick(track.Matrix, matrix, toMatrix[:]),
+	// MFNominalRange: 1 is 0 to 255.
+	return media.ColorInfo{
+		Primaries: look(primaries, toPrimaries[:]),
+		Transfer:  look(transfer, toTransfer[:]),
+		Matrix:    look(matrix, toMatrix[:]),
+		FullRange: nominal == 1,
 	}
-	// A container that describes colours says the range too. MFNominalRange:
-	// 1 is 0 to 255.
+}
+
+// mfColor puts together what the track, the stream and the system say about
+// colours. What the track says wins, and the system comes last.
+func mfColor(track, stream, system media.ColorInfo) media.ColorInfo {
+	pick := func(a, b, c int) int {
+		for _, v := range [...]int{a, b, c} {
+			if v != 0 && v != 2 {
+				return v
+			}
+		}
+		return 0
+	}
+	c := media.ColorInfo{
+		Primaries: pick(track.Primaries, stream.Primaries, system.Primaries),
+		Transfer:  pick(track.Transfer, stream.Transfer, system.Transfer),
+		Matrix:    pick(track.Matrix, stream.Matrix, system.Matrix),
+	}
+	// A container that describes colours says the range too.
 	described := track.Primaries != 0 || track.Transfer != 0 || track.Matrix != 0
-	c.FullRange = track.FullRange || !described && nominal == 1
+	c.FullRange = track.FullRange || !described && (stream.FullRange || system.FullRange)
 	return c
 }
 
@@ -431,9 +512,9 @@ type mfLayout struct {
 	// codedW x codedH is what is decoded, w x h at (x, y) what is shown.
 	codedW, codedH int
 	x, y, w, h     int
-	stride         int // of a plain buffer; negative if the rows go upwards
-	parN, parD     int // the shape of a pixel
-	color          media.ColorInfo
+	stride         int             // of a plain buffer; negative if the rows go upwards
+	parN, parD     int             // the shape of a pixel
+	color          media.ColorInfo // what the system says
 	chroma         video.ChromaSite
 }
 

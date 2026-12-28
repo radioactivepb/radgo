@@ -5,12 +5,12 @@ import (
 	"testing"
 )
 
-// UseWARP gives the decoders of a test Microsoft's program that stands for a
-// card, so that pictures go the way through textures where there is none.
-func UseWARP(t testing.TB) {
-	driver, any := mfDriver, mfAnyCard
-	mfDriver, mfAnyCard = 5, true // D3D_DRIVER_TYPE_WARP
-	t.Cleanup(func() { mfDriver, mfAnyCard = driver, any })
+// UseAnyCard gives the decoders of a test the device of a card that says it
+// does not decode the video, so that pictures go the way through textures on a
+// computer without a video unit.
+func UseAnyCard(t testing.TB) {
+	mfAnyCard = true
+	t.Cleanup(func() { mfAnyCard = false })
 }
 
 // Session tells how a decoder's thread and the memory it lent are. ok is

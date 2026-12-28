@@ -86,7 +86,7 @@ func TestMFParseClips(t *testing.T) {
 			t.Errorf("%s: length %d, %d bits, sets %v, want %d, %d, %v", name, s.nal, s.bits, types, want.nal, want.bits, want.sets)
 		}
 		if name == "vp9.webm" || name == "vp9-10.mp4" {
-			if d, ok := mfVP9Depth(c.packet.Data); !ok || d != want.bits {
+			if d, _, ok := mfVP9Header(c.packet.Data); !ok || d != want.bits {
 				t.Errorf("%s: the key frame says %d bits, %v", name, d, ok)
 			}
 		}
@@ -192,16 +192,22 @@ func TestMFTimes(t *testing.T) {
 
 func TestMFColor(t *testing.T) {
 	// BT.2020 with PQ, limited range, as Media Foundation numbers them.
-	got := mfColor(media.ColorInfo{}, 9, 15, 4, 2)
+	got := mfSystemColor(9, 15, 4, 2)
 	if want := (media.ColorInfo{Primaries: 9, Transfer: 16, Matrix: 9}); got != want {
 		t.Errorf("%+v, want %+v", got, want)
 	}
-	if got := mfColor(media.ColorInfo{}, 100, 100, 100, 1); got != (media.ColorInfo{FullRange: true}) {
+	if got := mfSystemColor(100, 100, 100, 1); got != (media.ColorInfo{FullRange: true}) {
 		t.Errorf("unknown numbers: %+v", got)
 	}
-	track := media.ColorInfo{Primaries: 1, Transfer: 1, Matrix: 1}
-	if got := mfColor(track, 9, 15, 4, 1); got != track {
-		t.Errorf("the track says %+v, got %+v", track, got)
+	bt709 := media.ColorInfo{Primaries: 1, Transfer: 1, Matrix: 1}
+	full := media.ColorInfo{Primaries: 9, Matrix: 9, FullRange: true}
+	if got := mfColor(bt709, full, mfSystemColor(9, 15, 4, 1)); got != bt709 {
+		t.Errorf("the track says %+v, got %+v", bt709, got)
+	}
+	// The stream fills in what the system leaves out.
+	system := media.ColorInfo{Primaries: 9, Transfer: 16}
+	if got, want := mfColor(media.ColorInfo{}, full, system), (media.ColorInfo{Primaries: 9, Transfer: 16, Matrix: 9, FullRange: true}); got != want {
+		t.Errorf("%+v, want %+v", got, want)
 	}
 	for v, want := range map[uint32]video.ChromaSite{
 		0: video.ChromaUnknown, 1: video.ChromaCenter, 5: video.ChromaLeft, 7: video.ChromaTopLeft, 6: video.ChromaTopLeft,
@@ -209,6 +215,25 @@ func TestMFColor(t *testing.T) {
 		if got := mfSiting(v); got != want {
 			t.Errorf("siting %d: %d, want %d", v, got, want)
 		}
+	}
+}
+
+// The colours of the clips that say theirs only in the stream.
+func TestMFStreamColor(t *testing.T) {
+	clips := mfTracks(t)
+	s, err := mfParse(clips["h265-10.mp4"].track)
+	if want := (media.ColorInfo{Primaries: 9, Transfer: 16, Matrix: 9}); err != nil || s.color != want {
+		t.Errorf("%+v, %v, want %+v", s.color, err, want)
+	}
+	// And from the samples, as for a stream with its sets inside them.
+	data, err := mfAnnexB(nil, clips["h265-10.mp4"].packet.Data, s.nal, s.params, true)
+	other := mfStream{}
+	other.sequence(data)
+	if err != nil || other.color != s.color {
+		t.Errorf("from the samples: %+v, %v", other.color, err)
+	}
+	if _, c, ok := mfVP9Header([]byte{0x82, 0x49, 0x83, 0x42, 0x50, 0, 0}); !ok || c != (media.ColorInfo{Matrix: 1, FullRange: true}) {
+		t.Errorf("VP9 of BT.709: %+v, %v", c, ok)
 	}
 }
 
@@ -325,8 +350,9 @@ func FuzzMFSetup(f *testing.F) {
 				t.Errorf("%d bytes of a packet of %d", len(out), len(packet))
 			}
 		}
-		mfVP9Depth(packet)
+		mfVP9Header(packet)
 		mfSPS(private)
+		(&mfStream{}).sequence(packet)
 	})
 }
 

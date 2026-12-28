@@ -10,10 +10,10 @@ import (
 )
 
 // The pictures of a decoder that draws with Direct3D 11 are read back through
-// textures. WARP has no video unit, so the MFT decodes on the processor, into
-// the device's textures.
+// textures. Without a video unit some MFTs, AV1 Video Extension among them,
+// decode on the processor into the device's textures; the others refuse it.
 func TestWindowsTextures(t *testing.T) {
-	decode.UseWARP(t)
+	decode.UseAnyCard(t)
 	forClips(t, func(t *testing.T, f *file) {
 		d := open(t, f, nil)
 		if !d.Info().Hardware {

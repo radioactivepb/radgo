@@ -41,9 +41,10 @@ func fillOf(rings [][]drawing.Point, x0, y0, x1, y1 float64, evenOdd bool) float
 	// is clamped in float before the int conversion (see bitmap.col).
 	side := func(v float64) int { return int(min(max(math.Round(v/px), 1), fillGrid)) }
 	bw, bh := side(w), side(h)
-	b := &bitmap{w: bw, h: bh, x0: x0, y0: y0, px: px, bits: make([]bool, bw*bh)}
+	b := &bitmap{w: bw, h: bh, x0: x0, y0: y0, px: px}
+	b.blank()
 	b.fill(rings, evenOdd)
-	return float64(b.count()) / float64(len(b.bits))
+	return float64(b.count()) / float64(bw*bh)
 }
 
 // templateFill computes t.fill.

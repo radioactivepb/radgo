@@ -252,9 +252,15 @@ func TestCutLettersKeepCounters(t *testing.T) {
 	}
 	for _, f := range testFaces(t, rz) {
 		for _, g := range f.glyphs {
+			if cedilla(g.r) {
+				continue // none or one counter, as the hook is drawn
+			}
 			for _, vert := range []bool{false, true} {
 				for _, deg := range []float64{0, 90} {
 					for _, capH := range []float64{2.5, 4.56, 9, 20} {
+						if g.mark != nil && capH < 3 {
+							continue // an accent of a millimetre closes to a counter
+						}
 						// cap height in points on a 0.06 pt grid
 						c := cutter{grid: 0.06, vertical: vert, rnd: rand.New(rand.NewSource(1))}
 						cl := &framed{}

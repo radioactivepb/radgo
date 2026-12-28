@@ -243,7 +243,7 @@ func TestDecodeImageErrors(t *testing.T) {
 		want error
 		more []string
 	}{
-		{"jpx", dataStream(rgb+"/Filter /JPXDecode", px), errors.ErrUnsupported, nil},
+		{"jpx", dataStream(rgb+"/Filter /JPXDecode", px), ErrMalformed, nil},
 		{"jbig2", dataStream(rgb+"/Filter /JBIG2Decode", px), ErrMalformed, nil},
 		{"jbig2 file", dataStream(rgb+"/Filter /JBIG2Decode", []byte("\x97JB2\r\n\x1a\n\x01")), ErrUnsupportedImage, nil},
 		{"unknown filter", dataStream(rgb+"/Filter /Nope", px), errors.ErrUnsupported, nil},
@@ -272,7 +272,7 @@ func TestDecodeImageErrors(t *testing.T) {
 		{"huge", dataStream("/Width 2000000000 /Height 2000000000 /BitsPerComponent 1 /ColorSpace /DeviceGray", px), ErrTooLarge, nil},
 		{"huge soft mask", dataStream(rgb+"/SMask 5 0 R", px), ErrTooLarge, []string{dataStream("/Width 100000 /Height 100000 /BitsPerComponent 1 /ColorSpace /DeviceGray", px)}},
 		{"rgb soft mask", dataStream(rgb+"/SMask 5 0 R", px), ErrMalformed, []string{dataStream(rgb, px)}},
-		{"jpx soft mask", dataStream(rgb+"/SMask 5 0 R", px), errors.ErrUnsupported, []string{dataStream(dim+"/Filter /JPXDecode", px)}},
+		{"jpx soft mask", dataStream(rgb+"/SMask 5 0 R", px), ErrMalformed, []string{dataStream(dim+"/Filter /JPXDecode", px)}},
 		{"grey stencil", dataStream(rgb+"/Mask 5 0 R", px), ErrMalformed, []string{dataStream(dim+"/BitsPerComponent 8 /ColorSpace /DeviceGray", px)}},
 		// Each has fewer pixels than the limit, the result has more.
 		{"tall and wide", dataStream("/Width 20000 /Height 1 /BitsPerComponent 1 /ColorSpace /DeviceGray /Mask 5 0 R", px), ErrTooLarge, []string{dataStream("/Width 1 /Height 20000 /ImageMask true", px)}},
@@ -290,10 +290,10 @@ func TestDecodeImageErrors(t *testing.T) {
 	if !errors.Is(ErrUnsupportedImage, errors.ErrUnsupported) {
 		t.Error("ErrUnsupportedImage is not errors.ErrUnsupported")
 	}
-	r, s := imageReader(t, nil, dataStream(rgb+"/Filter /JPXDecode", px))
+	r, s := imageReader(t, nil, dataStream(rgb+"/Filter /Nope", px))
 	var fe *UnsupportedFilterError
-	if _, err := r.DecodeImage(s, nil); !errors.As(err, &fe) || fe.Filter != "JPXDecode" {
-		t.Errorf("JPXDecode: %v", err)
+	if _, err := r.DecodeImage(s, nil); !errors.As(err, &fe) || fe.Filter != "Nope" {
+		t.Errorf("unknown filter: %v", err)
 	}
 }
 

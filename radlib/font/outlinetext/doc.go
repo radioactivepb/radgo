@@ -18,7 +18,15 @@
 // also tries a footless "1", Liberation stretched to Arial's cap height,
 // a re-reading of a line as capitals, and look-alike rules (S rather than
 // $, round brackets rather than braces, Q when the shape descends), so
-// Arial and Helvetica text reads without the font.
+// Arial and Helvetica text reads without the font. A line of a few letters
+// that the voted weight and variant reads poorly is read with the others
+// too. Lettering set wider or narrower than the font, as with a CAD width
+// factor, is read at its own width ([Run].Width).
+//
+// Programs that draw with Python put DejaVu Sans Condensed in place of a
+// font they lack, so that is a template font too (bundled, see
+// fonts/DejaVu-LICENSE.txt). It takes a line only where it explains clearly
+// more of it than the text's font does.
 //
 //	rz, err := outlinetext.New(nil)
 //	runs, err := rz.Recognize(polys)
@@ -48,14 +56,32 @@
 // edges such input has twice, in opposite directions, cancel. See
 // [Options].ShapeTol, MaxPairSolidity and NoHoleMatch.
 //
-// Doubtful lettering stays out: words of which a good part does not read,
+// Recognised words are also put right from what stands around them: a bar is
+// an I or an l by the letters beside it, a percent sign of another font is
+// one after a number, an underscore belongs to its word and a rule under it
+// does not, and the dot of an i or an accent belongs to its letter.
+//
+// Doubtful lettering stays out: a word with a sign against it that was not
+// read (a footnote mark, an asterisk), words of which a good part does not read,
 // and lettering wider or narrower than the template font with letters that
 // do not read (a logo), give no run at all, and a ring that is a circle
 // inside and out is a symbol, not an "O", unless the template font's own
 // "O" is a circle.
 //
-// The character set is ASCII letters, digits and punctuation plus
-// °±µØΩ²³.
+// So does lettering in another typeface. Its letters often fit a template,
+// but not always the right one ("S" as "5"), so the typeface is judged over
+// all letters of a size, or of the page: by how wide each kind of letter is
+// and how far apart they stand, against the template font (typeface.go).
+// A line of eight letters or more that is clearly in the template font reads
+// whatever stands beside it, and one that is clearly not stays out from four
+// letters on. What is too little to tell stays as read. Lettering of the
+// template font set narrow or wide is judged at that width, when its longer
+// lines read well at it. A word with a letter that is not in the character
+// set, such as an "å", stays out too, and the words beside it read.
+//
+// The character set is ASCII letters, digits and punctuation, °±µØΔΩ²³,
+// Ç and ç, and the vowels and Ñ with a grave, acute, circumflex, tilde or
+// diaeresis as Western European languages have them (font.go lists them).
 //
 // # Untrusted input
 //
@@ -75,14 +101,17 @@
 // even-odd: a counter that is a polygon of its own is still a hole, but
 // shapes that only lean over each other are not told apart. A deadline
 // that passes during that work stops it within some hundredths of a
-// second, plus the time to go over one pair of polygons.
+// second, plus the time to go over one pair of polygons. Polygons too large
+// for text ([Options].MaxCapH) are not compared with each other, and more
+// than some thousand million pairs side by side give [ErrTooLarge].
 //
 // # Status
 //
 // Experimental: the tests read labels drawn in the bundled Liberation Sans,
 // whole and cut into pieces as a printer driver does; an optional one reads
-// 40 labels in other fonts, and gets 97% of the characters right in FreeSans
-// and 80% in DejaVu Sans.
-// Fonts other than Arial-like sans serifs (SHX stroke fonts, serif faces)
-// are not supported.
+// 40 labels in other fonts, and gets 36 of them exactly right in FreeSans
+// and FreeSans Bold and 30 in DejaVu Sans. Other fonts than these, Arial,
+// Helvetica and DejaVu Sans Condensed (SHX stroke fonts, serif faces) are
+// not supported: their lettering is mostly left out, but not all of it, and
+// short labels in them may read wrong.
 package outlinetext

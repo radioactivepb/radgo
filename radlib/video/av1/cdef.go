@@ -1,5 +1,7 @@
 package av1
 
+import "git.radon.win/radon/radgo/radlib/video/internal/codec"
+
 // The constrained directional enhancement filter, CDEF (7.15).
 
 // cdefRows filters the luma rows of the 64x64 blocks in block row sb64 from
@@ -124,21 +126,6 @@ func cdefDirection(pix []uint16, stride int, sh uint) (int, int) {
 	return yDir, int(bestCost-cost[(yDir+4)&7]) >> 10
 }
 
-// cdefOutside marks samples outside the frame. As a signed number it is
-// below every sample, as an unsigned number above, so the largest and the
-// smallest sample ignore it when compared that way.
-const cdefOutside = 0x8000
-
-const cdefPad = 2 // the filter reaches two samples in every direction
-
-// cdefParams are the inputs of the filter kernel.
-type cdefParams struct {
-	pri, sec           int16 // strengths
-	priShift, secShift int16 // damping shifts
-	priTap0, priTap1   int16
-	off                [6]int32 // offsets in samples: primary 0, 1, then secondary 0, 1 of each side
-}
-
 // cdefFilter is the CDEF filter process (7.15.3) for one 8x8 luma block.
 func (t *frameState) cdefFilter(out *picture, plane, r, c, priStr, secStr, damping, dir int, s *filterScratch) {
 	if priStr|secStr == 0 {
@@ -156,81 +143,32 @@ func (t *frameState) cdefFilter(out *picture, plane, r, c, priStr, secStr, dampi
 	// is_inside_filter_region covers the whole frame.
 	maxY := t.miRows * miSize >> subY
 	maxX := t.miCols * miSize >> subX
-	if x0 < cdefPad || y0 < cdefPad || x0+w+cdefPad > maxX || y0+h+cdefPad > maxY {
+	if x0 < codec.CdefPad || y0 < codec.CdefPad || x0+w+codec.CdefPad > maxX || y0+h+codec.CdefPad > maxY {
 		const ps = 16
 		pad := s.cdef[:]
-		for i := -cdefPad; i < h+cdefPad; i++ {
-			d := pad[(i+cdefPad)*ps:][:w+2*cdefPad]
+		for i := -codec.CdefPad; i < h+codec.CdefPad; i++ {
+			d := pad[(i+codec.CdefPad)*ps:][:w+2*codec.CdefPad]
 			for j := range d {
-				x, y := x0+j-cdefPad, y0+i
+				x, y := x0+j-codec.CdefPad, y0+i
 				if x < 0 || y < 0 || x >= maxX || y >= maxY {
-					d[j] = cdefOutside
+					d[j] = codec.CdefOutside
 				} else {
 					d[j] = src[y*ss+x]
 				}
 			}
 		}
-		src, ss, pos = pad, ps, cdefPad*ps+cdefPad
+		src, ss, pos = pad, ps, codec.CdefPad*ps+codec.CdefPad
 	}
 	p := &s.cdefP
 	odd := (priStr >> uint(t.bitDepth-8)) & 1
-	p.pri, p.sec = int16(priStr), int16(secStr)
-	p.priShift = int16(max(0, damping-floorLog2(priStr)))
-	p.secShift = int16(max(0, damping-floorLog2(secStr)))
-	p.priTap0, p.priTap1 = int16(cdefPriTaps[odd][0]), int16(cdefPriTaps[odd][1])
+	p.Pri, p.Sec = int16(priStr), int16(secStr)
+	p.PriShift = int16(max(0, damping-floorLog2(priStr)))
+	p.SecShift = int16(max(0, damping-floorLog2(secStr)))
+	p.PriTap0, p.PriTap1 = int16(cdefPriTaps[odd][0]), int16(cdefPriTaps[odd][1])
 	for i, d := range [3]int{dir, (dir + 2) & 7, (dir - 2) & 7} {
 		for k := 0; k < 2; k++ {
-			p.off[2*i+k] = cdefDirections[d][k][0]*int32(ss) + cdefDirections[d][k][1]
+			p.Off[2*i+k] = cdefDirections[d][k][0]*int32(ss) + cdefDirections[d][k][1]
 		}
 	}
-	cdefKernel(dp.pix[y0*dp.stride+x0:], dp.stride, src, pos, ss, w, h, p)
-}
-
-func cdefKernelGo(dst []uint16, ds int, src []uint16, pos, ss, w, h int, p *cdefParams) {
-	pri, sec := int32(p.pri), int32(p.sec)
-	ps, sh := uint(p.priShift)&15, uint(p.secShift)&15
-	for y := 0; y < h; y++ {
-		d := dst[y*ds:][:w]
-		at := pos + y*ss
-		for j := range d {
-			x := int32(src[at+j])
-			mx, mn := int16(x), uint16(x)
-			sum := int32(0)
-			tap := int32(p.priTap0)
-			// A strength of zero has no effect: the sum stays within the
-			// range of the samples it is made of.
-			first, last := 0, 6
-			if pri == 0 {
-				first = 2
-			}
-			if sec == 0 {
-				last = 2
-			}
-			for k := first; k < last; k++ {
-				str, shift := sec, sh
-				switch k {
-				case 0:
-					str, shift = pri, ps
-				case 1:
-					str, shift, tap = pri, ps, int32(p.priTap1)
-				case 2, 4:
-					tap = 2
-				default:
-					tap = 1
-				}
-				o := int(p.off[k&7%6])
-				for _, v := range [2]uint16{src[at+j+o], src[at+j-o]} {
-					mx = max(mx, int16(v))
-					mn = min(mn, v)
-					diff := int32(v) - x
-					m := diff >> 31
-					a := (diff ^ m) - m
-					a = min(a, max(0, str-a>>shift))
-					sum += tap * ((a ^ m) - m)
-				}
-			}
-			v := x + (8+sum+sum>>31)>>4
-			d[j] = uint16(max(int32(mn), min(int32(mx), v)))
-		}
-	}
+	codec.Cdef(dp.pix[y0*dp.stride+x0:], dp.stride, src, pos, ss, w, h, p)
 }

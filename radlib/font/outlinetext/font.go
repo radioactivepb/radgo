@@ -4,6 +4,8 @@ import (
 	_ "embed"
 	"fmt"
 	"math"
+	"slices"
+	"strings"
 
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
 
@@ -19,12 +21,33 @@ var regularTTF []byte
 //go:embed fonts/LiberationSans-Bold.ttf
 var boldTTF []byte
 
+// DejaVu Sans Condensed is what programs that draw with Python put in place
+// of a font they lack, and its letters are not those of Arial. The files are
+// cut down to the charset (fonts/SOURCES.md says how); fonts/DejaVu-LICENSE.txt
+// has the terms.
+//
+//go:embed fonts/DejaVuSansCondensed-Regular.ttf
+var dejaVuTTF []byte
+
+//go:embed fonts/DejaVuSansCondensed-Bold.ttf
+var dejaVuBoldTTF []byte
+
+// Bundled returns the TrueType files of Liberation Sans that are built into
+// the package: the template font a [Recognizer] uses when it has no other.
+// The bytes are the caller's own.
+func Bundled() (regular, bold []byte) {
+	return slices.Clone(regularTTF), slices.Clone(boldTTF)
+}
+
 // straightChars may be drawn entirely with thin straight strips.
 const straightChars = "1lI|-_/\\iLTEFHNMKVWXYZAkvwxyz+=7!4[]#:;.,'\""
 
 // charset lists the characters the recogniser tries.
 const charset = `ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789` +
-	`!"#$%&'()*+,-./:;<=>?@[\]_{|}~°±µØΩ²³`
+	`!"#$%&'()*+,-./:;<=>?@[\]_{|}~°±µØΔΩ²³` + accentsAbove + `Çç`
+
+// accentsAbove are the letters with a mark over them that are read.
+const accentsAbove = `ÀÁÂÃÄÈÉÊËÌÍÎÏÒÓÔÕÖÙÚÛÜÑàáâãäèéêëìíîïòóôõöùúûüñ`
 
 // template is one glyph outline in em units (y up, pen origin at 0,0).
 type template struct {
@@ -38,18 +61,20 @@ type template struct {
 	round      bool    // an "O", "o" or "0" that is a circle (assemble.go)
 	solLo      float64 // solidity range of this character over all
 	solHi      float64 // faces and variants (holes.go)
+	mark       *mark   // the accent over the letter, if it has one
 }
 
 func (t *template) w() float64 { return t.maxX - t.minX }
 func (t *template) h() float64 { return t.maxY - t.minY }
 
 type face struct {
-	name     string
-	bold     bool
-	glyphs   []*template
-	byRune   map[string]*template // the first template of each character
-	spaceAdv float64
-	capH     float64
+	name       string
+	bold       bool
+	substitute bool // one of the DejaVu faces
+	glyphs     []*template
+	byRune     map[string]*template // the first template of each character
+	spaceAdv   float64
+	capH       float64
 }
 
 func loadFace(name string, data []byte, bold bool) (*face, error) {
@@ -123,6 +148,14 @@ func loadFace(name string, data []byte, bold bool) (*face, error) {
 		t, err := load(r)
 		if err != nil || len(t.rings) == 0 {
 			continue
+		}
+		if strings.ContainsRune(accentsAbove, r) {
+			m := &framed{rings: t.rings, x0: t.minX, y0: t.minY, x1: t.maxX, y1: t.maxY}
+			if bar, ok := m.markGap(1); ok {
+				if above := ringsAbove(t.rings, bar); len(above) > 0 {
+					t.mark = newMark(above)
+				}
+			}
 		}
 		t.fill = templateFill(t)
 		fc.glyphs = append(fc.glyphs, t)
@@ -275,10 +308,16 @@ func shortTail(t *template) *template {
 
 // scaledY returns a copy of f with every glyph stretched vertically by sy
 // about the baseline, for fonts whose capitals are taller than f's.
-func (f *face) scaledY(sy float64) *face {
+func (f *face) scaledY(sy float64) *face { return f.scaled(1, sy) }
+
+// scaledX returns a copy of f set sx times as wide.
+func (f *face) scaledX(sx float64) *face { return f.scaled(sx, 1) }
+
+func (f *face) scaled(sx, sy float64) *face {
 	g := *f
-	g.name = fmt.Sprintf("%s*%.3g", f.name, sy)
+	g.name = fmt.Sprintf("%s*%.3g,%.3g", f.name, sx, sy)
 	g.capH *= sy
+	g.spaceAdv *= sx
 	g.glyphs = make([]*template, len(f.glyphs))
 	for i, t := range f.glyphs {
 		u := *t
@@ -286,11 +325,17 @@ func (f *face) scaledY(sy float64) *face {
 		for k, rg := range t.rings {
 			q := make([]drawing.Point, len(rg))
 			for j, p := range rg {
-				q[j] = drawing.Point{X: p.X, Y: p.Y * sy}
+				q[j] = drawing.Point{X: p.X * sx, Y: p.Y * sy}
 			}
 			u.rings[k] = q
 		}
+		u.minX, u.maxX, u.adv = t.minX*sx, t.maxX*sx, t.adv*sx
 		u.minY, u.maxY = t.minY*sy, t.maxY*sy
+		if t.mark != nil {
+			m := *t.mark
+			m.w, m.h = m.w*sx, m.h*sy
+			u.mark = &m
+		}
 		g.glyphs[i] = &u
 	}
 	g.index()

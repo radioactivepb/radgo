@@ -1,9 +1,8 @@
 package av1
 
 import (
-	"unsafe"
-
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/video/internal/codec"
 )
 
 // output is a frame to output that may still be in work.
@@ -26,14 +25,14 @@ func (d *Decoder) output(f *decoded, w, h, rw, rh, frameType int, existing bool,
 			o.err = f.err
 			return
 		}
-		job := newFrameJob()
-		job.run(func() {
+		job := codec.NewJob()
+		job.Run(func() {
 			f := newFrame(seq, pic, w, h, rw, rh, frameType, existing)
 			d.fill(f, pic, seq, &grain, bytes, threads)
 			f.Tag = tag
 			o.frame = f
 		})
-		o.err = job.failure
+		o.err = job.Failure()
 	}
 	if threads == 1 {
 		run()
@@ -84,7 +83,7 @@ func (d *Decoder) fill(f *Frame, pic *picture, seq *SequenceHeader, g *filmGrain
 	var out [3][]uint16 // the planes, unless they are narrow
 	if narrow {
 		mem := f.memory(d, (w[0]*h[0]+w[1]*h[1]+w[2]*h[2]+1)/2)
-		all := asBytes(mem)
+		all := codec.AsBytes(mem)
 		for i := 0; i < pic.nplanes; i++ {
 			n := w[i] * h[i]
 			f.Planes[i], all = all[:n:n], all[n:]
@@ -99,7 +98,7 @@ func (d *Decoder) fill(f *Frame, pic *picture, seq *SequenceHeader, g *filmGrain
 			n := w[i] * h[i]
 			if bytes {
 				out[i], mem = mem[:n:n], mem[n:]
-				f.Planes[i], f.Strides[i] = asBytes(out[i]), 2*w[i]
+				f.Planes[i], f.Strides[i] = codec.AsBytes(out[i]), 2*w[i]
 			} else {
 				out[i] = make([]uint16, n)
 			}
@@ -124,7 +123,7 @@ func (d *Decoder) fill(f *Frame, pic *picture, seq *SequenceHeader, g *filmGrain
 			from := src.pix[y*src.stride:]
 			if narrow && grain == nil {
 				for r := 0; r < count[p]; r++ {
-					packBytes(f.Planes[p][(y+r)*w[p]:][:w[p]], from[r*src.stride:][:w[p]])
+					codec.PackBytes(f.Planes[p][(y+r)*w[p]:][:w[p]], from[r*src.stride:][:w[p]])
 				}
 				continue
 			}
@@ -146,10 +145,10 @@ func (d *Decoder) fill(f *Frame, pic *picture, seq *SequenceHeader, g *filmGrain
 				if p > 0 {
 					at >>= pic.subY
 				}
-				packBytes(f.Planes[p][at:][:k], rows[p][:k])
+				codec.PackBytes(f.Planes[p][at:][:k], rows[p][:k])
 			}
 		}
-		if bytes && !narrow && bigEndian {
+		if bytes && !narrow && codec.BigEndian {
 			for p := range rows {
 				for j, v := range rows[p][:count[p]*w[p]] {
 					rows[p][j] = v<<8 | v>>8
@@ -157,23 +156,6 @@ func (d *Decoder) fill(f *Frame, pic *picture, seq *SequenceHeader, g *filmGrain
 			}
 		}
 	})
-}
-
-var bigEndian = *(*byte)(unsafe.Pointer(&[1]uint16{1})) == 0
-
-func asBytes(s []uint16) []byte {
-	if len(s) == 0 {
-		return nil
-	}
-	return unsafe.Slice((*byte)(unsafe.Pointer(&s[0])), 2*len(s))
-}
-
-// packBytesGo sets dst to the samples of src, which have 8 bits.
-func packBytesGo(dst []byte, src []uint16) {
-	src = src[:len(dst)]
-	for i, v := range src {
-		dst[i] = byte(v)
-	}
 }
 
 // memory returns n samples that Release gives back.

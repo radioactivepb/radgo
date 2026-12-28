@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"image"
 
-	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/chelper"
+	"git.radon.win/radon/radgo/internal/chelper"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 )
 

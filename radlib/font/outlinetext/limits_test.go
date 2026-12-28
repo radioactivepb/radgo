@@ -50,7 +50,7 @@ func TestPartWordsBounded(t *testing.T) {
 	}
 	runs := []Run{run}
 	start := time.Now()
-	(&rec{}).markPartWords(cl, read, make([]float64, 2*n), runs, 1, 0.7)
+	(&rec{}).markPartWords(cl, read, make([]bool, 2*n), make([]float64, 2*n), runs, 1, 0.7, false)
 	if d := time.Since(start); d > testutil.Scale(2*time.Second) {
 		t.Errorf("took %v", d)
 	}
@@ -88,7 +88,7 @@ func TestManyCrossingsBounded(t *testing.T) {
 	if d := time.Since(start); d > testutil.Scale(5*time.Second) {
 		t.Errorf("took %v", d)
 	}
-	if !b.bits[20*b.w+20] {
+	if !b.has(20, 20) {
 		t.Error("the middle is not filled")
 	}
 }

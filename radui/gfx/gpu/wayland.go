@@ -6,7 +6,7 @@ import (
 	"errors"
 	"image"
 
-	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/chelper"
+	"git.radon.win/radon/radgo/internal/chelper"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/present"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/vulkan"

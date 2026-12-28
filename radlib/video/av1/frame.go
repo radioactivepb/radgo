@@ -1,5 +1,7 @@
 package av1
 
+import "git.radon.win/radon/radgo/radlib/video/internal/codec"
+
 // mv is a motion vector in 1/8 sample units (row, col).
 type mv [2]int
 
@@ -17,7 +19,7 @@ type frameState struct {
 	refs [totalRefsPerFrame]reference // for inter frames, from lastFrame on
 
 	threads int
-	job     *frameJob
+	job     *codec.Job
 	queue   chan *sbRow // from the first step to the second
 	started bool        // the second step runs in goroutines of its own
 	result  *decoded
@@ -167,7 +169,7 @@ func (d *Decoder) startFrame() {
 	d.cur = t
 	t.d, t.seq, t.hdr, t.fh = d, s, *h, &t.hdr
 	t.threads = d.threads()
-	t.job, t.queue, t.started = newFrameJob(), nil, false
+	t.job, t.queue, t.started = codec.NewJob(), nil, false
 	t.result = &decoded{done: make(chan struct{}), users: 1}
 	d.findReferences(t)
 	t.miRows, t.miCols = h.miRows, h.miCols

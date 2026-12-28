@@ -34,9 +34,13 @@ func (d *decoder) allocate() {
 		area := func(w, h int64, k component) int64 {
 			return (w/int64(k.dx)>>shift + 2) * (h/int64(k.dy)>>shift + 2)
 		}
-		one, three := int64(0), int64(0)
+		one, three, lines := int64(0), int64(0), int64(0)
 		for i, k := range d.comps {
 			a := sampleBytes * area(w, h, k)
+			if d.needed[i] || mixes && i < 3 { // what join takes
+				high := h/int64(k.dy)>>shift + 2
+				lines = max(lines, a/joinPart, sampleBytes*joinSome*(high+2*pad))
+			}
 			if d.needed[i] || mixes && i < 3 {
 				one = max(one, a)
 			}
@@ -46,7 +50,7 @@ func (d *decoder) allocate() {
 		}
 		x, y := d.corner(d.x1, d.y1, shift)
 		x0, y0 := d.corner(d.x0, d.y0, shift)
-		return int64(x-x0)*int64(y-y0)*int64(len(d.channels)*d.SampleBytes()) + max(one, three)
+		return int64(x-x0)*int64(y-y0)*int64(len(d.channels)*d.SampleBytes()) + max(one, three) + lines
 	}
 	for need(d.reduce) > min(d.room, math.MaxInt/2) {
 		if d.reduce >= min(d.opt.MaxShrink, levels) {
@@ -257,6 +261,9 @@ type target struct {
 
 // store writes a tile-component into the picture.
 func store[T number](d *decoder, c int, p *plane[T]) {
+	if len(p.v) == 0 {
+		return // made smaller, the tile covers no pixel
+	}
 	k := d.comps[c]
 	size, wide := d.SampleBytes(), d.Depth > 8
 	top := uint32(1)<<d.Depth - 1

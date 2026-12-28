@@ -233,7 +233,18 @@ func (d *decoder) chooseChannels() {
 	if len(colors) == 0 {
 		fail("there are no colours")
 	}
-	switch n := d.Space.channels(); {
+	n := d.Space.channels()
+	if d.opt.AlphaLast && !d.opt.Components && f.defs == nil {
+		k := n
+		if k == 0 && d.Space == SpaceUnknown {
+			k = map[int]int{2: 1, 4: 3, 5: 4}[len(all)]
+		}
+		if k > 0 && len(all) > k {
+			last := all[len(all)-1]
+			colors, opacity = all[:k], &last
+		}
+	}
+	switch {
 	case n > 0 && len(colors) >= n:
 		colors = colors[:n] // what others are for, the file does not say
 	case n > 0:

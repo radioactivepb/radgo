@@ -27,8 +27,8 @@ Not supported (ErrUnsupported): the extensions of part 2, high\-throughput block
 ### Limits
 
 - [DefaultMaxPixels](<#DefaultMaxPixels>): a picture of at most 2^26 pixels, checked before its memory is taken; Options.MaxPixels changes it.
-- [DefaultMaxMemory](<#DefaultMaxPixels>): 2 GiB besides the data, 1 GiB on 32\-bit systems; Options.MaxMemory changes it. A picture of one tile takes a byte (two above 8 bits) for each sample of the result and four more for each sample of a component; the components of a tile without a colour transform are decoded one after another. Options.MaxShrink gives a picture that needs more memory at half its size, a quarter and so on.
-- Time: Options.MaxWork, by default [DefaultWork](<#DefaultMaxPixels>) steps for each sample of the picture, plus 1024 for each byte of data and 2^20. A step is one sample in one coding pass; a scan takes 10 to 30 for each sample.
+- [DefaultMaxMemory](<#DefaultMaxPixels>): 2 GiB besides the data, 1 GiB on 32\-bit systems; Options.MaxMemory changes it. A picture of one tile takes a byte (two above 8 bits) for each sample of the result and five more for each sample of a component; the components of a tile without a colour transform are decoded one after another. Options.MaxShrink gives a picture that needs more memory at half its size, a quarter and so on.
+- Time: Options.MaxWork, by default [DefaultMaxWorkPerSample](<#DefaultMaxPixels>) steps for each sample of the picture, plus 1024 for each byte of data and 2^20. A step is one sample in one coding pass; a scan takes 10 to 30 for each sample.
 
 Data that needs more of any is ErrTooLarge.
 
@@ -38,7 +38,7 @@ Decode may be called from many goroutines. It uses up to GOMAXPROCS goroutines o
 
 ### Status
 
-Experimental: new in 1.2; may change in any release (API.md, "Stability and experimental packages").
+Experimental: new in 1.3; may change in any release (API.md, "Stability and experimental packages").
 
 Written from the text of ITU\-T T.800, first for the scans that RadTrace reads. The tests' pictures were written by OpenJPEG with different settings and come out as they went in.
 
@@ -72,9 +72,9 @@ const (
     // Options.MaxMemory is zero: 2 GiB. On 32-bit systems it takes half of
     // it.
     DefaultMaxMemory int64 = 2 << 30
-    // DefaultWork is how many steps Decode takes at most for each sample
-    // when Options.MaxWork is zero.
-    DefaultWork = 128
+    // DefaultMaxWorkPerSample is how many steps Decode takes at most for
+    // each sample when Options.MaxWork is zero, besides those for the data.
+    DefaultMaxWorkPerSample = 128
 )
 ```
 
@@ -130,7 +130,7 @@ type Config struct {
 func DecodeConfig(data []byte, opt *Options) (Config, error)
 ```
 
-DecodeConfig reads the size and the channels of a JP2 file or a bare codestream without decoding it. Of opt, which may be nil, only Components is used. The errors wrap ErrFormat or ErrUnsupported.
+DecodeConfig reads the size and the channels of a JP2 file or a bare codestream without decoding it. Of opt, which may be nil, only Components and AlphaLast are used, so the size may be more than Decode allows. The errors wrap ErrFormat, ErrUnsupported or, for sides over 2^29, ErrTooLarge.
 
 <details><summary>Example</summary>
 <p>
@@ -207,9 +207,10 @@ type Options struct {
     MaxMemory int64
 
     // MaxWork bounds the time, in steps (see the package doc); more is
-    // ErrTooLarge. Zero means DefaultWork for each sample of the picture
-    // (width times height times channels), plus 1024 for each byte of data
-    // and 2^20. A negative value means no limit, for trusted data only.
+    // ErrTooLarge. Zero means DefaultMaxWorkPerSample for each sample of
+    // the picture (width times height times channels), plus 1024 for each
+    // byte of data and 2^20. A negative value means no limit, for trusted
+    // data only.
     MaxWork int64
 
     // MaxShrink allows Decode to give a picture that needs more than
@@ -223,6 +224,14 @@ type Options struct {
     // space of the JP2 file around it are left out. A PDF image with an
     // Indexed colour space of its own is read so.
     Components bool
+
+    // AlphaLast takes the last channel as the opacity if the data does not
+    // say what its channels are and has more of them than colours: two for
+    // grey, four for RGB (also in a bare codestream, where four are CMYK
+    // otherwise) or five for CMYK. Without it such a channel is left out if
+    // the colour space is known, because it can as well be, for example, the
+    // infrared of an aerial picture. A PDF image with SMaskInData is read so.
+    AlphaLast bool
 }
 ```
 

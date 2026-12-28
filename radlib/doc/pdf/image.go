@@ -110,7 +110,8 @@ func (o *ImageOptions) maxPixels() int64 {
 // own data names: grey, sRGB, sYCC (given as RGB) or CMYK, with its palette, or
 // by the number of its channels if it names none. A ColorSpace goes before that
 // if the data has as many channels, or more of which it does not say what they
-// are. As ISO 32000-1, 7.4.9 says, BitsPerComponent and, but for a mask, Decode
+// are. With SMaskInData a last channel that the data does not explain is the
+// opacity. As ISO 32000-1, 7.4.9 says, BitsPerComponent and, but for a mask, Decode
 // are ignored; samples, and a colour key, are of the depth in the data.
 //
 // Row 0 is the top of the image as it is drawn with an upright matrix.
@@ -141,8 +142,9 @@ func (o *ImageOptions) maxPixels() int64 {
 // (or ImageOptions.MaxStreamSize) and Options.MaxDecodeTotal, whether the
 // data has them all or not, and a pixel counts as at least half a byte
 // against the total, one of a JBIG2 image as a byte more. A JPEG 2000 image
-// counts with all its channels, and up to four times if its data has far more
-// coding passes than a scan has. The masks and
+// counts with all its channels. If its data has far more coding passes, or parts,
+// than a scan has, they count up to four times, and each byte of the data up to 32
+// times. The masks and
 // colour tables of an image (and the profile, in ImageICC) are counted
 // again for each image that uses them. A book of many hundred scanned colour pages can need a larger
 // MaxDecodeTotal.
@@ -226,17 +228,12 @@ func (r *Reader) ImageICC(s *Stream, opt *ImageOptions) ([]byte, error) {
 			return nil, nil
 		}
 	} else if n > 0 && p.steps[n-1].name == "JPXDecode" {
-		data, _, err := r.runPlan(&p, true, d.ps, nil)
-		if err != nil {
-			return nil, err
-		}
-		cfg, err := jpx.DecodeConfig(data, &jpx.Options{Components: cs.palette != nil})
-		if err != nil {
-			return nil, jpxError(err)
-		}
-		soft, _ := Int(d.get(s.Dict["SMaskInData"]))
-		if _, own := jpxChannels(cfg, cs, soft != 0); own {
-			return nil, nil
+		// Data that image/jpx does not read may be for another decoder.
+		if data, _, err := r.runPlan(&p, true, d.ps, nil); err == nil {
+			_, _, own, err := jpxConfig(data, cs, false, &jpx.Options{Components: cs.palette != nil})
+			if err == nil && own {
+				return nil, nil
+			}
 		}
 	}
 	return r.readStream(cs.icc, d.ps)
@@ -691,13 +688,20 @@ func (d *imageDecoder) jbig2(m *rawImage, parms Dict) error {
 
 const (
 	// jpxSteps is how many of the steps that image/jpx counts a sample of a
-	// JPEG 2000 image pays for: a scan takes 10 to 30. Work beyond that is
-	// charged a byte for each jpxSteps.
+	// JPEG 2000 image pays for, and a byte of its data: a scan takes 10 to 30
+	// for a sample. Work beyond that is charged a byte for each jpxSteps.
 	jpxSteps = 32
 
-	// jpxTimes is how many times that the decoding may take. No valid data
-	// needs more: it is what image/jpx allows by itself.
-	jpxTimes = jpx.DefaultWork / jpxSteps
+	// jpxTimes and jpxDataTimes are how many times that the decoding may take
+	// for a sample and for a byte of data. No valid data needs more: it is
+	// what image/jpx allows by itself.
+	jpxTimes     = jpx.DefaultMaxWorkPerSample / jpxSteps
+	jpxDataTimes = 1024 / jpxSteps
+
+	// jpxMemory is how many bytes for each sample an image may take that needs
+	// more than jpx.DefaultMaxMemory: 7 for the samples, the rest for how the
+	// smallest code-blocks are kept.
+	jpxMemory = 16
 )
 
 // jpxError wraps an error of image/jpx.
@@ -711,20 +715,35 @@ func jpxError(err error) error {
 	return fmt.Errorf("%w: %v", ErrMalformed, err)
 }
 
-// jpxChannels returns how many channels of a JPEG 2000 image are colours, and
-// whether they are in its own colour space, not in cs, which may be nil. soft
-// tells that the PDF says that there is opacity: it is the last channel, even
-// if the data does not say so.
-func jpxChannels(cfg jpx.Config, cs *imageSpace, soft bool) (colors int, own bool) {
+// jpxConfig reads what a JPEG 2000 image has. n is how many of its channels are
+// colours, and own tells that they are in its own colour space, not in cs, which
+// may be nil. soft tells that the PDF says that there is opacity: it is the last
+// channel, even if the data does not say so. opt is set for jpx.Decode.
+func jpxConfig(data []byte, cs *imageSpace, soft bool, opt *jpx.Options) (cfg jpx.Config, n int, own bool, err error) {
+	if cfg, err = jpx.DecodeConfig(data, opt); err != nil {
+		return cfg, 0, false, jpxError(err)
+	}
+	if cs != nil && !opt.Components && !cfg.Alpha && cs.comps() > cfg.Colors {
+		// The data may have more channels than the colour space that it names,
+		// which does not count then.
+		as := *opt
+		as.Components = true
+		if all, err := jpx.DecodeConfig(data, &as); err == nil && all.Colors >= cs.comps() {
+			*opt, cfg = as, all
+		}
+	}
 	unknown := cfg.Space == jpx.SpaceUnknown
-	n := cfg.Colors
-	if cs != nil && (cs.comps() == n || unknown && cs.comps() < n) {
-		return cs.comps(), false
+	own = cs == nil || cs.comps() != cfg.Colors && (!unknown || cs.comps() > cfg.Colors)
+	if soft && !cfg.Alpha && !opt.Components && (own || !unknown) {
+		opt.AlphaLast = true
+		if cfg, err = jpx.DecodeConfig(data, opt); err != nil {
+			return cfg, 0, false, jpxError(err)
+		}
 	}
-	if soft && unknown && !cfg.Alpha && n > 1 {
-		n--
+	if own {
+		return cfg, cfg.Colors, true, nil
 	}
-	return n, true
+	return cfg, cs.comps(), false, nil
 }
 
 // jpx decodes m.data, a JPEG 2000 image, to samples of 8 or 16 bits, of which
@@ -735,14 +754,13 @@ func (d *imageDecoder) jpx(m *rawImage, soft int64) error {
 	// An Indexed space of the PDF, and a stencil mask, take the numbers that
 	// are stored.
 	opt := &jpx.Options{MaxPixels: -1, Components: m.stencil || m.cs != nil && m.cs.palette != nil}
-	cfg, err := jpx.DecodeConfig(m.data, opt)
+	cfg, n, own, err := jpxConfig(m.data, m.cs, soft != 0, opt)
 	if err != nil {
-		return jpxError(err)
+		return err
 	}
 	if err := d.checkSize(int64(cfg.Width), int64(cfg.Height)); err != nil {
 		return err
 	}
-	n, own := jpxChannels(cfg, m.cs, soft != 0)
 	if own {
 		if cfg.Space == jpx.SpaceOther || n != 1 && n != 3 && n != 4 {
 			return fmt.Errorf("%w: JPEG 2000 image of %d channels in a colour space of its own", ErrUnsupportedImage, n)
@@ -750,7 +768,7 @@ func (d *imageDecoder) jpx(m *rawImage, soft int64) error {
 		m.cs = &imageSpace{model: colorModel(n)}
 	}
 	channels := cfg.Channels()
-	masked := soft != 0 && (cfg.Alpha || channels > n)
+	masked := soft != 0 && channels > n
 	if masked && soft == 2 && (m.cs.palette != nil || m.cs.cal != nil) {
 		return fmt.Errorf("%w: premultiplied opacity with an Indexed, CalGray or CalRGB image", ErrUnsupportedImage)
 	}
@@ -763,16 +781,21 @@ func (d *imageDecoder) jpx(m *rawImage, soft int64) error {
 		return err
 	}
 	// The work that these samples pay for, and what is left for more.
+	size := int64(len(m.data))
 	left := d.r.budgetLeft(d.ps)
-	more := min(left, (jpxTimes-1)*samples)
-	paid := jpxSteps*samples + 1024*int64(len(m.data)) + 1<<20
+	more := min(left, (jpxTimes-1)*samples+(jpxDataTimes-1)*size)
+	paid := jpxSteps*(samples+size) + 1<<20
 	opt.MaxWork = paid + jpxSteps*more
-	if samples > jpx.DefaultMaxMemory/32 {
-		opt.MaxMemory = 32 * samples // the size is within ImageOptions.MaxPixels
+	// The size is within ImageOptions.MaxPixels. A 32-bit system has no more
+	// memory than image/jpx takes by itself.
+	if need := jpxMemory * samples; need > jpx.DefaultMaxMemory && math.MaxInt > math.MaxInt32 {
+		opt.MaxMemory = need
 	}
 	p, err := jpx.Decode(context.Background(), m.data, opt)
 	if p == nil {
-		d.r.spend(d.ps, more) // it may have been done
+		if !errors.Is(err, jpx.ErrFormat) { // only the header was read then
+			d.r.spend(d.ps, more) // it may have been done
+		}
 		if errors.Is(err, jpx.ErrTooLarge) && more == left {
 			return ErrDecodeBudget
 		}

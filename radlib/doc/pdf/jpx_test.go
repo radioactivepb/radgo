@@ -270,3 +270,77 @@ func TestImageICCJPX(t *testing.T) {
 		}
 	}
 }
+
+// jp2Of puts a codestream into a JP2 file that names the enumerated colour
+// space n, and says nothing about its channels.
+func jp2Of(n byte, code []byte) []byte {
+	return slices.Concat([]byte("\x00\x00\x00\x0cjP  \r\n\x87\n\x00\x00\x00\x17jp2h\x00\x00\x00\x0fcolr\x01\x00\x00\x00\x00\x00"), []byte{n}, []byte("\x00\x00\x00\x00jp2c"), code)
+}
+
+// TestDecodeImageJPXMore has a channel more than the file's colour space.
+func TestDecodeImageJPXMore(t *testing.T) {
+	const dim = "/Width 3 /Height 2 /Filter /JPXDecode "
+	rgbx, grayx := jp2Of(16, flatJPX(3, 2, 8, 4)), jp2Of(17, flatJPX(3, 2, 8, 2))
+	for _, c := range []struct {
+		name string
+		dict string
+		data []byte
+		want color.Color
+	}{
+		{"not said", "", rgbx, color.RGBA{128, 128, 128, 255}},
+		{"opacity", "/SMaskInData 1", rgbx, color.NRGBA{128, 128, 128, 128}},
+		{"opacity of a space", "/SMaskInData 1 /ColorSpace /DeviceRGB", rgbx, color.NRGBA{128, 128, 128, 128}},
+		{"opacity of another space", "/SMaskInData 1 /ColorSpace /DeviceGray", rgbx, color.NRGBA{128, 128, 128, 128}},
+		{"opacity of grey", "/SMaskInData 1", grayx, color.NRGBA{128, 128, 128, 128}},
+		{"the space has four", "/ColorSpace /DeviceCMYK", rgbx, color.CMYK{128, 128, 128, 128}},
+		{"the space has four, no opacity left", "/SMaskInData 1 /ColorSpace /DeviceCMYK", rgbx, color.CMYK{128, 128, 128, 128}},
+		{"bare, four", "/SMaskInData 1 /ColorSpace /DeviceCMYK", flatJPX(3, 2, 8, 4), color.CMYK{128, 128, 128, 128}},
+		{"bare, three and no opacity", "/SMaskInData 1", flatJPX(3, 2, 8, 3), color.RGBA{128, 128, 128, 255}},
+	} {
+		img := decodeImage(t, nil, dataStream(dim+c.dict, c.data))
+		if got := img.At(2, 1); got != c.want {
+			t.Errorf("%s: %T %v, want %v", c.name, img, got, c.want)
+		}
+	}
+}
+
+// TestDecodeImageJPXCharges has work that comes from the data, not from the
+// samples, and data that costs none.
+func TestDecodeImageJPXCharges(t *testing.T) {
+	// 600 tiles of one pixel, with 32 levels in each of 3 components.
+	const tiles = 600
+	code := flatJPX(tiles, 1, 8, 3)
+	tile := func(i int) []byte {
+		return []byte{0xFF, 0x90, 0, 10, byte(i >> 8), byte(i), 0, 0, 0, 15, 0, 1, 0xFF, 0x93, 0}
+	}
+	at := bytes.Index(code, []byte{0xFF, 0x90})
+	head := bytes.Clone(code[:at])
+	copy(head[24:], []byte{0, 0, 0, 1}) // the width of a tile
+	head[bytes.Index(head, []byte{0xFF, 0x52})+9] = 32
+	steps := bytes.Index(head, []byte{0xFF, 0x5C})
+	head = append(head[:steps:steps], 0xFF, 0x5C, 0, 5, 0x41, 8<<3, 0)
+	for i := range tiles {
+		head = append(head, tile(i)...)
+	}
+	parts := dataStream("/Width 1 /Height 1 /Filter /JPXDecode", append(head, 0xFF, 0xD9))
+	for total, want := range map[int64]error{50_000: ErrDecodeBudget, 500_000: nil} {
+		r, s := imageReader(t, &Options{MaxDecodeTotal: total}, parts)
+		if _, err := r.DecodeImage(s, nil); !errors.Is(err, want) {
+			t.Errorf("many tiles, %d bytes: %v", total, err)
+		}
+	}
+	r, s := imageReader(t, nil, dataStream("/Width 1 /Height 1 /Filter /JPXDecode", flatJPX(1000, 800, 8, 1)[:60]))
+	if _, err := r.DecodeImage(s, nil); !errors.Is(err, ErrMalformed) || r.decoded > 1000*800+1000 {
+		t.Errorf("only a header: %v, %d bytes are charged", err, r.decoded)
+	}
+}
+
+// TestImageICCJPXOther has data for another decoder: the profile counts as
+// it did before there was one here.
+func TestImageICCJPXOther(t *testing.T) {
+	icc := dataStream("/N 3", []byte("a profile"))
+	r, s := imageReader(t, nil, dataStream(jpxDim+"/ColorSpace [/ICCBased 5 0 R]", []byte("another")), icc)
+	if got, err := r.ImageICC(s, nil); err != nil || string(got) != "a profile" {
+		t.Errorf("%q, %v", got, err)
+	}
+}

@@ -37,12 +37,12 @@
 //     its memory is taken; Options.MaxPixels changes it.
 //   - [DefaultMaxMemory]: 2 GiB besides the data, 1 GiB on 32-bit systems;
 //     Options.MaxMemory changes it. A picture of one tile takes a byte (two
-//     above 8 bits) for each sample of the result and four more for each
+//     above 8 bits) for each sample of the result and five more for each
 //     sample of a component; the components of a tile without a colour
 //     transform are decoded one after another. Options.MaxShrink gives a
 //     picture that needs more memory at half its size, a quarter and so on.
-//   - Time: Options.MaxWork, by default [DefaultWork] steps for each sample
-//     of the picture, plus 1024 for each byte of data and 2^20. A step is
+//   - Time: Options.MaxWork, by default [DefaultMaxWorkPerSample] steps
+//     for each sample of the picture, plus 1024 for each byte of data and 2^20. A step is
 //     one sample in one coding pass; a scan takes 10 to 30 for each sample.
 //
 // Data that needs more of any is ErrTooLarge.
@@ -55,7 +55,7 @@
 //
 // # Status
 //
-// Experimental: new in 1.2; may change in any release (API.md, "Stability
+// Experimental: new in 1.3; may change in any release (API.md, "Stability
 // and experimental packages").
 //
 // Written from the text of ITU-T T.800, first for the scans that RadTrace

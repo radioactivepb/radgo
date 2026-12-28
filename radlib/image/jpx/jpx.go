@@ -35,9 +35,9 @@ const (
 	// Options.MaxMemory is zero: 2 GiB. On 32-bit systems it takes half of
 	// it.
 	DefaultMaxMemory int64 = 2 << 30
-	// DefaultWork is how many steps Decode takes at most for each sample
-	// when Options.MaxWork is zero.
-	DefaultWork = 128
+	// DefaultMaxWorkPerSample is how many steps Decode takes at most for
+	// each sample when Options.MaxWork is zero, besides those for the data.
+	DefaultMaxWorkPerSample = 128
 )
 
 // Options configure Decode. A nil *Options means all defaults.
@@ -54,9 +54,10 @@ type Options struct {
 	MaxMemory int64
 
 	// MaxWork bounds the time, in steps (see the package doc); more is
-	// ErrTooLarge. Zero means DefaultWork for each sample of the picture
-	// (width times height times channels), plus 1024 for each byte of data
-	// and 2^20. A negative value means no limit, for trusted data only.
+	// ErrTooLarge. Zero means DefaultMaxWorkPerSample for each sample of
+	// the picture (width times height times channels), plus 1024 for each
+	// byte of data and 2^20. A negative value means no limit, for trusted
+	// data only.
 	MaxWork int64
 
 	// MaxShrink allows Decode to give a picture that needs more than
@@ -70,6 +71,14 @@ type Options struct {
 	// space of the JP2 file around it are left out. A PDF image with an
 	// Indexed colour space of its own is read so.
 	Components bool
+
+	// AlphaLast takes the last channel as the opacity if the data does not
+	// say what its channels are and has more of them than colours: two for
+	// grey, four for RGB (also in a bare codestream, where four are CMYK
+	// otherwise) or five for CMYK. Without it such a channel is left out if
+	// the colour space is known, because it can as well be, for example, the
+	// infrared of an aerial picture. A PDF image with SMaskInData is read so.
+	AlphaLast bool
 }
 
 // Space is what the colour channels of a picture mean.
@@ -244,6 +253,7 @@ type decoder struct {
 	work, workMax int64
 	room          int64    // bytes that may still be taken
 	tail          *failure // what ended the reading of the tiles early
+	after         []byte   // the data from there on
 	fault         error    // the first one that did not end the decoding
 	order         []packet
 	parts         []part
@@ -290,7 +300,8 @@ func (d *decoder) note(bad *failure) {
 
 // DecodeConfig reads the size and the channels of a JP2 file or a bare
 // codestream without decoding it. Of opt, which may be nil, only Components
-// is used. The errors wrap ErrFormat or ErrUnsupported.
+// and AlphaLast are used, so the size may be more than Decode allows. The
+// errors wrap ErrFormat, ErrUnsupported or, for sides over 2^29, ErrTooLarge.
 func DecodeConfig(data []byte, opt *Options) (Config, error) {
 	d := &decoder{ctx: context.Background()}
 	if opt != nil {
@@ -342,13 +353,13 @@ func (d *decoder) decode(data []byte) {
 		tooLarge(fmt.Sprintf("a picture of %d x %d pixels", d.Width, d.Height))
 	}
 	samples := int64(max(len(d.channels), 1))
-	if hi, lo := bits.Mul64(uint64(pixels), uint64(samples)*2*DefaultWork); hi != 0 || lo > math.MaxInt64/2 {
+	if hi, lo := bits.Mul64(uint64(pixels), uint64(samples)*2*DefaultMaxWorkPerSample); hi != 0 || lo > math.MaxInt64/2 {
 		tooLarge(fmt.Sprintf("a picture of %d x %d pixels", d.Width, d.Height))
 	}
 	samples *= pixels
 	switch d.workMax = d.opt.MaxWork; {
 	case d.workMax == 0:
-		d.workMax = DefaultWork*samples + 1024*int64(len(data)) + 1<<20
+		d.workMax = DefaultMaxWorkPerSample*samples + 1024*int64(len(data)) + 1<<20
 	case d.workMax < 0:
 		d.workMax = math.MaxInt64 / 2
 	}
@@ -363,6 +374,9 @@ func (d *decoder) decode(data []byte) {
 	d.tail = damage(func() { d.readTiles(rest) })
 	if len(d.tiles) == 0 {
 		fail("there are no tiles")
+	}
+	if !blank(d.after) {
+		d.note(d.tail)
 	}
 	if n := d.cols*d.rows - len(d.tiles); n > 0 {
 		d.note(d.tail)

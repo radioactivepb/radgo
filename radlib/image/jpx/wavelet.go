@@ -13,7 +13,14 @@ type plane[T number] struct {
 	v            []T
 }
 
-const pad = 4 // places on both sides of a line that the filters look at
+const (
+	pad = 4 // places on both sides of a line that the filters look at
+
+	// join takes so many lines or columns at a time, and works on at most
+	// this part of the columns at once, whose copies take memory.
+	joinSome = 16
+	joinPart = 4
+)
 
 // join puts the four sub-bands of a level together, F.3.2: lines first, then
 // columns, some at a time. The level lies at x0, y0 and is w x h large; its
@@ -22,7 +29,7 @@ func join[T number](d *decoder, p *plane[T], x0, y0, w, h, lw, lh int, lift func
 	if w == 0 || h == 0 {
 		return
 	}
-	const some = 16
+	const some = joinSome
 	d.each((h+some-1)/some, func(c int) {
 		row := make([]T, w+2*pad)
 		for y := c * some; y < min(h, (c+1)*some); y++ {
@@ -32,10 +39,17 @@ func join[T number](d *decoder, p *plane[T], x0, y0, w, h, lw, lh int, lift func
 			copy(line, row[pad:])
 		}
 	})
-	d.each((w+some-1)/some, func(c int) {
+	workers, n := max(1, w/(some*joinPart)), h+2*pad
+	free := make(chan []T, workers) // the copies are used again
+	d.eachOf((w+some-1)/some, workers, func(c int) {
 		from, to := c*some, min(w, (c+1)*some)
-		n := h + 2*pad
-		col := make([]T, n*(to-from))
+		var col []T
+		select {
+		case col = <-free:
+		default:
+			col = make([]T, n*min(w, some))
+		}
+		defer func() { free <- col }()
 		// Even places come from the low band.
 		for y := range h {
 			at := 2*y + y0&1

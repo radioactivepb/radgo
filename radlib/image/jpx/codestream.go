@@ -1,7 +1,9 @@
 package jpx
 
 import (
+	"bytes"
 	"encoding/binary"
+	"maps"
 	"math"
 	"slices"
 )
@@ -63,6 +65,9 @@ const (
 	// Those of part 2 that change how the samples are coded.
 	mPart2First = 0xFF70
 	mPart2Last  = 0xFF7F
+	// These stand alone, without a length, A.1.
+	mAloneFirst = 0xFF30
+	mAloneLast  = 0xFF3F
 )
 
 const (
@@ -110,7 +115,6 @@ type tile struct {
 	changes        []progression
 	ownChanges     bool
 	data           []byte
-	joined         bool   // data is a copy, not a part of the codestream
 	heads          []byte // the packet headers, if they are apart
 	apart          bool
 	seen, want     int  // tile-parts; want is 0 if that is not said
@@ -174,10 +178,14 @@ func (d *decoder) header(r *reader) []byte {
 			r.p = at
 			break
 		}
+		if m >= mAloneFirst && m <= mAloneLast {
+			continue
+		}
 		s := r.segment()
 		if m == mPPM {
 			d.hasHeads = true
-			heads[s.u8()] = s.b[1:]
+			k := s.u8()
+			heads[k] = s.b[1:]
 			continue
 		}
 		d.marker(m, s, &d.base, true)
@@ -191,7 +199,7 @@ func (d *decoder) header(r *reader) []byte {
 
 // inOrder joins the parts of the packed packet headers by their numbers.
 func inOrder(parts map[int][]byte) (all []byte) {
-	for i := range 256 {
+	for _, i := range slices.Sorted(maps.Keys(parts)) {
 		all = append(all, parts[i]...)
 	}
 	return all
@@ -347,9 +355,16 @@ func (c *coding) takeQuant(o *coding, from origin) {
 	}
 }
 
-// readTiles reads the tile-parts, A.4.2.
+// blank tells that b, which follows what should be the last of the data, is
+// no part of it: it is empty, starts with the end mark, or only fills up.
+func blank(b []byte) bool {
+	return len(b) >= 2 && binary.BigEndian.Uint16(b) == mEOC || len(bytes.TrimRight(b, "\x00\r\n")) == 0
+}
+
+// readTiles reads the tile-parts, A.4.2. d.after is what it has not read.
 func (d *decoder) readTiles(b []byte) {
-	for len(b) >= 2 && binary.BigEndian.Uint16(b) != mEOC {
+	for ; len(b) >= 2 && binary.BigEndian.Uint16(b) != mEOC; d.after = b {
+		d.after = b
 		r := &reader{b: b}
 		if r.u16() != mSOT || r.u16() != 10 {
 			fail("a tile-part is damaged")
@@ -387,10 +402,14 @@ func (d *decoder) readTiles(b []byte) {
 			if m == mSOD {
 				break
 			}
+			if m >= mAloneFirst && m <= mAloneLast {
+				continue
+			}
 			s := r.segment()
 			if m == mPPT {
 				t.apart = true
-				heads[s.u8()] = s.b[1:]
+				k := s.u8()
+				heads[k] = s.b[1:]
 				continue
 			}
 			d.marker(m, s, t, false)

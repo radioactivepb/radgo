@@ -149,7 +149,7 @@ func TestLimits(t *testing.T) {
 		{"at the pixels", Options{MaxPixels: 117 * 83}, nil},
 		{"over the pixels", Options{MaxPixels: 117*83 - 1}, ErrTooLarge},
 		{"no limits", Options{MaxPixels: -1, MaxMemory: -1, MaxWork: -1}, nil},
-		{"memory", Options{MaxMemory: 7 * size}, nil},
+		{"memory", Options{MaxMemory: 8 * size}, nil},
 		{"too little memory", Options{MaxMemory: 5 * size}, ErrTooLarge},
 		{"work", Options{MaxWork: 50 * size}, nil},
 		{"too little work", Options{MaxWork: 5 * size}, ErrTooLarge},

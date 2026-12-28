@@ -355,6 +355,7 @@ func (d *decoder) readPackets(t *tile) {
 		}
 		d.order = ps
 		if o.order > orderRLCP {
+			d.spend(int64(len(ps)) * int64(bits.Len(uint(len(ps)))))
 			slices.SortFunc(ps, func(a, b packet) int { return a.compare(&b, o.order) })
 		}
 		// read reads one packet, and returns false at the end.
@@ -396,5 +397,8 @@ func (d *decoder) readPackets(t *tile) {
 			}
 			i = j
 		}
+	}
+	if !blank(s.b) || !blank(s.heads) {
+		fail("there is data that belongs to no packet")
 	}
 }

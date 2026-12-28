@@ -211,6 +211,7 @@ func TestTitleBarButtonSide(t *testing.T) {
 		name, kwinrc string
 		own          bool
 		side         ButtonSide
+		show         []window.TitleButton
 		pad          float64
 		rtl          bool
 		left, right  string // m, M, x and an app's a, b
@@ -227,6 +228,11 @@ func TestTitleBarButtonSide(t *testing.T) {
 		{name: "own forced to the end", kwinrc: "ButtonsOnLeft=X\n", own: true, side: ButtonsAtEnd, right: "ab", pad: 8},
 		{name: "forced to the start", side: ButtonsAtStart, left: "xmM", pad: 8},
 		{name: "forced to the end", kwinrc: "ButtonsOnLeft=X\nButtonsOnRight=\n", side: ButtonsAtEnd, right: "mMx", pad: 8},
+		{name: "two of them", show: []window.TitleButton{window.TitleButtonClose, window.TitleButtonMinimize}, right: "mx", pad: 8},
+		{name: "two, left", kwinrc: "ButtonsOnLeft=X\nButtonsOnRight=IA\n", show: []window.TitleButton{window.TitleButtonMinimize, window.TitleButtonClose}, left: "xm", pad: 8},
+		{name: "one the desktop has not", kwinrc: "ButtonsOnRight=X\n", show: []window.TitleButton{window.TitleButtonMaximize}, right: "M", pad: 8},
+		{name: "fixed look", kwinrc: "ButtonsOnRight=X\n", side: ButtonsAtStart, show: []window.TitleButton{window.TitleButtonMinimize, window.TitleButtonClose}, left: "xm", pad: 8},
+		{name: "chosen none", show: []window.TitleButton{}, pad: 8},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -244,7 +250,7 @@ func TestTitleBarButtonSide(t *testing.T) {
 			r := NewRoot(w, testTheme(t, Light))
 			label := NewLabel("Notes")
 			bar := NewTitleBar(label)
-			bar.ButtonSide, bar.Padding.Left = c.side, c.pad
+			bar.ButtonSide, bar.Buttons, bar.Padding.Left = c.side, c.show, c.pad
 			if c.rtl {
 				bar.SetDirection(DirRTL)
 			}

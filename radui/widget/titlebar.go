@@ -42,8 +42,15 @@ import (
 // of the bar also without a Spacer, unless the bar sets Justify or Wrap. On
 // KDE and GNOME it has the buttons that the user chose for the desktop's own
 // title bars, on the side they chose (window.App.TitleButtons): GNOME, left
-// as it comes, has a close button only. ButtonSide and SetWindowButtons
-// override that. In a window without a custom title bar, or a Root with no
+// as it comes, has a close button only. One line changes that, on every
+// desktop but macOS:
+//
+//	bar.ButtonSide = widget.ButtonsAtEnd   // always minimize, maximize, close at the right
+//	bar.ButtonSide = widget.ButtonsAtStart // always close, minimize, maximize at the left
+//	bar.Buttons = []window.TitleButton{window.TitleButtonMinimize, window.TitleButtonClose} // only these, on the desktop's side
+//
+// With both ButtonSide and Buttons the bar looks the same on every desktop,
+// and SetWindowButtons takes buttons of the app's own. In a window without a custom title bar, or a Root with no
 // window, the bar is an ordinary row without window buttons. It turns into
 // one, and back, when window.Options.PreferSystemTitleBar or
 // window.Window.SetDecorated change who draws the title bar.
@@ -63,6 +70,13 @@ type TitleBar struct {
 	//
 	// Experimental: new in 1.3.
 	ButtonSide ButtonSide
+	// Buttons are the window buttons that the bar draws, in any order: they
+	// stand as is usual at their end of the bar, side by side. Nil has those
+	// of ButtonSide, and an empty slice none. SetWindowButtons overrides it.
+	// Set it before the bar is shown, or call Relayout after.
+	//
+	// Experimental: new in 1.3.
+	Buttons []window.TitleButton
 
 	lead, trail          *Spacer // room for macOS's buttons at the start or end
 	minimize, max, close *Button
@@ -93,8 +107,8 @@ type ButtonSide uint8
 // Experimental: new in 1.3.
 const (
 	// ButtonsAsDesktop has the buttons where the desktop's own title bars
-	// have them (window.App.TitleButtons). Those of SetWindowButtons stay
-	// together, at the end where the desktop has its close button.
+	// have them (window.App.TitleButtons). Those of TitleBar.Buttons and
+	// SetWindowButtons stay together, at the end where the desktop has its close button.
 	ButtonsAsDesktop ButtonSide = iota
 	// ButtonsAtStart has close, minimize and maximize at the start of the
 	// bar, whichever of them the desktop has.
@@ -218,25 +232,33 @@ func (t *TitleBar) placeButtons(w *window.Window) {
 	if w != nil {
 		desk = w.App().TitleButtons()
 	}
+	atStart := t.ButtonSide == ButtonsAtStart || t.ButtonSide == ButtonsAsDesktop && slices.Contains(desk.Left, window.TitleButtonClose)
 	var start, end []Widget
 	switch {
-	case t.ownButtons:
-		if t.ButtonSide == ButtonsAtStart || t.ButtonSide == ButtonsAsDesktop && slices.Contains(desk.Left, window.TitleButtonClose) {
-			start = t.own
-		} else {
-			end = t.own
-		}
-	case t.ButtonSide == ButtonsAtStart:
-		start = []Widget{t.close, t.minimize, t.max}
-	case t.ButtonSide == ButtonsAtEnd:
-		end = []Widget{t.minimize, t.max, t.close}
-	default:
+	case !t.ownButtons && t.Buttons == nil && t.ButtonSide == ButtonsAsDesktop:
 		start, end = t.standard(desk.Left), t.standard(desk.Right)
+	case t.ownButtons && atStart:
+		start = t.own
+	case t.ownButtons:
+		end = t.own
+	case atStart:
+		start = t.chosen(window.TitleButtonClose, window.TitleButtonMinimize, window.TitleButtonMaximize)
+	default:
+		end = t.chosen(window.TitleButtonMinimize, window.TitleButtonMaximize, window.TitleButtonClose)
 	}
 	if !slices.Equal(t.startButtons.Children(), start) || !slices.Equal(t.buttons.Children(), end) {
 		t.startButtons.SetChildren(start...)
 		t.buttons.SetChildren(end...)
 	}
+}
+
+// chosen returns the bar's own buttons for those of order that Buttons names,
+// or for all of them.
+func (t *TitleBar) chosen(order ...window.TitleButton) []Widget {
+	if t.Buttons != nil {
+		order = slices.DeleteFunc(order, func(b window.TitleButton) bool { return !slices.Contains(t.Buttons, b) })
+	}
+	return t.standard(order)
 }
 
 // standard returns the bar's own buttons for those of the desktop.

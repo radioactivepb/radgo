@@ -598,15 +598,18 @@ func TestCheckMenuFolder(t *testing.T) {
 		f    *fakeWin
 		want string
 	}{
-		"as Windows makes it":         {std(), ""},
-		"rights to delete":            {std(allow(sidUser, fileDeleteChild|rightDelete)), ""},
-		"an administrator's account":  {std(allow(admin, maskFull)), ""},
-		"users add files":             {std(allow(sidUsers, fileWriteData)), "add file"},
-		"users add folders":           {std(allow(sidUsers, fileAppendData)), "add folder"},
-		"users write attributes":      {std(allow(sidUsers, fileWriteAttributes)), "write attributes"},
-		"users change its permission": {std(allow(sidUsers, rightWriteDAC)), "change permissions"},
-		"a link above it":             {link, "reparse point"},
-		"a user's":                    {mine, "owned by"},
+		"as Windows makes it":            {std(), ""},
+		"rights to delete":               {std(allow(sidUser, fileDeleteChild|rightDelete)), ""},
+		"an administrator's account":     {std(allow(admin, maskFull)), ""},
+		"users add files":                {std(allow(sidUsers, fileWriteData)), "add file"},
+		"users add folders":              {std(allow(sidUsers, fileAppendData)), "add folder"},
+		"users write attributes":         {std(allow(sidUsers, fileWriteAttributes)), "write attributes"},
+		"users change its permission":    {std(allow(sidUsers, rightWriteDAC)), "change permissions"},
+		"rights to delete what comes in": {std(winACE{Type: aceAllowed, Flags: flagsIOCIOI, Mask: rightDelete, SID: sidUser}), ""},
+		"an administrator's, inherited":  {std(winACE{Type: aceAllowed, Flags: flagsIOCIOI, Mask: maskFull, SID: admin}), ""},
+		"users write what comes in":      {std(winACE{Type: aceAllowed, Flags: flagsIOCIOI, Mask: maskModify, SID: sidUsers}), "what is put in it"},
+		"a link above it":                {link, "reparse point"},
+		"a user's":                       {mine, "owned by"},
 	} {
 		err := checkMenuFolder(tc.f, menu, data, builtinAdmin)
 		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {

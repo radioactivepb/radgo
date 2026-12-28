@@ -270,6 +270,10 @@ func checkMenuFolder(fsys winFS, dir, below string, admin func(sid string) bool)
 	if err := checkACL(dir, o, badExeDir&^(fileDeleteChild|rightDelete)|fileWriteAttributes); err != nil {
 		return err
 	}
+	// The shortcut inherits from the folder. Deleting it is no harm either.
+	if err := checkInherited(dir, o, badFile&^rightDelete); err != nil {
+		return err
+	}
 	for d := dir; len(d) > 3 && !strings.EqualFold(d, below); d = winDir(d) {
 		o, err := fsys.object(d)
 		if err != nil {

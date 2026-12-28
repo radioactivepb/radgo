@@ -1,5 +1,5 @@
 // butterfliesGo with SSE2, two butterflies at once. The products and sums
-// are those of cpx.mul in the same order, so the results are the same to
+// are those of Cpx.Mul in the same order, so the results are the same to
 // the last bit.
 
 #include "textflag.h"

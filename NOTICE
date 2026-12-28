@@ -47,6 +47,10 @@ Package map
   radlib/image/gfx/filtergraph  feTurbulence reference code in the SVG 1.1
                and Filter Effects 1 specifications (turbulence.go)
                W3C Software and Document License (section 18)
+  radlib/media/aac  OpenCORE AAC decoder of PacketVideo (tables and details of
+               the format; see its PROVENANCE.md)  Apache-2.0 (section 27)
+  radlib/media/alac  Apple Lossless reference code (constants and rules of
+               the format; see its PROVENANCE.md)  Apache-2.0 (section 28)
   radlib/media/mp3  minimp3 (Huffman tables, band tables, window, structure of
                the transforms)  CC0 1.0, no notice required
   radlib/media/opus  source code in appendix A of RFC 6716, with RFC 8251's
@@ -1186,6 +1190,36 @@ DejaVu Sans Condensed, fonts/DejaVu-LICENSE.txt:
     dealings in this Font Software without prior written authorization
     from Tavmjong Bah. For further information, contact: tavmjong @ free
     . fr.
+
+
+27. OpenCORE AAC decoder (radlib/media/aac)
+-------------------------------------------
+
+The codebooks, band tables and other numbers of radlib/media/aac, and
+details of how AAC, SBR and parametric stereo are decoded, are from the AAC
+decoder of OpenCORE, changed to fit a decoder in Go with floating point.
+radlib/media/aac/PROVENANCE.md lists them.
+https://sourceforge.net/projects/opencore-amr/
+
+    Copyright (C) 1998-2009 PacketVideo
+
+It is licensed under the Apache License, Version 2.0; the full text is in
+LICENSES/Apache-2.0.txt.
+
+
+28. Apple Lossless reference code (radlib/media/alac)
+-----------------------------------------------------
+
+The format of Apple Lossless is defined by Apple's reference code. The
+constants of its adaptive Golomb code and the rules of its predictor and its
+packets, which radlib/media/alac follows, are those of that code; the Go code
+was written for radgo. radlib/media/alac/PROVENANCE.md lists them.
+https://github.com/macosforge/alac
+
+    Copyright (c) 2011 Apple Inc. All rights reserved.
+
+It is licensed under the Apache License, Version 2.0; the full text is in
+LICENSES/Apache-2.0.txt.
 
 
 Part 2: radui

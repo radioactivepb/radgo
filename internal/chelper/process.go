@@ -55,6 +55,8 @@ type Process struct {
 	proc *os.Process
 	done chan struct{} // closed when the helper has ended
 
+	stopping sync.Once
+
 	mu     sync.Mutex
 	err    error
 	closed bool
@@ -392,19 +394,28 @@ func (p *Process) Close() error {
 		p.err = fmt.Errorf("%w: closed", ErrEnded)
 	}
 	p.mu.Unlock()
-	// An idle helper ends when it sees the end of the socket, and a batch
-	// that is running stops waiting.
-	syscall.Shutdown(p.sock, syscall.SHUT_RDWR)
-	select {
-	case <-p.done:
-	case <-time.After(300 * time.Millisecond):
-	}
-	p.stop(nil, time.Second)
+	p.Stop()
 	p.runMu.Lock()
 	defer p.runMu.Unlock()
 	p.closeSockets()
 	p.mem.close()
 	return nil
+}
+
+// Stop ends the helper as Close does, but the shared memory stays as it is
+// until Close, for those who still read what the helper left there.
+func (p *Process) Stop() {
+	p.stopping.Do(func() {
+		p.setErr(fmt.Errorf("%w: closed", ErrEnded))
+		// An idle helper ends when it sees the end of the socket, and a batch
+		// that is running stops waiting.
+		syscall.Shutdown(p.sock, syscall.SHUT_RDWR)
+		select {
+		case <-p.done:
+		case <-time.After(300 * time.Millisecond):
+		}
+		p.stop(nil, time.Second)
+	})
 }
 
 func (p *Process) closeSockets() {

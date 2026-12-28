@@ -1,0 +1,5 @@
+profile 4 level 85 chroma 3 depth 8/8 size 64x64 crop 0,0 64x64 ctb 16 dpb 3 reorder 0 scaling false
+type 20/0 poc 0 slot 0 slices 1 slice 2 header 11 rpsbits 0 deltas 0 before [] after [] lt [] held 0 show [|0@0] struct -1
+type 20/0 poc 0 slot 0 slices 1 slice 2 header 11 rpsbits 0 deltas 0 before [] after [] lt [] held 0 show [|0@0] struct -1
+type 20/0 poc 0 slot 0 slices 1 slice 2 header 11 rpsbits 0 deltas 0 before [] after [] lt [] held 0 show [|0@0] struct -1
+shown [0 0 0]

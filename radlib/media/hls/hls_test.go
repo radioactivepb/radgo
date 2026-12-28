@@ -429,3 +429,20 @@ func TestDiscontinuity(t *testing.T) {
 		})
 	}
 }
+
+// The header of fragmented MP4 is the same for all segments, so it is
+// fetched once.
+func TestHeaderFetchedOnce(t *testing.T) {
+	var n atomic.Int32
+	files := http.FileServer(http.Dir("testdata"))
+	r := open(t, serve(t, http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		if strings.HasSuffix(q.URL.Path, "init.mp4") {
+			n.Add(1)
+		}
+		files.ServeHTTP(w, q)
+	}))+"/fmp4/index.m3u8", nil)
+	check(t, drain(t, r))
+	if n.Load() != 1 {
+		t.Errorf("the header was fetched %d times", n.Load())
+	}
+}

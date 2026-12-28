@@ -2,6 +2,7 @@ package hls
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -74,6 +75,14 @@ type keyInfo struct {
 	url    string
 	iv     []byte // nil: the segment's number
 	refuse bool   // a method that needs DRM
+}
+
+// same reports whether k and o open the same.
+func (k *keyInfo) same(o *keyInfo) bool {
+	if k == nil || o == nil {
+		return k == o
+	}
+	return k.url == o.url && k.refuse == o.refuse && bytes.Equal(k.iv, o.iv)
 }
 
 // attributes reads the NAME=VALUE list of a tag.

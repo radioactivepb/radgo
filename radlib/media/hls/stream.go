@@ -36,6 +36,9 @@ type stream struct {
 	needKey  int           // after a seek: pictures left to skip looking for a key
 	end      time.Duration // where the packets given so far end
 
+	init     *initSection // the last one fetched, and its bytes
+	initData []byte
+
 	head *media.Packet
 	at   time.Duration // head's DTS
 }
@@ -250,6 +253,24 @@ func (rr *runReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
+// header returns the header that seg needs. Most segments have the one of the
+// segment before, so that is kept.
+func (s *stream) header(seg segment) ([]byte, error) {
+	in := seg.init
+	if o := s.init; o != nil && o.url == in.url && o.off == in.off && o.length == in.length && o.key.same(in.key) {
+		return s.initData, nil
+	}
+	data, _, err := s.r.c.get(s.r.life, in.url, in.off, in.length, s.r.maxSegment)
+	if err != nil {
+		return nil, err
+	}
+	if data, err = s.decrypted(data, in.key, seg.seq); err != nil {
+		return nil, err
+	}
+	s.init, s.initData = in, data
+	return data, nil
+}
+
 // next starts the demuxer of the next run.
 func (s *stream) next() error {
 	if err := s.wait(); err != nil {
@@ -263,11 +284,8 @@ func (s *stream) next() error {
 	var clock time.Duration
 	switch {
 	case seg.init != nil:
-		header, _, err := s.r.c.get(s.r.life, seg.init.url, seg.init.off, seg.init.length, s.r.maxSegment)
+		header, err := s.header(seg)
 		if err != nil {
-			return err
-		}
-		if header, err = s.decrypted(header, seg.init.key, seg.seq); err != nil {
 			return err
 		}
 		if d, err = mp4.NewReader(io.MultiReader(bytes.NewReader(header), bytes.NewReader(data))); err != nil {

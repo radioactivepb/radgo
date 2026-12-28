@@ -17,6 +17,11 @@ import (
 const (
 	maxCues     = 1 << 17
 	maxCueBytes = 64 << 20
+	// What is shown at a moment is laid out and drawn, so a file must not have
+	// thousands there. Subtitles have two or three, karaoke and signs some
+	// dozens.
+	maxShown     = 100
+	maxShownText = 16 << 10
 )
 
 // texts has the subtitles of a file. Those of all its tracks are kept as the
@@ -100,8 +105,10 @@ func (x *texts) at(id int, now time.Duration) (cues []subtitle.Cue, next time.Du
 	if n < len(t.cues) {
 		next = t.cues[n].Start
 	}
-	for i := n - 1; i >= 0 && t.cues[i].Start > now-t.length; i-- {
-		if c := t.cues[i]; c.End > now {
+	size := 0
+	for i := n - 1; i >= 0 && t.cues[i].Start > now-t.length && len(cues) < maxShown; i-- {
+		if c := t.cues[i]; c.End > now && size+len(c.Text) <= maxShownText {
+			size += len(c.Text)
 			cues = append(cues, c)
 			if next == 0 || c.End < next {
 				next = c.End

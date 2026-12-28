@@ -13,6 +13,36 @@
 // it would then write where the user, and every program of theirs, can
 // change files under its hands.
 //
+// # For all users
+//
+// A setup program made with WindowsInstallerOptions.AllUsers installs for
+// every user of the computer, with install.InstallAllUsers: into
+// Program Files\<Name>, with an entry in everybody's Start menu and in
+// "Installed apps", and the file types for all users. Windows asks for
+// administrator rights when it starts, and names the publisher there only
+// when the file is signed: an unsigned one says "Unknown publisher", which
+// people should refuse. It is another file than the setup program for one
+// user, and neither becomes the other.
+//
+// It is made to be started by somebody without administrator rights while
+// an administrator types the password. So it keeps nothing of the
+// environment, refuses to start with GODEBUG set, reads the files it
+// installs from its own image and not from its file, writes only where
+// administrators can, shows no window that leads to another program, and
+// starts nothing: there is no "Open" at the end. uninstall.exe removes the
+// one program it was built for and refuses to run from another folder.
+//
+// What is different: --desktop is refused. Files that are in use go at the
+// next restart of Windows, uninstall.exe always. Not covered: a copy that
+// a user installed for themselves stays beside it, and its file types win
+// for that user; what the program registered for a user at run time
+// (sys/notify, sys/autostart) stays after an uninstall; a program whose
+// Name changed, or that another kind of setup program put in Program
+// Files, has to be uninstalled first. Any user can keep an update from
+// finishing by holding a file of the program open; starting the setup
+// program again completes it. An older setup program replaces a newer
+// version if whoever starts it agrees, or with --allow-downgrade.
+//
 // # Command line
 //
 //	--silent, /S        ask nothing and show nothing
@@ -24,7 +54,7 @@
 //
 //	0     done
 //	1     failed; with --silent the reason is written to standard error
-//	5     refused to run with administrator rights
+//	5     refused to run with administrator rights, or for all users without
 //	32    uninstall: the program is running
 //	87    wrong arguments
 //	1602  the user cancelled
@@ -100,7 +130,9 @@ type options struct {
 	id                         string
 }
 
-func parseArgs(args []string) (options, error) {
+// parseArgs reads the command line. For all users nothing in it may name
+// a program: uninstall.exe knows its own.
+func parseArgs(args []string, allUsers bool) (options, error) {
 	var o options
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; a {
@@ -120,6 +152,12 @@ func parseArgs(args []string) (options, error) {
 		default:
 			return o, fmt.Errorf("unknown argument %q", a)
 		}
+	}
+	if allUsers {
+		if o.id != "" || o.desktop || o.remove && o.downgrade {
+			return o, errors.New("these arguments are not for a program that is installed for all users")
+		}
+		return o, nil
 	}
 	if o.remove && (o.id == "" || o.desktop || o.downgrade) || !o.remove && o.id != "" {
 		return o, errors.New("these arguments do not go together")
@@ -190,6 +228,21 @@ type host struct {
 	version func(path string) string
 	window  window
 	stderr  io.Writer
+
+	// allUsers, when not nil, makes it a program for all users.
+	allUsers *allUsers
+}
+
+// allUsers is what differs in a setup program for all users.
+type allUsers struct {
+	// prepare makes the process safe to go on with administrator rights.
+	prepare func() error
+	// id is the program that uninstall.exe was built for, or "" in a setup
+	// program.
+	id string
+	// inPlace fails when uninstall.exe does not run from the folder that it
+	// uninstalls.
+	inPlace func() error
 }
 
 // session is one run.
@@ -203,17 +256,39 @@ type session struct {
 func (h host) run(ctx context.Context, args []string) int {
 	defer h.window.close()
 	s := &session{host: h, title: "Setup"}
-	o, err := parseArgs(args)
+	o, err := parseArgs(args, h.allUsers != nil)
 	s.options = o
 	if err != nil {
 		// Never a window when a script asked for none.
 		s.silent = slices.Contains(args, "--silent") || slices.Contains(args, "/S")
 		return s.fail(exitArgs, "Setup was started with wrong arguments", err)
 	}
-	if o.remove {
+	if a := h.allUsers; a != nil {
+		switch {
+		case a.id != "":
+			s.remove, s.id = true, a.id
+		case o.remove:
+			return s.fail(exitArgs, "This program only installs", errors.New("To uninstall, open Settings, Apps, Installed apps."))
+		}
+	}
+	if s.remove {
 		s.title = "Uninstall"
 	}
-	if h.elevated() {
+	if a := h.allUsers; a != nil {
+		if !h.elevated() {
+			return s.fail(exitElevated, "This needs administrator rights",
+				errors.New("Start it again and agree when Windows asks."))
+		}
+		if err := a.prepare(); err != nil {
+			return s.fail(exitFailed, s.title+" cannot start safely", err)
+		}
+		if s.remove {
+			if err := a.inPlace(); err != nil {
+				return s.fail(exitFailed, "This program is not where it was installed",
+					fmt.Errorf("To uninstall, open Settings, Apps, Installed apps. (%w)", err))
+			}
+		}
+	} else if h.elevated() {
 		if h.always() {
 			return s.fail(exitElevated, "This Windows account always has administrator rights",
 				errors.New("User Account Control is off, or this is the built-in Administrator account. The program is installed for one user, without administrator rights, which is not possible here. Use another account, or turn User Account Control on."))
@@ -221,7 +296,7 @@ func (h host) run(ctx context.Context, args []string) int {
 		return s.fail(exitElevated, "Start this again without administrator rights",
 			errors.New("The program is installed for your user account only, and that needs no administrator rights. Open the file with a double-click instead of \"Run as administrator\"."))
 	}
-	if o.remove {
+	if s.remove {
 		return s.runUninstall(ctx)
 	}
 	p, err := h.payload()
@@ -296,14 +371,14 @@ func (s *session) tryInstall(ctx context.Context, p *setuppack.Payload) (code in
 	}
 	has := s.installedVersion(old, m.FileVersion)
 	newer := old != nil && vercmp.Compare(has, m.Version) > 0
-	desktop := s.desktop || old != nil && old.DesktopShortcut
+	desktop := s.desktop || old != nil && old.DesktopShortcut // never for all users
 	if s.silent {
 		if newer && !s.downgrade {
 			return s.fail(exitNewer, "A newer version is installed",
 				fmt.Errorf("%s %s is installed; --allow-downgrade replaces it with %s.", m.Name, has, m.Version)), false
 		}
 	} else {
-		ask := askInstall(m, old, has, newer)
+		ask := askInstall(m, old, has, newer, s.allUsers != nil)
 		ask.title, ask.checked = s.title, desktop
 		b, checked := s.window.ask(ask)
 		if b != buttonYes {
@@ -332,6 +407,9 @@ func (s *session) tryInstall(ctx context.Context, p *setuppack.Payload) (code in
 	}
 	if m.Uninstaller != "" {
 		opt.UninstallArgs = []string{install.UninstallArg, idArg, m.ID}
+		if s.allUsers != nil {
+			opt.UninstallArgs = nil // it knows its own ID
+		}
 	}
 	// inst.DefaultsErr is not shown: only Linux sets it.
 	inst, err := s.install(ctx, opt)
@@ -367,11 +445,16 @@ func (s *session) tryInstall(ctx context.Context, p *setuppack.Payload) (code in
 	if s.silent {
 		return exitOK, false
 	}
-	b, _ := s.window.ask(page{
+	done := page{
 		title: s.title, heading: m.Name + " is installed",
 		text: "You find it in the Start menu.",
 		yes:  "Open " + m.Name,
-	})
+	}
+	if s.allUsers != nil {
+		// Started from here it would have administrator rights.
+		done.yes = ""
+	}
+	b, _ := s.window.ask(done)
 	if b == buttonYes {
 		if err := s.relaunch(inst); err != nil {
 			s.fail(exitOK, m.Name+" is installed but did not start", err)
@@ -409,7 +492,7 @@ func (s *session) installedVersion(old *install.Installation, fromFile bool) str
 
 // askInstall is the first page of an install over old, whose version is
 // has.
-func askInstall(m *setuppack.Manifest, old *install.Installation, has string, newer bool) page {
+func askInstall(m *setuppack.Manifest, old *install.Installation, has string, newer, allUsers bool) page {
 	name := strings.TrimSpace(m.Name + " " + m.Version)
 	p := page{
 		heading: "Install " + name + "?",
@@ -440,7 +523,12 @@ func askInstall(m *setuppack.Manifest, old *install.Installation, has string, ne
 	if m.Publisher != "" {
 		text = append(text, "Publisher, as this file states: "+m.Publisher)
 	}
-	text = append(text, "It is installed for your user account only.")
+	if allUsers {
+		p.check = ""
+		text = append(text, "It is installed for everybody who uses this computer.")
+	} else {
+		text = append(text, "It is installed for your user account only.")
+	}
 	p.text = strings.Join(text, "\n\n")
 	return p
 }

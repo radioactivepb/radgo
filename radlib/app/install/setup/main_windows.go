@@ -3,6 +3,7 @@ package setup
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,6 +17,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/internal/privilege"
 	"git.radon.win/radon/radgo/radlib/internal/setuppack"
 	"git.radon.win/radon/radgo/radlib/sys/autostart"
+	"git.radon.win/radon/radgo/radlib/sys/elevate"
 	"git.radon.win/radon/radgo/radlib/sys/notify"
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
@@ -27,6 +29,90 @@ var procSetDefaultDllDirectories = win32.NewDLL("kernel32.dll").Proc("SetDefault
 //
 // Experimental: new in 0.4.
 func Main() {
+	safeDLLs()
+	os.Exit(run())
+}
+
+// MainAllUsers is Main for a setup program for all users. payload is what
+// it installs, as app/build packs it, which the program embeds.
+//
+// Experimental: new in 1.3.
+func MainAllUsers(payload string) {
+	safeDLLs()
+	h := allUsersHost("", "")
+	name := ""
+	h.payload = func() (*setuppack.Payload, error) {
+		p, err := setuppack.OpenZip(strings.NewReader(payload), int64(len(payload)))
+		if err == nil {
+			name = p.Manifest.Name
+		}
+		return p, err
+	}
+	h.find = func(id string) (*install.Installation, error) { return install.FindAllUsers(id, name) }
+	h.uninstall = func(ctx context.Context, id string, first func(context.Context) error) error {
+		return install.UninstallAllUsers(ctx, id, name, &install.UninstallOptions{OnUninstall: first})
+	}
+	os.Exit(h.run(context.Background(), os.Args[1:]))
+}
+
+// MainAllUsersUninstall is the uninstall.exe of a program that
+// MainAllUsers installed. id and name are that program's App.ID and
+// App.Name.
+//
+// Experimental: new in 1.3.
+func MainAllUsersUninstall(id, name string) {
+	safeDLLs()
+	os.Exit(allUsersHost(id, name).run(context.Background(), os.Args[1:]))
+}
+
+// allUsersHost is what MainAllUsers and MainAllUsersUninstall share.
+func allUsersHost(id, name string) host {
+	return host{
+		elevated: privilege.Elevated,
+		find:     func(id string) (*install.Installation, error) { return install.FindAllUsers(id, name) },
+		install:  install.InstallAllUsers,
+		uninstall: func(ctx context.Context, id string, first func(context.Context) error) error {
+			return install.UninstallAllUsers(ctx, id, name, &install.UninstallOptions{OnUninstall: first})
+		},
+		cleanup: func(context.Context, string) error { return nil }, // of which user?
+		running: running,
+		version: fileVersion,
+		window:  &taskDialog{},
+		stderr:  os.Stderr,
+		allUsers: &allUsers{
+			id: id,
+			prepare: func() error {
+				// The runtime has read it already.
+				if os.Getenv("GODEBUG") != "" {
+					return errors.New("the environment variable GODEBUG is set")
+				}
+				return errors.Join(privilege.ResetEnv(), privilege.OwnAsAdministrators())
+			},
+			inPlace: func() error { return inPlace(name) },
+		},
+	}
+}
+
+// inPlace checks that this program is Program Files\<name>\uninstall.exe
+// and that only administrators can change it. Anybody can make a copy of
+// it elsewhere, with a record beside it that names what they like, and ask
+// an administrator to start that.
+func inPlace(name string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	pf, err := win32.SHGetKnownFolderPath(&win32.FOLDERID_ProgramFiles, win32.KF_FLAG_DONT_VERIFY)
+	if err != nil {
+		return err
+	}
+	if want := filepath.Join(pf, name, "uninstall.exe"); !strings.EqualFold(exe, want) {
+		return fmt.Errorf("%s is not %s", exe, want)
+	}
+	return elevate.CheckPath(exe)
+}
+
+func safeDLLs() {
 	// First of all: a setup program runs from the Downloads folder, where
 	// a web page can have put a DLL with a system DLL's name. radlib
 	// loads its DLLs from System32 by itself; this also covers those that
@@ -36,7 +122,6 @@ func Main() {
 		win32.MessageBox(0, "Setup cannot start safely: "+err.Error(), "Setup", 0x10) // MB_ICONERROR
 		os.Exit(exitFailed)
 	}
-	os.Exit(run())
 }
 
 func run() int {

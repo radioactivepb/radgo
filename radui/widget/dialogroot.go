@@ -108,9 +108,14 @@ func (r *Root) windowApp() *window.App {
 // main window. While w shows, each dialog window opened from then on is
 // owned by it (window.Options.Owner): the desktop places the dialog
 // over w and keeps it above (sway still raises a window that is
-// clicked), and it hides and shows with w. It is not modal. When w is hidden or closed at the time a dialog opens, and
-// after SetDialogOwner(nil), the dialog is an ordinary window, as
-// without it. Dialogs that are already open stay as they are.
+// clicked), and it hides and shows with w. It is not modal. When w is
+// hidden or closed at the time a dialog opens, and after
+// SetDialogOwner(nil), the dialog is an ordinary window, as without it.
+// Dialogs that are already open stay as they are.
+//
+// A loop of your own must call Step(nil) of the Root of w before that of
+// r, as Run does. Otherwise a dialog that opens together with w can be on
+// screen first, and not every desktop then puts it above w.
 //
 // Closing w closes its dialogs, and then each one's OnCancel is posted,
 // so Alert's onOK runs and Confirm's and Prompt's callbacks get false.

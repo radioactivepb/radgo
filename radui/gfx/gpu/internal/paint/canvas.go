@@ -39,6 +39,10 @@ type Canvas struct {
 	backdropUsed   bool           // by this frame
 	backdropOpaque opaqueArea
 
+	cut       []cutPart      // see Cut
+	kept      device.Texture // their pixels
+	cutOpaque opaqueArea
+
 	tables   map[uint64]uint32 // where the frame has gradients' tables
 	uploaded map[*picture]bool // again, see Painter.picture
 	added    []maskKey         // to the atlas, by this frame
@@ -135,6 +139,10 @@ func (c *Canvas) Resize(w, h int) error {
 func (c *Canvas) Close() {
 	c.backdropUsed = false
 	c.dropBackdrop()
+	if c.kept != nil {
+		c.kept.Free()
+		c.kept = nil
+	}
 	if c.base.texture != nil {
 		c.base.texture.Free()
 		c.base.texture = nil
@@ -181,9 +189,10 @@ func (c *Canvas) End(finish func(f *device.Frame)) (device.Ticket, error) {
 		if finish != nil {
 			finish(c.f)
 		}
+		c.uncut()
 		t, c.err = c.p.dev.Submit(c.f)
 	}
-	c.f = nil
+	c.f, c.cut = nil, c.cut[:0]
 	c.settle()
 	c.dropBackdrop()
 	c.p.end(c, c.err == nil)

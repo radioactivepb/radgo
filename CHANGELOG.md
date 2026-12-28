@@ -14,6 +14,39 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## Unreleased
+
+### RadLib
+
+#### Added
+
+- sys/nowplaying (Experimental): `Options.ArtHeader` is sent with a cover that the Session downloads on macOS, so that servers that refuse Go's User-Agent give it (#710).
+- sys/dbusapp (new, Experimental): the desktop starts a program, opens files with it and runs its actions over D-Bus, with the activation token that a window needs to come to the front on Wayland (#691).
+- image/svg (Experimental): `Options.ClassColors` draws KDE's one-colour icons in the text colour (#692).
+
+#### Changed
+
+- text/vt: `ImageView.Col` is the column of a picture in the view asked for, and `Screen.Images` gives a placement the same pointer in every call, so a front end can keep what it scaled by it (#697).
+
+### RadUI
+
+#### Added
+
+- window (Experimental): `Options.Corners` and `Window.SetCorners` make a window's corners square or round, where the system can (#701).
+- widget (Experimental): `TitleBar.SetWindowButtons` and `WindowButtons` give the title bar the app's own window buttons, or its own three in another order (#704).
+
+#### Changed
+
+- window: a window whose title bar the app draws, or that has none, gets round corners where the desktop's own windows have them: on Windows 11, and on Wayland under GNOME and under KDE Plasma with Breeze (#701). `Options.Corners` keeps them square.
+- widget: `TitleBar` keeps its window buttons at the end of the bar without a Spacer too (#701).
+
+#### Fixed
+
+- widget/terminal: after very fast size jumps the prompt no longer reads "<" for up to two seconds, in a window with no room for it or when bash misses a new size (#160).
+- a11y: Narrator no longer says "link" a second time when scan mode comes up to a link on Windows (#316).
+- a11y: VoiceOver says the row with the cursor when it comes back to a terminal from another program, and no longer reads all of the terminal from the top (PR 699).
+- a11y: VoiceOver says all that is erased from a command line after the Tab key completed a name (PR 698).
+
 ## 1.2.0 (2026-12-26)
 
 Release notes: [release/v1.2.0-notes.md](release/v1.2.0-notes.md).

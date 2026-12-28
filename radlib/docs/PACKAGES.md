@@ -187,6 +187,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`sys/atomicfile`](../sys/atomicfile) | replaces a file's contents so that a crash, a power cut or a full disk never leaves it empty or half written: readers see either the whole old file or the whole new one. |
 | [`sys/autostart`](../sys/autostart) | starts a program when the user logs in. |
 | [`sys/dbus`](../sys/dbus) | is a small D-Bus implementation for the session and system buses: authentication, method calls, signals, exported objects and the full type system (see Decoder.Value for the Go types each D-Bus type maps to). |
+| [`sys/dbusapp`](../sys/dbusapp) | lets the desktop start a program, open files with it and run its actions over D-Bus. |
 | [`sys/dirs`](../sys/dirs) | finds the standard places for an application's files and the user's own folders. |
 | [`sys/elevate`](../sys/elevate) | runs a helper program with administrator rights through the platform's own prompt, and talks to it over a private channel: polkit's pkexec on Linux, User Account Control on Windows and Authorization Services on macOS. |
 | [`sys/ffi`](../sys/ffi) | calls C functions in system libraries from pure Go, without cgo. |

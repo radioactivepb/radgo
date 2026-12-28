@@ -23,6 +23,16 @@ type Options struct {
 	// specificity; a rule here overrides them with a higher one or with
 	// !important.
 	Sheets []*cascade.Sheet
+	// ClassColors sets the CSS color of the elements of a class, by the
+	// class's name, for icons that are drawn in a color of the program's:
+	// see Icons in the text color in the package documentation. It takes
+	// the place of what the document's own <style> elements say for the
+	// class. The style attribute of an element still wins, and so does a
+	// rule with a higher specificity or !important. SVG images inside the
+	// document keep their colors.
+	//
+	// Experimental: new in 1.3.
+	ClassColors map[string]gfx.Color
 	// Parent is the style of the element around an inline SVG, from the
 	// page's own cascade. The <svg> inherits from it: its color, which
 	// currentColor means, fonts, custom properties and language. If the

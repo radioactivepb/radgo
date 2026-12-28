@@ -135,8 +135,8 @@ func ffmpegOrder(t *testing.T, file string) (decoded, shown []int32, pts []int64
 	if err != nil {
 		t.Fatalf("ffprobe: %v", err)
 	}
-	for _, m := range regexp.MustCompile(`(?m)^-?\d+$`).FindAll(out, -1) {
-		n, _ := strconv.ParseInt(string(m), 10, 64)
+	for _, m := range regexp.MustCompile(`(?m)^(-?\d+)\r?$`).FindAllSubmatch(out, -1) {
+		n, _ := strconv.ParseInt(string(m[1]), 10, 64)
 		pts = append(pts, n)
 	}
 	return decoded, shown, pts

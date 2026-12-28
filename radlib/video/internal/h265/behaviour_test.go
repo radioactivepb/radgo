@@ -3,6 +3,7 @@ package h265
 // The picture buffer on streams made for one rule each.
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -330,6 +331,9 @@ func TestFFmpegBehaviour(t *testing.T) {
 			if err != nil {
 				t.Logf("ffmpeg: %v", err)
 			}
+			if bytes.Contains(out, []byte("Error constructing the frame RPS")) {
+				t.Skip("this version of ffmpeg makes up no lost pictures, and leaves out those that need them")
+			}
 			_, c := decodeFrames(t, sets, tc.frames)
 			// The lines of the decoder that probed the file have another
 			// address than those of the one that decodes it.
@@ -351,7 +355,7 @@ func TestFFmpegBehaviour(t *testing.T) {
 	}
 }
 
-var contextLine = regexp.MustCompile(`(?m)^\[hevc @ (0x[0-9a-f]+)\] (?:Decoded|Output) frame with POC (?:\d+/)?-?\d+\.`)
+var contextLine = regexp.MustCompile(`(?m)^\[hevc @ ((?:0x)?[0-9a-fA-F]+)\] (?:Decoded|Output) frame with POC (?:\d+/)?-?\d+\.`)
 
 // A stream that keeps more pictures than its buffer holds is refused or has
 // pictures taken away, and no more.

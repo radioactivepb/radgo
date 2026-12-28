@@ -2,6 +2,7 @@ package paint
 
 import (
 	"image"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -71,12 +72,12 @@ func TestShare(t *testing.T) {
 	defer p.Close()
 	c := newCanvas(t, p, w, h)
 	defer c.Close()
-	released := 0
+	var released atomic.Int32 // by the timer of takeBack too
 	for i, f := range []video.Format{video.NV12, video.P010} {
 		// The picture is a part of what the decoder has.
 		all := newFrame(t, f, w+16, h+8, uint64(i))
 		at := image.Pt(6, 4)
-		v := &video.Frame{Width: w - 1, Height: h - 1, Format: f, Stride: all.Stride, OnRelease: func(*video.Frame) { released++ }}
+		v := &video.Frame{Width: w - 1, Height: h - 1, Format: f, Stride: all.Stride, OnRelease: func(*video.Frame) { released.Add(1) }}
 		v.Planes[0] = all.Planes[0][at.Y*all.Stride[0]+at.X*f.SampleBytes():]
 		v.Planes[1] = all.Planes[1][at.Y/2*all.Stride[1]+at.X*f.SampleBytes():]
 		handle := uintptr(i + 1)
@@ -111,18 +112,18 @@ func TestShare(t *testing.T) {
 			t.Errorf("%v: %d frames in the memory", f, d.refills)
 		}
 		v.Release()
-		if released != i {
+		if int(released.Load()) != i {
 			t.Errorf("%v: released while the card draws with it", f)
 		}
 		p.takeBack()
 		p.mu.Lock()
 		d.hold = false
 		p.mu.Unlock()
-		released := func() bool { p.mu.Lock(); defer p.mu.Unlock(); return len(p.lent) == 0 }
-		for end := time.Now().Add(5 * time.Second); !released() && time.Now().Before(end); {
+		back := func() bool { p.mu.Lock(); defer p.mu.Unlock(); return len(p.lent) == 0 }
+		for end := time.Now().Add(5 * time.Second); !back() && time.Now().Before(end); {
 			time.Sleep(5 * time.Millisecond) // it comes by itself
 		}
-		if !released() {
+		if !back() {
 			t.Errorf("%v: still kept", f)
 		}
 	}

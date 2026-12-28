@@ -419,7 +419,7 @@ func FuzzPacket(f *testing.F) {
 		for _, p := range [][]byte{p, q, p} {
 			d.checked = false
 			n, err := d.Decode(p)
-			if err == nil && (n == 0 || n*d.format.Channels != len(d.pcm)) {
+			if err == nil && n*d.format.Channels != len(d.pcm) { // 0 if it has only frames of other programs
 				t.Fatal(n, len(d.pcm))
 			}
 			for _, v := range d.pcm {

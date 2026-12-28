@@ -172,7 +172,7 @@ func loadClip(t testing.TB, path string, data *bytes.Buffer) *clip {
 	if c.track.Codec == media.CodecVP9 {
 		decoder = append(decoder, "-c:v", "libvpx-vp9") // ffmpeg's own shows every layer of a picture
 	}
-	raw := ffmpeg(t, append(decoder, "-i", path, "-autoscale", "0", "-fps_mode", "passthrough", "-f", "rawvideo", "-")...)
+	raw := ffmpeg(t, append(decoder, "-i", path, "-noautoscale", "-fps_mode", "passthrough", "-f", "rawvideo", "-")...)
 	wide := 1
 	if c.pics[0].bits > 8 {
 		wide = 2

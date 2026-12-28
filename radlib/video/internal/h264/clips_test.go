@@ -232,8 +232,6 @@ func ffmpegMarks(t testing.TB, path string) []marks {
 				n, _ := strconv.Atoi(e[2])
 				poc, _ := strconv.Atoi(e[3])
 				m = append(m, ref{long: long, num: n, poc: poc})
-			} else {
-				flush()
 			}
 		}
 	}

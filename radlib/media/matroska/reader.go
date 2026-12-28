@@ -1,6 +1,7 @@
 package matroska
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -110,6 +111,10 @@ type Reader struct {
 	cuesRead bool
 	firstClu int64 // offset of the first cluster
 
+	chaptersPos  int64 // -1 if unknown
+	chaptersRead bool
+	chapterList  []media.Chapter
+
 	// Cluster state.
 	inCluster  bool
 	clusterEnd int64 // -1 for unknown size
@@ -163,7 +168,7 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 	if opt != nil {
 		o = *opt
 	}
-	rd := &Reader{er: NewElementReader(r), tinfo: map[uint64]*trackInfo{}, tsScale: 1000000, cuesPos: -1, segEnd: -1, firstClu: -1,
+	rd := &Reader{er: NewElementReader(r), tinfo: map[uint64]*trackInfo{}, tsScale: 1000000, cuesPos: -1, segEnd: -1, firstClu: -1, chaptersPos: -1,
 		maxHeader:  limit(o.MaxHeader, DefaultMaxHeader),
 		maxPrivate: limit(o.MaxHeader, maxPrivateTotal),
 		maxBlock:   limit(o.MaxPacket, DefaultMaxPacket),
@@ -261,8 +266,11 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 						}
 						return nil
 					})
-					if sid == idCues && pos >= 0 {
+					switch {
+					case sid == idCues && pos >= 0:
 						seekCues = rd.segStart + pos
+					case sid == idChapters && pos >= 0:
+						rd.chaptersPos = rd.segStart + pos
 					}
 					return nil
 				})
@@ -272,6 +280,20 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 			if err != nil {
 				return nil, pkgError(err)
 			}
+		case idChapters:
+			// Too large a list is left out, as it is not needed to play.
+			if e.Size > rd.maxHeader {
+				rd.chaptersRead = true
+				if err := er.Skip(e.Size); err != nil {
+					return nil, pkgError(err)
+				}
+				break
+			}
+			p, err := er.Payload(e, rd.maxHeader)
+			if err != nil {
+				return nil, err
+			}
+			rd.parseChapters(p)
 		default:
 			if err := er.Skip(e.Size); err != nil {
 				return nil, pkgError(err)
@@ -368,6 +390,8 @@ func (rd *Reader) parseTracks(p []byte) error {
 				}
 			case idFlagDefault:
 				t.Default = readUint(d) != 0
+			case idFlagForced:
+				t.Forced = readUint(d) != 0
 			case idFlagLacing:
 				ti.lacing = readUint(d) != 0
 			case idDefaultDuration:
@@ -642,6 +666,12 @@ func codecName(id string) string {
 		return media.CodecALAC
 	case id == "A_MPEG/L3":
 		return media.CodecMP3
+	case id == "A_AC3", id == "A_AC3/BSID9", id == "A_AC3/BSID10":
+		return media.CodecAC3
+	case id == "A_EAC3":
+		return media.CodecEAC3
+	case id == "S_TEXT/ASS", id == "S_TEXT/SSA", id == "S_ASS", id == "S_SSA":
+		return media.CodecASS
 	case strings.HasPrefix(id, "A_PCM/"):
 		return media.CodecPCM
 	case id == "V_AV1":
@@ -679,6 +709,16 @@ func codecID(t media.Track) string {
 		return "A_ALAC"
 	case media.CodecMP3:
 		return "A_MPEG/L3"
+	case media.CodecAC3:
+		return "A_AC3"
+	case media.CodecEAC3:
+		return "A_EAC3"
+	case media.CodecASS:
+		// The older format has styles of its own kind.
+		if bytes.Contains(t.CodecPrivate, []byte("[V4 Styles]")) {
+			return "S_TEXT/SSA"
+		}
+		return "S_TEXT/ASS"
 	case media.CodecPCM:
 		switch {
 		case t.PCM.Float:
@@ -941,6 +981,14 @@ func (rd *Reader) step() error {
 	}
 	if e.Size < 0 {
 		return ErrFormat
+	}
+	if e.ID == idChapters && !rd.chaptersRead && e.Size <= rd.maxHeader {
+		p, err := er.Payload(e, rd.maxHeader)
+		if err != nil {
+			return eofOK(err)
+		}
+		rd.parseChapters(p)
+		return nil
 	}
 	if e.ID == idCues && !rd.cuesRead && e.Size <= rd.maxHeader {
 		p, err := er.Payload(e, rd.maxHeader)

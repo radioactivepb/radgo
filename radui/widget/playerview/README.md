@@ -83,7 +83,7 @@ func main() {
 
 
 <a name="PlayerView"></a>
-## type [PlayerView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/playerview/playerview.go#L66-L109>)
+## type PlayerView
 
 PlayerView shows what a player.Player plays, with controls over the lower edge: a seek bar with the chapters marked, play and pause, volume, subtitles, a menu for speed, sound track and chapters, and full screen. While a video plays they fade away, and the pointer with them, once the pointer has rested for a while.
 
@@ -119,7 +119,7 @@ type PlayerView struct {
 ```
 
 <a name="New"></a>
-### func [New](<https://git.radon.win/radon/radgo/blob/main/radui/widget/playerview/playerview.go#L112>)
+### func New
 
 ```go
 func New(p *player.Player) *PlayerView
@@ -128,7 +128,7 @@ func New(p *player.Player) *PlayerView
 New returns a PlayerView for p, which may be nil. It doesn't close p.
 
 <a name="PlayerView.Access"></a>
-### func (\*PlayerView) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/playerview/playerview.go#L576>)
+### func (\*PlayerView) Access
 
 ```go
 func (w *PlayerView) Access(c *widget.AccessContext)
@@ -137,7 +137,7 @@ func (w *PlayerView) Access(c *widget.AccessContext)
 Access implements widget.Accessible.
 
 <a name="PlayerView.Arrange"></a>
-### func (\*PlayerView) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/playerview/playerview.go#L543>)
+### func (\*PlayerView) Arrange
 
 ```go
 func (w *PlayerView) Arrange()
@@ -146,7 +146,7 @@ func (w *PlayerView) Arrange()
 Arrange implements widget.Widget.
 
 <a name="PlayerView.Attached"></a>
-### func (\*PlayerView) [Attached](<https://git.radon.win/radon/radgo/blob/main/radui/widget/playerview/playerview.go#L209>)
+### func (\*PlayerView) Attached
 
 ```go
 func (w *PlayerView) Attached()
@@ -155,7 +155,7 @@ func (w *PlayerView) Attached()
 Attached implements widget.Attacher.
 
 <a name="PlayerView.ControlsShown"></a>
-### func (\*PlayerView) [ControlsShown](<https://git.radon.win/radon/radgo/blob/main/radui/widget/playerview/playerview.go#L180>)
+### func (\*PlayerView) ControlsShown
 
 ```go
 func (w *PlayerView) ControlsShown() bool
@@ -164,7 +164,7 @@ func (w *PlayerView) ControlsShown() bool
 ControlsShown reports whether the controls show, or are about to.
 
 <a name="PlayerView.Cursor"></a>
-### func (\*PlayerView) [Cursor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/playerview/playerview.go#L568>)
+### func (\*PlayerView) Cursor
 
 ```go
 func (w *PlayerView) Cursor() window.Cursor
@@ -173,7 +173,7 @@ func (w *PlayerView) Cursor() window.Cursor
 Cursor implements widget.Cursorer.
 
 <a name="PlayerView.Detached"></a>
-### func (\*PlayerView) [Detached](<https://git.radon.win/radon/radgo/blob/main/radui/widget/playerview/playerview.go#L215>)
+### func (\*PlayerView) Detached
 
 ```go
 func (w *PlayerView) Detached()
@@ -182,7 +182,7 @@ func (w *PlayerView) Detached()
 Detached implements widget.Detacher.
 
 <a name="PlayerView.Event"></a>
-### func (\*PlayerView) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/playerview/playerview.go#L579>)
+### func (\*PlayerView) Event
 
 ```go
 func (w *PlayerView) Event(e widget.Event) bool
@@ -191,7 +191,7 @@ func (w *PlayerView) Event(e widget.Event) bool
 Event implements widget.Widget.
 
 <a name="PlayerView.Intercepts"></a>
-### func (\*PlayerView) [Intercepts](<https://git.radon.win/radon/radgo/blob/main/radui/widget/playerview/playerview.go#L565>)
+### func (\*PlayerView) Intercepts
 
 ```go
 func (w *PlayerView) Intercepts(p gfx.Point) bool
@@ -200,7 +200,7 @@ func (w *PlayerView) Intercepts(p gfx.Point) bool
 Intercepts implements widget.Interceptor: controls that don't show get no presses.
 
 <a name="PlayerView.Measure"></a>
-### func (\*PlayerView) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/playerview/playerview.go#L538>)
+### func (\*PlayerView) Measure
 
 ```go
 func (w *PlayerView) Measure(c widget.Constraints) widget.Size
@@ -209,7 +209,7 @@ func (w *PlayerView) Measure(c widget.Constraints) widget.Size
 Measure implements widget.Widget.
 
 <a name="PlayerView.PaintOver"></a>
-### func (\*PlayerView) [PaintOver](<https://git.radon.win/radon/radgo/blob/main/radui/widget/playerview/playerview.go#L697>)
+### func (\*PlayerView) PaintOver
 
 ```go
 func (w *PlayerView) PaintOver(p *widget.Painter)
@@ -218,7 +218,7 @@ func (w *PlayerView) PaintOver(p *widget.Painter)
 PaintOver implements widget.OverPainter: it says why nothing plays.
 
 <a name="PlayerView.Player"></a>
-### func (\*PlayerView) [Player](<https://git.radon.win/radon/radgo/blob/main/radui/widget/playerview/playerview.go#L151>)
+### func (\*PlayerView) Player
 
 ```go
 func (w *PlayerView) Player() *player.Player
@@ -227,7 +227,7 @@ func (w *PlayerView) Player() *player.Player
 Player returns the player, or nil.
 
 <a name="PlayerView.SetPlayer"></a>
-### func (\*PlayerView) [SetPlayer](<https://git.radon.win/radon/radgo/blob/main/radui/widget/playerview/playerview.go#L155>)
+### func (\*PlayerView) SetPlayer
 
 ```go
 func (w *PlayerView) SetPlayer(p *player.Player)
@@ -236,7 +236,7 @@ func (w *PlayerView) SetPlayer(p *player.Player)
 SetPlayer shows another player, or none for nil. The one before is neither paused nor closed.
 
 <a name="PlayerView.ShowControls"></a>
-### func (\*PlayerView) [ShowControls](<https://git.radon.win/radon/radgo/blob/main/radui/widget/playerview/playerview.go#L169>)
+### func (\*PlayerView) ShowControls
 
 ```go
 func (w *PlayerView) ShowControls()
@@ -245,7 +245,7 @@ func (w *PlayerView) ShowControls()
 ShowControls brings the controls back, as a movement of the pointer does.
 
 <a name="PlayerView.View"></a>
-### func (\*PlayerView) [View](<https://git.radon.win/radon/radgo/blob/main/radui/widget/playerview/playerview.go#L148>)
+### func (\*PlayerView) View
 
 ```go
 func (w *PlayerView) View() *videoview.View

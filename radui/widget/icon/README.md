@@ -115,7 +115,7 @@ var (
 ```
 
 <a name="Lookup"></a>
-## func [Lookup](<https://git.radon.win/radon/radgo/blob/main/radui/widget/icon/icon.go#L165>)
+## func Lookup
 
 ```go
 func Lookup(name string) (widget.Icon, bool)
@@ -163,7 +163,7 @@ no icon nope
 </details>
 
 <a name="Names"></a>
-## func [Names](<https://git.radon.win/radon/radgo/blob/main/radui/widget/icon/icon.go#L172>)
+## func Names
 
 ```go
 func Names() []string

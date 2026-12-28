@@ -2035,7 +2035,7 @@ var Inf = math.Inf(1)
 ```
 
 <a name="Bind"></a>
-## func [Bind](<https://git.radon.win/radon/radgo/blob/main/radui/widget/binding.go#L234>)
+## func Bind
 
 ```go
 func Bind[T any](v *Value[T], apply func(T)) (edited func(T), unbind func())
@@ -2104,7 +2104,7 @@ false
 </details>
 
 <a name="CalendarIcon"></a>
-## func [CalendarIcon](<https://git.radon.win/radon/radgo/blob/main/radui/widget/datepicker.go#L246>)
+## func CalendarIcon
 
 ```go
 func CalendarIcon(p *Painter, r gfx.Rect, c gfx.Color)
@@ -2113,7 +2113,7 @@ func CalendarIcon(p *Painter, r gfx.Rect, c gfx.Color)
 CalendarIcon draws a small calendar sheet filling r in colour c.
 
 <a name="DecodeAnimation"></a>
-## func [DecodeAnimation](<https://git.radon.win/radon/radgo/blob/main/radui/widget/animimage.go#L46>)
+## func DecodeAnimation
 
 ```go
 func DecodeAnimation(data []byte, opt *AnimationOptions) (*anim.Animation, error)
@@ -2176,7 +2176,7 @@ func main() {
 </details>
 
 <a name="EaseIn"></a>
-## func [EaseIn](<https://git.radon.win/radon/radgo/blob/main/radui/widget/anim.go#L22>)
+## func EaseIn
 
 ```go
 func EaseIn(t float64) float64
@@ -2185,7 +2185,7 @@ func EaseIn(t float64) float64
 EaseIn is the Easing that starts slowly and speeds up (a cubic), for things that leave.
 
 <a name="EaseInOut"></a>
-## func [EaseInOut](<https://git.radon.win/radon/radgo/blob/main/radui/widget/anim.go#L37>)
+## func EaseInOut
 
 ```go
 func EaseInOut(t float64) float64
@@ -2194,7 +2194,7 @@ func EaseInOut(t float64) float64
 EaseInOut is the Easing that speeds up, then slows down (a cubic), for things that move from one place to another. Root.Tween uses it when given nil.
 
 <a name="EaseOut"></a>
-## func [EaseOut](<https://git.radon.win/radon/radgo/blob/main/radui/widget/anim.go#L29>)
+## func EaseOut
 
 ```go
 func EaseOut(t float64) float64
@@ -2203,7 +2203,7 @@ func EaseOut(t float64) float64
 EaseOut is the Easing that starts fast and slows down to rest (a cubic), for things that arrive: the usual choice in a UI.
 
 <a name="Grow"></a>
-## func [Grow](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L889>)
+## func Grow
 
 ```go
 func Grow[W Widget](w W, f float64) W
@@ -2212,7 +2212,7 @@ func Grow[W Widget](w W, f float64) W
 Grow sets the flex grow factor of w and returns it, for building trees inline: Row(NewLabel("Name"), Grow(NewTextField(), 1)).
 
 <a name="Initials"></a>
-## func [Initials](<https://git.radon.win/radon/radgo/blob/main/radui/widget/avatar.go#L124>)
+## func Initials
 
 ```go
 func Initials(name string) string
@@ -2254,7 +2254,7 @@ J
 </details>
 
 <a name="InsertText"></a>
-## func [InsertText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinsert.go#L47>)
+## func InsertText
 
 ```go
 func InsertText(w Widget, s string) bool
@@ -2302,7 +2302,7 @@ false Price: €10
 </details>
 
 <a name="KeepTree"></a>
-## func [KeepTree](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keepstate.go#L517>)
+## func KeepTree
 
 ```go
 func KeepTree[N comparable](k *StateKeeper, key string, t *Tree[N], id func(N) string)
@@ -2313,7 +2313,7 @@ KeepTree restores which of t's nodes are expanded and keeps that under key. id n
 It is a function, not a method, because Go methods cannot have type parameters.
 
 <a name="Lerp"></a>
-## func [Lerp](<https://git.radon.win/radon/radgo/blob/main/radui/widget/anim.go#L112>)
+## func Lerp
 
 ```go
 func Lerp(a, b, t float64) float64
@@ -2322,7 +2322,7 @@ func Lerp(a, b, t float64) float64
 Lerp returns the value t of the way from a to b: a at 0, b at 1. t is not clamped, so an overshooting Easing carries past b.
 
 <a name="LerpRect"></a>
-## func [LerpRect](<https://git.radon.win/radon/radgo/blob/main/radui/widget/anim.go#L117>)
+## func LerpRect
 
 ```go
 func LerpRect(a, b gfx.Rect, t float64) gfx.Rect
@@ -2362,7 +2362,7 @@ func main() {
 </details>
 
 <a name="Linear"></a>
-## func [Linear](<https://git.radon.win/radon/radgo/blob/main/radui/widget/anim.go#L18>)
+## func Linear
 
 ```go
 func Linear(t float64) float64
@@ -2371,7 +2371,7 @@ func Linear(t float64) float64
 Linear is the Easing that moves at an even pace.
 
 <a name="Mix"></a>
-## func [Mix](<https://git.radon.win/radon/radgo/blob/main/radui/widget/painter.go#L279>)
+## func Mix
 
 ```go
 func Mix(a, b gfx.Color, t float64) gfx.Color
@@ -2380,7 +2380,7 @@ func Mix(a, b gfx.Color, t float64) gfx.Color
 Mix returns a blended toward b by t, channel by channel including alpha. t is clamped to [0, 1]: 0 gives a, 1 gives b.
 
 <a name="MoveRows"></a>
-## func [MoveRows](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list.go#L1250>)
+## func MoveRows
 
 ```go
 func MoveRows[T any](s []T, rows []int, to int) []T
@@ -2424,7 +2424,7 @@ func main() {
 </details>
 
 <a name="Run"></a>
-## func [Run](<https://git.radon.win/radon/radgo/blob/main/radui/widget/run.go#L31>)
+## func Run
 
 ```go
 func Run(app *window.App, roots ...*Root) error
@@ -2437,7 +2437,7 @@ Run must be called on the goroutine that made the app (see Threading in the pack
 Run is RunWith(context.Background(), app, nil, roots...). An app that needs its own loop can do the same with Root.Step, Root.Deadline and an Access.
 
 <a name="RunApp"></a>
-## func [RunApp](<https://git.radon.win/radon/radgo/blob/main/radui/widget/app.go#L198>)
+## func RunApp
 
 ```go
 func RunApp(ctx context.Context, opt *AppOptions, build func(r *Root) Widget) error
@@ -2500,7 +2500,7 @@ func main() {
 </details>
 
 <a name="RunWith"></a>
-## func [RunWith](<https://git.radon.win/radon/radgo/blob/main/radui/widget/run.go#L76>)
+## func RunWith
 
 ```go
 func RunWith(ctx context.Context, app *window.App, opt *RunOptions, roots ...*Root) error
@@ -2559,7 +2559,7 @@ func main() {
 </details>
 
 <a name="ShortcutOf"></a>
-## func [ShortcutOf](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keymap.go#L307>)
+## func ShortcutOf
 
 ```go
 func ShortcutOf(e *KeyEvent) (string, bool)
@@ -2568,7 +2568,7 @@ func ShortcutOf(e *KeyEvent) (string, bool)
 ShortcutOf returns the shortcut a key press makes, written as Action.SetShortcuts takes it, with Primary for the platform's main modifier: Command\-S on macOS and Control\-S elsewhere both give "Primary\+S". Control on macOS is "Ctrl", and the Super (Windows) key elsewhere is "Super". Caps Lock and Num Lock are ignored. It reports false for a release, a modifier key alone (Shift, Control, Alt, Super, Caps Lock, Num Lock) and an unknown key, which make no shortcut. A ShortcutEditor records shortcuts with it.
 
 <a name="SyncMenuItems"></a>
-## func [SyncMenuItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L239>)
+## func SyncMenuItems
 
 ```go
 func SyncMenuItems(items []*MenuItem)
@@ -2577,7 +2577,7 @@ func SyncMenuItems(items []*MenuItem)
 SyncMenuItems sets the fields of the items that show an action (made by Action.MenuItem), in items and their submenus, from their actions again, as radui's own menus do each time they show them. Code that shows items outside those menus calls it before it reads them: the tray glue in widget/tray does, before each look at its menu. Other items are left as they are; nil items are skipped. Call it on the UI goroutine.
 
 <a name="UpdateUndo"></a>
-## func [UpdateUndo](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L501>)
+## func UpdateUndo
 
 ```go
 func UpdateUndo(undo, redo *Action, s UndoState)
@@ -2648,7 +2648,7 @@ Undo false / Redo Rename true
 </details>
 
 <a name="ValidateAll"></a>
-## func [ValidateAll](<https://git.radon.win/radon/radgo/blob/main/radui/widget/validate.go#L52>)
+## func ValidateAll
 
 ```go
 func ValidateAll(w Widget) error
@@ -2715,7 +2715,7 @@ Enter a name
 </details>
 
 <a name="Walk"></a>
-## func [Walk](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L878>)
+## func Walk
 
 ```go
 func Walk(w Widget, fn func(Widget) bool)
@@ -2724,7 +2724,7 @@ func Walk(w Widget, fn func(Widget) bool)
 Walk calls fn for w and its descendants in paint order, skipping the subtree of any widget for which fn returns false.
 
 <a name="WithMargin"></a>
-## func [WithMargin](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L895>)
+## func WithMargin
 
 ```go
 func WithMargin[W Widget](w W, m Insets) W
@@ -2733,7 +2733,7 @@ func WithMargin[W Widget](w W, m Insets) W
 WithMargin sets w's margin and returns it.
 
 <a name="WithSize"></a>
-## func [WithSize](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L907>)
+## func WithSize
 
 ```go
 func WithSize[W Widget](w W, width, height float64) W
@@ -2742,7 +2742,7 @@ func WithSize[W Widget](w W, width, height float64) W
 WithSize fixes w's measured width and height where they are positive.
 
 <a name="WithTooltip"></a>
-## func [WithTooltip](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L901>)
+## func WithTooltip
 
 ```go
 func WithTooltip[W Widget](w W, tip string) W
@@ -2751,7 +2751,7 @@ func WithTooltip[W Widget](w W, tip string) W
 WithTooltip sets w's tooltip and returns it.
 
 <a name="Access"></a>
-## type [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/accessconn.go#L32-L46>)
+## type Access
 
 Access connects the roots of one app to the platform's accessibility service. It owns an a11y.Adapter, gives each root a window number, answers a11y.Options.Native for macOS, posts the adapter's requests and activity changes to the app's queue as events that Root.Step and Run handle, and sends each root's tree when it changed and an assistive technology listens.
 
@@ -2766,7 +2766,7 @@ type Access struct {
 ```
 
 <a name="OpenAccess"></a>
-### func [OpenAccess](<https://git.radon.win/radon/radgo/blob/main/radui/widget/accessconn.go#L89>)
+### func OpenAccess
 
 ```go
 func OpenAccess(ctx context.Context, app *window.App, opt *AccessOptions) (*Access, error)
@@ -2814,7 +2814,7 @@ func main() {
 </details>
 
 <a name="StartAccess"></a>
-### func [StartAccess](<https://git.radon.win/radon/radgo/blob/main/radui/widget/accessconn.go#L118>)
+### func StartAccess
 
 ```go
 func StartAccess(ctx context.Context, app *window.App, opt *AccessOptions) *Access
@@ -2866,7 +2866,7 @@ func main() {
 </details>
 
 <a name="Access.Add"></a>
-### func (\*Access) [Add](<https://git.radon.win/radon/radgo/blob/main/radui/widget/accessconn.go#L204>)
+### func (\*Access) Add
 
 ```go
 func (a *Access) Add(r *Root)
@@ -2875,7 +2875,7 @@ func (a *Access) Add(r *Root)
 Add makes r accessible. Adding a root that is already in a is harmless; a root in another Access moves to a. A root leaves its Access by itself when its window closes: at once when Root.Step closes it on a close request, else (the app closed the window itself) at the root's next Step(nil), which Run calls every turn. After Close, and on a nil \*Access, Add does nothing. A Root without a window (NewDialogRoot) is not shown to assistive technologies itself; its dialog windows are.
 
 <a name="Access.Close"></a>
-### func (\*Access) [Close](<https://git.radon.win/radon/radgo/blob/main/radui/widget/accessconn.go#L220>)
+### func (\*Access) Close
 
 ```go
 func (a *Access) Close()
@@ -2884,7 +2884,7 @@ func (a *Access) Close()
 Close cancels an opening still under way and waits for it to stop, then removes every root and unregisters the application. Call it on the UI goroutine; calling it again, or on a nil \*Access, does nothing.
 
 <a name="Access.Err"></a>
-### func (\*Access) [Err](<https://git.radon.win/radon/radgo/blob/main/radui/widget/accessconn.go#L187>)
+### func (\*Access) Err
 
 ```go
 func (a *Access) Err() error
@@ -2893,7 +2893,7 @@ func (a *Access) Err() error
 Err reports why the adapter could not be opened: nil while opening or once open, else a11y.Open's error. When Close stopped an opening still under way, that error wraps context.Canceled. On a nil \*Access it returns nil (OpenAccess has already returned the error). Any goroutine may call it.
 
 <a name="AccessActor"></a>
-## type [AccessActor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L30-L34>)
+## type AccessActor
 
 AccessActor widgets carry out assistive technologies' requests: key is \-1 for the widget itself, or the key of one of its virtual nodes. It reports whether it handled the request.
 
@@ -2906,7 +2906,7 @@ type AccessActor interface {
 ```
 
 <a name="AccessContext"></a>
-## type [AccessContext](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L37-L57>)
+## type AccessContext
 
 AccessContext is what Access fills in.
 
@@ -2921,7 +2921,7 @@ type AccessContext struct {
 ```
 
 <a name="AccessContext.FocusVirtual"></a>
-### func (\*AccessContext) [FocusVirtual](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L79>)
+### func (\*AccessContext) FocusVirtual
 
 ```go
 func (c *AccessContext) FocusVirtual(key int)
@@ -2930,7 +2930,7 @@ func (c *AccessContext) FocusVirtual(key int)
 FocusVirtual says that when the widget has the keyboard focus, the virtual node key is what is focused (the hovered menu item, the list's cursor row).
 
 <a name="AccessContext.Virtual"></a>
-### func (\*AccessContext) [Virtual](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L67>)
+### func (\*AccessContext) Virtual
 
 ```go
 func (c *AccessContext) Virtual(key int, bounds gfx.Rect) *a11y.Node
@@ -2939,7 +2939,7 @@ func (c *AccessContext) Virtual(key int, bounds gfx.Rect) *a11y.Node
 Virtual adds a child node for a part of the widget that is not a widget itself (a menu item, a tab, a list row). key identifies it in AccessRequest and must stay the same for the same part; bounds are in the widget's coordinates. It returns the node to fill in.
 
 <a name="AccessOptions"></a>
-## type [AccessOptions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/accessconn.go#L51-L58>)
+## type AccessOptions
 
 AccessOptions configures OpenAccess and StartAccess. A nil \*AccessOptions means the defaults. The callbacks of a11y.Options belong to Access, so they are not here.
 
@@ -2955,7 +2955,7 @@ type AccessOptions struct {
 ```
 
 <a name="Accessible"></a>
-## type [Accessible](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L20-L25>)
+## type Accessible
 
 Accessible widgets describe themselves to assistive technologies. Widgets that don't (layout containers, spacers) are left out of the accessibility tree and their children take their place.
 
@@ -2969,7 +2969,7 @@ type Accessible interface {
 ```
 
 <a name="Action"></a>
-## type [Action](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L30-L48>)
+## type Action
 
 Action is one command of an app, such as Save, Undo or Toggle Word Wrap, kept in one place and shown in several: menu items (Action.MenuItem), toolbar and other buttons (Action.ToolButton, Action.Button), the command palette (Action.Command, ActionCommands) and a keyboard shortcut (Root.AddActions). Each place takes the action's label, icon, shortcut, enabled and checked state from it, and runs it through Run, so disabling an action greys it out everywhere at the next frame and makes its shortcut do nothing.
 
@@ -3030,7 +3030,7 @@ Save 1 true
 </details>
 
 <a name="NewAction"></a>
-### func [NewAction](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L59>)
+### func NewAction
 
 ```go
 func NewAction(id, label string, run func()) *Action
@@ -3039,7 +3039,7 @@ func NewAction(id, label string, run func()) *Action
 NewAction returns an enabled action named label that calls run. id names the action for Root.ActionByID and for saved shortcut settings ("file.save"); it may be empty.
 
 <a name="Action.BindChecked"></a>
-### func (\*Action) [BindChecked](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L164>)
+### func (\*Action) BindChecked
 
 ```go
 func (a *Action) BindChecked(v *Value[bool]) (unbind func())
@@ -3048,7 +3048,7 @@ func (a *Action) BindChecked(v *Value[bool]) (unbind func())
 BindChecked keeps a checkable action's Checked and v in step until unbind: the action (and every item and button that shows it) takes v's state now and whenever it changes (as SetChecked), and Run, which a click on one of its items or its shortcut calls, sets v before OnRun is called. Binding again (or BindChecked(nil)) ends the previous binding. See Bind. Use it from the goroutine of the Roots that show the action.
 
 <a name="Action.Button"></a>
-### func (\*Action) [Button](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L259>)
+### func (\*Action) Button
 
 ```go
 func (a *Action) Button() *Button
@@ -3057,7 +3057,7 @@ func (a *Action) Button() *Button
 Button returns a new button that shows the action: its text and icon are the action's label and icon, it is disabled while the action is, it stays pressed while a checkable action is checked (and is then a toggle button to screen readers, which also hear the shortcut), and a click runs the action. Its text, Icon, Label, OnClick and disabled state follow the action; set them on the action, not the button. The button's Kind, layout fields and Tooltip are its own.
 
 <a name="Action.Checkable"></a>
-### func (\*Action) [Checkable](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L133>)
+### func (\*Action) Checkable
 
 ```go
 func (a *Action) Checkable() bool
@@ -3066,7 +3066,7 @@ func (a *Action) Checkable() bool
 Checkable reports whether the action is an on/off setting.
 
 <a name="Action.Checked"></a>
-### func (\*Action) [Checked](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L146>)
+### func (\*Action) Checked
 
 ```go
 func (a *Action) Checked() bool
@@ -3075,7 +3075,7 @@ func (a *Action) Checked() bool
 Checked reports whether a checkable action is on.
 
 <a name="Action.Command"></a>
-### func (\*Action) [Command](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L327>)
+### func (\*Action) Command
 
 ```go
 func (a *Action) Command() Command
@@ -3084,7 +3084,7 @@ func (a *Action) Command() Command
 Command returns a command palette entry for the action. Its Title, Shortcut, Disabled and Run follow the action: a CommandPalette sets them again from the action before it filters and while it shows.
 
 <a name="Action.Enabled"></a>
-### func (\*Action) [Enabled](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L121>)
+### func (\*Action) Enabled
 
 ```go
 func (a *Action) Enabled() bool
@@ -3093,7 +3093,7 @@ func (a *Action) Enabled() bool
 Enabled reports whether the action can run.
 
 <a name="Action.ID"></a>
-### func (\*Action) [ID](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L66>)
+### func (\*Action) ID
 
 ```go
 func (a *Action) ID() string
@@ -3102,7 +3102,7 @@ func (a *Action) ID() string
 ID returns the id given to NewAction.
 
 <a name="Action.Icon"></a>
-### func (\*Action) [Icon](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L80>)
+### func (\*Action) Icon
 
 ```go
 func (a *Action) Icon() Icon
@@ -3111,7 +3111,7 @@ func (a *Action) Icon() Icon
 Icon returns the action's icon, or nil.
 
 <a name="Action.Label"></a>
-### func (\*Action) [Label](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L69>)
+### func (\*Action) Label
 
 ```go
 func (a *Action) Label() string
@@ -3120,7 +3120,7 @@ func (a *Action) Label() string
 Label returns the action's name as shown in menus and read out.
 
 <a name="Action.MenuItem"></a>
-### func (\*Action) [MenuItem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L207>)
+### func (\*Action) MenuItem
 
 ```go
 func (a *Action) MenuItem() *MenuItem
@@ -3131,7 +3131,7 @@ MenuItem returns a new menu item that shows the action: its Label, Shortcut, Ico
 In a MenuBar the item's shortcut (the action's first) works as MenuItem.Shortcut does. Registering the action with Root.AddActions as well is harmless, and makes all its shortcuts work, also while the menu bar is hidden or absent.
 
 <a name="Action.Run"></a>
-### func (\*Action) [Run](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L171>)
+### func (\*Action) Run
 
 ```go
 func (a *Action) Run()
@@ -3140,7 +3140,7 @@ func (a *Action) Run()
 Run runs the action as a click on one of its items would: when it is enabled, it flips Checked if the action is checkable, then calls OnRun. It does nothing while the action is disabled.
 
 <a name="Action.SetCheckable"></a>
-### func (\*Action) [SetCheckable](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L138>)
+### func (\*Action) SetCheckable
 
 ```go
 func (a *Action) SetCheckable(on bool)
@@ -3149,7 +3149,7 @@ func (a *Action) SetCheckable(on bool)
 SetCheckable makes the action an on/off setting ("Word Wrap"): menu items show a check mark while it is checked, buttons stay pressed, and Run flips Checked before it calls OnRun.
 
 <a name="Action.SetChecked"></a>
-### func (\*Action) [SetChecked](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L150>)
+### func (\*Action) SetChecked
 
 ```go
 func (a *Action) SetChecked(on bool)
@@ -3158,7 +3158,7 @@ func (a *Action) SetChecked(on bool)
 SetChecked turns a checkable action on or off without running it. It is kept, but shown nowhere, while the action is not checkable.
 
 <a name="Action.SetEnabled"></a>
-### func (\*Action) [SetEnabled](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L125>)
+### func (\*Action) SetEnabled
 
 ```go
 func (a *Action) SetEnabled(on bool)
@@ -3167,7 +3167,7 @@ func (a *Action) SetEnabled(on bool)
 SetEnabled enables or disables the action. A disabled action is shown muted everywhere, and Run and its shortcuts do nothing.
 
 <a name="Action.SetIcon"></a>
-### func (\*Action) [SetIcon](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L85>)
+### func (\*Action) SetIcon
 
 ```go
 func (a *Action) SetIcon(ic Icon)
@@ -3176,7 +3176,7 @@ func (a *Action) SetIcon(ic Icon)
 SetIcon sets the icon shown in menus and on buttons; nil for none. Change the icon with SetIcon rather than by changing what a shown Icon draws, so that the places showing it repaint.
 
 <a name="Action.SetLabel"></a>
-### func (\*Action) [SetLabel](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L72>)
+### func (\*Action) SetLabel
 
 ```go
 func (a *Action) SetLabel(s string)
@@ -3185,7 +3185,7 @@ func (a *Action) SetLabel(s string)
 SetLabel renames the action ("Undo Typing").
 
 <a name="Action.SetShortcuts"></a>
-### func (\*Action) [SetShortcuts](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L99>)
+### func (\*Action) SetShortcuts
 
 ```go
 func (a *Action) SetShortcuts(s ...string)
@@ -3194,7 +3194,7 @@ func (a *Action) SetShortcuts(s ...string)
 SetShortcuts sets the keys that run the action where it is registered with Root.AddActions, in the form MenuItem.Shortcut takes ("Primary\+S", "Ctrl\+Shift\+Z", "F5"). Every shortcut works; the first is the one menus, buttons and the palette show. A shortcut window.ParseShortcut cannot read binds nothing, and is shown as written. No arguments clears them.
 
 <a name="Action.Shortcuts"></a>
-### func (\*Action) [Shortcuts](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L91>)
+### func (\*Action) Shortcuts
 
 ```go
 func (a *Action) Shortcuts() []string
@@ -3203,7 +3203,7 @@ func (a *Action) Shortcuts() []string
 Shortcuts returns the action's shortcuts, as given to SetShortcuts.
 
 <a name="Action.SplitButton"></a>
-### func (\*Action) [SplitButton](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menubutton.go#L124>)
+### func (\*Action) SplitButton
 
 ```go
 func (a *Action) SplitButton(items ...*MenuItem) *SplitButton
@@ -3254,7 +3254,7 @@ func main() {
 </details>
 
 <a name="Action.ToolButton"></a>
-### func (\*Action) [ToolButton](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L271>)
+### func (\*Action) ToolButton
 
 ```go
 func (a *Action) ToolButton() *Button
@@ -3263,7 +3263,7 @@ func (a *Action) ToolButton() *Button
 ToolButton returns a new flat button for a Toolbar that shows the action: its icon alone when the action has one (named by the label for screen readers, as NewIconButton's), else its label, with a tooltip of the label and shortcut ("Save (Ctrl\+S)"). It follows the action as Button's does, Tooltip included.
 
 <a name="AgedHost"></a>
-## type [AgedHost](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L2508-L2513>)
+## type AgedHost
 
 AgedHost hosts report how old their framebuffer's contents are (window.Window.FramebufferAge), so the root can repaint only what changed since.
 
@@ -3277,7 +3277,7 @@ type AgedHost interface {
 ```
 
 <a name="Align"></a>
-## type [Align](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L32>)
+## type Align
 
 Align positions a child along an axis.
 
@@ -3298,7 +3298,7 @@ const (
 ```
 
 <a name="AnimationOptions"></a>
-## type [AnimationOptions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/animimage.go#L28-L35>)
+## type AnimationOptions
 
 AnimationOptions holds the limits of DecodeAnimation. The zero value (or a nil pointer) uses the defaults.
 
@@ -3314,7 +3314,7 @@ type AnimationOptions struct {
 ```
 
 <a name="App"></a>
-## type [App](<https://git.radon.win/radon/radgo/blob/main/radui/widget/appwindows.go#L34-L56>)
+## type App
 
 App is the running app that RunApp drives: the windows it serves and what they share. Root.App returns it to code that runs in RunApp's windows, so a "New window" command, a pop\-out or a preferences window can open another window that runs in the same loop:
 
@@ -3337,7 +3337,7 @@ type App struct {
 ```
 
 <a name="App.Active"></a>
-### func (\*App) [Active](<https://git.radon.win/radon/radgo/blob/main/radui/widget/appwindows.go#L204>)
+### func (\*App) Active
 
 ```go
 func (a *App) Active() *Root
@@ -3346,7 +3346,7 @@ func (a *App) Active() *Root
 Active returns the Root of the window that last had the keyboard among the open ones, or else the one opened last; nil when no window is open. To bring a window to the front, call Activate on its window: r.Window().Activate("").
 
 <a name="App.DialogRoot"></a>
-### func (\*App) [DialogRoot](<https://git.radon.win/radon/radgo/blob/main/radui/widget/appwindows.go#L152>)
+### func (\*App) DialogRoot
 
 ```go
 func (a *App) DialogRoot() *Root
@@ -3359,7 +3359,7 @@ It is made on the first call and then kept. It has the App's theme, locale, Foll
 Call it on the UI goroutine.
 
 <a name="App.OpenWindow"></a>
-### func (\*App) [OpenWindow](<https://git.radon.win/radon/radgo/blob/main/radui/widget/appwindows.go#L115>)
+### func (\*App) OpenWindow
 
 ```go
 func (a *App) OpenWindow(o window.Options, build func(r *Root) Widget) (*Root, error)
@@ -3418,7 +3418,7 @@ func main() {
 </details>
 
 <a name="App.Quit"></a>
-### func (\*App) [Quit](<https://git.radon.win/radon/radgo/blob/main/radui/widget/appwindows.go#L260>)
+### func (\*App) Quit
 
 ```go
 func (a *App) Quit()
@@ -3427,7 +3427,7 @@ func (a *App) Quit()
 Quit ends RunApp once the current loop turn is over, with a nil error; RunApp then closes every window without asking their OnClose. To ask each window first, as the close button does, call Close on every Root in Roots instead: RunApp returns when the last one has closed. Functions posted to the Roots and not yet run when RunApp returns never run, and tasks still running are cancelled.
 
 <a name="App.Roots"></a>
-### func (\*App) [Roots](<https://git.radon.win/radon/radgo/blob/main/radui/widget/appwindows.go#L190>)
+### func (\*App) Roots
 
 ```go
 func (a *App) Roots() []*Root
@@ -3436,7 +3436,7 @@ func (a *App) Roots() []*Root
 Roots returns the Roots of the App's open windows, in the order they were opened. The slice is the caller's.
 
 <a name="App.SetFollowSystem"></a>
-### func (\*App) [SetFollowSystem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/appwindows.go#L237>)
+### func (\*App) SetFollowSystem
 
 ```go
 func (a *App) SetFollowSystem(on bool)
@@ -3445,7 +3445,7 @@ func (a *App) SetFollowSystem(on bool)
 SetFollowSystem turns Root.FollowSystem on or off in every open window and in those opened from now on (AppOptions.NoFollowSystem sets it at the start). An app that lets the user pick a scheme turns it off before SetTheme, or the desktop's scheme replaces the pick.
 
 <a name="App.SetLocale"></a>
-### func (\*App) [SetLocale](<https://git.radon.win/radon/radgo/blob/main/radui/widget/appwindows.go#L247>)
+### func (\*App) SetLocale
 
 ```go
 func (a *App) SetLocale(t locale.Tag)
@@ -3454,7 +3454,7 @@ func (a *App) SetLocale(t locale.Tag)
 SetLocale makes t the locale of every open window (Root.SetLocale) and of those opened from now on. Until it is called each window uses the environment's locale.
 
 <a name="App.SetTheme"></a>
-### func (\*App) [SetTheme](<https://git.radon.win/radon/radgo/blob/main/radui/widget/appwindows.go#L223>)
+### func (\*App) SetTheme
 
 ```go
 func (a *App) SetTheme(t *Theme)
@@ -3506,7 +3506,7 @@ func main() {
 </details>
 
 <a name="App.Theme"></a>
-### func (\*App) [Theme](<https://git.radon.win/radon/radgo/blob/main/radui/widget/appwindows.go#L219>)
+### func (\*App) Theme
 
 ```go
 func (a *App) Theme() *Theme
@@ -3515,7 +3515,7 @@ func (a *App) Theme() *Theme
 Theme returns the theme windows opened from now on start with: the one RunApp made or was given, or the last SetTheme's. A window that follows the desktop (Root.FollowSystem) shows that theme with the desktop's scheme and accent, so a Root's Theme may differ from it.
 
 <a name="AppOptions"></a>
-## type [AppOptions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/app.go#L27-L120>)
+## type AppOptions
 
 AppOptions configures RunApp. A nil \*AppOptions and the zero value mean a 640x480 window with no title, the system UI fonts in the Light scheme, following the desktop's light, dark and accent settings, and accessibility named after the program.
 
@@ -3664,7 +3664,7 @@ func main() {
 </details>
 
 <a name="AsyncImage"></a>
-## type [AsyncImage](<https://git.radon.win/radon/radgo/blob/main/radui/widget/asyncimage.go#L38-L67>)
+## type AsyncImage
 
 AsyncImage shows a picture loaded in the background from a source (a file path, or whatever its cache's Open understands): thumbnails in a file manager or gallery, chat avatars, cover art. It shows a placeholder until the picture comes, and the picture downsampled to the size it is shown at (in device pixels), from an ImageCache shared with other AsyncImages.
 
@@ -3729,7 +3729,7 @@ func main() {
 </details>
 
 <a name="NewAsyncImage"></a>
-### func [NewAsyncImage](<https://git.radon.win/radon/radgo/blob/main/radui/widget/asyncimage.go#L70>)
+### func NewAsyncImage
 
 ```go
 func NewAsyncImage(src any) *AsyncImage
@@ -3738,7 +3738,7 @@ func NewAsyncImage(src any) *AsyncImage
 NewAsyncImage returns an AsyncImage showing src once loaded.
 
 <a name="AsyncImage.Access"></a>
-### func (\*AsyncImage) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/asyncimage.go#L257>)
+### func (\*AsyncImage) Access
 
 ```go
 func (a *AsyncImage) Access(c *AccessContext)
@@ -3747,7 +3747,7 @@ func (a *AsyncImage) Access(c *AccessContext)
 Access describes the image as an image named by Base.Label, busy while it loads; without a label it is decoration and screen readers skip it.
 
 <a name="AsyncImage.Err"></a>
-### func (\*AsyncImage) [Err](<https://git.radon.win/radon/radgo/blob/main/radui/widget/asyncimage.go#L133>)
+### func (\*AsyncImage) Err
 
 ```go
 func (a *AsyncImage) Err() error
@@ -3756,7 +3756,7 @@ func (a *AsyncImage) Err() error
 Err returns the error of the last load that failed for the source shown, or nil.
 
 <a name="AsyncImage.Loaded"></a>
-### func (\*AsyncImage) [Loaded](<https://git.radon.win/radon/radgo/blob/main/radui/widget/asyncimage.go#L126>)
+### func (\*AsyncImage) Loaded
 
 ```go
 func (a *AsyncImage) Loaded() bool
@@ -3765,7 +3765,7 @@ func (a *AsyncImage) Loaded() bool
 Loaded reports whether the picture is shown (at some size).
 
 <a name="AsyncImage.Loading"></a>
-### func (\*AsyncImage) [Loading](<https://git.radon.win/radon/radgo/blob/main/radui/widget/asyncimage.go#L129>)
+### func (\*AsyncImage) Loading
 
 ```go
 func (a *AsyncImage) Loading() bool
@@ -3774,7 +3774,7 @@ func (a *AsyncImage) Loading() bool
 Loading reports whether a load is running.
 
 <a name="AsyncImage.Measure"></a>
-### func (\*AsyncImage) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/asyncimage.go#L143>)
+### func (\*AsyncImage) Measure
 
 ```go
 func (a *AsyncImage) Measure(c Constraints) Size
@@ -3783,7 +3783,7 @@ func (a *AsyncImage) Measure(c Constraints) Size
 Measure returns the smallest size c allows (Widget); see AsyncImage.
 
 <a name="AsyncImage.Paint"></a>
-### func (\*AsyncImage) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/asyncimage.go#L216>)
+### func (\*AsyncImage) Paint
 
 ```go
 func (a *AsyncImage) Paint(p *Painter)
@@ -3792,7 +3792,7 @@ func (a *AsyncImage) Paint(p *Painter)
 Paint draws the picture, or the placeholder, and starts the load (Widget).
 
 <a name="AsyncImage.Reload"></a>
-### func (\*AsyncImage) [Reload](<https://git.radon.win/radon/radgo/blob/main/radui/widget/asyncimage.go#L103>)
+### func (\*AsyncImage) Reload
 
 ```go
 func (a *AsyncImage) Reload()
@@ -3801,7 +3801,7 @@ func (a *AsyncImage) Reload()
 Reload drops the source's pictures from the cache and loads it again at the next paint, for a file that changed.
 
 <a name="AsyncImage.SetSource"></a>
-### func (\*AsyncImage) [SetSource](<https://git.radon.win/radon/radgo/blob/main/radui/widget/asyncimage.go#L82>)
+### func (\*AsyncImage) SetSource
 
 ```go
 func (a *AsyncImage) SetSource(src any)
@@ -3810,7 +3810,7 @@ func (a *AsyncImage) SetSource(src any)
 SetSource shows src instead, cancelling a load still running. Setting the source already shown does nothing (use Reload to load it again); nil shows the placeholder.
 
 <a name="AsyncImage.Source"></a>
-### func (\*AsyncImage) [Source](<https://git.radon.win/radon/radgo/blob/main/radui/widget/asyncimage.go#L77>)
+### func (\*AsyncImage) Source
 
 ```go
 func (a *AsyncImage) Source() any
@@ -3819,7 +3819,7 @@ func (a *AsyncImage) Source() any
 Source returns the source shown.
 
 <a name="Attacher"></a>
-## type [Attacher](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L446-L449>)
+## type Attacher
 
 Attacher is implemented by widgets that act when they join a Root's tree: start an animation, take the focus. Attached runs after the widget's descendants are attached, so Root and Theme work in it. Drop theme\-derived caches in ThemeChanged instead.
 
@@ -3831,7 +3831,7 @@ type Attacher interface {
 ```
 
 <a name="Avatar"></a>
-## type [Avatar](<https://git.radon.win/radon/radgo/blob/main/radui/widget/avatar.go#L54-L70>)
+## type Avatar
 
 Avatar is a round picture of a person or account, for chat and account lists: the person's image when it has one, else their initials on a colour picked from their name, so the same name always gets the same colour. An optional status dot at the bottom end corner shows presence (online, away, busy, offline). An avatar takes no input and no focus.
 
@@ -3857,7 +3857,7 @@ type Avatar struct {
 ```
 
 <a name="NewAvatar"></a>
-### func [NewAvatar](<https://git.radon.win/radon/radgo/blob/main/radui/widget/avatar.go#L73>)
+### func NewAvatar
 
 ```go
 func NewAvatar(name string) *Avatar
@@ -3899,7 +3899,7 @@ AL false
 </details>
 
 <a name="Avatar.Access"></a>
-### func (\*Avatar) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/avatar.go#L294>)
+### func (\*Avatar) Access
 
 ```go
 func (a *Avatar) Access(c *AccessContext)
@@ -3908,7 +3908,7 @@ func (a *Avatar) Access(c *AccessContext)
 Access describes the avatar as an image named by the name and described by the status (Accessible).
 
 <a name="Avatar.HasImage"></a>
-### func (\*Avatar) [HasImage](<https://git.radon.win/radon/radgo/blob/main/radui/widget/avatar.go#L114>)
+### func (\*Avatar) HasImage
 
 ```go
 func (a *Avatar) HasImage() bool
@@ -3917,7 +3917,7 @@ func (a *Avatar) HasImage() bool
 HasImage reports whether the avatar shows an image.
 
 <a name="Avatar.Measure"></a>
-### func (\*Avatar) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/avatar.go#L182>)
+### func (\*Avatar) Measure
 
 ```go
 func (a *Avatar) Measure(c Constraints) Size
@@ -3926,7 +3926,7 @@ func (a *Avatar) Measure(c Constraints) Size
 Measure returns a square of the avatar's diameter.
 
 <a name="Avatar.Name"></a>
-### func (\*Avatar) [Name](<https://git.radon.win/radon/radgo/blob/main/radui/widget/avatar.go#L80>)
+### func (\*Avatar) Name
 
 ```go
 func (a *Avatar) Name() string
@@ -3935,7 +3935,7 @@ func (a *Avatar) Name() string
 Name returns the avatar's name.
 
 <a name="Avatar.Paint"></a>
-### func (\*Avatar) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/avatar.go#L230>)
+### func (\*Avatar) Paint
 
 ```go
 func (a *Avatar) Paint(p *Painter)
@@ -3944,7 +3944,7 @@ func (a *Avatar) Paint(p *Painter)
 Paint draws the image or the initials, then the status dot.
 
 <a name="Avatar.SetImage"></a>
-### func (\*Avatar) [SetImage](<https://git.radon.win/radon/radgo/blob/main/radui/widget/avatar.go#L97>)
+### func (\*Avatar) SetImage
 
 ```go
 func (a *Avatar) SetImage(img image.Image)
@@ -3953,7 +3953,7 @@ func (a *Avatar) SetImage(img image.Image)
 SetImage shows img instead of the initials; nil goes back to the initials. A \*gfx.Surface is used as it is, without a copy (do not change it while the avatar shows it); other images are converted once.
 
 <a name="Avatar.SetName"></a>
-### func (\*Avatar) [SetName](<https://git.radon.win/radon/radgo/blob/main/radui/widget/avatar.go#L84>)
+### func (\*Avatar) SetName
 
 ```go
 func (a *Avatar) SetName(name string)
@@ -3962,7 +3962,7 @@ func (a *Avatar) SetName(name string)
 SetName changes the name, which gives the initials, the colour behind them and the accessible name.
 
 <a name="Avatar.ThemeChanged"></a>
-### func (\*Avatar) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/avatar.go#L210>)
+### func (\*Avatar) ThemeChanged
 
 ```go
 func (a *Avatar) ThemeChanged()
@@ -3971,7 +3971,7 @@ func (a *Avatar) ThemeChanged()
 ThemeChanged drops the cached text layout.
 
 <a name="AvatarStatus"></a>
-## type [AvatarStatus](<https://git.radon.win/radon/radgo/blob/main/radui/widget/avatar.go#L18>)
+## type AvatarStatus
 
 AvatarStatus is the presence an Avatar's status dot shows.
 
@@ -3992,7 +3992,7 @@ const (
 ```
 
 <a name="Axis"></a>
-## type [Axis](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L8>)
+## type Axis
 
 Axis is a layout direction.
 
@@ -4010,7 +4010,7 @@ const (
 ```
 
 <a name="Badge"></a>
-## type [Badge](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L52-L69>)
+## type Badge
 
 Badge is a small pill with a short text or a count: the number of unread messages beside a chat, a status word ("New", "Beta"). With Dot set it is a small dot of the same colour without text, for "something new here". A badge takes no input and no focus.
 
@@ -4039,7 +4039,7 @@ type Badge struct {
 ```
 
 <a name="NewBadge"></a>
-### func [NewBadge](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L72>)
+### func NewBadge
 
 ```go
 func NewBadge(s string) *Badge
@@ -4048,7 +4048,7 @@ func NewBadge(s string) *Badge
 NewBadge returns a neutral badge showing s.
 
 <a name="NewCountBadge"></a>
-### func [NewCountBadge](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L76>)
+### func NewCountBadge
 
 ```go
 func NewCountBadge(n int) *Badge
@@ -4094,7 +4094,7 @@ func main() {
 </details>
 
 <a name="Badge.Access"></a>
-### func (\*Badge) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L242>)
+### func (\*Badge) Access
 
 ```go
 func (b *Badge) Access(c *AccessContext)
@@ -4103,7 +4103,7 @@ func (b *Badge) Access(c *AccessContext)
 Access describes the badge as static text (Accessible).
 
 <a name="Badge.Count"></a>
-### func (\*Badge) [Count](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L109>)
+### func (\*Badge) Count
 
 ```go
 func (b *Badge) Count() int
@@ -4112,7 +4112,7 @@ func (b *Badge) Count() int
 Count returns the count of a count badge, or 0 for a text badge.
 
 <a name="Badge.Measure"></a>
-### func (\*Badge) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L168>)
+### func (\*Badge) Measure
 
 ```go
 func (b *Badge) Measure(c Constraints) Size
@@ -4121,7 +4121,7 @@ func (b *Badge) Measure(c Constraints) Size
 Measure returns the pill's size: as tall as the theme's small text plus a little, at least as wide as tall. A badge that shows nothing measures 0 by 0.
 
 <a name="Badge.Paint"></a>
-### func (\*Badge) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L219>)
+### func (\*Badge) Paint
 
 ```go
 func (b *Badge) Paint(p *Painter)
@@ -4130,7 +4130,7 @@ func (b *Badge) Paint(p *Painter)
 Paint draws the pill and its text, or the dot.
 
 <a name="Badge.SetCount"></a>
-### func (\*Badge) [SetCount](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L118>)
+### func (\*Badge) SetCount
 
 ```go
 func (b *Badge) SetCount(n int)
@@ -4139,7 +4139,7 @@ func (b *Badge) SetCount(n int)
 SetCount makes b a count badge showing n (nothing while n is 0 or less). Its Kind is left as it is.
 
 <a name="Badge.SetText"></a>
-### func (\*Badge) [SetText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L101>)
+### func (\*Badge) SetText
 
 ```go
 func (b *Badge) SetText(s string)
@@ -4148,7 +4148,7 @@ func (b *Badge) SetText(s string)
 SetText makes b a text badge showing s.
 
 <a name="Badge.Text"></a>
-### func (\*Badge) [Text](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L83>)
+### func (\*Badge) Text
 
 ```go
 func (b *Badge) Text() string
@@ -4157,7 +4157,7 @@ func (b *Badge) Text() string
 Text returns what the badge shows: its text, or its count as text ("7", "99\+"; "" for a count of 0 or less). A Dot badge returns the same, though it draws only the dot.
 
 <a name="Badge.ThemeChanged"></a>
-### func (\*Badge) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L150>)
+### func (\*Badge) ThemeChanged
 
 ```go
 func (b *Badge) ThemeChanged()
@@ -4166,7 +4166,7 @@ func (b *Badge) ThemeChanged()
 ThemeChanged drops the cached text layout.
 
 <a name="BadgeKind"></a>
-## type [BadgeKind](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L15>)
+## type BadgeKind
 
 BadgeKind selects a Badge's colours from the theme. Text on a coloured badge is white (or the theme's AccentText), on a shade of the colour deep enough for it to read well; a Dot badge has the colour itself.
 
@@ -4187,7 +4187,7 @@ const (
 ```
 
 <a name="Banner"></a>
-## type [Banner](<https://git.radon.win/radon/radgo/blob/main/radui/widget/banner.go#L75-L87>)
+## type Banner
 
 Banner is a message bar inside a pane, such as "This file changed on disk" with a Reload button: an icon, the text, up to a few action buttons and a close button, tinted by its kind (info, warning or error). Unlike a Toast it is part of the layout and stays until it is closed; unlike a Dialog it blocks nothing. Put it above the pane's content, in a Column:
 
@@ -4216,7 +4216,7 @@ type Banner struct {
 ```
 
 <a name="NewBanner"></a>
-### func [NewBanner](<https://git.radon.win/radon/radgo/blob/main/radui/widget/banner.go#L90>)
+### func NewBanner
 
 ```go
 func NewBanner(k BannerKind, text string) *Banner
@@ -4265,7 +4265,7 @@ true warning
 </details>
 
 <a name="Banner.Access"></a>
-### func (\*Banner) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/banner.go#L250>)
+### func (\*Banner) Access
 
 ```go
 func (b *Banner) Access(ac *AccessContext)
@@ -4274,7 +4274,7 @@ func (b *Banner) Access(ac *AccessContext)
 Access describes the banner as an alert named by its text and described by its kind.
 
 <a name="Banner.AddAction"></a>
-### func (\*Banner) [AddAction](<https://git.radon.win/radon/radgo/blob/main/radui/widget/banner.go#L147>)
+### func (\*Banner) AddAction
 
 ```go
 func (b *Banner) AddAction(label string, onClick func()) *Button
@@ -4283,7 +4283,7 @@ func (b *Banner) AddAction(label string, onClick func()) *Button
 AddAction adds a button labelled label that calls onClick, after the text and any earlier actions, and returns it (to change its Kind, say, or disable it). Clicking it does not close the banner.
 
 <a name="Banner.ClearActions"></a>
-### func (\*Banner) [ClearActions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/banner.go#L155>)
+### func (\*Banner) ClearActions
 
 ```go
 func (b *Banner) ClearActions()
@@ -4292,7 +4292,7 @@ func (b *Banner) ClearActions()
 ClearActions removes the action buttons.
 
 <a name="Banner.Closable"></a>
-### func (\*Banner) [Closable](<https://git.radon.win/radon/radgo/blob/main/radui/widget/banner.go#L163>)
+### func (\*Banner) Closable
 
 ```go
 func (b *Banner) Closable() bool
@@ -4301,7 +4301,7 @@ func (b *Banner) Closable() bool
 Closable reports whether the banner has a close button.
 
 <a name="Banner.Close"></a>
-### func (\*Banner) [Close](<https://git.radon.win/radon/radgo/blob/main/radui/widget/banner.go#L177>)
+### func (\*Banner) Close
 
 ```go
 func (b *Banner) Close()
@@ -4310,7 +4310,7 @@ func (b *Banner) Close()
 Close hides the banner and calls OnClose. It does nothing while the banner is hidden.
 
 <a name="Banner.Event"></a>
-### func (\*Banner) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/banner.go#L238>)
+### func (\*Banner) Event
 
 ```go
 func (b *Banner) Event(e Event) bool
@@ -4319,7 +4319,7 @@ func (b *Banner) Event(e Event) bool
 Event closes a closable banner on Escape while one of its buttons has the focus.
 
 <a name="Banner.Kind"></a>
-### func (\*Banner) [Kind](<https://git.radon.win/radon/radgo/blob/main/radui/widget/banner.go#L113>)
+### func (\*Banner) Kind
 
 ```go
 func (b *Banner) Kind() BannerKind
@@ -4328,7 +4328,7 @@ func (b *Banner) Kind() BannerKind
 Kind returns the banner's kind.
 
 <a name="Banner.Paint"></a>
-### func (\*Banner) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/banner.go#L217>)
+### func (\*Banner) Paint
 
 ```go
 func (b *Banner) Paint(p *Painter)
@@ -4337,7 +4337,7 @@ func (b *Banner) Paint(p *Painter)
 Paint draws the tinted background and the coloured edge on the start side (the left, or the right in a right\-to\-left layout).
 
 <a name="Banner.SetClosable"></a>
-### func (\*Banner) [SetClosable](<https://git.radon.win/radon/radgo/blob/main/radui/widget/banner.go#L168>)
+### func (\*Banner) SetClosable
 
 ```go
 func (b *Banner) SetClosable(on bool)
@@ -4379,7 +4379,7 @@ false true
 </details>
 
 <a name="Banner.SetKind"></a>
-### func (\*Banner) [SetKind](<https://git.radon.win/radon/radgo/blob/main/radui/widget/banner.go#L116>)
+### func (\*Banner) SetKind
 
 ```go
 func (b *Banner) SetKind(k BannerKind)
@@ -4388,7 +4388,7 @@ func (b *Banner) SetKind(k BannerKind)
 SetKind changes the banner's kind, so its colour and icon.
 
 <a name="Banner.SetText"></a>
-### func (\*Banner) [SetText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/banner.go#L142>)
+### func (\*Banner) SetText
 
 ```go
 func (b *Banner) SetText(s string)
@@ -4397,7 +4397,7 @@ func (b *Banner) SetText(s string)
 SetText changes the message.
 
 <a name="Banner.Text"></a>
-### func (\*Banner) [Text](<https://git.radon.win/radon/radgo/blob/main/radui/widget/banner.go#L139>)
+### func (\*Banner) Text
 
 ```go
 func (b *Banner) Text() string
@@ -4406,7 +4406,7 @@ func (b *Banner) Text() string
 Text returns the message.
 
 <a name="BannerKind"></a>
-## type [BannerKind](<https://git.radon.win/radon/radgo/blob/main/radui/widget/banner.go#L11>)
+## type BannerKind
 
 BannerKind selects a banner's colour and icon.
 
@@ -4431,7 +4431,7 @@ const (
 ```
 
 <a name="BannerKind.String"></a>
-### func (BannerKind) [String](<https://git.radon.win/radon/radgo/blob/main/radui/widget/banner.go#L27>)
+### func (BannerKind) String
 
 ```go
 func (k BannerKind) String() string
@@ -4440,7 +4440,7 @@ func (k BannerKind) String() string
 String returns "info", "warning" or "error".
 
 <a name="Base"></a>
-## type [Base](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L45-L139>)
+## type Base
 
 Base is embedded by every widget. Its exported fields are layout hints read by containers; set them before the widget is shown, or call Relayout after changing them.
 
@@ -4477,7 +4477,7 @@ type Base struct {
 ```
 
 <a name="Base.AccessBusy"></a>
-### func (\*Base) [AccessBusy](<https://git.radon.win/radon/radgo/blob/main/radui/widget/announce.go#L50>)
+### func (\*Base) AccessBusy
 
 ```go
 func (b *Base) AccessBusy() bool
@@ -4486,7 +4486,7 @@ func (b *Base) AccessBusy() bool
 AccessBusy reports whether SetAccessBusy marked the widget busy.
 
 <a name="Base.AccessInvalid"></a>
-### func (\*Base) [AccessInvalid](<https://git.radon.win/radon/radgo/blob/main/radui/widget/announce.go#L68>)
+### func (\*Base) AccessInvalid
 
 ```go
 func (b *Base) AccessInvalid() bool
@@ -4495,7 +4495,7 @@ func (b *Base) AccessInvalid() bool
 AccessInvalid reports whether SetAccessInvalid marked the widget invalid.
 
 <a name="Base.Add"></a>
-### func (\*Base) [Add](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L362>)
+### func (\*Base) Add
 
 ```go
 func (b *Base) Add(ws ...Widget)
@@ -4504,7 +4504,7 @@ func (b *Base) Add(ws ...Widget)
 Add appends ws as the last children and relayouts. A widget that has another parent is removed from it first.
 
 <a name="Base.Arrange"></a>
-### func (\*Base) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L798>)
+### func (\*Base) Arrange
 
 ```go
 func (b *Base) Arrange()
@@ -4513,7 +4513,7 @@ func (b *Base) Arrange()
 Arrange makes every child fill the widget, less its margin (mirrored in a right\-to\-left subtree, so Margin.Left is kept on the right).
 
 <a name="Base.Bounds"></a>
-### func (\*Base) [Bounds](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L276>)
+### func (\*Base) Bounds
 
 ```go
 func (b *Base) Bounds() gfx.Rect
@@ -4522,7 +4522,7 @@ func (b *Base) Bounds() gfx.Rect
 Bounds returns the widget's rectangle in its own coordinates.
 
 <a name="Base.Children"></a>
-### func (\*Base) [Children](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L267>)
+### func (\*Base) Children
 
 ```go
 func (b *Base) Children() []Widget
@@ -4531,7 +4531,7 @@ func (b *Base) Children() []Widget
 Children returns the children in paint order (last on top). Do not modify the slice; use SetChildren, Add or Remove.
 
 <a name="Base.Direction"></a>
-### func (\*Base) [Direction](<https://git.radon.win/radon/radgo/blob/main/radui/widget/direction.go#L80>)
+### func (\*Base) Direction
 
 ```go
 func (b *Base) Direction() Direction
@@ -4540,7 +4540,7 @@ func (b *Base) Direction() Direction
 Direction returns the widget's layout direction, DirLTR or DirRTL: its own if SetDirection gave it one, else the nearest ancestor's (for a popup, its opener's), else the Root's. A detached widget with no direction of its own reports DirLTR.
 
 <a name="Base.Disabled"></a>
-### func (\*Base) [Disabled](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L554>)
+### func (\*Base) Disabled
 
 ```go
 func (b *Base) Disabled() bool
@@ -4549,7 +4549,7 @@ func (b *Base) Disabled() bool
 Disabled reports whether the widget or an ancestor is disabled.
 
 <a name="Base.Event"></a>
-### func (\*Base) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L814>)
+### func (\*Base) Event
 
 ```go
 func (b *Base) Event(Event) bool
@@ -4558,7 +4558,7 @@ func (b *Base) Event(Event) bool
 Event consumes nothing.
 
 <a name="Base.Focus"></a>
-### func (\*Base) [Focus](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L611>)
+### func (\*Base) Focus
 
 ```go
 func (b *Base) Focus()
@@ -4567,7 +4567,7 @@ func (b *Base) Focus()
 Focus asks the root to give the widget keyboard focus.
 
 <a name="Base.Focusable"></a>
-### func (\*Base) [Focusable](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L587>)
+### func (\*Base) Focusable
 
 ```go
 func (b *Base) Focusable() bool
@@ -4576,7 +4576,7 @@ func (b *Base) Focusable() bool
 Focusable reports whether the widget can take focus now.
 
 <a name="Base.Focused"></a>
-### func (\*Base) [Focused](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L590>)
+### func (\*Base) Focused
 
 ```go
 func (b *Base) Focused() bool
@@ -4585,7 +4585,7 @@ func (b *Base) Focused() bool
 Focused reports whether the widget has keyboard focus.
 
 <a name="Base.Hidden"></a>
-### func (\*Base) [Hidden](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L531>)
+### func (\*Base) Hidden
 
 ```go
 func (b *Base) Hidden() bool
@@ -4594,7 +4594,7 @@ func (b *Base) Hidden() bool
 Hidden reports whether the widget is hidden.
 
 <a name="Base.Hovered"></a>
-### func (\*Base) [Hovered](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L595>)
+### func (\*Base) Hovered
 
 ```go
 func (b *Base) Hovered() bool
@@ -4603,7 +4603,7 @@ func (b *Base) Hovered() bool
 Hovered reports whether the pointer is over the widget (or one of its children). A widget that paints differently when hovered implements HoverPainter, or calls Invalidate on PointerEnter and PointerLeave.
 
 <a name="Base.Insert"></a>
-### func (\*Base) [Insert](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L377>)
+### func (\*Base) Insert
 
 ```go
 func (b *Base) Insert(i int, w Widget)
@@ -4612,7 +4612,7 @@ func (b *Base) Insert(i int, w Widget)
 Insert puts w among the children at index i; an i outside [0, len(Children())] is moved to the nearest end. A widget that has another parent is removed from it first.
 
 <a name="Base.Invalidate"></a>
-### func (\*Base) [Invalidate](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L633>)
+### func (\*Base) Invalidate
 
 ```go
 func (b *Base) Invalidate()
@@ -4621,7 +4621,7 @@ func (b *Base) Invalidate()
 Invalidate asks for the widget to be repainted. It also marks the widget's accessibility description as changed: a widget whose accessible name or state changes without a visible change (Label or Tooltip set after it is shown) calls it too.
 
 <a name="Base.Measure"></a>
-### func (\*Base) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L787>)
+### func (\*Base) Measure
 
 ```go
 func (b *Base) Measure(c Constraints) Size
@@ -4630,7 +4630,7 @@ func (b *Base) Measure(c Constraints) Size
 Measure returns the largest child size.
 
 <a name="Base.Paint"></a>
-### func (\*Base) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L811>)
+### func (\*Base) Paint
 
 ```go
 func (b *Base) Paint(*Painter)
@@ -4639,7 +4639,7 @@ func (b *Base) Paint(*Painter)
 Paint draws nothing.
 
 <a name="Base.Parent"></a>
-### func (\*Base) [Parent](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L148>)
+### func (\*Base) Parent
 
 ```go
 func (b *Base) Parent() Widget
@@ -4648,7 +4648,7 @@ func (b *Base) Parent() Widget
 Parent returns the parent widget, or nil.
 
 <a name="Base.Pressed"></a>
-### func (\*Base) [Pressed](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L608>)
+### func (\*Base) Pressed
 
 ```go
 func (b *Base) Pressed() bool
@@ -4657,7 +4657,7 @@ func (b *Base) Pressed() bool
 Pressed reports whether a pointer button went down on the widget and is still held.
 
 <a name="Base.Rect"></a>
-### func (\*Base) [Rect](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L270>)
+### func (\*Base) Rect
 
 ```go
 func (b *Base) Rect() gfx.Rect
@@ -4666,7 +4666,7 @@ func (b *Base) Rect() gfx.Rect
 Rect returns the widget's rectangle in its parent's coordinates.
 
 <a name="Base.Relayout"></a>
-### func (\*Base) [Relayout](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L726>)
+### func (\*Base) Relayout
 
 ```go
 func (b *Base) Relayout()
@@ -4675,7 +4675,7 @@ func (b *Base) Relayout()
 Relayout asks for the tree to be measured and arranged again before the next paint, because the widget's size or its children changed. It also repaints the widget; widgets that move are repainted by SetRect.
 
 <a name="Base.Remove"></a>
-### func (\*Base) [Remove](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L392>)
+### func (\*Base) Remove
 
 ```go
 func (b *Base) Remove(w Widget)
@@ -4684,7 +4684,7 @@ func (b *Base) Remove(w Widget)
 Remove detaches w if it is a child, then relayouts. It does nothing otherwise.
 
 <a name="Base.Root"></a>
-### func (\*Base) [Root](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L160>)
+### func (\*Base) Root
 
 ```go
 func (b *Base) Root() *Root
@@ -4693,7 +4693,7 @@ func (b *Base) Root() *Root
 Root returns the Root the widget is attached to, or nil.
 
 <a name="Base.Self"></a>
-### func (\*Base) [Self](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L145>)
+### func (\*Base) Self
 
 ```go
 func (b *Base) Self() Widget
@@ -4702,7 +4702,7 @@ func (b *Base) Self() Widget
 Self returns the widget that embeds b, once it is in a tree.
 
 <a name="Base.SetAccessBusy"></a>
-### func (\*Base) [SetAccessBusy](<https://git.radon.win/radon/radgo/blob/main/radui/widget/announce.go#L59>)
+### func (\*Base) SetAccessBusy
 
 ```go
 func (b *Base) SetAccessBusy(busy bool)
@@ -4711,7 +4711,7 @@ func (b *Base) SetAccessBusy(busy bool)
 SetAccessBusy marks the widget busy (a11y.Busy) for assistive technologies, or clears the mark: set it while a background task loads or changes what the widget shows (a list being filled, a pane being refreshed) and clear it when the task ends, so that a screen reader can say the content is not ready yet. A widget with no node of its own (a layout container without a Label) gets a group node for it. It changes nothing on screen; show progress as well.
 
 <a name="Base.SetAccessInvalid"></a>
-### func (\*Base) [SetAccessInvalid](<https://git.radon.win/radon/radgo/blob/main/radui/widget/announce.go#L76>)
+### func (\*Base) SetAccessInvalid
 
 ```go
 func (b *Base) SetAccessInvalid(invalid bool)
@@ -4720,7 +4720,7 @@ func (b *Base) SetAccessInvalid(invalid bool)
 SetAccessInvalid marks the widget's value invalid (a11y.Invalid) for assistive technologies, or clears the mark: set it when form validation refuses what was entered in a field, and say why in text the user can reach (a label beside the field, or Root.Announce). A widget with no node of its own is not marked. It changes nothing on screen; show the error as well.
 
 <a name="Base.SetChildren"></a>
-### func (\*Base) [SetChildren](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L292>)
+### func (\*Base) SetChildren
 
 ```go
 func (b *Base) SetChildren(ws ...Widget)
@@ -4729,7 +4729,7 @@ func (b *Base) SetChildren(ws ...Widget)
 SetChildren replaces the children with ws, in that order. Children that are in ws already stay attached and keep their state; the others are detached from the tree. A widget in ws that has another parent is removed from it first, so a widget never has two parents. It relayouts.
 
 <a name="Base.SetClip"></a>
-### func (\*Base) [SetClip](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L618>)
+### func (\*Base) SetClip
 
 ```go
 func (b *Base) SetClip(c bool)
@@ -4738,7 +4738,7 @@ func (b *Base) SetClip(c bool)
 SetClip makes the widget clip its children to its bounds.
 
 <a name="Base.SetDirection"></a>
-### func (\*Base) [SetDirection](<https://git.radon.win/radon/radgo/blob/main/radui/widget/direction.go#L117>)
+### func (\*Base) SetDirection
 
 ```go
 func (b *Base) SetDirection(d Direction)
@@ -4749,7 +4749,7 @@ SetDirection gives the widget and its descendants a layout direction of their ow
 In a right\-to\-left subtree the containers (Flex and so Row, Column, Toolbar and StatusBar, Grid and so Form, Stack, Padding) and Tabs place their children as the mirror image of the left\-to\-right layout, about their own vertical centre line: the first child of a Row is at the right, Form labels are on the right of their fields, AlignStart and JustifyStart mean the right edge, and an inset or margin's Left is kept on the right (it acts as the start side). Labels with text.AlignStart align to the right. Left and Right arrows in Tabs, Toolbars and radio groups follow the visual order. Tab still moves focus in tree order, which is reading order: right to left along a mirrored row.
 
 <a name="Base.SetDisabled"></a>
-### func (\*Base) [SetDisabled](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L573>)
+### func (\*Base) SetDisabled
 
 ```go
 func (b *Base) SetDisabled(d bool)
@@ -4758,7 +4758,7 @@ func (b *Base) SetDisabled(d bool)
 SetDisabled enables or disables the widget and its subtree. Disabled widgets draw muted and take no input. Disabling the focused widget, or one around it, moves the focus to the nearest enabled, visible, focusable ancestor, or clears it; a pointer press held on it is cancelled (PointerCancel), as with SetHidden. Enabling a widget again does not give it the focus back.
 
 <a name="Base.SetFocusable"></a>
-### func (\*Base) [SetFocusable](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L584>)
+### func (\*Base) SetFocusable
 
 ```go
 func (b *Base) SetFocusable(f bool)
@@ -4767,7 +4767,7 @@ func (b *Base) SetFocusable(f bool)
 SetFocusable makes the widget take keyboard focus on click and Tab.
 
 <a name="Base.SetHidden"></a>
-### func (\*Base) [SetHidden](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L537>)
+### func (\*Base) SetHidden
 
 ```go
 func (b *Base) SetHidden(h bool)
@@ -4776,7 +4776,7 @@ func (b *Base) SetHidden(h bool)
 SetHidden hides or shows the widget. Hidden widgets take no space in containers and get no input. Hiding the focused widget, or one around it, moves the focus to the nearest ancestor that can take it, or clears it; a pointer press held on it is cancelled (PointerCancel).
 
 <a name="Base.SetLabel"></a>
-### func (\*Base) [SetLabel](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L152>)
+### func (\*Base) SetLabel
 
 ```go
 func (b *Base) SetLabel(s string)
@@ -4785,7 +4785,7 @@ func (b *Base) SetLabel(s string)
 SetLabel sets Label, the widget's accessible name. It reaches the field on widgets that have a field of the same name of their own.
 
 <a name="Base.SetRect"></a>
-### func (\*Base) [SetRect](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L279>)
+### func (\*Base) SetRect
 
 ```go
 func (b *Base) SetRect(r gfx.Rect)
@@ -4794,7 +4794,7 @@ func (b *Base) SetRect(r gfx.Rect)
 SetRect places the widget. Containers call it from Arrange.
 
 <a name="Base.SetTheme"></a>
-### func (\*Base) [SetTheme](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L205>)
+### func (\*Base) SetTheme
 
 ```go
 func (b *Base) SetTheme(t *Theme)
@@ -4803,7 +4803,7 @@ func (b *Base) SetTheme(t *Theme)
 SetTheme gives the widget and its descendants their own theme, such as a copy of the Root's with other colours or fonts. nil goes back to the inherited theme. A fixed theme does not follow the Root's theme changes (light and dark, accent); use SetThemeFunc for a theme derived from the inherited one.
 
 <a name="Base.SetThemeFunc"></a>
-### func (\*Base) [SetThemeFunc](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L224>)
+### func (\*Base) SetThemeFunc
 
 ```go
 func (b *Base) SetThemeFunc(f func(inherited *Theme) *Theme)
@@ -4820,7 +4820,7 @@ danger.SetThemeFunc(func(t *widget.Theme) *widget.Theme {
 f runs again only when the inherited theme changes, or once the widget has left its tree and joined one again; it must not modify its argument. nil removes the override.
 
 <a name="Base.ShowPopover"></a>
-### func (\*Base) [ShowPopover](<https://git.radon.win/radon/radgo/blob/main/radui/widget/popover.go#L96>)
+### func (\*Base) ShowPopover
 
 ```go
 func (b *Base) ShowPopover(content Widget, side window.PopupSide, onClose func()) (close func())
@@ -4829,7 +4829,7 @@ func (b *Base) ShowPopover(content Widget, side window.PopupSide, onClose func()
 ShowPopover shows content in a floating panel on side of the widget, such as the calendar of a date picker below its field. The panel takes the widget's theme and the keyboard focus (Tab cycles inside it), and closes on Escape, on a click outside it, or when close is called; the focus then goes back to where it was, as Root.Pop does: only to a widget that can still take it, and not when the user moved the focus out of the panel. onClose, if set, runs when it closes. It does nothing and returns a no\-op while the widget is not in a Root.
 
 <a name="Base.ShowPopoverNear"></a>
-### func (\*Base) [ShowPopoverNear](<https://git.radon.win/radon/radgo/blob/main/radui/widget/popover.go#L110>)
+### func (\*Base) ShowPopoverNear
 
 ```go
 func (b *Base) ShowPopoverNear(content Widget, anchor gfx.Rect, side window.PopupSide, onClose func()) (close func())
@@ -4838,7 +4838,7 @@ func (b *Base) ShowPopoverNear(content Widget, anchor gfx.Rect, side window.Popu
 ShowPopoverNear is ShowPopover for a popover next to anchor, a rectangle in window coordinates, such as a text caret, instead of next to the widget. The panel still belongs to the widget: it takes the widget's theme and layout direction.
 
 <a name="Base.ShowToast"></a>
-### func (\*Base) [ShowToast](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toast.go#L78>)
+### func (\*Base) ShowToast
 
 ```go
 func (b *Base) ShowToast(t Toast) (close func())
@@ -4847,7 +4847,7 @@ func (b *Base) ShowToast(t Toast) (close func())
 ShowToast shows t in the widget's window, inheriting the widget's theme. It does nothing while the widget is not in a window.
 
 <a name="Base.Size"></a>
-### func (\*Base) [Size](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L273>)
+### func (\*Base) Size
 
 ```go
 func (b *Base) Size() Size
@@ -4856,7 +4856,7 @@ func (b *Base) Size() Size
 Size returns the widget's size in logical pixels.
 
 <a name="Base.Theme"></a>
-### func (\*Base) [Theme](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L171>)
+### func (\*Base) Theme
 
 ```go
 func (b *Base) Theme() *Theme
@@ -4865,7 +4865,7 @@ func (b *Base) Theme() *Theme
 Theme returns the theme the widget paints with: its own (SetTheme, SetThemeFunc), else its parent's, else the Root's. A layer opened for a widget (a menu, a popover) inherits that widget's theme. It is nil while the widget is detached.
 
 <a name="Base.ToLocal"></a>
-### func (\*Base) [ToLocal](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L754>)
+### func (\*Base) ToLocal
 
 ```go
 func (b *Base) ToLocal(p gfx.Point) gfx.Point
@@ -4874,7 +4874,7 @@ func (b *Base) ToLocal(p gfx.Point) gfx.Point
 ToLocal converts a point in window coordinates to the widget's own.
 
 <a name="Base.WidgetBase"></a>
-### func (\*Base) [WidgetBase](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L142>)
+### func (\*Base) WidgetBase
 
 ```go
 func (b *Base) WidgetBase() *Base
@@ -4883,7 +4883,7 @@ func (b *Base) WidgetBase() *Base
 WidgetBase returns b; embedding types inherit it to satisfy Widget.
 
 <a name="Base.WindowRect"></a>
-### func (\*Base) [WindowRect](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L741>)
+### func (\*Base) WindowRect
 
 ```go
 func (b *Base) WindowRect() gfx.Rect
@@ -4892,7 +4892,7 @@ func (b *Base) WindowRect() gfx.Rect
 WindowRect returns the widget's rectangle in window coordinates.
 
 <a name="Block"></a>
-## type [Block](<https://git.radon.win/radon/radgo/blob/main/radui/widget/docview.go#L39-L82>)
+## type Block
 
 Block is one block of a document shown by DocView: a paragraph, a heading, a list, a code block and so on, with inline content as Spans. It is the shape Markdown, HTML or any other markup converts into; fields that do not apply to a Kind are ignored.
 
@@ -4944,7 +4944,7 @@ type Block struct {
 ```
 
 <a name="HTMLBlocks"></a>
-### func [HTMLBlocks](<https://git.radon.win/radon/radgo/blob/main/radui/widget/htmlblocks.go#L97>)
+### func HTMLBlocks
 
 ```go
 func HTMLBlocks(n *html.Node, o *HTMLOptions) ([]Block, error)
@@ -5014,7 +5014,7 @@ image https://example.com/posts/pic.jpg
 </details>
 
 <a name="MarkdownBlocks"></a>
-### func [MarkdownBlocks](<https://git.radon.win/radon/radgo/blob/main/radui/widget/markdown.go#L26>)
+### func MarkdownBlocks
 
 ```go
 func MarkdownBlocks(doc *markdown.Node) []Block
@@ -5023,7 +5023,7 @@ func MarkdownBlocks(doc *markdown.Node) []Block
 MarkdownBlocks converts a document parsed by radlib\-go's doc/markdown into Blocks for a DocView. Each block's Source range is its node's, links carry their destination (a string) as the span's Link, an image alone in a paragraph becomes a BlockImage whose Image is its destination, an image inside text becomes a span with an InlineImage whose Src is its destination (the span has no Link of its own unless the image is inside a link, whose destination it then carries, and is not Muted), and footnotes become a numbered list at the end. Quotes, lists and items nest at most 100 levels deep (a deeper one is shown as a paragraph of its plain text), so a hostile document cannot build an arbitrarily deep widget tree. Nothing is fetched: DocView's LoadImage or LoadImageAsync turns a destination into a picture, and without them the alternative text is shown as a link to the destination.
 
 <a name="BlockKind"></a>
-## type [BlockKind](<https://git.radon.win/radon/radgo/blob/main/radui/widget/docview.go#L21>)
+## type BlockKind
 
 BlockKind is the kind of a Block.
 
@@ -5048,7 +5048,7 @@ const (
 ```
 
 <a name="Breadcrumb"></a>
-## type [Breadcrumb](<https://git.radon.win/radon/radgo/blob/main/radui/widget/breadcrumb.go#L47-L81>)
+## type Breadcrumb
 
 Breadcrumb is a path bar: the segments of a location ("Home", "Documents", "Taxes") side by side with arrows between them, the last one, the current location, in bold. Clicking a segment calls OnSelect with its index; the application navigates and calls SetSegments with the new path. A file manager, a settings page or a document outline uses one above its content.
 
@@ -5093,7 +5093,7 @@ type Breadcrumb struct {
 ```
 
 <a name="NewBreadcrumb"></a>
-### func [NewBreadcrumb](<https://git.radon.win/radon/radgo/blob/main/radui/widget/breadcrumb.go#L104>)
+### func NewBreadcrumb
 
 ```go
 func NewBreadcrumb(segments ...string) *Breadcrumb
@@ -5156,7 +5156,7 @@ func main() {
 </details>
 
 <a name="Breadcrumb.Access"></a>
-### func (\*Breadcrumb) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/breadcrumb.go#L689>)
+### func (\*Breadcrumb) Access
 
 ```go
 func (b *Breadcrumb) Access(c *AccessContext)
@@ -5165,7 +5165,7 @@ func (b *Breadcrumb) Access(c *AccessContext)
 Access describes the bar as a group of links, one per visible segment, after the more button when segments are folded (Accessible). Keys: 0 is the more button, i\+1 segment i.
 
 <a name="Breadcrumb.AccessRequest"></a>
-### func (\*Breadcrumb) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/breadcrumb.go#L721>)
+### func (\*Breadcrumb) AccessRequest
 
 ```go
 func (b *Breadcrumb) AccessRequest(key int, r a11y.Request) bool
@@ -5174,7 +5174,7 @@ func (b *Breadcrumb) AccessRequest(key int, r a11y.Request) bool
 AccessRequest clicks the more button (key 0) or segment key\-1, or moves the keyboard cursor there on a focus request (AccessActor).
 
 <a name="Breadcrumb.Arrange"></a>
-### func (\*Breadcrumb) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/breadcrumb.go#L311>)
+### func (\*Breadcrumb) Arrange
 
 ```go
 func (b *Breadcrumb) Arrange()
@@ -5183,7 +5183,7 @@ func (b *Breadcrumb) Arrange()
 Arrange folds the first segments into the more button until the rest fit, and places the field when editing.
 
 <a name="Breadcrumb.CancelEdit"></a>
-### func (\*Breadcrumb) [CancelEdit](<https://git.radon.win/radon/radgo/blob/main/radui/widget/breadcrumb.go#L233>)
+### func (\*Breadcrumb) CancelEdit
 
 ```go
 func (b *Breadcrumb) CancelEdit()
@@ -5192,7 +5192,7 @@ func (b *Breadcrumb) CancelEdit()
 CancelEdit goes back from the text field to the segments without calling OnSubmit. The bar keeps the focus if its field had it.
 
 <a name="Breadcrumb.Cursor"></a>
-### func (\*Breadcrumb) [Cursor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/breadcrumb.go#L434>)
+### func (\*Breadcrumb) Cursor
 
 ```go
 func (b *Breadcrumb) Cursor() window.Cursor
@@ -5201,7 +5201,7 @@ func (b *Breadcrumb) Cursor() window.Cursor
 Cursor is a text cursor over the empty part of an Editable bar, where a click starts editing (Cursorer).
 
 <a name="Breadcrumb.Edit"></a>
-### func (\*Breadcrumb) [Edit](<https://git.radon.win/radon/radgo/blob/main/radui/widget/breadcrumb.go#L161>)
+### func (\*Breadcrumb) Edit
 
 ```go
 func (b *Breadcrumb) Edit()
@@ -5210,7 +5210,7 @@ func (b *Breadcrumb) Edit()
 Edit switches an Editable bar to its text field, holding EditText with all of it selected, and gives the field the focus. It does nothing when the bar is not Editable, is disabled or is editing already. Called before the bar is in a window, it starts the bar in its field; the field takes the focus when the user tabs to it or the bar is given the focus.
 
 <a name="Breadcrumb.Editing"></a>
-### func (\*Breadcrumb) [Editing](<https://git.radon.win/radon/radgo/blob/main/radui/widget/breadcrumb.go#L153>)
+### func (\*Breadcrumb) Editing
 
 ```go
 func (b *Breadcrumb) Editing() bool
@@ -5219,7 +5219,7 @@ func (b *Breadcrumb) Editing() bool
 Editing reports whether the bar shows its text field.
 
 <a name="Breadcrumb.Event"></a>
-### func (\*Breadcrumb) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/breadcrumb.go#L529>)
+### func (\*Breadcrumb) Event
 
 ```go
 func (b *Breadcrumb) Event(e Event) bool
@@ -5228,7 +5228,7 @@ func (b *Breadcrumb) Event(e Event) bool
 Event handles hover, clicks and the keyboard.
 
 <a name="Breadcrumb.Measure"></a>
-### func (\*Breadcrumb) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/breadcrumb.go#L298>)
+### func (\*Breadcrumb) Measure
 
 ```go
 func (b *Breadcrumb) Measure(c Constraints) Size
@@ -5237,7 +5237,7 @@ func (b *Breadcrumb) Measure(c Constraints) Size
 Measure is one control height tall and as wide as every segment.
 
 <a name="Breadcrumb.Overflows"></a>
-### func (\*Breadcrumb) [Overflows](<https://git.radon.win/radon/radgo/blob/main/radui/widget/breadcrumb.go#L446>)
+### func (\*Breadcrumb) Overflows
 
 ```go
 func (b *Breadcrumb) Overflows() bool
@@ -5246,7 +5246,7 @@ func (b *Breadcrumb) Overflows() bool
 Overflows is true: the focus ring is drawn just outside a segment at either end.
 
 <a name="Breadcrumb.Paint"></a>
-### func (\*Breadcrumb) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/breadcrumb.go#L451>)
+### func (\*Breadcrumb) Paint
 
 ```go
 func (b *Breadcrumb) Paint(p *Painter)
@@ -5255,7 +5255,7 @@ func (b *Breadcrumb) Paint(p *Painter)
 Paint draws the segments, the arrows between them, the more button and the hover, press and focus marks. An editing bar draws nothing: its field covers it.
 
 <a name="Breadcrumb.PaintsHover"></a>
-### func (\*Breadcrumb) [PaintsHover](<https://git.radon.win/radon/radgo/blob/main/radui/widget/breadcrumb.go#L442>)
+### func (\*Breadcrumb) PaintsHover
 
 ```go
 func (b *Breadcrumb) PaintsHover() bool
@@ -5264,7 +5264,7 @@ func (b *Breadcrumb) PaintsHover() bool
 PaintsHover reports that the bar paints its hover state.
 
 <a name="Breadcrumb.Segments"></a>
-### func (\*Breadcrumb) [Segments](<https://git.radon.win/radon/radgo/blob/main/radui/widget/breadcrumb.go#L112>)
+### func (\*Breadcrumb) Segments
 
 ```go
 func (b *Breadcrumb) Segments() []string
@@ -5273,7 +5273,7 @@ func (b *Breadcrumb) Segments() []string
 Segments returns a copy of the segments.
 
 <a name="Breadcrumb.SetIcon"></a>
-### func (\*Breadcrumb) [SetIcon](<https://git.radon.win/radon/radgo/blob/main/radui/widget/breadcrumb.go#L139>)
+### func (\*Breadcrumb) SetIcon
 
 ```go
 func (b *Breadcrumb) SetIcon(i int, ic Icon)
@@ -5282,7 +5282,7 @@ func (b *Breadcrumb) SetIcon(i int, ic Icon)
 SetIcon sets the icon drawn before segment i's text, such as a home or drive icon on the first one; nil removes it. An i outside the segments does nothing.
 
 <a name="Breadcrumb.SetSegments"></a>
-### func (\*Breadcrumb) [SetSegments](<https://git.radon.win/radon/radgo/blob/main/radui/widget/breadcrumb.go#L123>)
+### func (\*Breadcrumb) SetSegments
 
 ```go
 func (b *Breadcrumb) SetSegments(segments ...string)
@@ -5291,7 +5291,7 @@ func (b *Breadcrumb) SetSegments(segments ...string)
 SetSegments replaces the segments, the last one current, and moves the keyboard cursor to it. Icons set with SetIcon are dropped. A bar that is editing stays in its field.
 
 <a name="Breadcrumb.ThemeChanged"></a>
-### func (\*Breadcrumb) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/breadcrumb.go#L257>)
+### func (\*Breadcrumb) ThemeChanged
 
 ```go
 func (b *Breadcrumb) ThemeChanged()
@@ -5300,7 +5300,7 @@ func (b *Breadcrumb) ThemeChanged()
 ThemeChanged drops the cached segment layouts.
 
 <a name="Button"></a>
-## type [Button](<https://git.radon.win/radon/radgo/blob/main/radui/widget/button.go#L28-L48>)
+## type Button
 
 Button runs OnClick when clicked, or activated with Space or Enter while focused (on the key's release, unless the window lost the keyboard first). A disabled button does nothing. Make one with NewButton, NewPrimaryButton or NewIconButton: a Button literal is not focusable.
 
@@ -5319,7 +5319,7 @@ type Button struct {
 ```
 
 <a name="NewButton"></a>
-### func [NewButton](<https://git.radon.win/radon/radgo/blob/main/radui/widget/button.go#L51>)
+### func NewButton
 
 ```go
 func NewButton(label string, onClick func()) *Button
@@ -5328,7 +5328,7 @@ func NewButton(label string, onClick func()) *Button
 NewButton returns a normal button.
 
 <a name="NewIconButton"></a>
-### func [NewIconButton](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L12>)
+### func NewIconButton
 
 ```go
 func NewIconButton(ic Icon, label string, onClick func()) *Button
@@ -5337,7 +5337,7 @@ func NewIconButton(ic Icon, label string, onClick func()) *Button
 NewIconButton returns a flat, square button that shows only an icon, as toolbars use. label names it for screen readers and shows as its tooltip.
 
 <a name="NewPrimaryButton"></a>
-### func [NewPrimaryButton](<https://git.radon.win/radon/radgo/blob/main/radui/widget/button.go#L58>)
+### func NewPrimaryButton
 
 ```go
 func NewPrimaryButton(label string, onClick func()) *Button
@@ -5346,7 +5346,7 @@ func NewPrimaryButton(label string, onClick func()) *Button
 NewPrimaryButton returns an accent\-colored button.
 
 <a name="Button.Access"></a>
-### func (\*Button) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L634>)
+### func (\*Button) Access
 
 ```go
 func (b *Button) Access(c *AccessContext)
@@ -5355,7 +5355,7 @@ func (b *Button) Access(c *AccessContext)
 Access describes the Button to assistive technology (Accessible).
 
 <a name="Button.AccessRequest"></a>
-### func (\*Button) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L657>)
+### func (\*Button) AccessRequest
 
 ```go
 func (b *Button) AccessRequest(key int, r a11y.Request) bool
@@ -5364,7 +5364,7 @@ func (b *Button) AccessRequest(key int, r a11y.Request) bool
 AccessRequest carries out an assistive technology request on part key of the Button (AccessActor).
 
 <a name="Button.Click"></a>
-### func (\*Button) [Click](<https://git.radon.win/radon/radgo/blob/main/radui/widget/button.go#L285>)
+### func (\*Button) Click
 
 ```go
 func (b *Button) Click()
@@ -5373,7 +5373,7 @@ func (b *Button) Click()
 Click runs OnClick as if the button were clicked. It does nothing when OnClick is nil or the button is disabled.
 
 <a name="Button.Event"></a>
-### func (\*Button) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/button.go#L237>)
+### func (\*Button) Event
 
 ```go
 func (b *Button) Event(e Event) bool
@@ -5382,7 +5382,7 @@ func (b *Button) Event(e Event) bool
 Event handles clicks and Space/Enter.
 
 <a name="Button.Measure"></a>
-### func (\*Button) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/button.go#L89>)
+### func (\*Button) Measure
 
 ```go
 func (b *Button) Measure(c Constraints) Size
@@ -5391,7 +5391,7 @@ func (b *Button) Measure(c Constraints) Size
 Measure returns the label size plus padding, at least the theme's control height tall.
 
 <a name="Button.Overflows"></a>
-### func (\*Button) [Overflows](<https://git.radon.win/radon/radgo/blob/main/radui/widget/button.go#L107>)
+### func (\*Button) Overflows
 
 ```go
 func (b *Button) Overflows() bool
@@ -5400,7 +5400,7 @@ func (b *Button) Overflows() bool
 Overflows is true: the focus ring is drawn outside.
 
 <a name="Button.Paint"></a>
-### func (\*Button) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/button.go#L110>)
+### func (\*Button) Paint
 
 ```go
 func (b *Button) Paint(p *Painter)
@@ -5409,7 +5409,7 @@ func (b *Button) Paint(p *Painter)
 Paint draws the face, border, label and focus ring.
 
 <a name="Button.PaintsHover"></a>
-### func (\*Button) [PaintsHover](<https://git.radon.win/radon/radgo/blob/main/radui/widget/button.go#L288>)
+### func (\*Button) PaintsHover
 
 ```go
 func (b *Button) PaintsHover() bool
@@ -5418,7 +5418,7 @@ func (b *Button) PaintsHover() bool
 PaintsHover reports that the widget paints its hover state.
 
 <a name="Button.SetText"></a>
-### func (\*Button) [SetText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/button.go#L68>)
+### func (\*Button) SetText
 
 ```go
 func (b *Button) SetText(s string)
@@ -5427,7 +5427,7 @@ func (b *Button) SetText(s string)
 SetText changes the label.
 
 <a name="Button.Text"></a>
-### func (\*Button) [Text](<https://git.radon.win/radon/radgo/blob/main/radui/widget/button.go#L65>)
+### func (\*Button) Text
 
 ```go
 func (b *Button) Text() string
@@ -5436,7 +5436,7 @@ func (b *Button) Text() string
 Text returns the label.
 
 <a name="Button.ThemeChanged"></a>
-### func (\*Button) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/button.go#L85>)
+### func (\*Button) ThemeChanged
 
 ```go
 func (b *Button) ThemeChanged()
@@ -5445,7 +5445,7 @@ func (b *Button) ThemeChanged()
 ThemeChanged drops the cached label layout.
 
 <a name="ButtonKind"></a>
-## type [ButtonKind](<https://git.radon.win/radon/radgo/blob/main/radui/widget/button.go#L10>)
+## type ButtonKind
 
 ButtonKind selects a button's look.
 
@@ -5469,7 +5469,7 @@ const (
 ```
 
 <a name="ButtonSide"></a>
-## type [ButtonSide](<https://git.radon.win/radon/radgo/blob/main/radui/widget/titlebar.go#L103>)
+## type ButtonSide
 
 ButtonSide says at which end of a TitleBar the window buttons are. In a right\-to\-left bar the start is at the right.
 
@@ -5499,7 +5499,7 @@ const (
 ```
 
 <a name="Calendar"></a>
-## type [Calendar](<https://git.radon.win/radon/radgo/blob/main/radui/widget/calendar.go#L50-L88>)
+## type Calendar
 
 Calendar shows a month as a grid of days to pick one from. Month and weekday names, the first day of the week and the weekend follow the locale (the Root's, or Locale).
 
@@ -5540,7 +5540,7 @@ type Calendar struct {
 ```
 
 <a name="NewCalendar"></a>
-### func [NewCalendar](<https://git.radon.win/radon/radgo/blob/main/radui/widget/calendar.go#L99>)
+### func NewCalendar
 
 ```go
 func NewCalendar(sel time.Time, onChange func(day time.Time)) *Calendar
@@ -5580,7 +5580,7 @@ func main() {
 </details>
 
 <a name="Calendar.Access"></a>
-### func (\*Calendar) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/calendar.go#L751>)
+### func (\*Calendar) Access
 
 ```go
 func (c *Calendar) Access(ac *AccessContext)
@@ -5589,7 +5589,7 @@ func (c *Calendar) Access(ac *AccessContext)
 Access describes the calendar as a grid of day cells, named by their full dates, with previous and next month buttons.
 
 <a name="Calendar.AccessRequest"></a>
-### func (\*Calendar) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/calendar.go#L791>)
+### func (\*Calendar) AccessRequest
 
 ```go
 func (c *Calendar) AccessRequest(key int, r a11y.Request) bool
@@ -5598,7 +5598,7 @@ func (c *Calendar) AccessRequest(key int, r a11y.Request) bool
 AccessRequest picks a day or changes the month.
 
 <a name="Calendar.Arrange"></a>
-### func (\*Calendar) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/calendar.go#L410>)
+### func (\*Calendar) Arrange
 
 ```go
 func (c *Calendar) Arrange()
@@ -5607,7 +5607,7 @@ func (c *Calendar) Arrange()
 Arrange places the Calendar's children in its bounds (Widget).
 
 <a name="Calendar.BindSelected"></a>
-### func (\*Calendar) [BindSelected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/calendar.go#L134>)
+### func (\*Calendar) BindSelected
 
 ```go
 func (c *Calendar) BindSelected(v *Value[time.Time]) (unbind func())
@@ -5616,7 +5616,7 @@ func (c *Calendar) BindSelected(v *Value[time.Time]) (unbind func())
 BindSelected keeps the chosen day and v in step until unbind: the calendar chooses v's day now and whenever it changes (as SetSelected, so it shows that month; the zero time clears), and the user's picks set v, to midnight of the day, before OnChange is called. Make v with NewValueFunc(day, time.Time.Equal), since == on time.Time also compares the location. Binding again (or BindSelected(nil)) ends the previous binding. See Bind.
 
 <a name="Calendar.Event"></a>
-### func (\*Calendar) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/calendar.go#L669>)
+### func (\*Calendar) Event
 
 ```go
 func (c *Calendar) Event(e Event) bool
@@ -5625,7 +5625,7 @@ func (c *Calendar) Event(e Event) bool
 Event handles an input event for the Calendar and reports whether it used it (Widget).
 
 <a name="Calendar.Measure"></a>
-### func (\*Calendar) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/calendar.go#L398>)
+### func (\*Calendar) Measure
 
 ```go
 func (c *Calendar) Measure(cs Constraints) Size
@@ -5634,7 +5634,7 @@ func (c *Calendar) Measure(cs Constraints) Size
 Measure returns the size the Calendar wants within c (Widget).
 
 <a name="Calendar.Month"></a>
-### func (\*Calendar) [Month](<https://git.radon.win/radon/radgo/blob/main/radui/widget/calendar.go#L143>)
+### func (\*Calendar) Month
 
 ```go
 func (c *Calendar) Month() (year int, month time.Month)
@@ -5643,7 +5643,7 @@ func (c *Calendar) Month() (year int, month time.Month)
 Month returns the month shown.
 
 <a name="Calendar.Overflows"></a>
-### func (\*Calendar) [Overflows](<https://git.radon.win/radon/radgo/blob/main/radui/widget/calendar.go#L489>)
+### func (\*Calendar) Overflows
 
 ```go
 func (c *Calendar) Overflows() bool
@@ -5652,7 +5652,7 @@ func (c *Calendar) Overflows() bool
 Overflows reports that the Calendar draws outside its rectangle (Overflower).
 
 <a name="Calendar.Paint"></a>
-### func (\*Calendar) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/calendar.go#L510>)
+### func (\*Calendar) Paint
 
 ```go
 func (c *Calendar) Paint(p *Painter)
@@ -5661,7 +5661,7 @@ func (c *Calendar) Paint(p *Painter)
 Paint draws the Calendar (Widget).
 
 <a name="Calendar.PaintDayDefault"></a>
-### func (\*Calendar) [PaintDayDefault](<https://git.radon.win/radon/radgo/blob/main/radui/widget/calendar.go#L579>)
+### func (\*Calendar) PaintDayDefault
 
 ```go
 func (c *Calendar) PaintDayDefault(p *Painter, cell gfx.Rect, day time.Time, s DayState)
@@ -5670,7 +5670,7 @@ func (c *Calendar) PaintDayDefault(p *Painter, cell gfx.Rect, day time.Time, s D
 PaintDayDefault paints a day cell the built\-in way: the day number, a filled circle when selected, a ring for today, the hover highlight and the keyboard cursor.
 
 <a name="Calendar.PaintsHover"></a>
-### func (\*Calendar) [PaintsHover](<https://git.radon.win/radon/radgo/blob/main/radui/widget/calendar.go#L745>)
+### func (\*Calendar) PaintsHover
 
 ```go
 func (c *Calendar) PaintsHover() bool
@@ -5679,7 +5679,7 @@ func (c *Calendar) PaintsHover() bool
 PaintsHover reports that the calendar paints the hovered day.
 
 <a name="Calendar.Selectable"></a>
-### func (\*Calendar) [Selectable](<https://git.radon.win/radon/radgo/blob/main/radui/widget/calendar.go#L222>)
+### func (\*Calendar) Selectable
 
 ```go
 func (c *Calendar) Selectable(day time.Time) bool
@@ -5688,7 +5688,7 @@ func (c *Calendar) Selectable(day time.Time) bool
 Selectable reports whether day can be picked: inside Min and Max and not disabled by DayDisabled.
 
 <a name="Calendar.Selected"></a>
-### func (\*Calendar) [Selected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/calendar.go#L107>)
+### func (\*Calendar) Selected
 
 ```go
 func (c *Calendar) Selected() time.Time
@@ -5697,7 +5697,7 @@ func (c *Calendar) Selected() time.Time
 Selected returns the chosen day, or the zero time if none is.
 
 <a name="Calendar.SetSelected"></a>
-### func (\*Calendar) [SetSelected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/calendar.go#L111>)
+### func (\*Calendar) SetSelected
 
 ```go
 func (c *Calendar) SetSelected(day time.Time)
@@ -5706,7 +5706,7 @@ func (c *Calendar) SetSelected(day time.Time)
 SetSelected chooses a day and shows its month, without calling OnChange. A zero day clears the choice.
 
 <a name="Calendar.ShowMonth"></a>
-### func (\*Calendar) [ShowMonth](<https://git.radon.win/radon/radgo/blob/main/radui/widget/calendar.go#L146>)
+### func (\*Calendar) ShowMonth
 
 ```go
 func (c *Calendar) ShowMonth(year int, month time.Month)
@@ -5715,7 +5715,7 @@ func (c *Calendar) ShowMonth(year int, month time.Month)
 ShowMonth shows a month without changing the choice.
 
 <a name="Calendar.ThemeChanged"></a>
-### func (\*Calendar) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/calendar.go#L315>)
+### func (\*Calendar) ThemeChanged
 
 ```go
 func (c *Calendar) ThemeChanged()
@@ -5724,7 +5724,7 @@ func (c *Calendar) ThemeChanged()
 ThemeChanged drops the cached locale data, since the locale may have changed too.
 
 <a name="CanvasHost"></a>
-## type [CanvasHost](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L2485-L2489>)
+## type CanvasHost
 
 CanvasHost hosts can have a frame drawn on a canvas that isn't their Framebuffer, such as the graphics card's: BeginFrame returns the one it got from window.Window.BeginFrame, which only package window makes, or nil if this frame is for the Framebuffer. A host that has a \*window.Window embedded is one by that; if its Framebuffer isn't the window's, its BeginFrame must return nil.
 
@@ -5737,7 +5737,7 @@ type CanvasHost interface {
 ```
 
 <a name="CheckState"></a>
-## type [CheckState](<https://git.radon.win/radon/radgo/blob/main/radui/widget/treecheck.go#L11>)
+## type CheckState
 
 CheckState is the state of a check box that can be partly on: that of a parent row in a checkable Tree (Tree.Checkable).
 
@@ -5756,7 +5756,7 @@ const (
 ```
 
 <a name="Checkbox"></a>
-## type [Checkbox](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toggle.go#L184-L191>)
+## type Checkbox
 
 Checkbox is a box that toggles between checked and unchecked. Make one with NewCheckbox; the zero Checkbox is not usable.
 
@@ -5771,7 +5771,7 @@ type Checkbox struct {
 ```
 
 <a name="NewCheckbox"></a>
-### func [NewCheckbox](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toggle.go#L194>)
+### func NewCheckbox
 
 ```go
 func NewCheckbox(label string, onChange func(bool)) *Checkbox
@@ -5813,7 +5813,7 @@ true 40
 </details>
 
 <a name="Checkbox.BindChecked"></a>
-### func (\*Checkbox) [BindChecked](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toggle.go#L224>)
+### func (\*Checkbox) BindChecked
 
 ```go
 func (c *Checkbox) BindChecked(v *Value[bool]) (unbind func())
@@ -5822,7 +5822,7 @@ func (c *Checkbox) BindChecked(v *Value[bool]) (unbind func())
 BindChecked keeps the box's state and v in step until unbind: the box shows v's value now and whenever it changes, and the user's toggles set v before OnChange is called. Binding again (or BindChecked(nil)) ends the previous binding. See Bind.
 
 <a name="Checkbox.Checked"></a>
-### func (\*Checkbox) [Checked](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toggle.go#L210>)
+### func (\*Checkbox) Checked
 
 ```go
 func (c *Checkbox) Checked() bool
@@ -5831,7 +5831,7 @@ func (c *Checkbox) Checked() bool
 Checked reports the state.
 
 <a name="Checkbox.SetChecked"></a>
-### func (\*Checkbox) [SetChecked](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toggle.go#L213>)
+### func (\*Checkbox) SetChecked
 
 ```go
 func (c *Checkbox) SetChecked(v bool)
@@ -5840,7 +5840,7 @@ func (c *Checkbox) SetChecked(v bool)
 SetChecked sets the state without calling OnChange.
 
 <a name="Checker"></a>
-## type [Checker](<https://git.radon.win/radon/radgo/blob/main/radui/widget/validate.go#L29-L35>)
+## type Checker
 
 Checker is a widget that checks its own value. TextField, SpinBox and Dropdown (and so DropdownOf) are Checkers; a widget of the app's can be one too. ValidateAll calls Check on each Checker in a tree.
 
@@ -5855,7 +5855,7 @@ type Checker interface {
 ```
 
 <a name="ChildOffsetter"></a>
-## type [ChildOffsetter](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L822-L825>)
+## type ChildOffsetter
 
 ChildOffsetter is implemented by containers that move their children's content, such as scroll views: ChildOffset is how far, in logical pixels. Hit testing and painting apply it.
 
@@ -5867,7 +5867,7 @@ type ChildOffsetter interface {
 ```
 
 <a name="Chip"></a>
-## type [Chip](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L278-L310>)
+## type Chip
 
 Chip is a compact element for a tag, an attachment, a contact or a filter: a short text in a pill, with an optional icon at the start and an optional remove button (a cross) at the end. Set the fields for what the chip does, before it is shown or followed by Relayout:
 
@@ -5917,7 +5917,7 @@ type Chip struct {
 ```
 
 <a name="NewChip"></a>
-### func [NewChip](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L313>)
+### func NewChip
 
 ```go
 func NewChip(s string) *Chip
@@ -5973,7 +5973,7 @@ func main() {
 </details>
 
 <a name="Chip.Access"></a>
-### func (\*Chip) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L601>)
+### func (\*Chip) Access
 
 ```go
 func (c *Chip) Access(ac *AccessContext)
@@ -5982,7 +5982,7 @@ func (c *Chip) Access(ac *AccessContext)
 Access describes the chip as a button, a toggle button or static text, with its remove button as a child (Accessible).
 
 <a name="Chip.AccessRequest"></a>
-### func (\*Chip) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L631>)
+### func (\*Chip) AccessRequest
 
 ```go
 func (c *Chip) AccessRequest(key int, r a11y.Request) bool
@@ -5991,7 +5991,7 @@ func (c *Chip) AccessRequest(key int, r a11y.Request) bool
 AccessRequest clicks the chip (key \-1) or its remove button (key 0) for an assistive technology (AccessActor).
 
 <a name="Chip.BindSelected"></a>
-### func (\*Chip) [BindSelected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L340>)
+### func (\*Chip) BindSelected
 
 ```go
 func (c *Chip) BindSelected(v *Value[bool]) (unbind func())
@@ -6000,7 +6000,7 @@ func (c *Chip) BindSelected(v *Value[bool]) (unbind func())
 BindSelected keeps a Selectable chip's state and v in step until unbind: the chip shows v's state now and whenever it changes (as SetSelected), and the user's toggles set v before OnSelect is called. Binding again (or BindSelected(nil)) ends the previous binding. See Bind.
 
 <a name="Chip.Event"></a>
-### func (\*Chip) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L505>)
+### func (\*Chip) Event
 
 ```go
 func (c *Chip) Event(e Event) bool
@@ -6009,7 +6009,7 @@ func (c *Chip) Event(e Event) bool
 Event handles clicks on the chip and its remove button, Space and Enter, Delete and Backspace.
 
 <a name="Chip.HitTest"></a>
-### func (\*Chip) [HitTest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L501>)
+### func (\*Chip) HitTest
 
 ```go
 func (c *Chip) HitTest(p gfx.Point) bool
@@ -6018,7 +6018,7 @@ func (c *Chip) HitTest(p gfx.Point) bool
 HitTest takes presses on the pill only, not on the rest of a stretched chip's rectangle.
 
 <a name="Chip.Measure"></a>
-### func (\*Chip) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L391>)
+### func (\*Chip) Measure
 
 ```go
 func (c *Chip) Measure(cs Constraints) Size
@@ -6027,7 +6027,7 @@ func (c *Chip) Measure(cs Constraints) Size
 Measure returns the pill's natural size.
 
 <a name="Chip.Overflows"></a>
-### func (\*Chip) [Overflows](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L396>)
+### func (\*Chip) Overflows
 
 ```go
 func (c *Chip) Overflows() bool
@@ -6036,7 +6036,7 @@ func (c *Chip) Overflows() bool
 Overflows is true: the focus ring is drawn outside.
 
 <a name="Chip.Paint"></a>
-### func (\*Chip) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L430>)
+### func (\*Chip) Paint
 
 ```go
 func (c *Chip) Paint(p *Painter)
@@ -6045,7 +6045,7 @@ func (c *Chip) Paint(p *Painter)
 Paint draws the pill, icon, text, remove button and focus ring.
 
 <a name="Chip.PaintsHover"></a>
-### func (\*Chip) [PaintsHover](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L497>)
+### func (\*Chip) PaintsHover
 
 ```go
 func (c *Chip) PaintsHover() bool
@@ -6054,7 +6054,7 @@ func (c *Chip) PaintsHover() bool
 PaintsHover reports that the chip paints its hover state.
 
 <a name="Chip.Selected"></a>
-### func (\*Chip) [Selected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L333>)
+### func (\*Chip) Selected
 
 ```go
 func (c *Chip) Selected() bool
@@ -6063,7 +6063,7 @@ func (c *Chip) Selected() bool
 Selected reports whether a Selectable chip is selected.
 
 <a name="Chip.SetSelected"></a>
-### func (\*Chip) [SetSelected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L345>)
+### func (\*Chip) SetSelected
 
 ```go
 func (c *Chip) SetSelected(on bool)
@@ -6072,7 +6072,7 @@ func (c *Chip) SetSelected(on bool)
 SetSelected selects or deselects the chip without calling OnSelect.
 
 <a name="Chip.SetText"></a>
-### func (\*Chip) [SetText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L323>)
+### func (\*Chip) SetText
 
 ```go
 func (c *Chip) SetText(s string)
@@ -6081,7 +6081,7 @@ func (c *Chip) SetText(s string)
 SetText changes the chip's text.
 
 <a name="Chip.Text"></a>
-### func (\*Chip) [Text](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L320>)
+### func (\*Chip) Text
 
 ```go
 func (c *Chip) Text() string
@@ -6090,7 +6090,7 @@ func (c *Chip) Text() string
 Text returns the chip's text.
 
 <a name="Chip.ThemeChanged"></a>
-### func (\*Chip) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/badge.go#L361>)
+### func (\*Chip) ThemeChanged
 
 ```go
 func (c *Chip) ThemeChanged()
@@ -6099,7 +6099,7 @@ func (c *Chip) ThemeChanged()
 ThemeChanged drops the cached text layout.
 
 <a name="Choice"></a>
-## type [Choice](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L13-L16>)
+## type Choice
 
 Choice is one option of a DropdownOf: the text shown for it and the value it stands for. T's values must be comparable at run time too: a T of interface type (such as any) holding a slice, map or func panics when compared. Values that are not equal to themselves (a float NaN) can never be found by value.
 
@@ -6111,7 +6111,7 @@ type Choice[T comparable] struct {
 ```
 
 <a name="ClipboardRequester"></a>
-## type [ClipboardRequester](<https://git.radon.win/radon/radgo/blob/main/radui/widget/clipdata.go#L114-L119>)
+## type ClipboardRequester
 
 ClipboardRequester is implemented by hosts that read the clipboard in the background, as window.Window does: the answer to RequestClipboard comes as a window.ClipboardEvent with the returned id, through Root.Handle.
 
@@ -6125,7 +6125,7 @@ type ClipboardRequester interface {
 ```
 
 <a name="Clipboarder"></a>
-## type [Clipboarder](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L45-L50>)
+## type Clipboarder
 
 Clipboarder is implemented by hosts with a system clipboard.
 
@@ -6139,7 +6139,7 @@ type Clipboarder interface {
 ```
 
 <a name="CodeDecoration"></a>
-## type [CodeDecoration](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codemarks.go#L74-L87>)
+## type CodeDecoration
 
 CodeDecoration styles a range of a CodeEditor's text (SetDecorations): a diagnostic's wavy underline, a search result's background, the line a debugger stopped at.
 
@@ -6161,7 +6161,7 @@ type CodeDecoration struct {
 ```
 
 <a name="CodeEditor"></a>
-## type [CodeEditor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L147-L354>)
+## type CodeEditor
 
 CodeEditor is a text editor for source code, backed by radlib\-go's text/buffer, a piece table, so edits cost the same in a large file as in a small one. It lays out one line at a time in the theme's monospace font, and only the lines in view: opening or scrolling a file of a hundred thousand lines does not lay out the rest.
 
@@ -6276,7 +6276,7 @@ type CodeEditor struct {
 ```
 
 <a name="NewCodeEditor"></a>
-### func [NewCodeEditor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L384>)
+### func NewCodeEditor
 
 ```go
 func NewCodeEditor() *CodeEditor
@@ -6322,7 +6322,7 @@ Ln 2, Col 2
 </details>
 
 <a name="CodeEditor.AcceptDrop"></a>
-### func (\*CodeEditor) [AcceptDrop](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L2433>)
+### func (\*CodeEditor) AcceptDrop
 
 ```go
 func (c *CodeEditor) AcceptDrop(mimes []string, _ gfx.Point) string
@@ -6331,7 +6331,7 @@ func (c *CodeEditor) AcceptDrop(mimes []string, _ gfx.Point) string
 AcceptDrop takes dropped text, or files as their paths.
 
 <a name="CodeEditor.Access"></a>
-### func (\*CodeEditor) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L2592>)
+### func (\*CodeEditor) Access
 
 ```go
 func (c *CodeEditor) Access(ac *AccessContext)
@@ -6340,7 +6340,7 @@ func (c *CodeEditor) Access(ac *AccessContext)
 Access describes the CodeEditor to assistive technology as a multi\-line text (Accessible). Line geometry is given for the lines in view; a long line laid out in chunks keeps the whole line's offsets but gives x positions only for the part in view (a11y.TextLine's XStart), one per byte of that part, not of the whole line. The text itself is copied once per change to it, not on every update (a caret blink or a scroll), as copying a 10 MB file costs milliseconds.
 
 <a name="CodeEditor.AccessRequest"></a>
-### func (\*CodeEditor) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L2670>)
+### func (\*CodeEditor) AccessRequest
 
 ```go
 func (c *CodeEditor) AccessRequest(key int, r a11y.Request) bool
@@ -6349,7 +6349,7 @@ func (c *CodeEditor) AccessRequest(key int, r a11y.Request) bool
 AccessRequest carries out an assistive technology request on part key of the CodeEditor (AccessActor).
 
 <a name="CodeEditor.Arrange"></a>
-### func (\*CodeEditor) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L1451>)
+### func (\*CodeEditor) Arrange
 
 ```go
 func (c *CodeEditor) Arrange()
@@ -6358,7 +6358,7 @@ func (c *CodeEditor) Arrange()
 Arrange places the CodeEditor's children in its bounds (Widget).
 
 <a name="CodeEditor.Buffer"></a>
-### func (\*CodeEditor) [Buffer](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L413>)
+### func (\*CodeEditor) Buffer
 
 ```go
 func (c *CodeEditor) Buffer() *buffer.Buffer
@@ -6367,7 +6367,7 @@ func (c *CodeEditor) Buffer() *buffer.Buffer
 Buffer returns the text buffer. Reading it is the cheap way to get at a large text (Snapshot, Line, Pos, WriteTo). Edits made on it show in the editor and join its undo history; OnChange is not called for them. Use it from the UI goroutine. The editor sets MergeTyping and UndoLimit (DefaultCodeUndoLimit); changing UndoLimit is fine.
 
 <a name="CodeEditor.CanRedo"></a>
-### func (\*CodeEditor) [CanRedo](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L518>)
+### func (\*CodeEditor) CanRedo
 
 ```go
 func (c *CodeEditor) CanRedo() bool
@@ -6376,7 +6376,7 @@ func (c *CodeEditor) CanRedo() bool
 CanRedo reports whether there is an undone edit to redo.
 
 <a name="CodeEditor.CanUndo"></a>
-### func (\*CodeEditor) [CanUndo](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L515>)
+### func (\*CodeEditor) CanUndo
 
 ```go
 func (c *CodeEditor) CanUndo() bool
@@ -6385,7 +6385,7 @@ func (c *CodeEditor) CanUndo() bool
 CanUndo reports whether there is an edit to undo.
 
 <a name="CodeEditor.CaretRect"></a>
-### func (\*CodeEditor) [CaretRect](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L2460>)
+### func (\*CodeEditor) CaretRect
 
 ```go
 func (c *CodeEditor) CaretRect() gfx.Rect
@@ -6394,7 +6394,7 @@ func (c *CodeEditor) CaretRect() gfx.Rect
 CaretRect returns the caret in window coordinates.
 
 <a name="CodeEditor.CloseCompletions"></a>
-### func (\*CodeEditor) [CloseCompletions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codecomplete.go#L355>)
+### func (\*CodeEditor) CloseCompletions
 
 ```go
 func (c *CodeEditor) CloseCompletions()
@@ -6403,7 +6403,7 @@ func (c *CodeEditor) CloseCompletions()
 CloseCompletions closes the completion list, if it shows.
 
 <a name="CodeEditor.CloseInfo"></a>
-### func (\*CodeEditor) [CloseInfo](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeinfo.go#L238>)
+### func (\*CodeEditor) CloseInfo
 
 ```go
 func (c *CodeEditor) CloseInfo(name string)
@@ -6412,7 +6412,7 @@ func (c *CodeEditor) CloseInfo(name string)
 CloseInfo closes the info of the given name, if it shows.
 
 <a name="CodeEditor.CodeLenses"></a>
-### func (\*CodeEditor) [CodeLenses](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codelens.go#L105>)
+### func (\*CodeEditor) CodeLenses
 
 ```go
 func (c *CodeEditor) CodeLenses() []CodeLens
@@ -6421,7 +6421,7 @@ func (c *CodeEditor) CodeLenses() []CodeLens
 CodeLenses returns the lenses with their Line where it is now, moved by the edits since SetCodeLenses, in line order.
 
 <a name="CodeEditor.Complete"></a>
-### func (\*CodeEditor) [Complete](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codecomplete.go#L154>)
+### func (\*CodeEditor) Complete
 
 ```go
 func (c *CodeEditor) Complete()
@@ -6430,7 +6430,7 @@ func (c *CodeEditor) Complete()
 Complete asks OnComplete for the completions at the caret and shows them, as Ctrl\+Space does. It does nothing without OnComplete, in a read\-only editor or with text selected.
 
 <a name="CodeEditor.CompletionsShown"></a>
-### func (\*CodeEditor) [CompletionsShown](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codecomplete.go#L368>)
+### func (\*CodeEditor) CompletionsShown
 
 ```go
 func (c *CodeEditor) CompletionsShown() bool
@@ -6439,7 +6439,7 @@ func (c *CodeEditor) CompletionsShown() bool
 CompletionsShown reports whether the completion list shows.
 
 <a name="CodeEditor.Copy"></a>
-### func (\*CodeEditor) [Copy](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L564>)
+### func (\*CodeEditor) Copy
 
 ```go
 func (c *CodeEditor) Copy()
@@ -6448,7 +6448,7 @@ func (c *CodeEditor) Copy()
 Copy puts the selection on the clipboard, as Ctrl\+C does.
 
 <a name="CodeEditor.Cursor"></a>
-### func (\*CodeEditor) [Cursor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L1454>)
+### func (\*CodeEditor) Cursor
 
 ```go
 func (c *CodeEditor) Cursor() window.Cursor
@@ -6457,7 +6457,7 @@ func (c *CodeEditor) Cursor() window.Cursor
 Cursor returns the pointer shape over the CodeEditor (Cursorer).
 
 <a name="CodeEditor.Cut"></a>
-### func (\*CodeEditor) [Cut](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L553>)
+### func (\*CodeEditor) Cut
 
 ```go
 func (c *CodeEditor) Cut()
@@ -6466,7 +6466,7 @@ func (c *CodeEditor) Cut()
 Cut moves the selection to the clipboard, as Ctrl\+X does. It needs the editor to be in a Root.
 
 <a name="CodeEditor.Decorations"></a>
-### func (\*CodeEditor) [Decorations](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codemarks.go#L341>)
+### func (\*CodeEditor) Decorations
 
 ```go
 func (c *CodeEditor) Decorations(set string) []CodeDecoration
@@ -6475,7 +6475,7 @@ func (c *CodeEditor) Decorations(set string) []CodeDecoration
 Decorations returns the decorations of set with their ranges where they are now, moved by the edits since SetDecorations, in order of their start.
 
 <a name="CodeEditor.Drop"></a>
-### func (\*CodeEditor) [Drop](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L2442>)
+### func (\*CodeEditor) Drop
 
 ```go
 func (c *CodeEditor) Drop(mime string, data []byte, pos gfx.Point)
@@ -6484,7 +6484,7 @@ func (c *CodeEditor) Drop(mime string, data []byte, pos gfx.Point)
 Drop inserts dropped text where it was dropped. Dropped files insert their paths, one per line.
 
 <a name="CodeEditor.EditMenu"></a>
-### func (\*CodeEditor) [EditMenu](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L2414>)
+### func (\*CodeEditor) EditMenu
 
 ```go
 func (c *CodeEditor) EditMenu() []*MenuItem
@@ -6493,7 +6493,7 @@ func (c *CodeEditor) EditMenu() []*MenuItem
 EditMenu returns Undo, Redo, Cut, Copy, Paste and Select All, as the editor's context menu shows by default. Set Base.ContextMenu to a function that adds items of its own to these.
 
 <a name="CodeEditor.EndSnippet"></a>
-### func (\*CodeEditor) [EndSnippet](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codesnippet.go#L277>)
+### func (\*CodeEditor) EndSnippet
 
 ```go
 func (c *CodeEditor) EndSnippet()
@@ -6502,7 +6502,7 @@ func (c *CodeEditor) EndSnippet()
 EndSnippet leaves snippet mode, as Escape does; the text and the selection stay.
 
 <a name="CodeEditor.Event"></a>
-### func (\*CodeEditor) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L2096>)
+### func (\*CodeEditor) Event
 
 ```go
 func (c *CodeEditor) Event(e Event) bool
@@ -6511,7 +6511,7 @@ func (c *CodeEditor) Event(e Event) bool
 Event handles an input event for the CodeEditor and reports whether it used it (Widget).
 
 <a name="CodeEditor.Find"></a>
-### func (\*CodeEditor) [Find](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codefind.go#L95>)
+### func (\*CodeEditor) Find
 
 ```go
 func (c *CodeEditor) Find(re *regexp.Regexp, from int, backward bool) (start, end int, ok bool)
@@ -6573,7 +6573,7 @@ match at {0 4}
 </details>
 
 <a name="CodeEditor.Fold"></a>
-### func (\*CodeEditor) [Fold](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codefold.go#L233>)
+### func (\*CodeEditor) Fold
 
 ```go
 func (c *CodeEditor) Fold(line int) bool
@@ -6582,7 +6582,7 @@ func (c *CodeEditor) Fold(line int) bool
 Fold closes the innermost open range that holds line (zero\-based): the one that starts there, if one does. A caret in the hidden lines moves to the end of the fold's first line. It reports whether it closed one.
 
 <a name="CodeEditor.FoldAll"></a>
-### func (\*CodeEditor) [FoldAll](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codefold.go#L284>)
+### func (\*CodeEditor) FoldAll
 
 ```go
 func (c *CodeEditor) FoldAll()
@@ -6591,7 +6591,7 @@ func (c *CodeEditor) FoldAll()
 FoldAll closes every range.
 
 <a name="CodeEditor.FoldRanges"></a>
-### func (\*CodeEditor) [FoldRanges](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codefold.go#L126>)
+### func (\*CodeEditor) FoldRanges
 
 ```go
 func (c *CodeEditor) FoldRanges() []FoldRange
@@ -6600,7 +6600,7 @@ func (c *CodeEditor) FoldRanges() []FoldRange
 FoldRanges returns the ranges set with SetFoldRanges where they are now, moved by the edits since, in order of their first line.
 
 <a name="CodeEditor.Folded"></a>
-### func (\*CodeEditor) [Folded](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codefold.go#L140>)
+### func (\*CodeEditor) Folded
 
 ```go
 func (c *CodeEditor) Folded() []int
@@ -6609,7 +6609,7 @@ func (c *CodeEditor) Folded() []int
 Folded returns the first lines of the closed folds, in order. Keep them to open a file again as it was left (SetFolded). With no ranges set, it returns the lines SetFolded holds for them.
 
 <a name="CodeEditor.GoToLine"></a>
-### func (\*CodeEditor) [GoToLine](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codemarks.go#L883>)
+### func (\*CodeEditor) GoToLine
 
 ```go
 func (c *CodeEditor) GoToLine(line int)
@@ -6618,7 +6618,7 @@ func (c *CodeEditor) GoToLine(line int)
 GoToLine puts the caret at the start of line (zero\-based, clamped to the text) and scrolls the line to the middle of the view.
 
 <a name="CodeEditor.GutterMarks"></a>
-### func (\*CodeEditor) [GutterMarks](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codemarks.go#L253>)
+### func (\*CodeEditor) GutterMarks
 
 ```go
 func (c *CodeEditor) GutterMarks(set string) []GutterMark
@@ -6627,7 +6627,7 @@ func (c *CodeEditor) GutterMarks(set string) []GutterMark
 GutterMarks returns the marks of set where they are now, their Line moved by the edits since SetGutterMarks, in line order.
 
 <a name="CodeEditor.IME"></a>
-### func (\*CodeEditor) [IME](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L2501>)
+### func (\*CodeEditor) IME
 
 ```go
 func (c *CodeEditor) IME(e window.IMEEvent)
@@ -6636,7 +6636,7 @@ func (c *CodeEditor) IME(e window.IMEEvent)
 IME applies an input method update.
 
 <a name="CodeEditor.IndentLines"></a>
-### func (\*CodeEditor) [IndentLines](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textcmd.go#L113>)
+### func (\*CodeEditor) IndentLines
 
 ```go
 func (c *CodeEditor) IndentLines()
@@ -6645,7 +6645,7 @@ func (c *CodeEditor) IndentLines()
 IndentLines adds one indent level (a tab with UseTabs, else TabWidth spaces) to every non\-blank line the selection touches, as TextArea.IndentLines does.
 
 <a name="CodeEditor.InfoShown"></a>
-### func (\*CodeEditor) [InfoShown](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeinfo.go#L251>)
+### func (\*CodeEditor) InfoShown
 
 ```go
 func (c *CodeEditor) InfoShown(name string) bool
@@ -6654,7 +6654,7 @@ func (c *CodeEditor) InfoShown(name string) bool
 InfoShown reports whether the info of the given name shows: the editor closes infos on its own (Escape, scrolling, a click), so a caller that refreshes one asks here first.
 
 <a name="CodeEditor.InlayHints"></a>
-### func (\*CodeEditor) [InlayHints](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codehint.go#L146>)
+### func (\*CodeEditor) InlayHints
 
 ```go
 func (c *CodeEditor) InlayHints() []InlayHint
@@ -6663,7 +6663,7 @@ func (c *CodeEditor) InlayHints() []InlayHint
 InlayHints returns the hints where they are now, moved by the edits since SetInlayHints, in order.
 
 <a name="CodeEditor.InsertLink"></a>
-### func (\*CodeEditor) [InsertLink](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textcmd.go#L120>)
+### func (\*CodeEditor) InsertLink
 
 ```go
 func (c *CodeEditor) InsertLink(label, url string)
@@ -6672,7 +6672,7 @@ func (c *CodeEditor) InsertLink(label, url string)
 InsertLink is TextArea.InsertLink for a code editor.
 
 <a name="CodeEditor.InsertSnippet"></a>
-### func (\*CodeEditor) [InsertSnippet](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codesnippet.go#L202>)
+### func (\*CodeEditor) InsertSnippet
 
 ```go
 func (c *CodeEditor) InsertSnippet(start, end int, s Snippet)
@@ -6687,7 +6687,7 @@ Inside snippet mode, a snippet with two or more stops starts the mode afresh wit
 start and end are clamped to the text and moved back to character boundaries. A read\-only editor does nothing. OnChange is called. Call it from the UI goroutine; s is not retained.
 
 <a name="CodeEditor.InsertText"></a>
-### func (\*CodeEditor) [InsertText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinsert.go#L151>)
+### func (\*CodeEditor) InsertText
 
 ```go
 func (c *CodeEditor) InsertText(s string)
@@ -6696,7 +6696,7 @@ func (c *CodeEditor) InsertText(s string)
 InsertText puts s at the caret, replacing the selection, as one edit with its own undo step, and moves the caret after it, as a paste does. OnChange is called. Line breaks in s become the document's own. Nothing changes when the editor is read\-only (the InsertText function reports which). The editor does not need the keyboard focus. Call it from the UI goroutine.
 
 <a name="CodeEditor.LineHeight"></a>
-### func (\*CodeEditor) [LineHeight](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L643>)
+### func (\*CodeEditor) LineHeight
 
 ```go
 func (c *CodeEditor) LineHeight() float64
@@ -6705,7 +6705,7 @@ func (c *CodeEditor) LineHeight() float64
 LineHeight returns the height of a line in logical pixels, or 0 before the editor has a theme.
 
 <a name="CodeEditor.MatchingBracket"></a>
-### func (\*CodeEditor) [MatchingBracket](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codemarks.go#L798>)
+### func (\*CodeEditor) MatchingBracket
 
 ```go
 func (c *CodeEditor) MatchingBracket() (open, close int, ok bool)
@@ -6714,7 +6714,7 @@ func (c *CodeEditor) MatchingBracket() (open, close int, ok bool)
 MatchingBracket returns the offsets of the bracket next to the caret, one of ()[]\{\}, and of the bracket that matches it, the opening one first. The bracket after the caret is tried before the one before it. Brackets of the other kinds are not counted, nor are brackets in strings and comments told apart; the match is looked for within a megabyte of the caret. ok is false when there is no bracket next to the caret or no match for it. Unless NoBracketMatch is set, the editor draws a box around both.
 
 <a name="CodeEditor.Measure"></a>
-### func (\*CodeEditor) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L1442>)
+### func (\*CodeEditor) Measure
 
 ```go
 func (c *CodeEditor) Measure(cs Constraints) Size
@@ -6723,7 +6723,7 @@ func (c *CodeEditor) Measure(cs Constraints) Size
 Measure returns the size the CodeEditor wants within c (Widget).
 
 <a name="CodeEditor.Offset"></a>
-### func (\*CodeEditor) [Offset](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L630>)
+### func (\*CodeEditor) Offset
 
 ```go
 func (c *CodeEditor) Offset() gfx.Point
@@ -6732,7 +6732,7 @@ func (c *CodeEditor) Offset() gfx.Point
 Offset returns how far the text is scrolled, in logical pixels.
 
 <a name="CodeEditor.OffsetAt"></a>
-### func (\*CodeEditor) [OffsetAt](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeinfo.go#L73>)
+### func (\*CodeEditor) OffsetAt
 
 ```go
 func (c *CodeEditor) OffsetAt(p gfx.Point) int
@@ -6741,7 +6741,7 @@ func (c *CodeEditor) OffsetAt(p gfx.Point) int
 OffsetAt returns the text offset nearest p, a point in the editor's coordinates (as PointerEvent.Pos gives them). OffsetRect answers in window coordinates: subtract WindowRect's X and Y from a point of its rectangle before passing it here.
 
 <a name="CodeEditor.OffsetRect"></a>
-### func (\*CodeEditor) [OffsetRect](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeinfo.go#L86>)
+### func (\*CodeEditor) OffsetRect
 
 ```go
 func (c *CodeEditor) OffsetRect(off int) gfx.Rect
@@ -6750,7 +6750,7 @@ func (c *CodeEditor) OffsetRect(off int) gfx.Rect
 OffsetRect returns the rectangle of the character at off, in window coordinates (not the editor's, which OffsetAt takes), one line high; at the end of a line it is one cell wide. It is empty while the editor has no theme (is not in a Root). For an offset in folded lines it is the fold's "…".
 
 <a name="CodeEditor.OutdentLines"></a>
-### func (\*CodeEditor) [OutdentLines](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textcmd.go#L117>)
+### func (\*CodeEditor) OutdentLines
 
 ```go
 func (c *CodeEditor) OutdentLines()
@@ -6759,7 +6759,7 @@ func (c *CodeEditor) OutdentLines()
 OutdentLines takes one indent level off every line the selection touches, as TextArea.OutdentLines does.
 
 <a name="CodeEditor.Overflows"></a>
-### func (\*CodeEditor) [Overflows](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L1466>)
+### func (\*CodeEditor) Overflows
 
 ```go
 func (c *CodeEditor) Overflows() bool
@@ -6768,7 +6768,7 @@ func (c *CodeEditor) Overflows() bool
 Overflows reports that the CodeEditor draws outside its rectangle (its focus ring) (Overflower).
 
 <a name="CodeEditor.Paint"></a>
-### func (\*CodeEditor) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L1868>)
+### func (\*CodeEditor) Paint
 
 ```go
 func (c *CodeEditor) Paint(p *Painter)
@@ -6777,7 +6777,7 @@ func (c *CodeEditor) Paint(p *Painter)
 Paint draws the CodeEditor (Widget).
 
 <a name="CodeEditor.Paste"></a>
-### func (\*CodeEditor) [Paste](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L573>)
+### func (\*CodeEditor) Paste
 
 ```go
 func (c *CodeEditor) Paste()
@@ -6786,7 +6786,7 @@ func (c *CodeEditor) Paste()
 Paste inserts the clipboard's text at the caret, as Ctrl\+V does. On Linux, text that another program copied goes in after Paste returned, when that program has sent it.
 
 <a name="CodeEditor.ReadOnly"></a>
-### func (\*CodeEditor) [ReadOnly](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L512>)
+### func (\*CodeEditor) ReadOnly
 
 ```go
 func (c *CodeEditor) ReadOnly() bool
@@ -6795,7 +6795,7 @@ func (c *CodeEditor) ReadOnly() bool
 ReadOnly reports whether edits are stopped (see SetReadOnly).
 
 <a name="CodeEditor.Redo"></a>
-### func (\*CodeEditor) [Redo](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L525>)
+### func (\*CodeEditor) Redo
 
 ```go
 func (c *CodeEditor) Redo()
@@ -6804,7 +6804,7 @@ func (c *CodeEditor) Redo()
 Redo redoes the last undone edit, as Ctrl\+Shift\+Z does.
 
 <a name="CodeEditor.Replace"></a>
-### func (\*CodeEditor) [Replace](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L443>)
+### func (\*CodeEditor) Replace
 
 ```go
 func (c *CodeEditor) Replace(start, end int, s string)
@@ -6813,7 +6813,7 @@ func (c *CodeEditor) Replace(start, end int, s string)
 Replace replaces bytes [start, end) of the text with s as one undo step, as a program's edit: the caret and selection stay where they were, moved by the change when they are at or after start. OnChange is called. An offset inside a multi\-byte character moves back to its start, so the text stays valid UTF\-8.
 
 <a name="CodeEditor.ReplaceAll"></a>
-### func (\*CodeEditor) [ReplaceAll](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codefind.go#L149>)
+### func (\*CodeEditor) ReplaceAll
 
 ```go
 func (c *CodeEditor) ReplaceAll(re *regexp.Regexp, repl string) int
@@ -6824,7 +6824,7 @@ ReplaceAll replaces every match of re, found as Find finds them, with repl, in w
 Like Find, it reads the text a line at a time; only the replacements are copied. Its cost grows linearly with the number of matches, about 8 microseconds and 10 KB of short\-lived allocation each, mostly the buffer applying the edits: 50,000 matches take about 0.4 s and 500,000 about 4.5 s, peaking near 450 MB (Linux amd64). A program that may replace that many should say so, or run it off a keystroke.
 
 <a name="CodeEditor.Restyle"></a>
-### func (\*CodeEditor) [Restyle](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L623>)
+### func (\*CodeEditor) Restyle
 
 ```go
 func (c *CodeEditor) Restyle()
@@ -6833,7 +6833,7 @@ func (c *CodeEditor) Restyle()
 Restyle asks the styler for the lines' styles again, after they changed without an edit (the colour theme changed, say).
 
 <a name="CodeEditor.ScrollTo"></a>
-### func (\*CodeEditor) [ScrollTo](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L634>)
+### func (\*CodeEditor) ScrollTo
 
 ```go
 func (c *CodeEditor) ScrollTo(p gfx.Point)
@@ -6842,7 +6842,7 @@ func (c *CodeEditor) ScrollTo(p gfx.Point)
 ScrollTo scrolls the text to p, in logical pixels, immediately (clamped to the text and rounded to the nearest device pixel).
 
 <a name="CodeEditor.Select"></a>
-### func (\*CodeEditor) [Select](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L480>)
+### func (\*CodeEditor) Select
 
 ```go
 func (c *CodeEditor) Select(anchor, caret int)
@@ -6851,7 +6851,7 @@ func (c *CodeEditor) Select(anchor, caret int)
 Select sets the selection: anchor is the fixed end, caret the end that moves. Both are byte offsets, moved back to a character boundary. It scrolls the caret into view.
 
 <a name="CodeEditor.SelectAll"></a>
-### func (\*CodeEditor) [SelectAll](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L492>)
+### func (\*CodeEditor) SelectAll
 
 ```go
 func (c *CodeEditor) SelectAll()
@@ -6860,7 +6860,7 @@ func (c *CodeEditor) SelectAll()
 SelectAll selects the whole text.
 
 <a name="CodeEditor.SelectedText"></a>
-### func (\*CodeEditor) [SelectedText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L453>)
+### func (\*CodeEditor) SelectedText
 
 ```go
 func (c *CodeEditor) SelectedText() string
@@ -6869,7 +6869,7 @@ func (c *CodeEditor) SelectedText() string
 SelectedText returns the selected text.
 
 <a name="CodeEditor.Selection"></a>
-### func (\*CodeEditor) [Selection](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L472>)
+### func (\*CodeEditor) Selection
 
 ```go
 func (c *CodeEditor) Selection() (start, end int)
@@ -6878,7 +6878,7 @@ func (c *CodeEditor) Selection() (start, end int)
 Selection returns the selected byte range; start equals end for a bare caret.
 
 <a name="CodeEditor.SetCodeLenses"></a>
-### func (\*CodeEditor) [SetCodeLenses](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codelens.go#L60>)
+### func (\*CodeEditor) SetCodeLenses
 
 ```go
 func (c *CodeEditor) SetCodeLenses(lenses []CodeLens)
@@ -6889,7 +6889,7 @@ SetCodeLenses replaces the code lenses; nil or none removes them. A line with le
 Lenses on lines outside the text and those with no Title are dropped, as are those past the 100 000th; a line shows its first 32. Assistive technology finds those in view as buttons.
 
 <a name="CodeEditor.SetDecorations"></a>
-### func (\*CodeEditor) [SetDecorations](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codemarks.go#L280>)
+### func (\*CodeEditor) SetDecorations
 
 ```go
 func (c *CodeEditor) SetDecorations(set string, decos []CodeDecoration)
@@ -6981,7 +6981,7 @@ func main() {
 </details>
 
 <a name="CodeEditor.SetFoldRanges"></a>
-### func (\*CodeEditor) [SetFoldRanges](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codefold.go#L73>)
+### func (\*CodeEditor) SetFoldRanges
 
 ```go
 func (c *CodeEditor) SetFoldRanges(ranges []FoldRange)
@@ -6994,7 +6994,7 @@ A range that starts on the line where a closed one did stays closed, so a langua
 The caret is never hidden: moving it into a closed fold (Select, a search, GoToLine, undo, typing) opens the fold, and the arrow keys step over one.
 
 <a name="CodeEditor.SetFolded"></a>
-### func (\*CodeEditor) [SetFolded](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codefold.go#L168>)
+### func (\*CodeEditor) SetFolded
 
 ```go
 func (c *CodeEditor) SetFolded(lines []int)
@@ -7005,7 +7005,7 @@ SetFolded closes the folds that start on lines, as Folded returned them, and ope
 A line that no range starts on yet is remembered until the next SetFoldRanges, which closes a range that starts there, unless the caret is in it by then. So an app can call SetFolded as soon as it has set the text, before a language server has sent the ranges. The lines follow edits; SetText, another SetFolded and Fold, Unfold, ToggleFold, FoldAll and UnfoldAll, the user's included, forget them.
 
 <a name="CodeEditor.SetGutterMarks"></a>
-### func (\*CodeEditor) [SetGutterMarks](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codemarks.go#L215>)
+### func (\*CodeEditor) SetGutterMarks
 
 ```go
 func (c *CodeEditor) SetGutterMarks(set string, marks []GutterMark)
@@ -7018,7 +7018,7 @@ A mark stays with its line's text as lines are inserted or removed above it; whe
 The errors, warnings and notes of lines that a closed fold hides show on the fold's first line. The gutter there shows the most severe of them and the line's own mark (a breakpoint of its own still goes first), the "…" takes the colour of the most severe hidden one, and resting the pointer on either shows their Tips after their line numbers: up to five, the most severe first, then "\+" and how many more are hidden. Hidden breakpoints and change bars do not show. Marks are not given to assistive technology, on these lines or others.
 
 <a name="CodeEditor.SetInlayHints"></a>
-### func (\*CodeEditor) [SetInlayHints](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codehint.go#L114>)
+### func (\*CodeEditor) SetInlayHints
 
 ```go
 func (c *CodeEditor) SetInlayHints(hints []InlayHint)
@@ -7029,7 +7029,7 @@ SetInlayHints replaces the inlay hints; nil or none removes them. They move with
 Offsets are clamped to the text. Hints with no Text are dropped, as are those past the 100 000th, and a line shows its first 64. Lines longer than a few kilobytes, which are laid out in pieces, show none.
 
 <a name="CodeEditor.SetReadOnly"></a>
-### func (\*CodeEditor) [SetReadOnly](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L503>)
+### func (\*CodeEditor) SetReadOnly
 
 ```go
 func (c *CodeEditor) SetReadOnly(ro bool)
@@ -7038,7 +7038,7 @@ func (c *CodeEditor) SetReadOnly(ro bool)
 SetReadOnly stops edits but allows selecting and copying.
 
 <a name="CodeEditor.SetStyler"></a>
-### func (\*CodeEditor) [SetStyler](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L609>)
+### func (\*CodeEditor) SetStyler
 
 ```go
 func (c *CodeEditor) SetStyler(s TextStyler)
@@ -7047,7 +7047,7 @@ func (c *CodeEditor) SetStyler(s TextStyler)
 SetStyler sets the styler that colours the text, or nil for plain text. It is told the current text at once: with ResetText if it is a TextResetter, else as inserted at 0. A LazyStyler is asked only for the lines in view.
 
 <a name="CodeEditor.SetText"></a>
-### func (\*CodeEditor) [SetText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L421>)
+### func (\*CodeEditor) SetText
 
 ```go
 func (c *CodeEditor) SetText(s string)
@@ -7056,7 +7056,7 @@ func (c *CodeEditor) SetText(s string)
 SetText replaces the text, puts the caret at the start, scrolls to the top and clears the undo history. OnChange is called.
 
 <a name="CodeEditor.SetTokens"></a>
-### func (\*CodeEditor) [SetTokens](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codetokens.go#L64>)
+### func (\*CodeEditor) SetTokens
 
 ```go
 func (c *CodeEditor) SetTokens(tokens []CodeToken, style func(kind int) TextStyle)
@@ -7071,7 +7071,7 @@ tokens must be in order of their Start and not overlap: what overlaps the token 
 Until the next SetTokens the tokens follow edits, so that colours do not flicker while the user types: a word typed on at either end stays one token, and other text inserted next to a token stays out of it. A line break ends a token it is inserted into. SetText removes the tokens.
 
 <a name="CodeEditor.ShowCompletions"></a>
-### func (\*CodeEditor) [ShowCompletions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codecomplete.go#L206>)
+### func (\*CodeEditor) ShowCompletions
 
 ```go
 func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem)
@@ -7132,7 +7132,7 @@ func main() {
 </details>
 
 <a name="CodeEditor.ShowGoToLine"></a>
-### func (\*CodeEditor) [ShowGoToLine](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codemarks.go#L917>)
+### func (\*CodeEditor) ShowGoToLine
 
 ```go
 func (c *CodeEditor) ShowGoToLine()
@@ -7141,7 +7141,7 @@ func (c *CodeEditor) ShowGoToLine()
 ShowGoToLine opens a small field at the top of the editor that asks for a line number, as the gutter shows it, or line:column; Enter goes there (GoToLine), Escape or a click elsewhere closes the field. Its name and placeholder are the Root's Strings.GoToLine and GoToLinePlaceholder. Bind it to a key or menu item of the application's (Ctrl\+G in many editors, where a FindBar does not use it for the next match). It does nothing while the editor is not in a Root or the field is already open.
 
 <a name="CodeEditor.ShowInfo"></a>
-### func (\*CodeEditor) [ShowInfo](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeinfo.go#L200>)
+### func (\*CodeEditor) ShowInfo
 
 ```go
 func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, opt *InfoOptions)
@@ -7150,7 +7150,7 @@ func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, opt *InfoOption
 ShowInfo shows w in a small layer at the text at offset (InfoOptions say on which side; nil means the defaults), replacing the info of the same name; the layer follows the text as it is edited. The keyboard stays in the editor. The editor closes every info on Escape, when it scrolls, when it loses the keyboard and on a click in it; CloseInfo closes one. A hover info (InfoOptions.Hover) closes in more cases.
 
 <a name="CodeEditor.SnippetActive"></a>
-### func (\*CodeEditor) [SnippetActive](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codesnippet.go#L273>)
+### func (\*CodeEditor) SnippetActive
 
 ```go
 func (c *CodeEditor) SnippetActive() bool
@@ -7159,7 +7159,7 @@ func (c *CodeEditor) SnippetActive() bool
 SnippetActive reports whether the editor is in snippet mode (see InsertSnippet).
 
 <a name="CodeEditor.Styler"></a>
-### func (\*CodeEditor) [Styler](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L619>)
+### func (\*CodeEditor) Styler
 
 ```go
 func (c *CodeEditor) Styler() TextStyler
@@ -7168,7 +7168,7 @@ func (c *CodeEditor) Styler() TextStyler
 Styler returns the styler set with SetStyler.
 
 <a name="CodeEditor.Text"></a>
-### func (\*CodeEditor) [Text](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L417>)
+### func (\*CodeEditor) Text
 
 ```go
 func (c *CodeEditor) Text() string
@@ -7177,7 +7177,7 @@ func (c *CodeEditor) Text() string
 Text returns the text. For a large text, Buffer().Snapshot() avoids the copy.
 
 <a name="CodeEditor.TextInputSpec"></a>
-### func (\*CodeEditor) [TextInputSpec](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L2477>)
+### func (\*CodeEditor) TextInputSpec
 
 ```go
 func (c *CodeEditor) TextInputSpec() window.TextInputSpec
@@ -7186,7 +7186,7 @@ func (c *CodeEditor) TextInputSpec() window.TextInputSpec
 TextInputSpec describes the editor to the input method. The surrounding text is the caret's line, as offsets into the whole text would make the input method copy a large file for every keystroke; in a line longer than a few kilobytes, it is the codeNavReach bytes either side of the caret.
 
 <a name="CodeEditor.ThemeChanged"></a>
-### func (\*CodeEditor) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L651>)
+### func (\*CodeEditor) ThemeChanged
 
 ```go
 func (c *CodeEditor) ThemeChanged()
@@ -7195,7 +7195,7 @@ func (c *CodeEditor) ThemeChanged()
 ThemeChanged drops the cached line layouts (ThemeChanger).
 
 <a name="CodeEditor.ToggleFold"></a>
-### func (\*CodeEditor) [ToggleFold](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codefold.go#L275>)
+### func (\*CodeEditor) ToggleFold
 
 ```go
 func (c *CodeEditor) ToggleFold(line int) bool
@@ -7204,7 +7204,7 @@ func (c *CodeEditor) ToggleFold(line int) bool
 ToggleFold opens the closed fold that starts on line, or else closes the innermost open range holding it (Fold). It reports whether it did either.
 
 <a name="CodeEditor.ToggleLinePrefix"></a>
-### func (\*CodeEditor) [ToggleLinePrefix](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textcmd.go#L108>)
+### func (\*CodeEditor) ToggleLinePrefix
 
 ```go
 func (c *CodeEditor) ToggleLinePrefix(prefix string)
@@ -7213,7 +7213,7 @@ func (c *CodeEditor) ToggleLinePrefix(prefix string)
 ToggleLinePrefix is TextArea.ToggleLinePrefix for a code editor.
 
 <a name="CodeEditor.Tokens"></a>
-### func (\*CodeEditor) [Tokens](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codetokens.go#L96>)
+### func (\*CodeEditor) Tokens
 
 ```go
 func (c *CodeEditor) Tokens() []CodeToken
@@ -7222,7 +7222,7 @@ func (c *CodeEditor) Tokens() []CodeToken
 Tokens returns the tokens of SetTokens where they are now, moved by the edits since, in order. Tokens whose text was deleted are left out.
 
 <a name="CodeEditor.Undo"></a>
-### func (\*CodeEditor) [Undo](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L522>)
+### func (\*CodeEditor) Undo
 
 ```go
 func (c *CodeEditor) Undo()
@@ -7231,7 +7231,7 @@ func (c *CodeEditor) Undo()
 Undo undoes the last edit, as Ctrl\+Z does, and puts the caret where it was made. OnChange is called.
 
 <a name="CodeEditor.Unfold"></a>
-### func (\*CodeEditor) [Unfold](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codefold.go#L249>)
+### func (\*CodeEditor) Unfold
 
 ```go
 func (c *CodeEditor) Unfold(line int) bool
@@ -7240,7 +7240,7 @@ func (c *CodeEditor) Unfold(line int) bool
 Unfold opens the closed folds that start on line or hide it. It reports whether it opened any.
 
 <a name="CodeEditor.UnfoldAll"></a>
-### func (\*CodeEditor) [UnfoldAll](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codefold.go#L296>)
+### func (\*CodeEditor) UnfoldAll
 
 ```go
 func (c *CodeEditor) UnfoldAll()
@@ -7249,7 +7249,7 @@ func (c *CodeEditor) UnfoldAll()
 UnfoldAll opens every range.
 
 <a name="CodeEditor.WrapSelection"></a>
-### func (\*CodeEditor) [WrapSelection](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textcmd.go#L103>)
+### func (\*CodeEditor) WrapSelection
 
 ```go
 func (c *CodeEditor) WrapSelection(before, after, placeholder string)
@@ -7258,7 +7258,7 @@ func (c *CodeEditor) WrapSelection(before, after, placeholder string)
 WrapSelection is TextArea.WrapSelection for a code editor.
 
 <a name="CodeLens"></a>
-## type [CodeLens](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codelens.go#L30-L39>)
+## type CodeLens
 
 CodeLens is a line of text shown above a line of a CodeEditor (CodeEditor.SetCodeLenses), such as the number of uses of what the line declares, or a command to run a test.
 
@@ -7276,7 +7276,7 @@ type CodeLens struct {
 ```
 
 <a name="CodeToken"></a>
-## type [CodeToken](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codetokens.go#L23-L29>)
+## type CodeToken
 
 CodeToken is a piece of a CodeEditor's text that another program, such as a language server, knows the meaning of (SetTokens).
 
@@ -7291,7 +7291,7 @@ type CodeToken struct {
 ```
 
 <a name="ColorButton"></a>
-## type [ColorButton](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L716-L724>)
+## type ColorButton
 
 ColorButton shows a colour and opens a ColorPicker below it when clicked. Configure the picker through Picker; its OnChange belongs to the button.
 
@@ -7308,7 +7308,7 @@ type ColorButton struct {
 ```
 
 <a name="NewColorButton"></a>
-### func [NewColorButton](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L727>)
+### func NewColorButton
 
 ```go
 func NewColorButton(c gfx.Color, onChange func(c gfx.Color)) *ColorButton
@@ -7317,7 +7317,7 @@ func NewColorButton(c gfx.Color, onChange func(c gfx.Color)) *ColorButton
 NewColorButton returns a button showing c.
 
 <a name="ColorButton.Access"></a>
-### func (\*ColorButton) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L821>)
+### func (\*ColorButton) Access
 
 ```go
 func (b *ColorButton) Access(c *AccessContext)
@@ -7326,7 +7326,7 @@ func (b *ColorButton) Access(c *AccessContext)
 Access describes the button as one that opens a colour picker, named by its colour in hex (such as \#1a73e8; with a Label or form label, by that, its value the hex), expandable, and expanded while the picker shows.
 
 <a name="ColorButton.AccessRequest"></a>
-### func (\*ColorButton) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L833>)
+### func (\*ColorButton) AccessRequest
 
 ```go
 func (b *ColorButton) AccessRequest(key int, r a11y.Request) bool
@@ -7335,7 +7335,7 @@ func (b *ColorButton) AccessRequest(key int, r a11y.Request) bool
 AccessRequest opens the picker on a click action.
 
 <a name="ColorButton.BindColor"></a>
-### func (\*ColorButton) [BindColor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L759>)
+### func (\*ColorButton) BindColor
 
 ```go
 func (b *ColorButton) BindColor(v *Value[gfx.Color]) (unbind func())
@@ -7344,7 +7344,7 @@ func (b *ColorButton) BindColor(v *Value[gfx.Color]) (unbind func())
 BindColor keeps the colour and v in step until unbind, as ColorPicker.BindColor does: the button shows v's colour now and whenever it changes, and the user's changes in its picker set v before OnChange is called. Binding again (or BindColor(nil)) ends the previous binding. See Bind.
 
 <a name="ColorButton.Color"></a>
-### func (\*ColorButton) [Color](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L746>)
+### func (\*ColorButton) Color
 
 ```go
 func (b *ColorButton) Color() gfx.Color
@@ -7353,7 +7353,7 @@ func (b *ColorButton) Color() gfx.Color
 Color returns the colour.
 
 <a name="ColorButton.Event"></a>
-### func (\*ColorButton) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L809>)
+### func (\*ColorButton) Event
 
 ```go
 func (b *ColorButton) Event(e Event) bool
@@ -7362,7 +7362,7 @@ func (b *ColorButton) Event(e Event) bool
 Event handles an input event for the ColorButton and reports whether it used it (Widget).
 
 <a name="ColorButton.IsOpen"></a>
-### func (\*ColorButton) [IsOpen](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L781>)
+### func (\*ColorButton) IsOpen
 
 ```go
 func (b *ColorButton) IsOpen() bool
@@ -7371,7 +7371,7 @@ func (b *ColorButton) IsOpen() bool
 IsOpen reports whether the picker is showing.
 
 <a name="ColorButton.Measure"></a>
-### func (\*ColorButton) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L784>)
+### func (\*ColorButton) Measure
 
 ```go
 func (b *ColorButton) Measure(c Constraints) Size
@@ -7380,7 +7380,7 @@ func (b *ColorButton) Measure(c Constraints) Size
 Measure returns the size the ColorButton wants within c (Widget).
 
 <a name="ColorButton.Open"></a>
-### func (\*ColorButton) [Open](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L768>)
+### func (\*ColorButton) Open
 
 ```go
 func (b *ColorButton) Open()
@@ -7389,7 +7389,7 @@ func (b *ColorButton) Open()
 Open shows the picker.
 
 <a name="ColorButton.Paint"></a>
-### func (\*ColorButton) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L790>)
+### func (\*ColorButton) Paint
 
 ```go
 func (b *ColorButton) Paint(p *Painter)
@@ -7398,7 +7398,7 @@ func (b *ColorButton) Paint(p *Painter)
 Paint draws the ColorButton (Widget).
 
 <a name="ColorButton.Picker"></a>
-### func (\*ColorButton) [Picker](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L743>)
+### func (\*ColorButton) Picker
 
 ```go
 func (b *ColorButton) Picker() *ColorPicker
@@ -7407,7 +7407,7 @@ func (b *ColorButton) Picker() *ColorPicker
 Picker returns the picker the button opens.
 
 <a name="ColorButton.SetColor"></a>
-### func (\*ColorButton) [SetColor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L749>)
+### func (\*ColorButton) SetColor
 
 ```go
 func (b *ColorButton) SetColor(c gfx.Color)
@@ -7416,7 +7416,7 @@ func (b *ColorButton) SetColor(c gfx.Color)
 SetColor changes the colour without calling OnChange.
 
 <a name="ColorPicker"></a>
-## type [ColorPicker](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L23-L38>)
+## type ColorPicker
 
 ColorPicker edits a colour: a saturation and brightness square, hue and opacity sliders, a text field that takes any CSS colour (\#hex, rgb(), hsl(), oklch(), names) and an optional row of swatches. Each part takes the keyboard focus in turn (Tab), and the square and sliders move with the arrow keys.
 
@@ -7435,7 +7435,7 @@ type ColorPicker struct {
 ```
 
 <a name="NewColorPicker"></a>
-### func [NewColorPicker](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L41>)
+### func NewColorPicker
 
 ```go
 func NewColorPicker(c gfx.Color, onChange func(c gfx.Color)) *ColorPicker
@@ -7444,7 +7444,7 @@ func NewColorPicker(c gfx.Color, onChange func(c gfx.Color)) *ColorPicker
 NewColorPicker returns a picker showing c.
 
 <a name="ColorPicker.Arrange"></a>
-### func (\*ColorPicker) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L226>)
+### func (\*ColorPicker) Arrange
 
 ```go
 func (p *ColorPicker) Arrange()
@@ -7453,7 +7453,7 @@ func (p *ColorPicker) Arrange()
 Arrange places the ColorPicker's children in its bounds (Widget).
 
 <a name="ColorPicker.BindColor"></a>
-### func (\*ColorPicker) [BindColor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L86>)
+### func (\*ColorPicker) BindColor
 
 ```go
 func (p *ColorPicker) BindColor(v *Value[gfx.Color]) (unbind func())
@@ -7462,7 +7462,7 @@ func (p *ColorPicker) BindColor(v *Value[gfx.Color]) (unbind func())
 BindColor keeps the colour and v in step until unbind: the picker shows v's colour now and whenever it changes (as SetColor; a colour equal to the one shown leaves the hue of a grey alone), and the user's changes set v before OnChange is called. Binding again (or BindColor(nil)) ends the previous binding. See Bind.
 
 <a name="ColorPicker.Color"></a>
-### func (\*ColorPicker) [Color](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L73>)
+### func (\*ColorPicker) Color
 
 ```go
 func (p *ColorPicker) Color() gfx.Color
@@ -7471,7 +7471,7 @@ func (p *ColorPicker) Color() gfx.Color
 Color returns the colour.
 
 <a name="ColorPicker.HSV"></a>
-### func (\*ColorPicker) [HSV](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L95>)
+### func (\*ColorPicker) HSV
 
 ```go
 func (p *ColorPicker) HSV() colorspace.HSV
@@ -7480,7 +7480,7 @@ func (p *ColorPicker) HSV() colorspace.HSV
 HSV returns the colour as hue (degrees), saturation, value and alpha.
 
 <a name="ColorPicker.Measure"></a>
-### func (\*ColorPicker) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L212>)
+### func (\*ColorPicker) Measure
 
 ```go
 func (p *ColorPicker) Measure(c Constraints) Size
@@ -7489,7 +7489,7 @@ func (p *ColorPicker) Measure(c Constraints) Size
 Measure returns the size the ColorPicker wants within c (Widget).
 
 <a name="ColorPicker.Paint"></a>
-### func (\*ColorPicker) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L247>)
+### func (\*ColorPicker) Paint
 
 ```go
 func (p *ColorPicker) Paint(pt *Painter)
@@ -7498,7 +7498,7 @@ func (p *ColorPicker) Paint(pt *Painter)
 Paint draws the preview swatch: the colour over a checkerboard.
 
 <a name="ColorPicker.SetAlphaEnabled"></a>
-### func (\*ColorPicker) [SetAlphaEnabled](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L102>)
+### func (\*ColorPicker) SetAlphaEnabled
 
 ```go
 func (p *ColorPicker) SetAlphaEnabled(on bool)
@@ -7507,7 +7507,7 @@ func (p *ColorPicker) SetAlphaEnabled(on bool)
 SetAlphaEnabled shows or hides the opacity slider. Without it, colours are made opaque.
 
 <a name="ColorPicker.SetColor"></a>
-### func (\*ColorPicker) [SetColor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L79>)
+### func (\*ColorPicker) SetColor
 
 ```go
 func (p *ColorPicker) SetColor(c gfx.Color)
@@ -7516,7 +7516,7 @@ func (p *ColorPicker) SetColor(c gfx.Color)
 SetColor shows c without calling OnChange.
 
 <a name="ColorPicker.SetHSV"></a>
-### func (\*ColorPicker) [SetHSV](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L98>)
+### func (\*ColorPicker) SetHSV
 
 ```go
 func (p *ColorPicker) SetHSV(h colorspace.HSV)
@@ -7525,7 +7525,7 @@ func (p *ColorPicker) SetHSV(h colorspace.HSV)
 SetHSV shows a colour given as HSV without calling OnChange.
 
 <a name="ColorPicker.SetSwatches"></a>
-### func (\*ColorPicker) [SetSwatches](<https://git.radon.win/radon/radgo/blob/main/radui/widget/colorpicker.go#L115>)
+### func (\*ColorPicker) SetSwatches
 
 ```go
 func (p *ColorPicker) SetSwatches(cs []gfx.Color)
@@ -7534,7 +7534,7 @@ func (p *ColorPicker) SetSwatches(cs []gfx.Color)
 SetSwatches sets the preset colours shown under the field; nil hides the row.
 
 <a name="ComboBox"></a>
-## type [ComboBox](<https://git.radon.win/radon/radgo/blob/main/radui/widget/combobox.go#L34-L46>)
+## type ComboBox
 
 ComboBox is a text field with a list of items to choose from: typing filters the list (fuzzy matching by radlib's text/fuzzy, best match first, as CommandPalette does), and any text is accepted, chosen from the list or not. Use a Dropdown when only the listed choices are allowed. Make one with NewComboBox; the zero ComboBox is not usable.
 
@@ -7555,7 +7555,7 @@ type ComboBox struct {
 ```
 
 <a name="NewComboBox"></a>
-### func [NewComboBox](<https://git.radon.win/radon/radgo/blob/main/radui/widget/combobox.go#L49>)
+### func NewComboBox
 
 ```go
 func NewComboBox(items []string, onChange func(text string)) *ComboBox
@@ -7598,7 +7598,7 @@ Cherry
 </details>
 
 <a name="ComboBox.Access"></a>
-### func (\*ComboBox) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/combobox.go#L172>)
+### func (\*ComboBox) Access
 
 ```go
 func (c *ComboBox) Access(ac *AccessContext)
@@ -7607,7 +7607,7 @@ func (c *ComboBox) Access(ac *AccessContext)
 Access lets the field's node, a combo box, carry the ComboBox's Label, form label and Tooltip (see TextField.Access).
 
 <a name="ComboBox.Arrange"></a>
-### func (\*ComboBox) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/combobox.go#L184>)
+### func (\*ComboBox) Arrange
 
 ```go
 func (c *ComboBox) Arrange()
@@ -7616,7 +7616,7 @@ func (c *ComboBox) Arrange()
 Arrange places the field over the whole ComboBox (Widget).
 
 <a name="ComboBox.BindText"></a>
-### func (\*ComboBox) [BindText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/combobox.go#L101>)
+### func (\*ComboBox) BindText
 
 ```go
 func (c *ComboBox) BindText(v *Value[string]) (unbind func())
@@ -7625,7 +7625,7 @@ func (c *ComboBox) BindText(v *Value[string]) (unbind func())
 BindText keeps the text and v in step until unbind: the combo box shows v's text now and whenever it changes, and the user's edits set v before OnChange is called. Binding again (or BindText(nil)) ends the previous binding. See Bind.
 
 <a name="ComboBox.Event"></a>
-### func (\*ComboBox) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/combobox.go#L218>)
+### func (\*ComboBox) Event
 
 ```go
 func (c *ComboBox) Event(e Event) bool
@@ -7634,7 +7634,7 @@ func (c *ComboBox) Event(e Event) bool
 Event opens or closes the list on a click on the arrow (Widget).
 
 <a name="ComboBox.Field"></a>
-### func (\*ComboBox) [Field](<https://git.radon.win/radon/radgo/blob/main/radui/widget/combobox.go#L73>)
+### func (\*ComboBox) Field
 
 ```go
 func (c *ComboBox) Field() *TextField
@@ -7643,7 +7643,7 @@ func (c *ComboBox) Field() *TextField
 Field returns the text field inside, for its placeholder, validation or length limit. Leave its Suggest and OnChange alone: use the combo box's OnChange. Set the text with ComboBox.SetText, not Field().SetText, which calls OnChange as a user edit would.
 
 <a name="ComboBox.Intercepts"></a>
-### func (\*ComboBox) [Intercepts](<https://git.radon.win/radon/radgo/blob/main/radui/widget/combobox.go#L197>)
+### func (\*ComboBox) Intercepts
 
 ```go
 func (c *ComboBox) Intercepts(p gfx.Point) bool
@@ -7652,7 +7652,7 @@ func (c *ComboBox) Intercepts(p gfx.Point) bool
 Intercepts takes pointer events over the arrow from the field.
 
 <a name="ComboBox.IsOpen"></a>
-### func (\*ComboBox) [IsOpen](<https://git.radon.win/radon/radgo/blob/main/radui/widget/combobox.go#L124>)
+### func (\*ComboBox) IsOpen
 
 ```go
 func (c *ComboBox) IsOpen() bool
@@ -7661,7 +7661,7 @@ func (c *ComboBox) IsOpen() bool
 IsOpen reports whether the list shows.
 
 <a name="ComboBox.Items"></a>
-### func (\*ComboBox) [Items](<https://git.radon.win/radon/radgo/blob/main/radui/widget/combobox.go#L76>)
+### func (\*ComboBox) Items
 
 ```go
 func (c *ComboBox) Items() []string
@@ -7670,7 +7670,7 @@ func (c *ComboBox) Items() []string
 Items returns a copy of the items offered.
 
 <a name="ComboBox.Measure"></a>
-### func (\*ComboBox) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/combobox.go#L178>)
+### func (\*ComboBox) Measure
 
 ```go
 func (c *ComboBox) Measure(cs Constraints) Size
@@ -7679,7 +7679,7 @@ func (c *ComboBox) Measure(cs Constraints) Size
 Measure returns the size the ComboBox wants within c (Widget).
 
 <a name="ComboBox.Open"></a>
-### func (\*ComboBox) [Open](<https://git.radon.win/radon/radgo/blob/main/radui/widget/combobox.go#L112>)
+### func (\*ComboBox) Open
 
 ```go
 func (c *ComboBox) Open()
@@ -7688,7 +7688,7 @@ func (c *ComboBox) Open()
 Open shows the list with every item, the one equal to the text highlighted, and puts the keyboard focus in the field. It does nothing while the combo box is disabled or not in a window.
 
 <a name="ComboBox.PaintOver"></a>
-### func (\*ComboBox) [PaintOver](<https://git.radon.win/radon/radgo/blob/main/radui/widget/combobox.go#L200>)
+### func (\*ComboBox) PaintOver
 
 ```go
 func (c *ComboBox) PaintOver(p *Painter)
@@ -7697,7 +7697,7 @@ func (c *ComboBox) PaintOver(p *Painter)
 PaintOver draws the arrow button over the field (OverPainter).
 
 <a name="ComboBox.SetItems"></a>
-### func (\*ComboBox) [SetItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/combobox.go#L80>)
+### func (\*ComboBox) SetItems
 
 ```go
 func (c *ComboBox) SetItems(items []string)
@@ -7706,7 +7706,7 @@ func (c *ComboBox) SetItems(items []string)
 SetItems replaces the items offered; a list that shows is filtered again.
 
 <a name="ComboBox.SetText"></a>
-### func (\*ComboBox) [SetText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/combobox.go#L91>)
+### func (\*ComboBox) SetText
 
 ```go
 func (c *ComboBox) SetText(s string)
@@ -7715,7 +7715,7 @@ func (c *ComboBox) SetText(s string)
 SetText sets the text without calling OnChange.
 
 <a name="ComboBox.Text"></a>
-### func (\*ComboBox) [Text](<https://git.radon.win/radon/radgo/blob/main/radui/widget/combobox.go#L88>)
+### func (\*ComboBox) Text
 
 ```go
 func (c *ComboBox) Text() string
@@ -7724,7 +7724,7 @@ func (c *ComboBox) Text() string
 Text returns the text.
 
 <a name="Command"></a>
-## type [Command](<https://git.radon.win/radon/radgo/blob/main/radui/widget/commandpalette.go#L18-L35>)
+## type Command
 
 Command is one entry of a CommandPalette. A Command made from an Action (Action.Command, ActionCommands, or MenuCommands of an item made by Action.MenuItem) follows the action: the palette sets its Title, Shortcut, Disabled and Run from the action again before it filters and while it shows.
 
@@ -7748,7 +7748,7 @@ type Command struct {
 ```
 
 <a name="ActionCommands"></a>
-### func [ActionCommands](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L336>)
+### func ActionCommands
 
 ```go
 func ActionCommands(actions ...*Action) []Command
@@ -7757,7 +7757,7 @@ func ActionCommands(actions ...*Action) []Command
 ActionCommands returns a command palette entry for each action that has a label (see Action.Command), in order: the palette of an app's registered actions is NewCommandPalette(ActionCommands(root.Actions()...)).
 
 <a name="MenuCommands"></a>
-### func [MenuCommands](<https://git.radon.win/radon/radgo/blob/main/radui/widget/commandpalette.go#L550>)
+### func MenuCommands
 
 ```go
 func MenuCommands(title string, items []*MenuItem) []Command
@@ -7766,7 +7766,7 @@ func MenuCommands(title string, items []*MenuItem) []Command
 MenuCommands returns the commands for items, as a command palette's source from an app's menus: every item that has an Action becomes a Command titled "Menu: Item" (submenus add their titles, "File: Recent: a.txt"), keeping its Shortcut. Disabled is copied when MenuCommands runs, and Checked and Role are not carried over, so call MenuCommands (or MenuBar.Commands) again, and SetCommands, each time before showing a palette built from menus whose state changes. Separators and items without an Action are left out. An item made by Action.MenuItem gives a command that follows its action, in the palette, whatever changes later (see Command).
 
 <a name="CommandPalette"></a>
-## type [CommandPalette](<https://git.radon.win/radon/radgo/blob/main/radui/widget/commandpalette.go#L64-L96>)
+## type CommandPalette
 
 CommandPalette is a searchable list of commands in a popup near the top of the window, for "run any command": a text field filters the commands as the user types, with the best match first and the matched letters highlighted (fuzzy matching by radlib's text/fuzzy). Make one with NewCommandPalette and show it with Root.ShowCommandPalette.
 
@@ -7802,7 +7802,7 @@ type CommandPalette struct {
 ```
 
 <a name="NewCommandPalette"></a>
-### func [NewCommandPalette](<https://git.radon.win/radon/radgo/blob/main/radui/widget/commandpalette.go#L101>)
+### func NewCommandPalette
 
 ```go
 func NewCommandPalette(cmds []Command) *CommandPalette
@@ -7811,7 +7811,7 @@ func NewCommandPalette(cmds []Command) *CommandPalette
 NewCommandPalette returns a palette of cmds. The search field's placeholder is the Root's Strings.CommandPlaceholder ("Type a command" in English).
 
 <a name="CommandPalette.Access"></a>
-### func (\*CommandPalette) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L1638>)
+### func (\*CommandPalette) Access
 
 ```go
 func (p *CommandPalette) Access(c *AccessContext)
@@ -7820,7 +7820,7 @@ func (p *CommandPalette) Access(c *AccessContext)
 Access describes the CommandPalette to assistive technology (Accessible).
 
 <a name="CommandPalette.Close"></a>
-### func (\*CommandPalette) [Close](<https://git.radon.win/radon/radgo/blob/main/radui/widget/commandpalette.go#L178>)
+### func (\*CommandPalette) Close
 
 ```go
 func (p *CommandPalette) Close()
@@ -7829,7 +7829,7 @@ func (p *CommandPalette) Close()
 Close closes the palette and gives the keyboard back to the widget that had it before ShowCommandPalette. It does nothing when the palette is not showing.
 
 <a name="CommandPalette.Event"></a>
-### func (\*CommandPalette) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/commandpalette.go#L511>)
+### func (\*CommandPalette) Event
 
 ```go
 func (p *CommandPalette) Event(e Event) bool
@@ -7838,7 +7838,7 @@ func (p *CommandPalette) Event(e Event) bool
 Event keeps clicks on the panel itself from reaching what is below (Widget).
 
 <a name="CommandPalette.Measure"></a>
-### func (\*CommandPalette) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/commandpalette.go#L488>)
+### func (\*CommandPalette) Measure
 
 ```go
 func (p *CommandPalette) Measure(c Constraints) Size
@@ -7847,7 +7847,7 @@ func (p *CommandPalette) Measure(c Constraints) Size
 Measure returns the size the palette wants within c (Widget).
 
 <a name="CommandPalette.Overflows"></a>
-### func (\*CommandPalette) [Overflows](<https://git.radon.win/radon/radgo/blob/main/radui/widget/commandpalette.go#L499>)
+### func (\*CommandPalette) Overflows
 
 ```go
 func (p *CommandPalette) Overflows() bool
@@ -7856,7 +7856,7 @@ func (p *CommandPalette) Overflows() bool
 Overflows reports that the palette draws outside its rectangle (Overflower).
 
 <a name="CommandPalette.Paint"></a>
-### func (\*CommandPalette) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/commandpalette.go#L502>)
+### func (\*CommandPalette) Paint
 
 ```go
 func (p *CommandPalette) Paint(pt *Painter)
@@ -7865,7 +7865,7 @@ func (p *CommandPalette) Paint(pt *Painter)
 Paint draws the palette's panel (Widget).
 
 <a name="CommandPalette.Query"></a>
-### func (\*CommandPalette) [Query](<https://git.radon.win/radon/radgo/blob/main/radui/widget/commandpalette.go#L146>)
+### func (\*CommandPalette) Query
 
 ```go
 func (p *CommandPalette) Query() string
@@ -7874,7 +7874,7 @@ func (p *CommandPalette) Query() string
 Query returns the text typed in the search field.
 
 <a name="CommandPalette.Results"></a>
-### func (\*CommandPalette) [Results](<https://git.radon.win/radon/radgo/blob/main/radui/widget/commandpalette.go#L154>)
+### func (\*CommandPalette) Results
 
 ```go
 func (p *CommandPalette) Results() []Command
@@ -7883,7 +7883,7 @@ func (p *CommandPalette) Results() []Command
 Results returns the commands shown now, best match first. The slice is a copy. If Commands was shortened without SetCommands, results that no longer exist are left out.
 
 <a name="CommandPalette.SetCommands"></a>
-### func (\*CommandPalette) [SetCommands](<https://git.radon.win/radon/radgo/blob/main/radui/widget/commandpalette.go#L140>)
+### func (\*CommandPalette) SetCommands
 
 ```go
 func (p *CommandPalette) SetCommands(cmds []Command)
@@ -7892,7 +7892,7 @@ func (p *CommandPalette) SetCommands(cmds []Command)
 SetCommands replaces the commands and refreshes the results for the text in the field.
 
 <a name="CommandPalette.SetQuery"></a>
-### func (\*CommandPalette) [SetQuery](<https://git.radon.win/radon/radgo/blob/main/radui/widget/commandpalette.go#L149>)
+### func (\*CommandPalette) SetQuery
 
 ```go
 func (p *CommandPalette) SetQuery(s string)
@@ -7901,7 +7901,7 @@ func (p *CommandPalette) SetQuery(s string)
 SetQuery sets the text in the search field and refreshes the results.
 
 <a name="CompletionItem"></a>
-## type [CompletionItem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codecomplete.go#L38-L67>)
+## type CompletionItem
 
 CompletionItem is one completion offered by a CodeEditor's OnComplete or ShowCompletions. Its fields map onto a language server's CompletionItem: Label, Detail, insertText (Text), filterText (Filter) and textEdit's range (HasRange, Start and End, converted to byte offsets with buffer.UTF16 and the OffsetUnits of the Snapshot taken when OnComplete was called, as the range is in that text).
 
@@ -7939,7 +7939,7 @@ type CompletionItem struct {
 ```
 
 <a name="Constraints"></a>
-## type [Constraints](<https://git.radon.win/radon/radgo/blob/main/radui/widget/geom.go#L41-L45>)
+## type Constraints
 
 Constraints bound the size a widget may take. Max values may be Inf.
 
@@ -7952,7 +7952,7 @@ type Constraints struct {
 ```
 
 <a name="Loose"></a>
-### func [Loose](<https://git.radon.win/radon/radgo/blob/main/radui/widget/geom.go#L51>)
+### func Loose
 
 ```go
 func Loose(s Size) Constraints
@@ -7961,7 +7961,7 @@ func Loose(s Size) Constraints
 Loose returns constraints from zero up to s.
 
 <a name="Tight"></a>
-### func [Tight](<https://git.radon.win/radon/radgo/blob/main/radui/widget/geom.go#L48>)
+### func Tight
 
 ```go
 func Tight(s Size) Constraints
@@ -7970,7 +7970,7 @@ func Tight(s Size) Constraints
 Tight returns constraints that allow exactly s.
 
 <a name="Constraints.Clamp"></a>
-### func (Constraints) [Clamp](<https://git.radon.win/radon/radgo/blob/main/radui/widget/geom.go#L55>)
+### func (Constraints) Clamp
 
 ```go
 func (c Constraints) Clamp(s Size) Size
@@ -7979,7 +7979,7 @@ func (c Constraints) Clamp(s Size) Size
 Clamp returns s with each side limited to c's range. Where a minimum exceeds its maximum, the minimum wins.
 
 <a name="Constraints.Deflate"></a>
-### func (Constraints) [Deflate](<https://git.radon.win/radon/radgo/blob/main/radui/widget/geom.go#L60>)
+### func (Constraints) Deflate
 
 ```go
 func (c Constraints) Deflate(in Insets) Constraints
@@ -7988,7 +7988,7 @@ func (c Constraints) Deflate(in Insets) Constraints
 Deflate returns c with the insets taken off.
 
 <a name="Constraints.Loosen"></a>
-### func (Constraints) [Loosen](<https://git.radon.win/radon/radgo/blob/main/radui/widget/geom.go#L68>)
+### func (Constraints) Loosen
 
 ```go
 func (c Constraints) Loosen() Constraints
@@ -7997,7 +7997,7 @@ func (c Constraints) Loosen() Constraints
 Loosen returns c with both minimums set to 0 and the maximums kept.
 
 <a name="Cursorer"></a>
-## type [Cursorer](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L861-L864>)
+## type Cursorer
 
 Cursorer is implemented by widgets that show their own pointer shape (a text cursor over text, a resize arrow over a divider).
 
@@ -8009,7 +8009,7 @@ type Cursorer interface {
 ```
 
 <a name="DamagePresenter"></a>
-## type [DamagePresenter](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L2519-L2523>)
+## type DamagePresenter
 
 DamagePresenter hosts present a frame with the parts that changed (window.Window.PresentDamage): rs are in logical pixels, window coordinates. The Root calls it instead of Present when less than the whole window changed.
 
@@ -8022,7 +8022,7 @@ type DamagePresenter interface {
 ```
 
 <a name="DataClipboarder"></a>
-## type [DataClipboarder](<https://git.radon.win/radon/radgo/blob/main/radui/widget/clipdata.go#L20-L29>)
+## type DataClipboarder
 
 DataClipboarder is implemented by hosts whose clipboard carries more than text (images, HTML, file lists), as window.Window does. Types are MIME types (window.MimeText, MimeHTML, MimeURIList, MimePNG).
 
@@ -8040,7 +8040,7 @@ type DataClipboarder interface {
 ```
 
 <a name="DatePicker"></a>
-## type [DatePicker](<https://git.radon.win/radon/radgo/blob/main/radui/widget/datepicker.go#L26-L52>)
+## type DatePicker
 
 DatePicker shows a date and opens a Calendar below it to change it, when clicked or with Space, Enter or Alt\+Down. The date is formatted for the locale (the Root's, or the calendar's Locale) in DateStyle.
 
@@ -8068,7 +8068,7 @@ type DatePicker struct {
 ```
 
 <a name="NewDatePicker"></a>
-### func [NewDatePicker](<https://git.radon.win/radon/radgo/blob/main/radui/widget/datepicker.go#L56>)
+### func NewDatePicker
 
 ```go
 func NewDatePicker(sel time.Time, onChange func(day time.Time)) *DatePicker
@@ -8077,7 +8077,7 @@ func NewDatePicker(sel time.Time, onChange func(day time.Time)) *DatePicker
 NewDatePicker returns a picker showing sel; a zero sel shows the placeholder until a date is picked.
 
 <a name="DatePicker.Access"></a>
-### func (\*DatePicker) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/datepicker.go#L277>)
+### func (\*DatePicker) Access
 
 ```go
 func (d *DatePicker) Access(c *AccessContext)
@@ -8086,7 +8086,7 @@ func (d *DatePicker) Access(c *AccessContext)
 Access describes the picker as a combo box named by its date (with a Label or form label, named by that, its value the date), expandable, and expanded while the calendar shows.
 
 <a name="DatePicker.AccessRequest"></a>
-### func (\*DatePicker) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/datepicker.go#L288>)
+### func (\*DatePicker) AccessRequest
 
 ```go
 func (d *DatePicker) AccessRequest(key int, r a11y.Request) bool
@@ -8095,7 +8095,7 @@ func (d *DatePicker) AccessRequest(key int, r a11y.Request) bool
 AccessRequest opens the calendar on a click action.
 
 <a name="DatePicker.BindSelected"></a>
-### func (\*DatePicker) [BindSelected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/datepicker.go#L84>)
+### func (\*DatePicker) BindSelected
 
 ```go
 func (d *DatePicker) BindSelected(v *Value[time.Time]) (unbind func())
@@ -8104,7 +8104,7 @@ func (d *DatePicker) BindSelected(v *Value[time.Time]) (unbind func())
 BindSelected keeps the chosen day and v in step until unbind, as Calendar.BindSelected does: the picker shows v's day now and whenever it changes (the zero time shows the placeholder), and the user's picks set v before OnChange is called. Make v with NewValueFunc(day, time.Time.Equal). Binding again (or BindSelected(nil)) ends the previous binding. See Bind.
 
 <a name="DatePicker.Calendar"></a>
-### func (\*DatePicker) [Calendar](<https://git.radon.win/radon/radgo/blob/main/radui/widget/datepicker.go#L67>)
+### func (\*DatePicker) Calendar
 
 ```go
 func (d *DatePicker) Calendar() *Calendar
@@ -8113,7 +8113,7 @@ func (d *DatePicker) Calendar() *Calendar
 Calendar returns the calendar the picker opens, to configure.
 
 <a name="DatePicker.Event"></a>
-### func (\*DatePicker) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/datepicker.go#L266>)
+### func (\*DatePicker) Event
 
 ```go
 func (d *DatePicker) Event(e Event) bool
@@ -8122,7 +8122,7 @@ func (d *DatePicker) Event(e Event) bool
 Event handles an input event for the DatePicker and reports whether it used it (Widget).
 
 <a name="DatePicker.IsOpen"></a>
-### func (\*DatePicker) [IsOpen](<https://git.radon.win/radon/radgo/blob/main/radui/widget/datepicker.go#L108>)
+### func (\*DatePicker) IsOpen
 
 ```go
 func (d *DatePicker) IsOpen() bool
@@ -8131,7 +8131,7 @@ func (d *DatePicker) IsOpen() bool
 IsOpen reports whether the calendar is showing.
 
 <a name="DatePicker.Measure"></a>
-### func (\*DatePicker) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/datepicker.go#L195>)
+### func (\*DatePicker) Measure
 
 ```go
 func (d *DatePicker) Measure(c Constraints) Size
@@ -8140,7 +8140,7 @@ func (d *DatePicker) Measure(c Constraints) Size
 Measure returns the size the DatePicker wants within c (Widget).
 
 <a name="DatePicker.Open"></a>
-### func (\*DatePicker) [Open](<https://git.radon.win/radon/radgo/blob/main/radui/widget/datepicker.go#L93>)
+### func (\*DatePicker) Open
 
 ```go
 func (d *DatePicker) Open()
@@ -8149,7 +8149,7 @@ func (d *DatePicker) Open()
 Open shows the calendar, at the chosen day's month.
 
 <a name="DatePicker.Paint"></a>
-### func (\*DatePicker) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/datepicker.go#L205>)
+### func (\*DatePicker) Paint
 
 ```go
 func (d *DatePicker) Paint(p *Painter)
@@ -8158,7 +8158,7 @@ func (d *DatePicker) Paint(p *Painter)
 Paint draws the DatePicker (Widget).
 
 <a name="DatePicker.Selected"></a>
-### func (\*DatePicker) [Selected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/datepicker.go#L70>)
+### func (\*DatePicker) Selected
 
 ```go
 func (d *DatePicker) Selected() time.Time
@@ -8167,7 +8167,7 @@ func (d *DatePicker) Selected() time.Time
 Selected returns the chosen day, or the zero time.
 
 <a name="DatePicker.SetSelected"></a>
-### func (\*DatePicker) [SetSelected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/datepicker.go#L73>)
+### func (\*DatePicker) SetSelected
 
 ```go
 func (d *DatePicker) SetSelected(day time.Time)
@@ -8176,7 +8176,7 @@ func (d *DatePicker) SetSelected(day time.Time)
 SetSelected chooses a day without calling OnChange; zero clears it.
 
 <a name="DatePicker.Text"></a>
-### func (\*DatePicker) [Text](<https://git.radon.win/radon/radgo/blob/main/radui/widget/datepicker.go#L124>)
+### func (\*DatePicker) Text
 
 ```go
 func (d *DatePicker) Text() string
@@ -8185,7 +8185,7 @@ func (d *DatePicker) Text() string
 Text returns the text the picker shows: the formatted date, or the placeholder.
 
 <a name="DatePicker.ThemeChanged"></a>
-### func (\*DatePicker) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/datepicker.go#L157>)
+### func (\*DatePicker) ThemeChanged
 
 ```go
 func (d *DatePicker) ThemeChanged()
@@ -8194,7 +8194,7 @@ func (d *DatePicker) ThemeChanged()
 ThemeChanged drops the cached formatter, as the locale may change. The widest date stays cached: widestDate makes it again when the face or the formatter's locale and style differ.
 
 <a name="DayState"></a>
-## type [DayState](<https://git.radon.win/radon/radgo/blob/main/radui/widget/calendar.go#L17-L25>)
+## type DayState
 
 DayState describes a day cell of a Calendar for painting.
 
@@ -8211,7 +8211,7 @@ type DayState struct {
 ```
 
 <a name="Detacher"></a>
-## type [Detacher](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L518-L521>)
+## type Detacher
 
 Detacher is implemented by widgets that act when they leave a Root's tree: close windows they opened for it, stop work. Detached runs after the widget's descendants are detached; Root is nil in it. A widget moved within its tree leaves it and joins it again, so Detached is followed by Attacher's Attached.
 
@@ -8223,7 +8223,7 @@ type Detacher interface {
 ```
 
 <a name="Dialog"></a>
-## type [Dialog](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialog.go#L32-L55>)
+## type Dialog
 
 Dialog is a modal panel above the window's content: a title, a body and a row of buttons. Make one with NewDialog (the zero Dialog has no content), add its buttons with AddButton and AddCancelButton, which close it themselves, and show it with Root.ShowDialog. Root.Alert, Confirm and Prompt build and show common dialogs.
 
@@ -8248,7 +8248,7 @@ type Dialog struct {
 ```
 
 <a name="NewDialog"></a>
-### func [NewDialog](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialog.go#L83>)
+### func NewDialog
 
 ```go
 func NewDialog(title string, body Widget) *Dialog
@@ -8264,7 +8264,7 @@ root.ShowDialog(d)
 ```
 
 <a name="Dialog.Access"></a>
-### func (\*Dialog) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L799>)
+### func (\*Dialog) Access
 
 ```go
 func (d *Dialog) Access(c *AccessContext)
@@ -8273,7 +8273,7 @@ func (d *Dialog) Access(c *AccessContext)
 Access describes the Dialog to assistive technology (Accessible).
 
 <a name="Dialog.AddButton"></a>
-### func (\*Dialog) [AddButton](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialog.go#L104>)
+### func (\*Dialog) AddButton
 
 ```go
 func (d *Dialog) AddButton(label string, kind ButtonKind, fn func() bool) *Button
@@ -8318,7 +8318,7 @@ func main() {
 </details>
 
 <a name="Dialog.AddCancelButton"></a>
-### func (\*Dialog) [AddCancelButton](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialog.go#L128>)
+### func (\*Dialog) AddCancelButton
 
 ```go
 func (d *Dialog) AddCancelButton(label string, fn func()) *Button
@@ -8327,7 +8327,7 @@ func (d *Dialog) AddCancelButton(label string, fn func()) *Button
 AddCancelButton adds a button labelled label after the dialog's other buttons and returns it; "" labels it with the Root's Strings.Cancel ("Cancel" in English) when shown. A click closes the dialog and then calls fn, if set. When OnCancel is nil, it becomes the button's click, so Escape cancels the same way. d must come from NewDialog; on the zero Dialog the button is returned but not added, and OnCancel is left alone.
 
 <a name="Dialog.Arrange"></a>
-### func (\*Dialog) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialogbody.go#L74>)
+### func (\*Dialog) Arrange
 
 ```go
 func (d *Dialog) Arrange()
@@ -8336,7 +8336,7 @@ func (d *Dialog) Arrange()
 Arrange fits the title, the body and the buttons into the panel (Widget).
 
 <a name="Dialog.Close"></a>
-### func (\*Dialog) [Close](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialog.go#L151>)
+### func (\*Dialog) Close
 
 ```go
 func (d *Dialog) Close()
@@ -8345,7 +8345,7 @@ func (d *Dialog) Close()
 Close removes the dialog and gives the keyboard focus back to the widget that had it before ShowDialog, if that is still shown. It does not call OnCancel, and does nothing if the dialog is not showing.
 
 <a name="Dialog.Event"></a>
-### func (\*Dialog) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialog.go#L201>)
+### func (\*Dialog) Event
 
 ```go
 func (d *Dialog) Event(e Event) bool
@@ -8354,7 +8354,7 @@ func (d *Dialog) Event(e Event) bool
 Event handles an input event for the Dialog and reports whether it used it (Widget).
 
 <a name="Dialog.Measure"></a>
-### func (\*Dialog) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialog.go#L166>)
+### func (\*Dialog) Measure
 
 ```go
 func (d *Dialog) Measure(c Constraints) Size
@@ -8363,7 +8363,7 @@ func (d *Dialog) Measure(c Constraints) Size
 Measure returns the size the Dialog wants within c (Widget).
 
 <a name="Dialog.Overflows"></a>
-### func (\*Dialog) [Overflows](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialog.go#L185>)
+### func (\*Dialog) Overflows
 
 ```go
 func (d *Dialog) Overflows() bool
@@ -8372,7 +8372,7 @@ func (d *Dialog) Overflows() bool
 Overflows reports that the Dialog draws outside its rectangle (Overflower).
 
 <a name="Dialog.Paint"></a>
-### func (\*Dialog) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialog.go#L188>)
+### func (\*Dialog) Paint
 
 ```go
 func (d *Dialog) Paint(p *Painter)
@@ -8381,7 +8381,7 @@ func (d *Dialog) Paint(p *Painter)
 Paint draws the Dialog (Widget).
 
 <a name="Dialog.Window"></a>
-### func (\*Dialog) [Window](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialogwindow.go#L74>)
+### func (\*Dialog) Window
 
 ```go
 func (d *Dialog) Window() *window.Window
@@ -8390,7 +8390,7 @@ func (d *Dialog) Window() *window.Window
 Window returns the dialog's own window while it shows in one (ShowDialogWindow), else nil.
 
 <a name="DiffAction"></a>
-## type [DiffAction](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L54-L61>)
+## type DiffAction
 
 DiffAction is a command a DiffView offers on lines, such as Stage, Revert or Take Left; see DiffView.HunkActions and LineActions.
 
@@ -8406,7 +8406,7 @@ type DiffAction struct {
 ```
 
 <a name="DiffLine"></a>
-## type [DiffLine](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L38-L50>)
+## type DiffLine
 
 DiffLine is one line of a DiffView: a line of a hunk with its line numbers.
 
@@ -8427,7 +8427,7 @@ type DiffLine struct {
 ```
 
 <a name="DiffView"></a>
-## type [DiffView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L111-L166>)
+## type DiffView
 
 DiffView shows the differences between two versions of a text: a unified view (removed lines over the lines that replaced them, as diff \-u prints them) or, with SetSideBySide, the old text on the left and the new on the right, scrolling together. It is read\-only. Lines carry their numbers in both versions, removed and added lines are tinted, the changed words inside a replaced line are tinted more strongly, and the vertical scroll bar's track marks where the changes are in the whole diff.
 
@@ -8558,7 +8558,7 @@ stage insert "new\n"
 </details>
 
 <a name="NewDiffView"></a>
-### func [NewDiffView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L203>)
+### func NewDiffView
 
 ```go
 func NewDiffView() *DiffView
@@ -8567,7 +8567,7 @@ func NewDiffView() *DiffView
 NewDiffView returns an empty DiffView in unified view.
 
 <a name="DiffView.Access"></a>
-### func (\*DiffView) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L1605>)
+### func (\*DiffView) Access
 
 ```go
 func (d *DiffView) Access(c *AccessContext)
@@ -8576,7 +8576,7 @@ func (d *DiffView) Access(c *AccessContext)
 Access describes the DiffView to assistive technology as a list of the rows in view (Accessible): each line is an item named by its text and described as added or removed, each hunk header an item named by the header.
 
 <a name="DiffView.AccessRequest"></a>
-### func (\*DiffView) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L1681>)
+### func (\*DiffView) AccessRequest
 
 ```go
 func (d *DiffView) AccessRequest(key int, r a11y.Request) bool
@@ -8585,7 +8585,7 @@ func (d *DiffView) AccessRequest(key int, r a11y.Request) bool
 AccessRequest carries out an assistive technology request on a changed line (AccessActor): Click adds it to the selection or takes it out, as Ctrl\+click does; Focus adds it, leaving it selected.
 
 <a name="DiffView.Arrange"></a>
-### func (\*DiffView) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L960>)
+### func (\*DiffView) Arrange
 
 ```go
 func (d *DiffView) Arrange()
@@ -8594,7 +8594,7 @@ func (d *DiffView) Arrange()
 Arrange updates the scroll range (Widget).
 
 <a name="DiffView.ChangeCount"></a>
-### func (\*DiffView) [ChangeCount](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L596>)
+### func (\*DiffView) ChangeCount
 
 ```go
 func (d *DiffView) ChangeCount() int
@@ -8603,7 +8603,7 @@ func (d *DiffView) ChangeCount() int
 ChangeCount returns the number of changes: runs of removed and added lines.
 
 <a name="DiffView.ClearSelection"></a>
-### func (\*DiffView) [ClearSelection](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L770>)
+### func (\*DiffView) ClearSelection
 
 ```go
 func (d *DiffView) ClearSelection()
@@ -8612,7 +8612,7 @@ func (d *DiffView) ClearSelection()
 ClearSelection unselects every line, without calling OnSelect.
 
 <a name="DiffView.Copy"></a>
-### func (\*DiffView) [Copy](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L880>)
+### func (\*DiffView) Copy
 
 ```go
 func (d *DiffView) Copy()
@@ -8621,7 +8621,7 @@ func (d *DiffView) Copy()
 Copy puts the selected lines' text on the clipboard.
 
 <a name="DiffView.CurrentChange"></a>
-### func (\*DiffView) [CurrentChange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L600>)
+### func (\*DiffView) CurrentChange
 
 ```go
 func (d *DiffView) CurrentChange() int
@@ -8630,7 +8630,7 @@ func (d *DiffView) CurrentChange() int
 CurrentChange returns the change NextChange, PrevChange or SetCurrentChange last went to, counted from 0, or \-1.
 
 <a name="DiffView.Cursor"></a>
-### func (\*DiffView) [Cursor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L993>)
+### func (\*DiffView) Cursor
 
 ```go
 func (d *DiffView) Cursor() window.Cursor
@@ -8639,7 +8639,7 @@ func (d *DiffView) Cursor() window.Cursor
 Cursor returns the pointer shape (Cursorer).
 
 <a name="DiffView.Event"></a>
-### func (\*DiffView) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L1408>)
+### func (\*DiffView) Event
 
 ```go
 func (d *DiffView) Event(e Event) bool
@@ -8648,7 +8648,7 @@ func (d *DiffView) Event(e Event) bool
 Event handles scrolling, clicks and keys (Widget).
 
 <a name="DiffView.FilePatch"></a>
-### func (\*DiffView) [FilePatch](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L477>)
+### func (\*DiffView) FilePatch
 
 ```go
 func (d *DiffView) FilePatch() *diff.FilePatch
@@ -8657,7 +8657,7 @@ func (d *DiffView) FilePatch() *diff.FilePatch
 FilePatch returns the diff shown: the one given to SetPatch, or the one SetTexts computed (named "a" and "b"). It is nil before either is called. Do not modify it.
 
 <a name="DiffView.Intercepts"></a>
-### func (\*DiffView) [Intercepts](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L990>)
+### func (\*DiffView) Intercepts
 
 ```go
 func (d *DiffView) Intercepts(p gfx.Point) bool
@@ -8666,7 +8666,7 @@ func (d *DiffView) Intercepts(p gfx.Point) bool
 Intercepts lets the scroll bars take the pointer (Interceptor).
 
 <a name="DiffView.Measure"></a>
-### func (\*DiffView) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L955>)
+### func (\*DiffView) Measure
 
 ```go
 func (d *DiffView) Measure(c Constraints) Size
@@ -8675,7 +8675,7 @@ func (d *DiffView) Measure(c Constraints) Size
 Measure returns the size the DiffView wants within c (Widget).
 
 <a name="DiffView.Menu"></a>
-### func (\*DiffView) [Menu](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L851>)
+### func (\*DiffView) Menu
 
 ```go
 func (d *DiffView) Menu() []*MenuItem
@@ -8684,7 +8684,7 @@ func (d *DiffView) Menu() []*MenuItem
 Menu returns the context menu: the LineActions, then the HunkActions for the hunk last right\-clicked (or the current change's), then Copy for the selected lines. NewDiffView makes it the ContextMenu.
 
 <a name="DiffView.NextChange"></a>
-### func (\*DiffView) [NextChange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L621>)
+### func (\*DiffView) NextChange
 
 ```go
 func (d *DiffView) NextChange() bool
@@ -8693,7 +8693,7 @@ func (d *DiffView) NextChange() bool
 NextChange goes to the change after the current one, or after the top of the view when none is current or the current one is out of view, and scrolls it into view. It reports false, and does nothing, when there is no such change.
 
 <a name="DiffView.Overflows"></a>
-### func (\*DiffView) [Overflows](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L987>)
+### func (\*DiffView) Overflows
 
 ```go
 func (d *DiffView) Overflows() bool
@@ -8702,7 +8702,7 @@ func (d *DiffView) Overflows() bool
 Overflows reports that the DiffView draws outside its rectangle (its focus ring) (Overflower).
 
 <a name="DiffView.Paint"></a>
-### func (\*DiffView) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L1069>)
+### func (\*DiffView) Paint
 
 ```go
 func (d *DiffView) Paint(p *Painter)
@@ -8711,7 +8711,7 @@ func (d *DiffView) Paint(p *Painter)
 Paint draws the DiffView (Widget).
 
 <a name="DiffView.PrevChange"></a>
-### func (\*DiffView) [PrevChange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L634>)
+### func (\*DiffView) PrevChange
 
 ```go
 func (d *DiffView) PrevChange() bool
@@ -8720,7 +8720,7 @@ func (d *DiffView) PrevChange() bool
 PrevChange goes to the change before the current one, as NextChange goes forward.
 
 <a name="DiffView.Restyle"></a>
-### func (\*DiffView) [Restyle](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L583>)
+### func (\*DiffView) Restyle
 
 ```go
 func (d *DiffView) Restyle()
@@ -8729,7 +8729,7 @@ func (d *DiffView) Restyle()
 Restyle lays the lines out again with fresh styles, for when the stylers' styles changed without a new text (their theme changed).
 
 <a name="DiffView.SelectLines"></a>
-### func (\*DiffView) [SelectLines](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L782>)
+### func (\*DiffView) SelectLines
 
 ```go
 func (d *DiffView) SelectLines(lines []DiffLine)
@@ -8738,7 +8738,7 @@ func (d *DiffView) SelectLines(lines []DiffLine)
 SelectLines selects the changed lines among lines (matched by Hunk and Index), and only those, without calling OnSelect. Unchanged lines and lines not in the diff are ignored.
 
 <a name="DiffView.SelectedLines"></a>
-### func (\*DiffView) [SelectedLines](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L760>)
+### func (\*DiffView) SelectedLines
 
 ```go
 func (d *DiffView) SelectedLines() []DiffLine
@@ -8747,7 +8747,7 @@ func (d *DiffView) SelectedLines() []DiffLine
 SelectedLines returns the selected lines in order.
 
 <a name="DiffView.SetCurrentChange"></a>
-### func (\*DiffView) [SetCurrentChange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L604>)
+### func (\*DiffView) SetCurrentChange
 
 ```go
 func (d *DiffView) SetCurrentChange(i int)
@@ -8756,7 +8756,7 @@ func (d *DiffView) SetCurrentChange(i int)
 SetCurrentChange makes change i current and scrolls it into view; an i outside the changes makes none current.
 
 <a name="DiffView.SetPatch"></a>
-### func (\*DiffView) [SetPatch](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L243>)
+### func (\*DiffView) SetPatch
 
 ```go
 func (d *DiffView) SetPatch(fp *diff.FilePatch)
@@ -8765,7 +8765,7 @@ func (d *DiffView) SetPatch(fp *diff.FilePatch)
 SetPatch shows the hunks of fp, a patch of one file such as an entry of diff.Parse's Patch.Files; nil shows nothing. The view keeps fp and does not modify it; do not change it while it is shown. The stylers are given each version rebuilt from the hunks' lines only, with one blank line where the patch leaves lines out (before a hunk that does not follow on from the previous one), so the texts are no longer than the patch. The selection is cleared and the view scrolls to the top.
 
 <a name="DiffView.SetSideBySide"></a>
-### func (\*DiffView) [SetSideBySide](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L482>)
+### func (\*DiffView) SetSideBySide
 
 ```go
 func (d *DiffView) SetSideBySide(on bool)
@@ -8774,7 +8774,7 @@ func (d *DiffView) SetSideBySide(on bool)
 SetSideBySide switches between the unified view (false, the default) and the side\-by\-side view, keeping the selection and the current change.
 
 <a name="DiffView.SetStylers"></a>
-### func (\*DiffView) [SetStylers](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L570>)
+### func (\*DiffView) SetStylers
 
 ```go
 func (d *DiffView) SetStylers(oldStyler, newStyler TextStyler)
@@ -8783,7 +8783,7 @@ func (d *DiffView) SetStylers(oldStyler, newStyler TextStyler)
 SetStylers sets the stylers that colour the old and the new version, usually widget/syntax Highlighters for the file's language; nil leaves that version plain. Each is told its version's text at once (with ResetText if it is a TextResetter) and again on SetTexts and SetPatch. One styler must not be given to both sides or to another widget at the same time, as it keeps one text.
 
 <a name="DiffView.SetTexts"></a>
-### func (\*DiffView) [SetTexts](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L227>)
+### func (\*DiffView) SetTexts
 
 ```go
 func (d *DiffView) SetTexts(oldText, newText string, opt *diff.UnifiedOptions) error
@@ -8792,7 +8792,7 @@ func (d *DiffView) SetTexts(oldText, newText string, opt *diff.UnifiedOptions) e
 SetTexts compares oldText with newText (diff.Unified with opt; nil means three lines of context) and shows the result. Names, stamps and git options in opt only change FilePatch's header. It returns the error of diff.Unified, a \*diff.LimitError for inputs over opt.MaxElements lines, and then leaves the view as it was. The selection is cleared and the view scrolls to the top.
 
 <a name="DiffView.SideBySide"></a>
-### func (\*DiffView) [SideBySide](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L525>)
+### func (\*DiffView) SideBySide
 
 ```go
 func (d *DiffView) SideBySide() bool
@@ -8801,7 +8801,7 @@ func (d *DiffView) SideBySide() bool
 SideBySide reports whether the view shows the two versions side by side.
 
 <a name="DiffView.ThemeChanged"></a>
-### func (\*DiffView) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/diffview.go#L589>)
+### func (\*DiffView) ThemeChanged
 
 ```go
 func (d *DiffView) ThemeChanged()
@@ -8810,7 +8810,7 @@ func (d *DiffView) ThemeChanged()
 ThemeChanged drops layouts made with the old theme (ThemeChanger).
 
 <a name="Direction"></a>
-## type [Direction](<https://git.radon.win/radon/radgo/blob/main/radui/widget/direction.go#L14>)
+## type Direction
 
 Direction is the horizontal layout direction of a widget subtree: which side its rows start from. It mirrors layout, not text: the order of glyphs inside a string is set by the Unicode bidirectional algorithm from the text itself, whatever the layout direction.
 
@@ -8835,7 +8835,7 @@ const (
 ```
 
 <a name="LocaleDirection"></a>
-### func [LocaleDirection](<https://git.radon.win/radon/radgo/blob/main/radui/widget/direction.go#L48>)
+### func LocaleDirection
 
 ```go
 func LocaleDirection(t locale.Tag) Direction
@@ -8887,7 +8887,7 @@ rtl
 </details>
 
 <a name="Direction.String"></a>
-### func (Direction) [String](<https://git.radon.win/radon/radgo/blob/main/radui/widget/direction.go#L30>)
+### func (Direction) String
 
 ```go
 func (d Direction) String() string
@@ -8896,7 +8896,7 @@ func (d Direction) String() string
 String returns "inherit", "ltr" or "rtl".
 
 <a name="DocView"></a>
-## type [DocView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/docview.go#L104-L172>)
+## type DocView
 
 DocView shows a document of Blocks, styled from the theme: headings, paragraphs with rich text and links, quotes, bulleted, numbered and task lists, code blocks, tables, rules and images. It is the rendering half of a Markdown preview, and fits any markup that converts to Blocks. Put it in a ScrollView for long documents.
 
@@ -8965,7 +8965,7 @@ type DocView struct {
 ```
 
 <a name="NewDocView"></a>
-### func [NewDocView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/docview.go#L192>)
+### func NewDocView
 
 ```go
 func NewDocView(blocks ...Block) *DocView
@@ -9003,7 +9003,7 @@ func main() {
 </details>
 
 <a name="DocView.BlockAt"></a>
-### func (\*DocView) [BlockAt](<https://git.radon.win/radon/radgo/blob/main/radui/widget/docview.go#L1074>)
+### func (\*DocView) BlockAt
 
 ```go
 func (d *DocView) BlockAt(p gfx.Point) (b *Block, r gfx.Rect, ok bool)
@@ -9012,7 +9012,7 @@ func (d *DocView) BlockAt(p gfx.Point) (b *Block, r gfx.Rect, ok bool)
 BlockAt returns the innermost block with a source range under p, given in the view's coordinates, and its rectangle; ok is false where there is none.
 
 <a name="DocView.Blocks"></a>
-### func (\*DocView) [Blocks](<https://git.radon.win/radon/radgo/blob/main/radui/widget/docview.go#L200>)
+### func (\*DocView) Blocks
 
 ```go
 func (d *DocView) Blocks() []Block
@@ -9021,7 +9021,7 @@ func (d *DocView) Blocks() []Block
 Blocks returns the document.
 
 <a name="DocView.Rebuild"></a>
-### func (\*DocView) [Rebuild](<https://git.radon.win/radon/radgo/blob/main/radui/widget/docview.go#L254>)
+### func (\*DocView) Rebuild
 
 ```go
 func (d *DocView) Rebuild()
@@ -9030,7 +9030,7 @@ func (d *DocView) Rebuild()
 Rebuild recreates the widgets from the blocks, after a hook changed.
 
 <a name="DocView.SetBlocks"></a>
-### func (\*DocView) [SetBlocks](<https://git.radon.win/radon/radgo/blob/main/radui/widget/docview.go#L213>)
+### func (\*DocView) SetBlocks
 
 ```go
 func (d *DocView) SetBlocks(blocks []Block)
@@ -9039,7 +9039,7 @@ func (d *DocView) SetBlocks(blocks []Block)
 SetBlocks replaces the document. Top\-level blocks equal to ones shown before, apart from their Source range and Data, keep their widgets, so a live preview that is fed the whole document after every keystroke only lays out what changed (and keeps text selections and scroll position in unchanged parts). Blocks are compared at the start and end of the document; everything between the first and last change is built anew. Because of this reuse, a Custom hook must not keep the \*Block it is given: read it while building, or look blocks up again from Blocks. Passing the slice Blocks returned, changed in place, rebuilds everything.
 
 <a name="DocView.SourceAt"></a>
-### func (\*DocView) [SourceAt](<https://git.radon.win/radon/radgo/blob/main/radui/widget/docview.go#L1115>)
+### func (\*DocView) SourceAt
 
 ```go
 func (d *DocView) SourceAt(p gfx.Point) (offset int, ok bool)
@@ -9048,7 +9048,7 @@ func (d *DocView) SourceAt(p gfx.Point) (offset int, ok bool)
 SourceAt returns the source offset of the innermost block under p, given in the view's coordinates, for jumping from the preview to the editor; ok is false where no block with a source range lies.
 
 <a name="DocView.SourceBlock"></a>
-### func (\*DocView) [SourceBlock](<https://git.radon.win/radon/radgo/blob/main/radui/widget/docview.go#L1063>)
+### func (\*DocView) SourceBlock
 
 ```go
 func (d *DocView) SourceBlock(offset int) (*Block, gfx.Rect, bool)
@@ -9057,7 +9057,7 @@ func (d *DocView) SourceBlock(offset int) (*Block, gfx.Rect, bool)
 SourceBlock returns the innermost block whose source range holds offset and its rectangle in the view's coordinates, for scrolling a preview to match an editor: the block's Source and SourceEnd tell how far into it the offset lies.
 
 <a name="DocView.SourceRect"></a>
-### func (\*DocView) [SourceRect](<https://git.radon.win/radon/radgo/blob/main/radui/widget/docview.go#L1091>)
+### func (\*DocView) SourceRect
 
 ```go
 func (d *DocView) SourceRect(offset int) (gfx.Rect, bool)
@@ -9066,7 +9066,7 @@ func (d *DocView) SourceRect(offset int) (gfx.Rect, bool)
 SourceRect returns the rectangle, in the view's coordinates, of the innermost block whose source range holds offset, for scrolling a preview to an editor's caret.
 
 <a name="DocView.ThemeChanged"></a>
-### func (\*DocView) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/docview.go#L1027>)
+### func (\*DocView) ThemeChanged
 
 ```go
 func (d *DocView) ThemeChanged()
@@ -9075,7 +9075,7 @@ func (d *DocView) ThemeChanged()
 ThemeChanged recomputes the spacing, and rebuilds the headings when the theme's type scale gives them another size or style.
 
 <a name="DocView.WidgetFor"></a>
-### func (\*DocView) [WidgetFor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/docview.go#L1140>)
+### func (\*DocView) WidgetFor
 
 ```go
 func (d *DocView) WidgetFor(b *Block) Widget
@@ -9084,7 +9084,7 @@ func (d *DocView) WidgetFor(b *Block) Widget
 WidgetFor returns the widget built for b (a pointer into Blocks), or nil.
 
 <a name="DocumentController"></a>
-## type [DocumentController](<https://git.radon.win/radon/radgo/blob/main/radui/widget/document.go#L92-L112>)
+## type DocumentController
 
 DocumentController runs the file side of a document\-based app (an editor, a notes app, an image editor) for one document: its path and modified state, the window title, "Save changes?" before the document is replaced or the window closes, the Open and Save As file dialogs, the recent\-files lists, and files opened from the OS or a second launch.
 
@@ -9113,7 +9113,7 @@ type DocumentController struct {
 ```
 
 <a name="NewDocumentController"></a>
-### func [NewDocumentController](<https://git.radon.win/radon/radgo/blob/main/radui/widget/document.go#L117>)
+### func NewDocumentController
 
 ```go
 func NewDocumentController(r *Root, opt *DocumentOptions) *DocumentController
@@ -9178,7 +9178,7 @@ func main() {
 </details>
 
 <a name="DocumentController.Actions"></a>
-### func (\*DocumentController) [Actions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/document.go#L526>)
+### func (\*DocumentController) Actions
 
 ```go
 func (c *DocumentController) Actions() []*Action
@@ -9187,7 +9187,7 @@ func (c *DocumentController) Actions() []*Action
 Actions returns the File commands, made once and then the same: New (Primary\+N, only when DocumentOptions.New is set), Open (Primary\+O), Save (Primary\+S) and Save As (Primary\+Shift\+S), with ids "file.new", "file.open", "file.save" and "file.saveas" and labels from the Root's Strings at the first call. Add them to a menu and with Root.AddActions.
 
 <a name="DocumentController.Close"></a>
-### func (\*DocumentController) [Close](<https://git.radon.win/radon/radgo/blob/main/radui/widget/document.go#L134>)
+### func (\*DocumentController) Close
 
 ```go
 func (c *DocumentController) Close()
@@ -9196,7 +9196,7 @@ func (c *DocumentController) Close()
 Close detaches the controller from its Root: the Root stops calling it when Strings change, so a controller made for a document that is gone (a closed tab) can be freed. It also unties the undo stack. It may be called more than once; the controller is not used afterwards. Close does not ask to save changes and does not close the window: call ConfirmClose first when the document may be modified.
 
 <a name="DocumentController.ConfirmClose"></a>
-### func (\*DocumentController) [ConfirmClose](<https://git.radon.win/radon/radgo/blob/main/radui/widget/document.go#L326>)
+### func (\*DocumentController) ConfirmClose
 
 ```go
 func (c *DocumentController) ConfirmClose(then func())
@@ -9205,7 +9205,7 @@ func (c *DocumentController) ConfirmClose(then func())
 ConfirmClose runs then once the document may be replaced or closed: at once when it is not modified; otherwise after asking "Save changes?", when the user saves (and the save succeeds) or chooses Don't Save. When the user cancels, or the save fails or is cancelled, then is not called. While a ConfirmClose is under way, from its question until its save ends, another one does not ask again but replaces then: the latest request (closing the window after an Open, say) is the one that runs. A ConfirmClose that comes while a SaveAs's file dialog is open asks nothing and waits for that save instead, as if the user had chosen Save.
 
 <a name="DocumentController.HandleArgs"></a>
-### func (\*DocumentController) [HandleArgs](<https://git.radon.win/radon/radgo/blob/main/radui/widget/document.go#L449>)
+### func (\*DocumentController) HandleArgs
 
 ```go
 func (c *DocumentController) HandleArgs(args []string, dir string) bool
@@ -9214,7 +9214,7 @@ func (c *DocumentController) HandleArgs(args []string, dir string) bool
 HandleArgs opens the first file among command\-line style arguments (assoc.Targets: absolute paths and file: URLs, relative paths taken against dir, flags and other URLs skipped), as a second launch sends them (instance.Message's Args and Dir). It reports whether there was a file to open; the opening itself waits for ConfirmClose.
 
 <a name="DocumentController.MayClose"></a>
-### func (\*DocumentController) [MayClose](<https://git.radon.win/radon/radgo/blob/main/radui/widget/document.go#L379>)
+### func (\*DocumentController) MayClose
 
 ```go
 func (c *DocumentController) MayClose() bool
@@ -9227,7 +9227,7 @@ root.OnClose = doc.MayClose
 ```
 
 <a name="DocumentController.Modified"></a>
-### func (\*DocumentController) [Modified](<https://git.radon.win/radon/radgo/blob/main/radui/widget/document.go#L156>)
+### func (\*DocumentController) Modified
 
 ```go
 func (c *DocumentController) Modified() bool
@@ -9236,7 +9236,7 @@ func (c *DocumentController) Modified() bool
 Modified reports whether the document has changes that are not saved.
 
 <a name="DocumentController.Name"></a>
-### func (\*DocumentController) [Name](<https://git.radon.win/radon/radgo/blob/main/radui/widget/document.go#L147>)
+### func (\*DocumentController) Name
 
 ```go
 func (c *DocumentController) Name() string
@@ -9245,7 +9245,7 @@ func (c *DocumentController) Name() string
 Name returns the document's file name, or the Root's Strings.Untitled for a document never saved.
 
 <a name="DocumentController.New"></a>
-### func (\*DocumentController) [New](<https://git.radon.win/radon/radgo/blob/main/radui/widget/document.go#L389>)
+### func (\*DocumentController) New
 
 ```go
 func (c *DocumentController) New()
@@ -9254,7 +9254,7 @@ func (c *DocumentController) New()
 New replaces the document with an empty, untitled one (calling DocumentOptions.New), after ConfirmClose.
 
 <a name="DocumentController.Open"></a>
-### func (\*DocumentController) [Open](<https://git.radon.win/radon/radgo/blob/main/radui/widget/document.go#L402>)
+### func (\*DocumentController) Open
 
 ```go
 func (c *DocumentController) Open()
@@ -9263,7 +9263,7 @@ func (c *DocumentController) Open()
 Open asks for a file with the desktop's file dialog, after ConfirmClose, and opens it (OpenPath without asking again).
 
 <a name="DocumentController.OpenPath"></a>
-### func (\*DocumentController) [OpenPath](<https://git.radon.win/radon/radgo/blob/main/radui/widget/document.go#L424>)
+### func (\*DocumentController) OpenPath
 
 ```go
 func (c *DocumentController) OpenPath(path string)
@@ -9272,7 +9272,7 @@ func (c *DocumentController) OpenPath(path string)
 OpenPath opens the file at path, after ConfirmClose. A file that cannot be loaded is reported to the user (and, if it no longer exists, taken off DocumentOptions.Recent); the document is then left as it was.
 
 <a name="DocumentController.Path"></a>
-### func (\*DocumentController) [Path](<https://git.radon.win/radon/radgo/blob/main/radui/widget/document.go#L143>)
+### func (\*DocumentController) Path
 
 ```go
 func (c *DocumentController) Path() string
@@ -9281,7 +9281,7 @@ func (c *DocumentController) Path() string
 Path returns the document's file, or "" for a document never saved.
 
 <a name="DocumentController.Save"></a>
-### func (\*DocumentController) [Save](<https://git.radon.win/radon/radgo/blob/main/radui/widget/document.go#L461>)
+### func (\*DocumentController) Save
 
 ```go
 func (c *DocumentController) Save(done func(ok bool))
@@ -9290,7 +9290,7 @@ func (c *DocumentController) Save(done func(ok bool))
 Save writes the document to its file, or asks for one (SaveAs) when it was never saved, and then calls done, if set, with whether it was saved. A failure is reported to the user.
 
 <a name="DocumentController.SaveAs"></a>
-### func (\*DocumentController) [SaveAs](<https://git.radon.win/radon/radgo/blob/main/radui/widget/document.go#L472>)
+### func (\*DocumentController) SaveAs
 
 ```go
 func (c *DocumentController) SaveAs(done func(ok bool))
@@ -9299,7 +9299,7 @@ func (c *DocumentController) SaveAs(done func(ok bool))
 SaveAs asks for a file with the desktop's file dialog, writes the document to it and makes it the document's file, then calls done, if set, with whether it was saved (false also when the user cancelled).
 
 <a name="DocumentController.SetModified"></a>
-### func (\*DocumentController) [SetModified](<https://git.radon.win/radon/radgo/blob/main/radui/widget/document.go#L161>)
+### func (\*DocumentController) SetModified
 
 ```go
 func (c *DocumentController) SetModified(modified bool)
@@ -9308,7 +9308,7 @@ func (c *DocumentController) SetModified(modified bool)
 SetModified records whether the document has unsaved changes. With an undo stack (SetUndoStack) the stack's clean mark decides instead, and SetModified(true) only marks a change the stack does not hold.
 
 <a name="DocumentController.SetUndoStack"></a>
-### func (\*DocumentController) [SetUndoStack](<https://git.radon.win/radon/radgo/blob/main/radui/widget/document.go#L170>)
+### func (\*DocumentController) SetUndoStack
 
 ```go
 func (c *DocumentController) SetUndoStack(s *undo.Stack)
@@ -9317,7 +9317,7 @@ func (c *DocumentController) SetUndoStack(s *undo.Stack)
 SetUndoStack ties the modified state to s: the document is modified whenever s is not at its clean mark (undo.Stack.IsClean), saving sets the mark, and opening a file or New clears s. Nil unties it. s must be used on the UI goroutine. A document saved while s runs a command stays modified, also after undoing, until it is saved again, as s cannot mark that state. Opening a file or New from a running command panics before the document is touched.
 
 <a name="DocumentOptions"></a>
-## type [DocumentOptions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/document.go#L19-L66>)
+## type DocumentOptions
 
 DocumentOptions configures a DocumentController. Load and Save are required; every other field's zero value is a default.
 
@@ -9373,7 +9373,7 @@ type DocumentOptions struct {
 ```
 
 <a name="Drag"></a>
-## type [Drag](<https://git.radon.win/radon/radgo/blob/main/radui/widget/drag.go#L36-L106>)
+## type Drag
 
 Drag is a drag and drop of items between widgets: rows of a List, Table or Tree, tiles of a GridView, or a widget of your own that calls Root.BeginDrag. While the pointer stays in the window the drag runs inside the app: the items travel as Go values (Items), a drag image follows the pointer, and targets (DragTarget) show where the items would go. When the pointer leaves the window the drag is handed to the desktop, carrying Files, Text and Data for other applications, and Items again if it comes back to a window of this process.
 
@@ -9486,7 +9486,7 @@ func main() {
 </details>
 
 <a name="Drag.CopyKey"></a>
-### func (\*Drag) [CopyKey](<https://git.radon.win/radon/radgo/blob/main/radui/widget/drag.go#L146>)
+### func (\*Drag) CopyKey
 
 ```go
 func (d *Drag) CopyKey() bool
@@ -9495,7 +9495,7 @@ func (d *Drag) CopyKey() bool
 CopyKey reports whether the user holds the copy key (Control; Option on macOS): targets that can move or copy should copy. For a drag through the desktop it is what window.DropEvent.Mods says, where it says.
 
 <a name="Drag.DropPoint"></a>
-### func (\*Drag) [DropPoint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/drag.go#L128>)
+### func (\*Drag) DropPoint
 
 ```go
 func (d *Drag) DropPoint() (x, y int, ok bool)
@@ -9504,7 +9504,7 @@ func (d *Drag) DropPoint() (x, y int, ok bool)
 DropPoint returns, from OnEnd, where on the desktop a drag that left its window ended, in the coordinates of window.Window.ScreenPosition; ok is false for a drag that ended inside its window and where the platform does not say (Wayland).
 
 <a name="Drag.DroppedOutside"></a>
-### func (\*Drag) [DroppedOutside](<https://git.radon.win/radon/radgo/blob/main/radui/widget/drag.go#L120>)
+### func (\*Drag) DroppedOutside
 
 ```go
 func (d *Drag) DroppedOutside() bool
@@ -9513,7 +9513,7 @@ func (d *Drag) DroppedOutside() bool
 DroppedOutside reports, from OnEnd, that the user let go of the drag outside every window of this process and no application took it. It is false for a drag dropped on a window of this process (taken by a target or not, where the platform tells the end point), for a cancelled one, and where the platform cannot tell a drop from a cancel (window.DragEndUnknown, as on Wayland when the compositor does not report the drop). Whether the end point is on one of the process's windows is estimated from each window's position and size, so a drop just outside a window's edge may count as on it. Where the platform gives no end point (Wayland), a drop counts as on one of them when the drag was over one at the end, or left one within a moment of it.
 
 <a name="Drag.Mimes"></a>
-### func (\*Drag) [Mimes](<https://git.radon.win/radon/radgo/blob/main/radui/widget/drag.go#L151>)
+### func (\*Drag) Mimes
 
 ```go
 func (d *Drag) Mimes() []string
@@ -9522,7 +9522,7 @@ func (d *Drag) Mimes() []string
 Mimes returns the MIME types a drag from another application offers, without those private to this package's drags; nil for a drag from this process.
 
 <a name="DragTarget"></a>
-## type [DragTarget](<https://git.radon.win/radon/radgo/blob/main/radui/widget/drag.go#L156-L169>)
+## type DragTarget
 
 DragTarget is implemented by widgets that take a Drag. The Root asks the widgets under the pointer, innermost first, and the first that answers other than DragNone is the target.
 
@@ -9544,7 +9544,7 @@ type DragTarget interface {
 ```
 
 <a name="Dragger"></a>
-## type [Dragger](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L82-L91>)
+## type Dragger
 
 Dragger is implemented by hosts that take part in drag and drop.
 
@@ -9562,7 +9562,7 @@ type Dragger interface {
 ```
 
 <a name="DropAt"></a>
-## type [DropAt](<https://git.radon.win/radon/radgo/blob/main/radui/widget/drag.go#L174-L180>)
+## type DropAt
 
 DropAt says where a drag would drop in a List, Table, Tree or GridView: onto item Index (a folder row, a playlist) when On is set, else into the gap before item Index (Count for after the last).
 
@@ -9577,7 +9577,7 @@ type DropAt struct {
 ```
 
 <a name="DropTarget"></a>
-## type [DropTarget](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L103-L109>)
+## type DropTarget
 
 DropTarget is implemented by widgets that take dropped data.
 
@@ -9592,7 +9592,7 @@ type DropTarget interface {
 ```
 
 <a name="Dropdown"></a>
-## type [Dropdown](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialog.go#L371-L392>)
+## type Dropdown
 
 Dropdown shows the chosen option and opens a menu of all options when clicked (or with Space, Enter, or Alt\+Down). Make one with NewDropdown. In a right\-to\-left layout (Base.Direction) the choice is at the right and the arrow at the left. A choice too wide for the box is cut with an ellipsis. Typing goes to the next option that starts with what was typed, as type\-ahead in a List does: it picks the option while the menu is closed and highlights it while the menu shows. Validate and SetError show an error or warning under the box, as on a TextField.
 
@@ -9616,7 +9616,7 @@ type Dropdown struct {
 ```
 
 <a name="NewDropdown"></a>
-### func [NewDropdown](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialog.go#L396>)
+### func NewDropdown
 
 ```go
 func NewDropdown(options []string, sel int, onChange func(int)) *Dropdown
@@ -9625,7 +9625,7 @@ func NewDropdown(options []string, sel int, onChange func(int)) *Dropdown
 NewDropdown returns a dropdown with option sel chosen; a sel outside options shows no text until the user picks one.
 
 <a name="Dropdown.Access"></a>
-### func (\*Dropdown) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L682>)
+### func (\*Dropdown) Access
 
 ```go
 func (d *Dropdown) Access(c *AccessContext)
@@ -9634,7 +9634,7 @@ func (d *Dropdown) Access(c *AccessContext)
 Access describes the Dropdown to assistive technology (Accessible): a combo box named by its chosen option (with a Label or form label, named by that, its value the option), expandable, and expanded while its menu shows.
 
 <a name="Dropdown.AccessRequest"></a>
-### func (\*Dropdown) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L693>)
+### func (\*Dropdown) AccessRequest
 
 ```go
 func (d *Dropdown) AccessRequest(key int, r a11y.Request) bool
@@ -9643,7 +9643,7 @@ func (d *Dropdown) AccessRequest(key int, r a11y.Request) bool
 AccessRequest carries out an assistive technology request on part key of the Dropdown (AccessActor).
 
 <a name="Dropdown.BindSelected"></a>
-### func (\*Dropdown) [BindSelected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialog.go#L431>)
+### func (\*Dropdown) BindSelected
 
 ```go
 func (d *Dropdown) BindSelected(v *Value[int]) (unbind func())
@@ -9652,7 +9652,7 @@ func (d *Dropdown) BindSelected(v *Value[int]) (unbind func())
 BindSelected keeps the chosen index and v in step until unbind: the dropdown chooses v's value now and whenever it changes (as Select), and the user's picks set v before OnChange is called. Binding again (or BindSelected(nil)) ends the previous binding. See Bind.
 
 <a name="Dropdown.Check"></a>
-### func (\*Dropdown) [Check](<https://git.radon.win/radon/radgo/blob/main/radui/widget/validate.go#L443>)
+### func (\*Dropdown) Check
 
 ```go
 func (d *Dropdown) Check() error
@@ -9697,7 +9697,7 @@ func main() {
 </details>
 
 <a name="Dropdown.Err"></a>
-### func (\*Dropdown) [Err](<https://git.radon.win/radon/radgo/blob/main/radui/widget/validate.go#L433>)
+### func (\*Dropdown) Err
 
 ```go
 func (d *Dropdown) Err() error
@@ -9706,7 +9706,7 @@ func (d *Dropdown) Err() error
 Err returns the error or warning the dropdown shows, or nil.
 
 <a name="Dropdown.Event"></a>
-### func (\*Dropdown) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialog.go#L542>)
+### func (\*Dropdown) Event
 
 ```go
 func (d *Dropdown) Event(e Event) bool
@@ -9715,7 +9715,7 @@ func (d *Dropdown) Event(e Event) bool
 Event handles an input event for the Dropdown and reports whether it used it (Widget).
 
 <a name="Dropdown.Measure"></a>
-### func (\*Dropdown) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialog.go#L500>)
+### func (\*Dropdown) Measure
 
 ```go
 func (d *Dropdown) Measure(c Constraints) Size
@@ -9724,7 +9724,7 @@ func (d *Dropdown) Measure(c Constraints) Size
 Measure returns the size the Dropdown wants within c (Widget).
 
 <a name="Dropdown.Paint"></a>
-### func (\*Dropdown) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialog.go#L511>)
+### func (\*Dropdown) Paint
 
 ```go
 func (d *Dropdown) Paint(p *Painter)
@@ -9733,7 +9733,7 @@ func (d *Dropdown) Paint(p *Painter)
 Paint draws the Dropdown (Widget).
 
 <a name="Dropdown.Select"></a>
-### func (\*Dropdown) [Select](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialog.go#L419>)
+### func (\*Dropdown) Select
 
 ```go
 func (d *Dropdown) Select(i int)
@@ -9742,7 +9742,7 @@ func (d *Dropdown) Select(i int)
 Select chooses option i without calling OnChange; an i outside the options shows no text. While the dropdown shows a message, Validate (if set) runs again on the new choice.
 
 <a name="Dropdown.Selected"></a>
-### func (\*Dropdown) [Selected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialog.go#L414>)
+### func (\*Dropdown) Selected
 
 ```go
 func (d *Dropdown) Selected() int
@@ -9751,7 +9751,7 @@ func (d *Dropdown) Selected() int
 Selected returns the chosen index: the sel given to NewDropdown or Select, or the user's pick. It is not checked against the options, so it may be outside them (shown as no text).
 
 <a name="Dropdown.SetError"></a>
-### func (\*Dropdown) [SetError](<https://git.radon.win/radon/radgo/blob/main/radui/widget/validate.go#L425>)
+### func (\*Dropdown) SetError
 
 ```go
 func (d *Dropdown) SetError(err error)
@@ -9760,7 +9760,7 @@ func (d *Dropdown) SetError(err error)
 SetError shows err's text under the dropdown and marks its border, as TextField.SetError does; nil clears it.
 
 <a name="Dropdown.Valid"></a>
-### func (\*Dropdown) [Valid](<https://git.radon.win/radon/radgo/blob/main/radui/widget/validate.go#L437>)
+### func (\*Dropdown) Valid
 
 ```go
 func (d *Dropdown) Valid() bool
@@ -9769,7 +9769,7 @@ func (d *Dropdown) Valid() bool
 Valid reports whether the dropdown shows no error (a FieldWarning counts as valid), without running Validate.
 
 <a name="DropdownOf"></a>
-## type [DropdownOf](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L38-L46>)
+## type DropdownOf
 
 DropdownOf is a Dropdown whose options carry values, so the application reads and sets the choice by value instead of keeping its own slices of labels and values side by side. It is a Dropdown in every other way (keyboard, menu, accessibility: a combo box named by the chosen option's label). SelectedItem, SelectItem and OnChange work in values, with the same names as ListOf's; the embedded Dropdown's index forms (Selected, Select and d.Dropdown.OnChange, which is also called, with the index) still work. T has the same run\-time limits as for Choice. Make one with NewDropdownOf.
 
@@ -9796,7 +9796,7 @@ type DropdownOf[T comparable] struct {
 ```
 
 <a name="NewDropdownOf"></a>
-### func [NewDropdownOf](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L52>)
+### func NewDropdownOf
 
 ```go
 func NewDropdownOf[T comparable](options []Choice[T], sel T, onChange func(T)) *DropdownOf[T]
@@ -9856,7 +9856,7 @@ Radon
 </details>
 
 <a name="DropdownOf[T].BindSelectedItem"></a>
-### func (\*DropdownOf[T]) [BindSelectedItem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L110>)
+### func (\*DropdownOf[T]) BindSelectedItem
 
 ```go
 func (d *DropdownOf[T]) BindSelectedItem(v *Value[T]) (unbind func())
@@ -9865,7 +9865,7 @@ func (d *DropdownOf[T]) BindSelectedItem(v *Value[T]) (unbind func())
 BindSelectedItem keeps the chosen option's value and v in step until unbind: the dropdown chooses v's value now and whenever it changes (as SelectItem: a value no option has shows no text; v keeps it), and the user's picks set v before OnChange is called. The embedded Dropdown's BindSelected binds the index instead. Binding again (or BindSelectedItem(nil)) ends the previous binding. See Bind.
 
 <a name="DropdownOf[T].Options"></a>
-### func (\*DropdownOf[T]) [Options](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L82>)
+### func (\*DropdownOf[T]) Options
 
 ```go
 func (d *DropdownOf[T]) Options() []Choice[T]
@@ -9874,7 +9874,7 @@ func (d *DropdownOf[T]) Options() []Choice[T]
 Options returns a copy of the dropdown's options.
 
 <a name="DropdownOf[T].SelectItem"></a>
-### func (\*DropdownOf[T]) [SelectItem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L98>)
+### func (\*DropdownOf[T]) SelectItem
 
 ```go
 func (d *DropdownOf[T]) SelectItem(v T) bool
@@ -9883,7 +9883,7 @@ func (d *DropdownOf[T]) SelectItem(v T) bool
 SelectItem chooses the first option whose Value is v, without calling OnChange, and reports whether there was one. When there is none the dropdown shows no text and has no selection.
 
 <a name="DropdownOf[T].SelectedItem"></a>
-### func (\*DropdownOf[T]) [SelectedItem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L87>)
+### func (\*DropdownOf[T]) SelectedItem
 
 ```go
 func (d *DropdownOf[T]) SelectedItem() (T, bool)
@@ -9892,7 +9892,7 @@ func (d *DropdownOf[T]) SelectedItem() (T, bool)
 SelectedItem returns the chosen option's value and true, or the zero T and false when no option is chosen. The bool tells a chosen zero value from none.
 
 <a name="Easing"></a>
-## type [Easing](<https://git.radon.win/radon/radgo/blob/main/radui/widget/anim.go#L15>)
+## type Easing
 
 Easing shapes an animation's progress: it maps the share of the duration gone, t in [0, 1], to how far the animated value has got, with Easing(0) = 0 and Easing(1) = 1. Values in between may leave [0, 1] (an overshoot). Linear, EaseIn, EaseOut and EaseInOut are Easings; CubicBezier makes others.
 
@@ -9935,7 +9935,7 @@ func main() {
 </details>
 
 <a name="CubicBezier"></a>
-### func [CubicBezier](<https://git.radon.win/radon/radgo/blob/main/radui/widget/anim.go#L52>)
+### func CubicBezier
 
 ```go
 func CubicBezier(x1, y1, x2, y2 float64) Easing
@@ -9944,7 +9944,7 @@ func CubicBezier(x1, y1, x2, y2 float64) Easing
 CubicBezier returns the Easing of the CSS cubic\-bezier(x1, y1, x2, y2) timing function: the curve from (0, 0) to (1, 1) with control points (x1, y1) and (x2, y2). x1 and x2 are clamped to [0, 1], as CSS requires, so the curve is a function of t; y1 and y2 may leave [0, 1] for an overshoot. CubicBezier(0.25, 0.1, 0.25, 1) is CSS's "ease".
 
 <a name="EmptyState"></a>
-## type [EmptyState](<https://git.radon.win/radon/radgo/blob/main/radui/widget/emptystate.go#L22-L32>)
+## type EmptyState
 
 EmptyState fills a view that has nothing to show: a large muted icon, a title ("No results"), a line of explanation ("Try another search") and, optionally, a button for the obvious next step ("New note"). The block is centred in the widget's rectangle, its text centred and wrapped at about 26 times the body text size.
 
@@ -9965,7 +9965,7 @@ type EmptyState struct {
 ```
 
 <a name="NewEmptyState"></a>
-### func [NewEmptyState](<https://git.radon.win/radon/radgo/blob/main/radui/widget/emptystate.go#L39>)
+### func NewEmptyState
 
 ```go
 func NewEmptyState(icon Icon, title, body string) *EmptyState
@@ -9974,7 +9974,7 @@ func NewEmptyState(icon Icon, title, body string) *EmptyState
 NewEmptyState returns an empty state with an icon (nil for none), a title and an explanation; an empty title or text is left out.
 
 <a name="EmptyState.Action"></a>
-### func (\*EmptyState) [Action](<https://git.radon.win/radon/radgo/blob/main/radui/widget/emptystate.go#L90>)
+### func (\*EmptyState) Action
 
 ```go
 func (e *EmptyState) Action() *Button
@@ -9983,7 +9983,7 @@ func (e *EmptyState) Action() *Button
 Action returns the button SetAction made, or nil, so that its look (Kind, Icon) can be changed.
 
 <a name="EmptyState.Arrange"></a>
-### func (\*EmptyState) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/emptystate.go#L135>)
+### func (\*EmptyState) Arrange
 
 ```go
 func (e *EmptyState) Arrange()
@@ -9992,7 +9992,7 @@ func (e *EmptyState) Arrange()
 Arrange centres the block, and each part in it, in the rectangle. A block taller than the rectangle starts at its top.
 
 <a name="EmptyState.Measure"></a>
-### func (\*EmptyState) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/emptystate.go#L127>)
+### func (\*EmptyState) Measure
 
 ```go
 func (e *EmptyState) Measure(c Constraints) Size
@@ -10001,7 +10001,7 @@ func (e *EmptyState) Measure(c Constraints) Size
 Measure returns the block's size plus a margin of the theme's spacing all round.
 
 <a name="EmptyState.Paint"></a>
-### func (\*EmptyState) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/emptystate.go#L161>)
+### func (\*EmptyState) Paint
 
 ```go
 func (e *EmptyState) Paint(p *Painter)
@@ -10010,7 +10010,7 @@ func (e *EmptyState) Paint(p *Painter)
 Paint draws the icon; the title, text and button paint themselves.
 
 <a name="EmptyState.SetAction"></a>
-### func (\*EmptyState) [SetAction](<https://git.radon.win/radon/radgo/blob/main/radui/widget/emptystate.go#L72>)
+### func (\*EmptyState) SetAction
 
 ```go
 func (e *EmptyState) SetAction(label string, onClick func())
@@ -10019,7 +10019,7 @@ func (e *EmptyState) SetAction(label string, onClick func())
 SetAction shows a primary button labelled label under the text that runs onClick, or changes the one shown. An empty label removes the button.
 
 <a name="EmptyState.SetText"></a>
-### func (\*EmptyState) [SetText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/emptystate.go#L63>)
+### func (\*EmptyState) SetText
 
 ```go
 func (e *EmptyState) SetText(s string)
@@ -10028,7 +10028,7 @@ func (e *EmptyState) SetText(s string)
 SetText changes the explanation; "" leaves it out.
 
 <a name="EmptyState.SetTitle"></a>
-### func (\*EmptyState) [SetTitle](<https://git.radon.win/radon/radgo/blob/main/radui/widget/emptystate.go#L53>)
+### func (\*EmptyState) SetTitle
 
 ```go
 func (e *EmptyState) SetTitle(s string)
@@ -10037,7 +10037,7 @@ func (e *EmptyState) SetTitle(s string)
 SetTitle changes the title; "" leaves it out.
 
 <a name="EmptyState.Text"></a>
-### func (\*EmptyState) [Text](<https://git.radon.win/radon/radgo/blob/main/radui/widget/emptystate.go#L60>)
+### func (\*EmptyState) Text
 
 ```go
 func (e *EmptyState) Text() string
@@ -10046,7 +10046,7 @@ func (e *EmptyState) Text() string
 Text returns the explanation.
 
 <a name="EmptyState.Title"></a>
-### func (\*EmptyState) [Title](<https://git.radon.win/radon/radgo/blob/main/radui/widget/emptystate.go#L50>)
+### func (\*EmptyState) Title
 
 ```go
 func (e *EmptyState) Title() string
@@ -10055,7 +10055,7 @@ func (e *EmptyState) Title() string
 Title returns the title.
 
 <a name="Event"></a>
-## type [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/events.go#L13>)
+## type Event
 
 Event is any input a widget can receive: \*PointerEvent, \*KeyEvent, \*TextEvent or \*FocusEvent. Events are pointers so that a handler can see positions in its own coordinates as the event bubbles.
 
@@ -10066,7 +10066,7 @@ type Event interface {
 ```
 
 <a name="Expander"></a>
-## type [Expander](<https://git.radon.win/radon/radgo/blob/main/radui/widget/expander.go#L17-L32>)
+## type Expander
 
 Expander is a titled section whose content can be shown or hidden by clicking the title, as in settings pages and sidebars ("Tags", "Recent"). The header takes focus; Space or Enter toggles it, Right opens and Left closes it (the other way round in a right\-to\-left layout, where the chevron is at the right and points left). It is a vertical Flex of the header and the content.
 
@@ -10083,7 +10083,7 @@ type Expander struct {
 ```
 
 <a name="NewExpander"></a>
-### func [NewExpander](<https://git.radon.win/radon/radgo/blob/main/radui/widget/expander.go#L36>)
+### func NewExpander
 
 ```go
 func NewExpander(title string, content Widget) *Expander
@@ -10116,7 +10116,7 @@ func main() {
 </details>
 
 <a name="Expander.Content"></a>
-### func (\*Expander) [Content](<https://git.radon.win/radon/radgo/blob/main/radui/widget/expander.go#L76>)
+### func (\*Expander) Content
 
 ```go
 func (x *Expander) Content() Widget
@@ -10125,7 +10125,7 @@ func (x *Expander) Content() Widget
 Content returns the section's content.
 
 <a name="Expander.Expanded"></a>
-### func (\*Expander) [Expanded](<https://git.radon.win/radon/radgo/blob/main/radui/widget/expander.go#L98>)
+### func (\*Expander) Expanded
 
 ```go
 func (x *Expander) Expanded() bool
@@ -10134,7 +10134,7 @@ func (x *Expander) Expanded() bool
 Expanded reports whether the content is shown.
 
 <a name="Expander.Measure"></a>
-### func (\*Expander) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/expander.go#L149>)
+### func (\*Expander) Measure
 
 ```go
 func (x *Expander) Measure(c Constraints) Size
@@ -10143,7 +10143,7 @@ func (x *Expander) Measure(c Constraints) Size
 Measure returns the size the Expander wants within c (Widget): the header and the open content, or the part of it shown while it slides open or closed.
 
 <a name="Expander.SetContent"></a>
-### func (\*Expander) [SetContent](<https://git.radon.win/radon/radgo/blob/main/radui/widget/expander.go#L79>)
+### func (\*Expander) SetContent
 
 ```go
 func (x *Expander) SetContent(w Widget)
@@ -10152,7 +10152,7 @@ func (x *Expander) SetContent(w Widget)
 SetContent replaces the content, keeping the open or closed state.
 
 <a name="Expander.SetExpanded"></a>
-### func (\*Expander) [SetExpanded](<https://git.radon.win/radon/radgo/blob/main/radui/widget/expander.go#L101>)
+### func (\*Expander) SetExpanded
 
 ```go
 func (x *Expander) SetExpanded(open bool)
@@ -10161,7 +10161,7 @@ func (x *Expander) SetExpanded(open bool)
 SetExpanded shows or hides the content. It does not call OnToggle.
 
 <a name="Expander.SetTitle"></a>
-### func (\*Expander) [SetTitle](<https://git.radon.win/radon/radgo/blob/main/radui/widget/expander.go#L59>)
+### func (\*Expander) SetTitle
 
 ```go
 func (x *Expander) SetTitle(s string)
@@ -10170,7 +10170,7 @@ func (x *Expander) SetTitle(s string)
 SetTitle changes the header text.
 
 <a name="Expander.SetTrailing"></a>
-### func (\*Expander) [SetTrailing](<https://git.radon.win/radon/radgo/blob/main/radui/widget/expander.go#L67>)
+### func (\*Expander) SetTrailing
 
 ```go
 func (x *Expander) SetTrailing(w Widget)
@@ -10179,7 +10179,7 @@ func (x *Expander) SetTrailing(w Widget)
 SetTrailing puts w at the right end of the header, such as a count or an add button; nil removes it. Clicks on a focusable w go to w, not the header.
 
 <a name="Expander.Title"></a>
-### func (\*Expander) [Title](<https://git.radon.win/radon/radgo/blob/main/radui/widget/expander.go#L56>)
+### func (\*Expander) Title
 
 ```go
 func (x *Expander) Title() string
@@ -10188,7 +10188,7 @@ func (x *Expander) Title() string
 Title returns the header text.
 
 <a name="Expander.TitleLabel"></a>
-### func (\*Expander) [TitleLabel](<https://git.radon.win/radon/radgo/blob/main/radui/widget/expander.go#L62>)
+### func (\*Expander) TitleLabel
 
 ```go
 func (x *Expander) TitleLabel() *Label
@@ -10197,7 +10197,7 @@ func (x *Expander) TitleLabel() *Label
 TitleLabel returns the header's label, to restyle it.
 
 <a name="Expander.Toggle"></a>
-### func (\*Expander) [Toggle](<https://git.radon.win/radon/radgo/blob/main/radui/widget/expander.go#L160>)
+### func (\*Expander) Toggle
 
 ```go
 func (x *Expander) Toggle()
@@ -10206,7 +10206,7 @@ func (x *Expander) Toggle()
 Toggle flips the section as a click would, calling OnToggle.
 
 <a name="FieldWarning"></a>
-## type [FieldWarning](<https://git.radon.win/radon/radgo/blob/main/radui/widget/validate.go#L21>)
+## type FieldWarning
 
 FieldWarning is an error that shows as a warning: returned by a Validate func, or passed to SetError, its text appears under the field in the theme's Warning colour and the field stays valid (Valid reports true, Check returns nil and ValidateAll lets it pass). Use it for a value that is allowed but probably a mistake, such as a short password or a dimension far outside the usual range. An error that wraps a FieldWarning (fmt.Errorf with %w) counts as one.
 
@@ -10215,7 +10215,7 @@ type FieldWarning string
 ```
 
 <a name="FieldWarning.Error"></a>
-### func (FieldWarning) [Error](<https://git.radon.win/radon/radgo/blob/main/radui/widget/validate.go#L24>)
+### func (FieldWarning) Error
 
 ```go
 func (w FieldWarning) Error() string
@@ -10224,7 +10224,7 @@ func (w FieldWarning) Error() string
 Error returns the warning's text.
 
 <a name="FileDialoger"></a>
-## type [FileDialoger](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L3022-L3026>)
+## type FileDialoger
 
 FileDialoger is implemented by hosts that show native file dialogs: ShowFileDialog shows one and returns an id, and the answer comes later as a window.FileDialogEvent with that id, through Root.Handle.
 
@@ -10237,7 +10237,7 @@ type FileDialoger interface {
 ```
 
 <a name="FindBar"></a>
-## type [FindBar](<https://git.radon.win/radon/radgo/blob/main/radui/widget/findbar.go#L92-L130>)
+## type FindBar
 
 FindBar is a find and replace bar over a CodeEditor, TextArea, RichEditor, DocView or MarkdownView: a query field with match case, whole word and regular expression toggles, a "3 of 12" count, previous and next buttons and, for an editable target, a replacement field with Replace and Replace All. While it is open every match in the target is highlighted (the theme's Highlight colour) and the current one is selected. Matches are found a line at a time, so a match does not span lines, and a pattern that matches the empty string finds only its non\-empty matches.
 
@@ -10271,7 +10271,7 @@ type FindBar struct {
 ```
 
 <a name="NewFindBar"></a>
-### func [NewFindBar](<https://git.radon.win/radon/radgo/blob/main/radui/widget/findbar.go#L140>)
+### func NewFindBar
 
 ```go
 func NewFindBar(target, content Widget) *FindBar
@@ -10391,7 +10391,7 @@ Meet on **Friday**, not on [Friday](https://example.com).
 </details>
 
 <a name="FindBar.Close"></a>
-### func (\*FindBar) [Close](<https://git.radon.win/radon/radgo/blob/main/radui/widget/findbar.go#L304>)
+### func (\*FindBar) Close
 
 ```go
 func (f *FindBar) Close()
@@ -10400,7 +10400,7 @@ func (f *FindBar) Close()
 Close hides the bar, clears the highlights and gives the keyboard back to the widget that had it when the bar opened, or else to the target. The query and options are kept for the next Open, and for Next and Previous meanwhile.
 
 <a name="FindBar.Event"></a>
-### func (\*FindBar) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/findbar.go#L696>)
+### func (\*FindBar) Event
 
 ```go
 func (f *FindBar) Event(e Event) bool
@@ -10409,7 +10409,7 @@ func (f *FindBar) Event(e Event) bool
 Event handles the bar's shortcuts for keys pressed anywhere inside the FindBar (Widget); see FindBar.
 
 <a name="FindBar.IsOpen"></a>
-### func (\*FindBar) [IsOpen](<https://git.radon.win/radon/radgo/blob/main/radui/widget/findbar.go#L346>)
+### func (\*FindBar) IsOpen
 
 ```go
 func (f *FindBar) IsOpen() bool
@@ -10418,7 +10418,7 @@ func (f *FindBar) IsOpen() bool
 IsOpen reports whether the bar is shown.
 
 <a name="FindBar.Matches"></a>
-### func (\*FindBar) [Matches](<https://git.radon.win/radon/radgo/blob/main/radui/widget/findbar.go#L409>)
+### func (\*FindBar) Matches
 
 ```go
 func (f *FindBar) Matches() (current, total int)
@@ -10427,7 +10427,7 @@ func (f *FindBar) Matches() (current, total int)
 Matches returns the 1\-based index of the selected match (0 when the selection is not a match) and how many there are, as the count shows them; total stops at FindCountLimit.
 
 <a name="FindBar.Next"></a>
-### func (\*FindBar) [Next](<https://git.radon.win/radon/radgo/blob/main/radui/widget/findbar.go#L419>)
+### func (\*FindBar) Next
 
 ```go
 func (f *FindBar) Next()
@@ -10436,7 +10436,7 @@ func (f *FindBar) Next()
 Next selects the next match after the target's selection, wrapping around at the end.
 
 <a name="FindBar.Open"></a>
-### func (\*FindBar) [Open](<https://git.radon.win/radon/radgo/blob/main/radui/widget/findbar.go#L269>)
+### func (\*FindBar) Open
 
 ```go
 func (f *FindBar) Open()
@@ -10445,7 +10445,7 @@ func (f *FindBar) Open()
 Open shows the bar with the query field focused and its text selected. If the target's selection is non\-empty and on one line, it becomes the query (as plain text when Regexp is off, quoted when on).
 
 <a name="FindBar.OpenReplace"></a>
-### func (\*FindBar) [OpenReplace](<https://git.radon.win/radon/radgo/blob/main/radui/widget/findbar.go#L273>)
+### func (\*FindBar) OpenReplace
 
 ```go
 func (f *FindBar) OpenReplace()
@@ -10454,7 +10454,7 @@ func (f *FindBar) OpenReplace()
 OpenReplace is Open with the replacement field shown, when the target is editable.
 
 <a name="FindBar.Options"></a>
-### func (\*FindBar) [Options](<https://git.radon.win/radon/radgo/blob/main/radui/widget/findbar.go#L380>)
+### func (\*FindBar) Options
 
 ```go
 func (f *FindBar) Options() FindOptions
@@ -10463,7 +10463,7 @@ func (f *FindBar) Options() FindOptions
 Options returns how the query matches.
 
 <a name="FindBar.Pattern"></a>
-### func (\*FindBar) [Pattern](<https://git.radon.win/radon/radgo/blob/main/radui/widget/findbar.go#L415>)
+### func (\*FindBar) Pattern
 
 ```go
 func (f *FindBar) Pattern() *regexp.Regexp
@@ -10472,7 +10472,7 @@ func (f *FindBar) Pattern() *regexp.Regexp
 Pattern returns the compiled query, or nil when it is empty or not a valid regular expression. With WholeWord its own matching methods see only ASCII word characters (\\b); CodeEditor.Find, ReplaceAll and MatchStyler take it as the bar does.
 
 <a name="FindBar.Previous"></a>
-### func (\*FindBar) [Previous](<https://git.radon.win/radon/radgo/blob/main/radui/widget/findbar.go#L423>)
+### func (\*FindBar) Previous
 
 ```go
 func (f *FindBar) Previous()
@@ -10481,7 +10481,7 @@ func (f *FindBar) Previous()
 Previous selects the match before the target's selection, wrapping around at the start.
 
 <a name="FindBar.Query"></a>
-### func (\*FindBar) [Query](<https://git.radon.win/radon/radgo/blob/main/radui/widget/findbar.go#L349>)
+### func (\*FindBar) Query
 
 ```go
 func (f *FindBar) Query() string
@@ -10490,7 +10490,7 @@ func (f *FindBar) Query() string
 Query returns the text searched for.
 
 <a name="FindBar.Replace"></a>
-### func (\*FindBar) [Replace](<https://git.radon.win/radon/radgo/blob/main/radui/widget/findbar.go#L460>)
+### func (\*FindBar) Replace
 
 ```go
 func (f *FindBar) Replace()
@@ -10499,7 +10499,7 @@ func (f *FindBar) Replace()
 Replace replaces the selected match with the replacement and selects the next match; when the selection is not a match it only selects the next one. It does nothing on a read\-only target, nor when the replacement would pass the SetMaxLength of a TextArea or RichEditor (the match stays selected).
 
 <a name="FindBar.ReplaceAll"></a>
-### func (\*FindBar) [ReplaceAll](<https://git.radon.win/radon/radgo/blob/main/radui/widget/findbar.go#L490>)
+### func (\*FindBar) ReplaceAll
 
 ```go
 func (f *FindBar) ReplaceAll() int
@@ -10546,7 +10546,7 @@ call 555-1234 or 555-9876
 </details>
 
 <a name="FindBar.Replacement"></a>
-### func (\*FindBar) [Replacement](<https://git.radon.win/radon/radgo/blob/main/radui/widget/findbar.go#L372>)
+### func (\*FindBar) Replacement
 
 ```go
 func (f *FindBar) Replacement() string
@@ -10555,7 +10555,7 @@ func (f *FindBar) Replacement() string
 Replacement returns the text Replace and ReplaceAll put in place of a match.
 
 <a name="FindBar.SetOptions"></a>
-### func (\*FindBar) [SetOptions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/findbar.go#L384>)
+### func (\*FindBar) SetOptions
 
 ```go
 func (f *FindBar) SetOptions(o FindOptions)
@@ -10564,7 +10564,7 @@ func (f *FindBar) SetOptions(o FindOptions)
 SetOptions sets how the query matches, and searches again when the bar is open.
 
 <a name="FindBar.SetQuery"></a>
-### func (\*FindBar) [SetQuery](<https://git.radon.win/radon/radgo/blob/main/radui/widget/findbar.go#L353>)
+### func (\*FindBar) SetQuery
 
 ```go
 func (f *FindBar) SetQuery(s string)
@@ -10573,7 +10573,7 @@ func (f *FindBar) SetQuery(s string)
 SetQuery sets the text searched for and, when the bar is open, selects the first match from the target's selection on.
 
 <a name="FindBar.SetReplacement"></a>
-### func (\*FindBar) [SetReplacement](<https://git.radon.win/radon/radgo/blob/main/radui/widget/findbar.go#L377>)
+### func (\*FindBar) SetReplacement
 
 ```go
 func (f *FindBar) SetReplacement(s string)
@@ -10582,7 +10582,7 @@ func (f *FindBar) SetReplacement(s string)
 SetReplacement sets the text Replace and ReplaceAll put in place of a match: plain text, or with Regexp set a regexp.Expand template (\$1, \$\{name\}, \$\$ for a dollar sign).
 
 <a name="FindOptions"></a>
-## type [FindOptions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/findbar.go#L19-L32>)
+## type FindOptions
 
 FindOptions are how a FindBar matches its query.
 
@@ -10604,7 +10604,7 @@ type FindOptions struct {
 ```
 
 <a name="Fit"></a>
-## type [Fit](<https://git.radon.win/radon/radgo/blob/main/radui/widget/image.go#L12>)
+## type Fit
 
 Fit says how an Image fills its rectangle.
 
@@ -10624,7 +10624,7 @@ const (
 ```
 
 <a name="Flex"></a>
-## type [Flex](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L45-L79>)
+## type Flex
 
 Flex lays children out in a row or column, CSS flexbox style: each child gets its measured size along the main axis, then free space goes to children with Grow (or is taken from children with Shrink when there is too little), and Justify places what remains. On the cross axis children stretch or align by Align and their AlignSelf.
 
@@ -10672,7 +10672,7 @@ type Flex struct {
 ```
 
 <a name="Column"></a>
-### func [Column](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L89>)
+### func Column
 
 ```go
 func Column(children ...Widget) *Flex
@@ -10681,7 +10681,7 @@ func Column(children ...Widget) *Flex
 Column returns a vertical Flex with the theme's spacing as the gap.
 
 <a name="Row"></a>
-### func [Row](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L82>)
+### func Row
 
 ```go
 func Row(children ...Widget) *Flex
@@ -10690,7 +10690,7 @@ func Row(children ...Widget) *Flex
 Row returns a horizontal Flex with the theme's spacing as the gap.
 
 <a name="Flex.Arrange"></a>
-### func (\*Flex) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L298>)
+### func (\*Flex) Arrange
 
 ```go
 func (f *Flex) Arrange()
@@ -10699,7 +10699,7 @@ func (f *Flex) Arrange()
 Arrange places the children.
 
 <a name="Flex.Measure"></a>
-### func (\*Flex) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L267>)
+### func (\*Flex) Measure
 
 ```go
 func (f *Flex) Measure(c Constraints) Size
@@ -10708,7 +10708,7 @@ func (f *Flex) Measure(c Constraints) Size
 Measure returns the natural size, or fills the main axis when a child grows and the space is bounded.
 
 <a name="Flex.Paint"></a>
-### func (\*Flex) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L461>)
+### func (\*Flex) Paint
 
 ```go
 func (f *Flex) Paint(p *Painter)
@@ -10717,7 +10717,7 @@ func (f *Flex) Paint(p *Painter)
 Paint fills the background and draws the border.
 
 <a name="Flex.WithAlign"></a>
-### func (\*Flex) [WithAlign](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L102>)
+### func (\*Flex) WithAlign
 
 ```go
 func (f *Flex) WithAlign(a Align) *Flex
@@ -10726,7 +10726,7 @@ func (f *Flex) WithAlign(a Align) *Flex
 WithAlign sets the cross\-axis alignment and returns f.
 
 <a name="Flex.WithGap"></a>
-### func (\*Flex) [WithGap](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L96>)
+### func (\*Flex) WithGap
 
 ```go
 func (f *Flex) WithGap(g float64) *Flex
@@ -10735,7 +10735,7 @@ func (f *Flex) WithGap(g float64) *Flex
 WithGap sets the gap between children and returns f.
 
 <a name="Flex.WithJustify"></a>
-### func (\*Flex) [WithJustify](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L105>)
+### func (\*Flex) WithJustify
 
 ```go
 func (f *Flex) WithJustify(j Justify) *Flex
@@ -10744,7 +10744,7 @@ func (f *Flex) WithJustify(j Justify) *Flex
 WithJustify sets the main\-axis distribution and returns f.
 
 <a name="Flex.WithPadding"></a>
-### func (\*Flex) [WithPadding](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L99>)
+### func (\*Flex) WithPadding
 
 ```go
 func (f *Flex) WithPadding(p Insets) *Flex
@@ -10753,7 +10753,7 @@ func (f *Flex) WithPadding(p Insets) *Flex
 WithPadding sets the inner padding and returns f.
 
 <a name="Flex.WithWrap"></a>
-### func (\*Flex) [WithWrap](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L108>)
+### func (\*Flex) WithWrap
 
 ```go
 func (f *Flex) WithWrap(on bool) *Flex
@@ -10786,7 +10786,7 @@ func main() {
 </details>
 
 <a name="FocusEvent"></a>
-## type [FocusEvent](<https://git.radon.win/radon/radgo/blob/main/radui/widget/events.go#L117>)
+## type FocusEvent
 
 FocusEvent tells a widget it gained or lost keyboard focus. It does not bubble.
 
@@ -10795,7 +10795,7 @@ type FocusEvent struct{ Focused bool }
 ```
 
 <a name="FocusWithinWatcher"></a>
-## type [FocusWithinWatcher](<https://git.radon.win/radon/radgo/blob/main/radui/widget/focuswithin.go#L20-L23>)
+## type FocusWithinWatcher
 
 FocusWithinWatcher is implemented by widgets that act when the keyboard focus comes into them or leaves them, such as a panel that slides away when the focus leaves it. A FocusEvent tells only the focused widget itself; this tells the widgets around it.
 
@@ -10809,7 +10809,7 @@ type FocusWithinWatcher interface {
 ```
 
 <a name="FoldKind"></a>
-## type [FoldKind](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codefold.go#L27>)
+## type FoldKind
 
 FoldKind says what a FoldRange holds. The editor keeps it for the program; it does not change how the range looks or folds.
 
@@ -10829,7 +10829,7 @@ const (
 ```
 
 <a name="FoldRange"></a>
-## type [FoldRange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codefold.go#L40-L45>)
+## type FoldRange
 
 FoldRange is a range of lines that can be folded away (CodeEditor.SetFoldRanges): folded, its first line stays and the lines after it, through the last, are hidden.
 
@@ -10843,7 +10843,7 @@ type FoldRange struct {
 ```
 
 <a name="FontStyle"></a>
-## type [FontStyle](<https://git.radon.win/radon/radgo/blob/main/radui/widget/theme.go#L147>)
+## type FontStyle
 
 FontStyle picks one of the theme's font families.
 
@@ -10868,7 +10868,7 @@ const (
 ```
 
 <a name="FrameCopier"></a>
-## type [FrameCopier](<https://git.radon.win/radon/radgo/blob/main/radui/widget/scrollblit.go#L28-L33>)
+## type FrameCopier
 
 FrameCopier hosts keep the pixels of the last frame they presented (window.Window.PreviousFrame). With one, scrolling copies pixels at any buffer age, and parts of an older framebuffer are brought up to date by copying rather than repainting.
 
@@ -10882,7 +10882,7 @@ type FrameCopier interface {
 ```
 
 <a name="FrameInfo"></a>
-## type [FrameInfo](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L2466-L2477>)
+## type FrameInfo
 
 FrameInfo describes a frame the Root painted (Root.OnFrame).
 
@@ -10902,7 +10902,7 @@ type FrameInfo struct {
 ```
 
 <a name="GestureEvent"></a>
-## type [GestureEvent](<https://git.radon.win/radon/radgo/blob/main/radui/widget/touch.go#L52-L66>)
+## type GestureEvent
 
 GestureEvent is a pinch over a widget: from a touchpad (window.GestureEvent) or two fingers on a touchscreen. The GesturePinchBegin goes to the widget under the pinch's centre and its ancestors until one handles it; that widget then gets the rest of the pinch, ending with GesturePinchEnd. A pinch no widget takes reaches Root.OnEvent as the window's event (only touchpad pinches; a two\-finger touch pinch no widget takes pans instead).
 
@@ -10925,7 +10925,7 @@ type GestureEvent struct {
 ```
 
 <a name="Grid"></a>
-## type [Grid](<https://git.radon.win/radon/radgo/blob/main/radui/widget/grid.go#L20-L34>)
+## type Grid
 
 Grid lays its children out in rows of Cols cells, filled row by row. Each column is as wide as its widest child and each row as tall as its tallest; ColGrow shares spare width between the columns. Children fill their cell's width and sit in its height by AlignSelf (centered by default). Hidden children take no cell.
 
@@ -10951,7 +10951,7 @@ type Grid struct {
 ```
 
 <a name="Form"></a>
-### func [Form](<https://git.radon.win/radon/radgo/blob/main/radui/widget/grid.go#L50>)
+### func Form
 
 ```go
 func Form(pairs ...any) *Grid
@@ -10960,7 +10960,7 @@ func Form(pairs ...any) *Grid
 Form returns a two\-column grid of labels and fields: pass a label and its widget, then the next pair. Strings become labels, which also name the widget after them for screen readers unless its Label does (a field's placeholder then becomes its description; a widget with text of its own, such as a checkbox, keeps it). An empty string names nothing. Arguments of other types are ignored. The field column takes the spare width.
 
 <a name="NewGrid"></a>
-### func [NewGrid](<https://git.radon.win/radon/radgo/blob/main/radui/widget/grid.go#L37>)
+### func NewGrid
 
 ```go
 func NewGrid(cols int, children ...Widget) *Grid
@@ -10969,7 +10969,7 @@ func NewGrid(cols int, children ...Widget) *Grid
 NewGrid returns a grid of cols columns.
 
 <a name="Grid.Arrange"></a>
-### func (\*Grid) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/grid.go#L218>)
+### func (\*Grid) Arrange
 
 ```go
 func (g *Grid) Arrange()
@@ -10978,7 +10978,7 @@ func (g *Grid) Arrange()
 Arrange places the Grid's children in its bounds (Widget).
 
 <a name="Grid.Measure"></a>
-### func (\*Grid) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/grid.go#L195>)
+### func (\*Grid) Measure
 
 ```go
 func (g *Grid) Measure(c Constraints) Size
@@ -10987,7 +10987,7 @@ func (g *Grid) Measure(c Constraints) Size
 Measure returns the size the Grid wants within c (Widget).
 
 <a name="GridView"></a>
-## type [GridView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L85-L217>)
+## type GridView
 
 GridView is a virtualized, scrolling grid of equal\-size tiles that wrap into as many columns as fit its width, as in a file manager's icon view, a photo gallery, an album grid or an emoji picker: only the tiles on screen are painted or built, so it handles millions of tiles. Tiles show Icon(i) over Text(i) by default; set PaintTile to draw them yourself, or Tile to use widgets (built only for visible tiles and recycled), such as an AsyncImage for a thumbnail.
 
@@ -11174,7 +11174,7 @@ launch Files
 </details>
 
 <a name="NewGridView"></a>
-### func [NewGridView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L220>)
+### func NewGridView
 
 ```go
 func NewGridView(n int, label func(i int) string) *GridView
@@ -11231,7 +11231,7 @@ func main() {
 </details>
 
 <a name="GridView.Access"></a>
-### func (\*GridView) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L1229>)
+### func (\*GridView) Access
 
 ```go
 func (g *GridView) Access(c *AccessContext)
@@ -11240,7 +11240,7 @@ func (g *GridView) Access(c *AccessContext)
 Access describes the GridView to assistive technology (Accessible): a list whose visible tiles are list items, which say which are selected, where the cursor is and how many tiles there are. Tiles that are widgets (Tile) have those widgets under their items, named by Text, else by the names of what is in them.
 
 <a name="GridView.AccessRequest"></a>
-### func (\*GridView) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L1270>)
+### func (\*GridView) AccessRequest
 
 ```go
 func (g *GridView) AccessRequest(key int, r a11y.Request) bool
@@ -11249,7 +11249,7 @@ func (g *GridView) AccessRequest(key int, r a11y.Request) bool
 AccessRequest carries out an assistive technology request on tile key of the GridView (AccessActor): Click and Focus select it.
 
 <a name="GridView.Arrange"></a>
-### func (\*GridView) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L598>)
+### func (\*GridView) Arrange
 
 ```go
 func (g *GridView) Arrange()
@@ -11258,7 +11258,7 @@ func (g *GridView) Arrange()
 Arrange places the GridView's children in its bounds (Widget).
 
 <a name="GridView.BeginEdit"></a>
-### func (\*GridView) [BeginEdit](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L1308>)
+### func (\*GridView) BeginEdit
 
 ```go
 func (g *GridView) BeginEdit(i int) bool
@@ -11305,7 +11305,7 @@ func main() {
 </details>
 
 <a name="GridView.ChildOffset"></a>
-### func (\*GridView) [ChildOffset](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L608>)
+### func (\*GridView) ChildOffset
 
 ```go
 func (g *GridView) ChildOffset() gfx.Point
@@ -11314,7 +11314,7 @@ func (g *GridView) ChildOffset() gfx.Point
 ChildOffset returns the offset, in logical pixels, that moves the tile widgets with the scroll position (Widget).
 
 <a name="GridView.Count"></a>
-### func (\*GridView) [Count](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L243>)
+### func (\*GridView) Count
 
 ```go
 func (g *GridView) Count() int
@@ -11323,7 +11323,7 @@ func (g *GridView) Count() int
 Count returns the number of tiles set by NewGridView or SetCount.
 
 <a name="GridView.CursorTile"></a>
-### func (\*GridView) [CursorTile](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L329>)
+### func (\*GridView) CursorTile
 
 ```go
 func (g *GridView) CursorTile() int
@@ -11332,7 +11332,7 @@ func (g *GridView) CursorTile() int
 CursorTile returns the tile the keyboard cursor is on, or \-1 when there are no tiles. The cursor is where Enter activates and the arrows move from; it is drawn while the grid has the focus.
 
 <a name="GridView.DragDrop"></a>
-### func (\*GridView) [DragDrop](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview_dnd.go#L223>)
+### func (\*GridView) DragDrop
 
 ```go
 func (g *GridView) DragDrop(d *Drag, pos gfx.Point, action window.DragAction)
@@ -11341,7 +11341,7 @@ func (g *GridView) DragDrop(d *Drag, pos gfx.Point, action window.DragAction)
 DragDrop drops d through OnDrop (DragTarget).
 
 <a name="GridView.DragLeave"></a>
-### func (\*GridView) [DragLeave](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview_dnd.go#L220>)
+### func (\*GridView) DragLeave
 
 ```go
 func (g *GridView) DragLeave(*Drag)
@@ -11350,7 +11350,7 @@ func (g *GridView) DragLeave(*Drag)
 DragLeave hides the drop indicator (DragTarget).
 
 <a name="GridView.DragOver"></a>
-### func (\*GridView) [DragOver](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview_dnd.go#L205>)
+### func (\*GridView) DragOver
 
 ```go
 func (g *GridView) DragOver(d *Drag, pos gfx.Point) window.DragAction
@@ -11359,7 +11359,7 @@ func (g *GridView) DragOver(d *Drag, pos gfx.Point) window.DragAction
 DragOver shows where d would drop and returns what it would do (DragTarget). The grid takes drags when OnDragOver is set.
 
 <a name="GridView.EditingTile"></a>
-### func (\*GridView) [EditingTile](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L1317>)
+### func (\*GridView) EditingTile
 
 ```go
 func (g *GridView) EditingTile() int
@@ -11368,7 +11368,7 @@ func (g *GridView) EditingTile() int
 EditingTile returns the tile an inline rename is open on, or \-1.
 
 <a name="GridView.EndEdit"></a>
-### func (\*GridView) [EndEdit](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L1314>)
+### func (\*GridView) EndEdit
 
 ```go
 func (g *GridView) EndEdit(commit bool)
@@ -11377,7 +11377,7 @@ func (g *GridView) EndEdit(commit bool)
 EndEdit ends an inline rename started by BeginEdit, if one is open. With commit set, a text that differs from the tile's label is passed to OnRename; otherwise the edit is dropped. The grid takes back the keyboard focus if the editor had it.
 
 <a name="GridView.Event"></a>
-### func (\*GridView) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L886>)
+### func (\*GridView) Event
 
 ```go
 func (g *GridView) Event(e Event) bool
@@ -11386,7 +11386,7 @@ func (g *GridView) Event(e Event) bool
 Event handles an input event for the GridView and reports whether it used it (Widget).
 
 <a name="GridView.Intercepts"></a>
-### func (\*GridView) [Intercepts](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L824>)
+### func (\*GridView) Intercepts
 
 ```go
 func (g *GridView) Intercepts(p gfx.Point) bool
@@ -11395,7 +11395,7 @@ func (g *GridView) Intercepts(p gfx.Point) bool
 Intercepts reports whether the GridView takes a press at p from its children (Interceptor): presses on the scroll bar and on section headers, which cover the tile widgets under them.
 
 <a name="GridView.IsSelected"></a>
-### func (\*GridView) [IsSelected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L356>)
+### func (\*GridView) IsSelected
 
 ```go
 func (g *GridView) IsSelected(i int) bool
@@ -11404,7 +11404,7 @@ func (g *GridView) IsSelected(i int) bool
 IsSelected reports whether tile i is selected.
 
 <a name="GridView.Measure"></a>
-### func (\*GridView) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L591>)
+### func (\*GridView) Measure
 
 ```go
 func (g *GridView) Measure(c Constraints) Size
@@ -11413,7 +11413,7 @@ func (g *GridView) Measure(c Constraints) Size
 Measure returns the size the GridView wants within c (Widget): three columns and three rows of tiles.
 
 <a name="GridView.Overflows"></a>
-### func (\*GridView) [Overflows](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L819>)
+### func (\*GridView) Overflows
 
 ```go
 func (g *GridView) Overflows() bool
@@ -11422,7 +11422,7 @@ func (g *GridView) Overflows() bool
 Overflows reports that the GridView draws outside its rectangle (Overflower).
 
 <a name="GridView.Paint"></a>
-### func (\*GridView) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L716>)
+### func (\*GridView) Paint
 
 ```go
 func (g *GridView) Paint(p *Painter)
@@ -11431,7 +11431,7 @@ func (g *GridView) Paint(p *Painter)
 Paint draws the GridView (Widget).
 
 <a name="GridView.PaintOver"></a>
-### func (\*GridView) [PaintOver](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L800>)
+### func (\*GridView) PaintOver
 
 ```go
 func (g *GridView) PaintOver(p *Painter)
@@ -11440,7 +11440,7 @@ func (g *GridView) PaintOver(p *Painter)
 PaintOver draws the rubber band, the scroll bar and the frame over the GridView's children (OverPainter).
 
 <a name="GridView.Placeholder"></a>
-### func (\*GridView) [Placeholder](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L445>)
+### func (\*GridView) Placeholder
 
 ```go
 func (g *GridView) Placeholder() Widget
@@ -11449,7 +11449,7 @@ func (g *GridView) Placeholder() Widget
 Placeholder returns the widget SetPlaceholder set, or nil.
 
 <a name="GridView.Refresh"></a>
-### func (\*GridView) [Refresh](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L292>)
+### func (\*GridView) Refresh
 
 ```go
 func (g *GridView) Refresh()
@@ -11458,7 +11458,7 @@ func (g *GridView) Refresh()
 Refresh redraws tiles and rebuilds tile widgets after the data changed.
 
 <a name="GridView.ScrollToSection"></a>
-### func (\*GridView) [ScrollToSection](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridsections.go#L104>)
+### func (\*GridView) ScrollToSection
 
 ```go
 func (g *GridView) ScrollToSection(s int)
@@ -11467,7 +11467,7 @@ func (g *GridView) ScrollToSection(s int)
 ScrollToSection scrolls so that section s's header is at the top of the view (or as near as the end of the content allows), and stops any scroll animation in progress.
 
 <a name="GridView.ScrollToTile"></a>
-### func (\*GridView) [ScrollToTile](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L405>)
+### func (\*GridView) ScrollToTile
 
 ```go
 func (g *GridView) ScrollToTile(i int)
@@ -11476,7 +11476,7 @@ func (g *GridView) ScrollToTile(i int)
 ScrollToTile scrolls the least distance that shows tile i's row completely, and stops any scroll animation in progress. It does not select the tile.
 
 <a name="GridView.SectionCollapsed"></a>
-### func (\*GridView) [SectionCollapsed](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridsections.go#L71>)
+### func (\*GridView) SectionCollapsed
 
 ```go
 func (g *GridView) SectionCollapsed(s int) bool
@@ -11485,7 +11485,7 @@ func (g *GridView) SectionCollapsed(s int) bool
 SectionCollapsed reports whether section s is collapsed.
 
 <a name="GridView.SectionOf"></a>
-### func (\*GridView) [SectionOf](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridsections.go#L63>)
+### func (\*GridView) SectionOf
 
 ```go
 func (g *GridView) SectionOf(i int) int
@@ -11494,7 +11494,7 @@ func (g *GridView) SectionOf(i int) int
 SectionOf returns the section tile i is in, or \-1 for a tile before the first section or outside the tiles.
 
 <a name="GridView.Sections"></a>
-### func (\*GridView) [Sections](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridsections.go#L59>)
+### func (\*GridView) Sections
 
 ```go
 func (g *GridView) Sections() []int
@@ -11503,7 +11503,7 @@ func (g *GridView) Sections() []int
 Sections returns the section starts SetSections kept, or nil.
 
 <a name="GridView.Select"></a>
-### func (\*GridView) [Select](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L361>)
+### func (\*GridView) Select
 
 ```go
 func (g *GridView) Select(i int)
@@ -11512,7 +11512,7 @@ func (g *GridView) Select(i int)
 Select selects only tile i and moves the cursor there, scrolling it into view, without calling OnSelect. An i outside the tiles (\-1, say) clears the selection.
 
 <a name="GridView.Selected"></a>
-### func (\*GridView) [Selected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L306>)
+### func (\*GridView) Selected
 
 ```go
 func (g *GridView) Selected() []int
@@ -11521,7 +11521,7 @@ func (g *GridView) Selected() []int
 Selected returns the selected tiles in order.
 
 <a name="GridView.SelectedIndex"></a>
-### func (\*GridView) [SelectedIndex](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L316>)
+### func (\*GridView) SelectedIndex
 
 ```go
 func (g *GridView) SelectedIndex() int
@@ -11530,7 +11530,7 @@ func (g *GridView) SelectedIndex() int
 SelectedIndex returns the first selected tile, or \-1.
 
 <a name="GridView.SetCount"></a>
-### func (\*GridView) [SetCount](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L248>)
+### func (\*GridView) SetCount
 
 ```go
 func (g *GridView) SetCount(n int)
@@ -11539,7 +11539,7 @@ func (g *GridView) SetCount(n int)
 SetCount changes the number of tiles (the model changed). Selections past the end are dropped, without calling OnSelect, a rubber band being drawn ends, and visible tiles are rebuilt.
 
 <a name="GridView.SetPlaceholder"></a>
-### func (\*GridView) [SetPlaceholder](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L431>)
+### func (\*GridView) SetPlaceholder
 
 ```go
 func (g *GridView) SetPlaceholder(w Widget)
@@ -11548,7 +11548,7 @@ func (g *GridView) SetPlaceholder(w Widget)
 SetPlaceholder sets a widget shown over the whole grid while it has no tiles (Count is 0), such as an EmptyState; nil shows nothing. It is a child of the grid only while shown.
 
 <a name="GridView.SetSectionCollapsed"></a>
-### func (\*GridView) [SetSectionCollapsed](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridsections.go#L77>)
+### func (\*GridView) SetSectionCollapsed
 
 ```go
 func (g *GridView) SetSectionCollapsed(s int, collapsed bool)
@@ -11557,7 +11557,7 @@ func (g *GridView) SetSectionCollapsed(s int, collapsed bool)
 SetSectionCollapsed collapses section s (only its header shows) or expands it, without calling OnSectionToggle. It works whether or not Collapsible is set. A collapsed section's tiles keep their selection; the keyboard and the rubber band skip them.
 
 <a name="GridView.SetSections"></a>
-### func (\*GridView) [SetSections](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridsections.go#L41>)
+### func (\*GridView) SetSections
 
 ```go
 func (g *GridView) SetSections(starts []int)
@@ -11605,7 +11605,7 @@ February
 </details>
 
 <a name="GridView.SetSelected"></a>
-### func (\*GridView) [SetSelected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L380>)
+### func (\*GridView) SetSelected
 
 ```go
 func (g *GridView) SetSelected(tiles []int)
@@ -11616,7 +11616,7 @@ SetSelected selects the given tiles (only the first of them without Multi), with
 Experimental: new in 1.2.
 
 <a name="GridView.TileAt"></a>
-### func (\*GridView) [TileAt](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L421>)
+### func (\*GridView) TileAt
 
 ```go
 func (g *GridView) TileAt(p gfx.Point) int
@@ -11625,7 +11625,7 @@ func (g *GridView) TileAt(p gfx.Point) int
 TileAt returns the tile under p (in the grid's coordinates, as a PointerEvent's Pos), or \-1 for empty space and the gaps between tiles.
 
 <a name="GridView.TopSection"></a>
-### func (\*GridView) [TopSection](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridsections.go#L129>)
+### func (\*GridView) TopSection
 
 ```go
 func (g *GridView) TopSection() int
@@ -11634,7 +11634,7 @@ func (g *GridView) TopSection() int
 TopSection returns the section shown at the top of the view: the one whose header is pinned there, or whose header or tiles are at the top edge. It returns \-1 without sections, and while the top of the view is above the first section (over tiles that have no header). A short last section may never reach the top: after ScrollToSection to it, TopSection can report an earlier one.
 
 <a name="GutterMark"></a>
-## type [GutterMark](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codemarks.go#L59-L69>)
+## type GutterMark
 
 GutterMark is a mark in a CodeEditor's gutter on one line: a breakpoint, a diagnostic or a change bar (SetGutterMarks).
 
@@ -11653,7 +11653,7 @@ type GutterMark struct {
 ```
 
 <a name="GutterMarkKind"></a>
-## type [GutterMarkKind](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codemarks.go#L31>)
+## type GutterMarkKind
 
 GutterMarkKind is what a GutterMark shows in a CodeEditor's gutter.
 
@@ -11686,7 +11686,7 @@ const (
 ```
 
 <a name="HTMLOptions"></a>
-## type [HTMLOptions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/htmlblocks.go#L44-L60>)
+## type HTMLOptions
 
 HTMLOptions adjusts HTMLBlocks; nil or the zero value means the defaults.
 
@@ -11711,7 +11711,7 @@ type HTMLOptions struct {
 ```
 
 <a name="HitTester"></a>
-## type [HitTester](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L847-L850>)
+## type HitTester
 
 HitTester is implemented by widgets that are not solid rectangles: HitTest reports whether p, relative to the widget's top left, is on it; presses elsewhere go to what is behind.
 
@@ -11723,7 +11723,7 @@ type HitTester interface {
 ```
 
 <a name="Host"></a>
-## type [Host](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L26-L42>)
+## type Host
 
 Host is what a Root draws into and reads its size from. \*window.Window implements it; tests and package widget/pdfexport use offscreen ones. The Root also looks for the optional interfaces below (Clipboarder, TextInputHost, AgedHost, ...) with type assertions.
 
@@ -11748,7 +11748,7 @@ type Host interface {
 ```
 
 <a name="HoverPainter"></a>
-## type [HoverPainter](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L601-L604>)
+## type HoverPainter
 
 HoverPainter is implemented by widgets whose appearance depends on Hovered. The root repaints them when the pointer enters or leaves them; other widgets keep their pixels, so a container under the pointer does not cost a full repaint.
 
@@ -11760,7 +11760,7 @@ type HoverPainter interface {
 ```
 
 <a name="Icon"></a>
-## type [Icon](<https://git.radon.win/radon/radgo/blob/main/radui/widget/icon.go#L15>)
+## type Icon
 
 An Icon draws a small picture filling r in colour c. Buttons, menu items, toolbars and search fields take one. Any function with this signature is an icon, so an app can draw its own with the Painter or straight on p.Canvas; package widget/icon has a ready\-made line set, and ImageIcon wraps a bitmap.
 
@@ -11795,7 +11795,7 @@ func main() {
 </details>
 
 <a name="DirectionalIcon"></a>
-### func [DirectionalIcon](<https://git.radon.win/radon/radgo/blob/main/radui/widget/icon.go#L64>)
+### func DirectionalIcon
 
 ```go
 func DirectionalIcon(ltr, rtl Icon) Icon
@@ -11804,7 +11804,7 @@ func DirectionalIcon(ltr, rtl Icon) Icon
 DirectionalIcon returns an Icon that draws ltr in a left\-to\-right widget and rtl in a right\-to\-left one (Painter.Direction), for icons that point along the reading direction: back and forward, undo and redo, indent. Other icons are never mirrored in a right\-to\-left layout. Package widget/icon has Back, Forward, Undo and Redo made this way. A nil ltr or rtl draws the other one in both directions.
 
 <a name="ImageIcon"></a>
-### func [ImageIcon](<https://git.radon.win/radon/radgo/blob/main/radui/widget/icon.go#L32>)
+### func ImageIcon
 
 ```go
 func ImageIcon(img image.Image) Icon
@@ -11813,7 +11813,7 @@ func ImageIcon(img image.Image) Icon
 ImageIcon returns an Icon that draws img scaled to fit r, keeping its aspect ratio and ignoring the colour: for app logos and file type pictures. The image is converted once, on first use.
 
 <a name="TintIcon"></a>
-### func [TintIcon](<https://git.radon.win/radon/radgo/blob/main/radui/widget/icon.go#L54>)
+### func TintIcon
 
 ```go
 func TintIcon(ic Icon, c gfx.Color) Icon
@@ -11822,7 +11822,7 @@ func TintIcon(ic Icon, c gfx.Color) Icon
 TintIcon returns ic drawn in colour c whatever colour it is asked for, such as a red delete icon or a starred star.
 
 <a name="IconView"></a>
-## type [IconView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L399-L409>)
+## type IconView
 
 IconView shows an Icon at a fixed size: in empty\-state messages, list rows and headers.
 
@@ -11843,7 +11843,7 @@ type IconView struct {
 ```
 
 <a name="NewIconView"></a>
-### func [NewIconView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L412>)
+### func NewIconView
 
 ```go
 func NewIconView(ic Icon, size float64) *IconView
@@ -11852,7 +11852,7 @@ func NewIconView(ic Icon, size float64) *IconView
 NewIconView returns a view of ic at size (0 for the default).
 
 <a name="IconView.Access"></a>
-### func (\*IconView) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L448>)
+### func (\*IconView) Access
 
 ```go
 func (v *IconView) Access(c *AccessContext)
@@ -11861,7 +11861,7 @@ func (v *IconView) Access(c *AccessContext)
 Access describes the view as an image named by Base.Label; without a label it is decoration and screen readers skip it.
 
 <a name="IconView.Measure"></a>
-### func (\*IconView) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L425>)
+### func (\*IconView) Measure
 
 ```go
 func (v *IconView) Measure(c Constraints) Size
@@ -11870,7 +11870,7 @@ func (v *IconView) Measure(c Constraints) Size
 Measure returns the icon's square.
 
 <a name="IconView.Paint"></a>
-### func (\*IconView) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L431>)
+### func (\*IconView) Paint
 
 ```go
 func (v *IconView) Paint(p *Painter)
@@ -11879,7 +11879,7 @@ func (v *IconView) Paint(p *Painter)
 Paint draws the icon centred.
 
 <a name="Image"></a>
-## type [Image](<https://git.radon.win/radon/radgo/blob/main/radui/widget/image.go#L26-L45>)
+## type Image
 
 Image shows a picture, or an animated GIF, APNG or WebP (SetAnimation, DecodeAnimation). Its natural size is the picture's size in logical pixels (device pixels divided by Scale), shrunk to fit the space it is given. The zero Image is usable and shows nothing until SetImage.
 
@@ -11936,7 +11936,7 @@ func main() {
 </details>
 
 <a name="NewImage"></a>
-### func [NewImage](<https://git.radon.win/radon/radgo/blob/main/radui/widget/image.go#L150>)
+### func NewImage
 
 ```go
 func NewImage(img image.Image) *Image
@@ -11945,7 +11945,7 @@ func NewImage(img image.Image) *Image
 NewImage returns an Image showing img (converted once to a surface); nil shows nothing.
 
 <a name="Image.Access"></a>
-### func (\*Image) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L790>)
+### func (\*Image) Access
 
 ```go
 func (i *Image) Access(c *AccessContext)
@@ -11954,7 +11954,7 @@ func (i *Image) Access(c *AccessContext)
 Access describes the Image to assistive technology (Accessible).
 
 <a name="Image.Animated"></a>
-### func (\*Image) [Animated](<https://git.radon.win/radon/radgo/blob/main/radui/widget/animimage.go#L134>)
+### func (\*Image) Animated
 
 ```go
 func (im *Image) Animated() bool
@@ -11963,7 +11963,7 @@ func (im *Image) Animated() bool
 Animated reports whether the Image shows an animation of more than one frame (playing, paused, waiting to be painted or finished).
 
 <a name="Image.Copy"></a>
-### func (\*Image) [Copy](<https://git.radon.win/radon/radgo/blob/main/radui/widget/clipdata.go#L178>)
+### func (\*Image) Copy
 
 ```go
 func (im *Image) Copy() error
@@ -11972,7 +11972,7 @@ func (im *Image) Copy() error
 Copy puts the picture on the clipboard as a PNG (window.MimePNG). It fails when the image is not in a Root's tree, shows no picture, or the clipboard can't hold images.
 
 <a name="Image.Event"></a>
-### func (\*Image) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/image.go#L121>)
+### func (\*Image) Event
 
 ```go
 func (im *Image) Event(e Event) bool
@@ -11981,7 +11981,7 @@ func (im *Image) Event(e Event) bool
 Event zooms a Zoomable image with a pinch (Widget).
 
 <a name="Image.Measure"></a>
-### func (\*Image) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/image.go#L186>)
+### func (\*Image) Measure
 
 ```go
 func (im *Image) Measure(c Constraints) Size
@@ -11990,7 +11990,7 @@ func (im *Image) Measure(c Constraints) Size
 Measure returns the size the Image wants within c (Widget).
 
 <a name="Image.Paint"></a>
-### func (\*Image) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/image.go#L197>)
+### func (\*Image) Paint
 
 ```go
 func (im *Image) Paint(p *Painter)
@@ -11999,7 +11999,7 @@ func (im *Image) Paint(p *Painter)
 Paint draws the Image (Widget).
 
 <a name="Image.Paused"></a>
-### func (\*Image) [Paused](<https://git.radon.win/radon/radgo/blob/main/radui/widget/animimage.go#L155>)
+### func (\*Image) Paused
 
 ```go
 func (im *Image) Paused() bool
@@ -12008,7 +12008,7 @@ func (im *Image) Paused() bool
 Paused reports whether SetPaused paused the animation.
 
 <a name="Image.SetAnimation"></a>
-### func (\*Image) [SetAnimation](<https://git.radon.win/radon/radgo/blob/main/radui/widget/animimage.go#L112>)
+### func (\*Image) SetAnimation
 
 ```go
 func (im *Image) SetAnimation(a *anim.Animation)
@@ -12064,7 +12064,7 @@ func main() {
 </details>
 
 <a name="Image.SetImage"></a>
-### func (\*Image) [SetImage](<https://git.radon.win/radon/radgo/blob/main/radui/widget/image.go#L159>)
+### func (\*Image) SetImage
 
 ```go
 func (im *Image) SetImage(img image.Image)
@@ -12073,7 +12073,7 @@ func (im *Image) SetImage(img image.Image)
 SetImage replaces the picture; nil shows nothing. A \*gfx.Surface is used as it is, without a copy; other images are converted. It ends an animation SetAnimation started.
 
 <a name="Image.SetPaused"></a>
-### func (\*Image) [SetPaused](<https://git.radon.win/radon/radgo/blob/main/radui/widget/animimage.go#L139>)
+### func (\*Image) SetPaused
 
 ```go
 func (im *Image) SetPaused(p bool)
@@ -12082,7 +12082,7 @@ func (im *Image) SetPaused(p bool)
 SetPaused pauses or resumes the animation on its current frame. It makes no difference to a still picture. An app with a reduced\-motion setting of its own pauses its animated images with it.
 
 <a name="Image.SetZoom"></a>
-### func (\*Image) [SetZoom](<https://git.radon.win/radon/radgo/blob/main/radui/widget/image.go#L60>)
+### func (\*Image) SetZoom
 
 ```go
 func (im *Image) SetZoom(z float64)
@@ -12091,7 +12091,7 @@ func (im *Image) SetZoom(z float64)
 SetZoom zooms the picture to z (1 to MaxZoom), centred on the widget's centre; 1 shows it whole again.
 
 <a name="Image.Zoom"></a>
-### func (\*Image) [Zoom](<https://git.radon.win/radon/radgo/blob/main/radui/widget/image.go#L51>)
+### func (\*Image) Zoom
 
 ```go
 func (im *Image) Zoom() float64
@@ -12100,7 +12100,7 @@ func (im *Image) Zoom() float64
 Zoom returns the picture's zoom: 1 when it is not zoomed.
 
 <a name="ImageCache"></a>
-## type [ImageCache](<https://git.radon.win/radon/radgo/blob/main/radui/widget/imagecache.go#L93-L103>)
+## type ImageCache
 
 ImageCache loads pictures, decodes them, turns them upright by their EXIF orientation, downsamples them to the size they are shown at and keeps a bounded number in memory, for AsyncImage and DocView.LoadImageAsync. Several widgets, views and windows may share one cache; DefaultImageCache is the one AsyncImage uses unless told otherwise.
 
@@ -12218,7 +12218,7 @@ func main() {
 </details>
 
 <a name="DefaultImageCache"></a>
-### func [DefaultImageCache](<https://git.radon.win/radon/radgo/blob/main/radui/widget/imagecache.go#L153>)
+### func DefaultImageCache
 
 ```go
 func DefaultImageCache() *ImageCache
@@ -12227,7 +12227,7 @@ func DefaultImageCache() *ImageCache
 DefaultImageCache returns the cache shared by AsyncImages whose Cache is nil, made with the default options (file paths only) on first use.
 
 <a name="NewImageCache"></a>
-### func [NewImageCache](<https://git.radon.win/radon/radgo/blob/main/radui/widget/imagecache.go#L115>)
+### func NewImageCache
 
 ```go
 func NewImageCache(opt *ImageCacheOptions) *ImageCache
@@ -12236,7 +12236,7 @@ func NewImageCache(opt *ImageCacheOptions) *ImageCache
 NewImageCache returns an empty cache.
 
 <a name="ImageCache.Bytes"></a>
-### func (\*ImageCache) [Bytes](<https://git.radon.win/radon/radgo/blob/main/radui/widget/imagecache.go#L302>)
+### func (\*ImageCache) Bytes
 
 ```go
 func (c *ImageCache) Bytes() int64
@@ -12245,7 +12245,7 @@ func (c *ImageCache) Bytes() int64
 Bytes returns the decoded size of the pictures the cache holds.
 
 <a name="ImageCache.Len"></a>
-### func (\*ImageCache) [Len](<https://git.radon.win/radon/radgo/blob/main/radui/widget/imagecache.go#L299>)
+### func (\*ImageCache) Len
 
 ```go
 func (c *ImageCache) Len() int
@@ -12254,7 +12254,7 @@ func (c *ImageCache) Len() int
 Len returns how many pictures the cache holds (one per source and size).
 
 <a name="ImageCache.Load"></a>
-### func (\*ImageCache) [Load](<https://git.radon.win/radon/radgo/blob/main/radui/widget/imagecache.go#L192>)
+### func (\*ImageCache) Load
 
 ```go
 func (c *ImageCache) Load(ctx context.Context, src any, w, h int) (*gfx.Surface, error)
@@ -12267,7 +12267,7 @@ Calls for the same source and size share one load: each caller stops waiting whe
 src must be usable as a map key (a string, a struct of strings, a pointer). The surface returned is shared with the cache and with other callers: do not change it.
 
 <a name="ImageCache.LoadAsync"></a>
-### func (\*ImageCache) [LoadAsync](<https://git.radon.win/radon/radgo/blob/main/radui/widget/imagecache.go#L263>)
+### func (\*ImageCache) LoadAsync
 
 ```go
 func (c *ImageCache) LoadAsync(ctx context.Context, src any, done func(image.Image))
@@ -12280,7 +12280,7 @@ view.LoadImageAsync = cache.LoadAsync
 ```
 
 <a name="ImageCache.Purge"></a>
-### func (\*ImageCache) [Purge](<https://git.radon.win/radon/radgo/blob/main/radui/widget/imagecache.go#L292>)
+### func (\*ImageCache) Purge
 
 ```go
 func (c *ImageCache) Purge()
@@ -12289,7 +12289,7 @@ func (c *ImageCache) Purge()
 Purge empties the cache. Loads running finish as after a Remove.
 
 <a name="ImageCache.Remove"></a>
-### func (\*ImageCache) [Remove](<https://git.radon.win/radon/radgo/blob/main/radui/widget/imagecache.go#L277>)
+### func (\*ImageCache) Remove
 
 ```go
 func (c *ImageCache) Remove(src any)
@@ -12298,7 +12298,7 @@ func (c *ImageCache) Remove(src any)
 Remove drops every size of src from the cache, for a file that changed. A load running for it still finishes for those waiting on it, but its picture is not kept, and a later Load starts anew.
 
 <a name="ImageCacheOptions"></a>
-## type [ImageCacheOptions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/imagecache.go#L51-L74>)
+## type ImageCacheOptions
 
 ImageCacheOptions configures NewImageCache. A nil \*ImageCacheOptions and the zero value mean file paths only and the Default limits.
 
@@ -12330,7 +12330,7 @@ type ImageCacheOptions struct {
 ```
 
 <a name="InfoOptions"></a>
-## type [InfoOptions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeinfo.go#L178-L191>)
+## type InfoOptions
 
 InfoOptions are the options of CodeEditor.ShowInfo. A nil \*InfoOptions, and the zero value, show the info below its text, where it takes no input.
 
@@ -12352,7 +12352,7 @@ type InfoOptions struct {
 ```
 
 <a name="InlayHint"></a>
-## type [InlayHint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codehint.go#L35-L53>)
+## type InlayHint
 
 InlayHint is text a CodeEditor shows inside a line, dimmed, such as the type of a variable or the name of a parameter (CodeEditor.SetInlayHints). It is not part of the text: the caret steps over it, and copying, searching and column numbers leave it out.
 
@@ -12379,7 +12379,7 @@ type InlayHint struct {
 ```
 
 <a name="InlineImage"></a>
-## type [InlineImage](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L67-L88>)
+## type InlineImage
 
 InlineImage is a picture inside a paragraph (Span.Image). It is laid out as one character: it sits on the baseline, the line grows to hold it, lines may break before and after it, and it is selected, hit and passed over by the caret as a whole. In RichText.Text it is U\+FFFC (text.ObjectReplacement); copying a selection gives the span's Text, its alternative text, in its place, and screen readers read that text as the picture's name (an empty Text marks a decorative picture, which they skip). A linked picture follows its span's Link like linked text.
 
@@ -12411,7 +12411,7 @@ type InlineImage struct {
 ```
 
 <a name="Insets"></a>
-## type [Insets](<https://git.radon.win/radon/radgo/blob/main/radui/widget/geom.go#L16>)
+## type Insets
 
 Insets are distances from the four edges of a rectangle. Where a right\-to\-left Flex, Grid, Stack, Padding or Base's default Arrange applies them (a padding or Base.Margin), Left is the start side and is kept on the right, and Right on the left; see Base.SetDirection.
 
@@ -12420,7 +12420,7 @@ type Insets struct{ Top, Right, Bottom, Left float64 }
 ```
 
 <a name="Pad"></a>
-### func [Pad](<https://git.radon.win/radon/radgo/blob/main/radui/widget/geom.go#L19>)
+### func Pad
 
 ```go
 func Pad(v float64) Insets
@@ -12429,7 +12429,7 @@ func Pad(v float64) Insets
 Pad returns equal insets on every side.
 
 <a name="PadXY"></a>
-### func [PadXY](<https://git.radon.win/radon/radgo/blob/main/radui/widget/geom.go#L23>)
+### func PadXY
 
 ```go
 func PadXY(x, y float64) Insets
@@ -12438,7 +12438,7 @@ func PadXY(x, y float64) Insets
 PadXY returns insets of x on the left and right and y on the top and bottom.
 
 <a name="Insets.H"></a>
-### func (Insets) [H](<https://git.radon.win/radon/radgo/blob/main/radui/widget/geom.go#L26>)
+### func (Insets) H
 
 ```go
 func (in Insets) H() float64
@@ -12447,7 +12447,7 @@ func (in Insets) H() float64
 H returns the total horizontal inset, Left plus Right.
 
 <a name="Insets.Shrink"></a>
-### func (Insets) [Shrink](<https://git.radon.win/radon/radgo/blob/main/radui/widget/geom.go#L32>)
+### func (Insets) Shrink
 
 ```go
 func (in Insets) Shrink(r gfx.Rect) gfx.Rect
@@ -12456,7 +12456,7 @@ func (in Insets) Shrink(r gfx.Rect) gfx.Rect
 Shrink returns r with the insets removed.
 
 <a name="Insets.V"></a>
-### func (Insets) [V](<https://git.radon.win/radon/radgo/blob/main/radui/widget/geom.go#L29>)
+### func (Insets) V
 
 ```go
 func (in Insets) V() float64
@@ -12465,7 +12465,7 @@ func (in Insets) V() float64
 V returns the total vertical inset, Top plus Bottom.
 
 <a name="Interceptor"></a>
-## type [Interceptor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L855-L858>)
+## type Interceptor
 
 Interceptor is implemented by containers that take some presses themselves instead of passing them to the child under the pointer (a split view's divider, a list's drag handle); p is relative to the container's top left.
 
@@ -12477,7 +12477,7 @@ type Interceptor interface {
 ```
 
 <a name="Justify"></a>
-## type [Justify](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L17>)
+## type Justify
 
 Justify distributes free space along a Flex container's main axis.
 
@@ -12499,7 +12499,7 @@ const (
 ```
 
 <a name="KeyEvent"></a>
-## type [KeyEvent](<https://git.radon.win/radon/radgo/blob/main/radui/widget/events.go#L66-L80>)
+## type KeyEvent
 
 KeyEvent is a key press, repeat or release, sent to the focused widget and then its ancestors until one handles it. A keypad press that navigates (NavKey) and that nothing used is sent a second time, with the navigation key.
 
@@ -12522,7 +12522,7 @@ type KeyEvent struct {
 ```
 
 <a name="KeyEvent.NavKey"></a>
-### func (\*KeyEvent) [NavKey](<https://git.radon.win/radon/radgo/blob/main/radui/widget/events.go#L87>)
+### func (\*KeyEvent) NavKey
 
 ```go
 func (e *KeyEvent) NavKey() window.Key
@@ -12531,7 +12531,7 @@ func (e *KeyEvent) NavKey() window.Key
 NavKey returns the navigation key that a press of a keypad key stands for, such as KeyHome for KeyKP7 with Num Lock off, else e.Key; see window.KeyEvent.NavKey. A keypad press that no widget or shortcut used is sent again with that Key (see Root.OnKey), so most widgets need no NavKey: only one that uses every key it gets does.
 
 <a name="KeyEvent.Shortcut"></a>
-### func (\*KeyEvent) [Shortcut](<https://git.radon.win/radon/radgo/blob/main/radui/widget/events.go#L127>)
+### func (\*KeyEvent) Shortcut
 
 ```go
 func (e *KeyEvent) Shortcut(mods window.Mods, key window.Key) bool
@@ -12540,7 +12540,7 @@ func (e *KeyEvent) Shortcut(mods window.Mods, key window.Key) bool
 Shortcut reports whether e is a press (or repeat) of key with exactly the modifiers mods, ignoring Caps Lock and Num Lock. Use window.ModPrimary for the platform's primary shortcut modifier.
 
 <a name="Keymap"></a>
-## type [Keymap](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keymap.go#L51-L60>)
+## type Keymap
 
 Keymap is the set of an app's actions whose shortcuts the user may change, with the shortcuts each had when the Keymap was made as its defaults. Change shortcuts with Set, Reset and ResetAll (or let a ShortcutEditor do it), save the changes with State and bring them back at the next launch with Restore. The actions' shortcuts change at once wherever the actions are shown or registered (Root.AddActions, menus, buttons, the command palette).
 
@@ -12627,7 +12627,7 @@ func main() {
 </details>
 
 <a name="NewKeymap"></a>
-### func [NewKeymap](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keymap.go#L72>)
+### func NewKeymap
 
 ```go
 func NewKeymap(actions ...*Action) *Keymap
@@ -12636,7 +12636,7 @@ func NewKeymap(actions ...*Action) *Keymap
 NewKeymap returns a keymap of actions, in order, taking each action's current shortcuts as its defaults: set the defaults before calling it. An action with no id is left out, since its changes could not be saved, and so are nil actions and every action after the first with a given id.
 
 <a name="Keymap.Actions"></a>
-### func (\*Keymap) [Actions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keymap.go#L104>)
+### func (\*Keymap) Actions
 
 ```go
 func (k *Keymap) Actions() []*Action
@@ -12645,7 +12645,7 @@ func (k *Keymap) Actions() []*Action
 Actions returns the keymap's actions in order. The slice is a copy.
 
 <a name="Keymap.Conflicts"></a>
-### func (\*Keymap) [Conflicts](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keymap.go#L174>)
+### func (\*Keymap) Conflicts
 
 ```go
 func (k *Keymap) Conflicts(a *Action) []*Action
@@ -12654,7 +12654,7 @@ func (k *Keymap) Conflicts(a *Action) []*Action
 Conflicts returns the other actions of the keymap that share one of a's shortcuts, in keymap order. A key press runs only one of them (see Root.AddActions), so a ShortcutEditor marks them for the user to sort out. Only the keymap's actions are checked: not actions outside it, nor keys that widgets handle themselves, such as Ctrl\+C in a text field.
 
 <a name="Keymap.Defaults"></a>
-### func (\*Keymap) [Defaults](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keymap.go#L114>)
+### func (\*Keymap) Defaults
 
 ```go
 func (k *Keymap) Defaults(a *Action) []string
@@ -12663,7 +12663,7 @@ func (k *Keymap) Defaults(a *Action) []string
 Defaults returns a's default shortcuts, or nil when a is not in the keymap.
 
 <a name="Keymap.IsDefault"></a>
-### func (\*Keymap) [IsDefault](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keymap.go#L123>)
+### func (\*Keymap) IsDefault
 
 ```go
 func (k *Keymap) IsDefault(a *Action) bool
@@ -12672,7 +12672,7 @@ func (k *Keymap) IsDefault(a *Action) bool
 IsDefault reports whether a's shortcuts are its defaults, in the same order. It is true for an action not in the keymap.
 
 <a name="Keymap.Reset"></a>
-### func (\*Keymap) [Reset](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keymap.go#L141>)
+### func (\*Keymap) Reset
 
 ```go
 func (k *Keymap) Reset(a *Action)
@@ -12681,7 +12681,7 @@ func (k *Keymap) Reset(a *Action)
 Reset gives a its default shortcuts back, calling OnChange when that changed them.
 
 <a name="Keymap.ResetAll"></a>
-### func (\*Keymap) [ResetAll](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keymap.go#L149>)
+### func (\*Keymap) ResetAll
 
 ```go
 func (k *Keymap) ResetAll()
@@ -12690,7 +12690,7 @@ func (k *Keymap) ResetAll()
 ResetAll gives every action its default shortcuts back, calling OnChange once when that changed any.
 
 <a name="Keymap.Restore"></a>
-### func (\*Keymap) [Restore](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keymap.go#L228>)
+### func (\*Keymap) Restore
 
 ```go
 func (k *Keymap) Restore(saved SavedKeymap)
@@ -12699,7 +12699,7 @@ func (k *Keymap) Restore(saved SavedKeymap)
 Restore sets the actions' shortcuts from saved, as State captured them; actions saved has nothing for keep their defaults. It does not call OnChange. Since a file is user input, it ignores ids that name no action of the keymap, drops shortcuts that window.ParseShortcut cannot read or that are longer than MaxShortcutLen, and keeps an action's defaults when its list is longer than MaxSavedShortcuts or none of a non\-empty list could be read.
 
 <a name="Keymap.Set"></a>
-### func (\*Keymap) [Set](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keymap.go#L131>)
+### func (\*Keymap) Set
 
 ```go
 func (k *Keymap) Set(a *Action, shortcuts ...string)
@@ -12708,7 +12708,7 @@ func (k *Keymap) Set(a *Action, shortcuts ...string)
 Set gives a, which must be in the keymap, the shortcuts given, in the form Action.SetShortcuts takes, and calls OnChange. It does nothing for an action not in the keymap, or when a already has them.
 
 <a name="Keymap.State"></a>
-### func (\*Keymap) [State](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keymap.go#L207>)
+### func (\*Keymap) State
 
 ```go
 func (k *Keymap) State() SavedKeymap
@@ -12717,7 +12717,7 @@ func (k *Keymap) State() SavedKeymap
 State returns the shortcuts of the actions whose shortcuts are not their defaults, to save and pass to Restore at the next launch.
 
 <a name="Keymap.Using"></a>
-### func (\*Keymap) [Using](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keymap.go#L191>)
+### func (\*Keymap) Using
 
 ```go
 func (k *Keymap) Using(shortcut string) []*Action
@@ -12726,7 +12726,7 @@ func (k *Keymap) Using(shortcut string) []*Action
 Using returns the actions of the keymap that have shortcut, compared by key and modifiers ("Ctrl\+S" finds an action with "Primary\+S" on Linux), in keymap order. It returns nil for a shortcut window.ParseShortcut cannot read.
 
 <a name="Label"></a>
-## type [Label](<https://git.radon.win/radon/radgo/blob/main/radui/widget/label.go#L10-L38>)
+## type Label
 
 Label shows text: one line by default, wrapped when Wrap is set. The zero Label is usable: empty body text (set it with SetText).
 
@@ -12758,7 +12758,7 @@ type Label struct {
 ```
 
 <a name="NewHeading"></a>
-### func [NewHeading](<https://git.radon.win/radon/radgo/blob/main/radui/widget/label.go#L45>)
+### func NewHeading
 
 ```go
 func NewHeading(s string) *Label
@@ -12767,7 +12767,7 @@ func NewHeading(s string) *Label
 NewHeading returns a label in the theme's title style (Type[TypeTitle]: bold, 1.3 times the body size by default).
 
 <a name="NewLabel"></a>
-### func [NewLabel](<https://git.radon.win/radon/radgo/blob/main/radui/widget/label.go#L41>)
+### func NewLabel
 
 ```go
 func NewLabel(s string) *Label
@@ -12776,7 +12776,7 @@ func NewLabel(s string) *Label
 NewLabel returns a one\-line label.
 
 <a name="NewParagraph"></a>
-### func [NewParagraph](<https://git.radon.win/radon/radgo/blob/main/radui/widget/label.go#L50>)
+### func NewParagraph
 
 ```go
 func NewParagraph(s string) *Label
@@ -12785,7 +12785,7 @@ func NewParagraph(s string) *Label
 NewParagraph returns a wrapping label.
 
 <a name="Label.Access"></a>
-### func (\*Label) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L620>)
+### func (\*Label) Access
 
 ```go
 func (l *Label) Access(c *AccessContext)
@@ -12794,7 +12794,7 @@ func (l *Label) Access(c *AccessContext)
 Access describes the Label to assistive technology (Accessible).
 
 <a name="Label.BindText"></a>
-### func (\*Label) [BindText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/label.go#L70>)
+### func (\*Label) BindText
 
 ```go
 func (l *Label) BindText(v *Value[string]) (unbind func())
@@ -12803,7 +12803,7 @@ func (l *Label) BindText(v *Value[string]) (unbind func())
 BindText shows v's value as the label's text, now and whenever it changes, until unbind. A label is not edited, so the binding goes one way; for a value of another type, use Bind with a function that formats it. Binding again (or BindText(nil)) ends the previous binding.
 
 <a name="Label.Measure"></a>
-### func (\*Label) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/label.go#L104>)
+### func (\*Label) Measure
 
 ```go
 func (l *Label) Measure(c Constraints) Size
@@ -12812,7 +12812,7 @@ func (l *Label) Measure(c Constraints) Size
 Measure lays the text out at the available width.
 
 <a name="Label.Paint"></a>
-### func (\*Label) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/label.go#L125>)
+### func (\*Label) Paint
 
 ```go
 func (l *Label) Paint(p *Painter)
@@ -12821,7 +12821,7 @@ func (l *Label) Paint(p *Painter)
 Paint draws the text, vertically centered in the label's height.
 
 <a name="Label.SetText"></a>
-### func (\*Label) [SetText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/label.go#L56>)
+### func (\*Label) SetText
 
 ```go
 func (l *Label) SetText(s string)
@@ -12830,7 +12830,7 @@ func (l *Label) SetText(s string)
 SetText changes the text.
 
 <a name="Label.Text"></a>
-### func (\*Label) [Text](<https://git.radon.win/radon/radgo/blob/main/radui/widget/label.go#L53>)
+### func (\*Label) Text
 
 ```go
 func (l *Label) Text() string
@@ -12839,7 +12839,7 @@ func (l *Label) Text() string
 Text returns the label's text.
 
 <a name="Label.ThemeChanged"></a>
-### func (\*Label) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/label.go#L162>)
+### func (\*Label) ThemeChanged
 
 ```go
 func (l *Label) ThemeChanged()
@@ -12848,7 +12848,7 @@ func (l *Label) ThemeChanged()
 ThemeChanged drops the cached text layout.
 
 <a name="LastWindowPolicy"></a>
-## type [LastWindowPolicy](<https://git.radon.win/radon/radgo/blob/main/radui/widget/app.go#L124>)
+## type LastWindowPolicy
 
 LastWindowPolicy is what RunApp does when the last window closes; see AppOptions.LastWindow.
 
@@ -12875,7 +12875,7 @@ const (
 ```
 
 <a name="Layer"></a>
-## type [Layer](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L120-L214>)
+## type Layer
 
 Layer is a widget shown above the content: a menu, a tooltip or a dialog. Layers that are neither modal nor centered get a popup window of their own when the host is a window.Window (see Root.NativePopups), so they may extend past the window's edges.
 
@@ -12941,7 +12941,7 @@ type Layer struct {
 ```
 
 <a name="LazyStyler"></a>
-## type [LazyStyler](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codeeditor.go#L45-L53>)
+## type LazyStyler
 
 LazyStyler is a TextStyler that styles lines in order and remembers what it has done, such as widget/syntax's Highlighter. A CodeEditor asks it how far it has got: lines far past that show plain at first and are styled a slice at a time between frames, so jumping to the end of a large file does not stall the UI. Its methods are called on the UI goroutine.
 
@@ -12958,7 +12958,7 @@ type LazyStyler interface {
 ```
 
 <a name="List"></a>
-## type [List](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list.go#L78-L224>)
+## type List
 
 List is a virtualized, scrolling list of equal\-height rows: only the rows on screen are painted or built, so it handles millions of rows. Rows show Text(i) by default; set PaintRow to draw them yourself, or Row to use widgets (built only for visible rows and recycled). Set Text also with Row: type\-ahead goes by it, and on macOS VoiceOver names a row by it that is out of view, which it otherwise calls by its number.
 
@@ -13104,7 +13104,7 @@ func main() {
 </details>
 
 <a name="NewList"></a>
-### func [NewList](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list.go#L227>)
+### func NewList
 
 ```go
 func NewList(n int, label func(i int) string) *List
@@ -13143,7 +13143,7 @@ func main() {
 </details>
 
 <a name="List.Access"></a>
-### func (\*List) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L1073>)
+### func (\*List) Access
 
 ```go
 func (l *List) Access(c *AccessContext)
@@ -13152,7 +13152,7 @@ func (l *List) Access(c *AccessContext)
 Access describes the List to assistive technology (Accessible). Its rows are virtual list items, which say which are selected, where the cursor is and how many there are; rows that are widgets have those widgets under their items. A row of widgets is named by Text, else (but on macOS, which reads what is in it) by the names of what is in it.
 
 <a name="List.AccessRequest"></a>
-### func (\*List) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L1203>)
+### func (\*List) AccessRequest
 
 ```go
 func (l *List) AccessRequest(key int, r a11y.Request) bool
@@ -13161,7 +13161,7 @@ func (l *List) AccessRequest(key int, r a11y.Request) bool
 AccessRequest carries out an assistive technology request on part key of the List (AccessActor).
 
 <a name="List.Arrange"></a>
-### func (\*List) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list.go#L513>)
+### func (\*List) Arrange
 
 ```go
 func (l *List) Arrange()
@@ -13170,7 +13170,7 @@ func (l *List) Arrange()
 Arrange places the List's children in its bounds (Widget).
 
 <a name="List.AtEnd"></a>
-### func (\*List) [AtEnd](<https://git.radon.win/radon/radgo/blob/main/radui/widget/listvar.go#L275>)
+### func (\*List) AtEnd
 
 ```go
 func (l *List) AtEnd() bool
@@ -13179,7 +13179,7 @@ func (l *List) AtEnd() bool
 AtEnd reports whether the view is at the end of the list (or the rows all fit), for example to offer a "jump to the latest" button when it is not.
 
 <a name="List.BeginEdit"></a>
-### func (\*List) [BeginEdit](<https://git.radon.win/radon/radgo/blob/main/radui/widget/listedit.go#L497>)
+### func (\*List) BeginEdit
 
 ```go
 func (l *List) BeginEdit(i int) bool
@@ -13223,7 +13223,7 @@ func main() {
 </details>
 
 <a name="List.ChildOffset"></a>
-### func (\*List) [ChildOffset](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list.go#L532>)
+### func (\*List) ChildOffset
 
 ```go
 func (l *List) ChildOffset() gfx.Point
@@ -13232,7 +13232,7 @@ func (l *List) ChildOffset() gfx.Point
 ChildOffset returns the offset, in logical pixels, that moves the row widgets with the scroll position (Widget).
 
 <a name="List.Count"></a>
-### func (\*List) [Count](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list.go#L241>)
+### func (\*List) Count
 
 ```go
 func (l *List) Count() int
@@ -13241,7 +13241,7 @@ func (l *List) Count() int
 Count returns the number of rows set by NewList or SetCount.
 
 <a name="List.DragDrop"></a>
-### func (\*List) [DragDrop](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list_dnd.go#L219>)
+### func (\*List) DragDrop
 
 ```go
 func (l *List) DragDrop(d *Drag, pos gfx.Point, action window.DragAction)
@@ -13250,7 +13250,7 @@ func (l *List) DragDrop(d *Drag, pos gfx.Point, action window.DragAction)
 DragDrop drops d (DragTarget): a reorder of the list's own rows goes to OnMove, anything else to OnDrop.
 
 <a name="List.DragLeave"></a>
-### func (\*List) [DragLeave](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list_dnd.go#L215>)
+### func (\*List) DragLeave
 
 ```go
 func (l *List) DragLeave(*Drag)
@@ -13259,7 +13259,7 @@ func (l *List) DragLeave(*Drag)
 DragLeave hides the drop indicator (DragTarget).
 
 <a name="List.DragOver"></a>
-### func (\*List) [DragOver](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list_dnd.go#L195>)
+### func (\*List) DragOver
 
 ```go
 func (l *List) DragOver(d *Drag, pos gfx.Point) window.DragAction
@@ -13268,7 +13268,7 @@ func (l *List) DragOver(d *Drag, pos gfx.Point) window.DragAction
 DragOver shows where d would drop and returns what it would do (DragTarget). The list takes drags when OnDragOver is set, and its own rows when Reorderable.
 
 <a name="List.EditingRow"></a>
-### func (\*List) [EditingRow](<https://git.radon.win/radon/radgo/blob/main/radui/widget/listedit.go#L507>)
+### func (\*List) EditingRow
 
 ```go
 func (l *List) EditingRow() int
@@ -13277,7 +13277,7 @@ func (l *List) EditingRow() int
 EditingRow returns the row an inline rename is open on, or \-1. For a Table's cell editor it returns \-1: see Table.EditingCell.
 
 <a name="List.EndEdit"></a>
-### func (\*List) [EndEdit](<https://git.radon.win/radon/radgo/blob/main/radui/widget/listedit.go#L503>)
+### func (\*List) EndEdit
 
 ```go
 func (l *List) EndEdit(commit bool)
@@ -13286,7 +13286,7 @@ func (l *List) EndEdit(commit bool)
 EndEdit ends an inline rename started by BeginEdit, if one is open. With commit set, a text that differs from the row's label is passed to OnRename; otherwise the edit is dropped. The list takes back the keyboard focus if the editor had it.
 
 <a name="List.Event"></a>
-### func (\*List) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list.go#L828>)
+### func (\*List) Event
 
 ```go
 func (l *List) Event(e Event) bool
@@ -13295,7 +13295,7 @@ func (l *List) Event(e Event) bool
 Event handles an input event for the List and reports whether it used it (Widget).
 
 <a name="List.InsertRows"></a>
-### func (\*List) [InsertRows](<https://git.radon.win/radon/radgo/blob/main/radui/widget/listvar.go#L80>)
+### func (\*List) InsertRows
 
 ```go
 func (l *List) InsertRows(at, n int)
@@ -13304,7 +13304,7 @@ func (l *List) InsertRows(at, n int)
 InsertRows tells the list that n rows were inserted into the model before row at (0 for the top, Count() for the end), and adds them. Selected rows, the cursor and the Row widgets after at move with their rows, and what is on screen stays still: rows inserted above the view, or at its top row, go out of sight above it (scroll to them to show them), as when a chat loads older messages. The selection keeps its rows, so OnSelect is not called. An open inline rename and a drag of the list's own rows (OnDragStart) follow their rows too. It ends a reorder drag without moving anything. at is clamped to the rows; n \<= 0 does nothing.
 
 <a name="List.Intercepts"></a>
-### func (\*List) [Intercepts](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list.go#L786>)
+### func (\*List) Intercepts
 
 ```go
 func (l *List) Intercepts(p gfx.Point) bool
@@ -13313,7 +13313,7 @@ func (l *List) Intercepts(p gfx.Point) bool
 Intercepts reports whether the List takes a press at p from its children (Interceptor).
 
 <a name="List.IsSectionHeader"></a>
-### func (\*List) [IsSectionHeader](<https://git.radon.win/radon/radgo/blob/main/radui/widget/liststicky.go#L66>)
+### func (\*List) IsSectionHeader
 
 ```go
 func (l *List) IsSectionHeader(i int) bool
@@ -13322,7 +13322,7 @@ func (l *List) IsSectionHeader(i int) bool
 IsSectionHeader reports whether row i is a section header.
 
 <a name="List.IsSelected"></a>
-### func (\*List) [IsSelected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list.go#L442>)
+### func (\*List) IsSelected
 
 ```go
 func (l *List) IsSelected(i int) bool
@@ -13331,7 +13331,7 @@ func (l *List) IsSelected(i int) bool
 IsSelected reports whether row i is selected.
 
 <a name="List.Measure"></a>
-### func (\*List) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list.go#L508>)
+### func (\*List) Measure
 
 ```go
 func (l *List) Measure(c Constraints) Size
@@ -13340,7 +13340,7 @@ func (l *List) Measure(c Constraints) Size
 Measure returns the size the List wants within c (Widget).
 
 <a name="List.Overflows"></a>
-### func (\*List) [Overflows](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list.go#L783>)
+### func (\*List) Overflows
 
 ```go
 func (l *List) Overflows() bool
@@ -13349,7 +13349,7 @@ func (l *List) Overflows() bool
 Overflows reports that the List draws outside its rectangle (Overflower).
 
 <a name="List.Paint"></a>
-### func (\*List) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list.go#L698>)
+### func (\*List) Paint
 
 ```go
 func (l *List) Paint(p *Painter)
@@ -13358,7 +13358,7 @@ func (l *List) Paint(p *Painter)
 Paint draws the List (Widget).
 
 <a name="List.PaintOver"></a>
-### func (\*List) [PaintOver](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list.go#L760>)
+### func (\*List) PaintOver
 
 ```go
 func (l *List) PaintOver(p *Painter)
@@ -13367,7 +13367,7 @@ func (l *List) PaintOver(p *Painter)
 PaintOver draws over the List's children (OverPainter).
 
 <a name="List.Placeholder"></a>
-### func (\*List) [Placeholder](<https://git.radon.win/radon/radgo/blob/main/radui/widget/emptystate.go#L191>)
+### func (\*List) Placeholder
 
 ```go
 func (l *List) Placeholder() Widget
@@ -13376,7 +13376,7 @@ func (l *List) Placeholder() Widget
 Placeholder returns the widget SetPlaceholder set, or nil.
 
 <a name="List.Refresh"></a>
-### func (\*List) [Refresh](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list.go#L361>)
+### func (\*List) Refresh
 
 ```go
 func (l *List) Refresh()
@@ -13385,7 +13385,7 @@ func (l *List) Refresh()
 Refresh redraws rows and rebuilds row widgets after the data changed.
 
 <a name="List.RefreshRow"></a>
-### func (\*List) [RefreshRow](<https://git.radon.win/radon/radgo/blob/main/radui/widget/listvar.go#L245>)
+### func (\*List) RefreshRow
 
 ```go
 func (l *List) RefreshRow(i int)
@@ -13394,7 +13394,7 @@ func (l *List) RefreshRow(i int)
 RefreshRow redraws row i after its data changed: it rebinds its Row widget (Row is called with the row's own widget as reuse), and a variable\-height list measures the row again, keeping the view still if it is above it. Rows outside the list are ignored.
 
 <a name="List.RemoveRows"></a>
-### func (\*List) [RemoveRows](<https://git.radon.win/radon/radgo/blob/main/radui/widget/listvar.go#L122>)
+### func (\*List) RemoveRows
 
 ```go
 func (l *List) RemoveRows(at, n int)
@@ -13403,7 +13403,7 @@ func (l *List) RemoveRows(at, n int)
 RemoveRows tells the list that the n rows from row at were removed from the model, and drops them. Selected rows, the cursor and the Row widgets after them move with their rows; the removed rows leave the selection without a call to OnSelect, and a cursor on them goes to the row after them (or the new last row). What is on screen stays still where it can: the rows below a removed block that held the view's top take its place. An open inline rename follows its row, or ends without OnRename when its row is removed; a drag of the list's own rows (OnDragStart) follows its rows and leaves out removed ones. It ends a reorder drag without moving anything. Rows outside the list are ignored.
 
 <a name="List.ScrollToEnd"></a>
-### func (\*List) [ScrollToEnd](<https://git.radon.win/radon/radgo/blob/main/radui/widget/listvar.go#L281>)
+### func (\*List) ScrollToEnd
 
 ```go
 func (l *List) ScrollToEnd()
@@ -13412,7 +13412,7 @@ func (l *List) ScrollToEnd()
 ScrollToEnd scrolls to the very end of the list, immediately; with StickToBottom the view then stays there as the list grows. Unlike ScrollToRow(Count()\-1), it shows the bottom of a last row taller than the list.
 
 <a name="List.ScrollToRow"></a>
-### func (\*List) [ScrollToRow](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list.go#L496>)
+### func (\*List) ScrollToRow
 
 ```go
 func (l *List) ScrollToRow(i int)
@@ -13423,7 +13423,7 @@ ScrollToRow scrolls the least distance that shows row i completely, and stops an
 In a variable\-height list the row is measured on the way, so it lands where asked even when its height was only estimated.
 
 <a name="List.ScrollToSection"></a>
-### func (\*List) [ScrollToSection](<https://git.radon.win/radon/radgo/blob/main/radui/widget/liststicky.go#L75>)
+### func (\*List) ScrollToSection
 
 ```go
 func (l *List) ScrollToSection(s int)
@@ -13432,7 +13432,7 @@ func (l *List) ScrollToSection(s int)
 ScrollToSection scrolls so that header s (the s\-th of SectionHeaders, counted from 0) is at the top of the view, or as near as the end of the rows allows, and stops any scroll animation in progress. It does not move the cursor or the selection.
 
 <a name="List.SectionHeaders"></a>
-### func (\*List) [SectionHeaders](<https://git.radon.win/radon/radgo/blob/main/radui/widget/liststicky.go#L63>)
+### func (\*List) SectionHeaders
 
 ```go
 func (l *List) SectionHeaders() []int
@@ -13441,7 +13441,7 @@ func (l *List) SectionHeaders() []int
 SectionHeaders returns the header rows SetSectionHeaders kept, as moved since by InsertRows and RemoveRows, or nil.
 
 <a name="List.Select"></a>
-### func (\*List) [Select](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list.go#L447>)
+### func (\*List) Select
 
 ```go
 func (l *List) Select(i int)
@@ -13450,7 +13450,7 @@ func (l *List) Select(i int)
 Select selects only row i and moves the cursor there, scrolling it into view, without calling OnSelect. An i outside the rows (\-1, say) clears the selection.
 
 <a name="List.Selected"></a>
-### func (\*List) [Selected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list.go#L421>)
+### func (\*List) Selected
 
 ```go
 func (l *List) Selected() []int
@@ -13459,7 +13459,7 @@ func (l *List) Selected() []int
 Selected returns the selected rows in order.
 
 <a name="List.SelectedIndex"></a>
-### func (\*List) [SelectedIndex](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list.go#L431>)
+### func (\*List) SelectedIndex
 
 ```go
 func (l *List) SelectedIndex() int
@@ -13468,7 +13468,7 @@ func (l *List) SelectedIndex() int
 SelectedIndex returns the first selected row, or \-1.
 
 <a name="List.SetCount"></a>
-### func (\*List) [SetCount](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list.go#L247>)
+### func (\*List) SetCount
 
 ```go
 func (l *List) SetCount(n int)
@@ -13477,7 +13477,7 @@ func (l *List) SetCount(n int)
 SetCount changes the number of rows (the model changed). Selections past the end are dropped, without calling OnSelect, and visible rows rebuilt. A change of the count ends a reorder drag without moving anything, since the rows it was moving may be gone.
 
 <a name="List.SetPlaceholder"></a>
-### func (\*List) [SetPlaceholder](<https://git.radon.win/radon/radgo/blob/main/radui/widget/emptystate.go#L177>)
+### func (\*List) SetPlaceholder
 
 ```go
 func (l *List) SetPlaceholder(w Widget)
@@ -13525,7 +13525,7 @@ func main() {
 </details>
 
 <a name="List.SetSectionHeaders"></a>
-### func (\*List) [SetSectionHeaders](<https://git.radon.win/radon/radgo/blob/main/radui/widget/liststicky.go#L38>)
+### func (\*List) SetSectionHeaders
 
 ```go
 func (l *List) SetSectionHeaders(rows []int)
@@ -13577,7 +13577,7 @@ func main() {
 </details>
 
 <a name="List.SetSelected"></a>
-### func (\*List) [SetSelected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list.go#L466>)
+### func (\*List) SetSelected
 
 ```go
 func (l *List) SetSelected(rows []int)
@@ -13588,7 +13588,7 @@ SetSelected selects the rows in rows and no others, without calling OnSelect: Se
 Experimental: new in 0.7.
 
 <a name="List.SetVariableHeight"></a>
-### func (\*List) [SetVariableHeight](<https://git.radon.win/radon/radgo/blob/main/radui/widget/listvar.go#L40>)
+### func (\*List) SetVariableHeight
 
 ```go
 func (l *List) SetVariableHeight(on bool)
@@ -13650,7 +13650,7 @@ func main() {
 </details>
 
 <a name="List.VariableHeight"></a>
-### func (\*List) [VariableHeight](<https://git.radon.win/radon/radgo/blob/main/radui/widget/listvar.go#L68>)
+### func (\*List) VariableHeight
 
 ```go
 func (l *List) VariableHeight() bool
@@ -13659,7 +13659,7 @@ func (l *List) VariableHeight() bool
 VariableHeight reports whether the rows have their own heights (see SetVariableHeight).
 
 <a name="ListOf"></a>
-## type [ListOf](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L131-L147>)
+## type ListOf
 
 ListOf is a List of items of type T: rows show label(item), and the selection is read and set as items, not indices. It owns its items, so a reorderable ListOf moves them itself. It is a List in every other way (virtualized rows, keyboard, Multi, PaintRow and Row, which still get row indices: use Item). SelectedItem, SelectedItems, SelectItem, OnActivate and OnMove work in items; the embedded List's index forms (Selected, SelectedIndex, Select, l.List.OnActivate and l.List.OnMove, which are also called, with indices) still work. Change the rows only with SetItems, InsertItems and RemoveItems: SetCount, InsertRows, RemoveRows and Text belong to ListOf. T has the same run\-time limits as for Choice. A drag of its rows (OnDragStart) carries the dragged items, a []T, as Drag.Items. Make one with NewListOf.
 
@@ -13680,7 +13680,7 @@ type ListOf[T comparable] struct {
 ```
 
 <a name="NewListOf"></a>
-### func [NewListOf](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L151>)
+### func NewListOf
 
 ```go
 func NewListOf[T comparable](items []T, label func(T) string) *ListOf[T]
@@ -13689,7 +13689,7 @@ func NewListOf[T comparable](items []T, label func(T) string) *ListOf[T]
 NewListOf returns a list of items, each row labeled label(item); a nil label uses fmt.Sprint. items is copied.
 
 <a name="ListOf[T].BindItems"></a>
-### func (\*ListOf[T]) [BindItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L349>)
+### func (\*ListOf[T]) BindItems
 
 ```go
 func (l *ListOf[T]) BindItems(v *Value[[]T]) (unbind func())
@@ -13698,7 +13698,7 @@ func (l *ListOf[T]) BindItems(v *Value[[]T]) (unbind func())
 BindItems keeps the list's items and v in step until unbind: the list shows v's items now and whenever they change (as SetItems, so the selection stays on its items), and when the user moves rows of a Reorderable list, v is set to a copy of the items in their new order before OnMove is called. Make v with NewValueFunc(items, slices.Equal[[]T]), and replace its slice rather than change it in place: SetItems copies what v holds, so a change in place is not seen. Binding again (or BindItems(nil)) ends the previous binding. See Bind.
 
 <a name="ListOf[T].InsertItems"></a>
-### func (\*ListOf[T]) [InsertItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L361>)
+### func (\*ListOf[T]) InsertItems
 
 ```go
 func (l *ListOf[T]) InsertItems(at int, items ...T)
@@ -13707,7 +13707,7 @@ func (l *ListOf[T]) InsertItems(at int, items ...T)
 InsertItems inserts items before row at (0 for the top, the item count for the end; at is clamped) and adds their rows with List.InsertRows: the selection, the cursor and the view stay on their items, as when a chat loads older messages or a log grows.
 
 <a name="ListOf[T].Item"></a>
-### func (\*ListOf[T]) [Item](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L222>)
+### func (\*ListOf[T]) Item
 
 ```go
 func (l *ListOf[T]) Item(i int) T
@@ -13716,7 +13716,7 @@ func (l *ListOf[T]) Item(i int) T
 Item returns the item on row i, or the zero T when i is not one of the items' rows (out of range, or the rows were changed with SetCount instead of SetItems).
 
 <a name="ListOf[T].Items"></a>
-### func (\*ListOf[T]) [Items](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L217>)
+### func (\*ListOf[T]) Items
 
 ```go
 func (l *ListOf[T]) Items() []T
@@ -13725,7 +13725,7 @@ func (l *ListOf[T]) Items() []T
 Items returns a copy of the list's items in row order.
 
 <a name="ListOf[T].RemoveItems"></a>
-### func (\*ListOf[T]) [RemoveItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L374>)
+### func (\*ListOf[T]) RemoveItems
 
 ```go
 func (l *ListOf[T]) RemoveItems(at, n int)
@@ -13734,7 +13734,7 @@ func (l *ListOf[T]) RemoveItems(at, n int)
 RemoveItems removes the n items from row at and their rows, with List.RemoveRows: the selection, the cursor and the view stay on the items left. Items outside the list are ignored.
 
 <a name="ListOf[T].SelectItem"></a>
-### func (\*ListOf[T]) [SelectItem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L414>)
+### func (\*ListOf[T]) SelectItem
 
 ```go
 func (l *ListOf[T]) SelectItem(v T) bool
@@ -13743,7 +13743,7 @@ func (l *ListOf[T]) SelectItem(v T) bool
 SelectItem selects only the first row whose item is v, moving the cursor there and scrolling it into view, without calling OnSelect, and reports whether there was one. When there is none the selection is cleared.
 
 <a name="ListOf[T].SelectedItem"></a>
-### func (\*ListOf[T]) [SelectedItem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L390>)
+### func (\*ListOf[T]) SelectedItem
 
 ```go
 func (l *ListOf[T]) SelectedItem() (T, bool)
@@ -13752,7 +13752,7 @@ func (l *ListOf[T]) SelectedItem() (T, bool)
 SelectedItem returns the first selected item and true, or the zero T and false when no row is selected.
 
 <a name="ListOf[T].SelectedItems"></a>
-### func (\*ListOf[T]) [SelectedItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L399>)
+### func (\*ListOf[T]) SelectedItems
 
 ```go
 func (l *ListOf[T]) SelectedItems() []T
@@ -13761,7 +13761,7 @@ func (l *ListOf[T]) SelectedItems() []T
 SelectedItems returns the selected items in row order.
 
 <a name="ListOf[T].SetItems"></a>
-### func (\*ListOf[T]) [SetItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L249>)
+### func (\*ListOf[T]) SetItems
 
 ```go
 func (l *ListOf[T]) SetItems(items []T)
@@ -13774,7 +13774,7 @@ The selection is kept by value: items that were selected stay selected wherever 
 A drag of the list's rows goes on with the same items, told apart the same way. It moves nothing if the pressed item of a reorder is gone, and no longer reorders if all the items of a drag of OnDragStart are.
 
 <a name="MarkdownView"></a>
-## type [MarkdownView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/markdown.go#L257-L280>)
+## type MarkdownView
 
 MarkdownView shows Markdown source as a formatted document: a DocView fed by radlib\-go's CommonMark and GFM parser. Ticking a task list box edits the source and reports it through OnEdit, so a notes app can save it (DocView.OnTask, if set, is called as well); links go to DocView.OnLink with their destination.
 
@@ -13803,7 +13803,7 @@ type MarkdownView struct {
 ```
 
 <a name="NewMarkdownView"></a>
-### func [NewMarkdownView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/markdown.go#L283>)
+### func NewMarkdownView
 
 ```go
 func NewMarkdownView(src string) *MarkdownView
@@ -13847,7 +13847,7 @@ func main() {
 </details>
 
 <a name="MarkdownView.Document"></a>
-### func (\*MarkdownView) [Document](<https://git.radon.win/radon/radgo/blob/main/radui/widget/markdown.go#L295>)
+### func (\*MarkdownView) Document
 
 ```go
 func (v *MarkdownView) Document() *markdown.Node
@@ -13856,7 +13856,7 @@ func (v *MarkdownView) Document() *markdown.Node
 Document returns the parsed tree of the source shown.
 
 <a name="MarkdownView.Markdown"></a>
-### func (\*MarkdownView) [Markdown](<https://git.radon.win/radon/radgo/blob/main/radui/widget/markdown.go#L292>)
+### func (\*MarkdownView) Markdown
 
 ```go
 func (v *MarkdownView) Markdown() string
@@ -13865,7 +13865,7 @@ func (v *MarkdownView) Markdown() string
 Markdown returns the source shown.
 
 <a name="MarkdownView.SetMarkdown"></a>
-### func (\*MarkdownView) [SetMarkdown](<https://git.radon.win/radon/radgo/blob/main/radui/widget/markdown.go#L298>)
+### func (\*MarkdownView) SetMarkdown
 
 ```go
 func (v *MarkdownView) SetMarkdown(src string)
@@ -13874,7 +13874,7 @@ func (v *MarkdownView) SetMarkdown(src string)
 SetMarkdown parses and shows src.
 
 <a name="MatchStyler"></a>
-## type [MatchStyler](<https://git.radon.win/radon/radgo/blob/main/radui/widget/matchstyler.go#L16-L27>)
+## type MatchStyler
 
 MatchStyler is a TextStyler that marks every match of a pattern, as find bars highlight all hits. Matches are found a line at a time, so a pattern that spans lines marks nothing. After changing Pattern or the colours, call TextArea.Restyle. Combine it with other stylers (syntax colours) using CombineStylers; put it last so its background wins. CodeEditor.Find and ReplaceAll step through the same matches.
 
@@ -13928,7 +13928,7 @@ func main() {
 </details>
 
 <a name="MatchStyler.StyleLine"></a>
-### func (\*MatchStyler) [StyleLine](<https://git.radon.win/radon/radgo/blob/main/radui/widget/matchstyler.go#L33>)
+### func (\*MatchStyler) StyleLine
 
 ```go
 func (m *MatchStyler) StyleLine(i int, line string) []TextStyle
@@ -13937,7 +13937,7 @@ func (m *MatchStyler) StyleLine(i int, line string) []TextStyle
 StyleLine returns a style for each match in line.
 
 <a name="MatchStyler.TextChanged"></a>
-### func (\*MatchStyler) [TextChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/matchstyler.go#L30>)
+### func (\*MatchStyler) TextChanged
 
 ```go
 func (m *MatchStyler) TextChanged(start, end int, text string)
@@ -13946,7 +13946,7 @@ func (m *MatchStyler) TextChanged(start, end int, text string)
 TextChanged does nothing: matches are found per line when styled.
 
 <a name="Menu"></a>
-## type [Menu](<https://git.radon.win/radon/radgo/blob/main/radui/widget/openmenu.go#L14-L17>)
+## type Menu
 
 Menu is a popup menu that Root.ShowMenu opened. Its items can change while it is open. Use it on the UI goroutine.
 
@@ -13959,7 +13959,7 @@ type Menu struct {
 ```
 
 <a name="Menu.Close"></a>
-### func (\*Menu) [Close](<https://git.radon.win/radon/radgo/blob/main/radui/widget/openmenu.go#L28>)
+### func (\*Menu) Close
 
 ```go
 func (m *Menu) Close()
@@ -13968,7 +13968,7 @@ func (m *Menu) Close()
 Close closes the menu and its submenus. On a closed menu it does nothing.
 
 <a name="Menu.Open"></a>
-### func (\*Menu) [Open](<https://git.radon.win/radon/radgo/blob/main/radui/widget/openmenu.go#L31>)
+### func (\*Menu) Open
 
 ```go
 func (m *Menu) Open() bool
@@ -13977,7 +13977,7 @@ func (m *Menu) Open() bool
 Open reports whether the menu is still open.
 
 <a name="Menu.SetItems"></a>
-### func (\*Menu) [SetItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/openmenu.go#L41>)
+### func (\*Menu) SetItems
 
 ```go
 func (m *Menu) SetItems(items []*MenuItem)
@@ -13988,7 +13988,7 @@ SetItems replaces the menu's items; on a closed menu it does nothing.
 The highlight and an open submenu stay with their item: the same \*MenuItem, or else the item with the same Label, the nearest to the old place if there are several. Where that is gone, can't be chosen any more or has no Submenu, the highlight goes and the submenu closes. The items of open submenus change the same way. The menu takes the size of the new items and stays beside what it was opened from.
 
 <a name="MenuBar"></a>
-## type [MenuBar](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menu.go#L816-L832>)
+## type MenuBar
 
 MenuBar is a row of menu titles, each opening a menu. In a right\-to\-left layout (Base.Direction) the titles run from the right edge, each menu hangs from the right edge of its title, submenus open to the left, and Left and Right move along the titles in that order.
 
@@ -14009,7 +14009,7 @@ type MenuBar struct {
 ```
 
 <a name="NewMenuBar"></a>
-### func [NewMenuBar](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menu.go#L835>)
+### func NewMenuBar
 
 ```go
 func NewMenuBar() *MenuBar
@@ -14018,7 +14018,7 @@ func NewMenuBar() *MenuBar
 NewMenuBar returns an empty menu bar.
 
 <a name="MenuBar.Access"></a>
-### func (\*MenuBar) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L1452>)
+### func (\*MenuBar) Access
 
 ```go
 func (b *MenuBar) Access(c *AccessContext)
@@ -14027,7 +14027,7 @@ func (b *MenuBar) Access(c *AccessContext)
 Access describes the MenuBar to assistive technology (Accessible).
 
 <a name="MenuBar.AccessRequest"></a>
-### func (\*MenuBar) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L1480>)
+### func (\*MenuBar) AccessRequest
 
 ```go
 func (b *MenuBar) AccessRequest(key int, r a11y.Request) bool
@@ -14036,7 +14036,7 @@ func (b *MenuBar) AccessRequest(key int, r a11y.Request) bool
 AccessRequest carries out an assistive technology request on part key of the MenuBar (AccessActor).
 
 <a name="MenuBar.AddMenu"></a>
-### func (\*MenuBar) [AddMenu](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menu.go#L838>)
+### func (\*MenuBar) AddMenu
 
 ```go
 func (b *MenuBar) AddMenu(title string, items ...*MenuItem) *MenuBar
@@ -14045,7 +14045,7 @@ func (b *MenuBar) AddMenu(title string, items ...*MenuItem) *MenuBar
 AddMenu appends a menu and returns b.
 
 <a name="MenuBar.AddRoleMenu"></a>
-### func (\*MenuBar) [AddRoleMenu](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menu.go#L849>)
+### func (\*MenuBar) AddRoleMenu
 
 ```go
 func (b *MenuBar) AddRoleMenu(role window.MenuRole, title string, items ...*MenuItem) *MenuBar
@@ -14054,7 +14054,7 @@ func (b *MenuBar) AddRoleMenu(role window.MenuRole, title string, items ...*Menu
 AddRoleMenu appends a menu with a role and returns b. The role (window.MenuRoleEdit, MenuRoleWindow or MenuRoleHelp) tells the macOS menu bar which menu is the app's Edit, Window or Help menu whatever its title, so a translated "Bearbeiten" menu gets the standard Edit items; without one, menus titled "Edit", "Window" and "Help" are taken to be those (see window.MenuRole). In the window the role changes nothing.
 
 <a name="MenuBar.Attached"></a>
-### func (\*MenuBar) [Attached](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menu.go#L863>)
+### func (\*MenuBar) Attached
 
 ```go
 func (b *MenuBar) Attached()
@@ -14063,7 +14063,7 @@ func (b *MenuBar) Attached()
 Attached makes the bar known to its Root, which shows it in the system menu bar where there is one (Attacher).
 
 <a name="MenuBar.Commands"></a>
-### func (\*MenuBar) [Commands](<https://git.radon.win/radon/radgo/blob/main/radui/widget/commandpalette.go#L576>)
+### func (\*MenuBar) Commands
 
 ```go
 func (b *MenuBar) Commands() []Command
@@ -14072,7 +14072,7 @@ func (b *MenuBar) Commands() []Command
 Commands returns the commands of the bar's menus (see MenuCommands), each titled with its menu's title.
 
 <a name="MenuBar.Event"></a>
-### func (\*MenuBar) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menu.go#L985>)
+### func (\*MenuBar) Event
 
 ```go
 func (b *MenuBar) Event(e Event) bool
@@ -14081,7 +14081,7 @@ func (b *MenuBar) Event(e Event) bool
 Event handles an input event for the MenuBar and reports whether it used it (Widget).
 
 <a name="MenuBar.Measure"></a>
-### func (\*MenuBar) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menu.go#L885>)
+### func (\*MenuBar) Measure
 
 ```go
 func (b *MenuBar) Measure(c Constraints) Size
@@ -14090,7 +14090,7 @@ func (b *MenuBar) Measure(c Constraints) Size
 Measure returns the size the MenuBar wants within c (Widget): none while its menus are in the system menu bar.
 
 <a name="MenuBar.Paint"></a>
-### func (\*MenuBar) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menu.go#L908>)
+### func (\*MenuBar) Paint
 
 ```go
 func (b *MenuBar) Paint(p *Painter)
@@ -14099,7 +14099,7 @@ func (b *MenuBar) Paint(p *Painter)
 Paint draws the MenuBar (Widget).
 
 <a name="MenuBar.Shortcut"></a>
-### func (\*MenuBar) [Shortcut](<https://git.radon.win/radon/radgo/blob/main/radui/widget/shortcut.go#L77>)
+### func (\*MenuBar) Shortcut
 
 ```go
 func (b *MenuBar) Shortcut(e *KeyEvent) bool
@@ -14143,7 +14143,7 @@ false
 </details>
 
 <a name="MenuBar.ThemeChanged"></a>
-### func (\*MenuBar) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menu.go#L859>)
+### func (\*MenuBar) ThemeChanged
 
 ```go
 func (b *MenuBar) ThemeChanged()
@@ -14152,7 +14152,7 @@ func (b *MenuBar) ThemeChanged()
 ThemeChanged drops the cached title layouts.
 
 <a name="MenuButton"></a>
-## type [MenuButton](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menubutton.go#L20-L27>)
+## type MenuButton
 
 MenuButton is a button that opens a menu, such as a "New" button with a choice of documents or a toolbar's Sort or View menu. Its face ends in a down arrow. A click, or Space, Enter or Down while it is focused, opens Items below it, as Root.PopupMenuAt does; the menu closes when an item is chosen, on Escape or on a click outside it. Make items as for any menu, or from actions with Action.MenuItem: they follow their actions while the menu shows.
 
@@ -14169,7 +14169,7 @@ type MenuButton struct {
 ```
 
 <a name="NewMenuButton"></a>
-### func [NewMenuButton](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menubutton.go#L31>)
+### func NewMenuButton
 
 ```go
 func NewMenuButton(label string, items ...*MenuItem) *MenuButton
@@ -14178,7 +14178,7 @@ func NewMenuButton(label string, items ...*MenuItem) *MenuButton
 NewMenuButton returns a normal button labelled label that opens a menu of items.
 
 <a name="MenuButton.Access"></a>
-### func (\*MenuButton) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menubutton.go#L59>)
+### func (\*MenuButton) Access
 
 ```go
 func (m *MenuButton) Access(c *AccessContext)
@@ -14187,7 +14187,7 @@ func (m *MenuButton) Access(c *AccessContext)
 Access describes the MenuButton to assistive technology (Accessible): a button with a popup, expanded while its menu shows, that Click, ShowMenu or Expand opens and Collapse closes.
 
 <a name="MenuButton.AccessRequest"></a>
-### func (\*MenuButton) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menubutton.go#L71>)
+### func (\*MenuButton) AccessRequest
 
 ```go
 func (m *MenuButton) AccessRequest(key int, r a11y.Request) bool
@@ -14196,7 +14196,7 @@ func (m *MenuButton) AccessRequest(key int, r a11y.Request) bool
 AccessRequest carries out an assistive technology request on part key of the MenuButton (AccessActor).
 
 <a name="MenuButton.Event"></a>
-### func (\*MenuButton) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menubutton.go#L48>)
+### func (\*MenuButton) Event
 
 ```go
 func (m *MenuButton) Event(e Event) bool
@@ -14205,7 +14205,7 @@ func (m *MenuButton) Event(e Event) bool
 Event handles an input event for the MenuButton and reports whether it used it (Widget).
 
 <a name="MenuButton.OpenMenu"></a>
-### func (\*MenuButton) [OpenMenu](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menubutton.go#L43>)
+### func (\*MenuButton) OpenMenu
 
 ```go
 func (m *MenuButton) OpenMenu()
@@ -14214,7 +14214,7 @@ func (m *MenuButton) OpenMenu()
 OpenMenu opens the menu, as a click does. It does nothing while the button is disabled, not in a window, has no items, or its menu is already open.
 
 <a name="MenuItem"></a>
-## type [MenuItem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menu.go#L15-L51>)
+## type MenuItem
 
 MenuItem is an entry of a menu. Make items as literals (Sep makes a separator).
 
@@ -14258,7 +14258,7 @@ type MenuItem struct {
 ```
 
 <a name="Sep"></a>
-### func [Sep](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menu.go#L54>)
+### func Sep
 
 ```go
 func Sep() *MenuItem
@@ -14267,7 +14267,7 @@ func Sep() *MenuItem
 Sep returns a separator item.
 
 <a name="NavMode"></a>
-## type [NavMode](<https://git.radon.win/radon/radgo/blob/main/radui/widget/navview.go#L13>)
+## type NavMode
 
 NavMode is how a NavView shows its sidebar.
 
@@ -14286,7 +14286,7 @@ const (
 ```
 
 <a name="NavView"></a>
-## type [NavView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/navview.go#L63-L100>)
+## type NavView
 
 NavView is the sidebar shell of many apps (a podcast player, a photo manager, a chat or settings window): a sidebar of destinations, each an icon, a label and an optional badge (an unread count), grouped under optional section titles, and beside it the page of the chosen destination. Choosing another destination shows its page; the others stay in the tree, hidden, so each keeps its state.
 
@@ -14327,7 +14327,7 @@ type NavView struct {
 ```
 
 <a name="NewNavView"></a>
-### func [NewNavView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/navview.go#L104>)
+### func NewNavView
 
 ```go
 func NewNavView() *NavView
@@ -14374,7 +14374,7 @@ func main() {
 </details>
 
 <a name="NavView.AddItem"></a>
-### func (\*NavView) [AddItem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/navview.go#L167>)
+### func (\*NavView) AddItem
 
 ```go
 func (n *NavView) AddItem(ic Icon, label string, page Widget) *NavView
@@ -14383,7 +14383,7 @@ func (n *NavView) AddItem(ic Icon, label string, page Widget) *NavView
 AddItem adds a destination: its icon (nil for none; an icons\-only sidebar then shows the label's first letter), its label and its page, and returns n, so calls chain. The NavView takes page as a child (a page that had another parent is removed from it). The first destination added is shown.
 
 <a name="NavView.AddSection"></a>
-### func (\*NavView) [AddSection](<https://git.radon.win/radon/radgo/blob/main/radui/widget/navview.go#L155>)
+### func (\*NavView) AddSection
 
 ```go
 func (n *NavView) AddSection(title string) *NavView
@@ -14392,7 +14392,7 @@ func (n *NavView) AddSection(title string) *NavView
 AddSection adds a section title after the destinations added so far and returns n, so calls chain. In an icons\-only sidebar it shows as a line.
 
 <a name="NavView.Arrange"></a>
-### func (\*NavView) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/navview.go#L433>)
+### func (\*NavView) Arrange
 
 ```go
 func (n *NavView) Arrange()
@@ -14401,7 +14401,7 @@ func (n *NavView) Arrange()
 Arrange places the sidebar, its button, the pages and the drawer's scrim (Widget).
 
 <a name="NavView.Badge"></a>
-### func (\*NavView) [Badge](<https://git.radon.win/radon/radgo/blob/main/radui/widget/navview.go#L207>)
+### func (\*NavView) Badge
 
 ```go
 func (n *NavView) Badge(i int) string
@@ -14410,7 +14410,7 @@ func (n *NavView) Badge(i int) string
 Badge returns destination i's badge text. It panics if i is not in [0, Len).
 
 <a name="NavView.BindSelected"></a>
-### func (\*NavView) [BindSelected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/navview.go#L269>)
+### func (\*NavView) BindSelected
 
 ```go
 func (n *NavView) BindSelected(v *Value[int]) (unbind func())
@@ -14419,7 +14419,7 @@ func (n *NavView) BindSelected(v *Value[int]) (unbind func())
 BindSelected keeps the destination shown and v in step until unbind: the NavView shows destination v's value now and whenever it changes (as Select: values outside the destinations are ignored), and the user's choices set v before OnChange is called. Binding again (or BindSelected(nil)) ends the previous binding. See Bind.
 
 <a name="NavView.Collapsed"></a>
-### func (\*NavView) [Collapsed](<https://git.radon.win/radon/radgo/blob/main/radui/widget/navview.go#L293>)
+### func (\*NavView) Collapsed
 
 ```go
 func (n *NavView) Collapsed() bool
@@ -14428,7 +14428,7 @@ func (n *NavView) Collapsed() bool
 Collapsed reports whether SetCollapsed or the user collapsed the sidebar to icons. Mode says how it shows at the current width.
 
 <a name="NavView.DrawerOpen"></a>
-### func (\*NavView) [DrawerOpen](<https://git.radon.win/radon/radgo/blob/main/radui/widget/navview.go#L311>)
+### func (\*NavView) DrawerOpen
 
 ```go
 func (n *NavView) DrawerOpen() bool
@@ -14437,7 +14437,7 @@ func (n *NavView) DrawerOpen() bool
 DrawerOpen reports whether the drawer is open.
 
 <a name="NavView.Event"></a>
-### func (\*NavView) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/navview.go#L527>)
+### func (\*NavView) Event
 
 ```go
 func (n *NavView) Event(e Event) bool
@@ -14446,7 +14446,7 @@ func (n *NavView) Event(e Event) bool
 Event takes Ctrl\+Page Down and Ctrl\+Page Up from anywhere inside, and Escape to close the drawer (Widget).
 
 <a name="NavView.ItemLabel"></a>
-### func (\*NavView) [ItemLabel](<https://git.radon.win/radon/radgo/blob/main/radui/widget/navview.go#L200>)
+### func (\*NavView) ItemLabel
 
 ```go
 func (n *NavView) ItemLabel(i int) string
@@ -14455,7 +14455,7 @@ func (n *NavView) ItemLabel(i int) string
 ItemLabel returns destination i's label. It panics if i is not in [0, Len).
 
 <a name="NavView.Len"></a>
-### func (\*NavView) [Len](<https://git.radon.win/radon/radgo/blob/main/radui/widget/navview.go#L196>)
+### func (\*NavView) Len
 
 ```go
 func (n *NavView) Len() int
@@ -14464,7 +14464,7 @@ func (n *NavView) Len() int
 Len returns the number of destinations (section titles not counted).
 
 <a name="NavView.Measure"></a>
-### func (\*NavView) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/navview.go#L401>)
+### func (\*NavView) Measure
 
 ```go
 func (n *NavView) Measure(c Constraints) Size
@@ -14473,7 +14473,7 @@ func (n *NavView) Measure(c Constraints) Size
 Measure returns the sidebar beside the largest page (Widget).
 
 <a name="NavView.Mode"></a>
-### func (\*NavView) [Mode](<https://git.radon.win/radon/radgo/blob/main/radui/widget/navview.go#L308>)
+### func (\*NavView) Mode
 
 ```go
 func (n *NavView) Mode() NavMode
@@ -14482,7 +14482,7 @@ func (n *NavView) Mode() NavMode
 Mode returns how the sidebar shows, as of the last layout.
 
 <a name="NavView.Page"></a>
-### func (\*NavView) [Page](<https://git.radon.win/radon/radgo/blob/main/radui/widget/navview.go#L203>)
+### func (\*NavView) Page
 
 ```go
 func (n *NavView) Page(i int) Widget
@@ -14491,7 +14491,7 @@ func (n *NavView) Page(i int) Widget
 Page returns destination i's page. It panics if i is not in [0, Len).
 
 <a name="NavView.Paint"></a>
-### func (\*NavView) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/navview.go#L487>)
+### func (\*NavView) Paint
 
 ```go
 func (n *NavView) Paint(p *Painter)
@@ -14500,7 +14500,7 @@ func (n *NavView) Paint(p *Painter)
 Paint draws the line beside the sidebar, or under the drawer's button strip (Widget).
 
 <a name="NavView.Select"></a>
-### func (\*NavView) [Select](<https://git.radon.win/radon/radgo/blob/main/radui/widget/navview.go#L229>)
+### func (\*NavView) Select
 
 ```go
 func (n *NavView) Select(i int)
@@ -14509,7 +14509,7 @@ func (n *NavView) Select(i int)
 Select shows destination i's page without calling OnChange. Values outside the destinations are ignored. If the keyboard focus was in the page shown before, it moves to the first widget in the new page that can take it, or else to the sidebar.
 
 <a name="NavView.Selected"></a>
-### func (\*NavView) [Selected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/navview.go#L223>)
+### func (\*NavView) Selected
 
 ```go
 func (n *NavView) Selected() int
@@ -14518,7 +14518,7 @@ func (n *NavView) Selected() int
 Selected returns the index of the destination shown, or \-1 when there are none.
 
 <a name="NavView.SetBadge"></a>
-### func (\*NavView) [SetBadge](<https://git.radon.win/radon/radgo/blob/main/radui/widget/navview.go#L212>)
+### func (\*NavView) SetBadge
 
 ```go
 func (n *NavView) SetBadge(i int, text string)
@@ -14527,7 +14527,7 @@ func (n *NavView) SetBadge(i int, text string)
 SetBadge shows text, such as an unread count, in a pill at the end of destination i (a dot on its icon when only icons show); "" removes it. It panics if i is not in [0, Len).
 
 <a name="NavView.SetCollapsed"></a>
-### func (\*NavView) [SetCollapsed](<https://git.radon.win/radon/radgo/blob/main/radui/widget/navview.go#L299>)
+### func (\*NavView) SetCollapsed
 
 ```go
 func (n *NavView) SetCollapsed(collapsed bool)
@@ -14536,7 +14536,7 @@ func (n *NavView) SetCollapsed(collapsed bool)
 SetCollapsed collapses the sidebar to icons, or expands it, without calling OnCollapse. While the width calls for icons only or a drawer (and NoAdapt is false), that wins; the choice shows again when the NavView is wide enough.
 
 <a name="NavView.SetDrawerOpen"></a>
-### func (\*NavView) [SetDrawerOpen](<https://git.radon.win/radon/radgo/blob/main/radui/widget/navview.go#L316>)
+### func (\*NavView) SetDrawerOpen
 
 ```go
 func (n *NavView) SetDrawerOpen(open bool)
@@ -14545,7 +14545,7 @@ func (n *NavView) SetDrawerOpen(open bool)
 SetDrawerOpen opens or closes the drawer. Opening it moves the keyboard focus into it; closing it moves the focus from it to the button that opens it. It does nothing unless Mode is NavDrawer.
 
 <a name="OverPainter"></a>
-## type [OverPainter](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L839-L843>)
+## type OverPainter
 
 OverPainter is implemented by containers that draw over their children after them (scroll bars, drop indicators). A view that scrolls inside such a container is repainted whole on every scroll instead of having its pixels copied, as only the container knows where it draws (a ScrollView's bars are known).
 
@@ -14558,7 +14558,7 @@ type OverPainter interface {
 ```
 
 <a name="Overflower"></a>
-## type [Overflower](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L829-L833>)
+## type Overflower
 
 Overflower is implemented by widgets that draw outside their rectangle (focus rings, shadows), up to 32 logical pixels, so the root does not cut them off or miss their damage.
 
@@ -14571,7 +14571,7 @@ type Overflower interface {
 ```
 
 <a name="Padding"></a>
-## type [Padding](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L499-L503>)
+## type Padding
 
 Padding wraps one child with insets. The zero Padding is usable: add the child with SetChildren.
 
@@ -14584,7 +14584,7 @@ type Padding struct {
 ```
 
 <a name="Padded"></a>
-### func [Padded](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L506>)
+### func Padded
 
 ```go
 func Padded(in Insets, w Widget) *Padding
@@ -14593,7 +14593,7 @@ func Padded(in Insets, w Widget) *Padding
 Padded wraps w in insets.
 
 <a name="Padding.Arrange"></a>
-### func (\*Padding) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L522>)
+### func (\*Padding) Arrange
 
 ```go
 func (p *Padding) Arrange()
@@ -14602,7 +14602,7 @@ func (p *Padding) Arrange()
 Arrange insets the child.
 
 <a name="Padding.Measure"></a>
-### func (\*Padding) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L513>)
+### func (\*Padding) Measure
 
 ```go
 func (p *Padding) Measure(c Constraints) Size
@@ -14611,7 +14611,7 @@ func (p *Padding) Measure(c Constraints) Size
 Measure adds the insets to the child's size.
 
 <a name="PageStack"></a>
-## type [PageStack](<https://git.radon.win/radon/radgo/blob/main/radui/widget/pagestack.go#L35-L55>)
+## type PageStack
 
 PageStack shows the top page of a stack of pages, under a header with a back button and the page's title: drill\-down navigation such as a settings category opening a sub\-page, or a folder opening an item. Push shows a new page; going back removes the top page and shows the one under it again, as it was left (its scroll position and field contents are kept, since its widgets are only hidden).
 
@@ -14635,7 +14635,7 @@ type PageStack struct {
 ```
 
 <a name="NewPageStack"></a>
-### func [NewPageStack](<https://git.radon.win/radon/radgo/blob/main/radui/widget/pagestack.go#L69>)
+### func NewPageStack
 
 ```go
 func NewPageStack(title string, first Widget) *PageStack
@@ -14677,7 +14677,7 @@ func main() {
 </details>
 
 <a name="PageStack.Access"></a>
-### func (\*PageStack) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/pagestack.go#L346>)
+### func (\*PageStack) Access
 
 ```go
 func (s *PageStack) Access(c *AccessContext)
@@ -14686,7 +14686,7 @@ func (s *PageStack) Access(c *AccessContext)
 Access describes the stack as a group named by the top page's title (Accessible).
 
 <a name="PageStack.Arrange"></a>
-### func (\*PageStack) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/pagestack.go#L305>)
+### func (\*PageStack) Arrange
 
 ```go
 func (s *PageStack) Arrange()
@@ -14695,7 +14695,7 @@ func (s *PageStack) Arrange()
 Arrange puts the header at the top and every page below it (Widget).
 
 <a name="PageStack.Event"></a>
-### func (\*PageStack) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/pagestack.go#L318>)
+### func (\*PageStack) Event
 
 ```go
 func (s *PageStack) Event(e Event) bool
@@ -14704,7 +14704,7 @@ func (s *PageStack) Event(e Event) bool
 Event goes back on the back key (Command\+[ on macOS, Alt\+Left elsewhere) and the mouse's back button (Widget).
 
 <a name="PageStack.HeaderHidden"></a>
-### func (\*PageStack) [HeaderHidden](<https://git.radon.win/radon/radgo/blob/main/radui/widget/pagestack.go#L117>)
+### func (\*PageStack) HeaderHidden
 
 ```go
 func (s *PageStack) HeaderHidden() bool
@@ -14713,7 +14713,7 @@ func (s *PageStack) HeaderHidden() bool
 HeaderHidden reports whether SetHeaderHidden hid the header.
 
 <a name="PageStack.Len"></a>
-### func (\*PageStack) [Len](<https://git.radon.win/radon/radgo/blob/main/radui/widget/pagestack.go#L91>)
+### func (\*PageStack) Len
 
 ```go
 func (s *PageStack) Len() int
@@ -14722,7 +14722,7 @@ func (s *PageStack) Len() int
 Len returns the number of pages on the stack.
 
 <a name="PageStack.Measure"></a>
-### func (\*PageStack) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/pagestack.go#L291>)
+### func (\*PageStack) Measure
 
 ```go
 func (s *PageStack) Measure(c Constraints) Size
@@ -14731,7 +14731,7 @@ func (s *PageStack) Measure(c Constraints) Size
 Measure returns the header's height above the largest page (Widget).
 
 <a name="PageStack.Page"></a>
-### func (\*PageStack) [Page](<https://git.radon.win/radon/radgo/blob/main/radui/widget/pagestack.go#L95>)
+### func (\*PageStack) Page
 
 ```go
 func (s *PageStack) Page(i int) Widget
@@ -14740,7 +14740,7 @@ func (s *PageStack) Page(i int) Widget
 Page returns page i, counted from the bottom (0 is the first page). It panics if i is not in [0, Len).
 
 <a name="PageStack.Pop"></a>
-### func (\*PageStack) [Pop](<https://git.radon.win/radon/radgo/blob/main/radui/widget/pagestack.go#L159>)
+### func (\*PageStack) Pop
 
 ```go
 func (s *PageStack) Pop() Widget
@@ -14749,7 +14749,7 @@ func (s *PageStack) Pop() Widget
 Pop removes the top page and shows the one under it, without calling OnBack, and returns the removed page (detached from the stack). It does nothing and returns nil when one page or none is left.
 
 <a name="PageStack.PopTo"></a>
-### func (\*PageStack) [PopTo](<https://git.radon.win/radon/radgo/blob/main/radui/widget/pagestack.go#L169>)
+### func (\*PageStack) PopTo
 
 ```go
 func (s *PageStack) PopTo(n int) []Widget
@@ -14758,7 +14758,7 @@ func (s *PageStack) PopTo(n int) []Widget
 PopTo removes pages until n are left (at least one), showing page n\-1, without calling OnBack. It returns the removed pages, the bottom\-most first, or nil when there were n or fewer.
 
 <a name="PageStack.Push"></a>
-### func (\*PageStack) [Push](<https://git.radon.win/radon/radgo/blob/main/radui/widget/pagestack.go#L133>)
+### func (\*PageStack) Push
 
 ```go
 func (s *PageStack) Push(title string, page Widget)
@@ -14767,7 +14767,7 @@ func (s *PageStack) Push(title string, page Widget)
 Push shows page on top of the stack, titled title, and keeps the page it covers hidden under it. The stack takes page as a child (a page that had another parent is removed from it). Pushing a page already on the stack, or nil, does nothing.
 
 <a name="PageStack.SetHeaderHidden"></a>
-### func (\*PageStack) [SetHeaderHidden](<https://git.radon.win/radon/radgo/blob/main/radui/widget/pagestack.go#L123>)
+### func (\*PageStack) SetHeaderHidden
 
 ```go
 func (s *PageStack) SetHeaderHidden(hidden bool)
@@ -14776,7 +14776,7 @@ func (s *PageStack) SetHeaderHidden(hidden bool)
 SetHeaderHidden hides or shows the header (the back button and the title), for an app that shows its own, such as a Wizard. The back key (Command\+[ on macOS, Alt\+Left elsewhere) and the mouse's back button still go back.
 
 <a name="PageStack.SetTitle"></a>
-### func (\*PageStack) [SetTitle](<https://git.radon.win/radon/radgo/blob/main/radui/widget/pagestack.go#L109>)
+### func (\*PageStack) SetTitle
 
 ```go
 func (s *PageStack) SetTitle(i int, title string)
@@ -14785,7 +14785,7 @@ func (s *PageStack) SetTitle(i int, title string)
 SetTitle changes page i's title. It panics if i is not in [0, Len).
 
 <a name="PageStack.Title"></a>
-### func (\*PageStack) [Title](<https://git.radon.win/radon/radgo/blob/main/radui/widget/pagestack.go#L106>)
+### func (\*PageStack) Title
 
 ```go
 func (s *PageStack) Title(i int) string
@@ -14794,7 +14794,7 @@ func (s *PageStack) Title(i int) string
 Title returns page i's title. It panics if i is not in [0, Len).
 
 <a name="PageStack.Top"></a>
-### func (\*PageStack) [Top](<https://git.radon.win/radon/radgo/blob/main/radui/widget/pagestack.go#L98>)
+### func (\*PageStack) Top
 
 ```go
 func (s *PageStack) Top() Widget
@@ -14803,7 +14803,7 @@ func (s *PageStack) Top() Widget
 Top returns the page shown, or nil when the stack is empty.
 
 <a name="Painter"></a>
-## type [Painter](<https://git.radon.win/radon/radgo/blob/main/radui/widget/painter.go#L18-L31>)
+## type Painter
 
 Painter draws widgets. Coordinates are logical pixels in the widget's own space; the canvas transform carries the window scale and the widget's position, so strokes and text land on device pixels as the rasterizer and text renderer decide.
 
@@ -14823,7 +14823,7 @@ type Painter struct {
 ```
 
 <a name="Painter.Check"></a>
-### func (\*Painter) [Check](<https://git.radon.win/radon/radgo/blob/main/radui/widget/painter.go#L254>)
+### func (\*Painter) Check
 
 ```go
 func (p *Painter) Check(r gfx.Rect, w float64, c gfx.Color)
@@ -14832,7 +14832,7 @@ func (p *Painter) Check(r gfx.Rect, w float64, c gfx.Color)
 Check draws a check mark inside the square r.
 
 <a name="Painter.Checkerboard"></a>
-### func (\*Painter) [Checkerboard](<https://git.radon.win/radon/radgo/blob/main/radui/widget/painter.go#L89>)
+### func (\*Painter) Checkerboard
 
 ```go
 func (p *Painter) Checkerboard(r gfx.Rect, rad, cell float64)
@@ -14841,7 +14841,7 @@ func (p *Painter) Checkerboard(r gfx.Rect, rad, cell float64)
 Checkerboard fills r, with corners of radius rad, with grey and white squares of size cell: the backdrop that shows a colour's transparency.
 
 <a name="Painter.Chevron"></a>
-### func (\*Painter) [Chevron](<https://git.radon.win/radon/radgo/blob/main/radui/widget/painter.go#L264>)
+### func (\*Painter) Chevron
 
 ```go
 func (p *Painter) Chevron(cx, cy, size float64, dir int, w float64, c gfx.Color)
@@ -14850,7 +14850,7 @@ func (p *Painter) Chevron(cx, cy, size float64, dir int, w float64, c gfx.Color)
 Chevron draws a small arrow head pointing in dir (0 right, 1 down, 2 left, 3 up) centered at (cx, cy).
 
 <a name="Painter.Clip"></a>
-### func (\*Painter) [Clip](<https://git.radon.win/radon/radgo/blob/main/radui/widget/painter.go#L54>)
+### func (\*Painter) Clip
 
 ```go
 func (p *Painter) Clip(r gfx.Rect)
@@ -14859,7 +14859,7 @@ func (p *Painter) Clip(r gfx.Rect)
 Clip narrows drawing to r.
 
 <a name="Painter.Direction"></a>
-### func (\*Painter) [Direction](<https://git.radon.win/radon/radgo/blob/main/radui/widget/painter.go#L37>)
+### func (\*Painter) Direction
 
 ```go
 func (p *Painter) Direction() Direction
@@ -14868,7 +14868,7 @@ func (p *Painter) Direction() Direction
 Direction returns the layout direction of the widget being painted, DirLTR or DirRTL (Base.Direction), so an Icon or a PaintRow callback can pick a right\-to\-left variant. A Painter made outside a Root's paint reports DirLTR.
 
 <a name="Painter.DrawLayout"></a>
-### func (\*Painter) [DrawLayout](<https://git.radon.win/radon/radgo/blob/main/radui/widget/painter.go#L233>)
+### func (\*Painter) DrawLayout
 
 ```go
 func (p *Painter) DrawLayout(l *text.Layout, x, y float64, c gfx.Color)
@@ -14877,7 +14877,7 @@ func (p *Painter) DrawLayout(l *text.Layout, x, y float64, c gfx.Color)
 DrawLayout draws laid\-out text with its top left at (x, y).
 
 <a name="Painter.DrawText"></a>
-### func (\*Painter) [DrawText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/painter.go#L238>)
+### func (\*Painter) DrawText
 
 ```go
 func (p *Painter) DrawText(f *text.Face, s string, x, y float64, c gfx.Color)
@@ -14886,7 +14886,7 @@ func (p *Painter) DrawText(f *text.Face, s string, x, y float64, c gfx.Color)
 DrawText draws one line of text with its top left at (x, y).
 
 <a name="Painter.Fill"></a>
-### func (\*Painter) [Fill](<https://git.radon.win/radon/radgo/blob/main/radui/widget/painter.go#L57>)
+### func (\*Painter) Fill
 
 ```go
 func (p *Painter) Fill(r gfx.Rect, c gfx.Color)
@@ -14895,7 +14895,7 @@ func (p *Painter) Fill(r gfx.Rect, c gfx.Color)
 Fill fills r.
 
 <a name="Painter.FillCircle"></a>
-### func (\*Painter) [FillCircle](<https://git.radon.win/radon/radgo/blob/main/radui/widget/painter.go#L146>)
+### func (\*Painter) FillCircle
 
 ```go
 func (p *Painter) FillCircle(cx, cy, r float64, c gfx.Color)
@@ -14904,7 +14904,7 @@ func (p *Painter) FillCircle(cx, cy, r float64, c gfx.Color)
 FillCircle fills a circle.
 
 <a name="Painter.FillRound"></a>
-### func (\*Painter) [FillRound](<https://git.radon.win/radon/radgo/blob/main/radui/widget/painter.go#L60>)
+### func (\*Painter) FillRound
 
 ```go
 func (p *Painter) FillRound(r gfx.Rect, rad float64, c gfx.Color)
@@ -14913,7 +14913,7 @@ func (p *Painter) FillRound(r gfx.Rect, rad float64, c gfx.Color)
 FillRound fills r with corners of radius rad.
 
 <a name="Painter.FillRoundPaint"></a>
-### func (\*Painter) [FillRoundPaint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/painter.go#L74>)
+### func (\*Painter) FillRoundPaint
 
 ```go
 func (p *Painter) FillRoundPaint(r gfx.Rect, rad float64, paint gfx.Paint)
@@ -14922,7 +14922,7 @@ func (p *Painter) FillRoundPaint(r gfx.Rect, rad float64, paint gfx.Paint)
 FillRoundPaint is FillRound with any paint, such as a gradient.
 
 <a name="Painter.FocusRing"></a>
-### func (\*Painter) [FocusRing](<https://git.radon.win/radon/radgo/blob/main/radui/widget/painter.go#L247>)
+### func (\*Painter) FocusRing
 
 ```go
 func (p *Painter) FocusRing(r gfx.Rect, rad float64)
@@ -14931,7 +14931,7 @@ func (p *Painter) FocusRing(r gfx.Rect, rad float64)
 FocusRing draws the keyboard focus indicator around r.
 
 <a name="Painter.Line"></a>
-### func (\*Painter) [Line](<https://git.radon.win/radon/radgo/blob/main/radui/widget/painter.go#L126>)
+### func (\*Painter) Line
 
 ```go
 func (p *Painter) Line(x0, y0, x1, y1, w float64, c gfx.Color)
@@ -14940,7 +14940,7 @@ func (p *Painter) Line(x0, y0, x1, y1, w float64, c gfx.Color)
 Line draws a line segment.
 
 <a name="Painter.Polyline"></a>
-### func (\*Painter) [Polyline](<https://git.radon.win/radon/radgo/blob/main/radui/widget/painter.go#L133>)
+### func (\*Painter) Polyline
 
 ```go
 func (p *Painter) Polyline(pts []gfx.Point, w float64, c gfx.Color)
@@ -14949,7 +14949,7 @@ func (p *Painter) Polyline(pts []gfx.Point, w float64, c gfx.Color)
 Polyline strokes connected points with round joins and caps.
 
 <a name="Painter.Restore"></a>
-### func (\*Painter) [Restore](<https://git.radon.win/radon/radgo/blob/main/radui/widget/painter.go#L48>)
+### func (\*Painter) Restore
 
 ```go
 func (p *Painter) Restore()
@@ -14958,7 +14958,7 @@ func (p *Painter) Restore()
 Restore pops the canvas state that Save pushed.
 
 <a name="Painter.Save"></a>
-### func (\*Painter) [Save](<https://git.radon.win/radon/radgo/blob/main/radui/widget/painter.go#L45>)
+### func (\*Painter) Save
 
 ```go
 func (p *Painter) Save()
@@ -14967,7 +14967,7 @@ func (p *Painter) Save()
 Save and Restore push and pop the transform and clip.
 
 <a name="Painter.Shadow"></a>
-### func (\*Painter) [Shadow](<https://git.radon.win/radon/radgo/blob/main/radui/widget/painter.go#L163>)
+### func (\*Painter) Shadow
 
 ```go
 func (p *Painter) Shadow(r gfx.Rect, rad, blur float64, c gfx.Color)
@@ -14976,7 +14976,7 @@ func (p *Painter) Shadow(r gfx.Rect, rad, blur float64, c gfx.Color)
 Shadow draws a soft drop shadow under a rounded rectangle: a Gaussian blur (σ = blur/2, as for CSS box\-shadow) of the shape, dropped by a third of the blur. Blurred masks are cached by size, so a menu or dialog that repaints does not blur again.
 
 <a name="Painter.StrokeCircle"></a>
-### func (\*Painter) [StrokeCircle](<https://git.radon.win/radon/radgo/blob/main/radui/widget/painter.go#L153>)
+### func (\*Painter) StrokeCircle
 
 ```go
 func (p *Painter) StrokeCircle(cx, cy, r, w float64, c gfx.Color)
@@ -14985,7 +14985,7 @@ func (p *Painter) StrokeCircle(cx, cy, r, w float64, c gfx.Color)
 StrokeCircle outlines a circle with the line inside radius r.
 
 <a name="Painter.StrokeRound"></a>
-### func (\*Painter) [StrokeRound](<https://git.radon.win/radon/radgo/blob/main/radui/widget/painter.go#L111>)
+### func (\*Painter) StrokeRound
 
 ```go
 func (p *Painter) StrokeRound(r gfx.Rect, rad, w float64, c gfx.Color)
@@ -14994,7 +14994,7 @@ func (p *Painter) StrokeRound(r gfx.Rect, rad, w float64, c gfx.Color)
 StrokeRound outlines r with a line of width w drawn inside it, so a 1\-pixel border is crisp at integer coordinates.
 
 <a name="Painter.Translate"></a>
-### func (\*Painter) [Translate](<https://git.radon.win/radon/radgo/blob/main/radui/widget/painter.go#L51>)
+### func (\*Painter) Translate
 
 ```go
 func (p *Painter) Translate(x, y float64)
@@ -15003,7 +15003,7 @@ func (p *Painter) Translate(x, y float64)
 Translate moves the origin.
 
 <a name="Palette"></a>
-## type [Palette](<https://git.radon.win/radon/radgo/blob/main/radui/widget/theme.go#L18-L50>)
+## type Palette
 
 Palette holds a theme's colors.
 
@@ -15044,7 +15044,7 @@ type Palette struct {
 ```
 
 <a name="Pane"></a>
-## type [Pane](<https://git.radon.win/radon/radgo/blob/main/radui/widget/panes.go#L14-L36>)
+## type Pane
 
 Pane is one pane of a Panes: its widget and how it is sized. See NewPanes.
 
@@ -15075,7 +15075,7 @@ type Pane struct {
 ```
 
 <a name="Panes"></a>
-## type [Panes](<https://git.radon.win/radon/radgo/blob/main/radui/widget/panes.go#L60-L82>)
+## type Panes
 
 Panes shows any number of widgets side by side (Horizontal) or one above the other (Vertical), with a divider between each two that can be dragged, or moved with the arrow keys once focused (Shift for big steps, Home and End to the ends). Double\-clicking a divider, or Enter on a focused one, puts the panes on either side of it back to the size they were given and expands them.
 
@@ -15102,7 +15102,7 @@ type Panes struct {
 ```
 
 <a name="NewPanes"></a>
-### func [NewPanes](<https://git.radon.win/radon/radgo/blob/main/radui/widget/panes.go#L118>)
+### func NewPanes
 
 ```go
 func NewPanes(axis Axis, panes ...Pane) *Panes
@@ -15153,7 +15153,7 @@ func main() {
 </details>
 
 <a name="Panes.Arrange"></a>
-### func (\*Panes) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/panes.go#L386>)
+### func (\*Panes) Arrange
 
 ```go
 func (p *Panes) Arrange()
@@ -15162,7 +15162,7 @@ func (p *Panes) Arrange()
 Arrange places the panes and dividers in the Panes' bounds (Widget).
 
 <a name="Panes.Collapsed"></a>
-### func (\*Panes) [Collapsed](<https://git.radon.win/radon/radgo/blob/main/radui/widget/panes.go#L207>)
+### func (\*Panes) Collapsed
 
 ```go
 func (p *Panes) Collapsed(i int) bool
@@ -15171,7 +15171,7 @@ func (p *Panes) Collapsed(i int) bool
 Collapsed reports whether pane i is collapsed; false for an i out of range.
 
 <a name="Panes.Len"></a>
-### func (\*Panes) [Len](<https://git.radon.win/radon/radgo/blob/main/radui/widget/panes.go#L177>)
+### func (\*Panes) Len
 
 ```go
 func (p *Panes) Len() int
@@ -15180,7 +15180,7 @@ func (p *Panes) Len() int
 Len returns the number of panes.
 
 <a name="Panes.Measure"></a>
-### func (\*Panes) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/panes.go#L361>)
+### func (\*Panes) Measure
 
 ```go
 func (p *Panes) Measure(c Constraints) Size
@@ -15189,7 +15189,7 @@ func (p *Panes) Measure(c Constraints) Size
 Measure returns the size the Panes wants within c (Widget): the expanded panes at their natural size or Min, a pane that is not Fill at its size, and the dividers.
 
 <a name="Panes.SetCollapsed"></a>
-### func (\*Panes) [SetCollapsed](<https://git.radon.win/radon/radgo/blob/main/radui/widget/panes.go#L213>)
+### func (\*Panes) SetCollapsed
 
 ```go
 func (p *Panes) SetCollapsed(i int, collapsed bool)
@@ -15198,7 +15198,7 @@ func (p *Panes) SetCollapsed(i int, collapsed bool)
 SetCollapsed collapses or expands pane i, keeping its size for when it expands, without calling OnChange. It ignores an i out of range.
 
 <a name="Panes.SetSizes"></a>
-### func (\*Panes) [SetSizes](<https://git.radon.win/radon/radgo/blob/main/radui/widget/panes.go#L193>)
+### func (\*Panes) SetSizes
 
 ```go
 func (p *Panes) SetSizes(sizes []float64)
@@ -15207,7 +15207,7 @@ func (p *Panes) SetSizes(sizes []float64)
 SetSizes sets each pane's size, as Sizes returns them, without calling OnChange. It does nothing unless len(sizes) is Len(); a size that is negative, infinite or not a number leaves its pane as it is.
 
 <a name="Panes.Sizes"></a>
-### func (\*Panes) [Sizes](<https://git.radon.win/radon/radgo/blob/main/radui/widget/panes.go#L182>)
+### func (\*Panes) Sizes
 
 ```go
 func (p *Panes) Sizes() []float64
@@ -15216,7 +15216,7 @@ func (p *Panes) Sizes() []float64
 Sizes returns each pane's size: in logical pixels, and for a Fill pane its share of the free room. A collapsed pane's is the size it will expand to. Pass the result to SetSizes to restore the layout.
 
 <a name="Panes.ToggleCollapsed"></a>
-### func (\*Panes) [ToggleCollapsed](<https://git.radon.win/radon/radgo/blob/main/radui/widget/panes.go#L223>)
+### func (\*Panes) ToggleCollapsed
 
 ```go
 func (p *Panes) ToggleCollapsed(i int)
@@ -15267,7 +15267,7 @@ false 300
 </details>
 
 <a name="ParagraphFormat"></a>
-## type [ParagraphFormat](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richdoc.go#L30-L65>)
+## type ParagraphFormat
 
 ParagraphFormat is the block\-level format of one paragraph of a RichEditor. The zero value is a plain paragraph.
 
@@ -15302,7 +15302,7 @@ type ParagraphFormat struct {
 ```
 
 <a name="PointerEvent"></a>
-## type [PointerEvent](<https://git.radon.win/radon/radgo/blob/main/radui/widget/events.go#L42-L60>)
+## type PointerEvent
 
 PointerEvent is pointer input. Pos is in the receiving widget's coordinates: (0, 0) is its top left corner.
 
@@ -15331,7 +15331,7 @@ type PointerEvent struct {
 ```
 
 <a name="PointerKind"></a>
-## type [PointerKind](<https://git.radon.win/radon/radgo/blob/main/radui/widget/events.go#L16>)
+## type PointerKind
 
 PointerKind distinguishes pointer events.
 
@@ -15361,7 +15361,7 @@ const (
 ```
 
 <a name="Poster"></a>
-## type [Poster](<https://git.radon.win/radon/radgo/blob/main/radui/widget/binding.go#L58-L62>)
+## type Poster
 
 Poster runs functions on a UI goroutine. \*Root is one: its Post runs a function at the Root's next Frame. Value.PostSet takes one, so a view model that is updated from other goroutines can be given its Root, or in tests anything that runs the functions in order on one goroutine.
 
@@ -15374,7 +15374,7 @@ type Poster interface {
 ```
 
 <a name="PrimarySelector"></a>
-## type [PrimarySelector](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L54-L60>)
+## type PrimarySelector
 
 PrimarySelector is implemented by hosts with a primary selection (the middle\-click paste of Linux desktops).
 
@@ -15389,7 +15389,7 @@ type PrimarySelector interface {
 ```
 
 <a name="ProgressBar"></a>
-## type [ProgressBar](<https://git.radon.win/radon/radgo/blob/main/radui/widget/slider.go#L249-L255>)
+## type ProgressBar
 
 ProgressBar shows how much of a task is done. The zero ProgressBar is usable and shows 0. In a right\-to\-left layout (Base.Direction) it fills from the right.
 
@@ -15401,7 +15401,7 @@ type ProgressBar struct {
 ```
 
 <a name="NewProgressBar"></a>
-### func [NewProgressBar](<https://git.radon.win/radon/radgo/blob/main/radui/widget/slider.go#L258>)
+### func NewProgressBar
 
 ```go
 func NewProgressBar(v float64) *ProgressBar
@@ -15410,7 +15410,7 @@ func NewProgressBar(v float64) *ProgressBar
 NewProgressBar returns a bar at v, clamped to 0 to 1.
 
 <a name="ProgressBar.Access"></a>
-### func (\*ProgressBar) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L761>)
+### func (\*ProgressBar) Access
 
 ```go
 func (b *ProgressBar) Access(c *AccessContext)
@@ -15419,7 +15419,7 @@ func (b *ProgressBar) Access(c *AccessContext)
 Access describes the ProgressBar to assistive technology (Accessible).
 
 <a name="ProgressBar.Attached"></a>
-### func (\*ProgressBar) [Attached](<https://git.radon.win/radon/radgo/blob/main/radui/widget/slider.go#L282>)
+### func (\*ProgressBar) Attached
 
 ```go
 func (b *ProgressBar) Attached()
@@ -15428,7 +15428,7 @@ func (b *ProgressBar) Attached()
 Attached starts the indeterminate animation if needed.
 
 <a name="ProgressBar.Measure"></a>
-### func (\*ProgressBar) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/slider.go#L311>)
+### func (\*ProgressBar) Measure
 
 ```go
 func (b *ProgressBar) Measure(c Constraints) Size
@@ -15437,7 +15437,7 @@ func (b *ProgressBar) Measure(c Constraints) Size
 Measure returns the size the ProgressBar wants within c (Widget).
 
 <a name="ProgressBar.Paint"></a>
-### func (\*ProgressBar) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/slider.go#L316>)
+### func (\*ProgressBar) Paint
 
 ```go
 func (b *ProgressBar) Paint(p *Painter)
@@ -15446,7 +15446,7 @@ func (b *ProgressBar) Paint(p *Painter)
 Paint draws the ProgressBar (Widget).
 
 <a name="ProgressBar.SetValue"></a>
-### func (\*ProgressBar) [SetValue](<https://git.radon.win/radon/radgo/blob/main/radui/widget/slider.go#L264>)
+### func (\*ProgressBar) SetValue
 
 ```go
 func (b *ProgressBar) SetValue(v float64)
@@ -15455,7 +15455,7 @@ func (b *ProgressBar) SetValue(v float64)
 SetValue sets the fraction done; a negative value makes the bar indeterminate (animated).
 
 <a name="ProgressBar.Value"></a>
-### func (\*ProgressBar) [Value](<https://git.radon.win/radon/radgo/blob/main/radui/widget/slider.go#L279>)
+### func (\*ProgressBar) Value
 
 ```go
 func (b *ProgressBar) Value() float64
@@ -15464,7 +15464,7 @@ func (b *ProgressBar) Value() float64
 Value returns the fraction done, or \-1 when indeterminate.
 
 <a name="Radio"></a>
-## type [Radio](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toggle.go#L329-L333>)
+## type Radio
 
 Radio is one option of a RadioGroup, made by RadioGroup.NewRadio. Down and Right move to the next radio, Up and Left to the previous, wrapping at the ends.
 
@@ -15475,7 +15475,7 @@ type Radio struct {
 ```
 
 <a name="Radio.Checked"></a>
-### func (\*Radio) [Checked](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toggle.go#L355>)
+### func (\*Radio) Checked
 
 ```go
 func (r *Radio) Checked() bool
@@ -15484,7 +15484,7 @@ func (r *Radio) Checked() bool
 Checked reports whether this radio is the selected one.
 
 <a name="Radio.Event"></a>
-### func (\*Radio) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toggle.go#L360>)
+### func (\*Radio) Event
 
 ```go
 func (r *Radio) Event(e Event) bool
@@ -15493,7 +15493,7 @@ func (r *Radio) Event(e Event) bool
 Event adds arrow keys, which move the selection within the group: Down and Right to the next radio, Up and Left to the previous. In a right\-to\-left subtree Left and Right swap, following the mirrored row.
 
 <a name="RadioGroup"></a>
-## type [RadioGroup](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toggle.go#L284-L293>)
+## type RadioGroup
 
 RadioGroup ties Radios together so that one at a time is selected.
 
@@ -15513,7 +15513,7 @@ type RadioGroup struct {
 ```
 
 <a name="NewRadioGroup"></a>
-### func [NewRadioGroup](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toggle.go#L296>)
+### func NewRadioGroup
 
 ```go
 func NewRadioGroup(onChange func(int)) *RadioGroup
@@ -15522,7 +15522,7 @@ func NewRadioGroup(onChange func(int)) *RadioGroup
 NewRadioGroup returns a group with nothing selected.
 
 <a name="RadioGroup.BindSelected"></a>
-### func (\*RadioGroup) [BindSelected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toggle.go#L322>)
+### func (\*RadioGroup) BindSelected
 
 ```go
 func (g *RadioGroup) BindSelected(v *Value[int]) (unbind func())
@@ -15531,7 +15531,7 @@ func (g *RadioGroup) BindSelected(v *Value[int]) (unbind func())
 BindSelected keeps the group's selected index and v in step until unbind: the group selects v's value now and whenever it changes (\-1 for none, as Select), and the user's choices set v before OnChange is called. Binding again (or BindSelected(nil)) ends the previous binding. See Bind.
 
 <a name="RadioGroup.NewRadio"></a>
-### func (\*RadioGroup) [NewRadio](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toggle.go#L336>)
+### func (\*RadioGroup) NewRadio
 
 ```go
 func (g *RadioGroup) NewRadio(label string) *Radio
@@ -15540,7 +15540,7 @@ func (g *RadioGroup) NewRadio(label string) *Radio
 NewRadio returns a radio button added to g.
 
 <a name="RadioGroup.Select"></a>
-### func (\*RadioGroup) [Select](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toggle.go#L304>)
+### func (\*RadioGroup) Select
 
 ```go
 func (g *RadioGroup) Select(i int)
@@ -15549,7 +15549,7 @@ func (g *RadioGroup) Select(i int)
 Select selects radio i without calling OnChange (\-1 clears).
 
 <a name="RadioGroup.Selected"></a>
-### func (\*RadioGroup) [Selected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toggle.go#L301>)
+### func (\*RadioGroup) Selected
 
 ```go
 func (g *RadioGroup) Selected() int
@@ -15558,7 +15558,7 @@ func (g *RadioGroup) Selected() int
 Selected returns the selected index, or \-1.
 
 <a name="RichEditor"></a>
-## type [RichEditor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L82-L172>)
+## type RichEditor
 
 RichEditor edits styled text: bold, italic, strikethrough and code, links and pictures, in paragraphs, headings, lists, quotes and code blocks. It reads and writes Markdown, Blocks and HTML. Use it from the UI goroutine. Make one with NewRichEditor; the zero RichEditor is not usable.
 
@@ -15635,7 +15635,7 @@ type RichEditor struct {
 ```
 
 <a name="NewRichEditor"></a>
-### func [NewRichEditor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L175>)
+### func NewRichEditor
 
 ```go
 func NewRichEditor(opt *RichEditorOptions) *RichEditor
@@ -15644,7 +15644,7 @@ func NewRichEditor(opt *RichEditorOptions) *RichEditor
 NewRichEditor returns an empty RichEditor.
 
 <a name="RichEditor.Arrange"></a>
-### func (\*RichEditor) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L226>)
+### func (\*RichEditor) Arrange
 
 ```go
 func (e *RichEditor) Arrange()
@@ -15653,7 +15653,7 @@ func (e *RichEditor) Arrange()
 Arrange gives the editing area the whole editor (Widget).
 
 <a name="RichEditor.Blocks"></a>
-### func (\*RichEditor) [Blocks](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L261>)
+### func (\*RichEditor) Blocks
 
 ```go
 func (e *RichEditor) Blocks() []Block
@@ -15662,7 +15662,7 @@ func (e *RichEditor) Blocks() []Block
 Blocks returns the content as DocView blocks (MarkdownBlocks of the Markdown tree). Their source ranges are zero.
 
 <a name="RichEditor.CanRedo"></a>
-### func (\*RichEditor) [CanRedo](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L807>)
+### func (\*RichEditor) CanRedo
 
 ```go
 func (e *RichEditor) CanRedo() bool
@@ -15671,7 +15671,7 @@ func (e *RichEditor) CanRedo() bool
 CanRedo reports whether there is a change to redo.
 
 <a name="RichEditor.CanUndo"></a>
-### func (\*RichEditor) [CanUndo](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L804>)
+### func (\*RichEditor) CanUndo
 
 ```go
 func (e *RichEditor) CanUndo() bool
@@ -15680,7 +15680,7 @@ func (e *RichEditor) CanUndo() bool
 CanUndo reports whether there is a change to undo.
 
 <a name="RichEditor.CaretRect"></a>
-### func (\*RichEditor) [CaretRect](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L827>)
+### func (\*RichEditor) CaretRect
 
 ```go
 func (e *RichEditor) CaretRect() gfx.Rect
@@ -15689,7 +15689,7 @@ func (e *RichEditor) CaretRect() gfx.Rect
 CaretRect returns the caret in window coordinates. It is empty while the editor is not in a Root.
 
 <a name="RichEditor.Copy"></a>
-### func (\*RichEditor) [Copy](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richclip.go#L49>)
+### func (\*RichEditor) Copy
 
 ```go
 func (e *RichEditor) Copy()
@@ -15698,7 +15698,7 @@ func (e *RichEditor) Copy()
 Copy puts the selection on the clipboard as Markdown (text/markdown), HTML and plain text, as Primary\+C does.
 
 <a name="RichEditor.Cut"></a>
-### func (\*RichEditor) [Cut](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richclip.go#L69>)
+### func (\*RichEditor) Cut
 
 ```go
 func (e *RichEditor) Cut()
@@ -15707,7 +15707,7 @@ func (e *RichEditor) Cut()
 Cut moves the selection to the clipboard, as Primary\+X does.
 
 <a name="RichEditor.EditMenu"></a>
-### func (\*RichEditor) [EditMenu](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richpaint.go#L634>)
+### func (\*RichEditor) EditMenu
 
 ```go
 func (e *RichEditor) EditMenu() []*MenuItem
@@ -15716,7 +15716,7 @@ func (e *RichEditor) EditMenu() []*MenuItem
 EditMenu returns the editor's context menu: Undo, Redo, Cut, Copy, Paste and Select All, then Open Link, Edit Link and Remove Link when the caret is in a link. Set Base.ContextMenu to a function that adds items of its own (spelling suggestions, say) to these.
 
 <a name="RichEditor.Focus"></a>
-### func (\*RichEditor) [Focus](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L235>)
+### func (\*RichEditor) Focus
 
 ```go
 func (e *RichEditor) Focus()
@@ -15725,7 +15725,7 @@ func (e *RichEditor) Focus()
 Focus gives the editor the keyboard focus.
 
 <a name="RichEditor.Format"></a>
-### func (\*RichEditor) [Format](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L947>)
+### func (\*RichEditor) Format
 
 ```go
 func (e *RichEditor) Format() TextFormat
@@ -15734,7 +15734,7 @@ func (e *RichEditor) Format() TextFormat
 Format returns the formats all of the selection has, or the typing format at a bare caret, for toolbar buttons.
 
 <a name="RichEditor.FormatActions"></a>
-### func (\*RichEditor) [FormatActions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richpaint.go#L488>)
+### func (\*RichEditor) FormatActions
 
 ```go
 func (e *RichEditor) FormatActions() []*Action
@@ -15743,7 +15743,7 @@ func (e *RichEditor) FormatActions() []*Action
 FormatActions returns the editor's format actions, made once: Bold (Primary\+B), Italic (Primary\+I), Strikethrough (Primary\+Shift\+X), Code (Primary\+E), Link (Primary\+K), Heading 1 to 3 (Primary\+Alt\+1 to 3), Paragraph (Primary\+Alt\+0), Numbered List (Primary\+Shift\+7), Bulleted List (Primary\+Shift\+8), Checklist (Primary\+Shift\+9), Quote and Code Block (no key). Their IDs are "format.bold", "format.italic", "format.strikethrough", "format.code", "format.link", "format.heading1" to "format.heading3", "format.paragraph", "format.numberedList", "format.bulletedList", "format.checklist", "format.quote" and "format.codeBlock". Bold, Italic, Strikethrough, Code, Link, Heading 1, the lists and Quote have the icons of the same names in package icon (Heading 1 has icon.Heading, Bulleted List icon.List). All but Link are checkable and follow the selection. The shortcuts work while the editor has the focus; change them with SetShortcuts. On Windows, which reads AltGr as Ctrl\+Alt, shortcuts with Ctrl\+Alt are left to typing, so the heading and paragraph keys work there only from a menu or a toolbar that runs them; SetShortcuts can give them other keys. A tool button (Action.ToolButton) takes the keyboard when clicked: wrap OnRun to give it back with Focus, as examples/composer does.
 
 <a name="RichEditor.HTML"></a>
-### func (\*RichEditor) [HTML](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L257>)
+### func (\*RichEditor) HTML
 
 ```go
 func (e *RichEditor) HTML() string
@@ -15752,7 +15752,7 @@ func (e *RichEditor) HTML() string
 HTML returns the content as an HTML fragment, as markdown.RenderHTML writes it with SafeHTML set: raw HTML and unsafe links are left out.
 
 <a name="RichEditor.IndentList"></a>
-### func (\*RichEditor) [IndentList](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L1198>)
+### func (\*RichEditor) IndentList
 
 ```go
 func (e *RichEditor) IndentList()
@@ -15761,7 +15761,7 @@ func (e *RichEditor) IndentList()
 IndentList moves the selection's list items a level deeper, at most one below the item before: Markdown has no deeper form, so the first item of a list stays where it is. Kept source in the selection stays as it is.
 
 <a name="RichEditor.InsertImage"></a>
-### func (\*RichEditor) [InsertImage](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L888>)
+### func (\*RichEditor) InsertImage
 
 ```go
 func (e *RichEditor) InsertImage(alt string, im InlineImage)
@@ -15770,7 +15770,7 @@ func (e *RichEditor) InsertImage(alt string, im InlineImage)
 InsertImage inserts picture im, with alternative text alt, at the caret. In a code block it inserts alt instead.
 
 <a name="RichEditor.InsertLink"></a>
-### func (\*RichEditor) [InsertLink](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L1113>)
+### func (\*RichEditor) InsertLink
 
 ```go
 func (e *RichEditor) InsertLink(label string, target any)
@@ -15779,7 +15779,7 @@ func (e *RichEditor) InsertLink(label string, target any)
 InsertLink inserts label, linked to target, at the caret. An empty label inserts the target, when it is a string.
 
 <a name="RichEditor.InsertText"></a>
-### func (\*RichEditor) [InsertText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L881>)
+### func (\*RichEditor) InsertText
 
 ```go
 func (e *RichEditor) InsertText(s string)
@@ -15788,7 +15788,7 @@ func (e *RichEditor) InsertText(s string)
 InsertText inserts s at the caret, over the selection, in the typing format.
 
 <a name="RichEditor.IsCode"></a>
-### func (\*RichEditor) [IsCode](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L540>)
+### func (\*RichEditor) IsCode
 
 ```go
 func (e *RichEditor) IsCode(start, end int) bool
@@ -15797,7 +15797,7 @@ func (e *RichEditor) IsCode(start, end int) bool
 IsCode reports whether any of bytes [start, end) of Text is code (a code span or block), Markdown kept as source or raw HTML: text that is not prose. With start equal to end it looks at the character there.
 
 <a name="RichEditor.IsEmpty"></a>
-### func (\*RichEditor) [IsEmpty](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L249>)
+### func (\*RichEditor) IsEmpty
 
 ```go
 func (e *RichEditor) IsEmpty() bool
@@ -15806,7 +15806,7 @@ func (e *RichEditor) IsEmpty() bool
 IsEmpty reports whether the editor holds no text.
 
 <a name="RichEditor.LinkAt"></a>
-### func (\*RichEditor) [LinkAt](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L1075>)
+### func (\*RichEditor) LinkAt
 
 ```go
 func (e *RichEditor) LinkAt(i int) (target any, start, end int, ok bool)
@@ -15815,7 +15815,7 @@ func (e *RichEditor) LinkAt(i int) (target any, start, end int, ok bool)
 LinkAt returns the link around byte offset i and its range.
 
 <a name="RichEditor.Markdown"></a>
-### func (\*RichEditor) [Markdown](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L252>)
+### func (\*RichEditor) Markdown
 
 ```go
 func (e *RichEditor) Markdown() string
@@ -15824,7 +15824,7 @@ func (e *RichEditor) Markdown() string
 Markdown returns the content as Markdown.
 
 <a name="RichEditor.MaxLength"></a>
-### func (\*RichEditor) [MaxLength](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L823>)
+### func (\*RichEditor) MaxLength
 
 ```go
 func (e *RichEditor) MaxLength() int
@@ -15833,7 +15833,7 @@ func (e *RichEditor) MaxLength() int
 MaxLength returns the limit SetMaxLength set.
 
 <a name="RichEditor.Measure"></a>
-### func (\*RichEditor) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L220>)
+### func (\*RichEditor) Measure
 
 ```go
 func (e *RichEditor) Measure(c Constraints) Size
@@ -15842,7 +15842,7 @@ func (e *RichEditor) Measure(c Constraints) Size
 Measure returns the size the editor wants (Widget).
 
 <a name="RichEditor.OutdentList"></a>
-### func (\*RichEditor) [OutdentList](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L1221>)
+### func (\*RichEditor) OutdentList
 
 ```go
 func (e *RichEditor) OutdentList()
@@ -15851,7 +15851,7 @@ func (e *RichEditor) OutdentList()
 OutdentList moves the selection's list items a level out; a top\-level item becomes a paragraph. Kept source in the selection stays as it is.
 
 <a name="RichEditor.Paint"></a>
-### func (\*RichEditor) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L232>)
+### func (\*RichEditor) Paint
 
 ```go
 func (e *RichEditor) Paint(*Painter)
@@ -15860,7 +15860,7 @@ func (e *RichEditor) Paint(*Painter)
 Paint draws nothing: the editing area draws the text (Widget).
 
 <a name="RichEditor.ParagraphFormat"></a>
-### func (\*RichEditor) [ParagraphFormat](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L1128>)
+### func (\*RichEditor) ParagraphFormat
 
 ```go
 func (e *RichEditor) ParagraphFormat() ParagraphFormat
@@ -15869,7 +15869,7 @@ func (e *RichEditor) ParagraphFormat() ParagraphFormat
 ParagraphFormat returns the format of the caret's paragraph.
 
 <a name="RichEditor.Paste"></a>
-### func (\*RichEditor) [Paste](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richclip.go#L83>)
+### func (\*RichEditor) Paste
 
 ```go
 func (e *RichEditor) Paste()
@@ -15878,7 +15878,7 @@ func (e *RichEditor) Paste()
 Paste inserts the clipboard's content at the caret, as Primary\+V does: Markdown (text/markdown), else HTML, else a picture (OnPasteImage), else plain text (Markdown with PasteMarkdown). Inside a code block it pastes plain text. On Linux, what another program copied goes in after Paste returned, when that program has sent it.
 
 <a name="RichEditor.PasteText"></a>
-### func (\*RichEditor) [PasteText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richclip.go#L136>)
+### func (\*RichEditor) PasteText
 
 ```go
 func (e *RichEditor) PasteText()
@@ -15887,7 +15887,7 @@ func (e *RichEditor) PasteText()
 PasteText inserts the clipboard's text without formats, as Primary\+Shift\+V does. It goes in when Paste's would.
 
 <a name="RichEditor.PlainText"></a>
-### func (\*RichEditor) [PlainText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L243>)
+### func (\*RichEditor) PlainText
 
 ```go
 func (e *RichEditor) PlainText() string
@@ -15896,7 +15896,7 @@ func (e *RichEditor) PlainText() string
 PlainText is Text for people: line breaks as '\\n', pictures as their alternative text. It is what a plain\-text copy writes.
 
 <a name="RichEditor.ReadOnly"></a>
-### func (\*RichEditor) [ReadOnly](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L816>)
+### func (\*RichEditor) ReadOnly
 
 ```go
 func (e *RichEditor) ReadOnly() bool
@@ -15905,7 +15905,7 @@ func (e *RichEditor) ReadOnly() bool
 ReadOnly reports whether the editor is read\-only.
 
 <a name="RichEditor.Redo"></a>
-### func (\*RichEditor) [Redo](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L801>)
+### func (\*RichEditor) Redo
 
 ```go
 func (e *RichEditor) Redo()
@@ -15914,7 +15914,7 @@ func (e *RichEditor) Redo()
 Redo does again what Undo took back.
 
 <a name="RichEditor.Replace"></a>
-### func (\*RichEditor) [Replace](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L858>)
+### func (\*RichEditor) Replace
 
 ```go
 func (e *RichEditor) Replace(start, end int, s string)
@@ -15923,7 +15923,7 @@ func (e *RichEditor) Replace(start, end int, s string)
 Replace replaces bytes [start, end) of Text with s as one undo step, as a program's edit: the caret and selection stay on their text. s takes the formats and link of the text it replaces (the first character's, where that has several), or of the text it is put after. OnChange is called. Like SetMarkdown it works in a read\-only editor. A Replace that would make the text longer than SetMaxLength allows is refused whole, as TextArea.Replace is. An offset inside a multi\-byte character moves back to its start.
 
 <a name="RichEditor.Restyle"></a>
-### func (\*RichEditor) [Restyle](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L535>)
+### func (\*RichEditor) Restyle
 
 ```go
 func (e *RichEditor) Restyle()
@@ -15932,7 +15932,7 @@ func (e *RichEditor) Restyle()
 Restyle asks the styler for every paragraph's styles again, after they changed without an edit.
 
 <a name="RichEditor.Select"></a>
-### func (\*RichEditor) [Select](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L792>)
+### func (\*RichEditor) Select
 
 ```go
 func (e *RichEditor) Select(anchor, caret int)
@@ -15941,7 +15941,7 @@ func (e *RichEditor) Select(anchor, caret int)
 Select sets the selection from anchor to caret.
 
 <a name="RichEditor.SelectAll"></a>
-### func (\*RichEditor) [SelectAll](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L795>)
+### func (\*RichEditor) SelectAll
 
 ```go
 func (e *RichEditor) SelectAll()
@@ -15950,7 +15950,7 @@ func (e *RichEditor) SelectAll()
 SelectAll selects everything.
 
 <a name="RichEditor.Selection"></a>
-### func (\*RichEditor) [Selection](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L789>)
+### func (\*RichEditor) Selection
 
 ```go
 func (e *RichEditor) Selection() (start, end int)
@@ -15959,7 +15959,7 @@ func (e *RichEditor) Selection() (start, end int)
 Selection returns the selection's byte range; start equals end for a bare caret.
 
 <a name="RichEditor.SetBlocks"></a>
-### func (\*RichEditor) [SetBlocks](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L290>)
+### func (\*RichEditor) SetBlocks
 
 ```go
 func (e *RichEditor) SetBlocks(blocks []Block)
@@ -15968,7 +15968,7 @@ func (e *RichEditor) SetBlocks(blocks []Block)
 SetBlocks replaces the content with blocks. Span fields with no Markdown form (Size, Scale, Color, Muted, Background, Underline, Position) are dropped; a table or rule is kept as Markdown source. It clears the undo history.
 
 <a name="RichEditor.SetLink"></a>
-### func (\*RichEditor) [SetLink](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L1085>)
+### func (\*RichEditor) SetLink
 
 ```go
 func (e *RichEditor) SetLink(target any)
@@ -15977,7 +15977,7 @@ func (e *RichEditor) SetLink(target any)
 SetLink links the selection (or, at a bare caret inside a link, the whole link) to target; nil removes the link. Markdown writes a string target as the link's destination and any other target as plain text. Code blocks and kept source take no links. A link title read from Markdown stays while the destination does. One undo step, none when nothing changes; nothing in a read\-only editor.
 
 <a name="RichEditor.SetMarkdown"></a>
-### func (\*RichEditor) [SetMarkdown](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L280>)
+### func (\*RichEditor) SetMarkdown
 
 ```go
 func (e *RichEditor) SetMarkdown(src string) error
@@ -15986,7 +15986,7 @@ func (e *RichEditor) SetMarkdown(src string) error
 SetMarkdown replaces the content with Markdown src. For a document cut at a limit it sets what was read and returns markdown.ParseErr's error. It is not an undo step: it clears the undo history.
 
 <a name="RichEditor.SetMaxLength"></a>
-### func (\*RichEditor) [SetMaxLength](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L820>)
+### func (\*RichEditor) SetMaxLength
 
 ```go
 func (e *RichEditor) SetMaxLength(n int)
@@ -15995,7 +15995,7 @@ func (e *RichEditor) SetMaxLength(n int)
 SetMaxLength limits Text to n code points, as TextArea.SetMaxLength does; 0 means no limit.
 
 <a name="RichEditor.SetParagraphFormat"></a>
-### func (\*RichEditor) [SetParagraphFormat](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L1142>)
+### func (\*RichEditor) SetParagraphFormat
 
 ```go
 func (e *RichEditor) SetParagraphFormat(f ParagraphFormat)
@@ -16004,7 +16004,7 @@ func (e *RichEditor) SetParagraphFormat(f ParagraphFormat)
 SetParagraphFormat sets the format of every paragraph the selection touches. Source is ignored: setting a format turns kept source into plain text. One undo step; nothing in a read\-only editor (as for IndentList and OutdentList).
 
 <a name="RichEditor.SetReadOnly"></a>
-### func (\*RichEditor) [SetReadOnly](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L810>)
+### func (\*RichEditor) SetReadOnly
 
 ```go
 func (e *RichEditor) SetReadOnly(ro bool)
@@ -16013,7 +16013,7 @@ func (e *RichEditor) SetReadOnly(ro bool)
 SetReadOnly makes the editor read\-only, or editable again.
 
 <a name="RichEditor.SetStyler"></a>
-### func (\*RichEditor) [SetStyler](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L528>)
+### func (\*RichEditor) SetStyler
 
 ```go
 func (e *RichEditor) SetStyler(s TextStyler)
@@ -16022,7 +16022,7 @@ func (e *RichEditor) SetStyler(s TextStyler)
 SetStyler sets the styler that marks the text, such as a spellcheck.Checker, or nil for none. Its lines are the paragraphs of Text. Colours, backgrounds, lines and wavy underlines are drawn over the text's formats; Bold and Italic are ignored. Nothing is drawn in code, kept source and raw HTML (IsCode), and a wavy underline that reaches into them is left out whole. The styler is told the current text at once, as TextArea.SetStyler tells it.
 
 <a name="RichEditor.ShowLinkEditor"></a>
-### func (\*RichEditor) [ShowLinkEditor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richclip.go#L410>)
+### func (\*RichEditor) ShowLinkEditor
 
 ```go
 func (e *RichEditor) ShowLinkEditor()
@@ -16031,7 +16031,7 @@ func (e *RichEditor) ShowLinkEditor()
 ShowLinkEditor opens a popover with Text and Address fields for the link at the caret, or for the selection, as Primary\+K does. A selection is offered the link it starts in. Apply sets the link (and the text, when changed); Remove Link takes it off. An address left as it was keeps the link's title and an app's own target, and Apply with nothing to change just closes. Both do nothing when the text changed while the popover was open, and give the keyboard to the editor.
 
 <a name="RichEditor.Styler"></a>
-### func (\*RichEditor) [Styler](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L531>)
+### func (\*RichEditor) Styler
 
 ```go
 func (e *RichEditor) Styler() TextStyler
@@ -16040,7 +16040,7 @@ func (e *RichEditor) Styler() TextStyler
 Styler returns the styler set with SetStyler.
 
 <a name="RichEditor.Text"></a>
-### func (\*RichEditor) [Text](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L239>)
+### func (\*RichEditor) Text
 
 ```go
 func (e *RichEditor) Text() string
@@ -16049,7 +16049,7 @@ func (e *RichEditor) Text() string
 Text returns the editing text: paragraphs joined by '\\n', hard line breaks as U\+2028, pictures as U\+FFFC.
 
 <a name="RichEditor.TextAt"></a>
-### func (\*RichEditor) [TextAt](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L835>)
+### func (\*RichEditor) TextAt
 
 ```go
 func (e *RichEditor) TextAt(p gfx.Point) int
@@ -16058,7 +16058,7 @@ func (e *RichEditor) TextAt(p gfx.Point) int
 TextAt returns the byte offset nearest p, in the editor's coordinates.
 
 <a name="RichEditor.TextRect"></a>
-### func (\*RichEditor) [TextRect](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L831>)
+### func (\*RichEditor) TextRect
 
 ```go
 func (e *RichEditor) TextRect(i int) gfx.Rect
@@ -16067,7 +16067,7 @@ func (e *RichEditor) TextRect(i int) gfx.Rect
 TextRect returns the caret rectangle before byte offset i, in the editor's coordinates as scrolled.
 
 <a name="RichEditor.ToggleFormat"></a>
-### func (\*RichEditor) [ToggleFormat](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L985>)
+### func (\*RichEditor) ToggleFormat
 
 ```go
 func (e *RichEditor) ToggleFormat(f TextFormat)
@@ -16076,7 +16076,7 @@ func (e *RichEditor) ToggleFormat(f TextFormat)
 ToggleFormat sets f on the selection, or clears it when all of the selection has it; at a bare caret it changes the typing format. One undo step. Code blocks and kept source take no formats. It does nothing in a read\-only editor.
 
 <a name="RichEditor.Undo"></a>
-### func (\*RichEditor) [Undo](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L798>)
+### func (\*RichEditor) Undo
 
 ```go
 func (e *RichEditor) Undo()
@@ -16085,7 +16085,7 @@ func (e *RichEditor) Undo()
 Undo takes back the last change.
 
 <a name="RichEditorOptions"></a>
-## type [RichEditorOptions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richeditor.go#L21-L26>)
+## type RichEditorOptions
 
 RichEditorOptions configures NewRichEditor. Nil means the defaults.
 
@@ -16099,7 +16099,7 @@ type RichEditorOptions struct {
 ```
 
 <a name="RichText"></a>
-## type [RichText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L160-L198>)
+## type RichText
 
 RichText is a wrapped paragraph of spans in several styles: bold, italic, code, sizes, colours and links. With Selectable set, the text can be selected with the pointer (double click for a word, triple for everything) and copied with Ctrl\+C.
 
@@ -16125,7 +16125,7 @@ type RichText struct {
 ```
 
 <a name="NewRichText"></a>
-### func [NewRichText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L208>)
+### func NewRichText
 
 ```go
 func NewRichText(spans ...Span) *RichText
@@ -16134,7 +16134,7 @@ func NewRichText(spans ...Span) *RichText
 NewRichText returns a paragraph of spans.
 
 <a name="RichText.Access"></a>
-### func (\*RichText) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtextaccess.go#L76>)
+### func (\*RichText) Access
 
 ```go
 func (t *RichText) Access(c *AccessContext)
@@ -16143,7 +16143,7 @@ func (t *RichText) Access(c *AccessContext)
 Access describes the paragraph as a label holding its text, with its links as link nodes and its pictures as image nodes named by their alternative text (pictures with none are decorative and left out; a linked picture is a link node). In the label's text each picture reads as its alternative text. The text says what is bold, italic, struck through, code or a heading.
 
 <a name="RichText.AccessRequest"></a>
-### func (\*RichText) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtextaccess.go#L100>)
+### func (\*RichText) AccessRequest
 
 ```go
 func (t *RichText) AccessRequest(key int, r a11y.Request) bool
@@ -16152,7 +16152,7 @@ func (t *RichText) AccessRequest(key int, r a11y.Request) bool
 AccessRequest follows a link, or selects text.
 
 <a name="RichText.Arrange"></a>
-### func (\*RichText) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L354>)
+### func (\*RichText) Arrange
 
 ```go
 func (t *RichText) Arrange()
@@ -16161,7 +16161,7 @@ func (t *RichText) Arrange()
 Arrange places the RichText's children in its bounds (Widget).
 
 <a name="RichText.Cursor"></a>
-### func (\*RichText) [Cursor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L476>)
+### func (\*RichText) Cursor
 
 ```go
 func (t *RichText) Cursor() window.Cursor
@@ -16170,7 +16170,7 @@ func (t *RichText) Cursor() window.Cursor
 Cursor is a hand over links and the text cursor over selectable text.
 
 <a name="RichText.Event"></a>
-### func (\*RichText) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L504>)
+### func (\*RichText) Event
 
 ```go
 func (t *RichText) Event(e Event) bool
@@ -16179,7 +16179,7 @@ func (t *RichText) Event(e Event) bool
 Event handles an input event for the RichText and reports whether it used it (Widget).
 
 <a name="RichText.LineBreaks"></a>
-### func (\*RichText) [LineBreaks](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L626>)
+### func (\*RichText) LineBreaks
 
 ```go
 func (t *RichText) LineBreaks() []float64
@@ -16188,7 +16188,7 @@ func (t *RichText) LineBreaks() []float64
 LineBreaks returns the heights, in the widget's coordinates, between its lines of text: where it can be split across pages.
 
 <a name="RichText.Links"></a>
-### func (\*RichText) [Links](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L598>)
+### func (\*RichText) Links
 
 ```go
 func (t *RichText) Links() []TextLink
@@ -16197,7 +16197,7 @@ func (t *RichText) Links() []TextLink
 Links returns the areas of the text's links, as laid out at the widget's width: for exporting them (as PDF link annotations, say) or for drawing custom hover effects.
 
 <a name="RichText.Measure"></a>
-### func (\*RichText) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L338>)
+### func (\*RichText) Measure
 
 ```go
 func (t *RichText) Measure(c Constraints) Size
@@ -16206,7 +16206,7 @@ func (t *RichText) Measure(c Constraints) Size
 Measure returns the size the RichText wants within c (Widget).
 
 <a name="RichText.Paint"></a>
-### func (\*RichText) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L357>)
+### func (\*RichText) Paint
 
 ```go
 func (t *RichText) Paint(p *Painter)
@@ -16215,7 +16215,7 @@ func (t *RichText) Paint(p *Painter)
 Paint draws the RichText (Widget).
 
 <a name="RichText.Select"></a>
-### func (\*RichText) [Select](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L271>)
+### func (\*RichText) Select
 
 ```go
 func (t *RichText) Select(start, end int)
@@ -16224,7 +16224,7 @@ func (t *RichText) Select(start, end int)
 Select selects bytes [start, end) of Text.
 
 <a name="RichText.SelectedText"></a>
-### func (\*RichText) [SelectedText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L279>)
+### func (\*RichText) SelectedText
 
 ```go
 func (t *RichText) SelectedText() string
@@ -16233,7 +16233,7 @@ func (t *RichText) SelectedText() string
 SelectedText returns the selected text, with the alternative text of each selected picture in its place.
 
 <a name="RichText.Selection"></a>
-### func (\*RichText) [Selection](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L266>)
+### func (\*RichText) Selection
 
 ```go
 func (t *RichText) Selection() (start, end int)
@@ -16242,7 +16242,7 @@ func (t *RichText) Selection() (start, end int)
 Selection returns the selected byte range of Text; start == end when nothing is selected.
 
 <a name="RichText.SetSpans"></a>
-### func (\*RichText) [SetSpans](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L216>)
+### func (\*RichText) SetSpans
 
 ```go
 func (t *RichText) SetSpans(spans ...Span)
@@ -16251,7 +16251,7 @@ func (t *RichText) SetSpans(spans ...Span)
 SetSpans replaces the content and clears the selection.
 
 <a name="RichText.Spans"></a>
-### func (\*RichText) [Spans](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L213>)
+### func (\*RichText) Spans
 
 ```go
 func (t *RichText) Spans() []Span
@@ -16260,7 +16260,7 @@ func (t *RichText) Spans() []Span
 Spans returns the spans.
 
 <a name="RichText.Text"></a>
-### func (\*RichText) [Text](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L228>)
+### func (\*RichText) Text
 
 ```go
 func (t *RichText) Text() string
@@ -16269,7 +16269,7 @@ func (t *RichText) Text() string
 Text returns the plain text of all spans, the text that Selection and Select count in. A span showing a picture (Span.Image) counts as U\+FFFC, text.ObjectReplacement; one whose picture is not there yet counts as its Text.
 
 <a name="RichText.ThemeChanged"></a>
-### func (\*RichText) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L287>)
+### func (\*RichText) ThemeChanged
 
 ```go
 func (t *RichText) ThemeChanged()
@@ -16278,7 +16278,7 @@ func (t *RichText) ThemeChanged()
 ThemeChanged drops the layout.
 
 <a name="Root"></a>
-## type [Root](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L223-L572>)
+## type Root
 
 Root binds a widget tree to a window. Make one with NewRoot; the zero Root is not usable. It is not safe for concurrent use: call it from the goroutine that polls the window (Post hands work to it).
 
@@ -16407,7 +16407,7 @@ type Root struct {
 ```
 
 <a name="NewDialogRoot"></a>
-### func [NewDialogRoot](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialogroot.go#L195>)
+### func NewDialogRoot
 
 ```go
 func NewDialogRoot(app *window.App, theme *Theme) *Root
@@ -16504,7 +16504,7 @@ func main() {
 </details>
 
 <a name="NewRoot"></a>
-### func [NewRoot](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L578>)
+### func NewRoot
 
 ```go
 func NewRoot(h Host, t *Theme) *Root
@@ -16513,7 +16513,7 @@ func NewRoot(h Host, t *Theme) *Root
 NewRoot returns a Root drawing into h with theme t; neither may be nil. FollowSystem and NativePopups start on, so t's Scheme holds only until the desktop states a light or dark preference (see FollowSystem); call SetFollowSystem(false) to keep it.
 
 <a name="Root.AccessTree"></a>
-### func (\*Root) [AccessTree](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L144>)
+### func (\*Root) AccessTree
 
 ```go
 func (r *Root) AccessTree(title string) *a11y.Tree
@@ -16526,7 +16526,7 @@ Builds after the first reuse the nodes of widgets that have not been invalidated
 Geometry in the tree is in the host's logical pixels, as the a11y package wants: under a UI scale (SetUIScale) it is the widgets' window coordinates times the scale.
 
 <a name="Root.ActionByID"></a>
-### func (\*Root) [ActionByID](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L447>)
+### func (\*Root) ActionByID
 
 ```go
 func (r *Root) ActionByID(id string) *Action
@@ -16535,7 +16535,7 @@ func (r *Root) ActionByID(id string) *Action
 ActionByID returns the first registered action with id, or nil. An empty id finds nothing.
 
 <a name="Root.Actions"></a>
-### func (\*Root) [Actions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L443>)
+### func (\*Root) Actions
 
 ```go
 func (r *Root) Actions() []*Action
@@ -16544,7 +16544,7 @@ func (r *Root) Actions() []*Action
 Actions returns the registered actions in the order they were added. The slice is a copy.
 
 <a name="Root.AddActions"></a>
-### func (\*Root) [AddActions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L426>)
+### func (\*Root) AddActions
 
 ```go
 func (r *Root) AddActions(actions ...*Action)
@@ -16601,7 +16601,7 @@ func main() {
 </details>
 
 <a name="Root.After"></a>
-### func (\*Root) [After](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L1955>)
+### func (\*Root) After
 
 ```go
 func (r *Root) After(d time.Duration, fn func()) (cancel func())
@@ -16610,7 +16610,7 @@ func (r *Root) After(d time.Duration, fn func()) (cancel func())
 After runs fn on the Root's goroutine once d has passed (from Frame, or Run's loop). It returns a function that cancels it. A timer does not outlive the Root's window: those still waiting when the window has closed are dropped and never run.
 
 <a name="Root.AfterClose"></a>
-### func (\*Root) [AfterClose](<https://git.radon.win/radon/radgo/blob/main/radui/widget/afterclose.go#L17>)
+### func (\*Root) AfterClose
 
 ```go
 func (r *Root) AfterClose(fn func()) (stop func())
@@ -16619,7 +16619,7 @@ func (r *Root) AfterClose(fn func()) (stop func())
 AfterClose arranges for fn to run once r's window has closed, however it closed: in the Root's next Step(nil), which Run and RunApp's loops call, and for a Host that only has a Close method, inside Root.Close. Once App.Quit was called nothing runs, whether the window closed in that turn of the loop or RunApp closes it as it returns: the app is ending. It returns a function that drops fn. A widget that keeps state across windows, such as dock.Dock, uses it: a closed window's widgets are not detached, so Detacher tells them nothing. Call it on the UI goroutine.
 
 <a name="Root.Alert"></a>
-### func (\*Root) [Alert](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialog.go#L327>)
+### func (\*Root) Alert
 
 ```go
 func (r *Root) Alert(title, message string, onOK func()) *Dialog
@@ -16628,7 +16628,7 @@ func (r *Root) Alert(title, message string, onOK func()) *Dialog
 Alert shows a message with an OK button (the Root's Strings.OK). OK and Escape close it and call onOK, if set. A program with no window of its own uses the Root of NewDialogRoot.
 
 <a name="Root.Animate"></a>
-### func (\*Root) [Animate](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L1966>)
+### func (\*Root) Animate
 
 ```go
 func (r *Root) Animate(fn func(now time.Time) bool) (stop func())
@@ -16637,7 +16637,7 @@ func (r *Root) Animate(fn func(now time.Time) bool) (stop func())
 Animate calls fn once per displayed frame, with the frame time, until it returns false. fn should Invalidate what it changes. It returns a function that stops the animation. A closed window displays no frames, so an animation ends, without another call, when the Root's window closes.
 
 <a name="Root.Announce"></a>
-### func (\*Root) [Announce](<https://git.radon.win/radon/radgo/blob/main/radui/widget/announce.go#L39>)
+### func (\*Root) Announce
 
 ```go
 func (r *Root) Announce(text string, p a11y.Politeness)
@@ -16684,7 +16684,7 @@ func main() {
 </details>
 
 <a name="Root.App"></a>
-### func (\*Root) [App](<https://git.radon.win/radon/radgo/blob/main/radui/widget/appwindows.go#L98>)
+### func (\*Root) App
 
 ```go
 func (r *Root) App() *App
@@ -16693,7 +16693,7 @@ func (r *Root) App() *App
 App returns the App that RunApp runs the Root in, or nil for a Root made with NewRoot, which no App serves.
 
 <a name="Root.BeginDrag"></a>
-### func (\*Root) [BeginDrag](<https://git.radon.win/radon/radgo/blob/main/radui/widget/drag.go#L355>)
+### func (\*Root) BeginDrag
 
 ```go
 func (r *Root) BeginDrag(d *Drag) bool
@@ -16704,7 +16704,7 @@ BeginDrag starts dragging d inside the window; call it from a PointerMove while 
 A drag that left the window and was let go is over when a later one begins, even if the program it was dropped on has not said what it did with it (Wayland sets no time limit for that): its OnEnd gets DragNone, so a source that moves keeps its data. While its end may still be on its way, BeginDrag returns false instead.
 
 <a name="Root.Clipboard"></a>
-### func (\*Root) [Clipboard](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L1441>)
+### func (\*Root) Clipboard
 
 ```go
 func (r *Root) Clipboard() string
@@ -16713,7 +16713,7 @@ func (r *Root) Clipboard() string
 Clipboard returns the clipboard's text, or "" when it holds none. Without a Clipboarder host the Root keeps a clipboard of its own.
 
 <a name="Root.ClipboardData"></a>
-### func (\*Root) [ClipboardData](<https://git.radon.win/radon/radgo/blob/main/radui/widget/clipdata.go#L94>)
+### func (\*Root) ClipboardData
 
 ```go
 func (r *Root) ClipboardData(mime string) ([]byte, bool)
@@ -16722,7 +16722,7 @@ func (r *Root) ClipboardData(mime string) ([]byte, bool)
 ClipboardData reads one MIME type from the clipboard (window.App.ClipboardData).
 
 <a name="Root.ClipboardTypes"></a>
-### func (\*Root) [ClipboardTypes](<https://git.radon.win/radon/radgo/blob/main/radui/widget/clipdata.go#L69>)
+### func (\*Root) ClipboardTypes
 
 ```go
 func (r *Root) ClipboardTypes() []string
@@ -16731,7 +16731,7 @@ func (r *Root) ClipboardTypes() []string
 ClipboardTypes lists the MIME types on the clipboard, window.MimeText first when it holds text (window.App.ClipboardTypes).
 
 <a name="Root.Close"></a>
-### func (\*Root) [Close](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L643>)
+### func (\*Root) Close
 
 ```go
 func (r *Root) Close()
@@ -16758,7 +16758,7 @@ root.OnClose = func() bool {
 On a Host that is not a \*window.Window, Close calls the Host's Close method, if it has one, when OnClose allows, and asks OnClose on every call. On a window, Close does nothing once the window is closed. Call it on the UI goroutine, from a callback such as a button's or a menu item's.
 
 <a name="Root.Confirm"></a>
-### func (\*Root) [Confirm](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialog.go#L348>)
+### func (\*Root) Confirm
 
 ```go
 func (r *Root) Confirm(title, message, confirm, cancel string, onResult func(bool)) *Dialog
@@ -16767,7 +16767,7 @@ func (r *Root) Confirm(title, message, confirm, cancel string, onResult func(boo
 Confirm asks a yes/no question; onResult, if set, gets true for the confirm button and false for the cancel button or Escape. confirm and cancel label the buttons ("" for the Root's Strings.OK and Strings.Cancel). The dialog closes itself. The keyboard focus starts on the cancel button, so that an Enter meant for something else confirms nothing; Tab moves it to the confirm button. A program with no window of its own uses the Root of NewDialogRoot.
 
 <a name="Root.Content"></a>
-### func (\*Root) [Content](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L757>)
+### func (\*Root) Content
 
 ```go
 func (r *Root) Content() Widget
@@ -16776,7 +16776,7 @@ func (r *Root) Content() Widget
 Content returns the widget tree set by SetContent, or nil.
 
 <a name="Root.CursorChanged"></a>
-### func (\*Root) [CursorChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L3241>)
+### func (\*Root) CursorChanged
 
 ```go
 func (r *Root) CursorChanged()
@@ -16785,7 +16785,7 @@ func (r *Root) CursorChanged()
 CursorChanged re\-reads the cursor of the widgets under the pointer; call it when a widget's Cursor method would now answer differently.
 
 <a name="Root.Deadline"></a>
-### func (\*Root) [Deadline](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L1977>)
+### func (\*Root) Deadline
 
 ```go
 func (r *Root) Deadline() time.Duration
@@ -16794,7 +16794,7 @@ func (r *Root) Deadline() time.Duration
 Deadline returns how long the loop may sleep before the Root needs Frame again: 0 when there is work now, \-1 when only input can create work. It is \-1 once the Root's window has closed: no Frame runs for it any more, and Post wakes the loop itself.
 
 <a name="Root.Direction"></a>
-### func (\*Root) [Direction](<https://git.radon.win/radon/radgo/blob/main/radui/widget/direction.go#L57>)
+### func (\*Root) Direction
 
 ```go
 func (r *Root) Direction() Direction
@@ -16803,7 +16803,7 @@ func (r *Root) Direction() Direction
 Direction returns the Root's layout direction: DirLTR unless SetDirection chose DirRTL.
 
 <a name="Root.Dragging"></a>
-### func (\*Root) [Dragging](<https://git.radon.win/radon/radgo/blob/main/radui/widget/drag.go#L400>)
+### func (\*Root) Dragging
 
 ```go
 func (r *Root) Dragging() *Drag
@@ -16812,7 +16812,7 @@ func (r *Root) Dragging() *Drag
 Dragging returns the drag running in or over the window, or nil. A drag that was let go is no longer one, also while its files are still to come (window.DropEvent.Released).
 
 <a name="Root.DropTarget"></a>
-### func (\*Root) [DropTarget](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L1492>)
+### func (\*Root) DropTarget
 
 ```go
 func (r *Root) DropTarget() Widget
@@ -16821,7 +16821,7 @@ func (r *Root) DropTarget() Widget
 DropTarget returns the widget a drag is over that would take it, or nil; widgets can use it to highlight themselves. While a drop waits for its data (window.DropEvent.Released) and no drag runs, it is the widget that was dropped on.
 
 <a name="Root.Focus"></a>
-### func (\*Root) [Focus](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L985>)
+### func (\*Root) Focus
 
 ```go
 func (r *Root) Focus() Widget
@@ -16830,7 +16830,7 @@ func (r *Root) Focus() Widget
 Focus returns the focused widget, or nil.
 
 <a name="Root.FocusOrder"></a>
-### func (\*Root) [FocusOrder](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L1243>)
+### func (\*Root) FocusOrder
 
 ```go
 func (r *Root) FocusOrder() []Widget
@@ -16839,7 +16839,7 @@ func (r *Root) FocusOrder() []Widget
 FocusOrder returns the widgets Tab moves the keyboard focus through, in order: the focusable widgets of the top layer that takes the keyboard (or of the content) in tree order, skipping hidden, disabled and empty ones, with each radio group one stop (its checked radio, or the focused one, or its first). Debugging tools such as widget/inspect show it.
 
 <a name="Root.Frame"></a>
-### func (\*Root) [Frame](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L2301>)
+### func (\*Root) Frame
 
 ```go
 func (r *Root) Frame() error
@@ -16850,7 +16850,7 @@ Frame runs due timers and animations, lays out, and paints and presents a frame 
 The error is the host's: a failed Present or PresentDamage of the window, or of a popup window. The frame has been painted by then, and the Root is still usable; Run stops at the first such error.
 
 <a name="Root.Go"></a>
-### func (\*Root) [Go](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L90>)
+### func (\*Root) Go
 
 ```go
 func (r *Root) Go(ctx context.Context, fn TaskFunc, opt *TaskOptions) *Task
@@ -16931,7 +16931,7 @@ func main() {
 </details>
 
 <a name="Root.Handle"></a>
-### func (\*Root) [Handle](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L2754>)
+### func (\*Root) Handle
 
 ```go
 func (r *Root) Handle(ev window.Event)
@@ -16946,7 +16946,7 @@ If a field that was composing with an input method loses the focus while the eve
 While a text widget's paste is on its way from another program (Linux), input waits for it, at most 2 seconds: Handle returns at once and the widgets get it after the paste.
 
 <a name="Root.HandleAccess"></a>
-### func (\*Root) [HandleAccess](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L543>)
+### func (\*Root) HandleAccess
 
 ```go
 func (r *Root) HandleAccess(req a11y.Request)
@@ -16955,7 +16955,7 @@ func (r *Root) HandleAccess(req a11y.Request)
 HandleAccess carries out an assistive technology's request, as returned by an a11y.Adapter's OnRequest, for a node of the tree AccessTree last returned. Requests for a node that is gone, or for a widget that is disabled or hidden, or inside one, or covered by a modal layer or a dialog window (ShowDialogWindow), are ignored, as clicks and keys would be; nothing reports that. A request for a table's cell acts on its row. a11y.ScrollTo and a11y.ScrollBy scroll the widget at once, and a11y.ScrollIntoView shows the node without moving the focus or the selection. Call it on the UI goroutine (widget.Run posts requests there).
 
 <a name="Root.Host"></a>
-### func (\*Root) [Host](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L684>)
+### func (\*Root) Host
 
 ```go
 func (r *Root) Host() Host
@@ -16964,7 +16964,7 @@ func (r *Root) Host() Host
 Host returns the Host the Root was made with: the window, or an offscreen host for tests and printing.
 
 <a name="Root.Invalidate"></a>
-### func (\*Root) [Invalidate](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L842>)
+### func (\*Root) Invalidate
 
 ```go
 func (r *Root) Invalidate()
@@ -16973,7 +16973,7 @@ func (r *Root) Invalidate()
 Invalidate repaints the whole window.
 
 <a name="Root.Layers"></a>
-### func (\*Root) [Layers](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L980>)
+### func (\*Root) Layers
 
 ```go
 func (r *Root) Layers() []*Layer
@@ -16982,7 +16982,7 @@ func (r *Root) Layers() []*Layer
 Layers returns the layers, bottom first.
 
 <a name="Root.Layout"></a>
-### func (\*Root) [Layout](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L2122>)
+### func (\*Root) Layout
 
 ```go
 func (r *Root) Layout()
@@ -16991,7 +16991,7 @@ func (r *Root) Layout()
 Layout measures and arranges the tree now if anything asked for it. Frame calls it; call it yourself to read sizes before painting.
 
 <a name="Root.Locale"></a>
-### func (\*Root) [Locale](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L727>)
+### func (\*Root) Locale
 
 ```go
 func (r *Root) Locale() locale.Tag
@@ -17002,7 +17002,7 @@ Locale returns the locale widgets use for dates, numbers and names, such as the 
 Built\-in text (Strings) has its own default: the environment's messages locale (the LANGUAGE list, then LC\_ALL, LC\_MESSAGES or LANG, as gettext reads them), so a desktop set to English messages with another language's dates keeps English text. Once SetLocale is called both follow its locale. On Windows and macOS these variables are usually unset, so both default to en\-US there: an app that wants the user's language calls SetLocale for now.
 
 <a name="Root.Mods"></a>
-### func (\*Root) [Mods](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L3052>)
+### func (\*Root) Mods
 
 ```go
 func (r *Root) Mods() window.Mods
@@ -17011,7 +17011,7 @@ func (r *Root) Mods() window.Mods
 Mods returns the modifier keys held at the last input event.
 
 <a name="Root.OpenToolWindow"></a>
-### func (\*Root) [OpenToolWindow](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toolwindow.go#L110>)
+### func (\*Root) OpenToolWindow
 
 ```go
 func (r *Root) OpenToolWindow(content Widget, o *ToolWindowOptions) (*Root, error)
@@ -17024,7 +17024,7 @@ The window opens opaque, also when r's window is translucent (window.Options.Tra
 Close it with Window().Close(); it also closes with r's window. Once closed, its content is taken out of it (SetContent(nil)), so the widget can be shown again elsewhere; content that OnClose already put elsewhere stays there. It returns ErrNoToolWindow when r's host is not a \*window.Window, and window.NewWindow's error (such as window.ErrBadOwner for a hidden window) when the window cannot open; then content is not attached anywhere. content must not be in a widget tree (a Root, or another widget's children): take it out first, or OpenToolWindow returns an error and opens nothing. Call it on the UI goroutine.
 
 <a name="Root.Paint"></a>
-### func (\*Root) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L2537>)
+### func (\*Root) Paint
 
 ```go
 func (r *Root) Paint(c gfx.Canvas)
@@ -17033,7 +17033,7 @@ func (r *Root) Paint(c gfx.Canvas)
 Paint draws the whole tree onto c, which must be the window's size times its scale. Frame uses it; tests and screenshots can too.
 
 <a name="Root.PaintContent"></a>
-### func (\*Root) [PaintContent](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L2549>)
+### func (\*Root) PaintContent
 
 ```go
 func (r *Root) PaintContent(c gfx.Canvas, view gfx.Rect)
@@ -17042,7 +17042,7 @@ func (r *Root) PaintContent(c gfx.Canvas, view gfx.Rect)
 PaintContent paints the part of the content widget inside view (logical units) onto c under c's current transform: no window background, no layers, no change to the transform. It is for printing and exporting, as package widget/pdfexport does: set c's transform to place view, then call PaintContent for each page.
 
 <a name="Root.Pointer"></a>
-### func (\*Root) [Pointer](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L3055>)
+### func (\*Root) Pointer
 
 ```go
 func (r *Root) Pointer() gfx.Point
@@ -17051,7 +17051,7 @@ func (r *Root) Pointer() gfx.Point
 Pointer returns the last pointer position in window coordinates.
 
 <a name="Root.Pop"></a>
-### func (\*Root) [Pop](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L926>)
+### func (\*Root) Pop
 
 ```go
 func (r *Root) Pop(l *Layer)
@@ -17064,7 +17064,7 @@ The focus goes back to the widget that had it when l was pushed if the focus was
 When l is not the top layer, the next keyboard\-taking layer above it takes over l's saved focus if its own pointed into l or was nil, so closing layers out of order still ends on a widget that can have the keyboard. Popping a layer that is not shown does nothing.
 
 <a name="Root.PopupMenu"></a>
-### func (\*Root) [PopupMenu](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menu.go#L722>)
+### func (\*Root) PopupMenu
 
 ```go
 func (r *Root) PopupMenu(items []*MenuItem, pos gfx.Point, onClose func()) (close func())
@@ -17073,7 +17073,7 @@ func (r *Root) PopupMenu(items []*MenuItem, pos gfx.Point, onClose func()) (clos
 PopupMenu shows items as a menu with its top left at pos (window coordinates), moved to fit inside the window. It returns a function that closes it; it also closes on a click outside, Escape, or when an item is chosen. onClose, if set, runs when it closes.
 
 <a name="Root.PopupMenuAt"></a>
-### func (\*Root) [PopupMenuAt](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menu.go#L729>)
+### func (\*Root) PopupMenuAt
 
 ```go
 func (r *Root) PopupMenuAt(items []*MenuItem, anchor gfx.Rect, side window.PopupSide, onClose func()) (close func())
@@ -17082,7 +17082,7 @@ func (r *Root) PopupMenuAt(items []*MenuItem, anchor gfx.Rect, side window.Popup
 PopupMenuAt shows items as a menu next to anchor (window coordinates) on side, such as below the button that opened it. It flips to the other side where there is no room. Otherwise it is PopupMenu.
 
 <a name="Root.Post"></a>
-### func (\*Root) [Post](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L1882>)
+### func (\*Root) Post
 
 ```go
 func (r *Root) Post(fn func())
@@ -17093,7 +17093,7 @@ Post runs fn on the root's goroutine at its next Frame. Unlike the Root's other 
 A goroutine cannot know that the user has just closed the window, so fn still runs once the Root's window has closed, at the next Step(nil) (Run's loop, while the app has another window open): fn can release what the goroutine held and update what other windows share. Nothing is drawn for a closed window, and timers and animations fn starts on its Root are dropped. Nothing runs fn once the loop has ended, so after the app's last window closes, functions posted and not yet run never are.
 
 <a name="Root.PrimarySelection"></a>
-### func (\*Root) [PrimarySelection](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L1460>)
+### func (\*Root) PrimarySelection
 
 ```go
 func (r *Root) PrimarySelection() string
@@ -17102,7 +17102,7 @@ func (r *Root) PrimarySelection() string
 PrimarySelection returns the primary selection.
 
 <a name="Root.Prompt"></a>
-### func (\*Root) [Prompt](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialog.go#L297>)
+### func (\*Root) Prompt
 
 ```go
 func (r *Root) Prompt(title, message, initial, confirm string, onResult func(text string, ok bool)) *Dialog
@@ -17111,7 +17111,7 @@ func (r *Root) Prompt(title, message, initial, confirm string, onResult func(tex
 Prompt asks for a line of text, such as a new name: message (may be empty) above a field holding initial, all selected. onResult gets the text and true for the confirm button or Enter, or false when cancelled. confirm labels the confirm button ("" for the Root's Strings.OK). The dialog closes itself. A program with no window of its own uses the Root of NewDialogRoot.
 
 <a name="Root.Push"></a>
-### func (\*Root) [Push](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L861>)
+### func (\*Root) Push
 
 ```go
 func (r *Root) Push(l *Layer)
@@ -17122,7 +17122,7 @@ Push shows l above the content and every layer already shown. The Root takes l.W
 A layer that takes the keyboard (not an Overlay, not a tooltip) remembers the focused widget for Pop. A Modal layer also clears the focus when it is on a widget below the layer, so keys cannot reach what the layer covers; Tab then moves into the layer. It closes the menus that are open, which would lie over it or be stuck below it, and dismisses the popovers, except those that the user's input opened it from: a button in a popover that asks "Delete?", also once a task (Go) or file dialog that the button started is done, but not from a goroutine's Post. Push does not focus anything in the layer itself: call Focus on one of its widgets, or let the user press Tab.
 
 <a name="Root.ReducedMotion"></a>
-### func (\*Root) [ReducedMotion](<https://git.radon.win/radon/radgo/blob/main/radui/widget/anim.go#L168>)
+### func (\*Root) ReducedMotion
 
 ```go
 func (r *Root) ReducedMotion() bool
@@ -17168,7 +17168,7 @@ func main() {
 </details>
 
 <a name="Root.RemoveActions"></a>
-### func (\*Root) [RemoveActions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L435>)
+### func (\*Root) RemoveActions
 
 ```go
 func (r *Root) RemoveActions(actions ...*Action)
@@ -17177,7 +17177,7 @@ func (r *Root) RemoveActions(actions ...*Action)
 RemoveActions takes actions out of the Root's registered actions.
 
 <a name="Root.RequestClipboard"></a>
-### func (\*Root) [RequestClipboard](<https://git.radon.win/radon/radgo/blob/main/radui/widget/clipdata.go#L131>)
+### func (\*Root) RequestClipboard
 
 ```go
 func (r *Root) RequestClipboard(q window.ClipboardRequest, done func(window.ClipboardEvent)) (cancel func())
@@ -17188,7 +17188,7 @@ RequestClipboard reads the clipboard without making the window wait for the prog
 When the host is not a ClipboardRequester, the clipboard is read as ClipboardData and PrimarySelection do, and done is called before RequestClipboard returns.
 
 <a name="Root.ResetZoom"></a>
-### func (\*Root) [ResetZoom](<https://git.radon.win/radon/radgo/blob/main/radui/widget/uiscale.go#L106>)
+### func (\*Root) ResetZoom
 
 ```go
 func (r *Root) ResetZoom()
@@ -17197,7 +17197,7 @@ func (r *Root) ResetZoom()
 ResetZoom sets the UI scale back to 1. The desktop's text size, if followed, still applies.
 
 <a name="Root.SetClipboard"></a>
-### func (\*Root) [SetClipboard](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L1431>)
+### func (\*Root) SetClipboard
 
 ```go
 func (r *Root) SetClipboard(s string)
@@ -17206,7 +17206,7 @@ func (r *Root) SetClipboard(s string)
 SetClipboard puts text on the clipboard (the Root's own clipboard when the host has none).
 
 <a name="Root.SetClipboardData"></a>
-### func (\*Root) [SetClipboardData](<https://git.radon.win/radon/radgo/blob/main/radui/widget/clipdata.go#L42>)
+### func (\*Root) SetClipboardData
 
 ```go
 func (r *Root) SetClipboardData(data map[string][]byte) error
@@ -17215,7 +17215,7 @@ func (r *Root) SetClipboardData(data map[string][]byte) error
 SetClipboardData puts data, keyed by MIME type, on the clipboard (window.App.SetClipboardData). On a host whose clipboard holds only text, window.MimeText goes there and the call returns an error matching errors.ErrUnsupported for the rest; without a clipboard host the Root keeps everything itself, as it keeps text.
 
 <a name="Root.SetContent"></a>
-### func (\*Root) [SetContent](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L762>)
+### func (\*Root) SetContent
 
 ```go
 func (r *Root) SetContent(w Widget)
@@ -17224,7 +17224,7 @@ func (r *Root) SetContent(w Widget)
 SetContent makes w the root of the widget tree, detaching the old one (which the caller may reuse), and relayouts. A nil w leaves the window empty.
 
 <a name="Root.SetDialogOwner"></a>
-### func (\*Root) [SetDialogOwner](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialogroot.go#L126>)
+### func (\*Root) SetDialogOwner
 
 ```go
 func (r *Root) SetDialogOwner(w *window.Window)
@@ -17239,7 +17239,7 @@ Closing w closes its dialogs, and then each one's OnCancel is posted, so Alert's
 Experimental: new in 1.2.
 
 <a name="Root.SetDirection"></a>
-### func (\*Root) [SetDirection](<https://git.radon.win/radon/radgo/blob/main/radui/widget/direction.go#L68>)
+### func (\*Root) SetDirection
 
 ```go
 func (r *Root) SetDirection(d Direction)
@@ -17248,7 +17248,7 @@ func (r *Root) SetDirection(d Direction)
 SetDirection sets the layout direction of the whole window; widgets with a direction of their own (Base.SetDirection) keep it. DirInherit means DirLTR here. When the resulting direction changes it lays everything out again.
 
 <a name="Root.SetFocus"></a>
-### func (\*Root) [SetFocus](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L999>)
+### func (\*Root) SetFocus
 
 ```go
 func (r *Root) SetFocus(w Widget)
@@ -17261,7 +17261,7 @@ Every ScrollView around w scrolls to show it. A press of a pointer button or fin
 A w that is hidden or disabled, itself or through an ancestor, gets no input, so the focus stays where it is: show or enable it first.
 
 <a name="Root.SetFollowSystem"></a>
-### func (\*Root) [SetFollowSystem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L600>)
+### func (\*Root) SetFollowSystem
 
 ```go
 func (r *Root) SetFollowSystem(on bool)
@@ -17297,7 +17297,7 @@ func main() {
 </details>
 
 <a name="Root.SetLocale"></a>
-### func (\*Root) [SetLocale](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L737>)
+### func (\*Root) SetLocale
 
 ```go
 func (r *Root) SetLocale(t locale.Tag)
@@ -17306,7 +17306,7 @@ func (r *Root) SetLocale(t locale.Tag)
 SetLocale changes the locale, for dates and numbers and for built\-in text (see Strings), and lays everything out again.
 
 <a name="Root.SetPrimarySelection"></a>
-### func (\*Root) [SetPrimarySelection](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L1451>)
+### func (\*Root) SetPrimarySelection
 
 ```go
 func (r *Root) SetPrimarySelection(s string)
@@ -17315,7 +17315,7 @@ func (r *Root) SetPrimarySelection(s string)
 SetPrimarySelection sets the primary selection (selected text, pasted with the middle button on Linux).
 
 <a name="Root.SetStrings"></a>
-### func (\*Root) [SetStrings](<https://git.radon.win/radon/radgo/blob/main/radui/widget/strings.go#L531>)
+### func (\*Root) SetStrings
 
 ```go
 func (r *Root) SetStrings(s Strings)
@@ -17363,7 +17363,7 @@ Cancel
 </details>
 
 <a name="Root.SetTheme"></a>
-### func (\*Root) [SetTheme](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L691>)
+### func (\*Root) SetTheme
 
 ```go
 func (r *Root) SetTheme(t *Theme)
@@ -17372,7 +17372,7 @@ func (r *Root) SetTheme(t *Theme)
 SetTheme switches themes and repaints everything.
 
 <a name="Root.SetUIScale"></a>
-### func (\*Root) [SetUIScale](<https://git.radon.win/radon/radgo/blob/main/radui/widget/uiscale.go#L55>)
+### func (\*Root) SetUIScale
 
 ```go
 func (r *Root) SetUIScale(f float64)
@@ -17411,7 +17411,7 @@ func main() {
 </details>
 
 <a name="Root.ShowCommandPalette"></a>
-### func (\*Root) [ShowCommandPalette](<https://git.radon.win/radon/radgo/blob/main/radui/widget/commandpalette.go#L196>)
+### func (\*Root) ShowCommandPalette
 
 ```go
 func (r *Root) ShowCommandPalette(p *CommandPalette)
@@ -17420,7 +17420,7 @@ func (r *Root) ShowCommandPalette(p *CommandPalette)
 ShowCommandPalette shows p near the top of the window, centred, with the search field emptied and focused. Showing a palette that is already showing does nothing.
 
 <a name="Root.ShowDialog"></a>
-### func (\*Root) [ShowDialog](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialog.go#L228>)
+### func (\*Root) ShowDialog
 
 ```go
 func (r *Root) ShowDialog(d *Dialog)
@@ -17429,7 +17429,7 @@ func (r *Root) ShowDialog(d *Dialog)
 ShowDialog shows d centered over the content and focuses its first focusable widget (the default button if none comes first). Showing a dialog that is already showing in r does nothing; one showing in another window is closed there first. With DialogWindows on, it shows d in a window of its own (ShowDialogWindow) where it can. A Root without a window (NewDialogRoot) always does, and posts d.OnCancel when the window cannot open.
 
 <a name="Root.ShowDialogWindow"></a>
-### func (\*Root) [ShowDialogWindow](<https://git.radon.win/radon/radgo/blob/main/radui/widget/dialogwindow.go#L119>)
+### func (\*Root) ShowDialogWindow
 
 ```go
 func (r *Root) ShowDialogWindow(d *Dialog) error
@@ -17474,7 +17474,7 @@ func main() {
 </details>
 
 <a name="Root.ShowFileDialog"></a>
-### func (\*Root) [ShowFileDialog](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L3034>)
+### func (\*Root) ShowFileDialog
 
 ```go
 func (r *Root) ShowFileDialog(d window.FileDialog, done func(window.FileDialogEvent))
@@ -17483,7 +17483,7 @@ func (r *Root) ShowFileDialog(d window.FileDialog, done func(window.FileDialogEv
 ShowFileDialog shows the desktop's file dialog and calls done with the answer, on the UI goroutine once Handle receives it (its Err is window.ErrDialogCancelled if the user dismissed it, and window.ErrNoFileDialogs where the desktop has no file dialog service). When the host is not a FileDialoger, done is called at once with window.ErrNoFileDialogs.
 
 <a name="Root.ShowMenu"></a>
-### func (\*Root) [ShowMenu](<https://git.radon.win/radon/radgo/blob/main/radui/widget/openmenu.go#L23>)
+### func (\*Root) ShowMenu
 
 ```go
 func (r *Root) ShowMenu(items []*MenuItem, anchor gfx.Rect, side window.PopupSide, onClose func()) *Menu
@@ -17494,7 +17494,7 @@ ShowMenu is PopupMenuAt for a menu whose items may change while it is open, such
 Experimental: new in 1.2.
 
 <a name="Root.ShowPopoverAt"></a>
-### func (\*Root) [ShowPopoverAt](<https://git.radon.win/radon/radgo/blob/main/radui/widget/popover.go#L119>)
+### func (\*Root) ShowPopoverAt
 
 ```go
 func (r *Root) ShowPopoverAt(content Widget, anchor gfx.Rect, side window.PopupSide, onClose func()) (close func())
@@ -17503,7 +17503,7 @@ func (r *Root) ShowPopoverAt(content Widget, anchor gfx.Rect, side window.PopupS
 ShowPopoverAt is ShowPopover for a popover next to anchor, a rectangle in window coordinates, that belongs to no widget.
 
 <a name="Root.ShowToast"></a>
-### func (\*Root) [ShowToast](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toast.go#L43>)
+### func (\*Root) ShowToast
 
 ```go
 func (r *Root) ShowToast(t Toast) (close func())
@@ -17543,7 +17543,7 @@ func main() {
 </details>
 
 <a name="Root.ShowWizard"></a>
-### func (\*Root) [ShowWizard](<https://git.radon.win/radon/radgo/blob/main/radui/widget/wizard.go#L515>)
+### func (\*Root) ShowWizard
 
 ```go
 func (r *Root) ShowWizard(title string, w *Wizard) *Dialog
@@ -17552,7 +17552,7 @@ func (r *Root) ShowWizard(title string, w *Wizard) *Dialog
 ShowWizard shows w in a modal dialog titled title, without the dialog's own buttons: the wizard's Cancel and Escape, and its Finish, close the dialog before calling OnCancel or OnFinish. A wizard that was finished or cancelled is shown again as it was left, working again (after a cancelled Work, Next reads Retry). It returns the dialog.
 
 <a name="Root.StartDrag"></a>
-### func (\*Root) [StartDrag](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L1472>)
+### func (\*Root) StartDrag
 
 ```go
 func (r *Root) StartDrag(data map[string][]byte) bool
@@ -17561,7 +17561,7 @@ func (r *Root) StartDrag(data map[string][]byte) bool
 StartDrag starts dragging data, MIME type to contents, out of the window; call it from a PointerMove while a button is held. It reports whether the drag began: false when the host takes no part in drag and drop (not a Dragger, or a platform without it).
 
 <a name="Root.Step"></a>
-### func (\*Root) [Step](<https://git.radon.win/radon/radgo/blob/main/radui/widget/run.go#L255>)
+### func (\*Root) Step
 
 ```go
 func (r *Root) Step(ev window.Event) error
@@ -17642,7 +17642,7 @@ func main() {
 </details>
 
 <a name="Root.Strings"></a>
-### func (\*Root) [Strings](<https://git.radon.win/radon/radgo/blob/main/radui/widget/strings.go#L510>)
+### func (\*Root) Strings
 
 ```go
 func (r *Root) Strings() Strings
@@ -17651,7 +17651,7 @@ func (r *Root) Strings() Strings
 Strings returns the text radui shows in this Root's widgets: the table given to SetStrings, its empty fields filled from StringsFor the locale of the Root's text. That is the locale given to SetLocale, or until SetLocale is called the environment's messages locale (LANGUAGE, LC\_ALL, LC\_MESSAGES, LANG; see Root.Locale). A nil Root gives the English table.
 
 <a name="Root.Tasks"></a>
-### func (\*Root) [Tasks](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L222>)
+### func (\*Root) Tasks
 
 ```go
 func (r *Root) Tasks() []*Task
@@ -17660,7 +17660,7 @@ func (r *Root) Tasks() []*Task
 Tasks returns the Root's tasks that have not finished, oldest first: for asking before quitting while work is running. The slice is a copy.
 
 <a name="Root.Theme"></a>
-### func (\*Root) [Theme](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L688>)
+### func (\*Root) Theme
 
 ```go
 func (r *Root) Theme() *Theme
@@ -17669,7 +17669,7 @@ func (r *Root) Theme() *Theme
 Theme returns the Root's current theme. It changes with SetTheme, and with the desktop when FollowSystem is on.
 
 <a name="Root.Tween"></a>
-### func (\*Root) [Tween](<https://git.radon.win/radon/radgo/blob/main/radui/widget/anim.go#L137>)
+### func (\*Root) Tween
 
 ```go
 func (r *Root) Tween(d time.Duration, ease Easing, fn func(t float64)) (stop func())
@@ -17711,7 +17711,7 @@ func main() {
 </details>
 
 <a name="Root.UIScale"></a>
-### func (\*Root) [UIScale](<https://git.radon.win/radon/radgo/blob/main/radui/widget/uiscale.go#L72>)
+### func (\*Root) UIScale
 
 ```go
 func (r *Root) UIScale() float64
@@ -17720,7 +17720,7 @@ func (r *Root) UIScale() float64
 UIScale returns the user's UI scale set with SetUIScale (1 when none was), without the desktop's text size.
 
 <a name="Root.Window"></a>
-### func (\*Root) [Window](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L611>)
+### func (\*Root) Window
 
 ```go
 func (r *Root) Window() *window.Window
@@ -17729,7 +17729,7 @@ func (r *Root) Window() *window.Window
 Window returns the window the Root draws into, or nil when its Host is not a \*window.Window (an offscreen host). Window().App() is the app it belongs to.
 
 <a name="Root.WindowFocused"></a>
-### func (\*Root) [WindowFocused](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L1226>)
+### func (\*Root) WindowFocused
 
 ```go
 func (r *Root) WindowFocused() bool
@@ -17738,7 +17738,7 @@ func (r *Root) WindowFocused() bool
 WindowFocused reports whether the window has keyboard focus; a focused widget draws its caret or ring only then. It is already false while a widget gets the release of a key that was down when the window lost the keyboard: that release ends the press, and a widget that acts on a release (a button) should not act on it.
 
 <a name="Root.ZoomIn"></a>
-### func (\*Root) [ZoomIn](<https://git.radon.win/radon/radgo/blob/main/radui/widget/uiscale.go#L82>)
+### func (\*Root) ZoomIn
 
 ```go
 func (r *Root) ZoomIn()
@@ -17793,7 +17793,7 @@ actual size
 </details>
 
 <a name="Root.ZoomOut"></a>
-### func (\*Root) [ZoomOut](<https://git.radon.win/radon/radgo/blob/main/radui/widget/uiscale.go#L94>)
+### func (\*Root) ZoomOut
 
 ```go
 func (r *Root) ZoomOut()
@@ -17802,7 +17802,7 @@ func (r *Root) ZoomOut()
 ZoomOut sets the UI scale to the next step down (see ZoomIn). At MinUIScale it does nothing.
 
 <a name="RowState"></a>
-## type [RowState](<https://git.radon.win/radon/radgo/blob/main/radui/widget/list.go#L16-L22>)
+## type RowState
 
 RowState describes a row for painting.
 
@@ -17817,7 +17817,7 @@ type RowState struct {
 ```
 
 <a name="RunOptions"></a>
-## type [RunOptions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/run.go#L37-L52>)
+## type RunOptions
 
 RunOptions configures RunWith. A nil \*RunOptions and the zero value are what Run does.
 
@@ -17841,7 +17841,7 @@ type RunOptions struct {
 ```
 
 <a name="SavedKeymap"></a>
-## type [SavedKeymap](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keymap.go#L19-L25>)
+## type SavedKeymap
 
 SavedKeymap is the shortcuts the user changed in a Keymap, as Keymap.State captures them, to keep between launches. It is plain data with toml tags, so it can be a field of an app's settings struct and saved with radlib's app/settings, as SavedState is (see ExampleKeymap). The zero SavedKeymap changes nothing.
 
@@ -17858,7 +17858,7 @@ type SavedKeymap struct {
 ```
 
 <a name="SavedPanes"></a>
-## type [SavedPanes](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keepstate.go#L86-L91>)
+## type SavedPanes
 
 SavedPanes is a Panes' layout.
 
@@ -17872,7 +17872,7 @@ type SavedPanes struct {
 ```
 
 <a name="SavedState"></a>
-## type [SavedState](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keepstate.go#L23-L36>)
+## type SavedState
 
 SavedState is a window's placement and the layout of chosen widgets, as a StateKeeper captures and restores them, to keep between launches. It is plain data with toml tags, so it can be a field of an app's settings struct and saved with radlib's app/settings (see ExampleStateKeeper). The zero SavedState restores nothing.
 
@@ -17896,7 +17896,7 @@ type SavedState struct {
 ```
 
 <a name="SavedTable"></a>
-## type [SavedTable](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keepstate.go#L65-L83>)
+## type SavedTable
 
 SavedTable is a Table's column widths, sorting, shown columns and column order.
 
@@ -17923,7 +17923,7 @@ type SavedTable struct {
 ```
 
 <a name="SavedWindow"></a>
-## type [SavedWindow](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keepstate.go#L42-L61>)
+## type SavedWindow
 
 SavedWindow is a top\-level window's placement. The position and monitor are kept on X11, Windows and macOS; Wayland lets no app learn or choose where its window is, so there Positioned stays false and the compositor places the window.
 
@@ -17951,7 +17951,7 @@ type SavedWindow struct {
 ```
 
 <a name="SavedWindow.Apply"></a>
-### func (SavedWindow) [Apply](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keepstate.go#L115>)
+### func (SavedWindow) Apply
 
 ```go
 func (s SavedWindow) Apply(o *window.Options)
@@ -17960,7 +17960,7 @@ func (s SavedWindow) Apply(o *window.Options)
 Apply sets o's Width and Height to the saved size, so the window opens at it, when the size is known and within MaxSavedWindowSide. Use it on the Options passed to window.App.NewWindow or AppOptions.Window, then StateKeeper.Window once the Root exists, which also restores the position: Options has no position, so the window opens where the window manager puts it and is then moved.
 
 <a name="Scheme"></a>
-## type [Scheme](<https://git.radon.win/radon/radgo/blob/main/radui/widget/theme.go#L9>)
+## type Scheme
 
 Scheme selects light or dark colors.
 
@@ -17978,7 +17978,7 @@ const (
 ```
 
 <a name="ScrollSync"></a>
-## type [ScrollSync](<https://git.radon.win/radon/radgo/blob/main/radui/widget/scrollsync.go#L27-L41>)
+## type ScrollSync
 
 ScrollSync keeps a Markdown editor and its preview scrolled to the same place, in both directions: scrolling the editor brings the preview's block for the source line at the editor's top into view, as far into the block as the editor is into its source, and scrolling the preview moves the editor to that block's source. Make one with NewScrollSync. It runs on the UI goroutine, from the two views' OnScroll callbacks.
 
@@ -17998,7 +17998,7 @@ type ScrollSync struct {
 ```
 
 <a name="NewScrollSync"></a>
-### func [NewScrollSync](<https://git.radon.win/radon/radgo/blob/main/radui/widget/scrollsync.go#L48>)
+### func NewScrollSync
 
 ```go
 func NewScrollSync(editor *TextArea, preview *MarkdownView, scroll *ScrollView) *ScrollSync
@@ -18034,7 +18034,7 @@ func main() {
 </details>
 
 <a name="ScrollSync.EditorScrolled"></a>
-### func (\*ScrollSync) [EditorScrolled](<https://git.radon.win/radon/radgo/blob/main/radui/widget/scrollsync.go#L88>)
+### func (\*ScrollSync) EditorScrolled
 
 ```go
 func (s *ScrollSync) EditorScrolled()
@@ -18043,7 +18043,7 @@ func (s *ScrollSync) EditorScrolled()
 EditorScrolled scrolls the preview to match the editor.
 
 <a name="ScrollSync.PreviewScrolled"></a>
-### func (\*ScrollSync) [PreviewScrolled](<https://git.radon.win/radon/radgo/blob/main/radui/widget/scrollsync.go#L121>)
+### func (\*ScrollSync) PreviewScrolled
 
 ```go
 func (s *ScrollSync) PreviewScrolled()
@@ -18052,7 +18052,7 @@ func (s *ScrollSync) PreviewScrolled()
 PreviewScrolled scrolls the editor to match the preview.
 
 <a name="ScrollView"></a>
-## type [ScrollView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/scroll.go#L514-L526>)
+## type ScrollView
 
 ScrollView shows part of a larger child and scrolls it.
 
@@ -18073,7 +18073,7 @@ type ScrollView struct {
 ```
 
 <a name="NewScrollView"></a>
-### func [NewScrollView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/scroll.go#L529>)
+### func NewScrollView
 
 ```go
 func NewScrollView(w Widget) *ScrollView
@@ -18082,7 +18082,7 @@ func NewScrollView(w Widget) *ScrollView
 NewScrollView returns a vertically scrolling view of w.
 
 <a name="ScrollView.Access"></a>
-### func (\*ScrollView) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L781>)
+### func (\*ScrollView) Access
 
 ```go
 func (s *ScrollView) Access(c *AccessContext)
@@ -18091,7 +18091,7 @@ func (s *ScrollView) Access(c *AccessContext)
 Access describes the ScrollView to assistive technology (Accessible).
 
 <a name="ScrollView.Arrange"></a>
-### func (\*ScrollView) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/scroll.go#L598>)
+### func (\*ScrollView) Arrange
 
 ```go
 func (sv *ScrollView) Arrange()
@@ -18100,7 +18100,7 @@ func (sv *ScrollView) Arrange()
 Arrange sizes the content: at least the view, and its natural size along the scrolling axes.
 
 <a name="ScrollView.ChildOffset"></a>
-### func (\*ScrollView) [ChildOffset](<https://git.radon.win/radon/radgo/blob/main/radui/widget/scroll.go#L571>)
+### func (\*ScrollView) ChildOffset
 
 ```go
 func (sv *ScrollView) ChildOffset() gfx.Point
@@ -18109,7 +18109,7 @@ func (sv *ScrollView) ChildOffset() gfx.Point
 ChildOffset moves the content by the scroll position.
 
 <a name="ScrollView.Event"></a>
-### func (\*ScrollView) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/scroll.go#L650>)
+### func (\*ScrollView) Event
 
 ```go
 func (sv *ScrollView) Event(e Event) bool
@@ -18118,7 +18118,7 @@ func (sv *ScrollView) Event(e Event) bool
 Event scrolls on wheel, bar drags and Page Up/Down, Home and End.
 
 <a name="ScrollView.Intercepts"></a>
-### func (\*ScrollView) [Intercepts](<https://git.radon.win/radon/radgo/blob/main/radui/widget/scroll.go#L647>)
+### func (\*ScrollView) Intercepts
 
 ```go
 func (sv *ScrollView) Intercepts(p gfx.Point) bool
@@ -18127,7 +18127,7 @@ func (sv *ScrollView) Intercepts(p gfx.Point) bool
 Intercepts lets the scroll bars take the pointer before the content.
 
 <a name="ScrollView.Measure"></a>
-### func (\*ScrollView) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/scroll.go#L585>)
+### func (\*ScrollView) Measure
 
 ```go
 func (sv *ScrollView) Measure(c Constraints) Size
@@ -18136,7 +18136,7 @@ func (sv *ScrollView) Measure(c Constraints) Size
 Measure asks for the content size, within c.
 
 <a name="ScrollView.Offset"></a>
-### func (\*ScrollView) [Offset](<https://git.radon.win/radon/radgo/blob/main/radui/widget/scroll.go#L559>)
+### func (\*ScrollView) Offset
 
 ```go
 func (sv *ScrollView) Offset() gfx.Point
@@ -18145,7 +18145,7 @@ func (sv *ScrollView) Offset() gfx.Point
 Offset returns the scroll position: how far the content is moved up and left (right, in a right\-to\-left layout, where X counts from the content's right edge), in logical pixels, never negative. An axis that does not scroll (see SetAxes) is 0. It runs from 0 up to the content's size less the view's, rounded down to a whole device pixel, and is always a whole number of device pixels, so at a fractional scale it may be fractional (at 1.5, a multiple of 2/3); at the end, less than one device pixel of the content's far edge can be left unshown.
 
 <a name="ScrollView.PaintOver"></a>
-### func (\*ScrollView) [PaintOver](<https://git.radon.win/radon/radgo/blob/main/radui/widget/scroll.go#L644>)
+### func (\*ScrollView) PaintOver
 
 ```go
 func (sv *ScrollView) PaintOver(p *Painter)
@@ -18154,7 +18154,7 @@ func (sv *ScrollView) PaintOver(p *Painter)
 PaintOver draws the scroll bars on top of the content.
 
 <a name="ScrollView.ScrollIntoView"></a>
-### func (\*ScrollView) [ScrollIntoView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/scroll.go#L661>)
+### func (\*ScrollView) ScrollIntoView
 
 ```go
 func (sv *ScrollView) ScrollIntoView(w Widget)
@@ -18163,7 +18163,7 @@ func (sv *ScrollView) ScrollIntoView(w Widget)
 ScrollIntoView scrolls so that w, a descendant, is visible.
 
 <a name="ScrollView.ScrollTo"></a>
-### func (\*ScrollView) [ScrollTo](<https://git.radon.win/radon/radgo/blob/main/radui/widget/scroll.go#L565>)
+### func (\*ScrollView) ScrollTo
 
 ```go
 func (sv *ScrollView) ScrollTo(p gfx.Point)
@@ -18172,7 +18172,7 @@ func (sv *ScrollView) ScrollTo(p gfx.Point)
 ScrollTo scrolls to p, in logical pixels, immediately, without animation. p is rounded to the nearest device pixel and clamped to the scrollable range (an axis that does not scroll stays 0); Offset returns the result.
 
 <a name="ScrollView.SetAxes"></a>
-### func (\*ScrollView) [SetAxes](<https://git.radon.win/radon/radgo/blob/main/radui/widget/scroll.go#L546>)
+### func (\*ScrollView) SetAxes
 
 ```go
 func (sv *ScrollView) SetAxes(horizontal, vertical bool)
@@ -18181,7 +18181,7 @@ func (sv *ScrollView) SetAxes(horizontal, vertical bool)
 SetAxes chooses which directions scroll.
 
 <a name="SearchField"></a>
-## type [SearchField](<https://git.radon.win/radon/radgo/blob/main/radui/widget/search.go#L16-L32>)
+## type SearchField
 
 SearchField is a TextField for filtering and searching: it shows a magnifying glass, a clear button while it holds text, clears on Escape, and calls OnSearch once typing pauses rather than on every key. All of TextField's methods and fields (OnChange, OnSubmit, SetText, ...) work as usual.
 
@@ -18206,7 +18206,7 @@ type SearchField struct {
 ```
 
 <a name="NewSearchField"></a>
-### func [NewSearchField](<https://git.radon.win/radon/radgo/blob/main/radui/widget/search.go#L35>)
+### func NewSearchField
 
 ```go
 func NewSearchField(placeholder string, onSearch func(string)) *SearchField
@@ -18215,7 +18215,7 @@ func NewSearchField(placeholder string, onSearch func(string)) *SearchField
 NewSearchField returns an empty search field.
 
 <a name="SearchField.Clear"></a>
-### func (\*SearchField) [Clear](<https://git.radon.win/radon/radgo/blob/main/radui/widget/search.go#L98>)
+### func (\*SearchField) Clear
 
 ```go
 func (s *SearchField) Clear()
@@ -18224,7 +18224,7 @@ func (s *SearchField) Clear()
 Clear empties the field and runs OnSearch with "" at once, unless that is what it last ran with.
 
 <a name="SeekBar"></a>
-## type [SeekBar](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L51-L67>)
+## type SeekBar
 
 SeekBar shows and sets the position in a piece of media: a track with the elapsed time at its start and the time remaining (as "\-1:23") at its end. The part already loaded (SetBuffered) shows as a lighter band under the played part. Resting the pointer on the track shows the time under it in a bubble; clicking or dragging seeks there. Left and Right (also Down and Up) step back and forward by Step, Page Down and Page Up by a tenth of the duration, Home and End go to the start and the end, and the scroll wheel steps while the bar has the focus.
 
@@ -18250,7 +18250,7 @@ type SeekBar struct {
 ```
 
 <a name="NewSeekBar"></a>
-### func [NewSeekBar](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L71>)
+### func NewSeekBar
 
 ```go
 func NewSeekBar(duration time.Duration, onSeek func(pos time.Duration)) *SeekBar
@@ -18299,7 +18299,7 @@ func main() {
 </details>
 
 <a name="SeekBar.Access"></a>
-### func (\*SeekBar) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L433>)
+### func (\*SeekBar) Access
 
 ```go
 func (s *SeekBar) Access(c *AccessContext)
@@ -18308,7 +18308,7 @@ func (s *SeekBar) Access(c *AccessContext)
 Access describes the SeekBar to assistive technology (Accessible).
 
 <a name="SeekBar.AccessRequest"></a>
-### func (\*SeekBar) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L450>)
+### func (\*SeekBar) AccessRequest
 
 ```go
 func (s *SeekBar) AccessRequest(key int, r a11y.Request) bool
@@ -18317,7 +18317,7 @@ func (s *SeekBar) AccessRequest(key int, r a11y.Request) bool
 AccessRequest carries out an assistive technology request on the SeekBar: setting the value (in seconds; NaN is refused), increment and decrement (AccessActor).
 
 <a name="SeekBar.BindPosition"></a>
-### func (\*SeekBar) [BindPosition](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L112>)
+### func (\*SeekBar) BindPosition
 
 ```go
 func (s *SeekBar) BindPosition(v *Value[time.Duration]) (unbind func())
@@ -18326,7 +18326,7 @@ func (s *SeekBar) BindPosition(v *Value[time.Duration]) (unbind func())
 BindPosition keeps the position and v in step until unbind: the bar shows v's position now and whenever it changes (as SetPosition: clamped, and not while the user drags the knob), and the user's seeks set v before OnSeek is called. A player that reports its position from another goroutine sets v with Value.PostSet. Binding again (or BindPosition(nil)) ends the previous binding. See Bind.
 
 <a name="SeekBar.Buffered"></a>
-### func (\*SeekBar) [Buffered](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L146>)
+### func (\*SeekBar) Buffered
 
 ```go
 func (s *SeekBar) Buffered() (start, end time.Duration)
@@ -18335,7 +18335,7 @@ func (s *SeekBar) Buffered() (start, end time.Duration)
 Buffered returns the loaded part as SetBuffered set it.
 
 <a name="SeekBar.Duration"></a>
-### func (\*SeekBar) [Duration](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L117>)
+### func (\*SeekBar) Duration
 
 ```go
 func (s *SeekBar) Duration() time.Duration
@@ -18344,7 +18344,7 @@ func (s *SeekBar) Duration() time.Duration
 Duration returns the length of the media; 0 when it is not known.
 
 <a name="SeekBar.Event"></a>
-### func (\*SeekBar) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L359>)
+### func (\*SeekBar) Event
 
 ```go
 func (s *SeekBar) Event(e Event) bool
@@ -18353,7 +18353,7 @@ func (s *SeekBar) Event(e Event) bool
 Event handles an input event for the SeekBar and reports whether it used it (Widget).
 
 <a name="SeekBar.Measure"></a>
-### func (\*SeekBar) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L265>)
+### func (\*SeekBar) Measure
 
 ```go
 func (s *SeekBar) Measure(c Constraints) Size
@@ -18362,7 +18362,7 @@ func (s *SeekBar) Measure(c Constraints) Size
 Measure returns the size the SeekBar wants within c (Widget).
 
 <a name="SeekBar.Overflows"></a>
-### func (\*SeekBar) [Overflows](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L274>)
+### func (\*SeekBar) Overflows
 
 ```go
 func (s *SeekBar) Overflows() bool
@@ -18371,7 +18371,7 @@ func (s *SeekBar) Overflows() bool
 Overflows reports that the SeekBar draws its knob and focus ring outside its rectangle (Overflower).
 
 <a name="SeekBar.Paint"></a>
-### func (\*SeekBar) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L280>)
+### func (\*SeekBar) Paint
 
 ```go
 func (s *SeekBar) Paint(p *Painter)
@@ -18380,7 +18380,7 @@ func (s *SeekBar) Paint(p *Painter)
 Paint draws the SeekBar (Widget).
 
 <a name="SeekBar.PaintsHover"></a>
-### func (\*SeekBar) [PaintsHover](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L277>)
+### func (\*SeekBar) PaintsHover
 
 ```go
 func (s *SeekBar) PaintsHover() bool
@@ -18389,7 +18389,7 @@ func (s *SeekBar) PaintsHover() bool
 PaintsHover reports that the SeekBar paints its hover state.
 
 <a name="SeekBar.Position"></a>
-### func (\*SeekBar) [Position](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L79>)
+### func (\*SeekBar) Position
 
 ```go
 func (s *SeekBar) Position() time.Duration
@@ -18398,7 +18398,7 @@ func (s *SeekBar) Position() time.Duration
 Position returns the position shown.
 
 <a name="SeekBar.SetBuffered"></a>
-### func (\*SeekBar) [SetBuffered](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L134>)
+### func (\*SeekBar) SetBuffered
 
 ```go
 func (s *SeekBar) SetBuffered(start, end time.Duration)
@@ -18407,7 +18407,7 @@ func (s *SeekBar) SetBuffered(start, end time.Duration)
 SetBuffered shows the part from start to end as loaded. Both are clamped to the duration; SetBuffered(0, 0) shows none.
 
 <a name="SeekBar.SetDuration"></a>
-### func (\*SeekBar) [SetDuration](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L121>)
+### func (\*SeekBar) SetDuration
 
 ```go
 func (s *SeekBar) SetDuration(d time.Duration)
@@ -18416,7 +18416,7 @@ func (s *SeekBar) SetDuration(d time.Duration)
 SetDuration sets the length of the media (a negative one is taken as 0, not known) and clamps the position and the buffered part to it.
 
 <a name="SeekBar.SetMarks"></a>
-### func (\*SeekBar) [SetMarks](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L153>)
+### func (\*SeekBar) SetMarks
 
 ```go
 func (s *SeekBar) SetMarks(at []time.Duration)
@@ -18427,7 +18427,7 @@ SetMarks shows a gap in the track at each of the moments, such as those at which
 Experimental: new in 1.3.
 
 <a name="SeekBar.SetPosition"></a>
-### func (\*SeekBar) [SetPosition](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L85>)
+### func (\*SeekBar) SetPosition
 
 ```go
 func (s *SeekBar) SetPosition(pos time.Duration)
@@ -18436,7 +18436,7 @@ func (s *SeekBar) SetPosition(pos time.Duration)
 SetPosition shows pos, clamped to the duration, without calling OnSeek. While the user drags the knob it does nothing, so a player that reports its position many times a second does not pull the knob from under the pointer.
 
 <a name="SeekBar.ThemeChanged"></a>
-### func (\*SeekBar) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L216>)
+### func (\*SeekBar) ThemeChanged
 
 ```go
 func (s *SeekBar) ThemeChanged()
@@ -18445,7 +18445,7 @@ func (s *SeekBar) ThemeChanged()
 ThemeChanged drops the measured label width (ThemeChanger).
 
 <a name="SegmentedControl"></a>
-## type [SegmentedControl](<https://git.radon.win/radon/radgo/blob/main/radui/widget/segmented.go#L42-L53>)
+## type SegmentedControl
 
 SegmentedControl is a row of joined buttons of which exactly one is selected: a compact choice between two to five options, such as a settings page's "Light | Dark | System" or a view switch "List | Grid". It is the same choice as a RadioGroup with a different look; use radios for longer labels or more options, which a segmented control does not wrap or scroll.
 
@@ -18471,7 +18471,7 @@ type SegmentedControl struct {
 ```
 
 <a name="NewSegmentedControl"></a>
-### func [NewSegmentedControl](<https://git.radon.win/radon/radgo/blob/main/radui/widget/segmented.go#L64>)
+### func NewSegmentedControl
 
 ```go
 func NewSegmentedControl(onChange func(index int), labels ...string) *SegmentedControl
@@ -18520,7 +18520,7 @@ dark Dark
 </details>
 
 <a name="SegmentedControl.Access"></a>
-### func (\*SegmentedControl) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/segmented.go#L419>)
+### func (\*SegmentedControl) Access
 
 ```go
 func (s *SegmentedControl) Access(c *AccessContext)
@@ -18529,7 +18529,7 @@ func (s *SegmentedControl) Access(c *AccessContext)
 Access describes the control as a group of radio buttons, one per segment (Accessible).
 
 <a name="SegmentedControl.AccessRequest"></a>
-### func (\*SegmentedControl) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/segmented.go#L447>)
+### func (\*SegmentedControl) AccessRequest
 
 ```go
 func (s *SegmentedControl) AccessRequest(key int, r a11y.Request) bool
@@ -18538,7 +18538,7 @@ func (s *SegmentedControl) AccessRequest(key int, r a11y.Request) bool
 AccessRequest selects segment key for an assistive technology (AccessActor).
 
 <a name="SegmentedControl.BindSelected"></a>
-### func (\*SegmentedControl) [BindSelected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/segmented.go#L149>)
+### func (\*SegmentedControl) BindSelected
 
 ```go
 func (s *SegmentedControl) BindSelected(v *Value[int]) (unbind func())
@@ -18547,7 +18547,7 @@ func (s *SegmentedControl) BindSelected(v *Value[int]) (unbind func())
 BindSelected keeps the selected segment and v in step until unbind: the control selects v's value now and whenever it changes (as Select: \-1 clears, other values outside the segments are ignored), and the user's choices set v before OnChange is called. Binding again (or BindSelected(nil)) ends the previous binding. See Bind.
 
 <a name="SegmentedControl.Event"></a>
-### func (\*SegmentedControl) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/segmented.go#L369>)
+### func (\*SegmentedControl) Event
 
 ```go
 func (s *SegmentedControl) Event(e Event) bool
@@ -18556,7 +18556,7 @@ func (s *SegmentedControl) Event(e Event) bool
 Event selects segments on a press and with the arrow, Home and End keys.
 
 <a name="SegmentedControl.HitTest"></a>
-### func (\*SegmentedControl) [HitTest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/segmented.go#L271>)
+### func (\*SegmentedControl) HitTest
 
 ```go
 func (s *SegmentedControl) HitTest(p gfx.Point) bool
@@ -18565,7 +18565,7 @@ func (s *SegmentedControl) HitTest(p gfx.Point) bool
 HitTest takes presses on the track only.
 
 <a name="SegmentedControl.Len"></a>
-### func (\*SegmentedControl) [Len](<https://git.radon.win/radon/radgo/blob/main/radui/widget/segmented.go#L77>)
+### func (\*SegmentedControl) Len
 
 ```go
 func (s *SegmentedControl) Len() int
@@ -18574,7 +18574,7 @@ func (s *SegmentedControl) Len() int
 Len returns the number of segments.
 
 <a name="SegmentedControl.Measure"></a>
-### func (\*SegmentedControl) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/segmented.go#L218>)
+### func (\*SegmentedControl) Measure
 
 ```go
 func (s *SegmentedControl) Measure(c Constraints) Size
@@ -18583,7 +18583,7 @@ func (s *SegmentedControl) Measure(c Constraints) Size
 Measure returns the natural size: every segment as wide as the widest, and the theme's control height.
 
 <a name="SegmentedControl.Overflows"></a>
-### func (\*SegmentedControl) [Overflows](<https://git.radon.win/radon/radgo/blob/main/radui/widget/segmented.go#L231>)
+### func (\*SegmentedControl) Overflows
 
 ```go
 func (s *SegmentedControl) Overflows() bool
@@ -18592,7 +18592,7 @@ func (s *SegmentedControl) Overflows() bool
 Overflows is true: the focus ring is drawn outside.
 
 <a name="SegmentedControl.Paint"></a>
-### func (\*SegmentedControl) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/segmented.go#L278>)
+### func (\*SegmentedControl) Paint
 
 ```go
 func (s *SegmentedControl) Paint(p *Painter)
@@ -18601,7 +18601,7 @@ func (s *SegmentedControl) Paint(p *Painter)
 Paint draws the track, the raised selected segment, the separators between the others, the labels and the focus ring.
 
 <a name="SegmentedControl.PaintsHover"></a>
-### func (\*SegmentedControl) [PaintsHover](<https://git.radon.win/radon/radgo/blob/main/radui/widget/segmented.go#L274>)
+### func (\*SegmentedControl) PaintsHover
 
 ```go
 func (s *SegmentedControl) PaintsHover() bool
@@ -18610,7 +18610,7 @@ func (s *SegmentedControl) PaintsHover() bool
 PaintsHover reports that the control paints its hover state.
 
 <a name="SegmentedControl.SegmentDisabled"></a>
-### func (\*SegmentedControl) [SegmentDisabled](<https://git.radon.win/radon/radgo/blob/main/radui/widget/segmented.go#L116>)
+### func (\*SegmentedControl) SegmentDisabled
 
 ```go
 func (s *SegmentedControl) SegmentDisabled(i int) bool
@@ -18619,7 +18619,7 @@ func (s *SegmentedControl) SegmentDisabled(i int) bool
 SegmentDisabled reports whether SetSegmentDisabled has disabled segment i. It panics if i is out of range.
 
 <a name="SegmentedControl.SegmentLabel"></a>
-### func (\*SegmentedControl) [SegmentLabel](<https://git.radon.win/radon/radgo/blob/main/radui/widget/segmented.go#L80>)
+### func (\*SegmentedControl) SegmentLabel
 
 ```go
 func (s *SegmentedControl) SegmentLabel(i int) string
@@ -18628,7 +18628,7 @@ func (s *SegmentedControl) SegmentLabel(i int) string
 SegmentLabel returns the label of segment i. It panics if i is out of range.
 
 <a name="SegmentedControl.Select"></a>
-### func (\*SegmentedControl) [Select](<https://git.radon.win/radon/radgo/blob/main/radui/widget/segmented.go#L135>)
+### func (\*SegmentedControl) Select
 
 ```go
 func (s *SegmentedControl) Select(i int)
@@ -18637,7 +18637,7 @@ func (s *SegmentedControl) Select(i int)
 Select selects segment i without calling OnChange; \-1 clears the selection. Other out\-of\-range values are ignored.
 
 <a name="SegmentedControl.Selected"></a>
-### func (\*SegmentedControl) [Selected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/segmented.go#L131>)
+### func (\*SegmentedControl) Selected
 
 ```go
 func (s *SegmentedControl) Selected() int
@@ -18646,7 +18646,7 @@ func (s *SegmentedControl) Selected() int
 Selected returns the index of the selected segment, or \-1 when there are no segments or Select(\-1) cleared the selection.
 
 <a name="SegmentedControl.SetSegmentDisabled"></a>
-### func (\*SegmentedControl) [SetSegmentDisabled](<https://git.radon.win/radon/radgo/blob/main/radui/widget/segmented.go#L106>)
+### func (\*SegmentedControl) SetSegmentDisabled
 
 ```go
 func (s *SegmentedControl) SetSegmentDisabled(i int, disabled bool)
@@ -18655,7 +18655,7 @@ func (s *SegmentedControl) SetSegmentDisabled(i int, disabled bool)
 SetSegmentDisabled says whether the user is kept from selecting segment i, which is then drawn muted. Select and a bound value can still select it, and disabling the selected segment leaves it selected. It panics if i is out of range.
 
 <a name="SegmentedControl.SetSegmentIcon"></a>
-### func (\*SegmentedControl) [SetSegmentIcon](<https://git.radon.win/radon/radgo/blob/main/radui/widget/segmented.go#L96>)
+### func (\*SegmentedControl) SetSegmentIcon
 
 ```go
 func (s *SegmentedControl) SetSegmentIcon(i int, ic Icon)
@@ -18664,7 +18664,7 @@ func (s *SegmentedControl) SetSegmentIcon(i int, ic Icon)
 SetSegmentIcon sets the icon drawn before the label of segment i, in the text colour; nil removes it. A segment with an icon and an empty label shows only the icon: give the control's segments labels anyway, or screen readers have no name for it. Icons are drawn as given, not flipped. It panics if i is out of range.
 
 <a name="SegmentedControl.SetSegmentLabel"></a>
-### func (\*SegmentedControl) [SetSegmentLabel](<https://git.radon.win/radon/radgo/blob/main/radui/widget/segmented.go#L84>)
+### func (\*SegmentedControl) SetSegmentLabel
 
 ```go
 func (s *SegmentedControl) SetSegmentLabel(i int, label string)
@@ -18673,7 +18673,7 @@ func (s *SegmentedControl) SetSegmentLabel(i int, label string)
 SetSegmentLabel changes the label of segment i. It panics if i is out of range.
 
 <a name="SegmentedControl.ThemeChanged"></a>
-### func (\*SegmentedControl) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/segmented.go#L173>)
+### func (\*SegmentedControl) ThemeChanged
 
 ```go
 func (s *SegmentedControl) ThemeChanged()
@@ -18682,7 +18682,7 @@ func (s *SegmentedControl) ThemeChanged()
 ThemeChanged drops the cached text layouts.
 
 <a name="Separator"></a>
-## type [Separator](<https://git.radon.win/radon/radgo/blob/main/radui/widget/slider.go#L340-L343>)
+## type Separator
 
 Separator is a thin line between groups of widgets. The zero Separator is usable: a horizontal line.
 
@@ -18694,7 +18694,7 @@ type Separator struct {
 ```
 
 <a name="NewSeparator"></a>
-### func [NewSeparator](<https://git.radon.win/radon/radgo/blob/main/radui/widget/slider.go#L346>)
+### func NewSeparator
 
 ```go
 func NewSeparator() *Separator
@@ -18703,7 +18703,7 @@ func NewSeparator() *Separator
 NewSeparator returns a horizontal separator.
 
 <a name="Separator.Access"></a>
-### func (\*Separator) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L771>)
+### func (\*Separator) Access
 
 ```go
 func (s *Separator) Access(c *AccessContext)
@@ -18712,7 +18712,7 @@ func (s *Separator) Access(c *AccessContext)
 Access describes the Separator to assistive technology (Accessible).
 
 <a name="Separator.Measure"></a>
-### func (\*Separator) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/slider.go#L349>)
+### func (\*Separator) Measure
 
 ```go
 func (s *Separator) Measure(c Constraints) Size
@@ -18721,7 +18721,7 @@ func (s *Separator) Measure(c Constraints) Size
 Measure returns the size the Separator wants within c (Widget).
 
 <a name="Separator.Paint"></a>
-### func (\*Separator) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/slider.go#L357>)
+### func (\*Separator) Paint
 
 ```go
 func (s *Separator) Paint(p *Painter)
@@ -18730,7 +18730,7 @@ func (s *Separator) Paint(p *Painter)
 Paint draws the Separator (Widget).
 
 <a name="SettingsPage"></a>
-## type [SettingsPage](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L361-L367>)
+## type SettingsPage
 
 SettingsPage is one category of a SettingsView: a title and sections. Make one with SettingsView.AddPage.
 
@@ -18742,7 +18742,7 @@ type SettingsPage struct {
 ```
 
 <a name="SettingsPage.Access"></a>
-### func (\*SettingsPage) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L404>)
+### func (\*SettingsPage) Access
 
 ```go
 func (p *SettingsPage) Access(c *AccessContext)
@@ -18751,7 +18751,7 @@ func (p *SettingsPage) Access(c *AccessContext)
 Access exposes the page as a group named by its title.
 
 <a name="SettingsPage.Add"></a>
-### func (\*SettingsPage) [Add](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L380>)
+### func (\*SettingsPage) Add
 
 ```go
 func (p *SettingsPage) Add(sections ...*SettingsSection)
@@ -18760,7 +18760,7 @@ func (p *SettingsPage) Add(sections ...*SettingsSection)
 Add appends sections to the page.
 
 <a name="SettingsPage.Sections"></a>
-### func (\*SettingsPage) [Sections](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L401>)
+### func (\*SettingsPage) Sections
 
 ```go
 func (p *SettingsPage) Sections() []*SettingsSection
@@ -18769,7 +18769,7 @@ func (p *SettingsPage) Sections() []*SettingsSection
 Sections returns the page's sections. The slice is the page's own; do not modify it.
 
 <a name="SettingsPage.SetTitle"></a>
-### func (\*SettingsPage) [SetTitle](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L373>)
+### func (\*SettingsPage) SetTitle
 
 ```go
 func (p *SettingsPage) SetTitle(s string)
@@ -18778,7 +18778,7 @@ func (p *SettingsPage) SetTitle(s string)
 SetTitle changes the page's title, in the sidebar and above the page.
 
 <a name="SettingsPage.Title"></a>
-### func (\*SettingsPage) [Title](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L370>)
+### func (\*SettingsPage) Title
 
 ```go
 func (p *SettingsPage) Title() string
@@ -18787,7 +18787,7 @@ func (p *SettingsPage) Title() string
 Title returns the page's title.
 
 <a name="SettingsRow"></a>
-## type [SettingsRow](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L538-L551>)
+## type SettingsRow
 
 SettingsRow is one setting: a label, an optional description under it in smaller, muted text, and a control at the end of the line. The control is any widget, so it works the same whether the app wires its OnChange by hand or binds it to a value. The label names the control for screen readers unless the control's own Label does, and the description becomes its description.
 
@@ -18806,7 +18806,7 @@ type SettingsRow struct {
 ```
 
 <a name="NewSettingsRow"></a>
-### func [NewSettingsRow](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L555>)
+### func NewSettingsRow
 
 ```go
 func NewSettingsRow(label, description string, control Widget) *SettingsRow
@@ -18815,7 +18815,7 @@ func NewSettingsRow(label, description string, control Widget) *SettingsRow
 NewSettingsRow returns a row labelled label, with description under it ("" for none) and control (nil for none) at the end of the line.
 
 <a name="SettingsRow.Control"></a>
-### func (\*SettingsRow) [Control](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L605>)
+### func (\*SettingsRow) Control
 
 ```go
 func (r *SettingsRow) Control() Widget
@@ -18824,7 +18824,7 @@ func (r *SettingsRow) Control() Widget
 Control returns the row's control, or nil.
 
 <a name="SettingsRow.Description"></a>
-### func (\*SettingsRow) [Description](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L586>)
+### func (\*SettingsRow) Description
 
 ```go
 func (r *SettingsRow) Description() string
@@ -18833,7 +18833,7 @@ func (r *SettingsRow) Description() string
 Description returns the row's description.
 
 <a name="SettingsRow.Matches"></a>
-### func (\*SettingsRow) [Matches](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L182>)
+### func (\*SettingsRow) Matches
 
 ```go
 func (r *SettingsRow) Matches(query string) bool
@@ -18872,7 +18872,7 @@ true true false
 </details>
 
 <a name="SettingsRow.SetDescription"></a>
-### func (\*SettingsRow) [SetDescription](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L591>)
+### func (\*SettingsRow) SetDescription
 
 ```go
 func (r *SettingsRow) SetDescription(s string)
@@ -18881,7 +18881,7 @@ func (r *SettingsRow) SetDescription(s string)
 SetDescription changes the description; "" hides it. The control's accessible description follows it unless the control already had another one when the row was made, as in NewSettingsRow.
 
 <a name="SettingsRow.SetHidden"></a>
-### func (\*SettingsRow) [SetHidden](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L615>)
+### func (\*SettingsRow) SetHidden
 
 ```go
 func (r *SettingsRow) SetHidden(h bool)
@@ -18892,7 +18892,7 @@ SetHidden hides the row whatever the search, or shows it again where the search 
 This method shadows Base.SetHidden. Base.SetHidden, called through WidgetBase or any Widget, changes only what is shown now, and the view undoes it at its next filter. Hidden reports whether the row is hidden now, by the app or by the search, not the app's choice.
 
 <a name="SettingsRow.Title"></a>
-### func (\*SettingsRow) [Title](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L583>)
+### func (\*SettingsRow) Title
 
 ```go
 func (r *SettingsRow) Title() string
@@ -18901,7 +18901,7 @@ func (r *SettingsRow) Title() string
 Title returns the row's label.
 
 <a name="SettingsSection"></a>
-## type [SettingsSection](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L411-L418>)
+## type SettingsSection
 
 SettingsSection is a titled group of rows on a SettingsPage, drawn as a box with a line between rows. Make one with NewSettingsSection.
 
@@ -18913,7 +18913,7 @@ type SettingsSection struct {
 ```
 
 <a name="NewSettingsSection"></a>
-### func [NewSettingsSection](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L422>)
+### func NewSettingsSection
 
 ```go
 func NewSettingsSection(title string, rows ...*SettingsRow) *SettingsSection
@@ -18922,7 +18922,7 @@ func NewSettingsSection(title string, rows ...*SettingsRow) *SettingsSection
 NewSettingsSection returns a section titled title ("" for none) holding rows.
 
 <a name="SettingsSection.Access"></a>
-### func (\*SettingsSection) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L496>)
+### func (\*SettingsSection) Access
 
 ```go
 func (s *SettingsSection) Access(c *AccessContext)
@@ -18931,7 +18931,7 @@ func (s *SettingsSection) Access(c *AccessContext)
 Access exposes the section as a group named by its title.
 
 <a name="SettingsSection.Add"></a>
-### func (\*SettingsSection) [Add](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L448>)
+### func (\*SettingsSection) Add
 
 ```go
 func (s *SettingsSection) Add(rows ...*SettingsRow)
@@ -18940,7 +18940,7 @@ func (s *SettingsSection) Add(rows ...*SettingsRow)
 Add appends rows to the section.
 
 <a name="SettingsSection.Rows"></a>
-### func (\*SettingsSection) [Rows](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L469>)
+### func (\*SettingsSection) Rows
 
 ```go
 func (s *SettingsSection) Rows() []*SettingsRow
@@ -18949,7 +18949,7 @@ func (s *SettingsSection) Rows() []*SettingsRow
 Rows returns the section's rows. The slice is the section's own; do not modify it.
 
 <a name="SettingsSection.SetHidden"></a>
-### func (\*SettingsSection) [SetHidden](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L480>)
+### func (\*SettingsSection) SetHidden
 
 ```go
 func (s *SettingsSection) SetHidden(h bool)
@@ -18960,7 +18960,7 @@ SetHidden hides the section whatever the search, or shows it again where the sea
 This method shadows Base.SetHidden. Base.SetHidden, called through WidgetBase or any Widget, changes only what is shown now, and the view undoes it at its next filter. Hidden reports whether the section is hidden now, by the app or by the search, not the app's choice.
 
 <a name="SettingsSection.SetTitle"></a>
-### func (\*SettingsSection) [SetTitle](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L441>)
+### func (\*SettingsSection) SetTitle
 
 ```go
 func (s *SettingsSection) SetTitle(t string)
@@ -18969,7 +18969,7 @@ func (s *SettingsSection) SetTitle(t string)
 SetTitle changes the section's title; "" hides it.
 
 <a name="SettingsSection.Title"></a>
-### func (\*SettingsSection) [Title](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L438>)
+### func (\*SettingsSection) Title
 
 ```go
 func (s *SettingsSection) Title() string
@@ -18978,7 +18978,7 @@ func (s *SettingsSection) Title() string
 Title returns the section's title.
 
 <a name="SettingsView"></a>
-## type [SettingsView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L44-L58>)
+## type SettingsView
 
 SettingsView is a ready\-made preferences page: a sidebar of categories (pages) on the start side, and on the other side a search field above the current page, which shows titled sections of rows. Each row is a label, an optional description under it, and a control at the end of the line (a Switch, Dropdown, SpinBox, Button or any other widget):
 
@@ -19011,7 +19011,7 @@ type SettingsView struct {
 ```
 
 <a name="NewSettingsView"></a>
-### func [NewSettingsView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L68>)
+### func NewSettingsView
 
 ```go
 func NewSettingsView() *SettingsView
@@ -19077,7 +19077,7 @@ Appearance 2
 </details>
 
 <a name="SettingsView.AddPage"></a>
-### func (\*SettingsView) [AddPage](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L112>)
+### func (\*SettingsView) AddPage
 
 ```go
 func (v *SettingsView) AddPage(title string, icon Icon, sections ...*SettingsSection) *SettingsPage
@@ -19086,7 +19086,7 @@ func (v *SettingsView) AddPage(title string, icon Icon, sections ...*SettingsSec
 AddPage adds a page titled title to the sidebar, with an optional icon (nil for none) drawn before the title, and the given sections, and returns it. The first page added is the current one.
 
 <a name="SettingsView.Event"></a>
-### func (\*SettingsView) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L320>)
+### func (\*SettingsView) Event
 
 ```go
 func (v *SettingsView) Event(e Event) bool
@@ -19095,7 +19095,7 @@ func (v *SettingsView) Event(e Event) bool
 Event puts the keyboard in the search field on Primary\+F, from anywhere in the view.
 
 <a name="SettingsView.Page"></a>
-### func (\*SettingsView) [Page](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L133>)
+### func (\*SettingsView) Page
 
 ```go
 func (v *SettingsView) Page() int
@@ -19104,7 +19104,7 @@ func (v *SettingsView) Page() int
 Page returns the index of the current page, the one shown when the search field is empty, or \-1 with no pages.
 
 <a name="SettingsView.Pages"></a>
-### func (\*SettingsView) [Pages](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L129>)
+### func (\*SettingsView) Pages
 
 ```go
 func (v *SettingsView) Pages() []*SettingsPage
@@ -19113,7 +19113,7 @@ func (v *SettingsView) Pages() []*SettingsPage
 Pages returns the pages in sidebar order. The slice is the view's own; do not modify it.
 
 <a name="SettingsView.Query"></a>
-### func (\*SettingsView) [Query](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L157>)
+### func (\*SettingsView) Query
 
 ```go
 func (v *SettingsView) Query() string
@@ -19122,7 +19122,7 @@ func (v *SettingsView) Query() string
 Query returns the search text.
 
 <a name="SettingsView.SearchField"></a>
-### func (\*SettingsView) [SearchField](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L154>)
+### func (\*SettingsView) SearchField
 
 ```go
 func (v *SettingsView) SearchField() *SearchField
@@ -19131,7 +19131,7 @@ func (v *SettingsView) SearchField() *SearchField
 SearchField returns the search field, to change its placeholder or delay. Its OnSearch belongs to the view.
 
 <a name="SettingsView.SetPage"></a>
-### func (\*SettingsView) [SetPage](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L142>)
+### func (\*SettingsView) SetPage
 
 ```go
 func (v *SettingsView) SetPage(i int)
@@ -19140,7 +19140,7 @@ func (v *SettingsView) SetPage(i int)
 SetPage makes page i current and clears the search, without calling OnPageChange. An i out of range is ignored.
 
 <a name="SettingsView.SetQuery"></a>
-### func (\*SettingsView) [SetQuery](<https://git.radon.win/radon/radgo/blob/main/radui/widget/settings.go#L160>)
+### func (\*SettingsView) SetQuery
 
 ```go
 func (v *SettingsView) SetQuery(s string)
@@ -19149,7 +19149,7 @@ func (v *SettingsView) SetQuery(s string)
 SetQuery puts s in the search field and filters the rows at once.
 
 <a name="ShortcutCapturer"></a>
-## type [ShortcutCapturer](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L96-L100>)
+## type ShortcutCapturer
 
 ShortcutCapturer is implemented by hosts whose system takes some key presses before the app sees them, as the macOS menu bar does. A ShortcutEditor turns the capture on while it records.
 
@@ -19162,7 +19162,7 @@ type ShortcutCapturer interface {
 ```
 
 <a name="ShortcutEditor"></a>
-## type [ShortcutEditor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/shortcuteditor.go#L46-L67>)
+## type ShortcutEditor
 
 ShortcutEditor lets the user change the shortcuts of a Keymap's actions, as a preferences page would: a filter field, a table of the actions with a label (the command and its shortcuts), and buttons that change, add, clear and reset the selected action's shortcuts and reset all of them.
 
@@ -19191,7 +19191,7 @@ type ShortcutEditor struct {
 ```
 
 <a name="NewShortcutEditor"></a>
-### func [NewShortcutEditor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/shortcuteditor.go#L70>)
+### func NewShortcutEditor
 
 ```go
 func NewShortcutEditor(k *Keymap) *ShortcutEditor
@@ -19200,7 +19200,7 @@ func NewShortcutEditor(k *Keymap) *ShortcutEditor
 NewShortcutEditor returns an editor of k's actions.
 
 <a name="ShortcutEditor.Keymap"></a>
-### func (\*ShortcutEditor) [Keymap](<https://git.radon.win/radon/radgo/blob/main/radui/widget/shortcuteditor.go#L115>)
+### func (\*ShortcutEditor) Keymap
 
 ```go
 func (e *ShortcutEditor) Keymap() *Keymap
@@ -19209,7 +19209,7 @@ func (e *ShortcutEditor) Keymap() *Keymap
 Keymap returns the keymap the editor changes.
 
 <a name="ShortcutEditor.Refresh"></a>
-### func (\*ShortcutEditor) [Refresh](<https://git.radon.win/radon/radgo/blob/main/radui/widget/shortcuteditor.go#L119>)
+### func (\*ShortcutEditor) Refresh
 
 ```go
 func (e *ShortcutEditor) Refresh()
@@ -19218,7 +19218,7 @@ func (e *ShortcutEditor) Refresh()
 Refresh shows the actions' labels and shortcuts again, after the app changed them other than through the editor.
 
 <a name="Size"></a>
-## type [Size](<https://git.radon.win/radon/radgo/blob/main/radui/widget/geom.go#L10>)
+## type Size
 
 Size is a width and height in logical pixels.
 
@@ -19227,7 +19227,7 @@ type Size struct{ W, H float64 }
 ```
 
 <a name="MeasureChild"></a>
-### func [MeasureChild](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L761>)
+### func MeasureChild
 
 ```go
 func MeasureChild(w Widget, c Constraints) Size
@@ -19236,7 +19236,7 @@ func MeasureChild(w Widget, c Constraints) Size
 MeasureChild measures a child, using the cached answer when the child and its constraints have not changed, and applying its size limits.
 
 <a name="Slider"></a>
-## type [Slider](<https://git.radon.win/radon/radgo/blob/main/radui/widget/slider.go#L20-L38>)
+## type Slider
 
 Slider picks a number in [Min, Max] by dragging a knob along a track, or with the arrow keys, Page Up/Down, Home and End. Make one with NewSlider; a Slider literal is not focusable.
 
@@ -19263,7 +19263,7 @@ type Slider struct {
 ```
 
 <a name="NewSlider"></a>
-### func [NewSlider](<https://git.radon.win/radon/radgo/blob/main/radui/widget/slider.go#L41>)
+### func NewSlider
 
 ```go
 func NewSlider(lo, hi, v float64, onChange func(float64)) *Slider
@@ -19272,7 +19272,7 @@ func NewSlider(lo, hi, v float64, onChange func(float64)) *Slider
 NewSlider returns a horizontal slider.
 
 <a name="Slider.Access"></a>
-### func (\*Slider) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L735>)
+### func (\*Slider) Access
 
 ```go
 func (s *Slider) Access(c *AccessContext)
@@ -19281,7 +19281,7 @@ func (s *Slider) Access(c *AccessContext)
 Access describes the Slider to assistive technology (Accessible).
 
 <a name="Slider.AccessRequest"></a>
-### func (\*Slider) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L743>)
+### func (\*Slider) AccessRequest
 
 ```go
 func (s *Slider) AccessRequest(key int, r a11y.Request) bool
@@ -19290,7 +19290,7 @@ func (s *Slider) AccessRequest(key int, r a11y.Request) bool
 AccessRequest carries out an assistive technology request on part key of the Slider (AccessActor).
 
 <a name="Slider.BindValue"></a>
-### func (\*Slider) [BindValue](<https://git.radon.win/radon/radgo/blob/main/radui/widget/slider.go#L65>)
+### func (\*Slider) BindValue
 
 ```go
 func (s *Slider) BindValue(v *Value[float64]) (unbind func())
@@ -19299,7 +19299,7 @@ func (s *Slider) BindValue(v *Value[float64]) (unbind func())
 BindValue keeps the slider's value and v in step until unbind: the slider shows v's value now and whenever it changes (clamped and rounded as SetValue does; v keeps what was set), and the user's changes set v before OnChange is called. Binding again (or BindValue(nil)) ends the previous binding. See Bind.
 
 <a name="Slider.Event"></a>
-### func (\*Slider) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/slider.go#L159>)
+### func (\*Slider) Event
 
 ```go
 func (s *Slider) Event(e Event) bool
@@ -19308,7 +19308,7 @@ func (s *Slider) Event(e Event) bool
 Event handles an input event for the Slider and reports whether it used it (Widget).
 
 <a name="Slider.Measure"></a>
-### func (\*Slider) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/slider.go#L97>)
+### func (\*Slider) Measure
 
 ```go
 func (s *Slider) Measure(c Constraints) Size
@@ -19317,7 +19317,7 @@ func (s *Slider) Measure(c Constraints) Size
 Measure returns the size the Slider wants within c (Widget).
 
 <a name="Slider.Overflows"></a>
-### func (\*Slider) [Overflows](<https://git.radon.win/radon/radgo/blob/main/radui/widget/slider.go#L117>)
+### func (\*Slider) Overflows
 
 ```go
 func (s *Slider) Overflows() bool
@@ -19326,7 +19326,7 @@ func (s *Slider) Overflows() bool
 Overflows reports that the Slider draws outside its rectangle (Overflower).
 
 <a name="Slider.Paint"></a>
-### func (\*Slider) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/slider.go#L120>)
+### func (\*Slider) Paint
 
 ```go
 func (s *Slider) Paint(p *Painter)
@@ -19335,7 +19335,7 @@ func (s *Slider) Paint(p *Painter)
 Paint draws the Slider (Widget).
 
 <a name="Slider.PaintsHover"></a>
-### func (\*Slider) [PaintsHover](<https://git.radon.win/radon/radgo/blob/main/radui/widget/slider.go#L367>)
+### func (\*Slider) PaintsHover
 
 ```go
 func (s *Slider) PaintsHover() bool
@@ -19344,7 +19344,7 @@ func (s *Slider) PaintsHover() bool
 PaintsHover reports that the widget paints its hover state.
 
 <a name="Slider.SetValue"></a>
-### func (\*Slider) [SetValue](<https://git.radon.win/radon/radgo/blob/main/radui/widget/slider.go#L52>)
+### func (\*Slider) SetValue
 
 ```go
 func (s *Slider) SetValue(v float64)
@@ -19353,7 +19353,7 @@ func (s *Slider) SetValue(v float64)
 SetValue sets the value without calling OnChange.
 
 <a name="Slider.Value"></a>
-### func (\*Slider) [Value](<https://git.radon.win/radon/radgo/blob/main/radui/widget/slider.go#L49>)
+### func (\*Slider) Value
 
 ```go
 func (s *Slider) Value() float64
@@ -19362,7 +19362,7 @@ func (s *Slider) Value() float64
 Value returns the value.
 
 <a name="Snippet"></a>
-## type [Snippet](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codesnippet.go#L26-L34>)
+## type Snippet
 
 Snippet is text with places for the user to fill in, the tab stops, as a language server's completions can be. The editor takes it parsed: it reads no snippet syntax. See CodeEditor.InsertSnippet.
 
@@ -19379,7 +19379,7 @@ type Snippet struct {
 ```
 
 <a name="SnippetRange"></a>
-## type [SnippetRange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codesnippet.go#L53-L56>)
+## type SnippetRange
 
 SnippetRange is the bytes [Start, End) of a Snippet's Text.
 
@@ -19391,7 +19391,7 @@ type SnippetRange struct {
 ```
 
 <a name="SnippetStop"></a>
-## type [SnippetStop](<https://git.radon.win/radon/radgo/blob/main/radui/widget/codesnippet.go#L37-L50>)
+## type SnippetStop
 
 SnippetStop is one tab stop of a Snippet.
 
@@ -19413,7 +19413,7 @@ type SnippetStop struct {
 ```
 
 <a name="Spacer"></a>
-## type [Spacer](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L485>)
+## type Spacer
 
 Spacer is an empty widget that grows to fill a Flex container. Make one with NewSpacer; the zero Spacer has Grow 0 and takes no room unless given a size.
 
@@ -19422,7 +19422,7 @@ type Spacer struct{ Base }
 ```
 
 <a name="NewSpacer"></a>
-### func [NewSpacer](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L488>)
+### func NewSpacer
 
 ```go
 func NewSpacer() *Spacer
@@ -19431,7 +19431,7 @@ func NewSpacer() *Spacer
 NewSpacer returns a spacer with Grow 1.
 
 <a name="Spacer.Measure"></a>
-### func (\*Spacer) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L495>)
+### func (\*Spacer) Measure
 
 ```go
 func (s *Spacer) Measure(c Constraints) Size
@@ -19440,7 +19440,7 @@ func (s *Spacer) Measure(c Constraints) Size
 Measure is empty.
 
 <a name="Span"></a>
-## type [Span](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L20-L53>)
+## type Span
 
 Span is a piece of a RichText in one style. Its fonts come from the theme, so the text follows theme changes.
 
@@ -19484,7 +19484,7 @@ type Span struct {
 ```
 
 <a name="B"></a>
-### func [B](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L145>)
+### func B
 
 ```go
 func B(s string) Span
@@ -19493,7 +19493,7 @@ func B(s string) Span
 B returns a bold span.
 
 <a name="Code"></a>
-### func [Code](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L151>)
+### func Code
 
 ```go
 func Code(s string) Span
@@ -19502,7 +19502,7 @@ func Code(s string) Span
 Code returns a monospace span on a faint background.
 
 <a name="I"></a>
-### func [I](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L148>)
+### func I
 
 ```go
 func I(s string) Span
@@ -19511,7 +19511,7 @@ func I(s string) Span
 I returns an italic span.
 
 <a name="Link"></a>
-### func [Link](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L154>)
+### func Link
 
 ```go
 func Link(s string, target any) Span
@@ -19520,7 +19520,7 @@ func Link(s string, target any) Span
 Link returns a link span; target is passed to RichText.OnLink.
 
 <a name="Plain"></a>
-### func [Plain](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L142>)
+### func Plain
 
 ```go
 func Plain(s string) Span
@@ -19533,7 +19533,7 @@ widget.NewRichText(widget.Plain("Press "), widget.Code("Ctrl+S"), widget.Plain("
 ```
 
 <a name="SpinBox"></a>
-## type [SpinBox](<https://git.radon.win/radon/radgo/blob/main/radui/widget/spin.go#L29-L75>)
+## type SpinBox
 
 SpinBox is a number field with step buttons. Type a number and press Enter (or leave the field), click the arrows (hold to repeat), or use Up/Down and Page Up/Down; the scroll wheel steps it while focused. Text that is not a number goes back to the value. Enter takes the typed number and goes on to what is around the box, such as a dialog's default button. Make one with NewSpinBox; the zero SpinBox has no field.
 
@@ -19582,7 +19582,7 @@ type SpinBox struct {
 ```
 
 <a name="NewSpinBox"></a>
-### func [NewSpinBox](<https://git.radon.win/radon/radgo/blob/main/radui/widget/spin.go#L80>)
+### func NewSpinBox
 
 ```go
 func NewSpinBox(lo, hi, v, step float64, onChange func(float64)) *SpinBox
@@ -19591,7 +19591,7 @@ func NewSpinBox(lo, hi, v, step float64, onChange func(float64)) *SpinBox
 NewSpinBox returns a spin box over [lo, hi] showing v.
 
 <a name="SpinBox.Access"></a>
-### func (\*SpinBox) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L1595>)
+### func (\*SpinBox) Access
 
 ```go
 func (s *SpinBox) Access(c *AccessContext)
@@ -19600,7 +19600,7 @@ func (s *SpinBox) Access(c *AccessContext)
 Access describes the SpinBox to assistive technology (Accessible). Its field, which takes the focus, is the spin button node, holding the text, the value (Min, Max, the step and the shown text) and the increment and decrement actions. The box itself adds no node: its Base.Label (or Form label) names the spin button and its Base.Tooltip describes it, so the name is read once. The root calls it while building AccessTree, on the UI goroutine.
 
 <a name="SpinBox.AccessRequest"></a>
-### func (\*SpinBox) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L1611>)
+### func (\*SpinBox) AccessRequest
 
 ```go
 func (s *SpinBox) AccessRequest(key int, r a11y.Request) bool
@@ -19609,7 +19609,7 @@ func (s *SpinBox) AccessRequest(key int, r a11y.Request) bool
 AccessRequest carries out an assistive technology request on part key of the SpinBox (AccessActor).
 
 <a name="SpinBox.Arrange"></a>
-### func (\*SpinBox) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/spin.go#L253>)
+### func (\*SpinBox) Arrange
 
 ```go
 func (s *SpinBox) Arrange()
@@ -19618,7 +19618,7 @@ func (s *SpinBox) Arrange()
 Arrange places the SpinBox's children in its bounds (Widget): the field takes all of them but the room for a message under it.
 
 <a name="SpinBox.BindValue"></a>
-### func (\*SpinBox) [BindValue](<https://git.radon.win/radon/radgo/blob/main/radui/widget/spin.go#L117>)
+### func (\*SpinBox) BindValue
 
 ```go
 func (s *SpinBox) BindValue(v *Value[float64]) (unbind func())
@@ -19627,7 +19627,7 @@ func (s *SpinBox) BindValue(v *Value[float64]) (unbind func())
 BindValue keeps the spin box's value and v in step until unbind: the box shows v's value now and whenever it changes (clamped and rounded as SetValue does; v keeps what was set), and the user's changes set v before OnChange is called. Binding again (or BindValue(nil)) ends the previous binding. See Bind.
 
 <a name="SpinBox.Check"></a>
-### func (\*SpinBox) [Check](<https://git.radon.win/radon/radgo/blob/main/radui/widget/validate.go#L405>)
+### func (\*SpinBox) Check
 
 ```go
 func (s *SpinBox) Check() error
@@ -19636,7 +19636,7 @@ func (s *SpinBox) Check() error
 Check runs Validate on the value, shows its result (SetError) and returns the error unless it is nil or a FieldWarning. Without Validate it changes nothing and returns the error SetError showed, if that makes the spin box invalid.
 
 <a name="SpinBox.Err"></a>
-### func (\*SpinBox) [Err](<https://git.radon.win/radon/radgo/blob/main/radui/widget/validate.go#L395>)
+### func (\*SpinBox) Err
 
 ```go
 func (s *SpinBox) Err() error
@@ -19645,7 +19645,7 @@ func (s *SpinBox) Err() error
 Err returns the error or warning the spin box shows, or nil.
 
 <a name="SpinBox.Event"></a>
-### func (\*SpinBox) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/spin.go#L341>)
+### func (\*SpinBox) Event
 
 ```go
 func (s *SpinBox) Event(e Event) bool
@@ -19654,7 +19654,7 @@ func (s *SpinBox) Event(e Event) bool
 Event handles an input event for the SpinBox and reports whether it used it (Widget).
 
 <a name="SpinBox.Field"></a>
-### func (\*SpinBox) [Field](<https://git.radon.win/radon/radgo/blob/main/radui/widget/spin.go#L122>)
+### func (\*SpinBox) Field
 
 ```go
 func (s *SpinBox) Field() *TextField
@@ -19663,7 +19663,7 @@ func (s *SpinBox) Field() *TextField
 Field returns the text field inside, for its label or tooltip.
 
 <a name="SpinBox.Intercepts"></a>
-### func (\*SpinBox) [Intercepts](<https://git.radon.win/radon/radgo/blob/main/radui/widget/spin.go#L282>)
+### func (\*SpinBox) Intercepts
 
 ```go
 func (s *SpinBox) Intercepts(p gfx.Point) bool
@@ -19672,7 +19672,7 @@ func (s *SpinBox) Intercepts(p gfx.Point) bool
 Intercepts takes pointer events over the arrows from the field.
 
 <a name="SpinBox.Measure"></a>
-### func (\*SpinBox) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/spin.go#L246>)
+### func (\*SpinBox) Measure
 
 ```go
 func (s *SpinBox) Measure(c Constraints) Size
@@ -19681,7 +19681,7 @@ func (s *SpinBox) Measure(c Constraints) Size
 Measure returns the size the SpinBox wants within c (Widget).
 
 <a name="SpinBox.PaintOver"></a>
-### func (\*SpinBox) [PaintOver](<https://git.radon.win/radon/radgo/blob/main/radui/widget/spin.go#L285>)
+### func (\*SpinBox) PaintOver
 
 ```go
 func (s *SpinBox) PaintOver(p *Painter)
@@ -19690,7 +19690,7 @@ func (s *SpinBox) PaintOver(p *Painter)
 PaintOver draws over the SpinBox's children (OverPainter).
 
 <a name="SpinBox.SetError"></a>
-### func (\*SpinBox) [SetError](<https://git.radon.win/radon/radgo/blob/main/radui/widget/validate.go#L384>)
+### func (\*SpinBox) SetError
 
 ```go
 func (s *SpinBox) SetError(err error)
@@ -19699,7 +19699,7 @@ func (s *SpinBox) SetError(err error)
 SetError shows err's text under the spin box and marks its box, as TextField.SetError does; nil clears it.
 
 <a name="SpinBox.SetValue"></a>
-### func (\*SpinBox) [SetValue](<https://git.radon.win/radon/radgo/blob/main/radui/widget/spin.go#L103>)
+### func (\*SpinBox) SetValue
 
 ```go
 func (s *SpinBox) SetValue(v float64)
@@ -19708,7 +19708,7 @@ func (s *SpinBox) SetValue(v float64)
 SetValue sets the value without calling OnChange. While the spin box shows a message, Validate (if set) runs again on the new value.
 
 <a name="SpinBox.ThemeChanged"></a>
-### func (\*SpinBox) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/spin.go#L206>)
+### func (\*SpinBox) ThemeChanged
 
 ```go
 func (s *SpinBox) ThemeChanged()
@@ -19717,7 +19717,7 @@ func (s *SpinBox) ThemeChanged()
 ThemeChanged follows a change of the Root's locale (Widget).
 
 <a name="SpinBox.Valid"></a>
-### func (\*SpinBox) [Valid](<https://git.radon.win/radon/radgo/blob/main/radui/widget/validate.go#L399>)
+### func (\*SpinBox) Valid
 
 ```go
 func (s *SpinBox) Valid() bool
@@ -19726,7 +19726,7 @@ func (s *SpinBox) Valid() bool
 Valid reports whether the spin box shows no error (a FieldWarning counts as valid), without running Validate.
 
 <a name="SpinBox.Value"></a>
-### func (\*SpinBox) [Value](<https://git.radon.win/radon/radgo/blob/main/radui/widget/spin.go#L99>)
+### func (\*SpinBox) Value
 
 ```go
 func (s *SpinBox) Value() float64
@@ -19735,7 +19735,7 @@ func (s *SpinBox) Value() float64
 Value returns the value.
 
 <a name="Spinner"></a>
-## type [Spinner](<https://git.radon.win/radon/radgo/blob/main/radui/widget/spin.go#L393-L402>)
+## type Spinner
 
 Spinner is a small spinning arc that says work is in progress. The zero Spinner is usable but stopped, and draws nothing until SetRunning(true); NewSpinner returns a running one.
 
@@ -19748,7 +19748,7 @@ type Spinner struct {
 ```
 
 <a name="NewSpinner"></a>
-### func [NewSpinner](<https://git.radon.win/radon/radgo/blob/main/radui/widget/spin.go#L405>)
+### func NewSpinner
 
 ```go
 func NewSpinner() *Spinner
@@ -19757,7 +19757,7 @@ func NewSpinner() *Spinner
 NewSpinner returns a running spinner.
 
 <a name="Spinner.Access"></a>
-### func (\*Spinner) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L1629>)
+### func (\*Spinner) Access
 
 ```go
 func (s *Spinner) Access(c *AccessContext)
@@ -19766,7 +19766,7 @@ func (s *Spinner) Access(c *AccessContext)
 Access describes the Spinner to assistive technology (Accessible).
 
 <a name="Spinner.Attached"></a>
-### func (\*Spinner) [Attached](<https://git.radon.win/radon/radgo/blob/main/radui/widget/spin.go#L420>)
+### func (\*Spinner) Attached
 
 ```go
 func (s *Spinner) Attached()
@@ -19775,7 +19775,7 @@ func (s *Spinner) Attached()
 Attached starts the animation if the spinner is running.
 
 <a name="Spinner.Measure"></a>
-### func (\*Spinner) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/spin.go#L459>)
+### func (\*Spinner) Measure
 
 ```go
 func (s *Spinner) Measure(c Constraints) Size
@@ -19784,7 +19784,7 @@ func (s *Spinner) Measure(c Constraints) Size
 Measure returns the size the Spinner wants within c (Widget).
 
 <a name="Spinner.Paint"></a>
-### func (\*Spinner) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/spin.go#L465>)
+### func (\*Spinner) Paint
 
 ```go
 func (s *Spinner) Paint(p *Painter)
@@ -19793,7 +19793,7 @@ func (s *Spinner) Paint(p *Painter)
 Paint draws the Spinner (Widget).
 
 <a name="Spinner.Running"></a>
-### func (\*Spinner) [Running](<https://git.radon.win/radon/radgo/blob/main/radui/widget/spin.go#L417>)
+### func (\*Spinner) Running
 
 ```go
 func (s *Spinner) Running() bool
@@ -19802,7 +19802,7 @@ func (s *Spinner) Running() bool
 Running reports whether it spins.
 
 <a name="Spinner.SetRunning"></a>
-### func (\*Spinner) [SetRunning](<https://git.radon.win/radon/radgo/blob/main/radui/widget/spin.go#L408>)
+### func (\*Spinner) SetRunning
 
 ```go
 func (s *Spinner) SetRunning(on bool)
@@ -19811,7 +19811,7 @@ func (s *Spinner) SetRunning(on bool)
 SetRunning starts or stops it.
 
 <a name="SplitButton"></a>
-## type [SplitButton](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menubutton.go#L99-L106>)
+## type SplitButton
 
 SplitButton is a button of two parts: the main part runs a default action, and an arrow part at its end opens a menu of alternatives, such as "Commit" with "Commit and Push" in its menu. A click on the main part, or Space or Enter while it is focused, runs OnClick; a click on the arrow, or Down while it is focused, opens Items below the button, as MenuButton does. In a right\-to\-left layout (Base.Direction) the arrow part is at the left.
 
@@ -19828,7 +19828,7 @@ type SplitButton struct {
 ```
 
 <a name="NewSplitButton"></a>
-### func [NewSplitButton](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menubutton.go#L110>)
+### func NewSplitButton
 
 ```go
 func NewSplitButton(label string, onClick func(), items ...*MenuItem) *SplitButton
@@ -19837,7 +19837,7 @@ func NewSplitButton(label string, onClick func(), items ...*MenuItem) *SplitButt
 NewSplitButton returns a normal split button labelled label whose main part calls onClick and whose arrow opens a menu of items.
 
 <a name="SplitButton.Access"></a>
-### func (\*SplitButton) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menubutton.go#L180>)
+### func (\*SplitButton) Access
 
 ```go
 func (s *SplitButton) Access(c *AccessContext)
@@ -19846,7 +19846,7 @@ func (s *SplitButton) Access(c *AccessContext)
 Access describes the SplitButton to assistive technology (Accessible): a button whose Click runs the main part, with a popup that ShowMenu or Expand opens.
 
 <a name="SplitButton.AccessRequest"></a>
-### func (\*SplitButton) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menubutton.go#L192>)
+### func (\*SplitButton) AccessRequest
 
 ```go
 func (s *SplitButton) AccessRequest(key int, r a11y.Request) bool
@@ -19855,7 +19855,7 @@ func (s *SplitButton) AccessRequest(key int, r a11y.Request) bool
 AccessRequest carries out an assistive technology request on part key of the SplitButton (AccessActor).
 
 <a name="SplitButton.Event"></a>
-### func (\*SplitButton) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menubutton.go#L153>)
+### func (\*SplitButton) Event
 
 ```go
 func (s *SplitButton) Event(e Event) bool
@@ -19864,7 +19864,7 @@ func (s *SplitButton) Event(e Event) bool
 Event handles an input event for the SplitButton and reports whether it used it (Widget).
 
 <a name="SplitButton.OpenMenu"></a>
-### func (\*SplitButton) [OpenMenu](<https://git.radon.win/radon/radgo/blob/main/radui/widget/menubutton.go#L134>)
+### func (\*SplitButton) OpenMenu
 
 ```go
 func (s *SplitButton) OpenMenu()
@@ -19873,7 +19873,7 @@ func (s *SplitButton) OpenMenu()
 OpenMenu opens the menu of alternatives, as a click on the arrow does. It does nothing while the button is disabled, not in a window, has no items, or its menu is already open.
 
 <a name="SplitView"></a>
-## type [SplitView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/split.go#L18-L37>)
+## type SplitView
 
 SplitView shows two widgets side by side (Horizontal) or one above the other (Vertical) with a divider between them that can be dragged, or moved with the arrow keys once focused. In a right\-to\-left layout (Base.Direction) a Horizontal split is the mirror image: the first pane is at the right, Ratio is measured from the right edge, and Left and Right move the divider on screen as they do left to right.
 
@@ -19898,7 +19898,7 @@ type SplitView struct {
 ```
 
 <a name="NewSplitView"></a>
-### func [NewSplitView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/split.go#L52>)
+### func NewSplitView
 
 ```go
 func NewSplitView(axis Axis, a, b Widget) *SplitView
@@ -19907,7 +19907,7 @@ func NewSplitView(axis Axis, a, b Widget) *SplitView
 NewSplitView returns a split view of a and b with the divider in the middle.
 
 <a name="SplitView.Arrange"></a>
-### func (\*SplitView) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/split.go#L110>)
+### func (\*SplitView) Arrange
 
 ```go
 func (s *SplitView) Arrange()
@@ -19916,7 +19916,7 @@ func (s *SplitView) Arrange()
 Arrange places the SplitView's children in its bounds (Widget).
 
 <a name="SplitView.Measure"></a>
-### func (\*SplitView) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/split.go#L100>)
+### func (\*SplitView) Measure
 
 ```go
 func (s *SplitView) Measure(c Constraints) Size
@@ -19925,7 +19925,7 @@ func (s *SplitView) Measure(c Constraints) Size
 Measure returns the size the SplitView wants within c (Widget).
 
 <a name="SplitView.SetRatio"></a>
-### func (\*SplitView) [SetRatio](<https://git.radon.win/radon/radgo/blob/main/radui/widget/split.go#L62>)
+### func (\*SplitView) SetRatio
 
 ```go
 func (s *SplitView) SetRatio(r float64)
@@ -19934,7 +19934,7 @@ func (s *SplitView) SetRatio(r float64)
 SetRatio moves the divider, clamped to 0 to 1, without calling OnChange.
 
 <a name="Stack"></a>
-## type [Stack](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L534>)
+## type Stack
 
 Stack shows its children on top of each other, each filling it (or aligned, for children with AlignSelf set). The zero Stack is usable.
 
@@ -19943,7 +19943,7 @@ type Stack struct{ Base }
 ```
 
 <a name="NewStack"></a>
-### func [NewStack](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L537>)
+### func NewStack
 
 ```go
 func NewStack(children ...Widget) *Stack
@@ -19952,7 +19952,7 @@ func NewStack(children ...Widget) *Stack
 NewStack returns a stack of the given widgets, first at the bottom.
 
 <a name="Stack.Arrange"></a>
-### func (\*Stack) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/flex.go#L545>)
+### func (\*Stack) Arrange
 
 ```go
 func (s *Stack) Arrange()
@@ -19961,7 +19961,7 @@ func (s *Stack) Arrange()
 Arrange places each child: filling unless AlignSelf says otherwise, in which case the child keeps its measured size, aligned on both axes.
 
 <a name="StateKeeper"></a>
-## type [StateKeeper](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keepstate.go#L234-L259>)
+## type StateKeeper
 
 StateKeeper restores a SavedState to a window and to widgets the app names, and captures their current state with State, typically when the window closes, to save for the next launch.
 
@@ -20095,7 +20095,7 @@ func main() {
 </details>
 
 <a name="NewStateKeeper"></a>
-### func [NewStateKeeper](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keepstate.go#L263>)
+### func NewStateKeeper
 
 ```go
 func NewStateKeeper(saved SavedState) *StateKeeper
@@ -20104,7 +20104,7 @@ func NewStateKeeper(saved SavedState) *StateKeeper
 NewStateKeeper returns a keeper that restores saved. It keeps its own copy of the maps.
 
 <a name="StateKeeper.Panes"></a>
-### func (\*StateKeeper) [Panes](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keepstate.go#L436>)
+### func (\*StateKeeper) Panes
 
 ```go
 func (k *StateKeeper) Panes(key string, p *Panes)
@@ -20154,7 +20154,7 @@ func main() {
 </details>
 
 <a name="StateKeeper.Split"></a>
-### func (\*StateKeeper) [Split](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keepstate.go#L425>)
+### func (\*StateKeeper) Split
 
 ```go
 func (k *StateKeeper) Split(key string, s *SplitView)
@@ -20163,7 +20163,7 @@ func (k *StateKeeper) Split(key string, s *SplitView)
 Split restores s's saved ratio, if any, and keeps it under key. OnChange is not called.
 
 <a name="StateKeeper.State"></a>
-### func (\*StateKeeper) [State](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keepstate.go#L569>)
+### func (\*StateKeeper) State
 
 ```go
 func (k *StateKeeper) State() SavedState
@@ -20172,7 +20172,7 @@ func (k *StateKeeper) State() SavedState
 State returns the current state: the window's (from the last call to Window), and that of every registered widget under its key. Keys saved but not registered in this run are kept as they were, so a panel the user did not open this time keeps its layout.
 
 <a name="StateKeeper.Table"></a>
-### func (\*StateKeeper) [Table](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keepstate.go#L477>)
+### func (\*StateKeeper) Table
 
 ```go
 func (k *StateKeeper) Table(key string, t *Table)
@@ -20181,7 +20181,7 @@ func (k *StateKeeper) Table(key string, t *Table)
 Table restores t's column widths, shown and hidden columns, column order and sort column, if any, and keeps them under key. Widths, shown columns and the order are each restored only when their saved number of columns matches t's, and the order only when it lists each column once; a width that is not a number from 0 to MaxSavedColumn leaves its column as it is. A hidden column's width is saved and restored like any other, so it comes back at its width when shown. Saved state never hides a NoHide column or every column. A restored sort column calls t.OnSort, when set, so the app sorts its rows to match, also when that column is hidden.
 
 <a name="StateKeeper.Tabs"></a>
-### func (\*StateKeeper) [Tabs](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keepstate.go#L460>)
+### func (\*StateKeeper) Tabs
 
 ```go
 func (k *StateKeeper) Tabs(key string, t *Tabs)
@@ -20190,7 +20190,7 @@ func (k *StateKeeper) Tabs(key string, t *Tabs)
 Tabs restores the page t showed, if any, and keeps it under key. OnChange is not called. Register t after its pages are added.
 
 <a name="StateKeeper.Window"></a>
-### func (\*StateKeeper) [Window](<https://git.radon.win/radon/radgo/blob/main/radui/widget/keepstate.go#L307>)
+### func (\*StateKeeper) Window
 
 ```go
 func (k *StateKeeper) Window(r *Root)
@@ -20199,7 +20199,7 @@ func (k *StateKeeper) Window(r *Root)
 Window restores the saved placement to r's window and follows its size and state from then on. The saved size is applied when it differs from the window's (use SavedWindow.Apply as well, so the window opens at it), shrunk to fit the work area of the window's monitor where that is known. Where the platform can place windows (X11, Windows and macOS; not Wayland) the saved position is restored too, on the saved monitor when it is still connected, and moved as little as needed to keep the window inside a monitor's work area (see SavedWindow); a position on no current monitor is dropped. Then the window is maximized or made fullscreen as saved, on the monitor it was moved to. Each is a request the window manager may refuse. It does nothing when r's host is not a \*window.Window. A second call replaces the first.
 
 <a name="StatusBar"></a>
-## type [StatusBar](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L356-L359>)
+## type StatusBar
 
 StatusBar is a row of short status texts and small controls along the bottom of a window, with a divider on top and the theme's text at a smaller size. Like Toolbar it is a Flex; SetText keeps a leading label for the common one\-message case.
 
@@ -20213,7 +20213,7 @@ type StatusBar struct {
 ```
 
 <a name="NewStatusBar"></a>
-### func [NewStatusBar](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L363>)
+### func NewStatusBar
 
 ```go
 func NewStatusBar(items ...Widget) *StatusBar
@@ -20222,7 +20222,7 @@ func NewStatusBar(items ...Widget) *StatusBar
 NewStatusBar returns a status bar holding items, after a message label that SetText fills.
 
 <a name="StatusBar.Access"></a>
-### func (\*StatusBar) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L390>)
+### func (\*StatusBar) Access
 
 ```go
 func (s *StatusBar) Access(c *AccessContext)
@@ -20231,7 +20231,7 @@ func (s *StatusBar) Access(c *AccessContext)
 Access describes the status bar, named by its message.
 
 <a name="StatusBar.Message"></a>
-### func (\*StatusBar) [Message](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L387>)
+### func (\*StatusBar) Message
 
 ```go
 func (s *StatusBar) Message() *Label
@@ -20240,7 +20240,7 @@ func (s *StatusBar) Message() *Label
 Message returns the message label, to restyle it or move it.
 
 <a name="StatusBar.SetText"></a>
-### func (\*StatusBar) [SetText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L381>)
+### func (\*StatusBar) SetText
 
 ```go
 func (s *StatusBar) SetText(text string)
@@ -20249,7 +20249,7 @@ func (s *StatusBar) SetText(text string)
 SetText sets the status message.
 
 <a name="StatusBar.Text"></a>
-### func (\*StatusBar) [Text](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L384>)
+### func (\*StatusBar) Text
 
 ```go
 func (s *StatusBar) Text() string
@@ -20258,7 +20258,7 @@ func (s *StatusBar) Text() string
 Text returns the status message.
 
 <a name="Strings"></a>
-## type [Strings](<https://git.radon.win/radon/radgo/blob/main/radui/widget/strings.go#L39-L299>)
+## type Strings
 
 Strings holds the text radui itself shows or gives to assistive technology: button labels, context\-menu items and accessibility names. Every field is a whole phrase, so a translation is free to change word order.
 
@@ -20573,7 +20573,7 @@ Abbrechen Rückgängig
 </details>
 
 <a name="StringsFor"></a>
-### func [StringsFor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/strings.go#L476>)
+### func StringsFor
 
 ```go
 func StringsFor(t locale.Tag) Strings
@@ -20617,7 +20617,7 @@ Rückgängig / Alles auswählen
 </details>
 
 <a name="Suggestion"></a>
-## type [Suggestion](<https://git.radon.win/radon/radgo/blob/main/radui/widget/suggest.go#L17-L32>)
+## type Suggestion
 
 Suggestion is one entry of a TextField's suggestion list (TextField.Suggest).
 
@@ -20641,7 +20641,7 @@ type Suggestion struct {
 ```
 
 <a name="Switch"></a>
-## type [Switch](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toggle.go#L230-L237>)
+## type Switch
 
 Switch is an on/off toggle drawn as a sliding switch. Make one with NewSwitch; the zero Switch is not usable.
 
@@ -20656,7 +20656,7 @@ type Switch struct {
 ```
 
 <a name="NewSwitch"></a>
-### func [NewSwitch](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toggle.go#L240>)
+### func NewSwitch
 
 ```go
 func NewSwitch(label string, onChange func(bool)) *Switch
@@ -20665,7 +20665,7 @@ func NewSwitch(label string, onChange func(bool)) *Switch
 NewSwitch returns a switch that is off.
 
 <a name="Switch.BindOn"></a>
-### func (\*Switch) [BindOn](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toggle.go#L269>)
+### func (\*Switch) BindOn
 
 ```go
 func (s *Switch) BindOn(v *Value[bool]) (unbind func())
@@ -20674,7 +20674,7 @@ func (s *Switch) BindOn(v *Value[bool]) (unbind func())
 BindOn keeps the switch's state and v in step until unbind: the switch shows v's value now and whenever it changes, and the user's toggles set v before OnChange is called. Binding again (or BindOn(nil)) ends the previous binding. See Bind.
 
 <a name="Switch.On"></a>
-### func (\*Switch) [On](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toggle.go#L255>)
+### func (\*Switch) On
 
 ```go
 func (s *Switch) On() bool
@@ -20683,7 +20683,7 @@ func (s *Switch) On() bool
 On reports the state.
 
 <a name="Switch.SetOn"></a>
-### func (\*Switch) [SetOn](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toggle.go#L258>)
+### func (\*Switch) SetOn
 
 ```go
 func (s *Switch) SetOn(v bool)
@@ -20692,7 +20692,7 @@ func (s *Switch) SetOn(v bool)
 SetOn sets the state without calling OnChange.
 
 <a name="TabBar"></a>
-## type [TabBar](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar.go#L44-L111>)
+## type TabBar
 
 TabBar is a row of document tabs, as editors and browsers have: each tab has a title, an optional icon and a close button, and shows a dot while its document has unsaved changes. Unlike Tabs it holds no pages: the application shows what the selected tab stands for, which lets many tabs share one editor. Tabs shrink, then scroll, when they do not fit. Clicking the close button or middle\-clicking a tab calls OnClose; the application removes the tab (or asks first).
 
@@ -20755,7 +20755,7 @@ type TabBar struct {
 ```
 
 <a name="NewTabBar"></a>
-### func [NewTabBar](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar.go#L122>)
+### func NewTabBar
 
 ```go
 func NewTabBar() *TabBar
@@ -20804,7 +20804,7 @@ func main() {
 </details>
 
 <a name="TabBar.Access"></a>
-### func (\*TabBar) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar.go#L768>)
+### func (\*TabBar) Access
 
 ```go
 func (t *TabBar) Access(c *AccessContext)
@@ -20813,7 +20813,7 @@ func (t *TabBar) Access(c *AccessContext)
 Access describes the bar as a tab list with a tab per document.
 
 <a name="TabBar.AccessRequest"></a>
-### func (\*TabBar) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar.go#L792>)
+### func (\*TabBar) AccessRequest
 
 ```go
 func (t *TabBar) AccessRequest(key int, r a11y.Request) bool
@@ -20822,7 +20822,7 @@ func (t *TabBar) AccessRequest(key int, r a11y.Request) bool
 AccessRequest carries out an assistive technology request on part key of the TabBar (AccessActor).
 
 <a name="TabBar.Add"></a>
-### func (\*TabBar) [Add](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar.go#L134>)
+### func (\*TabBar) Add
 
 ```go
 func (t *TabBar) Add(title string) int
@@ -20831,7 +20831,7 @@ func (t *TabBar) Add(title string) int
 Add appends a tab and returns its index. The first tab added is selected.
 
 <a name="TabBar.Arrange"></a>
-### func (\*TabBar) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar.go#L300>)
+### func (\*TabBar) Arrange
 
 ```go
 func (t *TabBar) Arrange()
@@ -20840,7 +20840,7 @@ func (t *TabBar) Arrange()
 Arrange shrinks the tabs to fit, down to a minimum, then scrolls.
 
 <a name="TabBar.DragDrop"></a>
-### func (\*TabBar) [DragDrop](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar_dnd.go#L50>)
+### func (\*TabBar) DragDrop
 
 ```go
 func (t *TabBar) DragDrop(d *Drag, pos gfx.Point, action window.DragAction)
@@ -20849,7 +20849,7 @@ func (t *TabBar) DragDrop(d *Drag, pos gfx.Point, action window.DragAction)
 DragDrop drops d onto the tab under pos through OnDrop (DragTarget).
 
 <a name="TabBar.DragLeave"></a>
-### func (\*TabBar) [DragLeave](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar_dnd.go#L42>)
+### func (\*TabBar) DragLeave
 
 ```go
 func (t *TabBar) DragLeave(*Drag)
@@ -20858,7 +20858,7 @@ func (t *TabBar) DragLeave(*Drag)
 DragLeave hides the drop indicator (DragTarget).
 
 <a name="TabBar.DragOver"></a>
-### func (\*TabBar) [DragOver](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar_dnd.go#L23>)
+### func (\*TabBar) DragOver
 
 ```go
 func (t *TabBar) DragOver(d *Drag, pos gfx.Point) window.DragAction
@@ -20867,7 +20867,7 @@ func (t *TabBar) DragOver(d *Drag, pos gfx.Point) window.DragAction
 DragOver shows which tab d would drop onto and returns what it would do (DragTarget). A drag that hovers over a tab for a moment selects it, so the items can be dropped into what it shows, whether or not the bar takes drops (OnDragOver).
 
 <a name="TabBar.Event"></a>
-### func (\*TabBar) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar.go#L476>)
+### func (\*TabBar) Event
 
 ```go
 func (t *TabBar) Event(e Event) bool
@@ -20876,7 +20876,7 @@ func (t *TabBar) Event(e Event) bool
 Event handles an input event for the TabBar and reports whether it used it (Widget).
 
 <a name="TabBar.Insert"></a>
-### func (\*TabBar) [Insert](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar.go#L147>)
+### func (\*TabBar) Insert
 
 ```go
 func (t *TabBar) Insert(i int, title string)
@@ -20885,7 +20885,7 @@ func (t *TabBar) Insert(i int, title string)
 Insert puts a tab titled title at index i; an i outside [0, Len] is moved to the nearest end. The selected tab stays selected (its index moves up when the new tab goes before it); the first tab ever added is selected. OnSelect is not called.
 
 <a name="TabBar.Len"></a>
-### func (\*TabBar) [Len](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar.go#L130>)
+### func (\*TabBar) Len
 
 ```go
 func (t *TabBar) Len() int
@@ -20894,7 +20894,7 @@ func (t *TabBar) Len() int
 Len returns the number of tabs.
 
 <a name="TabBar.Measure"></a>
-### func (\*TabBar) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar.go#L291>)
+### func (\*TabBar) Measure
 
 ```go
 func (t *TabBar) Measure(c Constraints) Size
@@ -20903,7 +20903,7 @@ func (t *TabBar) Measure(c Constraints) Size
 Measure is one control height tall, as wide as the tabs want.
 
 <a name="TabBar.Modified"></a>
-### func (\*TabBar) [Modified](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar.go#L202>)
+### func (\*TabBar) Modified
 
 ```go
 func (t *TabBar) Modified(i int) bool
@@ -20912,7 +20912,7 @@ func (t *TabBar) Modified(i int) bool
 Modified reports whether tab i shows the unsaved\-changes dot.
 
 <a name="TabBar.Paint"></a>
-### func (\*TabBar) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar.go#L399>)
+### func (\*TabBar) Paint
 
 ```go
 func (t *TabBar) Paint(p *Painter)
@@ -20921,7 +20921,7 @@ func (t *TabBar) Paint(p *Painter)
 Paint draws the tabs: the selected one raised in the editor's colour, the others on the window's.
 
 <a name="TabBar.PaintsHover"></a>
-### func (\*TabBar) [PaintsHover](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar.go#L395>)
+### func (\*TabBar) PaintsHover
 
 ```go
 func (t *TabBar) PaintsHover() bool
@@ -20930,7 +20930,7 @@ func (t *TabBar) PaintsHover() bool
 PaintsHover reports that the TabBar looks different when hovered (HoverPainter).
 
 <a name="TabBar.Remove"></a>
-### func (\*TabBar) [Remove](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar.go#L163>)
+### func (\*TabBar) Remove
 
 ```go
 func (t *TabBar) Remove(i int)
@@ -20939,7 +20939,7 @@ func (t *TabBar) Remove(i int)
 Remove deletes tab i. The selection stays on the same tab, or moves to its right\-hand neighbour (left at the end) when i was selected; OnSelect is not called.
 
 <a name="TabBar.Select"></a>
-### func (\*TabBar) [Select](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar.go#L217>)
+### func (\*TabBar) Select
 
 ```go
 func (t *TabBar) Select(i int)
@@ -20948,7 +20948,7 @@ func (t *TabBar) Select(i int)
 Select selects tab i and scrolls it into view, without calling OnSelect.
 
 <a name="TabBar.Selected"></a>
-### func (\*TabBar) [Selected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar.go#L213>)
+### func (\*TabBar) Selected
 
 ```go
 func (t *TabBar) Selected() int
@@ -20957,7 +20957,7 @@ func (t *TabBar) Selected() int
 Selected returns the selected tab, or \-1 when there are none.
 
 <a name="TabBar.SetIcon"></a>
-### func (\*TabBar) [SetIcon](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar.go#L205>)
+### func (\*TabBar) SetIcon
 
 ```go
 func (t *TabBar) SetIcon(i int, ic Icon)
@@ -20966,7 +20966,7 @@ func (t *TabBar) SetIcon(i int, ic Icon)
 SetIcon sets the icon drawn before tab i's title (nil for none).
 
 <a name="TabBar.SetModified"></a>
-### func (\*TabBar) [SetModified](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar.go#L193>)
+### func (\*TabBar) SetModified
 
 ```go
 func (t *TabBar) SetModified(i int, on bool)
@@ -20975,7 +20975,7 @@ func (t *TabBar) SetModified(i int, on bool)
 SetModified shows or hides tab i's unsaved\-changes dot.
 
 <a name="TabBar.SetTitle"></a>
-### func (\*TabBar) [SetTitle](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar.go#L185>)
+### func (\*TabBar) SetTitle
 
 ```go
 func (t *TabBar) SetTitle(i int, s string)
@@ -20984,7 +20984,7 @@ func (t *TabBar) SetTitle(i int, s string)
 SetTitle renames tab i. An i outside [0, Len) does nothing.
 
 <a name="TabBar.TabRect"></a>
-### func (\*TabBar) [TabRect](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar.go#L355>)
+### func (\*TabBar) TabRect
 
 ```go
 func (t *TabBar) TabRect(i int) gfx.Rect
@@ -20993,7 +20993,7 @@ func (t *TabBar) TabRect(i int) gfx.Rect
 TabRect returns tab i's bounds in the bar's own coordinates, as last laid out (scrolled, and mirrored in a right\-to\-left bar); an empty rectangle for i outside [0, Len) or before the bar was laid out.
 
 <a name="TabBar.ThemeChanged"></a>
-### func (\*TabBar) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar.go#L260>)
+### func (\*TabBar) ThemeChanged
 
 ```go
 func (t *TabBar) ThemeChanged()
@@ -21002,7 +21002,7 @@ func (t *TabBar) ThemeChanged()
 ThemeChanged drops the cached title layouts.
 
 <a name="TabBar.Title"></a>
-### func (\*TabBar) [Title](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabbar.go#L182>)
+### func (\*TabBar) Title
 
 ```go
 func (t *TabBar) Title(i int) string
@@ -21011,7 +21011,7 @@ func (t *TabBar) Title(i int) string
 Title returns tab i's title. It panics if i is not in [0, Len).
 
 <a name="Table"></a>
-## type [Table](<https://git.radon.win/radon/radgo/blob/main/radui/widget/table.go#L87-L194>)
+## type Table
 
 Table is a List with columns: a header row of titles that can be resized by dragging their edges, and sorted by clicking when OnSort is set, over virtualized rows of cells. Selection, keyboard handling and activation are the List's (Table.List).
 
@@ -21262,7 +21262,7 @@ Picked 40% Failed
 </details>
 
 <a name="NewTable"></a>
-### func [NewTable](<https://git.radon.win/radon/radgo/blob/main/radui/widget/table.go#L197>)
+### func NewTable
 
 ```go
 func NewTable(cols []TableColumn, rows int, cell func(row, col int) string) *Table
@@ -21296,7 +21296,7 @@ func main() {
 </details>
 
 <a name="Table.Access"></a>
-### func (\*Table) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L1494>)
+### func (\*Table) Access
 
 ```go
 func (t *Table) Access(c *AccessContext)
@@ -21305,7 +21305,7 @@ func (t *Table) Access(c *AccessContext)
 Access describes the Table to assistive technology (Accessible).
 
 <a name="Table.AccessRequest"></a>
-### func (\*Table) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L1537>)
+### func (\*Table) AccessRequest
 
 ```go
 func (t *Table) AccessRequest(key int, r a11y.Request) bool
@@ -21314,7 +21314,7 @@ func (t *Table) AccessRequest(key int, r a11y.Request) bool
 AccessRequest carries out an assistive technology request on part key of the Table (AccessActor).
 
 <a name="Table.Arrange"></a>
-### func (\*Table) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/table.go#L591>)
+### func (\*Table) Arrange
 
 ```go
 func (t *Table) Arrange()
@@ -21323,7 +21323,7 @@ func (t *Table) Arrange()
 Arrange places the Table's children in its bounds (Widget).
 
 <a name="Table.ColumnMenuItems"></a>
-### func (\*Table) [ColumnMenuItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/table.go#L420>)
+### func (\*Table) ColumnMenuItems
 
 ```go
 func (t *Table) ColumnMenuItems() []*MenuItem
@@ -21334,7 +21334,7 @@ ColumnMenuItems returns a check item per column, by title, that shows or hides i
 The items may be kept, in a View menu say: choosing one reads the column as it is then, and refreshes the check marks and disabled state of every item of the same call. A change made another way (ShowColumn, the header's own menu) shows in kept items at the next choice of one of them; build the items again when the menu opens to have it at once.
 
 <a name="Table.ColumnOrder"></a>
-### func (\*Table) [ColumnOrder](<https://git.radon.win/radon/radgo/blob/main/radui/widget/table.go#L474>)
+### func (\*Table) ColumnOrder
 
 ```go
 func (t *Table) ColumnOrder() []int
@@ -21380,7 +21380,7 @@ func main() {
 </details>
 
 <a name="Table.Cursor"></a>
-### func (\*Table) [Cursor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/table.go#L801>)
+### func (\*Table) Cursor
 
 ```go
 func (t *Table) Cursor() window.Cursor
@@ -21389,7 +21389,7 @@ func (t *Table) Cursor() window.Cursor
 Cursor shows the resize arrows over a header edge.
 
 <a name="Table.EditCell"></a>
-### func (\*Table) [EditCell](<https://git.radon.win/radon/radgo/blob/main/radui/widget/table.go#L239>)
+### func (\*Table) EditCell
 
 ```go
 func (t *Table) EditCell(row, col int) bool
@@ -21398,7 +21398,7 @@ func (t *Table) EditCell(row, col int) bool
 EditCell opens the in\-place editor on a cell, as a double click does (see OnEdit), and reports whether it opened: not when OnEdit is nil, the cell is out of range, its column is hidden or ReadOnly, or the table cannot take the keyboard focus. An open edit is committed first. Call it from a menu item or to start editing a row just added.
 
 <a name="Table.EditingCell"></a>
-### func (\*Table) [EditingCell](<https://git.radon.win/radon/radgo/blob/main/radui/widget/table.go#L248>)
+### func (\*Table) EditingCell
 
 ```go
 func (t *Table) EditingCell() (row, col int)
@@ -21407,7 +21407,7 @@ func (t *Table) EditingCell() (row, col int)
 EditingCell returns the cell the editor is open on, or \-1, \-1.
 
 <a name="Table.EndEdit"></a>
-### func (\*Table) [EndEdit](<https://git.radon.win/radon/radgo/blob/main/radui/widget/table.go#L258>)
+### func (\*Table) EndEdit
 
 ```go
 func (t *Table) EndEdit(commit bool)
@@ -21416,7 +21416,7 @@ func (t *Table) EndEdit(commit bool)
 EndEdit closes the cell editor, if one is open: with commit set its text goes to OnEdit (if changed; a rejected text is dropped), else it is dropped.
 
 <a name="Table.Event"></a>
-### func (\*Table) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/table.go#L812>)
+### func (\*Table) Event
 
 ```go
 func (t *Table) Event(e Event) bool
@@ -21425,7 +21425,7 @@ func (t *Table) Event(e Event) bool
 Event handles an input event for the Table and reports whether it used it (Widget).
 
 <a name="Table.List"></a>
-### func (\*Table) [List](<https://git.radon.win/radon/radgo/blob/main/radui/widget/table.go#L216>)
+### func (\*Table) List
 
 ```go
 func (t *Table) List() *List
@@ -21434,7 +21434,7 @@ func (t *Table) List() *List
 List returns the rows: use it for the selection, OnSelect, OnActivate, Multi, SetCount and scrolling. Its SetCount, InsertRows, RemoveRows and RefreshRow redraw the cells they change; after other changes to the data call Table.Refresh.
 
 <a name="Table.Measure"></a>
-### func (\*Table) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/table.go#L582>)
+### func (\*Table) Measure
 
 ```go
 func (t *Table) Measure(c Constraints) Size
@@ -21443,7 +21443,7 @@ func (t *Table) Measure(c Constraints) Size
 Measure returns the size the Table wants within c (Widget).
 
 <a name="Table.MoveColumn"></a>
-### func (\*Table) [MoveColumn](<https://git.radon.win/radon/radgo/blob/main/radui/widget/table.go#L489>)
+### func (\*Table) MoveColumn
 
 ```go
 func (t *Table) MoveColumn(col, pos int)
@@ -21452,7 +21452,7 @@ func (t *Table) MoveColumn(col, pos int)
 MoveColumn moves column col to position pos of ColumnOrder, counting hidden columns; pos is clamped to the first or last position. It does nothing for a column out of range, and does not call OnColumnsChange.
 
 <a name="Table.Paint"></a>
-### func (\*Table) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/table.go#L675>)
+### func (\*Table) Paint
 
 ```go
 func (t *Table) Paint(p *Painter)
@@ -21461,7 +21461,7 @@ func (t *Table) Paint(p *Painter)
 Paint draws the Table (Widget).
 
 <a name="Table.Refresh"></a>
-### func (\*Table) [Refresh](<https://git.radon.win/radon/radgo/blob/main/radui/widget/table.go#L222>)
+### func (\*Table) Refresh
 
 ```go
 func (t *Table) Refresh()
@@ -21470,7 +21470,7 @@ func (t *Table) Refresh()
 Refresh redraws the cells after the data changed. The selection and an open cell editor stay on their row numbers: if rows changed places, see OnSort about the selection, and end an edit first (EndEdit), or it commits into whatever its row shows now.
 
 <a name="Table.SetColumnOrder"></a>
-### func (\*Table) [SetColumnOrder](<https://git.radon.win/radon/radgo/blob/main/radui/widget/table.go#L479>)
+### func (\*Table) SetColumnOrder
 
 ```go
 func (t *Table) SetColumnOrder(order []int)
@@ -21479,7 +21479,7 @@ func (t *Table) SetColumnOrder(order []int)
 SetColumnOrder shows the columns in order, which lists every column index once, in reading order, as ColumnOrder returns it. It ignores an order that does not, and does not call OnColumnsChange.
 
 <a name="Table.SetCount"></a>
-### func (\*Table) [SetCount](<https://git.radon.win/radon/radgo/blob/main/radui/widget/table.go#L229>)
+### func (\*Table) SetCount
 
 ```go
 func (t *Table) SetCount(n int)
@@ -21488,7 +21488,7 @@ func (t *Table) SetCount(n int)
 SetCount changes the number of rows.
 
 <a name="Table.SetPlaceholder"></a>
-### func (\*Table) [SetPlaceholder](<https://git.radon.win/radon/radgo/blob/main/radui/widget/emptystate.go#L213>)
+### func (\*Table) SetPlaceholder
 
 ```go
 func (t *Table) SetPlaceholder(w Widget)
@@ -21497,7 +21497,7 @@ func (t *Table) SetPlaceholder(w Widget)
 SetPlaceholder makes w fill the space under the header while the table has no rows; see List.SetPlaceholder.
 
 <a name="Table.SetSortColumn"></a>
-### func (\*Table) [SetSortColumn](<https://git.radon.win/radon/radgo/blob/main/radui/widget/table.go#L357>)
+### func (\*Table) SetSortColumn
 
 ```go
 func (t *Table) SetSortColumn(col int, ascending bool)
@@ -21506,7 +21506,7 @@ func (t *Table) SetSortColumn(col int, ascending bool)
 SetSortColumn marks a column as sorted without calling OnSort.
 
 <a name="Table.ShowColumn"></a>
-### func (\*Table) [ShowColumn](<https://git.radon.win/radon/radgo/blob/main/radui/widget/table.go#L371>)
+### func (\*Table) ShowColumn
 
 ```go
 func (t *Table) ShowColumn(col int, show bool)
@@ -21557,7 +21557,7 @@ Permissions true false
 </details>
 
 <a name="Table.SortColumn"></a>
-### func (\*Table) [SortColumn](<https://git.radon.win/radon/radgo/blob/main/radui/widget/table.go#L354>)
+### func (\*Table) SortColumn
 
 ```go
 func (t *Table) SortColumn() (col int, ascending bool)
@@ -21566,7 +21566,7 @@ func (t *Table) SortColumn() (col int, ascending bool)
 SortColumn returns the column the table shows as sorted (\-1 for none) and its direction.
 
 <a name="TableCell"></a>
-## type [TableCell](<https://git.radon.win/radon/radgo/blob/main/radui/widget/table.go#L46-L62>)
+## type TableCell
 
 TableCell is a cell for Table.PaintCell to draw. The painter is clipped to the cell. Its Paint methods draw the cells most tables need, within Rect, following Align and the layout direction.
 
@@ -21591,7 +21591,7 @@ type TableCell struct {
 ```
 
 <a name="TableCell.PaintBadge"></a>
-### func (TableCell) [PaintBadge](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tablecell.go#L65>)
+### func (TableCell) PaintBadge
 
 ```go
 func (c TableCell) PaintBadge(p *Painter, kind BadgeKind)
@@ -21600,7 +21600,7 @@ func (c TableCell) PaintBadge(p *Painter, kind BadgeKind)
 PaintBadge draws the cell's Text as a pill in the colours of kind, like a Badge, placed by Align: a status such as "Running" or "Failed". An empty Text draws nothing.
 
 <a name="TableCell.PaintCheck"></a>
-### func (TableCell) [PaintCheck](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tablecell.go#L35>)
+### func (TableCell) PaintCheck
 
 ```go
 func (c TableCell) PaintCheck(p *Painter, st CheckState)
@@ -21609,7 +21609,7 @@ func (c TableCell) PaintCheck(p *Painter, st CheckState)
 PaintCheck draws a check box in state st, placed by Align: at the start of the cell, or centred in it for AlignCenter. Make the column Clickable and toggle the state in Table.OnCellClick, which a click and Space both call, and have Table.Cell say what the box means ("Done", "Not done").
 
 <a name="TableCell.PaintIcon"></a>
-### func (TableCell) [PaintIcon](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tablecell.go#L14>)
+### func (TableCell) PaintIcon
 
 ```go
 func (c TableCell) PaintIcon(p *Painter, icon Icon)
@@ -21618,7 +21618,7 @@ func (c TableCell) PaintIcon(p *Painter, icon Icon)
 PaintIcon draws icon at the start of the cell, then the cell's Text: a file's name after its type icon. A nil icon leaves its place empty, so the texts of a column stay lined up. The icon is drawn in the text colour, a little muted.
 
 <a name="TableCell.PaintProgress"></a>
-### func (TableCell) [PaintProgress](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tablecell.go#L46>)
+### func (TableCell) PaintProgress
 
 ```go
 func (c TableCell) PaintProgress(p *Painter, v float64)
@@ -21627,7 +21627,7 @@ func (c TableCell) PaintProgress(p *Painter, v float64)
 PaintProgress draws a bar across the cell filled to v, from 0 (empty) to 1 (full): a download's progress, a disk's use. Values past either end are clamped; NaN draws an empty bar. Right to left the bar fills from the right. Have Table.Cell give the value as text ("42%").
 
 <a name="TableColumn"></a>
-## type [TableColumn](<https://git.radon.win/radon/radgo/blob/main/radui/widget/table.go#L14-L41>)
+## type TableColumn
 
 TableColumn describes one column of a Table.
 
@@ -21663,7 +21663,7 @@ type TableColumn struct {
 ```
 
 <a name="Tabs"></a>
-## type [Tabs](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabs.go#L15-L30>)
+## type Tabs
 
 Tabs shows one of several pages, chosen by a row of tabs. Ctrl\+Tab and Ctrl\+Shift\+Tab, or Ctrl\+Page Down and Ctrl\+Page Up, switch to the next and previous page from anywhere inside (Control on every platform); Left and Right do while the tab row has focus. In a right\-to\-left subtree (Base.SetDirection) the first tab is at the right and Left moves to the next one. Make one with NewTabs.
 
@@ -21680,7 +21680,7 @@ type Tabs struct {
 ```
 
 <a name="NewTabs"></a>
-### func [NewTabs](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabs.go#L33>)
+### func NewTabs
 
 ```go
 func NewTabs() *Tabs
@@ -21689,7 +21689,7 @@ func NewTabs() *Tabs
 NewTabs returns an empty tab view.
 
 <a name="Tabs.Access"></a>
-### func (\*Tabs) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L1356>)
+### func (\*Tabs) Access
 
 ```go
 func (t *Tabs) Access(c *AccessContext)
@@ -21698,7 +21698,7 @@ func (t *Tabs) Access(c *AccessContext)
 Access describes the Tabs to assistive technology (Accessible).
 
 <a name="Tabs.AccessRequest"></a>
-### func (\*Tabs) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L1376>)
+### func (\*Tabs) AccessRequest
 
 ```go
 func (t *Tabs) AccessRequest(key int, r a11y.Request) bool
@@ -21707,7 +21707,7 @@ func (t *Tabs) AccessRequest(key int, r a11y.Request) bool
 AccessRequest carries out an assistive technology request on part key of the Tabs (AccessActor).
 
 <a name="Tabs.AddTab"></a>
-### func (\*Tabs) [AddTab](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabs.go#L42>)
+### func (\*Tabs) AddTab
 
 ```go
 func (t *Tabs) AddTab(title string, page Widget) *Tabs
@@ -21716,7 +21716,7 @@ func (t *Tabs) AddTab(title string, page Widget) *Tabs
 AddTab appends a page titled title and returns t, so calls chain. The Tabs takes the page as a child (a page that had another parent is removed from it); the first page added is the one shown.
 
 <a name="Tabs.Arrange"></a>
-### func (\*Tabs) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabs.go#L134>)
+### func (\*Tabs) Arrange
 
 ```go
 func (t *Tabs) Arrange()
@@ -21725,7 +21725,7 @@ func (t *Tabs) Arrange()
 Arrange places the Tabs's children in its bounds (Widget).
 
 <a name="Tabs.BindSelected"></a>
-### func (\*Tabs) [BindSelected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabs.go#L88>)
+### func (\*Tabs) BindSelected
 
 ```go
 func (t *Tabs) BindSelected(v *Value[int]) (unbind func())
@@ -21734,7 +21734,7 @@ func (t *Tabs) BindSelected(v *Value[int]) (unbind func())
 BindSelected keeps the shown page and v in step until unbind: the Tabs shows page v's value now and whenever it changes (as Select: values outside the pages are ignored), and the user's switches set v before OnChange is called. Binding again (or BindSelected(nil)) ends the previous binding. See Bind.
 
 <a name="Tabs.Event"></a>
-### func (\*Tabs) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabs.go#L212>)
+### func (\*Tabs) Event
 
 ```go
 func (t *Tabs) Event(e Event) bool
@@ -21743,7 +21743,7 @@ func (t *Tabs) Event(e Event) bool
 Event handles an input event for the Tabs and reports whether it used it (Widget).
 
 <a name="Tabs.Len"></a>
-### func (\*Tabs) [Len](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabs.go#L54>)
+### func (\*Tabs) Len
 
 ```go
 func (t *Tabs) Len() int
@@ -21752,7 +21752,7 @@ func (t *Tabs) Len() int
 Len returns the number of pages added.
 
 <a name="Tabs.Measure"></a>
-### func (\*Tabs) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabs.go#L119>)
+### func (\*Tabs) Measure
 
 ```go
 func (t *Tabs) Measure(c Constraints) Size
@@ -21761,7 +21761,7 @@ func (t *Tabs) Measure(c Constraints) Size
 Measure returns the size the Tabs wants within c (Widget).
 
 <a name="Tabs.Overflows"></a>
-### func (\*Tabs) [Overflows](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabs.go#L182>)
+### func (\*Tabs) Overflows
 
 ```go
 func (t *Tabs) Overflows() bool
@@ -21770,7 +21770,7 @@ func (t *Tabs) Overflows() bool
 Overflows reports that the Tabs draws outside its rectangle (Overflower).
 
 <a name="Tabs.Paint"></a>
-### func (\*Tabs) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabs.go#L185>)
+### func (\*Tabs) Paint
 
 ```go
 func (t *Tabs) Paint(p *Painter)
@@ -21779,7 +21779,7 @@ func (t *Tabs) Paint(p *Painter)
 Paint draws the Tabs (Widget).
 
 <a name="Tabs.Select"></a>
-### func (\*Tabs) [Select](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabs.go#L60>)
+### func (\*Tabs) Select
 
 ```go
 func (t *Tabs) Select(i int)
@@ -21788,7 +21788,7 @@ func (t *Tabs) Select(i int)
 Select shows page i without calling OnChange.
 
 <a name="Tabs.Selected"></a>
-### func (\*Tabs) [Selected](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabs.go#L51>)
+### func (\*Tabs) Selected
 
 ```go
 func (t *Tabs) Selected() int
@@ -21797,7 +21797,7 @@ func (t *Tabs) Selected() int
 Selected returns the index of the shown page.
 
 <a name="Tabs.ThemeChanged"></a>
-### func (\*Tabs) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabs.go#L116>)
+### func (\*Tabs) ThemeChanged
 
 ```go
 func (t *Tabs) ThemeChanged()
@@ -21806,7 +21806,7 @@ func (t *Tabs) ThemeChanged()
 ThemeChanged drops the cached tab title layouts.
 
 <a name="Tabs.Title"></a>
-### func (\*Tabs) [Title](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tabs.go#L57>)
+### func (\*Tabs) Title
 
 ```go
 func (t *Tabs) Title(i int) string
@@ -21815,7 +21815,7 @@ func (t *Tabs) Title(i int) string
 Title returns page i's title. It panics if i is not in [0, Len).
 
 <a name="Task"></a>
-## type [Task](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L52-L69>)
+## type Task
 
 Task is work started by Root.Go. Its Cancel and Done methods may be called from any goroutine; the others belong to the UI goroutine, where its state changes.
 
@@ -21826,7 +21826,7 @@ type Task struct {
 ```
 
 <a name="Task.Cancel"></a>
-### func (\*Task) [Cancel](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L197>)
+### func (\*Task) Cancel
 
 ```go
 func (t *Task) Cancel()
@@ -21835,7 +21835,7 @@ func (t *Task) Cancel()
 Cancel asks the task to stop: it cancels the context its TaskFunc got. It may be called from any goroutine, more than once, and after the task has finished.
 
 <a name="Task.Done"></a>
-### func (\*Task) [Done](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L203>)
+### func (\*Task) Done
 
 ```go
 func (t *Task) Done() <-chan struct{}
@@ -21844,7 +21844,7 @@ func (t *Task) Done() <-chan struct{}
 Done returns a channel that is closed once the TaskFunc has returned and the task's end is queued for the UI goroutine (the next frame runs it). It may be used from any goroutine; OnDone runs later, on the UI goroutine.
 
 <a name="Task.Err"></a>
-### func (\*Task) [Err](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L217>)
+### func (\*Task) Err
 
 ```go
 func (t *Task) Err() error
@@ -21853,7 +21853,7 @@ func (t *Task) Err() error
 Err returns the TaskFunc's error once Finished, else nil.
 
 <a name="Task.Finished"></a>
-### func (\*Task) [Finished](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L214>)
+### func (\*Task) Finished
 
 ```go
 func (t *Task) Finished() bool
@@ -21862,7 +21862,7 @@ func (t *Task) Finished() bool
 Finished reports whether the task's end has been delivered to the UI goroutine (after OnDone was called).
 
 <a name="Task.Name"></a>
-### func (\*Task) [Name](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L206>)
+### func (\*Task) Name
 
 ```go
 func (t *Task) Name() string
@@ -21871,7 +21871,7 @@ func (t *Task) Name() string
 Name returns TaskOptions.Name.
 
 <a name="Task.Progress"></a>
-### func (\*Task) [Progress](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L210>)
+### func (\*Task) Progress
 
 ```go
 func (t *Task) Progress() TaskProgress
@@ -21880,7 +21880,7 @@ func (t *Task) Progress() TaskProgress
 Progress returns the latest report delivered to the UI goroutine; before any, a Fraction of \-1 and no Status.
 
 <a name="TaskFunc"></a>
-## type [TaskFunc](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L31>)
+## type TaskFunc
 
 TaskFunc is the work Root.Go runs off the UI goroutine. It should return soon after ctx is done (ctx.Err() is the usual error then). It may call report from any goroutine, as often as it likes, until it returns: reports are merged, and only the latest reaches the UI goroutine at each frame. Reports made after it returned are dropped.
 
@@ -21891,7 +21891,7 @@ type TaskFunc func(ctx context.Context, report func(TaskProgress)) error
 ```
 
 <a name="TaskOptions"></a>
-## type [TaskOptions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L35-L47>)
+## type TaskOptions
 
 TaskOptions configures Root.Go. A nil \*TaskOptions and the zero value mean no name and no callbacks.
 
@@ -21912,7 +21912,7 @@ type TaskOptions struct {
 ```
 
 <a name="TaskProgress"></a>
-## type [TaskProgress](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L14-L21>)
+## type TaskProgress
 
 TaskProgress is what a background task reports: how far it is and what it is doing.
 
@@ -21928,7 +21928,7 @@ type TaskProgress struct {
 ```
 
 <a name="TaskView"></a>
-## type [TaskView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L257-L281>)
+## type TaskView
 
 TaskView shows background tasks: a label, a progress bar and a Cancel button in a row, for a status bar, a dialog or a panel. With one task it shows that task's status and progress; with several it shows how many are running and their combined progress (the mean, finished tasks counting as done, and indeterminate while any task cannot tell), and Cancel cancels them all. A finished task stays counted until every task shown has finished; then the view lets them go and is idle again.
 
@@ -21994,7 +21994,7 @@ func main() {
 </details>
 
 <a name="NewTaskView"></a>
-### func [NewTaskView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L285>)
+### func NewTaskView
 
 ```go
 func NewTaskView(tasks ...*Task) *TaskView
@@ -22003,7 +22003,7 @@ func NewTaskView(tasks ...*Task) *TaskView
 NewTaskView returns a view showing tasks (none is fine; add them with Add).
 
 <a name="TaskView.Access"></a>
-### func (\*TaskView) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L447>)
+### func (\*TaskView) Access
 
 ```go
 func (v *TaskView) Access(c *AccessContext)
@@ -22012,7 +22012,7 @@ func (v *TaskView) Access(c *AccessContext)
 Access describes the view as a group named by its label; the bar inside is named the same.
 
 <a name="TaskView.Add"></a>
-### func (\*TaskView) [Add](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L302>)
+### func (\*TaskView) Add
 
 ```go
 func (v *TaskView) Add(tasks ...*Task)
@@ -22021,7 +22021,7 @@ func (v *TaskView) Add(tasks ...*Task)
 Add starts showing tasks. A task already shown, or already finished, is skipped.
 
 <a name="TaskView.Bar"></a>
-### func (\*TaskView) [Bar](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L371>)
+### func (\*TaskView) Bar
 
 ```go
 func (v *TaskView) Bar() *ProgressBar
@@ -22030,7 +22030,7 @@ func (v *TaskView) Bar() *ProgressBar
 Bar returns the view's progress bar.
 
 <a name="TaskView.Cancel"></a>
-### func (\*TaskView) [Cancel](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L361>)
+### func (\*TaskView) Cancel
 
 ```go
 func (v *TaskView) Cancel()
@@ -22039,7 +22039,7 @@ func (v *TaskView) Cancel()
 Cancel cancels every running task shown; the Cancel button calls it.
 
 <a name="TaskView.CancelButton"></a>
-### func (\*TaskView) [CancelButton](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L374>)
+### func (\*TaskView) CancelButton
 
 ```go
 func (v *TaskView) CancelButton() *Button
@@ -22048,7 +22048,7 @@ func (v *TaskView) CancelButton() *Button
 CancelButton returns the view's Cancel button, to relabel or hide it.
 
 <a name="TaskView.Label"></a>
-### func (\*TaskView) [Label](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L368>)
+### func (\*TaskView) Label
 
 ```go
 func (v *TaskView) Label() *Label
@@ -22057,7 +22057,7 @@ func (v *TaskView) Label() *Label
 Label returns the view's label, to restyle it.
 
 <a name="TaskView.Progress"></a>
-### func (\*TaskView) [Progress](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L378>)
+### func (\*TaskView) Progress
 
 ```go
 func (v *TaskView) Progress() TaskProgress
@@ -22066,7 +22066,7 @@ func (v *TaskView) Progress() TaskProgress
 Progress returns the combined progress the view shows: the fraction (\-1 when indeterminate, 0 when idle) and the label text.
 
 <a name="TaskView.Remove"></a>
-### func (\*TaskView) [Remove](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L314>)
+### func (\*TaskView) Remove
 
 ```go
 func (v *TaskView) Remove(t *Task)
@@ -22075,7 +22075,7 @@ func (v *TaskView) Remove(t *Task)
 Remove stops showing t, without cancelling it.
 
 <a name="TaskView.Tasks"></a>
-### func (\*TaskView) [Tasks](<https://git.radon.win/radon/radgo/blob/main/radui/widget/task.go#L345>)
+### func (\*TaskView) Tasks
 
 ```go
 func (v *TaskView) Tasks() []*Task
@@ -22084,7 +22084,7 @@ func (v *TaskView) Tasks() []*Task
 Tasks returns the tasks shown, finished ones included until all have finished. The slice is a copy.
 
 <a name="TextArea"></a>
-## type [TextArea](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L753-L810>)
+## type TextArea
 
 TextArea is a multi\-line, wrapping text editor with a vertical scroll bar. Make one with NewTextArea; the zero TextArea is not usable.
 
@@ -22160,7 +22160,7 @@ func main() {
 </details>
 
 <a name="NewTextArea"></a>
-### func [NewTextArea](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L873>)
+### func NewTextArea
 
 ```go
 func NewTextArea() *TextArea
@@ -22169,7 +22169,7 @@ func NewTextArea() *TextArea
 NewTextArea returns an empty text area.
 
 <a name="TextArea.AcceptDrop"></a>
-### func (\*TextArea) [AcceptDrop](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1360>)
+### func (\*TextArea) AcceptDrop
 
 ```go
 func (a *TextArea) AcceptDrop(mimes []string, _ gfx.Point) string
@@ -22178,7 +22178,7 @@ func (a *TextArea) AcceptDrop(mimes []string, _ gfx.Point) string
 AcceptDrop takes dropped text, or files as their paths.
 
 <a name="TextArea.Access"></a>
-### func (\*TextArea) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L1033>)
+### func (\*TextArea) Access
 
 ```go
 func (a *TextArea) Access(c *AccessContext)
@@ -22187,7 +22187,7 @@ func (a *TextArea) Access(c *AccessContext)
 Access describes the TextArea to assistive technology (Accessible), with the places of the characters of the lines in view.
 
 <a name="TextArea.AccessRequest"></a>
-### func (\*TextArea) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L1052>)
+### func (\*TextArea) AccessRequest
 
 ```go
 func (a *TextArea) AccessRequest(key int, r a11y.Request) bool
@@ -22196,7 +22196,7 @@ func (a *TextArea) AccessRequest(key int, r a11y.Request) bool
 AccessRequest carries out an assistive technology request on part key of the TextArea (AccessActor).
 
 <a name="TextArea.Arrange"></a>
-### func (\*TextArea) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1145>)
+### func (\*TextArea) Arrange
 
 ```go
 func (a *TextArea) Arrange()
@@ -22205,7 +22205,7 @@ func (a *TextArea) Arrange()
 Arrange places the TextArea's children in its bounds (Widget).
 
 <a name="TextArea.BindText"></a>
-### func (\*TextArea) [BindText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L924>)
+### func (\*TextArea) BindText
 
 ```go
 func (a *TextArea) BindText(v *Value[string]) (unbind func())
@@ -22214,7 +22214,7 @@ func (a *TextArea) BindText(v *Value[string]) (unbind func())
 BindText keeps the area's text and v in step until unbind: the area shows v's value now and whenever it changes (with SetText; a value equal to the text leaves the caret and undo history alone), and every edit sets v before OnChange is called. OnChange is then called once with the area's text after v's subscribers ran, and not when they put the old text back. An OnChange that normalizes with SetText or Replace makes an edit, also when it runs for a change of v. Binding again (or BindText(nil)) ends the previous binding. See Bind.
 
 <a name="TextArea.CanRedo"></a>
-### func (\*TextArea) [CanRedo](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L948>)
+### func (\*TextArea) CanRedo
 
 ```go
 func (a *TextArea) CanRedo() bool
@@ -22223,7 +22223,7 @@ func (a *TextArea) CanRedo() bool
 CanRedo reports whether there is an undone edit to redo.
 
 <a name="TextArea.CanUndo"></a>
-### func (\*TextArea) [CanUndo](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L945>)
+### func (\*TextArea) CanUndo
 
 ```go
 func (a *TextArea) CanUndo() bool
@@ -22232,7 +22232,7 @@ func (a *TextArea) CanUndo() bool
 CanUndo reports whether there is an edit to undo.
 
 <a name="TextArea.CaretRect"></a>
-### func (\*TextArea) [CaretRect](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1048>)
+### func (\*TextArea) CaretRect
 
 ```go
 func (a *TextArea) CaretRect() gfx.Rect
@@ -22241,7 +22241,7 @@ func (a *TextArea) CaretRect() gfx.Rect
 CaretRect returns the caret in window coordinates. It is empty while the area is not in a Root.
 
 <a name="TextArea.Copy"></a>
-### func (\*TextArea) [Copy](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L979>)
+### func (\*TextArea) Copy
 
 ```go
 func (a *TextArea) Copy()
@@ -22250,7 +22250,7 @@ func (a *TextArea) Copy()
 Copy puts the selection on the clipboard, as Ctrl\+C does.
 
 <a name="TextArea.Cursor"></a>
-### func (\*TextArea) [Cursor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1148>)
+### func (\*TextArea) Cursor
 
 ```go
 func (a *TextArea) Cursor() window.Cursor
@@ -22259,7 +22259,7 @@ func (a *TextArea) Cursor() window.Cursor
 Cursor returns the pointer shape over the TextArea (Cursorer).
 
 <a name="TextArea.Cut"></a>
-### func (\*TextArea) [Cut](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L968>)
+### func (\*TextArea) Cut
 
 ```go
 func (a *TextArea) Cut()
@@ -22268,7 +22268,7 @@ func (a *TextArea) Cut()
 Cut moves the selection to the clipboard, as Ctrl\+X does. It needs the TextArea to be in a Root.
 
 <a name="TextArea.Drop"></a>
-### func (\*TextArea) [Drop](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1372>)
+### func (\*TextArea) Drop
 
 ```go
 func (a *TextArea) Drop(mime string, data []byte, pos gfx.Point)
@@ -22277,7 +22277,7 @@ func (a *TextArea) Drop(mime string, data []byte, pos gfx.Point)
 Drop inserts dropped text where it was dropped. Dropped files insert their paths, one per line.
 
 <a name="TextArea.EditMenu"></a>
-### func (\*TextArea) [EditMenu](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1461>)
+### func (\*TextArea) EditMenu
 
 ```go
 func (a *TextArea) EditMenu() []*MenuItem
@@ -22286,7 +22286,7 @@ func (a *TextArea) EditMenu() []*MenuItem
 EditMenu returns Undo, Redo, Cut, Copy, Paste and Select All for the text, as its context menu shows by default. Set Base.ContextMenu to a function that adds items of its own (spelling suggestions, say) to these.
 
 <a name="TextArea.Event"></a>
-### func (\*TextArea) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1249>)
+### func (\*TextArea) Event
 
 ```go
 func (a *TextArea) Event(e Event) bool
@@ -22295,7 +22295,7 @@ func (a *TextArea) Event(e Event) bool
 Event handles an input event for the TextArea and reports whether it used it (Widget).
 
 <a name="TextArea.IME"></a>
-### func (\*TextArea) [IME](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1430>)
+### func (\*TextArea) IME
 
 ```go
 func (a *TextArea) IME(e window.IMEEvent)
@@ -22304,7 +22304,7 @@ func (a *TextArea) IME(e window.IMEEvent)
 IME applies an input method update.
 
 <a name="TextArea.Indent"></a>
-### func (\*TextArea) [Indent](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L860>)
+### func (\*TextArea) Indent
 
 ```go
 func (a *TextArea) Indent() string
@@ -22313,7 +22313,7 @@ func (a *TextArea) Indent() string
 Indent returns the text the Tab key inserts (see SetIndent).
 
 <a name="TextArea.IndentLines"></a>
-### func (\*TextArea) [IndentLines](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textcmd.go#L88>)
+### func (\*TextArea) IndentLines
 
 ```go
 func (a *TextArea) IndentLines()
@@ -22322,7 +22322,7 @@ func (a *TextArea) IndentLines()
 IndentLines adds one indent level (see SetIndent; a tab when it is empty) to the start of every non\-blank line the selection touches, and selects those lines. Unlike the Tab key it never replaces the selection or inserts at the caret. It is one undo step and does nothing on a read\-only area.
 
 <a name="TextArea.InsertLink"></a>
-### func (\*TextArea) [InsertLink](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textcmd.go#L100>)
+### func (\*TextArea) InsertLink
 
 ```go
 func (a *TextArea) InsertLink(label, url string)
@@ -22331,7 +22331,7 @@ func (a *TextArea) InsertLink(label, url string)
 InsertLink replaces the selection with a Markdown link, "[selection](url)", and selects url, ready to type over. With nothing selected, label is the link text. It is one undo step and does nothing on a read\-only area.
 
 <a name="TextArea.InsertText"></a>
-### func (\*TextArea) [InsertText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinsert.go#L135>)
+### func (\*TextArea) InsertText
 
 ```go
 func (a *TextArea) InsertText(s string)
@@ -22340,7 +22340,7 @@ func (a *TextArea) InsertText(s string)
 InsertText puts s at the caret, replacing the selection, as one edit with its own undo step, and moves the caret after it, as a paste does. OnChange is called. CR LF and CR in s become LF. Nothing changes when the area is read\-only, when s would make the text longer than SetMaxLength allows, or when Filter rejects any rune of s (a line break is '\\n'): s goes in whole or not at all (the InsertText function reports which). The area does not need the keyboard focus. Call it from the UI goroutine.
 
 <a name="TextArea.MaxLength"></a>
-### func (\*TextArea) [MaxLength](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1024>)
+### func (\*TextArea) MaxLength
 
 ```go
 func (a *TextArea) MaxLength() int
@@ -22349,7 +22349,7 @@ func (a *TextArea) MaxLength() int
 MaxLength returns the limit set by SetMaxLength, 0 for none.
 
 <a name="TextArea.Measure"></a>
-### func (\*TextArea) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1108>)
+### func (\*TextArea) Measure
 
 ```go
 func (a *TextArea) Measure(c Constraints) Size
@@ -22358,7 +22358,7 @@ func (a *TextArea) Measure(c Constraints) Size
 Measure returns the size the TextArea wants within c (Widget).
 
 <a name="TextArea.Offset"></a>
-### func (\*TextArea) [Offset](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1062>)
+### func (\*TextArea) Offset
 
 ```go
 func (a *TextArea) Offset() gfx.Point
@@ -22367,7 +22367,7 @@ func (a *TextArea) Offset() gfx.Point
 Offset returns how far the text is scrolled, in logical pixels. Like ScrollView.Offset it is always a whole number of device pixels; the largest offset is the text's size less the view's, rounded down to a whole device pixel.
 
 <a name="TextArea.OutdentLines"></a>
-### func (\*TextArea) [OutdentLines](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textcmd.go#L94>)
+### func (\*TextArea) OutdentLines
 
 ```go
 func (a *TextArea) OutdentLines()
@@ -22376,7 +22376,7 @@ func (a *TextArea) OutdentLines()
 OutdentLines takes one indent level off every line the selection touches: the indent text, a tab, or up to as many spaces as the indent is long. It is one undo step and does nothing on a read\-only area.
 
 <a name="TextArea.Overflows"></a>
-### func (\*TextArea) [Overflows](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1156>)
+### func (\*TextArea) Overflows
 
 ```go
 func (a *TextArea) Overflows() bool
@@ -22385,7 +22385,7 @@ func (a *TextArea) Overflows() bool
 Overflows reports that the TextArea draws outside its rectangle (Overflower).
 
 <a name="TextArea.Paint"></a>
-### func (\*TextArea) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1218>)
+### func (\*TextArea) Paint
 
 ```go
 func (a *TextArea) Paint(p *Painter)
@@ -22394,7 +22394,7 @@ func (a *TextArea) Paint(p *Painter)
 Paint draws the TextArea (Widget).
 
 <a name="TextArea.Paste"></a>
-### func (\*TextArea) [Paste](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L988>)
+### func (\*TextArea) Paste
 
 ```go
 func (a *TextArea) Paste()
@@ -22403,7 +22403,7 @@ func (a *TextArea) Paste()
 Paste inserts the clipboard's text at the caret, as Ctrl\+V does. On Linux, text that another program copied goes in after Paste returned, when that program has sent it.
 
 <a name="TextArea.ReadOnly"></a>
-### func (\*TextArea) [ReadOnly](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1009>)
+### func (\*TextArea) ReadOnly
 
 ```go
 func (a *TextArea) ReadOnly() bool
@@ -22412,7 +22412,7 @@ func (a *TextArea) ReadOnly() bool
 ReadOnly reports whether the area is read\-only (see SetReadOnly).
 
 <a name="TextArea.Redo"></a>
-### func (\*TextArea) [Redo](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L959>)
+### func (\*TextArea) Redo
 
 ```go
 func (a *TextArea) Redo()
@@ -22421,7 +22421,7 @@ func (a *TextArea) Redo()
 Redo redoes the last undone edit, as Ctrl\+Shift\+Z does.
 
 <a name="TextArea.Replace"></a>
-### func (\*TextArea) [Replace](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L939>)
+### func (\*TextArea) Replace
 
 ```go
 func (a *TextArea) Replace(start, end int, s string)
@@ -22430,7 +22430,7 @@ func (a *TextArea) Replace(start, end int, s string)
 Replace replaces bytes [start, end) of the text with s as one undo step, as a program's edit: the caret and selection stay where they were, shifted by the change when they come after it. OnChange is called. Like SetText it works on a read\-only area. A Replace that would make the text longer than SetMaxLength allows is refused whole: the text, selection and undo history stay as they were and OnChange is not called (Text shows whether it went in).
 
 <a name="TextArea.Restyle"></a>
-### func (\*TextArea) [Restyle](<https://git.radon.win/radon/radgo/blob/main/radui/widget/styler.go#L90>)
+### func (\*TextArea) Restyle
 
 ```go
 func (a *TextArea) Restyle()
@@ -22439,7 +22439,7 @@ func (a *TextArea) Restyle()
 Restyle asks the styler for every line's styles again, after they changed without an edit.
 
 <a name="TextArea.ScrollTo"></a>
-### func (\*TextArea) [ScrollTo](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1066>)
+### func (\*TextArea) ScrollTo
 
 ```go
 func (a *TextArea) ScrollTo(p gfx.Point)
@@ -22448,7 +22448,7 @@ func (a *TextArea) ScrollTo(p gfx.Point)
 ScrollTo scrolls the text to p, in logical pixels, immediately (clamped to the text and rounded to the nearest device pixel).
 
 <a name="TextArea.Select"></a>
-### func (\*TextArea) [Select](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1027>)
+### func (\*TextArea) Select
 
 ```go
 func (a *TextArea) Select(anchor, caret int)
@@ -22457,7 +22457,7 @@ func (a *TextArea) Select(anchor, caret int)
 Select sets the selection (anchor, caret), as byte offsets.
 
 <a name="TextArea.SelectAll"></a>
-### func (\*TextArea) [SelectAll](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L996>)
+### func (\*TextArea) SelectAll
 
 ```go
 func (a *TextArea) SelectAll()
@@ -22466,7 +22466,7 @@ func (a *TextArea) SelectAll()
 SelectAll selects the whole text.
 
 <a name="TextArea.Selection"></a>
-### func (\*TextArea) [Selection](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1035>)
+### func (\*TextArea) Selection
 
 ```go
 func (a *TextArea) Selection() (start, end int)
@@ -22475,7 +22475,7 @@ func (a *TextArea) Selection() (start, end int)
 Selection returns the selected byte range.
 
 <a name="TextArea.SetIndent"></a>
-### func (\*TextArea) [SetIndent](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L857>)
+### func (\*TextArea) SetIndent
 
 ```go
 func (a *TextArea) SetIndent(s string)
@@ -22484,7 +22484,7 @@ func (a *TextArea) SetIndent(s string)
 SetIndent sets the text the Tab key inserts, "\\t" by default, for example " " for four spaces. Tab on a selection of several lines indents each line, and Shift\+Tab removes one indent from the lines. An empty indent gives Tab back to focus traversal. Either way, Escape followed by Tab moves the focus on, so keyboard users are never trapped in the editor.
 
 <a name="TextArea.SetMaxLength"></a>
-### func (\*TextArea) [SetMaxLength](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1021>)
+### func (\*TextArea) SetMaxLength
 
 ```go
 func (a *TextArea) SetMaxLength(n int)
@@ -22493,7 +22493,7 @@ func (a *TextArea) SetMaxLength(n int)
 SetMaxLength limits the text to n characters (code points), line breaks included; 0 is no limit. Typing past the limit does nothing, and a paste is cut at the last whole character (grapheme cluster) that fits, so an emoji sequence or a flag goes in whole or not at all. SetText is not limited. InsertText and Replace are never cut: one that would pass the limit is refused whole, leaving the text as it was (a Replace that does not lengthen a text already over the limit goes in). So are the edits built on it: FindBar's Replace All (which then reports 0), IndentLines, OutdentLines, ToggleLinePrefix, WrapSelection and InsertLink.
 
 <a name="TextArea.SetMono"></a>
-### func (\*TextArea) [SetMono](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L866>)
+### func (\*TextArea) SetMono
 
 ```go
 func (a *TextArea) SetMono(m bool)
@@ -22502,7 +22502,7 @@ func (a *TextArea) SetMono(m bool)
 SetMono switches to the theme's monospace font, for code.
 
 <a name="TextArea.SetPreedit"></a>
-### func (\*TextArea) [SetPreedit](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1038>)
+### func (\*TextArea) SetPreedit
 
 ```go
 func (a *TextArea) SetPreedit(s string, cursor int)
@@ -22511,7 +22511,7 @@ func (a *TextArea) SetPreedit(s string, cursor int)
 SetPreedit shows uncommitted IME text at the caret.
 
 <a name="TextArea.SetReadOnly"></a>
-### func (\*TextArea) [SetReadOnly](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1006>)
+### func (\*TextArea) SetReadOnly
 
 ```go
 func (a *TextArea) SetReadOnly(ro bool)
@@ -22520,7 +22520,7 @@ func (a *TextArea) SetReadOnly(ro bool)
 SetReadOnly stops edits but allows selecting and copying. SetText and Replace still change the text.
 
 <a name="TextArea.SetStyler"></a>
-### func (\*TextArea) [SetStyler](<https://git.radon.win/radon/radgo/blob/main/radui/widget/styler.go#L77>)
+### func (\*TextArea) SetStyler
 
 ```go
 func (a *TextArea) SetStyler(s TextStyler)
@@ -22529,7 +22529,7 @@ func (a *TextArea) SetStyler(s TextStyler)
 SetStyler sets the styler that colours the text, or nil for plain text. It is told the current text at once: with ResetText if it is a TextResetter, else as inserted at 0.
 
 <a name="TextArea.SetText"></a>
-### func (\*TextArea) [SetText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L910>)
+### func (\*TextArea) SetText
 
 ```go
 func (a *TextArea) SetText(s string)
@@ -22538,7 +22538,7 @@ func (a *TextArea) SetText(s string)
 SetText replaces the text, puts the caret at the start and clears the undo history. OnChange is called.
 
 <a name="TextArea.SetWrap"></a>
-### func (\*TextArea) [SetWrap](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L839>)
+### func (\*TextArea) SetWrap
 
 ```go
 func (a *TextArea) SetWrap(wrap bool)
@@ -22582,7 +22582,7 @@ func main() {
 </details>
 
 <a name="TextArea.Styler"></a>
-### func (\*TextArea) [Styler](<https://git.radon.win/radon/radgo/blob/main/radui/widget/styler.go#L86>)
+### func (\*TextArea) Styler
 
 ```go
 func (a *TextArea) Styler() TextStyler
@@ -22591,7 +22591,7 @@ func (a *TextArea) Styler() TextStyler
 Styler returns the styler set with SetStyler.
 
 <a name="TextArea.Text"></a>
-### func (\*TextArea) [Text](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L906>)
+### func (\*TextArea) Text
 
 ```go
 func (a *TextArea) Text() string
@@ -22600,7 +22600,7 @@ func (a *TextArea) Text() string
 Text returns the text.
 
 <a name="TextArea.TextAt"></a>
-### func (\*TextArea) [TextAt](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1090>)
+### func (\*TextArea) TextAt
 
 ```go
 func (a *TextArea) TextAt(p gfx.Point) int
@@ -22609,7 +22609,7 @@ func (a *TextArea) TextAt(p gfx.Point) int
 TextAt returns the byte offset of the text nearest the point p, given in the text area's coordinates.
 
 <a name="TextArea.TextInputSpec"></a>
-### func (\*TextArea) [TextInputSpec](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1414>)
+### func (\*TextArea) TextInputSpec
 
 ```go
 func (a *TextArea) TextInputSpec() window.TextInputSpec
@@ -22618,7 +22618,7 @@ func (a *TextArea) TextInputSpec() window.TextInputSpec
 TextInputSpec describes the area to the input method.
 
 <a name="TextArea.TextRect"></a>
-### func (\*TextArea) [TextRect](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1077>)
+### func (\*TextArea) TextRect
 
 ```go
 func (a *TextArea) TextRect(i int) gfx.Rect
@@ -22627,7 +22627,7 @@ func (a *TextArea) TextRect(i int) gfx.Rect
 TextRect returns the caret rectangle before byte offset i of the text, in the text area's coordinates as currently scrolled: where that part of the text shows. With TextAt it lines the text up with another view, such as a Markdown preview scrolled to match.
 
 <a name="TextArea.ThemeChanged"></a>
-### func (\*TextArea) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1100>)
+### func (\*TextArea) ThemeChanged
 
 ```go
 func (a *TextArea) ThemeChanged()
@@ -22636,7 +22636,7 @@ func (a *TextArea) ThemeChanged()
 ThemeChanged drops the cached text layout.
 
 <a name="TextArea.ToggleLinePrefix"></a>
-### func (\*TextArea) [ToggleLinePrefix](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textcmd.go#L81>)
+### func (\*TextArea) ToggleLinePrefix
 
 ```go
 func (a *TextArea) ToggleLinePrefix(prefix string)
@@ -22681,7 +22681,7 @@ func main() {
 </details>
 
 <a name="TextArea.Undo"></a>
-### func (\*TextArea) [Undo](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L951>)
+### func (\*TextArea) Undo
 
 ```go
 func (a *TextArea) Undo()
@@ -22690,7 +22690,7 @@ func (a *TextArea) Undo()
 Undo undoes the last edit, as Ctrl\+Z does. OnChange is called.
 
 <a name="TextArea.Wrap"></a>
-### func (\*TextArea) [Wrap](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L863>)
+### func (\*TextArea) Wrap
 
 ```go
 func (a *TextArea) Wrap() bool
@@ -22699,7 +22699,7 @@ func (a *TextArea) Wrap() bool
 Wrap reports whether long lines wrap (see SetWrap).
 
 <a name="TextArea.WrapSelection"></a>
-### func (\*TextArea) [WrapSelection](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textcmd.go#L71>)
+### func (\*TextArea) WrapSelection
 
 ```go
 func (a *TextArea) WrapSelection(before, after, placeholder string)
@@ -22743,7 +22743,7 @@ Hello world
 </details>
 
 <a name="TextEvent"></a>
-## type [TextEvent](<https://git.radon.win/radon/radgo/blob/main/radui/widget/events.go#L113>)
+## type TextEvent
 
 TextEvent is typed text, sent like KeyEvent.
 
@@ -22752,7 +22752,7 @@ type TextEvent struct{ Text string }
 ```
 
 <a name="TextField"></a>
-## type [TextField](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L42-L135>)
+## type TextField
 
 TextField is a one\-line text input with selection, clipboard, undo and redo, word movement (Ctrl or Option), and IME composition. Make one with NewTextField or NewPasswordField; the zero TextField is not usable.
 
@@ -22900,7 +22900,7 @@ _ = Column(search, results)
 </details>
 
 <a name="NewPasswordField"></a>
-### func [NewPasswordField](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L191>)
+### func NewPasswordField
 
 ```go
 func NewPasswordField(placeholder string) *TextField
@@ -22909,7 +22909,7 @@ func NewPasswordField(placeholder string) *TextField
 NewPasswordField returns a field that shows dots and never copies.
 
 <a name="NewTextField"></a>
-### func [NewTextField](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L147>)
+### func NewTextField
 
 ```go
 func NewTextField(placeholder string) *TextField
@@ -22918,7 +22918,7 @@ func NewTextField(placeholder string) *TextField
 NewTextField returns an empty field.
 
 <a name="TextField.AcceptDrop"></a>
-### func (\*TextField) [AcceptDrop](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1342>)
+### func (\*TextField) AcceptDrop
 
 ```go
 func (f *TextField) AcceptDrop(mimes []string, _ gfx.Point) string
@@ -22927,7 +22927,7 @@ func (f *TextField) AcceptDrop(mimes []string, _ gfx.Point) string
 AcceptDrop takes dropped text, or files as their paths.
 
 <a name="TextField.Access"></a>
-### func (\*TextField) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L942>)
+### func (\*TextField) Access
 
 ```go
 func (f *TextField) Access(c *AccessContext)
@@ -22938,7 +22938,7 @@ Access describes the TextField to assistive technology (Accessible). Its name is
 The field of a SpinBox is the spin button itself: it is what takes the focus, so it carries the value and the step actions too, and the SpinBox's Label (or Form label) names it.
 
 <a name="TextField.AccessRequest"></a>
-### func (\*TextField) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L1006>)
+### func (\*TextField) AccessRequest
 
 ```go
 func (f *TextField) AccessRequest(key int, r a11y.Request) bool
@@ -22947,7 +22947,7 @@ func (f *TextField) AccessRequest(key int, r a11y.Request) bool
 AccessRequest carries out an assistive technology request on part key of the TextField (AccessActor): the field itself (key \-1), or the clear or reveal button inside it.
 
 <a name="TextField.Arrange"></a>
-### func (\*TextField) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L360>)
+### func (\*TextField) Arrange
 
 ```go
 func (f *TextField) Arrange()
@@ -22956,7 +22956,7 @@ func (f *TextField) Arrange()
 Arrange keeps the caret in view at the field's new size (Widget).
 
 <a name="TextField.BindText"></a>
-### func (\*TextField) [BindText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L222>)
+### func (\*TextField) BindText
 
 ```go
 func (f *TextField) BindText(v *Value[string]) (unbind func())
@@ -22965,7 +22965,7 @@ func (f *TextField) BindText(v *Value[string]) (unbind func())
 BindText keeps the field's text and v in step until unbind: the field shows v's value now and whenever it changes (with SetText, so line breaks become spaces; v keeps what was set; a value equal to the text leaves the caret and undo history alone), and every edit sets v before OnChange is called. OnChange is then called once with the field's text after v's subscribers ran, and not when they put the old text back. An OnChange that normalizes with SetText makes an edit, also when it runs for a change of v. Binding again (or BindText(nil)) ends the previous binding. A SearchField or password field binds the same way. See Bind.
 
 <a name="TextField.CaretRect"></a>
-### func (\*TextField) [CaretRect](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L336>)
+### func (\*TextField) CaretRect
 
 ```go
 func (f *TextField) CaretRect() gfx.Rect
@@ -22974,7 +22974,7 @@ func (f *TextField) CaretRect() gfx.Rect
 CaretRect returns the caret in window coordinates, for placing an IME candidate window. It is empty while the field is not in a Root.
 
 <a name="TextField.Check"></a>
-### func (\*TextField) [Check](<https://git.radon.win/radon/radgo/blob/main/radui/widget/validate.go#L349>)
+### func (\*TextField) Check
 
 ```go
 func (f *TextField) Check() error
@@ -22983,7 +22983,7 @@ func (f *TextField) Check() error
 Check runs Validate on the text, shows its result (SetError) and returns the error unless it is nil or a FieldWarning. Without Validate it changes nothing and returns the error SetError showed, if that makes the field invalid. In a SpinBox's field it is the SpinBox's Check.
 
 <a name="TextField.Cursor"></a>
-### func (\*TextField) [Cursor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L363>)
+### func (\*TextField) Cursor
 
 ```go
 func (f *TextField) Cursor() window.Cursor
@@ -22992,7 +22992,7 @@ func (f *TextField) Cursor() window.Cursor
 Cursor returns the pointer shape over the TextField (Cursorer).
 
 <a name="TextField.Drop"></a>
-### func (\*TextField) [Drop](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1351>)
+### func (\*TextField) Drop
 
 ```go
 func (f *TextField) Drop(mime string, data []byte, pos gfx.Point)
@@ -23001,7 +23001,7 @@ func (f *TextField) Drop(mime string, data []byte, pos gfx.Point)
 Drop inserts dropped text where it was dropped. Dropped files insert their paths, separated by spaces.
 
 <a name="TextField.EditMenu"></a>
-### func (\*TextField) [EditMenu](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1444>)
+### func (\*TextField) EditMenu
 
 ```go
 func (f *TextField) EditMenu() []*MenuItem
@@ -23010,7 +23010,7 @@ func (f *TextField) EditMenu() []*MenuItem
 EditMenu returns Undo, Redo, Cut, Copy, Paste and Select All for the field, as its context menu shows by default. A password field with SetRevealButton on also gets a Show password item, checked while the password is shown, so the keyboard reaches the reveal button through the menu key or Shift\+F10. Set Base.ContextMenu to a function that adds items of its own to these.
 
 <a name="TextField.Err"></a>
-### func (\*TextField) [Err](<https://git.radon.win/radon/radgo/blob/main/radui/widget/validate.go#L337>)
+### func (\*TextField) Err
 
 ```go
 func (f *TextField) Err() error
@@ -23019,7 +23019,7 @@ func (f *TextField) Err() error
 Err returns the error or warning the field shows, or nil.
 
 <a name="TextField.Event"></a>
-### func (\*TextField) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L667>)
+### func (\*TextField) Event
 
 ```go
 func (f *TextField) Event(e Event) bool
@@ -23028,7 +23028,7 @@ func (f *TextField) Event(e Event) bool
 Event handles an input event for the TextField and reports whether it used it (Widget).
 
 <a name="TextField.IME"></a>
-### func (\*TextField) [IME](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1408>)
+### func (\*TextField) IME
 
 ```go
 func (f *TextField) IME(e window.IMEEvent)
@@ -23037,7 +23037,7 @@ func (f *TextField) IME(e window.IMEEvent)
 IME applies an input method update.
 
 <a name="TextField.InsertText"></a>
-### func (\*TextField) [InsertText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinsert.go#L117>)
+### func (\*TextField) InsertText
 
 ```go
 func (f *TextField) InsertText(s string)
@@ -23046,7 +23046,7 @@ func (f *TextField) InsertText(s string)
 InsertText puts s at the caret, replacing the selection, as one edit with its own undo step, and moves the caret after it, as a paste does. OnChange is called. Line breaks in s become spaces. Nothing changes when the field is read\-only, when s would make the text longer than SetMaxLength allows, or when Filter rejects any rune of s: s goes in whole or not at all (the InsertText function reports which). The field does not need the keyboard focus. Call it from the UI goroutine.
 
 <a name="TextField.MaxLength"></a>
-### func (\*TextField) [MaxLength](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L264>)
+### func (\*TextField) MaxLength
 
 ```go
 func (f *TextField) MaxLength() int
@@ -23055,7 +23055,7 @@ func (f *TextField) MaxLength() int
 MaxLength returns the limit set by SetMaxLength, 0 for none.
 
 <a name="TextField.Measure"></a>
-### func (\*TextField) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L350>)
+### func (\*TextField) Measure
 
 ```go
 func (f *TextField) Measure(c Constraints) Size
@@ -23064,7 +23064,7 @@ func (f *TextField) Measure(c Constraints) Size
 Measure returns the size the TextField wants within c (Widget).
 
 <a name="TextField.Overflows"></a>
-### func (\*TextField) [Overflows](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L371>)
+### func (\*TextField) Overflows
 
 ```go
 func (f *TextField) Overflows() bool
@@ -23073,7 +23073,7 @@ func (f *TextField) Overflows() bool
 Overflows reports that the TextField draws outside its rectangle (Overflower).
 
 <a name="TextField.Paint"></a>
-### func (\*TextField) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L630>)
+### func (\*TextField) Paint
 
 ```go
 func (f *TextField) Paint(p *Painter)
@@ -23082,7 +23082,7 @@ func (f *TextField) Paint(p *Painter)
 Paint draws the TextField (Widget).
 
 <a name="TextField.PaintsHover"></a>
-### func (\*TextField) [PaintsHover](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1436>)
+### func (\*TextField) PaintsHover
 
 ```go
 func (f *TextField) PaintsHover() bool
@@ -23091,7 +23091,7 @@ func (f *TextField) PaintsHover() bool
 PaintsHover reports that the widget paints its hover state.
 
 <a name="TextField.ReadOnly"></a>
-### func (\*TextField) [ReadOnly](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L252>)
+### func (\*TextField) ReadOnly
 
 ```go
 func (f *TextField) ReadOnly() bool
@@ -23100,7 +23100,7 @@ func (f *TextField) ReadOnly() bool
 ReadOnly reports whether the field is read\-only (see SetReadOnly).
 
 <a name="TextField.Replace"></a>
-### func (\*TextField) [Replace](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L237>)
+### func (\*TextField) Replace
 
 ```go
 func (f *TextField) Replace(start, end int, s string)
@@ -23109,7 +23109,7 @@ func (f *TextField) Replace(start, end int, s string)
 Replace replaces bytes [start, end) of the text with s as one undo step, keeping the caret and selection where they were. Line breaks in s (LF, CR, U\+0085, U\+2028, U\+2029) become spaces. OnChange is called. Like SetText it works on a read\-only field. A Replace that would make the text longer than SetMaxLength allows is refused whole: the text, selection and undo history stay as they were and OnChange is not called (Text shows whether it went in).
 
 <a name="TextField.Revealed"></a>
-### func (\*TextField) [Revealed](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L299>)
+### func (\*TextField) Revealed
 
 ```go
 func (f *TextField) Revealed() bool
@@ -23118,7 +23118,7 @@ func (f *TextField) Revealed() bool
 Revealed reports whether a password field shows its text (see SetRevealButton).
 
 <a name="TextField.Select"></a>
-### func (\*TextField) [Select](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L317>)
+### func (\*TextField) Select
 
 ```go
 func (f *TextField) Select(anchor, caret int)
@@ -23127,7 +23127,7 @@ func (f *TextField) Select(anchor, caret int)
 Select sets the selection (anchor, caret), as byte offsets.
 
 <a name="TextField.Selection"></a>
-### func (\*TextField) [Selection](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L314>)
+### func (\*TextField) Selection
 
 ```go
 func (f *TextField) Selection() (start, end int)
@@ -23136,7 +23136,7 @@ func (f *TextField) Selection() (start, end int)
 Selection returns the selected byte range.
 
 <a name="TextField.SetClearButton"></a>
-### func (\*TextField) [SetClearButton](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L278>)
+### func (\*TextField) SetClearButton
 
 ```go
 func (f *TextField) SetClearButton(on bool)
@@ -23178,7 +23178,7 @@ func main() {
 </details>
 
 <a name="TextField.SetError"></a>
-### func (\*TextField) [SetError](<https://git.radon.win/radon/radgo/blob/main/radui/widget/validate.go#L325>)
+### func (\*TextField) SetError
 
 ```go
 func (f *TextField) SetError(err error)
@@ -23228,7 +23228,7 @@ true <nil>
 </details>
 
 <a name="TextField.SetLeadingIcon"></a>
-### func (\*TextField) [SetLeadingIcon](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L270>)
+### func (\*TextField) SetLeadingIcon
 
 ```go
 func (f *TextField) SetLeadingIcon(ic Icon)
@@ -23237,7 +23237,7 @@ func (f *TextField) SetLeadingIcon(ic Icon)
 SetLeadingIcon draws ic, muted, at the start of the field's box (the left, or the right in a right\-to\-left layout), with the text after it, as a search glass, an at sign or a lock. Nil removes it. A SearchField draws its own (SearchField.Icon) and ignores this.
 
 <a name="TextField.SetMaxLength"></a>
-### func (\*TextField) [SetMaxLength](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L261>)
+### func (\*TextField) SetMaxLength
 
 ```go
 func (f *TextField) SetMaxLength(n int)
@@ -23282,7 +23282,7 @@ func main() {
 </details>
 
 <a name="TextField.SetPreedit"></a>
-### func (\*TextField) [SetPreedit](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L325>)
+### func (\*TextField) SetPreedit
 
 ```go
 func (f *TextField) SetPreedit(s string, cursor int)
@@ -23291,7 +23291,7 @@ func (f *TextField) SetPreedit(s string, cursor int)
 SetPreedit shows uncommitted IME text at the caret, with the IME's cursor at byte cursor of it. An empty string ends composition.
 
 <a name="TextField.SetReadOnly"></a>
-### func (\*TextField) [SetReadOnly](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L249>)
+### func (\*TextField) SetReadOnly
 
 ```go
 func (f *TextField) SetReadOnly(ro bool)
@@ -23300,7 +23300,7 @@ func (f *TextField) SetReadOnly(ro bool)
 SetReadOnly stops edits but allows selecting and copying. SetText and Replace still change the text. A read\-only field shows no caret and no clear button, and screen readers are told it is read\-only.
 
 <a name="TextField.SetRevealButton"></a>
-### func (\*TextField) [SetRevealButton](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L288>)
+### func (\*TextField) SetRevealButton
 
 ```go
 func (f *TextField) SetRevealButton(on bool)
@@ -23309,7 +23309,7 @@ func (f *TextField) SetRevealButton(on bool)
 SetRevealButton gives a password field (NewPasswordField) an eye button at its end: clicking it shows the password as typed, and clicking again shows bullets again. The text still never copies or reaches screen readers. The keyboard reaches it as a checked Show password item in the context menu (see EditMenu), and assistive technology as a child toggle button named Strings.ShowPassword, checked while the password shows. Turning the button off hides the password again. It does nothing on other fields.
 
 <a name="TextField.SetText"></a>
-### func (\*TextField) [SetText](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L203>)
+### func (\*TextField) SetText
 
 ```go
 func (f *TextField) SetText(s string)
@@ -23318,7 +23318,7 @@ func (f *TextField) SetText(s string)
 SetText replaces the text, puts the caret at its end and clears the undo history. Line breaks (LF, CR, U\+0085, U\+2028, U\+2029) become spaces. OnChange is called.
 
 <a name="TextField.Text"></a>
-### func (\*TextField) [Text](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L198>)
+### func (\*TextField) Text
 
 ```go
 func (f *TextField) Text() string
@@ -23327,7 +23327,7 @@ func (f *TextField) Text() string
 Text returns the text.
 
 <a name="TextField.TextInputSpec"></a>
-### func (\*TextField) [TextInputSpec](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L1388>)
+### func (\*TextField) TextInputSpec
 
 ```go
 func (f *TextField) TextInputSpec() window.TextInputSpec
@@ -23336,7 +23336,7 @@ func (f *TextField) TextInputSpec() window.TextInputSpec
 TextInputSpec describes the field to the input method.
 
 <a name="TextField.ThemeChanged"></a>
-### func (\*TextField) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinput.go#L347>)
+### func (\*TextField) ThemeChanged
 
 ```go
 func (f *TextField) ThemeChanged()
@@ -23345,7 +23345,7 @@ func (f *TextField) ThemeChanged()
 ThemeChanged drops the cached text layout.
 
 <a name="TextField.Valid"></a>
-### func (\*TextField) [Valid](<https://git.radon.win/radon/radgo/blob/main/radui/widget/validate.go#L342>)
+### func (\*TextField) Valid
 
 ```go
 func (f *TextField) Valid() bool
@@ -23354,7 +23354,7 @@ func (f *TextField) Valid() bool
 Valid reports whether the field shows no error (a FieldWarning counts as valid). It reports what is shown and does not run Validate: Check does.
 
 <a name="TextFormat"></a>
-## type [TextFormat](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richdoc.go#L14>)
+## type TextFormat
 
 TextFormat is a set of inline formats of a RichEditor's text.
 
@@ -23374,7 +23374,7 @@ const (
 ```
 
 <a name="TextInputClient"></a>
-## type [TextInputClient](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L73-L79>)
+## type TextInputClient
 
 TextInputClient is implemented by widgets that edit text with an input method: the Root enables the host's text input while one has focus.
 
@@ -23389,7 +23389,7 @@ type TextInputClient interface {
 ```
 
 <a name="TextInputHost"></a>
-## type [TextInputHost](<https://git.radon.win/radon/radgo/blob/main/radui/widget/root.go#L63-L69>)
+## type TextInputHost
 
 TextInputHost is implemented by hosts that talk to input methods.
 
@@ -23404,7 +23404,7 @@ type TextInputHost interface {
 ```
 
 <a name="TextInserter"></a>
-## type [TextInserter](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textinsert.go#L12-L18>)
+## type TextInserter
 
 TextInserter is implemented by widgets that take text at the caret: TextField, TextArea, CodeEditor and RichEditor. Pickers, symbol palettes and snippet menus use it, usually through the InsertText function, which also reports whether the text went in.
 
@@ -23419,7 +23419,7 @@ type TextInserter interface {
 ```
 
 <a name="TextLink"></a>
-## type [TextLink](<https://git.radon.win/radon/radgo/blob/main/radui/widget/richtext.go#L590-L593>)
+## type TextLink
 
 TextLink is a link in a RichText: where it is drawn and its target.
 
@@ -23431,7 +23431,7 @@ type TextLink struct {
 ```
 
 <a name="TextRendering"></a>
-## type [TextRendering](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textlook.go#L17-L21>)
+## type TextRendering
 
 TextRendering says how text should be fitted to a screen's pixels: values for text.Renderer's fields of the same names. The zero value is unhinted grey text. More fields may be added.
 
@@ -23444,7 +23444,7 @@ type TextRendering struct {
 ```
 
 <a name="TextRenderingHost"></a>
-## type [TextRenderingHost](<https://git.radon.win/radon/radgo/blob/main/radui/widget/textlook.go#L33-L36>)
+## type TextRenderingHost
 
 TextRenderingHost is implemented by hosts that say how text should be fitted to their screen's pixels. The Root asks before each frame and repaints everything when the answer changes. The subpixel order is used only for what Frame paints into the host's own framebuffer.
 
@@ -23458,7 +23458,7 @@ type TextRenderingHost interface {
 ```
 
 <a name="TextResetter"></a>
-## type [TextResetter](<https://git.radon.win/radon/radgo/blob/main/radui/widget/styler.go#L58-L63>)
+## type TextResetter
 
 A TextResetter is a TextStyler that keeps its own copy of the text. SetStyler calls ResetText with the whole text instead of TextChanged(0, 0, text), so a styler that was used before (taken off a TextArea and put back, or moved to another) starts from the right text rather than adding the text to what it held.
 
@@ -23472,7 +23472,7 @@ type TextResetter interface {
 ```
 
 <a name="TextStyle"></a>
-## type [TextStyle](<https://git.radon.win/radon/radgo/blob/main/radui/widget/styler.go#L13-L28>)
+## type TextStyle
 
 TextStyle is how a range of one line of a TextArea's text looks: the colours, weight and marks a TextStyler gives it.
 
@@ -23496,7 +23496,7 @@ type TextStyle struct {
 ```
 
 <a name="TextStyler"></a>
-## type [TextStyler](<https://git.radon.win/radon/radgo/blob/main/radui/widget/styler.go#L43-L51>)
+## type TextStyler
 
 TextStyler styles the text of a TextArea a line at a time: syntax highlighting, spelling marks, search matches, or anything else that depends on the text. A line runs to a '\\n' (not a wrapped line).
 
@@ -23517,7 +23517,7 @@ type TextStyler interface {
 ```
 
 <a name="CombineStylers"></a>
-### func [CombineStylers](<https://git.radon.win/radon/radgo/blob/main/radui/widget/styler.go#L228>)
+### func CombineStylers
 
 ```go
 func CombineStylers(stylers ...TextStyler) TextStyler
@@ -23526,7 +23526,7 @@ func CombineStylers(stylers ...TextStyler) TextStyler
 CombineStylers returns a TextStyler that applies several in order: each hears every edit, and their styles are layered, later ones over earlier ones (a colour or background that a later styler sets wins; bold, italic, lines and wavy marks add up). Use it to put spelling marks over syntax highlighting.
 
 <a name="Theme"></a>
-## type [Theme](<https://git.radon.win/radon/radgo/blob/main/radui/widget/theme.go#L98-L139>)
+## type Theme
 
 Theme is the look shared by a Root's widgets: colors, fonts and metrics. Change it with Root.SetTheme, which repaints everything, or give part of the tree its own with Base.SetTheme or SetThemeFunc. Make one with NewTheme or NewThemeFonts (the zero Theme has no fonts) and restyle it with WithTokens.
 
@@ -23582,7 +23582,7 @@ type Theme struct {
 ```
 
 <a name="MustTheme"></a>
-### func [MustTheme](<https://git.radon.win/radon/radgo/blob/main/radui/widget/theme.go#L197>)
+### func MustTheme
 
 ```go
 func MustTheme(s Scheme) *Theme
@@ -23591,7 +23591,7 @@ func MustTheme(s Scheme) *Theme
 MustTheme is NewTheme for the built\-in Light and Dark schemes, for apps that cannot run without their UI font anyway: it returns the theme and panics with NewTheme's error when no UI font could be found or parsed. Use NewTheme to handle that error (for example, to fall back to fonts of the app's own with NewThemeFonts).
 
 <a name="NewTheme"></a>
-### func [NewTheme](<https://git.radon.win/radon/radgo/blob/main/radui/widget/theme.go#L172>)
+### func NewTheme
 
 ```go
 func NewTheme(s Scheme) (*Theme, error)
@@ -23602,7 +23602,7 @@ NewTheme loads the system UI fonts (regular, bold and monospace) and returns a t
 The error is text.Catalog.UI's: no regular UI font could be found or parsed. A missing bold, italic or monospace font is not an error; the theme uses the regular one instead.
 
 <a name="NewThemeFonts"></a>
-### func [NewThemeFonts](<https://git.radon.win/radon/radgo/blob/main/radui/widget/theme.go#L210>)
+### func NewThemeFonts
 
 ```go
 func NewThemeFonts(s Scheme, regular, bold, mono []*text.Font) *Theme
@@ -23611,7 +23611,7 @@ func NewThemeFonts(s Scheme, regular, bold, mono []*text.Font) *Theme
 NewThemeFonts returns a theme using the given font fallback lists. bold and mono may be nil to reuse regular.
 
 <a name="Theme.Body"></a>
-### func (\*Theme) [Body](<https://git.radon.win/radon/radgo/blob/main/radui/widget/theme.go#L291>)
+### func (\*Theme) Body
 
 ```go
 func (t *Theme) Body() *text.Face
@@ -23620,7 +23620,7 @@ func (t *Theme) Body() *text.Face
 Body returns the regular face at FontSize.
 
 <a name="Theme.Face"></a>
-### func (\*Theme) [Face](<https://git.radon.win/radon/radgo/blob/main/radui/widget/theme.go#L240>)
+### func (\*Theme) Face
 
 ```go
 func (t *Theme) Face(style FontStyle, size float64) *text.Face
@@ -23629,7 +23629,7 @@ func (t *Theme) Face(style FontStyle, size float64) *text.Face
 Face returns a face of the given style at size logical pixels; size 0 means FontSize.
 
 <a name="Theme.Font"></a>
-### func (\*Theme) [Font](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tokens.go#L307>)
+### func (\*Theme) Font
 
 ```go
 func (t *Theme) Font(role TypeRole) *text.Face
@@ -23638,7 +23638,7 @@ func (t *Theme) Font(role TypeRole) *text.Face
 Font returns the face for role's text.
 
 <a name="Theme.Tokens"></a>
-### func (\*Theme) [Tokens](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tokens.go#L317>)
+### func (\*Theme) Tokens
 
 ```go
 func (t *Theme) Tokens() Tokens
@@ -23647,7 +23647,7 @@ func (t *Theme) Tokens() Tokens
 Tokens returns the tokens the theme was made from (the zero Tokens for a theme made by NewTheme, with Accent set by WithAccent).
 
 <a name="Theme.TypeSize"></a>
-### func (\*Theme) [TypeSize](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tokens.go#L298>)
+### func (\*Theme) TypeSize
 
 ```go
 func (t *Theme) TypeSize(role TypeRole) float64
@@ -23656,7 +23656,7 @@ func (t *Theme) TypeSize(role TypeRole) float64
 TypeSize returns the size of role's text in logical pixels.
 
 <a name="Theme.WithAccent"></a>
-### func (\*Theme) [WithAccent](<https://git.radon.win/radon/radgo/blob/main/radui/widget/theme.go#L306>)
+### func (\*Theme) WithAccent
 
 ```go
 func (t *Theme) WithAccent(c gfx.Color) *Theme
@@ -23665,7 +23665,7 @@ func (t *Theme) WithAccent(c gfx.Color) *Theme
 WithAccent returns a copy of t whose accent, accent hover, text on accent and selection colours derive from c. It sets Tokens.Accent, so WithScheme keeps the accent; other colours are left as they are.
 
 <a name="Theme.WithFonts"></a>
-### func (\*Theme) [WithFonts](<https://git.radon.win/radon/radgo/blob/main/radui/widget/theme.go#L272>)
+### func (\*Theme) WithFonts
 
 ```go
 func (t *Theme) WithFonts(style FontStyle, fonts []*text.Font) *Theme
@@ -23674,7 +23674,7 @@ func (t *Theme) WithFonts(style FontStyle, fonts []*text.Font) *Theme
 WithFonts returns a copy of t whose style uses fonts (a font and its fallbacks, as from text.ScanFonts), such as a serif family for Regular or another monospace font. The copy has its own face cache.
 
 <a name="Theme.WithScheme"></a>
-### func (\*Theme) [WithScheme](<https://git.radon.win/radon/radgo/blob/main/radui/widget/theme.go#L231>)
+### func (\*Theme) WithScheme
 
 ```go
 func (t *Theme) WithScheme(s Scheme) *Theme
@@ -23683,7 +23683,7 @@ func (t *Theme) WithScheme(s Scheme) *Theme
 WithScheme returns a copy of t with the other scheme's palette, made from the theme's Tokens, sharing fonts and metrics. Palette colours set by hand are not carried over; restyle with WithTokens to keep them across schemes.
 
 <a name="Theme.WithTokens"></a>
-### func (\*Theme) [WithTokens](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tokens.go#L323>)
+### func (\*Theme) WithTokens
 
 ```go
 func (t *Theme) WithTokens(tk Tokens) *Theme
@@ -23733,7 +23733,7 @@ true true 8
 </details>
 
 <a name="ThemeChanger"></a>
-## type [ThemeChanger](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L239-L243>)
+## type ThemeChanger
 
 ThemeChanger is implemented by widgets that cache things derived from their theme or locale, such as text layouts. ThemeChanged is called when the theme the widget sees may have changed: when it is attached to a Root, on Root.SetTheme, Root.SetLocale and Root.SetDirection, on SetTheme, SetThemeFunc or SetDirection on it or an ancestor, and on SetDirection on the Owner of its layer (or an ancestor of the Owner). The widget's measured size is discarded at the same time.
 
@@ -23746,7 +23746,7 @@ type ThemeChanger interface {
 ```
 
 <a name="TileState"></a>
-## type [TileState](<https://git.radon.win/radon/radgo/blob/main/radui/widget/gridview.go#L17-L23>)
+## type TileState
 
 TileState describes a GridView tile for painting.
 
@@ -23761,7 +23761,7 @@ type TileState struct {
 ```
 
 <a name="TimePicker"></a>
-## type [TimePicker](<https://git.radon.win/radon/radgo/blob/main/radui/widget/timepicker.go#L49-L71>)
+## type TimePicker
 
 TimePicker is a field for a time of day: hour and minute (and, with Seconds, second) fields, plus AM/PM where the locale writes the 12\-hour clock, in the locale's order, digits and separators (from radlib's intl/datetime: "1:05 PM" in en\-US, "13:05" in de\-DE, "١:٠٥ م" in ar\-EG). It sits beside DatePicker. Make one with NewTimePicker; the zero TimePicker is not usable.
 
@@ -23791,7 +23791,7 @@ type TimePicker struct {
 ```
 
 <a name="NewTimePicker"></a>
-### func [NewTimePicker](<https://git.radon.win/radon/radgo/blob/main/radui/widget/timepicker.go#L164>)
+### func NewTimePicker
 
 ```go
 func NewTimePicker(t time.Time, onChange func(t time.Time)) *TimePicker
@@ -23835,7 +23835,7 @@ func main() {
 </details>
 
 <a name="TimePicker.Access"></a>
-### func (\*TimePicker) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/timepicker.go#L767>)
+### func (\*TimePicker) Access
 
 ```go
 func (p *TimePicker) Access(c *AccessContext)
@@ -23844,7 +23844,7 @@ func (p *TimePicker) Access(c *AccessContext)
 Access describes the picker as a group of spin buttons, one per field, the chosen one focused while the picker has the focus.
 
 <a name="TimePicker.AccessRequest"></a>
-### func (\*TimePicker) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/timepicker.go#L797>)
+### func (\*TimePicker) AccessRequest
 
 ```go
 func (p *TimePicker) AccessRequest(key int, r a11y.Request) bool
@@ -23853,7 +23853,7 @@ func (p *TimePicker) AccessRequest(key int, r a11y.Request) bool
 AccessRequest steps, sets or focuses a field for assistive technology (AccessActor).
 
 <a name="TimePicker.BindTime"></a>
-### func (\*TimePicker) [BindTime](<https://git.radon.win/radon/radgo/blob/main/radui/widget/timepicker.go#L186>)
+### func (\*TimePicker) BindTime
 
 ```go
 func (p *TimePicker) BindTime(v *Value[time.Time]) (unbind func())
@@ -23896,7 +23896,7 @@ func main() {
 </details>
 
 <a name="TimePicker.Event"></a>
-### func (\*TimePicker) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/timepicker.go#L640>)
+### func (\*TimePicker) Event
 
 ```go
 func (p *TimePicker) Event(e Event) bool
@@ -23905,7 +23905,7 @@ func (p *TimePicker) Event(e Event) bool
 Event handles an input event for the TimePicker and reports whether it used it (Widget).
 
 <a name="TimePicker.Measure"></a>
-### func (\*TimePicker) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/timepicker.go#L555>)
+### func (\*TimePicker) Measure
 
 ```go
 func (p *TimePicker) Measure(c Constraints) Size
@@ -23914,7 +23914,7 @@ func (p *TimePicker) Measure(c Constraints) Size
 Measure returns the size the TimePicker wants within c (Widget): as wide as the widest time, so it does not change size as the time does.
 
 <a name="TimePicker.Paint"></a>
-### func (\*TimePicker) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/timepicker.go#L582>)
+### func (\*TimePicker) Paint
 
 ```go
 func (p *TimePicker) Paint(pt *Painter)
@@ -23923,7 +23923,7 @@ func (p *TimePicker) Paint(pt *Painter)
 Paint draws the TimePicker (Widget).
 
 <a name="TimePicker.PaintsHover"></a>
-### func (\*TimePicker) [PaintsHover](<https://git.radon.win/radon/radgo/blob/main/radui/widget/timepicker.go#L637>)
+### func (\*TimePicker) PaintsHover
 
 ```go
 func (p *TimePicker) PaintsHover() bool
@@ -23932,7 +23932,7 @@ func (p *TimePicker) PaintsHover() bool
 PaintsHover reports that the picker draws its hover state.
 
 <a name="TimePicker.SetTime"></a>
-### func (\*TimePicker) [SetTime](<https://git.radon.win/radon/radgo/blob/main/radui/widget/timepicker.go#L174>)
+### func (\*TimePicker) SetTime
 
 ```go
 func (p *TimePicker) SetTime(t time.Time)
@@ -23941,7 +23941,7 @@ func (p *TimePicker) SetTime(t time.Time)
 SetTime shows t's time of day without calling OnChange.
 
 <a name="TimePicker.Text"></a>
-### func (\*TimePicker) [Text](<https://git.radon.win/radon/radgo/blob/main/radui/widget/timepicker.go#L232>)
+### func (\*TimePicker) Text
 
 ```go
 func (p *TimePicker) Text() string
@@ -23950,7 +23950,7 @@ func (p *TimePicker) Text() string
 Text returns the time as the picker shows it.
 
 <a name="TimePicker.ThemeChanged"></a>
-### func (\*TimePicker) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/timepicker.go#L213>)
+### func (\*TimePicker) ThemeChanged
 
 ```go
 func (p *TimePicker) ThemeChanged()
@@ -23959,7 +23959,7 @@ func (p *TimePicker) ThemeChanged()
 ThemeChanged drops the format, as the locale may have changed.
 
 <a name="TimePicker.Time"></a>
-### func (\*TimePicker) [Time](<https://git.radon.win/radon/radgo/blob/main/radui/widget/timepicker.go#L171>)
+### func (\*TimePicker) Time
 
 ```go
 func (p *TimePicker) Time() time.Time
@@ -23968,7 +23968,7 @@ func (p *TimePicker) Time() time.Time
 Time returns the time.
 
 <a name="TitleBar"></a>
-## type [TitleBar](<https://git.radon.win/radon/radgo/blob/main/radui/widget/titlebar.go#L62-L97>)
+## type TitleBar
 
 TitleBar is a title bar the app draws itself, for a window opened with window.Options.CustomTitleBar (AppOptions.Window or Run's options): a row that holds the app's own items (a title Label, tabs, a search field, account buttons) and the window's minimize, maximize and close buttons, in the platform's order and on its side. Put it at the top of the window's content:
 
@@ -24092,7 +24092,7 @@ func main() {
 </details>
 
 <a name="NewTitleBar"></a>
-### func [NewTitleBar](<https://git.radon.win/radon/radgo/blob/main/radui/widget/titlebar.go#L129>)
+### func NewTitleBar
 
 ```go
 func NewTitleBar(items ...Widget) *TitleBar
@@ -24101,7 +24101,7 @@ func NewTitleBar(items ...Widget) *TitleBar
 NewTitleBar returns a title bar holding items.
 
 <a name="TitleBar.Access"></a>
-### func (\*TitleBar) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/titlebar.go#L476>)
+### func (\*TitleBar) Access
 
 ```go
 func (t *TitleBar) Access(c *AccessContext)
@@ -24110,7 +24110,7 @@ func (t *TitleBar) Access(c *AccessContext)
 Access describes the bar to assistive technology as a toolbar.
 
 <a name="TitleBar.Add"></a>
-### func (\*TitleBar) [Add](<https://git.radon.win/radon/radgo/blob/main/radui/widget/titlebar.go#L220>)
+### func (\*TitleBar) Add
 
 ```go
 func (t *TitleBar) Add(items ...Widget)
@@ -24119,7 +24119,7 @@ func (t *TitleBar) Add(items ...Widget)
 Add appends items before the window buttons.
 
 <a name="TitleBar.Arrange"></a>
-### func (\*TitleBar) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/titlebar.go#L365>)
+### func (\*TitleBar) Arrange
 
 ```go
 func (t *TitleBar) Arrange()
@@ -24128,7 +24128,7 @@ func (t *TitleBar) Arrange()
 Arrange places the items and buttons (Widget) and gives the window the bar's title bar areas.
 
 <a name="TitleBar.Items"></a>
-### func (\*TitleBar) [Items](<https://git.radon.win/radon/radgo/blob/main/radui/widget/titlebar.go#L226>)
+### func (\*TitleBar) Items
 
 ```go
 func (t *TitleBar) Items() []Widget
@@ -24137,7 +24137,7 @@ func (t *TitleBar) Items() []Widget
 Items returns the bar's items, without the window buttons.
 
 <a name="TitleBar.Measure"></a>
-### func (\*TitleBar) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/titlebar.go#L358>)
+### func (\*TitleBar) Measure
 
 ```go
 func (t *TitleBar) Measure(c Constraints) Size
@@ -24146,7 +24146,7 @@ func (t *TitleBar) Measure(c Constraints) Size
 Measure returns the size the bar wants (Widget), after checking which window buttons it needs.
 
 <a name="TitleBar.Paint"></a>
-### func (\*TitleBar) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/titlebar.go#L467>)
+### func (\*TitleBar) Paint
 
 ```go
 func (t *TitleBar) Paint(p *Painter)
@@ -24155,7 +24155,7 @@ func (t *TitleBar) Paint(p *Painter)
 Paint fills the background and draws the divider.
 
 <a name="TitleBar.SetChildren"></a>
-### func (\*TitleBar) [SetChildren](<https://git.radon.win/radon/radgo/blob/main/radui/widget/titlebar.go#L177>)
+### func (\*TitleBar) SetChildren
 
 ```go
 func (t *TitleBar) SetChildren(items ...Widget)
@@ -24164,7 +24164,7 @@ func (t *TitleBar) SetChildren(items ...Widget)
 SetChildren replaces the bar's items, keeping the window buttons.
 
 <a name="TitleBar.SetWindowButtons"></a>
-### func (\*TitleBar) [SetWindowButtons](<https://git.radon.win/radon/radgo/blob/main/radui/widget/titlebar.go#L203>)
+### func (\*TitleBar) SetWindowButtons
 
 ```go
 func (t *TitleBar) SetWindowButtons(maximize Widget, buttons ...Widget)
@@ -24186,7 +24186,7 @@ They show where the bar's own would, but not on macOS, whose close, minimize and
 Experimental: new in 1.3.
 
 <a name="TitleBar.WindowButtons"></a>
-### func (\*TitleBar) [WindowButtons](<https://git.radon.win/radon/radgo/blob/main/radui/widget/titlebar.go#L215>)
+### func (\*TitleBar) WindowButtons
 
 ```go
 func (t *TitleBar) WindowButtons() (minimize, maximize, closeButton *Button)
@@ -24197,7 +24197,7 @@ WindowButtons returns the bar's own window buttons, to change their look (Icon, 
 Experimental: new in 1.3.
 
 <a name="Toast"></a>
-## type [Toast](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toast.go#L17-L40>)
+## type Toast
 
 Toast is a short, non\-blocking message shown at the bottom of the window, such as "Note deleted" with an Undo action. Show one with Root.ShowToast or Base.ShowToast; several stack upwards, newest at the bottom. A click on a toast leaves the keyboard where it is, and a new toast goes above an open dialog.
 
@@ -24229,7 +24229,7 @@ type Toast struct {
 ```
 
 <a name="Tokens"></a>
-## type [Tokens](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tokens.go#L39-L73>)
+## type Tokens
 
 Tokens are the design decisions a Theme is made from: a few seed colours and base sizes. Theme.WithTokens derives every palette colour (for both schemes) and every metric from them, so one token restyles all widgets consistently, and switching between light and dark keeps the restyle. The zero value gives the built\-in look; zero fields mean their defaults.
 
@@ -24333,7 +24333,7 @@ func main() {
 </details>
 
 <a name="Tokens.Clamped"></a>
-### func (Tokens) [Clamped](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tokens.go#L98>)
+### func (Tokens) Clamped
 
 ```go
 func (tk Tokens) Clamped() Tokens
@@ -24377,7 +24377,7 @@ func main() {
 </details>
 
 <a name="Tokens.Palette"></a>
-### func (Tokens) [Palette](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tokens.go#L152>)
+### func (Tokens) Palette
 
 ```go
 func (tk Tokens) Palette(s Scheme) Palette
@@ -24386,7 +24386,7 @@ func (tk Tokens) Palette(s Scheme) Palette
 Palette returns the colours for scheme s.
 
 <a name="ToolWindowOptions"></a>
-## type [ToolWindowOptions](<https://git.radon.win/radon/radgo/blob/main/radui/widget/toolwindow.go#L31-L47>)
+## type ToolWindowOptions
 
 ToolWindowOptions are the settings of Root.OpenToolWindow. The zero value opens an untitled window at its content's natural size, placed by the desktop.
 
@@ -24411,7 +24411,7 @@ type ToolWindowOptions struct {
 ```
 
 <a name="Toolbar"></a>
-## type [Toolbar](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L32-L51>)
+## type Toolbar
 
 Toolbar is a row of controls, mostly icon buttons, along the top of a window or panel. It is a Flex, so Add, SetChildren, Gap, Padding, Justify and Background all work, and a NewSpacer pushes later items to the far end. Left and Right move focus between its items.
 
@@ -24441,7 +24441,7 @@ type Toolbar struct {
 ```
 
 <a name="NewToolbar"></a>
-### func [NewToolbar](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L54>)
+### func NewToolbar
 
 ```go
 func NewToolbar(items ...Widget) *Toolbar
@@ -24483,7 +24483,7 @@ func main() {
 </details>
 
 <a name="Toolbar.Access"></a>
-### func (\*Toolbar) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L348>)
+### func (\*Toolbar) Access
 
 ```go
 func (t *Toolbar) Access(c *AccessContext)
@@ -24492,7 +24492,7 @@ func (t *Toolbar) Access(c *AccessContext)
 Access describes the toolbar.
 
 <a name="Toolbar.Add"></a>
-### func (\*Toolbar) [Add](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L73>)
+### func (\*Toolbar) Add
 
 ```go
 func (t *Toolbar) Add(items ...Widget)
@@ -24501,7 +24501,7 @@ func (t *Toolbar) Add(items ...Widget)
 Add appends items, turning separators upright like SetChildren.
 
 <a name="Toolbar.Arrange"></a>
-### func (\*Toolbar) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L145>)
+### func (\*Toolbar) Arrange
 
 ```go
 func (t *Toolbar) Arrange()
@@ -24510,7 +24510,7 @@ func (t *Toolbar) Arrange()
 Arrange places the items (Widget), moving those that do not fit into the overflow menu while overflow is on.
 
 <a name="Toolbar.Event"></a>
-### func (\*Toolbar) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L310>)
+### func (\*Toolbar) Event
 
 ```go
 func (t *Toolbar) Event(e Event) bool
@@ -24519,7 +24519,7 @@ func (t *Toolbar) Event(e Event) bool
 Event moves focus between the toolbar's focusable items with Left and Right, wrapping at the ends. In a right\-to\-left toolbar Left moves to the next item, which is the one on the left.
 
 <a name="Toolbar.Insert"></a>
-### func (\*Toolbar) [Insert](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L86>)
+### func (\*Toolbar) Insert
 
 ```go
 func (t *Toolbar) Insert(i int, w Widget)
@@ -24528,7 +24528,7 @@ func (t *Toolbar) Insert(i int, w Widget)
 Insert puts w among the children at index i (see Base.Insert). While overflow is on, an i past the last item puts w before the More button.
 
 <a name="Toolbar.Measure"></a>
-### func (\*Toolbar) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L136>)
+### func (\*Toolbar) Measure
 
 ```go
 func (t *Toolbar) Measure(c Constraints) Size
@@ -24537,7 +24537,7 @@ func (t *Toolbar) Measure(c Constraints) Size
 Measure returns the size the toolbar wants within c (Widget): with overflow on, its items' natural size, without the More button.
 
 <a name="Toolbar.Overflowed"></a>
-### func (\*Toolbar) [Overflowed](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L118>)
+### func (\*Toolbar) Overflowed
 
 ```go
 func (t *Toolbar) Overflowed() []Widget
@@ -24546,7 +24546,7 @@ func (t *Toolbar) Overflowed() []Widget
 Overflowed returns the items that did not fit at the last layout and are in the overflow menu, in order; none while overflow is off.
 
 <a name="Toolbar.Paint"></a>
-### func (\*Toolbar) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L295>)
+### func (\*Toolbar) Paint
 
 ```go
 func (t *Toolbar) Paint(p *Painter)
@@ -24555,7 +24555,7 @@ func (t *Toolbar) Paint(p *Painter)
 Paint fills the background, if any, and draws the divider.
 
 <a name="Toolbar.SetChildren"></a>
-### func (\*Toolbar) [SetChildren](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L64>)
+### func (\*Toolbar) SetChildren
 
 ```go
 func (t *Toolbar) SetChildren(items ...Widget)
@@ -24564,7 +24564,7 @@ func (t *Toolbar) SetChildren(items ...Widget)
 SetChildren replaces the items. Separators among them are turned upright to divide groups of buttons.
 
 <a name="Toolbar.SetOverflow"></a>
-### func (\*Toolbar) [SetOverflow](<https://git.radon.win/radon/radgo/blob/main/radui/widget/bars.go#L104>)
+### func (\*Toolbar) SetOverflow
 
 ```go
 func (t *Toolbar) SetOverflow(on bool)
@@ -24604,7 +24604,7 @@ func main() {
 </details>
 
 <a name="TransportControls"></a>
-## type [TransportControls](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L607-L621>)
+## type TransportControls
 
 TransportControls is a player's row of Previous track, Play or Pause, and Next track buttons. The middle button shows Play while stopped and Pause while playing. A click on it switches the state at once and calls OnPlayPause, so the button answers without waiting for the player; the app calls SetPlaying when the player starts or stops on its own.
 
@@ -24629,7 +24629,7 @@ type TransportControls struct {
 ```
 
 <a name="NewTransportControls"></a>
-### func [NewTransportControls](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L625>)
+### func NewTransportControls
 
 ```go
 func NewTransportControls(onPlayPause func(play bool)) *TransportControls
@@ -24685,7 +24685,7 @@ next track
 </details>
 
 <a name="TransportControls.Arrange"></a>
-### func (\*TransportControls) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L703>)
+### func (\*TransportControls) Arrange
 
 ```go
 func (t *TransportControls) Arrange()
@@ -24694,7 +24694,7 @@ func (t *TransportControls) Arrange()
 Arrange places the buttons (Widget).
 
 <a name="TransportControls.BindPlaying"></a>
-### func (\*TransportControls) [BindPlaying](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L671>)
+### func (\*TransportControls) BindPlaying
 
 ```go
 func (t *TransportControls) BindPlaying(v *Value[bool]) (unbind func())
@@ -24703,7 +24703,7 @@ func (t *TransportControls) BindPlaying(v *Value[bool]) (unbind func())
 BindPlaying keeps the playing state and v in step until unbind: the controls show v's state now and whenever it changes (as SetPlaying), and the user's presses of Play or Pause set v before OnPlayPause is called. Binding again (or BindPlaying(nil)) ends the previous binding. See Bind.
 
 <a name="TransportControls.Measure"></a>
-### func (\*TransportControls) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L700>)
+### func (\*TransportControls) Measure
 
 ```go
 func (t *TransportControls) Measure(c Constraints) Size
@@ -24712,7 +24712,7 @@ func (t *TransportControls) Measure(c Constraints) Size
 Measure returns the size the TransportControls wants within c (Widget).
 
 <a name="TransportControls.NextButton"></a>
-### func (\*TransportControls) [NextButton](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L682>)
+### func (\*TransportControls) NextButton
 
 ```go
 func (t *TransportControls) NextButton() *Button
@@ -24721,7 +24721,7 @@ func (t *TransportControls) NextButton() *Button
 NextButton returns the Next track button.
 
 <a name="TransportControls.PlayButton"></a>
-### func (\*TransportControls) [PlayButton](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L679>)
+### func (\*TransportControls) PlayButton
 
 ```go
 func (t *TransportControls) PlayButton() *Button
@@ -24730,7 +24730,7 @@ func (t *TransportControls) PlayButton() *Button
 PlayButton returns the Play or Pause button.
 
 <a name="TransportControls.Playing"></a>
-### func (\*TransportControls) [Playing](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L655>)
+### func (\*TransportControls) Playing
 
 ```go
 func (t *TransportControls) Playing() bool
@@ -24739,7 +24739,7 @@ func (t *TransportControls) Playing() bool
 Playing reports whether the controls show the playing state (a Pause button).
 
 <a name="TransportControls.PreviousButton"></a>
-### func (\*TransportControls) [PreviousButton](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L676>)
+### func (\*TransportControls) PreviousButton
 
 ```go
 func (t *TransportControls) PreviousButton() *Button
@@ -24748,7 +24748,7 @@ func (t *TransportControls) PreviousButton() *Button
 PreviousButton returns the Previous track button.
 
 <a name="TransportControls.SetPlaying"></a>
-### func (\*TransportControls) [SetPlaying](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L659>)
+### func (\*TransportControls) SetPlaying
 
 ```go
 func (t *TransportControls) SetPlaying(on bool)
@@ -24757,7 +24757,7 @@ func (t *TransportControls) SetPlaying(on bool)
 SetPlaying shows the playing state (a Pause button) or the stopped one (a Play button), without calling OnPlayPause.
 
 <a name="Tree"></a>
-## type [Tree](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L54-L86>)
+## type Tree
 
 Tree shows a hierarchy as an expandable, virtualized list. N is the node type: anything comparable (a pointer, an ID, a path). The tree asks for children only of expanded nodes, so huge or lazy hierarchies are fine. The hierarchy may contain cycles (a node that is its own ancestor): such a node is shown as a leaf where it repeats.
 
@@ -24800,7 +24800,7 @@ type Tree[N comparable] struct {
 ```
 
 <a name="NewTree"></a>
-### func [NewTree](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L96>)
+### func NewTree
 
 ```go
 func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string) *Tree[N]
@@ -24809,7 +24809,7 @@ func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string
 NewTree returns a tree with the given top\-level nodes.
 
 <a name="Tree[N].Access"></a>
-### func (\*Tree[N]) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L1215>)
+### func (\*Tree[N]) Access
 
 ```go
 func (t *Tree[N]) Access(c *AccessContext)
@@ -24818,7 +24818,7 @@ func (t *Tree[N]) Access(c *AccessContext)
 Access describes the Tree to assistive technology (Accessible).
 
 <a name="Tree[N].AccessRequest"></a>
-### func (\*Tree[N]) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L1261>)
+### func (\*Tree[N]) AccessRequest
 
 ```go
 func (t *Tree[N]) AccessRequest(key int, r a11y.Request) bool
@@ -24827,7 +24827,7 @@ func (t *Tree[N]) AccessRequest(key int, r a11y.Request) bool
 AccessRequest carries out an assistive technology request on part key of the Tree (AccessActor).
 
 <a name="Tree[N].Attached"></a>
-### func (\*Tree[N]) [Attached](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L609>)
+### func (\*Tree[N]) Attached
 
 ```go
 func (t *Tree[N]) Attached()
@@ -24836,7 +24836,7 @@ func (t *Tree[N]) Attached()
 Attached builds the rows once a theme is known.
 
 <a name="Tree[N].CheckState"></a>
-### func (\*Tree[N]) [CheckState](<https://git.radon.win/radon/radgo/blob/main/radui/widget/treecheck.go#L143>)
+### func (\*Tree[N]) CheckState
 
 ```go
 func (t *Tree[N]) CheckState(n N) (CheckState, bool)
@@ -24845,7 +24845,7 @@ func (t *Tree[N]) CheckState(n N) (CheckState, bool)
 CheckState returns the state of n's check box, and whether n is on a shown row (see Node); for a node that is not, it returns CheckOff and false.
 
 <a name="Tree[N].CheckedNodes"></a>
-### func (\*Tree[N]) [CheckedNodes](<https://git.radon.win/radon/radgo/blob/main/radui/widget/treecheck.go#L179>)
+### func (\*Tree[N]) CheckedNodes
 
 ```go
 func (t *Tree[N]) CheckedNodes() []N
@@ -24899,7 +24899,7 @@ func main() {
 </details>
 
 <a name="Tree[N].ClearChecks"></a>
-### func (\*Tree[N]) [ClearChecks](<https://git.radon.win/radon/radgo/blob/main/radui/widget/treecheck.go#L168>)
+### func (\*Tree[N]) ClearChecks
 
 ```go
 func (t *Tree[N]) ClearChecks()
@@ -24908,7 +24908,7 @@ func (t *Tree[N]) ClearChecks()
 ClearChecks unchecks every node.
 
 <a name="Tree[N].DropPlace"></a>
-### func (\*Tree[N]) [DropPlace](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L536>)
+### func (\*Tree[N]) DropPlace
 
 ```go
 func (t *Tree[N]) DropPlace(at DropAt) (parent N, top bool, index int)
@@ -24962,7 +24962,7 @@ func main() {
 </details>
 
 <a name="Tree[N].Event"></a>
-### func (\*Tree[N]) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L700>)
+### func (\*Tree[N]) Event
 
 ```go
 func (t *Tree[N]) Event(e Event) bool
@@ -24971,7 +24971,7 @@ func (t *Tree[N]) Event(e Event) bool
 Event handles an input event for the Tree and reports whether it used it (Widget).
 
 <a name="Tree[N].Expanded"></a>
-### func (\*Tree[N]) [Expanded](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L560>)
+### func (\*Tree[N]) Expanded
 
 ```go
 func (t *Tree[N]) Expanded(n N) bool
@@ -24980,7 +24980,7 @@ func (t *Tree[N]) Expanded(n N) bool
 Expanded reports whether n is expanded.
 
 <a name="Tree[N].Node"></a>
-### func (\*Tree[N]) [Node](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L507>)
+### func (\*Tree[N]) Node
 
 ```go
 func (t *Tree[N]) Node(i int) N
@@ -24989,7 +24989,7 @@ func (t *Tree[N]) Node(i int) N
 Node returns the node shown on row i.
 
 <a name="Tree[N].Refresh"></a>
-### func (\*Tree[N]) [Refresh](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L215>)
+### func (\*Tree[N]) Refresh
 
 ```go
 func (t *Tree[N]) Refresh()
@@ -24998,7 +24998,7 @@ func (t *Tree[N]) Refresh()
 Refresh rebuilds the visible rows after the hierarchy changed, keeping expansion and, where the nodes still exist, the selection, the keyboard cursor and the anchor of a Shift range. A cursor whose node is gone goes to the first selected row, else to row 0. The view does not scroll.
 
 <a name="Tree[N].SelectNode"></a>
-### func (\*Tree[N]) [SelectNode](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L150>)
+### func (\*Tree[N]) SelectNode
 
 ```go
 func (t *Tree[N]) SelectNode(n N) bool
@@ -25007,7 +25007,7 @@ func (t *Tree[N]) SelectNode(n N) bool
 SelectNode selects n alone and scrolls it into view, reporting whether it was found among the visible rows (expand its ancestors first with SetExpanded). OnSelect is not called.
 
 <a name="Tree[N].SelectedNodes"></a>
-### func (\*Tree[N]) [SelectedNodes](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L510>)
+### func (\*Tree[N]) SelectedNodes
 
 ```go
 func (t *Tree[N]) SelectedNodes() []N
@@ -25016,7 +25016,7 @@ func (t *Tree[N]) SelectedNodes() []N
 SelectedNodes returns the selected nodes.
 
 <a name="Tree[N].SetChecked"></a>
-### func (\*Tree[N]) [SetChecked](<https://git.radon.win/radon/radgo/blob/main/radui/widget/treecheck.go#L157>)
+### func (\*Tree[N]) SetChecked
 
 ```go
 func (t *Tree[N]) SetChecked(n N, on bool) bool
@@ -25025,7 +25025,7 @@ func (t *Tree[N]) SetChecked(n N, on bool) bool
 SetChecked checks or unchecks n and everything inside it, as a click on its check box does but without calling OnCheck, and reports whether n was found among the shown rows (expand its ancestors first with SetExpanded). The rows above n become checked or unchecked when all their children now agree, and mixed otherwise.
 
 <a name="Tree[N].SetExpanded"></a>
-### func (\*Tree[N]) [SetExpanded](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L565>)
+### func (\*Tree[N]) SetExpanded
 
 ```go
 func (t *Tree[N]) SetExpanded(n N, open bool)
@@ -25034,7 +25034,7 @@ func (t *Tree[N]) SetExpanded(n N, open bool)
 SetExpanded expands or collapses n, keeping the keyboard cursor on the same node. Unlike most setters it calls OnExpand, when the state changes. For many nodes at once use SetExpandedNodes.
 
 <a name="Tree[N].SetExpandedNodes"></a>
-### func (\*Tree[N]) [SetExpandedNodes](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L575>)
+### func (\*Tree[N]) SetExpandedNodes
 
 ```go
 func (t *Tree[N]) SetExpandedNodes(nodes []N, open bool)
@@ -25045,7 +25045,7 @@ SetExpandedNodes is SetExpanded for many nodes, as an "Expand All" or "Collapse 
 Experimental: new in 0.7.
 
 <a name="Tree[N].SetRoots"></a>
-### func (\*Tree[N]) [SetRoots](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L162>)
+### func (\*Tree[N]) SetRoots
 
 ```go
 func (t *Tree[N]) SetRoots(roots []N)
@@ -25054,7 +25054,7 @@ func (t *Tree[N]) SetRoots(roots []N)
 SetRoots replaces the top\-level nodes.
 
 <a name="TreeTable"></a>
-## type [TreeTable](<https://git.radon.win/radon/radgo/blob/main/radui/widget/treetable.go#L30-L40>)
+## type TreeTable
 
 TreeTable is a Table whose rows are the nodes of a Tree: a file manager's details view with folders that open in place, a debugger's variables, an outline with columns. One column, TreeColumn, shows the hierarchy (the expander arrow, indent, check box and icon of Tree, then the cell's text); the others are cells as in Table.
 
@@ -25157,7 +25157,7 @@ util --
 </details>
 
 <a name="NewTreeTable"></a>
-### func [NewTreeTable](<https://git.radon.win/radon/radgo/blob/main/radui/widget/treetable.go#L45>)
+### func NewTreeTable
 
 ```go
 func NewTreeTable[N comparable](cols []TableColumn, roots []N, children func(N) []N, cell func(n N, col int) string) *TreeTable[N]
@@ -25166,7 +25166,7 @@ func NewTreeTable[N comparable](cols []TableColumn, roots []N, children func(N) 
 NewTreeTable returns a tree table with the given columns and top\-level nodes. children returns a node's children (Tree.Children) and cell the text of a node's cell in column col; both must be set.
 
 <a name="TreeTable[N].Refresh"></a>
-### func (\*TreeTable[N]) [Refresh](<https://git.radon.win/radon/radgo/blob/main/radui/widget/treetable.go#L89>)
+### func (\*TreeTable[N]) Refresh
 
 ```go
 func (tt *TreeTable[N]) Refresh()
@@ -25175,7 +25175,7 @@ func (tt *TreeTable[N]) Refresh()
 Refresh rebuilds the rows after the hierarchy or its data changed, keeping what Tree.Refresh keeps: expansion and, where the nodes still exist, the selection and the keyboard cursor.
 
 <a name="TreeTable[N].Tree"></a>
-### func (\*TreeTable[N]) [Tree](<https://git.radon.win/radon/radgo/blob/main/radui/widget/treetable.go#L84>)
+### func (\*TreeTable[N]) Tree
 
 ```go
 func (tt *TreeTable[N]) Tree() *Tree[N]
@@ -25184,7 +25184,7 @@ func (tt *TreeTable[N]) Tree() *Tree[N]
 Tree returns the rows: use it for the hierarchy, expansion, checks, icons and selection. Its RowLabel and PaintRow belong to the tree table; leave them as they are.
 
 <a name="TypeRole"></a>
-## type [TypeRole](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tokens.go#L237>)
+## type TypeRole
 
 TypeRole names a kind of text in the type scale.
 
@@ -25214,7 +25214,7 @@ const (
 ```
 
 <a name="TypeScale"></a>
-## type [TypeScale](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tokens.go#L266>)
+## type TypeScale
 
 TypeScale holds a TypeSpec for each role, indexed by TypeRole.
 
@@ -25257,7 +25257,7 @@ func main() {
 </details>
 
 <a name="TypeSpec"></a>
-## type [TypeSpec](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tokens.go#L258-L263>)
+## type TypeSpec
 
 TypeSpec is how one role's text looks.
 
@@ -25271,7 +25271,7 @@ type TypeSpec struct {
 ```
 
 <a name="UndoState"></a>
-## type [UndoState](<https://git.radon.win/radon/radgo/blob/main/radui/widget/action.go#L482-L492>)
+## type UndoState
 
 UndoState is what UpdateUndo reads of an undo stack, such as radlib\-go's app/undo stack.
 
@@ -25290,7 +25290,7 @@ type UndoState interface {
 ```
 
 <a name="Value"></a>
-## type [Value](<https://git.radon.win/radon/radgo/blob/main/radui/widget/binding.go#L27-L41>)
+## type Value
 
 Value is an observable value: it holds a T and tells its subscribers when it changes. Widgets bind to it with their Bind... methods (such as Switch.BindOn and TextField.BindText), and any widget with an On... callback and a setter binds with Bind, so one Value can drive several widgets and the application's own logic at once.
 
@@ -25358,7 +25358,7 @@ font field: Mono
 </details>
 
 <a name="NewValue"></a>
-### func [NewValue](<https://git.radon.win/radon/radgo/blob/main/radui/widget/binding.go#L69>)
+### func NewValue
 
 ```go
 func NewValue[T comparable](x T) *Value[T]
@@ -25367,7 +25367,7 @@ func NewValue[T comparable](x T) *Value[T]
 NewValue returns a Value holding x, whose Set does nothing when the new value == the current one. For a T whose == is not the equality you want (time.Time, which compares the location and monotonic reading; a float that may be NaN, which never equals itself and so always notifies), use NewValueFunc.
 
 <a name="NewValueFunc"></a>
-### func [NewValueFunc](<https://git.radon.win/radon/radgo/blob/main/radui/widget/binding.go#L77>)
+### func NewValueFunc
 
 ```go
 func NewValueFunc[T any](x T, equal func(a, b T) bool) *Value[T]
@@ -25376,7 +25376,7 @@ func NewValueFunc[T any](x T, equal func(a, b T) bool) *Value[T]
 NewValueFunc returns a Value holding x, whose Set does nothing when equal(old, new) reports true. A nil equal makes every Set notify, which suits slices and structs that are replaced, not changed in place (slices.Equal is a good equal for a []T of comparable T).
 
 <a name="Value[T].Get"></a>
-### func (\*Value[T]) [Get](<https://git.radon.win/radon/radgo/blob/main/radui/widget/binding.go#L82>)
+### func (\*Value[T]) Get
 
 ```go
 func (v *Value[T]) Get() T
@@ -25385,7 +25385,7 @@ func (v *Value[T]) Get() T
 Get returns the value.
 
 <a name="Value[T].PostSet"></a>
-### func (\*Value[T]) [PostSet](<https://git.radon.win/radon/radgo/blob/main/radui/widget/binding.go#L182>)
+### func (\*Value[T]) PostSet
 
 ```go
 func (v *Value[T]) PostSet(p Poster, x T)
@@ -25450,7 +25450,7 @@ func main() {
 </details>
 
 <a name="Value[T].Set"></a>
-### func (\*Value[T]) [Set](<https://git.radon.win/radon/radgo/blob/main/radui/widget/binding.go#L98>)
+### func (\*Value[T]) Set
 
 ```go
 func (v *Value[T]) Set(x T)
@@ -25461,7 +25461,7 @@ Set stores x and, unless it equals the current value, calls every subscriber wit
 Subscribers that keep changing the value back and forth would never end: after 1000 rounds for one Set, Set panics.
 
 <a name="Value[T].Subscribe"></a>
-### func (\*Value[T]) [Subscribe](<https://git.radon.win/radon/radgo/blob/main/radui/widget/binding.go#L147>)
+### func (\*Value[T]) Subscribe
 
 ```go
 func (v *Value[T]) Subscribe(fn func(T)) (cancel func())
@@ -25470,7 +25470,7 @@ func (v *Value[T]) Subscribe(fn func(T)) (cancel func())
 Subscribe calls fn with the new value each time the value changes, until cancel is called. fn is not called with the current value (Bind does that). cancel may be called more than once, and from fn itself. A subscriber cancelled while subscribers are being called is not called any more; one added then is first called at the next change.
 
 <a name="VolumeControl"></a>
-## type [VolumeControl](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L477-L489>)
+## type VolumeControl
 
 VolumeControl sets a volume: a mute button and a slider. Moving the slider while muted unmutes. The button's icon shows the state (a crossed speaker when muted or at 0); its accessible name is Strings.Mute or Strings.Unmute, and the slider's Strings.Volume, where the slider reads the volume as a percentage.
 
@@ -25487,7 +25487,7 @@ type VolumeControl struct {
 ```
 
 <a name="NewVolumeControl"></a>
-### func [NewVolumeControl](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L493>)
+### func NewVolumeControl
 
 ```go
 func NewVolumeControl(volume float64, onChange func(volume float64, muted bool)) *VolumeControl
@@ -25529,7 +25529,7 @@ func main() {
 </details>
 
 <a name="VolumeControl.Arrange"></a>
-### func (\*VolumeControl) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L588>)
+### func (\*VolumeControl) Arrange
 
 ```go
 func (v *VolumeControl) Arrange()
@@ -25538,7 +25538,7 @@ func (v *VolumeControl) Arrange()
 Arrange places the button and slider (Widget).
 
 <a name="VolumeControl.BindMuted"></a>
-### func (\*VolumeControl) [BindMuted](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L540>)
+### func (\*VolumeControl) BindMuted
 
 ```go
 func (v *VolumeControl) BindMuted(val *Value[bool]) (unbind func())
@@ -25547,7 +25547,7 @@ func (v *VolumeControl) BindMuted(val *Value[bool]) (unbind func())
 BindMuted keeps the muted state and v in step until unbind: the control shows v's state now and whenever it changes (as SetMuted), and the user's mutes and unmutes set v before OnChange is called. Binding again (or BindMuted(nil)) ends the previous binding. See Bind.
 
 <a name="VolumeControl.BindVolume"></a>
-### func (\*VolumeControl) [BindVolume](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L531>)
+### func (\*VolumeControl) BindVolume
 
 ```go
 func (v *VolumeControl) BindVolume(val *Value[float64]) (unbind func())
@@ -25556,7 +25556,7 @@ func (v *VolumeControl) BindVolume(val *Value[float64]) (unbind func())
 BindVolume keeps the volume (0 to 1) and v in step until unbind: the control shows v's volume now and whenever it changes (as SetVolume), and the user's changes set v before OnChange is called. Moving the slider also unmutes, which a BindMuted binding reports. Binding again (or BindVolume(nil)) ends the previous binding. See Bind.
 
 <a name="VolumeControl.Measure"></a>
-### func (\*VolumeControl) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L585>)
+### func (\*VolumeControl) Measure
 
 ```go
 func (v *VolumeControl) Measure(c Constraints) Size
@@ -25565,7 +25565,7 @@ func (v *VolumeControl) Measure(c Constraints) Size
 Measure returns the size the VolumeControl wants within c (Widget).
 
 <a name="VolumeControl.Muted"></a>
-### func (\*VolumeControl) [Muted](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L516>)
+### func (\*VolumeControl) Muted
 
 ```go
 func (v *VolumeControl) Muted() bool
@@ -25574,7 +25574,7 @@ func (v *VolumeControl) Muted() bool
 Muted reports whether the control is muted.
 
 <a name="VolumeControl.SetMuted"></a>
-### func (\*VolumeControl) [SetMuted](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L519>)
+### func (\*VolumeControl) SetMuted
 
 ```go
 func (v *VolumeControl) SetMuted(m bool)
@@ -25583,7 +25583,7 @@ func (v *VolumeControl) SetMuted(m bool)
 SetMuted mutes or unmutes without calling OnChange.
 
 <a name="VolumeControl.SetVolume"></a>
-### func (\*VolumeControl) [SetVolume](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L510>)
+### func (\*VolumeControl) SetVolume
 
 ```go
 func (v *VolumeControl) SetVolume(vol float64)
@@ -25592,7 +25592,7 @@ func (v *VolumeControl) SetVolume(vol float64)
 SetVolume sets the volume (clamped to 0 to 1; NaN is 0) without calling OnChange. It does not unmute.
 
 <a name="VolumeControl.Volume"></a>
-### func (\*VolumeControl) [Volume](<https://git.radon.win/radon/radgo/blob/main/radui/widget/media.go#L506>)
+### func (\*VolumeControl) Volume
 
 ```go
 func (v *VolumeControl) Volume() float64
@@ -25601,7 +25601,7 @@ func (v *VolumeControl) Volume() float64
 Volume returns the volume, 0 to 1, as set before any mute.
 
 <a name="Widget"></a>
-## type [Widget](<https://git.radon.win/radon/radgo/blob/main/radui/widget/widget.go#L12-L29>)
+## type Widget
 
 Widget is a node of the tree. Embed Base to get the tree links and default methods, and override the ones the widget needs.
 
@@ -25627,7 +25627,7 @@ type Widget interface {
 ```
 
 <a name="WidgetInfo"></a>
-## type [WidgetInfo](<https://git.radon.win/radon/radgo/blob/main/radui/widget/inspectinfo.go#L7-L21>)
+## type WidgetInfo
 
 WidgetInfo is what a debugging tool shows about a widget beyond its exported fields (Inspect).
 
@@ -25650,7 +25650,7 @@ type WidgetInfo struct {
 ```
 
 <a name="Inspect"></a>
-### func [Inspect](<https://git.radon.win/radon/radgo/blob/main/radui/widget/inspectinfo.go#L30>)
+### func Inspect
 
 ```go
 func Inspect(w Widget) WidgetInfo
@@ -25659,7 +25659,7 @@ func Inspect(w Widget) WidgetInfo
 Inspect describes w for a debugging tool such as widget/inspect. Its accessibility node is only filled in while w is in a Root's tree, and building it does not disturb the Root's AccessTree. It matches the node AccessTree gives w except that a11y.Offscreen is never set: Inspect does not look at the clips of w's ancestors. A widget whose content its parent's node says, the marker and first paragraph of a DocView list item, has no node of its own.
 
 <a name="Wizard"></a>
-## type [Wizard](<https://git.radon.win/radon/radgo/blob/main/radui/widget/wizard.go#L73-L109>)
+## type Wizard
 
 Wizard leads the user through a series of pages (an installer, first\-run setup, an import): a step list at the top, the current page on a PageStack, and Back, Cancel and Next buttons at the bottom; Next reads Finish on the last page. Each page's Validate gates Next, its Next func may branch, its Work may run in the background with progress, and its OnEnter may fill a summary. Back returns to the previous page on the path the user took, as it was left.
 
@@ -25690,7 +25690,7 @@ type Wizard struct {
 ```
 
 <a name="NewWizard"></a>
-### func [NewWizard](<https://git.radon.win/radon/radgo/blob/main/radui/widget/wizard.go#L118>)
+### func NewWizard
 
 ```go
 func NewWizard(pages ...WizardPage) *Wizard
@@ -25751,7 +25751,7 @@ func main() {
 </details>
 
 <a name="Wizard.Access"></a>
-### func (\*Wizard) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/wizard.go#L500>)
+### func (\*Wizard) Access
 
 ```go
 func (w *Wizard) Access(c *AccessContext)
@@ -25760,7 +25760,7 @@ func (w *Wizard) Access(c *AccessContext)
 Access describes the wizard as a group named by its Label, or by the current page's title (Accessible).
 
 <a name="Wizard.Back"></a>
-### func (\*Wizard) [Back](<https://git.radon.win/radon/radgo/blob/main/radui/widget/wizard.go#L265>)
+### func (\*Wizard) Back
 
 ```go
 func (w *Wizard) Back() bool
@@ -25769,7 +25769,7 @@ func (w *Wizard) Back() bool
 Back does what the Back button does: it returns to the previous page on the path, as it was left. It reports whether it did: not on the first page, while Work runs, when the wizard is disabled, or once it is done.
 
 <a name="Wizard.Busy"></a>
-### func (\*Wizard) [Busy](<https://git.radon.win/radon/radgo/blob/main/radui/widget/wizard.go#L204>)
+### func (\*Wizard) Busy
 
 ```go
 func (w *Wizard) Busy() bool
@@ -25778,7 +25778,7 @@ func (w *Wizard) Busy() bool
 Busy reports whether the current page's Work is running.
 
 <a name="Wizard.Cancel"></a>
-### func (\*Wizard) [Cancel](<https://git.radon.win/radon/radgo/blob/main/radui/widget/wizard.go#L283>)
+### func (\*Wizard) Cancel
 
 ```go
 func (w *Wizard) Cancel()
@@ -25787,7 +25787,7 @@ func (w *Wizard) Cancel()
 Cancel does what the Cancel button does: it cancels the running Work, if any, closes the dialog from ShowWizard, if any, and calls OnCancel. A cancelled Work counts as failed: if the wizard is shown again, Next reads Retry. Once the wizard is done it does nothing.
 
 <a name="Wizard.Current"></a>
-### func (\*Wizard) [Current](<https://git.radon.win/radon/radgo/blob/main/radui/widget/wizard.go#L159>)
+### func (\*Wizard) Current
 
 ```go
 func (w *Wizard) Current() int
@@ -25796,7 +25796,7 @@ func (w *Wizard) Current() int
 Current returns the index of the page shown, or \-1 with no pages.
 
 <a name="Wizard.Event"></a>
-### func (\*Wizard) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/wizard.go#L474>)
+### func (\*Wizard) Event
 
 ```go
 func (w *Wizard) Event(e Event) bool
@@ -25805,7 +25805,7 @@ func (w *Wizard) Event(e Event) bool
 Event takes Enter as Next and Escape as Cancel when the focused widget inside did not use them (Widget).
 
 <a name="Wizard.Len"></a>
-### func (\*Wizard) [Len](<https://git.radon.win/radon/radgo/blob/main/radui/widget/wizard.go#L156>)
+### func (\*Wizard) Len
 
 ```go
 func (w *Wizard) Len() int
@@ -25814,7 +25814,7 @@ func (w *Wizard) Len() int
 Len returns the number of pages.
 
 <a name="Wizard.Next"></a>
-### func (\*Wizard) [Next](<https://git.radon.win/radon/radgo/blob/main/radui/widget/wizard.go#L212>)
+### func (\*Wizard) Next
 
 ```go
 func (w *Wizard) Next() bool
@@ -25823,7 +25823,7 @@ func (w *Wizard) Next() bool
 Next does what the Next button does: it validates the current page and moves to the page after it, or finishes on the last page (calling OnFinish). After a failed or cancelled Work it runs the Work again instead. It reports whether it did anything: it does nothing while Work runs, when the page is invalid, when the wizard is disabled, or once it is done (finished or cancelled).
 
 <a name="Wizard.Path"></a>
-### func (\*Wizard) [Path](<https://git.radon.win/radon/radgo/blob/main/radui/widget/wizard.go#L168>)
+### func (\*Wizard) Path
 
 ```go
 func (w *Wizard) Path() []int
@@ -25832,7 +25832,7 @@ func (w *Wizard) Path() []int
 Path returns the indexes of the pages from the first to the current one, as the user took them.
 
 <a name="Wizard.Steps"></a>
-### func (\*Wizard) [Steps](<https://git.radon.win/radon/radgo/blob/main/radui/widget/wizard.go#L173>)
+### func (\*Wizard) Steps
 
 ```go
 func (w *Wizard) Steps() []int
@@ -25841,7 +25841,7 @@ func (w *Wizard) Steps() []int
 Steps returns the indexes of the pages the step list shows: the path so far, then the pages ahead as each page's Next func gives them now.
 
 <a name="Wizard.ThemeChanged"></a>
-### func (\*Wizard) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/wizard.go#L466>)
+### func (\*Wizard) ThemeChanged
 
 ```go
 func (w *Wizard) ThemeChanged()
@@ -25850,7 +25850,7 @@ func (w *Wizard) ThemeChanged()
 ThemeChanged recolours a shown error.
 
 <a name="WizardPage"></a>
-## type [WizardPage](<https://git.radon.win/radon/radgo/blob/main/radui/widget/wizard.go#L16-L50>)
+## type WizardPage
 
 WizardPage is one step of a Wizard.
 
@@ -25893,7 +25893,7 @@ type WizardPage struct {
 ```
 
 <a name="ZoomView"></a>
-## type [ZoomView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L71-L105>)
+## type ZoomView
 
 ZoomView shows a picture or a canvas that the user can zoom, pan and (through the app) turn by quarter turns: an image viewer's view, a CAD drawing, a document preview, a map.
 
@@ -25940,7 +25940,7 @@ type ZoomView struct {
 ```
 
 <a name="NewZoomView"></a>
-### func [NewZoomView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L109>)
+### func NewZoomView
 
 ```go
 func NewZoomView() *ZoomView
@@ -25999,7 +25999,7 @@ func main() {
 </details>
 
 <a name="ZoomView.Access"></a>
-### func (\*ZoomView) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L818>)
+### func (\*ZoomView) Access
 
 ```go
 func (v *ZoomView) Access(c *AccessContext)
@@ -26008,7 +26008,7 @@ func (v *ZoomView) Access(c *AccessContext)
 Access describes the ZoomView as an image whose value is the zoom (Accessible).
 
 <a name="ZoomView.AccessRequest"></a>
-### func (\*ZoomView) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L828>)
+### func (\*ZoomView) AccessRequest
 
 ```go
 func (v *ZoomView) AccessRequest(key int, r a11y.Request) bool
@@ -26017,7 +26017,7 @@ func (v *ZoomView) AccessRequest(key int, r a11y.Request) bool
 AccessRequest zooms on a value or increment/decrement request, as a user edit (AccessActor). A value that is NaN or infinite is refused.
 
 <a name="ZoomView.Arrange"></a>
-### func (\*ZoomView) [Arrange](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L712>)
+### func (\*ZoomView) Arrange
 
 ```go
 func (v *ZoomView) Arrange()
@@ -26026,7 +26026,7 @@ func (v *ZoomView) Arrange()
 Arrange keeps a fitted view fitted, and the content placed, at the widget's new size (Widget).
 
 <a name="ZoomView.Center"></a>
-### func (\*ZoomView) [Center](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L174>)
+### func (\*ZoomView) Center
 
 ```go
 func (v *ZoomView) Center() gfx.Point
@@ -26035,7 +26035,7 @@ func (v *ZoomView) Center() gfx.Point
 Center returns the content point shown at the widget's centre.
 
 <a name="ZoomView.ContentSize"></a>
-### func (\*ZoomView) [ContentSize](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L157>)
+### func (\*ZoomView) ContentSize
 
 ```go
 func (v *ZoomView) ContentSize() Size
@@ -26044,7 +26044,7 @@ func (v *ZoomView) ContentSize() Size
 ContentSize returns the content's size in content units (image pixels), before rotation; zero when there is none.
 
 <a name="ZoomView.ContentToView"></a>
-### func (\*ZoomView) [ContentToView](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L256>)
+### func (\*ZoomView) ContentToView
 
 ```go
 func (v *ZoomView) ContentToView(p gfx.Point) gfx.Point
@@ -26053,7 +26053,7 @@ func (v *ZoomView) ContentToView(p gfx.Point) gfx.Point
 ContentToView returns where the content point p (content units) is shown, in the widget's coordinates.
 
 <a name="ZoomView.Cursor"></a>
-### func (\*ZoomView) [Cursor](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L689>)
+### func (\*ZoomView) Cursor
 
 ```go
 func (v *ZoomView) Cursor() window.Cursor
@@ -26062,7 +26062,7 @@ func (v *ZoomView) Cursor() window.Cursor
 Cursor shows a move cursor while the view is dragged (Cursorer).
 
 <a name="ZoomView.Event"></a>
-### func (\*ZoomView) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L531>)
+### func (\*ZoomView) Event
 
 ```go
 func (v *ZoomView) Event(e Event) bool
@@ -26071,7 +26071,7 @@ func (v *ZoomView) Event(e Event) bool
 Event handles zooming and panning input (Widget).
 
 <a name="ZoomView.Fitted"></a>
-### func (\*ZoomView) [Fitted](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L182>)
+### func (\*ZoomView) Fitted
 
 ```go
 func (v *ZoomView) Fitted() (Fit, bool)
@@ -26080,7 +26080,7 @@ func (v *ZoomView) Fitted() (Fit, bool)
 Fitted returns the fit the view keeps as the widget is resized and true, or false once the view has been zoomed or panned away from it.
 
 <a name="ZoomView.Measure"></a>
-### func (\*ZoomView) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L701>)
+### func (\*ZoomView) Measure
 
 ```go
 func (v *ZoomView) Measure(c Constraints) Size
@@ -26089,7 +26089,7 @@ func (v *ZoomView) Measure(c Constraints) Size
 Measure asks for the content's size at zoom 1, shrunk to fit within c with its aspect ratio kept (Widget). Give the ZoomView Grow, or a size, to make it fill a pane.
 
 <a name="ZoomView.Paint"></a>
-### func (\*ZoomView) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L723>)
+### func (\*ZoomView) Paint
 
 ```go
 func (v *ZoomView) Paint(p *Painter)
@@ -26098,7 +26098,7 @@ func (v *ZoomView) Paint(p *Painter)
 Paint draws the content (Widget).
 
 <a name="ZoomView.Rotation"></a>
-### func (\*ZoomView) [Rotation](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L178>)
+### func (\*ZoomView) Rotation
 
 ```go
 func (v *ZoomView) Rotation() int
@@ -26107,7 +26107,7 @@ func (v *ZoomView) Rotation() int
 Rotation returns the content's turn, clockwise: 0, 90, 180 or 270 degrees.
 
 <a name="ZoomView.SetCanvas"></a>
-### func (\*ZoomView) [SetCanvas](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L147>)
+### func (\*ZoomView) SetCanvas
 
 ```go
 func (v *ZoomView) SetCanvas(size Size, paint func(p *Painter, visible gfx.Rect))
@@ -26154,7 +26154,7 @@ func main() {
 </details>
 
 <a name="ZoomView.SetCenter"></a>
-### func (\*ZoomView) [SetCenter](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L225>)
+### func (\*ZoomView) SetCenter
 
 ```go
 func (v *ZoomView) SetCenter(p gfx.Point)
@@ -26163,7 +26163,7 @@ func (v *ZoomView) SetCenter(p gfx.Point)
 SetCenter pans so that the content point p (content units) is at the widget's centre, as far as the content may move. NaN and infinities are ignored.
 
 <a name="ZoomView.SetFit"></a>
-### func (\*ZoomView) [SetFit](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L189>)
+### func (\*ZoomView) SetFit
 
 ```go
 func (v *ZoomView) SetFit(f Fit)
@@ -26172,7 +26172,7 @@ func (v *ZoomView) SetFit(f Fit)
 SetFit fits the content into the widget and keeps it fitted while the widget is resized, until it is zoomed or panned: FitContain shows it whole, FitCover fills the widget with it, and FitNone shows it at zoom 1; each centres it. FitFill (which would stretch it) is taken as FitContain, as the content's aspect ratio is kept.
 
 <a name="ZoomView.SetImage"></a>
-### func (\*ZoomView) [SetImage](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L121>)
+### func (\*ZoomView) SetImage
 
 ```go
 func (v *ZoomView) SetImage(img image.Image)
@@ -26181,7 +26181,7 @@ func (v *ZoomView) SetImage(img image.Image)
 SetImage shows img, with one content unit per image pixel; nil shows nothing. A \*gfx.Surface is used as it is, without a copy; other images are converted. A fitted view fits the new image; a view the user zoomed or panned keeps its zoom and centre (clamped), so call SetFit to show a new picture whole.
 
 <a name="ZoomView.SetRotation"></a>
-### func (\*ZoomView) [SetRotation](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L237>)
+### func (\*ZoomView) SetRotation
 
 ```go
 func (v *ZoomView) SetRotation(deg int)
@@ -26190,7 +26190,7 @@ func (v *ZoomView) SetRotation(deg int)
 SetRotation turns the content clockwise by deg degrees, rounded to the nearest quarter turn (negative turns anticlockwise), keeping the centre. A fitted view fits again.
 
 <a name="ZoomView.SetZoom"></a>
-### func (\*ZoomView) [SetZoom](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L199>)
+### func (\*ZoomView) SetZoom
 
 ```go
 func (v *ZoomView) SetZoom(z float64)
@@ -26199,7 +26199,7 @@ func (v *ZoomView) SetZoom(z float64)
 SetZoom zooms to z about the widget's centre, clamped to the zoom bounds. NaN and infinities are ignored.
 
 <a name="ZoomView.ViewToContent"></a>
-### func (\*ZoomView) [ViewToContent](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L265>)
+### func (\*ZoomView) ViewToContent
 
 ```go
 func (v *ZoomView) ViewToContent(p gfx.Point) gfx.Point
@@ -26208,7 +26208,7 @@ func (v *ZoomView) ViewToContent(p gfx.Point) gfx.Point
 ViewToContent returns the content point (content units) shown at p, in the widget's coordinates, such as a PointerEvent's Pos. It may be outside the content.
 
 <a name="ZoomView.Zoom"></a>
-### func (\*ZoomView) [Zoom](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L171>)
+### func (\*ZoomView) Zoom
 
 ```go
 func (v *ZoomView) Zoom() float64
@@ -26217,7 +26217,7 @@ func (v *ZoomView) Zoom() float64
 Zoom returns the zoom: view logical pixels per content unit.
 
 <a name="ZoomView.ZoomAt"></a>
-### func (\*ZoomView) [ZoomAt](<https://git.radon.win/radon/radgo/blob/main/radui/widget/zoomview.go#L207>)
+### func (\*ZoomView) ZoomAt
 
 ```go
 func (v *ZoomView) ZoomAt(z float64, at gfx.Point)

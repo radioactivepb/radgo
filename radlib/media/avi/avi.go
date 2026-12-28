@@ -410,7 +410,7 @@ var videoCodecs = map[string]string{
 	"H265": media.CodecH265, "HEVC": media.CodecH265, "HEV1": media.CodecH265, "HVC1": media.CodecH265,
 	"VP80": media.CodecVP8, "VP90": media.CodecVP9, "AV01": media.CodecAV1,
 	"XVID": "mpeg4", "DIVX": "mpeg4", "DX50": "mpeg4", "FMP4": "mpeg4", "MP4V": "mpeg4",
-	"MJPG": "mjpeg", "DIV3": "msmpeg4v3", "MP43": "msmpeg4v3", "MPG2": "mpeg2video", "MPEG": "mpeg1video",
+	"MJPG": "mjpeg", "DIV3": "msmpeg4v3", "MP43": "msmpeg4v3", "MPG2": media.CodecMPEG2, "MPEG": media.CodecMPEG1,
 }
 
 func videoCodec(s *stream, t *media.Track, fourcc string, extra []byte) {

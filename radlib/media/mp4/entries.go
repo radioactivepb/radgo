@@ -120,6 +120,14 @@ func parseStsd(t *media.Track, p []byte) error {
 		default:
 			t.Codec = "mp4a"
 		}
+	case "mp4v":
+		t.Codec = format
+		switch oti, dsi := parseEsds(find(cs, "esds")); {
+		case oti >= 0x60 && oti <= 0x65:
+			t.Codec, t.CodecPrivate = media.CodecMPEG2, dsi
+		case oti == 0x6a:
+			t.Codec, t.CodecPrivate = media.CodecMPEG1, dsi
+		}
 	case ".mp3":
 		t.Codec = media.CodecMP3
 	case "Opus":

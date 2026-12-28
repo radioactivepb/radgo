@@ -686,6 +686,10 @@ func codecName(id string) string {
 		return media.CodecH265
 	case id == "V_THEORA":
 		return media.CodecTheora
+	case id == "V_MPEG1":
+		return media.CodecMPEG1
+	case id == "V_MPEG2":
+		return media.CodecMPEG2
 	case id == "S_TEXT/UTF8":
 		return media.CodecText
 	case id == "S_TEXT/WEBVTT", id == "D_WEBVTT/SUBTITLES", id == "D_WEBVTT/CAPTIONS", id == "D_WEBVTT/DESCRIPTIONS":
@@ -739,6 +743,10 @@ func codecID(t media.Track) string {
 		return "V_MPEGH/ISO/HEVC"
 	case media.CodecTheora:
 		return "V_THEORA"
+	case media.CodecMPEG1:
+		return "V_MPEG1"
+	case media.CodecMPEG2:
+		return "V_MPEG2"
 	case media.CodecText:
 		return "S_TEXT/UTF8"
 	case media.CodecWebVTT:

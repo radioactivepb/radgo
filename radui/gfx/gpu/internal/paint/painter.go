@@ -28,22 +28,26 @@ type Painter struct {
 
 	side int // of the atlases' pages
 
-	mu       sync.Mutex
-	pictures map[pictureKey]*picture
-	size     int              // of the pictures
-	shadows  int              // bytes of the shadows that are with them
-	places   map[place]placed // see largePicture
-	spare    []spare
-	films    map[uint64]*film // by vidframe.Of
-	tables   map[uint64][]uint32
-	open     map[*Canvas]uint64 // the clock when each open frame began
-	now      time.Time          // when the last frame began
-	resting  *time.Timer        // calls rest, or nil
-	restIn   time.Duration      // is restAfter
-	closed   bool
-	dead     []spare // to be freed when no open frame can use them
-	aged     uint64  // the clock when old shadows were last dropped
-	clock    uint64  // counts frames, and what is sent off in them
+	mu        sync.Mutex
+	pictures  map[pictureKey]*picture
+	size      int              // of the pictures
+	shadows   int              // bytes of the shadows that are with them
+	places    map[place]placed // see largePicture
+	spare     []spare
+	films     map[uint64]*film // by vidframe.Of
+	shared    map[uint64]*film // by vidframe.Shared.ID, see share
+	unshared  bool             // that doesn't work with this card
+	lent      []lentTo
+	returning *time.Timer // calls takeBack, or nil
+	tables    map[uint64][]uint32
+	open      map[*Canvas]uint64 // the clock when each open frame began
+	now       time.Time          // when the last frame began
+	resting   *time.Timer        // calls rest, or nil
+	restIn    time.Duration      // is restAfter
+	closed    bool
+	dead      []spare // to be freed when no open frame can use them
+	aged      uint64  // the clock when old shadows were last dropped
+	clock     uint64  // counts frames, and what is sent off in them
 
 	coverage atlas
 	colours  atlas
@@ -107,7 +111,7 @@ func New(dev device.Device, limit int) *Painter {
 	return &Painter{
 		dev: dev, limit: limit, seed: maphash.MakeSeed(), restIn: restAfter,
 		side: min(pageSide, dev.Info().MaxTexture), coverage: atlas{format: device.R8, most: device.Pages}, colours: atlas{format: device.BGRA8, most: 2},
-		pictures: map[pictureKey]*picture{}, films: map[uint64]*film{}, places: map[place]placed{}, tables: map[uint64][]uint32{}, open: map[*Canvas]uint64{},
+		pictures: map[pictureKey]*picture{}, films: map[uint64]*film{}, shared: map[uint64]*film{}, places: map[place]placed{}, tables: map[uint64][]uint32{}, open: map[*Canvas]uint64{},
 		masks: map[maskKey]*picture{}, seen: map[maskKey]struct{}{}, seenBefore: map[maskKey]struct{}{},
 	}
 }
@@ -151,7 +155,7 @@ func (p *Painter) end(c *Canvas, ok bool) {
 	if p.shadows > shadowLimit {
 		p.evict(true, shadowLimit*3/4, time.Time{})
 	}
-	if (p.size > p.limit/restShare || len(p.films) > 1) && p.resting == nil && !p.closed {
+	if (p.size > p.limit/restShare || len(p.films)+len(p.shared) > 1) && p.resting == nil && !p.closed {
 		p.resting = time.AfterFunc(p.restIn, p.rest)
 	}
 }
@@ -378,6 +382,7 @@ func (p *Painter) forget(k pictureKey) device.Texture {
 
 // Close frees the textures. No canvas may be in use.
 func (p *Painter) Close() {
+	defer p.takeBack() // after the unlock
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.closed = true; p.resting != nil {
@@ -398,7 +403,11 @@ func (p *Painter) Close() {
 	for _, x := range p.films {
 		x.free()
 	}
+	for _, x := range p.shared {
+		x.free()
+	}
 	clear(p.films)
+	clear(p.shared)
 }
 
 // picture returns a texture that has the pixels of the part of s, which

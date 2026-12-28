@@ -7,6 +7,7 @@ import (
 
 	"git.radon.win/radon/radgo/internal/yuv"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radlib/video"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 )
 
@@ -48,6 +49,7 @@ type Canvas struct {
 	uploaded map[*picture]bool      // again, see Painter.picture
 	lights   map[*yuv.Tables]uint32 // where the frame has the tables of a video
 	films    map[*film]bool         // the same, see Painter.film
+	lent     []*video.Frame         // whose own memory the frame draws with
 	filmed   []*film                // added by this frame
 	added    []maskKey              // to the atlas, by this frame
 	pictured []pictureKey           // added by this frame
@@ -199,6 +201,7 @@ func (c *Canvas) End(finish func(f *device.Frame)) (device.Ticket, error) {
 	c.f, c.cut = nil, c.cut[:0]
 	c.settle()
 	c.dropBackdrop()
+	c.p.lend(c, t, c.err)
 	c.p.end(c, c.err == nil)
 	return t, c.err
 }
@@ -227,7 +230,8 @@ func (c *Canvas) flush() {
 	if c.err != nil {
 		return
 	}
-	_, err := c.p.dev.Submit(c.f)
+	t, err := c.p.dev.Submit(c.f)
+	c.p.lend(c, t, err)
 	c.p.flushed(c, err == nil)
 	c.forget()
 	var f *device.Frame

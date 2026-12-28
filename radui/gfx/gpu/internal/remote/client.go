@@ -246,14 +246,16 @@ func (d *Device) callLocked(op Op, body Body, limit time.Duration) (r *Reader, e
 	return r, err
 }
 
-// callTexture sends an order that makes the texture t, and waits.
-func (d *Device) callTexture(op Op, body Body, t *texture) error {
+// callTexture sends an order that makes textures, and waits.
+func (d *Device) callTexture(op Op, body Body, ts ...*texture) error {
 	if d.stuck && d.err == nil {
-		return device.ErrBusy // the helper hasn't heard of t
+		return device.ErrBusy // the helper hasn't heard of them
 	}
 	_, err := d.callLocked(op, body, d.lim.texture)
 	if errors.Is(err, device.ErrBusy) {
-		t.free() // when it is there
+		for _, t := range ts {
+			t.free() // when it is there
+		}
 	}
 	return err
 }

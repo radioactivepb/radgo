@@ -80,13 +80,18 @@ func (c *Canvas) videoBrush(f *video.Frame, m gfx.Affine, t *target) (brush, boo
 	if !ok {
 		return brush{}, false
 	}
-	x, err := c.p.film(c, f)
-	if err != nil && c.sendOff() {
+	var at, chromaAt image.Point
+	x, at, shared := c.p.share(c, f)
+	if chromaAt = at.Div(2); !shared {
+		var err error
 		x, err = c.p.film(c, f)
-	}
-	if err != nil {
-		c.fail(err)
-		return brush{}, true
+		if err != nil && c.sendOff() {
+			x, err = c.p.film(c, f)
+		}
+		if err != nil {
+			c.fail(err)
+			return brush{}, true
+		}
 	}
 	conv := vidframe.Conversion(f)
 	tables := uint32(0)
@@ -94,11 +99,12 @@ func (c *Canvas) videoBrush(f *video.Frame, m gfx.Affine, t *target) (brush, boo
 		tables = c.videoTables(conv.Tables)
 	}
 	b := brush{shader: device.Video, image: x.luma, below: x.chroma}
-	if b.below == nil {
-		b.below = x.luma // the conversion doesn't look at it
+	chroma := planeSize(f, 1)
+	if b.below == nil { // the conversion doesn't look at it
+		b.below, chroma = x.luma, image.Pt(1, 1)
 	}
-	size := func(t device.Texture) uint32 { return device.At(t.Size().X, t.Size().Y) }
-	w := append(c.words[:0], device.At(t.box.Min.X, t.box.Min.Y), uint32(place.Taps), tables, size(b.image), 0, size(b.below), 0)
+	w := append(c.words[:0], device.At(t.box.Min.X, t.box.Min.Y), uint32(place.Taps), tables,
+		device.At(f.Width, f.Height), device.At(at.X, at.Y), device.At(chroma.X, chroma.Y), device.At(chromaAt.X, chromaAt.Y))
 	for _, l := range [4]yuv.Line{place.X, place.Y, place.CX, place.CY} {
 		for _, v := range [3]int64{l.A, l.B, l.C} {
 			w = append(w, uint32(uint64(v)>>32), uint32(v))
@@ -182,21 +188,24 @@ func (p *Painter) film(c *Canvas, f *video.Frame) (*film, error) {
 	return x, nil
 }
 
+// planeSize returns the samples in the plane of luma, 0, or the pairs in that
+// of chroma, 1. It is zero if there is no chroma.
+func planeSize(f *video.Frame, i int) image.Point {
+	n, rows := f.Format.PlaneSize(i, f.Width, f.Height)
+	n /= f.Format.SampleBytes()
+	if i == 1 && f.Format.Planes() == 2 {
+		n /= 2
+	}
+	return image.Pt(n, rows)
+}
+
 // newFilm returns textures for f: those of an earlier frame, if it can.
 func (p *Painter) newFilm(f *video.Frame) (*film, error) {
 	one, two := device.R8, device.RG8
 	if info := p.dev.Info(); f.Format.SampleBytes() == 2 && info.Has(device.R16) && info.Has(device.RG16) {
 		one, two = device.R16, device.RG16
 	}
-	luma, chroma := image.Pt(f.Width, f.Height), image.Point{}
-	if f.Format.Planes() > 1 {
-		n, rows := f.Format.PlaneSize(1, f.Width, f.Height)
-		n /= f.Format.SampleBytes()
-		if f.Format.Planes() == 2 {
-			n /= 2
-		}
-		chroma = image.Pt(n, rows)
-	}
+	luma, chroma := planeSize(f, 0), planeSize(f, 1)
 	fits := func(x *film) bool {
 		if x.luma.Size() != luma || x.luma.Format() != one || (x.chroma != nil) != (chroma.X != 0) {
 			return false
@@ -324,11 +333,7 @@ func (p *Painter) settleFilms(c *Canvas, ok bool) {
 		}
 		if x.by = nil; !ok {
 			delete(p.films, x.number)
-			for _, t := range [2]device.Texture{x.luma, x.chroma} {
-				if t != nil {
-					p.dead = append(p.dead, spare{texture: t, used: p.clock})
-				}
-			}
+			p.discard(x)
 		}
 	}
 	clear(c.filmed)
@@ -344,27 +349,37 @@ func (p *Painter) freeFilms(before uint64) {
 			x.free()
 		}
 	}
+	for n, x := range p.shared {
+		if x.used < before {
+			delete(p.shared, n)
+			x.free()
+		}
+	}
 }
 
 // restFilms frees all but those that were drawn last or since then. It
 // reports whether there were any, and whether some can go later.
 func (p *Painter) restFilms(then time.Time) (freed, more bool) {
+	all := [2]map[uint64]*film{p.films, p.shared}
 	last := uint64(0)
-	for _, x := range p.films {
-		last = max(last, x.used)
+	for _, films := range all {
+		for _, x := range films {
+			last = max(last, x.used)
+		}
 	}
-	n := len(p.films)
 	unused := p.unused()
-	for k, x := range p.films {
-		if x.used == last || x.used >= unused || x.by != nil {
-			continue
+	for _, films := range all {
+		for k, x := range films {
+			switch {
+			case x.used == last || x.used >= unused || x.by != nil:
+			case x.seen.Before(then):
+				delete(films, k)
+				x.free()
+				freed = true
+			default:
+				more = true
+			}
 		}
-		if !x.seen.Before(then) {
-			more = true
-			continue
-		}
-		delete(p.films, k)
-		x.free()
 	}
-	return len(p.films) < n, more
+	return freed, more
 }

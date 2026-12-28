@@ -124,6 +124,14 @@ type Importer interface {
 	Forget(mem []byte)
 }
 
+// Sharer is a [Device] that can draw from the memory of a video decoder.
+type Sharer interface {
+	// Planes returns textures with the memory of the two planes of a frame,
+	// see vidframe.Shared. They keep the memory. Nobody may write to it
+	// while a frame that draws them is in flight.
+	Planes(handle uintptr, formats [2]Format, sizes [2]image.Point) ([2]Texture, error)
+}
+
 // WindowChain shows what a card draws in a window of Windows. Its methods
 // belong on the window's thread.
 type WindowChain interface {

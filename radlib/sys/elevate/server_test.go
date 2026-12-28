@@ -472,6 +472,10 @@ func TestCheckPath(t *testing.T) {
 	if err := os.WriteFile(p, []byte("MZ"), 0o777); err != nil {
 		t.Fatal(err)
 	}
+	// Past the umask: root's own file, as in a CI container, would be fine.
+	if err := os.Chmod(p, 0o777); err != nil {
+		t.Fatal(err)
+	}
 	if err := CheckPath(p); err == nil {
 		t.Error("a program in the user's temporary folder passed")
 	}

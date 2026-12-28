@@ -41,6 +41,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - radlib/media/audio/dsp (Experimental): Tap, Spectrum and Levels for level meters and visualizers that match what is heard (#712).
 - radlib/media/alac (Experimental): New package, an Apple Lossless decoder: 16 to 32 bits, 1 to 8 channels, exact seeks. media.CodecALAC, and Track.ExactEnd (Experimental), which says that Duration is exact to the sample (#717).
 - radlib/media/mp4, media/matroska, media/caf: Apple Lossless tracks, which mp4 also writes; mp4 reads files with their index in front from a plain io.Reader (#717).
+- media/subtitle (Experimental): SRT, WebVTT and ASS/SSA subtitles, from files and from tracks of video files, as timed cues (#720).
+- media: Chapter, Track.Forced and the codec names CodecAC3, CodecEAC3 and CodecASS (Experimental, #720).
+- media/mp4, media/matroska: Chapters gives a file's chapters; media/mp4 also has the movie's Title (Experimental, #720).
 
 #### Changed
 
@@ -53,6 +56,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - radlib/media/mp4: Uncompressed tracks have the codec "pcm" with Track.PCM set, no longer the file's own names "sowt", "twos" and so on, and their packets hold up to 1,024 frames, so long ones open and read far faster (#716).
 - radlib/image/gfx: DrawImage on a Surface is much faster, with the same pixels: an opaque 1080p copy takes 0.2 ms instead of 6.7, a 1080p to 4K draw 7 ms instead of 217 on four cores (#714).
 - radlib/media/audio/dsp: Resampler is about 6 times as fast (#712).
+- media/mp4: Track.Default says what the file says, where it was always true; track titles, language tags such as "pt-BR" and the languages of QuickTime files are read; chapter tracks are data tracks, no longer subtitles; TTML tracks are no longer called "text" (#720).
+- media/matroska: ASS, AC-3 and E-AC-3 tracks have the codec names "ass", "ac3" and "eac3", where they had Matroska's own IDs; the forced flag is read and written (#720).
 
 #### Fixed
 

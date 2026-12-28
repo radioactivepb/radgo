@@ -108,6 +108,13 @@ func positive(s string) float64 {
 	return v
 }
 
+// fontSize returns a font size as Style has it: at most maxSize, which tags
+// that enlarge the text step by step would pass otherwise.
+func fontSize(v float64) float64 { return min(v, maxSize) }
+
+// maxSize is the largest Style.Size, in heights of the picture.
+const maxSize = 16
+
 // size returns the size of the picture that the script's numbers are for.
 func (h *assScript) size() (x, y float64) {
 	x, y = h.resX, h.resY
@@ -156,7 +163,7 @@ func (h *assScript) addStyle(value string) {
 		case "fontname":
 			s.style.Font = strings.TrimPrefix(v, "@")
 		case "fontsize":
-			s.style.Size = positive(v) / resY
+			s.style.Size = fontSize(positive(v) / resY)
 		case "primarycolour":
 			s.style.Color = assColor(v)
 		case "outlinecolour", "tertiarycolour":
@@ -415,12 +422,12 @@ func (h *assScript) cue(c *Cue, f assEvent, budget *int) {
 				case v[0] == '+' || v[0] == '-':
 					// \fs+2 makes the font 20% larger.
 					if n, err := strconv.ParseFloat(v, 64); err == nil && n > -10 && n < 1000 {
-						style.Size *= 1 + n/10
+						style.Size = fontSize(style.Size * (1 + n/10))
 					}
 				default:
 					// Not fsc (scale) or fsp (spacing).
 					if n := positive(v); n > 0 {
-						style.Size = n / resY
+						style.Size = fontSize(n / resY)
 					}
 				}
 			case strings.HasPrefix(tag, "alpha"):

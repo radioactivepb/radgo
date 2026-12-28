@@ -123,13 +123,15 @@ func TestHelperSwapWindows(t *testing.T) {
 	_, v2 := binaries()
 	x := newHostile(t, v1)
 	elevateSys.publish = publish
-	run := exec.Command(x.target, "-test.run=^TestWaitForStdin$")
-	run.Env = append(os.Environ(), "RADGO_TEST_WAIT=1")
-	in, err := run.StdinPipe()
+	out, in, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := run.Start(); err != nil {
+	// Not os/exec, which wants a name with an extension.
+	run, err := os.StartProcess(x.target, []string{"app", "-test.run=^TestWaitForStdin$"}, &os.ProcAttr{
+		Env: append(os.Environ(), "RADGO_TEST_WAIT=1"), Files: []*os.File{out, nil, nil}})
+	out.Close()
+	if err != nil {
 		t.Fatal(err)
 	}
 	plain := filepath.Join(filepath.Dir(x.target), "plain")
@@ -189,10 +191,12 @@ func dacl(t *testing.T, p string) string {
 	return string(out)
 }
 
-// entries is dacl without the file's name and the layout.
+// entries is dacl without the file's name, the layout and whether an entry
+// is marked as inherited: in a folder whose own list is from a token, as
+// on GitHub's runners, a new file's entries are not.
 func entries(t *testing.T, p string) string {
 	t.Helper()
-	return strings.Join(strings.Fields(strings.ReplaceAll(dacl(t, p), p, "")), " ")
+	return strings.Join(strings.Fields(strings.NewReplacer(p, "", "(I)", "").Replace(dacl(t, p))), " ")
 }
 
 // The new program is for administrators only until it is checked, and then
@@ -221,7 +225,7 @@ func TestPrivateThenPublic(t *testing.T) {
 	if err := publish(private); err != nil {
 		t.Fatal(err)
 	}
-	// The same list, each entry inherited.
+	// The same list.
 	if got, want := entries(t, private), entries(t, plain); got != want {
 		t.Errorf("public:\n%s\nwant\n%s", got, want)
 	}

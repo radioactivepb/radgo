@@ -113,6 +113,7 @@ var makeTables = sync.OnceFunc(func() {
 	windowLong = [2][]float32{sine(1024), kaiser(1024, 4)}
 	windowShort = [2][]float32{sine(128), kaiser(128, 6)}
 	makeBanks()
+	makeParametric()
 	levelTables = [2][2][2]table{
 		{{symbolTable(sbrLevelTime, 0), symbolTable(sbrLevelFreq, 0)}, {symbolTable(sbrLevel3Time, 0), symbolTable(sbrLevel3Freq, 0)}},
 		{{symbolTable(sbrBalanceTime, 0), symbolTable(sbrBalanceFreq, 0)}, {symbolTable(sbrBalance3Time, 0), symbolTable(sbrBalance3Freq, 0)}},

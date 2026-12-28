@@ -91,6 +91,9 @@ func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
 		rate, size, preroll = 2*rate, 2*size, 8
 	}
 	r.f = audio.Format{SampleRate: rate, Channels: c.layout.channels, Layout: c.layout.speakers}
+	if r.dec.stereo != nil {
+		r.f.Channels, r.f.Layout = 2, audio.Stereo
+	}
 	p.Start(r.dec, pktdec.Config{Name: "aac", Rate: rate, Channels: r.f.Channels, Size: size, Preroll: preroll,
 		Damaged: errDamaged, NotSeekable: errNotSeekable})
 	return r, nil

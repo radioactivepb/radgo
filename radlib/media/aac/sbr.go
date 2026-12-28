@@ -537,7 +537,7 @@ func (c *sbrChannel) reset() {
 
 // read reads the SBR part of an element, whose payload the reader is at the
 // start of and that ends at end.
-func (e *sbrElement) read(r *bitReader, crc bool, channels, rate int) error {
+func (e *sbrElement) read(r *bitReader, crc bool, channels, rate int, stereo *parametric) error {
 	if crc {
 		r.skip(10)
 	}
@@ -622,6 +622,18 @@ func (e *sbrElement) read(r *bitReader, crc bool, channels, rate int) error {
 				f.sines |= uint64(r.read(1)) << j
 			}
 		}
+	}
+	if r.bit() {
+		n := r.read(4)
+		if n == 15 {
+			n += r.read(8)
+		}
+		// Parametric stereo is the only thing that ever came here.
+		if t := *r; 8*n <= r.left() && t.read(2) == 2 && stereo != nil {
+			t.end = r.pos + 8*n
+			stereo.read(&t)
+		}
+		r.skip(8 * n)
 	}
 	if r.over() {
 		return errEnd

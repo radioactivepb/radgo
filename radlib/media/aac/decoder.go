@@ -23,6 +23,8 @@ type decoder struct {
 	// twice the rate of the core.
 	sbr      []sbrElement
 	synth    synthesizer
+	stereo   *parametric // makes two channels of one
+	psRun    *psRun
 	foundSBR bool                            // a packet had some
 	noise0   func(e *sbrElement, ch int) int // for tests: where the noise of SBR begins
 
@@ -42,26 +44,41 @@ func newDecoder(c config) *decoder {
 	makeTables()
 	d := &decoder{config: c, tables: &byRate[c.index], bank: newFilterBank()}
 	d.channels = make([]channel, c.layout.channels)
+	d.pcm = make([]float32, 2*frameSize*c.layout.channels)
 	if c.sbr == 1 {
 		d.addSBR()
+		if c.ps == 1 {
+			d.addStereo()
+		}
 	}
-	d.pcm = make([]float32, 2*frameSize*c.layout.channels)
 	d.Reset(true)
 	return d
 }
 
 func (d *decoder) addSBR() { d.sbr = make([]sbrElement, len(d.layout.elements)) }
 
+func (d *decoder) addStereo() {
+	d.stereo, d.psRun = new(parametric), new(psRun)
+	d.pcm = make([]float32, 2*2*frameSize)
+}
+
 // probe looks at the first packet for the parts that the setup data doesn't
 // tell of.
 func (d *decoder) probe(p []byte) {
-	if d.config.sbr >= 0 {
-		return
+	if d.config.sbr < 0 {
+		d.Decode(p)
+		if d.foundSBR && d.rate <= 48000 {
+			d.addSBR()
+			d.config.sbr = 1
+		}
 	}
-	d.Decode(p)
-	if d.foundSBR && d.rate <= 48000 {
-		d.addSBR()
-		d.config.sbr = 1
+	if d.sbr != nil && d.stereo == nil && d.config.ps < 0 && len(d.channels) == 1 {
+		d.addStereo()
+		d.Reset(true)
+		d.Decode(p)
+		if !d.stereo.hasHeader {
+			d.stereo, d.psRun = nil, nil
+		}
 	}
 	d.Reset(true)
 }
@@ -75,6 +92,9 @@ func (d *decoder) Reset(bool) {
 	}
 	for i := range d.sbr {
 		d.sbr[i].reset()
+	}
+	if d.stereo != nil {
+		d.stereo.reset()
 	}
 }
 
@@ -203,7 +223,7 @@ func (d *decoder) readSBR(r bitReader, at, end int, crc bool) {
 		channels = 2
 	}
 	e := &d.sbr[at]
-	if err := e.read(&r, crc, channels, 2*d.rate); err != nil {
+	if err := e.read(&r, crc, channels, 2*d.rate, d.stereo); err != nil {
 		e.present = false
 	}
 }
@@ -311,6 +331,14 @@ func (d *decoder) finish(filled uint32) int {
 			}
 			s := &sbr.ch[j]
 			s.process(c.out[:frameSize], sbr, noiseAt&511)
+			if d.stereo != nil {
+				d.stereo.process(s, d.psRun)
+				d.synth.run(&c.out, s.out[:], &s.synth)
+				spread(d.pcm, c.out[:size], 0, 2)
+				d.synth.run(&c.out, d.stereo.right[:], &d.stereo.synth)
+				spread(d.pcm, c.out[:size], 1, 2)
+				return size
+			}
 			d.synth.run(&c.out, s.out[:], &s.synth)
 		}
 	}
@@ -329,11 +357,14 @@ func interleave(pcm []float32, channels []channel, size int) {
 		return
 	}
 	for at := range channels {
-		k := at
-		for _, v := range channels[at].out[:size] {
-			pcm[k] = v
-			k += step
-		}
+		spread(pcm, channels[at].out[:size], at, step)
+	}
+}
+
+func spread(pcm, x []float32, at, step int) {
+	for _, v := range x {
+		pcm[at] = v
+		at += step
 	}
 }
 

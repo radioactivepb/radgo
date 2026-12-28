@@ -50,6 +50,12 @@ func (w *bitWriter) write(v, n int) {
 	}
 }
 
+func (w *bitWriter) append(o *bitWriter) {
+	for i := range o.n {
+		w.write(int(o.b[i>>3]>>(7-i&7)&1), 1)
+	}
+}
+
 func (w *bitWriter) flag(v bool) bool {
 	if v {
 		w.write(1, 1)
@@ -96,6 +102,7 @@ type sbrWriter struct {
 	level  [2][49]int
 	noise  [2][5]int
 	last   [2]int // steps and coupling of the last packet
+	stereo *psWriter
 }
 
 func (s *sbrWriter) chance(p float64) bool { return s.Float64() < p }
@@ -104,6 +111,10 @@ func (s *sbrWriter) chance(p float64) bool { return s.Float64() < p }
 func (s *sbrWriter) next() bitWriter {
 	for {
 		t := *s
+		if s.stereo != nil {
+			x := *s.stereo
+			t.stereo = &x
+		}
 		if w := t.packet(); w.n <= 268*8 {
 			*s = t
 			// The slices of the bands are parts of the struct.
@@ -118,7 +129,7 @@ func (s *sbrWriter) packet() bitWriter {
 	newBands := false
 	if w.flag(!s.begun || s.chance(.1)) {
 		h := &s.header
-		if !s.begun || s.chance(.3) {
+		if !s.begun || s.stereo == nil && s.chance(.3) {
 			for {
 				*h = sbrHeader{freqScale: 2, alterScale: 1, noiseBands: 2, limiterBands: 2, limiterGa: 2, interpolate: true, smooth: s.steady,
 					start: s.IntN(16), stop: s.IntN(16), cross: s.IntN(3)}
@@ -214,7 +225,20 @@ func (s *sbrWriter) packet() bitWriter {
 			}
 		}
 	}
-	w.write(0, 1)
+	if s.stereo == nil {
+		w.write(0, 1)
+	} else {
+		x := s.stereo.packet(s.Rand)
+		n := (x.n + 2 + 7) / 8
+		w.write(1, 1)
+		w.write(min(n, 15), 4)
+		if n >= 15 {
+			w.write(n-15, 8)
+		}
+		w.write(2, 2)
+		w.append(&x)
+		w.write(0, 8*n-2-x.n)
+	}
 	s.begun, s.end = true, ends[0]
 	return w
 }
@@ -262,9 +286,8 @@ func (s *sbrWriter) grid(w *bitWriter, from, to int) grid {
 		if g.read(&r) != nil || r.over() || g.at[0] != from || to >= 0 && g.at[g.n]-16 != to || g.noiseAt[1] == g.noiseAt[0] || g.noises == 2 && g.noiseAt[1] == g.noiseAt[2] {
 			continue
 		}
-		for i := range r.pos {
-			w.write(int(t.b[i>>3]>>(7-i&7)&1), 1)
-		}
+		t.n = r.pos
+		w.append(&t)
 		return g
 	}
 }

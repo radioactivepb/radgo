@@ -1,5 +1,7 @@
 package av1
 
+import "git.radon.win/radon/radgo/radlib/video/internal/codec"
+
 // The deblocking loop filter (7.14).
 
 // edgeFilter holds what the loop filter needs to know about the frame.
@@ -68,6 +70,52 @@ func (f *edgeFilter) enabled(plane int) bool {
 	return plane == 0 || f.t.fh.loopFilterLevel[1+plane] != 0
 }
 
+// edgePass is what a pass of the loop filter over a plane needs.
+type edgePass struct {
+	*edgeFilter
+	plane, idx   int
+	subX, subY   int
+	back, backTx int // to the block before the edge, in the arrays
+	txSize       *[19]int32
+	bSize        *[22]int32
+	txs          []uint8
+	limits       [maxLoopFilter + 1][3]int16 // limit, blimit and thresh of each level
+}
+
+// edge returns the filter's size and level for the edge before the 4x4 block
+// at row and col, or no size if it isn't filtered.
+func (e *edgePass) edge(row, col, pass, tx, ti int) (size, lvl int) {
+	t := e.t
+	pos := col * miSize >> e.subX
+	if pass == 1 {
+		pos = row * miSize >> e.subY
+	}
+	i := (row|e.subY)*t.miCols + (col | e.subX)
+	if t.skips[i] && t.refFrames[i][0] > intraFrame {
+		planeSize := t.planeResidualSize(int(t.miSizes[i]), e.plane)
+		if pos&(int(e.bSize[planeSize])*4-1) != 0 {
+			return 0, 0
+		}
+	}
+	lvl = e.blockLevel(i, e.idx)
+	if lvl == 0 {
+		lvl = e.blockLevel(i-e.back, e.idx)
+		if lvl == 0 {
+			return 0, 0
+		}
+	}
+	tx = min(tx, int(e.txSize[e.txs[ti-e.backTx]]))
+	switch {
+	case tx == 4:
+		return 5, lvl
+	case e.plane > 0:
+		return 7, lvl
+	case tx == 8:
+		return 8, lvl
+	}
+	return 14, lvl
+}
+
 // filter runs pass 0 (vertical edges) or 1 (horizontal edges) of a plane
 // over the 4x4 blocks in luma rows r0 to r1 and columns c0 to c1. Pass 0 may
 // run on several sets of rows at once and pass 1 on several sets of
@@ -76,214 +124,85 @@ func (f *edgeFilter) filter(plane, pass, r0, r1, c0, c1 int) {
 	t := f.t
 	h := t.fh
 	subX, subY := t.planeSub(plane)
-	idx := pass
+	e := edgePass{edgeFilter: f, plane: plane, subX: subX, subY: subY, txs: t.lfTxSizes[plane]}
+	e.idx = pass
 	if plane > 0 {
-		idx = plane + 1
+		e.idx = plane + 1
 	}
 	r1 = min(r1, (h.frameHeight+3)>>2)
 	c1 = min(c1, (h.frameWidth+3)>>2)
-	pb := &t.frame.planes[plane]
-	back := 1 << subX // to the block before the edge, in the arrays
-	step, along := 1, pb.stride
-	txSize := &txWidth
-	bSize := &num4x4BlocksWide
-	if pass == 1 {
-		back = t.miCols << subY
-		step, along = pb.stride, 1
-		txSize = &txHeight
-		bSize = &num4x4BlocksHigh
-		r0 = max(r0, 1<<subY)
-	} else {
+	// The vector code filters 8 samples along an edge: two blocks, the second
+	// one down or to the right of the first.
+	downs, rights := 2, 1
+	if pass == 0 {
+		e.back, e.backTx = 1<<subX, 1
+		e.txSize, e.bSize = &txWidth, &num4x4BlocksWide
 		c0 = max(c0, 1<<subX)
+	} else {
+		downs, rights = 1, 2
+		e.back, e.backTx = t.miCols<<subY, t.miCols
+		e.txSize, e.bSize = &txHeight, &num4x4BlocksHigh
+		r0 = max(r0, 1<<subY)
 	}
-	backTx := 1
-	if pass == 1 {
-		backTx = t.miCols
+	sharpness := h.loopFilterSharpness
+	for lvl := range e.limits {
+		limit := lvl
+		if sharpness > 0 {
+			limit = min(lvl>>((sharpness+3)>>2), 9-sharpness)
+		}
+		limit = max(1, limit)
+		up := t.bitDepth - 8
+		e.limits[lvl] = [3]int16{int16(limit << up), int16((2*(lvl+2) + limit) << up), int16(lvl >> 4 << up)}
 	}
-	sharpShift := uint(0)
-	if h.loopFilterSharpness > 4 {
-		sharpShift = 2
-	} else if h.loopFilterSharpness > 0 {
-		sharpShift = 1
-	}
-	maxSize := 16
-	if plane > 0 {
-		maxSize = 8
-	}
-	e := edgeParams{bd: t.bitDepth, luma: plane == 0}
-	txs := t.lfTxSizes[plane]
-	for row := r0; row < r1; row += 1 << subY {
-		mr := (row | subY) * t.miCols
+	limits := codec.NewDeblockLimits(0, 0, 0, t.bitDepth)
+	pb := &t.frame.planes[plane]
+	stepRow, stepCol := downs<<subY, rights<<subX
+	for row := r0; row < r1; row += stepRow {
 		tr := (row >> subY) * t.miCols
 		y := row * miSize >> subY
-		for col := c0; col < c1; col += 1 << subX {
-			ti := tr + col>>subX
-			tx := int(txSize[txs[ti]])
-			pos := col * miSize >> subX
-			if pass == 1 {
-				pos = y
-			}
-			if pos&(tx-1) != 0 {
-				continue
-			}
-			i := mr + (col | subX)
-			if t.skips[i] && t.refFrames[i][0] > intraFrame {
-				planeSize := t.planeResidualSize(int(t.miSizes[i]), plane)
-				if pos&(int(bSize[planeSize])*4-1) != 0 {
-					continue
+		for col := c0; col < c1; col += stepCol {
+			var sizes, levels [2]int
+			for k := range 2 {
+				r, c, ti := row, col, tr+col>>subX
+				if pass == 0 {
+					r += k << subY
+					ti += k * t.miCols
+				} else {
+					c += k << subX
+					ti += k
+				}
+				if r >= r1 || c >= c1 {
+					break
+				}
+				tx := int(e.txSize[e.txs[ti]])
+				pos := c >> subX
+				if pass == 1 {
+					pos = r >> subY
+				}
+				if pos*miSize&(tx-1) == 0 {
+					sizes[k], levels[k] = e.edge(r, c, pass, tx, ti)
 				}
 			}
-			lvl := f.blockLevel(i, idx)
-			if lvl == 0 {
-				lvl = f.blockLevel(i-back, idx)
-				if lvl == 0 {
+			at := y*pb.stride + col*miSize>>subX
+			for k, size := range &sizes {
+				if size == 0 {
 					continue
 				}
-			}
-			limit := lvl >> sharpShift
-			if h.loopFilterSharpness > 0 {
-				limit = min(limit, 9-h.loopFilterSharpness)
-			}
-			limit = max(1, limit)
-			e.limit = int32(limit) << uint(e.bd-8)
-			e.blimit = int32(2*(lvl+2)+limit) << uint(e.bd-8)
-			e.thresh = int32(lvl>>4) << uint(e.bd-8)
-			size := min(maxSize, tx, int(txSize[txs[ti-backTx]]))
-			filterEdge(pb.pix, y*pb.stride+col*miSize>>subX, step, along, size, &e)
-		}
-	}
-}
-
-type edgeParams struct {
-	bd                    int
-	luma                  bool
-	limit, blimit, thresh int32 // scaled to the bit depth
-}
-
-func abs32(x int32) int32 {
-	m := x >> 31
-	return (x ^ m) - m
-}
-
-// filterEdge is the edge loop filter (7.14.2, 7.14.6) for four samples
-// along an edge; pix[pos] is the first q0, pix[pos-step] its p0.
-func filterEdge(pix []uint16, pos, step, along, size int, e *edgeParams) {
-	reach := 4
-	if size >= 16 {
-		reach = 7
-	}
-	if size == 8 && !e.luma {
-		reach = 3
-	}
-	if size == 4 {
-		reach = 2
-	}
-	_ = pix[pos-reach*step]
-	one := int32(1) << uint(e.bd-8)
-	for k := 0; k < 4; k, pos = k+1, pos+along {
-		q0, q1 := int32(pix[pos]), int32(pix[pos+step])
-		p0, p1 := int32(pix[pos-step]), int32(pix[pos-2*step])
-		dp, dq := abs32(p1-p0), abs32(q1-q0)
-		if dp > e.limit || dq > e.limit || abs32(p0-q0)*2+abs32(p1-q1)>>1 > e.blimit {
-			continue
-		}
-		hev := dp > e.thresh || dq > e.thresh
-		if size == 4 {
-			narrowFilter(pix, pos, step, e.bd, hev)
-			continue
-		}
-		q2, p2 := int32(pix[pos+2*step]), int32(pix[pos-3*step])
-		if abs32(p2-p1) > e.limit || abs32(q2-q1) > e.limit {
-			continue
-		}
-		flat := dp <= one && dq <= one && abs32(p2-p0) <= one && abs32(q2-q0) <= one
-		if !e.luma {
-			if !flat {
-				narrowFilter(pix, pos, step, e.bd, hev)
-				continue
-			}
-			pix[pos-2*step] = uint16((p2*3 + p1*2 + p0*2 + q0 + 4) >> 3)
-			pix[pos-step] = uint16((p2 + p1*2 + p0*2 + q0*2 + q1 + 4) >> 3)
-			pix[pos] = uint16((p1 + p0*2 + q0*2 + q1*2 + q2 + 4) >> 3)
-			pix[pos+step] = uint16((p0 + q0*2 + q1*2 + q2*3 + 4) >> 3)
-			continue
-		}
-		q3, p3 := int32(pix[pos+3*step]), int32(pix[pos-4*step])
-		if abs32(p3-p2) > e.limit || abs32(q3-q2) > e.limit {
-			continue
-		}
-		if !flat || abs32(p3-p0) > one || abs32(q3-q0) > one {
-			narrowFilter(pix, pos, step, e.bd, hev)
-			continue
-		}
-		if size >= 16 {
-			q4, q5, q6 := int32(pix[pos+4*step]), int32(pix[pos+5*step]), int32(pix[pos+6*step])
-			p4, p5, p6 := int32(pix[pos-5*step]), int32(pix[pos-6*step]), int32(pix[pos-7*step])
-			if abs32(p6-p0) <= one && abs32(q6-q0) <= one && abs32(p5-p0) <= one &&
-				abs32(q5-q0) <= one && abs32(p4-p0) <= one && abs32(q4-q0) <= one {
-				// Each step moves the window of the sum by one sample.
-				s := p6*7 + p5*2 + p4*2 + p3 + p2 + p1 + p0 + q0 + 8
-				pix[pos-6*step] = uint16(s >> 4)
-				s += p3 + q1 - p6*2
-				pix[pos-5*step] = uint16(s >> 4)
-				s += p2 + q2 - p6 - p5
-				pix[pos-4*step] = uint16(s >> 4)
-				s += p1 + q3 - p6 - p4
-				pix[pos-3*step] = uint16(s >> 4)
-				s += p0 + q4 - p6 - p3
-				pix[pos-2*step] = uint16(s >> 4)
-				s += q0 + q5 - p6 - p2
-				pix[pos-step] = uint16(s >> 4)
-				s += q1 + q6 - p6 - p1
-				pix[pos] = uint16(s >> 4)
-				s += q2 + q6 - p5 - p0
-				pix[pos+step] = uint16(s >> 4)
-				s += q3 + q6 - p4 - q0
-				pix[pos+2*step] = uint16(s >> 4)
-				s += q4 + q6 - p3 - q1
-				pix[pos+3*step] = uint16(s >> 4)
-				s += q5 + q6 - p2 - q2
-				pix[pos+4*step] = uint16(s >> 4)
-				s += q6*2 - p1 - q3
-				pix[pos+5*step] = uint16(s >> 4)
-				continue
+				l := &e.limits[levels[k]]
+				limits.Set(k, l[0], l[1], l[2])
+				if other := k ^ 1; sizes[other] != size {
+					limits.Off(other)
+				} else {
+					l = &e.limits[levels[other]]
+					limits.Set(other, l[0], l[1], l[2])
+					sizes[other] = 0
+				}
+				if pass == 0 {
+					codec.DeblockV(pb.pix, at, pb.stride, size, &limits)
+				} else {
+					codec.DeblockH(pb.pix, at, pb.stride, size, &limits)
+				}
 			}
 		}
-		s := p3*3 + p2*2 + p1 + p0 + q0 + 4
-		pix[pos-3*step] = uint16(s >> 3)
-		s += p1 + q1 - p3 - p2
-		pix[pos-2*step] = uint16(s >> 3)
-		s += p0 + q2 - p3 - p1
-		pix[pos-step] = uint16(s >> 3)
-		s += q0 + q3 - p3 - p0
-		pix[pos] = uint16(s >> 3)
-		s += q1 + q3 - p2 - q0
-		pix[pos+step] = uint16(s >> 3)
-		s += q2 + q3 - p1 - q1
-		pix[pos+2*step] = uint16(s >> 3)
-	}
-}
-
-func narrowFilter(pix []uint16, pos, step, bd int, hev bool) {
-	hi := int32(1)<<uint(bd-1) - 1
-	lo := -hi - 1
-	off := -lo
-	ps1 := int32(pix[pos-2*step]) - off
-	ps0 := int32(pix[pos-step]) - off
-	qs0 := int32(pix[pos]) - off
-	qs1 := int32(pix[pos+step]) - off
-	filter := int32(0)
-	if hev {
-		filter = max(lo, min(hi, ps1-qs1))
-	}
-	filter = max(lo, min(hi, filter+3*(qs0-ps0)))
-	filter1 := min(hi, filter+4) >> 3
-	filter2 := min(hi, filter+3) >> 3
-	pix[pos] = uint16(max(lo, min(hi, qs0-filter1)) + off)
-	pix[pos-step] = uint16(max(lo, min(hi, ps0+filter2)) + off)
-	if !hev {
-		f := (filter1 + 1) >> 1
-		pix[pos+step] = uint16(max(lo, min(hi, qs1-f)) + off)
-		pix[pos-2*step] = uint16(max(lo, min(hi, ps1+f)) + off)
 	}
 }

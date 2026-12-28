@@ -29,6 +29,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - radlib/font/outlinetext: Recognizer.Advance, Recognizer.Outlines and Outline, ArialAdvance, Bundled and Run.Width; bundled DejaVu Sans Condensed faces, by which an importing program grows by about 190 KB (#627).
 - radlib/image/jpx (Experimental): New package, a JPEG 2000 (ITU-T T.800) decoder for JP2 files and bare codestreams: part 1 at up to 16 bits, with palettes, opacity, gray, RGB, sYCC and CMYK, and limits for pixels, memory and time (#620).
 - radlib/doc/pdf: Reader.DecodeImage decodes JPXDecode images, with the PDF's colour space or their own, SMaskInData, soft and stencil masks and colour keys (#620).
+- radlib/video/vp9 (Experimental): New package, a VP9 decoder in Go for all profiles, bit for bit that of libvpx, 1080p at 180 to 275 frames a second on four cores (#713).
 
 #### Changed
 

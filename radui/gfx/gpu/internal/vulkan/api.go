@@ -67,7 +67,7 @@ const (
 
 	typeDiscrete, typeIntegrated, typeCPU = 2, 1, 4
 
-	formatR8, formatBGRA8 = 9, 44
+	formatR8, formatRG8, formatBGRA8, formatR16, formatRG16 = 9, 16, 44, 70, 77
 
 	usageTransferSrc, usageTransferDst, usageSampled, usageColor = 1, 2, 4, 16
 

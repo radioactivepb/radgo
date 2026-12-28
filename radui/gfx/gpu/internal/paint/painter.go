@@ -34,6 +34,7 @@ type Painter struct {
 	shadows  int              // bytes of the shadows that are with them
 	places   map[place]placed // see largePicture
 	spare    []spare
+	films    map[uint64]*film // by vidframe.Of
 	tables   map[uint64][]uint32
 	open     map[*Canvas]uint64 // the clock when each open frame began
 	now      time.Time          // when the last frame began
@@ -106,7 +107,7 @@ func New(dev device.Device, limit int) *Painter {
 	return &Painter{
 		dev: dev, limit: limit, seed: maphash.MakeSeed(), restIn: restAfter,
 		side: min(pageSide, dev.Info().MaxTexture), coverage: atlas{format: device.R8, most: device.Pages}, colours: atlas{format: device.BGRA8, most: 2},
-		pictures: map[pictureKey]*picture{}, places: map[place]placed{}, tables: map[uint64][]uint32{}, open: map[*Canvas]uint64{},
+		pictures: map[pictureKey]*picture{}, films: map[uint64]*film{}, places: map[place]placed{}, tables: map[uint64][]uint32{}, open: map[*Canvas]uint64{},
 		masks: map[maskKey]*picture{}, seen: map[maskKey]struct{}{}, seenBefore: map[maskKey]struct{}{},
 	}
 }
@@ -132,6 +133,7 @@ func (p *Painter) end(c *Canvas, ok bool) {
 	const frames = 60
 	old := p.clock - min(p.clock, frames)
 	p.freeSpares(old)
+	p.freeFilms(old)
 	// Shadows that weren't drawn in them go too.
 	old = min(old, p.unused())
 	if p.shadows != 0 && p.clock >= p.aged+16 { // it looks at all pictures
@@ -149,7 +151,7 @@ func (p *Painter) end(c *Canvas, ok bool) {
 	if p.shadows > shadowLimit {
 		p.evict(true, shadowLimit*3/4, time.Time{})
 	}
-	if p.size > p.limit/restShare && p.resting == nil && !p.closed {
+	if (p.size > p.limit/restShare || len(p.films) > 1) && p.resting == nil && !p.closed {
 		p.resting = time.AfterFunc(p.restIn, p.rest)
 	}
 }
@@ -164,24 +166,29 @@ func (p *Painter) rest() {
 		return
 	}
 	size := p.size
+	films, later := p.restFilms(time.Now().Add(-p.restIn))
 	more := p.evict(false, p.limit/restShare, time.Now().Add(-p.restIn))
-	if p.size != size {
+	if p.size != size || films {
 		// Without another frame nobody else would have the card do it.
 		if d, ok := p.dev.(interface{ Idle() (bool, error) }); ok {
 			_, _ = d.Idle() // whoever draws finds out about an error
 		}
 	}
-	if p.resting = nil; more {
+	if p.resting = nil; more || later {
 		p.resting = time.AfterFunc(p.restIn/4, p.rest)
 	}
 }
 
-// CacheBytes returns the bytes of the card's memory that pictures and
-// shadows are kept in.
+// CacheBytes returns the bytes of the card's memory that pictures, shadows
+// and frames of videos are kept in.
 func (p *Painter) CacheBytes() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.size + p.shadows
+	n := p.size + p.shadows
+	for _, x := range p.films {
+		n += x.size
+	}
+	return n
 }
 
 // flushed notes that c has sent off what it drew so far, in the middle of
@@ -309,6 +316,7 @@ func (p *Painter) newTexture(f device.Format, w, h int, target bool) (device.Tex
 		return t, err
 	}
 	p.freeSpares(p.clock + 1)
+	p.freeFilms(p.clock + 1)
 	p.evict(false, 0, time.Time{})
 	p.evict(true, 0, time.Time{})
 	unused := p.unused()
@@ -346,6 +354,7 @@ func (p *Painter) settle(c *Canvas, ok bool) {
 		}
 	}
 	c.pictured = c.pictured[:0]
+	p.settleFilms(c, ok)
 }
 
 // forget drops a picture and returns the texture that is to be freed, or
@@ -386,6 +395,10 @@ func (p *Painter) Close() {
 		s.texture.Free()
 	}
 	p.spare = nil
+	for _, x := range p.films {
+		x.free()
+	}
+	clear(p.films)
 }
 
 // picture returns a texture that has the pixels of the part of s, which

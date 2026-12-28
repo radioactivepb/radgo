@@ -83,7 +83,7 @@ func (d *Device) NewTexture(f device.Format, w, h int, target bool) (device.Text
 }
 
 func (d *Device) newTexture(f device.Format, w, h int, target bool) (*texture, error) {
-	if w <= 0 || h <= 0 || w > d.info.MaxTexture || h > d.info.MaxTexture || int(f) >= len(formats) {
+	if w <= 0 || h <= 0 || w > d.info.MaxTexture || h > d.info.MaxTexture || !d.info.Has(f) {
 		return nil, fmt.Errorf("vulkan: a texture of %d x %d", w, h)
 	}
 	b := d.p.NewBatch()

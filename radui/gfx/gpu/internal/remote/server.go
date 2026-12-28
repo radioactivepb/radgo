@@ -288,6 +288,7 @@ func (s *Server) open(r *Reader) {
 		b.Bool(i.Software)
 		b.Int(i.MaxTexture)
 		b.Bool(i.DualSource)
+		b.U32(i.Missing)
 	}
 	s.say(sayAnswer, b)
 }

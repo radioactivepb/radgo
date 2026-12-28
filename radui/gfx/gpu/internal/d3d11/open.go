@@ -92,6 +92,7 @@ const resources = device.Slots + 1
 
 var pixelShaders = [device.NumShaders]string{
 	device.Paint: "paint.frag", device.Composite: "composite.frag", device.PaintLCD: "paint_lcd.frag", device.Effects: "effects.frag",
+	device.Video: "video.frag",
 }
 
 // Open opens the graphics card that Windows puts first, or the first whose

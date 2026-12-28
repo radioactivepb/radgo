@@ -22,12 +22,22 @@ const (
 	R8 Format = iota
 	// BGRA8 has blue, green, red and alpha bytes, as gfx.Surface does.
 	BGRA8
+	// RG8, R16 and RG16 have one or two numbers of 8 or 16 bits: the planes
+	// of videos. A shader reads them as 0 to 1. Not every card has those of
+	// 16 bits, see [Info.Has].
+	RG8
+	R16
+	RG16
+	NumFormats
 )
 
 // Size returns the bytes a pixel takes.
 func (f Format) Size() int {
-	if f == R8 {
+	switch f {
+	case R8:
 		return 1
+	case RG8, R16:
+		return 2
 	}
 	return 4
 }
@@ -50,10 +60,16 @@ type Info struct {
 	// DualSource: a shader may give each colour channel an alpha of its
 	// own, which RGB text needs.
 	DualSource bool
+	// Missing has the bit 1<<f for each format f that textures can't have.
+	Missing uint32
 	// NoHelper is why the driver runs in the app and not in a helper
 	// process, where that is meant to be.
 	NoHelper error
 }
+
+// Has reports whether textures can have the format. All cards have R8, BGRA8
+// and RG8. Only R8 and BGRA8 can be drawn on everywhere.
+func (i Info) Has(f Format) bool { return f < NumFormats && i.Missing&(1<<f) == 0 }
 
 // Device is an open graphics card. Its methods can be called from any
 // goroutine. When the driver fails, the device is lost: Err returns the
@@ -160,6 +176,9 @@ const (
 	// Effects runs one pass of a blur, shadow or colour filter on the
 	// texture [Image], as the paint's words say.
 	Effects
+	// Video draws a frame of a video, whose luma is in the texture [Image]
+	// and whose chroma is in [Below], as the paint's words say.
+	Video
 	NumShaders
 )
 

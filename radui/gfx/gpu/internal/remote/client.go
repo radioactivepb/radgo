@@ -135,7 +135,7 @@ func Open(o Options) (*Device, error) {
 		return nil, err
 	}
 	d.mu.Lock()
-	d.info = device.Info{Name: r.Text(), Software: r.Bool(), MaxTexture: r.Int(), DualSource: r.Bool()}
+	d.info = device.Info{Name: r.Text(), Software: r.Bool(), MaxTexture: r.Int(), DualSource: r.Bool(), Missing: r.U32()}
 	d.lim = lim
 	d.mu.Unlock()
 	if r.Over {
@@ -508,7 +508,7 @@ func (d *Device) look() {
 
 // NewTexture makes a texture.
 func (d *Device) NewTexture(f device.Format, w, h int, target bool) (device.Texture, error) {
-	if w <= 0 || h <= 0 || w > d.info.MaxTexture || h > d.info.MaxTexture || f > device.BGRA8 {
+	if w <= 0 || h <= 0 || w > d.info.MaxTexture || h > d.info.MaxTexture || !d.info.Has(f) {
 		return nil, fmt.Errorf("remote: a texture of %d x %d", w, h)
 	}
 	d.mu.Lock()

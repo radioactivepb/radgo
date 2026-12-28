@@ -199,6 +199,28 @@ func (d *Device) chooseCard(b *chelper.Batch, o Options) error {
 	d.extensions = best.extensions
 	d.info = device.Info{Name: best.name, Software: best.kind == typeCPU, MaxTexture: best.maxTexture, DualSource: best.dualSource}
 	d.maxStream, d.driver = best.maxStream, best.driver
+	return d.findFormats(b)
+}
+
+// findFormats notes the formats that the card can't read in a shader.
+func (d *Device) findFormats(b *chelper.Batch) error {
+	b.Reset()
+	var props [device.NumFormats]*formatProperties2
+	for f := range props {
+		var p ptr
+		p, props[f] = chelper.New[formatProperties2](b)
+		props[f].SType = 1000059002
+		b.Call(d.vk.GetPhysicalDeviceFormatProperties2, d.phys, uint64(formats[f]), uint64(p))
+	}
+	if err := d.run(b, 0); err != nil {
+		return err
+	}
+	for f, p := range props {
+		const need = 0x1 | 0x4000 | 0x8000 // VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT, TRANSFER_SRC, TRANSFER_DST
+		if optimal := p.FormatProperties[1]; optimal&need != need {
+			d.info.Missing |= 1 << f
+		}
+	}
 	return nil
 }
 

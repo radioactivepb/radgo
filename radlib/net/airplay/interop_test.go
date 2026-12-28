@@ -1,0 +1,94 @@
+package airplay
+
+import (
+	"context"
+	"encoding/binary"
+	"math"
+	"os"
+	"strconv"
+	"testing"
+	"time"
+)
+
+// TestInterop plays on real speakers, and is run by hand:
+//
+//	AIRPLAY_SPEAKERS=Name AIRPLAY_VOLUME=0.1 go test -v -run TestInterop ./radlib/net/airplay
+//
+// Name is that of one speaker, or "*" for all. Without a volume they stay
+// silent, which still shows whether they take the streams, the clock and the
+// anchors, and whether packets get lost. AIRPLAY_DELAY is in ms. With a volume
+// there are ticks, two in a second, in which speakers that are not in step
+// can be heard; during each stream there is a pause and a jump. It needs UDP
+// ports 319 and 320, and speakers that want no PIN.
+func TestInterop(t *testing.T) {
+	name := os.Getenv("AIRPLAY_SPEAKERS")
+	if name == "" {
+		t.Skip("AIRPLAY_SPEAKERS is not set")
+	}
+	volume, _ := strconv.ParseFloat(os.Getenv("AIRPLAY_VOLUME"), 64)
+	ms, _ := strconv.Atoi(os.Getenv("AIRPLAY_DELAY"))
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	look, stop := context.WithTimeout(ctx, 6*time.Second)
+	defer stop()
+	found, err := Browse(look)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var speakers []Device
+	for list := range found {
+		speakers = speakers[:0]
+		for _, d := range list {
+			if name == "*" || d.Name == name {
+				speakers = append(speakers, d)
+			}
+		}
+	}
+	if len(speakers) == 0 {
+		t.Fatal("no such speaker")
+	}
+
+	ticks := make([]byte, 10*SampleRate*frameBytes)
+	for i := range len(ticks) / frameBytes {
+		in := i % (SampleRate / 2)
+		v := 20000 * math.Exp(-float64(in)/200) * math.Sin(float64(in)*2*math.Pi*1500/SampleRate)
+		binary.LittleEndian.PutUint16(ticks[4*i:], uint16(int16(v)))
+		binary.LittleEndian.PutUint16(ticks[4*i+2:], uint16(int16(v)))
+	}
+	for _, kind := range []StreamKind{RealtimeStream, BufferedStream} {
+		s := NewSender(NewIdentity(), &Options{
+			Name: "radgo test", Delay: time.Duration(ms) * time.Millisecond, Stream: kind,
+			Trace:  t.Logf,
+			OnLost: func(sp *Speaker, err error) { t.Errorf("%s is lost: %v", sp.Device().Model, err) },
+		})
+		var on []*Speaker
+		for _, d := range speakers {
+			began := time.Now()
+			sp, err := s.Connect(ctx, d, &ConnectOptions{Volume: volume})
+			if err != nil {
+				t.Errorf("%s: %v", d.Model, err)
+				continue
+			}
+			t.Logf("%s: connected in %v, buffered %v", d.Model, time.Since(began).Round(time.Millisecond), sp.Stats().Buffered)
+			on = append(on, sp)
+		}
+		_, _ = s.Write(ticks[:5*SampleRate*frameBytes])
+		time.Sleep(4 * time.Second)
+		s.Pause()
+		time.Sleep(time.Second)
+		s.Resume()
+		time.Sleep(3 * time.Second)
+		s.Flush()
+		_, _ = s.Write(ticks)
+		if err := s.Drain(ctx); err != nil {
+			t.Error(err)
+		}
+		for _, sp := range on {
+			t.Logf("%s: %+v; %s", sp.Device().Model, sp.Stats(), sp.Clock())
+			if !sp.Timed() {
+				t.Errorf("%s has no clock", sp.Device().Model)
+			}
+		}
+		_ = s.Close()
+	}
+}

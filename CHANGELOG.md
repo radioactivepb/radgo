@@ -47,6 +47,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/mpegts (Experimental): MPEG transport streams (.ts, .m2ts and the segments of HTTP live streams), with seeking (#720).
 - media/aac (Experimental): AAC sound: AAC-LC, HE-AAC and HE-AAC v2, mono to 7.1, from .m4a, .mp4, .caf and .aac files and from the tracks of videos, with exact seeks (#718).
 - media/player (Experimental): plays video and sound files in a few lines: it decodes ahead, plays the sound and gives the picture that belongs to the moment, with exact and fast seeking, single steps, speed, volume and choice of tracks (#721).
+- radlib/media/avi: new (Experimental), reads AVI files, those over 2 GB included, and seeks in them with or without an index.
+- radlib/media/demux: new (Experimental), opens MP4, Matroska, WebM, Ogg, MPEG transport streams and AVI by what is in the file, and gives title, chapters and duration.
+- radlib/media: CodecMPEG1 and CodecMPEG2, used by the MP4, Matroska, transport stream and AVI readers. MP4 files called such a track "mp4v" before, Matroska files "V_MPEG1" or "V_MPEG2".
 
 #### Changed
 
@@ -69,6 +72,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - radlib/media/matroska: The writer refuses signed 8-bit PCM, which Matroska does not have (#716).
 - radlib/sys/assoc: IsDefault on Windows sees a scheme that is registered for all users (#76).
 - radlib/media/mp4: Track.Duration of sound with an edit list is exact, not rounded to the time base of the file (#717).
+- radlib/media/matroska: copying a timed text track from MP4 or QuickTime writes plain text, without the length and styles around it.
+- radlib/media/mp4: fragmented files give their tracks' durations.
 
 ### RadUI
 

@@ -45,6 +45,18 @@ Filters: every Filter Effects 1 primitive, run by image/gfx/filtergraph, with fi
 
 \<image\> decodes PNG, JPEG, GIF and WebP through image.Decode (and any other format the program registers) and SVG, from data: URLs or through [Options](<#Options>).Load. Like a browser's SVG\-in\-\<img\>, an SVG used as an image gets no outside style sheets and loads only data: URLs.
 
+### Icons in the text color
+
+KDE's icon themes, such as Breeze, mark the parts of an icon that follow the desktop's colors with a class, ColorScheme\-Text for the text color, and fill them with currentColor. [Options](<#Options>).ClassColors sets those colors, so that a dark icon shows on a dark background:
+
+```
+doc, err := svg.Parse(f, &svg.Options{ClassColors: map[string]gfx.Color{
+	"ColorScheme-Text": textColor,
+}})
+```
+
+Other classes of these themes are ColorScheme\-Background, ColorScheme\-Highlight, ColorScheme\-PositiveText, ColorScheme\-NeutralText and ColorScheme\-NegativeText. A class that ClassColors leaves out keeps the file's color. GNOME's icons whose names end in \-symbolic have no such classes, and are not changed.
+
 ### Not supported
 
 What a document has of these is left out, or drawn as said here:
@@ -1109,6 +1121,16 @@ type Options struct {
     // specificity; a rule here overrides them with a higher one or with
     // !important.
     Sheets []*cascade.Sheet
+    // ClassColors sets the CSS color of the elements of a class, by the
+    // class's name, for icons that are drawn in a color of the program's:
+    // see Icons in the text color in the package documentation. It takes
+    // the place of what the document's own <style> elements say for the
+    // class. The style attribute of an element still wins, and so does a
+    // rule with a higher specificity or !important. SVG images inside the
+    // document keep their colors.
+    //
+    // Experimental: new in 1.3.
+    ClassColors map[string]gfx.Color
     // Parent is the style of the element around an inline SVG, from the
     // page's own cascade. The <svg> inherits from it: its color, which
     // currentColor means, fonts, custom properties and language. If the

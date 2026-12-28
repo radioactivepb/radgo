@@ -30,6 +30,7 @@ type film struct {
 	apart      int // how many packets the sound lies behind the picture in the file
 	size       int // of a video packet
 	noSeek     bool
+	noPos      bool   // nothing says where packets lie
 	texts      []text // subtitles, in track 3
 	forced     bool   // they are
 }
@@ -79,6 +80,9 @@ func (m film) demuxer() media.Demuxer {
 	pos := int64(100)
 	for _, p := range ps {
 		p.p.Pos = pos
+		if m.noPos {
+			p.p.Pos = -1
+		}
 		pos += int64(len(p.p.Data))
 		d.packets = append(d.packets, p.p)
 	}

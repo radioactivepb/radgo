@@ -21,6 +21,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 #### Added
 
 - sys/nowplaying (Experimental): `Options.ArtHeader` is sent with a cover that the Session downloads on macOS, so that servers that refuse Go's User-Agent give it (#710).
+- sys/dbusapp (new, Experimental): the desktop starts a program, opens files with it and runs its actions over D-Bus, with the activation token that a window needs to come to the front on Wayland (#691).
+- image/svg (Experimental): `Options.ClassColors` draws KDE's one-colour icons in the text colour (#692).
 
 #### Changed
 

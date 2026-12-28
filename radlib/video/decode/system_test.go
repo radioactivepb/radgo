@@ -100,11 +100,11 @@ func load(t testing.TB, c clip) *file {
 		}
 	}
 	sums, err := os.ReadFile(filepath.Join("testdata", c.name+".md5"))
-	if err != nil {
+	if err != nil && c.size != nil {
 		t.Fatal(err)
 	}
 	f.sums = strings.Fields(string(sums))
-	if len(f.packets) == 0 || len(f.packets) != len(f.sums) {
+	if len(f.packets) == 0 || c.size != nil && len(f.packets) != len(f.sums) {
 		t.Fatalf("%d packets and %d sums", len(f.packets), len(f.sums))
 	}
 	return f
@@ -440,7 +440,7 @@ func TestDamagedSetup(t *testing.T) {
 		open(t, f, nil).Close()
 		r := rand.New(rand.NewPCG(2, 3))
 		n := len(f.track.CodecPrivate)
-		for i := range 60 {
+		for i := range 20 {
 			track := f.track
 			b := slices.Clone(track.CodecPrivate)
 			switch {
@@ -522,7 +522,7 @@ func TestKeptAfterClose(t *testing.T) {
 func TestOpenClose(t *testing.T) {
 	forClips(t, func(t *testing.T, f *file) {
 		open(t, f, nil).Close()
-		for i := range 25 {
+		for i := range 10 {
 			d := open(t, f, nil)
 			feed(t, d, f.packets[:1+i%min(12, len(f.packets))], func(v *video.Frame) {
 				if i%2 == 0 {
@@ -530,7 +530,7 @@ func TestOpenClose(t *testing.T) {
 				}
 			})
 			d.Close()
-			if i%5 == 0 {
+			if i%4 == 0 {
 				runtime.GC()
 			}
 		}

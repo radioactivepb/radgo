@@ -25,6 +25,9 @@ sums h264.mp4 yuv420p >h264.mp4.md5
 f $(src 128x96 8) -vf scale=out_range=full -pix_fmt yuvj420p -c:v libx264 -crf 34 -bf 0 -color_range pc h264-full.mp4
 sums h264-full.mp4 yuvj420p >h264-full.mp4.md5
 
+# H.264 whose pixels are not square, which the SPS says.
+f $(src 128x96 4) -vf setsar=4/3 -pix_fmt yuv420p -c:v libx264 -crf 34 -bf 0 h264-sar.mp4
+
 # H.264 whose size changes, with the new parameter sets inside the packets
 # (avc3): two streams one after the other.
 x="-pix_fmt yuv420p -c:v libx264 -crf 34 -bf 0 -g 6 -x264-params repeat-headers=1:scenecut=0:threads=1 -f h264"

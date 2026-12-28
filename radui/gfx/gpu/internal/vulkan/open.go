@@ -27,6 +27,9 @@ type Options struct {
 	Name string
 	// Log gets what the driver and Vulkan's layers print.
 	Log func(string)
+
+	id    [32]byte // of the card, if not zero
+	maker bool     // only to make programs, see there
 }
 
 // Device draws with one graphics card. It is a [device.Device].
@@ -53,6 +56,10 @@ type Device struct {
 	pool                       uint64
 	setLayout, layout          uint64
 	modules                    [device.NumShaders][2]uint64
+	tick                       float32 // nanoseconds of the card's clock
+	timeMask                   uint64  // the bits that it has
+	options                    Options
+	maker                      maker
 
 	errMu  sync.Mutex
 	err    error
@@ -70,6 +77,8 @@ type Device struct {
 	serial    uint64        // of the last submitted frame
 	mark      uint64        // see texture.mark
 	dying     []dead
+	effects   effectLayout
+	programs  []*program     // that are made and not freed
 	wake      map[any]func() // see Ready; a goroutine will call them unless it is nil
 }
 
@@ -81,7 +90,8 @@ func Open(o Options) (*Device, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &Device{p: p, batch: p.NewBatch(), pipelines: map[pipelineKey]uint64{}, lim: openLimits, restIn: restAfter, ended: make(chan struct{})}
+	d := &Device{p: p, batch: p.NewBatch(), pipelines: map[pipelineKey]uint64{}, lim: openLimits, restIn: restAfter, ended: make(chan struct{}), options: o}
+	d.maker.of = d
 	if err := d.open(o); err != nil {
 		d.Close()
 		return nil, fmt.Errorf("vulkan: %w", err)
@@ -112,7 +122,15 @@ func (d *Device) open(o Options) error {
 	if err := d.createDevice(b); err != nil {
 		return err
 	}
-	if err := d.createLayouts(b); err != nil {
+	if o.maker {
+		if err := d.run(b, 0); err != nil { // which looks the functions up
+			return err
+		}
+		err = d.layEffects()
+	} else {
+		err = d.createLayouts(b)
+	}
+	if err != nil {
 		return err
 	}
 	d.lim = cardLimits
@@ -154,6 +172,8 @@ type card struct {
 	maxStream       int // bytes that a shader can reach
 	dualSource      bool
 	driver          uint32
+	tick            float32
+	timeBits        uint32
 	why             error // why it can't be used
 }
 
@@ -185,6 +205,8 @@ func (d *Device) chooseCard(b *chelper.Batch, o Options) error {
 			c.why = errors.New("another card is wanted")
 		case !o.Software && c.kind == typeCPU:
 			c.why = errors.New("not a graphics card")
+		case o.id != [32]byte{} && c.id != o.id:
+			c.why = errors.New("another card is wanted")
 		case !strings.Contains(c.name, o.Name):
 			c.why = errors.New("another name is wanted")
 		case best == nil || rank(c.kind) > rank(best.kind):
@@ -202,6 +224,7 @@ func (d *Device) chooseCard(b *chelper.Batch, o Options) error {
 	d.extensions = best.extensions
 	d.info = device.Info{Name: best.name, Software: best.kind == typeCPU, MaxTexture: best.maxTexture, DualSource: best.dualSource, Card: best.id}
 	d.maxStream, d.driver = best.maxStream, best.driver
+	d.tick, d.timeMask = best.tick, 1<<best.timeBits-1
 	return d.findFormats(b)
 }
 
@@ -219,10 +242,16 @@ func (d *Device) findFormats(b *chelper.Batch) error {
 		return err
 	}
 	for f, p := range props {
-		const need = 0x1 | 0x4000 | 0x8000 // VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT, TRANSFER_SRC, TRANSFER_DST
+		need := uint32(0x1 | 0x4000 | 0x8000) // VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT, TRANSFER_SRC, TRANSFER_DST
+		if device.Format(f) == device.RGBA16F {
+			need |= 0x80 | 0x1000 // COLOR_ATTACHMENT, SAMPLED_IMAGE_FILTER_LINEAR
+		}
 		if optimal := p.FormatProperties[1]; optimal&need != need {
 			d.info.Missing |= 1 << f
 		}
+	}
+	if d.info.Has(device.RGBA16F) && d.timeMask != 0 && d.tick > 0 {
+		d.info.Programs = device.SPIRV
 	}
 	return nil
 }
@@ -302,6 +331,9 @@ func (d *Device) look(b *chelper.Batch, phys uint64) (*card, error) {
 	}
 	const graphics = 1
 	c.family = slices.IndexFunc(families[:n], func(f queueFamilyProperties) bool { return f.QueueFlags&graphics != 0 })
+	if c.tick = p.Limits.TimestampPeriod; c.family >= 0 {
+		c.timeBits = families[c.family].TimestampValidBits
+	}
 	switch {
 	case p.ApiVersion < version13 || v13.DynamicRendering == 0:
 		c.why = errors.New("no Vulkan 1.3")
@@ -511,6 +543,7 @@ func (d *Device) end() {
 	d.ending.Do(func() {
 		go func() {
 			defer close(d.ended)
+			d.maker.close()
 			d.p.Close() // cuts off a call that is running, which holds d.mu
 			d.mu.Lock()
 			defer d.mu.Unlock()
@@ -530,9 +563,11 @@ func (d *Device) end() {
 	})
 }
 
+var errClosed = errors.New("the device is closed")
+
 // Close ends the helper process, and with it all that the driver holds. It
 // cuts off a call that is running.
 func (d *Device) Close() {
-	d.fail(errors.New("the device is closed"))
+	d.fail(errClosed)
 	<-d.ended
 }

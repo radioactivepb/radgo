@@ -37,10 +37,11 @@ func (f *Frame) Reset() {
 	f.used = 0
 }
 
-// Op is an operation: a pass, a copy or an upload, the first of them that
-// isn't zero.
+// Op is an operation: a pass, a run, a copy or an upload, the first of them
+// that isn't zero.
 type Op struct {
 	Pass   *Pass
+	Run    *Run
 	Copy   Copy
 	Upload Upload
 }

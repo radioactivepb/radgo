@@ -64,6 +64,7 @@ func (t *texture) Free() {
 type dead struct {
 	serial                      uint64
 	image, view, buffer, memory uint64
+	pipeline, queries           uint64
 }
 
 // NewTexture makes a texture.
@@ -169,6 +170,12 @@ func (d *Device) destroy(b *chelper.Batch, x dead) {
 	}
 	if x.buffer != 0 {
 		b.Call(d.dv.DestroyBuffer, d.dev, x.buffer, 0)
+	}
+	if x.pipeline != 0 {
+		b.Call(d.dv.DestroyPipeline, d.dev, x.pipeline, 0)
+	}
+	if x.queries != 0 {
+		b.Call(d.dv.DestroyQueryPool, d.dev, x.queries, 0)
 	}
 	if x.memory != 0 {
 		b.Call(d.dv.FreeMemory, d.dev, x.memory, 0)

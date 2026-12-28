@@ -142,22 +142,7 @@ func (r *recorder) pass(p *device.Pass) {
 	r.want(target, useTarget)
 	r.flush()
 
-	w, h := target.size.X, target.size.Y
-	ap, a := chelper.New[renderingAttachmentInfo](b)
-	*a = renderingAttachmentInfo{
-		SType: 1000044001, ImageView: target.view, ImageLayout: layoutColor,
-		LoadOp: [...]uint32{device.Keep: 0, device.Clear: 1, device.Discard: 2}[p.Load], ClearValue: p.Color,
-	}
-	ip, info := chelper.New[renderingInfo](b)
-	*info = renderingInfo{
-		SType: 1000044000, RenderArea: rect2D{Width: uint32(w), Height: uint32(h)}, LayerCount: 1,
-		ColorAttachmentCount: 1, PColorAttachments: ap,
-	}
-	b.Call(d.dv.CmdBeginRendering, cb, uint64(ip))
-	vp, v := chelper.New[viewport](b)
-	*v = viewport{Width: float32(w), Height: float32(h), MaxDepth: 1}
-	b.Call(d.dv.CmdSetViewport, cb, 0, 1, uint64(vp))
-
+	r.begin(target, p.Load, p.Color)
 	var last device.Draw
 	first := true
 	for _, w := range p.Draws {
@@ -186,6 +171,26 @@ func (r *recorder) pass(p *device.Pass) {
 		last.Clip = clip
 	}
 	b.Call(d.dv.CmdEndRendering, cb)
+}
+
+// begin begins a pass on all of target. The barriers are done.
+func (r *recorder) begin(target *texture, load device.Load, color [4]float32) {
+	d, b := r.d, r.b
+	w, h := target.size.X, target.size.Y
+	ap, a := chelper.New[renderingAttachmentInfo](b)
+	*a = renderingAttachmentInfo{
+		SType: 1000044001, ImageView: target.view, ImageLayout: layoutColor,
+		LoadOp: [...]uint32{device.Keep: 0, device.Clear: 1, device.Discard: 2}[load], ClearValue: color,
+	}
+	ip, info := chelper.New[renderingInfo](b)
+	*info = renderingInfo{
+		SType: 1000044000, RenderArea: rect2D{Width: uint32(w), Height: uint32(h)}, LayerCount: 1,
+		ColorAttachmentCount: 1, PColorAttachments: ap,
+	}
+	b.Call(d.dv.CmdBeginRendering, r.f.cb, uint64(ip))
+	vp, v := chelper.New[viewport](b)
+	*v = viewport{Width: float32(w), Height: float32(h), MaxDepth: 1}
+	b.Call(d.dv.CmdSetViewport, r.f.cb, 0, 1, uint64(vp))
 }
 
 func (r *recorder) descriptors(w device.Draw) {

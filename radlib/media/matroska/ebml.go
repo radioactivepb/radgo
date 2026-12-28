@@ -114,6 +114,7 @@ const (
 	idTrackType       = 0x83
 	idFlagEnabled     = 0xB9
 	idFlagDefault     = 0x88
+	idFlagForced      = 0x55AA
 	idFlagLacing      = 0x9C
 	idDefaultDuration = 0x23E383
 	idName            = 0x536E

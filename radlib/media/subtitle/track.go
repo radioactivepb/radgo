@@ -59,9 +59,16 @@ func NewDecoder(t media.Track) (*Decoder, error) {
 	switch t.Codec {
 	case media.CodecText:
 		d.kind = trackSRT
-		if p := t.CodecPrivate; len(p) >= 8 && string(p[4:8]) == "tx3g" {
-			d.kind = trackTX3G
-			d.tx3gEntry(p)
+		// MP4 gives the sample entry, whose samples start with the
+		// length of their text.
+		if p := t.CodecPrivate; len(p) >= 8 {
+			switch string(p[4:8]) {
+			case "tx3g":
+				d.kind = trackTX3G
+				d.tx3gEntry(p)
+			case "text": // QuickTime's older entry, laid out otherwise
+				d.kind = trackTX3G
+			}
 		}
 	case media.CodecWebVTT:
 		d.kind = trackWebVTT

@@ -25,11 +25,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"path"
 	"strings"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/internal/redact"
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/hls"
 	"git.radon.win/radon/radgo/radlib/media/player"
@@ -68,7 +68,7 @@ func Open(ctx context.Context, rawURL string, o *Options) (*player.Player, error
 	if o == nil {
 		o = &Options{}
 	}
-	u, err := url.Parse(rawURL)
+	u, err := redact.Parse(rawURL) // whose errors have no password
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrScheme, err)
 	}

@@ -338,6 +338,12 @@ func InstallAllUsers(ctx context.Context, opt *Options) (inst *Installation, err
 	if err := os.Mkdir(m.dir, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 		return nil, err
 	}
+	recorded := false
+	defer func() {
+		if !recorded { // nothing is installed, now or before
+			os.Remove(m.dir) // if it is empty
+		}
+	}()
 	if err := allUsersSys.checkFolder(m.dir); err != nil {
 		return nil, err
 	}
@@ -345,12 +351,10 @@ func InstallAllUsers(ctx context.Context, opt *Options) (inst *Installation, err
 	if err != nil {
 		return nil, fmt.Errorf("install: another setup program or an update is at work: %w", err)
 	}
-	recorded := false
 	defer func() {
 		unlock()
-		if !recorded { // nothing was installed, now or before
+		if !recorded {
 			os.Remove(allUsersSys.lockName(m.target))
-			os.Remove(m.dir)
 		}
 	}()
 	// Again: it may have changed until the lock was held.

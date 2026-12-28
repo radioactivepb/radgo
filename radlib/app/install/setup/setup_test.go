@@ -62,6 +62,7 @@ type fake struct {
 	manifest  setuppack.Manifest
 	stderr    bytes.Buffer
 	pages     []page
+	all       *allUsers
 }
 
 func (f *fake) add(format string, a ...any) { f.log = append(f.log, fmt.Sprintf(format, a...)) }
@@ -141,7 +142,7 @@ func (f *fake) run(args ...string) int {
 		cleanup:  func(_ context.Context, id string) error { f.add("cleanup %s", id); return nil },
 		relaunch: func(*install.Installation) error { f.add("relaunch"); return nil },
 		running:  func(string) bool { f.running--; return f.running >= 0 },
-		window:   f, stderr: &f.stderr,
+		window:   f, stderr: &f.stderr, allUsers: f.all,
 	}.run(context.Background(), args)
 }
 
@@ -244,14 +245,14 @@ func TestInstallOptions(t *testing.T) {
 	if o.App.ID != "org.example.Pad" || o.App.Name != "Pad" || o.App.Version != "1.2" || o.App.Publisher != "Example" || o.Program != "Pad.exe" || o.Uninstaller != "uninstall.exe" {
 		t.Errorf("%+v", o)
 	}
-	got, err := parseArgs(append(slices.Clone(o.UninstallArgs), "--silent"))
+	got, err := parseArgs(append(slices.Clone(o.UninstallArgs), "--silent"), false)
 	if err != nil || got != (options{silent: true, remove: true, id: "org.example.Pad"}) {
 		t.Errorf("%q: %+v, %v", o.UninstallArgs, got, err)
 	}
 }
 
 func TestDowngradePage(t *testing.T) {
-	p := askInstall(&setuppack.Manifest{Name: "Pad", Version: "1.0"}, installed("2.0"), "2.0", true)
+	p := askInstall(&setuppack.Manifest{Name: "Pad", Version: "1.0"}, installed("2.0"), "2.0", true, false)
 	if p.icon != iconWarning || p.yes != "Replace" || !strings.Contains(p.text, "newer version is installed") {
 		t.Errorf("%+v", p)
 	}
@@ -268,5 +269,67 @@ func TestFailedUpdate(t *testing.T) {
 		if got := f.stderr.String(); strings.Contains(got, "Start setup again") != partial || strings.Contains(got, "as it was") == partial || !strings.Contains(got, "boom") {
 			t.Errorf("stopped part way %v: %q", partial, got)
 		}
+	}
+}
+
+// A setup program for all users needs the rights that the other refuses,
+// takes no program from its command line, and starts nothing.
+func TestAllUsers(t *testing.T) {
+	boom := errors.New("boom")
+	for _, tc := range []struct {
+		name string
+		f    fake
+		un   bool // uninstall.exe
+		prep error
+		away error
+		args string
+		code int
+		want string
+	}{
+		{name: "install", f: fake{elevated: true, answers: []string{"yes", "no"}}, code: 0,
+			want: "prepare|ask Install Pad 1.2?|busy Installing Pad|install desktop=false|ask Pad is installed|close"},
+		{name: "silent", f: fake{elevated: true}, args: "--silent", want: "prepare|install desktop=false|close"},
+		{name: "always elevated", f: fake{elevated: true, always: true}, args: "--silent", want: "prepare|install desktop=false|close"},
+		{name: "no rights", args: "--silent", code: 5, want: "close"},
+		{name: "unsafe", f: fake{elevated: true}, prep: boom, args: "--silent", code: 1, want: "prepare|close"},
+		{name: "older", f: fake{elevated: true, old: installed("2.0")}, args: "--silent", code: 1638, want: "prepare|close"},
+		{name: "older, asked for", f: fake{elevated: true, old: installed("2.0")}, args: "--silent --allow-downgrade", want: "prepare|install desktop=false|close"},
+		{name: "damaged", f: fake{elevated: true, packErr: setuppack.ErrDamaged}, args: "--silent", code: 1, want: "prepare|close"},
+		{name: "undo", f: fake{elevated: true, instErr: boom}, args: "--silent", code: 1, want: "prepare|install desktop=false|uninstall org.example.Pad|close"},
+		{name: "desktop", f: fake{elevated: true}, args: "--silent --desktop", code: 87, want: "close"},
+		{name: "names a program", f: fake{elevated: true}, args: "--silent --radlib-uninstall --id org.example.Other", code: 87, want: "close"},
+		{name: "setup does not uninstall", f: fake{elevated: true}, args: "--silent --radlib-uninstall", code: 87, want: "close"},
+
+		{name: "uninstall", un: true, f: fake{elevated: true, old: installed("1.2"), answers: []string{"yes", "no"}}, args: "--radlib-uninstall",
+			want: "prepare|place|ask Uninstall Pad?|busy Uninstalling Pad|uninstall org.example.Pad|cleanup org.example.Pad|ask Pad is uninstalled|close"},
+		{name: "uninstall, double-click", un: true, f: fake{elevated: true, old: installed("1.2"), answers: []string{"no"}}, code: 1602,
+			want: "prepare|place|ask Uninstall Pad?|close"},
+		{name: "uninstall elsewhere", un: true, f: fake{elevated: true, old: installed("1.2")}, away: boom, args: "--silent", code: 1, want: "prepare|place|close"},
+		{name: "uninstall without rights", un: true, f: fake{old: installed("1.2")}, args: "--silent", code: 5, want: "close"},
+		{name: "uninstall another", un: true, f: fake{elevated: true, old: installed("1.2")}, args: "--silent --id org.example.Other", code: 87, want: "close"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := tc.f
+			f.t = t
+			f.all = &allUsers{
+				prepare: func() error { f.add("prepare"); return tc.prep },
+				inPlace: func() error { f.add("place"); return tc.away },
+			}
+			if tc.un {
+				f.all.id = "org.example.Pad"
+			}
+			code := f.run(strings.Fields(tc.args)...)
+			if got := strings.Join(f.log, "|"); code != tc.code || got != tc.want {
+				t.Errorf("exit code %d, want %d\n%s\nwant\n%s\n%s", code, tc.code, got, tc.want, f.stderr.String())
+			}
+			for _, p := range f.pages {
+				if strings.Contains(p.text, "your user account") || p.check != "" || strings.HasPrefix(p.yes, "Open") {
+					t.Errorf("page for one user: %+v", p)
+				}
+			}
+			if f.opt != nil && (f.opt.UninstallArgs != nil || f.opt.DesktopShortcut) {
+				t.Errorf("%+v", f.opt)
+			}
+		})
 	}
 }

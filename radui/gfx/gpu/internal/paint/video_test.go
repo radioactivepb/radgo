@@ -333,6 +333,10 @@ func TestVideoFilms(t *testing.T) {
 	// At rest one stays, and none when others were drawn for long.
 	p.mu.Lock()
 	p.restIn = 50 * time.Millisecond
+	if p.resting != nil {
+		p.resting.Stop()
+		p.resting = nil
+	}
 	p.mu.Unlock()
 	show(g)
 	for end := time.Now().Add(5 * time.Second); films() > 1 && time.Now().Before(end); {

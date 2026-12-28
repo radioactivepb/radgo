@@ -19,6 +19,9 @@ const (
 type Params struct {
 	SPS []*SPS
 	PPS []*PPS // those whose SPS is there too
+	// Units are the NAL units that they are from, for decoders that take a
+	// byte stream.
+	Units [][]byte
 }
 
 // Picture is a frame or a field to decode.
@@ -178,16 +181,16 @@ func (d *Decoder) Params() *Params {
 		return d.params
 	}
 	p := new(Params)
-	for _, s := range d.sps {
+	for i, s := range d.sps {
 		if s != nil {
-			p.SPS = append(p.SPS, s)
+			p.SPS, p.Units = append(p.SPS, s), append(p.Units, d.spsNAL[i])
 		}
 	}
 	for id := range 256 {
 		if nal := d.pps[uint8(id)]; nal != nil {
 			// A broken one matters only to the slices that name it.
 			if x, err := ParsePPS(nal, func(id uint8) *SPS { return d.sps[id] }); err == nil {
-				p.PPS = append(p.PPS, x)
+				p.PPS, p.Units = append(p.PPS, x), append(p.Units, nal)
 			}
 		}
 	}

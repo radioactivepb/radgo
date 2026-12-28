@@ -22,6 +22,14 @@
 //		}
 //	}
 //
+// # Components
+//
+// On Linux, where no graphics card decodes H.264, a library that the user has
+// installed can: OpenH264, whose maker pays the patent fees for it. Its licence
+// asks an app for a switch, a line of text next to it and the licence's text, so
+// Open uses it only if [Options].Allow says so; see [Component]. It is slower
+// than the other decoders and not exact.
+//
 // # Status
 //
 // Experimental: new in 1.3 and not yet tried on many machines.
@@ -59,6 +67,10 @@ type Options struct {
 	// OnlySoftware uses decoders that run on the processor, for tests and
 	// for graphics cards that decode wrongly.
 	OnlySoftware bool
+	// Allow is asked before Open uses a [Component], with its ID, and says
+	// whether the app's user has it turned on. Nil allows none: an app has to
+	// do what the component's licence asks of it first.
+	Allow func(id string) bool
 }
 
 // Info says what decodes.
@@ -100,6 +112,9 @@ func Open(t media.Track, o *Options) (*Decoder, error) {
 	b, err := openSystem(t, *o)
 	if err != nil && t.Codec == media.CodecAV1 && !o.OnlyHardware {
 		b, err = openAV1(t)
+	}
+	if err != nil && !o.OnlyHardware {
+		b, err = openComponent(t, *o, err)
 	}
 	if err != nil {
 		if !errors.Is(err, ErrUnsupported) {

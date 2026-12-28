@@ -116,7 +116,7 @@ func deblockNEON(q0 *uint16, stride, size int, l *DeblockLimits) bool
 func transposeNEON(dst *uint16, ds int, src *uint16, ss int)
 
 // DeblockH filters the 8 samples from pix[pos] and those above them, across a
-// horizontal edge. size is 4, 8 or 16.
+// horizontal edge. size is 4, 8 or 16, or 6 for the edges of VP8's macroblocks.
 func DeblockH(pix []uint16, pos, stride, size int, l *DeblockLimits) {
 	reach := max(4, size/2)
 	_, _ = pix[pos-reach*stride], pix[pos+(reach-1)*stride+7]

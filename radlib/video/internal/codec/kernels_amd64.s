@@ -508,7 +508,8 @@ p32:
 // X0 to X7 are p3 to q3 as they were, X13 is where the region is flat, X14
 // where the variance is high, X15 what is filtered at all. The narrow filter
 // writes first, as if where another one is used nothing had to change; each
-// wider one replaces samples where its region is flat.
+// wider one replaces samples where its region is flat. At outer is the filter
+// of size 6.
 TEXT ·deblockAVX2(SB), NOSPLIT, $0-33
 	MOVQ q0+0(FP), DI
 	MOVQ stride+8(FP), SI
@@ -574,6 +575,8 @@ TEXT ·deblockAVX2(SB), NOSPLIT, $0-33
 	VPXOR X12, X15, X15
 	CMPQ CX, $4
 	JEQ small
+	CMPQ CX, $6
+	JEQ outer
 	VPSUBUSW X3, X1, X10
 	VPSUBUSW X1, X3, X9
 	VPOR X9, X10, X10
@@ -902,6 +905,66 @@ eight:
 	VPSRLW $3, X8, X15
 	VPBLENDVB X13, (DI)(SI*2), X15, X15
 	VMOVDQU X15, (DI)(SI*2)
+	JMP done
+outer:
+	VPSUBW X5, X2, X8
+	VPMAXSW 64(DX), X8, X8
+	VPMINSW 80(DX), X8, X8
+	VPSUBW X3, X4, X9
+	VPADDW X9, X8, X8
+	VPADDW X9, X9, X9
+	VPADDW X9, X8, X8
+	VPMAXSW 64(DX), X8, X8
+	VPMINSW 80(DX), X8, X8
+	VPAND X15, X8, X8
+	VPAND X14, X8, X9
+	VPANDN X8, X14, X8
+	VPADDW 128(DX), X9, X10
+	VPMINSW 80(DX), X10, X10
+	VPSRAW $3, X10, X10
+	VPADDW 112(DX), X9, X9
+	VPMINSW 80(DX), X9, X9
+	VPSRAW $3, X9, X9
+	VPCMPEQW X11, X11, X11
+	VPSRLW $10, X11, X11
+	VPSLLW $3, X8, X13
+	VPADDW X13, X8, X8
+	VPADDW X11, X8, X12
+	VPSRAW $7, X12, X12
+	VPADDW X8, X8, X13
+	VPADDW X11, X13, X0
+	VPSRAW $7, X0, X0
+	VPADDW X8, X13, X13
+	VPADDW X11, X13, X13
+	VPSRAW $7, X13, X13
+	VPADDW X13, X10, X10
+	VPADDW X13, X9, X9
+	VPXOR X7, X7, X7
+	VMOVDQU 96(DX), X8
+	VPADDW X12, X1, X1
+	VPMAXSW X7, X1, X1
+	VPMINSW X8, X1, X1
+	VMOVDQU X1, (R10)(SI*1)
+	VPADDW X0, X2, X2
+	VPMAXSW X7, X2, X2
+	VPMINSW X8, X2, X2
+	VMOVDQU X2, (R10)(SI*2)
+	VPADDW X9, X3, X3
+	VPMAXSW X7, X3, X3
+	VPMINSW X8, X3, X3
+	VMOVDQU X3, (R10)(R9*1)
+	VPSUBW X10, X4, X4
+	VPMAXSW X7, X4, X4
+	VPMINSW X8, X4, X4
+	VMOVDQU X4, (DI)
+	VPSUBW X0, X5, X5
+	VPMAXSW X7, X5, X5
+	VPMINSW X8, X5, X5
+	VMOVDQU X5, (DI)(SI*1)
+	VPSUBW X12, X6, X6
+	VPMAXSW X7, X6, X6
+	VPMINSW X8, X6, X6
+	VMOVDQU X6, (DI)(SI*2)
 done:
 	MOVB $1, ret+32(FP)
 	RET

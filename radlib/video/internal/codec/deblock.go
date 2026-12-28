@@ -1,7 +1,9 @@
 package codec
 
 // The deblocking filter of VP9 (section 8.8.5 of its specification) for 8
-// samples along an edge.
+// samples along an edge. Its narrow filter is that of VP8 inside macroblocks;
+// size 6 is the one of VP8 between them (section 15.3 of RFC 6386), for 8 bits
+// only.
 
 // DeblockLimits are how strong an edge is filtered, and the constants of a
 // bit depth, each 8 times for the vectors.
@@ -41,7 +43,7 @@ func abs32(x int32) int32 {
 
 // deblockGo filters 8 samples along an edge; pix[pos] is the first after it,
 // pix[pos-step] the one across, pix[pos+along] the next. size is 4, 8 or 16,
-// the largest filter that may be used. It reads 4 samples to each side of the
+// the largest filter that may be used, or 6. It reads 4 samples to each side of the
 // edge, 8 with size 16.
 func deblockGo(pix []uint16, pos, step, along, size int, l *DeblockLimits) {
 	limit, blimit, thresh, one := int32(l.limit[0]), int32(l.blimit[0]), int32(l.thresh[0]), int32(l.one[0])
@@ -53,7 +55,18 @@ func deblockGo(pix []uint16, pos, step, along, size int, l *DeblockLimits) {
 			abs32(p0-q0)*2+abs32(p1-q1)>>1 > blimit {
 			continue
 		}
-		if size == 4 || max(dp, dq, abs32(p2-p0), abs32(q2-q0), abs32(p3-p0), abs32(q3-q0)) > one {
+		if size == 6 && dp <= thresh && dq <= thresh {
+			lo, hi, top := int32(l.lo[0]), int32(l.hi[0]), int32(l.top[0])
+			f := max(lo, min(hi, p1-q1))
+			f = max(lo, min(hi, f+3*(q0-p0)))
+			for i, v := range [3][2]int32{{p0, q0}, {p1, q1}, {p2, q2}} {
+				a := (f*int32(27-9*i) + 63) >> 7
+				pix[pos-(i+1)*step] = uint16(max(0, min(top, v[0]+a)))
+				pix[pos+i*step] = uint16(max(0, min(top, v[1]-a)))
+			}
+			continue
+		}
+		if size == 4 || size == 6 || max(dp, dq, abs32(p2-p0), abs32(q2-q0), abs32(p3-p0), abs32(q3-q0)) > one {
 			// The narrow filter.
 			lo, hi, top := int32(l.lo[0]), int32(l.hi[0]), int32(l.top[0])
 			hev := dp > thresh || dq > thresh

@@ -605,6 +605,8 @@ TEXT ·deblockNEON(SB), NOSPLIT, $0-33
 	WORD $0x4e020cfa // dup v26.8h, w7
 	WORD $0x6e3e1f5a // eor v26.16b, v26.16b, v30.16b
 	WORD $0x6e3d1fbd // eor v29.16b, v29.16b, v29.16b
+	CMP $6, R2
+	BEQ douter
 	CMP $4, R2
 	BNE dflat
 	WORD $0x6e3c1f9c // eor v28.16b, v28.16b, v28.16b
@@ -875,6 +877,60 @@ dwrite:
 	MOVD $1, R7
 	MOVB R7, ret+32(FP)
 	RET
+douter:
+	WORD $0x6e6984c0 // sub v0.8h, v6.8h, v9.8h
+	WORD $0x4e746400 // smax v0.8h, v0.8h, v20.8h
+	WORD $0x4e756c00 // smin v0.8h, v0.8h, v21.8h
+	WORD $0x6e678501 // sub v1.8h, v8.8h, v7.8h
+	WORD $0x4e618400 // add v0.8h, v0.8h, v1.8h
+	WORD $0x4e618421 // add v1.8h, v1.8h, v1.8h
+	WORD $0x4e618400 // add v0.8h, v0.8h, v1.8h
+	WORD $0x4e746400 // smax v0.8h, v0.8h, v20.8h
+	WORD $0x4e756c00 // smin v0.8h, v0.8h, v21.8h
+	WORD $0x4e3a1c00 // and v0.16b, v0.16b, v26.16b
+	WORD $0x4e7b1c03 // bic v3.16b, v0.16b, v27.16b
+	WORD $0x4e3b1c00 // and v0.16b, v0.16b, v27.16b
+	WORD $0x4e778401 // add v1.8h, v0.8h, v23.8h
+	WORD $0x4e788402 // add v2.8h, v0.8h, v24.8h
+	WORD $0x4e756c21 // smin v1.8h, v1.8h, v21.8h
+	WORD $0x4e756c42 // smin v2.8h, v2.8h, v21.8h
+	WORD $0x4f1d0421 // sshr v1.8h, v1.8h, #3
+	WORD $0x4f1d0442 // sshr v2.8h, v2.8h, #3
+	MOVD $63, R7
+	WORD $0x4e020cfe // dup v30.8h, w7
+	WORD $0x4f135460 // shl v0.8h, v3.8h, #3
+	WORD $0x4e608463 // add v3.8h, v3.8h, v0.8h
+	WORD $0x4e63847a // add v26.8h, v3.8h, v3.8h
+	WORD $0x4e63875b // add v27.8h, v26.8h, v3.8h
+	WORD $0x4e7e8463 // add v3.8h, v3.8h, v30.8h
+	WORD $0x4f190463 // sshr v3.8h, v3.8h, #7
+	WORD $0x4e7e875a // add v26.8h, v26.8h, v30.8h
+	WORD $0x4f19075a // sshr v26.8h, v26.8h, #7
+	WORD $0x4e7e877b // add v27.8h, v27.8h, v30.8h
+	WORD $0x4f19077b // sshr v27.8h, v27.8h, #7
+	WORD $0x6e3f1fff // eor v31.16b, v31.16b, v31.16b
+	WORD $0x4e7b8421 // add v1.8h, v1.8h, v27.8h
+	WORD $0x4e7b8442 // add v2.8h, v2.8h, v27.8h
+	WORD $0x4e6184e1 // add v1.8h, v7.8h, v1.8h
+	WORD $0x6e628502 // sub v2.8h, v8.8h, v2.8h
+	WORD $0x4e7a84c0 // add v0.8h, v6.8h, v26.8h
+	WORD $0x6e63855b // sub v27.8h, v10.8h, v3.8h
+	WORD $0x4e6384bc // add v28.8h, v5.8h, v3.8h
+	WORD $0x6e7a8523 // sub v3.8h, v9.8h, v26.8h
+	WORD $0x4ebc1f9a // orr v26.16b, v28.16b, v28.16b
+	WORD $0x4e7f675a // smax v26.8h, v26.8h, v31.8h
+	WORD $0x4e766f5a // smin v26.8h, v26.8h, v22.8h
+	WORD $0x4e7f6400 // smax v0.8h, v0.8h, v31.8h
+	WORD $0x4e766c00 // smin v0.8h, v0.8h, v22.8h
+	WORD $0x4e7f6421 // smax v1.8h, v1.8h, v31.8h
+	WORD $0x4e766c21 // smin v1.8h, v1.8h, v22.8h
+	WORD $0x4e7f6442 // smax v2.8h, v2.8h, v31.8h
+	WORD $0x4e766c42 // smin v2.8h, v2.8h, v22.8h
+	WORD $0x4e7f6463 // smax v3.8h, v3.8h, v31.8h
+	WORD $0x4e766c63 // smin v3.8h, v3.8h, v22.8h
+	WORD $0x4e7f677b // smax v27.8h, v27.8h, v31.8h
+	WORD $0x4e766f7b // smin v27.8h, v27.8h, v22.8h
+	B dwrite
 dnone:
 	MOVB ZR, ret+32(FP)
 	RET

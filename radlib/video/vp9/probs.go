@@ -1,6 +1,9 @@
 package vp9
 
-import hdr "git.radon.win/radon/radgo/radlib/video/internal/vp9"
+import (
+	"git.radon.win/radon/radgo/radlib/video/internal/codec"
+	hdr "git.radon.win/radon/radgo/radlib/video/internal/vp9"
+)
 
 // probTables are the probability tables, what a frame context saves.
 type probTables struct {
@@ -85,29 +88,29 @@ type compressedHeader struct {
 	compVarRef    [2]int8
 }
 
-func diffUpdate(b *boolDecoder, probs []uint8) {
+func diffUpdate(b *codec.BoolDecoder, probs []uint8) {
 	for i := range probs {
-		if b.read(252) != 0 {
+		if b.Read(252) != 0 {
 			probs[i] = invRemapProb(termSubexp(b), probs[i])
 		}
 	}
 }
 
-func termSubexp(b *boolDecoder) int {
-	if b.literal(1) == 0 {
-		return b.literal(4)
+func termSubexp(b *codec.BoolDecoder) int {
+	if b.Literal(1) == 0 {
+		return b.Literal(4)
 	}
-	if b.literal(1) == 0 {
-		return b.literal(4) + 16
+	if b.Literal(1) == 0 {
+		return b.Literal(4) + 16
 	}
-	if b.literal(1) == 0 {
-		return b.literal(5) + 32
+	if b.Literal(1) == 0 {
+		return b.Literal(5) + 32
 	}
-	v := b.literal(7)
+	v := b.Literal(7)
 	if v < 65 {
 		return v + 64
 	}
-	return v<<1 - 1 + b.literal(1)
+	return v<<1 - 1 + b.Literal(1)
 }
 
 func invRemapProb(delta int, prob uint8) uint8 {
@@ -129,10 +132,10 @@ func invRecenter(v, m int) int {
 	return m + v>>1
 }
 
-func updateMvProbs(b *boolDecoder, probs []uint8) {
+func updateMvProbs(b *codec.BoolDecoder, probs []uint8) {
 	for i := range probs {
-		if b.read(252) != 0 {
-			probs[i] = uint8(b.literal(7)<<1 | 1)
+		if b.Read(252) != 0 {
+			probs[i] = uint8(b.Literal(7)<<1 | 1)
 		}
 	}
 }
@@ -140,14 +143,14 @@ func updateMvProbs(b *boolDecoder, probs []uint8) {
 // readCompressedHeader is compressed_header (6.3): it brings the
 // probabilities of p up to date.
 func readCompressedHeader(data []byte, h *hdr.Header, p *probTables) (c compressedHeader, err error) {
-	var b boolDecoder
-	if err = b.init(data); err != nil {
+	var b codec.BoolDecoder
+	if err = initBool(&b, data); err != nil {
 		return
 	}
 	if !h.Lossless {
-		c.txMode = b.literal(2)
+		c.txMode = b.Literal(2)
 		if c.txMode == 3 {
-			c.txMode += b.literal(1)
+			c.txMode += b.Literal(1)
 		}
 	}
 	if c.txMode == txModeSelect {
@@ -158,7 +161,7 @@ func readCompressedHeader(data []byte, h *hdr.Header, p *probTables) (c compress
 		}
 	}
 	for size := 0; size <= min(c.txMode, tx32x32); size++ {
-		if b.literal(1) == 0 {
+		if b.Literal(1) == 0 {
 			continue
 		}
 		for i := range p.coef[size] {
@@ -190,8 +193,8 @@ func readCompressedHeader(data []byte, h *hdr.Header, p *probTables) (c compress
 	diffUpdate(&b, p.isInter[:])
 	bias := func(ref int8) uint8 { return h.RefFrameSignBias >> uint(ref) & 1 }
 	if bias(goldenFrame) != bias(lastFrame) || bias(altrefFrame) != bias(lastFrame) {
-		if b.literal(1) != 0 {
-			c.referenceMode = compoundReference + b.literal(1)
+		if b.Literal(1) != 0 {
+			c.referenceMode = compoundReference + b.Literal(1)
 		}
 		switch {
 		case bias(lastFrame) == bias(goldenFrame):

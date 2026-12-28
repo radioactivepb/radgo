@@ -337,7 +337,7 @@ func deblock(p func(string, ...any)) {
 	p("\tMOVD $-1, R7\n\t@ dup v26.8h, w7\n")
 	bits("eor", 26, 26, 30)
 	bits("eor", 29, 29, 29)
-	p("\tCMP $4, R2\n\tBNE dflat\n")
+	p("\tCMP $6, R2\n\tBEQ douter\n\tCMP $4, R2\n\tBNE dflat\n")
 	bits("eor", 28, 28, 28)
 	p("\tB dnarrow\ndflat:\n")
 	most(28, [2]int{p2, p0}, [2]int{q2, q0}, [2]int{p3, p0}, [2]int{q3, q0})
@@ -478,7 +478,51 @@ func deblock(p func(string, ...any)) {
 	for _, v := range []int{26, 0, 1, 2, 3, 27} {
 		p("\tADD R1, R4\n\t@ str q%d, [x4]\n", v)
 	}
-	p("\tMOVD $1, R7\n\tMOVB R7, ret+32(FP)\n\tRET\ndnone:\n\tMOVB ZR, ret+32(FP)\n\tRET\n\n")
+	p("\tMOVD $1, R7\n\tMOVB R7, ret+32(FP)\n\tRET\n")
+
+	// The filter of size 6: v0 is what of the difference the narrow filter
+	// gets, v3 the rest.
+	p("douter:\n")
+	h("sub", 0, p1, q1)
+	h("smax", 0, 0, lo)
+	h("smin", 0, 0, hi)
+	h("sub", 1, q0, p0)
+	h("add", 0, 0, 1)
+	h("add", 1, 1, 1)
+	h("add", 0, 0, 1)
+	h("smax", 0, 0, lo)
+	h("smin", 0, 0, hi)
+	bits("and", 0, 0, 26)
+	bits("bic", 3, 0, 27)
+	bits("and", 0, 0, 27)
+	h("add", 1, 0, three)
+	h("add", 2, 0, four)
+	h("smin", 1, 1, hi)
+	h("smin", 2, 2, hi)
+	p("\t@ sshr v1.8h, v1.8h, #3\n\t@ sshr v2.8h, v2.8h, #3\n")
+	p("\tMOVD $63, R7\n\t@ dup v30.8h, w7\n\t@ shl v0.8h, v3.8h, #3\n")
+	h("add", 3, 3, 0)   // 9 times
+	h("add", 26, 3, 3)  // 18 times
+	h("add", 27, 26, 3) // 27 times
+	for _, v := range []int{3, 26, 27} {
+		h("add", v, v, 30)
+		p("\t@ sshr v%d.8h, v%d.8h, #7\n", v, v)
+	}
+	bits("eor", 31, 31, 31)
+	h("add", 1, 1, 27)
+	h("add", 2, 2, 27)
+	h("add", 1, p0, 1)
+	h("sub", 2, q0, 2)
+	h("add", 0, p1, 26)
+	h("sub", 27, q2, 3)
+	h("add", 28, p2, 3)
+	h("sub", 3, q1, 26)
+	bits("orr", 26, 28, 28)
+	for _, v := range []int{26, 0, 1, 2, 3, 27} {
+		put(v)
+	}
+	p("\tB dwrite\n")
+	p("dnone:\n\tMOVB ZR, ret+32(FP)\n\tRET\n\n")
 
 	p("// func transposeNEON(dst *uint16, ds int, src *uint16, ss int)\n")
 	p("TEXT ·transposeNEON(SB), NOSPLIT, $0-32\n")

@@ -1,5 +1,7 @@
 package vp9
 
+import "git.radon.win/radon/radgo/radlib/video/internal/codec"
+
 // The trees of the syntax elements (9.3.1). A positive number is the index of
 // the next node, the others are values, negated.
 
@@ -122,3 +124,15 @@ const (
 	segLvlRefFrame
 	segLvlSkip
 )
+
+// initBool is init_bool over data.
+func initBool(b *codec.BoolDecoder, data []byte) error {
+	if len(data) == 0 {
+		return invalid("no data for the symbols")
+	}
+	b.Init(data)
+	if b.Read(128) != 0 {
+		return invalid("marker bit is set")
+	}
+	return nil
+}

@@ -25,7 +25,7 @@ func Cdef(dst []uint16, ds int, src []uint16, pos, ss, w, h int, p *CdefParams) 
 func PackBytes(dst []byte, src []uint16) { packBytesGo(dst, src) }
 
 // DeblockH filters the 8 samples from pix[pos] and those above them, across a
-// horizontal edge. size is 4, 8 or 16.
+// horizontal edge. size is 4, 8 or 16, or 6 for the edges of VP8's macroblocks.
 func DeblockH(pix []uint16, pos, stride, size int, l *DeblockLimits) {
 	deblockGo(pix, pos, stride, 1, size, l)
 }

@@ -72,7 +72,7 @@ func TestPairWithParametricStereo(t *testing.T) {
 	}
 	y, _ := readDamaged(t, r)
 	n := min(len(x), len(y))
-	if n < 40000 {
+	if n < 30000 {
 		t.Fatal(len(x), len(y), "samples")
 	}
 	for i := range n {

@@ -26,59 +26,63 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - app/update (Experimental): `Updater.Elevate` and `Updater.ServeHelper` update a program that only an administrator can replace, such as one in Program Files or /opt, with the system's own prompt (#77). The manifest needs `file_size` and `file_sha256` for that.
 - sys/elevate (Experimental): `CheckPath` tells beforehand whether a program may be started with administrator rights (#77).
 - video/av1 (Experimental): `Decoder.Push` and `Drain` decode for playback. They don't wait for the frame, give 8-bit samples as bytes (`Frame.Planes`, `Strides`, `Tag`), and `Frame.Release` gives the memory back. `Decoder.Threads` limits the goroutines (#705).
-- radlib/font/outlinetext: Recognizer.Advance, Recognizer.Outlines and Outline, ArialAdvance, Bundled and Run.Width; bundled DejaVu Sans Condensed faces, by which an importing program grows by about 190 KB (#627).
-- radlib/image/jpx (Experimental): New package, a JPEG 2000 (ITU-T T.800) decoder for JP2 files and bare codestreams: part 1 at up to 16 bits, with palettes, opacity, gray, RGB, sYCC and CMYK, and limits for pixels, memory and time (#620).
-- radlib/doc/pdf: Reader.DecodeImage decodes JPXDecode images, with the PDF's colour space or their own, SMaskInData, soft and stencil masks and colour keys (#620).
-- radlib/video/vp9 (Experimental): New package, a VP9 decoder in Go for all profiles, bit for bit that of libvpx, 1080p at 180 to 275 frames a second on four cores (#713).
-- radlib/media/aiff (Experimental): New package for AIFF and AIFF-C files (#716).
-- radlib/media/caf (Experimental): New package for Apple's Core Audio Format container (#716).
-- radlib/media/mp3: Plays MPEG audio Layers I and II, as .mp1 and .mp2 files and as tracks (#716).
-- radlib/media/wav: NewTrackReader (Experimental) plays uncompressed, A-law and mu-law tracks of MOV, MP4, Matroska and CAF; media.PCMFormat.Signed (Experimental) (#716).
-- radlib/video/vp8 (Experimental): New package, a VP8 decoder in Go, bit for bit that of libvpx, for older WebM files and video calls (#713).
-- radlib/app/build, app/install (Experimental): WindowsInstallerOptions.AllUsers makes a setup program that installs in Program Files for everybody, with administrator rights, and updates, repairs and uninstalls; install.InstallAllUsers, UninstallAllUsers, FindAllUsers and ErrNotElevated, setup.MainAllUsers and MainAllUsersUninstall (#76).
-- radlib/sys/assoc, sys/elevate, sys/win32 (Experimental): assoc.RegisterAllUsers, UnregisterAllUsers and CheckAllUsers; elevate.CheckFolder; win32.FOLDERID_ProgramFiles, FOLDERID_CommonPrograms and FOLDERID_ProgramData (#76).
-- radlib/media/audio/dsp (Experimental): Equalizer, a graphic or parametric equalizer that can change while playing (#712).
-- radlib/media/audio/dsp (Experimental): Tap, Spectrum and Levels for level meters and visualizers that match what is heard (#712).
-- radlib/media/alac (Experimental): New package, an Apple Lossless decoder: 16 to 32 bits, 1 to 8 channels, exact seeks. media.CodecALAC, and Track.ExactEnd (Experimental), which says that Duration is exact to the sample (#717).
-- radlib/media/mp4, media/matroska, media/caf: Apple Lossless tracks, which mp4 also writes; mp4 reads files with their index in front from a plain io.Reader (#717).
+- font/outlinetext: Recognizer.Advance, Recognizer.Outlines and Outline, ArialAdvance, Bundled and Run.Width; bundled DejaVu Sans Condensed faces, by which an importing program grows by about 190 KB (#627).
+- image/jpx (Experimental): New package, a JPEG 2000 (ITU-T T.800) decoder for JP2 files and bare codestreams: part 1 at up to 16 bits, with palettes, opacity, gray, RGB, sYCC and CMYK, and limits for pixels, memory and time (#620).
+- doc/pdf: Reader.DecodeImage decodes JPXDecode images, with the PDF's colour space or their own, SMaskInData, soft and stencil masks and colour keys (#620).
+- video/vp9 (Experimental): New package, a VP9 decoder in Go for all profiles, bit for bit that of libvpx, 1080p at 180 to 275 frames a second on four cores (#713).
+- media/aiff (Experimental): New package for AIFF and AIFF-C files (#716).
+- media/caf (Experimental): New package for Apple's Core Audio Format container (#716).
+- media/mp3: Plays MPEG audio Layers I and II, as .mp1 and .mp2 files and as tracks (#716).
+- media/wav: NewTrackReader (Experimental) plays uncompressed, A-law and mu-law tracks of MOV, MP4, Matroska and CAF; media.PCMFormat.Signed (Experimental) (#716).
+- video/vp8 (Experimental): New package, a VP8 decoder in Go, bit for bit that of libvpx, for older WebM files and video calls (#713).
+- app/build, app/install (Experimental): WindowsInstallerOptions.AllUsers makes a setup program that installs in Program Files for everybody, with administrator rights, and updates, repairs and uninstalls; install.InstallAllUsers, UninstallAllUsers, FindAllUsers and ErrNotElevated, setup.MainAllUsers and MainAllUsersUninstall (#76).
+- sys/assoc, sys/elevate, sys/win32 (Experimental): assoc.RegisterAllUsers, UnregisterAllUsers and CheckAllUsers; elevate.CheckFolder; win32.FOLDERID_ProgramFiles, FOLDERID_CommonPrograms and FOLDERID_ProgramData (#76).
+- media/audio/dsp (Experimental): Equalizer, a graphic or parametric equalizer that can change while playing (#712).
+- media/audio/dsp (Experimental): Tap, Spectrum and Levels for level meters and visualizers that match what is heard (#712).
+- media/alac (Experimental): New package, an Apple Lossless decoder: 16 to 32 bits, 1 to 8 channels, exact seeks. media.CodecALAC, and Track.ExactEnd (Experimental), which says that Duration is exact to the sample (#717).
+- media/mp4, media/matroska, media/caf: Apple Lossless tracks, which mp4 also writes; mp4 reads files with their index in front from a plain io.Reader (#717).
 - media/subtitle (Experimental): SRT, WebVTT and ASS/SSA subtitles, from files and from tracks of video files, as timed cues (#720).
 - media: Chapter, Track.Forced and the codec names CodecAC3, CodecEAC3 and CodecASS (Experimental, #720).
 - media/mp4, media/matroska: Chapters gives a file's chapters; media/mp4 also has the movie's Title (Experimental, #720).
 - media/mpegts (Experimental): MPEG transport streams (.ts, .m2ts and the segments of HTTP live streams), with seeking (#720).
 - media/aac (Experimental): AAC sound: AAC-LC, HE-AAC and HE-AAC v2, mono to 7.1, from .m4a, .mp4, .caf and .aac files and from the tracks of videos, with exact seeks (#718).
 - media/player (Experimental): plays video and sound files in a few lines: it decodes ahead, plays the sound and gives the picture that belongs to the moment, with exact and fast seeking, single steps, speed, volume and choice of tracks (#721). It opens what media/demux does and sound files, gives the subtitles of a file or of a script beside it (Cues, AddSubtitles) and its title and chapters.
-- radlib/media/avi: new (Experimental), reads AVI files, those over 2 GB included, and seeks in them with or without an index.
-- radlib/media/demux: new (Experimental), opens MP4, Matroska, WebM, Ogg, MPEG transport streams and AVI by what is in the file, and gives title, chapters and duration.
-- radlib/media: CodecMPEG1 and CodecMPEG2, used by the MP4, Matroska, transport stream and AVI readers. MP4 files called such a track "mp4v" before, Matroska files "V_MPEG1" or "V_MPEG2".
-- radlib/net/download: ReaderOptions.ReadAhead (Experimental) fetches ahead while reads go forward, so that a player reading a web address doesn't wait at every block.
-- radlib/video: new (Experimental), video frames with their colours, drawn without a graphics card, HDR included (#706).
-- radlib/video/decode: new (Experimental), decodes video with the system's decoder: H.264, H.265, VP9 and AV1 with VideoToolbox on macOS, Media Foundation and Direct3D 11 on Windows (H.265, VP9 and AV1 need the video extensions from the Microsoft Store) and Vulkan Video on Linux (Vulkan 1.3). Without one, VP9, VP8 and AV1 are decoded by video/vp9, vp8 and av1 (#706).
-- radlib/video/decode: on Linux, H.264 without a decoder in the graphics card plays through the OpenH264 library that the user has installed, if the app allows it (Components, Options.Allow). An app has to show Cisco's credit, a switch and the licence's text (#713).
+- media/player/remote (Experimental): plays a file or an HTTP Live Streaming stream from a web address (#721).
+- media/player: Options.ReadAhead and Buffered for slow sources, Options.Closer, and seeks forward that stay within what was read take no new reading (#721).
+- media/avi: new (Experimental), reads AVI files, those over 2 GB included, and seeks in them with or without an index.
+- media/demux: new (Experimental), opens MP4, Matroska, WebM, Ogg, MPEG transport streams and AVI by what is in the file, and gives title, chapters and duration.
+- media: CodecMPEG1 and CodecMPEG2, used by the MP4, Matroska, transport stream and AVI readers. MP4 files called such a track "mp4v" before, Matroska files "V_MPEG1" or "V_MPEG2".
+- net/download: ReaderOptions.ReadAhead (Experimental) fetches ahead while reads go forward, so that a player reading a web address doesn't wait at every block.
+- video: new (Experimental), video frames with their colours, drawn without a graphics card, HDR included (#706).
+- video/decode: new (Experimental), decodes video with the system's decoder: H.264, H.265, VP9 and AV1 with VideoToolbox on macOS, Media Foundation and Direct3D 11 on Windows (H.265, VP9 and AV1 need the video extensions from the Microsoft Store) and Vulkan Video on Linux (Vulkan 1.3). Without one, VP9, VP8 and AV1 are decoded by video/vp9, vp8 and av1 (#706).
+- video/decode: on Linux, H.264 without a decoder in the graphics card plays through the OpenH264 library that the user has installed, if the app allows it (Components, Options.Allow). An app has to show Cisco's credit, a switch and the licence's text (#713).
+- media/hls: new (Experimental), plays HTTP Live Streaming: transport stream, fragmented MP4 and sound-only segments, the variant and the language an app picks, WebVTT subtitles, live streams, seeking, AES-128. Streams with DRM are refused.
 
 #### Changed
 
 - text/vt: `ImageView.Col` is the column of a picture in the view asked for, and `Screen.Images` gives a placement the same pointer in every call, so a front end can keep what it scaled by it (#697).
 - app/update: when a swap on Windows fails and cannot be undone, the error says where the old program is now.
 - video/av1: decodes 14 to 26 times as fast: on all cores, several frames at once, with AVX2 and NEON code. 1080p runs at 44 to 114 frames a second on four 2.1 GHz cores (3 to 4 before). The build tag `purego` leaves the vector code out (#705).
-- radlib/font/outlinetext: Lettering in a typeface unlike the templates is now mostly left as drawn, and words with a lost sign are left out (#627).
-- radlib/font/outlinetext: Better reading of dots and accents, underscores, percent signs, narrow and wide lettering, short lines, cut letters and decimal points (#627).
-- radlib/media/mp3, media/flac, media/vorbis, media/opus: Faster with the same output: MP3 1.5 to 1.6 times, FLAC 1.3 to 1.6 times, Vorbis up to 1.3 times, Opus 1.1 to 1.3 times (#715).
-- radlib/media/mp4: Uncompressed tracks have the codec "pcm" with Track.PCM set, no longer the file's own names "sowt", "twos" and so on, and their packets hold up to 1,024 frames, so long ones open and read far faster (#716).
-- radlib/image/gfx: DrawImage on a Surface is much faster, with the same pixels: an opaque 1080p copy takes 0.2 ms instead of 6.7, a 1080p to 4K draw 7 ms instead of 217 on four cores (#714).
-- radlib/media/audio/dsp: Resampler is about 6 times as fast (#712).
+- font/outlinetext: Lettering in a typeface unlike the templates is now mostly left as drawn, and words with a lost sign are left out (#627).
+- font/outlinetext: Better reading of dots and accents, underscores, percent signs, narrow and wide lettering, short lines, cut letters and decimal points (#627).
+- media/mp3, media/flac, media/vorbis, media/opus: Faster with the same output: MP3 1.5 to 1.6 times, FLAC 1.3 to 1.6 times, Vorbis up to 1.3 times, Opus 1.1 to 1.3 times (#715).
+- media/mp4: Uncompressed tracks have the codec "pcm" with Track.PCM set, no longer the file's own names "sowt", "twos" and so on, and their packets hold up to 1,024 frames, so long ones open and read far faster (#716).
+- image/gfx: DrawImage on a Surface is much faster, with the same pixels: an opaque 1080p copy takes 0.2 ms instead of 6.7, a 1080p to 4K draw 7 ms instead of 217 on four cores (#714).
+- media/audio/dsp: Resampler is about 6 times as fast (#712).
 - media/mp4: Track.Default says what the file says, where it was always true; track titles, language tags such as "pt-BR" and the languages of QuickTime files are read; chapter tracks are data tracks, no longer subtitles; TTML tracks are no longer called "text" (#720).
 - media/matroska: ASS, AC-3 and E-AC-3 tracks have the codec names "ass", "ac3" and "eac3", where they had Matroska's own IDs; the forced flag is read and written (#720).
-- radlib/net/download: a Reader's request that gets no byte for a minute is given up and tried again; before, it waited for ever. ReaderOptions.IdleTimeout (Experimental) sets the time.
+- net/download: a Reader's request that gets no byte for a minute is given up and tried again; before, it waited for ever. ReaderOptions.IdleTimeout (Experimental) sets the time.
 
 #### Fixed
 
 - video/av1: intra-only frames that take their probabilities from an earlier frame used the default ones for the luma mode (#705).
-- radlib/font/outlinetext: Repeated polygon tags were mixed up, and a panic in a worker did not reach the caller; input with too many polygon pairs gives ErrTooLarge (#627).
-- radlib/media/matroska: The writer refuses signed 8-bit PCM, which Matroska does not have (#716).
-- radlib/sys/assoc: IsDefault on Windows sees a scheme that is registered for all users (#76).
-- radlib/media/mp4: Track.Duration of sound with an edit list is exact, not rounded to the time base of the file (#717).
-- radlib/media/matroska: copying a timed text track from MP4 or QuickTime writes plain text, without the length and styles around it.
-- radlib/media/mp4: fragmented files give their tracks' durations.
+- font/outlinetext: Repeated polygon tags were mixed up, and a panic in a worker did not reach the caller; input with too many polygon pairs gives ErrTooLarge (#627).
+- media/matroska: The writer refuses signed 8-bit PCM, which Matroska does not have (#716).
+- sys/assoc: IsDefault on Windows sees a scheme that is registered for all users (#76).
+- media/mp4: Track.Duration of sound with an edit list is exact, not rounded to the time base of the file (#717).
+- media/matroska: copying a timed text track from MP4 or QuickTime writes plain text, without the length and styles around it.
+- media/mp4: fragmented files give their tracks' durations.
+- sys/dbusapp: the program's name is free when Close returns, so that another copy can start at once.
 
 ### RadUI
 

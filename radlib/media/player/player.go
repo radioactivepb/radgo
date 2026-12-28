@@ -59,6 +59,16 @@ type Options struct {
 	// one that the file wants shown always, if it has any, Off for none.
 	Subtitle int
 
+	// ReadAhead is how much of the file is read ahead; 0 is the same as 2
+	// seconds. A slow source, such as one on the network, needs more. No
+	// more than some 48 MiB are held.
+	ReadAhead time.Duration
+
+	// Closer, if not nil, is closed by Close, which waits for a read of the
+	// file that is under way: that read should end then. If opening fails
+	// it stays open.
+	Closer io.Closer
+
 	// Decode is passed on to decode.Open.
 	Decode *decode.Options
 
@@ -339,6 +349,9 @@ func noPicture() (time.Duration, bool) { return 0, true }
 
 func (p *Player) newFeed(d media.Demuxer) *feed {
 	f := newFeed(d)
+	if p.opt.ReadAhead > 0 {
+		f.ahead = p.opt.ReadAhead
+	}
 	for _, t := range p.tracks {
 		if t.Kind == media.KindSubtitle {
 			f.texts = append(f.texts, t.ID)
@@ -946,6 +959,26 @@ func (p *Player) jump(to seekTo) error {
 	return nil
 }
 
+// Buffered returns up to which moment the file has been read ahead, or 0 if
+// that isn't known.
+func (p *Player) Buffered() time.Duration {
+	p.mu.Lock()
+	fs := [2]*feed{p.feed, p.second}
+	p.mu.Unlock()
+	end, known := time.Duration(math.MaxInt64), false
+	for _, f := range fs {
+		if f != nil {
+			if t, ok := f.buffered(); ok {
+				end, known = min(end, t), true
+			}
+		}
+	}
+	if !known {
+		return 0
+	}
+	return max(end, 0)
+}
+
 // CanSeek reports whether Seek works.
 func (p *Player) CanSeek() bool { return p.can }
 
@@ -1319,6 +1352,10 @@ func (p *Player) Close() error {
 	was := p.closed
 	p.closed = true
 	p.mu.Unlock()
+	var err error
+	if p.opt.Closer != nil && !was {
+		err = p.opt.Closer.Close()
+	}
 	p.poke()
 	<-p.stopped
 	p.helpers.Wait()
@@ -1327,7 +1364,7 @@ func (p *Player) Close() error {
 	}
 	p.changed()
 	if p.closer != nil {
-		return p.closer.Close()
+		err = errors.Join(err, p.closer.Close())
 	}
-	return nil
+	return err
 }

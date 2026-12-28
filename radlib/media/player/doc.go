@@ -39,6 +39,9 @@
 // Subtitles that are text, in the file or in one beside it (AddSubtitles), are
 // what Cues gives. A View draws them. Those that are pictures aren't shown.
 //
+// A file or stream on a web server is opened by package media/player/remote.
+// What is read from anywhere else goes to Open, or to New as a demuxer.
+//
 // # Calls
 //
 // All methods may be called from any goroutine. Play, Pause, Seek and the

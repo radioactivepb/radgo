@@ -279,7 +279,9 @@ func TestAllocs(t *testing.T) {
 		e.Render(64, 64)
 	}
 	frame()
-	if n := testing.AllocsPerRun(50, frame); n > 60 {
+	// 23 on one processor, 47 on four, 87 on 32: some for each part of the
+	// picture, none for its pixels.
+	if n := testing.AllocsPerRun(50, frame); n > 110 {
 		t.Errorf("%v allocations a frame", n)
 	}
 }

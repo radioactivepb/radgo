@@ -366,6 +366,15 @@ const (
 	synchronizeAccess = 0x00100000
 )
 
+func checkPath(p string) error {
+	hp, err := holdPath(p)
+	if err != nil {
+		return err
+	}
+	defer hp.close()
+	return checkWindows(hp, p)
+}
+
 func holdPath(p string) (*heldPath, error) {
 	if err := winPathForm(p); err != nil {
 		return nil, err

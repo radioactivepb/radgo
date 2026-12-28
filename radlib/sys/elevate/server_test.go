@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -462,4 +464,18 @@ func TestCallerLimitedResult(t *testing.T) {
 		t.Errorf("session after it: %q %v", out, err)
 	}
 	h.Close()
+}
+
+// The rule itself has its own tests; this is that CheckPath applies it.
+func TestCheckPath(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "pad.exe")
+	if err := os.WriteFile(p, []byte("MZ"), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckPath(p); err == nil {
+		t.Error("a program in the user's temporary folder passed")
+	}
+	if err := CheckPath("pad.exe"); err == nil {
+		t.Error("a relative path passed")
+	}
 }

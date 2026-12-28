@@ -68,6 +68,58 @@
 // match ErrUnavailable when the server is the trouble, which an app need
 // not show.
 //
+// Administrator rights. A program in Program Files, /opt or /usr/local
+// cannot replace itself. With Updater.Elevate set, Download then keeps the
+// update in a private temporary folder, and Apply asks for administrator
+// rights through sys/elevate and lets a helper, this same program, put it
+// in place. main hands over to the helper before anything else:
+//
+//	func main() {
+//		u := &update.Updater{Name: "myapp", Version: version, PublicKey: "RWQ...",
+//			ManifestURL: "https://example.com/myapp/latest.json",
+//			Elevate: &update.ElevateOptions{}}
+//		if elevate.IsHelper(os.Args) {
+//			if err := u.ServeHelper(context.Background(), nil); err != nil {
+//				fmt.Fprintln(os.Stderr, err)
+//				os.Exit(1)
+//			}
+//			return
+//		}
+//		// ... the app
+//	}
+//
+// Any program the user runs can call that helper once the user approves
+// the prompt, so the helper checks everything again: the signature with
+// the program's own key, the name (Updater.Name must be set), that the
+// version is newer than its own, and the content's SHA-256. It takes no
+// path from its caller, replaces only the file it was started from, and
+// starts nothing. It installs any release that is signed for this program
+// and newer than the installed one, so a caller can choose one the user did
+// not ask for; a pre-release only with ElevateOptions.Prerelease. Name,
+// Version, PublicKey and Elevate must be constants of the program there,
+// not settings.
+//
+// Call Apply, or Install, when the user asks for the update and not on a
+// schedule: it shows a password prompt. A user who refuses it gets
+// elevate.ErrCancelled or elevate.ErrDenied; Apply can then be called
+// again, and Discard removes the download. The Asset needs FileSize and
+// FileSHA256, also when the download is not compressed: they are what the
+// helper installs, and it does not guess them from the download's own.
+// A Checker keeps no previous version of such an update, so it cannot roll
+// it back. Not covered: archives (so .app bundles), an AppImage, a program
+// that another one updates (Updater.Target), and on Linux what a package
+// manager owns (/usr but not /usr/local; a .deb or .rpm that installs
+// under /opt is not noticed, so leave Elevate nil in that build).
+//
+// The new program has the old one's group and mode, and on Windows its
+// access list. While a caller's session lasts, at most an hour, no other
+// update gets in. On Windows an update fails or waits, and changes nothing,
+// while somebody holds the program's file open in a way that keeps it from
+// being renamed, and two files stay beside the program: the lock file, and the
+// old program until the next restart. If the channel breaks at the very
+// end, Apply can report an error although the update is in place; the next
+// start then runs the new version.
+//
 // Limits: a version is offered only when it is newer than the running
 // one (Compare), and by a Checker only when it is not older than one
 // installed and awaiting restart, which stops rollbacks to old signed
@@ -81,6 +133,13 @@
 // fixture, not on a real Windows machine. The tests, the bundle fixture
 // among them, have also passed on a real Mac (Apple silicon, macOS 27);
 // updating an installed app has not been tried there.
+//
+// An update with administrator rights has run in a Linux container as an
+// ordinary user, through polkit's pkexec with a rule that says yes in
+// place of a person, and was refused there for a copy of the program in
+// the user's folder and for content that the manifest does not sign. It
+// has not run behind a prompt that a person answered, or on Windows or
+// macOS.
 //
 // # Status
 //
@@ -133,7 +192,8 @@ type Asset struct {
 	// such as a .app bundle, that replaces the installed directory.
 	Archive bool `json:"archive,omitempty"`
 	// FileSize and FileSHA256 describe the installed file when the
-	// download is compressed. Patches need FileSHA256.
+	// download is compressed. Patches need FileSHA256, and updates with
+	// administrator rights need both, compressed or not.
 	FileSize   int64  `json:"file_size,omitempty"`
 	FileSHA256 string `json:"file_sha256,omitempty"`
 	// Patches from earlier versions to this one.
@@ -230,6 +290,13 @@ type Updater struct {
 	// signature cannot be downgraded to the older form. Set it only for
 	// a release pipeline that still signs with -l.
 	AllowLegacySignature bool
+	// Elevate, when not nil, lets the program update itself where only an
+	// administrator can write, such as Program Files: Apply then asks for
+	// administrator rights (sys/elevate). See "Administrator rights" in
+	// the package doc; main must call ServeHelper.
+	//
+	// Experimental: new in 1.3.
+	Elevate *ElevateOptions
 }
 
 // Release is a newer version found by Check.
@@ -242,7 +309,9 @@ type Release struct {
 
 	u         *Updater
 	base      *url.URL
+	body, sig []byte // the manifest and its signature as received
 	target    string
+	private   string // a folder for the downloads when the target's own refuses them; Apply then needs the helper
 	staged    string // file or directory ready to swap in
 	stagedSum []byte // its SHA-256 (treeSum for a directory) when staged
 }
@@ -277,6 +346,16 @@ func (u *Updater) Check(ctx context.Context) (*Release, error) {
 	if err != nil {
 		return nil, err
 	}
+	r, err := u.release(body)
+	if r != nil {
+		r.Comment, r.base, r.body, r.sig = comment, base, body, sig
+	}
+	return r, err
+}
+
+// release reads a manifest whose signature was checked. It returns nil and
+// no error when that is no version to update to.
+func (u *Updater) release(body []byte) (*Release, error) {
 	var m Manifest
 	if err := json.Unmarshal(body, &m); err != nil {
 		return nil, fmt.Errorf("update: manifest: %w", err)
@@ -300,7 +379,7 @@ func (u *Updater) Check(ctx context.Context) (*Release, error) {
 	if goarch == "" {
 		goarch = runtime.GOARCH
 	}
-	r := &Release{Manifest: m, Comment: comment, u: u, base: base}
+	r := &Release{Manifest: m, u: u}
 	found := false
 	for _, a := range m.Assets {
 		if a.OS == goos && a.Arch == goarch {

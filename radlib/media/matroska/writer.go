@@ -89,7 +89,7 @@ func (w *Writer) AddTrack(t media.Track) (int, error) {
 		switch t.Codec {
 		case media.CodecAV1, media.CodecVP8, media.CodecVP9, media.CodecH264, media.CodecH265, media.CodecTheora:
 			t.Kind = media.KindVideo
-		case media.CodecWebVTT, media.CodecText:
+		case media.CodecWebVTT, media.CodecText, media.CodecASS:
 			t.Kind = media.KindSubtitle
 		default:
 			t.Kind = media.KindAudio
@@ -212,6 +212,9 @@ func (w *Writer) trackEntry(e *ElementWriter, wt wtrack) {
 	e.Uint(idTrackType, typ)
 	if !t.Default {
 		e.Uint(idFlagDefault, 0)
+	}
+	if t.Forced {
+		e.Uint(idFlagForced, 1)
 	}
 	e.Uint(idFlagLacing, 0)
 	if t.Name != "" {

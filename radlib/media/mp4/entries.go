@@ -159,8 +159,23 @@ func parseStsd(t *media.Track, p []byte) error {
 		}
 	case "wvtt":
 		t.Codec = media.CodecWebVTT
-	case "tx3g", "stpp":
+		t.CodecPrivate = find(cs, "vttC")
+	case "tx3g", "text":
+		// Timed text and QuickTime text: every sample starts with the
+		// length of its text. CodecPrivate is the whole sample entry.
 		t.Codec = media.CodecText
+		entry := binary.BigEndian.AppendUint32(make([]byte, 0, 8+len(e.data)), uint32(8+len(e.data)))
+		t.CodecPrivate = append(append(entry, format...), e.data...)
+		// The display flags: every sample is a forced subtitle.
+		if format == "tx3g" && len(e.data) >= 12 && e.data[8]&0x80 != 0 {
+			t.Forced = true
+		}
+	case "ac-3":
+		t.Codec = media.CodecAC3
+		t.CodecPrivate = find(cs, "dac3")
+	case "ec-3":
+		t.Codec = media.CodecEAC3
+		t.CodecPrivate = find(cs, "dec3")
 	default:
 		t.Codec = format
 	}

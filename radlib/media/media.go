@@ -61,7 +61,9 @@ const (
 	CodecAAC    = "aac"
 	CodecALAC   = "alac" // Apple Lossless
 	CodecMP3    = "mp3"
-	CodecPCM    = "pcm" // see Track.PCM
+	CodecAC3    = "ac3"  // AC-3 (Dolby Digital)
+	CodecEAC3   = "eac3" // E-AC-3 (Dolby Digital Plus)
+	CodecPCM    = "pcm"  // see Track.PCM
 	CodecAV1    = "av1"
 	CodecVP8    = "vp8"
 	CodecVP9    = "vp9"
@@ -70,6 +72,7 @@ const (
 	CodecTheora = "theora"
 	CodecWebVTT = "webvtt"
 	CodecText   = "text" // plain UTF-8 subtitles (S_TEXT/UTF8, tx3g)
+	CodecASS    = "ass"  // ASS and SSA subtitles
 )
 
 // PCMFormat describes uncompressed samples.
@@ -102,9 +105,16 @@ type Track struct {
 
 	Timescale int64 // ticks per second of the track's timestamps
 	Duration  int64 // presentation length in Timescale ticks (after CodecDelay); 0 if unknown
-	Language  string
-	Name      string
-	Default   bool
+	// Language is an ISO 639-2 code, such as "eng", or a BCP 47 tag, such
+	// as "pt-BR", as the file has it; "" if it says nothing.
+	Language string
+	Name     string // the track's title
+	Default  bool   // one to play when the user chose no other
+	// Forced marks subtitles that are to be shown even when the user has
+	// subtitles off: those for signs and for speech in other languages.
+	//
+	// Experimental: new in 1.3.
+	Forced bool
 
 	// Audio.
 	SampleRate int
@@ -155,6 +165,15 @@ type Packet struct {
 	Discard bool
 	// Pos is the packet's byte offset in the file, -1 when unknown.
 	Pos int64
+}
+
+// Chapter is a titled part of a recording.
+//
+// Experimental: new in 1.3.
+type Chapter struct {
+	Start, End time.Duration // from the start of the recording
+	Title      string
+	Language   string // of the title, as Track.Language
 }
 
 // Demuxer is implemented by the container readers.

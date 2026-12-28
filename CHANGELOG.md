@@ -14,6 +14,27 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## Unreleased
+
+### RadLib
+
+#### Added
+
+- sys/nowplaying (Experimental): `Options.ArtHeader` is sent with a cover that the Session downloads on macOS, so that servers that refuse Go's User-Agent give it (#710).
+
+#### Changed
+
+- text/vt: `ImageView.Col` is the column of a picture in the view asked for, and `Screen.Images` gives a placement the same pointer in every call, so a front end can keep what it scaled by it (#697).
+
+### RadUI
+
+#### Fixed
+
+- widget/terminal: after very fast size jumps the prompt no longer reads "<" for up to two seconds, in a window with no room for it or when bash misses a new size (#160).
+- a11y: Narrator no longer says "link" a second time when scan mode comes up to a link on Windows (#316).
+- a11y: VoiceOver says the row with the cursor when it comes back to a terminal from another program, and no longer reads all of the terminal from the top (PR 699).
+- a11y: VoiceOver says all that is erased from a command line after the Tab key completed a name (PR 698).
+
 ## 1.2.0 (2026-12-26)
 
 Release notes: [release/v1.2.0-notes.md](release/v1.2.0-notes.md).

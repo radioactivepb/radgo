@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -71,6 +72,15 @@ func TestFetchArt(t *testing.T) {
 			w.Write([]byte("hello"))
 		case "/redirect":
 			http.Redirect(w, r, "file:///etc/passwd", http.StatusFound)
+		case "/named", "/named-hop":
+			switch {
+			case !strings.HasPrefix(r.UserAgent(), "Example/"):
+				http.Error(w, "who are you?", http.StatusForbidden)
+			case r.URL.Path == "/named-hop":
+				http.Redirect(w, r, "/named", http.StatusFound)
+			default:
+				w.Write(png)
+			}
 		case "/hop":
 			http.Redirect(w, r, "/ok.png", http.StatusFound)
 		default:
@@ -80,16 +90,25 @@ func TestFetchArt(t *testing.T) {
 	defer srv.Close()
 	ctx := context.Background()
 	for _, p := range []string{"/ok.png", "/hop"} {
-		if got := fetchArt(ctx, srv.URL+p); !bytes.Equal(got, png) {
+		if got := fetchArt(ctx, srv.URL+p, nil); !bytes.Equal(got, png) {
 			t.Errorf("%s: %d bytes", p, len(got))
 		}
 	}
 	for _, p := range []string{"/big.png", "/text", "/redirect", "/missing"} {
-		if got := fetchArt(ctx, srv.URL+p); got != nil {
+		if got := fetchArt(ctx, srv.URL+p, nil); got != nil {
 			t.Errorf("%s: %d bytes", p, len(got))
 		}
 	}
-	if fetchArt(ctx, "ftp://example.com/x.png") != nil {
+	named := http.Header{"User-Agent": {"Example/1.0"}}
+	for _, p := range []string{"/named", "/named-hop"} {
+		if fetchArt(ctx, srv.URL+p, nil) != nil {
+			t.Errorf("%s: a cover without the header", p)
+		}
+		if got := fetchArt(ctx, srv.URL+p, named); !bytes.Equal(got, png) {
+			t.Errorf("%s with a User-Agent: %d bytes", p, len(got))
+		}
+	}
+	if fetchArt(ctx, "ftp://example.com/x.png", nil) != nil {
 		t.Error("ftp accepted")
 	}
 }

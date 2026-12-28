@@ -230,6 +230,12 @@
 // Automation; VoiceOver has read it on macOS 27, and Narrator on Windows 11
 // and Windows Server 2025.
 //
+// VoiceOver reads a terminal that the focus comes to from the top, all of
+// it. So on macOS the caret's row is announced once it has had time for the
+// names of the window and the terminal. That ends the reading when the user
+// comes back to the window; between two terminals of one window VoiceOver has
+// been heard to read on.
+//
 // # Announcements, invalid and busy states, and checking names
 //
 // Adapter.Announce asks the screen reader to say a status change that

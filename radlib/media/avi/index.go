@@ -37,10 +37,12 @@ func (rd *Reader) add(s *stream, off int64, size uint32, key bool) error {
 // with neither, or with a damaged one, is indexed when it is first needed.
 func (rd *Reader) readIndex() error {
 	open := false
+	// The list of index chunks can name the same one again and again.
+	left := int64(rd.maxChunks)*16 + 1<<20
 	for _, s := range rd.streams {
 		for _, off := range s.super {
 			open = true
-			if err := rd.standardIndex(off); err != nil {
+			if err := rd.standardIndex(off, &left); err != nil {
 				return err
 			}
 		}
@@ -54,14 +56,18 @@ func (rd *Reader) readIndex() error {
 	return nil
 }
 
-// standardIndex reads one "ix" chunk.
-func (rd *Reader) standardIndex(off uint64) error {
+// standardIndex reads one "ix" chunk. left is how many bytes of them may still
+// be read.
+func (rd *Reader) standardIndex(off uint64, left *int64) error {
 	if off > uint64(rd.size) || rd.goTo(int64(off)) != nil {
 		return nil
 	}
 	_, size, err := rd.chunk()
 	if err != nil || size < 24 {
 		return nil
+	}
+	if *left -= size + 256; *left < 0 {
+		return fmt.Errorf("%w: the index", ErrTooLarge)
 	}
 	b, err := rd.load(size, rd.maxHeader)
 	if err != nil {

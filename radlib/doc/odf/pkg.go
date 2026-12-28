@@ -19,13 +19,16 @@ import (
 // the kind asked for.
 var ErrFormat = errors.New("odf: not a valid OpenDocument file")
 
-// flatTooLarge reports a flat XML file over Options.MaxPartSize. Such a
+// flatTooLarge reports a flat XML file over the option it names. Such a
 // file is not damaged, so it says what to change; errors.Is finds it as
 // ErrTooLarge and, as before 0.6, as ErrFormat.
-type flatTooLarge struct{ size, limit int64 }
+type flatTooLarge struct {
+	size, limit int64
+	option      string
+}
 
 func (e flatTooLarge) Error() string {
-	return fmt.Sprintf("%v: a flat file of %d bytes, more than Options.MaxPartSize (%d)", ErrTooLarge, e.size, e.limit)
+	return fmt.Sprintf("%v: a flat file of %d bytes, more than Options.%s (%d)", ErrTooLarge, e.size, e.option, e.limit)
 }
 
 func (e flatTooLarge) Unwrap() []error { return []error{ErrTooLarge, ErrFormat} }
@@ -43,6 +46,17 @@ type Options struct {
 	// nodes (elements and runs of text) than 524,288 plus 32 for each of
 	// its bytes fails with ErrTooLarge; documents are far below that.
 	MaxPartSize int64
+	// MaxTotalSize limits what all the parts read may decompress to
+	// together, in bytes. 0, the default, and negative values mean no
+	// limit, so that large documents open; MaxPartSize applies either way.
+	// It counts the bytes that are decompressed, not the sizes the file
+	// states, and each part once, however often the document refers to it;
+	// parts that are not read, such as images with NoImages, don't
+	// count. A flat XML file counts as one part. A document past it fails
+	// with an error wrapping ErrTooLarge and ErrFormat.
+	//
+	// Experimental: new in 1.2.
+	MaxTotalSize int64
 	// NoImages skips loading image data.
 	NoImages bool
 }
@@ -61,6 +75,7 @@ type pkg struct {
 	meta     *node // office:meta
 	files    map[string]*zip.File
 	opt      Options
+	total    *opc.Total // Options.MaxTotalSize
 	// images caches package image files by name, nil for one that cannot
 	// be read, so a file that many draw:image elements refer to is read
 	// and retained once. imageLeft is what they may still decompress to
@@ -102,7 +117,10 @@ func openPkg(r io.ReaderAt, size int64, opt *Options) (*pkg, error) {
 	if string(head[:2]) != "PK" {
 		// Flat XML.
 		if size > p.opt.MaxPartSize {
-			return nil, flatTooLarge{size, p.opt.MaxPartSize}
+			return nil, flatTooLarge{size, p.opt.MaxPartSize, "MaxPartSize"}
+		}
+		if p.opt.MaxTotalSize > 0 && size > p.opt.MaxTotalSize {
+			return nil, flatTooLarge{size, p.opt.MaxTotalSize, "MaxTotalSize"}
 		}
 		root, err := p.parse(io.NewSectionReader(r, 0, size))
 		if errors.Is(err, ErrTooLarge) {
@@ -128,6 +146,7 @@ func openPkg(r io.ReaderAt, size int64, opt *Options) (*pkg, error) {
 	if opc.Overlapping(zr.File) {
 		return nil, fmt.Errorf("%w: zip entries overlap", ErrFormat)
 	}
+	p.total = opc.NewTotal(p.opt.MaxTotalSize)
 	p.files = map[string]*zip.File{}
 	for _, f := range zr.File {
 		p.files[f.Name] = f
@@ -162,7 +181,16 @@ func openPkg(r io.ReaderAt, size int64, opt *Options) (*pkg, error) {
 	if err == nil {
 		p.meta = m.path(nsOffice, "document-meta", nsOffice, "meta")
 	}
-	return p, nil
+	return p, p.totalErr()
+}
+
+// totalErr returns the error for a document that Options.MaxTotalSize
+// refused a part of, also one that is passed over when it cannot be read.
+func (p *pkg) totalErr() error {
+	if err := p.total.Err(); err != nil {
+		return fmt.Errorf("%w: %w: %v", ErrFormat, ErrTooLarge, err)
+	}
+	return nil
 }
 
 func (p *pkg) read(name string) ([]byte, error) {
@@ -170,12 +198,15 @@ func (p *pkg) read(name string) ([]byte, error) {
 	if !ok {
 		return nil, os.ErrNotExist
 	}
-	rc, err := f.Open()
+	rc, err := p.total.Open(f)
 	if err != nil {
 		return nil, err
 	}
 	defer rc.Close()
 	b, err := io.ReadAll(io.LimitReader(rc, p.opt.MaxPartSize+1))
+	if errors.Is(err, opc.ErrTotal) {
+		return nil, p.totalErr()
+	}
 	if err != nil {
 		return nil, err
 	}

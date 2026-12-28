@@ -56,7 +56,10 @@ type testCard struct {
 	fate atomic.Pointer[error] // of the last frame, which Idle finds out
 	lost atomic.Pointer[error]
 	shut chan struct{} // closed with the card
+	big  atomic.Int64  // what Grown returns
 }
+
+func (c *testCard) Grown() int64 { return c.big.Load() }
 
 func (c *testCard) Idle() (bool, error) {
 	if e := c.fate.Load(); e != nil {
@@ -169,7 +172,7 @@ type testChain struct {
 
 	nextErr, attachErr error
 	busy               bool // Next has no picture
-	closed             int
+	closed, renewed    int
 }
 
 func (c *testChain) Next(size image.Point) (picture, error) {
@@ -263,6 +266,12 @@ func (c *testChain) Show(p picture, t device.Ticket) error {
 	c.shown = q
 	c.turn = (c.turn + 1) % c.ring
 	return nil
+}
+
+func (c *testChain) Renew(card device.Device) {
+	c.free()
+	c.card = card
+	c.renewed++
 }
 
 func (c *testChain) free() {

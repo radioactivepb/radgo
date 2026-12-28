@@ -168,7 +168,11 @@ func FuzzFindPage(f *testing.F) {
 		if !ok {
 			q = s.Corners
 		}
-		for _, p := range q {
+		b, bright := FindBrightPage(img)
+		if bright && !ok {
+			t.Fatalf("FindBrightPage %v, FindPage none", b)
+		}
+		for _, p := range append(q[:], b[:]...) {
 			if !finite(p.X) || !finite(p.Y) {
 				t.Fatalf("NaN corner %v", q)
 			}

@@ -113,6 +113,7 @@ some ink: true
 - [func ToGray(img image.Image) (\*image.Gray, error)](<#ToGray>)
 - [type Options](<#Options>)
 - [type Point](<#Point>)
+  - [func FindBrightPage(g \*image.Gray) ([4]Point, bool)](<#FindBrightPage>)
   - [func FindPage(g \*image.Gray) ([4]Point, bool)](<#FindPage>)
 - [type Result](<#Result>)
   - [func Process(img image.Image, opt \*Options) (\*Result, error)](<#Process>)
@@ -241,6 +242,21 @@ Point is a position in pixels.
 ```go
 type Point struct{ X, Y float64 }
 ```
+
+<a name="FindBrightPage"></a>
+### func FindBrightPage
+
+```go
+func FindBrightPage(g *image.Gray) ([4]Point, bool)
+```
+
+FindBrightPage runs only the first step of FindPage: it takes the largest bright region of g that a quadrilateral fits, and does not go on to look for straight sides where there is none. It is for callers with finders of their own for the photos in which it finds nothing. The corners are ordered and placed as those of FindPage, and as there a side can lie along the photo's edge.
+
+Where FindPage finds the sheet by its brightness it can still return other corners, for a sheet turned far from the photo's directions or one that reaches the photo's edge: it then compares the outline with the straight sides.
+
+It returns false when no bright region has a sharp edge along each of its sides, when the outline ends at a line of the drawing instead of the paper's edge, and for a g that FindPage refuses. Safe for concurrent use as long as nothing writes to g.
+
+Experimental: new in 1.2.
 
 <a name="FindPage"></a>
 ### func FindPage

@@ -9,10 +9,8 @@
 //	}
 //	// Refuse a stale response: a captured "good" one could be replayed
 //	// after the certificate was revoked (RFC 6960 3.2).
-//	now, skew := time.Now(), 5*time.Minute
-//	if resp.ThisUpdate.After(now.Add(skew)) ||
-//		!resp.NextUpdate.IsZero() && resp.NextUpdate.Before(now.Add(-skew)) {
-//		return errors.New("stale OCSP response")
+//	if err := resp.CheckFresh(time.Now(), 5*time.Minute); err != nil {
+//		return err
 //	}
 //	if resp.Status == ocsp.Good {
 //		// the certificate is not revoked
@@ -134,6 +132,45 @@ type revokedInfo struct {
 	Reason         asn1.Enumerated `asn1:"explicit,tag:0,optional,default:-1"`
 }
 
+// ErrStale is the error of CheckFresh for a response that is not current.
+//
+// Experimental: new in 1.2 with CheckFresh.
+var ErrStale = errors.New("ocsp: response is not current")
+
+// CheckFresh reports whether the response is current at now, usually
+// time.Now(): its ThisUpdate is not after now and its NextUpdate, the time
+// by which the responder has a newer answer, is not before now. A clock may
+// be off by skew in either direction; a few minutes is usual, and a
+// negative skew counts as none. Otherwise the error matches ErrStale and
+// says which time is off. So do a nil Response, one without ThisUpdate and
+// one whose NextUpdate is before its ThisUpdate.
+//
+// A response without NextUpdate has no end: the responder always has a
+// newer answer (RFC 6960 4.2.2.1), and CheckFresh only refuses it for a
+// ThisUpdate in the future. Compare its ThisUpdate with the oldest answer
+// the program accepts, or refuse it.
+//
+// Experimental: new in 1.2. The treatment of a response without NextUpdate
+// may change.
+func (r *Response) CheckFresh(now time.Time, skew time.Duration) error {
+	skew = max(skew, 0)
+	switch {
+	case r == nil || r.ThisUpdate.IsZero():
+		return fmt.Errorf("%w: no time of this update", ErrStale)
+	case r.ThisUpdate.After(now.Add(skew)):
+		return fmt.Errorf("%w: it is from %s, which is still to come", ErrStale, stamp(r.ThisUpdate))
+	case r.NextUpdate.IsZero():
+		return nil
+	case r.NextUpdate.Before(r.ThisUpdate):
+		return fmt.Errorf("%w: its next update, %s, is before this one", ErrStale, stamp(r.NextUpdate))
+	case r.NextUpdate.Before(now.Add(-skew)):
+		return fmt.Errorf("%w: a newer one was due %s", ErrStale, stamp(r.NextUpdate))
+	}
+	return nil
+}
+
+func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
 // timeNow is replaced in tests.
 var timeNow = time.Now
 
@@ -167,8 +204,9 @@ var hashAlgs = []struct {
 // certificate in the response that issuer signed for OCSP signing.
 // It does not compare ThisUpdate and NextUpdate with the current time,
 // so that saved responses can still be read: before trusting the status,
-// the caller must check that the response is current, as the package
-// example shows, or an old response replayed by an attacker is accepted.
+// the caller must check that the response is current, with CheckFresh as
+// the package example shows, or an old response replayed by an attacker is
+// accepted.
 func ParseResponseForCert(der []byte, cert, issuer *x509.Certificate) (*Response, error) {
 	if cert == nil || issuer == nil {
 		return nil, errors.New("ocsp: missing certificate or issuer")

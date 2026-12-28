@@ -424,7 +424,11 @@ func (r *Root) stepDialogRoots() error {
 		d := c.dlg.d
 		if c.hostClosed() {
 			if d.child == c {
+				lost := r.windowless() && c.ownerClosed()
 				d.closeWindow(false)
+				if lost {
+					r.cancelUnshown(d)
+				}
 			}
 			continue
 		}

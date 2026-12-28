@@ -83,3 +83,15 @@ ENHANCEDSTATUSCODES, so those are checked by the fake server in the
 package tests only. CI's GitHub Linux runner installs aiosmtpd in a venv
 from requirements-mail.txt (pinned with hashes) and sets the variables
 (scripts/ci-install-tools.sh).
+
+## HomeKit pairing
+
+    /tmp/venv/bin/pip install HAP-python==6.0.1
+    /tmp/venv/bin/python internal/interop/hap.py 51826 /tmp/hap.state &
+    RADLIB_HOMEKIT_HAP=127.0.0.1:51826 go test -run TestInteropHAP -v ./auth/homekit
+
+Remove `/tmp/hap.state` and restart `hap.py` before each run: an accessory
+pairs once. `RADLIB_HOMEKIT_PAIRAP=127.0.0.1:7000` runs the same against the
+`server-example` that `make` builds in a clone of
+https://github.com/ejurgensen/pair_ap (it needs libevent, libplist, libgcrypt
+and libsodium), and AirPlay's transient pairing 300 times.

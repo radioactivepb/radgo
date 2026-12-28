@@ -77,7 +77,15 @@ func (b *wlBackend) newPopup(w, parent *Window, o PopupOptions) (windowBackend, 
 func (ww *wlWindow) openPopup(o PopupOptions, serial uint32) error {
 	b, w := ww.b, ww.w
 	var err error
-	grab := o.Grab && b.seat != nil && serial != 0 && !b.dragging() && ww.grabFree()
+	q := &ww.quiet
+	if q.o.Width == 0 && ww.wantQuiet(o) { // not opened before
+		q.o, q.serials = o, b.quietSerials()
+	}
+	if len(q.serials) > 0 {
+		serial, q.serials = q.serials[0], q.serials[1:]
+		q.on = true
+	}
+	grab := (o.Grab || q.on) && b.seat != nil && serial != 0 && !b.dragging() && ww.grabFree()
 	if ww.xsurf, err = b.wm.GetXdgSurface(ww.surface); err != nil {
 		return err
 	}
@@ -99,7 +107,7 @@ func (ww *wlWindow) openPopup(o PopupOptions, serial uint32) error {
 		ww.pendX, ww.pendY, ww.pendW, ww.pendH = int(x), int(y), int(width), int(height)
 	}
 	ww.popup.OnDone = func() {
-		if !ww.dismissed {
+		if !ww.dismissed && !ww.quietRefused() {
 			ww.dismissed = true
 			b.app.push(CloseEvent{w})
 		}

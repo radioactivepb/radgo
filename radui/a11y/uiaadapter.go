@@ -121,6 +121,10 @@ type uiaAdapter struct {
 	// speechAt is when speak is going to be called next, or zero.
 	speech   termSpeech
 	speechAt time.Time
+	// news is what the focused field's description says and is not said
+	// yet; newsAt is when sayNews is going to be called next, or zero.
+	news   fieldNews
+	newsAt time.Time
 
 	reqs      chan uiaQueued
 	stop      chan struct{} // closed by Close: the callback goroutine ends
@@ -515,8 +519,11 @@ func (ad *uiaAdapter) Update(win uint32, t *Tree) {
 		now := time.Now()
 		ad.speech.update(win, was, t, now)
 		ad.setSpeech(now)
+		ad.news.update(win, t, now)
+		ad.setNews(now)
 	} else {
 		ad.speech.drop()
+		ad.news.drop(win)
 	}
 	ad.mu.Unlock()
 
@@ -590,6 +597,51 @@ func (ad *uiaAdapter) speak() {
 		o.release()
 		return false
 	})
+}
+
+// setNews has sayNews called when the focused field's description is due.
+// The caller holds ad.mu.
+func (ad *uiaAdapter) setNews(now time.Time) {
+	if at, ok := ad.news.due(); ok && (ad.newsAt.IsZero() || at.Before(ad.newsAt)) {
+		ad.newsAt = at
+		time.AfterFunc(at.Sub(now), ad.sayNews)
+	}
+}
+
+// sayNews raises a notification with the focused field's new description,
+// if that is due: the typing has paused.
+func (ad *uiaAdapter) sayNews() {
+	ad.mu.Lock()
+	defer ad.mu.Unlock()
+	ad.newsAt = time.Time{}
+	now := time.Now()
+	w := ad.wins[ad.news.win]
+	if ad.closed.Load() || w == nil {
+		ad.news = fieldNews{}
+		return
+	}
+	id := ad.news.id
+	text := ad.news.say(now)
+	ad.setNews(now)
+	if text == "" {
+		return
+	}
+	o := ad.objLocked(w, w.snap.Load(), id)
+	if o == nil {
+		return
+	}
+	// Posted with ad.mu held, as speak does.
+	ad.post(func() bool {
+		raiseDescription(o, text)
+		o.release()
+		return false
+	})
+}
+
+// raiseDescription says a new description on the element o: the newest one
+// only, after what is being said.
+func raiseDescription(o *comObject, text string) {
+	raiseNotificationAs(o, text, notificationKindActionCompleted, notificationProcessingMostRecent, descriptionActivity)
 }
 
 // announceActivity is the activity ID of Adapter.Announce's
@@ -671,6 +723,7 @@ func (ad *uiaAdapter) Remove(win uint32) {
 	if ad.speech.win == win {
 		ad.speech.drop()
 	}
+	ad.news.drop(win)
 	ad.mu.Unlock()
 	if w == nil {
 		return

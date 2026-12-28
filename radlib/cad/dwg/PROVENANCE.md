@@ -608,8 +608,10 @@ a test in forms_test.go.
 
 ### Writing R2007 to R2018
 
-`Write` makes these versions since 0.6. **No AutoCAD has opened such a file**: none
-newer than 2004 is at hand. Instead every section, header variable, class,
+`Write` makes these versions since 0.6. On 2026-12-25 the project's owner opened
+one drawing in each of the four formats in AutoCAD Web, without an error or a
+missing entity. AUDIT was not run, and no AutoCAD for the desktop newer than 2004
+was at hand. So every section, header variable, class,
 dictionary and object that `Write` makes was compared, field by field, with those of
 97 of the drawings above. What the spec leaves out or has otherwise:
 
@@ -697,8 +699,8 @@ follows the spec alone.
 
 ## Not settled
 
-Only AutoCAD 2004 has opened the files, those of R2000 and R2004; it cannot open
-later ones. Checks during development that
+Of the AutoCADs for the desktop only 2004 has opened the files, those of R2000 and
+R2004; it cannot open later ones, which only AutoCAD Web has opened. Checks during development that
 are not unit tests: the header section CRC of the R14 dump (§9
 pp. 80-83; seed 0xC0C1 over the size field and data gives the stored
 0x275B) and the full R14 header decode.

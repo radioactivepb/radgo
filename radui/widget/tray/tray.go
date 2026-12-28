@@ -80,6 +80,10 @@
 // 5 seconds when ctx has no deadline), so give ctx a short deadline if a
 // slow session bus must not hold up the first frame.
 //
+// A program started at login may run before the panel or task bar is
+// up. With Options.WaitForHost, New returns at once, the icon appears
+// when the tray does, and Options.OnReady tells how the wait ended.
+//
 // # Status
 //
 // Experimental: a thin layer over sys/tray that no app uses yet and that has
@@ -98,6 +102,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -171,6 +176,25 @@ type Options struct {
 	// app calls Update. Shorter is quicker to answer clicks on macOS,
 	// at the cost of waking the app more often.
 	PollEvery time.Duration
+
+	// WaitForHost waits for the tray to appear instead of returning
+	// ErrUnavailable, as sys/tray's field of that name does, without
+	// holding up the UI goroutine. New returns a Tray at once; its
+	// setters, SetMenu included, are remembered and shown with the
+	// icon, and Close gives up the wait.
+	//
+	// The ctx given to New bounds the wait, which goes on after New has
+	// returned: do not cancel it on the way out. context.Background()
+	// waits until Close, for ever on a desktop without a tray.
+	//
+	// macOS has its menu bar from the start: New shows the icon there
+	// before it returns, and returns its error, as without this field.
+	WaitForHost bool
+	// OnReady, with WaitForHost, is called once on the UI goroutine when
+	// the wait is over: with nil when the icon shows, else with why it
+	// never will (ErrUnavailable and ctx's error when ctx ended). It is
+	// not called after Close.
+	OnReady func(err error)
 }
 
 // backend is what the Tray uses of radlib's *sys/tray.Tray; tests put
@@ -187,6 +211,11 @@ type backend interface {
 	SetMenu([]*systray.MenuItem)
 }
 
+// trayOnThread says that the tray must be made on the UI goroutine,
+// which is the main thread AppKit wants; it has nothing to wait for
+// there. Tests change it.
+var trayOnThread = runtime.GOOS == "darwin"
+
 var newBackend = func(ctx context.Context, o *systray.Options) (backend, error) {
 	t, err := systray.New(ctx, o)
 	if err != nil {
@@ -200,7 +229,7 @@ var newBackend = func(ctx context.Context, o *systray.Options) (backend, error) 
 // goroutine only.
 type Tray struct {
 	r     *widget.Root
-	be    backend
+	be    backend // nil until the icon shows (Options.WaitForHost)
 	menu  []*widget.MenuItem
 	shown []itemState // what the tray shows, flattened
 	next  []itemState // scratch for the next look
@@ -210,7 +239,27 @@ type Tray struct {
 	stop     chan struct{}
 	stopOnce sync.Once
 	posted   atomic.Bool // a tick is waiting in the Root's queue
+
+	// While the tray is awaited: the setters' changes, the latest of
+	// each, and how to give up.
+	held   [heldCount]func(backend)
+	cancel context.CancelFunc
+
+	mu      sync.Mutex
+	arrived backend // made, and not yet taken by the UI goroutine
+	closed  bool    // Close ran: a backend that comes now is closed
 }
+
+// The places in Tray.held, in the order they are shown.
+const (
+	heldTitle = iota
+	heldIcon
+	heldImage
+	heldAttention
+	heldTooltip
+	heldStatus
+	heldCount
+)
 
 // itemState is what the tray shows of one item, in a depth-first walk.
 type itemState struct {
@@ -226,8 +275,9 @@ type itemState struct {
 // runs r. ctx bounds the registration with the tray host, as for
 // radlib's tray.New. It returns ErrUnavailable when there is no tray
 // (on Linux, no StatusNotifierWatcher runs, as on GNOME without the
-// AppIndicator extension). A nil o means all defaults. New keeps
-// o.Menu, not a copy (see "The menu"); the rest of *o is copied.
+// AppIndicator extension); Options.WaitForHost waits for one instead.
+// A nil o means all defaults. New keeps o.Menu, not a copy (see "The
+// menu"); the rest of *o is copied.
 func New(ctx context.Context, r *widget.Root, o *Options) (*Tray, error) {
 	if r == nil {
 		return nil, errors.New("tray: nil Root")
@@ -255,18 +305,97 @@ func New(ctx context.Context, r *widget.Root, o *Options) (*Tray, error) {
 			})
 		}
 	}
+	every := o.PollEvery
+	if every == 0 {
+		every = DefaultPollEvery
+	}
+	onReady := o.OnReady
+	if o.WaitForHost && !trayOnThread {
+		so.WaitForHost = true
+		t.await(ctx, so, every, onReady)
+		return t, nil
+	}
 	be, err := newBackend(ctx, so)
 	if err != nil {
 		return nil, err
 	}
-	t.be = be
-	if every := o.PollEvery; every >= 0 {
-		if every == 0 {
-			every = DefaultPollEvery
-		}
-		go t.wake(every)
+	t.show(be, every)
+	if o.WaitForHost && onReady != nil {
+		r.Post(func() {
+			if !t.done {
+				onReady(nil)
+			}
+		})
 	}
 	return t, nil
+}
+
+// show takes be as the tray's icon and starts the polling.
+func (t *Tray) show(be backend, every time.Duration) {
+	t.be = be
+	if every > 0 {
+		go t.wake(every)
+	}
+}
+
+// await makes the backend on a goroutine of its own, as it may wait for
+// the desktop's tray, and takes it up on the UI goroutine.
+func (t *Tray) await(ctx context.Context, so *systray.Options, every time.Duration, onReady func(error)) {
+	ctx, t.cancel = context.WithCancel(ctx)
+	create, cancel := newBackend, t.cancel
+	go func() {
+		defer cancel() // it bounds only the registration
+		be, err := create(ctx, so)
+		t.mu.Lock()
+		closed := t.closed
+		if !closed && err == nil {
+			t.arrived = be
+		}
+		t.mu.Unlock()
+		if closed {
+			if err == nil {
+				be.Close()
+			}
+			return
+		}
+		t.r.Post(func() { t.ready(err, every, onReady) })
+	}()
+}
+
+// ready ends the wait on the UI goroutine.
+func (t *Tray) ready(err error, every time.Duration, onReady func(error)) {
+	if t.done {
+		return
+	}
+	if err == nil {
+		t.mu.Lock()
+		be := t.arrived
+		t.arrived = nil
+		t.mu.Unlock()
+		t.show(be, every)
+		for i, set := range t.held {
+			if set != nil {
+				set(be)
+				t.held[i] = nil
+			}
+		}
+		t.refresh() // the menu may have changed during the wait
+	}
+	if onReady != nil {
+		onReady(err)
+	}
+}
+
+// set makes a change to the icon, or remembers it in place at while the
+// tray is awaited.
+func (t *Tray) set(at int, change func(backend)) {
+	switch {
+	case t.done:
+	case t.be == nil:
+		t.held[at] = change
+	default:
+		change(t.be)
+	}
 }
 
 // later returns a function, safe to call from any goroutine, that runs
@@ -311,7 +440,7 @@ func (t *Tray) tick() {
 // has changed. The Tray's own timer calls it every PollEvery; call it
 // yourself when PollEvery is negative.
 func (t *Tray) Update() {
-	if t.done {
+	if t.done || t.be == nil {
 		return
 	}
 	t.be.Poll()
@@ -320,7 +449,7 @@ func (t *Tray) Update() {
 
 // refresh sends the menu to the tray if what it shows has changed.
 func (t *Tray) refresh() {
-	if t.done {
+	if t.done || t.be == nil {
 		return
 	}
 	widget.SyncMenuItems(t.menu)
@@ -446,60 +575,62 @@ func (t *Tray) Menu() []*widget.MenuItem { return t.menu }
 
 // SetTitle changes the icon's title.
 func (t *Tray) SetTitle(title string) {
-	if !t.done {
-		t.be.SetTitle(title)
-	}
+	t.set(heldTitle, func(be backend) { be.SetTitle(title) })
 }
 
 // SetIcon changes the icon to a theme icon (Linux) or program icon
 // resource (Windows), dropping any image.
 func (t *Tray) SetIcon(name string) {
-	if !t.done {
-		t.be.SetIcon(name)
-	}
+	t.held[heldImage] = nil // the name drops it
+	t.set(heldIcon, func(be backend) { be.SetIcon(name) })
 }
 
 // SetImage changes the icon to a picture. template marks a black and
 // alpha image that macOS tints for the menu bar.
 func (t *Tray) SetImage(img image.Image, template bool) {
-	if !t.done {
-		t.be.SetImage(img, template)
-	}
+	t.set(heldImage, func(be backend) { be.SetImage(img, template) })
 }
 
 // SetAttention changes the icon shown while the Status is
 // NeedsAttention: a theme name, or img if it is not nil.
 func (t *Tray) SetAttention(name string, img image.Image) {
-	if !t.done {
-		t.be.SetAttention(name, img)
-	}
+	t.set(heldAttention, func(be backend) { be.SetAttention(name, img) })
 }
 
 // SetTooltip changes the tooltip.
 func (t *Tray) SetTooltip(text string) {
-	if !t.done {
-		t.be.SetTooltip(text)
-	}
+	t.set(heldTooltip, func(be backend) { be.SetTooltip(text) })
 }
 
 // SetStatus changes how prominently the icon shows; NeedsAttention is
 // how a chat app marks unread messages in the tray.
 func (t *Tray) SetStatus(s Status) {
-	if !t.done {
-		t.be.SetStatus(s)
-	}
+	t.set(heldStatus, func(be backend) { be.SetStatus(s) })
 }
 
-// Close removes the icon and stops the timer. Callbacks still queued
-// on the UI goroutine are dropped. Close after Close does nothing and
-// returns nil.
+// Close removes the icon, or gives up waiting for the tray, and stops
+// the timer. Callbacks still queued on the UI goroutine are dropped.
+// Close after Close does nothing and returns nil.
 func (t *Tray) Close() error {
 	if t.done {
 		return nil
 	}
 	t.done = true
 	t.stopOnce.Do(func() { close(t.stop) })
-	return t.be.Close()
+	be := t.be
+	if t.cancel != nil {
+		t.cancel()
+		t.mu.Lock()
+		t.closed = true
+		if be == nil {
+			be, t.arrived = t.arrived, nil
+		}
+		t.mu.Unlock()
+	}
+	if be == nil {
+		return nil
+	}
+	return be.Close()
 }
 
 // NotifyEvents calls fn on r's UI goroutine with each click and close

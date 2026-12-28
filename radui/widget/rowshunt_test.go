@@ -149,6 +149,26 @@ func TestTreeMoveNewNodes(t *testing.T) {
 	a = moveNodes("a", "x", "x")
 	nodes("equal labels", moveNodes("x", "a", "x"), a, nil, []int{0}, 2, a[1])
 	nodes("equal labels, turned down", moveNodes("x", "a", "x"), moveNodes("x", "a", "x"), nil, []int{0}, 2)
+	sub := func(kids ...*moveNode) *moveNode { return &moveNode{"d", kids} }
+	d, e := folder("d", "x"), folder("e", "x")
+	hidden := func(before []*moveNode, gap int, open *moveNode, want ...*moveNode) {
+		t.Helper()
+		tr := NewTree(before, func(n *moveNode) []*moveNode { return n.kids }, func(n *moveNode) string { return n.name })
+		tr.Reorderable = true
+		dragRoot(t, tr)
+		tr.selected[0] = true
+		tr.OnMove = func([]int, int) {
+			tr.SetRoots(before[1:])
+			tr.SetExpanded(open, true)
+		}
+		tr.move([]int{0}, gap)
+		if got := tr.SelectedNodes(); !slices.Equal(got, want) {
+			t.Errorf("hidden, gap %d: selected rows %v, want %d", gap, tr.Selected(), len(want))
+		}
+	}
+	hidden([]*moveNode{{name: "x"}, d, e}, 2, e)            // it went into d, the x of e only shows
+	hidden([]*moveNode{{name: "x"}, d, e}, 2, d, d.kids[0]) // opened for it
+	hidden([]*moveNode{{name: "x"}, sub(e), folder("f")}, 3, e)
 	nodes("into a closed folder", moveNodes("x", "a", "x"), moveNodes("new", "a", "x"), nil, []int{0}, 2)
 }
 

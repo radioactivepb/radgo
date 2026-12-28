@@ -239,7 +239,7 @@ var ErrClosed = errors.New("xlsx: writer closed")
 var ErrFormat = errors.New("xlsx: not a valid workbook")
 ```
 
-<a name="ErrTooLarge"></a>ErrTooLarge reports a sheet or cell that exceeds a size bound. ReadAll returns it for a grid too big to hold; Sheet.Rows reads such sheets. Both return it for a sheet whose formulas expand too far (see Sheet.Rows). A part of the file over Options.MaxPartSize gives it too, as does a file that costs far more to read than its size (see Open); from Open, Rows and ReadAll such an error also matches ErrFormat.
+<a name="ErrTooLarge"></a>ErrTooLarge reports a sheet or cell that exceeds a size bound. ReadAll returns it for a grid too big to hold; Sheet.Rows reads such sheets. Both return it for a sheet whose formulas expand too far (see Sheet.Rows). A part of the file over Options.MaxPartSize gives it too, as do parts that together are over Options.MaxTotalSize and a file that costs far more to read than its size (see Open); from Open, Rows and ReadAll such an error also matches ErrFormat.
 
 ```go
 var ErrTooLarge = errors.New("xlsx: sheet or cell data too large")
@@ -718,6 +718,20 @@ type Options struct {
     // totals on long and shared formulas (Sheet.Rows), on formatted text
     // (ReadAll) and on comments and drawings that sheets share.
     MaxPartSize int64
+    // MaxTotalSize limits what all the parts read may decompress to
+    // together, in bytes. 0, the default, and negative values mean no
+    // limit, so that large documents open; MaxPartSize applies either way.
+    // It counts the bytes that are decompressed, not the sizes the file
+    // states, from Open on and over all later calls, such as Sheet.Rows and
+    // Sheet.Images. A part read again counts only for what it gives beyond
+    // the most read from it before, so reading a sheet twice counts it
+    // once; parts that are not read, such as images with
+    // NoImages, don't count. Open and the call that passes the limit give
+    // an error wrapping ErrTooLarge, and so do later calls that need more
+    // of the file.
+    //
+    // Experimental: new in 1.2.
+    MaxTotalSize int64
     // NoImages makes Sheet.Images and Sheet.CellImages skip loading image
     // data (Image.Data and CellImage.Data stay nil).
     NoImages bool

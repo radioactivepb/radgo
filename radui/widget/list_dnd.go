@@ -244,7 +244,7 @@ func (l *List) hideDrop() {
 // paintDrop draws the drop indicator: a ring around the row a drop goes
 // onto, or a line in the gap it goes into.
 func (l *List) paintDrop(p *Painter) {
-	at, show := l.dnd.held.shown(l.dnd.at, l.dnd.show)
+	at, show := l.dnd.held.shown(l.root, l.dnd.at, l.dnd.show)
 	if !show {
 		return
 	}

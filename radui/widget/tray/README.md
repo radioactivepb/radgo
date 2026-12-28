@@ -58,6 +58,8 @@ if err == nil {
 
 Call New, the Tray's methods and Close on the UI goroutine: on macOS AppKit needs them on the main thread. New waits for the tray host to accept the icon (on Linux, a D\-Bus round trip bounded by ctx, or by 5 seconds when ctx has no deadline), so give ctx a short deadline if a slow session bus must not hold up the first frame.
 
+A program started at login may run before the panel or task bar is up. With Options.WaitForHost, New returns at once, the icon appears when the tray does, and Options.OnReady tells how the wait ended.
+
 ### Status
 
 Experimental: a thin layer over sys/tray that no app uses yet and that has not been tried with a real system tray.
@@ -337,6 +339,25 @@ type Options struct {
     // app calls Update. Shorter is quicker to answer clicks on macOS,
     // at the cost of waking the app more often.
     PollEvery time.Duration
+
+    // WaitForHost waits for the tray to appear instead of returning
+    // ErrUnavailable, as sys/tray's field of that name does, without
+    // holding up the UI goroutine. New returns a Tray at once; its
+    // setters, SetMenu included, are remembered and shown with the
+    // icon, and Close gives up the wait.
+    //
+    // The ctx given to New bounds the wait, which goes on after New has
+    // returned: do not cancel it on the way out. context.Background()
+    // waits until Close, for ever on a desktop without a tray.
+    //
+    // macOS has its menu bar from the start: New shows the icon there
+    // before it returns, and returns its error, as without this field.
+    WaitForHost bool
+    // OnReady, with WaitForHost, is called once on the UI goroutine when
+    // the wait is over: with nil when the icon shows, else with why it
+    // never will (ErrUnavailable and ctx's error when ctx ended). It is
+    // not called after Close.
+    OnReady func(err error)
 }
 ```
 
@@ -367,7 +388,7 @@ type Tray struct {
 func New(ctx context.Context, r *widget.Root, o *Options) (*Tray, error)
 ```
 
-New shows an icon in the system tray for the app whose UI goroutine runs r. ctx bounds the registration with the tray host, as for radlib's tray.New. It returns ErrUnavailable when there is no tray (on Linux, no StatusNotifierWatcher runs, as on GNOME without the AppIndicator extension). A nil o means all defaults. New keeps o.Menu, not a copy (see "The menu"); the rest of \*o is copied.
+New shows an icon in the system tray for the app whose UI goroutine runs r. ctx bounds the registration with the tray host, as for radlib's tray.New. It returns ErrUnavailable when there is no tray (on Linux, no StatusNotifierWatcher runs, as on GNOME without the AppIndicator extension); Options.WaitForHost waits for one instead. A nil o means all defaults. New keeps o.Menu, not a copy (see "The menu"); the rest of \*o is copied.
 
 <details><summary>Example</summary>
 <p>
@@ -443,7 +464,7 @@ func main() {
 func (t *Tray) Close() error
 ```
 
-Close removes the icon and stops the timer. Callbacks still queued on the UI goroutine are dropped. Close after Close does nothing and returns nil.
+Close removes the icon, or gives up waiting for the tray, and stops the timer. Callbacks still queued on the UI goroutine are dropped. Close after Close does nothing and returns nil.
 
 <a name="Tray.Menu"></a>
 ### func (\*Tray) Menu

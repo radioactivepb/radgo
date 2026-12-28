@@ -915,3 +915,20 @@ func BenchmarkFrame(b *testing.B) {
 		})
 	}
 }
+
+func TestGrown(t *testing.T) {
+	d := open(t)
+	d.driver = 0
+	submit(t, d, newFrame(t, d))
+	if n := d.Grown(); n != 0 {
+		t.Errorf("another driver keeps %d bytes", n)
+	}
+	d.driver = nvidiaDriver
+	n := d.Grown()
+	for range 3 {
+		submit(t, d, newFrame(t, d))
+	}
+	if g := d.Grown() - n; g != 3*32 {
+		t.Errorf("3 frames leave %d bytes", g)
+	}
+}

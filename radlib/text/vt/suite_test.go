@@ -351,7 +351,7 @@ func TestKittyChunksWithoutPadding(t *testing.T) {
 func TestKittyRefused(t *testing.T) {
 	for _, c := range []struct{ name, in, want string }{
 		{"an id and a number", rawImage("i=1,I=2,C=1", 1, 1), "\x1b_Gi=1,I=2;EINVAL:"},
-		{"relative to another", "\x1b_Ga=p,i=9,P=1,Q=1,H=2\x1b\\", "\x1b_Gi=9;ENOTSUP:"},
+		{"relative to none", "\x1b_Ga=p,i=9,P=1,Q=1,H=2\x1b\\", "\x1b_Gi=9;ENOPARENT:"},
 	} {
 		s, rep := newGfxScreen(10, 5)
 		s.Write([]byte("\x1b_Gi=9,f=24,s=1,v=1;AAAA\x1b\\"))

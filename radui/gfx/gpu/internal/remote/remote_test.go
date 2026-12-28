@@ -689,7 +689,8 @@ func TestDrawnUnasked(t *testing.T) {
 
 // When the card is behind, Ready says so and calls back, and NewFrame waits.
 func TestBehind(t *testing.T) {
-	quickly(t)
+	// Not quickly: its limit is only a little longer than the slow draw, and
+	// a busy machine would take the card for a hung one.
 	d := openFake(t, "slow draw 1")
 	d.mu.Lock()
 	d.lim.slot = 50 * time.Millisecond

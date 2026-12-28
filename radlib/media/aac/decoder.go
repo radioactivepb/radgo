@@ -41,11 +41,14 @@ const (
 )
 
 func newDecoder(c config) *decoder {
+	if !highEfficiency {
+		c.sbr, c.ps = 0, 0
+	}
 	makeTables()
 	d := &decoder{config: c, tables: &byRate[c.index], bank: newFilterBank()}
 	d.channels = make([]channel, c.layout.channels)
 	d.pcm = make([]float32, 2*frameSize*c.layout.channels)
-	if c.sbr == 1 {
+	if highEfficiency && c.sbr == 1 {
 		d.addSBR()
 		if c.ps == 1 {
 			d.addStereo()
@@ -65,6 +68,9 @@ func (d *decoder) addStereo() {
 // probe looks at the first packet for the parts that the setup data doesn't
 // tell of.
 func (d *decoder) probe(p []byte) {
+	if !highEfficiency {
+		return
+	}
 	if d.config.sbr < 0 {
 		d.Decode(p)
 		if d.foundSBR && d.rate <= 48000 {
@@ -89,6 +95,9 @@ func (d *decoder) Reset(start bool) {
 		c := &d.channels[i]
 		clear(c.tail[:])
 		c.done, c.lastShape = false, 0
+	}
+	if !highEfficiency {
+		return
 	}
 	for i := range d.sbr {
 		d.sbr[i].reset()
@@ -214,7 +223,7 @@ func (d *decoder) find(kind, tag, nth int) int {
 // goes on without a high band.
 func (d *decoder) readSBR(r bitReader, at, end int, crc bool) {
 	d.foundSBR = true
-	if d.sbr == nil {
+	if !highEfficiency || d.sbr == nil {
 		return
 	}
 	r.end = end
@@ -321,7 +330,7 @@ func (d *decoder) finish(filled uint32) int {
 				c.quiet()
 			}
 			c.synthesize(d.bank)
-			if d.sbr == nil {
+			if !highEfficiency || d.sbr == nil {
 				continue
 			}
 			sbr := &d.sbr[i]

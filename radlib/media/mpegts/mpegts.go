@@ -33,6 +33,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/internal/annexb"
 	"git.radon.win/radon/radgo/radlib/media/internal/frames"
+	"git.radon.win/radon/radgo/radlib/media/internal/mpegvideo"
 )
 
 // Errors the reader returns, possibly wrapped.
@@ -106,13 +107,11 @@ type stream struct {
 
 	annex *annexb.Stream
 
-	// Sound: the start of a frame that the next PES ends, and the time of
-	// the frame after the last: since samples after since. Counting samples
-	// keeps the rounding of frame lengths from adding up.
-	rest    []byte
-	restPos int64
-	since   int64
-	samples int64
+	sound frames.Sounds
+	// MPEG video is cut where its pictures begin, which need not be where
+	// PES packets do.
+	video   *mpegvideo.Splitter
+	seenPES bool // since the start or a jump
 }
 
 // Reader reads a transport stream.
@@ -356,7 +355,7 @@ func (rd *Reader) step() error {
 		return nil // sent twice
 	}
 	if s.cc >= 0 && cc != (s.cc+1)&15 && !jump {
-		s.rest = nil // packets are lost
+		s.sound.Reset() // packets are lost
 	}
 	s.cc = cc
 	if b[1]&0x40 != 0 {
@@ -410,7 +409,10 @@ func (rd *Reader) finish() {
 	slices.SortFunc(open, func(a, b *stream) int { return int(a.pesPos - b.pesPos) })
 	for _, s := range open {
 		rd.flush(s)
-		s.rest = nil
+		s.sound.Reset()
+		if s.video != nil {
+			s.video.Flush(rd.picture(s))
+		}
 	}
 }
 
@@ -481,6 +483,10 @@ func (rd *Reader) flush(s *stream) {
 	if !ok || len(data) == 0 {
 		return
 	}
+	if s.kind == kindMPEGVideo {
+		rd.mpegPictures(s, data, pts, dts, timed)
+		return
+	}
 	id := rd.tracks[s.idx].ID
 	if timed {
 		d := diff(pts, dts)
@@ -511,29 +517,37 @@ func (rd *Reader) flush(s *stream) {
 	case kindAC3:
 		rd.sounds(s, frames.AC3, data, pts, timed)
 		return
-	case kindMPEGVideo:
-		rd.mpegPictures(s, data, pts, dts)
-		return
 	}
 	rd.queue = append(rd.queue, media.Packet{Track: id, PTS: pts, DTS: dts, Key: true, Pos: s.pesPos, Data: bytes.Clone(data)})
 }
 
-// mpegPictures makes packets of MPEG-1 or MPEG-2 video: one for each frame,
-// with both its fields if they are coded apart and arrive together.
-func (rd *Reader) mpegPictures(s *stream, data []byte, pts, dts int64) {
-	for n := 0; len(data) > 0; n++ {
-		unit := data
-		if n < 64 {
-			unit = data[:mpegFrame(data)]
+// mpegPictures takes a PES packet of MPEG-1 or MPEG-2 video. Its times are
+// those of the first picture that begins in it.
+func (rd *Reader) mpegPictures(s *stream, data []byte, pts, dts int64, timed bool) {
+	if timed {
+		d := diff(pts, dts)
+		before, had := s.last, s.hasLast
+		dts = rd.unwrap(s, dts)
+		pts = dts + d
+		if had && dts > before && dts-before < clock {
+			s.duration = dts - before
 		}
-		data = data[len(unit):]
-		p := media.Packet{
-			Track: rd.tracks[s.idx].ID, PTS: pts, DTS: dts,
-			Key: mpegPicture(&rd.tracks[s.idx], unit), Pos: s.pesPos, Data: bytes.Clone(unit),
-		}
+	}
+	if !s.seenPES {
+		s.seenPES, s.video.Next = true, rd.ref
+	}
+	if !s.video.Push(data, s.pesPos, pts, dts, timed, rd.picture(s)) {
+		rd.fail = fmt.Errorf("%w: a picture over %d bytes", ErrTooLarge, rd.maxPacket)
+	}
+}
+
+// picture makes a packet of a picture of s.
+func (rd *Reader) picture(s *stream) func(mpegvideo.Picture) {
+	return func(p mpegvideo.Picture) {
+		t := &rd.tracks[s.idx]
+		s.video.Info().Apply(t)
 		s.ready = s.ready || p.Key
-		rd.queue = append(rd.queue, p)
-		pts, dts = pts+s.duration, dts+s.duration
+		rd.queue = append(rd.queue, media.Packet{Track: t.ID, PTS: p.PTS, DTS: p.DTS, Key: p.Key, Pos: p.Pos, Data: p.Data})
 	}
 }
 
@@ -568,32 +582,10 @@ func (rd *Reader) pictures(s *stream, data []byte, pts, dts int64) {
 // sounds cuts the bytes of a sound stream into frames. The PES packet's time
 // is that of the first frame that begins in it.
 func (rd *Reader) sounds(s *stream, parse frames.Parser, data []byte, pts int64, timed bool) {
-	old := len(s.rest)
-	buf, restPos := data, s.pesPos
-	if old > 0 {
-		buf, restPos = append(s.rest, data...), s.restPos
-	}
 	t := &rd.tracks[s.idx]
-	held := -1 // the packet that dependent frames add to
-	stamped := false
-	at := 0
-	for at < len(buf) {
-		f, more, ok := parse(buf[at:])
-		if !ok {
-			if more {
-				break
-			}
-			i := bytes.IndexByte(buf[at+1:], syncStart(s.kind))
-			if i < 0 {
-				at = len(buf)
-				break
-			}
-			at += 1 + i
-			continue
-		}
-		if f.Size > len(buf)-at {
-			break
-		}
+	s.sound.Parse, s.sound.Sync = parse, syncStart(s.kind)
+	s.sound.Push(data, s.pesPos, pts, timed, func(c frames.Cut) {
+		f := c.Frame
 		if !s.ready {
 			s.ready = true
 			t.SampleRate, t.Channels = f.Rate, f.Channels
@@ -606,38 +598,16 @@ func (rd *Reader) sounds(s *stream, parse frames.Parser, data []byte, pts int64,
 				t.Codec = fmt.Sprintf("mp%d", f.Layer)
 			}
 		}
-		if f.Dependent && held >= 0 {
-			rd.queue[held].Data = append(rd.queue[held].Data, buf[at:at+f.Size]...)
-			at += f.Size
-			continue
+		if c.Join {
+			last := &rd.queue[len(rd.queue)-1]
+			last.Data = append(last.Data, c.Data...)
+			return
 		}
-		pos := s.pesPos
-		if at < old {
-			pos = restPos
-		} else if !stamped && timed {
-			s.since, s.samples, stamped = pts, 0, true
-		}
-		rate := int64(max(f.Rate, 1))
-		at90 := func(samples int64) int64 { return s.since + (samples*clock+rate/2)/rate }
-		start := at90(s.samples)
-		s.samples += int64(f.Samples)
-		d := at90(s.samples) - start
-		held = len(rd.queue)
 		rd.queue = append(rd.queue, media.Packet{
-			Track: t.ID, PTS: start, DTS: start, Duration: d, Key: true, Pos: pos,
-			Data: bytes.Clone(buf[at+f.Header : at+f.Size]),
+			Track: t.ID, PTS: c.PTS, DTS: c.PTS, Duration: c.Duration, Key: true, Pos: c.Pos,
+			Data: c.Data[f.Header:],
 		})
-		at += f.Size
-	}
-	if at < old {
-		s.restPos = restPos
-	} else {
-		s.restPos = s.pesPos
-	}
-	s.rest = append(s.rest[:0:0], buf[min(at, len(buf)):]...)
-	if len(s.rest) > 1<<16 {
-		s.rest = nil
-	}
+	})
 }
 
 func syncStart(k streamKind) byte {
@@ -645,49 +615,4 @@ func syncStart(k streamKind) byte {
 		return 0x0b
 	}
 	return 0xff
-}
-
-// mpegFrame returns how many bytes of data are the first frame: up to the
-// start code of the sequence header, group or picture that follows it. The
-// second field of a frame stays with the first.
-func mpegFrame(data []byte) int {
-	pictures, fields := 0, false
-	for at := 0; ; {
-		i := bytes.Index(data[at:], []byte{0, 0, 1})
-		if i < 0 || at+i+3 >= len(data) {
-			return len(data)
-		}
-		at += i
-		switch c := data[at+3]; {
-		case c == 0x00: // a picture
-			if pictures > 0 && !fields {
-				return at
-			}
-			pictures, fields = pictures+1, false
-		case c == 0xb5 && at+6 < len(data) && data[at+4]>>4 == 8:
-			// The picture coding extension: a structure other than 3
-			// is one field of a frame.
-			if data[at+6]&3 != 3 && pictures == 1 {
-				fields = true
-			}
-		case (c == 0xb3 || c == 0xb8) && pictures > 0 && !fields:
-			return at
-		}
-		at += 3
-	}
-}
-
-// mpegPicture reports whether a frame of MPEG-1 or MPEG-2 video starts with a
-// picture that needs no other, and takes the size from a sequence header.
-func mpegPicture(t *media.Track, data []byte) (key bool) {
-	first := true
-	annexb.Units(data, func(n []byte) {
-		switch {
-		case n[0] == 0xb3 && len(n) >= 4 && t.Width == 0:
-			t.Width, t.Height = int(n[1])<<4|int(n[2])>>4, int(n[2]&15)<<8|int(n[3])
-		case n[0] == 0 && len(n) >= 3 && first:
-			first, key = false, n[2]>>3&7 == 1
-		}
-	})
-	return key
 }

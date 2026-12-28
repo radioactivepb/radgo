@@ -78,6 +78,7 @@ func main() {
 
 ## Index
 
+- [type PictureSubtitler](<#PictureSubtitler>)
 - [type Source](<#Source>)
 - [type Subtitler](<#Subtitler>)
 - [type View](<#View>)
@@ -94,8 +95,21 @@ func main() {
   - [func (v \*View) ThemeChanged()](<#View.ThemeChanged>)
 
 
+<a name="PictureSubtitler"></a>
+## type PictureSubtitler
+
+PictureSubtitler is implemented by a Source that has subtitles which are pictures, as a \*player.Player is. The View draws them over the picture.
+
+```go
+type PictureSubtitler interface {
+    // Pictures returns what to show now, or nil, and when to ask again, as
+    // Cues does. What it has returned must not change.
+    Pictures() (s *subtitle.Screen, stays time.Duration)
+}
+```
+
 <a name="Source"></a>
-## type [Source](<https://git.radon.win/radon/radgo/blob/main/radui/widget/videoview/videoview.go#L41-L50>)
+## type Source
 
 Source is where a View gets its pictures. A \*player.Player is one. The methods are called on the UI goroutine and must not wait.
 
@@ -113,7 +127,7 @@ type Source interface {
 ```
 
 <a name="Subtitler"></a>
-## type [Subtitler](<https://git.radon.win/radon/radgo/blob/main/radui/widget/videoview/text.go#L16-L20>)
+## type Subtitler
 
 Subtitler is implemented by a Source that has subtitles, as a \*player.Player is. The View draws them over the picture.
 
@@ -126,7 +140,7 @@ type Subtitler interface {
 ```
 
 <a name="View"></a>
-## type [View](<https://git.radon.win/radon/radgo/blob/main/radui/widget/videoview/videoview.go#L56-L99>)
+## type View
 
 View shows the pictures of a Source. Its natural size is that of the picture in logical pixels, shrunk to the space it is given.
 
@@ -147,7 +161,8 @@ type View struct {
     // AllowSleep lets the screen go dark while a video plays.
     AllowSleep bool
 
-    // TextScale makes subtitles larger or smaller; 0 is the same as 1.
+    // TextScale makes subtitles larger or smaller; 0 is the same as 1. Those
+    // that are pictures keep their size.
     TextScale float64
     // TextBottom is how much of the View's lower edge subtitles keep free,
     // for controls that lie there.
@@ -164,7 +179,7 @@ type View struct {
 ```
 
 <a name="New"></a>
-### func [New](<https://git.radon.win/radon/radgo/blob/main/radui/widget/videoview/videoview.go#L102>)
+### func New
 
 ```go
 func New(src Source) *View
@@ -173,7 +188,7 @@ func New(src Source) *View
 New returns a View of src, which may be nil.
 
 <a name="View.Attached"></a>
-### func (\*View) [Attached](<https://git.radon.win/radon/radgo/blob/main/radui/widget/videoview/videoview.go#L162>)
+### func (\*View) Attached
 
 ```go
 func (v *View) Attached()
@@ -182,7 +197,7 @@ func (v *View) Attached()
 Attached implements widget.Attacher.
 
 <a name="View.Detached"></a>
-### func (\*View) [Detached](<https://git.radon.win/radon/radgo/blob/main/radui/widget/videoview/videoview.go#L185>)
+### func (\*View) Detached
 
 ```go
 func (v *View) Detached()
@@ -191,7 +206,7 @@ func (v *View) Detached()
 Detached implements widget.Detacher.
 
 <a name="View.Event"></a>
-### func (\*View) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/videoview/videoview.go#L310>)
+### func (\*View) Event
 
 ```go
 func (v *View) Event(e widget.Event) bool
@@ -200,7 +215,7 @@ func (v *View) Event(e widget.Event) bool
 Event implements widget.Widget.
 
 <a name="View.Measure"></a>
-### func (\*View) [Measure](<https://git.radon.win/radon/radgo/blob/main/radui/widget/videoview/videoview.go#L300>)
+### func (\*View) Measure
 
 ```go
 func (v *View) Measure(c widget.Constraints) widget.Size
@@ -209,7 +224,7 @@ func (v *View) Measure(c widget.Constraints) widget.Size
 Measure implements widget.Widget.
 
 <a name="View.Paint"></a>
-### func (\*View) [Paint](<https://git.radon.win/radon/radgo/blob/main/radui/widget/videoview/videoview.go#L343>)
+### func (\*View) Paint
 
 ```go
 func (v *View) Paint(p *widget.Painter)
@@ -218,7 +233,7 @@ func (v *View) Paint(p *widget.Painter)
 Paint implements widget.Widget.
 
 <a name="View.PictureRect"></a>
-### func (\*View) [PictureRect](<https://git.radon.win/radon/radgo/blob/main/radui/widget/videoview/videoview.go#L318>)
+### func (\*View) PictureRect
 
 ```go
 func (v *View) PictureRect() gfx.Rect
@@ -227,7 +242,7 @@ func (v *View) PictureRect() gfx.Rect
 PictureRect returns where the picture is, in the View's coordinates.
 
 <a name="View.SetSource"></a>
-### func (\*View) [SetSource](<https://git.radon.win/radon/radgo/blob/main/radui/widget/videoview/videoview.go#L110>)
+### func (\*View) SetSource
 
 ```go
 func (v *View) SetSource(src Source)
@@ -236,7 +251,7 @@ func (v *View) SetSource(src Source)
 SetSource shows another source, or none for nil. The last picture goes. The View doesn't close a source.
 
 <a name="View.Show"></a>
-### func (\*View) [Show](<https://git.radon.win/radon/radgo/blob/main/radui/widget/videoview/videoview.go#L132>)
+### func (\*View) Show
 
 ```go
 func (v *View) Show(s *gfx.Surface)
@@ -245,7 +260,7 @@ func (v *View) Show(s *gfx.Surface)
 Show shows a picture that the program has made, in place of what a Source gives. It may be called from any goroutine once the View is in a window; of pictures that come faster than they can be drawn the last one counts. The surface must not change until after another one was shown: use at least three in turn.
 
 <a name="View.Source"></a>
-### func (\*View) [Source](<https://git.radon.win/radon/radgo/blob/main/radui/widget/videoview/videoview.go#L125>)
+### func (\*View) Source
 
 ```go
 func (v *View) Source() Source
@@ -254,7 +269,7 @@ func (v *View) Source() Source
 Source returns the source, or nil.
 
 <a name="View.ThemeChanged"></a>
-### func (\*View) [ThemeChanged](<https://git.radon.win/radon/radgo/blob/main/radui/widget/videoview/text.go#L58>)
+### func (\*View) ThemeChanged
 
 ```go
 func (v *View) ThemeChanged()

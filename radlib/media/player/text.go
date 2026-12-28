@@ -32,14 +32,16 @@ type texts struct {
 	tracks map[int]*textTrack
 	cues   int
 	bytes  int
+	held   int // bytes of the packets in screens
 }
 
 type textTrack struct {
-	dec    *subtitle.Decoder // nil for a script of the program
-	err    error             // why there is no decoder
-	seen   map[place]struct{}
-	cues   []subtitle.Cue // by Start
-	length time.Duration  // of the longest
+	dec     *subtitle.Decoder // nil for a script of the program
+	screens *screens          // instead, if they are pictures
+	err     error             // why there is no decoder
+	seen    map[place]struct{}
+	cues    []subtitle.Cue // by Start
+	length  time.Duration  // of the longest
 }
 
 // place tells a packet from the others of its track.
@@ -50,37 +52,46 @@ func newTexts(tracks []media.Track) *texts {
 	for _, t := range tracks {
 		if t.Kind == media.KindSubtitle {
 			dec, err := subtitle.NewDecoder(t)
-			x.tracks[t.ID] = &textTrack{dec: dec, err: err, seen: map[place]struct{}{}}
+			k := &textTrack{dec: dec, err: err, seen: map[place]struct{}{}}
+			if errors.Is(err, media.ErrUnsupported) {
+				if s, err := newScreens(t); err == nil {
+					k.screens, k.err = s, nil
+				}
+			}
+			x.tracks[t.ID] = k
 		}
 	}
 	return x
 }
 
-// put takes the packet of a subtitle track, and returns the cues that it has
-// brought.
-func (x *texts) put(p media.Packet) []subtitle.Cue {
+// put takes the packet of a subtitle track, and reports whether it has brought
+// something to show.
+func (x *texts) put(p media.Packet) bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	t := x.tracks[p.Track]
+	if t != nil && t.screens != nil {
+		return t.screens.put(x, p)
+	}
 	if t == nil || t.dec == nil || x.cues >= maxCues || x.bytes >= maxCueBytes {
-		return nil
+		return false
 	}
 	at := place{p.Pos, p.PTS}
 	if _, ok := t.seen[at]; ok {
-		return nil
+		return false
 	}
 	t.seen[at] = struct{}{}
 	x.cues++ // empty ones take room too
 	cues, err := t.dec.Decode(p)
 	if err != nil {
-		return nil // a damaged one is left out
+		return false // a damaged one is left out
 	}
 	for _, c := range cues {
 		t.add(c)
 		x.cues++
 		x.bytes += len(c.Text)
 	}
-	return cues
+	return len(cues) > 0
 }
 
 func (t *textTrack) add(c subtitle.Cue) {
@@ -132,7 +143,7 @@ func (x *texts) check(id int) error {
 
 // text takes the packet of a subtitle track from a feed, whose io is held.
 func (p *Player) text(pkt media.Packet) {
-	if len(p.texts.put(pkt)) == 0 {
+	if !p.texts.put(pkt) {
 		return
 	}
 	// While the Player plays, Cues is asked often enough. When it stands, a
@@ -256,7 +267,8 @@ func (p *Player) AddSubtitles(s *subtitle.Script, name, language string) (id int
 
 // Cues returns the subtitles to show now, lower layers first, and how long
 // they stay, by the wall clock: then, and when Watch's fn is called, is the
-// time to ask again. stays is 0 while nothing moves.
+// time to ask again. stays is 0 while nothing moves. Those that are pictures
+// come from Pictures.
 //
 // A file has its subtitles between picture and sound. One that began well
 // before the place of a seek comes a moment after the picture, and not at all
@@ -273,12 +285,7 @@ func (p *Player) Cues() (cues []subtitle.Cue, stays time.Duration) {
 	if !playing {
 		return cues, 0
 	}
-	// Later ones may not have been read yet.
-	stays = time.Second
-	if next > 0 {
-		stays = min(stays, time.Duration(float64(next-now)/p.Speed()))
-	}
-	return cues, max(stays, time.Millisecond)
+	return cues, p.stays(now, next)
 }
 
 // Title returns the title that the file gives itself, or "".

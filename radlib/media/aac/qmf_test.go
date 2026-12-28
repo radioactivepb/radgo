@@ -10,6 +10,9 @@ import (
 // TestBanks compares both filter banks with their definitions in the
 // standard.
 func TestBanks(t *testing.T) {
+	if !highEfficiency {
+		t.Skip("built without HE-AAC")
+	}
 	makeTables()
 	rng := rand.New(rand.NewPCG(1, 1))
 	var x [288 + 1024]float32
@@ -68,6 +71,9 @@ func TestBanks(t *testing.T) {
 // TestUpsample holds the two banks, one behind the other, against the sound
 // that went in: they make a sample two, 0.02 dB off at most.
 func TestUpsample(t *testing.T) {
+	if !highEfficiency {
+		t.Skip("built without HE-AAC")
+	}
 	makeTables()
 	var state synthesisState
 	var s synthesizer

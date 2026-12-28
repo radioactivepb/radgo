@@ -84,7 +84,7 @@ func ExampleReader_SeekFrame() {
 
 // Read the sound of a video. media/matroska works in the same way.
 func ExampleNewTrackReader() {
-	f, err := os.Open("testdata/hev2.m4a")
+	f, err := os.Open("testdata/lc.m4a")
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -104,7 +104,6 @@ func ExampleNewTrackReader() {
 			fmt.Println(err)
 			return
 		}
-		// HE-AAC v2 looks like one channel at half the rate from outside.
 		fmt.Println(r.Format().SampleRate, "Hz,", r.Format().Channels, "channels")
 	}
 	// Output:

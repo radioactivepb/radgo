@@ -171,3 +171,33 @@ func AC3(b []byte) (f Frame, more, ok bool) {
 	f.Channels = ac3Channels[acmod] + int(b[6]>>(7-at)&1)
 	return f, false, true
 }
+
+var dtsRates = [...]int{0, 8000, 16000, 32000, 0, 0, 11025, 22050, 44100, 0, 0, 12000, 24000, 48000}
+
+var dtsChannels = [...]int{1, 2, 2, 2, 2, 3, 3, 4, 4, 5, 6, 6, 6, 7, 8, 8}
+
+// DTS reads the header of a DTS core frame with 16 bits in each word, the
+// form that DVDs have.
+func DTS(b []byte) (f Frame, more, ok bool) {
+	if len(b) < 11 {
+		return f, len(b) < 1 || b[0] == 0x7f, false
+	}
+	if binary.BigEndian.Uint32(b) != 0x7ffe8001 {
+		return f, false, false
+	}
+	blocks := int(b[4]&1)<<6 | int(b[5]>>2) + 1
+	f.Size = int(b[5]&3)<<12 | int(b[6])<<4 | int(b[7]>>4) + 1
+	mode := int(b[7]&15)<<2 | int(b[8]>>6)
+	rate := int(b[8] >> 2 & 15)
+	if rate >= len(dtsRates) || dtsRates[rate] == 0 || f.Size < 96 || blocks < 6 {
+		return f, false, false
+	}
+	f.Rate, f.Samples = dtsRates[rate], blocks*32
+	if mode < len(dtsChannels) {
+		f.Channels = dtsChannels[mode]
+		if b[10]>>1&3 != 0 { // a low frequency channel
+			f.Channels++
+		}
+	}
+	return f, false, true
+}

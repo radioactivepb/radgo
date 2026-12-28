@@ -35,7 +35,7 @@ A few pictures are decoded ahead, and about two seconds of the file are read ahe
 
 Containers: MP4 and MOV, Matroska and WebM, MPEG transport streams and AVI. Sound in them, or in files of its own (also Ogg, WAVE, AIFF and CAF): AAC, AC\-3 and E\-AC\-3, MP3, Opus, Vorbis, FLAC, Apple Lossless and uncompressed samples. Video is what video/decode takes on this computer. A file with a track that can't be played plays without it, and Stats says why.
 
-Subtitles that are text, in the file or in one beside it (AddSubtitles), are what Cues gives. A View draws them. Those that are pictures aren't shown.
+Subtitles that are text, in the file or in one beside it (AddSubtitles), are what Cues gives. Those that are pictures, from Blu\-ray discs (PGS) and DVDs (VobSub), are what Pictures gives. A View draws both.
 
 A file or stream on a web server is opened by package media/player/remote. What is read from anywhere else goes to Open, or to New as a demuxer.
 
@@ -110,6 +110,7 @@ ended <nil>
   - [func (p \*Player) Muted() bool](<#Player.Muted>)
   - [func (p \*Player) NextFrame() (d time.Duration, ok bool)](<#Player.NextFrame>)
   - [func (p \*Player) Pause()](<#Player.Pause>)
+  - [func (p \*Player) Pictures() (s \*subtitle.Screen, stays time.Duration)](<#Player.Pictures>)
   - [func (p \*Player) Play()](<#Player.Play>)
   - [func (p \*Player) Position() time.Duration](<#Player.Position>)
   - [func (p \*Player) Rotation() int](<#Player.Rotation>)
@@ -305,7 +306,7 @@ Close stops and frees everything. It waits for a read of the file that is under 
 func (p *Player) Cues() (cues []subtitle.Cue, stays time.Duration)
 ```
 
-Cues returns the subtitles to show now, lower layers first, and how long they stay, by the wall clock: then, and when Watch's fn is called, is the time to ask again. stays is 0 while nothing moves.
+Cues returns the subtitles to show now, lower layers first, and how long they stay, by the wall clock: then, and when Watch's fn is called, is the time to ask again. stays is 0 while nothing moves. Those that are pictures come from Pictures.
 
 A file has its subtitles between picture and sound. One that began well before the place of a seek comes a moment after the picture, and not at all if the file isn't an io.ReaderAt, or if it began more than 10 seconds before.
 
@@ -414,6 +415,17 @@ func (p *Player) Pause()
 ```
 
 Pause stops where it is. Frame goes on returning the picture there.
+
+<a name="Player.Pictures"></a>
+### func (\*Player) Pictures
+
+```go
+func (p *Player) Pictures() (s *subtitle.Screen, stays time.Duration)
+```
+
+Pictures returns what subtitles that are pictures, those of Blu\-ray discs and DVDs, show now, or nil, and how long it stays, as Cues does for those that are text. It is the same Screen until another one shows. Do not change it.
+
+One that began before the place of a seek shows under the conditions that Cues has.
 
 <a name="Player.Play"></a>
 ### func (\*Player) Play

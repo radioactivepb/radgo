@@ -37,7 +37,8 @@
 // track that can't be played plays without it, and Stats says why.
 //
 // Subtitles that are text, in the file or in one beside it (AddSubtitles), are
-// what Cues gives. A View draws them. Those that are pictures aren't shown.
+// what Cues gives. Those that are pictures, from Blu-ray discs (PGS) and DVDs
+// (VobSub), are what Pictures gives. A View draws both.
 //
 // A file or stream on a web server is opened by package media/player/remote.
 // What is read from anywhere else goes to Open, or to New as a demuxer.

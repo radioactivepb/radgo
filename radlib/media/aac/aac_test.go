@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/media"
@@ -63,6 +64,9 @@ func TestFilesOfOthers(t *testing.T) {
 		{"surround.aac", audio.Format{SampleRate: 48000, Channels: 6, Layout: audio.DefaultLayout(6)}, -1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			if !highEfficiency && strings.HasPrefix(tt.name, "he") {
+				t.Skip("built without HE-AAC") // see TestCoreOnly
+			}
 			want := decoded(t, tt.name[:len(tt.name)-4]+".flac")
 			r := open(t, testFile(t, tt.name))
 			r.dec.noise0 = steadyNoise()

@@ -23,6 +23,10 @@ var files = []struct{ name, format string }{
 	{"../flac/testdata/tool.oga", demux.Ogg},
 	{"../mpegts/testdata/h264.ts", demux.MPEGTS},
 	{"../mpegts/testdata/mpeg2.m2ts", demux.MPEGTS},
+	{"../mpegps/testdata/dvd.vob", demux.MPEGPS},
+	{"../mpegps/testdata/movie.mpg", demux.MPEGPS},
+	{"../flv/testdata/indexed.flv", demux.FLV},
+	{"../flv/testdata/old.flv", demux.FLV},
 	{"../avi/testdata/mpeg4.avi", demux.AVI},
 	{"../avi/testdata/h264.avi", demux.AVI},
 }

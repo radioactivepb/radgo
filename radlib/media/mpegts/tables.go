@@ -6,6 +6,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/internal/annexb"
+	"git.radon.win/radon/radgo/radlib/media/internal/mpegvideo"
 )
 
 // program is one program of a transport stream.
@@ -280,6 +281,8 @@ func (rd *Reader) addStreams(pr *program) {
 		switch kind {
 		case kindAVC, kindHEVC:
 			s.annex = &annexb.Stream{HEVC: kind == kindHEVC}
+		case kindMPEGVideo:
+			s.video = &mpegvideo.Splitter{MaxPicture: rd.maxPacket}
 		case kindOther:
 			s.ready = true
 		}

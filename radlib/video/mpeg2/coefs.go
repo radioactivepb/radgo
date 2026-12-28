@@ -31,7 +31,7 @@ func (s *slice) intraCoefs(i int) (uint8, bool) {
 		return 0, false
 	}
 	s.dc[p] += diff
-	dc := int16(s.dc[p] << (3 - s.dcPrecision))
+	dc := s.dc[p] << (3 - s.dcPrecision)
 	s.block[0] = dc
 	if s.typ == pictureD {
 		return 1, true
@@ -62,7 +62,7 @@ func (s *slice) interCoefs(i int) (uint8, bool) {
 		v = min(v, 2047)
 	}
 	b.skip(2)
-	s.block[0] = int16(v)
+	s.block[0] = v
 	return s.coefs(0, uint32(v), &s.matrices[matrix], &s.tables.coefs[0], 1)
 }
 
@@ -80,7 +80,7 @@ func odd(v int32) int32 {
 // isn't an intra block.
 func (s *slice) coefs(n int, sum uint32, matrix *[64]uint8, table *coefTable, inter int32) (uint8, bool) {
 	b := s.bits
-	scan, scale, mpeg1 := s.scan, s.scale, s.mpeg1
+	scan, scale, mpeg1 := &s.scan, s.scale, s.mpeg1
 	rows := uint8(1)
 	for {
 		b.fill()
@@ -110,7 +110,7 @@ func (s *slice) coefs(n int, sum uint32, matrix *[64]uint8, table *coefTable, in
 				level = (level ^ sign) - sign
 			}
 			if !ok || n > 63 || level == 0 {
-				s.block = [64]int16{}
+				s.block = [64]int32{}
 				return 0, false
 			}
 		}
@@ -121,8 +121,8 @@ func (s *slice) coefs(n int, sum uint32, matrix *[64]uint8, table *coefTable, in
 		v = min(v, 2047-sign)
 		sum ^= uint32(v)
 		pos := scan[n]
-		s.block[pos&63] = int16((v ^ sign) - sign)
-		rows |= 1 << (pos >> 3 & 7)
+		s.block[pos&63] = (v ^ sign) - sign
+		rows |= 1 << (pos & 7)
 	}
 	s.bits = b
 	if !mpeg1 && sum&1 == 0 {

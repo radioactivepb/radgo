@@ -67,7 +67,8 @@ type View struct {
 	// AllowSleep lets the screen go dark while a video plays.
 	AllowSleep bool
 
-	// TextScale makes subtitles larger or smaller; 0 is the same as 1.
+	// TextScale makes subtitles larger or smaller; 0 is the same as 1. Those
+	// that are pictures keep their size.
 	TextScale float64
 	// TextBottom is how much of the View's lower edge subtitles keep free,
 	// for controls that lie there.
@@ -96,6 +97,7 @@ type View struct {
 	cacheOf  *video.Frame
 	inFlight latest
 	texts    texts
+	screen   screen
 }
 
 // New returns a View of src, which may be nil.
@@ -116,6 +118,7 @@ func (v *View) SetSource(src Source) {
 	v.src = src
 	v.show(nil, nil)
 	v.setCues(nil)
+	v.setScreen(nil)
 	if v.Root() != nil {
 		v.Attached()
 	}
@@ -261,6 +264,13 @@ func (v *View) look() {
 			d, ok = stays, true
 		}
 	}
+	if t, has := v.src.(PictureSubtitler); has {
+		s, stays := t.Pictures()
+		v.setScreen(s)
+		if stays > 0 && (!ok || stays < d) {
+			d, ok = stays, true
+		}
+	}
 	if !ok {
 		v.rest()
 		return
@@ -389,6 +399,7 @@ func (v *View) Paint(p *widget.Painter) {
 	} else {
 		v.draw(p.Canvas, to)
 	}
+	v.paintScreen(p, to)
 	v.paintTexts(p, to)
 	p.Restore()
 	hidden := !v.painted

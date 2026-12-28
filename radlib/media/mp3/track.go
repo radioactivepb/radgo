@@ -19,13 +19,16 @@ type track struct {
 	id    int
 	scale int64 // Track.Timescale
 	trim  int64 // samples per channel to hide at the start
+	exact bool  // the container says where the sound ends
+	total int64 // its length in ticks of scale, if exact
 	zero  int64 // the time of the first frame
 
-	rest  []byte // what is left of the current packet
-	time  int64  // its time
-	count int64  // frames taken from it
-	timed bool   // time is set
-	other int    // frames of another format in a row
+	rest  []byte        // what is left of the current packet
+	pad   time.Duration // what is to be left out at its end
+	time  int64         // its time
+	count int64         // frames taken from it
+	timed bool          // time is set
+	other int           // frames of another format in a row
 
 	// head holds the frames before the one with the first sample that is
 	// not hidden, since a container may not go back to those. Up to end,
@@ -44,17 +47,19 @@ const maxHead = 64
 const maxTrim = 1 << 45
 
 // NewTrackReader returns a Reader for an MPEG audio track of a container
-// opened with media/matroska or media/mp4: a track of codec media.CodecMP3,
-// or of "A_MPEG/L2" or "A_MPEG/L1", as Matroska names the other layers. The
-// packets may hold any layer. id is the Track.ID, or 0 for the first track
-// of codec media.CodecMP3, and if there is none the first of the other two.
+// opened with one of the readers of containers: a track of codec
+// media.CodecMP3, or of one of the names of the other layers, "mp2" and "mp1"
+// or Matroska's "A_MPEG/L2" and "A_MPEG/L1". The packets may hold any layer.
+// id is the Track.ID, or 0 for the first track of codec media.CodecMP3, and
+// if there is none the first of the other layers.
 // SeekFrame works when d is a media.Seeker that can seek.
 //
 // Samples that the container hides at the start (Track.CodecDelay) are
 // left out: position 0 is the first one after them. If it hides none, a
-// LAME header in the first packet is used. Padding at the end stays, since
-// containers do not say exactly how long it is. A jump in the times of the
-// packets stands for lost ones and is reported as damage.
+// LAME header in the first packet is used. Padding at the end is left out
+// when the container says how long it is (Track.ExactEnd, Packet.Padding). A
+// jump in the times of the packets stands for lost ones and is reported as
+// damage.
 //
 // The Reader calls d.ReadPacket and drops the packets of other tracks;
 // NewTrackReader reads up to the packet with the first sample that is not
@@ -66,14 +71,14 @@ const maxTrim = 1 << 45
 // the rates of MPEG-2.5, or the error of d.
 func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
 	if t, ok := pickTrack(d.Tracks(), id); ok {
-		r := &Reader{length: -1, track: &track{dm: d, id: t.ID, scale: t.Timescale, trim: min(max(t.CodecDelay, 0), maxTrim)}}
+		r := &Reader{length: -1, track: &track{dm: d, id: t.ID, scale: t.Timescale, trim: min(max(t.CodecDelay, 0), maxTrim), exact: t.ExactEnd && t.Duration > 0 && t.Timescale > 0, total: t.Duration}}
 		s, err := r.track.start(&r.w)
 		if err != nil {
 			return nil, err
 		}
 		r.init(s)
 		if t.Duration > 0 && t.Timescale > 0 {
-			r.length = media.FromDuration(media.ToDuration(t.Duration, t.Timescale), int64(r.f.SampleRate))
+			r.length = nearest(media.ToDuration(t.Duration, t.Timescale), r.f.SampleRate)
 		}
 		return r, nil
 	}
@@ -86,7 +91,12 @@ func pickTrack(tracks []media.Track, id int) (media.Track, bool) {
 		for _, t := range tracks {
 			mpeg := t.Codec == media.CodecMP3
 			if other {
-				mpeg = t.Codec == "A_MPEG/L2" || t.Codec == "A_MPEG/L1"
+				switch t.Codec {
+				case "mp1", "mp2", "A_MPEG/L1", "A_MPEG/L2":
+					mpeg = true
+				default:
+					mpeg = false
+				}
 			}
 			if mpeg && (id == 0 || t.ID == id) {
 				return t, true
@@ -124,6 +134,10 @@ func (t *track) start(w *walker) (step, error) {
 			}
 		}
 		w.h = h
+		w.stop = math.MaxInt64
+		if t.exact {
+			w.stop = nearest(media.ToDuration(t.total, t.scale), h.rate)
+		}
 		t.zero = t.time
 		w.place = t.place(0, &h)
 		if n := t.trim / int64(h.samples); n <= maxHead {
@@ -172,10 +186,15 @@ func (t *track) packet() error {
 			return fmt.Errorf("mp3: %w", err)
 		}
 		if p.Track == t.id && len(p.Data) > 0 {
-			t.rest, t.time, t.count, t.timed = p.Data, p.PTS, 0, true
+			t.rest, t.time, t.count, t.timed, t.pad = p.Data, p.PTS, 0, true, p.Padding
 			return nil
 		}
 	}
+}
+
+// nearest returns the number of samples that d is.
+func nearest(d time.Duration, rate int) int64 {
+	return media.FromDuration(d+time.Second/time.Duration(2*rate), int64(rate))
 }
 
 // frames turns a time difference into a number of frames, the nearest.
@@ -241,6 +260,9 @@ func (t *track) next(w *walker) (step, error) {
 	t.rest = t.rest[size:]
 	if _, ok := parseHeader(t.rest); !ok {
 		t.rest = nil
+	}
+	if t.pad > 0 && len(t.rest) == 0 {
+		w.cut = int(min(nearest(min(t.pad, time.Hour), h.rate), int64(h.samples)))
 	}
 	return w.emit(step{h: h, data: data}), nil
 }

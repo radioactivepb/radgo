@@ -61,6 +61,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - video/decode: plays MPEG-2 and MPEG-1 (DVDs, television recordings, older files) on every system (#725).
 - media/subtitle: the picture subtitles of Blu-ray discs (PGS) and DVDs (VobSub), from tracks, .sup files and .idx/.sub pairs: PictureDecoder, Screen, Picture, SUPReader, VobSub (Experimental) (#720).
 - media/ac3 (new, Experimental): decodes AC-3 (Dolby Digital) and E-AC-3 (Dolby Digital Plus), mono to 7.1, from .ac3, .eac3, .mp4 and .mov files and from tracks of MP4, Matroska, AVI and transport streams; media/player plays them (#724).
+- media/player, widget/videoview: show the picture subtitles of Blu-ray discs and DVDs (Player.Pictures, PictureSubtitler) (#721, #720).
+- gfx: FromImage takes an *image.NRGBA at least three times as fast.
 
 #### Changed
 

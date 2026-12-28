@@ -652,6 +652,7 @@ func (p *Player) place(to *seekTo) {
 		s.poke()
 	}
 	p.clock.set(t)
+	p.texts.jump()
 	p.mu.Lock()
 	if p.seek == to {
 		p.seek = nil

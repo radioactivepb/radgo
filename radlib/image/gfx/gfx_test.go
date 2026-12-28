@@ -3,6 +3,8 @@ package gfx
 import (
 	"bytes"
 	"fmt"
+	"image"
+	"image/color"
 	"image/png"
 	"math"
 	"math/bits"
@@ -504,5 +506,33 @@ func TestCirclePolyHugeRadius(t *testing.T) {
 	}
 	if n := len(circlePoly(Pt(0, 0), 1, 0.1, maxCirclePts)); n < 8 || n >= maxCirclePts {
 		t.Errorf("r=1: %d points", n)
+	}
+}
+
+func TestFromNRGBA(t *testing.T) {
+	big := image.NewNRGBA(image.Rect(-3, 5, 260, 300))
+	for i := range big.Pix {
+		big.Pix[i] = byte(i * i >> 5)
+	}
+	img := big.SubImage(image.Rect(0, 10, 256, 266)).(*image.NRGBA)
+	for y := range 256 {
+		for x := range 256 { // each colour with each alpha
+			img.SetNRGBA(x, 10+y, color.NRGBA{R: byte(x), G: byte(255 - x), B: byte(x ^ y), A: byte(y)})
+		}
+	}
+	got, want := FromImage(img), FromImage(struct{ image.Image }{img})
+	if !bytes.Equal(got.Pix, want.Pix) || got.W != 256 || got.H != 256 {
+		t.Error("the quick way gives other pixels")
+	}
+	FromImage(&image.NRGBA{}) // an empty one
+}
+
+func BenchmarkFromNRGBA(b *testing.B) {
+	img := image.NewNRGBA(image.Rect(0, 0, 1920, 200))
+	for i := range img.Pix {
+		img.Pix[i] = byte(i >> 4)
+	}
+	for b.Loop() {
+		FromImage(img)
 	}
 }

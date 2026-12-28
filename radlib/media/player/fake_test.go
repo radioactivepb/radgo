@@ -33,6 +33,32 @@ type film struct {
 	noPos      bool   // nothing says where packets lie
 	texts      []text // subtitles, in track 3
 	forced     bool   // they are
+	shows      []show // Blu-ray subtitles, in track 5
+}
+
+// show is a picture of one colour at x, y in a frame of 1920 by 1080, or none
+// for a width of 0.
+type show struct {
+	from, x, y, w, h int
+}
+
+// segments returns the PGS segments of a show.
+func (s show) segments() [][]byte {
+	seg := func(typ byte, b ...byte) []byte {
+		return append([]byte{typ, byte(len(b) >> 8), byte(len(b))}, b...)
+	}
+	two := func(v int) []byte { return []byte{byte(v >> 8), byte(v)} }
+	if s.w == 0 {
+		return [][]byte{seg(0x16, 7, 128, 4, 56, 0x10, 0, 1, 0, 0, 0, 0), seg(0x80)}
+	}
+	comp := append([]byte{7, 128, 4, 56, 0x10, 0, 1, 0x80, 0, 0, 1, 0, 1, 0, 0}, append(two(s.x), two(s.y)...)...)
+	var rle []byte
+	for range s.h {
+		rle = append(rle, 0, 0xc0|byte(s.w>>8), byte(s.w), 1, 0, 0)
+	}
+	n := len(rle) + 4
+	obj := append([]byte{0, 1, 0, 0xc0, byte(n >> 16), byte(n >> 8), byte(n)}, append(append(two(s.w), two(s.h)...), rle...)...)
+	return [][]byte{seg(0x16, comp...), seg(0x14, 0, 0, 1, 235, 128, 128, 255), seg(0x15, obj...), seg(0x80)}
 }
 
 type text struct {
@@ -75,6 +101,12 @@ func (m film) demuxer() media.Demuxer {
 	}
 	for _, x := range m.texts {
 		ps = append(ps, timed{media.Packet{Track: 3, PTS: int64(x.from), DTS: int64(x.from), Duration: int64(x.to - x.from), Key: true, Data: []byte(x.s)}, x.from})
+	}
+	if m.shows != nil {
+		d.tracks = append(d.tracks, media.Track{ID: 5, Kind: media.KindSubtitle, Codec: media.CodecPGS, Timescale: 1000})
+	}
+	for _, s := range m.shows {
+		ps = append(ps, timed{media.Packet{Track: 5, PTS: int64(s.from), DTS: int64(s.from), Key: true, Data: slices.Concat(s.segments()...)}, s.from})
 	}
 	slices.SortStableFunc(ps, func(a, b timed) int { return a.at - b.at })
 	pos := int64(100)

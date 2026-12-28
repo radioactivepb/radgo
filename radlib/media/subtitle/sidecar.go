@@ -290,10 +290,21 @@ func (s Sidecar) Load(fsys fs.FS, opt *ReadOptions) ([]Loaded, error) {
 	l := Loaded{Language: s.Language, Forced: s.Forced, HearingImpaired: s.HearingImpaired, Label: s.Label}
 	switch s.Format {
 	case SUP:
-		list, err := openSUP(&onDemand{fsys, s.Path})
+		f, err := fsys.Open(s.Path)
 		if err != nil {
 			return nil, err
 		}
+		defer f.Close()
+		// The list of what it holds takes thousands of small reads.
+		later, now, err := onDemandOf(fsys, s.Path, f)
+		if err != nil {
+			return nil, err
+		}
+		list, err := openSUP(now)
+		if err != nil {
+			return nil, err
+		}
+		list.r = later
 		l.Pictures = list
 		return []Loaded{l}, nil
 	case IDX:
@@ -302,7 +313,16 @@ func (s Sidecar) Load(fsys fs.FS, opt *ReadOptions) ([]Loaded, error) {
 			return nil, err
 		}
 		defer idx.Close()
-		v, err := OpenVobSub(idx, &onDemand{fsys, s.sub})
+		sub, err := fsys.Open(s.sub)
+		if err != nil {
+			return nil, err
+		}
+		defer sub.Close()
+		later, _, err := onDemandOf(fsys, s.sub, sub)
+		if err != nil {
+			return nil, err
+		}
+		v, err := OpenVobSub(idx, later)
 		if err != nil {
 			return nil, err
 		}
@@ -329,15 +349,11 @@ func (s Sidecar) Load(fsys fs.FS, opt *ReadOptions) ([]Loaded, error) {
 }
 
 // onDemand reads a file of a file system that is opened for each read, so
-// that nothing has to be closed. One that cannot be read at any place is
-// read whole each time.
+// that nothing has to be closed.
 type onDemand struct {
 	fsys fs.FS
 	name string
 }
-
-// maxWhole bounds a file that has to be held in memory.
-const maxWhole = 256 << 20
 
 func (o *onDemand) ReadAt(p []byte, off int64) (int, error) {
 	f, err := o.fsys.Open(o.name)
@@ -345,17 +361,32 @@ func (o *onDemand) ReadAt(p []byte, off int64) (int, error) {
 		return 0, err
 	}
 	defer f.Close()
+	ra, ok := f.(io.ReaderAt)
+	if !ok {
+		return 0, fmt.Errorf("subtitle: %s can no longer be read at any place", o.name)
+	}
+	return ra.ReadAt(p, off)
+}
+
+// maxWhole bounds a file that has to be held in memory.
+const maxWhole = 256 << 20
+
+// onDemandOf returns a reader for a file that works once f, the open file, is
+// closed, and one that is faster but needs f. A file that cannot be read at
+// any place, such as one in a zip archive, is held in memory.
+func onDemandOf(fsys fs.FS, name string, f fs.File) (later, now io.ReaderAt, err error) {
 	if ra, ok := f.(io.ReaderAt); ok {
-		return ra.ReadAt(p, off)
+		return &onDemand{fsys, name}, ra, nil
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxWhole+1))
 	if err != nil {
-		return 0, err
+		return nil, nil, fmt.Errorf("subtitle: %w", err)
 	}
 	if len(data) > maxWhole {
-		return 0, fmt.Errorf("%w: a file over %d bytes", ErrTooLarge, maxWhole)
+		return nil, nil, fmt.Errorf("%w: a file over %d bytes", ErrTooLarge, maxWhole)
 	}
-	return bytes.NewReader(data).ReadAt(p, off)
+	r := bytes.NewReader(data)
+	return r, r, nil
 }
 
 // byStart returns the starts in an order that does not go back, and which

@@ -60,6 +60,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - video/mpeg2: new (Experimental), decodes MPEG-2 and MPEG-1 video, as on DVDs, in television recordings and older files, interlaced too. With AVX2 or NEON about 620 frames a second of 1920x1080 interlaced on four 2.1 GHz cores (#725).
 - video/decode: plays MPEG-2 and MPEG-1 (DVDs, television recordings, older files) on every system (#725).
 - media/subtitle: the picture subtitles of Blu-ray discs (PGS) and DVDs (VobSub), from tracks, .sup files and .idx/.sub pairs: PictureDecoder, Screen, Picture, SUPReader, VobSub (Experimental) (#720).
+- media/subtitle: Find lists the subtitle files that lie beside a video, with the language their names say, and Sidecar.Load reads them (Experimental) (#720).
 - media/ac3 (new, Experimental): decodes AC-3 (Dolby Digital) and E-AC-3 (Dolby Digital Plus), mono to 7.1, from .ac3, .eac3, .mp4 and .mov files and from tracks of MP4, Matroska, AVI and transport streams; media/player plays them (#724).
 - media/player, widget/videoview: show the picture subtitles of Blu-ray discs and DVDs (Player.Pictures, PictureSubtitler) (#721, #720).
 - gfx: FromImage takes an *image.NRGBA at least three times as fast.
@@ -100,6 +101,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/matroska: sound packets are Key even when the file doesn't mark them, as GStreamer's files don't.
 - media/mp3: NewTrackReader takes the tracks "mp2" and "mp1" of transport streams.
 - media/mp3, media/opus, media/vorbis: a track in a container ends where the container says, to the sample. media/matroska, media/mp4: the length of packets and the sample rate of HE-AAC.
+- media/mp4: reading from a stream, a sample no longer takes the memory it claims before its bytes are there.
+- video/internal/h264: one packet can no longer hold any number of pictures or oversized parameter sets (#706).
 
 ### RadUI
 

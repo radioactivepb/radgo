@@ -1,6 +1,7 @@
-package av1
+package codec
 
 import (
+	"math/bits"
 	"math/rand"
 	"slices"
 	"testing"
@@ -12,7 +13,7 @@ import (
 const kernelStride = 150
 
 func randomSamples(r *rand.Rand, n int, lo, hi int) []uint16 {
-	s := make([]uint16, n, n+readMargin)
+	s := make([]uint16, n, n+ReadMargin)
 	for i := range s {
 		switch r.Intn(8) {
 		case 0:
@@ -25,6 +26,22 @@ func randomSamples(r *rand.Rand, n int, lo, hi int) []uint16 {
 	}
 	return s
 }
+
+// randomTaps returns the taps of a filter: they add up to 128.
+func randomTaps(r *rand.Rand) *[8]int16 {
+	f := new([8]int16)
+	rest := 128
+	for i := range f {
+		if i != 3 {
+			f[i] = int16(r.Intn(31) - 14)
+			rest -= int(f[i])
+		}
+	}
+	f[3] = int16(rest)
+	return f
+}
+
+const prepBias = 8192 // of the AV1 decoder
 
 func eachBlock(t *testing.T, f func(r *rand.Rand, bitDepth, w, h int, compound bool, out func() []uint16)) {
 	r := rand.New(rand.NewSource(1))
@@ -50,23 +67,23 @@ func eachBlock(t *testing.T, f func(r *rand.Rand, bitDepth, w, h int, compound b
 func TestFilterKernels(t *testing.T) {
 	eachBlock(t, func(r *rand.Rand, bitDepth, w, h int, compound bool, out func() []uint16) {
 		src := randomSamples(r, (h+7)*kernelStride, 0, 1<<bitDepth-1)
-		f := &subpel[r.Intn(6)][1+r.Intn(15)]
+		f := randomTaps(r)
 		if r.Intn(4) == 0 { // as loop restoration does
 			w = 1 + r.Intn(w)
 		}
 		if compound {
 			a, b := out(), out()
-			filterH(a, kernelStride, src, kernelStride, w, h, f, 4-prepBias<<3, 3, -1<<15, 1<<15-1)
+			FilterH(a, kernelStride, src, kernelStride, w, h, f, 4-prepBias<<3, 3, -1<<15, 1<<15-1)
 			filterHGo(b, kernelStride, src, kernelStride, w, h, f, 4-prepBias<<3, 3, -1<<15, 1<<15-1)
 			return
 		}
 		a, b := out(), out()
-		filterH(a, kernelStride, src, kernelStride, w, h, f, 64, 7, 0, 1<<bitDepth-1)
+		FilterH(a, kernelStride, src, kernelStride, w, h, f, 64, 7, 0, 1<<bitDepth-1)
 		filterHGo(b, kernelStride, src, kernelStride, w, h, f, 64, 7, 0, 1<<bitDepth-1)
 	})
 	eachBlock(t, func(r *rand.Rand, bitDepth, w, h int, compound bool, out func() []uint16) {
 		src := randomSamples(r, (h+7)*kernelStride, -4000, 1<<15-1)
-		f := &subpel[r.Intn(6)][1+r.Intn(15)]
+		f := randomTaps(r)
 		if r.Intn(4) == 0 { // as loop restoration does
 			w = 1 + r.Intn(w)
 		}
@@ -75,7 +92,7 @@ func TestFilterKernels(t *testing.T) {
 			lo, hi, rnd, shift = -1<<15, 1<<15-1, 64-prepBias<<7, 7
 		}
 		a, b := out(), out()
-		filterV(a, kernelStride, src, kernelStride, w, h, f, rnd, shift, lo, hi)
+		FilterV(a, kernelStride, src, kernelStride, w, h, f, rnd, shift, lo, hi)
 		filterVGo(b, kernelStride, src, kernelStride, w, h, f, rnd, shift, lo, hi)
 	})
 }
@@ -91,13 +108,13 @@ func TestBlendKernels(t *testing.T) {
 		}
 		rnd := int32(1)<<(shift-1) + (w0+w1)*prepBias
 		a, b := out(), out()
-		weigh(a, kernelStride, p, w, q, w, w, h, w0, w1, rnd, shift, 1<<bitDepth-1)
+		Weigh(a, kernelStride, p, w, q, w, w, h, w0, w1, rnd, shift, 1<<bitDepth-1)
 		weighGo(b, kernelStride, p, w, q, w, w, h, w0, w1, rnd, shift, 1<<bitDepth-1)
 	})
 	eachBlock(t, func(r *rand.Rand, bitDepth, w, h int, samples bool, out func() []uint16) {
 		p := randomSamples(r, h*w, -1<<14, 1<<14)
 		q := randomSamples(r, h*w, -1<<14, 1<<14)
-		m := randomSamples(r, h*maxSbSize, 0, 64)
+		m := randomSamples(r, h*128, 0, 64)
 		rnd, shift := int32(512+64*prepBias), uint(10)
 		if samples {
 			p = randomSamples(r, h*w, 0, 1<<bitDepth-1)
@@ -105,8 +122,8 @@ func TestBlendKernels(t *testing.T) {
 			rnd, shift = 32, 6
 		}
 		a, b := out(), out()
-		blend(a, kernelStride, p, w, q, w, m, maxSbSize, w, h, rnd, shift, 1<<bitDepth-1)
-		blendGo(b, kernelStride, p, w, q, w, m, maxSbSize, w, h, rnd, shift, 1<<bitDepth-1)
+		Blend(a, kernelStride, p, w, q, w, m, 128, w, h, rnd, shift, 1<<bitDepth-1)
+		blendGo(b, kernelStride, p, w, q, w, m, 128, w, h, rnd, shift, 1<<bitDepth-1)
 	})
 }
 
@@ -122,7 +139,7 @@ func TestCdefKernel(t *testing.T) {
 		for j := range src {
 			x, y := j%ss, j/ss
 			if sides&1 != 0 && x < 2 || sides&2 != 0 && x >= 10 || sides&4 != 0 && y < 2 || sides&8 != 0 && y >= 10 {
-				src[j] = cdefOutside
+				src[j] = CdefOutside
 			}
 		}
 		pri, sec := r.Intn(16)<<depth, []int{0, 1, 2, 4}[r.Intn(4)]<<depth
@@ -130,16 +147,13 @@ func TestCdefKernel(t *testing.T) {
 			pri = pri * (4 + r.Intn(13)) >> 4
 		}
 		damping := 2 + r.Intn(5) + int(depth)
-		p := cdefParams{
-			pri: int16(pri), sec: int16(sec),
-			priShift: int16(max(0, damping-floorLog2(pri))), secShift: int16(max(0, damping-floorLog2(sec))),
-			priTap0: int16(cdefPriTaps[i&1][0]), priTap1: int16(cdefPriTaps[i&1][1]),
+		p := CdefParams{
+			Pri: int16(pri), Sec: int16(sec),
+			PriShift: int16(max(0, damping-bits.Len(uint(pri))+1)), SecShift: int16(max(0, damping-bits.Len(uint(sec))+1)),
+			PriTap0: int16(4 - i&1), PriTap1: int16(2 + i&1),
 		}
-		dir := r.Intn(8)
-		for i, d := range [3]int{dir, (dir + 2) & 7, (dir - 2) & 7} {
-			for k := 0; k < 2; k++ {
-				p.off[2*i+k] = cdefDirections[d][k][0]*ss + cdefDirections[d][k][1]
-			}
+		for i := range p.Off {
+			p.Off[i] = int32(r.Intn(5)-2)*ss + int32(r.Intn(5)-2)
 		}
 		w, h := 8, 8
 		if i&4 != 0 {
@@ -150,8 +164,8 @@ func TestCdefKernel(t *testing.T) {
 		}
 		a := randomSamples(r, 8*ds, 0, 4095)
 		b := slices.Clone(a)
-		cdefKernel(a, ds, src, 2*ss+2, ss, w, h, &p)
-		cdefKernelGo(b, ds, src, 2*ss+2, ss, w, h, &p)
+		Cdef(a, ds, src, 2*ss+2, ss, w, h, &p)
+		cdefGo(b, ds, src, 2*ss+2, ss, w, h, &p)
 		if !slices.Equal(a, b) {
 			t.Fatalf("%dx%d, %+v: another result than the Go version", w, h, p)
 		}
@@ -163,7 +177,7 @@ func TestPackBytes(t *testing.T) {
 	for n := 0; n < 100; n++ {
 		src := randomSamples(r, n, 0, 255)
 		a, b := make([]byte, n+1), make([]byte, n+1)
-		packBytes(a[:n], src)
+		PackBytes(a[:n], src)
 		packBytesGo(b[:n], src)
 		if !slices.Equal(a, b) {
 			t.Fatalf("%d samples: another result than the Go version", n)

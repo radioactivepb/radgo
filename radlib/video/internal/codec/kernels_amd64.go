@@ -1,10 +1,10 @@
 //go:build !purego
 
-package av1
+package codec
 
 // The kernels in AVX2. They work on blocks 4 or 8 samples wide, or a multiple
 // of 16. Those of 4 samples may read as many samples as those of 8, which is
-// what readMargin is for.
+// what ReadMargin is for.
 
 func cpuid(eax, ecx uint32) (a, b, c, d uint32)
 func xgetbv() uint32
@@ -50,9 +50,9 @@ func weighAVX2(dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h int, 
 func blendAVX2(dst *uint16, ds int, a *uint16, as int, b *uint16, bs int, m *uint16, ms, w, h int, rnd, shift, hi int32)
 
 //go:noescape
-func cdefAVX2(dst *uint16, ds int, src *uint16, ss, w, h int, p *cdefParams)
+func cdefAVX2(dst *uint16, ds int, src *uint16, ss, w, h int, p *CdefParams)
 
-func filterH(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd int32, shift uint, lo, hi int32) {
+func FilterH(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd int32, shift uint, lo, hi int32) {
 	for {
 		n := vectorWidth(w)
 		if n == 0 {
@@ -68,7 +68,7 @@ func filterH(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd 
 	}
 }
 
-func filterV(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd int32, shift uint, lo, hi int32) {
+func FilterV(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd int32, shift uint, lo, hi int32) {
 	for {
 		n := vectorWidth(w)
 		if n == 0 {
@@ -84,9 +84,9 @@ func filterV(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd 
 	}
 }
 
-// The blocks of weigh and blend have a power of two as their width.
+// The blocks of Weigh and Blend have a power of two as their width.
 
-func weigh(dst []uint16, ds int, a []uint16, as int, b []uint16, bs, w, h int, w0, w1, rnd int32, shift uint, hi int32) {
+func Weigh(dst []uint16, ds int, a []uint16, as int, b []uint16, bs, w, h int, w0, w1, rnd int32, shift uint, hi int32) {
 	if !hasAVX2 || w < 4 {
 		weighGo(dst, ds, a, as, b, bs, w, h, w0, w1, rnd, shift, hi)
 		return
@@ -95,7 +95,7 @@ func weigh(dst []uint16, ds int, a []uint16, as int, b []uint16, bs, w, h int, w
 	weighAVX2(&dst[0], 2*ds, &a[0], 2*as, &b[0], 2*bs, w, h, uint32(w1)<<16|uint32(w0), rnd, int32(shift), hi)
 }
 
-func blend(dst []uint16, ds int, a []uint16, as int, b []uint16, bs int, m []uint16, ms, w, h int, rnd int32, shift uint, hi int32) {
+func Blend(dst []uint16, ds int, a []uint16, as int, b []uint16, bs int, m []uint16, ms, w, h int, rnd int32, shift uint, hi int32) {
 	if !hasAVX2 || w < 4 {
 		blendGo(dst, ds, a, as, b, bs, m, ms, w, h, rnd, shift, hi)
 		return
@@ -104,19 +104,19 @@ func blend(dst []uint16, ds int, a []uint16, as int, b []uint16, bs int, m []uin
 	blendAVX2(&dst[0], 2*ds, &a[0], 2*as, &b[0], 2*bs, &m[0], 2*ms, w, h, rnd, int32(shift), hi)
 }
 
-func cdefKernel(dst []uint16, ds int, src []uint16, pos, ss, w, h int, p *cdefParams) {
+func Cdef(dst []uint16, ds int, src []uint16, pos, ss, w, h int, p *CdefParams) {
 	if !hasAVX2 {
-		cdefKernelGo(dst, ds, src, pos, ss, w, h, p)
+		cdefGo(dst, ds, src, pos, ss, w, h, p)
 		return
 	}
-	_, _, _ = dst[(h-1)*ds+w-1], src[pos-cdefPad*ss-cdefPad], src[pos+(h-1+cdefPad)*ss+w-1+cdefPad]
+	_, _, _ = dst[(h-1)*ds+w-1], src[pos-CdefPad*ss-CdefPad], src[pos+(h-1+CdefPad)*ss+w-1+CdefPad]
 	cdefAVX2(&dst[0], 2*ds, &src[pos], 2*ss, w, h, p)
 }
 
 //go:noescape
 func packBytesAVX2(dst *byte, src *uint16, n int)
 
-func packBytes(dst []byte, src []uint16) {
+func PackBytes(dst []byte, src []uint16) {
 	if hasAVX2 {
 		if n := len(dst) &^ 31; n > 0 {
 			_ = src[n-1]

@@ -1,12 +1,12 @@
 //go:build !purego
 
-package av1
+package codec
 
 //go:generate go run gen_neon.go
 
 // The kernels in NEON, which every arm64 processor has. They work on blocks 4
 // samples wide or a multiple of 8. They may read a few samples more than they
-// need, which is what readMargin is for.
+// need, which is what ReadMargin is for.
 
 // vectorWidth is the number of samples to do next of w that are left in each
 // row, 0 if they are too few for vectors.
@@ -33,9 +33,9 @@ func weighNEON(dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h int, 
 func blendNEON(dst *uint16, ds int, a *uint16, as int, b *uint16, bs int, m *uint16, ms, w, h int, rnd, shift, hi int32)
 
 //go:noescape
-func cdefNEON(dst *uint16, ds int, src *uint16, ss, w, h int, p *cdefParams)
+func cdefNEON(dst *uint16, ds int, src *uint16, ss, w, h int, p *CdefParams)
 
-func filterH(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd int32, shift uint, lo, hi int32) {
+func FilterH(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd int32, shift uint, lo, hi int32) {
 	for {
 		n := vectorWidth(w)
 		if n == 0 {
@@ -51,7 +51,7 @@ func filterH(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd 
 	}
 }
 
-func filterV(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd int32, shift uint, lo, hi int32) {
+func FilterV(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd int32, shift uint, lo, hi int32) {
 	for {
 		n := vectorWidth(w)
 		if n == 0 {
@@ -67,9 +67,9 @@ func filterV(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd 
 	}
 }
 
-// The blocks of weigh and blend have a power of two as their width.
+// The blocks of Weigh and Blend have a power of two as their width.
 
-func weigh(dst []uint16, ds int, a []uint16, as int, b []uint16, bs, w, h int, w0, w1, rnd int32, shift uint, hi int32) {
+func Weigh(dst []uint16, ds int, a []uint16, as int, b []uint16, bs, w, h int, w0, w1, rnd int32, shift uint, hi int32) {
 	if w < 4 {
 		weighGo(dst, ds, a, as, b, bs, w, h, w0, w1, rnd, shift, hi)
 		return
@@ -78,7 +78,7 @@ func weigh(dst []uint16, ds int, a []uint16, as int, b []uint16, bs, w, h int, w
 	weighNEON(&dst[0], 2*ds, &a[0], 2*as, &b[0], 2*bs, w, h, uint32(w1)<<16|uint32(w0), rnd, int32(shift), hi)
 }
 
-func blend(dst []uint16, ds int, a []uint16, as int, b []uint16, bs int, m []uint16, ms, w, h int, rnd int32, shift uint, hi int32) {
+func Blend(dst []uint16, ds int, a []uint16, as int, b []uint16, bs int, m []uint16, ms, w, h int, rnd int32, shift uint, hi int32) {
 	if w < 4 {
 		blendGo(dst, ds, a, as, b, bs, m, ms, w, h, rnd, shift, hi)
 		return
@@ -87,15 +87,15 @@ func blend(dst []uint16, ds int, a []uint16, as int, b []uint16, bs int, m []uin
 	blendNEON(&dst[0], 2*ds, &a[0], 2*as, &b[0], 2*bs, &m[0], 2*ms, w, h, rnd, int32(shift), hi)
 }
 
-func cdefKernel(dst []uint16, ds int, src []uint16, pos, ss, w, h int, p *cdefParams) {
-	_, _, _ = dst[(h-1)*ds+w-1], src[pos-cdefPad*ss-cdefPad], src[pos+(h-1+cdefPad)*ss+w-1+cdefPad]
+func Cdef(dst []uint16, ds int, src []uint16, pos, ss, w, h int, p *CdefParams) {
+	_, _, _ = dst[(h-1)*ds+w-1], src[pos-CdefPad*ss-CdefPad], src[pos+(h-1+CdefPad)*ss+w-1+CdefPad]
 	cdefNEON(&dst[0], 2*ds, &src[pos], 2*ss, w, h, p)
 }
 
 //go:noescape
 func packBytesNEON(dst *byte, src *uint16, n int)
 
-func packBytes(dst []byte, src []uint16) {
+func PackBytes(dst []byte, src []uint16) {
 	if n := len(dst) &^ 15; n > 0 {
 		_ = src[n-1]
 		packBytesNEON(&dst[0], &src[0], n)

@@ -1,5 +1,7 @@
 package av1
 
+import "git.radon.win/radon/radgo/radlib/video/internal/codec"
+
 // sbRow is one row of superblocks of a tile between the two steps of
 // decoding: its blocks, and the coefficients of their transform blocks, in
 // bitstream order.
@@ -7,8 +9,8 @@ type sbRow struct {
 	miRow                int
 	miRowStart, miRowEnd int
 	miColStart, miColEnd int
-	progress             *rowProgress // of this row
-	above                *rowProgress // of the row above in the tile, nil for the first
+	progress             *codec.Progress // of this row
+	above                *codec.Progress // of the row above in the tile, nil for the first
 
 	sbEnd  []int32 // the number of blocks up to the end of each superblock
 	blocks []blockRec

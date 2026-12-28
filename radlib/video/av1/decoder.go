@@ -43,6 +43,7 @@ import (
 	"runtime"
 
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/video/internal/codec"
 )
 
 // Frame is one decoded, shown frame. Samples are stored in uint16 for every
@@ -178,9 +179,6 @@ func (d *Decoder) failf(format string, args ...any) {
 	panic(decodeError{invalid(format, args...)})
 }
 
-// debugPanics makes internal errors panic (set by tests to get a trace).
-var debugPanics = false
-
 // Decode decodes one temporal unit: a sequence of OBUs in the low-overhead
 // format, each with obu_has_size_field set (the last OBU may omit its size).
 // It returns the frames shown by the temporal unit, usually one.
@@ -209,7 +207,7 @@ func (d *Decoder) Decode(data []byte) ([]*Frame, error) {
 func (d *Decoder) decode(data []byte) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			if _, ok := r.(runtime.Error); ok && debugPanics {
+			if _, ok := r.(runtime.Error); ok && codec.DebugPanics {
 				panic(r)
 			}
 			err = asError(r)

@@ -232,7 +232,7 @@ func source() string {
 	// v0 samples, v1 largest, v2 smallest, v3 sum, v7 sum for a tap.
 	offsets := []int{8, 9, 10, 11, 12, 13} // registers; the negative ones in 14 to 21 without 18
 	negative := []int{14, 15, 16, 17, 19, 20}
-	p("// func cdefNEON(dst *uint16, ds int, src *uint16, ss, w, h int, p *cdefParams)\n")
+	p("// func cdefNEON(dst *uint16, ds int, src *uint16, ss, w, h int, p *CdefParams)\n")
 	p("TEXT ·cdefNEON(SB), NOSPLIT, $0-56\n")
 	p("\tMOVD dst+0(FP), R0\n\tMOVD ds+8(FP), R1\n\tMOVD src+16(FP), R2\n\tMOVD ss+24(FP), R3\n\tMOVD w+32(FP), R4\n\tMOVD h+40(FP), R5\n\tMOVD p+48(FP), R6\n")
 	p("\tMOVHU 0(R6), R21\n\t@ dup v20.8h, w21\n\tMOVHU 2(R6), R22\n\t@ dup v21.8h, w22\n")

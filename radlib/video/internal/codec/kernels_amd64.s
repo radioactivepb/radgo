@@ -409,7 +409,7 @@ b4:
 	MOVLQSX (12+4*I)(R15), R \
 	ADDQ R, R
 
-// func cdefAVX2(dst *uint16, ds int, src *uint16, ss, w, h int, p *cdefParams)
+// func cdefAVX2(dst *uint16, ds int, src *uint16, ss, w, h int, p *CdefParams)
 TEXT ·cdefAVX2(SB), NOSPLIT, $0-56
 	MOVQ dst+0(FP), DI
 	MOVQ ds+8(FP), DX

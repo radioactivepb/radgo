@@ -300,7 +300,7 @@ bcolend:
 	BNE brow
 	RET
 
-// func cdefNEON(dst *uint16, ds int, src *uint16, ss, w, h int, p *cdefParams)
+// func cdefNEON(dst *uint16, ds int, src *uint16, ss, w, h int, p *CdefParams)
 TEXT ·cdefNEON(SB), NOSPLIT, $0-56
 	MOVD dst+0(FP), R0
 	MOVD ds+8(FP), R1

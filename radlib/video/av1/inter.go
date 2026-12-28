@@ -1,6 +1,10 @@
 package av1
 
-import "sync"
+import (
+	"sync"
+
+	"git.radon.win/radon/radgo/radlib/video/internal/codec"
+)
 
 // Inter prediction (spec 5.11.33 compute_prediction and 7.11.3).
 
@@ -480,13 +484,13 @@ func (t *tileState) predictInter(plane, x, y, w, h, candRow, candCol int) {
 			m = p.mask[:]
 		}
 		// The intra prediction is in the frame already.
-		blend(dst, ds, dst, ds, a, w, m, ms, w, h, 32, 6, hi)
+		codec.Blend(dst, ds, dst, ds, a, w, m, ms, w, h, 32, 6, hi)
 	case !isCompound:
 	case t.compoundType == compoundAverage:
-		weigh(dst, ds, a, w, b, w, w, h, 1, 1, 1<<post+2*prepBias, 1+post, hi)
+		codec.Weigh(dst, ds, a, w, b, w, w, h, 1, 1, 1<<post+2*prepBias, 1+post, hi)
 	case t.compoundType == compoundDistance:
 		t.distanceWeights(candRow, candCol)
-		weigh(dst, ds, a, w, b, w, w, h, int32(p.fwdWeight), int32(p.bckWeight), 1<<(3+post)+16*prepBias, 4+post, hi)
+		codec.Weigh(dst, ds, a, w, b, w, w, h, int32(p.fwdWeight), int32(p.bckWeight), 1<<(3+post)+16*prepBias, 4+post, hi)
 	default:
 		if plane == 0 {
 			if t.compoundType == compoundWedge {
@@ -495,7 +499,7 @@ func (t *tileState) predictInter(plane, x, y, w, h, candRow, candCol int) {
 				t.differenceWeightMask(w, h)
 			}
 		}
-		blend(dst, ds, a, w, b, w, t.planeMask(plane, w, h), maxSbSize, w, h, 1<<(5+post)+64*prepBias, 6+post, hi)
+		codec.Blend(dst, ds, a, w, b, w, t.planeMask(plane, w, h), maxSbSize, w, h, 1<<(5+post)+64*prepBias, 6+post, hi)
 	}
 	if t.motionMode == obmc {
 		t.overlappedMotionCompensation(plane, w, h)

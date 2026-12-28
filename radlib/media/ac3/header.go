@@ -64,6 +64,7 @@ type header struct {
 	blocks   int
 	rate     int
 	rateCode int
+	halvings int // of the rate of rateCode, in AC-3
 	mode     int
 	lfe      bool
 	full     int // channels of full bandwidth
@@ -98,6 +99,14 @@ func parseHeader(b []byte) (h header, err error) {
 	h.size, h.rate, h.blocks = f.Size, f.Rate, f.Samples/blockSize
 	h.enhanced = b[5]>>3 > 10
 	h.rateCode = int(b[4] >> 6)
+	if h.enhanced && h.rateCode == 3 {
+		// The specification only hints at these, and no file and no decoder
+		// for them could be found to compare with.
+		return h, fmt.Errorf("%w: Enhanced AC-3 at %d Hz", ErrUnsupported, h.rate)
+	}
+	if !h.enhanced {
+		h.halvings = max(int(b[5]>>3)-8, 0)
+	}
 	h.center, h.surround = 0.595, 0.5
 	r := bitReader{b: b[:min(len(b), h.size)], end: 8 * min(len(b), h.size)}
 	channels := 0 // the channel map
@@ -186,11 +195,7 @@ func (h *header) enhancedInfo(r *bitReader) (channels int) {
 	h.kind = r.read(2)
 	h.id = r.read(3)
 	r.pos += 11
-	if code := r.read(2); code == 3 {
-		h.rateCode = r.read(2) // half of that rate
-	} else {
-		r.pos += 2
-	}
+	r.pos += 4 // the rate and the number of blocks
 	h.mode = r.read(3)
 	h.full = len(modes[h.mode])
 	h.lfe = r.bit()
@@ -220,9 +225,7 @@ func (h *header) enhancedInfo(r *bitReader) (channels int) {
 		if dual {
 			r.skipIf(8)
 		}
-		if r.b[4]>>6 != 3 {
-			r.pos++
-		}
+		r.pos++
 	}
 	if h.kind == independent && h.blocks != maxBlocks {
 		r.pos++ // for a converter to AC-3

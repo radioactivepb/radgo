@@ -82,7 +82,7 @@ func someFiles(t *testing.T) map[string][]byte {
 	}
 	for _, s := range append(randomStreams(), otherStreams()...) {
 		switch s.name {
-		case "ac3 mode 0 1", "eac3 mode 1 blocks 1 0", "eac3 mode 7 blocks 6 7", "eac3 7.1", "eac3 half rate 4", "eac3 own 7":
+		case "ac3 mode 0 1", "eac3 mode 1 blocks 1 0", "eac3 mode 7 blocks 6 7", "eac3 7.1", "ac3 low rate 1", "eac3 own 7":
 			files[s.name] = s.file(t, 9)
 		}
 	}
@@ -223,6 +223,15 @@ func TestFile(t *testing.T) {
 	later[5] = 17<<3 | later[5]&7
 	if _, err := NewReader(bytes.NewReader(later), nil); !errors.Is(err, ErrUnsupported) {
 		t.Error(err)
+	}
+
+	half2 := randomStream{"eac3 mode 2 0", []writer{{enhanced: true, blocks: 6, mode: 2}}}.file(t, 4)
+	for f := range slices.Chunk(half2, len(half2)/4) {
+		f[4] |= 0xc0
+		f[4] &^= 0x30
+	}
+	if _, err := NewReader(bytes.NewReader(half2), nil); !errors.Is(err, ErrUnsupported) {
+		t.Error("half the rate:", err)
 	}
 
 	// Damage: silence for the frame, and the next one begins from nothing.

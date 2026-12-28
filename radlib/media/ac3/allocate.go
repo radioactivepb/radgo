@@ -46,7 +46,7 @@ func steps(from ...int) (t [64]uint8) {
 // from the exponents.
 type allocation struct {
 	start, end           int16
-	rate                 int8
+	rate, halvings       int8
 	none                 bool // no bits at all
 	hybrid               bool
 	slowDecay, fastDecay int32
@@ -132,7 +132,7 @@ func (a *allocation) run(quant, exp *[256]uint8) {
 		if p := power[b]; p < a.knee {
 			m += (a.knee - p) >> 2
 		}
-		m = max(m, int32(threshold[b])) + int32(a.delta[b-first])<<7
+		m = max(m, int32(threshold[b>>a.halvings])) + int32(a.delta[b-first])<<7
 		m = max(m-a.offset-a.floor, 0)&0x1fe0 + a.floor
 		stop := min(int(bandStart[b+1]), end)
 		for ; i < stop; i++ {

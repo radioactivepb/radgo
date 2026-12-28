@@ -155,7 +155,7 @@ func (f *frame) begin(b []byte, h *header) error {
 	f.delta = [coupling + 1][50]int8{}
 	f.coarse, f.fine, f.fast = 0, [coupling + 1]int{}, [coupling + 1]int{}
 	f.audioFrame = audioFrame{offsets: -1, switches: true, dithers: true, allocModel: true, deltas: true, skips: true}
-	f.next = allocation{rate: int8(h.rateCode)}
+	f.next = allocation{rate: int8(h.rateCode), halvings: int8(h.halvings)}
 	for ch := range maxFull {
 		f.cplFirst[ch], f.extension.first[ch] = true, true
 		f.width[ch] = 0
@@ -624,6 +624,8 @@ func (f *frame) readAllocation(blk int) error {
 	p := &f.next
 	if f.allocModel && r.bit() {
 		p.model(r.read(2), r.read(2), r.read(2), r.read(2), r.read(3))
+		p.slowDecay >>= f.halvings
+		p.fastDecay >>= f.halvings
 	} else if f.allocModel && blk == 0 {
 		return errStrategy
 	} else if !f.allocModel {

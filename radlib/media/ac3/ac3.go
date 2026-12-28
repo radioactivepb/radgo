@@ -1,3 +1,116 @@
+// Package ac3 decodes AC-3 (Dolby Digital) and Enhanced AC-3 (Dolby Digital
+// Plus), the sound of DVDs, Blu-ray discs, digital television and many
+// videos: from .ac3, .eac3, .mp4 and .mov files and from tracks of MP4,
+// QuickTime, Matroska and MPEG transport stream files.
+//
+// It decodes everything from mono to 5.1 channels at 32, 44.1 and 48 kHz, with
+// Enhanced AC-3 also 7.1 and other layouts, and AC-3 also at half and a quarter
+// of these rates. There is no encoder. Objects of Dolby Atmos are extra data in the
+// stream; the Reader gives the channels that such a stream has for everyone.
+//
+// Reader is an audio.Decoder (package media/audio), so everything that takes
+// an audio.Source can play or convert it: sys/sound plays it, and Remix of
+// media/audio/dsp makes stereo of it.
+//
+// # Quick start
+//
+//	f, err := os.Open("film.ac3")
+//	if err != nil {
+//		return err
+//	}
+//	defer f.Close()
+//	r, err := ac3.NewReader(f, nil)
+//	if err != nil {
+//		return err
+//	}
+//	buf := make([]float32, 4096*r.Format().Channels)
+//	for {
+//		n, err := r.ReadFloat32(buf)
+//		if err == io.EOF {
+//			break
+//		}
+//		if errors.Is(err, audio.ErrDamaged) {
+//			continue // a packet is lost, and silence takes its place
+//		}
+//		if err != nil {
+//			return err
+//		}
+//		play(buf[:n]) // interleaved samples, usually -1 to 1
+//	}
+//
+// For a video, open the file with the package of its container and pass that
+// reader to NewTrackReader.
+//
+// # Volume
+//
+// A stream says how much louder or quieter each moment should be for a room
+// where a film can't be loud. That is applied, as the format wants it;
+// Options.FullRange leaves it out. A stream also says how loud speech is in
+// it, so that a player can bring all programs to one level. That is not
+// applied: the samples are as loud as the encoder got them.
+//
+// The samples are not limited: a loud moment goes a little over 1, which a
+// program that makes integers has to cut off.
+//
+// # Channels
+//
+// The channels are in the order of audio.Layout. The two surround channels of
+// a 5.1 stream are BackLeft and BackRight there, as in the decoders for other
+// formats; in a 7.1 stream they are SideLeft and SideRight. A stream with two
+// separate mono programs gives them as left and right. Places that
+// audio.Layout has no name for are left out. When the channels change in the
+// middle of a track, which happens in television between a film and
+// advertisements, the Reader keeps to the first format and mixes into it.
+//
+// A television stream can hold further programs, such as one that describes
+// the picture. Only the first is decoded.
+//
+// # Exactness
+//
+// Where a stream has too few bits for a value it can ask for noise instead,
+// and what noise that is differs between decoders. Here it depends on the
+// packet, so that the same file always gives the same samples. A seek goes to
+// the exact frame and gives the samples of reading up to there. The encoder's
+// delay of 256 frames is left out when the container states it.
+//
+// # Damaged files
+//
+// Each packet has a checksum. When it is wrong a read returns an error that
+// matches audio.ErrDamaged, once, silence takes the place of the packet, and
+// the next read goes on. In a file where no checksum has been right so far
+// they are ignored, since a few encoders write wrong ones.
+//
+// # Untrusted input
+//
+// Memory does not depend on what the file claims: a Reader has about 200 KB,
+// and 50 KB more for each stream that adds channels, and media/mp4 and the
+// other containers have limits of their own. A packet with a late time stands
+// for up to 2^20 frames of silence, so a program that stores what it decodes
+// needs its own limit.
+//
+// # What is not decoded
+//
+// Enhanced AC-3 can state that an attack should be repaired by repeating the
+// sound from before it ("transient pre-noise processing"). That is read and
+// left out: at worst, a soft hiss is heard for some milliseconds before a
+// drum. Programs other than the first, and Atmos objects, are left out too.
+// Enhanced AC-3 at half the usual rates gives an error that matches
+// ErrUnsupported; the specification only hints at it, and no such file is
+// known. AC-4 is another format.
+//
+// # Patents
+//
+// AC-3 is of 1992 and Enhanced AC-3 of 2004. The last patents on them that are
+// listed publicly have ended, AC-3's in March 2017 and Enhanced AC-3's in
+// January 2026. "Dolby" and "Dolby Digital" are trademarks, which a program
+// may not use as its own without a licence. This is no legal advice.
+//
+// # Status
+//
+// Experimental: new in 1.3. It is written from the specification, ETSI TS 102
+// 366, and compared with FFmpeg's decoder for files of FFmpeg's encoder and
+// for random streams that use nearly every setting of both formats. Files
+// from Dolby's own encoders have not been tried.
 package ac3
 
 import (
@@ -17,8 +130,9 @@ var (
 	// ErrFormat means that the input is not a file with AC-3 or E-AC-3
 	// sound.
 	ErrFormat = errors.New("ac3: not an AC-3 file")
-	// ErrUnsupported means a later version of the format. It matches
-	// media.ErrUnsupported and errors.ErrUnsupported.
+	// ErrUnsupported means a later version of the format, or Enhanced AC-3
+	// at a sample rate of 24 kHz or less. It matches media.ErrUnsupported
+	// and errors.ErrUnsupported.
 	ErrUnsupported = errs.Kind("ac3: unsupported feature", media.ErrUnsupported)
 	// ErrTooLarge means a file over a limit of its container. It matches
 	// media.ErrTooLarge.

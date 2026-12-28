@@ -30,7 +30,7 @@ type writer struct {
 	noise bool
 
 	enhanced, extension, hybrid, coupling bool
-	blocks, mode, rate                    int
+	blocks, mode, rate, halvings          int
 	lfe                                   bool
 	kind, channels, id                    int  // of a dependent frame
 	own                                   bool // enhanced coupling, which FFmpeg doesn't have
@@ -107,7 +107,7 @@ func (w *writer) header() {
 		w.put(0, 16)
 		w.put(w.rate, 2)
 		w.put(randomCode, 6)
-		w.put(8, 5)
+		w.put(8+w.halvings, 5)
 		w.put(0, 3)
 		w.put(w.mode, 3)
 		if w.mode&1 != 0 && w.mode != 1 {
@@ -135,13 +135,8 @@ func (w *writer) header() {
 	w.put(w.kind, 2)
 	w.put(w.id, 3)
 	w.put(randomSize/2-1, 11)
-	if w.rate >= 3 {
-		w.put(3, 2)
-		w.put(w.rate-3, 2)
-	} else {
-		w.put(w.rate, 2)
-		w.put(map[int]int{1: 0, 2: 1, 3: 2, 6: 3}[w.blocks], 2)
-	}
+	w.put(w.rate, 2)
+	w.put(map[int]int{1: 0, 2: 1, 3: 2, 6: 3}[w.blocks], 2)
 	w.put(w.mode, 3)
 	w.put(b2i(w.lfe), 1)
 	w.put(16, 5)
@@ -169,9 +164,7 @@ func (w *writer) header() {
 		if dual {
 			w.maybe(8)
 		}
-		if w.rate < 3 {
-			w.any(1)
-		}
+		w.any(1)
 	}
 	if w.kind == independent && w.blocks != 6 {
 		w.any(1)
@@ -936,6 +929,9 @@ func randomStreams() (list []randomStream) {
 				coupling: i > 3, extension: i == 5 || i == 7, hybrid: i > 5})
 		}
 	}
+	for i := range 3 {
+		add(fmt.Sprint("ac3 low rate ", i), writer{blocks: 6, mode: 3, lfe: true, rate: i, coupling: true, halvings: 1 + i%2})
+	}
 	main := writer{enhanced: true, blocks: 6, mode: 7, lfe: true}
 	add("eac3 7.1", main, writer{enhanced: true, blocks: 6, mode: 6, kind: dependent, channels: 0x1a00})
 	main.mode, main.lfe = 2, false
@@ -948,9 +944,6 @@ func otherStreams() (list []randomStream) {
 	add := func(name string, ws ...writer) { list = append(list, randomStream{name, ws}) }
 	for mode := range 8 {
 		add(fmt.Sprint("eac3 own ", mode), writer{enhanced: true, own: true, blocks: 6, mode: mode, lfe: mode > 0, coupling: true, extension: mode%2 == 1, hybrid: mode&2 != 0})
-	}
-	for rate := 3; rate < 6; rate++ {
-		add(fmt.Sprint("eac3 half rate ", rate), writer{enhanced: true, blocks: 6, mode: 2, rate: rate, coupling: true})
 	}
 	add("eac3 7.1 with two channels more", writer{enhanced: true, blocks: 6, mode: 7, lfe: true},
 		writer{enhanced: true, blocks: 6, mode: 2, kind: dependent, channels: 0x0200})

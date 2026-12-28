@@ -1,0 +1,17 @@
+Clips for the tests of radlib/video/decode, made by gen.sh with ffmpeg 6.1
+(libx264, libx265, libvpx-vp9, libsvtav1) from its testsrc2 pattern, so they
+are free to share. Each `.md5` has one line per frame, in the order shown: the
+MD5 of the frame's samples as ffmpeg's own decoder gives them (yuv420p, or
+yuv420p10le for 10 bits).
+
+| clip | what it is for |
+|------|----------------|
+| h264.mp4 | B frames that others refer to, cropping, three key frames, BT.709 |
+| h264-full.mp4 | samples of the whole range |
+| h264-sizes.mp4 | the size changes with parameter sets inside the packets |
+| h265.mp4 | B frames, cropping |
+| h265-full.mp4 | samples of the whole range |
+| h265-10.mp4 | 10 bits, BT.2020 with PQ |
+| vp9.webm | no CodecPrivate, hidden reference frames |
+| vp9-10.mp4 | 10 bits, vpcC |
+| av1.mp4 | av1C |

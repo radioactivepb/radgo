@@ -190,6 +190,35 @@ func TestTerminalSpeechFocus(t *testing.T) {
 	}
 }
 
+// What a key was answered with is told of at once, and said as before, but
+// output after it is kept back (radterm #308).
+func TestTerminalTellsCompletion(t *testing.T) {
+	var keys TypedKeys
+	show := func(r *speechRun, screen string) {
+		tx := textAt(screen)
+		tx.Typed = keys
+		r.show(termTree(tx))
+	}
+	r := newSpeechRun(true)
+	show(r, "$ cd Doc|")
+	keys.Tab()
+	show(r, "$ cd Documents/|")
+	if r.s.waits(1, 2) {
+		t.Error("the completed name is kept back")
+	}
+	if got := r.take(); !slices.Equal(got, []string{"Documents/"}) {
+		t.Errorf("completed: said %q", got)
+	}
+	show(r, "$ cd Doc|")
+	r.take()
+	show(r, "$ cd Documents/|")
+	keys = TypedKeys{}
+	show(r, "$ cd Documents/\nno such directory\n$ |")
+	if !r.s.waits(1, 2) {
+		t.Error("the output is told of at once")
+	}
+}
+
 // flood prints lines from lo to hi on a full screen of 5 rows, one every d.
 func (r *speechRun) flood(lo, hi int, d time.Duration) {
 	for i := lo; i <= hi; i++ {

@@ -245,9 +245,12 @@ func (s *termSpeech) drop() {
 }
 
 // waits reports whether node id of window win has output that waits, not
-// counting what may be progress: that can go on for long.
+// counting what may be progress, which can go on for long, nor what a key was
+// answered with, as a completed name. The reader has to know of that at once:
+// VoiceOver says what is erased by the text it was last told of, and for
+// "cd Documents/" it said the "cd Doc" from before the Tab key (radterm #308).
 func (s *termSpeech) waits(win uint32, id uint64) bool {
-	return s.told != nil && s.change != rowLate && s.win == win && s.id == id
+	return s.told != nil && s.change != rowLate && s.change != rowKeyed && s.win == win && s.id == id
 }
 
 // starts reports whether node id of window win is a terminal whose shell is

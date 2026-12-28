@@ -20,10 +20,22 @@
 //		// f.Width, f.Height, and the samples in f.Y, f.U, f.V
 //	}
 //
+// A player uses Push, Drain and Frame.Release instead: they work on several
+// frames at once, give 8-bit samples as bytes and use the memory of frames
+// again.
+//
+// # Speed
+//
+// The decoder uses all processors, and AVX2 or NEON where there is one. On
+// four cores of a 2.1 GHz server Push gives 45 to 110 frames a second of
+// 1920x1080, depending on the bit rate. The build tag purego leaves out the
+// vector code.
+//
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages").
+// experimental packages"), except for what Push
+// gives and needs, and Decoder.Threads, which are new in 1.3 and experimental.
 package av1
 
 import (
@@ -64,7 +76,7 @@ type Frame struct {
 	// keep the exact code points.
 	Color media.ColorInfo
 
-	// Planes and Strides are what Push gives instead of Y, U and V: rows of
+	// Experimental: Planes and Strides are what Push gives instead of Y, U and V: rows of
 	// Strides bytes. Samples of more than 8 bits take two bytes, the low one
 	// first.
 	Planes  [3][]byte
@@ -88,8 +100,9 @@ const (
 )
 
 // Decoder decodes an AV1 stream. The zero value is ready to use. A
-// Decoder is for one goroutine at a time; the Frames Decode returns do
-// not share memory with it or with each other's later results.
+// Decoder is for one goroutine at a time, though it starts others itself; the
+// Frames Decode returns do not share memory with it or with each other's
+// later results.
 type Decoder struct {
 	// MaxPixels bounds the area of a frame; a larger frame gives an error
 	// wrapping ErrTooLarge. Zero means DefaultMaxPixels (1<<28). A negative
@@ -103,9 +116,9 @@ type Decoder struct {
 	// in the specification); 0, the default, is the highest quality. Out
 	// of range values mean 0.
 	OperatingPoint int
-	// Threads is the number of goroutines that decode a frame. Zero means
-	// as many as there are processors, up to 16. The frames are the same
-	// with any number.
+	// Experimental: Threads is the number of goroutines that decode a
+	// frame. Zero means as many as there are processors, up to 16; one
+	// starts none. The frames are the same with any number.
 	Threads int
 
 	seq    *SequenceHeader

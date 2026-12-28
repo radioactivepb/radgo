@@ -201,6 +201,8 @@ func (f *Frame) memory(d *Decoder, n int) []uint16 {
 // decoder, for a later frame. The frame must not be used any more. Without it
 // the garbage collector takes the memory. It may be called from any
 // goroutine.
+//
+// Experimental: new in 1.3.
 func (f *Frame) Release() {
 	d, mem := f.decoder, f.mem
 	f.decoder, f.mem, f.Planes = nil, nil, [3][]byte{}
@@ -225,6 +227,8 @@ func (f *Frame) Release() {
 //
 // An error may be about data of an earlier call. The decoder can go on after
 // it with the next key frame.
+//
+// Experimental: new in 1.3.
 func (d *Decoder) Push(data []byte, tag int64) ([]*Frame, error) {
 	d.bytes, d.tag = true, tag
 	defer func() { d.bytes = false }()
@@ -239,6 +243,8 @@ func (d *Decoder) Push(data []byte, tag int64) ([]*Frame, error) {
 
 // Drain waits for the frames that are still in work and returns them. After
 // an error the next call returns those that follow.
+//
+// Experimental: new in 1.3.
 func (d *Decoder) Drain() ([]*Frame, error) { return d.ready(true) }
 
 // ready returns the frames to output that are ready, up to the first that

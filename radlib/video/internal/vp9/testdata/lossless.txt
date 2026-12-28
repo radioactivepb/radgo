@@ -1,0 +1,15 @@
+packet 0: 64x64@0+2216 slot 0 show 0 type 0 intra false resilient false refs [-1 -1 -1] refresh ff bias 0 free [1 2 3 4 5 6 7 8]
+  profile 0 color {BitDepth:8 SubsamplingX:1 SubsamplingY:1 ColorSpace:0 ColorRange:false} render 64x64 sizeref -1 hp false filter 0 ctx true/true/0 reset 0 prevmvs false lossless true
+  lf {Level:0 Sharpness:0 DeltaEnabled:true DeltaUpdate:true UpdateRefDelta:13 RefDeltas:[1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  q {BaseQIdx:0 DeltaQYDc:0 DeltaQUVDc:0 DeltaQUVAc:0} tiles log2 0 0 header 18+111
+  tiles 0,0:129+2087
+packet 1: 64x64@0+1056 slot 1 show 1 type 1 intra false resilient false refs [0 0 0] refresh 01 bias 0 free [2 3 4 5 6 7 8]
+  profile 0 color {BitDepth:8 SubsamplingX:1 SubsamplingY:1 ColorSpace:0 ColorRange:false} render 64x64 sizeref 0 hp true filter 0 ctx true/true/0 reset 0 prevmvs true lossless true
+  lf {Level:0 Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  q {BaseQIdx:0 DeltaQYDc:0 DeltaQUVDc:0 DeltaQUVAc:0} tiles log2 0 0 header 10+46
+  tiles 0,0:56+1000
+packet 2: 64x64@0+1545 slot 2 show 2 type 1 intra false resilient false refs [1 0 0] refresh 01 bias 0 free [1 3 4 5 6 7 8]
+  profile 0 color {BitDepth:8 SubsamplingX:1 SubsamplingY:1 ColorSpace:0 ColorRange:false} render 64x64 sizeref 0 hp true filter 0 ctx true/true/0 reset 0 prevmvs true lossless true
+  lf {Level:0 Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  q {BaseQIdx:0 DeltaQYDc:0 DeltaQUVDc:0 DeltaQUVAc:0} tiles log2 0 0 header 10+18
+  tiles 0,0:28+1517

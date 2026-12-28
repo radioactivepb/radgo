@@ -314,6 +314,89 @@ func TestDeviceLost(t *testing.T) {
 	})
 }
 
+// The sound comes back with a device, but a file with sound only waits for the
+// user.
+func TestDeviceBack(t *testing.T) {
+	for _, frames := range []int{500, 0} {
+		synctest.Test(t, func(t *testing.T) {
+			r := &rig{t: t, dec: &numbers{}}
+			p := newPlayer(nil)
+			var gone atomic.Bool
+			plug := make(chan []sound.Device)
+			var waits atomic.Bool
+			open := openSpeaker(&r.out)
+			p.output = func(ctx context.Context, src audio.Source, o *sound.PlayOptions) (output, error) {
+				if gone.Load() {
+					return nil, sound.ErrNoDevice
+				}
+				return open(ctx, src, o)
+			}
+			p.devices = func(ctx context.Context, fn func([]sound.Device)) error {
+				fn(nil)
+				waits.Store(true)
+				defer waits.Store(false)
+				for {
+					select {
+					case ds := <-plug:
+						fn(ds)
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}
+			}
+			p.decoder, p.can = r.dec.open, true
+			m := film{fps: 25, gop: 25, frames: frames, sound: 20000}
+			p, err := p.start(m.demuxer())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer p.Close()
+			r.Player = p
+			p.Play()
+			time.Sleep(2 * time.Second)
+			synctest.Wait()
+			gone.Store(true)
+			r.out.mu.Lock()
+			r.out.dead = sound.ErrDeviceLost
+			r.out.mu.Unlock()
+			time.Sleep(3 * time.Second)
+			at := p.Position()
+			if frames == 0 {
+				if p.State() != Failed || !errors.Is(p.Err(), sound.ErrDeviceLost) || at < 1900*time.Millisecond || at > 2100*time.Millisecond {
+					t.Errorf("without a device: %v, %v at %v", p.State(), p.Err(), at)
+				}
+				p.Play()
+				time.Sleep(time.Second)
+				if p.State() != Failed || !errors.Is(p.Err(), sound.ErrNoDevice) || p.Position() != at {
+					t.Errorf("still without a device: %v, %v at %v", p.State(), p.Err(), p.Position())
+				}
+				gone.Store(false)
+				p.Play()
+			} else {
+				if p.State() != Playing || at < 4900*time.Millisecond {
+					t.Errorf("without a device: %v at %v", p.State(), at)
+				}
+				gone.Store(false)
+				plug <- []sound.Device{{ID: "a"}}
+			}
+			time.Sleep(time.Second)
+			synctest.Wait()
+			if h, ok := r.hear(m); !ok || (h-p.Position()).Abs() > 40*time.Millisecond || p.State() != Playing || p.Err() != nil || p.Stats().AudioErr != nil {
+				t.Errorf("with a device again: %v at %v, the sound is of %v, %v; %v", p.State(), p.Position(), h, ok, p.Stats().AudioErr)
+			}
+			if d := p.Position() - at; d < 800*time.Millisecond || d > 1100*time.Millisecond {
+				t.Errorf("it went on by %v in a second", d)
+			}
+			if waits.Load() {
+				t.Error("it still waits for a device")
+			}
+			if err := r.wait(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
+
 // Sound that begins later or is shorter than the picture.
 func TestShortSound(t *testing.T) {
 	play(t, film{fps: 25, gop: 25, frames: 100, sound: 1000, soundStart: 500}, nil, func(r *rig) {

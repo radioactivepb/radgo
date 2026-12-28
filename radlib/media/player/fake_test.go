@@ -34,6 +34,9 @@ type film struct {
 	texts      []text // subtitles, in track 3
 	forced     bool   // they are
 	shows      []show // Blu-ray subtitles, in track 5
+	// when returns the time of a frame, in milliseconds, instead of fps, and
+	// soundWhen that of a frame of sound: for files whose times aren't even.
+	when, soundWhen func(i int) int
 }
 
 // show is a picture of one colour at x, y in a frame of 1920 by 1080, or none
@@ -79,11 +82,15 @@ func (m film) demuxer() media.Demuxer {
 		at int
 	}
 	var ps []timed
+	when := m.when
+	if when == nil {
+		when = func(i int) int { return i * 1000 / m.fps }
+	}
 	for i := range m.frames {
 		data := make([]byte, max(m.size, 4))
 		binary.LittleEndian.PutUint32(data, uint32(i))
-		at := i * 1000 / m.fps
-		ps = append(ps, timed{media.Packet{Track: 1, PTS: int64(at), DTS: int64(at), Duration: int64((i+1)*1000/m.fps - at), Key: i%m.gop == 0, Data: data}, at})
+		at := when(i)
+		ps = append(ps, timed{media.Packet{Track: 1, PTS: int64(at), DTS: int64(at), Duration: int64(when(i+1) - at), Key: i%m.gop == 0, Data: data}, at})
 	}
 	const block = 20
 	for i := 0; i < m.sound; i += block {
@@ -93,6 +100,9 @@ func (m film) demuxer() media.Demuxer {
 			binary.LittleEndian.PutUint16(data[2*k:], uint16(i+k+1))
 		}
 		at := i + m.soundStart
+		if m.soundWhen != nil {
+			at = m.soundWhen(i)
+		}
 		ps = append(ps, timed{media.Packet{Track: 2, PTS: int64(at), DTS: int64(at), Duration: int64(n), Key: true, Data: data}, at + m.apart})
 	}
 	if m.texts != nil {
@@ -269,6 +279,8 @@ type speaker struct {
 	dead    error
 	fail    error // of the source
 	stopped chan struct{}
+	pace    float64 // how much faster than the wall clock the device runs; 0 is 1
+	forget  bool    // heard isn't kept, only its last one
 }
 
 // heard is a sample and when it was played.
@@ -292,7 +304,13 @@ func (s *speaker) loop() {
 	ten := f.SampleRate / 100 * f.Channels // samples in 10 ms
 	buf := make([]float32, ten)
 	for {
-		time.Sleep(10 * time.Millisecond)
+		s.mu.Lock()
+		pace := s.pace
+		s.mu.Unlock()
+		if pace == 0 {
+			pace = 1
+		}
+		time.Sleep(time.Duration(float64(10*time.Millisecond) / pace))
 		s.srcMu.Lock()
 		s.mu.Lock()
 		if s.closed {
@@ -328,6 +346,9 @@ func (s *speaker) loop() {
 		end := false
 		if s.run {
 			n := min(ten, len(s.queue))
+			if s.forget {
+				s.heard = s.heard[:0]
+			}
 			for i, v := range s.queue[:n] {
 				s.heard = append(s.heard, heard{time.Now().Add(time.Duration(i) * 10 * time.Millisecond / time.Duration(ten)), int(v*32768 + 0.5)})
 			}

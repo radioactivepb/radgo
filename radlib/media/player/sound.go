@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -46,8 +47,9 @@ type line struct {
 	chans int
 	start int64 // frames before the first of dec
 	pos   int64
+	drift drift
 	over  bool         // dec has ended
-	last  atomic.Int64 // pos when it did
+	last  atomic.Int64 // the file's time when it did, in frames
 	eof   atomic.Bool  // so has the line
 	// end returns the frame at which the picture ends, or false while
 	// that isn't known.
@@ -65,8 +67,14 @@ func (l *line) ReadFloat32(dst []float32) (int, error) {
 		return l.silence(dst, min(room, l.start-l.pos)), nil
 	}
 	if !l.over {
+		if l.drift.gap > 0 {
+			n := l.silence(dst, min(room, l.drift.gap))
+			l.drift.gap -= int64(n / l.chans)
+			return n, nil
+		}
 		n, err := l.dec.ReadFloat32(dst)
 		if err == nil {
+			l.drift.note(l.pos)
 			l.pos += int64(n / l.chans)
 			return n, nil
 		}
@@ -74,18 +82,21 @@ func (l *line) ReadFloat32(dst []float32) (int, error) {
 			return 0, err
 		}
 		l.over = true
-		l.last.Store(l.pos)
+		l.last.Store(l.time())
 	}
 	end, ok := l.end()
 	if !ok {
 		return l.silence(dst, min(room, int64(l.Format().SampleRate/50+1))), nil
 	}
-	if l.pos < end {
-		return l.silence(dst, min(room, end-l.pos)), nil
+	if t := l.time(); t < end {
+		return l.silence(dst, min(room, end-t)), nil
 	}
 	l.eof.Store(true)
 	return 0, io.EOF
 }
+
+// time returns the moment of the file, in frames, that the next frame is of.
+func (l *line) time() int64 { return l.pos + l.drift.shift }
 
 func (l *line) silence(dst []float32, frames int64) int {
 	n := int(frames) * l.chans
@@ -100,9 +111,91 @@ func (l *line) seek(frame int64) error {
 		return err
 	}
 	l.pos, l.over = frame, false
+	l.drift.reset()
 	l.last.Store(0)
 	l.eof.Store(false)
 	return nil
+}
+
+// drift finds out how far the times that the file gives its sound are from
+// what counting the frames says. Recordings are off: the clock of a camera's
+// sound isn't that of its picture, and after hours the two are seconds apart.
+// The picture has to follow the times of the file.
+type drift struct {
+	lane *lane // nil without a picture
+	rate int64
+
+	shift int64 // frames that the file's time is ahead of the count
+	gap   int64 // frames of silence that are missing in what the decoder gives
+
+	count int     // packets that were taken
+	n     int     // that were noted since the last seek
+	mean  float64 // how far a packet's time lies ahead of the frame that it is read for
+	base  float64 // what mean is without a drift
+	based bool
+	off   int // packets in a row that are far from mean
+}
+
+const (
+	driftFew  = 16  // packets that base and mean need
+	driftMany = 32  // that mean forgets in
+	driftFar  = 0.1 // seconds which aren't a drift but a jump
+	driftSure = 3   // packets that have to agree about one
+	driftGap  = 600 // seconds of silence at most
+	driftBack = 10  // seconds that the time may go back
+)
+
+func (d *drift) reset() {
+	d.shift, d.gap, d.n, d.mean, d.off = 0, 0, 0, 0, 0
+	if d.lane != nil {
+		d.count, _ = d.lane.last()
+	}
+}
+
+// note is told the count at which samples were read. Most decoders fill a gap
+// with silence themselves; they take no packet meanwhile, so that isn't seen
+// here.
+func (d *drift) note(pos int64) {
+	if d.lane == nil {
+		return
+	}
+	count, pts := d.lane.last()
+	if count == d.count {
+		return
+	}
+	d.count = count
+	at := float64(media.FromDuration(media.ToDuration(pts, max(d.lane.track.Timescale, 1)), d.rate) - pos)
+	about := d.mean
+	if d.n == 0 && d.based {
+		about = d.base
+	}
+	if far := at - about; (d.n > 0 || d.based) && math.Abs(far) > driftFar*float64(d.rate) {
+		if d.off++; d.off < driftSure {
+			return
+		}
+		if !d.based {
+			d.base, d.based = d.mean, true
+		}
+		switch secs := far / float64(d.rate); {
+		case secs > driftGap || secs < -driftBack:
+			d.base += far // nonsense: go on as before
+		case far > 0:
+			d.gap, d.off = int64(far), 0
+			return
+		}
+		// Else sound that is there twice: the time stands still meanwhile.
+		d.mean, d.n = at, driftMany
+	}
+	d.off = 0
+	d.n++
+	d.mean += (at - d.mean) / float64(min(d.n, driftMany))
+	if d.n < driftFew {
+		return
+	}
+	if !d.based {
+		d.base, d.based = d.mean, true
+	}
+	d.shift = int64(d.mean - d.base)
 }
 
 // stamps is the end of the chain. It notes which frame of the file each frame
@@ -111,6 +204,7 @@ type stamps struct {
 	audio.Source
 	chans int
 	tempo *dsp.Tempo
+	line  *line
 
 	mu   sync.Mutex
 	out  int64 // frames that went through
@@ -131,7 +225,7 @@ func (s *stamps) ReadFloat32(dst []float32) (int, error) {
 		if len(s.ring) == maxStamps {
 			s.ring = slices.Delete(s.ring, 0, maxStamps/2)
 		}
-		s.ring = append(s.ring, stamp{s.out, s.base + s.tempo.SourceFrames()})
+		s.ring = append(s.ring, stamp{s.out, s.base + s.tempo.SourceFrames() + s.line.drift.shift})
 		s.mu.Unlock()
 	}
 	return n, err
@@ -210,7 +304,7 @@ func newVoice(t media.Track, l *lane, dec audio.Decoder, o *Options, speed float
 	if src, err = dsp.NewGain(src, nil); err != nil {
 		return nil, err
 	}
-	v.stamps = &stamps{Source: src, chans: src.Format().Channels, tempo: v.tempo}
+	v.stamps = &stamps{Source: src, chans: src.Format().Channels, tempo: v.tempo, line: v.line}
 	v.stamps.reset(0)
 	return v, nil
 }
@@ -270,6 +364,18 @@ func (v *voice) output() output {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	return v.out
+}
+
+// revive forgets a device that is gone, for another one to be opened.
+func (v *voice) revive(t time.Duration) error {
+	v.mu.Lock()
+	out := v.out
+	v.out, v.err = nil, nil
+	v.mu.Unlock()
+	if out != nil {
+		out.Close()
+	}
+	return v.seek(t)
 }
 
 // heard returns the moment that is heard now, or false if nothing is.

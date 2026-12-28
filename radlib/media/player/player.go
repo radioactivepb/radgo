@@ -16,6 +16,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/audio"
 	"git.radon.win/radon/radgo/radlib/media/audio/dsp"
+	"git.radon.win/radon/radgo/radlib/sys/sound"
 	"git.radon.win/radon/radgo/radlib/video"
 	"git.radon.win/radon/radgo/radlib/video/decode"
 )
@@ -117,6 +118,8 @@ type Player struct {
 	again    func() (media.Demuxer, error)
 	output   openOutput
 	decoder  openDecoder
+	devices  watchDevices
+	unwatch  context.CancelFunc // ends the wait for a device; of control
 
 	// Its lock is taken before mu: don't call it with mu held.
 	clock *clock
@@ -249,7 +252,7 @@ func New(d media.Demuxer, o *Options) (*Player, error) {
 
 func newPlayer(o *Options) *Player {
 	p := &Player{
-		output: systemOutput, decoder: systemDecoder,
+		output: systemOutput, decoder: systemDecoder, devices: sound.WatchDevices,
 		speed: 1, volume: 1,
 		kick: make(chan struct{}, 1), recalls: make(chan time.Duration, 1), stopped: make(chan struct{}),
 		news: make(chan struct{}, 1), change: make(chan struct{}),
@@ -485,6 +488,9 @@ func (p *Player) build(first bool) {
 				end = s.over
 			}
 			v, err = newVoice(*sound, al, dec, &p.opt, speed, end, p.poke)
+			if s != nil && err == nil {
+				v.line.drift = drift{lane: al, rate: v.rate}
+			}
 		}
 		if err != nil {
 			af.remove(al)
@@ -561,6 +567,7 @@ func (p *Player) control() {
 		closed, rebuild, to := p.closed, p.rebuild, p.seek
 		p.mu.Unlock()
 		if closed {
+			p.unwait()
 			p.clock.stop()
 			p.tear()
 			for _, f := range []*feed{p.feed, p.second} {
@@ -705,6 +712,7 @@ func (p *Player) settle() time.Duration {
 		return 0
 	}
 	volume, device := p.volume, p.device
+	failed := p.state == Failed
 	if p.muted {
 		volume = 0
 	}
@@ -725,7 +733,24 @@ func (p *Player) settle() time.Duration {
 	if v != nil {
 		o := p.opt
 		o.Device = device
-		if err := v.open(p.output, &o, volume); err != nil {
+		if s == nil && failed {
+			// Play was called again after the device was gone.
+			if err := v.revive(here); err != nil {
+				p.status(Failed, false, err)
+				return p.gaveUp()
+			}
+		}
+		err := v.open(p.output, &o, volume)
+		if err != nil && s == nil {
+			// Sound that nobody hears doesn't go on by itself.
+			p.pause()
+			p.mu.Lock()
+			p.audioErr = err
+			p.mu.Unlock()
+			p.status(Failed, false, err)
+			return p.gaveUp()
+		}
+		if err != nil {
 			// The picture goes on by the computer's clock.
 			at := p.clock.now()
 			p.mu.Lock()
@@ -736,9 +761,14 @@ func (p *Player) settle() time.Duration {
 				v.lane.f.remove(v.lane)
 			}
 			p.clock.set(at)
+			p.await()
 			p.changed()
 			return 0
 		}
+		p.unwait()
+		p.mu.Lock()
+		p.audioErr = nil
+		p.mu.Unlock()
 		v.output().SetVolume(volume) // it may have changed meanwhile
 	}
 	wait, over, err := p.over()
@@ -775,6 +805,55 @@ func (p *Player) settle() time.Duration {
 	}
 	p.status(Playing, false, nil)
 	return wait
+}
+
+// gaveUp ends the playing after an error.
+func (p *Player) gaveUp() time.Duration {
+	p.mu.Lock()
+	p.play = false
+	p.mu.Unlock()
+	return -1
+}
+
+type watchDevices func(ctx context.Context, onChange func([]sound.Device)) error
+
+// await has the sound come back when there is a device again.
+func (p *Player) await() {
+	if p.unwatch != nil || !p.can {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	p.unwatch = cancel
+	p.helpers.Add(1)
+	go func() {
+		defer p.helpers.Done()
+		first := true // what there was already didn't work
+		for {
+			p.devices(ctx, func(ds []sound.Device) {
+				if !first && len(ds) > 0 {
+					p.mu.Lock()
+					p.rebuild = true
+					p.mu.Unlock()
+					p.poke()
+				}
+				first = false
+			})
+			// There is no sound system at all; one may start.
+			first = false
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(5 * time.Second):
+			}
+		}
+	}()
+}
+
+func (p *Player) unwait() {
+	if p.unwatch != nil {
+		p.unwatch()
+		p.unwatch = nil
+	}
 }
 
 // idle returns the state of a Player that doesn't play.

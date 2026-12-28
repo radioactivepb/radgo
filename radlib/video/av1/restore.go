@@ -7,7 +7,8 @@ type filterScratch struct {
 	cdef  [16 * 12]uint16
 	cdefP cdefParams
 
-	rows  []uint16 // the samples of a stripe with its borders
+	out   [3][]uint16 // see Decoder.fill
+	rows  []uint16    // the samples of a stripe with its borders
 	tmp   []uint16
 	sqSum []uint32
 	sum   []uint32

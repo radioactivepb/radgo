@@ -1,7 +1,5 @@
 package av1
 
-import "git.radon.win/radon/radgo/radlib/media"
-
 // With more than one thread, several frames are in work at once: while one
 // is rebuilt and filtered, the next is read. Reading needs only what the
 // first step gives of the frames before; the second step waits for the
@@ -114,52 +112,6 @@ func (d *Decoder) dropFrame() {
 	<-done
 }
 
-// output is a frame to output that may still be in work.
-type output struct {
-	done  chan struct{}
-	frame *Frame
-	err   any
-}
-
-// output is the output process (7.18).
-func (d *Decoder) output(f *decoded, w, h, rw, rh, frameType int, existing bool, grain filmGrainParams) {
-	o := &output{done: make(chan struct{})}
-	d.retain(f)
-	seq := d.seq
-	run := func() {
-		defer close(o.done)
-		defer d.release(f)
-		pic := f.wait()
-		if pic == nil {
-			o.err = f.err
-			return
-		}
-		job := newFrameJob()
-		job.run(func() { o.frame = newFrame(seq, pic, w, h, rw, rh, frameType, existing, &grain) })
-		o.err = job.failure
-	}
-	if d.threads() == 1 {
-		run()
-	} else {
-		go run()
-	}
-	d.outputs = append(d.outputs, o)
-	d.working(o.done)
-}
-
-// collect waits for the frames to output.
-func (d *Decoder) collect() []*Frame {
-	var frames []*Frame
-	for _, o := range d.outputs {
-		<-o.done
-		if o.err != nil {
-			panic(o.err)
-		}
-		frames = append(frames, o.frame)
-	}
-	return frames
-}
-
 // settle waits for everything that is in work and returns what the first
 // frame that failed did so with.
 func (d *Decoder) settle() (failure any) {
@@ -173,45 +125,6 @@ func (d *Decoder) settle() (failure any) {
 	}
 	clear(d.work)
 	clear(d.frames)
-	clear(d.outputs)
-	d.work, d.frames, d.outputs = d.work[:0], d.frames[:0], d.outputs[:0]
+	d.work, d.frames = d.work[:0], d.frames[:0]
 	return failure
-}
-
-// newFrame makes the frame to output (7.18) of a picture.
-func newFrame(s *SequenceHeader, pic *picture, w, h, rw, rh, frameType int, existing bool, grain *filmGrainParams) *Frame {
-	f := &Frame{
-		Width: w, Height: h, RenderWidth: rw, RenderHeight: rh,
-		BitDepth:                pic.bitDepth,
-		SubsamplingX:            pic.subX,
-		SubsamplingY:            pic.subY,
-		Monochrome:              pic.nplanes == 1,
-		ColorPrimaries:          s.ColorPrimaries,
-		TransferCharacteristics: s.TransferCharacteristics,
-		MatrixCoefficients:      s.MatrixCoefficients,
-		FullRange:               s.FullRange,
-		ChromaSamplePosition:    s.ChromaSamplePosition,
-		FrameType:               frameType,
-		Existing:                existing,
-		Color: media.ColorInfo{
-			Primaries: unspecifiedZero(s.ColorPrimaries),
-			Transfer:  unspecifiedZero(s.TransferCharacteristics),
-			Matrix:    unspecifiedZero(s.MatrixCoefficients),
-			FullRange: s.FullRange,
-			BitDepth:  pic.bitDepth,
-		},
-	}
-	f.YStride = w
-	f.Y = copyPlane(&pic.planes[0], w, h)
-	if pic.nplanes > 1 {
-		cw := (w + pic.subX) >> pic.subX
-		ch := (h + pic.subY) >> pic.subY
-		f.CStride = cw
-		f.U = copyPlane(&pic.planes[1], cw, ch)
-		f.V = copyPlane(&pic.planes[2], cw, ch)
-	}
-	if s.FilmGrainPresent && grain.applyGrain {
-		filmGrain(f, grain, s)
-	}
-	return f
 }

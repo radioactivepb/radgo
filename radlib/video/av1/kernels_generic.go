@@ -21,3 +21,5 @@ func blend(dst []uint16, ds int, a []uint16, as int, b []uint16, bs int, m []uin
 func cdefKernel(dst []uint16, ds int, src []uint16, pos, ss, w, h int, p *cdefParams) {
 	cdefKernelGo(dst, ds, src, pos, ss, w, h, p)
 }
+
+func packBytes(dst []byte, src []uint16) { packBytesGo(dst, src) }

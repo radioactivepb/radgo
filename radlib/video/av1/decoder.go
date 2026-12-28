@@ -64,6 +64,16 @@ type Frame struct {
 	// keep the exact code points.
 	Color media.ColorInfo
 
+	// Planes and Strides are what Push gives instead of Y, U and V: rows of
+	// Strides bytes. Samples of more than 8 bits take two bytes, the low one
+	// first.
+	Planes  [3][]byte
+	Strides [3]int
+	Tag     int64 // of the call of Push
+
+	decoder *Decoder // for Release
+	mem     []uint16
+
 	FrameType int  // KeyFrame, InterFrame, IntraOnlyFrame or SwitchFrame
 	Existing  bool // output by show_existing_frame
 }
@@ -120,6 +130,8 @@ type Decoder struct {
 	work    []<-chan struct{} // frames and outputs that may still be in work
 	frames  []*decoded        // since the last call returned
 	outputs []*output
+	bytes   bool // Push is at work
+	tag     int64
 }
 
 // refSlot is one entry of the reference frame store (section 7.20).
@@ -167,42 +179,61 @@ var debugPanics = false
 // It returns the frames shown by the temporal unit, usually one.
 //
 // Corrupt or hostile data gives an error, never a panic.
-func (d *Decoder) Decode(data []byte) (frames []*Frame, err error) {
+func (d *Decoder) Decode(data []byte) ([]*Frame, error) {
+	err := d.decode(data)
+	if e := d.settle(); e != nil && err == nil {
+		err = asError(e)
+	}
+	var frames []*Frame
+	for err == nil && len(d.outputs) > 0 {
+		var f []*Frame
+		f, err = d.ready(true)
+		frames = append(frames, f...)
+	}
+	clear(d.outputs)
+	d.outputs = d.outputs[:0]
+	if err != nil {
+		return nil, err
+	}
+	return frames, nil
+}
+
+// decode decodes a temporal unit. Its frames may still be in work then.
+func (d *Decoder) decode(data []byte) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			switch e := r.(type) {
-			case decodeError:
-				err = e.err
-			case runtime.Error:
-				if debugPanics {
-					panic(r)
-				}
-				err = fmt.Errorf("av1: internal error: %v", e)
-			case error:
-				err = e
-			default:
+			if _, ok := r.(runtime.Error); ok && debugPanics {
 				panic(r)
 			}
-			frames = nil
+			err = asError(r)
 		}
 		if err != nil {
 			d.dropFrame()
 			d.seenFrameHeader = false
 		}
 	}()
-	defer func() {
-		if e := d.settle(); e != nil && err == nil {
-			panic(e)
-		}
-	}()
 	for len(data) > 0 {
 		n, err := d.obu(data)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		data = data[n:]
 	}
-	return d.collect(), nil
+	return nil
+}
+
+// asError returns what decoding failed with as an error. Other panics than
+// those of the decoder and of the runtime go on.
+func asError(failure any) error {
+	switch e := failure.(type) {
+	case decodeError:
+		return e.err
+	case runtime.Error:
+		return fmt.Errorf("av1: internal error: %v", e)
+	case error:
+		return e
+	}
+	panic(failure)
 }
 
 // obu decodes one OBU and returns its length.
@@ -482,14 +513,6 @@ func (d *Decoder) decodeFrameWrapup() {
 		d.output(result, h.upscaledWidth, h.frameHeight, h.renderWidth, h.renderHeight, h.frameType, false, h.grain)
 	}
 	d.release(result)
-}
-
-func copyPlane(p *planeBuf, w, h int) []uint16 {
-	out := make([]uint16, w*h)
-	for y := 0; y < h; y++ {
-		copy(out[y*w:(y+1)*w], p.pix[y*p.stride:y*p.stride+w])
-	}
-	return out
 }
 
 // unspecifiedZero maps the H.273 "unspecified" code point (2, the same

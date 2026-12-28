@@ -485,3 +485,20 @@ next:
 	JNZ  rows
 	VZEROUPPER
 	RET
+
+// func packBytesAVX2(dst *byte, src *uint16, n int)
+TEXT ·packBytesAVX2(SB), NOSPLIT, $0-24
+	MOVQ dst+0(FP), DI
+	MOVQ src+8(FP), SI
+	MOVQ n+16(FP), CX
+p32:
+	VMOVDQU (SI), Y0
+	VPACKUSWB 32(SI), Y0, Y0
+	VPERMQ $0xd8, Y0, Y0
+	VMOVDQU Y0, (DI)
+	ADDQ $64, SI
+	ADDQ $32, DI
+	SUBQ $32, CX
+	JNZ  p32
+	VZEROUPPER
+	RET

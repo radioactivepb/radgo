@@ -112,3 +112,17 @@ func cdefKernel(dst []uint16, ds int, src []uint16, pos, ss, w, h int, p *cdefPa
 	_, _, _ = dst[(h-1)*ds+w-1], src[pos-cdefPad*ss-cdefPad], src[pos+(h-1+cdefPad)*ss+w-1+cdefPad]
 	cdefAVX2(&dst[0], 2*ds, &src[pos], 2*ss, w, h, p)
 }
+
+//go:noescape
+func packBytesAVX2(dst *byte, src *uint16, n int)
+
+func packBytes(dst []byte, src []uint16) {
+	if hasAVX2 {
+		if n := len(dst) &^ 31; n > 0 {
+			_ = src[n-1]
+			packBytesAVX2(&dst[0], &src[0], n)
+			dst, src = dst[n:], src[n:]
+		}
+	}
+	packBytesGo(dst, src)
+}

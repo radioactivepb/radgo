@@ -101,8 +101,7 @@ func TestFrameColorDescribed(t *testing.T) {
 	}
 	d.seq.ColorPrimaries, d.seq.TransferCharacteristics, d.seq.MatrixCoefficients, d.seq.FullRange = 1, 13, 1, true
 	d.output(r.frame, r.upscaledWidth, r.frameHeight, r.renderWidth, r.renderHeight, KeyFrame, false, filmGrainParams{})
-	out := d.collect()
-	d.settle()
+	out, _ := d.Drain()
 	if len(out) != 1 {
 		t.Fatalf("%d frames output", len(out))
 	}
@@ -113,8 +112,7 @@ func TestFrameColorDescribed(t *testing.T) {
 	// Only the values left unspecified (2) become 0; Identity (0) stays.
 	d.seq.ColorPrimaries, d.seq.TransferCharacteristics, d.seq.MatrixCoefficients, d.seq.FullRange = 1, 2, 0, false
 	d.output(r.frame, r.upscaledWidth, r.frameHeight, r.renderWidth, r.renderHeight, KeyFrame, false, filmGrainParams{})
-	out = d.collect()
-	d.settle()
+	out, _ = d.Drain()
 	want = media.ColorInfo{Primaries: 1, BitDepth: 8}
 	if got := out[0].Color; got != want {
 		t.Fatalf("partly described: Color %+v, want %+v", got, want)

@@ -10,6 +10,7 @@ type pools struct {
 	rows      []*sbRow
 	scratches []*filterScratch
 	pictures  []*picture
+	outputs   [][]uint16 // of released frames
 }
 
 func take[T any](p *pools, s *[]*T) *T {

@@ -38,6 +38,7 @@ Experimental: new in 1.3 and not yet tried on many machines.
 
 ## Index
 
+- [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Component](<#Component>)
   - [func Components() []Component](<#Components>)
@@ -53,6 +54,14 @@ Experimental: new in 1.3 and not yet tried on many machines.
 - [type Options](<#Options>)
 
 
+## Constants
+
+<a name="DefaultMaxPixels"></a>DefaultMaxPixels is the largest area of a picture when Options.MaxPixels is zero: 8192 x 8192, twice what 8K has.
+
+```go
+const DefaultMaxPixels = 1 << 26
+```
+
 ## Variables
 
 <a name="ErrUnsupported"></a>
@@ -65,6 +74,10 @@ var (
     // ErrData is wrapped by the errors for packets that are damaged. The
     // decoder goes on; pictures may be wrong until the next key frame.
     ErrData = errors.New("decode: damaged video")
+    // ErrTooLarge is wrapped by the errors for pictures larger than
+    // Options.MaxPixels. The decoder goes on unless the error wraps ErrLost
+    // too; later pictures may be smaller.
+    ErrTooLarge = errors.New("decode: the picture is too large")
     // ErrLost is wrapped by the errors after which a decoder is of no more
     // use, as when the graphics card's driver was restarted. Open another
     // one and begin at a key frame.
@@ -270,6 +283,11 @@ type Options struct {
     // whether the app's user has it turned on. Nil allows none: an app has to
     // do what the component's licence asks of it first.
     Allow func(id string) bool
+    // MaxPixels bounds the area of a picture, and so the memory that a hostile
+    // file can take: a few bytes can ask for the largest picture there is.
+    // Larger ones give an error that wraps ErrTooLarge. Zero means
+    // DefaultMaxPixels, a negative value no limit but that of the decoders.
+    MaxPixels int
 }
 ```
 

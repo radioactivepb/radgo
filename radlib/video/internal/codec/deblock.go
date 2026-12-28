@@ -60,7 +60,8 @@ func abs32(x int32) int32 {
 // deblockGo filters 8 samples along an edge; pix[pos] is the first after it,
 // pix[pos-step] the one across, pix[pos+along] the next. size is 4, 8 or 16,
 // the largest filter that may be used, or one of those above. It reads 4 samples
-// to each side of the edge, 7 with size 14 and 8 with size 16.
+// to each side of the edge, 8 with size 16. With size 14 that is 7, or 8 across a
+// vertical edge in vector code.
 func deblockGo(pix []uint16, pos, step, along, size int, l *DeblockLimits) {
 	one := int32(l.one[0])
 	for i := 0; i < 8; i, pos = i+1, pos+along {

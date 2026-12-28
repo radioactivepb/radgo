@@ -107,10 +107,10 @@ func main() {
 
 ## Constants
 
-<a name="DefaultMaxPixels"></a>DefaultMaxPixels bounds the area of a frame when Decoder.MaxPixels is zero.
+<a name="DefaultMaxPixels"></a>DefaultMaxPixels bounds the area of a frame when Decoder.MaxPixels is zero: 8192x8192, as a few bytes can ask for a frame of any size.
 
 ```go
-const DefaultMaxPixels = 1 << 28
+const DefaultMaxPixels = 1 << 26
 ```
 
 ## Variables

@@ -258,6 +258,37 @@ func TestCloseCutsOff(t *testing.T) {
 
 // An app that starts itself anew in the same process leaves no helper to the
 // new program, which wouldn't know of it.
+// After Stop the helper is gone and what it wrote is still there.
+func TestStop(t *testing.T) {
+	p := startTest(t, Options{})
+	k, err := p.Alloc(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := p.NewBatch()
+	b.Call(p.Memcpy(), uint64(k.Ptr), uint64(b.String("text")), 4)
+	run(t, b)
+	p.Stop()
+	p.Stop()
+	select {
+	case <-p.Done():
+	default:
+		t.Error("the helper runs")
+	}
+	b.Call(p.Memcpy(), uint64(k.Ptr), uint64(k.Ptr), 1)
+	if err := b.Run(); !errors.Is(err, ErrEnded) {
+		t.Errorf("a batch after Stop: %v", err)
+	}
+	if s := string(k.Data[:4]); s != "text" {
+		t.Errorf("the block has %q", s)
+	}
+	p.Close()
+	if k.Data[0] != 0 {
+		t.Error("the block is still there after Close")
+	}
+	k.Free()
+}
+
 func TestRestartEndsHelper(t *testing.T) {
 	p := startTest(t, Options{})
 	no := errors.New("no")

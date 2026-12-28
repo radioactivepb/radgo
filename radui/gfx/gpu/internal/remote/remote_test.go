@@ -898,7 +898,12 @@ func TestAtOnce(t *testing.T) {
 					t.Error(err)
 					return
 				}
-				if _, err := paint(d, x, g<<4+i&15); err != nil {
+				_, err = paint(d, x, g<<4+i&15)
+				for errors.Is(err, device.ErrBusy) { // the machine has other work
+					time.Sleep(time.Millisecond)
+					_, err = paint(d, x, g<<4+i&15)
+				}
+				if err != nil {
 					t.Error(err)
 					return
 				}

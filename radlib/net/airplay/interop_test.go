@@ -16,7 +16,8 @@ import (
 //
 // Name is that of one speaker, or "*" for all. Without a volume they stay
 // silent, which still shows whether they take the streams, the clock and the
-// anchors, and whether packets get lost. AIRPLAY_DELAY is in ms. With a volume
+// anchors, and whether packets get lost. AIRPLAY_DELAY is in ms, and
+// AIRPLAY_STREAM can be "realtime" or "buffered" for only one kind. With a volume
 // there are ticks, two in a second, in which speakers that are not in step
 // can be heard; during each stream there is a pause and a jump. It needs UDP
 // ports 319 and 320, and speakers that want no PIN.
@@ -55,7 +56,17 @@ func TestInterop(t *testing.T) {
 		binary.LittleEndian.PutUint16(ticks[4*i:], uint16(int16(v)))
 		binary.LittleEndian.PutUint16(ticks[4*i+2:], uint16(int16(v)))
 	}
-	for _, kind := range []StreamKind{RealtimeStream, BufferedStream} {
+	kinds := []StreamKind{RealtimeStream, BufferedStream}
+	switch v := os.Getenv("AIRPLAY_STREAM"); v {
+	case "":
+	case "realtime":
+		kinds = kinds[:1]
+	case "buffered":
+		kinds = kinds[1:]
+	default:
+		t.Fatalf("AIRPLAY_STREAM is %q", v)
+	}
+	for _, kind := range kinds {
 		s := NewSender(NewIdentity(), &Options{
 			Name: "radgo test", Delay: time.Duration(ms) * time.Millisecond, Stream: kind,
 			Trace:  t.Logf,
@@ -74,6 +85,13 @@ func TestInterop(t *testing.T) {
 		}
 		_, _ = s.Write(ticks[:5*SampleRate*frameBytes])
 		time.Sleep(4 * time.Second)
+		for _, sp := range on {
+			sp.buf.mu.Lock()
+			if sp.data != nil && !sp.buf.playing {
+				t.Errorf("%s took no anchor, so it plays nothing", sp.Device().Model)
+			}
+			sp.buf.mu.Unlock()
+		}
 		s.Pause()
 		time.Sleep(time.Second)
 		s.Resume()

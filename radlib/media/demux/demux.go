@@ -1,7 +1,7 @@
 // Package demux opens a video or sound file without knowing what kind of
 // file it is: MP4 and QuickTime, Matroska and WebM, Ogg, MPEG transport
-// streams, MPEG program streams (.mpg, .vob) and AVI. The kind is found from the file's first bytes, not from
-// its name.
+// streams, MPEG program streams (.mpg, .vob) and AVI. The kind is found from
+// the file's first bytes, not from its name.
 //
 //	f, err := demux.Open(file)
 //	if err != nil { … }
@@ -226,8 +226,7 @@ func (f *File) Format() string { return f.format }
 
 // Reader returns the container's own reader, a *mp4.Reader,
 // *matroska.Reader, *ogg.Reader, *mpegts.Reader, *mpegps.Reader or
-// *avi.Reader. Reading or
-// seeking through it moves the File too.
+// *avi.Reader. Reading or seeking through it moves the File too.
 func (f *File) Reader() media.Demuxer { return f.r }
 
 // Tracks returns the file's tracks. Do not change the slice. An Ogg file

@@ -351,7 +351,7 @@ func TestFFmpegBehaviour(t *testing.T) {
 	}
 }
 
-var contextLine = regexp.MustCompile(`(?m)^\[hevc @ (0x[0-9a-f]+)\] (?:Decoded|Output) frame with POC -?\d+\.`)
+var contextLine = regexp.MustCompile(`(?m)^\[hevc @ (0x[0-9a-f]+)\] (?:Decoded|Output) frame with POC (?:\d+/)?-?\d+\.`)
 
 // A stream that keeps more pictures than its buffer holds is refused or has
 // pictures taken away, and no more.

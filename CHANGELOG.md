@@ -30,6 +30,10 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - radlib/image/jpx (Experimental): New package, a JPEG 2000 (ITU-T T.800) decoder for JP2 files and bare codestreams: part 1 at up to 16 bits, with palettes, opacity, gray, RGB, sYCC and CMYK, and limits for pixels, memory and time (#620).
 - radlib/doc/pdf: Reader.DecodeImage decodes JPXDecode images, with the PDF's colour space or their own, SMaskInData, soft and stencil masks and colour keys (#620).
 - radlib/video/vp9 (Experimental): New package, a VP9 decoder in Go for all profiles, bit for bit that of libvpx, 1080p at 180 to 275 frames a second on four cores (#713).
+- radlib/media/aiff (Experimental): New package for AIFF and AIFF-C files (#716).
+- radlib/media/caf (Experimental): New package for Apple's Core Audio Format container (#716).
+- radlib/media/mp3: Plays MPEG audio Layers I and II, as .mp1 and .mp2 files and as tracks (#716).
+- radlib/media/wav: NewTrackReader (Experimental) plays uncompressed, A-law and mu-law tracks of MOV, MP4, Matroska and CAF; media.PCMFormat.Signed (Experimental) (#716).
 
 #### Changed
 
@@ -38,11 +42,14 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - video/av1: decodes 14 to 26 times as fast: on all cores, several frames at once, with AVX2 and NEON code. 1080p runs at 44 to 114 frames a second on four 2.1 GHz cores (3 to 4 before). The build tag `purego` leaves the vector code out (#705).
 - radlib/font/outlinetext: Lettering in a typeface unlike the templates is now mostly left as drawn, and words with a lost sign are left out (#627).
 - radlib/font/outlinetext: Better reading of dots and accents, underscores, percent signs, narrow and wide lettering, short lines, cut letters and decimal points (#627).
+- radlib/media/mp3, media/flac, media/vorbis, media/opus: Faster with the same output: MP3 about 1.6 times, FLAC and Vorbis about 1.3 times, Opus 1.1 to 1.2 times (#715).
+- radlib/media/mp4: Uncompressed tracks have the codec "pcm" with Track.PCM set, no longer the file's own names "sowt", "twos" and so on, and their packets hold up to 1,024 frames, so long ones open and read far faster (#716).
 
 #### Fixed
 
 - video/av1: intra-only frames that take their probabilities from an earlier frame used the default ones for the luma mode (#705).
 - radlib/font/outlinetext: Repeated polygon tags were mixed up, and a panic in a worker did not reach the caller; input with too many polygon pairs gives ErrTooLarge (#627).
+- radlib/media/matroska: The writer refuses signed 8-bit PCM, which Matroska does not have (#716).
 
 ### RadUI
 

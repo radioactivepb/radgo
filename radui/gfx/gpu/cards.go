@@ -55,6 +55,7 @@ type slot struct {
 	failed  time.Time     // when that was
 	pause   time.Duration // from then on
 	missed  int           // openings in a row that found the card away
+	worked  bool          // it was open before
 }
 
 // openedCard is a card that displays use.
@@ -65,6 +66,7 @@ type openedCard struct {
 
 	// Guarded by cards.mu.
 	users   int
+	former  *openedCard          // that it is to take over from, while that is open
 	engines map[*engine]struct{} // of the users who are told when the card is lost
 }
 
@@ -113,9 +115,25 @@ func (o *openedCard) forget(e *engine) {
 	delete(o.engines, e)
 }
 
+// moveOn has the displays that still use o change to the card that has taken
+// over from it. They may rest, and wouldn't find out.
+func (o *openedCard) moveOn() {
+	o.cards.mu.Lock()
+	var wake []func()
+	for e := range o.engines {
+		e.display.renewal.due.Store(true)
+		wake = append(wake, e.display.wake)
+	}
+	o.cards.mu.Unlock()
+	for _, f := range wake {
+		f()
+	}
+}
+
 // opening is a card that is being opened.
 type opening struct {
 	before  time.Time // the slot's opened
+	renews  bool      // the slot's card is good, but another is to take over
 	waiting map[*display]struct{}
 	card    *openedCard // when it is there; each display in waiting is a user
 	err     error
@@ -161,14 +179,36 @@ func (c *cards) open(number uint64, d *display) (*openedCard, *opening, error) {
 	return nil, s.opening, nil
 }
 
+// renew returns another opening of the card with the number, to take over from
+// old, of which d is then a user. Or it returns what to wait for, as open does.
+// It is no loss of the card, and those that use old go on.
+func (c *cards) renew(number uint64, old *openedCard, d *display) (*openedCard, *opening) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := old.slot
+	if s.card != nil && s.card != old && s.card.Err() == nil {
+		s.card.users++ // another display was first
+		return s.card, nil
+	}
+	if s.opening == nil {
+		s.opening = &opening{renews: true, waiting: map[*display]struct{}{}}
+		go c.run(s, s.opening, number, openCard)
+	}
+	s.opening.waiting[d] = struct{}{}
+	return nil, s.opening
+}
+
 // run opens a card for those that wait for it.
 func (c *cards) run(s *slot, o *opening, number uint64, open func(uint64) (device.Device, error)) {
 	d, err := open(number)
-	gone := err != nil && away(err)
+	c.mu.Lock()
+	// What a card or driver lacks it will lack again. But if this one has
+	// worked, it lacks nothing: it isn't there, or its driver can't start yet,
+	// as after a long sleep or while the driver is updated.
+	gone := err != nil && (away(err) || s.worked && !passing(err))
 	if gone {
 		err = awayError{err}
 	}
-	c.mu.Lock()
 	s.opening, s.failure, o.err = nil, nil, err
 	s.pause = crashPause
 	if gone {
@@ -179,15 +219,18 @@ func (c *cards) run(s *slot, o *opening, number uint64, open func(uint64) (devic
 	}
 	alone := false
 	if err != nil {
-		if passing(err) {
+		if gone || passing(err) {
 			s.failure, s.failed = err, time.Now()
 		}
-		if gone || !passing(err) {
+		if !o.renews && (gone || !passing(err)) {
 			s.opens, s.opened = s.opens-1, o.before // it wasn't lost
 		}
 	} else {
 		o.card = &openedCard{Device: d, cards: c, slot: s, users: len(o.waiting)}
-		s.card = o.card
+		if o.renews {
+			o.card.former = s.card
+		}
+		s.card, s.worked = o.card, true
 		if alone = len(o.waiting) == 0; alone {
 			o.card.users = 1
 		}
@@ -230,11 +273,15 @@ func (o *openedCard) drop() {
 	c.mu.Lock()
 	o.users--
 	last := o.users == 0
-	if last && o.slot.card == o {
-		o.slot.card = nil
-		if o.Err() == nil {
+	for p := &o.slot.card; last && *p != nil; p = &(*p).former {
+		if *p != o {
+			continue
+		}
+		*p = o.former // which is still in use, if it isn't nil
+		if o.slot.card == nil && o.Err() == nil {
 			o.slot.opens = 0
 		}
+		break
 	}
 	c.mu.Unlock()
 	if last {

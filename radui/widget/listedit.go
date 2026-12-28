@@ -511,7 +511,7 @@ func (l *List) cancelSlowEdit()   { l.rename.cancelSlow() }
 func (l *List) typingAhead() bool { return l.rename.typingAhead(l.root) }
 
 // editEvent handles inline rename and type-ahead, and Enter and F2
-// opening a Table's cell editor.
+// (F2 alone with Table.EditOnF2) opening a Table's cell editor.
 func (l *List) editEvent(e Event) bool {
 	if l.rename.event(l, e) {
 		return true
@@ -522,7 +522,8 @@ func (l *List) editEvent(e Event) bool {
 		return false
 	}
 	m := k.Mods &^ (window.ModCapsLock | window.ModNumLock)
-	if m == 0 && (k.Key == window.KeyF2 || k.Key == window.KeyEnter || k.Key == window.KeyKPEnter) {
+	enter := k.Key == window.KeyEnter || k.Key == window.KeyKPEnter
+	if m == 0 && (k.Key == window.KeyF2 || enter && !t.EditOnF2) {
 		if c := t.editCol(); c >= 0 {
 			return t.EditCell(l.cursor, c)
 		}

@@ -61,6 +61,7 @@ func (s *Screen) execute(b byte) {
 			s.carriageReturn()
 		}
 	case 0x0d: // CR
+		s.unended()
 		s.carriageReturn()
 	case 0x0e: // SO: use G1
 		s.cur.gl = 1
@@ -657,6 +658,9 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 			s.redrawResize()
 		}
 		s.moveTo(p.get(1, 1)-1, p.get(0, 1)-1)
+		if s.rep.begun && s.buf == s.primary && (s.cur.x > 0 || s.cur.y > 0) {
+			s.repaintSent()
+		}
 	case 'I': // CHT
 		s.tabForward(p.get(0, 1))
 	case 'Z': // CBT
@@ -1115,6 +1119,7 @@ func (s *Screen) eraseDisplay(mode int) {
 		}
 	case 2:
 		// (With SetClearKeeps all of the screen is kept, whoever clears.)
+		gone := s.lineCleared()
 		shell := s.buf == s.primary && !s.clearKeeps && s.promptClears()
 		if !shell && s.buf == s.primary {
 			s.settleCleared(0)
@@ -1143,6 +1148,9 @@ func (s *Screen) eraseDisplay(mode int) {
 					// a line that goes on in them would be cut there once the
 					// shell's drawing has scrolled into it.
 					s.settleCleared(0)
+				}
+				if gone {
+					s.clearedLine()
 				}
 			} else if again {
 				s.promptStarts(d.partial)

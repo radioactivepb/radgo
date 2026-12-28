@@ -5,6 +5,7 @@ package d3d11
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
@@ -18,8 +19,9 @@ import (
 type frame struct {
 	d     *Device
 	f     *device.Frame
-	taken bool // with the caller, not in d.free
-	small int  // uses in a row that needed little of the memory
+	taken bool      // with the caller, not in d.free
+	small int       // uses in a row that needed little of the memory
+	back  time.Time // when it was last put back
 }
 
 // flying is a frame that the card may not have drawn yet.
@@ -108,9 +110,57 @@ func (f *frame) shrink() {
 	}
 }
 
+// A frame that held more than large and needed little of it so often gives
+// it back, and so does one that isn't used again for restAfter. A buffer that
+// is larger than largeBuffer goes when a frame needs little of it, or then.
+const (
+	large       = 4 << 20
+	often       = 100
+	largeBuffer = 1 << 20
+	restAfter   = 10 * time.Second
+)
+
+// restLater sees to it that memory that nobody uses again is given back:
+// after a frame with many pictures an app can come to rest, and then no other
+// frames follow that would do it. d.mu is held.
+func (d *Device) restLater() {
+	if d.resting == nil && !d.released &&
+		(slices.ContainsFunc(d.free, func(f *frame) bool { return f.held() > large }) ||
+			slices.ContainsFunc(d.streams[:], func(s streamBuffer) bool { return s.size > largeBuffer })) {
+		d.resting = time.AfterFunc(d.restIn, d.rest)
+	}
+}
+
+// rest gives back what wasn't used for a while.
+func (d *Device) rest() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.resting = nil
+	if d.released || d.Err() != nil {
+		return
+	}
+	for _, f := range d.free {
+		if f.held() > large && time.Since(f.back) >= d.restIn {
+			f.shrink()
+		}
+	}
+	if time.Since(d.sent) >= d.restIn {
+		for i := range d.streams {
+			if s := &d.streams[i]; s.size > largeBuffer {
+				s.release()
+				d.flush = true
+			}
+		}
+		if d.flush {
+			d.flush = false
+			d.ctx.call(ctxFlush) // else Direct3D keeps them until the next frame
+		}
+	}
+	d.restLater()
+}
+
 // recycle puts the frame back for the next use.
 func (f *frame) recycle() {
-	const large, often = 4 << 20, 100
 	need, have := 0, f.held()
 	for _, s := range f.streams() {
 		need += s.Len()
@@ -133,7 +183,9 @@ func (f *frame) recycle() {
 				r.shrink()
 			}
 		}
+		f.back = time.Now()
 		f.d.free = append(f.d.free, f)
+		f.d.restLater()
 	}
 }
 
@@ -162,6 +214,7 @@ func (d *Device) Submit(df *device.Frame) (device.Ticket, error) {
 	if err := d.check(df); err != nil {
 		return nil, err
 	}
+	d.sent = time.Now()
 	if err := d.draw(df); err != nil {
 		return nil, err
 	}

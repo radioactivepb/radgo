@@ -47,7 +47,8 @@ type Image struct {
 func (img *Image) Animated() bool { return img.animation != nil && len(img.animation.frames) > 1 }
 
 // Placement shows (part of) an image at a cell. Its line is a stable line
-// number, so it scrolls with the text.
+// number, so it scrolls with the text. One that a program placed relative to
+// another (kitty graphics P=) goes where that one goes, and away with it.
 type Placement struct {
 	Image *Image
 	ID    uint32
@@ -58,6 +59,9 @@ type Placement struct {
 	Cols  int // cells covered
 	Rows  int
 	line  int64
+	// Col is the column of the first cell. It is negative for one that is
+	// placed relative to another (kitty graphics P=) and starts left of the
+	// screen.
 	Col   int
 	order uint64 // see graphics.order
 	alt   bool
@@ -73,6 +77,8 @@ type Placement struct {
 	// The top and bottom of Src before rounding, once a scroll region has
 	// cut it (see cut).
 	srcY [2]float64
+
+	relation // to other placements (relative.go)
 }
 
 // ImageView is a placement as seen in a (possibly scrolled) view.
@@ -121,6 +127,7 @@ func scaled(a float64, b, c int) int {
 type graphics struct {
 	images     map[uint32]*Image
 	placements []*Placement
+	relative   []*Placement // those with a parent (see relative.go)
 	// virtual placements (U=1) aren't drawn where they were made: cells
 	// of the placeholder character U+10EEEE show them (see placeholder.go).
 	virtual []*Placement
@@ -171,6 +178,9 @@ func (s *Screen) SetCellPixels(w, h int) {
 	for _, p := range s.gfx.placements {
 		p.scale(w, h)
 	}
+	for _, p := range s.gfx.relative {
+		p.scale(w, h)
+	}
 	if len(s.gfx.placements)+len(s.gfx.virtual) > 0 {
 		s.markAllDirty()
 	}
@@ -213,16 +223,28 @@ func (s *Screen) DroppedImageBytes() int64 { return s.gfx.dropped }
 func (s *Screen) Images(offset int) []ImageView {
 	s.dropScrolledOff()
 	var out []ImageView
-	for _, p := range s.gfx.placements {
+	add := func(p *Placement) {
 		if p.alt != s.modes.AltScreen {
-			continue
+			return
 		}
 		row := s.PosToView(Pos{Line: p.line}, offset)
 		if row+p.Rows <= 0 || row >= s.rows {
-			continue
+			return
 		}
 		out = append(out, ImageView{p, row})
 	}
+	for _, p := range s.gfx.placements {
+		add(p)
+	}
+	s.locate(offset, func(p *Placement, ok bool) {
+		if ok && p.Col < s.cols && p.Col+p.Cols > 0 {
+			if p.root().virtual {
+				at := *p // where it is depends on offset
+				p = &at
+			}
+			add(p)
+		}
+	})
 	slices.SortFunc(out, func(a, b ImageView) int { return a.Compare(b.Placement) })
 	return out
 }
@@ -252,37 +274,33 @@ func (s *Screen) addPlacement(p *Placement) {
 		g.order++
 		p.order = g.order
 	}
+	p.gone = false
 	p.Image.placed++
 	p.Image.alt = p.alt
 	g.placements = append(g.placements, p)
 	if len(g.placements) > maxPlacements {
 		first := g.placements[0]
-		g.placements = slices.Delete(g.placements, 0, 1)
-		first.Image.placed--
-		s.freeUnused(first.Image)
+		s.deletePlacements(func(q *Placement) bool { return q == first })
 	}
 }
 
 // deletePlacements removes the placements del reports true for, which it
-// is asked once for each. An image nobody can show again goes with its
-// last placement.
+// is asked once for each, and those relative to them. del is not asked for
+// relative ones. An image nobody can show again goes with its last placement.
 func (s *Screen) deletePlacements(del func(*Placement) bool) {
 	g := &s.gfx
-	g.placements = slices.DeleteFunc(g.placements, func(p *Placement) bool {
-		if !del(p) {
-			return false
-		}
-		p.Image.placed--
-		s.freeUnused(p.Image)
-		return true
-	})
+	n := len(g.placements)
+	if g.placements = s.without(g.placements, del); len(g.placements) < n {
+		s.dropOrphans()
+	}
 }
 
 // shiftPlacements moves placements on screen rows top..bot by n rows (n<0 is
 // up), cutting off what is pushed outside the region. Those that are only
 // partly in the region stay, but one that is partly above the top of the
 // screen already goes on moving up. With left and right margins only those
-// move that lie between them.
+// move that lie between them. Relative ones go where their parents go, and are
+// cut as they are.
 func (s *Screen) shiftPlacements(top, bot, n int) {
 	if len(s.gfx.placements) == 0 {
 		return
@@ -295,20 +313,15 @@ func (s *Screen) shiftPlacements(top, bot, n int) {
 	if s.gfx.empty == empty {
 		return
 	}
-	s.deletePlacements(func(p *Placement) bool {
-		if p.alt != alt {
-			return false
-		}
+	stays := func(p *Placement) bool {
 		row := int(p.line - base)
 		// What is gone at the top does not come back (n > 0).
-		if row > bot || row < top && (top > 0 || n > 0 || row+p.Rows <= 0) {
-			return false
-		}
-		if row+p.Rows-1 > bot && bot < s.rows-1 || !s.moves(p) {
-			return false
-		}
-		empty = emptyRows{} // it moves, also into rows that were empty
-		row += n
+		return row > bot || row < top && (top > 0 || n > 0 || row+p.Rows <= 0) ||
+			row+p.Rows-1 > bot && bot < s.rows-1 || !s.moves(p)
+	}
+	// move moves p, and reports true if nothing of it is left.
+	move := func(p *Placement) bool {
+		row := int(p.line-base) + n
 		if row+p.Rows-1 < top || row > bot {
 			return true
 		}
@@ -321,7 +334,28 @@ func (s *Screen) shiftPlacements(top, bot, n int) {
 			rows = min(rows, bot-row+1)
 		}
 		return !p.cut(from, rows, s.cellH)
+	}
+	// The relative ones that are in the region with their parents: worked out
+	// before those move.
+	along := false
+	s.locateReal(func(p *Placement) {
+		p.hit = !stays(p) && !stays(p.root())
+		along = along || p.hit
 	})
+	s.deletePlacements(func(p *Placement) bool {
+		if p.alt != alt || stays(p) {
+			return false
+		}
+		empty = emptyRows{} // it moves, also into rows that were empty
+		return move(p)
+	})
+	if along {
+		s.deleteRelative(func(p *Placement) bool {
+			hit := p.hit
+			p.hit = false
+			return hit && move(p)
+		})
+	}
 	s.gfx.empty = empty
 }
 
@@ -349,6 +383,10 @@ func (p *Placement) cut(from, end, cellH int) bool {
 	p.was.h = float64(bottom-top) * part
 	p.Y, p.H = top-from*cellH, bottom-top
 	p.Rows, p.line = end-from, p.line+int64(from)
+	p.cutTop += from
+	if p.parent != nil {
+		p.dy += from
+	}
 	return true
 }
 
@@ -488,7 +526,7 @@ func (s *Screen) deleteImage(img *Image) {
 	s.gfx.forgetImage(img)
 	if img.placed > 0 {
 		s.markPlaced(func(p *Placement) bool { return p.Image == img })
-		s.deletePlacements(func(p *Placement) bool { return p.Image == img })
+		s.deleteAnyPlacement(func(p *Placement) bool { return p.Image == img })
 	}
 	if img.virtual > 0 {
 		s.deleteVirtual(func(p *Placement) bool { return p.Image == img })
@@ -511,16 +549,29 @@ func (s *Screen) clearImages(all bool) {
 		for _, p := range g.placements {
 			p.Image.placed = 0
 		}
+		for _, p := range g.relative {
+			p.Image.placed = 0
+		}
 		for _, p := range g.virtual {
 			p.Image.virtual = 0
 		}
-		g.placements, g.virtual, g.byID = nil, nil, nil
+		g.placements, g.relative, g.virtual, g.byID = nil, nil, nil, nil
 		g.dropped += int64(g.bytes)
 		g.images, g.oldest, g.newest, g.bytes = nil, nil, nil, 0
 		return
 	}
 	alt := s.modes.AltScreen
 	base := s.hist.total
+	// Virtual ones stay, for the program can write their placeholders again,
+	// and so do those relative to them.
+	found := false
+	s.locateReal(func(p *Placement) {
+		p.hit = p.line+int64(p.Rows) > base
+		found = found || p.hit
+	})
+	if found {
+		s.deleteRelative(func(p *Placement) bool { return p.hit })
+	}
 	s.deletePlacements(func(p *Placement) bool {
 		return p.alt == alt && p.line+int64(p.Rows) > base
 	})
@@ -547,15 +598,7 @@ func (s *Screen) freeUnplaced(alt bool) {
 // stay is set. It reports false, and does nothing, when that would scroll
 // more rows than the work budget has left.
 func (s *Screen) place(p *Placement, stay bool) bool {
-	if p.W <= 0 || p.H <= 0 {
-		p.W, p.H = p.Src.Dx(), p.Src.Dy()
-	}
-	if p.Cols <= 0 {
-		p.Cols = (p.X + p.W + s.cellW - 1) / s.cellW
-	}
-	if p.Rows <= 0 {
-		p.Rows = (p.Y + p.H + s.cellH - 1) / s.cellH
-	}
+	s.setSize(p)
 	if !stay && !s.chargeWork(s.scrollWork(p.Rows-1)) {
 		return false
 	}
@@ -570,6 +613,20 @@ func (s *Screen) place(p *Placement, stay bool) bool {
 	return true
 }
 
+// setSize works out what p leaves open of its size from the part of the image it
+// shows.
+func (s *Screen) setSize(p *Placement) {
+	if p.W <= 0 || p.H <= 0 {
+		p.W, p.H = p.Src.Dx(), p.Src.Dy()
+	}
+	if p.Cols <= 0 {
+		p.Cols = (p.X + p.W + s.cellW - 1) / s.cellW
+	}
+	if p.Rows <= 0 {
+		p.Rows = (p.Y + p.H + s.cellH - 1) / s.cellH
+	}
+}
+
 // show puts p, which has its size, at the cursor and moves the cursor down
 // that many rows. What the region scrolls up for that takes the image with
 // it, also when that did not fit into the region before: it is cut at the
@@ -579,21 +636,11 @@ func (s *Screen) show(p *Placement, down int) {
 	p.Col = s.cur.x
 	p.alt = s.modes.AltScreen
 	p.wasNow(s.cellW, s.cellH)
-	if p.ID != 0 && p.Image.placed > 0 {
-		old := func(q *Placement) bool {
-			if q.Image != p.Image || q.ID != p.ID {
-				return false
-			}
-			p.order = q.order
-			return true
-		}
-		s.markPlaced(old)
-		p.Image.placed++ // the image stays when its last placement goes
-		s.deletePlacements(old)
-		p.Image.placed--
-	}
+	p.coming = true
+	s.replace(p)
 	y, cut := s.cur.y, 0
 	s.indexN(down)
+	p.coming = false
 	if y >= s.top && y <= s.bot && s.inColumns() && s.moves(p) {
 		y -= down - (s.cur.y - y)
 		cut = s.top - y
@@ -602,6 +649,8 @@ func (s *Screen) show(p *Placement, down int) {
 	gone := y+p.Rows <= 0 && (s.buf != s.primary || s.margined()) // and not into the history
 	if gone || s.top > 0 && !p.cut(cut, p.Rows, s.cellH) {
 		s.freeUnused(p.Image)
+		p.gone = true
+		s.dropOrphans() // which it had from the one it replaced
 		return
 	}
 	s.addPlacement(p)
@@ -629,9 +678,12 @@ type kittyCmd struct {
 	rows      int
 	cx, cy    int // X, Y: offset in cell
 	z         int32
-	stay      bool  // C=1
-	virtual   bool  // U=1
-	relative  bool  // P: placed relative to another placement
+	stay      bool   // C=1
+	virtual   bool   // U=1
+	parent    uint32 // P, Q: the image and the placement it is placed relative to
+	parentPID uint32
+	right     int // H, V: how many cells from it
+	down      int
 	from, to  int64 // x and y again, for a range of ids
 	del       byte  // d=
 	work      int64 // image work loading it took (see imageWork)
@@ -647,7 +699,7 @@ func parseKitty(ctrl string) *kittyCmd {
 		}
 		n, _ := strconv.ParseInt(v, 10, 64)
 		all := n
-		if k[0] != 'i' && k[0] != 'I' && k[0] != 'p' && k[0] != 'z' && k[0] != 'Y' {
+		if k[0] != 'i' && k[0] != 'I' && k[0] != 'p' && k[0] != 'P' && k[0] != 'Q' && k[0] != 'z' && k[0] != 'Y' {
 			n = max(min(n, maxKittyInt), -maxKittyInt)
 		}
 		ch := byte(0)
@@ -702,7 +754,13 @@ func parseKitty(ctrl string) *kittyCmd {
 		case 'C':
 			c.stay = n == 1
 		case 'P':
-			c.relative = n != 0
+			c.parent = uint32(n)
+		case 'Q':
+			c.parentPID = uint32(n)
+		case 'H':
+			c.right = int(n)
+		case 'V':
+			c.down = int(n)
 		case 'U':
 			c.virtual = n == 1
 		case 'd':
@@ -1308,9 +1366,8 @@ func mediumPathAllowed(path string) bool {
 }
 
 func (s *Screen) kittyPlace(c *kittyCmd, img *Image) error {
-	if c.relative {
-		// At the cursor it would be in a wrong place.
-		return fmt.Errorf("ENOTSUP:relative placements are not supported")
+	if c.virtual && c.parent != 0 {
+		return errVirtual
 	}
 	b := img.Pix.Bounds()
 	src := image.Rect(c.x, c.y, c.x+c.sw, c.y+c.sh)
@@ -1353,6 +1410,10 @@ func (s *Screen) kittyPlace(c *kittyCmd, img *Image) error {
 		s.placeVirtual(p, c.cols, c.rows)
 		return nil
 	}
+	if c.parent != 0 {
+		s.setSize(p)
+		return s.placeRelative(p, c)
+	}
 	if !s.place(p, c.stay) {
 		return errImageBusy
 	}
@@ -1367,12 +1428,13 @@ func (s *Screen) kittyDelete(c *kittyCmd) {
 	}
 	alt := s.modes.AltScreen
 	base := s.hist.total
-	onScreen := func(p *Placement) bool { return p.alt == alt && p.line+int64(p.Rows) > base }
+	onScreen := func(p *Placement) bool { return p.alt == alt && p.line+int64(p.Rows) > base && p.hasPlace() }
 	covers := func(p *Placement, col, row int) bool {
 		r := int(p.line - base)
 		return col >= p.Col && col < p.Col+p.Cols && row >= r && row < r+p.Rows
 	}
 	var del func(*Placement) bool
+	virtual := false // del is for virtual ones too
 	switch d {
 	case 'a':
 		del = onScreen
@@ -1386,7 +1448,7 @@ func (s *Screen) kittyDelete(c *kittyCmd) {
 			return
 		}
 		del = func(p *Placement) bool { return p.Image == img && (c.pid == 0 || p.ID == c.pid) }
-		s.deleteVirtual(del)
+		virtual = true
 	case 'c':
 		del = func(p *Placement) bool { return onScreen(p) && covers(p, s.cur.x, s.cur.y) }
 	case 'p':
@@ -1415,7 +1477,7 @@ func (s *Screen) kittyDelete(c *kittyCmd) {
 			return
 		}
 		del = func(p *Placement) bool { return in(p.Image) }
-		s.deleteVirtual(del)
+		virtual = true
 	case 'f': // the animation frames, not the placements
 		if img := s.findImage(c); img != nil {
 			s.deleteFrames(img)
@@ -1424,14 +1486,18 @@ func (s *Screen) kittyDelete(c *kittyCmd) {
 	default:
 		return
 	}
+	s.settleForDelete()
 	var hit []*Image
-	s.deletePlacements(func(p *Placement) bool {
+	s.deleteAnyPlacement(func(p *Placement) bool {
 		if del(p) {
 			hit = append(hit, p.Image)
 			return true
 		}
 		return false
 	})
+	if virtual { // after those relative to them that del is for as well
+		s.deleteVirtual(del)
+	}
 	if free {
 		for _, img := range hit {
 			if img.placed == 0 {

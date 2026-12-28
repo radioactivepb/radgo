@@ -67,6 +67,37 @@ func placeholders(id, cols, rows int) string {
 	return b.String()
 }
 
+// TestPicturesRelative shows pictures placed relative to others, whole and
+// partly beside the grid, and has them go along with the placeholders of the
+// one they belong to.
+func TestPicturesRelative(t *testing.T) {
+	g, h := pictureRig(t, widget.Dark)
+	c := g.c
+	cw, ch := c.cellPx[0], c.cellPx[1]
+	m := gradient(3*cw, 2*ch, 90, 255)
+	check := func(name string, col, row int) {
+		t.Helper()
+		h.Frame()
+		s := h.Image()
+		for y := range 2 * ch {
+			for x := max(-col*cw, 0); x < 3*cw; x++ {
+				if got, want := g.at(s, col, row, x, y), m.NRGBAAt(x, y); got != want {
+					t.Fatalf("%s: pixel %d,%d is %v, want %v", name, x, y, got, want)
+				}
+			}
+		}
+	}
+	red := filled(cw, ch, color.NRGBA{255, 0, 0, 255})
+	send(t, h.Frame, c, "\x1b[2;3H"+kitty(red, "a=T,i=1,c=5,r=3,C=1")+kitty(m, "a=T,i=2,P=1,H=1,V=1"))
+	check("inside", 3, 2)
+	send(t, h.Frame, c, "\x1b[1;1H\x1b[2L")
+	check("moved down", 3, 4)
+	send(t, h.Frame, c, "\x1b[2J\x1b[6;1H"+kitty(red, "a=T,U=1,i=7,c=3,r=2")+kitty(m, "a=T,i=2,P=7,H=-1,V=-3")+placeholders(7, 3, 2))
+	check("relative to placeholders", -1, 2)
+	send(t, h.Frame, c, "\x1b[2J\x1b[4;6H"+placeholders(7, 3, 2))
+	check("placeholders elsewhere", 4, 0)
+}
+
 // randomPicture is a program's command that shows, moves, changes or takes
 // away a picture.
 func randomPicture(rng *rand.Rand, cols, rows int) string {
@@ -75,7 +106,9 @@ func randomPicture(rng *rand.Rand, cols, rows int) string {
 	m := gradient(1+n(90), 1+n(70), uint8(n(256)), []uint8{255, 255, 120}[n(3)])
 	z := []int{0, 0, 1, -1, -2, -1 << 30, -1<<30 - 1}[n(7)]
 	at := fmt.Sprintf("\x1b[%d;%dH", 1+n(rows), 1+n(cols))
-	switch n(12) {
+	switch n(14) {
+	case 12, 13:
+		return fmt.Sprintf("\x1b_Gq=2,a=p,i=%d,p=%d,z=%d,P=%d,H=%d,V=%d\x1b\\", id, 1+n(3), z, 1+n(5), n(9)-4, n(7)-3)
 	case 0:
 		return fmt.Sprintf("\x1b_Gq=2,a=d,d=%c,i=%d\x1b\\", "aAiI"[n(4)], id)
 	case 1:

@@ -813,6 +813,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (g \*GridView) SetPlaceholder(w Widget)](<#GridView.SetPlaceholder>)
   - [func (g \*GridView) SetSectionCollapsed(s int, collapsed bool)](<#GridView.SetSectionCollapsed>)
   - [func (g \*GridView) SetSections(starts []int)](<#GridView.SetSections>)
+  - [func (g \*GridView) SetSelected(tiles []int)](<#GridView.SetSelected>)
   - [func (g \*GridView) TileAt(p gfx.Point) int](<#GridView.TileAt>)
   - [func (g \*GridView) TopSection() int](<#GridView.TopSection>)
 - [type GutterMark](<#GutterMark>)
@@ -953,6 +954,10 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 - [type MatchStyler](<#MatchStyler>)
   - [func (m \*MatchStyler) StyleLine(i int, line string) []TextStyle](<#MatchStyler.StyleLine>)
   - [func (m \*MatchStyler) TextChanged(start, end int, text string)](<#MatchStyler.TextChanged>)
+- [type Menu](<#Menu>)
+  - [func (m \*Menu) Close()](<#Menu.Close>)
+  - [func (m \*Menu) Open() bool](<#Menu.Open>)
+  - [func (m \*Menu) SetItems(items []\*MenuItem)](<#Menu.SetItems>)
 - [type MenuBar](<#MenuBar>)
   - [func NewMenuBar() \*MenuBar](<#NewMenuBar>)
   - [func (b \*MenuBar) Access(c \*AccessContext)](<#MenuBar.Access>)
@@ -1198,6 +1203,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (r \*Root) SetClipboard(s string)](<#Root.SetClipboard>)
   - [func (r \*Root) SetClipboardData(data map[string][]byte) error](<#Root.SetClipboardData>)
   - [func (r \*Root) SetContent(w Widget)](<#Root.SetContent>)
+  - [func (r \*Root) SetDialogOwner(w \*window.Window)](<#Root.SetDialogOwner>)
   - [func (r \*Root) SetDirection(d Direction)](<#Root.SetDirection>)
   - [func (r \*Root) SetFocus(w Widget)](<#Root.SetFocus>)
   - [func (r \*Root) SetFollowSystem(on bool)](<#Root.SetFollowSystem>)
@@ -1210,6 +1216,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (r \*Root) ShowDialog(d \*Dialog)](<#Root.ShowDialog>)
   - [func (r \*Root) ShowDialogWindow(d \*Dialog) error](<#Root.ShowDialogWindow>)
   - [func (r \*Root) ShowFileDialog(d window.FileDialog, done func(window.FileDialogEvent))](<#Root.ShowFileDialog>)
+  - [func (r \*Root) ShowMenu(items []\*MenuItem, anchor gfx.Rect, side window.PopupSide, onClose func()) \*Menu](<#Root.ShowMenu>)
   - [func (r \*Root) ShowPopoverAt(content Widget, anchor gfx.Rect, side window.PopupSide, onClose func()) (close func())](<#Root.ShowPopoverAt>)
   - [func (r \*Root) ShowToast(t Toast) (close func())](<#Root.ShowToast>)
   - [func (r \*Root) ShowWizard(title string, w \*Wizard) \*Dialog](<#Root.ShowWizard>)
@@ -10952,7 +10959,7 @@ GridView is a virtualized, scrolling grid of equal\-size tiles that wrap into as
 
 Selection works as in List: a click selects a tile, Shift extends a multiple selection from the anchor and Ctrl (Command) toggles a tile; with Multi, pressing on empty space and dragging draws a rubber band that selects the tiles it touches (with Ctrl or Shift held it adds to, or with Ctrl toggles against, the selection there was). A click on empty space clears the selection. A double click or Enter activates the cursor tile (OnActivate).
 
-Keyboard: Left and Right move the cursor to the previous and next tile, wrapping from row to row; Up and Down move it by a row; Page Up/Down by a screen of rows, in the same column, stopping at the first or last row (so Page Down near the end goes to the last row, not to the last tile as End does); Home and End to the first and last tile. Shift extends a multiple selection, Ctrl (Command) with an arrow moves the cursor without selecting, Ctrl (Command) \+ Space toggles the cursor tile and Ctrl (Command) \+ A selects every tile. Typing letters moves the selection to the next tile whose label (Text) starts with them (type\-ahead, as in List; NoTypeAhead turns it off).
+Keyboard: Left and Right move the cursor to the previous and next tile, wrapping from row to row; Up and Down move it by a row; Page Up/Down by a screen of rows, in the same column, stopping at the first or last row (so Page Down near the end goes to the last row, not to the last tile as End does); Home and End to the first and last tile. Shift extends a multiple selection, Ctrl (Command) with an arrow moves the cursor without selecting, Ctrl (Command) \+ Space toggles the cursor tile and Ctrl (Command) \+ A selects every tile. Typing letters moves the selection to the next tile whose label (Text) starts with them (type\-ahead, as in List; NoTypeAhead turns it off). Keys with Alt are left to the application's shortcuts, except that on macOS Option\+Up and Option\+Down go to the first and the last tile.
 
 With OnRename set, F2 or a slow second click on the selected tile renames it in place; see BeginEdit.
 
@@ -11562,6 +11569,17 @@ February
 
 </p>
 </details>
+
+<a name="GridView.SetSelected"></a>
+### func (\*GridView) SetSelected
+
+```go
+func (g *GridView) SetSelected(tiles []int)
+```
+
+SetSelected selects the given tiles (only the first of them without Multi), without calling OnSelect, as List.SetSelected does for rows: numbers outside the tiles are passed over, and the cursor and the anchor of a Shift range move to the first of the tiles, which is scrolled into view. An empty list clears the selection. It is for keeping a selection of several tiles when the application sorts or reloads them.
+
+Experimental: new in 1.2.
 
 <a name="GridView.TileAt"></a>
 ### func (\*GridView) TileAt
@@ -12912,7 +12930,7 @@ List is a virtualized, scrolling list of equal\-height rows: only the rows on sc
 
 SetVariableHeight gives each row its own height, measured as it comes on screen (chat messages, mail previews, wrapped log lines), with the view held still when rows above it change and StickToBottom for lists that grow at the end. InsertRows, RemoveRows and RefreshRow tell either kind of list about changes to part of the model, keeping the selection and the view on their rows.
 
-Keyboard: arrows, Page Up/Down, Home and End move the cursor; Shift extends a multiple selection, Ctrl (Command) \+ Space toggles a row and Ctrl (Command) \+ A selects every row; Enter activates. Shift and Ctrl selection need Multi. Without Multi, Down selects the first row of a list with nothing selected. Typing letters moves the selection to the next row whose label (Text) starts with them (type\-ahead; NoTypeAhead turns it off).
+Keyboard: arrows, Page Up/Down, Home and End move the cursor; Shift extends a multiple selection, Ctrl (Command) \+ Space toggles a row and Ctrl (Command) \+ A selects every row; Enter activates. Shift and Ctrl selection need Multi. Without Multi, Down selects the first row of a list with nothing selected. Typing letters moves the selection to the next row whose label (Text) starts with them (type\-ahead; NoTypeAhead turns it off). Keys with Alt are left to the application's shortcuts, except that Alt\+Up and Alt\+Down move the rows of a Reorderable list, and that on macOS Option\+Up and Option\+Down go to the first and the last row.
 
 With OnRename set, F2 or a slow second click on the selected row renames it in place; see BeginEdit.
 
@@ -13892,6 +13910,48 @@ func (m *MatchStyler) TextChanged(start, end int, text string)
 ```
 
 TextChanged does nothing: matches are found per line when styled.
+
+<a name="Menu"></a>
+## type Menu
+
+Menu is a popup menu that Root.ShowMenu opened. Its items can change while it is open. Use it on the UI goroutine.
+
+Experimental: new in 1.2.
+
+```go
+type Menu struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="Menu.Close"></a>
+### func (\*Menu) Close
+
+```go
+func (m *Menu) Close()
+```
+
+Close closes the menu and its submenus. On a closed menu it does nothing.
+
+<a name="Menu.Open"></a>
+### func (\*Menu) Open
+
+```go
+func (m *Menu) Open() bool
+```
+
+Open reports whether the menu is still open.
+
+<a name="Menu.SetItems"></a>
+### func (\*Menu) SetItems
+
+```go
+func (m *Menu) SetItems(items []*MenuItem)
+```
+
+SetItems replaces the menu's items; on a closed menu it does nothing.
+
+The highlight and an open submenu stay with their item: the same \*MenuItem, or else the item with the same Label, the nearest to the old place if there are several. Where that is gone, can't be chosen any more or has no Submenu, the highlight goes and the submenu closes. The items of open submenus change the same way. The menu takes the size of the new items and stays beside what it was opened from.
 
 <a name="MenuBar"></a>
 ## type MenuBar
@@ -16319,7 +16379,7 @@ type Root struct {
 func NewDialogRoot(app *window.App, theme *Theme) *Root
 ```
 
-NewDialogRoot returns a Root that has no window, for a program that has none of its own, such as a tray program, and still needs to show a message or ask something. Its Alert, Confirm, Prompt, ShowDialog and ShowDialogWindow each open a dialog window of their own: an ordinary window with no owner, not modal and never a sheet, placed by the window system (centered on the primary monitor on Windows) and brought to the front (window.Window.Activate). Several may be open at once. A dialog shown from one of these dialogs (through its own Root, d.Root()) belongs to its window, as usual.
+NewDialogRoot returns a Root that has no window, for a program that has none of its own, such as a tray program, and still needs to show a message or ask something. Its Alert, Confirm, Prompt, ShowDialog and ShowDialogWindow each open a dialog window of their own: an ordinary window with no owner, not modal and never a sheet, placed by the window system (centered on the primary monitor on Windows) and brought to the front (window.Window.Activate). With no owner, such a dialog can come up behind a window of the program's own: name that window with SetDialogOwner, or show the dialog from its Root. Several may be open at once. A dialog shown from one of these dialogs (through its own Root, d.Root()) belongs to its window, as usual.
 
 The Root must be driven like any other: by Run, RunWith or a loop of your own with Step and Deadline. A tray program has no window that keeps window.App.Running true, so it calls SetKeepRunning:
 
@@ -17127,6 +17187,19 @@ func (r *Root) SetContent(w Widget)
 
 SetContent makes w the root of the widget tree, detaching the old one (which the caller may reuse), and relayouts. A nil w leaves the window empty.
 
+<a name="Root.SetDialogOwner"></a>
+### func (\*Root) SetDialogOwner
+
+```go
+func (r *Root) SetDialogOwner(w *window.Window)
+```
+
+SetDialogOwner says which window the dialogs of a Root without a window (NewDialogRoot, App.DialogRoot) belong to, for a program that has a window some of the time, such as a tray program's settings or main window. While w shows, each dialog window opened from then on is owned by it (window.Options.Owner): the desktop places the dialog over w and keeps it above (sway still raises a window that is clicked), and it hides and shows with w. It is not modal. When w is hidden or closed at the time a dialog opens, and after SetDialogOwner(nil), the dialog is an ordinary window, as without it. Dialogs that are already open stay as they are.
+
+Closing w closes its dialogs, and then each one's OnCancel is posted, so Alert's onOK runs and Confirm's and Prompt's callbacks get false. A Root with a window ignores SetDialogOwner: its dialogs are its window's already.
+
+Experimental: new in 1.2.
+
 <a name="Root.SetDirection"></a>
 ### func (\*Root) SetDirection
 
@@ -17370,6 +17443,17 @@ func (r *Root) ShowFileDialog(d window.FileDialog, done func(window.FileDialogEv
 ```
 
 ShowFileDialog shows the desktop's file dialog and calls done with the answer, on the UI goroutine once Handle receives it (its Err is window.ErrDialogCancelled if the user dismissed it, and window.ErrNoFileDialogs where the desktop has no file dialog service). When the host is not a FileDialoger, done is called at once with window.ErrNoFileDialogs.
+
+<a name="Root.ShowMenu"></a>
+### func (\*Root) ShowMenu
+
+```go
+func (r *Root) ShowMenu(items []*MenuItem, anchor gfx.Rect, side window.PopupSide, onClose func()) *Menu
+```
+
+ShowMenu is PopupMenuAt for a menu whose items may change while it is open, such as a list that is still being fetched.
+
+Experimental: new in 1.2.
 
 <a name="Root.ShowPopoverAt"></a>
 ### func (\*Root) ShowPopoverAt
@@ -20952,7 +21036,15 @@ type Table struct {
     // the row (List.OnActivate), nor does a double click on an
     // editable cell. The field's accessible name is the column's
     // Title, or Strings.EditCell for a column without one. New in 0.3.
+    // See EditOnF2 to keep Enter and a double click for the row.
     OnEdit func(row, col int, text string) bool
+    // EditOnF2 keeps Enter and a double click for opening the row while
+    // OnEdit is set, as in a file manager's details view: they call
+    // List.OnActivate, and only F2 and EditCell open the editor. Mark
+    // every column but the name ReadOnly to make F2 a rename.
+    //
+    // Experimental: new in 1.2.
+    EditOnF2 bool
     // contains filtered or unexported fields
 }
 ```

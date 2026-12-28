@@ -251,6 +251,8 @@ type Screen struct {
 	markInfo         []promptInfo   // what followed each mark, index for index
 	input            Pos            // where typing starts at the last prompt (133 B)
 	inputSet         bool           // input is that prompt's, and no command runs
+	copies           []lineCopy     // rows bash may have left of its line: see dropLineCopies
+	copiesDue        bool           // bash has begun to draw its line since the last Write
 	cmdEvents        []CommandEvent // since TakeCommandEvents
 	output           [2]Pos         // the last command's output, from OSC 133 C to D
 	shellEditing     bool           // see SetShellEditing
@@ -261,6 +263,8 @@ type Screen struct {
 	backTo           promptBack     // see pasteEnds
 	ptyCols          int            // see PtySized; 0 until it is called
 	ptyRows          int            // the grid's rows at the last PtySized; 0 until then
+	told             toldCols       // see unended
+	unendedAt        unendedRow     // see unended
 	pend             pendingSize    // see ResizeAtRedraw
 	edit             editRows       // see shellint.go
 	pasteSeen        bool           // a program on the primary screen has turned bracketed paste on
@@ -395,6 +399,7 @@ func NewScreen(cols, rows int, opt *Options) *Screen {
 	s.primary = newBuffer(cols, rows)
 	s.alt = newBuffer(cols, rows)
 	s.buf = s.primary
+	s.tellCols(cols, false)
 	s.reset()
 	s.parser = newParser(s)
 	s.SetScrollback(o.Scrollback)
@@ -426,7 +431,7 @@ func (s *Screen) reset() {
 	s.resetColors()
 	s.savedModes = nil
 	s.marks, s.markInfo, s.inputSet = nil, nil, false
-	s.edit = editRows{}
+	s.edit, s.copies = editRows{}, nil
 	s.outputState, s.cmdEvents, s.atEditor = 0, nil, false
 	s.settleHeld(true)
 	s.prompt, s.backTo = promptDraw{}, promptBack{}
@@ -500,6 +505,7 @@ func (s *Screen) Write(p []byte) (int, error) {
 // write parses k, after first has run if that is not nil. What comes after a
 // picture that is waited for is kept.
 func (s *Screen) write(k keptOutput, first func()) {
+	defer s.settleRelative()
 	p := k.b
 	s.writes++
 	if !k.paid {
@@ -529,6 +535,9 @@ func (s *Screen) write(k keptOutput, first func()) {
 	}
 	if len(s.cleared.rows) > 0 {
 		s.settleCleared(len(p))
+	}
+	if s.copiesDue {
+		s.dropLineCopies(len(p))
 	}
 	if s.prompt.copyBurst {
 		s.dropCopy(len(p))
@@ -631,6 +640,7 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	if s.edit.step == 3 {
 		s.rowBreak() // the last row of the line is empty
 	}
+	s.countLine()
 	switch s.edit.step { // the row may be elsewhere now
 	case 1, 3, stepResized:
 		s.edit.step = stepResized
@@ -651,6 +661,7 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	}
 	s.resizeBuffer(s.alt, cols, rows)
 	s.cols, s.rows = cols, rows
+	s.tellCols(cols, false)
 	s.altSized = s.buf == s.alt
 	s.top, s.bot = 0, rows-1
 	s.resetColumns()

@@ -238,7 +238,7 @@ func (g *GridView) hideDrop() {
 // goes onto, or an upright line in the gap before the tile it goes in
 // front of (after the last tile for the end).
 func (g *GridView) paintDrop(p *Painter) {
-	at, show := g.dnd.held.shown(g.dnd.at, g.dnd.show)
+	at, show := g.dnd.held.shown(g.root, g.dnd.at, g.dnd.show)
 	if !show || g.count == 0 {
 		return
 	}

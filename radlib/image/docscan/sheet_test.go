@@ -58,6 +58,9 @@ func TestFindPageHard(t *testing.T) {
 			if bright != c.bright || bright && anyOrder(old, want) < 4 {
 				t.Errorf("brightPage alone: %v, %.1f px off; the case tests nothing new", bright, anyOrder(old, want))
 			}
+			if b, ok := FindBrightPage(g); ok != bright || bright && b != old {
+				t.Errorf("FindBrightPage: %v %v, want %v %v", b, ok, old, bright)
+			}
 			q, ok := FindPage(g)
 			if !ok {
 				t.Fatal("no page found")
@@ -143,6 +146,35 @@ func TestFindSheetBadInput(t *testing.T) {
 		if s, ok := FindSheet(g); ok || s != (Sheet{}) {
 			t.Errorf("FindSheet of a bad image: %v %v", s, ok)
 		}
+		if q, ok := FindBrightPage(g); ok || q != ([4]Point{}) {
+			t.Errorf("FindBrightPage of a bad image: %v %v", q, ok)
+		}
+	}
+	if q, ok := FindBrightPage(image.NewGray(image.Rect(0, 0, 2000, 10))); ok || q != ([4]Point{}) {
+		t.Errorf("FindBrightPage of a strip: %v %v", q, ok)
+	}
+}
+
+// TestFindBrightPage: a sheet on a dark desk gives FindPage's corners, for
+// a part of a larger image too.
+func TestFindBrightPage(t *testing.T) {
+	s := scene{W: 1000, H: 750, Tilt: 12, Pan: 4, Noise: 4, Seed: 1}
+	_, g := embed(s.render(), image.Pt(30, 20))
+	want, ok := FindPage(g)
+	if !ok {
+		t.Fatal("no page found")
+	}
+	q, ok := FindBrightPage(g)
+	if !ok || q != want {
+		t.Errorf("%v %v, want %v", q, ok, want)
+	}
+	c := s.corners()
+	for i := range c {
+		c[i].X += 30
+		c[i].Y += 20
+	}
+	if e := cornerErr(q, c); e > 1.5 {
+		t.Errorf("corners off by %.1f px", e)
 	}
 }
 

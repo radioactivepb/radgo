@@ -11,9 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
+	"git.radon.win/radon/radgo/radlib/cad/internal/fit"
 	isheet "git.radon.win/radon/radgo/radlib/cad/internal/sheet"
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 )
@@ -26,15 +28,15 @@ type Version string
 const (
 	R2000 Version = "AC1015"
 	// R2004 stores true colours. AutoCAD 2004 opens the files that [Write]
-	// makes; no other version has been tried.
+	// makes.
 	R2004 Version = "AC1018"
 	// R2007, R2010, R2013 and R2018 store Unicode strings too. They are the
 	// formats of AutoCAD 2007 to 2009, 2010 to 2012, 2013 to 2017, and 2018
 	// and later.
 	//
-	// Experimental: the files that [Write] makes in them have not yet been
-	// opened in AutoCAD. They follow files that AutoCAD saved, and [Read]
-	// reads them back.
+	// Experimental: AutoCAD Web opens the files that [Write] makes in them; no
+	// AutoCAD for the desktop has been tried. They follow files that AutoCAD
+	// saved, and [Read] reads them back.
 	R2007 Version = r2007
 	R2010 Version = r2010
 	R2013 Version = r2013
@@ -85,6 +87,50 @@ func ParseVersion(name string) (Version, error) {
 type Options struct {
 	// Version is the file version. Empty means DefaultVersion.
 	Version Version
+	// Mend writes what cad/dxf's Write would write of a drawing that a DWG
+	// file cannot hold as it is, where Write otherwise returns ErrInvalid or
+	// stores what AutoCAD may refuse:
+	//
+	//   - It leaves out the entities that have no valid form, and counts them
+	//     in Skipped: circles and arcs without a positive radius, arcs that
+	//     sweep nothing, polylines with fewer than two vertices, hatches with
+	//     no loop that bounds an area, ellipses with no axis, ratio or sweep,
+	//     splines whose degree, point count or knots do not fit, and text
+	//     with no characters or a negative height.
+	//   - It mends the others: a text of height 0 gets TextHeight, one with an
+	//     alignment that does not exist the default one, and one with a
+	//     negative WidthScale the normal width. The major axis of an ellipse
+	//     becomes the longer one, and a hatch loses the loops that bound no
+	//     area.
+	//   - It cuts texts, descriptions and font names to 255 characters, table
+	//     names to 255 bytes and linetype patterns to 12 elements. It leaves
+	//     out table entries without a name.
+	//
+	// Numbers that are not finite, nil entities, negative line widths and
+	// bad sheets are ErrInvalid still. The drawing is not changed.
+	//
+	// Experimental: new in 1.2.
+	Mend bool
+	// TextHeight is the height, in drawing units, that Mend gives a TEXT whose
+	// Height is 0. Zero means AutoCAD's default for the drawing's units:
+	// 2.5 mm, 0.2 in, or 2.5 mm in points. Negative or non-finite values are
+	// ErrInvalid.
+	//
+	// Experimental: new in 1.2.
+	TextHeight float64
+	// Skipped, if not nil, is set to how many entities Mend left out, by the
+	// name of their type in DXF, such as "CIRCLE" or "LWPOLYLINE"; to nil if
+	// there are none. It is set only when the file was written.
+	//
+	// Experimental: new in 1.2.
+	Skipped *map[string]int
+}
+
+// report sets Skipped once the file is written.
+func (o *Options) report(skipped map[string]int) {
+	if o != nil && o.Skipped != nil {
+		*o.Skipped = skipped
+	}
 }
 
 // WriteFile writes d to the file at path, as [Write] does. It writes to a
@@ -93,7 +139,7 @@ type Options struct {
 // file at path. A new file gets mode 0666 less the umask, as os.Create
 // gives; a replaced file keeps its mode.
 func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error) {
-	b, err := encode(d, opt)
+	b, skipped, err := encode(d, opt)
 	if err != nil {
 		return err
 	}
@@ -140,7 +186,11 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error) {
 	if err = f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err = os.Rename(tmp, path); err != nil {
+		return err
+	}
+	opt.report(skipped)
+	return nil
 }
 
 // Write writes d to out as a DWG file. The file holds the drawing's
@@ -203,6 +253,9 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error) {
 // colour layer "0". A layer's linetype that the drawing does not list is
 // written as Continuous; spaces around the name do not count.
 //
+// With [Options.Mend] it writes most of the drawings too that it otherwise
+// refuses, as cad/dxf does.
+//
 // It returns an error wrapping ErrUnsupported for an unknown version or
 // an Entity type not defined in cad/drawing, ErrInvalid for a drawing it
 // cannot store (a non-finite number, a string or list too long for the
@@ -212,31 +265,64 @@ func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error) {
 // Write and WriteFile are safe for concurrent use with different
 // arguments.
 func Write(out io.Writer, d *drawing.Drawing, opt *Options) error {
-	b, err := encode(d, opt)
+	b, skipped, err := encode(d, opt)
 	if err != nil {
 		return err
 	}
-	_, err = out.Write(b)
-	return err
+	if _, err = out.Write(b); err != nil {
+		return err
+	}
+	opt.report(skipped)
+	return nil
 }
 
-// encode checks the options and the drawing and builds the file.
-func encode(d *drawing.Drawing, opt *Options) ([]byte, error) {
-	ver := DefaultVersion
-	if opt != nil && opt.Version != "" {
-		ver = opt.Version
+// encode checks the options and the drawing and builds the file. skipped are
+// the entities that Options.Mend left out.
+func encode(d *drawing.Drawing, opt *Options) (b []byte, skipped map[string]int, err error) {
+	var o Options
+	if opt != nil {
+		o = *opt
 	}
-	ver, err := ParseVersion(string(ver))
+	if o.Version == "" {
+		o.Version = DefaultVersion
+	}
+	ver, err := ParseVersion(string(o.Version))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if d == nil {
-		return nil, fmt.Errorf("%w: nil drawing", ErrInvalid)
+		return nil, nil, fmt.Errorf("%w: nil drawing", ErrInvalid)
 	}
-	if err := check(d); err != nil {
-		return nil, err
+	if !(o.TextHeight >= 0) || math.IsInf(o.TextHeight, 0) {
+		return nil, nil, fmt.Errorf("%w: text height %v", ErrInvalid, o.TextHeight)
 	}
-	return build(d, ver)
+	if err := check(d, o.Mend); err != nil {
+		return nil, nil, err
+	}
+	if o.Mend {
+		d, skipped = mend(d, fit.TextHeight(d.Units, o.TextHeight), ver)
+	}
+	b, err = build(d, ver)
+	return b, skipped, err
+}
+
+// mend returns what is left of d with Options.Mend.
+func mend(d *drawing.Drawing, textHeight float64, ver Version) (*drawing.Drawing, map[string]int) {
+	d, skipped := fit.Drawing(d, textHeight, ver >= R2007)
+	// An arc can be so short that its angles are the same only in radians.
+	d.Entities = slices.DeleteFunc(d.Entities, func(e drawing.Entity) bool {
+		a, ok := e.(*drawing.Arc)
+		if !ok {
+			return false
+		}
+		typ, from, to := arcStore(a.StartAngle, a.EndAngle)
+		if typ != typeArc || from != to {
+			return false
+		}
+		fit.Count(&skipped, e)
+		return true
+	})
+	return d, skipped
 }
 
 func finite(f ...float64) bool {
@@ -266,8 +352,9 @@ const (
 	maxEntities = 1 << 24
 )
 
-// check rejects drawings this package cannot store.
-func check(d *drawing.Drawing) error {
+// check rejects drawings this package cannot store. With mend it lets pass what
+// Options.Mend takes care of.
+func check(d *drawing.Drawing, mend bool) error {
 	inv := func(format string, a ...any) error {
 		return fmt.Errorf("%w: "+format, append([]any{ErrInvalid}, a...)...)
 	}
@@ -281,7 +368,7 @@ func check(d *drawing.Drawing) error {
 		if !finite(lt.Pattern...) {
 			return inv("linetype %q: non-finite pattern", lt.Name)
 		}
-		if len(lt.Pattern) > 255 {
+		if len(lt.Pattern) > 255 && !mend {
 			return inv("linetype %q: %d dashes, more than 255", lt.Name, len(lt.Pattern))
 		}
 	}
@@ -303,11 +390,14 @@ func check(d *drawing.Drawing) error {
 			if len(e.Vertices) > maxList {
 				return inv("entity %d: too many vertices", i)
 			}
+			if e.LineWidth < 0 && mend { // also if it is left out, as in cad/dxf
+				return inv("entity %d: negative line width", i)
+			}
 		case *drawing.Spline:
 			if len(e.ControlPoints) > maxList || len(e.Knots) > maxList {
 				return inv("entity %d: too many spline points", i)
 			}
-			if finiteEntity(e) && (e.Degree < 1 || len(e.ControlPoints) < e.Degree+1 || len(e.Knots) != len(e.ControlPoints)+e.Degree+1) {
+			if !mend && finiteEntity(e) && (e.Degree < 1 || len(e.ControlPoints) < e.Degree+1 || len(e.Knots) != len(e.ControlPoints)+e.Degree+1) {
 				return inv("entity %d: spline needs degree >= 1, degree+1 control points and len(points)+degree+1 knots", i)
 			}
 		case *drawing.Hatch:

@@ -669,6 +669,15 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		s.edit.to.Line = min(s.edit.to.Line, oldLast)
 		pts = append(pts, &s.edit.from, &s.edit.to)
 	}
+	if s.edit.rows > 0 {
+		s.edit.line.Line = min(s.edit.line.Line, oldLast)
+		pts = append(pts, &s.edit.line)
+	}
+	for i := range s.copies {
+		c := &s.copies[i]
+		c.to.Line = min(c.to.Line, oldLast)
+		pts = append(pts, &c.from, &c.to)
+	}
 	if onPrimary {
 		for _, p := range user {
 			// A position below the screen has no text to follow.

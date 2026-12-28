@@ -206,7 +206,11 @@ func (e *event) differs(ses *session, s *vt.Screen, lines []recordedLine, said s
 			ours = append(ours, shownImage{int(v.Z), [4]int{x, y, x + v.W, y + v.H}, [4]float64{
 				round(float64(v.Src.Min.X) / w), round(float64(v.Src.Min.Y) / h), round(float64(v.Src.Max.X) / w), round(float64(v.Src.Max.Y) / h)}})
 		}
-		if a, b := fmt.Sprint(ours), fmt.Sprint(e.Images.Shown); a != b && len(ours)+len(e.Images.Shown) > 0 {
+		// kitty also lists those beside the screen.
+		shown := slices.DeleteFunc(slices.Clone(e.Images.Shown), func(i shownImage) bool {
+			return i.Dest[2] <= 0 || i.Dest[0] >= cols*ses.CellW
+		})
+		if a, b := fmt.Sprint(ours), fmt.Sprint(shown); a != b && len(ours)+len(shown) > 0 {
 			return fmt.Sprintf("images %s, in kitty %s", a, b)
 		}
 	}

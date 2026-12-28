@@ -37,13 +37,15 @@ type renderWl struct {
 	frac    map[uint32]uint32 // wl_surface -> wp_fractional_scale_v1
 	cbs     map[uint32]uint32 // wl_surface -> frame callback not yet done
 	next    map[uint32]uint32 // wl_surface -> attached buffer
+	refused map[uint32]bool   // xdg_popup whose grab had a serial that isn't taken
 	shown   map[uint32]uint32 // wl_surface -> committed buffer
 }
 
 type renderWlOptions struct {
-	fractional bool // offer wp_fractional_scale_manager_v1
-	serverDeco bool // offer server-side decorations; else the window draws its own
-	noRelease  bool // keep the buffers that were shown
+	fractional bool   // offer wp_fractional_scale_manager_v1
+	serverDeco bool   // offer server-side decorations; else the window draws its own
+	noRelease  bool   // keep the buffers that were shown
+	takeGrab   uint32 // the only serial a popup's grab may have, if not 0
 	globals    []wlFakeGlobal
 }
 
@@ -51,7 +53,7 @@ func newRenderWl(t *testing.T, o renderWlOptions) (*wlFake, *renderWl) {
 	t.Helper()
 	t.Setenv("RADUI_BACKEND", "wayland")
 	f := &renderWl{opts: o, xsurfs: map[uint32]uint32{}, popups: map[uint32][2]uint32{}, sizes: map[uint32][2]int32{},
-		popupOf: map[uint32][2]int32{}, mapped: map[uint32]bool{}, frac: map[uint32]uint32{}, cbs: map[uint32]uint32{},
+		popupOf: map[uint32][2]int32{}, refused: map[uint32]bool{}, mapped: map[uint32]bool{}, frac: map[uint32]uint32{}, cbs: map[uint32]uint32{},
 		next: map[uint32]uint32{}, shown: map[uint32]uint32{}}
 	var gs []wlFakeGlobal
 	if o.fractional {
@@ -88,6 +90,8 @@ func (f *renderWl) hook(s *wlFake, iface string, id uint32, op uint16, a []byte)
 		f.popups[f.xsurfs[id]] = [2]uint32{u(0), id}
 		f.popupOf[f.xsurfs[id]] = f.sizes[u(2)]
 		return true
+	case iface == "xdg_popup" && op == 1 && f.opts.takeGrab != 0 && u(1) != f.opts.takeGrab: // grab(seat, serial)
+		f.refused[id] = true
 	case iface == "zxdg_decoration_manager_v1" && op == 1:
 		s.bind(u(0), "zxdg_toplevel_decoration_v1")
 		return true
@@ -116,6 +120,10 @@ func (f *renderWl) hook(s *wlFake, iface string, id uint32, op uint16, a []byte)
 			s.send(cb, 0, uint32(0))
 		}
 		if p, ok := f.popups[id]; ok {
+			if f.refused[p[0]] {
+				s.send(p[0], 1) // popup_done
+				return true
+			}
 			if !f.mapped[id] {
 				f.mapped[id] = true
 				z := f.popupOf[id]

@@ -1,6 +1,6 @@
 // Package pktdec gives the decoders whose packets hold a fixed number of
-// frames (media/aac, media/alac) what they share: it takes the packets of a
-// track from a container, finds the frames that the container hides, fills
+// frames (media/aac, media/ac3, media/alac) what they share: it takes the packets
+// of a track from a container, finds the frames that the container hides, fills
 // gaps with silence, and seeks to an exact frame. The decoder keeps its
 // samples and hands them out itself, by the ranges that Next returns.
 package pktdec

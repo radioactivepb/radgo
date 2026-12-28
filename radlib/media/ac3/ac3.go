@@ -1,12 +1,12 @@
 // Package ac3 decodes AC-3 (Dolby Digital) and Enhanced AC-3 (Dolby Digital
 // Plus), the sound of DVDs, Blu-ray discs, digital television and many
 // videos: from .ac3, .eac3, .mp4 and .mov files and from tracks of MP4,
-// QuickTime, Matroska and MPEG transport stream files.
+// QuickTime, Matroska, AVI and MPEG transport stream files.
 //
 // It decodes everything from mono to 5.1 channels at 32, 44.1 and 48 kHz, with
 // Enhanced AC-3 also 7.1 and other layouts, and AC-3 also at half and a quarter
-// of these rates. There is no encoder. Objects of Dolby Atmos are extra data in the
-// stream; the Reader gives the channels that such a stream has for everyone.
+// of these rates. There is no encoder. Objects of Dolby Atmos are extra data
+// in the stream; the Reader gives the channels that such a stream has for everyone.
 //
 // Reader is an audio.Decoder (package media/audio), so everything that takes
 // an audio.Source can play or convert it: sys/sound plays it, and Remix of

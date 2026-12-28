@@ -23,7 +23,8 @@ Three things come from that comparison, because the specification leaves them
 open or can be read in two ways:
 
 - AC-3 at half and a quarter of the sample rates (versions 9 and 10 of the
-  format), which the specification only mentions: the decays of the bit
+  format), which the specification reserves and
+  tells decoders to mute, but which other decoders play: the decays of the bit
   allocation are halved and the hearing thresholds are those of the band at
   half the number.
 - The changes of the bit allocation for the coupling channel (clause 4.4.3.51)

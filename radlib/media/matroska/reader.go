@@ -1045,6 +1045,13 @@ func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group boo
 		key = flags&0x80 != 0
 	}
 	invisible := flags&0x08 != 0
+	// Every packet of these stands alone, whether the muxer marked it or
+	// not: GStreamer's leaves the key flag off all sound.
+	switch t.Codec {
+	case media.CodecAAC, media.CodecAC3, media.CodecEAC3, media.CodecALAC, media.CodecFLAC,
+		media.CodecMP3, media.CodecOpus, media.CodecPCM, media.CodecVorbis:
+		key = true
+	}
 	if ti.err != nil {
 		return ti.err
 	}

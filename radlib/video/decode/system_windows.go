@@ -45,6 +45,7 @@ type mfBackend struct {
 // mfSession is what lives on the thread.
 type mfSession struct {
 	thread *wincom.Thread
+	hung   atomic.Bool // a call didn't come back; the thread is lost
 	track  media.Track
 	opts   Options
 	stream mfStream
@@ -197,12 +198,31 @@ func openSystem(t media.Track, o Options) (backend, error) {
 	return b, nil
 }
 
-// run calls f on the thread, after taking back what frames have given.
+// hangTimeout is far more than any one call takes. A card's video unit that
+// gets damaged data can keep a call of Media Foundation from ever returning.
+const hangTimeout = 10 * time.Second
+
+var errHung = fmt.Errorf("%w: Media Foundation hangs", ErrLost)
+
+// run calls f on the thread, after taking back what frames have given. A
+// thread that doesn't come back is left behind with all that the session
+// has: nothing of it is safe to touch or to free while the call runs.
 func (s *mfSession) run(f func() error) error {
-	return s.thread.Run(context.Background(), func() error {
+	if s.hung.Load() {
+		return errHung
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), hangTimeout)
+	defer cancel()
+	err := s.thread.Run(ctx, func() error {
 		s.reclaim()
 		return f()
 	})
+	// Only the context returns this, and f has not.
+	if err == context.DeadlineExceeded {
+		s.hung.Store(true)
+		return errHung
+	}
+	return err
 }
 
 func (s *mfSession) open() error {
@@ -487,15 +507,20 @@ func (s *mfSession) readLayout(mt uintptr, format video.Format) (l mfLayout, err
 func (b *mfBackend) info() Info { return b.i }
 
 func (b *mfBackend) decode(p media.Packet) (frames []*video.Frame, err error) {
-	if e := b.s.run(func() error { return b.s.decode(p, &frames) }); e != nil {
-		err = e
+	// A call that hangs may still write to out later.
+	out := new([]*video.Frame)
+	if err = b.s.run(func() error { return b.s.decode(p, out) }); err != errHung {
+		frames = *out
 	}
 	runtime.KeepAlive(b)
 	return frames, err
 }
 
 func (b *mfBackend) drain() (frames []*video.Frame, err error) {
-	err = b.s.run(func() error { return b.s.drain(&frames) })
+	out := new([]*video.Frame)
+	if err = b.s.run(func() error { return b.s.drain(out) }); err != errHung {
+		frames = *out
+	}
 	runtime.KeepAlive(b)
 	return frames, err
 }
@@ -1159,6 +1184,9 @@ func (s *mfSession) close() {
 			s.keepNone()
 			return nil
 		})
+		if s.hung.Load() {
+			return
+		}
 		s.mu.Lock()
 		s.closed = true
 		idle := s.loans == 0
@@ -1170,6 +1198,9 @@ func (s *mfSession) close() {
 }
 
 func (s *mfSession) end() {
+	if s.hung.Load() {
+		return
+	}
 	s.ending.Do(func() {
 		s.run(func() error {
 			s.loader.close()
@@ -1182,6 +1213,8 @@ func (s *mfSession) end() {
 			}
 			return nil
 		})
-		s.thread.Close()
+		if !s.hung.Load() {
+			s.thread.Close() // it would wait for a call that hangs
+		}
 	})
 }

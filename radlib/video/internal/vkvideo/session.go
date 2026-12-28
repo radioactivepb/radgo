@@ -62,7 +62,15 @@ func (s *session) covers(v *stream) bool {
 
 // newSession makes a session for v in place of the one there is.
 func (d *Decoder) newSession(v *stream) error {
+	if limit := d.o.MaxPixels; limit > 0 && int64(v.size.X)*int64(v.size.Y) > int64(limit) {
+		return fmt.Errorf("%w: %d x %d", ErrTooLarge, v.size.X, v.size.Y)
+	}
 	d.endSession()
+	// A stream may change its size with every picture. The old session goes
+	// first then, or the card would have to hold many.
+	if err := d.wait(d.jobs); err != nil {
+		return err
+	}
 	caps, err := d.capabilities(d.gpu, v)
 	if err != nil {
 		return err

@@ -489,6 +489,17 @@ func (s *SPS) buffering() (dpb, reorder int) {
 	return max(dpb, int(s.MaxNumRefFrames), 1), reorder
 }
 
+// pictureMbs returns how many macroblocks the picture of a slice has: a frame,
+// or a field.
+func (s *SPS) pictureMbs(h *SliceHeader) int {
+	x, y := s.CodedSize()
+	n := x / 16 * (y / 16)
+	if h.FieldPic {
+		n /= 2
+	}
+	return n
+}
+
 // Slots returns how many pictures a decoder has to hold: those that others
 // refer to and the one that it decodes.
 func (s *SPS) Slots() int { return max(int(s.MaxNumRefFrames), 1) + 1 }

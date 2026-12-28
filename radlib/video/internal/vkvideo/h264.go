@@ -51,8 +51,11 @@ func h264Stream(s *h264.SPS) stream {
 		bits: uint32(max(s.BitDepthLuma, s.BitDepthChroma)), size: image.Pt(w, h), slots: s.Slots(), refs: max(int(s.MaxNumRefFrames), 1),
 		level: h264Level(s),
 	}
-	if s.ChromaFormatIdc == 0 {
+	switch {
+	case s.ChromaFormatIdc == 0:
 		v.bits = uint32(s.BitDepthLuma)
+	case s.BitDepthLuma != s.BitDepthChroma:
+		v.bits = 0 // no driver has it
 	}
 	if v.interlaced {
 		v.refs *= 2 // each field counts
@@ -247,6 +250,9 @@ func h264SPS(b *chelper.Batch, s *h264.SPS) stdH264SequenceParameterSet {
 		PicWidthInMbsMinus1: s.PicWidthInMbs - 1, PicHeightInMapUnitsMinus1: s.PicHeightInMapUnits - 1,
 		FrameCropLeftOffset: s.CropLeft, FrameCropRightOffset: s.CropRight, FrameCropTopOffset: s.CropTop, FrameCropBottomOffset: s.CropBottom,
 		PScalingLists: h264Lists(b, s.ScalingMatrix, s),
+	}
+	if s.ChromaFormatIdc == 0 { // it means nothing, but the session is for one depth
+		v.BitDepthChromaMinus8 = v.BitDepthLumaMinus8
 	}
 	if s.PicOrderCntType == 0 {
 		v.Log2MaxPicOrderCntLsbMinus4 = s.Log2MaxPicOrderCntLsb - 4

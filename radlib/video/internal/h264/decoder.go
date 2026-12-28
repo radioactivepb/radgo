@@ -153,6 +153,7 @@ func New(config []byte) (*Decoder, error) {
 // taken from files that put several into one.
 const (
 	maxPictures = 64
+	maxSlices   = 8192    // of one picture; levels allow a few hundred
 	maxSPSSize  = 1 << 14 // real ones have less than 4 KB, with all lists and 255 offsets
 	maxPPSSize  = 1 << 12
 )
@@ -323,6 +324,10 @@ func (d *Decoder) Decode(packet []byte) (pics []Picture, show []Output, err erro
 				recovery = -1
 			}
 			p := d.pictures[len(d.pictures)-1]
+			if len(p.Slices) == min(maxSlices, sps.pictureMbs(h)) {
+				fail(fmt.Errorf("%w: a picture of more than %d slices", ErrData, len(p.Slices)))
+				return
+			}
 			p.Slices = append(p.Slices, nal)
 			p.Intra = p.Intra && (h.SliceType == SliceI || h.SliceType == SliceSI)
 			prev, open = h, true

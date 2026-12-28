@@ -220,7 +220,7 @@ func compare(t *testing.T, where string, u unit, v any) (checked int) {
 	}
 	set, sub, hrdSeen := -1, 0, 0
 	for _, e := range u.elements {
-		if ignored.MatchString(e.name) {
+		if ignored.MatchString(e.name) || e.name == "entry_point_offset_minus1" { // passed over
 			continue
 		}
 		var got int64

@@ -80,9 +80,8 @@ type SliceHeader struct {
 	SliceTcOffsetDiv2                      int8
 	SliceLoopFilterAcrossSlicesEnabledFlag bool
 
-	NumEntryPointOffsets              uint32
+	NumEntryPointOffsets              uint32 // the offsets themselves are passed over
 	OffsetLenMinus1                   uint8
-	EntryPointOffsetMinus1            []uint32
 	SliceSegmentHeaderExtensionLength uint16
 
 	// NumPicTotalCurr is the number of pictures that the lists are made of
@@ -180,7 +179,6 @@ func (r *reader) sliceHeader(h *SliceHeader, t NALType, sets *Sets, prev *SliceH
 			return
 		}
 		*h = *prev
-		h.EntryPointOffsetMinus1 = nil
 		h.NumEntryPointOffsets, h.OffsetLenMinus1, h.SliceSegmentHeaderExtensionLength = 0, 0, 0
 	}
 	h.FirstSliceSegmentInPicFlag = first
@@ -198,15 +196,7 @@ func (r *reader) sliceHeader(h *SliceHeader, t NALType, sets *Sets, prev *SliceH
 		if n > 0 && r.err == nil {
 			h.OffsetLenMinus1 = uint8(r.uev("offset_len_minus1", 31))
 			width := int(h.OffsetLenMinus1) + 1
-			if int(n)*width > r.left() {
-				r.short = true
-				r.fail("cut short in the entry points")
-				return
-			}
-			h.EntryPointOffsetMinus1 = make([]uint32, n)
-			for i := range h.EntryPointOffsetMinus1 {
-				h.EntryPointOffsetMinus1[i] = uint32(r.u(width))
-			}
+			r.skip(int(n) * width)
 		}
 	}
 	if pps.SliceSegmentHeaderExtensionPresentFlag {

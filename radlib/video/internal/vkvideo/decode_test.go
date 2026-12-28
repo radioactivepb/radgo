@@ -17,6 +17,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/video"
+	"git.radon.win/radon/radgo/radlib/video/internal/h264"
 )
 
 func (f *fake) clip(t *testing.T, name string) *clip {
@@ -388,5 +389,67 @@ func TestHints(t *testing.T) {
 		if h := (&gpu{driver: c.driver, extensions: c.ext}).hint(c.op); !strings.Contains(h, c.want) {
 			t.Errorf("%+v: %q", c, h)
 		}
+	}
+}
+
+// A stream that changes its size with every picture doesn't have the card hold
+// a session for each.
+func TestSizes(t *testing.T) {
+	f := newFake(t)
+	f.use(t, false, "VK_FAKE_TRANSFER=1")
+	var keys []media.Packet
+	var first *clip
+	for _, name := range []string{"h264.mp4", "crop.mp4"} {
+		c := f.clip(t, name)
+		if first == nil {
+			first = c
+		}
+		h, err := h264.New(c.track.CodecPrivate)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := c.packets[0]
+		var sets []byte
+		for _, u := range h.Params().Units {
+			sets = append(binary.BigEndian.AppendUint32(sets, uint32(len(u))), u...)
+		}
+		p.Data = append(sets, p.Data...)
+		keys = append(keys, p)
+	}
+	d := openFake(t, first, Options{})
+	made := 0
+	var last uint64
+	for i := range 20 {
+		frames, err := d.Decode(keys[i%2])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range frames {
+			f.Release()
+		}
+		if d.s.handle != last {
+			made, last = made+1, d.s.handle
+		}
+		for _, x := range d.dying {
+			if x.session != 0 {
+				t.Fatal("the card holds a session that is no longer used")
+			}
+		}
+	}
+	if made != 20 {
+		t.Errorf("%d sessions for 20 sizes", made)
+	}
+
+	// Pictures over the limit never get to the driver, and the others go on.
+	if _, err := Open(first.track, Options{MaxPixels: 256}); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("Open: %v, want ErrTooLarge", err)
+	}
+	d.o.MaxPixels = 256
+	if _, err := d.Decode(keys[0]); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("Decode: %v, want ErrTooLarge", err)
+	}
+	d.o.MaxPixels = 0
+	if _, err := d.Decode(keys[0]); err != nil {
+		t.Error(err)
 	}
 }

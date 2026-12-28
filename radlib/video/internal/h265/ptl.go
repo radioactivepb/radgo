@@ -111,7 +111,8 @@ func (r *reader) decPicBufMgr(m *DecPicBufMgr, present bool, maxSub int) {
 	}
 	for i := first; i <= maxSub; i++ {
 		m.MaxDecPicBufferingMinus1[i] = uint8(r.uev("max_dec_pic_buffering_minus1", DPBSize-1))
-		m.MaxNumReorderPics[i] = uint8(r.uev("max_num_reorder_pics", DPBSize-1))
+		// More than the buffer holds is against 7.4.3.2.1, and harmless once cut.
+		m.MaxNumReorderPics[i] = min(uint8(r.uev("max_num_reorder_pics", DPBSize-1)), m.MaxDecPicBufferingMinus1[i])
 		m.MaxLatencyIncreasePlus1[i] = r.ue()
 	}
 	for i := range first {

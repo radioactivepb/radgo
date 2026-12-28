@@ -89,6 +89,13 @@ func parseSlice(nal, buf []byte, params func(pps uint8) (*SPS, *PPS, error)) (*S
 			h.BottomField = r.flag()
 		}
 	}
+	first := uint64(h.FirstMb)
+	if sps.MbAdaptiveFrameField && !h.FieldPic {
+		first *= 2 // it counts pairs then
+	}
+	if first >= uint64(sps.pictureMbs(h)) {
+		return nil, nil, nil, buf, fmt.Errorf("%w: a slice that begins at macroblock %d of %d", ErrData, first, sps.pictureMbs(h))
+	}
 	if h.IDR {
 		h.IdrPicID = uint16(r.ueMax(65535))
 	}
@@ -121,6 +128,9 @@ func parseSlice(nal, buf []byte, params func(pps uint8) (*SPS, *PPS, error)) (*S
 			if h.SliceType == SliceB {
 				h.NumRefIdxL1 = uint8(r.ueMax(31)) + 1
 			}
+		}
+		if !h.FieldPic && max(h.NumRefIdxL0, h.NumRefIdxL1) > 16 {
+			return nil, nil, nil, buf, bad
 		}
 		r.listModification()
 		if h.SliceType == SliceB {

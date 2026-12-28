@@ -221,7 +221,7 @@ func (c *h265Params) write(b *chelper.Batch) ptr {
 	var pps []*h265.PPS
 	for _, p := range c.pps {
 		if p != nil {
-			if _, _, err := p.Tiles(c.sps); err == nil { // the others can't be used
+			if p.Check(c.sps) == nil { // the others can't be used
 				pps = append(pps, p)
 			}
 		}
@@ -301,6 +301,9 @@ func h265SPS(b *chelper.Batch, s *h265.SPS) stdH265SequenceParameterSet {
 		ConfWinLeftOffset: s.ConfWinLeftOffset, ConfWinRightOffset: s.ConfWinRightOffset, ConfWinTopOffset: s.ConfWinTopOffset, ConfWinBottomOffset: s.ConfWinBottomOffset,
 		PProfileTierLevel: h265Level(b, &s.ProfileTierLevel), PDecPicBufMgr: h265Buffers(b, &s.DecPicBufMgr), PScalingLists: h265Lists(b, s.ScalingLists),
 		PPredictorPaletteEntries: h265Palette(b, s.PredictorPaletteEntries),
+	}
+	if s.ChromaFormatIDC == 0 { // it means nothing, but the session is for one depth
+		v.BitDepthChromaMinus8 = v.BitDepthLumaMinus8
 	}
 	if n := len(s.ShortTermRefPicSets); n > 0 {
 		var sets []stdH265ShortTermRefPicSet

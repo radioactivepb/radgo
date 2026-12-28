@@ -18,6 +18,9 @@ var (
 	// ErrUnsupported is wrapped by the errors for videos that this
 	// computer's drivers don't decode.
 	ErrUnsupported = errs.Unsupported("vulkan video: unsupported")
+	// ErrTooLarge is wrapped by the errors for pictures of more than
+	// Options.MaxPixels.
+	ErrTooLarge = errors.New("vulkan video: too large")
 	// ErrData is wrapped by the errors for damaged packets.
 	ErrData = errors.New("vulkan video: damaged video")
 	// ErrLost is wrapped by the errors after which the decoder is of no more
@@ -38,6 +41,8 @@ type Options struct {
 	Distinct, CopyQueue, NoImport bool
 	// KeepOnCard leaves the samples of frames on the card until Frame.Load.
 	KeepOnCard bool
+	// MaxPixels, if above zero, is the largest area of a picture.
+	MaxPixels int
 }
 
 // gpu is a graphics card and its driver, as look finds it.

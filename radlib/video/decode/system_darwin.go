@@ -74,6 +74,7 @@ type core struct {
 	box     *inbox
 	session uintptr
 	format  uintptr // CMVideoFormatDescription of the session
+	hung    bool    // a session didn't come to an end and was left behind
 }
 
 // inbox is where the callback puts pictures, by the number of their packet.
@@ -165,11 +166,38 @@ func (c *core) end() {
 	if c.session == 0 {
 		return
 	}
-	ffi.Call(vt.sessionWait, c.session)
-	ffi.Call(vt.sessionInvalidate, c.session)
-	release(c.session)
-	c.session = 0
-	liveSessions.Add(-1)
+	if c.within(func(session uintptr) {
+		ffi.Call(vt.sessionWait, session)
+		ffi.Call(vt.sessionInvalidate, session)
+		release(session)
+		liveSessions.Add(-1)
+	}) {
+		c.session = 0
+	}
+}
+
+// hangTimeout is far more than the pictures that are out at once take.
+const hangTimeout = 10 * time.Second
+
+// within calls f, which waits for the session, and gives up on the session if
+// that takes too long: VideoToolbox has no limit of its own. What comes from
+// the session later is thrown away.
+func (c *core) within(f func(session uintptr)) bool {
+	done, session := make(chan struct{}), c.session
+	go func() {
+		defer close(done)
+		defer objc.PoolPop(objc.PoolPush())
+		f(session)
+	}()
+	late := time.NewTimer(hangTimeout)
+	defer late.Stop()
+	select {
+	case <-done:
+		return true
+	case <-late.C:
+		c.session, c.hung = 0, true
+		return false
+	}
 }
 
 // openSystem opens the system's decoder.
@@ -293,11 +321,21 @@ func (d *videoToolbox) describe() (f format, err error) {
 	var info stream.Info
 	switch d.track.Codec {
 	case media.CodecH264, media.CodecH265:
+		info = d.nal.Info()
+	case media.CodecVP9:
+		info = stream.Info{Width: d.vp9.Width, Height: d.vp9.Height}
+	case media.CodecAV1:
+		info = d.av1.Info
+	}
+	if err := d.opts.fits(info.Width, info.Height); err != nil {
+		return f, err
+	}
+	switch d.track.Codec {
+	case media.CodecH264, media.CodecH265:
 		sets := d.nal.Sets()
 		if sets == nil {
 			return f, fmt.Errorf("%w: no parameter sets yet", ErrData)
 		}
-		info = d.nal.Info()
 		ptrs, sizes := make([]uintptr, len(sets)), make([]uintptr, len(sets))
 		for i, s := range sets {
 			ptrs[i], sizes[i] = uintptr(unsafe.Pointer(unsafe.SliceData(s))), uintptr(len(s))
@@ -320,7 +358,6 @@ func (d *videoToolbox) describe() (f format, err error) {
 			Primaries: d.primaries, Transfer: d.transfer, Matrix: matrix}
 		status = d.withAtom("vpcC", stream.VPCC(h, d.level, d.primaries, d.transfer, matrix), info, &f.desc)
 	case media.CodecAV1:
-		info = d.av1.Info
 		status = d.withAtom("av1C", stream.AV1C(d.av1), info, &f.desc)
 	}
 	if status != 0 || f.desc == 0 {
@@ -391,6 +428,10 @@ func (d *videoToolbox) configure() error {
 		}
 		d.finish() // the old one's pictures first
 		c.end()
+		if d.lost = d.lost || c.hung; d.lost {
+			release(f.desc)
+			return fmt.Errorf("%w: VideoToolbox hangs", ErrLost)
+		}
 	}
 	release(c.format)
 	c.format, d.pixel, d.color, d.chroma = f.desc, f.pixel, f.color, f.chroma
@@ -531,6 +572,7 @@ func (d *videoToolbox) send(p media.Packet) {
 			// machine can't decode; later it is damage, and the next
 			// key frame may set it right.
 			switch {
+			case errors.Is(err, ErrTooLarge), errors.Is(err, ErrLost):
 			case !d.worked && !errors.Is(err, ErrData):
 				err = fmt.Errorf("%w: %w", ErrUnsupported, err)
 			case !errors.Is(err, ErrData):
@@ -580,7 +622,9 @@ func (d *videoToolbox) send(p media.Packet) {
 	status = int32(ffi.Call(vt.sessionDecode, c.session, buffer, flags, uintptr(number), uintptr(unsafe.Pointer(&info))))
 	if status != 0 {
 		// The callback may have been called for it or not.
-		ffi.Call(vt.sessionWait, c.session)
+		if !c.within(func(session uintptr) { ffi.Call(vt.sessionWait, session) }) {
+			d.lost = true
+		}
 		c.box.put(number, result{status: status})
 		return
 	}
@@ -611,9 +655,12 @@ func (d *videoToolbox) waitOne() {
 // finish waits for all pictures that are with the decoder and collects them.
 func (d *videoToolbox) finish() {
 	c := d.core
-	if c.session != 0 {
-		ffi.Call(vt.sessionFinish, c.session)
-		ffi.Call(vt.sessionWait, c.session)
+	if c.session != 0 && !c.within(func(session uintptr) {
+		ffi.Call(vt.sessionFinish, session)
+		ffi.Call(vt.sessionWait, session)
+	}) {
+		d.lost = true
+		d.fail(fmt.Errorf("%w: VideoToolbox hangs", ErrLost))
 	}
 	d.collect()
 	// What has not come by now never will.

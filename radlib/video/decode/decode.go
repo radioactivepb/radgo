@@ -53,6 +53,10 @@ var (
 	// ErrData is wrapped by the errors for packets that are damaged. The
 	// decoder goes on; pictures may be wrong until the next key frame.
 	ErrData = errors.New("decode: damaged video")
+	// ErrTooLarge is wrapped by the errors for pictures larger than
+	// Options.MaxPixels. The decoder goes on unless the error wraps ErrLost
+	// too; later pictures may be smaller.
+	ErrTooLarge = errors.New("decode: the picture is too large")
 	// ErrLost is wrapped by the errors after which a decoder is of no more
 	// use, as when the graphics card's driver was restarted. Open another
 	// one and begin at a key frame.
@@ -60,6 +64,10 @@ var (
 	// ErrClosed is returned by a Decoder after Close.
 	ErrClosed = errors.New("decode: the decoder is closed")
 )
+
+// DefaultMaxPixels is the largest area of a picture when Options.MaxPixels is
+// zero: 8192 x 8192, twice what 8K has.
+const DefaultMaxPixels = 1 << 26
 
 // Options are for Open. The zero value is what a player wants.
 type Options struct {
@@ -79,6 +87,11 @@ type Options struct {
 	// whether the app's user has it turned on. Nil allows none: an app has to
 	// do what the component's licence asks of it first.
 	Allow func(id string) bool
+	// MaxPixels bounds the area of a picture, and so the memory that a hostile
+	// file can take: a few bytes can ask for the largest picture there is.
+	// Larger ones give an error that wraps ErrTooLarge. Zero means
+	// DefaultMaxPixels, a negative value no limit but that of the decoders.
+	MaxPixels int
 }
 
 // Info says what decodes.
@@ -117,9 +130,20 @@ func Open(t media.Track, o *Options) (*Decoder, error) {
 	if t.Kind != media.KindVideo && t.Kind != media.KindUnknown || o.OnlyHardware && o.OnlySoftware {
 		return nil, fmt.Errorf("%w: %v track %q", ErrUnsupported, t.Kind, t.Codec)
 	}
+	if o.MaxPixels == 0 {
+		c := *o
+		c.MaxPixels = DefaultMaxPixels
+		o = &c
+	}
+	if err := o.fits(t.Width, t.Height); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrUnsupported, err)
+	}
 	b, err := openSystem(t, *o)
+	if errors.Is(err, ErrTooLarge) {
+		return nil, fmt.Errorf("%w: %w", ErrUnsupported, err)
+	}
 	if err != nil && !o.OnlyHardware {
-		if own := openOwn(t); own != nil {
+		if own := openOwn(t, o.MaxPixels); own != nil {
 			b, err = own, nil
 		}
 	}
@@ -133,6 +157,14 @@ func Open(t media.Track, o *Options) (*Decoder, error) {
 		return nil, err
 	}
 	return &Decoder{b: b, info: b.info()}, nil
+}
+
+// fits returns an error for a picture larger than MaxPixels.
+func (o *Options) fits(width, height int) error {
+	if o.MaxPixels > 0 && width > 0 && height > o.MaxPixels/width {
+		return fmt.Errorf("%w: %d x %d", ErrTooLarge, width, height)
+	}
+	return nil
 }
 
 // Info says what decodes.

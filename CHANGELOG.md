@@ -67,6 +67,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/mp4: reads the delay and the padding that iTunes writes for AAC, so that albums play without gaps (#718).
 - media, media/matroska: Packet.Padding, how much of the end of a packet is to be left out (Experimental).
 - media/aac: the build tag radgo_no_heaac builds a program without the code of HE-AAC; such files then play by their AAC-LC core (#718).
+- media/flv (new, Experimental): reads FLV files, those of Flash and with the newer codecs of enhanced RTMP: H.264, H.265, AV1, VP9, VP8, AAC, MP3, AC-3, E-AC-3, Opus, FLAC and PCM, and seeking. Flash's older codecs are listed, not decoded. media/demux opens them.
 
 #### Changed
 

@@ -92,12 +92,15 @@ type decoder struct {
 	t *tables
 
 	// main holds the main data of earlier frames, as far as it can still
-	// be used, and that of the current one.
+	// be used, and that of the current one. Layers I and II have no such
+	// reservoir and use it for the current frame alone.
 	main [maxReservoir + maxFree + slack]byte
 	have int // bytes in main
 	// torn says that main data is missing before main because of damage,
 	// not because the stream begins there.
 	torn bool
+
+	sub subbands // of the frame, in Layers I and II
 
 	side    [2][2]channelInfo
 	factors [2][39]uint8 // scale factors by channel
@@ -142,6 +145,9 @@ func (d *decoder) restart(start bool) {
 // damaged; the granules that are lost are then taken as silence, which
 // fades out what was before.
 func (d *decoder) frame(h *header, frame []byte, checkCRC bool) bool {
+	if h.layer != 3 {
+		return d.frame12(h, frame, checkCRC)
+	}
 	channels, granules := h.counts()
 	begin, ok := sideInfo(h, frame, &d.side)
 	ok = ok && (!checkCRC || !h.crc || h.crcOK(frame))
@@ -184,7 +190,7 @@ func (d *decoder) frame(h *header, frame []byte, checkCRC bool) bool {
 				c = d.side[g][ch]
 			}
 			d.transform(h, &c, ch)
-			d.synth(ch, g)
+			d.synth(ch, g, 18)
 		}
 		if channels == 1 {
 			// The second channel begins anew when stereo frames follow, as
@@ -198,7 +204,7 @@ func (d *decoder) frame(h *header, frame []byte, checkCRC bool) bool {
 				out[i+1] = out[i]
 			}
 		}
-		loud = d.mute(g) || loud
+		loud = mute(d.pcm[g*2*granule:][:2*granule]) || loud
 	}
 	return (ok || joined) && !loud
 }
@@ -210,14 +216,13 @@ func (d *decoder) frame(h *header, frame []byte, checkCRC bool) bool {
 // up to 8 to 16.
 const maxLevel = 64
 
-// mute clears a granule of pcm, and returns true, when it is too loud. The
-// state of the decoder stays as it is, so that a granule still depends only
-// on itself and the two before.
-func (d *decoder) mute(g int) bool {
-	pcm := (*[2 * granule]float32)(d.pcm[g*2*granule:])
+// mute clears a part of pcm, a granule or what stands for one, and returns
+// true, when it is too loud. The state of the decoder stays as it is, so
+// that a granule still depends only on itself and the two before.
+func mute(pcm []float32) bool {
 	const abs = 1<<31 - 1
 	var a, b, c, e uint32 // the largest ones as bits, which are in the same order
-	for i := 0; i < len(pcm); i += 4 {
+	for i := 0; i+4 <= len(pcm); i += 4 {
 		x := (*[4]float32)(pcm[i:])
 		a = max(a, math.Float32bits(x[0])&abs)
 		b = max(b, math.Float32bits(x[1])&abs)
@@ -227,22 +232,25 @@ func (d *decoder) mute(g int) bool {
 	if max(a, b, c, e) <= math.Float32bits(maxLevel) {
 		return false
 	}
-	clear(pcm[:])
+	clear(pcm)
 	return true
 }
 
 // silence puts a frame without sound in pcm, in which what was before
 // fades out. It returns false if that is too loud.
 func (d *decoder) silence(h *header) bool {
+	if h.layer != 3 {
+		return d.silence12(h)
+	}
 	good := true
 	d.top = [2]int{}
 	for g := range h.samples / granule {
 		for ch := range 2 {
 			clear(d.x[ch][:])
 			d.transform(h, &channelInfo{}, ch)
-			d.synth(ch, g)
+			d.synth(ch, g, 18)
 		}
-		good = !d.mute(g) && good
+		good = !mute(d.pcm[g*2*granule:][:2*granule]) && good
 	}
 	return good
 }

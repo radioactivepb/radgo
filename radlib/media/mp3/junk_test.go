@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/media/audio"
@@ -144,26 +145,32 @@ func TestLayer2(t *testing.T) {
 	good := s.encode()
 	want, _ := decodeAll(t, open(t, bytes.NewReader(good)))
 	for _, c := range []struct {
-		name string
-		b    []byte
-		want error
+		name    string
+		b       []byte
+		want    error
+		samples int // per channel, of silence
 	}{
-		{"alone", layer2(20), errLayer},
-		{"behind a tag", append(id3(100, false), layer2(20)...), errLayer},
-		{"a short file", layer2(3), errLayer},
-		{"behind junk", append([]byte("junk"), layer2(20)...), errLayer},
-		{"behind junk, a short file", append([]byte("junk"), layer2(3)...), errLayer},
-		{"behind junk, not enough", append(append([]byte("junk"), layer2(4)...), "more junk"...), ErrFormat},
-		{"and Layer III", append(append([]byte("junk"), layer2(20)...), good...), nil},
-		{"a few, and Layer III", append(layer2(4), good...), nil},
+		{"alone", layer2(20), nil, 20 * 1152},
+		{"behind a tag", append(id3(100, false), layer2(20)...), nil, 20 * 1152},
+		{"a short file", layer2(3), nil, 3 * 1152},
+		{"behind junk", append([]byte("junk"), layer2(20)...), nil, 20 * 1152},
+		{"behind junk, a short file", append([]byte("junk"), layer2(3)...), nil, 3 * 1152},
+		{"behind junk, not enough", append(append([]byte("junk"), layer2(4)...), "more junk"...), ErrFormat, 0},
+		{"a few, and Layer III", append(layer2(4), good...), nil, 0},
 	} {
 		r, err := NewReader(bytes.NewReader(c.b), nil)
 		if !errors.Is(err, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, err, c.want)
 		}
-		if err == nil {
-			got, _ := decodeAll(t, r)
+		if err != nil {
+			continue
+		}
+		got, _ := decodeAll(t, r)
+		switch {
+		case c.samples == 0:
 			same(t, c.name, got, want)
+		case len(got) != 2*c.samples || slices.ContainsFunc(got, func(v float32) bool { return v != 0 }):
+			t.Errorf("%s: %d samples, want %d of silence", c.name, len(got), 2*c.samples)
 		}
 	}
 }

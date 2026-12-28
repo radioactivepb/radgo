@@ -603,6 +603,11 @@ func frameSamples(t media.Track) func([]byte) int64 {
 		}
 	case media.CodecFLAC:
 		return func(p []byte) int64 { return pktdur.FLAC(p, 0) }
+	// The other layers of MPEG audio keep the CodecID as their name.
+	case "A_MPEG/L2":
+		return func([]byte) int64 { return 1152 }
+	case "A_MPEG/L1":
+		return func([]byte) int64 { return 384 }
 	}
 	return nil
 }

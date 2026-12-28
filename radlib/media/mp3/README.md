@@ -6,9 +6,9 @@
 import "git.radon.win/radon/radgo/radlib/media/mp3"
 ```
 
-Package mp3 decodes MP3 audio: Layer III of MPEG\-1 (ISO 11172\-3), MPEG\-2 (ISO 13818\-3) and the unofficial MPEG\-2.5, from .mp3 files and from tracks of Matroska and MP4 files.
+Package mp3 decodes MPEG audio: Layers I, II and III (.mp1, .mp2 and .mp3 files) of MPEG\-1 (ISO 11172\-3) and MPEG\-2 (ISO 13818\-3), and Layer III of the unofficial MPEG\-2.5, from such files and from tracks of Matroska and MP4 files.
 
-It decodes every sample rate from 8 to 48 kHz, constant and variable bit rates, the free format, mono, and stereo in all its codings. Its output is as exact as the standard asks of a "full accuracy" decoder, in float32 and without dither. Layers I and II (.mp1, .mp2) are refused with ErrUnsupported. There is no encoder.
+It decodes every sample rate from 8 to 48 kHz, constant and variable bit rates, the free format, mono, and stereo in all its codings. Its output is as exact as the standard asks of a "full accuracy" decoder, in float32 and without dither. Layers I and II of MPEG\-2.5, which no standard describes, are refused with ErrUnsupported, as are the channels of MPEG\-2 beyond the first two, which are not looked for: such a file plays in stereo. There is no encoder.
 
 Reader is an audio.Decoder (package media/audio), so everything that takes an audio.Source can play or convert it: sys/sound plays it, and the filters of media/audio/dsp change its volume, speed or sample rate. Titles, cover art and other tags are read by media/tags.
 
@@ -46,13 +46,13 @@ MP3 does not store samples but a spectrum with rounding errors, so music mastere
 
 ### Start and end
 
-An encoder adds silence at the start and the end. LAME, FFmpeg and others write how much into the first frame, the "LAME header" of an Info or Xing frame. The Reader cuts exactly that, so the samples line up with those that were encoded and albums play without gaps. In a file without such a header nothing is cut: the first about 1,105 samples (from the encoder and the decoder together) and up to 2,000 at the end are extra, as in other decoders. The Info frame itself is never played, also not that of a VBRI header, whose delay is not used, nor is iTunes' own comment "iTunSMPB".
+An encoder adds silence at the start and the end. LAME, FFmpeg and others write how much into the first frame, the "LAME header" of an Info or Xing frame. The Reader cuts exactly that, so the samples line up with those that were encoded and albums play without gaps. In a file without such a header nothing is cut: the first about 1,105 samples (from the encoder and the decoder together) and up to 2,000 at the end are extra, as in other decoders. The Info frame itself is never played, also not that of a VBRI header, whose delay is not used, nor is iTunes' own comment "iTunSMPB". Files of Layers I and II have no such header, so nothing is cut: the first 481 samples of what an encoder was given come out as its delay.
 
 Files put one behind another play as one, each cut by its own header.
 
 ### Mono and stereo
 
-The first frame says how many channels the stream has. The standard lets frames change between mono and stereo; mono frames in a stereo stream are given to both channels, and stereo frames in a mono stream are mixed to one. A change of the sample rate or of the MPEG version ends the stream with ErrUnsupported.
+The first frame says how many channels the stream has. The standard lets frames change between mono and stereo; mono frames in a stereo stream are given to both channels, and stereo frames in a mono stream are mixed to one. A change of the sample rate, of the MPEG version or of the layer ends the stream with ErrUnsupported.
 
 ### Damaged files
 
@@ -62,11 +62,11 @@ When a frame is damaged, or something that is no audio lies between two, a read 
 
 Memory does not depend on what the file claims: a Reader keeps some frames (of at most 6 KiB) and, when the input can seek, an index of at most about 2 MB. A file that has no frames is refused after Options.MaxJunk bytes, and a stream ends when none comes for 256 MiB. One byte of a file gives at most about 40 samples per channel. In a track it is the times of the packets that count: a jump of up to 2^20 samples, about 24 seconds, is filled with silence, for each packet however small. So a program that stores what it decodes needs its own limit.
 
-Files of another kind are refused: a WAVE file unless it says that it holds MPEG audio, and data in which something looks like a few frames by chance. The frames have to begin at the start, behind tags and zeros at most, or six have to follow each other. The free format is found only at the start.
+Files of another kind are refused: a WAVE file unless it says that it holds MPEG audio, and data in which something looks like a few frames by chance. The frames have to begin at the start, behind tags and zeros at most, or six have to follow each other. The free format and Layer I are found only at the start.
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). It meets the accuracy limits of the ISO conformance streams for Layer III and agrees with FFmpeg on files from LAME and on random streams that use every feature. Two things that no known encoder writes could not be checked, since other decoders do not support them or disagree: mixed blocks at 8 kHz, and mixed blocks with intensity stereo in MPEG\-2.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). It meets the accuracy limits of the ISO conformance streams for Layer III and agrees with FFmpeg on files from LAME and on random streams that use every feature. Two things that no known encoder writes could not be checked, since other decoders do not support them or disagree: mixed blocks at 8 kHz, and mixed blocks with intensity stereo in MPEG\-2. Layers I and II agree with FFmpeg on files from its Layer II encoder and on random streams of both layers that use every bit allocation; there is no other encoder for Layer I, and the ISO conformance streams for these layers have not been run.
 
 <details><summary>Example</summary>
 <p>
@@ -248,11 +248,12 @@ const DefaultMaxJunk = 256 << 10
 
 ```go
 var (
-    // ErrFormat means that the input is not MP3, or that no frame was
+    // ErrFormat means that the input is not MPEG audio, or that no frame was
     // found within Options.MaxJunk bytes.
     ErrFormat = errors.New("mp3: not an MP3 stream")
-    // ErrUnsupported means that the input is MPEG audio of Layer I or II,
-    // or that the sample rate changes in mid stream. It matches
+    // ErrUnsupported means that the input is MPEG audio of Layer I or II
+    // at the rates of MPEG-2.5, or that the sample rate, the MPEG version or
+    // the layer changes in mid stream. It matches
     // media.ErrUnsupported and errors.ErrUnsupported.
     ErrUnsupported = errs.Kind("mp3: unsupported feature", media.ErrUnsupported)
 )
@@ -278,7 +279,7 @@ type Options struct {
 <a name="Reader"></a>
 ## type Reader
 
-Reader decodes an MP3 stream. It implements audio.Decoder. Make one with NewReader or NewTrackReader; the zero value is not usable. Use it from one goroutine at a time.
+Reader decodes a stream of MPEG audio, of any layer. It implements audio.Decoder. Make one with NewReader or NewTrackReader; the zero value is not usable. Use it from one goroutine at a time.
 
 ```go
 type Reader struct {
@@ -293,9 +294,9 @@ type Reader struct {
 func NewReader(r io.Reader, opt *Options) (*Reader, error)
 ```
 
-NewReader finds the first frame of an MP3 stream and returns a Reader at its first sample. The stream begins at r's current position. If r is an io.ReadSeeker that can seek, SeekFrame works and Length is known.
+NewReader finds the first frame of an MPEG audio stream and returns a Reader at its first sample. The stream begins at r's current position. If r is an io.ReadSeeker that can seek, SeekFrame works and Length is known.
 
-The Reader does not close r. NewReader returns an error that matches ErrFormat or ErrUnsupported, or the error of r. To tell MP3 from noise it reads up to six frames, about a sixth of a second, before it returns.
+The Reader does not close r. NewReader returns an error that matches ErrFormat or ErrUnsupported, or the error of r. To tell MPEG audio from noise it reads up to six frames, about a sixth of a second, before it returns.
 
 <a name="NewTrackReader"></a>
 ### func NewTrackReader
@@ -304,13 +305,13 @@ The Reader does not close r. NewReader returns an error that matches ErrFormat o
 func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)
 ```
 
-NewTrackReader returns a Reader for an MP3 track of a container opened with media/matroska or media/mp4. id is the Track.ID, or 0 for the first MP3 track. SeekFrame works when d is a media.Seeker that can seek.
+NewTrackReader returns a Reader for an MPEG audio track of a container opened with media/matroska or media/mp4: a track of codec media.CodecMP3, or of "A\_MPEG/L2" or "A\_MPEG/L1", as Matroska names the other layers. The packets may hold any layer. id is the Track.ID, or 0 for the first track of codec media.CodecMP3, and if there is none the first of the other two. SeekFrame works when d is a media.Seeker that can seek.
 
 Samples that the container hides at the start (Track.CodecDelay) are left out: position 0 is the first one after them. If it hides none, a LAME header in the first packet is used. Padding at the end stays, since containers do not say exactly how long it is. A jump in the times of the packets stands for lost ones and is reported as damage.
 
 The Reader calls d.ReadPacket and drops the packets of other tracks; NewTrackReader reads up to the packet with the first sample that is not hidden. To decode several tracks of one file, give each decoder a Demuxer of your own that hands out the packets of its track.
 
-It returns an error that matches ErrFormat when there is no such track or no frame in it, one that matches ErrUnsupported for Layer I and II, or the error of d.
+It returns an error that matches ErrFormat when there is no such track or no frame in it, one that matches ErrUnsupported for Layer I and II at the rates of MPEG\-2.5, or the error of d.
 
 <details><summary>Example</summary>
 <p>
@@ -393,7 +394,7 @@ For a track Length is the length that the container states. Depending on the fil
 func (d *Reader) ReadFloat32(dst []float32) (int, error)
 ```
 
-ReadFloat32 implements audio.Source. A read gives samples of one MP3 frame at most: 1,152 per channel, or 576 below 32 kHz.
+ReadFloat32 implements audio.Source. A read gives samples of one frame at most: 1,152 per channel, 576 for Layer III below 32 kHz, and 384 for Layer I.
 
 <a name="Reader.SeekFrame"></a>
 ### func (\*Reader) SeekFrame

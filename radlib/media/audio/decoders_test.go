@@ -27,6 +27,7 @@ var decoders = []struct {
 	{"wav", wavFile, func(r io.Reader) (audio.Decoder, error) { return wav.NewReader(r, nil) }},
 	{"flac", testdata("../flac/testdata/tool.flac"), func(r io.Reader) (audio.Decoder, error) { return flac.NewReader(r, nil) }},
 	{"mp3", testdata("../mp3/testdata/stereo.mp3"), func(r io.Reader) (audio.Decoder, error) { return mp3.NewReader(r, nil) }},
+	{"mp2", testdata("../mp3/testdata/layer2.mp2"), func(r io.Reader) (audio.Decoder, error) { return mp3.NewReader(r, nil) }},
 	{"vorbis", smallPages("../vorbis/testdata/stereo.ogg"), func(r io.Reader) (audio.Decoder, error) { return vorbis.NewReader(r, nil) }},
 	{"opus", smallPages("../opus/testdata/a.opus"), func(r io.Reader) (audio.Decoder, error) { return opus.NewReader(r, nil) }},
 }
@@ -255,7 +256,7 @@ func TestErrorsAlike(t *testing.T) {
 			t.Errorf("%v does not match media.ErrTooLarge", err)
 		}
 	}
-	formats := map[string]error{"wav": wav.ErrFormat, "flac": flac.ErrFormat, "mp3": mp3.ErrFormat, "vorbis": vorbis.ErrFormat, "opus": opus.ErrFormat}
+	formats := map[string]error{"wav": wav.ErrFormat, "flac": flac.ErrFormat, "mp3": mp3.ErrFormat, "mp2": mp3.ErrFormat, "vorbis": vorbis.ErrFormat, "opus": opus.ErrFormat}
 	for _, dc := range decoders {
 		for _, input := range []string{"", "not a sound file, only some text"} {
 			if _, err := dc.open(bytes.NewReader([]byte(input))); !errors.Is(err, formats[dc.name]) {

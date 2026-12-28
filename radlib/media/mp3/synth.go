@@ -347,16 +347,18 @@ func dct3(a, b, c float32) [3]float32 {
 }
 
 // synth runs the synthesis filter over the subband samples of a granule
-// and puts the output in pcm.
+// and puts the output in pcm. n is how many time slots there are, 18 except
+// in Layer I, which has 12; the 18 of the output are always computed, and
+// those past n have no meaning.
 //
 // The standard keeps the last 16 vectors V of 64 values, of which only 32
 // are different: with the DCT-II s of the subband samples they are
 // V[i] = s[16+i] up to 16 and -s[|48-i|] above. history keeps s, for each
 // index the values of 33 time slots side by side.
-func (d *decoder) synth(ch, g int) {
+func (d *decoder) synth(ch, g, n int) {
 	x := &d.x[ch]
 	h := &d.history[ch]
-	for t := range 18 {
+	for t := range n {
 		dct32((*[31*18 + 1]float32)(x[t:]), h, 15+t)
 	}
 	pcm := d.pcm[g*2*granule+ch:]
@@ -391,7 +393,7 @@ func (d *decoder) synth(ch, g int) {
 		}
 	}
 	for i := range h {
-		copy(h[i][:15], h[i][18:])
+		copy(h[i][:15], h[i][n:])
 	}
 }
 

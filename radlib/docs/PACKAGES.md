@@ -128,7 +128,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`media/audio/dsp`](../media/audio/dsp) | has the filters between an audio decoder and what takes its samples: a sample rate converter, a channel mapper, a gain with a limiter, a tempo changer and a mixer. |
 | [`media/flac`](../media/flac) | decodes FLAC audio (RFC 9639): .flac files, and FLAC inside Ogg, Matroska and MP4. |
 | [`media/matroska`](../media/matroska) | reads and writes Matroska (.mkv, .mka) and WebM files. |
-| [`media/mp3`](../media/mp3) | decodes MP3 audio: Layer III of MPEG-1 (ISO 11172-3), MPEG-2 (ISO 13818-3) and the unofficial MPEG-2.5, from .mp3 files and from tracks of Matroska and MP4 files. |
+| [`media/mp3`](../media/mp3) | decodes MPEG audio: Layers I, II and III (.mp1, .mp2 and .mp3 files) of MPEG-1 (ISO 11172-3) and MPEG-2 (ISO 13818-3), and Layer III of the unofficial MPEG-2.5, from such files and from tracks of Matroska and MP4 files. |
 | [`media/mp4`](../media/mp4) | reads and writes MP4 files (ISO/IEC 14496-12 ISOBMFF and 14496-14), including QuickTime .mov files and fragmented MP4 as used by DASH, HLS and Media Source Extensions. |
 | [`media/ogg`](../media/ogg) | reads and writes Ogg files (RFC 3533) with the Opus (RFC 7845), Vorbis, FLAC and Theora mappings. |
 | [`media/opus`](../media/opus) | decodes Opus audio (RFC 6716 with the changes of RFC 8251) from .opus files, from tracks of WebM, Matroska and MP4 files, and from single packets of a network. |

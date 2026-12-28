@@ -43,9 +43,12 @@ const maxHead = 64
 // fit in an int64.
 const maxTrim = 1 << 45
 
-// NewTrackReader returns a Reader for an MP3 track of a container opened
-// with media/matroska or media/mp4. id is the Track.ID, or 0 for the first
-// MP3 track. SeekFrame works when d is a media.Seeker that can seek.
+// NewTrackReader returns a Reader for an MPEG audio track of a container
+// opened with media/matroska or media/mp4: a track of codec media.CodecMP3,
+// or of "A_MPEG/L2" or "A_MPEG/L1", as Matroska names the other layers. The
+// packets may hold any layer. id is the Track.ID, or 0 for the first track
+// of codec media.CodecMP3, and if there is none the first of the other two.
+// SeekFrame works when d is a media.Seeker that can seek.
 //
 // Samples that the container hides at the start (Track.CodecDelay) are
 // left out: position 0 is the first one after them. If it hides none, a
@@ -59,13 +62,10 @@ const maxTrim = 1 << 45
 // of your own that hands out the packets of its track.
 //
 // It returns an error that matches ErrFormat when there is no such track
-// or no frame in it, one that matches ErrUnsupported for Layer I and II,
-// or the error of d.
+// or no frame in it, one that matches ErrUnsupported for Layer I and II at
+// the rates of MPEG-2.5, or the error of d.
 func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
-	for _, t := range d.Tracks() {
-		if t.Codec != media.CodecMP3 || id != 0 && t.ID != id {
-			continue
-		}
+	if t, ok := pickTrack(d.Tracks(), id); ok {
 		r := &Reader{length: -1, track: &track{dm: d, id: t.ID, scale: t.Timescale, trim: min(max(t.CodecDelay, 0), maxTrim)}}
 		s, err := r.track.start(&r.w)
 		if err != nil {
@@ -78,6 +78,22 @@ func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
 		return r, nil
 	}
 	return nil, fmt.Errorf("%w: no MP3 track", ErrFormat)
+}
+
+// pickTrack returns the track that NewTrackReader decodes.
+func pickTrack(tracks []media.Track, id int) (media.Track, bool) {
+	for _, other := range [2]bool{false, true} {
+		for _, t := range tracks {
+			mpeg := t.Codec == media.CodecMP3
+			if other {
+				mpeg = t.Codec == "A_MPEG/L2" || t.Codec == "A_MPEG/L1"
+			}
+			if mpeg && (id == 0 || t.ID == id) {
+				return t, true
+			}
+		}
+	}
+	return media.Track{}, false
 }
 
 // start finds the first frame and sets up w.
@@ -96,10 +112,10 @@ func (t *track) start(w *walker) (step, error) {
 		if !ok {
 			continue
 		}
-		if h.layer != 3 {
-			return step{}, errLayer
+		if h.layer != 3 && h.version == 3 {
+			return step{}, errLayer25
 		}
-		if size := h.frameSize(0); size > 0 && size <= len(t.rest) {
+		if size := h.frameSize(0); h.layer == 3 && size > 0 && size <= len(t.rest) {
 			if i, ok := parseInfo(&h, t.rest[:size]); ok {
 				if t.trim == 0 && i.gapless {
 					t.trim = int64(i.delay + decoderDelay)

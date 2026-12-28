@@ -40,6 +40,13 @@ func (p *Process) NewFunc(name string) (Func, error) {
 	return Func{name, w, addr}, err
 }
 
+// FuncAt returns the function whose address is in the 8 bytes at at, for the
+// table of functions of a C++ object. at has to be in the shared memory and may
+// be used as long as that memory is.
+func (p *Process) FuncAt(name string, at Ptr) Func {
+	return Func{name, at, (*uint64)(p.mem.at(at))}
+}
+
 // Found reports whether the function has an address.
 func (f Func) Found() bool { return f.addr != nil && *f.addr != 0 }
 

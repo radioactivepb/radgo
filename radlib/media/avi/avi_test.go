@@ -298,3 +298,26 @@ func FuzzReader(f *testing.F) {
 		}
 	})
 }
+
+// TestIndexNamedAgainAndAgain: a list of index chunks that all are the same
+// one doesn't have it read without end.
+func TestIndexNamedAgainAndAgain(t *testing.T) {
+	const n = 8000
+	strh := append([]byte("vidsMJPG"), le32(0, 0, 0, 1, 10, 0, 1, 0, 0, 0, 0, 0)...)
+	strf := append(le32(40, 8, 8), make([]byte, 28)...)
+	copy(strf[16:], "MJPG")
+	indx := append([]byte{4, 0, 0, 0}, le32(n, 0x63643030, 0, 0, 0)...)
+	indx = append(indx, make([]byte, n*16)...)
+	head := chunk("LIST", []byte("hdrl"), chunk("LIST", []byte("strl"), chunk("strh", strh), chunk("strf", strf), chunk("indx", indx)))
+	ix := append(append([]byte{2, 0, 0, 1}, le32(0)...), "00dc"...)
+	ix = append(ix, make([]byte, 12)...)
+	file := chunk("RIFF", []byte("AVI "), head, chunk("LIST", []byte("movi"), chunk("00dc", []byte{1, 1}), chunk("ix00", ix)))
+	place := uint64(bytes.Index(file, []byte("ix00")))
+	at := bytes.Index(file, []byte("indx")) + 8 + 24
+	for i := range n {
+		binary.LittleEndian.PutUint64(file[at+16*i:], place)
+	}
+	if _, err := NewReaderOptions(bytes.NewReader(file), &ReaderOptions{MaxChunks: 16}); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("error %v, want ErrTooLarge", err)
+	}
+}

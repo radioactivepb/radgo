@@ -39,6 +39,8 @@ rm a.264 b.264 ab.264
 p="bframes=4:b-pyramid=1:keyint=16:min-keyint=16:scenecut=0:no-open-gop=1:log-level=error:pools=1:frame-threads=1:info=0"
 f $(src 150x98 40) -pix_fmt yuv420p -c:v libx265 -crf 34 -x265-params $p -tag:v hvc1 h265.mp4
 sums h265.mp4 yuv420p >h265.mp4.md5
+f $(src 128x96 8) -vf scale=out_range=full -pix_fmt yuvj420p -c:v libx265 -crf 34 -x265-params $p:range=full -tag:v hvc1 -color_range pc h265-full.mp4
+sums h265-full.mp4 yuvj420p >h265-full.mp4.md5
 f $(src 144x96 24) -pix_fmt yuv420p10le -c:v libx265 -crf 34 -x265-params $p:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc \
 	-tag:v hvc1 h265-10.mp4
 sums h265-10.mp4 yuv420p10le >h265-10.mp4.md5

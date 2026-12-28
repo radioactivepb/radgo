@@ -593,15 +593,15 @@ func synthSlices() [][]byte {
 func sccSets(weighted bool) [][]byte {
 	s := &writer{}
 	s.u(4, 2)
-	s.u(3, 0)
+	s.u(3, 2) // as the VPS: FFmpeg 6.1 takes no smaller one
 	s.f(1)
-	s.ptl(9, 0)
+	s.ptl(9, 2)
 	s.ue(0, 3)
 	s.f(0)
 	s.ue(64, 64)
 	s.f(0)
 	s.ue(0, 0, 4)
-	s.f(1)
+	s.f(0)
 	s.ue(1, 0, 0)
 	s.ue(0, 1, 0, 2, 0, 0)
 	s.f(0, 0, 0, 0)

@@ -44,7 +44,7 @@ var files = []struct {
 	frameLen     int64
 }{
 	{"h264.ts", media.CodecH264, media.CodecAAC, 126, 2880},
-	{"mpeg2.m2ts", "mpeg2video", media.CodecAC3, 84, 4320},
+	{"mpeg2.m2ts", media.CodecMPEG2, media.CodecAC3, 84, 4320},
 }
 
 func TestReader(t *testing.T) {

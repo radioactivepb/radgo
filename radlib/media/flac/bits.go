@@ -173,27 +173,11 @@ func (in *input) align() int {
 func (in *input) rice(dst []int32, k uint) {
 	k &= 31
 	most := uint(uint32(1<<32-1) >> k) // largest quotient that fits 32 bits
-	for i := 0; i < len(dst); {
+	for i := 0; i < len(dst); i++ {
 		if in.pos+8 <= len(in.buf) {
-			in.load()
-			cache, n := in.cache, in.n
-			for i < len(dst) {
-				z := uint(bits.LeadingZeros64(cache))
-				if z+1+k > n || z > most {
-					break
-				}
-				c := cache << (z & 63) << 1
-				v := uint32(z)<<k | uint32(c>>1>>(63-k))
-				cache = c << k
-				n -= z + 1 + k
-				dst[i] = int32(v>>1) ^ -int32(v&1)
-				i++
-			}
-			in.cache, in.n = cache, n
-			if n < 48 {
-				continue
-			}
-			if i == len(dst) {
+			var done int
+			done, in.pos, in.cache, in.n = riceRun(dst[i:], in.buf, in.pos, in.cache, in.n, k, most)
+			if i += done; i == len(dst) {
 				return
 			}
 		}
@@ -207,14 +191,54 @@ func (in *input) rice(dst []int32, k uint) {
 			return
 		}
 		dst[i] = int32(v>>1) ^ -int32(v&1)
-		i++
 	}
+}
+
+// lowBit is 1 on 64-bit machines. Set in the cache before its zeros are
+// counted, it spares the test for a cache of zeros, which then counts 63
+// and not 64: more than the cache holds either way. 32-bit machines count
+// in two halves and are faster without it.
+const lowBit = bits.UintSize / 64
+
+// riceRun is the fast loop of rice: it decodes the codes that fit into
+// the cache, filling it from buf. It returns how many it decoded and the
+// new state of the bit reader, and stops before a code that is too long
+// for the cache or too large, and near the end of buf. It is a function
+// of its own, without calls, so that its variables stay in registers.
+func riceRun(dst []int32, buf []byte, pos int, cache uint64, n, k, most uint) (int, int, uint64, uint) {
+	k &= 31 // as rice says; here it saves a test at every shift
+	i := 0
+	for i < len(dst) && pos+8 <= len(buf) {
+		cache |= binary.BigEndian.Uint64(buf[pos:]) >> (n & 63)
+		pos += int((63 - n) >> 3)
+		n |= 56
+		for i < len(dst) {
+			z := uint(bits.LeadingZeros64(cache | lowBit))
+			used := z + 1 + k
+			if used > n || z > most {
+				break
+			}
+			// The 1 that ends the quotient and the k bits behind it,
+			// read at once: the 1 stands at 1<<k, which the -1 takes off
+			// again. used is at most n, so below 64. The next code
+			// begins used bits on, which does not wait for v.
+			v := uint32(z-1)<<k + uint32(cache<<(z&63)>>((63-k)&63))
+			cache <<= used & 63
+			n -= used
+			dst[i] = int32(v>>1) ^ -int32(v&1)
+			i++
+		}
+		if n >= 48 {
+			break // not for lack of bits: a long code, or all done
+		}
+	}
+	return i, pos, cache, n
 }
 
 // crc8Table and crc16Table are the CRCs of RFC 9639: polynomials 0x07 and
 // 0x8005, high bit first, starting from 0. crc16Table[k][b] is byte b
-// followed by k zero bytes.
-var crc8Table, crc16Table = func() (t8 [256]uint8, t16 [8][256]uint16) {
+// followed by k zero bytes, so that crc16 can take 16 bytes a step.
+var crc8Table, crc16Table = func() (t8 [256]uint8, t16 [16][256]uint16) {
 	for i := range 256 {
 		a, b := uint8(i), uint16(i)<<8
 		for range 8 {
@@ -223,7 +247,7 @@ var crc8Table, crc16Table = func() (t8 [256]uint8, t16 [8][256]uint16) {
 		}
 		t8[i], t16[0][i] = a, b
 	}
-	for k := 1; k < 8; k++ {
+	for k := 1; k < 16; k++ {
 		for i, v := range t16[k-1] {
 			t16[k][i] = v<<8 ^ t16[0][v>>8]
 		}
@@ -242,11 +266,14 @@ func crc8(b []byte) uint8 {
 func crc16(b []byte) uint16 {
 	c := uint16(0)
 	t := &crc16Table
-	for len(b) >= 8 {
+	for len(b) >= 16 {
 		x := binary.BigEndian.Uint64(b) ^ uint64(c)<<48
-		c = t[7][x>>56] ^ t[6][x>>48&255] ^ t[5][x>>40&255] ^ t[4][x>>32&255] ^
-			t[3][x>>24&255] ^ t[2][x>>16&255] ^ t[1][x>>8&255] ^ t[0][x&255]
-		b = b[8:]
+		y := binary.BigEndian.Uint64(b[8:])
+		c = t[15][x>>56] ^ t[14][x>>48&255] ^ t[13][x>>40&255] ^ t[12][x>>32&255] ^
+			t[11][x>>24&255] ^ t[10][x>>16&255] ^ t[9][x>>8&255] ^ t[8][x&255] ^
+			t[7][y>>56] ^ t[6][y>>48&255] ^ t[5][y>>40&255] ^ t[4][y>>32&255] ^
+			t[3][y>>24&255] ^ t[2][y>>16&255] ^ t[1][y>>8&255] ^ t[0][y&255]
+		b = b[16:]
 	}
 	for _, x := range b {
 		c = c<<8 ^ t[0][uint8(c>>8)^x]

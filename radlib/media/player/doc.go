@@ -33,7 +33,7 @@
 // Containers: MP4 and MOV, Matroska and WebM, MPEG transport streams and AVI.
 // Sound in them, or in files of its own (also Ogg, WAVE, AIFF and CAF): AAC,
 // AC-3 and E-AC-3, MP3, Opus, Vorbis, FLAC, Apple Lossless and uncompressed
-// samples. Video is what video/decode takes on this computer. A file with a
+// samples, but not DTS and Dolby TrueHD. Video is what video/decode takes on this computer. A file with a
 // track that can't be played plays without it, and Stats says why.
 //
 // Subtitles that are text, in the file or in one beside it (AddSubtitles), are

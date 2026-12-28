@@ -209,6 +209,8 @@ NewTrackReader returns a Reader for a FLAC track of a container opened with medi
 
 Samples that the container hides at the start (Track.CodecDelay, such as the edit list of an MP4 file that was cut without encoding it again) are left out: position 0 is the first one after them, and Length does not count them. The MD5 of such a track is not checked after a SeekFrame.
 
+Silence takes the place of sound that is missing by the times of the packets, and it is reported as damage. Length is without it when the setup data states the number of samples.
+
 The Reader calls d.ReadPacket and drops the packets of other tracks. To decode several tracks of one file, give each decoder a Demuxer of your own that hands out the packets of its track.
 
 It returns an error that matches ErrFormat when there is no such track or its setup data is broken.

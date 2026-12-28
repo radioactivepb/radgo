@@ -136,6 +136,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`media/mp4`](../media/mp4) | reads and writes MP4 files (ISO/IEC 14496-12 ISOBMFF and 14496-14), including QuickTime .mov files and fragmented MP4 as used by DASH, HLS and Media Source Extensions. |
 | [`media/ogg`](../media/ogg) | reads and writes Ogg files (RFC 3533) with the Opus (RFC 7845), Vorbis, FLAC and Theora mappings. |
 | [`media/opus`](../media/opus) | decodes Opus audio (RFC 6716 with the changes of RFC 8251) from .opus files, from tracks of WebM, Matroska and MP4 files, and from single packets of a network. |
+| [`media/player`](../media/player) | plays video and sound files: it reads the container, decodes picture and sound, plays the sound and says which picture belongs to it. |
 | [`media/tags`](../media/tags) | reads and writes the metadata of audio files: title, artist, album, track and disc numbers, date, genre, ReplayGain, duration and cover art. |
 | [`media/vorbis`](../media/vorbis) | decodes Vorbis audio (the Vorbis I specification of Xiph.Org): .ogg and .oga files, and Vorbis tracks of Matroska and WebM files. |
 | [`media/wav`](../media/wav) | reads and writes WAVE audio files (.wav), and plays the uncompressed sound of Matroska, MP4, MOV and CAF files. |

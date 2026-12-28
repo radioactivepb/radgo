@@ -767,8 +767,10 @@ func (p *Player) last() time.Duration {
 		at, _ = s.over()
 	}
 	if v := p.voice; v != nil {
-		end, _ := v.heard()
-		at = max(at, end)
+		if p.screen == nil {
+			at = 0
+		}
+		at = max(at, media.ToDuration(v.line.last.Load(), v.rate))
 	}
 	return at
 }
@@ -1140,8 +1142,9 @@ func (p *Player) Frame() *video.Frame {
 	return s.frame()
 }
 
-// NextFrame returns how long until Frame returns another picture. ok is false
-// if that isn't known: the Player is paused, or the next one isn't decoded.
+// NextFrame returns when to call Frame again: how long until the next picture is
+// due, or a moment if it isn't decoded yet. ok is false if no other one comes by
+// itself, as while the Player is paused; Watch tells when that changes.
 func (p *Player) NextFrame() (d time.Duration, ok bool) {
 	p.mu.Lock()
 	s := p.screen
@@ -1150,6 +1153,17 @@ func (p *Player) NextFrame() (d time.Duration, ok bool) {
 		return 0, false
 	}
 	return s.next()
+}
+
+// Rotation returns how many degrees to turn the picture clockwise to show it
+// upright: 0, 90, 180 or 270.
+func (p *Player) Rotation() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.screen == nil {
+		return 0
+	}
+	return ((p.screen.track.Rotation+45)/90%4 + 4) % 4 * 90
 }
 
 // SoundFrame returns the number of the sound frame that is heard now, counted

@@ -316,6 +316,10 @@ func (s *screen) add(frames []*video.Frame) {
 	first := !s.ready
 	s.bad, s.lost = 0, 0
 	for _, f := range frames {
+		// The container's word counts more than the codec's.
+		if t := &s.track; t.DisplayWidth > 0 && t.DisplayHeight > 0 {
+			f.RenderWidth, f.RenderHeight = t.DisplayWidth, t.DisplayHeight
+		}
 		end := f.Time + s.length(f)
 		s.end = max(s.end, end)
 		if end <= s.target && !s.ready {
@@ -407,19 +411,21 @@ func (s *screen) take() {
 	s.shown++
 }
 
-// next returns how long until another frame is due, or false if none waits.
+// again is how soon to look for a frame that isn't decoded yet.
+const again = 10 * time.Millisecond
+
+// next returns when to ask for a frame again, or false if none comes by itself.
 func (s *screen) next() (time.Duration, bool) {
 	now, runs, speed := s.clock.read()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.queue) == 0 {
-		return 0, false
-	}
-	if s.fresh {
+	switch {
+	case s.fresh && len(s.queue) > 0:
 		return 0, true
-	}
-	if !runs {
+	case !runs, s.eof && len(s.queue) == 0:
 		return 0, false
+	case len(s.queue) == 0:
+		return again, true
 	}
 	return max(time.Duration(float64(s.queue[0].Time-now)/speed), 0), true
 }

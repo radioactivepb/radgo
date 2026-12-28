@@ -6,6 +6,7 @@ import (
 	"io"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
@@ -45,7 +46,8 @@ type line struct {
 	chans int
 	start int64 // frames before the first of dec
 	pos   int64
-	over  bool // dec has ended
+	over  bool         // dec has ended
+	last  atomic.Int64 // pos when it did
 	// end returns the frame at which the picture ends, or false while
 	// that isn't known.
 	end func() (int64, bool)
@@ -71,6 +73,7 @@ func (l *line) ReadFloat32(dst []float32) (int, error) {
 			return 0, err
 		}
 		l.over = true
+		l.last.Store(l.pos)
 	}
 	end, ok := l.end()
 	if !ok {
@@ -95,6 +98,7 @@ func (l *line) seek(frame int64) error {
 		return err
 	}
 	l.pos, l.over = frame, false
+	l.last.Store(0)
 	return nil
 }
 

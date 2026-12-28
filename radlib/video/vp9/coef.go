@@ -196,7 +196,10 @@ func anySet(ctx []uint8) int {
 // tokens reads the coefficients of a transform block and adds them to the
 // row. It returns how far they go in the scan.
 func (t *tileReader) tokens(plane, ref, tx, typ, ctx int) int {
-	b := t.b // a copy that needn't be in memory
+	// The first reads are written out, on copies that needn't be in memory:
+	// this loop is what decoding high bit rates takes most time for.
+	b := t.b
+	value, rng := b.value, b.rng
 	order := &scans[tx][typ]
 	pos := order.pos
 	neighbors := order.neighbors[:len(pos)]
@@ -207,58 +210,115 @@ func (t *tileReader) tokens(plane, ref, tx, typ, ctx int) int {
 	coefs := t.out.coefs
 	dq := int(t.dequant[plane][0])
 	half := count(tx == tx32x32)
+	afterZero := false
 	c := 0
-	for c < len(pos) {
+	for ; c < len(pos); c++ {
 		if c > 0 {
 			nb := &neighbors[c]
 			ctx = int(1+cache[nb[0]&1023]+cache[nb[1]&1023]) >> 1
 		}
 		k := band[c] & 7 % 6
 		p := &probs[k][ctx]
-		m := b.read(p[0])
-		if t.counting {
-			more[k][ctx][m]++
+		if b.count < 4*7 {
+			// Enough for the four reads up to the sign.
+			b.value = value
+			b.fill()
+			value = b.value
 		}
-		if m == 0 {
-			break
+
+		if !afterZero { // more_coefs doesn't follow ZERO_TOKEN
+			split := 1 + ((rng-1)*uint32(p[0]))>>8
+			big := uint64(split) << 56
+			if value < big {
+				s := norm[uint8(split)] & 7
+				rng = split << s
+				value <<= s
+				b.count -= int(s)
+				if t.counting {
+					more[k][ctx][0]++
+				}
+				break
+			}
+			rng -= split
+			value -= big
+			s := norm[uint8(rng)] & 7
+			rng <<= s
+			value <<= s
+			b.count -= int(s)
+			if t.counting {
+				more[k][ctx][1]++
+			}
 		}
-		for b.read(p[1]) == 0 {
-			// ZERO_TOKEN: more_coefs doesn't follow.
+
+		at := pos[c] & 1023
+		split := 1 + ((rng-1)*uint32(p[1]))>>8
+		big := uint64(split) << 56
+		if value < big {
+			s := norm[uint8(split)] & 7
+			rng = split << s
+			value <<= s
+			b.count -= int(s)
 			if t.counting {
 				tokens[k][ctx][0]++
 			}
-			cache[pos[c]&1023] = 0
+			cache[at] = 0
 			dq = int(t.dequant[plane][1])
-			c++
-			if c == len(pos) {
-				t.b, t.out.coefs = b, coefs
-				return c
-			}
-			nb := &neighbors[c]
-			ctx = int(1+cache[nb[0]&1023]+cache[nb[1]&1023]) >> 1
-			k = band[c] & 7 % 6
-			p = &probs[k][ctx]
+			afterZero = true
+			continue
 		}
-		at := pos[c] & 1023
+		rng -= split
+		value -= big
+		s := norm[uint8(rng)] & 7
+		rng <<= s
+		value <<= s
+		b.count -= int(s)
+		afterZero = false
+
 		v := 1
-		if b.read(p[2]) == 0 {
+		split = 1 + ((rng-1)*uint32(p[2]))>>8
+		big = uint64(split) << 56
+		if value < big {
+			s := norm[uint8(split)] & 7
+			rng = split << s
+			value <<= s
+			b.count -= int(s)
 			cache[at] = 1
 			if t.counting {
 				tokens[k][ctx][1]++
 			}
 		} else {
+			rng -= split
+			value -= big
+			s := norm[uint8(rng)] & 7
+			b.rng = rng << s
+			b.value = value << s
+			b.count -= int(s)
 			if t.counting {
 				tokens[k][ctx][2]++
 			}
 			v, cache[at] = largeToken(&b, &pareto[p[2]], t.bitDepth)
+			value, rng = b.value, b.rng
 		}
 		v = v * dq >> half
-		if b.read(128) != 0 {
-			v = -v
-		}
-		coefs = append(coefs, packCoef(int(at), v))
 		dq = int(t.dequant[plane][1])
-		c++
+
+		// The sign, with a probability of a half.
+		split = (rng + 1) >> 1
+		big = uint64(split) << 56
+		if value >= big {
+			v = -v
+			value -= big
+			split = rng - split
+		}
+		s = norm[uint8(split)] & 7
+		rng = split << s
+		value <<= s
+		b.count -= int(s)
+		coefs = append(coefs, packCoef(int(at), v))
+	}
+	b.value, b.rng = value, rng
+	if b.count < 0 {
+		b.fill()
 	}
 	t.b, t.out.coefs = b, coefs
 	return c

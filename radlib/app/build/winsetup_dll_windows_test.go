@@ -377,7 +377,8 @@ func TestWindowsSetupAllUsersPlantedDLLs(t *testing.T) {
 
 	// Without a manifest the folder works, which shows that this test plants
 	// the DLLs right and that the flag is where setup looks for it.
-	p = put(bare.OutputPaths()[0], all, local)
+	// Few of them: a second kernel32.dll would end it at once.
+	p = put(bare.OutputPaths()[0], []string{filepath.Join(system, "version.dll")}, local)
 	code, loaded = loadedDLLs(t, p, "")
 	if in := planted(loaded, p); code != 3 || len(in) == 0 {
 		t.Fatalf("a program without a manifest beside a .local folder: code %d, want 3, and it loaded %q from there, so this test shows nothing", code, in)

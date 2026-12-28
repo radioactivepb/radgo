@@ -210,7 +210,8 @@ func ffmpegMarks(t testing.TB, path string) []marks {
 	var m marks
 	long := false
 	// ffmpeg looks into the file before it decodes; the last decoder counts.
-	if i := strings.LastIndex(out, "Press [q]"); i >= 0 {
+	// Newer ones say "Press [q]" only once they decode.
+	if i := strings.LastIndex(out, "Stream mapping:"); i >= 0 {
 		out = out[i:]
 	}
 	flush := func() {

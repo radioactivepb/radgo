@@ -49,6 +49,7 @@ var clips = []clip{
 		return 176, 144
 	}},
 	{name: "h265.mp4", bits: 8, size: fixed(150, 98)},
+	{name: "h265-full.mp4", bits: 8, size: fixed(128, 96), color: media.ColorInfo{FullRange: true}},
 	{name: "h265-10.mp4", bits: 10, size: fixed(144, 96), color: media.ColorInfo{Primaries: 9, Transfer: 16, Matrix: 9}},
 	{name: "vp9.webm", bits: 8, size: fixed(150, 98)},
 	{name: "vp9-10.mp4", bits: 10, size: fixed(144, 96)},

@@ -1,0 +1,97 @@
+package decode_test
+
+import (
+	"runtime"
+	"testing"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/video"
+	"git.radon.win/radon/radgo/radlib/video/decode"
+)
+
+// The pictures of a decoder that draws with Direct3D 11 are read back through
+// textures. WARP has no video unit, so the MFT decodes on the processor, into
+// the device's textures.
+func TestWindowsTextures(t *testing.T) {
+	decode.UseWARP(t)
+	forClips(t, func(t *testing.T, f *file) {
+		d := open(t, f, nil)
+		if !d.Info().Hardware {
+			t.Skipf("the decoder takes no device: %+v", d.Info())
+		}
+		t.Logf("%+v", d.Info())
+		check(t, d, f, f.packets)
+		check(t, d, f, f.packets)
+		for range 2 {
+			feed(t, d, f.packets[:len(f.packets)/2], func(v *video.Frame) { v.Release() })
+			if err := d.Reset(); err != nil {
+				t.Fatal(err)
+			}
+			check(t, d, f, f.packets)
+		}
+	})
+}
+
+// ends waits for the decoder's thread to end, while the garbage collector
+// finds what nobody holds.
+func ends(t *testing.T, alive func() bool) {
+	t.Helper()
+	for end := time.Now().Add(20 * time.Second); alive(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the decoder's thread does not end")
+		}
+		runtime.GC()
+	}
+}
+
+// The thread stays after Close as long as frames hold memory of the decoder,
+// and ends when they are released or found by the garbage collector.
+func TestWindowsGiveBack(t *testing.T) {
+	forClips(t, func(t *testing.T, f *file) {
+		open(t, f, nil).Close()
+		for _, o := range []decode.Options{{}, {OnlySoftware: true}} {
+			d, err := decode.Open(f.track, &o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			alive, loans := decode.Session(d)
+			var frames []*video.Frame
+			keep := func(v *video.Frame) { frames = append(frames, v) }
+			feed(t, d, f.packets, keep)
+			drain(t, d, keep)
+			held := loans()
+			t.Logf("%+v: %d of %d frames hold memory of the decoder", d.Info(), held, len(frames))
+			d.Close()
+			if held > 0 && !alive() {
+				t.Fatal("the thread ended while frames hold its memory")
+			}
+			// Half are released, the others dropped.
+			for i := 0; i < len(frames); i += 2 {
+				frames[i].Release()
+				frames[i].Release() // once too often does no harm
+			}
+			frames = nil
+			ends(t, alive)
+			if n := loans(); n != 0 {
+				t.Errorf("%d loans left", n)
+			}
+		}
+	})
+}
+
+// A Decoder that is dropped without Close is closed by the garbage collector.
+func TestWindowsDropped(t *testing.T) {
+	forClips(t, func(t *testing.T, f *file) {
+		open(t, f, nil).Close()
+		alive := func() func() bool {
+			d, err := decode.Open(f.track, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			alive, _ := decode.Session(d)
+			feed(t, d, f.packets[:8], func(*video.Frame) {})
+			return alive
+		}()
+		ends(t, alive)
+	})
+}

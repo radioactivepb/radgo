@@ -65,6 +65,8 @@ type lane struct {
 	begun   bool  // first is set
 	moved   bool  // seek was called
 	told    bool  // apart was called
+	count   int   // packets that ReadPacket returned
+	time    int64 // PTS of the last one
 	err     error // for good, unlike that of the feed
 
 	// seek is what Seek does; nil for a file that can't seek.
@@ -425,7 +427,17 @@ func (l *lane) ReadPacket() (media.Packet, error) {
 	l.items = l.items[1:]
 	f.bytes -= len(it.p.Data)
 	f.need.Signal()
+	if it.err == nil {
+		l.count, l.time = l.count+1, it.p.PTS
+	}
 	return it.p, it.err
+}
+
+// last returns how many packets were taken, and the time of the last one.
+func (l *lane) last() (count int, pts int64) {
+	l.f.mu.Lock()
+	defer l.f.mu.Unlock()
+	return l.count, l.time
 }
 
 // begin returns the time of the first packet, or 0 if none was read.

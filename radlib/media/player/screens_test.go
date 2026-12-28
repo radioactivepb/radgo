@@ -79,7 +79,7 @@ func TestPictures(t *testing.T) {
 	// One that began long before the key frame of a seek.
 	synctest.Test(t, func(t *testing.T) {
 		m := film{fps: 25, gop: 25, frames: 500, shows: []show{{from: 5000, x: 1, y: 1, w: 9, h: 9}, {from: 12000}}}
-		p := newPlayer(&Options{Audio: Off, Subtitle: 5})
+		p := silentPlayer(&Options{Audio: Off, Subtitle: 5})
 		p.decoder, p.can = (&numbers{}).open, true
 		p.again = func() (media.Demuxer, error) { return m.demuxer(), nil }
 		p, err := p.start(m.demuxer())

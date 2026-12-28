@@ -107,12 +107,21 @@ var soundTracks = map[string]func(d media.Demuxer, id int) (audio.Decoder, error
 		return decoder(vorbis.NewTrackReader(d, id, nil))
 	},
 	media.CodecFLAC: func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(flac.NewTrackReader(d, id, nil)) },
-	media.CodecMP3:  func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(mp3.NewTrackReader(d, id, nil)) },
+	media.CodecMP3:  mpegTrack,
+	"mp2":           mpegTrack,
+	"mp1":           mpegTrack,
+	"A_MPEG/L2":     mpegTrack,
+	"A_MPEG/L1":     mpegTrack,
 	media.CodecALAC: func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(alac.NewTrackReader(d, id, nil)) },
 	media.CodecAAC:  func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(aac.NewTrackReader(d, id, nil)) },
 	media.CodecAC3:  func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(ac3.NewTrackReader(d, id, nil)) },
 	media.CodecEAC3: func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(ac3.NewTrackReader(d, id, nil)) },
 	media.CodecPCM:  func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(wav.NewTrackReader(d, id, nil)) },
+}
+
+// mpegTrack opens a track of any layer of MPEG audio.
+func mpegTrack(d media.Demuxer, id int) (audio.Decoder, error) {
+	return decoder(mp3.NewTrackReader(d, id, nil))
 }
 
 // openSoundTrack returns the decoder of a sound track of d.

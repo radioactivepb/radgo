@@ -1,6 +1,6 @@
 //go:build amd64 || arm64
 
-package vorbis
+package mdct
 
 import (
 	"math"
@@ -14,10 +14,10 @@ import (
 // multiplications and additions, up to rounding.
 func TestButterflies(t *testing.T) {
 	rng := rand.New(rand.NewPCG(1, 1))
-	random := func(n int) []cpx {
-		x := make([]cpx, n)
+	random := func(n int) []Cpx {
+		x := make([]Cpx, n)
 		for i := range x {
-			x[i] = cpx{rng.Float32()*2 - 1, rng.Float32()*2 - 1}
+			x[i] = Cpx{rng.Float32()*2 - 1, rng.Float32()*2 - 1}
 		}
 		return x
 	}
@@ -30,11 +30,11 @@ func TestButterflies(t *testing.T) {
 	for n := 8; n <= 2048; n *= 2 {
 		for h := 4; h < n; h *= 2 {
 			got, w := random(n+1), random(h) // one past the end stays
-			want := append([]cpx(nil), got...)
+			want := append([]Cpx(nil), got...)
 			butterflies(got[:n], w)
 			butterfliesGo(want[:n], w)
 			for i := range want {
-				if !same(got[i].re, want[i].re) || !same(got[i].im, want[i].im) {
+				if !same(got[i].Re, want[i].Re) || !same(got[i].Im, want[i].Im) {
 					t.Fatalf("%d points, %d roots: value %d is %v, not %v", n, h, i, got[i], want[i])
 				}
 			}

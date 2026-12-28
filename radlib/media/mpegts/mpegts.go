@@ -272,40 +272,32 @@ func (rd *Reader) setup(s *stream) {
 // their ends are in the stream. Times count from the earliest timestamp at
 // the start of the stream.
 func (rd *Reader) ReadPacket() (media.Packet, error) {
-	var held []media.Packet
+	var held []media.Packet // as they are in the queue
+	size := 0               // bytes of held
 	for {
 		for len(rd.queue) > 0 {
 			p := rd.queue[0]
 			rd.queue = rd.queue[1:]
-			p.PTS -= rd.start
-			p.DTS -= rd.start
 			if rd.firstTrack != 0 {
 				if p.Track != rd.firstTrack {
 					held = append(held, p)
+					size += len(p.Data)
 					continue
 				}
-				if p.PTS < rd.from {
+				if p.PTS-rd.start < rd.from {
 					continue
 				}
 				rd.firstTrack = 0
-				// The others follow it.
-				for _, q := range slices.Backward(held) {
-					q.PTS += rd.start
-					q.DTS += rd.start
-					rd.queue = append([]media.Packet{q}, rd.queue...)
-				}
-				return p, nil
+				rd.queue = append(held, rd.queue...) // the others follow it
 			}
+			p.PTS -= rd.start
+			p.DTS -= rd.start
 			return p, nil
 		}
-		if rd.eof && len(held) > 0 {
-			// The track never came: give the others.
+		if len(held) > 0 && (rd.eof || rd.fail != nil || len(held) > maxHeld || size > maxHeldBytes) {
+			// The track does not come: give the others.
 			rd.firstTrack = 0
-			for i := range held {
-				held[i].PTS += rd.start
-				held[i].DTS += rd.start
-			}
-			rd.queue, held = held, nil
+			rd.queue, held, size = held, nil, 0
 			continue
 		}
 		if rd.fail != nil {
@@ -316,20 +308,18 @@ func (rd *Reader) ReadPacket() (media.Packet, error) {
 		if rd.eof {
 			return media.Packet{}, io.EOF
 		}
-		if len(held) > 1<<14 {
-			rd.firstTrack = 0
-			for i := range held {
-				held[i].PTS += rd.start
-				held[i].DTS += rd.start
-			}
-			rd.queue, held = held, nil
-			continue
-		}
 		if err := rd.step(); err != nil {
 			return media.Packet{}, err
 		}
 	}
 }
+
+// maxHeld and maxHeldBytes bound the packets that wait after a Seek for the
+// first one of its track.
+const (
+	maxHeld      = 1 << 14
+	maxHeldBytes = 64 << 20
+)
 
 // step reads one transport packet.
 func (rd *Reader) step() error {
@@ -514,13 +504,30 @@ func (rd *Reader) flush(s *stream) {
 	case kindAC3:
 		rd.sounds(s, frames.AC3, data, pts, timed)
 		return
+	case kindMPEGVideo:
+		rd.mpegPictures(s, data, pts, dts)
+		return
 	}
-	p := media.Packet{Track: id, PTS: pts, DTS: dts, Key: true, Pos: s.pesPos, Data: bytes.Clone(data)}
-	if s.kind == kindMPEGVideo {
-		p.Key = mpegPicture(&rd.tracks[s.idx], data)
+	rd.queue = append(rd.queue, media.Packet{Track: id, PTS: pts, DTS: dts, Key: true, Pos: s.pesPos, Data: bytes.Clone(data)})
+}
+
+// mpegPictures makes packets of MPEG-1 or MPEG-2 video: one for each frame,
+// with both its fields if they are coded apart and arrive together.
+func (rd *Reader) mpegPictures(s *stream, data []byte, pts, dts int64) {
+	for n := 0; len(data) > 0; n++ {
+		unit := data
+		if n < 64 {
+			unit = data[:mpegFrame(data)]
+		}
+		data = data[len(unit):]
+		p := media.Packet{
+			Track: rd.tracks[s.idx].ID, PTS: pts, DTS: dts,
+			Key: mpegPicture(&rd.tracks[s.idx], unit), Pos: s.pesPos, Data: bytes.Clone(unit),
+		}
 		s.ready = s.ready || p.Key
+		rd.queue = append(rd.queue, p)
+		pts, dts = pts+s.duration, dts+s.duration
 	}
-	rd.queue = append(rd.queue, p)
 }
 
 // pictures makes packets of H.264 or H.265: one for each access unit, which
@@ -633,15 +640,46 @@ func syncStart(k streamKind) byte {
 	return 0xff
 }
 
-// mpegPicture reports whether a packet of MPEG-1 or MPEG-2 video starts with
-// a picture that needs no other, and takes the size from a sequence header.
+// mpegFrame returns how many bytes of data are the first frame: up to the
+// start code of the sequence header, group or picture that follows it. The
+// second field of a frame stays with the first.
+func mpegFrame(data []byte) int {
+	pictures, fields := 0, false
+	for at := 0; ; {
+		i := bytes.Index(data[at:], []byte{0, 0, 1})
+		if i < 0 || at+i+3 >= len(data) {
+			return len(data)
+		}
+		at += i
+		switch c := data[at+3]; {
+		case c == 0x00: // a picture
+			if pictures > 0 && !fields {
+				return at
+			}
+			pictures, fields = pictures+1, false
+		case c == 0xb5 && at+6 < len(data) && data[at+4]>>4 == 8:
+			// The picture coding extension: a structure other than 3
+			// is one field of a frame.
+			if data[at+6]&3 != 3 && pictures == 1 {
+				fields = true
+			}
+		case (c == 0xb3 || c == 0xb8) && pictures > 0 && !fields:
+			return at
+		}
+		at += 3
+	}
+}
+
+// mpegPicture reports whether a frame of MPEG-1 or MPEG-2 video starts with a
+// picture that needs no other, and takes the size from a sequence header.
 func mpegPicture(t *media.Track, data []byte) (key bool) {
+	first := true
 	annexb.Units(data, func(n []byte) {
 		switch {
 		case n[0] == 0xb3 && len(n) >= 4 && t.Width == 0:
 			t.Width, t.Height = int(n[1])<<4|int(n[2])>>4, int(n[2]&15)<<8|int(n[3])
-		case n[0] == 0 && len(n) >= 3:
-			key = key || n[2]>>3&7 == 1
+		case n[0] == 0 && len(n) >= 3 && first:
+			first, key = false, n[2]>>3&7 == 1
 		}
 	})
 	return key

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/aac"
 	"git.radon.win/radon/radgo/radlib/media/aiff"
 	"git.radon.win/radon/radgo/radlib/media/alac"
 	"git.radon.win/radon/radgo/radlib/media/audio/dsp"
@@ -22,7 +23,7 @@ import (
 // or not, matches media.ErrTooLarge, and the containers' sentinels stay
 // distinct from each other.
 func TestErrTooLarge(t *testing.T) {
-	all := []error{matroska.ErrTooLarge, mp4.ErrTooLarge, ogg.ErrTooLarge, tags.ErrTooLarge, flac.ErrTooLarge, wav.ErrTooLarge, dsp.ErrTooLarge, aiff.ErrTooLarge, alac.ErrTooLarge, caf.ErrTooLarge}
+	all := []error{matroska.ErrTooLarge, mp4.ErrTooLarge, ogg.ErrTooLarge, tags.ErrTooLarge, flac.ErrTooLarge, wav.ErrTooLarge, dsp.ErrTooLarge, aiff.ErrTooLarge, aac.ErrTooLarge, alac.ErrTooLarge, caf.ErrTooLarge}
 	for i, e := range all {
 		if !errors.Is(e, media.ErrTooLarge) || !errors.Is(fmt.Errorf("x: %w", e), media.ErrTooLarge) {
 			t.Errorf("%v does not match media.ErrTooLarge", e)

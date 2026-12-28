@@ -1,8 +1,8 @@
 //go:build amd64 || arm64
 
-package vorbis
+package mdct
 
 // butterflies is butterfliesGo.
 //
 //go:noescape
-func butterflies(z, w []cpx)
+func butterflies(z, w []Cpx)

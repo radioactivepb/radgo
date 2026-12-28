@@ -434,25 +434,9 @@ func readDesktopCorners(getenv func(string) string, read func(string) ([]byte, e
 // ones are round from Plasma 6.5 on,
 // where the user can turn them off.
 func kdeCorners(getenv func(string) string, read func(string) ([]byte, error)) wlRadii {
-	config := append([]string{orElse(getenv("XDG_CONFIG_HOME"), filepath.Join(getenv("HOME"), ".config"))},
-		strings.Split(orElse(getenv("XDG_CONFIG_DIRS"), "/etc/xdg"), ":")...)
-	// value looks a setting up, in the user's file first.
-	value := func(file, group, key, unset string) string {
-		for _, dir := range config {
-			if !filepath.IsAbs(dir) {
-				continue
-			}
-			if data, err := read(filepath.Join(dir, file)); err == nil {
-				if v, ok := kconfigValue(data, group, key); ok {
-					return v
-				}
-			}
-		}
-		return unset
-	}
-	const deco = "org.kde.kdecoration2" // also in Plasma 6
-	if value("kwinrc", deco, "library", "org.kde.breeze") != "org.kde.breeze" ||
-		value("kwinrc", deco, "NoPlugin", "false") == "true" {
+	value := kdeSettings(getenv, read)
+	if value("kwinrc", kdeDecoration, "library", "org.kde.breeze") != "org.kde.breeze" ||
+		value("kwinrc", kdeDecoration, "NoPlugin", "false") == "true" {
 		return wlRadii{}
 	}
 	switch major, minor := plasmaVersion(getenv, read); {
@@ -465,6 +449,30 @@ func kdeCorners(getenv func(string) string, read func(string) ([]byte, error)) w
 		return wlRadii{top: 5}
 	}
 	return wlRadii{5, 5}
+}
+
+// kdeDecoration is the group of KWin's settings for title bars, also in
+// Plasma 6.
+const kdeDecoration = "org.kde.kdecoration2"
+
+// kdeSettings returns a function that looks a setting of KDE's up, in the
+// user's file first.
+func kdeSettings(getenv func(string) string, read func(string) ([]byte, error)) func(file, group, key, unset string) string {
+	config := append([]string{orElse(getenv("XDG_CONFIG_HOME"), filepath.Join(getenv("HOME"), ".config"))},
+		strings.Split(orElse(getenv("XDG_CONFIG_DIRS"), "/etc/xdg"), ":")...)
+	return func(file, group, key, unset string) string {
+		for _, dir := range config {
+			if !filepath.IsAbs(dir) {
+				continue
+			}
+			if data, err := read(filepath.Join(dir, file)); err == nil {
+				if v, ok := kconfigValue(data, group, key); ok {
+					return v
+				}
+			}
+		}
+		return unset
+	}
 }
 
 // plasmaVersion returns the version in the file that starts the session. In a

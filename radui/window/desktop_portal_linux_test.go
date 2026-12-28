@@ -24,6 +24,7 @@ type heldPortal struct {
 	heldAtFC int             // len(held) when the first FileChooser call came
 	free     bool            // answer Settings reads at once from now on
 	lastOpts map[string]any  // options of the last FileChooser call
+	buttons  string          // GNOME's button-layout, if any
 }
 
 func newHeldPortal(t *testing.T) *heldPortal {
@@ -102,6 +103,8 @@ func (h *heldPortal) answer(m *dbus.Message) {
 	vs, _ := m.Values()
 	if len(vs) == 2 && vs[1] == "color-scheme" {
 		h.bus.ReplyValues(m, "v", dbus.Variant{Sig: "u", Value: uint32(1)})
+	} else if len(vs) == 2 && vs[1] == buttonLayoutKey && h.buttons != "" {
+		h.bus.ReplyValues(m, "v", dbus.Variant{Sig: "s", Value: h.buttons})
 	} else {
 		h.bus.ReplyError(m, "org.freedesktop.portal.Error.NotFound")
 	}

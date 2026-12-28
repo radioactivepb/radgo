@@ -1,12 +1,16 @@
 package vorbis
 
-import "math"
+import (
+	"math"
+
+	"git.radon.win/radon/radgo/radlib/media/internal/mdct"
+)
 
 // decoder turns packets into samples (section 4.3).
 type decoder struct {
 	id    ident
 	setup *setup
-	mdct  [2]*mdct
+	mdct  [2]*mdct.MDCT
 	slope [2][]float32
 	// r reads the packet at hand. It is kept here because the floors, to
 	// which it is passed through an interface, would put a new one on the
@@ -42,7 +46,7 @@ func newDecoder(id ident, s *setup) *decoder {
 			d.mdct[1], d.slope[1] = d.mdct[0], d.slope[0]
 			break
 		}
-		d.mdct[i], d.slope[i] = newMDCT(n), slope(n)
+		d.mdct[i], d.slope[i] = mdct.New(n), slope(n)
 	}
 	most := id.blocks[1] / 2
 	planes := func(n int) [][]float32 {
@@ -154,7 +158,7 @@ func (d *decoder) decode(p []byte) verdict {
 		if d.silent[ch] || v == loud {
 			clear(d.block[:half])
 		} else {
-			d.mdct[size].inverse(d.block[:half], s[:half])
+			d.mdct[size].Inverse(d.block[:half], s[:half])
 		}
 		if d.last > 0 {
 			d.join(d.out[ch], d.tail[ch][:d.last/4], d.block[:half/2])

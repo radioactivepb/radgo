@@ -41,6 +41,12 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - radlib/media/audio/dsp (Experimental): Tap, Spectrum and Levels for level meters and visualizers that match what is heard (#712).
 - radlib/media/alac (Experimental): New package, an Apple Lossless decoder: 16 to 32 bits, 1 to 8 channels, exact seeks. media.CodecALAC, and Track.ExactEnd (Experimental), which says that Duration is exact to the sample (#717).
 - radlib/media/mp4, media/matroska, media/caf: Apple Lossless tracks, which mp4 also writes; mp4 reads files with their index in front from a plain io.Reader (#717).
+- media/subtitle (Experimental): SRT, WebVTT and ASS/SSA subtitles, from files and from tracks of video files, as timed cues (#720).
+- media: Chapter, Track.Forced and the codec names CodecAC3, CodecEAC3 and CodecASS (Experimental, #720).
+- media/mp4, media/matroska: Chapters gives a file's chapters; media/mp4 also has the movie's Title (Experimental, #720).
+- media/mpegts (Experimental): MPEG transport streams (.ts, .m2ts and the segments of HTTP live streams), with seeking (#720).
+- media/aac (Experimental): AAC sound: AAC-LC, HE-AAC and HE-AAC v2, mono to 7.1, from .m4a, .mp4, .caf and .aac files and from the tracks of videos, with exact seeks (#718).
+- media/player (Experimental): plays video and sound files in a few lines: it decodes ahead, plays the sound and gives the picture that belongs to the moment, with exact and fast seeking, single steps, speed, volume and choice of tracks (#721).
 
 #### Changed
 
@@ -53,6 +59,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - radlib/media/mp4: Uncompressed tracks have the codec "pcm" with Track.PCM set, no longer the file's own names "sowt", "twos" and so on, and their packets hold up to 1,024 frames, so long ones open and read far faster (#716).
 - radlib/image/gfx: DrawImage on a Surface is much faster, with the same pixels: an opaque 1080p copy takes 0.2 ms instead of 6.7, a 1080p to 4K draw 7 ms instead of 217 on four cores (#714).
 - radlib/media/audio/dsp: Resampler is about 6 times as fast (#712).
+- media/mp4: Track.Default says what the file says, where it was always true; track titles, language tags such as "pt-BR" and the languages of QuickTime files are read; chapter tracks are data tracks, no longer subtitles; TTML tracks are no longer called "text" (#720).
+- media/matroska: ASS, AC-3 and E-AC-3 tracks have the codec names "ass", "ac3" and "eac3", where they had Matroska's own IDs; the forced flag is read and written (#720).
 
 #### Fixed
 
@@ -69,11 +77,15 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - window (Experimental): `Options.Corners` and `Window.SetCorners` make a window's corners square or round, where the system can (#701).
 - widget (Experimental): `TitleBar.SetWindowButtons` and `WindowButtons` give the title bar the app's own window buttons, or its own three in another order (#704).
 - gfx/effect (Experimental): New package: moving pictures from small programs in the language of WebGL and Shadertoy (a part of GLSL ES 3.00), for music visualizers and animated backgrounds. Layers can read their own last picture; uniforms, rows of data such as a spectrum, and pictures come from the app. The processor draws them for now, in fewer pixels when a frame would take too long (#709).
+- window: App.TitleButtons and TitleButtonsEvent say which buttons the desktop's title bars have, and where (Experimental, #722).
+- widget: TitleBar.ButtonSide and TitleBar.Buttons choose the side and the buttons of a title bar in one line each (Experimental, #722).
+- widget/videoview (Experimental): View, a widget that shows a player's video, or pictures of the app's own, at the pace of the display, and keeps the screen on meanwhile (#721).
 
 #### Changed
 
 - window: a window whose title bar the app draws, or that has none, gets round corners where the desktop's own windows have them: on Windows 11, and on Wayland under GNOME and under KDE Plasma with Breeze (#701). `Options.Corners` keeps them square.
 - widget: `TitleBar` keeps its window buttons at the end of the bar without a Spacer too (#701).
+- widget: TitleBar's window buttons follow the desktop's setting on KDE and GNOME. GNOME, left as it comes, has a close button only (#722).
 
 #### Fixed
 

@@ -84,7 +84,9 @@ const (
     CodecAAC    = "aac"
     CodecALAC   = "alac" // Apple Lossless
     CodecMP3    = "mp3"
-    CodecPCM    = "pcm" // see Track.PCM
+    CodecAC3    = "ac3"  // AC-3 (Dolby Digital)
+    CodecEAC3   = "eac3" // E-AC-3 (Dolby Digital Plus)
+    CodecPCM    = "pcm"  // see Track.PCM
     CodecAV1    = "av1"
     CodecVP8    = "vp8"
     CodecVP9    = "vp9"
@@ -93,6 +95,7 @@ const (
     CodecTheora = "theora"
     CodecWebVTT = "webvtt"
     CodecText   = "text" // plain UTF-8 subtitles (S_TEXT/UTF8, tx3g)
+    CodecASS    = "ass"  // ASS and SSA subtitles
 )
 ```
 

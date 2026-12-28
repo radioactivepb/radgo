@@ -236,7 +236,8 @@
 // buttons). SetTitleBarAreas tells the window which parts of the
 // content move it (TitleBarDrag), which are the app's controls, and
 // which is its maximize button (Snap Layouts on Windows 11), and
-// SystemButtons where macOS keeps its traffic lights. Package widget's
+// SystemButtons where macOS keeps its traffic lights. App.TitleButtons says
+// which buttons the desktop's own title bars have, and where. Package widget's
 // TitleBar does all of this. The areas are checked on Wayland against a
 // fake compositor and on X11 against Xvfb; on macOS only a press on a
 // title bar button is tested, and on Windows Snap Layouts has no test.

@@ -229,6 +229,7 @@ How the loop behaves:
 | `DragEndEvent` | A drag the app started with `StartDrag` ended. |
 | `IMEEvent` | Input method composition: preedit text, a commit, or text around the caret to delete. Enable it with `EnableTextInput`. |
 | `AppearanceEvent` | The desktop's dark or light preference, accent colour or contrast, soon after start and on every change. `Target` is nil. |
+| `TitleButtonsEvent` | The buttons of the desktop's title bars changed (`App.TitleButtons`). `Target` is nil. |
 | `FileDialogEvent` | The answer to `ShowFileDialog`. |
 
 Events the app sends itself with `App.Post`, from any goroutine, come out

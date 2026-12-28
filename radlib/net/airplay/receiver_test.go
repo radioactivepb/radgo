@@ -35,6 +35,7 @@ type receiver struct {
 	buf      bool         // it takes a buffered stream
 	noBuf    bool         // but says no
 	noAnchor int          // how many anchors it refuses
+	swallow  int          // how many it takes without playing
 	ptp      *ptpListener // as HomePods do on OS 27, it takes no other clock if set
 
 	mu        sync.Mutex
@@ -364,6 +365,11 @@ func (r *receiver) serve(c net.Conn) {
 				a.frame, a.clock = uint32(in["rtpTime"].(int64)), in["networkTimeTimelineID"].(int64)
 				frac := uint64(in["networkTimeFrac"].(int64))
 				a.unix = in["networkTimeSecs"].(int64)*1e9 + int64((frac>>32)*1e9>>32)
+			}
+			if a.rate == 1 {
+				if r.swallow--; r.swallow < 0 {
+					r.flags |= flagPlaying
+				}
 			}
 			r.with(func() { r.anchors = append(r.anchors, a) })
 		case "FLUSHBUFFERED ":

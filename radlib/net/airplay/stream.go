@@ -284,6 +284,10 @@ type buffered struct {
 	settled bool  // the speaker knew that clock then
 	retry   *time.Timer
 	refused int // anchors in a row
+
+	check   time.Time // when to look whether it plays, if not zero
+	starts  int       // that it swallowed
+	started bool      // it was seen playing, or there is no telling
 }
 
 const (
@@ -293,12 +297,46 @@ const (
 	anchorRetry = 250 * time.Millisecond
 	anchorTries = 40 // 10 s; without an anchor it stays silent
 
+	startCheck = 500 * time.Millisecond // after an anchor
+	startTries = 4
+
 	seqMask = 1<<23 - 1
 )
+
+// checkStart has a HomePod that swallowed the start get another anchor. It says
+// yes to one that comes before it is ready, and plays nothing. The only sign is
+// that flagPlaying stays off, which goes on within 0.4 s of a good anchor.
+func (sp *Speaker) checkStart(ctx context.Context) error {
+	b := &sp.buf
+	b.mu.Lock()
+	due := !b.check.IsZero() && b.playing && !time.Now().Before(b.check)
+	b.mu.Unlock()
+	if !due {
+		return nil
+	}
+	flags, err := getFlags(ctx, sp.c)
+	var refused *statusError
+	if err != nil && !errors.As(err, &refused) {
+		return err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.check = time.Time{}
+	if b.started = err != nil || flags&flagPlaying != 0 || b.starts >= startTries; b.started {
+		return nil
+	}
+	b.starts++
+	b.epoch = -1 // it knows nothing
+	sp.s.trace("%s: it swallowed start %d, flags %#x", sp.dev.Name, b.starts, flags)
+	return nil
+}
 
 // keepAnchor tells the speaker which frame is heard when, if that is new. The
 // error is one of the connection, or that the speaker keeps refusing.
 func (sp *Speaker) keepAnchor(ctx context.Context) error {
+	if err := sp.checkStart(ctx); err != nil {
+		return err
+	}
 	s := sp.s
 	b := &sp.buf
 	s.mu.Lock()
@@ -358,6 +396,10 @@ func (sp *Speaker) keepAnchor(ctx context.Context) error {
 			return err
 		}
 		b.mu.Lock()
+		if !b.started && sp.dev.Kind() == HomePod {
+			b.check = time.Now().Add(startCheck)
+			time.AfterFunc(startCheck, sp.ask)
+		}
 		b.refused = 0
 		b.mu.Unlock()
 		playing = true

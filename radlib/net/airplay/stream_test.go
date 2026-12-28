@@ -324,6 +324,25 @@ func TestAnchorWaits(t *testing.T) {
 	}
 }
 
+// TestStartSwallowed has one that says yes to two anchors and doesn't play.
+func TestStartSwallowed(t *testing.T) {
+	s, b, _ := musicSender(t, Options{})
+	b.swallow = 2
+	connectTo(t, s, b, 1)
+	_, _ = s.Write(ramp(1, 5*SampleRate))
+	b.waitFor("three anchors", func() bool { return len(b.anchors) == 3 })
+	time.Sleep(2 * startCheck)
+	b.with(func() {
+		if len(b.anchors) != 3 {
+			t.Errorf("%d anchors, though it plays", len(b.anchors))
+		}
+		x, y := b.anchors[0], b.anchors[2]
+		if d := y.unix - x.unix - int64(y.frame-x.frame)*1e9/SampleRate; abs(d) > 1e6 {
+			t.Errorf("the sound moved by %v", time.Duration(d))
+		}
+	})
+}
+
 // TestAnchorRepeated has one that is so late that Connect didn't wait.
 func TestAnchorRepeated(t *testing.T) {
 	b := newReceiver(t)

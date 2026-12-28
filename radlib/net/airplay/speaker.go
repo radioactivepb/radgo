@@ -247,7 +247,11 @@ func connect(ctx context.Context, s *Sender, d Device, peer *homekit.Peer, volum
 }
 
 const (
-	settledAsks = 2 // questions for the time until a speaker knows our clock
+	// settledAsks is how many questions for the time a speaker asks until it
+	// surely knows our clock. A HomePod asks 8 in a second. In 14 tries it
+	// swallowed an anchor up to 260 ms after the first question, and played
+	// from 280 ms on.
+	settledAsks = 5
 	settleWait  = 2 * time.Second
 )
 

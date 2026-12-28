@@ -111,12 +111,11 @@
 // manager owns (/usr but not /usr/local; a .deb or .rpm that installs
 // under /opt is not noticed, so leave Elevate nil in that build).
 //
-// The new program has the old one's group and mode, and on Windows the
-// access list of its folder; entries given to the old file alone are not
-// carried over. While a caller's session lasts, at most an hour, no other
-// update gets in. On Windows an update fails, and changes nothing, while
-// somebody holds the program's file open in a way that keeps it from being
-// renamed, and two files stay beside the program: the lock file, and the
+// The new program has the old one's group and mode, and on Windows its
+// access list. While a caller's session lasts, at most an hour, no other
+// update gets in. On Windows an update fails or waits, and changes nothing,
+// while somebody holds the program's file open in a way that keeps it from
+// being renamed, and two files stay beside the program: the lock file, and the
 // old program until the next restart. If the channel breaks at the very
 // end, Apply can report an error although the update is in place; the next
 // start then runs the new version.

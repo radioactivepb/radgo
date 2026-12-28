@@ -118,7 +118,6 @@ func (e *statusError) Unwrap() error {
 // control is the connection that requests go over, one at a time.
 type control struct {
 	conn    net.Conn
-	name    string               // the sender's, to show
 	client  string               // headers that name this sender; HomePods ignore requests without
 	trace   func(string, ...any) // may be nil
 	url     string               // of the session
@@ -131,7 +130,7 @@ type control struct {
 	broken error
 }
 
-func dialControl(ctx context.Context, d Device, name string) (*control, error) {
+func dialControl(ctx context.Context, d Device) (*control, error) {
 	conn, err := dialAny(ctx, d.addrs())
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
@@ -139,17 +138,7 @@ func dialControl(ctx context.Context, d Device, name string) (*control, error) {
 	var b [12]byte
 	rand.Read(b[:])
 	client := fmt.Sprintf("DACP-ID: %X\r\nActive-Remote: %d\r\nClient-Instance: %X\r\n", b[:8], binary.BigEndian.Uint32(b[8:]), b[:8])
-	return &control{conn: conn, name: headerSafe(name), client: client, br: bufio.NewReader(conn), w: conn}, nil
-}
-
-// headerSafe is s without what would end a header line.
-func headerSafe(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r < ' ' || r == 0x7f {
-			return -1
-		}
-		return r
-	}, s)
+	return &control{conn: conn, client: client, br: bufio.NewReader(conn), w: conn}, nil
 }
 
 // dialAny is the first connection that any of the addresses gives. Each
@@ -225,7 +214,7 @@ func (c *control) do(ctx context.Context, method, url, ctype string, body []byte
 
 	c.cseq++
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "%s %s RTSP/1.0\r\nCSeq: %d\r\nUser-Agent: %s\r\nX-Apple-Client-Name: %s\r\n%s", method, url, c.cseq, userAgent, c.name, c.client)
+	fmt.Fprintf(&b, "%s %s RTSP/1.0\r\nCSeq: %d\r\nUser-Agent: %s\r\n%s", method, url, c.cseq, userAgent, c.client)
 	for _, h := range extra {
 		b.WriteString(h + "\r\n")
 	}

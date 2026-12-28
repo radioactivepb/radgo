@@ -51,6 +51,8 @@ Package map
                BSD-3-Clause (section 25)
   radlib/net/airplay  PipeWire's RAOP module, for what is sent to a speaker
                MIT (section 26)
+  radlib/net/airplay  airplay-cli (PTP messages, sync packets, timing peers)
+               Apache-2.0 (section 27)
   radlib/media/vorbis  floor1_inverse_dB_table of the Vorbis I specification
                (Xiph.Org), numbers only, no code, no notice required
   radlib/image/svg  resvg test files and subsets of Noto Sans, M PLUS 1p
@@ -1006,6 +1008,30 @@ of PipeWire (https://pipewire.org), which is under the MIT License:
     LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
+
+27. airplay-cli (radlib/net/airplay)
+------------------------------------
+
+Parts of radlib/net/airplay are translated to Go and adapted from
+src/ap2_ptp.c and src/ap2_client.c of Music Assistant's airplay-cli
+(https://github.com/music-assistant/airplay-cli, commit 30e4441):
+
+  ptp.go      the PTP messages that are sent (Announce, Signaling, Sync,
+              Follow_Up), when they are sent, and the answers to requests
+  stream.go   the sync packets, and the anchor of a buffered stream
+  speaker.go  the description of the timing peers
+
+They were changed: rewritten in Go, restructured, and combined with a clock
+that follows speakers, which is not from airplay-cli.
+
+Both source files carry the header:
+
+    Copyright (C) 2024-2026 Music Assistant Contributors
+    SPDX-License-Identifier: Apache-2.0
+
+The full Apache License 2.0 text is in LICENSES/Apache-2.0.txt. Other parts
+of airplay-cli are under the GNU General Public License; none of them is
+used.
 
 
 Part 2: radui

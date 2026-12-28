@@ -108,7 +108,7 @@ type Pairing struct {
 // StartPairing has the speaker show a PIN. Pass it to Finish within about
 // half a minute, or Close. The errors match ErrUnreachable or ErrRefused.
 func StartPairing(ctx context.Context, d Device, id *homekit.Identity) (*Pairing, error) {
-	c, err := dialControl(ctx, d, id.ID)
+	c, err := dialControl(ctx, d)
 	if err != nil {
 		return nil, err
 	}

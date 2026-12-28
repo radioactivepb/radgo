@@ -1,3 +1,7 @@
+// Parts of this file are translated to Go and changed from src/ap2_client.c of
+// airplay-cli, Copyright (C) 2024-2026 Music Assistant Contributors,
+// Apache-2.0. See NOTICE, section 27.
+
 package airplay
 
 import (
@@ -112,7 +116,7 @@ func (sp *Speaker) Clock() string {
 }
 
 func connect(ctx context.Context, s *Sender, d Device, peer *homekit.Peer, volume float64) (_ *Speaker, err error) {
-	c, err := dialControl(ctx, d, s.opt.Name)
+	c, err := dialControl(ctx, d)
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +232,7 @@ func connect(ctx context.Context, s *Sender, d Device, peer *homekit.Peer, volum
 		}
 		sp.clock.offer(remote)
 	}
-	// Last, as some speakers forget a volume set earlier.
+	// Last, so that a speaker that couldn't be set up keeps its volume.
 	if err := sp.sendVolume(ctx, volume); err != nil {
 		if !errors.As(err, &se) {
 			return nil, err
@@ -296,7 +300,7 @@ func (sp *Speaker) setupStream(ctx context.Context, kind int, session uint32, ke
 			Buffer int64 `plist:"audioBufferSize"`
 		} `plist:"streams"`
 	}
-	err = sp.c.doPlist(ctx, "SETUP", "", map[string]any{"streams": []any{map[string]any{
+	st := map[string]any{
 		"type":                    kind,
 		"ct":                      2, // ALAC
 		"audioFormat":             formatALAC,
@@ -306,20 +310,22 @@ func (sp *Speaker) setupStream(ctx context.Context, kind int, session uint32, ke
 		"shk":                     key,
 		"controlPort":             sp.ctl.LocalAddr().(*net.UDPAddr).Port,
 		"isMedia":                 true,
-		"latencyMin":              SampleRate / 4,
-		"latencyMax":              SampleRate * 2,
 		"supportsDynamicStreamID": false,
 		"streamConnectionID":      int64(session),
-	}}}, &answer)
+	}
+	if kind == typeRealtime { // the anchor says it for a buffered stream
+		st["latencyMin"], st["latencyMax"] = SampleRate/4, SampleRate*2
+	}
+	err = sp.c.doPlist(ctx, "SETUP", "", map[string]any{"streams": []any{st}}, &answer)
 	if err != nil {
 		return 0, 0, fmt.Errorf("opening the stream: %w (the speaker asked for the time %d times)", err, sp.clockAsks.Load())
 	}
 	if len(answer.Streams) == 0 || answer.Streams[0].DataPort == 0 {
 		return 0, 0, fmt.Errorf("%w: no port for the sound", ErrProtocol)
 	}
-	st := answer.Streams[0]
-	sp.s.trace("stream %d: data port %d, control port %d, needs %d ms, holds %d bytes", kind, st.DataPort, st.ControlPort, st.Render, st.Buffer)
-	return st.DataPort, st.ControlPort, nil
+	got := answer.Streams[0]
+	sp.s.trace("stream %d: data port %d, control port %d, needs %d ms, holds %d bytes", kind, got.DataPort, got.ControlPort, got.Render, got.Buffer)
+	return got.DataPort, got.ControlPort, nil
 }
 
 // formatALAC is 44.1 kHz, 16 bit, stereo.
@@ -454,7 +460,7 @@ func (sp *Speaker) openFirewall() {
 }
 
 // answerEvents says OK to everything the speaker tells, such as a press of
-// its buttons. It takes the connection for dead without answers.
+// its buttons. These are requests like ours, so each is owed a response.
 func (sp *Speaker) answerEvents(h net.Conn) {
 	br := bufio.NewReader(h)
 	for {

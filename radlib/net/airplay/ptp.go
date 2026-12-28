@@ -1,3 +1,7 @@
+// Parts of this file are translated to Go and changed from src/ap2_ptp.c of
+// airplay-cli, Copyright (C) 2024-2026 Music Assistant Contributors,
+// Apache-2.0. See NOTICE, section 27.
+
 package airplay
 
 import (
@@ -98,6 +102,7 @@ func ptpTime(b []byte) (int64, bool) {
 }
 
 // ptpID makes a clock's identity out of a network address, or makes one up.
+// It ends in 00 08, as the identity that a HomePod announces for its own does.
 func ptpID(mac string) (id [8]byte) {
 	b, err := hexenc.DecodeString(strings.ReplaceAll(mac, ":", ""))
 	if err != nil || len(b) != 6 {

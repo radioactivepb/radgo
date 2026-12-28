@@ -1,3 +1,7 @@
+// Parts of this file are translated to Go and changed from src/ap2_client.c of
+// airplay-cli, Copyright (C) 2024-2026 Music Assistant Contributors,
+// Apache-2.0. See NOTICE, section 27.
+
 package airplay
 
 import (

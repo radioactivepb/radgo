@@ -39,6 +39,8 @@ Options.Delay is the time from the first Write, or from Resume, until it is hear
 
 Speakers play in step because they share a clock. HomePods want PTP for it, which has the fixed UDP ports 319 and 320. Windows and macOS let every program open those. Linux keeps ports below 1024 for programs with the capability cap\_net\_bind\_service. An app there can have a small helper with that capability open the two and hand them over, and return them from Options.ClockPorts. Without the ports, Connect fails with ErrClockPorts for a HomePod, and other speakers get NTP.
 
+The PTP messages follow those of Music Assistant's airplay\-cli.
+
 Speakers also send to this computer on UDP ports FirstPort to LastPort, two for each, which a firewall has to let in.
 
 ### Two kinds of stream

@@ -53,6 +53,8 @@
 // Options.ClockPorts. Without the ports, Connect fails with ErrClockPorts for
 // a HomePod, and other speakers get NTP.
 //
+// The PTP messages follow those of Music Assistant's airplay-cli.
+//
 // Speakers also send to this computer on UDP ports FirstPort to LastPort, two
 // for each, which a firewall has to let in.
 //

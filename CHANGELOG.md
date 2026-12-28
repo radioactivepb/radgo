@@ -16,6 +16,16 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ## Unreleased
 
+### RadLib
+
+#### Added
+
+- sys/nowplaying (Experimental): `Options.ArtHeader` is sent with a cover that the Session downloads on macOS, so that servers that refuse Go's User-Agent give it (#710).
+
+#### Changed
+
+- text/vt: `ImageView.Col` is the column of a picture in the view asked for, and `Screen.Images` gives a placement the same pointer in every call, so a front end can keep what it scaled by it (#697).
+
 ### RadUI
 
 #### Fixed

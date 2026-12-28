@@ -466,10 +466,11 @@ func TestTerminalE2E(t *testing.T) {
 		if got, want := names(time.Second), []string{"AXAnnouncementRequested build failed\n$"}; !slices.Equal(got, want) {
 			t.Errorf("output: %q, want %q", got, want)
 		}
-		// What Tab completed is said alone, too.
+		// What Tab completed is told of first, so that VoiceOver knows what
+		// is erased later, and the announcement cuts that off.
 		typed.Tab()
 		show(out+"Documents/", len(out)+10)
-		if got, want := names(time.Second), []string{"AXAnnouncementRequested Documents/"}; !slices.Equal(got, want) {
+		if got, want := names(time.Second), []string{"AXSelectedTextChanged", "AXValueChanged", "AXAnnouncementRequested Documents/"}; !slices.Equal(got, want) {
 			t.Errorf("completed: %q, want %q", got, want)
 		}
 		typed = a11y.TypedKeys{}

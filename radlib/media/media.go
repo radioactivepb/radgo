@@ -63,6 +63,7 @@ const (
 	CodecMP3    = "mp3"
 	CodecAC3    = "ac3"  // AC-3 (Dolby Digital)
 	CodecEAC3   = "eac3" // E-AC-3 (Dolby Digital Plus)
+	CodecDTS    = "dts"  // DTS, also DTS-HD; there is no decoder for it here
 	CodecPCM    = "pcm"  // see Track.PCM
 	CodecAV1    = "av1"
 	CodecVP8    = "vp8"

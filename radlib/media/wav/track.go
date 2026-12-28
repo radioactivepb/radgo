@@ -10,6 +10,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/audio"
+	"git.radon.win/radon/radgo/radlib/media/internal/gaplimit"
 	"git.radon.win/radon/radgo/radlib/media/matroska"
 )
 
@@ -97,7 +98,7 @@ func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
 		t.tick = (t.rate + t.scale - 1) / t.scale
 	}
 	t.delay = min(max(media.FromDuration(media.ToDuration(x.CodecDelay, x.Timescale), t.rate), 0), maxFrames)
-	if x.Duration > 0 && x.Duration/x.Timescale < maxFrames/math.MaxInt32 {
+	if x.Duration > 0 && x.Duration/x.Timescale < maxFrames/t.rate {
 		r.frames = media.FromDuration(media.ToDuration(x.Duration, x.Timescale), t.rate)
 	}
 	if err := t.packet(); err == io.EOF {
@@ -147,6 +148,7 @@ type track struct {
 	gap     int64  // frames of silence before rest
 	skip    int64  // frames to drop
 	damaged bool   // the gap has not been reported
+	gaps    gaplimit.Limit
 	buf     []byte // for packets whose bytes change
 }
 
@@ -186,7 +188,7 @@ func (t *track) Read(b []byte) (int, error) {
 			return 0, err
 		}
 		at := t.frame(t.time)
-		if lost := at - before; before >= 0 && lost > 2*t.tick+t.rate/200 && lost <= maxGap {
+		if lost := at - before; before >= 0 && lost > 2*t.tick+t.rate/200 && lost <= maxGap && t.gaps.Fill(lost, t.align/t.width) {
 			t.gap, t.damaged = lost, true
 		}
 		t.next = at + int64(len(t.rest)/t.align)
@@ -207,6 +209,7 @@ func (t *track) packet() error {
 		if err != nil {
 			return err
 		}
+		t.gaps.Read(p.Pos, len(p.Data))
 		data := p.Data[:len(p.Data)-len(p.Data)%t.align]
 		if p.Track != t.id || len(data) == 0 {
 			continue
@@ -299,6 +302,7 @@ func (d *Reader) seekTrack(frame int64) error {
 		}
 	}
 	t.gap, t.skip, t.damaged = 0, 0, false
+	t.gaps.Reset()
 	d.off, d.end, d.err = 0, 0, nil
 	switch {
 	case end:

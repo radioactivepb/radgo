@@ -133,7 +133,7 @@ func rescale(n, to, from int64) int64 {
 // Length returns the length by the container, or -1.
 func (r *Reader) Length() int64 {
 	t := &r.track
-	if t.Duration <= 0 || t.Timescale <= 0 || t.Duration/t.Timescale >= maxFrames/math.MaxInt32 {
+	if t.Duration <= 0 || t.Timescale <= 0 || t.Duration/t.Timescale >= maxFrames/int64(r.Rate) {
 		return -1
 	}
 	return rescale(t.Duration, int64(r.Rate), t.Timescale)
@@ -239,6 +239,9 @@ func (r *Reader) Next() (lo, hi int, silent bool, err error) {
 		if err != nil {
 			if span <= 0 || span > r.size {
 				span = r.size
+			}
+			if !r.gaps.Fill(span, r.Channels) {
+				span = 0
 			}
 			r.lose(span, err)
 			continue

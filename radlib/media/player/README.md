@@ -41,7 +41,7 @@ SetNext joins the sound of two files without a gap, as an album needs it. What a
 
 ### What it plays
 
-Containers: MP4 and MOV, Matroska and WebM, MPEG transport streams and AVI. Sound in them, or in files of its own (also Ogg, WAVE, AIFF and CAF): AAC, AC\-3 and E\-AC\-3, MP3, MP2, Opus, Vorbis, FLAC, Apple Lossless and uncompressed samples. Video is what video/decode takes on this computer. A file with a track that can't be played plays without it, and Stats says why.
+Containers: MP4 and MOV, Matroska and WebM, MPEG transport and program streams (.ts, .mpg, .vob), AVI and FLV. Sound in them, or in files of its own (also Ogg, WAVE, AIFF and CAF): AAC, AC\-3 and E\-AC\-3, MP3, MP2, Opus, Vorbis, FLAC, Apple Lossless and uncompressed samples, but not DTS and Dolby TrueHD. Video is what video/decode takes on this computer. A file with a track that can't be played plays without it, and Stats says why.
 
 Subtitles that are text, in the file or in one beside it (AddSubtitles), are what Cues gives. Those that are pictures, from Blu\-ray discs (PGS) and DVDs (VobSub), are what Pictures gives. A View draws both.
 
@@ -184,7 +184,7 @@ var (
 ```
 
 <a name="Options"></a>
-## type [Options](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L48-L81>)
+## type [Options](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L48-L83>)
 
 Options are for Open. The zero value is what most programs want.
 
@@ -198,7 +198,9 @@ type Options struct {
     Latency time.Duration
 
     // Video is the ID of the video track to show and Audio that of the
-    // sound track to play: 0 for the file's default one, Off for none.
+    // sound track to play: 0 for the file's default one, Off for none. If
+    // there is no decoder for the default sound, such as DTS, 0 takes
+    // another sound track.
     Video, Audio int
     // Subtitle is the ID of the subtitle track to show at the start: 0 for
     // one that the file wants shown always, if it has any, Off for none.
@@ -226,7 +228,7 @@ type Options struct {
 ```
 
 <a name="Player"></a>
-## type [Player](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L110-L173>)
+## type [Player](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L112-L175>)
 
 Player plays one file. Make it with OpenFile, Open or New, and close it when it is no longer needed.
 
@@ -237,7 +239,7 @@ type Player struct {
 ```
 
 <a name="New"></a>
-### func [New](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L253>)
+### func [New](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L255>)
 
 ```go
 func New(d media.Demuxer, o *Options) (*Player, error)
@@ -246,7 +248,7 @@ func New(d media.Demuxer, o *Options) (*Player, error)
 New returns a Player for what a demuxer gives, such as one of the program's own. It can seek if d is a media.Seeker. d is used until Close.
 
 <a name="Open"></a>
-### func [Open](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L197>)
+### func [Open](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L199>)
 
 ```go
 func Open(r io.Reader, o *Options) (*Player, error)
@@ -255,7 +257,7 @@ func Open(r io.Reader, o *Options) (*Player, error)
 Open opens a file that is read from r. If r is an io.Seeker the Player can seek, and if it is an io.ReaderAt too, files whose picture and sound lie far apart can be played. The Player uses r until Close, which doesn't close it.
 
 <a name="OpenFile"></a>
-### func [OpenFile](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L181>)
+### func [OpenFile](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L183>)
 
 ```go
 func OpenFile(name string, o *Options) (*Player, error)
@@ -273,7 +275,7 @@ func (p *Player) AddSubtitles(s *subtitle.Script, name, language string) (id int
 AddSubtitles adds a script, such as a file that lies beside the video, as a track with a name and a language, which may be empty. It returns the track's ID for SetTrack. The script must not be changed any more.
 
 <a name="Player.Buffered"></a>
-### func (\*Player) [Buffered](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1100>)
+### func (\*Player) [Buffered](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1113>)
 
 ```go
 func (p *Player) Buffered() time.Duration
@@ -282,7 +284,7 @@ func (p *Player) Buffered() time.Duration
 Buffered returns up to which moment the file has been read ahead, or 0 if that isn't known.
 
 <a name="Player.CanSeek"></a>
-### func (\*Player) [CanSeek](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1119>)
+### func (\*Player) [CanSeek](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1132>)
 
 ```go
 func (p *Player) CanSeek() bool
@@ -300,7 +302,7 @@ func (p *Player) Chapters() []media.Chapter
 Chapters returns the parts of the file that it names, in order. Do not change the slice.
 
 <a name="Player.Close"></a>
-### func (\*Player) [Close](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1499>)
+### func (\*Player) [Close](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1512>)
 
 ```go
 func (p *Player) Close() error
@@ -320,7 +322,7 @@ Cues returns the subtitles to show now, lower layers first, and how long they st
 A file has its subtitles between picture and sound. One that began well before the place of a seek comes a moment after the picture, and not at all if the file isn't an io.ReaderAt, or if it began more than 10 seconds before.
 
 <a name="Player.Duration"></a>
-### func (\*Player) [Duration](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1163>)
+### func (\*Player) [Duration](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1176>)
 
 ```go
 func (p *Player) Duration() time.Duration
@@ -329,7 +331,7 @@ func (p *Player) Duration() time.Duration
 Duration returns the length of the file, or 0 if it isn't known.
 
 <a name="Player.Err"></a>
-### func (\*Player) [Err](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1185>)
+### func (\*Player) [Err](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1198>)
 
 ```go
 func (p *Player) Err() error
@@ -338,7 +340,7 @@ func (p *Player) Err() error
 Err returns why the state is Failed, or nil.
 
 <a name="Player.Frame"></a>
-### func (\*Player) [Frame](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1394>)
+### func (\*Player) [Frame](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1407>)
 
 ```go
 func (p *Player) Frame() *video.Frame
@@ -390,7 +392,7 @@ true
 </details>
 
 <a name="Player.Loop"></a>
-### func (\*Player) [Loop](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1302>)
+### func (\*Player) [Loop](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1315>)
 
 ```go
 func (p *Player) Loop() bool
@@ -399,7 +401,7 @@ func (p *Player) Loop() bool
 Loop reports whether the file begins again at its end.
 
 <a name="Player.Muted"></a>
-### func (\*Player) [Muted](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1244>)
+### func (\*Player) [Muted](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1257>)
 
 ```go
 func (p *Player) Muted() bool
@@ -408,7 +410,7 @@ func (p *Player) Muted() bool
 Muted reports whether the sound was turned off with SetMuted.
 
 <a name="Player.NextFrame"></a>
-### func (\*Player) [NextFrame](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1407>)
+### func (\*Player) [NextFrame](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1420>)
 
 ```go
 func (p *Player) NextFrame() (d time.Duration, ok bool)
@@ -417,7 +419,7 @@ func (p *Player) NextFrame() (d time.Duration, ok bool)
 NextFrame returns when to call Frame again: how long until the next picture is due, or a moment if it isn't decoded yet. ok is false if no other one comes by itself, as while the Player is paused; Watch tells when that changes.
 
 <a name="Player.Pause"></a>
-### func (\*Player) [Pause](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1048>)
+### func (\*Player) [Pause](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1061>)
 
 ```go
 func (p *Player) Pause()
@@ -437,7 +439,7 @@ Pictures returns what subtitles that are pictures, those of Blu\-ray discs and D
 One that began before the place of a seek shows under the conditions that Cues has.
 
 <a name="Player.Play"></a>
-### func (\*Player) [Play](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1036>)
+### func (\*Player) [Play](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1049>)
 
 ```go
 func (p *Player) Play()
@@ -446,7 +448,7 @@ func (p *Player) Play()
 Play plays, from the start again if the end was reached.
 
 <a name="Player.Position"></a>
-### func (\*Player) [Position](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1145>)
+### func (\*Player) [Position](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1158>)
 
 ```go
 func (p *Player) Position() time.Duration
@@ -455,7 +457,7 @@ func (p *Player) Position() time.Duration
 Position returns the moment of the file that is heard and seen now, or the one that a Seek goes to.
 
 <a name="Player.Rotation"></a>
-### func (\*Player) [Rotation](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1419>)
+### func (\*Player) [Rotation](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1432>)
 
 ```go
 func (p *Player) Rotation() int
@@ -464,7 +466,7 @@ func (p *Player) Rotation() int
 Rotation returns how many degrees to turn the picture clockwise to show it upright: 0, 90, 180 or 270.
 
 <a name="Player.Seek"></a>
-### func (\*Player) [Seek](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1074>)
+### func (\*Player) [Seek](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1087>)
 
 ```go
 func (p *Player) Seek(t time.Duration) error
@@ -473,7 +475,7 @@ func (p *Player) Seek(t time.Duration) error
 Seek goes to the moment t, exactly. A Player that plays goes on there, and one that is paused shows the picture there. The way from the key frame before t has to be decoded, which can take a while: see SeekKey. The error is ErrNotSeekable or nil.
 
 <a name="Player.SeekKey"></a>
-### func (\*Player) [SeekKey](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1078>)
+### func (\*Player) [SeekKey](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1091>)
 
 ```go
 func (p *Player) SeekKey(t time.Duration) error
@@ -482,7 +484,7 @@ func (p *Player) SeekKey(t time.Duration) error
 SeekKey goes to the last key frame at or before t, which is quick: for a seek bar that is being dragged. Without a picture it is the same as Seek.
 
 <a name="Player.SetDevice"></a>
-### func (\*Player) [SetDevice](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1273>)
+### func (\*Player) [SetDevice](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1286>)
 
 ```go
 func (p *Player) SetDevice(ctx context.Context, id string) error
@@ -491,7 +493,7 @@ func (p *Player) SetDevice(ctx context.Context, id string) error
 SetDevice moves the sound to another device, as sound.Player.SetDevice does.
 
 <a name="Player.SetLoop"></a>
-### func (\*Player) [SetLoop](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1295>)
+### func (\*Player) [SetLoop](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1308>)
 
 ```go
 func (p *Player) SetLoop(on bool)
@@ -500,7 +502,7 @@ func (p *Player) SetLoop(on bool)
 SetLoop has the file begin again at its end.
 
 <a name="Player.SetMuted"></a>
-### func (\*Player) [SetMuted](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1236>)
+### func (\*Player) [SetMuted](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1249>)
 
 ```go
 func (p *Player) SetMuted(on bool)
@@ -531,7 +533,7 @@ next is paused, and starts where it stands. It takes over volume, muting, speed 
 If one of the two has no sound or can't play it, or if next can't seek, next is started when this one has ended, which leaves a small gap.
 
 <a name="Player.SetSpeed"></a>
-### func (\*Player) [SetSpeed](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1193>)
+### func (\*Player) [SetSpeed](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1206>)
 
 ```go
 func (p *Player) SetSpeed(v float64)
@@ -540,7 +542,7 @@ func (p *Player) SetSpeed(v float64)
 SetSpeed sets how fast to play, from MinSpeed to MaxSpeed; 1 is as recorded. The pitch of the sound stays.
 
 <a name="Player.SetTrack"></a>
-### func (\*Player) [SetTrack](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1333>)
+### func (\*Player) [SetTrack](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1346>)
 
 ```go
 func (p *Player) SetTrack(k media.Kind, id int) error
@@ -549,7 +551,7 @@ func (p *Player) SetTrack(k media.Kind, id int) error
 SetTrack chooses another track of a kind by its ID, or Off, and goes on where the Player is. For picture and sound that needs a file that can seek.
 
 <a name="Player.SetVolume"></a>
-### func (\*Player) [SetVolume](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1221>)
+### func (\*Player) [SetVolume](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1234>)
 
 ```go
 func (p *Player) SetVolume(v float64)
@@ -558,7 +560,7 @@ func (p *Player) SetVolume(v float64)
 SetVolume sets the volume, from 0 to 1.
 
 <a name="Player.SoundFrame"></a>
-### func (\*Player) [SoundFrame](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1431>)
+### func (\*Player) [SoundFrame](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1444>)
 
 ```go
 func (p *Player) SoundFrame() int64
@@ -567,7 +569,7 @@ func (p *Player) SoundFrame() int64
 SoundFrame returns the number of the sound frame that is heard now, counted as filters do since their last Reset: for the Window of a dsp.Tap that Options.Filter put in. It is 0 without sound.
 
 <a name="Player.Speed"></a>
-### func (\*Player) [Speed](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1214>)
+### func (\*Player) [Speed](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1227>)
 
 ```go
 func (p *Player) Speed() float64
@@ -576,7 +578,7 @@ func (p *Player) Speed() float64
 Speed returns the speed.
 
 <a name="Player.State"></a>
-### func (\*Player) [State](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1170>)
+### func (\*Player) [State](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1183>)
 
 ```go
 func (p *Player) State() State
@@ -585,7 +587,7 @@ func (p *Player) State() State
 State returns what the Player does. It is Playing also while Waiting.
 
 <a name="Player.Stats"></a>
-### func (\*Player) [Stats](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1456>)
+### func (\*Player) [Stats](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1469>)
 
 ```go
 func (p *Player) Stats() Stats
@@ -594,7 +596,7 @@ func (p *Player) Stats() Stats
 Stats returns how the playing goes. The numbers count since the tracks were chosen.
 
 <a name="Player.Step"></a>
-### func (\*Player) [Step](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1123>)
+### func (\*Player) [Step](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1136>)
 
 ```go
 func (p *Player) Step()
@@ -612,7 +614,7 @@ func (p *Player) Title() string
 Title returns the title that the file gives itself, or "".
 
 <a name="Player.Toggle"></a>
-### func (\*Player) [Toggle](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1056>)
+### func (\*Player) [Toggle](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1069>)
 
 ```go
 func (p *Player) Toggle()
@@ -621,7 +623,7 @@ func (p *Player) Toggle()
 Toggle plays if the Player doesn't, and otherwise pauses.
 
 <a name="Player.Track"></a>
-### func (\*Player) [Track](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1317>)
+### func (\*Player) [Track](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1330>)
 
 ```go
 func (p *Player) Track(k media.Kind) int
@@ -630,7 +632,7 @@ func (p *Player) Track(k media.Kind) int
 Track returns the ID of the track of a kind that is chosen, or Off.
 
 <a name="Player.Tracks"></a>
-### func (\*Player) [Tracks](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1310>)
+### func (\*Player) [Tracks](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1323>)
 
 ```go
 func (p *Player) Tracks() []media.Track
@@ -639,7 +641,7 @@ func (p *Player) Tracks() []media.Track
 Tracks returns the file's tracks and those of AddSubtitles. Do not change the slice.
 
 <a name="Player.Volume"></a>
-### func (\*Player) [Volume](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1229>)
+### func (\*Player) [Volume](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1242>)
 
 ```go
 func (p *Player) Volume() float64
@@ -648,7 +650,7 @@ func (p *Player) Volume() float64
 Volume returns the volume.
 
 <a name="Player.Wait"></a>
-### func (\*Player) [Wait](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1477>)
+### func (\*Player) [Wait](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1490>)
 
 ```go
 func (p *Player) Wait(ctx context.Context) error
@@ -657,7 +659,7 @@ func (p *Player) Wait(ctx context.Context) error
 Wait waits until the Player neither plays nor is about to, and returns nil if the end was reached or it was paused, or Err. If ctx ends first the error wraps ctx.Err() and the Player goes on.
 
 <a name="Player.Waiting"></a>
-### func (\*Player) [Waiting](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1178>)
+### func (\*Player) [Waiting](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1191>)
 
 ```go
 func (p *Player) Waiting() bool
@@ -666,7 +668,7 @@ func (p *Player) Waiting() bool
 Waiting reports whether the Player would play and has to wait for the first picture, as after a Seek.
 
 <a name="Player.Watch"></a>
-### func (\*Player) [Watch](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1022>)
+### func (\*Player) [Watch](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1035>)
 
 ```go
 func (p *Player) Watch(fn func()) (stop func())
@@ -675,7 +677,7 @@ func (p *Player) Watch(fn func()) (stop func())
 Watch has fn called after each change: of the state, of the tracks, and when a seek has brought its first picture. Several changes can come as one. fn runs on a goroutine of the Player and may call its methods, except Close; it should be quick. stop ends it; a call may still be under way then.
 
 <a name="State"></a>
-## type [State](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L84>)
+## type [State](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L86>)
 
 State is what a Player does.
 
@@ -695,7 +697,7 @@ const (
 ```
 
 <a name="State.String"></a>
-### func (State) [String](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L94>)
+### func (State) [String](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L96>)
 
 ```go
 func (s State) String() string
@@ -704,7 +706,7 @@ func (s State) String() string
 String returns the state's name.
 
 <a name="Stats"></a>
-## type [Stats](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1442-L1452>)
+## type [Stats](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/player.go#L1455-L1465>)
 
 Stats says how the playing goes.
 

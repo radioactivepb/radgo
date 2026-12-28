@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/internal/gaplimit"
 	"git.radon.win/radon/radgo/radlib/media/matroska"
 	"git.radon.win/radon/radgo/radlib/media/ogg"
 )
@@ -23,8 +25,46 @@ type track struct {
 	packet media.Packet
 	held   bool          // packet is to be read again
 	zero   time.Duration // the container's time of position 0
-	group  []int         // the tracks that dm had at first
-	gate   *gate         // what dm reads through, or nil
+	start  time.Duration // and of the first sample, before any are hidden
+	timed  bool          // the times of packets can tell of holes
+	holes  []hole        // that were read, in their order
+	gaps   gaplimit.Limit
+	group  []int // the tracks that dm had at first
+	gate   *gate // what dm reads through, or nil
+}
+
+// hole is a place where sound is missing by the times of the packets, while
+// the numbers in the frames go on: it was cut out before the encoder.
+type hole struct {
+	number int64 // of the first frame after it
+	base   int64 // Reader.base from there on
+}
+
+// place returns the position of the current packet by its time, and how far
+// that may be off for a frame of block samples.
+func (t *track) place(rate int, block int) (pos, slack int64) {
+	r := int64(rate)
+	at := t.now() - t.start
+	if at < 0 {
+		return 0, 0
+	}
+	return media.FromDuration(at+time.Second/time.Duration(2*r), r), int64(block)/2 + 2*(r/t.scale+1)
+}
+
+// base returns Reader.base for the frame with header h and number num, which
+// is that of the current packet.
+func (t *track) base(d *Reader, num int64, h *header) int64 {
+	base := d.origin
+	if i := sort.Search(len(t.holes), func(i int) bool { return t.holes[i].number > num }); i > 0 {
+		base = t.holes[i-1].base
+	}
+	if !t.timed || num < 0 {
+		return base
+	}
+	if at, slack := t.place(d.f.SampleRate, h.block); at-(num-base) > slack {
+		base = num - at // a hole that was not read yet
+	}
+	return base
 }
 
 // NewTrackReader returns a Reader for a FLAC track of a container opened
@@ -37,6 +77,10 @@ type track struct {
 // the edit list of an MP4 file that was cut without encoding it again) are
 // left out: position 0 is the first one after them, and Length does not
 // count them. The MD5 of such a track is not checked after a SeekFrame.
+//
+// Silence takes the place of sound that is missing by the times of the
+// packets, and it is reported as damage. Length is without it when the
+// setup data states the number of samples.
 //
 // The Reader calls d.ReadPacket and drops the packets of other tracks. To
 // decode several tracks of one file, give each decoder a Demuxer of your
@@ -56,6 +100,9 @@ func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
 		r := &Reader{trim: max(t.CodecDelay, 0), track: &track{dm: d, id: t.ID, scale: t.Timescale}}
 		for _, x := range d.Tracks() {
 			r.track.group = append(r.track.group, x.ID)
+		}
+		if _, ok := d.(*ogg.Reader); !ok { // whose times come from the numbers
+			r.track.timed = t.Timescale > 0
 		}
 		m := meta{r: bytes.NewReader(setup)}
 		if err := m.blocks(r, true); err != nil {
@@ -199,6 +246,7 @@ func (t *track) next(in *input) error {
 		}
 		if p.Track == t.id {
 			t.packet = p
+			t.gaps.Read(p.Pos, len(p.Data))
 			break
 		}
 		if !slices.Contains(t.group, p.Track) && len(t.dm.Tracks()) > len(t.group) {
@@ -288,7 +336,8 @@ func (t *track) seek(d *Reader, pos int64) (bool, error) {
 			if err != nil {
 				return true, err
 			}
-			num := d.number(&h) - d.origin
+			num := d.number(&h)
+			num -= t.base(d, num, &h)
 			if num > pos && first && at > floor {
 				break
 			}

@@ -24,6 +24,7 @@ var (
 	errEnd       = errors.New("the frame ends too early")
 	errChecksum  = errors.New("the checksum is wrong")
 	errRate      = errors.New("the sample rate changes")
+	errLoud      = errors.New("far too loud")
 	errPacket    = errors.New("the packet holds too many frames")
 )
 

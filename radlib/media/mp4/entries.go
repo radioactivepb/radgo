@@ -115,6 +115,8 @@ func parseStsd(t *media.Track, p []byte) error {
 			}
 		case 0x69, 0x6b:
 			t.Codec = media.CodecMP3
+		case 0xa9:
+			t.Codec = media.CodecDTS
 		case 0xad:
 			t.Codec = media.CodecOpus
 		default:
@@ -190,6 +192,8 @@ func parseStsd(t *media.Track, p []byte) error {
 	case "ec-3":
 		t.Codec = media.CodecEAC3
 		t.CodecPrivate = find(cs, "dec3")
+	case "dtsc", "dtsh", "dtsl", "dtse", "dtsx":
+		t.Codec = media.CodecDTS
 	default:
 		t.Codec = format
 	}

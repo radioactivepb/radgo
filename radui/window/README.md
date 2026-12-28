@@ -87,7 +87,7 @@ LockPointer hides the cursor and keeps it in place while motion comes as Relativ
 
 ### Custom title bars
 
-Options.CustomTitleBar opens a window without the system's title bar, keeping its resize borders and shadow, for apps that draw their own (tabs, a search field or account controls beside the window buttons). SetTitleBarAreas tells the window which parts of the content move it (TitleBarDrag), which are the app's controls, and which is its maximize button (Snap Layouts on Windows 11), and SystemButtons where macOS keeps its traffic lights. Package widget's TitleBar does all of this. The areas are checked on Wayland against a fake compositor and on X11 against Xvfb; on macOS only a press on a title bar button is tested, and on Windows Snap Layouts has no test.
+Options.CustomTitleBar opens a window without the system's title bar, keeping its resize borders and shadow, for apps that draw their own (tabs, a search field or account controls beside the window buttons). SetTitleBarAreas tells the window which parts of the content move it (TitleBarDrag), which are the app's controls, and which is its maximize button (Snap Layouts on Windows 11), and SystemButtons where macOS keeps its traffic lights. App.TitleButtons says which buttons the desktop's own title bars have, and where. Package widget's TitleBar does all of this. The areas are checked on Wayland against a fake compositor and on X11 against Xvfb; on macOS only a press on a title bar button is tested, and on Windows Snap Layouts has no test.
 
 With Options.PreferSystemTitleBar the app draws its bar only where the desktop has none for the window, as under GNOME on Wayland. Options.Undecorated and SetDecorated take the title bar and border away altogether, also while the window is open. Window.CustomTitleBar says whether the app has to draw a bar now, and a TitleBarEvent when that changes. All of this is checked with KDE Plasma 6.8, macOS 27 and Windows 11, and without a screen with Mutter 46, Weston 13 and, on X11, Openbox.
 
@@ -246,6 +246,7 @@ func main() {
   - [func (a \*App) SetClipboardData(data map[string][]byte) error](<#App.SetClipboardData>)
   - [func (a \*App) SetKeepRunning(on bool)](<#App.SetKeepRunning>)
   - [func (a \*App) SetPrimarySelection(text string)](<#App.SetPrimarySelection>)
+  - [func (a \*App) TitleButtons() TitleButtonLayout](<#App.TitleButtons>)
   - [func (a \*App) TouchInput() error](<#App.TouchInput>)
 - [type AppOptions](<#AppOptions>)
 - [type AppearanceEvent](<#AppearanceEvent>)
@@ -351,6 +352,10 @@ func main() {
 - [type TitleBarEvent](<#TitleBarEvent>)
   - [func (e TitleBarEvent) Target() \*Window](<#TitleBarEvent.Target>)
 - [type TitleBarPart](<#TitleBarPart>)
+- [type TitleButton](<#TitleButton>)
+- [type TitleButtonLayout](<#TitleButtonLayout>)
+- [type TitleButtonsEvent](<#TitleButtonsEvent>)
+  - [func (TitleButtonsEvent) Target() \*Window](<#TitleButtonsEvent.Target>)
 - [type TouchEvent](<#TouchEvent>)
   - [func (e TouchEvent) Target() \*Window](<#TouchEvent.Target>)
 - [type TouchKind](<#TouchKind>)
@@ -995,6 +1000,24 @@ func (a *App) SetPrimarySelection(text string)
 ```
 
 SetPrimarySelection sets the primary selection, the text pasted with the middle button on Linux. Elsewhere it is kept inside the app.
+
+<a name="App.TitleButtons"></a>
+### func (\*App) TitleButtons
+
+```go
+func (a *App) TitleButtons() TitleButtonLayout
+```
+
+TitleButtons returns the buttons of the desktop's own title bars, for an app that draws its own (package widget's TitleBar follows it):
+
+- KDE: the buttons chosen in the settings of the window decoration, read once, when the app starts.
+- GNOME: its button\-layout setting, read through the settings portal. Without a change there it has a close button only. Until the portal has answered, and where there is none, it is as on other desktops.
+- macOS: close, minimize and zoom at the left. The system draws them, in a window with a custom title bar too (Window.SystemButtons).
+- Windows and other desktops: minimize, maximize and close at the right.
+
+Other buttons a desktop can have, such as the window menu, are left out. The lists may be empty; they are the caller's to keep.
+
+Experimental: new in 1.3.
 
 <a name="App.TouchInput"></a>
 ### func (\*App) TouchInput
@@ -3343,6 +3366,62 @@ const (
     TitleBarMaximize
 )
 ```
+
+<a name="TitleButton"></a>
+## type TitleButton
+
+TitleButton is one of the buttons in a window's title bar.
+
+Experimental: new in 1.3.
+
+```go
+type TitleButton uint8
+```
+
+<a name="TitleButtonMinimize"></a>TitleButton values.
+
+Experimental: new in 1.3.
+
+```go
+const (
+    TitleButtonMinimize TitleButton = iota
+    TitleButtonMaximize
+    TitleButtonClose
+)
+```
+
+<a name="TitleButtonLayout"></a>
+## type TitleButtonLayout
+
+TitleButtonLayout says which buttons the desktop's title bars have at each end, each list from left to right.
+
+Experimental: new in 1.3.
+
+```go
+type TitleButtonLayout struct {
+    Left, Right []TitleButton
+}
+```
+
+<a name="TitleButtonsEvent"></a>
+## type TitleButtonsEvent
+
+TitleButtonsEvent reports that App.TitleButtons has changed: on GNOME soon after the app starts, if the setting isn't what TitleButtons says until then, and when the user changes it. It concerns every window; Target is nil.
+
+Experimental: new in 1.3.
+
+```go
+type TitleButtonsEvent struct{ Layout TitleButtonLayout }
+```
+
+<a name="TitleButtonsEvent.Target"></a>
+### func (TitleButtonsEvent) Target
+
+```go
+func (TitleButtonsEvent) Target() *Window
+```
+
+Target returns the window the event is for (Event).
 
 <a name="TouchEvent"></a>
 ## type TouchEvent

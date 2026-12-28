@@ -343,3 +343,21 @@ func FuzzDecode(f *testing.F) {
 		}
 	})
 }
+
+// A script's sizes stay numbers that a program can draw with, however the
+// tags pile up and however small a picture the script claims.
+func TestASSSizeBounded(t *testing.T) {
+	for _, resY := range []string{"288", "1e-300"} {
+		in := "[Script Info]\nPlayResX: 384\nPlayResY: " + resY + "\n[V4+ Styles]\nFormat: Name, Fontsize\nStyle: Default,20\n[Events]\n" +
+			"Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{" + strings.Repeat(`\fs+999`, 400) + "}big\n"
+		s, err := Parse(strings.NewReader(in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range s.Cues[0].Runs {
+			if !(r.Size >= 0 && r.Size <= maxSize) {
+				t.Errorf("PlayResY %s: size %v", resY, r.Size)
+			}
+		}
+	}
+}

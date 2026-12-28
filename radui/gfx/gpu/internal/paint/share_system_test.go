@@ -23,6 +23,7 @@ import (
 type sharing struct {
 	device.Device
 	device.Sharer
+	t     *testing.T
 	bytes, planes int
 }
 
@@ -33,7 +34,11 @@ func (d *sharing) Submit(f *device.Frame) (device.Ticket, error) {
 
 func (d *sharing) Planes(s vidframe.Shared, formats [2]device.Format) ([2]device.Texture, error) {
 	d.planes++
-	return d.Sharer.Planes(s, formats)
+	ts, err := d.Sharer.Planes(s, formats)
+	if err != nil {
+		d.t.Errorf("%v: %v; the device is %x", s, err, d.Info().Card)
+	}
+	return ts, err
 }
 
 // The frames of the system's decoder go to the screen without a copy, and look
@@ -46,6 +51,8 @@ func TestShareSystem(t *testing.T) {
 		t.Skip("the device can't draw from the memory of others")
 	}
 	d := &sharing{Device: inner, Sharer: sharer}
+	id := inner.Info().Card
+	defer vidframe.DrawsWith.Store(vidframe.DrawsWith.Swap(&id))
 	p, plain := New(d, 1<<20), New(inner, 1<<20)
 	defer p.Close()
 	defer plain.Close()
@@ -66,6 +73,7 @@ func TestShareSystem(t *testing.T) {
 
 func testShareSystem(t *testing.T, name string, d *sharing, inner *noRead, c, e *Canvas) {
 	const w, h = 200, 150
+	d.t = t
 	track, packets := readVideo(t, "../../../../../radlib/video/decode/testdata/"+name)
 	// The same frames in ordinary memory.
 	var uploaded []*video.Frame

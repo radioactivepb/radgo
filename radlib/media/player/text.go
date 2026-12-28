@@ -274,6 +274,9 @@ func (p *Player) Cues() (cues []subtitle.Cue, stays time.Duration) {
 	return cues, max(stays, time.Millisecond)
 }
 
+// Title returns the title that the file gives itself, or "".
+func (p *Player) Title() string { return p.title }
+
 // Chapters returns the parts of the file that it names, in order. Do not
 // change the slice.
 func (p *Player) Chapters() []media.Chapter { return p.chapters }

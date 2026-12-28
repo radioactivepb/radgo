@@ -60,6 +60,8 @@ func (s *show) state(want player.State) {
 
 func (s *show) button(name string) *widgettest.Element {
 	s.t.Helper()
+	// The player tells of a change from a goroutine of its own.
+	s.until("button "+name, func() bool { return len(s.FindAll(a11y.RoleButton, name)) > 0 })
 	return s.Find(a11y.RoleButton, name)
 }
 

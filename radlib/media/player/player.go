@@ -103,6 +103,7 @@ type Player struct {
 	texts    *texts
 	can      bool // seek
 	chapters []media.Chapter
+	title    string
 	again    func() (media.Demuxer, error)
 	output   openOutput
 	decoder  openDecoder
@@ -177,7 +178,6 @@ func OpenFile(name string, o *Options) (*Player, error) {
 func Open(r io.Reader, o *Options) (*Player, error) { return open(r, nil, o) }
 
 func open(r io.Reader, c io.Closer, o *Options) (*Player, error) {
-	const n = 64
 	var head []byte
 	p := newPlayer(o)
 	p.closer = c
@@ -188,7 +188,7 @@ func open(r io.Reader, c io.Closer, o *Options) (*Player, error) {
 		ok, base = err == nil, at
 	}
 	if ok {
-		head = make([]byte, n)
+		head = make([]byte, headSize)
 		k, err := io.ReadFull(rs, head)
 		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
 			return nil, err
@@ -205,7 +205,7 @@ func open(r io.Reader, c io.Closer, o *Options) (*Player, error) {
 	} else {
 		b := bufio.NewReaderSize(r, 1<<16)
 		var err error
-		if head, err = b.Peek(n); err != nil && err != io.EOF {
+		if head, err = b.Peek(headSize); err != nil && err != io.EOF {
 			return nil, err
 		}
 		head = slices.Clone(head)
@@ -275,6 +275,12 @@ func (p *Player) start(d media.Demuxer) (*Player, error) {
 	p.all, p.texts = p.tracks, newTexts(p.tracks)
 	if c, ok := d.(interface{ Chapters() []media.Chapter }); ok {
 		p.chapters = c.Chapters()
+	}
+	if c, ok := d.(interface{ Title() string }); ok {
+		p.title = c.Title()
+	}
+	if c, ok := d.(interface{ Duration() time.Duration }); ok {
+		p.duration = max(c.Duration(), 0)
 	}
 	p.subtitle = p.opt.Subtitle
 	if t := p.find(p.subtitle); p.subtitle != Off && (t == nil || t.Kind != media.KindSubtitle || p.texts.check(t.ID) != nil) {

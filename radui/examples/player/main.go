@@ -2,7 +2,8 @@
 //
 //	go run ./radui/examples/player film.mkv
 //
-// Without a name it asks for a file. A file dropped on the window plays too. A
+// The name can also be a web address, of a file or of an HTTP Live Streaming
+// playlist. Without a name it asks for a file. A file dropped on the window plays too. A
 // subtitle file that lies beside the video under the same name is added to its
 // tracks, and the menu can open another.
 package main
@@ -18,6 +19,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/player"
+	"git.radon.win/radon/radgo/radlib/media/player/remote"
 	"git.radon.win/radon/radgo/radlib/media/subtitle"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget"
@@ -71,18 +73,36 @@ func (a *app) close() {
 }
 
 func (a *app) open(name string) {
-	p, err := player.OpenFile(name, &player.Options{Name: "Player"})
+	o := &player.Options{Name: "Player"}
+	if strings.HasPrefix(name, "http://") || strings.HasPrefix(name, "https://") {
+		go func() { // the server can take its time
+			p, err := remote.Open(context.Background(), name, &remote.Options{Player: o})
+			a.root.Post(func() {
+				if err != nil {
+					a.failed(name, err)
+					return
+				}
+				a.play(p)
+			})
+		}()
+		return
+	}
+	p, err := player.OpenFile(name, o)
 	if err != nil {
 		a.failed(name, err)
 		return
 	}
-	a.close()
 	base := strings.TrimSuffix(name, filepath.Ext(name))
 	for _, ext := range []string{".srt", ".vtt", ".ass"} {
 		if s, err := readSubtitles(base + ext); err == nil {
 			p.AddSubtitles(s, filepath.Base(base+ext), "")
 		}
 	}
+	a.play(p)
+}
+
+func (a *app) play(p *player.Player) {
+	a.close()
 	a.SetPlayer(p)
 	a.root.SetFocus(a)
 	p.Play()

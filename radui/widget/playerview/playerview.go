@@ -325,6 +325,12 @@ func (w *PlayerView) sync(r *widget.Root) {
 		if !w.drag.on {
 			w.seek.SetPosition(p.Position())
 		}
+		// Of a file on this computer there is too little to show.
+		if at, to := p.Position(), p.Buffered(); to > at+5*time.Second {
+			w.seek.SetBuffered(at, to)
+		} else {
+			w.seek.SetBuffered(0, 0)
+		}
 		if c := p.Chapters(); len(c) != w.chapters {
 			w.chapters = len(c)
 			at := make([]time.Duration, len(c))

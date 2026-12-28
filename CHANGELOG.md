@@ -54,6 +54,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - radlib/video: new (Experimental), video frames with their colours, drawn without a graphics card, HDR included (#706).
 - radlib/video/decode: new (Experimental), decodes video with the system's decoder: H.264, H.265, VP9 and AV1 with VideoToolbox on macOS, Media Foundation and Direct3D 11 on Windows (H.265, VP9 and AV1 need the video extensions from the Microsoft Store) and Vulkan Video on Linux (Vulkan 1.3). Without one, VP9, VP8 and AV1 are decoded by video/vp9, vp8 and av1 (#706).
 - radlib/video/decode: on Linux, H.264 without a decoder in the graphics card plays through the OpenH264 library that the user has installed, if the app allows it (Components, Options.Allow). An app has to show Cisco's credit, a switch and the licence's text (#713).
+- radlib/media/hls: new (Experimental), plays HTTP Live Streaming: transport stream, fragmented MP4 and sound-only segments, the variant and the language an app picks, WebVTT subtitles, live streams, seeking, AES-128. Streams with DRM are refused.
 
 #### Changed
 
@@ -79,6 +80,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - radlib/media/mp4: Track.Duration of sound with an edit list is exact, not rounded to the time base of the file (#717).
 - radlib/media/matroska: copying a timed text track from MP4 or QuickTime writes plain text, without the length and styles around it.
 - radlib/media/mp4: fragmented files give their tracks' durations.
+- radlib/sys/dbusapp: the program's name is free when Close returns, so that another copy can start at once.
 
 ### RadUI
 

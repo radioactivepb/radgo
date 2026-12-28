@@ -292,6 +292,55 @@ func TestPrograms(t *testing.T) {
 			func(x int) float64 { return float64(9 + x) }},
 		{"dFdx", `float f(float x) { return dFdx(x * x) + dFdy(gl_FragCoord.y * 100.0) + fwidth(x); }`,
 			func(x int) float64 { return float64(x/2*4+1) + 101 }},
+		{"places found at run time", `float f(float x) { int i = int(x); mat3 m = mat3(1.0); vec4 v = vec4(0.0); v[i % 4] = 2.0; m[i % 3][i / 3] = 7.0; m[i % 3].zx = vec2(x, 3.0); mat2 a[2]; a[i % 2][i / 4].y = v[i % 4]; return m[i % 3].z * 100.0 + m[i % 3][0] + a[i % 2][i / 4][1] * 10.0; }`,
+			func(x int) float64 { return float64(100*x + 23) }},
+		{"arrays as values", `float[3] g(float a[3], int i) { a[i] = 9.0; return a; } float f(float x) { float a[3] = float[](x, 1.0, 2.0), b[3]; b = g(a, 0); float c[3] = x > 3.0 ? a : b; return c[0] + (a == g(a, 0) ? 100.0 : 0.0) + (a != b ? 1000.0 : 0.0); }`,
+			func(x int) float64 {
+				if x > 3 {
+					return float64(x + 1000)
+				}
+				return 1009
+			}},
+		{"structs as values", `struct A { int n; bvec2 b; }; struct B { A a[2]; mat2 m; }; float f(float x) { B b = B(A[2](A(1, bvec2(true)), A(int(x), bvec2(false, true))), mat2(x)); B c = x > 3.0 ? b : B(b.a, mat2(3.0)); return (b == c ? 1.0 : 0.0) + float(c.a[1].n) * 10.0 + c.m[1].y * 100.0; }`,
+			func(x int) float64 {
+				if x > 3 {
+					return float64(1 + 110*x)
+				}
+				if x == 3 {
+					return 331
+				}
+				return float64(10*x + 300)
+			}},
+		{"matrices part by part", `float f(float x) { mat2 a = mat2(1, 2, 3, x), b = a + 1.0; b = 2.0 / b - a * 2.0; b *= 0.5; mat2 c = matrixCompMult(a, a) / a; return -(b[1][1]) + (c == a ? 100.0 : 0.0) + (-a)[0].y; }`,
+			func(x int) float64 {
+				r := float64(x) - 1/float64(x+1) - 2
+				if x != 0 {
+					r += 100
+				}
+				return r
+			}},
+		{"whole numbers at their ends", `float f(float x) { int i = int(x), low = -2147483647 - 1, m = i - 1; int a = low / m, b = low % m; uint u = 4294967295u; return (i == 0 && a == low && b == 0 ? 1.0 : 0.0) + (i == 1 && a == 0 && b == 0 ? 2.0 : 0.0) + (abs(low) == low ? 4.0 : 0.0) + (u + uint(i) == 1u ? 8.0 : 0.0) + (2147483647 + i == low ? 16.0 : 0.0) + (low >> (31 + i) == -1 ? 32.0 : 0.0) + (1 << (i + 32) == 2 ? 64.0 : 0.0); }`,
+			func(x int) float64 { return []float64{37, 86, 12, 4, 4, 4, 4, 4}[x] }},
+		{"a float counts", `float f(float x) { float n = 0.0; for (float a = 0.0; a < 1.0; a += 0.25) { if (a * 8.0 > x) continue; n += 1.0; } return n; }`,
+			func(x int) float64 { return float64(min(x/2+1, 4)) }},
+		{"continue with more behind", `float g = 0.0; float h(int i) { g += 1.0; return float(i); } float f(float x) { float s = 0.0; for (int i = 0; i < 4; s += h(i), i++) { if (i == int(x)) continue; for (int k = 0; k < 2; k++) { if (k == 1) continue; s += 10.0; } } return s + g * 100.0; }`,
+			func(x int) float64 {
+				if x < 4 {
+					return 436
+				}
+				return 446
+			}},
+		{"dFdx in a loop", `float f(float x) { float s = 0.0; for (int i = 0; i < 3; i++) { s += dFdx(x * float(i)); } return s; }`,
+			func(x int) float64 { return 3 }},
+		{"numbers that are none", `float f(float x) { float n = sqrt(-1.0 - x); return (isnan(n) ? 1.0 : 0.0) + (n == n ? 2.0 : 0.0) + (n != n ? 4.0 : 0.0) + min(n, 8.0) + max(16.0, n) + float(int(n)) + sign(n) + (n < 0.0 ? 32.0 : 0.0); }`,
+			func(x int) float64 { return 29 }},
+		{"after all have left", `float f(float x) { for (int i = 0; i < 2; i++) { if (x > 3.0) { return 1.0; } else { return 2.0; } } return 3.0; }`,
+			func(x int) float64 {
+				if x > 3 {
+					return 1
+				}
+				return 2
+			}},
 		{"compare in a branch", `float f(float x) { float r = 0.0; if (x > 1.0) { float q = 1.0; if (x > 3.0) q = 2.0; r = q; } return r; }`,
 			func(x int) float64 { return []float64{0, 0, 1, 1, 2, 2, 2, 2}[x] }},
 		{"changed in a loop in a branch", `float f(float x) { float r = 0.0; for (int i = 0; i < 3; i++) { float q = x; if (q > 4.0) { q = 0.0; if (i == 1) break; } r += q + 1.0; } return r; }`,
@@ -421,6 +470,14 @@ func TestTextures(t *testing.T) {
 		if got := at(c.tex, c.expr); got != c.want {
 			t.Errorf("%s = %v, want %v", c.expr, got, c.want)
 		}
+	}
+	// Given to a function, and that to another.
+	got := draw(t, `vec4 g(vec2 p, sampler2D b) { return texture(b, p) + texelFetch(b, ivec2(p), 0); }
+		vec4 f(sampler2D a, vec2 p, sampler2D b) { return g(p, a) + 10.0 * g(p, b); }
+		void mainImage(out vec4 c, in vec2 p) { c = f(pic, vec2(0.75), other); }`, 1, 1,
+		&Set{Textures: map[string]*Texture{"pic": &two, "other": &row}})[0]
+	if want := [4]float32{0 + 0 + 10*(3.5+1), 1, 1, 22}; got != want {
+		t.Errorf("as a parameter: %v, want %v", got, want)
 	}
 }
 

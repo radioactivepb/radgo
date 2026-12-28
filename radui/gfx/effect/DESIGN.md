@@ -7,8 +7,9 @@ documentation.
 
 `radui/internal/shade` reads a program in one pass (`lex.go`, `macro.go`,
 `parse.go`, `expr.go`) and makes a small tree of it (`tree.go`). Each target
-is written from that tree. Today there is one, for the processor (`code.go`,
-`run.go`); the graphics card's formats follow (#709).
+is written from that tree: the processor's version (`code.go`, `run.go`),
+SPIR-V for Vulkan (`spirv.go`), and text for Direct3D 11 and Metal (`text.go`).
+The renderer doesn't use the last three yet (#709).
 
 All that is hard is done before the tree, so that no target has to do it
 again, and all agree:
@@ -44,7 +45,10 @@ from someone the user doesn't know: it must not see memory it wasn't given.
 | Infinity stored in a `Float` layer | 65504, the most that 16 bits hold |
 
 Sines, powers and the like are approximations, here and on every card. Two
-targets agree in what one sees, not in the last bit.
+targets agree in what one sees, not in the last bit. Two things can look
+different: noise made from the sine of a large number, as in
+`fract(sin(x) * 43758.5)`, has other grains on each card, and a float divided
+by zero is infinite on some cards and anything on others.
 
 ## The processor's version
 
@@ -63,6 +67,26 @@ find the next instruction is shared by 64 pixels.
 
 Rows are shared out among goroutines through a counter, a few at a time, so
 that a costly part of the picture doesn't hold up one of them.
+
+## The cards' versions
+
+- All numbers from outside are in one block of rows of four (`card.go`), laid
+  out by us, so that it is the same for all three. Its first row has the size,
+  since the cards count y from the top and GLSL from the bottom.
+- Nothing from the program's text gets into what a driver reads. Names are
+  made of numbers.
+- Where a language has a gap, `text.go` writes a small function of ours. In
+  HLSL the rows of a matrix are GLSL's columns, and products are turned round.
+- HLSL can't assign to a part of a vector that is only known when the effect
+  runs. A function with one `if` for each part does it.
+- Loops in HLSL are marked `[loop]`, or Direct3D's compiler writes them out turn
+  by turn and takes seconds. Only a loop with `dFdx` inside has to be written out.
+- A loop that counts with a float also counts its turns: a card may take tiny
+  steps for zero, and would never come to the end.
+- Brackets go at most 20 deep, then a part gets a variable. Metal's compiler
+  gives up at 256.
+- Metal has no global variables that can change. The whole effect is a struct
+  there, and its functions belong to it.
 
 ## Layers
 
@@ -83,3 +107,8 @@ fro between two sizes.
   `EFFECT_PICTURES=folder` it saves them, to be looked at.
 - `TestMade` writes programs at random that are right by their types.
   `TestBroken` damages such programs. `FuzzCompile` tries any text.
+- Every program that a test draws is also written for the cards. On Windows and
+  the Mac the system's compiler has to take it, and `spirv-val` checks SPIR-V
+  where it is installed.
+- `SHADE_CASES=folder` saves all of them together with the processor's pictures,
+  for comparing with a card (`keep.go`).

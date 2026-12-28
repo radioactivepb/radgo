@@ -2,6 +2,7 @@ package outlinetext
 
 import (
 	"math"
+	"math/bits"
 	"slices"
 
 	"git.radon.win/radon/radgo/radlib/cad/drawing"
@@ -44,22 +45,17 @@ func (c *framed) pieces() int { return max(len(c.ends), 1) }
 // it, by the even-odd rule, and what any of them covers is ink, so pieces
 // that overlap leave no gap.
 func (c *framed) fillInto(b *bitmap) {
-	if c.pieces() == 1 {
-		b.fill(c.rings, true)
-		return
-	}
 	var edges []edge
 	var sc fillScratch
+	if c.pieces() == 1 {
+		b.fillEdges(appendEdges(edges, c.rings), &sc, true)
+		return
+	}
 	i := 0
 	for _, e := range c.ends {
-		edges = edges[:0]
-		for ; i < e; i++ {
-			r := c.rings[i]
-			for k := range r {
-				edges = appendEdge(edges, r[k], r[(k+1)%len(r)])
-			}
-		}
+		edges = appendEdges(edges[:0], c.rings[i:e])
 		b.fillEdges(edges, &sc, true)
+		i = e
 	}
 }
 
@@ -92,12 +88,7 @@ func assemble(c *framed) shape {
 	for range closing {
 		ink = ink.erode()
 	}
-	n := 0
-	for _, v := range ink.bits {
-		if v {
-			n++
-		}
-	}
+	n := ink.count()
 	s := shape{fill: min(1, float64(n)*px*px/(w*h)), solidity: 1}
 	if hull := inkHull(ink); hull > 0 {
 		s.solidity = min(1, float64(n)/hull)
@@ -126,18 +117,17 @@ func circular(t *template) bool {
 // pixel, or the bitmap's edge, among its 8 neighbours.
 func (b *bitmap) erode() *bitmap {
 	d := *b
-	d.bits = make([]bool, len(b.bits))
+	d.blank()
 	for j := 1; j < b.h-1; j++ {
-	pix:
-		for i := 1; i < b.w-1; i++ {
+		row := d.row(j)
+		for k := range row {
+			all := ^uint64(0)
 			for y := j - 1; y <= j+1; y++ {
-				for x := i - 1; x <= i+1; x++ {
-					if !b.bits[y*b.w+x] {
-						continue pix
-					}
-				}
+				r := b.row(y)
+				left, right := beside(r, k)
+				all &= left & r[k] & right
 			}
-			d.bits[j*b.w+i] = true
+			row[k] = all
 		}
 	}
 	return &d
@@ -147,56 +137,122 @@ func (b *bitmap) erode() *bitmap {
 // pixels that the ink encloses. Paper joins along pixel sides only, so ink
 // that meets at a corner encloses.
 func (b *bitmap) counters(minArea int) []pixBox {
-	seen := make([]bool, len(b.bits))
+	seen := b.outer()
 	var stack []int
 	var out []pixBox
-	for k0, ink := range b.bits {
-		if ink || seen[k0] {
-			continue
-		}
-		area, open := 0, false
-		box := pixBox{b.w, b.h, -1, -1}
-		seen[k0] = true
-		stack = append(stack[:0], k0)
-		for len(stack) > 0 {
-			k := stack[len(stack)-1]
-			stack = stack[:len(stack)-1]
-			area++
-			i, j := k%b.w, k/b.w
-			box = pixBox{min(box.i0, i), min(box.j0, j), max(box.i1, i), max(box.j1, j)}
-			if i == 0 || j == 0 || i == b.w-1 || j == b.h-1 {
-				open = true
-			}
-			for _, q := range [4][2]int{{i - 1, j}, {i + 1, j}, {i, j - 1}, {i, j + 1}} {
-				if q[0] < 0 || q[1] < 0 || q[0] >= b.w || q[1] >= b.h {
-					continue
+	free := func(i, j int) bool { return !b.has(i, j) && !seen.has(i, j) }
+	see := func(i, j int) { seen.row(j)[i/64] |= 1 << (i % 64) }
+	inside := ^uint64(0) >> (-b.w & 63) // of the last word of a row
+	for j0 := range b.h {
+		for k := range words(b.w) {
+			for {
+				paper := ^(b.row(j0)[k] | seen.row(j0)[k])
+				if k == words(b.w)-1 {
+					paper &= inside
 				}
-				if m := q[1]*b.w + q[0]; !b.bits[m] && !seen[m] {
-					seen[m] = true
-					stack = append(stack, m)
+				if paper == 0 {
+					break
+				}
+				i0 := k*64 + bits.TrailingZeros64(paper)
+				area := 0
+				box := pixBox{b.w, b.h, -1, -1}
+				see(i0, j0)
+				stack = append(stack[:0], j0*b.w+i0)
+				for len(stack) > 0 {
+					k := stack[len(stack)-1]
+					stack = stack[:len(stack)-1]
+					area++
+					i, j := k%b.w, k/b.w
+					box = pixBox{min(box.i0, i), min(box.j0, j), max(box.i1, i), max(box.j1, j)}
+					for _, q := range [4][2]int{{i - 1, j}, {i + 1, j}, {i, j - 1}, {i, j + 1}} {
+						// never outside the bitmap: what is at its edge is outer
+						if free(q[0], q[1]) {
+							see(q[0], q[1])
+							stack = append(stack, q[1]*b.w+q[0])
+						}
+					}
+				}
+				if area >= minArea {
+					out = append(out, box)
 				}
 			}
-		}
-		if !open && area >= minArea {
-			out = append(out, box)
 		}
 	}
 	return out
+}
+
+// outer returns the paper that is joined to the bitmap's edge.
+func (b *bitmap) outer() *bitmap {
+	d := *b
+	d.blank()
+	n := words(b.w)
+	last := uint64(1) << ((b.w - 1) % 64)
+	inside := last | (last - 1) // of the last word
+	paper := func(j, k int) uint64 {
+		p := ^b.row(j)[k]
+		if k == n-1 {
+			p &= inside
+		}
+		return p
+	}
+	// spread takes row j on along the paper, from the rows above and below
+	// and to both sides, and reports whether that was anything new.
+	spread := func(j int) (more bool) {
+		row := d.row(j)
+		for again := true; again; {
+			again = false
+			for k := range row {
+				left, right := beside(row, k)
+				v := left | right
+				if j > 0 {
+					v |= d.row(j - 1)[k]
+				}
+				if j < b.h-1 {
+					v |= d.row(j + 1)[k]
+				}
+				if v = v&paper(j, k) | row[k]; v != row[k] {
+					row[k], again, more = v, true, true
+				}
+			}
+		}
+		return more
+	}
+	for j := range b.h {
+		row := d.row(j)
+		if j == 0 || j == b.h-1 {
+			for k := range row {
+				row[k] = paper(j, k)
+			}
+			continue
+		}
+		row[0] |= paper(j, 0) & 1
+		row[n-1] |= paper(j, n-1) & last
+	}
+	for more := true; more; {
+		more = false
+		for j := range b.h {
+			more = spread(j) || more
+		}
+		for j := b.h - 1; j >= 0; j-- {
+			more = spread(j) || more
+		}
+	}
+	return &d
 }
 
 // inkHull returns the area, in pixels, of the convex hull of the ink.
 func inkHull(b *bitmap) float64 {
 	var pts []drawing.Point
 	for j := 0; j < b.h; j++ {
-		row := b.bits[j*b.w : (j+1)*b.w]
 		i0, i1 := -1, -1
-		for i, v := range row {
-			if v {
-				if i0 < 0 {
-					i0 = i
-				}
-				i1 = i
+		for k, v := range b.row(j) {
+			if v == 0 {
+				continue
 			}
+			if i0 < 0 {
+				i0 = k*64 + bits.TrailingZeros64(v)
+			}
+			i1 = k*64 + bits.Len64(v) - 1
 		}
 		if i0 < 0 {
 			continue
@@ -216,6 +272,11 @@ const (
 	maxTouchWork  = 1 << 16
 	maxTouchTotal = 1 << 27
 )
+
+// touchPairs is the most pairs of polygons, one beside the other from left
+// to right, whose boxes are compared for a call of Recognize: some ten
+// seconds. Tests lower it.
+var touchPairs int64 = 1 << 33
 
 // touchStep is the work after which a toucher looks at the context again,
 // some hundredths of a second. It finishes the two polygons it is at first.

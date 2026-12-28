@@ -11,6 +11,8 @@
 // Nothing runs while the player is paused or the View can't be seen. While it
 // plays the screen stays on.
 //
+// Subtitles of the player show over the picture, in the theme's font.
+//
 // The View has no controls. Put them over it or below it, and have OnPointer
 // tell when to show them.
 //
@@ -65,6 +67,12 @@ type View struct {
 	// AllowSleep lets the screen go dark while a video plays.
 	AllowSleep bool
 
+	// TextScale makes subtitles larger or smaller; 0 is the same as 1.
+	TextScale float64
+	// TextBottom is how much of the View's lower edge subtitles keep free,
+	// for controls that lie there.
+	TextBottom float64
+
 	// OnPointer, if not nil, gets the pointer's events over the picture and
 	// reports whether it has handled them.
 	OnPointer func(*widget.PointerEvent) bool
@@ -87,6 +95,7 @@ type View struct {
 	cache    *gfx.Surface // frame in the size it has on the screen, for the CPU
 	cacheOf  *video.Frame
 	inFlight latest
+	texts    texts
 }
 
 // New returns a View of src, which may be nil.
@@ -106,6 +115,7 @@ func (v *View) SetSource(src Source) {
 	}
 	v.src = src
 	v.show(nil, nil)
+	v.setCues(nil)
 	if v.Root() != nil {
 		v.Attached()
 	}
@@ -244,6 +254,13 @@ func (v *View) look() {
 		v.show(f, nil)
 	}
 	d, ok := v.src.NextFrame()
+	if t, has := v.src.(Subtitler); has {
+		cues, stays := t.Cues()
+		v.setCues(cues)
+		if stays > 0 && (!ok || stays < d) {
+			d, ok = stays, true
+		}
+	}
 	if !ok {
 		v.rest()
 		return
@@ -372,6 +389,7 @@ func (v *View) Paint(p *widget.Painter) {
 	} else {
 		v.draw(p.Canvas, to)
 	}
+	v.paintTexts(p, to)
 	p.Restore()
 	hidden := !v.painted
 	v.painted = true

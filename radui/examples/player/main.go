@@ -1,0 +1,155 @@
+// Command player plays a video or sound file:
+//
+//	go run ./radui/examples/player film.mkv
+//
+// Without a name it asks for a file. A file dropped on the window plays too. A
+// subtitle file that lies beside the video under the same name is added to its
+// tracks, and the menu can open another.
+package main
+
+import (
+	"context"
+	"log"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/player"
+	"git.radon.win/radon/radgo/radlib/media/subtitle"
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/playerview"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+func main() {
+	var a *app
+	err := widget.RunApp(context.Background(), &widget.AppOptions{
+		Window: window.Options{Title: "Player", Width: 960, Height: 540},
+	}, func(r *widget.Root) widget.Widget {
+		a = newApp(r)
+		if len(os.Args) > 1 {
+			a.open(os.Args[1])
+		} else {
+			r.Post(a.ask)
+		}
+		return a
+	})
+	if a != nil {
+		a.close()
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+
+// app is the window's content: the PlayerView, which also takes files.
+type app struct {
+	*playerview.PlayerView
+	root *widget.Root
+}
+
+func newApp(r *widget.Root) *app {
+	a := &app{PlayerView: playerview.New(nil), root: r}
+	a.MoreItems = func() []*widget.MenuItem {
+		return []*widget.MenuItem{
+			{Label: "Open file…", Action: a.ask},
+			{Label: "Open subtitles…", Action: a.askSubtitles},
+		}
+	}
+	return a
+}
+
+func (a *app) close() {
+	if p := a.Player(); p != nil {
+		a.SetPlayer(nil)
+		p.Close()
+	}
+}
+
+func (a *app) open(name string) {
+	p, err := player.OpenFile(name, &player.Options{Name: "Player"})
+	if err != nil {
+		a.failed(name, err)
+		return
+	}
+	a.close()
+	base := strings.TrimSuffix(name, filepath.Ext(name))
+	for _, ext := range []string{".srt", ".vtt", ".ass"} {
+		if s, err := readSubtitles(base + ext); err == nil {
+			p.AddSubtitles(s, filepath.Base(base+ext), "")
+		}
+	}
+	a.SetPlayer(p)
+	a.root.SetFocus(a)
+	p.Play()
+}
+
+func (a *app) failed(name string, err error) {
+	a.ShowToast(widget.Toast{Text: filepath.Base(name) + ": " + err.Error()})
+}
+
+func readSubtitles(name string) (*subtitle.Script, error) {
+	f, err := os.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return subtitle.Parse(f)
+}
+
+func (a *app) ask() {
+	a.choose(window.FileFilter{Name: "Video and sound", Patterns: []string{
+		"*.mkv", "*.webm", "*.mp4", "*.m4v", "*.mov", "*.mka", "*.m4a", "*.ogg", "*.opus", "*.flac", "*.mp3", "*.wav", "*.aiff", "*.caf",
+	}}, a.open)
+}
+
+func (a *app) askSubtitles() {
+	a.choose(window.FileFilter{Name: "Subtitles", Patterns: []string{"*.srt", "*.vtt", "*.ass", "*.ssa"}}, func(name string) {
+		s, err := readSubtitles(name)
+		if err != nil {
+			a.failed(name, err)
+			return
+		}
+		if p := a.Player(); p != nil {
+			p.SetTrack(media.KindSubtitle, p.AddSubtitles(s, filepath.Base(name), ""))
+		}
+	})
+}
+
+func (a *app) choose(f window.FileFilter, do func(name string)) {
+	a.root.ShowFileDialog(window.FileDialog{Mode: window.OpenFile, Filters: []window.FileFilter{f}}, func(e window.FileDialogEvent) {
+		if e.Err == nil && len(e.Paths) > 0 {
+			do(e.Paths[0])
+		}
+	})
+}
+
+// AcceptDrop implements widget.DropTarget.
+func (a *app) AcceptDrop(mimes []string, _ gfx.Point) string {
+	for _, m := range mimes {
+		if m == "text/uri-list" {
+			return m
+		}
+	}
+	return ""
+}
+
+// Drop implements widget.DropTarget.
+func (a *app) Drop(_ string, data []byte, _ gfx.Point) {
+	for line := range strings.Lines(string(data)) {
+		u, err := url.Parse(strings.TrimSpace(line))
+		if err != nil || u.Scheme != "file" {
+			continue
+		}
+		name := u.Path
+		if runtime.GOOS == "windows" {
+			name = filepath.FromSlash(strings.TrimPrefix(name, "/"))
+		}
+		a.open(name)
+		return
+	}
+}

@@ -139,7 +139,7 @@ func deblockAVX2(q0 *uint16, stride, size int, l *DeblockLimits) bool
 func transposeAVX2(dst *uint16, ds int, src *uint16, ss int)
 
 // DeblockH filters the 8 samples from pix[pos] and those above them, across a
-// horizontal edge. size is 4, 8 or 16, or 6 for the edges of VP8's macroblocks.
+// horizontal edge. size is one that deblockGo knows.
 func DeblockH(pix []uint16, pos, stride, size int, l *DeblockLimits) {
 	if !hasAVX2 {
 		deblockGo(pix, pos, stride, 1, size, l)
@@ -158,7 +158,7 @@ func DeblockV(pix []uint16, pos, stride, size int, l *DeblockLimits) {
 		return
 	}
 	var turned [16 * 8]uint16
-	if size < 16 {
+	if size < 14 {
 		_, _ = pix[pos-4], pix[pos+7*stride+3]
 		transposeAVX2(&turned[0], 16, &pix[pos-4], 2*stride)
 		if deblockAVX2(&turned[4*8], 16, size, l) {

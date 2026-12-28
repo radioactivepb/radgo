@@ -153,7 +153,13 @@ type Player struct {
 	duration  time.Duration
 	device    string
 	closed    bool
-	recalling bool // remember runs
+	next      *Player       // see SetNext
+	prev      *Player       // whose next this one is
+	entered   bool          // the output of prev reads the sound of this one
+	from      time.Duration // where it began
+	vacate    bool          // close the own output
+	cut       bool          // drop what the output has of the next one
+	recalling bool          // remember runs
 
 	recalls chan time.Duration // where to
 	helpers sync.WaitGroup
@@ -342,6 +348,7 @@ func (p *Player) startSound(dec audio.Decoder) (*Player, error) {
 	if err != nil {
 		return nil, err
 	}
+	v.follow, v.freed = p.follow, p.freed
 	p.voice = v
 	go p.control()
 	go p.tell()
@@ -488,6 +495,9 @@ func (p *Player) build(first bool) {
 				end = s.over
 			}
 			v, err = newVoice(*sound, al, dec, &p.opt, speed, end, p.poke)
+			if err == nil {
+				v.follow, v.freed = p.follow, p.freed
+			}
 			if s != nil && err == nil {
 				v.line.drift = drift{lane: al, rate: v.rate}
 			}
@@ -565,7 +575,25 @@ func (p *Player) control() {
 	for {
 		p.mu.Lock()
 		closed, rebuild, to := p.closed, p.rebuild, p.seek
+		entered, cut := p.entered, p.cut
+		vacate := p.vacate
+		p.cut = false
 		p.mu.Unlock()
+		if entered {
+			<-p.kick // the Player before this one has its sound
+			continue
+		}
+		if vacate && !closed {
+			p.leaveOutput()
+			p.mu.Lock()
+			p.vacate = false
+			p.mu.Unlock()
+			continue
+		}
+		if cut && !closed {
+			p.trim()
+			continue
+		}
 		if closed {
 			p.unwait()
 			p.clock.stop()
@@ -773,8 +801,15 @@ func (p *Player) settle() time.Duration {
 	}
 	wait, over, err := p.over()
 	if over {
-		p.pause()
 		at := p.last()
+		joined := false
+		if err == nil && !p.Loop() {
+			joined, _ = p.pass()
+		}
+		if !joined {
+			p.pause()
+		}
+		p.clock.stop()
 		p.clock.set(at)
 		p.mu.Lock()
 		if p.play && p.loop && err == nil && p.can && p.seek == nil {
@@ -805,6 +840,20 @@ func (p *Player) settle() time.Duration {
 	}
 	p.status(Playing, false, nil)
 	return wait
+}
+
+// trim drops what the output has read of the next Player, which isn't to be
+// heard any more.
+func (p *Player) trim() {
+	if p.can {
+		p.reseek()
+		return
+	}
+	if v := p.voice; v != nil {
+		if s := v.own(); s != nil {
+			s.flush(nil)
+		}
+	}
 }
 
 // gaveUp ends the playing after an error.
@@ -876,6 +925,9 @@ func (p *Player) over() (wait time.Duration, over bool, err error) {
 		s.mu.Unlock()
 	}
 	if v != nil {
+		if d, ok := v.joint(); ok {
+			return max(d, time.Millisecond), d <= 0, err
+		}
 		v.mu.Lock()
 		defer v.mu.Unlock()
 		return -1, v.ended, err
@@ -982,6 +1034,7 @@ func (p *Player) Watch(fn func()) (stop func()) {
 
 // Play plays, from the start again if the end was reached.
 func (p *Player) Play() {
+	p.leave()
 	p.mu.Lock()
 	p.play = true
 	if p.state == Ended && p.seek == nil && p.can {
@@ -1025,6 +1078,9 @@ func (p *Player) Seek(t time.Duration) error { return p.jump(seekTo{t: t}) }
 func (p *Player) SeekKey(t time.Duration) error { return p.jump(seekTo{t: t, key: true}) }
 
 func (p *Player) jump(to seekTo) error {
+	if p.can {
+		p.leave()
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !p.can {
@@ -1065,6 +1121,7 @@ func (p *Player) CanSeek() bool { return p.can }
 // Step shows the next picture and pauses there. It does nothing while the next
 // one isn't decoded yet, or without a picture.
 func (p *Player) Step() {
+	p.leave()
 	p.mu.Lock()
 	s, busy := p.screen, p.seek != nil || p.seeking != nil
 	p.play = false
@@ -1146,6 +1203,9 @@ func (p *Player) SetSpeed(v float64) {
 		voice.tempo.SetSpeed(v)
 	}
 	p.clock.setSpeed(v)
+	if b := p.follower(); b != nil {
+		b.SetSpeed(v)
+	}
 	p.poke()
 	p.changed()
 }
@@ -1190,7 +1250,8 @@ func (p *Player) Muted() bool {
 func (p *Player) tune() {
 	p.mu.Lock()
 	v, volume := p.voice, p.volume
-	if p.muted {
+	full, muted := volume, p.muted
+	if muted {
 		volume = 0
 	}
 	p.mu.Unlock()
@@ -1198,6 +1259,12 @@ func (p *Player) tune() {
 		if out := v.output(); out != nil {
 			out.SetVolume(volume)
 		}
+	}
+	if b := p.follower(); b != nil {
+		b.mu.Lock()
+		b.volume, b.muted = full, muted
+		b.mu.Unlock()
+		b.tune()
 	}
 	p.changed()
 }
@@ -1216,7 +1283,11 @@ func (p *Player) SetDevice(ctx context.Context, id string) error {
 	}
 	p.mu.Lock()
 	p.device = id
+	b := p.next
 	p.mu.Unlock()
+	if b != nil {
+		return b.SetDevice(ctx, id)
+	}
 	return nil
 }
 
@@ -1268,6 +1339,7 @@ func (p *Player) SetTrack(k media.Kind, id int) error {
 			return fmt.Errorf("player: the file has no %v track %d", k, id)
 		}
 	}
+	p.leave()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var at *int
@@ -1363,10 +1435,7 @@ func (p *Player) SoundFrame() int64 {
 	if v == nil {
 		return 0
 	}
-	if out := v.output(); out != nil {
-		return out.Position()
-	}
-	return 0
+	return v.played()
 }
 
 // Stats says how the playing goes.
@@ -1391,7 +1460,7 @@ func (p *Player) Stats() Stats {
 	p.mu.Unlock()
 	if v != nil {
 		if out := v.output(); out != nil {
-			st.Gaps = out.Underruns()
+			st.Gaps = out.Underruns() - v.gaps
 		}
 	}
 	if s != nil {
@@ -1428,6 +1497,8 @@ func (p *Player) Wait(ctx context.Context) error {
 // Close stops and frees everything. It waits for a read of the file that is
 // under way. Further calls return nil.
 func (p *Player) Close() error {
+	p.SetNext(nil)
+	p.leave()
 	p.mu.Lock()
 	was := p.closed
 	p.closed = true

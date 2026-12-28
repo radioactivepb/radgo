@@ -28,6 +28,19 @@
 // A few pictures are decoded ahead, and about two seconds of the file are read
 // ahead, so memory doesn't grow with the length of a file.
 //
+// The times in the file count, not the number of sound samples: the clocks of a
+// camera's picture and sound can be seconds apart after some hours.
+//
+// When the sound device goes away, a video plays on in silence and has its sound
+// back as soon as there is a device. Without a picture the state is Failed, and
+// Play goes on from there.
+//
+// # One file after another
+//
+// SetNext joins the sound of two files without a gap, as an album needs it. What
+// an encoder has added at the start and the end is left out where the file says
+// how much that is; AAC in .aac files and transport streams doesn't.
+//
 // # What it plays
 //
 // Containers: MP4 and MOV, Matroska and WebM, MPEG transport streams and AVI.

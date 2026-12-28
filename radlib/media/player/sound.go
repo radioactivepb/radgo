@@ -2,7 +2,6 @@ package player
 
 import (
 	"context"
-	"errors"
 	"io"
 	"math"
 	"slices"
@@ -266,8 +265,12 @@ type voice struct {
 	stamps *stamps
 	rate   int64
 
+	follow func() (*voice, bool) // what comes behind it, as Player.follow
+	freed  func()                // as Player.freed
+
 	mu      sync.Mutex
-	out     output // nil until it is played first
+	gaps    int64 // of the output before it was this one's
+	sink    *sink // nil until it is played first
 	ended   bool
 	err     error // why there is no output any more
 	changed func()
@@ -328,26 +331,18 @@ const openTimeout = 5 * time.Second
 // open opens the device, once.
 func (v *voice) open(open openOutput, o *Options, volume float64) error {
 	v.mu.Lock()
-	have, err := v.out != nil, v.err
+	have, err := v.sink != nil, v.err
 	v.mu.Unlock()
 	if have || err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), openTimeout)
 	defer cancel()
-	out, err := open(ctx, v.stamps, &sound.PlayOptions{
+	s := &sink{format: v.stamps.Format(), parts: []part{{v: v}}}
+	out, err := open(ctx, s, &sound.PlayOptions{
 		Options: sound.Options{Name: o.Name, Device: o.Device, Latency: o.Latency},
 		Paused:  true,
-		OnEnd: func(err error) {
-			if errors.Is(err, errHalted) {
-				return // a seek follows
-			}
-			v.mu.Lock()
-			v.ended = err == nil && v.line.eof.Load() // else a seek came in between
-			v.err = err
-			v.mu.Unlock()
-			v.changed()
-		},
+		OnEnd:   s.onEnd,
 	})
 	v.mu.Lock()
 	defer v.mu.Unlock()
@@ -356,37 +351,63 @@ func (v *voice) open(open openOutput, o *Options, volume float64) error {
 		return err
 	}
 	out.SetVolume(volume)
-	v.out = out
+	s.out = out
+	v.sink = s
 	return nil
 }
 
+// output returns the output if it is v's, or nil.
 func (v *voice) output() output {
+	if s := v.own(); s != nil {
+		return s.out
+	}
+	return nil
+}
+
+func (v *voice) own() *sink {
 	v.mu.Lock()
-	defer v.mu.Unlock()
-	return v.out
+	s := v.sink
+	v.mu.Unlock()
+	if s == nil || s.owner() != v {
+		return nil
+	}
+	return s
 }
 
 // revive forgets a device that is gone, for another one to be opened.
 func (v *voice) revive(t time.Duration) error {
+	v.close()
 	v.mu.Lock()
-	out := v.out
-	v.out, v.err = nil, nil
+	v.sink, v.err = nil, nil
 	v.mu.Unlock()
-	if out != nil {
-		out.Close()
-	}
 	return v.seek(t)
 }
 
 // heard returns the moment that is heard now, or false if nothing is.
 func (v *voice) heard() (time.Duration, bool) {
 	v.mu.Lock()
-	out, err := v.out, v.err
+	s, err := v.sink, v.err
 	v.mu.Unlock()
-	if out == nil || err != nil {
+	if s == nil || err != nil {
 		return 0, false
 	}
-	return media.ToDuration(v.stamps.at(out.Position()), v.rate), true
+	return media.ToDuration(v.stamps.at(v.played()), v.rate), true
+}
+
+// played returns how many frames of v were heard since the last seek.
+func (v *voice) played() int64 {
+	v.mu.Lock()
+	s := v.sink
+	v.mu.Unlock()
+	if s == nil {
+		return 0
+	}
+	at, next := s.begin(v)
+	n := s.out.Position() - at
+	if next >= 0 {
+		n = min(n, next-at)
+	}
+	return max(n, 0)
 }
 
 // seek moves the sound to t.
@@ -402,14 +423,14 @@ func (v *voice) seek(t time.Duration) error {
 		v.mu.Unlock()
 		return nil
 	}
-	if out := v.output(); out != nil {
-		return out.Do(move)
+	if s := v.own(); s != nil {
+		return s.flush(move)
 	}
 	return move()
 }
 
 func (v *voice) close() {
-	if out := v.output(); out != nil {
-		out.Close()
+	if s := v.own(); s != nil {
+		s.close()
 	}
 }

@@ -341,7 +341,9 @@ func (r *reader) spsSCC(s *SPS) {
 			s.PredictorPaletteEntries = e
 		}
 	}
-	s.MotionVectorResolutionControlIDC = uint8(r.u(2))
+	if s.MotionVectorResolutionControlIDC = uint8(r.u(2)); s.MotionVectorResolutionControlIDC == 3 {
+		r.fail("motion_vector_resolution_control_idc is 3, which is reserved")
+	}
 	s.IntraBoundaryFilteringDisabledFlag = r.flag()
 }
 

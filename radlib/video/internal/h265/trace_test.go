@@ -27,6 +27,8 @@ type element struct {
 type unit struct {
 	kind     string
 	elements []element
+	// extradata is set for the units of the file's setup data.
+	extradata bool
 }
 
 var (
@@ -53,6 +55,7 @@ func ffmpegTrace(t *testing.T, file string) []unit {
 	}
 	var units []unit
 	var cur *unit
+	extradata := true
 	sc := bufio.NewScanner(&b)
 	sc.Buffer(nil, 1<<20)
 	for sc.Scan() {
@@ -60,12 +63,16 @@ func ffmpegTrace(t *testing.T, file string) []unit {
 		if m == nil {
 			continue
 		}
+		if strings.HasPrefix(m[1], "Packet:") {
+			extradata, cur = false, nil
+			continue
+		}
 		e := traceElement.FindStringSubmatch(m[1])
 		if e == nil {
 			if _, ok := traced[m[1]]; ok {
-				units = append(units, unit{kind: m[1]})
+				units = append(units, unit{kind: m[1], extradata: extradata})
 				cur = &units[len(units)-1]
-			} else if !strings.HasPrefix(m[1], "Packet:") {
+			} else {
 				cur = nil
 			}
 			continue
@@ -85,6 +92,15 @@ func ffmpegTrace(t *testing.T, file string) []unit {
 	return units
 }
 
+// packetsOnly drops the units of the setup data: for a raw stream ffmpeg makes
+// it up from the parameter sets that come again in the packets.
+func packetsOnly(u []unit) []unit {
+	for len(u) > 0 && u[0].extradata {
+		u = u[1:]
+	}
+	return u
+}
+
 // ignored are the elements that the package keeps nowhere.
 var ignored = regexp.MustCompile(`^(forbidden_zero_bit|nal_unit_type|nuh_layer_id|nuh_temporal_id_plus1|` +
 	`rbsp_.*|alignment_bit_.*|.*reserved.*|general_inbld_flag|general_max_14bit_constraint_flag|` +
@@ -97,9 +113,17 @@ var ignored = regexp.MustCompile(`^(forbidden_zero_bit|nal_unit_type|nuh_layer_i
 var aliases = map[string]string{
 	"sps_palette_predictor_initializer":  "PredictorPaletteEntries",
 	"pps_palette_predictor_initializers": "PredictorPaletteEntries",
+	"sps_palette_predictor_initializers": "PredictorPaletteEntries",
+	"pps_palette_predictor_initializer":  "PredictorPaletteEntries",
 	"matrix_coefficients":                "MatrixCoeffs",
-	"chroma_offset_l0":                   "delta_chroma_offset_l0",
-	"chroma_offset_l1":                   "delta_chroma_offset_l1",
+	// ffmpeg's names without the plural.
+	"sps_palette_predictor_initializer_present_flag": "SPSPalettePredictorInitializersPresentFlag",
+	"intra_boundary_filtering_disable_flag":          "IntraBoundaryFilteringDisabledFlag",
+	"sps_num_palette_predictor_initializer_minus1":   "SPSNumPalettePredictorInitializersMinus1",
+	"pps_palette_predictor_initializer_present_flag": "PPSPalettePredictorInitializersPresentFlag",
+	"pps_num_palette_predictor_initializer":          "PPSNumPalettePredictorInitializers",
+	"chroma_offset_l0":                               "delta_chroma_offset_l0",
+	"chroma_offset_l1":                               "delta_chroma_offset_l1",
 }
 
 // find looks for the field named like a syntax element, in v and the structures

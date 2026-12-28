@@ -327,7 +327,7 @@ func (r *reader) independent(h *SliceHeader, t NALType, sps *SPS, pps *PPS) {
 			h.PredWeightTable = r.predWeightTable(h, sps, pps)
 		}
 		h.FiveMinusMaxNumMergeCand = uint8(r.uev("five_minus_max_num_merge_cand", 4))
-		if sps.MotionVectorResolutionControlIDC == 3 {
+		if sps.MotionVectorResolutionControlIDC == 2 {
 			h.UseIntegerMvFlag = r.flag()
 		} else {
 			h.UseIntegerMvFlag = sps.MotionVectorResolutionControlIDC != 0

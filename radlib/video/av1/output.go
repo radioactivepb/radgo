@@ -71,7 +71,7 @@ func newFrame(s *SequenceHeader, pic *picture, w, h, rw, rh, frameType int, exis
 
 // fill gives a frame its samples: those of pic, with film grain.
 func (d *Decoder) fill(f *Frame, pic *picture, seq *SequenceHeader, g *filmGrainParams, bytes bool, threads int) {
-	var w, h, stride [3]int
+	var w, h [3]int
 	var grain *grainState
 	if seq.FilmGrainPresent && g.applyGrain {
 		grain = newGrain(d, threads, f.Width, f.Height, pic, g, seq)
@@ -128,7 +128,6 @@ func (d *Decoder) fill(f *Frame, pic *picture, seq *SequenceHeader, g *filmGrain
 				}
 				continue
 			}
-			stride[p] = w[p]
 			if narrow {
 				s.out[p] = grow(s.out[p], n*w[p])
 				rows[p] = s.out[p]

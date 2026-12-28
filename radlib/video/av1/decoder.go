@@ -121,14 +121,12 @@ type Decoder struct {
 	// starts none. The frames are the same with any number.
 	Threads int
 
-	seq    *SequenceHeader
-	seqRaw []byte
-	fh     frameHeader
-	ref    [numRefFrames]refSlot
+	seq *SequenceHeader
+	fh  frameHeader
+	ref [numRefFrames]refSlot
 
 	seenFrameHeader bool
 	tileNum         int
-	frameHdrRaw     []byte // for frame_header_copy checks (unused)
 
 	cdf      cdfContext // the frame CDFs
 	savedCdf cdfContext // CDFs saved at the end of context_update_tile_id
@@ -175,10 +173,6 @@ type refSlot struct {
 
 // decodeError carries an error out of the deeply nested tile decoder.
 type decodeError struct{ err error }
-
-func (d *Decoder) fail(err error) {
-	panic(decodeError{err})
-}
 
 func (d *Decoder) failf(format string, args ...any) {
 	panic(decodeError{invalid(format, args...)})

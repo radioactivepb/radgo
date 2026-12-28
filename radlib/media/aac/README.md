@@ -64,6 +64,14 @@ AAC Main, SSR and LTP, the low\-delay kinds, xHE\-AAC (USAC), packets of 960 fra
 
 AAC is an old format, AAC\-LC of 1997 and HE\-AAC v2 of 2004, but companies had patents on it, and Via LA still runs a licence programme for makers of products with AAC. Whether that concerns a program of yours is a question for a lawyer, not for this package.
 
+The two parts that HE\-AAC adds are the younger ones, and sources differ on whether all patents on them have ended. A program built with
+
+```
+go build -tags radgo_no_heaac
+```
+
+has none of their code. HE\-AAC files still play then, by their AAC\-LC core: at half the sample rate, without the high notes, and HE\-AAC v2 in mono.
+
 ### Status
 
 Experimental: new in 1.3. It is compared with FFmpeg's decoder for files of the encoders of FFmpeg and fdk\-aac, and for HE\-AAC with random streams that use its settings. Files from Apple's encoder have not been tried.
@@ -231,7 +239,7 @@ import (
 )
 
 func main() {
-	f, err := os.Open("testdata/hev2.m4a")
+	f, err := os.Open("testdata/lc.m4a")
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -251,7 +259,6 @@ func main() {
 			fmt.Println(err)
 			return
 		}
-		// HE-AAC v2 looks like one channel at half the rate from outside.
 		fmt.Println(r.Format().SampleRate, "Hz,", r.Format().Channels, "channels")
 	}
 }

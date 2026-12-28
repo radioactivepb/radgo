@@ -87,6 +87,14 @@
 // products with AAC. Whether that concerns a program of yours is a question
 // for a lawyer, not for this package.
 //
+// The two parts that HE-AAC adds are the younger ones, and sources differ on
+// whether all patents on them have ended. A program built with
+//
+//	go build -tags radgo_no_heaac
+//
+// has none of their code. HE-AAC files still play then, by their AAC-LC core:
+// at half the sample rate, without the high notes, and HE-AAC v2 in mono.
+//
 // # Status
 //
 // Experimental: new in 1.3. It is compared with FFmpeg's decoder for files

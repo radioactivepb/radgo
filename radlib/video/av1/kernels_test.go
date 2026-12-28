@@ -157,3 +157,16 @@ func TestCdefKernel(t *testing.T) {
 		}
 	}
 }
+
+func TestPackBytes(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	for n := 0; n < 100; n++ {
+		src := randomSamples(r, n, 0, 255)
+		a, b := make([]byte, n+1), make([]byte, n+1)
+		packBytes(a[:n], src)
+		packBytesGo(b[:n], src)
+		if !slices.Equal(a, b) {
+			t.Fatalf("%d samples: another result than the Go version", n)
+		}
+	}
+}

@@ -461,7 +461,7 @@ func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error)
 
 Read reads a DOCX (or DOCM, DOTX) document: the body's paragraphs and tables with their formatting resolved through the document's styles, lists through its numbering, hyperlinks, images, footnotes and the document properties. Tracked insertions are kept and deletions dropped; fields show their results.
 
-A file made to cost far more than its size is refused with an error wrapping ErrFormat: images that decompress past the total of Options.MaxPartSize. Unless MaxPartSize is negative, so is one with link targets over 256 bytes that add up to more than 64 MiB, or with more XML nodes in all than 524,288 plus 32 for each byte of the file, or whose XML parts together decompress to more than MaxPartSize beyond 256 times their compressed sizes, or with relationships of over 2,097,152 tags. Documents are far below all of these.
+A file made to cost far more than its size is refused with an error wrapping ErrFormat: images that decompress past the total of Options.MaxPartSize. Unless MaxPartSize is negative, so is one with link targets over 256 bytes that add up to more than 64 MiB, or with more XML nodes in all than 524,288 plus 32 for each byte of the file, or whose XML parts together decompress to more than MaxPartSize beyond 256 times their compressed sizes, or with relationships of over 2,097,152 tags. Documents are far below all of these. Options.MaxTotalSize can limit what all the parts decompress to together.
 
 <a name="ReadFile"></a>
 ### func ReadFile
@@ -716,6 +716,16 @@ type Options struct {
     // more bytes than memory holds. It also lifts the total on long link
     // targets.
     MaxPartSize int64
+    // MaxTotalSize limits what all the parts read may decompress to
+    // together, in bytes. 0, the default, and negative values mean no
+    // limit, so that large documents open; MaxPartSize applies either way.
+    // It counts the bytes that are decompressed, not the sizes the file
+    // states, and each part once, however often the document refers to it;
+    // parts that are not read, such as images with NoImages, don't
+    // count. A document past it fails with an error wrapping ErrFormat.
+    //
+    // Experimental: new in 1.2.
+    MaxTotalSize int64
     // NoImages skips loading image data (Image.Data stays nil).
     NoImages bool
 }

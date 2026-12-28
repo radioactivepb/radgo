@@ -2,6 +2,7 @@ package decode_test
 
 import (
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,11 +10,15 @@ import (
 	"git.radon.win/radon/radgo/radlib/video/decode"
 )
 
-// Every Mac decodes H.264, H.265 and VP9, so here they aren't skipped.
+// Every Mac decodes H.264 and H.265, and Apple's own chips VP9 too, so there
+// they aren't skipped.
 func TestMacCodecs(t *testing.T) {
 	for _, c := range clips {
 		if c.name == "av1.mp4" {
 			continue // only Macs with an M3 or later
+		}
+		if strings.HasPrefix(c.name, "vp9") && runtime.GOARCH != "arm64" {
+			continue
 		}
 		f := load(t, c)
 		d, err := decode.Open(f.track, nil)
@@ -67,7 +72,11 @@ func TestMacGivesBack(t *testing.T) {
 	f := load(t, clips[0])
 	var kept []*video.Frame
 	for i := range 20 {
-		d := open(t, f, nil)
+		// Not open, whose Cleanup would hold on to it.
+		d, err := decode.Open(f.track, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
 		feed(t, d, f.packets[:12+i], func(v *video.Frame) {
 			if i%2 == 0 {
 				v.Release()

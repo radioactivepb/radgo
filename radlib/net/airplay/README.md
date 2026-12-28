@@ -339,7 +339,7 @@ type Options struct {
     ClockPorts func() (event, general *net.UDPConn, err error)
 
     // OnLost is called, from a goroutine of its own, when a connected
-    // speaker stops answering. It is closed by then.
+    // speaker stops answering or won't play. It is closed by then.
     OnLost func(sp *Speaker, err error)
 
     // Trace gets a line for each step of connecting, for finding faults. It

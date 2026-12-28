@@ -255,6 +255,26 @@ func TestAnchorRetry(t *testing.T) {
 	b.waitFor("sound", func() bool { return len(b.frames) > 50 && len(b.anchors) == 1 })
 }
 
+// TestAnchorRefused has a speaker that never takes one.
+func TestAnchorRefused(t *testing.T) {
+	lost := make(chan error, 1)
+	s, b, _ := musicSender(t, Options{OnLost: func(_ *Speaker, err error) { lost <- err }})
+	b.noAnchor = 1000
+	sp := connectTo(t, s, b, 1)
+	sp.buf.mu.Lock()
+	sp.buf.refused = anchorTries - 3
+	sp.buf.mu.Unlock()
+	_, _ = s.Write(ramp(1, SampleRate))
+	select {
+	case err := <-lost:
+		if !errors.Is(err, ErrProtocol) {
+			t.Error(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("the speaker is still there")
+	}
+}
+
 // TestALAC checks the fast encoder against a plain one.
 func TestALAC(t *testing.T) {
 	pcm := make([]byte, packetBytes)

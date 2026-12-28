@@ -277,6 +277,7 @@ type buffered struct {
 	clock   [8]byte
 	offset  int64 // of that clock, when the anchor was set
 	retry   *time.Timer
+	refused int // anchors in a row
 }
 
 const (
@@ -284,12 +285,13 @@ const (
 	// gets a new anchor.
 	anchorSlack = 2 * time.Millisecond
 	anchorRetry = 250 * time.Millisecond
+	anchorTries = 40 // 10 s; without an anchor it stays silent
 
 	seqMask = 1<<23 - 1
 )
 
 // keepAnchor tells the speaker which frame is heard when, if that is new. The
-// error is one of the connection.
+// error is one of the connection, or that the speaker keeps refusing.
 func (sp *Speaker) keepAnchor(ctx context.Context) error {
 	s := sp.s
 	b := &sp.buf
@@ -333,6 +335,10 @@ func (sp *Speaker) keepAnchor(ctx context.Context) error {
 			// It may not have settled on a clock yet.
 			s.trace("anchor: %v", err)
 			b.mu.Lock()
+			if b.refused++; b.refused >= anchorTries {
+				b.mu.Unlock()
+				return fmt.Errorf("%w: it refuses every time to play at: %v", ErrProtocol, err)
+			}
 			if b.retry == nil {
 				b.retry = time.AfterFunc(anchorRetry, sp.ask)
 			} else {
@@ -344,6 +350,9 @@ func (sp *Speaker) keepAnchor(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		b.mu.Lock()
+		b.refused = 0
+		b.mu.Unlock()
 		playing = true
 	case !ep.playing && playing && (over || told != ep.id && ep.next == ep.first):
 		if err := sp.c.doPlist(ctx, "SETRATEANCHORTIME", "", map[string]any{"rate": 0}, nil); err != nil && !errors.As(err, &refused) {

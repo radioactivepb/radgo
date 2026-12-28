@@ -21,12 +21,27 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 #### Added
 
 - sys/nowplaying (Experimental): `Options.ArtHeader` is sent with a cover that the Session downloads on macOS, so that servers that refuse Go's User-Agent give it (#710).
+- sys/dbusapp (new, Experimental): the desktop starts a program, opens files with it and runs its actions over D-Bus, with the activation token that a window needs to come to the front on Wayland (#691).
+- image/svg (Experimental): `Options.ClassColors` draws KDE's one-colour icons in the text colour (#692).
+- app/update (Experimental): `Updater.Elevate` and `Updater.ServeHelper` update a program that only an administrator can replace, such as one in Program Files or /opt, with the system's own prompt (#77). The manifest needs `file_size` and `file_sha256` for that.
+- sys/elevate (Experimental): `CheckPath` tells beforehand whether a program may be started with administrator rights (#77).
 
 #### Changed
 
 - text/vt: `ImageView.Col` is the column of a picture in the view asked for, and `Screen.Images` gives a placement the same pointer in every call, so a front end can keep what it scaled by it (#697).
+- app/update: when a swap on Windows fails and cannot be undone, the error says where the old program is now.
 
 ### RadUI
+
+#### Added
+
+- window (Experimental): `Options.Corners` and `Window.SetCorners` make a window's corners square or round, where the system can (#701).
+- widget (Experimental): `TitleBar.SetWindowButtons` and `WindowButtons` give the title bar the app's own window buttons, or its own three in another order (#704).
+
+#### Changed
+
+- window: a window whose title bar the app draws, or that has none, gets round corners where the desktop's own windows have them: on Windows 11, and on Wayland under GNOME and under KDE Plasma with Breeze (#701). `Options.Corners` keeps them square.
+- widget: `TitleBar` keeps its window buttons at the end of the bar without a Spacer too (#701).
 
 #### Fixed
 

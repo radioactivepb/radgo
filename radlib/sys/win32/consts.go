@@ -448,6 +448,14 @@ const (
 	DWMWA_SYSTEMBACKDROP_TYPE      = 38 // Windows 11 22H2 (build 22621)
 )
 
+// Values of DWMWA_WINDOW_CORNER_PREFERENCE (Windows 11).
+const (
+	DWMWCP_DEFAULT    = 0 // Windows decides
+	DWMWCP_DONOTROUND = 1
+	DWMWCP_ROUND      = 2
+	DWMWCP_ROUNDSMALL = 3
+)
+
 // Values of DWMWA_SYSTEMBACKDROP_TYPE.
 const (
 	DWMSBT_AUTO            = 0

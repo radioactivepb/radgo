@@ -592,8 +592,6 @@ type ImageView struct {
     // Col is its screen column in this view. It hides Placement.Col, which
     // for a placement relative to Unicode placeholders is the column in the
     // view that was asked for last.
-    //
-    // Experimental: new in 1.3.
     Col int
 }
 ```

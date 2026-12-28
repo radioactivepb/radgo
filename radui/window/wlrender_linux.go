@@ -14,8 +14,9 @@ import (
 // wlRender is the part of a window that its Renderer draws.
 type wlRender struct {
 	windowRender
-	decorated bool // what r was made for
-	alpha     bool // r's content can be see-through; it stays so
+	decorated bool        // what r was made for: seeThrough
+	corners   wlCornerKey // that the last frame had
+	alpha     bool        // r's content can be see-through; it stays so
 	border    *gfx.Surface
 	deco      decoKey // what border shows
 }
@@ -45,14 +46,14 @@ func (ww *wlWindow) newRender() (render.Window, error) {
 		return nil, errRendererSystem
 	}
 	g := &ww.gpu
-	g.decorated, g.border = ww.ownFrame() && ww.popup == nil, nil // it has no border yet
+	g.decorated, g.border = ww.seeThrough(), nil // it has no border yet
 	g.alpha = g.alpha || ww.w.translucent
 	return d.NewWindow(ww.surface, render.WindowOptions{Translucent: g.alpha, Decorated: g.decorated})
 }
 
 // startRender changes ww to its Renderer if that is ready.
 func (ww *wlWindow) startRender() bool {
-	if g := &ww.gpu; g.r != nil && (g.decorated != (ww.ownFrame() && ww.popup == nil) || ww.w.translucent && !g.alpha) {
+	if g := &ww.gpu; g.r != nil && (g.decorated != ww.seeThrough() || ww.w.translucent && !g.alpha) {
 		ww.stopRender() // its pictures are of the wrong kind
 	}
 	return ww.gpu.r != nil || ww.w.renderer != nil && !ww.roleless() && startRender(ww)
@@ -95,6 +96,7 @@ func (ww *wlWindow) forgetFrames() {
 		sb.frame = 0
 	}
 	ww.cur = nil
+	ww.back.shown = false
 }
 
 func (ww *wlWindow) beginFrame() FrameCanvas {
@@ -132,6 +134,9 @@ func (ww *wlWindow) presentRender(damage []gfx.Rect) error {
 			g.deco, border = k, g.border
 		}
 	}
+	if ww.giveCorners() {
+		damage = nil
+	}
 	if !endRender(ww, damage, ww.w.scale, border) {
 		return nil
 	}
@@ -158,6 +163,7 @@ func (ww *wlWindow) presentRender(damage []gfx.Rect) error {
 		}
 	}
 	ww.buffers = keep
+	ww.dropBack()
 	return nil
 }
 

@@ -713,6 +713,17 @@ const (
 )
 ```
 
+<a name="DWMWCP_DEFAULT"></a>Values of DWMWA\_WINDOW\_CORNER\_PREFERENCE (Windows 11).
+
+```go
+const (
+    DWMWCP_DEFAULT    = 0 // Windows decides
+    DWMWCP_DONOTROUND = 1
+    DWMWCP_ROUND      = 2
+    DWMWCP_ROUNDSMALL = 3
+)
+```
+
 <a name="DWMSBT_AUTO"></a>Values of DWMWA\_SYSTEMBACKDROP\_TYPE.
 
 ```go

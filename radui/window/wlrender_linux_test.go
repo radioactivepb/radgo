@@ -276,6 +276,7 @@ type fakeRWindow struct {
 	readyAt image.Point // the size Ready last said true for
 	open    bool        // a frame
 	failed  bool        // after an error only Close may be called
+	corners []render.Corner
 
 	readies, begins, drops, closes int
 	ends                           []fakeEnd
@@ -286,6 +287,8 @@ func (w *fakeRWindow) use(what string) {
 		w.d.r.t.Errorf("%s after Close or an error", what)
 	}
 }
+
+func (w *fakeRWindow) SetCorners(c []render.Corner) { w.corners = c }
 
 func (w *fakeRWindow) Err() error {
 	w.use("Err")

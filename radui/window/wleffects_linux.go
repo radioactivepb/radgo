@@ -33,10 +33,11 @@ type wlWinEffects struct {
 	// the last frame's pixels, of size, were found to be so.
 	opaque, pixels bool
 	size           image.Point
-	sent           [2]image.Rectangle // the opaque region
+	sent           [4]image.Rectangle // the opaque region
 	ext            *staging.BackgroundEffect
 	kwin           *staging.KWinBlur
 	blurred        image.Rectangle // the region that ext or kwin has
+	blurRound      wlRadii         // and its corners
 }
 
 // effectGlobal takes a global that offers blur, also one that comes later.
@@ -159,17 +160,25 @@ func (ww *wlWindow) sendRegions(at image.Rectangle, bw, bh int) {
 	m, t := ww.marginW(), ww.titleH()
 	content := surfaceRect(at, bw, bh, ww.w.width+2*m, ww.w.height+t+2*m)
 
-	var opaque [2]image.Rectangle
+	round := ww.corners()
+	below := round // the content's
+	if t > 0 {
+		below.top = 0
+	}
+	var opaque [4]image.Rectangle
 	if fx.opaque {
-		opaque[0] = content
+		p := opaqueParts(content, below)
+		copy(opaque[:], p[:])
 		if t > 0 {
-			opaque[1] = ww.opaqueTitle(at, bw, bh)
+			// The title bar needs two, and the content one less.
+			p := opaqueParts(ww.opaqueTitle(at, bw, bh), wlRadii{top: round.top})
+			opaque[0], opaque[3] = p[0], p[1]
 		}
 	}
 	if opaque != fx.sent && ww.setOpaque(opaque) == nil {
 		fx.sent = opaque
 	}
-	ww.sendBlur(content)
+	ww.sendBlur(content, below)
 }
 
 // opaqueTitle returns the part of RadUI's own title bar that is opaque.
@@ -193,8 +202,8 @@ func surfaceRect(r image.Rectangle, bw, bh, w, h int) image.Rectangle {
 	}
 }
 
-func (ww *wlWindow) setOpaque(rs [2]image.Rectangle) error {
-	if rs == ([2]image.Rectangle{}) {
+func (ww *wlWindow) setOpaque(rs [4]image.Rectangle) error {
+	if rs == ([4]image.Rectangle{}) {
 		return ww.surface.SetOpaqueRegion(nil)
 	}
 	r, err := ww.region(rs[:]...)
@@ -218,23 +227,24 @@ func (ww *wlWindow) region(rs ...image.Rectangle) (*wayland.Region, error) {
 	return r, nil
 }
 
-// sendBlur gives the surface the blur that the app asked for, behind at.
-func (ww *wlWindow) sendBlur(at image.Rectangle) {
+// sendBlur gives the surface the blur that the app asked for, behind at
+// without its round corners.
+func (ww *wlWindow) sendBlur(at image.Rectangle, round wlRadii) {
 	fx, has := &ww.b.effects, &ww.effects
 	ext := ww.w.blur && fx.extBlurs()
 	kwin := ww.w.blur && !ext && fx.kwin != nil
 	if has.ext != nil && !ext || has.kwin != nil && !kwin {
 		ww.dropBlur()
 	}
-	if !ext && !kwin || (has.ext != nil || has.kwin != nil) && has.blurred == at {
+	if !ext && !kwin || (has.ext != nil || has.kwin != nil) && has.blurred == at && has.blurRound == round {
 		return
 	}
-	r, err := ww.region(at)
+	r, err := ww.region(roundedRows(at, round)...)
 	if err != nil {
 		return
 	}
 	defer r.Destroy()
-	has.blurred = at
+	has.blurred, has.blurRound = at, round
 	if ext {
 		if has.ext == nil {
 			if has.ext, err = fx.ext.GetBackgroundEffect(ww.surface); err != nil {

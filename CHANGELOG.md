@@ -37,6 +37,10 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - radlib/video/vp8 (Experimental): New package, a VP8 decoder in Go, bit for bit that of libvpx, for older WebM files and video calls (#713).
 - radlib/app/build, app/install (Experimental): WindowsInstallerOptions.AllUsers makes a setup program that installs in Program Files for everybody, with administrator rights, and updates, repairs and uninstalls; install.InstallAllUsers, UninstallAllUsers, FindAllUsers and ErrNotElevated, setup.MainAllUsers and MainAllUsersUninstall (#76).
 - radlib/sys/assoc, sys/elevate, sys/win32 (Experimental): assoc.RegisterAllUsers, UnregisterAllUsers and CheckAllUsers; elevate.CheckFolder; win32.FOLDERID_ProgramFiles, FOLDERID_CommonPrograms and FOLDERID_ProgramData (#76).
+- radlib/media/audio/dsp (Experimental): Equalizer, a graphic or parametric equalizer that can change while playing (#712).
+- radlib/media/audio/dsp (Experimental): Tap, Spectrum and Levels for level meters and visualizers that match what is heard (#712).
+- radlib/media/alac (Experimental): New package, an Apple Lossless decoder: 16 to 32 bits, 1 to 8 channels, exact seeks. media.CodecALAC, and Track.ExactEnd (Experimental), which says that Duration is exact to the sample (#717).
+- radlib/media/mp4, media/matroska, media/caf: Apple Lossless tracks, which mp4 also writes; mp4 reads files with their index in front from a plain io.Reader (#717).
 
 #### Changed
 
@@ -48,6 +52,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - radlib/media/mp3, media/flac, media/vorbis, media/opus: Faster with the same output: MP3 about 1.6 times, FLAC and Vorbis about 1.3 times, Opus 1.1 to 1.2 times (#715).
 - radlib/media/mp4: Uncompressed tracks have the codec "pcm" with Track.PCM set, no longer the file's own names "sowt", "twos" and so on, and their packets hold up to 1,024 frames, so long ones open and read far faster (#716).
 - radlib/image/gfx: DrawImage on a Surface is much faster, with the same pixels: an opaque 1080p copy takes 0.2 ms instead of 6.7, a 1080p to 4K draw 7 ms instead of 217 on four cores (#714).
+- radlib/media/audio/dsp: Resampler is about 6 times as fast (#712).
 
 #### Fixed
 
@@ -55,6 +60,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - radlib/font/outlinetext: Repeated polygon tags were mixed up, and a panic in a worker did not reach the caller; input with too many polygon pairs gives ErrTooLarge (#627).
 - radlib/media/matroska: The writer refuses signed 8-bit PCM, which Matroska does not have (#716).
 - radlib/sys/assoc: IsDefault on Windows sees a scheme that is registered for all users (#76).
+- radlib/media/mp4: Track.Duration of sound with an edit list is exact, not rounded to the time base of the file (#717).
 
 ### RadUI
 

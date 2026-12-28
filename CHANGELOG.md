@@ -102,7 +102,6 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/mp3: NewTrackReader takes the tracks "mp2" and "mp1" of transport streams.
 - media/mp3, media/opus, media/vorbis: a track in a container ends where the container says, to the sample. media/matroska, media/mp4: the length of packets and the sample rate of HE-AAC.
 - media/mp4: reading from a stream, a sample no longer takes the memory it claims before its bytes are there.
-- video/internal/h264: one packet can no longer hold any number of pictures or oversized parameter sets (#706).
 
 ### RadUI
 

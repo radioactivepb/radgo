@@ -17,7 +17,11 @@ func (rd *Reader) reset(off int64) error {
 	}
 	rd.queue, rd.eof, rd.fail, rd.firstTrack = rd.queue[:0], false, nil, 0
 	for _, s := range rd.order {
-		s.open, s.cc, s.rest, s.hasLast = false, -1, nil, false
+		s.open, s.cc, s.hasLast, s.seenPES = false, -1, false, false
+		s.sound.Reset()
+		if s.video != nil {
+			s.video.Reset()
+		}
 		s.pes = s.pes[:0]
 	}
 	return nil
@@ -93,6 +97,10 @@ func (rd *Reader) save() state {
 	for _, s := range rd.order {
 		c := *s
 		c.pes = append([]byte(nil), s.pes...)
+		c.sound = s.sound.Clone()
+		if s.video != nil {
+			c.video = s.video.Clone()
+		}
 		st.streams = append(st.streams, c)
 	}
 	return st

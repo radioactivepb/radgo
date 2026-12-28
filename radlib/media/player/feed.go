@@ -32,6 +32,10 @@ var (
 type feed struct {
 	d media.Demuxer
 
+	// text, if not nil, is given the packets of the tracks in texts.
+	texts []int
+	text  func(media.Packet)
+
 	io sync.Mutex // held while d is used; taken before mu
 
 	mu     sync.Mutex
@@ -136,6 +140,15 @@ func (f *feed) wants() bool {
 	return low && f.bytes < softBytes
 }
 
+// read reads a packet. io is held.
+func (f *feed) read() (media.Packet, error) {
+	p, err := f.d.ReadPacket()
+	if err == nil && slices.Contains(f.texts, p.Track) {
+		f.text(p)
+	}
+	return p, err
+}
+
 func (f *feed) run() {
 	defer close(f.done)
 	for {
@@ -153,7 +166,7 @@ func (f *feed) run() {
 		ok := !f.closed && f.wants() // a seek may have come first
 		f.mu.Unlock()
 		if ok {
-			p, err := f.d.ReadPacket()
+			p, err := f.read()
 			f.mu.Lock()
 			f.put(p, err)
 			f.mu.Unlock()
@@ -251,7 +264,7 @@ func (f *feed) probe(g *goal) ([]media.Packet, error) {
 	g.known, g.start, g.key, g.pts = true, -1, -1, 0
 	var read []media.Packet
 	for size := 0; size < hardBytes; {
-		p, err := f.d.ReadPacket()
+		p, err := f.read()
 		var te *matroska.TrackError
 		if errors.As(err, &te) {
 			continue

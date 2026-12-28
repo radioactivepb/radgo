@@ -1,10 +1,13 @@
 package videoview
 
 import (
+	"math"
+	"strings"
 	"testing"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/media/player"
+	"git.radon.win/radon/radgo/radlib/media/subtitle"
 	"git.radon.win/radon/radgo/radlib/video"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget"
@@ -245,4 +248,84 @@ func TestPlayer(t *testing.T) {
 	wait((116 - 16) * 255 / 219)
 	p.Play()
 	wait((164 - 16) * 255 / 219)
+}
+
+// told is a source with subtitles.
+type told struct {
+	*slides
+	cues  []subtitle.Cue
+	stays time.Duration
+	n     int
+}
+
+func (s *told) Cues() ([]subtitle.Cue, time.Duration) { s.n++; return s.cues, s.stays }
+
+func TestSubtitles(t *testing.T) {
+	v := New(nil)
+	v.AllowSleep = true
+	h := widgettest.New(t, v, &widgettest.Options{Width: 400, Height: 300})
+	s := &told{slides: &slides{h: h, step: time.Hour, w: 32, hh: 16}} // 400 by 200, from y 50 on
+	v.SetSource(s)
+	h.Advance(20 * time.Millisecond)
+	plain := h.Image()
+	place := func(cues ...subtitle.Cue) []gfx.Rect {
+		t.Helper()
+		s.cues = cues
+		s.watcher()
+		h.Advance(20 * time.Millisecond)
+		var rs []gfx.Rect
+		for _, b := range v.texts.blocks {
+			rs = append(rs, gfx.Rect{X: b.x, Y: b.y, W: b.l.Width, H: b.l.Height})
+		}
+		if len(rs) != len(cues) {
+			t.Fatalf("%d of %d cues show", len(rs), len(cues))
+		}
+		return rs
+	}
+	near := func(what string, got, want float64) {
+		t.Helper()
+		if math.Abs(got-want) > 2 {
+			t.Errorf("%s: %v, want %v", what, got, want)
+		}
+	}
+	r := place(subtitle.Cue{Text: "one", Align: subtitle.Bottom}, subtitle.Cue{Text: "two\nlines", Align: subtitle.Bottom})
+	near("the middle", r[0].X+r[0].W/2, 200)
+	near("the foot", r[0].Y+r[0].H, 240) // 5% of the picture's height above its edge
+	near("the second one's foot", r[1].Y+r[1].H, r[0].Y)
+	shown, n := h.Image(), 0
+	for y := int(r[0].Y); y < int(r[0].Y+r[0].H); y++ {
+		for x := int(r[0].X); x < int(r[0].X+r[0].W); x++ {
+			if shown.RGBAAt(x, y) != plain.RGBAAt(x, y) {
+				n++
+			}
+		}
+	}
+	if n < 50 {
+		t.Errorf("the text changes %d pixels", n)
+	}
+	v.TextBottom = 100
+	v.Invalidate()
+	r = place(subtitle.Cue{Text: "over controls", Align: subtitle.Bottom})
+	near("above the controls", r[0].Y+r[0].H, 196)
+	v.TextBottom = 0
+	r = place(subtitle.Cue{Text: "top", Align: subtitle.TopLeft},
+		subtitle.Cue{Text: "placed", Align: subtitle.Center, Position: &subtitle.Point{X: 0.25, Y: 0.5}},
+		subtitle.Cue{Text: "right", Align: subtitle.BottomRight})
+	near("top", r[0].Y, 60)
+	near("left", r[0].X, 20)
+	near("placed at x", r[1].X+r[1].W/2, 100)
+	near("placed at y", r[1].Y+r[1].H/2, 150)
+	near("right", r[2].X+r[2].W, 380)
+	long := place(subtitle.Cue{Text: strings.Repeat("many words ", 20), Align: subtitle.Bottom})[0]
+	if long.X < 19 || long.X+long.W > 381 || long.H < 30 {
+		t.Errorf("a long one is at %v", long)
+	}
+	// It asks again when a cue ends, though no picture comes.
+	s.stays = 100 * time.Millisecond
+	place()
+	n = s.n
+	h.Advance(time.Second)
+	if d := s.n - n; d < 9 || d > 12 {
+		t.Errorf("it asked %d times in a second", d)
+	}
 }

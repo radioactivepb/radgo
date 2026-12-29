@@ -222,7 +222,7 @@ func NewFrame(format Format, w, h int) (*Frame, error) {
 	size := 0
 	for i := range format.Planes() {
 		n, rows := format.PlaneSize(i, w, h)
-		if n*rows > int(^uint(0)>>1)-size {
+		if n > (int(^uint(0)>>1)-size)/rows {
 			return nil, fmt.Errorf("%w: %v of %d x %d", ErrFrame, format, w, h)
 		}
 		size += n * rows

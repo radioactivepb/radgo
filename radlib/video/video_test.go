@@ -311,3 +311,14 @@ func BenchmarkDrawTo(b *testing.B) {
 		})
 	}
 }
+
+func TestNewFrameSize32(t *testing.T) {
+	if math.MaxInt > math.MaxInt32 {
+		t.Skip("32-bit allocation limit")
+	}
+	for _, format := range []Format{Gray, GrayP10, I444} {
+		if _, err := NewFrame(format, 1<<16, 1<<16); !errors.Is(err, ErrFrame) {
+			t.Errorf("format %v: got %v, want ErrFrame", format, err)
+		}
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"math"
 	"slices"
+	"sort"
 	"strings"
 	"unicode/utf8"
 )
@@ -81,8 +82,18 @@ func (ix *Index) Search(q *Query, opt *SearchOptions) []Hit {
 	if avgdl == 0 {
 		avgdl = 1
 	}
-	hits := make([]Hit, len(docs))
-	for i, d := range docs {
+	offset := max(0, o.Offset)
+	if offset >= len(docs) {
+		return nil
+	}
+	// Short result windows are common in search boxes. Keep a bounded
+	// sorted prefix for them. Subtract before adding to avoid overflow.
+	nkeep := len(docs)
+	if o.Limit > 0 && o.Limit <= 64-offset && o.Limit < len(docs)-offset {
+		nkeep = offset + o.Limit
+	}
+	hits := make([]Hit, 0, nkeep)
+	for _, d := range docs {
 		dl := float64(ix.docs[d].length)
 		score := 0.0
 		for _, l := range leaves {
@@ -93,15 +104,26 @@ func (ix *Index) Search(q *Query, opt *SearchOptions) []Hit {
 			f := l.leaf.freq[j]
 			score += l.idf * (f * (bm25K1 + 1)) / (f + bm25K1*(1-bm25B+bm25B*dl/avgdl))
 		}
-		hits[i] = Hit{ID: ix.docs[d].id, Score: score}
-	}
-	slices.SortStableFunc(hits, func(a, b Hit) int { return cmp.Compare(b.Score, a.Score) })
-	if o.Offset > 0 {
-		if o.Offset >= len(hits) {
-			return nil
+		hit := Hit{ID: ix.docs[d].id, Score: score}
+		if nkeep == len(docs) {
+			hits = append(hits, hit)
+			continue
 		}
-		hits = hits[o.Offset:]
+		// Insert after equal scores so the earlier document wins ties.
+		if len(hits) == nkeep && cmp.Compare(score, hits[nkeep-1].Score) <= 0 {
+			continue
+		}
+		i := sort.Search(len(hits), func(i int) bool { return cmp.Compare(hits[i].Score, score) < 0 })
+		if len(hits) < nkeep {
+			hits = append(hits, Hit{})
+		}
+		copy(hits[i+1:], hits[i:])
+		hits[i] = hit
 	}
+	if nkeep == len(docs) {
+		slices.SortStableFunc(hits, func(a, b Hit) int { return cmp.Compare(b.Score, a.Score) })
+	}
+	hits = hits[offset:]
 	if o.Limit > 0 && len(hits) > o.Limit {
 		hits = hits[:o.Limit]
 	}

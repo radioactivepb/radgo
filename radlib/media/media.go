@@ -20,6 +20,7 @@ package media
 
 import (
 	"errors"
+	"math/bits"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/internal/errs"
@@ -242,7 +243,11 @@ func ToDuration(ticks, timescale int64) time.Duration {
 	}
 	s := ticks / timescale
 	r := ticks % timescale
-	return time.Duration(s)*time.Second + time.Duration(r*int64(time.Second)/timescale)
+	whole := time.Duration(s) * time.Second
+	if r < 0 {
+		return whole - time.Duration(fraction(-r, int64(time.Second), timescale))
+	}
+	return whole + time.Duration(fraction(r, int64(time.Second), timescale))
 }
 
 // FromDuration converts a time.Duration to ticks in the given time base,
@@ -257,5 +262,13 @@ func FromDuration(d time.Duration, timescale int64) int64 {
 		s--
 		r += int64(time.Second)
 	}
-	return s*timescale + r*timescale/int64(time.Second)
+	return s*timescale + fraction(r, timescale, int64(time.Second))
+}
+
+// fraction computes a*b/d for 0 <= a < d and b >= 0. The quotient
+// fits because it cannot exceed b, even when the product overflows.
+func fraction(a, b, d int64) int64 {
+	hi, lo := bits.Mul64(uint64(a), uint64(b))
+	q, _ := bits.Div64(hi, lo, uint64(d))
+	return int64(q)
 }

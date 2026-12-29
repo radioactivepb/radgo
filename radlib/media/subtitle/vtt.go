@@ -12,7 +12,9 @@ import (
 func (p *parser) vtt(text string) {
 	var block []string
 	first := true
+	hasTiming := false
 	flush := func() bool {
+		hasTiming = false
 		lines := block
 		block = block[:0]
 		if first {
@@ -57,15 +59,11 @@ func (p *parser) vtt(text string) {
 			continue
 		}
 		// A timing line starts a cue even without the empty line.
-		if strings.Contains(line, "-->") && !first {
-			for i := 1; i < len(block); i++ {
-				if strings.Contains(block[i-1], "-->") {
-					if !flush() {
-						return
-					}
-					break
-				}
+		if strings.Contains(line, "-->") {
+			if hasTiming && !flush() {
+				return
 			}
+			hasTiming = true
 		}
 		block = append(block, line)
 	}

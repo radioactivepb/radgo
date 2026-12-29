@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/bits"
 	"strings"
 
 	"git.radon.win/radon/radgo/radlib/internal/errs"
@@ -97,9 +98,13 @@ func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
 	if t.scale < t.rate {
 		t.tick = (t.rate + t.scale - 1) / t.scale
 	}
-	t.delay = min(max(media.FromDuration(media.ToDuration(x.CodecDelay, x.Timescale), t.rate), 0), maxFrames)
-	if x.Duration > 0 && x.Duration/x.Timescale < maxFrames/t.rate {
-		r.frames = media.FromDuration(media.ToDuration(x.Duration, x.Timescale), t.rate)
+	t.delay = min(max(x.CodecDelay, 0), maxFrames)
+	if x.Duration > 0 && x.Duration/t.scale < maxFrames/t.rate {
+		// Convert once: even one exact frame can be lost through nanoseconds.
+		// The bound above keeps the quotient below maxFrames.
+		hi, lo := bits.Mul64(uint64(x.Duration), uint64(t.rate))
+		frames, _ := bits.Div64(hi, lo, uint64(t.scale))
+		r.frames = int64(frames)
 	}
 	if err := t.packet(); err == io.EOF {
 		return nil, fmt.Errorf("%w: no sound in the track", ErrFormat)

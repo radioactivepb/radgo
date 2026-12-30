@@ -158,8 +158,16 @@ func TestKeepDraw(t *testing.T) {
 		// The renderer needs the plain driver.
 		c.Env = append(os.Environ(), "SHARE_TEST_LAYERS="+os.Getenv("VK_INSTANCE_LAYERS"), "VK_INSTANCE_LAYERS=")
 		out, err := c.CombinedOutput()
-		if text := string(out); err != nil || strings.Count(text, "shared: ") != 3 || strings.Contains(text, "fake:") {
+		text := string(out)
+		if err != nil || strings.Contains(text, "fake:") {
 			t.Errorf("%s: %v\n%s", w.name, err, text)
+			continue
+		}
+		// TestShareSystem exercises all four codecs, including two HEVC clips.
+		for _, clip := range []string{"h264.mp4", "h265-10.mp4", "h265-full.mp4", "av1.mp4", "vp9-10.mp4"} {
+			if !strings.Contains(text, "shared: "+clip+" with ") {
+				t.Errorf("%s: no shared frames for %s\n%s", w.name, clip, text)
+			}
 		}
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -334,6 +335,17 @@ func newFake(t *testing.T) *fake {
 // validate is set and it is installed.
 func (f *fake) use(t *testing.T, validate bool, env ...string) {
 	t.Helper()
+	// The fake assumes lavapipe's queue and memory layout. Do not let
+	// the loader select a discrete card on a workstation (see TestShared).
+	arch := map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[runtime.GOARCH]
+	for _, name := range []string{"lvp_icd." + arch + ".json", "lvp_icd.json"} {
+		path := filepath.Join("/usr/share/vulkan/icd.d", name)
+		if _, err := os.Stat(path); err == nil {
+			t.Setenv("VK_DRIVER_FILES", path)
+			t.Setenv("VK_ICD_FILENAMES", path)
+			break
+		}
+	}
 	layers := "VK_LAYER_RADGO_fake_video"
 	if _, err := os.Stat("/usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json"); err == nil && validate {
 		layers = "VK_LAYER_KHRONOS_validation:" + layers
@@ -342,9 +354,16 @@ func (f *fake) use(t *testing.T, validate bool, env ...string) {
 	if !slices.Contains(env, "VK_FAKE_TRANSFER=1") || slices.Contains(env, "VK_FAKE_NOSTATUS=1") {
 		sync = "" // it knows no timeline semaphores and so no second queue; the fake looks at that
 	}
+	setting := "VK_LAYER_ENABLES=" + sync
+	if manifest, err := os.ReadFile("/usr/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json"); err == nil && bytes.Contains(manifest, []byte(`"validate_sync"`)) {
+		setting = "VK_LAYER_VALIDATE_SYNC=0"
+		if sync != "" {
+			setting = "VK_LAYER_VALIDATE_SYNC=1"
+		}
+	}
 	for _, e := range append([]string{
 		"VK_INSTANCE_LAYERS=" + layers, "VK_LAYER_PATH=" + f.dir + ":/usr/share/vulkan/explicit_layer.d", "VK_FAKE_DATA=" + f.dir + "/data",
-		"VK_LAYER_ENABLES=" + sync,
+		setting,
 	}, env...) {
 		k, v, _ := strings.Cut(e, "=")
 		t.Setenv(k, v)

@@ -293,6 +293,27 @@ static VKAPI_ATTR VkResult VKAPI_CALL GetPhysicalDeviceVideoCapabilitiesKHR_(VkP
 	return VK_SUCCESS;
 }
 
+// Image views are checked against these features too, independently of
+// GetPhysicalDeviceVideoFormatPropertiesKHR. Only the two formats that
+// the layer actually decodes gain video support.
+static VkFormatFeatureFlags videoFeatures(VkFormat f) {
+	if (f == VK_FORMAT_G8_B8R8_2PLANE_420_UNORM || f == VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16)
+		return VK_FORMAT_FEATURE_VIDEO_DECODE_OUTPUT_BIT_KHR | VK_FORMAT_FEATURE_VIDEO_DECODE_DPB_BIT_KHR;
+	return 0;
+}
+
+static VKAPI_ATTR void VKAPI_CALL GetPhysicalDeviceFormatProperties_(VkPhysicalDevice d, VkFormat f, VkFormatProperties *p) {
+	DOWNI(GetPhysicalDeviceFormatProperties)(d, f, p);
+	p->optimalTilingFeatures |= videoFeatures(f);
+}
+
+static VKAPI_ATTR void VKAPI_CALL GetPhysicalDeviceFormatProperties2_(VkPhysicalDevice d, VkFormat f, VkFormatProperties2 *p) {
+	DOWNI(GetPhysicalDeviceFormatProperties2)(d, f, p);
+	p->formatProperties.optimalTilingFeatures |= videoFeatures(f);
+	VkFormatProperties3 *more = (void *)find(p->pNext, VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3);
+	if (more) more->optimalTilingFeatures |= videoFeatures(f);
+}
+
 static VKAPI_ATTR VkResult VKAPI_CALL GetPhysicalDeviceVideoFormatPropertiesKHR_(VkPhysicalDevice d, const VkPhysicalDeviceVideoFormatInfoKHR *i, uint32_t *n, VkVideoFormatPropertiesKHR *p) {
 	const VkVideoProfileListInfoKHR *l = find(i->pNext, VK_STRUCTURE_TYPE_VIDEO_PROFILE_LIST_INFO_KHR);
 	if (!l) { wrong("no profile list"); return VK_ERROR_UNKNOWN; }
@@ -812,6 +833,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL CreateDevice_(VkPhysicalDevice d, const Vk
 static const struct { const char *name; PFN_vkVoidFunction f; } instanceLevel[] = {
 	F(CreateInstance), F(CreateDevice), F(EnumeratePhysicalDevices), F(EnumerateDeviceExtensionProperties),
 	F(GetPhysicalDeviceQueueFamilyProperties), F(GetPhysicalDeviceQueueFamilyProperties2),
+	F(GetPhysicalDeviceFormatProperties), F(GetPhysicalDeviceFormatProperties2),
 	F(GetPhysicalDeviceVideoCapabilitiesKHR), F(GetPhysicalDeviceVideoFormatPropertiesKHR),
 }, deviceLevel[] = {
 	F(GetDeviceQueue), F(QueueSubmit2), F(WaitSemaphores), F(GetSemaphoreCounterValue), F(CreateCommandPool), F(CreateImage), F(DestroyImage), F(CreateImageView), F(DestroyImageView),

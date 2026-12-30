@@ -1084,7 +1084,7 @@ func (s *Screen) backToPrompt() {
 // A window too low for the prompt has its first rows in the history, out of
 // the shell's reach: zsh goes up as far as the top of the screen and draws all
 // of the prompt again from there, which left a copy of those rows behind.
-// They are dropped, only when the mark says where the prompt starts, no line
+// They are dropped only when we know where the prompt starts, no line
 // break but its own has come since, and there are no more rows than zsh counts
 // (see longerThan), so that no output is among them.
 func (s *Screen) dropUnreached() {
@@ -1093,8 +1093,19 @@ func (s *Screen) dropUnreached() {
 	if s.pend.armed || s.shell != ShellZsh || s.buf != s.primary || s.repaints || s.cur.y != 0 || !s.shellEditing || s.commandRuns() {
 		return
 	}
-	if !p.set || !p.marked || p.partial || p.lfs > max(p.own, s.promptOwn) || !s.atPrompt() {
+	if !p.set || p.partial || p.lfs > max(p.own, s.promptOwn) || !s.atPrompt() {
 		return
+	}
+	if !p.marked {
+		// Without OSC 133, zsh starts with an erase and turns on
+		// bracketed paste after drawing its prompt. Trust that start
+		// only for a pending resize, with exactly the learned line
+		// breaks and a move back to that very row. A completion list
+		// or a background job may otherwise be above the cursor.
+		if !s.edit.due || !s.modes.BracketedPaste || p.guessed || p.moved ||
+			p.own == 0 || p.lfs != p.own || p.at.Col != 0 || s.up.from-p.at.Line != int64(s.up.by) {
+			return
+		}
 	}
 	from := p.at.Line
 	if p.at.Col > 0 {

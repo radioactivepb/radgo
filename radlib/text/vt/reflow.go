@@ -802,6 +802,11 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 				e.cols, e.writes = s.cols, s.writes
 				if whole != nil && whole.writes == s.writes {
 					e.cols = len(whole.rows[0])
+				} else if p := &s.prompt; p.set && !p.partial && p.at.Line == a && p.cols == s.cols && p.forCols > 0 {
+					// The prompt started above the screen. A late redraw
+					// still counts its rows at the width given to the pty,
+					// even when the grid was narrower as it arrived.
+					e.cols = p.forCols
 				}
 			}
 			start = min(start, int(topAt-first))

@@ -67,6 +67,11 @@ type printFake struct {
 // private TMPDIR, and returns the portal.
 func printFakeStart(t *testing.T) *printFake {
 	t.Helper()
+	// The fake portal runs independently of the host desktop. A KDE
+	// hint changes the meaning of Print response 1 from cancellation
+	// to a printer result. Tests for KDE supply their own hints.
+	t.Setenv("XDG_CURRENT_DESKTOP", "")
+	t.Setenv("KDE_SESSION_VERSION", "")
 	testutil.StartBus(t, testutil.SessionBusEnv)
 	f := &printFake{tmp: t.TempDir(),
 		page: map[string]any{"Width": 210.0, "Height": 297.0, "Orientation": "landscape", "Name": "iso_a4"}}

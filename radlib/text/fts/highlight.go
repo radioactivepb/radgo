@@ -125,6 +125,10 @@ func Snippet(text string, spans []Span, maxLen int) (string, []Span) {
 		end = min(len(text), start+maxLen)
 		if end < len(text) {
 			end = cutRight(text, start, end)
+			// Moving back to whitespace must not discard a selected hit.
+			if bestN > 0 {
+				end = max(end, spans[best+bestN-1].End)
+			}
 		}
 	}
 	var b strings.Builder

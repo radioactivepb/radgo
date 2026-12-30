@@ -453,3 +453,23 @@ func TestSizes(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestSessionExtent(t *testing.T) {
+	limit := image.Pt(4096, 4096)
+	for _, tc := range []struct {
+		driver, op  uint32
+		size, limit image.Point
+		want        extent2D
+	}{
+		{driverNVIDIA, opH264, image.Pt(64, 64), limit, extent2D{144, 144}},
+		{driverNVIDIA, opH264, image.Pt(128, 720), limit, extent2D{144, 720}},
+		{driverNVIDIA, opH264, image.Pt(256, 128), limit, extent2D{256, 144}},
+		{driverNVIDIA, opH264, image.Pt(64, 64), image.Pt(128, 96), extent2D{128, 96}},
+		{driverNVIDIA, opAV1, image.Pt(64, 64), limit, extent2D{64, 64}},
+		{driverRADV, opH264, image.Pt(64, 64), limit, extent2D{64, 64}},
+	} {
+		if got := sessionExtent(tc.driver, tc.op, tc.size, tc.limit); got != tc.want {
+			t.Errorf("sessionExtent(%d, %d, %v, %v) = %v, want %v", tc.driver, tc.op, tc.size, tc.limit, got, tc.want)
+		}
+	}
+}

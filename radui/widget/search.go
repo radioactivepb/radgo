@@ -19,6 +19,8 @@ type SearchField struct {
 	// at once when Enter is pressed or the field is cleared, and never
 	// twice in a row with the same text. Changes made by SetText,
 	// Replace and Clear call it too, as they call OnChange.
+	// Removing the field pauses a pending search. Its delay starts
+	// again when the field joins a root.
 	OnSearch func(string)
 	// Delay is how long typing must pause before OnSearch runs. Zero
 	// means 250 ms; a negative delay runs it on every change.
@@ -27,8 +29,9 @@ type SearchField struct {
 	// for none.
 	Icon Icon
 
-	timer func()
-	last  string
+	pending bool // waiting to resume after detaching
+	timer   func()
+	last    string
 }
 
 // NewSearchField returns an empty search field.
@@ -60,7 +63,23 @@ func (s *SearchField) key(e *KeyEvent) bool {
 	return false
 }
 
+func (s *SearchField) detachHook() {
+	if s.timer != nil {
+		s.timer()
+		s.timer = nil
+		s.pending = true
+	}
+	s.TextField.detachHook()
+}
+
+func (s *SearchField) attachHook() {
+	if s.pending {
+		s.changed(s.Text())
+	}
+}
+
 func (s *SearchField) changed(text string) {
+	s.pending = false
 	if s.timer != nil {
 		s.timer()
 		s.timer = nil

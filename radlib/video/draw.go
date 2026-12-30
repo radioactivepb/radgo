@@ -50,8 +50,9 @@ func (f *Frame) Draw(c gfx.Canvas, dst gfx.Rect) {
 	} else {
 		s = gfx.NewSurfaceFrom(s.Pix[:n], w, h, 4*w)
 	}
-	f.DrawTo(s)
-	c.DrawImage(s, dst)
+	if f.drawTo(s) {
+		c.DrawImage(s, dst)
+	}
 	if _, ok := c.(*gfx.Surface); ok { // others may keep it for later
 		surfaces.Put(s)
 	}
@@ -62,13 +63,19 @@ var surfaces = sync.Pool{New: func() any { return new(gfx.Surface) }}
 // DrawTo fills s with the picture, scaled to its size. It works on several
 // CPU cores at once. A frame that Check has an error for isn't drawn.
 func (f *Frame) DrawTo(s *gfx.Surface) {
+	f.drawTo(s)
+}
+
+// drawTo reports whether s was filled. A reused surface can still
+// contain the previous picture if the frame could not be loaded.
+func (f *Frame) drawTo(s *gfx.Surface) bool {
 	if s.W <= 0 || s.H <= 0 || f.Load() != nil || f.Check() != nil {
-		return
+		return false
 	}
 	m := gfx.Scale(float64(f.Width)/float64(s.W), float64(f.Height)/float64(s.H))
 	p, ok := yuv.NewPlace(m, f.chroma(), image.Rect(0, 0, s.W, s.H))
 	if !ok {
-		return
+		return false
 	}
 	d := &drawing{f: f, s: s, p: p}
 	d.prepare()
@@ -96,6 +103,7 @@ func (f *Frame) DrawTo(s *gfx.Surface) {
 	}
 	work()
 	wg.Wait()
+	return true
 }
 
 // drawing is what the goroutines that draw one frame share.

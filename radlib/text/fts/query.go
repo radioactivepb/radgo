@@ -244,7 +244,8 @@ func (p *qparser) next() {
 		return
 	case '-':
 		// A minus starts an exclusion when a word follows directly.
-		if p.pos+1 < len(s) && !isQuerySpace(rune(s[p.pos+1])) && s[p.pos+1] != ')' {
+		r, n := utf8.DecodeRuneInString(s[p.pos+1:])
+		if n != 0 && !isQuerySpace(r) && r != ')' {
 			p.pos++
 			p.tok = qtoken{kind: tkMinus}
 			return
@@ -405,9 +406,12 @@ func (p *qparser) parsePrimary() *qnode {
 		return n
 	case tkWord, tkPhrase:
 		t := p.tok
+		// PrefixLast must not extend the previous word when simplification
+		// drops a trailing operator or closing parenthesis.
+		atEnd := p.pos == len(p.src)
 		p.next()
 		return &qnode{op: opLeaf, text: t.text, field: t.field, whole: t.whole, prefix: t.prefix, fuzzy: t.fuzzy,
-			bare: t.kind == tkWord && !t.prefix && t.fuzzy == 0}
+			bare: atEnd && t.kind == tkWord && !t.prefix && t.fuzzy == 0}
 	case tkEOF, tkRParen, tkOr:
 		return nil
 	default: // a lone operator: skip it

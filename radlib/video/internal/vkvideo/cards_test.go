@@ -233,7 +233,14 @@ func compare(t *testing.T, d *Decoder, c *clip) error {
 	take := func(frames []*video.Frame, err error) error {
 		for _, f := range frames {
 			if n < len(c.sums) {
-				if frameSum(t, f)[:8] != c.sums[n] {
+				if got := frameSum(t, f)[:8]; got != c.sums[n] {
+					if len(wrong) == 0 {
+						t.Logf("first mismatch at output %d: got %s, want %s", n, got, c.sums[n])
+						if other := slices.Index(c.sums, got); other >= 0 {
+							t.Logf("matches the checksum of output %d", other)
+						}
+						reportPlanes(t, c, n, f)
+					}
 					wrong = append(wrong, n)
 				}
 				if at := media.ToDuration(c.shown[n].PTS, c.track.Timescale); f.Time != at {

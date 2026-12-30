@@ -23,6 +23,17 @@ See the [release notes](release/v1.3.1-notes.md).
 - text/vt (#784) keeps wrapped and multiline shell input intact across repeated resizes, handles late prompt redraws, and restores saved cursor positions at the right edge.
 - text/vt moves alternate-screen images and tracked positions with their rows when the screen shrinks.
 - text/vt (#791) allocates a smaller first block for short scrollback histories.
+- image/qr (#745) rejects oversized input before segmentation.
+- storage/kv/table (#754) leaves decoding the next page to the next request.
+- text/fts (#756, #764, #765) bounds ranking memory for small windows, respects Unicode word boundaries in queries and keeps the last selected highlight.
+- doc/xlsx (#769) combines paired UTF-16 escapes.
+- media (#772–774) fixes WAV timing, large time bases and adjacent WebVTT cues.
+- video (#768, #775, #795, #799) checks plane sizes on 32-bit systems, skips failed draws, isolates simulated decoding on Lavapipe and supports small H.264 pictures on NVIDIA.
+
+### RadUI
+
+- widget (#755) pauses pending SearchField callbacks while detached.
+- widget/print (#737) isolates the cancellation test from desktop settings.
 
 ## 1.3.0 (2026-12-28)
 

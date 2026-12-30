@@ -353,7 +353,14 @@ func (st *editStash) uncut(n int64, l []Cell) []Cell {
 // a Resize has made of them.
 func (st *editStash) asWritten(n int64, l []Cell, writes uint64) []Cell {
 	if o := st.row(n); o != nil && st.writes == writes {
-		return append([]Cell(nil), o...)
+		row := append([]Cell(nil), o...)
+		// keep added a row for a cursor past the right edge. If the
+		// full row scrolled into history, keep its join to that extra
+		// row when restoring the cells the shell wrote.
+		if n == st.at+int64(st.cy) && st.spills() && wrappedLine(l) {
+			row[len(row)-1].Wrapped = true
+		}
+		return row
 	}
 	return st.uncut(n, l)
 }

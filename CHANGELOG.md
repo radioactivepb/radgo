@@ -14,6 +14,16 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## 1.3.1 (unreleased)
+
+See the [release notes](release/v1.3.1-notes.md).
+
+### RadLib
+
+- text/vt (#784) keeps wrapped and multiline shell input intact across repeated resizes, handles late prompt redraws, and restores saved cursor positions at the right edge.
+- text/vt moves alternate-screen images and tracked positions with their rows when the screen shrinks.
+- text/vt (#791) allocates a smaller first block for short scrollback histories.
+
 ## 1.3.0 (2026-12-28)
 
 Release notes: [release/v1.3.0-notes.md](release/v1.3.0-notes.md).

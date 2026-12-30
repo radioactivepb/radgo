@@ -379,7 +379,14 @@ func (h *history) store(parts ...[]byte) string {
 		return unsafe.String(&buf[0], n)
 	}
 	if cap(h.slab)-len(h.slab) < n {
-		h.slab = make([]byte, 0, slabSize)
+		// A resize can build a temporary history of just a few rows.
+		// Start small there and keep the usual slabs for longer output.
+		const firstSlab = 4 << 10
+		size := slabSize
+		if h.slab == nil && n <= firstSlab {
+			size = firstSlab
+		}
+		h.slab = make([]byte, 0, size)
 	}
 	at := len(h.slab)
 	for _, p := range parts {

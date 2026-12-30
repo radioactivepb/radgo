@@ -653,13 +653,51 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	// A taller screen goes through the reflow too when there is history
 	// for it to take rows back from. With the width unchanged that leaves
 	// the history alone but for its newest rows.
+	oldTotal := s.hist.total
 	reflowed := cut || cols != s.cols || rows > s.rows && s.hist.n > 0 && !s.repaints && s.buf == s.primary
+	// A height-only drag can cut a hard line below the cursor in
+	// a multiline prompt. resizeBuffer only saves soft continuations.
+	// Use the same stash as a width change, even with no history to
+	// pull back when the screen grows again.
+	if !reflowed && s.buf == s.primary && s.shellEditing && !s.repaints && !s.commandRuns() {
+		if rows > s.rows {
+			reflowed = s.editStash != nil && s.edit.redraw
+		} else if s.prompt.set && !s.prompt.partial && s.prompt.at.Line <= s.hist.total+int64(s.cur.y) {
+			for _, line := range s.primary.lines[max(rows, s.cur.y+1):] {
+				if !blankRow(line) {
+					reflowed = true
+					break
+				}
+			}
+		}
+	}
 	if reflowed {
 		s.reflow(cols, rows, track, nil, nil)
 	} else {
 		s.resizeBuffer(s.primary, cols, rows)
 	}
-	s.resizeBuffer(s.alt, cols, rows)
+	shift := s.resizeBuffer(s.alt, cols, rows)
+	if s.buf == s.alt {
+		// Alternate rows are numbered from the end of primary history.
+		// Account for the rows dropped above the cursor before clamping.
+		delta := s.hist.total - oldTotal - int64(shift)
+		for _, p := range track {
+			y := p.Line - oldTotal - int64(shift)
+			p.Line = s.hist.total + min(max(y, 0), int64(rows-1))
+			p.Col = clamp(p.Col, 0, cols-1)
+		}
+		// An image may straddle the new top. Move its anchor with the
+		// text and discard it only when all its rows have gone.
+		s.gfx.empty = emptyRows{}
+		s.deletePlacements(func(p *Placement) bool {
+			if !p.alt {
+				return false
+			}
+			p.line += delta
+			y := p.line - s.hist.total
+			return y+int64(p.Rows) <= 0 || y >= int64(rows)
+		})
+	}
 	s.cols, s.rows = cols, rows
 	s.tellCols(cols, false)
 	s.altSized = s.buf == s.alt
@@ -669,21 +707,18 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	s.dirty = make([]bool, rows)
 	s.markAllDirty()
 	s.cur.y = clamp(s.cur.y, 0, rows-1)
-	if reflowed && s.buf != s.primary {
-		s.cur.x = clamp(s.cur.x, 0, cols-1)
-		s.cur.wrapNext = false
-	}
 }
 
 // resizeBuffer truncates or pads b's lines to the new size.
-func (s *Screen) resizeBuffer(b *buffer, cols, rows int) {
+// It returns the number of rows removed from the top.
+func (s *Screen) resizeBuffer(b *buffer, cols, rows int) int {
 	cur := s.cursorOf(b)
 	shift := 0
 	if cur != nil && cur.y >= rows {
 		shift = cur.y - rows + 1
 	}
 	if b == s.primary && cur != nil && len(b.lines) > rows+shift {
-		s.cutCursorLine(b.lines[shift:], cur.y-shift, rows)
+		s.cutCursorLine(b.lines[shift:], cur.y-shift, rows, false)
 	}
 	if b == s.primary {
 		for y := 0; y < shift; y++ {
@@ -696,6 +731,15 @@ func (s *Screen) resizeBuffer(b *buffer, cols, rows int) {
 		src := y + shift
 		if src < len(b.lines) {
 			l := b.lines[src]
+			if b == s.alt && len(l) < cols && wrappedLine(l) {
+				// The old edge is now inside the row. The alternate
+				// screen pads its rows without rewrapping them.
+				last := &l[len(l)-1]
+				if isSpacer(*last) {
+					*last = blank(last.Style)
+				}
+				last.Wrapped = false
+			}
 			if len(l) > cols {
 				l = l[:cols]
 				if l[cols-1].Width == 2 {
@@ -712,9 +756,22 @@ func (s *Screen) resizeBuffer(b *buffer, cols, rows int) {
 		}
 	}
 	b.lines = lines
+	// In mode 1049 the hidden primary's saved cursor is cur itself.
+	if cur != &b.saved {
+		b.saved.y = clamp(b.saved.y-shift, 0, rows-1)
+	}
+	if b == s.alt && cols != s.cols {
+		// The alternate screen pads or clips each row in place. A
+		// pending wrap at the old edge moves into the padding on growth.
+		b.saved.setReflowCol(b.saved.reflowCol(s.cols), cols, false)
+		if cur != nil {
+			cur.setReflowCol(cur.reflowCol(s.cols), cols, false)
+		}
+	}
 	if cur != nil {
 		cur.y -= shift
 	}
+	return shift
 }
 
 // cursorOf returns the cursor that belongs to b: the cursor, or for the

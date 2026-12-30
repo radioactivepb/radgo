@@ -257,6 +257,7 @@ type Screen struct {
 	output           [2]Pos         // the last command's output, from OSC 133 C to D
 	shellEditing     bool           // see SetShellEditing
 	writes           uint64         // calls to Write, for editStash
+	savedExtra       int            // columns clipped from the saved primary cursor during a drag
 	editStash        *editStash     // see keep
 	cutLine          *cutLine       // see cutLine
 	prompt           promptDraw     // where the shell started its prompt
@@ -508,6 +509,7 @@ func (s *Screen) write(k keptOutput, first func()) {
 	defer s.settleRelative()
 	p := k.b
 	s.writes++
+	s.savedExtra = 0
 	if !k.paid {
 		s.payWork(int64(len(p)))
 	}

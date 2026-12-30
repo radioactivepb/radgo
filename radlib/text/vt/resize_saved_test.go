@@ -69,3 +69,46 @@ func TestResizeHiddenPrimaryHeight(t *testing.T) {
 	feed(s, "\x1b[?1049lX")
 	expectRows(t, s, "a", "b", "c", "dX")
 }
+
+// A drag may pass through several widths too small to display the
+// saved column. Its trailing spaces must not push the next line down.
+func TestResizeSavedCursorAcrossDrag(t *testing.T) {
+	for _, tt := range []struct{ name, text, want string }{
+		{"short line", "ab\x1b[10G", "ab       X"},
+		{"wrapped line", "abcdef     ", "abcdef     X"},
+		{"wide rune", "abc界     ", "abc界     X"},
+		{"old edge", "ab          ", "ab          X"},
+		{"no wrap", "\x1b[?7lab\x1b[10G", "ab       X"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := NewScreen(12, 8, nil)
+			feed(s, tt.text+"\x1b7\r\nend")
+			for _, cols := range []int{4, 3, 5, 3, 8, 14} {
+				s.Resize(cols, 8)
+				checkGrid(t, s)
+			}
+			feed(s, "\x1b8X")
+			checkGrid(t, s)
+			expectRows(t, s, tt.want, "end")
+		})
+	}
+}
+
+func TestResizeSavedCursorClipped(t *testing.T) {
+	s := NewScreen(12, 6, nil)
+	feed(s, "ab\x1b[10G\x1b7\r\nend")
+	p := Pos{Line: 0, Col: 9}
+	s.Resize(4, 6, &p)
+	expectRows(t, s, "ab", "end")
+	if p != (Pos{Line: 0, Col: 3}) {
+		t.Fatalf("tracked position = %v, want {0 3}", p)
+	}
+	feed(s, "\x1b8")
+	if s.cur.x != 3 || !s.cur.wrapNext {
+		t.Fatalf("restored x=%d wrap=%v, want 3 and pending wrap", s.cur.x, s.cur.wrapNext)
+	}
+	feed(s, "\x1b[2G\x1b7\r\n")
+	s.Resize(12, 6)
+	feed(s, "\x1b8X")
+	expectRows(t, s, "aX", "end")
+}

@@ -112,6 +112,7 @@ type reflower struct {
 	free    [][]Cell // lines to reuse
 	segs    []reflowSeg
 	pending []*Pos // positions waiting for the next cell laid out
+	saved   *Pos   // saved primary cursor, which can be beyond the right edge
 }
 
 // reflowSeg says where n cells of the old line, from column src, went.
@@ -171,6 +172,15 @@ func (w *reflower) emit(l []Cell) {
 	}
 }
 
+// Only the saved cursor can keep its distance past the last cell.
+// Its position is private and is clamped before it can be restored.
+func (w *reflower) limitCol(p *Pos, x int) int {
+	if p == w.saved {
+		return x
+	}
+	return min(x, w.cols)
+}
+
 // line lays out one old row. wrapped says that its text goes on in the
 // next row. The first need cells are text whatever they hold. pts are the
 // positions on this row; they are changed to where they are now, with Col
@@ -192,7 +202,7 @@ func (w *reflower) line(l []Cell, wrapped bool, need int, pts []*Pos) {
 			// The usual case, a line of its own that fits: no cell moves.
 			if out, ok := w.fits(l, fill); ok {
 				for _, p := range pts {
-					*p = Pos{w.next, min(p.Col, cols)}
+					*p = Pos{w.next, w.limitCol(p, p.Col)}
 				}
 				w.next++
 				w.emit(out)
@@ -267,7 +277,7 @@ func (w *reflower) line(l []Cell, wrapped bool, need int, pts []*Pos) {
 			// lands, or that far after the end of the line.
 			p.Col = 0
 			if !wrapped {
-				p.Col = min(max(c-end, 0), cols)
+				p.Col = w.limitCol(p, max(c-end, 0))
 			}
 			w.pending = append(w.pending, p)
 		}
@@ -452,7 +462,7 @@ func (w *reflower) endLine(fill Cell) {
 		w.newRow()
 	}
 	for _, p := range w.pending {
-		*p = Pos{w.num, min(w.x+p.Col, w.cols)}
+		*p = Pos{w.num, w.limitCol(p, w.x+p.Col)}
 	}
 	w.pending = w.pending[:0]
 	fillCells(w.row[w.x:], fill)
@@ -637,7 +647,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	// Everything that holds a position, in order.
 	curPos := Pos{oldTotal + int64(cy), cx}
 	savedY := clamp(b.saved.y, 0, s.rows-1)
-	savedPos := Pos{oldTotal + int64(savedY), b.saved.reflowCol(s.cols)}
+	savedPos := Pos{oldTotal + int64(savedY), b.saved.reflowCol(s.cols) + s.savedExtra}
 	marks := make([]Pos, len(s.marks))
 	places := make([]Pos, len(s.gfx.placements))
 	pts := make([]*Pos, 0, 2+len(marks)+len(places)+len(user))
@@ -912,7 +922,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	} else {
 		nh = history{lines: make([]cline, len(h.lines)), limit: h.limit, total: first}
 	}
-	w := reflower{cols: cols, same: cols == s.cols, next: nh.total, hist: &nh, toHist: true}
+	w := reflower{cols: cols, same: cols == s.cols, next: nh.total, hist: &nh, toHist: true, saved: &savedPos}
 	for i := start; i < n; i++ {
 		if first+int64(i) == topAt {
 			// (A row being filled as the screen starts is its first row.)
@@ -1052,6 +1062,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	if cur != &b.saved {
 		b.saved.y = clamp(int(savedPos.Line-total), 0, rows-1)
 		b.saved.setReflowCol(savedPos.Col, cols, s.autowrap)
+		s.savedExtra = savedPos.Col - b.saved.reflowCol(cols)
 	}
 	if onPrimary {
 		s.lastAtEdge = cur.wrapNext

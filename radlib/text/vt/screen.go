@@ -680,11 +680,23 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	if s.buf == s.alt {
 		// Alternate rows are numbered from the end of primary history.
 		// Account for the rows dropped above the cursor before clamping.
+		delta := s.hist.total - oldTotal - int64(shift)
 		for _, p := range track {
 			y := p.Line - oldTotal - int64(shift)
 			p.Line = s.hist.total + min(max(y, 0), int64(rows-1))
 			p.Col = clamp(p.Col, 0, cols-1)
 		}
+		// An image may straddle the new top. Move its anchor with the
+		// text and discard it only when all its rows have gone.
+		s.gfx.empty = emptyRows{}
+		s.deletePlacements(func(p *Placement) bool {
+			if !p.alt {
+				return false
+			}
+			p.line += delta
+			y := p.line - s.hist.total
+			return y+int64(p.Rows) <= 0 || y >= int64(rows)
+		})
 	}
 	s.cols, s.rows = cols, rows
 	s.tellCols(cols, false)

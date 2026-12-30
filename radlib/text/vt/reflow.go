@@ -1050,10 +1050,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	s.marks, s.markInfo = out, info
 	s.gfx.empty = emptyRows{}
 	for i, p := range s.gfx.placements {
-		switch {
-		case p.alt && s.modes.AltScreen:
-			p.line += total - oldTotal
-		case !p.alt:
+		if !p.alt {
 			p.line, p.Col = places[i].Line, min(places[i].Col, cols-1)
 		}
 	}

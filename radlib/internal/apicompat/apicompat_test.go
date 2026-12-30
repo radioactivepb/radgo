@@ -112,6 +112,9 @@ func TestBreaks(t *testing.T) {
 		"signature F signature break",
 		"signature T.M signature break",
 		"signature V signature break",
+		// The embedded field changes name even though both aliases
+		// denote T. Named retains the explicit field name X.
+		"signature Embed signature break",
 		"receiver T.M receiver break",
 		"vartype V type break",
 		"fieldtype T.A field-type break",

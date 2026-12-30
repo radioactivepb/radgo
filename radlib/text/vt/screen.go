@@ -653,6 +653,7 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	// A taller screen goes through the reflow too when there is history
 	// for it to take rows back from. With the width unchanged that leaves
 	// the history alone but for its newest rows.
+	oldTotal := s.hist.total
 	reflowed := cut || cols != s.cols || rows > s.rows && s.hist.n > 0 && !s.repaints && s.buf == s.primary
 	// A height-only drag can cut a hard line below the cursor in
 	// a multiline prompt. resizeBuffer only saves soft continuations.
@@ -675,7 +676,16 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	} else {
 		s.resizeBuffer(s.primary, cols, rows)
 	}
-	s.resizeBuffer(s.alt, cols, rows)
+	shift := s.resizeBuffer(s.alt, cols, rows)
+	if s.buf == s.alt {
+		// Alternate rows are numbered from the end of primary history.
+		// Account for the rows dropped above the cursor before clamping.
+		for _, p := range track {
+			y := p.Line - oldTotal - int64(shift)
+			p.Line = s.hist.total + min(max(y, 0), int64(rows-1))
+			p.Col = clamp(p.Col, 0, cols-1)
+		}
+	}
 	s.cols, s.rows = cols, rows
 	s.tellCols(cols, false)
 	s.altSized = s.buf == s.alt
@@ -692,7 +702,8 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 }
 
 // resizeBuffer truncates or pads b's lines to the new size.
-func (s *Screen) resizeBuffer(b *buffer, cols, rows int) {
+// It returns the number of rows removed from the top.
+func (s *Screen) resizeBuffer(b *buffer, cols, rows int) int {
 	cur := s.cursorOf(b)
 	shift := 0
 	if cur != nil && cur.y >= rows {
@@ -712,6 +723,15 @@ func (s *Screen) resizeBuffer(b *buffer, cols, rows int) {
 		src := y + shift
 		if src < len(b.lines) {
 			l := b.lines[src]
+			if b == s.alt && len(l) < cols && wrappedLine(l) {
+				// The old edge is now inside the row. The alternate
+				// screen pads its rows without rewrapping them.
+				last := &l[len(l)-1]
+				if isSpacer(*last) {
+					*last = blank(last.Style)
+				}
+				last.Wrapped = false
+			}
 			if len(l) > cols {
 				l = l[:cols]
 				if l[cols-1].Width == 2 {
@@ -731,6 +751,7 @@ func (s *Screen) resizeBuffer(b *buffer, cols, rows int) {
 	if cur != nil {
 		cur.y -= shift
 	}
+	return shift
 }
 
 // cursorOf returns the cursor that belongs to b: the cursor, or for the

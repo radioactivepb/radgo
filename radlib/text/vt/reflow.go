@@ -1026,13 +1026,6 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		for _, p := range user {
 			p.Line, p.Col = min(p.Line, newLast), clamp(p.Col, 0, cols-1)
 		}
-	} else {
-		// The caller's positions are on the alternate screen, whose rows
-		// are numbered from the end of the history too.
-		for _, p := range user {
-			p.Line = min(p.Line+total-oldTotal, newLast)
-			p.Col = clamp(p.Col, 0, cols-1)
-		}
 	}
 	// Two prompts can't share a row, and nothing is kept for rows that
 	// fell off the bottom.

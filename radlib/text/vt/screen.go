@@ -707,10 +707,6 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	s.dirty = make([]bool, rows)
 	s.markAllDirty()
 	s.cur.y = clamp(s.cur.y, 0, rows-1)
-	if reflowed && s.buf != s.primary {
-		s.cur.x = clamp(s.cur.x, 0, cols-1)
-		s.cur.wrapNext = false
-	}
 }
 
 // resizeBuffer truncates or pads b's lines to the new size.
@@ -760,6 +756,18 @@ func (s *Screen) resizeBuffer(b *buffer, cols, rows int) int {
 		}
 	}
 	b.lines = lines
+	// In mode 1049 the hidden primary's saved cursor is cur itself.
+	if cur != &b.saved {
+		b.saved.y = clamp(b.saved.y-shift, 0, rows-1)
+	}
+	if b == s.alt && cols != s.cols {
+		// The alternate screen pads or clips each row in place. A
+		// pending wrap at the old edge moves into the padding on growth.
+		b.saved.setReflowCol(b.saved.reflowCol(s.cols), cols, false)
+		if cur != nil {
+			cur.setReflowCol(cur.reflowCol(s.cols), cols, false)
+		}
+	}
 	if cur != nil {
 		cur.y -= shift
 	}

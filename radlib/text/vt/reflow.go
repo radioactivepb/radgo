@@ -556,6 +556,21 @@ func (h *history) tailStart(most int) int {
 // compare the results.
 var reflowAll, reflowLater = false, true
 
+// reflowCol counts cells before the next character, including the one
+// under a cursor waiting to wrap. A saved cursor can be off the grid.
+func (c *cursor) reflowCol(cols int) int {
+	x := clamp(c.x, 0, cols-1)
+	if c.wrapNext {
+		x++
+	}
+	return x
+}
+
+func (c *cursor) setReflowCol(x, cols int, autowrap bool) {
+	c.x = min(x, cols-1)
+	c.wrapNext = x >= cols && autowrap
+}
+
 // reflow rewraps the primary screen and the history to cols columns and
 // makes the screen rows high. See reflower for the rules. With top the
 // screen is instead left to be drawn: every row before that position is in
@@ -576,10 +591,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		// Modes 47 and 1047 share the one cursor between the screens.
 		cur = &cursor{y: s.cur.y}
 	}
-	cy, cx := clamp(cur.y, 0, s.rows-1), clamp(cur.x, 0, s.cols-1)
-	if cur.wrapNext {
-		cx++ // it is past the character it sits on
-	}
+	cy, cx := clamp(cur.y, 0, s.rows-1), cur.reflowCol(s.cols)
 	// Rows that the last Resize cut and the shell has yet to draw again
 	// are known whole. Those that are not kept in place now are laid out
 	// from that, or what was cut off would be lost.
@@ -624,12 +636,17 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 
 	// Everything that holds a position, in order.
 	curPos := Pos{oldTotal + int64(cy), cx}
-	savedPos := Pos{oldTotal + int64(clamp(b.saved.y, 0, s.rows-1)), clamp(b.saved.x, 0, s.cols-1)}
+	savedY := clamp(b.saved.y, 0, s.rows-1)
+	savedPos := Pos{oldTotal + int64(savedY), b.saved.reflowCol(s.cols)}
 	marks := make([]Pos, len(s.marks))
 	places := make([]Pos, len(s.gfx.placements))
 	pts := make([]*Pos, 0, 2+len(marks)+len(places)+len(user))
 	pts = append(pts, &curPos)
-	if onPrimary {
+	// Mode 1049 already tracks the saved primary cursor as cur.
+	// In modes 47 and 1047 the two positions are still independent.
+	// Like a selection, a saved position follows the text but must
+	// never make trailing blanks wrap onto an extra row.
+	if cur != &b.saved {
 		pts = append(pts, &savedPos)
 	}
 	for i, m := range s.marks {
@@ -1031,15 +1048,13 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	newLast := total + int64(rows) - 1
 
 	cur.y = clamp(int(curPos.Line-total), 0, rows-1)
-	cur.x, cur.wrapNext = curPos.Col, false
-	if cur.x >= cols {
-		cur.x, cur.wrapNext = cols-1, s.autowrap
+	cur.setReflowCol(curPos.Col, cols, s.autowrap)
+	if cur != &b.saved {
+		b.saved.y = clamp(int(savedPos.Line-total), 0, rows-1)
+		b.saved.setReflowCol(savedPos.Col, cols, s.autowrap)
 	}
 	if onPrimary {
 		s.lastAtEdge = cur.wrapNext
-		b.saved.y = clamp(int(savedPos.Line-total), 0, rows-1)
-		b.saved.x = min(savedPos.Col, cols-1)
-		b.saved.wrapNext = false
 		for _, p := range user {
 			p.Line, p.Col = min(p.Line, newLast), clamp(p.Col, 0, cols-1)
 		}

@@ -758,6 +758,10 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 					// history, say. A stash made anew would have the others
 					// as they were cut.
 					st := *stash
+					// The returned rows wrap at the grid width. Join them
+					// at the saved input width before keep pads each row,
+					// or that padding becomes text inside the prompt.
+					redo = len(st.rows[st.cy])
 					st.rows, st.cy = append(copyLines(b.lines[a-oldTotal:stash.at-oldTotal]), st.rows...), st.cy-k
 					stash = &st
 				}

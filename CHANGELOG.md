@@ -14,6 +14,16 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## 1.3.2 (unreleased)
+
+See the [release notes](release/v1.3.2-notes.md).
+
+### RadLib
+
+- text/vt (#784) preserves a saved cursor column beyond trailing text when the terminal shrinks and grows again between writes.
+- text/buffer (#816) clamps extreme byte columns before adding the line start to prevent negative offsets.
+- video/internal/vkvideo (#823) reports which planes differ in hardware tests and checks P010 padding separately.
+
 ## 1.3.1 (2026-12-30)
 
 See the [release notes](release/v1.3.1-notes.md).

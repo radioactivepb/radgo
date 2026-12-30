@@ -60,6 +60,18 @@ func (s *session) covers(v *stream) bool {
 	return a == b
 }
 
+// sessionExtent sets only the session ceiling, not the coded picture or
+// the images. NVIDIA 620.85.02 advertises 48 x 16 for H.264 but rejects
+// the first picture at EndCommandBuffer with INVALID_VIDEO_STD_PARAMETERS
+// if either limit is 128 or less. Nine macroblocks per axis works (#799).
+func sessionExtent(driver, op uint32, size, limit image.Point) extent2D {
+	if driver == driverNVIDIA && op == opH264 {
+		size.X = max(size.X, min(144, limit.X))
+		size.Y = max(size.Y, min(144, limit.Y))
+	}
+	return extent2D{uint32(size.X), uint32(size.Y)}
+}
+
 // newSession makes a session for v in place of the one there is.
 func (d *Decoder) newSession(v *stream) error {
 	if limit := d.o.MaxPixels; limit > 0 && int64(v.size.X)*int64(v.size.Y) > int64(limit) {
@@ -101,7 +113,7 @@ func (d *Decoder) newSession(v *stream) error {
 	*x = caps.stdVersion
 	*c = videoSessionCreateInfo{
 		SType: 1000023005, QueueFamilyIndex: uint32(d.gpu.decode), PVideoProfile: v.writeProfile(b, caps.grain),
-		PictureFormat: caps.picture.format, MaxCodedExtent: extent2D{uint32(v.size.X), uint32(v.size.Y)},
+		PictureFormat: caps.picture.format, MaxCodedExtent: sessionExtent(d.gpu.driver, v.op, v.size, caps.max),
 		ReferencePictureFormat: caps.reference.format, MaxDpbSlots: uint32(slots),
 		MaxActiveReferencePictures: uint32(min(v.refs, caps.refs)), PStdHeaderVersion: xp,
 	}

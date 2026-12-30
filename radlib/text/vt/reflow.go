@@ -1153,6 +1153,12 @@ func (s *Screen) cutBelow(cy int) (lines [][]Cell, last int) {
 			last = y
 		}
 	}
+	// The bottom row lost its wrap flag when the screen was cut.
+	// Restore the join along with the rows below it, or a second resize
+	// can take them for a different line and forget the shell's width.
+	if last >= len(lines) && wrappedLine(st.row(s.hist.total+int64(len(lines)-1))) {
+		lines[len(lines)-1][s.cols-1].Wrapped = true
+	}
 	for y := len(lines); y <= last; y++ {
 		// As much of it as a row holds: see uncut.
 		o, l := st.row(s.hist.total+int64(y)), make([]Cell, s.cols)

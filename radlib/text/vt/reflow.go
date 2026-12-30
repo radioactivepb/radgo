@@ -49,7 +49,7 @@ import (
 //     with text is on screen, but never so far that the cursor's row would
 //     leave it: rows below the screen are lost then, as rows below the
 //     cursor are when the height shrinks. Only what is left of the cursor's
-//     own line is kept: see cutLine.
+//     own line and any marked input below it are kept: see cutLine.
 //
 //   - The prompt. A front end that can give the shell its new size
 //     first uses ResizeAtRedraw, which resizes when the shell has gone
@@ -705,6 +705,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	// history: see tall lines, above.
 	topAt := oldTotal
 	var stash *editStash
+	multiline := false
 	redo := 0 // lay the kept rows out at this width first
 	if onPrimary && s.shellEditing && !s.commandRuns() {
 		a, z := curPos.Line, curPos.Line
@@ -733,7 +734,11 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 			}
 			// (A line break since then asks for more: see promptDraw.)
 			guess := p.guessed && !p.drawn
-			tall := m < oldTotal && (!p.moved ||
+			// A marked command can have hard line breaks below the
+			// cursor. When its start is in history, lay it out as one
+			// edit even if the new screen cannot show every line.
+			multiline = p.marked && s.atReadline() && z < oldTotal+int64(last)
+			tall := m < oldTotal && (!p.moved || multiline ||
 				!guess && !p.lower && !s.inEdit(a) && s.rowsFit(m, oldTotal+int64(last), cols, rows, curPos, whole))
 			switch {
 			case tall:
@@ -1001,7 +1006,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		scr = append(back, scr...)
 	}
 	if len(scr) > rows {
-		if cut := s.cutCursorLine(scr, int(curPos.Line-nh.total), rows); cut < len(scr) {
+		if cut := s.cutCursorLine(scr, int(curPos.Line-nh.total), rows, multiline); cut < len(scr) {
 			for _, l := range scr[cut:] {
 				w.release(l)
 			}
@@ -1063,17 +1068,21 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 // the line break has yet to come. The next Resize lays it out again, and a line
 // break puts it into the history with the rows above it. It counts only while
 // the last row of the screen is what it was: a program that has written over
-// the line does not get the end of the old one.
+// the line does not get the end of the old one. For multiline shell input
+// it also holds hard lines below the cursor until the next write.
 type cutLine struct {
-	last []Cell   // the last row of the screen, which rows go on from
-	rows [][]Cell // as wide as that
+	last      []Cell   // the last row of the screen, which rows go on from
+	rows      [][]Cell // as wide as that
+	wrapped   bool     // the original break after last
+	multiline bool
+	writes    uint64 // when the multiline input was cut
 }
 
 // cutCursorLine is called with the rows of the new primary screen, of which it
 // has room for the first n, and with the cursor's row among them. It keeps those
 // of the cursor's line that have none, and returns the first row it has not kept.
 // The last row on the screen does not go on in another one then.
-func (s *Screen) cutCursorLine(lines [][]Cell, cy, n int) int {
+func (s *Screen) cutCursorLine(lines [][]Cell, cy, n int, multiline bool) int {
 	s.cutLine = nil
 	if s.repaints || s.editStash != nil { // the program draws them again, or they are kept there
 		return n
@@ -1082,12 +1091,20 @@ func (s *Screen) cutCursorLine(lines [][]Cell, cy, n int) int {
 	for end < len(lines) && end >= 0 && wrappedLine(lines[end]) {
 		end++
 	}
-	if end = min(end+1, len(lines)); end <= n || cy < 0 {
+	end = min(end+1, len(lines))
+	if multiline {
+		end = len(lines)
+	}
+	if end <= n || cy < 0 {
 		return n
 	}
 	last := lines[n-1]
+	wrapped := wrappedLine(last)
 	last[len(last)-1].Wrapped = false
-	s.cutLine = &cutLine{last: slices.Clone(last), rows: slices.Clone(lines[n:end])}
+	s.cutLine = &cutLine{
+		last: slices.Clone(last), rows: slices.Clone(lines[n:end]),
+		wrapped: wrapped, multiline: multiline, writes: s.writes,
+	}
 	return end
 }
 
@@ -1096,14 +1113,14 @@ func (s *Screen) cutCursorLine(lines [][]Cell, cy, n int) int {
 func (s *Screen) takeCutLine() [][]Cell {
 	c := s.cutLine
 	s.cutLine = nil
-	if c == nil || s.repaints {
+	if c == nil || s.repaints || c.multiline && c.writes != s.writes {
 		return nil
 	}
 	last := s.primary.lines[len(s.primary.lines)-1]
 	if !slices.Equal(last, c.last) {
 		return nil
 	}
-	last[len(last)-1].Wrapped = true
+	last[len(last)-1].Wrapped = c.wrapped
 	return c.rows
 }
 

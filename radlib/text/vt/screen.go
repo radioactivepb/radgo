@@ -722,7 +722,7 @@ func (s *Screen) resizeBuffer(b *buffer, cols, rows int) int {
 		shift = cur.y - rows + 1
 	}
 	if b == s.primary && cur != nil && len(b.lines) > rows+shift {
-		s.cutCursorLine(b.lines[shift:], cur.y-shift, rows)
+		s.cutCursorLine(b.lines[shift:], cur.y-shift, rows, false)
 	}
 	if b == s.primary {
 		for y := 0; y < shift; y++ {

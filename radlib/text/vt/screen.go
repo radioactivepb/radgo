@@ -654,6 +654,22 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	// for it to take rows back from. With the width unchanged that leaves
 	// the history alone but for its newest rows.
 	reflowed := cut || cols != s.cols || rows > s.rows && s.hist.n > 0 && !s.repaints && s.buf == s.primary
+	// A height-only drag can cut a hard line below the cursor in
+	// a multiline prompt. resizeBuffer only saves soft continuations.
+	// Use the same stash as a width change, even with no history to
+	// pull back when the screen grows again.
+	if !reflowed && s.buf == s.primary && s.shellEditing && !s.repaints && !s.commandRuns() {
+		if rows > s.rows {
+			reflowed = s.editStash != nil && s.edit.redraw
+		} else if s.prompt.set && !s.prompt.partial && s.prompt.at.Line <= s.hist.total+int64(s.cur.y) {
+			for _, line := range s.primary.lines[max(rows, s.cur.y+1):] {
+				if !blankRow(line) {
+					reflowed = true
+					break
+				}
+			}
+		}
+	}
 	if reflowed {
 		s.reflow(cols, rows, track, nil, nil)
 	} else {

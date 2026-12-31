@@ -19,6 +19,20 @@ type vp9Codec struct {
 	frames slotFrames
 }
 
+// vp9Probe recognizes the 4:2:0 profiles in an MP4 vpcC FullBox.
+// When the record is absent or ambiguous, wait for the bitstream.
+func vp9Probe(t media.Track) *stream {
+	p := t.CodecPrivate
+	if len(p) < 12 || p[0] != 1 || (p[6]>>1)&7 > 1 || t.Width <= 0 || t.Height <= 0 {
+		return nil
+	}
+	profile, bits := uint32(p[4]), uint32(p[6]>>4)
+	if !(profile == 0 && bits == 8 || profile == 2 && bits == 10) {
+		return nil
+	}
+	return &stream{op: opVP9, profile: profile, bits: bits, chroma: chroma420, size: image.Pt(t.Width, t.Height)}
+}
+
 func newVP9(t media.Track) codec {
 	return &vp9Codec{color: t.Color, track: image.Pt(t.Width, t.Height)}
 }

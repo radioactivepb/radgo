@@ -82,7 +82,7 @@ func TestShare(t *testing.T) {
 		v.Planes[1] = all.Planes[1][at.Y/2*all.Stride[1]+at.X*f.SampleBytes():]
 		handle := uintptr(i + 1)
 		d.frames[handle] = all
-		s := vidframe.Shared{Handle: handle, ID: uint64(i), At: at, Sizes: [2]image.Point{{w + 16, h + 8}, {w/2 + 8, h/2 + 4}}}
+		s := vidframe.Shared{Card: d.Info().Card, Handle: handle, ID: uint64(i), At: at, Sizes: [2]image.Point{{w + 16, h + 8}, {w/2 + 8, h/2 + 4}}}
 		draw := func(v *video.Frame) *gfx.Surface {
 			begin(t, c)
 			v.Draw(c, gfx.Rect{W: w, H: h})
@@ -97,6 +97,12 @@ func TestShare(t *testing.T) {
 		want := draw(v)
 		if d.uploads == 0 || d.planes != i {
 			t.Fatalf("%v: %d bytes uploaded, %d pairs of planes", f, d.uploads, d.planes)
+		}
+		other := s
+		other.Card[0] ^= 1
+		shared[v] = other
+		if n, _ := difference(draw(v), want, 0); n != 0 || d.planes != i || p.unshared {
+			t.Fatalf("foreign frame changed %d pixels or interfered with sharing", n)
 		}
 		shared[v] = s
 		d.hold = true

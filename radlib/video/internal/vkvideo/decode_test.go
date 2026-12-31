@@ -473,3 +473,57 @@ func TestSessionExtent(t *testing.T) {
 		}
 	}
 }
+
+func TestAV1BitstreamLayout(t *testing.T) {
+	for _, tt := range []struct {
+		driver, op uint32
+		prefix     int
+	}{
+		{driverNVIDIA, opAV1, 256}, {driverRADV, opAV1, 0}, {driverNVIDIA, opVP9, 0},
+	} {
+		p := &picture{stream: stream{op: tt.op}, data: [][]byte{make([]byte, 117)}}
+		r := recorder{d: &Decoder{gpu: &gpu{driver: tt.driver}}, s: &session{caps: capabilities{offsetAlign: 256, sizeAlign: 256}}, n: 1}
+		r.pics[0] = p
+		total := r.layoutData()
+		if r.start[0] != 0 || int(r.offsets[0][0]) != tt.prefix || total != tt.prefix+256 || r.length[0] != total {
+			t.Errorf("%+v: start %d, offsets %v, range %d, total %d", tt, r.start[0], r.offsets[0], r.length[0], total)
+		}
+	}
+}
+
+func TestVP9ImageExtent(t *testing.T) {
+	for _, tt := range []struct {
+		driver, op, bits uint32
+		width            int
+	}{
+		{driverRADV, opVP9, 10, 192}, {driverRADV, opVP9, 8, 144},
+		{driverRADV, opAV1, 10, 144}, {driverNVIDIA, opVP9, 10, 144},
+	} {
+		v := stream{op: tt.op, bits: tt.bits, size: image.Pt(144, 96)}
+		if got := imageExtent(tt.driver, &v, image.Pt(16, 16)); got != image.Pt(tt.width, 96) || v.size != image.Pt(144, 96) {
+			t.Errorf("%+v: allocation %v, coded %v", tt, got, v.size)
+		}
+	}
+}
+
+func TestVP9Probe(t *testing.T) {
+	tr := media.Track{Width: 144, Height: 96, CodecPrivate: []byte{1, 0, 0, 0, 2, 10, 0xa2, 2, 2, 2, 0, 0}}
+	if s := vp9Probe(tr); s == nil || s.size != image.Pt(144, 96) || s.bits != 10 || s.profile != 2 || s.chroma != chroma420 || s.op != opVP9 {
+		t.Fatalf("10-bit probe: %v", s)
+	}
+	tr.CodecPrivate[4] = 0
+	if vp9Probe(tr) != nil {
+		t.Fatal("trusted contradictory profile and depth")
+	}
+	tr.CodecPrivate[6] = 0x82
+	if s := vp9Probe(tr); s == nil || s.bits != 8 || s.profile != 0 {
+		t.Fatal("missing 8-bit probe")
+	}
+	for i := range tr.CodecPrivate {
+		short := tr
+		short.CodecPrivate = tr.CodecPrivate[:i]
+		if vp9Probe(short) != nil {
+			t.Fatalf("trusted %d-byte record", i)
+		}
+	}
+}

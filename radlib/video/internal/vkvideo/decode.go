@@ -110,7 +110,14 @@ func (d *Decoder) open(op uint32) error {
 		known = &s
 	}
 	var err error
-	if d.gpu, err = d.chooseGPU(op, known); err != nil {
+	// VP9 gets its actual session parameters from the first packet.
+	// Check the track against each card now, before committing to one
+	// whose minimum size is too large for the clip.
+	probe := known
+	if op == opVP9 {
+		probe = vp9Probe(d.track)
+	}
+	if d.gpu, err = d.chooseGPU(op, probe); err != nil {
 		return err
 	}
 	d.copier = d.copies(d.gpu)

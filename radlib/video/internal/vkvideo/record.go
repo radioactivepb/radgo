@@ -26,14 +26,20 @@ type recorder struct {
 
 var startCode = []byte{0, 0, 1}
 
-// placeData copies the bitstream to where the card reads it.
-func (r *recorder) placeData() error {
+// layoutData computes the range of each picture and its piece offsets.
+func (r *recorder) layoutData() int {
 	d, c := r.d, &r.s.caps
 	round := func(x, to int) int { return (x + to - 1) / to * to }
 	at := 0
 	for i, p := range r.pics[:r.n] {
 		at = round(at, c.offsetAlign)
 		r.start[i] = at
+		// NVIDIA 620.85.02 can corrupt chroma when AV1 tiles start
+		// near the beginning of the buffer (#800). Leave one zeroed
+		// 256-byte block before the OBU, inside the submitted range.
+		if p.stream.op == opAV1 && d.gpu.driver == driverNVIDIA {
+			at += 256
+		}
 		for _, piece := range p.data {
 			r.offsets[i] = append(r.offsets[i], uint32(at-r.start[i]))
 			if p.startCodes {
@@ -44,6 +50,13 @@ func (r *recorder) placeData() error {
 		at = r.start[i] + round(at-r.start[i], c.sizeAlign)
 		r.length[i] = at - r.start[i]
 	}
+	return at
+}
+
+// placeData copies the bitstream to where the card reads it.
+func (r *recorder) placeData() error {
+	d, c := r.d, &r.s.caps
+	at := r.layoutData()
 	r.total = at
 	buf := &r.s.streams[r.job] // of a job that is done
 	if at > buf.size {

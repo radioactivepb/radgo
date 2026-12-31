@@ -78,10 +78,17 @@ func testShareSystem(t *testing.T, name string, d *sharing, inner *noRead, c, e 
 	// The same frames in ordinary memory.
 	var uploaded []*video.Frame
 	decodeAll(t, track, packets, nil, func(f *video.Frame) { uploaded = append(uploaded, f) })
+	foreign := false
 	n := 0
 	d.bytes, d.planes = 0, 0
 	info := decodeAll(t, track, packets, &decode.Options{KeepOnCard: true}, func(f *video.Frame) {
-		if _, ok := vidframe.SharedOf(f); !ok {
+		// Only matching cards can share. Reading back a foreign frame
+		// can make the decoder supply subsequent frames in memory.
+		s, ok := vidframe.SharedOf(f)
+		if n == 0 && ok {
+			foreign = s.Card != d.Info().Card
+		}
+		if !ok && !foreign {
 			everywhere := strings.HasPrefix(name, "h26") && runtime.GOOS != "windows"
 			if !everywhere && n == 0 {
 				t.Skip("not decoded on the card")
@@ -105,6 +112,13 @@ func testShareSystem(t *testing.T, name string, d *sharing, inner *noRead, c, e 
 		uploaded[n].Release()
 		n++
 	})
+	if foreign {
+		if d.bytes == 0 || d.planes != 0 || n != len(uploaded) {
+			t.Errorf("cross-device draw: %d bytes uploaded for %d frames of %d, %d imports", d.bytes, n, len(uploaded), d.planes)
+		}
+		t.Logf("cross-device upload: %s with %+v: %d frames", name, info, n)
+		return
+	}
 	if d.bytes != 0 || d.planes == 0 || d.planes > n || n != len(uploaded) {
 		t.Errorf("%s: %d bytes uploaded for %d frames of %d, %d pairs of planes", name, d.bytes, n, len(uploaded), d.planes)
 	}

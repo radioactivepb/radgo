@@ -698,7 +698,7 @@ static VKAPI_ATTR void VKAPI_CALL CmdDecodeVideoKHR_(VkCommandBuffer c, const Vk
 
 	// The codec's info, as far as it says where things are.
 	int field = 0, keeps = 1;
-	uint32_t offsets[1024], pieces = 0, codes = 0;
+	uint32_t offsets[1024], pieces = 0, codes = 0, header = 0;
 	switch ((int)s->op) {
 	case 1: {
 		const VkVideoDecodeH264PictureInfoKHR *p = find(i->pNext, VK_STRUCTURE_TYPE_VIDEO_DECODE_H264_PICTURE_INFO_KHR);
@@ -741,8 +741,12 @@ static VKAPI_ATTR void VKAPI_CALL CmdDecodeVideoKHR_(VkCommandBuffer c, const Vk
 		}
 		if (p) keeps = ((const uint8_t *)p->pStdPictureInfo)[14] != 0; // refresh_frame_flags
 		if (q) keeps = ((const uint8_t *)q->pStdPictureInfo)[14] != 0;
+		if (p) {
+			header = p->frameHeaderOffset;
+			if (header >= i->srcBufferRange) { wrong("AV1 header outside bitstream"); return; }
+		}
 		if (p) for (uint32_t k = 0; k < p->tileCount; k++)
-			if (p->pTileOffsets[k] + (uint64_t)p->pTileSizes[k] > i->srcBufferRange) wrong("tile %u is outside", k);
+			if (p->pTileOffsets[k] < header || p->pTileOffsets[k] + (uint64_t)p->pTileSizes[k] > i->srcBufferRange) wrong("tile %u is outside", k);
 		if (q && (q->compressedHeaderOffset <= q->uncompressedHeaderOffset || q->tilesOffset <= q->compressedHeaderOffset || q->tilesOffset >= i->srcBufferRange)) wrong("VP9 offsets");
 		break;
 	}
@@ -755,7 +759,9 @@ static VKAPI_ATTR void VKAPI_CALL CmdDecodeVideoKHR_(VkCommandBuffer c, const Vk
 	while (size && !bits[size - 1]) size--;
 	for (uint32_t k = 0; k < pieces; k++)
 		if (offsets[k] + 4 > size || (codes && (bits[offsets[k]] || bits[offsets[k] + 1] || bits[offsets[k] + 2] != 1))) wrong("slice %u isn't at %u", k, offsets[k]);
-	uint64_t h = hash(bits, size);
+	// AV1 can have leading padding before the frame header.
+	if (header > size) { wrong("missing frame header"); return; }
+	uint64_t h = hash(bits + header, size - header);
 	const struct entry *p = 0;
 	// Two clips can have a picture with the same bits, so the search goes on
 	// from the last one.

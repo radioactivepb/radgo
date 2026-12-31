@@ -72,6 +72,19 @@ func sessionExtent(driver, op uint32, size, limit image.Point) extent2D {
 	return extent2D{uint32(size.X), uint32(size.Y)}
 }
 
+// imageExtent includes storage padding, never part of the picture.
+func imageExtent(driver uint32, v *stream, granularity image.Point) image.Point {
+	round := func(x, to int) int { return (x + to - 1) / to * to }
+	extent := image.Pt(round(v.size.X, granularity.X), round(v.size.Y, granularity.Y))
+	// RADV 26.3.2 advertises 16-pixel granularity but gives
+	// wrong inter frames for 144-wide P010 VP9 images (#801). Pad the
+	// allocation to a whole superblock, keeping the coded size intact.
+	if driver == driverRADV && v.op == opVP9 && v.bits == 10 {
+		extent.X = round(extent.X, 64)
+	}
+	return extent
+}
+
 // newSession makes a session for v in place of the one there is.
 func (d *Decoder) newSession(v *stream) error {
 	if limit := d.o.MaxPixels; limit > 0 && int64(v.size.X)*int64(v.size.Y) > int64(limit) {
@@ -97,7 +110,7 @@ func (d *Decoder) newSession(v *stream) error {
 		}
 	}()
 	round := func(x, to int) int { return (x + to - 1) / to * to }
-	s.extent = image.Pt(round(v.size.X, caps.granularity.X), round(v.size.Y, caps.granularity.Y))
+	s.extent = imageExtent(d.gpu.driver, v, caps.granularity)
 	sample := 1
 	if v.bits > 8 {
 		sample = 2

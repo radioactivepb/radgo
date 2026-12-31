@@ -85,17 +85,18 @@ func (c *av1Codec) picture(p *av1hdr.Picture, frame uint64, data []byte) *pictur
 		frame: frame, slot: p.Slot, ref: h.RefreshFrameFlags != 0, grain: h.FilmGrain.ApplyGrain,
 		data: [][]byte{data[p.Offset:][:p.Size]},
 	}
-	v.info = func(b *chelper.Batch, _ []uint32, _ func(int) bool) ptr {
+	v.info = func(b *chelper.Batch, pieces []uint32, _ func(int) bool) ptr {
 		sp, s := chelper.New[stdDecodeAV1PictureInfo](b)
 		*s = av1PictureInfo(b, p.Sequence, h, v.grain)
 		op, offsets := chelper.Slice[uint32](b, len(p.Tiles))
 		zp, sizes := chelper.Slice[uint32](b, len(p.Tiles))
 		for k := range offsets[:min(len(offsets), len(sizes))] {
-			offsets[k], sizes[k] = uint32(p.Tiles[k].Offset-p.Offset), uint32(p.Tiles[k].Size)
+			offsets[k], sizes[k] = pieces[0]+uint32(p.Tiles[k].Offset-p.Offset), uint32(p.Tiles[k].Size)
 		}
 		ip, i := chelper.New[videoDecodeAV1PictureInfo](b)
-		// The data begins with the OBU of the frame header.
-		*i = videoDecodeAV1PictureInfo{SType: 1000512001, PStdPictureInfo: sp, TileCount: uint32(len(p.Tiles)), PTileOffsets: op, PTileSizes: zp}
+		// The first piece begins with the frame header OBU. Tile offsets
+		// and the header offset are both relative to SrcBufferOffset.
+		*i = videoDecodeAV1PictureInfo{SType: 1000512001, PStdPictureInfo: sp, FrameHeaderOffset: pieces[0], TileCount: uint32(len(p.Tiles)), PTileOffsets: op, PTileSizes: zp}
 		for k, slot := range p.RefSlots {
 			i.ReferenceNameSlotIndices[k] = int32(slot)
 		}

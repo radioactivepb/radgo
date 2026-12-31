@@ -25,7 +25,7 @@ go get git.radon.win/radon/radgo
 The repository is private. Set `GOPRIVATE=git.radon.win` and give git
 credentials for the host (for example a `~/.netrc` entry) before `go get`.
 
-API conventions for radgo (RadLib and RadUI) are in [API.md](../API.md). Decisions made and why are in [DECISIONS.md](../DECISIONS.md).
+API conventions for radgo (RadLib and RadUI) are in [API.md](../API.md). Decisions made and why are in [.agent/DECISIONS.md](../.agent/DECISIONS.md).
 
 ## Requirements
 
@@ -1240,7 +1240,7 @@ package stops and returns an error instead.
 - macOS: `sys/notify` reports clicks only for a program in an `.app` bundle. Sleep and lock notifications need a run loop observer, so `sys/power`/`sys/idle` notice wake-ups and locks by polling.
 - `sys/hotkey` on Linux needs the GlobalShortcuts portal (KDE Plasma 5.27+, GNOME 48+); there is no X11 grab fallback.
 
-[PLAN.md](../PLAN.md) tracks what comes next.
+[The roadmap](../.agent/ROADMAP.md) tracks what comes next.
 
 ## Testing
 
@@ -1516,7 +1516,7 @@ Each `intl` package with a `gen.go` takes the same flag. The Node scripts in
   A new name of a Stable package also fails it unless its doc comment says
   `Experimental:` or [api-new.txt](../api-new.txt) lists it.
 - Work goes on a short-lived branch off `main`; see
-  [HANDOFF.md](../HANDOFF.md) section 3.
+  [.agent/PROJECT.md](../.agent/PROJECT.md#branches-and-access).
 
 ## Support and security
 

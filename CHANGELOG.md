@@ -14,7 +14,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
-## 1.3.3 (unreleased)
+## 1.3.3 (2026-12-30)
+
+See the [release notes](release/v1.3.3-notes.md).
 
 - RadLib fixes AV1 color corruption on NVIDIA (#800) and incorrect 10-bit VP9 frames on AMD RADV (#801).
 - RadLib checks VP9 MP4 dimensions and profile before choosing a Vulkan decoder (#706).

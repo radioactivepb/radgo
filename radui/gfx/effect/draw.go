@@ -42,11 +42,25 @@ func (e *Effect) render(size image.Point) {
 	}
 	for n := range e.uniforms {
 		if t := e.images[n]; t != nil {
-			e.set.Textures[n] = t
+			e.set.Textures[n] = &t.Texture
 		} else {
 			delete(e.set.Textures, n)
 		}
 	}
+	e.setFrame()
+	for _, l := range e.layers {
+		e.setLayer(l.last.W, l.last.H)
+		l.draw(&e.set)
+		if l.Name != "" {
+			e.set.Textures[l.Name] = l.last
+		}
+	}
+	e.drawn()
+	e.show(e.layers[len(e.layers)-1].last)
+}
+
+// setFrame gives the uniforms of ours their values for the next frame.
+func (e *Effect) setFrame() {
 	rate := 60.0
 	if e.delta > 0 {
 		rate = 1 / e.delta.Seconds()
@@ -55,28 +69,29 @@ func (e *Effect) render(size image.Point) {
 	e.value("iTimeDelta", e.delta.Seconds())
 	e.value("iFrameRate", rate)
 	e.set.Values["iFrame"] = append(e.set.Values["iFrame"][:0], uint32(int32(e.frame)))
-	for _, l := range e.layers {
-		w, h := float64(l.last.W), float64(l.last.H)
-		e.value("iResolution", w, h, 1)
-		var m [4]float64
-		if e.touched {
-			m = [4]float64{e.mouse[0] * w, (1 - e.mouse[1]) * h, e.press[0] * w, (1 - e.press[1]) * h}
-			if !e.down {
-				m[2] = -m[2]
-			}
-			if !e.clicked {
-				m[3] = -m[3]
-			}
+}
+
+// setLayer does so for those that depend on a layer's size.
+func (e *Effect) setLayer(width, height int) {
+	w, h := float64(width), float64(height)
+	e.value("iResolution", w, h, 1)
+	var m [4]float64
+	if e.touched {
+		m = [4]float64{e.mouse[0] * w, (1 - e.mouse[1]) * h, e.press[0] * w, (1 - e.press[1]) * h}
+		if !e.down {
+			m[2] = -m[2]
 		}
-		e.value("iMouse", m[:]...)
-		l.draw(&e.set)
-		if l.Name != "" {
-			e.set.Textures[l.Name] = l.last
+		if !e.clicked {
+			m[3] = -m[3]
 		}
 	}
+	e.value("iMouse", m[:]...)
+}
+
+// drawn is the end of a frame.
+func (e *Effect) drawn() {
 	e.frame++
 	e.delta, e.due, e.clicked = 0, false, false
-	e.show(e.layers[len(e.layers)-1].last)
 }
 
 func (e *Effect) value(name string, v ...float64) {
@@ -185,8 +200,7 @@ func (e *Effect) show(t *shade.Texture) {
 // pace chooses how many pixels are drawn, so that a frame takes no longer than
 // budget.
 type pace struct {
-	cost    float64 // seconds a pixel, 0 while that isn't known
-	step    int     // of steps
+	step    int // of steps
 	changed time.Time
 }
 
@@ -201,9 +215,9 @@ func scaled(size image.Point, step int) image.Point {
 }
 
 // size returns the size to draw at when full is shown. Pixels counts those of
-// all layers.
-func (p *pace) size(full image.Point, pixels func(image.Point) int) image.Point {
-	if p.cost == 0 {
+// all layers, and takes says how long they take, or 0 if that isn't known.
+func (p *pace) size(full image.Point, pixels func(image.Point) int, takes func(image.Point) time.Duration) image.Point {
+	if takes(full) == 0 {
 		// The first frame is a guess, on the safe side.
 		p.step = len(steps) - 1
 		for i := range steps {
@@ -214,17 +228,14 @@ func (p *pace) size(full image.Point, pixels func(image.Point) int) image.Point 
 		}
 		return scaled(full, p.step)
 	}
-	takes := func(step int) time.Duration {
-		return time.Duration(p.cost * float64(pixels(scaled(full, step))) * float64(time.Second))
-	}
 	want := p.step
-	for want < len(steps)-1 && takes(want) > budget {
+	for want < len(steps)-1 && takes(scaled(full, want)) > budget {
 		want++
 	}
 	// A larger one has to fit well, and not too soon, or the size would go to
 	// and fro.
 	if want == p.step && time.Since(p.changed) > time.Second {
-		for want > 0 && takes(want-1) < budget*7/10 {
+		for want > 0 && takes(scaled(full, want-1)) < budget*7/10 {
 			want--
 		}
 	}
@@ -234,15 +245,23 @@ func (p *pace) size(full image.Point, pixels func(image.Point) int) image.Point 
 	return scaled(full, p.step)
 }
 
-// took notes how long a frame took whose layers had n pixels.
-func (p *pace) took(d time.Duration, n int) {
+// cost is how many seconds a pixel takes, or 0 while that isn't known.
+type cost float64
+
+// took notes how long n pixels took.
+func (c *cost) took(d time.Duration, n int) {
 	if n == 0 {
 		return
 	}
-	c := max(d.Seconds()/float64(n), 1e-12)
-	if p.cost == 0 {
-		p.cost = c
+	now := cost(max(d.Seconds()/float64(n), 1e-12))
+	if *c == 0 {
+		*c = now
 		return
 	}
-	p.cost += (c - p.cost) / 8
+	*c += (now - *c) / 8
+}
+
+// of returns how long n pixels take.
+func (c cost) of(n int) time.Duration {
+	return time.Duration(float64(c) * float64(n) * float64(time.Second))
 }

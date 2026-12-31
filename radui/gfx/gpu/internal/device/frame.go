@@ -76,7 +76,11 @@ type Pass struct {
 // the frame, so it doesn't interrupt a pass. No operation before this one
 // may use that part of the texture, and no other early upload.
 func (f *Frame) Upload(t Texture, r image.Rectangle, early bool) []byte {
-	at, b := f.Texels.Append(r.Dx() * r.Dy() * t.Format().Size())
+	size := t.Format().Size()
+	if size == 8 && (f.Texels.Len()+3)/4%2 != 0 {
+		f.Texels.Append(4) // cards want whole pixels in front of it
+	}
+	at, b := f.Texels.Append(r.Dx() * r.Dy() * size)
 	u := Upload{t, r, at}
 	if early {
 		f.Early = append(f.Early, u)

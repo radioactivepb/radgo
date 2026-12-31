@@ -160,7 +160,9 @@ func (t *fakeTexture) row(x, y, n int) []byte {
 	return t.pix[(y*t.size.X+x)*k:][:n*k]
 }
 
-func (d *fake) Info() device.Info { return device.Info{Name: "fake", Software: true, MaxTexture: 5000, Programs: device.SPIRV} }
+func (d *fake) Info() device.Info {
+	return device.Info{Name: "fake", Software: true, MaxTexture: 5000, Programs: device.SPIRV}
+}
 
 func (d *fake) NewTexture(f device.Format, w, h int, _ bool) (device.Texture, error) {
 	if err := d.trouble("texture"); err != nil {

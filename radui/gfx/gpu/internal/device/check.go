@@ -56,7 +56,7 @@ func (c checker) upload(u Upload) error {
 	if _, err := c.look(u.Texture); err != nil {
 		return err
 	}
-	if !inside(u.Texture, u.Rect) || u.Offset < 0 || u.Offset%4 != 0 ||
+	if !inside(u.Texture, u.Rect) || u.Offset < 0 || u.Offset%max(4, u.Texture.Format().Size()) != 0 ||
 		u.Offset > c.f.Texels.Len()-u.Rect.Dx()*u.Rect.Dy()*u.Texture.Format().Size() {
 		return fmt.Errorf("device: an upload to %v of a texture of %v", u.Rect, u.Texture.Size())
 	}

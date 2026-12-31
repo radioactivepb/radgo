@@ -226,7 +226,7 @@ func (f *frame) checkUpload(u device.Upload) error {
 	if err != nil {
 		return err
 	}
-	if !inside(t, u.Rect) || u.Offset < 0 || u.Offset%4 != 0 || u.Offset > f.f.Texels.Len()-u.Rect.Dx()*u.Rect.Dy()*t.format.Size() {
+	if !inside(t, u.Rect) || u.Offset < 0 || u.Offset%max(4, t.format.Size()) != 0 || u.Offset > f.f.Texels.Len()-u.Rect.Dx()*u.Rect.Dy()*t.format.Size() {
 		return fmt.Errorf("vulkan: an upload to %v of a texture of %v", u.Rect, t.size)
 	}
 	return nil

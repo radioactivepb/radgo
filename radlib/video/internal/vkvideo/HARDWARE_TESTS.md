@@ -23,3 +23,11 @@ On RADV RAPHAEL_MENDOCINO with Mesa 26.3.2, only frames 0 and 16 matched in both
 Check the individual clip results. A skipped clip or a filter matching no devices gives no evidence of correct decoding. A mismatch identifies a difference from the reference frames. Whether the driver or RadGo causes it remains open. Keep the reference checks enabled.
 
 For the complete physical matrix run `CGO_ENABLED=0 go test -count=1 -v -run '^TestCards$' ./radlib/video/internal/vkvideo`. The simulated layer instead copies predecoded frames. Its tests cover queue, memory and API behavior and cannot verify a hardware decoder's output.
+
+## First mismatch diagnostics
+
+The first mismatch in each clip reports the actual and expected checksums and whether another output has the same checksum. For the three clips above, the test also compares luma and interleaved chroma separately. A P010 mismatch gets a second comparison with the six unused bits masked. If only that comparison matches, investigate padding before changing prediction or reference handling. The raw comparison still fails.
+
+On sframe.ivf, output 4 is a switch frame that refreshes all eight reference entries. Check that output before investigating later differences. Use TestReferenceOrder to map displayed outputs to decoded pictures, including hidden references.
+
+Run `go test -run '^TestPlaneSums$' .` from this package with ffmpeg installed to verify testdata/planes.txt. The physical test kit uses the stored values directly.

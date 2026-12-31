@@ -1,17 +1,30 @@
 # Checkpoint
 
-2026-12-31 UTC · coordinator · main · inspected upstream c1450eb
+2026-12-31 4:10 PM CT · project thread · branch `claude/project-thread-stkoum`
+from main 727312e
 
-Rad Context v1 setup is included in the commit containing this checkpoint.
-The managed block lives in AGENTS.md. CLAUDE.md and GEMINI.md import it.
-The six records here link to existing project policy and historical notes.
-No product code changed.
+Josh removed the root HANDOFF, DECISIONS, PLAN, TEAM and TASKS files from
+main on 2026-12-30 and asked for their content to live in `.agent/`. Current
+rules and facts are now in the records here; full copies of the first four
+are in `history/`. TASKS.md only pointed to the tracker. No product code
+changed. No Go tests were run.
 
-Verified the published version through Forgejo and the branch through
-Git HTTPS. Setup checks cover the exact instruction block, both imports,
-record links and staged whitespace. No Go tests were run for this change.
+Carried over from [PR #827](https://git.radon.win/radon/radgo/pulls/827),
+which this replaces:
 
-Idle after setup. On the next assignment compare HEAD with upstream,
-then check [open items](ISSUES.md) against current Forgejo results.
-The release commit's mirror job failed and several checks were pending
-at inspection. Confirm those results before drawing conclusions about CI.
+- v1.3.3 (c1450eb) is the latest release.
+  [PR #825](https://git.radon.win/radon/radgo/pulls/825) records Fedora tests
+  on an RTX 4090 and AMD graphics: TestCards 268 passes, 0 failures, 284
+  skips. HEVC sharing needed larger fixtures.
+- The release commit's push checks failed (radlib-checks, radlib-386,
+  radui-checks, radui-desktop, notes-packages, bench, mirror); causes are not
+  verified. Keep the mirror privacy checks on.
+- #801, #706 and #707 are still open ([open items](ISSUES.md)). Device
+  reports [#735](https://git.radon.win/radon/radgo/issues/735) and
+  [#736](https://git.radon.win/radon/radgo/issues/736) are separate.
+
+Seen on 2026-12-31: the GitHub copy of main was at f0e85cc, well behind
+Forgejo. Read from Forgejo.
+
+No product work is assigned by this checkpoint. For CI triage, compare the
+first failing steps on c1450eb with the latest main runs.

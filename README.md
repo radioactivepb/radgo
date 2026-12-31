@@ -65,7 +65,7 @@ The API is the same as RadLib and RadUI v2 apart from the import paths. Apps tha
 - [docs/stable-in-1.0.md](docs/stable-in-1.0.md): what is Stable in 1.0, package by package.
 - [API.md](API.md): API conventions and the stability policy.
 - [CHANGELOG.md](CHANGELOG.md): changes by version.
-- [HANDOFF.md](HANDOFF.md), [PLAN.md](PLAN.md), [DECISIONS.md](DECISIONS.md): for people working on radgo: the current state, open work and decisions.
+- [.agent/](.agent/HANDOFF.md): for people working on radgo: the current state, open work and decisions.
 - [SUPPORT.md](SUPPORT.md): supported Go versions, platforms and versions. [SECURITY.md](SECURITY.md): how to report a vulnerability privately.
 
 ## License

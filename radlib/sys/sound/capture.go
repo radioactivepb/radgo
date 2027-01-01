@@ -35,8 +35,9 @@ type CaptureOptions struct {
 const captureHold = 2 * time.Second
 
 // Capture is the sound of one program. It is an audio.Source: ReadFloat32
-// gives what the program plays, as it plays it. Use one goroutine for ReadFloat32; Close and Dropped are safe
-// to call from any goroutine at any time.
+// gives what the program plays, as it plays it. Use one goroutine for
+// ReadFloat32; Close and Dropped are safe to call from any goroutine at any
+// time.
 //
 // A reader that falls more than two seconds behind loses the oldest
 // sound; Dropped counts it.
@@ -82,8 +83,28 @@ type Capture struct {
 // Windows 11, and late versions of Windows 10, give a copy of the sound:
 // the program is still heard (see Capture.Heard).
 //
-// Elsewhere, macOS included, the error matches errors.ErrUnsupported. ctx
-// is used while setting up only.
+// # macOS
+//
+// With macOS 14.2 or later the sound is taken away from the speakers, from
+// its first moment on that is not silence. The program gets its speakers
+// back from Close, and when the capturing program ends in any way. The
+// services that macOS runs for an app belong to it, such as the one that
+// plays the sound of Safari and of other apps with web pages in them.
+//
+// macOS asks the user for permission the first time. CaptureProgram waits
+// for the answer, or until ctx ends. After a No the error matches
+// fs.ErrPermission, as seen on macOS 15 and 26; should another version not
+// tell, the Capture gives silence. The program is heard as before either
+// way. The user finds the setting in System Settings, Privacy & Security,
+// "Screen & System Audio Recording". An app needs the text that explains
+// why it asks, NSAudioCaptureUsageDescription, in its Info.plist (app/pack's
+// Plist option); without it there is no question and the answer is No. For
+// a program in a terminal the terminal is asked about.
+//
+// The capture is of two channels; other Formats are made from those.
+//
+// Elsewhere, and on an older macOS, the error matches
+// errors.ErrUnsupported. ctx is used while setting up only.
 //
 // Experimental: new in 1.4, and not yet used by a program.
 func CaptureProgram(ctx context.Context, pid int, opt *CaptureOptions) (*Capture, error) {
@@ -142,7 +163,7 @@ func (c *Capture) ReadFloat32(dst []float32) (int, error) {
 
 // Heard reports whether the program is still heard on this computer
 // while it is captured. It is on Windows, which gives a copy of the sound
-// and leaves the program's own playing; on Linux it is not.
+// and leaves the program's own playing. On Linux and macOS it is not.
 func (c *Capture) Heard() bool { return captureHeard }
 
 // Dropped returns how many frames were lost because they were not read
@@ -203,6 +224,19 @@ func (b *captureBuffer) write(p []byte) {
 		b.add(math.Float32frombits(binary.LittleEndian.Uint32(p)))
 	}
 	b.part = append(b.part, p...)
+	b.cond.Broadcast()
+}
+
+// writeFloats is write for samples that are not bytes.
+func (b *captureBuffer) writeFloats(s []float32) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.err != nil || len(s) == 0 {
+		return
+	}
+	for _, v := range s {
+		b.add(v)
+	}
 	b.cond.Broadcast()
 }
 

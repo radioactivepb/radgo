@@ -1,3 +1,5 @@
+//go:build windows || darwin
+
 package sound
 
 import (
@@ -7,16 +9,24 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"runtime"
 	"testing"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/media/audio"
 )
 
-// capture starts one, or skips where Windows has no process loopback.
+// capture starts one, or skips where the system has no such thing. macOS
+// asks the user for permission, so there it takes RADLIB_CAPTURE_LIVE=1.
 func capture(t *testing.T, pid int) *Capture {
 	t.Helper()
-	c, err := CaptureProgram(context.Background(), pid, &CaptureOptions{Name: "radgo test"})
+	if runtime.GOOS == "darwin" && os.Getenv("RADLIB_CAPTURE_LIVE") != "1" {
+		t.Skip("RADLIB_CAPTURE_LIVE is not set")
+	}
+	// On macOS this waits for the user's answer.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	c, err := CaptureProgram(ctx, pid, &CaptureOptions{Name: "radgo test"})
 	if errors.Is(err, errors.ErrUnsupported) {
 		t.Skip(err)
 	}
@@ -78,8 +88,8 @@ func TestCaptureHelper(t *testing.T) {
 func TestCaptureStartAndClose(t *testing.T) {
 	cmd, _ := helper(t)
 	c := capture(t, cmd.Process.Pid)
-	if !c.Heard() {
-		t.Error("not Heard")
+	if want := runtime.GOOS == "windows"; c.Heard() != want {
+		t.Errorf("Heard is %v", !want)
 	}
 	done := make(chan error, 1)
 	go func() {

@@ -75,7 +75,8 @@
 // On Linux the program is silent on this computer meanwhile, and gets its
 // speakers back when the capturing program ends, however it ends. Windows
 // gives a copy of the sound and the program is still heard (Capture.Heard).
-// macOS has no capture yet. See CaptureProgram for the details.
+// On macOS 14.2 and later the program is silent too, and the user is asked for
+// permission first. See CaptureProgram for the details.
 //
 // # Platforms
 //
@@ -106,5 +107,5 @@
 //
 // CaptureProgram and its types are experimental. On Linux they are tested
 // against real PulseAudio 16.1 and 17.0 and PipeWire 1.0.5 servers with
-// virtual devices.
+// virtual devices, on macOS 15 and 26 on GitHub's Macs.
 package sound

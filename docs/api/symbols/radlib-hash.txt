@@ -1,0 +1,44 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radlib/hash/xxhash
+func New128(seed uint64) *Digest128
+func New3(seed uint64) *Digest3
+func New32(seed uint32) *Digest32
+func New64(seed uint64) *Digest64
+func Sum128(b []byte, seed uint64) Uint128
+func Sum3(b []byte, seed uint64) uint64
+func Sum32(b []byte, seed uint32) uint32
+func Sum64(b []byte, seed uint64) uint64
+type Digest128 struct
+func (d *Digest128) BlockSize() int
+func (d *Digest128) Reset()
+func (d *Digest128) Size() int
+func (d *Digest128) Sum(b []byte) []byte
+func (d *Digest128) Sum128() Uint128
+func (d *Digest128) Write(p []byte) (int, error)
+type Digest3 struct
+func (d *Digest3) BlockSize() int
+func (d *Digest3) Reset()
+func (d *Digest3) Size() int
+func (d *Digest3) Sum(b []byte) []byte
+func (d *Digest3) Sum64() uint64
+func (d *Digest3) Write(p []byte) (int, error)
+type Digest32 struct
+func (d *Digest32) BlockSize() int
+func (d *Digest32) Reset()
+func (d *Digest32) Size() int
+func (d *Digest32) Sum(b []byte) []byte
+func (d *Digest32) Sum32() uint32
+func (d *Digest32) Write(p []byte) (int, error)
+type Digest64 struct
+func (d *Digest64) BlockSize() int
+func (d *Digest64) Reset()
+func (d *Digest64) Size() int
+func (d *Digest64) Sum(b []byte) []byte
+func (d *Digest64) Sum64() uint64
+func (d *Digest64) Write(p []byte) (int, error)
+type Uint128 struct
+func (u Uint128) Bytes() []byte
+field Uint128.Hi uint64
+field Uint128.Lo uint64

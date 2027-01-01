@@ -1,0 +1,3648 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radui/widget
+const AlignAuto Align
+const AlignCenter Align
+const AlignEnd Align
+const AlignStart Align
+const AlignStretch Align
+const AvatarAway AvatarStatus
+const AvatarBusy AvatarStatus
+const AvatarNoStatus AvatarStatus
+const AvatarOffline AvatarStatus
+const AvatarOnline AvatarStatus
+const BadgeAccent BadgeKind
+const BadgeDanger BadgeKind
+const BadgeNeutral BadgeKind
+const BadgeSuccess BadgeKind
+const BadgeWarning BadgeKind
+const BannerError BannerKind
+const BannerInfo BannerKind
+const BannerWarning BannerKind
+const BlockCode BlockKind
+const BlockHeading BlockKind
+const BlockImage BlockKind
+const BlockItem BlockKind
+const BlockList BlockKind
+const BlockParagraph BlockKind
+const BlockQuote BlockKind
+const BlockRule BlockKind
+const BlockTable BlockKind
+const Bold FontStyle
+const BoldItalic FontStyle
+const ButtonDanger ButtonKind
+const ButtonFlat ButtonKind
+const ButtonNormal ButtonKind
+const ButtonPrimary ButtonKind
+const ButtonWarning ButtonKind
+const ButtonsAsDesktop ButtonSide  (experimental)
+const ButtonsAtEnd ButtonSide  (experimental)
+const ButtonsAtStart ButtonSide  (experimental)
+const CheckMixed CheckState
+const CheckOff CheckState
+const CheckOn CheckState
+const Dark Scheme
+const DefaultAvatarSize = 32
+const DefaultBadgeMax = 99
+const DefaultCodeTabWidth = 4
+const DefaultCodeUndoLimit = 10000
+const DefaultDialogWidth = 560
+const DefaultHTMLMaxBlocks = 10000
+const DefaultHTMLMaxDepth = 64
+const DefaultHTMLMaxSpans = 1 << 16
+const DefaultHTMLMaxText = 1 << 20
+const DefaultImageCacheBytes = 128 << 20
+const DefaultImageMaxBytes = 64 << 20
+const DefaultImageMaxPixels = 1 << 25
+const DefaultMaxAnimationBytes = 128 << 20
+const DefaultNavDrawerWidth = 480
+const DefaultNavRailWidth = 720
+const DefaultNavSidebarWidth = 220
+const DefaultPaletteRows = 8
+const DefaultPaletteWidth = 560
+const DefaultScrollSyncHold = time.Second
+const DefaultZoomViewMax = 64
+const DiffMaxLineBytes = 4096
+const DirInherit Direction
+const DirLTR Direction
+const DirRTL Direction
+const FindCountLimit = 10000
+const FitContain Fit
+const FitCover Fit
+const FitFill Fit
+const FitNone Fit
+const FoldCode FoldKind
+const FoldComment FoldKind
+const FoldImports FoldKind
+const FoldRegion FoldKind
+const FormatBold TextFormat
+const FormatCode TextFormat
+const FormatItalic TextFormat
+const FormatStrikethrough TextFormat
+const GutterAdded GutterMarkKind
+const GutterBreakpoint GutterMarkKind
+const GutterDeleted GutterMarkKind
+const GutterError GutterMarkKind
+const GutterInfo GutterMarkKind
+const GutterModified GutterMarkKind
+const GutterWarning GutterMarkKind
+const Horizontal Axis
+const Italic FontStyle
+const JustifyCenter Justify
+const JustifyEnd Justify
+const JustifySpaceAround Justify
+const JustifySpaceBetween Justify
+const JustifySpaceEvenly Justify
+const JustifyStart Justify
+const KeepRunning LastWindowPolicy
+const KeepRunningOnMacOS LastWindowPolicy
+const Light Scheme
+const MaxInlineImageSide = 8192
+const MaxRichIndent = 8
+const MaxSavedColumn = 1 << 15
+const MaxSavedMonitorName = 256
+const MaxSavedPane = 1 << 15
+const MaxSavedShortcuts = 16
+const MaxSavedTreeNodes = 4096
+const MaxSavedWindowPos = 1 << 14
+const MaxSavedWindowSide = 1 << 14
+const MaxShortcutLen = 64
+const MaxUIScale = 3.0
+const MaxZoom = 8
+const MinUIScale = 0.5
+const ModWord = window.ModAlt  [darwin]
+const ModWord = window.ModCtrl  [linux windows]
+const Mono FontStyle
+const NavDrawer NavMode
+const NavExpanded NavMode
+const NavRail NavMode
+const NumTypeRoles TypeRole
+const PointerCancel PointerKind
+const PointerDown PointerKind
+const PointerEnter PointerKind
+const PointerLeave PointerKind
+const PointerMove PointerKind
+const PointerScroll PointerKind
+const PointerScrollEnd PointerKind
+const PointerUp PointerKind
+const QuitAfterLastWindow LastWindowPolicy
+const Regular FontStyle
+const TypeBody TypeRole
+const TypeCaption TypeRole
+const TypeCode TypeRole
+const TypeH1 TypeRole
+const TypeH2 TypeRole
+const TypeH3 TypeRole
+const TypeH4 TypeRole
+const TypeH5 TypeRole
+const TypeH6 TypeRole
+const TypeLabel TypeRole
+const TypeSmall TypeRole
+const TypeTitle TypeRole
+const Vertical Axis
+var DarkPalette
+var ErrAnimationFormat = errors.New("widget: not a GIF, PNG or WebP image")
+var ErrImageSource = errors.New("widget: unsupported image source")
+var ErrNoDialogWindow
+var ErrNoToolWindow = errors.New("widget: tool windows need a window.Window host")
+var ErrTooLarge = errors.New("widget: too large")
+var Inf = math.Inf(1)
+var LightPalette
+func ActionCommands(actions ...*Action) []Command
+func B(s string) Span
+func Bind[T any](v *Value[T], apply func(T)) (edited func(T), unbind func())
+func CalendarIcon(p *Painter, r gfx.Rect, c gfx.Color)
+func Code(s string) Span
+func Column(children ...Widget) *Flex
+func CombineStylers(stylers ...TextStyler) TextStyler
+func CubicBezier(x1, y1, x2, y2 float64) Easing
+func DecodeAnimation(data []byte, opt *AnimationOptions) (*anim.Animation, error)
+func DefaultImageCache() *ImageCache
+func DirectionalIcon(ltr, rtl Icon) Icon
+func EaseIn(t float64) float64
+func EaseInOut(t float64) float64
+func EaseOut(t float64) float64
+func Form(pairs ...any) *Grid
+func Grow[W Widget](w W, f float64) W
+func HTMLBlocks(n *html.Node, o *HTMLOptions) ([]Block, error)
+func I(s string) Span
+func ImageIcon(img image.Image) Icon
+func Initials(name string) string
+func InsertText(w Widget, s string) bool
+func Inspect(w Widget) WidgetInfo
+func KeepTree[N comparable](k *StateKeeper, key string, t *Tree[N], id func(N) string)
+func Lerp(a, b, t float64) float64
+func LerpRect(a, b gfx.Rect, t float64) gfx.Rect
+func Linear(t float64) float64
+func Link(s string, target any) Span
+func LocaleDirection(t locale.Tag) Direction
+func Loose(s Size) Constraints
+func MarkdownBlocks(doc *markdown.Node) []Block
+func MeasureChild(w Widget, c Constraints) Size
+func MenuCommands(title string, items []*MenuItem) []Command
+func Mix(a, b gfx.Color, t float64) gfx.Color
+func MoveRows[T any](s []T, rows []int, to int) []T
+func MustTheme(s Scheme) *Theme
+func NewAction(id, label string, run func()) *Action
+func NewAsyncImage(src any) *AsyncImage
+func NewAvatar(name string) *Avatar
+func NewBadge(s string) *Badge
+func NewBanner(k BannerKind, text string) *Banner
+func NewBreadcrumb(segments ...string) *Breadcrumb
+func NewButton(label string, onClick func()) *Button
+func NewCalendar(sel time.Time, onChange func(day time.Time)) *Calendar
+func NewCheckbox(label string, onChange func(bool)) *Checkbox
+func NewChip(s string) *Chip
+func NewCodeEditor() *CodeEditor
+func NewColorButton(c gfx.Color, onChange func(c gfx.Color)) *ColorButton
+func NewColorPicker(c gfx.Color, onChange func(c gfx.Color)) *ColorPicker
+func NewComboBox(items []string, onChange func(text string)) *ComboBox
+func NewCommandPalette(cmds []Command) *CommandPalette
+func NewCountBadge(n int) *Badge
+func NewDatePicker(sel time.Time, onChange func(day time.Time)) *DatePicker
+func NewDialog(title string, body Widget) *Dialog
+func NewDialogRoot(app *window.App, theme *Theme) *Root
+func NewDiffView() *DiffView
+func NewDocView(blocks ...Block) *DocView
+func NewDocumentController(r *Root, opt *DocumentOptions) *DocumentController
+func NewDropdown(options []string, sel int, onChange func(int)) *Dropdown
+func NewDropdownOf[T comparable](options []Choice[T], sel T, onChange func(T)) *DropdownOf[T]
+func NewEmptyState(icon Icon, title, body string) *EmptyState
+func NewExpander(title string, content Widget) *Expander
+func NewFindBar(target, content Widget) *FindBar
+func NewGrid(cols int, children ...Widget) *Grid
+func NewGridView(n int, label func(i int) string) *GridView
+func NewHeading(s string) *Label
+func NewIconButton(ic Icon, label string, onClick func()) *Button
+func NewIconView(ic Icon, size float64) *IconView
+func NewImage(img image.Image) *Image
+func NewImageCache(opt *ImageCacheOptions) *ImageCache
+func NewKeymap(actions ...*Action) *Keymap
+func NewLabel(s string) *Label
+func NewList(n int, label func(i int) string) *List
+func NewListOf[T comparable](items []T, label func(T) string) *ListOf[T]
+func NewMarkdownView(src string) *MarkdownView
+func NewMenuBar() *MenuBar
+func NewMenuButton(label string, items ...*MenuItem) *MenuButton
+func NewNavView() *NavView
+func NewPageStack(title string, first Widget) *PageStack
+func NewPanes(axis Axis, panes ...Pane) *Panes
+func NewParagraph(s string) *Label
+func NewPasswordField(placeholder string) *TextField
+func NewPrimaryButton(label string, onClick func()) *Button
+func NewProgressBar(v float64) *ProgressBar
+func NewRadioGroup(onChange func(int)) *RadioGroup
+func NewRichEditor(opt *RichEditorOptions) *RichEditor
+func NewRichText(spans ...Span) *RichText
+func NewRoot(h Host, t *Theme) *Root
+func NewScrollSync(editor *TextArea, preview *MarkdownView, scroll *ScrollView) *ScrollSync
+func NewScrollView(w Widget) *ScrollView
+func NewSearchField(placeholder string, onSearch func(string)) *SearchField
+func NewSeekBar(duration time.Duration, onSeek func(pos time.Duration)) *SeekBar
+func NewSegmentedControl(onChange func(index int), labels ...string) *SegmentedControl
+func NewSeparator() *Separator
+func NewSettingsRow(label, description string, control Widget) *SettingsRow
+func NewSettingsSection(title string, rows ...*SettingsRow) *SettingsSection
+func NewSettingsView() *SettingsView
+func NewShortcutEditor(k *Keymap) *ShortcutEditor
+func NewSlider(lo, hi, v float64, onChange func(float64)) *Slider
+func NewSpacer() *Spacer
+func NewSpinBox(lo, hi, v, step float64, onChange func(float64)) *SpinBox
+func NewSpinner() *Spinner
+func NewSplitButton(label string, onClick func(), items ...*MenuItem) *SplitButton
+func NewSplitView(axis Axis, a, b Widget) *SplitView
+func NewStack(children ...Widget) *Stack
+func NewStateKeeper(saved SavedState) *StateKeeper
+func NewStatusBar(items ...Widget) *StatusBar
+func NewSwitch(label string, onChange func(bool)) *Switch
+func NewTabBar() *TabBar
+func NewTable(cols []TableColumn, rows int, cell func(row, col int) string) *Table
+func NewTabs() *Tabs
+func NewTaskView(tasks ...*Task) *TaskView
+func NewTextArea() *TextArea
+func NewTextField(placeholder string) *TextField
+func NewTheme(s Scheme) (*Theme, error)
+func NewThemeFonts(s Scheme, regular, bold, mono []*text.Font) *Theme
+func NewTimePicker(t time.Time, onChange func(t time.Time)) *TimePicker
+func NewTitleBar(items ...Widget) *TitleBar
+func NewToolbar(items ...Widget) *Toolbar
+func NewTransportControls(onPlayPause func(play bool)) *TransportControls
+func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string) *Tree[N]
+func NewTreeTable[N comparable](cols []TableColumn, roots []N, children func(N) []N, cell func(n N, col int) string) *TreeTable[N]
+func NewValue[T comparable](x T) *Value[T]
+func NewValueFunc[T any](x T, equal func(a, b T) bool) *Value[T]
+func NewVolumeControl(volume float64, onChange func(volume float64, muted bool)) *VolumeControl
+func NewWizard(pages ...WizardPage) *Wizard
+func NewZoomView() *ZoomView
+func OpenAccess(ctx context.Context, app *window.App, opt *AccessOptions) (*Access, error)
+func Pad(v float64) Insets
+func PadXY(x, y float64) Insets
+func Padded(in Insets, w Widget) *Padding
+func Plain(s string) Span
+func Row(children ...Widget) *Flex
+func Run(app *window.App, roots ...*Root) error
+func RunApp(ctx context.Context, opt *AppOptions, build func(r *Root) Widget) error
+func RunWith(ctx context.Context, app *window.App, opt *RunOptions, roots ...*Root) error
+func Sep() *MenuItem
+func ShortcutOf(e *KeyEvent) (string, bool)
+func StartAccess(ctx context.Context, app *window.App, opt *AccessOptions) *Access
+func StringsFor(t locale.Tag) Strings
+func SyncMenuItems(items []*MenuItem)
+func Tight(s Size) Constraints
+func TintIcon(ic Icon, c gfx.Color) Icon
+func UpdateUndo(undo, redo *Action, s UndoState)
+func ValidateAll(w Widget) error
+func Walk(w Widget, fn func(Widget) bool)
+func WithMargin[W Widget](w W, m Insets) W
+func WithSize[W Widget](w W, width, height float64) W
+func WithTooltip[W Widget](w W, tip string) W
+type Access struct
+func (a *Access) Add(r *Root)
+func (a *Access) Close()
+func (a *Access) Err() error
+type AccessActor interface
+method AccessActor.AccessRequest(key int, r a11y.Request) bool
+type AccessContext struct
+func (c *AccessContext) FocusVirtual(key int)
+field AccessContext.Node *a11y.Node
+func (c *AccessContext) Virtual(key int, bounds gfx.Rect) *a11y.Node
+type AccessOptions struct
+field AccessOptions.AppName string
+field AccessOptions.Toolkit string
+field AccessOptions.Version string
+type Accessible interface
+method Accessible.Access(c *AccessContext)
+type Action struct
+func (a *Action) BindChecked(v *Value[bool]) (unbind func())
+func (a *Action) Button() *Button
+func (a *Action) Checkable() bool
+func (a *Action) Checked() bool
+func (a *Action) Command() Command
+func (a *Action) Enabled() bool
+func (a *Action) ID() string
+func (a *Action) Icon() Icon
+func (a *Action) Label() string
+func (a *Action) MenuItem() *MenuItem
+field Action.OnRun func()
+func (a *Action) Run()
+func (a *Action) SetCheckable(on bool)
+func (a *Action) SetChecked(on bool)
+func (a *Action) SetEnabled(on bool)
+func (a *Action) SetIcon(ic Icon)
+func (a *Action) SetLabel(s string)
+func (a *Action) SetShortcuts(s ...string)
+func (a *Action) Shortcuts() []string
+func (a *Action) SplitButton(items ...*MenuItem) *SplitButton
+func (a *Action) ToolButton() *Button
+type AgedHost interface
+method AgedHost.FramebufferAge() int
+type Align uint8
+type AnimationOptions struct
+field AnimationOptions.MaxBytes int64
+type App struct
+func (a *App) Active() *Root
+func (a *App) DialogRoot() *Root
+func (a *App) OpenWindow(o window.Options, build func(r *Root) Widget) (*Root, error)
+func (a *App) Quit()
+func (a *App) Roots() []*Root
+func (a *App) SetFollowSystem(on bool)
+func (a *App) SetLocale(t locale.Tag)
+func (a *App) SetTheme(t *Theme)
+func (a *App) Theme() *Theme
+type AppOptions struct
+field AppOptions.AccessOptions *AccessOptions
+field AppOptions.App window.AppOptions  (experimental)
+field AppOptions.LastWindow LastWindowPolicy
+field AppOptions.NoFollowSystem bool
+field AppOptions.OnOpen func(r *Root, m *instance.Message) (raise bool)
+field AppOptions.OnReopen func(a *App, visible bool)
+field AppOptions.OnTick func()
+field AppOptions.Scheme Scheme
+field AppOptions.SingleInstance bool
+field AppOptions.Theme *Theme
+field AppOptions.Window window.Options
+type AsyncImage struct
+func (a *AsyncImage) Access(c *AccessContext)
+embedded AsyncImage.Base Base
+field AsyncImage.Cache *ImageCache
+func (a *AsyncImage) Err() error
+field AsyncImage.Fit Fit
+func (a *AsyncImage) Loaded() bool
+func (a *AsyncImage) Loading() bool
+func (a *AsyncImage) Measure(c Constraints) Size
+field AsyncImage.OnLoad func(err error)
+func (a *AsyncImage) Paint(p *Painter)
+field AsyncImage.Placeholder image.Image
+func (a *AsyncImage) Reload()
+func (a *AsyncImage) SetSource(src any)
+func (a *AsyncImage) Source() any
+type Attacher interface
+method Attacher.Attached()
+type Avatar struct
+func (a *Avatar) Access(c *AccessContext)
+embedded Avatar.Base Base
+func (a *Avatar) HasImage() bool
+func (a *Avatar) Measure(c Constraints) Size
+func (a *Avatar) Name() string
+func (a *Avatar) Paint(p *Painter)
+func (a *Avatar) SetImage(img image.Image)
+func (a *Avatar) SetName(name string)
+field Avatar.Size float64
+field Avatar.Status AvatarStatus
+func (a *Avatar) ThemeChanged()
+type AvatarStatus uint8
+type Axis uint8
+type Badge struct
+func (b *Badge) Access(c *AccessContext)
+embedded Badge.Base Base
+func (b *Badge) Count() int
+field Badge.Dot bool
+field Badge.Kind BadgeKind
+field Badge.Max int
+func (b *Badge) Measure(c Constraints) Size
+func (b *Badge) Paint(p *Painter)
+func (b *Badge) SetCount(n int)
+func (b *Badge) SetText(s string)
+func (b *Badge) Text() string
+func (b *Badge) ThemeChanged()
+type BadgeKind uint8
+type Banner struct
+func (b *Banner) Access(ac *AccessContext)
+func (b *Banner) AddAction(label string, onClick func()) *Button
+func (b *Banner) ClearActions()
+func (b *Banner) Closable() bool
+func (b *Banner) Close()
+func (b *Banner) Event(e Event) bool
+embedded Banner.Flex Flex
+func (b *Banner) Kind() BannerKind
+field Banner.OnClose func()
+func (b *Banner) Paint(p *Painter)
+func (b *Banner) SetClosable(on bool)
+func (b *Banner) SetKind(k BannerKind)
+func (b *Banner) SetText(s string)
+func (b *Banner) Text() string
+type BannerKind uint8
+func (k BannerKind) String() string
+type Base struct
+func (b *Base) AccessBusy() bool
+func (b *Base) AccessInvalid() bool
+func (b *Base) Add(ws ...Widget)
+field Base.AlignSelf Align
+func (b *Base) Arrange()
+func (b *Base) Bounds() gfx.Rect
+func (b *Base) Children() []Widget
+field Base.ContextMenu func() []*MenuItem
+func (b *Base) Direction() Direction
+func (b *Base) Disabled() bool
+func (b *Base) Event(Event) bool
+func (b *Base) Focus()
+func (b *Base) Focusable() bool
+func (b *Base) Focused() bool
+field Base.Grow float64
+func (b *Base) Hidden() bool
+func (b *Base) Hovered() bool
+func (b *Base) Insert(i int, w Widget)
+func (b *Base) Invalidate()
+field Base.Label string
+field Base.Margin Insets
+field Base.MaxH float64
+field Base.MaxW float64
+func (b *Base) Measure(c Constraints) Size
+field Base.MinH float64
+field Base.MinW float64
+func (b *Base) Paint(*Painter)
+func (b *Base) Parent() Widget
+func (b *Base) Pressed() bool
+func (b *Base) Rect() gfx.Rect
+func (b *Base) Relayout()
+func (b *Base) Remove(w Widget)
+func (b *Base) Root() *Root
+func (b *Base) Self() Widget
+func (b *Base) SetAccessBusy(busy bool)
+func (b *Base) SetAccessInvalid(invalid bool)
+func (b *Base) SetChildren(ws ...Widget)
+func (b *Base) SetClip(c bool)
+func (b *Base) SetDirection(d Direction)
+func (b *Base) SetDisabled(d bool)
+func (b *Base) SetFocusable(f bool)
+func (b *Base) SetHidden(h bool)
+func (b *Base) SetLabel(s string)
+func (b *Base) SetRect(r gfx.Rect)
+func (b *Base) SetTheme(t *Theme)
+func (b *Base) SetThemeFunc(f func(inherited *Theme) *Theme)
+func (b *Base) ShowPopover(content Widget, side window.PopupSide, onClose func()) (close func())
+func (b *Base) ShowPopoverNear(content Widget, anchor gfx.Rect, side window.PopupSide, onClose func()) (close func())
+func (b *Base) ShowToast(t Toast) (close func())
+field Base.Shrink float64
+func (b *Base) Size() Size
+func (b *Base) Theme() *Theme
+func (b *Base) ToLocal(p gfx.Point) gfx.Point
+field Base.Tooltip string
+func (b *Base) WidgetBase() *Base
+func (b *Base) WindowRect() gfx.Rect
+type Block struct
+field Block.Align []text.Align
+field Block.Checked bool
+field Block.Children []Block
+field Block.Code string
+field Block.Data any
+field Block.HeaderRows int
+field Block.Image any
+field Block.Kind BlockKind
+field Block.Lang string
+field Block.Level int
+field Block.Link any
+field Block.Ordered bool
+field Block.Rows [][]Block
+field Block.Source int
+field Block.SourceEnd int
+field Block.Spans []Span
+field Block.Start int
+field Block.Task bool
+field Block.Tight bool
+type BlockKind uint8
+type Breadcrumb struct
+func (b *Breadcrumb) Access(c *AccessContext)
+func (b *Breadcrumb) AccessRequest(key int, r a11y.Request) bool
+func (b *Breadcrumb) Arrange()
+embedded Breadcrumb.Base Base
+func (b *Breadcrumb) CancelEdit()
+func (b *Breadcrumb) Cursor() window.Cursor
+func (b *Breadcrumb) Edit()
+field Breadcrumb.EditLabel string
+field Breadcrumb.EditText func() string
+field Breadcrumb.Editable bool
+func (b *Breadcrumb) Editing() bool
+func (b *Breadcrumb) Event(e Event) bool
+func (b *Breadcrumb) Measure(c Constraints) Size
+field Breadcrumb.MoreLabel string
+field Breadcrumb.OnSelect func(i int)
+field Breadcrumb.OnSubmit func(text string)
+func (b *Breadcrumb) Overflows() bool
+func (b *Breadcrumb) Paint(p *Painter)
+func (b *Breadcrumb) PaintsHover() bool
+func (b *Breadcrumb) Segments() []string
+func (b *Breadcrumb) SetIcon(i int, ic Icon)
+func (b *Breadcrumb) SetSegments(segments ...string)
+func (b *Breadcrumb) ThemeChanged()
+type Button struct
+func (b *Button) Access(c *AccessContext)
+func (b *Button) AccessRequest(key int, r a11y.Request) bool
+embedded Button.Base Base
+func (b *Button) Click()
+func (b *Button) Event(e Event) bool
+field Button.Icon Icon
+field Button.Kind ButtonKind
+func (b *Button) Measure(c Constraints) Size
+field Button.OnClick func()
+func (b *Button) Overflows() bool
+func (b *Button) Paint(p *Painter)
+func (b *Button) PaintsHover() bool
+func (b *Button) SetText(s string)
+func (b *Button) Text() string
+func (b *Button) ThemeChanged()
+type ButtonKind uint8
+type ButtonSide uint8  (experimental)
+type Calendar struct
+func (c *Calendar) Access(ac *AccessContext)
+func (c *Calendar) AccessRequest(key int, r a11y.Request) bool
+func (c *Calendar) Arrange()
+embedded Calendar.Base Base
+func (c *Calendar) BindSelected(v *Value[time.Time]) (unbind func())
+field Calendar.DayDisabled func(day time.Time) bool
+func (c *Calendar) Event(e Event) bool
+field Calendar.Locale string
+field Calendar.Max time.Time
+func (c *Calendar) Measure(cs Constraints) Size
+field Calendar.Min time.Time
+func (c *Calendar) Month() (year int, month time.Month)
+field Calendar.OnChange func(day time.Time)
+func (c *Calendar) Overflows() bool
+func (c *Calendar) Paint(p *Painter)
+field Calendar.PaintDay func(p *Painter, cell gfx.Rect, day time.Time, s DayState)
+func (c *Calendar) PaintDayDefault(p *Painter, cell gfx.Rect, day time.Time, s DayState)
+func (c *Calendar) PaintsHover() bool
+func (c *Calendar) Selectable(day time.Time) bool
+func (c *Calendar) Selected() time.Time
+func (c *Calendar) SetSelected(day time.Time)
+func (c *Calendar) ShowMonth(year int, month time.Month)
+func (c *Calendar) ThemeChanged()
+field Calendar.Today time.Time
+field Calendar.WeekNumbers bool
+type CanvasHost interface
+method CanvasHost.BeginFrame() window.FrameCanvas
+type CheckState uint8
+type Checkbox struct
+func (c *Checkbox) BindChecked(v *Value[bool]) (unbind func())
+func (c *Checkbox) Checked() bool
+field Checkbox.OnChange func(checked bool)
+func (c *Checkbox) SetChecked(v bool)
+type Checker interface
+embedded Checker Widget
+method Checker.Check() error
+type ChildOffsetter interface
+method ChildOffsetter.ChildOffset() gfx.Point
+type Chip struct
+func (c *Chip) Access(ac *AccessContext)
+func (c *Chip) AccessRequest(key int, r a11y.Request) bool
+embedded Chip.Base Base
+func (c *Chip) BindSelected(v *Value[bool]) (unbind func())
+func (c *Chip) Event(e Event) bool
+func (c *Chip) HitTest(p gfx.Point) bool
+field Chip.Icon Icon
+func (c *Chip) Measure(cs Constraints) Size
+field Chip.OnClick func()
+field Chip.OnRemove func()
+field Chip.OnSelect func(selected bool)
+func (c *Chip) Overflows() bool
+func (c *Chip) Paint(p *Painter)
+func (c *Chip) PaintsHover() bool
+field Chip.RemoveLabel string
+field Chip.Selectable bool
+func (c *Chip) Selected() bool
+func (c *Chip) SetSelected(on bool)
+func (c *Chip) SetText(s string)
+func (c *Chip) Text() string
+func (c *Chip) ThemeChanged()
+type Choice[T comparable] struct
+field Choice.Label string
+field Choice.Value T
+type ClipboardRequester interface
+method ClipboardRequester.CancelClipboard(id int)
+method ClipboardRequester.RequestClipboard(window.ClipboardRequest) int
+type Clipboarder interface
+method Clipboarder.Clipboard() (string, bool)
+method Clipboarder.SetClipboard(s string)
+type CodeDecoration struct
+field CodeDecoration.End int
+field CodeDecoration.Start int
+field CodeDecoration.Style TextStyle
+field CodeDecoration.Tip string
+field CodeDecoration.WholeLine bool
+type CodeEditor struct
+func (c *CodeEditor) AcceptDrop(mimes []string, _ gfx.Point) string
+func (c *CodeEditor) Access(ac *AccessContext)
+func (c *CodeEditor) AccessRequest(key int, r a11y.Request) bool
+func (c *CodeEditor) Arrange()
+field CodeEditor.AutoComplete bool
+embedded CodeEditor.Base Base
+func (c *CodeEditor) Buffer() *buffer.Buffer
+func (c *CodeEditor) CanRedo() bool
+func (c *CodeEditor) CanUndo() bool
+func (c *CodeEditor) CaretRect() gfx.Rect
+func (c *CodeEditor) CloseCompletions()
+func (c *CodeEditor) CloseInfo(name string)
+func (c *CodeEditor) CodeLenses() []CodeLens
+func (c *CodeEditor) Complete()
+field CodeEditor.CompleteOn string
+func (c *CodeEditor) CompletionsShown() bool
+field CodeEditor.ContinueLists bool
+func (c *CodeEditor) Copy()
+func (c *CodeEditor) Cursor() window.Cursor
+func (c *CodeEditor) Cut()
+func (c *CodeEditor) Decorations(set string) []CodeDecoration
+func (c *CodeEditor) Drop(mime string, data []byte, pos gfx.Point)
+func (c *CodeEditor) EditMenu() []*MenuItem
+func (c *CodeEditor) EndSnippet()
+func (c *CodeEditor) Event(e Event) bool
+func (c *CodeEditor) Find(re *regexp.Regexp, from int, backward bool) (start, end int, ok bool)
+func (c *CodeEditor) Fold(line int) bool
+func (c *CodeEditor) FoldAll()
+func (c *CodeEditor) FoldRanges() []FoldRange
+func (c *CodeEditor) Folded() []int
+func (c *CodeEditor) GoToLine(line int)
+func (c *CodeEditor) GutterMarks(set string) []GutterMark
+field CodeEditor.HideCurrentLine bool
+field CodeEditor.HideLineNumbers bool
+func (c *CodeEditor) IME(e window.IMEEvent)
+func (c *CodeEditor) IndentLines()
+func (c *CodeEditor) InfoShown(name string) bool
+func (c *CodeEditor) InlayHints() []InlayHint
+func (c *CodeEditor) InsertLink(label, url string)
+func (c *CodeEditor) InsertSnippet(start, end int, s Snippet)
+func (c *CodeEditor) InsertText(s string)
+func (c *CodeEditor) LineHeight() float64
+field CodeEditor.Lines int
+field CodeEditor.MarkerColumn bool
+func (c *CodeEditor) MatchingBracket() (open, close int, ok bool)
+func (c *CodeEditor) Measure(cs Constraints) Size
+field CodeEditor.NoAutoIndent bool
+field CodeEditor.NoBracketMatch bool
+func (c *CodeEditor) Offset() gfx.Point
+func (c *CodeEditor) OffsetAt(p gfx.Point) int
+func (c *CodeEditor) OffsetRect(off int) gfx.Rect
+field CodeEditor.OnChange func()
+field CodeEditor.OnComplete func(offset int) []CompletionItem
+field CodeEditor.OnCompleted func(item CompletionItem)
+field CodeEditor.OnGutterClick func(line int, button window.Button)
+field CodeEditor.OnRest func(offset int)
+field CodeEditor.OnScroll func(offset gfx.Point)
+field CodeEditor.OnSelect func(start, end int)
+field CodeEditor.OnTextClick func(offset int, mods window.Mods) bool
+field CodeEditor.OnTyped func(text string)
+func (c *CodeEditor) OutdentLines()
+func (c *CodeEditor) Overflows() bool
+func (c *CodeEditor) Paint(p *Painter)
+func (c *CodeEditor) Paste()
+func (c *CodeEditor) ReadOnly() bool
+func (c *CodeEditor) Redo()
+func (c *CodeEditor) Replace(start, end int, s string)
+func (c *CodeEditor) ReplaceAll(re *regexp.Regexp, repl string) int
+func (c *CodeEditor) Restyle()
+func (c *CodeEditor) ScrollTo(p gfx.Point)
+func (c *CodeEditor) Select(anchor, caret int)
+func (c *CodeEditor) SelectAll()
+func (c *CodeEditor) SelectedText() string
+func (c *CodeEditor) Selection() (start, end int)
+func (c *CodeEditor) SetCodeLenses(lenses []CodeLens)
+func (c *CodeEditor) SetDecorations(set string, decos []CodeDecoration)
+func (c *CodeEditor) SetFoldRanges(ranges []FoldRange)
+func (c *CodeEditor) SetFolded(lines []int)
+func (c *CodeEditor) SetGutterMarks(set string, marks []GutterMark)
+func (c *CodeEditor) SetInlayHints(hints []InlayHint)
+func (c *CodeEditor) SetReadOnly(ro bool)
+func (c *CodeEditor) SetStyler(s TextStyler)
+func (c *CodeEditor) SetText(s string)
+func (c *CodeEditor) SetTokens(tokens []CodeToken, style func(kind int) TextStyle)
+func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem)
+func (c *CodeEditor) ShowGoToLine()
+func (c *CodeEditor) ShowInfo(name string, offset int, w Widget, opt *InfoOptions)
+func (c *CodeEditor) SnippetActive() bool
+func (c *CodeEditor) Styler() TextStyler
+field CodeEditor.TabWidth int
+func (c *CodeEditor) Text() string
+func (c *CodeEditor) TextInputSpec() window.TextInputSpec
+func (c *CodeEditor) ThemeChanged()
+func (c *CodeEditor) ToggleFold(line int) bool
+func (c *CodeEditor) ToggleLinePrefix(prefix string)
+func (c *CodeEditor) Tokens() []CodeToken
+func (c *CodeEditor) Undo()
+func (c *CodeEditor) Unfold(line int) bool
+func (c *CodeEditor) UnfoldAll()
+field CodeEditor.UseTabs bool
+func (c *CodeEditor) WrapSelection(before, after, placeholder string)
+type CodeLens struct
+field CodeLens.Line int
+field CodeLens.OnClick func()
+field CodeLens.Title string
+type CodeToken struct
+field CodeToken.End int
+field CodeToken.Kind int
+field CodeToken.Start int
+type ColorButton struct
+func (b *ColorButton) Access(c *AccessContext)
+func (b *ColorButton) AccessRequest(key int, r a11y.Request) bool
+func (b *ColorButton) BindColor(v *Value[gfx.Color]) (unbind func())
+embedded ColorButton.Button Button
+func (b *ColorButton) Color() gfx.Color
+func (b *ColorButton) Event(e Event) bool
+func (b *ColorButton) IsOpen() bool
+func (b *ColorButton) Measure(c Constraints) Size
+field ColorButton.OnChange func(c gfx.Color)
+func (b *ColorButton) Open()
+func (b *ColorButton) Paint(p *Painter)
+func (b *ColorButton) Picker() *ColorPicker
+func (b *ColorButton) SetColor(c gfx.Color)
+type ColorPicker struct
+func (p *ColorPicker) Arrange()
+embedded ColorPicker.Base Base
+func (p *ColorPicker) BindColor(v *Value[gfx.Color]) (unbind func())
+func (p *ColorPicker) Color() gfx.Color
+func (p *ColorPicker) HSV() colorspace.HSV
+func (p *ColorPicker) Measure(c Constraints) Size
+field ColorPicker.OnChange func(c gfx.Color)
+func (p *ColorPicker) Paint(pt *Painter)
+func (p *ColorPicker) SetAlphaEnabled(on bool)
+func (p *ColorPicker) SetColor(c gfx.Color)
+func (p *ColorPicker) SetHSV(h colorspace.HSV)
+func (p *ColorPicker) SetSwatches(cs []gfx.Color)
+type ComboBox struct
+func (c *ComboBox) Access(ac *AccessContext)
+func (c *ComboBox) Arrange()
+embedded ComboBox.Base Base
+func (c *ComboBox) BindText(v *Value[string]) (unbind func())
+func (c *ComboBox) Event(e Event) bool
+func (c *ComboBox) Field() *TextField
+func (c *ComboBox) Intercepts(p gfx.Point) bool
+func (c *ComboBox) IsOpen() bool
+func (c *ComboBox) Items() []string
+func (c *ComboBox) Measure(cs Constraints) Size
+field ComboBox.OnChange func(text string)
+func (c *ComboBox) Open()
+func (c *ComboBox) PaintOver(p *Painter)
+func (c *ComboBox) SetItems(items []string)
+func (c *ComboBox) SetText(s string)
+func (c *ComboBox) Text() string
+type Command struct
+field Command.Disabled bool
+field Command.Run func()
+field Command.Shortcut string
+field Command.Title string
+type CommandPalette struct
+func (p *CommandPalette) Access(c *AccessContext)
+embedded CommandPalette.Base Base
+func (p *CommandPalette) Close()
+field CommandPalette.Commands []Command
+func (p *CommandPalette) Event(e Event) bool
+field CommandPalette.MaxRows int
+field CommandPalette.MaxWidth float64
+func (p *CommandPalette) Measure(c Constraints) Size
+field CommandPalette.OnClose func()
+func (p *CommandPalette) Overflows() bool
+func (p *CommandPalette) Paint(pt *Painter)
+field CommandPalette.Placeholder string
+func (p *CommandPalette) Query() string
+func (p *CommandPalette) Results() []Command
+func (p *CommandPalette) SetCommands(cmds []Command)
+func (p *CommandPalette) SetQuery(s string)
+type CompletionItem struct
+field CompletionItem.Data any
+field CompletionItem.Detail string
+field CompletionItem.End int
+field CompletionItem.Filter string
+field CompletionItem.HasRange bool
+field CompletionItem.Label string
+field CompletionItem.Snippet *Snippet
+field CompletionItem.Start int
+field CompletionItem.Text string
+type Constraints struct
+func (c Constraints) Clamp(s Size) Size
+func (c Constraints) Deflate(in Insets) Constraints
+func (c Constraints) Loosen() Constraints
+field Constraints.MaxH float64
+field Constraints.MaxW float64
+field Constraints.MinH float64
+field Constraints.MinW float64
+type Cursorer interface
+method Cursorer.Cursor() window.Cursor
+type DamagePresenter interface
+method DamagePresenter.PresentDamage(rs ...gfx.Rect) error
+type DataClipboarder interface
+method DataClipboarder.ClipboardData(mime string) ([]byte, bool)
+method DataClipboarder.ClipboardTypes() []string
+method DataClipboarder.SetClipboardData(data map[string][]byte) error
+type DatePicker struct
+func (d *DatePicker) Access(c *AccessContext)
+func (d *DatePicker) AccessRequest(key int, r a11y.Request) bool
+func (d *DatePicker) BindSelected(v *Value[time.Time]) (unbind func())
+embedded DatePicker.Button Button
+func (d *DatePicker) Calendar() *Calendar
+field DatePicker.DateStyle string
+func (d *DatePicker) Event(e Event) bool
+func (d *DatePicker) IsOpen() bool
+func (d *DatePicker) Measure(c Constraints) Size
+field DatePicker.OnChange func(day time.Time)
+func (d *DatePicker) Open()
+func (d *DatePicker) Paint(p *Painter)
+field DatePicker.Placeholder string
+func (d *DatePicker) Selected() time.Time
+func (d *DatePicker) SetSelected(day time.Time)
+func (d *DatePicker) Text() string
+func (d *DatePicker) ThemeChanged()
+type DayState struct
+field DayState.Cursor bool
+field DayState.Disabled bool
+field DayState.Hovered bool
+field DayState.Outside bool
+field DayState.Selected bool
+field DayState.Today bool
+field DayState.Weekend bool
+type Detacher interface
+method Detacher.Detached()
+type Dialog struct
+func (d *Dialog) Access(c *AccessContext)
+func (d *Dialog) AddButton(label string, kind ButtonKind, fn func() bool) *Button
+func (d *Dialog) AddCancelButton(label string, fn func()) *Button
+func (d *Dialog) Arrange()
+embedded Dialog.Base Base
+func (d *Dialog) Close()
+field Dialog.Default *Button
+func (d *Dialog) Event(e Event) bool
+field Dialog.MaxWidth float64
+func (d *Dialog) Measure(c Constraints) Size
+field Dialog.OnCancel func()
+func (d *Dialog) Overflows() bool
+func (d *Dialog) Paint(p *Painter)
+func (d *Dialog) Window() *window.Window
+type DiffAction struct
+field DiffAction.Label string
+field DiffAction.Run func(lines []DiffLine)
+type DiffLine struct
+field DiffLine.Hunk int
+field DiffLine.Index int
+field DiffLine.NewLine int
+field DiffLine.OldLine int
+field DiffLine.Op diff.Op
+field DiffLine.Text string
+type DiffView struct
+func (d *DiffView) Access(c *AccessContext)
+func (d *DiffView) AccessRequest(key int, r a11y.Request) bool
+func (d *DiffView) Arrange()
+embedded DiffView.Base Base
+func (d *DiffView) ChangeCount() int
+func (d *DiffView) ClearSelection()
+func (d *DiffView) Copy()
+func (d *DiffView) CurrentChange() int
+func (d *DiffView) Cursor() window.Cursor
+func (d *DiffView) Event(e Event) bool
+func (d *DiffView) FilePatch() *diff.FilePatch
+field DiffView.HunkActions []DiffAction
+func (d *DiffView) Intercepts(p gfx.Point) bool
+field DiffView.LineActions []DiffAction
+func (d *DiffView) Measure(c Constraints) Size
+func (d *DiffView) Menu() []*MenuItem
+func (d *DiffView) NextChange() bool
+field DiffView.OnScroll func(gfx.Point)
+field DiffView.OnSelect func()
+func (d *DiffView) Overflows() bool
+func (d *DiffView) Paint(p *Painter)
+func (d *DiffView) PrevChange() bool
+func (d *DiffView) Restyle()
+func (d *DiffView) SelectLines(lines []DiffLine)
+func (d *DiffView) SelectedLines() []DiffLine
+func (d *DiffView) SetCurrentChange(i int)
+func (d *DiffView) SetPatch(fp *diff.FilePatch)
+func (d *DiffView) SetSideBySide(on bool)
+func (d *DiffView) SetStylers(oldStyler, newStyler TextStyler)
+func (d *DiffView) SetTexts(oldText, newText string, opt *diff.UnifiedOptions) error
+func (d *DiffView) SideBySide() bool
+field DiffView.TabWidth int
+func (d *DiffView) ThemeChanged()
+type Direction uint8
+func (d Direction) String() string
+type DocView struct
+func (d *DocView) BlockAt(p gfx.Point) (b *Block, r gfx.Rect, ok bool)
+func (d *DocView) Blocks() []Block
+field DocView.Custom func(b *Block) Widget
+embedded DocView.Flex Flex
+field DocView.Highlight func(code, lang string) []Span
+field DocView.LoadImage func(src any) image.Image
+field DocView.LoadImageAsync func(ctx context.Context, src any, done func(image.Image))
+field DocView.OnLink func(target any)
+field DocView.OnTask func(item *Block, checked bool)
+func (d *DocView) Rebuild()
+func (d *DocView) SetBlocks(blocks []Block)
+func (d *DocView) SourceAt(p gfx.Point) (offset int, ok bool)
+func (d *DocView) SourceBlock(offset int) (*Block, gfx.Rect, bool)
+func (d *DocView) SourceRect(offset int) (gfx.Rect, bool)
+func (d *DocView) ThemeChanged()
+func (d *DocView) WidgetFor(b *Block) Widget
+type DocumentController struct
+func (c *DocumentController) Actions() []*Action
+func (c *DocumentController) Close()
+func (c *DocumentController) ConfirmClose(then func())
+func (c *DocumentController) HandleArgs(args []string, dir string) bool
+func (c *DocumentController) MayClose() bool
+func (c *DocumentController) Modified() bool
+func (c *DocumentController) Name() string
+func (c *DocumentController) New()
+field DocumentController.OnChange func()
+func (c *DocumentController) Open()
+func (c *DocumentController) OpenPath(path string)
+func (c *DocumentController) Path() string
+func (c *DocumentController) Save(done func(ok bool))
+func (c *DocumentController) SaveAs(done func(ok bool))
+func (c *DocumentController) SetModified(modified bool)
+func (c *DocumentController) SetUndoStack(s *undo.Stack)
+type DocumentOptions struct
+field DocumentOptions.AppName string
+field DocumentOptions.Filters []window.FileFilter
+field DocumentOptions.Load func(path string) error
+field DocumentOptions.New func()
+field DocumentOptions.NoSystemRecent bool
+field DocumentOptions.NoTitle bool
+field DocumentOptions.Recent *recent.MRU  (experimental)
+field DocumentOptions.Save func(path string) error
+field DocumentOptions.SaveName string
+field DocumentOptions.SystemRecent *recent.Options  (experimental)
+field DocumentOptions.Title func(name string, modified bool) string
+type Drag struct
+func (d *Drag) CopyKey() bool
+field Drag.Count int
+field Drag.Data map[string][]byte
+func (d *Drag) DropPoint() (x, y int, ok bool)
+func (d *Drag) DroppedOutside() bool
+field Drag.Files []string
+field Drag.Icon Icon
+field Drag.Items any
+field Drag.Label string
+func (d *Drag) Mimes() []string
+field Drag.OnEnd func(action window.DragAction)
+field Drag.Source Widget
+field Drag.Text string
+type DragTarget interface
+method DragTarget.DragDrop(d *Drag, pos gfx.Point, action window.DragAction)
+method DragTarget.DragLeave(d *Drag)
+method DragTarget.DragOver(d *Drag, pos gfx.Point) window.DragAction
+type Dragger interface
+method Dragger.AcceptDrop(mime string)
+method Dragger.StartDrag(data map[string][]byte) bool
+type DropAt struct
+field DropAt.Index int
+field DropAt.On bool
+type DropTarget interface
+method DropTarget.AcceptDrop(mimes []string, pos gfx.Point) string
+method DropTarget.Drop(mime string, data []byte, pos gfx.Point)
+type Dropdown struct
+func (d *Dropdown) Access(c *AccessContext)
+func (d *Dropdown) AccessRequest(key int, r a11y.Request) bool
+func (d *Dropdown) BindSelected(v *Value[int]) (unbind func())
+embedded Dropdown.Button Button
+func (d *Dropdown) Check() error
+func (d *Dropdown) Err() error
+func (d *Dropdown) Event(e Event) bool
+func (d *Dropdown) Measure(c Constraints) Size
+field Dropdown.OnChange func(index int)
+func (d *Dropdown) Paint(p *Painter)
+func (d *Dropdown) Select(i int)
+func (d *Dropdown) Selected() int
+func (d *Dropdown) SetError(err error)
+func (d *Dropdown) Valid() bool
+field Dropdown.Validate func(index int) error
+type DropdownOf[T comparable] struct
+func (d *DropdownOf[T]) BindSelectedItem(v *Value[T]) (unbind func())
+embedded DropdownOf.Dropdown *Dropdown
+field DropdownOf.OnChange func(value T)
+func (d *DropdownOf[T]) Options() []Choice[T]
+func (d *DropdownOf[T]) SelectItem(v T) bool
+func (d *DropdownOf[T]) SelectedItem() (T, bool)
+type Easing func(t float64) float64
+type EmptyState struct
+func (e *EmptyState) Action() *Button
+func (e *EmptyState) Arrange()
+embedded EmptyState.Base Base
+field EmptyState.Icon Icon
+func (e *EmptyState) Measure(c Constraints) Size
+func (e *EmptyState) Paint(p *Painter)
+func (e *EmptyState) SetAction(label string, onClick func())
+func (e *EmptyState) SetText(s string)
+func (e *EmptyState) SetTitle(s string)
+func (e *EmptyState) Text() string
+func (e *EmptyState) Title() string
+type Event interface
+type Expander struct
+func (x *Expander) Content() Widget
+func (x *Expander) Expanded() bool
+embedded Expander.Flex Flex
+func (x *Expander) Measure(c Constraints) Size
+field Expander.OnToggle func(expanded bool)
+func (x *Expander) SetContent(w Widget)
+func (x *Expander) SetExpanded(open bool)
+func (x *Expander) SetTitle(s string)
+func (x *Expander) SetTrailing(w Widget)
+func (x *Expander) Title() string
+func (x *Expander) TitleLabel() *Label
+func (x *Expander) Toggle()
+type FieldWarning string
+func (w FieldWarning) Error() string
+type FileDialoger interface
+method FileDialoger.ShowFileDialog(window.FileDialog) int
+type FindBar struct
+func (f *FindBar) Close()
+func (f *FindBar) Event(e Event) bool
+embedded FindBar.Flex Flex
+func (f *FindBar) IsOpen() bool
+func (f *FindBar) Matches() (current, total int)
+func (f *FindBar) Next()
+field FindBar.OnChange func(query string, o FindOptions)
+func (f *FindBar) Open()
+func (f *FindBar) OpenReplace()
+func (f *FindBar) Options() FindOptions
+func (f *FindBar) Pattern() *regexp.Regexp
+func (f *FindBar) Previous()
+func (f *FindBar) Query() string
+func (f *FindBar) Replace()
+func (f *FindBar) ReplaceAll() int
+func (f *FindBar) Replacement() string
+func (f *FindBar) SetOptions(o FindOptions)
+func (f *FindBar) SetQuery(s string)
+func (f *FindBar) SetReplacement(s string)
+type FindOptions struct
+field FindOptions.MatchCase bool
+field FindOptions.Regexp bool
+field FindOptions.WholeWord bool
+type Fit uint8
+type Flex struct
+field Flex.Align Align
+func (f *Flex) Arrange()
+field Flex.Axis Axis
+field Flex.Background gfx.Color
+embedded Flex.Base Base
+field Flex.BorderColor gfx.Color
+field Flex.BorderWidth float64
+field Flex.Gap float64
+field Flex.Justify Justify
+func (f *Flex) Measure(c Constraints) Size
+field Flex.Padding Insets
+func (f *Flex) Paint(p *Painter)
+field Flex.Radius float64
+func (f *Flex) WithAlign(a Align) *Flex
+func (f *Flex) WithGap(g float64) *Flex
+func (f *Flex) WithJustify(j Justify) *Flex
+func (f *Flex) WithPadding(p Insets) *Flex
+func (f *Flex) WithWrap(on bool) *Flex
+field Flex.Wrap bool
+type FocusEvent struct
+field FocusEvent.Focused bool
+type FocusWithinWatcher interface
+method FocusWithinWatcher.FocusWithinChanged(within bool)
+type FoldKind uint8
+type FoldRange struct
+field FoldRange.End int
+field FoldRange.Kind FoldKind
+field FoldRange.Start int
+type FontStyle uint8
+type FrameCopier interface
+method FrameCopier.PreviousFrame() *gfx.Surface
+type FrameInfo struct
+field FrameInfo.Duration time.Duration
+field FrameInfo.Painted []gfx.Rect
+field FrameInfo.Start time.Time
+type GestureEvent struct
+field GestureEvent.Cancelled bool
+field GestureEvent.Delta gfx.Point
+field GestureEvent.Kind window.GestureKind
+field GestureEvent.Mods window.Mods
+field GestureEvent.Pos gfx.Point
+field GestureEvent.Rotation float64
+field GestureEvent.Scale float64
+type Grid struct
+func (g *Grid) Arrange()
+embedded Grid.Base Base
+field Grid.ColGap float64
+field Grid.ColGrow []float64
+field Grid.Cols int
+func (g *Grid) Measure(c Constraints) Size
+field Grid.Padding Insets
+field Grid.RowGap float64
+type GridView struct
+func (g *GridView) Access(c *AccessContext)
+func (g *GridView) AccessRequest(key int, r a11y.Request) bool
+func (g *GridView) Arrange()
+embedded GridView.Base Base
+func (g *GridView) BeginEdit(i int) bool
+func (g *GridView) ChildOffset() gfx.Point
+field GridView.ClickActivates bool
+field GridView.Collapsible bool
+func (g *GridView) Count() int
+func (g *GridView) CursorTile() int
+func (g *GridView) DragDrop(d *Drag, pos gfx.Point, action window.DragAction)
+func (g *GridView) DragLeave(*Drag)
+func (g *GridView) DragOver(d *Drag, pos gfx.Point) window.DragAction
+func (g *GridView) EditingTile() int
+func (g *GridView) EndEdit(commit bool)
+func (g *GridView) Event(e Event) bool
+field GridView.Icon func(i int) Icon
+func (g *GridView) Intercepts(p gfx.Point) bool
+func (g *GridView) IsSelected(i int) bool
+func (g *GridView) Measure(c Constraints) Size
+field GridView.Multi bool
+field GridView.NoTypeAhead bool
+field GridView.OnActivate func(i int)
+field GridView.OnCursor func(i int)
+field GridView.OnDragOver func(d *Drag, at DropAt) window.DragAction
+field GridView.OnDragStart func(tiles []int) *Drag
+field GridView.OnDrop func(d *Drag, at DropAt, action window.DragAction)
+field GridView.OnHover func(i int)
+field GridView.OnRename func(i int, text string)
+field GridView.OnScroll func(offset gfx.Point)
+field GridView.OnSectionToggle func(s int, collapsed bool)
+field GridView.OnSelect func()
+func (g *GridView) Overflows() bool
+func (g *GridView) Paint(p *Painter)
+func (g *GridView) PaintOver(p *Painter)
+field GridView.PaintSection func(p *Painter, s int, r gfx.Rect, collapsed bool)
+field GridView.PaintTile func(p *Painter, i int, r gfx.Rect, st TileState)
+func (g *GridView) Placeholder() Widget
+func (g *GridView) Refresh()
+func (g *GridView) ScrollToSection(s int)
+func (g *GridView) ScrollToTile(i int)
+func (g *GridView) SectionCollapsed(s int) bool
+field GridView.SectionHeight float64
+func (g *GridView) SectionOf(i int) int
+field GridView.SectionTitle func(s int) string
+func (g *GridView) Sections() []int
+func (g *GridView) Select(i int)
+func (g *GridView) Selected() []int
+func (g *GridView) SelectedIndex() int
+func (g *GridView) SetCount(n int)
+func (g *GridView) SetPlaceholder(w Widget)
+func (g *GridView) SetSectionCollapsed(s int, collapsed bool)
+func (g *GridView) SetSections(starts []int)
+func (g *GridView) SetSelected(tiles []int)  (experimental)
+field GridView.Spacing float64
+field GridView.Text func(i int) string
+field GridView.Tile func(i int, reuse Widget) Widget
+func (g *GridView) TileAt(p gfx.Point) int
+field GridView.TileHeight float64
+field GridView.TileWidth float64
+func (g *GridView) TopSection() int
+type GutterMark struct
+field GutterMark.Color gfx.Color
+field GutterMark.Kind GutterMarkKind
+field GutterMark.Line int
+field GutterMark.Tip string
+type GutterMarkKind uint8
+type HTMLOptions struct
+field HTMLOptions.Base *url.URL
+field HTMLOptions.MaxBlocks int
+field HTMLOptions.MaxDepth int
+field HTMLOptions.MaxSpans int
+field HTMLOptions.MaxText int
+type HitTester interface
+method HitTester.HitTest(p gfx.Point) bool
+type Host interface
+method Host.FramePending() bool
+method Host.Framebuffer() *gfx.Surface
+method Host.Present() error
+method Host.Scale() float64
+method Host.SetCursor(window.Cursor)
+method Host.Size() (w, h int)
+type HoverPainter interface
+method HoverPainter.PaintsHover() bool
+type Icon func(p *Painter, r gfx.Rect, c gfx.Color)
+type IconView struct
+func (v *IconView) Access(c *AccessContext)
+embedded IconView.Base Base
+field IconView.Color gfx.Color
+field IconView.Icon Icon
+func (v *IconView) Measure(c Constraints) Size
+field IconView.Muted bool
+func (v *IconView) Paint(p *Painter)
+field IconView.Size float64
+type Image struct
+func (i *Image) Access(c *AccessContext)
+func (im *Image) Animated() bool
+embedded Image.Base Base
+func (im *Image) Copy() error
+func (im *Image) Event(e Event) bool
+field Image.Fit Fit
+func (im *Image) Measure(c Constraints) Size
+func (im *Image) Paint(p *Painter)
+func (im *Image) Paused() bool
+field Image.Scale float64
+func (im *Image) SetAnimation(a *anim.Animation)
+func (im *Image) SetImage(img image.Image)
+func (im *Image) SetPaused(p bool)
+func (im *Image) SetZoom(z float64)
+func (im *Image) Zoom() float64
+field Image.Zoomable bool
+type ImageCache struct
+func (c *ImageCache) Bytes() int64
+func (c *ImageCache) Len() int
+func (c *ImageCache) Load(ctx context.Context, src any, w, h int) (*gfx.Surface, error)
+func (c *ImageCache) LoadAsync(ctx context.Context, src any, done func(image.Image))
+func (c *ImageCache) Purge()
+func (c *ImageCache) Remove(src any)
+type ImageCacheOptions struct
+field ImageCacheOptions.MaxBytes int64
+field ImageCacheOptions.MaxCacheBytes int64
+field ImageCacheOptions.MaxPixels int64
+field ImageCacheOptions.Open func(ctx context.Context, src any) (io.ReadCloser, error)
+type InfoOptions struct
+field InfoOptions.Above bool
+field InfoOptions.Hover bool
+type InlayHint struct
+field InlayHint.Leading bool
+field InlayHint.Offset int
+field InlayHint.PaddingLeft bool
+field InlayHint.PaddingRight bool
+field InlayHint.Text string
+field InlayHint.Tooltip string
+type InlineImage struct
+field InlineImage.Descent float64
+field InlineImage.Height float64
+field InlineImage.Image image.Image
+field InlineImage.Src any
+field InlineImage.Width float64
+type Insets struct
+field Insets.Bottom float64
+func (in Insets) H() float64
+field Insets.Left float64
+field Insets.Right float64
+func (in Insets) Shrink(r gfx.Rect) gfx.Rect
+field Insets.Top float64
+func (in Insets) V() float64
+type Interceptor interface
+method Interceptor.Intercepts(p gfx.Point) bool
+type Justify uint8
+type KeyEvent struct
+field KeyEvent.Code uint32
+field KeyEvent.Key window.Key
+field KeyEvent.Layout window.KeyLayout
+field KeyEvent.Mods window.Mods
+func (e *KeyEvent) NavKey() window.Key
+field KeyEvent.Pressed bool
+field KeyEvent.Repeat bool
+func (e *KeyEvent) Shortcut(mods window.Mods, key window.Key) bool
+type Keymap struct
+func (k *Keymap) Actions() []*Action
+func (k *Keymap) Conflicts(a *Action) []*Action
+func (k *Keymap) Defaults(a *Action) []string
+func (k *Keymap) IsDefault(a *Action) bool
+field Keymap.OnChange func()
+func (k *Keymap) Reset(a *Action)
+func (k *Keymap) ResetAll()
+func (k *Keymap) Restore(saved SavedKeymap)
+func (k *Keymap) Set(a *Action, shortcuts ...string)
+func (k *Keymap) State() SavedKeymap
+func (k *Keymap) Using(shortcut string) []*Action
+type Label struct
+func (l *Label) Access(c *AccessContext)
+field Label.Align text.Align
+embedded Label.Base Base
+func (l *Label) BindText(v *Value[string]) (unbind func())
+field Label.Color gfx.Color
+field Label.FontSize float64
+func (l *Label) Measure(c Constraints) Size
+field Label.Muted bool
+func (l *Label) Paint(p *Painter)
+field Label.Role TypeRole
+func (l *Label) SetText(s string)
+field Label.Style FontStyle
+func (l *Label) Text() string
+func (l *Label) ThemeChanged()
+field Label.Wrap bool
+type LastWindowPolicy uint8
+type Layer struct
+field Layer.Anchor gfx.Rect
+field Layer.Center bool
+field Layer.Dismiss func()
+field Layer.Modal bool
+field Layer.Overlay bool
+field Layer.Owner Widget
+field Layer.Place func(layer, window Size) gfx.Point
+field Layer.Pos gfx.Point
+field Layer.Side window.PopupSide
+field Layer.Widget Widget
+type LazyStyler interface
+embedded LazyStyler TextStyler
+method LazyStyler.Advance(n int) bool
+method LazyStyler.StyledLines() int
+type List struct
+func (l *List) Access(c *AccessContext)
+func (l *List) AccessRequest(key int, r a11y.Request) bool
+func (l *List) Arrange()
+func (l *List) AtEnd() bool
+embedded List.Base Base
+func (l *List) BeginEdit(i int) bool
+func (l *List) ChildOffset() gfx.Point
+func (l *List) Count() int
+func (l *List) DragDrop(d *Drag, pos gfx.Point, action window.DragAction)
+func (l *List) DragLeave(*Drag)
+func (l *List) DragOver(d *Drag, pos gfx.Point) window.DragAction
+func (l *List) EditingRow() int
+func (l *List) EndEdit(commit bool)
+field List.EstimatedRowHeight float64
+func (l *List) Event(e Event) bool
+func (l *List) InsertRows(at, n int)
+func (l *List) Intercepts(p gfx.Point) bool
+func (l *List) IsSectionHeader(i int) bool
+func (l *List) IsSelected(i int) bool
+func (l *List) Measure(c Constraints) Size
+field List.MeasureRow func(i int, width float64) float64
+field List.Multi bool
+field List.NoTypeAhead bool
+field List.OnActivate func(i int)
+field List.OnDragOver func(d *Drag, at DropAt) window.DragAction
+field List.OnDragStart func(rows []int) *Drag
+field List.OnDrop func(d *Drag, at DropAt, action window.DragAction)
+field List.OnMove func(rows []int, to int)
+field List.OnRename func(i int, text string)
+field List.OnSelect func()
+func (l *List) Overflows() bool
+func (l *List) Paint(p *Painter)
+func (l *List) PaintOver(p *Painter)
+field List.PaintRow func(p *Painter, i int, r gfx.Rect, st RowState)
+func (l *List) Placeholder() Widget
+func (l *List) Refresh()
+func (l *List) RefreshRow(i int)
+func (l *List) RemoveRows(at, n int)
+field List.Reorderable bool
+field List.Row func(i int, reuse Widget) Widget
+field List.RowHeight float64
+func (l *List) ScrollToEnd()
+func (l *List) ScrollToRow(i int)
+func (l *List) ScrollToSection(s int)
+func (l *List) SectionHeaders() []int
+func (l *List) Select(i int)
+func (l *List) Selected() []int
+func (l *List) SelectedIndex() int
+func (l *List) SetCount(n int)
+func (l *List) SetPlaceholder(w Widget)
+func (l *List) SetSectionHeaders(rows []int)
+func (l *List) SetSelected(rows []int)  (experimental)
+func (l *List) SetVariableHeight(on bool)
+field List.StickToBottom bool
+field List.Text func(i int) string
+func (l *List) VariableHeight() bool
+type ListOf[T comparable] struct
+func (l *ListOf[T]) BindItems(v *Value[[]T]) (unbind func())
+func (l *ListOf[T]) InsertItems(at int, items ...T)
+func (l *ListOf[T]) Item(i int) T
+func (l *ListOf[T]) Items() []T
+embedded ListOf.List *List
+field ListOf.OnActivate func(item T)
+field ListOf.OnMove func(items []T)
+func (l *ListOf[T]) RemoveItems(at, n int)
+func (l *ListOf[T]) SelectItem(v T) bool
+func (l *ListOf[T]) SelectedItem() (T, bool)
+func (l *ListOf[T]) SelectedItems() []T
+func (l *ListOf[T]) SetItems(items []T)
+type MarkdownView struct
+embedded MarkdownView.DocView DocView
+func (v *MarkdownView) Document() *markdown.Node
+func (v *MarkdownView) Markdown() string
+field MarkdownView.OnEdit func(src string)
+field MarkdownView.OnReplace func(start, end int, text string)
+field MarkdownView.Options *markdown.Options
+func (v *MarkdownView) SetMarkdown(src string)
+type MatchStyler struct
+field MatchStyler.Background gfx.Color
+field MatchStyler.Color gfx.Color
+field MatchStyler.Pattern *regexp.Regexp
+func (m *MatchStyler) StyleLine(i int, line string) []TextStyle
+func (m *MatchStyler) TextChanged(start, end int, text string)
+field MatchStyler.Theme *Theme
+type Menu struct  (experimental)
+func (m *Menu) Close()  (experimental)
+func (m *Menu) Open() bool  (experimental)
+func (m *Menu) SetItems(items []*MenuItem)  (experimental)
+type MenuBar struct
+func (b *MenuBar) Access(c *AccessContext)
+func (b *MenuBar) AccessRequest(key int, r a11y.Request) bool
+func (b *MenuBar) AddMenu(title string, items ...*MenuItem) *MenuBar
+func (b *MenuBar) AddRoleMenu(role window.MenuRole, title string, items ...*MenuItem) *MenuBar
+func (b *MenuBar) Attached()
+embedded MenuBar.Base Base
+func (b *MenuBar) Commands() []Command
+func (b *MenuBar) Event(e Event) bool
+field MenuBar.InWindow bool
+func (b *MenuBar) Measure(c Constraints) Size
+func (b *MenuBar) Paint(p *Painter)
+func (b *MenuBar) Shortcut(e *KeyEvent) bool
+func (b *MenuBar) ThemeChanged()
+type MenuButton struct
+func (m *MenuButton) Access(c *AccessContext)
+func (m *MenuButton) AccessRequest(key int, r a11y.Request) bool
+embedded MenuButton.Button Button
+func (m *MenuButton) Event(e Event) bool
+field MenuButton.Items []*MenuItem
+func (m *MenuButton) OpenMenu()
+type MenuItem struct
+field MenuItem.Action func()
+field MenuItem.Checked *bool
+field MenuItem.Disabled bool
+field MenuItem.Icon Icon
+field MenuItem.Label string
+field MenuItem.Role window.MenuRole
+field MenuItem.Separator bool
+field MenuItem.Shortcut string
+field MenuItem.Submenu []*MenuItem
+type NavMode uint8
+type NavView struct
+func (n *NavView) AddItem(ic Icon, label string, page Widget) *NavView
+func (n *NavView) AddSection(title string) *NavView
+func (n *NavView) Arrange()
+func (n *NavView) Badge(i int) string
+embedded NavView.Base Base
+func (n *NavView) BindSelected(v *Value[int]) (unbind func())
+func (n *NavView) Collapsed() bool
+func (n *NavView) DrawerOpen() bool
+field NavView.DrawerWidth float64
+func (n *NavView) Event(e Event) bool
+func (n *NavView) ItemLabel(i int) string
+func (n *NavView) Len() int
+func (n *NavView) Measure(c Constraints) Size
+func (n *NavView) Mode() NavMode
+field NavView.NoAdapt bool
+field NavView.OnChange func(index int)
+field NavView.OnCollapse func(collapsed bool)
+func (n *NavView) Page(i int) Widget
+func (n *NavView) Paint(p *Painter)
+field NavView.RailWidth float64
+func (n *NavView) Select(i int)
+func (n *NavView) Selected() int
+func (n *NavView) SetBadge(i int, text string)
+func (n *NavView) SetCollapsed(collapsed bool)
+func (n *NavView) SetDrawerOpen(open bool)
+field NavView.SidebarWidth float64
+type OverPainter interface
+method OverPainter.PaintOver(*Painter)
+type Overflower interface
+method Overflower.Overflows() bool
+type Padding struct
+func (p *Padding) Arrange()
+embedded Padding.Base Base
+field Padding.Insets Insets
+func (p *Padding) Measure(c Constraints) Size
+type PageStack struct
+func (s *PageStack) Access(c *AccessContext)
+func (s *PageStack) Arrange()
+embedded PageStack.Base Base
+func (s *PageStack) Event(e Event) bool
+func (s *PageStack) HeaderHidden() bool
+func (s *PageStack) Len() int
+func (s *PageStack) Measure(c Constraints) Size
+field PageStack.OnBack func(page Widget)
+func (s *PageStack) Page(i int) Widget
+func (s *PageStack) Pop() Widget
+func (s *PageStack) PopTo(n int) []Widget
+func (s *PageStack) Push(title string, page Widget)
+func (s *PageStack) SetHeaderHidden(hidden bool)
+func (s *PageStack) SetTitle(i int, title string)
+func (s *PageStack) Title(i int) string
+func (s *PageStack) Top() Widget
+type Painter struct
+field Painter.Canvas gfx.Canvas
+func (p *Painter) Check(r gfx.Rect, w float64, c gfx.Color)
+func (p *Painter) Checkerboard(r gfx.Rect, rad, cell float64)
+func (p *Painter) Chevron(cx, cy, size float64, dir int, w float64, c gfx.Color)
+func (p *Painter) Clip(r gfx.Rect)
+func (p *Painter) Direction() Direction
+func (p *Painter) DrawLayout(l *text.Layout, x, y float64, c gfx.Color)
+func (p *Painter) DrawText(f *text.Face, s string, x, y float64, c gfx.Color)
+func (p *Painter) Fill(r gfx.Rect, c gfx.Color)
+func (p *Painter) FillCircle(cx, cy, r float64, c gfx.Color)
+func (p *Painter) FillRound(r gfx.Rect, rad float64, c gfx.Color)
+func (p *Painter) FillRoundPaint(r gfx.Rect, rad float64, paint gfx.Paint)
+func (p *Painter) FocusRing(r gfx.Rect, rad float64)
+func (p *Painter) Line(x0, y0, x1, y1, w float64, c gfx.Color)
+func (p *Painter) Polyline(pts []gfx.Point, w float64, c gfx.Color)
+func (p *Painter) Restore()
+func (p *Painter) Save()
+field Painter.Scale float64
+func (p *Painter) Shadow(r gfx.Rect, rad, blur float64, c gfx.Color)
+func (p *Painter) StrokeCircle(cx, cy, r, w float64, c gfx.Color)
+func (p *Painter) StrokeRound(r gfx.Rect, rad, w float64, c gfx.Color)
+field Painter.Text *text.Renderer
+field Painter.Theme *Theme
+func (p *Painter) Translate(x, y float64)
+type Palette struct
+field Palette.Accent gfx.Color
+field Palette.AccentHover gfx.Color
+field Palette.AccentText gfx.Color
+field Palette.Border gfx.Color
+field Palette.BorderStrong gfx.Color
+field Palette.Control gfx.Color
+field Palette.ControlHover gfx.Color
+field Palette.ControlPress gfx.Color
+field Palette.Danger gfx.Color
+field Palette.Field gfx.Color
+field Palette.Highlight gfx.Color
+field Palette.Hover gfx.Color
+field Palette.Scrim gfx.Color
+field Palette.Selection gfx.Color
+field Palette.SelectionInactive gfx.Color
+field Palette.SelectionText gfx.Color
+field Palette.Shadow gfx.Color
+field Palette.Success gfx.Color
+field Palette.Surface gfx.Color
+field Palette.Text gfx.Color
+field Palette.TextDisabled gfx.Color
+field Palette.TextMuted gfx.Color
+field Palette.TooltipBg gfx.Color
+field Palette.TooltipText gfx.Color
+field Palette.Warning gfx.Color
+field Palette.Window gfx.Color
+type Pane struct
+field Pane.Collapsed bool
+field Pane.Collapsible bool
+field Pane.Fill bool
+field Pane.Min float64
+field Pane.Size float64
+field Pane.Widget Widget
+type Panes struct
+func (p *Panes) Arrange()
+field Panes.Axis Axis
+embedded Panes.Base Base
+func (p *Panes) Collapsed(i int) bool
+func (p *Panes) Len() int
+func (p *Panes) Measure(c Constraints) Size
+field Panes.OnChange func()
+func (p *Panes) SetCollapsed(i int, collapsed bool)
+func (p *Panes) SetSizes(sizes []float64)
+func (p *Panes) Sizes() []float64
+func (p *Panes) ToggleCollapsed(i int)
+type ParagraphFormat struct
+field ParagraphFormat.Checked bool
+field ParagraphFormat.Continue bool
+field ParagraphFormat.Indent int
+field ParagraphFormat.Kind BlockKind
+field ParagraphFormat.Lang string
+field ParagraphFormat.Level int
+field ParagraphFormat.Ordered bool
+field ParagraphFormat.Quote bool
+field ParagraphFormat.Source bool
+field ParagraphFormat.Task bool
+type PointerEvent struct
+field PointerEvent.Button window.Button
+field PointerEvent.Clicks int
+field PointerEvent.Kind PointerKind
+field PointerEvent.Mods window.Mods
+field PointerEvent.Momentum bool
+field PointerEvent.Pos gfx.Point
+field PointerEvent.Precise bool
+field PointerEvent.Scroll gfx.Point
+field PointerEvent.Time time.Duration
+type PointerKind uint8
+type Poster interface
+method Poster.Post(fn func())
+type PrimarySelector interface
+method PrimarySelector.PrimarySelection() (string, bool)
+method PrimarySelector.SetPrimarySelection(s string)
+type ProgressBar struct
+func (b *ProgressBar) Access(c *AccessContext)
+func (b *ProgressBar) Attached()
+embedded ProgressBar.Base Base
+func (b *ProgressBar) Measure(c Constraints) Size
+func (b *ProgressBar) Paint(p *Painter)
+func (b *ProgressBar) SetValue(v float64)
+func (b *ProgressBar) Value() float64
+type Radio struct
+func (r *Radio) Checked() bool
+func (r *Radio) Event(e Event) bool
+type RadioGroup struct
+func (g *RadioGroup) BindSelected(v *Value[int]) (unbind func())
+func (g *RadioGroup) NewRadio(label string) *Radio
+field RadioGroup.OnChange func(index int)
+func (g *RadioGroup) Select(i int)
+func (g *RadioGroup) Selected() int
+type RichEditor struct
+func (e *RichEditor) Arrange()
+field RichEditor.Autoformat bool
+embedded RichEditor.Base Base
+func (e *RichEditor) Blocks() []Block
+func (e *RichEditor) CanRedo() bool
+func (e *RichEditor) CanUndo() bool
+func (e *RichEditor) CaretRect() gfx.Rect
+func (e *RichEditor) Copy()
+func (e *RichEditor) Cut()
+func (e *RichEditor) EditMenu() []*MenuItem
+func (e *RichEditor) Focus()
+func (e *RichEditor) Format() TextFormat
+func (e *RichEditor) FormatActions() []*Action
+func (e *RichEditor) HTML() string
+func (e *RichEditor) IndentList()
+func (e *RichEditor) InsertImage(alt string, im InlineImage)
+func (e *RichEditor) InsertLink(label string, target any)
+func (e *RichEditor) InsertText(s string)
+func (e *RichEditor) IsCode(start, end int) bool
+func (e *RichEditor) IsEmpty() bool
+field RichEditor.Lines int
+func (e *RichEditor) LinkAt(i int) (target any, start, end int, ok bool)
+field RichEditor.LoadImage func(src any) image.Image
+field RichEditor.LoadImageAsync func(ctx context.Context, src any, done func(image.Image))
+func (e *RichEditor) Markdown() string
+func (e *RichEditor) MaxLength() int
+field RichEditor.MaxLines int
+func (e *RichEditor) Measure(c Constraints) Size
+field RichEditor.OnChange func()
+field RichEditor.OnLink func(target any)
+field RichEditor.OnPasteImage func(mime string, data []byte) (InlineImage, bool)
+field RichEditor.OnSelect func(start, end int)
+field RichEditor.OnSubmit func()
+func (e *RichEditor) OutdentList()
+func (e *RichEditor) Paint(*Painter)
+func (e *RichEditor) ParagraphFormat() ParagraphFormat
+func (e *RichEditor) Paste()
+field RichEditor.PasteMarkdown bool
+func (e *RichEditor) PasteText()
+field RichEditor.Placeholder string
+func (e *RichEditor) PlainText() string
+func (e *RichEditor) ReadOnly() bool
+func (e *RichEditor) Redo()
+func (e *RichEditor) Replace(start, end int, s string)
+func (e *RichEditor) Restyle()
+func (e *RichEditor) Select(anchor, caret int)
+func (e *RichEditor) SelectAll()
+func (e *RichEditor) Selection() (start, end int)
+func (e *RichEditor) SetBlocks(blocks []Block)
+func (e *RichEditor) SetLink(target any)
+func (e *RichEditor) SetMarkdown(src string) error
+func (e *RichEditor) SetMaxLength(n int)
+func (e *RichEditor) SetParagraphFormat(f ParagraphFormat)
+func (e *RichEditor) SetReadOnly(ro bool)
+func (e *RichEditor) SetStyler(s TextStyler)
+func (e *RichEditor) ShowLinkEditor()
+func (e *RichEditor) Styler() TextStyler
+func (e *RichEditor) Text() string
+func (e *RichEditor) TextAt(p gfx.Point) int
+func (e *RichEditor) TextRect(i int) gfx.Rect
+func (e *RichEditor) ToggleFormat(f TextFormat)
+func (e *RichEditor) Undo()
+type RichEditorOptions struct
+field RichEditorOptions.Markdown *markdown.Options
+type RichText struct
+func (t *RichText) Access(c *AccessContext)
+func (t *RichText) AccessRequest(key int, r a11y.Request) bool
+field RichText.Align text.Align
+func (t *RichText) Arrange()
+embedded RichText.Base Base
+func (t *RichText) Cursor() window.Cursor
+func (t *RichText) Event(e Event) bool
+field RichText.HeadingLevel int
+func (t *RichText) LineBreaks() []float64
+field RichText.LineSpacing float64
+func (t *RichText) Links() []TextLink
+func (t *RichText) Measure(c Constraints) Size
+field RichText.OnLink func(target any)
+func (t *RichText) Paint(p *Painter)
+func (t *RichText) Select(start, end int)
+field RichText.Selectable bool
+func (t *RichText) SelectedText() string
+func (t *RichText) Selection() (start, end int)
+func (t *RichText) SetSpans(spans ...Span)
+func (t *RichText) Spans() []Span
+func (t *RichText) Text() string
+func (t *RichText) ThemeChanged()
+type Root struct
+func (r *Root) AccessTree(title string) *a11y.Tree
+func (r *Root) ActionByID(id string) *Action
+func (r *Root) Actions() []*Action
+func (r *Root) AddActions(actions ...*Action)
+func (r *Root) After(d time.Duration, fn func()) (cancel func())
+func (r *Root) AfterClose(fn func()) (stop func())
+func (r *Root) Alert(title, message string, onOK func()) *Dialog
+func (r *Root) Animate(fn func(now time.Time) bool) (stop func())
+func (r *Root) Announce(text string, p a11y.Politeness)
+func (r *Root) App() *App
+func (r *Root) BeginDrag(d *Drag) bool
+func (r *Root) Clipboard() string
+func (r *Root) ClipboardData(mime string) ([]byte, bool)
+func (r *Root) ClipboardTypes() []string
+func (r *Root) Close()
+func (r *Root) Confirm(title, message, confirm, cancel string, onResult func(bool)) *Dialog
+func (r *Root) Content() Widget
+func (r *Root) CursorChanged()
+func (r *Root) Deadline() time.Duration
+field Root.DialogSheets bool  (experimental)
+field Root.DialogWindows bool
+func (r *Root) Direction() Direction
+func (r *Root) Dragging() *Drag
+func (r *Root) DropTarget() Widget
+func (r *Root) Focus() Widget
+func (r *Root) FocusOrder() []Widget
+field Root.FollowSystem bool
+field Root.FollowTextScale bool
+func (r *Root) Frame() error
+func (r *Root) Go(ctx context.Context, fn TaskFunc, opt *TaskOptions) *Task
+func (r *Root) Handle(ev window.Event)
+func (r *Root) HandleAccess(req a11y.Request)
+func (r *Root) Host() Host
+func (r *Root) Invalidate()
+field Root.KeepAccent bool
+func (r *Root) Layers() []*Layer
+func (r *Root) Layout()
+func (r *Root) Locale() locale.Tag
+func (r *Root) Mods() window.Mods
+field Root.NativePopups bool
+field Root.OnClose func() bool
+field Root.OnEvent func(window.Event)
+field Root.OnFrame func(FrameInfo)
+field Root.OnKey func(e *KeyEvent) bool
+field Root.OnThemeChange func(t *Theme)
+field Root.OnUIScaleChange func(f float64)
+func (r *Root) OpenToolWindow(content Widget, o *ToolWindowOptions) (*Root, error)
+func (r *Root) Paint(c gfx.Canvas)
+func (r *Root) PaintContent(c gfx.Canvas, view gfx.Rect)
+func (r *Root) Pointer() gfx.Point
+func (r *Root) Pop(l *Layer)
+func (r *Root) PopupMenu(items []*MenuItem, pos gfx.Point, onClose func()) (close func())
+func (r *Root) PopupMenuAt(items []*MenuItem, anchor gfx.Rect, side window.PopupSide, onClose func()) (close func())
+func (r *Root) Post(fn func())
+func (r *Root) PrimarySelection() string
+func (r *Root) Prompt(title, message, initial, confirm string, onResult func(text string, ok bool)) *Dialog
+func (r *Root) Push(l *Layer)
+field Root.ReduceMotion bool
+func (r *Root) ReducedMotion() bool
+func (r *Root) RemoveActions(actions ...*Action)
+func (r *Root) RequestClipboard(q window.ClipboardRequest, done func(window.ClipboardEvent)) (cancel func())
+func (r *Root) ResetZoom()
+func (r *Root) SetClipboard(s string)
+func (r *Root) SetClipboardData(data map[string][]byte) error
+func (r *Root) SetContent(w Widget)
+func (r *Root) SetDialogOwner(w *window.Window)  (experimental)
+func (r *Root) SetDirection(d Direction)
+func (r *Root) SetFocus(w Widget)
+func (r *Root) SetFollowSystem(on bool)
+func (r *Root) SetLocale(t locale.Tag)
+func (r *Root) SetPrimarySelection(s string)
+func (r *Root) SetStrings(s Strings)
+func (r *Root) SetTheme(t *Theme)
+func (r *Root) SetUIScale(f float64)
+func (r *Root) ShowCommandPalette(p *CommandPalette)
+func (r *Root) ShowDialog(d *Dialog)
+func (r *Root) ShowDialogWindow(d *Dialog) error
+func (r *Root) ShowFileDialog(d window.FileDialog, done func(window.FileDialogEvent))
+func (r *Root) ShowMenu(items []*MenuItem, anchor gfx.Rect, side window.PopupSide, onClose func()) *Menu  (experimental)
+func (r *Root) ShowPopoverAt(content Widget, anchor gfx.Rect, side window.PopupSide, onClose func()) (close func())
+func (r *Root) ShowToast(t Toast) (close func())
+func (r *Root) ShowWizard(title string, w *Wizard) *Dialog
+func (r *Root) StartDrag(data map[string][]byte) bool
+func (r *Root) Step(ev window.Event) error
+func (r *Root) Strings() Strings
+func (r *Root) Tasks() []*Task
+func (r *Root) Theme() *Theme
+field Root.Transitions bool
+func (r *Root) Tween(d time.Duration, ease Easing, fn func(t float64)) (stop func())
+func (r *Root) UIScale() float64
+func (r *Root) Window() *window.Window
+func (r *Root) WindowFocused() bool
+func (r *Root) ZoomIn()
+field Root.ZoomKeys bool
+func (r *Root) ZoomOut()
+type RowState struct
+field RowState.Cursor bool
+field RowState.Hovered bool
+field RowState.Selected bool
+type RunOptions struct
+field RunOptions.Access *Access
+field RunOptions.NoAccess bool
+field RunOptions.OnTick func()
+type SavedKeymap struct
+field SavedKeymap.Shortcuts map[string][]string
+type SavedPanes struct
+field SavedPanes.Collapsed []bool
+field SavedPanes.Sizes []float64
+type SavedState struct
+field SavedState.Panes map[string]SavedPanes
+field SavedState.Splits map[string]float64
+field SavedState.Tables map[string]SavedTable
+field SavedState.Tabs map[string]int
+field SavedState.Trees map[string][]string
+field SavedState.Window SavedWindow
+type SavedTable struct
+field SavedTable.Ascending bool
+field SavedTable.Order []int
+field SavedTable.Shown []bool
+field SavedTable.SortColumn int
+field SavedTable.Sorted bool
+field SavedTable.Widths []float64
+type SavedWindow struct
+func (s SavedWindow) Apply(o *window.Options)
+field SavedWindow.Fullscreen bool
+field SavedWindow.Height int
+field SavedWindow.Maximized bool
+field SavedWindow.Monitor string
+field SavedWindow.Positioned bool
+field SavedWindow.Width int
+field SavedWindow.X int
+field SavedWindow.Y int
+type Scheme uint8
+type ScrollSync struct
+func (s *ScrollSync) EditorScrolled()
+field ScrollSync.Enabled func() bool
+field ScrollSync.Hold time.Duration
+func (s *ScrollSync) PreviewScrolled()
+type ScrollView struct
+func (s *ScrollView) Access(c *AccessContext)
+func (sv *ScrollView) Arrange()
+embedded ScrollView.Base Base
+func (sv *ScrollView) ChildOffset() gfx.Point
+func (sv *ScrollView) Event(e Event) bool
+func (sv *ScrollView) Intercepts(p gfx.Point) bool
+func (sv *ScrollView) Measure(c Constraints) Size
+func (sv *ScrollView) Offset() gfx.Point
+field ScrollView.OnScroll func(offset gfx.Point)
+func (sv *ScrollView) PaintOver(p *Painter)
+func (sv *ScrollView) ScrollIntoView(w Widget)
+func (sv *ScrollView) ScrollTo(p gfx.Point)
+func (sv *ScrollView) SetAxes(horizontal, vertical bool)
+type SearchField struct
+func (s *SearchField) Clear()
+field SearchField.Delay time.Duration
+field SearchField.Icon Icon
+field SearchField.OnSearch func(string)
+embedded SearchField.TextField TextField
+type SeekBar struct
+func (s *SeekBar) Access(c *AccessContext)
+func (s *SeekBar) AccessRequest(key int, r a11y.Request) bool
+embedded SeekBar.Base Base
+func (s *SeekBar) BindPosition(v *Value[time.Duration]) (unbind func())
+func (s *SeekBar) Buffered() (start, end time.Duration)
+func (s *SeekBar) Duration() time.Duration
+func (s *SeekBar) Event(e Event) bool
+func (s *SeekBar) Measure(c Constraints) Size
+field SeekBar.OnSeek func(pos time.Duration)
+func (s *SeekBar) Overflows() bool
+func (s *SeekBar) Paint(p *Painter)
+func (s *SeekBar) PaintsHover() bool
+func (s *SeekBar) Position() time.Duration
+func (s *SeekBar) SetBuffered(start, end time.Duration)
+func (s *SeekBar) SetDuration(d time.Duration)
+func (s *SeekBar) SetMarks(at []time.Duration)  (experimental)
+func (s *SeekBar) SetPosition(pos time.Duration)
+field SeekBar.Step time.Duration
+func (s *SeekBar) ThemeChanged()
+type SegmentedControl struct
+func (s *SegmentedControl) Access(c *AccessContext)
+func (s *SegmentedControl) AccessRequest(key int, r a11y.Request) bool
+embedded SegmentedControl.Base Base
+func (s *SegmentedControl) BindSelected(v *Value[int]) (unbind func())
+func (s *SegmentedControl) Event(e Event) bool
+func (s *SegmentedControl) HitTest(p gfx.Point) bool
+func (s *SegmentedControl) Len() int
+func (s *SegmentedControl) Measure(c Constraints) Size
+field SegmentedControl.OnChange func(index int)
+func (s *SegmentedControl) Overflows() bool
+func (s *SegmentedControl) Paint(p *Painter)
+func (s *SegmentedControl) PaintsHover() bool
+func (s *SegmentedControl) SegmentDisabled(i int) bool
+func (s *SegmentedControl) SegmentLabel(i int) string
+func (s *SegmentedControl) Select(i int)
+func (s *SegmentedControl) Selected() int
+func (s *SegmentedControl) SetSegmentDisabled(i int, disabled bool)
+func (s *SegmentedControl) SetSegmentIcon(i int, ic Icon)
+func (s *SegmentedControl) SetSegmentLabel(i int, label string)
+func (s *SegmentedControl) ThemeChanged()
+type Separator struct
+func (s *Separator) Access(c *AccessContext)
+field Separator.Axis Axis
+embedded Separator.Base Base
+func (s *Separator) Measure(c Constraints) Size
+func (s *Separator) Paint(p *Painter)
+type SettingsPage struct
+func (p *SettingsPage) Access(c *AccessContext)
+func (p *SettingsPage) Add(sections ...*SettingsSection)
+embedded SettingsPage.Flex Flex
+func (p *SettingsPage) Sections() []*SettingsSection
+func (p *SettingsPage) SetTitle(s string)
+func (p *SettingsPage) Title() string
+type SettingsRow struct
+func (r *SettingsRow) Control() Widget
+func (r *SettingsRow) Description() string
+embedded SettingsRow.Flex Flex
+field SettingsRow.Keywords []string
+func (r *SettingsRow) Matches(query string) bool
+func (r *SettingsRow) SetDescription(s string)
+func (r *SettingsRow) SetHidden(h bool)
+func (r *SettingsRow) Title() string
+type SettingsSection struct
+func (s *SettingsSection) Access(c *AccessContext)
+func (s *SettingsSection) Add(rows ...*SettingsRow)
+embedded SettingsSection.Flex Flex
+func (s *SettingsSection) Rows() []*SettingsRow
+func (s *SettingsSection) SetHidden(h bool)
+func (s *SettingsSection) SetTitle(t string)
+func (s *SettingsSection) Title() string
+type SettingsView struct
+func (v *SettingsView) AddPage(title string, icon Icon, sections ...*SettingsSection) *SettingsPage
+func (v *SettingsView) Event(e Event) bool
+embedded SettingsView.Flex Flex
+field SettingsView.OnPageChange func(page int)
+func (v *SettingsView) Page() int
+func (v *SettingsView) Pages() []*SettingsPage
+func (v *SettingsView) Query() string
+func (v *SettingsView) SearchField() *SearchField
+func (v *SettingsView) SetPage(i int)
+func (v *SettingsView) SetQuery(s string)
+type ShortcutCapturer interface
+method ShortcutCapturer.SetShortcutCapture(on bool) bool
+type ShortcutEditor struct
+embedded ShortcutEditor.Flex Flex
+func (e *ShortcutEditor) Keymap() *Keymap
+field ShortcutEditor.OnChange func(a *Action)
+func (e *ShortcutEditor) Refresh()
+type Size struct
+field Size.H float64
+field Size.W float64
+type Slider struct
+func (s *Slider) Access(c *AccessContext)
+func (s *Slider) AccessRequest(key int, r a11y.Request) bool
+embedded Slider.Base Base
+func (s *Slider) BindValue(v *Value[float64]) (unbind func())
+func (s *Slider) Event(e Event) bool
+field Slider.Max float64
+func (s *Slider) Measure(c Constraints) Size
+field Slider.Min float64
+field Slider.OnChange func(v float64)
+func (s *Slider) Overflows() bool
+func (s *Slider) Paint(p *Painter)
+func (s *Slider) PaintsHover() bool
+func (s *Slider) SetValue(v float64)
+field Slider.Step float64
+func (s *Slider) Value() float64
+type Snippet struct
+field Snippet.Stops []SnippetStop
+field Snippet.Text string
+type SnippetRange struct
+field SnippetRange.End int
+field SnippetRange.Start int
+type SnippetStop struct
+field SnippetStop.Choices []string
+field SnippetStop.Ranges []SnippetRange
+type Spacer struct
+embedded Spacer.Base Base
+func (s *Spacer) Measure(c Constraints) Size
+type Span struct
+field Span.Background gfx.Color
+field Span.Color gfx.Color
+field Span.Image *InlineImage
+field Span.Link any
+field Span.Muted bool
+field Span.Position text.Position
+field Span.Scale float64
+field Span.Size float64
+field Span.Strikethrough bool
+field Span.Style FontStyle
+field Span.Text string
+field Span.Underline bool
+type SpinBox struct
+func (s *SpinBox) Access(c *AccessContext)
+func (s *SpinBox) AccessRequest(key int, r a11y.Request) bool
+func (s *SpinBox) Arrange()
+embedded SpinBox.Base Base
+func (s *SpinBox) BindValue(v *Value[float64]) (unbind func())
+func (s *SpinBox) Check() error
+field SpinBox.Decimals int
+func (s *SpinBox) Err() error
+func (s *SpinBox) Event(e Event) bool
+func (s *SpinBox) Field() *TextField
+func (s *SpinBox) Intercepts(p gfx.Point) bool
+field SpinBox.Locale string
+field SpinBox.LocaleFormat bool
+field SpinBox.Max float64
+func (s *SpinBox) Measure(c Constraints) Size
+field SpinBox.Min float64
+field SpinBox.OnChange func(v float64)
+func (s *SpinBox) PaintOver(p *Painter)
+func (s *SpinBox) SetError(err error)
+func (s *SpinBox) SetValue(v float64)
+field SpinBox.Step float64
+func (s *SpinBox) ThemeChanged()
+func (s *SpinBox) Valid() bool
+field SpinBox.Validate func(v float64) error
+func (s *SpinBox) Value() float64
+type Spinner struct
+func (s *Spinner) Access(c *AccessContext)
+func (s *Spinner) Attached()
+embedded Spinner.Base Base
+func (s *Spinner) Measure(c Constraints) Size
+func (s *Spinner) Paint(p *Painter)
+func (s *Spinner) Running() bool
+func (s *Spinner) SetRunning(on bool)
+field Spinner.Size float64
+type SplitButton struct
+func (s *SplitButton) Access(c *AccessContext)
+func (s *SplitButton) AccessRequest(key int, r a11y.Request) bool
+embedded SplitButton.Button Button
+func (s *SplitButton) Event(e Event) bool
+field SplitButton.Items []*MenuItem
+func (s *SplitButton) OpenMenu()
+type SplitView struct
+func (s *SplitView) Arrange()
+field SplitView.Axis Axis
+embedded SplitView.Base Base
+func (s *SplitView) Measure(c Constraints) Size
+field SplitView.MinFirst float64
+field SplitView.MinSecond float64
+field SplitView.OnChange func(ratio float64)
+field SplitView.Ratio float64
+func (s *SplitView) SetRatio(r float64)
+type Stack struct
+func (s *Stack) Arrange()
+embedded Stack.Base Base
+type StateKeeper struct
+func (k *StateKeeper) Panes(key string, p *Panes)
+func (k *StateKeeper) Split(key string, s *SplitView)
+func (k *StateKeeper) State() SavedState
+func (k *StateKeeper) Table(key string, t *Table)
+func (k *StateKeeper) Tabs(key string, t *Tabs)
+func (k *StateKeeper) Window(r *Root)
+type StatusBar struct
+func (s *StatusBar) Access(c *AccessContext)
+func (s *StatusBar) Message() *Label
+func (s *StatusBar) SetText(text string)
+func (s *StatusBar) Text() string
+embedded StatusBar.Toolbar Toolbar
+type Strings struct
+field Strings.AddShortcut string
+field Strings.ApplyLink string
+field Strings.AudioTrack string
+field Strings.Back string
+field Strings.BannerError string
+field Strings.BannerInformation string
+field Strings.BannerWarning string
+field Strings.Cancel string
+field Strings.ChangeShortcut string
+field Strings.Chapters string
+field Strings.Clear string
+field Strings.ClearShortcuts string
+field Strings.Close string
+field Strings.Colour string
+field Strings.Command string
+field Strings.CommandPalette string
+field Strings.CommandPlaceholder string
+field Strings.Commands string
+field Strings.Copy string
+field Strings.CouldNotOpen string
+field Strings.CouldNotSave string
+field Strings.Cut string
+field Strings.DayPeriod string
+field Strings.Differences string
+field Strings.Done string
+field Strings.DontSave string
+field Strings.EditCell string
+field Strings.EditLink string
+field Strings.FilterShortcuts string
+field Strings.Find string
+field Strings.FindAndReplace string
+field Strings.FindMatches string
+field Strings.FindPosition string
+field Strings.FindReplaced string
+field Strings.Finish string
+field Strings.FullScreen string
+field Strings.GoToLine string
+field Strings.GoToLinePlaceholder string
+field Strings.HideReplace string
+field Strings.Hour string
+field Strings.Hue string
+field Strings.InvalidPattern string
+field Strings.KeyboardShortcuts string
+field Strings.LeaveFullScreen string
+field Strings.LineAdded string
+field Strings.LineRemoved string
+field Strings.LinkAddress string
+field Strings.LinkText string
+field Strings.LoadingImage string
+field Strings.Location string
+field Strings.MatchCase string
+field Strings.Maximize string
+field Strings.Minimize string
+field Strings.Minute string
+field Strings.Modified string
+field Strings.More string
+field Strings.Mute string
+field Strings.Navigation string
+field Strings.NewDocument string
+field Strings.Next string
+field Strings.NextMatch string
+field Strings.NextMonth string
+field Strings.NextTrack string
+field Strings.NoMatchingCommands string
+field Strings.NoResults string
+field Strings.NormalSpeed string
+field Strings.OK string
+field Strings.Off string
+field Strings.Opacity string
+field Strings.OpenDocument string
+field Strings.OpenLink string
+field Strings.Paste string
+field Strings.Pause string
+field Strings.PickADate string
+field Strings.Play string
+field Strings.PlaybackPosition string
+field Strings.PlaybackSettings string
+field Strings.PressShortcut string
+field Strings.PreviousMatch string
+field Strings.PreviousMonth string
+field Strings.PreviousTrack string
+field Strings.Redo string
+field Strings.RegularExpression string
+field Strings.Remove string
+field Strings.RemoveLink string
+field Strings.Rename string
+field Strings.Replace string
+field Strings.ReplaceAll string
+field Strings.ReplaceWith string
+field Strings.ResetAllShortcuts string
+field Strings.ResetShortcuts string
+field Strings.Restore string
+field Strings.Retry string
+field Strings.RichBold string
+field Strings.RichBulletedList string
+field Strings.RichChecklist string
+field Strings.RichCode string
+field Strings.RichCodeBlock string
+field Strings.RichHeading1 string
+field Strings.RichHeading2 string
+field Strings.RichHeading3 string
+field Strings.RichHeading4 string  (experimental)
+field Strings.RichHeading5 string
+field Strings.RichHeading6 string
+field Strings.RichItalic string
+field Strings.RichLink string
+field Strings.RichNotBold string
+field Strings.RichNotCode string
+field Strings.RichNotItalic string
+field Strings.RichNotStrikethrough string
+field Strings.RichNumberedList string
+field Strings.RichParagraph string
+field Strings.RichQuote string
+field Strings.RichStrikethrough string
+field Strings.RichTaskChecked string
+field Strings.RichTaskNotChecked string
+field Strings.SaturationBrightness string
+field Strings.SaturationBrightnessValue string
+field Strings.Save string
+field Strings.SaveAs string
+field Strings.SaveChanges string
+field Strings.SearchSettings string
+field Strings.Second string
+field Strings.SelectAll string
+field Strings.SettingsCategories string
+field Strings.Shortcut string
+field Strings.ShortcutConflict string
+field Strings.ShortcutUsedBy string
+field Strings.ShowPassword string
+field Strings.ShowReplace string
+field Strings.SortedAscending string
+field Strings.SortedDescending string
+field Strings.Speed string
+field Strings.StatusAway string
+field Strings.StatusBusy string
+field Strings.StatusOffline string
+field Strings.StatusOnline string
+field Strings.Steps string
+field Strings.Subtitles string
+field Strings.Suggestions string
+field Strings.Swatches string
+field Strings.TasksRunning string
+field Strings.ToggleNavigation string
+field Strings.Undo string
+field Strings.Unmute string
+field Strings.UnsavedChangesLost string
+field Strings.Untitled string
+field Strings.Volume string
+field Strings.WholeWord string
+type Suggestion struct
+field Suggestion.Detail string
+field Suggestion.End int
+field Suggestion.Insert string
+field Suggestion.Start int
+field Suggestion.Text string
+type Switch struct
+func (s *Switch) BindOn(v *Value[bool]) (unbind func())
+func (s *Switch) On() bool
+field Switch.OnChange func(on bool)
+func (s *Switch) SetOn(v bool)
+type TabBar struct
+func (t *TabBar) Access(c *AccessContext)
+func (t *TabBar) AccessRequest(key int, r a11y.Request) bool
+func (t *TabBar) Add(title string) int
+func (t *TabBar) Arrange()
+embedded TabBar.Base Base
+func (t *TabBar) DragDrop(d *Drag, pos gfx.Point, action window.DragAction)
+func (t *TabBar) DragLeave(*Drag)
+func (t *TabBar) DragOver(d *Drag, pos gfx.Point) window.DragAction
+func (t *TabBar) Event(e Event) bool
+func (t *TabBar) Insert(i int, title string)
+func (t *TabBar) Len() int
+func (t *TabBar) Measure(c Constraints) Size
+func (t *TabBar) Modified(i int) bool
+field TabBar.NoClose bool
+field TabBar.OnClose func(i int)
+field TabBar.OnDragOut func(i int) *Drag
+field TabBar.OnDragOver func(d *Drag, i int) window.DragAction
+field TabBar.OnDrop func(d *Drag, i int, action window.DragAction)
+field TabBar.OnReorder func(from, to int)
+field TabBar.OnSelect func(i int)
+func (t *TabBar) Paint(p *Painter)
+func (t *TabBar) PaintsHover() bool
+func (t *TabBar) Remove(i int)
+field TabBar.Reorderable bool
+func (t *TabBar) Select(i int)
+func (t *TabBar) Selected() int
+func (t *TabBar) SetIcon(i int, ic Icon)
+func (t *TabBar) SetModified(i int, on bool)
+func (t *TabBar) SetTitle(i int, s string)
+func (t *TabBar) TabRect(i int) gfx.Rect
+func (t *TabBar) ThemeChanged()
+func (t *TabBar) Title(i int) string
+type Table struct
+func (t *Table) Access(c *AccessContext)
+func (t *Table) AccessRequest(key int, r a11y.Request) bool
+func (t *Table) Arrange()
+embedded Table.Base Base
+field Table.Cell func(row, col int) string
+field Table.ColumnMenu bool
+func (t *Table) ColumnMenuItems() []*MenuItem
+func (t *Table) ColumnOrder() []int
+field Table.Columns []TableColumn
+func (t *Table) Cursor() window.Cursor
+func (t *Table) EditCell(row, col int) bool
+field Table.EditOnF2 bool  (experimental)
+func (t *Table) EditingCell() (row, col int)
+func (t *Table) EndEdit(commit bool)
+func (t *Table) Event(e Event) bool
+func (t *Table) List() *List
+func (t *Table) Measure(c Constraints) Size
+func (t *Table) MoveColumn(col, pos int)
+field Table.OnCellClick func(row, col int)
+field Table.OnColumnsChange func()
+field Table.OnEdit func(row, col int, text string) bool
+field Table.OnSort func(col int, ascending bool)
+func (t *Table) Paint(p *Painter)
+field Table.PaintCell func(p *Painter, c TableCell) bool
+func (t *Table) Refresh()
+field Table.ReorderColumns bool
+func (t *Table) SetColumnOrder(order []int)
+func (t *Table) SetCount(n int)
+func (t *Table) SetPlaceholder(w Widget)
+func (t *Table) SetSortColumn(col int, ascending bool)
+func (t *Table) ShowColumn(col int, show bool)
+func (t *Table) SortColumn() (col int, ascending bool)
+type TableCell struct
+field TableCell.Align text.Align
+field TableCell.Col int
+field TableCell.Color gfx.Color
+func (c TableCell) PaintBadge(p *Painter, kind BadgeKind)
+func (c TableCell) PaintCheck(p *Painter, st CheckState)
+func (c TableCell) PaintIcon(p *Painter, icon Icon)
+func (c TableCell) PaintProgress(p *Painter, v float64)
+field TableCell.Rect gfx.Rect
+field TableCell.Row int
+field TableCell.State RowState
+field TableCell.Text string
+type TableColumn struct
+field TableColumn.Align text.Align
+field TableColumn.Clickable bool
+field TableColumn.Hidden bool
+field TableColumn.MinWidth float64
+field TableColumn.NoHide bool
+field TableColumn.ReadOnly bool
+field TableColumn.Title string
+field TableColumn.Width float64
+type Tabs struct
+func (t *Tabs) Access(c *AccessContext)
+func (t *Tabs) AccessRequest(key int, r a11y.Request) bool
+func (t *Tabs) AddTab(title string, page Widget) *Tabs
+func (t *Tabs) Arrange()
+embedded Tabs.Base Base
+func (t *Tabs) BindSelected(v *Value[int]) (unbind func())
+func (t *Tabs) Event(e Event) bool
+func (t *Tabs) Len() int
+func (t *Tabs) Measure(c Constraints) Size
+field Tabs.OnChange func(index int)
+func (t *Tabs) Overflows() bool
+func (t *Tabs) Paint(p *Painter)
+func (t *Tabs) Select(i int)
+func (t *Tabs) Selected() int
+func (t *Tabs) ThemeChanged()
+func (t *Tabs) Title(i int) string
+type Task struct
+func (t *Task) Cancel()
+func (t *Task) Done() <-chan struct{}
+func (t *Task) Err() error
+func (t *Task) Finished() bool
+func (t *Task) Name() string
+func (t *Task) Progress() TaskProgress
+type TaskFunc func(ctx context.Context, report func(TaskProgress)) error
+type TaskOptions struct
+field TaskOptions.Name string
+field TaskOptions.OnDone func(err error)
+field TaskOptions.OnProgress func(TaskProgress)
+type TaskProgress struct
+field TaskProgress.Fraction float64
+field TaskProgress.Status string
+type TaskView struct
+func (v *TaskView) Access(c *AccessContext)
+func (v *TaskView) Add(tasks ...*Task)
+func (v *TaskView) Bar() *ProgressBar
+func (v *TaskView) Cancel()
+func (v *TaskView) CancelButton() *Button
+embedded TaskView.Flex Flex
+field TaskView.IdleText string
+func (v *TaskView) Label() *Label
+func (v *TaskView) Progress() TaskProgress
+func (v *TaskView) Remove(t *Task)
+field TaskView.ShowIdle bool
+func (v *TaskView) Tasks() []*Task
+field TaskView.Text func(running []*Task) string
+type TextArea struct
+func (a *TextArea) AcceptDrop(mimes []string, _ gfx.Point) string
+func (a *TextArea) Access(c *AccessContext)
+func (a *TextArea) AccessRequest(key int, r a11y.Request) bool
+func (a *TextArea) Arrange()
+embedded TextArea.Base Base
+func (a *TextArea) BindText(v *Value[string]) (unbind func())
+func (a *TextArea) CanRedo() bool
+func (a *TextArea) CanUndo() bool
+func (a *TextArea) CaretRect() gfx.Rect
+field TextArea.ContinueLists bool
+func (a *TextArea) Copy()
+func (a *TextArea) Cursor() window.Cursor
+func (a *TextArea) Cut()
+func (a *TextArea) Drop(mime string, data []byte, pos gfx.Point)
+func (a *TextArea) EditMenu() []*MenuItem
+func (a *TextArea) Event(e Event) bool
+field TextArea.Filter func(rune) bool
+func (a *TextArea) IME(e window.IMEEvent)
+func (a *TextArea) Indent() string
+func (a *TextArea) IndentLines()
+func (a *TextArea) InsertLink(label, url string)
+func (a *TextArea) InsertText(s string)
+field TextArea.Lines int
+func (a *TextArea) MaxLength() int
+field TextArea.MaxLines int
+func (a *TextArea) Measure(c Constraints) Size
+func (a *TextArea) Offset() gfx.Point
+field TextArea.OnChange func(string)
+field TextArea.OnScroll func(offset gfx.Point)
+field TextArea.OnSelect func(start, end int)
+func (a *TextArea) OutdentLines()
+func (a *TextArea) Overflows() bool
+func (a *TextArea) Paint(p *Painter)
+func (a *TextArea) Paste()
+field TextArea.Placeholder string
+func (a *TextArea) ReadOnly() bool
+func (a *TextArea) Redo()
+func (a *TextArea) Replace(start, end int, s string)
+func (a *TextArea) Restyle()
+func (a *TextArea) ScrollTo(p gfx.Point)
+func (a *TextArea) Select(anchor, caret int)
+func (a *TextArea) SelectAll()
+func (a *TextArea) Selection() (start, end int)
+func (a *TextArea) SetIndent(s string)
+func (a *TextArea) SetMaxLength(n int)
+func (a *TextArea) SetMono(m bool)
+func (a *TextArea) SetPreedit(s string, cursor int)
+func (a *TextArea) SetReadOnly(ro bool)
+func (a *TextArea) SetStyler(s TextStyler)
+func (a *TextArea) SetText(s string)
+func (a *TextArea) SetWrap(wrap bool)
+func (a *TextArea) Styler() TextStyler
+func (a *TextArea) Text() string
+func (a *TextArea) TextAt(p gfx.Point) int
+func (a *TextArea) TextInputSpec() window.TextInputSpec
+func (a *TextArea) TextRect(i int) gfx.Rect
+func (a *TextArea) ThemeChanged()
+func (a *TextArea) ToggleLinePrefix(prefix string)
+func (a *TextArea) Undo()
+func (a *TextArea) Wrap() bool
+func (a *TextArea) WrapSelection(before, after, placeholder string)
+type TextEvent struct
+field TextEvent.Text string
+type TextField struct
+func (f *TextField) AcceptDrop(mimes []string, _ gfx.Point) string
+func (f *TextField) Access(c *AccessContext)
+func (f *TextField) AccessRequest(key int, r a11y.Request) bool
+func (f *TextField) Arrange()
+embedded TextField.Base Base
+func (f *TextField) BindText(v *Value[string]) (unbind func())
+func (f *TextField) CaretRect() gfx.Rect
+func (f *TextField) Check() error
+func (f *TextField) Cursor() window.Cursor
+func (f *TextField) Drop(mime string, data []byte, pos gfx.Point)
+func (f *TextField) EditMenu() []*MenuItem
+func (f *TextField) Err() error
+func (f *TextField) Event(e Event) bool
+field TextField.Filter func(rune) bool
+func (f *TextField) IME(e window.IMEEvent)
+func (f *TextField) InsertText(s string)
+func (f *TextField) MaxLength() int
+func (f *TextField) Measure(c Constraints) Size
+field TextField.OnChange func(string)
+field TextField.OnKey func(*KeyEvent) bool
+field TextField.OnSubmit func(string)
+field TextField.OnSuggestion func(s Suggestion) (insert bool)
+func (f *TextField) Overflows() bool
+func (f *TextField) Paint(p *Painter)
+func (f *TextField) PaintsHover() bool
+field TextField.Placeholder string
+func (f *TextField) ReadOnly() bool
+func (f *TextField) Replace(start, end int, s string)
+func (f *TextField) Revealed() bool
+func (f *TextField) Select(anchor, caret int)
+func (f *TextField) Selection() (start, end int)
+func (f *TextField) SetClearButton(on bool)
+func (f *TextField) SetError(err error)
+func (f *TextField) SetLeadingIcon(ic Icon)
+func (f *TextField) SetMaxLength(n int)
+func (f *TextField) SetPreedit(s string, cursor int)
+func (f *TextField) SetReadOnly(ro bool)
+func (f *TextField) SetRevealButton(on bool)
+func (f *TextField) SetText(s string)
+field TextField.Suggest func(text string, caret int) []Suggestion
+func (f *TextField) Text() string
+func (f *TextField) TextInputSpec() window.TextInputSpec
+func (f *TextField) ThemeChanged()
+func (f *TextField) Valid() bool
+field TextField.Validate func(string) error
+type TextFormat uint32
+type TextInputClient interface
+method TextInputClient.IME(e window.IMEEvent)
+method TextInputClient.TextInputSpec() window.TextInputSpec
+type TextInputHost interface
+method TextInputHost.DisableTextInput()
+method TextInputHost.EnableTextInput(window.TextInputSpec)
+type TextInserter interface
+method TextInserter.InsertText(s string)
+type TextLink struct
+field TextLink.Rect gfx.Rect
+field TextLink.Target any
+type TextRendering struct
+field TextRendering.Hinting text.Hinting
+field TextRendering.LCDFilter text.LCDFilter
+field TextRendering.Subpixel text.Subpixel
+type TextRenderingHost interface
+method TextRenderingHost.TextRendering() TextRendering
+type TextResetter interface
+embedded TextResetter TextStyler
+method TextResetter.ResetText(text string)
+type TextStyle struct
+field TextStyle.Background gfx.Color
+field TextStyle.Bold bool
+field TextStyle.Color gfx.Color
+field TextStyle.End int
+field TextStyle.Italic bool
+field TextStyle.Start int
+field TextStyle.Strikethrough bool
+field TextStyle.Underline bool
+field TextStyle.Wavy gfx.Color
+type TextStyler interface
+method TextStyler.StyleLine(i int, line string) []TextStyle
+method TextStyler.TextChanged(start, end int, text string)
+type Theme struct
+func (t *Theme) Body() *text.Face
+field Theme.BorderWidth float64
+field Theme.ControlHeight float64
+func (t *Theme) Face(style FontStyle, size float64) *text.Face
+field Theme.FocusWidth float64
+func (t *Theme) Font(role TypeRole) *text.Face
+field Theme.FontSize float64
+field Theme.NoStemDarkening bool
+field Theme.NoSubpixelText bool
+field Theme.NoTextGamma bool
+field Theme.NoTextHinting bool
+field Theme.Padding float64
+embedded Theme.Palette Palette
+field Theme.Radius float64
+field Theme.Scheme Scheme
+field Theme.ScrimBlur float64
+field Theme.Spacing float64
+func (t *Theme) Tokens() Tokens
+field Theme.Type TypeScale
+func (t *Theme) TypeSize(role TypeRole) float64
+func (t *Theme) WithAccent(c gfx.Color) *Theme
+func (t *Theme) WithFonts(style FontStyle, fonts []*text.Font) *Theme
+func (t *Theme) WithScheme(s Scheme) *Theme
+func (t *Theme) WithTokens(tk Tokens) *Theme
+type ThemeChanger interface
+method ThemeChanger.ThemeChanged()
+type TileState struct
+field TileState.Cursor bool
+field TileState.Hovered bool
+field TileState.Selected bool
+type TimePicker struct
+func (p *TimePicker) Access(c *AccessContext)
+func (p *TimePicker) AccessRequest(key int, r a11y.Request) bool
+embedded TimePicker.Base Base
+func (p *TimePicker) BindTime(v *Value[time.Time]) (unbind func())
+func (p *TimePicker) Event(e Event) bool
+field TimePicker.Locale string
+func (p *TimePicker) Measure(c Constraints) Size
+field TimePicker.OnChange func(t time.Time)
+func (p *TimePicker) Paint(pt *Painter)
+func (p *TimePicker) PaintsHover() bool
+field TimePicker.Seconds bool
+func (p *TimePicker) SetTime(t time.Time)
+func (p *TimePicker) Text() string
+func (p *TimePicker) ThemeChanged()
+func (p *TimePicker) Time() time.Time
+type TitleBar struct
+func (t *TitleBar) Access(c *AccessContext)
+func (t *TitleBar) Add(items ...Widget)
+func (t *TitleBar) Arrange()
+field TitleBar.ButtonSide ButtonSide  (experimental)
+field TitleBar.Buttons []window.TitleButton  (experimental)
+field TitleBar.Divider bool
+embedded TitleBar.Flex Flex
+func (t *TitleBar) Items() []Widget
+func (t *TitleBar) Measure(c Constraints) Size
+func (t *TitleBar) Paint(p *Painter)
+func (t *TitleBar) SetChildren(items ...Widget)
+func (t *TitleBar) SetWindowButtons(maximize Widget, buttons ...Widget)  (experimental)
+func (t *TitleBar) WindowButtons() (minimize, maximize, closeButton *Button)  (experimental)
+type Toast struct
+field Toast.Action string
+field Toast.Content Widget
+field Toast.Duration time.Duration
+field Toast.Icon Icon
+field Toast.IconColor gfx.Color
+field Toast.NoClose bool
+field Toast.OnAction func()
+field Toast.OnClose func()
+field Toast.Text string
+type Tokens struct
+field Tokens.Accent gfx.Color
+func (tk Tokens) Clamped() Tokens
+field Tokens.Contrast float64
+field Tokens.Danger gfx.Color
+field Tokens.Density float64
+field Tokens.FontSize float64
+field Tokens.Neutral gfx.Color
+func (tk Tokens) Palette(s Scheme) Palette
+field Tokens.Radius float64
+field Tokens.Square bool
+field Tokens.Success gfx.Color
+field Tokens.TypeRatio float64
+field Tokens.Unit float64
+field Tokens.Warning gfx.Color
+type ToolWindowOptions struct
+field ToolWindowOptions.Height int
+field ToolWindowOptions.OnClose func()
+field ToolWindowOptions.Positioned bool
+field ToolWindowOptions.ScreenX int
+field ToolWindowOptions.ScreenY int
+field ToolWindowOptions.Title string
+field ToolWindowOptions.Width int
+type Toolbar struct
+func (t *Toolbar) Access(c *AccessContext)
+func (t *Toolbar) Add(items ...Widget)
+func (t *Toolbar) Arrange()
+field Toolbar.Divider bool
+func (t *Toolbar) Event(e Event) bool
+embedded Toolbar.Flex Flex
+func (t *Toolbar) Insert(i int, w Widget)
+func (t *Toolbar) Measure(c Constraints) Size
+field Toolbar.OverflowItem func(w Widget) *MenuItem
+func (t *Toolbar) Overflowed() []Widget
+func (t *Toolbar) Paint(p *Painter)
+func (t *Toolbar) SetChildren(items ...Widget)
+func (t *Toolbar) SetOverflow(on bool)
+type TransportControls struct
+func (t *TransportControls) Arrange()
+embedded TransportControls.Base Base
+func (t *TransportControls) BindPlaying(v *Value[bool]) (unbind func())
+func (t *TransportControls) Measure(c Constraints) Size
+func (t *TransportControls) NextButton() *Button
+field TransportControls.OnNext func()
+field TransportControls.OnPlayPause func(play bool)
+field TransportControls.OnPrevious func()
+func (t *TransportControls) PlayButton() *Button
+func (t *TransportControls) Playing() bool
+func (t *TransportControls) PreviousButton() *Button
+func (t *TransportControls) SetPlaying(on bool)
+type Tree[N comparable] struct
+func (t *Tree[N]) Access(c *AccessContext)
+func (t *Tree[N]) AccessRequest(key int, r a11y.Request) bool
+func (t *Tree[N]) Attached()
+func (t *Tree[N]) CheckState(n N) (CheckState, bool)
+field Tree.Checkable bool
+func (t *Tree[N]) CheckedNodes() []N
+field Tree.Children func(N) []N
+func (t *Tree[N]) ClearChecks()
+func (t *Tree[N]) DropPlace(at DropAt) (parent N, top bool, index int)
+func (t *Tree[N]) Event(e Event) bool
+func (t *Tree[N]) Expanded(n N) bool
+field Tree.HasChildren func(N) bool
+field Tree.Icon func(N) Icon
+embedded Tree.List List
+func (t *Tree[N]) Node(i int) N
+field Tree.OnCheck func(n N, on bool)
+field Tree.OnExpand func(n N, expanded bool)
+func (t *Tree[N]) Refresh()
+field Tree.RowLabel func(N) string
+func (t *Tree[N]) SelectNode(n N) bool
+func (t *Tree[N]) SelectedNodes() []N
+func (t *Tree[N]) SetChecked(n N, on bool) bool
+func (t *Tree[N]) SetExpanded(n N, open bool)
+func (t *Tree[N]) SetExpandedNodes(nodes []N, open bool)  (experimental)
+func (t *Tree[N]) SetRoots(roots []N)
+type TreeTable[N comparable] struct
+func (tt *TreeTable[N]) Refresh()
+embedded TreeTable.Table Table
+func (tt *TreeTable[N]) Tree() *Tree[N]
+field TreeTable.TreeColumn int
+type TypeRole uint8
+type TypeScale [NumTypeRoles]TypeSpec
+type TypeSpec struct
+field TypeSpec.Scale float64
+field TypeSpec.Style FontStyle
+type UndoState interface
+method UndoState.CanRedo() bool
+method UndoState.CanUndo() bool
+method UndoState.RedoLabel() string
+method UndoState.UndoLabel() string
+type Value[T any] struct
+func (v *Value[T]) Get() T
+func (v *Value[T]) PostSet(p Poster, x T)
+func (v *Value[T]) Set(x T)
+func (v *Value[T]) Subscribe(fn func(T)) (cancel func())
+type VolumeControl struct
+func (v *VolumeControl) Arrange()
+embedded VolumeControl.Base Base
+func (v *VolumeControl) BindMuted(val *Value[bool]) (unbind func())
+func (v *VolumeControl) BindVolume(val *Value[float64]) (unbind func())
+func (v *VolumeControl) Measure(c Constraints) Size
+func (v *VolumeControl) Muted() bool
+field VolumeControl.OnChange func(volume float64, muted bool)
+func (v *VolumeControl) SetMuted(m bool)
+func (v *VolumeControl) SetVolume(vol float64)
+func (v *VolumeControl) Volume() float64
+type Widget interface
+method Widget.Arrange()
+method Widget.Event(e Event) bool
+method Widget.Measure(c Constraints) Size
+method Widget.Paint(p *Painter)
+method Widget.WidgetBase() *Base
+type WidgetInfo struct
+field WidgetInfo.Access a11y.Node
+field WidgetInfo.Constraints Constraints
+field WidgetInfo.MeasureValid bool
+field WidgetInfo.Measured Size
+field WidgetInfo.Virtual []a11y.Node
+type Wizard struct
+func (w *Wizard) Access(c *AccessContext)
+func (w *Wizard) Back() bool
+embedded Wizard.Base Base
+func (w *Wizard) Busy() bool
+func (w *Wizard) Cancel()
+func (w *Wizard) Current() int
+func (w *Wizard) Event(e Event) bool
+func (w *Wizard) Len() int
+func (w *Wizard) Next() bool
+field Wizard.OnCancel func()
+field Wizard.OnChange func(index int)
+field Wizard.OnFinish func()
+func (w *Wizard) Path() []int
+func (w *Wizard) Steps() []int
+func (w *Wizard) ThemeChanged()
+type WizardPage struct
+field WizardPage.Content Widget
+field WizardPage.Next func() int
+field WizardPage.OnEnter func()
+field WizardPage.Title string
+field WizardPage.Validate func() error
+field WizardPage.Work TaskFunc
+type ZoomView struct
+func (v *ZoomView) Access(c *AccessContext)
+func (v *ZoomView) AccessRequest(key int, r a11y.Request) bool
+func (v *ZoomView) Arrange()
+embedded ZoomView.Base Base
+func (v *ZoomView) Center() gfx.Point
+func (v *ZoomView) ContentSize() Size
+func (v *ZoomView) ContentToView(p gfx.Point) gfx.Point
+func (v *ZoomView) Cursor() window.Cursor
+func (v *ZoomView) Event(e Event) bool
+func (v *ZoomView) Fitted() (Fit, bool)
+field ZoomView.MaxZoom float64
+func (v *ZoomView) Measure(c Constraints) Size
+field ZoomView.MinZoom float64
+field ZoomView.OnChange func()
+func (v *ZoomView) Paint(p *Painter)
+field ZoomView.PixelGrid bool
+func (v *ZoomView) Rotation() int
+func (v *ZoomView) SetCanvas(size Size, paint func(p *Painter, visible gfx.Rect))
+func (v *ZoomView) SetCenter(p gfx.Point)
+func (v *ZoomView) SetFit(f Fit)
+func (v *ZoomView) SetImage(img image.Image)
+func (v *ZoomView) SetRotation(deg int)
+func (v *ZoomView) SetZoom(z float64)
+func (v *ZoomView) ViewToContent(p gfx.Point) gfx.Point
+field ZoomView.WheelZooms bool
+func (v *ZoomView) Zoom() float64
+func (v *ZoomView) ZoomAt(z float64, at gfx.Point)
+
+== radui/widget/chart (experimental)
+const DefaultCapacity = 10_000
+const GaugeArc GaugeStyle
+const GaugeRing GaugeStyle
+const LegendAuto Legend
+const LegendBottom Legend
+const LegendNone Legend
+const LegendTop Legend
+const LevelDanger Level
+const LevelGood Level
+const LevelNormal Level
+const LevelWarning Level
+const MaxCapacity = 1 << 20
+const MaxSlices = 8
+var DarkPalette
+var ErrLength = errors.New("chart: xs and ys differ in length")
+var ErrOrder = errors.New("chart: x values must not decrease")
+var LightPalette
+func NewBarChart(categories []string, series ...BarSeries) *BarChart
+func NewDonut(slices ...Slice) *Donut
+func NewGauge(min, max, value float64) *Gauge
+func NewLineChart(series ...*Series) *LineChart
+func NewSeries(name string, opt *SeriesOptions) *Series
+func NewSparkline(s *Series) *Sparkline
+func TimeX(t time.Time) float64
+func XTime(x float64) time.Time
+type Axis struct
+field Axis.Fixed bool
+field Axis.Format func(v float64) string
+field Axis.Hidden bool
+field Axis.IncludeZero bool
+field Axis.Location *time.Location
+field Axis.Max float64
+field Axis.Min float64
+field Axis.NoGrid bool
+field Axis.Number *number.Options
+field Axis.Span float64
+field Axis.Time bool
+field Axis.Title string
+type BarChart struct
+func (b *BarChart) Access(ac *widget.AccessContext)
+embedded BarChart.Base widget.Base
+func (b *BarChart) CopyText() string
+func (b *BarChart) Event(e widget.Event) bool
+func (b *BarChart) Measure(c widget.Constraints) widget.Size
+field BarChart.OnHover func(series, category int)
+func (b *BarChart) Paint(p *widget.Painter)
+func (b *BarChart) SetData(categories []string, series ...BarSeries)
+func (b *BarChart) SetDescription(text string)
+func (b *BarChart) SetHorizontal(on bool)
+func (b *BarChart) SetLegend(l Legend)
+func (b *BarChart) SetPalette(p *Palette)
+func (b *BarChart) SetStacked(on bool)
+func (b *BarChart) SetValue(series, category int, v float64)
+func (b *BarChart) SetValueAxis(a Axis)
+func (b *BarChart) Summary() string
+func (b *BarChart) Value(series, category int) float64
+func (b *BarChart) ValueAxis() Axis
+type BarSeries struct
+field BarSeries.Color gfx.Color
+field BarSeries.Name string
+field BarSeries.Values []float64
+type Donut struct
+func (d *Donut) Access(ac *widget.AccessContext)
+embedded Donut.Base widget.Base
+func (d *Donut) CopyText() string
+func (d *Donut) Event(e widget.Event) bool
+func (d *Donut) Measure(c widget.Constraints) widget.Size
+field Donut.OnHover func(slice int)
+func (d *Donut) Paint(p *widget.Painter)
+func (d *Donut) SetCenterText(s string)
+func (d *Donut) SetDescription(text string)
+func (d *Donut) SetNumber(o *number.Options)
+func (d *Donut) SetOtherLabel(s string)
+func (d *Donut) SetPalette(p *Palette)
+func (d *Donut) SetSlices(slices ...Slice)
+func (d *Donut) Shown() []Slice
+func (d *Donut) Summary() string
+type Gauge struct
+func (g *Gauge) Access(ac *widget.AccessContext)
+func (g *Gauge) Attached()
+embedded Gauge.Base widget.Base
+func (g *Gauge) BindValue(v *widget.Value[float64]) (unbind func())
+func (g *Gauge) Measure(c widget.Constraints) widget.Size
+func (g *Gauge) Paint(p *widget.Painter)
+func (g *Gauge) Range() (min, max float64)
+func (g *Gauge) SetFormat(f func(v float64) string)
+func (g *Gauge) SetNumber(o *number.Options)
+func (g *Gauge) SetRange(min, max float64)
+func (g *Gauge) SetStyle(s GaugeStyle)
+func (g *Gauge) SetThresholds(t []Threshold)
+func (g *Gauge) SetValue(v float64)
+func (g *Gauge) Value() float64
+type GaugeStyle uint8
+type Hover struct
+field Hover.Keyboard bool
+field Hover.Points []HoverPoint
+field Hover.X float64
+type HoverPoint struct
+field HoverPoint.Index int
+field HoverPoint.Series *Series
+field HoverPoint.X float64
+field HoverPoint.Y float64
+type Legend uint8
+type Level uint8
+type LineChart struct
+func (c *LineChart) Access(ac *widget.AccessContext)
+func (c *LineChart) Add(s *Series)
+func (c *LineChart) Attached()
+embedded LineChart.Base widget.Base
+func (c *LineChart) CopyText() string
+func (c *LineChart) Detached()
+func (c *LineChart) Event(e widget.Event) bool
+func (c *LineChart) Measure(cs widget.Constraints) widget.Size
+field LineChart.OnHover func(h *Hover)
+func (c *LineChart) Paint(p *widget.Painter)
+field LineChart.PointLabel func(p HoverPoint) string
+func (c *LineChart) Remove(s *Series)
+func (c *LineChart) Series() []*Series
+func (c *LineChart) SetArea(on bool)
+func (c *LineChart) SetDescription(text string)
+func (c *LineChart) SetLegend(l Legend)
+func (c *LineChart) SetPalette(p *Palette)
+func (c *LineChart) SetTooltip(on bool)
+func (c *LineChart) SetXAxis(a Axis)
+func (c *LineChart) SetYAxis(a Axis)
+func (c *LineChart) Summary() string
+func (c *LineChart) XAxis() Axis
+func (c *LineChart) YAxis() Axis
+type Palette [8]gfx.Color
+type Series struct
+func (s *Series) Append(x, y float64) bool
+func (s *Series) AppendTime(t time.Time, y float64) bool
+func (s *Series) At(i int) (x, y float64)
+func (s *Series) Capacity() int
+func (s *Series) Clear()
+func (s *Series) Last() (x, y float64, ok bool)
+func (s *Series) Len() int
+func (s *Series) Name() string
+func (s *Series) SetName(name string)
+func (s *Series) SetPoints(xs, ys []float64) error
+type SeriesOptions struct
+field SeriesOptions.Capacity int
+field SeriesOptions.Color gfx.Color
+type Slice struct
+field Slice.Color gfx.Color
+field Slice.Label string
+field Slice.Value float64
+type Sparkline struct
+func (l *Sparkline) Access(ac *widget.AccessContext)
+func (l *Sparkline) Attached()
+embedded Sparkline.Base widget.Base
+func (l *Sparkline) Detached()
+func (l *Sparkline) Measure(c widget.Constraints) widget.Size
+func (l *Sparkline) Paint(p *widget.Painter)
+func (l *Sparkline) Series() *Series
+func (l *Sparkline) SetArea(on bool)
+func (l *Sparkline) SetAutoRange()
+func (l *Sparkline) SetColor(c gfx.Color)
+func (l *Sparkline) SetRange(min, max float64)
+func (l *Sparkline) SetSeries(s *Series)
+func (l *Sparkline) SetSpan(x float64)
+type Threshold struct
+field Threshold.From float64
+field Threshold.Label string
+field Threshold.Level Level
+
+== radui/widget/dock (experimental)
+const Bottom Side
+const DefaultMaxDepth = 16
+const DefaultMaxFloats = 32
+const DefaultMaxNodes = 256
+const DefaultMaxPanels = 1024
+const DefaultSize = 240
+const End Side
+const FloatNone FloatMode
+const FloatWindows FloatMode
+const FloatWindowsOrInside FloatMode
+const LayoutVersion = 1
+const MaxIDLen = 256
+const Start Side
+const Tab Side
+const Top Side
+var ErrBadLayout = errors.New("dock: bad layout")
+var ErrBadPanel = errors.New("dock: bad panel")
+var ErrTooLarge = fmt.Errorf("dock: layout over limits: %w", ErrBadLayout)
+func New(panels []*Panel, def Layout, opt *Options) *Dock
+type Dock struct
+func (d *Dock) ActiveDocument() string
+func (d *Dock) AddPanel(p *Panel) error
+func (d *Dock) Arrange()
+func (d *Dock) Attached()
+func (d *Dock) AutoHidden(id string) bool
+func (d *Dock) AutoHide(id string) bool
+func (d *Dock) AutoHideGroup(id string) bool
+embedded Dock.Base widget.Base
+func (d *Dock) Close(id string) bool
+func (d *Dock) Detached()
+func (d *Dock) DragDrop(dr *widget.Drag, pos gfx.Point, _ window.DragAction)
+func (d *Dock) DragLeave(*widget.Drag)
+func (d *Dock) DragOver(dr *widget.Drag, pos gfx.Point) window.DragAction
+func (d *Dock) Event(e widget.Event) bool
+func (d *Dock) Float(id string) bool
+func (d *Dock) Floating(id string) bool
+func (d *Dock) Layout() Layout
+func (d *Dock) Measure(c widget.Constraints) widget.Size
+func (d *Dock) Move(id, next string, side Side) bool
+func (d *Dock) MoveToCenter(id string) bool
+field Dock.OnChange func()
+func (d *Dock) Paint(*widget.Painter)
+func (d *Dock) Panel(id string) *Panel
+func (d *Dock) Pin(id string) bool
+func (d *Dock) PinGroup(id string) bool
+func (d *Dock) Redock(id string) bool
+func (d *Dock) RemovePanel(id string) bool
+func (d *Dock) ResetLayout()
+func (d *Dock) SetLayout(l Layout) error
+func (d *Dock) SetModified(id string, on bool)
+func (d *Dock) SetTitle(id, title string)
+func (d *Dock) Show(id string) bool
+func (d *Dock) Shown(id string) bool
+type Float struct
+field Float.Group Node
+field Float.Inside FloatRect
+field Float.Window widget.SavedWindow
+type FloatMode uint8
+type FloatRect struct
+field FloatRect.Height float64
+field FloatRect.Width float64
+field FloatRect.X float64
+field FloatRect.Y float64
+type Layout struct
+field Layout.Closed []string
+field Layout.Floating []Float
+field Layout.Root Node
+field Layout.Version int
+type Link struct
+type Node struct
+field Node.Axis widget.Axis
+field Node.Center bool
+field Node.Children []Node
+field Node.Edge Side
+field Node.Fill bool
+field Node.Panels []string
+field Node.Selected string
+field Node.Size float64
+field Node.Unpinned []string
+type Options struct
+field Options.AutoHide bool
+field Options.Center widget.Widget
+field Options.Documents bool
+field Options.Floating FloatMode
+field Options.Link *Link
+field Options.MaxDepth int
+field Options.MaxFloats int
+field Options.MaxNodes int
+field Options.MaxPanels int
+field Options.NewPanel func(id string) *Panel
+type Panel struct
+field Panel.Content widget.Widget
+field Panel.Document bool
+field Panel.ID string
+field Panel.Icon widget.Icon
+field Panel.Modified bool
+field Panel.NoClose bool
+field Panel.NoFloat bool
+field Panel.OnClose func() bool
+field Panel.Title string
+type Side uint8
+func (s Side) String() string
+
+== radui/widget/emojipicker (experimental)
+const DefaultColumns = 9
+const DefaultMaxRecent = 30
+const DefaultRows = 8
+const DefaultTileSize = 40.0
+func CanDraw(f *text.Face, s string) bool
+func New(opt *Options) *Picker
+func Suggest(a *emoji.Annotations) func(text string, caret int) []widget.Suggestion
+type Options struct
+field Options.Annotations *emoji.Annotations
+field Options.Columns int
+field Options.MaxRecent int
+field Options.Recent []string
+field Options.Rows int
+field Options.Show func(e *emoji.Emoji) bool
+field Options.Strings Strings
+field Options.TileSize float64
+field Options.Tone emoji.Tone
+type Pick struct
+field Pick.Emoji *emoji.Emoji
+field Pick.KeepOpen bool
+type Picker struct
+func (p *Picker) AddRecent(e *emoji.Emoji)
+func (p *Picker) Arrange()
+embedded Picker.Base widget.Base
+func (p *Picker) Event(e widget.Event) bool
+func (p *Picker) Measure(c widget.Constraints) widget.Size
+field Picker.OnPick func(Pick)
+field Picker.OnRecentChange func(recent []string)
+field Picker.OnToneChange func(emoji.Tone)
+func (p *Picker) Paint(pt *widget.Painter)
+func (p *Picker) Query() string
+func (p *Picker) Recent() []string
+func (p *Picker) SetAnnotations(a *emoji.Annotations)
+func (p *Picker) SetQuery(q string)
+func (p *Picker) SetRecent(r []string)
+func (p *Picker) SetTone(t emoji.Tone)
+func (p *Picker) ShowAt(owner widget.Widget, side window.PopupSide) (close func())
+func (p *Picker) ShowFor(target widget.Widget) (close func())
+func (p *Picker) Tone() emoji.Tone
+type Strings struct
+field Strings.Activities string
+field Strings.Animals string
+field Strings.DefaultTone string
+field Strings.Flags string
+field Strings.Food string
+field Strings.Grid string
+field Strings.NoResults string
+field Strings.Objects string
+field Strings.People string
+field Strings.Recent string
+field Strings.Results string
+field Strings.Search string
+field Strings.SkinTone string
+field Strings.Smileys string
+field Strings.Symbols string
+field Strings.Travel string
+field Strings.Variants string
+
+== radui/widget/icon
+var Add = wrap(icons.Add)
+var Back = widget.DirectionalIcon(ChevronLeft, ChevronRight)
+var Bold = wrap(icons.Bold)
+var Calendar = wrap(icons.Calendar)
+var Check = wrap(icons.Check)
+var Checklist = wrap(icons.Checklist)
+var ChevronDown = wrap(icons.ChevronDown)
+var ChevronLeft = wrap(icons.ChevronLeft)
+var ChevronRight = wrap(icons.ChevronRight)
+var ChevronUp = wrap(icons.ChevronUp)
+var Clock = wrap(icons.Clock)
+var Close = wrap(icons.Close)
+var Code = wrap(icons.Code)
+var Copy = wrap(icons.Copy)
+var Delete = wrap(icons.Delete)
+var Download = wrap(icons.Download)
+var Edit = wrap(icons.Edit)
+var Error = wrap(icons.Error)
+var Eye = wrap(icons.Eye)
+var File = wrap(icons.File)
+var FileText = wrap(icons.FileText)
+var Folder = wrap(icons.Folder)
+var Forward = widget.DirectionalIcon(ChevronRight, ChevronLeft)
+var FullScreen = wrap(icons.FullScreen)
+var Heading = wrap(icons.Heading)
+var Image = wrap(icons.Image)
+var Info = wrap(icons.Info)
+var Italic = wrap(icons.Italic)
+var LeaveFullScreen = wrap(icons.LeaveFullScreen)
+var Link = wrap(icons.Link)
+var List = wrap(icons.List)
+var Menu = wrap(icons.Menu)
+var Moon = wrap(icons.Moon)
+var More = wrap(icons.More)
+var MoreVertical = wrap(icons.MoreVertical)
+var NewFile = wrap(icons.NewFile)
+var NumberedList = wrap(icons.NumberedList)
+var Pause = wrap(icons.Pause)
+var Play = wrap(icons.Play)
+var Quote = wrap(icons.Quote)
+var Redo = widget.DirectionalIcon(wrap(icons.Redo), wrap(icons.Undo))
+var Refresh = wrap(icons.Refresh)
+var Remove = wrap(icons.Remove)
+var Search = wrap(icons.Search)
+var Settings = wrap(icons.Settings)
+var Sidebar = wrap(icons.Sidebar)
+var SkipNext = wrap(icons.SkipNext)
+var SkipPrevious = wrap(icons.SkipPrevious)
+var Star = wrap(icons.Star)
+var Stop = wrap(icons.Stop)
+var Strikethrough = wrap(icons.Strikethrough)
+var Subtitles = wrap(icons.Subtitles)
+var Sun = wrap(icons.Sun)
+var Tag = wrap(icons.Tag)
+var Undo = widget.DirectionalIcon(wrap(icons.Undo), wrap(icons.Redo))
+var Upload = wrap(icons.Upload)
+var Volume = wrap(icons.Volume)
+var VolumeLow = wrap(icons.VolumeLow)
+var VolumeMute = wrap(icons.VolumeMute)
+var Warning = wrap(icons.Warning)
+func Lookup(name string) (widget.Icon, bool)
+func Names() []string
+
+== radui/widget/inspect (experimental)
+func Attach(r *widget.Root, o *Options) *Inspector
+type Inspector struct
+func (in *Inspector) Detach()
+func (in *Inspector) Hide()
+func (in *Inspector) Report() string
+func (in *Inspector) Show()
+func (in *Inspector) Shown() bool
+func (in *Inspector) Target() widget.Widget
+func (in *Inspector) Toggle()
+type Options struct
+field Options.Flash time.Duration
+field Options.Key window.Key
+field Options.Mods window.Mods
+
+== radui/widget/lspedit (experimental)
+const HoverInfo = "lsp.hover"
+const MarkSet = "lsp"
+const SigInfo = "lsp.signature"
+const StatusCrashed Status
+const StatusNotInstalled Status
+const StatusReady Status
+const StatusRestarting Status
+const StatusStarting Status
+const StatusStopped Status
+var ErrNoServer = errors.New("lspedit: no language server for this file")
+var ErrNotAllowed
+func Attach(r *widget.Root, ed *widget.CodeEditor, c *lsp.Client, uri lsp.URI, languageID string, opt *Options) (*Binding, error)
+func NewServers(r *widget.Root, table []lsp.ServerConfig, opt *ServersOptions) *Servers
+func NewWorkspace(r *widget.Root, start func(ctx context.Context, opt *lsp.Options) (*lsp.Client, error), opt *WorkspaceOptions) *Workspace
+func ThemeStyle(th *highlight.Theme) func(typ string, mods []string) widget.TextStyle
+type Binding struct
+func (b *Binding) Actions() []*widget.Action
+func (b *Binding) Detach()
+func (b *Binding) Document() *lsp.Document
+func (b *Binding) Editor() *widget.CodeEditor
+func (b *Binding) GoToSymbol(s Symbol) bool
+func (b *Binding) Symbols(done func([]Symbol, error))
+func (b *Binding) Workspace() *Workspace
+type Options struct
+field Options.CodeLenses bool
+field Options.EditFolders []string
+field Options.InlayHints bool
+field Options.NoFolding bool
+field Options.NoHover bool
+field Options.NoSemanticTokens bool
+field Options.NoSignatureHelp bool
+field Options.NoSnippets bool
+field Options.OnCommand func(cmd lsp.Command)
+field Options.OnOpenLocation func(loc lsp.Location)
+field Options.OnReferences func(locs []lsp.Location)
+field Options.SemanticStyle func(typ string, mods []string) widget.TextStyle
+type Servers struct
+func (s *Servers) Close(ctx context.Context) error
+func (s *Servers) Open(ed *widget.CodeEditor, path string, opt *Options) (*Binding, error)
+type ServersOptions struct
+field ServersOptions.Allow func(command, root string) bool
+field ServersOptions.Configure func(command, root string, opt *lsp.Options)
+field ServersOptions.OnStatus func(command, root string, s Status, detail string)
+type Status int
+func (s Status) String() string
+type Symbol struct
+field Symbol.Container string
+field Symbol.Deprecated bool
+field Symbol.Depth int
+field Symbol.Detail string
+field Symbol.End int
+field Symbol.Kind lsp.SymbolKind
+field Symbol.Name string
+field Symbol.Start int
+type Workspace struct
+func (w *Workspace) Attach(ed *widget.CodeEditor, uri lsp.URI, languageID string, opt *Options) (*Binding, error)
+func (w *Workspace) Client() *lsp.Client
+func (w *Workspace) Close(ctx context.Context) error
+func (w *Workspace) Restart()
+func (w *Workspace) Status() (Status, string)
+type WorkspaceOptions struct
+field WorkspaceOptions.EditFolders []string
+field WorkspaceOptions.OnStatus func(s Status, detail string)
+
+== radui/widget/pdfexport
+func Write(w io.Writer, content widget.Widget, opt *Options) error
+type Options struct
+field Options.Decorate func(c *pdf.Canvas, page, pages int)
+field Options.Info pdf.Info
+field Options.Margin float64
+field Options.NoOutline bool
+field Options.PageNumbers bool
+field Options.Resolution float64
+field Options.Scale float64
+field Options.Size pdf.Size
+field Options.Theme *widget.Theme
+
+== radui/widget/playerview (experimental)
+func New(p *player.Player) *PlayerView
+type PlayerView struct
+func (w *PlayerView) Access(c *widget.AccessContext)
+func (w *PlayerView) Arrange()
+func (w *PlayerView) Attached()
+embedded PlayerView.Base widget.Base
+func (w *PlayerView) ControlsShown() bool
+func (w *PlayerView) Cursor() window.Cursor
+func (w *PlayerView) Detached()
+func (w *PlayerView) Event(e widget.Event) bool
+func (w *PlayerView) Intercepts(p gfx.Point) bool
+func (w *PlayerView) Measure(c widget.Constraints) widget.Size
+field PlayerView.MoreItems func() []*widget.MenuItem
+field PlayerView.OnFullScreen func(on bool)
+func (w *PlayerView) PaintOver(p *widget.Painter)
+func (w *PlayerView) Player() *player.Player
+func (w *PlayerView) SetPlayer(p *player.Player)
+func (w *PlayerView) ShowControls()
+func (w *PlayerView) View() *videoview.View
+
+== radui/widget/print (experimental)
+const Collated Collation = "collated"
+const Landscape Orientation = "landscape"
+const LongEdge Duplex = "long-edge"
+const OneSided Duplex = "one-sided"
+const Portrait Orientation = "portrait"
+const ReverseLandscape Orientation = "reverse-landscape"
+const ReversePortrait Orientation = "reverse-portrait"
+const ShortEdge Duplex = "short-edge"
+const Uncollated Collation = "uncollated"
+var ErrCancelled = errors.New("print: cancelled by the user")
+var ErrUnavailable = errors.New("print: printing is not available")
+func PDF(ctx context.Context, doc io.Reader, opt *Options) (*Setup, error)
+func ParentOf(w *window.Window) string
+func Widget(ctx context.Context, content widget.Widget, opt *Options) (*Setup, error)
+type Collation string
+type Duplex string
+type Margins struct
+field Margins.Bottom float64
+field Margins.Left float64
+field Margins.Right float64
+field Margins.Top float64
+type Options struct
+field Options.PDF *pdfexport.Options
+field Options.Parent string
+field Options.Setup *Setup
+field Options.Strings Strings
+field Options.Title string
+type Orientation string
+type PageRange struct
+field PageRange.From int
+field PageRange.To int
+type Paper struct
+field Paper.DisplayName string
+field Paper.Height float64
+field Paper.Name string
+field Paper.PPDName string
+field Paper.Width float64
+type PortalSetup struct
+field PortalSetup.PageSetup map[string]any
+field PortalSetup.Settings map[string]any
+type Setup struct
+field Setup.Collate Collation
+field Setup.Copies int
+field Setup.Duplex Duplex
+field Setup.Margins *Margins
+field Setup.Orientation Orientation
+func (s *Setup) PageSize() (size pdf.Size, ok bool)
+field Setup.Pages []PageRange
+field Setup.Paper Paper
+field Setup.Portal *PortalSetup
+field Setup.Printer string
+type Strings struct
+field Strings.Document string
+field Strings.Print string
+field Strings.Title string
+
+== radui/widget/spellcheck
+func New(d *spell.Dictionary) *Checker
+type Checker struct
+func (c *Checker) AddWord(area *widget.TextArea, word string)
+func (c *Checker) AddWordTo(t Target, word string)
+field Checker.CheckURLs bool
+field Checker.Color gfx.Color
+func (c *Checker) Dictionary() *spell.Dictionary
+func (c *Checker) Enabled() bool
+func (c *Checker) Forget()
+field Checker.Ignore func(line, start, end int) bool
+func (c *Checker) Menu(area *widget.TextArea, onAdd func(word string)) []*widget.MenuItem
+func (c *Checker) MenuFor(t Target, onAdd func(word string)) []*widget.MenuItem
+func (c *Checker) SetDictionary(d *spell.Dictionary)
+func (c *Checker) SetEnabled(on bool)
+func (c *Checker) StyleLine(i int, line string) []widget.TextStyle
+func (c *Checker) TextChanged(start, end int, text string)
+func (c *Checker) WordAt(text string, i int) (start, end int, word string, ok bool)
+type Target interface
+method Target.ReadOnly() bool
+method Target.Replace(start, end int, s string)
+method Target.Restyle()
+method Target.Select(anchor, caret int)
+method Target.Selection() (start, end int)
+method Target.Text() string
+
+== radui/widget/syntax
+func CodeBlocks(reg *highlight.Registry, theme *highlight.Theme) func(code, lang string) []widget.Span
+func New(g *highlight.Grammar, theme *highlight.Theme) *Highlighter
+type Highlighter struct
+func (h *Highlighter) Advance(n int) bool
+func (h *Highlighter) Grammar() *highlight.Grammar
+func (h *Highlighter) HasScope(line, i int, prefixes ...string) bool
+func (h *Highlighter) ResetText(text string)
+func (h *Highlighter) ScopesAt(line, i int) []string
+func (h *Highlighter) SetTheme(theme *highlight.Theme)
+field Highlighter.Style func(line int, run widget.TextStyle, scopes []string) widget.TextStyle
+func (h *Highlighter) StyleLine(i int, line string) []widget.TextStyle
+func (h *Highlighter) StyledLines() int
+func (h *Highlighter) TextChanged(start, end int, text string)
+func (h *Highlighter) Theme() *highlight.Theme
+
+== radui/widget/terminal (experimental)
+const DefaultMaxPending = 4 << 20
+const DefaultScrollback = 10000
+const PicturesDefault PictureMode
+const PicturesHidden PictureMode
+const PicturesShown PictureMode
+var DarkPalette
+var ErrClosed = errors.New("terminal: closed")
+var LightPalette
+func NewOutput(opt *Options) *Output
+func NewView(opt *Options) *View
+type Options struct
+field Options.BoldFonts []*text.Font
+field Options.FontBoxDrawing bool
+field Options.FontSize float64
+field Options.Fonts []*text.Font
+field Options.MaxPending int
+field Options.OnLink func(uri string)
+field Options.Palette *Palette
+field Options.Pictures PictureMode
+field Options.PromptMarks bool
+field Options.Scrollback int
+field Options.TextSizing bool
+field Options.WordSeparators string
+type Output struct
+func (o *Output) Access(ac *widget.AccessContext)
+func (o *Output) AccessRequest(key int, r a11y.Request) bool
+func (o *Output) Arrange()
+func (o *Output) Attached()
+embedded Output.Base widget.Base
+func (o *Output) Clear()
+func (o *Output) Copy()
+func (o *Output) Cursor() window.Cursor
+func (o *Output) Event(e widget.Event) bool
+func (o *Output) Following() bool
+func (o *Output) Measure(c widget.Constraints) widget.Size
+field Output.OnFollow func(following bool)
+func (o *Output) Paint(p *widget.Painter)
+func (o *Output) SelectAll()
+func (o *Output) SelectedText() string
+func (o *Output) SetFollowing(on bool)
+func (o *Output) Text() string
+func (o *Output) ThemeChanged()
+func (o *Output) Write(p []byte) (int, error)
+func (o *Output) WriteString(s string) (int, error)
+func (o *Output) Writer() io.WriteCloser
+type Palette struct
+field Palette.ANSI [16]gfx.Color
+field Palette.Background gfx.Color
+field Palette.Cursor gfx.Color
+field Palette.CursorText gfx.Color
+field Palette.Foreground gfx.Color
+field Palette.Selection gfx.Color
+field Palette.SelectionText gfx.Color
+type PictureMode uint8
+type View struct
+func (v *View) Access(ac *widget.AccessContext)
+func (v *View) AccessRequest(key int, r a11y.Request) bool
+func (v *View) Arrange()
+func (v *View) Attach(rw io.ReadWriteCloser)
+func (v *View) Attached()
+embedded View.Base widget.Base
+func (v *View) Close() error
+func (v *View) Copy()
+func (v *View) Cursor() window.Cursor
+func (v *View) Event(e widget.Event) bool
+func (v *View) IME(e window.IMEEvent)
+func (v *View) LineAt(y float64) int64
+func (v *View) Measure(c widget.Constraints) widget.Size
+field View.OnBell func()
+field View.OnClipboard func(text string) bool
+field View.OnExit func(err error)
+field View.OnNotify func(n vt.Notification)
+field View.OnPixels func(width, height int)
+field View.OnResize func(cols, rows int)
+field View.OnTitle func(title string)
+func (v *View) Paint(p *widget.Painter)
+func (v *View) Paste(s string)
+func (v *View) PixelSize() (width, height int)
+func (v *View) Screen() *vt.Screen
+func (v *View) ScrollToPrompt(dir int) bool
+func (v *View) SelectLastOutput() bool
+func (v *View) SelectOutput(line int64) bool
+func (v *View) SelectedText() string
+func (v *View) Send(p []byte)
+func (v *View) Size() (cols, rows int)
+func (v *View) Start(cmd *exec.Cmd) error
+func (v *View) TextInputSpec() window.TextInputSpec
+func (v *View) ThemeChanged()
+
+== radui/widget/terminal/keymap (experimental)
+func Code(k window.Key) keys.Code
+func Key(e window.KeyEvent, text string) keys.Key
+func Mods(m window.Mods) keys.Mods
+func Nav(e window.KeyEvent) keys.Key
+func WindowKey(c keys.Code) window.Key
+
+== radui/widget/tray (experimental)
+const Active = systray.Active
+const DefaultPollEvery = 200 * time.Millisecond
+const NeedsAttention = systray.NeedsAttention
+const Passive = systray.Passive
+var ErrUnavailable = systray.ErrUnavailable
+func New(ctx context.Context, r *widget.Root, o *Options) (*Tray, error)
+func NewBadge(ctx context.Context, r *widget.Root, o *BadgeOptions) (*Badge, error)
+func NotifyEvents(r *widget.Root, n *notify.Notifier, fn func(notify.Event))
+type Badge struct
+func (b *Badge) Close() error
+func (b *Badge) SetCount(n int) error
+func (b *Badge) SetProgress(p float64) error
+func (b *Badge) SetUrgent(on bool) error
+type BadgeOptions struct
+field BadgeOptions.DesktopID string
+type Options struct
+field Options.AttentionIcon string
+field Options.AttentionImage image.Image
+field Options.ID string
+field Options.Icon string
+field Options.Image image.Image
+field Options.Menu []*widget.MenuItem
+field Options.OnActivate func()
+field Options.OnReady func(err error)
+field Options.OnScroll func(delta int, horizontal bool)
+field Options.OnSecondaryActivate func()
+field Options.PollEvery time.Duration
+field Options.Status Status
+field Options.Template bool
+field Options.Title string
+field Options.Tooltip string
+field Options.WaitForHost bool
+type Status = systray.Status
+type Tray struct
+func (t *Tray) Close() error
+func (t *Tray) Menu() []*widget.MenuItem
+func (t *Tray) SetAttention(name string, img image.Image)
+func (t *Tray) SetIcon(name string)
+func (t *Tray) SetImage(img image.Image, template bool)
+func (t *Tray) SetMenu(items []*widget.MenuItem)
+func (t *Tray) SetStatus(s Status)
+func (t *Tray) SetTitle(title string)
+func (t *Tray) SetTooltip(text string)
+func (t *Tray) Update()
+
+== radui/widget/updateprompt (experimental)
+const Available State
+const DefaultNotesHeight = 240
+const Dismissed State
+const Downloading State
+const Failed State
+const Ready State
+func New(root *widget.Root, rel *update.Release, opt *Options) *Flow
+func Watch(ctx context.Context, root *widget.Root, c *update.Checker, opt *Options, show func(*Flow))
+func WhatsNew(root *widget.Root, trial update.Trial, running string, opt *Options) bool
+type Flow struct
+func (f *Flow) Banner() *widget.Banner
+func (f *Flow) Cancel()
+func (f *Flow) Err() error
+func (f *Flow) Install()
+func (f *Flow) Later()
+func (f *Flow) Message() string
+func (f *Flow) Release() *update.Release
+func (f *Flow) Restart() error
+func (f *Flow) ShowDialog()
+func (f *Flow) Skip()
+func (f *Flow) State() State
+type Options struct
+field Options.Checker *update.Checker
+field Options.Install func(ctx context.Context, progress func(done, total int64)) error
+field Options.NotesHeight float64
+field Options.OnLater func()
+field Options.OnSkip func(version string)
+field Options.OnState func(State)
+field Options.Restart func() error
+field Options.Strings Strings
+type State uint8
+func (s State) String() string
+type Strings struct
+field Strings.Available string
+field Strings.Cancel string
+field Strings.Close string
+field Strings.DownloadTitle string
+field Strings.Downloading string
+field Strings.Failed string
+field Strings.FailedTitle string
+field Strings.Install string
+field Strings.Later string
+field Strings.Managed string
+field Strings.OpenFailed string
+field Strings.OpenPage string
+field Strings.Progress string
+field Strings.Ready string
+field Strings.ReadyTitle string
+field Strings.ReleaseNotes string
+field Strings.Restart string
+field Strings.Retry string
+field Strings.Skip string
+field Strings.Title string
+field Strings.WhatsNew string
+
+== radui/widget/videoview (experimental)
+func New(src Source) *View
+type PictureSubtitler interface
+method PictureSubtitler.Pictures() (s *subtitle.Screen, stays time.Duration)
+type Source interface
+method Source.Frame() *video.Frame
+method Source.NextFrame() (time.Duration, bool)
+method Source.Watch(fn func()) (stop func())
+type Subtitler interface
+method Subtitler.Cues() (cues []subtitle.Cue, stays time.Duration)
+type View struct
+field View.AllowSleep bool
+func (v *View) Attached()
+field View.Background gfx.Color
+embedded View.Base widget.Base
+func (v *View) Detached()
+func (v *View) Event(e widget.Event) bool
+field View.Fit widget.Fit
+func (v *View) Measure(c widget.Constraints) widget.Size
+field View.OnPixels func(w, h int)
+field View.OnPointer func(*widget.PointerEvent) bool
+func (v *View) Paint(p *widget.Painter)
+func (v *View) PictureRect() gfx.Rect
+field View.Place func(picture widget.Size) gfx.Rect
+func (v *View) SetSource(src Source)
+func (v *View) Show(s *gfx.Surface)
+func (v *View) Source() Source
+field View.TextBottom float64
+field View.TextScale float64
+func (v *View) ThemeChanged()
+
+== radui/widget/widgettest
+const UpdateEnv = "RADUI_UPDATE_GOLDEN"
+func Compare(want, got image.Image, tol Tolerance) error
+func Golden(tb testing.TB, got image.Image, path string, tol Tolerance)
+func New(tb testing.TB, content widget.Widget, opt *Options) *Harness
+func Theme(s widget.Scheme) (*widget.Theme, error)
+type Element struct
+func (e *Element) Bounds() gfx.Rect
+func (e *Element) Caret() int
+func (e *Element) Center() (x, y float64)
+func (e *Element) Checked() bool
+func (e *Element) Click()
+func (e *Element) Description() string
+func (e *Element) Do(action a11y.Action)
+func (e *Element) DoubleClick()
+func (e *Element) Enabled() bool
+func (e *Element) Exists() bool
+func (e *Element) Focus()
+func (e *Element) Focused() bool
+func (e *Element) Has(s a11y.State) bool
+func (e *Element) ID() uint64
+func (e *Element) Name() string
+func (e *Element) Node() *a11y.Node
+func (e *Element) Role() a11y.Role
+func (e *Element) Selected() bool
+func (e *Element) Selection() (start, end int)
+func (e *Element) Text() string
+func (e *Element) Type(s string)
+func (e *Element) Value() float64
+func (e *Element) Widget() widget.Widget
+type Harness struct
+func (h *Harness) Advance(d time.Duration)
+func (h *Harness) Click(x, y float64)
+func (h *Harness) Cursor() window.Cursor
+func (h *Harness) DoubleClick(x, y float64)
+func (h *Harness) Drag(x0, y0, x1, y1 float64, steps int)
+func (h *Harness) Find(role a11y.Role, name string) *Element
+func (h *Harness) FindAll(role a11y.Role, name string) []*Element
+func (h *Harness) Focused() *Element
+func (h *Harness) Frame()
+func (h *Harness) Golden(path string, tol Tolerance)
+func (h *Harness) IME(ev window.IMEEvent)
+func (h *Harness) Image() *image.RGBA
+func (h *Harness) KeyDown(k window.Key, mods window.Mods)
+func (h *Harness) KeyUp(k window.Key, mods window.Mods)
+func (h *Harness) MouseDown(b window.Button, x, y float64)
+func (h *Harness) MouseUp(b window.Button, x, y float64)
+func (h *Harness) Move(x, y float64)
+func (h *Harness) Now() time.Time
+func (h *Harness) Pixel(x, y float64) color.RGBA
+func (h *Harness) Press(k window.Key, mods window.Mods)
+func (h *Harness) Resize(w, ht int)
+func (h *Harness) RightClick(x, y float64)
+func (h *Harness) Root() *widget.Root
+func (h *Harness) Scroll(x, y, dx, dy float64)
+func (h *Harness) Send(ev window.Event)
+func (h *Harness) Settle(maxFrames int) bool
+func (h *Harness) Size() (w, ht int)
+func (h *Harness) TextInput() (window.TextInputSpec, bool)
+func (h *Harness) Tree() *a11y.Tree
+func (h *Harness) Type(s string)
+type Options struct
+field Options.FrameInterval time.Duration
+field Options.Height int
+field Options.Locale string
+field Options.Scale float64
+field Options.Start time.Time
+field Options.Theme *widget.Theme
+field Options.Width int
+type Tolerance struct
+field Tolerance.Channel uint8
+field Tolerance.Pixels int

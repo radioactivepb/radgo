@@ -1,0 +1,230 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radlib/video (experimental)
+const ChromaCenter ChromaSite
+const ChromaLeft ChromaSite
+const ChromaTopLeft ChromaSite
+const ChromaUnknown ChromaSite
+const GBR Format
+const GBRP10 Format
+const GBRP12 Format
+const Gray Format
+const GrayP10 Format
+const GrayP12 Format
+const I420 Format
+const I420P10 Format
+const I420P12 Format
+const I422 Format
+const I422P10 Format
+const I422P12 Format
+const I440 Format
+const I440P10 Format
+const I440P12 Format
+const I444 Format
+const I444P10 Format
+const I444P12 Format
+const NV12 Format
+const P010 Format
+var ErrFrame = errors.New("video: bad frame")
+func NewFrame(format Format, w, h int) (*Frame, error)
+type Canvas interface
+embedded Canvas gfx.Canvas
+method Canvas.DrawVideo(f *Frame, dst gfx.Rect)
+type ChromaSite uint8
+type Format uint8
+func (f Format) Bits() int
+func (f Format) PlaneSize(i, w, h int) (rowBytes, rows int)
+func (f Format) Planes() int
+func (f Format) SampleBytes() int
+func (f Format) String() string
+func (f Format) Valid() bool
+type Frame struct
+func (f *Frame) Check() error
+field Frame.Chroma ChromaSite
+field Frame.Color media.ColorInfo
+func (f *Frame) DisplaySize() (w, h int)
+func (f *Frame) Draw(c gfx.Canvas, dst gfx.Rect)
+func (f *Frame) DrawTo(s *gfx.Surface)
+field Frame.Duration time.Duration
+field Frame.Format Format
+field Frame.Height int
+field Frame.Key bool
+func (f *Frame) Load() error
+field Frame.OnLoad func(*Frame) error
+field Frame.OnRelease func(*Frame)
+field Frame.Planes [3][]byte
+func (f *Frame) Release()
+field Frame.RenderHeight int
+field Frame.RenderWidth int
+func (f *Frame) Retain()
+field Frame.Stride [3]int
+field Frame.Time time.Duration
+field Frame.Width int
+
+== radlib/video/av1
+const DefaultMaxPixels = 1 << 28
+const InterFrame = 1
+const IntraOnlyFrame = 2
+const KeyFrame = 0
+const SwitchFrame = 3
+var ErrInvalid = errors.New("av1: invalid bitstream")
+var ErrTooLarge = errors.New("av1: frame exceeds the pixel limit")
+var ErrUnsupported = errs.Unsupported("av1: unsupported feature")
+func ParseSequenceHeader(b []byte) (*SequenceHeader, error)
+type Decoder struct
+func (d *Decoder) Decode(data []byte) ([]*Frame, error)
+func (d *Decoder) Drain() ([]*Frame, error)  (experimental)
+field Decoder.MaxPixels int
+field Decoder.OperatingPoint int
+func (d *Decoder) Push(data []byte, tag int64) ([]*Frame, error)  (experimental)
+field Decoder.Threads int  (experimental)
+type Frame struct
+field Frame.BitDepth int
+field Frame.CStride int
+field Frame.ChromaSamplePosition int
+field Frame.Color media.ColorInfo
+field Frame.ColorPrimaries int
+field Frame.Existing bool
+field Frame.FrameType int
+field Frame.FullRange bool
+field Frame.Height int
+field Frame.MatrixCoefficients int
+field Frame.Monochrome bool
+field Frame.Planes [3][]byte  (experimental)
+func (f *Frame) Release()  (experimental)
+field Frame.RenderHeight int
+field Frame.RenderWidth int
+field Frame.Strides [3]int
+field Frame.SubsamplingX int
+field Frame.SubsamplingY int
+field Frame.Tag int64
+field Frame.TransferCharacteristics int
+field Frame.U []uint16
+field Frame.V []uint16
+field Frame.Width int
+field Frame.Y []uint16
+field Frame.YStride int
+type SequenceHeader struct
+field SequenceHeader.BitDepth int
+field SequenceHeader.ChromaSamplePosition int
+field SequenceHeader.ColorPrimaries int
+field SequenceHeader.FilmGrainPresent bool
+field SequenceHeader.FullRange bool
+field SequenceHeader.MatrixCoefficients int
+field SequenceHeader.MaxHeight int
+field SequenceHeader.MaxWidth int
+field SequenceHeader.Monochrome bool
+field SequenceHeader.Profile int
+field SequenceHeader.ReducedStillPicture bool
+field SequenceHeader.StillPicture bool
+field SequenceHeader.SubsamplingX int
+field SequenceHeader.SubsamplingY int
+field SequenceHeader.TransferCharacteristics int
+
+== radlib/video/decode (experimental)
+const DefaultMaxPixels = 1 << 26
+var ErrClosed = errors.New("decode: the decoder is closed")
+var ErrData = errors.New("decode: damaged video")
+var ErrLost = errors.New("decode: the decoder is lost")
+var ErrTooLarge = errors.New("decode: the picture is too large")
+var ErrUnsupported = errs.Unsupported("decode: no decoder for this video")
+func Components() []Component
+func Open(t media.Track, o *Options) (*Decoder, error)
+type Component struct
+func (c Component) Check() error
+field Component.Codecs []string
+field Component.Credit string
+field Component.ID string
+field Component.License string
+field Component.Name string
+type Decoder struct
+func (d *Decoder) Close() error
+func (d *Decoder) Decode(p media.Packet) ([]*video.Frame, error)
+func (d *Decoder) Drain() ([]*video.Frame, error)
+func (d *Decoder) Info() Info
+func (d *Decoder) Reset() error
+type Info struct
+field Info.Hardware bool
+field Info.Name string
+type Options struct
+field Options.Allow func(id string) bool
+field Options.KeepOnCard bool
+field Options.MaxPixels int
+field Options.OnlyHardware bool
+field Options.OnlySoftware bool
+
+== radlib/video/mpeg2 (experimental)
+const DefaultMaxPixels = 1 << 26
+var ErrInvalid = errors.New("mpeg2: invalid data")
+var ErrTooLarge = errors.New("mpeg2: frame exceeds the pixel limit")
+var ErrUnsupported = errs.Unsupported("mpeg2: unsupported feature")
+type Decoder struct
+func (d *Decoder) Decode(data []byte) ([]*Frame, error)
+func (d *Decoder) Drain() ([]*Frame, error)
+field Decoder.MaxPixels int
+func (d *Decoder) Push(data []byte, tag int64) ([]*Frame, error)
+field Decoder.Threads int
+type Frame struct
+field Frame.Color media.ColorInfo
+field Frame.Damaged bool
+field Frame.Fields int
+field Frame.Height int
+field Frame.Interlaced bool
+field Frame.Planes [3][]byte
+func (f *Frame) Release()
+field Frame.RenderHeight int
+field Frame.RenderWidth int
+field Frame.Strides [3]int
+field Frame.SubsamplingX int
+field Frame.SubsamplingY int
+field Frame.Tag int64
+field Frame.TopFirst bool
+field Frame.Width int
+
+== radlib/video/vp8 (experimental)
+const DefaultMaxPixels = 1 << 26
+var ErrInvalid = errors.New("vp8: invalid data")
+var ErrTooLarge = errors.New("vp8: frame exceeds the pixel limit")
+var ErrUnsupported = errs.Unsupported("vp8: unsupported feature")
+type Decoder struct
+func (d *Decoder) Decode(data []byte) ([]*Frame, error)
+func (d *Decoder) Drain() ([]*Frame, error)
+field Decoder.MaxPixels int
+func (d *Decoder) Push(data []byte, tag int64) ([]*Frame, error)
+field Decoder.Threads int
+type Frame struct
+field Frame.Color media.ColorInfo
+field Frame.Height int
+field Frame.Planes [3][]byte
+func (f *Frame) Release()
+field Frame.RenderHeight int
+field Frame.RenderWidth int
+field Frame.Strides [3]int
+field Frame.Tag int64
+field Frame.Width int
+
+== radlib/video/vp9 (experimental)
+const DefaultMaxPixels = 1 << 26
+var ErrInvalid = errors.New("vp9: invalid data")
+var ErrTooLarge = errors.New("vp9: frame exceeds the pixel limit")
+var ErrUnsupported = errs.Unsupported("vp9: unsupported feature")
+type Decoder struct
+func (d *Decoder) Decode(data []byte) ([]*Frame, error)
+func (d *Decoder) Drain() ([]*Frame, error)
+field Decoder.MaxPixels int
+func (d *Decoder) Push(data []byte, tag int64) ([]*Frame, error)
+field Decoder.Threads int
+type Frame struct
+field Frame.BitDepth int
+field Frame.Color media.ColorInfo
+field Frame.Height int
+field Frame.Planes [3][]byte
+func (f *Frame) Release()
+field Frame.RenderHeight int
+field Frame.RenderWidth int
+field Frame.Strides [3]int
+field Frame.SubsamplingX int
+field Frame.SubsamplingY int
+field Frame.Tag int64
+field Frame.Width int

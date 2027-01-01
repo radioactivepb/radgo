@@ -1,0 +1,2660 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radlib/sys/appctl (experimental)
+const DefaultTimeout = 10 * time.Second
+var ErrNoApp
+var ErrRefused = errors.New("appctl: the request was refused")
+func AskQuit(ctx context.Context, p proc.Process) error
+func BringToFront(ctx context.Context, p proc.Process) error
+
+== radlib/sys/assoc
+var ErrDefaults
+var ErrNotBundled
+var ErrUnsupported = errs.Unsupported("assoc: not supported on this system")
+func CheckAllUsers(t Types) error  (experimental)
+func CheckWindows(t Types) error
+func Default(mime string) (string, error)
+func Handlers(mime string) ([]Handler, error)
+func HandlersForFile(path string) ([]Handler, error)
+func IsDefault(app App, t Types) (bool, error)
+func MIMEPackage(types []FileType) []byte
+func NewReceiver() (*Receiver, error)
+func Open(ctx context.Context, target string) error
+func OpenWith(ctx context.Context, h Handler, targets ...string) error
+func Register(ctx context.Context, app App, t Types) error
+func RegisterAllUsers(ctx context.Context, app App, t Types) error  (experimental)
+func Reveal(ctx context.Context, paths ...string) error
+func ShowDefaultAppsSettings(ctx context.Context) error
+func Targets(args []string, dir string) (urls []*url.URL, files []string)
+func Unregister(ctx context.Context, app App) error
+func UnregisterAllUsers(ctx context.Context, app App) error  (experimental)
+type App struct
+field App.Exec []string
+field App.ID string
+field App.Icon string
+field App.Name string
+type FileType struct
+field FileType.Description string
+field FileType.Icon string
+field FileType.MIME string
+field FileType.Patterns []string
+field FileType.UTI string
+type Handler struct
+field Handler.Default bool
+field Handler.ID string
+field Handler.Icon string
+field Handler.Name string
+type Receiver struct
+func (r *Receiver) Close() error
+func (r *Receiver) Poll() (urls, files []string)
+type Types struct
+field Types.Files []FileType
+field Types.Schemes []string
+
+== radlib/sys/atomicfile
+var ErrNotRegular = errors.New("atomicfile: target is not a regular file")
+func Create(name string, o *Options) (*File, error)
+func Rename(src, name string, o *Options) error
+func RenameNoReplace(ctx context.Context, src, dst string) error  (experimental)
+func WriteFile(name string, data []byte, o *Options) error
+type File struct
+func (f *File) Abort() error
+func (f *File) Commit() error
+func (f *File) Name() string
+func (f *File) ReadFrom(r io.Reader) (int64, error)
+func (f *File) Write(p []byte) (int, error)
+func (f *File) WriteString(s string) (int, error)
+type Options struct
+field Options.Backup bool
+field Options.Perm fs.FileMode
+
+== radlib/sys/autostart
+var ErrUnsupported = errs.Unsupported("autostart: not supported on this system")
+func Disable(ctx context.Context, id string) error
+func Enable(ctx context.Context, a App) error
+func Enabled(id string) (bool, error)
+type App struct
+field App.Args []string
+field App.Exec []string
+field App.ID string
+field App.Icon string
+field App.Name string
+field App.Reason string
+
+== radlib/sys/dbus
+const DefaultMaxMessage = 1 << 20
+const ErrNameFailed = "org.freedesktop.DBus.Error.Failed"
+const ErrNameInvalidArgs = "org.freedesktop.DBus.Error.InvalidArgs"
+const ErrNameLimitsExceeded = "org.freedesktop.DBus.Error.LimitsExceeded"
+const ErrNameNameHasNoOwner = "org.freedesktop.DBus.Error.NameHasNoOwner"
+const ErrNamePropertyReadOnly = "org.freedesktop.DBus.Error.PropertyReadOnly"
+const ErrNameServiceUnknown = "org.freedesktop.DBus.Error.ServiceUnknown"
+const ErrNameUnknownInterface = "org.freedesktop.DBus.Error.UnknownInterface"
+const ErrNameUnknownMethod = "org.freedesktop.DBus.Error.UnknownMethod"
+const ErrNameUnknownObject = "org.freedesktop.DBus.Error.UnknownObject"
+const ErrNameUnknownProperty = "org.freedesktop.DBus.Error.UnknownProperty"
+const Error = 3
+const FlagNoReply = 1
+const MaxDepth = 64
+const MethodCall = 1
+const MethodReturn = 2
+const NameFlagAllowReplacement = 1
+const NameFlagDoNotQueue = 4
+const NameFlagReplaceExisting = 2
+const NameReplyAlreadyOwner = 4
+const NameReplyExists = 3
+const NameReplyInQueue = 2
+const NameReplyPrimaryOwner = 1
+const ProtocolMaxMessage = 1 << 27
+const Signal = 4
+var ErrClosed = errors.New("dbus: connection closed")
+var ErrNotUnixSocket = errors.New("dbus: peer credentials need a Unix socket")
+var ErrTooLarge = errors.New("dbus: message too large")
+func Dial() (*Conn, error)
+func DialAddr(network, addr string) (*Conn, error)
+func DialContext(ctx context.Context, network, addr string) (*Conn, error)
+func DialSystem() (*Conn, error)
+func NewClient(conn *Conn) *Client
+func NoService(err error) bool
+func ParseAddress(a string) (network, addr string, err error)
+func SessionBusAddress() (network, addr string, err error)
+func SessionClient() (*Client, error)
+func SessionClientContext(ctx context.Context) (*Client, error)
+func SignatureOf(v any) (string, error)
+func SystemBusAddress() (network, addr string, err error)
+func SystemClient() (*Client, error)
+func SystemClientContext(ctx context.Context) (*Client, error)
+type CallError struct
+func (e *CallError) Error() string
+field CallError.Message string
+field CallError.Name string
+type Client struct
+func (c *Client) Call(ctx context.Context, dest, path, iface, member, sig string, args ...any) ([]any, error)
+func (c *Client) CallNoReply(dest, path, iface, member, sig string, args ...any) error
+func (c *Client) Close() error
+func (c *Client) Conn() *Conn
+func (c *Client) Done() <-chan struct{}
+func (c *Client) Emit(path, iface, member, sig string, args ...any) error
+func (c *Client) EmitPropertiesChanged(path, iface string, changed map[string]any, invalidated []string) error
+func (c *Client) Export(path, name string, iface *Interface)
+func (c *Client) GetAllProperties(ctx context.Context, dest, path, iface string) (map[string]any, error)
+func (c *Client) GetProperty(ctx context.Context, dest, path, iface, prop string) (any, error)
+func (c *Client) Name() string
+func (c *Client) NameHasOwner(ctx context.Context, name string) (bool, error)
+func (c *Client) ReleaseName(ctx context.Context, name string) error
+func (c *Client) RequestName(ctx context.Context, name string, flags uint32) (uint32, error)
+func (c *Client) SetProperty(ctx context.Context, dest, path, iface, prop string, v any) error
+func (c *Client) Subscribe(ctx context.Context, m Match, f func(*Message)) (cancel func(), err error)
+type Conn struct
+func (c *Conn) AddMatch(rule string) error
+func (c *Conn) Call(dest, path, iface, member, sig string, body func(*Msg), noReply bool) (uint32, error)
+func (c *Conn) CallValues(dest, path, iface, member, sig string, noReply bool, args ...any) (uint32, error)
+func (c *Conn) CanPassFiles() bool
+func (c *Conn) Close() error
+func (c *Conn) Drain()
+func (c *Conn) Emit(path, iface, member, sig string, body func(*Msg)) error
+func (c *Conn) EmitValues(path, iface, member, sig string, args ...any) error
+field Conn.MaxMessage int
+field Conn.Name string
+func (c *Conn) PeerUID() (int, error)
+func (c *Conn) Read() (*Message, error)
+func (c *Conn) Reply(m *Message, sig string, body func(*Msg)) error
+func (c *Conn) ReplyError(m *Message, name string) error
+func (c *Conn) ReplyErrorMessage(m *Message, name, msg string) error
+func (c *Conn) ReplyValues(m *Message, sig string, args ...any) error
+type Decoder struct
+func (d *Decoder) Align(n int)
+field Decoder.Err error
+func (d *Decoder) F64() float64
+func (d *Decoder) Sig() string
+func (d *Decoder) Str() string
+func (d *Decoder) U16() uint16
+func (d *Decoder) U32() uint32
+func (d *Decoder) U64() uint64
+func (d *Decoder) Value(sig string) (any, error)
+func (d *Decoder) Variant() (any, error)
+type Interface struct
+field Interface.Methods map[string]Method
+field Interface.Props map[string]Prop
+field Interface.Signals map[string]string
+type Match struct
+field Match.Arg0 string
+field Match.Iface string
+field Match.Member string
+field Match.Path string
+field Match.PathNamespace string
+field Match.Sender string
+type Message struct
+field Message.Body []byte
+func (m *Message) Decoder() *Decoder
+field Message.ErrorName string
+field Message.Files []*os.File
+field Message.Flags byte
+field Message.Iface string
+field Message.Member string
+field Message.Path string
+field Message.ReplySerial uint32
+field Message.Sender string
+field Message.Serial uint32
+field Message.Sig string
+field Message.Type byte
+func (m *Message) Values() ([]any, error)
+type Method struct
+field Method.Call func(m *Message, args []any) ([]any, error)
+field Method.In string
+field Method.Out string
+type Msg struct
+func (m *Msg) Align(n int)
+func (m *Msg) Array(elemAlign int, f func())
+func (m *Msg) Byte(v byte)
+func (m *Msg) Sig(s string)
+func (m *Msg) Str(s string)
+func (m *Msg) U16(v uint16)
+func (m *Msg) U32(v uint32)
+func (m *Msg) U64(v uint64)
+func (m *Msg) Value(sig string, v any) error
+func (m *Msg) Values(sig string, vs ...any) error
+type Prop struct
+field Prop.Get func() any
+field Prop.Set func(v any) error
+field Prop.Sig string
+type TooLargeError struct
+func (e *TooLargeError) Error() string
+field TooLargeError.Header *Message
+field TooLargeError.Size int64
+func (e *TooLargeError) Unwrap() error
+type Variant struct
+field Variant.Sig string
+field Variant.Value any
+
+== radlib/sys/dbusapp (experimental)
+const Interface = "org.freedesktop.Application"
+var ErrInvalidID = errors.New("dbusapp: invalid program ID")
+var ErrNameTaken = errors.New("dbusapp: bus name already taken")
+var ErrUnavailable = errors.New("dbusapp: no session bus")
+func ObjectPath(id string) string
+func Serve(ctx context.Context, id string, o *Options) (*App, error)
+type App struct
+func (a *App) Close() error
+type Options struct
+field Options.Bus *dbus.Client
+field Options.OnAction func(name string, params []any, p Platform)
+field Options.OnActivate func(p Platform)
+field Options.OnOpen func(uris []string, p Platform)
+type Platform struct
+field Platform.ActivationToken string
+field Platform.Data map[string]any
+
+== radlib/sys/dirs
+const Apart Relation
+const Desktop Folder = "DESKTOP"
+const Documents Folder = "DOCUMENTS"
+const Downloads Folder = "DOWNLOAD"
+const Holds Relation
+const Inside Relation
+const Music Folder = "MUSIC"
+const Pictures Folder = "PICTURES"
+const Public Folder = "PUBLICSHARE"
+const Same Relation
+const Templates Folder = "TEMPLATES"
+const Unknown Relation
+const Videos Folder = "VIDEOS"
+var Folders
+func Compare(a, b string) (Relation, error)
+func Default() *Dirs
+func Ensure(dir string) (string, error)
+func EnsurePrivate(dir string) (string, error)
+func New(goos string, getenv func(string) string, home string, read func(string) ([]byte, error), uid int) *Dirs
+type App struct
+func (a App) CacheDir() string
+func (a App) CacheFile(name string) string
+func (a App) ConfigDir() string
+func (a App) ConfigFile(name string) string
+func (a App) ConfigPaths(name string) []string
+func (a App) DataDir() string
+func (a App) DataFile(name string) string
+func (a App) DataPaths(name string) []string
+func (a App) FindConfig(name string) (string, bool)
+func (a App) FindData(name string) (string, bool)
+func (a App) LogDir() string
+func (a App) RuntimeDir() string
+func (a App) StateDir() string
+func (a App) StateFile(name string) string
+type Dirs struct
+func (d *Dirs) App(name string) App
+func (d *Dirs) AppID(reverseDNS, short string) App
+func (d *Dirs) BinHome() string
+func (d *Dirs) CacheHome() string
+func (d *Dirs) ConfigDirs() []string
+func (d *Dirs) ConfigHome() string
+func (d *Dirs) DataDirs() []string
+func (d *Dirs) DataHome() string
+func (d *Dirs) Home() string
+func (d *Dirs) LogHome() string
+func (d *Dirs) RuntimeDir() (dir string, ok bool)
+func (d *Dirs) StateHome() string
+func (d *Dirs) TempRuntimeDir(app string) string
+func (d *Dirs) User(f Folder) string
+type Folder string
+type Relation int
+func (r Relation) String() string
+
+== radlib/sys/elevate (experimental)
+const DefaultIdleTimeout = 2 * time.Minute
+const DefaultMaxArgs = 4096
+const DefaultMaxLifetime = time.Hour
+const DefaultMaxMessage = 64 << 10
+const HelperArg = privilege.HelperArg
+var ErrCancelled = errors.New("elevate: the user cancelled the request")
+var ErrClosed = errors.New("elevate: helper closed")
+var ErrDenied = errors.New("elevate: not authorized")
+var ErrInsecurePath
+var ErrNotElevated
+var ErrTooLarge = errors.New("elevate: message too large")
+var ErrUnsafeEnv
+var ErrUnsupported = errs.Unsupported("elevate: not supported on this system")
+var ErrVersion
+func CheckFolder(p string) error
+func CheckPath(p string) error
+func IsElevated() bool
+func IsHelper(args []string) bool
+func Serve(ctx context.Context, s *Server) error
+func Start(ctx context.Context, opt *Options) (*Helper, error)
+type Caller struct
+field Caller.SID string
+field Caller.UID int
+type Handler func(ctx context.Context, r *Request) (any, error)
+type Helper struct
+func (h *Helper) Call(ctx context.Context, cmd string, args, reply any, progress func(done, total int64)) error
+func (h *Helper) Close() error
+func (h *Helper) PID() int
+type Options struct
+field Options.Args []string
+field Options.MaxMessage int
+field Options.Path string
+field Options.Prompt string
+field Options.Window uintptr
+type PathError struct
+func (e *PathError) Error() string
+field PathError.Path string
+field PathError.Reason string
+func (e *PathError) Unwrap() error
+type RemoteError struct
+field RemoteError.Cmd string
+func (e *RemoteError) Error() string
+field RemoteError.Msg string
+type Request struct
+func (r *Request) Caller() Caller
+func (r *Request) Cmd() string
+func (r *Request) Decode(v any) error
+func (r *Request) Progress(done, total int64)
+type Server struct
+field Server.CheckArgs func(args []string) error
+field Server.Commands map[string]Handler
+field Server.IdleTimeout time.Duration
+field Server.MaxLifetime time.Duration
+field Server.MaxMessage int
+
+== radlib/sys/ffi (experimental)
+const MaxCallbacks = 1024  [linux/amd64 linux/arm64 linux/386 darwin]
+const RTLD_DEFAULT = Library(0)  [linux/amd64 linux/arm64 linux/386]
+const RTLD_DEFAULT = Library(^uintptr(1))  [darwin]
+const RTLD_GLOBAL = 0x100  [linux/amd64 linux/arm64 linux/386]
+const RTLD_GLOBAL = 0x8  [darwin]
+const RTLD_LAZY = 0x1  [linux/amd64 linux/arm64 linux/386 darwin]
+const RTLD_LOCAL = 0x0  [linux/amd64 linux/arm64 linux/386]
+const RTLD_LOCAL = 0x4  [darwin]
+const RTLD_NOW = 0x2  [linux/amd64 linux/arm64 linux/386 darwin]
+var ErrNoLoader  [linux/amd64 linux/arm64 linux/386]
+var ErrTooManyCallbacks = errors.New("ffi: too many callbacks")  [linux/amd64 linux/arm64 linux/386 darwin]
+func CString(s string) []byte  [linux/amd64 linux/arm64 linux/386 darwin]
+func Call(fn uintptr, args ...uintptr) uintptr  [linux/amd64 linux/arm64 linux/386 darwin]
+func Deref(p uintptr) uintptr  [linux/amd64 linux/arm64 linux/386 darwin]
+func GoString(p uintptr) string  [linux/amd64 linux/arm64 linux/386 darwin]
+func NewCallback(fn func(*CallbackArgs)) (*Callback, error)  [linux/amd64 linux/arm64 linux/386 darwin]
+func Open(path string, mode int) (Library, error)  [linux/amd64 linux/arm64 linux/386 darwin]
+func SetStubNotify(fn, a0, a1, a2, a3 uintptr)  [darwin]
+func SetStubReply(sel uintptr, r StubReply) error  [darwin]
+func SetStubTrigger(sel, fn, a0, a1, a2, a3 uintptr)  [darwin]
+func Stub() (uintptr, error)  [darwin]
+func StubCalls() (calls []StubCall, lost int)  [darwin]
+type Callback struct  [linux/amd64 linux/arm64 linux/386 darwin]
+func (c *Callback) Addr() uintptr  [linux/amd64 linux/arm64 linux/386 darwin]
+func (c *Callback) Err() error  [linux/amd64 linux/arm64 linux/386 darwin]
+func (c *Callback) Free()  [linux/amd64 linux/arm64 linux/386 darwin]
+type CallbackArgs struct  [linux/amd64 linux/arm64 linux/386 darwin]
+field CallbackArgs.F [4]float64  [linux/amd64 linux/arm64 linux/386 darwin]
+func (a *CallbackArgs) Float32(i int) float32  [linux/amd64 linux/arm64 linux/386 darwin]
+field CallbackArgs.Floats [8]float64  [linux/amd64 linux/arm64 linux/386 darwin]
+func (a *CallbackArgs) Int(i int) uintptr  [linux/amd64 linux/arm64 linux/386 darwin]
+field CallbackArgs.Ints [8]uintptr  [linux/amd64 linux/arm64 linux/386 darwin]
+func (a *CallbackArgs) Ptr(i int) unsafe.Pointer  [linux/amd64 linux/arm64 linux/386 darwin]
+field CallbackArgs.R0 uintptr  [linux/amd64 linux/arm64 linux/386 darwin]
+field CallbackArgs.R1 uintptr  [linux/amd64 linux/arm64 linux/386 darwin]
+func (a *CallbackArgs) SetFloat32Result(v float32)  [linux/amd64 linux/arm64 linux/386 darwin]
+func (a *CallbackArgs) Stack(i int) uintptr  [linux/amd64 linux/arm64 linux/386 darwin]
+type CallbackPanic struct  [linux/amd64 linux/arm64 linux/386 darwin]
+func (p *CallbackPanic) Error() string  [linux/amd64 linux/arm64 linux/386 darwin]
+field CallbackPanic.Stack []byte  [linux/amd64 linux/arm64 linux/386 darwin]
+field CallbackPanic.Value any  [linux/amd64 linux/arm64 linux/386 darwin]
+type Frame struct  [linux/amd64 linux/arm64 linux/386 darwin]
+func (f *Frame) Bool(v bool) *Frame  [linux/amd64 linux/arm64 linux/386 darwin]
+func (f *Frame) Call(fn uintptr) error  [linux/amd64 linux/arm64 linux/386 darwin]
+func (f *Frame) Errno() syscall.Errno  [linux/amd64 linux/arm64 linux/386]
+field Frame.F [4]float64  [linux/amd64 linux/arm64 linux/386 darwin]
+func (f *Frame) Float(v float64) *Frame  [linux/amd64 linux/arm64 linux/386 darwin]
+func (f *Frame) Float32(v float32) *Frame  [linux/amd64 linux/arm64 linux/386 darwin]
+func (f *Frame) Float32Result() float32  [linux/amd64 linux/arm64 linux/386 darwin]
+func (f *Frame) IndirectResult(p unsafe.Pointer) *Frame  [linux/arm64]
+func (f *Frame) Int(v uintptr) *Frame  [linux/amd64 linux/arm64 linux/386 darwin]
+func (f *Frame) Int32(v int32) *Frame  [linux/amd64 linux/arm64 linux/386 darwin]
+func (f *Frame) Int32Result() int32  [linux/amd64 linux/arm64 linux/386 darwin]
+func (f *Frame) Int64(v int64) *Frame  [linux/amd64 linux/arm64 linux/386]
+func (f *Frame) Int64Result() int64  [linux/amd64 linux/arm64 linux/386]
+func (f *Frame) Ptr(p unsafe.Pointer) *Frame  [linux/amd64 linux/arm64 linux/386 darwin]
+field Frame.R0 uintptr  [linux/amd64 linux/arm64 linux/386 darwin]
+field Frame.R1 uintptr  [linux/amd64 linux/arm64 linux/386 darwin]
+func (f *Frame) Reset()  [linux/amd64 linux/arm64 linux/386 darwin]
+func (f *Frame) Stack(v uintptr) *Frame  [linux/amd64 linux/arm64 linux/386 darwin]
+func (f *Frame) Uint32(v uint32) *Frame  [linux/amd64 linux/arm64 linux/386 darwin]
+func (f *Frame) Uint32Result() uint32  [linux/amd64 linux/arm64 linux/386 darwin]
+type Library uintptr  [linux/amd64 linux/arm64 linux/386 darwin]
+func (l Library) MustSym(name string) uintptr  [linux/amd64 linux/arm64 linux/386 darwin]
+func (l Library) Sym(name string) (uintptr, error)  [linux/amd64 linux/arm64 linux/386 darwin]
+type StubCall struct  [darwin]
+field StubCall.Floats [8]float64  [darwin]
+field StubCall.Ints [8]uintptr  [darwin]
+type StubReply struct  [darwin]
+field StubReply.Copy uint8  [darwin]
+field StubReply.F [4]float64  [darwin]
+field StubReply.R0 uintptr  [darwin]
+field StubReply.R1 uintptr  [darwin]
+field StubReply.Record bool  [darwin]
+field StubReply.Retain uint8  [darwin]
+field StubReply.Stret bool  [darwin]
+
+== radlib/sys/ffi/dynlink (experimental)
+var Verified = []string{"go1.24", "go1.25", "go1.26", "go1.27"}  [linux/amd64 linux/arm64 linux/386]
+
+== radlib/sys/fileop (experimental)
+const Cancel Resolution
+const DefaultBufferSize = 1 << 20
+const KeepBoth Resolution
+const Replace Resolution
+const Skip Resolution
+var ErrIntoItself
+var ErrLinkToReplaced
+var ErrNotMovable
+var ErrSourceChanged = errors.New("fileop: source changed while it was moved")
+func Copy(ctx context.Context, srcs []string, destDir string, opt *Options) error
+func Move(ctx context.Context, srcs []string, destDir string, opt *Options) error
+func Remove(ctx context.Context, paths []string, opt *Options) error
+func UniqueName(p string) string
+type Options struct
+field Options.BufferSize int
+field Options.OnConflict func(dst string, isDir bool) (res Resolution, applyAll bool)
+field Options.OnProgress func(Progress)
+type Progress struct
+field Progress.BytesDone int64
+field Progress.BytesTotal int64
+field Progress.FilesDone int
+field Progress.FilesTotal int
+field Progress.Name string
+type Resolution int
+
+== radlib/sys/flock
+const Exclusive Mode
+const Shared Mode
+var ErrLocked = errors.New("flock: file is locked")
+func Lock(f *os.File, mode Mode) error
+func LockContext(ctx context.Context, f *os.File, mode Mode) error
+func TryLock(f *os.File, mode Mode) error
+func Unlock(f *os.File) error
+type Mode int
+func (m Mode) String() string
+
+== radlib/sys/fswatch
+const Chmod Op
+const Create Op
+const Remove Op
+const Rename Op
+const Write Op
+var ErrClosed = errors.New("fswatch: watcher is closed")
+var ErrOverflow = errors.New("fswatch: events were lost")
+func New(o *Options) (*Watcher, error)
+type Event struct
+field Event.From string
+field Event.IsDir bool
+field Event.Name string
+field Event.Op Op
+func (e Event) String() string
+type Op uint32
+func (o Op) Has(x Op) bool
+func (o Op) String() string
+type Options struct
+field Options.Debounce time.Duration
+field Options.PollInterval time.Duration
+type Watcher struct
+func (w *Watcher) Add(path string) error
+func (w *Watcher) AddRecursive(path string) error
+func (w *Watcher) Close() error
+field Watcher.Errors <-chan error
+field Watcher.Events <-chan Event
+func (w *Watcher) Ignore(patterns ...string) error
+func (w *Watcher) Remove(path string) error
+func (w *Watcher) Suppress(path string, d time.Duration)
+
+== radlib/sys/hotkey (experimental)
+var ErrBadKeys = errors.New("hotkey: cannot parse keys")
+var ErrInUse = errors.New("hotkey: key combination already in use")
+var ErrUnavailable = errors.New("hotkey: global shortcuts are not available")
+func Register(ctx context.Context, o *Options, keys ...Hotkey) (*Manager, error)
+type Binding struct
+field Binding.ID string
+field Binding.Keys string
+type Event struct
+field Event.ActivationToken string
+field Event.ID string
+field Event.Pressed bool
+field Event.Time time.Time
+type Hotkey struct
+field Hotkey.Description string
+field Hotkey.ID string
+field Hotkey.Keys string
+type Manager struct
+func (m *Manager) Bindings() []Binding
+func (m *Manager) Close() error
+func (m *Manager) Configure(ctx context.Context, parent string) error
+func (m *Manager) Events() <-chan Event
+func (m *Manager) HandleEvent(nsEvent uintptr) bool
+type Options struct
+field Options.AppID string
+field Options.Parent string
+
+== radlib/sys/icontheme
+const DefaultMaxFileSize = 8 << 20
+const MaxInheritDepth = 16
+var ErrNotFound = errors.New("icontheme: icon not found")
+var ErrTooLarge = errors.New("icontheme: file too large")
+func SearchPath() []string
+func UserTheme(ctx context.Context) string
+type Theme struct
+func (t *Theme) Find(name string, size, scale int) (string, error)
+func (t *Theme) FindAny(names []string, size, scale int) (string, error)
+func (t *Theme) Load(name string, size, scale int) (data []byte, path string, err error)
+field Theme.MaxFileSize int64
+field Theme.Name string
+field Theme.Path []string
+func (t *Theme) Refresh()
+
+== radlib/sys/idle
+var ErrUnsupported = errs.Unsupported("idle: not available on this system")
+func Locked(ctx context.Context) (bool, error)
+func Time(ctx context.Context) (time.Duration, error)
+func Watch(ctx context.Context, threshold time.Duration) (<-chan Event, error)
+type Event struct
+field Event.For time.Duration
+field Event.Idle bool
+field Event.Locked bool
+
+== radlib/sys/keyring
+const DefaultCallTimeout = 25 * time.Second
+var ErrClosed = errors.New("keyring: closed")
+var ErrDismissed = errors.New("keyring: prompt dismissed")
+var ErrNotFound = errors.New("keyring: secret not found")
+var ErrPlain
+var ErrTooLarge = errors.New("keyring: secret too large for this keyring")
+var ErrUnavailable = errors.New("keyring: no Secret Service")
+func Open(ctx context.Context, o *Options) (*Keyring, error)
+func OpenAddr(ctx context.Context, address string, o *Options) (*Keyring, error)
+type Error struct
+func (e *Error) Error() string
+field Error.Message string
+field Error.Name string
+type Item struct
+field Item.Attributes map[string]string
+field Item.Created time.Time
+field Item.Label string
+field Item.Locked bool
+field Item.Modified time.Time
+field Item.Path string
+type Keyring struct
+func (k *Keyring) Close() error
+func (k *Keyring) Delete(ctx context.Context, attrs map[string]string) (int, error)
+func (k *Keyring) DeletePassword(ctx context.Context, service, user string) error
+func (k *Keyring) Encrypted() bool
+func (k *Keyring) Get(ctx context.Context, attrs map[string]string) ([]byte, error)
+func (k *Keyring) GetPassword(ctx context.Context, service, user string) (string, error)
+func (k *Keyring) Search(ctx context.Context, attrs map[string]string) ([]Item, error)
+func (k *Keyring) Secret(ctx context.Context, it Item) ([]byte, error)
+func (k *Keyring) Set(ctx context.Context, label string, attrs map[string]string, secret []byte) error
+func (k *Keyring) SetPassword(ctx context.Context, service, user, password string) error
+type Options struct
+field Options.CallTimeout time.Duration
+field Options.Collection string
+field Options.RequireEncryption bool
+field Options.Window string
+
+== radlib/sys/launcher
+const MaxDesktopIDLen = 255
+var ErrClosed = errors.New("launcher: entry closed")
+var ErrUnavailable = errors.New("launcher: no dock, task bar or launcher")
+func New(ctx context.Context, o *Options) (*Entry, error)
+type Entry struct
+func (e *Entry) Close() error
+func (e *Entry) SetCount(n int) error
+func (e *Entry) SetProgress(p float64) error
+func (e *Entry) SetUrgent(on bool) error
+type Options struct
+field Options.DesktopID string
+field Options.Window uintptr
+
+== radlib/sys/memfd (linux only)
+const AllowSealing = 0x2
+const Cloexec = 0x1
+func Create(name string, size int) (*File, error)
+func Open(name string, flags int) (int, error)
+type File struct
+func (f *File) Close() error
+field File.Data []byte
+field File.FD int
+func (f *File) Resize(size int) error
+
+== radlib/sys/mimeinfo
+const DefaultMaxFileSize = 8 << 20
+const DefaultMaxHeadSize = 64 << 10
+var ErrFormat = errors.New("mimeinfo: malformed database file")
+var ErrTooLarge = errors.New("mimeinfo: database file too large")
+func Comment(mime, lang string) string
+func IconNames(mime string) []string
+func IsA(mime, parent string) bool
+func MagicSize() int
+func Open(dirs []string) (*DB, error)
+func SearchPath() []string
+func TypeOf(name string, head []byte) string
+func TypeOfFile(path string) (string, error)
+type DB struct
+func (db *DB) Comment(mime, lang string) string
+func (db *DB) IconNames(mime string) []string
+func (db *DB) IsA(mime, parent string) bool
+func (db *DB) MagicSize() int
+func (db *DB) TypeOf(name string, head []byte) string
+func (db *DB) TypeOfFile(path string) (string, error)
+
+== radlib/sys/mpris
+const BusNamePrefix = "org.mpris.MediaPlayer2."
+const LoopNone Loop = "None"
+const LoopPlaylist Loop = "Playlist"
+const LoopTrack Loop = "Track"
+const NoTrack = "/org/mpris/MediaPlayer2/TrackList/NoTrack"
+const ObjectPath = "/org/mpris/MediaPlayer2"
+const Paused Status = "Paused"
+const Playing Status = "Playing"
+const Stopped Status = "Stopped"
+var ErrClosed = errors.New("mpris: player closed")
+var ErrInvalidName = errors.New("mpris: invalid player name")
+var ErrInvalidValue = errors.New("mpris: invalid value")
+var ErrNameTaken = errors.New("mpris: bus name already taken")
+var ErrUnavailable = errors.New("mpris: no session bus")
+func New(ctx context.Context, name string, o *Options) (*Player, error)
+type Loop string
+type Metadata struct
+field Metadata.Album string
+field Metadata.AlbumArtists []string
+field Metadata.ArtURL string
+field Metadata.Artists []string
+field Metadata.DiscNumber int
+field Metadata.Extra map[string]any
+field Metadata.Length time.Duration
+field Metadata.Title string
+field Metadata.TrackID string
+field Metadata.TrackNumber int
+field Metadata.URL string
+type Options struct
+field Options.Bus *dbus.Client
+field Options.DesktopEntry string
+field Options.Identity string
+field Options.OnLoop func(loop Loop) error
+field Options.OnNext func()
+field Options.OnOpenURI func(uri string) error
+field Options.OnPause func()
+field Options.OnPlay func()
+field Options.OnPlayPause func()
+field Options.OnPrevious func()
+field Options.OnQuit func()
+field Options.OnRaise func()
+field Options.OnSeek func(offset time.Duration)
+field Options.OnSetPosition func(trackID string, position time.Duration)
+field Options.OnShuffle func(shuffle bool) error
+field Options.OnStop func()
+field Options.OnVolume func(volume float64) error
+field Options.SupportedMIMETypes []string
+field Options.SupportedURISchemes []string
+field Options.Unique bool
+type Player struct
+func (p *Player) BusName() string
+func (p *Player) Close() error
+func (p *Player) Seeked(pos time.Duration) error
+func (p *Player) SetCanGoNext(ok bool) error
+func (p *Player) SetCanGoPrevious(ok bool) error
+func (p *Player) SetCanPause(ok bool) error
+func (p *Player) SetCanPlay(ok bool) error
+func (p *Player) SetCanSeek(ok bool) error
+func (p *Player) SetLoop(l Loop) error
+func (p *Player) SetMetadata(m Metadata) error
+func (p *Player) SetPosition(pos time.Duration) error
+func (p *Player) SetShuffle(on bool) error
+func (p *Player) SetStatus(s Status) error
+func (p *Player) SetVolume(v float64) error
+type Status string
+
+== radlib/sys/msix (experimental)
+func AppDataRedirected() (bool, error)
+func FindPackage(family string) (p Package, found bool, err error)
+func PackageIdentity() (family string, ok bool)
+type Package struct
+field Package.Aliases []string
+field Package.Family string
+
+== radlib/sys/netmon (experimental)
+const Full Connectivity
+const Limited Connectivity
+const Local Connectivity
+const None Connectivity
+const Portal Connectivity
+const Unknown Connectivity
+func Check(ctx context.Context) (Status, error)
+func New(ctx context.Context) (*Monitor, error)
+type Connectivity int
+func (c Connectivity) String() string
+type Monitor struct
+func (m *Monitor) Changes() <-chan Status
+func (m *Monitor) Close() error
+func (m *Monitor) Status() Status
+type Status struct
+field Status.Connectivity Connectivity
+field Status.Metered bool
+field Status.Online bool
+
+== radlib/sys/notify
+const ActivationArg = "--radlib-notification"  (experimental)
+const Balloon Backend = "balloon"  (experimental)
+const ClosedDismissed CloseReason = 2
+const ClosedExpired CloseReason = 1
+const ClosedUnknown CloseReason = 0
+const ClosedWithdrawn CloseReason = 3
+const Critical Urgency
+const DefaultAction = "default"
+const DefaultCallTimeout = 25 * time.Second
+const Freedesktop Backend = "freedesktop"
+const Low Urgency
+const MacOS Backend = "macos"
+const Normal Urgency
+const Portal Backend = "portal"  (experimental)
+const WinRT Backend = "winrt"
+var ErrClosed = errors.New("notify: notifier closed")
+var ErrUnavailable = errors.New("notify: no notification service")
+var ErrUnknownID = errors.New("notify: no such notification")
+func IsActivation(args []string) bool  (experimental)
+func New(ctx context.Context, o *Options) (*Notifier, error)
+func Unregister(appID string) error
+type Action struct
+field Action.ID string
+field Action.Label string
+type Backend string
+type CloseReason uint32
+type Event struct
+field Event.Action string
+field Event.ActivationToken string
+field Event.Closed bool
+field Event.ID string
+field Event.Reason CloseReason
+type Notification struct
+field Notification.Actions []Action
+field Notification.Body string
+field Notification.Category string
+field Notification.ID string
+field Notification.Icon string
+field Notification.Image image.Image
+field Notification.Silent bool
+field Notification.Sound string
+field Notification.Timeout time.Duration
+field Notification.Title string
+field Notification.Transient bool
+field Notification.Urgency Urgency
+type Notifier struct
+func (n *Notifier) Backend() Backend
+func (n *Notifier) Capabilities(ctx context.Context) ([]string, error)
+func (n *Notifier) Close() error
+func (n *Notifier) Events() <-chan Event
+func (n *Notifier) Send(ctx context.Context, msg Notification) (string, error)
+func (n *Notifier) Withdraw(ctx context.Context, id string) error
+type Options struct
+field Options.AppIcon string
+field Options.AppName string
+field Options.Backend Backend
+field Options.CallTimeout time.Duration
+field Options.DesktopEntry string
+field Options.StartOnClick bool  (experimental)
+type Urgency byte
+
+== radlib/sys/nowplaying (experimental)
+const DefaultMaxArtBytes = 8 << 20
+const DefaultSkipInterval = 15 * time.Second
+const LoopNone Loop
+const LoopPlaylist Loop
+const LoopTrack Loop
+const Music Kind
+const Paused Status
+const Playing Status
+const Stopped Status
+const Video Kind
+var ErrClosed = errors.New("nowplaying: session closed")
+var ErrInUse = errors.New("nowplaying: a session is already open")
+var ErrInvalidValue = errors.New("nowplaying: invalid value")
+var ErrUnavailable = errors.New("nowplaying: no media session service")
+func New(ctx context.Context, o *Options) (*Session, error)
+type Kind int
+func (k Kind) String() string
+type Loop int
+func (l Loop) String() string
+type Metadata struct
+field Metadata.Album string
+field Metadata.AlbumArtists []string
+field Metadata.Art []byte
+field Metadata.ArtURL string
+field Metadata.Artists []string
+field Metadata.Kind Kind
+field Metadata.Length time.Duration
+field Metadata.Title string
+field Metadata.TrackNumber int
+type Options struct
+field Options.ArtHeader http.Header
+field Options.DesktopEntry string
+field Options.Identity string
+field Options.Name string
+field Options.OnLoop func(l Loop)
+field Options.OnNext func()
+field Options.OnPause func()
+field Options.OnPlay func()
+field Options.OnPlayPause func()
+field Options.OnPrevious func()
+field Options.OnRaise func()
+field Options.OnSeek func(offset time.Duration)
+field Options.OnSetPosition func(position time.Duration)
+field Options.OnShuffle func(on bool)
+field Options.OnStop func()
+field Options.SkipInterval time.Duration
+field Options.Window uintptr
+type Session struct
+func (s *Session) Close() error
+func (s *Session) Seeked(pos time.Duration) error
+func (s *Session) SetCanGoNext(ok bool) error
+func (s *Session) SetCanGoPrevious(ok bool) error
+func (s *Session) SetCanPause(ok bool) error
+func (s *Session) SetCanPlay(ok bool) error
+func (s *Session) SetCanSeek(ok bool) error
+func (s *Session) SetLoop(l Loop) error
+func (s *Session) SetMetadata(m Metadata) error
+func (s *Session) SetPosition(pos time.Duration) error
+func (s *Session) SetShuffle(on bool) error
+func (s *Session) SetStatus(status Status) error
+type Status int
+func (s Status) String() string
+
+== radlib/sys/objc (experimental)
+func AddArgs(f *ffi.Frame, args ...any)  [darwin]
+func CallFunc(name string, args ...any) (uintptr, error)  [darwin]
+func Class(name string) ID  [darwin]
+func Data(b []byte) ID  [darwin]
+func FileURL(path string) ID  [darwin]
+func Framework(name string) error  [darwin]
+func Func(name string) uintptr  [darwin]
+func Global(name string) ID  [darwin]
+func Load() error  [darwin]
+func New(cls string) ID  [darwin]
+func NewCollector() *Collector  [darwin]
+func NoopBlock() ID  [darwin]
+func PoolPop(p uintptr)  [darwin]
+func PoolPush() uintptr  [darwin]
+func Sel(name string) SEL  [darwin]
+func String(s string) ID  [darwin]
+func URL(s string) ID  [darwin]
+type Collector struct  [darwin]
+func (c *Collector) Drain() []ID  [darwin]
+func (c *Collector) Free()  [darwin]
+func (c *Collector) ID() ID  [darwin]
+func (c *Collector) Sel() SEL  [darwin]
+type ID uintptr  [darwin]
+func (id ID) Bytes() []byte  [darwin]
+func (id ID) Count() int  [darwin]
+func (id ID) Format(s fmt.State, verb rune)  [darwin]
+func (id ID) GoString() string  [darwin]
+func (id ID) Index(i int) ID  [darwin]
+func (id ID) Items() []ID  [darwin]
+func (id ID) Release()  [darwin]
+func (id ID) RespondsTo(sel string) bool  [darwin]
+func (id ID) Retain() ID  [darwin]
+func (id ID) Send(sel string, args ...any) ID  [darwin]
+func (id ID) SendBool(sel string, args ...any) bool  [darwin]
+func (id ID) SendFloat(sel string, args ...any) float64  [darwin]
+func (id ID) SendPoint(sel string, args ...any) Point  [darwin]
+func (id ID) SendRect(sel string, args ...any) Rect  [darwin]
+func (id ID) SendSize(sel string, args ...any) Size  [darwin]
+func (id ID) SendUint(sel string, args ...any) uint64  [darwin]
+type Point struct  [darwin]
+field Point.X float64  [darwin]
+field Point.Y float64  [darwin]
+type Rect struct  [darwin]
+field Rect.Origin Point  [darwin]
+field Rect.Size Size  [darwin]
+type SEL uintptr  [darwin]
+type Size struct  [darwin]
+field Size.H float64  [darwin]
+field Size.W float64  [darwin]
+
+== radlib/sys/portal (experimental)
+const Dark ColorScheme  [linux darwin]
+const InhibitIdle InhibitFlags = 8  [linux darwin]
+const InhibitLogout InhibitFlags = 1  [linux darwin]
+const InhibitSuspend InhibitFlags = 4  [linux darwin]
+const InhibitUserSwitch InhibitFlags = 2  [linux darwin]
+const Light ColorScheme  [linux darwin]
+const NoPreference ColorScheme  [linux darwin]
+var ErrCancelled = errors.New("portal: cancelled by the user")  [linux darwin]
+var ErrClosed = errors.New("portal: closed")  [linux darwin]
+var ErrFailed = errors.New("portal: request refused or failed")  [linux darwin]
+var ErrUnavailable = errors.New("portal: not available")  [linux darwin]
+func Open(ctx context.Context) (*Portal, error)  [linux darwin]
+type BackgroundOptions struct  [linux darwin]
+field BackgroundOptions.Autostart bool  [linux darwin]
+field BackgroundOptions.CommandLine []string  [linux darwin]
+field BackgroundOptions.DBusActivatable bool  [linux darwin]
+field BackgroundOptions.Parent string  [linux darwin]
+field BackgroundOptions.Reason string  [linux darwin]
+type ColorScheme uint32  [linux darwin]
+func (c ColorScheme) String() string  [linux darwin]
+type Error struct  [linux darwin]
+func (e *Error) Error() string  [linux darwin]
+func (e *Error) Is(target error) bool  [linux darwin]
+field Error.Message string  [linux darwin]
+field Error.Name string  [linux darwin]
+type FileOptions struct  [linux darwin]
+field FileOptions.AcceptLabel string  [linux darwin]
+field FileOptions.Filter int  [linux darwin]
+field FileOptions.Filters []Filter  [linux darwin]
+field FileOptions.Folder string  [linux darwin]
+field FileOptions.Multiple bool  [linux darwin]
+field FileOptions.NotModal bool  [linux darwin]
+field FileOptions.Parent string  [linux darwin]
+field FileOptions.Title string  [linux darwin]
+type FileResult struct  [linux darwin]
+field FileResult.Filter Filter  [linux darwin]
+field FileResult.HasFilter bool  [linux darwin]
+field FileResult.Paths []string  [linux darwin]
+field FileResult.URIs []string  [linux darwin]
+type Filter struct  [linux darwin]
+field Filter.MIMEs []string  [linux darwin]
+field Filter.Name string  [linux darwin]
+field Filter.Patterns []string  [linux darwin]
+type GlobalShortcuts struct  [linux darwin]
+func (g *GlobalShortcuts) Bind(ctx context.Context, parent string, shortcuts []Shortcut) ([]Shortcut, error)  [linux darwin]
+func (g *GlobalShortcuts) Configure(ctx context.Context, parent string) error  [linux darwin]
+func (g *GlobalShortcuts) Events() <-chan ShortcutEvent  [linux darwin]
+func (g *GlobalShortcuts) List(ctx context.Context) ([]Shortcut, error)  [linux darwin]
+embedded GlobalShortcuts.Session *Session  [linux darwin]
+type InhibitFlags uint32  [linux darwin]
+type NetworkStatus struct  [linux darwin]
+field NetworkStatus.Available bool  [linux darwin]
+field NetworkStatus.Connectivity uint32  [linux darwin]
+field NetworkStatus.Metered bool  [linux darwin]
+type Portal struct  [linux darwin]
+func (p *Portal) AccentColor(ctx context.Context) (r, g, b float64, ok bool, err error)  [linux darwin]
+func (p *Portal) Bus() *dbus.Client  [linux darwin]
+func (p *Portal) CanReach(ctx context.Context, host string, port uint32) (bool, error)  [linux darwin]
+func (p *Portal) Close() error  [linux darwin]
+func (p *Portal) ColorScheme(ctx context.Context) (ColorScheme, error)  [linux darwin]
+func (p *Portal) GlobalShortcuts(ctx context.Context) (*GlobalShortcuts, error)  [linux darwin]
+func (p *Portal) HighContrast(ctx context.Context) (bool, error)  [linux darwin]
+func (p *Portal) Inhibit(ctx context.Context, parent string, flags InhibitFlags, reason string) (release func(), err error)  [linux darwin]
+func (p *Portal) NetworkStatus(ctx context.Context) (NetworkStatus, error)  [linux darwin]
+func (p *Portal) OpenDirectory(ctx context.Context, parent string, f *os.File) error  [linux darwin]
+func (p *Portal) OpenFile(ctx context.Context, o *FileOptions) (*FileResult, error)  [linux darwin]
+func (p *Portal) OpenFolder(ctx context.Context, o *FileOptions) (*FileResult, error)  [linux darwin]
+func (p *Portal) OpenLocalFile(ctx context.Context, parent string, f *os.File, ask bool) error  [linux darwin]
+func (p *Portal) OpenURI(ctx context.Context, parent, uri string, ask bool) error  [linux darwin]
+func (p *Portal) PickColor(ctx context.Context, parent string) (r, g, b float64, err error)  [linux darwin]
+func (p *Portal) PowerSaver(ctx context.Context) (bool, error)  [linux darwin]
+func (p *Portal) PreparePrint(ctx context.Context, parent, title string, opt *PrintOptions) (*PrintSetup, error)  [linux darwin]
+func (p *Portal) Print(ctx context.Context, parent, title string, doc *os.File, opt *PrintOptions) error  [linux darwin]
+func (p *Portal) RequestBackground(ctx context.Context, o *BackgroundOptions) (background, autostart bool, err error)  [linux darwin]
+func (p *Portal) SaveFile(ctx context.Context, o *FileOptions, name, file string) (*FileResult, error)  [linux darwin]
+func (p *Portal) Screenshot(ctx context.Context, o *ScreenshotOptions) (path string, err error)  [linux darwin]
+func (p *Portal) SetBackgroundStatus(ctx context.Context, message string) error  [linux darwin]
+func (p *Portal) Setting(ctx context.Context, namespace, key string) (any, error)  [linux darwin]
+func (p *Portal) Version(ctx context.Context, iface string) (uint32, error)  [linux darwin]
+func (p *Portal) Watch(f func(namespace, key string, value any)) (stop func())  [linux darwin]
+func (p *Portal) WatchColorScheme(f func(ColorScheme)) (stop func())  [linux darwin]
+func (p *Portal) WatchNetwork(f func()) (stop func(), err error)  [linux darwin]
+func (p *Portal) WatchPowerSaver(f func(on bool)) (stop func(), err error)  [linux darwin]
+type PrintOptions struct  [linux darwin]
+field PrintOptions.AcceptLabel string  [linux darwin]
+field PrintOptions.NotModal bool  [linux darwin]
+field PrintOptions.PageSetup map[string]any  [linux darwin]
+field PrintOptions.Settings map[string]any  [linux darwin]
+field PrintOptions.Token uint32  [linux darwin]
+type PrintSetup struct  [linux darwin]
+field PrintSetup.PageSetup map[string]any  [linux darwin]
+field PrintSetup.Settings map[string]any  [linux darwin]
+field PrintSetup.Token uint32  [linux darwin]
+type ScreenshotOptions struct  [linux darwin]
+field ScreenshotOptions.Interactive bool  [linux darwin]
+field ScreenshotOptions.NotModal bool  [linux darwin]
+field ScreenshotOptions.Parent string  [linux darwin]
+type Session struct  [linux darwin]
+func (s *Session) Close() error  [linux darwin]
+field Session.Handle string  [linux darwin]
+type Shortcut struct  [linux darwin]
+field Shortcut.Description string  [linux darwin]
+field Shortcut.ID string  [linux darwin]
+field Shortcut.PreferredTrigger string  [linux darwin]
+field Shortcut.TriggerDescription string  [linux darwin]
+type ShortcutEvent struct  [linux darwin]
+field ShortcutEvent.ID string  [linux darwin]
+field ShortcutEvent.Pressed bool  [linux darwin]
+field ShortcutEvent.Time time.Time  [linux darwin]
+field ShortcutEvent.Token string  [linux darwin]
+
+== radlib/sys/power
+const Changed EventKind
+const Charging State
+const Discharging State
+const Full State
+const InhibitIdle Inhibition
+const InhibitSleep Inhibition
+const NotCharging State
+const Resumed EventKind  (experimental)
+const Sleeping EventKind  (experimental)
+const Unknown State
+var ErrUnsupported = errs.Unsupported("power: not supported on this system")
+func Inhibit(ctx context.Context, what Inhibition, reason string) (release func(), err error)
+func Read(ctx context.Context) (Status, error)
+func Watch(ctx context.Context, interval time.Duration) (<-chan Event, error)
+type Battery struct
+field Battery.Name string
+field Battery.Percent float64
+field Battery.State State
+field Battery.TimeToEmpty time.Duration
+field Battery.TimeToFull time.Duration
+type Event struct
+field Event.Kind EventKind
+field Event.Slept time.Duration  (experimental)
+field Event.Status Status
+type EventKind int
+type Inhibition int
+type State int
+func (s State) String() string
+type Status struct
+field Status.Batteries []Battery
+field Status.OnBattery bool
+field Status.Percent float64
+field Status.PowerSaver bool
+
+== radlib/sys/proc
+const DefaultDetachWait = 2 * time.Second  (experimental)
+const MaxArgBytes = 256 << 10
+var ErrClosed = errs.Kind("proc: group closed", os.ErrClosed)
+var ErrNotFound = errs.Kind("proc: no such process", fs.ErrNotExist)
+var ErrUnsupported = errs.Unsupported("proc: not supported on this system")
+func Ancestors(list []Process, pid int) []Process  (experimental)
+func CleanEnviron(env []string) []string  (experimental)
+func Cwd(pid int) (string, error)
+func Descendants(list []Process, pid int) []Process
+func End(ctx context.Context, p Process, grace time.Duration) error  (experimental)
+func EndTree(ctx context.Context, pid int, grace time.Duration) error  (experimental)
+func Find(pid int) (Process, error)
+func Holders(ctx context.Context, dir string) (holders []Holder, complete bool, err error)  (experimental)
+func List(ctx context.Context) ([]Process, error)
+func Start(cmd *exec.Cmd) (*Group, error)
+func StartDetached(ctx context.Context, cmd *exec.Cmd, opt *DetachOptions) error  (experimental)
+func WaitExit(ctx context.Context, pid int) error  (experimental)
+type DetachOptions struct  (experimental)
+field DetachOptions.NoWait bool  (experimental)
+field DetachOptions.Wait time.Duration  (experimental)
+type Group struct
+func (g *Group) Close() error
+func (g *Group) Done() <-chan struct{}
+func (g *Group) Kill() error
+func (g *Group) PID() int
+func (g *Group) Stop(ctx context.Context, grace time.Duration) error
+func (g *Group) Wait(ctx context.Context) error
+type Holder struct  (experimental)
+field Holder.Paths []string  (experimental)
+embedded Holder.Process Process  (experimental)
+type Process struct
+field Process.Args []string
+field Process.ArgsTruncated bool
+field Process.CPU time.Duration
+field Process.Exe string
+field Process.Name string
+field Process.PGID int
+field Process.PID int
+field Process.PPID int
+field Process.RSS uint64
+field Process.Start time.Time
+field Process.UID int
+field Process.User string
+field Process.Zombie bool
+
+== radlib/sys/pty
+var ErrStdin
+var ErrUnsupported = errs.Unsupported("pty: not supported on this system")
+func Open() (ptm *Pty, tty *os.File, err error)
+func Start(c *exec.Cmd, opt *Options) (*Pty, error)
+type Options struct
+field Options.NoCtty bool
+field Options.Size Winsize
+type Pty struct
+func (p *Pty) Canonical() (bool, error)
+func (p *Pty) Close() error
+func (p *Pty) File() *os.File  (experimental)
+func (p *Pty) ForegroundPgrp() (int, error)
+func (p *Pty) Read(b []byte) (int, error)
+func (p *Pty) SetReadDeadline(t time.Time) error
+func (p *Pty) SetSize(ws Winsize) error
+func (p *Pty) Size() (Winsize, error)
+func (p *Pty) Write(b []byte) (int, error)
+type Winsize struct
+field Winsize.Col uint16
+field Winsize.Row uint16
+field Winsize.Xpixel uint16
+field Winsize.Ypixel uint16
+
+== radlib/sys/recent (experimental)
+const DefaultMRUSize = 10
+const DefaultMaxFileSize = 16 << 20
+const DefaultMaxItems = 1000
+var ErrTooLarge = errors.New("recent: file too large")
+var ErrUnsupported = fmt.Errorf("recent: %w", errors.ErrUnsupported)
+func Add(ctx context.Context, path string, o *Options) error
+func DefaultXBELPath() string
+func List(ctx context.Context) ([]Item, error)
+func OpenMRU(path string, size int) (*MRU, error)
+type App struct
+field App.Count int
+field App.Exec string
+field App.Modified time.Time
+field App.Name string
+type Item struct
+field Item.Added time.Time
+field Item.Apps []App
+field Item.Description string
+field Item.Groups []string
+field Item.MIMEType string
+field Item.Modified time.Time
+field Item.Path string
+field Item.Private bool
+field Item.Title string
+field Item.URI string
+field Item.Visited time.Time
+type MRU struct
+func (m *MRU) Add(item string) error
+func (m *MRU) Clear() error
+func (m *MRU) Items() []string
+func (m *MRU) Remove(item string) error
+type Options struct
+field Options.AppExec string
+field Options.AppName string
+field Options.Groups []string
+field Options.MIMEType string
+field Options.Private bool
+type XBEL struct
+func (x *XBEL) Add(ctx context.Context, path string, o *Options) error
+func (x *XBEL) List(ctx context.Context) ([]Item, error)
+field XBEL.MaxFileSize int64
+field XBEL.MaxItems int
+field XBEL.Path string
+func (x *XBEL) Remove(ctx context.Context, path string) error
+
+== radlib/sys/sandbox (experimental)
+func Any() bool
+func Flatpak() bool
+func Snap() bool
+
+== radlib/sys/screenshot (experimental)
+const DefaultMaxPixels = 1 << 27
+var ErrCancelled = errors.New("screenshot: cancelled")
+var ErrNoArea = errors.New("screenshot: area empty or outside the desktop")
+var ErrNoWindow = errors.New("screenshot: no such visible window")
+var ErrPermission = errors.New("screenshot: permission denied")
+var ErrTooLarge = errors.New("screenshot: image too large")
+var ErrUnavailable = errors.New("screenshot: no display or portal")
+var ErrUnsupported = errs.Unsupported("screenshot: not supported here")
+func Area(ctx context.Context, r image.Rectangle, o *Options) (*Shot, error)
+func HasPermission() bool
+func Monitors(ctx context.Context) ([]Monitor, error)
+func Pick(ctx context.Context, o *Options) (*Shot, error)
+func RequestPermission() bool
+func Screen(ctx context.Context, o *Options) (*Shot, error)
+func Window(ctx context.Context, id uintptr, o *Options) (*Shot, error)
+type Monitor struct
+field Monitor.Bounds image.Rectangle
+field Monitor.Name string
+field Monitor.Primary bool
+field Monitor.Scale float64
+type Options struct
+field Options.MaxPixels int
+field Options.Parent string
+type Shot struct
+field Shot.Bounds image.Rectangle
+field Shot.File string
+field Shot.Image *image.RGBA
+field Shot.Scale float64
+
+== radlib/sys/serial
+const DefaultBaudRate = 9600
+const Even Parity
+const LineOff Line
+const LineOn Line
+const Mark Parity
+const None Parity
+const Odd Parity
+const OnePointFiveStopBits StopBits
+const OneStopBit StopBits
+const Space Parity
+const TwoStopBits StopBits
+var ErrDrainStalled = errors.New("serial: drain stalled")  (experimental)
+var ErrInvalidOptions = errors.New("serial: invalid options")
+var ErrPortLost = errors.New("serial: port lost")
+var ErrTimeout
+var ErrUnsupported
+func Open(name string, opt *Options) (*Port, error)
+func Ports() ([]string, error)
+type Line int
+type ModemStatus struct
+field ModemStatus.CTS bool
+field ModemStatus.DCD bool
+field ModemStatus.DSR bool
+field ModemStatus.RI bool
+type Options struct
+field Options.BaudRate int
+field Options.DTR Line
+field Options.DataBits int
+field Options.HardwareFlowControl bool
+field Options.Parity Parity
+field Options.RS485 bool  (experimental)
+field Options.RTS Line
+field Options.ReadTimeout time.Duration
+field Options.StopBits StopBits
+type Parity int
+func (p Parity) String() string
+type Port struct
+func (p *Port) Break(d time.Duration) error
+func (p *Port) Close() error
+func (p *Port) Drain() error  (experimental)
+func (p *Port) ModemStatus() (ModemStatus, error)
+func (p *Port) Name() string
+func (p *Port) Options() Options
+func (p *Port) Read(b []byte) (int, error)
+func (p *Port) ResetInputBuffer() error
+func (p *Port) ResetOutputBuffer() error
+func (p *Port) SetDTR(on bool) error
+func (p *Port) SetOptions(opt *Options) error
+func (p *Port) SetRTS(on bool) error
+func (p *Port) SetReadTimeout(d time.Duration) error
+func (p *Port) Write(b []byte) (int, error)
+type StopBits int
+
+== radlib/sys/service (experimental)
+const BundleEnabled BundleStatus
+const BundleNeedsApproval BundleStatus
+const BundleNotFound BundleStatus
+const BundleNotRegistered BundleStatus
+const DefaultMaxLogEntry = 1 << 20
+const DefaultRestartDelay = 5 * time.Second
+const DefaultStopTimeout = 20 * time.Second
+const Failed State
+const MaxRestartDelay = 24 * time.Hour
+const NotInstalled State
+const RestartAlways Restart
+const RestartNever Restart
+const RestartOnFailure Restart
+const Running State
+const StartAuto StartMode
+const StartManual StartMode
+const Starting State
+const Stopped State
+const Stopping State
+const System Scope
+const User Scope
+var ErrExists
+var ErrNeedsApproval
+var ErrNeedsElevation
+var ErrNoReload = errors.New("service: does not take reload requests")
+var ErrNotInstalled = errors.New("service: not installed")
+var ErrNotRunning = errors.New("service: not running")
+var ErrUnsafeExec
+var ErrUnsupported = errs.Unsupported("service: not supported on this system")
+func InheritedSockets() ([]Socket, error)
+func Install(ctx context.Context, c Config) error
+func NewLogHandler(name string, opt *LogOptions) slog.Handler
+func OpenLoginItems() error
+func Query(ctx context.Context, scope Scope, name string) (Info, error)
+func QueryBundled(ctx context.Context, scope Scope, name string) (BundleStatus, error)
+func RegisterBundled(ctx context.Context, scope Scope, name string) error
+func Reload(ctx context.Context, scope Scope, name string) error
+func Run(main func(ctx context.Context, n *Notifier) error, opt *RunOptions) error
+func Start(ctx context.Context, scope Scope, name string) error
+func Stop(ctx context.Context, scope Scope, name string) error
+func Uninstall(ctx context.Context, scope Scope, name string) error
+func UnregisterBundled(ctx context.Context, scope Scope, name string) error
+type BundleStatus int
+func (s BundleStatus) String() string
+type Config struct
+field Config.Account string
+field Config.AllowWritableExec bool
+field Config.Args []string
+field Config.Description string
+field Config.DisplayName string
+field Config.Env []string
+field Config.Exec []string
+field Config.Launchd map[string]any
+field Config.Listen []Listen
+field Config.LogPath string
+field Config.Name string
+field Config.Notify bool
+field Config.Reload bool
+field Config.Restart Restart
+field Config.RestartDelay time.Duration
+field Config.Scope Scope
+field Config.Start StartMode
+field Config.Systemd []string
+field Config.WorkingDir string
+type ConfigError struct
+func (e *ConfigError) Error() string
+field ConfigError.Field string
+field ConfigError.Reason string
+type Info struct
+field Info.AutoStart bool
+field Info.ExitCode int
+field Info.ExitKnown bool
+field Info.PID int
+field Info.State State
+type Listen struct
+field Listen.Address string
+field Listen.Name string
+field Listen.Network string
+type LogOptions struct
+field LogOptions.Fallback slog.Handler
+field LogOptions.Level slog.Leveler
+type Notifier struct
+func (n *Notifier) ExtendTimeout(d time.Duration) error
+func (n *Notifier) Managed() bool
+func (n *Notifier) Ready() error
+func (n *Notifier) Status(text string) error
+func (n *Notifier) Watchdog() error
+func (n *Notifier) WatchdogInterval() time.Duration
+type Restart int
+type RunOptions struct
+field RunOptions.ManualReady bool
+field RunOptions.OnReload func()
+field RunOptions.StopTimeout time.Duration
+type Scope int
+func (s Scope) String() string
+type Socket struct
+field Socket.File *os.File
+func (s Socket) Listener() (net.Listener, error)
+field Socket.Name string
+func (s Socket) PacketConn() (net.PacketConn, error)
+type StartMode int
+type State int
+func (s State) String() string
+
+== radlib/sys/shellenv (experimental)
+const DefaultMaxBytes = 1 << 20
+const DefaultTimeout = 5 * time.Second
+var ErrNoEnv = errors.New("shellenv: shell printed no environment")
+var ErrNoSession = errors.New("shellenv: no graphical session is open")
+var ErrTooLarge = errors.New("shellenv: shell output too large")
+func Environ(ctx context.Context) ([]string, error)
+func Getenv(ctx context.Context, key string) string
+func Load(ctx context.Context, opts *Options) ([]string, error)
+func LookPath(ctx context.Context, file string) (string, error)
+func Reset()
+func SessionEnviron(ctx context.Context) ([]string, error)
+func SessionVariables() []string
+type Options struct
+field Options.MaxBytes int
+field Options.Shell string
+field Options.Timeout time.Duration
+
+== radlib/sys/sound
+const DefaultLatency = 100 * time.Millisecond
+const MaxChannels = 32
+const MaxLatency = 2 * time.Second
+const MaxSampleRate = 384000
+const MinLatency = 10 * time.Millisecond
+var ErrClosed = errors.New("sound: closed")
+var ErrDeviceLost = errors.New("sound: output device lost")
+var ErrNoDevice = errors.New("sound: no output device")
+func Devices(ctx context.Context) ([]Device, error)
+func Open(ctx context.Context, f audio.Format, opt *Options) (*Stream, error)
+func Play(ctx context.Context, src audio.Source, opt *PlayOptions) (*Player, error)
+func WatchDevices(ctx context.Context, onChange func([]Device)) error
+type Device struct
+field Device.Channels int
+field Device.Default bool
+field Device.ID string
+field Device.Name string
+field Device.SampleRate int
+type Options struct
+field Options.Device string
+field Options.Latency time.Duration
+field Options.Name string
+type PlayOptions struct
+field PlayOptions.OnEnd func(err error)
+embedded PlayOptions.Options Options
+field PlayOptions.Paused bool
+type Player struct
+func (p *Player) Close() error
+func (p *Player) Do(f func() error) error
+func (p *Player) Pause() error
+func (p *Player) Paused() bool
+func (p *Player) Position() int64
+func (p *Player) Resume() error
+func (p *Player) SeekFrame(frame int64) error
+func (p *Player) SetDevice(ctx context.Context, id string) error
+func (p *Player) SetVolume(v float64)
+func (p *Player) Underruns() int64
+func (p *Player) Wait(ctx context.Context) error
+type Stream struct
+func (s *Stream) Close() error
+func (s *Stream) Drain(ctx context.Context) error
+func (s *Stream) Flush() error
+func (s *Stream) Format() audio.Format
+func (s *Stream) Pause() error
+func (s *Stream) Position() int64
+func (s *Stream) Queued() int
+func (s *Stream) Resume() error
+func (s *Stream) SetDevice(ctx context.Context, id string) error
+func (s *Stream) SetVolume(v float64)
+func (s *Stream) Underruns() int64
+func (s *Stream) Write(p []float32) (n int, err error)
+
+== radlib/sys/sysinfo
+const DefaultInterval = time.Second
+const Fan SensorKind  (experimental)
+const Temperature SensorKind  (experimental)
+var ErrUnsupported = errs.Unsupported("sysinfo: not supported on this system")
+func MeasureCPU(ctx context.Context, interval time.Duration) (CPUUsage, error)
+func ReadCPU(ctx context.Context) (CPU, error)
+func ReadCPUTimes(ctx context.Context) (total CPUTimes, perCore []CPUTimes, err error)
+func ReadDiskIO(ctx context.Context) ([]DiskIO, error)
+func ReadHost(ctx context.Context) (Host, error)
+func ReadLoad(ctx context.Context) (Load, error)
+func ReadMemory(ctx context.Context) (Memory, error)
+func ReadNetIO(ctx context.Context) ([]NetIO, error)
+func ReadSensors(ctx context.Context) ([]Sensor, error)  (experimental)
+func ReadUptime(ctx context.Context) (time.Duration, error)
+type CPU struct
+field CPU.Cores int
+field CPU.Model string
+field CPU.Threads int
+type CPUTimes struct
+func (t CPUTimes) Busy() time.Duration
+field CPUTimes.IOWait time.Duration
+field CPUTimes.IRQ time.Duration
+field CPUTimes.Idle time.Duration
+field CPUTimes.Nice time.Duration
+field CPUTimes.Steal time.Duration
+field CPUTimes.System time.Duration
+func (t CPUTimes) Total() time.Duration
+func (t CPUTimes) UsageSince(prev CPUTimes) float64
+field CPUTimes.User time.Duration
+type CPUUsage struct
+field CPUUsage.PerCore []float64
+field CPUUsage.Total float64
+type DiskIO struct
+field DiskIO.BusyTime time.Duration
+field DiskIO.Name string
+field DiskIO.ReadBytes uint64
+field DiskIO.ReadTime time.Duration
+field DiskIO.Reads uint64
+field DiskIO.WriteBytes uint64
+field DiskIO.WriteTime time.Duration
+field DiskIO.Writes uint64
+type Host struct
+field Host.Arch string
+field Host.Kernel string
+field Host.Model string
+field Host.OSBuild string
+field Host.OSID string
+field Host.OSName string
+field Host.OSVersion string
+field Host.PrettyName string
+field Host.Vendor string
+type Load struct
+field Load.Fifteen float64
+field Load.Five float64
+field Load.One float64
+type Memory struct
+field Memory.Available uint64
+field Memory.Free uint64
+field Memory.SwapFree uint64
+field Memory.SwapTotal uint64
+field Memory.Total uint64
+field Memory.Used uint64
+type NetIO struct
+field NetIO.Name string
+field NetIO.RecvBytes uint64
+field NetIO.RecvDrops uint64
+field NetIO.RecvErrors uint64
+field NetIO.RecvPackets uint64
+field NetIO.SentBytes uint64
+field NetIO.SentDrops uint64
+field NetIO.SentErrors uint64
+field NetIO.SentPackets uint64
+type Sensor struct  (experimental)
+field Sensor.Chip string  (experimental)
+field Sensor.Critical float64  (experimental)
+field Sensor.High float64  (experimental)
+field Sensor.Kind SensorKind  (experimental)
+field Sensor.Label string  (experimental)
+field Sensor.Value float64  (experimental)
+type SensorKind int  (experimental)
+func (k SensorKind) String() string  (experimental)
+
+== radlib/sys/term
+const Color16 ColorLevel
+const Color256 ColorLevel
+const ColorNone ColorLevel
+const ColorTrue ColorLevel
+const MaxPassword = 4096
+var ErrNotTerminal = errors.New("term: not a terminal")
+var ErrTooLarge = errors.New("term: password too long")
+var ErrUnsupported = errs.Unsupported("term: not supported on this system")
+func DetectColor(f *os.File) ColorLevel
+func EnableVT(f *os.File) error
+func GetState(f *os.File) (*State, error)
+func IsTerminal(f *os.File) bool
+func MakeCbreak(f *os.File) (*State, error)
+func MakeRaw(f *os.File) (*State, error)
+func ReadPassword(f *os.File) ([]byte, error)
+func Restore(f *os.File, s *State) error
+func Size(f *os.File) (Winsize, error)
+func WatchSize(ctx context.Context, f *os.File) (<-chan Winsize, error)
+type ColorLevel int
+func (l ColorLevel) String() string
+type State struct
+type Winsize = pty.Winsize
+
+== radlib/sys/term/lineedit (experimental)
+const DefaultMaxHistory = 1000
+const DefaultMaxHistoryLine = 64 << 10
+const DefaultMaxLine = 1 << 20
+var ErrClosed = errors.New("lineedit: editor closed")
+var ErrInterrupted = errors.New("lineedit: interrupted")
+var ErrTooLarge = errors.New("lineedit: line too long")
+func New(opt *Options) (*Editor, error)
+func NewHistory(opt *HistoryOptions) *History
+func OpenHistory(path string, opt *HistoryOptions) (*History, error)
+type Completion struct
+field Completion.Description string
+field Completion.NoSpace bool
+field Completion.Value string
+type Editor struct
+func (e *Editor) Close() error
+func (e *Editor) ReadLine(ctx context.Context) (string, error)
+func (e *Editor) SetPrompt(p string)
+func (e *Editor) Writer() io.Writer
+type History struct
+func (h *History) Add(line string) error
+func (h *History) Close() error
+func (h *History) Entries() []string
+type HistoryOptions struct
+field HistoryOptions.Max int
+field HistoryOptions.MaxLine int
+type Options struct
+field Options.Complete func(text string, cursor int) (start int, c []Completion)
+field Options.ContinuationPrompt string
+field Options.History *History
+field Options.In *os.File
+field Options.MaxLine int
+field Options.NeedMore func(text string) bool
+field Options.Out *os.File
+field Options.Plain bool
+field Options.Prompt string
+
+== radlib/sys/term/progress (experimental)
+const Auto Mode
+const Bytes Unit
+const Count Unit
+const Live Mode
+const Plain Mode
+func New(opt *Options) *Display
+type Bar struct
+func (b *Bar) Add(n int64)
+func (b *Bar) Done()
+func (b *Bar) Fail(msg string)
+func (b *Bar) Reader(r io.Reader) io.Reader
+func (b *Bar) Set(done, total int64)
+func (b *Bar) SetText(s string)
+type BarOptions struct
+field BarOptions.Remove bool
+field BarOptions.Unit Unit
+type Display struct
+func (d *Display) Bar(label string, total int64, opt *BarOptions) *Bar
+func (d *Display) Close() error
+func (d *Display) Spinner(label string) *Bar
+func (d *Display) Writer() io.Writer
+type Mode int
+type Options struct
+field Options.ASCII bool
+field Options.HideCursor bool
+field Options.Interval time.Duration
+field Options.Mode Mode
+field Options.Out io.Writer
+field Options.PlainInterval time.Duration
+type Unit int
+
+== radlib/sys/thumbnail
+const DefaultMaxFileBytes = 256 << 20
+const DefaultMaxPixels = 1 << 26
+const Large Size = 256
+const Normal Size = 128
+const XLarge Size = 512
+const XXLarge Size = 1024
+var ErrFailed = errors.New("thumbnail: cannot make a thumbnail")
+var ErrInCache = errors.New("thumbnail: file is in the thumbnail cache")
+var ErrNoApp = errors.New("thumbnail: no application name")
+var ErrNoCache = errors.New("thumbnail: no cache folder")
+var ErrNotFound = errors.New("thumbnail: no valid thumbnail")
+var ErrSize = errors.New("thumbnail: unknown size")
+var ErrTooLarge = errors.New("thumbnail: too large")
+func FileURI(path string) (string, error)
+func Make(ctx context.Context, r io.Reader, size Size, o *MakeOptions) (image.Image, error)
+func Name(uri string) string
+func New(o *Options) (*Cache, error)
+func Scale(img image.Image, size Size) *image.RGBA
+func SourceFor(path string) (Source, error)
+type Cache struct
+func (c *Cache) Delete(uri string) error
+func (c *Cache) Dir() string
+func (c *Cache) Failed(src Source) bool
+func (c *Cache) Find(src Source, size Size) (string, error)
+func (c *Cache) Load(src Source, size Size) (image.Image, error)
+func (c *Cache) Path(uri string, size Size) string
+func (c *Cache) Save(src Source, size Size, img image.Image) error
+func (c *Cache) SaveFailure(src Source) error
+func (c *Cache) Thumbnail(ctx context.Context, path string, size Size) (image.Image, error)
+type MakeOptions struct
+field MakeOptions.MaxFileBytes int64
+field MakeOptions.MaxPixels int
+type Options struct
+field Options.App string
+field Options.Dir string
+field Options.Make MakeOptions
+type Size int
+type Source struct
+field Source.MIME string
+field Source.MTime time.Time
+field Source.Size int64
+field Source.URI string
+
+== radlib/sys/trash
+var ErrNoTrash = errors.New("trash: no trash for this item")
+var ErrUnsupported = fmt.Errorf("trash: %w", errors.ErrUnsupported)
+func Move(ctx context.Context, path string) error
+
+== radlib/sys/tray
+const Active Status = "Active"
+const Checkbox Check
+const NeedsAttention Status = "NeedsAttention"
+const NoCheck Check
+const Passive Status = "Passive"
+const Radio Check
+var ErrUnavailable = errors.New("tray: no system tray")
+func New(ctx context.Context, o *Options) (tr *Tray, err error)
+type Check byte
+type MenuItem struct
+field MenuItem.Check Check
+field MenuItem.Checked bool
+field MenuItem.Disabled bool
+field MenuItem.Hidden bool
+field MenuItem.Icon string
+field MenuItem.Image image.Image
+field MenuItem.Label string
+field MenuItem.OnClick func()
+field MenuItem.OnToggle func(checked bool)
+field MenuItem.Separator bool
+field MenuItem.Submenu []*MenuItem
+type Options struct
+field Options.AttentionIcon string  (experimental)
+field Options.AttentionImage image.Image
+field Options.ID string
+field Options.Icon string
+field Options.Image image.Image
+field Options.Menu []*MenuItem
+field Options.OnActivate func()
+field Options.OnMenu func(open bool)  (experimental)
+field Options.OnScroll func(delta int, horizontal bool)  (experimental)
+field Options.OnSecondaryActivate func()
+field Options.Status Status  (experimental)
+field Options.Template bool
+field Options.Title string
+field Options.Tooltip string
+field Options.WaitForHost bool  (experimental)
+type Status string  (experimental)
+type Tray struct
+func (t *Tray) Close() error
+func (t *Tray) CloseMenu()  (experimental)
+func (t *Tray) Poll()
+func (t *Tray) SetAttention(name string, img image.Image)  (experimental)
+func (t *Tray) SetIcon(name string)
+func (t *Tray) SetImage(img image.Image, template bool)
+func (t *Tray) SetMenu(items []*MenuItem)
+func (t *Tray) SetStatus(s Status)  (experimental)
+func (t *Tray) SetTitle(title string)
+func (t *Tray) SetTooltip(text string)
+
+== radlib/sys/volume
+const Added EventKind
+const Changed EventKind
+const DefaultMaxMounts = 65536
+const DefaultMaxTableSize = 32 << 20
+const DefaultWatchInterval = 2 * time.Second
+const Removed EventKind
+var ErrBusy = errors.New("volume: device is busy")
+var ErrNotAuthorized = errors.New("volume: not authorized")
+var ErrNotFound = errors.New("volume: not found")
+var ErrTooLarge = errors.New("volume: mount table too large")
+var ErrUnsupported = errs.Unsupported("volume: not supported on this system")
+func Containing(path string) (Volume, error)
+func Eject(ctx context.Context, device string, opt *Options) error  (experimental)
+func List() ([]Volume, error)
+func Mount(ctx context.Context, device string, opt *Options) (mountPoint string, err error)
+func SpaceOf(path string) (Space, error)
+func Unmount(ctx context.Context, device string, opt *Options) error
+func Watch(ctx context.Context, interval time.Duration) (<-chan Event, error)  (experimental)
+type Event struct
+field Event.Kind EventKind
+field Event.Volume Volume
+type EventKind int
+func (k EventKind) String() string
+type Options struct
+field Options.Force bool
+field Options.NoAuthPrompt bool
+type Space struct
+field Space.Available uint64
+field Space.Free uint64
+field Space.Total uint64
+type Volume struct
+field Volume.Device string
+field Volume.Label string
+field Volume.MountPoint string
+field Volume.Network bool
+field Volume.ReadOnly bool
+field Volume.Removable bool
+field Volume.System bool
+field Volume.Type string
+
+== radlib/sys/win32 (experimental)
+const AC_SRC_ALPHA = 0x01
+const AC_SRC_OVER = 0x00
+const BIF_EDITBOX = 0x00000010
+const BIF_NEWDIALOGSTYLE = 0x00000040
+const BIF_RETURNONLYFSDIRS = 0x00000001
+const BIF_USENEWUI = BIF_EDITBOX | BIF_NEWDIALOGSTYLE
+const BI_RGB = 0
+const CFS_CANDIDATEPOS = 0x0040
+const CFS_DEFAULT = 0x0000
+const CFS_EXCLUDE = 0x0080
+const CFS_FORCE_POSITION = 0x0020
+const CFS_POINT = 0x0002
+const CFS_RECT = 0x0001
+const CF_HDROP = 15
+const CF_TEXT = 1
+const CF_UNICODETEXT = 13
+const COINIT_APARTMENTTHREADED = 0x2  [windows]
+const COINIT_DISABLE_OLE1DDE = 0x4  [windows]
+const COINIT_MULTITHREADED = 0x0  [windows]
+const COINIT_SPEED_OVER_MEMORY = 0x8  [windows]
+const CPS_CANCEL = 0x0004  [windows]
+const CPS_COMPLETE = 0x0001  [windows]
+const CS_DBLCLKS = 0x0008
+const CS_DROPSHADOW = 0x00020000
+const CS_HREDRAW = 0x0002
+const CS_OWNDC = 0x0020
+const CS_VREDRAW = 0x0001
+const CW_USEDEFAULT = -0x80000000
+const DACL_SECURITY_INFORMATION = 0x00000004
+const DIB_RGB_COLORS = 0
+const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE = ^uintptr(0) - 2
+const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = ^uintptr(0) - 3
+const DPI_AWARENESS_CONTEXT_SYSTEM_AWARE = ^uintptr(0) - 1
+const DPI_AWARENESS_CONTEXT_UNAWARE = ^uintptr(0)
+const DRIVE_CDROM = 5
+const DRIVE_FIXED = 3
+const DRIVE_NO_ROOT_DIR = 1
+const DRIVE_RAMDISK = 6
+const DRIVE_REMOTE = 4
+const DRIVE_REMOVABLE = 2
+const DRIVE_UNKNOWN = 0
+const DWMSBT_AUTO = 0
+const DWMSBT_MAINWINDOW = 2
+const DWMSBT_NONE = 1
+const DWMSBT_TABBEDWINDOW = 4
+const DWMSBT_TRANSIENTWINDOW = 3
+const DWMWA_BORDER_COLOR = 34
+const DWMWA_CAPTION_COLOR = 35
+const DWMWA_SYSTEMBACKDROP_TYPE = 38
+const DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+const DWMWA_WINDOW_CORNER_PREFERENCE = 33
+const DWMWCP_DEFAULT = 0
+const DWMWCP_DONOTROUND = 1
+const DWMWCP_ROUND = 2
+const DWMWCP_ROUNDSMALL = 3
+const DefaultMaxClipboardText = 32 << 20  [windows]
+const DefaultMaxDialogPaths = 1 << 16  [windows]
+const ERROR_ACCESS_DENIED = 5
+const ERROR_CANCELLED = 1223
+const ERROR_CLASS_ALREADY_EXISTS = 1410
+const ERROR_FILE_NOT_FOUND = 2
+const ERROR_INSUFFICIENT_BUFFER = 122
+const ERROR_INVALID_PARAMETER = 87
+const ERROR_IO_PENDING = 997
+const ERROR_MORE_DATA = 234
+const ERROR_PIPE_CONNECTED = 535
+const ERROR_SUCCESS = 0
+const FILE_FLAG_FIRST_PIPE_INSTANCE = 0x00080000
+const FILE_FLAG_OVERLAPPED = 0x40000000
+const FLASHW_ALL = 0x3
+const FLASHW_CAPTION = 0x1
+const FLASHW_STOP = 0x0
+const FLASHW_TIMER = 0x4
+const FLASHW_TIMERNOFG = 0xC
+const FLASHW_TRAY = 0x2
+const FNERR_BUFFERTOOSMALL = 0x3003
+const GCS_COMPREADSTR = 0x0001
+const GCS_COMPSTR = 0x0008
+const GCS_CURSORPOS = 0x0080
+const GCS_RESULTSTR = 0x0800
+const GMEM_MOVEABLE = 0x0002
+const GMEM_ZEROINIT = 0x0040
+const GWLP_USERDATA = -21
+const GWLP_WNDPROC = -4
+const GWL_EXSTYLE = -20
+const GWL_STYLE = -16
+const GW_OWNER = 4
+const HKEY_CLASSES_ROOT HKEY = 0x80000000
+const HKEY_CURRENT_USER HKEY = 0x80000001
+const HKEY_LOCAL_MACHINE HKEY = 0x80000002
+const HORZRES = 8
+const HTCAPTION = 2
+const HTCLIENT = 1
+const HTNOWHERE = 0
+const HTTRANSPARENT = ^uintptr(0)
+const HWND_BOTTOM = 1
+const HWND_MESSAGE = ^uintptr(0) - 2
+const HWND_NOTOPMOST = ^uintptr(0) - 1
+const HWND_TOP = 0
+const HWND_TOPMOST = ^uintptr(0)
+const IACE_CHILDREN = 0x0001
+const IACE_DEFAULT = 0x0010
+const IACE_IGNORENOCONTEXT = 0x0020
+const IDC_APPSTARTING = 32650
+const IDC_ARROW = 32512
+const IDC_CROSS = 32515
+const IDC_HAND = 32649
+const IDC_HELP = 32651
+const IDC_IBEAM = 32513
+const IDC_NO = 32648
+const IDC_SIZEALL = 32646
+const IDC_SIZENESW = 32643
+const IDC_SIZENS = 32645
+const IDC_SIZENWSE = 32642
+const IDC_SIZEWE = 32644
+const IDC_UPARROW = 32516
+const IDC_WAIT = 32514
+const IDI_APPLICATION = 32512
+const IMAGE_BITMAP = 0
+const IMAGE_CURSOR = 2
+const IMAGE_ICON = 1
+const INFINITE = 0xFFFFFFFF
+const ISC_SHOWUICOMPOSITIONWINDOW = 0x80000000
+const KF_FLAG_CREATE = 0x00008000  [windows]
+const KF_FLAG_DONT_VERIFY = 0x00004000  [windows]
+const LOGPIXELSX = 88
+const LR_DEFAULTCOLOR = 0x0000
+const LR_DEFAULTSIZE = 0x0040
+const LR_LOADFROMFILE = 0x0010
+const LR_SHARED = 0x8000
+const MAPVK_VK_TO_CHAR = 2
+const MAPVK_VK_TO_VSC = 0
+const MAPVK_VSC_TO_VK = 1
+const MAPVK_VSC_TO_VK_EX = 3
+const MAX_PATH = 260
+const MA_ACTIVATE = 1
+const MA_NOACTIVATE = 3
+const MA_NOACTIVATEANDEAT = 4
+const MF_BYCOMMAND = 0x0000
+const MF_BYPOSITION = 0x0400
+const MF_CHECKED = 0x0008
+const MF_DISABLED = 0x0002
+const MF_GRAYED = 0x0001
+const MF_POPUP = 0x0010
+const MF_SEPARATOR = 0x0800
+const MF_STRING = 0x0000
+const MK_CONTROL = 0x0008
+const MK_LBUTTON = 0x0001
+const MK_MBUTTON = 0x0010
+const MK_RBUTTON = 0x0002
+const MK_SHIFT = 0x0004
+const MK_XBUTTON1 = 0x0020
+const MK_XBUTTON2 = 0x0040
+const MONITOR_DEFAULTTONEAREST = 2
+const MONITOR_DEFAULTTONULL = 0
+const MONITOR_DEFAULTTOPRIMARY = 1
+const MSGFLT_ALLOW = 1
+const MSGFLT_DISALLOW = 2
+const MSGFLT_RESET = 0
+const MWMO_ALERTABLE = 0x0002
+const MWMO_INPUTAVAILABLE = 0x0004
+const MWMO_WAITALL = 0x0001
+const NIF_GUID = 0x20
+const NIF_ICON = 0x02
+const NIF_INFO = 0x10
+const NIF_MESSAGE = 0x01
+const NIF_REALTIME = 0x40
+const NIF_SHOWTIP = 0x80
+const NIF_STATE = 0x08
+const NIF_TIP = 0x04
+const NIIF_ERROR = 0x03
+const NIIF_INFO = 0x01
+const NIIF_LARGE_ICON = 0x20
+const NIIF_NONE = 0x00
+const NIIF_NOSOUND = 0x10
+const NIIF_RESPECT_QUIET_TIME = 0x80
+const NIIF_USER = 0x04
+const NIIF_WARNING = 0x02
+const NIM_ADD = 0x0
+const NIM_DELETE = 0x2
+const NIM_MODIFY = 0x1
+const NIM_SETFOCUS = 0x3
+const NIM_SETVERSION = 0x4
+const NIN_BALLOONHIDE = WM_USER + 3
+const NIN_BALLOONSHOW = WM_USER + 2
+const NIN_BALLOONTIMEOUT = WM_USER + 4
+const NIN_BALLOONUSERCLICK = WM_USER + 5
+const NIN_KEYSELECT = WM_USER + 1
+const NIN_POPUPCLOSE = WM_USER + 7
+const NIN_POPUPOPEN = WM_USER + 6
+const NIN_SELECT = WM_USER + 0
+const NIS_HIDDEN = 0x1
+const NIS_SHAREDICON = 0x2
+const NI_COMPOSITIONSTR = 0x0015  [windows]
+const NOTIFYICON_VERSION_4 = 4
+const OFN_ALLOWMULTISELECT = 0x00000200
+const OFN_DONTADDTORECENT = 0x02000000
+const OFN_EXPLORER = 0x00080000
+const OFN_FILEMUSTEXIST = 0x00001000
+const OFN_FORCESHOWHIDDEN = 0x10000000
+const OFN_HIDEREADONLY = 0x00000004
+const OFN_NOCHANGEDIR = 0x00000008
+const OFN_NODEREFERENCELINKS = 0x00100000
+const OFN_OVERWRITEPROMPT = 0x00000002
+const OFN_PATHMUSTEXIST = 0x00000800
+const OFN_READONLY = 0x00000001
+const OWNER_SECURITY_INFORMATION = 0x00000001
+const PIPE_ACCESS_DUPLEX = 0x00000003
+const PIPE_ACCESS_INBOUND = 0x00000001
+const PIPE_ACCESS_OUTBOUND = 0x00000002
+const PIPE_READMODE_BYTE = 0x00000000
+const PIPE_REJECT_REMOTE_CLIENTS = 0x00000008
+const PIPE_TYPE_BYTE = 0x00000000
+const PIPE_WAIT = 0x00000000
+const PM_NOREMOVE = 0x0000
+const PM_REMOVE = 0x0001
+const PROCESS_QUERY_LIMITED_INFORMATION = 0x00001000
+const QS_ALLINPUT = 0x04FF
+const QS_HOTKEY = 0x0080
+const QS_KEY = 0x0001
+const QS_MOUSEBUTTON = 0x0004
+const QS_MOUSEMOVE = 0x0002
+const QS_PAINT = 0x0020
+const QS_POINTER = 0x1000
+const QS_POSTMESSAGE = 0x0008
+const QS_RAWINPUT = 0x0400
+const QS_SENDMESSAGE = 0x0040
+const QS_TIMER = 0x0010
+const QS_TOUCH = 0x0800
+const RRF_RT_REG_DWORD = 0x00000010
+const RRF_RT_REG_SZ = 0x00000002
+const SC_CLOSE = 0xF060
+const SC_KEYMENU = 0xF100
+const SC_MAXIMIZE = 0xF030
+const SC_MINIMIZE = 0xF020
+const SC_MOVE = 0xF010
+const SC_RESTORE = 0xF120
+const SC_SIZE = 0xF000
+const SECURITY_IDENTIFICATION = 0x00010000
+const SECURITY_SQOS_PRESENT = 0x00100000
+const SEE_MASK_FLAG_NO_UI = 0x00000400
+const SEE_MASK_NOASYNC = 0x00000100
+const SEE_MASK_NOCLOSEPROCESS = 0x00000040
+const SHCNE_ASSOCCHANGED = 0x08000000
+const SHCNF_IDLIST = 0x0000
+const SIZE_MAXIMIZED = 2
+const SIZE_MINIMIZED = 1
+const SIZE_RESTORED = 0
+const SM_CXDOUBLECLK = 36  [windows]
+const SM_CXDRAG = 68  [windows]
+const SM_CXICON = 11
+const SM_CXSCREEN = 0  [windows]
+const SM_CXSMICON = 49
+const SM_CYDOUBLECLK = 37  [windows]
+const SM_CYDRAG = 69  [windows]
+const SM_CYICON = 12
+const SM_CYSCREEN = 1  [windows]
+const SM_CYSMICON = 50
+const SM_MENUDROPALIGNMENT = 40
+const SRCCOPY = 0x00CC0020
+const SWP_FRAMECHANGED = 0x0020
+const SWP_HIDEWINDOW = 0x0080
+const SWP_NOACTIVATE = 0x0010
+const SWP_NOMOVE = 0x0002
+const SWP_NOOWNERZORDER = 0x0200
+const SWP_NOREDRAW = 0x0008
+const SWP_NOSIZE = 0x0001
+const SWP_NOZORDER = 0x0004
+const SWP_SHOWWINDOW = 0x0040
+const SW_HIDE = 0
+const SW_MAXIMIZE = 3
+const SW_MINIMIZE = 6
+const SW_RESTORE = 9
+const SW_SHOW = 5
+const SW_SHOWDEFAULT = 10
+const SW_SHOWMAXIMIZED = 3
+const SW_SHOWMINIMIZED = 2
+const SW_SHOWMINNOACTIVE = 7
+const SW_SHOWNA = 8
+const SW_SHOWNOACTIVATE = 4
+const SW_SHOWNORMAL = 1
+const SYNCHRONIZE = 0x00100000
+const TME_CANCEL = 0x80000000
+const TME_HOVER = 0x00000001
+const TME_LEAVE = 0x00000002
+const TME_NONCLIENT = 0x00000010
+const TOUNICODE_KEEP_STATE = 0x4
+const TPM_BOTTOMALIGN = 0x0020
+const TPM_CENTERALIGN = 0x0004
+const TPM_LEFTALIGN = 0x0000
+const TPM_NONOTIFY = 0x0080
+const TPM_RETURNCMD = 0x0100
+const TPM_RIGHTALIGN = 0x0008
+const TPM_RIGHTBUTTON = 0x0002
+const TPM_TOPALIGN = 0x0000
+const TPM_VCENTERALIGN = 0x0010
+const ULW_ALPHA = 0x00000002
+const USER_DEFAULT_SCREEN_DPI = 96
+const VERTRES = 10
+const VK_ADD = 0x6B
+const VK_APPS = 0x5D
+const VK_BACK = 0x08
+const VK_CANCEL = 0x03
+const VK_CAPITAL = 0x14
+const VK_CLEAR = 0x0C
+const VK_CONTROL = 0x11
+const VK_CONVERT = 0x1C
+const VK_DECIMAL = 0x6E
+const VK_DELETE = 0x2E
+const VK_DIVIDE = 0x6F
+const VK_DOWN = 0x28
+const VK_END = 0x23
+const VK_ESCAPE = 0x1B
+const VK_F1 = 0x70
+const VK_F24 = 0x87
+const VK_HELP = 0x2F
+const VK_HOME = 0x24
+const VK_INSERT = 0x2D
+const VK_KANA = 0x15
+const VK_LBUTTON = 0x01
+const VK_LCONTROL = 0xA2
+const VK_LEFT = 0x25
+const VK_LMENU = 0xA4
+const VK_LSHIFT = 0xA0
+const VK_LWIN = 0x5B
+const VK_MBUTTON = 0x04
+const VK_MENU = 0x12
+const VK_MULTIPLY = 0x6A
+const VK_NEXT = 0x22
+const VK_NONCONVERT = 0x1D
+const VK_NUMLOCK = 0x90
+const VK_NUMPAD0 = 0x60
+const VK_NUMPAD9 = 0x69
+const VK_OEM_1 = 0xBA
+const VK_OEM_102 = 0xE2
+const VK_OEM_2 = 0xBF
+const VK_OEM_3 = 0xC0
+const VK_OEM_4 = 0xDB
+const VK_OEM_5 = 0xDC
+const VK_OEM_6 = 0xDD
+const VK_OEM_7 = 0xDE
+const VK_OEM_8 = 0xDF
+const VK_OEM_COMMA = 0xBC
+const VK_OEM_MINUS = 0xBD
+const VK_OEM_PERIOD = 0xBE
+const VK_OEM_PLUS = 0xBB
+const VK_PACKET = 0xE7
+const VK_PAUSE = 0x13
+const VK_PRINT = 0x2A
+const VK_PRIOR = 0x21
+const VK_PROCESSKEY = 0xE5
+const VK_RBUTTON = 0x02
+const VK_RCONTROL = 0xA3
+const VK_RETURN = 0x0D
+const VK_RIGHT = 0x27
+const VK_RMENU = 0xA5
+const VK_RSHIFT = 0xA1
+const VK_RWIN = 0x5C
+const VK_SCROLL = 0x91
+const VK_SELECT = 0x29
+const VK_SEPARATOR = 0x6C
+const VK_SHIFT = 0x10
+const VK_SLEEP = 0x5F
+const VK_SNAPSHOT = 0x2C
+const VK_SPACE = 0x20
+const VK_SUBTRACT = 0x6D
+const VK_TAB = 0x09
+const VK_UP = 0x26
+const VK_XBUTTON1 = 0x05
+const VK_XBUTTON2 = 0x06
+const VREFRESH = 116
+const WAIT_FAILED = 0xFFFFFFFF
+const WAIT_OBJECT_0 = 0x00000000
+const WAIT_TIMEOUT = 0x00000102
+const WA_ACTIVE = 1
+const WA_CLICKACTIVE = 2
+const WA_INACTIVE = 0
+const WHEEL_DELTA = 120
+const WM_ACTIVATE = 0x0006
+const WM_ACTIVATEAPP = 0x001C
+const WM_APP = 0x8000
+const WM_CAPTURECHANGED = 0x0215
+const WM_CHAR = 0x0102
+const WM_CLIPBOARDUPDATE = 0x031D
+const WM_CLOSE = 0x0010
+const WM_COMMAND = 0x0111
+const WM_CONTEXTMENU = 0x007B
+const WM_CREATE = 0x0001
+const WM_DEADCHAR = 0x0103
+const WM_DESTROY = 0x0002
+const WM_DPICHANGED = 0x02E0
+const WM_DROPFILES = 0x0233
+const WM_DWMCOLORIZATIONCOLORCHANGED = 0x0320
+const WM_ENABLE = 0x000A
+const WM_ENTERSIZEMOVE = 0x0231
+const WM_ERASEBKGND = 0x0014
+const WM_EXITSIZEMOVE = 0x0232
+const WM_GETDLGCODE = 0x0087
+const WM_GETMINMAXINFO = 0x0024
+const WM_IME_COMPOSITION = 0x010F
+const WM_IME_ENDCOMPOSITION = 0x010E
+const WM_IME_NOTIFY = 0x0282
+const WM_IME_REQUEST = 0x0288
+const WM_IME_SETCONTEXT = 0x0281
+const WM_IME_STARTCOMPOSITION = 0x010D
+const WM_KEYDOWN = 0x0100
+const WM_KEYUP = 0x0101
+const WM_KILLFOCUS = 0x0008
+const WM_LBUTTONDBLCLK = 0x0203
+const WM_LBUTTONDOWN = 0x0201
+const WM_LBUTTONUP = 0x0202
+const WM_MBUTTONDBLCLK = 0x0209
+const WM_MBUTTONDOWN = 0x0207
+const WM_MBUTTONUP = 0x0208
+const WM_MOUSEACTIVATE = 0x0021
+const WM_MOUSEHWHEEL = 0x020E
+const WM_MOUSELEAVE = 0x02A3
+const WM_MOUSEMOVE = 0x0200
+const WM_MOUSEWHEEL = 0x020A
+const WM_MOVE = 0x0003
+const WM_NCACTIVATE = 0x0086
+const WM_NCCALCSIZE = 0x0083
+const WM_NCCREATE = 0x0081
+const WM_NCDESTROY = 0x0082
+const WM_NCHITTEST = 0x0084
+const WM_NULL = 0x0000
+const WM_PAINT = 0x000F
+const WM_QUIT = 0x0012
+const WM_RBUTTONDBLCLK = 0x0206
+const WM_RBUTTONDOWN = 0x0204
+const WM_RBUTTONUP = 0x0205
+const WM_SETCURSOR = 0x0020
+const WM_SETFOCUS = 0x0007
+const WM_SETTEXT = 0x000C
+const WM_SETTINGCHANGE = 0x001A
+const WM_SHOWWINDOW = 0x0018
+const WM_SIZE = 0x0005
+const WM_SYSCHAR = 0x0106
+const WM_SYSCOMMAND = 0x0112
+const WM_SYSKEYDOWN = 0x0104
+const WM_SYSKEYUP = 0x0105
+const WM_THEMECHANGED = 0x031A
+const WM_TIMER = 0x0113
+const WM_UNICHAR = 0x0109
+const WM_USER = 0x0400
+const WM_WINDOWPOSCHANGED = 0x0047
+const WM_WINDOWPOSCHANGING = 0x0046
+const WM_XBUTTONDBLCLK = 0x020D
+const WM_XBUTTONDOWN = 0x020B
+const WM_XBUTTONUP = 0x020C
+const WS_BORDER = 0x00800000
+const WS_CAPTION = 0x00C00000
+const WS_CHILD = 0x40000000
+const WS_CLIPCHILDREN = 0x02000000
+const WS_CLIPSIBLINGS = 0x04000000
+const WS_DISABLED = 0x08000000
+const WS_DLGFRAME = 0x00400000
+const WS_EX_ACCEPTFILES = 0x00000010
+const WS_EX_APPWINDOW = 0x00040000
+const WS_EX_DLGMODALFRAME = 0x00000001
+const WS_EX_LAYERED = 0x00080000
+const WS_EX_NOACTIVATE = 0x08000000
+const WS_EX_TOOLWINDOW = 0x00000080
+const WS_EX_TOPMOST = 0x00000008
+const WS_EX_TRANSPARENT = 0x00000020
+const WS_EX_WINDOWEDGE = 0x00000100
+const WS_HSCROLL = 0x00100000
+const WS_MAXIMIZE = 0x01000000
+const WS_MAXIMIZEBOX = 0x00010000
+const WS_MINIMIZE = 0x20000000
+const WS_MINIMIZEBOX = 0x00020000
+const WS_OVERLAPPED = 0x00000000
+const WS_OVERLAPPEDWINDOW
+const WS_POPUP = 0x80000000
+const WS_SYSMENU = 0x00080000
+const WS_THICKFRAME = 0x00040000
+const WS_VISIBLE = 0x10000000
+const WS_VSCROLL = 0x00200000
+const XBUTTON1 = 0x0001
+const XBUTTON2 = 0x0002
+var ErrCancelled = errors.New("win32: dialog cancelled")  [windows]
+var ErrClipboardBusy = errors.New("win32: clipboard is in use by another program")  [windows]
+var ErrProcNotFound = errors.New("win32: procedure not found")  [windows]
+var ErrRegLink = errors.New("win32: registry key is a symbolic link")  [windows]
+var FOLDERID_CommonPrograms  [windows]
+var FOLDERID_Desktop  [windows]
+var FOLDERID_LocalAppData  [windows]
+var FOLDERID_ProgramData  [windows]
+var FOLDERID_ProgramFiles  [windows]
+var FOLDERID_Programs  [windows]
+var FOLDERID_UserProgramFiles  [windows]
+func AdjustWindowRectExForDpi(r *Rect, style uint32, menu bool, exStyle uint32, dpi uint32) error  [windows]
+func AppendMenu(m HMENU, flags uint32, id uintptr, label string) error  [windows]
+func BeginPaint(h HWND, ps *PaintStruct) HDC  [windows]
+func BitBlt(dst HDC, x, y, w, h int32, src HDC, sx, sy int32, rop uint32) error  [windows]
+func BrowseForFolder(owner HWND, title string) (string, error)  [windows]
+func ChangeWindowMessageFilterEx(h HWND, msg uint32, action uint32) error  [windows]
+func CheckMenuRadioItem(m HMENU, first, last, check, flags uint32) error  [windows]
+func ClientToScreen(h HWND, p Point) Point  [windows]
+func ClipboardText(owner HWND) (text string, ok bool, err error)  [windows]
+func CloseClipboard() error  [windows]
+func CloseHandle(h Handle) error  [windows]
+func CoInitializeEx(coInit uint32) error  [windows]
+func CoUninitialize()  [windows]
+func ConnectNamedPipe(h Handle, ov *syscall.Overlapped) error  [windows]
+func CreateBitmap(w, h int32, planes, bitsPerPixel uint32, bits unsafe.Pointer) (HBITMAP, error)  [windows]
+func CreateCompatibleDC(dc HDC) (HDC, error)  [windows]
+func CreateDIBSection(dc HDC, bi *BitmapInfo, usage uint32) (HBITMAP, []byte, error)  [windows]
+func CreateEvent(manualReset, initial bool) (Handle, error)  [windows]
+func CreateIconIndirect(ii *IconInfo) (HICON, error)  [windows]
+func CreateNamedPipe(name string, openMode, pipeMode, maxInstances, outSize, inSize, timeoutMS uint32, sd []byte) (Handle, error)  [windows]
+func CreateParams(lParam uintptr) uintptr  [windows]
+func CreatePopupMenu() (HMENU, error)  [windows]
+func CreateSolidBrush(color uint32) (HBRUSH, error)  [windows]
+func CreateWindowEx(exStyle uint32, class, title string, style uint32, x, y, w, h int32, parent HWND, menu HMENU, inst HINSTANCE, param uintptr) (HWND, error)  [windows]
+func DefWindowProc(h HWND, msg uint32, wp, lp uintptr) uintptr  [windows]
+func DeleteDC(dc HDC) error  [windows]
+func DeleteObject(obj HGDIOBJ) error  [windows]
+func DestroyIcon(h HICON) error  [windows]
+func DestroyMenu(m HMENU) error  [windows]
+func DestroyWindow(h HWND) error  [windows]
+func DispatchMessage(m *Msg) uintptr  [windows]
+func DwmExtendFrameIntoClientArea(h HWND, m Margins) error  [windows]
+func DwmFlush() error  [windows]
+func DwmGetColorizationColor() (argb uint32, err error)  [windows]
+func DwmSetClientAlpha(h HWND, on bool) error  [windows]
+func DwmSetWindowAttribute(h HWND, attr uint32, value uint32) error  [windows]
+func EmptyClipboard() error  [windows]
+func EnableWindow(h HWND, enable bool) (wasDisabled bool)  [windows]
+func EndPaint(h HWND, ps *PaintStruct)  [windows]
+func FlashWindowEx(h HWND, flags, count, timeoutMillis uint32) bool  [windows]
+func FromLParam[T any](lp uintptr) *T
+func GdiFlush()  [windows]
+func GetAsyncKeyState(vk int32) int16  [windows]
+func GetCapture() HWND  [windows]
+func GetClientRect(h HWND) (Rect, error)  [windows]
+func GetClipboardData(format uint32) (Handle, error)  [windows]
+func GetCurrentThreadId() uint32  [windows]
+func GetCursorPos() (Point, error)  [windows]
+func GetDC(h HWND) HDC  [windows]
+func GetDeviceCaps(dc HDC, index int32) int32  [windows]
+func GetDoubleClickTime() uint32  [windows]
+func GetDpiForSystem() uint32  [windows]
+func GetDpiForWindow(h HWND) uint32  [windows]
+func GetDriveType(root string) uint32  [windows]
+func GetFinalPathNameByHandle(h Handle, flags uint32) (string, error)  [windows]
+func GetFocus() HWND  [windows]
+func GetForegroundWindow() HWND  [windows]
+func GetKernelObjectSecurity(h Handle, info uint32) ([]byte, error)  [windows]
+func GetKeyState(vk int32) int16  [windows]
+func GetKeyboardLayout(thread uint32) uintptr  [windows]
+func GetMessage(m *Msg, h HWND, min, max uint32) (bool, error)  [windows]
+func GetModuleHandle() HINSTANCE  [windows]
+func GetMonitorInfo(m HMONITOR) (MonitorInfo, error)  [windows]
+func GetNamedPipeClientProcessId(h Handle) (uint32, error)  [windows]
+func GetNamedPipeServerProcessId(h Handle) (uint32, error)  [windows]
+func GetOverlappedResult(h Handle, ov *syscall.Overlapped, wait bool) (uint32, error)  [windows]
+func GetPixel(dc HDC, x, y int32) (uint32, bool)  [windows]
+func GetProcessId(h Handle) uint32  [windows]
+func GetSystemMetrics(index int32) int32  [windows]
+func GetSystemMetricsForDpi(index int32, dpi uint32) int32  [windows]
+func GetSystemWindowsDirectory() (string, error)  [windows]
+func GetWindow(h HWND, rel uint32) HWND  [windows]
+func GetWindowLongPtr(h HWND, index int32) uintptr  [windows]
+func GetWindowPlacement(h HWND) (WindowPlacement, error)  [windows]
+func GetWindowRect(h HWND) (Rect, error)  [windows]
+func GlobalAlloc(flags uint32, size uintptr) (Handle, error)  [windows]
+func GlobalFree(h Handle)  [windows]
+func GlobalLock(h Handle) (unsafe.Pointer, error)  [windows]
+func GlobalSize(h Handle) uintptr  [windows]
+func GlobalUnlock(h Handle)  [windows]
+func HIWORD(v uintptr) uint16
+func ImmAssociateContextEx(h HWND, c HIMC, flags uint32) error  [windows]
+func ImmCompositionCursor(c HIMC) int  [windows]
+func ImmCompositionString(c HIMC, index uint32) string  [windows]
+func ImmGetContext(h HWND) HIMC  [windows]
+func ImmNotifyIME(c HIMC, action, index, value uint32) error  [windows]
+func ImmReleaseContext(h HWND, c HIMC)  [windows]
+func ImmSetCandidateWindow(c HIMC, f *CandidateForm) error  [windows]
+func ImmSetCompositionWindow(c HIMC, f *CompositionForm) error  [windows]
+func InvalidateRect(h HWND, r *Rect, erase bool) error  [windows]
+func IsClipboardFormatAvailable(format uint32) bool  [windows]
+func IsIconic(h HWND) bool  [windows]
+func IsWindowEnabled(h HWND) bool  [windows]
+func IsWindowVisible(h HWND) bool  [windows]
+func IsZoomed(h HWND) bool  [windows]
+func KillTimer(h HWND, id uintptr) error  [windows]
+func LOWORD(v uintptr) uint16
+func LoadCursor(inst HINSTANCE, name uintptr) (HCURSOR, error)  [windows]
+func LoadIcon(inst HINSTANCE, name uintptr) (HICON, error)  [windows]
+func LoadImage(inst HINSTANCE, name uintptr, typ uint32, cx, cy int32, flags uint32) (Handle, error)  [windows]
+func MakeIntResource(id uint16) uintptr
+func MapVirtualKey(code, mapType uint32) uint32  [windows]
+func MessageBeep(kind uint32)  [windows]
+func MessageBox(owner HWND, text, caption string, flags uint32) int32  [windows]
+func MonitorFromPoint(p Point, flags uint32) HMONITOR  [windows]
+func MonitorFromWindow(h HWND, flags uint32) HMONITOR  [windows]
+func MsgWaitForMultipleObjectsEx(handles []Handle, ms uint32, wakeMask, flags uint32) (uint32, error)  [windows]
+func NewDLL(name string) *DLL  [windows]
+func NewWndProc(f func(hwnd HWND, msg uint32, wParam, lParam uintptr) uintptr) uintptr  [windows]
+func OpenClipboard(owner HWND) error  [windows]
+func PeekMessage(m *Msg, h HWND, min, max uint32, remove uint32) bool  [windows]
+func PeekNamedPipe(h Handle) (uint32, error)  [windows]
+func PostMessage(h HWND, msg uint32, wp, lp uintptr) error  [windows]
+func PostQuitMessage(code int32)  [windows]
+func PutUTF16(dst []uint16, s string) bool
+func QueryFullProcessImageName(h Handle, flags uint32) (string, error)  [windows]
+func QueueStatus(flags uint32) uint32  [windows]
+func RGB(r, g, b byte) uint32
+func RegDWORD(root HKEY, key, value string) (uint32, error)  [windows]
+func RegDeleteKey(root HKEY, key string) error  [windows]
+func RegDeleteKeyNoLink(root HKEY, key string, values []string) error  [windows]
+func RegDeleteTree(root HKEY, key string) error  [windows]
+func RegDeleteValue(root HKEY, key, value string) error  [windows]
+func RegSetDWORD(root HKEY, key, value string, data uint32) error  [windows]
+func RegSetString(root HKEY, key, value, data string) error  [windows]
+func RegString(root HKEY, key, value string) (string, error)  [windows]
+func RegisterClassEx(wc *WndClassEx) (uint16, error)  [windows]
+func RegisterWindowMessage(name string) (uint32, error)  [windows]
+func ReleaseCapture() error  [windows]
+func ReleaseDC(h HWND, dc HDC)  [windows]
+func ResetEvent(h Handle) error  [windows]
+func SHChangeNotify(event int32, flags uint32, item1, item2 uintptr)  [windows]
+func SHGetKnownFolderPath(id *GUID, flags uint32) (string, error)  [windows]
+func ScreenToClient(h HWND, p Point) Point  [windows]
+func SecurityDescriptorFromString(sddl string) ([]byte, error)  [windows]
+func SelectObject(dc HDC, obj HGDIOBJ) HGDIOBJ  [windows]
+func SendMessage(h HWND, msg uint32, wp, lp uintptr) uintptr  [windows]
+func SetCapture(h HWND) HWND  [windows]
+func SetClipboardData(format uint32, h Handle) error  [windows]
+func SetClipboardText(owner HWND, text string) error  [windows]
+func SetCursor(c HCURSOR) HCURSOR  [windows]
+func SetEvent(h Handle) error  [windows]
+func SetFocus(h HWND) HWND  [windows]
+func SetForegroundWindow(h HWND) bool  [windows]
+func SetProcessDpiAwarenessContext(ctx uintptr) error  [windows]
+func SetTimer(h HWND, id uintptr, ms uint32) error  [windows]
+func SetWindowLongPtr(h HWND, index int32, v uintptr) uintptr  [windows]
+func SetWindowPlacement(h HWND, wp *WindowPlacement) error  [windows]
+func SetWindowPos(h HWND, after uintptr, x, y, w, hgt int32, flags uint32) error  [windows]
+func SetWindowText(h HWND, s string) error  [windows]
+func ShellExecute(owner HWND, verb, file, params, dir string, show int32) error  [windows]
+func ShellExecuteEx(info *ShellExecuteInfo) error  [windows]
+func Shell_NotifyIcon(msg uint32, nid *NotifyIconData) error  [windows]
+func ShowWindow(h HWND, cmd int32) bool  [windows]
+func SystemParametersInfo(action, uiParam uint32, pv unsafe.Pointer, winIni uint32) error  [windows]
+func ToUnicodeEx(vk, scan uint32, state *[256]byte, buf []uint16, flags uint32, hkl uintptr) int32  [windows]
+func TrackMouseEventFor(h HWND, flags uint32, hoverMillis uint32) error  [windows]
+func TrackPopupMenuEx(m HMENU, flags uint32, x, y int32, owner HWND) (uint32, error)  [windows]
+func TranslateMessage(m *Msg) bool  [windows]
+func UTF16Ptr(s string) *uint16  [windows]
+func UTF16PtrToString(p *uint16) string  [windows]
+func UnregisterClass(class string, inst HINSTANCE) error  [windows]
+func UpdateLayeredWindow(h HWND, screenDC HDC, dst *Point, size *Size, src HDC, srcPt *Point, key uint32, blend *BlendFunction, flags uint32) error  [windows]
+func UpdateWindow(h HWND) error  [windows]
+func ValidateRect(h HWND, r *Rect) error  [windows]
+func WheelDelta(wp uintptr) int16
+func XLParam(lp uintptr) int32
+func YLParam(lp uintptr) int32
+type BitmapInfo struct
+field BitmapInfo.Colors [1]uint32
+field BitmapInfo.Header BitmapInfoHeader
+type BitmapInfoHeader struct
+field BitmapInfoHeader.BitCount uint16
+field BitmapInfoHeader.ClrImportant uint32
+field BitmapInfoHeader.ClrUsed uint32
+field BitmapInfoHeader.Compression uint32
+field BitmapInfoHeader.Height int32
+field BitmapInfoHeader.Planes uint16
+field BitmapInfoHeader.Size uint32
+field BitmapInfoHeader.SizeImage uint32
+field BitmapInfoHeader.Width int32
+field BitmapInfoHeader.XPelsPerMeter int32
+field BitmapInfoHeader.YPelsPerMeter int32
+type BlendFunction struct
+field BlendFunction.AlphaFormat byte
+field BlendFunction.BlendFlags byte
+field BlendFunction.BlendOp byte
+field BlendFunction.SourceConstantAlpha byte
+type BrowseInfo struct
+field BrowseInfo.Callback uintptr
+field BrowseInfo.DisplayName *uint16
+field BrowseInfo.Flags uint32
+field BrowseInfo.Image int32
+field BrowseInfo.LParam uintptr
+field BrowseInfo.Owner HWND
+field BrowseInfo.Root uintptr
+field BrowseInfo.Title *uint16
+type CandidateForm struct
+field CandidateForm.Area Rect
+field CandidateForm.CurrentPos Point
+field CandidateForm.Index uint32
+field CandidateForm.Style uint32
+type CompositionForm struct
+field CompositionForm.Area Rect
+field CompositionForm.CurrentPos Point
+field CompositionForm.Style uint32
+type DLL struct  [windows]
+func (d *DLL) Load() error  [windows]
+field DLL.Name string  [windows]
+func (d *DLL) Proc(name string) *Proc  [windows]
+type DLLError struct  [windows]
+field DLLError.Err error  [windows]
+func (e *DLLError) Error() string  [windows]
+field DLLError.Name string  [windows]
+func (e *DLLError) Unwrap() error  [windows]
+type DialogError struct  [windows]
+field DialogError.Code uint32  [windows]
+func (e *DialogError) Error() string  [windows]
+type FileDialog struct  [windows]
+field FileDialog.DefaultExt string  [windows]
+field FileDialog.FilterIndex int  [windows]
+field FileDialog.Filters []FileFilter  [windows]
+field FileDialog.Folder string  [windows]
+field FileDialog.Multiple bool  [windows]
+field FileDialog.Name string  [windows]
+func (d *FileDialog) Open() (paths []string, filter int, err error)  [windows]
+field FileDialog.Owner HWND  [windows]
+func (d *FileDialog) Save() (path string, filter int, err error)  [windows]
+field FileDialog.Title string  [windows]
+type FileFilter struct  [windows]
+field FileFilter.Name string  [windows]
+field FileFilter.Patterns []string  [windows]
+type FlashWInfo struct
+field FlashWInfo.Count uint32
+field FlashWInfo.Flags uint32
+field FlashWInfo.Size uint32
+field FlashWInfo.Timeout uint32
+field FlashWInfo.Window HWND
+type GUID struct
+field GUID.Data1 uint32
+field GUID.Data2 uint16
+field GUID.Data3 uint16
+field GUID.Data4 [8]byte
+type HBITMAP uintptr
+type HBRUSH uintptr
+type HCURSOR uintptr
+type HDC uintptr
+type HGDIOBJ uintptr
+type HICON uintptr
+type HIMC uintptr
+type HINSTANCE uintptr
+type HKEY uintptr
+type HMENU uintptr
+type HMONITOR uintptr
+type HRESULT int32
+func (h HRESULT) Error() string
+func (h HRESULT) Failed() bool
+type HWND uintptr
+type Handle uintptr
+type IconInfo struct
+field IconInfo.Color HBITMAP
+field IconInfo.Icon int32
+field IconInfo.Mask HBITMAP
+field IconInfo.XHotspot uint32
+field IconInfo.YHotspot uint32
+type Margins struct  [windows]
+field Margins.Bottom int32  [windows]
+field Margins.Left int32  [windows]
+field Margins.Right int32  [windows]
+field Margins.Top int32  [windows]
+type MinMaxInfo struct
+field MinMaxInfo.MaxPosition Point
+field MinMaxInfo.MaxSize Point
+field MinMaxInfo.MaxTrackSize Point
+field MinMaxInfo.MinTrackSize Point
+field MinMaxInfo.Reserved Point
+type MonitorInfo struct
+field MonitorInfo.Flags uint32
+field MonitorInfo.Monitor Rect
+field MonitorInfo.Size uint32
+field MonitorInfo.Work Rect
+type Msg struct
+field Msg.Hwnd HWND
+field Msg.LParam uintptr
+field Msg.Message uint32
+field Msg.Pt Point
+field Msg.Time uint32
+field Msg.WParam uintptr
+type NotifyIconData struct
+field NotifyIconData.BalloonIcon HICON
+field NotifyIconData.CallbackMessage uint32
+field NotifyIconData.Flags uint32
+field NotifyIconData.GUIDItem GUID
+field NotifyIconData.ID uint32
+field NotifyIconData.Icon HICON
+field NotifyIconData.Info [256]uint16
+field NotifyIconData.InfoFlags uint32
+field NotifyIconData.InfoTitle [64]uint16
+func (n *NotifyIconData) SetInfo(s string)
+func (n *NotifyIconData) SetInfoTitle(s string)
+func (n *NotifyIconData) SetTip(s string)
+field NotifyIconData.Size uint32
+field NotifyIconData.State uint32
+field NotifyIconData.StateMask uint32
+field NotifyIconData.TimeoutOrVersion uint32
+field NotifyIconData.Tip [128]uint16
+field NotifyIconData.Wnd HWND
+type OpenFileName struct
+field OpenFileName.CustData uintptr
+field OpenFileName.CustomFilter *uint16
+field OpenFileName.DefExt *uint16
+field OpenFileName.File *uint16
+field OpenFileName.FileExtension uint16
+field OpenFileName.FileOffset uint16
+field OpenFileName.FileTitle *uint16
+field OpenFileName.Filter *uint16
+field OpenFileName.FilterIndex uint32
+field OpenFileName.Flags uint32
+field OpenFileName.FlagsEx uint32
+field OpenFileName.Hook uintptr
+field OpenFileName.InitialDir *uint16
+field OpenFileName.Instance HINSTANCE
+field OpenFileName.MaxCustFilter uint32
+field OpenFileName.MaxFile uint32
+field OpenFileName.MaxFileTitle uint32
+field OpenFileName.Owner HWND
+field OpenFileName.Reserved uintptr
+field OpenFileName.Reserved2 uint32
+field OpenFileName.StructSize uint32
+field OpenFileName.TemplateName *uint16
+field OpenFileName.Title *uint16
+type PaintStruct struct
+field PaintStruct.Erase int32
+field PaintStruct.Hdc HDC
+field PaintStruct.IncUpdate int32
+field PaintStruct.Paint Rect
+field PaintStruct.RGBReserve [32]byte
+field PaintStruct.Restore int32
+type Point struct
+field Point.X int32
+field Point.Y int32
+type Proc struct  [windows]
+func (p *Proc) Addr() uintptr  [windows]
+func (p *Proc) Call(args ...uintptr) (r1, r2 uintptr, err error)  [windows]
+func (p *Proc) Find() error  [windows]
+field Proc.Name string  [windows]
+type Rect struct
+field Rect.Bottom int32
+func (r Rect) Height() int32
+field Rect.Left int32
+field Rect.Right int32
+field Rect.Top int32
+func (r Rect) Width() int32
+type ShellError struct  [windows]
+field ShellError.Code int  [windows]
+func (e *ShellError) Error() string  [windows]
+type ShellExecuteInfo struct
+field ShellExecuteInfo.Class *uint16
+field ShellExecuteInfo.Directory *uint16
+field ShellExecuteInfo.File *uint16
+field ShellExecuteInfo.HotKey uint32
+field ShellExecuteInfo.IDList uintptr
+field ShellExecuteInfo.Icon Handle
+field ShellExecuteInfo.InstApp HINSTANCE
+field ShellExecuteInfo.KeyClass HKEY
+field ShellExecuteInfo.Mask uint32
+field ShellExecuteInfo.Parameters *uint16
+field ShellExecuteInfo.Process Handle
+field ShellExecuteInfo.Show int32
+field ShellExecuteInfo.Size uint32
+field ShellExecuteInfo.Verb *uint16
+field ShellExecuteInfo.Wnd HWND
+type Size struct
+field Size.CX int32
+field Size.CY int32
+type TrackMouseEvent struct
+field TrackMouseEvent.Flags uint32
+field TrackMouseEvent.HoverTime uint32
+field TrackMouseEvent.Size uint32
+field TrackMouseEvent.Track HWND
+type WindowPlacement struct
+field WindowPlacement.Flags uint32
+field WindowPlacement.Length uint32
+field WindowPlacement.MaxPosition Point
+field WindowPlacement.MinPosition Point
+field WindowPlacement.NormalPos Rect
+field WindowPlacement.ShowCmd uint32
+type WndClassEx struct
+field WndClassEx.Background HBRUSH
+field WndClassEx.ClassName *uint16
+field WndClassEx.ClsExtra int32
+field WndClassEx.Cursor HCURSOR
+field WndClassEx.Icon HICON
+field WndClassEx.IconSm HICON
+field WndClassEx.Instance HINSTANCE
+field WndClassEx.MenuName *uint16
+field WndClassEx.Size uint32
+field WndClassEx.Style uint32
+field WndClassEx.WndExtra int32
+field WndClassEx.WndProc uintptr
+
+== radlib/sys/winname (experimental)
+const MaxComponent = 255
+func Path(p string) error
+func Reserved(name string) bool
+type Set struct
+func (s *Set) Add(p string, dir bool) error

@@ -61,8 +61,8 @@
 // requires nothing.
 //
 // Every package is type-checked once per platform with CGO_ENABLED=0 for
-// linux/amd64, linux/386, darwin/arm64 and windows/amd64, and a change
-// found on only some of them is reported with "[only ...]". Packages under
+// linux/amd64, linux/arm64, linux/386, darwin/arm64 and windows/amd64, and
+// a change found on only some of them is reported with "[only ...]". Packages under
 // internal/, testdata/, vendor/, directories starting with "." or "_",
 // nested modules and commands (package main) are not part of the API.
 //

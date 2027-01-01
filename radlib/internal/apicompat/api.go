@@ -333,12 +333,13 @@ func writeKey(b *strings.Builder, t types.Type) {
 			}
 			if f.Embedded() {
 				b.WriteString("embed ")
-			} else {
-				if !f.Exported() && f.Pkg() != nil {
-					b.WriteString(f.Pkg().Path() + ".")
-				}
-				b.WriteString(f.Name() + " ")
 			}
+			// An embedded alias supplies the field name even when
+			// writeKey resolves the alias to its target below.
+			if !f.Exported() && f.Pkg() != nil {
+				b.WriteString(f.Pkg().Path() + ".")
+			}
+			b.WriteString(f.Name() + " ")
 			writeKey(b, f.Type())
 			if tag := t.Tag(i); tag != "" {
 				b.WriteString(" " + strconv.Quote(tag))

@@ -1,0 +1,321 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radlib/cad/cleanup (experimental)
+const DefaultMaxArcSegments = 128
+const DefaultMaxUnionEdges = 4000
+const DefaultNearAngle = 2 * math.Pi / 180
+const KindArc Kind
+const KindBezier Kind
+const KindLine Kind
+func ArcsFromSegments(pts []drawing.Point, st drawing.Style, opt *ArcOptions) []Piece
+func BezierPoint(p0, c1, c2, p1 drawing.Point, t float64) drawing.Point
+func BezierToArc(p Piece, devPct, absTol float64) (Piece, bool)
+func FitCircle(pts []drawing.Point) (drawing.Point, float64, bool)
+func FitEllipseAxis(pts []drawing.Point) (c drawing.Point, ax, ay, maxDev float64, ok bool)
+func Join(pieces []Piece, tol float64) []Chain
+func MergeArcs(arcs []Piece, tol float64) []Piece
+func MergeCollinear(lines []Piece, tol float64) []Piece
+func MergeNearCollinear(lines []Piece, o NearCollinearOptions) []Piece
+func PurgeCollinear(c Chain, tol float64) Chain
+func UnionRings(rings [][]drawing.Point, eps float64) (loops [][]drawing.Point, ok bool)
+type ArcOptions struct
+field ArcOptions.AbsDeviation float64
+field ArcOptions.MaxArcSegments int
+field ArcOptions.MaxDeviationPct float64
+field ArcOptions.MaxTurn float64
+field ArcOptions.MinSegments int
+field ArcOptions.Tolerance float64
+type Chain struct
+field Chain.Closed bool
+field Chain.Pieces []Piece
+type Kind int
+type NearCollinearOptions struct
+field NearCollinearOptions.Angle float64
+field NearCollinearOptions.Gap float64
+field NearCollinearOptions.Offset float64
+type Piece struct
+func (p Piece) Bulge() float64
+field Piece.C1 drawing.Point
+field Piece.C2 drawing.Point
+field Piece.Center drawing.Point
+func (p Piece) Flatten(tol float64) []drawing.Point
+func (p Piece) IsFullCircle() bool
+field Piece.Kind Kind
+func (p Piece) Length() float64
+field Piece.P0 drawing.Point
+field Piece.P1 drawing.Point
+field Piece.Radius float64
+func (p Piece) Reverse() Piece
+func (p Piece) StartAngle() float64
+field Piece.Style drawing.Style
+field Piece.Sweep float64
+
+== radlib/cad/drawing (experimental)
+const ACIByBlock = -1
+const ACIByLayer = 256
+const AlignCenter HAlign = 1
+const AlignFit HAlign = 5
+const AlignLeft HAlign = 0
+const AlignRight HAlign = 2
+const Inches Units
+const LineweightByBlock = -2
+const LineweightByLayer = -1
+const Millimeters Units
+const Points Units
+const VAlignBaseline VAlign = 0
+const VAlignBottom VAlign = 1
+const VAlignMiddle VAlign = 2
+const VAlignTop VAlign = 3
+func ACIColor(i int) Color
+func BaseACI(c Color) int
+func BulgeArc(p1, p2 Point, bulge float64) (c Point, r, a1, a2 float64)
+func ColorOf(c color.Color) Color
+func IsBlackOrWhite(c Color, whiteThreshold int) bool
+func Lineweights() []int
+func NearestACI(c Color) int
+func NearestLineweight(mm float64) int
+type Arc struct
+field Arc.Center Point
+field Arc.EndAngle float64
+func (e *Arc) EntityStyle() *Style
+field Arc.Radius float64
+field Arc.StartAngle float64
+embedded Arc.Style Style
+type Circle struct
+field Circle.Center Point
+func (e *Circle) EntityStyle() *Style
+field Circle.Radius float64
+embedded Circle.Style Style
+type Color struct
+field Color.B uint8
+field Color.G uint8
+field Color.R uint8
+func (c Color) RGBA() (r, g, b, a uint32)
+type Drawing struct
+func (d *Drawing) EnsureLayer(name string, c Color)
+func (d *Drawing) EnsureLinetype(lt Linetype)
+func (d *Drawing) EnsureTextStyle(ts TextStyle)
+field Drawing.Entities []Entity
+field Drawing.Layers []Layer
+field Drawing.Layouts []Layout
+field Drawing.Linetypes []Linetype
+field Drawing.Max Point
+field Drawing.Min Point
+field Drawing.TextStyles []TextStyle
+field Drawing.Units Units
+type Ellipse struct
+field Ellipse.Center Point
+field Ellipse.EndParam float64
+func (e *Ellipse) EntityStyle() *Style
+field Ellipse.MajorAxis Point
+field Ellipse.Ratio float64
+field Ellipse.StartParam float64
+embedded Ellipse.Style Style
+type Entity interface
+method Entity.EntityStyle() *Style
+type HAlign int
+type Hatch struct
+func (e *Hatch) EntityStyle() *Style
+field Hatch.Loops [][]Vertex
+embedded Hatch.Style Style
+type Layer struct
+field Layer.ACI int
+field Layer.Color Color
+field Layer.Frozen bool
+field Layer.Hairline bool
+field Layer.Linetype string
+field Layer.Lineweight int
+field Layer.Locked bool
+field Layer.Name string
+field Layer.NoPlot bool
+field Layer.Off bool
+field Layer.TrueColor bool
+type Layout struct
+field Layout.Height float64
+field Layout.Max Point
+field Layout.Min Point
+field Layout.Name string
+field Layout.Width float64
+type Line struct
+func (e *Line) EntityStyle() *Style
+field Line.P1 Point
+field Line.P2 Point
+embedded Line.Style Style
+type Linetype struct
+field Linetype.Description string
+field Linetype.Name string
+field Linetype.Pattern []float64
+type Point struct
+func (p Point) Add(q Point) Point
+func (p Point) Cross(q Point) float64
+func (p Point) Dist(q Point) float64
+func (p Point) Dot(q Point) float64
+func (p Point) Len() float64
+func (p Point) Lerp(q Point, t float64) Point
+func (p Point) Scale(s float64) Point
+func (p Point) Sub(q Point) Point
+field Point.X float64
+field Point.Y float64
+type Polyline struct
+field Polyline.Closed bool
+func (e *Polyline) EntityStyle() *Style
+embedded Polyline.Style Style
+field Polyline.Vertices []Vertex
+type Spline struct
+field Spline.Closed bool
+field Spline.ControlPoints []Point
+field Spline.Degree int
+func (e *Spline) EntityStyle() *Style
+field Spline.Knots []float64
+embedded Spline.Style Style
+type Style struct
+field Style.ACI int
+field Style.Color Color
+field Style.Hairline bool
+field Style.Layer string
+field Style.LineWidth float64
+field Style.Linetype string
+field Style.Lineweight int
+field Style.TrueColor bool
+type Text struct
+field Text.Align Point
+field Text.Backwards bool
+func (e *Text) EntityStyle() *Style
+field Text.HAlign HAlign
+field Text.Height float64
+field Text.Insert Point
+field Text.Oblique float64
+field Text.Rotation float64
+embedded Text.Style Style
+field Text.TextStyle string
+field Text.UpsideDown bool
+field Text.VAlign VAlign
+field Text.Value string
+field Text.WidthScale float64
+type TextStyle struct
+field TextStyle.Bold bool
+field TextStyle.Family string
+field TextStyle.FontFile string
+field TextStyle.Italic bool
+field TextStyle.Name string
+type Units int
+func (u Units) PerPoint() float64
+func (u Units) String() string
+type VAlign int
+type Vertex struct
+field Vertex.Bulge float64
+field Vertex.P Point
+
+== radlib/cad/dwg (experimental)
+const DefaultMaxEntities = 1 << 20
+const DefaultMaxFileSize = 256 << 20
+const DefaultMaxObjects = 1 << 22
+const DefaultMaxVertices = 1 << 24
+const DefaultVersion = R2000
+const R2000 Version = "AC1015"
+const R2004 Version = "AC1018"
+const R2007 Version = r2007
+const R2010 Version = r2010
+const R2013 Version = r2013
+const R2018 Version = r2018
+var ErrFormat = errors.New("dwg: malformed file")
+var ErrInvalid = errors.New("dwg: invalid drawing")
+var ErrTooLarge = errors.New("dwg: file too large")
+var ErrUnsupported = errs.Unsupported("dwg: unsupported")
+func ParseVersion(name string) (Version, error)
+func Read(r io.Reader, opt *ReadOptions) (*drawing.Drawing, error)
+func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error)
+func Write(out io.Writer, d *drawing.Drawing, opt *Options) error
+func WriteFile(path string, d *drawing.Drawing, opt *Options) (err error)
+type Options struct
+field Options.Mend bool
+field Options.Skipped *map[string]int
+field Options.TextHeight float64
+field Options.Version Version
+type ReadOptions struct
+field ReadOptions.Expand bool
+field ReadOptions.MaxEntities int
+field ReadOptions.MaxFileSize int64
+field ReadOptions.MaxObjects int
+field ReadOptions.MaxVertices int
+field ReadOptions.SkipUnsupported bool
+field ReadOptions.Skipped *map[string]int
+type Version string
+
+== radlib/cad/dxf (experimental)
+const DefaultMaxEntities = 1 << 20
+const DefaultMaxLineLength = 1 << 16
+const DefaultMaxVertices = 1 << 24
+const DefaultVersion = R2013
+const R2000 Version = "AC1015"
+const R2004 Version = "AC1018"
+const R2007 Version = "AC1021"
+const R2010 Version = "AC1024"
+const R2013 Version = "AC1027"
+const R2018 Version = "AC1032"
+var ErrInvalid = errors.New("dxf: invalid drawing")
+var ErrTooLarge = errors.New("dxf: file too large")
+var ErrUnsupported = errs.Unsupported("dxf: unsupported")
+func ParseVersion(name string) (Version, error)
+func Read(r io.Reader, opt *ReadOptions) (*drawing.Drawing, error)
+func ReadFile(path string, opt *ReadOptions) (*drawing.Drawing, error)
+func Write(out io.Writer, d *drawing.Drawing, opt *WriteOptions) error
+func WriteFile(path string, d *drawing.Drawing, opt *WriteOptions) error
+type ReadOptions struct
+field ReadOptions.Expand bool
+field ReadOptions.MaxEntities int
+field ReadOptions.MaxLineLength int
+field ReadOptions.MaxVertices int
+field ReadOptions.Skipped *map[string]int
+type SyntaxError struct
+func (e *SyntaxError) Error() string
+field SyntaxError.Line int
+field SyntaxError.Msg string
+type Version string
+type WriteOptions struct
+field WriteOptions.Skipped *map[string]int
+field WriteOptions.TextHeight float64
+field WriteOptions.Version Version
+
+== radlib/cad/render (experimental)
+const DefaultDPI = 96
+const DefaultMaxPixels = 1 << 26
+var ErrOption = errors.New("render: invalid option")
+var ErrTooLarge = errors.New("render: picture too large")
+func Bounds(ctx context.Context, d *drawing.Drawing, opt *Options) (min, max drawing.Point, err error)
+func Draw(ctx context.Context, c gfx.Canvas, d *drawing.Drawing, opt *Options) error
+func Fit(ctx context.Context, d *drawing.Drawing, opt *Options) (View, error)
+func Image(ctx context.Context, d *drawing.Drawing, opt *Options) (*gfx.Surface, error)
+func NewFonts(files ...[]byte) (*Fonts, error)
+func SystemFonts() *Fonts
+func WriteSVG(ctx context.Context, w io.Writer, d *drawing.Drawing, opt *Options) error
+type Fonts struct
+type Options struct
+field Options.Background gfx.Color
+field Options.DPI float64
+field Options.Fonts *Fonts
+field Options.Hairlines bool
+field Options.Height float64
+field Options.LinetypeScale float64
+field Options.Margin float64
+field Options.MaxPixels int
+field Options.MinWidth float64
+field Options.Mono bool
+field Options.NoMargin bool
+field Options.Plot bool
+field Options.Scale float64
+field Options.Sheet int
+field Options.Show func(drawing.Layer) bool
+field Options.Transparent bool
+field Options.View View
+field Options.Width float64
+type View struct
+field View.Center drawing.Point
+field View.Height float64
+func (v View) Pan(dx, dy float64) View
+field View.Scale float64
+func (v View) ToCanvas(p drawing.Point) gfx.Point
+func (v View) ToDrawing(p gfx.Point) drawing.Point
+field View.Width float64
+func (v View) Zoom(p gfx.Point, factor float64) View

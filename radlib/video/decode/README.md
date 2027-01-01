@@ -28,6 +28,10 @@ for {
 }
 ```
 
+### Interlaced video
+
+H.265 can send interlaced video with one field, every second row of a frame, in each picture, and the system's decoders then give out pictures of half the height. The Decoder puts two of them together, so that such video comes out as frames like other interlaced video; see \[video.Frame\].Interlaced. These frames are in the processor's memory also with \[Options\].KeepOnCard.
+
 ### Components
 
 On Linux, where no graphics card decodes H.264, a library that the user has installed can: OpenH264, whose maker pays the patent fees for it. Its licence asks an app for a switch, a line of text next to it and the licence's text, so Open uses it only if [Options](<#Options>).Allow says so; see [Component](<#Component>). It is slower than the other decoders and not exact.

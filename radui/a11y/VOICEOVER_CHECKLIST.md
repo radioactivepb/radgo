@@ -371,3 +371,6 @@ Use the check program (`check544`, a shell in a
   and 2 seconds later "ok" and the prompt. y/n
 - N12. `for i in {1..20}; do printf "\r$i MB"; sleep 1; done`: no more than
   the first number is read, and then the prompt. y/n
+- N13. Fill the window (`seq 1 40`), go to another app and back, and
+  between two terminals of one window: the name and the prompt are read,
+  then nothing more. VO-A still reads all rows. y/n

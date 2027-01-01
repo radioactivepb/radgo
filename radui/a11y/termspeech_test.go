@@ -454,12 +454,27 @@ func TestTerminalArrives(t *testing.T) {
 	if got := shows(r); got != "$ l|" {
 		t.Errorf("a letter: shows %q", got)
 	}
+	r.wait(arriveWait - time.Millisecond)
+	if got := shows(r); got != "$ l|" {
+		t.Errorf("while VoiceOver may say the word again: shows %q", got)
+	}
+	r = after(full)
 	r.show(termTree(textAt("$ seq 3\n1\n2\n3\n$ l\nno l\n$ |")))
 	if got := shows(r); got != "all" {
 		t.Errorf("output: shows %q", got)
 	}
 	if got := r.take(); !slices.Equal(got, []string{"no l/$"}) {
 		t.Errorf("output: said %q", got)
+	}
+	var keys TypedKeys
+	r = after("one\n$ cd Doc|")
+	keys.Tab()
+	done := textAt("one\n$ cd Documents/|")
+	done.Typed = keys
+	r.show(termTree(done))
+	r.wait(time.Second)
+	if got := shows(r); got != "$ cd Documents/|" || len(r.said) != 1 {
+		t.Errorf("a completed name: shows %q, said %q", got, r.said)
 	}
 	r = after(full)
 	away := termTree(textAt(full))

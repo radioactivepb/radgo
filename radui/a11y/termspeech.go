@@ -142,8 +142,12 @@ func (s *termSpeech) update(win uint32, old, t *Tree, now time.Time) {
 	if n == o {
 		return
 	}
-	if !s.wholeAt.IsZero() && !sameRow(o.Text, n.Text) {
-		s.wholeAt = time.Time{}
+	if !s.wholeAt.IsZero() && (n.Text.Value != o.Text.Value || n.Text.Caret != o.Text.Caret) {
+		// VoiceOver says a typed word again 1 s later, by its place.
+		s.wholeAt = now.Add(arriveWait)
+		if !sameRow(o.Text, n.Text) {
+			s.wholeAt = time.Time{}
+		}
 	}
 	typed, out, change, skip := false, false, rowNone, 0
 	if n.Text.Typed.told() {
@@ -213,7 +217,7 @@ func (s *termSpeech) sayHidden(o, n *Text, now time.Time) {
 }
 
 // arriveWait is how long a terminal that the focus came to shows only its
-// caret's row. VoiceOver asks for the text some 0.1 s after the focus came,
+// caret's row, also after the last change of that. VoiceOver asks for the text some 0.1 s after the focus came,
 // reads what it got, and goes on with the next row 5 s later if the text had
 // one (radgo #700).
 const arriveWait = 1500 * time.Millisecond
@@ -333,7 +337,9 @@ func (s *termSpeech) say() (rows []string) {
 		return rows[:left]
 	}
 	s.said += len(rows)
+	at := s.wholeAt
 	s.drop()
+	s.wholeAt = at
 	return rows
 }
 

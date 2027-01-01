@@ -232,9 +232,10 @@
 //
 // VoiceOver reads a terminal that the focus comes to from the top, all of
 // it. So on macOS the terminal shows only the caret's row, or the last one
-// above it with text, for the first 1.5 seconds: VoiceOver says that row after
-// the terminal's name and then stops. Its commands find the other rows once
-// that time is over.
+// above it with text, for 1.5 seconds, counted
+// anew when that row changes: VoiceOver says that row after the terminal's
+// name and then stops. Its commands find the other rows once that time is
+// over.
 //
 // # Announcements, invalid and busy states, and checking names
 //

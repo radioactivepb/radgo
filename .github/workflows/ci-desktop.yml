@@ -471,6 +471,22 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
         run: go build $PKGS
+      - name: let tests capture a program's sound
+        # macOS asks the user for that, and nobody is there to answer. The
+        # image has the answer for the microphone; this one is made from it
+        # (radgo #723).
+        if: runner.os == 'macOS'
+        run: |
+          for lib in "$HOME/Library" /Library; do
+            sudo sqlite3 "$lib/Application Support/com.apple.TCC/TCC.db" \
+              "create temp table t as select * from access where service='kTCCServiceMicrophone';
+              update t set service='kTCCServiceAudioCapture'; insert or replace into access select * from t;
+              select client, auth_value from access where service='kTCCServiceAudioCapture';"
+          done
+          # Both keep what they have read; macOS starts them again.
+          sudo killall tccd coreaudiod || true
+          sleep 3
+          echo "RADLIB_CAPTURE_LIVE=1" >>"$GITHUB_ENV"
       - name: go test
         id: test
         env:

@@ -59,7 +59,7 @@ for {
 }
 ```
 
-On Linux the program is silent on this computer meanwhile, and gets its speakers back when the capturing program ends, however it ends. Windows gives a copy of the sound and the program is still heard (Capture.Heard). macOS has no capture yet. See CaptureProgram for the details.
+On Linux the program is silent on this computer meanwhile, and gets its speakers back when the capturing program ends, however it ends. Windows gives a copy of the sound and the program is still heard (Capture.Heard). On macOS 14.2 and later the program is silent too, and the user is asked for permission first. See CaptureProgram for the details.
 
 ### Platforms
 
@@ -73,7 +73,7 @@ On other systems every call gives an error that matches ErrNoDevice and errors.E
 
 Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). The Linux backend is tested sample for sample against real PulseAudio 16.1 and PipeWire 1.0.5 servers with a virtual device; the Windows backend is tested under Wine 9.0. The macOS backend is tested against a stand\-in for Audio Queues, and on GitHub's Macs it plays to their virtual devices. The live test has also passed on real Fedora, Windows 11 and macOS machines. Played by ear, macOS was clean; on one Windows 11 PC short skips were heard, and Windows' own PlaySound skipped as often there (\#183). The BSDs use the Linux backend and are not tested.
 
-CaptureProgram and its types are experimental. On Linux they are tested against real PulseAudio 16.1 and 17.0 and PipeWire 1.0.5 servers with virtual devices.
+CaptureProgram and its types are experimental. On Linux they are tested against real PulseAudio 16.1 and 17.0 and PipeWire 1.0.5 servers with virtual devices, on macOS 15 and 26 on GitHub's Macs.
 
 <details><summary>Example</summary>
 <p>
@@ -217,7 +217,7 @@ func WatchDevices(ctx context.Context, onChange func([]Device)) error
 WatchDevices calls onChange with the list of devices at once and again after every change of the list or of the default device. It returns when ctx ends, with an error that wraps ctx.Err(), or at once when the devices cannot be listed, with the error of Devices. If the sound system goes away later, the list is empty until it is back. onChange runs on the calling goroutine and may keep the slice.
 
 <a name="Capture"></a>
-## type [Capture](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L45-L51>)
+## type [Capture](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L46-L52>)
 
 Capture is the sound of one program. It is an audio.Source: ReadFloat32 gives what the program plays, as it plays it. Use one goroutine for ReadFloat32; Close and Dropped are safe to call from any goroutine at any time.
 
@@ -232,7 +232,7 @@ type Capture struct {
 ```
 
 <a name="CaptureProgram"></a>
-### func [CaptureProgram](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L85>)
+### func [CaptureProgram](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L110>)
 
 ```go
 func CaptureProgram(ctx context.Context, pid int, opt *CaptureOptions) (*Capture, error)
@@ -254,12 +254,20 @@ The program is found by the process ID that it tells the sound server, as progra
 
 Windows 11, and late versions of Windows 10, give a copy of the sound: the program is still heard (see Capture.Heard).
 
-Elsewhere, macOS included, the error matches errors.ErrUnsupported. ctx is used while setting up only.
+#### macOS
+
+With macOS 14.2 or later the sound is taken away from the speakers, from its first moment on that is not silence. The program gets its speakers back from Close, and when the capturing program ends in any way. The services that macOS runs for an app belong to it, such as the one that plays the sound of Safari and of other apps with web pages in them.
+
+macOS asks the user for permission the first time. CaptureProgram waits for the answer, or until ctx ends. After a No the error matches fs.ErrPermission, as seen on macOS 15 and 26; should another version not tell, the Capture gives silence. The program is heard as before either way. The user finds the setting in System Settings, Privacy & Security, "Screen & System Audio Recording". An app needs the text that explains why it asks, NSAudioCaptureUsageDescription, in its Info.plist (app/pack's Plist option); without it there is no question and the answer is No. For a program in a terminal the terminal is asked about.
+
+The capture is of two channels; other Formats are made from those.
+
+Elsewhere, and on an older macOS, the error matches errors.ErrUnsupported. ctx is used while setting up only.
 
 Experimental: new in 1.4, and not yet used by a program.
 
 <a name="Capture.Close"></a>
-### func (\*Capture) [Close](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L150>)
+### func (\*Capture) [Close](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L175>)
 
 ```go
 func (c *Capture) Close() error
@@ -268,7 +276,7 @@ func (c *Capture) Close() error
 Close gives the program its speakers back and ends the Capture. It may be called more than once.
 
 <a name="Capture.Dropped"></a>
-### func (\*Capture) [Dropped](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L146>)
+### func (\*Capture) [Dropped](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L171>)
 
 ```go
 func (c *Capture) Dropped() int64
@@ -277,7 +285,7 @@ func (c *Capture) Dropped() int64
 Dropped returns how many frames were lost because they were not read in time.
 
 <a name="Capture.Format"></a>
-### func (\*Capture) [Format](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L125>)
+### func (\*Capture) [Format](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L150>)
 
 ```go
 func (c *Capture) Format() audio.Format
@@ -286,16 +294,16 @@ func (c *Capture) Format() audio.Format
 Format describes the samples of ReadFloat32.
 
 <a name="Capture.Heard"></a>
-### func (\*Capture) [Heard](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L142>)
+### func (\*Capture) [Heard](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L167>)
 
 ```go
 func (c *Capture) Heard() bool
 ```
 
-Heard reports whether the program is still heard on this computer while it is captured. It is on Windows, which gives a copy of the sound and leaves the program's own playing; on Linux it is not.
+Heard reports whether the program is still heard on this computer while it is captured. It is on Windows, which gives a copy of the sound and leaves the program's own playing. On Linux and macOS it is not.
 
 <a name="Capture.ReadFloat32"></a>
-### func (\*Capture) [ReadFloat32](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L135>)
+### func (\*Capture) [ReadFloat32](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L160>)
 
 ```go
 func (c *Capture) ReadFloat32(dst []float32) (int, error)

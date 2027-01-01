@@ -1,0 +1,134 @@
+package sound
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"io"
+	"os"
+	"slices"
+	"testing"
+	"unsafe"
+
+	"git.radon.win/radon/radgo/radlib/media/audio"
+	"git.radon.win/radon/radgo/radlib/sys/objc"
+)
+
+// The program's processes are captured, and what they start, also after
+// the one in between has ended.
+func TestCaptureTargets(t *testing.T) {
+	parents := map[int]int{10: 1, 11: 10, 12: 11, 20: 1}
+	c := captureTargets{root: 10, parent: func(pid int) int { return parents[pid] }}
+	if got := c.update(map[uint32]int{5: 20}); len(got) != 0 {
+		t.Errorf("another program: %v", got)
+	}
+	all := map[uint32]int{5: 20, 9: 10, 7: 12}
+	if got := c.update(all); !slices.Equal(got, []uint32{7, 9}) {
+		t.Errorf("got %v", got)
+	}
+	parents[12] = 1
+	delete(all, 9)
+	if got := c.update(all); !slices.Equal(got, []uint32{7}) {
+		t.Errorf("after its parent ended: %v", got)
+	}
+	// An object ID that is used again, as after the sound service was
+	// started again, is another process.
+	if got := c.update(map[uint32]int{7: 20}); len(got) != 0 {
+		t.Errorf("a used object ID: %v", got)
+	}
+}
+
+// The sound of a tap is stereo at the rate of the device.
+func TestConvertTap(t *testing.T) {
+	for _, f := range []audio.Format{
+		{SampleRate: 48000, Channels: 2}, {SampleRate: 44100, Channels: 1}, {SampleRate: 96000, Channels: 6},
+	} {
+		cfg, err := newConfig(f, &Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw := newCaptureBuffer(2, 48000)
+		src, err := convertTap(raw, 48000, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if g := src.Format(); g.SampleRate != f.SampleRate || g.Channels != f.Channels {
+			t.Errorf("%+v gives %+v", f, g)
+		}
+		in := make([]float32, 2*4800)
+		for i := range in {
+			in[i] = 0.25
+		}
+		raw.writeFloats(in)
+		raw.fail(io.EOF)
+		buf, n := make([]float32, f.Channels*100), 0
+		for {
+			k, err := src.ReadFloat32(buf)
+			for _, v := range buf[:k] {
+				if v != 0 {
+					n++
+				}
+			}
+			if err != nil {
+				break
+			}
+		}
+		if want := f.SampleRate / 10; n/min(f.Channels, 2) < want*9/10 || n/min(f.Channels, 2) > want*11/10 {
+			t.Errorf("%+v: %d frames of sound, not %d", f, n/min(f.Channels, 2), want)
+		}
+	}
+	cfg, err := newConfig(audio.Format{SampleRate: 48000, Channels: 12}, &Options{})
+	if err != nil {
+		t.Skip(err)
+	}
+	if _, err := convertTap(newCaptureBuffer(2, 10), 48000, cfg); !errors.Is(err, errors.ErrUnsupported) {
+		t.Errorf("12 channels: %v", err)
+	}
+}
+
+// What Core Audio hands over is read where it is.
+func TestTapRecord(t *testing.T) {
+	r := &tapRun{raw: newCaptureBuffer(2, 100), heard: make(chan struct{})}
+	give := func(s []float32) {
+		// The layout of AudioBufferList on 64-bit systems.
+		var l [24]byte
+		binary.LittleEndian.PutUint32(l[0:], 1)
+		binary.LittleEndian.PutUint32(l[8:], 2)
+		binary.LittleEndian.PutUint32(l[12:], uint32(4*len(s)))
+		in := (*audioBufferList)(unsafe.Pointer(&l))
+		in.data = unsafe.Pointer(&s[0])
+		if binary.LittleEndian.Uint64(l[16:]) != uint64(uintptr(unsafe.Pointer(&s[0]))) {
+			t.Fatal("the pointer is elsewhere")
+		}
+		r.take(in)
+	}
+	give(make([]float32, 8))
+	select {
+	case <-r.heard:
+		t.Error("silence was heard")
+	default:
+	}
+	give([]float32{0, 0.5, 0.25, 0})
+	<-r.heard
+	give([]float32{1, 1})
+	buf := make([]float32, 20)
+	n, err := r.raw.read(buf)
+	if want := []float32{0, 0, 0, 0, 0, 0, 0, 0, 0, 0.5, 0.25, 0, 1, 1}; err != nil || !slices.Equal(buf[:n], want) {
+		t.Errorf("got %v, %v", buf[:n], err)
+	}
+	r.take(nil)
+	r.take(&audioBufferList{})
+}
+
+// A macOS without taps says so.
+func TestCaptureOldSystem(t *testing.T) {
+	if err := loadTaps(); err == nil {
+		t.Skip("this macOS has taps")
+	}
+	if objc.Class("CATapDescription") == 0 {
+		t.Log("no class CATapDescription")
+	}
+	if _, err := CaptureProgram(context.Background(), os.Getpid(), nil); !errors.Is(err, errors.ErrUnsupported) {
+		t.Errorf("the error is %v", err)
+	}
+}

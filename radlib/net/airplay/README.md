@@ -45,7 +45,7 @@ Speakers also send to this computer on UDP ports FirstPort to LastPort, two for 
 
 ### Two kinds of stream
 
-AirPlay 2 has realtime streams, over UDP and at most 2 s ahead, and buffered ones, over TCP and many seconds ahead. A Sender uses buffered ones for speakers that take them, unless the sound is live, and realtime ones for the others. All keep to the same time. The sound goes as Apple Lossless, not compressed, which is 1.4 Mbit/s for each speaker.
+AirPlay 2 has realtime streams, over UDP and at most 2 s ahead, and buffered ones, over TCP and many seconds ahead. A Sender uses buffered ones for HomePods, Apple TVs and Macs that take them, unless the sound is live, and realtime ones for everything else: other makers' speakers may take the buffered kind and play nothing, as Shairport Sync does. All keep to the same time. The sound goes as Apple Lossless, not compressed, which is 1.4 Mbit/s for each speaker.
 
 ### Security
 
@@ -59,7 +59,7 @@ Apple does not document the protocol. This follows what is publicly known of it,
 
 ### Status
 
-Experimental: the protocol is not public and can change. Both kinds of stream were heard on a HomePod mini with software 27.3, with a delay of 300 ms. The realtime one is that of RadMusic, which has also played on a Mac and an Apple TV with a delay of 1.5 s. Pause, Resume and Flush were heard to work with both. Delays under 300 ms, several speakers at once and hours of playing are tested only against the speaker in this package's tests.
+Experimental: the protocol is not public and can change. By ear it has been checked on one HomePod mini only, with software 27.3: both kinds of stream, Pause, Resume and Flush, with a delay of 300 ms. The realtime kind is that of RadMusic, which has also played on a Mac and an Apple TV with a delay of 1.5 s. Shairport Sync 4.3.7 played the realtime kind into a file. Delays under 300 ms, several speakers at once and hours of playing are tested only against the speaker in this package's tests.
 
 A HomePod can get into a state in which it takes a stream and plays nothing, or sounds wrong with other senders too. Stats can't show that. A restart of the HomePod helped.
 
@@ -655,7 +655,7 @@ Stats returns the numbers up to now.
 func (sp *Speaker) Timed() bool
 ```
 
-Timed reports whether the speaker and this computer agree on a clock. Without one it plays nothing. Connect waits for it for up to 2 s; if it is false later, a firewall on this computer is the usual reason.
+Timed reports whether the speaker and this computer agree on a clock. Without one it plays nothing. Connect waits for it for up to 2 s; if it is false later, a firewall on this computer is the usual reason. Shairport Sync never asks, so with PTP it is true without proof.
 
 <a name="Stats"></a>
 ## type Stats
@@ -689,13 +689,14 @@ type StreamKind int
 
 ```go
 const (
-    // AutoStream is a buffered stream for speakers that take it, if the
-    // sound isn't live, and else a realtime one.
+    // AutoStream is a buffered stream for Apple's speakers that take it, if
+    // the sound isn't live, and else a realtime one.
     AutoStream StreamKind = iota
     // RealtimeStream is always a realtime stream.
     RealtimeStream
     // BufferedStream is a buffered stream for every speaker that takes it,
-    // also for live sound.
+    // also for live sound and other makers' speakers, which may play nothing.
+    // Shairport Sync always gets a realtime one.
     BufferedStream
 )
 ```

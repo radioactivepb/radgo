@@ -40,13 +40,14 @@ const (
 type StreamKind int
 
 const (
-	// AutoStream is a buffered stream for speakers that take it, if the
-	// sound isn't live, and else a realtime one.
+	// AutoStream is a buffered stream for Apple's speakers that take it, if
+	// the sound isn't live, and else a realtime one.
 	AutoStream StreamKind = iota
 	// RealtimeStream is always a realtime stream.
 	RealtimeStream
 	// BufferedStream is a buffered stream for every speaker that takes it,
-	// also for live sound.
+	// also for live sound and other makers' speakers, which may play nothing.
+	// Shairport Sync always gets a realtime one.
 	BufferedStream
 )
 

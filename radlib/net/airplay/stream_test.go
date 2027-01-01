@@ -11,6 +11,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -587,5 +588,46 @@ func BenchmarkSeal(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		enc.seal(buf, in[:])
+	}
+}
+
+// TestWhichStream: only Apple's speakers get a buffered stream on their own.
+// Others may take it and play nothing.
+func TestWhichStream(t *testing.T) {
+	for _, c := range []struct {
+		model    string
+		kind     StreamKind
+		buffered bool
+	}{
+		{"AppleTV11,1", AutoStream, true},
+		{"Mac14,2", AutoStream, true},
+		{"One of another maker", AutoStream, false},
+		{"One of another maker", BufferedStream, true},
+		{"Shairport Sync", BufferedStream, false},
+	} {
+		r := newReceiver(t)
+		r.model, r.ptp, r.buf = c.model, newPTPListener(t), true
+		s, clk := ptpSender(t, r.ptp, Options{Stream: c.kind})
+		askTimes(t, clk)
+		if got := connectTo(t, s, r, 0).Stats().Buffered; got != c.buffered {
+			t.Errorf("%s, kind %d: buffered %v", c.model, c.kind, got)
+		}
+		_ = s.Close()
+	}
+}
+
+// TestSilentClock: Shairport Sync takes the clock and never asks for the time,
+// so Connect must not wait for that, and Timed must not complain.
+func TestSilentClock(t *testing.T) {
+	r := newReceiver(t)
+	r.model, r.ptp = "Shairport Sync", newPTPListener(t)
+	s, _ := ptpSender(t, r.ptp, Options{})
+	began := time.Now()
+	sp := connectTo(t, s, r, 0)
+	if d := time.Since(began); d >= settleWait {
+		t.Errorf("connected in %v", d)
+	}
+	if !sp.Timed() || !strings.Contains(sp.Clock(), "without asking") {
+		t.Errorf("Timed %v, %s", sp.Timed(), sp.Clock())
 	}
 }

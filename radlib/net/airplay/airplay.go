@@ -62,8 +62,9 @@
 //
 // AirPlay 2 has realtime streams, over UDP and at most 2 s ahead, and buffered
 // ones, over TCP and many seconds ahead. A Sender uses buffered ones for
-// speakers that take them, unless the sound is live, and realtime ones for
-// the others. All keep to the same time. The sound goes as Apple Lossless, not
+// HomePods, Apple TVs and Macs that take them, unless the sound is live, and
+// realtime ones for everything else: other makers' speakers may take the
+// buffered kind and play nothing, as Shairport Sync does. All keep to the same time. The sound goes as Apple Lossless, not
 // compressed, which is 1.4 Mbit/s for each speaker.
 //
 // # Security
@@ -85,12 +86,13 @@
 //
 // # Status
 //
-// Experimental: the protocol is not public and can change. Both kinds of
-// stream were heard on a HomePod mini with software 27.3, with a delay of
-// 300 ms. The realtime one is that of RadMusic, which has also played on a Mac
-// and an Apple TV with a delay of 1.5 s. Pause, Resume and Flush were heard to
-// work with both. Delays under 300 ms, several speakers at once and hours of
-// playing are tested only against the speaker in this package's tests.
+// Experimental: the protocol is not public and can change. By ear it has been
+// checked on one HomePod mini only, with software 27.3: both kinds of stream,
+// Pause, Resume and Flush, with a delay of 300 ms. The realtime kind is that of
+// RadMusic, which has also played on a Mac and an Apple TV with a delay of
+// 1.5 s. Shairport Sync 4.3.7 played the realtime kind into a file. Delays
+// under 300 ms, several speakers at once and hours of playing are tested only
+// against the speaker in this package's tests.
 //
 // A HomePod can get into a state in which it takes a stream and plays nothing,
 // or sounds wrong with other senders too. Stats can't show that. A restart of
@@ -195,6 +197,11 @@ func (d Device) Kind() Kind {
 	}
 	return OtherDevice
 }
+
+// shairport reports whether d is the receiver Shairport Sync. It plays
+// buffered streams only as AAC, which this package doesn't send, and it takes
+// a PTP clock without asking for the time.
+func (d Device) shairport() bool { return d.Model == "Shairport Sync" }
 
 // playable reports whether this package can play on d at all.
 func (d Device) playable() bool {

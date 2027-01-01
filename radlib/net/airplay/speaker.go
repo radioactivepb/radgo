@@ -94,10 +94,14 @@ func (sp *Speaker) Stats() Stats {
 
 // Timed reports whether the speaker and this computer agree on a clock.
 // Without one it plays nothing. Connect waits for it for up to 2 s; if it is
-// false later, a firewall on this computer is the usual reason.
+// false later, a firewall on this computer is the usual reason. Shairport
+// Sync never asks, so with PTP it is true without proof.
 func (sp *Speaker) Timed() bool {
-	return sp.clockAsks.Load() > 0 || sp.clock != nil && sp.clock.followed(sp.addr)
+	return sp.silentClock() || sp.clockAsks.Load() > 0 || sp.clock != nil && sp.clock.followed(sp.addr)
 }
+
+// silentClock reports whether there is no telling if the speaker has the clock.
+func (sp *Speaker) silentClock() bool { return sp.clock != nil && sp.dev.shairport() }
 
 // Clock says in English by what clock the speaker plays, for finding faults.
 func (sp *Speaker) Clock() string {
@@ -114,6 +118,9 @@ func (sp *Speaker) Clock() string {
 	}
 	if asks > 0 {
 		return "it follows this computer's clock (PTP)"
+	}
+	if sp.silentClock() {
+		return "it takes this computer's clock without asking for the time (PTP)"
 	}
 	return "it neither took this computer's clock nor told its own (PTP)"
 }
@@ -266,7 +273,7 @@ const (
 // settled reports whether the speaker knows the clock that it is told times
 // in.
 func (sp *Speaker) settled() bool {
-	return sp.clock == nil || sp.clockAsks.Load() >= settledAsks || sp.clock.followed(sp.addr)
+	return sp.clock == nil || sp.silentClock() || sp.clockAsks.Load() >= settledAsks || sp.clock.followed(sp.addr)
 }
 
 // settle waits for that. A HomePod says yes to the anchor of a clock that it
@@ -298,7 +305,8 @@ func (sp *Speaker) openStream(ctx context.Context, session uint32, remote netip.
 		return err
 	}
 	if k := sp.s.opt.Stream; sp.clock != nil && sp.dev.Features&featBuffered != 0 &&
-		(k == BufferedStream || k == AutoStream && !sp.s.opt.Live) {
+		!sp.dev.shairport() &&
+		(k == BufferedStream || k == AutoStream && !sp.s.opt.Live && sp.dev.Kind() != OtherDevice) {
 		port, _, err := sp.setupStream(ctx, typeBuffered, session, key)
 		var refused *statusError
 		if err == nil {

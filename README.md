@@ -57,6 +57,8 @@ The API is the same as RadLib and RadUI v2 apart from the import paths. Apps tha
 
 ## Where to read next
 
+- [Testing offline](docs/testing-offline.md): local sockets, headless tests and interpreting skips.
+
 - [radlib/README.md](radlib/README.md): every RadLib package, with examples, limits, known gaps and testing.
 - [radui/README.md](radui/README.md): every RadUI package, windows, widgets, drawing, text and platform status.
 - [MIGRATING.md](MIGRATING.md): moving an app from radlib-go and radui-go v2.

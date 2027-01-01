@@ -29,6 +29,8 @@ if f := p.Frame(); f != nil {
 
 The picture follows the sound, as it is heard: ears notice a gap that eyes don't. Without sound, or without a device to play it on, the computer's clock counts. Frame gives the newest picture whose time has come; those it passes by are dropped and not shown late. If the computer can't decode fast enough, the Player leaves out what is left up to the next key frame, and the sound goes on without a break.
 
+Frames of interlaced video, as of television and DVDs, have two pictures. Frame gives one after the other, so 25 frames a second are shown as 50 pictures; see Options.HalfRate.
+
 A few pictures are decoded ahead, and about two seconds of the file are read ahead, so memory doesn't grow with the length of a file.
 
 The times in the file count, not the number of sound samples: the clocks of a camera's picture and sound can be seconds apart after some hours.
@@ -43,7 +45,7 @@ SetNext joins the sound of two files without a gap, as an album needs it. What a
 
 Containers: MP4 and MOV, Matroska and WebM, MPEG transport and program streams (.ts, .mpg, .vob), AVI and FLV. Sound in them, or in files of its own (also Ogg, WAVE, AIFF and CAF): AAC, AC\-3 and E\-AC\-3, MP3, MP2, Opus, Vorbis, FLAC, Apple Lossless and uncompressed samples, but not DTS and Dolby TrueHD. Video is what video/decode takes on this computer. A file with a track that can't be played plays without it, and Stats says why.
 
-Subtitles that are text, in the file or in one beside it (AddSubtitles), are what Cues gives. Those that are pictures, from Blu\-ray discs (PGS) and DVDs (VobSub), are what Pictures gives. A View draws both.
+Subtitles that are text are what Cues gives. Those that are pictures, from Blu\-ray discs (PGS) and DVDs (VobSub), are what Pictures gives. A View draws both. They can be in the file or in one beside it, which AddLoaded adds.
 
 A file or stream on a web server is opened by package media/player/remote. What is read from anywhere else goes to Open, or to New as a demuxer.
 
@@ -105,6 +107,7 @@ ended <nil>
   - [func New(d media.Demuxer, o \*Options) (\*Player, error)](<#New>)
   - [func Open(r io.Reader, o \*Options) (\*Player, error)](<#Open>)
   - [func OpenFile(name string, o \*Options) (\*Player, error)](<#OpenFile>)
+  - [func (p \*Player) AddLoaded(l subtitle.Loaded) (id int)](<#Player.AddLoaded>)
   - [func (p \*Player) AddSubtitles(s \*subtitle.Script, name, language string) (id int)](<#Player.AddSubtitles>)
   - [func (p \*Player) Buffered() time.Duration](<#Player.Buffered>)
   - [func (p \*Player) CanSeek() bool](<#Player.CanSeek>)
@@ -216,8 +219,15 @@ type Options struct {
     // it stays open.
     Closer io.Closer
 
-    // Decode is passed on to decode.Open.
+    // Decode is passed on to decode.Open. Nil is KeepOnCard alone, with which
+    // a frame can be drawn on the graphics card that has decoded it, without a
+    // copy; who sets other options should mostly set that one too.
     Decode *decode.Options
+
+    // HalfRate shows one picture of each frame of interlaced video, as of
+    // television and DVDs, and not both after each other: half the work for
+    // drawing, and movement is less smooth.
+    HalfRate bool
 
     // Filter, if not nil, puts filters of media/audio/dsp, such as an
     // Equalizer or a Tap, behind src, and returns the last one. The Player
@@ -264,6 +274,27 @@ func OpenFile(name string, o *Options) (*Player, error)
 ```
 
 OpenFile opens the file with a name. The Player starts paused, at the start.
+
+<a name="Player.AddLoaded"></a>
+### func (\*Player) AddLoaded
+
+```go
+func (p *Player) AddLoaded(l subtitle.Loaded) (id int)
+```
+
+AddLoaded adds what Load of a subtitle.Sidecar has read from a file beside the video, which can be a script or pictures, as a track. The track has the Label as its name. AddLoaded returns the track's ID for SetTrack. What l holds must not be changed or used elsewhere any more.
+
+```
+dir, name := filepath.Split(path)
+files := os.DirFS(filepath.Clean(dir))
+beside, _ := subtitle.Find(files, name)
+for _, b := range beside {
+	loaded, _ := b.Load(files, nil)
+	for _, l := range loaded {
+		p.AddLoaded(l)
+	}
+}
+```
 
 <a name="Player.AddSubtitles"></a>
 ### func (\*Player) AddSubtitles
@@ -347,6 +378,8 @@ func (p *Player) Frame() *video.Frame
 ```
 
 Frame returns the picture to show now, or nil if there is none (yet). It is the same one until the next is due. The caller has to Release it, and may keep and draw it until then. After Close Frame returns nil.
+
+Call the frame's Load before you read its Planes, which may still be on the graphics card. Its Draw and DrawTo do that themselves.
 
 <details><summary>Example</summary>
 <p>
@@ -602,7 +635,7 @@ Stats returns how the playing goes. The numbers count since the tracks were chos
 func (p *Player) Step()
 ```
 
-Step shows the next picture and pauses there. It does nothing while the next one isn't decoded yet, or without a picture.
+Step shows the next picture and pauses there. Of interlaced video that is the next half of a frame. It does nothing while the next one isn't decoded yet, or without a picture.
 
 <a name="Player.Title"></a>
 ### func (\*Player) Title
@@ -638,7 +671,7 @@ Track returns the ID of the track of a kind that is chosen, or Off.
 func (p *Player) Tracks() []media.Track
 ```
 
-Tracks returns the file's tracks and those of AddSubtitles. Do not change the slice.
+Tracks returns the file's tracks and those of AddLoaded. Do not change the slice.
 
 <a name="Player.Volume"></a>
 ### func (\*Player) Volume

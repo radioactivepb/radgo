@@ -49,7 +49,9 @@ func (f *Frame) DrawTo(s *gfx.Surface)
 field Frame.Duration time.Duration
 field Frame.Format Format
 field Frame.Height int
+field Frame.Interlaced bool
 field Frame.Key bool
+field Frame.Later bool
 func (f *Frame) Load() error
 field Frame.OnLoad func(*Frame) error
 field Frame.OnRelease func(*Frame)
@@ -58,8 +60,10 @@ func (f *Frame) Release()
 field Frame.RenderHeight int
 field Frame.RenderWidth int
 func (f *Frame) Retain()
+func (f *Frame) Split() *Frame
 field Frame.Stride [3]int
 field Frame.Time time.Duration
+field Frame.TopFirst bool
 field Frame.Width int
 
 == radlib/video/av1

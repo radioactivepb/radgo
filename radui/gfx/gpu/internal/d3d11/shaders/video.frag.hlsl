@@ -36,17 +36,36 @@ uint2 position(uint i, int2 at) {
 	return add(add(times(pair(i), n.x), times(pair(i + 2), n.y)), pair(i + 4));
 }
 
-float2 texel(Texture2D<float4> plane, int x, int y) { return plane.Load(int3(x, y, 0)).rg; }
+// beside returns the sample d rows from p, or as many on the other side if there
+// is none.
+float2 beside(Texture2D<float4> plane, int2 p, int d, int2 origin, int rows) {
+	int y = p.y + d;
+	return plane.Load(int3(origin.x + p.x, origin.y + (y < 0 || y >= rows ? p.y - d : y), 0)).rg;
+}
+
+// texel returns a sample. Of interlaced video only each other row is shown, and
+// those between are made up: radlib/video/interlace.go says how and why.
+float2 texel(Texture2D<float4> plane, int2 p, int2 origin, int rows) {
+	float2 own = plane.Load(int3(origin + p, 0)).rg;
+	uint shown = words[data.z + 43];
+	[branch] if (shown != 0 && (uint(p.y) & 1u) != shown - 1) {
+		float2 close = beside(plane, p, -1, origin, rows) + beside(plane, p, 1, origin, rows);
+		float2 away = beside(plane, p, -3, origin, rows) + beside(plane, p, 3, origin, rows);
+		float2 other = beside(plane, p, -2, origin, rows) + beside(plane, p, 2, origin, rows);
+		own = clamp((9 * close - away + 4 * own - 2 * other) / 16, 0, 1);
+	}
+	return own;
+}
 
 // mixed returns the four samples around a place, mixed by their weights.
 float2 mixed(Texture2D<float4> plane, uint line0, uint box, int2 at) {
 	uint2 u = position(line0, at), v = position(line0 + 6, at);
 	int2 size = halves(words[box]), origin = halves(words[box + 1]);
 	uint2 w1 = ((uint2(u.y, v.y) >> 23) + 1) >> 1, w0 = 256 - w1;
-	int2 a = int2(u.x, v.x), b = origin + clamp(a + 1, 0, size - 1);
-	a = origin + clamp(a, 0, size - 1);
-	float2 top = texel(plane, a.x, a.y) * float(w0.x) + texel(plane, b.x, a.y) * float(w1.x);
-	float2 bottom = texel(plane, a.x, b.y) * float(w0.x) + texel(plane, b.x, b.y) * float(w1.x);
+	int2 a = int2(u.x, v.x), b = clamp(a + 1, 0, size - 1);
+	a = clamp(a, 0, size - 1);
+	float2 top = texel(plane, a, origin, size.y) * float(w0.x) + texel(plane, int2(b.x, a.y), origin, size.y) * float(w1.x);
+	float2 bottom = texel(plane, int2(a.x, b.y), origin, size.y) * float(w0.x) + texel(plane, b, origin, size.y) * float(w1.x);
 	return (top * float(w0.y) + bottom * float(w1.y)) / 65536;
 }
 

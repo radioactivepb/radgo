@@ -72,6 +72,26 @@ func sample(f *video.Frame, i, x, y int) float64 {
 	return float64(binary.LittleEndian.Uint16(b))
 }
 
+// shownSample is sample for a frame of which maybe only every other row is shown.
+func shownSample(f *video.Frame, i, x, y int) float64 {
+	rows := vidframe.Rows(f)
+	_, h := f.Format.PlaneSize(min(i, f.Format.Planes()-1), f.Width, f.Height)
+	if y = min(max(y, 0), h-1); rows == 0 || y&1 == rows-1 {
+		return sample(f, i, x, y)
+	}
+	at := func(d int) float64 {
+		if y+d < 0 || y+d >= h {
+			d = -d
+		}
+		return sample(f, i, x, y+d)
+	}
+	most := 255.
+	if f.Format.SampleBytes() == 2 {
+		most = 65535
+	}
+	return min(max((9*(at(-1)+at(1))-at(-3)-at(3)+4*at(0)-2*(at(-2)+at(2)))/16, 0), most)
+}
+
 // slowly draws f on s in the plainest way: what a card should come to.
 func slowly(s *gfx.Surface, f *video.Frame, m gfx.Affine, box image.Rectangle) {
 	p, ok := yuv.NewPlace(m, vidframe.Chroma(f), image.Rect(0, 0, s.W, s.H))
@@ -92,7 +112,7 @@ func slowly(s *gfx.Surface, f *video.Frame, m gfx.Affine, box image.Rectangle) {
 					a, wa := yuv.Split(u.At(qx, qy))
 					b, wb := yuv.Split(w.At(qx, qy))
 					fa, fb := float64(wa)/256, float64(wb)/256
-					v[i] += (1-fb)*((1-fa)*sample(f, i, a, b)+fa*sample(f, i, a+1, b)) + fb*((1-fa)*sample(f, i, a, b+1)+fa*sample(f, i, a+1, b+1))
+					v[i] += (1-fb)*((1-fa)*shownSample(f, i, a, b)+fa*shownSample(f, i, a+1, b)) + fb*((1-fa)*shownSample(f, i, a, b+1)+fa*shownSample(f, i, a+1, b+1))
 				}
 				v[i] /= float64(p.Taps * p.Taps)
 			}
@@ -160,8 +180,9 @@ func TestVideo(t *testing.T) {
 			}
 			for i, size := range []image.Point{{w, h}, {51, 37}, {200, 150}, {701, 33}, {1, 1}} {
 				v := newFrame(t, f, size.X, size.Y, uint64(i))
-				for _, color := range []media.ColorInfo{{}, {FullRange: true, Matrix: 1}, hdr} {
+				for j, color := range []media.ColorInfo{{}, {FullRange: true, Matrix: 1}, hdr, {}, {}} {
 					v.Color = color
+					v.Interlaced, v.TopFirst = j > 2, j == 3
 					v.Chroma = video.ChromaSite(i % 4)
 					box := image.Rect(9, 5, 9+100, 5+80)
 					m := gfx.Translate(-9, -5).Then(gfx.Scale(float64(size.X)/100, float64(size.Y)/80))
@@ -303,6 +324,11 @@ func TestVideoFilms(t *testing.T) {
 		}
 		p.mu.Unlock()
 		f.Release()
+	}
+	tv := newFrame(t, video.I420, w, h, 11)
+	tv.Interlaced = true
+	if later, a := tv.Split(), show(tv); a != w*h*3/2 || show(later) != 0 {
+		t.Errorf("%d bytes for the first picture of a frame, or some for the second", a)
 	}
 	if len(seen) != 2 || films() != 2 {
 		t.Errorf("%d textures for ten frames, %d are kept", len(seen), films())

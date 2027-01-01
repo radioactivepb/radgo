@@ -19,6 +19,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/sys/objc"
 	"git.radon.win/radon/radgo/radlib/video"
 	"git.radon.win/radon/radgo/radlib/video/decode/internal/stream"
+	"git.radon.win/radon/radgo/radlib/video/internal/h264"
 )
 
 // The macOS decoder is a VTDecompressionSession. It gets a packet at a time
@@ -51,6 +52,7 @@ type videoToolbox struct {
 	color  media.ColorInfo // of the stream, where buffers don't say
 	chroma video.ChromaSite
 
+	scans    *scanner
 	pending  []meta // of the pictures that are with the decoder
 	order    reorder
 	err      error // the first since the last call returned
@@ -65,6 +67,7 @@ type videoToolbox struct {
 type meta struct {
 	time, duration time.Duration
 	key            bool
+	scan           h264.Scan
 }
 
 // core is what has to be given back when a decoder is closed, or is left to
@@ -202,7 +205,7 @@ func (c *core) within(f func(session uintptr)) bool {
 
 // openSystem opens the system's decoder.
 func openSystem(t media.Track, o Options) (backend, error) {
-	d := &videoToolbox{track: t, opts: o}
+	d := &videoToolbox{track: t, opts: o, scans: newScanner(t)}
 	switch t.Codec {
 	case media.CodecH264:
 		d.codecType = codecH264Type
@@ -560,6 +563,7 @@ func (d *videoToolbox) decode(p media.Packet) ([]*video.Frame, error) {
 
 // send gives a packet to the decoder.
 func (d *videoToolbox) send(p media.Packet) {
+	scan := d.scans.scan(p)
 	sample, changed, err := d.prepare(p)
 	if err != nil {
 		d.fail(fmt.Errorf("%w: %w", ErrData, err))
@@ -617,7 +621,7 @@ func (d *videoToolbox) send(p media.Packet) {
 	c.box.mu.Lock()
 	number := c.box.next + uint64(len(d.pending))
 	c.box.mu.Unlock()
-	d.pending = append(d.pending, meta{timeOf(p.PTS, d.track.Timescale), timeOf(p.Duration, d.track.Timescale), p.Key})
+	d.pending = append(d.pending, meta{timeOf(p.PTS, d.track.Timescale), timeOf(p.Duration, d.track.Timescale), p.Key, scan})
 	var info uint32
 	status = int32(ffi.Call(vt.sessionDecode, c.session, buffer, flags, uintptr(number), uintptr(unsafe.Pointer(&info))))
 	if status != 0 {
@@ -812,6 +816,7 @@ func (d *videoToolbox) frame(buffer uintptr, m meta) (*video.Frame, error) {
 		p.shared = vidframe.Shared{Handle: s, ID: uint64(uint32(ffi.Call(vt.surfaceID, s))), At: image.Pt(x, y)}
 	}
 	f := &video.Frame{Width: cw, Height: ch, Format: kind, Time: m.time, Duration: m.duration, Key: m.key}
+	setScan(f, m.scan)
 	for i := range 2 {
 		base := ffi.Call(vt.baseAddress, buffer, uintptr(i))
 		stride := int(ffi.Call(vt.bytesPerRow, buffer, uintptr(i)))
@@ -897,6 +902,7 @@ func (d *videoToolbox) restart() {
 	if d.nal != nil {
 		d.nal.Reset()
 	}
+	d.scans.reset()
 }
 
 func (d *videoToolbox) drain() ([]*video.Frame, error) {

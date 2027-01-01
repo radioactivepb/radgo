@@ -28,7 +28,7 @@ Packets come from a demuxer such as those of radlib/media. To play video use rad
 
 ### Interlaced video
 
-A frame of interlaced video holds two pictures, taken one after the other: its even rows and its odd rows. This package returns such frames as they are, with Frame.Interlaced set; what shows them on a progressive screen may want to deinterlace them.
+A frame of interlaced video holds two pictures, taken one after the other: its even rows and its odd rows. This package returns such frames as they are, with Frame.Interlaced set. A screen shows them best deinterlaced, which video.Frame does when it is drawn.
 
 ### Damage
 

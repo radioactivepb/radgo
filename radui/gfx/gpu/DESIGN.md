@@ -236,6 +236,12 @@ the numbers of `internal/yuv`, which the CPU uses too, so both look the same.
   16 bits: `Info.Has` says so, and then 8 bits of each sample are uploaded.
 - **A few frames keep their textures** (films), so that a frame that is drawn
   again isn't uploaded again. At rest one stays.
+- **Interlaced frames** show one of their two pictures. The shader makes up
+  the rows between its rows, each from seven rows of the frame: fine detail
+  from the picture's own rows, the rest also from those of the other picture.
+  `vidframe.Rows` says which rows are kept, and `radlib/video/interlace.go`
+  has the same filter for the CPU, with the reasons for it. The other picture
+  of the frame (`Frame.Split`) uses the same textures (`vidframe.Whole`).
 - **Without a copy** (`paint/share.go`): the system's decoders can leave a
   frame on the card (`decode.Options.KeepOnCard`). `internal/vidframe` has what
   other devices and processes need to open it, and a device that can is a

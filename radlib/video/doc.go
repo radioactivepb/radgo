@@ -8,6 +8,11 @@
 // HDR video (PQ and HLG) and BT.2020 colours are fitted into what a screen
 // for sRGB shows.
 //
+// Interlaced video, as of television and DVDs, has two pictures in each frame:
+// Frame.Interlaced says so, and Draw shows one of them without combs at moving
+// edges. Frame.Split makes two frames of one, for twice as many pictures a
+// second. Package media/player does.
+//
 // # Quick start
 //
 //	f, err := video.NewFrame(video.I420, 640, 360)
@@ -18,6 +23,5 @@
 //
 // # Status
 //
-// Experimental: new in 1.3; the way frames of a system decoder reach the
-// graphics card without a copy is still to come.
+// Experimental: new in 1.3.
 package video

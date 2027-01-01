@@ -3,9 +3,9 @@
 //	go run ./radui/examples/player film.mkv
 //
 // The name can also be a web address, of a file or of an HTTP Live Streaming
-// playlist. Without a name it asks for a file. A file dropped on the window plays too. A
-// subtitle file that lies beside the video under the same name is added to its
-// tracks, and the menu can open another.
+// playlist. Without a name it asks for a file. A file dropped on the window
+// plays too. Subtitle files that lie beside the video are added to its tracks,
+// and the menu can open another.
 package main
 
 import (
@@ -97,10 +97,22 @@ func (a *app) open(name string) {
 		a.failed(name, err)
 		return
 	}
-	base := strings.TrimSuffix(name, filepath.Ext(name))
-	for _, ext := range []string{".srt", ".vtt", ".ass"} {
-		if s, err := readSubtitles(base + ext); err == nil {
-			p.AddSubtitles(s, filepath.Base(base+ext), "")
+	dir, base := filepath.Split(name)
+	if dir == "" {
+		dir = "."
+	}
+	files := os.DirFS(dir)
+	beside, _ := subtitle.Find(files, base)
+	for _, b := range beside {
+		loaded, err := b.Load(files, nil)
+		if err != nil {
+			log.Print(b.Path, ": ", err)
+		}
+		for _, l := range loaded {
+			if l.Label == "" && l.Language == "" {
+				l.Label = b.Path
+			}
+			p.AddLoaded(l)
 		}
 	}
 	a.play(p)

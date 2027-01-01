@@ -120,7 +120,10 @@ type Picture struct {
 	// of the sequence are single fields.
 	PicStruct int
 	FieldSeq  bool
-	Packet    media.Packet // without Data
+	// Interlaced says that the picture is a frame whose even and odd rows are
+	// from different times, and TopFirst that the even ones are the earlier.
+	Interlaced, TopFirst bool
+	Packet               media.Packet // without Data
 }
 
 // DPBSize is how many pictures the sequence's picture buffer holds, the current
@@ -531,6 +534,7 @@ func (d *Decoder) begin(t NALType, tid int, h *SliceHeader, note sei, packet med
 		NALType: t, TemporalID: tid,
 		VPS: d.sets.VPS[sps.SPSVideoParameterSetID], SPS: sps, PPS: pps,
 		PicStruct: note.picStruct, FieldSeq: sps.VUI != nil && sps.VUI.FieldSeqFlag,
+		Interlaced: note.interlaced(sps), TopFirst: note.picStruct != 4 && note.picStruct != 6,
 		Packet: packet,
 		Info: PictureInfo{
 			IrapPicFlag: irap, IdrPicFlag: t.IDR(), IsReference: !t.SubLayerNonRef(),

@@ -77,7 +77,8 @@ type frame struct {
 	packet media.Packet // without its data
 	job    uint64       // the last one that writes to it
 	fields uint8        // that it has, if it came in fields
-	output int          // which of the session's outputs it is in, or -1
+	scan   scan
+	output int // which of the session's outputs it is in, or -1
 	s      *session
 }
 
@@ -335,6 +336,9 @@ func (d *Decoder) newFrame(q shown) *video.Frame {
 		Width: l.crop.Dx(), Height: l.crop.Dy(), RenderWidth: l.render.X, RenderHeight: l.render.Y,
 		Color: l.color, Chroma: l.chroma, Key: q.at.Key,
 	}
+	if q.scan.interlaced && !q.lone() {
+		f.Interlaced, f.TopFirst = true, q.scan.topFirst
+	}
 	if d.track.Timescale > 0 {
 		f.Time, f.Duration = media.ToDuration(q.at.PTS, d.track.Timescale), media.ToDuration(q.at.Duration, d.track.Timescale)
 	}
@@ -520,7 +524,7 @@ func (d *Decoder) send(pics []*picture, packet media.Packet) error {
 	f := d.frames[p.frame]
 	switch {
 	case f == nil:
-		f = &frame{output: -1, look: p.look, packet: packet}
+		f = &frame{output: -1, look: p.look, packet: packet, scan: p.scan}
 		d.frames[p.frame] = f
 		if !s.caps.coincide || p.grain {
 			f.output = s.next

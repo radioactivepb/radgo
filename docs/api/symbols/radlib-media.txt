@@ -708,12 +708,14 @@ field Options.Closer io.Closer
 field Options.Decode *decode.Options
 field Options.Device string
 field Options.Filter func(src audio.Source) audio.Source
+field Options.HalfRate bool
 field Options.Latency time.Duration
 field Options.Name string
 field Options.ReadAhead time.Duration
 field Options.Subtitle int
 field Options.Video int
 type Player struct
+func (p *Player) AddLoaded(l subtitle.Loaded) (id int)
 func (p *Player) AddSubtitles(s *subtitle.Script, name, language string) (id int)
 func (p *Player) Buffered() time.Duration
 func (p *Player) CanSeek() bool

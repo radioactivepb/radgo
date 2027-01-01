@@ -277,6 +277,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`video/av1`](../video/av1) | is a pure-Go AV1 video decoder. |
 | [`video/decode`](../video/decode) | decodes video with the decoder that comes with the system: VideoToolbox on macOS, Media Foundation on Windows, Vulkan Video on Linux. |
 | [`video/mpeg2`](../video/mpeg2) | decodes MPEG-2 and MPEG-1 video, as on DVDs, in recordings of television and in older files. |
+| [`video/mpeg4`](../video/mpeg4) | decodes MPEG-4 Part 2 video, which DivX and Xvid write. |
 | [`video/vp8`](../video/vp8) | decodes VP8 video, as in older WebM files and video calls. |
 | [`video/vp9`](../video/vp9) | decodes VP9 video: all four profiles, with 8, 10 and 12 bits and every kind of chroma subsampling. |
 | [`web/css`](../web/css) | parses CSS following CSS Syntax Module Level 3 (Editor's Draft, December 2026), including CSS Nesting: blocks mix declarations and nested rules, and declarations that follow a nested rule are kept in order as NestedDeclarations rules. |

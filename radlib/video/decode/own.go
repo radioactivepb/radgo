@@ -10,6 +10,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/video"
 	"git.radon.win/radon/radgo/radlib/video/av1"
 	"git.radon.win/radon/radgo/radlib/video/mpeg2"
+	"git.radon.win/radon/radgo/radlib/video/mpeg4"
 	"git.radon.win/radon/radgo/radlib/video/vp8"
 	"git.radon.win/radon/radgo/radlib/video/vp9"
 )
@@ -27,10 +28,12 @@ func openOwn(t media.Track, maxPixels int) backend {
 		name, make = "radgo VP8", func() pusher { return &ownVP8{vp8.Decoder{MaxPixels: maxPixels}} }
 	case media.CodecMPEG2, media.CodecMPEG1:
 		name, make = "radgo MPEG-2", func() pusher { return newMPEG2(t.CodecPrivate, maxPixels) }
+	case media.CodecMPEG4:
+		name, make = "radgo MPEG-4", func() pusher { return newMPEG4(t.CodecPrivate, maxPixels) }
 	default:
 		return nil
 	}
-	return &own{name: name, make: make, d: make(), track: t}
+	return &own{name: name, make: make, d: make(), track: t, byTime: t.Codec == media.CodecMPEG4}
 }
 
 // pusher is one of this module's decoders.
@@ -51,6 +54,7 @@ type own struct {
 	make    func() pusher
 	d       pusher
 	track   media.Track
+	byTime  bool // tags are the packets' times, and the decoder knows key frames
 	next    int64
 	packets []ownPacket // whose frames may still come, in the order they came
 }
@@ -66,13 +70,17 @@ func (s *own) info() Info { return Info{Name: s.name} }
 
 func (s *own) decode(p media.Packet) ([]*video.Frame, error) {
 	s.next++
-	s.packets = append(s.packets, ownPacket{s.next, timeOf(p.PTS, s.track.Timescale), timeOf(p.Duration, s.track.Timescale), p.Key, p.Discard})
+	tag := s.next
+	if s.byTime {
+		tag = p.PTS
+	}
+	s.packets = append(s.packets, ownPacket{tag, timeOf(p.PTS, s.track.Timescale), timeOf(p.Duration, s.track.Timescale), p.Key, p.Discard})
 	// The decoders are many frames behind at most; a packet without a frame
 	// would stay forever.
 	if len(s.packets) > 256 {
 		s.packets = append(s.packets[:0], s.packets[1:]...)
 	}
-	fs, err := s.d.push(p.Data, s.next)
+	fs, err := s.d.push(p.Data, tag)
 	return s.finish(fs), ownError(err)
 }
 
@@ -110,7 +118,10 @@ func (s *own) finish(fs []ownFrame) []*video.Frame {
 				f.Release()
 				continue
 			}
-			f.Time, f.Duration, f.Key = p.time, p.duration, p.key
+			f.Time, f.Duration = p.time, p.duration
+			if !s.byTime {
+				f.Key = p.key
+			}
 		}
 		f.Color = trackColor(s.track.Color, f.Color)
 		out = append(out, f.Frame)
@@ -140,7 +151,8 @@ func ownError(err error) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, av1.ErrTooLarge), errors.Is(err, vp9.ErrTooLarge), errors.Is(err, vp8.ErrTooLarge), errors.Is(err, mpeg2.ErrTooLarge):
+	case errors.Is(err, av1.ErrTooLarge), errors.Is(err, vp9.ErrTooLarge), errors.Is(err, vp8.ErrTooLarge), errors.Is(err, mpeg2.ErrTooLarge),
+		errors.Is(err, mpeg4.ErrTooLarge):
 		return fmt.Errorf("%w: %w", ErrTooLarge, err)
 	case errors.Is(err, errors.ErrUnsupported):
 		return fmt.Errorf("%w: %w", ErrLost, err)
@@ -287,6 +299,44 @@ func framesOfMPEG2(fs []*mpeg2.Frame) []ownFrame {
 			Width: f.Width, Height: f.Height, RenderWidth: f.RenderWidth, RenderHeight: f.RenderHeight,
 			Format: ownFormat(8, f.SubsamplingX, f.SubsamplingY, false, false),
 			Planes: f.Planes, Stride: f.Strides, Color: f.Color,
+			OnRelease: func(*video.Frame) { f.Release() },
+		}, f.Tag}
+	}
+	return out
+}
+
+type ownMPEG4 struct {
+	d   mpeg4.Decoder
+	err error // what is wrong with the file's headers, until it is told
+}
+
+// newMPEG4 returns a decoder that has the file's headers, if it has them apart
+// from the packets: AVI files mostly don't.
+func newMPEG4(private []byte, maxPixels int) *ownMPEG4 {
+	s := &ownMPEG4{d: mpeg4.Decoder{MaxPixels: maxPixels, FromAVI: len(private) == 0}}
+	if len(private) > 0 {
+		_, s.err = s.d.Push(private, 0)
+	}
+	return s
+}
+
+func (s *ownMPEG4) push(data []byte, tag int64) ([]ownFrame, error) {
+	fs, err := s.d.Push(data, tag)
+	err, s.err = errors.Join(s.err, err), nil
+	return framesOfMPEG4(fs), err
+}
+
+func (s *ownMPEG4) drain() ([]ownFrame, error) {
+	fs, err := s.d.Drain()
+	return framesOfMPEG4(fs), err
+}
+
+func framesOfMPEG4(fs []*mpeg4.Frame) []ownFrame {
+	out := make([]ownFrame, len(fs))
+	for i, f := range fs {
+		out[i] = ownFrame{&video.Frame{
+			Width: f.Width, Height: f.Height, RenderWidth: f.RenderWidth, RenderHeight: f.RenderHeight,
+			Format: video.I420, Planes: f.Planes, Stride: f.Strides, Color: f.Color, Key: f.Key,
 			OnRelease: func(*video.Frame) { f.Release() },
 		}, f.Tag}
 	}

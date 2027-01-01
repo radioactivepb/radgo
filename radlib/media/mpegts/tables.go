@@ -212,7 +212,7 @@ func describe(e entry) (streamKind, media.Track) {
 	case 0x02:
 		return video(kindMPEGVideo, media.CodecMPEG2)
 	case 0x10:
-		return video(kindOther, "mpeg4")
+		return video(kindOther, media.CodecMPEG4)
 	case 0x1b:
 		return video(kindAVC, media.CodecH264)
 	case 0x24:

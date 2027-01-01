@@ -8,9 +8,11 @@ set -e
 f() { ffmpeg -v error -y "$@"; }
 src() { echo "-f lavfi -i testsrc2=size=$1:rate=30 -frames:v $2"; }
 
-# sums FILE PIXFMT: the MD5 of the samples of each frame, in the order shown.
+# sums FILE PIXFMT [OPTION...]: the MD5 of the samples of each frame, in the order shown.
 sums() {
-	ffmpeg -v error -i "$1" -map 0:v:0 -fps_mode passthrough -pix_fmt "$2" -f framemd5 - |
+	file=$1 fmt=$2
+	shift 2
+	ffmpeg -v error "$@" -i "$file" -map 0:v:0 -fps_mode passthrough -pix_fmt "$fmt" -f framemd5 - |
 		awk -F', *' '!/^#/ {print $6}'
 }
 
@@ -78,3 +80,17 @@ f $(src 160x96 24) -pix_fmt yuv420p -c:v mpeg2video -q:v 12 -bf 2 -g 12 -sc_thre
 sums mpeg2-tv.mp4 yuv420p >mpeg2-tv.mp4.md5
 f $(src 150x98 24) -pix_fmt yuv420p -c:v mpeg1video -flags +cgop -q:v 12 -bf 2 -g 12 -sc_threshold 1000000000 -threads 1 -bitexact mpeg1.mkv
 sums mpeg1.mkv yuv420p >mpeg1.mkv.md5
+
+# MPEG-4 Part 2: ffmpeg's encoder in MP4, with its headers in the esds, and in
+# Matroska, interlaced and with quarter samples; and Xvid's in AVI, which has no headers
+# apart and no times for the B frames. Samples depend on the inverse transform, so it is named.
+# The second has to say who wrote it: ffmpeg predicts such fields in its own way.
+# With several threads ffmpeg 6.1 decodes interlaced pictures in other ways each time.
+m4() { sums "$1" yuv420p -threads 1 -idct simple -flags bitexact >"$1.md5"; }
+m="-pix_fmt yuv420p -q:v 9 -bf 2 -threads 1"
+f $(src 150x98 40) $m -c:v mpeg4 -flags +cgop+mv4 -g 16 -sc_threshold 1000000000 -bitexact mpeg4.mp4
+m4 mpeg4.mp4
+f $(src 160x96 24) $m -c:v mpeg4 -flags +cgop+qpel+ildct+ilme -g 12 -sc_threshold 1000000000 mpeg4.mkv
+m4 mpeg4.mkv
+f $(src 160x96 24) $m -c:v libxvid -flags +qpel+mv4 -g 12 xvid.avi
+m4 xvid.avi

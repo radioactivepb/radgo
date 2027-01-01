@@ -45,6 +45,7 @@ var files = []struct {
 }{
 	{"h264.ts", media.CodecH264, media.CodecAAC, 126, 2880},
 	{"mpeg2.m2ts", media.CodecMPEG2, media.CodecAC3, 84, 4320},
+	{"mpeg4.ts", media.CodecMPEG4, media.CodecAC3, 84, 4320},
 }
 
 func TestReader(t *testing.T) {
@@ -65,7 +66,7 @@ func TestReader(t *testing.T) {
 					t.Fatalf("tracks %+v", tr)
 				}
 				v, a := tr[0], tr[1]
-				if v.Width != 32 || v.Height != 32 || v.Timescale != 90000 || !v.Default || a.SampleRate != 32000 || a.Channels != 1 || !a.Default {
+				if f.video != media.CodecMPEG4 && (v.Width != 32 || v.Height != 32) || v.Timescale != 90000 || !v.Default || a.SampleRate != 32000 || a.Channels != 1 || !a.Default {
 					t.Fatalf("tracks %+v", tr)
 				}
 				if f.video == media.CodecH264 && (len(v.CodecPrivate) < 7 || v.CodecPrivate[0] != 1 || a.Language != "eng" || len(a.CodecPrivate) != 2) {

@@ -90,7 +90,7 @@ func (w *Writer) AddTrack(t media.Track) (int, error) {
 	}
 	if t.Kind == media.KindUnknown {
 		switch t.Codec {
-		case media.CodecAV1, media.CodecVP8, media.CodecVP9, media.CodecH264, media.CodecH265, media.CodecTheora, media.CodecMPEG1, media.CodecMPEG2:
+		case media.CodecAV1, media.CodecVP8, media.CodecVP9, media.CodecH264, media.CodecH265, media.CodecTheora, media.CodecMPEG1, media.CodecMPEG2, media.CodecMPEG4:
 			t.Kind = media.KindVideo
 		case media.CodecWebVTT, media.CodecText, media.CodecASS, media.CodecPGS, media.CodecVobSub, media.CodecDVBSub:
 			t.Kind = media.KindSubtitle

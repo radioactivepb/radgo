@@ -39,6 +39,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media/internal/annexb"
 	"git.radon.win/radon/radgo/radlib/media/internal/frames"
 	"git.radon.win/radon/radgo/radlib/media/internal/mpegvideo"
+	"git.radon.win/radon/radgo/radlib/media/internal/vfw"
 )
 
 // Errors the reader returns, possibly wrapped.
@@ -537,10 +538,11 @@ func (rd *Reader) flush(s *stream) {
 			return
 		}
 	}
+	key := rd.tracks[s.idx].Codec != media.CodecMPEG4 || vfw.KeyMPEG4(data)
 	data = bytes.Clone(data)
-	rd.queue = append(rd.queue, media.Packet{Track: id, PTS: pts, DTS: dts, Key: true, Pos: s.pesPos, Data: data})
+	rd.queue = append(rd.queue, media.Packet{Track: id, PTS: pts, DTS: dts, Key: key, Pos: s.pesPos, Data: data})
 	for _, id := range s.also {
-		rd.queue = append(rd.queue, media.Packet{Track: id, PTS: pts, DTS: dts, Key: true, Pos: s.pesPos, Data: data})
+		rd.queue = append(rd.queue, media.Packet{Track: id, PTS: pts, DTS: dts, Key: key, Pos: s.pesPos, Data: data})
 	}
 }
 

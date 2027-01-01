@@ -1,4 +1,6 @@
-package mpeg2
+// Package mpegdct is the inverse transform of the decoders of MPEG-1, MPEG-2 and
+// MPEG-4 Part 2.
+package mpegdct
 
 import "git.radon.win/radon/radgo/radlib/video/internal/codec"
 
@@ -66,11 +68,18 @@ func idctColumn(t []int32, step int) {
 	t[3*step], t[4*step] = (a3+b3)>>colShift, (a3-b3)>>colShift
 }
 
-// residual transforms the coefficients in s.block, which it clears, and puts
+// Block is a block of 8 x 8 coefficients, with rows and columns exchanged, and
+// room for its transform.
+type Block struct {
+	Coefs   [64]int32
+	samples [64]int32
+}
+
+// Residual transforms b.Coefs, which it clears, and puts
 // the result in place of the samples of a block, or adds it to them. rows has
 // a bit for each row that isn't zero; the first always counts.
-func (s *slice) residual(dst []byte, stride int, rows uint8, add bool) {
-	t := &s.block
+func (b *Block) Residual(dst []byte, stride int, rows uint8, add bool) {
+	t := &b.Coefs
 	if rows == 1 && t[8]|t[16]|t[24]|t[32]|t[40]|t[48]|t[56] == 0 {
 		v := w4 * (t[0]<<3 + 1<<(colShift-1)/w4) >> colShift
 		t[0] = 0
@@ -86,27 +95,27 @@ func (s *slice) residual(dst []byte, stride int, rows uint8, add bool) {
 		return
 	}
 	if codec.HaveTransforms {
-		s.vectorTransform(dst, stride, rows, add)
+		b.vectorTransform(dst, stride, rows, add)
 	} else {
-		s.transform(dst, stride, rows, add)
+		b.transform(dst, stride, rows, add)
 	}
 }
 
-func (s *slice) vectorTransform(dst []byte, stride int, rows uint8, add bool) {
+func (b *Block) vectorTransform(dst []byte, stride int, rows uint8, add bool) {
 	used := 8
 	if rows < 1<<4 {
 		used = 4
 	}
-	codec.Inverse(s.block[:], s.samples[:], 8, used, codec.MPEG2Rows, codec.MPEG2Columns)
+	codec.Inverse(b.Coefs[:], b.samples[:], 8, used, codec.MPEG2Rows, codec.MPEG2Columns)
 	if add {
-		codec.AddBytes(dst, stride, &s.samples)
+		codec.AddBytes(dst, stride, &b.samples)
 	} else {
-		codec.PutBytes(dst, stride, &s.samples)
+		codec.PutBytes(dst, stride, &b.samples)
 	}
 }
 
-func (s *slice) transform(dst []byte, stride int, rows uint8, add bool) {
-	t := &s.block
+func (b *Block) transform(dst []byte, stride int, rows uint8, add bool) {
+	t := &b.Coefs
 	for y := range 8 {
 		if rows>>y&1 != 0 {
 			idctRow(t[y:], 8)

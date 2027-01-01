@@ -125,6 +125,8 @@ func parseStsd(t *media.Track, p []byte) error {
 	case "mp4v":
 		t.Codec = format
 		switch oti, dsi := parseEsds(find(cs, "esds")); {
+		case oti == 0x20:
+			t.Codec, t.CodecPrivate = media.CodecMPEG4, dsi
 		case oti >= 0x60 && oti <= 0x65:
 			t.Codec, t.CodecPrivate = media.CodecMPEG2, dsi
 		case oti == 0x6a:

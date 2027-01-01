@@ -340,15 +340,19 @@ func (b *Builder) execute(ctx context.Context, plan []*Step) error {
 				<-done[d]
 			}
 			mu.Lock()
-			skip := ctx.Err() != nil
+			skip := false
 			for _, d := range s.deps {
 				skip = skip || failed[d]
 			}
+			// A group has nothing to do: it is done when what it holds
+			// is, also after an interrupt.
+			group := s.action == nil
+			skip = skip || !group && ctx.Err() != nil
 			if skip {
 				failed[s] = true
 			}
 			mu.Unlock()
-			if skip {
+			if skip || group {
 				return
 			}
 			select {

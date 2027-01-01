@@ -116,6 +116,8 @@ RadLib or RadUI from before they became radgo
   connection, a watcher) have `Close`.
 - Pure in-memory parsing and encoding takes no context; it is bounded by
   limits instead.
+- `net/sftp` and parts of `net/ssh` have `Name` and `NameContext` pairs
+  from before this rule. New API does not add such pairs.
 
 ## Limits and budgets
 
@@ -142,7 +144,7 @@ hostile file cannot take unbounded memory, time or stack.
   input size; where a format makes that unavoidable, the work budget
   covers it. Recursive descent has a depth limit.
 - Tightening a default limit for safety is not a breaking change; note
-  it in the README and PLAN.
+  it in the README and the changelog.
 - A streaming decoder that keeps history bounds it too, whatever the
   stream declares: `zstd.ReaderOptions.MaxWindow`, and
   `lzma.ReaderOptions.MaxDictSize` and `xz.ReaderOptions.MaxDictSize`

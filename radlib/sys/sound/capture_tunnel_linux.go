@@ -122,7 +122,7 @@ func (p *paCapture) tunnelSink(ctx context.Context, c config, out *captureBuffer
 			break
 		}
 		if !errors.As(err, new(paError)) {
-			break
+			return err
 		}
 	}
 	if err != nil {

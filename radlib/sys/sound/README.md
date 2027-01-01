@@ -232,7 +232,7 @@ type Capture struct {
 ```
 
 <a name="CaptureProgram"></a>
-### func [CaptureProgram](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L83>)
+### func [CaptureProgram](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L85>)
 
 ```go
 func CaptureProgram(ctx context.Context, pid int, opt *CaptureOptions) (*Capture, error)
@@ -240,7 +240,7 @@ func CaptureProgram(ctx context.Context, pid int, opt *CaptureOptions) (*Capture
 
 CaptureProgram gives the caller the sound of the process with the ID pid, and of the processes that it started. It covers sound that plays now and sound that starts later. Other programs play on as before, and are not in it.
 
-CaptureProgram succeeds for a program that plays nothing yet. The Capture does not end when that program does; close it then.
+CaptureProgram succeeds for a program that plays nothing yet. The Capture does not end when that program does; close it then. The sound of the capturing program is in it too when that is the process pid or was started by it; playing what was read would then feed itself.
 
 #### Linux
 
@@ -257,7 +257,7 @@ Elsewhere, macOS included, the error matches errors.ErrUnsupported. ctx is used 
 Experimental: new in 1.4, and not yet used by a program.
 
 <a name="Capture.Close"></a>
-### func (\*Capture) [Close](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L148>)
+### func (\*Capture) [Close](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L150>)
 
 ```go
 func (c *Capture) Close() error
@@ -266,7 +266,7 @@ func (c *Capture) Close() error
 Close gives the program its speakers back and ends the Capture. It may be called more than once.
 
 <a name="Capture.Dropped"></a>
-### func (\*Capture) [Dropped](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L144>)
+### func (\*Capture) [Dropped](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L146>)
 
 ```go
 func (c *Capture) Dropped() int64
@@ -275,7 +275,7 @@ func (c *Capture) Dropped() int64
 Dropped returns how many frames were lost because they were not read in time.
 
 <a name="Capture.Format"></a>
-### func (\*Capture) [Format](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L123>)
+### func (\*Capture) [Format](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L125>)
 
 ```go
 func (c *Capture) Format() audio.Format
@@ -284,7 +284,7 @@ func (c *Capture) Format() audio.Format
 Format describes the samples of ReadFloat32.
 
 <a name="Capture.Heard"></a>
-### func (\*Capture) [Heard](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L140>)
+### func (\*Capture) [Heard](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L142>)
 
 ```go
 func (c *Capture) Heard() bool
@@ -293,7 +293,7 @@ func (c *Capture) Heard() bool
 Heard reports whether the program is still heard on this computer while it is captured. It is on Windows, which gives a copy of the sound and leaves the program's own playing; on Linux it is not.
 
 <a name="Capture.ReadFloat32"></a>
-### func (\*Capture) [ReadFloat32](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L133>)
+### func (\*Capture) [ReadFloat32](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L135>)
 
 ```go
 func (c *Capture) ReadFloat32(dst []float32) (int, error)

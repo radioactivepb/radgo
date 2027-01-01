@@ -56,7 +56,9 @@ type Capture struct {
 // are not in it.
 //
 // CaptureProgram succeeds for a program that plays nothing yet. The
-// Capture does not end when that program does; close it then.
+// Capture does not end when that program does; close it then. The sound of
+// the capturing program is in it too when that is the process pid or was
+// started by it; playing what was read would then feed itself.
 //
 // # Linux
 //

@@ -258,10 +258,7 @@ func (b *wasapiCapture) read() error {
 
 func (b *wasapiCapture) close() error {
 	b.closing.Store(true)
-	if b.event != 0 {
-		procSetEvent.Call(b.event)
-	}
-	b.waiting.Wait()
+	b.waiting.Wait() // it looks every 100 ms
 	ctx, cancel := context.WithTimeout(context.Background(), comTimeout)
 	defer cancel()
 	err := b.th.Run(ctx, func() error {

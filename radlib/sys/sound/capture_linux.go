@@ -28,6 +28,7 @@ import (
 
 const (
 	paCmdCreateRecord         = 5
+	paCmdRecordStreamKilled   = 65
 	paCmdGetSinkInputInfoList = 30
 	paCmdLoadModule           = 51
 	paCmdUnloadModule         = 52
@@ -134,13 +135,15 @@ func (c *captureRoutes) plan(inputs []paInput, sinks map[uint32]string, def stri
 		}
 	}
 	// Server indexes are not used again; forget the streams that ended.
-	for _, m := range []map[uint32]bool{c.mine} {
-		for i := range m {
-			if !there[i] {
-				delete(c.mine, i)
-				delete(c.from, i)
-				delete(c.tries, i)
-			}
+	for i := range c.mine {
+		if !there[i] {
+			delete(c.mine, i)
+			delete(c.from, i)
+		}
+	}
+	for i := range c.tries {
+		if !there[i] {
+			delete(c.tries, i)
 		}
 	}
 	return out
@@ -244,11 +247,14 @@ func openCapture(ctx context.Context, pid int, c config, out *captureBuffer) (fu
 	}
 	conn, err := paDial(ctx, c.name, func(pc *paConn) {
 		pc.onEvent = func(cmd uint32, _ *paReader) {
-			if cmd == paCmdSubscribeEvent {
+			switch cmd {
+			case paCmdSubscribeEvent:
 				select {
 				case p.changed <- struct{}{}:
 				default:
 				}
+			case paCmdRecordStreamKilled:
+				out.fail(fmt.Errorf("%w: the sound server ended the stream", ErrDeviceLost))
 			}
 		}
 		pc.onData = out.write
@@ -460,13 +466,11 @@ func (p *paCapture) close() error {
 	if err == nil {
 		err = p.move(ctx, p.routes.restore(inputs, sinks, def))
 	}
+	// A server that is gone has nothing left to put back.
+	gone := p.conn.ended()
 	p.release()
 	p.conn.close()
-	// A server that is gone has nothing left to put back.
-	if err != nil && !errors.As(err, new(paError)) {
-		return nil
-	}
-	if err != nil {
+	if err != nil && !gone {
 		return fmt.Errorf("sound: giving the sound back: %w", err)
 	}
 	return nil

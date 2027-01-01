@@ -229,6 +229,13 @@ func paStart(ctx context.Context, c net.Conn, name string, setup func(*paConn)) 
 	return p, nil
 }
 
+// ended reports whether the connection is over.
+func (p *paConn) ended() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.err != nil
+}
+
 // close ends the connection.
 func (p *paConn) close() { p.fail(net.ErrClosed) }
 

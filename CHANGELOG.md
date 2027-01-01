@@ -32,6 +32,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - video/decode: the last frames of a stream show also when a damaged frame is among them. They were lost without an error.
 - app/build (Experimental): Dir builds, vets, tests and generates a module below the project (#729). Run.Foreground and Builder.Foreground run a program with the terminal (#732). Builder.Install installs under a prefix with DestDir (#731). Builder.FlatpakManifest bundles a hand-written manifest (#733).
 - app/build, app/pack (Experimental): AppImageFromDir makes an AppImage of a ready AppDir (#730), App.InstallTree writes the Linux install layout (#731), Flatpak has Base and BaseVersion (#733).
+- app/build (Experimental): Program.OS ships a program for one system only. CodeSignOptions.Inherit signs programs that a sandboxed app starts (#587).
 - app/build: a step that is given no App panics with a message that says so.
 - app/update: Forge and NewForgeChecker are no longer Experimental.
 - text/buffer (Experimental): PosUnits and OffsetUnits count columns in grapheme clusters with the unit Graphemes (#739). Buffer.SetClean and IsClean mark the saved text and follow undo and redo (#744).
@@ -50,6 +51,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - examples/player: the graphics card draws the video, where the processor converted and scaled each picture (#736). widget/playerview, widget/videoview: the docs say what a window without a gpu renderer costs.
 - widget: a finger drags the scroll bar thumb of a Tree, TreeTable or ListOf.
 - a11y: on macOS VoiceOver says the prompt's row of a terminal that the focus comes to and then stops, also between two terminals of one window and after a palette closes (#700).
+- gfx/gpu: in Apple's App Sandbox the graphics driver runs in a helper too, if the app ships the program radui/gfx/gpu/gpuhelper (new, Experimental). On macOS the helper is reached without a registered name (#587).
 - gfx/gpu: with Direct3D 12 (`RADUI_GPU=d3d12`), large frames give their memory back when the app comes to rest (#659).
 - examples/miniedit (#740): a small text editor made of ready-made parts. examples/tables: sorting, filtering and sideways scrolling.
 - gfx/effect (Experimental): the graphics card draws effects in windows with a gpu renderer (Vulkan, Direct3D 11, Metal), and the processor draws them elsewhere. Effect.Release gives their memory back (#709).

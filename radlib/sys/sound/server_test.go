@@ -49,6 +49,29 @@ func startServer(t *testing.T) (kill, launch func()) {
 		os.Unsetenv(k)
 	}
 	os.MkdirAll(dir+"/pulse", 0o700)
+	if kind == "pipewire" {
+		// Only the files that come with PipeWire, and none of what the
+		// machine adds in pipewire.conf.d. That can be the network's AirPlay
+		// speakers, on which a test must never play.
+		conf := filepath.Join(dir, "pipewire")
+		if err := os.Mkdir(conf, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		files, _ := filepath.Glob("/usr/share/pipewire/*.conf")
+		if len(files) == 0 {
+			t.Skip("PipeWire's own configuration is not in /usr/share/pipewire")
+		}
+		for _, f := range files {
+			b, err := os.ReadFile(f)
+			if err == nil {
+				err = os.WriteFile(filepath.Join(conf, filepath.Base(f)), b, 0o600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("PIPEWIRE_CONFIG_DIR", conf)
+	}
 	log, _ := os.Create(filepath.Join(dir, "log"))
 	t.Cleanup(func() { log.Close() })
 	t.Cleanup(func() {
@@ -104,6 +127,17 @@ exec pipewire-pulse`)
 			pactl(t, "load-module", "module-null-sink", "sink_name=t2", "rate=48000", "sink_properties=device.description=Second")
 		}
 		pactl(t, "set-default-sink", "t1")
+		// PipeWire answers before its session manager has done it.
+		for i := 0; ; i++ {
+			out, _ := exec.Command("pactl", "get-default-sink").Output()
+			if strings.TrimSpace(string(out)) == "t1" {
+				break
+			}
+			if i == 50 {
+				t.Fatalf("t1 did not become the default output: it is %q", out)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
 	}
 	launch()
 	return kill, launch

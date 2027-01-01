@@ -233,7 +233,7 @@
 // VoiceOver reads a terminal that the focus comes to from the top, all of
 // it. So on macOS the terminal shows only the caret's row, or the last one
 // above it with text, for 1.5 seconds, counted
-// anew when that row changes: VoiceOver says that row after the terminal's
+// anew when that row changes, and up to 6 if VoiceOver is slow to ask: VoiceOver says that row after the terminal's
 // name and then stops. Its commands find the other rows once that time is
 // over.
 //

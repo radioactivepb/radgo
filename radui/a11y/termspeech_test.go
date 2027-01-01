@@ -495,6 +495,29 @@ func TestTerminalArrives(t *testing.T) {
 	}
 }
 
+// A reader that is slow to ask still gets the caret's row, but not for ever.
+func TestTerminalUnasked(t *testing.T) {
+	came := time.Unix(1000, 0)
+	at := func(d time.Duration) time.Time { return came.Add(d) }
+	s := termSpeech{arrives: true}
+	s.update(1, nil, termTree(textAt("one\n$ |")), came)
+	for _, c := range []struct {
+		name            string
+		asked, now, due time.Time
+	}{
+		{"asked at once", at(time.Second / 10), at(arriveWait), at(arriveWait)},
+		{"not asked", time.Time{}, at(arriveWait), at(arriveWait + arriveLook)},
+		{"just asked", at(1400 * time.Millisecond), at(arriveWait), at(1400*time.Millisecond + arriveAsks)},
+		{"never asked", time.Time{}, at(arriveMost), at(arriveWait)},
+		{"too early", time.Time{}, at(time.Second), at(arriveWait)},
+	} {
+		s := s
+		if s.unasked(c.asked, c.now); !s.wholeAt.Equal(c.due) {
+			t.Errorf("%s: shows all after %v, want %v", c.name, s.wholeAt.Sub(came), c.due.Sub(came))
+		}
+	}
+}
+
 // The part has the lines and runs of its rows, at their new places.
 func TestTerminalPart(t *testing.T) {
 	p := partOf(&Text{Value: "one\ntwo", Caret: 5,

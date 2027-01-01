@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/ffi"
@@ -34,6 +36,9 @@ type axShown struct {
 	// parts are the elements of the text's links and pictures, by node
 	// ID.
 	parts map[uint64]darwin.ID
+	// asked, if not nil, takes when a string of the text was first asked
+	// for, in Unix nanoseconds.
+	asked *atomic.Int64
 }
 
 var (
@@ -79,6 +84,9 @@ func textMethods() []axMethod {
 		}
 		str := func(attributed bool) func(self darwin.ID, s *axShown, a *ffi.CallbackArgs) {
 			return func(self darwin.ID, s *axShown, a *ffi.CallbackArgs) {
+				if s.asked != nil {
+					s.asked.CompareAndSwap(0, time.Now().UnixNano())
+				}
 				r := argRange(a, 2)
 				t, ok := axString(s.text, r)
 				switch {

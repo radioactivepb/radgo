@@ -38,6 +38,8 @@ Text that is wider than the terminal wraps. [Options.NeedMore](<#Options>) lets 
 
 When the terminal changes size the prompt and text are drawn again, once the size has stopped changing for 0.3 seconds. Until then keys wait: while a window's edge is dragged the terminal wraps its rows again and again, and what is drawn in between may not land where it should. Writer output does not wait. Text longer than the window has rows is scrolled inside the rows there are.
 
+With [Options.LiveResize](<#Options>) the prompt is drawn at every size on the way, with the cursor hidden, and keys work at once. The editor first asks the terminal for its size, so that it does not depend on how late it hears of a new one; a terminal that does not answer gets the wait above.
+
 A window made so short that the prompt's top scrolls off it puts those rows out of the editor's reach. While nothing but the size changes the editor then draws nothing: the terminal shows the rows as it wrapped them, and when the window is tall enough again the whole prompt is drawn again, once. A key typed or Writer output in such a window is drawn in the rows there are, and the rows that scrolled off stay in the scrollback as a copy of the prompt's top. tmux can put those rows into its history when a pane is only made narrower, also with empty rows below, and a copy stays then too.
 
 ### The terminal
@@ -393,6 +395,16 @@ type Options struct {
     // DefaultMaxLine. Typing or pasting past it is refused with a bell; in
     // plain mode a longer line is an ErrTooLarge.
     MaxLine int
+    // LiveResize draws the prompt at every new size while the terminal's
+    // window is dragged, and lets keys work then, where the editor else
+    // waits until the size has not changed for 0.3 seconds. The cursor is
+    // hidden in the meantime. It needs a terminal that answers a question
+    // for its size ("CSI 18 t"), as most do; on others the editor waits as
+    // without it. Where the window grows very fast a copy of the prompt's
+    // first rows may stay behind above it, in rare cases.
+    //
+    // Experimental: new in 1.4.
+    LiveResize bool
     // Plain reads plain lines and never edits.
     Plain bool
 }

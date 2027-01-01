@@ -315,3 +315,12 @@ func TestDecodeFlushPasteKeepsBack(t *testing.T) {
 		t.Errorf("got %q", ps)
 	}
 }
+
+// TestDecodeWindowSize: the answer to "CSI 18 t" is a Reply, also when it
+// comes in two reads and between keys.
+func TestDecodeWindowSize(t *testing.T) {
+	got := decodeAll(&Decoder{}, []byte("a\x1b[8;24"), []byte(";80tb"))
+	if len(got) != 3 || got[0].Rune != 'a' || string(got[1].Reply) != "\x1b[8;24;80t" || got[2].Rune != 'b' {
+		t.Errorf("got %+v", got)
+	}
+}

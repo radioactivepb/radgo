@@ -1,0 +1,756 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radlib/web/css
+const A98RGB ColorSpace
+const AngleUnit UnitKind
+const AtKeyword TokenType
+const AtRule RuleKind
+const BadString TokenType
+const BadURL TokenType
+const CDC TokenType
+const CDO TokenType
+const Colon TokenType
+const Comma TokenType
+const DecreasingHue HueInterpolation
+const Delim TokenType
+const Dimension TokenType
+const DisplayP3 ColorSpace
+const DisplayP3Linear ColorSpace
+const EOF TokenType
+const FlexUnit UnitKind
+const FrequencyUnit UnitKind
+const Function TokenType
+const HSL ColorSpace
+const HWB ColorSpace
+const Hash TokenType
+const Ident TokenType
+const IncreasingHue HueInterpolation
+const LCH ColorSpace
+const Lab ColorSpace
+const LeftBrace TokenType
+const LeftBracket TokenType
+const LeftParen TokenType
+const LengthUnit UnitKind
+const LongerHue HueInterpolation
+const MaxNesting = 2048
+const NestedDeclarations RuleKind
+const Number TokenType
+const NumberUnit UnitKind
+const OKLCH ColorSpace
+const OKLab ColorSpace
+const PercentUnit UnitKind
+const Percentage TokenType
+const ProPhotoRGB ColorSpace
+const QualifiedRule RuleKind
+const Rec2020 ColorSpace
+const ResolutionUnit UnitKind
+const RightBrace TokenType
+const RightBracket TokenType
+const RightParen TokenType
+const SRGB ColorSpace
+const SRGBLinear ColorSpace
+const Semicolon TokenType
+const ShorterHue HueInterpolation
+const String TokenType
+const TimeUnit UnitKind
+const URL TokenType
+const UnicodeRange TokenType
+const UnknownUnit UnitKind
+const Whitespace TokenType
+const XYZD50 ColorSpace
+const XYZD65 ColorSpace
+var ErrColor = errors.New("css: invalid color")
+var ErrEmpty = errors.New("css: empty input")
+var ErrExtraInput = errors.New("css: unexpected input after the item")
+var ErrInvalid = errors.New("css: invalid syntax")
+var ErrMathSyntax = errors.New("css: invalid math function")
+var ErrMathType = errors.New("css: math function type mismatch")
+var ErrUnresolved = errors.New("css: math function needs context to resolve")
+var Transparent = Color{Space: SRGB, legacy: true}
+func DecodeStylesheet(b []byte, protocolEncoding, environmentEncoding string) (string, *textenc.Encoding)
+func EscapeIdent(s string) string
+func FormatNumber(f float64) string
+func IsMathFunction(v Value) bool
+func KindOf(unit string) UnitKind
+func Mix(a, b Color, t float64, space ColorSpace, hue HueInterpolation) Color
+func NewColor(space ColorSpace, c0, c1, c2, alpha float64) Color
+func NewTokenizer(s string) *Tokenizer
+func ParseAnB(vs []Value) (a, b int, ok bool)
+func ParseBlock(block []Value) ([]Declaration, []*Rule)
+func ParseBlockContents(src string) ([]Declaration, []*Rule)
+func ParseColor(v Value) (*ColorValue, error)
+func ParseColorSpace(name string) (ColorSpace, bool)
+func ParseColorString(s string) (*ColorValue, error)
+func ParseCommaList(src string) [][]Value
+func ParseComponentValue(src string) (Value, error)
+func ParseComponentValues(src string) []Value
+func ParseDeclaration(src string) (Declaration, error)
+func ParseDeclarations(src string) []Declaration
+func ParseMath(v Value) (*Math, error)
+func ParseRule(src string) (*Rule, error)
+func ParseStylesheet(src string) []*Rule
+func ParseStylesheetBytes(b []byte, protocolEncoding, environmentEncoding string) ([]*Rule, *textenc.Encoding)
+func Preprocess(s string) string
+func RGB8(r, g, b, a uint8) Color
+func Serialize(vs []Value) string
+func SerializeIdent(s string) string
+func SerializeString(s string) string
+func SerializeURL(s string) string
+func SplitCommas(vs []Value) [][]Value
+func SystemColor(name string, dark bool) Color
+func Tokenize(s string) []Token
+func TrimWhitespace(vs []Value) []Value
+type Color struct
+field Color.Alpha float64
+field Color.C [3]float64
+func (c Color) Convert(to ColorSpace) Color
+func (c Color) InGamut(space ColorSpace) bool
+func (c Color) Missing(i int) bool
+func (c Color) RGBA() (r, g, b, a uint32)
+func (c Color) SRGB() (r, g, b, a float64)
+field Color.Space ColorSpace
+func (c Color) String() string
+func (c Color) ToGamut(space ColorSpace) Color
+type ColorContext struct
+field ColorContext.CurrentColor Color
+field ColorContext.Dark bool
+field ColorContext.System func(name string) (Color, bool)
+type ColorSpace uint8
+func (s ColorSpace) String() string
+type ColorValue struct
+func (cv *ColorValue) Absolute() (Color, bool)
+func (cv *ColorValue) Resolve(ctx *ColorContext) Color
+func (cv *ColorValue) String() string
+type Declaration struct
+field Declaration.Important bool
+func (d Declaration) IsCustomProperty() bool
+field Declaration.Name string
+field Declaration.OriginalText string
+field Declaration.Pos int
+field Declaration.Value []Value
+type HueInterpolation uint8
+func (h HueInterpolation) String() string
+type Math struct
+func (m *Math) Eval(env *MathEnv) (Quantity, error)
+func (m *Math) Serialize() string
+func (m *Math) String() string
+type MathEnv struct
+field MathEnv.Length func(v float64, unit string) (float64, bool)
+field MathEnv.Percent *Quantity
+field MathEnv.Vars map[string]Quantity
+type Quantity struct
+func (q Quantity) Canonical() (Quantity, bool)
+func (q Quantity) String() string
+field Quantity.Unit string
+field Quantity.Value float64
+type Rule struct
+field Rule.Block []Value
+field Rule.Decls []Declaration
+field Rule.HasBlock bool
+field Rule.Kind RuleKind
+field Rule.Name string
+field Rule.Pos int
+field Rule.Prelude []Value
+field Rule.Rules []*Rule
+type RuleKind uint8
+func (k RuleKind) String() string
+type Token struct
+field Token.End rune
+field Token.EndPos int
+field Token.HashID bool
+field Token.Integer bool
+func (t Token) IsDelim(c rune) bool
+func (t Token) IsIdent(name string) bool
+field Token.Num float64
+field Token.Pos int
+field Token.Repr string
+field Token.Sign byte
+field Token.Start rune
+func (t Token) String() string
+field Token.Type TokenType
+field Token.Unit string
+field Token.Value string
+type TokenType uint8
+func (t TokenType) String() string
+type Tokenizer struct
+func (z *Tokenizer) Next() Token
+func (z *Tokenizer) Source() string
+field Tokenizer.UnicodeRanges bool
+type UnitKind uint8
+type Value struct
+field Value.Children []Value
+func (v Value) IsBlock(open TokenType) bool
+func (v Value) IsFunction(name string) bool
+func (v Value) String() string
+embedded Value.Token Token
+
+== radlib/web/css/cascade
+const Author Origin
+const DefaultMaxImports = 1000
+const FromAnimation Source
+const FromHint Source
+const FromInline Source
+const FromRule Source
+const FromTransition Source
+const User Origin
+const UserAgent Origin
+var ErrRegistration = errors.New("cascade: invalid property registration")
+func DocumentSheets(doc *html.Node, base string, load Loader) []*Sheet
+func DocumentSheetsContext(ctx context.Context, doc *html.Node, base string, load LoaderContext) ([]*Sheet, error)
+func New(r *property.Registry) *Cascade
+func NewSheet(src string, origin Origin) *Sheet
+func UserAgentSheets(quirks bool) []*Sheet
+type AtRule struct
+field AtRule.Layer string
+field AtRule.Origin Origin
+field AtRule.Rule *css.Rule
+field AtRule.Sheet *Sheet
+type Cascade struct
+func (c *Cascade) Add(sheets ...*Sheet)
+func (c *Cascade) AtRules(name string) []*AtRule
+field Cascade.Compute ComputeFunc
+field Cascade.Context selector.Context
+func (c *Cascade) Env() *media.Env
+field Cascade.EnvVar func(name string) ([]css.Value, bool)
+field Cascade.ImportLoader LoaderContext
+func (c *Cascade) Load(ctx context.Context) error
+field Cascade.Loader Loader
+field Cascade.MaxImports int
+func (c *Cascade) RegisterProperty(r Registration) error
+func (c *Cascade) Registered(name string) *Registration
+func (c *Cascade) Registry() *property.Registry
+func (c *Cascade) Remove(s *Sheet)
+func (c *Cascade) SetEnv(env *media.Env)
+func (c *Cascade) Sheets() []*Sheet
+func (c *Cascade) Style(e selector.Element, o Options) *Style
+func (c *Cascade) StyleDocument(doc *html.Node) map[*html.Node]*Style
+field Cascade.Supports func(fn string, args []css.Value) bool
+func (c *Cascade) Update(sheets ...*Sheet)
+type ComputeFunc func(s *Style, name string, v []css.Value) []css.Value
+type Declaration struct
+field Declaration.Decl *css.Declaration
+field Declaration.Important bool
+field Declaration.Layer string
+field Declaration.Origin Origin
+field Declaration.Property string
+field Declaration.Rule *css.Rule
+field Declaration.Selector *selector.Complex
+field Declaration.Sheet *Sheet
+field Declaration.Source Source
+field Declaration.Specificity selector.Specificity
+field Declaration.Value []css.Value
+type Loader func(url string) (*Sheet, error)
+type LoaderContext func(ctx context.Context, url string) (*Sheet, error)
+type Options struct
+field Options.Animations []css.Declaration
+field Options.Context *selector.Context
+field Options.Hints []css.Declaration
+field Options.Inline []css.Declaration
+field Options.Parent *Style
+field Options.PseudoElement string
+field Options.Transitions []css.Declaration
+type Origin uint8
+func (o Origin) String() string
+type Registration struct
+field Registration.Inherits bool
+field Registration.Initial []css.Value
+field Registration.Name string
+field Registration.Syntax string
+type Sheet struct
+field Sheet.Disabled bool
+field Sheet.Hints bool
+field Sheet.Media media.List
+field Sheet.Origin Origin
+field Sheet.Rules []*css.Rule
+field Sheet.URL string
+type Source uint8
+func (s Source) String() string
+type Style struct
+func (s *Style) Cascade() *Cascade
+func (s *Style) Custom(name string) ([]css.Value, bool)
+func (s *Style) CustomNames() []string
+func (s *Style) Declarations(name string) []*Declaration
+func (s *Style) Declared(name string) *Declaration
+func (s *Style) Element() selector.Element
+func (s *Style) Names() []string
+func (s *Style) Parent() *Style
+func (s *Style) PseudoElement() string
+func (s *Style) Specified(name string) []css.Value
+func (s *Style) Value(name string) []css.Value
+
+== radlib/web/css/media
+const AndCond CondKind
+const Boolean FeatureForm
+const Dimension ValueKind
+const Eq Op
+const False Truth
+const FeatureCond CondKind
+const Ge Op
+const Gt Op
+const Ident ValueKind
+const Le Op
+const Lt Op
+const MathValue ValueKind
+const NoOp Op
+const NotCond CondKind
+const Number ValueKind
+const OrCond CondKind
+const ParensCond CondKind
+const Plain FeatureForm
+const Range FeatureForm
+const Ratio ValueKind
+const True Truth
+const Unknown Truth
+const UnknownCond CondKind
+func Parse(s string) List
+func ParseValues(vs []css.Value) List
+func Screen(width, height float64) *Env
+type CondKind uint8
+type Condition struct
+field Condition.Children []*Condition
+func (c *Condition) Eval(env *Env) Truth
+field Condition.Feature *Feature
+field Condition.Kind CondKind
+field Condition.Raw css.Value
+func (c *Condition) String() string
+type Env struct
+field Env.AnyHover string
+field Env.AnyPointer string
+field Env.Color int
+field Env.ColorGamut string
+field Env.ColorIndex int
+field Env.ColorScheme string
+field Env.Contrast string
+field Env.Custom func(f *Feature, raw css.Value) (match, known bool)
+field Env.DeviceHeight float64
+field Env.DevicePosture string
+field Env.DeviceWidth float64
+field Env.DisplayMode string
+field Env.DynamicRange string
+field Env.EnvironmentBlending string
+field Env.FontSize float64
+field Env.ForcedColors bool
+field Env.Grid bool
+field Env.Height float64
+field Env.HorizontalSegments int
+field Env.Hover string
+field Env.InvertedColors bool
+field Env.Length func(v float64, unit string) (px float64, ok bool)
+field Env.Monochrome int
+field Env.NavControls string
+field Env.OverflowBlock string
+field Env.OverflowInline string
+field Env.Pointer string
+field Env.ReducedData bool
+field Env.ReducedMotion bool
+field Env.ReducedTransparency bool
+field Env.Resolution float64
+field Env.Scan string
+field Env.Scripting string
+field Env.Type string
+field Env.Update string
+field Env.VerticalSegments int
+field Env.VideoDynamicRange string
+field Env.Width float64
+type Feature struct
+field Feature.Form FeatureForm
+field Feature.Left *Value
+field Feature.LeftOp Op
+field Feature.Name string
+field Feature.Prefix string
+field Feature.Right *Value
+field Feature.RightOp Op
+func (f *Feature) String() string
+field Feature.Value *Value
+type FeatureForm uint8
+type List []*Query
+func (l List) Match(env *Env) bool
+func (l List) String() string
+type Op uint8
+func (o Op) String() string
+type Query struct
+field Query.Cond *Condition
+field Query.Invalid bool
+func (q *Query) Match(env *Env) bool
+field Query.Not bool
+field Query.Only bool
+func (q *Query) String() string
+field Query.Type string
+type Truth uint8
+type Value struct
+field Value.Den float64
+field Value.Ident string
+field Value.Integer bool
+field Value.Kind ValueKind
+field Value.Math *css.Math
+field Value.Num float64
+func (v *Value) String() string
+field Value.Unit string
+type ValueKind uint8
+
+== radlib/web/css/property
+const DefaultMaxSteps = 100000
+var ErrSyntaxDefinition = errors.New("property: invalid value definition syntax")
+func HasVar(vs []css.Value) bool
+func IsWideKeyword(vs []css.Value) (string, bool)
+func MustParseSyntax(def string) *Syntax
+func NewProperty(name, def, initial string, inherited bool, longhands ...string) *Property
+func NewRegistry(parent *Registry) *Registry
+func ParseProperty(name, def, initial string, inherited bool, longhands ...string) (*Property, error)
+func ParseSyntax(def string) (*Syntax, error)
+func SplitPosition(ts []css.Value) (x, y []css.Value)
+func Standard() *Registry
+type Capture struct
+field Capture.Depth int
+field Capture.End int
+field Capture.Name string
+field Capture.Property bool
+field Capture.Start int
+type Expander func(r *Registry, p *Property, vs []css.Value) ([][]css.Value, bool)
+type Property struct
+field Property.Inherited bool
+field Property.Initial string
+func (p *Property) IsShorthand() bool
+field Property.Longhands []string
+field Property.Name string
+func (p *Property) Syntax() *Syntax
+type Registry struct
+func (r *Registry) Add(p *Property)
+func (r *Registry) AddType(name, def string) error
+func (r *Registry) Captures(s *Syntax, vs []css.Value) (caps []Capture, tokens []css.Value, ok bool)
+func (r *Registry) Expand(name string, vs []css.Value) ([][]css.Value, bool)
+func (r *Registry) Lookup(name string) *Property
+func (r *Registry) Match(s *Syntax, vs []css.Value) bool
+func (r *Registry) Names() []string
+func (r *Registry) SetExpander(name string, fn Expander)
+func (r *Registry) Type(name string) *Syntax
+func (r *Registry) Valid(name string, vs []css.Value) bool
+type Syntax struct
+func (s *Syntax) String() string
+
+== radlib/web/css/selector
+const AnyNamespace = "*"
+const AttrContains AttrOp
+const AttrDash AttrOp
+const AttrEquals AttrOp
+const AttrExists AttrOp
+const AttrIncludes AttrOp
+const AttrPrefix AttrOp
+const AttrSuffix AttrOp
+const Attribute SimpleKind
+const Child Combinator
+const Class SimpleKind
+const Descendant Combinator
+const ID SimpleKind
+const Nesting SimpleKind
+const NextSibling Combinator
+const NoCombinator Combinator
+const NoNamespace = ""
+const PseudoClass SimpleKind
+const SubsequentSibling Combinator
+var ErrPrefix = errors.New("selector: undeclared namespace prefix")
+var ErrSyntax = errors.New("selector: invalid selector")
+var ErrUnknown
+func FormatAnB(a, b int) string
+func HTML(n *html.Node) Element
+func HTMLContext(n *html.Node) *Context
+func MustParse(s string) List
+func Parse(s string, opts *Options) (List, error)
+func ParseValues(vs []css.Value, opts *Options) (List, error)
+func Query(root *html.Node, selector string) (*html.Node, error)
+func QueryAll(root *html.Node, selector string) ([]*html.Node, error)
+type AttrOp uint8
+type Combinator uint8
+func (c Combinator) String() string
+type Complex struct
+field Complex.Combinators []Combinator
+field Complex.Compounds []Compound
+field Complex.Leading Combinator
+func (c *Complex) Match(e Element, ctx *Context) bool
+field Complex.PseudoArgs []css.Value
+field Complex.PseudoElement string
+field Complex.PseudoState []Simple
+func (c *Complex) Specificity() Specificity
+func (c *Complex) String() string
+type Compound struct
+field Compound.Namespace string
+field Compound.Prefix string
+field Compound.Simples []Simple
+func (cp *Compound) String() string
+field Compound.Type string
+type Context struct
+field Context.HTML bool
+field Context.PseudoClass func(e Element, s *Simple) (match, known bool)
+field Context.Quirks bool
+field Context.Scope Element
+type Element interface
+method Element.EachAttr(fn func(namespace, name, value string) bool)
+method Element.FirstChild() Element
+method Element.IsEmpty() bool
+method Element.LocalName() string
+method Element.Namespace() string
+method Element.NextSibling() Element
+method Element.Parent() Element
+method Element.PrevSibling() Element
+type HTMLElement struct
+func (e HTMLElement) EachAttr(fn func(namespace, name, value string) bool)
+func (e HTMLElement) FirstChild() Element
+func (e HTMLElement) IsEmpty() bool
+func (e HTMLElement) LocalName() string
+func (e HTMLElement) MatchPseudoClass(s *Simple, ctx *Context) (match, known bool)
+func (e HTMLElement) Namespace() string
+func (e HTMLElement) NextSibling() Element
+field HTMLElement.Node *html.Node
+func (e HTMLElement) Parent() Element
+func (e HTMLElement) PrevSibling() Element
+type List []*Complex
+func (l List) Match(e Element, ctx *Context) bool
+func (l List) MatchNode(n *html.Node) bool
+func (l List) Query(root *html.Node) *html.Node
+func (l List) QueryAll(root *html.Node) []*html.Node
+func (l List) Select(root Element, ctx *Context, fn func(Element) bool)
+func (l List) Specificity() Specificity
+func (l List) String() string
+type Options struct
+field Options.DefaultNamespace string
+field Options.Namespaces map[string]string
+field Options.Parent List
+field Options.PseudoClasses []string
+field Options.Relative bool
+type Simple struct
+field Simple.A int
+field Simple.Args List
+field Simple.B int
+field Simple.Flag byte
+field Simple.Kind SimpleKind
+field Simple.Name string
+field Simple.Namespace string
+field Simple.Op AttrOp
+field Simple.Parent List
+field Simple.Prefix string
+field Simple.Raw []css.Value
+func (s *Simple) String() string
+field Simple.Value string
+type SimpleKind uint8
+type Specificity struct
+field Specificity.A int
+field Specificity.B int
+field Specificity.C int
+func (s Specificity) Compare(o Specificity) int
+func (s Specificity) String() string
+type StateMatcher interface
+method StateMatcher.MatchPseudoClass(s *Simple, ctx *Context) (match, known bool)
+
+== radlib/web/html
+const CDATASectionState State
+const CommentNode NodeType
+const CommentToken TokenType
+const DataState State
+const DefaultMaxBytes = 256 << 20
+const DefaultMaxDepth = 512
+const DoctypeNode NodeType
+const DoctypeToken TokenType
+const DocumentFragmentNode NodeType
+const DocumentNode NodeType
+const EOFToken TokenType
+const ElementNode NodeType
+const EndTagToken TokenType
+const HTMLNS = "http://www.w3.org/1999/xhtml"
+const LimitedQuirks QuirksMode
+const MathMLNS = "http://www.w3.org/1998/Math/MathML"
+const NoQuirks QuirksMode
+const PLAINTEXTState State
+const ProcessingInstructionNode NodeType
+const ProcessingInstructionToken TokenType
+const Quirks QuirksMode
+const RAWTEXTState State
+const RCDATAState State
+const SVGNS = "http://www.w3.org/2000/svg"
+const ScriptDataState State
+const StartTagToken TokenType
+const TextNode NodeType
+const TextToken TokenType
+const XLinkNS = "http://www.w3.org/1999/xlink"
+const XMLNS = "http://www.w3.org/XML/1998/namespace"
+const XMLNSNS = "http://www.w3.org/2000/xmlns/"
+var ErrTooLarge = errors.New("html: input too large")
+func Decode(b []byte, transport string) (string, *textenc.Encoding)
+func InnerHTML(n *Node) string
+func NewTokenizer(r io.Reader) (*Tokenizer, error)
+func NewTokenizerString(s string) *Tokenizer
+func OuterHTML(n *Node) string
+func Parse(r io.Reader) (*Node, error)
+func ParseFragment(s string, context *Node) []*Node
+func ParseString(s string) *Node
+func Prescan(b []byte) *textenc.Encoding
+func Render(w io.Writer, n *Node) error
+type Attribute struct
+field Attribute.Key string
+field Attribute.Namespace string
+field Attribute.Prefix string
+field Attribute.Val string
+type Node struct
+func (n *Node) All() iter.Seq[*Node]
+func (n *Node) AppendChild(c *Node)
+field Node.Attr []Attribute
+func (n *Node) Attrib(name string) (string, bool)
+func (n *Node) Clone(deep bool) *Node
+field Node.Content *Node
+field Node.Data string
+func (n *Node) Descendants(fn func(*Node) bool)
+func (n *Node) Find(match func(*Node) bool) *Node
+field Node.FirstChild *Node
+func (n *Node) InsertBefore(c, ref *Node)
+func (n *Node) IsHTML(names ...string) bool
+field Node.LastChild *Node
+field Node.Mode QuirksMode
+field Node.Namespace string
+field Node.NextSibling *Node
+field Node.Parent *Node
+field Node.PrevSibling *Node
+field Node.PublicID string
+func (n *Node) Remove()
+func (n *Node) RemoveChild(c *Node)
+func (n *Node) SetAttrib(name, val string)
+field Node.SystemID string
+func (n *Node) Text() string
+field Node.Type NodeType
+field Node.Value string
+type NodeType uint8
+type Parser struct
+func (o *Parser) DecodeAndParse(b []byte) (*Node, *textenc.Encoding)
+field Parser.Encoding string
+field Parser.IframeSrcdoc bool
+field Parser.MaxBytes int64
+field Parser.MaxDepth int
+func (o *Parser) Parse(r io.Reader) (*Node, error)
+func (o *Parser) ParseFragment(s string, context *Node) []*Node
+func (o *Parser) ParseString(s string) *Node
+field Parser.ScriptingDisabled bool
+type QuirksMode uint8
+type State uint8
+type Token struct
+field Token.Attr []Attribute
+field Token.Data string
+field Token.ForceQuirks bool
+field Token.HasName bool
+field Token.HasPublicID bool
+field Token.HasSystemID bool
+field Token.PublicID string
+field Token.SelfClosing bool
+field Token.SystemID string
+field Token.Type TokenType
+field Token.Value string
+type TokenType uint8
+func (t TokenType) String() string
+type Tokenizer struct
+func (z *Tokenizer) Next() Token
+func (z *Tokenizer) SetLastStartTag(name string)
+func (z *Tokenizer) SetState(s State)
+
+== radlib/web/html/sanitize
+const DefaultMaxBytes = 4 << 20
+const DefaultMaxDepth = 128
+const DefaultMaxNodes = 200_000
+const DefaultMaxStyleBytes = 1 << 10
+var ErrTooLarge = errors.New("sanitize: input too large")
+func Basic() *Policy
+func PlainText(nodes ...*html.Node) string
+func StrictText() *Policy
+func UGC() *Policy
+type Policy struct
+field Policy.AllowDataImages bool
+field Policy.AllowRelativeURLs bool
+field Policy.BaseURL *url.URL
+field Policy.Elements map[string][]string
+field Policy.GlobalAttrs []string
+field Policy.LinkRel []string
+field Policy.MaxBytes int
+field Policy.MaxDepth int
+field Policy.MaxNodes int
+field Policy.MaxStyleBytes int
+func (p *Policy) ParseFragment(s string) ([]*html.Node, error)
+func (p *Policy) Sanitize(s string) (string, error)
+func (p *Policy) SanitizeNodes(nodes ...*html.Node) (string, error)
+field Policy.StyleProperties []string
+field Policy.URLSchemes []string
+
+== radlib/web/pagemeta
+const DefaultMaxBytes = 1 << 20
+const DefaultMaxManifestBytes = 256 << 10
+const MaxItems = 64
+const MaxText = 4096
+var ErrNotHTML = errors.New("pagemeta: not an HTML document")
+func Fetch(ctx context.Context, rawURL string, opts *Options) (*Page, error)
+func FromDocument(doc *html.Node, pageURL *url.URL) *Page
+func Parse(r io.Reader, pageURL *url.URL, opts *Options) (*Page, error)
+func ParseManifest(data []byte, manifestURL *url.URL) ([]Icon, error)  (experimental)
+func ParseSizes(s string) (sizes []Size, scalable bool)
+type Icon struct
+field Icon.Purpose string
+field Icon.Rel string
+field Icon.Scalable bool
+field Icon.Sizes []Size
+field Icon.Type string
+field Icon.URL string
+type Link struct
+field Link.Title string
+field Link.Type string
+field Link.URL string
+type Media struct
+field Media.Alt string
+field Media.Height int
+field Media.Type string
+field Media.URL string
+field Media.Width int
+type Options struct
+field Options.Client *http.Client
+field Options.Encoding string
+field Options.FollowManifest bool
+field Options.MaxBytes int64
+field Options.UserAgent string
+type Page struct
+func (p *Page) BestIcon(px int) (icon Icon, ok bool)
+field Page.Canonical string
+field Page.Description string
+field Page.Feeds []Link
+field Page.Icons []Icon
+func (p *Page) Image() *Media
+field Page.Images []Media
+field Page.Manifest string
+field Page.OEmbed []Link
+field Page.SiteName string
+field Page.Title string
+field Page.TwitterCard string
+field Page.Type string
+field Page.URL string
+field Page.Videos []Media
+type Size struct
+field Size.Height int
+field Size.Width int
+type StatusError struct
+func (e *StatusError) Error() string
+field StatusError.StatusCode int
+field StatusError.URL string
+
+== radlib/web/sri
+const SHA256 = "sha256"
+const SHA384 = "sha384"
+const SHA512 = "sha512"
+var ErrMismatch = errors.New("sri: integrity mismatch")
+func Match(data []byte, integrity string) bool
+func NewVerifier(integrity string) *Verifier
+func Parse(integrity string) []Metadata
+func Strongest(ms []Metadata) []Metadata
+func Sum(alg string, data []byte) string
+func Verify(data []byte, integrity string) error
+type Metadata struct
+field Metadata.Algorithm string
+field Metadata.Digest []byte
+field Metadata.Options []string
+func (m Metadata) String() string
+field Metadata.Value string
+type Verifier struct
+func (v *Verifier) Verify() error
+func (v *Verifier) Write(p []byte) (int, error)

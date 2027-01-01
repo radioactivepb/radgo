@@ -1,0 +1,2649 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radlib/net/altsvc
+const DefaultMaxAge = 24 * time.Hour
+func Format(services []Service) string
+func Parse(v string) (services []Service, clear bool, err error)
+type Cache struct
+func (c *Cache) Clear(origin string)
+func (c *Cache) Lookup(origin, protocol string, now time.Time) []Entry
+func (c *Cache) MarkBroken(origin string, s Service, now time.Time)
+func (c *Cache) MarkWorking(origin string, s Service)
+field Cache.MaxOrigins int
+func (c *Cache) Store(origin, value string, now time.Time) error
+type Entry struct
+field Entry.Expires time.Time
+embedded Entry.Service Service
+type Service struct
+field Service.Host string
+field Service.MaxAge time.Duration
+field Service.Persist bool
+field Service.Port int
+field Service.Protocol string
+
+== radlib/net/bloburl
+var ErrNotFound = errors.New("bloburl: not found")
+func Origin(raw string) string
+func SliceReader(b Blob, r Range) io.Reader
+type Blob interface
+embedded Blob io.ReaderAt
+method Blob.Size() int64
+method Blob.Type() string
+type Bytes struct
+field Bytes.Data []byte
+field Bytes.MIMEType string
+func (b *Bytes) ReadAt(p []byte, off int64) (int, error)
+func (b *Bytes) Size() int64
+func (b *Bytes) Type() string
+type Entry struct
+field Entry.Blob Blob
+field Entry.Origin string
+type Range struct
+field Range.End int64
+field Range.Start int64
+type Store struct
+func (s *Store) Create(origin string, b Blob) string
+func (s *Store) Resolve(raw string) (Entry, error)
+func (s *Store) Revoke(raw, origin string)
+func (s *Store) RevokeOrigin(origin string)
+
+== radlib/net/cookiejar
+const SameSiteDefault SameSite
+const SameSiteLax SameSite
+const SameSiteNone SameSite
+const SameSiteStrict SameSite
+func New(opt *Options) *Jar
+func ParseCookieDate(s string) (time.Time, bool)
+func ParseSetCookie(v string) (sc SetCookie, ok bool)
+func Serialize(cs []Cookie) string
+type Context struct
+field Context.API bool
+field Context.BlockUnpartitioned bool
+field Context.CrossSite bool
+field Context.Partition string
+field Context.TopLevelNav bool
+field Context.UnsafeMethod bool
+type Cookie struct
+field Cookie.Created time.Time
+field Cookie.Domain string
+field Cookie.Expires time.Time
+field Cookie.HTTPOnly bool
+field Cookie.HostOnly bool
+field Cookie.LastAccessed time.Time
+field Cookie.Name string
+field Cookie.Partition string
+field Cookie.Path string
+field Cookie.Persistent bool
+field Cookie.SameSite SameSite
+field Cookie.Secure bool
+field Cookie.Value string
+type Jar struct
+func (j *Jar) All() []Cookie
+func (j *Jar) CookieHeader(u *url.URL, ctx Context) string
+func (j *Jar) Cookies(u *url.URL) []*http.Cookie
+func (j *Jar) Delete(match func(Cookie) bool) int
+func (j *Jar) DeleteSite(host string) int
+func (j *Jar) EndSession() int
+func (j *Jar) Load(r io.Reader) error
+func (j *Jar) Lookup(u *url.URL, ctx Context) []Cookie
+func (j *Jar) Save(w io.Writer) error
+func (j *Jar) SetCookieHeaders(u *url.URL, values []string, ctx Context)
+func (j *Jar) SetCookieString(u *url.URL, value string, ctx Context)
+func (j *Jar) SetCookies(u *url.URL, cookies []*http.Cookie)
+type Options struct
+field Options.MaxAgeCap time.Duration
+field Options.MaxCookies int
+field Options.MaxPerSite int
+field Options.Now func() time.Time
+type SameSite uint8
+func (s SameSite) String() string
+type SetCookie struct
+field SetCookie.Domain string
+field SetCookie.Expires time.Time
+field SetCookie.HTTPOnly bool
+field SetCookie.HasDomain bool
+field SetCookie.HasExpires bool
+field SetCookie.HasMaxAge bool
+field SetCookie.HasPath bool
+field SetCookie.HasSameSite bool
+field SetCookie.MaxAge int64
+field SetCookie.Name string
+field SetCookie.Partitioned bool
+field SetCookie.Path string
+field SetCookie.SameSite SameSite
+field SetCookie.Secure bool
+field SetCookie.Value string
+
+== radlib/net/dataurl
+var ErrBase64 = errors.New("dataurl: invalid base64")
+var ErrInvalid = errors.New("dataurl: invalid data: URL")
+func Decode(u *url.URL) (*Data, error)
+func ForgivingBase64Decode(s string) ([]byte, error)
+func Parse(s string) (*Data, error)
+type Data struct
+field Data.Body []byte
+field Data.MIMEType *mimesniff.MIMEType
+
+== radlib/net/dnsmsg
+const RCodeFormErr = 1
+const RCodeNXDomain = 3
+const RCodeRefused = 5
+const RCodeServFail = 2
+const RCodeSuccess = 0
+const SvcALPN = 1
+const SvcECH = 5
+const SvcIPv4Hint = 4
+const SvcIPv6Hint = 6
+const SvcMandatory = 0
+const SvcNoDefaultALPN = 2
+const SvcPort = 3
+const TypeA uint16 = 1
+const TypeAAAA uint16 = 28
+const TypeCNAME uint16 = 5
+const TypeHTTPS uint16 = 65
+const TypeNS uint16 = 2
+const TypeOPT uint16 = 41
+const TypeSOA uint16 = 6
+const TypeSVCB uint16 = 64
+const TypeTXT uint16 = 16
+func Parse(b []byte) (*Message, error)
+func Query(id uint16, name string, qtype uint16) ([]byte, error)
+func QueryEDNS(id uint16, name string, qtype uint16, udpSize uint16, padBlock int) ([]byte, error)
+type Message struct
+func (m *Message) Addresses(name string) []net.IP
+field Message.Answers []RR
+field Message.ID uint16
+field Message.NegativeTTL uint32
+field Message.QType uint16
+field Message.Question string
+field Message.RCode int
+field Message.Response bool
+field Message.Truncate bool
+type RR struct
+field RR.CNAME string
+field RR.Class uint16
+field RR.Data []byte
+field RR.IP net.IP
+field RR.Name string
+field RR.SVCB *SVCB
+field RR.TTL uint32
+field RR.TXT []string
+field RR.Type uint16
+type SVCB struct
+field SVCB.ALPN []string
+field SVCB.ECH []byte
+field SVCB.IPv4Hint []net.IP
+field SVCB.IPv6Hint []net.IP
+field SVCB.NoDefaultALPN bool
+field SVCB.Params map[uint16][]byte
+field SVCB.Port uint16
+field SVCB.Priority uint16
+field SVCB.Target string
+
+== radlib/net/doh
+const Cloudflare = "https://cloudflare-dns.com/dns-query"
+const Google = "https://dns.google/dns-query"
+const Quad9 = "https://dns.quad9.net/dns-query"
+type Error struct
+func (e *Error) Error() string
+field Error.Name string
+field Error.NotFound bool
+field Error.RCode int
+type Resolver struct
+field Resolver.AllowHTTP bool
+field Resolver.Bootstrap []string
+field Resolver.CacheSize int
+field Resolver.Client *http.Client
+func (r *Resolver) Exchange(ctx context.Context, msg []byte) ([]byte, error)
+func (r *Resolver) LookupHTTPS(ctx context.Context, host string) ([]dnsmsg.SVCB, error)
+func (r *Resolver) LookupIP(ctx context.Context, host string) ([]net.IP, error)
+func (r *Resolver) NetResolver() *net.Resolver
+field Resolver.Now func() time.Time
+func (r *Resolver) Query(ctx context.Context, name string, qtype uint16) (*dnsmsg.Message, error)
+field Resolver.Timeout time.Duration
+field Resolver.URL string
+field Resolver.UsePOST bool
+
+== radlib/net/download
+const DefaultBlockSize = 256 << 10
+const DefaultCacheBlocks = 16
+const DefaultIdleTimeout = time.Minute  (experimental)
+const DefaultMaxSize int64 = 64 << 30
+const DefaultProgressInterval = 250 * time.Millisecond
+const MaxBlockSize = 64 << 20
+const MaxCacheBytes = 1 << 30
+const MaxDispositionLength = 16 << 10
+const MetaSuffix = ".part.meta"
+const PartSuffix = ".part"
+var ErrBusy
+var ErrChanged = errors.New("download: remote file changed")
+var ErrMismatch = errors.New("download: checksum mismatch")
+var ErrNoRange
+var ErrTooLarge = errors.New("download: file too large")
+func File(ctx context.Context, rawURL, name string, opt *Options) (*Result, error)
+func NewReader(ctx context.Context, rawURL string, opt *ReaderOptions) (*Reader, error)
+func ParseDisposition(v string) (typ, filename string)
+func SafeName(name string) string
+func ToDir(ctx context.Context, rawURL, dir string, opt *Options) (*Result, error)
+type Options struct
+field Options.Client *http.Client
+field Options.Hash func() hash.Hash
+field Options.Header http.Header
+field Options.Integrity string
+field Options.Limiter *retry.Limiter
+field Options.MaxSize int64
+field Options.OnProgress func(Progress)
+field Options.ProgressInterval time.Duration
+field Options.Retry *retry.Options
+field Options.Sum []byte
+type Progress struct
+field Progress.Done int64
+field Progress.ETA time.Duration
+field Progress.Rate float64
+field Progress.Resumed int64
+field Progress.Total int64
+type Reader struct
+func (r *Reader) Close() error
+func (r *Reader) Header() http.Header
+func (r *Reader) Read(p []byte) (int, error)
+func (r *Reader) ReadAt(p []byte, off int64) (int, error)
+func (r *Reader) ReadAtContext(ctx context.Context, p []byte, off int64) (int, error)
+func (r *Reader) Seek(offset int64, whence int) (int64, error)
+func (r *Reader) Size() int64
+type ReaderOptions struct
+field ReaderOptions.BlockSize int
+field ReaderOptions.CacheBlocks int
+field ReaderOptions.Client *http.Client
+field ReaderOptions.Header http.Header
+field ReaderOptions.IdleTimeout time.Duration  (experimental)
+field ReaderOptions.Limiter *retry.Limiter
+field ReaderOptions.ReadAhead int  (experimental)
+field ReaderOptions.Retry *retry.Options
+type Result struct
+field Result.Header http.Header
+field Result.Name string
+field Result.Resumed int64
+field Result.Size int64
+type StatusError struct
+func (e *StatusError) Error() string
+field StatusError.Status string
+field StatusError.StatusCode int
+
+== radlib/net/dtls (experimental)
+const SRTP_AEAD_AES_128_GCM SRTPProtectionProfile = 0x0007
+const SRTP_AEAD_AES_256_GCM SRTPProtectionProfile = 0x0008
+const SRTP_AES128_CM_HMAC_SHA1_32 SRTPProtectionProfile = 0x0002
+const SRTP_AES128_CM_HMAC_SHA1_80 SRTPProtectionProfile = 0x0001
+const TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 uint16 = 0xc02b
+const TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384 uint16 = 0xc02c
+const TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256 uint16 = 0xcca9
+const TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 uint16 = 0xc02f
+const TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384 uint16 = 0xc030
+const TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256 uint16 = 0xcca8
+var ErrHandshakeTimeout = errors.New("dtls: handshake timed out")
+var ErrTooLarge = errors.New("dtls: write exceeds the maximum record size")
+func CipherSuiteName(id uint16) string
+func Client(conn net.Conn, cfg *Config) *Conn
+func Server(conn net.Conn, cfg *Config) *Conn
+type Alert struct
+field Alert.Description uint8
+func (a *Alert) Error() string
+field Alert.Fatal bool
+field Alert.Local bool
+func (a *Alert) Unwrap() error
+type Config struct
+field Config.AllowLegacyMasterSecret bool
+field Config.Certificates []tls.Certificate
+field Config.CipherSuites []uint16
+field Config.ClientAuth tls.ClientAuthType
+field Config.ClientCAs *x509.CertPool
+field Config.CurvePreferences []tls.CurveID
+field Config.InsecureSkipHelloVerify bool
+field Config.InsecureSkipVerify bool
+field Config.MTU int
+field Config.NextProtos []string
+field Config.Rand io.Reader
+field Config.RetransmitInterval time.Duration
+field Config.RootCAs *x509.CertPool
+field Config.SRTPProtectionProfiles []SRTPProtectionProfile
+field Config.ServerName string
+field Config.Time func() time.Time
+field Config.VerifyPeerCertificate func(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) error
+type Conn struct
+func (c *Conn) Close() error
+func (c *Conn) ConnectionState() ConnectionState
+func (c *Conn) Handshake() error
+func (c *Conn) HandshakeContext(ctx context.Context) error
+func (c *Conn) LocalAddr() net.Addr
+func (c *Conn) Read(p []byte) (int, error)
+func (c *Conn) RemoteAddr() net.Addr
+func (c *Conn) SetDeadline(t time.Time) error
+func (c *Conn) SetReadDeadline(t time.Time) error
+func (c *Conn) SetWriteDeadline(t time.Time) error
+func (c *Conn) Write(p []byte) (int, error)
+type ConnectionState struct
+field ConnectionState.CipherSuite uint16
+func (cs *ConnectionState) ExportKeyingMaterial(label string, context []byte, length int) ([]byte, error)
+field ConnectionState.ExtendedMasterSecret bool
+field ConnectionState.NegotiatedProtocol string
+field ConnectionState.PeerCertificates []*x509.Certificate
+field ConnectionState.SRTPProtectionProfile SRTPProtectionProfile
+field ConnectionState.VerifiedChains [][]*x509.Certificate
+field ConnectionState.Version uint16
+type SRTPProtectionProfile uint16
+
+== radlib/net/ftp
+const DefaultImplicitTLSPort = 990
+const DefaultMaxListSize = 16 << 20
+const DefaultMaxReplySize = 1 << 20
+const DefaultPort = 21
+const ExplicitTLS TLSMode
+const ImplicitTLS TLSMode
+const NoTLS TLSMode
+var ErrBusy = errors.New("ftp: a transfer is in progress")
+var ErrClosed = errors.New("ftp: connection closed")
+var ErrInsecureAuth = errors.New("ftp: refusing to send a password without TLS")
+var ErrInvalidArg = errors.New("ftp: CR, LF or NUL in argument")
+var ErrProtocol = errors.New("ftp: malformed server reply")
+var ErrTooLarge = errors.New("ftp: reply or listing too large")
+func Dial(ctx context.Context, addr string, opt *Options) (*Conn, error)
+type Conn struct
+func (c *Conn) Append(ctx context.Context, path string, r io.Reader) error
+func (c *Conn) ChangeDir(ctx context.Context, dir string) error
+func (c *Conn) Close() error
+func (c *Conn) Cmd(ctx context.Context, line string) (r Reply, err error)
+func (c *Conn) CurrentDir(ctx context.Context) (dir string, err error)
+func (c *Conn) Delete(ctx context.Context, path string) error
+func (c *Conn) List(ctx context.Context, path string) ([]string, error)  (experimental)
+func (c *Conn) MakeDir(ctx context.Context, dir string) error
+func (c *Conn) ModTime(ctx context.Context, path string) (t time.Time, err error)
+func (c *Conn) NameList(ctx context.Context, path string) ([]string, error)  (experimental)
+func (c *Conn) Quit(ctx context.Context) error
+func (c *Conn) RemoveDir(ctx context.Context, dir string) error
+func (c *Conn) Rename(ctx context.Context, from, to string) error
+func (c *Conn) Retrieve(ctx context.Context, path string, offset int64) (io.ReadCloser, error)
+func (c *Conn) Size(ctx context.Context, path string) (n int64, err error)
+func (c *Conn) Store(ctx context.Context, path string, r io.Reader) error
+type Options struct
+field Options.Account string
+field Options.Active bool
+field Options.ActiveAddr string
+field Options.AllowInsecureAuth bool
+field Options.Dial func(ctx context.Context, network, addr string) (net.Conn, error)
+field Options.DisableEPSV bool
+field Options.ListHidden bool  (experimental)
+field Options.MaxListSize int64
+field Options.MaxReplySize int
+field Options.OnCommand func(line string)
+field Options.OnReply func(line string)
+field Options.Password string
+field Options.TLS TLSMode
+field Options.TLSConfig *tls.Config
+field Options.UsePASVAddress bool
+field Options.User string
+type Reply struct
+field Reply.Code int
+field Reply.Text string
+type ReplyError struct
+field ReplyError.Code int
+field ReplyError.Command string
+func (e *ReplyError) Error() string
+func (e *ReplyError) Temporary() bool
+field ReplyError.Text string
+type TLSMode int
+
+== radlib/net/hpack
+const DefaultMaxListSize = 1 << 20
+const DefaultMaxString = 16 << 20
+var ErrInvalidHuffman = errors.New("hpack: invalid Huffman-encoded data")
+var ErrListTooLarge error = tooLarge("hpack: header list too large")
+var ErrStringTooLarge error = tooLarge("hpack: string too large")
+var ErrTooLarge = errors.New("hpack: too large")
+var ErrTruncated = errors.New("hpack: truncated input")
+func AppendHuffman(dst []byte, s string) []byte
+func AppendInt(dst []byte, first byte, n uint, v uint64) []byte
+func AppendString(dst []byte, first, hbit byte, n uint, s string) []byte
+func HuffmanDecode(p []byte) (string, error)
+func HuffmanEncodedLen(s string) int
+func NewDecoder(maxSize int) *Decoder
+func NewEncoder() *Encoder
+func ReadInt(p []byte, n uint) (uint64, []byte, error)
+func ReadString(p []byte, hbit byte, n uint, maxLen int) (string, []byte, error)
+type Decoder struct
+func (d *Decoder) Decode(p []byte) ([]HeaderField, error)
+field Decoder.MaxListSize int
+field Decoder.MaxString int
+type Encoder struct
+func (e *Encoder) AppendField(dst []byte, f HeaderField, sensitive bool) []byte
+func (e *Encoder) SetMaxDynamicTableSize(v int)
+type HeaderField struct
+field HeaderField.Name string
+func (f HeaderField) Size() int
+field HeaderField.Value string
+
+== radlib/net/http3
+const ErrCodeClosedCriticalStream = 0x104
+const ErrCodeExcessiveLoad = 0x107
+const ErrCodeFrameError = 0x106
+const ErrCodeFrameUnexpected = 0x105
+const ErrCodeGeneralProtocol = 0x101
+const ErrCodeIDError = 0x108
+const ErrCodeInternal = 0x102
+const ErrCodeMessageError = 0x10e
+const ErrCodeMissingSettings = 0x10a
+const ErrCodeNoError = 0x100
+const ErrCodeRequestCancelled = 0x10c
+const ErrCodeRequestIncomplete = 0x10d
+const ErrCodeRequestRejected = 0x10b
+const ErrCodeSettingsError = 0x109
+const ErrCodeStreamCreation = 0x103
+var ErrGoAway = errors.New("http3: server sent GOAWAY")
+func NewClientConn(ctx context.Context, qc *quic.Conn) (*ClientConn, error)
+func Origin(host string) string
+type AltRoundTripper interface
+method AltRoundTripper.RoundTripAlt(req *http.Request, addr string) (*http.Response, error)
+type AltSvcTransport struct
+field AltSvcTransport.Base http.RoundTripper
+field AltSvcTransport.Cache *altsvc.Cache
+func (t *AltSvcTransport) CloseIdleConnections()
+field AltSvcTransport.H3 AltRoundTripper
+field AltSvcTransport.Now func() time.Time
+func (t *AltSvcTransport) RoundTrip(req *http.Request) (*http.Response, error)
+type Body struct
+func (b *Body) Close() error
+func (b *Body) Read(p []byte) (int, error)
+field Body.Trailer []HeaderField
+type ClientConn struct
+func (cc *ClientConn) Close() error
+func (cc *ClientConn) ConnectionState() tls.ConnectionState
+func (cc *ClientConn) RoundTrip(ctx context.Context, req *Request) (*Response, error)
+func (cc *ClientConn) Usable() bool
+type DialError struct
+field DialError.Err error
+func (e *DialError) Error() string
+func (e *DialError) Unwrap() error
+type HeaderField = qpack.HeaderField
+type Request struct
+field Request.Body io.Reader
+field Request.Fields []HeaderField
+type Response struct
+field Response.Body *Body
+field Response.Fields []HeaderField
+field Response.Interim []*Response
+field Response.Status int
+type Transport struct
+func (t *Transport) CloseIdleConnections()
+field Transport.DialUDP func(ctx context.Context, addr string) (net.Conn, error)
+field Transport.QUICConfig *quic.Config
+func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error)
+func (t *Transport) RoundTripAlt(req *http.Request, addr string) (*http.Response, error)
+field Transport.TLSClientConfig *tls.Config
+
+== radlib/net/httpcache
+const CacheStatusName = "radlib"
+const ModeDefault Mode
+const ModeForceCache Mode
+const ModeNoCache Mode
+const ModeNoStore Mode
+const ModeOnlyIfCached Mode
+const ModeReload Mode
+var ErrClosed = errors.New("httpcache: Transport closed")
+var ErrNoDir = errors.New("httpcache: DiskStore.Dir is empty")
+var ErrNotFound = errors.New("httpcache: not found")
+var ErrOnlyIfCached = errors.New("httpcache: only-if-cached and nothing stored")
+func CacheStatusMember(h http.Header, name string) (string, bool)
+func CutCacheStatus(h http.Header, name string) (member string, ok bool)
+func Key(u *url.URL) string
+func PartitionKey(p string, u *url.URL) string
+func WithMode(ctx context.Context, mode Mode) context.Context
+func WithPartition(ctx context.Context, p string) context.Context
+type DiskStore struct
+func (s *DiskStore) Delete(key string) error
+field DiskStore.Dir string
+func (s *DiskStore) Get(key string) (*Meta, io.ReadCloser, error)
+field DiskStore.MaxBytes int64
+func (s *DiskStore) Put(key string, m *Meta, body []byte) error
+func (s *DiskStore) UpdateMeta(key string, m *Meta) error
+type MemoryStore struct
+func (s *MemoryStore) Delete(key string) error
+func (s *MemoryStore) Get(key string) (*Meta, io.ReadCloser, error)
+field MemoryStore.MaxBytes int64
+func (s *MemoryStore) Put(key string, m *Meta, body []byte) error
+func (s *MemoryStore) UpdateMeta(key string, m *Meta) error
+type Meta struct
+field Meta.BodySize int64
+field Meta.Header http.Header
+field Meta.Proto string
+field Meta.RequestTime time.Time
+field Meta.ResponseTime time.Time
+field Meta.Status int
+field Meta.URL string
+field Meta.VaryHeader map[string]string
+type Mode int
+type Store interface
+method Store.Delete(key string) error
+method Store.Get(key string) (*Meta, io.ReadCloser, error)
+method Store.Put(key string, m *Meta, body []byte) error
+method Store.UpdateMeta(key string, m *Meta) error
+type Transport struct
+field Transport.Base http.RoundTripper
+func (t *Transport) Close() error
+func (t *Transport) CloseIdleConnections()
+field Transport.HeuristicFraction float64
+field Transport.HeuristicMax time.Duration
+field Transport.MaxEntryBytes int64
+field Transport.Now func() time.Time
+func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error)
+field Transport.Store Store
+
+== radlib/net/ice (experimental)
+const Host CandidateType
+const MDNSGather MDNSMode
+const MDNSOff MDNSMode
+const MDNSQuery MDNSMode
+const PeerReflexive CandidateType
+const PolicyAll Policy
+const PolicyRelay Policy
+const Relay CandidateType
+const ServerReflexive CandidateType
+const StateChecking State
+const StateClosed State
+const StateConnected State
+const StateDisconnected State
+const StateFailed State
+const StateNew State
+var ErrBadCandidate = errors.New("ice: malformed candidate")
+var ErrClosed = errors.New("ice: agent closed")
+var ErrFailed = errors.New("ice: no candidate pair succeeded")
+var ErrNoCredential = errors.New("ice: remote credentials not set")
+var ErrNotConnected = errors.New("ice: no selected candidate pair")
+func NewAgent(cfg Config) (*Agent, error)
+func ParseCandidate(s string) (Candidate, error)
+func Priority(t CandidateType, localPref uint16, component int) uint32
+type Agent struct
+func (a *Agent) AddRemoteCandidate(c Candidate) error
+func (a *Agent) Close() error
+func (a *Agent) Connect(ctx context.Context, controlling bool) (*Conn, error)
+func (a *Agent) Controlling() bool
+func (a *Agent) Gather() error
+func (a *Agent) LocalCandidates() []Candidate
+func (a *Agent) LocalCredentials() (ufrag, pwd string)
+func (a *Agent) OnCandidate(f func(*Candidate))
+func (a *Agent) OnSelectedPairChange(f func(local, remote Candidate))
+func (a *Agent) OnStateChange(f func(State))
+func (a *Agent) Pairs() []PairStats
+func (a *Agent) SelectedPair() (local, remote Candidate, ok bool)
+func (a *Agent) SetRemoteCredentials(ufrag, pwd string)
+func (a *Agent) State() State
+type Candidate struct
+func (c Candidate) AddrPort() (netip.AddrPort, bool)
+field Candidate.Address string
+field Candidate.Component int
+func (c Candidate) Extension(name string) (string, bool)
+field Candidate.Extensions [][2]string
+field Candidate.Foundation string
+func (c Candidate) IsMDNS() bool
+field Candidate.Port int
+field Candidate.Priority uint32
+field Candidate.Protocol string
+field Candidate.RelatedAddress string
+field Candidate.RelatedPort int
+func (c Candidate) String() string
+field Candidate.TCPType string
+field Candidate.Type CandidateType
+type CandidateType int
+func (t CandidateType) String() string
+type Config struct
+field Config.CheckInterval time.Duration
+field Config.DisableIPv6 bool
+field Config.DisconnectedTimeout time.Duration
+field Config.FailedTimeout time.Duration
+field Config.IncludeLoopback bool
+field Config.Interface func(*net.Interface) bool
+field Config.KeepaliveInterval time.Duration
+field Config.LocalPassword string
+field Config.LocalUfrag string
+field Config.Logger *slog.Logger
+field Config.MDNS MDNSMode
+field Config.Policy Policy
+field Config.Servers []Server
+type Conn struct
+func (c *Conn) Agent() *Agent
+func (c *Conn) Close() error
+func (c *Conn) LocalAddr() net.Addr
+func (c *Conn) Read(p []byte) (int, error)
+func (c *Conn) RemoteAddr() net.Addr
+func (c *Conn) SetDeadline(t time.Time) error
+func (c *Conn) SetReadDeadline(t time.Time) error
+func (c *Conn) SetWriteDeadline(t time.Time) error
+func (c *Conn) Write(p []byte) (int, error)
+type MDNSMode int
+type PairStats struct
+field PairStats.Local Candidate
+field PairStats.Nominated bool
+field PairStats.RTT time.Duration
+field PairStats.Remote Candidate
+field PairStats.Selected bool
+field PairStats.State string
+type Policy int
+type Server struct
+field Server.Credential string
+field Server.URLs []string
+field Server.Username string
+type State int
+func (s State) String() string
+
+== radlib/net/idna
+const UnicodeVersion = "18.0.0"
+var Lookup
+var WHATWG = &Profile{CheckBidi: true, CheckJoiners: true}
+type Error struct
+field Error.Codes []string
+func (e *Error) Error() string
+type Profile struct
+field Profile.CheckBidi bool
+field Profile.CheckHyphens bool
+field Profile.CheckJoiners bool
+field Profile.IgnoreInvalidPunycode bool
+func (p *Profile) ToASCII(s string) (string, error)
+func (p *Profile) ToUnicode(s string) (string, error)
+field Profile.Transitional bool
+field Profile.UseSTD3ASCIIRules bool
+field Profile.VerifyDNSLength bool
+
+== radlib/net/jsonrpc
+const CodeInternalError = -32603
+const CodeInvalidParams = -32602
+const CodeInvalidRequest = -32600
+const CodeMethodNotFound = -32601
+const CodeParseError = -32700
+const DefaultMaxBatch = 1000
+const DefaultMaxConcurrent = 16
+const DefaultMaxMessageSize = 16 << 20
+const DefaultMaxQueuedBytes = 64 << 20
+const HeaderFraming Framing
+const LineFraming Framing
+var ErrClosed = errors.New("jsonrpc: connection closed")
+var ErrTooLarge = errors.New("jsonrpc: message too large")
+func New(rwc io.ReadWriteCloser, opt *Options) *Conn
+type BatchCall struct
+field BatchCall.Err error
+field BatchCall.Method string
+field BatchCall.Notify bool
+field BatchCall.Params any
+field BatchCall.Result any
+type Conn struct
+func (c *Conn) Batch(ctx context.Context, calls []BatchCall) error
+func (c *Conn) Call(ctx context.Context, method string, params, result any) error
+func (c *Conn) Close() error
+func (c *Conn) Done() <-chan struct{}
+func (c *Conn) Err() error
+func (c *Conn) Notify(ctx context.Context, method string, params any) error
+func (c *Conn) Start(ctx context.Context, method string, params, result any) (*Pending, error)
+type Error struct
+field Error.Code int64
+field Error.Data json.RawMessage
+func (e *Error) Error() string
+field Error.Message string
+type Framing int
+type Handler interface
+method Handler.Handle(ctx context.Context, req *Request) (result any, err error)
+type HandlerFunc func(ctx context.Context, req *Request) (any, error)
+func (f HandlerFunc) Handle(ctx context.Context, req *Request) (any, error)
+type Options struct
+field Options.CancelMethod string
+field Options.Framing Framing
+field Options.Handler Handler
+field Options.MaxBatch int
+field Options.MaxConcurrent int
+field Options.MaxMessageSize int
+field Options.MaxQueuedBytes int
+type Pending struct
+func (p *Pending) Done() <-chan struct{}
+func (p *Pending) Wait() error
+type Request struct
+func (r *Request) Conn() *Conn
+field Request.ID json.RawMessage
+func (r *Request) IsNotification() bool
+field Request.Method string
+field Request.Params json.RawMessage
+
+== radlib/net/lsp (experimental)
+const DefaultInitTimeout = 30 * time.Second
+const DefaultMaxFileSize = 64 << 20
+const DefaultMaxHistory = 256
+const DefaultMaxItems = 10000
+const DefaultMaxSemanticTokens = 100_000
+const DefaultMaxStderrBytes = 64 << 10
+const DefaultShutdownTimeout = 3 * time.Second
+const FoldComment = "comment"
+const FoldImports = "imports"
+const FoldRegion = "region"
+const InlayParameter InlayHintKind = 2
+const InlayType InlayHintKind = 1
+const MessageDebug MessageType = 5
+const MessageError MessageType = 1
+const MessageInfo MessageType = 3
+const MessageLog MessageType = 4
+const MessageWarning MessageType = 2
+const SeverityError DiagnosticSeverity = 1
+const SeverityHint DiagnosticSeverity = 4
+const SeverityInformation DiagnosticSeverity = 3
+const SeverityWarning DiagnosticSeverity = 2
+const SignatureContentChange SignatureHelpTriggerKind = 3
+const SignatureInvoked SignatureHelpTriggerKind = 1
+const SignatureTriggerChar SignatureHelpTriggerKind = 2
+const SymbolArray SymbolKind = 18
+const SymbolBoolean SymbolKind = 17
+const SymbolClass SymbolKind = 5
+const SymbolConstant SymbolKind = 14
+const SymbolConstructor SymbolKind = 9
+const SymbolEnum SymbolKind = 10
+const SymbolEnumMember SymbolKind = 22
+const SymbolEvent SymbolKind = 24
+const SymbolField SymbolKind = 8
+const SymbolFile SymbolKind = 1
+const SymbolFunction SymbolKind = 12
+const SymbolInterface SymbolKind = 11
+const SymbolKey SymbolKind = 20
+const SymbolMethod SymbolKind = 6
+const SymbolModule SymbolKind = 2
+const SymbolNamespace SymbolKind = 3
+const SymbolNull SymbolKind = 21
+const SymbolNumber SymbolKind = 16
+const SymbolObject SymbolKind = 19
+const SymbolOperator SymbolKind = 25
+const SymbolPackage SymbolKind = 4
+const SymbolProperty SymbolKind = 7
+const SymbolString SymbolKind = 15
+const SymbolStruct SymbolKind = 23
+const SymbolTypeParameter SymbolKind = 26
+const SymbolVariable SymbolKind = 13
+const SyncFull TextDocumentSyncKind = 1
+const SyncIncremental TextDocumentSyncKind = 2
+const SyncNone TextDocumentSyncKind = 0
+const TagDeprecated DiagnosticTag = 2
+const TagUnnecessary DiagnosticTag = 1
+const TriggerCharacter CompletionTriggerKind = 2
+const TriggerIncomplete CompletionTriggerKind = 3
+const TriggerInvoked CompletionTriggerKind = 1
+var ErrCancelled = errors.New("lsp: request cancelled")
+var ErrClosed = errors.New("lsp: client closed")
+var ErrContentModified = errors.New("lsp: content modified")
+var ErrTooLarge = fmt.Errorf("lsp: %w", jsonrpc.ErrTooLarge)
+var ErrUnsupported = fmt.Errorf("lsp: %w", errors.ErrUnsupported)
+func ApplyFile(path string, edits []TextEdit) error
+func FileURI(path string) URI
+func FindRoot(dir string, markers ...string) (root string, ok bool)
+func NewClient(ctx context.Context, rwc io.ReadWriteCloser, opt *Options) (*Client, error)
+func ParseSnippet(s string, vars func(name string) (value string, ok bool)) (Snippet, error)
+func Start(ctx context.Context, cmd *exec.Cmd, opt *Options) (*Client, error)
+type Client struct
+func (c *Client) Call(ctx context.Context, method string, params, result any) error
+func (c *Client) Capabilities() *ServerCapabilities
+func (c *Client) Close() error
+func (c *Client) Documents() []*Document
+func (c *Client) Done() <-chan struct{}
+func (c *Client) Err() error
+func (c *Client) ExecuteCommand(ctx context.Context, cmd Command) (json.RawMessage, error)
+func (c *Client) FilesChanged(uris ...URI) error
+func (c *Client) Notify(ctx context.Context, method string, params any) error
+func (c *Client) Open(uri URI, languageID string, b *buffer.Buffer, opt *DocumentOptions) (*Document, error)
+func (c *Client) PullsDiagnostics() bool
+func (c *Client) Server() ServerInfo
+func (c *Client) SetSettings(ctx context.Context, settings any) error
+func (c *Client) Shutdown(ctx context.Context) error
+func (c *Client) Stderr() []byte
+func (c *Client) WorkspaceSymbols(ctx context.Context, query string) ([]WorkspaceSymbol, error)
+type CodeAction struct
+field CodeAction.Command *Command
+field CodeAction.Data json.RawMessage
+field CodeAction.Diagnostics []Diagnostic
+field CodeAction.Disabled string
+field CodeAction.Edit *WorkspaceEdit
+field CodeAction.IsPreferred bool
+field CodeAction.Kind string
+func (a CodeAction) MarshalJSON() ([]byte, error)
+field CodeAction.Title string
+func (a *CodeAction) UnmarshalJSON(b []byte) error
+type CodeLens struct
+field CodeLens.Command *Command
+field CodeLens.Data json.RawMessage
+func (l CodeLens) MarshalJSON() ([]byte, error)
+field CodeLens.Range Range
+field CodeLens.Span Span
+func (l *CodeLens) UnmarshalJSON(b []byte) error
+type Command struct
+field Command.Arguments []json.RawMessage
+field Command.Command string
+field Command.Title string
+type CompletionContext struct
+field CompletionContext.TriggerCharacter string
+field CompletionContext.TriggerKind CompletionTriggerKind
+type CompletionItem struct
+field CompletionItem.AdditionalTextEdits []TextEdit
+field CompletionItem.Command *Command
+field CompletionItem.CommitCharacters []string
+field CompletionItem.Data json.RawMessage
+field CompletionItem.Deprecated bool
+field CompletionItem.Detail string
+field CompletionItem.Documentation *MarkupContent
+field CompletionItem.FilterText string
+field CompletionItem.HasSpan bool
+field CompletionItem.InsertText string
+field CompletionItem.InsertTextFormat int
+field CompletionItem.Kind int
+field CompletionItem.Label string
+field CompletionItem.LabelDescription string
+field CompletionItem.LabelDetail string
+func (it CompletionItem) MarshalJSON() ([]byte, error)
+field CompletionItem.Preselect bool
+func (it *CompletionItem) Snippet(vars func(name string) (value string, ok bool)) (Snippet, error)
+field CompletionItem.SortText string
+field CompletionItem.Span Span
+func (it *CompletionItem) Text() string
+field CompletionItem.TextEdit *TextEdit
+func (it *CompletionItem) UnmarshalJSON(b []byte) error
+type CompletionList struct
+field CompletionList.IsIncomplete bool
+field CompletionList.Items []CompletionItem
+type CompletionTriggerKind int
+type Diagnostic struct
+field Diagnostic.Code json.RawMessage
+field Diagnostic.CodeDesc *struct { Href string `json:"href"` }
+field Diagnostic.Data json.RawMessage
+field Diagnostic.Message string
+field Diagnostic.Range Range
+field Diagnostic.Severity DiagnosticSeverity
+field Diagnostic.Source string
+field Diagnostic.Span Span
+field Diagnostic.Tags []DiagnosticTag
+type DiagnosticReport struct
+field DiagnosticReport.Diagnostics []Diagnostic
+field DiagnosticReport.Related map[URI][]Diagnostic
+field DiagnosticReport.Unchanged bool
+type DiagnosticSeverity int
+type DiagnosticTag int
+type Document struct
+func (d *Document) Apply(from int32, edits []TextEdit) error
+func (d *Document) CanApply(from int32, edits []TextEdit) error
+func (d *Document) Close() error
+func (d *Document) CodeActions(start, end int, diags []Diagnostic, only []string) *Pending[[]CodeAction]
+func (d *Document) CodeLenses() *Pending[[]CodeLens]
+func (d *Document) Completion(off int, cc CompletionContext) *Pending[*CompletionList]
+func (d *Document) Declaration(off int) *Pending[[]Location]
+func (d *Document) Definition(off int) *Pending[[]Location]
+func (d *Document) FoldingRanges() *Pending[[]FoldingRange]
+func (d *Document) Format(fo FormattingOptions) *Pending[[]TextEdit]
+func (d *Document) FormatRange(start, end int, fo FormattingOptions) *Pending[[]TextEdit]
+func (d *Document) Hover(off int) *Pending[*Hover]
+func (d *Document) Implementation(off int) *Pending[[]Location]
+func (d *Document) InlayHints(start, end int) *Pending[[]InlayHint]
+func (d *Document) MapOffset(from int32, off int, bias buffer.Bias) (n int, ok bool)
+func (d *Document) PrepareRename(off int) *Pending[*PrepareRename]
+func (d *Document) PullDiagnostics() *Pending[*DiagnosticReport]
+func (d *Document) References(off int, withDecl bool) *Pending[[]Location]
+func (d *Document) Rename(off int, newName string) *Pending[*WorkspaceEdit]
+func (d *Document) ResolveCodeAction(a *CodeAction) *Pending[*CodeAction]
+func (d *Document) ResolveCodeLens(l *CodeLens) *Pending[*CodeLens]
+func (d *Document) ResolveCompletion(it *CompletionItem) *Pending[*CompletionItem]
+func (d *Document) ResolveInlayHint(h *InlayHint) *Pending[*InlayHint]
+func (d *Document) Saved(includeText bool)
+func (d *Document) SemanticTokens() *Pending[*SemanticTokens]
+func (d *Document) SemanticTokensDelta(prev *SemanticTokens) *Pending[*SemanticTokens]
+func (d *Document) SemanticTokensRange(start, end int) *Pending[*SemanticTokens]
+func (d *Document) ServerVersion() int32
+func (d *Document) SignatureHelp(off int, sc SignatureHelpContext) *Pending[*SignatureHelp]
+func (d *Document) Symbols() *Pending[[]DocumentSymbol]
+func (d *Document) TypeDefinition(off int) *Pending[[]Location]
+func (d *Document) URI() URI
+func (d *Document) Version() int32
+type DocumentOptions struct
+field DocumentOptions.OnCodeLensRefresh func()
+field DocumentOptions.OnDiagnostics func(version int32, ok bool, diags []Diagnostic)
+field DocumentOptions.OnDiagnosticsRefresh func()
+field DocumentOptions.OnInlayHintRefresh func()
+field DocumentOptions.OnSemanticTokensRefresh func()
+type DocumentSymbol struct
+field DocumentSymbol.Children []DocumentSymbol
+field DocumentSymbol.ContainerName string
+field DocumentSymbol.Deprecated bool
+field DocumentSymbol.Detail string
+field DocumentSymbol.Kind SymbolKind
+field DocumentSymbol.Name string
+field DocumentSymbol.Range Range
+field DocumentSymbol.SelectionRange Range
+field DocumentSymbol.SelectionSpan Span
+field DocumentSymbol.Span Span
+type ExitError struct
+field ExitError.Code int
+func (e *ExitError) Error() string
+field ExitError.Stderr []byte
+type FoldingRange struct
+field FoldingRange.CollapsedText string
+field FoldingRange.EndLine int
+field FoldingRange.Kind string
+field FoldingRange.Span Span
+field FoldingRange.StartLine int
+type FormattingOptions struct
+field FormattingOptions.InsertFinalNewline bool
+field FormattingOptions.InsertSpaces bool
+field FormattingOptions.TabSize int
+field FormattingOptions.TrimFinalNewlines bool
+field FormattingOptions.TrimTrailingWhitespace bool
+type Hover struct
+field Hover.Contents MarkupContent
+field Hover.HasSpan bool
+field Hover.Range *Range
+field Hover.Span Span
+type InitError struct
+field InitError.Err error
+func (e *InitError) Error() string
+field InitError.Retry bool
+func (e *InitError) Unwrap() error
+type InlayHint struct
+field InlayHint.Data json.RawMessage
+field InlayHint.Kind InlayHintKind
+field InlayHint.Label []InlayHintPart
+func (h InlayHint) MarshalJSON() ([]byte, error)
+field InlayHint.Offset int
+field InlayHint.PaddingLeft bool
+field InlayHint.PaddingRight bool
+field InlayHint.Position Position
+func (h *InlayHint) Text() string
+field InlayHint.TextEdits []TextEdit
+field InlayHint.Tooltip *MarkupContent
+func (h *InlayHint) UnmarshalJSON(b []byte) error
+type InlayHintKind int
+type InlayHintPart struct
+field InlayHintPart.Command *Command
+field InlayHintPart.Location *Location
+field InlayHintPart.Tooltip *MarkupContent
+field InlayHintPart.Value string
+type Location struct
+field Location.HasSpan bool
+field Location.Range Range
+field Location.Span Span
+field Location.URI URI
+type MarkupContent struct
+field MarkupContent.Kind string
+func (m *MarkupContent) UnmarshalJSON(b []byte) error
+field MarkupContent.Value string
+type Message struct
+field Message.Message string
+field Message.Show bool
+field Message.Type MessageType
+type MessageType int
+type Options struct
+field Options.ClientName string
+field Options.ClientVersion string
+field Options.InitTimeout time.Duration
+field Options.InitializationOptions any
+field Options.Locale string
+field Options.MaxHistory int
+field Options.MaxItems int
+field Options.MaxMessageSize int
+field Options.MaxSemanticTokens int
+field Options.MaxStderrBytes int
+field Options.OnApplyEdit func(ctx context.Context, label string, e *WorkspaceEdit) error
+field Options.OnDiagnostics func(uri URI, version int32, ok bool, diags []Diagnostic)
+field Options.OnMessage func(m Message)
+field Options.OnProgress func(p Progress)
+field Options.PullDiagnostics bool
+field Options.RootURI URI
+field Options.Settings func(scope URI, section string) any
+field Options.ShutdownTimeout time.Duration
+field Options.Snippets bool
+field Options.WorkspaceFolders []WorkspaceFolder
+type ParameterInformation struct
+field ParameterInformation.Documentation *MarkupContent
+field ParameterInformation.End int
+field ParameterInformation.Label string
+func (p ParameterInformation) MarshalJSON() ([]byte, error)
+field ParameterInformation.Start int
+func (p *ParameterInformation) UnmarshalJSON(b []byte) error
+type Pending[T any] struct
+func (p *Pending[T]) Cancel()
+func (p *Pending[T]) Done() <-chan struct{}
+func (p *Pending[T]) Version() int32
+func (p *Pending[T]) Wait(ctx context.Context) (T, error)
+type Position struct
+field Position.Character uint32
+field Position.Line uint32
+type PrepareRename struct
+field PrepareRename.DefaultBehavior bool
+field PrepareRename.HasSpan bool
+field PrepareRename.Placeholder string
+field PrepareRename.Range Range
+field PrepareRename.Span Span
+func (p *PrepareRename) UnmarshalJSON(b []byte) error
+type Progress struct
+field Progress.Cancellable bool
+field Progress.Kind string
+field Progress.Message string
+field Progress.Percentage *uint
+field Progress.Title string
+field Progress.Token string
+type Range struct
+field Range.End Position
+field Range.Start Position
+type SemanticToken struct
+field SemanticToken.Modifiers []string
+field SemanticToken.Span Span
+field SemanticToken.Type string
+type SemanticTokens struct
+field SemanticTokens.Tokens []SemanticToken
+type ServerCapabilities struct
+field ServerCapabilities.Change TextDocumentSyncKind
+field ServerCapabilities.CodeAction bool
+field ServerCapabilities.CodeActionKinds []string
+field ServerCapabilities.CodeActionResolve bool
+field ServerCapabilities.CodeLens bool
+field ServerCapabilities.CodeLensResolve bool
+field ServerCapabilities.Completion bool
+field ServerCapabilities.CompletionResolve bool
+field ServerCapabilities.CompletionTriggers []string
+field ServerCapabilities.Declaration bool
+field ServerCapabilities.Definition bool
+field ServerCapabilities.DiagnosticIdentifier string
+field ServerCapabilities.DocumentSymbols bool
+field ServerCapabilities.ExecuteCommands []string
+field ServerCapabilities.FoldingRanges bool
+field ServerCapabilities.Formatting bool
+field ServerCapabilities.Hover bool
+field ServerCapabilities.Implementation bool
+field ServerCapabilities.InlayHintResolve bool
+field ServerCapabilities.InlayHints bool
+field ServerCapabilities.InterFileDiagnostics bool
+field ServerCapabilities.OpenClose bool
+field ServerCapabilities.PositionEncoding string
+field ServerCapabilities.PrepareRename bool
+field ServerCapabilities.PullDiagnostics bool
+field ServerCapabilities.RangeFormatting bool
+field ServerCapabilities.Raw json.RawMessage
+field ServerCapabilities.References bool
+field ServerCapabilities.Rename bool
+field ServerCapabilities.Save bool
+field ServerCapabilities.SaveText bool
+field ServerCapabilities.SemanticTokenModifiers []string
+field ServerCapabilities.SemanticTokenTypes []string
+field ServerCapabilities.SemanticTokens bool
+field ServerCapabilities.SemanticTokensDelta bool
+field ServerCapabilities.SemanticTokensRange bool
+field ServerCapabilities.SignatureHelp bool
+field ServerCapabilities.SignatureRetriggers []string
+field ServerCapabilities.SignatureTriggers []string
+field ServerCapabilities.TypeDefinition bool
+field ServerCapabilities.WorkspaceFoldersSupported bool
+field ServerCapabilities.WorkspaceSymbols bool
+type ServerConfig struct
+field ServerConfig.Args []string
+field ServerConfig.Command string
+field ServerConfig.Dirs func(ctx context.Context) []string
+func (s *ServerConfig) Find(ctx context.Context) (string, error)
+func (s *ServerConfig) LanguageID(path string) (string, bool)
+field ServerConfig.Languages map[string]string
+field ServerConfig.RootMarkers []string
+func (s *ServerConfig) Start(ctx context.Context, root string, opt *Options) (*Client, error)
+type ServerInfo struct
+field ServerInfo.Name string
+field ServerInfo.Version string
+type SignatureHelp struct
+field SignatureHelp.ActiveParameter int
+field SignatureHelp.ActiveSignature int
+field SignatureHelp.Signatures []SignatureInformation
+type SignatureHelpContext struct
+field SignatureHelpContext.ActiveSignatureHelp *SignatureHelp
+field SignatureHelpContext.IsRetrigger bool
+field SignatureHelpContext.TriggerCharacter string
+field SignatureHelpContext.TriggerKind SignatureHelpTriggerKind
+type SignatureHelpTriggerKind int
+type SignatureInformation struct
+field SignatureInformation.ActiveParameter int
+field SignatureInformation.Documentation *MarkupContent
+field SignatureInformation.Label string
+field SignatureInformation.Parameters []ParameterInformation
+func (s *SignatureInformation) UnmarshalJSON(b []byte) error
+type Snippet struct
+field Snippet.Stops []TabStop
+field Snippet.Text string
+type Span struct
+field Span.End int
+field Span.Start int
+type SymbolKind int
+type TabStop struct
+field TabStop.Choices []string
+field TabStop.Number int
+field TabStop.Ranges []Span
+type TextDocumentSyncKind int
+type TextEdit struct
+field TextEdit.NewText string
+field TextEdit.Range Range
+type URI string
+func (u URI) Normalize() URI
+func (u URI) Path() (string, error)
+type WorkspaceEdit struct
+field WorkspaceEdit.Changes map[URI][]TextEdit
+func (w WorkspaceEdit) MarshalJSON() ([]byte, error)
+func (w *WorkspaceEdit) UnmarshalJSON(b []byte) error
+field WorkspaceEdit.Versions map[URI]int32
+type WorkspaceFolder struct
+field WorkspaceFolder.Name string
+field WorkspaceFolder.URI URI
+type WorkspaceSymbol struct
+field WorkspaceSymbol.ContainerName string
+field WorkspaceSymbol.Data json.RawMessage
+field WorkspaceSymbol.Deprecated bool
+field WorkspaceSymbol.Kind SymbolKind
+field WorkspaceSymbol.Location Location
+field WorkspaceSymbol.Name string
+
+== radlib/net/mailmsg
+var ErrInvalidAddress = errors.New("mailmsg: invalid address")
+var ErrInvalidHeader = errors.New("mailmsg: invalid header field")
+var ErrMissingContentID
+var ErrNoRecipients = errors.New("mailmsg: no recipients")
+var ErrUnsupportedType = errs.Unsupported("mailmsg: unsupported part content type")
+func AttachFile(path string) (*Part, error)
+func GenerateID(domain string) (string, error)
+type Message struct
+field Message.Attachments []*Part
+field Message.Bcc []*mail.Address
+field Message.Cc []*mail.Address
+field Message.Date time.Time
+func (m *Message) Envelope() (from string, to []string, err error)
+field Message.From *mail.Address
+field Message.HTML string
+field Message.Header textproto.MIMEHeader
+field Message.InReplyTo []string
+field Message.Inline []*Part
+field Message.MessageID string
+func (m *Message) NeedsSMTPUTF8() bool
+field Message.References []string
+field Message.ReplyTo []*mail.Address
+field Message.Sender *mail.Address
+field Message.Subject string
+field Message.Text string
+field Message.To []*mail.Address
+func (m *Message) WriteTo(w io.Writer) (n int64, err error)
+type Part struct
+field Part.ContentID string
+field Part.ContentType string
+field Part.Data []byte
+field Part.Filename string
+field Part.Header textproto.MIMEHeader
+field Part.Open func() (io.ReadCloser, error)
+
+== radlib/net/mailsubmit (experimental)
+const DefaultImplicitTLSPort = 465
+const DefaultMaxReplySize = 64 << 10
+const DefaultPort = 587
+const ImplicitTLS TLSMode
+const NoTLS TLSMode
+const StartTLS TLSMode
+const TLSDefault TLSMode
+var ErrAuthUnavailable = errors.New("mailsubmit: no usable authentication mechanism")
+var ErrClosed = errors.New("mailsubmit: client closed")
+var ErrInsecureAuth
+var ErrInvalidArg = errors.New("mailsubmit: invalid argument")
+var ErrLineTooLong = errors.New("mailsubmit: message line over 998 bytes")
+var ErrProtocol = errors.New("mailsubmit: malformed server reply")
+var ErrTLSRequired = errors.New("mailsubmit: server does not offer STARTTLS")
+var ErrTooLarge = errors.New("mailsubmit: too large")
+var ErrUTF8Unsupported error = utf8Unsupported{}
+func Dial(ctx context.Context, addr string, opt *Options) (*Client, error)
+func SendMail(ctx context.Context, addr string, opt *Options, m *mailmsg.Message) error
+type Client struct
+func (c *Client) Close() error
+func (c *Client) Extension(name string) (ok bool, param string)
+func (c *Client) MaxSize() int64
+func (c *Client) Noop(ctx context.Context) error
+func (c *Client) Quit(ctx context.Context) error
+func (c *Client) Reset(ctx context.Context) error
+func (c *Client) Send(ctx context.Context, from string, to []string, msg io.Reader, opt *SendOptions) error
+func (c *Client) SendMessage(ctx context.Context, m *mailmsg.Message) error
+func (c *Client) TLSConnectionState() (tls.ConnectionState, bool)
+type Options struct
+field Options.AllowInsecureAuth bool
+field Options.Credentials *sasl.Credentials
+field Options.Dial func(ctx context.Context, network, addr string) (net.Conn, error)
+field Options.LocalName string
+field Options.MaxReplySize int
+field Options.Mechanism string
+field Options.OnCommand func(line string)
+field Options.OnReply func(line string)
+field Options.TLS TLSMode
+field Options.TLSConfig *tls.Config
+field Options.TokenSource oauth2.TokenSource
+type RecipientError struct
+func (e *RecipientError) Error() string
+field RecipientError.Recipients []string
+field RecipientError.Replies []*ReplyError
+func (e *RecipientError) Unwrap() []error
+type ReplyError struct
+field ReplyError.Code int
+field ReplyError.Command string
+field ReplyError.Enhanced string
+func (e *ReplyError) Error() string
+func (e *ReplyError) Temporary() bool
+field ReplyError.Text string
+type SendOptions struct
+field SendOptions.Body8BitMIME bool
+field SendOptions.Size int64
+field SendOptions.UTF8 bool
+type TLSMode int
+
+== radlib/net/mdns (experimental)
+const MaxBrowseInstances = 1024
+const Port = 5353
+var ErrConflict = errors.New("mdns: no free service instance name")
+var ErrNotFound = errors.New("mdns: name not found")
+var GroupIPv4 = netip.MustParseAddrPort("224.0.0.251:5353")
+var GroupIPv6 = netip.MustParseAddrPort("[ff02::fb]:5353")
+func Browse(ctx context.Context, service string, opt *Options) (<-chan BrowseEvent, error)
+func NewResponder() (*Responder, error)
+func NewResponderWith(opt *Options) (*Responder, error)
+func Resolve(ctx context.Context, name string) (netip.Addr, error)
+func ResolveService(ctx context.Context, instance, service string, opt *Options) (Service, error)
+type BrowseEvent struct
+field BrowseEvent.Domain string
+field BrowseEvent.Instance string
+field BrowseEvent.Removed bool
+field BrowseEvent.Service string
+type Options struct
+field Options.Interfaces []net.Interface
+field Options.Network string
+field Options.PacketConn net.PacketConn
+type Responder struct
+func (r *Responder) Close() error
+func (r *Responder) Register(name string, addrs ...netip.Addr)
+func (r *Responder) RegisterService(ctx context.Context, svc Service) (Service, error)
+func (r *Responder) Unregister(name string)
+func (r *Responder) UnregisterService(svc Service) error
+type Service struct
+field Service.Addrs []netip.Addr
+field Service.Domain string
+field Service.Host string
+field Service.Instance string
+field Service.Port uint16
+field Service.Service string
+field Service.Text []string
+
+== radlib/net/mimesniff
+const HeaderSize = 1445
+func IsApacheBugType(contentType string) bool
+func ParseMIMEType(input string) (*MIMEType, bool)
+func Sniff(header []byte, supplied string, opt Options) string
+func SniffArchive(b []byte) string
+func SniffAudioVideo(b []byte) string
+func SniffFont(b []byte) string
+func SniffImage(b []byte) string
+func SniffTextOrBinary(b []byte) string
+func SniffUnknown(b []byte, sniffScriptable bool) string
+type MIMEType struct
+func (m *MIMEType) Essence() string
+func (m *MIMEType) IsArchive() bool
+func (m *MIMEType) IsAudioOrVideo() bool
+func (m *MIMEType) IsFont() bool
+func (m *MIMEType) IsHTML() bool
+func (m *MIMEType) IsImage() bool
+func (m *MIMEType) IsJSON() bool
+func (m *MIMEType) IsJavaScript() bool
+func (m *MIMEType) IsScriptable() bool
+func (m *MIMEType) IsXML() bool
+func (m *MIMEType) IsZIP() bool
+func (m *MIMEType) Minimize(supported func(essence string) bool) string
+func (m *MIMEType) Param(name string) (string, bool)
+field MIMEType.Params []Param
+func (m *MIMEType) SetParam(name, value string)
+func (m *MIMEType) String() string
+field MIMEType.Subtype string
+field MIMEType.Type string
+type Options struct
+field Options.CheckApacheBug bool
+field Options.NoSniff bool
+type Param struct
+field Param.Name string
+field Param.Value string
+
+== radlib/net/netrc
+const DefaultMaxSize = 1 << 20
+var ErrSyntax = errors.New("netrc: unterminated quoted token")
+var ErrTooLarge = errors.New("netrc: file too large")
+func Find(data []byte, host string) (e Entry, ok bool)  (experimental)
+func Lookup(host string, opt *Options) (e Entry, ok bool, err error)
+type Entry struct
+field Entry.Account string
+field Entry.Login string
+field Entry.Password string
+type Options struct
+field Options.MaxSize int64
+field Options.Path string  (experimental)
+
+== radlib/net/ntlm
+const FlagAlwaysSign = 0x00008000
+const FlagNTLM = 0x00000200
+const FlagNTLM2Key = 0x00080000
+const FlagOEM = 0x00000002
+const FlagRequestTarget = 0x00000004
+const FlagTargetInfo = 0x00800000
+const FlagUnicode = 0x00000001
+func Authenticate(ch *Challenge, cr Credentials) []byte
+func LMHash(password string) []byte
+func NTHash(password string) []byte
+func NTLMv2Hash(user, domain, password string) []byte
+func Negotiate() []byte
+func ParseChallenge(msg []byte) (*Challenge, error)
+func SplitUser(s string) (domain, user string)
+type Challenge struct
+field Challenge.Flags uint32
+field Challenge.Nonce [8]byte
+field Challenge.TargetInfo []byte
+field Challenge.TargetName []byte
+type Credentials struct
+field Credentials.Domain string
+field Credentials.Password string
+field Credentials.User string
+field Credentials.Workstation string
+
+== radlib/net/psl
+var ErrInvalid = errors.New("psl: invalid domain")
+func IsPublicSuffix(domain string) bool
+func PublicSuffix(domain string) (suffix string, icann bool, err error)
+func RegistrableDomain(domain string) (string, error)
+
+== radlib/net/punycode
+const DefaultMaxLength = 4096
+var ErrInvalid = errors.New("punycode: invalid input")
+var ErrOverflow = errors.New("punycode: overflow")
+var ErrTooLarge = errors.New("punycode: input too large")
+func Decode(s string) (string, error)
+func Encode(s string) (string, error)
+type Options struct
+func (o Options) Decode(s string) (string, error)
+func (o Options) Encode(s string) (string, error)
+field Options.MaxLength int
+
+== radlib/net/qpack
+var ErrDynamicTable = errors.New("qpack: reference to dynamic table")
+func AppendFieldSection(dst []byte, fields []HeaderField) []byte
+func DecodeFieldSection(p []byte, maxString int) ([]HeaderField, error)
+type HeaderField = hpack.HeaderField
+
+== radlib/net/quic
+const AEADLimitReached = 0xf
+const ApplicationErrorCode = 0xc
+const ConnectionIDLimitError = 0x9
+const ConnectionRefused = 0x2
+const CryptoBufferExceeded = 0xd
+const CryptoErrorBase = 0x100
+const FinalSizeError = 0x6
+const FlowControlError = 0x3
+const FrameEncodingError = 0x7
+const InternalError = 0x1
+const InvalidToken = 0xb
+const KeyUpdateError = 0xe
+const MaxVarint = 1<<62 - 1
+const NoError = 0x0
+const NoViablePath = 0x10
+const ProtocolViolation = 0xa
+const StreamLimitError = 0x4
+const StreamStateError = 0x5
+const TransportParameterError = 0x8
+var ErrHandshakeTimeout error = handshakeTimeout{}
+var ErrIdleTimeout = errors.New("quic: idle timeout")
+var ErrStatelessReset
+var ErrVersionNegotiation = errors.New("quic: server does not support QUIC version 1")
+func AppendVarint(b []byte, v uint64) []byte
+func Dial(ctx context.Context, pc net.Conn, tlsConf *tls.Config, cfg *Config) (*Conn, error)
+func ReadVarint(p []byte) (uint64, int, error)
+func VarintLen(v uint64) int
+type ApplicationError struct
+field ApplicationError.Code uint64
+func (e *ApplicationError) Error() string
+field ApplicationError.Reason string
+field ApplicationError.Remote bool
+type Config struct
+field Config.MaxIdleTimeout time.Duration
+field Config.MaxIncomingStreams uint64
+field Config.MaxIncomingUniStreams uint64
+type Conn struct
+func (c *Conn) AcceptUniStream(ctx context.Context) (*Stream, error)
+func (c *Conn) Close() error
+func (c *Conn) CloseWithError(code uint64, reason string) error
+func (c *Conn) ConnectionState() tls.ConnectionState
+func (c *Conn) Done() <-chan struct{}
+func (c *Conn) Err() error
+func (c *Conn) LocalAddr() net.Addr
+func (c *Conn) OpenStream(ctx context.Context) (*Stream, error)
+func (c *Conn) OpenUniStream(ctx context.Context) (*Stream, error)
+func (c *Conn) RemoteAddr() net.Addr
+type Stream struct
+func (s *Stream) CancelRead(code uint64)
+func (s *Stream) CancelWrite(code uint64)
+func (s *Stream) Close() error
+func (s *Stream) Read(p []byte) (int, error)
+func (s *Stream) ReadContext(ctx context.Context, p []byte) (int, error)
+func (s *Stream) StreamID() uint64
+func (s *Stream) Write(p []byte) (int, error)
+func (s *Stream) WriteContext(ctx context.Context, p []byte) (int, error)
+type StreamError struct
+field StreamError.Code uint64
+func (e *StreamError) Error() string
+field StreamError.Remote bool
+field StreamError.StreamID uint64
+type TransportError struct
+field TransportError.Code uint64
+field TransportError.Err error
+func (e *TransportError) Error() string
+field TransportError.Reason string
+field TransportError.Remote bool
+func (e *TransportError) Unwrap() error
+
+== radlib/net/retry
+const DefaultInitial = 250 * time.Millisecond
+const DefaultMax = 30 * time.Second
+const DefaultMaxAttempts = 10
+const DefaultMaxRetryAfter = 10 * time.Minute
+const DefaultMultiplier = 2.0
+var ErrExceedsBurst = errors.New("retry: n exceeds the limiter's burst")
+var ErrExhausted = errors.New("retry: gave up")
+func After(err error, d time.Duration) error
+func Do(ctx context.Context, opt *Options, fn func(ctx context.Context) error) error
+func NewBackoff(opt *Options) *Backoff
+func NewLimiter(rate float64, burst int, opt *LimiterOptions) *Limiter
+func NewReader(ctx context.Context, r io.Reader, l *Limiter) io.Reader
+func NewWriter(ctx context.Context, w io.Writer, l *Limiter) io.Writer
+func ParseRetryAfter(v string, now time.Time) (d time.Duration, ok bool)
+func Permanent(err error) error
+func ResponseError(resp *http.Response) error
+type Backoff struct
+func (b *Backoff) Attempts() int
+func (b *Backoff) Next(err error) (time.Duration, error)
+func (b *Backoff) Reset()
+func (b *Backoff) Wait(ctx context.Context, err error) error
+type Clock interface
+method Clock.Now() time.Time
+method Clock.Sleep(ctx context.Context, d time.Duration) error
+type Limiter struct
+func (l *Limiter) Allow() bool
+func (l *Limiter) AllowN(n int) bool
+func (l *Limiter) Burst() int
+func (l *Limiter) Rate() float64
+func (l *Limiter) Wait(ctx context.Context) error
+func (l *Limiter) WaitN(ctx context.Context, n int) error
+type LimiterOptions struct
+field LimiterOptions.Clock Clock
+type Options struct
+field Options.Clock Clock
+field Options.Initial time.Duration
+field Options.Max time.Duration
+field Options.MaxAttempts int
+field Options.MaxElapsed time.Duration
+field Options.MaxRetryAfter time.Duration
+field Options.Multiplier float64
+field Options.OnRetry func(attempt int, err error, delay time.Duration)
+field Options.Rand func() float64
+type StatusError struct
+func (e *StatusError) Error() string
+field StatusError.RetryAfter time.Duration
+field StatusError.Status string
+field StatusError.StatusCode int
+
+== radlib/net/rtcp (experimental)
+const SDESCNAME = 1
+const SDESEmail = 3
+const SDESEnd = 0
+const SDESName = 2
+const SDESTool = 6
+const TypeAPP = 204
+const TypeBYE = 203
+const TypePSFB = 206
+const TypeRR = 201
+const TypeRTPFB = 205
+const TypeSDES = 202
+const TypeSR = 200
+var ErrMalformed = errors.New("rtcp: malformed packet")
+var ErrShort = errors.New("rtcp: packet too short")
+var ErrVersion = errors.New("rtcp: not version 2")
+func Marshal(pkts ...Packet) ([]byte, error)
+func NTPTime(t time.Time) uint64
+func NewBandwidthEstimator(initial, min, max int) *BandwidthEstimator
+func NewCNAME(ssrc uint32, cname string) *SourceDescription
+func NewNACK(sender, media uint32, lost []uint16) *TransportLayerNACK
+func NewReceiverStats(ssrc uint32, clockRate uint32) *ReceiverStats
+func NewRetransmitBuffer(size int) *RetransmitBuffer
+func NewTWCCRecorder(senderSSRC, mediaSSRC uint32) *TWCCRecorder
+func TimeFromNTP(ntp uint64) time.Time
+func Unmarshal(b []byte) ([]Packet, error)
+type BandwidthEstimator struct
+func (e *BandwidthEstimator) OnFeedback(fb *TransportCC, now time.Time)
+func (e *BandwidthEstimator) OnSent(seq uint16, size int, at time.Time)
+func (e *BandwidthEstimator) TargetBitrate() int
+type FIREntry struct
+field FIREntry.SSRC uint32
+field FIREntry.SequenceNumber uint8
+type FullIntraRequest struct
+func (p *FullIntraRequest) DestinationSSRC() []uint32
+field FullIntraRequest.FIR []FIREntry
+func (p *FullIntraRequest) Marshal() ([]byte, error)
+field FullIntraRequest.MediaSSRC uint32
+field FullIntraRequest.SenderSSRC uint32
+type Goodbye struct
+func (p *Goodbye) DestinationSSRC() []uint32
+func (p *Goodbye) Marshal() ([]byte, error)
+field Goodbye.Reason string
+field Goodbye.Sources []uint32
+type NACKGenerator struct
+field NACKGenerator.MaxAge int
+field NACKGenerator.MaxRetries int
+func (g *NACKGenerator) Missing(now time.Time) []uint16
+func (g *NACKGenerator) Received(seq uint16)
+field NACKGenerator.RetryInterval time.Duration
+type NACKPair struct
+field NACKPair.LostPackets uint16
+field NACKPair.PacketID uint16
+type Packet interface
+method Packet.DestinationSSRC() []uint32
+method Packet.Marshal() ([]byte, error)
+type PictureLossIndication struct
+func (p *PictureLossIndication) DestinationSSRC() []uint32
+func (p *PictureLossIndication) Marshal() ([]byte, error)
+field PictureLossIndication.MediaSSRC uint32
+field PictureLossIndication.SenderSSRC uint32
+type REMB struct
+field REMB.Bitrate uint64
+func (p *REMB) DestinationSSRC() []uint32
+func (p *REMB) Marshal() ([]byte, error)
+field REMB.SSRCs []uint32
+field REMB.SenderSSRC uint32
+type RawPacket struct
+field RawPacket.Data []byte
+func (p *RawPacket) DestinationSSRC() []uint32
+func (p *RawPacket) Marshal() ([]byte, error)
+func (p *RawPacket) String() string
+func (p *RawPacket) Type() uint8
+type ReceiverReport struct
+func (p *ReceiverReport) DestinationSSRC() []uint32
+func (p *ReceiverReport) Marshal() ([]byte, error)
+field ReceiverReport.Reports []ReceptionReport
+field ReceiverReport.SSRC uint32
+type ReceiverStats struct
+func (s *ReceiverStats) Received(seq uint16, rtpTime uint32, arrival time.Time)
+func (s *ReceiverStats) Report(now time.Time) (r ReceptionReport, ok bool)
+func (s *ReceiverStats) SenderReport(sr *SenderReport, arrival time.Time)
+type ReceptionReport struct
+field ReceptionReport.Delay uint32
+field ReceptionReport.FractionLost uint8
+field ReceptionReport.Jitter uint32
+field ReceptionReport.LastSenderReport uint32
+field ReceptionReport.LastSequence uint32
+func (r *ReceptionReport) RoundTripTime(arrival time.Time) time.Duration
+field ReceptionReport.SSRC uint32
+field ReceptionReport.TotalLost int32
+type RetransmitBuffer struct
+func (b *RetransmitBuffer) Add(seq uint16, pkt []byte)
+func (b *RetransmitBuffer) Get(seq uint16) ([]byte, bool)
+type SDESChunk struct
+field SDESChunk.Items []SDESItem
+field SDESChunk.SSRC uint32
+type SDESItem struct
+field SDESItem.Text string
+field SDESItem.Type uint8
+type SenderReport struct
+func (p *SenderReport) DestinationSSRC() []uint32
+func (p *SenderReport) Marshal() ([]byte, error)
+field SenderReport.NTPTime uint64
+field SenderReport.OctetCount uint32
+field SenderReport.PacketCount uint32
+field SenderReport.ProfileExtensions []byte
+field SenderReport.RTPTime uint32
+field SenderReport.Reports []ReceptionReport
+field SenderReport.SSRC uint32
+type SourceDescription struct
+func (p *SourceDescription) CNAME(ssrc uint32) (string, bool)
+field SourceDescription.Chunks []SDESChunk
+func (p *SourceDescription) DestinationSSRC() []uint32
+func (p *SourceDescription) Marshal() ([]byte, error)
+type TWCCPacket struct
+field TWCCPacket.Arrival time.Duration
+field TWCCPacket.Received bool
+field TWCCPacket.Sequence uint16
+type TWCCRecorder struct
+func (r *TWCCRecorder) Feedback() []*TransportCC
+func (r *TWCCRecorder) Record(seq uint16, arrival time.Time)
+type TransportCC struct
+func (p *TransportCC) DestinationSSRC() []uint32
+field TransportCC.FeedbackCount uint8
+func (p *TransportCC) Marshal() ([]byte, error)
+field TransportCC.MediaSSRC uint32
+field TransportCC.Packets []TWCCPacket
+func (p *TransportCC) ReferenceDuration() time.Duration
+field TransportCC.ReferenceTime int32
+field TransportCC.SenderSSRC uint32
+type TransportLayerNACK struct
+func (p *TransportLayerNACK) DestinationSSRC() []uint32
+func (p *TransportLayerNACK) Marshal() ([]byte, error)
+field TransportLayerNACK.MediaSSRC uint32
+field TransportLayerNACK.Nacks []NACKPair
+field TransportLayerNACK.SenderSSRC uint32
+func (p *TransportLayerNACK) Sequences() []uint16
+
+== radlib/net/rtp (experimental)
+const DefaultJitterMaxDelay = 400 * time.Millisecond
+const DefaultJitterMinDelay = 20 * time.Millisecond
+const HeaderSize = 12
+const ProfileOneByte uint16 = 0xBEDE
+const ProfileTwoByte uint16 = 0x1000
+var ErrBadPayload = errors.New("rtp: malformed payload")
+var ErrExtID = errors.New("rtp: bad header extension id")
+var ErrShort = errors.New("rtp: packet too short")
+var ErrVersion = errors.New("rtp: not RTP version 2")
+func IsRTCP(b []byte) bool
+func NewJitterBuffer(clockRate uint32) *JitterBuffer
+func NewPacketizer(mtu int, pt uint8, ssrc uint32, p Payloader, clockRate uint32) *Packetizer
+func NewSampleBuilder(d Depacketizer, clockRate uint32, maxDelay time.Duration) *SampleBuilder
+func RTXDecode(r *Packet, ssrc uint32, pt uint8) (*Packet, error)
+func RTXEncode(p *Packet, rtxSSRC uint32, rtxPT uint8, rtxSeq uint16) *Packet
+func SeqDiff(a, b uint16) int
+func SeqLess(a, b uint16) bool
+func SplitAnnexB(b []byte) [][]byte
+type Depacketizer interface
+method Depacketizer.Depacketize(payload []byte) ([]byte, error)
+method Depacketizer.IsPartitionHead(payload []byte) bool
+method Depacketizer.IsPartitionTail(marker bool, payload []byte) bool
+type Extension struct
+field Extension.ID uint8
+field Extension.Payload []byte
+type H264Depacketizer struct
+func (d *H264Depacketizer) Depacketize(p []byte) ([]byte, error)
+func (d *H264Depacketizer) IsPartitionHead(p []byte) bool
+func (d *H264Depacketizer) IsPartitionTail(marker bool, _ []byte) bool
+type H264Payloader struct
+field H264Payloader.DisableSTAPA bool
+func (h *H264Payloader) Payload(mtu int, frame []byte) [][]byte
+type Header struct
+func (h *Header) AppendMarshal(b []byte) ([]byte, error)
+field Header.CSRC []uint32
+func (h *Header) DelExtension(id uint8)
+field Header.Extension bool
+field Header.ExtensionData []byte
+field Header.ExtensionProfile uint16
+field Header.Extensions []Extension
+func (h *Header) GetExtension(id uint8) ([]byte, bool)
+field Header.Marker bool
+func (h *Header) MarshalSize() int
+field Header.Padding bool
+field Header.PayloadType uint8
+field Header.SSRC uint32
+field Header.SequenceNumber uint16
+func (h *Header) SetExtension(id uint8, payload []byte) error
+field Header.Timestamp uint32
+type JitterBuffer struct
+func (j *JitterBuffer) Delay() time.Duration
+func (j *JitterBuffer) Jitter() time.Duration
+func (j *JitterBuffer) Len() int
+field JitterBuffer.Lost int
+field JitterBuffer.MaxDelay time.Duration
+field JitterBuffer.MinDelay time.Duration
+func (j *JitterBuffer) Pop(now time.Time) *Packet
+func (j *JitterBuffer) Push(p *Packet, arrival time.Time)
+type OpusDepacketizer struct
+func (OpusDepacketizer) Depacketize(p []byte) ([]byte, error)
+func (OpusDepacketizer) IsPartitionHead([]byte) bool
+func (OpusDepacketizer) IsPartitionTail(bool, []byte) bool
+type OpusPayloader struct
+func (OpusPayloader) Payload(mtu int, frame []byte) [][]byte
+type Packet struct
+func (p *Packet) AppendMarshal(b []byte) ([]byte, error)
+func (p *Packet) Clone() *Packet
+embedded Packet.Header Header
+func (p *Packet) Marshal() []byte
+func (p *Packet) MarshalSize() int
+field Packet.PaddingSize uint8
+field Packet.Payload []byte
+func (p *Packet) String() string
+func (p *Packet) Unmarshal(b []byte) error
+type Packetizer struct
+field Packetizer.ClockRate uint32
+field Packetizer.Extensions []Extension
+field Packetizer.MTU int
+func (z *Packetizer) Packetize(frame []byte, samples uint32) []*Packet
+field Packetizer.PayloadType uint8
+field Packetizer.Payloader Payloader
+field Packetizer.SSRC uint32
+field Packetizer.Sequence uint16
+field Packetizer.Timestamp uint32
+type Payloader interface
+method Payloader.Payload(mtu int, frame []byte) [][]byte
+type Sample struct
+field Sample.Data []byte
+field Sample.Dropped int
+field Sample.Duration time.Duration
+field Sample.Packets []*Packet
+field Sample.Timestamp uint32
+type SampleBuilder struct
+func (s *SampleBuilder) Pop() *Sample
+func (s *SampleBuilder) Push(p *Packet)
+type Unwrapper struct
+func (u *Unwrapper) Unwrap(seq uint16) int64
+type VP8Depacketizer struct
+func (d *VP8Depacketizer) Depacketize(p []byte) ([]byte, error)
+func (d *VP8Depacketizer) IsPartitionHead(p []byte) bool
+func (d *VP8Depacketizer) IsPartitionTail(marker bool, _ []byte) bool
+field VP8Depacketizer.KeyFrame bool
+field VP8Depacketizer.PictureID int
+type VP8Payloader struct
+func (v *VP8Payloader) Payload(mtu int, frame []byte) [][]byte
+
+== radlib/net/sftp
+const AttrACModTime = 0x8
+const AttrExtended = 0x80000000
+const AttrPermissions = 0x4
+const AttrSize = 0x1
+const AttrUIDGID = 0x2
+const FlagAppend = 0x04
+const FlagCreate = 0x08
+const FlagExcl = 0x20
+const FlagRead = 0x01
+const FlagTrunc = 0x10
+const FlagWrite = 0x02
+const StatusBadMessage = 5
+const StatusConnectionLost = 7
+const StatusEOF = 1
+const StatusFailure = 4
+const StatusNoConnection = 6
+const StatusNoSuchFile = 2
+const StatusOK = 0
+const StatusOpUnsupported = 8
+const StatusPermissionDenied = 3
+func NewClient(rw io.ReadWriteCloser) (*Client, error)
+func NewClientContext(ctx context.Context, rw io.ReadWriteCloser) (*Client, error)
+type Attrs struct
+field Attrs.Atime uint32
+field Attrs.Flags uint32
+field Attrs.GID uint32
+func (a *Attrs) IsDir() bool
+func (a *Attrs) IsRegular() bool
+field Attrs.Mtime uint32
+field Attrs.Perm uint32
+field Attrs.Size uint64
+field Attrs.UID uint32
+type Client struct
+func (c *Client) Close() error
+func (c *Client) CloseHandle(h string) error
+func (c *Client) CloseHandleContext(ctx context.Context, h string) error
+func (c *Client) Download(h string, off uint64, limit int64, w io.Writer) (int64, error)
+func (c *Client) DownloadContext(ctx context.Context, h string, off uint64, limit int64, w io.Writer) (int64, error)
+field Client.Ext map[string]string
+func (c *Client) Extended(name string, body []byte) ([]byte, error)
+func (c *Client) ExtendedContext(ctx context.Context, name string, body []byte) ([]byte, error)
+func (c *Client) Fstat(h string) (*Attrs, error)
+func (c *Client) FstatContext(ctx context.Context, h string) (*Attrs, error)
+func (c *Client) Lstat(p string) (*Attrs, error)
+func (c *Client) LstatContext(ctx context.Context, p string) (*Attrs, error)
+func (c *Client) Mkdir(p string, perm uint32) error
+func (c *Client) MkdirContext(ctx context.Context, p string, perm uint32) error
+func (c *Client) Open(p string, flags uint32, a *Attrs) (string, error)
+func (c *Client) OpenContext(ctx context.Context, p string, flags uint32, a *Attrs) (string, error)
+func (c *Client) OpenDir(p string) (string, error)
+func (c *Client) OpenDirContext(ctx context.Context, p string) (string, error)
+func (c *Client) ReadAt(h string, off uint64, n uint32) ([]byte, error)
+func (c *Client) ReadAtContext(ctx context.Context, h string, off uint64, n uint32) ([]byte, error)
+func (c *Client) ReadDir(h string) ([]DirEntry, error)
+func (c *Client) ReadDirContext(ctx context.Context, h string) ([]DirEntry, error)
+func (c *Client) ReadLink(p string) (string, error)
+func (c *Client) ReadLinkContext(ctx context.Context, p string) (string, error)
+func (c *Client) RealPath(p string) (string, error)
+func (c *Client) RealPathContext(ctx context.Context, p string) (string, error)
+func (c *Client) Remove(p string) error
+func (c *Client) RemoveContext(ctx context.Context, p string) error
+func (c *Client) Rename(from, to string) error
+func (c *Client) RenameContext(ctx context.Context, from, to string) error
+func (c *Client) Rmdir(p string) error
+func (c *Client) RmdirContext(ctx context.Context, p string) error
+func (c *Client) SetStat(p string, a *Attrs) error
+func (c *Client) SetStatContext(ctx context.Context, p string, a *Attrs) error
+func (c *Client) Stat(p string) (*Attrs, error)
+func (c *Client) StatContext(ctx context.Context, p string) (*Attrs, error)
+func (c *Client) Symlink(target, link string) error
+func (c *Client) SymlinkContext(ctx context.Context, target, link string) error
+func (c *Client) Upload(h string, off uint64, r io.Reader) (int64, error)
+func (c *Client) UploadContext(ctx context.Context, h string, off uint64, r io.Reader) (int64, error)
+field Client.Version uint32
+type DirEntry struct
+field DirEntry.Attrs Attrs
+field DirEntry.LongName string
+field DirEntry.Name string
+type StatusError struct
+field StatusError.Code uint32
+func (e *StatusError) Error() string
+func (e *StatusError) Is(target error) bool
+field StatusError.Msg string
+
+== radlib/net/socks
+const DefaultPort = 1080
+var ErrAuth = errors.New("socks: proxy authentication failed")
+var ErrHandshake = errors.New("socks: proxy handshake failed")
+var ErrUnsupportedScheme = errors.New("socks: unsupported proxy scheme")
+func NewDialer(proxy *url.URL, opt *Options) (*Dialer, error)
+type Dialer struct
+func (d *Dialer) DialContext(ctx context.Context, network, addr string) (net.Conn, error)
+type Options struct
+field Options.Dial func(ctx context.Context, network, addr string) (net.Conn, error)
+field Options.LookupIP func(ctx context.Context, network, host string) ([]net.IP, error)
+type ReplyError struct
+field ReplyError.Code int
+func (e *ReplyError) Error() string
+func (e *ReplyError) Is(target error) bool
+field ReplyError.Version int
+type Server struct  (experimental)
+field Server.Dial func(ctx context.Context, network, addr string) (net.Conn, error)  (experimental)
+field Server.HandshakeTimeout time.Duration  (experimental)
+func (s *Server) Serve(ln net.Listener) error  (experimental)
+func (s *Server) ServeConn(c net.Conn) error  (experimental)
+
+== radlib/net/srtp (experimental)
+const AEAD_AES_128_GCM Profile = 0x0007
+const AEAD_AES_256_GCM Profile = 0x0008
+const AES128_CM_HMAC_SHA1_32 Profile = 0x0002
+const AES128_CM_HMAC_SHA1_80 Profile = 0x0001
+var ErrAuth = errors.New("srtp: authentication failed")
+var ErrBadKey = errors.New("srtp: wrong master key or salt length")
+var ErrBadProfile = errors.New("srtp: unsupported protection profile")
+var ErrIndexLimit = errors.New("srtp: packet index exhausted; rekey")
+var ErrReplay = errors.New("srtp: replayed or too old packet")
+var ErrShort = errors.New("srtp: packet too short")
+func KeyingMaterialLen(p Profile) int
+func NewContext(p Profile, masterKey, masterSalt []byte) (*Context, error)
+func SplitKeys(p Profile, ekm []byte, isClient bool) (localKey, localSalt, remoteKey, remoteSalt []byte)
+type Context struct
+func (c *Context) DecryptRTCP(dst, packet []byte) ([]byte, error)
+func (c *Context) DecryptRTP(dst, packet []byte) ([]byte, error)
+func (c *Context) EncryptRTCP(dst, packet []byte) ([]byte, error)
+func (c *Context) EncryptRTP(dst, packet []byte) ([]byte, error)
+func (c *Context) Profile() Profile
+func (c *Context) ROC(ssrc uint32) uint32
+func (c *Context) SetROC(ssrc, roc uint32)
+func (c *Context) SetReplayWindow(n int)
+type Profile uint16
+func (p Profile) KeyLen() int
+func (p Profile) SaltLen() int
+func (p Profile) String() string
+
+== radlib/net/sse
+const DefaultMaxEventSize = 16 << 20
+const DefaultMaxLineLength = 1 << 20
+const DefaultMaxTooLargeRetries = 3
+var ErrInvalidField
+var ErrLineTooLong error = lineTooLong{}
+var ErrTooLarge = errors.New("sse: event too large")
+func AppendEvent(b []byte, ev Event) ([]byte, error)
+func NewDecoder(r io.Reader) *Decoder
+func NewStreamWriter(w io.Writer) *Writer
+func NewWriter(w http.ResponseWriter) (*Writer, error)
+type Client struct
+field Client.HTTPClient *http.Client
+field Client.Header http.Header
+field Client.LastEventID string
+field Client.MaxEventSize int
+field Client.MaxLineLength int
+field Client.MaxTooLargeRetries int
+field Client.OnReconnect func(err error, delay time.Duration)
+field Client.Retry time.Duration
+func (c *Client) Stream(ctx context.Context, url string, fn func(Event) error) error
+type Decoder struct
+func (d *Decoder) LastEventID() string
+func (d *Decoder) Next() (Event, error)
+func (d *Decoder) Retry() time.Duration
+func (d *Decoder) SetLastEventID(id string)
+func (d *Decoder) SetMaxEventSize(n int)
+func (d *Decoder) SetMaxLineLength(n int)
+type Event struct
+field Event.Data string
+field Event.ID string
+field Event.Retry time.Duration
+field Event.Type string
+type ResponseError struct
+field ResponseError.ContentType string
+func (e *ResponseError) Error() string
+field ResponseError.StatusCode int
+type Writer struct
+func (w *Writer) Comment(text string) error
+func (w *Writer) Send(ev Event) error
+
+== radlib/net/ssh
+var ErrBadPassphrase = errors.New("ssh: wrong passphrase for private key")
+var ErrKeyRevoked = errors.New("ssh: host key is revoked in known_hosts")
+var ErrPassphraseRequired
+func DefaultHostKeyAlgorithms() []string
+func Dial(ctx context.Context, network, addr string, cfg *ClientConfig) (*Client, error)
+func DialAgent(sock string) (*Agent, error)
+func DialHost(ctx context.Context, conf *Config, host string, clientConfig func(HostConfig) (*ClientConfig, error)) (*Client, error)
+func FingerprintMD5(k PublicKey) string
+func FingerprintSHA256(k PublicKey) string
+func KeyboardInteractive(f KeyboardInteractiveChallenge) AuthMethod
+func KnownHostsLine(host string, port int, key PublicKey) string
+func LoadConfig(path string) (*Config, error)
+func LoadKnownHosts(files ...string) (*KnownHosts, error)
+func MarshalAuthorizedKey(k PublicKey) string
+func NewClient(conn net.Conn, addr string, cfg *ClientConfig) (*Client, error)
+func NewClientContext(ctx context.Context, conn net.Conn, addr string, cfg *ClientConfig) (*Client, error)
+func NewPublicKey(k crypto.PublicKey) (PublicKey, error)
+func NewSigner(k crypto.Signer) (Signer, error)
+func ParseAuthorizedKey(line string) (PublicKey, error)
+func ParseConfig(r io.Reader) (*Config, error)
+func ParsePrivateKey(data, passphrase []byte) (Signer, error)
+func ParsePublicKey(blob []byte) (PublicKey, error)
+func Password(p string) AuthMethod
+func PublicKeys(s ...Signer) AuthMethod
+func PublicKeysCallback(f func() ([]Signer, error)) AuthMethod
+type Agent struct
+func (a *Agent) Close() error
+func (a *Agent) Signers() ([]Signer, error)
+type AuthError struct
+field AuthError.Allowed []string
+func (e *AuthError) Error() string
+field AuthError.Tried []string
+type AuthMethod interface
+type Channel struct
+func (ch *Channel) Close() error
+func (ch *Channel) CloseWrite() error
+func (ch *Channel) Exec(cmd string) error
+func (ch *Channel) ExecContext(ctx context.Context, cmd string) error
+func (ch *Channel) Read(p []byte) (int, error)
+func (ch *Channel) ReadContext(ctx context.Context, p []byte) (int, error)
+func (ch *Channel) Stderr() io.Reader
+func (ch *Channel) Subsystem(name string) error
+func (ch *Channel) SubsystemContext(ctx context.Context, name string) error
+func (ch *Channel) Wait() (int, error)
+func (ch *Channel) WaitContext(ctx context.Context) (int, error)
+func (ch *Channel) Write(p []byte) (int, error)
+func (ch *Channel) WriteContext(ctx context.Context, p []byte) (int, error)
+type Client struct
+func (c *Client) Close() error
+func (c *Client) Dial(ctx context.Context, network, addr string) (net.Conn, error)
+func (c *Client) DialClient(ctx context.Context, addr string, cfg *ClientConfig) (*Client, error)
+func (c *Client) HostKey() []byte
+func (c *Client) Info() HandshakeInfo
+func (c *Client) Listen(ctx context.Context, network, addr string) (net.Listener, error)
+func (c *Client) OpenSession() (*Channel, error)
+func (c *Client) OpenSessionContext(ctx context.Context) (*Channel, error)
+type ClientConfig struct
+field ClientConfig.Auth []AuthMethod
+field ClientConfig.BannerCallback func(string)
+field ClientConfig.ClientVersion string
+field ClientConfig.HostKeyAlgorithms []string
+field ClientConfig.HostKeyCallback func(hostname string, remote net.Addr, key PublicKey) error
+field ClientConfig.Logf func(format string, args ...any)
+field ClientConfig.User string
+type Config struct
+func (c *Config) Lookup(host string) HostConfig
+type DisconnectError struct
+func (e *DisconnectError) Error() string
+field DisconnectError.Message string
+field DisconnectError.Reason uint32
+type HandshakeInfo struct
+field HandshakeInfo.CipherCS string
+field HandshakeInfo.CipherSC string
+field HandshakeInfo.HostKey string
+field HandshakeInfo.Kex string
+field HandshakeInfo.MACCS string
+field HandshakeInfo.MACSC string
+field HandshakeInfo.ServerVersion string
+type HostConfig struct
+func (h HostConfig) Addr() string
+field HostConfig.Host string
+field HostConfig.HostName string
+field HostConfig.IdentityFiles []string
+field HostConfig.Port int
+field HostConfig.ProxyJump string
+field HostConfig.User string
+type KeyMismatchError struct
+func (e *KeyMismatchError) Error() string
+field KeyMismatchError.File string
+field KeyMismatchError.Host string
+field KeyMismatchError.Line int
+type KeyUnknownError struct
+func (e *KeyUnknownError) Error() string
+field KeyUnknownError.Host string
+type KeyboardInteractiveChallenge func(name, instruction string, prompts []string, echo []bool) ([]string, error)
+type KnownHosts struct
+func (k *KnownHosts) Algorithms(host string, port int) []string
+func (k *KnownHosts) Check(host string, port int, key PublicKey) error
+func (k *KnownHosts) HostKeyCallback() func(hostname string, remote net.Addr, key PublicKey) error
+func (k *KnownHosts) Keys(host string, port int) []PublicKey
+type PublicKey interface
+method PublicKey.Marshal() []byte
+method PublicKey.Type() string
+method PublicKey.Verify(data, sig []byte) error
+type Signer interface
+method Signer.PublicKey() PublicKey
+method Signer.Sign(data []byte, algo string) ([]byte, error)
+
+== radlib/net/stun (experimental)
+const AttrAlternateDomain AttrType = 0x8003
+const AttrAlternateServer AttrType = 0x8023
+const AttrChannelNumber AttrType = 0x000C
+const AttrData AttrType = 0x0013
+const AttrDontFragment AttrType = 0x001A
+const AttrErrorCode AttrType = 0x0009
+const AttrEvenPort AttrType = 0x0018
+const AttrFingerprint AttrType = 0x8028
+const AttrICEControlled AttrType = 0x8029
+const AttrICEControlling AttrType = 0x802A
+const AttrLifetime AttrType = 0x000D
+const AttrMappedAddress AttrType = 0x0001
+const AttrMessageIntegrity AttrType = 0x0008
+const AttrMessageIntegritySHA256 AttrType = 0x001C
+const AttrNonce AttrType = 0x0015
+const AttrOtherAddress AttrType = 0x802C
+const AttrPasswordAlgorithm AttrType = 0x001D
+const AttrPasswordAlgorithms AttrType = 0x8002
+const AttrPriority AttrType = 0x0024
+const AttrRealm AttrType = 0x0014
+const AttrRequestedAddressFamily AttrType = 0x0017
+const AttrRequestedTransport AttrType = 0x0019
+const AttrReservationToken AttrType = 0x0022
+const AttrResponseOrigin AttrType = 0x802B
+const AttrSoftware AttrType = 0x8022
+const AttrUnknownAttributes AttrType = 0x000A
+const AttrUseCandidate AttrType = 0x0025
+const AttrUserhash AttrType = 0x001E
+const AttrUsername AttrType = 0x0006
+const AttrXORMappedAddress AttrType = 0x0020
+const AttrXORPeerAddress AttrType = 0x0012
+const AttrXORRelayedAddress AttrType = 0x0016
+const ClassError Class = 3
+const ClassIndication Class = 1
+const ClassRequest Class = 0
+const ClassSuccess Class = 2
+const CodeAddressFamilyNotSupp = 440
+const CodeAllocationMismatch = 437
+const CodeAllocationQuotaReached = 486
+const CodeBadRequest = 400
+const CodeForbidden = 403
+const CodeInsufficientCapacity = 508
+const CodePeerAddressFamilyMismatch = 443
+const CodeRoleConflict = 487
+const CodeServerError = 500
+const CodeStaleNonce = 438
+const CodeTryAlternate = 300
+const CodeUnauthorized = 401
+const CodeUnknownAttribute = 420
+const CodeUnsupportedTransport = 442
+const CodeWrongCredentials = 441
+const HeaderSize = 20
+const MagicCookie = 0x2112A442
+const MethodAllocate Method = 0x003
+const MethodBinding Method = 0x001
+const MethodChannelBind Method = 0x009
+const MethodCreatePermission Method = 0x008
+const MethodData Method = 0x007
+const MethodRefresh Method = 0x004
+const MethodSend Method = 0x006
+var BindingError = Type{MethodBinding, ClassError}
+var BindingIndication = Type{MethodBinding, ClassIndication}
+var BindingRequest = Type{MethodBinding, ClassRequest}
+var BindingSuccess = Type{MethodBinding, ClassSuccess}
+var ErrAttributeAfterMI = errors.New("stun: attribute after message integrity")
+var ErrFingerprint = errors.New("stun: fingerprint mismatch")
+var ErrIntegrity = errors.New("stun: message integrity check failed")
+var ErrMalformed = errors.New("stun: malformed message")
+var ErrNoAttribute = errors.New("stun: attribute not found")
+var ErrNotSTUN = errors.New("stun: not a STUN message")
+var ErrTimeout = errors.New("stun: transaction timed out")
+func Discover(ctx context.Context, server string) (netip.AddrPort, error)
+func IsMessage(b []byte) bool
+func LongTermKey(username, realm, password string) []byte
+func LongTermKeySHA256(username, realm, password string) []byte
+func MessageLength(b []byte) (int, bool)
+func New(t Type, tid [12]byte) *Builder
+func NewClient(conn net.PacketConn) *Client
+func NewRequest(m Method) *Builder
+func NewResponse(req *Message, c Class) *Builder
+func NewTransactionID() (id [12]byte)
+func Parse(b []byte) (*Message, error)
+func Serve(conn net.PacketConn) error
+type AttrType uint16
+func (t AttrType) Required() bool
+type Attribute struct
+field Attribute.Type AttrType
+field Attribute.Value []byte
+type Builder struct
+func (b *Builder) Add(t AttrType, v []byte) *Builder
+func (b *Builder) AddAddress(t AttrType, a netip.AddrPort) *Builder
+func (b *Builder) AddChannelNumber(n uint16) *Builder
+func (b *Builder) AddError(code int, reason string) *Builder
+func (b *Builder) AddFingerprint() *Builder
+func (b *Builder) AddFlag(t AttrType) *Builder
+func (b *Builder) AddIntegrity(key []byte) *Builder
+func (b *Builder) AddIntegritySHA256(key []byte) *Builder
+func (b *Builder) AddRequestedTransport(proto byte) *Builder
+func (b *Builder) AddString(t AttrType, s string) *Builder
+func (b *Builder) AddUint32(t AttrType, v uint32) *Builder
+func (b *Builder) AddUint64(t AttrType, v uint64) *Builder
+func (b *Builder) AddXORAddress(t AttrType, a netip.AddrPort) *Builder
+func (b *Builder) Bytes() []byte
+func (b *Builder) Message() *Message
+type Class uint8
+func (c Class) String() string
+type Client struct
+func (c *Client) Bind(ctx context.Context, server net.Addr) (netip.AddrPort, error)
+func (c *Client) Close() error
+func (c *Client) Do(ctx context.Context, server net.Addr, req []byte) (*Message, error)
+func (c *Client) Transactor() *Transactor
+type ErrorCode struct
+field ErrorCode.Code int
+func (e *ErrorCode) Error() string
+field ErrorCode.Reason string
+type Message struct
+func (m *Message) Address(t AttrType) (netip.AddrPort, error)
+field Message.Attributes []Attribute
+func (m *Message) CheckFingerprint() error
+func (m *Message) CheckIntegrity(key []byte) error
+func (m *Message) Clone() *Message
+func (m *Message) Covered() []Attribute
+func (m *Message) Error() (*ErrorCode, error)
+func (m *Message) Get(t AttrType) ([]byte, bool)
+func (m *Message) Has(t AttrType) bool
+func (m *Message) MappedAddress() (netip.AddrPort, error)
+field Message.Raw []byte
+func (m *Message) String(t AttrType) (string, bool)
+field Message.TransactionID [12]byte
+field Message.Type Type
+func (m *Message) Uint32(t AttrType) (uint32, error)
+func (m *Message) Uint64(t AttrType) (uint64, error)
+func (m *Message) XORAddress(t AttrType) (netip.AddrPort, error)
+type Method uint16
+func (m Method) String() string
+type Transactor struct
+func (t *Transactor) Deliver(m *Message) bool
+func (t *Transactor) Do(ctx context.Context, req []byte, send func([]byte) error) (*Message, error)
+field Transactor.RTO time.Duration
+field Transactor.Rc int
+field Transactor.Rm int
+type Type struct
+field Type.Class Class
+field Type.Method Method
+func (t Type) String() string
+
+== radlib/net/sysproxy (experimental)
+const DefaultTimeout = 2 * time.Second
+const SourceEnvironment Source = "environment"
+const SourceGNOME Source = "gnome"
+const SourceKDE Source = "kde"
+const SourceMacOS Source = "macos"
+const SourceNone Source = ""
+const SourcePortal Source = "portal"
+const SourceWindows Source = "windows"
+func New(ctx context.Context, opt *Options) *Resolver
+type Options struct
+field Options.Timeout time.Duration
+type Resolver struct
+func (r *Resolver) Close() error
+func (r *Resolver) Proxy(req *http.Request) (*url.URL, error)
+func (r *Resolver) Status() Status
+type Source string
+type Status struct
+field Status.PACURL string
+field Status.Source Source
+field Status.UnresolvedPAC bool
+
+== radlib/net/turn (experimental)
+var ErrAuth = errors.New("turn: authentication failed")
+var ErrClosed = errors.New("turn: allocation closed")
+func Allocate(ctx context.Context, cfg Config) (*Relay, error)
+type Config struct
+field Config.Conn net.Conn
+field Config.Lifetime time.Duration
+field Config.Network string
+field Config.PacketConn net.PacketConn
+field Config.Password string
+field Config.Server string
+field Config.Software string
+field Config.TLSConfig *tls.Config
+field Config.Username string
+type Relay struct
+func (r *Relay) Close() error
+func (r *Relay) CreatePermission(ctx context.Context, peer netip.Addr) error
+func (r *Relay) LocalAddr() net.Addr
+func (r *Relay) MappedAddr() netip.AddrPort
+func (r *Relay) ReadFrom(p []byte) (int, net.Addr, error)
+func (r *Relay) RelayedAddr() netip.AddrPort
+func (r *Relay) ServerAddr() net.Addr
+func (r *Relay) SetDeadline(t time.Time) error
+func (r *Relay) SetReadDeadline(t time.Time) error
+func (r *Relay) SetWriteDeadline(t time.Time) error
+func (r *Relay) WriteTo(p []byte, addr net.Addr) (int, error)
+
+== radlib/net/url
+const HostDomain HostKind
+const HostEmpty HostKind
+const HostIPv4 HostKind
+const HostIPv6 HostKind
+const HostOpaque HostKind
+var C0ControlSet
+var ComponentSet = makeSet(UserinfoSet, "$%&+,")
+var ErrInvalid = errors.New("url: invalid URL")
+var FormSet = makeSet(ComponentSet, "!'()~")
+var FragmentSet = makeSet(C0ControlSet, " \"<>`")
+var PathSet = makeSet(QuerySet, "?^`{}")
+var QuerySet = makeSet(C0ControlSet, " \"#<>")
+var SpecialQuerySet = makeSet(QuerySet, "'")
+var UserinfoSet = makeSet(PathSet, "/:;=@[\\]|")
+func DefaultPort(scheme string) int
+func DomainToASCII(domain string, beStrict bool) (string, error)
+func DomainToUnicode(domain string) string
+func IsSpecialScheme(scheme string) bool
+func Parse(input string) (*URL, error)
+func ParseHost(input string, opaque bool) (Host, error)
+func ParseQuery(s string) Params
+func ParseRef(input string, base *URL) (*URL, error)
+func PercentDecode(s string) []byte
+func PercentEncode(s string, set *EncodeSet) string
+type EncodeSet struct
+type Host struct
+field Host.IPv4 uint32
+field Host.IPv6 [8]uint16
+field Host.Kind HostKind
+field Host.Name string
+func (h *Host) String() string
+type HostKind uint8
+type Param struct
+field Param.Name string
+field Param.Value string
+type Params []Param
+func (ps *Params) Append(name, value string)
+func (ps *Params) Delete(name string)
+func (ps Params) Get(name string) (string, bool)
+func (ps Params) GetAll(name string) []string
+func (ps Params) Has(name string) bool
+func (ps *Params) Set(name, value string)
+func (ps Params) Sort()
+func (ps Params) String() string
+type URL struct
+func (u *URL) Clone() *URL
+field URL.Fragment *string
+func (u *URL) Hash() string
+field URL.Host *Host
+func (u *URL) HostPort() string
+func (u *URL) Hostname() string
+func (u *URL) Href() string
+field URL.Opaque bool
+func (u *URL) Origin() string
+field URL.Password string
+field URL.Path []string
+func (u *URL) Pathname() string
+field URL.Port int
+func (u *URL) PortString() string
+func (u *URL) Protocol() string
+field URL.Query *string
+field URL.QueryEncoder func(string) []byte
+func (u *URL) Resolve(ref string) (*URL, error)
+field URL.Scheme string
+func (u *URL) Search() string
+func (u *URL) SearchParams() Params
+func (u *URL) SetHash(v string)
+func (u *URL) SetHostPort(v string)
+func (u *URL) SetHostname(v string)
+func (u *URL) SetHref(href string) error
+func (u *URL) SetPassword(v string)
+func (u *URL) SetPathname(v string)
+func (u *URL) SetPort(v string)
+func (u *URL) SetProtocol(v string)
+func (u *URL) SetSearch(v string)
+func (u *URL) SetSearchParams(ps Params)
+func (u *URL) SetUsername(v string)
+func (u *URL) String() string
+func (u *URL) StringNoFragment() string
+field URL.Username string
+
+== radlib/net/webdav
+const DefaultFSTimeout = 60 * time.Second
+const DefaultMaxDepth = 64
+const DefaultMaxPropSize = 16 << 20
+const DefaultMaxRedirects = 10
+const DefaultMaxResponseSize = 64 << 20
+const DefaultMaxResponses = 100000
+const Depth0 Depth = 0
+const Depth1 Depth = 1
+const DepthInfinity Depth = -1
+const NS = davxml.NSDAV
+var ErrBadResponse = errors.New("webdav: bad response")
+var ErrExists error = &davError{"webdav: already exists", fs.ErrExist}
+var ErrForbidden error = &davError{"webdav: forbidden", fs.ErrPermission}
+var ErrInsecureAuth
+var ErrInsufficientStorage = errors.New("webdav: insufficient storage")
+var ErrLocked = errors.New("webdav: locked")
+var ErrNoRange = errors.New("webdav: server does not support range requests")
+var ErrNotDAV = errors.New("webdav: WebDAV method or report not supported")
+var ErrNotFound error = &davError{"webdav: not found", fs.ErrNotExist}
+var ErrPreconditionFailed = errors.New("webdav: precondition failed")
+var ErrSyncTokenInvalid = errors.New("webdav: sync token no longer valid")
+var ErrTooLarge = errors.New("webdav: response too large")
+var ErrTruncated  (experimental)
+var ErrUnauthorized error = &davError{"webdav: unauthorized", fs.ErrPermission}
+func DiscoverService(ctx context.Context, service, input string, opt *Options) (*Client, error)  (experimental)
+func New(endpoint string, opt *Options) (*Client, error)
+func TextProp(name xml.Name, s string) Prop
+type Client struct
+func (c *Client) Copy(ctx context.Context, src, dst string, opt *CopyOptions) error
+func (c *Client) CurrentUserPrincipal(ctx context.Context) (string, error)
+func (c *Client) Delete(ctx context.Context, p string, cond *Conditions) error
+func (c *Client) Do(ctx context.Context, req *http.Request) (*http.Response, error)
+func (c *Client) Endpoint() *url.URL
+func (c *Client) FS(root string) *FS
+func (c *Client) Get(ctx context.Context, p string) (io.ReadCloser, *Resource, error)  (experimental)
+func (c *Client) GetRange(ctx context.Context, p string, off, n int64, etag string) (io.ReadCloser, error)  (experimental)
+func (c *Client) List(ctx context.Context, p string) ([]*Resource, error)
+func (c *Client) Lock(ctx context.Context, p string, opt *LockOptions) (*Lock, error)
+func (c *Client) Mkcol(ctx context.Context, p string, opt *MkcolOptions) error
+func (c *Client) Mkdir(ctx context.Context, p string) error
+func (c *Client) Move(ctx context.Context, src, dst string, opt *CopyOptions) error
+func (c *Client) PropFind(ctx context.Context, p string, d Depth, props []xml.Name) ([]*Resource, error)
+func (c *Client) PropPatch(ctx context.Context, p string, set []Prop, remove []xml.Name, cond *Conditions) error
+func (c *Client) Put(ctx context.Context, p string, body io.Reader, opt *PutOptions) (string, error)
+func (c *Client) Quota(ctx context.Context, p string) (used, available int64, err error)
+func (c *Client) RefreshLock(ctx context.Context, l *Lock) error
+func (c *Client) Report(ctx context.Context, p string, d Depth, body []byte) ([]*Resource, error)
+func (c *Client) Stat(ctx context.Context, p string) (*Resource, error)
+func (c *Client) Sync(ctx context.Context, p, token string, opt *SyncOptions) (*SyncResult, error)
+func (c *Client) URL(ref string) (*url.URL, error)
+func (c *Client) Unlock(ctx context.Context, l *Lock) error
+type Conditions struct
+field Conditions.IfMatch string
+field Conditions.IfNoneMatch bool  (experimental)
+field Conditions.LockPath string
+field Conditions.LockToken string
+type CopyOptions struct
+field CopyOptions.Cond Conditions
+field CopyOptions.NoOverwrite bool
+field CopyOptions.Shallow bool
+type Depth int
+type FS struct
+func (f *FS) Close() error
+func (f *FS) Open(name string) (fs.File, error)
+func (f *FS) ReadDir(name string) ([]fs.DirEntry, error)
+func (f *FS) ReadFile(name string) ([]byte, error)
+func (f *FS) Stat(name string) (fs.FileInfo, error)
+func (f *FS) Sub(dir string) (fs.FS, error)
+type Lock struct
+field Lock.Depth Depth
+field Lock.Path string
+field Lock.Timeout time.Duration
+field Lock.Token string
+type LockOptions struct
+field LockOptions.Cond Conditions
+field LockOptions.Depth Depth
+field LockOptions.Owner string
+field LockOptions.Timeout time.Duration
+type MkcolOptions struct
+field MkcolOptions.Calendar bool  (experimental)
+field MkcolOptions.Cond Conditions
+field MkcolOptions.Props []Prop
+type MultiStatusError struct
+func (e *MultiStatusError) Error() string
+field MultiStatusError.Failed []PathStatus
+func (e *MultiStatusError) Is(target error) bool
+field MultiStatusError.Method string
+field MultiStatusError.Path string
+type Options struct
+field Options.AllowInsecureAuth bool
+field Options.Client *http.Client
+field Options.FSTimeout time.Duration
+field Options.Header http.Header
+field Options.LimitAuthToEndpoint bool
+field Options.MaxDepth int
+field Options.MaxPropSize int
+field Options.MaxRedirects int
+field Options.MaxResponseSize int64
+field Options.MaxResponses int
+field Options.Password string
+field Options.Username string
+type PathStatus struct
+field PathStatus.Condition xml.Name
+field PathStatus.Description string
+field PathStatus.Href string
+field PathStatus.Path string
+field PathStatus.Prop xml.Name
+field PathStatus.StatusCode int
+type Prop struct
+func (p *Prop) Decode(v any) error
+field Prop.Name xml.Name
+field Prop.StatusCode int
+func (p *Prop) Text() string
+field Prop.Value []byte
+type PutOptions struct
+field PutOptions.Cond Conditions
+field PutOptions.ContentType string
+field PutOptions.Size int64
+type Resource struct
+field Resource.Collection bool
+field Resource.ContentType string
+field Resource.DisplayName string
+field Resource.ETag string
+field Resource.Href string
+func (r *Resource) Hrefs(name xml.Name) []string
+func (r *Resource) Info() fs.FileInfo
+field Resource.Modified time.Time
+field Resource.Path string
+func (r *Resource) Prop(name xml.Name) *Prop
+field Resource.Props []Prop
+field Resource.Size int64
+field Resource.StatusCode int
+field Resource.Types []xml.Name
+type StatusError struct
+field StatusError.Body string
+field StatusError.Condition xml.Name
+func (e *StatusError) Error() string
+func (e *StatusError) Is(target error) bool
+field StatusError.Method string
+field StatusError.Path string
+field StatusError.StatusCode int
+type SyncOptions struct
+field SyncOptions.Limit int
+field SyncOptions.Props []xml.Name
+type SyncResult struct
+field SyncResult.Changed []*Resource
+field SyncResult.Removed []string
+field SyncResult.Token string
+field SyncResult.Truncated bool
+
+== radlib/net/webdav/caldav (experimental)
+const DefaultMultigetBatch = 100
+var ErrInvalidObject = errors.New("caldav: not a valid calendar object resource")
+var ErrNoData = errors.New("caldav: server returned no calendar data")
+func Check(cal *ics.Component) error
+func Discover(ctx context.Context, input string, opt *webdav.Options, copt *Options) (*Client, error)
+func New(dav *webdav.Client, opt *Options) *Client
+type Calendar struct
+field Calendar.CTag string
+field Calendar.Color string
+field Calendar.Components []string
+field Calendar.Description string
+field Calendar.MaxResourceSize int64
+field Calendar.Name string
+field Calendar.Path string
+field Calendar.ReadOnly bool
+field Calendar.SyncToken string
+field Calendar.TimeZone *ics.Component
+type Client struct
+func (c *Client) Calendars(ctx context.Context, home string) ([]*Calendar, error)
+func (c *Client) CreateCalendar(ctx context.Context, p string, cal *Calendar) error
+func (c *Client) Delete(ctx context.Context, p string, cond *webdav.Conditions) error
+func (c *Client) Get(ctx context.Context, p string) (*Object, error)
+func (c *Client) HomeSet(ctx context.Context) ([]string, error)
+func (c *Client) Multiget(ctx context.Context, cal string, paths []string) ([]*Object, error)
+func (c *Client) Put(ctx context.Context, p string, cal *ics.Component, cond *webdav.Conditions) (string, error)
+func (c *Client) Query(ctx context.Context, cal string, q *Query) ([]*Object, error)
+func (c *Client) Sync(ctx context.Context, cal, token string) (*SyncResult, error)
+func (c *Client) WebDAV() *webdav.Client
+type CompFilter struct
+field CompFilter.Comps []CompFilter
+field CompFilter.End time.Time
+field CompFilter.IsNotDefined bool
+field CompFilter.Name string
+field CompFilter.Props []PropFilter
+field CompFilter.Start time.Time
+type Object struct
+field Object.Data *ics.Component
+field Object.ETag string
+field Object.Err error
+field Object.Path string
+type Options struct
+field Options.ICS *ics.Options
+field Options.MultigetBatch int
+type ParamFilter struct
+field ParamFilter.IsNotDefined bool
+field ParamFilter.Match *TextMatch
+field ParamFilter.Name string
+type PropFilter struct
+field PropFilter.End time.Time
+field PropFilter.IsNotDefined bool
+field PropFilter.Match *TextMatch
+field PropFilter.Name string
+field PropFilter.Params []ParamFilter
+field PropFilter.Start time.Time
+type Query struct
+field Query.Filter CompFilter
+type SyncResult struct
+field SyncResult.Changed []*Object
+field SyncResult.Removed []string
+field SyncResult.Token string
+type TextMatch struct
+field TextMatch.Collation string
+field TextMatch.Negate bool
+field TextMatch.Text string
+
+== radlib/net/webdav/carddav (experimental)
+const AllOf Test
+const AnyOf Test
+const Contains MatchType
+const DefaultMultigetBatch = 100
+const EndsWith MatchType
+const Equals MatchType
+const StartsWith MatchType
+var ErrInvalidObject = errors.New("carddav: not a valid address object resource")
+var ErrNoData = errors.New("carddav: server returned no card data")
+func Discover(ctx context.Context, input string, opt *webdav.Options, copt *Options) (*Client, error)
+func New(dav *webdav.Client, opt *Options) *Client
+type AddressBook struct
+field AddressBook.CTag string
+field AddressBook.Description string
+field AddressBook.MaxResourceSize int64
+field AddressBook.Name string
+field AddressBook.Path string
+field AddressBook.ReadOnly bool
+field AddressBook.SyncToken string
+field AddressBook.Versions []string
+type Client struct
+func (c *Client) AddressBooks(ctx context.Context, home string) ([]*AddressBook, error)
+func (c *Client) CreateAddressBook(ctx context.Context, p string, b *AddressBook) error
+func (c *Client) Delete(ctx context.Context, p string, cond *webdav.Conditions) error
+func (c *Client) Get(ctx context.Context, p string) (*Object, error)
+func (c *Client) HomeSet(ctx context.Context) ([]string, error)
+func (c *Client) Multiget(ctx context.Context, book string, paths []string) ([]*Object, error)
+func (c *Client) Put(ctx context.Context, p string, card *vcard.Card, cond *webdav.Conditions) (string, error)
+func (c *Client) Query(ctx context.Context, book string, q *Query) ([]*Object, error)
+func (c *Client) Sync(ctx context.Context, book, token string) (*SyncResult, error)
+func (c *Client) WebDAV() *webdav.Client
+type MatchType int
+type Object struct
+field Object.Card *vcard.Card
+field Object.ETag string
+field Object.Err error
+field Object.Path string
+type Options struct
+field Options.MultigetBatch int
+field Options.VCard *vcard.Options
+type ParamFilter struct
+field ParamFilter.IsNotDefined bool
+field ParamFilter.Match *TextMatch
+field ParamFilter.Name string
+type PropFilter struct
+field PropFilter.IsNotDefined bool
+field PropFilter.Matches []TextMatch
+field PropFilter.Name string
+field PropFilter.Params []ParamFilter
+field PropFilter.Test Test
+type Query struct
+field Query.Limit int
+field Query.Props []PropFilter
+field Query.Test Test
+type SyncResult struct
+field SyncResult.Changed []*Object
+field SyncResult.Removed []string
+field SyncResult.Token string
+type Test int
+type TextMatch struct
+field TextMatch.Collation string
+field TextMatch.MatchType MatchType
+field TextMatch.Negate bool
+field TextMatch.Text string
+
+== radlib/net/websocket
+const Binary MessageType = 2
+const StatusAbnormal = 1006
+const StatusGoingAway = 1001
+const StatusInternalError = 1011
+const StatusInvalidPayload = 1007
+const StatusMandatoryExt = 1010
+const StatusNoStatus = 1005
+const StatusNormal = 1000
+const StatusPolicyViolation = 1008
+const StatusProtocolError = 1002
+const StatusTooBig = 1009
+const StatusUnsupportedData = 1003
+const Text MessageType = 1
+var ErrBadHandshake = errors.New("websocket: bad handshake")
+var ErrClosed error = closedError{}
+var ErrTooLarge = errors.New("websocket: message too large")
+func AcceptKey(key string) string
+func Dial(ctx context.Context, url string) (*Conn, *http.Response, error)
+func IsUpgrade(r *http.Request) bool
+func SameOrigin(r *http.Request) bool
+type CloseError struct
+field CloseError.Code int
+func (e *CloseError) Error() string
+field CloseError.Reason string
+type Conn struct
+func (c *Conn) Close(code int, reason string) error
+func (c *Conn) CloseNow() error
+func (c *Conn) CloseTimeout(code int, reason string, timeout time.Duration) error
+func (c *Conn) Compressed() bool
+func (c *Conn) NetConn() net.Conn
+func (c *Conn) NextReader() (MessageType, io.Reader, error)
+func (c *Conn) NextWriter(typ MessageType) (io.WriteCloser, error)
+func (c *Conn) Ping(data []byte) error
+func (c *Conn) ReadMessage() (MessageType, []byte, error)
+func (c *Conn) SetPingHandler(h func(data []byte))
+func (c *Conn) SetPongHandler(h func(data []byte))
+func (c *Conn) SetReadDeadline(t time.Time) error
+func (c *Conn) SetWriteDeadline(t time.Time) error
+func (c *Conn) Subprotocol() string
+func (c *Conn) WriteMessage(typ MessageType, data []byte) error
+type Dialer struct
+field Dialer.Compression bool
+field Dialer.CompressionLevel int
+func (d *Dialer) Dial(ctx context.Context, rawURL string) (*Conn, *http.Response, error)
+field Dialer.HandshakeTimeout time.Duration
+field Dialer.Header http.Header
+field Dialer.Jar http.CookieJar
+field Dialer.MaxMessageSize int64
+field Dialer.Subprotocols []string
+field Dialer.Transport http.RoundTripper
+type HandshakeError struct
+func (e *HandshakeError) Error() string
+field HandshakeError.Reason string
+field HandshakeError.Status int
+type MessageType int
+type Upgrader struct
+field Upgrader.CheckOrigin func(r *http.Request) bool
+field Upgrader.Compression bool
+field Upgrader.CompressionLevel int
+field Upgrader.HandshakeTimeout time.Duration
+field Upgrader.MaxMessageSize int64
+field Upgrader.Subprotocols []string
+func (u *Upgrader) Upgrade(w http.ResponseWriter, r *http.Request, responseHeader http.Header) (*Conn, error)

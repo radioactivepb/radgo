@@ -1,0 +1,5 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radui/apps/notes/brand
+func Icon(size int) image.Image

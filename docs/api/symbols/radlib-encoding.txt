@@ -1,0 +1,907 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radlib/encoding/cbor
+var ErrUnexpectedEnd = errors.New("cbor: unexpected end of data")
+func Diagnose(data []byte) (string, error)
+func Marshal(v any) ([]byte, error)
+func NewDecoder(r io.Reader) *Decoder
+func NewEncoder(w io.Writer) *Encoder
+func Unmarshal(data []byte, v any) error
+func Valid(data []byte) bool
+type ByteString string
+type DecOptions struct
+field DecOptions.AllowDuplicateKeys bool
+field DecOptions.DisallowUnknownFields bool
+field DecOptions.MaxDepth int
+field DecOptions.StringMaps bool
+func (o DecOptions) Unmarshal(data []byte, v any) error
+func (o DecOptions) UnmarshalFirst(data []byte, v any) (rest []byte, err error)
+type Decoder struct
+func (dec *Decoder) Decode(v any) error
+field Decoder.MaxItemSize int
+func (dec *Decoder) SetOptions(o DecOptions)
+type EncOptions struct
+field EncOptions.KeepStructOrder bool
+func (o EncOptions) Marshal(v any) ([]byte, error)
+field EncOptions.NilContainersEmpty bool
+field EncOptions.TimeRFC3339 bool
+field EncOptions.TimeUntagged bool
+type Encoder struct
+func (enc *Encoder) Encode(v any) error
+func (enc *Encoder) SetOptions(o EncOptions)
+type Marshaler interface
+method Marshaler.MarshalCBOR() ([]byte, error)
+type RawMessage []byte
+func (m RawMessage) MarshalCBOR() ([]byte, error)
+func (m *RawMessage) UnmarshalCBOR(data []byte) error
+type RawTag struct
+field RawTag.Content RawMessage
+field RawTag.Number uint64
+type Simple uint8
+type SyntaxError struct
+func (e *SyntaxError) Error() string
+field SyntaxError.Msg string
+field SyntaxError.Offset int
+type Tag struct
+field Tag.Content any
+field Tag.Number uint64
+type Undefined struct
+type UnmarshalTypeError struct
+field UnmarshalTypeError.CBORType string
+func (e *UnmarshalTypeError) Error() string
+field UnmarshalTypeError.Field string
+field UnmarshalTypeError.GoType string
+type Unmarshaler interface
+method Unmarshaler.UnmarshalCBOR([]byte) error
+
+== radlib/encoding/desktopentry
+var ErrExec = errors.New("desktopentry: malformed Exec value")
+func Escape(s string) string
+func Expand(exec string, targets []string, icon, name, path string) ([]string, error)
+func JoinList(vs []string) string
+func Parse(r io.Reader) (*File, error)
+func ParseBytes(b []byte) (*File, error)
+func QuoteArgs(args []string) string
+func QuoteExec(args []string) string
+func SplitExec(s string) ([]string, error)
+func SplitList(v string) []string
+func Unescape(s string) string
+type Action struct
+field Action.Exec string
+field Action.ID string
+field Action.Icon string
+field Action.Name string
+type Entry struct
+field Entry.Actions []Action
+field Entry.Categories []string
+field Entry.Comment string
+field Entry.DBusActivatable bool
+field Entry.Exec string
+field Entry.Extra map[string]string
+func (e *Entry) File() *File
+field Entry.GenericName string
+field Entry.Hidden bool
+field Entry.Icon string
+field Entry.Keywords []string
+field Entry.MimeType []string
+field Entry.Name string
+field Entry.NoDisplay bool
+field Entry.NotShowIn []string
+field Entry.OnlyShowIn []string
+field Entry.Path string
+field Entry.StartupNotify bool
+field Entry.StartupWMClass string
+field Entry.Terminal bool
+field Entry.TryExec string
+field Entry.Type string
+field Entry.URL string
+type File struct
+func (f *File) AddGroup(name string) *Group
+func (f *File) Bytes() []byte
+func (f *File) Entry() *Entry
+func (f *File) Group(name string) *Group
+field File.Groups []*Group
+field File.Header []string
+func (f *File) RemoveGroup(name string)
+func (f *File) WriteTo(w io.Writer) (int64, error)
+type Group struct
+func (g *Group) Bool(key string) bool
+func (g *Group) Delete(key string)
+func (g *Group) Get(key string) (string, bool)
+func (g *Group) GetLocale(key, locale string) (string, bool)
+func (g *Group) Keys() []string
+func (g *Group) Localized(key, locale string) string
+field Group.Name string
+func (g *Group) Set(key, value string)
+func (g *Group) SetBool(key string, v bool)
+func (g *Group) SetLocale(key, locale, value string)
+func (g *Group) SetStrings(key string, vs []string)
+func (g *Group) Strings(key string) []string
+
+== radlib/encoding/feed
+const DefaultMaxDepth = 64
+const DefaultMaxItems = 50000
+const DefaultMaxPerItem = 1000
+const DefaultMaxSize = 32 << 20
+const FormatAtom Format
+const FormatJSON Format
+const FormatRDF Format
+const FormatRSS Format
+const FormatUnknown Format
+var ErrFormat = errors.New("feed: unknown document format")
+var ErrTooLarge = errors.New("feed: input too large")
+func Parse(data []byte, opts *Options) (*Feed, error)
+func ParseDate(s string) (t time.Time, ok bool)
+func ParseOPML(data []byte, opts *Options) (*OPML, error)
+type Category struct
+field Category.Name string
+field Category.Sub []string
+type Chapters struct
+field Chapters.Type string
+field Chapters.URL string
+type Enclosure struct
+field Enclosure.Duration time.Duration
+field Enclosure.Length int64
+field Enclosure.Title string
+field Enclosure.Type string
+field Enclosure.URL string
+type Episode struct
+field Episode.Block bool
+field Episode.Chapters []Chapters
+field Episode.Explicit bool  (experimental)
+field Episode.Number int
+field Episode.Season int
+field Episode.Title string
+field Episode.Transcripts []Transcript
+field Episode.Type string
+type Feed struct
+field Feed.Authors []Person
+field Feed.Categories []string
+field Feed.Copyright string
+field Feed.Description string
+field Feed.FeedURL string
+field Feed.Format Format
+field Feed.Generator string
+field Feed.ID string
+field Feed.Icon string
+field Feed.Image *Image
+field Feed.Items []*Item
+field Feed.Language string
+field Feed.Link string
+field Feed.NextURL string
+field Feed.Podcast *Podcast
+field Feed.Published time.Time
+field Feed.Title string
+field Feed.Updated time.Time
+field Feed.Version string
+type Format int
+func (f Format) String() string
+type Funding struct
+field Funding.Text string
+field Funding.URL string
+type Image struct
+field Image.Height int
+field Image.Link string
+field Image.Title string
+field Image.URL string
+field Image.Width int
+type Item struct
+field Item.Authors []Person
+field Item.Base string
+field Item.Categories []string
+field Item.Content string
+field Item.Duration time.Duration
+field Item.Enclosures []Enclosure
+field Item.ID string
+field Item.Image *Image
+func (it *Item) Key() string  (experimental)
+field Item.Link string
+field Item.Podcast *Episode
+field Item.Published time.Time
+field Item.Summary string
+field Item.Title string
+field Item.Updated time.Time
+type OPML struct
+field OPML.DateCreated time.Time
+field OPML.DateModified time.Time
+func (o *OPML) Feeds() []*Outline
+field OPML.Outlines []*Outline
+field OPML.OwnerEmail string
+field OPML.OwnerName string
+field OPML.Title string
+func (o *OPML) WriteTo(w io.Writer) (int64, error)
+type Options struct
+field Options.BaseURL string
+field Options.Charset string
+field Options.MaxDepth int
+field Options.MaxItems int
+field Options.MaxPerItem int
+field Options.MaxSize int
+type Outline struct
+field Outline.Attrs []xml.Attr
+field Outline.Description string
+field Outline.HTMLURL string
+field Outline.Language string
+field Outline.Outlines []*Outline
+field Outline.Text string
+field Outline.Title string
+field Outline.Type string
+field Outline.XMLURL string
+type Person struct
+field Person.Email string
+field Person.Name string
+field Person.URL string
+type Podcast struct
+field Podcast.Author string
+field Podcast.Block bool
+field Podcast.Categories []Category
+field Podcast.Complete bool
+field Podcast.Explicit bool  (experimental)
+field Podcast.Funding []Funding
+field Podcast.GUID string
+field Podcast.LockOwner string
+field Podcast.Locked bool
+field Podcast.Medium string
+field Podcast.NewFeedURL string
+field Podcast.Owner Person
+field Podcast.Type string
+type Transcript struct
+field Transcript.Language string
+field Transcript.Rel string
+field Transcript.Type string
+field Transcript.URL string
+
+== radlib/encoding/ics (experimental)
+const Daily Frequency
+const DefaultMaxCalendars = 10000
+const DefaultMaxComponents = 100000
+const DefaultMaxDepth = 8
+const DefaultMaxLineLength = 8 << 20
+const DefaultMaxOccurrences = 100000
+const DefaultMaxParams = 100000
+const DefaultMaxProperties = 100000
+const DefaultMaxSize = 32 << 20
+const DefaultMaxSteps = 10000000
+const Hourly Frequency
+const Minutely Frequency
+const Monthly Frequency
+const Secondly Frequency
+const Weekly Frequency
+const Yearly Frequency
+var ErrNoProperty = errors.New("ics: no such property")
+var ErrTooLarge = errors.New("ics: input too large")
+func DurationProperty(name string, d time.Duration) *Property
+func EscapeText(s string) string
+func FormatDate(t time.Time) string
+func FormatDateTime(t time.Time) string
+func FormatDuration(d time.Duration) string
+func New(prodID string) *Component
+func NewDecoder(r io.Reader, opt *Options) *Decoder
+func Occurrences(cal *Component, from, to time.Time, opt *ExpandOptions) iter.Seq2[Occurrence, error]
+func Parse(b []byte, opt *Options) ([]*Component, error)
+func ParseDate(s string) (time.Time, error)
+func ParseDateTime(s string, loc *time.Location) (time.Time, error)
+func ParseDuration(s string) (time.Duration, error)
+func ParseRule(s string) (Rule, error)
+func RuleProperty(name string, r Rule) *Property
+func TimeProperty(name string, t Time) *Property
+func TimeZone(vtz *Component) (*time.Location, error)
+func WeekStartOn(d time.Weekday) WeekStart
+func ZoneResolver(cal *Component) func(tzid string) (*time.Location, error)
+type Component struct
+func (c *Component) Add(p ...*Property) *Component
+func (c *Component) AddComponent(s ...*Component) *Component
+func (c *Component) AddText(name, text string) *Component
+func (c *Component) All(name string) []*Property
+func (c *Component) Bytes() ([]byte, error)
+field Component.Components []*Component
+func (c *Component) Get(name string) *Property
+field Component.Name string
+field Component.Properties []*Property
+func (c *Component) Sub(name string) *Component
+func (c *Component) Subs(name string) []*Component
+func (c *Component) WriteTo(w io.Writer) (int64, error)
+type Decoder struct
+func (d *Decoder) Decode() (*Component, error)
+type ExpandOptions struct
+field ExpandOptions.Floating *time.Location
+field ExpandOptions.MaxOccurrences int
+field ExpandOptions.MaxSteps int
+field ExpandOptions.Resolve func(tzid string) (*time.Location, error)
+type Frequency int
+func (f Frequency) String() string
+type Occurrence struct
+field Occurrence.Component *Component
+field Occurrence.End Time
+field Occurrence.RecurrenceID Time
+field Occurrence.Start Time
+type Options struct
+field Options.MaxCalendars int
+field Options.MaxComponents int
+field Options.MaxDepth int
+field Options.MaxLineLength int
+field Options.MaxParams int
+field Options.MaxProperties int
+field Options.MaxSize int
+type Params map[string][]string
+func (p Params) Get(key string) string
+type Property struct
+func (p *Property) Duration() (time.Duration, error)
+field Property.Name string
+field Property.Params Params
+func (p *Property) Rule() (Rule, error)
+func (p *Property) Text() string
+func (p *Property) Time(resolve func(tzid string) (*time.Location, error)) (Time, error)
+func (p *Property) Times(resolve func(tzid string) (*time.Location, error)) ([]Time, error)
+field Property.Value string
+func (p *Property) Values() []string
+type Recurrence struct
+func (r *Recurrence) Between(from, to time.Time, opt *ExpandOptions) iter.Seq2[Time, error]
+field Recurrence.Dates []Time
+field Recurrence.Exceptions []Time
+field Recurrence.Rules []Rule
+field Recurrence.Start Time
+type Rule struct
+field Rule.ByDay []WeekdayNum
+field Rule.ByHour []int
+field Rule.ByMinute []int
+field Rule.ByMonth []int
+field Rule.ByMonthDay []int
+field Rule.BySecond []int
+field Rule.BySetPos []int
+field Rule.ByWeekNo []int
+field Rule.ByYearDay []int
+field Rule.Count int
+field Rule.Freq Frequency
+field Rule.Interval int
+func (r Rule) String() string
+field Rule.Until Time
+func (r Rule) Validate() error
+field Rule.WeekStart WeekStart
+type SyntaxError struct
+func (e *SyntaxError) Error() string
+field SyntaxError.Line int
+field SyntaxError.Msg string
+type Time struct
+field Time.Date bool
+field Time.Floating bool
+func (t Time) IsZero() bool
+field Time.Time time.Time
+type WeekStart uint8
+func (w WeekStart) String() string
+func (w WeekStart) Weekday() time.Weekday
+type WeekdayNum struct
+field WeekdayNum.Day time.Weekday
+field WeekdayNum.N int
+func (w WeekdayNum) String() string
+
+== radlib/encoding/ini
+func Marshal(v any) ([]byte, error)
+func Parse(data []byte, o Options) (*File, error)
+func Unmarshal(data []byte, v any) error
+type DecodeError struct
+func (e *DecodeError) Error() string
+field DecodeError.Key string
+field DecodeError.Line int
+field DecodeError.Msg string
+field DecodeError.Section string
+type EncodeError struct
+func (e *EncodeError) Error() string
+field EncodeError.Msg string
+type File struct
+func (f *File) Section(name string) *Section
+field File.Sections []*Section
+type Key struct
+field Key.HasValue bool
+field Key.Line int
+field Key.Name string
+field Key.Value string
+type Options struct
+field Options.CaseInsensitive bool
+field Options.Comments string
+field Options.Delimiters string
+field Options.InlineComments bool
+func (o Options) Marshal(v any) ([]byte, error)
+field Options.NoBareKeys bool
+field Options.NoContinuation bool
+field Options.NoGlobal bool
+field Options.Quotes bool
+field Options.Strict bool
+func (o Options) Unmarshal(data []byte, v any) error
+type ParseError struct
+func (e *ParseError) Error() string
+field ParseError.Line int
+field ParseError.Msg string
+type Section struct
+func (s *Section) All(name string) []string
+func (s *Section) Get(name string) (string, bool)
+field Section.Keys []*Key
+field Section.Line int
+field Section.Name string
+
+== radlib/encoding/jsonc
+const DefaultMaxDepth = 1000
+const DefaultMaxSize = 32 << 20
+var ErrDuplicateKey = jsonscan.ErrDuplicateName
+var ErrTooLarge = errors.New("jsonc: too large")
+func NewDecoder(r io.Reader, opt *Options) *Decoder
+func Standardize(src []byte) ([]byte, error)
+func StandardizeInPlace(b []byte) error
+func Unmarshal(data []byte, v any) error
+func Valid(src []byte) bool
+type DecodeError struct
+field DecodeError.Column int
+field DecodeError.Err error
+func (e *DecodeError) Error() string
+field DecodeError.Line int
+field DecodeError.Offset int64
+func (e *DecodeError) Unwrap() error
+type Decoder struct
+func (d *Decoder) Decode(v any) error
+func (d *Decoder) InputOffset() int64
+func (d *Decoder) More() bool
+type LimitError struct
+func (e *LimitError) Error() string
+field LimitError.Limit string
+field LimitError.Max int64
+func (e *LimitError) Unwrap() error
+type Options struct
+field Options.AllowDuplicateKeys bool
+field Options.AllowEmpty bool
+field Options.DisallowTrailingCommas bool
+field Options.DisallowUnknownFields bool
+field Options.MaxDepth int
+field Options.MaxSize int64
+func (o *Options) Standardize(src []byte) ([]byte, error)
+func (o *Options) StandardizeInPlace(b []byte) error
+field Options.Strict bool
+func (o *Options) Unmarshal(data []byte, v any) error
+field Options.UseNumber bool
+func (o *Options) Valid(src []byte) bool
+type SyntaxError struct
+field SyntaxError.Column int
+field SyntaxError.Err error
+func (e *SyntaxError) Error() string
+field SyntaxError.Line int
+field SyntaxError.Msg string
+field SyntaxError.Offset int64
+func (e *SyntaxError) Unwrap() error
+
+== radlib/encoding/msgpack
+const DefaultMaxAlloc = 256 << 20
+const DefaultMaxArrayElements = 1 << 20
+const DefaultMaxDepth = 512
+const DefaultMaxItemSize = 64 << 20
+const DefaultMaxMapPairs = 1 << 20
+const TimestampType int8 = -1
+var ErrDuplicateKey = errors.New("msgpack: duplicate map key")
+var ErrTooDeep = fmt.Errorf("msgpack: nested too deeply: %w", ErrTooLarge)
+var ErrTooLarge = errors.New("msgpack: data exceeds a limit")
+var ErrUnexpectedEnd = errors.New("msgpack: unexpected end of data")
+func Marshal(v any) ([]byte, error)
+func NewDecoder(r io.Reader) *Decoder
+func NewEncoder(w io.Writer) *Encoder
+func Unmarshal(data []byte, v any) error
+func Valid(data []byte) bool
+type ByteString string
+type DecOptions struct
+field DecOptions.AllowDuplicateKeys bool
+field DecOptions.DisallowUnknownFields bool
+field DecOptions.ExtTypes map[int8]reflect.Type
+field DecOptions.MatchCase bool
+field DecOptions.MaxAlloc int64
+field DecOptions.MaxArrayElements int
+field DecOptions.MaxDepth int
+field DecOptions.MaxMapPairs int
+field DecOptions.OldSpec bool
+field DecOptions.StringMaps bool
+func (o DecOptions) Unmarshal(data []byte, v any) error
+func (o DecOptions) UnmarshalFirst(data []byte, v any) (rest []byte, err error)
+type Decoder struct
+func (dec *Decoder) Buffered() io.Reader
+func (dec *Decoder) Decode(v any) error
+field Decoder.MaxItemSize int
+func (dec *Decoder) SetOptions(o DecOptions)
+type EncOptions struct
+func (o EncOptions) Append(b []byte, v any) ([]byte, error)
+field EncOptions.CompactFloats bool
+func (o EncOptions) Marshal(v any) ([]byte, error)
+field EncOptions.NilContainersEmpty bool
+field EncOptions.OldSpec bool
+field EncOptions.SortStructFields bool
+field EncOptions.UnsortedMaps bool
+type Encoder struct
+func (enc *Encoder) Encode(v any) error
+func (enc *Encoder) SetOptions(o EncOptions)
+type Ext struct
+field Ext.Data []byte
+field Ext.Type int8
+type ExtMarshaler interface
+method ExtMarshaler.MarshalMsgpackExt() (typ int8, data []byte, err error)
+type ExtUnmarshaler interface
+method ExtUnmarshaler.UnmarshalMsgpackExt(typ int8, data []byte) error
+type Marshaler interface
+method Marshaler.MarshalMsgpack() ([]byte, error)
+type RawMessage []byte
+func (m RawMessage) MarshalMsgpack() ([]byte, error)
+func (m *RawMessage) UnmarshalMsgpack(data []byte) error
+type SyntaxError struct
+field SyntaxError.Err error
+func (e *SyntaxError) Error() string
+field SyntaxError.Msg string
+field SyntaxError.Offset int
+func (e *SyntaxError) Unwrap() error
+type UnmarshalTypeError struct
+func (e *UnmarshalTypeError) Error() string
+field UnmarshalTypeError.Field string
+field UnmarshalTypeError.GoType string
+field UnmarshalTypeError.MsgpackType string
+field UnmarshalTypeError.Offset int
+type Unmarshaler interface
+method Unmarshaler.UnmarshalMsgpack(data []byte) error
+type UnsupportedTypeError struct
+func (e *UnsupportedTypeError) Error() string
+field UnsupportedTypeError.Type reflect.Type
+
+== radlib/encoding/plist
+const Binary Format
+const XML Format
+func Marshal(v any, f Format) ([]byte, error)
+func Unmarshal(data []byte, v any) (Format, error)
+type Format int
+func (f Format) String() string
+type Marshaler interface
+method Marshaler.MarshalPlist() (any, error)
+type UID uint64
+type Unmarshaler interface
+method Unmarshaler.UnmarshalPlist(v any) error
+
+== radlib/encoding/sqlite
+const UTF16BE = 3
+const UTF16LE = 2
+const UTF8 = 1
+var ErrFormat = errors.New("sqlite: not a valid database")
+var ErrNotFound = errors.New("sqlite: not found")
+var ErrUnsupported = errs.Unsupported("sqlite: unsupported")
+func Open(r io.ReaderAt, size int64, o *Options) (*DB, error)
+func OpenFile(path string, o *Options) (*DB, error)
+type Column struct
+field Column.Affinity string
+field Column.Default any
+field Column.Generated string
+field Column.Name string
+field Column.NotNull bool
+field Column.PrimaryKey bool
+field Column.RowidAlias bool
+field Column.Type string
+type DB struct
+func (db *DB) Close() error
+func (db *DB) Index(name string) (*Index, error)
+func (db *DB) Indexes(table string) []*Index
+func (db *DB) Info() Info
+func (db *DB) Schema() []SchemaEntry
+func (db *DB) Table(name string) (*Table, error)
+func (db *DB) Tables() []string
+type Error struct
+func (e *Error) Error() string
+field Error.Msg string
+func (e *Error) Unwrap() error
+type Index struct
+field Index.Columns []string
+field Index.Name string
+field Index.Partial bool
+func (ix *Index) Scan(fn func(entry []any) bool) error
+field Index.Table string
+field Index.Unique bool
+type Info struct
+field Info.ApplicationID uint32
+field Info.AutoVacuum bool
+field Info.Encoding int
+field Info.FreelistPages int
+field Info.PageCount int
+field Info.PageSize int
+field Info.ReservedBytes int
+field Info.SQLiteVersion uint32
+field Info.SchemaCookie uint32
+field Info.SchemaFormat uint32
+field Info.UserVersion int32
+field Info.WAL bool
+type Options struct
+field Options.CachePages int
+field Options.WAL io.ReaderAt
+field Options.WALSize int64
+type Row struct
+field Row.Rowid int64
+field Row.Values []any
+type SchemaEntry struct
+field SchemaEntry.Name string
+field SchemaEntry.RootPage uint32
+field SchemaEntry.SQL string
+field SchemaEntry.Table string
+field SchemaEntry.Type string
+type Table struct
+field Table.Autoincrement bool
+func (t *Table) Column(name string) int
+field Table.Columns []Column
+func (t *Table) Count() (int64, error)
+func (t *Table) Get(rowid int64) (Row, bool, error)
+field Table.Name string
+func (t *Table) Rows() iter.Seq2[Row, error]
+func (t *Table) Scan(fn func(Row) bool) error
+field Table.Strict bool
+field Table.Virtual bool
+field Table.WithoutRowid bool
+
+== radlib/encoding/terminfo
+const BoolAutoRightMargin = 1
+const BoolBackColorErase = 28
+const DefaultMaxSize = 32768
+const NumAbsent = -1
+const NumCancelled = -2
+const NumColumns = 0
+const NumInitTabs = 1
+const NumLines = 2
+const NumMaxColors = 13
+const NumMaxPairs = 14
+const StrClearScreen = 5
+var ErrFormat = errors.New("terminfo: malformed compiled entry")
+var ErrMagic = fmt.Errorf("%w: unknown magic number", ErrFormat)
+var ErrName = errors.New("terminfo: bad entry name")
+var ErrNotFound = errors.New("terminfo: entry not found")
+var ErrTooLarge = errors.New("terminfo: compiled entry too large")
+func Install(dir, name string, compiled []byte) error
+func Lookup(name string) (*Entry, error)
+func Parse(b []byte) (*Entry, error)
+type Entry struct
+field Entry.Bools []bool
+field Entry.ExtBools map[string]bool
+field Entry.ExtNums map[string]int32
+field Entry.ExtStrings map[string]string
+field Entry.Names []string
+field Entry.Nums []int32
+field Entry.Strings map[int]string
+
+== radlib/encoding/toml
+const DefaultMaxBytes = 32 << 20
+const V1_0 Version
+const V1_1 Version
+var ErrTooLarge = errors.New("toml: input too large")
+func Marshal(v any) ([]byte, error)
+func NewDecoder(r io.Reader) *Decoder
+func NewEncoder(w io.Writer) *Encoder
+func Parse(data []byte) (map[string]any, error)
+func Unmarshal(data []byte, v any) error
+type DecodeError struct
+field DecodeError.Column int
+func (e *DecodeError) Error() string
+field DecodeError.Key string
+field DecodeError.Line int
+field DecodeError.Msg string
+func (e *DecodeError) Unwrap() error
+type Decoder struct
+func (d *Decoder) Decode(v any) error
+func (d *Decoder) DecodeMetadata(v any) (*Metadata, error)
+func (d *Decoder) DisallowUnknownFields() *Decoder
+func (d *Decoder) SetMaxBytes(n int64) *Decoder
+func (d *Decoder) SetVersion(v Version) *Decoder
+type EncodeError struct
+func (e *EncodeError) Error() string
+field EncodeError.Key string
+field EncodeError.Msg string
+type Encoder struct
+func (enc *Encoder) Encode(v any) error
+type Key struct
+field Key.Column int
+field Key.Line int
+func (k Key) Path() []string
+func (k Key) String() string
+type LocalDate struct
+field LocalDate.Day int
+func (d LocalDate) In(loc *time.Location) time.Time
+func (d LocalDate) MarshalText() ([]byte, error)
+field LocalDate.Month time.Month
+func (d LocalDate) String() string
+func (d *LocalDate) UnmarshalText(b []byte) error
+field LocalDate.Year int
+type LocalDateTime struct
+func (dt LocalDateTime) In(loc *time.Location) time.Time
+embedded LocalDateTime.LocalDate LocalDate
+embedded LocalDateTime.LocalTime LocalTime
+func (dt LocalDateTime) MarshalText() ([]byte, error)
+func (dt LocalDateTime) String() string
+func (dt *LocalDateTime) UnmarshalText(b []byte) error
+type LocalTime struct
+field LocalTime.Hour int
+func (t LocalTime) MarshalText() ([]byte, error)
+field LocalTime.Minute int
+field LocalTime.Nanosecond int
+field LocalTime.Second int
+func (t LocalTime) String() string
+func (t *LocalTime) UnmarshalText(b []byte) error
+type Marshaler interface
+method Marshaler.MarshalTOML() (any, error)
+type Metadata struct
+func (m *Metadata) IsDefined(path ...string) bool
+func (m *Metadata) Keys() []Key
+func (m *Metadata) Undecoded() []Key
+type ParseError struct
+field ParseError.Column int
+func (e *ParseError) Error() string
+field ParseError.Line int
+field ParseError.Msg string
+type Unmarshaler interface
+method Unmarshaler.UnmarshalTOML(v any) error
+type Version int
+
+== radlib/encoding/urilist
+const DefaultMaxURIs = 1 << 16
+const MIMEGNOME = "x-special/gnome-copied-files"
+const MIMEKDECut = "application/x-kde-cutselection"
+const MIMEType = "text/uri-list"
+var ErrInvalid = errors.New("urilist: invalid URI")
+var ErrNotFile = errors.New("urilist: not a local file")
+var ErrTooLarge = errors.New("urilist: too many URIs")
+func FilePath(uri string) (string, error)  (experimental)
+func FilePathWith(uri string, opt *PathOptions) (string, error)  (experimental)
+func FileURI(path string) (string, error)
+func Format(uris []string) ([]byte, error)
+func Parse(b []byte, opt *Options) ([]string, error)
+func ParseClipboard(uriList, gnome, kdeCut []byte, opt *Options) (Files, error)
+type Files struct
+field Files.Cut bool
+func (f Files) GNOME() ([]byte, error)
+func (f Files) KDECut() []byte
+field Files.Paths []string
+func (f Files) URIList() ([]byte, error)
+type Options struct
+field Options.MaxURIs int
+type PathOptions struct  (experimental)
+field PathOptions.LocalOnly bool  (experimental)
+
+== radlib/encoding/uuid
+var ErrInvalid = errors.New("uuid: invalid UUID")
+func Max() UUID
+func MustParse(s string) UUID
+func NamespaceDNS() UUID
+func NamespaceOID() UUID
+func NamespaceURL() UUID
+func NamespaceX500() UUID
+func NewV4() UUID
+func NewV5(namespace UUID, name []byte) UUID
+func NewV7() UUID
+func Nil() UUID
+func Parse(s string) (UUID, error)
+type UUID [16]byte
+func (u UUID) AppendBinary(b []byte) ([]byte, error)
+func (u UUID) AppendText(b []byte) ([]byte, error)
+func (u UUID) Compare(v UUID) int
+func (u UUID) MarshalBinary() ([]byte, error)
+func (u UUID) MarshalText() ([]byte, error)
+func (u UUID) String() string
+func (u UUID) Time() (t time.Time, ok bool)
+func (u UUID) URN() string
+func (u *UUID) UnmarshalBinary(b []byte) error
+func (u *UUID) UnmarshalText(b []byte) error
+func (u UUID) Version() int
+
+== radlib/encoding/vcard
+const DefaultMaxCardSize = 16 << 20
+const DefaultMaxCards = 100000
+const DefaultMaxDepth = 8
+const DefaultMaxLineLength = 8 << 20
+const DefaultMaxParams = 10000
+const DefaultMaxProperties = 10000
+var ErrNotBase64 = errors.New("vcard: value is not base64 encoded")
+var ErrTooLarge = errors.New("vcard: input too large")
+func EscapeText(s string) string
+func JoinComponents(parts ...string) string
+func New(version string) *Card
+func NewDecoder(r io.Reader, opt *Options) *Decoder
+func Parse(b []byte, opt *Options) ([]*Card, error)
+type Card struct
+func (c *Card) Add(p *Property)
+func (c *Card) AddText(name, text string)
+func (c *Card) All(name string) []*Property
+func (c *Card) Bytes() ([]byte, error)
+func (c *Card) FormattedName() string
+func (c *Card) Get(name string) *Property
+func (c *Card) Name() Name
+field Card.Properties []*Property
+func (c *Card) Remove(name string) int
+func (c *Card) Text(name string) string
+func (c *Card) Version() string
+func (c *Card) WriteTo(w io.Writer) (int64, error)
+type Decoder struct
+func (d *Decoder) Decode() (*Card, error)
+type Name struct
+field Name.Additional string
+field Name.Family string
+field Name.Given string
+field Name.Prefix string
+field Name.Suffix string
+type Options struct
+field Options.MaxCardSize int
+field Options.MaxCards int
+field Options.MaxDepth int
+field Options.MaxLineLength int
+field Options.MaxParams int
+field Options.MaxProperties int
+type Params map[string][]string
+func (p Params) Get(key string) string
+type Property struct
+func (p *Property) Components() []string
+func (p *Property) Data() ([]byte, error)
+field Property.Group string
+func (p *Property) HasType(t string) bool
+field Property.Name string
+field Property.Params Params
+func (p *Property) Text() string
+func (p *Property) Types() []string
+field Property.Value string
+func (p *Property) Values() []string
+type SyntaxError struct
+func (e *SyntaxError) Error() string
+field SyntaxError.Line int
+field SyntaxError.Msg string
+
+== radlib/encoding/yaml
+const AliasNode Kind
+const AnyStyle ScalarStyle
+const DocumentNode Kind
+const DoubleQuotedStyle ScalarStyle
+const FoldedStyle ScalarStyle
+const LiteralStyle ScalarStyle
+const MappingNode Kind
+const PlainStyle ScalarStyle
+const ScalarNode Kind
+const SequenceNode Kind
+const SingleQuotedStyle ScalarStyle
+func Marshal(v any) ([]byte, error)
+func NewDecoder(r io.Reader) *Decoder
+func NewEncoder(w io.Writer) *Encoder
+func Parse(data []byte) (docs []*Node, err error)
+func Unmarshal(data []byte, v any) error
+type DecodeError struct
+field DecodeError.Column int
+func (e *DecodeError) Error() string
+field DecodeError.Key string
+field DecodeError.Line int
+field DecodeError.Msg string
+type Decoder struct
+func (d *Decoder) Decode(v any) error
+func (d *Decoder) DisallowUnknownFields() *Decoder
+type EncodeError struct
+func (e *EncodeError) Error() string
+field EncodeError.Msg string
+type Encoder struct
+func (enc *Encoder) Encode(v any) error
+type Kind uint8
+func (k Kind) String() string
+type Mark struct
+field Mark.Column int
+field Mark.Index int
+field Mark.Line int
+type Marshaler interface
+method Marshaler.MarshalYAML() (any, error)
+type Node struct
+field Node.Alias *Node
+field Node.Anchor string
+field Node.Column int
+field Node.Content []*Node
+func (n *Node) Decode(v any) error
+field Node.Flow bool
+func (n *Node) IsZero() bool
+field Node.Kind Kind
+field Node.Line int
+func (n *Node) ShortTag() string
+field Node.Style ScalarStyle
+field Node.Tag string
+field Node.Value string
+type ScalarStyle int
+type SyntaxError struct
+func (e *SyntaxError) Error() string
+field SyntaxError.Mark Mark
+field SyntaxError.Msg string
+type Unmarshaler interface
+method Unmarshaler.UnmarshalYAML(n *Node) error

@@ -297,6 +297,14 @@ A gap in an API is acceptable; incorrect behaviour is not.
   input returns an error or is documented as skipped; it is never
   silently handled wrongly.
 
+## The API index
+
+[llms.txt](llms.txt) and [docs/api](docs/api/packages.md) are generated from
+the source and its doc comments. After a change to an exported name, a
+signature or a package's first sentence, run `go run ./internal/apiindex`
+and commit what it writes; CI fails while it is out of date. Never edit the
+files by hand. After a merge conflict in them, run it again.
+
 ## Compatibility and deprecation
 
 The supported public API is every package of radlib/ and radui/ outside

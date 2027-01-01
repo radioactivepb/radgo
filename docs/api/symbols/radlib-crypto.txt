@@ -1,0 +1,263 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radlib/crypto/age
+const DefaultMaxWorkFactor = 18 + (strconv.IntSize-32)/16
+const DefaultWorkFactor = 18
+const MaxHeaderSize = 1 << 20
+const MaxKeyFileSize = 1 << 20
+var ErrCorruptPayload = errors.New("age: corrupt or truncated payload")
+var ErrHeaderMAC = errors.New("age: bad header MAC")
+var ErrIncorrectIdentity = errors.New("age: incorrect identity for recipient block")
+var ErrInvalidArmor = errors.New("age: invalid armor")
+var ErrInvalidHeader = errors.New("age: invalid header")
+var ErrNoIdentityMatch = errors.New("age: no identity matched any of the recipients")
+var ErrTooLarge = errors.New("age: too large")
+func Decrypt(src io.Reader, identities ...Identity) (io.Reader, error)
+func Encrypt(dst io.Writer, recipients ...Recipient) (io.WriteCloser, error)
+func GenerateX25519Identity() (*X25519Identity, error)
+func NewArmorWriter(dst io.Writer) io.WriteCloser
+func NewScryptIdentity(passphrase string) (*ScryptIdentity, error)
+func NewScryptRecipient(passphrase string) (*ScryptRecipient, error)
+func ParseIdentities(r io.Reader) ([]Identity, error)
+func ParseRecipients(r io.Reader) ([]Recipient, error)
+func ParseX25519Identity(s string) (*X25519Identity, error)
+func ParseX25519Recipient(s string) (*X25519Recipient, error)
+type Identity interface
+method Identity.Unwrap(stanzas []*Stanza) ([]byte, error)
+type Recipient interface
+method Recipient.Wrap(fileKey []byte) ([]*Stanza, error)
+type ScryptIdentity struct
+func (i *ScryptIdentity) SetMaxWorkFactor(logN int)
+func (i *ScryptIdentity) Unwrap(stanzas []*Stanza) ([]byte, error)
+type ScryptRecipient struct
+func (r *ScryptRecipient) SetWorkFactor(logN int)
+func (r *ScryptRecipient) Wrap(fileKey []byte) ([]*Stanza, error)
+type Stanza struct
+field Stanza.Args []string
+field Stanza.Body []byte
+field Stanza.Type string
+type X25519Identity struct
+func (i *X25519Identity) Recipient() *X25519Recipient
+func (i *X25519Identity) String() string
+func (i *X25519Identity) Unwrap(stanzas []*Stanza) ([]byte, error)
+type X25519Recipient struct
+func (r *X25519Recipient) String() string
+func (r *X25519Recipient) Wrap(fileKey []byte) ([]*Stanza, error)
+
+== radlib/crypto/argon2
+const DefaultKeyLen = 32
+const DefaultMaxMemory = 64 << 10
+const DefaultMaxThreads = 16
+const DefaultMaxTime = 16
+const DefaultMaxWork = 4 * DefaultMaxMemory
+const DefaultMemory = 64 * 1024
+const DefaultSaltLen = 16
+const DefaultThreads = 4
+const DefaultTime = 3
+const MaxEncodedLen = 1024
+const Version = 0x13
+var ErrInvalidHash = errors.New("argon2: invalid encoded hash")
+var ErrTooLarge = errors.New("argon2: hash parameters above limit")
+var ErrUnsupported = errs.Unsupported("argon2: unsupported hash")
+func Hash(password []byte, p *Params) (string, error)
+func IDKey(password, salt []byte, time, memory uint32, threads uint8, keyLen uint32) []byte
+func Key(password, salt []byte, time, memory uint32, threads uint8, keyLen uint32) []byte
+func NeedsRehash(encoded string, p *Params) bool
+func Verify(password []byte, encoded string) (bool, error)
+func VerifyWith(password []byte, encoded string, opt *VerifyOptions) (bool, error)
+type Params struct
+field Params.KeyLen uint32
+field Params.Memory uint32
+field Params.SaltLen uint32
+field Params.Threads uint8
+field Params.Time uint32
+type VerifyOptions struct
+field VerifyOptions.MaxMemory uint32
+field VerifyOptions.MaxThreads uint8
+field VerifyOptions.MaxTime uint32
+field VerifyOptions.MaxWork uint64
+
+== radlib/crypto/bcrypt
+const DefaultCost = 10
+const DefaultMaxCost = 16
+const MaxCost = 31
+const MaxPasswordLen = 72
+const MinCost = 4
+var ErrHashTooShort
+var ErrMalformedHash = errors.New("bcrypt: malformed hash")
+var ErrMismatchedHashAndPassword
+var ErrPasswordTooLong = errors.New("bcrypt: password length exceeds 72 bytes")
+var ErrTooLarge = errors.New("bcrypt: cost above limit")
+var ErrUnsupported = errs.Unsupported("bcrypt: unsupported hash version")
+func CompareHashAndPassword(hashedPassword, password []byte) error
+func CompareHashAndPasswordWith(hashedPassword, password []byte, opt *CompareOptions) error
+func Cost(hashedPassword []byte) (int, error)
+func GenerateFromPassword(password []byte, cost int) ([]byte, error)
+type CompareOptions struct
+field CompareOptions.MaxCost int
+type HashVersionTooNewError byte
+func (e HashVersionTooNewError) Error() string
+type InvalidCostError int
+func (e InvalidCostError) Error() string
+type InvalidHashPrefixError byte
+func (e InvalidHashPrefixError) Error() string
+
+== radlib/crypto/blake2b
+const BlockSize = 128
+const MaxKey = 64
+const Size = 64
+const Size256 = 32
+const Size384 = 48
+func New(size int, key []byte) (hash.Hash, error)
+func New256(key []byte) (hash.Hash, error)
+func New384(key []byte) (hash.Hash, error)
+func New512(key []byte) (hash.Hash, error)
+func Sum256(data []byte) [Size256]byte
+func Sum384(data []byte) [Size384]byte
+func Sum512(data []byte) [Size]byte
+
+== radlib/crypto/chacha20poly1305
+const KeySize = 32
+const NonceSize = 12
+const Overhead = 16
+func New(key []byte) (cipher.AEAD, error)
+func Poly1305(out *[16]byte, m []byte, key *[32]byte)
+func XORKeyStream(dst, src, key, nonce []byte, counter uint32)
+
+== radlib/crypto/cose
+const ASN1 SignatureFormat
+const CrvEd25519 = 6
+const CrvEd448 = 7
+const CrvP256 = 1
+const CrvP384 = 2
+const CrvP521 = 3
+const CrvX25519 = 4
+const ES256 = -7
+const ES256K = -47
+const ES384 = -35
+const ES512 = -36
+const Ed25519 = -19
+const EdDSA = -8
+const KtyEC2 = 2
+const KtyOKP = 1
+const KtyRSA = 3
+const MaxRSABits = 16384
+const PS256 = -37
+const PS384 = -38
+const PS512 = -39
+const RS1 = -65535
+const RS256 = -257
+const RS384 = -258
+const RS512 = -259
+const Raw SignatureFormat
+var ErrUnsupported = errs.Unsupported("cose: unsupported")
+var ErrVerification = errors.New("cose: signature verification failed")
+func NewKey(pub crypto.PublicKey, alg int) (*Key, error)
+func ParseKey(data []byte) (*Key, error)
+func ParseKeyPrefix(data []byte) (*Key, []byte, error)
+func ParseSign1(data []byte) (*Sign1, error)
+func SignSign1(signer crypto.Signer, alg int, payload, externalAAD []byte, extraProtected, unprotected map[any]any) ([]byte, error)
+func SignWith(signer crypto.Signer, alg int, data []byte, format SignatureFormat, rnd io.Reader) ([]byte, error)
+func VerifyWith(pub crypto.PublicKey, alg int, data, sig []byte, format SignatureFormat) error
+type Key struct
+field Key.Algorithm int
+field Key.KeyID []byte
+func (k *Key) Marshal() ([]byte, error)
+field Key.Public crypto.PublicKey
+field Key.Type int
+func (k *Key) Verify(alg int, data, sig []byte, format SignatureFormat) error
+type Sign1 struct
+func (s *Sign1) Algorithm() int
+field Sign1.Payload []byte
+field Sign1.Protected map[any]any
+field Sign1.Signature []byte
+field Sign1.Unprotected map[any]any
+func (s *Sign1) Verify(key *Key, externalAAD []byte) error
+type SignatureFormat int
+
+== radlib/crypto/md4
+const BlockSize = 64
+const Size = 16
+func New() hash.Hash
+func Sum(data []byte) [Size]byte
+
+== radlib/crypto/minisign
+var ErrFormat = errors.New("minisign: malformed key or signature")
+var ErrKeyID
+var ErrPassword = errors.New("minisign: wrong password or corrupt secret key")
+var ErrSignature = errors.New("minisign: signature verification failed")
+func GenerateKey(r io.Reader) (*PrivateKey, error)
+func ParsePrivateKey(data, password []byte) (*PrivateKey, error)
+func ParsePublicKey(text string) (*PublicKey, error)
+func ParseSignature(data []byte) (*Signature, error)
+func Sign(k *PrivateKey, message []byte, trustedComment string) ([]byte, error)
+func SignReader(k *PrivateKey, r io.Reader, trustedComment string) ([]byte, error)
+type KeyID [8]byte
+func (id KeyID) String() string
+type PrivateKey struct
+field PrivateKey.ID KeyID
+field PrivateKey.Key ed25519.PrivateKey
+func (k *PrivateKey) Marshal(password []byte) ([]byte, error)
+func (k *PrivateKey) Public() *PublicKey
+type PublicKey struct
+field PublicKey.ID KeyID
+field PublicKey.Key ed25519.PublicKey
+func (k *PublicKey) Marshal() []byte
+func (k *PublicKey) String() string
+func (k *PublicKey) Verify(message, sig []byte) (trustedComment string, err error)
+func (k *PublicKey) VerifyReader(r io.Reader, sig []byte) (trustedComment string, err error)
+type Signature struct
+field Signature.KeyID KeyID
+func (s *Signature) Marshal() []byte
+field Signature.Prehashed bool
+field Signature.TrustedComment string
+field Signature.UntrustedComment string
+
+== radlib/crypto/ocsp
+const Good Status
+const Revoked Status
+const Unknown Status
+var ErrStale = errors.New("ocsp: response is not current")  (experimental)
+func ParseResponseForCert(der []byte, cert, issuer *x509.Certificate) (*Response, error)
+type Response struct
+func (r *Response) CheckFresh(now time.Time, skew time.Duration) error  (experimental)
+field Response.NextUpdate time.Time
+field Response.ProducedAt time.Time
+field Response.RevocationReason int
+field Response.RevokedAt time.Time
+field Response.SerialNumber *big.Int
+field Response.Status Status
+field Response.ThisUpdate time.Time
+type ResponseError struct
+func (e ResponseError) Error() string
+field ResponseError.Status int
+type Status int
+func (s Status) String() string
+
+== radlib/crypto/pkcs12
+const DefaultMaxBags = 1024
+const DefaultMaxIterations = 10_000_000
+const DefaultMaxTotalIterations = 2_000_000
+var ErrExtraCertificates
+var ErrIncorrectPassword = errors.New("pkcs12: wrong password")
+var ErrNoMAC = errors.New("pkcs12: no MAC in data")
+var ErrTooLarge = errors.New("pkcs12: too large")
+var ErrUnsupported = errs.Unsupported("pkcs12: unsupported")
+func Decode(pfxData []byte, password string) (privateKey any, certificate *x509.Certificate, err error)
+func DecodeChain(pfxData []byte, password string) (privateKey any, certificate *x509.Certificate, caCerts []*x509.Certificate, err error)
+func DecodeChainWith(pfxData []byte, password string, opt *DecodeOptions) (privateKey any, certificate *x509.Certificate, caCerts []*x509.Certificate, err error)
+type DecodeOptions struct
+field DecodeOptions.AllowNoMAC bool
+field DecodeOptions.MaxBags int
+field DecodeOptions.MaxIterations int
+field DecodeOptions.MaxTotalIterations int
+
+== radlib/crypto/pkcs8
+var ErrIncorrectPassword = errors.New("pkcs8: decryption failed (wrong password?)")
+func DecryptPEM(b *pem.Block, password []byte) (*pem.Block, error)
+func DecryptPKCS8(der, password []byte) ([]byte, error)
+func IsEncrypted(b *pem.Block) bool
+
+== radlib/crypto/scrypt
+func Key(password, salt []byte, N, r, p, keyLen int) ([]byte, error)

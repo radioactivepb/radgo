@@ -1,0 +1,724 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radui/window
+const ButtonBack Button
+const ButtonForward Button
+const ButtonLeft Button
+const ButtonMiddle Button
+const ButtonOther Button
+const ButtonRight Button
+const CornersAuto Corners
+const CornersRound Corners
+const CornersSquare Corners
+const CursorAlias Cursor
+const CursorAllScroll Cursor
+const CursorCell Cursor
+const CursorContextMenu Cursor
+const CursorCopy Cursor
+const CursorCrosshair Cursor
+const CursorDefault Cursor
+const CursorGrab Cursor
+const CursorGrabbing Cursor
+const CursorHelp Cursor
+const CursorHidden Cursor
+const CursorMove Cursor
+const CursorNoDrop Cursor
+const CursorNotAllowed Cursor
+const CursorPointer Cursor
+const CursorProgress Cursor
+const CursorResizeCol Cursor
+const CursorResizeE Cursor
+const CursorResizeEW Cursor
+const CursorResizeN Cursor
+const CursorResizeNE Cursor
+const CursorResizeNESW Cursor
+const CursorResizeNS Cursor
+const CursorResizeNW Cursor
+const CursorResizeNWSE Cursor
+const CursorResizeRow Cursor
+const CursorResizeS Cursor
+const CursorResizeSE Cursor
+const CursorResizeSW Cursor
+const CursorResizeW Cursor
+const CursorText Cursor
+const CursorVerticalText Cursor
+const CursorWait Cursor
+const CursorZoomIn Cursor
+const CursorZoomOut Cursor
+const DefaultClipboardStall = 10 * time.Second
+const DragCopy DragAction
+const DragEndCancelled DragEndKind
+const DragEndDropped DragEndKind
+const DragEndUnknown DragEndKind
+const DragMove DragAction
+const DragNone DragAction
+const DropDrop DropKind
+const DropEnter DropKind
+const DropLeave DropKind
+const DropMove DropKind
+const GestureHoldBegin GestureKind
+const GestureHoldEnd GestureKind
+const GesturePinchBegin GestureKind
+const GesturePinchEnd GestureKind
+const GesturePinchUpdate GestureKind
+const GestureSwipeBegin GestureKind
+const GestureSwipeEnd GestureKind
+const GestureSwipeUpdate GestureKind
+const Key0 Key
+const Key1 Key
+const Key2 Key
+const Key3 Key
+const Key4 Key
+const Key5 Key
+const Key6 Key
+const Key7 Key
+const Key8 Key
+const Key9 Key
+const KeyA Key
+const KeyApostrophe Key
+const KeyB Key
+const KeyBackslash Key
+const KeyBackspace Key
+const KeyC Key
+const KeyCapsLock Key
+const KeyComma Key
+const KeyD Key
+const KeyDelete Key
+const KeyDown Key
+const KeyE Key
+const KeyEnd Key
+const KeyEnter Key
+const KeyEqual Key
+const KeyEscape Key
+const KeyF Key
+const KeyF1 Key
+const KeyF10 Key
+const KeyF11 Key
+const KeyF12 Key
+const KeyF13 Key
+const KeyF14 Key
+const KeyF15 Key
+const KeyF16 Key
+const KeyF17 Key
+const KeyF18 Key
+const KeyF19 Key
+const KeyF2 Key
+const KeyF20 Key
+const KeyF21 Key
+const KeyF22 Key
+const KeyF23 Key
+const KeyF24 Key
+const KeyF3 Key
+const KeyF4 Key
+const KeyF5 Key
+const KeyF6 Key
+const KeyF7 Key
+const KeyF8 Key
+const KeyF9 Key
+const KeyG Key
+const KeyGrave Key
+const KeyH Key
+const KeyHome Key
+const KeyI Key
+const KeyInsert Key
+const KeyJ Key
+const KeyK Key
+const KeyKP0 Key
+const KeyKP1 Key
+const KeyKP2 Key
+const KeyKP3 Key
+const KeyKP4 Key
+const KeyKP5 Key
+const KeyKP6 Key
+const KeyKP7 Key
+const KeyKP8 Key
+const KeyKP9 Key
+const KeyKPAdd Key
+const KeyKPDecimal Key
+const KeyKPDivide Key
+const KeyKPEnter Key
+const KeyKPEqual Key
+const KeyKPMultiply Key
+const KeyKPSubtract Key
+const KeyL Key
+const KeyLeft Key
+const KeyLeftAlt Key
+const KeyLeftBracket Key
+const KeyLeftCtrl Key
+const KeyLeftShift Key
+const KeyLeftSuper Key
+const KeyM Key
+const KeyMenu Key
+const KeyMinus Key
+const KeyN Key
+const KeyNumLock Key
+const KeyO Key
+const KeyP Key
+const KeyPageDown Key
+const KeyPageUp Key
+const KeyPause Key
+const KeyPeriod Key
+const KeyPrintScreen Key
+const KeyQ Key
+const KeyR Key
+const KeyRight Key
+const KeyRightAlt Key
+const KeyRightBracket Key
+const KeyRightCtrl Key
+const KeyRightShift Key
+const KeyRightSuper Key
+const KeyS Key
+const KeyScrollLock Key
+const KeySemicolon Key
+const KeySlash Key
+const KeySpace Key
+const KeyT Key
+const KeyTab Key
+const KeyU Key
+const KeyUnknown Key
+const KeyUp Key
+const KeyV Key
+const KeyW Key
+const KeyX Key
+const KeyY Key
+const KeyZ Key
+const LayerBackground Layer  (experimental)
+const LayerBottom Layer  (experimental)
+const LayerEdgeBottom LayerEdges  (experimental)
+const LayerEdgeLeft LayerEdges  (experimental)
+const LayerEdgeRight LayerEdges  (experimental)
+const LayerEdgeTop LayerEdges  (experimental)
+const LayerKeyboardExclusive LayerKeyboard  (experimental)
+const LayerKeyboardNone LayerKeyboard  (experimental)
+const LayerKeyboardOnDemand LayerKeyboard  (experimental)
+const LayerOverlay Layer  (experimental)
+const LayerTop Layer  (experimental)
+const MenuRoleAbout MenuRole
+const MenuRoleEdit MenuRole
+const MenuRoleHelp MenuRole
+const MenuRoleNone MenuRole
+const MenuRoleQuit MenuRole
+const MenuRoleSettings MenuRole
+const MenuRoleWindow MenuRole
+const MimeHTML = "text/html"
+const MimePNG = "image/png"
+const MimeText = "text/plain;charset=utf-8"
+const MimeURIList = "text/uri-list"
+const ModAlt Mods
+const ModCapsLock Mods
+const ModCtrl Mods
+const ModNumLock Mods
+const ModPrimary = ModCtrl  [linux windows]
+const ModPrimary = ModSuper  [darwin]
+const ModShift Mods
+const ModSuper Mods
+const NoPreference ColorScheme
+const OpenFile FileDialogMode
+const OpenFiles FileDialogMode
+const OpenFolder FileDialogMode
+const OptionAsAltAuto OptionAsAlt
+const OptionAsAltBoth OptionAsAlt
+const OptionAsAltLeft OptionAsAlt
+const OptionAsAltNone OptionAsAlt
+const OptionAsAltRight OptionAsAlt
+const PenDown PenKind
+const PenEnter PenKind
+const PenLeave PenKind
+const PenMove PenKind
+const PenUp PenKind
+const PointerEnter PointerKind
+const PointerLeave PointerKind
+const PointerMove PointerKind
+const PopupAbove PopupSide
+const PopupAboveAlignRight PopupSide
+const PopupBelow PopupSide
+const PopupBelowAlignRight PopupSide
+const PopupLeft PopupSide
+const PopupRight PopupSide
+const PreferDark ColorScheme
+const PreferLight ColorScheme
+const SaveFile FileDialogMode
+const SubpixelBGR Subpixel
+const SubpixelNone Subpixel
+const SubpixelRGB Subpixel
+const SubpixelUnknown Subpixel
+const TitleBarClient TitleBarPart
+const TitleBarDrag TitleBarPart
+const TitleBarMaximize TitleBarPart
+const TitleButtonClose TitleButton  (experimental)
+const TitleButtonMaximize TitleButton  (experimental)
+const TitleButtonMinimize TitleButton  (experimental)
+const TouchCancel TouchKind
+const TouchDown TouchKind
+const TouchMove TouchKind
+const TouchUp TouchKind
+var ErrBadOwner
+var ErrBadShortcut = errors.New("window: bad shortcut")
+var ErrClipboardStalled = errors.New("window: the clipboard's owner stopped sending")
+var ErrClipboardTooLarge = errors.New("window: the clipboard's data is over 64 MiB")
+var ErrDialogCancelled = errors.New("window: dialog cancelled")
+var ErrIconUnsupported error = errUnsupportedHere("window icons are")
+var ErrNoBeginFrame
+var ErrNoClipboardData
+var ErrNoFileDialogs = errors.New("window: the desktop has no file dialog service")
+var ErrNoLayerShell error  (experimental)
+var ErrNoPopups = errors.New("window: popups not supported")
+var ErrNoSessions error  (experimental)
+var ErrUnsupported error = unsupportedError("window: platform not supported")
+func CPURenderer() Renderer
+func CursorByName(css string) (c Cursor, ok bool)
+func MustParseShortcut(s string) Shortcut
+func NewApp() *App
+func NewAppWithOptions(o *AppOptions) *App  (experimental)
+func ParseKey(name string) (Key, bool)
+func ParseShortcut(s string) (Shortcut, error)
+func PlacePopup(anchor gfx.Rect, side PopupSide, w, h float64, screen gfx.Rect) (x, y float64)
+type App struct
+func (a *App) Appearance() AppearanceEvent
+func (a *App) Clipboard() (text string, ok bool)
+func (a *App) ClipboardData(mime string) (data []byte, ok bool)
+func (a *App) ClipboardTypes() []string
+func (a *App) Close()
+func (a *App) Err() error
+func (a *App) KeepRunning() bool
+func (a *App) Monitors() ([]Monitor, error)
+func (a *App) NewCursor(img image.Image, hot image.Point) (Cursor, error)  (experimental)
+func (a *App) NewWindow(o Options) (*Window, error)
+func (a *App) OpenSession(id string) (string, error)  (experimental)
+func (a *App) Poll() iter.Seq[Event]
+func (a *App) PollTimeout(timeout time.Duration) iter.Seq[Event]
+func (a *App) Post(e Event)
+func (a *App) PrimarySelection() (text string, ok bool)
+func (a *App) ReleaseCursor(c Cursor)  (experimental)
+func (a *App) Running() bool
+func (a *App) SetClipboard(text string)
+func (a *App) SetClipboardData(data map[string][]byte) error
+func (a *App) SetKeepRunning(on bool)
+func (a *App) SetPrimarySelection(text string)
+func (a *App) TitleButtons() TitleButtonLayout  (experimental)
+func (a *App) TouchInput() error
+type AppOptions struct  (experimental)
+field AppOptions.NoSystemFullScreenItem bool  (experimental)
+field AppOptions.NoSystemTabs bool  (experimental)
+type AppearanceEvent struct
+field AppearanceEvent.Accent gfx.Color
+field AppearanceEvent.HasAccent bool
+field AppearanceEvent.HighContrast bool
+field AppearanceEvent.ReduceMotion bool
+field AppearanceEvent.Scheme ColorScheme
+func (AppearanceEvent) Target() *Window
+field AppearanceEvent.TextScale float64
+type Button uint8
+type ButtonEvent struct
+field ButtonEvent.Button Button
+field ButtonEvent.Mods Mods
+field ButtonEvent.Pressed bool
+func (e ButtonEvent) Target() *Window
+field ButtonEvent.Window *Window
+field ButtonEvent.X float64
+field ButtonEvent.Y float64
+type ClipboardEvent struct
+field ClipboardEvent.Data []byte
+field ClipboardEvent.Err error
+field ClipboardEvent.ID int
+field ClipboardEvent.Primary bool
+func (e ClipboardEvent) Target() *Window
+field ClipboardEvent.Type string
+field ClipboardEvent.Window *Window
+type ClipboardRequest struct
+field ClipboardRequest.Primary bool
+field ClipboardRequest.Stall time.Duration
+field ClipboardRequest.Types []string
+type CloseEvent struct
+func (e CloseEvent) Target() *Window
+field CloseEvent.Window *Window
+type ColorScheme uint8
+type Corners uint8  (experimental)
+type Cursor uint8
+type DragAction uint8
+type DragEndEvent struct
+field DragEndEvent.Action DragAction
+field DragEndEvent.Kind DragEndKind
+field DragEndEvent.ScreenKnown bool
+field DragEndEvent.ScreenX int
+field DragEndEvent.ScreenY int
+func (e DragEndEvent) Target() *Window
+field DragEndEvent.Window *Window
+type DragEndKind uint8
+func (k DragEndKind) String() string
+type DropEvent struct
+field DropEvent.Action DragAction  (experimental)
+field DropEvent.Data []byte
+field DropEvent.Kind DropKind
+field DropEvent.Mime string
+field DropEvent.Mimes []string
+field DropEvent.Mods Mods  (experimental)
+field DropEvent.ModsKnown bool  (experimental)
+func (e DropEvent) MoveFailed()  (experimental)
+field DropEvent.Released bool
+func (e DropEvent) Target() *Window
+field DropEvent.Window *Window
+field DropEvent.X float64
+field DropEvent.Y float64
+type DropKind uint8
+type Event interface
+method Event.Target() *Window
+type FileDialog struct
+field FileDialog.AcceptLabel string
+field FileDialog.File string
+field FileDialog.Filter int
+field FileDialog.Filters []FileFilter
+field FileDialog.Folder string
+field FileDialog.Mode FileDialogMode
+field FileDialog.Name string
+field FileDialog.Title string
+type FileDialogEvent struct
+field FileDialogEvent.Err error
+field FileDialogEvent.Filter int
+field FileDialogEvent.ID int
+field FileDialogEvent.Paths []string
+func (e FileDialogEvent) Target() *Window
+field FileDialogEvent.Window *Window
+type FileDialogMode uint8
+type FileFilter struct
+field FileFilter.MIMEs []string
+field FileFilter.Name string
+field FileFilter.Patterns []string
+type FocusEvent struct
+field FocusEvent.Focused bool
+func (e FocusEvent) Target() *Window
+field FocusEvent.Window *Window
+type FrameCanvas interface
+embedded FrameCanvas gfx.Canvas
+method FrameCanvas.CopyArea(r image.Rectangle, to image.Point)
+method FrameCanvas.Kept() bool
+method FrameCanvas.LCDText() bool
+type GestureEvent struct
+field GestureEvent.Cancelled bool
+field GestureEvent.DX float64
+field GestureEvent.DY float64
+field GestureEvent.Fingers int
+field GestureEvent.Kind GestureKind
+field GestureEvent.Mods Mods
+field GestureEvent.Rotation float64
+field GestureEvent.Scale float64
+func (e GestureEvent) Target() *Window
+field GestureEvent.Window *Window
+field GestureEvent.X float64
+field GestureEvent.Y float64
+type GestureKind uint8
+type IMEEvent struct
+field IMEEvent.Commit string
+field IMEEvent.CursorBegin int
+field IMEEvent.CursorEnd int
+field IMEEvent.DeleteAfter int
+field IMEEvent.DeleteBefore int
+field IMEEvent.Preedit string
+func (e IMEEvent) Target() *Window
+field IMEEvent.Window *Window
+type Key uint16
+func (k Key) String() string
+type KeyEvent struct
+field KeyEvent.Code uint32
+field KeyEvent.Key Key
+field KeyEvent.Layout KeyLayout
+field KeyEvent.Mods Mods
+func (e KeyEvent) NavKey() Key
+field KeyEvent.Pressed bool
+field KeyEvent.Repeat bool
+func (e KeyEvent) Target() *Window
+field KeyEvent.Window *Window
+type KeyLayout struct
+field KeyLayout.Consumed Mods
+field KeyLayout.Plain rune
+field KeyLayout.Position Key
+field KeyLayout.Shifted rune
+field KeyLayout.Typed rune
+type Layer uint8  (experimental)
+type LayerEdges uint8  (experimental)
+type LayerKeyboard uint8  (experimental)
+type LayerOptions struct  (experimental)
+field LayerOptions.Anchor LayerEdges  (experimental)
+field LayerOptions.ExclusiveZone int  (experimental)
+field LayerOptions.Keyboard LayerKeyboard  (experimental)
+field LayerOptions.Layer Layer  (experimental)
+field LayerOptions.Namespace string  (experimental)
+type MenuEvent struct
+field MenuEvent.ID int
+func (e MenuEvent) Target() *Window
+field MenuEvent.Window *Window
+type MenuItem struct
+field MenuItem.Checked bool
+field MenuItem.Disabled bool
+field MenuItem.ForModal bool
+field MenuItem.ID int
+field MenuItem.Label string
+field MenuItem.Role MenuRole
+field MenuItem.Separator bool
+field MenuItem.Shortcut Shortcut
+field MenuItem.Submenu []MenuItem
+type MenuRole uint8
+type Mods uint32
+func (m Mods) Has(m2 Mods) bool
+type Monitor struct
+field Monitor.Bounds gfx.Rect
+field Monitor.Name string
+field Monitor.Primary bool
+field Monitor.RefreshHz float64
+field Monitor.Scale float64
+field Monitor.WorkArea gfx.Rect
+type MonitorEvent struct
+func (e MonitorEvent) Target() *Window
+field MonitorEvent.Window *Window
+type MoveEvent struct
+func (e MoveEvent) Target() *Window
+field MoveEvent.Window *Window
+field MoveEvent.X int
+field MoveEvent.Y int
+type OptionAsAlt uint8  (experimental)
+type Options struct
+field Options.AppID string
+field Options.Corners Corners  (experimental)
+field Options.CustomTitleBar bool
+field Options.HandleCloseKey bool
+field Options.Height int
+field Options.Layer *LayerOptions  (experimental)
+field Options.MaxHeight int
+field Options.MaxWidth int
+field Options.Maximized bool
+field Options.MinHeight int
+field Options.MinWidth int
+field Options.Modal bool
+field Options.NoTouchEmulation bool
+field Options.Owner *Window
+field Options.Positioned bool
+field Options.PreferSystemTitleBar bool
+field Options.Renderer Renderer
+field Options.ScreenX int
+field Options.ScreenY int
+field Options.SessionName string  (experimental)
+field Options.SessionOwnSize bool  (experimental)
+field Options.Sheet bool  (experimental)
+field Options.Title string
+field Options.ToolWindow bool
+field Options.Translucent bool
+field Options.Undecorated bool
+field Options.Width int
+type PenEvent struct
+field PenEvent.BarrelButton bool
+field PenEvent.Eraser bool
+field PenEvent.Kind PenKind
+field PenEvent.Mods Mods
+field PenEvent.Pressure float64
+func (e PenEvent) Target() *Window
+field PenEvent.TiltX float64
+field PenEvent.TiltY float64
+field PenEvent.Window *Window
+field PenEvent.X float64
+field PenEvent.Y float64
+type PenKind uint8
+type PointerEvent struct
+field PointerEvent.Kind PointerKind
+field PointerEvent.Mods Mods
+func (e PointerEvent) Target() *Window
+field PointerEvent.Window *Window
+field PointerEvent.X float64
+field PointerEvent.Y float64
+type PointerKind uint8
+type PointerLockEvent struct  (experimental)
+field PointerLockEvent.Locked bool  (experimental)
+func (e PointerLockEvent) Target() *Window  (experimental)
+field PointerLockEvent.Window *Window  (experimental)
+type PopupOptions struct
+field PopupOptions.Anchor gfx.Rect
+field PopupOptions.Grab bool
+field PopupOptions.Height int
+field PopupOptions.Margin int
+field PopupOptions.Passive bool
+field PopupOptions.Side PopupSide
+field PopupOptions.Width int
+type PopupSide uint8
+func (s PopupSide) Mirror() PopupSide
+type QuitEvent struct
+func (QuitEvent) Target() *Window
+type RelativeMotionEvent struct  (experimental)
+field RelativeMotionEvent.DX float64  (experimental)
+field RelativeMotionEvent.DY float64  (experimental)
+field RelativeMotionEvent.Mods Mods  (experimental)
+func (e RelativeMotionEvent) Target() *Window  (experimental)
+field RelativeMotionEvent.Window *Window  (experimental)
+type Renderer interface
+method Renderer.WindowRenderer() *render.Renderer
+type RendererInfo struct
+field RendererInfo.Card string
+field RendererInfo.Err error
+field RendererInfo.GPU bool
+field RendererInfo.NoHelper error  (experimental)
+type ReopenEvent struct
+func (ReopenEvent) Target() *Window
+field ReopenEvent.Visible bool
+type ResizeEvent struct
+field ResizeEvent.FramebufferHeight int
+field ResizeEvent.FramebufferWidth int
+field ResizeEvent.Height int
+func (e ResizeEvent) Target() *Window
+field ResizeEvent.Width int
+field ResizeEvent.Window *Window
+type ScaleEvent struct
+field ScaleEvent.Scale float64
+func (e ScaleEvent) Target() *Window
+field ScaleEvent.Window *Window
+type ScrollEvent struct
+field ScrollEvent.DX float64
+field ScrollEvent.DY float64
+field ScrollEvent.End bool
+field ScrollEvent.Mods Mods
+field ScrollEvent.Momentum bool
+field ScrollEvent.Precise bool
+func (e ScrollEvent) Target() *Window
+field ScrollEvent.Time time.Duration
+field ScrollEvent.Window *Window
+field ScrollEvent.X float64
+field ScrollEvent.Y float64
+type Shortcut struct
+field Shortcut.Key Key
+func (sc Shortcut) Match(e KeyEvent) bool
+field Shortcut.Mods Mods
+field Shortcut.Plus bool
+func (sc Shortcut) String() string
+type StateEvent struct
+field StateEvent.State WindowState
+func (e StateEvent) Target() *Window
+field StateEvent.Window *Window
+type Subpixel uint8
+type SuspendEvent struct
+field SuspendEvent.Suspended bool
+func (e SuspendEvent) Target() *Window
+field SuspendEvent.Window *Window
+type TextEvent struct
+func (e TextEvent) Target() *Window
+field TextEvent.Text string
+field TextEvent.Window *Window
+type TextInputSpec struct
+field TextInputSpec.Anchor int
+field TextInputSpec.CaretH float64
+field TextInputSpec.CaretW float64
+field TextInputSpec.CaretX float64
+field TextInputSpec.CaretY float64
+field TextInputSpec.Cursor int
+field TextInputSpec.Multiline bool
+field TextInputSpec.Password bool
+field TextInputSpec.Surrounding string
+field TextInputSpec.Terminal bool
+type TitleBarArea struct
+field TitleBarArea.Part TitleBarPart
+field TitleBarArea.Rect gfx.Rect
+type TitleBarEvent struct
+field TitleBarEvent.Custom bool
+func (e TitleBarEvent) Target() *Window
+field TitleBarEvent.Window *Window
+type TitleBarPart uint8
+type TitleButton uint8  (experimental)
+type TitleButtonLayout struct  (experimental)
+field TitleButtonLayout.Left []TitleButton  (experimental)
+field TitleButtonLayout.Right []TitleButton  (experimental)
+type TitleButtonsEvent struct  (experimental)
+field TitleButtonsEvent.Layout TitleButtonLayout  (experimental)
+func (TitleButtonsEvent) Target() *Window  (experimental)
+type TouchEvent struct
+field TouchEvent.ID int
+field TouchEvent.Kind TouchKind
+field TouchEvent.Mods Mods
+func (e TouchEvent) Target() *Window
+field TouchEvent.Window *Window
+field TouchEvent.X float64
+field TouchEvent.Y float64
+type TouchKind uint8
+type Window struct
+func (w *Window) AcceptDrop(mime string)
+func (w *Window) AcceptDropMove(mime string)  (experimental)
+func (w *Window) Activate(token string) bool
+func (w *Window) App() *App
+func (w *Window) BeginFrame() FrameCanvas
+func (w *Window) CancelClipboard(id int)
+func (w *Window) Clipboard() (string, bool)
+func (w *Window) ClipboardData(mime string) ([]byte, bool)
+func (w *Window) ClipboardTypes() []string
+func (w *Window) Close()
+func (w *Window) Closed() bool
+func (w *Window) Corners() Corners  (experimental)
+func (w *Window) CustomTitleBar() bool
+func (w *Window) Decorated() bool
+func (w *Window) DisableTextInput()
+func (w *Window) EnableTextInput(spec TextInputSpec)
+func (w *Window) Focused() bool
+func (w *Window) FramePending() bool
+func (w *Window) Framebuffer() *gfx.Surface
+func (w *Window) FramebufferAge() int
+func (w *Window) FramebufferSize() (width, height int)
+func (w *Window) Hide()
+func (w *Window) LockPointer() bool  (experimental)
+func (w *Window) Margin() int
+func (w *Window) Minimize()
+func (w *Window) Modal() bool
+func (w *Window) Monitor() (m Monitor, ok bool)
+func (w *Window) Native() uintptr
+func (w *Window) NeedsFrame() bool
+func (w *Window) NewPopup(o PopupOptions) (*Window, error)
+func (w *Window) Owner() *Window
+func (w *Window) Parent() *Window
+func (w *Window) PointerLocked() bool  (experimental)
+func (w *Window) PortalHandle() string
+func (w *Window) Position() (x, y int)
+func (w *Window) Present() error
+func (w *Window) PresentDamage(rs ...gfx.Rect) error
+func (w *Window) PreviousFrame() *gfx.Surface
+func (w *Window) PrimarySelection() (string, bool)
+func (w *Window) RendererInfo() RendererInfo
+func (w *Window) Reposition(anchor gfx.Rect, side PopupSide, width, height int) bool
+func (w *Window) RequestAttention() bool
+func (w *Window) RequestClipboard(q ClipboardRequest) int
+func (w *Window) Scale() float64
+func (w *Window) ScreenPosition() (x, y int, ok bool)
+func (w *Window) SetBlur(on bool) bool
+func (w *Window) SetClipboard(text string)
+func (w *Window) SetClipboardData(data map[string][]byte) error
+func (w *Window) SetCorners(c Corners) bool  (experimental)
+func (w *Window) SetCursor(c Cursor)
+func (w *Window) SetDecorated(on bool) bool
+func (w *Window) SetFullscreen(on bool)
+func (w *Window) SetIcon(images ...image.Image) error
+func (w *Window) SetKeepAbove(on bool) bool
+func (w *Window) SetMaxSize(width, height int) error
+func (w *Window) SetMaximized(on bool)
+func (w *Window) SetMenu(menus []MenuItem) bool
+func (w *Window) SetMinSize(width, height int) error
+func (w *Window) SetOptionAsAlt(o OptionAsAlt) bool  (experimental)
+func (w *Window) SetPrimarySelection(text string)
+func (w *Window) SetScreenPosition(x, y int) bool
+func (w *Window) SetShortcutCapture(on bool) bool
+func (w *Window) SetSize(width, height int) error
+func (w *Window) SetTitle(t string)
+func (w *Window) SetTitleBarAreas(areas ...TitleBarArea)
+func (w *Window) SetTranslucent(on bool) bool
+func (w *Window) Show()
+func (w *Window) ShowFileDialog(d FileDialog) int
+func (w *Window) Size() (width, height int)
+func (w *Window) StartDrag(data map[string][]byte) bool
+func (w *Window) State() WindowState
+func (w *Window) Subpixel() Subpixel
+func (w *Window) Suspended() bool
+func (w *Window) SystemButtons() gfx.Rect
+func (w *Window) Title() string
+func (w *Window) TitleBarAreas() []TitleBarArea
+func (w *Window) ToolWindow() bool
+func (w *Window) Toplevel() *Window
+func (w *Window) Translucent() bool
+func (w *Window) UnlockPointer()  (experimental)
+func (w *Window) Visible() bool
+type WindowState struct
+field WindowState.Fullscreen bool
+field WindowState.Maximized bool
+field WindowState.Minimized bool
+field WindowState.Tiled bool

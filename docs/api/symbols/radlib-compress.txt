@@ -1,0 +1,322 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radlib/compress/bcj
+const ARM Kind = 0x07
+const ARM64 Kind = 0x0A
+const ARMThumb Kind = 0x08
+const IA64 Kind = 0x06
+const PowerPC Kind = 0x05
+const RISCV Kind = 0x0B
+const SPARC Kind = 0x09
+const X86 Kind = 0x04
+var ErrKind = errors.New("bcj: unsupported filter")
+func New(kind Kind, start uint32, encode bool) (*Converter, error)
+func NewDelta(dist int) (*Delta, error)
+func NewDeltaReader(r io.Reader, dist int) (io.Reader, error)
+func NewReader(r io.Reader, kind Kind, start uint32) (io.Reader, error)
+func NewWriter(w io.Writer, kind Kind, start uint32) (io.WriteCloser, error)
+type Converter struct
+func (c *Converter) Convert(buf []byte) int
+type Delta struct
+func (d *Delta) Decode(buf []byte)
+func (d *Delta) Encode(buf []byte)
+type Kind int
+
+== radlib/compress/brotli
+var ErrCorrupt = errors.New("brotli: corrupt stream")
+func Decode(src []byte) ([]byte, error)
+func Encode(src []byte, opt *WriterOptions) ([]byte, error)
+func NewReader(r io.Reader) *Reader
+func NewWriter(w io.Writer, opt *WriterOptions) (*Writer, error)
+type Reader struct
+func (z *Reader) Close() error
+func (z *Reader) Read(p []byte) (int, error)
+type Writer struct
+func (z *Writer) Close() error
+func (z *Writer) Flush() error
+func (z *Writer) Reset(w io.Writer)
+func (z *Writer) Write(p []byte) (int, error)
+type WriterOptions struct
+field WriterOptions.LGWin int
+field WriterOptions.Quality int
+
+== radlib/compress/bsdiff
+var ErrCorrupt = errors.New("bsdiff: corrupt patch")
+func Diff(old, new []byte) ([]byte, error)
+func DiffTo(w io.Writer, old, new []byte) error
+func NewSize(patch []byte) (int64, error)
+func Patch(old, patch []byte) ([]byte, error)
+
+== radlib/compress/bzip2
+func Encode(src []byte, opt *WriterOptions) ([]byte, error)
+func NewWriter(w io.Writer, opt *WriterOptions) (*Writer, error)
+type Writer struct
+func (z *Writer) Close() error
+func (z *Writer) Reset(w io.Writer)
+func (z *Writer) Write(p []byte) (int, error)
+type WriterOptions struct
+field WriterOptions.Level int
+
+== radlib/compress/deflate64
+var ErrCorrupt = errors.New("deflate64: corrupt stream")
+var ErrUnexpectedEOF error = unexpectedEOF{}
+func Decode(src []byte) ([]byte, error)
+func DecodeAppend(dst, src []byte) ([]byte, int, error)
+func NewReader(r io.Reader) *Reader
+type Reader struct
+func (z *Reader) Close() error
+func (z *Reader) Read(p []byte) (int, error)
+func (z *Reader) Reset(r io.Reader, dict []byte)
+func (z *Reader) WriteTo(w io.Writer) (int64, error)
+
+== radlib/compress/lz4
+var ErrCorrupt = errors.New("lz4: corrupt input")
+var ErrShortBuffer = errors.New("lz4: output buffer too small")
+func CompressBlock(dst, src []byte, level int) []byte
+func CompressBlockBound(n int) int
+func Decode(src []byte) ([]byte, error)
+func DecodeBlock(dst, src []byte) (int, error)
+func DecodeBlockDict(dst, src, dict []byte) (int, error)
+func Encode(src []byte, opt *WriterOptions) ([]byte, error)
+func NewReader(r io.Reader) *Reader
+func NewWriter(w io.Writer, opt *WriterOptions) (*Writer, error)
+type Compressor struct
+func (c *Compressor) CompressBlock(dst, src []byte, level int) []byte
+type Reader struct
+func (z *Reader) Read(p []byte) (int, error)
+func (z *Reader) Reset(r io.Reader)
+func (z *Reader) WriteTo(w io.Writer) (int64, error)
+type Writer struct
+func (z *Writer) Close() error
+func (z *Writer) Flush() error
+func (z *Writer) Reset(w io.Writer)
+func (z *Writer) Write(p []byte) (int, error)
+type WriterOptions struct
+field WriterOptions.BlockChecksum bool
+field WriterOptions.BlockSize int
+field WriterOptions.ContentSize int64
+field WriterOptions.Level int
+field WriterOptions.LinkedBlocks bool
+field WriterOptions.NoChecksum bool
+
+== radlib/compress/lzma
+const DefaultMaxDictSize = 128 << 20
+var ErrCorrupt = errors.New("lzma: corrupt data")
+var ErrDictTooLarge = errors.New("lzma: dictionary size too large")
+var ErrProps = lzmaopt.ErrProps
+func DictSize2(b byte) (uint32, error)
+func DictSize2Byte(d uint32) byte
+func NewRawReader(r io.Reader, p Props, size int64) (*Reader, error)
+func NewRawReaderOptions(r io.Reader, p Props, size int64, opt *ReaderOptions) (*Reader, error)
+func NewRawWriter(w io.Writer, opt *WriterOptions, eos bool) (*Writer, error)
+func NewReader(r io.Reader) (*Reader, error)
+func NewReader2(r io.Reader, dictSize uint32) *Reader
+func NewReader2Options(r io.Reader, dictSize uint32, opt *ReaderOptions) (*Reader, error)
+func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
+func NewWriter(w io.Writer, opt *WriterOptions) (*Writer, error)
+func NewWriter2(w io.Writer, opt *WriterOptions) (*Writer, error)
+type Props struct
+field Props.DictSize uint32
+field Props.LC int
+field Props.LP int
+field Props.PB int
+type Reader struct
+func (z *Reader) Close() error
+func (z *Reader) Read(p []byte) (int, error)
+func (z *Reader) WriteTo(dst io.Writer) (int64, error)
+type ReaderOptions struct
+field ReaderOptions.MaxDictSize int64
+type Writer struct
+func (z *Writer) Close() error
+func (z *Writer) Props() Props
+func (z *Writer) Write(p []byte) (int, error)
+type WriterOptions struct
+field WriterOptions.DictSize uint32
+field WriterOptions.LC int
+field WriterOptions.LP int
+field WriterOptions.Level int
+field WriterOptions.PB int
+field WriterOptions.SetLCLPPB bool
+field WriterOptions.Size int64
+
+== radlib/compress/ppmd
+const MaxMemSize = 0xFFFFFFFF - 12*3
+const MaxOrder = 64
+const MaxOrderI = maxOrderI
+const MinMemSize = 1 << 11
+const MinMemSizeI = 1 << 12
+const MinOrder = 2
+const RestoreCutOff = 1
+const RestoreRestart = 0
+var ErrCorrupt = errors.New("ppmd: corrupt data")
+var ErrProps = ppmdopt.ErrProps
+func Decode(src []byte, order int, memSize uint32, size int64) ([]byte, error)
+func DecodeI(src []byte, order int, memSize uint32, restore int, size int64) ([]byte, error)
+func Encode(src []byte, opt *WriterOptions) (out, props []byte, err error)
+func EncodeI(src []byte, opt *WriterIOptions) ([]byte, error)
+func NewReader(r io.Reader, order int, memSize uint32, size int64) (*Reader, error)
+func NewReaderI(r io.Reader, order int, memSize uint32, restore int, size int64) (*ReaderI, error)
+func NewReaderProps(r io.Reader, props []byte, size int64) (*Reader, error)
+func NewWriter(w io.Writer, opt *WriterOptions) (*Writer, error)
+func NewWriterI(w io.Writer, opt *WriterIOptions) (*WriterI, error)
+type Reader struct
+func (z *Reader) Read(b []byte) (int, error)
+type ReaderI struct
+func (z *ReaderI) Read(b []byte) (int, error)
+type Writer struct
+func (z *Writer) Close() error
+func (z *Writer) Props() []byte
+func (z *Writer) Write(b []byte) (int, error)
+type WriterI struct
+func (z *WriterI) Close() error
+func (z *WriterI) Params() (order int, memSize uint32, restore int)
+func (z *WriterI) Write(b []byte) (int, error)
+type WriterIOptions struct
+field WriterIOptions.Level int
+field WriterIOptions.MemSize uint32
+field WriterIOptions.Order int
+field WriterIOptions.Restore int
+type WriterOptions struct
+field WriterOptions.EndMarker bool
+field WriterOptions.Level int
+field WriterOptions.MemSize uint32
+field WriterOptions.Order int
+
+== radlib/compress/snappy
+var ErrCorrupt = errors.New("snappy: corrupt input")
+var ErrTooLarge = errors.New("snappy: decoded block is too large")
+func Decode(dst, src []byte) ([]byte, error)
+func DecodeLimit(dst, src []byte, limit int) ([]byte, error)
+func DecodedLen(src []byte) (int, error)
+func Encode(dst, src []byte) []byte
+func MaxEncodedLen(n int) int
+func NewReader(r io.Reader) *Reader
+func NewWriter(w io.Writer) *Writer
+type Encoder struct
+func (e *Encoder) Encode(dst, src []byte) []byte
+type Reader struct
+func (z *Reader) Read(p []byte) (int, error)
+func (z *Reader) Reset(r io.Reader)
+type Writer struct
+func (z *Writer) Close() error
+func (z *Writer) Flush() error
+func (z *Writer) Reset(w io.Writer)
+func (z *Writer) Write(p []byte) (int, error)
+
+== radlib/compress/xz
+const CheckCRC32 Check = 0x01
+const CheckCRC64 Check = 0x04
+const CheckNone Check = 0x00
+const CheckSHA256 Check = 0x0A
+const DefaultMaxBlocks = 1 << 20
+const DefaultMaxDictSize = lzma.DefaultMaxDictSize
+var ErrChecksum = errors.New("xz: checksum mismatch")
+var ErrCorrupt = errors.New("xz: corrupt stream")
+var ErrDictTooLarge = errors.New("xz: dictionary size too large")
+var ErrFormat = errors.New("xz: not an xz stream")
+var ErrTooLarge = errors.New("xz: index too large")
+func Decode(src []byte) ([]byte, error)
+func Encode(src []byte, opt *WriterOptions) ([]byte, error)
+func NewReader(r io.Reader) (*Reader, error)
+func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
+func NewSeekableReader(ra io.ReaderAt, size int64) (*SeekableReader, error)
+func NewSeekableReaderOptions(ra io.ReaderAt, size int64, opt *ReaderOptions) (*SeekableReader, error)
+func NewWriter(w io.Writer, opt *WriterOptions) (*Writer, error)
+type Check byte
+type Reader struct
+func (z *Reader) Read(p []byte) (int, error)
+field Reader.SingleStream bool
+type ReaderOptions struct
+field ReaderOptions.MaxBlocks int
+field ReaderOptions.MaxDictSize int64
+type SeekableReader struct
+func (z *SeekableReader) Close() error
+func (z *SeekableReader) Read(p []byte) (int, error)
+func (z *SeekableReader) ReadAt(p []byte, off int64) (int, error)
+func (z *SeekableReader) Seek(offset int64, whence int) (int64, error)
+func (z *SeekableReader) Segments() int
+func (z *SeekableReader) Size() int64
+type Writer struct
+func (z *Writer) Close() error
+func (z *Writer) Write(p []byte) (int, error)
+type WriterOptions struct
+field WriterOptions.BCJ bcj.Kind
+field WriterOptions.BlockSize int64
+field WriterOptions.Check Check
+field WriterOptions.Delta int
+field WriterOptions.DictSize uint32
+field WriterOptions.Level int
+field WriterOptions.NoCheck bool
+
+== radlib/compress/zstd
+const DCZMaxDict = 128 << 20
+const DefaultMaxWindow = maxWindowSize
+const HTTPMaxWindow = 8 << 20
+const MinMaxWindow = 1 << 10
+const SeekableMaxFrames = 0x8000000
+var ErrChecksum = errors.New("zstd: checksum mismatch")
+var ErrCorrupt = errors.New("zstd: corrupt stream")
+var ErrDictMissing
+var ErrDictTooLarge = errors.New("zstd: dcz dictionary too large")
+var ErrFormat = errors.New("zstd: not a Zstandard frame")
+var ErrSeekTable = errors.New("zstd: no valid seek table")
+var ErrTooFewSamples
+var ErrWindowTooLarge = errors.New("zstd: window size too large")
+func BuildDict(samples [][]byte, opt *DictOptions) ([]byte, error)
+func DCZHeader(dict []byte) []byte
+func DCZWindowLog(n int) int
+func Decode(src []byte) ([]byte, error)
+func DecodeDCZ(src, dict []byte) ([]byte, error)
+func DecodeDict(src []byte, dicts ...*Dict) ([]byte, error)
+func DecodeOptions(src []byte, opt *ReaderOptions) ([]byte, error)
+func Encode(src []byte, opt *WriterOptions) ([]byte, error)
+func EncodeDCZ(src, dict []byte, level int) ([]byte, error)
+func NewReader(r io.Reader) *Reader
+func NewReaderDict(r io.Reader, dicts ...*Dict) *Reader
+func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
+func NewSeekableReader(ra io.ReaderAt, size int64, dicts ...*Dict) (*SeekableReader, error)
+func NewSeekableReaderOptions(ra io.ReaderAt, size int64, opt *ReaderOptions) (*SeekableReader, error)
+func NewSeekableWriter(w io.Writer, frameSize int, opt *WriterOptions) (*SeekableWriter, error)
+func NewWriter(w io.Writer, opt *WriterOptions) (*Writer, error)
+func ParseDCZHeader(b []byte) (hash [32]byte, ok bool)
+func ParseDict(b []byte) (*Dict, error)
+func RawDict(content []byte) *Dict
+type Dict struct
+func (d *Dict) Content() []byte
+func (d *Dict) ID() uint32
+type DictOptions struct
+field DictOptions.DmerSize int
+field DictOptions.ID uint32
+field DictOptions.Level int
+field DictOptions.SegmentSize int
+field DictOptions.Size int
+type Reader struct
+func (z *Reader) Close() error
+func (z *Reader) Read(p []byte) (int, error)
+func (z *Reader) WriteTo(w io.Writer) (int64, error)
+type ReaderOptions struct
+field ReaderOptions.Dicts []*Dict
+field ReaderOptions.MaxWindow int
+type SeekableReader struct
+func (z *SeekableReader) Close() error
+func (z *SeekableReader) Read(p []byte) (int, error)
+func (z *SeekableReader) ReadAt(p []byte, off int64) (int, error)
+func (z *SeekableReader) Seek(offset int64, whence int) (int64, error)
+func (z *SeekableReader) Segments() int
+func (z *SeekableReader) Size() int64
+type SeekableWriter struct
+func (z *SeekableWriter) Close() error
+func (z *SeekableWriter) Write(p []byte) (int, error)
+type Writer struct
+func (z *Writer) Close() error
+func (z *Writer) Flush() error
+func (z *Writer) Reset(w io.Writer)
+func (z *Writer) Write(p []byte) (int, error)
+type WriterOptions struct
+field WriterOptions.ContentSize int64
+field WriterOptions.Dict *Dict
+field WriterOptions.Level int
+field WriterOptions.NoChecksum bool
+field WriterOptions.NoDictID bool
+field WriterOptions.WindowLog int

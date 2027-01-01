@@ -1,0 +1,453 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radlib/intl/collate
+const CaseFirstLower CaseFirst
+const CaseFirstOff CaseFirst
+const CaseFirstUpper CaseFirst
+const DefaultLocale = "en-US"
+const Identical Strength
+const Primary Strength
+const Quaternary Strength
+const Secondary Strength
+const Tertiary Strength
+var ErrOption = errors.New("collate: invalid option")
+func Available(baseName string) bool
+func Bool(b bool) *bool
+func New(tags []string, o Options) (*Collator, error)
+func NewRules(rules string) (*Collator, error)
+type CaseFirst int
+type Collator struct
+func (c *Collator) Compare(a, b string) int
+func (c *Collator) CompareRunes(a, b []rune) int
+func (c *Collator) Resolved() Resolved
+type Options struct
+field Options.CaseFirst string
+field Options.Collation string
+field Options.IgnorePunctuation *bool
+field Options.Numeric *bool
+field Options.Sensitivity string
+field Options.Usage string
+type Resolved struct
+field Resolved.CaseFirst string
+field Resolved.Collation string
+field Resolved.IgnorePunctuation bool
+field Resolved.Locale string
+field Resolved.Numeric bool
+field Resolved.Sensitivity string
+field Resolved.Usage string
+type Strength int
+
+== radlib/intl/datetime
+var ErrOption = errors.New("datetime: invalid option")
+var ErrRange = errors.New("datetime: invalid time value")
+var ErrTimeZone = errors.New("datetime: invalid time zone")
+func Bool(b bool) *bool
+func New(tag string, o Options) (*Formatter, error)
+type Formatter struct
+func (f *Formatter) Format(t time.Time) string
+func (f *Formatter) FormatMillis(ms float64) (string, error)
+func (f *Formatter) FormatMillisToParts(ms float64) ([]Part, error)
+func (f *Formatter) FormatRange(x, y time.Time) string
+func (f *Formatter) FormatRangeMillis(x, y float64) (string, error)
+func (f *Formatter) FormatRangeMillisToParts(x, y float64) ([]RangePart, error)
+func (f *Formatter) FormatRangeToParts(x, y time.Time) []RangePart
+func (f *Formatter) FormatToParts(t time.Time) []Part
+func (f *Formatter) Pattern() string
+func (f *Formatter) Resolved() Resolved
+type Options struct
+field Options.Calendar string
+field Options.DateStyle string
+field Options.Day string
+field Options.DayPeriod string
+field Options.Defaults string
+field Options.Era string
+field Options.FormatMatcher string
+field Options.FractionalSecondDigits int
+field Options.Hour string
+field Options.Hour12 *bool
+field Options.HourCycle string
+field Options.Minute string
+field Options.Month string
+field Options.NumberingSystem string
+field Options.Second string
+field Options.TimeStyle string
+field Options.TimeZone string
+field Options.TimeZoneName string
+field Options.Weekday string
+field Options.Year string
+type Part struct
+field Part.Type string
+field Part.Value string
+type RangePart struct
+field RangePart.Source string
+field RangePart.Type string
+field RangePart.Value string
+type Resolved struct
+field Resolved.Calendar string
+field Resolved.DateStyle string
+field Resolved.Day string
+field Resolved.DayPeriod string
+field Resolved.Era string
+field Resolved.FractionalSecondDigits int
+field Resolved.Hour string
+field Resolved.Hour12 *bool
+field Resolved.HourCycle string
+field Resolved.Locale string
+field Resolved.Minute string
+field Resolved.Month string
+field Resolved.NumberingSystem string
+field Resolved.Second string
+field Resolved.TimeStyle string
+field Resolved.TimeZone string
+field Resolved.TimeZoneName string
+field Resolved.Weekday string
+field Resolved.Year string
+
+== radlib/intl/displaynames
+var ErrCode = errors.New("displaynames: invalid code")
+var ErrOption = errors.New("displaynames: invalid option")
+func New(tag string, o Options) (*DisplayNames, error)
+type DisplayNames struct
+func (d *DisplayNames) Of(code string) (name string, ok bool, err error)
+func (d *DisplayNames) Resolved() Resolved
+type Options struct
+field Options.Fallback string
+field Options.LanguageDisplay string
+field Options.Style string
+field Options.Type string
+type Resolved struct
+field Resolved.Fallback string
+field Resolved.LanguageDisplay string
+field Resolved.Locale string
+field Resolved.Style string
+field Resolved.Type string
+
+== radlib/intl/duration
+var ErrDuration = errors.New("duration: invalid duration")
+var ErrOption = errors.New("duration: invalid option")
+func Int(n int) *int
+func New(tag string, o Options) (*Formatter, error)
+type Duration struct
+field Duration.Days float64
+field Duration.Hours float64
+field Duration.Microseconds float64
+field Duration.Milliseconds float64
+field Duration.Minutes float64
+field Duration.Months float64
+field Duration.Nanoseconds float64
+field Duration.Seconds float64
+field Duration.Weeks float64
+field Duration.Years float64
+type Formatter struct
+func (f *Formatter) Format(d Duration) (string, error)
+func (f *Formatter) FormatToParts(d Duration) ([]Part, error)
+func (f *Formatter) Locale() string
+func (f *Formatter) Resolved() Resolved
+type Options struct
+field Options.Days Unit
+field Options.FractionalDigits *int
+field Options.Hours Unit
+field Options.Microseconds Unit
+field Options.Milliseconds Unit
+field Options.Minutes Unit
+field Options.Months Unit
+field Options.Nanoseconds Unit
+field Options.NumberingSystem string
+field Options.Seconds Unit
+field Options.Style string
+field Options.Weeks Unit
+field Options.Years Unit
+type Part struct
+field Part.Type string
+field Part.Unit string
+field Part.Value string
+type Resolved struct
+field Resolved.Days Unit
+field Resolved.FractionalDigits int
+field Resolved.Hours Unit
+field Resolved.Locale string
+field Resolved.Microseconds Unit
+field Resolved.Milliseconds Unit
+field Resolved.Minutes Unit
+field Resolved.Months Unit
+field Resolved.Nanoseconds Unit
+field Resolved.NumberingSystem string
+field Resolved.Seconds Unit
+field Resolved.Style string
+field Resolved.Weeks Unit
+field Resolved.Years Unit
+type Unit struct
+field Unit.Display string
+field Unit.Style string
+
+== radlib/intl/list
+func New(tag string, o Options) (*Formatter, error)
+type Formatter struct
+func (f *Formatter) Format(elems []string) string
+func (f *Formatter) FormatToParts(elems []string) []Part
+func (f *Formatter) Locale() string
+type Options struct
+field Options.Style string
+field Options.Type string
+type Part struct
+field Part.Type string
+field Part.Value string
+
+== radlib/intl/locale
+var ErrSyntax = errors.New("locale: invalid language tag")
+func Canonicalize(s string) (string, error)
+func FromEnv(category string) Tag
+func FromPOSIX(s string) (Tag, error)
+func Lookup(requested []string, available func(baseName string) bool) string
+func Parent(baseName string) string
+func Parse(s string) (Tag, error)
+type Keyword struct
+field Keyword.Key string
+field Keyword.Value string
+type Tag struct
+field Tag.Attributes []string
+func (t Tag) BaseName() string
+func (t Tag) Canonical() Tag
+func (t Tag) IsRightToLeft() bool
+func (t Tag) Keyword(key string) (string, bool)
+field Tag.Keywords []Keyword
+field Tag.Language string
+func (t Tag) Maximize() (Tag, error)
+func (t Tag) Minimize() (Tag, error)
+field Tag.Other map[byte]string
+field Tag.PrivateUse string
+field Tag.Region string
+field Tag.Script string
+func (t *Tag) SetKeyword(key, value string)
+func (t Tag) String() string
+field Tag.TFields []Keyword
+field Tag.TLang *Tag
+field Tag.Variants []string
+func (t Tag) WeekInfo() WeekInfo
+type WeekInfo struct
+field WeekInfo.FirstDay time.Weekday
+field WeekInfo.MinimalDays int
+field WeekInfo.Weekend []time.Weekday
+
+== radlib/intl/message
+var ErrNotFound = errors.New("message: no such message")
+var ErrUnsupported = errs.Unsupported("message: unsupported style")
+func MustParse(pattern string) *Message
+func New(tag string, o Options) (*Formatter, error)
+func NewCatalog(defaultLocale string) (*Catalog, error)
+func Parse(pattern string) (*Message, error)
+func Positional(values ...any) Args
+type Args map[string]any
+type Catalog struct
+func (c *Catalog) Add(tag string, messages map[string]string) error
+func (c *Catalog) AddFS(fsys fs.FS, dir string) error
+func (c *Catalog) AddJSON(tag string, data []byte) error
+func (c *Catalog) Keys(tag string) []string
+func (c *Catalog) Locales() []string
+func (c *Catalog) Missing(tag string) []string
+func (c *Catalog) Printer(locales ...string) *Printer
+type FormatError struct
+field FormatError.Arg string
+field FormatError.Err error
+func (e *FormatError) Error() string
+field FormatError.Msg string
+func (e *FormatError) Unwrap() error
+type Formatter struct
+func (f *Formatter) Format(pattern string, args Args) (string, error)
+func (f *Formatter) FormatMessage(m *Message, args Args) (string, error)
+func (f *Formatter) Locale() string
+type Message struct
+func (m *Message) Pattern() string
+type Options struct
+field Options.Lenient bool
+type Printer struct
+func (p *Printer) Format(key string, args Args) (string, error)
+func (p *Printer) T(key string, args Args) string
+type SyntaxError struct
+func (e *SyntaxError) Error() string
+field SyntaxError.Msg string
+field SyntaxError.Pattern string
+field SyntaxError.Pos int
+
+== radlib/intl/number
+const Ceil RoundingMode
+const Expand RoundingMode
+const Floor RoundingMode
+const HalfCeil RoundingMode
+const HalfEven RoundingMode
+const HalfExpand RoundingMode
+const HalfFloor RoundingMode
+const HalfTrunc RoundingMode
+const Trunc RoundingMode
+var ErrOption = errors.New("number: invalid option")
+var ErrRangeNaN = errors.New("number: range end is NaN")
+func CurrencyDigits(code string) int
+func Int(n int) *int
+func IsNumberingSystem(nu string) bool
+func New(tag string, o Options) (*Formatter, error)
+type Formatter struct
+func (f *Formatter) Format(v float64) string
+func (f *Formatter) FormatBig(v *big.Int) string
+func (f *Formatter) FormatInt(v int64) string
+func (f *Formatter) FormatRange(x, y float64) (string, error)
+func (f *Formatter) FormatRangeBig(x, y *big.Int) string
+func (f *Formatter) FormatRangeString(x, y string) (string, error)
+func (f *Formatter) FormatRangeStringToParts(x, y string) ([]RangePart, error)
+func (f *Formatter) FormatRangeToParts(x, y float64) ([]RangePart, error)
+func (f *Formatter) FormatString(s string) (string, error)
+func (f *Formatter) FormatStringToParts(s string) ([]Part, error)
+func (f *Formatter) FormatToParts(v float64) []Part
+func (f *Formatter) PluralOperand(v float64) string
+func (f *Formatter) Resolved() Resolved
+type Options struct
+field Options.CompactDisplay string
+field Options.Currency string
+field Options.CurrencyDisplay string
+field Options.CurrencySign string
+field Options.MaximumFractionDigits *int
+field Options.MaximumSignificantDigits *int
+field Options.MinimumFractionDigits *int
+field Options.MinimumIntegerDigits int
+field Options.MinimumSignificantDigits *int
+field Options.Notation string
+field Options.NumberingSystem string
+field Options.RoundingIncrement int
+field Options.RoundingMode string
+field Options.RoundingPriority string
+field Options.SignDisplay string
+field Options.Style string
+field Options.TrailingZeroDisplay string
+field Options.Unit string
+field Options.UnitDisplay string
+field Options.UseGrouping string
+type Part struct
+field Part.Type string
+field Part.Value string
+type RangePart struct
+field RangePart.Source string
+field RangePart.Type string
+field RangePart.Value string
+type Resolved struct
+field Resolved.CompactDisplay string
+field Resolved.Currency string
+field Resolved.CurrencyDisplay string
+field Resolved.CurrencySign string
+field Resolved.Locale string
+field Resolved.MaximumFractionDigits int
+field Resolved.MaximumSignificantDigits int
+field Resolved.MinimumFractionDigits int
+field Resolved.MinimumIntegerDigits int
+field Resolved.MinimumSignificantDigits int
+field Resolved.Notation string
+field Resolved.NumberingSystem string
+field Resolved.RoundingIncrement int
+field Resolved.RoundingMode string
+field Resolved.RoundingPriority string
+field Resolved.SignDisplay string
+field Resolved.Style string
+field Resolved.TrailingZeroDisplay string
+field Resolved.Unit string
+field Resolved.UnitDisplay string
+field Resolved.UseGrouping string
+type RoundingMode uint8
+
+== radlib/intl/plural
+const Few Category
+const Many Category
+const One Category
+const Other Category
+const Two Category
+const Zero Category
+var ErrNumber = errors.New("plural: invalid number")
+func Cardinal(locale string) *Rules
+func FromInt(n int64) Operands
+func Ordinal(locale string) *Rules
+func ParseCategory(s string) (Category, bool)
+func ParseOperands(s string) (Operands, error)
+func Range(locale string, start, end Category) Category
+type Category uint8
+func (c Category) String() string
+type Operands struct
+field Operands.E int
+field Operands.F uint64
+field Operands.I uint64
+field Operands.IHuge bool
+field Operands.T uint64
+field Operands.V int
+field Operands.W int
+type Rules struct
+func (r *Rules) Categories() []Category
+func (r *Rules) Sample(c Category) string
+func (r *Rules) Select(o Operands) Category
+func (r *Rules) SelectString(s string) Category
+
+== radlib/intl/po
+const DefaultMaxItems = 1 << 20
+const DefaultMaxSize = 32 << 20
+const DefaultPluralArg = "count"
+const MaxPluralExprLength = 4096
+const MaxPlurals = 32
+var ErrDuplicate = errors.New("po: duplicate message")
+var ErrFormat = errors.New("po: malformed mo file")
+var ErrPluralForms = errors.New("po: invalid plural forms")
+var ErrPluralMismatch
+var ErrTooLarge = errors.New("po: input too large")
+var ErrUnsupported = errs.Unsupported("po: unsupported")
+func Key(context, id string) string
+func ParsePluralForms(s string) (*PluralForms, error)
+func ReadMO(r io.Reader, o *Options) (*File, error)
+func ReadPO(r io.Reader, o *Options) (*File, error)
+type Entry struct
+field Entry.Comments []string
+field Entry.Context string
+field Entry.ExtractedComments []string
+field Entry.Flags []string
+func (e *Entry) Fuzzy() bool
+field Entry.ID string
+field Entry.IDPlural string
+field Entry.Obsolete bool
+field Entry.PrevContext string
+field Entry.PrevID string
+field Entry.PrevIDPlural string
+field Entry.References []string
+field Entry.Str []string
+func (e *Entry) Translated() bool
+type File struct
+func (f *File) AddTo(c *message.Catalog, tag string, o *LoadOptions) error
+field File.Entries []*Entry
+field File.Header Entry
+func (f *File) HeaderField(name string) string
+func (f *File) Messages(tag string, o *LoadOptions) (map[string]string, error)
+func (f *File) PluralForms() (*PluralForms, error)
+func (f *File) WriteMO(w io.Writer) error
+func (f *File) WritePO(w io.Writer) error
+type LoadOptions struct
+field LoadOptions.ApproximatePlurals bool
+field LoadOptions.Fuzzy bool
+field LoadOptions.PluralArg string
+type Options struct
+field Options.MaxItems int
+field Options.MaxSize int64
+type PluralForms struct
+field PluralForms.Expr string
+func (p *PluralForms) Index(n uint64) int
+field PluralForms.N int
+type SyntaxError struct
+func (e *SyntaxError) Error() string
+field SyntaxError.Line int
+field SyntaxError.Msg string
+
+== radlib/intl/reltime
+func New(tag string, o Options) (*Formatter, error)
+type Formatter struct
+func (f *Formatter) Format(value float64, unit string) (string, error)
+func (f *Formatter) FormatToParts(value float64, unit string) ([]Part, error)
+type Options struct
+field Options.NumberingSystem string
+field Options.Numeric string
+field Options.Style string
+type Part struct
+field Part.Type string
+field Part.Unit string
+field Part.Value string

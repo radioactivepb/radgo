@@ -1,6 +1,6 @@
 //go:build windows
 
-package httpcache
+package filecache
 
 import (
 	"os"
@@ -10,14 +10,14 @@ import (
 	"time"
 )
 
-// openEntry opens an entry file for reading. Unlike os.Open it shares
+// Open opens an entry file for reading. Unlike os.Open it shares
 // delete access, so that while a body from Get is being read the entry can
 // still be removed (Delete, eviction) or moved aside to be replaced
-// (replaceFile); os.Open would make those fail with "access denied" until
+// (replace); os.Open would make those fail with "access denied" until
 // the body is closed (#185). It also asks for FILE_WRITE_ATTRIBUTES, so that
-// touch can set the time through this handle: os.Chtimes opens the file
+// Touch can set the time through this handle: os.Chtimes opens the file
 // again without sharing read access and fails while f is open.
-func openEntry(p string) (*os.File, error) {
+func Open(p string) (*os.File, error) {
 	u, err := syscall.UTF16PtrFromString(longPath(p))
 	if err != nil {
 		return nil, err
@@ -27,7 +27,7 @@ func openEntry(p string) (*os.File, error) {
 		share, nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
 	if err == syscall.ERROR_ACCESS_DENIED {
 		// A file the user may only read (a read-only attribute or ACL):
-		// serve it as os.Open would; touch then cannot set its time.
+		// serve it as os.Open would; Touch then cannot set its time.
 		h, err = syscall.CreateFile(u, syscall.GENERIC_READ,
 			share, nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
 	}
@@ -37,8 +37,8 @@ func openEntry(p string) (*os.File, error) {
 	return os.NewFile(uintptr(h), p), nil
 }
 
-// touch sets the modification (and access) time of the entry file f.
-func touch(f *os.File, _ string, t time.Time) {
+// Touch sets the modification (and access) time of the entry file f.
+func Touch(f *os.File, _ string, t time.Time) {
 	ft := syscall.NsecToFiletime(t.UnixNano())
 	syscall.SetFileTime(syscall.Handle(f.Fd()), nil, &ft, &ft)
 }

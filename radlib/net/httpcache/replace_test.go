@@ -1,6 +1,7 @@
 package httpcache
 
 import (
+	"git.radon.win/radon/radgo/internal/filecache"
 	"io"
 	"net/http"
 	"os"
@@ -14,14 +15,14 @@ import (
 // it refuses to replace an existing file. During a revalidation the target
 // is always open (the body from Get), so this is what DiskStore meets there.
 func windowsRename(t *testing.T) {
-	old := renameFile
-	renameFile = func(from, to string) error {
+	old := filecache.Rename
+	filecache.Rename = func(from, to string) error {
 		if _, err := os.Lstat(to); err == nil {
 			return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.EACCES}
 		}
 		return os.Rename(from, to)
 	}
-	t.Cleanup(func() { renameFile = old })
+	t.Cleanup(func() { filecache.Rename = old })
 }
 
 // TestDiskStoreRenameCannotReplace runs TestDiskStore as on Windows, where it

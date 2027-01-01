@@ -431,7 +431,9 @@
 // search as the user types), a LatestTask cancels the old one and drops its
 // results. For pictures, AsyncImage loads in the
 // background with Root.Go, from an ImageCache (whose methods are also
-// safe from any goroutine) that downsamples and keeps them.
+// safe from any goroutine) that downsamples and keeps them; it loads the
+// newest first, and ImageCacheOptions has it try again after failures
+// that may pass and keep downloads on disk.
 //
 // # Data binding
 //

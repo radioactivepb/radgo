@@ -104,7 +104,7 @@ type Table struct {
 	// stays on the same numbers, which now show other rows: OnSort must
 	// put it where its rows went (List().SetSelected), or a following
 	// Delete acts on the wrong ones. A TreeTable's selection follows its
-	// nodes by itself.
+	// nodes by itself, and a TableOf sorts its rows too.
 	OnSort func(col int, ascending bool)
 	// PaintCell, if set, is called to draw each cell of a shown column
 	// and reports whether it did; for false the table draws the cell's
@@ -211,6 +211,8 @@ type Table struct {
 	// the last one after them; nil when the widths or the order changed.
 	starts []float64
 	side   tableSide // scrolling sideways (tablesideways.go)
+	// keepsRows says that OnSort tells the list where each row went (TableOf).
+	keepsRows bool
 	// tree draws the hierarchy in one column of a TreeTable, or is nil.
 	tree    tableTree
 	cellIDs tableCellIDs // the cells' accessibility IDs
@@ -1007,9 +1009,9 @@ func (t *Table) sortBy(c int) {
 	asc := c != t.sortCol || !t.sortAsc
 	t.sortCol, t.sortAsc = c, asc
 	t.Invalidate()
-	if l := t.list; t.tree == nil {
+	if l := t.list; t.tree == nil && !t.keepsRows {
 		// OnSort reorders the rows unseen: a waiting drop can't follow
-		// its row (a TreeTable's follows its node).
+		// its row (a TreeTable's follows its node, a TableOf's its item).
 		l.forgetDrop(l.count)
 	}
 	t.OnSort(c, asc)

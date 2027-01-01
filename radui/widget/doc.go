@@ -339,7 +339,10 @@
 // only, not yet in a real app or on a real desktop.
 //
 // Columns wider than the table are cut off, unless Table.ScrollSideways
-// lets it scroll sideways (tested offscreen only).
+// lets it scroll sideways. A plain Table shows rows by their number and
+// leaves their order to the app; a TableOf holds the items, sorts them at a
+// click on a header, filters them, and keeps the selection on them. Status
+// of both: tested offscreen only.
 //
 // # Rich text editing
 //

@@ -286,6 +286,55 @@ func (l *List) replaceRows(n int, now func(int) int) {
 	l.resize(n)
 }
 
+// replaceItems is replaceRows for a wrapper that keeps the selection and
+// the cursor on its items itself: an open rename or cell editor follows
+// its item too, or ends with it. now may be nil if followsRows is false.
+func (l *List) replaceItems(n int, now func(int) int) {
+	if l.rename.field != nil {
+		if row := now(l.rename.row); row < 0 {
+			l.EndEdit(false)
+		} else {
+			l.rename.row = row
+		}
+	}
+	if row := l.rename.slowRow; row >= 0 && now(row) != row {
+		l.cancelSlowEdit() // the click was on another item's row
+		l.rename.slowRow = -1
+	}
+	l.replaceRows(n, now)
+	if l.rename.field != nil {
+		l.placeEditor()
+	}
+}
+
+// followsRows reports whether replaceItems has anything to follow.
+func (l *List) followsRows() bool {
+	return l.rename.field != nil || l.rename.slowRow >= 0 || l.holdsRows()
+}
+
+// followItems is replaceItems for a wrapper whose now knows every row: the
+// selection, the cursor and the anchor of a Shift range follow as well. A
+// cursor whose item is gone goes to the first selected row, or the first.
+func (l *List) followItems(n int, now func(int) int) {
+	selected, first := make(map[int]bool, len(l.selected)), -1
+	for i := range l.selected {
+		if j := now(i); j >= 0 {
+			selected[j] = true
+			if first < 0 || j < first {
+				first = j
+			}
+		}
+	}
+	l.selected = selected
+	if l.cursor = now(l.cursor); l.cursor < 0 {
+		l.cursor = max(first, 0)
+	}
+	if l.anchor = now(l.anchor); l.anchor < 0 {
+		l.anchor = l.cursor
+	}
+	l.replaceItems(n, now)
+}
+
 // holdsRows reports whether a press, a drag or a waiting drop names rows by number,
 // which replaceRows has to follow.
 func (l *List) holdsRows() bool {

@@ -3,6 +3,7 @@
 package d3d11
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"math"
@@ -164,7 +165,7 @@ func compile(source []byte, model string) ([]byte, error) {
 	defer messages.release()
 	if err := check("D3DCompile", r); err != nil {
 		if messages != 0 {
-			err = fmt.Errorf("%w: %s", err, blob(messages))
+			err = fmt.Errorf("%w: %s", err, bytes.TrimRight(blob(messages), "\x00\r\n"))
 		}
 		return nil, fmt.Errorf("d3d11: %w", err)
 	}

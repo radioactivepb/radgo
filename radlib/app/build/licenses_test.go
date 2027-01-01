@@ -341,3 +341,97 @@ func TestGoLicensePackaged(t *testing.T) {
 		t.Errorf("took %q", p)
 	}
 }
+
+// Modules below the project may each use their own version of a
+// dependency: the notices of both are shipped.
+func TestLicensesTwoVersions(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go command")
+	}
+	top := t.TempDir()
+	put := func(rel, content string) { writeFile(t, filepath.Join(top, filepath.FromSlash(rel)), content) }
+	main := "package main\n\nimport \"example.com/dep\"\n\nfunc main() { println(dep.Name) }\n"
+	gomod := func(module, dep string) string {
+		return "module " + module + "\n\ngo 1.22\n\nrequire example.com/dep v0.0.0\n\nreplace example.com/dep => " + dep + "\n"
+	}
+	put("app/go.mod", gomod("example.com/app", "../old"))
+	put("app/main.go", main)
+	put("app/helper/go.mod", gomod("example.com/helper", "../../new"))
+	put("app/helper/main.go", main)
+	for _, v := range []string{"old", "new"} {
+		put(v+"/go.mod", "module example.com/dep\n\ngo 1.22\n")
+		put(v+"/dep.go", "package dep\n\nconst Name = \""+v+"\"\n")
+		put(v+"/LICENSE", v+" license")
+	}
+	dir := filepath.Join(top, "app")
+	b := New(&Options{Dir: dir, Args: []string{"licenses"}, Stdout: io.Discard, Stderr: io.Discard})
+	linux := MustTargets("linux/amd64")
+	b.Licenses("licenses", nil,
+		b.Exe("app", ".", &ExeOptions{Targets: linux}),
+		b.Exe("helper", ".", &ExeOptions{Targets: linux, Dir: "helper"}))
+	if err := b.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "dist", "licenses")
+	var got []string
+	for _, f := range folderFiles(t, out) {
+		if f != "LICENSE-Go" {
+			data, err := os.ReadFile(filepath.Join(out, f))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, f+": "+string(data))
+		}
+	}
+	want := []string{"example.com-dep/LICENSE: old license", "example.com-dep@2/LICENSE: new license"}
+	if !slices.Equal(got, want) {
+		t.Errorf("files = %q, want %q", got, want)
+	}
+}
+
+// Two vendor folders with the same version of a module make one entry,
+// with the folders that either program uses.
+func TestLicensesTwoVendorFolders(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go command")
+	}
+	top := t.TempDir()
+	put := func(rel, content string) { writeFile(t, filepath.Join(top, filepath.FromSlash(rel)), content) }
+	gomod := func(module, dep string) string {
+		return "module " + module + "\n\ngo 1.22\n\nrequire example.com/dep v0.0.0\n\nreplace example.com/dep => " + dep + "\n"
+	}
+	main := func(pkg string) string {
+		return "package main\n\nimport _ \"example.com/dep/" + pkg + "\"\n\nfunc main() {}\n"
+	}
+	put("app/go.mod", gomod("example.com/app", "../dep"))
+	put("app/main.go", main("a"))
+	put("app/helper/go.mod", gomod("example.com/helper", "../../dep"))
+	put("app/helper/main.go", main("b"))
+	put("dep/go.mod", "module example.com/dep\n\ngo 1.22\n")
+	put("dep/LICENSE", "dep")
+	for _, p := range []string{"a", "b"} {
+		put("dep/"+p+"/"+p+".go", "package "+p+"\n")
+		put("dep/"+p+"/NOTICE", p)
+	}
+	dir := filepath.Join(top, "app")
+	for _, d := range []string{dir, filepath.Join(dir, "helper")} {
+		cmd := exec.Command("go", "mod", "vendor")
+		cmd.Dir = d
+		cmd.Env = append(os.Environ(), "GOFLAGS=", "GOWORK=off")
+		if msg, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("go mod vendor: %v\n%s", err, msg)
+		}
+	}
+	b := New(&Options{Dir: dir, Args: []string{"licenses"}, Stdout: io.Discard, Stderr: io.Discard})
+	linux := MustTargets("linux/amd64")
+	b.Licenses("licenses", nil,
+		b.Exe("app", ".", &ExeOptions{Targets: linux}),
+		b.Exe("helper", ".", &ExeOptions{Targets: linux, Dir: "helper"}))
+	if err := b.Run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"LICENSE-Go", "example.com-dep/LICENSE", "example.com-dep/a/NOTICE", "example.com-dep/b/NOTICE"}
+	if got := folderFiles(t, filepath.Join(dir, "dist", "licenses")); !slices.Equal(got, want) {
+		t.Errorf("files = %q, want %q", got, want)
+	}
+}

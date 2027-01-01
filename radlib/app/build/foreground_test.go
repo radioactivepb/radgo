@@ -75,16 +75,23 @@ func foregroundHelper() {
 		}
 		os.WriteFile(filepath.Join(dir, "count"), fmt.Appendf(nil, "%d", n), 0o644)
 		os.Exit(0)
-	case "main-exit3", "main-serve":
+	case "main-exit3", "main-serve", "main-group":
 		child := "exit3"
-		if mode == "main-serve" {
+		if mode != "main-exit3" {
 			child = "interrupted"
 		}
 		b := New(&Options{Dir: dir, Args: []string{"run"}})
-		b.Step("run", func(ctx context.Context, r *Run) error {
+		name := "run"
+		if mode == "main-group" {
+			name = "serve"
+		}
+		s := b.Step(name, func(ctx context.Context, r *Run) error {
 			os.Setenv("BUILD_TEST_PROGRAM", child)
 			return r.Foreground(ctx, os.Args[0])
 		})
+		if mode == "main-group" {
+			b.Group("run", b.Group("inner", s))
+		}
 		b.Main()
 	}
 	os.Exit(8)
@@ -282,13 +289,19 @@ func TestForegroundStopped(t *testing.T) {
 
 // Ctrl+C in a terminal reaches the program once, and stopping it that way
 // is not a failure.
-func TestForegroundCtrlC(t *testing.T) {
+func TestForegroundCtrlC(t *testing.T) { testCtrlC(t, "main-serve") }
+
+// Nor is it when groups were asked for, which have nothing of their own
+// left to do.
+func TestForegroundCtrlCGroup(t *testing.T) { testCtrlC(t, "main-group") }
+
+func testCtrlC(t *testing.T, mode string) {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("needs a pseudo-terminal")
 	}
 	dir := t.TempDir()
 	cmd := exec.Command(os.Args[0])
-	cmd.Env = append(os.Environ(), "BUILD_TEST_PROGRAM=main-serve", "BUILD_TEST_DIR="+dir, "TERM=xterm")
+	cmd.Env = append(os.Environ(), "BUILD_TEST_PROGRAM="+mode, "BUILD_TEST_DIR="+dir, "TERM=xterm")
 	p, err := pty.Start(cmd, nil)
 	if err != nil {
 		t.Skip("no pseudo-terminal:", err)

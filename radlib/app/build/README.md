@@ -939,7 +939,7 @@ func (b *Builder) Int(name string, def int, usage string) int
 Int declares an integer option and returns its value. A malformed value returns def and makes [Builder.Run](<#Builder.Run>) fail with [ErrUsage](<#ErrUsage>). It panics like [Builder.String](<#Builder.String>).
 
 <a name="Builder.Licenses"></a>
-### func (\*Builder) [Licenses](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/licenses.go#L83>)
+### func (\*Builder) [Licenses](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/licenses.go#L88>)
 
 ```go
 func (b *Builder) Licenses(name string, opt *LicensesOptions, exe ...*Step) *Step
@@ -950,6 +950,8 @@ Licenses adds a step that fills the folder OutDir/name with the license notices 
 The packages are those go list reports for every target of every exe, with that step's tags, flags and environment, so a dependency used on one platform only is included.
 
 Each module has a folder of its own, named by its path with "\-" for "/". It holds the files at the module's root whose names are LICENSE, LICENCE, COPYING, UNLICENSE, OFL, NOTICE, NOTICES, COPYRIGHT or PATENTS, in any case, alone or followed by ".", "\-" or "\_" and more (LICENSE.txt, LICENSE\-MIT), except .go files, and the files of a LICENSES folder. The same files are taken, under the same relative path, from every folder of the module that a linked package or one of its embedded files is in, and from the folders in between. Go's license is the file LICENSE\-Go, taken from the GOROOT that builds the first exe or from where Homebrew, MacPorts or a Linux distribution puts it.
+
+Where programs of modules below the project (ExeOptions.Dir) use different versions of a module, each has its folder: the second is named with "@2" at its end.
 
 The program's own module, the one its main package is in, is treated the same, except that nothing is taken from its root: the program's own license belongs in [AppSpec](<#AppSpec>).Files or in LicensesOptions.Extra. Other modules of a go.work are treated like any dependency, but need no license file. In a vendored project the files are read from the module cache, as go mod vendor leaves some out (run go mod download).
 
@@ -1465,7 +1467,7 @@ type InstallOptions struct {
 ```
 
 <a name="LicensesOptions"></a>
-## type [LicensesOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/licenses.go#L34-L44>)
+## type [LicensesOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/licenses.go#L35-L45>)
 
 LicensesOptions configure [Builder.Licenses](<#Builder.Licenses>). The zero value collects what the programs' modules and Go ship.
 

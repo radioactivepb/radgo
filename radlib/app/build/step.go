@@ -374,7 +374,10 @@ func (b *Builder) execute(ctx context.Context, plan []*Step) error {
 	}
 	wg.Wait()
 	u.finish(len(errs))
-	if len(errs) == 0 && ctx.Err() != nil {
+	// Ctrl+C is how a program in the foreground is usually stopped: when
+	// it ended well and nothing else was left to do, the build did too.
+	stopped := b.fgInterrupted.Load() && len(failed) == 0
+	if len(errs) == 0 && ctx.Err() != nil && !stopped {
 		if err := context.Cause(ctx); err != nil && !errors.Is(err, context.Canceled) {
 			return err
 		}

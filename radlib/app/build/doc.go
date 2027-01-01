@@ -127,6 +127,18 @@
 //
 //	helper := b.Exe("helper", ".", &build.ExeOptions{Dir: "helper"})
 //
+// # Running the program
+//
+// [Builder.Foreground] adds a step that runs an Exe step's program with
+// the terminal, its output shown as it comes, and [Run.Foreground] does
+// the same for any command in a step of your own:
+//
+//	b.Foreground("run", app, nil)
+//	b.Foreground("demo", app, &build.ForegroundOptions{Args: []string{"--demo"}})
+//
+// Ctrl+C reaches the program, which has [DefaultForegroundGrace] to end,
+// and the program's exit code becomes that of build.go.
+//
 // # Windows resources
 //
 // [ExeOptions].Windows embeds an icon, version information (shown on

@@ -3,7 +3,9 @@ package widget
 import (
 	"context"
 	"errors"
+	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -451,5 +453,135 @@ func TestTaskViewKeepsAppHidden(t *testing.T) {
 	view.update() // ShowIdle changed while idle: applied
 	if view.Hidden() {
 		t.Fatal("ShowIdle not applied")
+	}
+}
+
+// latestLog records the callbacks of the requests of a LatestTask.
+type latestLog struct{ calls []string }
+
+func (l *latestLog) options(name string) *TaskOptions {
+	return &TaskOptions{
+		Name:       name,
+		OnProgress: func(p TaskProgress) { l.calls = append(l.calls, name+" "+p.Status) },
+		OnDone:     func(err error) { l.calls = append(l.calls, fmt.Sprint(name, " done ", err)) },
+	}
+}
+
+func (l *latestLog) check(t *testing.T, want ...string) {
+	t.Helper()
+	if !slices.Equal(l.calls, want) {
+		t.Fatalf("callbacks %q, want %q", l.calls, want)
+	}
+	l.calls = nil
+}
+
+func reportAndReturn(_ context.Context, report func(TaskProgress)) error {
+	report(TaskProgress{Status: "half"})
+	return nil
+}
+
+func untilCancelled(ctx context.Context, report func(TaskProgress)) error {
+	report(TaskProgress{Status: "half"})
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+// A request that had returned before the next one started, its progress and
+// end already queued, calls nothing; nor does one that is still running.
+func TestLatestTaskNewest(t *testing.T) {
+	defer noLeak(t)()
+	r, _ := newTestRoot(t, 300, 100, NewLabel("x"))
+	var l LatestTask
+	var log latestLog
+	returned := l.Go(context.Background(), r, reportAndReturn, log.options("a"))
+	<-returned.Done()
+	running := l.Go(context.Background(), r, untilCancelled, log.options("b"))
+	last := l.Go(nil, r, reportAndReturn, log.options("c"))
+	<-running.Done() // Go cancelled it
+	frameUntil(t, r, last)
+	log.check(t, "c half", "c done <nil>")
+	if !returned.Finished() || !running.Finished() || running.Err() != context.Canceled {
+		t.Fatalf("the replaced tasks: finished %v %v, %v", returned.Finished(), running.Finished(), running.Err())
+	}
+	if l.current != nil {
+		t.Fatal("the finished task is still held")
+	}
+
+	// Options are optional, and not changed.
+	o := log.options("d")
+	o.OnDone = nil
+	frameUntil(t, r, l.Go(nil, r, reportAndReturn, o))
+	if o.OnDone != nil {
+		t.Fatal("Go changed the caller's options")
+	}
+	log.check(t, "d half")
+	frameUntil(t, r, l.Go(nil, r, reportAndReturn, nil))
+}
+
+// Cancel silences a request; the Task's own Cancel, as a TaskView's button
+// calls it, reports its end.
+func TestLatestTaskCancel(t *testing.T) {
+	defer noLeak(t)()
+	r, _ := newTestRoot(t, 300, 100, NewLabel("x"))
+	var l LatestTask
+	var log latestLog
+	l.Cancel() // nothing runs
+	task := l.Go(nil, r, untilCancelled, log.options("a"))
+	l.Cancel()
+	l.Cancel()
+	frameUntil(t, r, task)
+	log.check(t)
+
+	task = l.Go(nil, r, untilCancelled, log.options("b"))
+	task.Cancel()
+	frameUntil(t, r, task)
+	log.check(t, "b half", "b done context canceled")
+}
+
+// OnDone can start the next request.
+func TestLatestTaskGoInOnDone(t *testing.T) {
+	r, _ := newTestRoot(t, 300, 100, NewLabel("x"))
+	var l LatestTask
+	var log latestLog
+	var second *Task
+	first := l.Go(nil, r, reportAndReturn, &TaskOptions{OnDone: func(error) {
+		second = l.Go(nil, r, reportAndReturn, log.options("second"))
+	}})
+	frameUntil(t, r, first)
+	frameUntil(t, r, second)
+	log.check(t, "second half", "second done <nil>")
+}
+
+// latestWidget is a widget that owns a LatestTask, as its docs say to.
+type latestWidget struct {
+	Label
+	task LatestTask
+}
+
+func (w *latestWidget) Detached() { w.task.Cancel() }
+
+func TestLatestTaskDetached(t *testing.T) {
+	defer noLeak(t)()
+	w := &latestWidget{}
+	r, _ := newTestRoot(t, 300, 100, w)
+	var log latestLog
+	task := w.task.Go(nil, r, untilCancelled, log.options("a"))
+	r.SetContent(NewLabel("other"))
+	frameUntil(t, r, task)
+	log.check(t)
+}
+
+// The window closing cancels the request through its Root, as any Task.
+func TestLatestTaskRootClose(t *testing.T) {
+	defer noLeak(t)()
+	r := NewRoot(&closingHost{testHost: newTestHost(300, 100)}, testTheme(t, Light))
+	r.SetContent(NewLabel("x"))
+	var l LatestTask
+	task := l.Go(nil, r, untilCancelled, nil)
+	r.Close()
+	select {
+	case <-task.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("closing the window did not cancel the request")
 	}
 }

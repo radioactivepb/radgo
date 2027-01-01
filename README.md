@@ -57,6 +57,7 @@ The API is the same as RadLib and RadUI v2 apart from the import paths. Apps tha
 
 ## Where to read next
 
+- [docs/desktop-tasks.md](docs/desktop-tasks.md): what a desktop app gets ready-made, by task: build an editor, show searchable data, keep settings, run background work, test without a screen.
 - [radlib/README.md](radlib/README.md): every RadLib package, with examples, limits, known gaps and testing.
 - [radui/README.md](radui/README.md): every RadUI package, windows, widgets, drawing, text and platform status.
 - [MIGRATING.md](MIGRATING.md): moving an app from radlib-go and radui-go v2.

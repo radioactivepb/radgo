@@ -39,7 +39,7 @@ func ExampleNewDocumentController() {
 			},
 			New: func() { area.SetText("") },
 		})
-		area.OnChange = func(string) { doc.SetModified(true) }
+		doc.SetEditor(area) // follows its edits, and undo back to the saved text
 		root.OnClose = doc.MayClose
 		root.AddActions(doc.Actions()...)
 		doc.HandleArgs(os.Args[1:], ".")

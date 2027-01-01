@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"iter"
+	"math"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -36,6 +37,12 @@ const (
 	Bytes Unit = iota // UTF-8 bytes
 	Runes             // Unicode code points
 	UTF16             // UTF-16 code units, as the Language Server Protocol counts by default
+	// Graphemes counts grapheme clusters, what a reader sees as one
+	// character (UAX #29): a letter with its accents, an emoji sequence, a
+	// tab. It is the column to show people.
+	//
+	// Experimental: new in 1.4.
+	Graphemes
 )
 
 func (s Snapshot) clamp(off int) int {
@@ -256,19 +263,27 @@ func (s Snapshot) Offset(p Pos) int {
 }
 
 // PosUnits is Pos with the column counted in u. A column in the middle of
-// an invalid UTF-8 sequence counts each byte as one rune (U+FFFD).
+// an invalid UTF-8 sequence counts each byte as one rune (U+FFFD). With
+// Graphemes, an offset inside a cluster gives the cluster's own column, and
+// one between "\r" and "\n" gives the column of the line's end.
 func (s Snapshot) PosUnits(off int, u Unit) Pos {
 	p := s.Pos(off)
 	if u == Bytes || p.Col == 0 {
 		return p
 	}
 	st := s.LineStart(p.Line)
+	if u == Graphemes {
+		_, p.Col = s.graphemes(st, s.LineEnd(p.Line), s.clamp(off), math.MaxInt)
+		return p
+	}
 	p.Col = countUnits(s.Slice(st, st+p.Col), u)
 	return p
 }
 
 // OffsetUnits is Offset with p.Col counted in u. A column that falls
-// inside a UTF-16 surrogate pair rounds down to the start of the rune.
+// inside a UTF-16 surrogate pair rounds down to the start of the rune. The
+// offset of a Graphemes column is always the start of a cluster or the end
+// of the line.
 func (s Snapshot) OffsetUnits(p Pos, u Unit) int {
 	if u == Bytes {
 		return s.Offset(p)
@@ -280,6 +295,10 @@ func (s Snapshot) OffsetUnits(p Pos, u Unit) int {
 		return s.Len()
 	}
 	st := s.LineStart(p.Line)
+	if u == Graphemes {
+		off, _ := s.graphemes(st, s.LineEnd(p.Line), s.Len(), p.Col)
+		return off
+	}
 	line := s.Slice(st, s.LineEnd(p.Line))
 	col, i := 0, 0
 	for i < len(line) && col < p.Col {
@@ -295,6 +314,29 @@ func (s Snapshot) OffsetUnits(p Pos, u Unit) int {
 		i += n
 	}
 	return st + i
+}
+
+// graphemes counts the grapheme clusters from start, where one begins, to
+// end, and stops before the cluster that would reach past limit or be more
+// than most. It returns where it stopped and how many it counted.
+func (s Snapshot) graphemes(start, end, limit, most int) (off, n int) {
+	off = start
+	s.clusters(start, end, func(g []byte, run bool) bool {
+		room := min(limit-off, most-n) // in a run, a byte is a cluster
+		switch {
+		case run:
+			k := max(0, min(len(g), room))
+			off += k
+			n += k
+			return k == len(g)
+		case len(g) > limit-off || n >= most:
+			return false
+		}
+		off += len(g)
+		n++
+		return true
+	})
+	return off, n
 }
 
 func countUnits(b []byte, u Unit) int {

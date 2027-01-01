@@ -79,6 +79,10 @@ the rest.
 | Accessibility | `a11y` | you draw your own interface with `window` and must describe it to screen readers; `widget` users get it for free. |
 | Platform | `platform/wayland`, `platform/wayland/staging`, `platform/wayland/xkb`, `platform/wayland/xkb/compose`, `platform/darwin` | you are working on a `window` backend. Apps never import these. |
 
+[docs/desktop-tasks.md](../docs/desktop-tasks.md) lists by task what a
+desktop app gets ready-made, such as `DocumentController` for opening,
+saving and "Save changes?".
+
 Every package's doc says what it is for, when not to use it, and has a
 short quick start; `go doc` on it is the reference.
 
@@ -842,6 +846,7 @@ go run ./examples/wlsolid              # bare Wayland window without the window 
 go run ./examples/desktop-smoke        # desktop hand-test app; steps in docs/desktop-testing.md
 go run ./examples/lists                # long lists of text and of widgets, to try with a screen reader
 go run ./examples/mvvm                 # model, view-model and view on Values and Actions; see docs/mvvm.md
+go run ./examples/miniedit notes.txt   # a small text editor of ready-made parts: open, save, find, "Save changes?"
 go run ./examples/lspedit file.go      # a code editor with language servers from a table (widget/lspedit)
 go run ./examples/terminal             # a shell in a terminal View, and an Output pane (widget/terminal)
 go run ./examples/charts               # a live dashboard of line, bar, gauge and donut charts (widget/chart)

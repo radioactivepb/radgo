@@ -86,6 +86,12 @@ type Task struct {
 // a dialog shown in the window: it outlives the window and is among
 // that Root's Tasks.
 //
+// For work that each new request makes out of date (a search as the user
+// types, a preview of the selected file), start it with a LatestTask: it
+// cancels the request before and never delivers its results. Cancelling
+// the old Task by hand is not enough, as it may have returned already,
+// with its OnDone on the way.
+//
 // Call Go on the UI goroutine. A nil ctx means context.Background().
 func (r *Root) Go(ctx context.Context, fn TaskFunc, opt *TaskOptions) *Task {
 	if opt != nil && opt.OnDone != nil && len(r.actingIn) > 0 {
@@ -233,6 +239,84 @@ func (r *Root) cancelTasks() {
 func (r *Root) cancelRunning() {
 	for _, t := range r.tasks {
 		t.cancel()
+	}
+}
+
+// LatestTask runs requests of which only the newest matters, such as a
+// search as the user types, a preview of the selected file or the listing
+// of a folder. Each Go cancels the request before it, whose callbacks are
+// then never called, even when its TaskFunc had already returned: an old
+// result cannot replace a newer one.
+//
+//	var search widget.LatestTask // one for each kind of request
+//	field.OnSearch = func(query string) {
+//		var found []string // this request's own
+//		search.Go(ctx, root, func(ctx context.Context, _ func(widget.TaskProgress)) (err error) {
+//			found, err = find(ctx, query)
+//			return err
+//		}, &widget.TaskOptions{OnDone: func(err error) {
+//			show(found, err)
+//		}})
+//	}
+//
+// A widget that owns a LatestTask calls Cancel in its Detached method
+// (Detacher), so that nothing arrives for a widget that is gone. When the
+// window closes, its Root cancels the request as it does every Task.
+//
+// The zero LatestTask is ready to use. Use it on the UI goroutine, and do
+// not copy it after its first Go.
+//
+// Experimental: new in 1.4.
+type LatestTask struct {
+	current *Task // nil once it has finished or was cancelled here
+}
+
+// Go cancels the request before, if it is still running, and starts fn with
+// r.Go, which says what ctx, fn and opt are. It does not wait for the old
+// TaskFunc to return, so the two may run side by side for a moment: give
+// each request variables of its own for its results, and read them in
+// OnDone.
+//
+// The returned Task is for a TaskView or to wait on. Its own Cancel, as a
+// TaskView's Cancel button calls it, stops the work but still calls OnDone,
+// with the error, unless a newer request has taken its place.
+func (l *LatestTask) Go(ctx context.Context, r *Root, fn TaskFunc, opt *TaskOptions) *Task {
+	l.Cancel()
+	var o TaskOptions
+	if opt != nil {
+		o = *opt
+	}
+	// The callbacks run on the UI goroutine, as this does, so t is set by then.
+	var t *Task
+	if progress := o.OnProgress; progress != nil {
+		o.OnProgress = func(p TaskProgress) {
+			if l.current == t {
+				progress(p)
+			}
+		}
+	}
+	done := o.OnDone
+	o.OnDone = func(err error) {
+		if l.current != t {
+			return
+		}
+		l.current = nil // first: done may start the next request
+		if done != nil {
+			done(err)
+		}
+	}
+	t = r.Go(ctx, fn, &o)
+	l.current = t
+	return t
+}
+
+// Cancel cancels the running request, if there is one, without starting
+// another. None of its callbacks is called any more, so a "Searching…" the
+// app shows is the app's to take away.
+func (l *LatestTask) Cancel() {
+	if l.current != nil {
+		l.current.Cancel()
+		l.current = nil
 	}
 }
 

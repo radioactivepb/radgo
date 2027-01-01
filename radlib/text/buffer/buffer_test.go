@@ -716,3 +716,93 @@ func TestWatchEditsGroups(t *testing.T) {
 		t.Fatalf("called after cancel: %v", got)
 	}
 }
+
+func TestClean(t *testing.T) {
+	check := func(b *Buffer, want bool) {
+		t.Helper()
+		if b.IsClean() != want {
+			t.Fatalf("IsClean %v with %q, want %v", b.IsClean(), b, want)
+		}
+	}
+	var zero Buffer
+	check(&zero, true)
+	zero.InsertString(0, "a")
+	check(&zero, false)
+	zero.Delete(0, 1)
+	check(&zero, true)
+
+	b := NewString("one")
+	check(b, true)
+	b.MergeTyping = true
+	b.InsertString(3, "a")
+	b.InsertString(4, "b")
+	check(b, false)
+	b.SetClean()
+	b.InsertString(5, "c") // continues the run, but for the mark
+	check(b, false)
+	b.Undo()
+	check(b, true)
+	if b.String() != "oneab" {
+		t.Fatalf("undo went past the mark, to %q", b)
+	}
+	b.Undo()
+	check(b, false)
+	b.Redo()
+	check(b, true)
+	b.Redo()
+	check(b, false)
+	b.Undo()
+	b.Undo()
+	b.InsertString(0, "x") // the marked state is out of reach
+	for b.CanUndo() {
+		check(b, false)
+		b.Undo()
+	}
+	check(b, false)
+
+	// In a group: half way is a state that undo skips, its end one that
+	// redo comes back to.
+	b = NewString("one")
+	b.BeginGroup()
+	b.InsertString(0, "1")
+	b.SetClean()
+	b.InsertString(0, "2")
+	b.EndGroup()
+	check(b, false)
+	b.Undo()
+	check(b, false)
+	b.BeginGroup()
+	b.InsertString(0, "1")
+	b.SetClean()
+	b.EndGroup()
+	check(b, true)
+	b.Undo()
+	check(b, false)
+	b.Redo()
+	check(b, true)
+	b.ClearHistory()
+	check(b, true)
+}
+
+// The mark does not keep the text it was set on in memory, and a mark that
+// is gone is not taken for the empty text.
+func TestCleanFrees(t *testing.T) {
+	b := New(bytes.Repeat([]byte("0123456789abcde\n"), 1<<16))
+	b.SetClean()
+	b.Snapshot().Len()
+	b.SetText(nil)
+	b.ClearHistory()
+	for i := 0; b.clean.Value() != nil; i++ {
+		if i == 100 {
+			t.Fatal("the marked text is still in memory")
+		}
+		runtime.GC()
+	}
+	if b.IsClean() {
+		t.Fatal("the empty text is clean, but another was marked")
+	}
+	b.SetClean()
+	if !b.IsClean() {
+		t.Fatal("the marked empty text is not clean")
+	}
+}

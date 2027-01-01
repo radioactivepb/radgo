@@ -1,6 +1,7 @@
 package buffer
 
 import (
+	"math"
 	"math/rand/v2"
 	"strings"
 	"testing"
@@ -442,5 +443,69 @@ func TestNavWordsDictionary(t *testing.T) {
 				t.Errorf("long %v: WordAtOptions(%d) = %d, %d, want %d, %d", long, c.off, a-p, b-p, c.a, c.b)
 			}
 		}
+	}
+}
+
+// TestGraphemeUnits checks the columns counted in grapheme clusters against
+// segmenting each line as a whole: every offset gives the column of the
+// cluster it is in, and every column the cluster's start.
+func TestGraphemeUnits(t *testing.T) {
+	check := func(t *testing.T, s Snapshot) {
+		t.Helper()
+		for line := range s.LineCount() {
+			off, col := s.LineStart(line), 0
+			for g := range segment.Graphemes(s.Line(line)) {
+				p := Pos{line, col}
+				if got := s.OffsetUnits(p, Graphemes); got != off {
+					t.Fatalf("OffsetUnits(%v) = %d, want %d (%q)", p, got, off, g)
+				}
+				for j := range len(g) {
+					if got := s.PosUnits(off+j, Graphemes); got != p {
+						t.Fatalf("PosUnits(%d) = %v, want %v (%q)", off+j, got, p, g)
+					}
+				}
+				off += len(g)
+				col++
+			}
+			for o := off; o < s.LineEndFull(line); o++ { // the line's end, and inside CR LF
+				if got := s.PosUnits(o, Graphemes); got != (Pos{line, col}) {
+					t.Fatalf("PosUnits(%d) = %v at the end of line %d, want column %d", o, got, line, col)
+				}
+			}
+			for _, past := range []int{col, col + 1, math.MaxInt} {
+				if got := s.OffsetUnits(Pos{line, past}, Graphemes); got != off {
+					t.Fatalf("OffsetUnits(%d:%d) = %d, want the line's end %d", line, past, got, off)
+				}
+			}
+			for _, before := range []int{-1, math.MinInt} {
+				if got := s.OffsetUnits(Pos{line, before}, Graphemes); got != s.LineStart(line) {
+					t.Fatalf("OffsetUnits(%d:%d) = %d, want the line's start", line, before, got)
+				}
+			}
+		}
+	}
+
+	s := NewString("one\r\nabe\u0301👨‍👩‍👧\t世界\n\n\xff\xe4\xb8x\rz\r").Snapshot()
+	check(t, s)
+	if got := s.PosUnits(s.Index([]byte("界"), 0), Graphemes); got != (Pos{1, 6}) {
+		t.Fatalf("column of 界: %v, want {1 6}", got)
+	}
+	if a, b := s.PosUnits(-5, Graphemes), s.PosUnits(math.MaxInt, Graphemes); a != (Pos{}) || b != s.PosUnits(s.Len(), Graphemes) {
+		t.Fatalf("offsets outside the text: %v, %v", a, b)
+	}
+	if a, b := s.OffsetUnits(Pos{-1, 3}, Graphemes), s.OffsetUnits(Pos{99, 0}, Graphemes); a != 0 || b != s.Len() {
+		t.Fatalf("lines outside the text: %d, %d", a, b)
+	}
+	check(t, Snapshot{})
+
+	// Text in many small pieces, so that clusters cross from one to the next.
+	r := rand.New(rand.NewPCG(7, 39))
+	parts := []string{"a", "bc def", "\u0301", "👩", "\u200d", "🚀", "🇫", "🇷", "世", "\t", "\r", "\n", "\r\n", "ก\u0e33", "\xe4", "\xb8"}
+	for range 40 {
+		b := NewString("")
+		for range 40 {
+			b.InsertString(r.IntN(b.Len()+1), parts[r.IntN(len(parts))])
+		}
+		check(t, b.Snapshot())
 	}
 }

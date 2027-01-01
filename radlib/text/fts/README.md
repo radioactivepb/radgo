@@ -32,7 +32,7 @@ app*  aple~          a prefix, a typo
 title:apple          a word in one field
 ```
 
-and never fails: every string is some query. For a search box that updates while the user types, Query.PrefixLast makes the word being typed match as a prefix. Index.Search returns hits ranked by BM25, with exactly the scores of SQLite FTS5's bm25() for the same tokenization, and SearchOptions.Weights can make title matches count more than body matches.
+and never fails: every string is some query. For a search box that updates while the user types, Query.PrefixLast makes the word being typed match as a prefix. Index.Search returns hits ranked by BM25, with exactly the scores of SQLite FTS5's bm25() for the same tokenization, and SearchOptions.Weights can make title matches count more than body matches. To put a document whose whole name was typed first, as a search over an API wants, see the example of Index.Search.
 
 ### Showing results
 
@@ -310,6 +310,68 @@ func (ix *Index) Search(q *Query, opt *SearchOptions) []Hit
 ```
 
 Search returns the documents that match q, best first. Ranking is Okapi BM25 computed as SQLite FTS5's bm25() does: every word or phrase of the query adds its inverse document frequency times a saturating function of how often it occurs in the document (weighted by field), normalized by document length. Ties keep the order documents were added in.
+
+<details><summary>Example (Exact Name)</summary>
+<p>
+
+A search over an API, where someone who types a whole name wants that name first. The ranking alone does not promise it: a short entry such as "CodeEditor.Undo" can score higher than the long one of CodeEditor, and a field weight raises both. So the exact match is moved to the front, and the other hits stay in the order of their scores. Taking a page comes last, as the exact match may rank below the first page: ask Search for all hits, without Limit and Offset.
+
+```go
+package main
+
+import (
+	"fmt"
+	"strings"
+
+	"git.radon.win/radon/radgo/radlib/text/fts"
+)
+
+func main() {
+	ix := fts.New(nil)
+	for _, e := range []struct{ name, doc string }{
+		{"CodeEditor.Undo", "Undo undoes the last edit."},
+		{"CodeEditor.Redo", "Redo redoes the last undone edit."},
+		{"CodeEditor", "CodeEditor is a text editor for source code, with line numbers, syntax colours, undo, a gutter and folding."},
+		{"TextArea", "TextArea edits plain text. For source code, see CodeEditor."},
+	} {
+		ix.Add(e.name, fts.Field{Name: "name", Text: e.name}, fts.Field{Name: "doc", Text: e.doc})
+	}
+	search := func(typed string, offset, limit int) []fts.Hit {
+		hits := ix.Search(fts.ParseQuery(typed).PrefixLast(typed), &fts.SearchOptions{
+			Weights: map[string]float64{"name": 5},
+		})
+		name := strings.TrimSpace(typed)
+		for i, h := range hits {
+			if strings.EqualFold(h.ID, name) {
+				copy(hits[1:i+1], hits[:i])
+				hits[0] = h
+				break
+			}
+		}
+		offset = min(offset, len(hits))
+		return hits[offset:min(offset+limit, len(hits))]
+	}
+	fmt.Println("ranked first:", ix.Search(fts.ParseQuery("codeeditor"), nil)[0].ID)
+	for page := range 2 {
+		for _, h := range search("codeeditor", page*2, 2) {
+			fmt.Println(page+1, h.ID)
+		}
+	}
+}
+```
+
+#### Output
+
+```
+ranked first: CodeEditor.Undo
+1 CodeEditor
+1 CodeEditor.Undo
+2 CodeEditor.Redo
+2 TextArea
+```
+
+</p>
+</details>
 
 <a name="Index.WriteTo"></a>
 ### func (\*Index) WriteTo

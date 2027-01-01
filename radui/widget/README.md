@@ -10,6 +10,8 @@ Package widget is radui\-go's retained widget toolkit: a tree of widgets laid ou
 
 Use it for desktop application windows: forms, lists, editors, documents, dialogs and menus. It is not a web view and does not lay out HTML. An app that draws everything itself (a game, a canvas) needs only package window and gfx; to render without a window, give a Root an offscreen Host (see Host) or print with package widget/pdfexport. To test an app's widgets without a display, use package widget/widgettest.
 
+Before writing file dialogs, a "Save changes?" question, a search or a settings file by hand, see docs/desktop\-tasks.md in radgo: it lists, by task, what a desktop app gets ready\-made, here and in radlib.
+
 ### Quick start
 
 A Root binds a widget tree to a window. Feed it the window's events and call Frame once per loop iteration; it lays out, paints and presents only when something changed:
@@ -44,7 +46,7 @@ The App that RunApp runs (Root.App) opens more windows in the same loop, with th
 
 For an app's navigation shell, NavView is a sidebar of destinations (icons, labels, badges, sections) that shows each one's page and collapses to icons or a drawer when narrow; PageStack pushes and pops drill\-down pages under a back button and title; Wizard leads through steps with Back, Next and Finish, full\-window or in a dialog (Root.ShowWizard).
 
-A document\-based app (an editor, notes, an image editor) hands its file side to a DocumentController: the file path and modified state in the window title, "Save changes?" before the document is replaced or the window closes (Root.OnClose = doc.MayClose), Open and Save As through the desktop's file dialogs, recent\-files lists, and files opened from a second launch.
+A document\-based app (an editor, notes, an image editor) hands its file side to a DocumentController: the file path and modified state in the window title, "Save changes?" before the document is replaced or the window closes (Root.OnClose = doc.MayClose), Open and Save As through the desktop's file dialogs, recent\-files lists, and files opened from a second launch. Tied to a CodeEditor or TextArea (DocumentController.SetEditor), it follows their edits, and undo back to the saved text.
 
 A CommandPalette (Root.ShowCommandPalette) is a searchable list of commands for "run any command"; MenuBar.Commands builds its commands from the app's menus.
 
@@ -130,7 +132,7 @@ Widgets, Roots and Themes are not safe for concurrent use. Create, read and chan
 
 Every callback the package makes runs on that goroutine, from Handle or Frame: the On... fields, hooks such as List.Text or DocView.Custom, Layer.Dismiss, and the functions given to Root.After, Root.Animate and Root.Post. A callback may change any widget directly.
 
-From any other goroutine (a file watcher, a network reply, a tray callback), hand work back with Root.Post, which runs a function on the UI goroutine at the Root's next Frame and wakes the loop, or post an event of your own with window.App.Post, which reaches Root.OnEvent. These two, Value.PostSet, Task.Cancel, Task.Done and Access.Err are the only calls that are safe from other goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine. Slow work (loading a file, highlighting a large document) belongs on another goroutine, with the result posted back: while a callback runs, the window does not repaint. Root.Go does that for you: it runs a function on its own goroutine with a context that closing the window cancels, delivers its progress reports and its end on the UI goroutine, and a TaskView shows one or more such tasks with a progress bar and a Cancel button. For pictures, AsyncImage loads in the background with Root.Go, from an ImageCache (whose methods are also safe from any goroutine) that downsamples and keeps them.
+From any other goroutine (a file watcher, a network reply, a tray callback), hand work back with Root.Post, which runs a function on the UI goroutine at the Root's next Frame and wakes the loop, or post an event of your own with window.App.Post, which reaches Root.OnEvent. These two, Value.PostSet, Task.Cancel, Task.Done and Access.Err are the only calls that are safe from other goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine. Slow work (loading a file, highlighting a large document) belongs on another goroutine, with the result posted back: while a callback runs, the window does not repaint. Root.Go does that for you: it runs a function on its own goroutine with a context that closing the window cancels, delivers its progress reports and its end on the UI goroutine, and a TaskView shows one or more such tasks with a progress bar and a Cancel button. Where a new request replaces the one before (a search as the user types), a LatestTask cancels the old one and drops its results. For pictures, AsyncImage loads in the background with Root.Go, from an ImageCache (whose methods are also safe from any goroutine) that downsamples and keeps them.
 
 ### Data binding
 
@@ -472,8 +474,10 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) InsertSnippet(start, end int, s Snippet)](<#CodeEditor.InsertSnippet>)
   - [func (c \*CodeEditor) InsertText(s string)](<#CodeEditor.InsertText>)
   - [func (c \*CodeEditor) LineHeight() float64](<#CodeEditor.LineHeight>)
+  - [func (c \*CodeEditor) MarkSaved()](<#CodeEditor.MarkSaved>)
   - [func (c \*CodeEditor) MatchingBracket() (open, close int, ok bool)](<#CodeEditor.MatchingBracket>)
   - [func (c \*CodeEditor) Measure(cs Constraints) Size](<#CodeEditor.Measure>)
+  - [func (c \*CodeEditor) Modified() bool](<#CodeEditor.Modified>)
   - [func (c \*CodeEditor) Offset() gfx.Point](<#CodeEditor.Offset>)
   - [func (c \*CodeEditor) OffsetAt(p gfx.Point) int](<#CodeEditor.OffsetAt>)
   - [func (c \*CodeEditor) OffsetRect(off int) gfx.Rect](<#CodeEditor.OffsetRect>)
@@ -515,6 +519,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) Undo()](<#CodeEditor.Undo>)
   - [func (c \*CodeEditor) Unfold(line int) bool](<#CodeEditor.Unfold>)
   - [func (c \*CodeEditor) UnfoldAll()](<#CodeEditor.UnfoldAll>)
+  - [func (c \*CodeEditor) WatchModified(f func(modified bool)) (cancel func())](<#CodeEditor.WatchModified>)
   - [func (c \*CodeEditor) WrapSelection(before, after, placeholder string)](<#CodeEditor.WrapSelection>)
 - [type CodeLens](<#CodeLens>)
 - [type CodeToken](<#CodeToken>)
@@ -673,8 +678,10 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*DocumentController) Path() string](<#DocumentController.Path>)
   - [func (c \*DocumentController) Save(done func(ok bool))](<#DocumentController.Save>)
   - [func (c \*DocumentController) SaveAs(done func(ok bool))](<#DocumentController.SaveAs>)
+  - [func (c \*DocumentController) SetEditor(ed DocumentEditor)](<#DocumentController.SetEditor>)
   - [func (c \*DocumentController) SetModified(modified bool)](<#DocumentController.SetModified>)
   - [func (c \*DocumentController) SetUndoStack(s \*undo.Stack)](<#DocumentController.SetUndoStack>)
+- [type DocumentEditor](<#DocumentEditor>)
 - [type DocumentOptions](<#DocumentOptions>)
 - [type Drag](<#Drag>)
   - [func (d \*Drag) CopyKey() bool](<#Drag.CopyKey>)
@@ -894,6 +901,9 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (l \*Label) Text() string](<#Label.Text>)
   - [func (l \*Label) ThemeChanged()](<#Label.ThemeChanged>)
 - [type LastWindowPolicy](<#LastWindowPolicy>)
+- [type LatestTask](<#LatestTask>)
+  - [func (l \*LatestTask) Cancel()](<#LatestTask.Cancel>)
+  - [func (l \*LatestTask) Go(ctx context.Context, r \*Root, fn TaskFunc, opt \*TaskOptions) \*Task](<#LatestTask.Go>)
 - [type Layer](<#Layer>)
 - [type LazyStyler](<#LazyStyler>)
 - [type List](<#List>)
@@ -1541,8 +1551,10 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (a \*TextArea) IndentLines()](<#TextArea.IndentLines>)
   - [func (a \*TextArea) InsertLink(label, url string)](<#TextArea.InsertLink>)
   - [func (a \*TextArea) InsertText(s string)](<#TextArea.InsertText>)
+  - [func (a \*TextArea) MarkSaved()](<#TextArea.MarkSaved>)
   - [func (a \*TextArea) MaxLength() int](<#TextArea.MaxLength>)
   - [func (a \*TextArea) Measure(c Constraints) Size](<#TextArea.Measure>)
+  - [func (a \*TextArea) Modified() bool](<#TextArea.Modified>)
   - [func (a \*TextArea) Offset() gfx.Point](<#TextArea.Offset>)
   - [func (a \*TextArea) OutdentLines()](<#TextArea.OutdentLines>)
   - [func (a \*TextArea) Overflows() bool](<#TextArea.Overflows>)
@@ -1572,6 +1584,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (a \*TextArea) ThemeChanged()](<#TextArea.ThemeChanged>)
   - [func (a \*TextArea) ToggleLinePrefix(prefix string)](<#TextArea.ToggleLinePrefix>)
   - [func (a \*TextArea) Undo()](<#TextArea.Undo>)
+  - [func (a \*TextArea) WatchModified(f func(modified bool)) (cancel func())](<#TextArea.WatchModified>)
   - [func (a \*TextArea) Wrap() bool](<#TextArea.Wrap>)
   - [func (a \*TextArea) WrapSelection(before, after, placeholder string)](<#TextArea.WrapSelection>)
 - [type TextEvent](<#TextEvent>)
@@ -2452,6 +2465,8 @@ Root.App returns the running App, which opens more windows (App.OpenWindow) that
 RunApp returns nil once the last window has closed (unless opt.LastWindow keeps the app running) or App.Quit was called, ctx.Err() when ctx is done first, and otherwise the first error of: connecting to the window system (window.App.Err), loading the theme (NewTheme's error, when opt.Theme is nil), opening the window (window.App.NewWindow) and running (RunWith). build is not called when an error comes before it.
 
 With opt.SingleInstance, RunApp first takes the app's instance lock, or hands its arguments to the copy that holds it and returns instance.ErrRunning; see AppOptions.SingleInstance. An empty Window.AppID is an error then, and so is a lock that fails for any reason but the platform's lack of support.
+
+An app that opens and saves files gives build's Root to a [DocumentController](<#DocumentController>): it has the File commands, the window title and the "Save changes?" question. docs/desktop\-tasks.md in radgo lists, by task, what else a desktop app gets ready\-made.
 
 Call RunApp from main, as window.NewApp requires on macOS. Apps that need an Access of their own or their own loop use those steps directly: window.NewApp, NewTheme, App.NewWindow, NewRoot and Run or RunWith.
 
@@ -6183,7 +6198,11 @@ A line longer than a few kilobytes (minified code, a data URL) is laid out in ch
 
 Find and ReplaceAll search with a regexp where the buffer keeps the text, a line at a time, so a find bar can search a large file on every keystroke without copying it; MatchStyler marks the same matches. For assistive technology the text is copied once per change and a long line in view is described only where it shows.
 
-Offsets in the API are byte offsets into the UTF\-8 text. Use a CodeEditor from the UI goroutine. Make one with NewCodeEditor; the zero CodeEditor is not usable.
+For the files it edits, see [DocumentController](<#DocumentController>), which opens and saves them, titles the window and asks about unsaved changes, and follows the editor's MarkSaved and Modified (DocumentController.SetEditor). Put a [FindBar](<#FindBar>) around it to find and replace.
+
+Offsets in the API are byte offsets into the UTF\-8 text, not counts of characters: "é" takes two bytes or three, an emoji often more than ten. For a line and column to show people, Buffer().Snapshot().PosUnits(offset, buffer.Graphemes) counts what a reader sees as characters, both from zero, and OffsetUnits goes back. Column of the same Snapshot counts the cells of a monospace grid instead, with tabs and wide characters.
+
+Use a CodeEditor from the UI goroutine. Make one with NewCodeEditor; the zero CodeEditor is not usable.
 
 ```go
 type CodeEditor struct {
@@ -6220,7 +6239,9 @@ type CodeEditor struct {
     OnChange func()
     // OnSelect, if set, is called when the caret or selection moves,
     // with the selection's byte range (start equals end for a bare
-    // caret). Use Buffer().Pos(start) for a line and column.
+    // caret). Buffer().Pos(start) gives the line and the column in bytes;
+    // for a "Ln, Col" to show, count the column in characters with
+    // Buffer().Snapshot().PosUnits(start, buffer.Graphemes).
     OnSelect func(start, end int)
     // OnScroll, if set, is called with the new offset whenever the text
     // scrolls.
@@ -6704,6 +6725,17 @@ func (c *CodeEditor) LineHeight() float64
 
 LineHeight returns the height of a line in logical pixels, or 0 before the editor has a theme.
 
+<a name="CodeEditor.MarkSaved"></a>
+### func (\*CodeEditor) MarkSaved
+
+```go
+func (c *CodeEditor) MarkSaved()
+```
+
+MarkSaved marks the text as saved: call it after saving or loading the document, or let a DocumentController do so (DocumentController.SetEditor). Modified then reports false until the text changes, and again when undo or redo brings this state back. Typing that follows is an undo step of its own. OnChange is not called. The mark is the buffer's (buffer.Buffer.SetClean) and keeps no copy of the text.
+
+Experimental: new in 1.4.
+
 <a name="CodeEditor.MatchingBracket"></a>
 ### func (\*CodeEditor) MatchingBracket
 
@@ -6721,6 +6753,17 @@ func (c *CodeEditor) Measure(cs Constraints) Size
 ```
 
 Measure returns the size the CodeEditor wants within c (Widget).
+
+<a name="CodeEditor.Modified"></a>
+### func (\*CodeEditor) Modified
+
+```go
+func (c *CodeEditor) Modified() bool
+```
+
+Modified reports whether the text is in another state than MarkSaved marked last; a new, empty editor is not modified. It follows the undo history, and the edits made directly on Buffer, rather than comparing the text, so it is as quick for a large file as for a small one, and text that is typed again by hand counts as modified.
+
+Experimental: new in 1.4.
 
 <a name="CodeEditor.Offset"></a>
 ### func (\*CodeEditor) Offset
@@ -7247,6 +7290,17 @@ func (c *CodeEditor) UnfoldAll()
 ```
 
 UnfoldAll opens every range.
+
+<a name="CodeEditor.WatchModified"></a>
+### func (\*CodeEditor) WatchModified
+
+```go
+func (c *CodeEditor) WatchModified(f func(modified bool)) (cancel func())
+```
+
+WatchModified calls f with Modified's new value whenever it changes, by an edit (one made directly on Buffer too), undo or redo, SetText or MarkSaved, until cancel is called. f runs before OnChange and must not change the text.
+
+Experimental: new in 1.4.
 
 <a name="CodeEditor.WrapSelection"></a>
 ### func (\*CodeEditor) WrapSelection
@@ -9090,14 +9144,14 @@ DocumentController runs the file side of a document\-based app (an editor, a not
 
 ```
 doc := widget.NewDocumentController(root, &widget.DocumentOptions{
-	Load: editor.Load, Save: editor.Save, AppName: "Notes",
+	Load: loadFile, Save: saveFile, AppName: "Notes", // the app's functions
 })
-doc.SetUndoStack(editor.Undo) // modified = not at the clean mark
+doc.SetEditor(editor) // a CodeEditor or TextArea
 root.OnClose = doc.MayClose
 root.AddActions(doc.Actions()...)
 ```
 
-The app tells it about edits with SetModified, or by SetUndoStack. Files reach it from AppOptions.OnOpen (a second launch, SingleInstance) and, on macOS, from an assoc.Receiver polled in AppOptions.OnTick: pass them to HandleArgs or OpenPath.
+It learns of edits from the editor given to SetEditor, from an undo.Stack that the app keeps its own commands in (SetUndoStack), or from the app, with SetModified. Files reach it from AppOptions.OnOpen (a second launch, SingleInstance) and, on macOS, from an assoc.Receiver polled in AppOptions.OnTick: pass them to HandleArgs or OpenPath.
 
 The window shows the modified state only in its title; the macOS close button's edited dot is not set.
 
@@ -9164,7 +9218,7 @@ func main() {
 			},
 			New: func() { area.SetText("") },
 		})
-		area.OnChange = func(string) { doc.SetModified(true) }
+		doc.SetEditor(area) // follows its edits, and undo back to the saved text
 		root.OnClose = doc.MayClose
 		root.AddActions(doc.Actions()...)
 		doc.HandleArgs(os.Args[1:], ".")
@@ -9193,7 +9247,7 @@ Actions returns the File commands, made once and then the same: New (Primary\+N,
 func (c *DocumentController) Close()
 ```
 
-Close detaches the controller from its Root: the Root stops calling it when Strings change, so a controller made for a document that is gone (a closed tab) can be freed. It also unties the undo stack. It may be called more than once; the controller is not used afterwards. Close does not ask to save changes and does not close the window: call ConfirmClose first when the document may be modified.
+Close detaches the controller from its Root: the Root stops calling it when Strings change, so a controller made for a document that is gone (a closed tab) can be freed. It also unties the editor or undo stack. It may be called more than once; the controller is not used afterwards. Close does not ask to save changes and does not close the window: call ConfirmClose first when the document may be modified.
 
 <a name="DocumentController.ConfirmClose"></a>
 ### func (\*DocumentController) ConfirmClose
@@ -9298,6 +9352,17 @@ func (c *DocumentController) SaveAs(done func(ok bool))
 
 SaveAs asks for a file with the desktop's file dialog, writes the document to it and makes it the document's file, then calls done, if set, with whether it was saved (false also when the user cancelled).
 
+<a name="DocumentController.SetEditor"></a>
+### func (\*DocumentController) SetEditor
+
+```go
+func (c *DocumentController) SetEditor(ed DocumentEditor)
+```
+
+SetEditor ties the modified state to ed: the document is modified when ed is (DocumentEditor.Modified), so undoing back to the saved text makes it unmodified again. Opening a file, saving and New call ed.MarkSaved, so the app's Load and New only set the text. SetEditor itself does not: text put in before it counts as a change unless the app called MarkSaved. A Load that fails after it changed the text leaves the document modified. An editor takes the place of an undo stack set before. Nil unties it.
+
+Experimental: new in 1.4.
+
 <a name="DocumentController.SetModified"></a>
 ### func (\*DocumentController) SetModified
 
@@ -9305,7 +9370,7 @@ SaveAs asks for a file with the desktop's file dialog, writes the document to it
 func (c *DocumentController) SetModified(modified bool)
 ```
 
-SetModified records whether the document has unsaved changes. With an undo stack (SetUndoStack) the stack's clean mark decides instead, and SetModified(true) only marks a change the stack does not hold.
+SetModified records whether the document has unsaved changes. With an editor (SetEditor) or an undo stack (SetUndoStack) its saved mark decides instead, and SetModified(true) only marks a change it does not hold.
 
 <a name="DocumentController.SetUndoStack"></a>
 ### func (\*DocumentController) SetUndoStack
@@ -9314,7 +9379,27 @@ SetModified records whether the document has unsaved changes. With an undo stack
 func (c *DocumentController) SetUndoStack(s *undo.Stack)
 ```
 
-SetUndoStack ties the modified state to s: the document is modified whenever s is not at its clean mark (undo.Stack.IsClean), saving sets the mark, and opening a file or New clears s. Nil unties it. s must be used on the UI goroutine. A document saved while s runs a command stays modified, also after undoing, until it is saved again, as s cannot mark that state. Opening a file or New from a running command panics before the document is touched.
+SetUndoStack is for an app that keeps its edits as commands in an undo.Stack; for a CodeEditor or TextArea, which have an undo history of their own, use SetEditor. It ties the modified state to s: the document is modified whenever s is not at its clean mark (undo.Stack.IsClean), saving sets the mark, and opening a file or New clears s. Nil unties it, and a stack takes the place of an editor set before. s must be used on the UI goroutine. A document saved while s runs a command stays modified, also after undoing, until it is saved again, as s cannot mark that state. Opening a file or New from a running command panics before the document is touched.
+
+<a name="DocumentEditor"></a>
+## type DocumentEditor
+
+DocumentEditor is an editor that knows whether its text is as last saved, for DocumentController.SetEditor. CodeEditor and TextArea are such editors; a widget of the app's own can be one too.
+
+Experimental: new in 1.4.
+
+```go
+type DocumentEditor interface {
+    // Modified reports whether the document differs from the state
+    // MarkSaved marked last.
+    Modified() bool
+    // MarkSaved marks the current state as the saved one.
+    MarkSaved()
+    // WatchModified calls f with Modified's new value whenever it changes,
+    // until cancel is called.
+    WatchModified(f func(modified bool)) (cancel func())
+}
+```
 
 <a name="DocumentOptions"></a>
 ## type DocumentOptions
@@ -12873,6 +12958,106 @@ const (
     KeepRunning
 )
 ```
+
+<a name="LatestTask"></a>
+## type LatestTask
+
+LatestTask runs requests of which only the newest matters, such as a search as the user types, a preview of the selected file or the listing of a folder. Each Go cancels the request before it, whose callbacks are then never called, even when its TaskFunc had already returned: an old result cannot replace a newer one.
+
+```
+var search widget.LatestTask // one for each kind of request
+field.OnSearch = func(query string) {
+	var found []string // this request's own
+	search.Go(ctx, root, func(ctx context.Context, _ func(widget.TaskProgress)) (err error) {
+		found, err = find(ctx, query)
+		return err
+	}, &widget.TaskOptions{OnDone: func(err error) {
+		show(found, err)
+	}})
+}
+```
+
+A widget that owns a LatestTask calls Cancel in its Detached method (Detacher), so that nothing arrives for a widget that is gone. When the window closes, its Root cancels the request as it does every Task.
+
+The zero LatestTask is ready to use. Use it on the UI goroutine, and do not copy it after its first Go.
+
+Experimental: new in 1.4.
+
+```go
+type LatestTask struct {
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A search that runs in the background as the user types. An earlier, slower search is cancelled by the next one and cannot put its results over the newer ones.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	names := []string{"Ada", "Grace", "Linus", "Margaret"}
+	build := func(root *widget.Root) widget.Widget {
+		status := widget.NewLabel("")
+		var search widget.LatestTask
+		field := widget.NewSearchField("Filter", func(query string) {
+			var found []string // this search's own
+			search.Go(context.Background(), root, func(ctx context.Context, _ func(widget.TaskProgress)) error {
+				for _, name := range names {
+					if err := ctx.Err(); err != nil {
+						return err // a newer search started
+					}
+					if strings.Contains(strings.ToLower(name), strings.ToLower(query)) {
+						found = append(found, name)
+					}
+				}
+				return nil
+			}, &widget.TaskOptions{OnDone: func(err error) {
+				if err != nil {
+					status.SetText("Search failed: " + err.Error())
+					return
+				}
+				status.SetText(fmt.Sprintf("%d found", len(found)))
+			}})
+		})
+		return widget.Column(field, status)
+	}
+	_ = build // widget.RunApp(ctx, opt, build) in main
+}
+```
+
+</p>
+</details>
+
+<a name="LatestTask.Cancel"></a>
+### func (\*LatestTask) Cancel
+
+```go
+func (l *LatestTask) Cancel()
+```
+
+Cancel cancels the running request, if there is one, without starting another. None of its callbacks is called any more, so a "Searching…" the app shows is the app's to take away.
+
+<a name="LatestTask.Go"></a>
+### func (\*LatestTask) Go
+
+```go
+func (l *LatestTask) Go(ctx context.Context, r *Root, fn TaskFunc, opt *TaskOptions) *Task
+```
+
+Go cancels the request before, if it is still running, and starts fn with r.Go, which says what ctx, fn and opt are. It does not wait for the old TaskFunc to return, so the two may run side by side for a moment: give each request variables of its own for its results, and read them in OnDone.
+
+The returned Task is for a TaskView or to wait on. Its own Cancel, as a TaskView's Cancel button calls it, stops the work but still calls OnDone, with the error, unless a newer request has taken its place.
 
 <a name="Layer"></a>
 ## type Layer
@@ -16862,6 +17047,8 @@ Callbacks run only while the Root's loop runs: once the window has closed and th
 
 On the Root of a dialog window (ShowDialogWindow) or a tool window (OpenToolWindow), Go runs the task on the Root that opened it, as for a dialog shown in the window: it outlives the window and is among that Root's Tasks.
 
+For work that each new request makes out of date (a search as the user types, a preview of the selected file), start it with a LatestTask: it cancels the request before and never delivers its results. Cancelling the old Task by hand is not enough, as it may have returned already, with its OnDone on the way.
+
 Call Go on the UI goroutine. A nil ctx means context.Background().
 
 <details><summary>Example</summary>
@@ -18194,6 +18381,8 @@ type SearchField struct {
     // at once when Enter is pressed or the field is cleared, and never
     // twice in a row with the same text. Changes made by SetText,
     // Replace and Clear call it too, as they call OnChange.
+    // Removing the field pauses a pending search. Its delay starts
+    // again when the field joins a root.
     OnSearch func(string)
     // Delay is how long typing must pause before OnSearch runs. Zero
     // means 250 ms; a negative delay runs it on every change.
@@ -22092,6 +22281,8 @@ In a right\-to\-left layout (Base.Direction) the scroll bar is at the left, each
 
 When a resize, the UI scale or a font change wraps the text anew, the area keeps the reader's place: the line at the top of the view, and the caret if it was in view. A RichEditor does the same.
 
+For the files it edits, see [DocumentController](<#DocumentController>), which opens and saves them, titles the window and asks about unsaved changes, and follows the editor's MarkSaved and Modified (DocumentController.SetEditor). Put a [FindBar](<#FindBar>) around it to find and replace.
+
 ```go
 type TextArea struct {
     Base
@@ -22339,6 +22530,17 @@ func (a *TextArea) InsertText(s string)
 
 InsertText puts s at the caret, replacing the selection, as one edit with its own undo step, and moves the caret after it, as a paste does. OnChange is called. CR LF and CR in s become LF. Nothing changes when the area is read\-only, when s would make the text longer than SetMaxLength allows, or when Filter rejects any rune of s (a line break is '\\n'): s goes in whole or not at all (the InsertText function reports which). The area does not need the keyboard focus. Call it from the UI goroutine.
 
+<a name="TextArea.MarkSaved"></a>
+### func (\*TextArea) MarkSaved
+
+```go
+func (a *TextArea) MarkSaved()
+```
+
+MarkSaved marks the text as saved: call it after saving or loading the document, or let a DocumentController do so (DocumentController.SetEditor). Modified then reports false until the text changes, and again when undo or redo brings this state back. Typing that follows is an undo step of its own. OnChange is not called.
+
+Experimental: new in 1.4.
+
 <a name="TextArea.MaxLength"></a>
 ### func (\*TextArea) MaxLength
 
@@ -22356,6 +22558,17 @@ func (a *TextArea) Measure(c Constraints) Size
 ```
 
 Measure returns the size the TextArea wants within c (Widget).
+
+<a name="TextArea.Modified"></a>
+### func (\*TextArea) Modified
+
+```go
+func (a *TextArea) Modified() bool
+```
+
+Modified reports whether the text is in another state than MarkSaved marked last; a new, empty area is not modified. It follows the undo history rather than comparing the text, so it is quick for a long text, and text that is typed again by hand counts as modified.
+
+Experimental: new in 1.4.
 
 <a name="TextArea.Offset"></a>
 ### func (\*TextArea) Offset
@@ -22688,6 +22901,17 @@ func (a *TextArea) Undo()
 ```
 
 Undo undoes the last edit, as Ctrl\+Z does. OnChange is called.
+
+<a name="TextArea.WatchModified"></a>
+### func (\*TextArea) WatchModified
+
+```go
+func (a *TextArea) WatchModified(f func(modified bool)) (cancel func())
+```
+
+WatchModified calls f with Modified's new value whenever it changes, by an edit, undo or redo, SetText or MarkSaved, until cancel is called. f runs before OnChange and must not change the text.
+
+Experimental: new in 1.4.
 
 <a name="TextArea.Wrap"></a>
 ### func (\*TextArea) Wrap

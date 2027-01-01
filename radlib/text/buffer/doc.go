@@ -22,15 +22,18 @@
 // cursor, as one step. With MergeTyping set, runs of typing or Backspace
 // fold into one step until Seal is called. Undo and Redo return the
 // changes they made, so an editor can put the cursor at the last one.
+// SetClean marks the text as saved, and IsClean tells whether it is as it
+// was then, also after undoing back to it.
 //
 // # Positions
 //
 // Offsets are byte offsets into UTF-8 text. Lines are separated by '\n';
 // LineEnd stops before "\r\n" as well, so Windows line endings need no
 // special care. Pos gives a line and byte column, and PosUnits and
-// OffsetUnits convert columns counted in runes or UTF-16 code units, as
-// the Language Server Protocol uses. Column and OffsetAtColumn map to
-// display cells for monospace layout, with tabs and wide characters.
+// OffsetUnits convert columns counted in runes, in UTF-16 code units, as
+// the Language Server Protocol uses, or in grapheme clusters, the
+// characters a reader sees. Column and OffsetAtColumn map to display cells
+// for monospace layout, with tabs and wide characters.
 //
 // NextGrapheme, PrevGrapheme, NextWord, PrevWord and WordAt implement
 // cursor movement and double-click selection by UAX #29 boundaries.

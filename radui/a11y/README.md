@@ -65,7 +65,7 @@ The adapter works out what a terminal (RoleTerminal) printed from one tree to th
 
 On Linux the adapter sends text events and Orca decides. On Windows it raises the notification that Windows Terminal does (TerminalTextOutput), up to 50 ms after the output, and on macOS an announcement once the output has paused for 150 ms (or gone on for 2 seconds), since each cuts off the one before it. While output keeps coming, 100 rows are said, and the last 20 when it stops. On macOS the terminal does not tell of the value and caret that came with announced output: VoiceOver would read the caret's row over the announcement. A braille display may show the old row until the next change. Nor does it tell of what a shell draws in a blank terminal before its first prompt, which is announced after the window's name. What is said is tested, on Windows against the package's fake UI Automation; VoiceOver has read it on macOS 27, and Narrator on Windows 11 and Windows Server 2025.
 
-VoiceOver reads a terminal that the focus comes to from the top, all of it. So on macOS the terminal shows only the caret's row, or the last one above it with text, for 1.5 seconds, counted anew when that row changes: VoiceOver says that row after the terminal's name and then stops. Its commands find the other rows once that time is over.
+VoiceOver reads a terminal that the focus comes to from the top, all of it. So on macOS the terminal shows only the caret's row, or the last one above it with text, for 1.5 seconds, counted anew when that row changes, and up to 6 if VoiceOver is slow to ask: VoiceOver says that row after the terminal's name and then stops. Its commands find the other rows once that time is over.
 
 ### Announcements, invalid and busy states, and checking names
 

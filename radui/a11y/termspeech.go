@@ -83,6 +83,9 @@ type termSpeech struct {
 	// it shows all.
 	arrives bool
 	wholeAt time.Time
+	// wholeBy is when it shows all even if the reader has not asked yet
+	// (unasked).
+	wholeBy time.Time
 	// change is what waits, and skip how many letters at its start were
 	// typed.
 	change rowChange
@@ -222,11 +225,33 @@ func (s *termSpeech) sayHidden(o, n *Text, now time.Time) {
 // one (radgo #700).
 const arriveWait = 1500 * time.Millisecond
 
+// A VoiceOver that is busy, as when an app starts, asks later. It is given
+// until arriveMost, looked at every arriveLook, and arriveAsks to ask for all
+// it wants to know once it began.
+const (
+	arriveMost = 6 * time.Second
+	arriveLook = 250 * time.Millisecond
+	arriveAsks = time.Second
+)
+
 // arrive has the terminal n show only its caret's row for a while, if it has
 // more rows with text.
 func (s *termSpeech) arrive(n *Node, now time.Time) {
 	if len(outputRows(n.Text.Value)) > 1 && partOf(n.Text) != nil {
-		s.wholeAt = now.Add(arriveWait)
+		s.wholeAt, s.wholeBy = now.Add(arriveWait), now.Add(arriveMost)
+	}
+}
+
+// unasked puts off showing all the text if the reader has not asked for what
+// shows, or only just did: asked is when it first did, or zero.
+func (s *termSpeech) unasked(asked, now time.Time) {
+	if s.wholeAt.IsZero() || now.Before(s.wholeAt) || !now.Before(s.wholeBy) {
+		return
+	}
+	if asked.IsZero() {
+		s.wholeAt = now.Add(arriveLook)
+	} else if at := asked.Add(arriveAsks); now.Before(at) {
+		s.wholeAt = at
 	}
 }
 

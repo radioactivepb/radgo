@@ -113,6 +113,7 @@ field ChecksumsOptions.File string
 type CodeSignOptions struct
 field CodeSignOptions.Entitlements string
 field CodeSignOptions.Identity string
+field CodeSignOptions.Inherit string  (experimental)
 field CodeSignOptions.Keychain string
 field CodeSignOptions.NotaryProfile string
 type ExeOptions struct
@@ -189,6 +190,7 @@ field Program.Dir string  (experimental)
 field Program.GUI bool
 field Program.Main string
 field Program.Name string
+field Program.OS string  (experimental)
 type Release struct
 field Release.Client *http.Client
 field Release.Draft bool

@@ -128,8 +128,8 @@ func (t *Table) ScrollToColumn(col int) {
 		off = x0
 	case x1 > off+s.view.W:
 		off = x1 - s.view.W
-	default:
-		return
+	case s.stopAnim == nil || s.target.X == off:
+		return // shown, and no glide takes it away again
 	}
 	s.jump(gfx.Point{X: off, Y: s.off.Y})
 }

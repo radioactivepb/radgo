@@ -18,9 +18,10 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 See the [release notes](release/v1.3.4-notes.md).
 
-- text/vt (#784): dragging a window no longer leaves copies of the prompt or blank rows when redraws of zsh or bash for several sizes overlap. The output of jobs stays.
+- text/vt (#784): dragging a window no longer leaves copies of the prompt or blank rows when redraws of zsh or bash, bash 5.3 included, for several sizes overlap. The output of jobs stays.
 - text/vt (#784): a shell that draws for another width no longer goes up over the output above its prompt.
 - text/vt (#784): zsh clearing the rows that a wider window leaves over no longer counts as output.
+- text/vt (#784): bash 5.3 clears the screen when its line is taller than the window. Cut copies of the line no longer stay after that, and output is no longer cleared away with them.
 
 ## 1.3.3 (2026-12-30)
 

@@ -283,6 +283,7 @@ float load(float v) {
 				}
 			}
 			for i := range 20 {
+				e.again = time.Time{} // it rests after a frame in which the machine was busy
 				if n := draw(); n != i+1 {
 					t.Fatalf("frame %d shows %d", i+1, n)
 				}

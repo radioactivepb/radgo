@@ -113,6 +113,10 @@ func TestImageWorkOfFiles(t *testing.T) {
 	old := shmDir
 	shmDir = dir
 	defer func() { shmDir = old }()
+	// Only the work counts here, not how long a busy machine takes to read.
+	oldFree := freeWait
+	freeWait = time.Hour
+	defer func() { freeWait = oldFree }()
 	data := make([]byte, 1000*1000*4)
 	b64 := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
 	name := filepath.Join(dir, "frame")

@@ -45,6 +45,10 @@ func (d *Device) draw(f *device.Frame) error {
 			if err := d.pass(o.Pass, &size); err != nil {
 				return err
 			}
+		case o.Run != nil:
+			if err := d.run(o.Run, f.Paints.Bytes()); err != nil {
+				return err
+			}
 		case o.Copy.Dst != nil:
 			d.copyPart(o.Copy.Dst.(*texture).image, o.Copy.At, o.Copy.Src.(*texture).image, o.Copy.Rect)
 		default:

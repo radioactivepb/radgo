@@ -23,7 +23,8 @@
 //			color = vec4(0.5 + 0.5 * cos(iTime + uv.xyx + vec3(0, 2, 4)), 1.0);
 //		}`})
 //
-// A widget calls [Effect.Step] with the time that has passed and [Effect.Draw]
+// The widget of package widget/effectview shows it in a window. Or a widget of
+// your own calls [Effect.Step] with the time that has passed and [Effect.Draw]
 // when it paints. If a program has a mistake, New says in which line.
 //
 // # Layers
@@ -86,12 +87,31 @@
 //
 // # Speed
 //
-// For now the processor draws effects, on all its cores. When that takes too
-// long, [Effect.Draw] works in fewer pixels and scales the picture up, so that
-// an effect gets softer and not slower. iResolution is that smaller size then.
+// In a window with a gpu renderer (gfx/gpu) the graphics card draws effects:
+// with Vulkan on Linux, Direct3D 11 on Windows and Metal on the Mac. The
+// processor draws them on all its cores where there is no such window or card,
+// during the first moments, while the card's driver translates the programs,
+// and after a card has failed. One doesn't see the change.
+//
+// When a frame takes too long on either, [Effect.Draw] works in fewer pixels
+// and scales the picture up, so that an effect gets softer and not slower.
+// iResolution is that smaller size then.
+//
+// For the card to draw, Draw has to get the canvas of the window itself: in a
+// widget, the Canvas field of widget.Painter. Something that is wrapped around
+// it gets the processor's picture.
+//
+// # Programs from others
+//
+// A program that a user has loaded from somewhere can't read memory or files,
+// can't run on without an end, and nothing of its text gets to the driver, only
+// what radgo has understood and written anew. Three things are left to the app. Such a program can
+// still be heavy, and take power. A fault in a driver can have it stop the
+// graphics card for a moment: after two times radgo draws that program with the
+// processor until the app ends. And it can flash, which is dangerous for some
+// people: let the user stop it easily.
 //
 // # Status
 //
-// Experimental: new in 1.3 (radgo #709). The graphics card doesn't draw
-// effects yet, and what it needs may change the API.
+// Experimental: new in 1.3, on the graphics card since 1.4.
 package effect

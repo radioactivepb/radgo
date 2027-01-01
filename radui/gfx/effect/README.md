@@ -26,7 +26,7 @@ fx, err := effect.New(effect.Layer{Source: `
 	}`})
 ```
 
-A widget calls [Effect.Step](<#Effect.Step>) with the time that has passed and [Effect.Draw](<#Effect.Draw>) when it paints. If a program has a mistake, New says in which line.
+The widget of package widget/effectview shows it in a window. Or a widget of your own calls [Effect.Step](<#Effect.Step>) with the time that has passed and [Effect.Draw](<#Effect.Draw>) when it paints. If a program has a mistake, New says in which line.
 
 ### Layers
 
@@ -76,11 +76,19 @@ What is different from GLSL:
 
 ### Speed
 
-For now the processor draws effects, on all its cores. When that takes too long, [Effect.Draw](<#Effect.Draw>) works in fewer pixels and scales the picture up, so that an effect gets softer and not slower. iResolution is that smaller size then.
+In a window with a gpu renderer (gfx/gpu) the graphics card draws effects: with Vulkan on Linux, Direct3D 11 on Windows and Metal on the Mac. The processor draws them on all its cores where there is no such window or card, during the first moments, while the card's driver translates the programs, and after a card has failed. One doesn't see the change.
+
+When a frame takes too long on either, [Effect.Draw](<#Effect.Draw>) works in fewer pixels and scales the picture up, so that an effect gets softer and not slower. iResolution is that smaller size then.
+
+For the card to draw, Draw has to get the canvas of the window itself: in a widget, the Canvas field of widget.Painter. Something that is wrapped around it gets the processor's picture.
+
+### Programs from others
+
+A program that a user has loaded from somewhere can't read memory or files, can't run on without an end, and nothing of its text gets to the driver, only what radgo has understood and written anew. Three things are left to the app. Such a program can still be heavy, and take power. A fault in a driver can have it stop the graphics card for a moment: after two times radgo draws that program with the processor until the app ends. And it can flash, which is dangerous for some people: let the user stop it easily.
 
 ### Status
 
-Experimental: new in 1.3 (radgo \#709). The graphics card doesn't draw effects yet, and what it needs may change the API.
+Experimental: new in 1.3, on the graphics card since 1.4.
 
 <details><summary>Example</summary>
 <p>
@@ -137,6 +145,7 @@ func main() {
 - [type Effect](<#Effect>)
   - [func New(layers ...Layer) (\*Effect, error)](<#New>)
   - [func (e \*Effect) Draw(c gfx.Canvas, dst gfx.Rect)](<#Effect.Draw>)
+  - [func (e \*Effect) Release()](<#Effect.Release>)
   - [func (e \*Effect) Render(w, h int) \*gfx.Surface](<#Effect.Render>)
   - [func (e \*Effect) Reset()](<#Effect.Reset>)
   - [func (e \*Effect) Set(name string, v ...float64) error](<#Effect.Set>)
@@ -208,7 +217,18 @@ effect: glow:2:15: there is no brightness
 func (e *Effect) Draw(c gfx.Canvas, dst gfx.Rect)
 ```
 
-Draw shows the effect in a rectangle. After a [Effect.Step](<#Effect.Step>) it draws the next frame first. Without a graphics card, and always for now, that is done by the processor: in fewer pixels than the rectangle has, if they would take too long, and scaled up.
+Draw shows the effect in a rectangle. After a [Effect.Step](<#Effect.Step>) it draws the next frame first. On the canvas of a window with a gpu renderer the graphics card does that, elsewhere the processor: in fewer pixels than the rectangle has, if they would take too long, and scaled up.
+
+An effect that is drawn in another window begins anew there.
+
+<a name="Effect.Release"></a>
+### func (\*Effect) Release
+
+```go
+func (e *Effect) Release()
+```
+
+Release gives back the memory that the pictures take, which are large ones on a graphics card. The effect can be drawn again, and begins anew then. Without it the garbage collector does this some time after the effect was last used.
 
 <a name="Effect.Render"></a>
 ### func (\*Effect) Render

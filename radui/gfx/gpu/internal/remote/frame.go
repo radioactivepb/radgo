@@ -155,6 +155,7 @@ const (
 	isUpload = iota
 	isCopy
 	isPass
+	isRun
 )
 
 // encode writes the frame down. It was checked before.
@@ -176,6 +177,9 @@ func (f *frame) encode(b *Body) {
 		case o.Pass != nil:
 			b.U32(isPass)
 			encodePass(b, o.Pass)
+		case o.Run != nil:
+			b.U32(isRun)
+			encodeRun(b, o.Run)
 		case o.Copy.Dst != nil:
 			c := o.Copy
 			b.U32(isCopy, number(c.Dst))
@@ -228,7 +232,7 @@ const (
 
 // decode fills f, a frame of the driver's, with what a message says. The
 // streams are filled already.
-func decode(r *Reader, f *device.Frame, texture func(uint32) device.Texture) error {
+func decode(r *Reader, f *device.Frame, texture func(uint32) device.Texture, program func(uint32) device.Program) error {
 	upload := func() device.Upload {
 		return device.Upload{Texture: texture(r.U32()), Rect: r.Rect(), Offset: r.Int()}
 	}
@@ -250,6 +254,8 @@ func decode(r *Reader, f *device.Frame, texture func(uint32) device.Texture) err
 			for range r.count(drawSize) {
 				p.Draws = append(p.Draws, decodeDraw(r, texture))
 			}
+		case isRun:
+			f.Run(decodeRun(r, texture, program))
 		default:
 			r.Over = true
 		}

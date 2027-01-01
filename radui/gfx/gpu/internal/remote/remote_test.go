@@ -64,7 +64,7 @@ func init() {
 		card.Bool(true)
 		card.Int(5000)
 		card.Bool(false)
-		card.U32(0)
+		card.U32(0, 0)
 		card = append(card, make([]byte, 32)...)
 		s.say(sayAnswer, card)
 		s.say(sayLost, nil) // without saying why
@@ -160,13 +160,29 @@ func (t *fakeTexture) row(x, y, n int) []byte {
 	return t.pix[(y*t.size.X+x)*k:][:n*k]
 }
 
-func (d *fake) Info() device.Info { return device.Info{Name: "fake", Software: true, MaxTexture: 5000} }
+func (d *fake) Info() device.Info {
+	return device.Info{Name: "fake", Software: true, MaxTexture: 5000, Programs: device.SPIRV}
+}
 
 func (d *fake) NewTexture(f device.Format, w, h int, _ bool) (device.Texture, error) {
 	if err := d.trouble("texture"); err != nil {
 		return nil, err
 	}
 	return &fakeTexture{size: image.Pt(w, h), format: f, pix: make([]byte, w*h*f.Size())}, nil
+}
+
+// fakeProgram gives all pixels of its target the first byte of its code.
+type fakeProgram struct {
+	device.Making
+	code []byte
+}
+
+func (p *fakeProgram) Free() {}
+
+func (d *fake) NewProgram(code []byte, _ device.Format) (device.Program, error) {
+	p := &fakeProgram{code: code, Making: device.NewMaking()}
+	go func() { p.Finish(d.trouble("program")) }()
+	return p, nil
 }
 
 func (d *fake) NewFrame() (*device.Frame, error) { return &device.Frame{}, d.Err() }
@@ -196,6 +212,14 @@ func (d *fake) Submit(f *device.Frame) (device.Ticket, error) {
 			t := o.Pass.Target.(*fakeTexture)
 			for i := range t.pix {
 				t.pix[i] = byte(255 * o.Pass.Color[i%4])
+			}
+		case o.Run != nil:
+			p, t := o.Run.Program.(*fakeProgram), o.Run.Target.(*fakeTexture)
+			for i := range t.pix {
+				t.pix[i] = p.code[0]
+			}
+			if p.Begin(t.size) {
+				p.Timed(3 * time.Millisecond)
 			}
 		case o.Copy.Dst != nil:
 			c := o.Copy
@@ -370,6 +394,13 @@ func TestFrameWire(t *testing.T) {
 	}
 	r := rand.New(rand.NewPCG(3, 4))
 	some := func() device.Texture { return all[r.IntN(len(all))] }
+	client, server := &clientProgram{d: d, id: 77}, &fakeProgram{}
+	program := func(id uint32) device.Program {
+		if id != 77 {
+			return nil
+		}
+		return server
+	}
 	rect := func() image.Rectangle {
 		return image.Rectangle{Min: image.Pt(r.IntN(900)-300, r.IntN(900)-300), Max: image.Pt(r.IntN(900)-300, r.IntN(900)-300)}
 	}
@@ -379,7 +410,13 @@ func TestFrameWire(t *testing.T) {
 			f.f.Early = append(f.f.Early, device.Upload{Texture: some(), Rect: rect(), Offset: r.IntN(1 << 30)})
 		}
 		for range r.IntN(9) {
-			switch r.IntN(3) {
+			switch r.IntN(4) {
+			case 3:
+				x := device.Run{Program: client, Target: some(), Repeat: r.Uint32(), Block: r.IntN(1 << 20), Size: r.IntN(1 << 14)}
+				for range r.IntN(5) {
+					x.Textures = append(x.Textures, some())
+				}
+				f.f.Run(x)
 			case 0:
 				f.f.Ops = append(f.f.Ops, device.Op{Upload: device.Upload{Texture: some(), Rect: rect(), Offset: r.IntN(1 << 30)}})
 			case 1:
@@ -407,7 +444,7 @@ func TestFrameWire(t *testing.T) {
 		f.encode(&b)
 		got := &device.Frame{}
 		read := &Reader{b: b[4*2*numStreams:]}
-		if err := decode(read, got, func(id uint32) device.Texture { return there[id] }); err != nil {
+		if err := decode(read, got, func(id uint32) device.Texture { return there[id] }, program); err != nil {
 			t.Fatal(err)
 		}
 		// Back to the client's textures, to compare.
@@ -425,6 +462,15 @@ func TestFrameWire(t *testing.T) {
 		for i := range got.Ops {
 			o := &got.Ops[i]
 			o.Upload.Texture, o.Copy.Dst, o.Copy.Src = back(o.Upload.Texture), back(o.Copy.Dst), back(o.Copy.Src)
+			if o.Run != nil {
+				if o.Run.Program != device.Program(server) {
+					t.Fatal("another program")
+				}
+				o.Run.Program, o.Run.Target = client, back(o.Run.Target)
+				for k, x := range o.Run.Textures {
+					o.Run.Textures[k] = back(x)
+				}
+			}
 			if o.Pass != nil {
 				o.Pass.Target = back(o.Pass.Target)
 				for j := range o.Pass.Draws {
@@ -441,7 +487,7 @@ func TestFrameWire(t *testing.T) {
 		// A message that is cut short is an error, never a crash.
 		if n := len(b) - 4*2*numStreams; n > 0 {
 			short := &Reader{b: b[4*2*numStreams:][:r.IntN(n)]}
-			if err := decode(short, &device.Frame{}, func(id uint32) device.Texture { return there[id] }); err == nil {
+			if err := decode(short, &device.Frame{}, func(id uint32) device.Texture { return there[id] }, program); err == nil {
 				t.Fatal("a short frame passed")
 			}
 		}

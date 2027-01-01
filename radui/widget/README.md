@@ -1413,6 +1413,7 @@ Chosen: Grace
   - [func (r \*Root) Layout()](<#Root.Layout>)
   - [func (r \*Root) Locale() locale.Tag](<#Root.Locale>)
   - [func (r \*Root) Mods() window.Mods](<#Root.Mods>)
+  - [func (r \*Root) Now() time.Time](<#Root.Now>)
   - [func (r \*Root) OpenToolWindow(content Widget, o \*ToolWindowOptions) (\*Root, error)](<#Root.OpenToolWindow>)
   - [func (r \*Root) Paint(c gfx.Canvas)](<#Root.Paint>)
   - [func (r \*Root) PaintContent(c gfx.Canvas, view gfx.Rect)](<#Root.PaintContent>)
@@ -17765,6 +17766,17 @@ func (r *Root) Mods() window.Mods
 ```
 
 Mods returns the modifier keys held at the last input event.
+
+<a name="Root.Now"></a>
+### func (\*Root) Now
+
+```go
+func (r *Root) Now() time.Time
+```
+
+Now returns the time that After counts from and that Animate's callbacks get: the clock's, or in a test the one that the test moves on.
+
+Experimental: new in 1.4.
 
 <a name="Root.OpenToolWindow"></a>
 ### func (\*Root) OpenToolWindow

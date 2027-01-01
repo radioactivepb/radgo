@@ -54,6 +54,8 @@ func (d *Device) check(f *device.Frame) error {
 		switch {
 		case o.Pass != nil:
 			err = d.checkPass(f, o.Pass)
+		case o.Run != nil:
+			err = d.checkRun(f, o.Run)
 		case o.Copy.Dst != nil:
 			err = d.checkCopy(o.Copy)
 		default:

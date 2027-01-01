@@ -43,7 +43,7 @@ func TestLayout(t *testing.T) {
 		physicalDeviceMemoryProperties{}, physicalDeviceExternalSemaphoreInfo{}, externalSemaphoreProperties{},
 		deviceQueueCreateInfo{}, deviceCreateInfo{}, imageCreateInfo{}, memoryRequirements{}, memoryAllocateInfo{},
 		memoryDedicatedAllocateInfo{}, imageSubresourceRange{}, imageViewCreateInfo{}, bufferCreateInfo{},
-		shaderModuleCreateInfo{}, descriptorSetLayoutBinding{}, descriptorSetLayoutCreateInfo{}, pushConstantRange{},
+		shaderModuleCreateInfo{}, samplerCreateInfo{}, queryPoolCreateInfo{}, pipelineCacheCreateInfo{}, descriptorSetLayoutBinding{}, descriptorSetLayoutCreateInfo{}, pushConstantRange{},
 		pipelineLayoutCreateInfo{}, pipelineShaderStageCreateInfo{}, pipelineVertexInputStateCreateInfo{},
 		pipelineInputAssemblyStateCreateInfo{}, pipelineViewportStateCreateInfo{}, pipelineRasterizationStateCreateInfo{},
 		pipelineMultisampleStateCreateInfo{}, pipelineColorBlendAttachmentState{}, pipelineColorBlendStateCreateInfo{},

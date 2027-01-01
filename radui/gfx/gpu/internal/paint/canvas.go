@@ -53,6 +53,8 @@ type Canvas struct {
 	filmed   []*film                // added by this frame
 	added    []maskKey              // to the atlas, by this frame
 	pictured []pictureKey           // added by this frame
+	plates   []*plate               // drawn on by this frame
+	ran      []*made                // by this frame
 	draws    int                    // in the device's frame
 	holds    *picture               // that is being drawn: see sendOff
 	solid    bool                   // the last draw has only solid colours, source-over
@@ -202,6 +204,7 @@ func (c *Canvas) End(finish func(f *device.Frame)) (device.Ticket, error) {
 	c.settle()
 	c.dropBackdrop()
 	c.p.lend(c, t, c.err)
+	c.p.watch(c, t)
 	c.p.end(c, c.err == nil)
 	return t, c.err
 }
@@ -232,6 +235,7 @@ func (c *Canvas) flush() {
 	}
 	t, err := c.p.dev.Submit(c.f)
 	c.p.lend(c, t, err)
+	c.p.watch(c, t)
 	c.p.flushed(c, err == nil)
 	c.forget()
 	var f *device.Frame
@@ -563,17 +567,8 @@ func (c *Canvas) DrawImage(src *gfx.Surface, dst gfx.Rect) {
 	if src == nil || src.W == 0 || src.H == 0 || dst.Empty() || !c.ready() {
 		return
 	}
-	inv, ok := c.st.xf.Invert()
-	if !ok {
-		return
-	}
-	m := inv.Then(gfx.Translate(-dst.X, -dst.Y)).Then(gfx.Scale(float64(src.W)/dst.W, float64(src.H)/dst.H))
-	if !c.imageShape(dst, image.Pt(src.W, src.H)) {
-		return
-	}
-	c.compose(&c.shape, func(t *target, box image.Rectangle) (brush, bool) {
-		b, ok := c.imageBrush(src, m, clampEdges, t, box)
-		if ok {
+	c.drawPicture(image.Pt(src.W, src.H), dst, func(m gfx.Affine, t *target, box image.Rectangle) (brush, bool) {
+		if b, ok := c.imageBrush(src, m, clampEdges, t, box); ok {
 			return b, true
 		}
 		// The edges of the box have their coverage twice then, which
@@ -583,6 +578,17 @@ func (c *Canvas) DrawImage(src *gfx.Surface, dst gfx.Rect) {
 			s.DrawImage(src, dst)
 		})
 	})
+}
+
+// drawPicture draws a picture of the size into dst. The brush gets the
+// transform from device to its pixels.
+func (c *Canvas) drawPicture(size image.Point, dst gfx.Rect, brushOf func(m gfx.Affine, t *target, box image.Rectangle) (brush, bool)) {
+	inv, ok := c.st.xf.Invert()
+	if !ok || !c.imageShape(dst, size) {
+		return
+	}
+	m := inv.Then(gfx.Translate(-dst.X, -dst.Y)).Then(gfx.Scale(float64(size.X)/dst.W, float64(size.Y)/dst.H))
+	c.compose(&c.shape, func(t *target, box image.Rectangle) (brush, bool) { return brushOf(m, t, box) })
 }
 
 // imageShape sets c.shape to what a picture of the size that is drawn into dst

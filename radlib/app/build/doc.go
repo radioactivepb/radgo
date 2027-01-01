@@ -139,6 +139,17 @@
 // Ctrl+C reaches the program, which has [DefaultForegroundGrace] to end,
 // and the program's exit code becomes that of build.go.
 //
+// # Installing
+//
+// [Builder.Install] adds the step that "make install" would be: the
+// programs, desktop entry, metainfo, icons and further files under a
+// prefix, with a DestDir for distribution packages. It is not one of
+// [Builder.App]'s steps; add it like this:
+//
+//	dest := b.String("destdir", "", "put in front of prefix")
+//	prefix := b.String("prefix", build.DefaultInstallPrefix, "where to install")
+//	b.Install("install", st.Build, &app, &build.InstallOptions{Prefix: prefix, DestDir: dest})
+//
 // # Windows resources
 //
 // [ExeOptions].Windows embeds an icon, version information (shown on

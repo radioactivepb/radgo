@@ -197,10 +197,52 @@ func (a *App) ownMIME() []assoc.FileType {
 	return out
 }
 
+// InstallTreeOptions configure App.InstallTree.
+//
+// Experimental: new in 1.4.
+type InstallTreeOptions struct {
+	// Executable is the Linux build; empty means App.Executable.
+	Executable string
+	// Command is what the desktop entry starts. Empty means the
+	// program's file name, which is looked for in the PATH.
+	Command string
+}
+
+// InstallTree writes the Freedesktop layout of the app under dir, as it
+// is installed below a prefix such as /usr: the program and Programs in
+// bin, the desktop entry, metainfo, icons and MIME types under share,
+// and LinuxFiles, which replace any of these with the same path. It is
+// what AppDir puts in usr and Flatpak in app. Files already in dir are
+// overwritten in place, so dir is best a new folder, not one in use.
+//
+// Experimental: new in 1.4.
+func (a *App) InstallTree(dir string, opt *InstallTreeOptions) error {
+	if err := a.check(); err != nil {
+		return err
+	}
+	o := InstallTreeOptions{}
+	if opt != nil {
+		o = *opt
+	}
+	if o.Executable == "" {
+		o.Executable = a.Executable
+	}
+	if o.Command == "" {
+		o.Command = filepath.Base(o.Executable)
+	}
+	_, err := a.installTreeAs(dir, o.Executable, o.Command)
+	return err
+}
+
 // installTree writes the Freedesktop layout (bin, share/applications,
 // share/metainfo, share/icons, share/mime) under prefix and returns the
 // root icon (the largest PNG up to 256 pixels) if there is one.
 func (a *App) installTree(prefix, exePath string) (rootIcon string, err error) {
+	return a.installTreeAs(prefix, exePath, filepath.Base(exePath))
+}
+
+// installTreeAs is installTree with the desktop entry starting command.
+func (a *App) installTreeAs(prefix, exePath, command string) (rootIcon string, err error) {
 	exe := filepath.Base(exePath)
 	put := func(rel string, b []byte, mode os.FileMode) error {
 		p := filepath.Join(prefix, rel)
@@ -232,7 +274,7 @@ func (a *App) installTree(prefix, exePath string) (rootIcon string, err error) {
 			return "", err
 		}
 	}
-	if err := put("share/applications/"+a.ID+".desktop", a.DesktopEntry(exe).File().Bytes(), 0o644); err != nil {
+	if err := put("share/applications/"+a.ID+".desktop", a.DesktopEntry(command).File().Bytes(), 0o644); err != nil {
 		return "", err
 	}
 	if err := put("share/metainfo/"+a.ID+".metainfo.xml", a.Metainfo(exe), 0o644); err != nil {

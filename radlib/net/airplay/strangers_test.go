@@ -189,3 +189,32 @@ func TestStrangeAddresses(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+// TestSameAddressTwice: when one of two speakers with the same address went, or
+// failed to connect, the other lost its clock and fell silent.
+func TestSameAddressTwice(t *testing.T) {
+	a, b := newReceiver(t), newReceiver(t)
+	a.model, a.ptp = "AudioAccessory11,1", newPTPListener(t)
+	b.model, b.ptp = a.model, a.ptp
+	s, clk := ptpSender(t, a.ptp, Options{})
+	stop := askTimes(t, clk)
+	first, second := connectTo(t, s, a, 0), connectTo(t, s, b, 0)
+	for _, sp := range []*Speaker{first, second} {
+		if !sp.settled() {
+			t.Error("a speaker does not get the questions for the time")
+		}
+	}
+	_ = second.Close()
+	n := first.clockAsks.Load()
+	time.Sleep(200 * time.Millisecond)
+	if first.clockAsks.Load() == n {
+		t.Error("the first speaker has no clock any more")
+	}
+	stop()
+	_ = first.Close()
+	clk.mu.Lock()
+	defer clk.mu.Unlock()
+	if len(clk.peers) != 0 {
+		t.Errorf("%d addresses left", len(clk.peers))
+	}
+}

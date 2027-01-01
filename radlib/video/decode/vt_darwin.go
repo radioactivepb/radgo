@@ -33,6 +33,9 @@ const (
 
 	errInvalidSession = -12903 // kVTInvalidSessionErr
 	errMalfunction    = -12911 // kVTVideoDecoderMalfunctionErr
+	// Apple doesn't document this one. After it a session fails every
+	// picture, key frames too, two seconds each; a new one decodes.
+	errStalled = -19092
 )
 
 // cmTime is a CMTime, timingInfo a CMSampleTimingInfo.
@@ -54,7 +57,8 @@ type osStatus int32
 func (s osStatus) Error() string {
 	name := map[osStatus]string{
 		errInvalidSession: " (invalid session)", errMalfunction: " (decoder malfunction)",
-		-12906: " (no decoder)", -12909: " (bad data)", -12910: " (unsupported data format)",
+		errStalled: " (the session stalled)",
+		-12906:     " (no decoder)", -12909: " (bad data)", -12910: " (unsupported data format)",
 		-12913: " (decoder not available now)", -17694: " (missing reference frame)",
 	}[s]
 	return fmt.Sprintf("OSStatus %d%s", int32(s), name)

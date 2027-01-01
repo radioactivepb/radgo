@@ -156,6 +156,10 @@ func readVideo(t *testing.T, path string) (track media.Track, packets []media.Pa
 	}
 }
 
+// runnerFault says why an error is the fault of the machine that runs the
+// tests, "" if it isn't. A system's test file sets it.
+var runnerFault = func(error) string { return "" }
+
 // decodeAll gives all frames to show. It skips the test without a decoder of
 // the system's.
 func decodeAll(t *testing.T, track media.Track, packets []media.Packet, o *decode.Options, show func(*video.Frame)) decode.Info {
@@ -174,6 +178,9 @@ func decodeAll(t *testing.T, track media.Track, packets []media.Packet, o *decod
 	defer d.Close()
 	take := func(fs []*video.Frame, err error) {
 		t.Helper()
+		if why := runnerFault(err); why != "" {
+			t.Skip(why)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}

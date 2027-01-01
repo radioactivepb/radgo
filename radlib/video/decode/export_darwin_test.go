@@ -17,3 +17,14 @@ func Live() (sessions, pictureBuffers, boxes int64) {
 	inboxes.Range(func(any, any) bool { boxes++; return true })
 	return liveSessions.Load(), livePictures.Load(), boxes
 }
+
+// FailNext makes the picture of the next packet come back with status, as the
+// session would say it.
+func FailNext(d *Decoder, status int32) {
+	v := d.b.(*videoToolbox)
+	b := v.core.box
+	b.mu.Lock()
+	n := b.next + uint64(len(v.pending))
+	b.mu.Unlock()
+	b.put(n, result{status: status})
+}

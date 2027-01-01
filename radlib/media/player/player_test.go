@@ -911,6 +911,33 @@ func TestFile(t *testing.T) {
 	t.Logf("%v in %v: %d frames, at most %v late, %+v", p.Duration(), time.Since(start), changes, late, p.Stats())
 }
 
+// A frame may stay on the graphics card unless the program says otherwise.
+func TestKeepOnCard(t *testing.T) {
+	for _, own := range []*decode.Options{nil, {}, {OnlySoftware: true, KeepOnCard: true}} {
+		p := silentPlayer(&Options{Decode: own})
+		want := decode.Options{KeepOnCard: true}
+		if own != nil {
+			want = *own
+		}
+		n := 0
+		p.decoder = func(tr media.Track, o *decode.Options) (frameDecoder, error) {
+			if o == nil || o.KeepOnCard != want.KeepOnCard || o.OnlySoftware != want.OnlySoftware {
+				t.Errorf("of %+v the decoder gets %+v", own, o)
+			}
+			n++
+			return (&numbers{}).open(tr, o)
+		}
+		p, err := p.start(film{fps: 25, gop: 25, frames: 5}.demuxer())
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.Close()
+		if n != 1 {
+			t.Errorf("%d decoders", n)
+		}
+	}
+}
+
 // The clip has 75 frames, whose grey is 16 plus twice their number, in AV1, and
 // a tone of 440 Hz in Opus; made with ffmpeg and SVT-AV1 for this test.
 func TestClip(t *testing.T) {
@@ -926,6 +953,9 @@ func TestClip(t *testing.T) {
 		for i := 0; ; i++ {
 			f := p.Frame()
 			if f != nil && f.Time.Round(40*time.Millisecond) == time.Duration(n)*40*time.Millisecond {
+				if err := f.Load(); err != nil {
+					t.Fatal(err)
+				}
 				if got := int(f.Planes[0][f.Stride[0]*30+30]); got < 16+2*n-2 || got > 16+2*n+2 {
 					t.Errorf("frame %d has grey %d", n, got)
 				}

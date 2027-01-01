@@ -302,3 +302,57 @@ func BenchmarkTableOfSort(b *testing.B) {
 		tb.SetSortColumn(i%2, true)
 	}
 }
+
+// A filter that takes the row with the cursor away leaves a table with
+// nothing selected at its first row: Down selects that one, not the next.
+func TestTableOfDownAfterFilter(t *testing.T) {
+	tb, r := partTable(t)
+	tb.List().Multi = false
+	click(r, 20, tb.headerH()+5)
+	tb.Filter = func(p part) bool { return p.id > 2 }
+	tb.Refresh()
+	press(r, window.KeyDown, 0)
+	if got := ids(tb.SelectedItems()); got != "3" {
+		t.Errorf("Down selected %q, want 3", got)
+	}
+}
+
+// Rows the user moves stay selected wherever the sorting puts them, also
+// if the app moves nothing.
+func TestTableOfMoveKeepsItems(t *testing.T) {
+	tb, r := partTable(t)
+	data := slices.Clone(parts)
+	l := tb.List()
+	l.Reorderable = true
+	moves := true
+	l.OnMove = func(rows []int, to int) {
+		if moves {
+			MoveRows(data, rows, to)
+			tb.SetItems(data)
+		}
+	}
+	alt := func(k window.Key, want, sel string) {
+		t.Helper()
+		press(r, k, window.ModAlt)
+		if got, s := ids(tb.Items()), ids(tb.SelectedItems()); got != want || s != sel || !l.IsSelected(l.cursor) {
+			t.Errorf("rows %s with %s selected, cursor %d; want %s with %s", got, s, l.cursor, want, sel)
+		}
+	}
+	l.Focus()
+	l.SetSelected([]int{0, 1})
+	alt(window.KeyDown, "3124", "12")
+	moves = false
+	alt(window.KeyDown, "3124", "12")
+	moves = true
+	tb.SetSortColumn(0, true) // 3124 by name
+	l.Select(1)
+	alt(window.KeyDown, "3124", "1")
+	tb.SetSortColumn(-1, true)
+	l.OnMove = func([]int, int) { tb.SetItems(parts[1:]) }
+	l.Select(tb.RowOf(1))
+	press(r, window.KeyUp, window.ModAlt)
+	press(r, window.KeyDown, window.ModAlt)
+	if got := ids(tb.SelectedItems()); strings.Contains(got, "1") {
+		t.Errorf("a removed item is selected: %s", got)
+	}
+}

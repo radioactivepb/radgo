@@ -22509,7 +22509,7 @@ files.SetItems(all)
 
 K is the type of the items' keys. A key says which item is which when SetItems brings new ones, so an item reloaded with other values keeps its selection. Give every item its own (a path, an ID, a row number of the file). Items that share a key are told apart by their order.
 
-Change the rows with SetItems, or with Refresh after changing items in place. SetCount, Cell, OnSort and the List's InsertRows and RemoveRows belong to TableOf. An app that must hear of a click on a header can set OnSort if it then calls Refresh.
+Change the rows with SetItems, or with Refresh after changing items in place. SetCount, Cell, OnSort and the List's InsertRows and RemoveRows belong to TableOf. With the List's Reorderable set, OnMove gets rows as they are shown: where the user sorts or filters, find the items with Item. An app that must hear of a click on a header can set OnSort if it then calls Refresh.
 
 The items are kept in memory and sorted on the UI goroutine: sort and filter millions of them, or those of a database, where they are, with Table and OnSort. Make one with NewTableOf.
 

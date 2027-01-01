@@ -328,6 +328,9 @@ func (l *List) followItems(n int, now func(int) int) {
 	l.selected = selected
 	if l.cursor = now(l.cursor); l.cursor < 0 {
 		l.cursor = max(first, 0)
+		if first < 0 {
+			l.picked = false // as after SetCount: Down starts at the first row
+		}
 	}
 	if l.anchor = now(l.anchor); l.anchor < 0 {
 		l.anchor = l.cursor

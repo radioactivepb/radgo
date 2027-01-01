@@ -291,6 +291,9 @@ func TestSyncAfterFlush(t *testing.T) {
 	s := NewSender(NewIdentity(), &Options{ClockPorts: noPorts})
 	defer s.Close()
 	connectTo(t, s, r, 1)
+	// A Flush before the stream runs has nothing to take back.
+	_, _ = s.Write(ramp(1, SampleRate))
+	r.waitFor("sound", func() bool { return len(r.frames) > 0 })
 	for range 5 { // or the regular sync packet could come just then
 		_, _ = s.Write(ramp(1, 2*SampleRate))
 		n := 0

@@ -12,6 +12,10 @@
 // appended behind everything when the setup program is signed: it covers
 // the payload and does not move it.
 //
+// A setup program for all users holds the zip inside its image instead
+// (Write, OpenZip): it runs with administrator rights, and a user could put
+// another file at its path while it runs.
+//
 // The SHA-256 finds a damaged or cut download. It does not show who made
 // the file: that is the signature's job.
 package setuppack
@@ -106,28 +110,9 @@ const (
 // all get the time mtime, so the same input gives the same bytes. dst is
 // written beside itself and renamed, so it is never left half written.
 func Append(dst string, stub string, m *Manifest, files []File, mtime time.Time) (err error) {
-	files = slices.Clone(files)
-	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Name, b.Name) })
-	if len(files) > maxFiles {
-		return fmt.Errorf("setuppack: %d files, the limit is %d", len(files), maxFiles)
-	}
-	var set winname.Set
-	names := make(map[string]bool, len(files))
-	for _, f := range files {
-		if err := set.Add(f.Name, false); err != nil {
-			return fmt.Errorf("setuppack: %w", err)
-		}
-		names[f.Name] = true
-	}
-	if err := m.check(names); err != nil {
-		return fmt.Errorf("setuppack: %w", err)
-	}
-	mj, err := json.Marshal(m)
+	files, mj, err := prepare(m, files)
 	if err != nil {
-		return fmt.Errorf("setuppack: %w", err)
-	}
-	if len(mj) > maxManifest {
-		return fmt.Errorf("setuppack: the manifest is larger than %d bytes", maxManifest)
+		return err
 	}
 
 	in, err := os.Open(stub)
@@ -191,6 +176,49 @@ func Append(dst string, stub string, m *Manifest, files []File, mtime time.Time)
 		return err
 	}
 	return os.Rename(out.Name(), dst)
+}
+
+// Write writes m and files as the zip that OpenZip reads, for a setup
+// program that holds its payload inside itself. The bytes depend on
+// nothing else, as for Append.
+func Write(w io.Writer, m *Manifest, files []File, mtime time.Time) error {
+	files, mj, err := prepare(m, files)
+	if err != nil {
+		return err
+	}
+	if err := writeZip(w, mj, files, mtime); err != nil {
+		return fmt.Errorf("setuppack: %w", err)
+	}
+	return nil
+}
+
+// prepare checks m and files, and returns the files in the order of their
+// names and the manifest as it is packed.
+func prepare(m *Manifest, files []File) ([]File, []byte, error) {
+	files = slices.Clone(files)
+	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Name, b.Name) })
+	if len(files) > maxFiles {
+		return nil, nil, fmt.Errorf("setuppack: %d files, the limit is %d", len(files), maxFiles)
+	}
+	var set winname.Set
+	names := make(map[string]bool, len(files))
+	for _, f := range files {
+		if err := set.Add(f.Name, false); err != nil {
+			return nil, nil, fmt.Errorf("setuppack: %w", err)
+		}
+		names[f.Name] = true
+	}
+	if err := m.check(names); err != nil {
+		return nil, nil, fmt.Errorf("setuppack: %w", err)
+	}
+	mj, err := json.Marshal(m)
+	if err != nil {
+		return nil, nil, fmt.Errorf("setuppack: %w", err)
+	}
+	if len(mj) > maxManifest {
+		return nil, nil, fmt.Errorf("setuppack: the manifest is larger than %d bytes", maxManifest)
+	}
+	return files, mj, nil
 }
 
 // hashWriter hashes and counts what goes through it.
@@ -329,6 +357,16 @@ func Open(r io.ReaderAt, size int64) (*Payload, error) {
 		return nil, fmt.Errorf("%w: the checksum does not match", ErrDamaged)
 	}
 	p, err := readZip(sec, int64(zipLen))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrDamaged, err)
+	}
+	return p, nil
+}
+
+// OpenZip reads and checks what Write wrote. An error matches ErrDamaged. The
+// zip's own checksums find damage in a file when it is read.
+func OpenZip(r io.ReaderAt, size int64) (*Payload, error) {
+	p, err := readZip(r, size)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrDamaged, err)
 	}

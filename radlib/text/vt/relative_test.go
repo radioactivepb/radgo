@@ -232,6 +232,9 @@ func TestRelativeTwoOffsets(t *testing.T) {
 	if now[0].Col != 7 || now[0].Row != 2 || then[0].Col != 1 || then[0].Row != 0 {
 		t.Errorf("at %d,%d and %d,%d; want 7,2 and 1,0", now[0].Col, now[0].Row, then[0].Col, then[0].Row)
 	}
+	if now[0].Placement != then[0].Placement {
+		t.Error("the placement has another pointer in the second call")
+	}
 }
 
 // An animation shown as a relative placement runs while it is on the screen.

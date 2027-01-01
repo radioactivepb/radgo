@@ -1,6 +1,8 @@
 package matroska
 
 import (
+	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -109,6 +111,10 @@ type Reader struct {
 	cuesRead bool
 	firstClu int64 // offset of the first cluster
 
+	chaptersPos  int64 // -1 if unknown
+	chaptersRead bool
+	chapterList  []media.Chapter
+
 	// Cluster state.
 	inCluster  bool
 	clusterEnd int64 // -1 for unknown size
@@ -162,7 +168,7 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 	if opt != nil {
 		o = *opt
 	}
-	rd := &Reader{er: NewElementReader(r), tinfo: map[uint64]*trackInfo{}, tsScale: 1000000, cuesPos: -1, segEnd: -1, firstClu: -1,
+	rd := &Reader{er: NewElementReader(r), tinfo: map[uint64]*trackInfo{}, tsScale: 1000000, cuesPos: -1, segEnd: -1, firstClu: -1, chaptersPos: -1,
 		maxHeader:  limit(o.MaxHeader, DefaultMaxHeader),
 		maxPrivate: limit(o.MaxHeader, maxPrivateTotal),
 		maxBlock:   limit(o.MaxPacket, DefaultMaxPacket),
@@ -260,8 +266,11 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 						}
 						return nil
 					})
-					if sid == idCues && pos >= 0 {
+					switch {
+					case sid == idCues && pos >= 0:
 						seekCues = rd.segStart + pos
+					case sid == idChapters && pos >= 0:
+						rd.chaptersPos = rd.segStart + pos
 					}
 					return nil
 				})
@@ -271,6 +280,20 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 			if err != nil {
 				return nil, pkgError(err)
 			}
+		case idChapters:
+			// Too large a list is left out, as it is not needed to play.
+			if e.Size > rd.maxHeader {
+				rd.chaptersRead = true
+				if err := er.Skip(e.Size); err != nil {
+					return nil, pkgError(err)
+				}
+				break
+			}
+			p, err := er.Payload(e, rd.maxHeader)
+			if err != nil {
+				return nil, err
+			}
+			rd.parseChapters(p)
 		default:
 			if err := er.Skip(e.Size); err != nil {
 				return nil, pkgError(err)
@@ -347,6 +370,7 @@ func (rd *Reader) parseTracks(p []byte) error {
 		t := media.Track{Default: true, Language: "eng"}
 		ti := &trackInfo{lacing: true}
 		var num uint64
+		var sbr bool // see frameSamples
 		var codecID string
 		var bcp47 string
 		seenEnc := false
@@ -367,6 +391,8 @@ func (rd *Reader) parseTracks(p []byte) error {
 				}
 			case idFlagDefault:
 				t.Default = readUint(d) != 0
+			case idFlagForced:
+				t.Forced = readUint(d) != 0
 			case idFlagLacing:
 				ti.lacing = readUint(d) != 0
 			case idDefaultDuration:
@@ -392,7 +418,7 @@ func (rd *Reader) parseTracks(p []byte) error {
 			case idVideo:
 				parseVideo(&t, d)
 			case idAudio:
-				parseAudio(&t, d)
+				sbr = parseAudio(&t, d)
 			case idContentEncodings:
 				if seenEnc {
 					// Which one applies is undefined: fail the track.
@@ -469,7 +495,7 @@ func (rd *Reader) parseTracks(p []byte) error {
 			ti.vorbis = vorbisDurations(t.CodecPrivate)
 			ti.restart(false)
 		} else {
-			ti.samples = frameSamples(t)
+			ti.samples = frameSamples(t, sbr)
 		}
 		ti.rate = int64(t.SampleRate)
 		if t.Codec == media.CodecOpus {
@@ -536,7 +562,8 @@ func parseVideo(t *media.Track, d []byte) {
 	}
 }
 
-func parseAudio(t *media.Track, d []byte) {
+// parseAudio reads the format of sound. sbr is frameSamples's.
+func parseAudio(t *media.Track, d []byte) (sbr bool) {
 	t.SampleRate, t.Channels = 8000, 1
 	out := 0.0
 	children(d, func(id uint32, d []byte) error {
@@ -555,8 +582,11 @@ func parseAudio(t *media.Track, d []byte) {
 		return nil
 	})
 	if out > 0 && out < 1e7 {
+		core := t.SampleRate
 		t.SampleRate = int(out + 0.5) // SBR output rate
+		sbr = t.SampleRate >= 2*core-1
 	}
+	return sbr
 }
 
 // vorbisDurations reads the headers of a Vorbis track, or returns nil. It is
@@ -584,13 +614,24 @@ func (ti *trackInfo) restart(inside bool) {
 }
 
 // frameSamples returns a function giving the samples in one frame of
-// an audio codec whose frames say so by themselves.
-func frameSamples(t media.Track) func([]byte) int64 {
+// an audio codec whose frames say so by themselves. sbr says that
+// t.SampleRate is that of HE-AAC, twice the rate of its core.
+func frameSamples(t media.Track, sbr bool) func([]byte) int64 {
 	switch t.Codec {
 	case media.CodecOpus:
 		return pktdur.Opus
 	case media.CodecAAC:
-		return func([]byte) int64 { return 1024 }
+		n := int64(1024)
+		if sbr {
+			n = 2048
+		}
+		return func([]byte) int64 { return n }
+	case media.CodecALAC:
+		if len(t.CodecPrivate) >= 24 {
+			if n := binary.BigEndian.Uint32(t.CodecPrivate); n > 0 && n <= 1<<16 {
+				return func(p []byte) int64 { return pktdur.ALAC(p, int64(n)) }
+			}
+		}
 	case media.CodecMP3:
 		return func(p []byte) int64 {
 			if len(p) < 4 || p[0] != 0xff || p[1]&0xe0 != 0xe0 {
@@ -603,6 +644,11 @@ func frameSamples(t media.Track) func([]byte) int64 {
 		}
 	case media.CodecFLAC:
 		return func(p []byte) int64 { return pktdur.FLAC(p, 0) }
+	// The other layers of MPEG audio keep the CodecID as their name.
+	case "A_MPEG/L2":
+		return func([]byte) int64 { return 1152 }
+	case "A_MPEG/L1":
+		return func([]byte) int64 { return 384 }
 	}
 	return nil
 }
@@ -626,8 +672,18 @@ func codecName(id string) string {
 		return media.CodecFLAC
 	case strings.HasPrefix(id, "A_AAC"):
 		return media.CodecAAC
+	case id == "A_ALAC":
+		return media.CodecALAC
 	case id == "A_MPEG/L3":
 		return media.CodecMP3
+	case id == "A_AC3", id == "A_AC3/BSID9", id == "A_AC3/BSID10":
+		return media.CodecAC3
+	case id == "A_EAC3":
+		return media.CodecEAC3
+	case id == "A_DTS", strings.HasPrefix(id, "A_DTS/"):
+		return media.CodecDTS
+	case id == "S_TEXT/ASS", id == "S_TEXT/SSA", id == "S_ASS", id == "S_SSA":
+		return media.CodecASS
 	case strings.HasPrefix(id, "A_PCM/"):
 		return media.CodecPCM
 	case id == "V_AV1":
@@ -642,6 +698,14 @@ func codecName(id string) string {
 		return media.CodecH265
 	case id == "V_THEORA":
 		return media.CodecTheora
+	case id == "S_HDMV/PGS":
+		return media.CodecPGS
+	case id == "S_VOBSUB":
+		return media.CodecVobSub
+	case id == "V_MPEG1":
+		return media.CodecMPEG1
+	case id == "V_MPEG2":
+		return media.CodecMPEG2
 	case id == "S_TEXT/UTF8":
 		return media.CodecText
 	case id == "S_TEXT/WEBVTT", id == "D_WEBVTT/SUBTITLES", id == "D_WEBVTT/CAPTIONS", id == "D_WEBVTT/DESCRIPTIONS":
@@ -661,8 +725,20 @@ func codecID(t media.Track) string {
 		return "A_FLAC"
 	case media.CodecAAC:
 		return "A_AAC"
+	case media.CodecALAC:
+		return "A_ALAC"
 	case media.CodecMP3:
 		return "A_MPEG/L3"
+	case media.CodecAC3:
+		return "A_AC3"
+	case media.CodecEAC3:
+		return "A_EAC3"
+	case media.CodecASS:
+		// The older format has styles of its own kind.
+		if bytes.Contains(t.CodecPrivate, []byte("[V4 Styles]")) {
+			return "S_TEXT/SSA"
+		}
+		return "S_TEXT/ASS"
 	case media.CodecPCM:
 		switch {
 		case t.PCM.Float:
@@ -683,6 +759,14 @@ func codecID(t media.Track) string {
 		return "V_MPEGH/ISO/HEVC"
 	case media.CodecTheora:
 		return "V_THEORA"
+	case media.CodecPGS:
+		return "S_HDMV/PGS"
+	case media.CodecVobSub:
+		return "S_VOBSUB"
+	case media.CodecMPEG1:
+		return "V_MPEG1"
+	case media.CodecMPEG2:
+		return "V_MPEG2"
 	case media.CodecText:
 		return "S_TEXT/UTF8"
 	case media.CodecWebVTT:
@@ -905,7 +989,7 @@ func (rd *Reader) step() error {
 			case idReferenceBlock:
 				ref = true
 			case idDiscardPadding:
-				pad = readInt(d)
+				pad = min(readInt(d), int64(time.Hour)) // no packet is longer
 			}
 			return nil
 		})
@@ -925,6 +1009,14 @@ func (rd *Reader) step() error {
 	}
 	if e.Size < 0 {
 		return ErrFormat
+	}
+	if e.ID == idChapters && !rd.chaptersRead && e.Size <= rd.maxHeader {
+		p, err := er.Payload(e, rd.maxHeader)
+		if err != nil {
+			return eofOK(err)
+		}
+		rd.parseChapters(p)
+		return nil
 	}
 	if e.ID == idCues && !rd.cuesRead && e.Size <= rd.maxHeader {
 		p, err := er.Payload(e, rd.maxHeader)
@@ -965,6 +1057,13 @@ func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group boo
 		key = flags&0x80 != 0
 	}
 	invisible := flags&0x08 != 0
+	// Every packet of these stands alone, whether the muxer marked it or
+	// not: GStreamer's leaves the key flag off all sound.
+	switch t.Codec {
+	case media.CodecAAC, media.CodecAC3, media.CodecEAC3, media.CodecALAC, media.CodecFLAC,
+		media.CodecMP3, media.CodecOpus, media.CodecPCM, media.CodecVorbis:
+		key = true
+	}
 	if ti.err != nil {
 		return ti.err
 	}
@@ -1029,6 +1128,9 @@ func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group boo
 			// Some muxers have taken the padding off BlockDuration already
 			// (#418), so begin with the length that the codec gives.
 			pk.Duration = fs * rd.ticks / ti.rate
+		}
+		if i == len(frames)-1 && pad > 0 {
+			pk.Padding = time.Duration(pad)
 		}
 		if i == len(frames)-1 && pad > 0 && pk.Duration > 0 {
 			pk.Duration -= pad * rd.ticks / 1e9

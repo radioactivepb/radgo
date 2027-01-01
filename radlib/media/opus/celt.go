@@ -432,12 +432,31 @@ func (c *celtDecoder) finish(lm int, comb combFilter, out []float32) {
 		if lm > 0 {
 			filter(s, historySize+120, n-120, c.comb, comb)
 		}
-		v := c.last[ch]
-		for i, x := range s[historySize : historySize+n] {
+	}
+	// The de-emphasis takes each sample from the one before, so two
+	// channels go side by side and fill the time the processor would wait.
+	if c.channels == 2 {
+		l, r := c.sound[0][historySize:][:n], c.sound[1][historySize:][:n]
+		r, out := r[:len(l)], out[:2*len(l)]
+		v, w := c.last[0], c.last[1]
+		for i, x := range l {
 			v = x + 0.8500061035*v
-			out[i*c.channels+ch] += v / 32768
+			w = r[i] + 0.8500061035*w
+			o := out[2*i : 2*i+2 : 2*i+2]
+			o[0] += v * (1.0 / 32768)
+			o[1] += w * (1.0 / 32768)
 		}
-		c.last[ch] = v
+		c.last[0], c.last[1] = v, w
+	} else {
+		v := c.last[0]
+		for i, x := range c.sound[0][historySize:][:n] {
+			v = x + 0.8500061035*v
+			out[i] += v * (1.0 / 32768)
+		}
+		c.last[0] = v
+	}
+	for ch := range c.channels {
+		s := c.sound[ch][:]
 		copy(s, s[n:historySize+n])
 	}
 	c.combOld = c.comb
@@ -468,8 +487,11 @@ func filter(s []float32, at, n int, a, b combFilter) {
 	if b.gain == 0 {
 		return
 	}
-	for i := at + overlap; i < at+n; i++ {
-		y := s[i-pb-2:][:5]
-		s[i] += b0*y[2] + b1*(y[1]+y[3]) + b2*(y[0]+y[4])
+	// From here the filter stays the same. past runs a period behind out.
+	out := s[at+overlap : at+n]
+	past := s[at+overlap-pb-2:]
+	for i := range out {
+		y := (*[5]float32)(past[i:])
+		out[i] += b0*y[2] + b1*(y[1]+y[3]) + b2*(y[0]+y[4])
 	}
 }

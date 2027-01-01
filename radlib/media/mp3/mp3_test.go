@@ -736,8 +736,8 @@ func TestNotMP3(t *testing.T) {
 		{"MP4", append([]byte("\x00\x00\x00\x18ftypM4A "), good...), ErrFormat},
 		{"Matroska", testFile(t, "track.mka"), ErrFormat},
 		{"AVI", append([]byte("RIFF\x00\x00\x00\x00AVI "), good...), ErrFormat},
-		{"Layer I", layer1, ErrUnsupported},
-		{"Layer II", layer2, ErrUnsupported},
+		{"Layer I", layer1, nil},
+		{"Layer II", layer2, nil},
 	} {
 		if slow && c.name == "free headers" {
 			continue
@@ -971,7 +971,7 @@ func TestNoAllocs(t *testing.T) {
 // BenchmarkDecode reports how many times faster than real time a file
 // decodes.
 func BenchmarkDecode(b *testing.B) {
-	for _, name := range []string{"stereo.mp3", "vbr.mp3", "mpeg2.mp3"} {
+	for _, name := range []string{"stereo.mp3", "vbr.mp3", "mpeg2.mp3", "layer2.mp2"} {
 		b.Run(name, func(b *testing.B) {
 			file := testFile(b, name)
 			buf := make([]float32, 4096)

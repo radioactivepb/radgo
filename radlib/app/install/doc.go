@@ -47,6 +47,14 @@
 // experimental: new in 0.4. An uninstaller that runs Uninstall is moved
 // to %TEMP% as a running program is.
 //
+// InstallAllUsers and UninstallAllUsers are the same for every user of a
+// Windows computer, in Program Files, with administrator rights and with a
+// record of their own. They are for setup programs (app/install/setup), not
+// for a program that installs itself: Install refuses to run with
+// administrator rights. Find does not see such an install (FindAllUsers
+// does), and Install leaves a program that runs from there alone
+// (ErrManaged). Experimental: new in 1.3.
+//
 // On Windows Install first checks the names in Options.Files and refuses
 // those Windows would not keep as written: with \ : * ? " < > | or a
 // control character, ending in a dot or space, a device name (CON, NUL,

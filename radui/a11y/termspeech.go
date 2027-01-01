@@ -77,6 +77,12 @@ type termSpeech struct {
 	// starting is set from when the reader comes to a blank terminal until
 	// something is said or typed there: the shell is starting.
 	starting bool
+	// arrives is set where the reader reads a terminal that it comes to from
+	// the top, all of it: VoiceOver. The caret's row is said after a while
+	// then, which stops that. here is that row and hereAt when, or zero.
+	arrives bool
+	here    string
+	hereAt  time.Time
 	// change is what waits, and skip how many letters at its start were
 	// typed.
 	change rowChange
@@ -118,13 +124,16 @@ func (s *termSpeech) update(win uint32, old, t *Tree, now time.Time) {
 		return
 	}
 	if s.win != win || s.id != n.ID {
-		*s = termSpeech{quiet: s.quiet, most: s.most, latest: s.latest, echoes: s.echoes, win: win, id: n.ID}
+		*s = termSpeech{quiet: s.quiet, most: s.most, latest: s.latest, echoes: s.echoes, arrives: s.arrives, win: win, id: n.ID}
 	}
 	o := focusedTerminal(old)
 	if o == nil || o.ID != n.ID {
 		s.drop() // the reader reads the field it came to
 		s.keys = rowKeys{seen: n.Text.Typed, echoed: n.Text.Typed.chars}
 		s.starting = blank(n.Text.Value)
+		if s.arrives {
+			s.arrive(t, n, now)
+		}
 		return
 	}
 	if n.Text.Typed != o.Text.Typed {
@@ -132,6 +141,9 @@ func (s *termSpeech) update(win uint32, old, t *Tree, now time.Time) {
 	}
 	if n == o {
 		return
+	}
+	if n.Text.Typed != o.Text.Typed || n.Text.Value != o.Text.Value || n.Text.Caret != o.Text.Caret {
+		s.hereAt = time.Time{} // the reader has something newer to say
 	}
 	typed, out, change, skip := false, false, rowNone, 0
 	if n.Text.Typed.told() {
@@ -200,16 +212,45 @@ func (s *termSpeech) sayHidden(o, n *Text, now time.Time) {
 	s.first, s.last, s.hurry = now, now, true
 }
 
+const (
+	// arriveWait is how long the reader is left to say where it came to, and
+	// arriveChar how much longer for each character of the names.
+	arriveWait = time.Second
+	arriveChar = 35 * time.Millisecond
+	arriveMost = 4 * time.Second
+)
+
+// arrive has the caret's row said, or if that is blank the last one above
+// it with text, once the reader has said the names of the window and of its
+// terminal n. A terminal with one row is read as it is.
+func (s *termSpeech) arrive(t *Tree, n *Node, now time.Time) {
+	if len(outputRows(n.Text.Value)) < 2 {
+		return
+	}
+	r := caretRow(n.Text)
+	rows := outputRows(r.above + r.text())
+	if len(rows) == 0 {
+		return
+	}
+	s.here = rows[len(rows)-1]
+	names := utf8.RuneCountInString(t.Nodes[t.Root].Name) + utf8.RuneCountInString(n.Name)
+	s.hereAt = now.Add(min(arriveWait+time.Duration(names)*arriveChar, arriveMost))
+}
+
 // drop forgets what waits.
 func (s *termSpeech) drop() {
+	s.hereAt = time.Time{}
 	s.hurry = false
 	s.told, s.cur, s.wait, s.change, s.skip = nil, nil, nil, rowNone, 0
 }
 
 // waits reports whether node id of window win has output that waits, not
-// counting what may be progress: that can go on for long.
+// counting what may be progress, which can go on for long, nor what a key was
+// answered with, as a completed name. The reader has to know of that at once:
+// VoiceOver says what is erased by the text it was last told of, and for
+// "cd Documents/" it said the "cd Doc" from before the Tab key (radterm #308).
 func (s *termSpeech) waits(win uint32, id uint64) bool {
-	return s.told != nil && s.change != rowLate && s.win == win && s.id == id
+	return s.told != nil && s.change != rowLate && s.change != rowKeyed && s.win == win && s.id == id
 }
 
 // starts reports whether node id of window win is a terminal whose shell is
@@ -225,7 +266,7 @@ func (s *termSpeech) starts(win uint32, id uint64) bool {
 // output may put it off.
 func (s *termSpeech) due() (time.Time, bool) {
 	if s.told == nil {
-		return time.Time{}, false
+		return s.hereAt, !s.hereAt.IsZero()
 	}
 	if s.hurry {
 		return s.first, true
@@ -245,6 +286,13 @@ func (s *termSpeech) due() (time.Time, bool) {
 
 // say returns the rows to say now. Some may go on waiting (due).
 func (s *termSpeech) say() (rows []string) {
+	if s.told == nil {
+		if s.hereAt.IsZero() {
+			return nil
+		}
+		s.drop()
+		return []string{s.here}
+	}
 	s.take(s.cur)
 	rows = s.wait
 	s.starting = s.starting && len(rows) == 0

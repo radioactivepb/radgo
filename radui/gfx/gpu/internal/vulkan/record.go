@@ -6,7 +6,7 @@ import (
 	"image"
 	"unsafe"
 
-	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/chelper"
+	"git.radon.win/radon/radgo/internal/chelper"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 )
 
@@ -37,6 +37,9 @@ func (r *recorder) want(t *texture, u use) {
 	from, to := uint32(familyIgnored), uint32(familyIgnored)
 	if old.foreign != u.foreign && old.layout != layoutUndefined {
 		from, to = r.d.family, familyForeign
+		if t.lent {
+			to = familyExternal
+		}
 		if old.foreign {
 			from, to = to, from
 		}
@@ -125,8 +128,8 @@ func (r *recorder) pass(p *device.Pass) {
 	target := p.Target.(*texture)
 	for _, w := range p.Draws {
 		for _, t := range w.Textures {
-			if t != nil {
-				r.want(t.(*texture), useSampled)
+			if t, ok := t.(*texture); ok {
+				r.want(t, t.sampled())
 			}
 		}
 	}
@@ -198,11 +201,11 @@ func (r *recorder) descriptors(w device.Draw) {
 		}
 	}
 	for i := range imgs {
-		view := d.dummy.view
-		if t := w.Textures[i]; t != nil {
-			view = t.(*texture).view
+		t := d.dummy
+		if x := w.Textures[i]; x != nil {
+			t = x.(*texture)
 		}
-		imgs[i] = descriptorImageInfo{ImageView: view, ImageLayout: layoutShaderRead}
+		imgs[i] = descriptorImageInfo{ImageView: t.view, ImageLayout: t.sampled().layout}
 		writes[2+i] = writeDescriptorSet{
 			SType: 35, DstBinding: uint32(2 + i), DescriptorCount: 1, DescriptorType: descriptorSampledImage,
 			PImageInfo: mp + ptr(i)*ptr(unsafe.Sizeof(imgs[0])),

@@ -29,7 +29,7 @@ the output, and FFmpeg and libopus 1.4 to make streams.
 | Probabilities and codebooks | silk_tables.go | Tables 6 to 53 of section 4.2.7 |
 | Order of the symbols, stereo weights, gains, pitch lags, pulses, signs | silk.go `decode`, `read`, `readExcitation`, `stereoWeights2` | sections 4.2.2 to 4.2.7.8 |
 | Line spectral frequencies to filter: stages, stabilizing, interpolation, conversion, limits | silk_lsf.go | sections 4.2.7.5.1 to 4.2.7.5.8 |
-| Rounding of the synthesis: gains as mantissa and shift, change of the residual with the gain, whitening, both filters | silk.go `synthesize`, `scale`, `divide`, `invert`, `whiten`, `filter` | the text (4.2.7.9) allows floating point; the integer arithmetic is that of `silk_decode_core`, `silk_DIV32_varQ` and `silk_INVERSE32_varQ`, appendix A |
+| Rounding of the synthesis: gains as mantissa and shift, change of the residual with the gain, whitening, both filters | silk.go `synthesize`, `scale`, `divide`, `invert`, `whiten`, `filter`, `shortTerm` | the text (4.2.7.9) allows floating point; the integer arithmetic is that of `silk_decode_core`, `silk_DIV32_varQ` and `silk_INVERSE32_varQ`, appendix A |
 | Middle and side to left and right | silk.go `unmix` | section 4.2.8; rounding of `silk_stereo_MS_to_LR`, appendix A |
 | Conversion to 48 kHz: coefficients, delays, rounding | resample.go | `silk_resampler`, `silk_resampler_private_up2_HQ`, `silk_resampler_private_IIR_FIR` and resampler_rom.c, appendix A; the text (4.2.9) only gives the delay |
 | Limits against overflow in the filter and the frequencies | silk_lsf.go `stable`, `shrink`, `stabilize` | RFC 8251 sections 6 and 7 |
@@ -50,7 +50,7 @@ the output, and FFmpeg and libopus 1.4 to make streams.
 | Shapes: splits, angles, copying of bands, spreading, order of short blocks | celt_bands.go | section 4.3.4; bands.c and vq.c, appendix A |
 | Number of the pulse vectors | celt_bands.go `counts`, `pyramid` | section 4.3.4.2 |
 | Noise in empty short blocks | celt.go `fillBlocks` | section 4.3.5; `anti_collapse` in bands.c, appendix A |
-| Inverse MDCT and Fourier transform | celt_mdct.go | own work from the formula of section 4.3.7 |
+| Inverse MDCT and Fourier transform | celt_mdct.go, fft_*.go, fft_*.s | own work from the formula of section 4.3.7 |
 | Limit of the energy, first copied band in hybrid frames | celt.go `amplitude`, celt_bands.go `run` | RFC 8251 sections 8 and 9 |
 | No inversion of the side for mono output | celt_bands.go `flat` | RFC 8251 section 10 |
 

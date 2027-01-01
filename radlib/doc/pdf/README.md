@@ -12,7 +12,6 @@ Use it to pull text, metadata, page geometry or raw page content out of existing
 
 - render pages to pixels: there is no rasterizer yet; run an external renderer such as pdftoppm.
 - get vector geometry (paths, colours) out of pages: there is no public interpreter. Decode the page with Page.Contents, split it with ParseContent and interpret the operators yourself.
-- decode JPEG 2000 images: Reader.DecodeImage decodes the other embedded images, but for these take Reader.RawStream and another decoder.
 - edit or append to an existing file: Writer only writes new documents.
 
 ### Quick start
@@ -59,7 +58,7 @@ PDF objects are plain Go values: nil, bool, int64, float64, Name, String, Array,
 - Cross\-reference tables and streams, object streams, hybrid files and incremental updates. Files with broken or missing cross\-reference data are repaired by scanning for objects, as other viewers do (Reader.Repaired).
 - Encryption with the standard security handler: RC4 40 to 128 bit, AES\-128 and AES\-256 (revisions 2 to 6), with the user or owner password. Public\-key security is not supported.
 - Filters: Flate, LZW, ASCIIHex, ASCII85, RunLength with PNG and TIFF predictors, and CCITTFaxDecode (Group 3 and Group 4 fax, every parameter; data in uncompressed mode gives \*UnsupportedFilterError). A CCITTFaxDecode stream decodes to packed 1\-bit rows, as the filter defines them; the stream's Height is used without a Rows parameter, and when Rows is less but an end\-of\-block code ends the data. DCT (JPEG), JPX and JBIG2 streams are images; ReadStream reports them with ErrImageFilter.
-- Images: DecodeImage turns an image into an image.Image: 1 to 16 bits per component, DeviceGray, DeviceRGB, DeviceCMYK, CalGray, CalRGB, ICCBased and Indexed colours, Decode arrays, stencil and soft masks and colour keys, from any filter above, DCT (JPEG) or JBIG2.
+- Images: DecodeImage turns an image into an image.Image: 1 to 16 bits per component, DeviceGray, DeviceRGB, DeviceCMYK, CalGray, CalRGB, ICCBased and Indexed colours, Decode arrays, stencil and soft masks and colour keys, from any filter above, DCT (JPEG), JPX (JPEG 2000) or JBIG2.
 - Page trees with inherited attributes (Resources, MediaBox, CropBox and Rotate), page boxes, rotation and UserUnit; annotation appearances (for Page.Chars and Page.Text).
 - Fonts for text: simple fonts with standard, built\-in or custom encodings and the Adobe Glyph List, Type 0 fonts with Identity and embedded CMaps, the predefined CJK CMaps (decoded through their byte encodings), ToUnicode CMaps and /ActualText.
 
@@ -331,7 +330,7 @@ var ErrClosed = errors.New("pdf: writer closed")
 var ErrDecodeBudget = fmt.Errorf("%w: document decode total exceeded", ErrTooLarge)
 ```
 
-<a name="ErrImageFilter"></a>ErrImageFilter is returned by ReadStream for streams whose last filter produces an encoded image (DCTDecode, JPXDecode, JBIG2Decode) rather than samples. Reader.DecodeImage decodes the DCTDecode and JBIG2Decode ones to pixels; Reader.RawStream returns the data as stored, for another image decoder.
+<a name="ErrImageFilter"></a>ErrImageFilter is returned by ReadStream for streams whose last filter produces an encoded image (DCTDecode, JPXDecode, JBIG2Decode) rather than samples. Reader.DecodeImage decodes them to pixels; Reader.RawStream returns the data as stored, for another image decoder.
 
 ```go
 var ErrImageFilter = errors.New("pdf: stream holds an encoded image")
@@ -1574,20 +1573,22 @@ DecodeImage decodes an image XObject (or an inline image from ParseContent) into
 The type of the result follows the image:
 
 - a stencil mask (ImageMask true): \*image.Alpha, opaque where it paints with the current colour, so that it can be the mask of draw.DrawMask;
-- with a soft mask (SMask), a stencil mask (Mask stream) or a colour key (Mask array): \*image.NRGBA, or \*image.NRGBA64 for 16\-bit samples (the mask's own samples are rounded to 8 bits). When the mask has more pixels than the image in a direction, the result has the mask's size in that direction, with the image's pixels repeated, since the mask often holds the fine detail;
-- otherwise \*image.Gray, \*image.RGBA (opaque) or \*image.CMYK, \*image.Gray16 or \*image.RGBA64 for 16\-bit samples (16\-bit CMYK is rounded to 8 bits), and \*image.Paletted for an Indexed colour space.
+- with a soft mask (SMask, or SMaskInData for the opacity inside a JPEG 2000 image), a stencil mask (Mask stream) or a colour key (Mask array): \*image.NRGBA, or \*image.NRGBA64 for 16\-bit samples (the mask's own samples are rounded to 8 bits). When the mask has more pixels than the image in a direction, the result has the mask's size in that direction, with the image's pixels repeated, since the mask often holds the fine detail;
+- otherwise \*image.Gray, \*image.RGBA (opaque) or \*image.CMYK, \*image.Gray16 or \*image.RGBA64 for 16\-bit samples, and for JPEG 2000 images of more than 8 bits (16\-bit CMYK is rounded to 8 bits), and \*image.Paletted for an Indexed colour space.
 
 Colours: CalGray and CalRGB are converted to sRGB. An ICC profile is not applied: its samples are taken as grey, RGB or CMYK by their number of components (or as its Alternate space when that number is wrong). ImageICC returns the profile, for a conversion with image/icc. CMYK pixels with a mask, and an Indexed CMYK palette, are converted as the image/color package does.
 
-Row 0 is the top of the image as it is drawn with an upright matrix. Interpolate is ignored. A JPEG's own size is used when the dictionary says another; one that is cut short in the middle of its coded data is an error. In the other formats, pixels that are missing at the end of the data have all bits set, which is white in grey and RGB and "not painted" in a stencil mask, as in poppler.
+A JPEG 2000 image (JPXDecode) without a ColorSpace has the colours that its own data names: grey, sRGB, sYCC (given as RGB) or CMYK, with its palette, or by the number of its channels if it names none. A ColorSpace goes before that if the data has as many channels, or more of which it does not say what they are. With SMaskInData a last channel that the data does not explain is the opacity. As ISO 32000\-1, 7.4.9 says, BitsPerComponent and, but for a mask, Decode are ignored; samples, and a colour key, are of the depth in the data.
 
-A damaged JBIG2 image is an error, too, and one that image/jbig2 does not decode is ErrUnsupportedImage.
+Row 0 is the top of the image as it is drawn with an upright matrix. Interpolate is ignored. The own size of a JPEG or JPEG 2000 image is used when the dictionary says another; a JPEG one that is cut short in the middle of its coded data is an error. In the other formats, pixels that are missing at the end of the data have all bits set, which is white in grey and RGB and "not painted" in a stencil mask, as in poppler.
 
-JPXDecode is not supported (\*UnsupportedFilterError). Neither are the colour spaces Lab, Separation, DeviceN and Pattern, and arithmetic\-coded, lossless or 12\-bit JPEGs (ErrUnsupportedImage). The other errors wrap ErrMalformed, ErrTooLarge or ErrDecodeBudget, or come from the file's reader.
+A damaged JBIG2 or JPEG 2000 image is an error, too, and one that image/jbig2 or image/jpx does not decode is ErrUnsupportedImage.
+
+Not supported are the colour spaces Lab, Separation, DeviceN and Pattern, and arithmetic\-coded, lossless or 12\-bit JPEGs (ErrUnsupportedImage). The other errors wrap ErrMalformed, ErrTooLarge or ErrDecodeBudget, or come from the file's reader.
 
 image/jpeg fails on some valid JPEGs with a scan of one component that is sampled more than once per MCU: those with restart markers in it, such as progressive ones with 4:2:0 or 4:2:2 chroma, or baseline ones like that with a scan for each component, and some with a component sampled 2 where another is sampled 4. DecodeImage first rewrites such a JPEG, without loss, as a single scan without restart markers. Its samples count twice against Options.MaxDecodeTotal. A JPEG whose sampling factors add up to more than 10 blocks cannot be rewritten so, and stays unsupported (ErrUnsupportedImage).
 
-The size of the unpacked samples counts against Options.MaxStreamSize (or ImageOptions.MaxStreamSize) and Options.MaxDecodeTotal, whether the data has them all or not, and a pixel counts as at least half a byte against the total, one of a JBIG2 image as a byte more. The masks and colour tables of an image (and the profile, in ImageICC) are counted again for each image that uses them. A book of many hundred scanned colour pages can need a larger MaxDecodeTotal.
+The size of the unpacked samples counts against Options.MaxStreamSize (or ImageOptions.MaxStreamSize) and Options.MaxDecodeTotal, whether the data has them all or not, and a pixel counts as at least half a byte against the total, one of a JBIG2 image as a byte more. A JPEG 2000 image counts with all its channels. If its data has far more coding passes, or parts, than a scan has, they count up to four times, and each byte of the data up to 32 times. The masks and colour tables of an image (and the profile, in ImageICC) are counted again for each image that uses them. A book of many hundred scanned colour pages can need a larger MaxDecodeTotal.
 
 <details><summary>Example</summary>
 <p>
@@ -1619,7 +1620,7 @@ func main() {
 		}
 		m, err := r.DecodeImage(s, nil)
 		if errors.Is(err, errors.ErrUnsupported) {
-			continue // JPEG 2000, for example
+			continue // a Separation colour space, for example
 		}
 		if err != nil {
 			log.Fatal(err)
@@ -1655,7 +1656,7 @@ Encrypted reports whether the file is encrypted. Strings and streams returned by
 func (r *Reader) ImageICC(s *Stream, opt *ImageOptions) ([]byte, error)
 ```
 
-ImageICC returns the ICC profile of an image's colour space, or of the base space of an Indexed one. It returns nil when there is none, or when a JPEG has another number of components than the colour space, which DecodeImage then does not use. Pass the profile with the result of DecodeImage to icc.ToSRGB in image/icc for exact colours; for a CMYK image with a mask, decode with NoMask, since the mask makes DecodeImage convert it. A profile inside the JPEG itself is not looked for. Of opt, only Resources and MaxStreamSize are used, as in DecodeImage. The errors are those of ReadStream and, for the colour space, of DecodeImage.
+ImageICC returns the ICC profile of an image's colour space, or of the base space of an Indexed one. It returns nil when there is none, or when a JPEG or JPEG 2000 image has another number of components than the colour space, which DecodeImage then does not use. Pass the profile with the result of DecodeImage to icc.ToSRGB in image/icc for exact colours; for a CMYK image with a mask, decode with NoMask, since the mask makes DecodeImage convert it. A profile inside the JPEG or JPEG 2000 data itself is not looked for (image/jpx gives it). Of opt, only Resources and MaxStreamSize are used, as in DecodeImage. The errors are those of ReadStream and, for the colour space, of DecodeImage.
 
 <a name="Reader.Info"></a>
 ### func (\*Reader) Info

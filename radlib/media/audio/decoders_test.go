@@ -9,8 +9,14 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/aac"
+	"git.radon.win/radon/radgo/radlib/media/ac3"
+	"git.radon.win/radon/radgo/radlib/media/aiff"
+	"git.radon.win/radon/radgo/radlib/media/alac"
 	"git.radon.win/radon/radgo/radlib/media/audio"
+	"git.radon.win/radon/radgo/radlib/media/caf"
 	"git.radon.win/radon/radgo/radlib/media/flac"
+	"git.radon.win/radon/radgo/radlib/media/matroska"
 	"git.radon.win/radon/radgo/radlib/media/mp3"
 	"git.radon.win/radon/radgo/radlib/media/ogg"
 	"git.radon.win/radon/radgo/radlib/media/opus"
@@ -25,10 +31,33 @@ var decoders = []struct {
 	open func(io.Reader) (audio.Decoder, error)
 }{
 	{"wav", wavFile, func(r io.Reader) (audio.Decoder, error) { return wav.NewReader(r, nil) }},
+	{"aiff", testdata("../aiff/testdata/s16.aiff"), func(r io.Reader) (audio.Decoder, error) { return aiff.NewReader(r, nil) }},
+	{"aac", testdata("../aac/testdata/lc.m4a"), func(r io.Reader) (audio.Decoder, error) { return aac.NewReader(r, nil) }},
+	{"he-aac", testdata("../aac/testdata/he.m4a"), func(r io.Reader) (audio.Decoder, error) { return aac.NewReader(r, nil) }},
+	{"adts", testdata("../aac/testdata/surround.aac"), func(r io.Reader) (audio.Decoder, error) { return aac.NewReader(r, nil) }},
+	{"ac3", testdata("../ac3/testdata/surround.ac3"), func(r io.Reader) (audio.Decoder, error) { return ac3.NewReader(r, nil) }},
+	{"eac3", testdata("../ac3/testdata/surround.mp4"), func(r io.Reader) (audio.Decoder, error) { return ac3.NewReader(r, nil) }},
+	{"alac", testdata("../alac/testdata/stereo.m4a"), func(r io.Reader) (audio.Decoder, error) { return alac.NewReader(r, nil) }},
 	{"flac", testdata("../flac/testdata/tool.flac"), func(r io.Reader) (audio.Decoder, error) { return flac.NewReader(r, nil) }},
 	{"mp3", testdata("../mp3/testdata/stereo.mp3"), func(r io.Reader) (audio.Decoder, error) { return mp3.NewReader(r, nil) }},
+	{"mp2", testdata("../mp3/testdata/layer2.mp2"), func(r io.Reader) (audio.Decoder, error) { return mp3.NewReader(r, nil) }},
 	{"vorbis", smallPages("../vorbis/testdata/stereo.ogg"), func(r io.Reader) (audio.Decoder, error) { return vorbis.NewReader(r, nil) }},
 	{"opus", smallPages("../opus/testdata/a.opus"), func(r io.Reader) (audio.Decoder, error) { return opus.NewReader(r, nil) }},
+	{"caf track", testdata("../caf/testdata/s16.caf"), func(r io.Reader) (audio.Decoder, error) {
+		// Small packets, so that half of this short file holds some.
+		d, err := caf.NewReaderOptions(r, &caf.ReaderOptions{MaxPacket: 2048})
+		if err != nil {
+			return nil, err
+		}
+		return wav.NewTrackReader(d, 0, nil)
+	}},
+	{"matroska track", matroskaFile, func(r io.Reader) (audio.Decoder, error) {
+		d, err := matroska.NewReader(r)
+		if err != nil {
+			return nil, err
+		}
+		return wav.NewTrackReader(d, 0, nil)
+	}},
 }
 
 func testdata(path string) func(t *testing.T) []byte {
@@ -96,6 +125,41 @@ func wavFile(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	return b.Bytes()
+}
+
+// matroskaFile makes a file with a track of uncompressed sound, long enough
+// that it is not all in the buffer of its reader.
+func matroskaFile(t *testing.T) []byte {
+	t.Helper()
+	f, err := os.CreateTemp(t.TempDir(), "*.mka")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	w := matroska.NewWriter(f)
+	track, err := w.AddTrack(media.Track{Kind: media.KindAudio, Codec: media.CodecPCM, SampleRate: 8000, Channels: 2,
+		Timescale: 8000, PCM: media.PCMFormat{BitsPerSample: 16}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const packet = 800
+	for i := range 200 {
+		data := make([]byte, 4*packet)
+		for j := range data {
+			data[j] = byte((i*len(data) + j) * 7919 >> 3)
+		}
+		if err := w.WritePacket(media.Packet{Track: track, PTS: int64(i * packet), DTS: int64(i * packet), Duration: packet, Key: true, Data: data}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(f.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 // drain reads d to its end and returns the samples, how often damage was
@@ -245,18 +309,21 @@ func TestDecodersAlike(t *testing.T) {
 // TestErrorsAlike checks that what a decoder refuses can be told without
 // its package.
 func TestErrorsAlike(t *testing.T) {
-	for _, err := range []error{wav.ErrUnsupported, flac.ErrUnsupported, mp3.ErrUnsupported, vorbis.ErrUnsupported, opus.ErrUnsupported} {
+	for _, err := range []error{aac.ErrUnsupported, ac3.ErrUnsupported, aiff.ErrUnsupported, alac.ErrUnsupported, wav.ErrUnsupported, flac.ErrUnsupported, mp3.ErrUnsupported, vorbis.ErrUnsupported, opus.ErrUnsupported} {
 		if !errors.Is(err, media.ErrUnsupported) || !errors.Is(err, errors.ErrUnsupported) {
 			t.Errorf("%v does not match media.ErrUnsupported and errors.ErrUnsupported", err)
 		}
 	}
-	for _, err := range []error{wav.ErrTooLarge, flac.ErrTooLarge, vorbis.ErrTooLarge, opus.ErrTooLarge} {
+	for _, err := range []error{aac.ErrTooLarge, ac3.ErrTooLarge, aiff.ErrTooLarge, alac.ErrTooLarge, wav.ErrTooLarge, flac.ErrTooLarge, vorbis.ErrTooLarge, opus.ErrTooLarge} {
 		if !errors.Is(err, media.ErrTooLarge) {
 			t.Errorf("%v does not match media.ErrTooLarge", err)
 		}
 	}
-	formats := map[string]error{"wav": wav.ErrFormat, "flac": flac.ErrFormat, "mp3": mp3.ErrFormat, "vorbis": vorbis.ErrFormat, "opus": opus.ErrFormat}
+	formats := map[string]error{"aac": aac.ErrFormat, "he-aac": aac.ErrFormat, "adts": aac.ErrFormat, "ac3": ac3.ErrFormat, "eac3": ac3.ErrFormat, "aiff": aiff.ErrFormat, "alac": alac.ErrFormat, "wav": wav.ErrFormat, "flac": flac.ErrFormat, "mp3": mp3.ErrFormat, "mp2": mp3.ErrFormat, "vorbis": vorbis.ErrFormat, "opus": opus.ErrFormat}
 	for _, dc := range decoders {
+		if formats[dc.name] == nil {
+			continue // a container, whose package refuses the input
+		}
 		for _, input := range []string{"", "not a sound file, only some text"} {
 			if _, err := dc.open(bytes.NewReader([]byte(input))); !errors.Is(err, formats[dc.name]) {
 				t.Errorf("%s: %q gives %v", dc.name, input, err)

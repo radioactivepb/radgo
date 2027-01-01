@@ -202,7 +202,7 @@ hostile file cannot take unbounded memory, time or stack.
 
 ## Documentation
 
-This section is a merge gate: reviewers reject a branch whose public API is undocumented or whose use needs knowledge from outside its own docs. See "Documentation gate" at the top of PLAN.md for the full rule and the audit order.
+This section is a merge gate: reviewers reject a branch whose public API is undocumented or whose use needs knowledge from outside its own docs. See [the documentation gate](.agent/DOCUMENTATION-GATE.md) for the full rule and the audit order.
 
 - Every package has a package comment: what it is for, what it
   implements (with spec or reference versions), its main types, and a
@@ -215,8 +215,8 @@ This section is a merge gate: reviewers reject a branch whose public API is undo
   `// Output:` where the output is deterministic (print strings with
   thin or no-break spaces with `%q`).
 - The package catalogues (radlib/README.md, radui/README.md) list every
-  package with its status and keep usage sections current; PLAN.md records decisions, known gaps and
-  reviewer notes.
+  package with its status and keep usage sections current; `.agent/` records decisions and known
+  gaps.
 - Test data records where it came from and its licence.
 
 ## Testing

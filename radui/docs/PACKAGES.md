@@ -1,4 +1,4 @@
-# radui-go package index
+# RadUI package index
 
 One line per package, from its package comment. Use `go doc <import path>` for the full overview and examples.
 
@@ -6,6 +6,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 |---|---|
 | [`a11y`](../a11y) | describes a user interface to assistive technologies such as screen readers, and serves that description to the platform's accessibility service: AT-SPI over D-Bus on Linux, NSAccessibility on macOS. |
 | [`gfx`](../gfx) | radui's 2D drawing API: the CPU rasterizer from radlib-go's git.radon.win/radon/radlib-go/image/gfx, under the name radui has always used. |
+| [`gfx/effect`](../gfx/effect) | draws moving pictures that an app describes with small programs, one for the colour of each pixel: visualizers for music, animated backgrounds, transitions. |
 | [`gfx/gpu`](../gfx/gpu) | draws windows with the graphics card instead of the processor (Experimental; Linux with Wayland, Windows, and Macs with Apple silicon, no cgo). |
 | [`gfx/pdfcanvas`](../gfx/pdfcanvas) | draws radui graphics into PDF pages: a gfx.Canvas over a page of radlib-go's doc/pdf writer. |
 | [`platform/darwin`](../platform/darwin) | the macOS layer under package window: an Objective-C runtime bridge built on radlib-go/sys/ffi (no cgo), plus the few C APIs the window backend needs (IOSurface for framebuffers, Core Foundation basics, and the keyboard layout for text input). |
@@ -22,6 +23,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`widget/inspect`](../widget/inspect) | is a debugging overlay for a radui window, for app developers working on layout, focus, accessibility and repaint cost. |
 | [`widget/lspedit`](../widget/lspedit) | gives a widget.CodeEditor the features of a language server, through radlib's net/lsp: diagnostics as gutter marks and wavy underlines, completion, hover text, signature help, go to definition, find references, rename, formatting and quick fixes. |
 | [`widget/pdfexport`](../widget/pdfexport) | prints radui widget trees to PDF: a Markdown document, a report, a form, anything built from widgets. |
+| [`widget/playerview`](../widget/playerview) | is a video player for a radui window: the picture and the controls over it. |
 | [`widget/print`](../widget/print) | prints through the desktop's own print dialog: a radui widget tree (laid out on pages by widget/pdfexport) or a PDF the app already has. |
 | [`widget/spellcheck`](../widget/spellcheck) | marks misspelled words in a radui TextArea with a wavy underline and offers corrections, using radlib-go's text/spell (Hunspell dictionaries, as LibreOffice, Firefox and most Linux desktops install them). |
 | [`widget/syntax`](../widget/syntax) | colours text in radui widgets with TextMate grammars and VS Code colour themes, using radlib-go's text/highlight: the same grammars and themes VS Code, Sublime Text and GitHub use, so any language with a grammar can be highlighted. |
@@ -29,5 +31,6 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`widget/terminal/keymap`](../widget/terminal/keymap) | turns the key events of package window into the keys and modifiers that radlib/text/vt/keys encodes for the program in a terminal. |
 | [`widget/tray`](../widget/tray) | is opt-in glue between a radui app and radlib's system tray (sys/tray), desktop notifications (sys/notify) and the app icon's badge (sys/launcher): the tray's menu is made of widget.MenuItem values, including items that show a widget.Action, and every callback runs on the UI goroutine, so it may touch widgets, Actions and the Root like any other event handler. |
 | [`widget/updateprompt`](../widget/updateprompt) | is the ready-made user interface for updates found by radlib's app/update: "Version 1.4.0 is available" with the release notes and Skip, Later and Install buttons, a download with progress and Cancel, and "Restart to update" once it is installed. |
+| [`widget/videoview`](../widget/videoview) | shows video in a radui window. |
 | [`widget/widgettest`](../widget/widgettest) | drives a widget tree in tests, with no window and no display: build the tree, give it a size, send key, mouse, text and input-method events, run frames on a fake clock, find widgets by role and accessible name, and check their text, focus, selection and pixels, against a golden image if wanted. |
 | [`window`](../window) | opens native windows and delivers their input events through one API on every supported platform (Wayland on Linux, macOS and Windows). |

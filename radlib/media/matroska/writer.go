@@ -1,12 +1,14 @@
 package matroska
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"math"
 	"math/rand/v2"
+	"unicode/utf16"
 
 	"git.radon.win/radon/radgo/radlib/media"
 )
@@ -51,9 +53,10 @@ type Writer struct {
 }
 
 type wtrack struct {
-	t     media.Track
-	num   uint64
-	scale int64 // ticks per second of packet timestamps
+	t         media.Track
+	num       uint64
+	scale     int64 // ticks per second of packet timestamps
+	timedText bool  // the packets are MP4's timed text
 }
 
 type wcue struct {
@@ -87,9 +90,9 @@ func (w *Writer) AddTrack(t media.Track) (int, error) {
 	}
 	if t.Kind == media.KindUnknown {
 		switch t.Codec {
-		case media.CodecAV1, media.CodecVP8, media.CodecVP9, media.CodecH264, media.CodecH265, media.CodecTheora:
+		case media.CodecAV1, media.CodecVP8, media.CodecVP9, media.CodecH264, media.CodecH265, media.CodecTheora, media.CodecMPEG1, media.CodecMPEG2:
 			t.Kind = media.KindVideo
-		case media.CodecWebVTT, media.CodecText:
+		case media.CodecWebVTT, media.CodecText, media.CodecASS, media.CodecPGS, media.CodecVobSub:
 			t.Kind = media.KindSubtitle
 		default:
 			t.Kind = media.KindAudio
@@ -114,6 +117,9 @@ func (w *Writer) AddTrack(t media.Track) (int, error) {
 			t.SeekPreroll = 80000000
 		}
 	}
+	if t.Codec == media.CodecPCM && t.PCM.Signed && t.PCM.BitsPerSample <= 8 {
+		return 0, fmt.Errorf("matroska: 8-bit PCM is unsigned here: %w", media.ErrUnsupported)
+	}
 	scale := t.Timescale
 	if scale <= 0 {
 		scale = 1000
@@ -121,7 +127,15 @@ func (w *Writer) AddTrack(t media.Track) (int, error) {
 	if t.Kind == media.KindVideo {
 		w.hasVideo = true
 	}
-	w.tracks = append(w.tracks, wtrack{t: t, num: uint64(len(w.tracks) + 1), scale: scale})
+	// MP4's timed text, as mp4.Reader gives it: the track becomes one of
+	// plain text, without its sample entry, and every packet loses the
+	// length before its text and the styles after it.
+	timed := t.Codec == media.CodecText && len(t.CodecPrivate) >= 8 &&
+		(string(t.CodecPrivate[4:8]) == "tx3g" || string(t.CodecPrivate[4:8]) == "text")
+	if timed {
+		t.CodecPrivate = nil
+	}
+	w.tracks = append(w.tracks, wtrack{t: t, num: uint64(len(w.tracks) + 1), scale: scale, timedText: timed})
 	return len(w.tracks), nil
 }
 
@@ -210,6 +224,9 @@ func (w *Writer) trackEntry(e *ElementWriter, wt wtrack) {
 	if !t.Default {
 		e.Uint(idFlagDefault, 0)
 	}
+	if t.Forced {
+		e.Uint(idFlagForced, 1)
+	}
 	e.Uint(idFlagLacing, 0)
 	if t.Name != "" {
 		e.String(idName, t.Name)
@@ -296,6 +313,10 @@ func (w *Writer) trackEntry(e *ElementWriter, wt wtrack) {
 // come from the codec or the track's frame rate. A packet may have a negative PTS (frames
 // before the start of an edit, for example) down to 32.768 seconds before
 // 0; an earlier PTS is an error.
+//
+// The packets of an MP4 timed text track (a tx3g or QuickTime text track from
+// mp4.Reader) are written as plain UTF-8 text; those without text, which MP4
+// has in the pauses, are left out.
 func (w *Writer) WritePacket(p media.Packet) error {
 	if w.closed {
 		return errors.New("matroska: write after Close")
@@ -309,6 +330,11 @@ func (w *Writer) WritePacket(p media.Packet) error {
 		}
 	}
 	wt := &w.tracks[p.Track-1]
+	if wt.timedText {
+		if p.Data = timedText(p.Data); len(p.Data) == 0 {
+			return nil
+		}
+	}
 	ms := floorDiv(p.PTS*1000, wt.scale)
 	dur := p.Duration * 1000 / wt.scale
 	isVideo := wt.t.Kind == media.KindVideo
@@ -529,4 +555,28 @@ func (w *Writer) patch(off int64, b []byte) error {
 	}
 	_, err := w.ws.Write(b)
 	return err
+}
+
+// timedText returns the text of a sample of MP4's timed text as UTF-8: two
+// bytes of length, the text, then boxes of styles. UTF-16 is marked by its
+// byte order mark.
+func timedText(b []byte) []byte {
+	if len(b) < 2 {
+		return nil
+	}
+	b = b[2:min(len(b), 2+int(binary.BigEndian.Uint16(b)))]
+	var order binary.ByteOrder
+	switch {
+	case bytes.HasPrefix(b, []byte{0xfe, 0xff}):
+		order = binary.BigEndian
+	case bytes.HasPrefix(b, []byte{0xff, 0xfe}):
+		order = binary.LittleEndian
+	default:
+		return b
+	}
+	units := make([]uint16, 0, len(b)/2)
+	for i := 2; i+1 < len(b); i += 2 {
+		units = append(units, order.Uint16(b[i:]))
+	}
+	return []byte(string(utf16.Decode(units)))
 }

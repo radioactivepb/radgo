@@ -1,15 +1,28 @@
 package av1
 
+import "git.radon.win/radon/radgo/radlib/video/internal/codec"
+
 // mv is a motion vector in 1/8 sample units (row, col).
 type mv [2]int
 
 // frameState is the state of the frame being decoded: the per-4x4 mode
-// info arrays, the tile contexts and the variables of the block being
-// decoded. Field names follow the specification.
+// info arrays and what is the same for every tile. Field names follow the
+// specification.
+//
+// Tiles write the arrays for their own blocks only, and read those of
+// blocks decoded before, so that tiles can be decoded at the same time.
 type frameState struct {
-	d   *Decoder
-	seq *SequenceHeader
-	fh  *frameHeader
+	d    *Decoder
+	seq  *SequenceHeader
+	fh   *frameHeader // hdr
+	hdr  frameHeader
+	refs [totalRefsPerFrame]reference // for inter frames, from lastFrame on
+
+	threads int
+	job     *codec.Job
+	queue   chan *sbRow // from the first step to the second
+	started bool        // the second step runs in goroutines of its own
+	result  *decoded
 
 	miRows, miCols int
 	subX, subY     int
@@ -17,14 +30,6 @@ type frameState struct {
 	bitDepth       int
 
 	frame *picture // CurrFrame
-
-	// Tile.
-	miRowStart, miRowEnd int
-	miColStart, miColEnd int
-	currentQIndex        int
-	cdf                  cdfContext
-	intraFrameYModeCdf   [intraModeContexts][intraModeContexts][intraModes + 1]uint16
-	sd                   symbolDecoder
 
 	// Per mode-info (4x4) arrays, indexed row*miCols+col.
 	miSizes       []uint8
@@ -34,19 +39,16 @@ type frameState struct {
 	isInters      []bool
 	skipModes     []bool
 	skips         []bool
-	txSizes       []uint8
 	interTxSizes  []uint8
 	segmentIDs    []uint8
 	paletteSizes  [2][]uint8
-	paletteColors [2][][paletteColors]uint16
-	deltaLFs      [][frameLfCount]int8
+	paletteColors [2][][paletteColors]uint16 // only with allow_screen_content_tools
+	deltaLFs      [][frameLfCount]int8       // only with delta_lf_present
 	txTypes       []uint8
-	mvs           [][2]mv
+	mvs           [][2]smv
 	compGroupIdxs []uint8
 	compoundIdxs  []uint8
 	interpFilters [][2]uint8
-	motionModes   []uint8
-	isInterIntras []bool
 	lfTxSizes     [3][]uint8 // LoopfilterTxSizes, indexed (row>>subY)*miCols+(col>>subX)
 
 	cdefIdx    []int8 // per 64x64 block
@@ -59,31 +61,21 @@ type frameState struct {
 	lrSgrSet               [3][]uint8
 	lrSgrXqd               [3][][2]int8
 
-	// Motion field.
+	// Motion field, by 8x8 block.
 	mfRefFrames []int8
-	mfMvs       []mv
+	mfMvs       []smv
 	motionField motionFieldState
+}
 
-	// Contexts.
-	aboveLevelCtx, aboveDcCtx [3][]uint8
-	leftLevelCtx, leftDcCtx   [3][]uint8
-	aboveSegPred, leftSegPred []uint8
-	deltaLF                   [frameLfCount]int
-	refSgrXqd                 [3][2]int
-	refLrWiener               [3][2][3]int
-	blockDecoded              [3][bdStride * bdStride]bool
-	readDeltas                bool
-
-	// Block.
+// block is the state of one block, as the later stages of decoding need it.
+type block struct {
 	miRow, miCol, miSize       int
 	bw4, bh4                   int
 	hasChroma                  bool
 	availU, availL             bool
 	availUChroma, availLChroma bool
-	segmentID                  int
 	lossless                   bool
 	skip                       bool
-	skipMode                   bool
 	isInter                    bool
 	useIntrabc                 bool
 	yMode, uvMode              int
@@ -96,94 +88,126 @@ type frameState struct {
 	paletteColorsY             [8]uint16
 	paletteColorsU             [8]uint16
 	paletteColorsV             [8]uint16
-	colorMapY                  [64 * 64]uint8
-	colorMapUV                 [64 * 64]uint8
 	txSize                     int
 	refFrame                   [2]int
-	mvv                        [2]mv // Mv
-	interpFilter               [2]int
 	motionMode                 int
 	compoundType               int
-	compGroupIdx               int
-	compoundIdx                int
 	interintra                 bool
 	interintraMode             int
 	wedgeInterintra            bool
 	wedgeIndex                 int
 	wedgeSign                  int
 	maskType                   int
-	maxLumaW, maxLumaH         int
-	planeTxType                int
+	localValid                 bool
+	localWarpParams            [6]int
+}
 
-	// Inter-frame neighbour info (set by the ref frames syntax helpers).
-	inter interBlockState
-	pred  *interPredState // scratch shared by the decoder's frames
+// tileState decodes a tile. It works in two steps, each with its own
+// tileState when they run at the same time: the first reads the symbols
+// of a row of superblocks into an sbRow, the second predicts and
+// reconstructs the samples from it.
+type tileState struct {
+	*frameState
+	block
 
-	// Coefficients.
-	quant   [1024]int32
-	dequant [64 * 64]int32
-	residue [64 * 64]int32
-	// Scratch for prediction.
-	predBuf [2][128 * 128]int32
+	// Tile.
+	miRowStart, miRowEnd int
+	miColStart, miColEnd int
+
+	colorMapY  [64 * 64]uint8
+	colorMapUV [64 * 64]uint8
+
+	// First step.
+	out                       *sbRow // where the row goes
+	currentQIndex             int
+	cdf                       cdfContext
+	sd                        symbolDecoder
+	aboveLevelCtx, aboveDcCtx [3][]uint8
+	leftLevelCtx, leftDcCtx   [3][32 + 32]uint8 // by row in the superblock
+	aboveSegPred              []uint8
+	leftSegPred               [32 + 32]uint8
+	deltaLF                   [frameLfCount]int
+	refSgrXqd                 [3][2]int
+	refLrWiener               [3][2][3]int
+	readDeltas                bool
+	segmentID                 int
+	skipMode                  bool
+	mvv                       [2]mv // Mv
+	interpFilter              [2]int
+	compGroupIdx              int
+	compoundIdx               int
+	inter                     interBlockState
+	levels                    [(32 + levelPad) * (32 + levelPad)]uint8
+
+	// Second step.
+	in                 *sbRow
+	next               rowCursor
+	blockDecoded       [3][bdStride * bdStride]bool
+	maxLumaW, maxLumaH int
+	pred               *interPredState
+	itx                itxState
+	predBuf            [2][64 * 64]int32
 }
 
 const bdStride = 35 // BlockDecoded row stride (sbSize4 + 3)
 
 func (t *frameState) mi(r, c int) int { return r*t.miCols + c }
 
-// startFrame allocates the state for a new frame (after the frame header).
+// zeroed returns a slice of n zero values, in s if it is large enough.
+func zeroed[T any](s []T, n int) []T {
+	s = grow(s, n)
+	clear(s)
+	return s
+}
+
+// startFrame prepares the state for a new frame (after the frame header).
 func (d *Decoder) startFrame() {
 	h := &d.fh
 	s := d.seq
-	t := &frameState{d: d, seq: s, fh: h}
+	d.dropFrame() // one without its last tiles
+	t := take(&d.pools, &d.pools.frames)
 	d.cur = t
-	if d.predScratch == nil {
-		d.predScratch = new(interPredState)
-	}
-	t.pred = d.predScratch
+	t.d, t.seq, t.hdr, t.fh = d, s, *h, &t.hdr
+	t.threads = d.threads()
+	t.job, t.queue, t.started = codec.NewJob(), nil, false
+	t.result = &decoded{done: make(chan struct{}), users: 1}
+	d.findReferences(t)
 	t.miRows, t.miCols = h.miRows, h.miCols
 	t.subX, t.subY = s.SubsamplingX, s.SubsamplingY
 	t.numPlanes = s.numPlanes
 	t.bitDepth = s.BitDepth
 	n := t.miRows * t.miCols
-	t.miSizes = make([]uint8, n)
-	t.yModes = make([]uint8, n)
-	t.uvModes = make([]uint8, n)
-	t.refFrames = make([][2]int8, n)
+	// Every block writes its part of these before anything reads it.
+	t.miSizes = grow(t.miSizes, n)
+	t.yModes = grow(t.yModes, n)
+	t.uvModes = grow(t.uvModes, n)
+	t.isInters = grow(t.isInters, n)
+	t.skipModes = grow(t.skipModes, n)
+	t.skips = grow(t.skips, n)
+	t.interTxSizes = grow(t.interTxSizes, n)
+	t.txTypes = grow(t.txTypes, n)
+	t.mvs = grow(t.mvs, n)
+	t.compGroupIdxs = grow(t.compGroupIdxs, n)
+	t.compoundIdxs = grow(t.compoundIdxs, n)
+	t.interpFilters = grow(t.interpFilters, n)
+	t.refFrames = grow(t.refFrames, n)
 	for i := range t.refFrames {
 		t.refFrames[i] = [2]int8{unwritten, none}
 	}
-	t.isInters = make([]bool, n)
-	t.skipModes = make([]bool, n)
-	t.skips = make([]bool, n)
-	t.txSizes = make([]uint8, n)
-	t.interTxSizes = make([]uint8, n)
-	t.segmentIDs = make([]uint8, n)
 	for i := 0; i < 2; i++ {
-		t.paletteSizes[i] = make([]uint8, n)
-		t.paletteColors[i] = make([][paletteColors]uint16, n)
+		t.paletteSizes[i] = grow(t.paletteSizes[i], n)
+		if h.allowScreenContent {
+			t.paletteColors[i] = grow(t.paletteColors[i], n)
+		}
 	}
-	t.deltaLFs = make([][frameLfCount]int8, n)
-	t.txTypes = make([]uint8, n)
-	t.mvs = make([][2]mv, n)
-	t.compGroupIdxs = make([]uint8, n)
-	t.compoundIdxs = make([]uint8, n)
-	t.interpFilters = make([][2]uint8, n)
-	t.motionModes = make([]uint8, n)
-	t.isInterIntras = make([]bool, n)
+	if h.deltaLfPresent {
+		t.deltaLFs = grow(t.deltaLFs, n)
+	}
 	for p := 0; p < t.numPlanes; p++ {
-		t.lfTxSizes[p] = make([]uint8, n)
+		t.lfTxSizes[p] = grow(t.lfTxSizes[p], n)
 	}
 	t.cdefStride = (t.miCols+31)/16 + 1
-	t.cdefIdx = make([]int8, t.cdefStride*((t.miRows+31)/16+1))
-	for p := 0; p < t.numPlanes; p++ {
-		t.aboveLevelCtx[p] = make([]uint8, t.miCols+32)
-		t.aboveDcCtx[p] = make([]uint8, t.miCols+32)
-		t.leftLevelCtx[p] = make([]uint8, t.miRows+32)
-		t.leftDcCtx[p] = make([]uint8, t.miRows+32)
-	}
-	t.aboveSegPred = make([]uint8, t.miCols+32)
-	t.leftSegPred = make([]uint8, t.miRows+32)
+	t.cdefIdx = zeroed(t.cdefIdx, t.cdefStride*((t.miRows+31)/16+1))
 	if h.usesLr {
 		for p := 0; p < t.numPlanes; p++ {
 			if h.frameRestorationType[p] == restoreNone {
@@ -197,18 +221,20 @@ func (d *Decoder) startFrame() {
 			t.lrUnitRows[p] = countUnitsInFrame(size, round2(h.frameHeight, uint(sy)))
 			t.lrUnitCols[p] = countUnitsInFrame(size, round2(h.upscaledWidth, uint(sx)))
 			m := t.lrUnitRows[p] * t.lrUnitCols[p]
-			t.lrType[p] = make([]uint8, m)
-			t.lrWiener[p] = make([][2][3]int8, m)
-			t.lrSgrSet[p] = make([]uint8, m)
-			t.lrSgrXqd[p] = make([][2]int8, m)
+			t.lrType[p] = zeroed(t.lrType[p], m)
+			t.lrWiener[p] = zeroed(t.lrWiener[p], m)
+			t.lrSgrSet[p] = zeroed(t.lrSgrSet[p], m)
+			t.lrSgrXqd[p] = zeroed(t.lrSgrXqd[p], m)
 		}
 	}
-	t.mfRefFrames = make([]int8, n)
-	t.mfMvs = make([]mv, n)
+	// These are kept with the reference frames.
+	t.segmentIDs = make([]uint8, n)
+	t.mfRefFrames = make([]int8, n/4)
+	t.mfMvs = make([]smv, n/4)
 	// CurrFrame, padded to whole 128x128 superblocks plus a margin.
 	padW := (t.miCols*4 + 127) &^ 127
 	padH := (t.miRows*4 + 127) &^ 127
-	t.frame = newPicture(h.frameWidth, h.frameHeight, padW, padH, t.subX, t.subY, t.numPlanes, t.bitDepth)
+	t.frame = d.newPicture(s, h.frameWidth, h.frameHeight, padW, padH)
 	if h.useRefFrameMvs {
 		d.motionFieldEstimation()
 	}

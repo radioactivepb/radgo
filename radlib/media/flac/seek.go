@@ -87,6 +87,9 @@ func (d *Reader) learn() error {
 // moved sets the state for a new position pos inside the next frame.
 func (d *Reader) moved(pos int64) {
 	d.off, d.n, d.silence = 0, 0, 0
+	if d.track != nil {
+		d.track.gaps.Reset()
+	}
 	d.pos, d.base, d.sought, d.lost, d.err = pos, d.origin, true, false, nil
 	if d.sum != nil {
 		d.sum.Reset()

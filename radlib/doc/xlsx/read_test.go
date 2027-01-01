@@ -277,3 +277,17 @@ func TestPartOverLimit(t *testing.T) {
 		both(what+", ReadAll", err)
 	}
 }
+
+func TestEscapedUTF16Pair(t *testing.T) {
+	for src, want := range map[string]string{
+		"a_xD83D__xDE03_b":           "a😃b",
+		"_xd83d__xde03_":             "😃",
+		"_xD83D__x0041_":             "\uFFFDA",
+		"_xDE03_":                    "\uFFFD",
+		"_x005F_xD83D__x005F_xDE03_": "_xD83D__xDE03_",
+	} {
+		if got := unescapeX(src); got != want {
+			t.Errorf("%q decoded as %q, want %q", src, got, want)
+		}
+	}
+}

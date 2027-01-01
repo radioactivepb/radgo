@@ -91,7 +91,16 @@ func setup(t *testing.T, installed []byte) *fixture {
 	key, _ := minisign.GenerateKey(nil)
 	f := &fixture{srv: newServer(t), key: key, target: filepath.Join(t.TempDir(), "app")}
 	if installed != nil {
-		os.WriteFile(f.target, installed, 0o751)
+		if err := os.WriteFile(f.target, installed, 0o751); err != nil {
+			t.Fatal(err)
+		}
+		// Both install paths must preserve 0751 even when the test
+		// process has a restrictive umask.
+		if runtime.GOOS != "windows" {
+			if err := os.Chmod(f.target, 0o751); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	f.u = &Updater{
 		ManifestURL: f.srv.URL + "/rel/latest.json",

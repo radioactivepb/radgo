@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/internal/gaplimit"
@@ -44,6 +45,7 @@ type track struct {
 	packet  []byte // the current one
 	start   int64  // its place, by its time
 	timed   int64  // its duration in the container's time, or -1
+	padding int64  // samples at its end that the container leaves out
 	vague   bool   // start is not known, but the packet is one of the first
 	missing int64  // samples that an unreadable packet has
 
@@ -151,7 +153,8 @@ func (t *track) next() (linked bool, err error) {
 	}
 	for {
 		p, err := t.dm.ReadPacket()
-		if te := (*matroska.TrackError)(nil); errors.As(err, &te) {
+		var te *matroska.TrackError
+		if err != nil && errors.As(err, &te) {
 			if te.Track == t.link().id {
 				t.missing = t.size
 				return false, fmt.Errorf("%w: %w", errDamaged, err)
@@ -213,6 +216,7 @@ func (t *track) take(p *media.Packet) {
 	t.vague = !t.exact && (l.early || !l.settled) && p.PTS <= l.first
 	t.missing = min(max(l.samples(p.Duration), 0), maxPacket)
 	t.timed = p.Duration
+	t.padding = media.FromDuration(min(max(p.Padding, 0), time.Hour)+time.Second/(2*SampleRate), SampleRate) // to the nearest
 	if t.timed == 0 && !t.exact {
 		t.timed = -1 // not known
 	}
@@ -307,6 +311,9 @@ func (t *track) used(size int64) int64 {
 		return size
 	}
 	n := min(l.samples(t.timed), size)
+	if t.padding > 0 {
+		n = max(size-t.padding, 0) // exactly
+	}
 	if !t.exact && t.peek() != io.EOF {
 		return size
 	}

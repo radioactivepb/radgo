@@ -2,6 +2,7 @@ package widget
 
 import (
 	"runtime"
+	"slices"
 
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -37,41 +38,99 @@ import (
 // the side of the window where the system has its buttons, also in a
 // right-to-left bar, whose items are otherwise mirrored; in fullscreen,
 // where macOS hides its buttons, the bar leaves no room. Elsewhere it
-// draws minimize, maximize (restore while maximized) and close at the
-// right end, as Windows, KDE and GNOME's default layout with all three
-// buttons do; GNOME's own button-layout setting is not read. In a window
-// without a custom title bar, or a Root with no window, the bar is an
-// ordinary row without window buttons. It turns into one, and back, when
-// window.Options.PreferSystemTitleBar or window.Window.SetDecorated change
-// who draws the title bar.
+// draws minimize, maximize (restore while maximized) and close, at the end
+// of the bar also without a Spacer, unless the bar sets Justify or Wrap. On
+// KDE and GNOME it has the buttons that the user chose for the desktop's own
+// title bars, on the side they chose (window.App.TitleButtons): GNOME, left
+// as it comes, has a close button only. One line changes that, on every
+// desktop but macOS:
+//
+//	bar.ButtonSide = widget.ButtonsAtEnd   // always minimize, maximize, close at the right
+//	bar.ButtonSide = widget.ButtonsAtStart // always close, minimize, maximize at the left
+//	bar.Buttons = []window.TitleButton{window.TitleButtonMinimize, window.TitleButtonClose} // only these, on the desktop's side
+//
+// With both ButtonSide and Buttons the bar looks the same on every desktop,
+// and SetWindowButtons takes buttons of the app's own. In a window without a custom title bar, or a Root with no
+// window, the bar is an ordinary row without window buttons. It turns into
+// one, and back, when window.Options.PreferSystemTitleBar or
+// window.Window.SetDecorated change who draws the title bar.
 //
 // It is a Flex: Gap, Padding, Background and Justify work, and
-// SetChildren and Add keep the window buttons at the end. The close
-// button calls Root.Close, so OnClose is asked first.
+// SetChildren and Add keep the window buttons at their end. The close
+// button calls Root.Close, so OnClose is asked first. SetWindowButtons
+// changes the buttons' order or puts the app's own in their place.
 type TitleBar struct {
 	Flex
 	// Divider draws a line along the bottom edge. NewTitleBar turns it
 	// on.
 	Divider bool
+	// ButtonSide is the end of the bar that the window buttons are at, where
+	// the bar draws them: the desktop's by default. Set it before the bar is
+	// shown, or call Relayout after.
+	//
+	// Experimental: new in 1.3.
+	ButtonSide ButtonSide
+	// Buttons are the window buttons that the bar draws, in any order: they
+	// stand as is usual at their end of the bar, side by side. Nil has those
+	// of ButtonSide, and an empty slice none. SetWindowButtons overrides it.
+	// Set it before the bar is shown, or call Relayout after.
+	//
+	// Experimental: new in 1.3.
+	Buttons []window.TitleButton
 
 	lead, trail          *Spacer // room for macOS's buttons at the start or end
 	minimize, max, close *Button
-	buttons              *Flex // the three, side by side; hidden unless the bar draws them
-	items                []Widget
+	// startButtons and buttons hold the window buttons at each end, side by
+	// side; both are hidden unless the bar draws them. placeButtons fills
+	// them.
+	startButtons, buttons *Flex
+	own                   []Widget // SetWindowButtons' buttons, if ownButtons
+	ownButtons            bool
+	// maximize is the one of buttons that maximizes, for Snap Layouts: max
+	// unless SetWindowButtons said otherwise.
+	maximize  Widget
+	maximized bool // the window's state that maximize was last drawn for
+	items     []Widget
 	// areas are the bar's own title bar areas from the last Arrange,
 	// window units; publishAreas adds the layers over the bar.
 	areas []window.TitleBarArea
 }
 
+// ButtonSide says at which end of a TitleBar the window buttons are. In a
+// right-to-left bar the start is at the right.
+//
+// Experimental: new in 1.3.
+type ButtonSide uint8
+
+// ButtonSide values.
+//
+// Experimental: new in 1.3.
+const (
+	// ButtonsAsDesktop has the buttons where the desktop's own title bars
+	// have them (window.App.TitleButtons). Those of TitleBar.Buttons and
+	// SetWindowButtons stay together, at the end where the desktop has its close button.
+	ButtonsAsDesktop ButtonSide = iota
+	// ButtonsAtStart has close, minimize and maximize at the start of the
+	// bar, whichever of them the desktop has.
+	ButtonsAtStart
+	// ButtonsAtEnd has minimize, maximize and close at the end of the bar,
+	// whichever of them the desktop has.
+	ButtonsAtEnd
+)
+
 // titleBarHeight is the bar's least height, logical pixels.
 const titleBarHeight = 38
+
+// titleBarPad is the room before the first item. Window buttons go without:
+// they reach to the edge.
+const titleBarPad = 8
 
 // NewTitleBar returns a title bar holding items.
 func NewTitleBar(items ...Widget) *TitleBar {
 	t := &TitleBar{Divider: true, lead: &Spacer{}, trail: &Spacer{}}
 	t.trail.hidden = true // no gap for it
 	t.Axis, t.Gap, t.Align = Horizontal, 4, AlignCenter
-	t.Padding = Insets{Left: 8}
+	t.Padding = Insets{Left: titleBarPad}
 	t.MinH = titleBarHeight
 	t.minimize = t.windowButton(titleMinimizeIcon, func(w *window.Window) { w.Minimize() })
 	t.max = t.windowButton(t.maximizeIcon, func(w *window.Window) { w.SetMaximized(!w.State().Maximized) })
@@ -81,9 +140,9 @@ func NewTitleBar(items ...Widget) *TitleBar {
 			r.Close()
 		}
 	}
-	t.buttons = Row(t.minimize, t.max, t.close)
-	t.buttons.Gap = 0
-	t.buttons.hidden = true // until a layout finds a window with a custom title bar
+	t.startButtons, t.buttons, t.maximize = Row(), Row(t.minimize, t.max, t.close), t.max
+	t.startButtons.Gap, t.buttons.Gap = 0, 0
+	t.startButtons.hidden, t.buttons.hidden = true, true // until a layout finds a window with a custom title bar
 	t.SetChildren(items...)
 	return t
 }
@@ -120,6 +179,43 @@ func (t *TitleBar) SetChildren(items ...Widget) {
 	t.rebuild()
 }
 
+// SetWindowButtons replaces the bar's window buttons with buttons, side by
+// side in that order: the app's own widgets, those of WindowButtons, or some
+// of each. With none, the bar draws no window buttons. maximize is the one
+// of them that maximizes the window, or nil: resting the pointer on it shows
+// Snap Layouts on Windows 11. The bar repaints it when the window has been
+// maximized or restored, so that its icon can follow State().Maximized.
+//
+// The app's own buttons act through the window's Minimize and SetMaximized
+// and the Root's Close:
+//
+//	min := widget.NewIconButton(minIcon, "Minimize", func() { root.Window().Minimize() })
+//	quit := widget.NewIconButton(quitIcon, "Close", func() { root.Close() })
+//	_, max, _ := bar.WindowButtons()
+//	bar.SetWindowButtons(max, quit, min, max)
+//
+// They show where the bar's own would, but not on macOS, whose close, minimize
+// and zoom buttons stay, and not in a window without a custom title bar. The
+// bar keeps their order, also at its start; an app that wants the desktop's
+// asks window.App.TitleButtons. ButtonSide holds for them too.
+//
+// Experimental: new in 1.3.
+func (t *TitleBar) SetWindowButtons(maximize Widget, buttons ...Widget) {
+	t.maximize = maximize
+	t.own, t.ownButtons = append(t.own[:0:0], buttons...), true
+	t.placeButtons(t.window())
+	t.Relayout()
+}
+
+// WindowButtons returns the bar's own window buttons, to change their look
+// (Icon, Kind, MinW) or to give them to SetWindowButtons. The bar sets their
+// Label and Tooltip from the Root's Strings.
+//
+// Experimental: new in 1.3.
+func (t *TitleBar) WindowButtons() (minimize, maximize, closeButton *Button) {
+	return t.minimize, t.max, t.close
+}
+
 // Add appends items before the window buttons.
 func (t *TitleBar) Add(items ...Widget) {
 	t.items = append(t.items, items...)
@@ -129,10 +225,61 @@ func (t *TitleBar) Add(items ...Widget) {
 // Items returns the bar's items, without the window buttons.
 func (t *TitleBar) Items() []Widget { return append([]Widget(nil), t.items...) }
 
-// rebuild sets the Flex's children: the macOS gap, the items, the gap
-// for the other end and the window buttons.
+// placeButtons puts the window buttons at the ends they belong at in window
+// w, or nil.
+func (t *TitleBar) placeButtons(w *window.Window) {
+	desk := window.TitleButtonLayout{Right: []window.TitleButton{window.TitleButtonMinimize, window.TitleButtonMaximize, window.TitleButtonClose}}
+	if w != nil {
+		desk = w.App().TitleButtons()
+	}
+	atStart := t.ButtonSide == ButtonsAtStart || t.ButtonSide == ButtonsAsDesktop && slices.Contains(desk.Left, window.TitleButtonClose)
+	var start, end []Widget
+	switch {
+	case !t.ownButtons && t.Buttons == nil && t.ButtonSide == ButtonsAsDesktop:
+		start, end = t.standard(desk.Left), t.standard(desk.Right)
+	case t.ownButtons && atStart:
+		start = t.own
+	case t.ownButtons:
+		end = t.own
+	case atStart:
+		start = t.chosen(window.TitleButtonClose, window.TitleButtonMinimize, window.TitleButtonMaximize)
+	default:
+		end = t.chosen(window.TitleButtonMinimize, window.TitleButtonMaximize, window.TitleButtonClose)
+	}
+	if !slices.Equal(t.startButtons.Children(), start) || !slices.Equal(t.buttons.Children(), end) {
+		t.startButtons.SetChildren(start...)
+		t.buttons.SetChildren(end...)
+	}
+}
+
+// chosen returns the bar's own buttons for those of order that Buttons names,
+// or for all of them.
+func (t *TitleBar) chosen(order ...window.TitleButton) []Widget {
+	if t.Buttons != nil {
+		order = slices.DeleteFunc(order, func(b window.TitleButton) bool { return !slices.Contains(t.Buttons, b) })
+	}
+	return t.standard(order)
+}
+
+// standard returns the bar's own buttons for those of the desktop.
+func (t *TitleBar) standard(bs []window.TitleButton) (out []Widget) {
+	for _, b := range bs {
+		switch b {
+		case window.TitleButtonMinimize:
+			out = append(out, t.minimize)
+		case window.TitleButtonMaximize:
+			out = append(out, t.max)
+		case window.TitleButtonClose:
+			out = append(out, t.close)
+		}
+	}
+	return out
+}
+
+// rebuild sets the Flex's children: the macOS gap, the window buttons at the
+// start, the items, the gap for the other end and the window buttons there.
 func (t *TitleBar) rebuild() {
-	kids := append([]Widget{t.lead}, t.items...)
+	kids := append([]Widget{t.lead, t.startButtons}, t.items...)
 	t.Flex.SetChildren(append(kids, t.trail, t.buttons)...)
 }
 
@@ -145,7 +292,12 @@ func (t *TitleBar) syncWindow() {
 	if w != nil {
 		sys = w.SystemButtons()
 	}
-	t.buttons.hidden = w == nil || sys.W > 0 || runtime.GOOS == "darwin"
+	t.placeButtons(w)
+	none := w == nil || sys.W > 0 || runtime.GOOS == "darwin"
+	t.startButtons.hidden = none || len(t.startButtons.Children()) == 0
+	t.buttons.hidden = none || len(t.buttons.Children()) == 0
+	t.lead.hidden = !t.startButtons.hidden // no gap before them
+	t.startButtons.Margin = Insets{Left: -min(t.Padding.Left, titleBarPad), Right: titleBarPad - t.gap()}
 	t.setRoom(sys)
 	t.syncMaximize()
 }
@@ -175,7 +327,8 @@ func (t *TitleBar) setRoom(sys gfx.Rect) {
 }
 
 // syncMaximize names the maximize button Restore while the window is
-// maximized, and Maximize otherwise. It runs on each layout, and the
+// maximized, and Maximize otherwise, and repaints an app's own one when
+// that changes. It runs on each layout, and the
 // Root lays out again on a window.StateEvent.
 func (t *TitleBar) syncMaximize() {
 	if t.Root() == nil {
@@ -183,8 +336,16 @@ func (t *TitleBar) syncMaximize() {
 	}
 	s := stringsOf(t)
 	label := s.Maximize
-	if w := t.window(); w != nil && w.State().Maximized {
+	w := t.window()
+	maximized := w != nil && w.State().Maximized
+	if maximized {
 		label = s.Restore
+	}
+	if maximized != t.maximized {
+		t.maximized = maximized
+		if t.maximize != nil {
+			t.maximize.WidgetBase().Invalidate()
+		}
 	}
 	if t.max.Label != label || t.max.Tooltip != label {
 		t.max.Label, t.max.Tooltip = label, label
@@ -204,6 +365,7 @@ func (t *TitleBar) Measure(c Constraints) Size {
 func (t *TitleBar) Arrange() {
 	t.syncWindow()
 	t.Flex.Arrange()
+	t.buttonsToEnd()
 	w := t.window()
 	if w == nil {
 		return
@@ -211,10 +373,12 @@ func (t *TitleBar) Arrange() {
 	z := t.Root().zoom()
 	win := func(r gfx.Rect) gfx.Rect { return gfx.Rect{X: r.X * z, Y: r.Y * z, W: r.W * z, H: r.H * z} }
 	areas := []window.TitleBarArea{{Rect: win(t.WindowRect()), Part: window.TitleBarDrag}}
-	items := t.Children()
-	if !t.buttons.hidden {
-		t.buttons.Arrange() // place the buttons now, to read their rectangles
-		items = append(items[:len(items)-1:len(items)-1], t.minimize, t.max, t.close)
+	items := append([]Widget(nil), t.items...)
+	for _, bs := range []*Flex{t.startButtons, t.buttons} {
+		if !bs.hidden {
+			bs.Arrange() // place the buttons now, to read their rectangles
+			items = append(items, bs.Children()...)
+		}
 	}
 	for _, it := range items {
 		switch it.(type) {
@@ -225,7 +389,7 @@ func (t *TitleBar) Arrange() {
 			continue
 		}
 		part := window.TitleBarClient
-		if it == Widget(t.max) {
+		if it == t.maximize {
 			part = window.TitleBarMaximize
 		}
 		areas = append(areas, window.TitleBarArea{Rect: win(it.WidgetBase().WindowRect()), Part: part})
@@ -233,6 +397,31 @@ func (t *TitleBar) Arrange() {
 	t.areas = areas
 	t.Root().titleBar = t
 	t.publishAreas()
+}
+
+// buttonsToEnd moves the window buttons from beside the last item to the
+// end of the bar, in a bar where nothing takes up the free room: no
+// visible item grows, and Justify and Wrap are not set.
+func (t *TitleBar) buttonsToEnd() {
+	if t.buttons.hidden || t.Justify != JustifyStart || t.Wrap {
+		return
+	}
+	for _, it := range t.items {
+		if b := it.WidgetBase(); !b.hidden && b.Grow > 0 {
+			return
+		}
+	}
+	inner := t.Padding.Shrink(t.Bounds())
+	was := t.buttons.rect
+	r := was
+	r.X = inner.X + inner.W - r.W
+	if t.rtl() {
+		r = mirrorX(r, t.rect.W)
+		r.X = min(r.X, was.X) // a bar too narrow for its items stays as it is
+	} else {
+		r.X = max(r.X, was.X)
+	}
+	t.buttons.SetRect(r)
 }
 
 // publishAreas gives the window the bar's areas, then, as

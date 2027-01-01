@@ -3,6 +3,7 @@ package outlinetext
 import (
 	"math"
 	"math/rand"
+	"slices"
 	"sort"
 	"testing"
 
@@ -76,10 +77,128 @@ func (b *bitmap) refFill(rings [][]drawing.Point, evenOdd bool) {
 			if i1 > b.w {
 				i1 = b.w
 			}
-			row := b.bits[j*b.w:]
 			for i := i0; i < i1; i++ {
-				row[i] = true
+				b.row(j)[i/64] |= 1 << (i % 64)
 			}
+		}
+	}
+}
+
+// pixel is pixel k, counted row by row.
+func (b *bitmap) pixel(k int) bool { return b.has(k%b.w, k/b.w) }
+
+func (b *bitmap) pixels() []bool {
+	out := make([]bool, b.w*b.h)
+	for k := range out {
+		out[k] = b.pixel(k)
+	}
+	return out
+}
+
+// refDilate is dilate, pixel by pixel.
+func (b *bitmap) refDilate() *bitmap {
+	d := *b
+	d.blank()
+	for j := range b.h {
+		for i := range b.w {
+			for y := max(j-1, 0); y <= min(j+1, b.h-1); y++ {
+				for x := max(i-1, 0); x <= min(i+1, b.w-1); x++ {
+					if b.has(x, y) {
+						d.row(j)[i/64] |= 1 << (i % 64)
+					}
+				}
+			}
+		}
+	}
+	return &d
+}
+
+// refErode is erode, pixel by pixel.
+func (b *bitmap) refErode() *bitmap {
+	d := *b
+	d.blank()
+	for j := 1; j < b.h-1; j++ {
+		for i := 1; i < b.w-1; i++ {
+			all := true
+			for y := j - 1; y <= j+1; y++ {
+				for x := i - 1; x <= i+1; x++ {
+					all = all && b.has(x, y)
+				}
+			}
+			if all {
+				d.row(j)[i/64] |= 1 << (i % 64)
+			}
+		}
+	}
+	return &d
+}
+
+// refCounters is counters by flooding every patch of paper.
+func (b *bitmap) refCounters(minArea int) []pixBox {
+	seen := b.pixels()
+	var out []pixBox
+	for k0 := range seen {
+		if seen[k0] {
+			continue
+		}
+		seen[k0] = true
+		area, open, box := 0, false, pixBox{b.w, b.h, -1, -1}
+		for stack := []int{k0}; len(stack) > 0; {
+			k := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			area++
+			i, j := k%b.w, k/b.w
+			box = pixBox{min(box.i0, i), min(box.j0, j), max(box.i1, i), max(box.j1, j)}
+			open = open || i == 0 || j == 0 || i == b.w-1 || j == b.h-1
+			for _, q := range [4][2]int{{i - 1, j}, {i + 1, j}, {i, j - 1}, {i, j + 1}} {
+				if m := q[1]*b.w + q[0]; q[0] >= 0 && q[1] >= 0 && q[0] < b.w && q[1] < b.h && !seen[m] {
+					seen[m] = true
+					stack = append(stack, m)
+				}
+			}
+		}
+		if !open && area >= minArea {
+			out = append(out, box)
+		}
+	}
+	return out
+}
+
+// Whole words at once do what pixel by pixel does, whatever the width.
+func TestBitmapMatchesReference(t *testing.T) {
+	rnd := rand.New(rand.NewSource(5))
+	for iter := range 600 {
+		b := &bitmap{w: 1 + rnd.Intn(140), h: 1 + rnd.Intn(40), px: 1}
+		b.blank()
+		ref := make([]bool, b.w*b.h)
+		for range rnd.Intn(1 + b.w*b.h/4) {
+			i, j := rnd.Intn(b.w), rnd.Intn(b.h)
+			n := min(b.w-i, 1+rnd.Intn(1+rnd.Intn(80)))
+			setSpan(b.row(j), i, i+n)
+			for x := range n {
+				ref[j*b.w+i+x] = true
+			}
+		}
+		if !slices.Equal(b.pixels(), ref) {
+			t.Fatalf("iter %d: spans differ", iter)
+		}
+		n := 0
+		for _, v := range ref {
+			if v {
+				n++
+			}
+		}
+		if b.count() != n {
+			t.Fatalf("iter %d: %d pixels, want %d", iter, b.count(), n)
+		}
+		if !slices.Equal(b.dilate().bits, b.refDilate().bits) {
+			t.Fatalf("iter %d: dilate differs", iter)
+		}
+		if !slices.Equal(b.erode().bits, b.refErode().bits) {
+			t.Fatalf("iter %d: erode differs", iter)
+		}
+		if got, want := b.counters(2), b.refCounters(2); !slices.Equal(got, want) {
+			t.Fatalf("iter %d: counters %v, want %v", iter, got, want)
 		}
 	}
 }
@@ -87,7 +206,7 @@ func (b *bitmap) refFill(rings [][]drawing.Point, evenOdd bool) {
 func (s *scorer) refScoreAt(ps []placed) float64 {
 	em := s.em
 	b := *s.win
-	b.bits = make([]bool, len(s.win.bits))
+	b.blank()
 	var rings [][]drawing.Point
 	for _, pl := range ps {
 		for _, rg := range pl.t.rings {
@@ -99,17 +218,17 @@ func (s *scorer) refScoreAt(ps []placed) float64 {
 		}
 	}
 	b.refFill(rings, false)
-	db := b.dilate()
+	db := b.refDilate()
 	nb, mb, ma, in, un := 0, 0, 0, 0, 0
-	for i, v := range b.bits {
-		a := s.win.bits[i]
+	for i, v := range b.pixels() {
+		a := s.win.pixel(i)
 		if v {
 			nb++
-			if s.dil.bits[i] {
+			if s.dil.pixel(i) {
 				mb++
 			}
 		}
-		if a && db.bits[i] {
+		if a && db.pixel(i) {
 			ma++
 		}
 		if a && v {
@@ -173,6 +292,15 @@ func TestScoreAtMatchesReference(t *testing.T) {
 			if k%2 == 1 {
 				ps = append(ps, placed{f.glyphs[rnd.Intn(len(f.glyphs))], ps[0].ox + (0.3+rnd.Float64())*em})
 			}
+			if k%4 == 3 { // drawn the other way round: where both are, their windings cancel
+				back := *ps[1].t
+				back.rings = slices.Clone(back.rings)
+				for i, r := range back.rings {
+					back.rings[i] = slices.Clone(r)
+					slices.Reverse(back.rings[i])
+				}
+				ps[1].t = &back
+			}
 			got, want := sc.scoreAt(ps), sc.refScoreAt(ps)
 			if got != want {
 				t.Fatalf("iter %d/%d: scoreAt = %v, reference %v", iter, k, got, want)
@@ -182,19 +310,19 @@ func TestScoreAtMatchesReference(t *testing.T) {
 }
 
 func refTolerantScore(a, b *bitmap) float64 {
-	da, db := a.dilate(), b.dilate()
+	da, db := a.refDilate(), b.refDilate()
 	na, nb, ma, mb, in, un := 0, 0, 0, 0, 0, 0
-	for i, v := range a.bits {
-		w := b.bits[i]
+	for i, v := range a.pixels() {
+		w := b.pixel(i)
 		if v {
 			na++
-			if db.bits[i] {
+			if db.pixel(i) {
 				ma++
 			}
 		}
 		if w {
 			nb++
-			if da.bits[i] {
+			if da.pixel(i) {
 				mb++
 			}
 		}
@@ -232,8 +360,8 @@ func TestFillMatchesReference(t *testing.T) {
 			b := newBitmap(0, 0, 20, 20, 0.5)
 			a.fill(rings, eo)
 			b.refFill(rings, eo)
-			for i := range a.bits {
-				if a.bits[i] != b.bits[i] {
+			for i := range a.w * a.h {
+				if a.pixel(i) != b.pixel(i) {
 					t.Fatalf("iter %d evenOdd %v: pixel %d differs", iter, eo, i)
 				}
 			}
@@ -261,7 +389,7 @@ func BenchmarkSplitPair(b *testing.B) {
 	r := &rec{opt: Options{MaxPairSolidity: 1}} // a convex blob: keep the pair search
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		r.splitPair(sc, f)
+		r.splitPair(sc, f, false, nil)
 	}
 }
 
@@ -273,7 +401,7 @@ func refPlace(c *framed, t *template, em, x, base float64) float64 {
 	px := em / 28
 	b0 := newBitmap(math.Min(c.x0, tx0)-px, math.Min(c.y0, ty0)-px, math.Max(c.x1, tx1)+px, math.Max(c.y1, ty1)+px, px)
 	b1 := *b0
-	b1.bits = make([]bool, len(b0.bits))
+	b1.blank()
 	b0.refFill(c.rings, true)
 	rings := make([][]drawing.Point, len(t.rings))
 	for i, rg := range t.rings {

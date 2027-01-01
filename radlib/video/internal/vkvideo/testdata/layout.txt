@@ -1,0 +1,1336 @@
+struct VkExtent2D 8
+field width 0 4
+field height 4 4
+struct VkOffset2D 8
+field x 0 4
+field y 4 4
+struct VkExtent3D 12
+field width 0 4
+field height 4 4
+field depth 8 4
+struct VkOffset3D 12
+field x 0 4
+field y 4 4
+field z 8 4
+struct VkApplicationInfo 48
+type 0
+field sType 0 4
+field pNext 8 8
+field pApplicationName 16 8
+field applicationVersion 24 4
+field pEngineName 32 8
+field engineVersion 40 4
+field apiVersion 44 4
+struct VkInstanceCreateInfo 64
+type 1
+field sType 0 4
+field pNext 8 8
+field flags 16 4
+field pApplicationInfo 24 8
+field enabledLayerCount 32 4
+field ppEnabledLayerNames 40 8
+field enabledExtensionCount 48 4
+field ppEnabledExtensionNames 56 8
+struct VkExtensionProperties 260
+field extensionName 0 256
+field specVersion 256 4
+struct VkPhysicalDeviceDriverProperties 536
+type 1000196000
+field sType 0 4
+field pNext 8 8
+field driverID 16 4
+field driverName 20 256
+field driverInfo 276 256
+field conformanceVersion 532 4
+struct VkConformanceVersion 4
+field major 0 1
+field minor 1 1
+field subminor 2 1
+field patch 3 1
+struct VkPhysicalDeviceVulkan12Features 208
+type 51
+field sType 0 4
+field pNext 8 8
+field samplerMirrorClampToEdge 16 4
+field drawIndirectCount 20 4
+field storageBuffer8BitAccess 24 4
+field uniformAndStorageBuffer8BitAccess 28 4
+field storagePushConstant8 32 4
+field shaderBufferInt64Atomics 36 4
+field shaderSharedInt64Atomics 40 4
+field shaderFloat16 44 4
+field shaderInt8 48 4
+field descriptorIndexing 52 4
+field shaderInputAttachmentArrayDynamicIndexing 56 4
+field shaderUniformTexelBufferArrayDynamicIndexing 60 4
+field shaderStorageTexelBufferArrayDynamicIndexing 64 4
+field shaderUniformBufferArrayNonUniformIndexing 68 4
+field shaderSampledImageArrayNonUniformIndexing 72 4
+field shaderStorageBufferArrayNonUniformIndexing 76 4
+field shaderStorageImageArrayNonUniformIndexing 80 4
+field shaderInputAttachmentArrayNonUniformIndexing 84 4
+field shaderUniformTexelBufferArrayNonUniformIndexing 88 4
+field shaderStorageTexelBufferArrayNonUniformIndexing 92 4
+field descriptorBindingUniformBufferUpdateAfterBind 96 4
+field descriptorBindingSampledImageUpdateAfterBind 100 4
+field descriptorBindingStorageImageUpdateAfterBind 104 4
+field descriptorBindingStorageBufferUpdateAfterBind 108 4
+field descriptorBindingUniformTexelBufferUpdateAfterBind 112 4
+field descriptorBindingStorageTexelBufferUpdateAfterBind 116 4
+field descriptorBindingUpdateUnusedWhilePending 120 4
+field descriptorBindingPartiallyBound 124 4
+field descriptorBindingVariableDescriptorCount 128 4
+field runtimeDescriptorArray 132 4
+field samplerFilterMinmax 136 4
+field scalarBlockLayout 140 4
+field imagelessFramebuffer 144 4
+field uniformBufferStandardLayout 148 4
+field shaderSubgroupExtendedTypes 152 4
+field separateDepthStencilLayouts 156 4
+field hostQueryReset 160 4
+field timelineSemaphore 164 4
+field bufferDeviceAddress 168 4
+field bufferDeviceAddressCaptureReplay 172 4
+field bufferDeviceAddressMultiDevice 176 4
+field vulkanMemoryModel 180 4
+field vulkanMemoryModelDeviceScope 184 4
+field vulkanMemoryModelAvailabilityVisibilityChains 188 4
+field shaderOutputViewportIndex 192 4
+field shaderOutputLayer 196 4
+field subgroupBroadcastDynamicId 200 4
+struct VkPhysicalDeviceVulkan13Features 80
+type 53
+field sType 0 4
+field pNext 8 8
+field robustImageAccess 16 4
+field inlineUniformBlock 20 4
+field descriptorBindingInlineUniformBlockUpdateAfterBind 24 4
+field pipelineCreationCacheControl 28 4
+field privateData 32 4
+field shaderDemoteToHelperInvocation 36 4
+field shaderTerminateInvocation 40 4
+field subgroupSizeControl 44 4
+field computeFullSubgroups 48 4
+field synchronization2 52 4
+field textureCompressionASTC_HDR 56 4
+field shaderZeroInitializeWorkgroupMemory 60 4
+field dynamicRendering 64 4
+field shaderIntegerDotProduct 68 4
+field maintenance4 72 4
+struct VkPhysicalDeviceVideoDecodeVP9FeaturesKHR 24
+type 1000514000
+field sType 0 4
+field pNext 8 8
+field videoDecodeVP9 16 4
+struct VkQueueFamilyProperties2 40
+type 1000059005
+field sType 0 4
+field pNext 8 8
+field queueFamilyProperties 16 24
+struct VkQueueFamilyProperties 24
+field queueFlags 0 4
+field queueCount 4 4
+field timestampValidBits 8 4
+field minImageTransferGranularity 12 12
+struct VkQueueFamilyVideoPropertiesKHR 24
+type 1000023012
+field sType 0 4
+field pNext 8 8
+field videoCodecOperations 16 4
+struct VkQueueFamilyQueryResultStatusPropertiesKHR 24
+type 1000023016
+field sType 0 4
+field pNext 8 8
+field queryResultStatusSupport 16 4
+struct VkPhysicalDeviceMemoryProperties 520
+field memoryTypeCount 0 4
+field memoryTypes 4 256
+field memoryHeapCount 260 4
+field memoryHeaps 264 256
+struct VkMemoryType 8
+field propertyFlags 0 4
+field heapIndex 4 4
+struct VkMemoryHeap 16
+field size 0 8
+field flags 8 4
+struct VkPhysicalDeviceExternalMemoryHostPropertiesEXT 24
+type 1000178002
+field sType 0 4
+field pNext 8 8
+field minImportedHostPointerAlignment 16 8
+struct VkMemoryHostPointerPropertiesEXT 24
+type 1000178001
+field sType 0 4
+field pNext 8 8
+field memoryTypeBits 16 4
+struct VkImportMemoryHostPointerInfoEXT 32
+type 1000178000
+field sType 0 4
+field pNext 8 8
+field handleType 16 4
+field pHostPointer 24 8
+struct VkExternalMemoryBufferCreateInfo 24
+type 1000072000
+field sType 0 4
+field pNext 8 8
+field handleTypes 16 4
+struct VkExternalMemoryImageCreateInfo 24
+type 1000072001
+field sType 0 4
+field pNext 8 8
+field handleTypes 16 4
+struct VkExportMemoryAllocateInfo 24
+type 1000072002
+field sType 0 4
+field pNext 8 8
+field handleTypes 16 4
+struct VkMemoryDedicatedAllocateInfo 32
+type 1000127001
+field sType 0 4
+field pNext 8 8
+field image 16 8
+field buffer 24 8
+struct VkMemoryGetFdInfoKHR 32
+type 1000074002
+field sType 0 4
+field pNext 8 8
+field memory 16 8
+field handleType 24 4
+struct VkPhysicalDeviceIDProperties 64
+type 1000071004
+field sType 0 4
+field pNext 8 8
+field deviceUUID 16 16
+field driverUUID 32 16
+field deviceLUID 48 8
+field deviceNodeMask 56 4
+field deviceLUIDValid 60 4
+struct VkPhysicalDeviceImageFormatInfo2 40
+type 1000059004
+field sType 0 4
+field pNext 8 8
+field format 16 4
+field type 20 4
+field tiling 24 4
+field usage 28 4
+field flags 32 4
+struct VkPhysicalDeviceExternalImageFormatInfo 24
+type 1000071000
+field sType 0 4
+field pNext 8 8
+field handleType 16 4
+struct VkImageFormatProperties 32
+field maxExtent 0 12
+field maxMipLevels 12 4
+field maxArrayLayers 16 4
+field sampleCounts 20 4
+field maxResourceSize 24 8
+struct VkImageFormatProperties2 48
+type 1000059003
+field sType 0 4
+field pNext 8 8
+field imageFormatProperties 16 32
+struct VkExternalMemoryProperties 12
+field externalMemoryFeatures 0 4
+field exportFromImportedHandleTypes 4 4
+field compatibleHandleTypes 8 4
+struct VkExternalImageFormatProperties 32
+type 1000071001
+field sType 0 4
+field pNext 8 8
+field externalMemoryProperties 16 12
+struct VkImageCopy 68
+field srcSubresource 0 16
+field srcOffset 16 12
+field dstSubresource 28 16
+field dstOffset 44 12
+field extent 56 12
+struct VkDeviceQueueCreateInfo 40
+type 2
+field sType 0 4
+field pNext 8 8
+field flags 16 4
+field queueFamilyIndex 20 4
+field queueCount 24 4
+field pQueuePriorities 32 8
+struct VkDeviceCreateInfo 72
+type 3
+field sType 0 4
+field pNext 8 8
+field flags 16 4
+field queueCreateInfoCount 20 4
+field pQueueCreateInfos 24 8
+field enabledLayerCount 32 4
+field ppEnabledLayerNames 40 8
+field enabledExtensionCount 48 4
+field ppEnabledExtensionNames 56 8
+field pEnabledFeatures 64 8
+struct VkImageCreateInfo 88
+type 14
+field sType 0 4
+field pNext 8 8
+field flags 16 4
+field imageType 20 4
+field format 24 4
+field extent 28 12
+field mipLevels 40 4
+field arrayLayers 44 4
+field samples 48 4
+field tiling 52 4
+field usage 56 4
+field sharingMode 60 4
+field queueFamilyIndexCount 64 4
+field pQueueFamilyIndices 72 8
+field initialLayout 80 4
+struct VkImageViewCreateInfo 80
+type 15
+field sType 0 4
+field pNext 8 8
+field flags 16 4
+field image 24 8
+field viewType 32 4
+field format 36 4
+field components 40 16
+field subresourceRange 56 20
+struct VkComponentMapping 16
+field r 0 4
+field g 4 4
+field b 8 4
+field a 12 4
+struct VkImageSubresourceRange 20
+field aspectMask 0 4
+field baseMipLevel 4 4
+field levelCount 8 4
+field baseArrayLayer 12 4
+field layerCount 16 4
+struct VkMemoryRequirements 24
+field size 0 8
+field alignment 8 8
+field memoryTypeBits 16 4
+struct VkMemoryAllocateInfo 32
+type 5
+field sType 0 4
+field pNext 8 8
+field allocationSize 16 8
+field memoryTypeIndex 24 4
+struct VkBufferCreateInfo 56
+type 12
+field sType 0 4
+field pNext 8 8
+field flags 16 4
+field size 24 8
+field usage 32 4
+field sharingMode 36 4
+field queueFamilyIndexCount 40 4
+field pQueueFamilyIndices 48 8
+struct VkCommandPoolCreateInfo 24
+type 39
+field sType 0 4
+field pNext 8 8
+field flags 16 4
+field queueFamilyIndex 20 4
+struct VkCommandBufferAllocateInfo 32
+type 40
+field sType 0 4
+field pNext 8 8
+field commandPool 16 8
+field level 24 4
+field commandBufferCount 28 4
+struct VkCommandBufferBeginInfo 32
+type 42
+field sType 0 4
+field pNext 8 8
+field flags 16 4
+field pInheritanceInfo 24 8
+struct VkSemaphoreCreateInfo 24
+type 9
+field sType 0 4
+field pNext 8 8
+field flags 16 4
+struct VkSemaphoreTypeCreateInfo 32
+type 1000207002
+field sType 0 4
+field pNext 8 8
+field semaphoreType 16 4
+field initialValue 24 8
+struct VkSemaphoreWaitInfo 40
+type 1000207004
+field sType 0 4
+field pNext 8 8
+field flags 16 4
+field semaphoreCount 20 4
+field pSemaphores 24 8
+field pValues 32 8
+struct VkQueryPoolCreateInfo 32
+type 11
+field sType 0 4
+field pNext 8 8
+field flags 16 4
+field queryType 20 4
+field queryCount 24 4
+field pipelineStatistics 28 4
+struct VkImageMemoryBarrier2 96
+type 1000314002
+field sType 0 4
+field pNext 8 8
+field srcStageMask 16 8
+field srcAccessMask 24 8
+field dstStageMask 32 8
+field dstAccessMask 40 8
+field oldLayout 48 4
+field newLayout 52 4
+field srcQueueFamilyIndex 56 4
+field dstQueueFamilyIndex 60 4
+field image 64 8
+field subresourceRange 72 20
+struct VkMemoryBarrier2 48
+type 1000314000
+field sType 0 4
+field pNext 8 8
+field srcStageMask 16 8
+field srcAccessMask 24 8
+field dstStageMask 32 8
+field dstAccessMask 40 8
+struct VkDependencyInfo 64
+type 1000314003
+field sType 0 4
+field pNext 8 8
+field dependencyFlags 16 4
+field memoryBarrierCount 20 4
+field pMemoryBarriers 24 8
+field bufferMemoryBarrierCount 32 4
+field pBufferMemoryBarriers 40 8
+field imageMemoryBarrierCount 48 4
+field pImageMemoryBarriers 56 8
+struct VkBufferImageCopy 56
+field bufferOffset 0 8
+field bufferRowLength 8 4
+field bufferImageHeight 12 4
+field imageSubresource 16 16
+field imageOffset 32 12
+field imageExtent 44 12
+struct VkImageSubresourceLayers 16
+field aspectMask 0 4
+field mipLevel 4 4
+field baseArrayLayer 8 4
+field layerCount 12 4
+struct VkSemaphoreSubmitInfo 48
+type 1000314005
+field sType 0 4
+field pNext 8 8
+field semaphore 16 8
+field value 24 8
+field stageMask 32 8
+field deviceIndex 40 4
+struct VkCommandBufferSubmitInfo 32
+type 1000314006
+field sType 0 4
+field pNext 8 8
+field commandBuffer 16 8
+field deviceMask 24 4
+struct VkSubmitInfo2 64
+type 1000314004
+field sType 0 4
+field pNext 8 8
+field flags 16 4
+field waitSemaphoreInfoCount 20 4
+field pWaitSemaphoreInfos 24 8
+field commandBufferInfoCount 32 4
+field pCommandBufferInfos 40 8
+field signalSemaphoreInfoCount 48 4
+field pSignalSemaphoreInfos 56 8
+struct VkVideoProfileInfoKHR 32
+type 1000023000
+field sType 0 4
+field pNext 8 8
+field videoCodecOperation 16 4
+field chromaSubsampling 20 4
+field lumaBitDepth 24 4
+field chromaBitDepth 28 4
+struct VkVideoProfileListInfoKHR 32
+type 1000023013
+field sType 0 4
+field pNext 8 8
+field profileCount 16 4
+field pProfiles 24 8
+struct VkVideoCapabilitiesKHR 336
+type 1000023001
+field sType 0 4
+field pNext 8 8
+field flags 16 4
+field minBitstreamBufferOffsetAlignment 24 8
+field minBitstreamBufferSizeAlignment 32 8
+field pictureAccessGranularity 40 8
+field minCodedExtent 48 8
+field maxCodedExtent 56 8
+field maxDpbSlots 64 4
+field maxActiveReferencePictures 68 4
+field stdHeaderVersion 72 260
+struct VkVideoDecodeCapabilitiesKHR 24
+type 1000024001
+field sType 0 4
+field pNext 8 8
+field flags 16 4
+struct VkPhysicalDeviceVideoFormatInfoKHR 24
+type 1000023014
+field sType 0 4
+field pNext 8 8
+field imageUsage 16 4
+struct VkVideoFormatPropertiesKHR 56
+type 1000023015
+field sType 0 4
+field pNext 8 8
+field format 16 4
+field componentMapping 20 16
+field imageCreateFlags 36 4
+field imageType 40 4
+field imageTiling 44 4
+field imageUsageFlags 48 4
+struct VkVideoPictureResourceInfoKHR 48
+type 1000023002
+field sType 0 4
+field pNext 8 8
+field codedOffset 16 8
+field codedExtent 24 8
+field baseArrayLayer 32 4
+field imageViewBinding 40 8
+struct VkVideoReferenceSlotInfoKHR 32
+type 1000023011
+field sType 0 4
+field pNext 8 8
+field slotIndex 16 4
+field pPictureResource 24 8
+struct VkVideoSessionMemoryRequirementsKHR 48
+type 1000023003
+field sType 0 4
+field pNext 8 8
+field memoryBindIndex 16 4
+field memoryRequirements 24 24
+struct VkBindVideoSessionMemoryInfoKHR 48
+type 1000023004
+field sType 0 4
+field pNext 8 8
+field memoryBindIndex 16 4
+field memory 24 8
+field memoryOffset 32 8
+field memorySize 40 8
+struct VkVideoSessionCreateInfoKHR 64
+type 1000023005
+field sType 0 4
+field pNext 8 8
+field queueFamilyIndex 16 4
+field flags 20 4
+field pVideoProfile 24 8
+field pictureFormat 32 4
+field maxCodedExtent 36 8
+field referencePictureFormat 44 4
+field maxDpbSlots 48 4
+field maxActiveReferencePictures 52 4
+field pStdHeaderVersion 56 8
+struct VkVideoSessionParametersCreateInfoKHR 40
+type 1000023006
+field sType 0 4
+field pNext 8 8
+field flags 16 4
+field videoSessionParametersTemplate 24 8
+field videoSession 32 8
+struct VkVideoBeginCodingInfoKHR 56
+type 1000023008
+field sType 0 4
+field pNext 8 8
+field flags 16 4
+field videoSession 24 8
+field videoSessionParameters 32 8
+field referenceSlotCount 40 4
+field pReferenceSlots 48 8
+struct VkVideoEndCodingInfoKHR 24
+type 1000023009
+field sType 0 4
+field pNext 8 8
+field flags 16 4
+struct VkVideoCodingControlInfoKHR 24
+type 1000023010
+field sType 0 4
+field pNext 8 8
+field flags 16 4
+struct VkVideoDecodeInfoKHR 120
+type 1000024000
+field sType 0 4
+field pNext 8 8
+field flags 16 4
+field srcBuffer 24 8
+field srcBufferOffset 32 8
+field srcBufferRange 40 8
+field dstPictureResource 48 48
+field pSetupReferenceSlot 96 8
+field referenceSlotCount 104 4
+field pReferenceSlots 112 8
+struct VkVideoDecodeUsageInfoKHR 24
+type 1000024002
+field sType 0 4
+field pNext 8 8
+field videoUsageHints 16 4
+struct VkVideoDecodeH264ProfileInfoKHR 24
+type 1000040003
+field sType 0 4
+field pNext 8 8
+field stdProfileIdc 16 4
+field pictureLayout 20 4
+struct VkVideoDecodeH264CapabilitiesKHR 32
+type 1000040000
+field sType 0 4
+field pNext 8 8
+field maxLevelIdc 16 4
+field fieldOffsetGranularity 20 8
+struct VkVideoDecodeH264SessionParametersAddInfoKHR 48
+type 1000040005
+field sType 0 4
+field pNext 8 8
+field stdSPSCount 16 4
+field pStdSPSs 24 8
+field stdPPSCount 32 4
+field pStdPPSs 40 8
+struct VkVideoDecodeH264SessionParametersCreateInfoKHR 32
+type 1000040004
+field sType 0 4
+field pNext 8 8
+field maxStdSPSCount 16 4
+field maxStdPPSCount 20 4
+field pParametersAddInfo 24 8
+struct VkVideoDecodeH264PictureInfoKHR 40
+type 1000040001
+field sType 0 4
+field pNext 8 8
+field pStdPictureInfo 16 8
+field sliceCount 24 4
+field pSliceOffsets 32 8
+struct VkVideoDecodeH264DpbSlotInfoKHR 24
+type 1000040006
+field sType 0 4
+field pNext 8 8
+field pStdReferenceInfo 16 8
+struct StdVideoH264SequenceParameterSet 88
+field flags 0 4
+field profile_idc 4 4
+field level_idc 8 4
+field chroma_format_idc 12 4
+field seq_parameter_set_id 16 1
+field bit_depth_luma_minus8 17 1
+field bit_depth_chroma_minus8 18 1
+field log2_max_frame_num_minus4 19 1
+field pic_order_cnt_type 20 4
+field offset_for_non_ref_pic 24 4
+field offset_for_top_to_bottom_field 28 4
+field log2_max_pic_order_cnt_lsb_minus4 32 1
+field num_ref_frames_in_pic_order_cnt_cycle 33 1
+field max_num_ref_frames 34 1
+field pic_width_in_mbs_minus1 36 4
+field pic_height_in_map_units_minus1 40 4
+field frame_crop_left_offset 44 4
+field frame_crop_right_offset 48 4
+field frame_crop_top_offset 52 4
+field frame_crop_bottom_offset 56 4
+field pOffsetForRefFrame 64 8
+field pScalingLists 72 8
+field pSequenceParameterSetVui 80 8
+bit constraint_set0_flag
+bit constraint_set1_flag
+bit constraint_set2_flag
+bit constraint_set3_flag
+bit constraint_set4_flag
+bit constraint_set5_flag
+bit direct_8x8_inference_flag
+bit mb_adaptive_frame_field_flag
+bit frame_mbs_only_flag
+bit delta_pic_order_always_zero_flag
+bit separate_colour_plane_flag
+bit gaps_in_frame_num_value_allowed_flag
+bit qpprime_y_zero_transform_bypass_flag
+bit frame_cropping_flag
+bit seq_scaling_matrix_present_flag
+bit vui_parameters_present_flag
+struct StdVideoH264PictureParameterSet 24
+field flags 0 4
+field seq_parameter_set_id 4 1
+field pic_parameter_set_id 5 1
+field num_ref_idx_l0_default_active_minus1 6 1
+field num_ref_idx_l1_default_active_minus1 7 1
+field weighted_bipred_idc 8 4
+field pic_init_qp_minus26 12 1
+field pic_init_qs_minus26 13 1
+field chroma_qp_index_offset 14 1
+field second_chroma_qp_index_offset 15 1
+field pScalingLists 16 8
+bit transform_8x8_mode_flag
+bit redundant_pic_cnt_present_flag
+bit constrained_intra_pred_flag
+bit deblocking_filter_control_present_flag
+bit weighted_pred_flag
+bit bottom_field_pic_order_in_frame_present_flag
+bit entropy_coding_mode_flag
+bit pic_scaling_matrix_present_flag
+struct StdVideoDecodeH264PictureInfo 20
+field flags 0 4
+field seq_parameter_set_id 4 1
+field pic_parameter_set_id 5 1
+field frame_num 8 2
+field idr_pic_id 10 2
+field PicOrderCnt 12 8
+bit field_pic_flag
+bit is_intra
+bit IdrPicFlag
+bit bottom_field_flag
+bit is_reference
+bit complementary_field_pair
+struct StdVideoDecodeH264ReferenceInfo 16
+field flags 0 4
+field FrameNum 4 2
+field PicOrderCnt 8 8
+bit top_field_flag
+bit bottom_field_flag
+bit used_for_long_term_reference
+bit is_non_existing
+struct StdVideoH264ScalingLists 484
+field scaling_list_present_mask 0 2
+field use_default_scaling_matrix_mask 2 2
+field ScalingList4x4 4 96
+field ScalingList8x8 100 384
+struct StdVideoH264SequenceParameterSetVui 40
+field flags 0 4
+field aspect_ratio_idc 4 4
+field sar_width 8 2
+field sar_height 10 2
+field video_format 12 1
+field colour_primaries 13 1
+field transfer_characteristics 14 1
+field matrix_coefficients 15 1
+field num_units_in_tick 16 4
+field time_scale 20 4
+field max_num_reorder_frames 24 1
+field max_dec_frame_buffering 25 1
+field chroma_sample_loc_type_top_field 26 1
+field chroma_sample_loc_type_bottom_field 27 1
+field pHrdParameters 32 8
+bit aspect_ratio_info_present_flag
+bit overscan_info_present_flag
+bit overscan_appropriate_flag
+bit video_signal_type_present_flag
+bit video_full_range_flag
+bit color_description_present_flag
+bit chroma_loc_info_present_flag
+bit timing_info_present_flag
+bit fixed_frame_rate_flag
+bit bitstream_restriction_flag
+bit nal_hrd_parameters_present_flag
+bit vcl_hrd_parameters_present_flag
+struct VkVideoDecodeH265ProfileInfoKHR 24
+type 1000187003
+field sType 0 4
+field pNext 8 8
+field stdProfileIdc 16 4
+struct VkVideoDecodeH265CapabilitiesKHR 24
+type 1000187000
+field sType 0 4
+field pNext 8 8
+field maxLevelIdc 16 4
+struct VkVideoDecodeH265SessionParametersAddInfoKHR 64
+type 1000187002
+field sType 0 4
+field pNext 8 8
+field stdVPSCount 16 4
+field pStdVPSs 24 8
+field stdSPSCount 32 4
+field pStdSPSs 40 8
+field stdPPSCount 48 4
+field pStdPPSs 56 8
+struct VkVideoDecodeH265SessionParametersCreateInfoKHR 40
+type 1000187001
+field sType 0 4
+field pNext 8 8
+field maxStdVPSCount 16 4
+field maxStdSPSCount 20 4
+field maxStdPPSCount 24 4
+field pParametersAddInfo 32 8
+struct VkVideoDecodeH265PictureInfoKHR 40
+type 1000187004
+field sType 0 4
+field pNext 8 8
+field pStdPictureInfo 16 8
+field sliceSegmentCount 24 4
+field pSliceSegmentOffsets 32 8
+struct VkVideoDecodeH265DpbSlotInfoKHR 24
+type 1000187005
+field sType 0 4
+field pNext 8 8
+field pStdReferenceInfo 16 8
+struct StdVideoH265VideoParameterSet 48
+field flags 0 4
+field vps_video_parameter_set_id 4 1
+field vps_max_sub_layers_minus1 5 1
+field vps_num_units_in_tick 8 4
+field vps_time_scale 12 4
+field vps_num_ticks_poc_diff_one_minus1 16 4
+field pDecPicBufMgr 24 8
+field pHrdParameters 32 8
+field pProfileTierLevel 40 8
+bit vps_temporal_id_nesting_flag
+bit vps_sub_layer_ordering_info_present_flag
+bit vps_timing_info_present_flag
+bit vps_poc_proportional_to_timing_flag
+struct StdVideoH265SequenceParameterSet 112
+field flags 0 4
+field chroma_format_idc 4 4
+field pic_width_in_luma_samples 8 4
+field pic_height_in_luma_samples 12 4
+field sps_video_parameter_set_id 16 1
+field sps_max_sub_layers_minus1 17 1
+field sps_seq_parameter_set_id 18 1
+field bit_depth_luma_minus8 19 1
+field bit_depth_chroma_minus8 20 1
+field log2_max_pic_order_cnt_lsb_minus4 21 1
+field log2_min_luma_coding_block_size_minus3 22 1
+field log2_diff_max_min_luma_coding_block_size 23 1
+field log2_min_luma_transform_block_size_minus2 24 1
+field log2_diff_max_min_luma_transform_block_size 25 1
+field max_transform_hierarchy_depth_inter 26 1
+field max_transform_hierarchy_depth_intra 27 1
+field num_short_term_ref_pic_sets 28 1
+field num_long_term_ref_pics_sps 29 1
+field pcm_sample_bit_depth_luma_minus1 30 1
+field pcm_sample_bit_depth_chroma_minus1 31 1
+field log2_min_pcm_luma_coding_block_size_minus3 32 1
+field log2_diff_max_min_pcm_luma_coding_block_size 33 1
+field palette_max_size 36 1
+field delta_palette_max_predictor_size 37 1
+field motion_vector_resolution_control_idc 38 1
+field sps_num_palette_predictor_initializers_minus1 39 1
+field conf_win_left_offset 40 4
+field conf_win_right_offset 44 4
+field conf_win_top_offset 48 4
+field conf_win_bottom_offset 52 4
+field pProfileTierLevel 56 8
+field pDecPicBufMgr 64 8
+field pScalingLists 72 8
+field pShortTermRefPicSet 80 8
+field pLongTermRefPicsSps 88 8
+field pSequenceParameterSetVui 96 8
+field pPredictorPaletteEntries 104 8
+bit sps_temporal_id_nesting_flag
+bit separate_colour_plane_flag
+bit conformance_window_flag
+bit sps_sub_layer_ordering_info_present_flag
+bit scaling_list_enabled_flag
+bit sps_scaling_list_data_present_flag
+bit amp_enabled_flag
+bit sample_adaptive_offset_enabled_flag
+bit pcm_enabled_flag
+bit pcm_loop_filter_disabled_flag
+bit long_term_ref_pics_present_flag
+bit sps_temporal_mvp_enabled_flag
+bit strong_intra_smoothing_enabled_flag
+bit vui_parameters_present_flag
+bit sps_extension_present_flag
+bit sps_range_extension_flag
+bit transform_skip_rotation_enabled_flag
+bit transform_skip_context_enabled_flag
+bit implicit_rdpcm_enabled_flag
+bit explicit_rdpcm_enabled_flag
+bit extended_precision_processing_flag
+bit intra_smoothing_disabled_flag
+bit high_precision_offsets_enabled_flag
+bit persistent_rice_adaptation_enabled_flag
+bit cabac_bypass_alignment_enabled_flag
+bit sps_scc_extension_flag
+bit sps_curr_pic_ref_enabled_flag
+bit palette_mode_enabled_flag
+bit sps_palette_predictor_initializers_present_flag
+bit intra_boundary_filtering_disabled_flag
+struct StdVideoH265PictureParameterSet 144
+field flags 0 4
+field pps_pic_parameter_set_id 4 1
+field pps_seq_parameter_set_id 5 1
+field sps_video_parameter_set_id 6 1
+field num_extra_slice_header_bits 7 1
+field num_ref_idx_l0_default_active_minus1 8 1
+field num_ref_idx_l1_default_active_minus1 9 1
+field init_qp_minus26 10 1
+field diff_cu_qp_delta_depth 11 1
+field pps_cb_qp_offset 12 1
+field pps_cr_qp_offset 13 1
+field pps_beta_offset_div2 14 1
+field pps_tc_offset_div2 15 1
+field log2_parallel_merge_level_minus2 16 1
+field log2_max_transform_skip_block_size_minus2 17 1
+field diff_cu_chroma_qp_offset_depth 18 1
+field chroma_qp_offset_list_len_minus1 19 1
+field cb_qp_offset_list 20 6
+field cr_qp_offset_list 26 6
+field log2_sao_offset_scale_luma 32 1
+field log2_sao_offset_scale_chroma 33 1
+field pps_act_y_qp_offset_plus5 34 1
+field pps_act_cb_qp_offset_plus5 35 1
+field pps_act_cr_qp_offset_plus3 36 1
+field pps_num_palette_predictor_initializers 37 1
+field luma_bit_depth_entry_minus8 38 1
+field chroma_bit_depth_entry_minus8 39 1
+field num_tile_columns_minus1 40 1
+field num_tile_rows_minus1 41 1
+field column_width_minus1 44 38
+field row_height_minus1 82 42
+field pScalingLists 128 8
+field pPredictorPaletteEntries 136 8
+bit dependent_slice_segments_enabled_flag
+bit output_flag_present_flag
+bit sign_data_hiding_enabled_flag
+bit cabac_init_present_flag
+bit constrained_intra_pred_flag
+bit transform_skip_enabled_flag
+bit cu_qp_delta_enabled_flag
+bit pps_slice_chroma_qp_offsets_present_flag
+bit weighted_pred_flag
+bit weighted_bipred_flag
+bit transquant_bypass_enabled_flag
+bit tiles_enabled_flag
+bit entropy_coding_sync_enabled_flag
+bit uniform_spacing_flag
+bit loop_filter_across_tiles_enabled_flag
+bit pps_loop_filter_across_slices_enabled_flag
+bit deblocking_filter_control_present_flag
+bit deblocking_filter_override_enabled_flag
+bit pps_deblocking_filter_disabled_flag
+bit pps_scaling_list_data_present_flag
+bit lists_modification_present_flag
+bit slice_segment_header_extension_present_flag
+bit pps_extension_present_flag
+bit cross_component_prediction_enabled_flag
+bit chroma_qp_offset_list_enabled_flag
+bit pps_curr_pic_ref_enabled_flag
+bit residual_adaptive_colour_transform_enabled_flag
+bit pps_slice_act_qp_offsets_present_flag
+bit pps_palette_predictor_initializers_present_flag
+bit monochrome_palette_flag
+bit pps_range_extension_flag
+struct StdVideoDecodeH265PictureInfo 40
+field flags 0 4
+field sps_video_parameter_set_id 4 1
+field pps_seq_parameter_set_id 5 1
+field pps_pic_parameter_set_id 6 1
+field NumDeltaPocsOfRefRpsIdx 7 1
+field PicOrderCntVal 8 4
+field NumBitsForSTRefPicSetInSlice 12 2
+field RefPicSetStCurrBefore 16 8
+field RefPicSetStCurrAfter 24 8
+field RefPicSetLtCurr 32 8
+bit IrapPicFlag
+bit IdrPicFlag
+bit IsReference
+bit short_term_ref_pic_set_sps_flag
+struct StdVideoDecodeH265ReferenceInfo 8
+field flags 0 4
+field PicOrderCntVal 4 4
+bit used_for_long_term_reference
+bit unused_for_reference
+struct StdVideoH265ScalingLists 1000
+field ScalingList4x4 0 96
+field ScalingList8x8 96 384
+field ScalingList16x16 480 384
+field ScalingList32x32 864 128
+field ScalingListDCCoef16x16 992 6
+field ScalingListDCCoef32x32 998 2
+struct StdVideoH265DecPicBufMgr 44
+field max_latency_increase_plus1 0 28
+field max_dec_pic_buffering_minus1 28 7
+field max_num_reorder_pics 35 7
+struct StdVideoH265ProfileTierLevel 12
+field flags 0 4
+field general_profile_idc 4 4
+field general_level_idc 8 4
+bit general_tier_flag
+bit general_progressive_source_flag
+bit general_interlaced_source_flag
+bit general_non_packed_constraint_flag
+bit general_frame_only_constraint_flag
+struct StdVideoH265ShortTermRefPicSet 88
+field flags 0 4
+field delta_idx_minus1 4 4
+field use_delta_flag 8 2
+field abs_delta_rps_minus1 10 2
+field used_by_curr_pic_flag 12 2
+field used_by_curr_pic_s0_flag 14 2
+field used_by_curr_pic_s1_flag 16 2
+field num_negative_pics 22 1
+field num_positive_pics 23 1
+field delta_poc_s0_minus1 24 32
+field delta_poc_s1_minus1 56 32
+bit inter_ref_pic_set_prediction_flag
+bit delta_rps_sign
+struct StdVideoH265LongTermRefPicsSps 132
+field used_by_curr_pic_lt_sps_flag 0 4
+field lt_ref_pic_poc_lsb_sps 4 128
+struct StdVideoH265PredictorPaletteEntries 768
+field PredictorPaletteEntries 0 768
+struct VkVideoDecodeAV1ProfileInfoKHR 24
+type 1000512003
+field sType 0 4
+field pNext 8 8
+field stdProfile 16 4
+field filmGrainSupport 20 4
+struct VkVideoDecodeAV1CapabilitiesKHR 24
+type 1000512000
+field sType 0 4
+field pNext 8 8
+field maxLevel 16 4
+struct VkVideoDecodeAV1SessionParametersCreateInfoKHR 24
+type 1000512004
+field sType 0 4
+field pNext 8 8
+field pStdSequenceHeader 16 8
+struct VkVideoDecodeAV1PictureInfoKHR 80
+type 1000512001
+field sType 0 4
+field pNext 8 8
+field pStdPictureInfo 16 8
+field referenceNameSlotIndices 24 28
+field frameHeaderOffset 52 4
+field tileCount 56 4
+field pTileOffsets 64 8
+field pTileSizes 72 8
+struct VkVideoDecodeAV1DpbSlotInfoKHR 24
+type 1000512005
+field sType 0 4
+field pNext 8 8
+field pStdReferenceInfo 16 8
+struct StdVideoAV1SequenceHeader 40
+field flags 0 4
+field seq_profile 4 4
+field frame_width_bits_minus_1 8 1
+field frame_height_bits_minus_1 9 1
+field max_frame_width_minus_1 10 2
+field max_frame_height_minus_1 12 2
+field delta_frame_id_length_minus_2 14 1
+field additional_frame_id_length_minus_1 15 1
+field order_hint_bits_minus_1 16 1
+field seq_force_integer_mv 17 1
+field seq_force_screen_content_tools 18 1
+field pColorConfig 24 8
+field pTimingInfo 32 8
+bit still_picture
+bit reduced_still_picture_header
+bit use_128x128_superblock
+bit enable_filter_intra
+bit enable_intra_edge_filter
+bit enable_interintra_compound
+bit enable_masked_compound
+bit enable_warped_motion
+bit enable_dual_filter
+bit enable_order_hint
+bit enable_jnt_comp
+bit enable_ref_frame_mvs
+bit frame_id_numbers_present_flag
+bit enable_superres
+bit enable_cdef
+bit enable_restoration
+bit film_grain_params_present
+bit timing_info_present_flag
+bit initial_display_delay_present_flag
+struct StdVideoAV1ColorConfig 24
+field flags 0 4
+field BitDepth 4 1
+field subsampling_x 5 1
+field subsampling_y 6 1
+field color_primaries 8 4
+field transfer_characteristics 12 4
+field matrix_coefficients 16 4
+field chroma_sample_position 20 4
+bit mono_chrome
+bit color_range
+bit separate_uv_delta_q
+bit color_description_present_flag
+struct StdVideoDecodeAV1PictureInfo 136
+field flags 0 4
+field frame_type 4 4
+field current_frame_id 8 4
+field OrderHint 12 1
+field primary_ref_frame 13 1
+field refresh_frame_flags 14 1
+field interpolation_filter 16 4
+field TxMode 20 4
+field delta_q_res 24 1
+field delta_lf_res 25 1
+field SkipModeFrame 26 2
+field coded_denom 28 1
+field OrderHints 32 8
+field expectedFrameId 40 32
+field pTileInfo 72 8
+field pQuantization 80 8
+field pSegmentation 88 8
+field pLoopFilter 96 8
+field pCDEF 104 8
+field pLoopRestoration 112 8
+field pGlobalMotion 120 8
+field pFilmGrain 128 8
+bit error_resilient_mode
+bit disable_cdf_update
+bit use_superres
+bit render_and_frame_size_different
+bit allow_screen_content_tools
+bit is_filter_switchable
+bit force_integer_mv
+bit frame_size_override_flag
+bit buffer_removal_time_present_flag
+bit allow_intrabc
+bit frame_refs_short_signaling
+bit allow_high_precision_mv
+bit is_motion_mode_switchable
+bit use_ref_frame_mvs
+bit disable_frame_end_update_cdf
+bit allow_warped_motion
+bit reduced_tx_set
+bit reference_select
+bit skip_mode_present
+bit delta_q_present
+bit delta_lf_present
+bit delta_lf_multi
+bit segmentation_enabled
+bit segmentation_update_map
+bit segmentation_temporal_update
+bit segmentation_update_data
+bit UsesLr
+bit usesChromaLr
+bit apply_grain
+struct StdVideoDecodeAV1ReferenceInfo 16
+field flags 0 4
+field frame_type 4 1
+field RefFrameSignBias 5 1
+field OrderHint 6 1
+field SavedOrderHints 7 8
+bit disable_frame_end_update_cdf
+bit segmentation_enabled
+struct StdVideoAV1TileInfo 48
+field flags 0 4
+field TileCols 4 1
+field TileRows 5 1
+field context_update_tile_id 6 2
+field tile_size_bytes_minus_1 8 1
+field pMiColStarts 16 8
+field pMiRowStarts 24 8
+field pWidthInSbsMinus1 32 8
+field pHeightInSbsMinus1 40 8
+bit uniform_tile_spacing_flag
+struct StdVideoAV1Quantization 16
+field flags 0 4
+field base_q_idx 4 1
+field DeltaQYDc 5 1
+field DeltaQUDc 6 1
+field DeltaQUAc 7 1
+field DeltaQVDc 8 1
+field DeltaQVAc 9 1
+field qm_y 10 1
+field qm_u 11 1
+field qm_v 12 1
+bit using_qmatrix
+bit diff_uv_delta
+struct StdVideoAV1Segmentation 136
+field FeatureEnabled 0 8
+field FeatureData 8 128
+struct StdVideoAV1LoopFilter 24
+field flags 0 4
+field loop_filter_level 4 4
+field loop_filter_sharpness 8 1
+field update_ref_delta 9 1
+field loop_filter_ref_deltas 10 8
+field update_mode_delta 18 1
+field loop_filter_mode_deltas 19 2
+bit loop_filter_delta_enabled
+bit loop_filter_delta_update
+struct StdVideoAV1CDEF 34
+field cdef_damping_minus_3 0 1
+field cdef_bits 1 1
+field cdef_y_pri_strength 2 8
+field cdef_y_sec_strength 10 8
+field cdef_uv_pri_strength 18 8
+field cdef_uv_sec_strength 26 8
+struct StdVideoAV1LoopRestoration 20
+field FrameRestorationType 0 12
+field LoopRestorationSize 12 6
+struct StdVideoAV1GlobalMotion 200
+field GmType 0 8
+field gm_params 8 192
+struct StdVideoAV1FilmGrain 164
+field flags 0 4
+field grain_scaling_minus_8 4 1
+field ar_coeff_lag 5 1
+field ar_coeff_shift_minus_6 6 1
+field grain_scale_shift 7 1
+field grain_seed 8 2
+field film_grain_params_ref_idx 10 1
+field num_y_points 11 1
+field point_y_value 12 14
+field point_y_scaling 26 14
+field num_cb_points 40 1
+field point_cb_value 41 10
+field point_cb_scaling 51 10
+field num_cr_points 61 1
+field point_cr_value 62 10
+field point_cr_scaling 72 10
+field ar_coeffs_y_plus_128 82 24
+field ar_coeffs_cb_plus_128 106 25
+field ar_coeffs_cr_plus_128 131 25
+field cb_mult 156 1
+field cb_luma_mult 157 1
+field cb_offset 158 2
+field cr_mult 160 1
+field cr_luma_mult 161 1
+field cr_offset 162 2
+bit chroma_scaling_from_luma
+bit overlap_flag
+bit clip_to_restricted_range
+bit update_grain
+struct VkVideoDecodeVP9ProfileInfoKHR 24
+type 1000514003
+field sType 0 4
+field pNext 8 8
+field stdProfile 16 4
+struct VkVideoDecodeVP9CapabilitiesKHR 24
+type 1000514001
+field sType 0 4
+field pNext 8 8
+field maxLevel 16 4
+struct VkVideoDecodeVP9PictureInfoKHR 48
+type 1000514002
+field sType 0 4
+field pNext 8 8
+field pStdPictureInfo 16 8
+field referenceNameSlotIndices 24 12
+field uncompressedHeaderOffset 36 4
+field compressedHeaderOffset 40 4
+field tilesOffset 44 4
+struct StdVideoDecodeVP9PictureInfo 56
+field flags 0 4
+field profile 4 4
+field frame_type 8 4
+field frame_context_idx 12 1
+field reset_frame_context 13 1
+field refresh_frame_flags 14 1
+field ref_frame_sign_bias_mask 15 1
+field interpolation_filter 16 4
+field base_q_idx 20 1
+field delta_q_y_dc 21 1
+field delta_q_uv_dc 22 1
+field delta_q_uv_ac 23 1
+field tile_cols_log2 24 1
+field tile_rows_log2 25 1
+field pColorConfig 32 8
+field pLoopFilter 40 8
+field pSegmentation 48 8
+bit error_resilient_mode
+bit intra_only
+bit allow_high_precision_mv
+bit refresh_frame_context
+bit frame_parallel_decoding_mode
+bit segmentation_enabled
+bit show_frame
+bit UsePrevFrameMvs
+struct StdVideoVP9ColorConfig 12
+field flags 0 4
+field BitDepth 4 1
+field subsampling_x 5 1
+field subsampling_y 6 1
+field color_space 8 4
+bit color_range
+struct StdVideoVP9LoopFilter 16
+field flags 0 4
+field loop_filter_level 4 1
+field loop_filter_sharpness 5 1
+field update_ref_delta 6 1
+field loop_filter_ref_deltas 7 4
+field update_mode_delta 11 1
+field loop_filter_mode_deltas 12 2
+bit loop_filter_delta_enabled
+bit loop_filter_delta_update
+struct StdVideoVP9Segmentation 88
+field flags 0 4
+field segmentation_tree_probs 4 7
+field segmentation_pred_prob 11 3
+field FeatureEnabled 14 8
+field FeatureData 22 64
+bit segmentation_update_map
+bit segmentation_temporal_update
+bit segmentation_update_data
+bit segmentation_abs_or_delta_update
+number VK_ACCESS_2_HOST_READ_BIT 8192
+number VK_ACCESS_2_MEMORY_READ_BIT 32768
+number VK_ACCESS_2_MEMORY_WRITE_BIT 65536
+number VK_API_VERSION_1_3 4206592
+number VK_BUFFER_USAGE_TRANSFER_DST_BIT 2
+number VK_BUFFER_USAGE_VIDEO_DECODE_SRC_BIT_KHR 8192
+number VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA 6
+number VK_DRIVER_ID_MESA_NVK 24
+number VK_DRIVER_ID_MESA_RADV 3
+number VK_DRIVER_ID_NVIDIA_PROPRIETARY 4
+number VK_ERROR_INVALID_VIDEO_STD_PARAMETERS_KHR -1000299000
+number VK_ERROR_VIDEO_PICTURE_LAYOUT_NOT_SUPPORTED_KHR -1000023001
+number VK_ERROR_VIDEO_PROFILE_CODEC_NOT_SUPPORTED_KHR -1000023004
+number VK_ERROR_VIDEO_PROFILE_FORMAT_NOT_SUPPORTED_KHR -1000023003
+number VK_ERROR_VIDEO_PROFILE_OPERATION_NOT_SUPPORTED_KHR -1000023002
+number VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT 128
+number VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT 1
+number VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16 1000156013
+number VK_FORMAT_G8_B8R8_2PLANE_420_UNORM 1000156003
+number VK_FORMAT_R10X6_UNORM_PACK16 1000156007
+number VK_FORMAT_R16G16_UNORM 77
+number VK_FORMAT_R16_UNORM 70
+number VK_FORMAT_R8G8_UNORM 16
+number VK_FORMAT_R8_UNORM 9
+number VK_IMAGE_ASPECT_COLOR_BIT 1
+number VK_IMAGE_ASPECT_PLANE_0_BIT 16
+number VK_IMAGE_ASPECT_PLANE_1_BIT 32
+number VK_IMAGE_LAYOUT_GENERAL 1
+number VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL 6
+number VK_IMAGE_LAYOUT_UNDEFINED 0
+number VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR 1000024002
+number VK_IMAGE_LAYOUT_VIDEO_DECODE_DST_KHR 1000024000
+number VK_IMAGE_TYPE_2D 1
+number VK_IMAGE_USAGE_SAMPLED_BIT 4
+number VK_IMAGE_USAGE_TRANSFER_DST_BIT 2
+number VK_IMAGE_USAGE_TRANSFER_SRC_BIT 1
+number VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR 4096
+number VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR 1024
+number VK_IMAGE_VIEW_TYPE_2D 1
+number VK_IMAGE_VIEW_TYPE_2D_ARRAY 5
+number VK_INCOMPLETE 5
+number VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT 1
+number VK_MEMORY_PROPERTY_HOST_CACHED_BIT 8
+number VK_MEMORY_PROPERTY_HOST_COHERENT_BIT 4
+number VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT 2
+number VK_PHYSICAL_DEVICE_TYPE_CPU 4
+number VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU 2
+number VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU 1
+number VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT 65536
+number VK_PIPELINE_STAGE_2_HOST_BIT 16384
+number VK_QUERY_RESULT_STATUS_COMPLETE_KHR 1
+number VK_QUERY_RESULT_WITH_STATUS_BIT_KHR 16
+number VK_QUERY_TYPE_RESULT_STATUS_ONLY_KHR 1000023000
+number VK_QUEUE_COMPUTE_BIT 2
+number VK_QUEUE_FAMILY_EXTERNAL 4294967294
+number VK_QUEUE_FAMILY_IGNORED 4294967295
+number VK_QUEUE_GRAPHICS_BIT 1
+number VK_QUEUE_TRANSFER_BIT 4
+number VK_QUEUE_VIDEO_DECODE_BIT_KHR 32
+number VK_SEMAPHORE_TYPE_TIMELINE 1
+number VK_SHARING_MODE_CONCURRENT 1
+number VK_TIMEOUT 2
+number VK_VIDEO_CAPABILITY_SEPARATE_REFERENCE_IMAGES_BIT_KHR 2
+number VK_VIDEO_CHROMA_SUBSAMPLING_420_BIT_KHR 2
+number VK_VIDEO_CHROMA_SUBSAMPLING_422_BIT_KHR 4
+number VK_VIDEO_CHROMA_SUBSAMPLING_444_BIT_KHR 8
+number VK_VIDEO_CHROMA_SUBSAMPLING_MONOCHROME_BIT_KHR 1
+number VK_VIDEO_CODEC_OPERATION_DECODE_AV1_BIT_KHR 4
+number VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR 1
+number VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR 2
+number VK_VIDEO_CODEC_OPERATION_DECODE_VP9_BIT_KHR 8
+number VK_VIDEO_CODING_CONTROL_RESET_BIT_KHR 1
+number VK_VIDEO_DECODE_CAPABILITY_DPB_AND_OUTPUT_COINCIDE_BIT_KHR 1
+number VK_VIDEO_DECODE_CAPABILITY_DPB_AND_OUTPUT_DISTINCT_BIT_KHR 2
+number VK_VIDEO_DECODE_H264_PICTURE_LAYOUT_INTERLACED_INTERLEAVED_LINES_BIT_KHR 1
+number VK_VIDEO_DECODE_H264_PICTURE_LAYOUT_PROGRESSIVE_KHR 0

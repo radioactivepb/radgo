@@ -63,6 +63,24 @@ func checkUnix(fsys unixFS, p string, setuidOK bool) error {
 	if err := checkOwner(fsys, p, st); err != nil {
 		return err
 	}
+	if err := checkMount(fsys, p); err != nil {
+		return err
+	}
+	return checkFolders(fsys, path.Dir(p))
+}
+
+// checkUnixFolder is the rule for a folder.
+func checkUnixFolder(fsys unixFS, p string) error {
+	if !path.IsAbs(p) || path.Clean(p) != p {
+		return &PathError{p, "not a clean absolute path"}
+	}
+	if err := checkFolders(fsys, p); err != nil {
+		return err
+	}
+	return checkMount(fsys, p)
+}
+
+func checkMount(fsys unixFS, p string) error {
 	m, err := fsys.statfs(p)
 	if err != nil {
 		return &PathError{p, "file system: " + err.Error()}
@@ -79,7 +97,12 @@ func checkUnix(fsys unixFS, p string, setuidOK bool) error {
 	case m.OwnerUID != 0:
 		return &PathError{p, fmt.Sprintf("on a mount owned by uid %d", m.OwnerUID)}
 	}
-	for dir := path.Dir(p); ; dir = path.Dir(dir) {
+	return nil
+}
+
+// checkFolders checks dir and every folder above it.
+func checkFolders(fsys unixFS, dir string) error {
+	for ; ; dir = path.Dir(dir) {
 		st, err := fsys.lstat(dir)
 		if err != nil {
 			return &PathError{dir, err.Error()}

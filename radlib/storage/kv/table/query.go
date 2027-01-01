@@ -42,7 +42,7 @@ func (c *Collection[T]) Find(tx *kv.Tx, q Query) iter.Seq2[T, error] {
 		var zero T
 		n := 0
 		stopped := false
-		err := c.query(tx, q, func(_ []byte, v T) bool {
+		err := c.query(tx, q, nil, func(_ []byte, v T) bool {
 			n++
 			if !yield(v, nil) {
 				stopped = true
@@ -60,14 +60,17 @@ func (c *Collection[T]) Find(tx *kv.Tx, q Query) iter.Seq2[T, error] {
 // more follow, an opaque value to pass as q.After for the next page; next
 // is nil on the last page. A page started this way stays correct when the
 // collection changes between pages: it continues after the last record
-// returned, as the index stands now.
+// returned, as the index stands now. A record past the limit is not decoded.
 func (c *Collection[T]) Page(tx *kv.Tx, q Query) (items []T, next []byte, err error) {
 	var last []byte
-	err = c.query(tx, q, func(k []byte, v T) bool {
+	full := func() bool {
 		if q.Limit > 0 && len(items) == q.Limit {
 			next = last
-			return false
+			return true
 		}
+		return false
+	}
+	err = c.query(tx, q, full, func(k []byte, v T) bool {
 		items = append(items, v)
 		last = k
 		return true
@@ -78,7 +81,7 @@ func (c *Collection[T]) Page(tx *kv.Tx, q Query) (items []T, next []byte, err er
 	return items, next, nil
 }
 
-func (c *Collection[T]) query(tx *kv.Tx, q Query, fn func(k []byte, v T) bool) error {
+func (c *Collection[T]) query(tx *kv.Tx, q Query, full func() bool, fn func(k []byte, v T) bool) error {
 	b, err := c.bucket(tx)
 	if err != nil {
 		return err
@@ -135,13 +138,13 @@ func (c *Collection[T]) query(tx *kv.Tx, q Query, fn func(k []byte, v T) bool) e
 			lo = a
 		}
 	}
-	return c.scan(b, x, lo, hi, q.Reverse, fn)
+	return c.scan(b, x, lo, hi, q.Reverse, full, fn)
 }
 
 // scan calls fn for the records of the bucket keys in [lo, hi) (hi nil:
 // open): records themselves when x is nil, else those the entries of index
 // x point to.
-func (c *Collection[T]) scan(b *kv.Bucket, x *index[T], lo, hi []byte, reverse bool, fn func(k []byte, v T) bool) error {
+func (c *Collection[T]) scan(b *kv.Bucket, x *index[T], lo, hi []byte, reverse bool, full func() bool, fn func(k []byte, v T) bool) error {
 	if hi != nil && bytes.Compare(lo, hi) >= 0 {
 		return nil
 	}
@@ -172,6 +175,11 @@ func (c *Collection[T]) scan(b *kv.Bucket, x *index[T], lo, hi []byte, reverse b
 	}() {
 		if bytes.Compare(k, lo) < 0 || (hi != nil && bytes.Compare(k, hi) >= 0) {
 			break
+		}
+		// A key in range proves that another page exists. The record
+		// belongs to that page, including any error decoding it.
+		if full != nil && full() {
+			return nil
 		}
 		data := val
 		if x != nil {

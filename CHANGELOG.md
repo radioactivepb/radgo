@@ -14,6 +14,173 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## 1.3.3 (2026-12-30)
+
+See the [release notes](release/v1.3.3-notes.md).
+
+- RadLib fixes AV1 color corruption on NVIDIA (#800) and incorrect 10-bit VP9 frames on AMD RADV (#801).
+- RadLib checks VP9 MP4 dimensions and profile before choosing a Vulkan decoder (#706).
+- RadUI uploads frames decoded on a different GPU while preserving direct sharing on the drawing GPU (#707).
+
+## 1.3.2 (2026-12-30)
+
+See the [release notes](release/v1.3.2-notes.md).
+
+### RadLib
+
+- text/vt (#784) preserves a saved cursor column beyond trailing text when the terminal shrinks and grows again between writes.
+- text/buffer (#816) clamps extreme byte columns before adding the line start to prevent negative offsets.
+- video/internal/vkvideo (#823) reports which planes differ in hardware tests and checks P010 padding separately.
+
+## 1.3.1 (2026-12-30)
+
+See the [release notes](release/v1.3.1-notes.md).
+
+### RadLib
+
+- text/vt (#784) keeps wrapped and multiline shell input intact across repeated resizes, handles late prompt redraws, and restores saved cursor positions at the right edge.
+- text/vt moves alternate-screen images and tracked positions with their rows when the screen shrinks.
+- text/vt (#791) allocates a smaller first block for short scrollback histories.
+- image/qr (#745) rejects oversized input before segmentation.
+- storage/kv/table (#754) leaves decoding the next page to the next request.
+- text/fts (#756, #764, #765) bounds ranking memory for small windows, respects Unicode word boundaries in queries and keeps the last selected highlight.
+- doc/xlsx (#769) combines paired UTF-16 escapes.
+- media (#772–774) fixes WAV timing, large time bases and adjacent WebVTT cues.
+- video (#768, #775, #795, #799) checks plane sizes on 32-bit systems, skips failed draws, isolates simulated decoding on Lavapipe and supports small H.264 pictures on NVIDIA.
+
+### RadUI
+
+- widget (#755) pauses pending SearchField callbacks while detached.
+- widget/print (#737) isolates the cancellation test from desktop settings.
+
+## 1.3.0 (2026-12-28)
+
+Release notes: [release/v1.3.0-notes.md](release/v1.3.0-notes.md).
+
+### RadLib
+
+#### Added
+
+- sys/nowplaying (Experimental): `Options.ArtHeader` is sent with a cover that the Session downloads on macOS, so that servers that refuse Go's User-Agent give it (#710).
+- sys/dbusapp (new, Experimental): the desktop starts a program, opens files with it and runs its actions over D-Bus, with the activation token that a window needs to come to the front on Wayland (#691).
+- image/svg (Experimental): `Options.ClassColors` draws KDE's one-colour icons in the text colour (#692).
+- app/update (Experimental): `Updater.Elevate` and `Updater.ServeHelper` update a program that only an administrator can replace, such as one in Program Files or /opt, with the system's own prompt (#77). The manifest needs `file_size` and `file_sha256` for that.
+- sys/elevate (Experimental): `CheckPath` tells beforehand whether a program may be started with administrator rights (#77).
+- video/av1 (Experimental): `Decoder.Push` and `Drain` decode for playback. They don't wait for the frame, give 8-bit samples as bytes (`Frame.Planes`, `Strides`, `Tag`), and `Frame.Release` gives the memory back. `Decoder.Threads` limits the goroutines (#705).
+- font/outlinetext: Recognizer.Advance, Recognizer.Outlines and Outline, ArialAdvance, Bundled and Run.Width; bundled DejaVu Sans Condensed faces, by which an importing program grows by about 190 KB (#627).
+- image/jpx (Experimental): New package, a JPEG 2000 (ITU-T T.800) decoder for JP2 files and bare codestreams: part 1 at up to 16 bits, with palettes, opacity, gray, RGB, sYCC and CMYK, and limits for pixels, memory and time (#620).
+- doc/pdf: Reader.DecodeImage decodes JPXDecode images, with the PDF's colour space or their own, SMaskInData, soft and stencil masks and colour keys (#620).
+- video/vp9 (Experimental): New package, a VP9 decoder in Go for all profiles, bit for bit that of libvpx, 1080p at 180 to 275 frames a second on four cores (#713).
+- media/aiff (Experimental): New package for AIFF and AIFF-C files (#716).
+- media/caf (Experimental): New package for Apple's Core Audio Format container (#716).
+- media/mp3: Plays MPEG audio Layers I and II, as .mp1 and .mp2 files and as tracks (#716).
+- media/wav: NewTrackReader (Experimental) plays uncompressed, A-law and mu-law tracks of MOV, MP4, Matroska and CAF; media.PCMFormat.Signed (Experimental) (#716).
+- video/vp8 (Experimental): New package, a VP8 decoder in Go, bit for bit that of libvpx, for older WebM files and video calls (#713).
+- app/build, app/install (Experimental): WindowsInstallerOptions.AllUsers makes a setup program that installs in Program Files for everybody, with administrator rights, and updates, repairs and uninstalls; install.InstallAllUsers, UninstallAllUsers, FindAllUsers and ErrNotElevated, setup.MainAllUsers and MainAllUsersUninstall (#76).
+- sys/assoc, sys/elevate, sys/win32 (Experimental): assoc.RegisterAllUsers, UnregisterAllUsers and CheckAllUsers; elevate.CheckFolder; win32.FOLDERID_ProgramFiles, FOLDERID_CommonPrograms and FOLDERID_ProgramData (#76).
+- media/audio/dsp (Experimental): Equalizer, a graphic or parametric equalizer that can change while playing (#712).
+- media/audio/dsp (Experimental): Tap, Spectrum and Levels for level meters and visualizers that match what is heard (#712).
+- media/alac (Experimental): New package, an Apple Lossless decoder: 16 to 32 bits, 1 to 8 channels, exact seeks. media.CodecALAC, and Track.ExactEnd (Experimental), which says that Duration is exact to the sample (#717).
+- media/mp4, media/matroska, media/caf: Apple Lossless tracks, which mp4 also writes; mp4 reads files with their index in front from a plain io.Reader (#717).
+- media/subtitle (Experimental): SRT, WebVTT and ASS/SSA subtitles, from files and from tracks of video files, as timed cues (#720).
+- media: Chapter, Track.Forced and the codec names CodecAC3, CodecEAC3 and CodecASS (Experimental, #720).
+- media/mp4, media/matroska: Chapters gives a file's chapters; media/mp4 also has the movie's Title (Experimental, #720).
+- media/mpegts (Experimental): MPEG transport streams (.ts, .m2ts and the segments of HTTP live streams), with seeking (#720).
+- media/aac (Experimental): AAC sound: AAC-LC, HE-AAC and HE-AAC v2, mono to 7.1, from .m4a, .mp4, .caf and .aac files and from the tracks of videos, with exact seeks (#718).
+- media/player (Experimental): plays video and sound files in a few lines: it decodes ahead, plays the sound and gives the picture that belongs to the moment, with exact and fast seeking, single steps, speed, volume and choice of tracks (#721). It opens what media/demux does and sound files, gives the subtitles of a file or of a script beside it (Cues, AddSubtitles) and its title and chapters.
+- media/player/remote (Experimental): plays a file or an HTTP Live Streaming stream from a web address (#721).
+- media/player: Options.ReadAhead and Buffered for slow sources, Options.Closer, and seeks forward that stay within what was read take no new reading (#721).
+- media/avi: new (Experimental), reads AVI files, those over 2 GB included, and seeks in them with or without an index.
+- media/demux: new (Experimental), opens MP4, Matroska, WebM, Ogg, MPEG transport streams and AVI by what is in the file, and gives title, chapters and duration.
+- media: CodecMPEG1 and CodecMPEG2, used by the MP4, Matroska, transport stream and AVI readers. MP4 files called such a track "mp4v" before, Matroska files "V_MPEG1" or "V_MPEG2".
+- net/download: ReaderOptions.ReadAhead (Experimental) fetches ahead while reads go forward, so that a player reading a web address doesn't wait at every block.
+- video: new (Experimental), video frames with their colours, drawn without a graphics card, HDR included (#706).
+- video/decode: new (Experimental), decodes video with the system's decoder: H.264, H.265, VP9 and AV1 with VideoToolbox on macOS, Media Foundation and Direct3D 11 on Windows (H.265, VP9 and AV1 need the video extensions from the Microsoft Store) and Vulkan Video on Linux (Vulkan 1.3). Without one, VP9, VP8 and AV1 are decoded by video/vp9, vp8 and av1 (#706).
+- video/decode: on Linux, H.264 without a decoder in the graphics card plays through the OpenH264 library that the user has installed, if the app allows it (Components, Options.Allow). An app has to show Cisco's credit, a switch and the licence's text (#713).
+- media/hls: new (Experimental), plays HTTP Live Streaming: transport stream, fragmented MP4 and sound-only segments, the variant and the language an app picks, WebVTT subtitles, live streams, seeking, AES-128. Streams with DRM are refused.
+- video/mpeg2: new (Experimental), decodes MPEG-2 and MPEG-1 video, as on DVDs, in television recordings and older files, interlaced too. With AVX2 or NEON about 620 frames a second of 1920x1080 interlaced on four 2.1 GHz cores (#725).
+- video/decode: plays MPEG-2 and MPEG-1 (DVDs, television recordings, older files) on every system (#725).
+- media/subtitle: the picture subtitles of Blu-ray discs (PGS) and DVDs (VobSub), from tracks, .sup files and .idx/.sub pairs: PictureDecoder, Screen, Picture, SUPReader, VobSub (Experimental) (#720).
+- media/player: SetNext plays one file after another without a gap in the sound, for albums (Experimental) (#721).
+- media/player: the picture follows the times that the file gives its sound, so that long recordings, whose clocks differ, stay together; gaps in the sound that a decoder leaves out are silent (#721).
+- media/player: after the sound device was gone, a video has its sound back once there is a device; a file with sound only becomes Failed and goes on with Play (#721).
+- media/subtitle: Find lists the subtitle files that lie beside a video, with the language their names say, and Sidecar.Load reads them (Experimental) (#720).
+- media/ac3 (new, Experimental): decodes AC-3 (Dolby Digital) and E-AC-3 (Dolby Digital Plus), mono to 7.1, from .ac3, .eac3, .mp4 and .mov files and from tracks of MP4, Matroska, AVI and transport streams; media/player plays them (#724).
+- media/player, widget/videoview: show the picture subtitles of Blu-ray discs and DVDs (Player.Pictures, PictureSubtitler) (#721, #720).
+- gfx: FromImage takes an *image.NRGBA at least three times as fast.
+- media/mpegps (new, Experimental): reads MPEG program streams, the .mpg and .vob files of DVDs and Video CDs: MPEG-1 and MPEG-2 video, MPEG, AC-3, DTS and PCM sound, subtitle pictures, seeking; encrypted discs are refused. media/demux opens them.
+- media/mp4: reads the delay and the padding that iTunes writes for AAC, so that albums play without gaps (#718).
+- media, media/matroska: Packet.Padding, how much of the end of a packet is to be left out (Experimental).
+- media/aac: the build tag radgo_no_heaac builds a program without the code of HE-AAC; such files then play by their AAC-LC core (#718).
+- media/flv (new, Experimental): reads FLV files, those of Flash and with the newer codecs of enhanced RTMP: H.264, H.265, AV1, VP9, VP8, AAC, MP3, AC-3, E-AC-3, Opus, FLAC and PCM, and seeking. Flash's older codecs are listed, not decoded. media/demux opens them.
+- media: CodecDTS names DTS sound in MP4, Matroska, AVI and transport stream files; there is no decoder for it (Experimental).
+- video, video/decode: with decode.Options.KeepOnCard, frames of the system's decoder stay on the graphics card and radui draws them without a copy; Frame.Load brings their samples when something else needs them, Frame.OnLoad is for who makes such frames (Experimental) (#707).
+- video/decode: Options.MaxPixels limits the size of pictures, 8192 x 8192 if it's zero, and ErrTooLarge says so, since a few bytes can ask for the largest picture there is (Experimental) (#706).
+
+#### Changed
+
+- text/vt: `ImageView.Col` is the column of a picture in the view asked for, and `Screen.Images` gives a placement the same pointer in every call, so a front end can keep what it scaled by it (#697).
+- app/update: when a swap on Windows fails and cannot be undone, the error says where the old program is now.
+- video/av1: decodes 14 to 26 times as fast: on all cores, several frames at once, with AVX2 and NEON code. 1080p runs at 44 to 114 frames a second on four 2.1 GHz cores (3 to 4 before). The build tag `purego` leaves the vector code out (#705).
+- video/av1: the deblocking filter uses AVX2 and NEON, which saves 5 to 7 percent of the processor time.
+- font/outlinetext: Lettering in a typeface unlike the templates is now mostly left as drawn, and words with a lost sign are left out (#627).
+- font/outlinetext: Better reading of dots and accents, underscores, percent signs, narrow and wide lettering, short lines, cut letters and decimal points (#627).
+- media/mp3, media/flac, media/vorbis, media/opus: Faster with the same output: MP3 1.5 to 1.6 times, FLAC 1.3 to 1.6 times, Vorbis up to 1.3 times, Opus 1.1 to 1.3 times (#715).
+- media/mp4: Uncompressed tracks have the codec "pcm" with Track.PCM set, no longer the file's own names "sowt", "twos" and so on, and their packets hold up to 1,024 frames, so long ones open and read far faster (#716).
+- image/gfx: DrawImage on a Surface is much faster, with the same pixels: an opaque 1080p copy takes 0.2 ms instead of 6.7, a 1080p to 4K draw 7 ms instead of 217 on four cores (#714).
+- media/audio/dsp: Resampler is about 6 times as fast (#712).
+- media/mp4: Track.Default says what the file says, where it was always true; track titles, language tags such as "pt-BR" and the languages of QuickTime files are read; chapter tracks are data tracks, no longer subtitles; TTML tracks are no longer called "text" (#720).
+- media/matroska: ASS, AC-3 and E-AC-3 tracks have the codec names "ass", "ac3" and "eac3", where they had Matroska's own IDs; the forced flag is read and written (#720).
+- net/download: a Reader's request that gets no byte for a minute is given up and tried again; before, it waited for ever. ReaderOptions.IdleTimeout (Experimental) sets the time.
+- media/matroska, media/mp4: PGS and VobSub tracks have the codecs "pgs" and "vobsub"; Matroska gave their IDs in the file, MP4 gave them as data tracks (#720).
+- media/mpegts: MPEG-1 and MPEG-2 pictures that are split over PES packets come as one packet; the track has the display size and the frame rate.
+
+#### Fixed
+
+- video/av1: intra-only frames that take their probabilities from an earlier frame used the default ones for the luma mode (#705).
+- font/outlinetext: Repeated polygon tags were mixed up, and a panic in a worker did not reach the caller; input with too many polygon pairs gives ErrTooLarge (#627).
+- media/matroska: The writer refuses signed 8-bit PCM, which Matroska does not have (#716).
+- sys/assoc: IsDefault on Windows sees a scheme that is registered for all users (#76).
+- media/mp4: Track.Duration of sound with an edit list is exact, not rounded to the time base of the file (#717).
+- media/matroska: copying a timed text track from MP4 or QuickTime writes plain text, without the length and styles around it.
+- media/mp4: fragmented files give their tracks' durations.
+- sys/dbusapp: the program's name is free when Close returns, so that another copy can start at once.
+- media/matroska: sound packets are Key even when the file doesn't mark them, as GStreamer's files don't.
+- media/mp3: NewTrackReader takes the tracks "mp2" and "mp1" of transport streams.
+- media/mp3, media/opus, media/vorbis: a track in a container ends where the container says, to the sample. media/matroska, media/mp4: the length of packets and the sample rate of HE-AAC.
+- media/mp4: reading from a stream, a sample no longer takes the memory it claims before its bytes are there.
+- media/flac: FLAC in Matroska and MP4 with missing packets keeps its times: silence takes the place of what is missing.
+- media/wav: silence for gaps in a track has a limit, so that a small file can't play for days; Length works for sound over 4.6 hours.
+- video/av1: a limit on how many frames one packet can show, as 326 bytes could ask for over a gigabyte of memory: frames that are shown again count against MaxPixels. A sequence header inside a frame is an error.
+
+### RadUI
+
+#### Added
+
+- window (Experimental): `Options.Corners` and `Window.SetCorners` make a window's corners square or round, where the system can (#701).
+- widget (Experimental): `TitleBar.SetWindowButtons` and `WindowButtons` give the title bar the app's own window buttons, or its own three in another order (#704).
+- gfx/effect (Experimental): New package: moving pictures from small programs in the language of WebGL and Shadertoy (a part of GLSL ES 3.00), for music visualizers and animated backgrounds. Layers can read their own last picture; uniforms, rows of data such as a spectrum, and pictures come from the app. The processor draws them for now, in fewer pixels when a frame would take too long (#709).
+- window: App.TitleButtons and TitleButtonsEvent say which buttons the desktop's title bars have, and where (Experimental, #722).
+- widget: TitleBar.ButtonSide and TitleBar.Buttons choose the side and the buttons of a title bar in one line each (Experimental, #722).
+- widget/videoview (Experimental): View, a widget that shows a player's video, or pictures of the app's own, at the pace of the display, and keeps the screen on meanwhile; subtitles show over it (#721).
+- widget/playerview (Experimental): PlayerView, a whole video player: the picture with a seek bar, play, volume, subtitles, speed, sound track, chapters and full screen over it, which fade away while it plays; examples/player is a program made of it (#721).
+- widget: SeekBar.SetMarks shows where chapters begin (Experimental), and Strings has the words of a video player's controls, in all built-in languages (#721).
+- widget/icon: FullScreen, LeaveFullScreen and Subtitles (#721).
+- gfx/gpu: video frames are drawn by the graphics card, the conversion of their colours included, with Vulkan, Direct3D 11 and Metal (#707).
+
+#### Changed
+
+- window: a window whose title bar the app draws, or that has none, gets round corners where the desktop's own windows have them: on Windows 11, and on Wayland under GNOME and under KDE Plasma with Breeze (#701). `Options.Corners` keeps them square.
+- widget: `TitleBar` keeps its window buttons at the end of the bar without a Spacer too (#701).
+- widget: TitleBar's window buttons follow the desktop's setting on KDE and GNOME. GNOME, left as it comes, has a close button only (#722).
+
+#### Fixed
+
+- widget/terminal: after very fast size jumps the prompt no longer reads "<" for up to two seconds, in a window with no room for it or when bash misses a new size (#160).
+- a11y: Narrator no longer says "link" a second time when scan mode comes up to a link on Windows (#316).
+- a11y: VoiceOver says the row with the cursor when it comes back to a terminal from another program, and no longer reads all of the terminal from the top (PR 699).
+- a11y: VoiceOver says all that is erased from a command line after the Tab key completed a name (PR 698).
+
 ## 1.2.0 (2026-12-26)
 
 Release notes: [release/v1.2.0-notes.md](release/v1.2.0-notes.md).

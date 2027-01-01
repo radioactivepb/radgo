@@ -2,7 +2,7 @@
 
 package vulkan
 
-import "git.radon.win/radon/radgo/radui/gfx/gpu/internal/chelper"
+import "git.radon.win/radon/radgo/internal/chelper"
 
 // Vulkan's structs, with the field names of vulkan_core.h in upper case.
 // A test compares their layout with the header. Handles and pointers are
@@ -531,6 +531,21 @@ type (
 		SType       uint32
 		PNext       ptr
 		HandleTypes uint32
+	}
+	importMemoryFdInfoKHR struct {
+		SType      uint32
+		PNext      ptr
+		HandleType uint32
+		Fd         int32
+	}
+	physicalDeviceIDProperties struct {
+		SType           uint32
+		PNext           ptr
+		DeviceUUID      [16]byte
+		DriverUUID      [16]byte
+		DeviceLUID      [8]byte
+		DeviceNodeMask  uint32
+		DeviceLUIDValid uint32
 	}
 	memoryGetFdInfoKHR struct {
 		SType      uint32

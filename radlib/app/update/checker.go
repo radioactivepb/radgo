@@ -369,7 +369,7 @@ func (c *Checker) Install(ctx context.Context, rel *Release, progress func(done,
 	if err := rel.Download(ctx, progress); err != nil {
 		return err
 	}
-	return c.Apply(rel)
+	return c.apply(ctx, rel)
 }
 
 // Apply swaps a downloaded release into place like Release.Apply, but
@@ -387,7 +387,12 @@ func (c *Checker) Install(ctx context.Context, rel *Release, progress func(done,
 // the next Start forgets it and removes the previous copy, as when the
 // program is replaced by other means, so the running version is then
 // not watched for failed starts.
-func (c *Checker) Apply(rel *Release) error {
+//
+// An update that needs administrator rights (Updater.Elevate) keeps no
+// previous version, so Start cannot roll it back.
+func (c *Checker) Apply(rel *Release) error { return c.apply(context.Background(), rel) }
+
+func (c *Checker) apply(ctx context.Context, rel *Release) error {
 	if c.u == nil {
 		return ErrNoAsset
 	}
@@ -414,8 +419,13 @@ func (c *Checker) Apply(rel *Release) error {
 			keepOld = true
 		}
 	}
+	if rel.private != "" {
+		swap = func() error { return rel.applyElevated(ctx) }
+	}
 	if keepOld {
 		t = old
+	} else if rel.private != "" {
+		// Only an administrator could keep it, or put it back.
 	} else if sum, err := pathSum(rel.target); errors.Is(err, fs.ErrNotExist) {
 		// Nothing installed to keep: no rollback for this one.
 	} else if err != nil {

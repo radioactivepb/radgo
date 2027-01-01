@@ -107,7 +107,7 @@ func parseStsd(t *media.Track, p []byte) error {
 		case 0x40, 0x66, 0x67, 0x68:
 			t.Codec = media.CodecAAC
 			t.CodecPrivate = dsi
-			if rate, ch, ok := aacInfo(dsi); ok {
+			if rate, ch, _, ok := aacInfo(dsi); ok {
 				t.SampleRate = rate
 				if ch > 0 {
 					t.Channels = ch
@@ -115,10 +115,20 @@ func parseStsd(t *media.Track, p []byte) error {
 			}
 		case 0x69, 0x6b:
 			t.Codec = media.CodecMP3
+		case 0xa9:
+			t.Codec = media.CodecDTS
 		case 0xad:
 			t.Codec = media.CodecOpus
 		default:
 			t.Codec = "mp4a"
+		}
+	case "mp4v":
+		t.Codec = format
+		switch oti, dsi := parseEsds(find(cs, "esds")); {
+		case oti >= 0x60 && oti <= 0x65:
+			t.Codec, t.CodecPrivate = media.CodecMPEG2, dsi
+		case oti == 0x6a:
+			t.Codec, t.CodecPrivate = media.CodecMPEG1, dsi
 		}
 	case ".mp3":
 		t.Codec = media.CodecMP3
@@ -134,10 +144,56 @@ func parseStsd(t *media.Track, p []byte) error {
 		if d := find(cs, "dfLa"); len(d) > 4 {
 			t.CodecPrivate = append([]byte("fLaC"), d[4:]...)
 		}
+	case "alac":
+		t.Codec = media.CodecALAC
+		c := find(cs, "alac")
+		if c == nil {
+			// QuickTime puts it inside a wave box.
+			ws, _ := children(find(cs, "wave"))
+			c = find(ws, "alac")
+		}
+		if len(c) >= 4+24 {
+			t.CodecPrivate = append([]byte(nil), c[4:4+24]...)
+			// The sample entry has no room for high rates and some depths.
+			if n := int(c[4+9]); n > 0 {
+				t.Channels = n
+			}
+			if n := binary.BigEndian.Uint32(c[4+20:]); n > 0 && n <= math.MaxInt32 {
+				t.SampleRate = int(n)
+			}
+			t.PCM.BitsPerSample = int(c[4+5])
+		}
+	case "raw ", "NONE", "twos", "sowt", "in24", "in32", "fl32", "fl64", "lpcm", "ipcm", "fpcm":
+		if t.Kind != media.KindAudio || !pcmEntry(t, format, e.data, cs) {
+			t.Codec = format
+		}
+	case "mp4s":
+		// Subpictures of DVDs, as Nero and ffmpeg store them.
+		t.Codec = format
+		if oti, dsi := parseEsds(find(cs, "esds")); oti == 0xe0 {
+			t.Codec, t.CodecPrivate = media.CodecVobSub, dsi
+		}
 	case "wvtt":
 		t.Codec = media.CodecWebVTT
-	case "tx3g", "stpp":
+		t.CodecPrivate = find(cs, "vttC")
+	case "tx3g", "text":
+		// Timed text and QuickTime text: every sample starts with the
+		// length of its text. CodecPrivate is the whole sample entry.
 		t.Codec = media.CodecText
+		entry := binary.BigEndian.AppendUint32(make([]byte, 0, 8+len(e.data)), uint32(8+len(e.data)))
+		t.CodecPrivate = append(append(entry, format...), e.data...)
+		// The display flags: every sample is a forced subtitle.
+		if format == "tx3g" && len(e.data) >= 12 && e.data[8]&0x80 != 0 {
+			t.Forced = true
+		}
+	case "ac-3":
+		t.Codec = media.CodecAC3
+		t.CodecPrivate = find(cs, "dac3")
+	case "ec-3":
+		t.Codec = media.CodecEAC3
+		t.CodecPrivate = find(cs, "dec3")
+	case "dtsc", "dtsh", "dtsl", "dtse", "dtsx":
+		t.Codec = media.CodecDTS
 	default:
 		t.Codec = format
 	}
@@ -216,9 +272,9 @@ func parseEsds(p []byte) (oti uint8, dsi []byte) {
 // aacInfo reads the sample rate and channel count from an
 // AudioSpecificConfig, using the SBR extension rate when signalled. The
 // channel count is 0 when the channelConfiguration does not give one.
-func aacInfo(asc []byte) (rate, ch int, ok bool) {
+func aacInfo(asc []byte) (rate, ch int, sbr, ok bool) {
 	if len(asc) < 2 {
-		return 0, 0, false
+		return 0, 0, false, false
 	}
 	br := bitReader{b: asc}
 	rates := []int{96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350}
@@ -239,9 +295,23 @@ func aacInfo(asc []byte) (rate, ch int, ok bool) {
 	rate = readRate()
 	ch = aacChannels(br.read(4))
 	if ot == 5 || ot == 29 {
-		rate = readRate() // explicit SBR: extension sampling frequency
+		rate, sbr = readRate(), true // explicit SBR: extension sampling frequency
 	}
-	return rate, ch, rate > 0 && !br.err
+	ok = rate > 0 && !br.err
+	// Or SBR stated after the rest, where older decoders overlook it.
+	if ok && ot == 2 && ch > 0 {
+		br.read(1)
+		if br.read(1) == 1 {
+			br.read(14)
+		}
+		br.read(1)
+		if br.read(11) == 0x2b7 && br.read(5) == 5 && br.read(1) == 1 {
+			if r := readRate(); r > 0 && !br.err {
+				rate, sbr = r, true
+			}
+		}
+	}
+	return rate, ch, sbr, ok
 }
 
 // aacChannels returns the channel count of an AAC channelConfiguration
@@ -380,13 +450,20 @@ func writeStsd(w *buf, t media.Track) error {
 				}
 			})
 		case media.KindAudio:
-			typ := map[string]string{media.CodecAAC: "mp4a", media.CodecMP3: "mp4a", media.CodecOpus: "Opus", media.CodecFLAC: "fLaC"}[t.Codec]
+			typ := map[string]string{media.CodecAAC: "mp4a", media.CodecMP3: "mp4a", media.CodecOpus: "Opus", media.CodecFLAC: "fLaC", media.CodecALAC: "alac"}[t.Codec]
 			if typ == "" {
 				err = errors.New("mp4: no sample entry for audio codec " + t.Codec)
 				return
 			}
 			var extra []byte
+			depth := uint16(16)
 			switch t.Codec {
+			case media.CodecALAC:
+				if len(t.CodecPrivate) != 24 {
+					err = errors.New("mp4: Apple Lossless CodecPrivate must have 24 bytes")
+					return
+				}
+				depth = uint16(t.CodecPrivate[5])
 			case media.CodecOpus:
 				extra, err = dOps(t.CodecPrivate)
 			case media.CodecFLAC:
@@ -406,7 +483,7 @@ func writeStsd(w *buf, t media.Track) error {
 				w.u16(1)
 				w.zeros(8)
 				w.u16(uint16(max(t.Channels, 1)))
-				w.u16(16)
+				w.u16(depth)
 				w.u32(0)
 				if rate >= 1<<16 {
 					w.u32(0)
@@ -422,6 +499,8 @@ func writeStsd(w *buf, t media.Track) error {
 					w.full("esds", 0, 0, func(w *buf) { w.raw(esds(oti, t.CodecPrivate)) })
 				case media.CodecOpus:
 					w.box("dOps", func(w *buf) { w.raw(extra) })
+				case media.CodecALAC:
+					w.full("alac", 0, 0, func(w *buf) { w.raw(t.CodecPrivate) })
 				case media.CodecFLAC:
 					w.full("dfLa", 0, 0, func(w *buf) { w.raw(t.CodecPrivate[4:]) })
 				}

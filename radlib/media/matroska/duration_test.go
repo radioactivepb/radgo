@@ -2,6 +2,7 @@ package matroska
 
 import (
 	"bytes"
+	"encoding/binary"
 	"math"
 	"testing"
 	"time"
@@ -108,5 +109,21 @@ func TestDurationDelay(t *testing.T) {
 	}
 	if tr := rd.Tracks()[0]; rd.Duration != 1020*time.Millisecond || tr.Duration != 1000 || tr.Timescale != 1000 {
 		t.Errorf("Duration %v, track %d of %d", rd.Duration, tr.Duration, tr.Timescale)
+	}
+}
+
+// TestSBRFrames: a packet of HE-AAC has 2048 samples at the rate that the
+// track gives, which is the one with SBR.
+func TestSBRFrames(t *testing.T) {
+	number := func(id []byte, f float64) []byte {
+		return binary.BigEndian.AppendUint64(append(id, 0x88), math.Float64bits(f))
+	}
+	core, out := number([]byte{0xb5}, 22050), number([]byte{0x78, 0xb5}, 44100)
+	for want, b := range map[int64][]byte{1024: core, 2048: append(core, out...)} {
+		tr := media.Track{Codec: media.CodecAAC}
+		sbr := parseAudio(&tr, b)
+		if n := frameSamples(tr, sbr)(nil); n != want || int64(tr.SampleRate) != want*22050/1024 {
+			t.Errorf("%d samples at %d Hz, want %d", n, tr.SampleRate, want)
+		}
 	}
 }

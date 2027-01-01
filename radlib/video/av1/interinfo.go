@@ -4,7 +4,7 @@ package av1
 // CDF selection for its syntax elements (8.3.2).
 
 // interFrameModeInfo is inter_frame_mode_info.
-func (t *frameState) interFrameModeInfo() {
+func (t *tileState) interFrameModeInfo() {
 	h := t.fh
 	s := &t.inter
 	t.useIntrabc = false
@@ -47,7 +47,7 @@ func (t *frameState) interFrameModeInfo() {
 }
 
 // interSegmentID is inter_segment_id.
-func (t *frameState) interSegmentID(preSkip bool) {
+func (t *tileState) interSegmentID(preSkip bool) {
 	h := t.fh
 	if !h.segmentationEnabled {
 		t.segmentID = 0
@@ -70,7 +70,7 @@ func (t *frameState) interSegmentID(preSkip bool) {
 		}
 	}
 	if h.segmentationTemporalUpdate {
-		ctx := int(t.leftSegPred[t.miRow]) + int(t.aboveSegPred[t.miCol])
+		ctx := int(t.leftSegPred[t.miRow&31]) + int(t.aboveSegPred[t.miCol])
 		p := t.sym(t.cdf.segmentIdPredicted[ctx][:])
 		if p != 0 {
 			t.segmentID = predicted
@@ -83,17 +83,17 @@ func (t *frameState) interSegmentID(preSkip bool) {
 	}
 }
 
-func (t *frameState) setSegPred(v uint8) {
+func (t *tileState) setSegPred(v uint8) {
 	for i := 0; i < t.bw4; i++ {
 		t.aboveSegPred[t.miCol+i] = v
 	}
 	for i := 0; i < t.bh4; i++ {
-		t.leftSegPred[t.miRow+i] = v
+		t.leftSegPred[t.miRow&31+i] = v
 	}
 }
 
 // getSegmentID is get_segment_id.
-func (t *frameState) getSegmentID() int {
+func (t *tileState) getSegmentID() int {
 	if !t.d.prevSegmentIDsValid {
 		return 0
 	}
@@ -109,7 +109,7 @@ func (t *frameState) getSegmentID() int {
 }
 
 // readSkipMode is read_skip_mode.
-func (t *frameState) readSkipMode() {
+func (t *tileState) readSkipMode() {
 	if t.segFeatureActive(segLvlSkip) || t.segFeatureActive(segLvlRefFrame) || t.segFeatureActive(segLvlGlobalmv) ||
 		!t.fh.skipModePresent || blockWidth(t.miSize) < 8 || blockHeight(t.miSize) < 8 {
 		t.skipMode = false
@@ -126,7 +126,7 @@ func (t *frameState) readSkipMode() {
 }
 
 // readIsInter is read_is_inter.
-func (t *frameState) readIsInter() {
+func (t *tileState) readIsInter() {
 	s := &t.inter
 	switch {
 	case t.skipMode:
@@ -153,7 +153,7 @@ func (t *frameState) readIsInter() {
 }
 
 // interBlockModeInfo is inter_block_mode_info.
-func (t *frameState) interBlockModeInfo() {
+func (t *tileState) interBlockModeInfo() {
 	h := t.fh
 	s := &t.inter
 	t.paletteSizeY, t.paletteSizeUV = 0, 0
@@ -226,7 +226,7 @@ func (t *frameState) interBlockModeInfo() {
 	}
 }
 
-func (t *frameState) hasNearmv() bool {
+func (t *tileState) hasNearmv() bool {
 	switch t.yMode {
 	case nearmv, nearNearmv, nearNewmv, newNearmv:
 		return true
@@ -234,7 +234,7 @@ func (t *frameState) hasNearmv() bool {
 	return false
 }
 
-func (t *frameState) needsInterpFilter() bool {
+func (t *tileState) needsInterpFilter() bool {
 	large := min(blockWidth(t.miSize), blockHeight(t.miSize)) >= 8
 	switch {
 	case t.skipMode || t.motionMode == localwarp:
@@ -247,7 +247,7 @@ func (t *frameState) needsInterpFilter() bool {
 	return true
 }
 
-func (t *frameState) interpFilterCtx(dir int) int {
+func (t *tileState) interpFilterCtx(dir int) int {
 	ctx := ((dir&1)*2 + b2i(t.refFrame[1] > intraFrame)) * 4
 	leftType, aboveType := 3, 3
 	if t.availL {
@@ -276,7 +276,7 @@ func (t *frameState) interpFilterCtx(dir int) int {
 }
 
 // countRefs is count_refs.
-func (t *frameState) countRefs(frameType int) int {
+func (t *tileState) countRefs(frameType int) int {
 	s := &t.inter
 	c := 0
 	if t.availU {
@@ -301,31 +301,31 @@ func refCountCtx(c0, c1 int) int {
 func checkBackward(ref int) bool { return ref >= bwdrefFrame && ref <= altrefFrame }
 
 // Contexts shared by several reference frame syntax elements.
-func (t *frameState) ctxCompRef() int {
+func (t *tileState) ctxCompRef() int {
 	return refCountCtx(t.countRefs(lastFrame)+t.countRefs(last2Frame), t.countRefs(last3Frame)+t.countRefs(goldenFrame))
 }
-func (t *frameState) ctxCompRefP1() int {
+func (t *tileState) ctxCompRefP1() int {
 	return refCountCtx(t.countRefs(lastFrame), t.countRefs(last2Frame))
 }
-func (t *frameState) ctxCompRefP2() int {
+func (t *tileState) ctxCompRefP2() int {
 	return refCountCtx(t.countRefs(last3Frame), t.countRefs(goldenFrame))
 }
-func (t *frameState) ctxCompBwdref() int {
+func (t *tileState) ctxCompBwdref() int {
 	return refCountCtx(t.countRefs(bwdrefFrame)+t.countRefs(altref2Frame), t.countRefs(altrefFrame))
 }
-func (t *frameState) ctxCompBwdrefP1() int {
+func (t *tileState) ctxCompBwdrefP1() int {
 	return refCountCtx(t.countRefs(bwdrefFrame), t.countRefs(altref2Frame))
 }
-func (t *frameState) ctxSingleRefP1() int {
+func (t *tileState) ctxSingleRefP1() int {
 	fwd := t.countRefs(lastFrame) + t.countRefs(last2Frame) + t.countRefs(last3Frame) + t.countRefs(goldenFrame)
 	bwd := t.countRefs(bwdrefFrame) + t.countRefs(altref2Frame) + t.countRefs(altrefFrame)
 	return refCountCtx(fwd, bwd)
 }
-func (t *frameState) ctxUniCompRefP1() int {
+func (t *tileState) ctxUniCompRefP1() int {
 	return refCountCtx(t.countRefs(last2Frame), t.countRefs(last3Frame)+t.countRefs(goldenFrame))
 }
 
-func (t *frameState) ctxCompMode() int {
+func (t *tileState) ctxCompMode() int {
 	s := &t.inter
 	switch {
 	case t.availU && t.availL:
@@ -354,7 +354,7 @@ func (t *frameState) ctxCompMode() int {
 
 func isSamedirRefPair(r0, r1 int) bool { return (r0 >= bwdrefFrame) == (r1 >= bwdrefFrame) }
 
-func (t *frameState) ctxCompRefType() int {
+func (t *tileState) ctxCompRefType() int {
 	s := &t.inter
 	above0, above1 := s.aboveRefFrame[0], s.aboveRefFrame[1]
 	left0, left1 := s.leftRefFrame[0], s.leftRefFrame[1]
@@ -404,7 +404,7 @@ func (t *frameState) ctxCompRefType() int {
 }
 
 // readRefFrames is read_ref_frames.
-func (t *frameState) readRefFrames() {
+func (t *tileState) readRefFrames() {
 	h := t.fh
 	c := &t.cdf
 	switch {
@@ -492,7 +492,7 @@ func (t *frameState) readRefFrames() {
 }
 
 // getMode is get_mode.
-func (t *frameState) getMode(refList int) int {
+func (t *tileState) getMode(refList int) int {
 	y := t.yMode
 	if refList == 0 {
 		switch {
@@ -519,7 +519,7 @@ func (t *frameState) getMode(refList int) int {
 }
 
 // assignMv is assign_mv.
-func (t *frameState) assignMv(isCompound bool) {
+func (t *tileState) assignMv(isCompound bool) {
 	s := &t.inter
 	for i := 0; i < 1+b2i(isCompound); i++ {
 		compMode := newmv
@@ -567,7 +567,7 @@ func (t *frameState) assignMv(isCompound bool) {
 
 // isMvValid is is_mv_valid (a bitstream conformance requirement; checking it
 // keeps intrabc from reading samples that are not yet decoded).
-func (t *frameState) isMvValid(isCompound bool) bool {
+func (t *tileState) isMvValid(isCompound bool) bool {
 	for i := 0; i < 1+b2i(isCompound); i++ {
 		for comp := 0; comp < 2; comp++ {
 			if abs(t.mvv[i][comp]) >= 1<<14 {
@@ -624,7 +624,7 @@ func (t *frameState) isMvValid(isCompound bool) bool {
 }
 
 // readMv is read_mv.
-func (t *frameState) readMv(ref int) {
+func (t *tileState) readMv(ref int) {
 	s := &t.inter
 	var diff mv
 	ctx := 0
@@ -642,7 +642,7 @@ func (t *frameState) readMv(ref int) {
 }
 
 // readMvComponent is read_mv_component.
-func (t *frameState) readMvComponent(ctx, comp int) int {
+func (t *tileState) readMvComponent(ctx, comp int) int {
 	h := t.fh
 	c := &t.cdf
 	sign := t.sym(c.mvSign[ctx][comp][:])
@@ -680,7 +680,7 @@ func (t *frameState) readMvComponent(ctx, comp int) int {
 }
 
 // readInterintraMode is read_interintra_mode.
-func (t *frameState) readInterintraMode(isCompound bool) {
+func (t *tileState) readInterintraMode(isCompound bool) {
 	if !t.skipMode && t.seq.enableInterintraCompound && !isCompound && t.miSize >= block8x8 && t.miSize <= block32x32 {
 		ctx := int(sizeGroup[t.miSize]) - 1
 		t.interintra = t.sym(t.cdf.interIntra[ctx][:]) != 0
@@ -701,16 +701,16 @@ func (t *frameState) readInterintraMode(isCompound bool) {
 }
 
 // isScaled is is_scaled.
-func (t *frameState) isScaled(refFrame int) bool {
+func (t *tileState) isScaled(refFrame int) bool {
 	h := t.fh
-	ref := &t.d.ref[h.refFrameIdx[refFrame-lastFrame]]
+	ref := &t.refs[refFrame]
 	xScale := ((ref.upscaledWidth << refScaleShift) + h.frameWidth/2) / h.frameWidth
 	yScale := ((ref.frameHeight << refScaleShift) + h.frameHeight/2) / h.frameHeight
 	return xScale != 1<<refScaleShift || yScale != 1<<refScaleShift
 }
 
 // readMotionMode is read_motion_mode.
-func (t *frameState) readMotionMode(isCompound bool) {
+func (t *tileState) readMotionMode(isCompound bool) {
 	h := t.fh
 	t.motionMode = simple
 	if t.skipMode || !h.isMotionModeSwitch || min(blockWidth(t.miSize), blockHeight(t.miSize)) < 8 {
@@ -730,10 +730,13 @@ func (t *frameState) readMotionMode(isCompound bool) {
 		return
 	}
 	t.motionMode = t.sym(t.cdf.motionMode[t.miSize][:])
+	if t.motionMode == localwarp {
+		t.warpEstimation()
+	}
 }
 
 // readCompoundType is read_compound_type.
-func (t *frameState) readCompoundType(isCompound bool) {
+func (t *tileState) readCompoundType(isCompound bool) {
 	s := t.seq
 	t.compGroupIdx = 0
 	t.compoundIdx = 1
@@ -781,7 +784,7 @@ func (t *frameState) readCompoundType(isCompound bool) {
 	}
 }
 
-func (t *frameState) ctxCompGroupIdx() int {
+func (t *tileState) ctxCompGroupIdx() int {
 	s := &t.inter
 	ctx := 0
 	if t.availU {
@@ -801,11 +804,11 @@ func (t *frameState) ctxCompGroupIdx() int {
 	return min(5, ctx)
 }
 
-func (t *frameState) ctxCompoundIdx() int {
+func (t *tileState) ctxCompoundIdx() int {
 	s := &t.inter
 	h := t.fh
-	fwd := abs(t.d.getRelativeDist(h.orderHints[t.refFrame[0]], h.orderHint))
-	bck := abs(t.d.getRelativeDist(h.orderHints[t.refFrame[1]], h.orderHint))
+	fwd := abs(t.seq.relativeDist(h.orderHints[t.refFrame[0]], h.orderHint))
+	bck := abs(t.seq.relativeDist(h.orderHints[t.refFrame[1]], h.orderHint))
 	ctx := 0
 	if fwd == bck {
 		ctx = 3

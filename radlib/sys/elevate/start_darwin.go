@@ -30,6 +30,10 @@ var startHooks = struct {
 	launch: launch,
 }
 
+func checkPath(p string) error { return checkUnix(osUnixFS{}, p, false) }
+
+func checkFolder(p string) error { return checkUnixFolder(osUnixFS{}, p) }
+
 func start(ctx context.Context, o *Options) (*Helper, error) {
 	path := o.Path
 	if path == "" {

@@ -252,7 +252,7 @@ func (s Snapshot) Offset(p Pos) int {
 		return s.Len()
 	}
 	st := s.LineStart(p.Line)
-	return min(st+max(p.Col, 0), s.LineEnd(p.Line))
+	return st + min(max(p.Col, 0), s.LineEnd(p.Line)-st)
 }
 
 // PosUnits is Pos with the column counted in u. A column in the middle of

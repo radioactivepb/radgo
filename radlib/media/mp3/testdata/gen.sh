@@ -16,3 +16,5 @@ ff "aevalsrc=exprs=$left:s=48000:d=1" -c:a libmp3lame -q:a 4 -id3v2_version 0 vb
 ff "aevalsrc=exprs=$left|$right:s=22050:d=1" -c:a libmp3lame -b:a 48k -metadata title=Test -write_id3v1 1 mpeg2.mp3
 ff "aevalsrc=exprs=$left:s=11025:d=1" -c:a libmp3lame -b:a 24k mpeg25.mp3
 ff "aevalsrc=exprs=$left|$right:s=44100:d=0.5" -c:a libmp3lame -b:a 96k track.mka
+ff "aevalsrc=exprs=$left|$right:s=44100:d=1" -c:a mp2 -b:a 128k layer2.mp2
+ff "aevalsrc=exprs=$left|$right:s=48000:d=0.5" -c:a mp2 -b:a 96k layer2.mka

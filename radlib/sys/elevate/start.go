@@ -25,6 +25,23 @@ func Start(ctx context.Context, opt *Options) (*Helper, error) {
 	return start(ctx, o)
 }
 
+// CheckPath applies the rule for where a helper must live (see the
+// package doc) to the program at p, a clean absolute path without links:
+// it returns nil when only an administrator can change it, and otherwise
+// a *PathError. Start does this itself. It is for a helper that writes
+// beside its own program: any program can start the helper without Start,
+// also a copy of it that lies somewhere else.
+//
+// Experimental: new in 1.3.
+func CheckPath(p string) error { return checkPath(p) }
+
+// CheckFolder is CheckPath's rule for a folder that programs are to be put
+// in: only an administrator can change what is in it, and nobody else can
+// put another folder in its place.
+//
+// Experimental: new in 1.3.
+func CheckFolder(p string) error { return checkFolder(p) }
+
 // IsElevated reports whether this process has administrator rights:
 // effective user ID 0 on Linux and macOS, an elevated token
 // (TokenElevation) on Windows. When it cannot tell, it reports false.

@@ -214,3 +214,65 @@ func ExampleMixer() {
 	// 48000 true <nil>
 	// EOF EOF
 }
+
+// An equalizer with more bass, a limiter for what that makes too loud, and
+// a Tap for the meters.
+func ExampleEqualizer() {
+	eq, err := dsp.NewEqualizer(newBeep(48000, 2, 100), &dsp.EqualizerOptions{
+		Bands: []dsp.Band{{Type: dsp.LowShelf, Freq: 200, Gain: 6}},
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	limited, err := dsp.NewGain(eq, nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	frames, peak, err := readAll(limited)
+	fmt.Printf("%d frames, peak %.2f, %v\n", frames, peak, err)
+	fmt.Printf("at 100 Hz %+.1f dB, at 5 kHz %+.1f dB\n", eq.Response(100), eq.Response(5000))
+	// Output:
+	// 48000 frames, peak 1.00, <nil>
+	// at 100 Hz +5.6 dB, at 5 kHz +0.0 dB
+}
+
+// The level and the loudest bar of a tone, from a Tap.
+func ExampleSpectrum() {
+	tap, err := dsp.NewTap(newBeep(48000, 2, 1000), nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	spec, err := dsp.NewSpectrum(tap.Format(), nil)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	// A player would read the Tap; Player.Position would be heard.
+	if _, _, err := readAll(tap); err != nil {
+		fmt.Println(err)
+		return
+	}
+	window := make([]float32, 2*spec.Size())
+	tap.Window(window, 24000)
+
+	levels := make([]dsp.ChannelLevel, 2)
+	dsp.Levels(levels, window)
+	fmt.Printf("peak %.1f dB, RMS %.1f dB\n", levels[0].Peak, levels[0].RMS)
+
+	bars := make([]float32, 10)
+	spec.Bands(bars, window)
+	loudest := 0
+	for i, v := range bars {
+		if v > bars[loudest] {
+			loudest = i
+		}
+	}
+	low, high := spec.Band(loudest, len(bars))
+	fmt.Printf("loudest: %.0f to %.0f Hz, at full scale: %t\n", low, high, bars[loudest] > -0.5)
+	// Output:
+	// peak 0.0 dB, RMS -3.0 dB
+	// loudest: 632 to 1262 Hz, at full scale: true
+}

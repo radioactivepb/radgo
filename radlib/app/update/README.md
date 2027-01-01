@@ -38,9 +38,35 @@ Policy. A Checker wraps an Updater with what every self\-updating program needs 
 
 Notice only. A program that only says that a newer version is out, and installs nothing, needs no manifest or key: a Forge reads the newest release of a repository on GitHub, Forgejo or Gitea, and NewForgeChecker runs it on the same schedule. None of that is signed, so never run or install what such a release points to. A Forge's errors match ErrUnavailable when the server is the trouble, which an app need not show.
 
+Administrator rights. A program in Program Files, /opt or /usr/local cannot replace itself. With Updater.Elevate set, Download then keeps the update in a private temporary folder, and Apply asks for administrator rights through sys/elevate and lets a helper, this same program, put it in place. main hands over to the helper before anything else:
+
+```
+func main() {
+	u := &update.Updater{Name: "myapp", Version: version, PublicKey: "RWQ...",
+		ManifestURL: "https://example.com/myapp/latest.json",
+		Elevate: &update.ElevateOptions{}}
+	if elevate.IsHelper(os.Args) {
+		if err := u.ServeHelper(context.Background(), nil); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	// ... the app
+}
+```
+
+Any program the user runs can call that helper once the user approves the prompt, so the helper checks everything again: the signature with the program's own key, the name (Updater.Name must be set), that the version is newer than its own, and the content's SHA\-256. It takes no path from its caller, replaces only the file it was started from, and starts nothing. It installs any release that is signed for this program and newer than the installed one, so a caller can choose one the user did not ask for; a pre\-release only with ElevateOptions.Prerelease. Name, Version, PublicKey and Elevate must be constants of the program there, not settings.
+
+Call Apply, or Install, when the user asks for the update and not on a schedule: it shows a password prompt. A user who refuses it gets elevate.ErrCancelled or elevate.ErrDenied; Apply can then be called again, and Discard removes the download. The Asset needs FileSize and FileSHA256, also when the download is not compressed: they are what the helper installs, and it does not guess them from the download's own. A Checker keeps no previous version of such an update, so it cannot roll it back. Not covered: archives (so .app bundles), an AppImage, a program that another one updates (Updater.Target), and on Linux what a package manager owns (/usr but not /usr/local; a .deb or .rpm that installs under /opt is not noticed, so leave Elevate nil in that build).
+
+The new program has the old one's group and mode, and on Windows its access list. While a caller's session lasts, at most an hour, no other update gets in. On Windows an update fails or waits, and changes nothing, while somebody holds the program's file open in a way that keeps it from being renamed, and two files stay beside the program: the lock file, and the old program until the next restart. If the channel breaks at the very end, Apply can report an error although the update is in place; the next start then runs the new version.
+
 Limits: a version is offered only when it is newer than the running one (Compare), and by a Checker only when it is not older than one installed and awaiting restart, which stops rollbacks to old signed releases, but a server can still withhold new releases; use the trusted comment or Manifest.Date if that matters. The directory swap for .app bundles is two renames, not one atomic exchange.
 
 Testing: the tests run on Linux. The Windows swap and rollback (the running executable moved aside first) and the macOS .app bundle swap are exercised there through the move\-aside path and a bundle fixture, not on a real Windows machine. The tests, the bundle fixture among them, have also passed on a real Mac (Apple silicon, macOS 27); updating an installed app has not been tried there.
+
+An update with administrator rights has run in a Linux container as an ordinary user, through polkit's pkexec with a rule that says yes in place of a person, and was refused there for a copy of the program in the user's folder and for content that the manifest does not sign. It has not run behind a prompt that a person answered, or on Windows or macOS.
 
 ### Status
 
@@ -119,6 +145,7 @@ func main() {
   - [func (c \*Checker) Start() error](<#Checker.Start>)
   - [func (c \*Checker) State() State](<#Checker.State>)
   - [func (c \*Checker) Updater() \*Updater](<#Checker.Updater>)
+- [type ElevateOptions](<#ElevateOptions>)
 - [type Forge](<#Forge>)
   - [func (f \*Forge) Check(ctx context.Context) (\*Release, error)](<#Forge.Check>)
 - [type Manifest](<#Manifest>)
@@ -133,6 +160,7 @@ func main() {
 - [type Trial](<#Trial>)
 - [type Updater](<#Updater>)
   - [func (u \*Updater) Check(ctx context.Context) (\*Release, error)](<#Updater.Check>)
+  - [func (u \*Updater) ServeHelper(ctx context.Context, s \*elevate.Server) error](<#Updater.ServeHelper>)
 
 
 ## Constants
@@ -303,6 +331,7 @@ func main() {
 		Assets: []update.Asset{{
 			OS: "linux", Arch: "amd64",
 			URL: "myapp-linux-amd64", Size: size, SHA256: sum,
+			FileSize: size, FileSHA256: sum, // for Updater.Elevate
 			Patches: []update.Patch{{
 				From: "1.3.0", FromSHA256: oldSum, Format: update.Bsdiff,
 				URL: "myapp-1.3.0-1.4.0.bsdiff", Size: psize, SHA256: psum,
@@ -349,7 +378,8 @@ type Asset struct {
     // such as a .app bundle, that replaces the installed directory.
     Archive bool `json:"archive,omitempty"`
     // FileSize and FileSHA256 describe the installed file when the
-    // download is compressed. Patches need FileSHA256.
+    // download is compressed. Patches need FileSHA256, and updates with
+    // administrator rights need both, compressed or not.
     FileSize   int64  `json:"file_size,omitempty"`
     FileSHA256 string `json:"file_sha256,omitempty"`
     // Patches from earlier versions to this one.
@@ -493,6 +523,8 @@ Apply swaps a downloaded release into place like Release.Apply, but keeps the ve
 
 The new trial is saved before the swap, so that a swap is never left without its trial. If the save fails, Apply changes nothing. If the swap fails, the earlier trial is put back (and saved). If the program stops between the save and the swap, or putting the earlier trial back cannot be saved, the saved trial names a version that is not running: the next Start forgets it and removes the previous copy, as when the program is replaced by other means, so the running version is then not watched for failed starts.
 
+An update that needs administrator rights (Updater.Elevate) keeps no previous version, so Start cannot roll it back.
+
 <a name="Checker.Check"></a>
 ### func (\*Checker) Check
 
@@ -604,6 +636,27 @@ func (c *Checker) Updater() *Updater
 ```
 
 Updater returns the Updater the Checker was made with, nil for a Checker from NewForgeChecker.
+
+<a name="ElevateOptions"></a>
+## type ElevateOptions
+
+ElevateOptions configures updates with administrator rights (Updater.Elevate). The zero value is ready to use.
+
+Experimental: new in 1.3.
+
+```go
+type ElevateOptions struct {
+    // Window is the HWND that owns the prompt on Windows, so that it opens
+    // in front. Zero means none.
+    Window uintptr
+    // Prerelease lets the helper install a pre-release ("2.0.0-beta.1")
+    // over a release. Without it only a pre-release that runs already gets
+    // a later one, whatever Updater.Prerelease says. Set it to a constant,
+    // and only in a program whose users can choose pre-releases: any
+    // program can then have the helper install one.
+    Prerelease bool
+}
+```
 
 <a name="Forge"></a>
 ## type Forge
@@ -751,6 +804,8 @@ On Windows, which refuses to replace a running executable but lets it be renamed
 
 Apply first hashes the staged file (or every file, symlink and mode in a staged directory) again and compares it with what Download verified and wrote, so an update staged long before it is applied cannot have been edited or swapped in between. If it was, Apply returns an error wrapping ErrChecksum, removes the staged copy and leaves the installed program alone; call Download again. The check guards the time between Download and Apply, not a process that can write to the target's directory while Apply runs (such a process could replace the target itself).
 
+With Updater.Elevate, Apply shows the system's prompt for administrator rights when the target's directory needs them, and returns when the user has answered and the update is in place. Install does the same, and gives up when its ctx ends.
+
 <a name="Release.Discard"></a>
 ### func (\*Release) Discard
 
@@ -882,6 +937,13 @@ type Updater struct {
     // signature cannot be downgraded to the older form. Set it only for
     // a release pipeline that still signs with -l.
     AllowLegacySignature bool
+    // Elevate, when not nil, lets the program update itself where only an
+    // administrator can write, such as Program Files: Apply then asks for
+    // administrator rights (sys/elevate). See "Administrator rights" in
+    // the package doc; main must call ServeHelper.
+    //
+    // Experimental: new in 1.3.
+    Elevate *ElevateOptions
 }
 ```
 
@@ -893,5 +955,20 @@ func (u *Updater) Check(ctx context.Context) (*Release, error)
 ```
 
 Check fetches and verifies the manifest. It returns nil and no error when the running version is current.
+
+<a name="Updater.ServeHelper"></a>
+### func (\*Updater) ServeHelper
+
+```go
+func (u *Updater) ServeHelper(ctx context.Context, s *elevate.Server) error
+```
+
+ServeHelper runs the helper that puts an update in place with administrator rights, for a program that sets Elevate. Call it first in main when elevate.IsHelper(os.Args), before flags, settings and logging, and exit when it returns: what runs before it runs with administrator rights in the caller's environment, package init functions included. Of u it uses PublicKey, Version, Name and Elevate.Prerelease, which must be constants of the program.
+
+The helper installs any release that is signed for this program and newer than itself, once for each start, and starts nothing.
+
+s may be nil. A program whose helper has commands of its own gives its Server here instead of calling elevate.Serve; ServeHelper adds its commands to a copy of it, whose MaxMessage is at least 2 MiB. Names that start with "radgo." are taken.
+
+Experimental: new in 1.3.
 
 Generated by [gomarkdoc](<https://github.com/princjef/gomarkdoc>)

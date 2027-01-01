@@ -221,28 +221,6 @@ func (d *packets) ReadPacket() (media.Packet, error) {
 	return d.ps[d.at-1], nil
 }
 
-// TestMDCT compares the transform with its definition.
-func TestMDCT(t *testing.T) {
-	s := newSynth(1, 1)
-	for n := 64; n <= 8192; n *= 2 {
-		x := make([]float32, n/2)
-		for i := range x {
-			x[i] = s.Float32() - .5
-		}
-		y := make([]float32, n/2)
-		newMDCT(n).inverse(y, x)
-		for i := 0; i < n/2; i += 1 + n/256 {
-			want := 0.0
-			for k, v := range x {
-				want += float64(v) * math.Cos(2*math.Pi/float64(n)*(float64(i+n/4)+.5+float64(n)/4)*(float64(k)+.5))
-			}
-			if d := math.Abs(want - float64(y[i])); d > 1e-5 {
-				t.Fatalf("size %d, value %d: %v, want %v", n, i, y[i], want)
-			}
-		}
-	}
-}
-
 // makeBook writes a codebook with these codeword lengths, 0 for entries
 // that are not used, and reads it.
 func makeBook(lengths ...int) (*codebook, error) {

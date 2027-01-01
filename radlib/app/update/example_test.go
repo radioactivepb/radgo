@@ -59,6 +59,7 @@ func ExampleSignManifest() {
 		Assets: []update.Asset{{
 			OS: "linux", Arch: "amd64",
 			URL: "myapp-linux-amd64", Size: size, SHA256: sum,
+			FileSize: size, FileSHA256: sum, // for Updater.Elevate
 			Patches: []update.Patch{{
 				From: "1.3.0", FromSHA256: oldSum, Format: update.Bsdiff,
 				URL: "myapp-1.3.0-1.4.0.bsdiff", Size: psize, SHA256: psum,

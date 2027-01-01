@@ -993,6 +993,65 @@ func TestCRC(t *testing.T) {
 	}
 }
 
+// TestPredict holds the unrolled loops of predict against the plain sum,
+// for every order and for blocks shorter and longer than each loop needs.
+func TestPredict(t *testing.T) {
+	rng := rand.New(rand.NewPCG(2, 2))
+	for order := 1; order <= 32; order++ {
+		for _, n := range []int{order, order + 1, 4, 5, 8, 9, 12, 13, 32, 33, 200} {
+			if n >= order {
+				checkPredict[int32](t, rng, order, n)
+				checkPredict[int64](t, rng, order, n)
+			}
+		}
+	}
+}
+
+func checkPredict[T int32 | int64](t *testing.T, rng *rand.Rand, order, n int) {
+	t.Helper()
+	var coef [32]int64
+	for i := range coef[:order] {
+		coef[i] = rng.Int64N(1<<15) - 1<<14
+	}
+	shift := uint(rng.IntN(16))
+	got := make([]T, n)
+	for i := range got {
+		got[i] = T(rng.Int64N(1<<20) - 1<<19)
+	}
+	want := slices.Clone(got)
+	for i := order; i < n; i++ {
+		p := int64(0)
+		for j, c := range coef[:order] {
+			p += c * int64(want[i-1-j])
+		}
+		want[i] += T(p >> shift)
+	}
+	predict(got, order, &coef, shift)
+	if !slices.Equal(got, want) {
+		t.Fatalf("%T, order %d, %d samples: the unrolled loop differs", got, order, n)
+	}
+}
+
+// BenchmarkPredict times the predictor alone at the orders that encoders
+// use most: ffmpeg up to 8, flac -8 up to 12.
+func BenchmarkPredict(b *testing.B) {
+	for _, order := range []int{8, 12, 32} {
+		b.Run(fmt.Sprintf("order=%d", order), func(b *testing.B) {
+			coef := [32]int64{900, -700, 500, -300, 200, -100, 50, -25}
+			res := make([]int32, 4096)
+			for i := range res {
+				res[i] = int32(i*7919%101) - 50
+			}
+			s := make([]int32, len(res))
+			b.SetBytes(int64(4 * len(s)))
+			for b.Loop() {
+				copy(s, res)
+				predict(s, order, &coef, 10)
+			}
+		})
+	}
+}
+
 func TestNoAllocs(t *testing.T) {
 	s := newSynth(61, 16, 2, 100000)
 	s.block = 1152
@@ -1045,6 +1104,28 @@ func BenchmarkSeek(b *testing.B) {
 		pos = (pos + 1234567) % r.Length()
 		if err := r.SeekFrame(pos); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+// TestMagnitudes puts one wide sample among narrow ones of both signs, at
+// each place of the eight that the loop takes at once.
+func TestMagnitudes(t *testing.T) {
+	for _, narrow := range []int32{0, 5, -5} {
+		for _, wide := range []int32{1 << 15, -1<<15 - 1} {
+			for i := range 11 {
+				s := make([]int32, 11)
+				for j := range s {
+					s[j] = narrow
+				}
+				if magnitudes(s)>>15 != 0 {
+					t.Fatalf("%d needs more than 16 bits", narrow)
+				}
+				s[i] = wide
+				if magnitudes(s)>>15 == 0 {
+					t.Errorf("%d at %d among %d is not seen", wide, i, narrow)
+				}
+			}
 		}
 	}
 }

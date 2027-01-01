@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/internal/privilege"
 	"git.radon.win/radon/radgo/radlib/sys/win32"
 )
 
@@ -366,10 +367,61 @@ const (
 	synchronizeAccess = 0x00100000
 )
 
+func checkPath(p string) error {
+	hp, err := holdPath(p)
+	if err != nil {
+		return err
+	}
+	defer hp.close()
+	return checkWindows(hp, p)
+}
+
+func checkFolder(p string) error {
+	if err := winDirForm(p); err != nil {
+		return err
+	}
+	hp, err := hold("", p)
+	if err != nil {
+		return err
+	}
+	defer hp.close()
+	return checkWinFolder(hp, p)
+}
+
+func init() { privilege.CheckMenuFolder = checkMenu }
+
+// checkMenu is checkMenuFolder on this computer. This process must have
+// administrator rights: its own account counts as an administrator's.
+func checkMenu(dir string) error {
+	if err := winDirForm(dir); err != nil {
+		return err
+	}
+	self, err := currentUser()
+	if err != nil {
+		return err
+	}
+	data, err := win32.SHGetKnownFolderPath(&win32.FOLDERID_ProgramData, win32.KF_FLAG_DONT_VERIFY)
+	if err != nil {
+		return err
+	}
+	hp, err := hold("", dir)
+	if err != nil {
+		return err
+	}
+	defer hp.close()
+	return checkMenuFolder(hp, dir, data, func(sid string) bool { return sid == self || builtinAdmin(sid) })
+}
+
 func holdPath(p string) (*heldPath, error) {
 	if err := winPathForm(p); err != nil {
 		return nil, err
 	}
+	return hold(p, winDir(p))
+}
+
+// hold opens the program p, unless it is empty, and dir with every folder
+// above it.
+func hold(p, dir string) (*heldPath, error) {
 	hp := &heldPath{h: map[string]syscall.Handle{}}
 	open := func(name string, flags uint32) error {
 		n, err := syscall.UTF16PtrFromString(name)
@@ -385,12 +437,16 @@ func holdPath(p string) (*heldPath, error) {
 		return nil
 	}
 	held := func(name string, err error) error { return &PathError{name, "cannot be held open: " + err.Error()} }
-	if err := open(p, 0); err != nil {
-		return nil, held(p, err)
+	var beside []string
+	if p != "" {
+		if err := open(p, 0); err != nil {
+			return nil, held(p, err)
+		}
+		beside = winSiblings(p)
 	}
 	// Files beside the program that change how Windows loads it, if
 	// they exist: an external manifest and a DotLocal folder.
-	for _, sib := range winSiblings(p) {
+	for _, sib := range beside {
 		if err := open(sib, backupSemantics); err != nil {
 			if errors.Is(err, syscall.ERROR_FILE_NOT_FOUND) || errors.Is(err, syscall.ERROR_PATH_NOT_FOUND) {
 				continue
@@ -399,7 +455,7 @@ func holdPath(p string) (*heldPath, error) {
 			return nil, held(sib, err)
 		}
 	}
-	for d := winDir(p); ; d = winDir(d) {
+	for d := dir; ; d = winDir(d) {
 		if err := open(d, backupSemantics); err != nil {
 			hp.close()
 			return nil, held(d, err)

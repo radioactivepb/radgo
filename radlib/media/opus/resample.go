@@ -47,24 +47,7 @@ func (r *resampler) start(khz int) {
 func (r *resampler) run(dst []float32, src []int16, stride int) {
 	w := r.work[:8+2*len(src)]
 	copy(w, r.past[:])
-	for i := range src {
-		var v int16
-		if i < r.delay {
-			v = r.input[i]
-		} else {
-			v = src[i-r.delay]
-		}
-		for k := range r.all {
-			x := int32(v) << 10
-			for j, f := range allPass[k] {
-				s := r.all[k][j]
-				d := mulQ16(x-s, f)
-				r.all[k][j] = x + d
-				x = s + d
-			}
-			w[8+2*i+k] = clamp16((x>>9 + 1) >> 1)
-		}
-	}
+	r.double(w[8:], src)
 	copy(r.past[:], w[2*len(src):])
 	n := r.delay
 	if len(src) < n {
@@ -74,14 +57,60 @@ func (r *resampler) run(dst []float32, src []int16, stride int) {
 		copy(r.input[:n], src[len(src)-n:])
 	}
 
-	at := 0
+	// Output i is at i*khz/48 samples of src, or at i*khz/24 of w: at counts
+	// its whole samples and twelfth its rest, in twenty-fourths.
+	at, rest := 0, 0
 	for i := range len(src) * 48 / r.khz {
-		x := w[i*r.khz/24:][:8]
-		phase := i * r.khz % 24 / 2
+		x := (*[8]int16)(w[at:])
+		phase := uint(rest) / 2
 		a, b := &interpolation[phase], &interpolation[11-phase]
 		v := int32(x[0])*a[0] + int32(x[1])*a[1] + int32(x[2])*a[2] + int32(x[3])*a[3] +
 			int32(x[4])*b[3] + int32(x[5])*b[2] + int32(x[6])*b[1] + int32(x[7])*b[0]
-		dst[at] += float32(clamp16((v>>14+1)>>1)) / 32768
-		at += stride
+		dst[i*stride] += float32(clamp16((v>>14+1)>>1)) * (1.0 / 32768)
+		if rest += r.khz; rest >= 24 {
+			rest -= 24
+			at++
+		}
 	}
+}
+
+// double puts src, delayed, into w at twice its rate: each sample through
+// one chain of all-pass filters for the even output and through another
+// for the odd one. The state of the two stays in registers, and each
+// product waits only for the filter before it, not for the other chain.
+func (r *resampler) double(w []int16, src []int16) {
+	a0, a1, a2 := r.all[0][0], r.all[0][1], r.all[0][2]
+	b0, b1, b2 := r.all[1][0], r.all[1][1], r.all[1][2]
+	d := min(r.delay, len(src))
+	for i := range src {
+		var v int16
+		if i < d {
+			v = r.input[i]
+		} else {
+			v = src[i-d]
+		}
+		x := int32(v) << 10
+
+		// The even output through one chain.
+		t := mulQ16(x-a0, allPass[0][0])
+		y := a0 + t
+		a0 = x + t
+		t = mulQ16(y-a1, allPass[0][1])
+		a1, y = y+t, a1+t
+		t = mulQ16(y-a2, allPass[0][2])
+		a2, y = y+t, a2+t
+
+		// The odd one through the other.
+		u := mulQ16(x-b0, allPass[1][0])
+		z := b0 + u
+		b0 = x + u
+		u = mulQ16(z-b1, allPass[1][1])
+		b1, z = z+u, b1+u
+		u = mulQ16(z-b2, allPass[1][2])
+		b2, z = z+u, b2+u
+
+		out := (*[2]int16)(w[2*i:])
+		out[0], out[1] = clamp16((y>>9+1)>>1), clamp16((z>>9+1)>>1)
+	}
+	r.all = [2][3]int32{{a0, a1, a2}, {b0, b1, b2}}
 }

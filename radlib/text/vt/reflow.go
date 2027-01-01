@@ -49,7 +49,7 @@ import (
 //     with text is on screen, but never so far that the cursor's row would
 //     leave it: rows below the screen are lost then, as rows below the
 //     cursor are when the height shrinks. Only what is left of the cursor's
-//     own line is kept: see cutLine.
+//     own line and any marked input below it are kept: see cutLine.
 //
 //   - The prompt. A front end that can give the shell its new size
 //     first uses ResizeAtRedraw, which resizes when the shell has gone
@@ -112,6 +112,7 @@ type reflower struct {
 	free    [][]Cell // lines to reuse
 	segs    []reflowSeg
 	pending []*Pos // positions waiting for the next cell laid out
+	saved   *Pos   // saved primary cursor, which can be beyond the right edge
 }
 
 // reflowSeg says where n cells of the old line, from column src, went.
@@ -171,6 +172,15 @@ func (w *reflower) emit(l []Cell) {
 	}
 }
 
+// Only the saved cursor can keep its distance past the last cell.
+// Its position is private and is clamped before it can be restored.
+func (w *reflower) limitCol(p *Pos, x int) int {
+	if p == w.saved {
+		return x
+	}
+	return min(x, w.cols)
+}
+
 // line lays out one old row. wrapped says that its text goes on in the
 // next row. The first need cells are text whatever they hold. pts are the
 // positions on this row; they are changed to where they are now, with Col
@@ -192,7 +202,7 @@ func (w *reflower) line(l []Cell, wrapped bool, need int, pts []*Pos) {
 			// The usual case, a line of its own that fits: no cell moves.
 			if out, ok := w.fits(l, fill); ok {
 				for _, p := range pts {
-					*p = Pos{w.next, min(p.Col, cols)}
+					*p = Pos{w.next, w.limitCol(p, p.Col)}
 				}
 				w.next++
 				w.emit(out)
@@ -267,7 +277,7 @@ func (w *reflower) line(l []Cell, wrapped bool, need int, pts []*Pos) {
 			// lands, or that far after the end of the line.
 			p.Col = 0
 			if !wrapped {
-				p.Col = min(max(c-end, 0), cols)
+				p.Col = w.limitCol(p, max(c-end, 0))
 			}
 			w.pending = append(w.pending, p)
 		}
@@ -353,7 +363,14 @@ func (st *editStash) uncut(n int64, l []Cell) []Cell {
 // a Resize has made of them.
 func (st *editStash) asWritten(n int64, l []Cell, writes uint64) []Cell {
 	if o := st.row(n); o != nil && st.writes == writes {
-		return append([]Cell(nil), o...)
+		row := append([]Cell(nil), o...)
+		// keep added a row for a cursor past the right edge. If the
+		// full row scrolled into history, keep its join to that extra
+		// row when restoring the cells the shell wrote.
+		if n == st.at+int64(st.cy) && st.spills() && wrappedLine(l) {
+			row[len(row)-1].Wrapped = true
+		}
+		return row
 	}
 	return st.uncut(n, l)
 }
@@ -445,7 +462,7 @@ func (w *reflower) endLine(fill Cell) {
 		w.newRow()
 	}
 	for _, p := range w.pending {
-		*p = Pos{w.num, min(w.x+p.Col, w.cols)}
+		*p = Pos{w.num, w.limitCol(p, w.x+p.Col)}
 	}
 	w.pending = w.pending[:0]
 	fillCells(w.row[w.x:], fill)
@@ -549,6 +566,21 @@ func (h *history) tailStart(most int) int {
 // compare the results.
 var reflowAll, reflowLater = false, true
 
+// reflowCol counts cells before the next character, including the one
+// under a cursor waiting to wrap. A saved cursor can be off the grid.
+func (c *cursor) reflowCol(cols int) int {
+	x := clamp(c.x, 0, cols-1)
+	if c.wrapNext {
+		x++
+	}
+	return x
+}
+
+func (c *cursor) setReflowCol(x, cols int, autowrap bool) {
+	c.x = min(x, cols-1)
+	c.wrapNext = x >= cols && autowrap
+}
+
 // reflow rewraps the primary screen and the history to cols columns and
 // makes the screen rows high. See reflower for the rules. With top the
 // screen is instead left to be drawn: every row before that position is in
@@ -569,10 +601,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		// Modes 47 and 1047 share the one cursor between the screens.
 		cur = &cursor{y: s.cur.y}
 	}
-	cy, cx := clamp(cur.y, 0, s.rows-1), clamp(cur.x, 0, s.cols-1)
-	if cur.wrapNext {
-		cx++ // it is past the character it sits on
-	}
+	cy, cx := clamp(cur.y, 0, s.rows-1), cur.reflowCol(s.cols)
 	// Rows that the last Resize cut and the shell has yet to draw again
 	// are known whole. Those that are not kept in place now are laid out
 	// from that, or what was cut off would be lost.
@@ -617,12 +646,17 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 
 	// Everything that holds a position, in order.
 	curPos := Pos{oldTotal + int64(cy), cx}
-	savedPos := Pos{oldTotal + int64(clamp(b.saved.y, 0, s.rows-1)), clamp(b.saved.x, 0, s.cols-1)}
+	savedY := clamp(b.saved.y, 0, s.rows-1)
+	savedPos := Pos{oldTotal + int64(savedY), b.saved.reflowCol(s.cols) + s.savedExtra}
 	marks := make([]Pos, len(s.marks))
 	places := make([]Pos, len(s.gfx.placements))
 	pts := make([]*Pos, 0, 2+len(marks)+len(places)+len(user))
 	pts = append(pts, &curPos)
-	if onPrimary {
+	// Mode 1049 already tracks the saved primary cursor as cur.
+	// In modes 47 and 1047 the two positions are still independent.
+	// Like a selection, a saved position follows the text but must
+	// never make trailing blanks wrap onto an extra row.
+	if cur != &b.saved {
 		pts = append(pts, &savedPos)
 	}
 	for i, m := range s.marks {
@@ -698,6 +732,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	// history: see tall lines, above.
 	topAt := oldTotal
 	var stash *editStash
+	multiline := false
 	redo := 0 // lay the kept rows out at this width first
 	if onPrimary && s.shellEditing && !s.commandRuns() {
 		a, z := curPos.Line, curPos.Line
@@ -726,7 +761,11 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 			}
 			// (A line break since then asks for more: see promptDraw.)
 			guess := p.guessed && !p.drawn
-			tall := m < oldTotal && (!p.moved ||
+			// A marked command can have hard line breaks below the
+			// cursor. When its start is in history, lay it out as one
+			// edit even if the new screen cannot show every line.
+			multiline = p.marked && s.atReadline() && z < oldTotal+int64(last)
+			tall := m < oldTotal && (!p.moved || multiline ||
 				!guess && !p.lower && !s.inEdit(a) && s.rowsFit(m, oldTotal+int64(last), cols, rows, curPos, whole))
 			switch {
 			case tall:
@@ -758,6 +797,10 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 					// history, say. A stash made anew would have the others
 					// as they were cut.
 					st := *stash
+					// The returned rows wrap at the grid width. Join them
+					// at the saved input width before keep pads each row,
+					// or that padding becomes text inside the prompt.
+					redo = len(st.rows[st.cy])
 					st.rows, st.cy = append(copyLines(b.lines[a-oldTotal:stash.at-oldTotal]), st.rows...), st.cy-k
 					stash = &st
 				}
@@ -791,6 +834,11 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 				e.cols, e.writes = s.cols, s.writes
 				if whole != nil && whole.writes == s.writes {
 					e.cols = len(whole.rows[0])
+				} else if p := &s.prompt; p.set && !p.partial && p.at.Line == a && p.cols == s.cols && p.forCols > 0 {
+					// The prompt started above the screen. A late redraw
+					// still counts its rows at the width given to the pty,
+					// even when the grid was narrower as it arrived.
+					e.cols = p.forCols
 				}
 			}
 			start = min(start, int(topAt-first))
@@ -874,7 +922,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	} else {
 		nh = history{lines: make([]cline, len(h.lines)), limit: h.limit, total: first}
 	}
-	w := reflower{cols: cols, same: cols == s.cols, next: nh.total, hist: &nh, toHist: true}
+	w := reflower{cols: cols, same: cols == s.cols, next: nh.total, hist: &nh, toHist: true, saved: &savedPos}
 	for i := start; i < n; i++ {
 		if first+int64(i) == topAt {
 			// (A row being filled as the screen starts is its first row.)
@@ -985,7 +1033,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 		scr = append(back, scr...)
 	}
 	if len(scr) > rows {
-		if cut := s.cutCursorLine(scr, int(curPos.Line-nh.total), rows); cut < len(scr) {
+		if cut := s.cutCursorLine(scr, int(curPos.Line-nh.total), rows, multiline); cut < len(scr) {
 			for _, l := range scr[cut:] {
 				w.release(l)
 			}
@@ -1010,24 +1058,16 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	newLast := total + int64(rows) - 1
 
 	cur.y = clamp(int(curPos.Line-total), 0, rows-1)
-	cur.x, cur.wrapNext = curPos.Col, false
-	if cur.x >= cols {
-		cur.x, cur.wrapNext = cols-1, s.autowrap
+	cur.setReflowCol(curPos.Col, cols, s.autowrap)
+	if cur != &b.saved {
+		b.saved.y = clamp(int(savedPos.Line-total), 0, rows-1)
+		b.saved.setReflowCol(savedPos.Col, cols, s.autowrap)
+		s.savedExtra = savedPos.Col - b.saved.reflowCol(cols)
 	}
 	if onPrimary {
 		s.lastAtEdge = cur.wrapNext
-		b.saved.y = clamp(int(savedPos.Line-total), 0, rows-1)
-		b.saved.x = min(savedPos.Col, cols-1)
-		b.saved.wrapNext = false
 		for _, p := range user {
 			p.Line, p.Col = min(p.Line, newLast), clamp(p.Col, 0, cols-1)
-		}
-	} else {
-		// The caller's positions are on the alternate screen, whose rows
-		// are numbered from the end of the history too.
-		for _, p := range user {
-			p.Line = min(p.Line+total-oldTotal, newLast)
-			p.Col = clamp(p.Col, 0, cols-1)
 		}
 	}
 	// Two prompts can't share a row, and nothing is kept for rows that
@@ -1041,10 +1081,7 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 	s.marks, s.markInfo = out, info
 	s.gfx.empty = emptyRows{}
 	for i, p := range s.gfx.placements {
-		switch {
-		case p.alt && s.modes.AltScreen:
-			p.line += total - oldTotal
-		case !p.alt:
+		if !p.alt {
 			p.line, p.Col = places[i].Line, min(places[i].Col, cols-1)
 		}
 	}
@@ -1057,17 +1094,21 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 // the line break has yet to come. The next Resize lays it out again, and a line
 // break puts it into the history with the rows above it. It counts only while
 // the last row of the screen is what it was: a program that has written over
-// the line does not get the end of the old one.
+// the line does not get the end of the old one. For multiline shell input
+// it also holds hard lines below the cursor until the next write.
 type cutLine struct {
-	last []Cell   // the last row of the screen, which rows go on from
-	rows [][]Cell // as wide as that
+	last      []Cell   // the last row of the screen, which rows go on from
+	rows      [][]Cell // as wide as that
+	wrapped   bool     // the original break after last
+	multiline bool
+	writes    uint64 // when the multiline input was cut
 }
 
 // cutCursorLine is called with the rows of the new primary screen, of which it
 // has room for the first n, and with the cursor's row among them. It keeps those
 // of the cursor's line that have none, and returns the first row it has not kept.
 // The last row on the screen does not go on in another one then.
-func (s *Screen) cutCursorLine(lines [][]Cell, cy, n int) int {
+func (s *Screen) cutCursorLine(lines [][]Cell, cy, n int, multiline bool) int {
 	s.cutLine = nil
 	if s.repaints || s.editStash != nil { // the program draws them again, or they are kept there
 		return n
@@ -1076,12 +1117,20 @@ func (s *Screen) cutCursorLine(lines [][]Cell, cy, n int) int {
 	for end < len(lines) && end >= 0 && wrappedLine(lines[end]) {
 		end++
 	}
-	if end = min(end+1, len(lines)); end <= n || cy < 0 {
+	end = min(end+1, len(lines))
+	if multiline {
+		end = len(lines)
+	}
+	if end <= n || cy < 0 {
 		return n
 	}
 	last := lines[n-1]
+	wrapped := wrappedLine(last)
 	last[len(last)-1].Wrapped = false
-	s.cutLine = &cutLine{last: slices.Clone(last), rows: slices.Clone(lines[n:end])}
+	s.cutLine = &cutLine{
+		last: slices.Clone(last), rows: slices.Clone(lines[n:end]),
+		wrapped: wrapped, multiline: multiline, writes: s.writes,
+	}
 	return end
 }
 
@@ -1090,14 +1139,14 @@ func (s *Screen) cutCursorLine(lines [][]Cell, cy, n int) int {
 func (s *Screen) takeCutLine() [][]Cell {
 	c := s.cutLine
 	s.cutLine = nil
-	if c == nil || s.repaints {
+	if c == nil || s.repaints || c.multiline && c.writes != s.writes {
 		return nil
 	}
 	last := s.primary.lines[len(s.primary.lines)-1]
 	if !slices.Equal(last, c.last) {
 		return nil
 	}
-	last[len(last)-1].Wrapped = true
+	last[len(last)-1].Wrapped = c.wrapped
 	return c.rows
 }
 
@@ -1155,6 +1204,12 @@ func (s *Screen) cutBelow(cy int) (lines [][]Cell, last int) {
 		if y := top + i; !blankRow(st.rows[i]) && y >= cy {
 			last = y
 		}
+	}
+	// The bottom row lost its wrap flag when the screen was cut.
+	// Restore the join along with the rows below it, or a second resize
+	// can take them for a different line and forget the shell's width.
+	if last >= len(lines) && wrappedLine(st.row(s.hist.total+int64(len(lines)-1))) {
+		lines[len(lines)-1][s.cols-1].Wrapped = true
 	}
 	for y := len(lines); y <= last; y++ {
 		// As much of it as a row holds: see uncut.

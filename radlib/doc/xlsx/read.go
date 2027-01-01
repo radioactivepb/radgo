@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"git.radon.win/radon/radgo/radlib/doc/internal/opc"
 )
@@ -328,20 +329,32 @@ func readSharedStrings(pkg *opc.Reader, part string) ([]string, error) {
 	}
 }
 
-// unescapeX decodes the _xHHHH_ escapes OOXML uses for characters XML
-// cannot hold.
+// escapedUnit reads a leading _xHHHH_ escape.
+func escapedUnit(s string) (rune, bool) {
+	if len(s) < 7 || s[0] != '_' || s[1] != 'x' || s[6] != '_' {
+		return 0, false
+	}
+	v, err := strconv.ParseUint(s[2:6], 16, 16)
+	return rune(v), err == nil
+}
+
+// unescapeX decodes OOXML escapes one UTF-16 code unit at a time.
 func unescapeX(s string) string {
 	if !strings.Contains(s, "_x") {
 		return s
 	}
 	var b strings.Builder
 	for i := 0; i < len(s); {
-		if i+7 <= len(s) && s[i] == '_' && s[i+1] == 'x' && s[i+6] == '_' {
-			if v, err := strconv.ParseUint(s[i+2:i+6], 16, 16); err == nil {
-				b.WriteRune(rune(v))
-				i += 7
-				continue
+		if r, ok := escapedUnit(s[i:]); ok {
+			i += 7
+			if 0xd800 <= r && r <= 0xdbff {
+				if low, ok := escapedUnit(s[i:]); ok && 0xdc00 <= low && low <= 0xdfff {
+					r = utf16.DecodeRune(r, low)
+					i += 7
+				}
 			}
+			b.WriteRune(r)
+			continue
 		}
 		b.WriteByte(s[i])
 		i++

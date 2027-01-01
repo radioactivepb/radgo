@@ -201,6 +201,67 @@ func TestTrackInfo(t *testing.T) {
 	}
 }
 
+// ending changes what a container says about the end.
+type ending struct {
+	media.Demuxer
+	track media.Track
+	last  int // packets before the one with padding
+	pad   time.Duration
+}
+
+func (e *ending) Tracks() []media.Track { return []media.Track{e.track} }
+
+func (e *ending) ReadPacket() (media.Packet, error) {
+	p, err := e.Demuxer.ReadPacket()
+	if e.last == 0 {
+		p.Padding = e.pad
+	}
+	e.last--
+	return p, err
+}
+
+func (e *ending) Seek(id int, at time.Duration) error {
+	return e.Demuxer.(media.Seeker).Seek(id, at)
+}
+
+// TestTrackEnd has containers that say where the sound ends, by the length of
+// the track or by the padding in the last packet.
+func TestTrackEnd(t *testing.T) {
+	const frames, trim, cut = 60, 1105, 700
+	s := newSynth(860, 1, 0, frames)
+	b := containers[1].file(t, s, nil, 0, trim)
+	plain, _ := decodeAll(t, open(t, bytes.NewReader(s.out)))
+	want := plain[2*trim : len(plain)-2*cut]
+	rate := int64(s.header().rate)
+	for _, exact := range []bool{true, false} {
+		d, err := containers[1].open(bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := &ending{Demuxer: d, track: d.Tracks()[0], last: -1}
+		e.track.ExactEnd = exact
+		if exact {
+			e.track.Duration = int64(len(want) / 2)
+		} else {
+			e.last, e.pad = frames-1, media.ToDuration(cut, rate)
+		}
+		r, err := NewTrackReader(e, 0, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, damaged := decodeAll(t, r)
+		if damaged != 0 || len(got) != len(want) {
+			t.Errorf("exact %v: %d errors, %d values, want %d", exact, damaged, len(got), len(want))
+		}
+		same(t, "track", got, want)
+		if exact {
+			for _, pos := range []int64{0, 5000, int64(len(got)/2) - 1, int64(len(got) / 2)} {
+				checkSeek(t, r, got, pos)
+			}
+		}
+	}
+}
+
 // TestLongDelay has tracks that hide more than they hold, by a delay that
 // may not fit in 32 bits.
 func TestLongDelay(t *testing.T) {
@@ -391,7 +452,7 @@ func TestTrackErrors(t *testing.T) {
 			}
 		}, ErrFormat, nil},
 		{"errors", 0, func(p *packets) { p.list = make([]media.Packet, 1000); p.track.ID = 0 }, ErrFormat, nil},
-		{"Layer II", 0, func(p *packets) { p.list[0].Data = append([]byte("\xff\xfd\x80\x00"), make([]byte, 413)...) }, ErrUnsupported, nil},
+		{"Layer II of MPEG-2.5", 0, func(p *packets) { p.list[0].Data = append([]byte("\xff\xe5\x80\x00"), make([]byte, 835)...) }, ErrUnsupported, nil},
 		{"input fails at once", 0, func(p *packets) { p.list, p.err = nil, bad }, bad, nil},
 		{"input fails later", 0, func(p *packets) { p.err = bad }, nil, bad},
 		{"the rate changes", 0, func(p *packets) { p.list = append(p.list, other...) }, nil, ErrUnsupported},
@@ -475,6 +536,9 @@ func FuzzReader(f *testing.F) {
 		f.Add(b, int64(5000))
 	}
 	f.Add(append(id3(20, true), newSynth(910, 1, 0, 5).encode()...), int64(1))
+	for _, b := range seeds12() {
+		f.Add(b, int64(1500))
+	}
 	f.Fuzz(func(t *testing.T, b []byte, pos int64) {
 		fuzzOne(t, b, pos)
 	})
@@ -486,12 +550,22 @@ func FuzzDecode(f *testing.F) {
 	for i := range 6 {
 		f.Add(uint64(i), uint8(i), make([]byte, 50), uint16(100))
 	}
+	f.Add(uint64(6), uint8(64), make([]byte, 50), uint16(100))
+	f.Add(uint64(7), uint8(128+32), make([]byte, 50), uint16(100))
 	f.Fuzz(func(t *testing.T, seed uint64, kind uint8, noise []byte, at uint16) {
-		s := newSynth(seed, 1+int(kind%3), int(kind/3%3), 8)
-		s.mono = kind&32 != 0
-		b := s.encode()
-		for i, start := range s.starts[:8] {
-			for j := start + headerSize; j < s.starts[i+1]; j++ {
+		var b []byte
+		var starts []int
+		if layer := int(kind >> 6); layer == 1 || layer == 2 {
+			s := newStream12(seed, layer, 1+int(kind%2), int(kind/3%3), 8)
+			s.mono, s.crc, s.kbit = kind&32 != 0, kind&16 != 0, 8
+			b, starts = s.encode(), s.starts
+		} else {
+			s := newSynth(seed, 1+int(kind%3), int(kind/3%3), 8)
+			s.mono = kind&32 != 0
+			b, starts = s.encode(), s.starts
+		}
+		for i, start := range starts[:8] {
+			for j := start + headerSize; j < starts[i+1]; j++ {
 				if k := j - headerSize - int(at)%len(b); k >= 0 && k < len(noise) {
 					b[j] ^= noise[k]
 				}
@@ -579,6 +653,9 @@ func FuzzTrack(f *testing.F) {
 			cuts = append(cuts, byte(n>>8), byte(n), 0, byte(j&1))
 		}
 		f.Add(b, cuts, int64(i*700), int64(5000))
+	}
+	for _, b := range seeds12() {
+		f.Add(b, []byte{1, 0, 0, 0, 2, 0, 0, 1}, int64(481), int64(2000))
 	}
 	f.Fuzz(func(t *testing.T, b, cuts []byte, trim, pos int64) {
 		p := &seekPackets{packets: packets{track: media.Track{ID: 1, Codec: media.CodecMP3, Timescale: 44100, CodecDelay: trim}}}

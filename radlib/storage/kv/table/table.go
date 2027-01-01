@@ -320,7 +320,7 @@ func (c *Collection[T]) GetBy(tx *kv.Tx, index string, value []byte) (T, bool, e
 	lo := append(append([]byte(nil), x.prefix...), Tuple(value)...)
 	var out T
 	found := false
-	err = c.scan(b, x, lo, successor(lo), false, func(_ []byte, v T) bool {
+	err = c.scan(b, x, lo, successor(lo), false, nil, func(_ []byte, v T) bool {
 		out, found = v, true
 		return false
 	})

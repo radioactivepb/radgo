@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/media/audio"
 ```
 
-Package audio holds what the audio decoders (media/wav, media/flac, media/mp3, media/opus, media/vorbis) share: the description of a stream, the channel layout, and the small interfaces that decoders, filters and playback use to pass samples along. It has no codec code; open a file with the package of its format.
+Package audio holds what the audio decoders (media/aac, media/ac3, media/aiff, media/alac, media/flac, media/mp3, media/opus, media/vorbis, media/wav) share: the description of a stream, the channel layout, and the small interfaces that decoders, filters and playback use to pass samples along. It has no codec code; open a file with the package of its format.
 
 ### Samples and frames
 
@@ -41,7 +41,7 @@ Frame counts turn into times with media.ToDuration(frames, rate) and back with m
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Source, IntSource and Decoder never get another method, since programs implement them; what is new comes as an interface of its own. The five decoders, the filters in media/audio/dsp (which is Experimental) and playback in sys/sound use them, and a test checks that the decoders do the same at the end of a file, with damage, after an error of the input and when they seek.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Source, IntSource and Decoder never get another method, since programs implement them; what is new comes as an interface of its own. The decoders, the filters in media/audio/dsp (which is Experimental) and playback in sys/sound use them, and a test checks that the decoders do the same at the end of a file, with damage, after an error of the input and when they seek.
 
 ## Index
 

@@ -220,10 +220,13 @@ type WindowsCard interface {
 	NewChain(hwnd uintptr, size image.Point, wake func()) (device.WindowChain, error)
 }
 
-// Chains are the helper's side. Order is System.Order.
+// Chains are the helper's side. Order is System.Order, and does opPlanes too.
 type Chains map[uint32]device.WindowChain
 
 func (m Chains) Order(s *Server, op Op, r *Reader, answer *Body) error {
+	if op == opPlanes {
+		return s.planes(r)
+	}
 	id := r.U32()
 	c := m[id]
 	if op == opChain {

@@ -16,9 +16,10 @@ const (
 	// Nyquist frequencies (20 kHz at 44.1 kHz) and suppresses what cannot
 	// be kept, and all artifacts, by more than 120 dB. It is the default.
 	QualityBest Quality = iota
-	// QualityFast needs about a third of the time, which makes it the one
-	// for small ARM boards. It keeps everything up to 84% (18.5 kHz at
-	// 44.1 kHz) and suppresses the rest by more than 78 dB.
+	// QualityFast has a filter a third as long and so needs less time,
+	// for when every bit counts, as on a small ARM board. It keeps
+	// everything up to 84% (18.5 kHz at 44.1 kHz) and suppresses the rest
+	// by more than 78 dB.
 	QualityFast
 )
 
@@ -307,9 +308,9 @@ func (r *Resampler) frame(dst []float32) {
 	r.phase %= r.den
 }
 
-// dot returns the sum of a[i]*b[i]. The slices have the same length, a
-// multiple of 4.
-func dot(a, b []float32) float32 {
+// dotGo is dot without the vector instructions of a processor: the sum of
+// a[i]*b[i]. The slices have the same length, a multiple of 4.
+func dotGo(a, b []float32) float32 {
 	var s0, s1, s2, s3 float32
 	for len(a) >= 4 && len(b) >= 4 {
 		s0 += a[0] * b[0]

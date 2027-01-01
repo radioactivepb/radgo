@@ -4,11 +4,16 @@ import (
 	"unicode/utf8"
 )
 
+const maxDigits = 7089 // Version 40-L in numeric mode.
+
 // Encode encodes text in a QR code at the given error correction level,
 // in the smallest version that holds it. Text is split into numeric,
 // alphanumeric and byte (UTF-8) segments so that the code is as small
 // as possible. The level is raised when that fits in the same version.
 func Encode(text string, level Level) (*Code, error) {
+	if len(text) > maxDigits && level >= L && level <= H {
+		return nil, ErrTooLong
+	}
 	e := Encoder{Level: level}
 	return e.Encode([]byte(text))
 }
@@ -44,6 +49,10 @@ func (e *Encoder) Encode(data []byte) (*Code, error) {
 	}
 	if minV > maxV || e.Level < L || e.Level > H || e.Mask < 0 || e.Mask > 8 {
 		return nil, errInvalid
+	}
+	// Even version 40-L holds at most 7089 digits, the densest mode.
+	if len(data) > maxDigits {
+		return nil, ErrTooLong
 	}
 	var segs []segment
 	var bits int

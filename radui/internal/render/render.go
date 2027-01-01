@@ -52,6 +52,22 @@ type WindowOptions struct {
 	Decorated   bool // there is a border around the content, which may be
 }
 
+// Corner is a round corner of a window's content.
+type Corner struct {
+	At image.Point // in the content
+	// Cut says how much of each pixel goes. Under is added in its place, and
+	// has the same size. Neither changes any more.
+	Cut   *gfx.Mask
+	Under *gfx.Surface
+}
+
+// CornerWindow is a Window that can show its content with round corners.
+type CornerWindow interface {
+	// SetCorners says which ones the next frames have, from their End on.
+	// The canvas keeps the pixels that are cut away.
+	SetCorners([]Corner)
+}
+
 // Window draws one surface. After an error it is of no more use.
 type Window interface {
 	// Ready reports whether a frame can begin whose buffer has that size.

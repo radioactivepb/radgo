@@ -3,12 +3,15 @@ package gfx
 import (
 	"image"
 	"math"
+	"runtime"
 )
 
 // DrawImage draws all of src scaled into dst, given in user coordinates,
 // with source-over blending. When the result lands on whole device pixels
 // at 1:1 scale the pixels are copied directly; otherwise they are sampled
 // with bilinear filtering and the edges are anti-aliased.
+//
+// A large picture is drawn on several cores at once.
 func (s *Surface) DrawImage(src *Surface, dst Rect) {
 	s.drawImage(src, dst, ResampleBilinear)
 }
@@ -34,11 +37,12 @@ func (s *Surface) drawImage(src *Surface, dst Rect, r Resample) {
 	if !ok {
 		return
 	}
-	var pt painter = &imagePainter{src: src, m: m}
 	if r == ResampleArea || r == ResampleCatmullRom {
-		pt = newResamplePainter(src, m, r)
+		pt := newResamplePainter(src, m, r)
+		s.compose(box, func() { s.fillPolys(polys, NonZero, pt) })
+		return
 	}
-	s.compose(box, func() { s.fillPolys(polys, NonZero, pt) })
+	s.compose(box, func() { s.drawSampled(src, m, polys) })
 }
 
 // blit composites src with its top-left corner at device pixel (x, y).
@@ -47,14 +51,19 @@ func (s *Surface) blit(src *Surface, x, y int) {
 	if r.Empty() {
 		return
 	}
-	n := r.Dx() * 4
-	for dy := r.Min.Y; dy < r.Max.Y; dy++ {
-		d := s.row(r.Min.X, dy, r.Dx())
-		sp := src.Pix[(dy-y)*src.Stride+(r.Min.X-x)*4:][:n]
-		for i := 0; i < n; i += 4 {
-			blendOver(d[i:i+4:i+4], pixel{sp[i], sp[i+1], sp[i+2], sp[i+3]})
+	apart := s.apart(src)
+	if apart && r.Dx()*r.Dy() >= bandedCopy && s.whole() && src.whole() && runtime.GOMAXPROCS(0) > 1 {
+		if s.layer == nil && s.frozen != 0 {
+			s.frozen = 0 // before the goroutines, which would all do it
 		}
+		inBands(r.Min.Y, r.Max.Y, func(take func() (int, int, bool)) {
+			for y0, y1, ok := take(); ok; y0, y1, ok = take() {
+				s.blitRows(src, x, y, image.Rect(r.Min.X, y0, r.Max.X, y1), true)
+			}
+		})
+		return
 	}
+	s.blitRows(src, x, y, r, apart)
 }
 
 // imagePainter samples src bilinearly through m (device to src pixels).

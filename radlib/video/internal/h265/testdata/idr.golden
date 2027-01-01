@@ -1,0 +1,32 @@
+profile 1 level 10 chroma 1 depth 8/8 size 128x96 crop 0,0 128x96 ctb 32 dpb 5 reorder 2 scaling false
+type 20/0 poc 0 slot 0 slices 1 slice 2 header 9 rpsbits 0 deltas 0 before [] after [] lt [] held 0 show [|] struct -1
+type 1/0 poc 2 slot 1 slices 1 slice 1 header 12 rpsbits 8 deltas 0 before [0@0] after [] lt [] held 1 show [|] struct -1
+type 0/0 poc 1 slot 2 slices 1 slice 0 header 9 rpsbits 10 deltas 0 before [0@0] after [2@1] lt [] held 2 show [|0@0] struct -1
+type 1/0 poc 5 slot 3 slices 1 slice 1 header 13 rpsbits 12 deltas 0 before [2@1 0@0] after [] lt [] held 2 show [|1@2] struct -1
+type 1/0 poc 4 slot 2 slices 1 slice 0 header 11 rpsbits 16 deltas 0 before [2@1 0@0] after [5@3] lt [] held 3 show [|2@1] struct -1
+type 0/0 poc 3 slot 4 slices 1 slice 0 header 11 rpsbits 16 deltas 0 before [2@1 0@0] after [4@2 5@3] lt [] held 4 show [|3@4] struct -1
+type 1/0 poc 9 slot 4 slices 1 slice 1 header 14 rpsbits 22 deltas 0 before [5@3 4@2 2@1 0@0] after [] lt [] held 4 show [|4@2] struct -1
+type 1/0 poc 7 slot 0 slices 1 slice 0 header 11 rpsbits 22 deltas 0 before [5@3 4@2 2@1] after [9@4] lt [] held 4 show [|5@3] struct -1
+type 0/0 poc 6 slot 1 slices 1 slice 0 header 11 rpsbits 16 deltas 0 before [5@3 4@2] after [7@0 9@4] lt [] held 4 show [|6@1] struct -1
+type 0/0 poc 8 slot 1 slices 1 slice 0 header 11 rpsbits 18 deltas 0 before [7@0 5@3 4@2] after [9@4] lt [] held 4 show [|7@0] struct -1
+type 20/0 poc 0 slot 0 slices 1 slice 2 header 9 rpsbits 0 deltas 0 before [] after [] lt [] held 0 show [8@1 9@4|] struct -1
+type 1/0 poc 1 slot 1 slices 1 slice 1 header 11 rpsbits 6 deltas 0 before [0@0] after [] lt [] held 1 show [|] struct -1
+type 1/0 poc 5 slot 2 slices 1 slice 1 header 13 rpsbits 12 deltas 0 before [1@1 0@0] after [] lt [] held 2 show [|0@0] struct -1
+type 1/0 poc 3 slot 3 slices 1 slice 0 header 10 rpsbits 16 deltas 0 before [1@1 0@0] after [5@2] lt [] held 3 show [|1@1] struct -1
+type 0/0 poc 2 slot 4 slices 1 slice 0 header 11 rpsbits 16 deltas 0 before [1@1 0@0] after [3@3 5@2] lt [] held 4 show [|2@4] struct -1
+type 0/0 poc 4 slot 4 slices 1 slice 0 header 11 rpsbits 18 deltas 0 before [3@3 1@1 0@0] after [5@2] lt [] held 4 show [|3@3] struct -1
+type 1/0 poc 9 slot 4 slices 1 slice 1 header 14 rpsbits 22 deltas 0 before [5@2 3@3 1@1 0@0] after [] lt [] held 4 show [4@4|] struct -1
+type 1/0 poc 7 slot 0 slices 1 slice 0 header 12 rpsbits 24 deltas 0 before [5@2 3@3 1@1] after [9@4] lt [] held 4 show [|5@2] struct -1
+type 0/0 poc 6 slot 1 slices 1 slice 0 header 11 rpsbits 18 deltas 0 before [5@2 3@3] after [7@0 9@4] lt [] held 4 show [|6@1] struct -1
+type 0/0 poc 8 slot 1 slices 1 slice 0 header 11 rpsbits 20 deltas 0 before [7@0 5@2 3@3] after [9@4] lt [] held 4 show [|7@0] struct -1
+type 20/0 poc 0 slot 0 slices 1 slice 2 header 9 rpsbits 0 deltas 0 before [] after [] lt [] held 0 show [8@1 9@4|] struct -1
+type 1/0 poc 1 slot 1 slices 1 slice 1 header 11 rpsbits 6 deltas 0 before [0@0] after [] lt [] held 1 show [|] struct -1
+type 1/0 poc 5 slot 2 slices 1 slice 1 header 13 rpsbits 12 deltas 0 before [1@1 0@0] after [] lt [] held 2 show [|0@0] struct -1
+type 1/0 poc 3 slot 3 slices 1 slice 0 header 11 rpsbits 16 deltas 0 before [1@1 0@0] after [5@2] lt [] held 3 show [|1@1] struct -1
+type 0/0 poc 2 slot 4 slices 1 slice 0 header 11 rpsbits 16 deltas 0 before [1@1 0@0] after [3@3 5@2] lt [] held 4 show [|2@4] struct -1
+type 0/0 poc 4 slot 4 slices 1 slice 0 header 11 rpsbits 18 deltas 0 before [3@3 1@1 0@0] after [5@2] lt [] held 4 show [|3@3] struct -1
+type 1/0 poc 9 slot 4 slices 1 slice 1 header 14 rpsbits 22 deltas 0 before [5@2 3@3 1@1 0@0] after [] lt [] held 4 show [4@4|] struct -1
+type 1/0 poc 7 slot 0 slices 1 slice 0 header 11 rpsbits 24 deltas 0 before [5@2 3@3 1@1] after [9@4] lt [] held 4 show [|5@2] struct -1
+type 0/0 poc 6 slot 1 slices 1 slice 0 header 11 rpsbits 18 deltas 0 before [5@2 3@3] after [7@0 9@4] lt [] held 4 show [|6@1] struct -1
+type 0/0 poc 8 slot 1 slices 1 slice 0 header 11 rpsbits 20 deltas 0 before [7@0 5@2 3@3] after [9@4] lt [] held 4 show [|7@0] struct -1
+shown [0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9]

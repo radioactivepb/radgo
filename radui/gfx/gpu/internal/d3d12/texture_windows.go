@@ -13,7 +13,9 @@ import (
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 )
 
-var formats = [...]uint32{device.R8: formatR8, device.BGRA8: formatBGRA8}
+var formats = [device.NumFormats]uint32{
+	device.R8: formatR8, device.BGRA8: formatBGRA8, device.RG8: formatRG8, device.R16: formatR16, device.RG16: formatRG16,
+}
 
 // texture is a [device.Texture].
 type texture struct {

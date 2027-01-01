@@ -14,6 +14,9 @@ import (
 // Values of Metal's enumerations.
 const (
 	pixelR8Unorm    = 10
+	pixelR16Unorm   = 20
+	pixelRG8Unorm   = 30
+	pixelRG16Unorm  = 60
 	pixelBGRA8Unorm = 80
 
 	usageShaderRead   = 1

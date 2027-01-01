@@ -2738,6 +2738,10 @@ const overflowMargin = 32 // a dialog shadow (blur 18, dropped 6) fades out by 3
 // event. A Root without a window (NewDialogRoot) ignores every event
 // that has a window: Step hands those of its dialogs to their Roots.
 //
+// A close request (window.CloseEvent) for the root's own window is left to
+// the caller, who calls Close for it, or the window stays open. Step does
+// that by itself, so a loop of your own is best built on Step.
+//
 // If a field that was composing with an input method loses the focus
 // while the event is handled (a click, Tab, a Focus or SetFocus call from a
 // handler, or the window losing it), the composed text is committed into it and its
@@ -2919,6 +2923,14 @@ func (r *Root) handle(ev window.Event) {
 			// The maximize button turns into Restore and back
 			// (TitleBar.syncMaximize), even when the size stays.
 			r.needLayout = true
+			r.dirty = true
+		}
+		if r.OnEvent != nil {
+			r.OnEvent(ev)
+		}
+	case window.TitleButtonsEvent:
+		if r.titleBar != nil {
+			r.needLayout = true // TitleBar.syncWindow
 			r.dirty = true
 		}
 		if r.OnEvent != nil {

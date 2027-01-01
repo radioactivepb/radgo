@@ -26,7 +26,9 @@ type header struct {
 	size       int  // bytes, header and padding included; for a free format only the padding
 	rate       int
 	mono       bool
-	ms, is     bool // mid/side and intensity stereo
+	ms, is     bool  // mid/side and intensity stereo
+	bound      uint8 // Layers I and II: subbands from here on share samples
+	kbit       uint16
 	crc        bool // a checksum follows
 	samples    int  // per channel
 	bands      int  // the row in longBands and shortBands
@@ -78,22 +80,29 @@ func parseHeader(b []byte) (h header, ok bool) {
 	lsf := min(h.version-1, 1)
 	kbit := bitRates[lsf][h.layer-1][br]
 	pad := int(b[2] >> 1 & 1)
-	switch h.layer {
-	case 1:
-		h.samples = 384
-		h.size = (12000*kbit/h.rate + pad) * 4
-		return h, true
-	case 2:
-		h.samples = 1152
-	case 3:
-		h.samples = 1152 >> lsf
+	h.kbit = uint16(kbit)
+	h.bound = 32
+	if mode == 1 {
+		h.bound = (b[3]>>4&3 + 1) * 4
 	}
-	h.size = h.samples/8*1000*kbit/h.rate + pad
-
 	h.sideOffset = headerSize
 	if h.crc {
 		h.sideOffset += 2
 	}
+	switch h.layer {
+	case 1:
+		h.samples = 384
+		h.size = (12000*kbit/h.rate + pad) * 4
+		h.mainOffset = h.sideOffset
+		return h, true
+	case 2:
+		h.samples = 1152
+		h.size = 144000*kbit/h.rate + pad
+		h.mainOffset = h.sideOffset
+		return h, true
+	}
+	h.samples = 1152 >> lsf
+	h.size = h.samples/8*1000*kbit/h.rate + pad
 	h.mainOffset = h.sideOffset + [2][2]int{{32, 17}, {17, 9}}[lsf][b[3]>>6/3]
 	switch h.version {
 	case 1:
@@ -140,8 +149,16 @@ func (h *header) frameSize(free int) int {
 }
 
 // crcOK checks the checksum of a frame that has one. It covers the second
-// half of the header and the side information.
+// half of the header and the side information, or in Layers I and II the
+// bit allocation and the selection of scale factors.
 func (h *header) crcOK(frame []byte) bool {
+	if h.layer != 3 {
+		var b [layer12MaxHeader]byte
+		copy(b[:len(b)-slack], frame)
+		var s subbands
+		_, ok := s.read(h, b[:])
+		return ok && crcBits(frame, s.check)
+	}
 	crc := crc16(0xffff, frame[2:headerSize])
 	crc = crc16(crc, frame[h.sideOffset:h.mainOffset])
 	return crc == binary.BigEndian.Uint16(frame[headerSize:])
@@ -232,6 +249,9 @@ func isXing(b []byte) bool {
 // where another file begins, the side information must be all zero too, so
 // that sound is never taken for it.
 func isInfoFrame(h *header, frame []byte, first bool) bool {
+	if h.layer != 3 {
+		return false
+	}
 	if _, ok := parseInfo(h, frame); !ok {
 		return false
 	}

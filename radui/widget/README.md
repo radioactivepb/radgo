@@ -386,6 +386,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (b \*Button) Text() string](<#Button.Text>)
   - [func (b \*Button) ThemeChanged()](<#Button.ThemeChanged>)
 - [type ButtonKind](<#ButtonKind>)
+- [type ButtonSide](<#ButtonSide>)
 - [type Calendar](<#Calendar>)
   - [func NewCalendar(sel time.Time, onChange func(day time.Time)) \*Calendar](<#NewCalendar>)
   - [func (c \*Calendar) Access(ac \*AccessContext)](<#Calendar.Access>)
@@ -1275,6 +1276,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (s \*SeekBar) Position() time.Duration](<#SeekBar.Position>)
   - [func (s \*SeekBar) SetBuffered(start, end time.Duration)](<#SeekBar.SetBuffered>)
   - [func (s \*SeekBar) SetDuration(d time.Duration)](<#SeekBar.SetDuration>)
+  - [func (s \*SeekBar) SetMarks(at []time.Duration)](<#SeekBar.SetMarks>)
   - [func (s \*SeekBar) SetPosition(pos time.Duration)](<#SeekBar.SetPosition>)
   - [func (s \*SeekBar) ThemeChanged()](<#SeekBar.ThemeChanged>)
 - [type SegmentedControl](<#SegmentedControl>)
@@ -1660,6 +1662,8 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (t \*TitleBar) Measure(c Constraints) Size](<#TitleBar.Measure>)
   - [func (t \*TitleBar) Paint(p \*Painter)](<#TitleBar.Paint>)
   - [func (t \*TitleBar) SetChildren(items ...Widget)](<#TitleBar.SetChildren>)
+  - [func (t \*TitleBar) SetWindowButtons(maximize Widget, buttons ...Widget)](<#TitleBar.SetWindowButtons>)
+  - [func (t \*TitleBar) WindowButtons() (minimize, maximize, closeButton \*Button)](<#TitleBar.WindowButtons>)
 - [type Toast](<#Toast>)
 - [type Tokens](<#Tokens>)
   - [func (tk Tokens) Clamped() Tokens](<#Tokens.Clamped>)
@@ -5461,6 +5465,36 @@ const (
     // an action that needs attention, such as saving unsaved changes.
     // The label is white, on a shade of it deep enough to read well.
     ButtonWarning
+)
+```
+
+<a name="ButtonSide"></a>
+## type ButtonSide
+
+ButtonSide says at which end of a TitleBar the window buttons are. In a right\-to\-left bar the start is at the right.
+
+Experimental: new in 1.3.
+
+```go
+type ButtonSide uint8
+```
+
+<a name="ButtonsAsDesktop"></a>ButtonSide values.
+
+Experimental: new in 1.3.
+
+```go
+const (
+    // ButtonsAsDesktop has the buttons where the desktop's own title bars
+    // have them (window.App.TitleButtons). Those of TitleBar.Buttons and
+    // SetWindowButtons stay together, at the end where the desktop has its close button.
+    ButtonsAsDesktop ButtonSide = iota
+    // ButtonsAtStart has close, minimize and maximize at the start of the
+    // bar, whichever of them the desktop has.
+    ButtonsAtStart
+    // ButtonsAtEnd has minimize, maximize and close at the end of the bar,
+    // whichever of them the desktop has.
+    ButtonsAtEnd
 )
 ```
 
@@ -16905,6 +16939,8 @@ func (r *Root) Handle(ev window.Event)
 
 Handle feeds a window event to the tree. When the root's host is a \*window.Window, events for other windows (not its popups) are ignored; any other host cannot tell windows apart, so it gets every event. A Root without a window (NewDialogRoot) ignores every event that has a window: Step hands those of its dialogs to their Roots.
 
+A close request (window.CloseEvent) for the root's own window is left to the caller, who calls Close for it, or the window stays open. Step does that by itself, so a loop of your own is best built on Step.
+
 If a field that was composing with an input method loses the focus while the event is handled (a click, Tab, a Focus or SetFocus call from a handler, or the window losing it), the composed text is committed into it and its OnChange is called when Handle is about to return, after the handler, not inside it. Outside Handle the commit is immediate.
 
 While a text widget's paste is on its way from another program (Linux), input waits for it, at most 2 seconds: Handle returns at once and the widgets get it after the paste.
@@ -17195,6 +17231,8 @@ func (r *Root) SetDialogOwner(w *window.Window)
 ```
 
 SetDialogOwner says which window the dialogs of a Root without a window (NewDialogRoot, App.DialogRoot) belong to, for a program that has a window some of the time, such as a tray program's settings or main window. While w shows, each dialog window opened from then on is owned by it (window.Options.Owner): the desktop places the dialog over w and keeps it above (sway still raises a window that is clicked), and it hides and shows with w. It is not modal. When w is hidden or closed at the time a dialog opens, and after SetDialogOwner(nil), the dialog is an ordinary window, as without it. Dialogs that are already open stay as they are.
+
+A loop of your own must call Step(nil) of the Root of w before that of r, as Run does. Otherwise a dialog that opens together with w can be on screen first, and not every desktop then puts it above w.
 
 Closing w closes its dialogs, and then each one's OnCancel is posted, so Alert's onOK runs and Confirm's and Prompt's callbacks get false. A Root with a window ignores SetDialogOwner: its dialogs are its window's already.
 
@@ -17533,7 +17571,7 @@ Step advances r. With an event, it only handles ev, if ev belongs to r's window 
 
 With a nil event, Step runs the frame: Frame (due timers and animations, layout, paint), and then, when r was added to an Access and an assistive technology listens, sends r's tree if it changed. It returns Frame's error. Call it once after each poll, so a burst of events costs one frame. Once r's window has closed there is no Frame: Step(nil) only runs the functions given to Post, and drops r's timers and animations, so r.Deadline() is \-1 from then on and a loop that serves several windows sleeps.
 
-Step is for loops that serve one root per window; call it on the UI goroutine. Sleep until r.Deadline() between polls, or timers and animations stall. This is the loop Run runs, for one root:
+Step is for loops that serve one root per window; call it on the UI goroutine. Sleep until r.Deadline() between polls, or timers and animations stall. With several roots, call Step(nil) of those without a window (NewDialogRoot) last: a dialog of theirs may belong to another root's window (SetDialogOwner), which has to be on screen first. This is the loop Run runs, for one root:
 
 ```
 acc := widget.StartAccess(ctx, app, nil)
@@ -18376,6 +18414,17 @@ func (s *SeekBar) SetDuration(d time.Duration)
 ```
 
 SetDuration sets the length of the media (a negative one is taken as 0, not known) and clamps the position and the buffered part to it.
+
+<a name="SeekBar.SetMarks"></a>
+### func (\*SeekBar) SetMarks
+
+```go
+func (s *SeekBar) SetMarks(at []time.Duration)
+```
+
+SetMarks shows a gap in the track at each of the moments, such as those at which chapters begin. Marks at the start or past the end don't show. The slice must not change afterwards; nil takes the marks off.
+
+Experimental: new in 1.3.
 
 <a name="SeekBar.SetPosition"></a>
 ### func (\*SeekBar) SetPosition
@@ -20377,6 +20426,18 @@ type Strings struct {
     Mute             string // "Mute"
     Unmute           string // "Unmute"
     Volume           string // "Volume"
+
+    // The controls over a video (widget/videoview): buttons, and what
+    // their menus offer. Off stands for no subtitles.
+    FullScreen       string // "Full screen"
+    LeaveFullScreen  string // "Leave full screen"
+    PlaybackSettings string // "Playback settings"
+    Speed            string // "Speed"
+    NormalSpeed      string // "Normal"
+    AudioTrack       string // "Audio track"
+    Subtitles        string // "Subtitles"
+    Chapters         string // "Chapters"
+    Off              string // "Off"
 
     // DiffView: its accessible name (when its Label is empty) and the
     // accessible descriptions of its added and removed lines.
@@ -23918,9 +23979,17 @@ root.SetContent(widget.Column(bar, body))
 
 Dragging the bar's empty space and its labels moves the window, a double click maximizes or restores it, and a right click opens the window menu where the platform has one; the bar's other items are ordinary controls. After each layout the bar gives the window these areas (window.Window.SetTitleBarAreas): the whole bar as window.TitleBarDrag, then every item that is not a Label, Spacer or Separator as window.TitleBarClient, and the maximize button as window.TitleBarMaximize (Snap Layouts on Windows 11). A bar that is hidden (itself or through an ancestor) or taken out of the Root takes its areas back at the next layout, and the window has none: an app that wants the window to stay movable without the bar (in fullscreen, say) sets its own after that layout.
 
-On macOS the window keeps its own close, minimize and zoom buttons at the top left: the bar leaves room for them (window.Window.SystemButtons) and draws none of its own. The room is on the side of the window where the system has its buttons, also in a right\-to\-left bar, whose items are otherwise mirrored; in fullscreen, where macOS hides its buttons, the bar leaves no room. Elsewhere it draws minimize, maximize (restore while maximized) and close at the right end, as Windows, KDE and GNOME's default layout with all three buttons do; GNOME's own button\-layout setting is not read. In a window without a custom title bar, or a Root with no window, the bar is an ordinary row without window buttons. It turns into one, and back, when window.Options.PreferSystemTitleBar or window.Window.SetDecorated change who draws the title bar.
+On macOS the window keeps its own close, minimize and zoom buttons at the top left: the bar leaves room for them (window.Window.SystemButtons) and draws none of its own. The room is on the side of the window where the system has its buttons, also in a right\-to\-left bar, whose items are otherwise mirrored; in fullscreen, where macOS hides its buttons, the bar leaves no room. Elsewhere it draws minimize, maximize (restore while maximized) and close, at the end of the bar also without a Spacer, unless the bar sets Justify or Wrap. On KDE and GNOME it has the buttons that the user chose for the desktop's own title bars, on the side they chose (window.App.TitleButtons): GNOME, left as it comes, has a close button only. One line changes that, on every desktop but macOS:
 
-It is a Flex: Gap, Padding, Background and Justify work, and SetChildren and Add keep the window buttons at the end. The close button calls Root.Close, so OnClose is asked first.
+```
+bar.ButtonSide = widget.ButtonsAtEnd   // always minimize, maximize, close at the right
+bar.ButtonSide = widget.ButtonsAtStart // always close, minimize, maximize at the left
+bar.Buttons = []window.TitleButton{window.TitleButtonMinimize, window.TitleButtonClose} // only these, on the desktop's side
+```
+
+With both ButtonSide and Buttons the bar looks the same on every desktop, and SetWindowButtons takes buttons of the app's own. In a window without a custom title bar, or a Root with no window, the bar is an ordinary row without window buttons. It turns into one, and back, when window.Options.PreferSystemTitleBar or window.Window.SetDecorated change who draws the title bar.
+
+It is a Flex: Gap, Padding, Background and Justify work, and SetChildren and Add keep the window buttons at their end. The close button calls Root.Close, so OnClose is asked first. SetWindowButtons changes the buttons' order or puts the app's own in their place.
 
 ```go
 type TitleBar struct {
@@ -23928,6 +23997,19 @@ type TitleBar struct {
     // Divider draws a line along the bottom edge. NewTitleBar turns it
     // on.
     Divider bool
+    // ButtonSide is the end of the bar that the window buttons are at, where
+    // the bar draws them: the desktop's by default. Set it before the bar is
+    // shown, or call Relayout after.
+    //
+    // Experimental: new in 1.3.
+    ButtonSide ButtonSide
+    // Buttons are the window buttons that the bar draws, in any order: they
+    // stand as is usual at their end of the bar, side by side. Nil has those
+    // of ButtonSide, and an empty slice none. SetWindowButtons overrides it.
+    // Set it before the bar is shown, or call Relayout after.
+    //
+    // Experimental: new in 1.3.
+    Buttons []window.TitleButton
     // contains filtered or unexported fields
 }
 ```
@@ -23963,6 +24045,47 @@ func main() {
 		log.Print(err) // no display, or no UI font
 	}
 }
+```
+
+</p>
+</details>
+
+<details><summary>Example (Buttons)</summary>
+<p>
+
+The window buttons follow the desktop. One line gives them another side, other buttons, or the same look everywhere but on macOS.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+func main() {
+	bar := widget.NewTitleBar(widget.NewLabel("Notes"))
+
+	// Always at the left: close, minimize, maximize.
+	bar.ButtonSide = widget.ButtonsAtStart
+
+	// Always at the right: minimize, maximize, close.
+	bar.ButtonSide = widget.ButtonsAtEnd
+
+	// No maximize button. With ButtonSide set as well, as here, the bar
+	// looks the same on every desktop.
+	bar.Buttons = []window.TitleButton{window.TitleButtonMinimize, window.TitleButtonClose}
+
+	fmt.Println(len(bar.Buttons), "buttons at the right")
+}
+```
+
+#### Output
+
+```
+2 buttons at the right
 ```
 
 </p>
@@ -24039,6 +24162,39 @@ func (t *TitleBar) SetChildren(items ...Widget)
 ```
 
 SetChildren replaces the bar's items, keeping the window buttons.
+
+<a name="TitleBar.SetWindowButtons"></a>
+### func (\*TitleBar) SetWindowButtons
+
+```go
+func (t *TitleBar) SetWindowButtons(maximize Widget, buttons ...Widget)
+```
+
+SetWindowButtons replaces the bar's window buttons with buttons, side by side in that order: the app's own widgets, those of WindowButtons, or some of each. With none, the bar draws no window buttons. maximize is the one of them that maximizes the window, or nil: resting the pointer on it shows Snap Layouts on Windows 11. The bar repaints it when the window has been maximized or restored, so that its icon can follow State().Maximized.
+
+The app's own buttons act through the window's Minimize and SetMaximized and the Root's Close:
+
+```
+min := widget.NewIconButton(minIcon, "Minimize", func() { root.Window().Minimize() })
+quit := widget.NewIconButton(quitIcon, "Close", func() { root.Close() })
+_, max, _ := bar.WindowButtons()
+bar.SetWindowButtons(max, quit, min, max)
+```
+
+They show where the bar's own would, but not on macOS, whose close, minimize and zoom buttons stay, and not in a window without a custom title bar. The bar keeps their order, also at its start; an app that wants the desktop's asks window.App.TitleButtons. ButtonSide holds for them too.
+
+Experimental: new in 1.3.
+
+<a name="TitleBar.WindowButtons"></a>
+### func (\*TitleBar) WindowButtons
+
+```go
+func (t *TitleBar) WindowButtons() (minimize, maximize, closeButton *Button)
+```
+
+WindowButtons returns the bar's own window buttons, to change their look (Icon, Kind, MinW) or to give them to SetWindowButtons. The bar sets their Label and Tooltip from the Root's Strings.
+
+Experimental: new in 1.3.
 
 <a name="Toast"></a>
 ## type Toast

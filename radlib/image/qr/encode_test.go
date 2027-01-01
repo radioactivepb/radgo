@@ -123,3 +123,37 @@ func TestZXing(t *testing.T) {
 	}
 	t.Logf("%d symbols", len(f.Cases))
 }
+
+func TestNumericCapacityLimit(t *testing.T) {
+	digits := strings.Repeat("7", 7089)
+	if _, err := Encode(digits, L); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Encode(digits+"7", L); err != ErrTooLong {
+		t.Fatalf("got %v, want ErrTooLong", err)
+	}
+}
+
+func TestCapacityBeforeSegmentation(t *testing.T) {
+	data := make([]byte, 7090)
+	for _, level := range []Level{L, H, Level(99)} {
+		enc := Encoder{Level: level}
+		want := ErrTooLong
+		if level > H {
+			want = errInvalid
+		}
+		if _, err := enc.Encode(data); err != want {
+			t.Fatal(level, err)
+		}
+		if _, err := Encode(string(data), level); err != want {
+			t.Fatal(level, err)
+		}
+	}
+}
+func BenchmarkRejectOversize(b *testing.B) {
+	s := strings.Repeat("a", 65536)
+	b.ReportAllocs()
+	for b.Loop() {
+		_, _ = Encode(s, M)
+	}
+}

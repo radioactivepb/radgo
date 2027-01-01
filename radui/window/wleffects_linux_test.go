@@ -198,7 +198,7 @@ func TestSetTranslucentX11(t *testing.T) {
 // RadUI's border: its title bar is opaque, its shadow not, and at a
 // fractional scale units that are covered in part are left out.
 func TestOpaqueRegionBorder(t *testing.T) {
-	x := newEffectsTest(t, renderWlOptions{fractional: true}, Options{})
+	x := newEffectsTest(t, renderWlOptions{fractional: true}, Options{Corners: CornersSquare})
 	x.want("scale 1", x.frame(opaqueRed).opaque, image.Rect(10, 42, 310, 242), image.Rect(10, 10, 310, 42))
 	for _, s120 := range []uint32{132, 150, 180, 200, 240} {
 		x.s.send(x.f.fracID(x.ww.surface.ID()), 0, s120)
@@ -271,7 +271,7 @@ func TestOpaqueRegionRenderer(t *testing.T) {
 
 func TestBlurExt(t *testing.T) {
 	x := newEffectsTest(t, renderWlOptions{globals: []wlFakeGlobal{
-		{"ext_background_effect_manager_v1", 1}, {"org_kde_kwin_blur_manager", 1}}}, Options{Translucent: true})
+		{"ext_background_effect_manager_v1", 1}, {"org_kde_kwin_blur_manager", 1}}}, Options{Translucent: true, Corners: CornersSquare})
 	ext := x.ww.b.effects.ext
 	if ext == nil {
 		t.Fatal("not bound")

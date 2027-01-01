@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/internal/chapters"
 	"git.radon.win/radon/radgo/radlib/media/internal/seekat"
 )
 
@@ -38,6 +39,10 @@ const (
 // MiB plus 16 times the file, as a small file could otherwise be read for
 // hours; a negative MaxPacket lifts that too, for a file that is known to
 // repeat its media.
+//
+// Uncompressed sound, of which a file counts every frame as a sample, is read
+// up to 1,024 frames to a packet, and the limits on samples count the
+// packets.
 type ReaderOptions struct {
 	MaxHeader   int64 // bytes of the moov box; zero means DefaultMaxHeader
 	MaxFragment int64 // bytes of one moof box; zero means DefaultMaxFragment
@@ -70,16 +75,24 @@ const (
 
 // Reader demultiplexes an MP4 file.
 type Reader struct {
-	r       io.Reader
-	rs      io.ReadSeeker
-	pos     int64    // stream position (for non-seekable input)
-	size    int64    // file size, -1 if unknown
-	Brand   string   // major brand from ftyp
-	Brands  []string // compatible brands
-	tracks  []media.Track
-	ti      []*trackState
-	byID    map[uint32]*trackState
-	movieTS uint32
+	r      io.Reader
+	rs     io.ReadSeeker
+	pos    int64    // stream position (for non-seekable input)
+	size   int64    // file size, -1 if unknown
+	Brand  string   // major brand from ftyp
+	Brands []string // compatible brands
+	// Title is the movie's title, or "".
+	//
+	// Experimental: new in 1.3.
+	Title        string
+	chpl         []media.Chapter // chapters of the "chpl" box
+	chapterList  []media.Chapter // chapters of the chapter track
+	chapterTrack *trackState
+	meta         []trackMeta // of tracks
+	tracks       []media.Track
+	ti           []*trackState
+	byID         map[uint32]*trackState
+	movieTS      uint32
 
 	tableSamples int // samples held that a table lists one by one, of every track
 	bareSamples  int // samples no table backs: fixed-size stsz of every track, and truns with no per-sample fields
@@ -110,6 +123,8 @@ type trackState struct {
 	codec                              string
 	maxSamples                         int // per track; zero means DefaultMaxSamples
 	bare                               int // samples of a fixed-size stsz, which no table backs
+	frame                              int // bytes of a sample of uncompressed sound, or 0
+	fileSize, maxPacket                int64
 }
 
 // sample is one sample, as a run has it.
@@ -200,6 +215,7 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 				if err := rd.streamMoof(b); err != nil {
 					return nil, err
 				}
+				rd.linkTracks()
 				return rd, nil
 			}
 		case "mdat":
@@ -234,8 +250,17 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 		if err := rd.checkOverlap(); err != nil {
 			return nil, err
 		}
+		rd.fragmentDurations()
 	}
+	rd.linkTracks()
+	rd.readChapterTrack()
 	rd.buildOrder()
+	if rd.rs == nil {
+		// A stream whose moov lists samples: they come first.
+		rd.pending, rd.order = rd.order, queue{}
+		_, _, rd.scanDone = rd.pending.peek()
+		rd.scanDone = rd.scanDone && !rd.fragmented
+	}
 	return rd, nil
 }
 
@@ -359,7 +384,7 @@ func (rd *Reader) parseMoov(p []byte) error {
 		if c.typ != "trak" {
 			continue
 		}
-		t, ts, err := rd.parseTrak(c.data)
+		t, ts, m, err := rd.parseTrak(c.data)
 		if err != nil {
 			return err
 		}
@@ -374,22 +399,26 @@ func (rd *Reader) parseMoov(p []byte) error {
 		}
 		ts.idx = len(rd.tracks)
 		rd.tracks = append(rd.tracks, *t)
+		rd.meta = append(rd.meta, m)
 		rd.ti = append(rd.ti, ts)
 		rd.byID[ts.id] = ts
 	}
 	if len(rd.tracks) == 0 {
 		return fmt.Errorf("%w: no tracks", ErrFormat)
 	}
+	rd.parseMovieData(find(cs, "udta"))
 	return nil
 }
 
-func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, error) {
+func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, trackMeta, error) {
+	var meta trackMeta
 	cs, _ := children(p)
 	t := &media.Track{Default: true}
 	ts := &trackState{maxSamples: rd.maxSamples}
 	if tk := find(cs, "tkhd"); tk != nil {
 		r := bits{b: tk}
 		v, flags := r.fullBox()
+		meta.enabled = flags&1 != 0
 		if v == 1 {
 			r.skip(16)
 		} else {
@@ -408,15 +437,16 @@ func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, error) {
 			m[i] = int32(r.u32())
 		}
 		t.Rotation = rotation(m)
-		_ = flags
+		// The frame of a subtitle track, which its pictures are placed in.
+		meta.width, meta.height = int(r.u32()>>16), int(r.u32()>>16)
 	}
 	if ts.id == 0 {
-		return nil, nil, nil
+		return nil, nil, meta, nil
 	}
 	t.ID = int(ts.id & 0x7fffffff)
 	mdia := find(cs, "mdia")
 	if mdia == nil {
-		return nil, nil, nil
+		return nil, nil, meta, nil
 	}
 	ms, _ := children(mdia)
 	if md := find(ms, "mdhd"); md != nil {
@@ -435,13 +465,16 @@ func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, error) {
 		if dur != 0xffffffff && dur < 1<<62 {
 			t.Duration = int64(dur)
 		}
-		lang := r.u16()
-		if lang != 0 && lang != 0x7fff {
-			t.Language = string([]byte{byte(lang>>10&31) + 0x60, byte(lang>>5&31) + 0x60, byte(lang&31) + 0x60})
+		t.Language = language(r.u16(), rd.Brand == "qt  ")
+	}
+	// The extended language tag (BCP 47) says more than the code.
+	if el := find(ms, "elng"); len(el) > 4 {
+		if tag := chapters.Title(el[4:min(len(el), 4+64)]); tag != "" {
+			t.Language = tag
 		}
 	}
 	if ts.timescale == 0 {
-		return nil, nil, ErrFormat
+		return nil, nil, meta, ErrFormat
 	}
 	t.Timescale = int64(ts.timescale)
 	if hd := find(ms, "hdlr"); len(hd) >= 12 {
@@ -450,7 +483,7 @@ func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, error) {
 			t.Kind = media.KindVideo
 		case "soun":
 			t.Kind = media.KindAudio
-		case "text", "sbtl", "subt", "clcp":
+		case "text", "sbtl", "subt", "clcp", "subp":
 			t.Kind = media.KindSubtitle
 		default:
 			t.Kind = media.KindData
@@ -463,6 +496,10 @@ func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, error) {
 					break
 				}
 			}
+			// QuickTime writes the length first.
+			if len(name) > 0 && int(name[0]) == len(name)-1 && name[0] < 0x20 {
+				name = name[1:]
+			}
 			t.Name = string(name)
 		}
 	}
@@ -472,16 +509,23 @@ func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, error) {
 	ss, _ := children(stbl)
 	if sd := find(ss, "stsd"); sd != nil {
 		if err := parseStsd(t, sd); err != nil {
-			return nil, nil, err
+			return nil, nil, meta, err
 		}
 	} else {
-		return nil, nil, nil
+		return nil, nil, meta, nil
 	}
 	ts.codec = t.Codec
+	ts.frame = pcmFrame(t)
+	ts.fileSize, ts.maxPacket = rd.size, rd.maxSample
+	// A rate of 65536 Hz or more does not fit a sample entry of version 0.
+	// FFmpeg writes 0; the time base then is the rate.
+	if t.Codec == media.CodecPCM && t.SampleRate == 0 {
+		t.SampleRate = int(min(ts.timescale, math.MaxInt32))
+	}
 	// Fixed-size samples are backed by no table, so they share one
 	// budget across every track (and fragment) of the file.
 	if err := ts.parseStbl(ss, rd.sampleLimit()-rd.bareSamples, rd.samplesLeft()); err != nil {
-		return nil, nil, err
+		return nil, nil, meta, err
 	}
 	rd.bareSamples += ts.bare
 	// Edit list.
@@ -491,10 +535,20 @@ func (rd *Reader) parseTrak(p []byte) (*media.Track, *trackState, error) {
 			rd.applyEdits(t, ts, el)
 		}
 	}
+	parseUserData(t, find(cs, "udta"))
+	if tr := find(cs, "tref"); tr != nil {
+		refs, _ := children(tr)
+		for r := (bits{b: find(refs, "chap")}); r.left() >= 4 && len(meta.chapters) < 8; {
+			meta.chapters = append(meta.chapters, r.u32())
+		}
+	}
 	if t.Kind == media.KindVideo && ts.count > 1 && t.Duration > 0 {
 		t.FrameRate = float64(ts.count) * float64(ts.timescale) / float64(t.Duration)
 	}
-	return t, ts, nil
+	if t.Codec == media.CodecVobSub && t.Width == 0 {
+		t.Width, t.Height = meta.width, meta.height
+	}
+	return t, ts, meta, nil
 }
 
 // rotation derives a clockwise rotation from a tkhd matrix.
@@ -516,6 +570,7 @@ func (rd *Reader) applyEdits(t *media.Track, ts *trackState, el []byte) {
 	v, _ := r.fullBox()
 	n := r.u32()
 	var total int64
+	edits := 0
 	start := int64(-1)
 	for i := uint32(0); i < n && !r.err && i < 1<<16; i++ {
 		var segDur uint64
@@ -529,6 +584,7 @@ func (rd *Reader) applyEdits(t *media.Track, ts *trackState, el []byte) {
 		if mt == -1 {
 			continue // empty edit (delay): ignored
 		}
+		edits++
 		if start < 0 {
 			start = mt
 		}
@@ -547,7 +603,15 @@ func (rd *Reader) applyEdits(t *media.Track, ts *trackState, el []byte) {
 		}
 	}
 	if total > 0 && rd.movieTS > 0 {
+		stored := t.Duration - max(start, 0) // by the media, which counts in finer steps
 		t.Duration = total * int64(ts.timescale) / int64(rd.movieTS)
+		if t.Kind == media.KindAudio && edits == 1 && stored > 0 && !rd.fragmented {
+			// The time base of the movie is often a millisecond.
+			if tick := int64(ts.timescale)/int64(rd.movieTS) + 1; t.Duration > stored-tick {
+				t.Duration = stored
+			}
+			t.ExactEnd = true
+		}
 	} else if start > 0 && t.Duration > start {
 		t.Duration -= start
 	}
@@ -569,6 +633,9 @@ func (ts *trackState) sampleCap() int {
 	return ts.maxSamples
 }
 
+// pcmGroup is the most frames of uncompressed sound in one packet.
+const pcmGroup = 1024
+
 // parseStbl expands the sample tables. limit bounds the samples of a
 // fixed-size stsz (which no table backs); their number is left in ts.bare.
 // left bounds the samples of the other size tables.
@@ -577,17 +644,37 @@ func (ts *trackState) parseStbl(ss []child, limit, left int) error {
 	var sizes []uint32
 	var fixed uint32
 	count := 0
+	group := 1
 	if sz := find(ss, "stsz"); sz != nil {
 		r := bits{b: sz}
 		r.fullBox()
 		fixed = r.u32()
 		count = int(r.u32())
-		if count > ts.sampleCap() || count < 0 {
+		// Old QuickTime files give uncompressed sound a sample size of 1,
+		// and mean a frame of the sample entry.
+		if fixed > 0 && uint64(fixed) < uint64(ts.frame) {
+			fixed = uint32(ts.frame)
+		}
+		// A frame of uncompressed sound is a sample of the file. Many go
+		// into one packet, and the limits count the packets.
+		if ts.frame > 0 && int(fixed) == ts.frame && find(ss, "stss") == nil {
+			group = int(max(min(int64(pcmGroup), ts.maxPacket/int64(ts.frame)), 1))
+		}
+		if count < 0 || count/group > ts.sampleCap() || count/group == ts.sampleCap() && count%group != 0 {
 			return ErrTooLarge
 		}
 		if fixed > 0 {
-			count = min(count, max(limit, 0)) // more samples than bytes in the file
-			ts.bare = count
+			// Not more packets than the file has bytes for, and no more
+			// frames.
+			most := int64(max(limit, 0)) * int64(group)
+			if group > 1 && ts.fileSize >= 0 {
+				most = min(most, ts.fileSize/int64(ts.frame))
+			}
+			count = int(min(int64(count), most))
+			ts.bare = count / group
+			if count%group != 0 {
+				ts.bare++
+			}
 		}
 		if fixed == 0 {
 			if count > left {
@@ -699,6 +786,7 @@ func (ts *trackState) parseStbl(ss []child, limit, left int) error {
 		ts.runs = make([]run, 0, count)
 	}
 	var dts int64
+	done := 0 // samples of the file
 	for ri, ru := range perChunk {
 		last := uint32(len(chunks))
 		if ri+1 < len(perChunk) {
@@ -707,16 +795,26 @@ func (ts *trackState) parseStbl(ss []child, limit, left int) error {
 		if ru.per == 0 {
 			continue // no samples: do not walk the chunks
 		}
-		for c := ru.first; c <= last && ts.count < count; c++ {
+		for c := ru.first; c <= last && done < count; c++ {
 			off := chunks[c-1]
-			for k := uint32(0); k < ru.per && ts.count < count; k++ {
-				i := ts.count
-				s := sample{off: off, size: fixed, dts: dts, key: ts.isKey(i)}
+			for k := uint32(0); k < ru.per && done < count; k++ {
+				s := sample{off: off, size: fixed, dts: dts, key: ts.isKey(ts.count)}
 				if sizes != nil {
-					s.size = sizes[i]
+					s.size = sizes[done]
 				}
 				s.dur = times.next()
 				s.cts = int32(offsets.next())
+				n := 1
+				if group > 1 {
+					// Uncompressed sound, which is not reordered.
+					n = int(min(uint32(group), ru.per-k))
+					n = min(n, count-done)
+					s.size = fixed * uint32(n)
+					s.dur = uint32(min(uint64(s.dur)+times.sum(n-1), math.MaxUint32))
+					offsets.sum(n - 1)
+					k += uint32(n - 1)
+				}
+				done += n
 				ts.add(s, true)
 				off += int64(s.size)
 				dts += int64(s.dur)
@@ -748,6 +846,25 @@ func newSpans(p []byte) spans {
 	return s
 }
 
+// sum returns the sum of the values of the next n samples, n at most 2^31.
+func (s *spans) sum(n int) (total uint64) {
+	for n > 0 {
+		if s.left == 0 {
+			if s.entries <= 0 || s.r.err {
+				break
+			}
+			s.entries--
+			s.left, s.value = s.r.u32(), s.r.u32()
+			continue
+		}
+		m := min(uint32(n), s.left)
+		total += uint64(m) * uint64(s.value)
+		s.left -= m
+		n -= int(m)
+	}
+	return total
+}
+
 // next returns the value of the next sample, 0 behind the end of the table.
 func (s *spans) next() uint32 {
 	for s.left == 0 {
@@ -769,6 +886,24 @@ func (rd *Reader) sampleLimit() int {
 		return int(min(rd.size, int64(rd.maxSamples)))
 	}
 	return 1 << 22
+}
+
+// fragmentDurations gives the tracks of a fragmented file, whose header
+// says nothing about how long it plays, the length of their fragments.
+func (rd *Reader) fragmentDurations() {
+	if !rd.fragmented {
+		return
+	}
+	for _, ts := range rd.byID {
+		t := &rd.tracks[ts.idx]
+		if t.Duration != 0 || ts.fragDTS <= ts.shift {
+			continue
+		}
+		t.Duration = ts.fragDTS - max(ts.shift, 0)
+		if t.Kind == media.KindVideo && t.FrameRate == 0 && ts.count > 1 && ts.fragDTS > 0 {
+			t.FrameRate = float64(ts.count) * float64(ts.timescale) / float64(ts.fragDTS)
+		}
+	}
 }
 
 // loadAllFragments parses every moof of a seekable fragmented file.
@@ -1047,11 +1182,11 @@ func (rd *Reader) readStream() (media.Packet, error) {
 			if int64(s.size) > rd.maxSample {
 				return media.Packet{}, ErrTooLarge
 			}
-			data := make([]byte, s.size)
-			n, err := io.ReadFull(rd.r, data)
-			rd.pos += int64(n)
+			// Grown as it is read: a sample can say more than the stream
+			// holds.
+			data, err := rd.payload(box{data: s.off, size: int64(s.size)}, rd.maxSample)
 			if err != nil {
-				return media.Packet{}, eofOK(unexpected(err))
+				return media.Packet{}, eofOK(err)
 			}
 			rd.pending.drop()
 			return rd.packet(ts, s, data), nil

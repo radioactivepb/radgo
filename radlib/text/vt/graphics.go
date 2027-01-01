@@ -85,6 +85,10 @@ type Placement struct {
 type ImageView struct {
 	*Placement
 	Row int // screen row of the top-left cell; may be negative
+	// Col is its screen column in this view. It hides Placement.Col, which
+	// for a placement relative to Unicode placeholders is the column in the
+	// view that was asked for last.
+	Col int
 }
 
 // DefaultMaxImageBytes is how many bytes of decoded pixels (frames
@@ -219,7 +223,8 @@ func (s *Screen) DroppedImageBytes() int64 { return s.gfx.dropped }
 // from the lowest to the topmost: by z, and with the same z in the order
 // in which the program first sent the images, as in kitty. The placements and
 // images belong to the Screen: only read them, and only until the next call
-// that changes it.
+// that changes it. A placement has the same pointer in every call while it
+// exists, so a front end can keep what it has scaled by it.
 func (s *Screen) Images(offset int) []ImageView {
 	s.dropScrolledOff()
 	var out []ImageView
@@ -231,17 +236,13 @@ func (s *Screen) Images(offset int) []ImageView {
 		if row+p.Rows <= 0 || row >= s.rows {
 			return
 		}
-		out = append(out, ImageView{p, row})
+		out = append(out, ImageView{p, row, p.Col})
 	}
 	for _, p := range s.gfx.placements {
 		add(p)
 	}
 	s.locate(offset, func(p *Placement, ok bool) {
 		if ok && p.Col < s.cols && p.Col+p.Cols > 0 {
-			if p.root().virtual {
-				at := *p // where it is depends on offset
-				p = &at
-			}
 			add(p)
 		}
 	})

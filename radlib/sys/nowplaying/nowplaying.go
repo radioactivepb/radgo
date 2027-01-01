@@ -2,6 +2,7 @@ package nowplaying
 
 import (
 	"errors"
+	"net/http"
 	"strconv"
 	"time"
 )
@@ -192,6 +193,16 @@ type Options struct {
 	// of next and previous, so it offers them only when OnNext and
 	// OnPrevious are both nil (a podcast or audiobook player).
 	SkipInterval time.Duration
+	// ArtHeader is sent when the Session downloads an http or https
+	// ArtURL, which it does on macOS only. Some servers refuse Go's
+	// own User-Agent, so a program should name itself here:
+	//
+	//	ArtHeader: http.Header{"User-Agent": {"Example/1.0"}}
+	//
+	// A download that fails leaves the cover out.
+	//
+	// Experimental: new in 1.3.
+	ArtHeader http.Header
 
 	// OnPlay, OnPause, OnStop, OnNext and OnPrevious are the transport
 	// commands. A command turned off with a SetCan… method is dropped

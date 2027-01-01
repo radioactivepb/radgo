@@ -64,6 +64,8 @@ func init() {
 		card.Bool(true)
 		card.Int(5000)
 		card.Bool(false)
+		card.U32(0)
+		card = append(card, make([]byte, 32)...)
 		s.say(sayAnswer, card)
 		s.say(sayLost, nil) // without saying why
 		time.Sleep(time.Hour)
@@ -689,7 +691,8 @@ func TestDrawnUnasked(t *testing.T) {
 
 // When the card is behind, Ready says so and calls back, and NewFrame waits.
 func TestBehind(t *testing.T) {
-	quickly(t)
+	// Not quickly: its limit is only a little longer than the slow draw, and
+	// a busy machine would take the card for a hung one.
 	d := openFake(t, "slow draw 1")
 	d.mu.Lock()
 	d.lim.slot = 50 * time.Millisecond
@@ -895,7 +898,12 @@ func TestAtOnce(t *testing.T) {
 					t.Error(err)
 					return
 				}
-				if _, err := paint(d, x, g<<4+i&15); err != nil {
+				_, err = paint(d, x, g<<4+i&15)
+				for errors.Is(err, device.ErrBusy) { // the machine has other work
+					time.Sleep(time.Millisecond)
+					_, err = paint(d, x, g<<4+i&15)
+				}
+				if err != nil {
 					t.Error(err)
 					return
 				}

@@ -20,18 +20,30 @@
 //		// f.Width, f.Height, and the samples in f.Y, f.U, f.V
 //	}
 //
+// A player uses Push, Drain and Frame.Release instead: they work on several
+// frames at once, give 8-bit samples as bytes and use the memory of frames
+// again.
+//
+// # Speed
+//
+// The decoder uses all processors, and AVX2 or NEON where there is one. On
+// four cores of a 2.1 GHz server Push gives 45 to 110 frames a second of
+// 1920x1080, depending on the bit rate. The build tag purego leaves out the
+// vector code.
+//
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages").
+// experimental packages"), except for what Push
+// gives and needs, and Decoder.Threads, which are new in 1.3 and experimental.
 package av1
 
 import (
-	"errors"
 	"fmt"
 	"runtime"
 
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/video/internal/codec"
 )
 
 // Frame is one decoded, shown frame. Samples are stored in uint16 for every
@@ -65,6 +77,16 @@ type Frame struct {
 	// keep the exact code points.
 	Color media.ColorInfo
 
+	// Experimental: Planes and Strides are what Push gives instead of Y, U and V: rows of
+	// Strides bytes. Samples of more than 8 bits take two bytes, the low one
+	// first.
+	Planes  [3][]byte
+	Strides [3]int
+	Tag     int64 // of the call of Push
+
+	decoder *Decoder // for Release
+	mem     []uint16
+
 	FrameType int  // KeyFrame, InterFrame, IntraOnlyFrame or SwitchFrame
 	Existing  bool // output by show_existing_frame
 }
@@ -79,8 +101,9 @@ const (
 )
 
 // Decoder decodes an AV1 stream. The zero value is ready to use. A
-// Decoder is for one goroutine at a time; the Frames Decode returns do
-// not share memory with it or with each other's later results.
+// Decoder is for one goroutine at a time, though it starts others itself; the
+// Frames Decode returns do not share memory with it or with each other's
+// later results.
 type Decoder struct {
 	// MaxPixels bounds the area of a frame; a larger frame gives an error
 	// wrapping ErrTooLarge. Zero means DefaultMaxPixels (1<<28). A negative
@@ -94,15 +117,17 @@ type Decoder struct {
 	// in the specification); 0, the default, is the highest quality. Out
 	// of range values mean 0.
 	OperatingPoint int
+	// Experimental: Threads is the number of goroutines that decode a
+	// frame. Zero means as many as there are processors, up to 16; one
+	// starts none. The frames are the same with any number.
+	Threads int
 
-	seq    *SequenceHeader
-	seqRaw []byte
-	fh     frameHeader
-	ref    [numRefFrames]refSlot
+	seq *SequenceHeader
+	fh  frameHeader
+	ref [numRefFrames]refSlot
 
 	seenFrameHeader bool
 	tileNum         int
-	frameHdrRaw     []byte // for frame_header_copy checks (unused)
 
 	cdf      cdfContext // the frame CDFs
 	savedCdf cdfContext // CDFs saved at the end of context_update_tile_id
@@ -113,9 +138,14 @@ type Decoder struct {
 
 	cur *frameState // the frame being decoded
 
-	predScratch *interPredState
-
-	out []*Frame
+	pools   pools
+	work    []<-chan struct{} // frames and outputs that may still be in work
+	frames  []*decoded        // since the last call returned
+	outputs []*output
+	shown   int    // frames that the call at work has shown
+	area    uint64 // of those frames
+	bytes   bool   // Push is at work
+	tag     int64
 }
 
 // refSlot is one entry of the reference frame store (section 7.20).
@@ -130,9 +160,9 @@ type refSlot struct {
 	subX, subY, bitDepth      int
 	orderHint                 int
 	savedOrderHints           [totalRefsPerFrame]int
-	frame                     *picture
+	frame                     *decoded
 	savedRefFrames            []int8
-	savedMvs                  []mv
+	savedMvs                  []smv
 	gmParams                  [totalRefsPerFrame][6]int
 	segmentIDs                []uint8
 	cdfs                      *cdfContext
@@ -144,91 +174,86 @@ type refSlot struct {
 	showable                  bool
 }
 
-// picture is a set of planes. Planes are padded so that whole superblocks
-// fit; w and h give the visible size of each plane.
-type picture struct {
-	planes   [3]planeBuf
-	nplanes  int
-	bitDepth int
-	subX     int
-	subY     int
-}
-
-type planeBuf struct {
-	pix    []uint16
-	stride int
-	w, h   int // valid area
-}
-
-func (p *planeBuf) at(x, y int) uint16 { return p.pix[y*p.stride+x] }
-
-func newPicture(w, h, padW, padH, subX, subY, nplanes, bitDepth int) *picture {
-	pic := &picture{nplanes: nplanes, bitDepth: bitDepth, subX: subX, subY: subY}
-	for i := 0; i < nplanes; i++ {
-		sx, sy := 0, 0
-		if i > 0 {
-			sx, sy = subX, subY
-		}
-		pw := (padW + sx) >> sx
-		ph := (padH + sy) >> sy
-		pic.planes[i] = planeBuf{
-			pix:    make([]uint16, pw*ph),
-			stride: pw,
-			w:      (w + sx) >> sx,
-			h:      (h + sy) >> sy,
-		}
-	}
-	return pic
-}
+// maxShown is the number of frames that one call may show whatever their size,
+// and maxShownArea the area of all if there are more. Each is a picture of its
+// own in memory until the call returns, and showing one again takes 3 bytes. A
+// temporal unit shows one for each spatial layer, of which there are at most 4.
+//
+// Some give Decode a whole stream at once. There only frames that are shown
+// again count, against MaxPixels.
+const (
+	maxShown     = 8
+	maxShownArea = 1 << 26
+)
 
 // decodeError carries an error out of the deeply nested tile decoder.
 type decodeError struct{ err error }
 
-func (d *Decoder) fail(err error) {
-	panic(decodeError{err})
-}
-
 func (d *Decoder) failf(format string, args ...any) {
 	panic(decodeError{invalid(format, args...)})
 }
-
-// debugPanics makes internal errors panic (set by tests to get a trace).
-var debugPanics = false
 
 // Decode decodes one temporal unit: a sequence of OBUs in the low-overhead
 // format, each with obu_has_size_field set (the last OBU may omit its size).
 // It returns the frames shown by the temporal unit, usually one.
 //
 // Corrupt or hostile data gives an error, never a panic.
-func (d *Decoder) Decode(data []byte) (frames []*Frame, err error) {
+func (d *Decoder) Decode(data []byte) ([]*Frame, error) {
+	err := d.decode(data)
+	if e := d.settle(); e != nil && err == nil {
+		err = asError(e)
+	}
+	var frames []*Frame
+	for err == nil && len(d.outputs) > 0 {
+		var f []*Frame
+		f, err = d.ready(true)
+		frames = append(frames, f...)
+	}
+	clear(d.outputs)
+	d.outputs = d.outputs[:0]
+	if err != nil {
+		return nil, err
+	}
+	return frames, nil
+}
+
+// decode decodes a temporal unit. Its frames may still be in work then.
+func (d *Decoder) decode(data []byte) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			switch e := r.(type) {
-			case decodeError:
-				err = e.err
-			case runtime.Error:
-				if debugPanics {
-					panic(r)
-				}
-				err = fmt.Errorf("av1: internal error: %v", e)
-			default:
+			if _, ok := r.(runtime.Error); ok && codec.DebugPanics {
 				panic(r)
 			}
+			err = asError(r)
+		}
+		if err != nil {
+			d.dropFrame()
 			d.seenFrameHeader = false
-			d.cur = nil
 		}
 	}()
-	d.out = d.out[:0]
+	d.shown, d.area = 0, 0
 	for len(data) > 0 {
 		n, err := d.obu(data)
 		if err != nil {
-			d.seenFrameHeader = false
-			return nil, err
+			return err
 		}
 		data = data[n:]
 	}
-	frames = append([]*Frame(nil), d.out...)
-	return frames, nil
+	return nil
+}
+
+// asError returns what decoding failed with as an error. Other panics than
+// those of the decoder and of the runtime go on.
+func asError(failure any) error {
+	switch e := failure.(type) {
+	case decodeError:
+		return e.err
+	case runtime.Error:
+		return fmt.Errorf("av1: internal error: %v", e)
+	case error:
+		return e
+	}
+	panic(failure)
 }
 
 // obu decodes one OBU and returns its length.
@@ -274,6 +299,9 @@ func (d *Decoder) obu(data []byte) (int, error) {
 	}
 	switch obuType {
 	case obuSequenceHeader:
+		if d.seenFrameHeader {
+			return 0, invalid("sequence header inside a frame")
+		}
 		s, err := ParseSequenceHeader(payload)
 		if err != nil {
 			return 0, err
@@ -284,11 +312,12 @@ func (d *Decoder) obu(data []byte) (int, error) {
 		if d.seq != nil && !sameSequence(d.seq, s) {
 			// A new coded video sequence: references are dropped.
 			for i := range d.ref {
-				d.ref[i] = refSlot{}
+				d.setRef(i, refSlot{})
 			}
 		}
 		d.seq = s
 	case obuTemporalDelimiter:
+		d.dropFrame()
 		d.seenFrameHeader = false
 	case obuFrameHeader, obuRedundantFrameHeader, obuFrame:
 		if d.seq == nil {
@@ -372,6 +401,7 @@ func (d *Decoder) tileGroup(data []byte) error {
 		return invalid("tile group %d..%d out of order", tgStart, tgEnd)
 	}
 	pos := r.pos / 8
+	var tiles []tileData
 	for d.tileNum = tgStart; d.tileNum <= tgEnd; d.tileNum++ {
 		tileRow := d.tileNum / h.tileCols
 		tileCol := d.tileNum % h.tileCols
@@ -394,23 +424,16 @@ func (d *Decoder) tileGroup(data []byte) error {
 			}
 			size = int(sz)
 		}
-		t := d.cur
-		t.miRowStart = h.miRowStarts[tileRow]
-		t.miRowEnd = h.miRowStarts[tileRow+1]
-		t.miColStart = h.miColStarts[tileCol]
-		t.miColEnd = h.miColStarts[tileCol+1]
-		t.currentQIndex = h.baseQIdx
-		t.cdf = d.cdf
-		t.sd.init(data[pos:pos+size], h.disableCdfUpdate)
-		t.intraFrameYModeCdf = defaultIntraFrameYModeCdf
-		d.decodeTile()
-		if d.tileNum == h.contextUpdateTileID {
-			d.savedCdf = t.cdf
-		}
+		tiles = append(tiles, tileData{
+			row: tileRow, col: tileCol, data: data[pos : pos+size],
+			saveCdf: d.tileNum == h.contextUpdateTileID,
+		})
 		pos += size
 	}
+	last := tgEnd == numTiles-1
+	d.decodeTiles(tiles, last)
 	d.tileNum = tgEnd + 1
-	if tgEnd == numTiles-1 {
+	if last {
 		if !h.disableFrameEndCdf {
 			d.savedCdf.resetCounts()
 			d.cdf = d.savedCdf
@@ -437,30 +460,38 @@ func (d *Decoder) showExisting() error {
 		h.orderHint = slot.orderHint
 		saved := *slot
 		for i := range d.ref {
-			d.ref[i] = saved
+			d.setRef(i, saved)
 		}
 	}
 	d.output(pic, slot.upscaledWidth, slot.frameHeight, slot.renderWidth, slot.renderHeight, slot.frameType, true, h.grain)
 	return nil
 }
 
-// decodeFrameWrapup is the decode frame wrapup process (7.4) for a decoded
-// (not show-existing) frame.
+// decodeFrameWrapup is the part of the decode frame wrapup process (7.4) for
+// a decoded (not show-existing) frame that later frames are read with. The
+// filters are in frameState.finish.
 func (d *Decoder) decodeFrameWrapup() {
 	h := &d.fh
 	t := d.cur
-	if h.loopFilterLevel[0] != 0 || h.loopFilterLevel[1] != 0 {
-		d.loopFilterFrame()
-	}
-	lr := d.postFilter()
 	d.motionFieldStorage()
+	segmentIDs := t.segmentIDs
 	if h.segmentationEnabled && !h.segmentationUpdateMap {
-		if d.prevSegmentIDsValid {
-			copy(t.segmentIDs, d.prevSegmentIDs)
-		} else {
-			clear(t.segmentIDs)
+		// The loop filter still reads those of the blocks.
+		if segmentIDs = d.prevSegmentIDs; !d.prevSegmentIDsValid {
+			segmentIDs = make([]uint8, len(t.segmentIDs))
 		}
 	}
+	result := t.result
+	d.retain(result)
+	if t.threads == 1 {
+		t.finish()
+		t.end()
+	} else {
+		close(t.queue)
+	}
+	d.cur = nil
+	d.working(result.done)
+	d.frames = append(d.frames, result)
 	// Reference frame update process (7.20).
 	var cdfs *cdfContext
 	for i := 0; i < numRefFrames; i++ {
@@ -471,7 +502,7 @@ func (d *Decoder) decodeFrameWrapup() {
 			c := d.cdf
 			cdfs = &c
 		}
-		d.ref[i] = refSlot{
+		d.setRef(i, refSlot{
 			valid:           true,
 			frameID:         h.currentFrameID,
 			upscaledWidth:   h.upscaledWidth,
@@ -487,11 +518,11 @@ func (d *Decoder) decodeFrameWrapup() {
 			bitDepth:        d.seq.BitDepth,
 			orderHint:       h.orderHint,
 			savedOrderHints: h.orderHints,
-			frame:           lr,
+			frame:           result,
 			savedRefFrames:  t.mfRefFrames,
 			savedMvs:        t.mfMvs,
 			gmParams:        h.gmParams,
-			segmentIDs:      t.segmentIDs,
+			segmentIDs:      segmentIDs,
 			cdfs:            cdfs,
 			grain:           h.grain,
 			lfRefDeltas:     h.loopFilterRefDeltas,
@@ -499,62 +530,13 @@ func (d *Decoder) decodeFrameWrapup() {
 			featureEnabled:  h.featureEnabled,
 			featureData:     h.featureData,
 			showable:        h.showableFrame,
-		}
+		})
 	}
 	if h.showFrame {
-		d.output(lr, h.upscaledWidth, h.frameHeight, h.renderWidth, h.renderHeight, h.frameType, false, h.grain)
+		d.output(result, h.upscaledWidth, h.frameHeight, h.renderWidth, h.renderHeight, h.frameType, false, h.grain)
 	}
-	d.cur = nil
+	d.release(result)
 }
-
-// output is the output process (7.18).
-func (d *Decoder) output(pic *picture, w, h, rw, rh, frameType int, existing bool, grain filmGrainParams) {
-	s := d.seq
-	f := &Frame{
-		Width: w, Height: h, RenderWidth: rw, RenderHeight: rh,
-		BitDepth:                pic.bitDepth,
-		SubsamplingX:            pic.subX,
-		SubsamplingY:            pic.subY,
-		Monochrome:              pic.nplanes == 1,
-		ColorPrimaries:          s.ColorPrimaries,
-		TransferCharacteristics: s.TransferCharacteristics,
-		MatrixCoefficients:      s.MatrixCoefficients,
-		FullRange:               s.FullRange,
-		ChromaSamplePosition:    s.ChromaSamplePosition,
-		FrameType:               frameType,
-		Existing:                existing,
-		Color: media.ColorInfo{
-			Primaries: unspecifiedZero(s.ColorPrimaries),
-			Transfer:  unspecifiedZero(s.TransferCharacteristics),
-			Matrix:    unspecifiedZero(s.MatrixCoefficients),
-			FullRange: s.FullRange,
-			BitDepth:  pic.bitDepth,
-		},
-	}
-	f.YStride = w
-	f.Y = copyPlane(&pic.planes[0], w, h)
-	if pic.nplanes > 1 {
-		cw := (w + pic.subX) >> pic.subX
-		ch := (h + pic.subY) >> pic.subY
-		f.CStride = cw
-		f.U = copyPlane(&pic.planes[1], cw, ch)
-		f.V = copyPlane(&pic.planes[2], cw, ch)
-	}
-	if s.FilmGrainPresent && grain.applyGrain {
-		filmGrain(f, &grain, s)
-	}
-	d.out = append(d.out, f)
-}
-
-func copyPlane(p *planeBuf, w, h int) []uint16 {
-	out := make([]uint16, w*h)
-	for y := 0; y < h; y++ {
-		copy(out[y*w:(y+1)*w], p.pix[y*p.stride:y*p.stride+w])
-	}
-	return out
-}
-
-var errNoFrame = errors.New("av1: no frame decoded")
 
 // unspecifiedZero maps the H.273 "unspecified" code point (2, the same
 // for primaries, transfer and matrix) to 0, media.ColorInfo's unspecified.

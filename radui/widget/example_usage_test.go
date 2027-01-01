@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/window"
 )
 
 // A form built from the common input widgets. Setters do not call the
@@ -43,4 +44,23 @@ func ExampleNewCalendar() {
 	cal := widget.NewCalendar(day, func(d time.Time) {})
 	fmt.Println(cal.Selected().Format("2006-01-02"))
 	// Output: 2025-03-14
+}
+
+// The window buttons follow the desktop. One line gives them another side,
+// other buttons, or the same look everywhere but on macOS.
+func ExampleTitleBar_buttons() {
+	bar := widget.NewTitleBar(widget.NewLabel("Notes"))
+
+	// Always at the left: close, minimize, maximize.
+	bar.ButtonSide = widget.ButtonsAtStart
+
+	// Always at the right: minimize, maximize, close.
+	bar.ButtonSide = widget.ButtonsAtEnd
+
+	// No maximize button. With ButtonSide set as well, as here, the bar
+	// looks the same on every desktop.
+	bar.Buttons = []window.TitleButton{window.TitleButtonMinimize, window.TitleButtonClose}
+
+	fmt.Println(len(bar.Buttons), "buttons at the right")
+	// Output: 2 buttons at the right
 }

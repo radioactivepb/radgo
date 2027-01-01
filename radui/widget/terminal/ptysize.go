@@ -40,6 +40,16 @@ import (
 // screen again from the top row, and the grid takes the size when that has
 // come.
 //
+// A shell can miss the signal that tells it of a size: readline looks whether
+// one has come and then sleeps until a key does, and one that comes in
+// between waits there with it. When the size was given right behind its answer
+// to the last that happens now and then. A shell that is seen to sleep like
+// that, and has sent nothing since, is told again: see askTimer.
+//
+// In a window with no room for its prompt, of two columns and one row, a shell
+// can erase the old one and draw nothing. When it sleeps after that, this was its
+// answer.
+//
 // Any other program (one the shell runs in the foreground, anything on
 // the alternate screen, a program that is not one of the shells known
 // to draw this way: see kindOf) is given every size at once, with the
@@ -59,6 +69,7 @@ type ptySizer struct {
 	settled  uint64      // the last of them whose timer has run
 	repaints uint64      // numbers the repaints of a pseudo console, for their timers
 	settling bool        // more of the last one may be on its way: see sizeSettles
+	heard    bool        // output has come since given was given
 }
 
 // sizeWait is how long the grid waits for a program to draw again after
@@ -86,6 +97,18 @@ func (z *ptySizer) wait() time.Duration {
 // sizeRest is the pause between two sizes after which a shell that did
 // not answer is waited for again.
 const sizeRest = 400 * time.Millisecond
+
+// askWait is how long a shell has to answer a size before the View looks
+// whether it sleeps and has missed it. askSure is how long it must have slept
+// then, so that all it has written before has been read.
+//
+// emptyWait is how long a shell that has erased its prompt has to draw where
+// waitsForKey can't tell whether it sleeps.
+const (
+	askWait   = 100 * time.Millisecond
+	askSure   = 50 * time.Millisecond
+	emptyWait = 500 * time.Millisecond
+)
 
 // repaintWait is how long after a pseudo console's repaint more of it can
 // still come. All of it is written within a millisecond or two.
@@ -269,7 +292,7 @@ func (v *View) holdSize() bool {
 	z.given = ws
 	v.ptyF.SetSize(ws)
 	v.c.scr.ResizeAtRedraw(cols, rows, v.c.tracked()...)
-	z.awaiting = true
+	z.awaiting, z.heard = true, false
 	v.sizeTimer()
 	hold = true
 	return true
@@ -321,6 +344,76 @@ func (v *View) sizeTimer() {
 			}
 		})
 	})
+	v.askTimer(askWait, "")
+}
+
+// askTimer looks after d whether the shell has answered the size it was given
+// by drawing nothing, and whether it has missed it, and tells it again then.
+// slept is what waitsForKey said a moment before, or empty for the first look.
+//
+// A shell that is only late must not be told again: it would draw twice, and
+// the second drawing, taken for the answer to the next size, goes up into the
+// output above the prompt. So this is done only when the shell can't be late:
+// it sleeps until a key comes, with the signal delivered, and nothing at all
+// has come from it.
+func (v *View) askTimer(d time.Duration, slept string) {
+	z := &v.sz
+	gen, r := z.gen, v.c.root()
+	if r == nil || conPTY {
+		return
+	}
+	if runtime.GOOS != "linux" {
+		afterRunning(emptyWait, func() {
+			r.Post(func() {
+				if z.awaiting && z.gen == gen && !v.outputWaits() && v.sizeDrawnEmpty() {
+					v.sizeNext()
+				}
+			})
+		})
+		return
+	}
+	afterRunning(d, func() {
+		r.Post(func() {
+			if !z.awaiting || z.gen != gen || v.outputWaits() || v.ptyF == nil || v.exitd {
+				return
+			}
+			now, ok := waitsForKey(z.shell)
+			switch {
+			case !ok:
+				v.askTimer(askWait, "") // it is still at work, or this can't be told
+			case now != slept:
+				v.askTimer(askSure, now)
+			case v.sizeDrawnEmpty():
+				v.sizeNext()
+			case !z.heard && v.redraws(): // still that shell, at its prompt
+				v.askAgain()
+			}
+		})
+	})
+}
+
+// askAgain gives a shell that has missed the last size the newest one.
+func (v *View) askAgain() {
+	z := &v.sz
+	cols, rows := v.c.want[0], v.c.want[1]
+	ws := v.winsizeOf(cols, rows)
+	if ws == z.given {
+		signalSize(z.shell)
+		v.askTimer(askWait, "")
+		return
+	}
+	z.given = ws
+	v.ptyF.SetSize(ws)
+	v.c.scr.ResizeAtRedraw(cols, rows, v.c.tracked()...)
+	v.sizeTimer()
+}
+
+// outputWaits reports whether output of the program is queued that the screen
+// has not taken yet.
+func (v *View) outputWaits() bool {
+	v.q.mu.Lock()
+	defer v.q.mu.Unlock()
+	return v.q.pending > 0
 }
 
 // drawWait is how long a shell has to show, in what it draws for a
@@ -466,6 +559,7 @@ func (v *View) givePtySize() {
 func (v *View) sizeAnswered() {
 	z := &v.sz
 	if v.c.scr.ResizePending() {
+		z.heard = true
 		return
 	}
 	if !z.awaiting {

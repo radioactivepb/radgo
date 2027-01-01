@@ -63,15 +63,18 @@ func checkWindFill(t *testing.T, k int, b *bitmap, rings [][]drawing.Point) {
 		}
 	}
 	box := b.fillEdges(edges, nil, false)
-	w := b.windEdges(edges)
+	w := b.windEdges(edges, new([]hit))
 	for j := 0; j < b.h; j++ {
 		for i := 0; i < b.w; i++ {
 			inBox := !w.box.empty() && i >= w.box.i0 && i <= w.box.i1 && j >= w.box.j0 && j <= w.box.j1
 			wound := inBox && w.wind[(j-w.box.j0)*(w.box.i1-w.box.i0+1)+i-w.box.i0] != 0
-			if set := b.bits[j*b.w+i]; set != wound {
+			if set := b.has(i, j); set != wound {
 				t.Fatalf("shape %d: pixel (%d,%d) filled %v, winding nonzero %v", k, i, j, set, wound)
 			}
-			if b.bits[j*b.w+i] && (i < box.i0 || i > box.i1 || j < box.j0 || j > box.j1) {
+			if ink := inBox && w.ink[(j-w.box.j0)*words(b.w)+i/64]>>(i%64)&1 != 0; ink != wound {
+				t.Fatalf("shape %d: pixel (%d,%d) ink %v, winding nonzero %v", k, i, j, ink, wound)
+			}
+			if b.has(i, j) && (i < box.i0 || i > box.i1 || j < box.j0 || j > box.j1) {
 				t.Fatalf("shape %d: pixel (%d,%d) set outside the returned box %+v", k, i, j, box)
 			}
 		}
@@ -92,7 +95,7 @@ func TestRasterHostileWindow(t *testing.T) {
 		} {
 			b.fill(rings, false)
 			b.fill(rings, true)
-			b.windEdges([]edge{{1, 1, 4, 4, 1}, {v, 1, v, 4, -1}})
+			b.windEdges([]edge{{1, 1, 4, 4, 1}, {v, 1, v, 4, -1}}, new([]hit))
 		}
 		if f := fillOf(rings, 0, 0, v, v, true); !(f >= 0 && f <= 1) {
 			t.Errorf("fillOf box 0..%g = %v", v, f)

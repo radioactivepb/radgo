@@ -68,6 +68,8 @@ type walker struct {
 	h    header        // of the first frame; all others match it
 	free int           // the frame size of a free format stream, without padding
 	info info          // from the last Info frame
+	stop int64         // for a track, the pos where the sound ends
+	cut  int           // for a track, samples to leave out at the end of the next frame
 	place
 }
 
@@ -287,6 +289,10 @@ func (w *walker) emit(s step) step {
 		}
 		w.left--
 	}
+	if w.stop > 0 {
+		s.hi = max(int(min(w.stop-w.pos, int64(s.hi-w.cut-s.lo))), 0) + s.lo
+		w.cut = 0
+	}
 	w.pos += int64(s.hi - s.lo)
 	w.unit++
 	return s
@@ -325,7 +331,8 @@ const (
 
 // run counts the frames of one stream that follow each other from rel
 // bytes ahead on, up to want, and tells what comes behind them. With
-// longRun the side information has to make sense too.
+// longRun the side information has to make sense too, or in Layers I and
+// II the bit allocation.
 func (w *walker) run(rel, free, want int) (n, end int) {
 	var first header
 	for ; n < want; n++ {
@@ -350,11 +357,15 @@ func (w *walker) run(rel, free, want int) (n, end int) {
 		if b = w.in.ahead(rel, size); len(b) < size {
 			return n, ends
 		}
-		if h.layer == 3 && (h.free || want == longRun) {
+		if h.free || want == longRun {
 			// Other data can repeat itself as well, and in the free format
 			// nothing but the distance vouches for the frames.
-			var side [2][2]channelInfo
-			if _, ok := sideInfo(&h, b, &side); !ok {
+			if h.layer == 3 {
+				var side [2][2]channelInfo
+				if _, ok := sideInfo(&h, b, &side); !ok {
+					return n, goesOn
+				}
+			} else if !fits(&h, b) {
 				return n, goesOn
 			}
 		}
@@ -428,7 +439,9 @@ func isForeign(b []byte) bool {
 // At the very start, or behind a tag or zeros, little is needed to believe
 // that the input is MP3. Behind other bytes it takes more, since those can be
 // anything. Recordings and bitmaps have repeating bytes in them that look
-// like frames of the free format, so that does not count there.
+// like frames of the free format, so that does not count there, and programs
+// and tables are full of what looks like frames of Layer I, so that is only
+// found at the start.
 func (w *walker) start(maxJunk int) error {
 	b := w.in.ahead(0, 32)
 	if maxJunk <= 0 {
@@ -443,26 +456,35 @@ func (w *walker) start(maxJunk int) error {
 	if isForeign(b) {
 		return ErrFormat
 	}
-	other := false // Layer I or II has been seen
+	other := false // Layer I or II of MPEG-2.5 has been seen
 	zeros := maxLead
 	for first := true; ; {
 		h, ok := parseHeader(w.in.ahead(0, headerSize))
 		switch {
-		case !ok || h.free && (!first || h.layer != 3):
-		case h.layer != 3 && first:
-			n, end := w.run(0, 0, longRun)
-			if n >= longRun {
-				return errLayer
+		case !ok || h.free && !first:
+		case h.layer != 3 && h.version == 3:
+			// The unofficial MPEG-2.5 has Layer III only.
+			if first {
+				n, end := w.run(0, 0, longRun)
+				if n >= longRun {
+					return errLayer25
+				}
+				other = n >= firstRun || n > 1 && end == ends
+			} else {
+				other = other || w.behind(&h)
 			}
-			other = n >= firstRun || n > 1 && end == ends
-		case h.layer != 3:
-			other = other || w.behind(&h)
 		default:
 			free := w.freeSize(0, &h)
-			if first {
+			switch {
+			case first && h.layer == 3:
 				n, end := w.run(0, free, firstRun)
 				ok = n >= firstRun || n > 1 && end == padded || n > 0 && end == ends
-			} else {
+			case first:
+				// There is less in these frames that could show that they
+				// are none, so a few are only enough at the end.
+				n, end := w.run(0, free, longRun)
+				ok = n >= longRun || n >= firstRun && end != goesOn || n > 1 && end == ends
+			default:
 				ok = w.behind(&h)
 			}
 			if ok {
@@ -481,7 +503,7 @@ func (w *walker) start(maxJunk int) error {
 		return w.in.err
 	}
 	if other {
-		return errLayer
+		return errLayer25
 	}
 	return ErrFormat
 }

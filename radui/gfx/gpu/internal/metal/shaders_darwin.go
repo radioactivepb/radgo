@@ -17,6 +17,7 @@ var sources embed.FS
 // shaderNames are the names of the files, and of the functions in them.
 var shaderNames = [device.NumShaders]string{
 	device.Paint: "paint", device.Composite: "composite", device.PaintLCD: "paint_lcd", device.Effects: "effects",
+	device.Video: "video",
 }
 
 // functions are the two functions of a shader.
@@ -77,7 +78,9 @@ type pipelineKey struct {
 	format device.Format
 }
 
-var formats = [...]int{device.R8: pixelR8Unorm, device.BGRA8: pixelBGRA8Unorm}
+var formats = [device.NumFormats]int{
+	device.R8: pixelR8Unorm, device.BGRA8: pixelBGRA8Unorm, device.RG8: pixelRG8Unorm, device.R16: pixelR16Unorm, device.RG16: pixelRG16Unorm,
+}
 
 // factors are Metal's numbers of the blend factors, for the colours and for
 // alpha.
@@ -126,5 +129,6 @@ func usualPipelines() []pipelineKey {
 		ks = append(ks, pipelineKey{device.Paint, b, device.BGRA8})
 	}
 	return append(ks, pipelineKey{device.Composite, device.Replace, device.BGRA8}, pipelineKey{device.Effects, device.Replace, device.BGRA8},
+		pipelineKey{device.Video, device.Over, device.BGRA8},
 		pipelineKey{device.PaintLCD, device.Blend{Src: one, Dst: device.OneMinusSrc1Color}, device.BGRA8})
 }

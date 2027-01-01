@@ -59,6 +59,7 @@ type SeekBar struct {
 
 	pos, dur         time.Duration
 	bufStart, bufEnd time.Duration
+	marks            []time.Duration
 	dragOff          float64
 	face             *text.Face              // the face the time width was measured in
 	timeW            float64                 // the width kept for each time label
@@ -143,6 +144,16 @@ func (s *SeekBar) SetBuffered(start, end time.Duration) {
 
 // Buffered returns the loaded part as SetBuffered set it.
 func (s *SeekBar) Buffered() (start, end time.Duration) { return s.bufStart, s.bufEnd }
+
+// SetMarks shows a gap in the track at each of the moments, such as those at
+// which chapters begin. Marks at the start or past the end don't show. The
+// slice must not change afterwards; nil takes the marks off.
+//
+// Experimental: new in 1.3.
+func (s *SeekBar) SetMarks(at []time.Duration) {
+	s.marks = at
+	s.Invalidate()
+}
 
 // seek moves to pos for the user and tells OnSeek.
 func (s *SeekBar) seek(pos time.Duration) {
@@ -304,6 +315,11 @@ func (s *SeekBar) Paint(p *Painter) {
 	}
 	kx := s.xOf(s.pos)
 	p.FillRound(gfx.Rect{X: tr.X, Y: tr.Y, W: kx - tr.X, H: 4}, 2, accent)
+	for _, m := range s.marks {
+		if m > 0 && m < s.dur {
+			p.Fill(gfx.Rect{X: s.xOf(m) - 1, Y: tr.Y, W: 2, H: tr.H}, t.Window)
+		}
+	}
 	p.FillCircle(kx, cy+1, knobR, t.Shadow.WithAlpha(t.Shadow.A/2))
 	p.FillCircle(kx, cy, knobR, t.Control)
 	p.StrokeCircle(kx, cy, knobR, 1, t.BorderStrong)

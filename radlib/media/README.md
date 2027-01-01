@@ -61,6 +61,7 @@ func main() {
 - [Variables](<#variables>)
 - [func FromDuration(d time.Duration, timescale int64) int64](<#FromDuration>)
 - [func ToDuration(ticks, timescale int64) time.Duration](<#ToDuration>)
+- [type Chapter](<#Chapter>)
 - [type ColorInfo](<#ColorInfo>)
 - [type Demuxer](<#Demuxer>)
 - [type Kind](<#Kind>)
@@ -82,8 +83,12 @@ const (
     CodecVorbis = "vorbis"
     CodecFLAC   = "flac"
     CodecAAC    = "aac"
+    CodecALAC   = "alac" // Apple Lossless
     CodecMP3    = "mp3"
-    CodecPCM    = "pcm" // see Track.PCM
+    CodecAC3    = "ac3"  // AC-3 (Dolby Digital)
+    CodecEAC3   = "eac3" // E-AC-3 (Dolby Digital Plus)
+    CodecDTS    = "dts"  // DTS, also DTS-HD; there is no decoder for it here
+    CodecPCM    = "pcm"  // see Track.PCM
     CodecAV1    = "av1"
     CodecVP8    = "vp8"
     CodecVP9    = "vp9"
@@ -92,6 +97,17 @@ const (
     CodecTheora = "theora"
     CodecWebVTT = "webvtt"
     CodecText   = "text" // plain UTF-8 subtitles (S_TEXT/UTF8, tx3g)
+    CodecASS    = "ass"  // ASS and SSA subtitles
+    // CodecPGS and CodecVobSub are subtitles of pictures, those of Blu-ray
+    // discs and of DVDs; media/subtitle's PictureDecoder reads them.
+    CodecPGS    = "pgs"
+    CodecVobSub = "vobsub"
+    // CodecMPEG1 and CodecMPEG2 are MPEG-1 and MPEG-2 video. A packet is a
+    // picture with its start codes and the headers that come before it;
+    // Key marks an I picture. CodecPrivate is the sequence header where the
+    // container keeps one apart, otherwise nil.
+    CodecMPEG1 = "mpeg1"
+    CodecMPEG2 = "mpeg2"
 )
 ```
 
@@ -126,6 +142,21 @@ func ToDuration(ticks, timescale int64) time.Duration
 ```
 
 ToDuration converts ticks in the given time base to a time.Duration, without overflow for any timestamp that fits a Duration.
+
+<a name="Chapter"></a>
+## type Chapter
+
+Chapter is a titled part of a recording.
+
+Experimental: new in 1.3.
+
+```go
+type Chapter struct {
+    Start, End time.Duration // from the start of the recording
+    Title      string
+    Language   string // of the title, as Track.Language
+}
+```
 
 <a name="ColorInfo"></a>
 ## type ColorInfo
@@ -244,6 +275,12 @@ type PCMFormat struct {
     BitsPerSample int
     Float         bool
     BigEndian     bool
+    // Signed says that 8-bit integer samples are signed, as in CAF and in
+    // QuickTime's "twos" and "sowt". Without it they are unsigned, as in
+    // Matroska and WAVE. Wider integers are always signed.
+    //
+    // Experimental: new in 1.3.
+    Signed bool
 }
 ```
 
@@ -264,6 +301,12 @@ type Packet struct {
     Discard bool
     // Pos is the packet's byte offset in the file, -1 when unknown.
     Pos int64
+    // Padding is how much sound at the end of the packet is to be left out,
+    // when the container says so (Matroska's DiscardPadding). Duration is
+    // without it, but may be rounded. The audio decoders leave it out.
+    //
+    // Experimental: new in 1.3.
+    Padding time.Duration
 }
 ```
 
@@ -293,7 +336,8 @@ type Track struct {
 
     // CodecPrivate is the codec's out-of-band setup data in the form its
     // decoder expects: the OpusHead packet for Opus, the
-    // AudioSpecificConfig for AAC, the AVCDecoderConfigurationRecord for
+    // AudioSpecificConfig for AAC, the 24-byte ALACSpecificConfig for
+    // Apple Lossless, the AVCDecoderConfigurationRecord for
     // H.264, the av1C box payload for AV1, the vpcC payload for VP9 in MP4,
     // the three Xiph-laced headers for Vorbis and Theora, the STREAMINFO
     // based fLaC header for FLAC.
@@ -301,9 +345,16 @@ type Track struct {
 
     Timescale int64 // ticks per second of the track's timestamps
     Duration  int64 // presentation length in Timescale ticks (after CodecDelay); 0 if unknown
-    Language  string
-    Name      string
-    Default   bool
+    // Language is an ISO 639-2 code, such as "eng", or a BCP 47 tag, such
+    // as "pt-BR", as the file has it; "" if it says nothing.
+    Language string
+    Name     string // the track's title
+    Default  bool   // one to play when the user chose no other
+    // Forced marks subtitles that are to be shown even when the user has
+    // subtitles off: those for signs and for speech in other languages.
+    //
+    // Experimental: new in 1.3.
+    Forced bool
 
     // Audio.
     SampleRate int
@@ -315,6 +366,11 @@ type Track struct {
     // target decoding must start, in nanoseconds.
     CodecDelay  int64
     SeekPreroll int64
+    // ExactEnd says that Duration is exact and that sound past it is padding
+    // of the encoder, to be left out like the CodecDelay at the start.
+    //
+    // Experimental: new in 1.3.
+    ExactEnd bool
 
     // Video.
     Width, Height               int

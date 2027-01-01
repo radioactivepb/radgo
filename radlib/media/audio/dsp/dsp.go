@@ -1,6 +1,7 @@
 // Package dsp has the filters between an audio decoder and what takes its
-// samples: a sample rate converter, a channel mapper, a gain with a
-// limiter, a tempo changer and a mixer.
+// samples: a sample rate converter, a channel mapper, an equalizer, a gain
+// with a limiter, a tempo changer and a mixer. It also tells what the sound
+// is like, for level meters and visualizers.
 //
 // Each filter is an audio.Source that reads from another audio.Source, so
 // they chain, and whatever takes a Source (playback, a file writer) can
@@ -9,9 +10,15 @@
 //   - Resampler changes the sample rate.
 //   - Remix changes the channels, such as 5.1 to stereo, by their
 //     speakers.
+//   - Equalizer raises and lowers parts of the spectrum.
 //   - Gain changes the volume and keeps the result within full scale.
 //   - Tempo plays faster or slower without a change of pitch.
 //   - Mixer adds several sources into one.
+//   - Tap changes nothing and keeps the latest samples to look at.
+//
+// What a Tap keeps, or any other slice of samples, can be measured: Levels
+// gives peak and RMS of each channel, and a Spectrum the level at each
+// frequency or in bands.
 //
 // # Quick start
 //
@@ -34,13 +41,31 @@
 //	}
 //
 // Put a Remix that reduces the channels first, since everything after it
-// then has less to do, and a Gain last: a Tempo (up to 1.42 times), a
-// Resampler (slightly) and a Mixer (by the number of its inputs) can go
-// above full scale even when their sources do not, and the Gain brings
-// that back.
+// then has less to do, and a Gain last but for a Tap: an Equalizer with
+// raised bands, a Tempo (up to 1.42 times), a Resampler (slightly) and a
+// Mixer (by the number of its inputs) can go above full scale even when
+// their sources do not, and the Gain brings that back.
 //
 // Make the filters with their constructors; their zero values are not
 // usable.
+//
+// # Showing what is heard
+//
+// A player reads ahead of what comes out of the speakers, so a meter must
+// not show the samples read last. Put a Tap at the end of the chain and ask
+// it for those around the position that is heard:
+//
+//	spec, err := dsp.NewSpectrum(tap.Format(), nil)
+//	// ...
+//	window := make([]float32, spec.Size()*tap.Format().Channels)
+//	bars := make([]float32, 32)
+//	// At every frame of the display:
+//	tap.Window(window, player.Position()+int64(spec.Size()/2))
+//	spec.Bands(bars, window) // in dB; 0 is a tone at full scale
+//
+// The window is centred on the position, since a Spectrum weighs the middle
+// of its window the most. The half behind it is there because the player
+// reads ahead by its latency, 100 ms by default.
 //
 // # Reading, errors and seeking
 //
@@ -74,9 +99,9 @@
 // works only for a decoder without filters behind it.
 //
 // Reads and Reset belong to one goroutine at a time, as with every Source.
-// The methods whose doc says so, among them everything that changes a gain
-// or the speed, may be called from any goroutine while another one reads.
-// Such a change is ramped or blended in, so it does not click.
+// The methods whose doc says so, among them everything that changes a gain,
+// the speed or the bands, may be called from any goroutine while another one
+// reads. Such a change is ramped or blended in, so it does not click.
 //
 // The constructors panic when the source is nil.
 //
@@ -103,8 +128,8 @@
 // # Status
 //
 // Experimental: the filters may still change; the interfaces of
-// media/audio they work on are stable. The resampler and the channel factors are checked against
-// ffmpeg, the rest by measurement. Not there yet: joining sources without
+// media/audio they work on are stable. The resampler, the channel factors
+// and the equalizer are checked against ffmpeg, the rest by measurement. Not there yet: joining sources without
 // a gap, looping, a source over samples in memory, pausing an input of a
 // Mixer, pan, dither for files of 16 bits, a limiter for the wave between
 // the samples (true peak), and a filter that changes the pitch.

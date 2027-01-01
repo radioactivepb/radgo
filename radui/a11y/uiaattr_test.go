@@ -493,3 +493,92 @@ func TestUIALinkAndHeadingOnce(t *testing.T) {
 		}
 	}
 }
+
+// TestUIAWordAtLinkStart: the end of an empty range at a link's first
+// letter, moved by a word, takes the whole link, or Narrator says "link"
+// again before its last word (#316). Every other word move goes word by
+// word.
+func TestUIAWordAtLinkStart(t *testing.T) {
+	r := newRig(t)
+	const link, short = 100, 101
+	tr := testTree()
+	n := tr.Nodes[7]
+	n.Text = &Text{Value: "Plain a new link and abcdef end", Runs: []TextRun{
+		{Start: 6, End: 16, Link: link},
+		{Start: 21, End: 24, Link: short},
+	}}
+	n.Children = []uint64{link, short}
+	tr.Nodes[link] = &Node{ID: link, Role: RoleLink, Name: "a new link"}
+	tr.Nodes[short] = &Node{ID: short, Role: RoleLink, Name: "abc"}
+	r.ad.Update(1, tr)
+	r.flush()
+	tp := r.pattern(r.element(r.root(rigHWND), 7), uiaTextPatternID)
+	out := testMem.alloc(ptrSize)
+	moved := testMem.alloc(4)
+	comCall(tp, 7, out)
+	doc := r.keep(readWord(out))
+	at := func(off int) uintptr {
+		comCall(doc, 3, out)
+		rg := r.keep(readWord(out))
+		comCall(rg, 15, textEndpointEnd, doc, textEndpointStart)
+		comCall(rg, 14, textEndpointStart, textUnitCharacter, uintptr(off), moved)
+		return rg
+	}
+	text := func(rg uintptr) string {
+		t.Helper()
+		if hr := hresult(comCall(rg, 12, uintptr(math.MaxUint32), out)); hr != sOK {
+			t.Fatalf("GetText: %#x", hr)
+		}
+		v, _ := bstrString(readWord(out), 1000)
+		outside.freeBSTR(readWord(out))
+		return v
+	}
+	for _, c := range []struct {
+		off  int
+		want string
+	}{
+		{6, "a new link"}, // the link's first letter
+		{8, "new "},       // inside it
+		{0, "Plain "},     // before it
+		{21, "abcdef "},   // a link that ends inside its word
+	} {
+		rg := at(c.off)
+		comCall(rg, 14, textEndpointEnd, textUnitWord, 1, moved)
+		if s := text(rg); s != c.want || *(*int32)(ptrAt(moved)) != 1 {
+			t.Errorf("word from %d: %q (moved %d), want %q", c.off, s, *(*int32)(ptrAt(moved)), c.want)
+		}
+	}
+	// Any other shape of call from the same place is left alone.
+	one := at(6)
+	comCall(one, 14, textEndpointEnd, textUnitCharacter, 1, moved)
+	if s := text(one); s != "a" {
+		t.Errorf("a character from the link's start: %q", s)
+	}
+	two := at(6)
+	comCall(two, 14, textEndpointEnd, textUnitWord, 2, moved)
+	if s := text(two); s != "a new " {
+		t.Errorf("two words from the link's start: %q", s)
+	}
+	begin := at(6)
+	comCall(begin, 14, textEndpointStart, textUnitWord, 1, moved)
+	comCall(begin, 14, textEndpointEnd, textUnitCharacter, 1, moved)
+	if s := text(begin); s != "n" {
+		t.Errorf("start moved a word from the link's start, then one character: %q", s)
+	}
+	full := at(0)
+	comCall(full, 14, textEndpointEnd, textUnitCharacter, 6, moved)
+	comCall(full, 14, textEndpointEnd, textUnitWord, 1, moved)
+	if s := text(full); s != "Plain a " {
+		t.Errorf("a range with text, up to the link, moved a word on: %q", s)
+	}
+
+	rg := at(6)
+	comCall(rg, 6, textUnitWord)
+	if s := text(rg); s != "a " {
+		t.Errorf("word at the link's start: %q", s)
+	}
+	comCall(rg, 13, textUnitWord, 1, moved)
+	if s := text(rg); s != "new " {
+		t.Errorf("next word: %q", s)
+	}
+}

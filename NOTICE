@@ -9,6 +9,9 @@ notices must be kept with any copy or binary that includes those packages.
 
 Package map
 -----------
+  radlib/font/outlinetext  Liberation Sans, DejaVu Sans Condensed (font
+               files built into binaries)  SIL Open Font License 1.1;
+               Bitstream Vera and Arev font licences (section 26)
   radlib/font/shape   HarfBuzz                  Old MIT
   radlib/font/sfnt    HarfBuzz (variations)     Old MIT
   radlib/font/internal/varstore  HarfBuzz (variations)  Old MIT
@@ -44,6 +47,10 @@ Package map
   radlib/image/gfx/filtergraph  feTurbulence reference code in the SVG 1.1
                and Filter Effects 1 specifications (turbulence.go)
                W3C Software and Document License (section 18)
+  radlib/media/aac  OpenCORE AAC decoder of PacketVideo (tables and details of
+               the format; see its PROVENANCE.md)  Apache-2.0 (section 27)
+  radlib/media/alac  Apple Lossless reference code (constants and rules of
+               the format; see its PROVENANCE.md)  Apache-2.0 (section 28)
   radlib/media/mp3  minimp3 (Huffman tables, band tables, window, structure of
                the transforms)  CC0 1.0, no notice required
   radlib/media/opus  source code in appendix A of RFC 6716, with RFC 8251's
@@ -886,13 +893,15 @@ License:
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
 
-23. libwebp (radlib/image/webp)
--------------------------------
+23. libwebp and RFC 6386 (radlib/image/webp, radlib/video/vp8)
+--------------------------------------------------------------
 
-The VP8 tables of radlib/image/webp (vp8tables.go: quantizer steps,
-coefficient and mode probabilities) are those of RFC 6386, laid out as in
-libwebp (https://chromium.googlesource.com/webm/libwebp). The RFC's code
-and libwebp are under the BSD 3-Clause License:
+The VP8 tables of radlib/image/webp and radlib/video/vp8 (in
+radlib/internal/vp8data and vp8/tables.go: quantizer steps, probabilities
+of coefficients, modes and motion vectors, interpolation filters) are those
+of RFC 6386, the first of them laid out as in libwebp
+(https://chromium.googlesource.com/webm/libwebp). The RFC's code and
+libwebp are under the BSD 3-Clause License:
 
     Copyright (c) 2010, Google Inc. All rights reserved.
 
@@ -1032,6 +1041,240 @@ Both source files carry the header:
 The full Apache License 2.0 text is in LICENSES/Apache-2.0.txt. Other parts
 of airplay-cli are under the GNU General Public License; none of them is
 used.
+
+
+26. Liberation Sans and DejaVu Sans Condensed (radlib/font/outlinetext)
+-----------------------------------------------------------------------
+
+radlib/font/outlinetext builds four font files into every program that
+imports it, as template fonts to compare lettering with: Liberation Sans
+Regular and Bold, and DejaVu Sans Condensed Regular and Bold cut down to the
+characters the package reads (its fonts/SOURCES.md). Both licences below
+must be kept with any copy or binary that includes the package.
+
+Liberation Sans, fonts/OFL.txt:
+
+    Liberation Sans fonts. Digitized data copyright (c) 2010 Google Corporation with Reserved Font Arimo, Tinos and Cousine. Copyright (c) 2012 Red Hat, Inc. with Reserved Font Name Liberation.
+
+    SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+
+    PREAMBLE The goals of the Open Font License (OFL) are to stimulate
+    worldwide development of collaborative font projects, to support the font
+    creation efforts of academic and linguistic communities, and to provide
+    a free and open framework in which fonts may be shared and improved in
+    partnership with others.
+
+    The OFL allows the licensed fonts to be used, studied, modified and
+    redistributed freely as long as they are not sold by themselves.
+    The fonts, including any derivative works, can be bundled, embedded,
+    redistributed and/or sold with any software provided that any reserved
+    names are not used by derivative works.  The fonts and derivatives,
+    however, cannot be released under any other type of license.  The
+    requirement for fonts to remain under this license does not apply to
+    any document created using the fonts or their derivatives.
+
+
+
+    DEFINITIONS
+    "Font Software" refers to the set of files released by the Copyright
+    Holder(s) under this license and clearly marked as such.
+    This may include source files, build scripts and documentation.
+
+    "Reserved Font Name" refers to any names specified as such after the
+    copyright statement(s).
+
+    "Original Version" refers to the collection of Font Software components
+    as distributed by the Copyright Holder(s).
+
+    "Modified Version" refers to any derivative made by adding to, deleting,
+    or substituting ? in part or in whole ?
+    any of the components of the Original Version, by changing formats or
+    by porting the Font Software to a new environment.
+
+    "Author" refers to any designer, engineer, programmer, technical writer
+    or other person who contributed to the Font Software.
+
+
+    PERMISSION & CONDITIONS
+
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of the Font Software, to use, study, copy, merge, embed, modify,
+    redistribute, and sell modified and unmodified copies of the Font
+    Software, subject to the following conditions:
+
+    1) Neither the Font Software nor any of its individual components,in
+       Original or Modified Versions, may be sold by itself.
+
+    2) Original or Modified Versions of the Font Software may be bundled,
+       redistributed and/or sold with any software, provided that each copy
+       contains the above copyright notice and this license. These can be
+       included either as stand-alone text files, human-readable headers or
+       in the appropriate machine-readable metadata fields within text or
+       binary files as long as those fields can be easily viewed by the user.
+
+    3) No Modified Version of the Font Software may use the Reserved Font
+       Name(s) unless explicit written permission is granted by the
+       corresponding Copyright Holder. This restriction only applies to the
+       primary font name as presented to the users.
+
+    4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+       Software shall not be used to promote, endorse or advertise any
+       Modified Version, except to acknowledge the contribution(s) of the
+       Copyright Holder(s) and the Author(s) or with their explicit written
+       permission.
+
+    5) The Font Software, modified or unmodified, in part or in whole, must
+       be distributed entirely under this license, and must not be distributed
+       under any other license. The requirement for fonts to remain under
+       this license does not apply to any document created using the Font
+       Software.
+
+
+
+    TERMINATION
+    This license becomes null and void if any of the above conditions are not met.
+
+
+
+    DISCLAIMER
+    THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+    EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+    OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT.  IN NO EVENT SHALL THE
+    COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+    INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+    DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER
+    DEALINGS IN THE FONT SOFTWARE.
+
+DejaVu Sans Condensed, fonts/DejaVu-LICENSE.txt:
+
+    Fonts are (c) Bitstream (see below). DejaVu changes are in public domain. Glyphs imported from Arev fonts are (c) Tavmjung Bah (see below)
+
+    Bitstream Vera Fonts Copyright
+    ------------------------------
+
+    Copyright (c) 2003 by Bitstream, Inc. All Rights Reserved. Bitstream Vera is
+    a trademark of Bitstream, Inc.
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of the fonts accompanying this license ("Fonts") and associated
+    documentation files (the "Font Software"), to reproduce and distribute the
+    Font Software, including without limitation the rights to use, copy, merge,
+    publish, distribute, and/or sell copies of the Font Software, and to permit
+    persons to whom the Font Software is furnished to do so, subject to the
+    following conditions:
+
+    The above copyright and trademark notices and this permission notice shall
+    be included in all copies of one or more of the Font Software typefaces.
+
+    The Font Software may be modified, altered, or added to, and in particular
+    the designs of glyphs or characters in the Fonts may be modified and
+    additional glyphs or characters may be added to the Fonts, only if the fonts
+    are renamed to names not containing either the words "Bitstream" or the word
+    "Vera".
+
+    This License becomes null and void to the extent applicable to Fonts or Font
+    Software that has been modified and is distributed under the "Bitstream
+    Vera" names.
+
+    The Font Software may be sold as part of a larger software package but no
+    copy of one or more of the Font Software typefaces may be sold by itself.
+
+    THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+    OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF COPYRIGHT, PATENT,
+    TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL BITSTREAM OR THE GNOME
+    FOUNDATION BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, INCLUDING
+    ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES,
+    WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF
+    THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE
+    FONT SOFTWARE.
+
+    Except as contained in this notice, the names of Gnome, the Gnome
+    Foundation, and Bitstream Inc., shall not be used in advertising or
+    otherwise to promote the sale, use or other dealings in this Font Software
+    without prior written authorization from the Gnome Foundation or Bitstream
+    Inc., respectively. For further information, contact: fonts at gnome dot
+    org.
+
+    Arev Fonts Copyright
+    ------------------------------
+
+    Copyright (c) 2006 by Tavmjong Bah. All Rights Reserved.
+
+    Permission is hereby granted, free of charge, to any person obtaining
+    a copy of the fonts accompanying this license ("Fonts") and
+    associated documentation files (the "Font Software"), to reproduce
+    and distribute the modifications to the Bitstream Vera Font Software,
+    including without limitation the rights to use, copy, merge, publish,
+    distribute, and/or sell copies of the Font Software, and to permit
+    persons to whom the Font Software is furnished to do so, subject to
+    the following conditions:
+
+    The above copyright and trademark notices and this permission notice
+    shall be included in all copies of one or more of the Font Software
+    typefaces.
+
+    The Font Software may be modified, altered, or added to, and in
+    particular the designs of glyphs or characters in the Fonts may be
+    modified and additional glyphs or characters may be added to the
+    Fonts, only if the fonts are renamed to names not containing either
+    the words "Tavmjong Bah" or the word "Arev".
+
+    This License becomes null and void to the extent applicable to Fonts
+    or Font Software that has been modified and is distributed under the
+    "Tavmjong Bah Arev" names.
+
+    The Font Software may be sold as part of a larger software package but
+    no copy of one or more of the Font Software typefaces may be sold by
+    itself.
+
+    THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+    EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+    OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL
+    TAVMJONG BAH BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+    INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+    DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+    OTHER DEALINGS IN THE FONT SOFTWARE.
+
+    Except as contained in this notice, the name of Tavmjong Bah shall not
+    be used in advertising or otherwise to promote the sale, use or other
+    dealings in this Font Software without prior written authorization
+    from Tavmjong Bah. For further information, contact: tavmjong @ free
+    . fr.
+
+
+27. OpenCORE AAC decoder (radlib/media/aac)
+-------------------------------------------
+
+The codebooks, band tables and other numbers of radlib/media/aac, and
+details of how AAC, SBR and parametric stereo are decoded, are from the AAC
+decoder of OpenCORE, changed to fit a decoder in Go with floating point.
+radlib/media/aac/PROVENANCE.md lists them.
+https://sourceforge.net/projects/opencore-amr/
+
+    Copyright (C) 1998-2009 PacketVideo
+
+It is licensed under the Apache License, Version 2.0; the full text is in
+LICENSES/Apache-2.0.txt.
+
+
+28. Apple Lossless reference code (radlib/media/alac)
+-----------------------------------------------------
+
+The format of Apple Lossless is defined by Apple's reference code. The
+constants of its adaptive Golomb code and the rules of its predictor and its
+packets, which radlib/media/alac follows, are those of that code; the Go code
+was written for radgo. radlib/media/alac/PROVENANCE.md lists them.
+https://github.com/macosforge/alac
+
+    Copyright (c) 2011 Apple Inc. All rights reserved.
+
+It is licensed under the Apache License, Version 2.0; the full text is in
+LICENSES/Apache-2.0.txt.
 
 
 Part 2: radui

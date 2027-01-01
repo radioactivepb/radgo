@@ -144,12 +144,13 @@ func TestFFmpeg(t *testing.T) {
 			"0.3*sin(2*PI*440*t)+0.4*(random(0)-0.5)*exp(-20*mod(t\\,0.17))",
 			"0.3*sin(2*PI*550*t)+0.4*(random(1)-0.5)*exp(-30*mod(t\\,0.23))"}[:ch], "|"), rate, sec)
 	}
+	codec := "mp3float" // or that of Layer I or II
 	decode := func(file []byte) []float32 {
 		t.Helper()
 		if err := os.WriteFile(in, file, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		run(t, "ffmpeg", "-v", "quiet", "-y", "-c:a", "mp3float", "-i", in, "-f", "f32le", "-c:a", "pcm_f32le", out)
+		run(t, "ffmpeg", "-v", "quiet", "-y", "-c:a", codec, "-i", in, "-f", "f32le", "-c:a", "pcm_f32le", out)
 		b, err := os.ReadFile(out)
 		if err != nil {
 			t.Fatal(err)
@@ -236,11 +237,123 @@ func TestFFmpeg(t *testing.T) {
 	for _, rate := range []int{32000, 44100, 48000} {
 		compare(fmt.Sprintf("shine, %d Hz", rate), encode(rate, 2, 1, "-c:a", "libshine", "-b:a", "128k"), 4e-6, 2*decoderDelay)
 	}
+
+	// Layer II, from FFmpeg's encoder at every bit rate that it takes.
+	codec = "mp2float"
+	out2 := filepath.Join(dir, "x.mp2")
+	files := 0
+	for _, rate := range []int{16000, 22050, 24000, 32000, 44100, 48000} {
+		for _, ch := range []int{1, 2} {
+			kbits := []int{32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384}
+			if rate < 32000 {
+				kbits = []int{8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160}
+			}
+			for _, kbit := range kbits {
+				c := exec.Command("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", sound(rate, ch, 1), "-c:a", "mp2", "-b:a", fmt.Sprintf("%dk", kbit), out2)
+				if c.Run() != nil {
+					continue // not a rate for this number of channels
+				}
+				b, err := os.ReadFile(out2)
+				if err != nil {
+					t.Fatal(err)
+				}
+				compare(fmt.Sprintf("mp2, %d Hz, %d channels, %d kbit/s", rate, ch, kbit), b, 1e-5, 0)
+				files++
+			}
+		}
+	}
+	if files < 100 {
+		t.Errorf("only %d files of Layer II", files)
+	}
+	// Random streams of both layers, with everything that they can have,
+	// their checksums checked by FFmpeg as well. FFmpeg gets them in
+	// Matroska, since its reader of bare streams skips the first frames of
+	// some of these.
+	for layer := 1; layer <= 2; layer++ {
+		codec = fmt.Sprintf("mp%dfloat", layer)
+		for version := 1; version <= 2; version++ {
+			for rate := range 3 {
+				for i := range 4 {
+					s := newStream12(uint64(100*version+10*rate+i), layer, version, rate, 100)
+					s.mono, s.crc = i == 0, i&1 == 1
+					s.kbit = goodKbit(s.rng, layer, version, s.mono)
+					// In joint stereo of Layer I FFmpeg takes more bits for
+					// the checksum than the standard says.
+					s.noJoint = layer == 1 && s.crc
+					name := fmt.Sprintf("random layer %d, MPEG %d, rate %d, %d", layer, version, rate, i)
+					file := s.encode()
+					if err := os.WriteFile(in, matroska12(t, s), 0o600); err != nil {
+						t.Fatal(err)
+					}
+					run(t, "ffmpeg", "-v", "error", "-y", "-c:a", codec, "-i", in, "-f", "f32le", "-c:a", "pcm_f32le", out)
+					raw, err := os.ReadFile(out)
+					if err != nil {
+						t.Fatal(err)
+					}
+					r, err := NewReader(bytes.NewReader(file), nil)
+					if err != nil {
+						t.Fatal(name, err)
+					}
+					got, errs := decodeAll(t, r)
+					if len(raw) != 4*len(got) || errs != 0 {
+						t.Fatalf("%s: %d samples, FFmpeg %d, %d errors", name, len(got), len(raw)/4, errs)
+					}
+					top, peak := 0.0, 1.0
+					for j, v := range got {
+						want := float64(math.Float32frombits(binary.LittleEndian.Uint32(raw[4*j:])))
+						top, peak = max(top, math.Abs(float64(v)-want)), max(peak, math.Abs(want))
+					}
+					t.Logf("%-40s %8d samples, peak %.2f, largest difference %.1e of it", name, len(got), peak, top/peak)
+					if top > 1e-5*peak {
+						t.Errorf("%s: differs by %g", name, top)
+					}
+					if s.crc {
+						run(t, "ffmpeg", "-v", "error", "-xerror", "-err_detect", "crccheck+explode", "-c:a", codec, "-i", in, "-f", "null", "-")
+					}
+				}
+			}
+		}
+	}
+}
+
+// TestFFmpegContainers reads Layer II from containers that FFmpeg writes,
+// and compares with the bare stream. RADLIB_MP3_REF=1 enables it.
+func TestFFmpegContainers(t *testing.T) {
+	if os.Getenv("RADLIB_MP3_REF") == "" {
+		t.Skip("RADLIB_MP3_REF not set")
+	}
+	dir := t.TempDir()
+	for _, rate := range []string{"48000", "22050"} {
+		bare := filepath.Join(dir, rate+".mp2")
+		run(t, "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=3:r="+rate, "-ac", "2", "-c:a", "mp2", bare)
+		b, err := os.ReadFile(bare)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, _ := decodeAll(t, open(t, bytes.NewReader(b)))
+		for i, ext := range []string{"mka", "mp4"} {
+			path := filepath.Join(dir, rate+"."+ext)
+			run(t, "ffmpeg", "-v", "error", "-i", bare, "-c:a", "copy", path)
+			file, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := containers[i].reader(t, bytes.NewReader(file))
+			got, damaged := decodeAll(t, r)
+			if damaged != 0 {
+				t.Errorf("%s at %s: %d errors", ext, rate, damaged)
+			}
+			same(t, ext, got, want)
+			for _, pos := range []int64{40000, 0, 1153, 12345} {
+				checkSeek(t, r, got, pos)
+			}
+		}
+	}
 }
 
 // TestOtherFiles opens every regular file in the folders of
-// RADLIB_MP3_SCAN, a list like PATH, and logs those that are taken for MP3
-// or for Layer I or II. A .wav file must not be.
+// RADLIB_MP3_SCAN, a list like PATH, and logs those that are taken for MPEG
+// audio or for one that is refused. A .wav file must not be.
 func TestOtherFiles(t *testing.T) {
 	dirs := os.Getenv("RADLIB_MP3_SCAN")
 	if dirs == "" {
@@ -289,7 +402,7 @@ func TestOtherFiles(t *testing.T) {
 	}
 	close(paths)
 	wg.Wait()
-	t.Logf("%d files, %d of them .wav: %d taken for MP3, %d for Layer I or II", files.Load(), waves.Load(), taken.Load(), layers.Load())
+	t.Logf("%d files, %d of them .wav: %d taken for MPEG audio, %d refused as unsupported", files.Load(), waves.Load(), taken.Load(), layers.Load())
 }
 
 func run(t *testing.T, name string, args ...string) {

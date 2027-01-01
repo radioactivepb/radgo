@@ -137,7 +137,7 @@ func (s *Screen) oscPrompt(data []byte) {
 	case 'C':
 		s.settleHeld(true)
 		s.settleCleared(0)
-		s.prompt, s.backTo.set = promptDraw{}, false // the prompt is done with
+		s.prompt, s.backTo.set, s.owed = promptDraw{}, false, 0 // the prompt is done with
 		s.output = [2]Pos{here, here}
 		s.outputState, s.innerShell, s.atEditor = 1, false, false
 		s.inputSet, s.copies = false, nil
@@ -167,6 +167,11 @@ func (s *Screen) oscPrompt(data []byte) {
 		return
 	case 'A':
 		s.atEditor = true
+		again := s.bashAgain()
+		if !again {
+			s.promptInLine()
+			here.Line = s.hist.total + int64(s.cur.y)
+		}
 		s.redrawStarts(redrawMarked)
 		// kitty's redraw=0: this shell doesn't draw the whole prompt
 		// again when the size changes.
@@ -179,6 +184,7 @@ func (s *Screen) oscPrompt(data []byte) {
 			p.copyFrom, p.copyTo, p.copyLen, p.copyBurst = d.copyFrom, d.copyTo, d.copyLen, true
 		}
 		s.prompt.marked = true
+		s.prompt.doubt = d.doubt && (again || d.at == s.prompt.at)
 	default:
 		s.unknown()
 		return
@@ -273,8 +279,9 @@ type promptDraw struct {
 	// Screen.promptOwn). A line break more is the output of something
 	// else, or may be, and the rows from at on are then no longer known
 	// to be the shell's.
-	lfs, own int
-	moved    bool
+	lfs, own   int
+	zshCleared int // consecutive CR LF EL rows below the redrawn line
+	moved      bool
 	// lower: with moved set, the shell has since erased to the end of the
 	// screen from column 0 of a row below at, not because the top of the
 	// screen stopped it on the way up to at. It draws from there then, as
@@ -315,6 +322,9 @@ type promptDraw struct {
 	copyFrom, copyTo int64
 	copyLen          int  // the characters of all of that drawing
 	copyBurst        bool // the drawing after the clear may still be coming
+	// doubt: the shell may have drawn it for an older size than the last it was
+	// told of, so forCols can be wrong: see redrawBegins.
+	doubt bool
 }
 
 // rowTurn is what the row under the cursor held when the shell went back to
@@ -508,6 +518,7 @@ func (s *Screen) PtySized(cols int, track ...*Pos) {
 		p.forCols = p.cols
 		p.copyFrom, p.copyTo, p.copyLen, p.copyBurst = 0, 0, 0, false // the lines are numbered anew
 	}
+	s.owes(cols, track)
 	if s.ptyCols > 0 && (cols != s.ptyCols || s.rows != s.ptyRows) && (s.prompt.set || !s.pasteSeen) && s.atReadline() {
 		s.edit.due = true
 	}
@@ -576,7 +587,12 @@ func (s *Screen) promptBound() int {
 			top = int(r)
 		}
 	}
-	if e := &s.edit; e.set && e.answers && (!s.pasteSeen || s.shell == ShellBash) && s.atReadline() {
+	if line, ok := s.drawingTop(); ok {
+		if r := line - s.hist.total; r > int64(top) && r <= int64(s.cur.y) {
+			top = int(r)
+		}
+	}
+	if e := &s.edit; e.set && (e.answers || e.erased) && (!s.pasteSeen || s.shell == ShellBash) && s.atReadline() {
 		if r := e.from.Line - s.hist.total; r > int64(top) && r <= int64(s.cur.y) {
 			top = int(r)
 		}
@@ -633,7 +649,7 @@ func (s *Screen) pasteEnds() {
 	}
 	s.settleHeld(true)
 	s.settleCleared(0)
-	s.prompt = promptDraw{}
+	s.prompt, s.owed = promptDraw{}, 0
 	s.edit, s.copies = editRows{}, nil
 }
 
@@ -692,6 +708,12 @@ type editRows struct {
 	counted uint64
 	// input: an OSC 133 B has come in the drawing.
 	input bool
+	// back: the cursor went to the first column with a CR, and since then only
+	// up and there again. erased: bash has erased rows from there on that way,
+	// one by one, and its last drawing started on one of the lines old: see
+	// bashErases.
+	back, erased bool
+	old          []lineStart
 }
 
 // stepResized is the value of editRows.step after a CR and then a Resize, which
@@ -708,6 +730,8 @@ const stepResized = 4
 func (s *Screen) breakStep(b byte) {
 	e := &s.edit
 	k := e.step
+	e.back = b == '\r' || b == 0 && e.back
+	e.erased = e.erased && e.back
 	switch {
 	case b == '\r' && k == 0:
 		e.step, e.full, e.at = 1, s.cur.wrapNext, s.hist.total+int64(s.cur.y)
@@ -730,6 +754,7 @@ func (s *Screen) breakStep(b byte) {
 func (s *Screen) editDraws() {
 	e := &s.edit
 	s.prompt.resized = s.prompt.resized || s.prompt.set && e.due
+	s.bashAgain()
 	if a, ok := s.lineAgain(e.answers && e.byRow); ok && !s.pend.set {
 		s.copyAbove(a)
 		e.start = true
@@ -760,7 +785,7 @@ func (s *Screen) editDraws() {
 			s.settleCleared(0) // as at any other one: see execute
 		}
 	}
-	e.step, e.start, e.due, e.answers, e.byRow = 0, false, false, false, false
+	e.step, e.start, e.due, e.answers, e.byRow, e.back, e.erased = 0, false, false, false, false, false, false
 }
 
 // lineMost is more rows than a typed line has.
@@ -861,24 +886,33 @@ func (s *Screen) overLine(by int) bool {
 }
 
 // lineCopy is rows above bash's drawing of its line that may be left of an
-// older drawing, from from to before to. The columns are 0.
-type lineCopy struct{ from, to Pos }
+// older drawing, from from to before to. The columns are 0. With below they are the
+// end of the line, below where bash draws it.
+type lineCopy struct {
+	from, to Pos
+	below    bool
+}
 
-// lineCopies is how many drawings can wait for dropLineCopies.
-const lineCopies = 16
+// lineCopies is how many drawings can wait for dropLineCopies. A fast drag leaves
+// one for each that the shell was late with.
+const lineCopies = 64
 
 // copyAbove notes that the rows from line a to above the cursor may be such
 // rows: bash is about to draw its line.
 func (s *Screen) copyAbove(a int64) {
 	here := s.hist.total + int64(s.cur.y)
 	s.endLineAbove()
+	s.noteCopy(lineCopy{from: Pos{Line: a}, to: Pos{Line: here}})
+}
+
+func (s *Screen) noteCopy(c lineCopy) {
 	if len(s.copies) == lineCopies {
 		s.copies = slices.Delete(s.copies, 0, 1)
 	}
-	s.copies = append(s.copies, lineCopy{Pos{Line: a}, Pos{Line: here}})
+	s.copies = append(s.copies, c)
 }
 
-// dropLineCopies takes away the rows noted by copyAbove that bash's drawing
+// dropLineCopies takes away the rows noted by copyAbove that the shell's drawing
 // repeats. It is called at the end of a Write. Rows go only once their text
 // stands in the drawing: a job may have printed words into the line, which
 // look just like typed ones, and those are nowhere else.
@@ -890,36 +924,67 @@ func (s *Screen) dropLineCopies(size int) {
 	// any other can be a job's, and is not compared. But bash 5.3 writes the
 	// prompt first and then the mark at its end with what is typed.
 	s.copiesDue = size%stdioBuf == 0 || size%stdioBuf == stdioBuf-1
-	if s.buf != s.primary || !s.edit.set {
+	zsh := s.shell == ShellZsh
+	if s.buf != s.primary || zsh && !s.prompt.set || !zsh && !s.edit.set {
 		return
 	}
-	var now []rune
-	for n := s.edit.from.Line; n <= s.hist.total+int64(s.cur.y); n++ {
-		now = squeezed(now, s.AbsLine(n))
+	// zsh draws all of its prompt again, and has erased what was below it. bash
+	// draws the last row of its prompt, and the cursor can be in the line.
+	start, end := s.prompt.at.Line, s.LastLine()+1
+	if !zsh {
+		start, end = s.edit.from.Line, s.hist.total+int64(s.cur.y)+1
+		for end <= s.LastLine() && s.lineWrapped(end-1) {
+			end++
+		}
 	}
-	if len(now) == 0 {
+	now, _ := s.drawingText(start, end)
+	if strings.Trim(string(now), "\n") == "" {
+		s.copiesDue = zsh // the drawing is still to come
 		return
 	}
 	for i := len(s.copies) - 1; i >= 0; i-- {
 		c := s.copies[i]
-		if c.from.Col != 0 || c.to.Col != 0 || c.from.Line < s.FirstLine() || c.to.Line > s.edit.from.Line || c.from.Line >= c.to.Line {
+		if c.below && c.from.Col == 0 && c.to.Col == 0 && c.from.Line >= end && c.to.Line <= s.LastLine()+1 && c.from.Line < c.to.Line {
+			old, _ := s.drawingText(c.from.Line, c.to.Line)
+			if len(old) <= len(now) && slices.Equal(old, now[len(now)-len(old):]) {
+				style := s.cur.style
+				s.cur.style = Style{}
+				for n := c.from.Line; n < c.to.Line; n++ {
+					s.clearLine(int(n - s.hist.total))
+				}
+				s.cur.style = style
+				s.copies = slices.Delete(s.copies, i, i+1)
+			}
+			continue
+		}
+		if c.below || c.from.Col != 0 || c.to.Col != 0 || c.from.Line < s.FirstLine() || c.to.Line > start || c.from.Line >= c.to.Line {
 			s.copies = slices.Delete(s.copies, i, i+1)
 			continue
 		}
-		var old []rune
-		for n := c.from.Line; n < c.to.Line; n++ {
-			old = squeezed(old, s.AbsLine(n))
+		old, lines := s.drawingText(c.from.Line, c.to.Line)
+		if !zsh && len(old) > 1 && old[0] == '<' && strings.Contains(string(now[1:]), string(old[1:])) {
+			lines = lines[:1]
+		} else {
+			if zsh {
+				lines = lines[:1] // bash does not draw the first rows of its prompt again
+			}
+			for len(lines) > 0 && !startsWith(now, old[lines[0].at:]) {
+				lines = lines[1:]
+			}
 		}
-		short := len(old) > 1 && old[0] == '<' && strings.Contains(string(now[1:]), string(old[1:]))
-		if !short && !strings.HasPrefix(string(now), string(old)) {
-			if s.inputSet && !s.edit.input && now[0] != '<' && (strings.HasPrefix(string(old), string(now)) || old[0] == '<') {
+		if len(lines) == 0 {
+			if !zsh && s.inputSet && !s.edit.input && now[0] != '<' && (startsWith(old, now) || old[0] == '<') {
 				s.copiesDue = true // the typed line is still to come
 			}
 			continue // a later drawing may show it
 		}
 		s.copies = slices.Delete(s.copies, i, i+1)
-		s.replaceRows(c.from.Line, c.to.Line, nil, false)
+		s.replaceRows(lines[0].line, c.to.Line, nil, false)
 	}
+}
+
+func startsWith(text, with []rune) bool {
+	return len(with) <= len(text) && slices.Equal(text[:len(with)], with)
 }
 
 // guessedDraws is called when a character comes in the first column at a
@@ -1049,6 +1114,41 @@ func (u *upMove) goesOn(s *Screen) bool {
 	return u.blank && u.by > 0 && u.to == s.hist.total+int64(s.cur.y) && u.writes == s.writes
 }
 
+// When a wider window takes fewer rows, zsh goes down clearing the
+// leftover rows (CR LF EL), then back up to the end of the command.
+// Count only clears immediately following each extra line break. A job
+// printing a line in between must leave the prompt marked as moved.
+func (s *Screen) zshClearRow() {
+	p := &s.prompt
+	if !p.resized || p.lower || !s.modes.BracketedPaste || !s.shellEditing || s.repaints ||
+		s.buf != s.primary || s.cur.x != 0 || s.edit.at+1 != s.hist.total+int64(s.cur.y) {
+		return
+	}
+	if p.lfs-max(p.own, s.promptOwn) == p.zshCleared+1 {
+		p.zshCleared++
+	}
+}
+
+// Only discount the extra line breaks once the cursor has returned
+// over exactly those rows. Text in any of them could be job output,
+// which dropUnreached must leave alone.
+func (s *Screen) zshBackUp() {
+	p, u := &s.prompt, s.up
+	n := p.zshCleared
+	p.zshCleared = 0
+	if s.buf != s.primary || n >= s.rows-s.cur.y || !u.blank || u.from != p.after.Line || u.by != n ||
+		u.from-u.to != int64(n) || p.lfs-n != max(p.own, s.promptOwn) {
+		return
+	}
+	for y := s.cur.y + 1; y <= s.cur.y+n; y++ {
+		if !blankRow(s.buf.lines[y]) {
+			return
+		}
+	}
+	p.lfs -= n
+	p.moved = false
+}
+
 // cursorUp moves the cursor up n rows.
 func (s *Screen) cursorUp(n int) {
 	s.prompt.turn.set = false
@@ -1059,6 +1159,9 @@ func (s *Screen) cursorUp(n int) {
 	s.cur.y = clamp(s.cur.y-n, s.promptBound(), s.rows-1)
 	s.up.to = line()
 	s.up.by = min(s.up.by+n, 1<<30)
+	if n := s.prompt.zshCleared; n > 0 && s.up.by >= n {
+		s.zshBackUp()
+	}
 	if s.cur.x == 0 && s.edit.answers && !s.pasteSeen {
 		// bash before 4 (macOS) erases only the last row of its old
 		// drawing, and draws over the others from where it goes now.
@@ -1093,7 +1196,7 @@ func (s *Screen) dropUnreached() {
 	if s.pend.armed || s.shell != ShellZsh || s.buf != s.primary || s.repaints || s.cur.y != 0 || !s.shellEditing || s.commandRuns() {
 		return
 	}
-	if !p.set || p.partial || p.lfs > max(p.own, s.promptOwn) || !s.atPrompt() {
+	if !p.set || p.partial || p.doubt || p.lfs > max(p.own, s.promptOwn) || !s.atPrompt() {
 		return
 	}
 	if !p.marked {

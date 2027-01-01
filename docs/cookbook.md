@@ -1,0 +1,86 @@
+# Cookbook
+
+Find the task in your own words, then open the example. Every link and name on
+this page is checked by `go test ./internal/docscheck`. Examples that open a
+window are compiled by tests but need a display to run.
+
+One line per package: [RadLib](../radlib/docs/PACKAGES.md), [RadUI](../radui/docs/PACKAGES.md).
+Building an app: [apps.md](apps.md). Missing a piece: [library-first.md](library-first.md).
+
+## Windows and screens
+
+| Task | Package | Names | Example |
+| --- | --- | --- | --- |
+| Open a window, app startup, main loop | [widget](../radui/widget) | `RunApp`, `AppOptions` | [ExampleRunApp](../radui/widget/run_example_test.go) |
+| Window with a list, listbox, rows, master list | [widget](../radui/widget) | `NewList`, `List.OnSelect` | [Example_windowWithList](../radui/widget/cookbook_example_test.go) |
+| Table, data grid, columns, sortable | [widget](../radui/widget) | `NewTable`, `TableColumn` | [ExampleNewTable](../radui/widget/example_usage_test.go) |
+| Form, input fields, validation | [widget](../radui/widget) | `Form`, `NewTextField`, `ValidateAll` | [ExampleValidateAll](../radui/widget/validate_example_test.go) |
+| Settings window, preferences dialog | [widget](../radui/widget) | `NewSettingsView`, `NewSettingsRow` | [ExampleNewSettingsView](../radui/widget/settings_example_test.go) |
+| Second window, multi-window | [widget](../radui/widget) | `App.OpenWindow` | [ExampleApp_OpenWindow](../radui/widget/appwindows_example_test.go) |
+| Toast, snackbar, in-app message | [widget](../radui/widget) | `Root.ShowToast`, `Toast` | [ExampleRoot_ShowToast](../radui/widget/example_test.go) |
+| Dialog, message box, confirm, alert, prompt | [widget](../radui/widget) | `NewDialog`, `Root.Confirm`, `Root.Alert`, `Root.Prompt` | [ExampleRoot_ShowDialogWindow](../radui/widget/dialogwindow_example_test.go) |
+| Background work, async, goroutine, progress, cancel, spinner | [widget](../radui/widget) | `Root.Go`, `Root.Post`, `NewTaskView` | [ExampleRoot_Go](../radui/widget/task_example_test.go) |
+| Markdown view, rich documents | [widget](../radui/widget) | `NewMarkdownView` | [ExampleNewMarkdownView](../radui/widget/example_test.go) |
+| Charts, graphs, plot, sparkline, gauge | [widget/chart](../radui/widget/chart) | `NewLineChart`, `NewBarChart`, `NewSeries` | [ExampleLineChart](../radui/widget/chart/example_test.go) |
+| Test the UI without a display, golden image | [widget/widgettest](../radui/widget/widgettest) | `New`, `Harness.Find` | [Example](../radui/widget/widgettest/example_test.go) |
+
+## The desktop
+
+| Task | Package | Names | Example |
+| --- | --- | --- | --- |
+| Open file, save file, file picker, choose folder | [widget](../radui/widget) | `Root.ShowFileDialog` | [Example_openAndSaveFile](../radui/widget/cookbook_example_test.go) |
+| Drag and drop, dropped files from the file manager | [widget](../radui/widget) | `List.OnDrop`, `Drag` | [Example_dropFiles](../radui/widget/cookbook_example_test.go) |
+| Clipboard, copy and paste | [widget](../radui/widget) | `Root.SetClipboard`, `Root.Clipboard` | [Example_clipboard](../radui/widget/cookbook_example_test.go) |
+| Tray icon, menu bar icon, status icon | [widget/tray](../radui/widget/tray) | `New`, `Options` | [ExampleNew](../radui/widget/tray/example_test.go) |
+| Notification, desktop alert, push message | [sys/notify](../radlib/sys/notify) | `New`, `Notifier.Send`, `Notification` | [Example](../radlib/sys/notify/example_test.go) |
+| Open a link or file with the default app, reveal in folder | [sys/assoc](../radlib/sys/assoc) | `Open`, `Reveal` | [ExampleOpen](../radlib/sys/assoc/example_topics_test.go) |
+| Single instance, second launch hands over its files | [app/instance](../radlib/app/instance) | `Start`, `Call` | [Example](../radlib/app/instance/example_test.go) |
+| Start at login, autostart | [sys/autostart](../radlib/sys/autostart) | `Enable`, `Disable` | [ExampleEnable](../radlib/sys/autostart/example_topics_test.go) |
+| Global hotkey, system-wide shortcut | [sys/hotkey](../radlib/sys/hotkey) | `Register` | [Example](../radlib/sys/hotkey/example_test.go) |
+| Watch a file or folder for changes | [sys/fswatch](../radlib/sys/fswatch) | `New`, `Watcher.Add` | [Example](../radlib/sys/fswatch/example_test.go) |
+| Passwords, tokens, secrets, keychain | [sys/keyring](../radlib/sys/keyring) | `Keyring.SetPassword` | [ExampleKeyring_SetPassword](../radlib/sys/keyring/example_topics_test.go) |
+
+## Data and files
+
+| Task | Package | Names | Example |
+| --- | --- | --- | --- |
+| Save settings, config file, persist preferences | [app/settings](../radlib/app/settings) | `Open`, `Store.Update` | [ExampleStore_Update](../radlib/app/settings/example_test.go) |
+| Write a file safely, atomic save | [sys/atomicfile](../radlib/sys/atomicfile) | `WriteFile`, `Create` | [ExampleWriteFile](../radlib/sys/atomicfile/example_test.go) |
+| Key-value store, embedded database, cache on disk | [storage/kv](../radlib/storage/kv) | `Open`, `DB.Update`, `Bucket.Put` | [Example](../radlib/storage/kv/example_test.go) |
+| Read a SQLite database | [encoding/sqlite](../radlib/encoding/sqlite) | `Open` | [Example](../radlib/encoding/sqlite/example_test.go) |
+| In-memory cache, LRU | [storage/lru](../radlib/storage/lru) | `New`, `Cache.GetOrLoad` | [ExampleCache_GetOrLoad](../radlib/storage/lru/example_test.go) |
+| Undo, redo, history | [app/undo](../radlib/app/undo) | `New`, `Stack.Do` | [Example](../radlib/app/undo/example_test.go) |
+| Unzip, extract an archive, 7z, tar | [archive/extract](../radlib/archive/extract) | `File` | [Example](../radlib/archive/extract/example_test.go) |
+| Parse a DXF, CAD drawing | [cad/dxf](../radlib/cad/dxf) | `Read`, `Write` | [Example](../radlib/cad/dxf/example_test.go) |
+| Read a DWG | [cad/dwg](../radlib/cad/dwg) | `Read` | [ExampleRead](../radlib/cad/dwg/example_test.go) |
+| Write a PDF, make a report | [doc/pdf](../radlib/doc/pdf) | `NewWriter` | [ExampleNewWriter](../radlib/doc/pdf/example_writer_test.go) |
+| Spreadsheet, Excel, XLSX | [doc/xlsx](../radlib/doc/xlsx) | `OpenFile` | [ExampleSheet_Rows](../radlib/doc/xlsx/example_test.go) |
+| QR code, barcode | [image/qr](../radlib/image/qr) | `Encode` | [Example](../radlib/image/qr/example_test.go) |
+
+## Network
+
+| Task | Package | Names | Example |
+| --- | --- | --- | --- |
+| HTTP client with retry, backoff (the client itself is net/http) | [net/retry](../radlib/net/retry) | `Do`, `ResponseError` | [ExampleResponseError](../radlib/net/retry/example_test.go) |
+| Download a file with progress and resume, checksum | [net/download](../radlib/net/download) | `File`, `Options` | [ExampleFile](../radlib/net/download/example_test.go) |
+| WebSocket | [net/websocket](../radlib/net/websocket) | `Dial` | [Example](../radlib/net/websocket/example_test.go) |
+| Sign in with OAuth 2, PKCE | [auth/oauth2](../radlib/auth/oauth2) | `Config`, `Config.AuthorizeLoopback` | [ExampleConfig_AuthCodeURL](../radlib/auth/oauth2/example_test.go) |
+
+## Media
+
+| Task | Package | Names | Example |
+| --- | --- | --- | --- |
+| Play a video, movie player | [widget/playerview](../radui/widget/playerview) | `New` | [Example](../radui/widget/playerview/example_test.go) |
+| Video picture with your own controls | [widget/videoview](../radui/widget/videoview) | `New` | [Example](../radui/widget/videoview/example_test.go) |
+| Play a sound, audio output, beep | [sys/sound](../radlib/sys/sound) | `Play`, `Open` | [ExamplePlay](../radlib/sys/sound/example_test.go) |
+
+## Running and shipping
+
+| Task | Package | Names | Example |
+| --- | --- | --- | --- |
+| Log to a file, logging | [app/logging](../radlib/app/logging) | `OpenFile` | [ExampleOpenFile](../radlib/app/logging/example_test.go) |
+| Crash report | [app/crash](../radlib/app/crash) | `Recorder` | [Example](../radlib/app/crash/example_test.go) |
+| Command line flags, subcommands | [app/cli](../radlib/app/cli) | `Command` | [Example](../radlib/app/cli/example_test.go) |
+| Scheduled jobs, cron, timer | [app/cron](../radlib/app/cron) | `Parse`, `Scheduler` | [ExampleScheduler](../radlib/app/cron/example_test.go) |
+| Auto update | [app/update](../radlib/app/update) | `NewChecker` | [Example](../radlib/app/update/example_test.go) |
+| Package an app: AppImage, .app, Flatpak, installer | [app/pack](../radlib/app/pack) | `App` | [Example](../radlib/app/pack/example_test.go) |

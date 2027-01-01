@@ -450,8 +450,10 @@ func play(t *testing.T, d *Decoder, c *clip, packets []media.Packet) {
 			if at := media.ToDuration(c.shown[i].PTS, c.track.Timescale); f.Time != at {
 				t.Errorf("frame %d has the time %v, not %v", i, f.Time, at)
 			}
-			if tv := c.name == "tff.mp4" || c.name == "bff.mp4"; !strings.HasPrefix(c.name, "fields") && (f.Interlaced != tv || f.TopFirst) {
-				t.Errorf("frame %d: interlaced %v, top first %v", i, f.Interlaced, f.TopFirst) // both clips have the lower field first
+			// Both clips of package h264 have the lower field first.
+			top := c.name == "h264-tv.mp4"
+			if tv := top || c.name == "tff.mp4" || c.name == "bff.mp4"; !strings.HasPrefix(c.name, "fields") && (f.Interlaced != tv || f.TopFirst != top) {
+				t.Errorf("frame %d: interlaced %v, top first %v", i, f.Interlaced, f.TopFirst)
 			}
 			if s := frameSum(t, f); s != c.sums[i] {
 				t.Errorf("frame %d is wrong (it is frame %d)", i, slices.Index(c.sums, s))

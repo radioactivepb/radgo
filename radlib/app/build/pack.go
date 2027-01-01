@@ -149,6 +149,9 @@ func checkFileName(name string) error {
 // appCopy returns a copy of app with icons (if not nil) and the
 // builder's version and source date filled in where app has none.
 func (b *Builder) appCopy(app *pack.App, icons []string) pack.App {
+	if app == nil {
+		panic("build: the step needs an app, not nil")
+	}
 	a := *app
 	if icons != nil {
 		a.Icons = append([]string(nil), icons...)

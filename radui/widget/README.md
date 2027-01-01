@@ -10,6 +10,8 @@ Package widget is radui\-go's retained widget toolkit: a tree of widgets laid ou
 
 Use it for desktop application windows: forms, lists, editors, documents, dialogs and menus. It is not a web view and does not lay out HTML. An app that draws everything itself (a game, a canvas) needs only package window and gfx; to render without a window, give a Root an offscreen Host (see Host) or print with package widget/pdfexport. To test an app's widgets without a display, use package widget/widgettest.
 
+Before writing file dialogs, a "Save changes?" question, a search or a settings file by hand, see docs/desktop\-tasks.md in radgo: it lists, by task, what a desktop app gets ready\-made, here and in radlib.
+
 ### Quick start
 
 A Root binds a widget tree to a window. Feed it the window's events and call Frame once per loop iteration; it lays out, paints and presents only when something changed:
@@ -2463,6 +2465,8 @@ Root.App returns the running App, which opens more windows (App.OpenWindow) that
 RunApp returns nil once the last window has closed (unless opt.LastWindow keeps the app running) or App.Quit was called, ctx.Err() when ctx is done first, and otherwise the first error of: connecting to the window system (window.App.Err), loading the theme (NewTheme's error, when opt.Theme is nil), opening the window (window.App.NewWindow) and running (RunWith). build is not called when an error comes before it.
 
 With opt.SingleInstance, RunApp first takes the app's instance lock, or hands its arguments to the copy that holds it and returns instance.ErrRunning; see AppOptions.SingleInstance. An empty Window.AppID is an error then, and so is a lock that fails for any reason but the platform's lack of support.
+
+An app that opens and saves files gives build's Root to a [DocumentController](<#DocumentController>): it has the File commands, the window title and the "Save changes?" question. docs/desktop\-tasks.md in radgo lists, by task, what else a desktop app gets ready\-made.
 
 Call RunApp from main, as window.NewApp requires on macOS. Apps that need an Access of their own or their own loop use those steps directly: window.NewApp, NewTheme, App.NewWindow, NewRoot and Run or RunWith.
 
@@ -6193,6 +6197,8 @@ Not supported: a minimap, multiple cursors, soft wrapping, and right\-to\-left l
 A line longer than a few kilobytes (minified code, a data URL) is laid out in chunks of one to four kilobytes, cut where the content says so that an edit lays out only the chunks around it, and only the chunks in view are drawn and keep their layouts. Typing, deleting, or moving the caret by character or word anywhere in a 5 MB line costs about what it costs in a short line (radui\-go issues \#114 and \#115): an edit reads only the text from the chunk before it to the next unchanged chunk boundary. Opening such a line shapes it once (about half a second for 5 MB). A styler's StyleLine still gets the whole line after each edit in it, but only the chunks whose styles changed are laid out again. An edit in a line holding tabs reads the whole line again (a few milliseconds per megabyte; unchanged chunks still come from the cache), and one before a long run of text that is not ASCII, whose chunks are all cut at four kilobytes, lays out again every chunk of that run after the edit, as the cuts move. Chunks are shaped on their own: kerning and right\-to\-left reordering do not cross a chunk boundary, which only falls between two ASCII characters that are not both punctuation (or, in a stretch of more than four kilobytes of other text, at any grapheme cluster boundary).
 
 Find and ReplaceAll search with a regexp where the buffer keeps the text, a line at a time, so a find bar can search a large file on every keystroke without copying it; MatchStyler marks the same matches. For assistive technology the text is copied once per change and a long line in view is described only where it shows.
+
+For the files it edits, see [DocumentController](<#DocumentController>), which opens and saves them, titles the window and asks about unsaved changes, and follows the editor's MarkSaved and Modified (DocumentController.SetEditor). Put a [FindBar](<#FindBar>) around it to find and replace.
 
 Offsets in the API are byte offsets into the UTF\-8 text, not counts of characters: "é" takes two bytes or three, an emoji often more than ten. For a line and column to show people, Buffer().Snapshot().PosUnits(offset, buffer.Graphemes) counts what a reader sees as characters, both from zero, and OffsetUnits goes back. Column of the same Snapshot counts the cells of a monospace grid instead, with tabs and wide characters.
 
@@ -22274,6 +22280,8 @@ TextArea is a multi\-line, wrapping text editor with a vertical scroll bar. Make
 In a right\-to\-left layout (Base.Direction) the scroll bar is at the left, each wrapped paragraph aligns to the side its own text starts on (as it does left to right), and paragraphs with no letters to take a direction from (empty lines, numbers) are laid out right to left, so the caret on an empty line and the placeholder are at the right. Such a paragraph shows space\-separated groups in right\-to\-left order: "12 34" reads "34 12", as in Qt's QTextEdit and an HTML textarea with dir=rtl. Unlike TextField, which keeps them left to right. Without wrapping (SetWrap(false)) lines still start at the left and scroll from there, as code does, clear of the scroll bar.
 
 When a resize, the UI scale or a font change wraps the text anew, the area keeps the reader's place: the line at the top of the view, and the caret if it was in view. A RichEditor does the same.
+
+For the files it edits, see [DocumentController](<#DocumentController>), which opens and saves them, titles the window and asks about unsaved changes, and follows the editor's MarkSaved and Modified (DocumentController.SetEditor). Put a [FindBar](<#FindBar>) around it to find and replace.
 
 ```go
 type TextArea struct {

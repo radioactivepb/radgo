@@ -141,6 +141,11 @@ type LazyStyler interface {
 // matches. For assistive technology the text is copied once per change
 // and a long line in view is described only where it shows.
 //
+// For the files it edits, see [DocumentController], which opens and saves
+// them, titles the window and asks about unsaved changes, and follows the
+// editor's MarkSaved and Modified (DocumentController.SetEditor). Put a
+// [FindBar] around it to find and replace.
+//
 // Offsets in the API are byte offsets into the UTF-8 text, not counts of
 // characters: "é" takes two bytes or three, an emoji often more than ten.
 // For a line and column to show people, Buffer().Snapshot().PosUnits(offset,

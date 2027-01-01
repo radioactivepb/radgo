@@ -79,6 +79,10 @@ the rest.
 | Accessibility | `a11y` | you draw your own interface with `window` and must describe it to screen readers; `widget` users get it for free. |
 | Platform | `platform/wayland`, `platform/wayland/staging`, `platform/wayland/xkb`, `platform/wayland/xkb/compose`, `platform/darwin` | you are working on a `window` backend. Apps never import these. |
 
+[docs/desktop-tasks.md](../docs/desktop-tasks.md) lists by task what a
+desktop app gets ready-made, such as `DocumentController` for opening,
+saving and "Save changes?".
+
 Every package's doc says what it is for, when not to use it, and has a
 short quick start; `go doc` on it is the reference.
 

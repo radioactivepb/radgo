@@ -10,6 +10,10 @@
 // To test an app's widgets without a display, use package
 // widget/widgettest.
 //
+// Before writing file dialogs, a "Save changes?" question, a search or a
+// settings file by hand, see docs/desktop-tasks.md in radgo: it lists, by
+// task, what a desktop app gets ready-made, here and in radlib.
+//
 // # Quick start
 //
 // A Root binds a widget tree to a window. Feed it the window's events and

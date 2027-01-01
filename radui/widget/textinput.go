@@ -750,6 +750,11 @@ func (f *TextField) Event(e Event) bool {
 // When a resize, the UI scale or a font change wraps the text anew, the
 // area keeps the reader's place: the line at the top of the view, and
 // the caret if it was in view. A RichEditor does the same.
+//
+// For the files it edits, see [DocumentController], which opens and saves
+// them, titles the window and asks about unsaved changes, and follows the
+// editor's MarkSaved and Modified (DocumentController.SetEditor). Put a
+// [FindBar] around it to find and replace.
 type TextArea struct {
 	Base
 	ed          editor

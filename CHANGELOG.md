@@ -22,7 +22,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media (Experimental): CodecMPEG4 and CodecDVBSub. media/avi, media/matroska, media/mp4 and media/mpegts name MPEG-4 Part 2 tracks and give their headers; media/mpegts marks only real key pictures of it as Key (#734).
 - media/subtitle: PictureDecoder reads DVB subtitles (ETSI EN 300 743). media/matroska maps S_DVBSUB. media/mpegts has one track per subtitle service, with its page IDs in CodecPrivate, and gives the packets without the PES header bytes and end marker (#728).
 - net/airplay (new, Experimental): plays sound on AirPlay 2 speakers, one or several in step, with pause, jump, volume and reconnecting. The delay is 300 ms by default and can be set from 100 ms to 2 s. Checked by ear on one HomePod mini only (#708).
-- sys/sound (Experimental): CaptureProgram takes the sound that one program plays, on Linux (PulseAudio, PipeWire) and as a copy on Windows (#723).
+- sys/sound (Experimental): CaptureProgram takes the sound that one program plays, on Linux (PulseAudio, PipeWire) and macOS 14.2 or later away from the speakers, and as a copy on Windows (#723).
 - video/decode (Windows): with KeepOnCard up to 32 frames stay on the card at once, twice as many as before (#735).
 - video (Experimental): interlaced frames are drawn with their missing lines filled in, where they showed combs. Frame.Interlaced and TopFirst say what a frame is, Later draws its second picture, and Split parts the two fields (#726).
 - video/decode: says which MPEG-2, MPEG-4 Part 2, H.264 and H.265 frames are interlaced. H.265 with one field in each picture plays in full height (#726).

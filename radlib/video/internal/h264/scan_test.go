@@ -1,6 +1,7 @@
 package h264
 
 import (
+	"encoding/binary"
 	"os/exec"
 	"strings"
 	"testing"
@@ -39,6 +40,45 @@ func TestScan(t *testing.T) {
 			if got := s.Scan(p); got != pics[0].Scan {
 				t.Errorf("%s: packet %d is %+v for a Scanner, %+v for a Decoder", name, i, got, pics[0].Scan)
 			}
+		}
+	}
+}
+
+// Some files have each field in a packet of its own. The second one is no frame
+// that begins with the other field.
+func TestScannerFields(t *testing.T) {
+	for _, name := range []string{"fields-0", "fields-1"} {
+		config, packets := clipData(t, name)
+		d, err := New(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := NewScanner(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pairs := 0
+		for i, p := range packets {
+			pics, _, _ := d.Decode(p)
+			var got []Scan
+			for _, x := range pics {
+				var one []byte
+				for _, n := range x.Slices {
+					one = append(binary.BigEndian.AppendUint32(one, uint32(len(n))), n...)
+				}
+				got = append(got, s.Scan(one))
+			}
+			if len(pics) != 2 || !pics[1].Second {
+				continue
+			}
+			pairs++
+			// Alone, a field doesn't say that the next one is shown first.
+			if want := (Scan{true, !pics[0].Header.BottomField}); got[0] != want || got[1] != want {
+				t.Errorf("%s: the fields of packet %d are %+v, want %+v", name, i, got, want)
+			}
+		}
+		if pairs == 0 {
+			t.Errorf("%s has no fields", name)
 		}
 	}
 }

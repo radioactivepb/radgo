@@ -258,11 +258,8 @@ func (d *Device) readTimes() {
 			at[i] = a.answer[0]
 		}
 		took := time.Duration(0)
-		if ok && at[1] > at[0] {
-			took = time.Duration(float64(at[1]-at[0]) / float64(perSecond) * float64(time.Second))
-		}
-		if took > time.Minute { // nonsense
-			took = 0
+		if ok && at[1] >= at[0] {
+			took = device.Ticks(at[1]-at[0], float64(time.Second)/float64(perSecond))
 		}
 		p.Timed(took)
 		p.timing = false

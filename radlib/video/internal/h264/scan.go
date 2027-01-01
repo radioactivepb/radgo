@@ -54,13 +54,10 @@ func (s *scanState) next(p, after *picture) Scan {
 // secondFirst reports whether b is the other field of the frame that a begins,
 // and is shown before it although it is decoded after it.
 func secondFirst(a, b *picture) bool {
-	if b == nil || b.SPS != a.SPS {
+	if b == nil || !otherField(a, b) {
 		return false
 	}
 	x, y := a.Header, b.Header
-	if !y.FieldPic || y.BottomField == x.BottomField || y.FrameNum != x.FrameNum {
-		return false
-	}
 	switch a.SPS.PicOrderCntType {
 	case 0:
 		most := uint32(1) << a.SPS.Log2MaxPicOrderCntLsb
@@ -129,7 +126,10 @@ func (p *picture) pictureTiming() (shown, film int) {
 }
 
 // Scanner finds the Scan of a track's frames for a decoder that doesn't tell.
-type Scanner struct{ d *Decoder }
+type Scanner struct {
+	d    *Decoder
+	half *picture // the last packet's field, if the other one of its frame is to come
+}
 
 // NewScanner returns a Scanner for a track. config is as for New.
 func NewScanner(config []byte) (*Scanner, error) {
@@ -137,22 +137,39 @@ func NewScanner(config []byte) (*Scanner, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Scanner{d}, nil
+	return &Scanner{d: d}, nil
 }
 
 // Scan returns how the first frame of a packet was filmed. Packets come in
-// decoding order. What is damaged is left out: that is the decoder's to say.
+// decoding order. What is damaged is left out: that is the decoder's to say. A
+// packet with the second field of a frame has the Scan of the first.
 func (s *Scanner) Scan(packet []byte) Scan {
 	s.d.gather(packet)
 	if len(s.d.pictures) == 0 {
 		return s.d.scan.last
 	}
+	p, half := s.d.pictures[0], s.half
+	if s.half = nil; half != nil && otherField(half, p) {
+		return s.d.scan.last
+	}
 	var after *picture
 	if len(s.d.pictures) > 1 {
 		after = s.d.pictures[1]
+	} else if p.Header.FieldPic {
+		s.half = p
 	}
-	return s.d.scan.next(s.d.pictures[0], after)
+	return s.d.scan.next(p, after)
+}
+
+// otherField reports whether b can be the other field of the frame that the
+// field a begins.
+func otherField(a, b *picture) bool {
+	x, y := a.Header, b.Header
+	return b.SPS == a.SPS && y.FieldPic && y.BottomField != x.BottomField && y.FrameNum == x.FrameNum
 }
 
 // Reset is for a jump to another place.
-func (s *Scanner) Reset() { s.d.Reset() }
+func (s *Scanner) Reset() {
+	s.d.Reset()
+	s.half = nil
+}

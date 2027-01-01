@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,7 +19,11 @@ import (
 // stranger is a way to send from an address that is not the speaker's.
 func stranger(t *testing.T, to *net.UDPConn) *net.UDPConn {
 	t.Helper()
-	u, err := net.DialUDP("udp6", nil, &net.UDPAddr{IP: net.IPv6loopback, Port: int(udpPort(to))})
+	network, from, host := "udp6", (*net.UDPAddr)(nil), net.IPv6loopback
+	if runtime.GOOS == "windows" { // the speaker listens on 127.0.0.1 alone there
+		network, from, host = "udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 2)}, net.IPv4(127, 0, 0, 1)
+	}
+	u, err := net.DialUDP(network, from, &net.UDPAddr{IP: host, Port: int(udpPort(to))})
 	if err != nil {
 		t.Skip(err)
 	}

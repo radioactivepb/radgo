@@ -71,6 +71,9 @@ type TableCell struct {
 // arrow sits at a header's left and a column is resized by its left
 // edge.
 //
+// With ScrollSideways set the columns may be wider than the table, which
+// then scrolls sideways, its header with its rows.
+//
 // Cells can be drawn by the app (PaintCell: an icon with text, a check
 // box, a progress bar, a badge) and clicked (OnCellClick), and columns
 // hidden (TableColumn.Hidden); with ColumnMenu set a right click on the
@@ -101,7 +104,7 @@ type Table struct {
 	// stays on the same numbers, which now show other rows: OnSort must
 	// put it where its rows went (List().SetSelected), or a following
 	// Delete acts on the wrong ones. A TreeTable's selection follows its
-	// nodes by itself.
+	// nodes by itself, and a TableOf sorts its rows too.
 	OnSort func(col int, ascending bool)
 	// PaintCell, if set, is called to draw each cell of a shown column
 	// and reports whether it did; for false the table draws the cell's
@@ -166,6 +169,26 @@ type Table struct {
 	//
 	// Experimental: new in 1.2.
 	EditOnF2 bool
+	// ScrollSideways lets the columns be wider than the table, which then
+	// scrolls sideways, the header with the rows: with the wheel and
+	// Shift, a touchpad, a finger or the scroll bar at the bottom.
+	// Without it, what does not fit is cut off. The column a cell editor
+	// opens on, or that Space clicks, comes into view by itself, and
+	// ScrollToColumn shows any other.
+	//
+	// From the keyboard, Right and Left show the next column past the
+	// edge, and with Ctrl (Command on macOS) they go a whole view on. In
+	// a TreeTable, where plain Right and Left open and close nodes, only
+	// the latter do.
+	//
+	// Dragging a column's edge past the table's makes the column wider
+	// and scrolls along. Columns of Width 0 still share the room the
+	// others leave, each at least its MinWidth wide, so give wide data a
+	// Width, or a MinWidth it can be read at. Call Relayout after
+	// changing ScrollSideways on a table that is showing.
+	//
+	// Experimental: new in 1.4.
+	ScrollSideways bool
 
 	curCol  int // the column last clicked or edited, which Enter edits
 	list    *List
@@ -184,6 +207,12 @@ type Table struct {
 	pressX float64 // where it was pressed
 	moving bool    // the press has become a move of column press
 	moveX  float64 // the pointer's x during the move
+	// starts caches where the columns start, by index, with the end of
+	// the last one after them; nil when the widths or the order changed.
+	starts []float64
+	side   tableSide // scrolling sideways (tablesideways.go)
+	// keepsRows says that OnSort tells the list where each row went (TableOf).
+	keepsRows bool
 	// tree draws the hierarchy in one column of a TreeTable, or is nil.
 	tree    tableTree
 	cellIDs tableCellIDs // the cells' accessibility IDs
@@ -377,7 +406,7 @@ func (t *Table) showColumn(col int, show bool) bool {
 	}
 	t.Columns[col].Hidden = !show
 	if !show && t.drag == col {
-		t.drag = -1
+		t.endDrag()
 	}
 	if _, c := t.EditingCell(); !show && c == col {
 		t.list.EndEdit(false)
@@ -499,6 +528,7 @@ func (t *Table) setOrder(o []int) {
 		return
 	}
 	t.order = o
+	t.starts = nil
 	t.cells = nil
 	t.Relayout()
 	t.Invalidate()
@@ -541,6 +571,7 @@ func (t *Table) ord() []int {
 		}
 	}
 	t.order = o
+	t.starts = nil
 	return o
 }
 
@@ -555,6 +586,7 @@ func (c TableColumn) minW() float64 {
 func (t *Table) layoutColumns(w float64) {
 	n := len(t.Columns)
 	t.widths = append(t.widths[:0], make([]float64, n)...)
+	t.starts = nil
 	fixed, flex := 0.0, 0
 	for i, c := range t.Columns {
 		if c.Hidden {
@@ -571,6 +603,9 @@ func (t *Table) layoutColumns(w float64) {
 		return
 	}
 	share := max(0, w-fixed) / float64(flex)
+	if t.ScrollSideways {
+		share = t.fairShare(max(0, w-fixed), flex)
+	}
 	for i, c := range t.Columns {
 		if c.Width <= 0 && !c.Hidden {
 			t.widths[i] = max(share, c.minW())
@@ -590,35 +625,42 @@ func (t *Table) Measure(c Constraints) Size {
 // Arrange places the Table's children in its bounds (Widget).
 func (t *Table) Arrange() {
 	h := t.headerH()
-	old := append([]float64(nil), t.widths...)
-	t.layoutColumns(t.rect.W - 2)
-	if len(old) != len(t.widths) {
-		t.cells = nil
-	} else {
-		for i := range old {
-			if old[i] != t.widths[i] {
-				t.cells = nil
-				break
-			}
-		}
-	}
+	t.syncSide()
 	t.list.SetRect(gfx.Rect{Y: h, W: t.rect.W, H: max(0, t.rect.H-h)})
 }
 
-// colX returns the start edge of column i as laid out left to right, in
-// table coordinates; colRect and mirror place it on screen. The columns
-// before it in ColumnOrder come first.
-func (t *Table) colX(i int) float64 {
-	x := 1.0
-	for _, k := range t.ord() {
-		if k == i {
-			break
-		}
-		if k < len(t.widths) {
-			x += t.widths[k]
-		}
+// placeColumns gives the columns their widths for the table's own, and
+// drops the cell layouts if one changed.
+func (t *Table) placeColumns() {
+	old := slices.Clone(t.widths)
+	t.layoutColumns(t.rect.W - 2)
+	if !slices.Equal(old, t.widths) {
+		t.cells = nil
 	}
-	return x
+}
+
+// colX returns the start edge of column i as laid out left to right, in
+// table coordinates, less what the table is scrolled sideways; colRect
+// and mirror place it on screen. The columns before it in ColumnOrder
+// come first. For -1 it is the end of the last column.
+func (t *Table) colX(i int) float64 {
+	o := t.ord()
+	n := len(t.Columns)
+	if t.starts == nil {
+		t.starts = make([]float64, n+1)
+		x := 1.0
+		for _, k := range o {
+			t.starts[k] = x
+			if k < len(t.widths) {
+				x += t.widths[k]
+			}
+		}
+		t.starts[n] = x
+	}
+	if i < 0 || i >= n {
+		i = n
+	}
+	return t.starts[i] - t.sideways()
 }
 
 // mirror returns r, laid out left to right in table coordinates, where
@@ -689,7 +731,7 @@ func (t *Table) Paint(p *Painter) {
 		}
 	}
 	for _, i := range t.ord() {
-		if !t.shown(i) {
+		if !t.shown(i) || t.outOfView(i) {
 			continue
 		}
 		c := t.Columns[i]
@@ -740,7 +782,7 @@ func (t *Table) paintRow(p *Painter, i int, r gfx.Rect, st RowState) {
 		col = th.SelectionText
 	}
 	for _, c := range t.ord() {
-		if !t.shown(c) {
+		if !t.shown(c) || t.outOfView(c) {
 			continue
 		}
 		column := t.Columns[c]
@@ -811,7 +853,7 @@ func (t *Table) Cursor() window.Cursor {
 // Event handles an input event for the Table and reports whether it used it (Widget).
 func (t *Table) Event(e Event) bool {
 	if ke, ok := e.(*KeyEvent); ok {
-		return t.keyEvent(ke)
+		return t.keyEvent(ke) || t.sideKey(ke)
 	}
 	pe, ok := e.(*PointerEvent)
 	if !ok {
@@ -819,11 +861,12 @@ func (t *Table) Event(e Event) bool {
 	}
 	h := t.headerH()
 	switch pe.Kind {
+	case PointerScroll:
+		return pe.Pos.Y < h && t.sideWheel(pe)
 	case PointerMove, PointerEnter:
 		if t.drag >= len(t.Columns) {
 			// The app took the column away during the resize (#199).
-			t.drag = -1
-			t.Invalidate()
+			t.endDrag()
 		}
 		if t.press >= len(t.Columns) {
 			t.endPress() // the app took the column away
@@ -843,6 +886,14 @@ func (t *Table) Event(e Event) bool {
 				t.moveX = pe.Pos.X
 				t.Invalidate()
 			}
+			if t.moving {
+				t.sideDrag(pe.Pos.X)
+			}
+			return true
+		}
+		if t.drag >= 0 && t.ScrollSideways {
+			t.sideDrag(pe.Pos.X)
+			t.resizeSideways()
 			return true
 		}
 		if t.drag >= 0 {
@@ -850,7 +901,7 @@ func (t *Table) Event(e Event) bool {
 			if t.rtl() {
 				d = -d // the end edge is the left one
 			}
-			// The dragged edge stays in the table, which does not
+			// The dragged edge stays in a table that does not
 			// scroll sideways, to be dragged back (and with it the
 			// columns it pushed out). A column that reaches past the
 			// table already can only get narrower.
@@ -901,6 +952,7 @@ func (t *Table) Event(e Event) bool {
 		// become shorter since (#199).
 		if i := t.edgeAt(pe.Pos.X); i >= 0 && i < len(t.Columns) {
 			t.drag, t.dragX, t.dragW = i, pe.Pos.X, t.widths[i]
+			t.pressSide(pe.Pos.X)
 			// Columns before it keep their widths while it changes;
 			// hidden ones keep the width they come back at.
 			for _, k := range t.ord() {
@@ -920,6 +972,7 @@ func (t *Table) Event(e Event) bool {
 		if t.ReorderColumns && !t.Disabled() {
 			// Sorts on release, unless the press becomes a move.
 			t.press, t.pressX, t.moving = c, pe.Pos.X, false
+			t.pressSide(pe.Pos.X)
 			return true
 		}
 		t.sortBy(c)
@@ -939,8 +992,7 @@ func (t *Table) Event(e Event) bool {
 			return true
 		}
 		if t.drag >= 0 {
-			t.drag = -1
-			t.Invalidate()
+			t.endDrag()
 			return true
 		}
 		return pe.Pos.Y < h
@@ -957,9 +1009,9 @@ func (t *Table) sortBy(c int) {
 	asc := c != t.sortCol || !t.sortAsc
 	t.sortCol, t.sortAsc = c, asc
 	t.Invalidate()
-	if l := t.list; t.tree == nil {
+	if l := t.list; t.tree == nil && !t.keepsRows {
 		// OnSort reorders the rows unseen: a waiting drop can't follow
-		// its row (a TreeTable's follows its node).
+		// its row (a TreeTable's follows its node, a TableOf's its item).
 		l.forgetDrop(l.count)
 	}
 	t.OnSort(c, asc)
@@ -971,6 +1023,7 @@ func (t *Table) endPress() {
 		t.Invalidate()
 	}
 	t.press, t.moving = -1, false
+	t.stopSide()
 	if r := t.Root(); r != nil {
 		r.updateCursor()
 	}
@@ -1039,6 +1092,7 @@ func (t *Table) keyEvent(e *KeyEvent) bool {
 	}
 	for _, i := range t.ord() {
 		if c := t.Columns[i]; !c.Hidden && c.Clickable {
+			t.ScrollToColumn(i)
 			t.OnCellClick(l.cursor, i)
 			return true
 		}

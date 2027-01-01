@@ -114,6 +114,8 @@ A StateKeeper restores a SavedState (window size, maximized and fullscreen, Spli
 
 A Table draws plain text cells unless Table.PaintCell draws them: TableCell's PaintIcon, PaintCheck, PaintProgress and PaintBadge cover a file's icon and name, a check box, a progress bar and a status badge. Table.OnCellClick reports clicks on Clickable columns (and Space), and columns can be hidden by the app (TableColumn.Hidden, Table.ShowColumn) or by the user from a header menu (Table.ColumnMenu). Status: tested in this package only, not yet in a real app or on a real desktop.
 
+Columns wider than the table are cut off, unless Table.ScrollSideways lets it scroll sideways. A plain Table shows rows by their number and leaves their order to the app; a TableOf holds the items, sorts them at a click on a header, filters them, and keeps the selection on them. Status of both: tested offscreen only.
+
 ### Rich text editing
 
 RichEditor edits styled text for a mail or chat composer: bold, italic, strikethrough and code, links and pictures, in paragraphs, headings, lists, task lists, quotes and code blocks. It reads and writes Markdown (SetMarkdown, Markdown), DocView blocks (SetBlocks, Blocks) and HTML for mail (HTML). FormatActions gives its commands as Actions with shortcuts, for a toolbar or a menu. A click or Primary\+Enter ticks a checklist item (Primary\+Shift\+Enter where Primary\+Enter submits), and screen readers get a check box for each. Copy puts Markdown, HTML and plain text on the clipboard; Paste takes them back in that order, then a picture (OnPasteImage), then plain text. Markdown typed in it is formatted as it is typed (Autoformat), and package spellcheck marks its misspelled words. Markdown it cannot show as formats, such as a table or raw HTML, is kept as source and written back unchanged. Code and kept source are laid out left to right, as in CodeEditor. It was tried by hand on macOS and Windows 11, with pasting from a browser; pasting from Word and Google Docs was tested with copies of what they put on the clipboard.
@@ -1481,6 +1483,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (t \*Table) MoveColumn(col, pos int)](<#Table.MoveColumn>)
   - [func (t \*Table) Paint(p \*Painter)](<#Table.Paint>)
   - [func (t \*Table) Refresh()](<#Table.Refresh>)
+  - [func (t \*Table) ScrollToColumn(col int)](<#Table.ScrollToColumn>)
   - [func (t \*Table) SetColumnOrder(order []int)](<#Table.SetColumnOrder>)
   - [func (t \*Table) SetCount(n int)](<#Table.SetCount>)
   - [func (t \*Table) SetPlaceholder(w Widget)](<#Table.SetPlaceholder>)
@@ -1493,6 +1496,17 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c TableCell) PaintIcon(p \*Painter, icon Icon)](<#TableCell.PaintIcon>)
   - [func (c TableCell) PaintProgress(p \*Painter, v float64)](<#TableCell.PaintProgress>)
 - [type TableColumn](<#TableColumn>)
+- [type TableOf](<#TableOf>)
+  - [func NewTableOf[T any, K comparable](cols []TableColumn, key func(item T) K, cell func(item T, col int) string) \*TableOf[T, K]](<#NewTableOf>)
+  - [func (t \*TableOf[T, K]) Item(row int) T](<#TableOf[T, K].Item>)
+  - [func (t \*TableOf[T, K]) Items() []T](<#TableOf[T, K].Items>)
+  - [func (t \*TableOf[T, K]) Refresh()](<#TableOf[T, K].Refresh>)
+  - [func (t \*TableOf[T, K]) RowOf(key K) int](<#TableOf[T, K].RowOf>)
+  - [func (t \*TableOf[T, K]) SelectedItem() (T, bool)](<#TableOf[T, K].SelectedItem>)
+  - [func (t \*TableOf[T, K]) SelectedItems() []T](<#TableOf[T, K].SelectedItems>)
+  - [func (t \*TableOf[T, K]) SetItems(items []T)](<#TableOf[T, K].SetItems>)
+  - [func (t \*TableOf[T, K]) SetSortColumn(col int, ascending bool)](<#TableOf[T, K].SetSortColumn>)
+  - [func (t \*TableOf[T, K]) TextFilter(query string) func(item T) bool](<#TableOf[T, K].TextFilter>)
 - [type Tabs](<#Tabs>)
   - [func NewTabs() \*Tabs](<#NewTabs>)
   - [func (t \*Tabs) Access(c \*AccessContext)](<#Tabs.Access>)
@@ -21206,6 +21220,8 @@ Table is a List with columns: a header row of titles that can be resized by drag
 
 In a right\-to\-left layout (Base.Direction) the columns run from the right, cells and titles take AlignStart as the right edge, the sort arrow sits at a header's left and a column is resized by its left edge.
 
+With ScrollSideways set the columns may be wider than the table, which then scrolls sideways, its header with its rows.
+
 Cells can be drawn by the app (PaintCell: an icon with text, a check box, a progress bar, a badge) and clicked (OnCellClick), and columns hidden (TableColumn.Hidden); with ColumnMenu set a right click on the header offers to show or hide columns. With OnEdit set the cells are edited in place.
 
 With ReorderColumns set the user moves a column by dragging its header sideways. Moving a column changes where it is shown, not its index: Columns, Cell, OnSort and the rest keep counting columns as the app made them, and ColumnOrder gives the order they are shown in.
@@ -21230,7 +21246,7 @@ type Table struct {
     // stays on the same numbers, which now show other rows: OnSort must
     // put it where its rows went (List().SetSelected), or a following
     // Delete acts on the wrong ones. A TreeTable's selection follows its
-    // nodes by itself.
+    // nodes by itself, and a TableOf sorts its rows too.
     OnSort func(col int, ascending bool)
     // PaintCell, if set, is called to draw each cell of a shown column
     // and reports whether it did; for false the table draws the cell's
@@ -21295,6 +21311,26 @@ type Table struct {
     //
     // Experimental: new in 1.2.
     EditOnF2 bool
+    // ScrollSideways lets the columns be wider than the table, which then
+    // scrolls sideways, the header with the rows: with the wheel and
+    // Shift, a touchpad, a finger or the scroll bar at the bottom.
+    // Without it, what does not fit is cut off. The column a cell editor
+    // opens on, or that Space clicks, comes into view by itself, and
+    // ScrollToColumn shows any other.
+    //
+    // From the keyboard, Right and Left show the next column past the
+    // edge, and with Ctrl (Command on macOS) they go a whole view on. In
+    // a TreeTable, where plain Right and Left open and close nodes, only
+    // the latter do.
+    //
+    // Dragging a column's edge past the table's makes the column wider
+    // and scrolls along. Columns of Width 0 still share the room the
+    // others leave, each at least its MinWidth wide, so give wide data a
+    // Width, or a MinWidth it can be read at. Call Relayout after
+    // changing ScrollSideways on a table that is showing.
+    //
+    // Experimental: new in 1.4.
+    ScrollSideways bool
     // contains filtered or unexported fields
 }
 ```
@@ -21658,6 +21694,47 @@ func (t *Table) Refresh()
 
 Refresh redraws the cells after the data changed. The selection and an open cell editor stay on their row numbers: if rows changed places, see OnSort about the selection, and end an edit first (EndEdit), or it commits into whatever its row shows now.
 
+<a name="Table.ScrollToColumn"></a>
+### func (\*Table) ScrollToColumn
+
+```go
+func (t *Table) ScrollToColumn(col int)
+```
+
+ScrollToColumn scrolls sideways the least distance that shows column col completely, at once: its start if it is wider than the table. It does nothing for a hidden column, or unless ScrollSideways is set.
+
+Experimental: new in 1.4.
+
+<details><summary>Example</summary>
+<p>
+
+The columns of a CSV file, each wide enough to read, in a table that scrolls sideways where they do not fit.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	var cols []widget.TableColumn
+	for i := range 40 {
+		cols = append(cols, widget.TableColumn{Title: fmt.Sprint("Field ", i+1), Width: 120})
+	}
+	table := widget.NewTable(cols, 1000, func(row, col int) string { return fmt.Sprint(row * col) })
+	table.ScrollSideways = true
+
+	table.ScrollToColumn(25) // such as the column of a search result
+	table.List().Select(100)
+}
+```
+
+</p>
+</details>
+
 <a name="Table.SetColumnOrder"></a>
 ### func (\*Table) SetColumnOrder
 
@@ -21849,6 +21926,217 @@ type TableColumn struct {
     // alone and Tab skips them. New in 0.3.
     ReadOnly bool
 }
+```
+
+<a name="TableOf"></a>
+## type TableOf
+
+TableOf is a Table whose rows are items of type T, which it sorts and filters: a click on a header sorts the items by that column, Filter leaves items out, and the selection, the keyboard cursor and an open cell editor stay on their items. The view stays where it is; call List().ScrollToRow to go along with an item. It is a Table in every other way: put it in the layout, and use its List for the selection and OnActivate. Both count rows as they are shown; Item tells which item a row shows.
+
+```
+files := widget.NewTableOf(cols, func(f File) string { return f.Path }, cell)
+files.Compare = func(col int, a, b File) int {
+	switch col {
+	case 0:
+		return strings.Compare(a.Name, b.Name)
+	default:
+		return cmp.Compare(a.Size, b.Size)
+	}
+}
+files.SetItems(all)
+```
+
+K is the type of the items' keys. A key says which item is which when SetItems brings new ones, so an item reloaded with other values keeps its selection. Give every item its own (a path, an ID, a row number of the file). Items that share a key are told apart by their order.
+
+Change the rows with SetItems, or with Refresh after changing items in place. SetCount, Cell, OnSort and the List's InsertRows and RemoveRows belong to TableOf. An app that must hear of a click on a header can set OnSort if it then calls Refresh.
+
+The items are kept in memory and sorted on the UI goroutine: sort and filter millions of them, or those of a database, where they are, with Table and OnSort. Make one with NewTableOf.
+
+Experimental: new in 1.4.
+
+```go
+type TableOf[T any, K comparable] struct {
+    *Table
+    // Compare orders two items by a column: negative if a comes first,
+    // positive if b does, 0 if neither, as cmp.Compare does. It is not
+    // called for the other direction; TableOf turns it round. Items that
+    // compare equal keep the order SetItems gave them, in both directions.
+    //
+    // Nil compares the texts of the cells: numbers ("-3", "2.5", "1e6")
+    // by value and before other text, which goes by its letters, upper and
+    // lower case alike, and empty cells last in both directions. Set
+    // Compare where a cell shows a value in another form, such as "3 KB",
+    // "1,200" or a date, or to sort text by the rules of a language
+    // (radlib's intl/collate).
+    Compare func(col int, a, b T) int
+    // Filter reports whether an item is shown; nil shows all of them. Call
+    // Refresh after setting it, or when its answers change. An item it
+    // leaves out is no longer selected, so that a command for the
+    // selection never acts on rows the user does not see. See TextFilter.
+    Filter func(item T) bool
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A table of files that sorts by name or size and filters as the user types in a search field. The selection stays on its files.
+
+```go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"strings"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	type file struct {
+		path string
+		size int64
+	}
+	files := widget.NewTableOf([]widget.TableColumn{{Title: "Name"}, {Title: "Size", Width: 90}},
+		func(f file) string { return f.path },
+		func(f file, col int) string {
+			if col == 0 {
+				return f.path
+			}
+			return fmt.Sprintf("%.1f MB", float64(f.size)/1e6)
+		})
+	files.Compare = func(col int, a, b file) int {
+		if col == 0 {
+			return strings.Compare(a.path, b.path)
+		}
+		return cmp.Compare(a.size, b.size) // not by the text, where 9.1 MB comes after 12.0 MB
+	}
+	files.SetItems([]file{{"notes.txt", 100_000}, {"film.mp4", 12_000_000}, {"song.opus", 9_100_000}})
+
+	search := widget.NewSearchField("Search", func(query string) {
+		files.Filter = files.TextFilter(query)
+		files.Refresh()
+	})
+	_ = widget.Column(search, widget.Grow(files, 1)) // the window's content
+
+	files.List().Select(files.RowOf("song.opus"))
+	files.SetSortColumn(1, false) // as two clicks on the Size header do
+	for _, f := range files.Items() {
+		fmt.Println(f.path)
+	}
+	selected, _ := files.SelectedItem()
+	fmt.Println("selected:", selected.path, "on row", files.List().SelectedIndex())
+}
+```
+
+#### Output
+
+```
+film.mp4
+song.opus
+notes.txt
+selected: song.opus on row 1
+```
+
+</p>
+</details>
+
+<a name="NewTableOf"></a>
+### func NewTableOf
+
+```go
+func NewTableOf[T any, K comparable](cols []TableColumn, key func(item T) K, cell func(item T, col int) string) *TableOf[T, K]
+```
+
+NewTableOf returns an empty table of items; SetItems fills it. key returns an item's key (see TableOf) and cell the text of its cell in column col; both must be set.
+
+Experimental: new in 1.4.
+
+<a name="TableOf[T, K].Item"></a>
+### func (\*TableOf[T, K]) Item
+
+```go
+func (t *TableOf[T, K]) Item(row int) T
+```
+
+Item returns the item on row, or the zero T for a row out of range.
+
+<a name="TableOf[T, K].Items"></a>
+### func (\*TableOf[T, K]) Items
+
+```go
+func (t *TableOf[T, K]) Items() []T
+```
+
+Items returns a copy of the items shown, in the order of the rows.
+
+<a name="TableOf[T, K].Refresh"></a>
+### func (\*TableOf[T, K]) Refresh
+
+```go
+func (t *TableOf[T, K]) Refresh()
+```
+
+Refresh filters and sorts the items again, and redraws the cells: call it after changing Filter, Compare or, if T is a pointer, items in place.
+
+<a name="TableOf[T, K].RowOf"></a>
+### func (\*TableOf[T, K]) RowOf
+
+```go
+func (t *TableOf[T, K]) RowOf(key K) int
+```
+
+RowOf returns the row that shows the item with the key, or \-1 if there is none or Filter leaves it out. List().Select(RowOf(key)) selects it.
+
+<a name="TableOf[T, K].SelectedItem"></a>
+### func (\*TableOf[T, K]) SelectedItem
+
+```go
+func (t *TableOf[T, K]) SelectedItem() (T, bool)
+```
+
+SelectedItem returns the first selected item and true, or the zero T and false when no row is selected.
+
+<a name="TableOf[T, K].SelectedItems"></a>
+### func (\*TableOf[T, K]) SelectedItems
+
+```go
+func (t *TableOf[T, K]) SelectedItems() []T
+```
+
+SelectedItems returns the selected items in the order of the rows.
+
+<a name="TableOf[T, K].SetItems"></a>
+### func (\*TableOf[T, K]) SetItems
+
+```go
+func (t *TableOf[T, K]) SetItems(items []T)
+```
+
+SetItems replaces the items (items is copied), in the order they have when no column sorts them, and sorts and filters them. What is selected stays selected by its key, without calling OnSelect, and the view stays where it is. An open cell editor goes with its item, and closes without OnEdit if that is gone.
+
+<a name="TableOf[T, K].SetSortColumn"></a>
+### func (\*TableOf[T, K]) SetSortColumn
+
+```go
+func (t *TableOf[T, K]) SetSortColumn(col int, ascending bool)
+```
+
+SetSortColumn sorts the items by a column and shows its arrow, as a click on its header does; col \-1 puts them back in the order of SetItems. Unlike Table.SetSortColumn it does sort.
+
+<a name="TableOf[T, K].TextFilter"></a>
+### func (\*TableOf[T, K]) TextFilter
+
+```go
+func (t *TableOf[T, K]) TextFilter(query string) func(item T) bool
+```
+
+TextFilter returns a Filter for a search field: it keeps the items whose cells in the shown columns hold every word of query, in any order and column, upper and lower case alike. An empty query keeps all of them.
+
+```
+search.OnChange = func(q string) { files.Filter = files.TextFilter(q); files.Refresh() }
 ```
 
 <a name="Tabs"></a>

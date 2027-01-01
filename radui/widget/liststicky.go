@@ -89,7 +89,7 @@ func (l *List) ScrollToSection(s int) {
 		return
 	}
 	l.s.content.H = l.contentH()
-	l.s.setOffset(gfx.Point{Y: l.rowTop(i)})
+	l.s.setOffset(gfx.Point{X: l.s.off.X, Y: l.rowTop(i)})
 	l.s.target = l.s.off
 	l.syncRows()
 }

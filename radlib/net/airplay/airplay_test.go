@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -87,6 +88,15 @@ func feed(t *testing.T, s *Sender) {
 		}
 	}()
 	t.Cleanup(func() { close(stop); <-done })
+}
+
+// The tests' speakers are on this computer; only TestInterop, which has
+// AIRPLAY_SPEAKERS, needs the network. On a shared network address, Windows
+// covers the screen with a question from its firewall, over every test window.
+func init() {
+	if os.Getenv("AIRPLAY_SPEAKERS") == "" {
+		listenIP = net.IPv4(127, 0, 0, 1)
+	}
 }
 
 func noPorts() (_, _ *net.UDPConn, err error) { return nil, nil, errors.New("no ports") }

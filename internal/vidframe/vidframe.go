@@ -12,7 +12,7 @@ import (
 )
 
 // Of returns a number for the pixels of a frame (a *video.Frame): no other
-// frame of this process has it, and the same frame has another one after its
+// frame of this process has it but one that shares them (Split), and the same frame has another one after its
 // memory was given back.
 var Of func(frame any) uint64
 
@@ -22,6 +22,14 @@ var (
 	Conversion func(frame any) yuv.Conversion
 	Chroma     func(frame any) yuv.Chroma
 )
+
+// Rows returns which rows of each plane a frame shows, where the others have to
+// be made up of them: 1 for the even ones, 2 for the odd ones, 0 for all.
+var Rows func(frame any) int
+
+// Whole returns the frame that has the pixels of one that video.Frame.Split
+// has made, and that SharedOf knows; of other frames it returns themselves.
+var Whole func(frame any) any
 
 // Shared is memory with the planes of luma and of chroma pairs that a graphics
 // card can draw from without a copy.

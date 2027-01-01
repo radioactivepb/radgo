@@ -25,6 +25,10 @@
 // enough, the Player leaves out what is left up to the next key frame, and the
 // sound goes on without a break.
 //
+// Frames of interlaced video, as of television and DVDs, have two pictures. Frame
+// gives one after the other, so 25 frames a second are shown as 50 pictures; see
+// Options.HalfRate.
+//
 // A few pictures are decoded ahead, and about two seconds of the file are read
 // ahead, so memory doesn't grow with the length of a file.
 //

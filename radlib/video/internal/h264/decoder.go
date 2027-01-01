@@ -34,6 +34,9 @@ type Picture struct {
 	// are parts of the packet.
 	Slices [][]byte
 	Intra  bool // all slices are
+	// Scan is how the rows of the frame were filmed. The second field of a
+	// frame has that of the first.
+	Scan Scan
 
 	// Frame is a number for the frame that the picture is or belongs to. The
 	// two fields of a frame have the same one.
@@ -88,6 +91,7 @@ type Decoder struct {
 	scratch    []byte
 
 	pictures []*picture // of the packet
+	scan     scanState
 	buf      dpb
 }
 
@@ -96,6 +100,7 @@ type picture struct {
 	Picture
 	recovery int // recovery_frame_cnt, or -1
 	params   *Params
+	timing   []byte // the SEI message pic_timing, or nil
 }
 
 // New returns a decoder. config is the AVCDecoderConfigurationRecord of the
@@ -285,6 +290,36 @@ func (d *Decoder) units(b []byte, f func(nal []byte)) error {
 //
 // The pictures refer to the packet's bytes.
 func (d *Decoder) Decode(packet []byte) (pics []Picture, show []Output, err error) {
+	err = d.gather(packet)
+	fail := func(e error) {
+		if err == nil {
+			err = e
+		}
+	}
+	for i, p := range d.pictures {
+		next := (*picture)(nil)
+		if i+1 < len(d.pictures) {
+			next = d.pictures[i+1]
+		}
+		ok, e := d.buf.add(p, next)
+		if e != nil {
+			fail(e)
+		}
+		if p.Second {
+			p.Scan = d.scan.last
+		} else {
+			p.Scan = d.scan.next(p, next)
+		}
+		if ok {
+			pics = append(pics, p.Picture)
+		}
+	}
+	show, d.buf.show = d.buf.show, nil
+	return pics, show, err
+}
+
+// gather finds the pictures of a packet, for d.pictures.
+func (d *Decoder) gather(packet []byte) (err error) {
 	fail := func(e error) {
 		if err == nil {
 			err = e
@@ -293,6 +328,7 @@ func (d *Decoder) Decode(packet []byte) (pics []Picture, show []Output, err erro
 	clear(d.pictures)
 	d.pictures = d.pictures[:0]
 	recovery := -1
+	var timing []byte
 	open := true // the next slice may belong to the last picture
 	var prev *SliceHeader
 	fail(d.units(packet, func(nal []byte) {
@@ -319,9 +355,9 @@ func (d *Decoder) Decode(packet []byte) (pics []Picture, show []Output, err erro
 				}
 				d.pictures = append(d.pictures, &picture{
 					Picture:  Picture{Params: d.params, SPS: sps, PPS: pps, Header: h, Intra: true},
-					recovery: recovery,
+					recovery: recovery, timing: timing,
 				})
-				recovery = -1
+				recovery, timing = -1, nil
 			}
 			p := d.pictures[len(d.pictures)-1]
 			if len(p.Slices) == min(maxSlices, sps.pictureMbs(h)) {
@@ -338,27 +374,17 @@ func (d *Decoder) Decode(packet []byte) (pics []Picture, show []Output, err erro
 			open = false
 		case nalSEI:
 			if len(d.pictures) == 0 || !open {
-				recovery = max(recovery, recoveryPoint(nal))
+				r, t := messages(nal)
+				recovery = max(recovery, r)
+				if t != nil {
+					timing = t
+				}
 			}
 		case nalEndOfSeq, nalEndStream:
 			open = false
 		}
 	}))
-	for i, p := range d.pictures {
-		next := (*picture)(nil)
-		if i+1 < len(d.pictures) {
-			next = d.pictures[i+1]
-		}
-		ok, e := d.buf.add(p, next)
-		if e != nil {
-			fail(e)
-		}
-		if ok {
-			pics = append(pics, p.Picture)
-		}
-	}
-	show, d.buf.show = d.buf.show, nil
-	return pics, show, err
+	return err
 }
 
 // Drain returns the frames that are left, in the order to show them. After it
@@ -375,4 +401,5 @@ func (d *Decoder) Drain() []Output {
 // decoded without others.
 func (d *Decoder) Reset() {
 	d.buf = dpb{fresh: true, next: d.buf.next}
+	d.scan = scanState{}
 }

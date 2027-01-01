@@ -154,7 +154,7 @@ func (c *h264Codec) picture(p *h264.Picture) *picture {
 		stream: h264Stream(p.SPS), coded: image.Pt(w, h), look: c.look(p.SPS),
 		params: c.params, makeParams: c.params.write,
 		frame: p.Frame + 1, more: !p.Complete, slot: p.Slot, ref: p.Header.NalRefIdc != 0,
-		data: p.Slices, startCodes: true,
+		data: p.Slices, startCodes: true, scan: scan{p.Scan.Interlaced, p.Scan.TopFirst},
 	}
 	if p.Header.FieldPic {
 		v.fields = p.Fields

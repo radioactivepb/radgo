@@ -77,6 +77,11 @@ type Options struct {
 	// copy; who sets other options should mostly set that one too.
 	Decode *decode.Options
 
+	// HalfRate shows one picture of each frame of interlaced video, as of
+	// television and DVDs, and not both after each other: half the work for
+	// drawing, and movement is less smooth.
+	HalfRate bool
+
 	// Filter, if not nil, puts filters of media/audio/dsp, such as an
 	// Equalizer or a Tap, behind src, and returns the last one. The Player
 	// calls it for each sound track that it opens. A filter must pass
@@ -473,6 +478,7 @@ func (p *Player) build(first bool) {
 			s = newScreen(*video, vl, p.clock, dec)
 			s.reopen = func() (frameDecoder, error) { return p.decoder(*video, decoding) }
 			s.changed, s.restart = p.poke, p.reseek
+			s.half = p.opt.HalfRate
 		}
 	}
 	af := p.feed
@@ -1137,7 +1143,8 @@ func (p *Player) Buffered() time.Duration {
 // CanSeek reports whether Seek works.
 func (p *Player) CanSeek() bool { return p.can }
 
-// Step shows the next picture and pauses there. It does nothing while the next
+// Step shows the next picture and pauses there. Of interlaced video that is the
+// next half of a frame. It does nothing while the next
 // one isn't decoded yet, or without a picture.
 func (p *Player) Step() {
 	p.leave()

@@ -38,6 +38,11 @@ f -r 30 -i ab.264 -c copy h264-sizes.mp4
 { sums a.264 yuv420p; sums b.264 yuv420p; } >h264-sizes.mp4.md5
 rm a.264 b.264 ab.264
 
+# H.264 of interlaced video, the upper field first.
+f $(src 160x96 24) -vf setfield=tff -pix_fmt yuv420p -c:v libx264 -crf 34 -bf 2 -g 12 -flags +ildct+ilme \
+	-x264-params keyint=12:min-keyint=12:scenecut=0:threads=1 h264-tv.mp4
+sums h264-tv.mp4 yuv420p >h264-tv.mp4.md5
+
 # H.265, hvcC, 8 and 10 bits, with B frames and closed groups.
 p="bframes=4:b-pyramid=1:keyint=16:min-keyint=16:scenecut=0:no-open-gop=1:log-level=error:pools=1:frame-threads=1:info=0"
 f $(src 150x98 40) -pix_fmt yuv420p -c:v libx265 -crf 34 -x265-params $p -tag:v hvc1 h265.mp4

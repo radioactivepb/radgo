@@ -29,15 +29,34 @@ uvec2 position(uint i, ivec2 at) {
 	return add(add(times(pair(i), n.x), times(pair(i + 2), n.y)), pair(i + 4));
 }
 
+// beside returns the sample d rows from p, or as many on the other side if there
+// is none.
+vec2 beside(texture2D plane, ivec2 p, int d, ivec2 origin, int rows) {
+	int y = p.y + d;
+	return texelFetch(plane, origin + ivec2(p.x, y < 0 || y >= rows ? p.y - d : y), 0).rg;
+}
+
+// texel returns a sample. Of interlaced video only each other row is shown, and
+// those between are made up: radlib/video/interlace.go says how and why.
+vec2 texel(texture2D plane, ivec2 p, ivec2 origin, int rows) {
+	vec2 own = texelFetch(plane, origin + p, 0).rg;
+	uint shown = words[data.z + 43];
+	if (shown == 0 || (uint(p.y) & 1u) == shown - 1) return own;
+	vec2 near = beside(plane, p, -1, origin, rows) + beside(plane, p, 1, origin, rows);
+	vec2 far = beside(plane, p, -3, origin, rows) + beside(plane, p, 3, origin, rows);
+	vec2 other = beside(plane, p, -2, origin, rows) + beside(plane, p, 2, origin, rows);
+	return clamp((9 * near - far + 4 * own - 2 * other) / 16, 0, 1);
+}
+
 // mixed returns the four samples around a place, mixed by their weights.
 vec2 mixed(texture2D plane, uint line, uint box, ivec2 at) {
 	uvec2 u = position(line, at), v = position(line + 6, at);
 	ivec2 size = halves(words[box]), origin = halves(words[box + 1]);
 	uvec2 w1 = (uvec2(u.y, v.y) >> 23) + 1 >> 1, w0 = 256 - w1;
-	ivec2 a = ivec2(u.x, v.x), b = origin + clamp(a + 1, ivec2(0), size - 1);
-	a = origin + clamp(a, ivec2(0), size - 1);
-	vec2 top = texelFetch(plane, a, 0).rg * float(w0.x) + texelFetch(plane, ivec2(b.x, a.y), 0).rg * float(w1.x);
-	vec2 bottom = texelFetch(plane, ivec2(a.x, b.y), 0).rg * float(w0.x) + texelFetch(plane, b, 0).rg * float(w1.x);
+	ivec2 a = ivec2(u.x, v.x), b = clamp(a + 1, ivec2(0), size - 1);
+	a = clamp(a, ivec2(0), size - 1);
+	vec2 top = texel(plane, a, origin, size.y) * float(w0.x) + texel(plane, ivec2(b.x, a.y), origin, size.y) * float(w1.x);
+	vec2 bottom = texel(plane, ivec2(a.x, b.y), origin, size.y) * float(w0.x) + texel(plane, b, origin, size.y) * float(w1.x);
 	return (top * float(w0.y) + bottom * float(w1.y)) / 65536;
 }
 

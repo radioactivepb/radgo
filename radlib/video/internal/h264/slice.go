@@ -228,9 +228,11 @@ func newPicture(a, b *SliceHeader) bool {
 		a.DeltaPicOrderCnt != b.DeltaPicOrderCnt
 }
 
-// recoveryPoint returns recovery_frame_cnt of a recovery point message, or -1
-// if the NAL unit has none, D.1.8.
-func recoveryPoint(nal []byte) int {
+// messages returns what the package needs of an SEI NAL unit: recovery_frame_cnt
+// of a recovery point message, D.1.8, or -1 if it has none, and the payload of a
+// pic_timing message, D.1.3, or nil.
+func messages(nal []byte) (recovery int, timing []byte) {
+	recovery = -1
 	b := unescape(nil, nal[1:], 1<<16)
 	for len(b) > 2 { // the last byte has the trailing bits
 		var v [2]int // type and size
@@ -239,21 +241,23 @@ func recoveryPoint(nal []byte) int {
 				v[i], b = v[i]+255, b[1:]
 			}
 			if len(b) == 0 {
-				return -1
+				return recovery, timing
 			}
 			v[i], b = v[i]+int(b[0]), b[1:]
 		}
 		if v[1] > len(b) {
-			return -1
+			return recovery, timing
 		}
-		if v[0] == 6 {
+		switch v[0] {
+		case 1:
+			timing = b[:v[1]]
+		case 6:
 			r := bitReader{b: b[:v[1]]}
 			if n := r.ueMax(1<<16 - 1); !r.bad {
-				return int(n)
+				recovery = int(n)
 			}
-			return -1
 		}
 		b = b[v[1]:]
 	}
-	return -1
+	return recovery, timing
 }

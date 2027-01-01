@@ -141,6 +141,7 @@ func (c *h265Codec) picture(p *h265.Picture, frame uint64, data []byte) *picture
 	v := &picture{
 		stream: s, coded: s.size, look: c.look(p.SPS), params: c.params, makeParams: c.params.write,
 		frame: frame, slot: p.Slot, ref: p.Info.IsReference, startCodes: true,
+		scan: scan{p.Interlaced, p.TopFirst},
 	}
 	for _, n := range p.Slices {
 		v.data = append(v.data, data[n.Offset:][:n.Size])

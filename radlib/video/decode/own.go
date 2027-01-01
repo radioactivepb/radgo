@@ -287,6 +287,7 @@ func framesOfMPEG2(fs []*mpeg2.Frame) []ownFrame {
 			Width: f.Width, Height: f.Height, RenderWidth: f.RenderWidth, RenderHeight: f.RenderHeight,
 			Format: ownFormat(8, f.SubsamplingX, f.SubsamplingY, false, false),
 			Planes: f.Planes, Stride: f.Strides, Color: f.Color,
+			Interlaced: f.Interlaced, TopFirst: f.TopFirst,
 			OnRelease: func(*video.Frame) { f.Release() },
 		}, f.Tag}
 	}

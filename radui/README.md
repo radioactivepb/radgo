@@ -568,8 +568,11 @@ indentation, undo, selection, the clipboard and input methods. A
 up to the lines in view, catching up between frames; it keeps its own
 copy of the text. `Find` and `ReplaceAll` search the buffer with a
 regexp without copying it, for a find bar over a large file (mark the
-hits with a `MatchStyler`). Folding, a minimap, language-server features
-and multiple cursors are not part of it.
+hits with a `MatchStyler`). It folds lines (`SetFoldRanges`) and has
+multiple cursors: Ctrl+D adds the next match of the selection,
+Ctrl+Shift+L all of them, Ctrl+Alt+Up and Ctrl+Alt+Down one on the next
+line, Alt+click one anywhere, and dragging with Shift+Alt selects columns.
+Language-server features come from `widget/lspedit`. It has no minimap.
 
 ```go
 code := widget.NewCodeEditor()

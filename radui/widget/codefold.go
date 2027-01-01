@@ -366,6 +366,10 @@ func (c *CodeEditor) buildView() {
 // after the fold, or to the end of its first line.
 func (c *CodeEditor) leaveFolds() {
 	c.recountFolds()
+	c.eachCursor(c.leaveFold)
+}
+
+func (c *CodeEditor) leaveFold() {
 	ln := c.buf.LineOf(c.caret.Offset())
 	if !c.lineHidden(ln) {
 		if a := c.buf.LineOf(c.anchor.Offset()); c.lineHidden(a) {
@@ -485,10 +489,13 @@ func (c *CodeEditor) openFoldsAt(lines []int) {
 	}
 }
 
-// showCaret opens the folds that hide the caret.
+// showCaret opens the folds that hide the caret, or another cursor's.
 func (c *CodeEditor) showCaret() {
 	if c.nClosed > 0 {
 		c.openFolds(c.buf.LineOf(c.caret.Offset()))
+		for _, k := range c.more {
+			c.openFolds(c.buf.LineOf(k.caret))
+		}
 	}
 }
 
@@ -744,6 +751,7 @@ func (c *CodeEditor) replaceEach(edits []buffer.Edit) {
 	}
 	c.buf.Seal()
 	defer c.buf.Seal()
+	c.collapse()
 	if e := edits[0]; len(edits) == 1 {
 		c.replace(e.Off, e.Off+e.Len, string(e.Text))
 		return

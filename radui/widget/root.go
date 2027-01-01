@@ -3711,8 +3711,16 @@ func (r *Root) sendKey(f Widget, e *KeyEvent) bool {
 	if r.ownerKey(e) { // a tool window's: the owner's shortcuts (toolwindow.go)
 		return true
 	}
+	if l, ok := f.(lateKeyer); ok && l.lateKey(e) {
+		return true
+	}
 	return r.zoomKey(e)
 }
+
+// lateKeyer is a widget with keys that came to it after its first release:
+// it is offered a press only when nothing of the program's used it, so
+// that the program's shortcuts go on working.
+type lateKeyer interface{ lateKey(e *KeyEvent) bool }
 
 // keyContextMenu opens the context menu of the focused widget, or of
 // the nearest ancestor that has one, as a right click on it would: the

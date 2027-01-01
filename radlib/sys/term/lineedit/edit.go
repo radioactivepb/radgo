@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -433,7 +434,8 @@ func (e *Editor) newRegion(cols, rows int) *live.Region {
 }
 
 // sizeReply reads a terminal's answer to "CSI 18 t":
-// "CSI 8 ; rows ; columns t".
+// "CSI 8 ; rows ; columns t". A number that is no terminal's size is refused: the
+// region tries each width up to the greatest it has heard of.
 func sizeReply(reply []byte) (cols, rows int, ok bool) {
 	s, ok := strings.CutPrefix(string(reply), "\x1b[8;")
 	if !ok {
@@ -445,7 +447,7 @@ func sizeReply(reply []byte) (cols, rows int, ok bool) {
 	h, w, _ := strings.Cut(s, ";")
 	rows, err1 := strconv.Atoi(h)
 	cols, err2 := strconv.Atoi(w)
-	return cols, rows, err1 == nil && err2 == nil && cols > 0 && rows > 0
+	return cols, rows, err1 == nil && err2 == nil && cols > 0 && rows > 0 && cols <= math.MaxUint16 && rows <= math.MaxUint16
 }
 
 func isSizeReply(reply []byte) bool {

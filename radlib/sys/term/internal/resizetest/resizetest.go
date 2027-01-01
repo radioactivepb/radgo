@@ -87,10 +87,18 @@ type Term struct {
 	Busy bool
 
 	t     *testing.T
-	mu    sync.Mutex // guards s and wrote
+	mu    sync.Mutex // guards s, wrote and mute
 	s     *vt.Screen
 	f     *pty.Pty
 	wrote time.Time
+	mute  bool
+}
+
+// Mute has the terminal answer no more questions.
+func (p *Term) Mute() {
+	p.mu.Lock()
+	p.mute = true
+	p.mu.Unlock()
 }
 
 // Start prints Markers numbered lines to a StartW by StartH terminal
@@ -131,6 +139,9 @@ func Start(t *testing.T, c *exec.Cmd) *Term {
 			p.mu.Lock()
 			p.s.Write(b[:n])
 			r := replies
+			if p.mute {
+				r = nil
+			}
 			replies, p.wrote = nil, time.Now()
 			p.mu.Unlock()
 			f.Write(r)
@@ -189,6 +200,13 @@ func Squeeze(s string) string { return strings.ReplaceAll(s, " ", "") }
 // quiet when it returns.
 func (p *Term) Drag(steps []Step) {
 	p.t.Helper()
+	p.Steps(steps)
+	p.Settle(Stop, nil)
+}
+
+// Steps is Drag without the wait at the end.
+func (p *Term) Steps(steps []Step) {
+	p.t.Helper()
 	for i, z := range steps {
 		p.mu.Lock()
 		p.s.Resize(z.W, z.H)
@@ -196,7 +214,10 @@ func (p *Term) Drag(steps []Step) {
 		if err := p.f.SetSize(pty.Winsize{Col: uint16(z.W), Row: uint16(z.H)}); err != nil {
 			p.t.Fatal(err)
 		}
-		if z.Rest >= Stop || i == len(steps)-1 {
+		if i == len(steps)-1 {
+			break
+		}
+		if z.Rest >= Stop {
 			p.Settle(Stop, nil)
 		} else {
 			time.Sleep(z.Rest)

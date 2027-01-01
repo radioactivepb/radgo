@@ -34,7 +34,9 @@ import (
 //
 // Change the rows with SetItems, or with Refresh after changing items in
 // place. SetCount, Cell, OnSort and the List's InsertRows and RemoveRows
-// belong to TableOf. An app that must hear of a click on a header can
+// belong to TableOf. With the List's Reorderable set, OnMove gets rows as
+// they are shown: where the user sorts or filters, find the items with Item.
+// An app that must hear of a click on a header can
 // set OnSort if it then calls Refresh.
 //
 // The items are kept in memory and sorted on the UI goroutine: sort and
@@ -83,6 +85,8 @@ func NewTableOf[T any, K comparable](cols []TableColumn, key func(item T) K, cel
 	})
 	t.Table.keepsRows = true
 	t.Table.OnSort = func(int, bool) { t.Refresh() }
+	t.list.byNode = true
+	t.list.followHook = t.followMove
 	return t
 }
 
@@ -95,6 +99,25 @@ func (t *TableOf[T, K]) SetItems(items []T) {
 	now := rowsNow(t.keys(t.items), t.keys(items))
 	t.items = slices.Clone(items)
 	t.show(now)
+}
+
+// followMove is the list's followHook: the rows that the user moves are
+// selected before OnMove, so that they stay selected wherever SetItems then
+// puts them, which a sorted table does not do at the gap they were dropped
+// in.
+func (t *TableOf[T, K]) followMove(rows []int, _, _ int) func() (show int, done bool) {
+	l := t.list
+	clear(l.selected)
+	for _, i := range rows {
+		l.selected[i] = true
+	}
+	l.cursor, l.anchor = rows[0], rows[0]
+	return func() (int, bool) {
+		if !l.selected[l.cursor] {
+			return -1, true // OnMove removed it
+		}
+		return l.cursor, true
+	}
 }
 
 func (t *TableOf[T, K]) keys(items []T) []K {

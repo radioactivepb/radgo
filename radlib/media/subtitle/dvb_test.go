@@ -819,6 +819,22 @@ func twoServices(t *testing.T, data []byte) []byte {
 	return out
 }
 
+// TestDVBManyPlaces has a large object in very many places, all beside the
+// region: reading it again for each of them must have an end.
+func TestDVBManyPlaces(t *testing.T) {
+	region := []byte{0, 0x08, 0, 16, 0, 16, 3 << 2, 0, 0, 0}
+	for range 500 {
+		region = append(region, 0, 1, 0, 0, 0x0f, 0xff)
+	}
+	codes := append([]byte{0x12}, bytes.Repeat([]byte{1}, 32000)...)
+	object := append([]byte{0, 1, 0, byte(len(codes) >> 8), byte(len(codes)), 0, 0}, codes...)
+	data := append(dvbPCS(1, 5, 2, [3]int{0, 0, 0}), dvbSeg(0x11, 1, region)...)
+	_, err := dvbDecoder(t).Decode(media.Packet{Data: append(data, dvbSeg(0x13, 1, object)...)})
+	if !errors.Is(err, subtitle.ErrTooLarge) {
+		t.Errorf("got %v", err)
+	}
+}
+
 func FuzzDVB(f *testing.F) {
 	pick := rand.New(rand.NewPCG(17, 18))
 	for _, depth := range []int{2, 4, 8} {

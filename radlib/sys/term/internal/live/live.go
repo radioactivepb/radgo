@@ -58,8 +58,9 @@
 // the last row or so, when two answers in a row give the same width. If the
 // window became wider even so, the cursor is above the region, where the rows
 // are not known, and goes down as far as the region can be (short): that may
-// leave the region's top as a copy, but erases no output. Draws while the size changes then do not scroll
-// (draw), and when it has settled the cursor is put back on its text.
+// leave the region's top as a copy, but erases no output. Draws while the size
+// changes then do not scroll (draw), and when it has settled the cursor is put
+// back on its text.
 //
 // What stays: a draw that must be made while the top is out of reach
 // (a key, output above) leaves the rows that scrolled away as a copy.

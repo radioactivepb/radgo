@@ -97,16 +97,24 @@ func activateLoopbackClient(ctx context.Context, pid int) (uintptr, error) {
 	var pin runtime.Pinner
 	pin.Pin(params)
 	pin.Pin(variant)
-	defer pin.Unpin()
 	var op uintptr
 	r, _, _ := procActivateAudio.Call(uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&iidIAudioClient)),
 		uintptr(unsafe.Pointer(variant)), handler, uintptr(unsafe.Pointer(&op)))
 	if hr := win32.HRESULT(int32(uint32(r))); hr < 0 {
+		pin.Unpin()
 		return 0, unsupported("activating process loopback", hr)
 	}
 	defer wincom.Release(op)
+	// Windows may read the parameters until it is done, also when this
+	// function no longer waits for that.
+	completed := make(chan struct{})
+	go func() {
+		<-done
+		pin.Unpin()
+		close(completed)
+	}()
 	select {
-	case <-done:
+	case <-completed:
 	case <-ctx.Done():
 		// The operation holds the handler until it is done with it.
 		return 0, fmt.Errorf("sound: activating process loopback: %w", ctx.Err())

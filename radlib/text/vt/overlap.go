@@ -144,6 +144,19 @@ func (s *Screen) bashErases() {
 	e.old = s.lineStarts(from, here)
 }
 
+// bashHomes is called at each CSI but SGR, before it is carried out. home is whether
+// it sends the cursor to the top-left corner, erase whether it is an ED. bash from
+// 5.3 on goes there after it has gone up over its last drawing and erased that, and
+// clears the screen, when its line will be taller than the window. See lineCleared.
+func (s *Screen) bashHomes(home, erase bool) {
+	e := &s.edit
+	if home && e.erased {
+		e.home, e.homeUp = true, s.wentUp()
+	} else if !erase {
+		e.home = false
+	}
+}
+
 // bashAgain is called before a character is printed and at an OSC 133 A. After
 // bashErases, when there was nothing but the way up, bash draws its line there.
 func (s *Screen) bashAgain() bool {
@@ -239,10 +252,9 @@ type textLine struct {
 
 // drawingText is the text of the rows from from to before to, and its lines. It is
 // without the blanks, which each width puts elsewhere. A line that is blank counts
-// as a line break. It stops after the row that brings it over most characters, and
-// after as many rows.
+// as a line break. It stops after the row that brings it over most characters.
 func (s *Screen) drawingText(from, to int64, most int) (b []rune, lines []textLine) {
-	for n := from; n < to && len(b) <= most && n-from <= int64(most); n++ {
+	for n := from; n < to && len(b) <= most; n++ {
 		k := len(b)
 		b = squeezed(b, s.AbsLine(n))
 		if n == from || !s.lineWrapped(n-1) {

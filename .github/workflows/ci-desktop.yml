@@ -52,8 +52,9 @@
 # them macOS, shared by every branch. So a newer push cancels the branch's
 # older run (`concurrency` below), and a push to a work branch leaves out
 # linux-arm64 and linux-386 (Josh, Dec 21); Forgejo still runs 386 -short
-# there. main, release branches (vN.N), ci/* branches, pull requests, the nightly run and a
-# dispatch run every job.
+# there. main, release branches (vN.N), ci/* branches, pull requests, the
+# nightly run and a dispatch run every job, and the `nocgo` jobs besides
+# (without the Mac one on a ci/* push).
 #
 # Results: scripts/ci-status.sh <commit> collates this run with Forgejo's.
 # Each job writes its failed tests to the run summary and to the job log
@@ -73,6 +74,7 @@ on:
       - LICENSE
       - "LICENSES/**"
       - NOTICE
+      - ".agent/**"
       - "archive/**"
       - "release/**.md"
       - "team/**.md"
@@ -103,6 +105,7 @@ on:
       - LICENSE
       - "LICENSES/**"
       - NOTICE
+      - ".agent/**"
       - "archive/**"
       - "release/**.md"
       - "team/**.md"
@@ -157,6 +160,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
+      nocgo: ${{ steps.m.outputs.nocgo }}
       pkgs: ${{ steps.m.outputs.pkgs }}
       run: ${{ steps.m.outputs.run }}
     steps:
@@ -213,6 +217,16 @@ jobs:
           # One job per shard.
           all=$(jq -c '[.[] | . as $j | range(1; .shards + 1) | $j + {shard: .}]' <<<"$all")
           echo "matrix=$(jq -c '{include: .}' <<<"$all")" >> "$GITHUB_OUTPUT"
+          nocgo='[
+            {"name":"linux-amd64","os":"ubuntu-24.04"},
+            {"name":"linux-arm64","os":"ubuntu-24.04-arm"},
+            {"name":"mac-arm64","os":"macos-15"},
+            {"name":"win-amd64","os":"windows-2025"}
+          ]'
+          if [ "$GITHUB_EVENT_NAME" = push ] && { [[ "$GITHUB_REF" == refs/heads/ci/* ]] || [ "$MAC_ON_PUSH" != true ]; }; then
+            nocgo=$(jq -c 'map(select(.name != "mac-arm64"))' <<<"$nocgo")
+          fi
+          echo "nocgo=$(jq -c '{include: .}' <<<"$nocgo")" >> "$GITHUB_OUTPUT"
           pkgs=
           if [ "$RADLIB" = true ]; then pkgs="./radlib/... ./internal/..."; fi
           if [ "$RADUI" = true ]; then pkgs="${pkgs:+$pkgs }./radui/..."; fi
@@ -341,19 +355,15 @@ jobs:
   # The tests without cgo, as programs are built. The `test` jobs run with
   # cgo where they use -race, and sys/ffi takes another path there. Linux
   # 386 and Windows 386 and arm64 run without cgo there already. Release
-  # lines, pull requests, the nightly run and dispatches only.
+  # lines, ci/* branches, pull requests, the nightly run and dispatches
+  # only; a push to a ci/* branch leaves out the Mac (five for every run).
   nocgo:
     name: ${{ matrix.name }}-nocgo
     needs: plan
     if: needs.plan.outputs.run == 'true' && (github.event_name != 'push' || github.ref_name == 'main' || startsWith(github.ref_name, 'ci/') || (startsWith(github.ref_name, 'v') && !contains(github.ref_name, '-')))
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {name: linux-amd64, os: ubuntu-24.04}
-          - {name: linux-arm64, os: ubuntu-24.04-arm}
-          - {name: mac-arm64, os: macos-15}
-          - {name: win-amd64, os: windows-2025}
+      matrix: ${{ fromJSON(needs.plan.outputs.nocgo) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:

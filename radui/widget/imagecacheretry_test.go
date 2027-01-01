@@ -230,3 +230,43 @@ func TestAsyncImageFailedRest(t *testing.T) {
 		t.Fatal(a.Err())
 	}
 }
+
+// A rest that ended before the UI goroutine heard of the failure, as in a
+// minimized window, does not leave the AsyncImage failed for good.
+func TestAsyncImageFailedRestOver(t *testing.T) {
+	f := newFlakySource(t, errImageTestGone, map[string]int{"a": 1})
+	c := NewImageCache(&ImageCacheOptions{Open: f.open, FailedRest: time.Minute})
+	now := time.Unix(1000, 0)
+	c.now = func() time.Time { return now }
+	a := NewAsyncImage("a")
+	a.Cache = c
+	r, _ := newTestRoot(t, 100, 100, a)
+	r.clock = c.now
+	r.Frame()
+	<-a.task.Done()
+	now = now.Add(time.Hour)
+	for range 3 {
+		r.Frame()
+		if a.task != nil {
+			<-a.task.Done()
+		}
+	}
+	r.Frame()
+	if !a.Loaded() {
+		t.Fatalf("not loaded: %v after %d tries", a.Err(), f.count("a"))
+	}
+}
+
+// A source that cannot be a map key fails without a panic, for good.
+func TestAsyncImageFailedRestBadSource(t *testing.T) {
+	c := NewImageCache(&ImageCacheOptions{FailedRest: time.Minute})
+	a := NewAsyncImage([]string{"a"})
+	a.Cache = c
+	r, _ := newTestRoot(t, 100, 100, a)
+	r.Frame()
+	<-a.task.Done()
+	r.Frame()
+	if !errors.Is(a.Err(), ErrImageSource) || !a.retryAt.IsZero() {
+		t.Fatalf("%v, again at %v", a.Err(), a.retryAt)
+	}
+}

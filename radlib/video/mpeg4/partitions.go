@@ -68,7 +68,9 @@ func (s *state) partitions(end int) {
 		}
 		s.setQuant(m.quant)
 		if m.intra {
-			whole = s.intra(m)
+			if whole = s.intra(m); !whole {
+				s.conceal() // some of its blocks are missing
+			}
 		} else {
 			s.inter(m)
 			whole = s.residual(m) && whole

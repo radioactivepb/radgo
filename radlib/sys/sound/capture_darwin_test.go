@@ -123,16 +123,30 @@ func TestConvertTap(t *testing.T) {
 	}
 }
 
+// The mixdown of a tap is a mean over the pairs of channels.
+func TestTapGain(t *testing.T) {
+	for _, c := range []struct {
+		channels []int
+		want     float32
+	}{{nil, 0}, {[]int{0}, 0}, {[]int{1}, 1}, {[]int{2}, 1}, {[]int{8}, 4}, {[]int{16, 6}, 3}, {[]int{2, 16}, 1}} {
+		if got := tapGain(c.channels); got != c.want {
+			t.Errorf("%v: %v, not %v", c.channels, got, c.want)
+		}
+	}
+}
+
 // What Core Audio hands over is read where it is.
 func TestTapRecord(t *testing.T) {
 	r := &tapRun{raw: newCaptureBuffer(2, 100), heard: make(chan struct{})}
+	r.setGain(1)
 	give := func(s []float32) {
 		// The layout of AudioBufferList on 64-bit systems.
-		var l [24]byte
+		var words [3]uint64 // aligned for the pointer
+		l := unsafe.Slice((*byte)(unsafe.Pointer(&words)), 24)
 		binary.LittleEndian.PutUint32(l[0:], 1)
 		binary.LittleEndian.PutUint32(l[8:], 2)
 		binary.LittleEndian.PutUint32(l[12:], uint32(4*len(s)))
-		in := (*audioBufferList)(unsafe.Pointer(&l))
+		in := (*audioBufferList)(unsafe.Pointer(&words))
 		in.data = unsafe.Pointer(&s[0])
 		if binary.LittleEndian.Uint64(l[16:]) != uint64(uintptr(unsafe.Pointer(&s[0]))) {
 			t.Fatal("the pointer is elsewhere")
@@ -152,6 +166,16 @@ func TestTapRecord(t *testing.T) {
 	n, err := r.raw.read(buf)
 	if want := []float32{0, 0, 0, 0, 0, 0, 0, 0, 0, 0.5, 0.25, 0, 1, 1}; err != nil || !slices.Equal(buf[:n], want) {
 		t.Errorf("got %v, %v", buf[:n], err)
+	}
+	in := []float32{0.125, -0.125, 0.5, -0.5}
+	r.setGain(4)
+	r.setGain(0) // a pause
+	give(in)
+	if n, err := r.raw.read(buf); err != nil || !slices.Equal(buf[:n], []float32{0.5, -0.5, 1, -1}) {
+		t.Errorf("four times as loud: %v, %v", buf[:n], err)
+	}
+	if in[0] != 0.125 {
+		t.Error("the memory of Core Audio was written to")
 	}
 	r.take(nil)
 	r.take(&audioBufferList{})

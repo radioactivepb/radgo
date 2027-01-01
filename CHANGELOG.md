@@ -24,6 +24,10 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - net/airplay (new, Experimental): plays sound on AirPlay 2 speakers, one or several in step, with pause, jump, volume and reconnecting. The delay is 300 ms by default and can be set from 100 ms to 2 s. Checked by ear on one HomePod mini only (#708).
 - sys/sound (Experimental): CaptureProgram takes the sound that one program plays, on Linux (PulseAudio, PipeWire) and as a copy on Windows (#723).
 - video/decode (Windows): with KeepOnCard up to 32 frames stay on the card at once, twice as many as before (#735).
+- video (Experimental): interlaced frames are drawn with their missing lines filled in, where they showed combs. Frame.Interlaced and TopFirst say what a frame is, Later draws its second picture, and Split parts the two fields (#726).
+- video/decode: says which MPEG-2, MPEG-4 Part 2 and H.264 frames are interlaced, on Linux H.265 too (#726).
+- media/player: interlaced films show both pictures of a frame, so they move smoothly. Options.HalfRate shows one. Frames stay on the graphics card by default (#726, #721).
+- media/player: AddLoaded adds subtitle files while a film plays, those with pictures too (#721).
 - app/build (Experimental): Dir builds, vets, tests and generates a module below the project (#729). Run.Foreground and Builder.Foreground run a program with the terminal (#732). Builder.Install installs under a prefix with DestDir (#731). Builder.FlatpakManifest bundles a hand-written manifest (#733).
 - app/build, app/pack (Experimental): AppImageFromDir makes an AppImage of a ready AppDir (#730), App.InstallTree writes the Linux install layout (#731), Flatpak has Base and BaseVersion (#733).
 - app/update: Forge and NewForgeChecker are no longer Experimental.
@@ -43,6 +47,10 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - examples/player: the graphics card draws the video, where the processor converted and scaled each picture (#736). widget/playerview, widget/videoview: the docs say what a window without a gpu renderer costs.
 - gfx/gpu: with Direct3D 12 (`RADUI_GPU=d3d12`), large frames give their memory back when the app comes to rest (#659).
 - examples/miniedit (#740): a small text editor made of ready-made parts. examples/tables: sorting, filtering and sideways scrolling.
+- gfx/effect (Experimental): the graphics card draws effects in windows with a gpu renderer (Vulkan, Direct3D 11, Metal), and the processor draws them elsewhere. Effect.Release gives their memory back (#709).
+- widget/effectview (new, Experimental): View shows an effect at the display's pace, rests while it can't be seen and respects reduced motion (#709).
+- widget: Root.Now (Experimental) gives the time that After and Animate count from, in tests too (#709).
+- examples/visualizer: draws music, also with your own GLSL file (#709).
 
 ### Project
 

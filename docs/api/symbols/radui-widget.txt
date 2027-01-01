@@ -1774,6 +1774,7 @@ func (r *Root) Layout()
 func (r *Root) Locale() locale.Tag
 func (r *Root) Mods() window.Mods
 field Root.NativePopups bool
+func (r *Root) Now() time.Time  (experimental)
 field Root.OnClose func() bool
 field Root.OnEvent func(window.Event)
 field Root.OnFrame func(FrameInfo)
@@ -3062,6 +3063,27 @@ field Panel.OnClose func() bool
 field Panel.Title string
 type Side uint8
 func (s Side) String() string
+
+== radui/widget/effectview (experimental)
+const Move Motion
+const Still Motion
+func New(e *effect.Effect) *View
+type Motion uint8
+type View struct
+embedded View.Base widget.Base
+func (v *View) Detached()
+func (v *View) Effect() *effect.Effect
+func (v *View) Event(e widget.Event) bool
+field View.MaxRate float64
+func (v *View) Measure(c widget.Constraints) widget.Size
+field View.Mouse bool
+field View.OnFrame func(now time.Time)
+field View.OnPointer func(*widget.PointerEvent) bool
+func (v *View) Paint(p *widget.Painter)
+func (v *View) Paused() bool
+field View.ReducedMotion Motion
+func (v *View) SetEffect(e *effect.Effect)
+func (v *View) SetPaused(on bool)
 
 == radui/widget/emojipicker (experimental)
 const DefaultColumns = 9

@@ -115,6 +115,7 @@ type Surface = gfx.Surface
 func New(layers ...Layer) (*Effect, error)
 type Effect struct
 func (e *Effect) Draw(c gfx.Canvas, dst gfx.Rect)
+func (e *Effect) Release()
 func (e *Effect) Render(w, h int) *gfx.Surface
 func (e *Effect) Reset()
 func (e *Effect) Set(name string, v ...float64) error

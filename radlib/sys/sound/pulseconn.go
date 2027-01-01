@@ -43,6 +43,9 @@ type paConn struct {
 	// reading goroutine, like the handlers of the replies, so both see
 	// the packets in the server's order.
 	onEvent func(cmd uint32, r *paReader)
+	// onData gets the samples of a record stream, on the reading
+	// goroutine. The slice is used again for the next ones.
+	onData func([]byte)
 	// onEnd is called once when a connection that let the program in ends.
 	// Set under mu once the login is over: paStart.
 	onEnd func(error)
@@ -323,6 +326,7 @@ func (p *paConn) call(ctx context.Context, cmd uint32, body []byte) (*paReader, 
 func (p *paConn) readLoop() {
 	br := bufio.NewReader(p.c)
 	var d [paDescriptorSize]byte
+	var data []byte
 	for {
 		if _, err := io.ReadFull(br, d[:]); err != nil {
 			p.fail(err)
@@ -334,6 +338,17 @@ func (p *paConn) readLoop() {
 		if n > paMaxPacket {
 			p.fail(fmt.Errorf("%w: %d bytes", errPacket, n))
 			return
+		}
+		if channel != paInvalid && flags == 0 && p.onData != nil {
+			if int(n) > cap(data) {
+				data = make([]byte, n)
+			}
+			if _, err := io.ReadFull(br, data[:n]); err != nil {
+				p.fail(err)
+				return
+			}
+			p.onData(data[:n])
+			continue
 		}
 		if channel != paInvalid || flags != 0 {
 			// Samples or shared memory, which were not asked for.

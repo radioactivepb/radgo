@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"strings"
 
 	"git.radon.win/radon/radgo/radlib/media/audio"
 )
@@ -285,20 +286,27 @@ func (r *paReader) channelMap() { r.tag('m'); r.take(int(r.raw8())) }
 func (r *paReader) cvolume()    { r.tag('v'); r.take(4 * int(r.raw8())) }
 func (r *paReader) volume()     { r.tag('V'); r.take(4) }
 
-func (r *paReader) proplist() {
+func (r *paReader) proplist() { r.props(nil) }
+
+// props reads a property list and gives each key and value to add, when
+// that is not nil. The values lose the zero byte that ends a string.
+func (r *paReader) props(add func(key, value string)) {
 	r.tag('P')
 	for r.err == nil {
 		if len(r.b) > 0 && r.b[0] == 'N' {
 			r.take(1)
 			return
 		}
-		r.str()
+		key := r.str()
 		n := r.u32()
 		r.tag('x')
 		if r.raw32() != n {
 			r.err = errPacket
 		}
-		r.take(int(min(n, 1<<30)))
+		value := r.take(int(min(n, 1<<30)))
+		if add != nil && r.err == nil {
+			add(key, strings.TrimRight(string(value), "\x00"))
+		}
 	}
 }
 
@@ -310,6 +318,7 @@ func (r *paReader) formatInfo() {
 
 // paSink is what a device list entry says.
 type paSink struct {
+	index      uint32
 	name, desc string
 	chans      byte
 	rate       uint32
@@ -317,7 +326,7 @@ type paSink struct {
 
 // sink reads one entry of a GET_SINK_INFO_LIST reply.
 func (r *paReader) sink(version uint32) (s paSink) {
-	r.u32() // index
+	s.index = r.u32()
 	s.name = r.str()
 	s.desc = r.str()
 	_, s.chans, s.rate = r.sampleSpec()

@@ -114,8 +114,10 @@ func (w *paWriter) raw64(tag byte, v uint64) {
 	w.b = binary.BigEndian.AppendUint64(w.b, v)
 }
 
-func fakeSink(w *paWriter, name string) {
-	w.u32(7)
+func fakeSink(w *paWriter, name string) { fakeSinkAt(w, 7, name) }
+
+func fakeSinkAt(w *paWriter, index uint32, name string) {
+	w.u32(index)
 	w.str(name)
 	w.str("Sink " + name)
 	w.sampleSpec(3, 2, 44100)

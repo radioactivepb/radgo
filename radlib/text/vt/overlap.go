@@ -239,9 +239,10 @@ type textLine struct {
 
 // drawingText is the text of the rows from from to before to, and its lines. It is
 // without the blanks, which each width puts elsewhere. A line that is blank counts
-// as a line break.
-func (s *Screen) drawingText(from, to int64) (b []rune, lines []textLine) {
-	for n := from; n < to; n++ {
+// as a line break. It stops after the row that brings it over most characters, and
+// after as many rows.
+func (s *Screen) drawingText(from, to int64, most int) (b []rune, lines []textLine) {
+	for n := from; n < to && len(b) <= most && n-from <= int64(most); n++ {
 		k := len(b)
 		b = squeezed(b, s.AbsLine(n))
 		if n == from || !s.lineWrapped(n-1) {

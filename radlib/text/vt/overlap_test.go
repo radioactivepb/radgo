@@ -340,3 +340,44 @@ func TestOverlappingRedrawsSeeded(t *testing.T) {
 		}
 	}
 }
+
+// The cursor can be above the drawing at the end of a Write. The rows above the
+// drawing can't go then: it put the cursor above the screen.
+func TestOverlappingRedrawsCursorAbove(t *testing.T) {
+	line := "# " + strings.Repeat("abcdef ", 10)
+	for _, home := range []string{"\x1b[H", "\x1b[2H", "\x1b[r"} {
+		s, _ := newTest(80, 24)
+		s.SetShell(ShellZsh)
+		s.PtySized(80)
+		feed(s, "one\r\ntwo\r\n\r"+zshPrompt+"# \x1b[K\x1b[?2004h"+line[2:])
+		s.SetShellEditing(true)
+		s.Resize(40, 24)
+		s.PtySized(40)
+		s.Resize(10, 24)
+		redraw := "\r\r\x1b[A" + zshPrompt + line
+		feed(s, redraw)
+		feed(s, redraw+home)
+		checkGrid(t, s)
+		feed(s, "X")
+		checkGrid(t, s)
+		if got := allText(s); !strings.Contains(got, "wo\n") {
+			t.Errorf("%q: output is gone: %q", home, got)
+		}
+	}
+}
+
+// Of a noted copy no more is read than the new drawing can show: a few bytes can
+// begin a drawing, and the copies can be many and long.
+func TestLineCopyReadsNoMoreThanDrawing(t *testing.T) {
+	s, _ := newTest(40, 20)
+	feed(s, strings.Repeat("y", 400)+"\r\nab\r\ncd\r\n")
+	c := lineCopy{to: Pos{Line: 12}}
+	for most, want := range map[int]int64{1: 12, 2: 11, 3: 11, 4: 10, 403: 10, 404: 0} {
+		if got := s.copyTail(c, most); got != want {
+			t.Errorf("at most %d characters: from line %d, want %d", most, got, want)
+		}
+	}
+	if b, _ := s.drawingText(0, 12, 1); len(b) != 40 {
+		t.Errorf("%d characters read, want one row", len(b))
+	}
+}

@@ -1,6 +1,7 @@
 package vt
 
 import (
+	"math"
 	"net/url"
 	"runtime"
 	"slices"
@@ -937,7 +938,10 @@ func (s *Screen) dropLineCopies(size int) {
 			end++
 		}
 	}
-	now, _ := s.drawingText(start, end)
+	if s.hist.total+int64(s.cur.y) < start {
+		return // replaceRows takes rows above the cursor only
+	}
+	now, _ := s.drawingText(start, end, math.MaxInt)
 	if strings.Trim(string(now), "\n") == "" {
 		s.copiesDue = zsh // the drawing is still to come
 		return
@@ -945,7 +949,7 @@ func (s *Screen) dropLineCopies(size int) {
 	for i := len(s.copies) - 1; i >= 0; i-- {
 		c := s.copies[i]
 		if c.below && c.from.Col == 0 && c.to.Col == 0 && c.from.Line >= end && c.to.Line <= s.LastLine()+1 && c.from.Line < c.to.Line {
-			old, _ := s.drawingText(c.from.Line, c.to.Line)
+			old, _ := s.drawingText(c.from.Line, c.to.Line, len(now))
 			if len(old) <= len(now) && slices.Equal(old, now[len(now)-len(old):]) {
 				style := s.cur.style
 				s.cur.style = Style{}
@@ -961,8 +965,13 @@ func (s *Screen) dropLineCopies(size int) {
 			s.copies = slices.Delete(s.copies, i, i+1)
 			continue
 		}
-		old, lines := s.drawingText(c.from.Line, c.to.Line)
-		if !zsh && len(old) > 1 && old[0] == '<' && strings.Contains(string(now[1:]), string(old[1:])) {
+		// Text longer than the drawing's is not in it, so no more is read: this is
+		// done for each Write in which a drawing begins, however short.
+		from := s.copyTail(c, len(now))
+		old, lines := s.drawingText(from, c.to.Line, math.MaxInt)
+		if from > c.from.Line && zsh {
+			lines = nil
+		} else if !zsh && from == c.from.Line && len(old) > 1 && old[0] == '<' && strings.Contains(string(now[1:]), string(old[1:])) {
 			lines = lines[:1]
 		} else {
 			if zsh {
@@ -973,14 +982,36 @@ func (s *Screen) dropLineCopies(size int) {
 			}
 		}
 		if len(lines) == 0 {
-			if !zsh && s.inputSet && !s.edit.input && now[0] != '<' && (startsWith(old, now) || old[0] == '<') {
-				s.copiesDue = true // the typed line is still to come
+			if !zsh && s.inputSet && !s.edit.input && now[0] != '<' {
+				old, _ = s.drawingText(c.from.Line, c.to.Line, len(now))
+				if startsWith(old, now) || old[0] == '<' {
+					s.copiesDue = true // the typed line is still to come
+				}
 			}
 			continue // a later drawing may show it
 		}
 		s.copies = slices.Delete(s.copies, i, i+1)
 		s.replaceRows(lines[0].line, c.to.Line, nil, false)
+		gone := c.to.Line - lines[0].line
+		start, end = start-gone, end-gone
 	}
+}
+
+// copyTail returns the first line of text from which on the rows of c have at most
+// most characters, c.to if there is none. A blank row counts as one.
+func (s *Screen) copyTail(c lineCopy, most int) int64 {
+	tail := c.to.Line
+	var row []rune
+	for n := c.to.Line - 1; n >= c.from.Line; n-- {
+		row = squeezed(row[:0], s.AbsLine(n))
+		if most -= max(len(row), 1); most < 0 {
+			break
+		}
+		if n == c.from.Line || !s.lineWrapped(n-1) {
+			tail = n
+		}
+	}
+	return tail
 }
 
 func startsWith(text, with []rune) bool {

@@ -533,6 +533,9 @@ func TestTerminalE2E(t *testing.T) {
 			t.Errorf("after a while: %q", got)
 		}
 		shown("after a while", full+"l", uint64(len(full))+1)
+		if darwin.Class("NSWorkspace").Send("sharedWorkspace").SendBool("isVoiceOverEnabled") {
+			return // it asks at once
+		}
 		// Not asked for its text, it goes on showing the row.
 		focus = 3
 		show(full, len(full))

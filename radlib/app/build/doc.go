@@ -146,6 +146,18 @@
 // them in an AppDir; [Builder.AppImageFromDir] then makes the image of
 // that folder, with the pinned runtime, update information and .zsync.
 //
+// # Flatpaks
+//
+// [Builder.Flatpak] writes a manifest that copies programs built on this
+// machine, which suits pure Go, and can start from a base app
+// (FlatpakOptions.Base). A program that has to be built inside the SDK,
+// such as a C++ helper against Qt, wants a manifest of your own:
+// [Builder.FlatpakManifest] makes it a step that [Builder.FlatpakBundle]
+// takes.
+//
+//	m := b.FlatpakManifest("manifest", "flatpak/org.example.Player.json", &app, nil)
+//	b.FlatpakBundle("flatpak", m, nil)
+//
 // # Installing
 //
 // [Builder.Install] adds the step that "make install" would be: the

@@ -499,6 +499,11 @@ type FlatpakOptions struct {
 	// Programs are further Exe steps whose programs ship beside the main
 	// one, in app/bin. Each must be built for the same platforms.
 	Programs []*Step
+	// Base and BaseVersion name a base app, as in pack.FlatpakOptions.
+	// Base needs a BaseVersion.
+	//
+	// Experimental: new in 1.4.
+	Base, BaseVersion string
 }
 
 // DefaultFlatpakRuntimeVersion is the org.freedesktop.Platform version
@@ -513,7 +518,10 @@ func DefaultFlatpakRuntimeVersion() string { return flatpakrt.Version }
 // flatpak-builder. app is copied and completed as for [Builder.AppImage]
 // when the step is made; the step depends
 // on exe and is cacheable like [Builder.AppImage]. It panics if exe is
-// not built for the target, and like [Builder.Step].
+// not built for the target, if only one of Base and BaseVersion is
+// given, and like [Builder.Step]. For a program that has to be built
+// inside the SDK, write the manifest yourself and use
+// [Builder.FlatpakManifest].
 func (b *Builder) Flatpak(name string, exe *Step, app *pack.App, opt *FlatpakOptions) *Step {
 	o := FlatpakOptions{}
 	if opt != nil {
@@ -531,6 +539,9 @@ func (b *Builder) Flatpak(name string, exe *Step, app *pack.App, opt *FlatpakOpt
 		}
 		o.RuntimeVersion = DefaultFlatpakRuntimeVersion()
 	}
+	if (o.Base == "") != (o.BaseVersion == "") {
+		panic("build: Flatpak: a base app needs both Base and BaseVersion")
+	}
 	o.Programs = programSteps(o.Programs)
 	checkPrograms("Flatpak", exe, o.Programs)
 	a := b.appCopy(app, o.Icons)
@@ -540,6 +551,7 @@ func (b *Builder) Flatpak(name string, exe *Step, app *pack.App, opt *FlatpakOpt
 	s := b.newStep(name, func(ctx context.Context, r *Run) error {
 		_, err := a.Flatpak(dir, &pack.FlatpakOptions{
 			Executable: a.Executable, Runtime: o.Runtime, RuntimeVersion: o.RuntimeVersion, Permissions: o.Permissions,
+			Base: o.Base, BaseVersion: o.BaseVersion,
 		})
 		return err
 	})

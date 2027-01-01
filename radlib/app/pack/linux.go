@@ -553,6 +553,15 @@ type FlatpakOptions struct {
 	// Add "--share=network" for network access, "--socket=pulseaudio"
 	// for sound, "--filesystem=..." for files outside the portals.
 	Permissions []string
+	// Base and BaseVersion name a base app whose files the Flatpak
+	// starts from, such as "io.qt.qtwebengine.BaseApp" in "6.9" for a
+	// program on Qt WebEngine, with the runtime that the base app is
+	// built for. Base needs a BaseVersion. The permissions and
+	// environment that the base app asks for go into Permissions, and
+	// its clean-up commands need a manifest of your own.
+	//
+	// Experimental: new in 1.4.
+	Base, BaseVersion string
 }
 
 // FlatpakPermissions are the default sandbox permissions: Wayland with
@@ -596,6 +605,9 @@ func (a *App) Flatpak(dir string, opt *FlatpakOptions) (string, error) {
 	if o.Permissions == nil {
 		o.Permissions = FlatpakPermissions
 	}
+	if (o.Base == "") != (o.BaseVersion == "") {
+		return "", errors.New("pack: a Flatpak base app needs both Base and BaseVersion")
+	}
 	files := filepath.Join(dir, "app")
 	if err := a.replaceTree(files, o.Executable); err != nil {
 		return "", err
@@ -614,6 +626,9 @@ func (a *App) Flatpak(dir string, opt *FlatpakOptions) (string, error) {
 			"build-commands": []string{"cp -r --no-preserve=ownership . ${FLATPAK_DEST}/"},
 			"sources":        []any{map[string]any{"type": "dir", "path": "app"}},
 		}},
+	}
+	if o.Base != "" {
+		m["base"], m["base-version"] = o.Base, o.BaseVersion
 	}
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {

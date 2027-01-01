@@ -1,0 +1,185 @@
+write "\x1b[?2004h\r\r\n/- alice@linux ~\r\r\n\\- $ "
+write "for i in 1 2 3 4 5 6; do echo out$i; done\r\n\x1b[?2004l\r"
+write "out1\r\nout2\r\n"
+write "out3\r\nout4\r\nout5\r\nout6\r\n"
+write "\x1b[?2004h"
+write "\r\r\n/- alice@linux ~\r\r\n\\- $ "
+write "echo unfinished input line that is typed and not sent"
+edit
+resize 96 24
+pty 96 24
+resize 94 23
+pty 94 23
+resize 92 22
+pty 92 22
+resize 90 21
+resize 88 20
+pty 88 20
+resize 86 19
+pty 86 19
+resize 84 18
+pty 84 18
+resize 82 17
+resize 80 16
+pty 80 16
+resize 78 15
+pty 78 15
+resize 76 14
+pty 76 14
+resize 74 13
+resize 72 12
+pty 72 12
+resize 70 11
+pty 70 11
+resize 68 10
+pty 68 10
+resize 66 9
+resize 64 8
+pty 64 8
+resize 62 7
+pty 62 7
+resize 60 6
+pty 60 6
+resize 58 5
+resize 56 4
+pty 56 4
+resize 54 3
+pty 54 3
+resize 52 2
+pty 52 2
+resize 50 2
+write "\r\x1b[K\r\\- $ echo unfinished input line that is typed and not sent\r\x1b[K\r\\- $ echo unfinished input line that is typed and not sent\r\x1b[K\r\\- $ echo unfinished input line that is typed and not sent\r\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+write "\r\x1b[K\r\\- $ echo unfinished input line that is typed and not sent\r\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+resize 48 2
+pty 48 2
+resize 46 2
+pty 46 2
+resize 44 2
+pty 44 2
+resize 42 2
+resize 40 2
+pty 40 2
+write "\r\x1b[K\r\x1b[A\x1b[K\r\\- $ echo unfinished input line that is typed and not sent\r\x1b[K\r\x1b[A\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+resize 38 2
+pty 38 2
+resize 36 2
+pty 36 2
+resize 34 2
+resize 32 2
+pty 32 2
+write "\r\x1b[K\r\x1b[A\x1b[K\r\\- $ echo unfinished input line that is typed and not sent\r\x1b[K\r\x1b[A\x1b[K\r\\- $ echo unfinished input line that is typed and not sent\r\x1b[K\r\x1b[A\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+resize 30 2
+pty 30 2
+resize 28 2
+pty 28 2
+write "\r\x1b[K\r\x1b[A\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+resize 26 2
+resize 24 2
+pty 24 2
+resize 22 2
+pty 22 2
+resize 20 2
+pty 20 2
+resize 18 2
+write "\r\x1b[K\r\x1b[A\x1b[K\r\\- $ echo unfinished input line that is typed and not sent\r\x1b[K\r\x1b[A\x1b[K\r\x1b[H\x1b[2J\\- $ echo unfinished input line that is typed and not sent\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[H\x1b[2J\\- $ echo unfinished input line that is typed and not sent"
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[H\x1b[2J\\- $ echo unfinished input line that is typed and not sent"
+resize 16 2
+pty 16 2
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[H\x1b[2J\\- $ echo unfinished input line that is typed and not sent"
+resize 18 2
+pty 18 2
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[H\x1b[2J\\- $ echo unfinished input line that is typed and not sent"
+resize 20 2
+pty 20 2
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[H\x1b[2J\\- $ echo unfinished input line that is typed and not sent"
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[H\x1b[2J\\- $ echo unfinished input line that is typed and not sent"
+resize 22 2
+resize 24 2
+pty 24 2
+resize 26 2
+pty 26 2
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[H\x1b[2J\\- $ echo unfinished input line that is typed and not sent"
+resize 28 2
+pty 28 2
+resize 30 2
+resize 32 2
+pty 32 2
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[H\x1b[2J\\- $ echo unfinished input line that is typed and not sent\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[H\x1b[2J\\- $ echo unfinished input line that is typed and not sent"
+resize 34 2
+pty 34 2
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+resize 36 2
+pty 36 2
+write "\r\x1b[K\r\x1b[A\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+resize 38 2
+resize 40 2
+pty 40 2
+write "\r\x1b[K\r\x1b[A\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+resize 42 2
+pty 42 2
+resize 44 2
+pty 44 2
+resize 46 2
+resize 48 2
+pty 48 2
+resize 50 2
+pty 50 2
+resize 52 2
+pty 52 2
+write "\r\x1b[K\r\x1b[A\x1b[K\r\\- $ echo unfinished input line that is typed and not sent\r\x1b[K\r\x1b[A\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+write "\r\x1b[K\r\x1b[A\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+resize 54 3
+resize 56 4
+pty 56 4
+resize 58 5
+pty 58 5
+write "\r\x1b[K\r\x1b[A\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+resize 60 6
+pty 60 6
+write "\r\x1b[K\r\x1b[A\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+resize 62 7
+resize 64 8
+pty 64 8
+resize 66 9
+pty 66 9
+write "\r\x1b[K\r\x1b[A\x1b[K\r\\- $ echo unfinished input line that is typed and not sent \r\r\x1b[K\r\x1b[A\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+write "\r\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+resize 68 10
+pty 68 10
+resize 70 11
+write "\r\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+resize 72 12
+pty 72 12
+write "\r\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+resize 74 13
+pty 74 13
+resize 76 14
+pty 76 14
+resize 78 15
+write "\r\x1b[K\r\\- $ echo unfinished input line that is typed and not sent\r\x1b[K\r\\- $ echo unfinished input line that is typed and not sent\r\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+resize 80 16
+pty 80 16
+resize 82 17
+pty 82 17
+resize 84 18
+pty 84 18
+write "\r\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+write "\r\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+resize 86 19
+write "\r\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+resize 88 20
+pty 88 20
+resize 90 21
+pty 90 21
+resize 92 22
+pty 92 22
+resize 94 23
+write "\r\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+write "\r\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+resize 100 24
+pty 100 24
+write "\r\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+resize 96 24
+pty 96 24
+write "\r\x1b[K\r\\- $ echo unfinished input line that is typed and not sent"
+check

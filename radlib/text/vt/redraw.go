@@ -257,7 +257,7 @@ func (s *Screen) promptClears() bool {
 	if other && len(s.cleared.rows) > 0 && total-d.at.Line <= heldMax {
 		s.cleared.was = was
 	}
-	s.cleared.sure = s.edit.due && s.edit.answers
+	s.cleared.sure = s.edit.due && s.edit.answers || s.edit.home // never so for Ctrl+L
 	s.cleared.line, s.cleared.copies = s.edit.line, slices.Clone(s.copies)
 	own, guessed, marked := d.own, d.guessed, d.marked
 	s.promptStarts(d.partial)

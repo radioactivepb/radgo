@@ -44,7 +44,7 @@ The App that RunApp runs (Root.App) opens more windows in the same loop, with th
 
 For an app's navigation shell, NavView is a sidebar of destinations (icons, labels, badges, sections) that shows each one's page and collapses to icons or a drawer when narrow; PageStack pushes and pops drill\-down pages under a back button and title; Wizard leads through steps with Back, Next and Finish, full\-window or in a dialog (Root.ShowWizard).
 
-A document\-based app (an editor, notes, an image editor) hands its file side to a DocumentController: the file path and modified state in the window title, "Save changes?" before the document is replaced or the window closes (Root.OnClose = doc.MayClose), Open and Save As through the desktop's file dialogs, recent\-files lists, and files opened from a second launch.
+A document\-based app (an editor, notes, an image editor) hands its file side to a DocumentController: the file path and modified state in the window title, "Save changes?" before the document is replaced or the window closes (Root.OnClose = doc.MayClose), Open and Save As through the desktop's file dialogs, recent\-files lists, and files opened from a second launch. Tied to a CodeEditor or TextArea (DocumentController.SetEditor), it follows their edits, and undo back to the saved text.
 
 A CommandPalette (Root.ShowCommandPalette) is a searchable list of commands for "run any command"; MenuBar.Commands builds its commands from the app's menus.
 
@@ -472,8 +472,10 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) InsertSnippet(start, end int, s Snippet)](<#CodeEditor.InsertSnippet>)
   - [func (c \*CodeEditor) InsertText(s string)](<#CodeEditor.InsertText>)
   - [func (c \*CodeEditor) LineHeight() float64](<#CodeEditor.LineHeight>)
+  - [func (c \*CodeEditor) MarkSaved()](<#CodeEditor.MarkSaved>)
   - [func (c \*CodeEditor) MatchingBracket() (open, close int, ok bool)](<#CodeEditor.MatchingBracket>)
   - [func (c \*CodeEditor) Measure(cs Constraints) Size](<#CodeEditor.Measure>)
+  - [func (c \*CodeEditor) Modified() bool](<#CodeEditor.Modified>)
   - [func (c \*CodeEditor) Offset() gfx.Point](<#CodeEditor.Offset>)
   - [func (c \*CodeEditor) OffsetAt(p gfx.Point) int](<#CodeEditor.OffsetAt>)
   - [func (c \*CodeEditor) OffsetRect(off int) gfx.Rect](<#CodeEditor.OffsetRect>)
@@ -515,6 +517,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) Undo()](<#CodeEditor.Undo>)
   - [func (c \*CodeEditor) Unfold(line int) bool](<#CodeEditor.Unfold>)
   - [func (c \*CodeEditor) UnfoldAll()](<#CodeEditor.UnfoldAll>)
+  - [func (c \*CodeEditor) WatchModified(f func(modified bool)) (cancel func())](<#CodeEditor.WatchModified>)
   - [func (c \*CodeEditor) WrapSelection(before, after, placeholder string)](<#CodeEditor.WrapSelection>)
 - [type CodeLens](<#CodeLens>)
 - [type CodeToken](<#CodeToken>)
@@ -673,8 +676,10 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*DocumentController) Path() string](<#DocumentController.Path>)
   - [func (c \*DocumentController) Save(done func(ok bool))](<#DocumentController.Save>)
   - [func (c \*DocumentController) SaveAs(done func(ok bool))](<#DocumentController.SaveAs>)
+  - [func (c \*DocumentController) SetEditor(ed DocumentEditor)](<#DocumentController.SetEditor>)
   - [func (c \*DocumentController) SetModified(modified bool)](<#DocumentController.SetModified>)
   - [func (c \*DocumentController) SetUndoStack(s \*undo.Stack)](<#DocumentController.SetUndoStack>)
+- [type DocumentEditor](<#DocumentEditor>)
 - [type DocumentOptions](<#DocumentOptions>)
 - [type Drag](<#Drag>)
   - [func (d \*Drag) CopyKey() bool](<#Drag.CopyKey>)
@@ -1544,8 +1549,10 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (a \*TextArea) IndentLines()](<#TextArea.IndentLines>)
   - [func (a \*TextArea) InsertLink(label, url string)](<#TextArea.InsertLink>)
   - [func (a \*TextArea) InsertText(s string)](<#TextArea.InsertText>)
+  - [func (a \*TextArea) MarkSaved()](<#TextArea.MarkSaved>)
   - [func (a \*TextArea) MaxLength() int](<#TextArea.MaxLength>)
   - [func (a \*TextArea) Measure(c Constraints) Size](<#TextArea.Measure>)
+  - [func (a \*TextArea) Modified() bool](<#TextArea.Modified>)
   - [func (a \*TextArea) Offset() gfx.Point](<#TextArea.Offset>)
   - [func (a \*TextArea) OutdentLines()](<#TextArea.OutdentLines>)
   - [func (a \*TextArea) Overflows() bool](<#TextArea.Overflows>)
@@ -1575,6 +1582,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (a \*TextArea) ThemeChanged()](<#TextArea.ThemeChanged>)
   - [func (a \*TextArea) ToggleLinePrefix(prefix string)](<#TextArea.ToggleLinePrefix>)
   - [func (a \*TextArea) Undo()](<#TextArea.Undo>)
+  - [func (a \*TextArea) WatchModified(f func(modified bool)) (cancel func())](<#TextArea.WatchModified>)
   - [func (a \*TextArea) Wrap() bool](<#TextArea.Wrap>)
   - [func (a \*TextArea) WrapSelection(before, after, placeholder string)](<#TextArea.WrapSelection>)
 - [type TextEvent](<#TextEvent>)
@@ -6711,6 +6719,17 @@ func (c *CodeEditor) LineHeight() float64
 
 LineHeight returns the height of a line in logical pixels, or 0 before the editor has a theme.
 
+<a name="CodeEditor.MarkSaved"></a>
+### func (\*CodeEditor) MarkSaved
+
+```go
+func (c *CodeEditor) MarkSaved()
+```
+
+MarkSaved marks the text as saved: call it after saving or loading the document, or let a DocumentController do so (DocumentController.SetEditor). Modified then reports false until the text changes, and again when undo or redo brings this state back. Typing that follows is an undo step of its own. OnChange is not called. The mark is the buffer's (buffer.Buffer.SetClean) and keeps no copy of the text.
+
+Experimental: new in 1.4.
+
 <a name="CodeEditor.MatchingBracket"></a>
 ### func (\*CodeEditor) MatchingBracket
 
@@ -6728,6 +6747,17 @@ func (c *CodeEditor) Measure(cs Constraints) Size
 ```
 
 Measure returns the size the CodeEditor wants within c (Widget).
+
+<a name="CodeEditor.Modified"></a>
+### func (\*CodeEditor) Modified
+
+```go
+func (c *CodeEditor) Modified() bool
+```
+
+Modified reports whether the text is in another state than MarkSaved marked last; a new, empty editor is not modified. It follows the undo history, and the edits made directly on Buffer, rather than comparing the text, so it is as quick for a large file as for a small one, and text that is typed again by hand counts as modified.
+
+Experimental: new in 1.4.
 
 <a name="CodeEditor.Offset"></a>
 ### func (\*CodeEditor) Offset
@@ -7254,6 +7284,17 @@ func (c *CodeEditor) UnfoldAll()
 ```
 
 UnfoldAll opens every range.
+
+<a name="CodeEditor.WatchModified"></a>
+### func (\*CodeEditor) WatchModified
+
+```go
+func (c *CodeEditor) WatchModified(f func(modified bool)) (cancel func())
+```
+
+WatchModified calls f with Modified's new value whenever it changes, by an edit (one made directly on Buffer too), undo or redo, SetText or MarkSaved, until cancel is called. f runs before OnChange and must not change the text.
+
+Experimental: new in 1.4.
 
 <a name="CodeEditor.WrapSelection"></a>
 ### func (\*CodeEditor) WrapSelection
@@ -9097,14 +9138,14 @@ DocumentController runs the file side of a document\-based app (an editor, a not
 
 ```
 doc := widget.NewDocumentController(root, &widget.DocumentOptions{
-	Load: editor.Load, Save: editor.Save, AppName: "Notes",
+	Load: loadFile, Save: saveFile, AppName: "Notes", // the app's functions
 })
-doc.SetUndoStack(editor.Undo) // modified = not at the clean mark
+doc.SetEditor(editor) // a CodeEditor or TextArea
 root.OnClose = doc.MayClose
 root.AddActions(doc.Actions()...)
 ```
 
-The app tells it about edits with SetModified, or by SetUndoStack. Files reach it from AppOptions.OnOpen (a second launch, SingleInstance) and, on macOS, from an assoc.Receiver polled in AppOptions.OnTick: pass them to HandleArgs or OpenPath.
+It learns of edits from the editor given to SetEditor, from an undo.Stack that the app keeps its own commands in (SetUndoStack), or from the app, with SetModified. Files reach it from AppOptions.OnOpen (a second launch, SingleInstance) and, on macOS, from an assoc.Receiver polled in AppOptions.OnTick: pass them to HandleArgs or OpenPath.
 
 The window shows the modified state only in its title; the macOS close button's edited dot is not set.
 
@@ -9171,7 +9212,7 @@ func main() {
 			},
 			New: func() { area.SetText("") },
 		})
-		area.OnChange = func(string) { doc.SetModified(true) }
+		doc.SetEditor(area) // follows its edits, and undo back to the saved text
 		root.OnClose = doc.MayClose
 		root.AddActions(doc.Actions()...)
 		doc.HandleArgs(os.Args[1:], ".")
@@ -9200,7 +9241,7 @@ Actions returns the File commands, made once and then the same: New (Primary\+N,
 func (c *DocumentController) Close()
 ```
 
-Close detaches the controller from its Root: the Root stops calling it when Strings change, so a controller made for a document that is gone (a closed tab) can be freed. It also unties the undo stack. It may be called more than once; the controller is not used afterwards. Close does not ask to save changes and does not close the window: call ConfirmClose first when the document may be modified.
+Close detaches the controller from its Root: the Root stops calling it when Strings change, so a controller made for a document that is gone (a closed tab) can be freed. It also unties the editor or undo stack. It may be called more than once; the controller is not used afterwards. Close does not ask to save changes and does not close the window: call ConfirmClose first when the document may be modified.
 
 <a name="DocumentController.ConfirmClose"></a>
 ### func (\*DocumentController) ConfirmClose
@@ -9305,6 +9346,17 @@ func (c *DocumentController) SaveAs(done func(ok bool))
 
 SaveAs asks for a file with the desktop's file dialog, writes the document to it and makes it the document's file, then calls done, if set, with whether it was saved (false also when the user cancelled).
 
+<a name="DocumentController.SetEditor"></a>
+### func (\*DocumentController) SetEditor
+
+```go
+func (c *DocumentController) SetEditor(ed DocumentEditor)
+```
+
+SetEditor ties the modified state to ed: the document is modified when ed is (DocumentEditor.Modified), so undoing back to the saved text makes it unmodified again. Opening a file, saving and New call ed.MarkSaved, so the app's Load and New only set the text. SetEditor itself does not: text put in before it counts as a change unless the app called MarkSaved. A Load that fails after it changed the text leaves the document modified. An editor takes the place of an undo stack set before. Nil unties it.
+
+Experimental: new in 1.4.
+
 <a name="DocumentController.SetModified"></a>
 ### func (\*DocumentController) SetModified
 
@@ -9312,7 +9364,7 @@ SaveAs asks for a file with the desktop's file dialog, writes the document to it
 func (c *DocumentController) SetModified(modified bool)
 ```
 
-SetModified records whether the document has unsaved changes. With an undo stack (SetUndoStack) the stack's clean mark decides instead, and SetModified(true) only marks a change the stack does not hold.
+SetModified records whether the document has unsaved changes. With an editor (SetEditor) or an undo stack (SetUndoStack) its saved mark decides instead, and SetModified(true) only marks a change it does not hold.
 
 <a name="DocumentController.SetUndoStack"></a>
 ### func (\*DocumentController) SetUndoStack
@@ -9321,7 +9373,27 @@ SetModified records whether the document has unsaved changes. With an undo stack
 func (c *DocumentController) SetUndoStack(s *undo.Stack)
 ```
 
-SetUndoStack ties the modified state to s: the document is modified whenever s is not at its clean mark (undo.Stack.IsClean), saving sets the mark, and opening a file or New clears s. Nil unties it. s must be used on the UI goroutine. A document saved while s runs a command stays modified, also after undoing, until it is saved again, as s cannot mark that state. Opening a file or New from a running command panics before the document is touched.
+SetUndoStack is for an app that keeps its edits as commands in an undo.Stack; for a CodeEditor or TextArea, which have an undo history of their own, use SetEditor. It ties the modified state to s: the document is modified whenever s is not at its clean mark (undo.Stack.IsClean), saving sets the mark, and opening a file or New clears s. Nil unties it, and a stack takes the place of an editor set before. s must be used on the UI goroutine. A document saved while s runs a command stays modified, also after undoing, until it is saved again, as s cannot mark that state. Opening a file or New from a running command panics before the document is touched.
+
+<a name="DocumentEditor"></a>
+## type DocumentEditor
+
+DocumentEditor is an editor that knows whether its text is as last saved, for DocumentController.SetEditor. CodeEditor and TextArea are such editors; a widget of the app's own can be one too.
+
+Experimental: new in 1.4.
+
+```go
+type DocumentEditor interface {
+    // Modified reports whether the document differs from the state
+    // MarkSaved marked last.
+    Modified() bool
+    // MarkSaved marks the current state as the saved one.
+    MarkSaved()
+    // WatchModified calls f with Modified's new value whenever it changes,
+    // until cancel is called.
+    WatchModified(f func(modified bool)) (cancel func())
+}
+```
 
 <a name="DocumentOptions"></a>
 ## type DocumentOptions
@@ -22450,6 +22522,17 @@ func (a *TextArea) InsertText(s string)
 
 InsertText puts s at the caret, replacing the selection, as one edit with its own undo step, and moves the caret after it, as a paste does. OnChange is called. CR LF and CR in s become LF. Nothing changes when the area is read\-only, when s would make the text longer than SetMaxLength allows, or when Filter rejects any rune of s (a line break is '\\n'): s goes in whole or not at all (the InsertText function reports which). The area does not need the keyboard focus. Call it from the UI goroutine.
 
+<a name="TextArea.MarkSaved"></a>
+### func (\*TextArea) MarkSaved
+
+```go
+func (a *TextArea) MarkSaved()
+```
+
+MarkSaved marks the text as saved: call it after saving or loading the document, or let a DocumentController do so (DocumentController.SetEditor). Modified then reports false until the text changes, and again when undo or redo brings this state back. Typing that follows is an undo step of its own. OnChange is not called.
+
+Experimental: new in 1.4.
+
 <a name="TextArea.MaxLength"></a>
 ### func (\*TextArea) MaxLength
 
@@ -22467,6 +22550,17 @@ func (a *TextArea) Measure(c Constraints) Size
 ```
 
 Measure returns the size the TextArea wants within c (Widget).
+
+<a name="TextArea.Modified"></a>
+### func (\*TextArea) Modified
+
+```go
+func (a *TextArea) Modified() bool
+```
+
+Modified reports whether the text is in another state than MarkSaved marked last; a new, empty area is not modified. It follows the undo history rather than comparing the text, so it is quick for a long text, and text that is typed again by hand counts as modified.
+
+Experimental: new in 1.4.
 
 <a name="TextArea.Offset"></a>
 ### func (\*TextArea) Offset
@@ -22799,6 +22893,17 @@ func (a *TextArea) Undo()
 ```
 
 Undo undoes the last edit, as Ctrl\+Z does. OnChange is called.
+
+<a name="TextArea.WatchModified"></a>
+### func (\*TextArea) WatchModified
+
+```go
+func (a *TextArea) WatchModified(f func(modified bool)) (cancel func())
+```
+
+WatchModified calls f with Modified's new value whenever it changes, by an edit, undo or redo, SetText or MarkSaved, until cancel is called. f runs before OnChange and must not change the text.
+
+Experimental: new in 1.4.
 
 <a name="TextArea.Wrap"></a>
 ### func (\*TextArea) Wrap

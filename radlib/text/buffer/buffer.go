@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"weak"
 
 	"git.radon.win/radon/radgo/internal/undojoin"
 )
@@ -55,6 +56,13 @@ type Buffer struct {
 	nextID   int
 	editWs   []editWatcher
 	batch    []Change // changes of the edit call in progress, for editWs
+
+	// clean is the text SetClean marked. Every version of the text is a
+	// tree of its own that undo and redo bring back, so the same tree is the
+	// same state. The pointer is weak: a mark that no undo step leads back
+	// to does not keep its text in memory. The zero Pointer stands for the
+	// empty text, which has no tree.
+	clean weak.Pointer[node]
 }
 
 // A Change describes one edit: Removed bytes at Off were replaced by
@@ -125,6 +133,7 @@ func init() {
 func New(text []byte) *Buffer {
 	b := new(Buffer)
 	b.cur.root = build(chunk(text, -1))
+	b.clean = weak.Make(b.cur.root)
 	return b
 }
 
@@ -410,6 +419,32 @@ func (b *Buffer) Group(f func()) {
 // Seal ends the current run of merged typing (see MergeTyping): the next
 // edit starts a new undo step.
 func (b *Buffer) Seal() { b.sealed = true }
+
+// SetClean marks the current text as the saved one: call it after saving
+// or loading the document. IsClean then reports true until the text
+// changes, and again whenever undo or redo brings this state back. It ends
+// a run of merged typing, as Seal does, so that undo stops here. The mark
+// costs nothing to keep: it holds no copy of the text, nor the text itself
+// once the undo steps that lead to it are gone. Watchers are not told.
+//
+// Experimental: new in 1.4.
+func (b *Buffer) SetClean() {
+	b.Seal()
+	b.clean = weak.Make(b.cur.root)
+}
+
+// IsClean reports whether the text is in the state last marked with
+// SetClean; a new Buffer is clean. It takes the same short time for any
+// text, as it does not compare it: text that is typed again by hand counts
+// as a change, unless it is empty.
+//
+// Experimental: new in 1.4.
+func (b *Buffer) IsClean() bool {
+	if b.cur.root == nil {
+		return b.clean == weak.Pointer[node]{} // not Value, nil also for a mark that is gone
+	}
+	return b.clean.Value() == b.cur.root
+}
 
 // CanUndo reports whether there is a step to undo.
 func (b *Buffer) CanUndo() bool { return len(b.undo) > 0 }

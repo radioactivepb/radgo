@@ -256,6 +256,8 @@ type CodeEditor struct {
 	after         int // the caret offset that belongs to the character before it (editor.after)
 	held          string
 
+	saved savedWatch // WatchModified; the mark itself is the buffer's
+
 	sets uint64 // counts SetText's calls: a paste on its way is for the text it was asked for
 
 	blinkOn   bool
@@ -397,7 +399,10 @@ func NewCodeEditor() *CodeEditor {
 	c.caret = c.buf.NewMark(0, buffer.After)
 	c.anchor = c.buf.NewMark(0, buffer.After)
 	c.buf.Watch(c.watch)
-	c.buf.WatchEdits(func([]buffer.Change) { c.settle() })
+	c.buf.WatchEdits(func([]buffer.Change) {
+		c.settle()
+		c.saved.update(c.Modified())
+	})
 	c.ContextMenu = c.EditMenu
 	c.s.owner = &c.Base
 	c.s.v, c.s.h = true, true
@@ -555,6 +560,36 @@ func (c *CodeEditor) undo(redo bool) {
 	c.edited()
 	c.sync(true)
 }
+
+// MarkSaved marks the text as saved: call it after saving or loading the
+// document, or let a DocumentController do so (DocumentController.SetEditor).
+// Modified then reports false until the text changes, and again when undo
+// or redo brings this state back. Typing that follows is an undo step of
+// its own. OnChange is not called. The mark is the buffer's
+// (buffer.Buffer.SetClean) and keeps no copy of the text.
+//
+// Experimental: new in 1.4.
+func (c *CodeEditor) MarkSaved() {
+	c.buf.SetClean()
+	c.saved.update(false)
+}
+
+// Modified reports whether the text is in another state than MarkSaved
+// marked last; a new, empty editor is not modified. It follows the undo
+// history, and the edits made directly on Buffer, rather than comparing the
+// text, so it is as quick for a large file as for a small one, and text
+// that is typed again by hand counts as modified.
+//
+// Experimental: new in 1.4.
+func (c *CodeEditor) Modified() bool { return !c.buf.IsClean() }
+
+// WatchModified calls f with Modified's new value whenever it changes, by
+// an edit (one made directly on Buffer too), undo or redo, SetText or
+// MarkSaved, until cancel is called. f runs before OnChange and must not
+// change the text.
+//
+// Experimental: new in 1.4.
+func (c *CodeEditor) WatchModified(f func(modified bool)) (cancel func()) { return c.saved.watch(f) }
 
 // Cut moves the selection to the clipboard, as Ctrl+X does. It needs
 // the editor to be in a Root.

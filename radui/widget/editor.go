@@ -42,8 +42,14 @@ type editor struct {
 	held string
 
 	undo, redo []edit
-	coalesce   time.Time // typing within a moment merges into one undo step
-	lastKind   int
+	// stateID names the state the text is in. Every edit makes a new one,
+	// and undo and redo bring back that of the state they return to, so two
+	// equal IDs are the same text. savedID is the ID that markSaved marked.
+	stateID, lastID, savedID uint64
+	saved                    savedWatch
+
+	coalesce time.Time // typing within a moment merges into one undo step
+	lastKind int
 
 	password bool
 	revealed bool // a password shown as it is (TextField.SetRevealButton)
@@ -102,6 +108,9 @@ type edit struct {
 	pos           int
 	del, ins      string
 	before, after [2]int // caret and anchor
+	// otherID is the stateID on the far side of the step: from before it
+	// while it is in undo, from after it while it is in redo.
+	otherID uint64
 	// sBefore and sAfter are the rich model's state around the edit
 	// (richHook.state), restored by undo and redo.
 	sBefore, sAfter any
@@ -156,6 +165,8 @@ const (
 // pushUndo adds e to the undo history and drops the steps over its
 // limits, oldest first.
 func (ed *editor) pushUndo(e edit) {
+	e.otherID = ed.stateID
+	ed.newState()
 	ed.undo = append(ed.undo, e)
 	n, bytes := len(ed.undo), 0
 	i := n - 1
@@ -173,6 +184,22 @@ func (ed *editor) pushUndo(e edit) {
 		ed.undo = slices.Delete(ed.undo, 0, i+1)
 	}
 }
+
+// newState gives the text a stateID it never had.
+func (ed *editor) newState() {
+	ed.lastID++
+	ed.stateID = ed.lastID
+}
+
+// markSaved marks the current state as the saved one. Typing that follows
+// is an undo step of its own, so that undo stops here.
+func (ed *editor) markSaved() {
+	ed.savedID = ed.stateID
+	ed.lastKind = kindNone
+	ed.saved.update(false)
+}
+
+func (ed *editor) modified() bool { return ed.stateID != ed.savedID }
 
 const (
 	kindNone = iota
@@ -383,6 +410,7 @@ func (ed *editor) changed() {
 	ed.hasPrefer = false
 	ed.owner.Invalidate()
 	ed.resetBlink()
+	ed.saved.update(ed.modified())
 	if ed.findHook != nil {
 		ed.findHook()
 	}
@@ -439,6 +467,7 @@ func (ed *editor) replace(a, b int, s string, kind int) bool {
 		switch {
 		case kind == kindType && p.pos+len(p.ins) == a && e.del == "" && !strings.ContainsAny(s, " \n"):
 			p.ins += s
+			ed.newState()
 			p.after, p.sAfter = e.after, e.sAfter
 			ed.coalesce = now
 			ed.redo = ed.redo[:0]
@@ -446,6 +475,7 @@ func (ed *editor) replace(a, b int, s string, kind int) bool {
 			return true
 		case kind == kindDelete && e.ins == "" && p.ins == "" && b == p.pos:
 			p.pos, p.del = a, e.del+p.del
+			ed.newState()
 			p.after, p.sAfter = e.after, e.sAfter
 			ed.coalesce = now
 			ed.redo = ed.redo[:0]
@@ -589,6 +619,7 @@ func (ed *editor) doUndo(redo bool) {
 		ed.caret, ed.anchor = e.after[0], e.after[1]
 	}
 	ed.after = ed.caret
+	e.otherID, ed.stateID = ed.stateID, e.otherID
 	if ed.rich != nil {
 		if redo {
 			ed.rich.restore(e.sAfter)
@@ -629,6 +660,9 @@ func (ed *editor) setText(s string) {
 		s = oneLine(s)
 	}
 	old := len(ed.text)
+	if s != ed.text || ed.rich != nil {
+		ed.newState() // a RichEditor's formats may differ where its text does not
+	}
 	ed.text = s
 	ed.sets++
 	ed.textChanged(0, old, s)

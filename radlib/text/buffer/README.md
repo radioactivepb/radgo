@@ -12,7 +12,7 @@ The text is a piece table kept in a balanced tree. Inserted text goes into an ap
 
 ### Edits and undo
 
-Every call to Insert, Delete, Replace or SetText is one undo step. BeginGroup and EndGroup (or Group) join several edits into one step, and Apply makes a list of non\-overlapping edits, such as one per cursor, as one step. With MergeTyping set, runs of typing or Backspace fold into one step until Seal is called. Undo and Redo return the changes they made, so an editor can put the cursor at the last one.
+Every call to Insert, Delete, Replace or SetText is one undo step. BeginGroup and EndGroup (or Group) join several edits into one step, and Apply makes a list of non\-overlapping edits, such as one per cursor, as one step. With MergeTyping set, runs of typing or Backspace fold into one step until Seal is called. Undo and Redo return the changes they made, so an editor can put the cursor at the last one. SetClean marks the text as saved, and IsClean tells whether it is as it was then, also after undoing back to it.
 
 ### Positions
 
@@ -91,6 +91,7 @@ func main() {
   - [func (b \*Buffer) Index(sep []byte, from int) int](<#Buffer.Index>)
   - [func (b \*Buffer) Insert(off int, text []byte)](<#Buffer.Insert>)
   - [func (b \*Buffer) InsertString(off int, s string)](<#Buffer.InsertString>)
+  - [func (b \*Buffer) IsClean() bool](<#Buffer.IsClean>)
   - [func (b \*Buffer) Len() int](<#Buffer.Len>)
   - [func (b \*Buffer) Line(line int) []byte](<#Buffer.Line>)
   - [func (b \*Buffer) LineCount() int](<#Buffer.LineCount>)
@@ -111,6 +112,7 @@ func main() {
   - [func (b \*Buffer) ReplaceString(off, n int, s string)](<#Buffer.ReplaceString>)
   - [func (b \*Buffer) RuneAt(off int) (rune, int)](<#Buffer.RuneAt>)
   - [func (b \*Buffer) Seal()](<#Buffer.Seal>)
+  - [func (b \*Buffer) SetClean()](<#Buffer.SetClean>)
   - [func (b \*Buffer) SetText(text []byte)](<#Buffer.SetText>)
   - [func (b \*Buffer) Slice(start, end int) []byte](<#Buffer.Slice>)
   - [func (b \*Buffer) Snapshot() Snapshot](<#Buffer.Snapshot>)
@@ -454,6 +456,17 @@ func (b *Buffer) InsertString(off int, s string)
 
 InsertString inserts s at off.
 
+<a name="Buffer.IsClean"></a>
+### func (\*Buffer) IsClean
+
+```go
+func (b *Buffer) IsClean() bool
+```
+
+IsClean reports whether the text is in the state last marked with SetClean; a new Buffer is clean. It takes the same short time for any text, as it does not compare it: text that is typed again by hand counts as a change, unless it is empty.
+
+Experimental: new in 1.4.
+
 <a name="Buffer.Len"></a>
 ### func (\*Buffer) Len
 
@@ -665,6 +678,17 @@ func (b *Buffer) Seal()
 ```
 
 Seal ends the current run of merged typing (see MergeTyping): the next edit starts a new undo step.
+
+<a name="Buffer.SetClean"></a>
+### func (\*Buffer) SetClean
+
+```go
+func (b *Buffer) SetClean()
+```
+
+SetClean marks the current text as the saved one: call it after saving or loading the document. IsClean then reports true until the text changes, and again whenever undo or redo brings this state back. It ends a run of merged typing, as Seal does, so that undo stops here. The mark costs nothing to keep: it holds no copy of the text, nor the text itself once the undo steps that lead to it are gone. Watchers are not told.
+
+Experimental: new in 1.4.
 
 <a name="Buffer.SetText"></a>
 ### func (\*Buffer) SetText

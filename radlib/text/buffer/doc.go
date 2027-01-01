@@ -22,6 +22,8 @@
 // cursor, as one step. With MergeTyping set, runs of typing or Backspace
 // fold into one step until Seal is called. Undo and Redo return the
 // changes they made, so an editor can put the cursor at the last one.
+// SetClean marks the text as saved, and IsClean tells whether it is as it
+// was then, also after undoing back to it.
 //
 // # Positions
 //

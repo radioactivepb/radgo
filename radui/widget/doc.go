@@ -58,7 +58,9 @@
 // in the window title, "Save changes?" before the document is replaced
 // or the window closes (Root.OnClose = doc.MayClose), Open and Save As
 // through the desktop's file dialogs, recent-files lists, and files
-// opened from a second launch.
+// opened from a second launch. Tied to a CodeEditor or TextArea
+// (DocumentController.SetEditor), it follows their edits, and undo back to
+// the saved text.
 //
 // A CommandPalette (Root.ShowCommandPalette) is a searchable list of
 // commands for "run any command"; MenuBar.Commands builds its commands

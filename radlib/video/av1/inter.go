@@ -460,7 +460,7 @@ func (t *tileState) predictInter(plane, x, y, w, h, candRow, candCol int) {
 		if warp != nil {
 			for i8 := 0; i8 <= (h-1)>>3; i8++ {
 				for j8 := 0; j8 <= (w-1)>>3; j8++ {
-					t.blockWarp(warp, rd, plane, x, y, i8, j8, w, h, pd, ps, isCompound)
+					t.blockWarp(warp, rd, plane, x, y, i8, j8, pd, ps, isCompound)
 				}
 			}
 		} else {

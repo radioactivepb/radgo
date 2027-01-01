@@ -2,6 +2,7 @@ package decode_test
 
 import (
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,6 +27,14 @@ func TestWindowsKeepOnCard(t *testing.T) {
 	forClips(t, func(t *testing.T, f *file) {
 		// Frames that are held, more than the decoder leaves on the card, and
 		// loaded only after Close.
+		var mu sync.Mutex
+		var reasons []string
+		note := func(why string) {
+			mu.Lock()
+			defer mu.Unlock()
+			reasons = append(reasons, why)
+		}
+		defer vidframe.NotKept.Store(vidframe.NotKept.Swap(&note))
 		d := open(t, f, &decode.Options{KeepOnCard: true})
 		if !d.Info().Hardware {
 			t.Skipf("the decoder takes no device: %+v", d.Info())
@@ -48,6 +57,11 @@ func TestWindowsKeepOnCard(t *testing.T) {
 		if kept == 0 || kept != loans() {
 			t.Errorf("%d frames on the card, %d loans", kept, loans())
 		}
+		mu.Lock()
+		if kept < min(len(held), 32) || kept+len(reasons) != len(held) {
+			t.Errorf("%d of %d frames on the card, the others: %q", kept, len(held), reasons)
+		}
+		mu.Unlock()
 		d.Close()
 		if !alive() {
 			t.Fatal("the decoder's thread has ended before its frames")

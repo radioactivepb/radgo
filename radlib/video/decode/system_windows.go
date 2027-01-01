@@ -77,10 +77,10 @@ type mfSession struct {
 	pool      *mfPool
 
 	// For Options.KeepOnCard.
-	kept   []*mfOnCard // free
-	loader mfRing      // for frames whose samples are asked for
-	plain  int         // so many of the next pictures go to ordinary memory
-	refuse bool        // the card can't share textures
+	kept    []*mfOnCard // free
+	loader  mfRing      // for frames whose samples are asked for
+	plain   int         // so many of the next pictures go to ordinary memory
+	refused error       // why the card can't share textures
 
 	// What calls point to, in one place in memory.
 	arg struct {

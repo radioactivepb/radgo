@@ -79,6 +79,9 @@ func testShareSystem(t *testing.T, name string, d *sharing, inner *noRead, c, e 
 	var uploaded []*video.Frame
 	decodeAll(t, track, packets, nil, func(f *video.Frame) { uploaded = append(uploaded, f) })
 	foreign := false
+	why := "nothing was said" // Windows says it
+	note := func(s string) { why = s }
+	defer vidframe.NotKept.Store(vidframe.NotKept.Swap(&note))
 	n := 0
 	d.bytes, d.planes = 0, 0
 	info := decodeAll(t, track, packets, &decode.Options{KeepOnCard: true}, func(f *video.Frame) {
@@ -93,7 +96,7 @@ func testShareSystem(t *testing.T, name string, d *sharing, inner *noRead, c, e 
 			if !everywhere && n == 0 {
 				t.Skip("not decoded on the card")
 			}
-			t.Fatalf("%s: frame %d can't be shared", name, n)
+			t.Fatalf("%s: frame %d can't be shared: %s", name, n, why)
 		}
 		pictures := [2]*gfx.Surface{}
 		for i, x := range []*Canvas{c, e} {

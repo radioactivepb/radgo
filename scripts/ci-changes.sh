@@ -21,8 +21,9 @@
 #     workflow is tested by the workflow it changes.
 #
 # The documentation lists below are the same as the paths-ignore lists in
-# ci.yml, which skip a docs-only push before any job starts. Keep them in
-# step. If they drift, the result is still safe: either a run whose jobs
+# ci.yml, which skip a docs-only push before any job starts, except docs/:
+# it runs no tree, but ci.yml is not skipped for it, so that its invariants
+# job checks the links and names there. Keep them in step. If they drift, the result is still safe: either a run whose jobs
 # all skip, or jobs that run when they need not. See ci.yml for why each
 # pattern is there and why there is no plain "**.md".
 #
@@ -68,7 +69,8 @@ radui_doc() {
 }
 
 # $1 is a path outside radlib/ and radui/. .github/ holds the GitHub
-# workflow, which Forgejo never runs (see --github above). archive/ holds
+# workflow, which Forgejo never runs (see --github above). .agent/ holds
+# the working notes and docs/ the guides. archive/ holds
 # old reviews, notes and logs (radlib/archive is a Go package; this is not
 # it).
 root_doc() {
@@ -80,7 +82,7 @@ root_doc() {
 	.github/*) [ "$github" = false ] && return 0 ;;
 	esac
 	case $1 in
-	LICENSE | LICENSES/* | NOTICE | archive/*) return 0 ;;
+	LICENSE | LICENSES/* | NOTICE | archive/* | .agent/* | docs/*) return 0 ;;
 	release/*.md | team/*.md) return 0 ;;
 	esac
 	return 1

@@ -60,7 +60,7 @@ The API is the same as RadLib and RadUI v2 apart from the import paths. Apps tha
 - [docs/desktop-tasks.md](docs/desktop-tasks.md): what a desktop app gets ready-made, by task: build an editor, show searchable data, keep settings, run background work, test without a screen.
 - [docs/cookbook.md](docs/cookbook.md): start here to find how to do something; tasks and their other names, mapped to packages and runnable examples.
 - [radlib/docs/PACKAGES.md](radlib/docs/PACKAGES.md) and [radui/docs/PACKAGES.md](radui/docs/PACKAGES.md): one line per package.
-- [docs/apps.md](docs/apps.md): how to lay out, run and test an app. [docs/library-first.md](docs/library-first.md): what belongs in radgo. [docs/discovery.md](docs/discovery.md): how much reading it takes to find things.
+- [docs/apps.md](docs/apps.md): how to lay out, run and test an app. [docs/library-first.md](docs/library-first.md): what belongs in radgo.
 - [Testing offline](docs/testing-offline.md): local sockets, headless tests and interpreting skips.
 - [llms.txt](llms.txt) and [the API index](docs/api/packages.md): every public package, and a search (`go run ./internal/apiindex -q "play sound"`)
 - [radlib/README.md](radlib/README.md): every RadLib package, with examples, limits, known gaps and testing.

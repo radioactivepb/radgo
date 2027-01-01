@@ -215,12 +215,9 @@ func (a *AsyncImage) want() {
 				a.accessChanged()
 				return
 			}
-			a.err, a.failW, a.failH, a.retryAt = err, w, h, time.Time{}
-			if f, ok := c.resting(src); ok {
-				a.retryAt = f.until
-				if r := a.Root(); r != nil {
-					r.After(f.until.Sub(c.now()), a.Invalidate)
-				}
+			a.err, a.failW, a.failH, a.retryAt = err, w, h, c.retryAt(src)
+			if r := a.Root(); r != nil && !a.retryAt.IsZero() {
+				r.After(a.retryAt.Sub(c.now()), a.Invalidate)
 			}
 		} else {
 			a.pic, a.picW, a.picH = got, w, h

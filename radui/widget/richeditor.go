@@ -806,6 +806,33 @@ func (e *RichEditor) CanUndo() bool { return e.area.CanUndo() }
 // CanRedo reports whether there is a change to redo.
 func (e *RichEditor) CanRedo() bool { return e.area.CanRedo() }
 
+// MarkSaved marks the content as saved: call it after saving or loading the
+// document, or let a DocumentController do so (DocumentController.SetEditor).
+// Modified then reports false until the text or a format changes, and again
+// when undo or redo brings this state back. Typing that follows is an undo
+// step of its own. OnChange is not called.
+//
+// Experimental: new in 1.4.
+func (e *RichEditor) MarkSaved() { e.area.MarkSaved() }
+
+// Modified reports whether the content is in another state than MarkSaved
+// marked last; a new, empty editor is not modified, and SetMarkdown and
+// SetBlocks make it so until the next MarkSaved. It follows the undo history
+// rather than comparing the content, as TextArea.Modified does.
+//
+// Experimental: new in 1.4.
+func (e *RichEditor) Modified() bool { return e.area.Modified() }
+
+// WatchModified calls f with Modified's new value whenever it changes, by
+// an edit, a format, undo or redo, SetMarkdown, SetBlocks or MarkSaved,
+// until cancel is called. f runs before OnChange and must not change the
+// content.
+//
+// Experimental: new in 1.4.
+func (e *RichEditor) WatchModified(f func(modified bool)) (cancel func()) {
+	return e.area.WatchModified(f)
+}
+
 // SetReadOnly makes the editor read-only, or editable again.
 func (e *RichEditor) SetReadOnly(ro bool) {
 	e.area.SetReadOnly(ro)

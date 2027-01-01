@@ -536,8 +536,8 @@ func (s *Sender) Connect(ctx context.Context, d Device, opt *ConnectOptions) (*S
 		return nil, ErrClosed
 	}
 	s.speakers[sp] = struct{}{}
+	sp.start() // before a Close can find it
 	s.mu.Unlock()
-	sp.start()
 	return sp, nil
 }
 

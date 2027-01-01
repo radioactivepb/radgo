@@ -1,6 +1,6 @@
 // Parts of this file are translated to Go and changed from src/ap2_client.c of
 // airplay-cli, Copyright (C) 2024-2026 Music Assistant Contributors,
-// Apache-2.0. See NOTICE, section 27.
+// Apache-2.0. See NOTICE, section 30.
 
 package airplay
 
@@ -672,7 +672,7 @@ func (sp *Speaker) close() (first bool) {
 func (sp *Speaker) hangUp() {
 	sp.stop()
 	if sp.clock != nil {
-		sp.clock.remove(sp.addr)
+		sp.clock.remove(sp.addr, &sp.clockAsks)
 	}
 	sp.c.close()
 	for _, u := range []*net.UDPConn{sp.audio, sp.ctl, sp.timing} {

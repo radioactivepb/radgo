@@ -97,3 +97,14 @@ With read-only or snapshot access, report evidence limits and provide a
 concise copyable checkpoint for `.agent/HANDOFF.md` when there is new
 information. Label it unsaved. Never claim an unverified write or sync.
 <!-- rad-context:end -->
+
+## radgo
+
+- One writer per working tree: give each worker or agent its own
+  `git worktree`. Before editing after a switch between tools or providers,
+  check `git status` and `git diff`; uncommitted work belongs to its writer.
+- Claude Code reads this file through `CLAUDE.md`, Gemini through
+  `GEMINI.md`, Codex reads it directly. Put shared rules here only.
+- Before adding code for an app's need, follow
+  [library first](docs/library-first.md). To find what exists, start at the
+  [cookbook](docs/cookbook.md).

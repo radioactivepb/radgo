@@ -108,6 +108,13 @@ const (
     // container keeps one apart, otherwise nil.
     CodecMPEG1 = "mpeg1"
     CodecMPEG2 = "mpeg2"
+    // CodecMPEG4 is MPEG-4 Part 2 video, which DivX and Xvid write. A packet
+    // is a picture with its start codes and the headers that come before it,
+    // or several. CodecPrivate is the headers where the container keeps them
+    // apart, otherwise nil.
+    //
+    // Experimental: new in 1.4.
+    CodecMPEG4 = "mpeg4"
 )
 ```
 

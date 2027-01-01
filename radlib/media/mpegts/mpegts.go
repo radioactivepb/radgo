@@ -34,6 +34,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media/internal/annexb"
 	"git.radon.win/radon/radgo/radlib/media/internal/frames"
 	"git.radon.win/radon/radgo/radlib/media/internal/mpegvideo"
+	"git.radon.win/radon/radgo/radlib/media/internal/vfw"
 )
 
 // Errors the reader returns, possibly wrapped.
@@ -518,7 +519,8 @@ func (rd *Reader) flush(s *stream) {
 		rd.sounds(s, frames.AC3, data, pts, timed)
 		return
 	}
-	rd.queue = append(rd.queue, media.Packet{Track: id, PTS: pts, DTS: dts, Key: true, Pos: s.pesPos, Data: bytes.Clone(data)})
+	key := rd.tracks[s.idx].Codec != media.CodecMPEG4 || vfw.KeyMPEG4(data)
+	rd.queue = append(rd.queue, media.Packet{Track: id, PTS: pts, DTS: dts, Key: key, Pos: s.pesPos, Data: bytes.Clone(data)})
 }
 
 // mpegPictures takes a PES packet of MPEG-1 or MPEG-2 video. Its times are

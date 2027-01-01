@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/avi"
 	"git.radon.win/radon/radgo/radlib/media/matroska"
 	"git.radon.win/radon/radgo/radlib/media/mp4"
 	"git.radon.win/radon/radgo/radlib/video"
@@ -59,6 +60,8 @@ var clips = []clip{
 	{name: "mpeg2.mkv", bits: 8, size: fixed(160, 96)},
 	{name: "mpeg2-tv.mp4", bits: 8, size: fixed(160, 96)},
 	{name: "mpeg1.mkv", bits: 8, size: fixed(150, 98)},
+	{name: "mpeg4.mp4", bits: 8, size: fixed(150, 98)},
+	{name: "mpeg4.mkv", bits: 8, size: fixed(160, 96)},
 }
 
 // file is a clip read into memory.
@@ -79,6 +82,8 @@ func load(t testing.TB, c clip) *file {
 	var r media.Demuxer
 	if strings.HasSuffix(c.name, ".mp4") {
 		r, err = mp4.NewReader(bytes.NewReader(data))
+	} else if strings.HasSuffix(c.name, ".avi") {
+		r, err = avi.NewReader(bytes.NewReader(data))
 	} else {
 		r, err = matroska.NewReader(bytes.NewReader(data))
 	}

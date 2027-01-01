@@ -3,6 +3,8 @@ package mpeg2
 import (
 	"cmp"
 	"slices"
+
+	"git.radon.win/radon/radgo/radlib/video/internal/mpegdct"
 )
 
 // coded is a picture of the stream: a frame or a field.
@@ -133,8 +135,7 @@ type slice struct {
 	// vectors are those that the next ones are predicted from: the first and
 	// the second, each forward and backward, horizontal and vertical.
 	vectors [2][2][2]int32
-	block   [64]int32 // coefficients, with rows and columns exchanged
-	samples [64]int32 // block after its transform
+	block   mpegdct.Block
 
 	// Of the last macroblock, for those that are skipped after it.
 	last uint8
@@ -306,7 +307,7 @@ func (s *slice) macroblock() bool {
 			return false
 		}
 		dst, stride := s.blockAt(i, fieldDCT)
-		s.residual(dst, stride, rows, true)
+		s.block.Residual(dst, stride, rows, true)
 	}
 	return true
 }
@@ -319,7 +320,7 @@ func (s *slice) intra(fieldDCT bool) bool {
 			return false
 		}
 		dst, stride := s.blockAt(i, fieldDCT)
-		s.residual(dst, stride, rows, false)
+		s.block.Residual(dst, stride, rows, false)
 	}
 	return s.typ != pictureD || s.bits.flag()
 }

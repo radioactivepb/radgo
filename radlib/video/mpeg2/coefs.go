@@ -32,7 +32,7 @@ func (s *slice) intraCoefs(i int) (uint8, bool) {
 	}
 	s.dc[p] += diff
 	dc := s.dc[p] << (3 - s.dcPrecision)
-	s.block[0] = dc
+	s.block.Coefs[0] = dc
 	if s.typ == pictureD {
 		return 1, true
 	}
@@ -62,7 +62,7 @@ func (s *slice) interCoefs(i int) (uint8, bool) {
 		v = min(v, 2047)
 	}
 	b.skip(2)
-	s.block[0] = v
+	s.block.Coefs[0] = v
 	return s.coefs(0, uint32(v), &s.matrices[matrix], &s.tables.coefs[0], 1)
 }
 
@@ -110,7 +110,7 @@ func (s *slice) coefs(n int, sum uint32, matrix *[64]uint8, table *coefTable, in
 				level = (level ^ sign) - sign
 			}
 			if !ok || n > 63 || level == 0 {
-				s.block = [64]int32{}
+				s.block.Coefs = [64]int32{}
 				return 0, false
 			}
 		}
@@ -121,13 +121,13 @@ func (s *slice) coefs(n int, sum uint32, matrix *[64]uint8, table *coefTable, in
 		v = min(v, 2047-sign)
 		sum ^= uint32(v)
 		pos := scan[n]
-		s.block[pos&63] = (v ^ sign) - sign
+		s.block.Coefs[pos&63] = (v ^ sign) - sign
 		rows |= 1 << (pos & 7)
 	}
 	s.bits = b
 	if !mpeg1 && sum&1 == 0 {
 		// So that all decoders round the same way (7.4.4).
-		s.block[63] ^= 1
+		s.block.Coefs[63] ^= 1
 		rows |= 1 << 7
 	}
 	return rows, true

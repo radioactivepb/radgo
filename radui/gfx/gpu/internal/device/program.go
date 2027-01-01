@@ -162,6 +162,17 @@ func (m *Making) Timed(d time.Duration) {
 	m.timing = 0
 }
 
+// Ticks returns how long a run took by a clock of the card's, a tick of which
+// has so many nanoseconds. What is over within a tick took one, since zero would
+// say that nobody knows; and so does zero for a time that can't be.
+func Ticks(n uint64, tick float64) time.Duration {
+	t := float64(max(n, 1)) * tick
+	if t > float64(time.Minute) {
+		return 0
+	}
+	return max(time.Duration(t), 1)
+}
+
 // SetTook is for a program that another process has timed.
 func (m *Making) SetTook(d time.Duration, pixels int) {
 	m.mu.Lock()

@@ -100,7 +100,8 @@ func (q *plane) fillRow(dst []uint16, y int, bits uint) {
 func fill[T byte | uint16](dst []uint16, a, b, c, d, e, g, h []T, most int32, down uint) {
 	n := len(dst)
 	a, b, c, d, e, g, h = a[:n], b[:n], c[:n], d[:n], e[:n], g[:n], h[:n]
-	most <<= 4
+	// What is above the samples of 12 bits has to stay within 16 as well.
+	most = min(most<<4, (1<<16-1)<<down)
 	for x := range dst {
 		v := 9*(int32(a[x])+int32(b[x])) - int32(c[x]) - int32(d[x]) + 4*int32(e[x]) - 2*(int32(g[x])+int32(h[x]))
 		dst[x] = uint16(min(max(v, 0), most) >> down)

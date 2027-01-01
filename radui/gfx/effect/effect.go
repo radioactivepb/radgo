@@ -68,10 +68,13 @@ type Effect struct {
 	clicked bool // it went down since the last frame
 	touched bool // it has ever been down
 	pace    pace
-	cost    cost         // of the processor
-	shown   *gfx.Surface // the last layer's picture
-	changes int          // of the images, counted
-	card    *card        // nil on a canvas without one
+	cost    cost      // of the processor
+	again   time.Time // not before this does the processor try another frame
+
+	patience time.Duration // see there; 0 at first
+	shown    *gfx.Surface  // the last layer's picture
+	changes  int           // of the images, counted
+	card     *card         // nil on a canvas without one
 }
 
 // picture is one that the app has set.
@@ -341,7 +344,9 @@ func (e *Effect) Release() {
 // Draw shows the effect in a rectangle. After a [Effect.Step] it draws the next
 // frame first. On the canvas of a window with a gpu renderer the graphics card
 // does that, elsewhere the processor: in fewer pixels than the rectangle has,
-// if they would take too long, and scaled up.
+// if they would take too long, and scaled up. A program can be too much for the
+// processor even then. The effect then stands still, and tries again every few
+// seconds.
 //
 // An effect that is drawn in another window begins anew there.
 func (e *Effect) Draw(c gfx.Canvas, dst gfx.Rect) {
@@ -362,17 +367,47 @@ func (e *Effect) Draw(c gfx.Canvas, dst gfx.Rect) {
 		e.drawAside(c, size, dst)
 		return
 	}
-	if e.due || e.shown == nil {
+	if (e.due || e.shown == nil) && !time.Now().Before(e.again) {
 		e.renderAtPace(size)
 	}
-	c.DrawImage(e.shown, dst)
+	if e.shown != nil {
+		c.DrawImage(e.shown, dst)
+	}
 }
 
+// The processor works on a frame for so many times shade.Budget before it gives
+// that up: the app stands still meanwhile, and what a program costs can change
+// from one frame to the next, from nothing to a minute. Each time that there is
+// no smaller size to try, the next frame gets twice as long, up to the most.
+const (
+	patience     = 32
+	patienceMost = 4 * patience
+)
+
+// renderAtPace draws the next frame, or leaves all as it is if that takes too
+// long.
 func (e *Effect) renderAtPace(size image.Point) {
-	small := e.pace.size(size, e.pixels, func(s image.Point) time.Duration { return e.cost.of(e.pixels(s)) })
-	start := time.Now()
-	e.render(small)
-	e.cost.took(time.Since(start), e.pixels(small))
+	var last image.Point
+	e.patience = max(e.patience, patience)
+	for {
+		small := e.pace.size(size, e.pixels, func(s image.Point) time.Duration { return e.cost.of(e.pixels(s)) })
+		start := time.Now()
+		if small == last {
+			e.again = start.Add(10 * e.patience * shade.Budget)
+			e.patience = min(2*e.patience, patienceMost)
+			return
+		}
+		n, ok := e.render(small, start.Add(e.patience*shade.Budget))
+		if ok {
+			d := time.Since(start)
+			if e.cost.took(d, n); e.pace.step > usual {
+				e.again = start.Add(2 * d) // the app has other work too
+			}
+			return
+		}
+		e.cost.tooLong(time.Since(start), n)
+		last = small
+	}
 }
 
 // Render draws the next frame in exactly w by h pixels, however long that
@@ -384,6 +419,6 @@ func (e *Effect) Render(w, h int) *gfx.Surface {
 		return nil
 	}
 	e.leaveCard()
-	e.render(image.Pt(w, h))
+	e.render(image.Pt(w, h), time.Time{})
 	return e.shown
 }

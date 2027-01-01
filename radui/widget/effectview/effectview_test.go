@@ -129,6 +129,19 @@ func TestMouse(t *testing.T) {
 	}
 }
 
+// A press that is called off doesn't go on for the effect.
+func TestMouseCancel(t *testing.T) {
+	h, v, _ := open(t)
+	v.Mouse = true
+	h.MouseDown(window.ButtonLeft, 60, 30)
+	v.Event(&widget.PointerEvent{Kind: widget.PointerCancel})
+	h.Move(40, 30)
+	h.Advance(50 * time.Millisecond)
+	if b := h.Pixel(40, 30).B; b != 0 {
+		t.Errorf("still pressed at %d", b)
+	}
+}
+
 func TestSetEffect(t *testing.T) {
 	h, v, asked := open(t)
 	h.Advance(time.Second / 2)

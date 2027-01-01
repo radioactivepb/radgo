@@ -63,7 +63,11 @@ func (d *Device) NewProgram(code []byte, f device.Format) (device.Program, error
 	}
 	p := &program{d: d, format: f, Making: device.NewMaking()}
 	go func() {
-		cache, err := d.maker.make(code, f)
+		cache, err := d.maker.make(code, f, func() bool {
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			return !p.freed
+		})
 		if err == nil {
 			err = p.take(code, cache)
 		}
@@ -72,13 +76,15 @@ func (d *Device) NewProgram(code []byte, f device.Format) (device.Program, error
 	return p, nil
 }
 
+var errFreed = errors.New("vulkan: the program was freed")
+
 // take makes the pipeline from what the maker's driver said.
 func (p *program) take(code, cache []byte) error {
 	d := p.d
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if p.freed {
-		return errors.New("vulkan: the program was freed")
+		return errFreed
 	}
 	if err := d.Err(); err != nil {
 		return err
@@ -242,11 +248,17 @@ const (
 	makingTime = 30 * time.Second
 )
 
-func (m *maker) make(code []byte, f device.Format) ([]byte, error) {
+// make makes a program when those before it are done, if it is still wanted
+// then, and returns the data of its cache. Who tries out one effect after the
+// other shouldn't have to wait for all of them.
+func (m *maker) make(code []byte, f device.Format, wanted func() bool) ([]byte, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed.Load() {
 		return nil, errClosed
+	}
+	if !wanted() {
+		return nil, errFreed
 	}
 	if m.resting != nil {
 		m.resting.Stop()
@@ -389,9 +401,8 @@ func (d *Device) readTimes(done uint64) error {
 		return err
 	}
 	for _, a := range list {
-		ticks := (a.times[1] - a.times[0]) & d.timeMask
-		took := time.Duration(float64(ticks) * float64(d.tick))
-		if a.said.Int32() != 0 || took > time.Minute { // not ready, or nonsense
+		took := device.Ticks((a.times[1]-a.times[0])&d.timeMask, float64(d.tick))
+		if a.said.Int32() != 0 { // not ready
 			took = 0
 		}
 		a.p.Timed(took)

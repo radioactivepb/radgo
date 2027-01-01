@@ -13,9 +13,10 @@ import (
 type card struct {
 	shop    shade.Shop
 	layers  []cardLayer
-	refused bool      // the driver can't make a program
-	on      bool      // it draws the effect, not the processor any more
-	after   time.Time // when to try again after the card had no room
+	refused bool          // the driver can't make a program
+	on      bool          // it draws the effect, not the processor any more
+	after   time.Time     // when to try again after the card had no room
+	wait    time.Duration // the last time that it had none, or 0
 
 	shown  shade.Picture // of the last layer, or nil
 	images map[string]*cardImage
@@ -60,9 +61,13 @@ func (c *cardCost) took(said float64) {
 	}
 }
 
-// noRoom is how long an effect stays with the processor when the card had no
-// memory for it.
-const noRoom = 10 * time.Second
+// An effect stays with the processor for noRoom when the card had no memory for
+// it, and then for twice as long each time, up to noRoomMost: a picture can be
+// too large for the card.
+const (
+	noRoom     = 10 * time.Second
+	noRoomMost = 10 * time.Minute
+)
 
 func (e *Effect) newCard(shop shade.Shop) *card {
 	c := &card{shop: shop, images: map[string]*cardImage{}}
@@ -157,11 +162,13 @@ func (e *Effect) drawByCard(s shade.Stage, size image.Point, dst gfx.Rect) bool 
 	}
 	if e.due || c.shown == nil || !s.Good(c.shown) {
 		if err := e.renderByCard(s, size); err != nil {
-			c.on = true // so that it begins anew
-			e.leaveCard()
-			c.after = time.Now().Add(noRoom)
+			e.leaveCard()    // where it was the card's
+			c.freePictures() // where the processor goes on with its own
+			c.wait = min(max(noRoom, 2*c.wait), noRoomMost)
+			c.after = time.Now().Add(c.wait)
 			return false
 		}
+		c.wait = 0
 	}
 	s.ShowPicture(c.shown, dst)
 	return true
@@ -171,8 +178,9 @@ func (e *Effect) drawByCard(s shade.Stage, size image.Point, dst gfx.Rect) bool 
 // card's, such as for a picture of the window. The effect stays as it is.
 func (e *Effect) drawAside(c gfx.Canvas, size image.Point, dst gfx.Rect) {
 	frame, delta, due, clicked := e.frame, e.delta, e.due, e.clicked
-	e.renderAtPace(size)
-	c.DrawImage(e.shown, dst)
+	if e.renderAtPace(size); e.shown != nil {
+		c.DrawImage(e.shown, dst)
+	}
 	e.frame, e.delta, e.due, e.clicked = frame, delta, due, clicked
 	e.dropPictures()
 }
@@ -186,7 +194,8 @@ func (e *Effect) dropPictures() {
 	e.shown = nil
 }
 
-// renderByCard draws the next frame. After an error the pictures are of no use.
+// renderByCard draws the next frame. After an error the card's pictures are of
+// no use. Those of the processor stay until the card has all of its own.
 func (e *Effect) renderByCard(s shade.Stage, size image.Point) error {
 	c := e.card
 	for i := range c.layers {
@@ -236,6 +245,10 @@ func (e *Effect) renderByCard(s shade.Stage, size image.Point) error {
 		}
 	}
 	s.ScalePicture(c.shown, last)
+	if !c.on {
+		e.dropPictures()
+		c.on = true
+	}
 	e.drawn()
 	return nil
 }
@@ -259,8 +272,6 @@ func (e *Effect) takeOver(s shade.Stage) error {
 		s.FillPicture(p, l.last)
 		c.layers[i].last = p
 	}
-	e.dropPictures()
-	c.on = true
 	return nil
 }
 
@@ -347,6 +358,10 @@ func (e *Effect) cardTexture(s shade.Stage, name string) (shade.Picture, bool, e
 	}
 	t := e.images[name]
 	if t == nil {
+		if x := c.images[name]; x != nil { // it was taken away
+			x.picture.Free()
+			delete(c.images, name)
+		}
 		if c.black == nil {
 			p, err := c.shop.NewPicture(1, 1, shade.Bytes)
 			if err != nil {

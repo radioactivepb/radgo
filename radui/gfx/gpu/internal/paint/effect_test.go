@@ -361,3 +361,36 @@ func TestEffectCollected(t *testing.T) {
 	c.Clear(gfx.RGB(1, 2, 3))
 	end(t, c)
 }
+
+// A frame in 4K, with all its pixels. The time has to be well below that of a
+// frame of the display.
+func BenchmarkEffect(b *testing.B) {
+	p := New(openPrograms(b), 64<<20)
+	defer p.Close()
+	c := newCanvas(b, p, 3840, 2160)
+	defer c.Close()
+	e, err := effect.New(feedback...)
+	if err != nil {
+		b.Fatal(err)
+	}
+	draw := func() {
+		e.Step(time.Second / 60)
+		begin(b, c)
+		e.Draw(c, gfx.Rect{W: 3840, H: 2160})
+		f, err := c.End(nil)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if !f.Wait(time.Minute) {
+			b.Fatal("the card doesn't get done")
+		}
+	}
+	for end := time.Now().Add(time.Minute); plates(p) == 0; draw() {
+		if time.Now().After(end) {
+			b.Fatal("the card doesn't draw the effect")
+		}
+	}
+	for b.Loop() {
+		draw()
+	}
+}

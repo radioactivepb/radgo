@@ -178,8 +178,9 @@ func (e *Effect) drawByCard(s shade.Stage, size image.Point, dst gfx.Rect) bool 
 // card's, such as for a picture of the window. The effect stays as it is.
 func (e *Effect) drawAside(c gfx.Canvas, size image.Point, dst gfx.Rect) {
 	frame, delta, due, clicked := e.frame, e.delta, e.due, e.clicked
-	e.renderAtPace(size)
-	c.DrawImage(e.shown, dst)
+	if e.renderAtPace(size); e.shown != nil {
+		c.DrawImage(e.shown, dst)
+	}
 	e.frame, e.delta, e.due, e.clicked = frame, delta, due, clicked
 	e.dropPictures()
 }

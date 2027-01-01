@@ -99,9 +99,16 @@ a rule of its own. When the size changes, the old picture is scaled: a trail
 goes on while a window is resized.
 
 `Draw` aims at 8 ms a frame (`pace` in `draw.go`). It measures the cost of a
-pixel, and chooses one of seven sizes. It gets smaller at once, and larger only
-when that fits well and a second has passed, or the picture would jump to and
-fro between two sizes.
+pixel, and chooses one of seven sizes, or for programs that take 50 ms even at
+the smallest one of three more. It gets smaller at once, and larger only when
+that fits well and a second has passed, or the picture would jump to and fro
+between two sizes.
+
+A program can cost a thousand times as much from one frame to the next, and the
+app waits for the processor. So that gives a frame up after a quarter of a
+second, and draws it smaller. What was drawn of it is forgotten: the layers
+change back. If there is no smaller size, as with a layer of a fixed one, the
+effect stands still for a few seconds before the next try.
 
 ## On the card
 

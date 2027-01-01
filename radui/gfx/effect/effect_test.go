@@ -236,7 +236,7 @@ func TestPace(t *testing.T) {
 	for _, c := range []struct {
 		cost float64 // seconds a pixel
 		want int
-	}{{1e-10, 0}, {8e-9, 2}, {1e-6, len(steps) - 1}} {
+	}{{1e-10, 0}, {8e-9, 2}, {1e-6, usual}, {1e-5, usual + 2}, {1e-3, len(steps) - 1}} {
 		var p pace
 		var k cost
 		for range 200 {
@@ -247,6 +247,64 @@ func TestPace(t *testing.T) {
 		if p.step != c.want {
 			t.Errorf("%v: step %d, not %d", c.cost, p.step, c.want)
 		}
+	}
+}
+
+// A program that suddenly does the most work there can be stops neither the app
+// nor, when it is through with it, the effect. Without a limit one frame of
+// these takes more than a minute.
+func TestTooSlow(t *testing.T) {
+	const work = `
+uniform bool heavy;
+float load(float v) {
+	if (heavy) for (int i = 0; i < 60000; i++) v = sin(v) * 1.1 + 0.3;
+	return fract(v) * 1e-9;
+}`
+	const count = `void mainImage(out vec4 c, in vec2 p) { c = texture(count, vec2(0.5)) + 1.0 / 255.0; }`
+	const show = `void mainImage(out vec4 c, in vec2 p) { c = texture(count, vec2(0.5)) + load(p.x + texture(more, vec2(0.5)).r); }`
+	const more = `void mainImage(out vec4 c, in vec2 p) { c = vec4(load(p.x)); }`
+	for name, size := range map[string]image.Point{"that can shrink": {1, 1}, "of a fixed size": {256, 256}} {
+		t.Run(name, func(t *testing.T) {
+			e := must(t, Layer{Name: "count", Source: count}, Layer{Name: "more", Source: work + more, Size: size}, Layer{Source: work + show})
+			s := gfx.NewSurface(640, 360)
+			draw := func() int {
+				t.Helper()
+				e.Step(time.Second / 60)
+				start := time.Now()
+				e.Draw(s, gfx.Rect{W: 640, H: 360})
+				if d := time.Since(start); d > 15*time.Second {
+					t.Fatalf("a frame took %v", d)
+				}
+				return int(at(s, 300, 200).R)
+			}
+			heavy := func(v float64) {
+				if err := e.Set("heavy", v); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for i := range 20 {
+				if n := draw(); n != i+1 {
+					t.Fatalf("frame %d shows %d", i+1, n)
+				}
+			}
+			heavy(1)
+			n := 20
+			for range 3 {
+				n = draw()
+			}
+			if fixed := size.X > 1; fixed && (n != 20 || e.again.IsZero()) || n < 20 {
+				t.Errorf("%d frames, next try %v", n, e.again)
+			}
+			heavy(0)
+			e.again = time.Time{}
+			for range 10 {
+				before := n
+				if n = draw(); n != before+1 {
+					t.Fatalf("%d comes after %d", n, before)
+				}
+				e.again = time.Time{}
+			}
+		})
 	}
 }
 

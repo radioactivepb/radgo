@@ -403,7 +403,7 @@ func TestPictureLimits(t *testing.T) {
 	if _, err := dec.Decode(media.Packet{Data: data}); !errors.Is(err, subtitle.ErrTooLarge) {
 		t.Errorf("many Screens: %v", err)
 	}
-	for _, codec := range []string{media.CodecText, "dvb_subtitle"} {
+	for _, codec := range []string{media.CodecText, "dvb_teletext"} {
 		if _, err := subtitle.NewPictureDecoder(media.Track{Codec: codec, Timescale: 1000}); !errors.Is(err, media.ErrUnsupported) {
 			t.Errorf("%s: %v", codec, err)
 		}

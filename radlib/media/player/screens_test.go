@@ -3,13 +3,18 @@
 package player
 
 import (
+	"bytes"
 	"fmt"
+	"io"
+	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/demux"
 	"git.radon.win/radon/radgo/radlib/media/subtitle"
 )
 
@@ -183,4 +188,36 @@ func TestPicturesHeld(t *testing.T) {
 	}
 	x.jump()
 	check(599)
+}
+
+// DVB subtitles show like other pictures, and go when their page times out.
+func TestDVBPictures(t *testing.T) {
+	data, err := os.ReadFile("../subtitle/testdata/dvb.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := demux.Open(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := newTexts(f.Tracks())
+	id := f.Tracks()[0].ID
+	for {
+		p, err := f.ReadPacket()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !x.put(p) {
+			t.Fatalf("packet at %d is not taken", p.Pos)
+		}
+	}
+	for ms, want := range map[int]string{500: "40,180 100x40", 1500: "", 2500: "40,180 100x40", 3500: ""} {
+		s, _, ok := x.screen(id, time.Duration(ms)*time.Millisecond)
+		if got := where(s); !ok || !strings.HasPrefix(got, want) || want == "" && got != "" {
+			t.Errorf("at %d ms %q, want %q", ms, got, want)
+		}
+	}
 }

@@ -6183,7 +6183,9 @@ A line longer than a few kilobytes (minified code, a data URL) is laid out in ch
 
 Find and ReplaceAll search with a regexp where the buffer keeps the text, a line at a time, so a find bar can search a large file on every keystroke without copying it; MatchStyler marks the same matches. For assistive technology the text is copied once per change and a long line in view is described only where it shows.
 
-Offsets in the API are byte offsets into the UTF\-8 text. Use a CodeEditor from the UI goroutine. Make one with NewCodeEditor; the zero CodeEditor is not usable.
+Offsets in the API are byte offsets into the UTF\-8 text, not counts of characters: "é" takes two bytes or three, an emoji often more than ten. For a line and column to show people, Buffer().Snapshot().PosUnits(offset, buffer.Graphemes) counts what a reader sees as characters, both from zero, and OffsetUnits goes back. Column of the same Snapshot counts the cells of a monospace grid instead, with tabs and wide characters.
+
+Use a CodeEditor from the UI goroutine. Make one with NewCodeEditor; the zero CodeEditor is not usable.
 
 ```go
 type CodeEditor struct {
@@ -6220,7 +6222,9 @@ type CodeEditor struct {
     OnChange func()
     // OnSelect, if set, is called when the caret or selection moves,
     // with the selection's byte range (start equals end for a bare
-    // caret). Use Buffer().Pos(start) for a line and column.
+    // caret). Buffer().Pos(start) gives the line and the column in bytes;
+    // for a "Ln, Col" to show, count the column in characters with
+    // Buffer().Snapshot().PosUnits(start, buffer.Graphemes).
     OnSelect func(start, end int)
     // OnScroll, if set, is called with the new offset whenever the text
     // scrolls.
@@ -18194,6 +18198,8 @@ type SearchField struct {
     // at once when Enter is pressed or the field is cleared, and never
     // twice in a row with the same text. Changes made by SetText,
     // Replace and Clear call it too, as they call OnChange.
+    // Removing the field pauses a pending search. Its delay starts
+    // again when the field joins a root.
     OnSearch func(string)
     // Delay is how long typing must pause before OnSearch runs. Zero
     // means 250 ms; a negative delay runs it on every change.

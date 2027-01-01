@@ -16,7 +16,7 @@ Every call to Insert, Delete, Replace or SetText is one undo step. BeginGroup an
 
 ### Positions
 
-Offsets are byte offsets into UTF\-8 text. Lines are separated by '\\n'; LineEnd stops before "\\r\\n" as well, so Windows line endings need no special care. Pos gives a line and byte column, and PosUnits and OffsetUnits convert columns counted in runes or UTF\-16 code units, as the Language Server Protocol uses. Column and OffsetAtColumn map to display cells for monospace layout, with tabs and wide characters.
+Offsets are byte offsets into UTF\-8 text. Lines are separated by '\\n'; LineEnd stops before "\\r\\n" as well, so Windows line endings need no special care. Pos gives a line and byte column, and PosUnits and OffsetUnits convert columns counted in runes, in UTF\-16 code units, as the Language Server Protocol uses, or in grapheme clusters, the characters a reader sees. Column and OffsetAtColumn map to display cells for monospace layout, with tabs and wide characters.
 
 NextGrapheme, PrevGrapheme, NextWord, PrevWord and WordAt implement cursor movement and double\-click selection by UAX \#29 boundaries.
 
@@ -1243,7 +1243,7 @@ OffsetAtColumn returns the offset in line closest to display column col (as Colu
 func (s Snapshot) OffsetUnits(p Pos, u Unit) int
 ```
 
-OffsetUnits is Offset with p.Col counted in u. A column that falls inside a UTF\-16 surrogate pair rounds down to the start of the rune.
+OffsetUnits is Offset with p.Col counted in u. A column that falls inside a UTF\-16 surrogate pair rounds down to the start of the rune. The offset of a Graphemes column is always the start of a cluster or the end of the line.
 
 <a name="Snapshot.Pos"></a>
 ### func (Snapshot) Pos
@@ -1261,7 +1261,7 @@ Pos returns the line and byte column of off.
 func (s Snapshot) PosUnits(off int, u Unit) Pos
 ```
 
-PosUnits is Pos with the column counted in u. A column in the middle of an invalid UTF\-8 sequence counts each byte as one rune (U\+FFFD).
+PosUnits is Pos with the column counted in u. A column in the middle of an invalid UTF\-8 sequence counts each byte as one rune (U\+FFFD). With Graphemes, an offset inside a cluster gives the cluster's own column, and one between "\\r" and "\\n" gives the column of the line's end.
 
 <details><summary>Example</summary>
 <p>
@@ -1289,6 +1289,40 @@ func main() {
 
 ```
 {0 9} {0 7}
+```
+
+</p>
+</details>
+
+<details><summary>Example (Graphemes)</summary>
+<p>
+
+
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/text/buffer"
+)
+
+func main() {
+	// A status bar counts what the reader sees as characters, from one.
+	s := buffer.NewString("first\ncafe\u0301 👩‍🚀 ok").Snapshot()
+	off := s.Index([]byte("ok"), 0)
+	p := s.PosUnits(off, buffer.Graphemes)
+	fmt.Printf("Ln %d, Col %d\n", p.Line+1, p.Col+1)
+	fmt.Println(s.Pos(off).Col, "bytes;", s.OffsetUnits(p, buffer.Graphemes) == off)
+}
+```
+
+#### Output
+
+```
+Ln 2, Col 8
+19 bytes; true
 ```
 
 </p>
@@ -1418,6 +1452,12 @@ const (
     Bytes Unit = iota // UTF-8 bytes
     Runes             // Unicode code points
     UTF16             // UTF-16 code units, as the Language Server Protocol counts by default
+    // Graphemes counts grapheme clusters, what a reader sees as one
+    // character (UAX #29): a letter with its accents, an emoji sequence, a
+    // tab. It is the column to show people.
+    //
+    // Experimental: new in 1.4.
+    Graphemes
 )
 ```
 

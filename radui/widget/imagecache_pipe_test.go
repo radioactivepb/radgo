@@ -23,7 +23,7 @@ func TestImageCachePipe(t *testing.T) {
 	if _, err := c.Load(ctx, p, 0, 0); err == nil || ctx.Err() != nil {
 		t.Fatalf("Load: %v, want an error at once", err)
 	}
-	if n := len(c.decoding); n != 0 {
+	if n := maxImageLoads() - c.queue.free; n != 0 {
 		t.Errorf("%d loading slots still taken", n)
 	}
 }

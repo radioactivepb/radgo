@@ -130,7 +130,7 @@ Widgets, Roots and Themes are not safe for concurrent use. Create, read and chan
 
 Every callback the package makes runs on that goroutine, from Handle or Frame: the On... fields, hooks such as List.Text or DocView.Custom, Layer.Dismiss, and the functions given to Root.After, Root.Animate and Root.Post. A callback may change any widget directly.
 
-From any other goroutine (a file watcher, a network reply, a tray callback), hand work back with Root.Post, which runs a function on the UI goroutine at the Root's next Frame and wakes the loop, or post an event of your own with window.App.Post, which reaches Root.OnEvent. These two, Value.PostSet, Task.Cancel, Task.Done and Access.Err are the only calls that are safe from other goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine. Slow work (loading a file, highlighting a large document) belongs on another goroutine, with the result posted back: while a callback runs, the window does not repaint. Root.Go does that for you: it runs a function on its own goroutine with a context that closing the window cancels, delivers its progress reports and its end on the UI goroutine, and a TaskView shows one or more such tasks with a progress bar and a Cancel button. For pictures, AsyncImage loads in the background with Root.Go, from an ImageCache (whose methods are also safe from any goroutine) that downsamples and keeps them.
+From any other goroutine (a file watcher, a network reply, a tray callback), hand work back with Root.Post, which runs a function on the UI goroutine at the Root's next Frame and wakes the loop, or post an event of your own with window.App.Post, which reaches Root.OnEvent. These two, Value.PostSet, Task.Cancel, Task.Done and Access.Err are the only calls that are safe from other goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine. Slow work (loading a file, highlighting a large document) belongs on another goroutine, with the result posted back: while a callback runs, the window does not repaint. Root.Go does that for you: it runs a function on its own goroutine with a context that closing the window cancels, delivers its progress reports and its end on the UI goroutine, and a TaskView shows one or more such tasks with a progress bar and a Cancel button. For pictures, AsyncImage loads in the background with Root.Go, from an ImageCache (whose methods are also safe from any goroutine) that downsamples and keeps them; it loads the newest first, and ImageCacheOptions has it try again after failures that may pass and keep downloads on disk.
 
 ### Data binding
 
@@ -1813,6 +1813,21 @@ const (
     // DefaultImageCacheBytes is how many bytes of decoded pictures an
     // ImageCache keeps (4 bytes a pixel).
     DefaultImageCacheBytes = 128 << 20
+    // DefaultImageDiskBytes is how many bytes of encoded pictures an
+    // ImageCache keeps in ImageCacheOptions.DiskDir.
+    //
+    // Experimental: may change before it is stable.
+    DefaultImageDiskBytes = 256 << 20
+    // DefaultImageRetries is how many times an ImageCache tries again
+    // after a temporary failure (ImageCacheOptions.Temporary).
+    //
+    // Experimental: may change before it is stable.
+    DefaultImageRetries = 3
+    // DefaultImageRetryWait is how long an ImageCache waits before the
+    // first of those tries.
+    //
+    // Experimental: may change before it is stable.
+    DefaultImageRetryWait = 2 * time.Second
 )
 ```
 
@@ -3668,7 +3683,7 @@ func main() {
 
 AsyncImage shows a picture loaded in the background from a source (a file path, or whatever its cache's Open understands): thumbnails in a file manager or gallery, chat avatars, cover art. It shows a placeholder until the picture comes, and the picture downsampled to the size it is shown at (in device pixels), from an ImageCache shared with other AsyncImages.
 
-The load starts when the image is first painted, so an image that is never on screen loads nothing, and runs as a Root.Go task (listed by Root.Tasks while it runs). It is cancelled when the image leaves the Root's tree (a List row scrolled out of view and recycled, a closed page), when SetSource changes the source, and when the window closes; the cache then stops the work if no other widget waits for the same picture. A picture already in the cache is shown at once, without a task. When the image is resized past the cache's size grid it loads the picture again at the new size, showing the old one meanwhile.
+The load starts when the image is first painted, so an image that is never on screen loads nothing, and runs as a Root.Go task (listed by Root.Tasks while it runs). It is cancelled when the image leaves the Root's tree (a List row scrolled out of view and recycled, a closed page), when SetSource changes the source, and when the window closes; the cache then stops the work if no other widget waits for the same picture. A picture already in the cache is shown at once, without a task. A load that failed is not tried again until SetSource or Reload, unless the cache's FailedRest says when; see ImageCacheOptions for the order loads run in and for retries. When the image is resized past the cache's size grid it loads the picture again at the new size, showing the old one meanwhile.
 
 An AsyncImage does not size itself from its picture, which is not known until it is loaded (and a size that changes as pictures arrive would move the layout): it measures as small as its constraints allow, so give it a size with MinW and MinH (and MaxW, MaxH), or put it where its container stretches it.
 
@@ -12104,7 +12119,7 @@ Zoom returns the picture's zoom: 1 when it is not zoomed.
 
 ImageCache loads pictures, decodes them, turns them upright by their EXIF orientation, downsamples them to the size they are shown at and keeps a bounded number in memory, for AsyncImage and DocView.LoadImageAsync. Several widgets, views and windows may share one cache; DefaultImageCache is the one AsyncImage uses unless told otherwise.
 
-It decodes PNG, JPEG and GIF, and any other format registered with image.RegisterFormat: import radlib's image/webp, image/bmp or image/tiff for those. Pictures come from untrusted files, so the encoded size and the pixel count are bounded (MaxBytes, MaxPixels) before anything is decoded, and at most min(GOMAXPROCS, 4) pictures are read and decoded at once (a slow Open, such as a download, holds one of those slots while it runs).
+It decodes PNG, JPEG and GIF, and any other format registered with image.RegisterFormat: import radlib's image/webp, image/bmp or image/tiff for those. Pictures come from untrusted files, so the encoded size and the pixel count are bounded (MaxBytes, MaxPixels) before anything is decoded, and at most min(GOMAXPROCS, 4) pictures are read and decoded at once (ImageCacheOptions.MaxLoads; a slow Open, such as a download, holds one of those slots while it runs). Those waiting for a slot go newest first: the picture asked for last is loaded next, so the rows in view come before those scrolled past.
 
 Its methods may be called from any goroutine. Make one with NewImageCache; the zero ImageCache is not usable.
 
@@ -12161,6 +12176,118 @@ func main() {
 
 ```
 128x64, 32768 bytes cached
+```
+
+</p>
+</details>
+
+<details><summary>Example (Disk)</summary>
+<p>
+
+Cover art from a server: Open sends the app's own User\-Agent and says which failures may pass, and the downloads are kept on disk under the address without its signature, so that the next start fetches nothing.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/png"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/net/retry"
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	var requests int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		fmt.Printf("server: %s from %s\n", r.URL.Path, r.UserAgent())
+		png.Encode(w, image.NewGray(image.Rect(0, 0, 300, 300)))
+	}))
+	defer server.Close()
+
+	// An app would use a folder under os.UserCacheDir.
+	dir, err := os.MkdirTemp("", "covers")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+
+	options := &widget.ImageCacheOptions{
+		Open: func(ctx context.Context, src any) (io.ReadCloser, error) {
+			address, ok := src.(string)
+			if !ok {
+				return nil, widget.ErrImageSource
+			}
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+			if err != nil {
+				return nil, err
+			}
+			req.Header.Set("User-Agent", "ExamplePlayer/1.0")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				return nil, err
+			}
+			if resp.StatusCode == http.StatusOK {
+				return resp.Body, nil
+			}
+			resp.Body.Close()
+			if err := retry.ResponseError(resp); err != nil {
+				return nil, err // 429, 503 and the like
+			}
+			return nil, fmt.Errorf("cover: %s", resp.Status)
+		},
+		Temporary: func(err error) bool {
+			var status *retry.StatusError
+			var network *net.OpError
+			return errors.As(err, &status) || errors.As(err, &network) ||
+				errors.Is(err, io.ErrUnexpectedEOF)
+		},
+		MaxLoads:   6,
+		MaxQueued:  120,
+		FailedRest: time.Minute,
+		DiskDir:    dir,
+		DiskKey: func(src any) string {
+			u, err := url.Parse(src.(string))
+			if err != nil {
+				return ""
+			}
+			u.RawQuery = "" // the signature changes each time
+			return u.String()
+		},
+	}
+
+	// Two caches stand for two runs of the app.
+	for _, signature := range []string{"?sig=monday", "?sig=tuesday"} {
+		cache := widget.NewImageCache(options)
+		cover, err := cache.Load(context.Background(), server.URL+"/cover.png"+signature, 64, 64)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("%dx%d\n", cover.W, cover.H)
+	}
+	fmt.Println("requests:", requests)
+}
+```
+
+#### Output
+
+```
+server: /cover.png from ExamplePlayer/1.0
+64x64
+64x64
+requests: 1
 ```
 
 </p>
@@ -12262,7 +12389,7 @@ func (c *ImageCache) Load(ctx context.Context, src any, w, h int) (*gfx.Surface,
 
 Load returns the picture of src, upright, downsampled so that it covers w×h device pixels (keeping its aspect; it is never enlarged), from the cache or else by opening and decoding it. A w or h of 0 or less means full size. The size asked for is rounded up to a grid of a few pixels, so the picture may be a little larger than w×h.
 
-Calls for the same source and size share one load: each caller stops waiting when its own ctx is done, and the load is cancelled when no caller waits any more. Errors are not cached: the next Load tries again.
+Calls for the same source and size share one load: each caller stops waiting when its own ctx is done, and the load is cancelled when no caller waits any more. Errors are not cached, so the next Load tries again, unless ImageCacheOptions.FailedRest says to remember them.
 
 src must be usable as a map key (a string, a struct of strings, a pointer). The surface returned is shared with the cache and with other callers: do not change it.
 
@@ -12286,7 +12413,7 @@ view.LoadImageAsync = cache.LoadAsync
 func (c *ImageCache) Purge()
 ```
 
-Purge empties the cache. Loads running finish as after a Remove.
+Purge empties the cache in memory and forgets failures; DiskDir keeps its files. Loads running finish as after a Remove.
 
 <a name="ImageCache.Remove"></a>
 ### func (\*ImageCache) Remove
@@ -12295,7 +12422,7 @@ Purge empties the cache. Loads running finish as after a Remove.
 func (c *ImageCache) Remove(src any)
 ```
 
-Remove drops every size of src from the cache, for a file that changed. A load running for it still finishes for those waiting on it, but its picture is not kept, and a later Load starts anew.
+Remove drops every size of src from the cache, and what DiskDir keeps of it, for a file that changed. A load running for it still finishes for those waiting on it, but its picture is not kept, and a later Load starts anew.
 
 <a name="ImageCacheOptions"></a>
 ## type ImageCacheOptions
@@ -12311,7 +12438,8 @@ type ImageCacheOptions struct {
     // device, which could keep it waiting) and refuses others with
     // ErrImageSource. ImageCache has no HTTP client of its own, to keep
     // net/http out of apps that show only local pictures; an Open that
-    // fetches with http.NewRequestWithContext is a few lines.
+    // fetches with http.NewRequestWithContext is a few lines, and sets
+    // what the request says about the app, such as its User-Agent.
     Open func(ctx context.Context, src any) (io.ReadCloser, error)
     // MaxBytes bounds the encoded bytes read from one source; 0 or negative
     // means DefaultImageMaxBytes. A longer source fails with an error
@@ -12326,6 +12454,75 @@ type ImageCacheOptions struct {
     // used go first. A picture larger than the whole bound is returned but
     // not kept.
     MaxCacheBytes int64
+    // MaxLoads is how many pictures are read and decoded at once; 0 or
+    // negative means min(GOMAXPROCS, 4). Each holds up to MaxBytes of
+    // encoded data and MaxPixels of decoded pixels.
+    //
+    // Experimental: may change before it is stable.
+    MaxLoads int
+    // MaxQueued, if positive, bounds how many AsyncImages' loads wait
+    // for one of the MaxLoads slots. The load asked for longest ago is
+    // dropped, and its AsyncImage asks again when it is next painted,
+    // so a fast scroll through a long list does not leave a long queue
+    // behind. 0 or negative means no bound. Load and LoadAsync are never
+    // dropped and do not count.
+    //
+    // Experimental: may change before it is stable.
+    MaxQueued int
+    // Temporary, if set, says whether a failure of Open, or of reading
+    // what it returned, may pass: a network error, an HTTP 429 or 503.
+    // Such a load is tried again, Retries times, after waits that start
+    // at RetryWait and double each time, up to a minute. The load holds
+    // no slot while it waits, and its callers go on waiting. Nil means
+    // no failure is tried again. It is called on a background
+    // goroutine.
+    //
+    // Experimental: may change before it is stable.
+    Temporary func(err error) bool
+    // Retries is how many times a temporary failure is tried again; 0
+    // means DefaultImageRetries, negative none.
+    //
+    // Experimental: may change before it is stable.
+    Retries int
+    // RetryWait is the wait before the first of those tries; 0 or
+    // negative means DefaultImageRetryWait.
+    //
+    // Experimental: may change before it is stable.
+    RetryWait time.Duration
+    // FailedRest, if positive, is how long a source that failed (and
+    // was not, or no longer, tried again) rests: Load returns the same
+    // error without calling Open, and an AsyncImage showing it asks
+    // again once the time has passed. Remove and Purge end the rest. 0
+    // or negative means failures are not remembered.
+    //
+    // Experimental: may change before it is stable.
+    FailedRest time.Duration
+    // DiskDir, if not empty, is a directory where the encoded pictures
+    // that Open returned are kept, so that they are not fetched again
+    // after a restart. Only pictures that decoded are kept. A kept
+    // picture is used without asking Open, however old it is: Remove
+    // drops one, and a DiskKey that includes a version tells new from
+    // old. Give it a directory of its own, such as one under
+    // os.UserCacheDir; one process should use it at a time. It is
+    // ignored when Open is nil, as files are on disk already.
+    //
+    // Experimental: may change before it is stable.
+    DiskDir string
+    // MaxDiskBytes bounds the files in DiskDir; 0 or negative means
+    // DefaultImageDiskBytes. The least recently used go first, and a
+    // picture over an eighth of it is not kept.
+    //
+    // Experimental: may change before it is stable.
+    MaxDiskBytes int64
+    // DiskKey, if set, names a source in DiskDir; "" means the source
+    // is not kept. Use it to leave out the parts of a signed address
+    // that change each time, or to keep sources that are not strings.
+    // Nil keeps string sources under the string itself and no others.
+    // The directory holds only a hash of the name. DiskKey may be
+    // called from any goroutine.
+    //
+    // Experimental: may change before it is stable.
+    DiskKey func(src any) string
 }
 ```
 
@@ -18194,6 +18391,8 @@ type SearchField struct {
     // at once when Enter is pressed or the field is cleared, and never
     // twice in a row with the same text. Changes made by SetText,
     // Replace and Clear call it too, as they call OnChange.
+    // Removing the field pauses a pending search. Its delay starts
+    // again when the field joins a root.
     OnSearch func(string)
     // Delay is how long typing must pause before OnSearch runs. Zero
     // means 250 ms; a negative delay runs it on every change.

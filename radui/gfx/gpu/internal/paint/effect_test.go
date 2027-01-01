@@ -86,12 +86,19 @@ func (w *twin) step() {
 
 const ew, eh = 200, 120
 
-// draw draws the card's effect in a frame of its own.
+// draw draws the card's effect in a frame of its own, and waits for it as
+// windows do: a busy card would fall further and further behind otherwise.
 func (w *twin) draw(t testing.TB, c *Canvas) {
 	t.Helper()
 	begin(t, c)
 	w.card.Draw(c, gfx.Rect{X: 10, Y: 20, W: ew, H: eh})
-	end(t, c)
+	f, err := c.End(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.Wait(time.Minute) {
+		t.Fatal("the card doesn't get done")
+	}
 }
 
 // compare checks what the canvas shows against the processor's next frame.
@@ -154,7 +161,9 @@ func TestEffect(t *testing.T) {
 		for range 30 {
 			w.step()
 			w.draw(t, c)
-			w.compare(t, c, 3)
+			// Cards mix neighbouring pixels in steps of 1/256, and the
+			// trail adds that up.
+			w.compare(t, c, 6)
 		}
 		// Without a step it is the same picture.
 		before := read(t, c)

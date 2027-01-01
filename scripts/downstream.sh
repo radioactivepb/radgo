@@ -86,10 +86,11 @@ check() {
 failed=() n=0
 for dir in "$@"; do
 	n=$((n + 1))
-	if ! dir=$(cd "$dir" && pwd); then
+	if ! full=$(cd "$dir" && pwd); then
 		failed+=("$dir")
 		continue
 	fi
+	dir=$full
 	echo "== $dir"
 	# A subshell keeps one consumer's settings away from the next.
 	if ! (check "$dir" "$tmp/$n"); then failed+=("$dir"); fi

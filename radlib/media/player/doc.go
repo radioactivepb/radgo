@@ -54,9 +54,9 @@
 // is what video/decode takes on this computer. A file with a track that can't
 // be played plays without it, and Stats says why.
 //
-// Subtitles that are text, in the file or in one beside it (AddSubtitles), are
-// what Cues gives. Those that are pictures, from Blu-ray discs (PGS) and DVDs
-// (VobSub), are what Pictures gives. A View draws both.
+// Subtitles that are text are what Cues gives. Those that are pictures, from
+// Blu-ray discs (PGS) and DVDs (VobSub), are what Pictures gives. A View draws
+// both. They can be in the file or in one beside it, which AddLoaded adds.
 //
 // A file or stream on a web server is opened by package media/player/remote.
 // What is read from anywhere else goes to Open, or to New as a demuxer.

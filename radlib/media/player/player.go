@@ -149,7 +149,7 @@ type Player struct {
 	video     int     // IDs of the tracks, or Off
 	audio     int
 	subtitle  int
-	all       []media.Track // with those of AddSubtitles
+	all       []media.Track // with those of AddLoaded
 	loop      bool
 	speed     float64
 	volume    float64
@@ -1331,7 +1331,7 @@ func (p *Player) Loop() bool {
 	return p.loop
 }
 
-// Tracks returns the file's tracks and those of AddSubtitles. Do not change the
+// Tracks returns the file's tracks and those of AddLoaded. Do not change the
 // slice.
 func (p *Player) Tracks() []media.Track {
 	p.mu.Lock()

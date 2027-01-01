@@ -104,6 +104,7 @@ func loadTaps() error {
 type captureTargets struct {
 	root   int
 	parent func(pid int) int
+	reused func() bool  // root is the ID of another process by now
 	known  map[int]bool // by process ID: whether it is captured
 }
 
@@ -117,7 +118,7 @@ func (c *captureTargets) update(pids map[uint32]int) []uint32 {
 	for id, pid := range pids {
 		mine, ok := c.known[pid]
 		if !ok {
-			mine = descends(pid, c.root, c.parent)
+			mine = descends(pid, c.root, c.parent) && !c.reused()
 		}
 		known[pid] = mine
 		if mine {
@@ -167,6 +168,29 @@ func captureParent(root int) func(pid int) int {
 		}
 		return p.PPID
 	}
+}
+
+// reusedPID returns a function that reports whether pid is another process
+// than the one that runs now. A capture can outlive its program by days,
+// and must not take, and silence, the next one that gets the number.
+func reusedPID(pid int) func() bool {
+	return startedOtherThan(pid, startOf(pid))
+}
+
+func startedOtherThan(pid int, start time.Time) func() bool {
+	return func() bool {
+		now := startOf(pid)
+		return !now.IsZero() && !now.Equal(start)
+	}
+}
+
+// startOf returns when a process was started, or 0 if there is none.
+func startOf(pid int) time.Time {
+	p, err := proc.Find(pid)
+	if err != nil {
+		return time.Time{}
+	}
+	return p.Start
 }
 
 // coalition returns the resource coalition of a process, or 0. The number
@@ -233,7 +257,7 @@ func openCapture(ctx context.Context, pid int, c config, out *captureBuffer) (fu
 		return nil, err
 	}
 	b := &tapCapture{cfg: c, out: out, quit: make(chan struct{}), done: make(chan struct{}),
-		targets: captureTargets{root: pid, parent: captureParent(pid)}}
+		targets: captureTargets{root: pid, parent: captureParent(pid), reused: reusedPID(pid)}}
 	_, err := within(ctx, "capturing a program", func() (struct{}, error) { return struct{}{}, b.open() },
 		func(struct{}) { b.run.close() })
 	if err != nil {
@@ -260,7 +284,7 @@ func (b *tapCapture) loop() {
 	defer close(b.done)
 	tick := time.NewTicker(captureLook)
 	defer tick.Stop()
-	var failing time.Time // since when nothing could be opened
+	var bad outage
 	for {
 		var heard chan struct{}
 		if b.run != nil && !b.muted {
@@ -275,31 +299,47 @@ func (b *tapCapture) loop() {
 		case <-heard:
 		case <-tick.C:
 		}
+		var err error
 		if b.run != nil {
-			err := b.look()
-			if err == nil {
+			if err = b.look(); err == nil {
+				bad = outage{}
 				continue
 			}
+			b.run.close()
+			b.run = nil
 			if errors.Is(err, os.ErrPermission) {
-				b.run.close()
 				b.out.fail(err)
 				<-b.quit
 				return
 			}
 			// The sound service was started again, or the format is
 			// another one.
-			b.run.close()
-			b.run = nil
-			failing = time.Now()
 		}
-		if err := b.open(); err == nil {
-			continue
-		} else if time.Since(failing) > captureClose {
+		// A new tap is not yet an end of the outage: it has to last until
+		// it was looked at.
+		if err == nil || !bad.tooLong(time.Now()) {
+			if err = b.open(); err == nil {
+				continue
+			}
+		}
+		if bad.tooLong(time.Now()) {
 			b.out.fail(fmt.Errorf("%w: %w", ErrDeviceLost, err))
 			<-b.quit
 			return
 		}
 	}
+}
+
+// outage is a time in which no tap works. The zero value is none.
+type outage struct{ since time.Time }
+
+// tooLong notes that no tap works now, and reports whether that has gone
+// on for so long that the capture ends.
+func (o *outage) tooLong(now time.Time) bool {
+	if o.since.IsZero() {
+		o.since = now
+	}
+	return now.Sub(o.since) > captureClose
 }
 
 // look brings the tap up to date. An error says that a new one is needed.

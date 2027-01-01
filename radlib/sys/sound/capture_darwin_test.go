@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/media/audio"
@@ -18,7 +19,8 @@ import (
 // the one in between has ended.
 func TestCaptureTargets(t *testing.T) {
 	parents := map[int]int{10: 1, 11: 10, 12: 11, 20: 1}
-	c := captureTargets{root: 10, parent: func(pid int) int { return parents[pid] }}
+	reused := false
+	c := captureTargets{root: 10, parent: func(pid int) int { return parents[pid] }, reused: func() bool { return reused }}
 	if got := c.update(map[uint32]int{5: 20}); len(got) != 0 {
 		t.Errorf("another program: %v", got)
 	}
@@ -35,6 +37,41 @@ func TestCaptureTargets(t *testing.T) {
 	// started again, is another process.
 	if got := c.update(map[uint32]int{7: 20}); len(got) != 0 {
 		t.Errorf("a used object ID: %v", got)
+	}
+	// Another program got the number of the one that was captured.
+	reused = true
+	if got := c.update(map[uint32]int{8: 10, 9: 11}); len(got) != 0 {
+		t.Errorf("a used process ID: %v", got)
+	}
+}
+
+// A process ID is that of the captured program as long as the process that
+// has it was started when the program was.
+func TestReusedPID(t *testing.T) {
+	pid := os.Getpid()
+	if reusedPID(pid)() {
+		t.Error("this process is another one")
+	}
+	if !startedOtherThan(pid, startOf(pid).Add(-time.Hour))() {
+		t.Error("a process that was started later is the same")
+	}
+	if reusedPID(0x7FFFFFF0)() {
+		t.Error("nobody has the number")
+	}
+}
+
+// Taps that never last are an outage, however often one can be made.
+func TestCaptureOutage(t *testing.T) {
+	var o outage
+	now := time.Now()
+	if o.tooLong(now) || o.tooLong(now.Add(captureClose)) {
+		t.Error("too short")
+	}
+	if !o.tooLong(now.Add(captureClose + 1)) {
+		t.Error("it goes on for ever")
+	}
+	if o = (outage{}); o.tooLong(now.Add(time.Hour)) {
+		t.Error("another one starts with the time of the first")
 	}
 }
 

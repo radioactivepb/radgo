@@ -1,0 +1,130 @@
+write "\x1b[?2004h\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  for i in 1 2 3 4 5 6; do echo out$i; done\r\n\x1b[?2004l\rout1\r\nout2\r\nout3\r\nout4\r\nout5\r\nout6\r\n\x1b[?2004h\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+edit
+resize 75 20
+pty 75 20
+resize 53 16
+pty 53 16
+resize 32 12
+write "\r\x1b[K\r\x1b[A\x1b[K\r╰─ ✘ 127 ☢  echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+resize 10 8
+pty 10 8
+resize 32 12
+pty 32 12
+resize 53 16
+resize 75 20
+resize 96 24
+pty 96 24
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r╰─ ✘ 127 ☢  echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+check
+resize 89 22
+resize 81 19
+pty 81 19
+resize 73 16
+pty 73 16
+resize 65 13
+write "\r\x1b[K\r\x1b[A\x1b[K\r╰─ ✘ 127 ☢  echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+resize 57 11
+resize 49 8
+pty 49 8
+resize 41 5
+resize 33 2
+pty 33 2
+write "\r\x1b[K\r\x1b[A\x1b[K\r╰─ ✘ 127 ☢  echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+resize 41 5
+pty 41 5
+resize 49 8
+resize 57 11
+resize 65 13
+pty 65 13
+resize 73 16
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r╰─ ✘ 127 ☢  echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r╰─ ✘ 127 ☢  echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+resize 81 19
+resize 89 22
+resize 96 24
+pty 96 24
+resize 80 18
+pty 80 18
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r╰─ ✘ 127 ☢  echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+resize 63 12
+pty 63 12
+resize 46 5
+pty 46 5
+resize 63 12
+resize 80 18
+write "\r\x1b[K\r\x1b[A\x1b[K\r╰─ ✘ 127 ☢  echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+resize 96 24
+pty 96 24
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r╰─ ✘ 127 ☢  echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+check
+resize 84 22
+pty 84 22
+resize 72 20
+pty 72 20
+resize 60 17
+pty 60 17
+resize 48 15
+pty 48 15
+resize 36 12
+pty 36 12
+resize 24 10
+resize 11 7
+pty 11 7
+write "\r\x1b[K\r\x1b[A\x1b[K\r╰─ ✘ 127 ☢  echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r╰─ ✘ 127 ☢  echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r╰─ ✘ 127 ☢  echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen \r"
+resize 24 10
+resize 36 12
+pty 36 12
+resize 48 15
+resize 60 17
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r╰─ ✘ 127 ☢  echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+resize 72 20
+resize 84 22
+resize 96 24
+pty 96 24
+resize 86 22
+resize 76 19
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r╰─ ✘ 127 ☢  echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+resize 65 16
+resize 55 13
+pty 55 13
+resize 45 10
+pty 45 10
+write "\r\x1b[K\r\x1b[A\x1b[K\r╰─ ✘ 127 ☢  echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+resize 34 7
+pty 34 7
+resize 45 10
+pty 45 10
+resize 55 13
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r╰─ ✘ 127 ☢  echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+resize 65 16
+resize 76 19
+resize 86 22
+resize 96 24
+pty 96 24
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r╰─ ✘ 127 ☢  echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+check
+resize 84 22
+pty 84 22
+resize 72 19
+resize 60 16
+resize 48 13
+pty 48 13
+write "\r\x1b[K\r\x1b[A\x1b[K\r╰─ ✘ 127 ☢  echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+write "\r\x1b[K\r\x1b[A\x1b[K\r╰─ ✘ 127 ☢  echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+resize 36 10
+pty 36 10
+resize 23 7
+pty 23 7
+resize 36 10
+resize 48 13
+pty 48 13
+resize 60 16
+resize 72 19
+resize 84 22
+pty 84 22
+resize 96 24
+pty 96 24
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r╰─ ✘ 127 ☢  echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+check

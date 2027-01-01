@@ -1,0 +1,90 @@
+write "\x1b[?2004h\x1b]133;A\x07alice@linux ~/some/dir # \x1b]133;B\x07for i in 1 2 3 4 5 6; do echo out$i; done\r\n\x1b[?2004l\rout1\r\nout2\r\nout3\r\nout4\r\nout5\r\nout6\r\n\x1b[?2004h\x1b]133;A\x07alice@linux ~/some/dir # \x1b]133;B\x07this is another long piece of text that goes on and on and on, and wraps at last\x08\x08\x08\x08\x08\x08\x08\x08\r\x1b[A\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08"
+edit
+resize 76 19
+resize 55 13
+resize 34 8
+resize 13 2
+pty 13 2
+write "\r\r\n\r\x1b[K\r\x1b[A\x1b[K\r\x1b]133;A\x07alice@linux ~/some/dir # \x1b]133;B\x07this is another long piece of text that goes on and on and on, and wraps at last\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C"
+resize 34 8
+resize 55 13
+resize 76 19
+resize 96 24
+pty 96 24
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b]133;A\x07alice@linux ~/some/dir # \x1b]133;B\x07this is another long piece of text that goes on and on and on, and wrap\r\n\rs at last\x1b[A\r\x1b]133;A\x07alice@linux ~/some/dir # \x1b]133;B\x07\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C"
+check
+resize 79 21
+resize 62 17
+resize 45 13
+resize 27 9
+pty 27 9
+resize 45 13
+write "\r\r\n"
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b]133;A\x07alice@linux ~/some/dir # \x1b]133;B\x07th\r\n"
+write "\ris is another long piece of text that goes on and on and on, and wraps at last\x1b[A\x08\x08\x08"
+resize 62 17
+resize 79 21
+resize 96 24
+pty 96 24
+write "\r\r\n\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b]133;A\x07alice@linux ~/some/dir # \x1b]133;B\x07this is another long piece of text that goes on and on and on, and wrap\r\n\rs at last\x1b[A\r\x1b]133;A\x07alice@linux ~/some/dir # \x1b]133;B\x07\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C"
+check
+resize 68 19
+resize 39 14
+resize 10 9
+pty 10 9
+resize 39 14
+resize 68 19
+resize 96 24
+pty 96 24
+check
+resize 74 17
+resize 52 10
+resize 29 3
+pty 29 3
+resize 52 10
+write "\r\r\n\r\x1b[K\r\x1b[A\x1b[K\r\x1b]133;A\x07alice@linux ~/some/dir # \x1b]133;B\x07this\r\n\r is another long piece of text that goes on and on and on, and wraps at last\x1b[A\x08"
+resize 74 17
+resize 96 24
+pty 96 24
+write "\r\r\n"
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b]133;A\x07alice@linux ~/some/dir # \x1b]133;B\x07this is another long piece of text that goes on and on and on, and wrap\r\n\rs at last\x1b[A\r\x1b]133;A\x07alice@linux ~/some/dir # \x1b]133;B\x07\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C"
+check
+resize 86 22
+resize 75 20
+resize 65 17
+resize 54 15
+resize 44 13
+resize 33 10
+resize 23 8
+resize 12 5
+pty 12 5
+resize 23 8
+write "\r\r\n\r\x1b[K\r\x1b[A\x1b[K\r\x1b]133;A\x07alice@linux ~/some/dir # \x1b]133;B\x07this is another long piece of text that goes on and on and on, and wraps at last\r\x1b[C\x1b[C\x1b[C"
+resize 33 10
+resize 44 13
+resize 54 15
+resize 65 17
+resize 75 20
+resize 86 22
+resize 96 24
+pty 96 24
+write "\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b]133;A\x07alice@linux ~/some/dir # \x1b]133;B\x07this is another long piece of text that goes on and on and on, and wrap\r\n\rs at last\x1b[A\r\x1b]133;A\x07alice@linux ~/some/dir # \x1b]133;B\x07\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C"
+check
+resize 87 21
+resize 77 18
+resize 67 14
+resize 58 11
+resize 48 8
+resize 38 4
+pty 38 4
+write "\r\r\n\r\x1b[K\r\x1b[A\x1b[K\r\x1b]133;A\x07alice@linux ~/some/dir # \x1b]133;B\x07this is anoth\r\n\rer long piece of text that goes on and on and on, and wraps at last\x1b[A\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C"
+resize 48 8
+resize 58 11
+resize 67 14
+resize 77 18
+resize 87 21
+resize 96 24
+pty 96 24
+write "\r\r\n\r\x1b[K\r\x1b[A\x1b[K\r\x1b[A\x1b[K\r\x1b]133;A\x07alice@linux ~/some/dir # \x1b]133;B\x07this is another long piece of text that goes on and on and on, and wrap\r\n\rs at last\x1b[A\r\x1b]133;A\x07alice@linux ~/some/dir # \x1b]133;B\x07\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C"
+check
+check

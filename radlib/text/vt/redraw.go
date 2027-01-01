@@ -918,7 +918,11 @@ func (s *Screen) layOut(rows [][]Cell, on []heldPos) [][]Cell {
 // clears its screen later, or goes up too far, does not erase them then.
 func (s *Screen) replaceRows(from, to int64, rows [][]Cell, away bool) {
 	h, b := &s.hist, s.primary
-	on := s.posOn(nil, from, to, 0, nil)
+	var track []*Pos
+	for i := range s.copies { // they stay on their text
+		track = append(track, &s.copies[i].from, &s.copies[i].to)
+	}
+	on := s.posOn(nil, from, to, 0, track)
 	laid := s.layOut(rows, on)
 	total, move := h.total, int64(len(laid))-(to-from)
 	r := int(max(to-total, 0)) // the rows of the screen above line to

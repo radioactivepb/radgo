@@ -655,6 +655,7 @@ func TestSameVersion(t *testing.T) {
 		"v1.2.0": dep(debug.Module{Path: path, Version: "v1.2.0"}),
 		"v1.2.1": dep(debug.Module{Path: path, Version: "v1.2.0", Replace: &debug.Module{Path: "y", Version: "v1.2.1"}}),
 		"v1.2.2": {Main: debug.Module{Path: path, Version: "v1.2.2"}},
+		"v1.2.3": {Main: debug.Module{Path: path, Version: "v1.2.3+dirty"}},
 		"":       nil,
 	} {
 		if got := radgo(i); got != want {

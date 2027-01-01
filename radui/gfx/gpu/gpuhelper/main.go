@@ -15,6 +15,16 @@
 // and then sign the app. Package radlib/app/build does all of that; see
 // build.Program and build.CodeSignOptions.
 //
+// Build the two at the same time. They compare which versions of radgo and Go
+// they are from, but a radgo that go.mod or go.work takes from a folder has no
+// version, and an old gpuhelper beside a newer app isn't always noticed then.
+//
+// If the app's module has a vendor folder, that lacks this program until
+// go.mod names it:
+//
+//	go get -tool git.radon.win/radon/radgo/radui/gfx/gpu/gpuhelper
+//	go mod vendor
+//
 // Without it, or if it doesn't start, the driver runs inside the app.
 //
 // Experimental: new in 1.4.

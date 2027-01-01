@@ -5,7 +5,8 @@
 //
 // The helper is the app's own program, started a second time with an
 // environment variable: package helper sees that before anything of the app
-// runs, and serves. The two talk through two pipes. What a frame draws from
+// runs, and serves. For an app in Apple's App Sandbox it is the program
+// gpuhelper, which does the same. The two talk through two pipes. What a frame draws from
 // (instances, paints and pixels) is in memory that both have mapped, so it
 // isn't copied.
 //

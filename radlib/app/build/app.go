@@ -287,7 +287,7 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 		if names[strings.ToLower(p.Name)] {
 			panic(fmt.Sprintf("build: App: two programs are named %s", p.Name))
 		}
-		if p.OS != "" && !lowerAlnum(p.OS) {
+		if p.OS != "" && len(p.targets(sp.Targets)) == 0 && !slices.Contains(systems, p.OS) {
 			panic(fmt.Sprintf("build: App: the OS of program %s, %q, is no GOOS value", p.Name, p.OS))
 		}
 		names[strings.ToLower(p.Name)] = true

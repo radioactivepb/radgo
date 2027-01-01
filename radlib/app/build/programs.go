@@ -32,6 +32,10 @@ type Program struct {
 	OS string
 }
 
+// systems are the GOOS values of Go 1.26, to tell a program for a system that
+// the app isn't built for from a mistake such as "macos".
+var systems = []string{"aix", "android", "darwin", "dragonfly", "freebsd", "illumos", "ios", "js", "linux", "netbsd", "openbsd", "plan9", "solaris", "wasip1", "windows"}
+
 // targets returns those of ts that the program is built for.
 func (p Program) targets(ts []Target) []Target {
 	if p.OS == "" {

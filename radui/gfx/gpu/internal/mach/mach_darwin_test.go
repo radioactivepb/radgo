@@ -21,8 +21,8 @@ import (
 const doorVar = "RADGO_TEST_DOOR"
 
 func TestMain(m *testing.M) {
-	if key := os.Getenv(doorVar); key != "" {
-		if err := serve(key); err != nil {
+	if os.Getenv(doorVar) != "" {
+		if err := serve(); err != nil {
 			fmt.Fprintln(os.Stderr, "the other process:", err)
 			os.Exit(1)
 		}
@@ -33,13 +33,13 @@ func TestMain(m *testing.M) {
 
 // serve is the other process. For each number and size that it reads it
 // takes the memory, adds one to each byte, and answers with the first.
-func serve(key string) error {
-	b, err := Knock(key)
+func serve() error {
+	b, err := Knock()
 	if err != nil {
 		return err
 	}
 	defer b.Close()
-	if _, err := Knock(key); err == nil {
+	if _, err := Knock(); err == nil {
 		return errors.New("the door is still kept for others")
 	}
 	for {
@@ -86,10 +86,8 @@ func start(t *testing.T, d *Door) *process {
 		t.Fatal(err)
 	}
 	p.out = bufio.NewReader(out)
-	if err := d.Start(func(key string) error {
-		p.Env = append(os.Environ(), doorVar+"="+key)
-		return p.Start()
-	}); err != nil {
+	p.Env = append(os.Environ(), doorVar+"=1")
+	if err := d.Start(p.Start); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -113,8 +111,8 @@ func open(t *testing.T) *Door {
 func knock(t testing.TB, d *Door) *Inbox {
 	t.Helper()
 	var b *Inbox
-	if err := d.Start(func(key string) (err error) {
-		b, err = Knock(key)
+	if err := d.Start(func() (err error) {
+		b, err = Knock()
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -293,53 +291,63 @@ func TestDoor(t *testing.T) {
 		t.Errorf("Send to a closed inbox: %v", err)
 	}
 	d.Close()
-	for _, key := range []string{"0", "2", "3", "-1", "x", ""} {
-		if _, err := Knock(key); err == nil {
-			t.Errorf("a door with the key %q", key)
-		}
+	if _, err := Knock(); err == nil {
+		t.Error("a door that nobody keeps")
 	}
 }
 
-// What the app itself keeps for its processes is still there, and goes to
-// them as well.
+// What the app itself asked for is as it was afterwards.
 func TestKeptByOthers(t *testing.T) {
-	m := memory(t, 1, 0)
-	n := refs(t, m.Right())
-	for _, full := range []bool{false, true} {
-		mine := [places]Right{m.Right()}
-		if full {
-			mine = [places]Right{m.Right(), m.Right(), m.Right()}
-		}
-		if err := keep(mine); err != nil {
-			t.Fatal(err)
-		}
-		p, _ := connected(t)
-		_ = p.Process.Kill()
-		if got, err := kept(); err != nil || got != mine {
-			t.Errorf("%v, %v are kept, want %v", got, err, mine)
-		} else {
-			for _, r := range got {
-				r.Drop()
-			}
-		}
-	}
-	if err := keep([places]Right{}); err != nil {
+	before, err := kept()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if k := refs(t, m.Right()); k != n {
+	defer before.right.Drop()
+	defer func() {
+		if err := keep(before); err != nil {
+			t.Error(err)
+		}
+	}()
+	other := open(t)
+	n := refs(t, Right(other.port))
+	mine := place{Right(other.port), exceptionState, 1} // ARM_THREAD_STATE
+	if err := keep(mine); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := connected(t)
+	_ = p.Process.Kill()
+	got, err := kept()
+	if err != nil || got != mine {
+		t.Errorf("%v, %v is kept, want %v", got, err, mine)
+	}
+	got.right.Drop()
+	if _, err := Knock(); err == nil {
+		t.Error("another port was taken for a door")
+	}
+	if err := keep(place{}); err != nil {
+		t.Fatal(err)
+	}
+	if k := refs(t, mine.right); k != n {
 		t.Errorf("%d rights, before %d", k, n)
 	}
 }
 
 // If the process doesn't start, the error is that, and nothing is kept.
 func TestStartFails(t *testing.T) {
+	before, err := kept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer before.right.Drop()
 	no := errors.New("no")
-	if err := open(t).Start(func(string) error { return no }); err != no {
+	if err := open(t).Start(func() error { return no }); err != no {
 		t.Error(err)
 	}
-	if got, err := kept(); err != nil || got != [places]Right{} {
-		t.Errorf("%v, %v", got, err)
+	got, err := kept()
+	if err != nil || got != before {
+		t.Errorf("%v, %v, before %v", got, err, before)
 	}
+	got.right.Drop()
 }
 
 func TestNoMemory(t *testing.T) {

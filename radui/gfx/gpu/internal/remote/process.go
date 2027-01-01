@@ -84,7 +84,9 @@ func version() string {
 }
 
 // radgo returns which version of this module a program was built with, as far
-// as Go knows.
+// as Go knows. In this module's own checkout, whether there are changes that
+// aren't committed doesn't count: building the first program can be what
+// makes one.
 func radgo(i *debug.BuildInfo) string {
 	if i == nil {
 		return ""
@@ -96,7 +98,7 @@ func radgo(i *debug.BuildInfo) string {
 		if m.Replace != nil {
 			m = m.Replace
 		}
-		return m.Version
+		return strings.TrimSuffix(m.Version, "+dirty")
 	}
 	return ""
 }
@@ -206,7 +208,10 @@ func (p *process) hello(limit time.Duration) error {
 	case <-t.C:
 		return fmt.Errorf("it said nothing for %v", limit)
 	}
-	return p.link.connect(p.cmd.Process.Pid, time.Until(until))
+	if err := p.link.connect(p.cmd.Process.Pid, time.Until(until)); err != nil {
+		return fmt.Errorf("it didn't connect to the app: %s", p.how(err))
+	}
+	return nil
 }
 
 // stop tells the helper to end.

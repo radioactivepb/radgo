@@ -36,6 +36,9 @@ type CodeSignOptions struct {
 	// that isn't there is an error, and so is an app without a sandbox, since
 	// they couldn't start there.
 	//
+	// An .app that is up to date isn't signed again: after a change here or
+	// in Entitlements, run the build with -f once.
+	//
 	// Experimental: new in 1.4.
 	Inherit string
 	// Keychain is the keychain holding the certificate. Empty means the

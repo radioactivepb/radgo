@@ -3,7 +3,6 @@ package mach
 import (
 	"errors"
 	"fmt"
-	"strconv"
 	"sync"
 	"time"
 	"unsafe"
@@ -145,29 +144,42 @@ func (m *message) right() Right {
 	return Right(m.remote)
 }
 
-// places is how many rights a process can keep for those that it starts
-// (TASK_PORT_REGISTER_MAX). Each gets a copy of them when it is made. They
-// have no names that others could ask for, so a sandbox has no say in it.
-const places = 3
+// A process can name a port that hears of its exceptions, for each kind of
+// exception. What it starts gets a copy of that right, which is how a right
+// reaches another process without a name that others could ask for, and so in
+// Apple's App Sandbox too. mach_ports_register is meant for this, but macOS
+// fills its places anew at the start of each program.
+//
+// The kind used here is one that macOS never raises, so no exception comes to
+// a door, and those that do happen go where they always went.
+const (
+	alertMask       = 1 << 9 // EXC_MASK_RPC_ALERT
+	exceptionState  = 2      // EXCEPTION_STATE: it would tell no more than registers, so each process may ask for it
+	threadState64   = 6      // ARM_THREAD_STATE64
+	exceptionsCount = 14     // EXC_TYPES_COUNT
+)
 
-// kept returns the rights that this process keeps there. The caller drops
-// them.
-func kept() (rights [places]Right, err error) {
-	var list uintptr
-	var n uint32
-	if err := call("mach_ports_lookup", self(), uintptr(unsafe.Pointer(&list)), uintptr(unsafe.Pointer(&n))); err != nil || list == 0 {
-		return rights, err
-	}
-	for i := range min(int(n), places) {
-		rights[i] = Right(ffi.Deref(list + uintptr(i)*4))
-	}
-	_ = call("vm_deallocate", self(), list, uintptr(n)*4)
-	return rights, nil
+// place is what a process has asked for, for the exceptions of alertMask.
+type place struct {
+	right            Right
+	behavior, flavor uint32
 }
 
-// keep puts copies of rights there, in place of what was there.
-func keep(rights [places]Right) error {
-	return call("mach_ports_register", self(), uintptr(unsafe.Pointer(&rights[0])), places)
+// kept returns what is asked for now. The caller drops the right.
+func kept() (place, error) {
+	var masks, ports, behaviors, flavors [exceptionsCount]uint32
+	n := uint32(exceptionsCount)
+	if err := call("task_get_exception_ports", self(), alertMask,
+		uintptr(unsafe.Pointer(&masks)), uintptr(unsafe.Pointer(&n)), uintptr(unsafe.Pointer(&ports)),
+		uintptr(unsafe.Pointer(&behaviors)), uintptr(unsafe.Pointer(&flavors))); err != nil || n == 0 {
+		return place{}, err
+	}
+	return place{Right(ports[0]), behaviors[0], flavors[0]}, nil
+}
+
+// keep asks for that instead. The right stays the caller's.
+func keep(p place) error {
+	return call("task_set_exception_ports", self(), alertMask, uintptr(p.right), uintptr(p.behavior), uintptr(p.flavor))
 }
 
 // Door is where a process that the app starts can come to it.
@@ -193,32 +205,22 @@ func Open() (*Door, error) {
 	return d, nil
 }
 
-// Start calls start, which starts a process and gives it the key. With that
-// it can knock. Others that the app starts at the same moment could too, but
-// [Door.Accept] turns them away.
-func (d *Door) Start(start func(key string) error) error {
+// Start calls start, which starts a process. That one can knock. Others that
+// the app starts at the same moment could too, but [Door.Accept] turns them
+// away.
+func (d *Door) Start(start func() error) error {
 	starting.Lock()
 	defer starting.Unlock()
 	before, err := kept()
 	if err != nil {
 		return err
 	}
-	defer func() {
-		for _, r := range before {
-			r.Drop()
-		}
-	}()
-	place := 0
-	for place < places-1 && before[place] != 0 {
-		place++
-	}
-	with := before
-	with[place] = Right(d.port)
-	if err := keep(with); err != nil {
+	defer before.right.Drop()
+	if err := keep(place{Right(d.port), exceptionState, threadState64}); err != nil {
 		return err
 	}
-	defer func() { _ = keep(before) }() // it has worked with one more
-	return start(strconv.Itoa(place))
+	defer func() { _ = keep(before) }() // macOS took it before
+	return start()
 }
 
 // Close closes the door.
@@ -243,30 +245,22 @@ func (d *Door) Accept(pid int, limit time.Duration) (*Port, error) {
 	}
 }
 
-// Knock tells the app that has started this process with the key that it is
-// there, and returns what the app will send to.
-func Knock(key string) (*Inbox, error) {
+// Knock tells the app that has started this process that it is there, and
+// returns what the app will send to. It works once.
+func Knock() (*Inbox, error) {
 	if err := objc.Load(); err != nil {
 		return nil, err
 	}
-	place, err := strconv.Atoi(key)
-	if err != nil || place < 0 || place >= places {
-		return nil, fmt.Errorf("mach: %q is no key", key)
-	}
-	rights, err := kept()
+	p, err := kept()
 	if err != nil {
 		return nil, err
 	}
-	app := rights[place]
+	app := p.right
 	defer app.Drop()
-	rights[place] = 0
-	_ = keep(rights) // what this process starts doesn't need it
-	for _, r := range rights {
-		r.Drop()
-	}
-	if app == 0 {
+	if app == 0 || p.behavior != exceptionState || p.flavor != threadState64 {
 		return nil, errors.New("mach: there is no door")
 	}
+	_ = keep(place{}) // what this process starts doesn't need it
 	b := &Inbox{}
 	if err := call("mach_port_allocate", self(), rightReceive, uintptr(unsafe.Pointer(&b.port))); err != nil {
 		return nil, err

@@ -59,7 +59,8 @@ a system call.
 There Go can call the system's libraries without cgo, but a driver that
 crashes would still take the app along, and one that hangs would hold the UI
 thread for as long as it likes: after a reset that can be a minute. So the
-app starts its own program again (`internal/helper`), and `internal/remote`
+app starts its own program again (`internal/helper`; in Apple's App Sandbox
+another one, see below), and `internal/remote`
 stands for the card in the app. It is a `device.Device` like the others:
 nothing above it knows of the helper.
 
@@ -202,10 +203,12 @@ Only Macs with Apple silicon have it: Intel Macs keep the CPU renderer.
 - **The app makes the pictures and shows them; the helper only draws.** An
   IOSurface goes to the helper once, as a Mach port in a message
   (`internal/mach`), since a pipe can't carry one. So does the memory of a
-  frame's streams. The two find each other without a name: the app keeps a
-  right to send to it (`mach_ports_register`) while it starts the helper, and
-  macOS copies what a process keeps to those that it starts. The kernel says
-  which process a message came from.
+  frame's streams. The two find each other without a name: what a process
+  starts gets a copy of its exception ports, so while the app starts the
+  helper it names a port of its own for the one kind of exception that macOS
+  never raises (`EXC_RPC_ALERT`). `mach_ports_register` would be the plain way,
+  but macOS fills those places anew at the start of each program. The kernel
+  says which process a message came from.
 - **Nobody waits for the card.** Once the driver has taken a frame over
   (`waitUntilScheduled`), the system lets the screen wait for it. The app does
   wait for that, a second at most: a picture that no driver has yet would be

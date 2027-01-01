@@ -509,14 +509,20 @@ func TestCheckInherit(t *testing.T) {
 	}
 }
 
+// A system that no target has leaves the program out, and a name that is no
+// system at all is a mistake.
 func TestProgramOS(t *testing.T) {
-	defer func() {
-		if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), "GOOS") {
-			t.Errorf("recovered %v", r)
-		}
-	}()
-	b, _ := newTest(t, t.TempDir())
-	b.App(&AppSpec{App: pack.App{ID: "com.example.Hello", Name: "Hello"}, Programs: []Program{{Name: "x", Main: "./x", OS: "macOS"}}})
+	for os, ok := range map[string]bool{"macOS": false, "macos": false, "windwos": false, "plan9": true, "darwin": true} {
+		t.Run(os, func(t *testing.T) {
+			defer func() {
+				if r := recover(); ok && r != nil || !ok && (r == nil || !strings.Contains(fmt.Sprint(r), "GOOS")) {
+					t.Errorf("recovered %v", r)
+				}
+			}()
+			b, _ := newTest(t, t.TempDir())
+			b.App(&AppSpec{App: pack.App{ID: "com.example.Hello", Name: "Hello"}, Programs: []Program{{Name: "x", Main: "./x", OS: os}}})
+		})
+	}
 }
 
 // A base app is named to flatpak, and its files are replaced by the

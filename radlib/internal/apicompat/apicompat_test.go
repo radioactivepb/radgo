@@ -132,6 +132,11 @@ func TestBreaks(t *testing.T) {
 		"typeparams Add type-params break",
 		"typeparams Drop type-params break",
 		"typeparams Box type-params break",
+		// Alias targets alone cannot reveal arity or constraint changes.
+		"typeparams AddParam type-params break",
+		"typeparams DropParam type-params break",
+		"typeparams Tight constraint break",
+		"typeparams Loose constraint-loosened compatible",
 		// Constraints: tightened is a break, loosened compatible. Named
 		// is reported at Num only; Hidden through its unexported num.
 		"constraint Num constraint break",

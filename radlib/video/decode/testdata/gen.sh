@@ -99,3 +99,17 @@ f $(src 160x96 24) $m -c:v mpeg4 -flags +cgop+qpel+ildct+ilme -g 12 -sc_threshol
 m4 mpeg4.mkv
 f $(src 160x96 24) $m -c:v libxvid -flags +qpel+mv4 -g 12 xvid.avi
 m4 xvid.avi
+
+# H.265 of interlaced video, each picture one field, the upper field first and
+# the lower one first. ffmpeg's decoder gives out the fields, so its sums are of
+# fields put together two by two.
+fp="interlace=1:keyint=16:min-keyint=16:scenecut=0:no-open-gop=1:bframes=3:log-level=none:pools=1:frame-threads=1:info=0:repeat-headers=0"
+for o in tff:1:top bff:2:bottom; do
+	n=${o%%:*}
+	first=${o##*:}
+	i=${o#*:}
+	f $(src 160x128 24) -vf setfield=$n,separatefields -pix_fmt yuv420p -c:v libx265 -crf 34 \
+		-x265-params $(echo $fp | sed "s/interlace=1/interlace=${i%%:*}/") -tag:v hvc1 h265-fields-$n.mp4
+	ffmpeg -v error -i h265-fields-$n.mp4 -map 0:v:0 -vf weave=first_field=$first -fps_mode passthrough -pix_fmt yuv420p -f framemd5 - |
+		awk -F', *' '!/^#/ {print $6}' >h265-fields-$n.mp4.md5
+done

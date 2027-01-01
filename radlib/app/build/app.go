@@ -60,7 +60,8 @@ type AppSpec struct {
 	// DefaultAppTargets.
 	Targets []Target
 	// Build sets go build options (LDFlags, Tags, Strip and so on) for
-	// every binary; its Targets field is ignored. A nil Build.Windows
+	// every binary; its Targets field is ignored. With a Build.Dir, Main
+	// counts from it, and the vet and test steps run there. A nil Build.Windows
 	// means resources filled in from App: the icon (from Icon, else
 	// the PNG files of App.Icons), Version, Name (as product and
 	// description), Developer (as company) and Copyright, with the
@@ -229,8 +230,8 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 
 	st := &AppSteps{}
 	st.Fmt = b.Fmt("fmt", nil).Describe("check gofmt formatting")
-	st.Vet = b.Vet("vet", &VetOptions{Targets: sp.Targets}).Describe("go vet for every target")
-	st.Test = b.Test("test", nil).Describe("run the tests")
+	st.Vet = b.Vet("vet", &VetOptions{Targets: sp.Targets, Dir: sp.Build.Dir}).Describe("go vet for every target")
+	st.Test = b.Test("test", &TestOptions{Dir: sp.Build.Dir}).Describe("run the tests")
 	st.Check = b.Group("check", st.Fmt, st.Vet, st.Test).Describe("gofmt, vet and test")
 
 	// Windows resources: from App unless Build.Windows sets them.
@@ -287,6 +288,9 @@ func (b *Builder) App(spec *AppSpec) *AppSteps {
 		names[strings.ToLower(p.Name)] = true
 		one, all := hostOpt, allOpt
 		one.GUI, all.GUI = p.GUI, p.GUI
+		if p.Dir != "" {
+			one.Dir, all.Dir = p.Dir, p.Dir
+		}
 		build := b.exeStep("build-"+p.Name, p.Name, p.Main, &one, true).
 			Describe("build " + p.Name + " for this machine")
 		bins := b.exeStep("binaries-"+p.Name, p.Name, p.Main, &all, false).

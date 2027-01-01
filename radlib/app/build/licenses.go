@@ -150,6 +150,7 @@ type linkedModule struct {
 	workspace bool
 	vendored  bool
 	dirs      map[string]bool // folders below root to look in
+	exe       *exeInfo        // the first program that links it
 }
 
 // licenseFiles returns the folder's contents, slash-separated names
@@ -172,7 +173,16 @@ func (b *Builder) licenseFiles(ctx context.Context, r *Run, o *LicensesOptions, 
 		}
 		for _, t := range e.exe.targets {
 			for _, p := range lists[t] {
-				addPackage(modules, p)
+				addPackage(modules, e.exe, p)
+			}
+		}
+		if e.exe.dir != "" {
+			// A program in a module below the project may use the
+			// project's own module: that is no dependency.
+			for _, m := range modules {
+				if sameDir(m.root, b.dir) {
+					m.own = true
+				}
 			}
 		}
 	}
@@ -190,7 +200,7 @@ func (b *Builder) licenseFiles(ctx context.Context, r *Run, o *LicensesOptions, 
 		folders[folder] = mod
 		root := m.root
 		if m.vendored && !m.own {
-			full, err := b.moduleDir(ctx, r, exes[0].exe, mod)
+			full, err := b.moduleDir(ctx, r, m.exe, mod)
 			if err != nil {
 				return nil, 0, err
 			}
@@ -252,8 +262,7 @@ func (b *Builder) licenseFiles(ctx context.Context, r *Run, o *LicensesOptions, 
 // the one that replaces it, and "" if it is not there. It is for vendored
 // projects: go mod vendor copies no LICENSES folders.
 func (b *Builder) moduleDir(ctx context.Context, r *Run, e *exeInfo, mod string) (string, error) {
-	cmd := r.Command(ctx, b.goCmd, "list", "-mod=readonly", "-m", "-f", "{{.Dir}}", mod)
-	cmd.Env = goEnv(nil, e.env)
+	cmd := b.goCommand(ctx, r, e.dir, nil, e.env, "list", "-mod=readonly", "-m", "-f", "{{.Dir}}", mod)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	if err := r.run(cmd); err != nil {
@@ -270,8 +279,7 @@ func (b *Builder) listDeps(ctx context.Context, r *Run, e *exeInfo, t Target) ([
 	}
 	args = append(args, e.flags...)
 	args = append(args, "-deps", "-json=ImportPath,Dir,Standard,DepOnly,EmbedFiles,Module", e.pkg)
-	cmd := r.Command(ctx, b.goCmd, args...)
-	cmd.Env = goEnv(&t, e.env)
+	cmd := b.goCommand(ctx, r, e.dir, &t, e.env, args...)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	if err := r.run(cmd); err != nil {
@@ -290,14 +298,24 @@ func (b *Builder) listDeps(ctx context.Context, r *Run, e *exeInfo, t Target) ([
 	}
 }
 
+// sameDir reports whether a and b are one folder, by whatever names.
+func sameDir(a, b string) bool {
+	x, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	y, err := os.Stat(b)
+	return err == nil && os.SameFile(x, y)
+}
+
 // addPackage notes p's module and the folders in it that p comes from.
-func addPackage(modules map[string]*linkedModule, p listedPackage) {
+func addPackage(modules map[string]*linkedModule, e *exeInfo, p listedPackage) {
 	if p.Standard || p.Module == nil {
 		return
 	}
 	m := modules[p.Module.Path]
 	if m == nil {
-		m = &linkedModule{root: p.Module.Dir, workspace: p.Module.Main, dirs: map[string]bool{}}
+		m = &linkedModule{root: p.Module.Dir, workspace: p.Module.Main, exe: e, dirs: map[string]bool{}}
 		if m.root == "" {
 			// Vendored: the module's files are under vendor/PATH.
 			rel := strings.TrimPrefix(p.ImportPath, p.Module.Path)
@@ -386,8 +404,7 @@ func noticeKind(name string) (license, notice bool) {
 
 // goLicense returns the license file of the Go that builds e.
 func (b *Builder) goLicense(ctx context.Context, r *Run, e *exeInfo) (string, error) {
-	cmd := r.Command(ctx, b.goCmd, "env", "GOROOT")
-	cmd.Env = goEnv(nil, e.env)
+	cmd := b.goCommand(ctx, r, e.dir, nil, e.env, "env", "GOROOT")
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	if err := r.run(cmd); err != nil {

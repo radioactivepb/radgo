@@ -117,6 +117,16 @@
 // notarytool on a Mac. [Builder.Sign] writes minisign signatures of the
 // released files.
 //
+// # Modules below the project
+//
+// A program of a Go module of its own below the project, such as a
+// helper in helper/ with its own go.mod, is built with ExeOptions.Dir:
+// the go command runs in that folder and the package counts from it.
+// TestOptions, VetOptions, GenerateOptions and, for [Builder.App],
+// Program have a Dir too. The Exe step then packages like any other.
+//
+//	helper := b.Exe("helper", ".", &build.ExeOptions{Dir: "helper"})
+//
 // # Windows resources
 //
 // [ExeOptions].Windows embeds an icon, version information (shown on

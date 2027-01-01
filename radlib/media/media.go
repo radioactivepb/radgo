@@ -79,6 +79,13 @@ const (
 	// discs and of DVDs; media/subtitle's PictureDecoder reads them.
 	CodecPGS    = "pgs"
 	CodecVobSub = "vobsub"
+	// CodecDVBSub is the picture subtitles of DVB television, which
+	// media/subtitle's PictureDecoder reads too. A packet is the segments
+	// of one display set; CodecPrivate is the composition page and the
+	// ancillary page (2 bytes each, big-endian) and the subtitling type.
+	//
+	// Experimental: new in 1.4.
+	CodecDVBSub = "dvb_subtitle"
 	// CodecMPEG1 and CodecMPEG2 are MPEG-1 and MPEG-2 video. A packet is a
 	// picture with its start codes and the headers that come before it;
 	// Key marks an I picture. CodecPrivate is the sequence header where the

@@ -30,7 +30,7 @@ cues, err := d.Decode(packet)
 
 The text of a cue is plain: the markup of the file is in Cue.Runs. What is read of the styling is bold, italic, underline, strike\-out, colours, font, size, alignment and position. Animations, karaoke timing, vector drawings and fonts attached to a script are left out.
 
-Subtitles of Blu\-ray discs (PGS) and DVDs (VobSub) are pictures, not text. A PictureDecoder turns their tracks' packets into Screens, SUPReader reads .sup files and OpenVobSub a pair of .idx and .sub files:
+Subtitles of Blu\-ray discs (PGS), DVDs (VobSub) and DVB television are pictures, not text. A PictureDecoder turns their tracks' packets into Screens, SUPReader reads .sup files and OpenVobSub a pair of .idx and .sub files:
 
 ```
 d, err := subtitle.NewPictureDecoder(track)
@@ -54,7 +54,7 @@ for _, s := range list {
 }
 ```
 
-The picture subtitles of digital television (DVB) are not read.
+Of DVB subtitles (ETSI EN 300 743), those made of character codes and the alternative color tables of ultra high definition are left out.
 
 Files are hostile input: ReadOptions bounds what one may take.
 
@@ -339,7 +339,7 @@ type PictureDecoder struct {
 func NewPictureDecoder(t media.Track) (*PictureDecoder, error)
 ```
 
-NewPictureDecoder returns a PictureDecoder for a subtitle track of codec "pgs" or "vobsub". For other codecs the error matches media.ErrUnsupported: text subtitles go to NewDecoder.
+NewPictureDecoder returns a PictureDecoder for a subtitle track of codec "pgs", "vobsub" or "dvb\_subtitle". For other codecs the error matches media.ErrUnsupported: text subtitles go to NewDecoder.
 
 Experimental: new in 1.3.
 
@@ -456,7 +456,7 @@ Next returns the next Screen, with its End set from the one after it, or io.EOF.
 <a name="Screen"></a>
 ## type Screen
 
-Screen is what picture subtitles (PGS of Blu\-ray discs, VobSub of DVDs) show from a time on. It takes the place of the Screen before it.
+Screen is what picture subtitles (PGS of Blu\-ray discs, VobSub of DVDs, those of DVB television) show from a time on. It takes the place of the Screen before it.
 
 Experimental: new in 1.3.
 

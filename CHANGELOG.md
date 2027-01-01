@@ -51,6 +51,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - gfx/gpu: with Direct3D 12 (`RADUI_GPU=d3d12`), large frames give their memory back when the app comes to rest (#659).
 - examples/miniedit (#740): a small text editor made of ready-made parts. examples/tables: sorting, filtering and sideways scrolling.
 - gfx/effect (Experimental): the graphics card draws effects in windows with a gpu renderer (Vulkan, Direct3D 11, Metal), and the processor draws them elsewhere. Effect.Release gives their memory back (#709).
+- gfx/effect: an effect that is too much for the processor stands still and tries again. It could stop the app for a minute.
 - widget/effectview (new, Experimental): View shows an effect at the display's pace, rests while it can't be seen and respects reduced motion (#709).
 - widget: Root.Now (Experimental) gives the time that After and Animate count from, in tests too (#709).
 - examples/visualizer: draws music, also with your own GLSL file (#709).

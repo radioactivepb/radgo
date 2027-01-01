@@ -198,13 +198,11 @@ func (e *Effect) show(t *shade.Texture) {
 }
 
 // pace chooses how many pixels are drawn, so that a frame takes no longer than
-// budget.
+// shade.Budget.
 type pace struct {
 	step    int // of steps
 	changed time.Time
 }
-
-const budget = 8 * time.Millisecond
 
 // steps are the sizes, as parts of the full one.
 var steps = [...]float64{1, 3. / 4, 1. / 2, 3. / 8, 1. / 4, 3. / 16, 1. / 8}
@@ -229,13 +227,13 @@ func (p *pace) size(full image.Point, pixels func(image.Point) int, takes func(i
 		return scaled(full, p.step)
 	}
 	want := p.step
-	for want < len(steps)-1 && takes(scaled(full, want)) > budget {
+	for want < len(steps)-1 && takes(scaled(full, want)) > shade.Budget {
 		want++
 	}
 	// A larger one has to fit well, and not too soon, or the size would go to
 	// and fro.
 	if want == p.step && time.Since(p.changed) > time.Second {
-		for want > 0 && takes(scaled(full, want-1)) < budget*7/10 {
+		for want > 0 && takes(scaled(full, want-1)) < shade.Budget*7/10 {
 			want--
 		}
 	}

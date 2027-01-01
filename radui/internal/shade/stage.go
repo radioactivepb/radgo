@@ -3,9 +3,14 @@ package shade
 import (
 	"encoding/binary"
 	"math"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 )
+
+// Budget is how long a frame of an effect may take. Only tests change it: with
+// more time the size doesn't depend on how busy the machine is.
+var Budget = 8 * time.Millisecond
 
 // Stage is a canvas that a graphics card draws, for effects that the card
 // draws too. What it is asked to do goes in the canvas's frame, in order.

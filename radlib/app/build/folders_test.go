@@ -31,7 +31,20 @@ func TestArchiveFolder(t *testing.T) {
 	if err := b.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	f, err := os.Open(filepath.Join(dir, "dist", "tool-1.0-linux-amd64.tar.gz"))
+	got := tarNames(t, filepath.Join(dir, "dist", "tool-1.0-linux-amd64.tar.gz"))
+	for i, n := range got {
+		got[i] = strings.TrimPrefix(n, "tool-1.0-linux-amd64/")
+	}
+	want := []string{"tool", "LICENSE", "docs/a.md", "docs/sub/b.md"}
+	if !slices.Equal(got, want) {
+		t.Errorf("entries %v, want %v", got, want)
+	}
+}
+
+// tarNames lists what a .tar.gz file holds.
+func tarNames(t *testing.T, path string) (names []string) {
+	t.Helper()
+	f, err := os.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,20 +53,15 @@ func TestArchiveFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got []string
 	for tr := tar.NewReader(gz); ; {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			break
+			return names
 		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		got = append(got, strings.TrimPrefix(h.Name, "tool-1.0-linux-amd64/"))
-	}
-	want := []string{"tool", "LICENSE", "docs/a.md", "docs/sub/b.md"}
-	if !slices.Equal(got, want) {
-		t.Errorf("entries %v, want %v", got, want)
+		names = append(names, h.Name)
 	}
 }
 

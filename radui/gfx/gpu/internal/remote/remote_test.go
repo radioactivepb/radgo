@@ -11,6 +11,7 @@ import (
 	"os"
 	"reflect"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -668,10 +669,49 @@ func TestNoStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func(p os.FileInfo) { program = p }(program)
-	program = other
+	defer func(o os.FileInfo) { origin = o }(origin)
+	origin = other
 	if d, err := Open(Options{}); d != nil || !errors.Is(err, ErrStart) || !errors.Is(err, errChanged) {
 		t.Errorf("Open: %v", err)
+	}
+}
+
+// A separate helper is another program, but of the same radgo and Go.
+func TestSameVersion(t *testing.T) {
+	first, rest, _ := strings.Cut(version(), "\n")
+	if rest == "" {
+		t.Error("the version doesn't say what the program is made of")
+	}
+	for _, c := range []struct {
+		helper        string
+		own, separate bool
+	}{
+		{first + "\n" + rest, true, true},
+		{first + "\nanother program", false, true},
+		{first + ".1\n" + rest, false, false},
+		{"", false, false},
+	} {
+		if got := sameVersion(c.helper, false); got != c.own {
+			t.Errorf("%q as the app's own program: %v", c.helper, got)
+		}
+		if got := sameVersion(c.helper, true); got != c.separate {
+			t.Errorf("%q as another program: %v", c.helper, got)
+		}
+	}
+	const path = "git.radon.win/radon/radgo"
+	dep := func(m debug.Module) *debug.BuildInfo {
+		return &debug.BuildInfo{Main: debug.Module{Path: "app", Version: "v9"}, Deps: []*debug.Module{{Path: "x", Version: "v8"}, &m}}
+	}
+	for want, i := range map[string]*debug.BuildInfo{
+		"v1.2.0": dep(debug.Module{Path: path, Version: "v1.2.0"}),
+		"v1.2.1": dep(debug.Module{Path: path, Version: "v1.2.0", Replace: &debug.Module{Path: "y", Version: "v1.2.1"}}),
+		"v1.2.2": {Main: debug.Module{Path: path, Version: "v1.2.2"}},
+		"v1.2.3": {Main: debug.Module{Path: path, Version: "v1.2.3+dirty"}},
+		"":       nil,
+	} {
+		if got := radgo(i); got != want {
+			t.Errorf("version %q, want %q", got, want)
+		}
 	}
 }
 

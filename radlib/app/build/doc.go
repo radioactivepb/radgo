@@ -107,14 +107,17 @@
 //
 // An app of more than one program, such as a window program with a
 // command-line tool, names the others in AppSpec.Programs, and they ship
-// in every package beside the main one. AppSpec.Files puts documents
+// in every package beside the main one, or only in those for one operating
+// system (Program.OS). AppSpec.Files puts documents
 // (README, LICENSE) into every package, and AppSpec.Artifacts releases
 // the output of your own steps with it.
 //
 // ExeOptions.SignWindows signs the Windows programs as they are built,
 // and the setup program with them. MacAppOptions.Sign signs the .app
 // before it is zipped; [CodeSign] does that with Apple's codesign and
-// notarytool on a Mac. [Builder.Sign] writes minisign signatures of the
+// notarytool on a Mac; for an app in Apple's App Sandbox it signs the programs
+// that the app starts so that they run there too (CodeSignOptions.Inherit).
+// [Builder.Sign] writes minisign signatures of the
 // released files.
 //
 // # Modules below the project
@@ -271,7 +274,7 @@
 // Stable: inside the compatibility promise (API.md, "Stability and
 // experimental packages"), except what is marked Experimental:
 // ExeOptions.SignWindows and publishing to GitHub, which nobody has run
-// for real.
+// for real, and Program.OS and CodeSignOptions.Inherit, which are new in 1.4.
 //
 // Run by hand, December 2026: the AppImage and the Flatpak of radui's
 // Notes app (the .flatpak made with and without flatpak-builder) on

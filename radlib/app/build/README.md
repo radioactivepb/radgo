@@ -81,9 +81,9 @@ In the names of the files the packaging steps write, Name stands for the program
 
 ### Programs, files and signing
 
-An app of more than one program, such as a window program with a command\-line tool, names the others in AppSpec.Programs, and they ship in every package beside the main one. AppSpec.Files puts documents (README, LICENSE) into every package, and AppSpec.Artifacts releases the output of your own steps with it.
+An app of more than one program, such as a window program with a command\-line tool, names the others in AppSpec.Programs, and they ship in every package beside the main one, or only in those for one operating system (Program.OS). AppSpec.Files puts documents (README, LICENSE) into every package, and AppSpec.Artifacts releases the output of your own steps with it.
 
-ExeOptions.SignWindows signs the Windows programs as they are built, and the setup program with them. MacAppOptions.Sign signs the .app before it is zipped; [CodeSign](<#CodeSign>) does that with Apple's codesign and notarytool on a Mac. [Builder.Sign](<#Builder.Sign>) writes minisign signatures of the released files.
+ExeOptions.SignWindows signs the Windows programs as they are built, and the setup program with them. MacAppOptions.Sign signs the .app before it is zipped; [CodeSign](<#CodeSign>) does that with Apple's codesign and notarytool on a Mac; for an app in Apple's App Sandbox it signs the programs that the app starts so that they run there too (CodeSignOptions.Inherit). [Builder.Sign](<#Builder.Sign>) writes minisign signatures of the released files.
 
 ### Modules below the project
 
@@ -180,7 +180,7 @@ There is no watch mode and no CI workflow generator. [Builder.Publish](<#Builder
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except what is marked Experimental: ExeOptions.SignWindows and publishing to GitHub, which nobody has run for real.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except what is marked Experimental: ExeOptions.SignWindows and publishing to GitHub, which nobody has run for real, and Program.OS and CodeSignOptions.Inherit, which are new in 1.4.
 
 Run by hand, December 2026: the AppImage and the Flatpak of radui's Notes app (the .flatpak made with and without flatpak\-builder) on Fedora KDE; CodeSign with a Developer ID, and notarizing, on macOS; the setup program on Windows 11 (amd64; the arm64 one has not been run); and [Builder.Publish](<#Builder.Publish>) to a Gitea server.
 
@@ -375,7 +375,7 @@ var (
 ```
 
 <a name="CodeSign"></a>
-## func [CodeSign](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/codesign.go#L48>)
+## func [CodeSign](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/codesign.go#L66>)
 
 ```go
 func CodeSign(opt *CodeSignOptions) func(ctx context.Context, r *Run, bundle string) error
@@ -479,7 +479,7 @@ type AppImageOptions struct {
 ```
 
 <a name="AppSpec"></a>
-## type [AppSpec](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/app.go#L38-L132>)
+## type [AppSpec](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/app.go#L38-L133>)
 
 AppSpec describes a desktop program for [Builder.App](<#Builder.App>). Only App.ID and App.Name are required.
 
@@ -543,8 +543,9 @@ type AppSpec struct {
     Files []string
     // Programs are further programs that ship in every package beside
     // the main one, such as a command-line tool, built like it (Build,
-    // except Build.GUI) for the same targets. For a program released on
-    // its own, make your own steps and name them in Artifacts.
+    // except Build.GUI) for the same targets, or for those with one
+    // operating system (Program.OS). For a program released on its own,
+    // make your own steps and name them in Artifacts.
     Programs []Program
     // MacApp sets options for the .app; its Icons and Programs fields
     // are ignored.
@@ -582,7 +583,7 @@ type AppSpec struct {
 ```
 
 <a name="AppSteps"></a>
-## type [AppSteps](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/app.go#L137-L156>)
+## type [AppSteps](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/app.go#L138-L157>)
 
 AppSteps are the steps [Builder.App](<#Builder.App>) adds, for customizing them (DependOn, Describe) or building more on top. Steps for platforms that are not targets are nil.
 
@@ -661,7 +662,7 @@ func New(opt *Options) *Builder
 New returns a Builder for opt (nil means all defaults) and parses its command line. Parse errors are kept and returned by [Builder.Run](<#Builder.Run>), so that options declared later can still be listed.
 
 <a name="Builder.App"></a>
-### func (\*Builder) [App](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/app.go#L192>)
+### func (\*Builder) [App](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/app.go#L193>)
 
 ```go
 func (b *Builder) App(spec *AppSpec) *AppSteps
@@ -828,7 +829,7 @@ func (b *Builder) DryRun() bool
 DryRun reports whether \-n was given.
 
 <a name="Builder.Exe"></a>
-### func (\*Builder) [Exe](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L214>)
+### func (\*Builder) [Exe](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L215>)
 
 ```go
 func (b *Builder) Exe(name, pkg string, opt *ExeOptions) *Step
@@ -868,7 +869,7 @@ A bundle of such a manifest is made on every run, as app/build cannot know what 
 Experimental: new in 1.4.
 
 <a name="Builder.Fmt"></a>
-### func (\*Builder) [Fmt](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L482>)
+### func (\*Builder) [Fmt](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L483>)
 
 ```go
 func (b *Builder) Fmt(name string, opt *FmtOptions) *Step
@@ -895,7 +896,7 @@ The step depends on exe and always runs. It fails when it is to run if exe does 
 Experimental: new in 1.4.
 
 <a name="Builder.Generate"></a>
-### func (\*Builder) [Generate](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L440>)
+### func (\*Builder) [Generate](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L441>)
 
 ```go
 func (b *Builder) Generate(name string, opt *GenerateOptions) *Step
@@ -1126,7 +1127,7 @@ func (b *Builder) String(name, def, usage string) string
 String declares a string option and returns its value: the \-Dname=value given on the command line, or def. It panics if name is not made of letters, digits and "\-\_./:", or was declared before ("version" is always declared: see [Builder.Version](<#Builder.Version>)).
 
 <a name="Builder.Test"></a>
-### func (\*Builder) [Test](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L342>)
+### func (\*Builder) [Test](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L343>)
 
 ```go
 func (b *Builder) Test(name string, opt *TestOptions) *Step
@@ -1164,7 +1165,7 @@ The version goes into file names and release tags, so the archive and AppImage s
 The packaging and archive steps use it when no version is set. It runs git at most twice and is safe for concurrent use.
 
 <a name="Builder.Vet"></a>
-### func (\*Builder) [Vet](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L400>)
+### func (\*Builder) [Vet](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L401>)
 
 ```go
 func (b *Builder) Vet(name string, opt *VetOptions) *Step
@@ -1203,7 +1204,7 @@ type ChecksumsOptions struct {
 ```
 
 <a name="CodeSignOptions"></a>
-## type [CodeSignOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/codesign.go#L17-L35>)
+## type [CodeSignOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/codesign.go#L19-L53>)
 
 CodeSignOptions configure [CodeSign](<#CodeSign>).
 
@@ -1217,6 +1218,22 @@ type CodeSignOptions struct {
     // Entitlements is a property list of entitlements for the hardened
     // runtime, relative to the project root. Empty means none.
     Entitlements string
+    // Inherit names further programs in Contents/MacOS, separated by spaces,
+    // that the app itself starts, if the app is in Apple's App Sandbox (its
+    // Entitlements have com.apple.security.app-sandbox). They run in the
+    // app's sandbox, and for that macOS wants them signed with
+    // com.apple.security.app-sandbox and com.apple.security.inherit and with
+    // nothing else: signed as the app is, they would be ended at once. Their
+    // identifier becomes the app's, a dot and their name. An example is
+    // gpuhelper, which package radui/gfx/gpu needs in the sandbox. A name
+    // that isn't there is an error, and so is an app without a sandbox, since
+    // they couldn't start there.
+    //
+    // An .app that is up to date isn't signed again: after a change here or
+    // in Entitlements, run the build with -f once.
+    //
+    // Experimental: new in 1.4.
+    Inherit string
     // Keychain is the keychain holding the certificate. Empty means the
     // usual search list.
     Keychain string
@@ -1373,7 +1390,7 @@ type FlatpakOptions struct {
 ```
 
 <a name="FmtOptions"></a>
-## type [FmtOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L469-L474>)
+## type [FmtOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L470-L475>)
 
 FmtOptions configure [Builder.Fmt](<#Builder.Fmt>). The zero value checks every .go file under the project root.
 
@@ -1409,7 +1426,7 @@ type ForegroundOptions struct {
 ```
 
 <a name="GenerateOptions"></a>
-## type [GenerateOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L421-L434>)
+## type [GenerateOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L422-L435>)
 
 GenerateOptions configure [Builder.Generate](<#Builder.Generate>). The zero value runs every //go:generate line in ./... .
 
@@ -1562,7 +1579,7 @@ type Options struct {
 ```
 
 <a name="Program"></a>
-## type [Program](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/programs.go#L11-L27>)
+## type [Program](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/programs.go#L11-L33>)
 
 Program is a further program that ships with an app, such as a command\-line tool beside a window program (see [AppSpec.Programs](<#AppSpec>)).
 
@@ -1583,6 +1600,12 @@ type Program struct {
     //
     // Experimental: new in 1.4.
     Dir string
+    // OS limits it to one operating system, a GOOS value such as "darwin":
+    // then it is built only for the targets with that one and ships in
+    // their packages alone. Empty means all targets.
+    //
+    // Experimental: new in 1.4.
+    OS  string
 }
 ```
 
@@ -1768,7 +1791,7 @@ type Step struct {
 ```
 
 <a name="Step.Binary"></a>
-### func (\*Step) [Binary](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L294>)
+### func (\*Step) [Binary](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L295>)
 
 ```go
 func (s *Step) Binary(t Target) string
@@ -1892,7 +1915,7 @@ func (s *Step) Outputs(paths ...string) *Step
 Outputs declares the files or directories the step writes, relative to the project root (or absolute). A cacheable step is only skipped when they all exist, and steps that depend on it hash their contents into their own keys.
 
 <a name="Step.Targets"></a>
-### func (\*Step) [Targets](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L284>)
+### func (\*Step) [Targets](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L285>)
 
 ```go
 func (s *Step) Targets() []Target
@@ -2026,7 +2049,7 @@ func (t Target) String() string
 String returns "os/arch".
 
 <a name="TestOptions"></a>
-## type [TestOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L315-L337>)
+## type [TestOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L316-L338>)
 
 TestOptions configure [Builder.Test](<#Builder.Test>). The zero value tests ./... on the host.
 
@@ -2057,7 +2080,7 @@ type TestOptions struct {
 ```
 
 <a name="VetOptions"></a>
-## type [VetOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L379-L396>)
+## type [VetOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L380-L397>)
 
 VetOptions configure [Builder.Vet](<#Builder.Vet>). The zero value vets ./... for the host.
 

@@ -1,9 +1,9 @@
 package mach
 
 import (
-	"crypto/rand"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 	"unsafe"
 
@@ -16,9 +16,6 @@ var (
 	ErrEnded = errors.New("mach: the other process has ended")
 	// ErrTime means that nothing came, or could be sent, in time.
 	ErrTime = errors.New("mach: it took too long")
-	// ErrSandbox means that macOS doesn't let the app open a door, as in
-	// Apple's App Sandbox.
-	ErrSandbox = errors.New("mach: the app runs in a sandbox")
 )
 
 // Values from the headers in mach/.
@@ -37,7 +34,6 @@ const (
 	optionTimeout     = 0x100
 	optionAudit       = 3 << 24 // the trailer says which process sent it
 
-	notPrivileged   = 1100 // BOOTSTRAP_NOT_PRIVILEGED
 	noDestination   = 0x10000003
 	sendTimedOut    = 0x10000004
 	receiveTimedOut = 0x10004003
@@ -80,8 +76,6 @@ func result(name string, r uint32) error {
 	switch r {
 	case 0:
 		return nil
-	case notPrivileged:
-		return ErrSandbox
 	case noDestination:
 		return ErrEnded
 	case sendTimedOut, receiveTimedOut:
@@ -150,33 +144,89 @@ func (m *message) right() Right {
 	return Right(m.remote)
 }
 
-// Door is a name under which the app can be found by the process that it
-// starts.
-type Door struct {
-	name string
-	port uint32
+// A process can name a port that hears of its exceptions, for each kind of
+// exception. What it starts gets a copy of that right, which is how a right
+// reaches another process without a name that others could ask for, and so in
+// Apple's App Sandbox too. mach_ports_register is meant for this, but macOS
+// fills its places anew at the start of each program.
+//
+// The kind used here is one that macOS never raises, so no exception comes to
+// a door, and those that do happen go where they always went.
+const (
+	alertMask       = 1 << 9 // EXC_MASK_RPC_ALERT
+	exceptionState  = 2      // EXCEPTION_STATE: it would tell no more than registers, so each process may ask for it
+	threadState64   = 6      // ARM_THREAD_STATE64
+	exceptionsCount = 14     // EXC_TYPES_COUNT
+)
+
+// place is what a process has asked for, for the exceptions of alertMask.
+type place struct {
+	right            Right
+	behavior, flavor uint32
 }
 
-// Open opens a door. Its name can't be guessed. An error means that this app
-// can't have one at all.
+// kept returns what is asked for now. The caller drops the right.
+func kept() (place, error) {
+	var masks, ports, behaviors, flavors [exceptionsCount]uint32
+	n := uint32(exceptionsCount)
+	if err := call("task_get_exception_ports", self(), alertMask,
+		uintptr(unsafe.Pointer(&masks)), uintptr(unsafe.Pointer(&n)), uintptr(unsafe.Pointer(&ports)),
+		uintptr(unsafe.Pointer(&behaviors)), uintptr(unsafe.Pointer(&flavors))); err != nil || n == 0 {
+		return place{}, err
+	}
+	return place{Right(ports[0]), behaviors[0], flavors[0]}, nil
+}
+
+// keep asks for that instead. The right stays the caller's.
+func keep(p place) error {
+	return call("task_set_exception_ports", self(), alertMask, uintptr(p.right), uintptr(p.behavior), uintptr(p.flavor))
+}
+
+// Door is where a process that the app starts can come to it.
+type Door struct{ port uint32 }
+
+// starting is locked while a door is kept for a process.
+var starting sync.Mutex
+
+// Open opens a door.
 func Open() (*Door, error) {
 	if err := objc.Load(); err != nil {
 		return nil, err
 	}
-	d := &Door{name: "win.radon.radgo." + rand.Text()}
-	name := ffi.CString(d.name)
-	if err := call("bootstrap_check_in", global("bootstrap_port"), uintptr(unsafe.Pointer(&name[0])), uintptr(unsafe.Pointer(&d.port))); err != nil {
+	d := &Door{}
+	if err := call("mach_port_allocate", self(), rightReceive, uintptr(unsafe.Pointer(&d.port))); err != nil {
+		return nil, err
+	}
+	// Under the same number: a right to send there.
+	if err := call("mach_port_insert_right", self(), uintptr(d.port), uintptr(d.port), makeSend); err != nil {
+		closeReceiver(d.port)
 		return nil, err
 	}
 	return d, nil
 }
 
-// Name is what the other process passes to [Knock].
-func (d *Door) Name() string { return d.name }
+// Start calls start, which starts a process. That one can knock. Others that
+// the app starts at the same moment could too, but [Door.Accept] turns them
+// away.
+func (d *Door) Start(start func() error) error {
+	starting.Lock()
+	defer starting.Unlock()
+	before, err := kept()
+	if err != nil {
+		return err
+	}
+	defer before.right.Drop()
+	if err := keep(place{Right(d.port), exceptionState, threadState64}); err != nil {
+		return err
+	}
+	defer func() { _ = keep(before) }() // macOS took it before
+	return start()
+}
 
-// Close takes the name away.
+// Close closes the door.
 func (d *Door) Close() {
 	closeReceiver(d.port)
+	Right(d.port).Drop()
 	d.port = 0
 }
 
@@ -195,18 +245,22 @@ func (d *Door) Accept(pid int, limit time.Duration) (*Port, error) {
 	}
 }
 
-// Knock tells the app that has opened the door with this name that this
-// process is there, and returns what the app will send to.
-func Knock(name string) (*Inbox, error) {
+// Knock tells the app that has started this process that it is there, and
+// returns what the app will send to. It works once.
+func Knock() (*Inbox, error) {
 	if err := objc.Load(); err != nil {
 		return nil, err
 	}
-	var app uint32
-	s := ffi.CString(name)
-	if err := call("bootstrap_look_up", global("bootstrap_port"), uintptr(unsafe.Pointer(&s[0])), uintptr(unsafe.Pointer(&app))); err != nil {
+	p, err := kept()
+	if err != nil {
 		return nil, err
 	}
-	defer Right(app).Drop()
+	app := p.right
+	defer app.Drop()
+	if app == 0 || p.behavior != exceptionState || p.flavor != threadState64 {
+		return nil, errors.New("mach: there is no door")
+	}
+	_ = keep(place{}) // what this process starts doesn't need it
 	b := &Inbox{}
 	if err := call("mach_port_allocate", self(), rightReceive, uintptr(unsafe.Pointer(&b.port))); err != nil {
 		return nil, err
@@ -218,7 +272,7 @@ func Knock(name string) (*Inbox, error) {
 		return nil, err
 	}
 	hello := message{bits: makeSend << 8, local: b.port, id: helloID}
-	if err := hello.send(app, helloSize); err != nil {
+	if err := hello.send(uint32(app), helloSize); err != nil {
 		b.Close()
 		return nil, err
 	}

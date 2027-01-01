@@ -83,6 +83,14 @@ type Builder struct {
 	active                       atomic.Int32 // steps running now
 	ui                           *ui          // set while running
 
+	// For programs run in the foreground (see foreground.go).
+	fg            chan struct{} // taken by the one that runs
+	fgInterrupted atomic.Bool   // one ended well after Ctrl+C
+	holding       bool          // output waits; guarded by outMu, as the three below
+	held          []heldText
+	heldSize      int
+	heldDropped   bool
+
 	writers  map[string]string // the step that writes each file, see Step.claim
 	steps    map[string]*Step
 	order    []*Step // in creation order, for listing
@@ -128,7 +136,7 @@ func New(opt *Options) *Builder {
 	b := &Builder{
 		dir: opt.Dir, goCmd: opt.Go, stdout: opt.Stdout, stderr: opt.Stderr,
 		steps: map[string]*Step{}, optIndex: map[string]*option{}, defines: map[string]string{},
-		jobs: runtime.NumCPU(),
+		jobs: runtime.NumCPU(), fg: make(chan struct{}, 1),
 	}
 	if b.dir == "" {
 		b.dir = "."
@@ -350,8 +358,10 @@ func (b *Builder) Default(steps ...*Step) {
 }
 
 // Main runs the build from the command line and exits: with status 0
-// on success, 1 if a step failed, 2 for a usage error. Interrupting the
-// program (Ctrl+C) cancels the steps' context.
+// on success, 1 if a step failed, 2 for a usage error. If the failure is
+// that of a program run in the foreground ([Run.Foreground]), the status
+// is that program's. Interrupting the program (Ctrl+C) cancels the
+// steps' context.
 func (b *Builder) Main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	err := b.Run(ctx)
@@ -363,6 +373,10 @@ func (b *Builder) Main() {
 	if errors.Is(err, ErrUsage) || errors.Is(err, ErrUnknownStep) {
 		b.printf(b.stderr, "run with -l to list steps and options\n")
 		os.Exit(2)
+	}
+	var x *exitError
+	if errors.As(err, &x) {
+		os.Exit(x.code)
 	}
 	os.Exit(1)
 }
@@ -469,7 +483,7 @@ Flags:
 func (b *Builder) printf(w io.Writer, format string, args ...any) {
 	b.outMu.Lock()
 	defer b.outMu.Unlock()
-	fmt.Fprintf(w, format, args...)
+	b.write(w, fmt.Appendf(nil, format, args...))
 }
 
 func validName(s string) bool {

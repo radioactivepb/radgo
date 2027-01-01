@@ -431,3 +431,118 @@ func TestCodeSign(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A base app is named to flatpak, and its files are replaced by the
+// app's where both have one (#733).
+func TestFlatpakBase(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go command")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-ins are shell scripts")
+	}
+	dir := module(t)
+	log := flatpakStandIns(t, `build-init) for a; do case $a in --arch=*|--base*|build-init) ;; *) mkdir -p "$a/files/bin" "$a/files/share/app-info"; echo base >"$a/files/bin/exe"; : >"$a/files/share/app-info/old"; : >"$a/files/bin/QtWebEngineProcess"; break ;; esac; done ;;`)
+	b, out := newTest(t, dir, "-Dversion=1.0", "bundle")
+	exe := b.Exe("exe", "./cmd/hello", &ExeOptions{Targets: MustTargets("linux/amd64")})
+	manifest := b.Flatpak("manifest", exe, &pack.App{ID: "com.example.Hello", Name: "Hello"}, &FlatpakOptions{
+		Runtime: "org.kde.Platform", RuntimeVersion: "6.9",
+		Base: "io.qt.qtwebengine.BaseApp", BaseVersion: "6.9",
+	})
+	b.FlatpakBundle("bundle", manifest, &FlatpakBundleOptions{NoSandbox: true})
+	if err := b.Run(context.Background()); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "dist/flatpak/com.example.Hello.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{`"base": "io.qt.qtwebengine.BaseApp"`, `"base-version": "6.9"`} {
+		if !bytes.Contains(data, []byte(w)) {
+			t.Errorf("no %s in the manifest:\n%s", w, data)
+		}
+	}
+	got, _ := os.ReadFile(log)
+	if w := "flatpak build-init --arch=x86_64 --base=io.qt.qtwebengine.BaseApp --base-version=6.9 "; !bytes.Contains(got, []byte(w)) {
+		t.Errorf("no %q in\n%s", w, got)
+	}
+	files := filepath.Join(dir, ".build-cache/flatpak/bundle/build/files")
+	if b, err := os.ReadFile(filepath.Join(files, "bin/exe")); err != nil || string(b) == "base\n" {
+		t.Errorf("the program was not copied over the base app's file: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(files, "bin/QtWebEngineProcess")); err != nil {
+		t.Error("the base app's file is gone:", err)
+	}
+	if _, err := os.Stat(filepath.Join(files, "share/app-info/old")); err == nil {
+		t.Error("the base app's software catalogue stayed")
+	}
+}
+
+// flatpakStandIns puts shell scripts for flatpak's tools in the PATH,
+// which record their arguments in the file it returns. build-bundle
+// writes its file; initCase is more of the case statement.
+func flatpakStandIns(t *testing.T, initCase string) (log string) {
+	t.Helper()
+	bin := t.TempDir()
+	log = filepath.Join(bin, "log")
+	for _, name := range []string{"flatpak", "flatpak-builder", "appstreamcli"} {
+		script := "#!/bin/sh\necho \"" + name + " $*\" >>'" + log + "'\n" +
+			"case $1 in " + initCase + " build-bundle) : >\"$5\" ;; esac\n"
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return log
+}
+
+// A manifest of the project's own is built by flatpak-builder, every
+// time.
+func TestFlatpakManifest(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-ins are shell scripts")
+	}
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "flatpak/org.example.Player.json"), `{"app-id": "org.example.Player"}`)
+	writeFile(t, filepath.Join(dir, "flatpak/player.yml"), "app-id: org.example.Player\n")
+	log := flatpakStandIns(t, "")
+	app := &pack.App{ID: "org.example.Player", Name: "Player"}
+	for _, manifest := range []string{"flatpak/org.example.Player.json", "flatpak/player.yml"} {
+		for range 2 { // never "up to date"
+			os.Remove(log)
+			b, out := newTest(t, dir, "-Dversion=1.0", "bundle")
+			m := b.FlatpakManifest("manifest", manifest, app, &FlatpakManifestOptions{Arch: "arm64"})
+			b.FlatpakBundle("bundle", m, nil)
+			if err := b.Run(context.Background()); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			got, _ := os.ReadFile(log)
+			for _, w := range []string{
+				"flatpak-builder --force-clean --arch=aarch64 --default-branch=stable",
+				filepath.Join(dir, manifest) + "\n",
+				"dist/Player-1.0-aarch64.flatpak org.example.Player stable",
+			} {
+				if !bytes.Contains(got, []byte(w)) {
+					t.Errorf("no %q in\n%s", w, got)
+				}
+			}
+		}
+	}
+
+	for want, c := range map[string]struct {
+		manifest, id string
+		noSandbox    bool
+	}{
+		"needs flatpak-builder":       {"flatpak/player.yml", "org.example.Player", true},
+		`not of "org.example.Other"`:  {"flatpak/org.example.Player.json", "org.example.Other", false},
+		"no such file or directory":   {"flatpak/missing.json", "org.example.Player", false},
+		"FlatpakManifest needs App.I": {"flatpak/player.yml", "", false},
+	} {
+		b, _ := newTest(t, dir, "-Dversion=1.0", "bundle")
+		m := b.FlatpakManifest("manifest", c.manifest, &pack.App{ID: c.id, Name: "Player"}, nil)
+		b.FlatpakBundle("bundle", m, &FlatpakBundleOptions{NoSandbox: c.noSandbox})
+		if err := b.Run(context.Background()); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want %q", err, want)
+		}
+	}
+}

@@ -197,10 +197,52 @@ func (a *App) ownMIME() []assoc.FileType {
 	return out
 }
 
+// InstallTreeOptions configure App.InstallTree.
+//
+// Experimental: new in 1.4.
+type InstallTreeOptions struct {
+	// Executable is the Linux build; empty means App.Executable.
+	Executable string
+	// Command is what the desktop entry starts. Empty means the
+	// program's file name, which is looked for in the PATH.
+	Command string
+}
+
+// InstallTree writes the Freedesktop layout of the app under dir, as it
+// is installed below a prefix such as /usr: the program and Programs in
+// bin, the desktop entry, metainfo, icons and MIME types under share,
+// and LinuxFiles, which replace any of these with the same path. It is
+// what AppDir puts in usr and Flatpak in app. Files already in dir are
+// overwritten in place, so dir is best a new folder, not one in use.
+//
+// Experimental: new in 1.4.
+func (a *App) InstallTree(dir string, opt *InstallTreeOptions) error {
+	if err := a.check(); err != nil {
+		return err
+	}
+	o := InstallTreeOptions{}
+	if opt != nil {
+		o = *opt
+	}
+	if o.Executable == "" {
+		o.Executable = a.Executable
+	}
+	if o.Command == "" {
+		o.Command = filepath.Base(o.Executable)
+	}
+	_, err := a.installTreeAs(dir, o.Executable, o.Command)
+	return err
+}
+
 // installTree writes the Freedesktop layout (bin, share/applications,
 // share/metainfo, share/icons, share/mime) under prefix and returns the
 // root icon (the largest PNG up to 256 pixels) if there is one.
 func (a *App) installTree(prefix, exePath string) (rootIcon string, err error) {
+	return a.installTreeAs(prefix, exePath, filepath.Base(exePath))
+}
+
+// installTreeAs is installTree with the desktop entry starting command.
+func (a *App) installTreeAs(prefix, exePath, command string) (rootIcon string, err error) {
 	exe := filepath.Base(exePath)
 	put := func(rel string, b []byte, mode os.FileMode) error {
 		p := filepath.Join(prefix, rel)
@@ -232,7 +274,7 @@ func (a *App) installTree(prefix, exePath string) (rootIcon string, err error) {
 			return "", err
 		}
 	}
-	if err := put("share/applications/"+a.ID+".desktop", a.DesktopEntry(exe).File().Bytes(), 0o644); err != nil {
+	if err := put("share/applications/"+a.ID+".desktop", a.DesktopEntry(command).File().Bytes(), 0o644); err != nil {
 		return "", err
 	}
 	if err := put("share/metainfo/"+a.ID+".metainfo.xml", a.Metainfo(exe), 0o644); err != nil {
@@ -419,6 +461,11 @@ func (a *App) AppImage(out string, opt *AppImageOptions) error {
 	if err != nil {
 		return err
 	}
+	return writeAppImage(out, rt, appDirFS{os.DirFS(root), root, packMode}, opt)
+}
+
+// writeAppImage writes the runtime rt and a SquashFS image of fsys to out.
+func writeAppImage(out string, rt []byte, fsys fs.FS, opt *AppImageOptions) error {
 	tmp := out + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o755)
 	if err != nil {
@@ -433,7 +480,7 @@ func (a *App) AppImage(out string, opt *AppImageOptions) error {
 			// tools use (#537).
 			o.Level = 19
 		}
-		err = squashfs.Write(f, appDirFS{os.DirFS(root), root}, o)
+		err = squashfs.Write(f, fsys, o)
 	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
@@ -506,6 +553,15 @@ type FlatpakOptions struct {
 	// Add "--share=network" for network access, "--socket=pulseaudio"
 	// for sound, "--filesystem=..." for files outside the portals.
 	Permissions []string
+	// Base and BaseVersion name a base app whose files the Flatpak
+	// starts from, such as "io.qt.qtwebengine.BaseApp" in "6.9" for a
+	// program on Qt WebEngine, with the runtime that the base app is
+	// built for. Base needs a BaseVersion. The permissions and
+	// environment that the base app asks for go into Permissions, and
+	// its clean-up commands need a manifest of your own.
+	//
+	// Experimental: new in 1.4.
+	Base, BaseVersion string
 }
 
 // FlatpakPermissions are the default sandbox permissions: Wayland with
@@ -549,6 +605,9 @@ func (a *App) Flatpak(dir string, opt *FlatpakOptions) (string, error) {
 	if o.Permissions == nil {
 		o.Permissions = FlatpakPermissions
 	}
+	if (o.Base == "") != (o.BaseVersion == "") {
+		return "", errors.New("pack: a Flatpak base app needs both Base and BaseVersion")
+	}
 	files := filepath.Join(dir, "app")
 	if err := a.replaceTree(files, o.Executable); err != nil {
 		return "", err
@@ -567,6 +626,9 @@ func (a *App) Flatpak(dir string, opt *FlatpakOptions) (string, error) {
 			"build-commands": []string{"cp -r --no-preserve=ownership . ${FLATPAK_DEST}/"},
 			"sources":        []any{map[string]any{"type": "dir", "path": "app"}},
 		}},
+	}
+	if o.Base != "" {
+		m["base"], m["base-version"] = o.Base, o.BaseVersion
 	}
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
@@ -626,6 +688,9 @@ func hasMetainfo(prefix string) bool {
 type appDirFS struct {
 	fs.FS
 	dir string
+	// mode gives the mode in the image of the entry name, which has
+	// mode m on disk.
+	mode func(name string, m fs.FileMode) fs.FileMode
 }
 
 func (d appDirFS) Stat(name string) (fs.FileInfo, error) {
@@ -633,7 +698,7 @@ func (d appDirFS) Stat(name string) (fs.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	return packInfo{fi, packMode(name, fi.Mode())}, nil
+	return packInfo{fi, d.mode(name, fi.Mode())}, nil
 }
 
 func (d appDirFS) Lstat(name string) (fs.FileInfo, error) {
@@ -644,7 +709,7 @@ func (d appDirFS) Lstat(name string) (fs.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	return packInfo{fi, packMode(name, fi.Mode())}, nil
+	return packInfo{fi, d.mode(name, fi.Mode())}, nil
 }
 
 func (d appDirFS) ReadLink(name string) (string, error) {

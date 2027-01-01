@@ -17,9 +17,8 @@ import (
 // directory of the main package pkg (see ExeOptions.Windows). auto
 // means App filled res in: another resource file in the package then
 // skips them with a log line instead of failing.
-func (b *Builder) writeWinRes(ctx context.Context, r *Run, t Target, pkg string, env []string, res *WinResources, base string, auto bool) error {
-	cmd := r.Command(ctx, b.goCmd, "list", "-f", "{{.Dir}}{{range .SysoFiles}}\n{{.}}{{end}}", pkg)
-	cmd.Env = goEnv(&t, env)
+func (b *Builder) writeWinRes(ctx context.Context, r *Run, t Target, moduleDir, pkg string, env []string, res *WinResources, base string, auto bool) error {
+	cmd := b.goCommand(ctx, r, moduleDir, &t, env, "list", "-f", "{{.Dir}}{{range .SysoFiles}}\n{{.}}{{end}}", pkg)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	if err := r.run(cmd); err != nil {

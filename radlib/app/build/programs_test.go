@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -34,6 +35,7 @@ func TestAppPrograms(t *testing.T) {
 	}
 	dir := module(t)
 	writeFile(t, filepath.Join(dir, "cmd/tool/main.go"), "package main\n\nfunc main() {}\n")
+	writeFile(t, filepath.Join(dir, "cmd/machelper/main_darwin.go"), "package main\n\nfunc main() {}\n") // builds nowhere else
 	writeFile(t, filepath.Join(dir, "icon.svg"), "<svg/>")
 	writeFile(t, filepath.Join(dir, "other/notes.txt"), "mine")
 	fakeRuntime(t, dir, "runtime-x86_64")
@@ -59,8 +61,9 @@ func TestAppPrograms(t *testing.T) {
 			signed = append(signed, filepath.Base(file))
 			return nil
 		}},
-		Files:     []string{"README"},
-		Programs:  []Program{{Name: "tool", Main: "./cmd/tool"}},
+		Files: []string{"README"},
+		Programs: []Program{{Name: "tool", Main: "./cmd/tool"}, {Name: "machelper", Main: "./cmd/machelper", OS: "darwin"},
+			{Name: "bsdhelper", Main: "./cmd/machelper", OS: "freebsd"}},
 		MacApp:    MacAppOptions{Executable: "hi"},
 		Artifacts: []*Step{own},
 	})
@@ -95,6 +98,7 @@ func TestAppPrograms(t *testing.T) {
 	mac := zipModes(t, filepath.Join(dist, "Hello-1.0-macos-arm64.zip"))
 	for n, mode := range map[string]fs.FileMode{
 		"Hello.app/Contents/MacOS/hi": 0o755, "Hello.app/Contents/MacOS/tool": 0o755,
+		"Hello.app/Contents/MacOS/machelper":  0o755,
 		"Hello.app/Contents/Resources/README": 0o644, "Hello.app/Contents/Info.plist": 0o644,
 	} {
 		if mac[n].Perm() != mode {
@@ -102,7 +106,28 @@ func TestAppPrograms(t *testing.T) {
 		}
 	}
 
+	// The Mac's helper is in the packages for the Mac only.
+	for n := range win {
+		if strings.Contains(n, "helper") {
+			t.Errorf("the Windows zip has %s", n)
+		}
+	}
+	for name, want := range map[string]bool{"hello-1.0-linux-amd64.tar.gz": false, "hello-1.0-darwin-arm64.tar.gz": true} {
+		names := tarNames(t, filepath.Join(dist, name))
+		if got := slices.ContainsFunc(names, func(n string) bool { return strings.HasSuffix(n, "/machelper") }); got != want {
+			t.Errorf("%s has %v", name, names)
+		}
+	}
+	for _, d := range []string{"linux-amd64", "windows-amd64"} {
+		if l, _ := filepath.Glob(filepath.Join(dist, "bin", d, "*helper*")); len(l) > 0 {
+			t.Errorf("built %v", l)
+		}
+	}
+
 	app := filepath.Join(dist, "flatpak/app")
+	if l, _ := filepath.Glob(filepath.Join(app, "bin/*helper*")); len(l) > 0 {
+		t.Errorf("the Flatpak has %v", l)
+	}
 	for _, n := range []string{"bin/hello", "bin/tool", "share/doc/com.example.Hello/README",
 		"share/icons/hicolor/scalable/apps/com.example.Hello.svg"} {
 		if _, err := os.Stat(filepath.Join(app, n)); err != nil {
@@ -345,16 +370,16 @@ func TestOtherPrograms(t *testing.T) {
 		writeFile(t, filepath.Join(bundle, "Contents/MacOS", n), n)
 	}
 	writeFile(t, filepath.Join(bundle, "Contents/Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Hello</string></dict></plist>`)
-	got, err := otherPrograms(bundle)
+<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Hello</string><key>CFBundleIdentifier</key><string>com.example.Hello</string></dict></plist>`)
+	id, got, err := otherPrograms(bundle)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := range got {
 		got[i] = filepath.Base(got[i])
 	}
-	if !slices.Equal(got, []string{"a", "tool"}) {
-		t.Errorf("otherPrograms = %v", got)
+	if id != "com.example.Hello" || !slices.Equal(got, []string{"a", "tool"}) {
+		t.Errorf("otherPrograms = %q, %v", id, got)
 	}
 }
 
@@ -414,12 +439,18 @@ func TestCodeSign(t *testing.T) {
 	// order of the signing commands.
 	dir := module(t)
 	writeFile(t, filepath.Join(dir, "cmd/tool/main.go"), "package main\n\nfunc main() {}\n")
-	b, _ := newTest(t, dir, "-Dversion=1.0", "app")
+	writeFile(t, filepath.Join(dir, "sandbox.plist"), entitlements(sandboxed, "com.apple.security.network.client"))
+	b, _ := newTest(t, dir, "-Dversion=1.0", "app", "boxed")
 	targets := &ExeOptions{Targets: MustTargets("darwin/amd64", "darwin/arm64")}
 	exe := b.Exe("hello", "./cmd/hello", targets)
 	tool := b.Exe("tool", "./cmd/tool", targets)
+	other := b.Exe("other/other", "./cmd/tool", targets)
 	b.MacApp("app", exe, &pack.App{ID: "com.example.Hello", Name: "Hello"},
 		&MacAppOptions{Sign: CodeSign(&CodeSignOptions{Identity: "-"}), Programs: []*Step{tool}})
+	b.MacApp("boxed", exe, &pack.App{ID: "com.example.Boxed", Name: "Boxed"}, &MacAppOptions{
+		Sign:     CodeSign(&CodeSignOptions{Identity: "-", Entitlements: "sandbox.plist", Inherit: "tool"}),
+		Programs: []*Step{tool, other},
+	})
 	err := b.Run(context.Background())
 	if runtime.GOOS != "darwin" {
 		if err == nil || !strings.Contains(err.Error(), "needs a Mac") {
@@ -430,6 +461,62 @@ func TestCodeSign(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const inherit, network = "com.apple.security.inherit", "com.apple.security.network.client"
+	for name, want := range map[string][]bool{"Boxed": {true, false, true}, "other": {true, false, true}, "tool": {true, true, false}} {
+		out, err := exec.Command("codesign", "-d", "-v", "--entitlements", "-", filepath.Join(dir, "dist/Boxed.app/Contents/MacOS", name)).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		for i, e := range []string{sandboxed, inherit, network} {
+			if strings.Contains(string(out), e) != want[i] {
+				t.Errorf("%s: %s is %v:\n%s", name, e, !want[i], out)
+			}
+		}
+		if id := "Identifier=com.example.Boxed.tool\n"; name == "tool" && !strings.Contains(string(out), id) {
+			t.Errorf("no %q in\n%s", id, out)
+		}
+	}
+}
+
+func entitlements(names ...string) string {
+	return `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>` +
+		strings.Join(names, "</key><true/><key>") + "</key><true/></dict></plist>"
+}
+
+func TestCheckInherit(t *testing.T) {
+	dir := t.TempDir()
+	file := func(name, text string) string {
+		p := filepath.Join(dir, name)
+		writeFile(t, p, text)
+		return p
+	}
+	others := []string{"/x/Contents/MacOS/tool", "/x/Contents/MacOS/gpuhelper"}
+	const needs = "for an app whose Entitlements have"
+	for _, c := range []struct{ program, file, err string }{
+		{"gpuhelper", file("on", entitlements(sandboxed)), ""},
+		{"gpuhelper", file("inherit", inheritPlist), ""},
+		{"helper", file("on", entitlements(sandboxed)), `no further program "helper"`},
+		{"gpuhelper", file("other", entitlements("com.apple.security.cs.allow-jit")), needs},
+		{"gpuhelper", file("off", strings.Replace(entitlements(sandboxed), "<true/>", "<false/>", 1)), needs},
+		{"gpuhelper", "", needs},
+		{"gpuhelper", filepath.Join(dir, "none"), "Entitlements"},
+		{"gpuhelper", file("bad", "?"), "codesign"},
+	} {
+		err := checkInherit([]string{c.program}, others, filepath.Base(c.file)[:min(len(c.file), 1)], c.file)
+		if c.err == "" && err != nil || c.err != "" && (err == nil || !strings.Contains(err.Error(), c.err)) {
+			t.Errorf("%s, %s: %v, want %q", c.program, c.file, err, c.err)
+		}
+	}
+}
+
+func TestProgramOS(t *testing.T) {
+	defer func() {
+		if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), "GOOS") {
+			t.Errorf("recovered %v", r)
+		}
+	}()
+	b, _ := newTest(t, t.TempDir())
+	b.App(&AppSpec{App: pack.App{ID: "com.example.Hello", Name: "Hello"}, Programs: []Program{{Name: "x", Main: "./x", OS: "macOS"}}})
 }
 
 // A base app is named to flatpak, and its files are replaced by the

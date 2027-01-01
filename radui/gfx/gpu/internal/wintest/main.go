@@ -102,6 +102,9 @@ func (t *test) run(wait time.Duration) error {
 			if i := t.win.RendererInfo(); fmt.Sprint(i) != fmt.Sprint(t.info) {
 				t.info = i
 				log.Printf("after %v: graphics card %v %q, error %v", time.Since(t.started).Round(time.Millisecond), i.GPU, i.Card, i.Err)
+				if i.NoHelper != nil {
+					log.Printf("the driver runs in the app: %v", i.NoHelper)
+				}
 			}
 		}
 		r.After(wait, t.begin)

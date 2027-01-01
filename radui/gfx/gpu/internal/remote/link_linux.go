@@ -14,7 +14,7 @@ import (
 // Linux has a helper of its own (package chelper), so this is here for the
 // tests, which are quicker to run on it than on the other systems.
 
-func unavailable() error { return nil }
+func program() (string, bool, error) { return ownProgram() }
 
 // handle is a file descriptor.
 type handle int
@@ -28,6 +28,7 @@ type link struct {
 }
 
 func prepare(*exec.Cmd) (*link, error)           { return &link{}, nil }
+func (l *link) start(c *exec.Cmd) error          { return c.Start() }
 func (l *link) connect(int, time.Duration) error { return nil }
 func accept() (*link, error)                     { return &link{}, nil }
 func (l *link) pass(h handle) (uint64, error) {

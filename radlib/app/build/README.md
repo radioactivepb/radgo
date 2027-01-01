@@ -81,9 +81,9 @@ In the names of the files the packaging steps write, Name stands for the program
 
 ### Programs, files and signing
 
-An app of more than one program, such as a window program with a command\-line tool, names the others in AppSpec.Programs, and they ship in every package beside the main one. AppSpec.Files puts documents (README, LICENSE) into every package, and AppSpec.Artifacts releases the output of your own steps with it.
+An app of more than one program, such as a window program with a command\-line tool, names the others in AppSpec.Programs, and they ship in every package beside the main one, or only in those for one operating system (Program.OS). AppSpec.Files puts documents (README, LICENSE) into every package, and AppSpec.Artifacts releases the output of your own steps with it.
 
-ExeOptions.SignWindows signs the Windows programs as they are built, and the setup program with them. MacAppOptions.Sign signs the .app before it is zipped; [CodeSign](<#CodeSign>) does that with Apple's codesign and notarytool on a Mac. [Builder.Sign](<#Builder.Sign>) writes minisign signatures of the released files.
+ExeOptions.SignWindows signs the Windows programs as they are built, and the setup program with them. MacAppOptions.Sign signs the .app before it is zipped; [CodeSign](<#CodeSign>) does that with Apple's codesign and notarytool on a Mac; for an app in Apple's App Sandbox it signs the programs that the app starts so that they run there too (CodeSignOptions.Inherit). [Builder.Sign](<#Builder.Sign>) writes minisign signatures of the released files.
 
 ### Modules below the project
 
@@ -180,7 +180,7 @@ There is no watch mode and no CI workflow generator. [Builder.Publish](<#Builder
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except what is marked Experimental: ExeOptions.SignWindows and publishing to GitHub, which nobody has run for real.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except what is marked Experimental: ExeOptions.SignWindows and publishing to GitHub, which nobody has run for real, and Program.OS and CodeSignOptions.Inherit, which are new in 1.4.
 
 Run by hand, December 2026: the AppImage and the Flatpak of radui's Notes app (the .flatpak made with and without flatpak\-builder) on Fedora KDE; CodeSign with a Developer ID, and notarizing, on macOS; the setup program on Windows 11 (amd64; the arm64 one has not been run); and [Builder.Publish](<#Builder.Publish>) to a Gitea server.
 
@@ -543,8 +543,9 @@ type AppSpec struct {
     Files []string
     // Programs are further programs that ship in every package beside
     // the main one, such as a command-line tool, built like it (Build,
-    // except Build.GUI) for the same targets. For a program released on
-    // its own, make your own steps and name them in Artifacts.
+    // except Build.GUI) for the same targets, or for those with one
+    // operating system (Program.OS). For a program released on its own,
+    // make your own steps and name them in Artifacts.
     Programs []Program
     // MacApp sets options for the .app; its Icons and Programs fields
     // are ignored.
@@ -1215,6 +1216,19 @@ type CodeSignOptions struct {
     // Entitlements is a property list of entitlements for the hardened
     // runtime, relative to the project root. Empty means none.
     Entitlements string
+    // Inherit names further programs in Contents/MacOS, separated by spaces,
+    // that the app itself starts, if the app is in Apple's App Sandbox (its
+    // Entitlements have com.apple.security.app-sandbox). They run in the
+    // app's sandbox, and for that macOS wants them signed with
+    // com.apple.security.app-sandbox and com.apple.security.inherit and with
+    // nothing else: signed as the app is, they would be ended at once. Their
+    // identifier becomes the app's, a dot and their name. An example is
+    // gpuhelper, which package radui/gfx/gpu needs in the sandbox. A name
+    // that isn't there is an error, and so is an app without a sandbox, since
+    // they couldn't start there.
+    //
+    // Experimental: new in 1.4.
+    Inherit string
     // Keychain is the keychain holding the certificate. Empty means the
     // usual search list.
     Keychain string
@@ -1581,6 +1595,12 @@ type Program struct {
     //
     // Experimental: new in 1.4.
     Dir string
+    // OS limits it to one operating system, a GOOS value such as "darwin":
+    // then it is built only for the targets with that one and ships in
+    // their packages alone. Empty means all targets.
+    //
+    // Experimental: new in 1.4.
+    OS  string
 }
 ```
 

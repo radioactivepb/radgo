@@ -202,12 +202,17 @@ func (s *state) fillTo(end int, damage bool) {
 			s.out.damaged = true
 		}
 		s.pic.blocks[s.at] = blockInfo{flags: infoSkipped}
-		if s.refs[0] != nil {
-			s.predictWhole(0, [2]int16{}, false)
-		} else {
-			s.gray()
-		}
+		s.conceal()
 		s.finished()
+	}
+}
+
+// conceal gives a macroblock the samples of the reference picture.
+func (s *state) conceal() {
+	if s.refs[0] != nil {
+		s.predictWhole(0, [2]int16{}, false)
+	} else {
+		s.gray()
 	}
 }
 

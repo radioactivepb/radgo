@@ -24,9 +24,10 @@ type platform struct {
 func (p platform) String() string { return p.GOOS + "/" + p.GOARCH }
 
 // defaultPlatforms are the platforms checked when -platforms is not given:
-// the ones radlib-go and radui-go build for.
+// one of each system, 32-bit, and arm64, which has names of its own.
 var defaultPlatforms = []platform{
 	{"linux", "amd64"},
+	{"linux", "arm64"},
 	{"linux", "386"},
 	{"darwin", "arm64"},
 	{"windows", "amd64"},

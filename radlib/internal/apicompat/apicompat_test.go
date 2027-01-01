@@ -102,7 +102,7 @@ func TestBreaks(t *testing.T) {
 	want := []string{
 		// Removed package, identifier, method, field; field unexported.
 		"removedpkg - package-removed break",
-		"winonly - package-removed break [linux/amd64,linux/386,darwin/arm64]",
+		"winonly - package-removed break [linux/amd64,linux/arm64,linux/386,darwin/arm64]",
 		"removedident F removed break",
 		"removedmethod T.N removed break",
 		"removedfield T.B removed break",

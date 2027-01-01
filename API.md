@@ -299,6 +299,17 @@ A gap in an API is acceptable; incorrect behaviour is not.
 
 ## Compatibility and deprecation
 
+The supported public API is every package of radlib/ and radui/ outside
+`internal/` that is not a command, less what is marked Experimental.
+`go run ./radlib/internal/apicompat -only-breaks` compares it with the last
+release and fails on a removed name, a changed signature or type, a method
+added to an interface that others implement and the like. It sees
+declarations only, not behaviour; [its doc](radlib/internal/apicompat/doc.go)
+lists what it misses ("Known gaps"). A break it finds passes only with a line
+in [api-breaks.txt](api-breaks.txt). Adding such a line needs the owner's
+explicit approval in the issue or pull request that adds it; a reviewer
+rejects one without it.
+
 Under the compatibility promise (from 1.0.0), callers' code must keep
 compiling and behaving the same for every stable package until the next
 breaking release:

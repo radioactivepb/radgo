@@ -267,6 +267,7 @@ var fakePaths = []string{
 	"../h265/testdata/scaling.mp4", "../h265/testdata/lists.mp4", "../h265/testdata/main10.mp4", "../h265/testdata/hd.mp4",
 	"../h265/testdata/field.mp4", "../h265/testdata/layers.mp4", "../h265/testdata/refresh.mp4",
 	sharedClips + "h265.mp4", sharedClips + "h265-full.mp4", sharedClips + "h265-10.mp4",
+	sharedClips + "h265-fields-tff.mp4", sharedClips + "h265-fields-bff.mp4",
 	"../vp9/testdata/altref.ivf", "../vp9/testdata/intraonly.ivf", "../vp9/testdata/lossless.ivf", "../vp9/testdata/resize.ivf",
 	"../vp9/testdata/roi.ivf", "../vp9/testdata/svc.ivf", "../vp9/testdata/tiles.ivf", sharedClips + "vp9.webm", sharedClips + "vp9-10.mp4",
 	"../av1hdr/testdata/10bit.ivf", "../av1hdr/testdata/altref.ivf", "../av1hdr/testdata/fwdkf.ivf", "../av1hdr/testdata/grain.ivf",

@@ -25,7 +25,11 @@ func KeepLoaded(t testing.TB) {
 // Session tells how a decoder's thread and the memory it lent are. ok is
 // false for a decoder that isn't the system's.
 func Session(d *Decoder) (alive func() bool, loans func() int, ok bool) {
-	b, ok := d.b.(*mfBackend)
+	under := d.b
+	if f, ok := under.(*fields); ok {
+		under = f.backend
+	}
+	b, ok := under.(*mfBackend)
 	if !ok {
 		return nil, nil, false
 	}

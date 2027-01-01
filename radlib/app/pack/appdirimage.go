@@ -65,6 +65,8 @@ func AppImageFromDir(out, dir string, opt *AppImageOptions) error {
 // notInside fails if out would be written into the folder root, and so
 // into itself.
 func notInside(root, out string) error {
+	// Both are compared as absolute paths without links: the working
+	// directory may be one that was reached through a link.
 	abs, err := filepath.Abs(out)
 	if err != nil {
 		return err
@@ -72,10 +74,14 @@ func notInside(root, out string) error {
 	if parent, err := filepath.EvalSymlinks(filepath.Dir(abs)); err == nil {
 		abs = filepath.Join(parent, filepath.Base(abs))
 	}
-	if r, err := filepath.Abs(root); err == nil {
-		root = r
+	folder, err := filepath.Abs(root)
+	if err != nil {
+		return err
 	}
-	if rel, err := filepath.Rel(root, abs); err == nil && filepath.IsLocal(rel) {
+	if folder, err = filepath.EvalSymlinks(folder); err != nil {
+		return err
+	}
+	if rel, err := filepath.Rel(folder, abs); err == nil && filepath.IsLocal(rel) {
 		return fmt.Errorf("pack: the AppImage %s would be inside its AppDir", out)
 	}
 	return nil

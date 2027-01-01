@@ -685,6 +685,8 @@ func onThumb(w Widget, p gfx.Point) bool {
 		s = &v.s
 	case *DiffView:
 		s = &v.s
+	case interface{ rowScroll() *scrollState }: // a Tree, a ListOf
+		s = v.rowScroll()
 	}
 	if t, ok := hookTouch(w); ok {
 		q := w.WidgetBase().ToLocal(p)
@@ -692,6 +694,8 @@ func onThumb(w Widget, p gfx.Point) bool {
 	}
 	return s != nil && s.onThumb(w.WidgetBase().ToLocal(p))
 }
+
+func (l *List) rowScroll() *scrollState { return &l.s }
 
 func (s *scrollState) onThumb(p gfx.Point) bool {
 	axis := s.barAt(p)

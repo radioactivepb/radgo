@@ -562,3 +562,50 @@ func BenchmarkTableSidewaysPaint(b *testing.B) {
 		r.Frame()
 	}
 }
+
+// A key for the rows does not stop the columns half way, and a column
+// shown while they move stays shown.
+func TestTableSidewaysGlide(t *testing.T) {
+	for _, vary := range []bool{false, true} {
+		tb, r, settle := sideTable(t, false)
+		l := tb.List()
+		l.SetVariableHeight(vary)
+		r.Frame()
+		l.Focus()
+		press(r, window.KeyRight, 0)
+		r.Frame()
+		press(r, window.KeyDown, 0)
+		press(r, window.KeyPageDown, 0)
+		settle()
+		if !sideShown(tb, 2) || l.SelectedIndex() <= 0 {
+			t.Errorf("variable height %v: offset %v, row %d", vary, tb.sideways(), l.SelectedIndex())
+		}
+		tb.ScrollToColumn(0)
+		press(r, window.KeyRight, window.ModPrimary)
+		tb.ScrollToColumn(0)
+		settle()
+		if !sideShown(tb, 0) {
+			t.Errorf("variable height %v: a glide took column 0 away, to %v", vary, tb.sideways())
+		}
+	}
+}
+
+// A finger drags the thumb of the bar under a TreeTable and a Table alike.
+func TestTableSidewaysThumbByFinger(t *testing.T) {
+	cols := newSideTable().Columns
+	tt := NewTreeTable(cols, []int{1, 2, 3}, func(int) []int { return nil }, func(n, _ int) string { return fmt.Sprint(n) })
+	tt.ScrollSideways = true
+	for _, w := range []Widget{newSideTable(), tt} {
+		r, _ := newTestRoot(t, 240, 200, w)
+		r.Frame()
+		f := &fingers{r: r}
+		f.down_(1, 30, 194)
+		for x := 30.0; x <= 90; x += 10 {
+			f.move(1, x, 194)
+		}
+		tb := w.(interface{ accTable() *Table }).accTable()
+		if got := tb.sideways(); got < 100 {
+			t.Errorf("%T: dragging the thumb by 60 scrolled to %v", w, got)
+		}
+	}
+}

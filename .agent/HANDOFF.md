@@ -1,30 +1,25 @@
 # Checkpoint
 
-2026-12-31 4:10 PM CT · project thread · branch `claude/project-thread-stkoum`
-from main 727312e
+2027-01-01 12:30 AM CT · lead of the sprint · branch `v1.4`
 
-Josh removed the root HANDOFF, DECISIONS, PLAN, TEAM and TASKS files from
-main on 2026-12-30 and asked for their content to live in `.agent/`. Current
-rules and facts are now in the records here; full copies of the first four
-are in `history/`. TASKS.md only pointed to the tracker. No product code
-changed. No Go tests were run.
+**Where.** The lead alone pushes `main`, `v1.4`, tags and the changelog.
+Everything named here is pushed.
 
-Carried over from [PR #827](https://git.radon.win/radon/radgo/pulls/827),
-which this replaces:
+**What changed.** All 20 pull requests were merged or closed, about 210
+finished branches deleted, and all pieces for 1.4.0 merged into `v1.4`.
 
-- v1.3.3 (c1450eb) is the latest release.
-  [PR #825](https://git.radon.win/radon/radgo/pulls/825) records Fedora tests
-  on an RTX 4090 and AMD graphics: TestCards 268 passes, 0 failures, 284
-  skips. HEVC sharing needed larger fixtures.
-- The release commit's push checks failed (radlib-checks, radlib-386,
-  radui-checks, radui-desktop, notes-packages, bench, mirror); causes are not
-  verified. Keep the mirror privacy checks on.
-- #801, #706 and #707 are still open ([open items](ISSUES.md)). Device
-  reports [#735](https://git.radon.win/radon/radgo/issues/735) and
-  [#736](https://git.radon.win/radon/radgo/issues/736) are separate.
+**What was checked.** On Linux: build, vet, apicompat, docs checks, and the
+tests of each merged area. Earlier GitHub runs of the pieces passed on
+Windows and Mac. A full run of the merged `v1.4` is still pending.
 
-Seen on 2026-12-31: the GitHub copy of main was at f0e85cc, well behind
-Forgejo. Read from Forgejo.
+**What comes next.**
 
-No product work is assigned by this checkpoint. For CI triage, compare the
-first failing steps on c1450eb with the latest main runs.
+1. 1.3.4: take the bash 5.3 fix, test it on a real Fedora 45, run both CIs,
+   merge into main, tag, release, close #784, merge main into v1.4.
+2. 1.4.0: merge the reviews, get Forgejo `ci.yml` (dispatched, so that the
+   race jobs run) and GitHub `ci-desktop` green on one commit, hear AirPlay,
+   release, close its issues with commit and version.
+3. Then the issues that need real machines.
+
+Not to be done without Josh: deleting the protected `v0.*` branches and
+closing issues that aren't finished.

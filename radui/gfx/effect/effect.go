@@ -339,9 +339,11 @@ func (e *Effect) Release() {
 }
 
 // Draw shows the effect in a rectangle. After a [Effect.Step] it draws the next
-// frame first. Without a graphics card, and always for now, that is done by the
-// processor: in fewer pixels than the rectangle has, if they would take too
-// long, and scaled up.
+// frame first. On the canvas of a window with a gpu renderer the graphics card
+// does that, elsewhere the processor: in fewer pixels than the rectangle has,
+// if they would take too long, and scaled up.
+//
+// An effect that is drawn in another window begins anew there.
 func (e *Effect) Draw(c gfx.Canvas, dst gfx.Rect) {
 	t := c.Transform()
 	size := image.Pt(

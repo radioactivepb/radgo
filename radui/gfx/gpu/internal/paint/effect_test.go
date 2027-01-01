@@ -287,9 +287,13 @@ func TestEffectAside(t *testing.T) {
 // When the card is lost the effect begins anew with the next one. A program
 // that was at work both times isn't given to a card again.
 func TestEffectLost(t *testing.T) {
-	blameMu.Lock()
-	clear(blamed)
-	blameMu.Unlock()
+	forget := func() {
+		blameMu.Lock()
+		defer blameMu.Unlock()
+		clear(blamed)
+	}
+	forget()
+	t.Cleanup(forget)
 	w, good := newTwin(t, feedback), newTwin(t, timed)
 	for range blameMost {
 		d := openPrograms(t)

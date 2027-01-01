@@ -32,6 +32,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - video/decode: the last frames of a stream show also when a damaged frame is among them. They were lost without an error.
 - app/build (Experimental): Dir builds, vets, tests and generates a module below the project (#729). Run.Foreground and Builder.Foreground run a program with the terminal (#732). Builder.Install installs under a prefix with DestDir (#731). Builder.FlatpakManifest bundles a hand-written manifest (#733).
 - app/build, app/pack (Experimental): AppImageFromDir makes an AppImage of a ready AppDir (#730), App.InstallTree writes the Linux install layout (#731), Flatpak has Base and BaseVersion (#733).
+- app/build: a step that is given no App panics with a message that says so.
 - app/update: Forge and NewForgeChecker are no longer Experimental.
 - text/buffer (Experimental): PosUnits and OffsetUnits count columns in grapheme clusters with the unit Graphemes (#739). Buffer.SetClean and IsClean mark the saved text and follow undo and redo (#744).
 - sys/term/lineedit (Experimental): Options.LiveResize draws the prompt while the window is dragged, off by default (#118).

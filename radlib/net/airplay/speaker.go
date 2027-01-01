@@ -420,15 +420,19 @@ const (
 	LastPort  = 6032
 )
 
+// listenIP is where listenUDP listens; nil is all addresses. The tests listen
+// on this computer alone, so that Windows doesn't ask about its firewall.
+var listenIP net.IP
+
 // listenUDP takes the first free port. It listens on all addresses, as a
 // speaker that was reached over IPv4 may still use IPv6.
 func listenUDP() (*net.UDPConn, error) {
 	for p := FirstPort; p <= LastPort; p++ {
-		if u, err := net.ListenUDP("udp", &net.UDPAddr{Port: p}); err == nil {
+		if u, err := net.ListenUDP("udp", &net.UDPAddr{IP: listenIP, Port: p}); err == nil {
 			return u, nil
 		}
 	}
-	return net.ListenUDP("udp", nil)
+	return net.ListenUDP("udp", &net.UDPAddr{IP: listenIP})
 }
 
 // dialEvents connects to the port for events, which a speaker may name

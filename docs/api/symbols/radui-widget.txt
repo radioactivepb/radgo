@@ -1670,10 +1670,12 @@ field RichEditor.Lines int
 func (e *RichEditor) LinkAt(i int) (target any, start, end int, ok bool)
 field RichEditor.LoadImage func(src any) image.Image
 field RichEditor.LoadImageAsync func(ctx context.Context, src any, done func(image.Image))
+func (e *RichEditor) MarkSaved()  (experimental)
 func (e *RichEditor) Markdown() string
 func (e *RichEditor) MaxLength() int
 field RichEditor.MaxLines int
 func (e *RichEditor) Measure(c Constraints) Size
+func (e *RichEditor) Modified() bool  (experimental)
 field RichEditor.OnChange func()
 field RichEditor.OnLink func(target any)
 field RichEditor.OnPasteImage func(mime string, data []byte) (InlineImage, bool)
@@ -1708,6 +1710,7 @@ func (e *RichEditor) TextAt(p gfx.Point) int
 func (e *RichEditor) TextRect(i int) gfx.Rect
 func (e *RichEditor) ToggleFormat(f TextFormat)
 func (e *RichEditor) Undo()
+func (e *RichEditor) WatchModified(f func(modified bool)) (cancel func())  (experimental)
 type RichEditorOptions struct
 field RichEditorOptions.Markdown *markdown.Options
 type RichText struct

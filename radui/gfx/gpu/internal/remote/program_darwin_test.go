@@ -12,7 +12,7 @@ import (
 )
 
 // This program is in no sandbox, so it is its own helper.
-func TestProgram(t *testing.T) {
+func TestOwnProgram(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

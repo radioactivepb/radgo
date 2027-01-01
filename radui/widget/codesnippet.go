@@ -204,6 +204,7 @@ func (c *CodeEditor) InsertSnippet(start, end int, s Snippet) {
 		return
 	}
 	c.flush()
+	c.collapse()
 	start, end = c.runeOff(min(start, end)), c.runeOff(max(start, end))
 	ls := c.buf.LineStart(c.buf.LineOf(start))
 	indent := c.slice(ls, c.indentEnd(ls, start))

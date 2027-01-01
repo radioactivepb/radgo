@@ -98,6 +98,12 @@ type Strings struct {
 	FindPosition string // "{current, number} of {total, number}{more}"
 	FindMatches  string // "{count, plural, one {#{more} match} other {#{more} matches}}"
 	FindReplaced string // "{count, plural, other {# replaced}}"
+	// CursorCount is what a screen reader says when a CodeEditor has more
+	// or fewer cursors than before, a MessageFormat pattern with the
+	// argument count.
+	//
+	// Experimental: new in 1.4.
+	CursorCount string // "{count, plural, one {# cursor} other {# cursors}}"
 
 	// The text-editing context menu of TextField, TextArea and
 	// CodeEditor.
@@ -329,6 +335,7 @@ var englishStrings = Strings{
 	FindPosition:              "{current, number} of {total, number}{more}",
 	FindMatches:               "{count, plural, one {#{more} match} other {#{more} matches}}",
 	FindReplaced:              "{count, plural, other {# replaced}}",
+	CursorCount:               "{count, plural, one {# cursor} other {# cursors}}",
 	Undo:                      "Undo",
 	Redo:                      "Redo",
 	Cut:                       "Cut",

@@ -543,6 +543,11 @@ func (l *List) SetSelected(rows []int) {
 // In a variable-height list the row is measured on the way, so it
 // lands where asked even when its height was only estimated.
 func (l *List) ScrollToRow(i int) {
+	if s := &l.s; s.h && s.stopAnim != nil && s.target.X != s.off.X {
+		// A Table on its way sideways to a whole column gets there.
+		x := s.target.X
+		defer func() { s.scrollBy(gfx.Point{X: x - s.off.X}, true) }()
+	}
 	if l.vh != nil {
 		l.scrollToVar(i)
 		return

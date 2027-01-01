@@ -414,9 +414,11 @@ func TestTerminalE2E(t *testing.T) {
 		defer darwin.PoolPop(pool)
 
 		var typed a11y.TypedKeys
+		focus := uint64(2)
 		show := func(s string, caret int) {
-			ad.Update(1, &a11y.Tree{Root: 1, Focus: 2, Nodes: map[uint64]*a11y.Node{
-				1: {ID: 1, Role: a11y.RoleWindow, Name: "a11y", States: a11y.Active, Children: []uint64{2}},
+			ad.Update(1, &a11y.Tree{Root: 1, Focus: focus, Nodes: map[uint64]*a11y.Node{
+				1: {ID: 1, Role: a11y.RoleWindow, Name: "a11y", States: a11y.Active, Children: []uint64{2, 3}},
+				3: {ID: 3, Role: a11y.RoleButton, Name: "Close", States: a11y.Focusable},
 				2: {ID: 2, Role: a11y.RoleTerminal, Name: "Terminal", States: a11y.Focusable | a11y.Focused | a11y.Editable | a11y.Multiline,
 					Bounds: gfx.Rect{W: 300, H: 200}, Text: &a11y.Text{Value: s, Caret: caret, SelStart: caret, SelEnd: caret, Typed: typed},
 					Refuses: a11y.KindsOf(a11y.SetText, a11y.InsertText, a11y.DeleteText, a11y.SetSelection)},
@@ -495,6 +497,42 @@ func TestTerminalE2E(t *testing.T) {
 		if got, want := names(0), []string{"AXSelectedTextChanged", "AXValueChanged"}; !slices.Equal(got, want) {
 			t.Errorf("typed at its prompt: %q, want %q", got, want)
 		}
+
+		// The focus comes to it from elsewhere: it shows the caret's row for
+		// a while, and tells of no change then or later.
+		const full = "$ seq 2\n1\n2\n$ "
+		focus = 3
+		show(full, len(full))
+		names(0)
+		focus = 2
+		show(full, len(full))
+		shown := func(what, text string, caret uint64) {
+			t.Helper()
+			all := darwin.Range{Len: uint64(len(text))}
+			if got := term.Send("accessibilityValue").GoString(); got != text {
+				t.Errorf("%s: the value is %q, want %q", what, got, text)
+			}
+			if got := term.Send("accessibilityStringForRange:", all).GoString(); got != text {
+				t.Errorf("%s: the text is %q, want %q", what, got, text)
+			}
+			if got := term.SendUint("accessibilityNumberOfCharacters"); got != uint64(len(text)) {
+				t.Errorf("%s: %d characters, want %d", what, got, len(text))
+			}
+			if got := term.SendUint("accessibilitySelectedTextRange"); got != caret {
+				t.Errorf("%s: the caret is at %d, want %d", what, got, caret)
+			}
+		}
+		term = darwin.ID(w.Native()).Send("accessibilityChildren").Send("objectAtIndex:", 0)
+		shown("the focus came", "$ ", 2)
+		show(full+"l", len(full)+1)
+		shown("typed", "$ l", 3)
+		if got, want := names(0), []string{"AXSelectedTextChanged", "AXValueChanged"}; !slices.Equal(got, want) {
+			t.Errorf("typed: %q, want %q", got, want)
+		}
+		if got := names(2 * time.Second); len(got) > 0 {
+			t.Errorf("after a while: %q", got)
+		}
+		shown("after a while", full+"l", uint64(len(full))+1)
 	})
 }
 

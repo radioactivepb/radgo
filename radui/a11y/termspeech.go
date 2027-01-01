@@ -78,11 +78,11 @@ type termSpeech struct {
 	// something is said or typed there: the shell is starting.
 	starting bool
 	// arrives is set where the reader reads a terminal that it comes to from
-	// the top, all of it: VoiceOver. The caret's row is said after a while
-	// then, which stops that. here is that row and hereAt when, or zero.
+	// the top, all of it: VoiceOver. The terminal shows it only the caret's
+	// row then (part), until wholeAt or what comes first; that is zero while
+	// it shows all.
 	arrives bool
-	here    string
-	hereAt  time.Time
+	wholeAt time.Time
 	// change is what waits, and skip how many letters at its start were
 	// typed.
 	change rowChange
@@ -132,7 +132,7 @@ func (s *termSpeech) update(win uint32, old, t *Tree, now time.Time) {
 		s.keys = rowKeys{seen: n.Text.Typed, echoed: n.Text.Typed.chars}
 		s.starting = blank(n.Text.Value)
 		if s.arrives {
-			s.arrive(t, n, now)
+			s.arrive(n, now)
 		}
 		return
 	}
@@ -142,8 +142,8 @@ func (s *termSpeech) update(win uint32, old, t *Tree, now time.Time) {
 	if n == o {
 		return
 	}
-	if n.Text.Typed != o.Text.Typed || n.Text.Value != o.Text.Value || n.Text.Caret != o.Text.Caret {
-		s.hereAt = time.Time{} // the reader has something newer to say
+	if !s.wholeAt.IsZero() && !sameRow(o.Text, n.Text) {
+		s.wholeAt = time.Time{}
 	}
 	typed, out, change, skip := false, false, rowNone, 0
 	if n.Text.Typed.told() {
@@ -212,34 +212,67 @@ func (s *termSpeech) sayHidden(o, n *Text, now time.Time) {
 	s.first, s.last, s.hurry = now, now, true
 }
 
-const (
-	// arriveWait is how long the reader is left to say where it came to, and
-	// arriveChar how much longer for each character of the names.
-	arriveWait = time.Second
-	arriveChar = 35 * time.Millisecond
-	arriveMost = 4 * time.Second
-)
+// arriveWait is how long a terminal that the focus came to shows only its
+// caret's row. VoiceOver asks for the text some 0.1 s after the focus came,
+// reads what it got, and goes on with the next row 5 s later if the text had
+// one (radgo #700).
+const arriveWait = 1500 * time.Millisecond
 
-// arrive has the caret's row said, or if that is blank the last one above
-// it with text, once the reader has said the names of the window and of its
-// terminal n. A terminal with one row is read as it is.
-func (s *termSpeech) arrive(t *Tree, n *Node, now time.Time) {
-	if len(outputRows(n.Text.Value)) < 2 {
-		return
+// arrive has the terminal n show only its caret's row for a while, if it has
+// more rows with text.
+func (s *termSpeech) arrive(n *Node, now time.Time) {
+	if len(outputRows(n.Text.Value)) > 1 && partOf(n.Text) != nil {
+		s.wholeAt = now.Add(arriveWait)
 	}
-	r := caretRow(n.Text)
-	rows := outputRows(r.above + r.text())
-	if len(rows) == 0 {
-		return
+}
+
+// part returns what node n of window win shows of its text just now, or nil
+// for all of it.
+func (s *termSpeech) part(win uint32, n *Node) *Text {
+	if s.wholeAt.IsZero() || s.win != win || s.id != n.ID || n.Text == nil {
+		return nil
 	}
-	s.here = rows[len(rows)-1]
-	names := utf8.RuneCountInString(t.Nodes[t.Root].Name) + utf8.RuneCountInString(n.Name)
-	s.hereAt = now.Add(min(arriveWait+time.Duration(names)*arriveChar, arriveMost))
+	return partOf(n.Text)
+}
+
+// partOf returns the caret's row of t, with the rows from the last one that
+// has text if it is blank itself, or nil if there is none.
+func partOf(t *Text) *Text {
+	r := caretRow(t)
+	lo, hi := len(r.above), len(r.above)+len(r.text())
+	for blank(t.Value[lo:hi]) {
+		if lo == 0 {
+			return nil
+		}
+		lo = len(rowsAbove(t.Value, lo-1))
+	}
+	c := charStart(t.Value, t.Caret) - lo
+	p := &Text{Value: t.Value[lo:hi], Caret: c, SelStart: c, SelEnd: c, Typed: t.Typed}
+	for _, l := range t.Lines {
+		if l.Start < lo || l.End > hi {
+			continue
+		}
+		l.Start, l.End, l.XStart = l.Start-lo, l.End-lo, max(0, l.XStart-lo)
+		p.Lines = append(p.Lines, l)
+	}
+	for _, r := range t.Runs {
+		if r.Start = max(r.Start, lo); r.Start < min(r.End, hi) {
+			r.Start, r.End = r.Start-lo, min(r.End, hi)-lo
+			p.Runs = append(p.Runs, r)
+		}
+	}
+	return p
+}
+
+// sameRow reports whether o and n differ in no row but the caret's.
+func sameRow(o, n *Text) bool {
+	a, b := caretRow(o), caretRow(n)
+	return a.above == b.above && o.Value[len(a.above)+len(a.text()):] == n.Value[len(b.above)+len(b.text()):]
 }
 
 // drop forgets what waits.
 func (s *termSpeech) drop() {
-	s.hereAt = time.Time{}
+	s.wholeAt = time.Time{}
 	s.hurry = false
 	s.told, s.cur, s.wait, s.change, s.skip = nil, nil, nil, rowNone, 0
 }
@@ -266,7 +299,7 @@ func (s *termSpeech) starts(win uint32, id uint64) bool {
 // output may put it off.
 func (s *termSpeech) due() (time.Time, bool) {
 	if s.told == nil {
-		return s.hereAt, !s.hereAt.IsZero()
+		return s.wholeAt, !s.wholeAt.IsZero()
 	}
 	if s.hurry {
 		return s.first, true
@@ -284,14 +317,12 @@ func (s *termSpeech) due() (time.Time, bool) {
 	return at, true
 }
 
-// say returns the rows to say now. Some may go on waiting (due).
+// say returns the rows to say now. Some may go on waiting (due). There are
+// none when it was only time for the terminal to show all its text.
 func (s *termSpeech) say() (rows []string) {
 	if s.told == nil {
-		if s.hereAt.IsZero() {
-			return nil
-		}
 		s.drop()
-		return []string{s.here}
+		return nil
 	}
 	s.take(s.cur)
 	rows = s.wait

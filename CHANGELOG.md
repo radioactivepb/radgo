@@ -14,6 +14,44 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## Unreleased (1.4.0)
+
+### RadLib
+
+- video/mpeg4 (new, Experimental): decodes MPEG-4 Part 2, the video of DivX and Xvid files. video/decode plays it on every system (#734).
+- media (Experimental): CodecMPEG4 and CodecDVBSub. media/avi, media/matroska, media/mp4 and media/mpegts name MPEG-4 Part 2 tracks and give their headers; media/mpegts marks only real key pictures of it as Key (#734).
+- media/subtitle: PictureDecoder reads DVB subtitles (ETSI EN 300 743). media/matroska maps S_DVBSUB. media/mpegts has one track per subtitle service, with its page IDs in CodecPrivate, and gives the packets without the PES header bytes and end marker (#728).
+- net/airplay (new, Experimental): plays sound on AirPlay 2 speakers, one or several in step, with pause, jump, volume and reconnecting. The delay is 300 ms by default and can be set from 100 ms to 2 s. Checked by ear on one HomePod mini only (#708).
+- sys/sound (Experimental): CaptureProgram takes the sound that one program plays, on Linux (PulseAudio, PipeWire) and as a copy on Windows (#723).
+- video/decode (Windows): with KeepOnCard up to 32 frames stay on the card at once, twice as many as before (#735).
+- app/build (Experimental): Dir builds, vets, tests and generates a module below the project (#729). Run.Foreground and Builder.Foreground run a program with the terminal (#732). Builder.Install installs under a prefix with DestDir (#731). Builder.FlatpakManifest bundles a hand-written manifest (#733).
+- app/build, app/pack (Experimental): AppImageFromDir makes an AppImage of a ready AppDir (#730), App.InstallTree writes the Linux install layout (#731), Flatpak has Base and BaseVersion (#733).
+- app/update: Forge and NewForgeChecker are no longer Experimental.
+- text/buffer (Experimental): PosUnits and OffsetUnits count columns in grapheme clusters with the unit Graphemes (#739). Buffer.SetClean and IsClean mark the saved text and follow undo and redo (#744).
+- sys/term/lineedit (Experimental): Options.LiveResize draws the prompt while the window is dragged, off by default (#118).
+- text/vt/keys: a terminal's window size report is an Input.Reply (#118).
+- text/fts: an example that puts an exact symbol name first, then pages (#758).
+
+### RadUI
+
+- widget (Experimental): CodeEditor has several cursors: Ctrl+D (Cmd+D) for the next match, Ctrl+Shift+L for all, Ctrl+Alt+Up and Down, Alt+click, Shift+Alt+drag for columns (#35).
+- widget (Experimental): Table.ScrollSideways scrolls a table sideways, header included, when its columns are wider than it. ScrollToColumn shows a column (#742).
+- widget (Experimental): TableOf sorts and filters its items and keeps the selection on them (#741).
+- widget (Experimental): LatestTask keeps only the newest of a run of background requests (#743).
+- widget (Experimental): CodeEditor and TextArea have MarkSaved, Modified and WatchModified, and DocumentController.SetEditor follows them (#744).
+- widget: ImageCache loads the newest request first. New options (Experimental) bound the queue, set how many load at once, try again after temporary failures, rest failed sources and keep downloads on disk (#711).
+- examples/player: the graphics card draws the video, where the processor converted and scaled each picture (#736). widget/playerview, widget/videoview: the docs say what a window without a gpu renderer costs.
+- gfx/gpu: with Direct3D 12 (`RADUI_GPU=d3d12`), large frames give their memory back when the app comes to rest (#659).
+- examples/miniedit (#740): a small text editor made of ready-made parts. examples/tables: sorting, filtering and sideways scrolling.
+
+### Project
+
+- A cookbook from tasks to packages and examples, checked by tests, and pages on app conventions, on what belongs in radgo and on API consistency (#738, #780, #781, #786, #790, #793).
+- A generated API index (llms.txt, docs/api) with a search: `go run ./internal/apiindex -q "play sound"` (#785, #788).
+- apicompat checks type parameters of generic aliases, embedded field names through aliases, and linux/arm64 (#789). Every Go file is checked for outside imports and production cgo, and tests also run without cgo (#783). CI builds and vets one list of targets, now with linux/arm; SUPPORT.md has each platform's limits (#792).
+- Consumer apps in testdata and scripts/downstream.sh check apps and real consumer repositories against the candidate (#787). Benchmarks compare base and head in the same job, with allocations as the strict gate (#791).
+- Offline test fixtures and preflight checks are documented (#757).
+
 ## 1.3.4 (2027-01-01)
 
 See the [release notes](release/v1.3.4-notes.md).

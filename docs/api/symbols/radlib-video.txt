@@ -182,6 +182,33 @@ field Frame.Tag int64
 field Frame.TopFirst bool
 field Frame.Width int
 
+== radlib/video/mpeg4 (experimental)
+const DefaultMaxPixels = 1 << 26
+var ErrInvalid = errors.New("mpeg4: invalid data")
+var ErrTooLarge = errors.New("mpeg4: frame exceeds the pixel limit")
+var ErrUnsupported = errs.Unsupported("mpeg4: unsupported feature")
+type Decoder struct
+func (d *Decoder) Decode(data []byte) ([]*Frame, error)
+func (d *Decoder) Drain() ([]*Frame, error)
+field Decoder.FromAVI bool
+field Decoder.MaxPixels int
+func (d *Decoder) Push(data []byte, tag int64) ([]*Frame, error)
+field Decoder.Threads int
+type Frame struct
+field Frame.Color media.ColorInfo
+field Frame.Damaged bool
+field Frame.Height int
+field Frame.Interlaced bool
+field Frame.Key bool
+field Frame.Planes [3][]byte
+func (f *Frame) Release()
+field Frame.RenderHeight int
+field Frame.RenderWidth int
+field Frame.Strides [3]int
+field Frame.Tag int64
+field Frame.TopFirst bool
+field Frame.Width int
+
 == radlib/video/vp8 (experimental)
 const DefaultMaxPixels = 1 << 26
 var ErrInvalid = errors.New("vp8: invalid data")

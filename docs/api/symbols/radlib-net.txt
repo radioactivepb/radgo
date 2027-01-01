@@ -1,6 +1,87 @@
 # Generated from the source by `go run ./internal/apiindex`. Do not edit.
 # A line in brackets exists only there. Package paths are below the module root.
 
+== radlib/net/airplay (experimental)
+const AppleTV Kind
+const AutoStream StreamKind
+const BufferedStream StreamKind
+const Channels = 2
+const DefaultBuffer = 8 * time.Second
+const DefaultDelay = 300 * time.Millisecond
+const FirstPort = 6001
+const HomePod Kind
+const LastPort = 6032
+const Mac Kind
+const MaxBuffer = time.Minute
+const MaxDelay = 2 * time.Second
+const MinDelay = 100 * time.Millisecond
+const OtherDevice Kind
+const RealtimeStream StreamKind
+const SampleRate = 44100
+var ErrBlocked = errors.New("airplay: the speaker can't reach this computer")
+var ErrClockPorts
+var ErrClosed = errors.New("airplay: closed")
+var ErrPairing = errors.New("airplay: the speaker has to be paired first")
+var ErrProtocol = errors.New("airplay: invalid answer")
+var ErrRefused = errors.New("airplay: the speaker refused")
+var ErrUnreachable = errors.New("airplay: can't reach the speaker")
+var ErrWrongPIN = errors.New("airplay: wrong PIN or password")
+func Browse(ctx context.Context) (<-chan []Device, error)
+func NewIdentity() *homekit.Identity
+func NewSender(id *homekit.Identity, opt *Options) *Sender
+func StartPairing(ctx context.Context, d Device, id *homekit.Identity) (*Pairing, error)
+type ConnectOptions struct
+field ConnectOptions.Peer *homekit.Peer
+field ConnectOptions.Volume float64
+type Device struct
+field Device.Addrs []netip.Addr
+field Device.Features uint64
+field Device.Flags uint64
+field Device.ID string
+func (d Device) Kind() Kind
+field Device.Model string
+field Device.Name string
+field Device.Port uint16
+type Kind int
+type Options struct
+field Options.Buffer time.Duration
+field Options.ClockPorts func() (event, general *net.UDPConn, err error)
+field Options.Delay time.Duration
+field Options.Live bool
+field Options.Name string
+field Options.OnLost func(sp *Speaker, err error)
+field Options.Stream StreamKind
+field Options.Trace func(format string, args ...any)
+type Pairing struct
+func (p *Pairing) Close()
+func (p *Pairing) Finish(ctx context.Context, pin string) (*homekit.Peer, error)
+field Pairing.Password bool
+type Sender struct
+func (s *Sender) Close() error
+func (s *Sender) Connect(ctx context.Context, d Device, opt *ConnectOptions) (*Speaker, error)
+func (s *Sender) Drain(ctx context.Context) error
+func (s *Sender) Flush()
+func (s *Sender) Pause()
+func (s *Sender) Paused() bool
+func (s *Sender) Position() int64
+func (s *Sender) Resume()
+func (s *Sender) Speakers() []*Speaker
+func (s *Sender) Write(p []byte) (n int, err error)
+type Speaker struct
+func (sp *Speaker) Clock() string
+func (sp *Speaker) Close() error
+func (sp *Speaker) Device() Device
+func (sp *Speaker) SetVolume(v float64)
+func (sp *Speaker) Stats() Stats
+func (sp *Speaker) Timed() bool
+type Stats struct
+field Stats.Buffered bool
+field Stats.Late int64
+field Stats.Missed int64
+field Stats.Resent int64
+field Stats.Sent int64
+type StreamKind int
+
 == radlib/net/altsvc
 const DefaultMaxAge = 24 * time.Hour
 func Format(services []Service) string

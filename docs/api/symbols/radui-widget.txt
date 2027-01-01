@@ -42,6 +42,7 @@ const ButtonsAtStart ButtonSide  (experimental)
 const CheckMixed CheckState
 const CheckOff CheckState
 const CheckOn CheckState
+const CodeCursorLimit = 10000  (experimental)
 const Dark Scheme
 const DefaultAvatarSize = 32
 const DefaultBadgeMax = 99
@@ -53,8 +54,11 @@ const DefaultHTMLMaxDepth = 64
 const DefaultHTMLMaxSpans = 1 << 16
 const DefaultHTMLMaxText = 1 << 20
 const DefaultImageCacheBytes = 128 << 20
+const DefaultImageDiskBytes = 256 << 20  (experimental)
 const DefaultImageMaxBytes = 64 << 20
 const DefaultImageMaxPixels = 1 << 25
+const DefaultImageRetries = 3  (experimental)
+const DefaultImageRetryWait = 2 * time.Second  (experimental)
 const DefaultMaxAnimationBytes = 128 << 20
 const DefaultNavDrawerWidth = 480
 const DefaultNavRailWidth = 720
@@ -258,6 +262,7 @@ func NewStatusBar(items ...Widget) *StatusBar
 func NewSwitch(label string, onChange func(bool)) *Switch
 func NewTabBar() *TabBar
 func NewTable(cols []TableColumn, rows int, cell func(row, col int) string) *Table
+func NewTableOf[T any, K comparable](cols []TableColumn, key func(item T) K, cell func(item T, col int) string) *TableOf[T, K]  (experimental)
 func NewTabs() *Tabs
 func NewTaskView(tasks ...*Task) *TaskView
 func NewTextArea() *TextArea
@@ -624,6 +629,8 @@ type CodeEditor struct
 func (c *CodeEditor) AcceptDrop(mimes []string, _ gfx.Point) string
 func (c *CodeEditor) Access(ac *AccessContext)
 func (c *CodeEditor) AccessRequest(key int, r a11y.Request) bool
+func (c *CodeEditor) AddCursorAbove()  (experimental)
+func (c *CodeEditor) AddCursorBelow()  (experimental)
 func (c *CodeEditor) Arrange()
 field CodeEditor.AutoComplete bool
 embedded CodeEditor.Base Base
@@ -664,11 +671,14 @@ func (c *CodeEditor) InsertSnippet(start, end int, s Snippet)
 func (c *CodeEditor) InsertText(s string)
 func (c *CodeEditor) LineHeight() float64
 field CodeEditor.Lines int
+func (c *CodeEditor) MarkSaved()  (experimental)
 field CodeEditor.MarkerColumn bool
 func (c *CodeEditor) MatchingBracket() (open, close int, ok bool)
 func (c *CodeEditor) Measure(cs Constraints) Size
+func (c *CodeEditor) Modified() bool  (experimental)
 field CodeEditor.NoAutoIndent bool
 field CodeEditor.NoBracketMatch bool
+field CodeEditor.NoMultiCursor bool  (experimental)
 func (c *CodeEditor) Offset() gfx.Point
 func (c *CodeEditor) OffsetAt(p gfx.Point) int
 func (c *CodeEditor) OffsetRect(off int) gfx.Rect
@@ -693,8 +703,12 @@ func (c *CodeEditor) Restyle()
 func (c *CodeEditor) ScrollTo(p gfx.Point)
 func (c *CodeEditor) Select(anchor, caret int)
 func (c *CodeEditor) SelectAll()
+func (c *CodeEditor) SelectAllMatches() int  (experimental)
+func (c *CodeEditor) SelectColumns(line, col, toLine, toCol int)  (experimental)
+func (c *CodeEditor) SelectNextMatch() bool  (experimental)
 func (c *CodeEditor) SelectedText() string
 func (c *CodeEditor) Selection() (start, end int)
+func (c *CodeEditor) Selections() []CodeSelection  (experimental)
 func (c *CodeEditor) SetCodeLenses(lenses []CodeLens)
 func (c *CodeEditor) SetDecorations(set string, decos []CodeDecoration)
 func (c *CodeEditor) SetFoldRanges(ranges []FoldRange)
@@ -702,6 +716,7 @@ func (c *CodeEditor) SetFolded(lines []int)
 func (c *CodeEditor) SetGutterMarks(set string, marks []GutterMark)
 func (c *CodeEditor) SetInlayHints(hints []InlayHint)
 func (c *CodeEditor) SetReadOnly(ro bool)
+func (c *CodeEditor) SetSelections(sels []CodeSelection)  (experimental)
 func (c *CodeEditor) SetStyler(s TextStyler)
 func (c *CodeEditor) SetText(s string)
 func (c *CodeEditor) SetTokens(tokens []CodeToken, style func(kind int) TextStyle)
@@ -721,11 +736,15 @@ func (c *CodeEditor) Undo()
 func (c *CodeEditor) Unfold(line int) bool
 func (c *CodeEditor) UnfoldAll()
 field CodeEditor.UseTabs bool
+func (c *CodeEditor) WatchModified(f func(modified bool)) (cancel func())  (experimental)
 func (c *CodeEditor) WrapSelection(before, after, placeholder string)
 type CodeLens struct
 field CodeLens.Line int
 field CodeLens.OnClick func()
 field CodeLens.Title string
+type CodeSelection struct  (experimental)
+field CodeSelection.Anchor int  (experimental)
+field CodeSelection.Caret int  (experimental)
 type CodeToken struct
 field CodeToken.End int
 field CodeToken.Kind int
@@ -943,8 +962,13 @@ func (c *DocumentController) OpenPath(path string)
 func (c *DocumentController) Path() string
 func (c *DocumentController) Save(done func(ok bool))
 func (c *DocumentController) SaveAs(done func(ok bool))
+func (c *DocumentController) SetEditor(ed DocumentEditor)  (experimental)
 func (c *DocumentController) SetModified(modified bool)
 func (c *DocumentController) SetUndoStack(s *undo.Stack)
+type DocumentEditor interface  (experimental)
+method DocumentEditor.MarkSaved()  (experimental)
+method DocumentEditor.Modified() bool  (experimental)
+method DocumentEditor.WatchModified(f func(modified bool)) (cancel func())  (experimental)
 type DocumentOptions struct
 field DocumentOptions.AppName string
 field DocumentOptions.Filters []window.FileFilter
@@ -1236,10 +1260,19 @@ func (c *ImageCache) LoadAsync(ctx context.Context, src any, done func(image.Ima
 func (c *ImageCache) Purge()
 func (c *ImageCache) Remove(src any)
 type ImageCacheOptions struct
+field ImageCacheOptions.DiskDir string  (experimental)
+field ImageCacheOptions.DiskKey func(src any) string  (experimental)
+field ImageCacheOptions.FailedRest time.Duration  (experimental)
 field ImageCacheOptions.MaxBytes int64
 field ImageCacheOptions.MaxCacheBytes int64
+field ImageCacheOptions.MaxDiskBytes int64  (experimental)
+field ImageCacheOptions.MaxLoads int  (experimental)
 field ImageCacheOptions.MaxPixels int64
+field ImageCacheOptions.MaxQueued int  (experimental)
 field ImageCacheOptions.Open func(ctx context.Context, src any) (io.ReadCloser, error)
+field ImageCacheOptions.Retries int  (experimental)
+field ImageCacheOptions.RetryWait time.Duration  (experimental)
+field ImageCacheOptions.Temporary func(err error) bool  (experimental)
 type InfoOptions struct
 field InfoOptions.Above bool
 field InfoOptions.Hover bool
@@ -1305,6 +1338,9 @@ func (l *Label) Text() string
 func (l *Label) ThemeChanged()
 field Label.Wrap bool
 type LastWindowPolicy uint8
+type LatestTask struct  (experimental)
+func (l *LatestTask) Cancel()  (experimental)
+func (l *LatestTask) Go(ctx context.Context, r *Root, fn TaskFunc, opt *TaskOptions) *Task  (experimental)
 type Layer struct
 field Layer.Anchor gfx.Rect
 field Layer.Center bool
@@ -2079,6 +2115,7 @@ field Strings.Commands string
 field Strings.Copy string
 field Strings.CouldNotOpen string
 field Strings.CouldNotSave string
+field Strings.CursorCount string  (experimental)
 field Strings.Cut string
 field Strings.DayPeriod string
 field Strings.Differences string
@@ -2278,6 +2315,8 @@ func (t *Table) Paint(p *Painter)
 field Table.PaintCell func(p *Painter, c TableCell) bool
 func (t *Table) Refresh()
 field Table.ReorderColumns bool
+field Table.ScrollSideways bool  (experimental)
+func (t *Table) ScrollToColumn(col int)  (experimental)
 func (t *Table) SetColumnOrder(order []int)
 func (t *Table) SetCount(n int)
 func (t *Table) SetPlaceholder(w Widget)
@@ -2305,6 +2344,19 @@ field TableColumn.NoHide bool
 field TableColumn.ReadOnly bool
 field TableColumn.Title string
 field TableColumn.Width float64
+type TableOf[T any, K comparable] struct  (experimental)
+field TableOf.Compare func(col int, a, b T) int  (experimental)
+field TableOf.Filter func(item T) bool  (experimental)
+func (t *TableOf[T, K]) Item(row int) T  (experimental)
+func (t *TableOf[T, K]) Items() []T  (experimental)
+func (t *TableOf[T, K]) Refresh()  (experimental)
+func (t *TableOf[T, K]) RowOf(key K) int  (experimental)
+func (t *TableOf[T, K]) SelectedItem() (T, bool)  (experimental)
+func (t *TableOf[T, K]) SelectedItems() []T  (experimental)
+func (t *TableOf[T, K]) SetItems(items []T)  (experimental)
+func (t *TableOf[T, K]) SetSortColumn(col int, ascending bool)  (experimental)
+embedded TableOf.Table *Table  (experimental)
+func (t *TableOf[T, K]) TextFilter(query string) func(item T) bool  (experimental)
 type Tabs struct
 func (t *Tabs) Access(c *AccessContext)
 func (t *Tabs) AccessRequest(key int, r a11y.Request) bool
@@ -2375,9 +2427,11 @@ func (a *TextArea) IndentLines()
 func (a *TextArea) InsertLink(label, url string)
 func (a *TextArea) InsertText(s string)
 field TextArea.Lines int
+func (a *TextArea) MarkSaved()  (experimental)
 func (a *TextArea) MaxLength() int
 field TextArea.MaxLines int
 func (a *TextArea) Measure(c Constraints) Size
+func (a *TextArea) Modified() bool  (experimental)
 func (a *TextArea) Offset() gfx.Point
 field TextArea.OnChange func(string)
 field TextArea.OnScroll func(offset gfx.Point)
@@ -2411,6 +2465,7 @@ func (a *TextArea) TextRect(i int) gfx.Rect
 func (a *TextArea) ThemeChanged()
 func (a *TextArea) ToggleLinePrefix(prefix string)
 func (a *TextArea) Undo()
+func (a *TextArea) WatchModified(f func(modified bool)) (cancel func())  (experimental)
 func (a *TextArea) Wrap() bool
 func (a *TextArea) WrapSelection(before, after, placeholder string)
 type TextEvent struct

@@ -1398,10 +1398,20 @@ const MinLatency = 10 * time.Millisecond
 var ErrClosed = errors.New("sound: closed")
 var ErrDeviceLost = errors.New("sound: output device lost")
 var ErrNoDevice = errors.New("sound: no output device")
+func CaptureProgram(ctx context.Context, pid int, opt *CaptureOptions) (*Capture, error)  (experimental)
 func Devices(ctx context.Context) ([]Device, error)
 func Open(ctx context.Context, f audio.Format, opt *Options) (*Stream, error)
 func Play(ctx context.Context, src audio.Source, opt *PlayOptions) (*Player, error)
 func WatchDevices(ctx context.Context, onChange func([]Device)) error
+type Capture struct  (experimental)
+func (c *Capture) Close() error  (experimental)
+func (c *Capture) Dropped() int64  (experimental)
+func (c *Capture) Format() audio.Format  (experimental)
+func (c *Capture) Heard() bool  (experimental)
+func (c *Capture) ReadFloat32(dst []float32) (int, error)  (experimental)
+type CaptureOptions struct  (experimental)
+field CaptureOptions.Format audio.Format  (experimental)
+field CaptureOptions.Name string  (experimental)
 type Device struct
 field Device.Channels int
 field Device.Default bool
@@ -1580,6 +1590,7 @@ field Options.Complete func(text string, cursor int) (start int, c []Completion)
 field Options.ContinuationPrompt string
 field Options.History *History
 field Options.In *os.File
+field Options.LiveResize bool
 field Options.MaxLine int
 field Options.NeedMore func(text string) bool
 field Options.Out *os.File

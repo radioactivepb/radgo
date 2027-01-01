@@ -18,6 +18,7 @@ type Model int
 const After Bias
 const Before Bias
 const Bytes Unit
+const Graphemes Unit  (experimental)
 const Runes Unit
 const UTF16 Unit
 var ErrOverlap = errors.New("buffer: overlapping edits")
@@ -39,6 +40,7 @@ func (b *Buffer) Group(f func())
 func (b *Buffer) Index(sep []byte, from int) int
 func (b *Buffer) Insert(off int, text []byte)
 func (b *Buffer) InsertString(off int, s string)
+func (b *Buffer) IsClean() bool  (experimental)
 func (b *Buffer) Len() int
 func (b *Buffer) Line(line int) []byte
 func (b *Buffer) LineCount() int
@@ -60,6 +62,7 @@ func (b *Buffer) Replace(off, n int, text []byte)
 func (b *Buffer) ReplaceString(off, n int, s string)
 func (b *Buffer) RuneAt(off int) (rune, int)
 func (b *Buffer) Seal()
+func (b *Buffer) SetClean()  (experimental)
 func (b *Buffer) SetText(text []byte)
 func (b *Buffer) Slice(start, end int) []byte
 func (b *Buffer) Snapshot() Snapshot

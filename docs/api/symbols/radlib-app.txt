@@ -2,6 +2,8 @@
 # A line in brackets exists only there. Package paths are below the module root.
 
 == radlib/app/build
+const DefaultForegroundGrace = 10 * time.Second  (experimental)
+const DefaultInstallPrefix = "/usr/local"  (experimental)
 var ErrCycle = errors.New("build: dependency cycle")
 var ErrUnknownStep = errors.New("build: unknown step")
 var ErrUsage = errors.New("build: usage")
@@ -14,6 +16,12 @@ func Host() Target
 func MustTargets(s ...string) []Target
 func New(opt *Options) *Builder
 func ParseTarget(s string) (Target, error)
+type AppImageFromDirOptions struct  (experimental)
+field AppImageFromDirOptions.Arch string  (experimental)
+field AppImageFromDirOptions.RuntimeDir string  (experimental)
+field AppImageFromDirOptions.RuntimeSHA256 map[string]string  (experimental)
+field AppImageFromDirOptions.RuntimeURL string  (experimental)
+field AppImageFromDirOptions.UpdateInfo string  (experimental)
 type AppImageOptions struct
 field AppImageOptions.Icons []string
 field AppImageOptions.Programs []*Step
@@ -65,6 +73,7 @@ field ArchiveOptions.Version string
 type Builder struct
 func (b *Builder) App(spec *AppSpec) *AppSteps
 func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageOptions) *Step
+func (b *Builder) AppImageFromDir(name, dir string, app *pack.App, opt *AppImageFromDirOptions) *Step  (experimental)
 func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step
 func (b *Builder) Bool(name string, def bool, usage string) bool
 func (b *Builder) CacheDir() string
@@ -76,9 +85,12 @@ func (b *Builder) DryRun() bool
 func (b *Builder) Exe(name, pkg string, opt *ExeOptions) *Step
 func (b *Builder) Flatpak(name string, exe *Step, app *pack.App, opt *FlatpakOptions) *Step
 func (b *Builder) FlatpakBundle(name string, manifest *Step, opt *FlatpakBundleOptions) *Step
+func (b *Builder) FlatpakManifest(name, manifest string, app *pack.App, opt *FlatpakManifestOptions) *Step  (experimental)
 func (b *Builder) Fmt(name string, opt *FmtOptions) *Step
+func (b *Builder) Foreground(name string, exe *Step, opt *ForegroundOptions) *Step  (experimental)
 func (b *Builder) Generate(name string, opt *GenerateOptions) *Step
 func (b *Builder) Group(name string, steps ...*Step) *Step
+func (b *Builder) Install(name string, exe *Step, app *pack.App, opt *InstallOptions) *Step  (experimental)
 func (b *Builder) Int(name string, def int, usage string) int
 func (b *Builder) Licenses(name string, opt *LicensesOptions, exe ...*Step) *Step
 func (b *Builder) MacApp(name string, exe *Step, app *pack.App, opt *MacAppOptions) *Step
@@ -104,6 +116,7 @@ field CodeSignOptions.Identity string
 field CodeSignOptions.Keychain string
 field CodeSignOptions.NotaryProfile string
 type ExeOptions struct
+field ExeOptions.Dir string  (experimental)
 field ExeOptions.Env []string
 field ExeOptions.Flags []string
 field ExeOptions.GUI bool
@@ -119,7 +132,11 @@ field FlatpakBundleOptions.Args []string
 field FlatpakBundleOptions.Branch string
 field FlatpakBundleOptions.NoSandbox bool
 field FlatpakBundleOptions.RuntimeRepo string
+type FlatpakManifestOptions struct  (experimental)
+field FlatpakManifestOptions.Arch string  (experimental)
 type FlatpakOptions struct
+field FlatpakOptions.Base string  (experimental)
+field FlatpakOptions.BaseVersion string  (experimental)
 field FlatpakOptions.Dir string
 field FlatpakOptions.Icons []string
 field FlatpakOptions.Permissions []string
@@ -130,10 +147,23 @@ field FlatpakOptions.Target Target
 type FmtOptions struct
 field FmtOptions.Dirs []string
 field FmtOptions.Write bool
+type ForegroundOptions struct  (experimental)
+field ForegroundOptions.Args []string  (experimental)
+field ForegroundOptions.Dir string  (experimental)
+field ForegroundOptions.Env []string  (experimental)
+field ForegroundOptions.Grace time.Duration  (experimental)
 type GenerateOptions struct
+field GenerateOptions.Dir string  (experimental)
 field GenerateOptions.Env []string
 field GenerateOptions.Packages []string
 field GenerateOptions.Run string
+type InstallOptions struct  (experimental)
+field InstallOptions.DestDir string  (experimental)
+field InstallOptions.Files map[string]string  (experimental)
+field InstallOptions.Icons []string  (experimental)
+field InstallOptions.Prefix string  (experimental)
+field InstallOptions.Programs []*Step  (experimental)
+field InstallOptions.Target Target  (experimental)
 type LicensesOptions struct
 field LicensesOptions.Extra map[string]string
 field LicensesOptions.ModuleFiles map[string][]string
@@ -155,6 +185,7 @@ field Options.Stderr io.Writer
 field Options.Stdout io.Writer
 field Options.TagPrefix string
 type Program struct
+field Program.Dir string  (experimental)
 field Program.GUI bool
 field Program.Main string
 field Program.Name string
@@ -174,6 +205,7 @@ type Run struct
 func (r *Run) Command(ctx context.Context, name string, args ...string) *exec.Cmd
 func (r *Run) Dir() string
 func (r *Run) Exec(ctx context.Context, name string, args ...string) error
+func (r *Run) Foreground(ctx context.Context, name string, args ...string) error  (experimental)
 func (r *Run) Logf(format string, args ...any)
 func (r *Run) Name() string
 func (r *Run) OutDir() string
@@ -207,6 +239,7 @@ field Target.OS string
 func (t Target) String() string
 type TestOptions struct
 field TestOptions.Count int
+field TestOptions.Dir string  (experimental)
 field TestOptions.Env []string
 field TestOptions.Flags []string
 field TestOptions.Packages []string
@@ -216,6 +249,7 @@ field TestOptions.Tags []string
 field TestOptions.Targets []Target
 field TestOptions.Timeout time.Duration
 type VetOptions struct
+field VetOptions.Dir string  (experimental)
 field VetOptions.Env []string
 field VetOptions.Flags []string
 field VetOptions.Packages []string
@@ -525,6 +559,7 @@ field TerminalOptions.TimeFormat string
 
 == radlib/app/pack
 var FlatpakPermissions
+func AppImageFromDir(out, dir string, opt *AppImageOptions) error  (experimental)
 func ICNS(pngs ...[]byte) ([]byte, error)
 func Universal(out string, thin ...string) error
 type App struct
@@ -550,6 +585,7 @@ field App.Homepage string
 field App.ID string
 field App.Icons []string
 func (a *App) InfoPlist() map[string]any
+func (a *App) InstallTree(dir string, opt *InstallTreeOptions) error  (experimental)
 field App.Keywords []string
 field App.License string
 field App.LinuxFiles map[string]string
@@ -577,10 +613,15 @@ field DesktopAction.Args []string
 field DesktopAction.ID string
 field DesktopAction.Name string
 type FlatpakOptions struct
+field FlatpakOptions.Base string  (experimental)
+field FlatpakOptions.BaseVersion string  (experimental)
 field FlatpakOptions.Executable string
 field FlatpakOptions.Permissions []string
 field FlatpakOptions.Runtime string
 field FlatpakOptions.RuntimeVersion string
+type InstallTreeOptions struct  (experimental)
+field InstallTreeOptions.Command string  (experimental)
+field InstallTreeOptions.Executable string  (experimental)
 
 == radlib/app/settings
 const DefaultFile = "settings.toml"
@@ -676,7 +717,7 @@ func HashFile(name string) (sum string, size int64, err error)
 func MakePatch(format string, old, new []byte) ([]byte, error)
 func Managed() string
 func NewChecker(u *Updater, st State, save func(State) error) *Checker
-func NewForgeChecker(f *Forge, st State, save func(State) error) *Checker  (experimental)
+func NewForgeChecker(f *Forge, st State, save func(State) error) *Checker
 func PreviousPath(target string) string
 func Restart() error
 func SignManifest(m *Manifest, key *minisign.PrivateKey) (manifest, sig []byte, err error)
@@ -715,13 +756,13 @@ func (c *Checker) Updater() *Updater
 type ElevateOptions struct  (experimental)
 field ElevateOptions.Prerelease bool  (experimental)
 field ElevateOptions.Window uintptr  (experimental)
-type Forge struct  (experimental)
-func (f *Forge) Check(ctx context.Context) (*Release, error)  (experimental)
-field Forge.Client *http.Client  (experimental)
-field Forge.Repo string  (experimental)
-field Forge.Server string  (experimental)
-field Forge.TagPrefix string  (experimental)
-field Forge.Version string  (experimental)
+type Forge struct
+func (f *Forge) Check(ctx context.Context) (*Release, error)
+field Forge.Client *http.Client
+field Forge.Repo string
+field Forge.Server string
+field Forge.TagPrefix string
+field Forge.Version string
 type Manifest struct
 field Manifest.Assets []Asset
 field Manifest.Date time.Time

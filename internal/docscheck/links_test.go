@@ -82,7 +82,8 @@ func TestLinks(t *testing.T) {
 			if frag == "" || info.Mode()&fs.ModeType != 0 || !strings.HasSuffix(target, ".md") {
 				continue
 			}
-			found := false
+			// gomarkdoc gives each name an anchor of its own.
+			found := strings.Contains(read(t, target), `<a name="`+frag+`"></a>`)
 			for _, h := range heading.FindAllStringSubmatch(fence.ReplaceAllString(read(t, target), ""), -1) {
 				if anchor(h[1]) == frag {
 					found = true

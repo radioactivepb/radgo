@@ -56,6 +56,9 @@ These hold for every package and are checked before each push.
 
 ## Packages
 
+To find something by task, see the [cookbook](../docs/cookbook.md); for one
+line per package, [docs/PACKAGES.md](docs/PACKAGES.md).
+
 Packages are grouped by domain. Nothing lives at the top level.
 
 **Experimental packages.** A package marked **Experimental** below (and

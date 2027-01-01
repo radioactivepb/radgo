@@ -37,8 +37,9 @@ under Known gaps. Intel Macs are compiled and vetted only.
 Windows is **supported**: it is tested on GitHub's Windows
 machines and on Windows 11 PCs; [Windows](#windows) lists the parts
 that are not.
-[PLAN.md](../PLAN.md) has the design, the roadmap and the place to pick up;
-[DECISIONS.md](../DECISIONS.md) records the decisions made and why.
+Looking for how to do something? The [cookbook](../docs/cookbook.md) maps
+tasks to packages and examples; [docs/apps.md](../docs/apps.md) says how to
+lay out an app.
 
 ```
 go get git.radon.win/radon/radgo
@@ -914,7 +915,7 @@ that is untried may work, and nobody has seen it work.
   lock, custom cursors and dragging by a custom title bar; a screen
   connected or taken away while the graphics card draws; a page from a printer;
   updating an installed app and restarting it; Intel Macs.
-- **X11.** A fallback for sessions without Wayland, covered only by automated tests (fake X server, Xvfb, fake IBus daemon) and untested on real machines by decision (DECISIONS.md 2026-12-12). Keys come from the server's XKB map, or from the core mapping where it has none; only depth-24 TrueColor visuals; one global scale from `Xft.dpi`; input methods only through IBus or Fcitx5's IBus frontend (no XIM).
+- **X11.** A fallback for sessions without Wayland, covered only by automated tests (fake X server, Xvfb, fake IBus daemon) and untested on real machines by decision (decided 2026-12-12). Keys come from the server's XKB map, or from the core mapping where it has none; only depth-24 TrueColor visuals; one global scale from `Xft.dpi`; input methods only through IBus or Fcitx5's IBus frontend (no XIM).
 - **Windows.** [Windows](#windows) says what is supported. Windows,
   keyboard and text, mouse and wheel, per-monitor DPI, cursors, the
   clipboard, window states, dark mode and accent colour, and file
@@ -941,8 +942,7 @@ that is untried may work, and nobody has seen it work.
   checked against a fake UI Automation and on GitHub's Windows machines,
   not with a screen reader. Content is redrawn during a live resize or
   move (the windows run on their own UI thread); this was checked by
-  hand on Windows 11 on Arm with 1.0. PLAN.md "Windows
-  backend" has the plan.
+  hand on Windows 11 on Arm with 1.0.
 - **Shaping.** Text is shaped with `radlib/font/shape`, a HarfBuzz
   port that covers the complex scripts too (Arabic, Indic, Khmer,
   Myanmar, the Universal Shaping Engine scripts). Wrapping costs about
@@ -1144,7 +1144,7 @@ libxkbcommon. Neither is needed to build or test.
   `go test ./...` from the radgo root before pushing. `-race` needs cgo and
   is not used.
 - Work goes on a short-lived branch off `main`; see
-  [HANDOFF.md](../HANDOFF.md) section 3.
+  [.agent/PROJECT.md](../.agent/PROJECT.md).
 - New general-purpose code goes in `radlib/` in the same module. There is
   no go.mod bump or re-pin.
 - An exported API change that breaks code built against the last tag is
@@ -1152,8 +1152,6 @@ libxkbcommon. Neither is needed to build or test.
   with `go run ./radlib/internal/apicompat -only-breaks` (CI runs the same).
   A new name of a Stable package also fails it unless its doc comment says
   `Experimental:` or [api-new.txt](../api-new.txt) lists it.
-- Update [PLAN.md](../PLAN.md) when a phase ends. Its "Round 2 status" and "Next"
-  sections are the current state.
 
 ## Support and security
 

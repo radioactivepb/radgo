@@ -262,6 +262,7 @@ var fakePaths = []string{
 	"../h264/testdata/high10.mp4", "../h264/testdata/gray.mp4", "../h264/testdata/vui.mp4", "../h264/testdata/baseline.mp4",
 	"../h264/testdata/fields-0.mp4", "../h264/testdata/fields-1.mp4", "../h264/testdata/fields-2.mp4",
 	sharedClips + "h264.mp4", sharedClips + "h264-whole.mp4", sharedClips + "h264-full.mp4", sharedClips + "h264-sizes.mp4",
+	sharedClips + "h264-tv.mp4",
 	"../h265/testdata/opengop.mp4", "../h265/testdata/idr.mp4", "../h265/testdata/slices.mp4", "../h265/testdata/weighted.mp4",
 	"../h265/testdata/scaling.mp4", "../h265/testdata/lists.mp4", "../h265/testdata/main10.mp4", "../h265/testdata/hd.mp4",
 	"../h265/testdata/field.mp4", "../h265/testdata/layers.mp4", "../h265/testdata/refresh.mp4",

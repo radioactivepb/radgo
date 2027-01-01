@@ -25,7 +25,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - sys/sound (Experimental): CaptureProgram takes the sound that one program plays, on Linux (PulseAudio, PipeWire) and as a copy on Windows (#723).
 - video/decode (Windows): with KeepOnCard up to 32 frames stay on the card at once, twice as many as before (#735).
 - video (Experimental): interlaced frames are drawn with their missing lines filled in, where they showed combs. Frame.Interlaced and TopFirst say what a frame is, Later draws its second picture, and Split parts the two fields (#726).
-- video/decode: says which MPEG-2, MPEG-4 Part 2 and H.264 frames are interlaced, on Linux H.265 too (#726).
+- video/decode: says which MPEG-2, MPEG-4 Part 2, H.264 and H.265 frames are interlaced. H.265 with one field in each picture plays in full height (#726).
 - media/player: interlaced films show both pictures of a frame, so they move smoothly. Options.HalfRate shows one. Frames stay on the graphics card by default (#726, #721).
 - media/player: AddLoaded adds subtitle files while a film plays, those with pictures too (#721).
 - video/av1: warped motion is filtered in AVX2 and NEON, about 5 to 7 times as fast. A clip that uses it much decodes about a quarter faster (#734).

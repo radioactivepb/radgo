@@ -7,6 +7,7 @@ import (
 	"errors"
 	"math/rand"
 	"os"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -213,6 +214,18 @@ func TestManyPictures(t *testing.T) {
 	var d Decoder
 	if _, err := d.Push(slices.Concat(packets[:5]...), 0); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("five pictures: %v", err)
+	}
+}
+
+// TestThreads checks that fewer frames are in work at once if they are huge.
+func TestThreads(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(16))
+	for _, c := range []struct{ set, w, h, want int }{
+		{0, 1920, 1080, 16}, {0, 3840, 2160, 16}, {0, 8191, 8191, 2}, {5, 8191, 8191, 5},
+	} {
+		if n := (&Decoder{Threads: c.set}).threads(c.w, c.h); n != c.want {
+			t.Errorf("%d threads set, %dx%d: %d", c.set, c.w, c.h, n)
+		}
 	}
 }
 

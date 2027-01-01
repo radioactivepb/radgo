@@ -61,8 +61,11 @@ func TestStuck(t *testing.T) {
 // A driver that was only slow is used again, and the texture that nobody
 // waited for is freed.
 func TestStuckNoMore(t *testing.T) {
-	d := limited(t, "slow texture 2", limits{quiet: time.Minute, drawing: time.Minute, texture: 50 * time.Millisecond, slot: time.Minute})
-	x := texture8(t, d, 10, 10)
+	d := limited(t, "slow texture 2", limits{quiet: time.Minute, drawing: time.Minute, texture: time.Minute, slot: time.Minute})
+	x := texture8(t, d, 10, 10) // not the slow one: a busy machine can take its time
+	d.mu.Lock()
+	d.lim.texture = 50 * time.Millisecond
+	d.mu.Unlock()
 	if _, err := d.NewTexture(device.BGRA8, 10, 10, true); !errors.Is(err, device.ErrBusy) {
 		t.Fatalf("a slow texture: %v", err)
 	}

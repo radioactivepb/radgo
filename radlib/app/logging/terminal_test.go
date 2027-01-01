@@ -139,7 +139,14 @@ func TestTermlogKeyQuoteBackslash(t *testing.T) {
 
 type termlogStringer struct{ s string }
 
-func (p *termlogStringer) Error() string                { return p.s }
+// The nil case panics itself, not by reading p.s: Go can't recover from
+// such a fault on some Windows machines (golang/go#81238).
+func (p *termlogStringer) Error() string {
+	if p == nil {
+		panic("nil termlogStringer")
+	}
+	return p.s
+}
 func (p *termlogStringer) MarshalText() ([]byte, error) { return []byte(p.s), nil }
 
 type termlogValErr struct{ s string }

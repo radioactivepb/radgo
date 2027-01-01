@@ -547,6 +547,11 @@ func TestDriverTrouble(t *testing.T) {
 				if took := time.Since(begin); took > 3*time.Second {
 					t.Errorf("it took %v", took)
 				}
+				// A fault on Windows, on a processor with large registers
+				// (AMX), can end the helper with this instead (golang/go#81238).
+				if how == "crash" && runtime.GOOS == "windows" && err != nil && strings.Contains(err.Error(), "exception dispatched below goroutine stack bottom") {
+					text = "exception dispatched below goroutine stack bottom"
+				}
 				if err == nil || !strings.Contains(err.Error(), text) {
 					t.Errorf("%v, want %q", err, text)
 				}

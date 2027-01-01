@@ -149,10 +149,11 @@ func TestWriter7Zip(t *testing.T) {
 			args = append(args, "-p"+opt.Password)
 		}
 		if b, err := exec.Command(exe, append(args, p)...).CombinedOutput(); err != nil {
-			// The RISC-V branch filter arrived in 7-Zip 24; 7-Zip 23 (Ubuntu
-			// 24.04's 7zip package) reports it as an unsupported method.
-			if name == "riscv" && strings.Contains(string(b), "Unsupported Method") {
-				t.Logf("%s: this 7z has no RISC-V filter (7-Zip 24 or later needed); skipped", name)
+			// The RISC-V branch filter arrived in 7-Zip 24, the ARM64 one in
+			// 7-Zip 23: an older one (7-Zip 23 is Ubuntu 24.04's, p7zip 17 is
+			// on GitHub's Macs) reports it as an unsupported method.
+			if (name == "riscv" || name == "arm64") && strings.Contains(string(b), "Unsupported Method") {
+				t.Logf("%s: this 7z does not have the filter; skipped", name)
 				continue
 			}
 			t.Fatalf("%s: 7z: %v\n%s", name, err, b)

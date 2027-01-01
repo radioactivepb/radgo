@@ -415,7 +415,9 @@
 // function on its own goroutine with a context that closing the window
 // cancels, delivers its progress reports and its end on the UI
 // goroutine, and a TaskView shows one or more such tasks with a progress
-// bar and a Cancel button. For pictures, AsyncImage loads in the
+// bar and a Cancel button. Where a new request replaces the one before (a
+// search as the user types), a LatestTask cancels the old one and drops its
+// results. For pictures, AsyncImage loads in the
 // background with Root.Go, from an ImageCache (whose methods are also
 // safe from any goroutine) that downsamples and keeps them.
 //

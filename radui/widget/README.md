@@ -130,7 +130,7 @@ Widgets, Roots and Themes are not safe for concurrent use. Create, read and chan
 
 Every callback the package makes runs on that goroutine, from Handle or Frame: the On... fields, hooks such as List.Text or DocView.Custom, Layer.Dismiss, and the functions given to Root.After, Root.Animate and Root.Post. A callback may change any widget directly.
 
-From any other goroutine (a file watcher, a network reply, a tray callback), hand work back with Root.Post, which runs a function on the UI goroutine at the Root's next Frame and wakes the loop, or post an event of your own with window.App.Post, which reaches Root.OnEvent. These two, Value.PostSet, Task.Cancel, Task.Done and Access.Err are the only calls that are safe from other goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine. Slow work (loading a file, highlighting a large document) belongs on another goroutine, with the result posted back: while a callback runs, the window does not repaint. Root.Go does that for you: it runs a function on its own goroutine with a context that closing the window cancels, delivers its progress reports and its end on the UI goroutine, and a TaskView shows one or more such tasks with a progress bar and a Cancel button. For pictures, AsyncImage loads in the background with Root.Go, from an ImageCache (whose methods are also safe from any goroutine) that downsamples and keeps them.
+From any other goroutine (a file watcher, a network reply, a tray callback), hand work back with Root.Post, which runs a function on the UI goroutine at the Root's next Frame and wakes the loop, or post an event of your own with window.App.Post, which reaches Root.OnEvent. These two, Value.PostSet, Task.Cancel, Task.Done and Access.Err are the only calls that are safe from other goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine. Slow work (loading a file, highlighting a large document) belongs on another goroutine, with the result posted back: while a callback runs, the window does not repaint. Root.Go does that for you: it runs a function on its own goroutine with a context that closing the window cancels, delivers its progress reports and its end on the UI goroutine, and a TaskView shows one or more such tasks with a progress bar and a Cancel button. Where a new request replaces the one before (a search as the user types), a LatestTask cancels the old one and drops its results. For pictures, AsyncImage loads in the background with Root.Go, from an ImageCache (whose methods are also safe from any goroutine) that downsamples and keeps them.
 
 ### Data binding
 
@@ -894,6 +894,9 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (l \*Label) Text() string](<#Label.Text>)
   - [func (l \*Label) ThemeChanged()](<#Label.ThemeChanged>)
 - [type LastWindowPolicy](<#LastWindowPolicy>)
+- [type LatestTask](<#LatestTask>)
+  - [func (l \*LatestTask) Cancel()](<#LatestTask.Cancel>)
+  - [func (l \*LatestTask) Go(ctx context.Context, r \*Root, fn TaskFunc, opt \*TaskOptions) \*Task](<#LatestTask.Go>)
 - [type Layer](<#Layer>)
 - [type LazyStyler](<#LazyStyler>)
 - [type List](<#List>)
@@ -12878,6 +12881,106 @@ const (
 )
 ```
 
+<a name="LatestTask"></a>
+## type LatestTask
+
+LatestTask runs requests of which only the newest matters, such as a search as the user types, a preview of the selected file or the listing of a folder. Each Go cancels the request before it, whose callbacks are then never called, even when its TaskFunc had already returned: an old result cannot replace a newer one.
+
+```
+var search widget.LatestTask // one for each kind of request
+field.OnSearch = func(query string) {
+	var found []string // this request's own
+	search.Go(ctx, root, func(ctx context.Context, _ func(widget.TaskProgress)) (err error) {
+		found, err = find(ctx, query)
+		return err
+	}, &widget.TaskOptions{OnDone: func(err error) {
+		show(found, err)
+	}})
+}
+```
+
+A widget that owns a LatestTask calls Cancel in its Detached method (Detacher), so that nothing arrives for a widget that is gone. When the window closes, its Root cancels the request as it does every Task.
+
+The zero LatestTask is ready to use. Use it on the UI goroutine, and do not copy it after its first Go.
+
+Experimental: new in 1.4.
+
+```go
+type LatestTask struct {
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A search that runs in the background as the user types. An earlier, slower search is cancelled by the next one and cannot put its results over the newer ones.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	names := []string{"Ada", "Grace", "Linus", "Margaret"}
+	build := func(root *widget.Root) widget.Widget {
+		status := widget.NewLabel("")
+		var search widget.LatestTask
+		field := widget.NewSearchField("Filter", func(query string) {
+			var found []string // this search's own
+			search.Go(context.Background(), root, func(ctx context.Context, _ func(widget.TaskProgress)) error {
+				for _, name := range names {
+					if err := ctx.Err(); err != nil {
+						return err // a newer search started
+					}
+					if strings.Contains(strings.ToLower(name), strings.ToLower(query)) {
+						found = append(found, name)
+					}
+				}
+				return nil
+			}, &widget.TaskOptions{OnDone: func(err error) {
+				if err != nil {
+					status.SetText("Search failed: " + err.Error())
+					return
+				}
+				status.SetText(fmt.Sprintf("%d found", len(found)))
+			}})
+		})
+		return widget.Column(field, status)
+	}
+	_ = build // widget.RunApp(ctx, opt, build) in main
+}
+```
+
+</p>
+</details>
+
+<a name="LatestTask.Cancel"></a>
+### func (\*LatestTask) Cancel
+
+```go
+func (l *LatestTask) Cancel()
+```
+
+Cancel cancels the running request, if there is one, without starting another. None of its callbacks is called any more, so a "Searching…" the app shows is the app's to take away.
+
+<a name="LatestTask.Go"></a>
+### func (\*LatestTask) Go
+
+```go
+func (l *LatestTask) Go(ctx context.Context, r *Root, fn TaskFunc, opt *TaskOptions) *Task
+```
+
+Go cancels the request before, if it is still running, and starts fn with r.Go, which says what ctx, fn and opt are. It does not wait for the old TaskFunc to return, so the two may run side by side for a moment: give each request variables of its own for its results, and read them in OnDone.
+
+The returned Task is for a TaskView or to wait on. Its own Cancel, as a TaskView's Cancel button calls it, stops the work but still calls OnDone, with the error, unless a newer request has taken its place.
+
 <a name="Layer"></a>
 ## type Layer
 
@@ -16865,6 +16968,8 @@ Go runs fn on a new goroutine and returns its Task. The context fn gets is done 
 Callbacks run only while the Root's loop runs: once the window has closed and the loop stopped, they are not called, but fn is still cancelled and Done still closes when it returns. A goroutine is left behind only while fn ignores its context. A panic in fn is not recovered: like any goroutine's, it ends the program.
 
 On the Root of a dialog window (ShowDialogWindow) or a tool window (OpenToolWindow), Go runs the task on the Root that opened it, as for a dialog shown in the window: it outlives the window and is among that Root's Tasks.
+
+For work that each new request makes out of date (a search as the user types, a preview of the selected file), start it with a LatestTask: it cancels the request before and never delivers its results. Cancelling the old Task by hand is not enough, as it may have returned already, with its OnDone on the way.
 
 Call Go on the UI goroutine. A nil ctx means context.Background().
 

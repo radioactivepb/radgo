@@ -68,7 +68,15 @@ func startServer(t *testing.T) (kill, launch func()) {
 	t.Cleanup(func() { kill() })
 	launch = func() {
 		if kind == "pipewire" {
-			cmd = exec.Command("dbus-run-session", "sh", "-c", "pipewire & sleep 0.5; wireplumber -c main.conf & wireplumber -c policy.conf & exec pipewire-pulse")
+			// WirePlumber 0.4 has a configuration file for each part, 0.5 a
+			// profile. The one for policy leaves real sound cards alone.
+			cmd = exec.Command("dbus-run-session", "sh", "-c", `pipewire & sleep 0.5
+if wireplumber --version | grep -q 'libwireplumber 0\.4'; then
+	wireplumber -c main.conf & wireplumber -c policy.conf &
+else
+	wireplumber -p policy &
+fi
+exec pipewire-pulse`)
 		} else {
 			cmd = exec.Command("pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1", "--use-pid-file=no", "--disable-shm=yes",
 				"-L", "module-null-sink sink_name=t1 rate=48000 format=float32le sink_properties=device.description=First",

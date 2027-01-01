@@ -112,6 +112,8 @@ A StateKeeper restores a SavedState (window size, maximized and fullscreen, Spli
 
 A Table draws plain text cells unless Table.PaintCell draws them: TableCell's PaintIcon, PaintCheck, PaintProgress and PaintBadge cover a file's icon and name, a check box, a progress bar and a status badge. Table.OnCellClick reports clicks on Clickable columns (and Space), and columns can be hidden by the app (TableColumn.Hidden, Table.ShowColumn) or by the user from a header menu (Table.ColumnMenu). Status: tested in this package only, not yet in a real app or on a real desktop.
 
+Columns wider than the table are cut off, unless Table.ScrollSideways lets it scroll sideways (tested offscreen only).
+
 ### Rich text editing
 
 RichEditor edits styled text for a mail or chat composer: bold, italic, strikethrough and code, links and pictures, in paragraphs, headings, lists, task lists, quotes and code blocks. It reads and writes Markdown (SetMarkdown, Markdown), DocView blocks (SetBlocks, Blocks) and HTML for mail (HTML). FormatActions gives its commands as Actions with shortcuts, for a toolbar or a menu. A click or Primary\+Enter ticks a checklist item (Primary\+Shift\+Enter where Primary\+Enter submits), and screen readers get a check box for each. Copy puts Markdown, HTML and plain text on the clipboard; Paste takes them back in that order, then a picture (OnPasteImage), then plain text. Markdown typed in it is formatted as it is typed (Autoformat), and package spellcheck marks its misspelled words. Markdown it cannot show as formats, such as a table or raw HTML, is kept as source and written back unchanged. Code and kept source are laid out left to right, as in CodeEditor. It was tried by hand on macOS and Windows 11, with pasting from a browser; pasting from Word and Google Docs was tested with copies of what they put on the clipboard.
@@ -1471,6 +1473,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (t \*Table) MoveColumn(col, pos int)](<#Table.MoveColumn>)
   - [func (t \*Table) Paint(p \*Painter)](<#Table.Paint>)
   - [func (t \*Table) Refresh()](<#Table.Refresh>)
+  - [func (t \*Table) ScrollToColumn(col int)](<#Table.ScrollToColumn>)
   - [func (t \*Table) SetColumnOrder(order []int)](<#Table.SetColumnOrder>)
   - [func (t \*Table) SetCount(n int)](<#Table.SetCount>)
   - [func (t \*Table) SetPlaceholder(w Widget)](<#Table.SetPlaceholder>)
@@ -18194,6 +18197,8 @@ type SearchField struct {
     // at once when Enter is pressed or the field is cleared, and never
     // twice in a row with the same text. Changes made by SetText,
     // Replace and Clear call it too, as they call OnChange.
+    // Removing the field pauses a pending search. Its delay starts
+    // again when the field joins a root.
     OnSearch func(string)
     // Delay is how long typing must pause before OnSearch runs. Zero
     // means 250 ms; a negative delay runs it on every change.
@@ -21017,6 +21022,8 @@ Table is a List with columns: a header row of titles that can be resized by drag
 
 In a right\-to\-left layout (Base.Direction) the columns run from the right, cells and titles take AlignStart as the right edge, the sort arrow sits at a header's left and a column is resized by its left edge.
 
+With ScrollSideways set the columns may be wider than the table, which then scrolls sideways, its header with its rows.
+
 Cells can be drawn by the app (PaintCell: an icon with text, a check box, a progress bar, a badge) and clicked (OnCellClick), and columns hidden (TableColumn.Hidden); with ColumnMenu set a right click on the header offers to show or hide columns. With OnEdit set the cells are edited in place.
 
 With ReorderColumns set the user moves a column by dragging its header sideways. Moving a column changes where it is shown, not its index: Columns, Cell, OnSort and the rest keep counting columns as the app made them, and ColumnOrder gives the order they are shown in.
@@ -21106,6 +21113,26 @@ type Table struct {
     //
     // Experimental: new in 1.2.
     EditOnF2 bool
+    // ScrollSideways lets the columns be wider than the table, which then
+    // scrolls sideways, the header with the rows: with the wheel and
+    // Shift, a touchpad, a finger or the scroll bar at the bottom.
+    // Without it, what does not fit is cut off. The column a cell editor
+    // opens on, or that Space clicks, comes into view by itself, and
+    // ScrollToColumn shows any other.
+    //
+    // From the keyboard, Right and Left show the next column past the
+    // edge, and with Ctrl (Command on macOS) they go a whole view on. In
+    // a TreeTable, where plain Right and Left open and close nodes, only
+    // the latter do.
+    //
+    // Dragging a column's edge past the table's makes the column wider
+    // and scrolls along. Columns of Width 0 still share the room the
+    // others leave, each at least its MinWidth wide, so give wide data a
+    // Width, or a MinWidth it can be read at. Call Relayout after
+    // changing ScrollSideways on a table that is showing.
+    //
+    // Experimental: new in 1.4.
+    ScrollSideways bool
     // contains filtered or unexported fields
 }
 ```
@@ -21468,6 +21495,47 @@ func (t *Table) Refresh()
 ```
 
 Refresh redraws the cells after the data changed. The selection and an open cell editor stay on their row numbers: if rows changed places, see OnSort about the selection, and end an edit first (EndEdit), or it commits into whatever its row shows now.
+
+<a name="Table.ScrollToColumn"></a>
+### func (\*Table) ScrollToColumn
+
+```go
+func (t *Table) ScrollToColumn(col int)
+```
+
+ScrollToColumn scrolls sideways the least distance that shows column col completely, at once: its start if it is wider than the table. It does nothing for a hidden column, or unless ScrollSideways is set.
+
+Experimental: new in 1.4.
+
+<details><summary>Example</summary>
+<p>
+
+The columns of a CSV file, each wide enough to read, in a table that scrolls sideways where they do not fit.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	var cols []widget.TableColumn
+	for i := range 40 {
+		cols = append(cols, widget.TableColumn{Title: fmt.Sprint("Field ", i+1), Width: 120})
+	}
+	table := widget.NewTable(cols, 1000, func(row, col int) string { return fmt.Sprint(row * col) })
+	table.ScrollSideways = true
+
+	table.ScrollToColumn(25) // such as the column of a search result
+	table.List().Select(100)
+}
+```
+
+</p>
+</details>
 
 <a name="Table.SetColumnOrder"></a>
 ### func (\*Table) SetColumnOrder

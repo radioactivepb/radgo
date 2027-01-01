@@ -500,7 +500,7 @@ func (l *List) ScrollToRow(i int) {
 	}
 	h := l.rowH()
 	above := l.pinnedAbove(i)
-	l.s.reveal(gfx.Rect{Y: float64(i)*h - above, W: 1, H: h + above})
+	l.s.reveal(gfx.Rect{X: l.s.physX(), Y: float64(i)*h - above, W: 1, H: h + above + l.barRoom()})
 	l.syncRows()
 }
 
@@ -516,12 +516,12 @@ func (l *List) Arrange() {
 	}
 	l.s.view = l.Size()
 	if l.vh != nil {
-		l.s.content.W = l.rect.W
+		l.s.content.W = l.contentW()
 		l.syncVar()
 		l.placeEditor()
 		return
 	}
-	l.s.content = Size{l.rect.W, float64(l.count) * l.rowH()}
+	l.s.content = Size{l.contentW(), l.contentH()}
 	l.s.clampNow()
 	l.syncRows()
 	l.placeEditor()
@@ -682,7 +682,7 @@ func (l *List) rowAt(p gfx.Point) int {
 	}
 	if l.vh != nil {
 		y := p.Y + l.s.off.Y
-		if p.Y < 0 || l.count == 0 || y >= l.contentH() {
+		if p.Y < 0 || l.count == 0 || y >= l.contentH()-l.barRoom() {
 			return -1
 		}
 		return l.vh.index(y, l.estH())

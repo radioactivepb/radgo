@@ -103,6 +103,11 @@ func (le *listEdit) beginCell(h editHost, i, col int) bool {
 	}
 	le.cancelSlow()
 	h.editReveal(i)
+	if t != nil && col >= 0 {
+		t.ScrollToColumn(col)
+	} else if t != nil && t.tree != nil {
+		t.ScrollToColumn(t.tree.column()) // where the rename goes
+	}
 	b := h.WidgetBase()
 	f := NewTextField("")
 	var orig string

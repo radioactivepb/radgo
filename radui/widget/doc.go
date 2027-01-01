@@ -338,6 +338,9 @@
 // (Table.ColumnMenu). Status: tested in this package
 // only, not yet in a real app or on a real desktop.
 //
+// Columns wider than the table are cut off, unless Table.ScrollSideways
+// lets it scroll sideways (tested offscreen only).
+//
 // # Rich text editing
 //
 // RichEditor edits styled text for a mail or chat composer: bold, italic,

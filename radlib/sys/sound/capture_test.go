@@ -51,6 +51,15 @@ func TestCaptureBuffer(t *testing.T) {
 	if _, err := b.read(got[:1]); err != io.ErrShortBuffer {
 		t.Errorf("room for no frame: %v", err)
 	}
+	// Silence while other programs are in the sound.
+	b.silence(true)
+	b.write(floats(8, 8))
+	b.silence(false)
+	b.write(floats(9, 9))
+	if n, err = b.read(got); err != nil || !slices.Equal(got[:n], []float32{6, 6, 0, 0, 9, 9}) {
+		t.Fatalf("read %v, %v", got[:n], err)
+	}
+	b.write(floats(6, 6))
 	// A loss gives what arrived first, a Close nothing more.
 	b.fail(ErrDeviceLost)
 	if n, err = b.read(got); n != 2 || err != nil {

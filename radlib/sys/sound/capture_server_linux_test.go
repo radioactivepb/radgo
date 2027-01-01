@@ -225,8 +225,11 @@ func TestServerCaptureBack(t *testing.T) {
 	pid := player(t, toneFile(t, 0.25, 0.25), "")
 	waitFor(t, "the stream", func() bool { return playsOn(t, pid) == "t1" })
 	out := pactl(t, "list", "short", "sink-inputs")
-	pactl(t, "move-sink-input", strings.Fields(out)[0], "t2")
-	waitFor(t, "t2", func() bool { return playsOn(t, pid) == "t2" })
+	waitFor(t, "t2", func() bool {
+		// PipeWire loses a move now and then when it has just started.
+		pactl(t, "move-sink-input", strings.Fields(out)[0], "t2")
+		return playsOn(t, pid) == "t2"
+	})
 	c, err := CaptureProgram(context.Background(), pid, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -237,6 +240,52 @@ func TestServerCaptureBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "t2 again", func() bool { return playsOn(t, pid) == "t2" })
+}
+
+// Without any other output the server plays every program on the silent
+// one. The others must not be in the sound, and get the next output.
+func TestServerCaptureUnplugged(t *testing.T) {
+	startServer(t)
+	other := player(t, toneFile(t, 0.125, 0.125), "")
+	pid := player(t, toneFile(t, 0.25, -0.5), "")
+	waitFor(t, "both to play", func() bool { return playsOn(t, pid) == "t1" && playsOn(t, other) == "t1" })
+	c, err := CaptureProgram(context.Background(), pid, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	hears(t, c, 0.25, -0.5)
+	for _, l := range strings.Split(pactl(t, "list", "short", "modules"), "\n") {
+		if strings.Contains(l, "module-null-sink") {
+			pactl(t, "unload-module", strings.Fields(l)[0])
+		}
+	}
+	waitFor(t, "the other program on the silent output", func() bool { return strings.HasPrefix(playsOn(t, other), captureSinkPrefix) })
+	time.Sleep(300 * time.Millisecond) // what was on its way
+	buf := make([]float32, 2*48000*3)
+	if _, err := c.ReadFloat32(buf); err != nil {
+		t.Fatal(err)
+	}
+	timer := time.AfterFunc(5*time.Second, func() { c.Close() })
+	defer timer.Stop()
+	for range 5 {
+		n, err := c.ReadFloat32(buf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range buf[:n] {
+			if v != 0 {
+				t.Fatalf("%v is heard while the other program plays there", v)
+			}
+		}
+	}
+	pactl(t, "load-module", "module-null-sink", "sink_name=t3", "rate=48000")
+	waitFor(t, "the other program on the new output", func() bool { return playsOn(t, other) == "t3" })
+	hears(t, c, 0.25, -0.5)
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the new output", func() bool { return playsOn(t, pid) == "t3" && captureSinks(t) == 0 })
 }
 
 // TestCaptureHelper is the capturing program of TestServerCaptureKilled.

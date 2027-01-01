@@ -43,6 +43,12 @@ const captureHeard = false
 // wait for the new output to appear.
 const captureWait = 5 * time.Second
 
+// captureSinkPrefix begins the names of the Captures' sinks.
+const captureSinkPrefix = "radgo-capture-"
+
+// captureAgain is when to look whether the moved streams arrived.
+const captureAgain = 500 * time.Millisecond
+
 // captureTries is how often a stream is moved that does not arrive.
 const captureTries = 3
 
@@ -92,6 +98,7 @@ type captureRoutes struct {
 	mine  map[uint32]bool   // streams that are the program's
 	from  map[uint32]string // where they were
 	tries map[uint32]int    // moves that have not arrived
+	mixed bool              // streams of other programs are on sink
 }
 
 func newCaptureRoutes(sink string, belong func(map[string]string) bool) *captureRoutes {
@@ -104,9 +111,8 @@ func newCaptureRoutes(sink string, belong func(map[string]string) bool) *capture
 // there, because it remembers where a program of that name played last,
 // or because the user picked it as the default.
 func (c *captureRoutes) plan(inputs []paInput, sinks map[uint32]string, def string) []paMove {
-	if def != c.sink && def != "" {
-		c.home = def
-	}
+	c.findHome(sinks, def)
+	c.mixed = false
 	var out []paMove
 	there := map[uint32]bool{}
 	for _, in := range inputs {
@@ -123,6 +129,7 @@ func (c *captureRoutes) plan(inputs []paInput, sinks map[uint32]string, def stri
 			}
 			to = c.sink
 		case !c.mine[in.index] && at == c.sink:
+			c.mixed = true
 			to = c.home
 		}
 		if to == "" {
@@ -149,12 +156,35 @@ func (c *captureRoutes) plan(inputs []paInput, sinks map[uint32]string, def stri
 	return out
 }
 
+// findHome says where streams go that should not be on the Capture's sink.
+// That is the default, unless the server made the Capture's the default.
+func (c *captureRoutes) findHome(sinks map[uint32]string, def string) {
+	if def != c.sink && def != "" {
+		c.home = def
+		return
+	}
+	// The last default may have been unplugged. Then any other sink does,
+	// but one of another Capture only if there is nothing else.
+	var best string
+	for _, name := range sinks {
+		if name == c.home {
+			return
+		}
+		if name == c.sink || name == "" {
+			continue
+		}
+		other, than := strings.HasPrefix(name, captureSinkPrefix), strings.HasPrefix(best, captureSinkPrefix)
+		if best == "" || than && !other || than == other && name < best {
+			best = name
+		}
+	}
+	c.home = best
+}
+
 // restore returns the moves that take every stream off the Capture's
 // sink: back to where it was, or to the default.
 func (c *captureRoutes) restore(inputs []paInput, sinks map[uint32]string, def string) []paMove {
-	if def != c.sink && def != "" {
-		c.home = def
-	}
+	c.findHome(sinks, def)
 	have := map[string]bool{}
 	for _, name := range sinks {
 		have[name] = true
@@ -190,15 +220,20 @@ func descends(pid, root int, parent func(int) int) bool {
 	return false
 }
 
-// procParent returns the parent of a process, or 0.
-func procParent(pid int) int {
+// procStat returns the fields of /proc/pid/stat from the state on, or nil.
+func procStat(pid int) []string {
 	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
 	if err != nil {
-		return 0
+		return nil
 	}
 	// "pid (name) state ppid ...", where the name can hold anything.
 	s := string(b)
-	f := strings.Fields(s[strings.LastIndexByte(s, ')')+1:])
+	return strings.Fields(s[strings.LastIndexByte(s, ')')+1:])
+}
+
+// procParent returns the parent of a process, or 0.
+func procParent(pid int) int {
+	f := procStat(pid)
 	if len(f) < 2 {
 		return 0
 	}
@@ -206,22 +241,33 @@ func procParent(pid int) int {
 	return n
 }
 
+// procStart returns when a process started, in the system's own unit. With
+// the ID it names a process for good: the ID alone is given to another one
+// some time after the process ended.
+func procStart(pid int) string {
+	if f := procStat(pid); len(f) > 19 {
+		return f[19]
+	}
+	return ""
+}
+
 // belongsTo reports whether a stream is of the process root or of one it
-// started.
-func belongsTo(root int, host string) func(map[string]string) bool {
+// started. The start is procStart of root.
+func belongsTo(root int, start, host string) func(map[string]string) bool {
 	return func(props map[string]string) bool {
 		// Streams from another computer have IDs of their own.
 		if h := props["application.process.host"]; h != "" && host != "" && h != host {
 			return false
 		}
 		pid, err := strconv.Atoi(props["application.process.id"])
-		return err == nil && pid > 0 && descends(pid, root, procParent)
+		return err == nil && pid > 0 && descends(pid, root, procParent) && procStart(root) == start
 	}
 }
 
 // paCapture is the capture of one program.
 type paCapture struct {
 	conn    *paConn
+	out     *captureBuffer
 	routes  *captureRoutes
 	changed chan struct{}
 	quit    chan struct{}
@@ -236,10 +282,11 @@ func openCapture(ctx context.Context, pid int, c config, out *captureBuffer) (fu
 	}
 	var random [4]byte
 	rand.Read(random[:])
-	sink := fmt.Sprintf("radgo-capture-%d-%x", os.Getpid(), random)
+	sink := fmt.Sprintf(captureSinkPrefix+"%d-%x", os.Getpid(), random)
 	host, _ := os.Hostname()
 	p := &paCapture{
-		routes:  newCaptureRoutes(sink, belongsTo(pid, host)),
+		out:     out,
+		routes:  newCaptureRoutes(sink, belongsTo(pid, procStart(pid), host)),
 		changed: make(chan struct{}, 1),
 		quit:    make(chan struct{}),
 		done:    make(chan struct{}),
@@ -437,7 +484,18 @@ func (p *paCapture) route(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return p.move(ctx, p.routes.plan(inputs, sinks, def))
+	moves := p.routes.plan(inputs, sinks, def)
+	p.out.silence(p.routes.mixed)
+	if len(moves) > 0 {
+		// PipeWire can lose a move, and then nothing changes: look again.
+		time.AfterFunc(captureAgain, func() {
+			select {
+			case p.changed <- struct{}{}:
+			default:
+			}
+		})
+	}
+	return p.move(ctx, moves)
 }
 
 // watch routes the streams that come later, until close.

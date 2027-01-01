@@ -63,6 +63,10 @@ type Capture struct {
 // # Linux
 //
 // With PulseAudio or PipeWire the sound is taken away from the speakers.
+// When the computer has no output left, for example because a headset was
+// unplugged, the system sends all programs to where the sound is taken.
+// ReadFloat32 gives silence then, until the others have an output again.
+//
 // Close gives the program its speakers back, and so does the system by
 // itself when the capturing program ends in any way, also when it is
 // killed. The error matches ErrNoDevice when there is no sound server.
@@ -164,6 +168,7 @@ type captureBuffer struct {
 	cond  sync.Cond
 	ring  []float32
 	at, n int    // samples: where the oldest is, and how many are held
+	quiet bool   // other programs are in the sound
 	part  []byte // of a sample that arrived in two pieces
 	frame []float32
 	lost  int64
@@ -204,6 +209,9 @@ func (b *captureBuffer) write(p []byte) {
 // add takes one sample and puts whole frames into the ring, where they
 // push out the oldest. b.mu is held.
 func (b *captureBuffer) add(v float32) {
+	if b.quiet {
+		v = 0
+	}
 	b.frame = append(b.frame, v)
 	if len(b.frame) < b.chans {
 		return
@@ -217,6 +225,13 @@ func (b *captureBuffer) add(v float32) {
 	copy(b.ring[(b.at+b.n)%len(b.ring):], b.frame)
 	b.n += b.chans
 	b.frame = b.frame[:0]
+}
+
+// silence turns what comes from now on into silence, or ends that.
+func (b *captureBuffer) silence(on bool) {
+	b.mu.Lock()
+	b.quiet = on
+	b.mu.Unlock()
 }
 
 func (b *captureBuffer) read(dst []float32) (int, error) {

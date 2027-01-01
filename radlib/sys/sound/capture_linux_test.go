@@ -30,6 +30,7 @@ type fakeMixer struct {
 	t      *testing.T
 	server string // the name it gives
 	refuse bool   // to load modules
+	lose   int    // so many moves get a yes and are not made
 
 	mu     sync.Mutex
 	sinks  map[uint32]string
@@ -191,6 +192,10 @@ func (m *fakeMixer) serve(c net.Conn) {
 			index := r.u32()
 			r.u32()
 			to := m.sinkIndex(r.str())
+			if m.lose > 0 {
+				m.lose--
+				break
+			}
 			if to == paInvalid {
 				w = paWriter{}
 				w.u32(paCmdError)
@@ -458,6 +463,24 @@ func TestCaptureFakePipeWire(t *testing.T) {
 	}
 }
 
+// TestCaptureMoveLost: PipeWire says yes to a move and now and then does not
+// make it, which no event tells.
+func TestCaptureMoveLost(t *testing.T) {
+	m := startFakeMixer(t, "PulseAudio (on PipeWire 1.0.5)")
+	m.inputs = []fakeInput{{10, headphones, os.Getpid()}}
+	m.lose = 1
+	c, err := CaptureProgram(context.Background(), os.Getpid(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	for end := time.Now().Add(5 * time.Second); m.on(10) != "captured"; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("the stream stays on %q", m.on(10))
+		}
+	}
+}
+
 func TestCaptureTunnelLost(t *testing.T) {
 	m := startFakeMixer(t, "pulseaudio")
 	c, err := CaptureProgram(context.Background(), os.Getpid(), nil)
@@ -515,7 +538,7 @@ func TestCaptureDescends(t *testing.T) {
 	if got := procParent(os.Getpid()); got != os.Getppid() {
 		t.Errorf("parent %d, want %d", got, os.Getppid())
 	}
-	belongs := belongsTo(os.Getpid(), "here")
+	belongs := belongsTo(os.Getpid(), procStart(os.Getpid()), "here")
 	me := strconv.Itoa(os.Getpid())
 	for _, c := range []struct {
 		pid, host string
@@ -525,6 +548,45 @@ func TestCaptureDescends(t *testing.T) {
 		if got := belongs(props); got != c.want {
 			t.Errorf("belongs(%q, %q) = %v", c.pid, c.host, got)
 		}
+	}
+	// The captured program ended, and another one got its ID.
+	if belongsTo(os.Getpid(), "1", "here")(map[string]string{"application.process.id": me}) {
+		t.Error("another program with the same ID belongs")
+	}
+}
+
+// TestCaptureUnplugged: with the last output unplugged, the server puts
+// every program on the Capture's sink. They were all heard in it, and stayed
+// there when there was an output again.
+func TestCaptureUnplugged(t *testing.T) {
+	yes := map[string]string{"mine": "yes"}
+	r := newCaptureRoutes("cap", func(p map[string]string) bool { return p["mine"] == "yes" })
+	sinks := map[uint32]string{1: "speakers", 8: captureSinkPrefix + "other", 9: "cap"}
+	inputs := []paInput{{10, 9, yes}, {11, 1, nil}}
+	if got := r.plan(inputs, sinks, "speakers"); len(got) != 0 || r.mixed {
+		t.Fatalf("at first %v, %v", got, r.mixed)
+	}
+	inputs[1].sink = 9
+	delete(sinks, 1)
+	if got := r.plan(inputs, sinks, "cap"); !slices.Equal(got, []paMove{{11, captureSinkPrefix + "other"}}) {
+		t.Errorf("with another Capture's sink %v", got)
+	}
+	delete(sinks, 8)
+	for range 2 * captureTries {
+		if got := r.plan(inputs, sinks, "cap"); len(got) != 0 || !r.mixed {
+			t.Fatalf("with no other sink %v, %v", got, r.mixed)
+		}
+	}
+	sinks[2], sinks[3] = "usb", captureSinkPrefix+"third"
+	if got := r.plan(inputs, sinks, "cap"); !slices.Equal(got, []paMove{{11, "usb"}}) {
+		t.Errorf("plugged in again %v", got)
+	}
+	if got := r.restore(inputs, sinks, "cap"); !slices.Equal(got, []paMove{{10, "usb"}, {11, "usb"}}) {
+		t.Errorf("restore %v", got)
+	}
+	inputs[1].sink = 2
+	if got := r.plan(inputs, sinks, "cap"); len(got) != 0 || r.mixed {
+		t.Errorf("at last %v, %v", got, r.mixed)
 	}
 }
 

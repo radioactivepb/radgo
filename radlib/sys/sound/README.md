@@ -244,7 +244,9 @@ CaptureProgram succeeds for a program that plays nothing yet. The Capture does n
 
 #### Linux
 
-With PulseAudio or PipeWire the sound is taken away from the speakers. Close gives the program its speakers back, and so does the system by itself when the capturing program ends in any way, also when it is killed. The error matches ErrNoDevice when there is no sound server.
+With PulseAudio or PipeWire the sound is taken away from the speakers. When the computer has no output left, for example because a headset was unplugged, the system sends all programs to where the sound is taken. ReadFloat32 gives silence then, until the others have an output again.
+
+Close gives the program its speakers back, and so does the system by itself when the capturing program ends in any way, also when it is killed. The error matches ErrNoDevice when there is no sound server.
 
 The program is found by the process ID that it tells the sound server, as programs that use the PulseAudio or PipeWire libraries do. A program in a sandbox of its own, such as a Flatpak, tells an ID from inside the sandbox and is not found. With PulseAudio the server must be on this computer and able to reach the capturing program's files.
 

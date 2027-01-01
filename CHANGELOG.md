@@ -45,6 +45,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget (Experimental): CodeEditor and TextArea have MarkSaved, Modified and WatchModified, and DocumentController.SetEditor follows them (#744).
 - widget: ImageCache loads the newest request first. New options (Experimental) bound the queue, set how many load at once, try again after temporary failures, rest failed sources and keep downloads on disk (#711).
 - examples/player: the graphics card draws the video, where the processor converted and scaled each picture (#736). widget/playerview, widget/videoview: the docs say what a window without a gpu renderer costs.
+- widget: a finger drags the scroll bar thumb of a Tree, TreeTable or ListOf.
 - gfx/gpu: with Direct3D 12 (`RADUI_GPU=d3d12`), large frames give their memory back when the app comes to rest (#659).
 - examples/miniedit (#740): a small text editor made of ready-made parts. examples/tables: sorting, filtering and sideways scrolling.
 - gfx/effect (Experimental): the graphics card draws effects in windows with a gpu renderer (Vulkan, Direct3D 11, Metal), and the processor draws them elsewhere. Effect.Release gives their memory back (#709).

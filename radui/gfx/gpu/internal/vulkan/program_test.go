@@ -77,6 +77,27 @@ func TestMaker(t *testing.T) {
 	}
 }
 
+// A program that nobody wants any more when its turn comes isn't made.
+func TestMakerSkips(t *testing.T) {
+	d := open(t)
+	if d.info.Programs == device.NoPrograms {
+		t.Skip("no programs")
+	}
+	d.maker.mu.Lock() // it is busy with another one
+	p, err := d.NewProgram(effectCode(t), device.BGRA8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Free()
+	d.maker.mu.Unlock()
+	<-p.Done()
+	d.maker.mu.Lock()
+	defer d.maker.mu.Unlock()
+	if p.Err() == nil || d.maker.d != nil {
+		t.Errorf("a program that was freed is made all the same: %v", p.Err())
+	}
+}
+
 // TestCacheTaken finds out how long the first helper needs with what the
 // second one has made, and without.
 func TestCacheTaken(t *testing.T) {
@@ -86,7 +107,7 @@ func TestCacheTaken(t *testing.T) {
 	}
 	code := effectCode(t)
 	start := time.Now()
-	data, err := d.maker.make(code, device.BGRA8)
+	data, err := d.maker.make(code, device.BGRA8, func() bool { return true })
 	if err != nil {
 		t.Fatal(err)
 	}

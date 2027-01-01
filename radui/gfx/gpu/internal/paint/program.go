@@ -86,6 +86,12 @@ func (m *made) make(s *shade.Program, k shade.PictureKind) error {
 	if bad(hash) {
 		return errors.New("gpu: the graphics card was lost twice while it drew or made this program")
 	}
+	p.mu.Lock()
+	freed := m.freed
+	p.mu.Unlock()
+	if freed {
+		return errors.New("gpu: the program was freed")
+	}
 	x, err := p.dev.NewProgram(code, formatOf(k))
 	if err != nil {
 		return err
@@ -218,6 +224,9 @@ func (p *Painter) Ready() bool {
 
 // NewPicture implements shade.Shop.
 func (p *Painter) NewPicture(w, h int, k shade.PictureKind) (shade.Picture, error) {
+	if most := p.dev.Info().MaxTexture; w > most || h > most {
+		return nil, fmt.Errorf("gpu: a picture of %d by %d, and %d are the most on a side", w, h, most)
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.closed {
@@ -265,6 +274,19 @@ func (c *Canvas) Good(p shade.Picture) bool {
 	return x.good && (x.by == nil || x.by == c)
 }
 
+// canDraw reports whether something can be drawn on a picture. If not, the
+// picture hasn't got what it should have.
+func (c *Canvas) canDraw(p shade.Picture) bool {
+	if c.ready() {
+		return true
+	}
+	x := p.(*plated).plate
+	c.p.mu.Lock()
+	defer c.p.mu.Unlock()
+	x.good = false
+	return false
+}
+
 // write notes that the frame draws all of a picture, and returns its texture.
 func (c *Canvas) write(p shade.Picture) device.Texture {
 	x := p.(*plated).plate
@@ -288,7 +310,7 @@ func (c *Canvas) read(p shade.Picture) device.Texture {
 
 // ClearPicture implements shade.Stage.
 func (c *Canvas) ClearPicture(p shade.Picture) {
-	if c.ready() {
+	if c.canDraw(p) {
 		c.f.Pass(c.write(p), device.Clear, [4]float32{})
 		c.pass = nil
 	}
@@ -296,7 +318,7 @@ func (c *Canvas) ClearPicture(p shade.Picture) {
 
 // FillPicture implements shade.Stage.
 func (c *Canvas) FillPicture(p shade.Picture, t *shade.Texture) {
-	if !c.ready() {
+	if !c.canDraw(p) {
 		return
 	}
 	c.pass = nil
@@ -319,7 +341,7 @@ func (c *Canvas) FillPicture(p shade.Picture, t *shade.Texture) {
 
 // RunProgram implements shade.Stage.
 func (c *Canvas) RunProgram(m shade.Making, to shade.Picture, textures []shade.Picture, repeat uint32, block []uint32) {
-	if !c.ready() {
+	if !c.canDraw(to) {
 		return
 	}
 	x := m.(*making).made

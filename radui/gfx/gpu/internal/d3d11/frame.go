@@ -250,6 +250,7 @@ func (d *Device) collect() error {
 	if n == 0 && left == 0 {
 		return nil
 	}
+	d.readTimes()
 	return d.removed() // the frames of such a card count as done
 }
 

@@ -238,9 +238,10 @@ func TestPace(t *testing.T) {
 		want int
 	}{{1e-10, 0}, {8e-9, 2}, {1e-6, len(steps) - 1}} {
 		var p pace
+		var k cost
 		for range 200 {
-			n := count(p.size(full, count))
-			p.took(time.Duration(c.cost*float64(n)*1e9), n)
+			n := count(p.size(full, count, func(s image.Point) time.Duration { return k.of(count(s)) }))
+			k.took(time.Duration(c.cost*float64(n)*1e9), n)
 			p.changed = p.changed.Add(-2 * time.Second)
 		}
 		if p.step != c.want {

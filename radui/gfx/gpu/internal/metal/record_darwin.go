@@ -43,6 +43,10 @@ func (d *Device) record(f *frame, end func(*recorder)) error {
 			if err := r.pass(o.Pass); err != nil {
 				return err // what isn't committed isn't drawn
 			}
+		case o.Run != nil:
+			if err := r.run(o.Run); err != nil {
+				return err
+			}
 		case o.Copy.Dst != nil:
 			r.copy(o.Copy)
 		default:

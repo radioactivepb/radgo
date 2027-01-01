@@ -1,11 +1,15 @@
 # Current state
 
-At setup on 2026-12-31 UTC, Forgejo main was at c1450eb and the latest
-published release was v1.3.3. [PR #825](https://git.radon.win/radon/radgo/pulls/825) merged the
-NVIDIA AV1, RADV VP9 and cross-device rendering fixes. See the
-[changelog](../CHANGELOG.md) for release details.
+2027-01-01 (CT). Latest release: v1.3.3 (main). Goal from Josh: finish and
+close every issue, pull request and branch, next release first. All pull
+requests are closed.
 
-The root project documents removed on 2026-12-30 were folded into these
-records. No follow-up product work is assigned here. Check the live tracker for
-owners and branch status. [PR #809](https://git.radon.win/radon/radgo/pulls/809) was still open,
-so its handoff changes are proposals.
+- `main`: 1.3.3 and notes. 1.3.4 is the terminal resize fix (#784), built on
+  `ci/1.3.4` from `fix/784-overlapping-redraws`. Held for bash 5.3.
+- `v1.4`: everything for 1.4.0, listed in the [changelog](../CHANGELOG.md)
+  under Unreleased. In review, one reviewer per area (`v1.4-review-*`).
+- Not in v1.4 yet, each in its own thread: the sandbox helper on Macs (#587),
+  VoiceOver and terminals (#700), capture on Macs (#723), AV1 warped blocks
+  (#734), interlaced H.265 on Windows and Mac (#726).
+- Waiting for Josh's machines: AirPlay on a HomePod (#708, must be heard
+  before 1.4.0), corners (#701), and the measurements for #735 and #736.

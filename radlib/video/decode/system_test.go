@@ -35,6 +35,7 @@ type clip struct {
 	size  func(i int) (w, h int)
 	color media.ColorInfo // what the stream says; zeros are not looked at
 	tv    bool            // interlaced, with the upper field first
+	lower bool            // interlaced, with the lower field first
 }
 
 func fixed(w, h int) func(int) (int, int) {
@@ -63,7 +64,7 @@ var clips = []clip{
 	{name: "mpeg2-tv.mp4", bits: 8, size: fixed(160, 96), tv: true},
 	{name: "mpeg1.mkv", bits: 8, size: fixed(150, 98)},
 	{name: "mpeg4.mp4", bits: 8, size: fixed(150, 98)},
-	{name: "mpeg4.mkv", bits: 8, size: fixed(160, 96)},
+	{name: "mpeg4.mkv", bits: 8, size: fixed(160, 96), lower: true},
 }
 
 // file is a clip read into memory.
@@ -299,7 +300,7 @@ func (c *checker) got(v *video.Frame) {
 	if rw, rh := v.DisplaySize(); rw != width || rh != height {
 		t.Errorf("frame %d: shown at %d x %d", n, rw, rh)
 	}
-	if v.Interlaced != c.f.tv || v.TopFirst != c.f.tv || v.Later {
+	if v.Interlaced != (c.f.tv || c.f.lower) || v.TopFirst != c.f.tv || v.Later {
 		t.Errorf("frame %d: interlaced %v, top first %v, later %v", n, v.Interlaced, v.TopFirst, v.Later)
 	}
 	col := c.f.color

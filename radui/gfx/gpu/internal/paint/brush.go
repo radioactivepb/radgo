@@ -178,20 +178,28 @@ func (c *Canvas) imageBrush(img *gfx.Surface, m gfx.Affine, kind uint32, t *targ
 	if most := c.p.dev.Info().MaxTexture; img.W > most || img.H > most {
 		return brush{}, false
 	}
-	part := sampledPart(m, kind, box, image.Pt(img.W, img.H))
+	size := image.Pt(img.W, img.H)
+	return c.textureBrush(func() (device.Texture, image.Point, error) {
+		return c.picture(img, sampledPart(m, kind, box, size))
+	}, size, m, kind, t, box)
+}
+
+// textureBrush is imageBrush for a picture of the size that get returns, with
+// where its first pixel is in the texture.
+func (c *Canvas) textureBrush(get func() (device.Texture, image.Point, error), size image.Point, m gfx.Affine, kind uint32, t *target, box image.Rectangle) (brush, bool) {
 	if m.B == 0 && m.C == 0 {
-		x, origin, err := c.picture(img, part)
+		x, origin, err := get()
 		if err != nil {
 			c.fail(err)
 			return brush{}, true
 		}
 		by := image.Pt(whole(m.E), whole(m.F))
-		if m == gfx.Translate(float64(by.X), float64(by.Y)) && box.Add(by).In(image.Rect(0, 0, img.W, img.H)) {
+		if m == gfx.Translate(float64(by.X), float64(by.Y)) && box.Add(by).In(image.Rectangle{Max: size}) {
 			return brush{flags: device.Blit, image: x, at: t.box.Min.Add(by).Add(origin)}, true
 		}
 		c.words = append(c.words[:0], device.At(box.Min.X-t.box.Min.X, box.Min.Y-t.box.Min.Y), uint32(box.Dx()), device.At(origin.X, origin.Y))
-		c.words = texels(c.words, m.A, m.E, box.Min.X, box.Max.X, img.W, kind&tileX != 0, kind)
-		c.words = texels(c.words, m.D, m.F, box.Min.Y, box.Max.Y, img.H, kind&tileY != 0, kind)
+		c.words = texels(c.words, m.A, m.E, box.Min.X, box.Max.X, size.X, kind&tileX != 0, kind)
+		c.words = texels(c.words, m.D, m.F, box.Min.Y, box.Max.Y, size.Y, kind&tileY != 0, kind)
 		w := device.Add(&c.f.Paints, c.words...)
 		return brush{flags: device.Grid, word: uint32(w), image: x}, true
 	}
@@ -205,12 +213,12 @@ func (c *Canvas) imageBrush(img *gfx.Surface, m gfx.Affine, kind uint32, t *targ
 	if !ok1 || !ok2 {
 		return brush{}, false
 	}
-	x, origin, err := c.picture(img, part)
+	x, origin, err := get()
 	if err != nil {
 		c.fail(err)
 		return brush{}, true
 	}
-	w := device.Add(&c.f.Paints, device.At(t.box.Min.X, t.box.Min.Y), kind, device.At(img.W, img.H), device.At(origin.X, origin.Y),
+	w := device.Add(&c.f.Paints, device.At(t.box.Min.X, t.box.Min.Y), kind, device.At(size.X, size.Y), device.At(origin.X, origin.Y),
 		u[0], u[1], u[2], u[3], u[4], u[5], v[0], v[1], v[2], v[3], v[4], v[5])
 	return brush{flags: device.Sample, word: uint32(w), image: x}, true
 }

@@ -2,9 +2,12 @@ package mpeg4
 
 import (
 	"bytes"
+	"crypto/md5"
+	"encoding/hex"
 	"errors"
 	"math/rand"
 	"os"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -211,6 +214,18 @@ func TestManyPictures(t *testing.T) {
 	var d Decoder
 	if _, err := d.Push(slices.Concat(packets[:5]...), 0); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("five pictures: %v", err)
+	}
+}
+
+// TestThreads checks that fewer frames are in work at once if they are huge.
+func TestThreads(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(16))
+	for _, c := range []struct{ set, w, h, want int }{
+		{0, 1920, 1080, 16}, {0, 3840, 2160, 16}, {0, 8191, 8191, 2}, {5, 8191, 8191, 5},
+	} {
+		if n := (&Decoder{Threads: c.set}).threads(c.w, c.h); n != c.want {
+			t.Errorf("%d threads set, %dx%d: %d", c.set, c.w, c.h, n)
+		}
 	}
 }
 
@@ -496,12 +511,49 @@ func TestDamage(t *testing.T) {
 	}
 }
 
+// TestDamageShowsNoOther damages packets: what is missing of a frame must not
+// come from a frame that had its memory before.
+func TestDamageShowsNoOther(t *testing.T) {
+	r := rand.New(rand.NewSource(2))
+	for i := range 60 {
+		packets := split(randomStreamOf(int64(i), streamKind{globalPartition: true}))
+		for k, p := range packets {
+			packets[k] = bytes.Clone(p)
+			packets[k][r.Intn(len(p))] ^= 1 << r.Intn(8)
+		}
+		sums := func(release bool) (sums []string) {
+			d := Decoder{Threads: 1}
+			add := func(frames []*Frame) {
+				for _, f := range frames {
+					h := md5.New()
+					addTo(h, f)
+					sums = append(sums, hex.EncodeToString(h.Sum(nil)))
+					if release {
+						f.Release()
+					}
+				}
+			}
+			for k, p := range packets {
+				frames, _ := d.Push(p, int64(k))
+				add(frames)
+			}
+			frames, _ := d.Drain()
+			add(frames)
+			return sums
+		}
+		if !slices.Equal(sums(false), sums(true)) {
+			t.Fatalf("stream %d: other frames in used memory", i)
+		}
+	}
+}
+
 func TestEncoder(t *testing.T) {
 	for s, want := range map[string]encoder{
 		"DivX503b1393p":                          {divx: 503, divxBuild: 1393},
 		"DivX501Build413":                        {divx: 501, divxBuild: 413},
 		"XviD0050":                               {xvid: 50},
 		"Lavc57.107.100":                         {lavc: 57<<16 | 107<<8 | 100},
+		"Lavc4669":                               {lavc: 4669},
 		"FFmpeg0.4.6b4600":                       {lavc: 4600},
 		"FFmpeg v0.4.8 / libavcodec build: 4680": {lavc: 4680},
 		"DivX":                                   {},
@@ -514,6 +566,9 @@ func TestEncoder(t *testing.T) {
 		e.read([]byte(s))
 		if e != want {
 			t.Errorf("%s: %+v, want %+v", s, e, want)
+		}
+		if e.read([]byte(s)); e != want { // as before each key frame
+			t.Errorf("%s said twice: %+v, want %+v", s, e, want)
 		}
 	}
 	both := encoder{divx: 503, divxBuild: 1393, xvid: 50}

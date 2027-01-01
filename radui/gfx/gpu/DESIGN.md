@@ -272,6 +272,33 @@ which one that is, and the decoder prefers the one that drew last
 (`vidframe.DrawsWith`). A decoder gives a frame out when its card has written
 it, so there is no fence between the two.
 
+## Programs of apps
+
+Package `gfx/effect` has the card draw with programs that come from an app
+(#709). It reaches the renderer through `internal/shade.Stage` and `Shop`, which
+`paint.Canvas` and `paint.Painter` are (`paint/program.go`). Package shade has
+read such a program and written it anew for the driver, so what gets here has an
+end and stays inside its textures.
+
+- `Device.NewProgram` comes back at once, and `Program.Done` says when the
+  driver has made it. Nothing waits for that: an effect is drawn by the
+  processor until then. `device.Run` draws a program over a whole texture.
+- **Vulkan**: the driver is C code in the helper, which makes one call after the
+  other. So a second helper, the maker, has the card open too and makes programs
+  there. It hands them over as the data of a pipeline cache. If it crashes or
+  doesn't get done, only the program is lost. It ends when it has nothing to do.
+- **Direct3D 11**: `D3DCompile` of `d3dcompiler_47.dll`, a part of Windows, on a
+  goroutine of the helper process. **Metal**: the system's compiler process.
+- **Direct3D 12** has no programs; effects are the processor's work there.
+- Programs are timed on the card, so that an effect gets smaller before it
+  makes the desktop stutter. On Metal only a whole command buffer has a time,
+  so a timed program gets its own.
+- **Blame**: when a card is lost, the programs that it may have been drawing or
+  making are noted. One that this has happened to twice within five minutes
+  isn't given to a card again until the app ends. The Renderer gives a card up
+  after four losses, so a bad effect doesn't cost a window its card.
+- Where the helper is renewed (NVIDIA, see above), effects begin anew.
+
 ## Why the CPU still computes coverage
 
 Edges look the same as in the CPU renderer because they are the same:

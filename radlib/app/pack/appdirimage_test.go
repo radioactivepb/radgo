@@ -153,3 +153,17 @@ func TestAppImageFromDirRefused(t *testing.T) {
 		t.Errorf("output inside the folder: %v", err)
 	}
 }
+
+// An image is not written into its own folder, also when both are named
+// from a folder reached through a link.
+func TestAppImageFromDirInsideThroughLink(t *testing.T) {
+	dir := readyAppDir(t)
+	rt := fakeRuntime(t, t.TempDir())
+	via := filepath.Join(t.TempDir(), "via")
+	link(t, filepath.Dir(dir), via)
+	t.Chdir(via) // sets PWD, which os.Getwd prefers
+	err := AppImageFromDir("Pad.AppDir/usr/Pad.AppImage", "Pad.AppDir", &AppImageOptions{Runtime: rt})
+	if err == nil || !strings.Contains(err.Error(), "inside its AppDir") {
+		t.Errorf("err = %v", err)
+	}
+}

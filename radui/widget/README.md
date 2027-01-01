@@ -46,7 +46,7 @@ The App that RunApp runs (Root.App) opens more windows in the same loop, with th
 
 For an app's navigation shell, NavView is a sidebar of destinations (icons, labels, badges, sections) that shows each one's page and collapses to icons or a drawer when narrow; PageStack pushes and pops drill\-down pages under a back button and title; Wizard leads through steps with Back, Next and Finish, full\-window or in a dialog (Root.ShowWizard).
 
-A document\-based app (an editor, notes, an image editor) hands its file side to a DocumentController: the file path and modified state in the window title, "Save changes?" before the document is replaced or the window closes (Root.OnClose = doc.MayClose), Open and Save As through the desktop's file dialogs, recent\-files lists, and files opened from a second launch. Tied to a CodeEditor or TextArea (DocumentController.SetEditor), it follows their edits, and undo back to the saved text.
+A document\-based app (an editor, notes, an image editor) hands its file side to a DocumentController: the file path and modified state in the window title, "Save changes?" before the document is replaced or the window closes (Root.OnClose = doc.MayClose), Open and Save As through the desktop's file dialogs, recent\-files lists, and files opened from a second launch. Tied to a CodeEditor, TextArea or RichEditor (DocumentController.SetEditor), it follows their edits, and undo back to the saved text.
 
 A CommandPalette (Root.ShowCommandPalette) is a searchable list of commands for "run any command"; MenuBar.Commands builds its commands from the app's menus.
 
@@ -1327,9 +1327,11 @@ Chosen: Grace
   - [func (e \*RichEditor) IsCode(start, end int) bool](<#RichEditor.IsCode>)
   - [func (e \*RichEditor) IsEmpty() bool](<#RichEditor.IsEmpty>)
   - [func (e \*RichEditor) LinkAt(i int) (target any, start, end int, ok bool)](<#RichEditor.LinkAt>)
+  - [func (e \*RichEditor) MarkSaved()](<#RichEditor.MarkSaved>)
   - [func (e \*RichEditor) Markdown() string](<#RichEditor.Markdown>)
   - [func (e \*RichEditor) MaxLength() int](<#RichEditor.MaxLength>)
   - [func (e \*RichEditor) Measure(c Constraints) Size](<#RichEditor.Measure>)
+  - [func (e \*RichEditor) Modified() bool](<#RichEditor.Modified>)
   - [func (e \*RichEditor) OutdentList()](<#RichEditor.OutdentList>)
   - [func (e \*RichEditor) Paint(\*Painter)](<#RichEditor.Paint>)
   - [func (e \*RichEditor) ParagraphFormat() ParagraphFormat](<#RichEditor.ParagraphFormat>)
@@ -1357,6 +1359,7 @@ Chosen: Grace
   - [func (e \*RichEditor) TextRect(i int) gfx.Rect](<#RichEditor.TextRect>)
   - [func (e \*RichEditor) ToggleFormat(f TextFormat)](<#RichEditor.ToggleFormat>)
   - [func (e \*RichEditor) Undo()](<#RichEditor.Undo>)
+  - [func (e \*RichEditor) WatchModified(f func(modified bool)) (cancel func())](<#RichEditor.WatchModified>)
 - [type RichEditorOptions](<#RichEditorOptions>)
 - [type RichText](<#RichText>)
   - [func NewRichText(spans ...Span) \*RichText](<#NewRichText>)
@@ -1413,6 +1416,7 @@ Chosen: Grace
   - [func (r \*Root) Layout()](<#Root.Layout>)
   - [func (r \*Root) Locale() locale.Tag](<#Root.Locale>)
   - [func (r \*Root) Mods() window.Mods](<#Root.Mods>)
+  - [func (r \*Root) Now() time.Time](<#Root.Now>)
   - [func (r \*Root) OpenToolWindow(content Widget, o \*ToolWindowOptions) (\*Root, error)](<#Root.OpenToolWindow>)
   - [func (r \*Root) Paint(c gfx.Canvas)](<#Root.Paint>)
   - [func (r \*Root) PaintContent(c gfx.Canvas, view gfx.Rect)](<#Root.PaintContent>)
@@ -9533,7 +9537,7 @@ DocumentController runs the file side of a document\-based app (an editor, a not
 doc := widget.NewDocumentController(root, &widget.DocumentOptions{
 	Load: loadFile, Save: saveFile, AppName: "Notes", // the app's functions
 })
-doc.SetEditor(editor) // a CodeEditor or TextArea
+doc.SetEditor(editor) // a CodeEditor, TextArea or RichEditor
 root.OnClose = doc.MayClose
 root.AddActions(doc.Actions()...)
 ```
@@ -9766,12 +9770,12 @@ SetModified records whether the document has unsaved changes. With an editor (Se
 func (c *DocumentController) SetUndoStack(s *undo.Stack)
 ```
 
-SetUndoStack is for an app that keeps its edits as commands in an undo.Stack; for a CodeEditor or TextArea, which have an undo history of their own, use SetEditor. It ties the modified state to s: the document is modified whenever s is not at its clean mark (undo.Stack.IsClean), saving sets the mark, and opening a file or New clears s. Nil unties it, and a stack takes the place of an editor set before. s must be used on the UI goroutine. A document saved while s runs a command stays modified, also after undoing, until it is saved again, as s cannot mark that state. Opening a file or New from a running command panics before the document is touched.
+SetUndoStack is for an app that keeps its edits as commands in an undo.Stack; for a CodeEditor, TextArea or RichEditor, which have an undo history of their own, use SetEditor. It ties the modified state to s: the document is modified whenever s is not at its clean mark (undo.Stack.IsClean), saving sets the mark, and opening a file or New clears s. Nil unties it, and a stack takes the place of an editor set before. s must be used on the UI goroutine. A document saved while s runs a command stays modified, also after undoing, until it is saved again, as s cannot mark that state. Opening a file or New from a running command panics before the document is touched.
 
 <a name="DocumentEditor"></a>
 ## type DocumentEditor
 
-DocumentEditor is an editor that knows whether its text is as last saved, for DocumentController.SetEditor. CodeEditor and TextArea are such editors; a widget of the app's own can be one too.
+DocumentEditor is an editor that knows whether its text is as last saved, for DocumentController.SetEditor. CodeEditor, TextArea and RichEditor are such editors; a widget of the app's own can be one too.
 
 Experimental: new in 1.4.
 
@@ -16568,6 +16572,17 @@ func (e *RichEditor) LinkAt(i int) (target any, start, end int, ok bool)
 
 LinkAt returns the link around byte offset i and its range.
 
+<a name="RichEditor.MarkSaved"></a>
+### func (\*RichEditor) MarkSaved
+
+```go
+func (e *RichEditor) MarkSaved()
+```
+
+MarkSaved marks the content as saved: call it after saving or loading the document, or let a DocumentController do so (DocumentController.SetEditor). Modified then reports false until the text or a format changes, and again when undo or redo brings this state back. Typing that follows is an undo step of its own. OnChange is not called.
+
+Experimental: new in 1.4.
+
 <a name="RichEditor.Markdown"></a>
 ### func (\*RichEditor) Markdown
 
@@ -16594,6 +16609,17 @@ func (e *RichEditor) Measure(c Constraints) Size
 ```
 
 Measure returns the size the editor wants (Widget).
+
+<a name="RichEditor.Modified"></a>
+### func (\*RichEditor) Modified
+
+```go
+func (e *RichEditor) Modified() bool
+```
+
+Modified reports whether the content is in another state than MarkSaved marked last; a new, empty editor is not modified, and SetMarkdown and SetBlocks make it so until the next MarkSaved. It follows the undo history rather than comparing the content, as TextArea.Modified does.
+
+Experimental: new in 1.4.
 
 <a name="RichEditor.OutdentList"></a>
 ### func (\*RichEditor) OutdentList
@@ -16837,6 +16863,17 @@ func (e *RichEditor) Undo()
 ```
 
 Undo takes back the last change.
+
+<a name="RichEditor.WatchModified"></a>
+### func (\*RichEditor) WatchModified
+
+```go
+func (e *RichEditor) WatchModified(f func(modified bool)) (cancel func())
+```
+
+WatchModified calls f with Modified's new value whenever it changes, by an edit, a format, undo or redo, SetMarkdown, SetBlocks or MarkSaved, until cancel is called. f runs before OnChange and must not change the content.
+
+Experimental: new in 1.4.
 
 <a name="RichEditorOptions"></a>
 ## type RichEditorOptions
@@ -17765,6 +17802,17 @@ func (r *Root) Mods() window.Mods
 ```
 
 Mods returns the modifier keys held at the last input event.
+
+<a name="Root.Now"></a>
+### func (\*Root) Now
+
+```go
+func (r *Root) Now() time.Time
+```
+
+Now returns the time that After counts from and that Animate's callbacks get: the clock's, or in a test the one that the test moves on.
+
+Experimental: new in 1.4.
 
 <a name="Root.OpenToolWindow"></a>
 ### func (\*Root) OpenToolWindow
@@ -22509,7 +22557,7 @@ files.SetItems(all)
 
 K is the type of the items' keys. A key says which item is which when SetItems brings new ones, so an item reloaded with other values keeps its selection. Give every item its own (a path, an ID, a row number of the file). Items that share a key are told apart by their order.
 
-Change the rows with SetItems, or with Refresh after changing items in place. SetCount, Cell, OnSort and the List's InsertRows and RemoveRows belong to TableOf. An app that must hear of a click on a header can set OnSort if it then calls Refresh.
+Change the rows with SetItems, or with Refresh after changing items in place. SetCount, Cell, OnSort and the List's InsertRows and RemoveRows belong to TableOf. With the List's Reorderable set, OnMove gets rows as they are shown: where the user sorts or filters, find the items with Item. An app that must hear of a click on a header can set OnSort if it then calls Refresh.
 
 The items are kept in memory and sorted on the UI goroutine: sort and filter millions of them, or those of a database, where they are, with Table and OnSort. Make one with NewTableOf.
 

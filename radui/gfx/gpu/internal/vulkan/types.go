@@ -52,7 +52,9 @@ type (
 		MaxImageDimension2D   uint32
 		_                     [5]uint32
 		MaxStorageBufferRange uint32
-		_                     [59]uint64
+		_                     [49]uint64
+		TimestampPeriod       float32
+		_                     [19]uint32
 	}
 	physicalDeviceDriverProperties struct {
 		SType              uint32
@@ -225,6 +227,41 @@ type (
 		SharingMode           uint32
 		QueueFamilyIndexCount uint32
 		PQueueFamilyIndices   ptr
+	}
+	samplerCreateInfo struct {
+		SType                   uint32
+		PNext                   ptr
+		Flags                   uint32
+		MagFilter               uint32
+		MinFilter               uint32
+		MipmapMode              uint32
+		AddressModeU            uint32
+		AddressModeV            uint32
+		AddressModeW            uint32
+		MipLodBias              float32
+		AnisotropyEnable        uint32
+		MaxAnisotropy           float32
+		CompareEnable           uint32
+		CompareOp               uint32
+		MinLod                  float32
+		MaxLod                  float32
+		BorderColor             uint32
+		UnnormalizedCoordinates uint32
+	}
+	queryPoolCreateInfo struct {
+		SType              uint32
+		PNext              ptr
+		Flags              uint32
+		QueryType          uint32
+		QueryCount         uint32
+		PipelineStatistics uint32
+	}
+	pipelineCacheCreateInfo struct {
+		SType           uint32
+		PNext           ptr
+		Flags           uint32
+		InitialDataSize uint64
+		PInitialData    ptr
 	}
 	shaderModuleCreateInfo struct {
 		SType    uint32

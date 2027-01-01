@@ -155,3 +155,27 @@ func floatCounter(l *Loop) (found bool) {
 }
 
 const halfMost = 65504 // the largest number that 16 bits can hold
+
+// The languages of graphics cards, numbered as in package device.
+const (
+	ForVulkan = 1 + iota
+	ForDirect3D
+	ForMetal
+)
+
+// Code returns the program in one of these languages.
+func (p *Program) Code(language int) ([]byte, error) {
+	var text string
+	var err error
+	switch language {
+	case ForVulkan:
+		return p.SPIRV()
+	case ForDirect3D:
+		text, err = p.HLSL()
+	case ForMetal:
+		text, err = p.Metal()
+	default:
+		return nil, &Error{1, 1, "this graphics card can't draw it"}
+	}
+	return []byte(text), err
+}

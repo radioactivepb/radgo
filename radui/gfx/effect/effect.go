@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"slices"
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -54,7 +55,7 @@ type Effect struct {
 	layers   []*layer
 	uniforms map[string]shade.Uniform
 	set      shade.Set
-	images   map[string]*shade.Texture // set by the app, without the layers
+	images   map[string]*picture // set by the app, without the layers
 	repeat   map[string]bool
 
 	time    float64       // of the frame to draw, in seconds
@@ -67,11 +68,23 @@ type Effect struct {
 	clicked bool // it went down since the last frame
 	touched bool // it has ever been down
 	pace    pace
+	cost    cost         // of the processor
 	shown   *gfx.Surface // the last layer's picture
+	changes int          // of the images, counted
+	card    *card        // nil on a canvas without one
+}
+
+// picture is one that the app has set.
+type picture struct {
+	shade.Texture
+	change int // the number of the change that set its pixels
 }
 
 type layer struct {
 	Layer
+	program *shade.Program
+	reads   []string // the textures of its program
+	past    bool     // a program reads its picture before it is drawn
 	code    *shade.Code
 	workers []*shade.Worker
 	last    *shade.Texture // its picture
@@ -84,7 +97,7 @@ func New(layers ...Layer) (*Effect, error) {
 	if len(layers) == 0 {
 		return nil, fmt.Errorf("effect: there are no layers")
 	}
-	e := &Effect{uniforms: map[string]shade.Uniform{}, images: map[string]*shade.Texture{}, repeat: map[string]bool{}}
+	e := &Effect{uniforms: map[string]shade.Uniform{}, images: map[string]*picture{}, repeat: map[string]bool{}}
 	e.set.Values = map[string][]uint32{}
 	e.set.Textures = map[string]*shade.Texture{}
 	var names []string
@@ -119,6 +132,7 @@ func New(layers ...Layer) (*Effect, error) {
 	for i, l := range e.layers {
 		p, err := shade.Compile(l.Source, names...)
 		if err == nil {
+			l.program, l.reads = p, p.Samplers()
 			l.code, err = p.CPU()
 		}
 		if m, ok := err.(*shade.Error); ok {
@@ -137,6 +151,9 @@ func New(layers ...Layer) (*Effect, error) {
 			}
 			e.uniforms[u.Name] = u
 		}
+	}
+	for i, l := range e.layers {
+		l.past = slices.ContainsFunc(e.layers[:i+1], func(o *layer) bool { return slices.Contains(o.reads, l.Name) })
 	}
 	for n := range e.uniforms {
 		if !shade.ValidName(n) {
@@ -218,9 +235,11 @@ func (e *Effect) SetData(name string, data []float32) error {
 	}
 	t := e.images[name]
 	if t == nil || !t.One {
-		t = &shade.Texture{H: 1, One: true, Repeat: e.repeat[name]}
+		t = &picture{Texture: shade.Texture{H: 1, One: true, Repeat: e.repeat[name]}}
 		e.images[name] = t
 	}
+	e.changes++
+	t.change = e.changes
 	t.Floats = append(t.Floats[:0], data...)
 	t.W = len(data)
 	return nil
@@ -241,7 +260,8 @@ func (e *Effect) SetImage(name string, s *gfx.Surface) error {
 	if s.W > maxSide || s.H > maxSide {
 		return fmt.Errorf("effect: %s is %d by %d pixels, and %d are the most on a side", name, s.W, s.H, maxSide)
 	}
-	t := &shade.Texture{W: s.W, H: s.H, Bytes: make([]byte, 4*s.W*s.H), Repeat: e.repeat[name]}
+	e.changes++
+	t := &picture{Texture: shade.Texture{W: s.W, H: s.H, Bytes: make([]byte, 4*s.W*s.H), Repeat: e.repeat[name]}, change: e.changes}
 	for y := range s.H {
 		from, to := s.Pix[y*s.Stride:][:4*s.W], t.Bytes[4*y*s.W:][:4*s.W]
 		for x := 0; x < len(from); x += 4 {
@@ -297,12 +317,33 @@ func (e *Effect) Reset() {
 	for _, l := range e.layers {
 		l.last = nil
 	}
+	if e.card != nil {
+		e.card.restart()
+	}
+}
+
+// Release gives back the memory that the pictures take, which are large ones on
+// a graphics card. The effect can be drawn again, and begins anew then. Without
+// it the garbage collector does this some time after the effect was last used.
+func (e *Effect) Release() {
+	if e.card != nil {
+		e.card.free()
+		e.card = nil
+	}
+	e.Reset()
+	for _, l := range e.layers {
+		l.spare, l.workers = nil, nil
+	}
+	clear(e.set.Textures)
+	e.shown = nil
 }
 
 // Draw shows the effect in a rectangle. After a [Effect.Step] it draws the next
-// frame first. Without a graphics card, and always for now, that is done by the
-// processor: in fewer pixels than the rectangle has, if they would take too
-// long, and scaled up.
+// frame first. On the canvas of a window with a gpu renderer the graphics card
+// does that, elsewhere the processor: in fewer pixels than the rectangle has,
+// if they would take too long, and scaled up.
+//
+// An effect that is drawn in another window begins anew there.
 func (e *Effect) Draw(c gfx.Canvas, dst gfx.Rect) {
 	t := c.Transform()
 	size := image.Pt(
@@ -313,13 +354,25 @@ func (e *Effect) Draw(c gfx.Canvas, dst gfx.Rect) {
 		return
 	}
 	size.X, size.Y = min(size.X, maxSide), min(size.Y, maxSide)
+	s, ok := c.(shade.Stage)
+	switch {
+	case ok && e.drawByCard(s, size, dst):
+		return
+	case !ok && e.card != nil && e.card.on:
+		e.drawAside(c, size, dst)
+		return
+	}
 	if e.due || e.shown == nil {
-		small := e.pace.size(size, e.pixels)
-		start := time.Now()
-		e.render(small)
-		e.pace.took(time.Since(start), e.pixels(small))
+		e.renderAtPace(size)
 	}
 	c.DrawImage(e.shown, dst)
+}
+
+func (e *Effect) renderAtPace(size image.Point) {
+	small := e.pace.size(size, e.pixels, func(s image.Point) time.Duration { return e.cost.of(e.pixels(s)) })
+	start := time.Now()
+	e.render(small)
+	e.cost.took(time.Since(start), e.pixels(small))
 }
 
 // Render draws the next frame in exactly w by h pixels, however long that
@@ -330,6 +383,7 @@ func (e *Effect) Render(w, h int) *gfx.Surface {
 	if w <= 0 || h <= 0 || w > maxSide || h > maxSide {
 		return nil
 	}
+	e.leaveCard()
 	e.render(image.Pt(w, h))
 	return e.shown
 }

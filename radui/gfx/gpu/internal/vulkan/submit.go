@@ -61,7 +61,7 @@ func (d *Device) prepare(f *frame) error {
 	if old := f.staging; size > old.size {
 		err := d.retry(func() (err error) {
 			// Pixels read tables from it, so it is best near the card.
-			f.staging, err = d.newBuffer(max(size, 2*old.size, 1<<18), bufferTransferSrc|bufferStorage, memoryDeviceLocal)
+			f.staging, err = d.newBuffer(max(size, 2*old.size, 1<<18), bufferTransferSrc|bufferUniform|bufferStorage, memoryDeviceLocal)
 			return err
 		})
 		if err != nil {
@@ -121,6 +121,8 @@ func (d *Device) send(f *frame, end func(r *recorder)) error {
 		switch {
 		case o.Pass != nil:
 			r.pass(o.Pass)
+		case o.Run != nil:
+			r.run(o.Run)
 		case o.Copy.Dst != nil:
 			r.copy(o.Copy)
 		default:
@@ -174,6 +176,7 @@ func (d *Device) send(f *frame, end func(r *recorder)) error {
 			return d.fail(err) // the card has the frame already
 		}
 		// Nothing was drawn.
+		f.untimed()
 		for _, t := range f.textures {
 			t.use = t.old
 		}
@@ -223,7 +226,7 @@ func (f *frame) checkUpload(u device.Upload) error {
 	if err != nil {
 		return err
 	}
-	if !inside(t, u.Rect) || u.Offset < 0 || u.Offset%4 != 0 || u.Offset > f.f.Texels.Len()-u.Rect.Dx()*u.Rect.Dy()*t.format.Size() {
+	if !inside(t, u.Rect) || u.Offset < 0 || u.Offset%max(4, t.format.Size()) != 0 || u.Offset > f.f.Texels.Len()-u.Rect.Dx()*u.Rect.Dy()*t.format.Size() {
 		return fmt.Errorf("vulkan: an upload to %v of a texture of %v", u.Rect, t.size)
 	}
 	return nil
@@ -255,6 +258,8 @@ func (f *frame) check() error {
 		switch {
 		case o.Pass != nil:
 			err = f.checkPass(o.Pass)
+		case o.Run != nil:
+			err = f.checkRun(o.Run)
 		case o.Copy.Dst != nil:
 			err = f.checkCopy(o.Copy)
 		default:

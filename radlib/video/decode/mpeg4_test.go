@@ -34,7 +34,7 @@ func TestPackedXvid(t *testing.T) {
 // B frames, only that order: the frames must still come out in the order
 // shown, one at each time, with the key frames where they are shown.
 func TestMPEG4WithoutTimes(t *testing.T) {
-	f := load(t, clip{name: "mpeg4.mkv", size: fixed(160, 96)})
+	f := load(t, clip{name: "mpeg4.mkv", size: fixed(160, 96), lower: true})
 	for i := range f.packets {
 		f.packets[i].PTS = int64(i) * f.packets[0].Duration
 	}

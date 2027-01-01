@@ -148,8 +148,9 @@ type Decoder struct {
     // limit, for trusted input only.
     MaxPixels int
     // Threads is the number of frames that are decoded at once, each on a
-    // goroutine. Zero means as many as there are processors, up to 16; one
-    // starts none. The frames are the same with any number.
+    // goroutine. Zero means as many as there are processors, up to 16 and
+    // fewer for frames beyond 4K; one starts none. The frames are the same
+    // with any number.
     Threads int
     // FromAVI says that the stream is from an AVI file, or has the codec name
     // of one. The streams of DivX 4 don't say what they are; there a stream

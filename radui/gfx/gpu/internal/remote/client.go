@@ -45,6 +45,7 @@ type limits struct {
 	quiet   time.Duration // to say anything while it owes an answer
 	drawing time.Duration // the same while only the card has something to do
 	texture time.Duration // to make a texture, before device.ErrBusy: a window stands still
+	program time.Duration // to make a program, before that is given up
 	slot    time.Duration // for frames in flight to finish, before device.ErrBusy
 }
 
@@ -52,8 +53,8 @@ var (
 	// Windows takes a card away that doesn't answer for two seconds, and
 	// calls a window that stands still for five hung.
 	// A card that is busy with a game may take a while longer to draw.
-	cardLimits     = limits{open: 60 * time.Second, quiet: 4 * time.Second, drawing: 10 * time.Second, texture: time.Second, slot: 2 * time.Second}
-	softwareLimits = limits{open: 60 * time.Second, quiet: 30 * time.Second, drawing: 30 * time.Second, texture: 10 * time.Second, slot: 10 * time.Second}
+	cardLimits     = limits{open: 60 * time.Second, quiet: 4 * time.Second, drawing: 10 * time.Second, texture: time.Second, program: 30 * time.Second, slot: 2 * time.Second}
+	softwareLimits = limits{open: 60 * time.Second, quiet: 30 * time.Second, drawing: 30 * time.Second, texture: 10 * time.Second, program: 60 * time.Second, slot: 10 * time.Second}
 )
 
 // Device is a graphics card whose driver runs in a helper. It is a
@@ -80,6 +81,7 @@ type Device struct {
 	restIn   time.Duration // restAfter, but for tests
 	resting  *time.Timer   // until rest, or nil
 	wakers   map[waker]func()
+	programs map[uint32]*clientProgram // that aren't freed
 	released bool
 	// stuck means that somebody has waited in vain and the helper has said
 	// nothing since. Nobody else then waits: a thread with many windows would
@@ -116,7 +118,7 @@ func Open(o Options) (*Device, error) {
 	if err != nil {
 		return nil, fmt.Errorf("remote: %w: %w", ErrStart, err)
 	}
-	d := &Device{proc: p, log: o.Log, lim: cardLimits, restIn: restAfter, lost: make(chan struct{}), wakers: map[waker]func(){}, more: make(chan struct{}, 1)}
+	d := &Device{proc: p, log: o.Log, lim: cardLimits, restIn: restAfter, lost: make(chan struct{}), wakers: map[waker]func(){}, programs: map[uint32]*clientProgram{}, more: make(chan struct{}, 1)}
 	if o.Software {
 		d.lim = softwareLimits
 	}
@@ -135,7 +137,7 @@ func Open(o Options) (*Device, error) {
 		return nil, err
 	}
 	d.mu.Lock()
-	d.info = device.Info{Name: r.Text(), Software: r.Bool(), MaxTexture: r.Int(), DualSource: r.Bool(), Missing: r.U32()}
+	d.info = device.Info{Name: r.Text(), Software: r.Bool(), MaxTexture: r.Int(), DualSource: r.Bool(), Missing: r.U32(), Programs: device.Language(r.U32())}
 	copy(d.info.Card[:], r.take(len(d.info.Card)))
 	d.lim = lim
 	d.mu.Unlock()
@@ -390,6 +392,8 @@ func (d *Device) hear(op Op, r *Reader) error {
 				d.watching = false
 			}
 		}
+	case sayProgram:
+		d.programMade(r)
 	case sayLost:
 		err := r.Err()
 		if err == nil || r.Over {
@@ -450,6 +454,9 @@ func (d *Device) lose(err error) {
 		f.recycle()
 	}
 	d.flying = nil
+	for _, p := range d.programs {
+		p.finish(err)
+	}
 	d.change()
 	d.mu.Unlock()
 	for _, then := range owed {
@@ -650,7 +657,7 @@ func (d *Device) Submit(df *device.Frame) (device.Ticket, error) {
 		err = f.err
 	}
 	if err == nil {
-		err = df.Check(d.known, maxStream)
+		err = df.Check(d.known, d.usable, maxStream)
 	}
 	if err != nil {
 		f.recycle()
@@ -679,6 +686,7 @@ func (d *Device) frameTaken(r *Reader, err error) {
 	}
 	d.taken++
 	err = d.gotDrawn(r.U64())
+	d.gotTimes(r)
 	// If the card is behind, the frame that somebody will wait for can be
 	// any but the newest.
 	d.tell(d.taken - 1)

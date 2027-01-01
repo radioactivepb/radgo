@@ -1,6 +1,6 @@
 // Parts of this file are translated to Go and changed from src/ap2_ptp.c of
 // airplay-cli, Copyright (C) 2024-2026 Music Assistant Contributors,
-// Apache-2.0. See NOTICE, section 27.
+// Apache-2.0. See NOTICE, section 30.
 
 package airplay
 
@@ -11,6 +11,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -73,8 +74,11 @@ type ptpClock struct {
 
 type ptpPeer struct {
 	addr netip.Addr
-	asks *atomic.Int64
-	seen [16]int // messages by type, for the trace
+	// speakers has the counter of each connected Speaker with this address. An
+	// address has one clock, however many there are.
+	speakers []*atomic.Int64
+	asks     int64   // for the time
+	seen     [16]int // messages by type, for the trace
 
 	since     time.Time // when it got to know the clock, or was last lost
 	following bool
@@ -136,18 +140,32 @@ func (p *ptpClock) close() {
 // from it is counted in asks.
 func (p *ptpClock) add(a netip.Addr, asks *atomic.Int64) {
 	p.mu.Lock()
-	f, stubborn := p.stubborn[a.Unmap()]
-	f.open = false
-	p.peers[a.Unmap()] = &ptpPeer{addr: a.Unmap(), asks: asks, asked: asks.Load(), since: time.Now(), stubborn: stubborn, theirs: f}
+	peer := p.peers[a.Unmap()]
+	if peer == nil {
+		f, stubborn := p.stubborn[a.Unmap()]
+		f.open = false
+		peer = &ptpPeer{addr: a.Unmap(), since: time.Now(), stubborn: stubborn, theirs: f}
+		p.peers[a.Unmap()] = peer
+	}
+	peer.speakers = append(peer.speakers, asks)
 	p.mu.Unlock()
 	p.offer(a)
 }
 
-func (p *ptpClock) remove(a netip.Addr) {
+// remove takes back an add with the same arguments.
+func (p *ptpClock) remove(a netip.Addr, asks *atomic.Int64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	a = a.Unmap()
-	if peer := p.peers[a]; peer != nil && peer.stubborn {
+	peer := p.peers[a]
+	if peer == nil {
+		return
+	}
+	peer.speakers = slices.DeleteFunc(peer.speakers, func(c *atomic.Int64) bool { return c == asks })
+	if len(peer.speakers) > 0 {
+		return
+	}
+	if peer.stubborn {
 		// Its clock goes on, so the next time one Sync is enough to know it.
 		if len(p.stubborn) >= maxDevices {
 			clear(p.stubborn)
@@ -189,8 +207,8 @@ func (p *ptpClock) followed(a netip.Addr) bool {
 // speaker that took our clock asks for the time and sends no Syncs.
 func (peer *ptpPeer) choose(raw time.Duration) (changed bool) {
 	f := &peer.theirs
-	if n := peer.asks.Load(); n != peer.asked {
-		peer.asked, peer.askedAt = n, raw
+	if peer.asks != peer.asked {
+		peer.asked, peer.askedAt = peer.asks, raw
 	}
 	asking := peer.askedAt > 0 && raw-peer.askedAt < askEvery
 	switch {
@@ -458,7 +476,14 @@ func (p *ptpClock) handle(m []byte, from netip.Addr, raw time.Duration) {
 
 // asked counts a question for the time.
 func (p *ptpClock) asked(peer *ptpPeer) {
-	if peer.asks.Add(1) == settledAsks && p.changed != nil {
+	settled := false
+	p.mu.Lock()
+	peer.asks++
+	for _, c := range peer.speakers {
+		settled = c.Add(1) == settledAsks || settled
+	}
+	p.mu.Unlock()
+	if settled && p.changed != nil {
 		p.changed()
 	}
 }

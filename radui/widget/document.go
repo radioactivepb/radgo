@@ -75,7 +75,7 @@ type DocumentOptions struct {
 //	doc := widget.NewDocumentController(root, &widget.DocumentOptions{
 //		Load: loadFile, Save: saveFile, AppName: "Notes", // the app's functions
 //	})
-//	doc.SetEditor(editor) // a CodeEditor or TextArea
+//	doc.SetEditor(editor) // a CodeEditor, TextArea or RichEditor
 //	root.OnClose = doc.MayClose
 //	root.AddActions(doc.Actions()...)
 //
@@ -171,8 +171,8 @@ func (c *DocumentController) Modified() bool { return c.modified }
 func (c *DocumentController) SetModified(modified bool) { c.setState(c.path, modified) }
 
 // DocumentEditor is an editor that knows whether its text is as last saved,
-// for DocumentController.SetEditor. CodeEditor and TextArea are such
-// editors; a widget of the app's own can be one too.
+// for DocumentController.SetEditor. CodeEditor, TextArea and RichEditor are
+// such editors; a widget of the app's own can be one too.
 //
 // Experimental: new in 1.4.
 type DocumentEditor interface {
@@ -210,8 +210,8 @@ func (c *DocumentController) SetEditor(ed DocumentEditor) {
 }
 
 // SetUndoStack is for an app that keeps its edits as commands in an
-// undo.Stack; for a CodeEditor or TextArea, which have an undo history of
-// their own, use SetEditor. It ties the modified state to s: the document
+// undo.Stack; for a CodeEditor, TextArea or RichEditor, which have an undo
+// history of their own, use SetEditor. It ties the modified state to s: the document
 // is modified whenever s is not at its clean mark (undo.Stack.IsClean),
 // saving sets the mark, and opening a file or New clears s. Nil unties it,
 // and a stack takes the place of an editor set before. s must be used on

@@ -385,6 +385,7 @@ One line for each public package: what it does, and where it exists when that is
 - `radui/widget`: Package widget is radui-go's retained widget toolkit: a tree of widgets laid out with flex-style rows and columns, themed (light and dark), and driven by the same explicit poll loop as package window.
 - `radui/widget/chart` (experimental): Package chart draws charts for dashboards, monitors and reports with the radui Painter: lines and areas over numbers or time, bars, sparklines, gauges and donuts.
 - `radui/widget/dock` (experimental): Package dock lays out panels the user can move, as IDE-style editors and CAD apps do: tab groups and splits around an optional central widget, with the layout saved and restored as plain data.
+- `radui/widget/effectview` (experimental): Package effectview shows an effect of package gfx/effect in a radui window: a music visualizer, or a background that moves.
 - `radui/widget/emojipicker` (experimental): Package emojipicker is an emoji picker for radui: a panel with a search field, a category bar, a scrolling grid of emoji, a preview line, a skin tone choice and a list of recently used emoji.
 - `radui/widget/icon`: Package icon is a set of line icons for widget.Button.Icon, widget.MenuItem.Icon, toolbars and search fields.
 - `radui/widget/inspect` (experimental): Package inspect is a debugging overlay for a radui window, for app developers working on layout, focus, accessibility and repaint cost.

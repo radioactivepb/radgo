@@ -33,6 +33,7 @@ const (
 	maxDVBRefs   = 4096          // places of objects in all regions
 	maxDVBListed = 64            // regions on a page
 	maxDVBWork   = 4 * maxPixels // pixels filled and drawn for one packet
+	dvbByteWork  = 16            // pixels that take as long as reading a byte of codes
 )
 
 type dvb struct {
@@ -429,7 +430,7 @@ func (g *dvb) object(s []byte, work *int) error {
 // field draws the lines of one field of an object, every other line of the
 // region from (left, y) on.
 func (r *dvbArea) field(b []byte, left, y int, keep bool, maps *dvbMaps, work *int) error {
-	if *work -= len(b); *work < 0 {
+	if *work -= dvbByteWork * len(b); *work < 0 {
 		return fmt.Errorf("%w: DVB objects", ErrTooLarge)
 	}
 	x := left

@@ -99,8 +99,9 @@ type Decoder struct {
 	// limit, for trusted input only.
 	MaxPixels int
 	// Threads is the number of frames that are decoded at once, each on a
-	// goroutine. Zero means as many as there are processors, up to 16; one
-	// starts none. The frames are the same with any number.
+	// goroutine. Zero means as many as there are processors, up to 16 and
+	// fewer for frames beyond 4K; one starts none. The frames are the same
+	// with any number.
 	Threads int
 	// FromAVI says that the stream is from an AVI file, or has the codec name
 	// of one. The streams of DivX 4 don't say what they are; there a stream
@@ -207,12 +208,16 @@ func asError(failure any) error {
 	panic(failure)
 }
 
-// threads is the number of frames to decode at once.
-func (d *Decoder) threads() int {
+// maxAtOnce bounds the samples of luma of the frames that are in work at once.
+// A frame can take a few bytes of the stream and 100 MB of memory.
+const maxAtOnce = 1 << 27
+
+// threads is the number of frames of a size to decode at once.
+func (d *Decoder) threads(w, h int) int {
 	if d.Threads > 0 {
 		return d.Threads
 	}
-	return min(runtime.GOMAXPROCS(0), 16)
+	return max(1, min(runtime.GOMAXPROCS(0), 16, maxAtOnce/(w*h)))
 }
 
 func (d *Decoder) checkSize(w, h int) error {

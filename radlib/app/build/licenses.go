@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -64,6 +65,10 @@ type LicensesOptions struct {
 // license is the file LICENSE-Go, taken from the GOROOT that builds the
 // first exe or from where Homebrew, MacPorts or a Linux distribution puts
 // it.
+//
+// Where programs of modules below the project (ExeOptions.Dir) use
+// different versions of a module, each has its folder: the second is
+// named with "@2" at its end.
 //
 // The program's own module, the one its main package is in, is treated
 // the same, except that nothing is taken from its root: the program's own
@@ -133,9 +138,11 @@ type listedPackage struct {
 	DepOnly    bool
 	EmbedFiles []string
 	Module     *struct {
-		Path string
-		Dir  string
-		Main bool
+		Path    string
+		Version string
+		Dir     string
+		Main    bool
+		Replace *struct{ Path, Version string }
 	}
 }
 
@@ -149,6 +156,7 @@ type linkedModule struct {
 	// a go.work, so it may be the user's own and need no license.
 	workspace bool
 	vendored  bool
+	version   string          // tells vendored copies apart, which have a root each
 	dirs      map[string]bool // folders below root to look in
 	exe       *exeInfo        // the first program that links it
 }
@@ -157,7 +165,9 @@ type linkedModule struct {
 // mapped to source files, and the number of modules other than the
 // program's own.
 func (b *Builder) licenseFiles(ctx context.Context, r *Run, o *LicensesOptions, exes []*Step) (map[string]string, int, error) {
-	modules := map[string]*linkedModule{}
+	// By module path. Programs of modules below the project may each use
+	// their own version of one.
+	modules := map[string][]*linkedModule{}
 	for _, e := range exes {
 		lists := map[Target][]listedPackage{}
 		var mu sync.Mutex
@@ -179,38 +189,35 @@ func (b *Builder) licenseFiles(ctx context.Context, r *Run, o *LicensesOptions, 
 		if e.exe.dir != "" {
 			// A program in a module below the project may use the
 			// project's own module: that is no dependency.
-			for _, m := range modules {
-				if sameDir(m.root, b.dir) {
-					m.own = true
+			for _, list := range modules {
+				for _, m := range list {
+					if sameDir(m.root, b.dir) {
+						m.own = true
+					}
 				}
 			}
 		}
+	}
+
+	if err := b.resolveVendored(ctx, r, o, modules); err != nil {
+		return nil, 0, err
 	}
 
 	files := map[string]string{}
 	folders := map[string]string{} // folder name to module path
 	var missing []string
 	count := 0
-	for _, mod := range slices.Sorted(maps.Keys(modules)) {
-		m := modules[mod]
+	for _, u := range inOrder(modules) {
+		mod, m := u.path, u.m
 		folder := strings.ReplaceAll(mod, "/", "-")
+		if u.n > 1 {
+			folder += "@" + strconv.Itoa(u.n) // "@" is in no module path
+		}
 		if other, ok := folders[folder]; ok {
 			return nil, 0, fmt.Errorf("modules %s and %s would share the folder %s", other, mod, folder)
 		}
 		folders[folder] = mod
 		root := m.root
-		if m.vendored && !m.own {
-			full, err := b.moduleDir(ctx, r, m.exe, mod)
-			if err != nil {
-				return nil, 0, err
-			}
-			switch {
-			case full != "":
-				root = full
-			case len(o.ModuleFiles[mod]) == 0:
-				return nil, 0, fmt.Errorf("module %s: go mod vendor leaves license files out, and the module is not in the module cache: run go mod download, or name them in LicensesOptions.ModuleFiles", mod)
-			}
-		}
 		licensed := m.own || m.workspace
 		if !m.own {
 			count++
@@ -256,6 +263,57 @@ func (b *Builder) licenseFiles(ctx context.Context, r *Run, o *LicensesOptions, 
 	}
 	files[goLicenseName] = goLicense
 	return files, count, nil
+}
+
+// resolveVendored points vendored modules at their folders in the module
+// cache, or the ones that replace them, and then makes one entry of
+// those of a module that share a folder.
+func (b *Builder) resolveVendored(ctx context.Context, r *Run, o *LicensesOptions, modules map[string][]*linkedModule) error {
+	for _, mod := range slices.Sorted(maps.Keys(modules)) {
+		var kept []*linkedModule
+		for _, m := range modules[mod] {
+			if m.vendored && !m.own {
+				full, err := b.moduleDir(ctx, r, m.exe, mod)
+				if err != nil {
+					return err
+				}
+				switch {
+				case full != "":
+					m.root = full
+				case len(o.ModuleFiles[mod]) == 0:
+					return fmt.Errorf("module %s: go mod vendor leaves license files out, and the module is not in the module cache: run go mod download, or name them in LicensesOptions.ModuleFiles", mod)
+				}
+			}
+			i := slices.IndexFunc(kept, func(k *linkedModule) bool { return sameDir(k.root, m.root) })
+			if i < 0 {
+				kept = append(kept, m)
+				continue
+			}
+			kept[i].own = kept[i].own || m.own
+			maps.Copy(kept[i].dirs, m.dirs)
+		}
+		modules[mod] = kept
+	}
+	return nil
+}
+
+// usedModule is one version of the module path; n counts them from 1.
+type usedModule struct {
+	path string
+	n    int
+	m    *linkedModule
+}
+
+// inOrder returns the modules by path, and the versions of one in the
+// order the programs brought them.
+func inOrder(modules map[string][]*linkedModule) []usedModule {
+	var out []usedModule
+	for _, path := range slices.Sorted(maps.Keys(modules)) {
+		for i, m := range modules[path] {
+			out = append(out, usedModule{path, i + 1, m})
+		}
+	}
+	return out
 }
 
 // moduleDir returns the folder of the module mod in the module cache, or
@@ -309,26 +367,41 @@ func sameDir(a, b string) bool {
 }
 
 // addPackage notes p's module and the folders in it that p comes from.
-func addPackage(modules map[string]*linkedModule, e *exeInfo, p listedPackage) {
+func addPackage(modules map[string][]*linkedModule, e *exeInfo, p listedPackage) {
 	if p.Standard || p.Module == nil {
 		return
 	}
-	m := modules[p.Module.Path]
-	if m == nil {
-		m = &linkedModule{root: p.Module.Dir, workspace: p.Module.Main, exe: e, dirs: map[string]bool{}}
-		if m.root == "" {
-			// Vendored: the module's files are under vendor/PATH.
-			rel := strings.TrimPrefix(p.ImportPath, p.Module.Path)
-			m.root = filepath.Clean(strings.TrimSuffix(p.Dir, filepath.FromSlash(rel)))
-			m.vendored = true
+	root, vendored, version := p.Module.Dir, false, ""
+	if root == "" {
+		// Vendored: the module's files are under vendor/PATH.
+		rel := strings.TrimPrefix(p.ImportPath, p.Module.Path)
+		root = filepath.Clean(strings.TrimSuffix(p.Dir, filepath.FromSlash(rel)))
+		vendored, version = true, p.Module.Version
+		if r := p.Module.Replace; r != nil {
+			version += " => " + r.Path + " " + r.Version
 		}
-		modules[p.Module.Path] = m
+	}
+	var m *linkedModule
+	for _, o := range modules[p.Module.Path] {
+		if o.vendored != vendored {
+			continue
+		}
+		if vendored && o.version == version || !vendored && (o.root == root || sameDir(o.root, root)) {
+			m = o
+			break
+		}
+	}
+	if m == nil {
+		m = &linkedModule{root: root, workspace: p.Module.Main, vendored: vendored, version: version,
+			exe: e, dirs: map[string]bool{}}
+		modules[p.Module.Path] = append(modules[p.Module.Path], m)
 	}
 	if !p.DepOnly { // the program itself
 		m.own = true
 	}
 	add := func(dir string) {
-		rel, err := filepath.Rel(m.root, dir)
+		// From the root as this package's go command named it.
+		rel, err := filepath.Rel(root, dir)
 		if err != nil || !filepath.IsLocal(rel) {
 			return
 		}

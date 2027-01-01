@@ -715,6 +715,10 @@ type editRows struct {
 	// bashErases.
 	back, erased bool
 	old          []lineStart
+	// home: after that the cursor went to the top-left corner, and nothing else has
+	// come since. homeUp is how many rows it had gone up before.
+	home   bool
+	homeUp int
 }
 
 // stepResized is the value of editRows.step after a CR and then a Resize, which
@@ -732,6 +736,7 @@ func (s *Screen) breakStep(b byte) {
 	e := &s.edit
 	k := e.step
 	e.back = b == '\r' || b == 0 && e.back
+	e.home = e.home && b == 0
 	e.erased = e.erased && e.back
 	switch {
 	case b == '\r' && k == 0:
@@ -786,7 +791,7 @@ func (s *Screen) editDraws() {
 			s.settleCleared(0) // as at any other one: see execute
 		}
 	}
-	e.step, e.start, e.due, e.answers, e.byRow, e.back, e.erased = 0, false, false, false, false, false, false
+	e.step, e.start, e.due, e.answers, e.byRow, e.back, e.erased, e.home = 0, false, false, false, false, false, false, false
 }
 
 // lineMost is more rows than a typed line has.
@@ -860,8 +865,30 @@ func (s *Screen) lineAgain(erased bool) (a int64, ok bool) {
 // sends one from the top-left corner, after it has gone up over its line, when
 // the line will be taller than the window. What is left of it then is in the
 // history: see clearedLine.
+//
+// While drawings overlap, the size this one answers can have been taken for one
+// before. Then it is the way up to the corner that tells: see bashHomes. The line is
+// editRows.line then, as in the other case.
 func (s *Screen) lineCleared() bool {
-	return s.edit.answers && s.edit.due && s.cur.y == 0 && s.overLine(s.up.by)
+	e := &s.edit
+	if s.cur.x != 0 || s.cur.y != 0 {
+		return false
+	}
+	if e.home {
+		s.prompt.doubt = s.takesAnswer()
+	}
+	if e.answers && e.due && s.overLine(s.up.by) {
+		return true
+	}
+	if e.home {
+		for _, l := range e.old {
+			if e.homeUp >= l.rows {
+				e.line, e.rows = Pos{Line: l.line}, 0
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // clearedLine is called after the erase that lineCleared is about.
@@ -946,10 +973,17 @@ func (s *Screen) dropLineCopies(size int) {
 		s.copiesDue = zsh // the drawing is still to come
 		return
 	}
+	// Text longer than the drawing's is not in it, nor are many more rows, so no
+	// more is read: this is done for each Write in which a drawing begins, however
+	// short.
+	most, mostRows := len(now), int64(len(now))+end-start
 	for i := len(s.copies) - 1; i >= 0; i-- {
 		c := s.copies[i]
 		if c.below && c.from.Col == 0 && c.to.Col == 0 && c.from.Line >= end && c.to.Line <= s.LastLine()+1 && c.from.Line < c.to.Line {
-			old, _ := s.drawingText(c.from.Line, c.to.Line, len(now))
+			if c.to.Line-c.from.Line > mostRows {
+				continue
+			}
+			old, _ := s.drawingText(c.from.Line, c.to.Line, most)
 			if len(old) <= len(now) && slices.Equal(old, now[len(now)-len(old):]) {
 				style := s.cur.style
 				s.cur.style = Style{}
@@ -965,9 +999,7 @@ func (s *Screen) dropLineCopies(size int) {
 			s.copies = slices.Delete(s.copies, i, i+1)
 			continue
 		}
-		// Text longer than the drawing's is not in it, so no more is read: this is
-		// done for each Write in which a drawing begins, however short.
-		from := s.copyTail(c, len(now))
+		from := s.copyTail(c, most, mostRows)
 		old, lines := s.drawingText(from, c.to.Line, math.MaxInt)
 		if from > c.from.Line && zsh {
 			lines = nil
@@ -983,7 +1015,7 @@ func (s *Screen) dropLineCopies(size int) {
 		}
 		if len(lines) == 0 {
 			if !zsh && s.inputSet && !s.edit.input && now[0] != '<' {
-				old, _ = s.drawingText(c.from.Line, c.to.Line, len(now))
+				old, _ = s.drawingText(c.from.Line, min(c.to.Line, c.from.Line+mostRows), most)
 				if startsWith(old, now) || old[0] == '<' {
 					s.copiesDue = true // the typed line is still to come
 				}
@@ -998,16 +1030,21 @@ func (s *Screen) dropLineCopies(size int) {
 }
 
 // copyTail returns the first line of text from which on the rows of c have at most
-// most characters, c.to if there is none. A blank row counts as one.
-func (s *Screen) copyTail(c lineCopy, most int) int64 {
+// most characters as drawingText counts them, and are at most rows. It is c.to if
+// there is none.
+func (s *Screen) copyTail(c lineCopy, most int, rows int64) int64 {
 	tail := c.to.Line
 	var row []rune
-	for n := c.to.Line - 1; n >= c.from.Line; n-- {
+	for n := c.to.Line - 1; n >= max(c.from.Line, c.to.Line-rows); n-- {
 		row = squeezed(row[:0], s.AbsLine(n))
-		if most -= max(len(row), 1); most < 0 {
+		starts := n == c.from.Line || !s.lineWrapped(n-1)
+		if starts && len(row) == 0 {
+			most--
+		}
+		if most -= len(row); most < 0 {
 			break
 		}
-		if n == c.from.Line || !s.lineWrapped(n-1) {
+		if starts {
 			tail = n
 		}
 	}

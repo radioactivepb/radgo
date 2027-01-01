@@ -237,6 +237,7 @@ func TestRecordedDrags(t *testing.T) {
 // modelShell draws like zsh or bash, for the size its pty has when it looks.
 type modelShell struct {
 	zsh           bool
+	clears        bool   // bash from 5.3 on: see Screen.bashHomes
 	prompt, input string // the prompt's rows end in \n
 	size          [2]int // that it drew for last
 	up            int    // the rows it then goes up over
@@ -261,7 +262,11 @@ func (m *modelShell) draw(w, h int) string {
 	if m.zsh {
 		return "\r\r" + strings.Repeat("\x1b[A", up) + zshPrompt + text
 	}
-	return "\r\x1b[K" + strings.Repeat("\r\x1b[A\x1b[K", up) + "\r" + text
+	again := "\r\x1b[K" + strings.Repeat("\r\x1b[A\x1b[K", up) + "\r"
+	if m.clears && m.up >= h {
+		again += "\x1b[H\x1b[2J"
+	}
+	return again + text
 }
 
 // Random drags. The pty gets some of the sizes, the shell sees some of those, and
@@ -274,7 +279,7 @@ func TestOverlappingRedrawsSeeded(t *testing.T) {
 	}
 	for seed := range seeds {
 		r := rand.New(rand.NewPCG(seed, 784))
-		m := &modelShell{zsh: seed%2 == 0, prompt: []string{"", "user@host ~/dir\n", "\n+ user@host\n"}[r.IntN(3)], input: "# " + strings.Repeat("abcdef ", r.IntN(12)) + "end"}
+		m := &modelShell{zsh: seed%2 == 0, clears: seed%4 == 1, prompt: []string{"", "user@host ~/dir\n", "\n+ user@host\n"}[r.IntN(3)], input: "# " + strings.Repeat("abcdef ", r.IntN(12)) + "end"}
 		const wide, high = 80, 24
 		s, _ := newTest(wide, high)
 		s.SetScrollback(2000)
@@ -296,7 +301,7 @@ func TestOverlappingRedrawsSeeded(t *testing.T) {
 		want := allText(s)
 		pty := [2]int{wide, high}
 		var late []string
-		log := fmt.Sprintf("seed %d, zsh %v, prompt %q, input %q:", seed, m.zsh, m.prompt, m.input)
+		log := fmt.Sprintf("seed %d, zsh %v, clears %v, prompt %q, input %q:", seed, m.zsh, m.clears, m.prompt, m.input)
 		size := func(w, h int, tell bool) {
 			s.Resize(w, h)
 			log += fmt.Sprintf(" %dx%d", w, h)
@@ -373,11 +378,80 @@ func TestLineCopyReadsNoMoreThanDrawing(t *testing.T) {
 	feed(s, strings.Repeat("y", 400)+"\r\nab\r\ncd\r\n")
 	c := lineCopy{to: Pos{Line: 12}}
 	for most, want := range map[int]int64{1: 12, 2: 11, 3: 11, 4: 10, 403: 10, 404: 0} {
-		if got := s.copyTail(c, most); got != want {
+		if got := s.copyTail(c, most, 100); got != want {
 			t.Errorf("at most %d characters: from line %d, want %d", most, got, want)
 		}
 	}
 	if b, _ := s.drawingText(0, 12, 1); len(b) != 40 {
 		t.Errorf("%d characters read, want one row", len(b))
+	}
+}
+
+// Rows of blanks in the line take no characters, and the copy of such a line is
+// one all the same.
+func TestOverlappingRedrawsBlankRows(t *testing.T) {
+	line := "# ab" + strings.Repeat(" ", 60) + "xyz"
+	for _, zsh := range []bool{false, true} {
+		s, _ := newTest(96, 24)
+		s.SetScrollback(1000)
+		s.PtySized(96)
+		redraw := "\r\x1b[K\r" + line
+		if zsh {
+			s.SetShell(ShellZsh)
+			feed(s, "one\r\n\r"+zshPrompt+"# \x1b[K\x1b[?2004h"+line[2:])
+			redraw = "\r\r" + zshPrompt + line
+		} else {
+			s.SetShell(ShellBash)
+			feed(s, "one\r\n\x1b[?2004h"+line)
+		}
+		s.SetShellEditing(true)
+		s.Resize(54, 20)
+		s.PtySized(54)
+		s.Resize(9, 20)
+		feed(s, redraw)
+		feed(s, redraw)
+		checkGrid(t, s)
+		if got := allText(s); strings.Count(got, "#") != 1 {
+			t.Errorf("zsh %v: a copy is left: %q", zsh, got)
+		}
+	}
+}
+
+// bash 5.3 clears the screen on its own when the line is taller than the window it
+// knows. The grid can be another by then and show output: that stays. Ctrl+L
+// clears without going up over the line first, and erases it.
+func TestBashClearsForOlderSize(t *testing.T) {
+	const line = "# abcdef abcdef abcdef end"
+	for _, ctrlL := range []bool{false, true} {
+		s, _ := newTest(80, 24)
+		s.SetScrollback(1000)
+		s.PtySized(80)
+		s.SetShell(ShellBash)
+		feed(s, "one\r\ntwo\r\n\x1b[?2004hu@h\r\n"+line)
+		s.SetShellEditing(true)
+		want := allText(s)
+		s.Resize(70, 24)
+		s.PtySized(70)
+		s.Resize(22, 1)
+		s.PtySized(22)
+		s.Resize(80, 24)
+		s.PtySized(80)
+		clear := "\x1b[H\x1b[2J"
+		if ctrlL {
+			feed(s, "\r\x1b[K\r"+line)
+			feed(s, clear+"u@h\r\n"+line)
+			feed(s, strings.Repeat("x", keyEcho))
+			if got := allText(s); strings.Contains(got, "one") {
+				t.Errorf("Ctrl+L: the output is still there: %q", got)
+			}
+			continue
+		}
+		feed(s, "\r\x1b[K\r"+line+"\r\x1b[K\r"+clear+line)
+		checkGrid(t, s)
+		feed(s, "\r\x1b[K\r\x1b[A\x1b[K\r"+line)
+		checkGrid(t, s)
+		if got := allText(s); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
 	}
 }

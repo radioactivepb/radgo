@@ -171,7 +171,11 @@ func (b *Builder) install(ctx context.Context, r *Run, a *pack.App, steps []*Ste
 			programs = append(programs, a.Programs...)
 		}
 		for _, p := range programs {
-			files["bin/"+filepath.Base(p)] = p
+			to := "bin/" + filepath.Base(p)
+			if other, ok := files[to]; ok && other != p {
+				return fmt.Errorf("%s and %s would both be %s", other, p, to)
+			}
+			files[to] = p
 		}
 	}
 	// Later maps replace earlier ones; two entries of one map may not

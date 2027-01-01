@@ -85,6 +85,48 @@ An app of more than one program, such as a window program with a command\-line t
 
 ExeOptions.SignWindows signs the Windows programs as they are built, and the setup program with them. MacAppOptions.Sign signs the .app before it is zipped; [CodeSign](<#CodeSign>) does that with Apple's codesign and notarytool on a Mac. [Builder.Sign](<#Builder.Sign>) writes minisign signatures of the released files.
 
+### Modules below the project
+
+A program of a Go module of its own below the project, such as a helper in helper/ with its own go.mod, is built with ExeOptions.Dir: the go command runs in that folder and the package counts from it. TestOptions, VetOptions, GenerateOptions and, for [Builder.App](<#Builder.App>), Program have a Dir too. The Exe step then packages like any other.
+
+```
+helper := b.Exe("helper", ".", &build.ExeOptions{Dir: "helper"})
+```
+
+### Running the program
+
+[Builder.Foreground](<#Builder.Foreground>) adds a step that runs an Exe step's program with the terminal, its output shown as it comes, and [Run.Foreground](<#Run.Foreground>) does the same for any command in a step of your own:
+
+```
+b.Foreground("run", app, nil)
+b.Foreground("demo", app, &build.ForegroundOptions{Args: []string{"--demo"}})
+```
+
+Ctrl\+C reaches the program, which has [DefaultForegroundGrace](<#DefaultForegroundGrace>) to end, and the program's exit code becomes that of build.go (which go run prints, while itself ending with 1).
+
+### AppImages of a ready folder
+
+[Builder.AppImage](<#Builder.AppImage>) packs programs that need no shared libraries. A program that does, such as one on Qt, can have another tool collect them in an AppDir; [Builder.AppImageFromDir](<#Builder.AppImageFromDir>) then makes the image of that folder, with the pinned runtime, update information and .zsync.
+
+### Flatpaks
+
+[Builder.Flatpak](<#Builder.Flatpak>) writes a manifest that copies programs built on this machine, which suits pure Go, and can start from a base app (FlatpakOptions.Base). A program that has to be built inside the SDK, such as a C\+\+ helper against Qt, wants a manifest of your own: [Builder.FlatpakManifest](<#Builder.FlatpakManifest>) makes it a step that [Builder.FlatpakBundle](<#Builder.FlatpakBundle>) takes.
+
+```
+m := b.FlatpakManifest("manifest", "flatpak/org.example.Player.json", &app, nil)
+b.FlatpakBundle("flatpak", m, nil)
+```
+
+### Installing
+
+[Builder.Install](<#Builder.Install>) adds the step that "make install" would be: the programs, desktop entry, metainfo, icons and further files under a prefix, with a DestDir for distribution packages. It is not one of [Builder.App](<#Builder.App>)'s steps; add it like this:
+
+```
+dest := b.String("destdir", "", "put in front of prefix")
+prefix := b.String("prefix", build.DefaultInstallPrefix, "where to install")
+b.Install("install", st.Build, &app, &build.InstallOptions{Prefix: prefix, DestDir: dest})
+```
+
 ### Windows resources
 
 [ExeOptions](<#ExeOptions>).Windows embeds an icon, version information (shown on the Details tab of the file's Properties and by Task Manager) and an application manifest in the programs built for Windows, written as a .syso object next to the main package; [Builder.App](<#Builder.App>) fills them in from its pack.App and icon. The default manifest declares per\-monitor (v2) DPI awareness, the UTF\-8 code page, long path awareness and common controls version 6, and asks for no elevation. Add zz\_appbuild\_windows\_\*.syso to .gitignore, or set [AppSpec](<#AppSpec>).NoWindowsResources to keep App from writing it. [WinResources.Syso](<#WinResources.Syso>) writes the same object without a build step.
@@ -193,11 +235,13 @@ radlib
 
 ## Index
 
+- [Constants](<#constants>)
 - [Variables](<#variables>)
 - [func CodeSign(opt \*CodeSignOptions) func(ctx context.Context, r \*Run, bundle string) error](<#CodeSign>)
 - [func DefaultAppImageRuntimeURL() string](<#DefaultAppImageRuntimeURL>)
 - [func DefaultFlatpakRuntimeRepo() string](<#DefaultFlatpakRuntimeRepo>)
 - [func DefaultFlatpakRuntimeVersion() string](<#DefaultFlatpakRuntimeVersion>)
+- [type AppImageFromDirOptions](<#AppImageFromDirOptions>)
 - [type AppImageOptions](<#AppImageOptions>)
 - [type AppSpec](<#AppSpec>)
 - [type AppSteps](<#AppSteps>)
@@ -206,6 +250,7 @@ radlib
   - [func New(opt \*Options) \*Builder](<#New>)
   - [func (b \*Builder) App(spec \*AppSpec) \*AppSteps](<#Builder.App>)
   - [func (b \*Builder) AppImage(name string, exe \*Step, app \*pack.App, opt \*AppImageOptions) \*Step](<#Builder.AppImage>)
+  - [func (b \*Builder) AppImageFromDir(name, dir string, app \*pack.App, opt \*AppImageFromDirOptions) \*Step](<#Builder.AppImageFromDir>)
   - [func (b \*Builder) Archive(name string, exe \*Step, opt \*ArchiveOptions) \*Step](<#Builder.Archive>)
   - [func (b \*Builder) Bool(name string, def bool, usage string) bool](<#Builder.Bool>)
   - [func (b \*Builder) CacheDir() string](<#Builder.CacheDir>)
@@ -217,9 +262,12 @@ radlib
   - [func (b \*Builder) Exe(name, pkg string, opt \*ExeOptions) \*Step](<#Builder.Exe>)
   - [func (b \*Builder) Flatpak(name string, exe \*Step, app \*pack.App, opt \*FlatpakOptions) \*Step](<#Builder.Flatpak>)
   - [func (b \*Builder) FlatpakBundle(name string, manifest \*Step, opt \*FlatpakBundleOptions) \*Step](<#Builder.FlatpakBundle>)
+  - [func (b \*Builder) FlatpakManifest(name, manifest string, app \*pack.App, opt \*FlatpakManifestOptions) \*Step](<#Builder.FlatpakManifest>)
   - [func (b \*Builder) Fmt(name string, opt \*FmtOptions) \*Step](<#Builder.Fmt>)
+  - [func (b \*Builder) Foreground(name string, exe \*Step, opt \*ForegroundOptions) \*Step](<#Builder.Foreground>)
   - [func (b \*Builder) Generate(name string, opt \*GenerateOptions) \*Step](<#Builder.Generate>)
   - [func (b \*Builder) Group(name string, steps ...\*Step) \*Step](<#Builder.Group>)
+  - [func (b \*Builder) Install(name string, exe \*Step, app \*pack.App, opt \*InstallOptions) \*Step](<#Builder.Install>)
   - [func (b \*Builder) Int(name string, def int, usage string) int](<#Builder.Int>)
   - [func (b \*Builder) Licenses(name string, opt \*LicensesOptions, exe ...\*Step) \*Step](<#Builder.Licenses>)
   - [func (b \*Builder) MacApp(name string, exe \*Step, app \*pack.App, opt \*MacAppOptions) \*Step](<#Builder.MacApp>)
@@ -241,9 +289,12 @@ radlib
 - [type CodeSignOptions](<#CodeSignOptions>)
 - [type ExeOptions](<#ExeOptions>)
 - [type FlatpakBundleOptions](<#FlatpakBundleOptions>)
+- [type FlatpakManifestOptions](<#FlatpakManifestOptions>)
 - [type FlatpakOptions](<#FlatpakOptions>)
 - [type FmtOptions](<#FmtOptions>)
+- [type ForegroundOptions](<#ForegroundOptions>)
 - [type GenerateOptions](<#GenerateOptions>)
+- [type InstallOptions](<#InstallOptions>)
 - [type LicensesOptions](<#LicensesOptions>)
 - [type MacAppOptions](<#MacAppOptions>)
 - [type MacZipOptions](<#MacZipOptions>)
@@ -254,6 +305,7 @@ radlib
   - [func (r \*Run) Command(ctx context.Context, name string, args ...string) \*exec.Cmd](<#Run.Command>)
   - [func (r \*Run) Dir() string](<#Run.Dir>)
   - [func (r \*Run) Exec(ctx context.Context, name string, args ...string) error](<#Run.Exec>)
+  - [func (r \*Run) Foreground(ctx context.Context, name string, args ...string) error](<#Run.Foreground>)
   - [func (r \*Run) Logf(format string, args ...any)](<#Run.Logf>)
   - [func (r \*Run) Name() string](<#Run.Name>)
   - [func (r \*Run) OutDir() string](<#Run.OutDir>)
@@ -287,6 +339,24 @@ radlib
 - [type WindowsInstallerOptions](<#WindowsInstallerOptions>)
 
 
+## Constants
+
+<a name="DefaultForegroundGrace"></a>DefaultForegroundGrace is how long a program run in the foreground has to end after the build is interrupted or fails, before it is killed.
+
+Experimental: new in 1.4.
+
+```go
+const DefaultForegroundGrace = 10 * time.Second
+```
+
+<a name="DefaultInstallPrefix"></a>DefaultInstallPrefix is where [Builder.Install](<#Builder.Install>) installs when InstallOptions.Prefix is empty.
+
+Experimental: new in 1.4.
+
+```go
+const DefaultInstallPrefix = "/usr/local"
+```
+
 ## Variables
 
 <a name="ErrUsage"></a>Errors returned by [Builder.Run](<#Builder.Run>). A failed step is reported as a [\\\*StepError](<#StepError>).
@@ -305,7 +375,7 @@ var (
 ```
 
 <a name="CodeSign"></a>
-## func CodeSign
+## func [CodeSign](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/codesign.go#L48>)
 
 ```go
 func CodeSign(opt *CodeSignOptions) func(ctx context.Context, r *Run, bundle string) error
@@ -321,7 +391,7 @@ MacApp: build.MacAppOptions{Sign: build.CodeSign(&build.CodeSignOptions{
 ```
 
 <a name="DefaultAppImageRuntimeURL"></a>
-## func DefaultAppImageRuntimeURL
+## func [DefaultAppImageRuntimeURL](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L37>)
 
 ```go
 func DefaultAppImageRuntimeURL() string
@@ -330,7 +400,7 @@ func DefaultAppImageRuntimeURL() string
 DefaultAppImageRuntimeURL is where [Builder.AppImage](<#Builder.AppImage>) downloads the AppImage type 2 runtime from when no RuntimeDir is given; %s is the architecture name (x86\_64, aarch64, i686, armhf). It names one dated release, whose runtimes are checked against SHA\-256 sums built into this package. A later version of this package may name a newer one.
 
 <a name="DefaultFlatpakRuntimeRepo"></a>
-## func DefaultFlatpakRuntimeRepo
+## func [DefaultFlatpakRuntimeRepo](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/bundles.go#L208>)
 
 ```go
 func DefaultFlatpakRuntimeRepo() string
@@ -339,7 +409,7 @@ func DefaultFlatpakRuntimeRepo() string
 DefaultFlatpakRuntimeRepo is the repository a .flatpak file names for getting its runtime: Flathub's. A later version of this package may name another.
 
 <a name="DefaultFlatpakRuntimeVersion"></a>
-## func DefaultFlatpakRuntimeVersion
+## func [DefaultFlatpakRuntimeVersion](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L513>)
 
 ```go
 func DefaultFlatpakRuntimeVersion() string
@@ -347,8 +417,30 @@ func DefaultFlatpakRuntimeVersion() string
 
 DefaultFlatpakRuntimeVersion is the org.freedesktop.Platform version [Builder.Flatpak](<#Builder.Flatpak>) uses when FlatpakOptions names no runtime. A later version of this package may name a newer one; set RuntimeVersion to stay on one.
 
+<a name="AppImageFromDirOptions"></a>
+## type [AppImageFromDirOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L958-L969>)
+
+AppImageFromDirOptions configure [Builder.AppImageFromDir](<#Builder.AppImageFromDir>). The zero value makes an image for this machine's architecture with the pinned runtime.
+
+Experimental: new in 1.4.
+
+```go
+type AppImageFromDirOptions struct {
+    // Arch is the GOARCH of the programs in the folder: "amd64",
+    // "arm64", "386" or "arm". Empty means this machine's. It picks the
+    // runtime and names the file.
+    Arch string
+    // UpdateInfo, RuntimeDir, RuntimeURL and RuntimeSHA256 are as in
+    // AppImageOptions.
+    UpdateInfo    string
+    RuntimeDir    string
+    RuntimeURL    string
+    RuntimeSHA256 map[string]string
+}
+```
+
 <a name="AppImageOptions"></a>
-## type AppImageOptions
+## type [AppImageOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L212-L242>)
 
 AppImageOptions configure [Builder.AppImage](<#Builder.AppImage>). The zero value uses the app's icons and downloads the pinned runtime once into the cache.
 
@@ -387,7 +479,7 @@ type AppImageOptions struct {
 ```
 
 <a name="AppSpec"></a>
-## type AppSpec
+## type [AppSpec](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/app.go#L38-L132>)
 
 AppSpec describes a desktop program for [Builder.App](<#Builder.App>). Only App.ID and App.Name are required.
 
@@ -417,11 +509,13 @@ type AppSpec struct {
     // DefaultAppTargets.
     Targets []Target
     // Build sets go build options (LDFlags, Tags, Strip and so on) for
-    // every binary; its Targets field is ignored. A nil Build.Windows
-    // means resources filled in from App: the icon (from Icon, else
-    // the PNG files of App.Icons), Version, Name (as product and
-    // description), Developer (as company) and Copyright, with the
-    // default manifest. They are left out, with a line in the step's
+    // every binary; its Targets field is ignored. With a Build.Dir, Main
+    // counts from it, and the vet and test steps run there.
+    //
+    // A nil Build.Windows means resources filled in from App: the icon
+    // (from Icon, else the PNG files of App.Icons), Version, Name (as
+    // product and description), Developer (as company) and Copyright,
+    // with the default manifest. They are left out, with a line in the step's
     // log, when the main package already has its own resource .syso
     // file. See NoWindowsResources to turn them off.
     Build ExeOptions
@@ -488,7 +582,7 @@ type AppSpec struct {
 ```
 
 <a name="AppSteps"></a>
-## type AppSteps
+## type [AppSteps](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/app.go#L137-L156>)
 
 AppSteps are the steps [Builder.App](<#Builder.App>) adds, for customizing them (DependOn, Describe) or building more on top. Steps for platforms that are not targets are nil.
 
@@ -516,7 +610,7 @@ type AppSteps struct {
 ```
 
 <a name="ArchiveOptions"></a>
-## type ArchiveOptions
+## type [ArchiveOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L680-L702>)
 
 ArchiveOptions configure [Builder.Archive](<#Builder.Archive>). The zero value archives the bare binaries, named with [Builder.Version](<#Builder.Version>) and stamped with [Builder.SourceDate](<#Builder.SourceDate>).
 
@@ -547,7 +641,7 @@ type ArchiveOptions struct {
 ```
 
 <a name="Builder"></a>
-## type Builder
+## type [Builder](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/build.go#L79-L123>)
 
 Builder holds the step graph and the parsed command line. Make one with [New](<#New>), describe the steps, then call [Builder.Main](<#Builder.Main>) or [Builder.Run](<#Builder.Run>) once. Describe the graph from one goroutine; it must not change once running starts.
 
@@ -558,7 +652,7 @@ type Builder struct {
 ```
 
 <a name="New"></a>
-### func New
+### func [New](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/build.go#L132>)
 
 ```go
 func New(opt *Options) *Builder
@@ -567,7 +661,7 @@ func New(opt *Options) *Builder
 New returns a Builder for opt (nil means all defaults) and parses its command line. Parse errors are kept and returned by [Builder.Run](<#Builder.Run>), so that options declared later can still be listed.
 
 <a name="Builder.App"></a>
-### func (\*Builder) App
+### func (\*Builder) [App](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/app.go#L192>)
 
 ```go
 func (b *Builder) App(spec *AppSpec) *AppSteps
@@ -632,7 +726,7 @@ func main() {
 </details>
 
 <a name="Builder.AppImage"></a>
-### func (\*Builder) AppImage
+### func (\*Builder) [AppImage](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L260>)
 
 ```go
 func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageOptions) *Step
@@ -642,8 +736,27 @@ AppImage adds a step that writes an AppImage of exe for each Linux target it is 
 
 An AppImage installs no desktop entry, so on Wayland the program should set its own window icon (radui's Window.SetIcon), or the compositor shows a generic one.
 
+<a name="Builder.AppImageFromDir"></a>
+### func (\*Builder) [AppImageFromDir](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L988>)
+
+```go
+func (b *Builder) AppImageFromDir(name, dir string, app *pack.App, opt *AppImageFromDirOptions) *Step
+```
+
+AppImageFromDir adds a step that makes an AppImage of the AppDir dir (relative to the project root) that another step filled, for example with linuxdeploy, as OutDir/Name\-VERSION\-ARCH.AppImage, with its .zsync file when UpdateInfo names zsync. Of app only Name and Version are used, completed as for [Builder.AppImage](<#Builder.AppImage>); everything else is what the folder holds. Nothing in it is added or changed, and the modes on disk count, so the step does not run on Windows; see pack.AppImageFromDir for what the folder is checked for.
+
+Make the step that fills the folder a dependency. This one always runs.
+
+```
+img := b.AppImageFromDir("appimage", "dist/Pad.AppDir", &app, nil).DependOn(deploy)
+```
+
+It panics like [Builder.Step](<#Builder.Step>).
+
+Experimental: new in 1.4.
+
 <a name="Builder.Archive"></a>
-### func (\*Builder) Archive
+### func (\*Builder) [Archive](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L710>)
 
 ```go
 func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step
@@ -652,7 +765,7 @@ func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step
 Archive adds a step that writes one archive per target of exe: OutDir/NAME\-VERSION\-OS\-ARCH.zip for Windows, .tar.gz otherwise, each holding a folder of the same name with the binary and Files. The step depends on exe and is cacheable. If another Archive step writes the same file, [Builder.Run](<#Builder.Run>) fails when the later one is to run. It panics like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Bool"></a>
-### func (\*Builder) Bool
+### func (\*Builder) [Bool](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/build.go#L319>)
 
 ```go
 func (b *Builder) Bool(name string, def bool, usage string) bool
@@ -661,7 +774,7 @@ func (b *Builder) Bool(name string, def bool, usage string) bool
 Bool declares a boolean option and returns its value. \-Dname alone means true; values are parsed with strconv.ParseBool. A malformed value returns def and makes [Builder.Run](<#Builder.Run>) fail with [ErrUsage](<#ErrUsage>). It panics like [Builder.String](<#Builder.String>).
 
 <a name="Builder.CacheDir"></a>
-### func (\*Builder) CacheDir
+### func (\*Builder) [CacheDir](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/build.go#L207>)
 
 ```go
 func (b *Builder) CacheDir() string
@@ -670,7 +783,7 @@ func (b *Builder) CacheDir() string
 CacheDir returns the absolute cache directory.
 
 <a name="Builder.Checksums"></a>
-### func (\*Builder) Checksums
+### func (\*Builder) [Checksums](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/release.go#L64>)
 
 ```go
 func (b *Builder) Checksums(name string, opt *ChecksumsOptions, from ...*Step) *Step
@@ -679,7 +792,7 @@ func (b *Builder) Checksums(name string, opt *ChecksumsOptions, from ...*Step) *
 Checksums adds a step that writes a file of SHA\-256 sums, in the format sha256sum \-c reads, for the regular files the steps in from output (directories are skipped), named relative to the folder of the sums file, so that sha256sum \-c works there. [Builder.Publish](<#Builder.Publish>) takes only a sums file whose files are all in its own folder, as a release lists files by name alone. It depends on from and is cacheable. A build can have several, each with its own ChecksumsOptions.File: of two that write one file, [Builder.Run](<#Builder.Run>) fails when the one made later is to run. It panics if File is not a path below OutDir, and like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Cmd"></a>
-### func (\*Builder) Cmd
+### func (\*Builder) [Cmd](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/step.go#L185>)
 
 ```go
 func (b *Builder) Cmd(name string, argv ...string) *Step
@@ -688,7 +801,7 @@ func (b *Builder) Cmd(name string, argv ...string) *Step
 Cmd adds a step that runs the command argv in the project root with the environment of the build. The arguments are part of the step's cache key when it is cacheable. It panics if argv is empty and like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Default"></a>
-### func (\*Builder) Default
+### func (\*Builder) [Default](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/build.go#L352>)
 
 ```go
 func (b *Builder) Default(steps ...*Step)
@@ -697,7 +810,7 @@ func (b *Builder) Default(steps ...*Step)
 Default sets the steps run when the command line names none, replacing those of an earlier call (including the defaults [Builder.App](<#Builder.App>) sets); Default() with no steps clears them. Without defaults, running with no step names lists the steps.
 
 <a name="Builder.Dir"></a>
-### func (\*Builder) Dir
+### func (\*Builder) [Dir](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/build.go#L201>)
 
 ```go
 func (b *Builder) Dir() string
@@ -706,7 +819,7 @@ func (b *Builder) Dir() string
 Dir returns the absolute project root.
 
 <a name="Builder.DryRun"></a>
-### func (\*Builder) DryRun
+### func (\*Builder) [DryRun](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/build.go#L210>)
 
 ```go
 func (b *Builder) DryRun() bool
@@ -715,7 +828,7 @@ func (b *Builder) DryRun() bool
 DryRun reports whether \-n was given.
 
 <a name="Builder.Exe"></a>
-### func (\*Builder) Exe
+### func (\*Builder) [Exe](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L214>)
 
 ```go
 func (b *Builder) Exe(name, pkg string, opt *ExeOptions) *Step
@@ -724,25 +837,38 @@ func (b *Builder) Exe(name, pkg string, opt *ExeOptions) *Step
 Exe adds a step named name that builds the main package pkg (an import path or a "./" path relative to the project root) with go build, once per target, all at once, with CGO\_ENABLED=0. Each binary is written to OutDir/bin/OS\-ARCH/BASE, where BASE is the last element of name (with ".exe" for Windows); [Step.Binary](<#Step.Binary>) returns the path. Packaging steps use that base name for the program inside the package. The go command caches compiling, so the step always runs and is quick when nothing changed. It panics like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Flatpak"></a>
-### func (\*Builder) Flatpak
+### func (\*Builder) [Flatpak](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L525>)
 
 ```go
 func (b *Builder) Flatpak(name string, exe *Step, app *pack.App, opt *FlatpakOptions) *Step
 ```
 
-Flatpak adds a step that writes a flatpak\-builder manifest for one Linux build of exe, as Dir/ID.json with the files it installs under Dir/app (see pack.App.Flatpak). Building the Flatpak itself is left to flatpak\-builder. app is copied and completed as for [Builder.AppImage](<#Builder.AppImage>) when the step is made; the step depends on exe and is cacheable like [Builder.AppImage](<#Builder.AppImage>). It panics if exe is not built for the target, and like [Builder.Step](<#Builder.Step>).
+Flatpak adds a step that writes a flatpak\-builder manifest for one Linux build of exe, as Dir/ID.json with the files it installs under Dir/app (see pack.App.Flatpak). Building the Flatpak itself is left to flatpak\-builder. app is copied and completed as for [Builder.AppImage](<#Builder.AppImage>) when the step is made; the step depends on exe and is cacheable like [Builder.AppImage](<#Builder.AppImage>). It panics if exe is not built for the target, if only one of Base and BaseVersion is given, and like [Builder.Step](<#Builder.Step>). For a program that has to be built inside the SDK, write the manifest yourself and use [Builder.FlatpakManifest](<#Builder.FlatpakManifest>).
 
 <a name="Builder.FlatpakBundle"></a>
-### func (\*Builder) FlatpakBundle
+### func (\*Builder) [FlatpakBundle](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/bundles.go#L251>)
 
 ```go
 func (b *Builder) FlatpakBundle(name string, manifest *Step, opt *FlatpakBundleOptions) *Step
 ```
 
-FlatpakBundle adds a step that runs flatpak\-builder on the manifest of a [Builder.Flatpak](<#Builder.Flatpak>) step and writes the result as one file, OutDir/Name\-VERSION\-ARCH.flatpak, which "flatpak install" takes. It needs flatpak and flatpak\-builder, and the manifest's runtime and SDK installed (or Args that install them), so it runs on Linux. The step depends on manifest and is cacheable. It panics if manifest is not a Flatpak step, and like [Builder.Step](<#Builder.Step>).
+FlatpakBundle adds a step that runs flatpak\-builder on the manifest of a [Builder.Flatpak](<#Builder.Flatpak>) or [Builder.FlatpakManifest](<#Builder.FlatpakManifest>) step and writes the result as one file, OutDir/Name\-VERSION\-ARCH.flatpak, which "flatpak install" takes. It needs flatpak and flatpak\-builder, and the manifest's runtime and SDK installed (or Args that install them), so it runs on Linux. The step depends on manifest and is cacheable, except for a FlatpakManifest step. It panics if manifest is neither kind of step, and like [Builder.Step](<#Builder.Step>).
+
+<a name="Builder.FlatpakManifest"></a>
+### func (\*Builder) [FlatpakManifest](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/bundles.go#L61>)
+
+```go
+func (b *Builder) FlatpakManifest(name, manifest string, app *pack.App, opt *FlatpakManifestOptions) *Step
+```
+
+FlatpakManifest adds a step that stands for a flatpak\-builder manifest you wrote, such as one that builds a C\+\+ helper inside the SDK, so that [Builder.FlatpakBundle](<#Builder.FlatpakBundle>) makes the .flatpak of it. manifest is its path (JSON or YAML), relative to the project root; the paths in it count from its folder, as flatpak\-builder has it. Of app only ID, Name and Version are used, completed as for [Builder.AppImage](<#Builder.AppImage>): ID must be the manifest's app\-id, and the others name the bundle. The step only checks that the manifest is there, and that the app\-id of a JSON one is ID. Make the steps that write what the manifest takes its dependencies. It panics like [Builder.Step](<#Builder.Step>).
+
+A bundle of such a manifest is made on every run, as app/build cannot know what it reads, and needs flatpak\-builder: FlatpakBundleOptions.NoSandbox works only for the manifests of [Builder.Flatpak](<#Builder.Flatpak>).
+
+Experimental: new in 1.4.
 
 <a name="Builder.Fmt"></a>
-### func (\*Builder) Fmt
+### func (\*Builder) [Fmt](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L482>)
 
 ```go
 func (b *Builder) Fmt(name string, opt *FmtOptions) *Step
@@ -750,8 +876,26 @@ func (b *Builder) Fmt(name string, opt *FmtOptions) *Step
 
 Fmt adds a step that checks that Go files are formatted as gofmt formats them (go/format), and fails listing those that are not; with Write it reformats them instead. It skips directories named testdata or starting with "." or "\_", as the go command does, and the output and cache directories. A file that does not parse fails the step. It panics like [Builder.Step](<#Builder.Step>).
 
+<a name="Builder.Foreground"></a>
+### func (\*Builder) [Foreground](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/foreground.go#L79>)
+
+```go
+func (b *Builder) Foreground(name string, exe *Step, opt *ForegroundOptions) *Step
+```
+
+Foreground adds a step that runs the program of the Exe step exe, as built for this machine, in the foreground as [Run.Foreground](<#Run.Foreground>) does, for steps such as "run" and "demo":
+
+```
+b.Foreground("run", app, nil)
+b.Foreground("demo", app, &build.ForegroundOptions{Args: []string{"--demo"}})
+```
+
+The step depends on exe and always runs. It fails when it is to run if exe does not build for this machine. It panics if exe is not an Exe step, and like [Builder.Step](<#Builder.Step>).
+
+Experimental: new in 1.4.
+
 <a name="Builder.Generate"></a>
-### func (\*Builder) Generate
+### func (\*Builder) [Generate](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L440>)
 
 ```go
 func (b *Builder) Generate(name string, opt *GenerateOptions) *Step
@@ -760,7 +904,7 @@ func (b *Builder) Generate(name string, opt *GenerateOptions) *Step
 Generate adds a step that runs go generate. go generate has no cache of its own: declare the generators' inputs with [Step.Inputs](<#Step.Inputs>) (and what they write with [Step.Outputs](<#Step.Outputs>)) to skip it when nothing changed. It panics like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Group"></a>
-### func (\*Builder) Group
+### func (\*Builder) [Group](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/step.go#L177>)
 
 ```go
 func (b *Builder) Group(name string, steps ...*Step) *Step
@@ -768,8 +912,25 @@ func (b *Builder) Group(name string, steps ...*Step) *Step
 
 Group adds a step that does nothing itself and depends on steps, so that one name runs them all. It panics like [Builder.Step](<#Builder.Step>).
 
+<a name="Builder.Install"></a>
+### func (\*Builder) [Install](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/install.go#L86>)
+
+```go
+func (b *Builder) Install(name string, exe *Step, app *pack.App, opt *InstallOptions) *Step
+```
+
+Install adds a step that installs exe as "make install" would: the program in Prefix/bin and, for app, its desktop entry, metainfo, icons and MIME types under Prefix/share, laid out as in the AppImage (see pack.App.InstallTree), then App.LinuxFiles and InstallOptions.Files. app may be nil for a program without these, and is copied and completed as for [Builder.AppImage](<#Builder.AppImage>). On macOS only the programs and InstallOptions.Files are written (use [Builder.MacApp](<#Builder.MacApp>) for the app itself), and there is no install step for Windows (see [Builder.WindowsInstaller](<#Builder.WindowsInstaller>)).
+
+The desktop entry starts the program by its name when Prefix is /usr or /usr/local, and by its full path otherwise.
+
+Every file is written beside its place and renamed over it, so that a program that is running keeps its own. Files in bin, sbin and libexec get mode 0755, as do those executable on disk or starting with "\#\!"; others get 0644, and new folders 0755, whatever the umask. The step never asks for administrator rights: it fails, before writing anything, if a folder cannot be written. Do not run build.go as root, which would compile as root; install below a DestDir and copy that as root instead. No record is kept, so there is no uninstall (app/install installs for one user and keeps one), and no icon cache or desktop database is updated.
+
+The step depends on exe and Programs and always runs. It fails when it is to run if a program is not built for Target. It panics if exe is not an Exe step, if a key of Files leaves Prefix, and like [Builder.Step](<#Builder.Step>).
+
+Experimental: new in 1.4.
+
 <a name="Builder.Int"></a>
-### func (\*Builder) Int
+### func (\*Builder) [Int](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/build.go#L335>)
 
 ```go
 func (b *Builder) Int(name string, def int, usage string) int
@@ -778,7 +939,7 @@ func (b *Builder) Int(name string, def int, usage string) int
 Int declares an integer option and returns its value. A malformed value returns def and makes [Builder.Run](<#Builder.Run>) fail with [ErrUsage](<#ErrUsage>). It panics like [Builder.String](<#Builder.String>).
 
 <a name="Builder.Licenses"></a>
-### func (\*Builder) Licenses
+### func (\*Builder) [Licenses](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/licenses.go#L83>)
 
 ```go
 func (b *Builder) Licenses(name string, opt *LicensesOptions, exe ...*Step) *Step
@@ -795,7 +956,7 @@ The program's own module, the one its main package is in, is treated the same, e
 The step fails if a module outside the program's module and its go.work has no license file at its root (LICENSE, LICENCE, COPYING, UNLICENSE, OFL or a file in LICENSES; a NOTICE alone is not one) and none in LicensesOptions.ModuleFiles. It always runs, and replaces the whole folder; it refuses to replace a folder that has files but no LICENSE\-Go, because it did not write it. It depends on the exe steps. It panics if there is no exe step, if one was not made by Exe, if name or a name in Extra leaves its folder, and like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.MacApp"></a>
-### func (\*Builder) MacApp
+### func (\*Builder) [MacApp](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L594>)
 
 ```go
 func (b *Builder) MacApp(name string, exe *Step, app *pack.App, opt *MacAppOptions) *Step
@@ -804,7 +965,7 @@ func (b *Builder) MacApp(name string, exe *Step, app *pack.App, opt *MacAppOptio
 MacApp adds a step that writes OutDir/Name.app from exe's darwin builds: one build is used as is, several (amd64 and arm64) are merged into a universal binary first (pack.Universal). With app.AdHocSign the bundle is signed ad hoc, on any system; Developer ID signing and notarization need Apple's tools on a Mac, in MacAppOptions.Sign. app is copied and completed as for [Builder.AppImage](<#Builder.AppImage>) when the step is made; the step depends on exe and is cacheable like [Builder.AppImage](<#Builder.AppImage>). It panics if exe has no darwin target, and like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.MacZip"></a>
-### func (\*Builder) MacZip
+### func (\*Builder) [MacZip](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/bundles.go#L115>)
 
 ```go
 func (b *Builder) MacZip(name string, macApp *Step, opt *MacZipOptions) *Step
@@ -813,16 +974,16 @@ func (b *Builder) MacZip(name string, macApp *Step, opt *MacZipOptions) *Step
 MacZip adds a step that zips the bundle of a [Builder.MacApp](<#Builder.MacApp>) step as OutDir/Name\-VERSION\-macos\-ARCH.zip (ARCH is universal, amd64 or arm64), which is how a .app is downloaded. The program keeps its executable bit, also when the zip is made on Windows. The step depends on macApp and is cacheable. It panics if macApp is not a MacApp step, and like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Main"></a>
-### func (\*Builder) Main
+### func (\*Builder) [Main](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/build.go#L365>)
 
 ```go
 func (b *Builder) Main()
 ```
 
-Main runs the build from the command line and exits: with status 0 on success, 1 if a step failed, 2 for a usage error. Interrupting the program (Ctrl\+C) cancels the steps' context.
+Main runs the build from the command line and exits: with status 0 on success, 1 if a step failed, 2 for a usage error. If the failure is that of a program run in the foreground ([Run.Foreground](<#Run.Foreground>)), the status is that program's. Interrupting the program (Ctrl\+C) cancels the steps' context.
 
 <a name="Builder.OutDir"></a>
-### func (\*Builder) OutDir
+### func (\*Builder) [OutDir](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/build.go#L204>)
 
 ```go
 func (b *Builder) OutDir() string
@@ -831,7 +992,7 @@ func (b *Builder) OutDir() string
 OutDir returns the absolute output directory.
 
 <a name="Builder.Publish"></a>
-### func (\*Builder) Publish
+### func (\*Builder) [Publish](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/release.go#L247>)
 
 ```go
 func (b *Builder) Publish(name string, rel *Release, from ...*Step) *Step
@@ -883,7 +1044,7 @@ func main() {
 </details>
 
 <a name="Builder.Run"></a>
-### func (\*Builder) Run
+### func (\*Builder) [Run](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/build.go#L393>)
 
 ```go
 func (b *Builder) Run(ctx context.Context) error
@@ -927,7 +1088,7 @@ check (group)
 </details>
 
 <a name="Builder.Sign"></a>
-### func (\*Builder) Sign
+### func (\*Builder) [Sign](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/release.go#L121>)
 
 ```go
 func (b *Builder) Sign(name string, opt *SignOptions, from ...*Step) *Step
@@ -936,7 +1097,7 @@ func (b *Builder) Sign(name string, opt *SignOptions, from ...*Step) *Step
 Sign adds a step that signs each regular file the steps in from output with minisign (crypto/minisign, prehashed signatures as the minisign tool writes them), writing FILE.minisig next to it. Verify with minisign \-Vm FILE \-p KEY.pub, or app/update. It depends on from and is cacheable; the key file is one of its inputs. Signing fails if the key cannot be read or decrypted. It panics if opt or opt.KeyFile is empty, and like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.SourceDate"></a>
-### func (\*Builder) SourceDate
+### func (\*Builder) [SourceDate](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/source.go#L112>)
 
 ```go
 func (b *Builder) SourceDate() time.Time
@@ -945,7 +1106,7 @@ func (b *Builder) SourceDate() time.Time
 SourceDate returns the time to stamp into packages and archives, so that building the same commit twice gives the same files: the SOURCE\_DATE\_EPOCH environment variable (Unix seconds) when set, else the time of the last commit, else the zero Time outside a git repository (each file then keeps its own time). SOURCE\_DATE\_EPOCH is read by [New](<#New>), and a malformed value makes [Builder.Run](<#Builder.Run>) fail with [ErrUsage](<#ErrUsage>) whether or not anything asks for the date. It runs git at most once and is safe for concurrent use.
 
 <a name="Builder.Step"></a>
-### func (\*Builder) Step
+### func (\*Builder) [Step](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/step.go#L171>)
 
 ```go
 func (b *Builder) Step(name string, fn func(ctx context.Context, r *Run) error) *Step
@@ -954,7 +1115,7 @@ func (b *Builder) Step(name string, fn func(ctx context.Context, r *Run) error) 
 Step adds a step that calls fn. fn runs on its own goroutine, possibly at the same time as other steps; ctx is cancelled when another step fails or the build is interrupted. A nil fn makes a step that only groups its dependencies. Step names are letters, digits and "\-\_./:"; Step panics on an invalid name or one already used.
 
 <a name="Builder.String"></a>
-### func (\*Builder) String
+### func (\*Builder) [String](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/build.go#L308>)
 
 ```go
 func (b *Builder) String(name, def, usage string) string
@@ -963,7 +1124,7 @@ func (b *Builder) String(name, def, usage string) string
 String declares a string option and returns its value: the \-Dname=value given on the command line, or def. It panics if name is not made of letters, digits and "\-\_./:", or was declared before ("version" is always declared: see [Builder.Version](<#Builder.Version>)).
 
 <a name="Builder.Test"></a>
-### func (\*Builder) Test
+### func (\*Builder) [Test](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L342>)
 
 ```go
 func (b *Builder) Test(name string, opt *TestOptions) *Step
@@ -972,7 +1133,7 @@ func (b *Builder) Test(name string, opt *TestOptions) *Step
 Test adds a step that runs go test with CGO\_ENABLED=0 (so \-race, which needs cgo, is not available). The go command caches passing results. It panics like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Verbose"></a>
-### func (\*Builder) Verbose
+### func (\*Builder) [Verbose](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/build.go#L213>)
 
 ```go
 func (b *Builder) Verbose() bool
@@ -981,7 +1142,7 @@ func (b *Builder) Verbose() bool
 Verbose reports whether \-v was given.
 
 <a name="Builder.Version"></a>
-### func (\*Builder) Version
+### func (\*Builder) [Version](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/source.go#L61>)
 
 ```go
 func (b *Builder) Version() string
@@ -1001,7 +1162,7 @@ The version goes into file names and release tags, so the archive and AppImage s
 The packaging and archive steps use it when no version is set. It runs git at most twice and is safe for concurrent use.
 
 <a name="Builder.Vet"></a>
-### func (\*Builder) Vet
+### func (\*Builder) [Vet](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L400>)
 
 ```go
 func (b *Builder) Vet(name string, opt *VetOptions) *Step
@@ -1010,7 +1171,7 @@ func (b *Builder) Vet(name string, opt *VetOptions) *Step
 Vet adds a step that runs go vet for each target, all at once. It panics like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.WindowsInstaller"></a>
-### func (\*Builder) WindowsInstaller
+### func (\*Builder) [WindowsInstaller](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/winsetup.go#L150>)
 
 ```go
 func (b *Builder) WindowsInstaller(name string, exe *Step, app *pack.App, opt *WindowsInstallerOptions) *Step
@@ -1023,7 +1184,7 @@ The setup program is a small Go program that the step writes into CacheDir/setup
 The step depends on exe and is cacheable like [Builder.Archive](<#Builder.Archive>): it reruns when the program, the icons, the Files, go.mod, go.sum, the app description or the options change, but not when only Sign does something else. It panics if exe is not an Exe step or has no Windows target, and like [Builder.Step](<#Builder.Step>). An App.ID, App.Name or version that app/install would refuse makes [Builder.Run](<#Builder.Run>) fail when the step is to run.
 
 <a name="ChecksumsOptions"></a>
-## type ChecksumsOptions
+## type [ChecksumsOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/release.go#L45-L53>)
 
 ChecksumsOptions configure [Builder.Checksums](<#Builder.Checksums>). The zero value writes OutDir/SHA256SUMS.
 
@@ -1040,7 +1201,7 @@ type ChecksumsOptions struct {
 ```
 
 <a name="CodeSignOptions"></a>
-## type CodeSignOptions
+## type [CodeSignOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/codesign.go#L17-L35>)
 
 CodeSignOptions configure [CodeSign](<#CodeSign>).
 
@@ -1067,7 +1228,7 @@ type CodeSignOptions struct {
 ```
 
 <a name="ExeOptions"></a>
-## type ExeOptions
+## type [ExeOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L132-L189>)
 
 ExeOptions configure [Builder.Exe](<#Builder.Exe>). The zero value builds for the host with \-trimpath.
 
@@ -1093,6 +1254,17 @@ type ExeOptions struct {
     // Env adds environment variables ("NAME=value") for the go command.
     // CGO_ENABLED is 0 unless Env sets it.
     Env []string
+    // Dir is the folder the go command runs in, relative to the project
+    // root (or absolute), for a program of a Go module below the project,
+    // such as "helper" with its own go.mod. The package given to Exe, and
+    // relative paths in Flags and Env, count from there. The resources
+    // of Windows are written beside that package, and [Builder.Licenses]
+    // asks the go command there for the program's modules. Other paths,
+    // such as the binary's and Windows.Icons, do not change. Empty means
+    // the project root.
+    //
+    // Experimental: new in 1.4.
+    Dir string
     // Windows, when not nil, embeds an icon, version information and
     // a manifest in the programs built for Windows. For each Windows
     // target, before go build, the step writes them as
@@ -1122,7 +1294,7 @@ type ExeOptions struct {
 ```
 
 <a name="FlatpakBundleOptions"></a>
-## type FlatpakBundleOptions
+## type [FlatpakBundleOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/bundles.go#L220-L241>)
 
 FlatpakBundleOptions configure [Builder.FlatpakBundle](<#Builder.FlatpakBundle>). The zero value makes a "stable" bundle whose runtime comes from Flathub.
 
@@ -1151,8 +1323,23 @@ type FlatpakBundleOptions struct {
 }
 ```
 
+<a name="FlatpakManifestOptions"></a>
+## type [FlatpakManifestOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/bundles.go#L38-L42>)
+
+FlatpakManifestOptions configure [Builder.FlatpakManifest](<#Builder.FlatpakManifest>). The zero value is for this machine's architecture.
+
+Experimental: new in 1.4.
+
+```go
+type FlatpakManifestOptions struct {
+    // Arch is the GOARCH the bundle is built for. Empty means this
+    // machine's.
+    Arch string
+}
+```
+
 <a name="FlatpakOptions"></a>
-## type FlatpakOptions
+## type [FlatpakOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L484-L507>)
 
 FlatpakOptions configure [Builder.Flatpak](<#Builder.Flatpak>). The zero value packages the linux/amd64 build with DefaultFlatpakRuntimeVersion and pack's default permissions.
 
@@ -1175,11 +1362,16 @@ type FlatpakOptions struct {
     // Programs are further Exe steps whose programs ship beside the main
     // one, in app/bin. Each must be built for the same platforms.
     Programs []*Step
+    // Base and BaseVersion name a base app, as in pack.FlatpakOptions.
+    // Base needs a BaseVersion.
+    //
+    // Experimental: new in 1.4.
+    Base, BaseVersion string
 }
 ```
 
 <a name="FmtOptions"></a>
-## type FmtOptions
+## type [FmtOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L469-L474>)
 
 FmtOptions configure [Builder.Fmt](<#Builder.Fmt>). The zero value checks every .go file under the project root.
 
@@ -1192,8 +1384,30 @@ type FmtOptions struct {
 }
 ```
 
+<a name="ForegroundOptions"></a>
+## type [ForegroundOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/foreground.go#L54-L65>)
+
+ForegroundOptions configure [Builder.Foreground](<#Builder.Foreground>). The zero value runs the program without arguments in the project root.
+
+Experimental: new in 1.4.
+
+```go
+type ForegroundOptions struct {
+    // Args are the program's arguments.
+    Args []string
+    // Env adds environment variables ("NAME=value") to the build's own.
+    Env []string
+    // Dir is the folder the program starts in, relative to the project
+    // root. Empty means the project root.
+    Dir string
+    // Grace is how long the program has to end after an interrupt
+    // before it is killed. Zero means DefaultForegroundGrace.
+    Grace time.Duration
+}
+```
+
 <a name="GenerateOptions"></a>
-## type GenerateOptions
+## type [GenerateOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L421-L434>)
 
 GenerateOptions configure [Builder.Generate](<#Builder.Generate>). The zero value runs every //go:generate line in ./... .
 
@@ -1205,11 +1419,53 @@ type GenerateOptions struct {
     Run string
     // Env adds environment variables for the go command.
     Env []string
+    // Dir is the folder go generate runs in, and that Packages count
+    // from, relative to the project root, as ExeOptions.Dir. Empty means
+    // the project root.
+    //
+    // Experimental: new in 1.4.
+    Dir string
+}
+```
+
+<a name="InstallOptions"></a>
+## type [InstallOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/install.go#L29-L54>)
+
+InstallOptions configure [Builder.Install](<#Builder.Install>). The zero value installs the build for this machine under DefaultInstallPrefix.
+
+Experimental: new in 1.4.
+
+```go
+type InstallOptions struct {
+    // Prefix is the folder the program is installed under, an absolute
+    // path such as "/usr" (a shell does not expand "~" in -Dprefix=~/x;
+    // use os.UserHomeDir). Empty means DefaultInstallPrefix.
+    Prefix string
+    // DestDir, when not empty, is put in front of Prefix for the writing
+    // only, as with make install: a distribution packages the tree made
+    // there. A relative one counts from the project root.
+    DestDir string
+    // Target is the build to install. Zero means this machine's.
+    Target Target
+    // Programs are further Exe steps whose programs go into bin beside
+    // the main one. Each must be built for the same Target.
+    Programs []*Step
+    // Files are more files and folders, such as licenses or a libexec
+    // folder, keyed by their slash path under Prefix
+    // ("share/licenses/pad"), each the path of a file or folder relative
+    // to the project root. A folder brings every file in it (not .git,
+    // nor links to folders). One with the path of a file that the step
+    // writes itself (share/applications/ID.desktop) replaces it, and
+    // one here replaces one of App.LinuxFiles. They are read when the
+    // step runs, so another step may make them (DependOn).
+    Files map[string]string
+    // Icons replace App.Icons; nil keeps them.
+    Icons []string
 }
 ```
 
 <a name="LicensesOptions"></a>
-## type LicensesOptions
+## type [LicensesOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/licenses.go#L34-L44>)
 
 LicensesOptions configure [Builder.Licenses](<#Builder.Licenses>). The zero value collects what the programs' modules and Go ship.
 
@@ -1228,7 +1484,7 @@ type LicensesOptions struct {
 ```
 
 <a name="MacAppOptions"></a>
-## type MacAppOptions
+## type [MacAppOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L567-L583>)
 
 MacAppOptions configure [Builder.MacApp](<#Builder.MacApp>). The zero value uses the app's icons.
 
@@ -1253,7 +1509,7 @@ type MacAppOptions struct {
 ```
 
 <a name="MacZipOptions"></a>
-## type MacZipOptions
+## type [MacZipOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/bundles.go#L101-L107>)
 
 MacZipOptions configure [Builder.MacZip](<#Builder.MacZip>). The zero value names the zip with the bundle's version and stamps it with [Builder.SourceDate](<#Builder.SourceDate>).
 
@@ -1268,7 +1524,7 @@ type MacZipOptions struct {
 ```
 
 <a name="Options"></a>
-## type Options
+## type [Options](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/build.go#L46-L73>)
 
 Options configure [New](<#New>). The zero value and nil mean every default.
 
@@ -1304,7 +1560,7 @@ type Options struct {
 ```
 
 <a name="Program"></a>
-## type Program
+## type [Program](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/programs.go#L11-L27>)
 
 Program is a further program that ships with an app, such as a command\-line tool beside a window program (see [AppSpec.Programs](<#AppSpec>)).
 
@@ -1318,11 +1574,18 @@ type Program struct {
     // GUI links it for Windows without a console window
     // (ExeOptions.GUI). The zero value makes a command-line program.
     GUI bool
+    // Dir is the folder of the module Main belongs to, as
+    // ExeOptions.Dir. Empty means AppSpec.Build.Dir, and "." the project
+    // root. The check steps of App do not vet or test a module of its
+    // own: add such steps with VetOptions.Dir and TestOptions.Dir.
+    //
+    // Experimental: new in 1.4.
+    Dir string
 }
 ```
 
 <a name="Release"></a>
-## type Release
+## type [Release](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/release.go#L196-L226>)
 
 Release describes a release on a Forgejo, Gitea or GitHub server for [Builder.Publish](<#Builder.Publish>).
 
@@ -1361,7 +1624,7 @@ type Release struct {
 ```
 
 <a name="Run"></a>
-## type Run
+## type [Run](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/step.go#L199-L208>)
 
 Run is the handle a step's function gets: where to work, how to log and how to run commands. It is used from the step's goroutine.
 
@@ -1379,7 +1642,7 @@ type Run struct {
 ```
 
 <a name="Run.Command"></a>
-### func (\*Run) Command
+### func (\*Run) [Command](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/step.go#L239>)
 
 ```go
 func (r *Run) Command(ctx context.Context, name string, args ...string) *exec.Cmd
@@ -1388,7 +1651,7 @@ func (r *Run) Command(ctx context.Context, name string, args ...string) *exec.Cm
 Command returns an exec.Cmd for name and args that runs in the project root, writes to the step's Stdout and Stderr, inherits the build's environment, and is killed when ctx is cancelled. Change its fields before starting it as needed.
 
 <a name="Run.Dir"></a>
-### func (\*Run) Dir
+### func (\*Run) [Dir](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/step.go#L221>)
 
 ```go
 func (r *Run) Dir() string
@@ -1397,7 +1660,7 @@ func (r *Run) Dir() string
 Dir returns the absolute project root.
 
 <a name="Run.Exec"></a>
-### func (\*Run) Exec
+### func (\*Run) [Exec](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/step.go#L248>)
 
 ```go
 func (r *Run) Exec(ctx context.Context, name string, args ...string) error
@@ -1405,8 +1668,23 @@ func (r *Run) Exec(ctx context.Context, name string, args ...string) error
 
 Exec runs name with args like [Run.Command](<#Run.Command>) and waits for it. With \-v it prints the command first. The error says which command failed.
 
+<a name="Run.Foreground"></a>
+### func (\*Run) [Foreground](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/foreground.go#L46>)
+
+```go
+func (r *Run) Foreground(ctx context.Context, name string, args ...string) error
+```
+
+Foreground runs name with args in the project root as if it had been started from the shell, and waits for it: for a program whose output is the point, such as the one just built. It gets the terminal itself: it reads the build's standard input and writes straight to its standard output and error, so colors, prompts and progress lines work. Meanwhile app/build draws no status lines and holds what other steps print until the program has ended. Only one program runs in the foreground at a time; another call waits.
+
+Ctrl\+C in a terminal reaches the program as it reaches the build. When ctx is cancelled for another reason, such as a failed step, the program is sent an interrupt first (Windows cannot send one to another program, so there it is only given the time). It is killed if it still runs [DefaultForegroundGrace](<#DefaultForegroundGrace>) later.
+
+The error says which command failed and wraps the \*exec.ExitError. [Builder.Main](<#Builder.Main>) ends with the program's own exit code if that error is what made the build fail. go run does not pass a code on: "go run build.go" then prints "exit status N" and ends with 1.
+
+Experimental: new in 1.4.
+
 <a name="Run.Logf"></a>
-### func (\*Run) Logf
+### func (\*Run) [Logf](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/step.go#L231>)
 
 ```go
 func (r *Run) Logf(format string, args ...any)
@@ -1415,7 +1693,7 @@ func (r *Run) Logf(format string, args ...any)
 Logf writes a line to the step's log (see Stdout and Stderr).
 
 <a name="Run.Name"></a>
-### func (\*Run) Name
+### func (\*Run) [Name](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/step.go#L218>)
 
 ```go
 func (r *Run) Name() string
@@ -1424,7 +1702,7 @@ func (r *Run) Name() string
 Name returns the running step's name.
 
 <a name="Run.OutDir"></a>
-### func (\*Run) OutDir
+### func (\*Run) [OutDir](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/step.go#L224>)
 
 ```go
 func (r *Run) OutDir() string
@@ -1433,7 +1711,7 @@ func (r *Run) OutDir() string
 OutDir returns the absolute output directory. It may not exist yet.
 
 <a name="Run.Path"></a>
-### func (\*Run) Path
+### func (\*Run) [Path](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/step.go#L228>)
 
 ```go
 func (r *Run) Path(p string) string
@@ -1442,7 +1720,7 @@ func (r *Run) Path(p string) string
 Path returns p made absolute against the project root; an absolute p is returned cleaned.
 
 <a name="Run.Printf"></a>
-### func (\*Run) Printf
+### func (\*Run) [Printf](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/step.go#L213>)
 
 ```go
 func (r *Run) Printf(format string, args ...any)
@@ -1451,7 +1729,7 @@ func (r *Run) Printf(format string, args ...any)
 Printf writes to the build's standard output right away, whether or not the step fails or \-v is given: for steps whose result is text, such as printing the version. A newline is added if missing.
 
 <a name="SignOptions"></a>
-## type SignOptions
+## type [SignOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/release.go#L102-L112>)
 
 SignOptions configure [Builder.Sign](<#Builder.Sign>).
 
@@ -1470,7 +1748,7 @@ type SignOptions struct {
 ```
 
 <a name="Step"></a>
-## type Step
+## type [Step](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/step.go#L25-L50>)
 
 Step is a named node of the build graph. Make steps with the [Builder](<#Builder>) methods; the methods here add to a step and return it, so calls chain:
 
@@ -1488,7 +1766,7 @@ type Step struct {
 ```
 
 <a name="Step.Binary"></a>
-### func (\*Step) Binary
+### func (\*Step) [Binary](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L294>)
 
 ```go
 func (s *Step) Binary(t Target) string
@@ -1497,7 +1775,7 @@ func (s *Step) Binary(t Target) string
 Binary returns the absolute path an [Builder.Exe](<#Builder.Exe>) step writes its program to for t, or "" if s is not an Exe step or does not build for t.
 
 <a name="Step.DependOn"></a>
-### func (\*Step) DependOn
+### func (\*Step) [DependOn](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/step.go#L63>)
 
 ```go
 func (s *Step) DependOn(deps ...*Step) *Step
@@ -1506,7 +1784,7 @@ func (s *Step) DependOn(deps ...*Step) *Step
 DependOn makes s run after each of deps has finished successfully. It panics if a dependency belongs to another Builder.
 
 <a name="Step.Describe"></a>
-### func (\*Step) Describe
+### func (\*Step) [Describe](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/step.go#L56>)
 
 ```go
 func (s *Step) Describe(text string) *Step
@@ -1515,7 +1793,7 @@ func (s *Step) Describe(text string) *Step
 Describe sets the one\-line description shown by \-l.
 
 <a name="Step.Inputs"></a>
-### func (\*Step) Inputs
+### func (\*Step) [Inputs](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/step.go#L83>)
 
 ```go
 func (s *Step) Inputs(patterns ...string) *Step
@@ -1576,7 +1854,7 @@ copying
 </details>
 
 <a name="Step.Key"></a>
-### func (\*Step) Key
+### func (\*Step) [Key](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/step.go#L119>)
 
 ```go
 func (s *Step) Key(values ...string) *Step
@@ -1585,7 +1863,7 @@ func (s *Step) Key(values ...string) *Step
 Key adds strings to the step's cache key, such as a version or the settings a step function uses, and makes the step cacheable.
 
 <a name="Step.Name"></a>
-### func (\*Step) Name
+### func (\*Step) [Name](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/step.go#L53>)
 
 ```go
 func (s *Step) Name() string
@@ -1594,7 +1872,7 @@ func (s *Step) Name() string
 Name returns the step's name, the one used on the command line.
 
 <a name="Step.OutputPaths"></a>
-### func (\*Step) OutputPaths
+### func (\*Step) [OutputPaths](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/step.go#L99>)
 
 ```go
 func (s *Step) OutputPaths() []string
@@ -1603,7 +1881,7 @@ func (s *Step) OutputPaths() []string
 OutputPaths returns the step's declared outputs as absolute paths. The returned slice is a copy.
 
 <a name="Step.Outputs"></a>
-### func (\*Step) Outputs
+### func (\*Step) [Outputs](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/step.go#L92>)
 
 ```go
 func (s *Step) Outputs(paths ...string) *Step
@@ -1612,7 +1890,7 @@ func (s *Step) Outputs(paths ...string) *Step
 Outputs declares the files or directories the step writes, relative to the project root (or absolute). A cacheable step is only skipped when they all exist, and steps that depend on it hash their contents into their own keys.
 
 <a name="Step.Targets"></a>
-### func (\*Step) Targets
+### func (\*Step) [Targets](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L284>)
 
 ```go
 func (s *Step) Targets() []Target
@@ -1621,7 +1899,7 @@ func (s *Step) Targets() []Target
 Targets returns the platforms an [Builder.Exe](<#Builder.Exe>) step builds for, or nil for other steps. The slice is a copy.
 
 <a name="StepError"></a>
-## type StepError
+## type [StepError](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/build.go#L34-L37>)
 
 StepError is a step's failure.
 
@@ -1633,7 +1911,7 @@ type StepError struct {
 ```
 
 <a name="StepError.Error"></a>
-### func (\*StepError) Error
+### func (\*StepError) [Error](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/build.go#L40>)
 
 ```go
 func (e *StepError) Error() string
@@ -1642,7 +1920,7 @@ func (e *StepError) Error() string
 Error returns "build: STEP: ERR".
 
 <a name="StepError.Unwrap"></a>
-### func (\*StepError) Unwrap
+### func (\*StepError) [Unwrap](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/build.go#L43>)
 
 ```go
 func (e *StepError) Unwrap() error
@@ -1651,7 +1929,7 @@ func (e *StepError) Unwrap() error
 Unwrap returns Err.
 
 <a name="Target"></a>
-## type Target
+## type [Target](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L22-L25>)
 
 Target is a platform to build for, as GOOS and GOARCH values.
 
@@ -1663,7 +1941,7 @@ type Target struct {
 ```
 
 <a name="DefaultAppTargets"></a>
-### func DefaultAppTargets
+### func [DefaultAppTargets](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/app.go#L22>)
 
 ```go
 func DefaultAppTargets() []Target
@@ -1672,7 +1950,7 @@ func DefaultAppTargets() []Target
 DefaultAppTargets returns the platforms [Builder.App](<#Builder.App>) builds for when AppSpec.Targets is empty: Linux and macOS on amd64 and arm64, and Windows on amd64 and arm64. A later version of this package may add to the list.
 
 <a name="Host"></a>
-### func Host
+### func [Host](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L28>)
 
 ```go
 func Host() Target
@@ -1681,7 +1959,7 @@ func Host() Target
 Host returns the platform the build runs on.
 
 <a name="MustTargets"></a>
-### func MustTargets
+### func [MustTargets](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L54>)
 
 ```go
 func MustTargets(s ...string) []Target
@@ -1690,7 +1968,7 @@ func MustTargets(s ...string) []Target
 MustTargets parses each "os/arch" with [ParseTarget](<#ParseTarget>) and panics on a malformed one. It is meant for literals in build.go.
 
 <a name="ParseTarget"></a>
-### func ParseTarget
+### func [ParseTarget](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L44>)
 
 ```go
 func ParseTarget(s string) (Target, error)
@@ -1728,7 +2006,7 @@ windows arm64 app.exe <nil>
 </details>
 
 <a name="Target.ExeName"></a>
-### func (Target) ExeName
+### func (Target) [ExeName](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L34>)
 
 ```go
 func (t Target) ExeName(name string) string
@@ -1737,7 +2015,7 @@ func (t Target) ExeName(name string) string
 ExeName returns name with ".exe" added for Windows.
 
 <a name="Target.String"></a>
-### func (Target) String
+### func (Target) [String](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L31>)
 
 ```go
 func (t Target) String() string
@@ -1746,7 +2024,7 @@ func (t Target) String() string
 String returns "os/arch".
 
 <a name="TestOptions"></a>
-## type TestOptions
+## type [TestOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L315-L337>)
 
 TestOptions configure [Builder.Test](<#Builder.Test>). The zero value tests ./... on the host.
 
@@ -1767,11 +2045,17 @@ type TestOptions struct {
     Flags []string
     // Env adds environment variables for the go command.
     Env []string
+    // Dir is the folder the go command runs in, and that Packages count
+    // from, relative to the project root, as ExeOptions.Dir. Empty means
+    // the project root.
+    //
+    // Experimental: new in 1.4.
+    Dir string
 }
 ```
 
 <a name="VetOptions"></a>
-## type VetOptions
+## type [VetOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/gosteps.go#L379-L396>)
 
 VetOptions configure [Builder.Vet](<#Builder.Vet>). The zero value vets ./... for the host.
 
@@ -1787,11 +2071,17 @@ type VetOptions struct {
     Flags []string
     // Env adds environment variables for the go command.
     Env []string
+    // Dir is the folder the go command runs in, and that Packages count
+    // from, relative to the project root, as ExeOptions.Dir. Empty means
+    // the project root.
+    //
+    // Experimental: new in 1.4.
+    Dir string
 }
 ```
 
 <a name="WinResources"></a>
-## type WinResources
+## type [WinResources](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/winres.go#L31-L66>)
 
 WinResources are the resources [Builder.Exe](<#Builder.Exe>) embeds in the programs it builds for Windows: the icon Explorer and the taskbar show, the version information on the Details tab of the file's Properties (and the name Task Manager shows), and an application manifest. The zero value embeds the default manifest only.
 
@@ -1881,7 +2171,7 @@ func main() {
 </details>
 
 <a name="WinResources.Syso"></a>
-### func (\*WinResources) Syso
+### func (\*WinResources) [Syso](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/winres.go#L108>)
 
 ```go
 func (r *WinResources) Syso(goarch string) ([]byte, error)
@@ -1890,7 +2180,7 @@ func (r *WinResources) Syso(goarch string) ([]byte, error)
 Syso returns the resources as a COFF object for goarch ("386", "amd64" or "arm64"). Saved as NAME\_windows\_GOARCH.syso next to a main package's Go files, go build links it into the program for that target. A package must have at most one such file per target: the Go linker refuses two resource sections. The output depends only on r and the icon files, so builds stay reproducible.
 
 <a name="WindowsInstallerOptions"></a>
-## type WindowsInstallerOptions
+## type [WindowsInstallerOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/winsetup.go#L30-L78>)
 
 WindowsInstallerOptions configure [Builder.WindowsInstaller](<#Builder.WindowsInstaller>). The zero value installs the program alone, with the app's icons, and is not signed.
 

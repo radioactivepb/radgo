@@ -137,7 +137,8 @@
 //	b.Foreground("demo", app, &build.ForegroundOptions{Args: []string{"--demo"}})
 //
 // Ctrl+C reaches the program, which has [DefaultForegroundGrace] to end,
-// and the program's exit code becomes that of build.go.
+// and the program's exit code becomes that of build.go (which go run
+// prints, while itself ending with 1).
 //
 // # AppImages of a ready folder
 //

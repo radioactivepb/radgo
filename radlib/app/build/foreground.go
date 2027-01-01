@@ -39,7 +39,8 @@ const DefaultForegroundGrace = 10 * time.Second
 //
 // The error says which command failed and wraps the *exec.ExitError.
 // [Builder.Main] ends with the program's own exit code if that error is
-// what made the build fail.
+// what made the build fail. go run does not pass a code on: "go run
+// build.go" then prints "exit status N" and ends with 1.
 //
 // Experimental: new in 1.4.
 func (r *Run) Foreground(ctx context.Context, name string, args ...string) error {
@@ -90,7 +91,8 @@ func (b *Builder) Foreground(name string, exe *Step, opt *ForegroundOptions) *St
 		cmd := r.Command(ctx, bin, o.Args...)
 		cmd.Dir = r.Path(o.Dir)
 		if len(o.Env) > 0 {
-			cmd.Env = append(os.Environ(), o.Env...)
+			// With an environment of its own, exec does not set PWD.
+			cmd.Env = append(append(os.Environ(), "PWD="+cmd.Dir), o.Env...)
 		}
 		return r.foreground(ctx, cmd, o.Grace)
 	})

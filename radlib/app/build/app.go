@@ -61,11 +61,12 @@ type AppSpec struct {
 	Targets []Target
 	// Build sets go build options (LDFlags, Tags, Strip and so on) for
 	// every binary; its Targets field is ignored. With a Build.Dir, Main
-	// counts from it, and the vet and test steps run there. A nil Build.Windows
-	// means resources filled in from App: the icon (from Icon, else
-	// the PNG files of App.Icons), Version, Name (as product and
-	// description), Developer (as company) and Copyright, with the
-	// default manifest. They are left out, with a line in the step's
+	// counts from it, and the vet and test steps run there.
+	//
+	// A nil Build.Windows means resources filled in from App: the icon
+	// (from Icon, else the PNG files of App.Icons), Version, Name (as
+	// product and description), Developer (as company) and Copyright,
+	// with the default manifest. They are left out, with a line in the step's
 	// log, when the main package already has its own resource .syso
 	// file. See NoWindowsResources to turn them off.
 	Build ExeOptions

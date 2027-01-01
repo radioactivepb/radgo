@@ -22,6 +22,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media/player/remote"
 	"git.radon.win/radon/radgo/radlib/media/subtitle"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/gfx/gpu"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/playerview"
 	"git.radon.win/radon/radgo/radui/window"
@@ -30,7 +31,9 @@ import (
 func main() {
 	var a *app
 	err := widget.RunApp(context.Background(), &widget.AppOptions{
-		Window: window.Options{Title: "Player", Width: 960, Height: 540},
+		// The graphics card turns the pictures into colours and scales them,
+		// which would take the processor a good part of its time.
+		Window: window.Options{Title: "Player", Width: 960, Height: 540, Renderer: gpu.New(nil)},
 	}, func(r *widget.Root) widget.Widget {
 		a = newApp(r)
 		r.Post(a.Focus) // the keys work at once

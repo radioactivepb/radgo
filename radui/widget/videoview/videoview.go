@@ -7,7 +7,9 @@
 //
 // A View asks the player (radlib/media/player) for the picture that belongs to
 // the moment, at the pace of the display, and draws it where the graphics card
-// can turn it into colours and scale it, if the window has a gpu renderer.
+// can turn it into colours and scale it, if the window has a renderer of
+// gfx/gpu (window.Options.Renderer). Without one the processor does that, which
+// at 60 large pictures a second can keep a whole core busy.
 // Nothing runs while the player is paused or the View can't be seen. While it
 // plays the screen stays on.
 //

@@ -63,6 +63,10 @@ var DrawsWith atomic.Pointer[[32]byte]
 // its textures, so that these can be tested without a video unit.
 var AnyCard bool
 
+// NotKept, if a test has set it, is told why a picture that was to stay on the
+// card goes to ordinary memory. Only the decoders of Windows do so.
+var NotKept atomic.Pointer[func(why string)]
+
 // SharedOf returns the memory of a frame. It reports false for one that is
 // in ordinary memory only. It is nil if the program has no system decoder.
 var SharedOf func(frame any) (Shared, bool)

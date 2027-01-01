@@ -150,13 +150,13 @@ func (c *CodeEditor) wordStart(off int) int {
 
 // Complete asks OnComplete for the completions at the caret and shows
 // them, as Ctrl+Space does. It does nothing without OnComplete, in a
-// read-only editor or with text selected.
+// read-only editor, with text selected or with several cursors.
 func (c *CodeEditor) Complete() {
 	if c.OnComplete == nil || c.readOnly {
 		return
 	}
 	c.flush()
-	if c.hasSelection() {
+	if c.hasSelection() || len(c.more) > 0 {
 		return
 	}
 	p := c.caret.Offset()
@@ -233,7 +233,7 @@ func (c *CodeEditor) ShowCompletions(offset int, items []CompletionItem) {
 			offset = codeAdjust(offset, ch.Change, false)
 		}
 	}
-	if r == nil || c.readOnly || c.Theme() == nil || c.hasSelection() ||
+	if r == nil || c.readOnly || c.Theme() == nil || c.hasSelection() || len(c.more) > 0 ||
 		offset < 0 || offset > p || p-offset > codeWordReach || c.buf.LineOf(offset) != c.buf.LineOf(p) ||
 		!codeAllWord(c.slice(offset, p)) {
 		return

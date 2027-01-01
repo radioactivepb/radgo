@@ -40,6 +40,8 @@ err := app.AppImage("dist/Notes-x86_64.AppImage", &pack.AppImageOptions{
 })
 ```
 
+AppImageFromDir packs an AppDir that another tool filled, such as one with the shared libraries of a C\+\+ program. InstallTree writes the same layout below a prefix, for installing without a package.
+
 Flatpak writes a flatpak\-builder manifest and the files it installs, for a prebuilt binary; flatpak\-builder then builds, installs or exports it. AppImages update themselves with app/update (or AppImageUpdate, through UpdateInfo); Flatpaks update through Flatpak.
 
 ### Status
@@ -93,6 +95,7 @@ func main() {
 ## Index
 
 - [Variables](<#variables>)
+- [func AppImageFromDir(out, dir string, opt \*AppImageOptions) error](<#AppImageFromDir>)
 - [func ICNS(pngs ...[]byte) ([]byte, error)](<#ICNS>)
 - [func Universal(out string, thin ...string) error](<#Universal>)
 - [type App](<#App>)
@@ -102,10 +105,12 @@ func main() {
   - [func (a \*App) DesktopEntry(exe string) \*desktopentry.Entry](<#App.DesktopEntry>)
   - [func (a \*App) Flatpak(dir string, opt \*FlatpakOptions) (string, error)](<#App.Flatpak>)
   - [func (a \*App) InfoPlist() map[string]any](<#App.InfoPlist>)
+  - [func (a \*App) InstallTree(dir string, opt \*InstallTreeOptions) error](<#App.InstallTree>)
   - [func (a \*App) Metainfo(exe string) []byte](<#App.Metainfo>)
 - [type AppImageOptions](<#AppImageOptions>)
 - [type DesktopAction](<#DesktopAction>)
 - [type FlatpakOptions](<#FlatpakOptions>)
+- [type InstallTreeOptions](<#InstallTreeOptions>)
 
 
 ## Variables
@@ -122,8 +127,23 @@ var FlatpakPermissions = []string{
 }
 ```
 
+<a name="AppImageFromDir"></a>
+## func [AppImageFromDir](<https://git.radon.win/radon/radgo/blob/main/radlib/app/pack/appdirimage.go#L37>)
+
+```go
+func AppImageFromDir(out, dir string, opt *AppImageOptions) error
+```
+
+AppImageFromDir builds a single\-file AppImage at out from an AppDir that is ready: one that another tool filled, such as linuxdeploy, with the shared libraries and further programs the app needs. Nothing in the folder is added or changed. opt is as for App.AppImage; Executable is not used, and the runtime must be for the architecture of the AppDir's programs.
+
+Modes come from the disk: 0755 for folders and files that anyone may execute, 0644 for other files. So the image cannot be built on Windows, which keeps no such mode.
+
+Before writing, the folder is checked: AppRun must be an executable file (or lead to one), there must be one desktop entry at the top and the icon it names must be there too, and no symbolic link may lead out of the folder (an absolute one does). If AppRun is an ELF program it must have the runtime's architecture.
+
+Experimental: new in 1.4.
+
 <a name="ICNS"></a>
-## func ICNS
+## func [ICNS](<https://git.radon.win/radon/radgo/blob/main/radlib/app/pack/icns.go#L26>)
 
 ```go
 func ICNS(pngs ...[]byte) ([]byte, error)
@@ -132,7 +152,7 @@ func ICNS(pngs ...[]byte) ([]byte, error)
 ICNS packs PNG images into an Apple icon (.icns) file. Each PNG must be square, 16, 32, 64, 128, 256, 512 or 1024 pixels; a size used by both a 1x and a 2x slot (32 is 16@2x, and so on) fills both.
 
 <a name="Universal"></a>
-## func Universal
+## func [Universal](<https://git.radon.win/radon/radgo/blob/main/radlib/app/pack/universal.go#L15>)
 
 ```go
 func Universal(out string, thin ...string) error
@@ -141,7 +161,7 @@ func Universal(out string, thin ...string) error
 Universal merges thin Mach\-O executables for different architectures (typically GOARCH=amd64 and arm64 builds) into one universal binary at out, as lipo \-create does. Each slice keeps its own code signature.
 
 <a name="App"></a>
-## type App
+## type [App](<https://git.radon.win/radon/radgo/blob/main/radlib/app/pack/bundle.go#L20-L113>)
 
 App describes a program for every package this library makes.
 
@@ -243,7 +263,7 @@ type App struct {
 ```
 
 <a name="App.AppDir"></a>
-### func (\*App) AppDir
+### func (\*App) [AppDir](<https://git.radon.win/radon/radgo/blob/main/radlib/app/pack/linux.go#L351>)
 
 ```go
 func (a *App) AppDir(dir, exe string) (string, error)
@@ -252,7 +272,7 @@ func (a *App) AppDir(dir, exe string) (string, error)
 AppDir writes an AppDir (the unpacked form of an AppImage) for the Linux executable exe as dir/Name.AppDir and returns its path: AppRun, the desktop entry, icon and .DirIcon at the top, and the program, metainfo, icons and MIME types under usr. AppRun is a /bin/sh script that starts usr/bin/NAME, so that the process has the program's name (os.Args[0] is that path inside the AppDir; \$ARGV0 is what was typed to start an AppImage). The desktop entry has the app's Version as X\-AppImage\-Version, unless DesktopKeys sets that key.
 
 <a name="App.AppImage"></a>
-### func (\*App) AppImage
+### func (\*App) [AppImage](<https://git.radon.win/radon/radgo/blob/main/radlib/app/pack/linux.go#L447>)
 
 ```go
 func (a *App) AppImage(out string, opt *AppImageOptions) error
@@ -304,7 +324,7 @@ func main() {
 </details>
 
 <a name="App.Bundle"></a>
-### func (\*App) Bundle
+### func (\*App) [Bundle](<https://git.radon.win/radon/radgo/blob/main/radlib/app/pack/bundle.go#L337>)
 
 ```go
 func (a *App) Bundle(dir string) (string, error)
@@ -313,7 +333,7 @@ func (a *App) Bundle(dir string) (string, error)
 Bundle writes Name.app into dir, replacing an existing one, and returns its path. On Windows, whose files have no executable bit, the program in the bundle is not executable once the folder is copied to a Mac; build bundles on macOS or Linux, or set the mode when archiving the folder.
 
 <a name="App.DesktopEntry"></a>
-### func (\*App) DesktopEntry
+### func (\*App) [DesktopEntry](<https://git.radon.win/radon/radgo/blob/main/radlib/app/pack/linux.go#L30>)
 
 ```go
 func (a *App) DesktopEntry(exe string) *desktopentry.Entry
@@ -322,7 +342,7 @@ func (a *App) DesktopEntry(exe string) *desktopentry.Entry
 DesktopEntry returns the app's desktop entry, named ID \+ ".desktop" when installed. exe is the command it runs.
 
 <a name="App.Flatpak"></a>
-### func (\*App) Flatpak
+### func (\*App) [Flatpak](<https://git.radon.win/radon/radgo/blob/main/radlib/app/pack/linux.go#L588>)
 
 ```go
 func (a *App) Flatpak(dir string, opt *FlatpakOptions) (string, error)
@@ -337,7 +357,7 @@ flatpak-builder --user --install --force-clean build dir/ID.json
 or export to a repository for Flathub or a bundle with flatpak build\-bundle.
 
 <a name="App.InfoPlist"></a>
-### func (\*App) InfoPlist
+### func (\*App) [InfoPlist](<https://git.radon.win/radon/radgo/blob/main/radlib/app/pack/bundle.go#L201>)
 
 ```go
 func (a *App) InfoPlist() map[string]any
@@ -345,8 +365,19 @@ func (a *App) InfoPlist() map[string]any
 
 InfoPlist returns the Info.plist keys Bundle writes.
 
+<a name="App.InstallTree"></a>
+### func (\*App) [InstallTree](<https://git.radon.win/radon/radgo/blob/main/radlib/app/pack/linux.go#L219>)
+
+```go
+func (a *App) InstallTree(dir string, opt *InstallTreeOptions) error
+```
+
+InstallTree writes the Freedesktop layout of the app under dir, as it is installed below a prefix such as /usr: the program and Programs in bin, the desktop entry, metainfo, icons and MIME types under share, and LinuxFiles, which replace any of these with the same path. It is what AppDir puts in usr and Flatpak in app. Files already in dir are overwritten in place, so dir is best a new folder, not one in use.
+
+Experimental: new in 1.4.
+
 <a name="App.Metainfo"></a>
-### func (\*App) Metainfo
+### func (\*App) [Metainfo](<https://git.radon.win/radon/radgo/blob/main/radlib/app/pack/linux.go#L120>)
 
 ```go
 func (a *App) Metainfo(exe string) []byte
@@ -355,7 +386,7 @@ func (a *App) Metainfo(exe string) []byte
 Metainfo returns the app's AppStream metainfo file, installed as ID \+ ".metainfo.xml" in share/metainfo. Software centres and Flathub read it; exe is the program's command name.
 
 <a name="AppImageOptions"></a>
-## type AppImageOptions
+## type [AppImageOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/pack/linux.go#L421-L438>)
 
 AppImageOptions configure App.AppImage.
 
@@ -381,7 +412,7 @@ type AppImageOptions struct {
 ```
 
 <a name="DesktopAction"></a>
-## type DesktopAction
+## type [DesktopAction](<https://git.radon.win/radon/radgo/blob/main/radlib/app/pack/bundle.go#L194-L198>)
 
 DesktopAction is one entry of App.Actions. Each needs a Name and an ID of its own.
 
@@ -394,7 +425,7 @@ type DesktopAction struct {
 ```
 
 <a name="FlatpakOptions"></a>
-## type FlatpakOptions
+## type [FlatpakOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/pack/linux.go#L544-L565>)
 
 FlatpakOptions configure App.Flatpak.
 
@@ -411,6 +442,32 @@ type FlatpakOptions struct {
     // Add "--share=network" for network access, "--socket=pulseaudio"
     // for sound, "--filesystem=..." for files outside the portals.
     Permissions []string
+    // Base and BaseVersion name a base app whose files the Flatpak
+    // starts from, such as "io.qt.qtwebengine.BaseApp" in "6.9" for a
+    // program on Qt WebEngine, with the runtime that the base app is
+    // built for. Base needs a BaseVersion. The permissions and
+    // environment that the base app asks for go into Permissions, and
+    // its clean-up commands need a manifest of your own.
+    //
+    // Experimental: new in 1.4.
+    Base, BaseVersion string
+}
+```
+
+<a name="InstallTreeOptions"></a>
+## type [InstallTreeOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/pack/linux.go#L203-L209>)
+
+InstallTreeOptions configure App.InstallTree.
+
+Experimental: new in 1.4.
+
+```go
+type InstallTreeOptions struct {
+    // Executable is the Linux build; empty means App.Executable.
+    Executable string
+    // Command is what the desktop entry starts. Empty means the
+    // program's file name, which is looked for in the PATH.
+    Command string
 }
 ```
 

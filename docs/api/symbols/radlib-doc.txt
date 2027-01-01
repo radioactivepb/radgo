@@ -1,0 +1,994 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radlib/doc/docx
+const BorderDashDotStroked BorderStyle = "dashDotStroked"
+const BorderDashSmallGap BorderStyle = "dashSmallGap"
+const BorderDashed BorderStyle = "dashed"
+const BorderDotDash BorderStyle = "dotDash"
+const BorderDotDotDash BorderStyle = "dotDotDash"
+const BorderDotted BorderStyle = "dotted"
+const BorderDouble BorderStyle = "double"
+const BorderDoubleWave BorderStyle = "doubleWave"
+const BorderInset BorderStyle = "inset"
+const BorderNone BorderStyle = ""
+const BorderOutset BorderStyle = "outset"
+const BorderSingle BorderStyle = "single"
+const BorderThick BorderStyle = "thick"
+const BorderThickThinLargeGap BorderStyle = "thickThinLargeGap"
+const BorderThickThinMediumGap BorderStyle = "thickThinMediumGap"
+const BorderThickThinSmallGap BorderStyle = "thickThinSmallGap"
+const BorderThinThickLargeGap BorderStyle = "thinThickLargeGap"
+const BorderThinThickMediumGap BorderStyle = "thinThickMediumGap"
+const BorderThinThickSmallGap BorderStyle = "thinThickSmallGap"
+const BorderThinThickThinLargeGap BorderStyle = "thinThickThinLargeGap"
+const BorderThinThickThinMediumGap BorderStyle = "thinThickThinMediumGap"
+const BorderThinThickThinSmallGap BorderStyle = "thinThickThinSmallGap"
+const BorderThreeDEmboss BorderStyle = "threeDEmboss"
+const BorderThreeDEngrave BorderStyle = "threeDEngrave"
+const BorderTriple BorderStyle = "triple"
+const BorderWave BorderStyle = "wave"
+const BreakContinuous SectionBreak = "continuous"
+const BreakEvenPage SectionBreak = "evenPage"
+const BreakNextColumn SectionBreak = "nextColumn"
+const BreakNextPage SectionBreak = ""
+const BreakOddPage SectionBreak = "oddPage"
+const HAlignCenter HAlign = "center"
+const HAlignLeft HAlign = "left"
+const HAlignNone HAlign = ""
+const HAlignRight HAlign = "right"
+const OriginDefault Origin = ""
+const OriginMargin Origin = "margin"
+const OriginPage Origin = "page"
+const PagesAll BorderPages = ""
+const PagesFirst BorderPages = "first"
+const PagesNotFirst BorderPages = "notFirst"
+const VAlignBottom VAlign = "bottom"
+const VAlignMiddle VAlign = "center"
+const VAlignNone VAlign = ""
+const VAlignTop VAlign = "top"
+const WrapBothSides Wrap = ""
+const WrapNone Wrap = "none"
+const WrapTopAndBottom Wrap = "topAndBottom"
+var A4 = PageSize{595.3, 841.9}
+var ErrFormat = errors.New("docx: not a valid document")
+var Letter = PageSize{612, 792}
+func Bold(s string) Run
+func Code(s string) Run
+func FieldNames() []string
+func FromMarkdown(src []byte, image func(dest string) (data []byte, contentType string, width, height float64, err error)) *Document
+func Heading(level int, text string) *Paragraph
+func Italic(s string) Run
+func Link(text, url string) Run
+func ListItem(level int, ordered bool, runs ...Run) *Paragraph
+func Para(runs ...Run) *Paragraph
+func Picture(data []byte, contentType string, width, height float64, alt string) Run
+func Read(r io.ReaderAt, size int64, opt *Options) (*Document, error)
+func ReadFile(name string, opt *Options) (*Document, error)
+func SimpleTable(rows [][]string, header bool) *Table
+func Text(s string) Run
+type Block interface
+type Border struct
+field Border.Color string
+field Border.Space float64
+field Border.Style BorderStyle
+field Border.Width float64
+type BorderPages string
+type BorderStyle string
+type Column struct
+field Column.Space float64
+field Column.Width float64
+type Columns struct
+field Columns.Count int
+field Columns.Line bool
+field Columns.NoSpace bool
+field Columns.Space float64
+field Columns.Widths []Column
+type Comment struct
+field Comment.Author string
+field Comment.Blocks []Block
+field Comment.Date time.Time
+field Comment.Done bool
+field Comment.Initials string
+field Comment.Parent int
+type Document struct
+func (d *Document) Add(blocks ...Block)
+field Document.Author string
+field Document.Blocks []Block
+field Document.Comments map[int]*Comment
+field Document.Created time.Time
+field Document.Endnotes map[int][]Block
+field Document.Footnotes map[int][]Block
+field Document.Margins float64
+func (d *Document) Markdown(imageURL func(*Image) string) string
+func (d *Document) MarkdownWith(imageURL func(*Image) string, opt *TextOptions) string
+field Document.Modified time.Time
+field Document.PageSize PageSize
+field Document.Section *Section
+field Document.Subject string
+func (d *Document) Text() string
+func (d *Document) TextWith(opt *TextOptions) string
+field Document.Title string
+func (d *Document) Write(w io.Writer) error
+type FloatPosition struct
+field FloatPosition.Behind bool
+field FloatPosition.HAlign HAlign
+field FloatPosition.HFrom Origin
+field FloatPosition.VAlign VAlign
+field FloatPosition.VFrom Origin
+field FloatPosition.Wrap Wrap
+field FloatPosition.X float64
+field FloatPosition.Y float64
+type HAlign string
+type HeaderFooter struct
+field HeaderFooter.Default []Block
+field HeaderFooter.Even []Block
+field HeaderFooter.First []Block
+type Image struct
+field Image.AltText string
+field Image.ContentType string
+field Image.Data []byte
+field Image.Height float64
+field Image.Name string
+field Image.Width float64
+type List struct
+field List.ID int
+field List.Level int
+field List.Ordered bool
+field List.Start int
+type Options struct
+field Options.MaxPartSize int64
+field Options.MaxTotalSize int64  (experimental)
+field Options.NoImages bool
+type Origin string
+type PageBorders struct
+field PageBorders.Bottom Border
+field PageBorders.FromPage bool
+field PageBorders.Left Border
+field PageBorders.Pages BorderPages
+field PageBorders.Right Border
+field PageBorders.Top Border
+type PageMargins struct
+field PageMargins.Bottom float64
+field PageMargins.Gutter float64
+field PageMargins.Left float64
+field PageMargins.Right float64
+field PageMargins.Top float64
+type PageSetup struct
+field PageSetup.Footer float64
+field PageSetup.Header float64
+field PageSetup.Landscape bool
+field PageSetup.Margins PageMargins
+field PageSetup.Size PageSize
+field PageSetup.ZeroFooter bool
+field PageSetup.ZeroHeader bool
+field PageSetup.ZeroMargins bool
+type PageSize struct
+field PageSize.Height float64
+field PageSize.Width float64
+type Paragraph struct
+field Paragraph.Align string
+field Paragraph.Heading int
+field Paragraph.List *List
+func (p *Paragraph) PlainText() string
+field Paragraph.Runs []Run
+field Paragraph.SectionEnd *Section
+field Paragraph.Style string
+field Paragraph.StyleName string
+type Run struct
+field Run.Bold bool
+field Run.Code bool
+field Run.Color string
+field Run.CommentEnd int
+field Run.CommentStart int
+field Run.Endnote int
+field Run.Field string
+func (r Run) FieldKeyword() string
+field Run.Font string
+field Run.Footnote int
+field Run.Highlight string
+field Run.Image *Image
+field Run.Italic bool
+field Run.Link string
+field Run.PageBreak bool
+field Run.Strike bool
+field Run.Subscript bool
+field Run.Superscript bool
+field Run.Text string
+field Run.TextBox *TextBox
+field Run.Underline bool
+type Section struct
+field Section.Borders PageBorders
+field Section.Break SectionBreak
+field Section.Columns Columns
+field Section.Footer HeaderFooter
+field Section.Header HeaderFooter
+field Section.Page PageSetup
+type SectionBreak string
+type Table struct
+field Table.Rows []TableRow
+field Table.Style string
+type TableCell struct
+field TableCell.Blocks []Block
+field TableCell.Merged bool
+field TableCell.Span int
+type TableRow struct
+field TableRow.Cells []TableCell
+field TableRow.Header bool
+type TextBox struct
+field TextBox.Blocks []Block
+field TextBox.Fill string
+field TextBox.Float *FloatPosition
+field TextBox.Height float64
+field TextBox.NoOutline bool
+field TextBox.Outline string
+field TextBox.Width float64
+type TextOptions struct
+field TextOptions.TextBoxes bool
+type VAlign string
+type Wrap string
+
+== radlib/doc/epub
+const DefaultCSS
+var ErrEncrypted = errors.New("epub: item is encrypted")
+var ErrFormat = errors.New("epub: not a valid EPUB")
+var ErrNotXHTML = errors.New("epub: chapter body is not well-formed XHTML")
+var ErrTooLarge = errors.New("epub: item too large")
+func NewWriter(w io.Writer, meta *Metadata) *Writer
+func Open(r io.ReaderAt, size int64, opt *Options) (*Book, error)
+func OpenFile(name string, opt *Options) (*Book, error)
+type Book struct
+field Book.Authors []string
+func (b *Book) Close() error
+field Book.Cover *Item
+field Book.Date string
+field Book.Description string
+field Book.Direction string
+field Book.Identifier string
+func (b *Book) Item(path string) *Item
+field Book.Items []*Item
+field Book.Language string
+field Book.Modified string
+field Book.Publisher string
+field Book.Rights string
+field Book.Spine []*Item
+field Book.Subjects []string
+field Book.TOC []*TOCEntry
+func (b *Book) Text() (string, error)
+field Book.Title string
+field Book.Version string
+type Item struct
+func (it *Item) HasProperty(p string) bool
+field Item.ID string
+field Item.Linear bool
+field Item.MediaType string
+field Item.Path string
+field Item.Properties []string
+func (it *Item) Read() ([]byte, error)
+func (it *Item) Text() (string, error)
+type Metadata struct
+field Metadata.Authors []string
+field Metadata.CSS string
+field Metadata.Date time.Time
+field Metadata.Description string
+field Metadata.Direction string
+field Metadata.Identifier string
+field Metadata.Language string
+field Metadata.Modified time.Time
+field Metadata.Publisher string
+field Metadata.Rights string
+field Metadata.Subjects []string
+field Metadata.Title string
+type Options struct
+field Options.MaxItemSize int64
+type TOCEntry struct
+field TOCEntry.Children []*TOCEntry
+field TOCEntry.Fragment string
+field TOCEntry.Path string
+field TOCEntry.Title string
+type Writer struct
+func (w *Writer) AddChapter(title, body string) error
+func (w *Writer) AddFile(name, mediaType string, data []byte) error
+func (w *Writer) AddMarkdown(src []byte) error
+func (w *Writer) AddSubchapter(level int, title, body string) error
+func (w *Writer) Close() error
+func (w *Writer) SetCover(data []byte, mediaType string) error
+
+== radlib/doc/markdown
+const AlignCenter Align
+const AlignLeft Align
+const AlignNone Align
+const AlignRight Align
+const BlockQuote Kind
+const Code Kind
+const CodeBlock Kind
+const DefaultFromHTMLMaxBytes = 32 << 20
+const DefaultFromHTMLMaxDepth = html.DefaultMaxDepth
+const DefaultMaxMarkdownBytes = 32 << 20
+const DefaultMaxNodes = 1 << 19
+const DefaultMaxPaddedCells = 1 << 16
+const Document Kind
+const Emph Kind
+const FootnoteDefinition Kind
+const FootnoteReference Kind
+const HTMLBlock Kind
+const HTMLInline Kind
+const Heading Kind
+const Image Kind
+const Item Kind
+const LineBreak Kind
+const Link Kind
+const List Kind
+const Paragraph Kind
+const SoftBreak Kind
+const Strikethrough Kind
+const Strong Kind
+const Table Kind
+const TableCell Kind
+const TableRow Kind
+const Text Kind
+const ThematicBreak Kind
+var CommonMark = Options{}
+var ErrInvalidTree = errors.New("markdown: tree has no Markdown form")
+var ErrTooLarge = errors.New("markdown: document too large")
+var GFM
+func FromHTML(src []byte, opt *FromHTMLOptions) ([]byte, error)
+func FromHTMLNode(n *html.Node, opt *FromHTMLOptions) ([]byte, error)
+func NormalizeURL(s string) string
+func Parse(src []byte, opt *Options) *Node
+func ParseErr(src []byte, opt *Options) (*Node, error)
+func RenderHTML(w io.Writer, doc *Node, opt *Options) error
+func RenderMarkdown(w io.Writer, doc *Node, opt *Options) error
+func ToHTML(src []byte, opt *Options) []byte
+type Align uint8
+type FromHTMLOptions struct
+field FromHTMLOptions.KeepUnknown bool
+field FromHTMLOptions.MaxBytes int
+field FromHTMLOptions.MaxDepth int
+field FromHTMLOptions.Syntax *Options
+type Kind uint8
+func (k Kind) IsBlock() bool
+func (k Kind) String() string
+type ListData struct
+field ListData.BulletChar byte
+field ListData.Delimiter byte
+field ListData.Ordered bool
+field ListData.Start int
+field ListData.Tight bool
+type Node struct
+field Node.Align []Align
+func (n *Node) AppendChild(child *Node)
+field Node.Checked bool
+field Node.Destination string
+field Node.End int
+field Node.Fenced bool
+field Node.FirstChild *Node
+field Node.Index int
+field Node.Info string
+func (n *Node) InsertAfter(sibling *Node)
+func (n *Node) InsertBefore(sibling *Node)
+field Node.Kind Kind
+field Node.Label string
+field Node.LastChild *Node
+field Node.Level int
+field Node.Line int
+field Node.List *ListData
+field Node.Literal string
+field Node.Next *Node
+field Node.Parent *Node
+field Node.Prev *Node
+field Node.RefIndex int
+field Node.Setext bool
+field Node.Start int
+field Node.Task bool
+func (n *Node) Text() string
+field Node.Title string
+func (n *Node) Unlink()
+func (n *Node) Walk(fn func(n *Node, entering bool) bool)
+type Options struct
+field Options.Autolinks bool
+field Options.Footnotes bool
+field Options.HardBreaks bool
+field Options.MaxMarkdownBytes int
+field Options.MaxNodes int
+field Options.MaxPaddedCells int
+field Options.SafeHTML bool
+field Options.Smart bool
+field Options.Strikethrough bool
+field Options.Tables bool
+field Options.TagFilter bool
+field Options.TaskLists bool
+
+== radlib/doc/odf
+const AlignCenter Align = "center"
+const AlignDefault Align = ""
+const AlignJustify Align = "justify"
+const AlignLeft Align = "left"
+const AlignRight Align = "right"
+const MaxCells = 1 << 22
+const VAlignBottom VAlign = "bottom"
+const VAlignDefault VAlign = ""
+const VAlignMiddle VAlign = "middle"
+const VAlignTop VAlign = "top"
+var ErrFormat = errors.New("odf: not a valid OpenDocument file")
+var ErrTooLarge = errors.New("odf: document too large")
+func ReadSpreadsheet(r io.ReaderAt, size int64, opt *Options) (*Spreadsheet, error)
+func ReadSpreadsheetFile(name string, opt *Options) (*Spreadsheet, error)
+func ReadText(r io.ReaderAt, size int64, opt *Options) (*docx.Document, error)
+func ReadTextFile(name string, opt *Options) (*docx.Document, error)
+func WriteFlatText(w io.Writer, d *docx.Document) error
+func WriteText(w io.Writer, d *docx.Document) error
+type Align string
+type Cell struct
+func (c Cell) Bool() (bool, bool)
+field Cell.Covered bool
+field Cell.Currency string
+func (c Cell) Duration() (time.Duration, bool)
+func (c Cell) Float() (float64, bool)
+field Cell.Formula string
+field Cell.SpanCols int
+field Cell.SpanRows int
+field Cell.Style *CellStyle
+field Cell.Text string
+func (c Cell) Time() (time.Time, bool)
+field Cell.Type string
+field Cell.Value string
+type CellStyle struct
+field CellStyle.Align Align
+field CellStyle.Bold bool
+field CellStyle.Border string
+field CellStyle.BorderBottom string
+field CellStyle.BorderLeft string
+field CellStyle.BorderRight string
+field CellStyle.BorderTop string
+field CellStyle.Color string
+field CellStyle.Fill string
+field CellStyle.Font string
+field CellStyle.Italic bool
+field CellStyle.Size float64
+field CellStyle.Strike bool
+field CellStyle.Underline bool
+field CellStyle.VAlign VAlign
+field CellStyle.Wrap bool
+type Options struct
+field Options.MaxPartSize int64
+field Options.MaxTotalSize int64  (experimental)
+field Options.NoImages bool
+type Sheet struct
+field Sheet.Hidden bool
+field Sheet.Name string
+field Sheet.Rows [][]Cell
+func (s *Sheet) Strings() [][]string
+type Spreadsheet struct
+field Spreadsheet.Sheets []*Sheet
+func (s *Spreadsheet) Write(w io.Writer) error
+func (s *Spreadsheet) WriteFlat(w io.Writer) error
+type VAlign string
+
+== radlib/doc/pdf
+const BevelJoin LineJoin
+const ButtCap LineCap
+const Courier StandardFont = "Courier"
+const CourierBold StandardFont = "Courier-Bold"
+const CourierBoldOblique StandardFont = "Courier-BoldOblique"
+const CourierOblique StandardFont = "Courier-Oblique"
+const DefaultMaxDecodeTotal int64 = 16 << 30
+const DefaultMaxImagePixels = 1 << 26
+const DefaultMaxStreamSize int64 = 512 << 20
+const Helvetica StandardFont = "Helvetica"
+const HelveticaBold StandardFont = "Helvetica-Bold"
+const HelveticaBoldOblique StandardFont = "Helvetica-BoldOblique"
+const HelveticaOblique StandardFont = "Helvetica-Oblique"
+const MiterJoin LineJoin
+const PermAnnotate Perm = 1 << 5
+const PermAssemble Perm = 1 << 10
+const PermCopy Perm = 1 << 4
+const PermExtract Perm = 1 << 9
+const PermFillForms Perm = 1 << 8
+const PermModify Perm = 1 << 3
+const PermPrint Perm = 1 << 2
+const PermPrintHigh Perm = 1 << 11
+const RoundCap LineCap
+const RoundJoin LineJoin
+const SquareCap LineCap
+const TimesBold StandardFont = "Times-Bold"
+const TimesBoldItalic StandardFont = "Times-BoldItalic"
+const TimesItalic StandardFont = "Times-Italic"
+const TimesRoman StandardFont = "Times-Roman"
+var A3 = Size{841.89, 1190.55}
+var A4 = Size{595.28, 841.89}
+var A5 = Size{419.53, 595.28}
+var ErrClosed = errors.New("pdf: writer closed")
+var ErrDecodeBudget
+var ErrImageFilter = errors.New("pdf: stream holds an encoded image")
+var ErrMalformed = errors.New("pdf: malformed file")
+var ErrNotEmbeddable = errors.New("pdf: font license does not allow embedding")
+var ErrPassword = errors.New("pdf: wrong password")
+var ErrTooLarge = errors.New("pdf: decoded stream too large")
+var ErrUnsupportedImage = errs.Unsupported("pdf: unsupported image")
+var ErrUnsupportedJPEG = errors.New("pdf: unsupported JPEG variant")
+var ErrUnsupportedSecurity = errors.New("pdf: unsupported security handler")
+var Identity = Matrix{1, 0, 0, 1, 0, 0}
+var Legal = Size{612, 1008}
+var Letter = Size{612, 792}
+func Format(o Object) string
+func Int(o Object) (int64, bool)
+func LayoutText(chars []Char) string
+func NewWriter(w io.Writer, opt *WriterOptions) *Writer
+func Num(o Object) (float64, bool)
+func Open(ra io.ReaderAt, size int64, opt *Options) (*Reader, error)
+func OpenFile(name string, opt *Options) (*Reader, error)
+func ParseContent(data []byte) []Op
+func ShapedGlyphs(text string, gs []shape.Glyph) []Glyph
+func TextString(o Object) string
+type Array []Object
+type Canvas struct
+func (c *Canvas) Clip()
+func (c *Canvas) ClipEvenOdd()
+func (c *Canvas) ClosePath()
+func (c *Canvas) CurveTo(x1, y1, x2, y2, x3, y3 float64)
+func (c *Canvas) DrawImage(img *Image, x, y, w, h float64)
+func (c *Canvas) Ellipse(cx, cy, rx, ry float64)
+func (c *Canvas) Fill()
+func (c *Canvas) FillEvenOdd()
+func (c *Canvas) FillStroke()
+func (c *Canvas) Finish()
+func (c *Canvas) Glyphs(f *Font, size, x, y float64, glyphs []Glyph) float64
+func (c *Canvas) LineTo(x, y float64)
+func (c *Canvas) Link(x, y, w, h float64, uri string)
+func (c *Canvas) LinkTo(x, y, w, h float64, dest Dest)
+func (c *Canvas) MoveTo(x, y float64)
+func (c *Canvas) PageIndex() int
+func (c *Canvas) Rect(x, y, w, h float64)
+func (c *Canvas) Restore()
+func (c *Canvas) Rotate(rad float64)
+func (c *Canvas) RoundedRect(x, y, w, h, r float64)
+func (c *Canvas) Save()
+func (c *Canvas) Scale(sx, sy float64)
+func (c *Canvas) SetDash(phase float64, pattern ...float64)
+func (c *Canvas) SetFillColor(col color.Color)
+func (c *Canvas) SetLineCap(cap LineCap)
+func (c *Canvas) SetLineJoin(j LineJoin)
+func (c *Canvas) SetLineWidth(w float64)
+func (c *Canvas) SetMiterLimit(m float64)
+func (c *Canvas) SetStrokeColor(col color.Color)
+func (c *Canvas) Size() Size
+func (c *Canvas) Stroke()
+func (c *Canvas) Text(f *Font, size, x, y float64, s string) float64
+func (c *Canvas) Transform(m Matrix)
+func (c *Canvas) Translate(x, y float64)
+type Char struct
+field Char.BaselineY float64
+field Char.Dir int
+field Char.Font string
+field Char.Size float64
+field Char.Space bool
+field Char.Text string
+field Char.X0 float64
+field Char.X1 float64
+field Char.Y0 float64
+field Char.Y1 float64
+type Dest struct
+field Dest.Page *Canvas
+field Dest.Y float64
+type Dict map[Name]Object
+func (d Dict) Type() Name
+type FilterStage struct
+field FilterStage.BadChecksum bool
+field FilterStage.Cut bool
+field FilterStage.Damaged bool
+field FilterStage.Filter Name
+field FilterStage.In int64
+field FilterStage.Out int64
+type Font struct
+func (f *Font) Ascent(size float64) float64
+func (f *Font) Descent(size float64) float64
+func (f *Font) LineHeight(size float64) float64
+func (f *Font) Standard() bool
+func (f *Font) Width(s string, size float64) float64
+type Glyph struct
+field Glyph.ID sfnt.GlyphID
+field Glyph.Text string
+field Glyph.XAdvance float64
+field Glyph.XOffset float64
+field Glyph.YOffset float64
+type Image struct
+func (m *Image) Height() int
+func (m *Image) Width() int
+type ImageOptions struct
+field ImageOptions.MaxPixels int
+field ImageOptions.MaxStreamSize int64
+field ImageOptions.NoMask bool
+field ImageOptions.Resources Dict
+type Info struct
+field Info.Author string
+field Info.Created time.Time
+field Info.Creator string
+field Info.Keywords string
+field Info.Producer string
+field Info.Subject string
+field Info.Title string
+type LineCap int
+type LineJoin int
+type Matrix [6]float64
+func (m Matrix) Apply(x, y float64) (float64, float64)
+func (m Matrix) ApplyVector(x, y float64) (float64, float64)
+func (m Matrix) Invert() Matrix
+func (m Matrix) Mul(n Matrix) Matrix
+type Name string
+type Object any
+type Op struct
+field Op.Args []Object
+field Op.Name string
+type Options struct
+field Options.MaxDecodeTotal int64
+field Options.MaxStreamSize int64
+field Options.Password string
+type OutlineItem struct
+func (o *OutlineItem) Add(title string, dest Dest) *OutlineItem
+field OutlineItem.Closed bool
+field OutlineItem.Dest Dest
+field OutlineItem.Title string
+type Page struct
+func (p *Page) Chars() ([]Char, error)
+func (p *Page) Contents() ([]byte, error)
+field Page.CropBox Rect
+field Page.Dict Dict
+field Page.Index int
+field Page.MediaBox Rect
+func (p *Page) Reader() *Reader
+field Page.Ref Ref
+field Page.Resources Dict
+field Page.Rotate int
+func (p *Page) Size() (w, h float64)
+func (p *Page) Text() (string, error)
+field Page.UserUnit float64
+type Perm uint32
+type ReadOptions struct
+field ReadOptions.MaxStreamSize int64
+type Reader struct
+func (r *Reader) Catalog() Dict
+func (r *Reader) Close() error
+func (r *Reader) DecodeImage(s *Stream, opt *ImageOptions) (image.Image, error)
+func (r *Reader) Encrypted() bool
+func (r *Reader) ImageICC(s *Stream, opt *ImageOptions) ([]byte, error)
+func (r *Reader) Info() Dict
+func (r *Reader) NumPages() int
+func (r *Reader) Object(ref Ref) Object
+func (r *Reader) ObjectErr(ref Ref) (Object, error)
+func (r *Reader) Objects() []uint32
+func (r *Reader) OwnerAuthenticated() bool
+func (r *Reader) Page(i int) (*Page, error)
+func (r *Reader) PageIndex(ref Ref) int
+func (r *Reader) Pages() []*Page
+func (r *Reader) Permissions() Perm
+func (r *Reader) RawStream(s *Stream) ([]byte, error)
+func (r *Reader) ReadStream(s *Stream) ([]byte, error)
+func (r *Reader) ReadStreamInfo(s *Stream, opt *ReadOptions) ([]byte, StreamInfo, error)
+func (r *Reader) RectOf(o Object) (Rect, bool)
+func (r *Reader) Repaired() bool
+func (r *Reader) Resolve(o Object) Object
+func (r *Reader) ResolveErr(o Object) (Object, error)
+func (r *Reader) Text() (string, error)
+func (r *Reader) Trailer() Dict
+func (r *Reader) Updates() int
+func (r *Reader) Version() string
+type Rect struct
+func (r Rect) Dx() float64
+func (r Rect) Dy() float64
+field Rect.X0 float64
+field Rect.X1 float64
+field Rect.Y0 float64
+field Rect.Y1 float64
+type Ref struct
+field Ref.Gen uint16
+field Ref.Num uint32
+func (r Ref) String() string
+type Size struct
+field Size.Height float64
+func (s Size) Landscape() Size
+field Size.Width float64
+type StandardFont string
+type Stream struct
+field Stream.Dict Dict
+field Stream.Ref Ref
+type StreamInfo struct
+field StreamInfo.Stages []FilterStage
+field StreamInfo.Stored int64
+type String string
+type UnsupportedFilterError struct
+func (e *UnsupportedFilterError) Error() string
+field UnsupportedFilterError.Filter Name
+func (e *UnsupportedFilterError) Is(target error) bool
+type Writer struct
+func (w *Writer) AddFont(sf *sfnt.Font) (*Font, error)
+func (w *Writer) AddOutline(title string, dest Dest) *OutlineItem
+func (w *Writer) Close() error
+func (w *Writer) Image(img image.Image) (*Image, error)
+func (w *Writer) JPEG(data []byte) (*Image, error)
+func (w *Writer) LoadFont(data []byte) (*Font, error)
+func (w *Writer) NewPage(size Size) *Canvas
+func (w *Writer) PageCount() int
+func (w *Writer) StandardFont(name StandardFont) *Font
+type WriterOptions struct
+field WriterOptions.Info Info
+field WriterOptions.NoCompress bool
+field WriterOptions.XMP []byte
+
+== radlib/doc/rtf
+var ErrFormat = errors.New("rtf: not an RTF document")
+var ErrTooLarge = errors.New("rtf: document too large")
+func Read(r io.Reader, opt *Options) (*docx.Document, error)
+func ReadFile(name string, opt *Options) (*docx.Document, error)
+type Options struct
+field Options.MaxSize int64
+field Options.NoImages bool
+
+== radlib/doc/xlsx
+const AlignCenter Align
+const AlignDefault Align
+const AlignLeft Align
+const AlignRight Align
+const Bool CellType
+const Empty CellType
+const Error CellType
+const Icons3Arrows IconSetType = "3Arrows"
+const Icons3ArrowsGray IconSetType = "3ArrowsGray"
+const Icons3Flags IconSetType = "3Flags"
+const Icons3Signs IconSetType = "3Signs"
+const Icons3Symbols IconSetType = "3Symbols"
+const Icons3Symbols2 IconSetType = "3Symbols2"
+const Icons3TrafficLights1 IconSetType = "3TrafficLights1"
+const Icons3TrafficLights2 IconSetType = "3TrafficLights2"
+const Icons4Arrows IconSetType = "4Arrows"
+const Icons4ArrowsGray IconSetType = "4ArrowsGray"
+const Icons4Rating IconSetType = "4Rating"
+const Icons4RedToBlack IconSetType = "4RedToBlack"
+const Icons4TrafficLights IconSetType = "4TrafficLights"
+const Icons5Arrows IconSetType = "5Arrows"
+const Icons5ArrowsGray IconSetType = "5ArrowsGray"
+const Icons5Quarters IconSetType = "5Quarters"
+const Icons5Rating IconSetType = "5Rating"
+const MaxCols = 1 << 14
+const MaxReadAllCells = 1 << 24
+const MaxRows = 1 << 20
+const Number CellType
+const PeriodLast7Days TimePeriod = "last7Days"
+const PeriodLastMonth TimePeriod = "lastMonth"
+const PeriodLastWeek TimePeriod = "lastWeek"
+const PeriodNextMonth TimePeriod = "nextMonth"
+const PeriodNextWeek TimePeriod = "nextWeek"
+const PeriodThisMonth TimePeriod = "thisMonth"
+const PeriodThisWeek TimePeriod = "thisWeek"
+const PeriodToday TimePeriod = "today"
+const PeriodTomorrow TimePeriod = "tomorrow"
+const PeriodYesterday TimePeriod = "yesterday"
+const RuleAboveAverage RuleType = "aboveAverage"
+const RuleBeginsWith RuleType = "beginsWith"
+const RuleCellIs RuleType = "cellIs"
+const RuleColorScale RuleType = "colorScale"
+const RuleContainsBlanks RuleType = "containsBlanks"
+const RuleContainsErrors RuleType = "containsErrors"
+const RuleContainsText RuleType = "containsText"
+const RuleDataBar RuleType = "dataBar"
+const RuleDuplicateValues RuleType = "duplicateValues"
+const RuleEndsWith RuleType = "endsWith"
+const RuleExpression RuleType = "expression"
+const RuleIconSet RuleType = "iconSet"
+const RuleNotContainsBlanks RuleType = "notContainsBlanks"
+const RuleNotContainsErrors RuleType = "notContainsErrors"
+const RuleNotContainsText RuleType = "notContainsText"
+const RuleTimePeriod RuleType = "timePeriod"
+const RuleTop10 RuleType = "top10"
+const RuleUniqueValues RuleType = "uniqueValues"
+const String CellType
+var ErrClosed = errors.New("xlsx: writer closed")
+var ErrFormat = errors.New("xlsx: not a valid workbook")
+var ErrTooLarge = errors.New("xlsx: sheet or cell data too large")
+var ErrTooManyRules = errs.Kind("xlsx: too many rules", ErrTooLarge)
+func CellName(col, row int) string
+func ColumnName(col int) string
+func FormatNumber(v float64, code string, date1904 bool) string
+func NewWriter(w io.Writer, opt *WriterOptions) *Writer
+func Open(r io.ReaderAt, size int64, opt *Options) (*Workbook, error)
+func OpenFile(name string, opt *Options) (*Workbook, error)
+func ParseCell(name string) (col, row int, err error)
+func ParseRange(s string) (Range, error)
+func SerialTime(serial float64, date1904 bool) time.Time
+func TimeSerial(t time.Time) float64
+type Align int
+type Anchor struct
+field Anchor.Absolute bool
+field Anchor.From Marker
+field Anchor.Height float64
+field Anchor.To *Marker
+field Anchor.Width float64
+type Cell struct
+func (c Cell) Bool() bool
+field Cell.Col int
+func (c Cell) Float() (float64, bool)
+field Cell.Format string
+field Cell.Formula string
+func (c Cell) IsDate() bool
+func (c Cell) Name() string
+field Cell.Row int
+func (c Cell) String() string
+func (c Cell) Time() (time.Time, bool)
+field Cell.Type CellType
+field Cell.Value string
+type CellImage struct
+field CellImage.AltText string
+field CellImage.Col int
+field CellImage.ContentType string
+field CellImage.Data []byte
+field CellImage.Row int
+type CellType int
+type ColorStop struct
+field ColorStop.At Threshold
+field ColorStop.Color color.Color
+type Comment struct
+field Comment.Author string
+field Comment.Col int
+field Comment.Row int
+field Comment.Text string
+type ConditionalFormat struct
+field ConditionalFormat.Ranges []Range
+field ConditionalFormat.Rules []Rule
+type DataBar struct
+field DataBar.Color color.Color
+field DataBar.HideValue bool
+field DataBar.Max Threshold
+field DataBar.Min Threshold
+type ErrorStyle string
+type Formula string
+type IconSet struct
+field IconSet.HideValue bool
+field IconSet.Reverse bool
+field IconSet.Set IconSetType
+field IconSet.Stops []IconStop
+type IconSetType string
+type IconStop struct
+field IconStop.At Threshold
+field IconStop.Strict bool
+type Image struct
+field Image.AltText string
+field Image.Anchor Anchor
+field Image.ContentType string
+field Image.Data []byte
+field Image.Name string
+type Link struct
+field Link.Text string
+field Link.URL string
+type Marker struct
+field Marker.Col int
+field Marker.DX float64
+field Marker.DY float64
+field Marker.Row int
+type Operator string
+type Options struct
+field Options.MaxPartSize int64
+field Options.MaxTotalSize int64  (experimental)
+field Options.NoImages bool
+type Post struct
+field Post.Author string
+field Post.Date time.Time
+field Post.Text string
+type Range struct
+func (r Range) Contains(col, row int) bool
+field Range.FromCol int
+field Range.FromRow int
+func (r Range) String() string
+field Range.ToCol int
+field Range.ToRow int
+type Row struct
+field Row.Cells []Cell
+field Row.Index int
+func (r Row) Strings() []string
+type Rows struct
+func (r *Rows) Close() error
+func (r *Rows) Err() error
+func (r *Rows) Merged() []Range
+func (r *Rows) Next() bool
+func (r *Rows) Row() Row
+type Rule struct
+field Rule.Bar *DataBar
+field Rule.Below bool
+field Rule.Bottom bool
+field Rule.EqualAverage bool
+field Rule.Formulas []string
+field Rule.Icons *IconSet
+field Rule.Operator Operator
+field Rule.Percent bool
+field Rule.Period TimePeriod
+field Rule.Priority int
+field Rule.Rank int
+field Rule.Scale []ColorStop
+field Rule.StdDev int
+field Rule.StopIfTrue bool
+field Rule.Style *Style
+field Rule.Text string
+field Rule.Type RuleType
+type RuleType string
+type Sheet struct
+func (s *Sheet) CellImages() ([]CellImage, error)
+func (s *Sheet) Comments() ([]Comment, error)
+func (s *Sheet) ConditionalFormats() ([]ConditionalFormat, error)
+field Sheet.Hidden bool
+func (s *Sheet) Images() ([]Image, error)
+field Sheet.Name string
+func (s *Sheet) ReadAll() ([][]string, error)
+func (s *Sheet) Rows() (*Rows, error)
+func (s *Sheet) Threads() ([]Thread, error)
+func (s *Sheet) Validations() ([]Validation, error)
+type SheetWriter struct
+func (s *SheetWriter) AddComment(c Comment) error
+func (s *SheetWriter) AddConditionalFormat(cf ConditionalFormat) error
+func (s *SheetWriter) AddImage(img Image) error
+func (s *SheetWriter) AddThread(t Thread) error
+func (s *SheetWriter) AddValidation(v Validation) error
+func (s *SheetWriter) AutoFilter(r Range)
+func (s *SheetWriter) AutoFit()
+func (s *SheetWriter) FreezePanes(rows, cols int)
+func (s *SheetWriter) Hide()
+func (s *SheetWriter) Merge(r Range)
+func (s *SheetWriter) Name() string
+func (s *SheetWriter) NextRow() int
+func (s *SheetWriter) SetColWidth(col int, width float64)
+func (s *SheetWriter) SkipRows(n int)
+func (s *SheetWriter) WriteRow(values ...any) error
+func (s *SheetWriter) WriteStyledRow(style *Style, values ...any) error
+type Style struct
+field Style.Align Align
+field Style.Bold bool
+field Style.Border color.Color
+field Style.Color color.Color
+field Style.Fill color.Color
+field Style.FontName string
+field Style.FontSize float64
+field Style.Italic bool
+field Style.NumFormat string
+field Style.Strike bool
+field Style.Underline bool
+field Style.Wrap bool
+type Styled struct
+field Styled.Style *Style
+field Styled.Value any
+type Thread struct
+field Thread.Col int
+field Thread.Done bool
+field Thread.Posts []Post
+field Thread.Row int
+type Threshold struct
+field Threshold.Type ThresholdType
+field Threshold.Value string
+type ThresholdType string
+type TimePeriod string
+type Validation struct
+field Validation.AllowBlank bool
+field Validation.Error string
+field Validation.ErrorStyle ErrorStyle
+field Validation.ErrorTitle string
+field Validation.Formula1 string
+field Validation.Formula2 string
+field Validation.List []string
+field Validation.NoDropdown bool
+field Validation.NoErrorMessage bool  (experimental)
+field Validation.NoInputMessage bool  (experimental)
+field Validation.Operator Operator
+field Validation.Prompt string
+field Validation.PromptTitle string
+field Validation.Ranges []Range
+field Validation.Type ValidationType
+type ValidationType string
+type Workbook struct
+func (wb *Workbook) Close() error
+field Workbook.Date1904 bool
+func (wb *Workbook) Sheet(name string) *Sheet
+field Workbook.Sheets []*Sheet
+type Writer struct
+func (w *Writer) Close() error
+func (w *Writer) NewSheet(name string) (*SheetWriter, error)
+type WriterOptions struct
+field WriterOptions.Author string
+field WriterOptions.Created time.Time
+field WriterOptions.Title string

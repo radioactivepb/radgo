@@ -17,6 +17,13 @@ type Program struct {
 	// GUI links it for Windows without a console window
 	// (ExeOptions.GUI). The zero value makes a command-line program.
 	GUI bool
+	// Dir is the folder of the module Main belongs to, as
+	// ExeOptions.Dir. Empty means AppSpec.Build.Dir, and "." the project
+	// root. The check steps of App do not vet or test a module of its
+	// own: add such steps with VetOptions.Dir and TestOptions.Dir.
+	//
+	// Experimental: new in 1.4.
+	Dir string
 }
 
 // checkPrograms panics unless each of steps is an Exe step whose program

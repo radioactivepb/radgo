@@ -1,0 +1,651 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radlib/auth/homekit (experimental)
+var AirPlayEvents
+var Control
+var ErrAuth = errors.New("homekit: wrong PIN or not paired")
+var ErrBusy = fmt.Errorf("%w: it is busy", ErrRefused)
+var ErrProtocol = errors.New("homekit: invalid message")
+var ErrRefused = errors.New("homekit: the accessory refused to pair")
+var ErrTooManyPeers = fmt.Errorf("%w: it has too many pairings", ErrRefused)
+var ErrTooManyTries = fmt.Errorf("%w: too many tries", ErrRefused)
+var ErrUnavailable
+func NewIdentity(id string) *Identity
+func Setup(ctx context.Context, post Exchange, pin string, id *Identity) (*Peer, error)
+func SetupTransient(ctx context.Context, post Exchange) (*Session, error)
+func Verify(ctx context.Context, post Exchange, id *Identity, peer *Peer) (*Session, error)
+type Channel struct
+field Channel.Read string
+field Channel.Salt string
+field Channel.Write string
+type Conn struct
+func (c *Conn) Close() error
+func (c *Conn) LocalAddr() net.Addr
+func (c *Conn) Read(p []byte) (int, error)
+func (c *Conn) RemoteAddr() net.Addr
+func (c *Conn) SetDeadline(t time.Time) error
+func (c *Conn) SetReadDeadline(t time.Time) error
+func (c *Conn) SetWriteDeadline(t time.Time) error
+func (c *Conn) Write(p []byte) (n int, err error)
+type Exchange func(ctx context.Context, message []byte) (answer []byte, err error)
+type Identity struct
+func (id Identity) Format(f fmt.State, _ rune)
+field Identity.ID string
+field Identity.Key ed25519.PrivateKey
+type Peer struct
+field Peer.ID string
+field Peer.Key ed25519.PublicKey
+type Session struct
+func (s *Session) Conn(c net.Conn, ch Channel) *Conn
+func (s *Session) Format(f fmt.State, _ rune)
+func (s *Session) Key(salt, info string) []byte
+func (s *Session) Transient() bool
+
+== radlib/auth/jose
+const A128CBC_HS256 = "A128CBC-HS256"
+const A128GCM = "A128GCM"
+const A128GCMKW = "A128GCMKW"
+const A128KW = "A128KW"
+const A192CBC_HS384 = "A192CBC-HS384"
+const A192GCM = "A192GCM"
+const A192GCMKW = "A192GCMKW"
+const A192KW = "A192KW"
+const A256CBC_HS512 = "A256CBC-HS512"
+const A256GCM = "A256GCM"
+const A256GCMKW = "A256GCMKW"
+const A256KW = "A256KW"
+const DefaultMaxCandidateKeys = 16
+const DefaultMaxDecompressed = 16 << 20
+const DefaultMaxPBES2Count = 1200000
+const DefaultMaxPBES2Total = 2 * DefaultMaxPBES2Count
+const DefaultMaxRecipients = 16
+const DefaultMaxSignatures = 16
+const DefaultPBES2Count = 600000
+const Direct = "dir"
+const ECDH_ES = "ECDH-ES"
+const ECDH_ES_A128KW = "ECDH-ES+A128KW"
+const ECDH_ES_A192KW = "ECDH-ES+A192KW"
+const ECDH_ES_A256KW = "ECDH-ES+A256KW"
+const ES256 = "ES256"
+const ES384 = "ES384"
+const ES512 = "ES512"
+const Ed25519 = "Ed25519"
+const EdDSA = "EdDSA"
+const HS256 = "HS256"
+const HS384 = "HS384"
+const HS512 = "HS512"
+const MinRSABits = 2048
+const PBES2_HS256_A128 = "PBES2-HS256+A128KW"
+const PBES2_HS384_A192 = "PBES2-HS384+A192KW"
+const PBES2_HS512_A256 = "PBES2-HS512+A256KW"
+const PS256 = "PS256"
+const PS384 = "PS384"
+const PS512 = "PS512"
+const RS256 = "RS256"
+const RS384 = "RS384"
+const RS512 = "RS512"
+const RSA1_5 = "RSA1_5"
+const RSA_OAEP = "RSA-OAEP"
+const RSA_OAEP_256 = "RSA-OAEP-256"
+const RSA_OAEP_384 = "RSA-OAEP-384"
+const RSA_OAEP_512 = "RSA-OAEP-512"
+var ErrTooLarge = errors.New("jose: too large")
+var ErrUnsupportedKey = errors.New("jose: unsupported key")
+var ErrVerification = errors.New("jose: verification failed")
+func DecryptCompact(token string, key any, opts *DecryptOptions) ([]byte, *Header, error)
+func DecryptCompactContext(ctx context.Context, token string, key any, opts *DecryptOptions) ([]byte, *Header, error)
+func Encrypt(plaintext []byte, opts *EncryptOptions, recipients ...Recipient) (*JWE, error)
+func EncryptCompact(plaintext []byte, alg, enc string, key any, protected *Header) (string, error)
+func NewKey(key any) (*Key, error)
+func ParseJWE(data []byte) (*JWE, error)
+func ParseJWS(data []byte) (*JWS, error)
+func ParseKey(data []byte) (*Key, error)
+func ParseKeySet(data []byte) (*KeySet, int, error)
+func Sign(payload []byte, opts *SignOptions, signers ...Signer) (*JWS, error)
+func SignCompact(payload []byte, alg string, key any, protected *Header) (string, error)
+func VerifyCompact(token string, key any, algorithms ...string) ([]byte, *Header, error)
+func VerifyCompactContext(ctx context.Context, token string, key any, algorithms ...string) ([]byte, *Header, error)
+type DecryptOptions struct
+field DecryptOptions.ContentEncryption []string
+field DecryptOptions.Critical []string
+field DecryptOptions.KeyAlgorithms []string
+field DecryptOptions.MaxCandidateKeys int
+field DecryptOptions.MaxDecompressed int64
+field DecryptOptions.MaxPBES2Count int
+field DecryptOptions.MaxPBES2Total int
+field DecryptOptions.MaxRecipients int
+type EncryptOptions struct
+field EncryptOptions.AAD []byte
+field EncryptOptions.Compress bool
+field EncryptOptions.Encryption string
+field EncryptOptions.Protected *Header
+field EncryptOptions.Rand io.Reader
+field EncryptOptions.Unprotected *Header
+type Header struct
+field Header.APU []byte
+field Header.APV []byte
+field Header.Algorithm string
+field Header.B64 *bool
+field Header.Compression string
+field Header.ContentType string
+field Header.Critical []string
+field Header.EPK *Key
+field Header.Encryption string
+field Header.Extra map[string]json.RawMessage
+func (h *Header) Get(name string, v any) error
+field Header.IV []byte
+field Header.JWK *Key
+field Header.JWKSetURL string
+field Header.KeyID string
+field Header.P2C int
+field Header.P2S []byte
+func (h *Header) Set(name string, v any) error
+field Header.Tag []byte
+field Header.Type string
+field Header.X5C []*x509.Certificate
+field Header.X5T []byte
+field Header.X5TS256 []byte
+field Header.X5U string
+type JWE struct
+func (j *JWE) Compact() (string, error)
+func (j *JWE) Decrypt(key any, opts *DecryptOptions) ([]byte, *Header, error)
+func (j *JWE) DecryptContext(ctx context.Context, key any, opts *DecryptOptions) ([]byte, *Header, error)
+func (j *JWE) FlattenedJSON() ([]byte, error)
+func (j *JWE) Header(i int) *Header
+func (j *JWE) MarshalJSON() ([]byte, error)
+field JWE.Protected *Header
+field JWE.Recipients []JWERecipient
+field JWE.Unprotected *Header
+type JWERecipient struct
+field JWERecipient.Header *Header
+type JWS struct
+func (j *JWS) Compact() (string, error)
+func (j *JWS) FlattenedJSON() ([]byte, error)
+func (j *JWS) MarshalJSON() ([]byte, error)
+field JWS.Signatures []Signature
+func (j *JWS) UnverifiedPayload() []byte
+func (j *JWS) Verify(key any, opts *VerifyOptions) ([]byte, *Signature, error)
+func (j *JWS) VerifyContext(ctx context.Context, key any, opts *VerifyOptions) ([]byte, *Signature, error)
+type Key struct
+field Key.Algorithm string
+field Key.Extra map[string]json.RawMessage
+func (k *Key) IsPrivate() bool
+field Key.Key any
+field Key.KeyID string
+field Key.KeyOps []string
+func (k *Key) MarshalJSON() ([]byte, error)
+func (k *Key) Public() *Key
+func (k *Key) Thumbprint(h crypto.Hash) ([]byte, error)
+func (k *Key) ThumbprintURI() (string, error)
+func (k *Key) Type() string
+func (k *Key) UnmarshalJSON(data []byte) error
+field Key.Use string
+field Key.X5C []*x509.Certificate
+field Key.X5T []byte
+field Key.X5TS256 []byte
+field Key.X5U string
+type KeyFunc func(h *Header) (any, error)
+type KeyFuncContext func(ctx context.Context, h *Header) (any, error)
+type KeySet struct
+field KeySet.Keys []*Key
+func (s *KeySet) LookupKeyID(kid string) []*Key
+func (s *KeySet) MarshalJSON() ([]byte, error)
+func (s *KeySet) Public() *KeySet
+func (s *KeySet) UnmarshalJSON(data []byte) error
+type Recipient struct
+field Recipient.Algorithm string
+field Recipient.Header *Header
+field Recipient.Key any
+field Recipient.PBES2Count int
+type SignOptions struct
+field SignOptions.Detached bool
+field SignOptions.Rand io.Reader
+field SignOptions.Unencoded bool
+type Signature struct
+func (s *Signature) Header() *Header
+field Signature.Protected *Header
+field Signature.Unprotected *Header
+type Signer struct
+field Signer.Algorithm string
+field Signer.Key any
+field Signer.Protected *Header
+field Signer.Unprotected *Header
+type VerifyOptions struct
+field VerifyOptions.Algorithms []string
+field VerifyOptions.Critical []string
+field VerifyOptions.MaxCandidateKeys int
+field VerifyOptions.MaxSignatures int
+field VerifyOptions.Payload []byte
+
+== radlib/auth/jwt
+var ErrAudience = errors.New("jwt: token is not for this audience")
+var ErrExpired = errors.New("jwt: token has expired")
+var ErrIssuedInFuture = errors.New("jwt: token was issued in the future")
+var ErrIssuer = errors.New("jwt: unexpected issuer")
+var ErrMissingClaim = errors.New("jwt: required claim missing")
+var ErrNotYetValid = errors.New("jwt: token is not valid yet")
+var ErrSubject = errors.New("jwt: unexpected subject")
+var ErrTooOld = errors.New("jwt: token is older than the maximum age")
+var ErrType = errors.New("jwt: unexpected token type")
+func NewNumericDate(t time.Time) *NumericDate
+func ParseUnverified(token string, dst any) (*jose.Header, error)
+func Sign(claims any, alg string, key any, opts *SignOptions) (string, error)
+func SignAndEncrypt(claims any, alg string, signKey any, sopts *SignOptions, e EncryptOptions) (string, error)
+type Audience []string
+func (a Audience) Contains(aud string) bool
+func (a Audience) MarshalJSON() ([]byte, error)
+func (a *Audience) UnmarshalJSON(b []byte) error
+type Claims struct
+field Claims.Audience Audience
+field Claims.ExpiresAt *NumericDate
+field Claims.ID string
+field Claims.IssuedAt *NumericDate
+field Claims.Issuer string
+field Claims.NotBefore *NumericDate
+field Claims.Subject string
+type EncryptOptions struct
+field EncryptOptions.Algorithm string
+field EncryptOptions.Encryption string
+field EncryptOptions.Key any
+type NumericDate struct
+func (d NumericDate) MarshalJSON() ([]byte, error)
+embedded NumericDate.Time time.Time
+func (d *NumericDate) UnmarshalJSON(b []byte) error
+type Parser struct
+field Parser.Algorithms []string
+field Parser.AllowEncryptedOnly bool
+field Parser.Audience string
+field Parser.ContentEncryption []string
+field Parser.DecryptionKey any
+field Parser.Issuer string
+field Parser.Key any
+field Parser.KeyAlgorithms []string
+field Parser.Leeway time.Duration
+field Parser.MaxAge time.Duration
+field Parser.Now func() time.Time
+func (p *Parser) Parse(token string, dst any) (*Token, error)
+func (p *Parser) ParseContext(ctx context.Context, token string, dst any) (*Token, error)
+field Parser.RequireExpiry bool
+field Parser.Required []string
+field Parser.Subject string
+field Parser.Type string
+type SignOptions struct
+field SignOptions.Header *jose.Header
+field SignOptions.Type string
+type Token struct
+field Token.Claims Claims
+field Token.EncryptionHeader *jose.Header
+field Token.Header *jose.Header
+field Token.Raw json.RawMessage
+
+== radlib/auth/oauth2
+const AuthStyleAuto AuthStyle
+const AuthStyleHeader AuthStyle
+const AuthStyleParams AuthStyle
+var ErrInsecureAuth
+var ErrNoRefreshToken = errors.New("oauth2: no refresh token")
+var ErrStateMismatch = errors.New("oauth2: state mismatch in redirect")
+var HTTPClientKey ctxKey
+func FetchMetadata(ctx context.Context, client *http.Client, issuer, wellKnown string) (*ServerMetadata, error)  (experimental)
+func GenerateState() string
+func GenerateVerifier() string
+func NewClient(ctx context.Context, src TokenSource) *http.Client
+func NewLoopback(state string, opt *LoopbackOptions) (*Loopback, error)
+func ParseRedirect(u *url.URL, state, issuer string) (string, error)  (experimental)
+func S256Challenge(verifier string) string
+func S256ChallengeOption(verifier string) AuthCodeOption
+func SetParam(key, value string) AuthCodeOption
+func StaticSource(tok *Token) TokenSource
+func VerifierOption(verifier string) AuthCodeOption
+type AuthCodeOption func(url.Values)
+type AuthStyle int
+type Config struct
+field Config.AllowInsecureAuth bool
+func (c *Config) AuthCodeURL(state string, opts ...AuthCodeOption) string
+field Config.AuthStyle AuthStyle
+field Config.AuthURL string
+func (c *Config) AuthorizeLoopback(ctx context.Context, open func(authURL string) error, opt *LoopbackOptions, opts ...AuthCodeOption) (*Token, error)
+func (c *Config) Client(ctx context.Context, tok *Token) *http.Client
+func (c *Config) ClientCredentials(ctx context.Context, opts ...AuthCodeOption) (*Token, error)
+func (c *Config) ClientCredentialsSource(opts ...AuthCodeOption) TokenSource
+field Config.ClientID string
+field Config.ClientSecret string
+func (c *Config) DeviceAccessToken(ctx context.Context, da *DeviceAuth, opts ...AuthCodeOption) (*Token, error)
+func (c *Config) DeviceAuth(ctx context.Context, opts ...AuthCodeOption) (*DeviceAuth, error)
+field Config.DeviceAuthURL string
+func (c *Config) Exchange(ctx context.Context, code string, opts ...AuthCodeOption) (*Token, error)
+field Config.HTTPClient *http.Client
+func (c *Config) Introspect(ctx context.Context, token, hint string) (*Introspection, error)
+field Config.IntrospectURL string
+field Config.Issuer string
+func (c *Config) PasswordCredentials(ctx context.Context, username, password string, opts ...AuthCodeOption) (*Token, error)  (experimental)
+field Config.RedirectURL string
+func (c *Config) Refresh(ctx context.Context, refreshToken string, opts ...AuthCodeOption) (*Token, error)
+field Config.RequireIssuer bool
+func (c *Config) Revoke(ctx context.Context, token, hint string) error
+field Config.RevokeURL string
+field Config.Scopes []string
+func (c *Config) TokenSource(tok *Token) *RefreshingSource
+field Config.TokenURL string
+type DeviceAuth struct
+field DeviceAuth.DeviceCode string
+field DeviceAuth.Expiry time.Time
+field DeviceAuth.Interval time.Duration
+field DeviceAuth.UserCode string
+field DeviceAuth.VerificationURI string
+field DeviceAuth.VerificationURIComplete string
+type Error struct
+field Error.Body []byte
+field Error.Code string
+field Error.Description string
+func (e *Error) Error() string
+field Error.StatusCode int
+field Error.URI string
+type Introspection struct
+field Introspection.Active bool
+field Introspection.Audience []string
+field Introspection.ClientID string
+field Introspection.Expiry time.Time
+field Introspection.ID string
+field Introspection.IssuedAt time.Time
+field Introspection.Issuer string
+field Introspection.NotBefore time.Time
+field Introspection.Raw map[string]any
+field Introspection.Scope string
+field Introspection.Subject string
+field Introspection.TokenType string
+field Introspection.Username string
+type Loopback struct
+func (l *Loopback) Close() error
+field Loopback.FailureHTML string  (experimental)
+field Loopback.RedirectURL string
+field Loopback.SuccessHTML string  (experimental)
+func (l *Loopback) Wait(ctx context.Context) (string, error)
+type LoopbackOptions struct
+field LoopbackOptions.Issuer string
+field LoopbackOptions.RequireIssuer bool
+type RefreshingSource struct
+func (s *RefreshingSource) ForceRefresh(ctx context.Context) (*Token, error)
+field RefreshingSource.OnRefresh func(*Token)  (experimental)
+func (s *RefreshingSource) Token(ctx context.Context) (*Token, error)
+type ServerMetadata struct
+field ServerMetadata.AuthorizationEndpoint string
+field ServerMetadata.AuthorizationResponseIssParameterSupported bool
+field ServerMetadata.CodeChallengeMethodsSupported []string
+func (m *ServerMetadata) Config(clientID, clientSecret, redirectURL string, scopes ...string) *Config
+field ServerMetadata.DeviceAuthorizationEndpoint string
+field ServerMetadata.GrantTypesSupported []string
+field ServerMetadata.IntrospectionEndpoint string
+field ServerMetadata.Issuer string
+field ServerMetadata.JWKSURI string
+field ServerMetadata.PushedAuthorizationRequestEndpoint string
+field ServerMetadata.Raw map[string]json.RawMessage
+field ServerMetadata.RegistrationEndpoint string
+field ServerMetadata.ResponseTypesSupported []string
+field ServerMetadata.RevocationEndpoint string
+field ServerMetadata.ScopesSupported []string
+field ServerMetadata.TokenEndpoint string
+field ServerMetadata.TokenEndpointAuthMethodsSupported []string
+type Token struct
+field Token.AccessToken string
+field Token.Expiry time.Time
+field Token.Extra map[string]any
+field Token.IDToken string
+field Token.RefreshToken string
+field Token.Scope string
+func (t *Token) SetAuthHeader(r *http.Request)
+field Token.TokenType string
+func (t *Token) Type() string
+func (t *Token) Valid() bool
+type TokenSource interface
+method TokenSource.Token(ctx context.Context) (*Token, error)
+type Transport struct
+field Transport.Base http.RoundTripper
+func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error)
+field Transport.Source TokenSource
+
+== radlib/auth/oidc
+const DefaultFetchTimeout = 30 * time.Second
+func Discover(ctx context.Context, issuer string) (*Provider, error)  (experimental)
+func HalfHash(alg, value string) (string, error)
+func MaxAgeOption(d time.Duration) oauth2.AuthCodeOption
+func NewRemoteKeySet(jwksURL string, client *http.Client) *RemoteKeySet
+func NonceOption(nonce string) oauth2.AuthCodeOption
+func StaticKeySet(set *jose.KeySet) *RemoteKeySet
+type EndSessionOptions struct
+field EndSessionOptions.ClientID string
+field EndSessionOptions.IDTokenHint string
+field EndSessionOptions.PostLogoutRedirectURL string
+field EndSessionOptions.State string
+type IDToken struct
+field IDToken.ACR string
+field IDToken.AMR []string
+field IDToken.AccessTokenHash string
+field IDToken.Audience []string
+field IDToken.AuthTime time.Time
+field IDToken.AuthorizedParty string
+func (t *IDToken) Claims(v any) error
+field IDToken.CodeHash string
+field IDToken.Expiry time.Time
+field IDToken.IssuedAt time.Time
+field IDToken.Issuer string
+field IDToken.Nonce string
+field IDToken.SigningAlgorithm string
+field IDToken.Subject string
+func (t *IDToken) VerifyAccessToken(accessToken string) error
+func (t *IDToken) VerifyCode(code string) error
+func (t *IDToken) VerifyNonce(nonce string) error
+type Provider struct
+field Provider.AllowInsecureAuth bool
+field Provider.ClaimsSupported []string
+field Provider.EndSessionEndpoint string
+func (p *Provider) EndSessionURL(opt *EndSessionOptions) (string, error)
+field Provider.IDTokenSigningAlgValuesSupported []string
+field Provider.Keys *RemoteKeySet
+func (p *Provider) OAuth2Config(clientID, clientSecret, redirectURL string, scopes ...string) *oauth2.Config
+embedded Provider.ServerMetadata oauth2.ServerMetadata
+func (p *Provider) UserInfo(ctx context.Context, src oauth2.TokenSource, idt *IDToken) (*UserInfo, error)
+field Provider.UserInfoEndpoint string
+func (p *Provider) Verifier(clientID string) *Verifier
+type RemoteKeySet struct
+field RemoteKeySet.Client *http.Client
+func (r *RemoteKeySet) KeySet(ctx context.Context) (*jose.KeySet, error)
+field RemoteKeySet.MaxAge time.Duration
+field RemoteKeySet.MinRefresh time.Duration
+field RemoteKeySet.URL string
+type UserInfo struct
+func (u *UserInfo) Claims(v any) error
+field UserInfo.Email string
+field UserInfo.EmailVerified bool
+field UserInfo.Name string
+field UserInfo.Picture string
+field UserInfo.Subject string
+type Verifier struct
+field Verifier.Algorithms []string
+field Verifier.AuthorizedParties []string
+field Verifier.ClientID string
+field Verifier.Issuer string
+field Verifier.Keys *RemoteKeySet
+field Verifier.Leeway time.Duration
+field Verifier.MaxAge time.Duration
+field Verifier.Now func() time.Time
+field Verifier.SkipClientIDCheck bool
+func (v *Verifier) Verify(ctx context.Context, rawIDToken string) (*IDToken, error)  (experimental)
+
+== radlib/auth/sasl
+const CRAMMD5 = "CRAM-MD5"
+const Login = "LOGIN"
+const OAuthBearer = "OAUTHBEARER"
+const Plain = "PLAIN"
+const XOAuth2 = "XOAUTH2"
+var ErrInvalidCredentials = errors.New("sasl: invalid credentials for the mechanism")
+var ErrUnexpectedChallenge = errors.New("sasl: unexpected server challenge")
+var ErrUnsupported error = unsupportedError{}
+func Choose(offered []string, c Credentials, encrypted bool) string  (experimental)
+func NewClient(mech string, c Credentials) (*Client, error)
+type Client struct
+func (c *Client) Next(challenge []byte) (response []byte, err error)
+func (c *Client) Start() (mech string, ir []byte, err error)
+type Credentials struct
+field Credentials.Authzid string
+field Credentials.Host string
+field Credentials.Password string
+field Credentials.Port int
+field Credentials.Token string
+field Credentials.Username string
+
+== radlib/auth/webauthn
+const AttestationAnonCA = "anonca"
+const AttestationAttCA = "attca"
+const AttestationBasic = "basic"
+const AttestationNone = "none"
+const AttestationSelf = "self"
+const FlagAttestedData = 0x40
+const FlagBackupEligible = 0x08
+const FlagBackupState = 0x10
+const FlagExtensions = 0x80
+const FlagUserPresent = 0x01
+const FlagUserVerified = 0x04
+const MaxCredentialIDLength = 1023
+const UVDiscouraged = "discouraged"
+const UVPreferred = "preferred"
+const UVRequired = "required"
+var ErrChallenge = errors.New("webauthn: challenge mismatch")
+var ErrOrigin = errors.New("webauthn: origin not allowed")
+var ErrPossibleClone
+var ErrSessionExpired = errors.New("webauthn: ceremony timed out")
+var ErrUnknownCredential = errors.New("webauthn: unknown credential")
+func ParseAuthenticatorData(b []byte) (*AuthenticatorData, error)
+type AuthenticationResponse struct
+field AuthenticationResponse.AuthenticatorAttachment string
+field AuthenticationResponse.ClientExtensionResults map[string]any
+field AuthenticationResponse.ID string
+field AuthenticationResponse.RawID Bytes
+field AuthenticationResponse.Response struct { ClientDataJSON Bytes `json:"clientDataJSON"` AuthenticatorData Bytes `json:"authenticatorData"` Signature Bytes `json:"signature"` UserHandle Bytes `json:"userHandle,omitempty"` }
+field AuthenticationResponse.Type string
+type AuthenticatorData struct
+field AuthenticatorData.AAGUID []byte
+func (a *AuthenticatorData) BackedUp() bool
+func (a *AuthenticatorData) BackupEligible() bool
+field AuthenticatorData.CredentialID []byte
+field AuthenticatorData.Extensions cbor.RawMessage
+field AuthenticatorData.Flags byte
+field AuthenticatorData.Key *cose.Key
+field AuthenticatorData.PublicKey []byte
+field AuthenticatorData.RPIDHash [32]byte
+field AuthenticatorData.Raw []byte
+field AuthenticatorData.SignCount uint32
+func (a *AuthenticatorData) UserPresent() bool
+func (a *AuthenticatorData) UserVerified() bool
+type AuthenticatorSelection struct
+field AuthenticatorSelection.AuthenticatorAttachment string
+field AuthenticatorSelection.RequireResidentKey bool
+field AuthenticatorSelection.ResidentKey string
+field AuthenticatorSelection.UserVerification string
+type Bytes []byte
+func (b Bytes) MarshalJSON() ([]byte, error)
+func (b *Bytes) UnmarshalJSON(data []byte) error
+type ClientData struct
+field ClientData.Challenge string
+field ClientData.CrossOrigin bool
+field ClientData.Origin string
+field ClientData.TokenBinding *struct { Status string `json:"status"` ID string `json:"id,omitempty"` }
+field ClientData.TopOrigin string
+field ClientData.Type string
+type CreationOptions struct
+field CreationOptions.Attestation string
+field CreationOptions.AuthenticatorSelection AuthenticatorSelection
+field CreationOptions.Challenge Bytes
+field CreationOptions.ExcludeCredentials []CredentialDescriptor
+field CreationOptions.Extensions map[string]any
+field CreationOptions.Hints []string
+field CreationOptions.PubKeyCredParams []CredentialParameter
+field CreationOptions.RP struct { ID string `json:"id,omitempty"` Name string `json:"name"` }
+field CreationOptions.Timeout int64
+field CreationOptions.User User
+type Credential struct
+field Credential.AAGUID Bytes
+field Credential.Algorithm int
+field Credential.Attachment string
+field Credential.AttestationChain []Bytes
+field Credential.AttestationFormat string
+field Credential.AttestationType string
+field Credential.BackedUp bool
+field Credential.BackupEligible bool
+field Credential.CreatedAt time.Time
+func (c *Credential) Descriptor() CredentialDescriptor
+field Credential.ID Bytes
+field Credential.LastUsedAt time.Time
+field Credential.PublicKey Bytes
+field Credential.SignCount uint32
+field Credential.Transports []string
+field Credential.UserID Bytes
+field Credential.UserVerified bool
+type CredentialDescriptor struct
+field CredentialDescriptor.ID Bytes
+field CredentialDescriptor.Transports []string
+field CredentialDescriptor.Type string
+type CredentialLookup func(credentialID, userHandle []byte) (*Credential, error)
+type CredentialLookupContext func(ctx context.Context, credentialID, userHandle []byte) (*Credential, error)
+type CredentialParameter struct
+field CredentialParameter.Alg int
+field CredentialParameter.Type string
+type LoginOptions struct
+field LoginOptions.Allow []Credential
+field LoginOptions.Extensions map[string]any
+field LoginOptions.Hints []string
+field LoginOptions.UserVerification string
+type RegistrationOptions struct
+field RegistrationOptions.Attachment string
+field RegistrationOptions.Attestation string
+field RegistrationOptions.Exclude []Credential
+field RegistrationOptions.Extensions map[string]any
+field RegistrationOptions.Hints []string
+field RegistrationOptions.ResidentKey string
+field RegistrationOptions.UserVerification string
+type RegistrationResponse struct
+field RegistrationResponse.AuthenticatorAttachment string
+field RegistrationResponse.ClientExtensionResults map[string]any
+field RegistrationResponse.ID string
+field RegistrationResponse.RawID Bytes
+field RegistrationResponse.Response struct { ClientDataJSON Bytes `json:"clientDataJSON"` AttestationObject Bytes `json:"attestationObject"` Transports []string `json:"transports,omitempty"` }
+field RegistrationResponse.Type string
+type RelyingParty struct
+field RelyingParty.Algorithms []int
+field RelyingParty.AllowCrossOrigin bool
+field RelyingParty.AttestationRoots *x509.CertPool
+func (rp *RelyingParty) BeginLogin(opts *LoginOptions) (*RequestOptions, *Session, error)
+func (rp *RelyingParty) BeginRegistration(user User, opts *RegistrationOptions) (*CreationOptions, *Session, error)
+func (rp *RelyingParty) FinishLogin(s *Session, body []byte, lookup CredentialLookup) (*Credential, error)
+func (rp *RelyingParty) FinishLoginContext(ctx context.Context, s *Session, body []byte, lookup CredentialLookupContext) (*Credential, error)
+func (rp *RelyingParty) FinishRegistration(s *Session, body []byte) (*Credential, error)
+field RelyingParty.ID string
+field RelyingParty.Name string
+field RelyingParty.Now func() time.Time
+field RelyingParty.Origins []string
+field RelyingParty.RequireTrustedAttestation bool
+field RelyingParty.Timeout time.Duration
+field RelyingParty.TopOrigins []string
+func (rp *RelyingParty) VerifyAssertion(s *Session, cred *Credential, clientDataJSON, authData, sig []byte) (*Credential, error)
+func (rp *RelyingParty) VerifyRegistration(s *Session, clientDataJSON, attObj []byte) (*Credential, error)
+type RequestOptions struct
+field RequestOptions.AllowCredentials []CredentialDescriptor
+field RequestOptions.Challenge Bytes
+field RequestOptions.Extensions map[string]any
+field RequestOptions.Hints []string
+field RequestOptions.RPID string
+field RequestOptions.Timeout int64
+field RequestOptions.UserVerification string
+type Session struct
+field Session.Algorithms []int
+field Session.AllowCredentials []Bytes
+field Session.Ceremony string
+field Session.Challenge Bytes
+field Session.Expires time.Time
+field Session.UserID Bytes
+field Session.UserVerification string
+type User struct
+field User.DisplayName string
+field User.ID Bytes
+field User.Name string

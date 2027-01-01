@@ -12,7 +12,7 @@ import (
 )
 
 // Of returns a number for the pixels of a frame (a *video.Frame): no other
-// frame of this process has it, and the same frame has another one after its
+// frame of this process has it but one that shares them (Split), and the same frame has another one after its
 // memory was given back.
 var Of func(frame any) uint64
 
@@ -22,6 +22,14 @@ var (
 	Conversion func(frame any) yuv.Conversion
 	Chroma     func(frame any) yuv.Chroma
 )
+
+// Rows returns which rows of each plane a frame shows, where the others have to
+// be made up of them: 1 for the even ones, 2 for the odd ones, 0 for all.
+var Rows func(frame any) int
+
+// Whole returns the frame that has the pixels of one that video.Frame.Split
+// has made, and that SharedOf knows; of other frames it returns themselves.
+var Whole func(frame any) any
 
 // Shared is memory with the planes of luma and of chroma pairs that a graphics
 // card can draw from without a copy.
@@ -62,6 +70,10 @@ var DrawsWith atomic.Pointer[[32]byte]
 // says that it doesn't decode the video. Some then decode on the processor into
 // its textures, so that these can be tested without a video unit.
 var AnyCard bool
+
+// NotKept, if a test has set it, is told why a picture that was to stay on the
+// card goes to ordinary memory. Only the decoders of Windows do so.
+var NotKept atomic.Pointer[func(why string)]
 
 // SharedOf returns the memory of a frame. It reports false for one that is
 // in ordinary memory only. It is nil if the program has no system decoder.

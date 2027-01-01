@@ -191,6 +191,11 @@ var newWindowApp = window.NewAppWithOptions
 // Window.AppID is an error then, and so is a lock that fails for any
 // reason but the platform's lack of support.
 //
+// An app that opens and saves files gives build's Root to a
+// [DocumentController]: it has the File commands, the window title and the
+// "Save changes?" question. docs/desktop-tasks.md in radgo lists, by task,
+// what else a desktop app gets ready-made.
+//
 // Call RunApp from main, as window.NewApp requires on macOS. Apps that
 // need an Access of their own or their own loop use those steps
 // directly: window.NewApp, NewTheme, App.NewWindow, NewRoot and Run or

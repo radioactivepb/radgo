@@ -70,9 +70,12 @@ type Device struct {
 	reader    commands
 	lim       limits
 	free      []*frame
-	flying    []*frame  // in the order they were submitted
-	looked    time.Time // at them, the last time
-	graves    []grave   // likewise
+	flying    []*frame      // in the order they were submitted
+	looked    time.Time     // at them, the last time
+	sent      time.Time     // when the last one was submitted
+	restIn    time.Duration // restAfter, but for tests
+	resting   *time.Timer   // until rest, or nil
+	graves    []grave       // likewise
 	wakers    map[waker]func()
 	released  bool
 
@@ -146,7 +149,7 @@ func Open(o Options) (*Device, error) {
 	if err != nil {
 		return nil, fmt.Errorf("d3d12: %w", err)
 	}
-	d := &Device{info: device.Info{NoHelper: o.NoHelper}, pipelines: map[pipelineKey]object{}, wakers: map[waker]func(){}, live: map[*texture]struct{}{}, lim: cardLimits, log: o.Log, gone: gone}
+	d := &Device{info: device.Info{NoHelper: o.NoHelper}, pipelines: map[pipelineKey]object{}, wakers: map[waker]func(){}, live: map[*texture]struct{}{}, lim: cardLimits, restIn: restAfter, log: o.Log, gone: gone}
 	// Tickets need it for as long as there are any.
 	runtime.AddCleanup(d, func(h win32.Handle) { win32.CloseHandle(h) }, gone)
 	if err = d.open(o); err != nil {
@@ -382,6 +385,9 @@ func (d *Device) Close() {
 		return
 	}
 	d.released = true
+	if d.resting != nil {
+		d.resting.Stop()
+	}
 	if d.screen != nil {
 		d.screen.giveUp()
 	}

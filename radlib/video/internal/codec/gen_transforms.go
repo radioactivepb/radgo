@@ -487,8 +487,8 @@ var transforms = []transform{
 	{"vp9ADST4", "../../vp9/transform.go", "iadst4", 4},
 	{"vp9ADST8", "../../vp9/itx_gen.go", "iadst8", 8},
 	{"vp9ADST16", "../../vp9/itx_gen.go", "iadst16", 16},
-	{"mpeg2Rows", "../../mpeg2/idct.go", "idctRow", 8},
-	{"mpeg2Columns", "../../mpeg2/idct.go", "idctColumn", 8},
+	{"mpeg2Rows", "../mpegdct/mpegdct.go", "idctRow", 8},
+	{"mpeg2Columns", "../mpegdct/mpegdct.go", "idctColumn", 8},
 }
 
 func newCompiler(arm bool, n int) *compiler {

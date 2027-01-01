@@ -34,7 +34,8 @@
 // typed match as a prefix. Index.Search returns hits ranked by BM25,
 // with exactly the scores of SQLite FTS5's bm25() for the same
 // tokenization, and SearchOptions.Weights can make title matches count
-// more than body matches.
+// more than body matches. To put a document whose whole name was typed
+// first, as a search over an API wants, see the example of Index.Search.
 //
 // # Showing results
 //

@@ -1,4 +1,4 @@
-package mpeg2
+package mpegdct
 
 import (
 	"math/rand/v2"
@@ -12,7 +12,7 @@ func TestTransformKernels(t *testing.T) {
 	if !codec.HaveTransforms {
 		t.Skip("no vector code on this processor")
 	}
-	s := new(slice)
+	s := new(Block)
 	for i := range 20000 {
 		size := 2 << (i % 12)
 		var block [64]int32
@@ -27,14 +27,14 @@ func TestTransformKernels(t *testing.T) {
 			got[k] = byte(rand.N(256))
 		}
 		want = got
-		s.block = block
+		s.Coefs = block
 		s.transform(want[:], 16, rows, i&1 != 0)
-		s.block = block
+		s.Coefs = block
 		s.vectorTransform(got[:], 16, rows, i&1 != 0)
 		if got != want {
 			t.Fatalf("run %d: wrong samples for %v", i, block)
 		}
-		if s.block != [64]int32{} {
+		if s.Coefs != [64]int32{} {
 			t.Fatal("coefficients left behind")
 		}
 	}

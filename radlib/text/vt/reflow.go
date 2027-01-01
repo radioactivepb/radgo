@@ -947,7 +947,10 @@ func (s *Screen) reflow(cols, rows int, user []*Pos, top *Pos, more [][]Cell) {
 				for tk < len(pts) && pts[tk].Line <= keepTo {
 					tk++
 				}
-				if redo != 0 && redo != s.cols {
+				if s.answered {
+					redo = cols
+				}
+				if redo != 0 && (redo != s.cols || s.answered) {
 					if !s.unturned(stash, redo, keepFrom, pts[ti:tk]) {
 						stash.rows, stash.cy, stash.cx = rewrap(stash.rows, stash.cy, stash.cx, redo, keepFrom, pts[ti:tk])
 					}

@@ -24,7 +24,8 @@ type Canvas interface {
 
 // Draw draws the picture scaled into dst, under the canvas's transform, clip,
 // opacity and blend mode. Turn the canvas for a video that was filmed upright
-// (media.Track.Rotation). A frame that Check has an error for isn't drawn.
+// (media.Track.Rotation). Of an interlaced frame it draws one of its two
+// pictures, see Frame.Split. A frame that Check has an error for isn't drawn.
 func (f *Frame) Draw(c gfx.Canvas, dst gfx.Rect) {
 	if dst.Empty() || f.check(f.there()) != nil {
 		return
@@ -60,8 +61,8 @@ func (f *Frame) Draw(c gfx.Canvas, dst gfx.Rect) {
 
 var surfaces = sync.Pool{New: func() any { return new(gfx.Surface) }}
 
-// DrawTo fills s with the picture, scaled to its size. It works on several
-// CPU cores at once. A frame that Check has an error for isn't drawn.
+// DrawTo fills s with the picture, scaled to its size, as Draw would. It works
+// on several CPU cores at once. A frame that Check has an error for isn't drawn.
 func (f *Frame) DrawTo(s *gfx.Surface) {
 	f.drawTo(s)
 }
@@ -116,6 +117,7 @@ type drawing struct {
 	plainX, plainC bool // each pixel has a sample of its own
 	conv           yuv.Conversion
 	k              [3][4]int64 // conv.M for sums, see show
+	shown          int         // Frame.rows
 }
 
 // plane is a plane of samples, of which each step-th one counts.
@@ -148,6 +150,7 @@ func (d *drawing) prepare() {
 		}
 		d.planes[i] = q
 	}
+	d.shown = f.rows()
 	d.luma, d.plainX = d.columns(d.p.X, d.planes[0].w)
 	d.chroma, d.plainC = d.columns(d.p.CX, d.planes[1].w)
 	d.conv = f.conversion()
@@ -179,6 +182,7 @@ type worker struct {
 	d    *drawing
 	rows [3][2]mixed
 	sum  [3][]uint32 // of the row, 16 bits after the point
+	made []uint16    // a row that an interlaced frame doesn't have
 }
 
 // mixed is a row of a plane, scaled across: 8 bits after the point.
@@ -281,6 +285,18 @@ func (w *worker) across(i, y int) []uint32 {
 	src := q.pix[y*q.stride:]
 	n := q.w*q.step - q.step + 1 // samples from the first to the last
 	switch {
+	case d.shown != 0 && y&1 != d.shown-1:
+		if cap(w.made) < n {
+			w.made = make([]uint16, max(n, d.planes[0].w))
+		}
+		bits := madeUp(d.f.Format)
+		q.fillRow(w.made[:n], y, bits)
+		scaleRow(r.v, w.made[:n], cols, q.step, d.p.Taps, plain)
+		if bits != 0 {
+			for x, v := range r.v {
+				r.v[x] = (v + 1<<(bits-1)) >> bits
+			}
+		}
 	case q.wide:
 		scaleRow(r.v, wide(src, n), cols, q.step, d.p.Taps, plain)
 	default:

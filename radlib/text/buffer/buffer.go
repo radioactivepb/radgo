@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"weak"
 
 	"git.radon.win/radon/radgo/internal/undojoin"
 )
@@ -55,6 +56,13 @@ type Buffer struct {
 	nextID   int
 	editWs   []editWatcher
 	batch    []Change // changes of the edit call in progress, for editWs
+
+	// clean is the text SetClean marked. Every version of the text is a
+	// tree of its own that undo and redo bring back, so the same tree is the
+	// same state. The pointer is weak: a mark that no undo step leads back
+	// to does not keep its text in memory. The zero Pointer stands for the
+	// empty text, which has no tree.
+	clean weak.Pointer[node]
 }
 
 // A Change describes one edit: Removed bytes at Off were replaced by
@@ -91,12 +99,15 @@ const (
 	kindOther stepKind = iota
 	kindType
 	kindDelete
+	kindTypeMany   // typing at several places (undojoin.Run)
+	kindDeleteMany // deleting at several places
 )
 
 type step struct {
 	before, after *node
 	changes       []Change
 	kind          stepKind
+	tag           any // undojoin.Run's
 }
 
 type watcher struct {
@@ -118,6 +129,91 @@ func init() {
 		b.sealed = true
 		f()
 	}
+	undojoin.Run = func(buf any, kind undojoin.Kind, tag any, f func()) any {
+		return buf.(*Buffer).runStep(kind, tag, f)
+	}
+	undojoin.Tag = func(buf any, redo bool) any {
+		b := buf.(*Buffer)
+		steps := b.undo
+		if redo {
+			steps = b.redo
+		}
+		if len(steps) == 0 {
+			return nil
+		}
+		return steps[len(steps)-1].tag
+	}
+}
+
+// runStep is undojoin.Run.
+func (b *Buffer) runStep(kind undojoin.Kind, tag any, f func()) any {
+	if b.depth > 0 {
+		f()
+		return nil
+	}
+	want := kindOther
+	switch kind {
+	case undojoin.Typing:
+		want = kindTypeMany
+	case undojoin.Delete:
+		want = kindDeleteMany
+	}
+	n := 0 // the changes in the step that is joined
+	if want != kindOther && b.MergeTyping && !b.sealed && len(b.undo) > 0 {
+		if top := &b.undo[len(b.undo)-1]; top.kind == want {
+			b.join, n = true, len(top.changes)
+		}
+	}
+	version := b.cur.version
+	func() {
+		defer func() { b.join = false }()
+		b.Group(f)
+	}()
+	if b.cur.version == version || len(b.undo) == 0 {
+		return nil
+	}
+	top := &b.undo[len(b.undo)-1]
+	top.kind = want
+	if n > 0 {
+		if len(top.changes) == 2*n && foldChanges(top.changes[:n], top.changes[n:]) {
+			clear(top.changes[n:])
+			top.changes = top.changes[:n]
+		}
+	} else {
+		top.tag = tag
+	}
+	b.sealed = want == kindOther
+	return top.tag
+}
+
+// foldChanges makes old the changes that do what old and then next do,
+// when each of next goes on where the same one of old ended, as typing or
+// deleting at several cursors does. Both are in the order of the text. It
+// reports false, leaving old alone, when they do not fit. So a long run
+// of typing keeps one change for each cursor.
+func foldChanges(old, next []Change) bool {
+	out := make([]Change, len(old))
+	shift := 0 // what those of next so far add to the offsets after them
+	for i, c := range old {
+		d := next[i]
+		at := c.Off + shift
+		switch {
+		case c.Removed == 0 && d.Removed == 0 && d.Off == at+c.Inserted:
+			c.Off = at
+			c.Inserted += d.Inserted
+			c.InsertedLines += d.InsertedLines
+		case c.Inserted == 0 && d.Inserted == 0 && (d.Off == at || d.Off+d.Removed == at):
+			c.Off, c.Line = d.Off, d.Line
+			c.Removed += d.Removed
+			c.RemovedLines += d.RemovedLines
+		default:
+			return false
+		}
+		out[i] = c
+		shift += d.Inserted - d.Removed
+	}
+	copy(old, out)
+	return true
 }
 
 // New returns a buffer holding text. The buffer takes ownership of text:
@@ -125,6 +221,7 @@ func init() {
 func New(text []byte) *Buffer {
 	b := new(Buffer)
 	b.cur.root = build(chunk(text, -1))
+	b.clean = weak.Make(b.cur.root)
 	return b
 }
 
@@ -410,6 +507,32 @@ func (b *Buffer) Group(f func()) {
 // Seal ends the current run of merged typing (see MergeTyping): the next
 // edit starts a new undo step.
 func (b *Buffer) Seal() { b.sealed = true }
+
+// SetClean marks the current text as the saved one: call it after saving
+// or loading the document. IsClean then reports true until the text
+// changes, and again whenever undo or redo brings this state back. It ends
+// a run of merged typing, as Seal does, so that undo stops here. The mark
+// costs nothing to keep: it holds no copy of the text, nor the text itself
+// once the undo steps that lead to it are gone. Watchers are not told.
+//
+// Experimental: new in 1.4.
+func (b *Buffer) SetClean() {
+	b.Seal()
+	b.clean = weak.Make(b.cur.root)
+}
+
+// IsClean reports whether the text is in the state last marked with
+// SetClean; a new Buffer is clean. It takes the same short time for any
+// text, as it does not compare it: text that is typed again by hand counts
+// as a change, unless it is empty.
+//
+// Experimental: new in 1.4.
+func (b *Buffer) IsClean() bool {
+	if b.cur.root == nil {
+		return b.clean == weak.Pointer[node]{} // not Value, nil also for a mark that is gone
+	}
+	return b.clean.Value() == b.cur.root
+}
 
 // CanUndo reports whether there is a step to undo.
 func (b *Buffer) CanUndo() bool { return len(b.undo) > 0 }

@@ -251,8 +251,8 @@ type Screen struct {
 	markInfo         []promptInfo   // what followed each mark, index for index
 	input            Pos            // where typing starts at the last prompt (133 B)
 	inputSet         bool           // input is that prompt's, and no command runs
-	copies           []lineCopy     // rows bash may have left of its line: see dropLineCopies
-	copiesDue        bool           // bash has begun to draw its line since the last Write
+	copies           []lineCopy     // rows the shell may have left of its drawings: see dropLineCopies
+	copiesDue        bool           // the shell has begun to draw since the last Write
 	cmdEvents        []CommandEvent // since TakeCommandEvents
 	output           [2]Pos         // the last command's output, from OSC 133 C to D
 	shellEditing     bool           // see SetShellEditing
@@ -272,6 +272,9 @@ type Screen struct {
 	up               upMove         // see cursorUp
 	promptLFs        int            // line breaks since an erase to the end of the screen from column 0
 	promptOwn        int            // how many of them zsh's prompt has itself: see promptDraw.moved
+	owed             int            // sizes the shell was told of and has not drawn for: see takesAnswer
+	otherWidth       uint64         // the Write in which the shell drew for another width: see drawingTop
+	answered         bool           // reflow takes the drawing as one for the grid's width: see owes
 	pull             bool           // Resize takes rows back from the history: see redrawResize
 	resized          bool           // see TakeResized
 	cleared          clearedRows    // see settleCleared
@@ -435,7 +438,7 @@ func (s *Screen) reset() {
 	s.edit, s.copies = editRows{}, nil
 	s.outputState, s.cmdEvents, s.atEditor = 0, nil, false
 	s.settleHeld(true)
-	s.prompt, s.backTo = promptDraw{}, promptBack{}
+	s.prompt, s.backTo, s.owed, s.otherWidth = promptDraw{}, promptBack{}, 0, 0
 	if s.progress != (Progress{}) {
 		s.progress, s.progressSeen = Progress{}, true
 	}
@@ -651,6 +654,7 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos) {
 	}
 	s.edit.start = false
 	s.up = upMove{}
+	s.prompt.zshCleared = 0
 	s.joinCutLine()
 	// A taller screen goes through the reflow too when there is history
 	// for it to take rows back from. With the width unchanged that leaves

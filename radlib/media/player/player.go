@@ -72,8 +72,15 @@ type Options struct {
 	// it stays open.
 	Closer io.Closer
 
-	// Decode is passed on to decode.Open.
+	// Decode is passed on to decode.Open. Nil is KeepOnCard alone, with which
+	// a frame can be drawn on the graphics card that has decoded it, without a
+	// copy; who sets other options should mostly set that one too.
 	Decode *decode.Options
+
+	// HalfRate shows one picture of each frame of interlaced video, as of
+	// television and DVDs, and not both after each other: half the work for
+	// drawing, and movement is less smooth.
+	HalfRate bool
 
 	// Filter, if not nil, puts filters of media/audio/dsp, such as an
 	// Equalizer or a Tap, behind src, and returns the last one. The Player
@@ -142,7 +149,7 @@ type Player struct {
 	video     int     // IDs of the tracks, or Off
 	audio     int
 	subtitle  int
-	all       []media.Track // with those of AddSubtitles
+	all       []media.Track // with those of AddLoaded
 	loop      bool
 	speed     float64
 	volume    float64
@@ -454,19 +461,24 @@ func (p *Player) build(first bool) {
 	var s *screen
 	var v *voice
 	var verr, aerr error
+	decoding := p.opt.Decode
+	if decoding == nil {
+		decoding = &decode.Options{KeepOnCard: true}
+	}
 	var goals [2]*goal
 	const start = -time.Hour // before all packets
 	var vl, al *lane
 	if video != nil {
-		dec, err := p.decoder(*video, p.opt.Decode)
+		dec, err := p.decoder(*video, decoding)
 		if err != nil {
 			verr = fmt.Errorf("%w: %w", ErrUnsupported, err)
 		} else {
 			vl = p.feed.add(*video)
 			goals[0] = &goal{l: vl, t: start}
 			s = newScreen(*video, vl, p.clock, dec)
-			s.reopen = func() (frameDecoder, error) { return p.decoder(*video, p.opt.Decode) }
+			s.reopen = func() (frameDecoder, error) { return p.decoder(*video, decoding) }
 			s.changed, s.restart = p.poke, p.reseek
+			s.half = p.opt.HalfRate
 		}
 	}
 	af := p.feed
@@ -1131,7 +1143,8 @@ func (p *Player) Buffered() time.Duration {
 // CanSeek reports whether Seek works.
 func (p *Player) CanSeek() bool { return p.can }
 
-// Step shows the next picture and pauses there. It does nothing while the next
+// Step shows the next picture and pauses there. Of interlaced video that is the
+// next half of a frame. It does nothing while the next
 // one isn't decoded yet, or without a picture.
 func (p *Player) Step() {
 	p.leave()
@@ -1318,7 +1331,7 @@ func (p *Player) Loop() bool {
 	return p.loop
 }
 
-// Tracks returns the file's tracks and those of AddSubtitles. Do not change the
+// Tracks returns the file's tracks and those of AddLoaded. Do not change the
 // slice.
 func (p *Player) Tracks() []media.Track {
 	p.mu.Lock()
@@ -1404,6 +1417,9 @@ func (p *Player) setSubtitle(id int) error {
 // Frame returns the picture to show now, or nil if there is none (yet). It is
 // the same one until the next is due. The caller has to Release it, and may
 // keep and draw it until then. After Close Frame returns nil.
+//
+// Call the frame's Load before you read its Planes, which may still be on the
+// graphics card. Its Draw and DrawTo do that themselves.
 func (p *Player) Frame() *video.Frame {
 	p.mu.Lock()
 	s := p.screen

@@ -29,10 +29,6 @@ import (
 // Set the fields and call Check, or give the Forge to NewForgeChecker for
 // checks on a schedule. Check may be called from several goroutines while
 // the fields are not changed.
-//
-// Experimental: new in 1.0. The lookup was run against GitHub, Codeberg
-// and a Forgejo server, before the rule for suffixed tags changed; no
-// released program uses it yet.
 type Forge struct {
 	// Server is the server's base URL, such as "https://codeberg.org" or
 	// "https://github.com" (as app/build.Release.Server). It must be

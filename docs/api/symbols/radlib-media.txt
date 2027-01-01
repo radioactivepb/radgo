@@ -1,0 +1,1025 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radlib/media
+const CodecAAC = "aac"
+const CodecAC3 = "ac3"
+const CodecALAC = "alac"
+const CodecASS = "ass"
+const CodecAV1 = "av1"
+const CodecDTS = "dts"
+const CodecDVBSub = "dvb_subtitle"  (experimental)
+const CodecEAC3 = "eac3"
+const CodecFLAC = "flac"
+const CodecH264 = "h264"
+const CodecH265 = "h265"
+const CodecMP3 = "mp3"
+const CodecMPEG1 = "mpeg1"
+const CodecMPEG2 = "mpeg2"
+const CodecMPEG4 = "mpeg4"  (experimental)
+const CodecOpus = "opus"
+const CodecPCM = "pcm"
+const CodecPGS = "pgs"
+const CodecText = "text"
+const CodecTheora = "theora"
+const CodecVP8 = "vp8"
+const CodecVP9 = "vp9"
+const CodecVobSub = "vobsub"
+const CodecVorbis = "vorbis"
+const CodecWebVTT = "webvtt"
+const KindAudio Kind
+const KindData Kind
+const KindSubtitle Kind
+const KindUnknown Kind
+const KindVideo Kind
+var ErrTooLarge = errors.New("media: too large")
+var ErrUnsupported = errs.Unsupported("media: unsupported feature")
+func FromDuration(d time.Duration, timescale int64) int64
+func ToDuration(ticks, timescale int64) time.Duration
+type Chapter struct  (experimental)
+field Chapter.End time.Duration  (experimental)
+field Chapter.Language string  (experimental)
+field Chapter.Start time.Duration  (experimental)
+field Chapter.Title string  (experimental)
+type ColorInfo struct
+field ColorInfo.BitDepth int
+field ColorInfo.FullRange bool
+field ColorInfo.Matrix int
+field ColorInfo.Primaries int
+field ColorInfo.Transfer int
+type Demuxer interface
+method Demuxer.ReadPacket() (Packet, error)
+method Demuxer.Tracks() []Track
+type Kind uint8
+func (k Kind) String() string
+type Muxer interface
+method Muxer.AddTrack(t Track) (int, error)
+method Muxer.Close() error
+method Muxer.WritePacket(p Packet) error
+type PCMFormat struct
+field PCMFormat.BigEndian bool
+field PCMFormat.BitsPerSample int
+field PCMFormat.Float bool
+field PCMFormat.Signed bool  (experimental)
+type Packet struct
+field Packet.DTS int64
+field Packet.Data []byte
+field Packet.Discard bool
+field Packet.Duration int64
+field Packet.Key bool
+field Packet.PTS int64
+field Packet.Padding time.Duration  (experimental)
+field Packet.Pos int64
+field Packet.Track int
+type Seeker interface
+method Seeker.Seek(track int, t time.Duration) error
+type Track struct
+field Track.Channels int
+field Track.Codec string
+field Track.CodecDelay int64
+field Track.CodecPrivate []byte
+field Track.Color ColorInfo
+field Track.Default bool
+field Track.DisplayHeight int
+field Track.DisplayWidth int
+field Track.Duration int64
+field Track.ExactEnd bool  (experimental)
+field Track.Forced bool  (experimental)
+field Track.FrameRate float64
+field Track.Height int
+field Track.ID int
+field Track.Kind Kind
+field Track.Language string
+field Track.Name string
+field Track.PCM PCMFormat
+field Track.Rotation int
+field Track.SampleRate int
+field Track.SeekPreroll int64
+field Track.Timescale int64
+field Track.Width int
+
+== radlib/media/aac (experimental)
+var ErrFormat = errors.New("aac: not an AAC file")
+var ErrTooLarge = errs.Kind("aac: too large", media.ErrTooLarge)
+var ErrUnsupported = errs.Kind("aac: unsupported feature", media.ErrUnsupported)
+func NewReader(r io.Reader, opt *Options) (*Reader, error)
+func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)
+type Options struct
+type Reader struct
+func (r *Reader) Format() audio.Format
+func (r *Reader) Length() int64
+func (r *Reader) ReadFloat32(dst []float32) (int, error)
+func (r *Reader) SeekFrame(frame int64) error
+
+== radlib/media/ac3 (experimental)
+var ErrFormat = errors.New("ac3: not an AC-3 file")
+var ErrTooLarge = errs.Kind("ac3: too large", media.ErrTooLarge)
+var ErrUnsupported = errs.Kind("ac3: unsupported feature", media.ErrUnsupported)
+func NewReader(r io.Reader, opt *Options) (*Reader, error)
+func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)
+type Options struct
+field Options.FullRange bool
+type Reader struct
+func (r *Reader) Format() audio.Format
+func (r *Reader) Length() int64
+func (r *Reader) ReadFloat32(dst []float32) (int, error)
+func (r *Reader) SeekFrame(frame int64) error
+
+== radlib/media/aiff (experimental)
+const MaxChannels = 1024
+var ErrFormat = errors.New("aiff: not a valid AIFF file")
+var ErrTooLarge = errs.Kind("aiff: too large", media.ErrTooLarge)
+var ErrUnsupported = errs.Kind("aiff: unsupported format", media.ErrUnsupported)
+func NewReader(r io.Reader, opt *Options) (*Reader, error)
+type Options struct
+field Options.IgnoreSize bool
+type Reader struct
+func (d *Reader) Format() audio.Format
+func (d *Reader) Length() int64
+func (d *Reader) ReadFloat32(dst []float32) (int, error)
+func (d *Reader) ReadInt32(dst []int32) (int, error)
+func (d *Reader) SeekFrame(frame int64) error
+
+== radlib/media/alac (experimental)
+var ErrFormat = errors.New("alac: not an Apple Lossless file")
+var ErrTooLarge = errs.Kind("alac: too large", media.ErrTooLarge)
+var ErrUnsupported = errs.Kind("alac: unsupported feature", media.ErrUnsupported)
+func NewReader(r io.Reader, opt *Options) (*Reader, error)
+func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)
+type Options struct
+type Reader struct
+func (r *Reader) Format() audio.Format
+func (r *Reader) Length() int64
+func (r *Reader) ReadFloat32(dst []float32) (int, error)
+func (r *Reader) ReadInt32(dst []int32) (int, error)
+func (r *Reader) SeekFrame(frame int64) error
+
+== radlib/media/audio
+const BackCenter Layout
+const BackLeft Layout
+const BackRight Layout
+const FrontCenter Layout
+const FrontLeft Layout
+const FrontLeftOfCenter Layout
+const FrontRight Layout
+const FrontRightOfCenter Layout
+const LowFrequency Layout
+const Mono = FrontCenter
+const Quad = Stereo | BackLeft | BackRight
+const SideLeft Layout
+const SideRight Layout
+const Stereo = FrontLeft | FrontRight
+const Surround50 = Quad | FrontCenter
+const Surround51 = Surround50 | LowFrequency
+const Surround71 = Surround51 | SideLeft | SideRight
+const TopBackCenter Layout
+const TopBackLeft Layout
+const TopBackRight Layout
+const TopCenter Layout
+const TopFrontCenter Layout
+const TopFrontLeft Layout
+const TopFrontRight Layout
+var ErrDamaged = errors.New("audio: damaged data")
+var ErrNotSeekable = errors.New("audio: input is not seekable")
+func DefaultLayout(channels int) Layout
+func LayoutFromMask(mask uint32, channels int) Layout
+func ReadFull(src Source, dst []float32) (n int, err error)
+type Decoder interface
+embedded Decoder Source
+method Decoder.Length() int64
+method Decoder.SeekFrame(frame int64) error
+type Format struct
+field Format.BitsPerSample int
+field Format.Channels int
+field Format.Float bool
+field Format.Layout Layout
+field Format.SampleRate int
+type IntSource interface
+method IntSource.ReadInt32(dst []int32) (n int, err error)
+type Layout uint32
+func (l Layout) Channels() int
+type Source interface
+method Source.Format() Format
+method Source.ReadFloat32(dst []float32) (n int, err error)
+
+== radlib/media/audio/dsp (experimental)
+const Floor = -120
+const HighPass BandType
+const HighShelf BandType
+const LowPass BandType
+const LowShelf BandType
+const MaxBandGain = 24
+const MaxBands = 64
+const MaxGain = 60
+const MaxSampleRate = 1 << 22
+const MaxSpectrumSize = 1 << 16
+const MaxSpeed = 3.0
+const MaxTapHistory = 30 * time.Second
+const MinSpectrumSize = 64
+const MinSpeed = 0.5
+const Peak BandType
+const QualityBest Quality
+const QualityFast Quality
+var ErrBand = errors.New("dsp: band not usable")
+var ErrClosed = errors.New("dsp: mixer is closed")
+var ErrFinished = errors.New("dsp: mixer is finished")
+var ErrFormat = errors.New("dsp: format not usable")
+var ErrRemoved = errors.New("dsp: input was removed")
+var ErrTooLarge
+func GraphicBands(gains [10]float64) []Band
+func Levels(dst []ChannelLevel, samples []float32)
+func NewEqualizer(src audio.Source, opt *EqualizerOptions) (*Equalizer, error)
+func NewGain(src audio.Source, opt *GainOptions) (*Gain, error)
+func NewMixer(f audio.Format) (*Mixer, error)
+func NewRemix(src audio.Source, to audio.Layout, opt *RemixOptions) (*Remix, error)
+func NewResampler(src audio.Source, rate int, opt *ResamplerOptions) (*Resampler, error)
+func NewSpectrum(f audio.Format, opt *SpectrumOptions) (*Spectrum, error)
+func NewTap(src audio.Source, opt *TapOptions) (*Tap, error)
+func NewTempo(src audio.Source, opt *TempoOptions) (*Tempo, error)
+type Band struct
+field Band.Freq float64
+field Band.Gain float64
+field Band.Q float64
+field Band.Type BandType
+type BandType int
+type ChannelLevel struct
+field ChannelLevel.Peak float32
+field ChannelLevel.RMS float32
+type Equalizer struct
+func (e *Equalizer) Bands() []Band
+func (e *Equalizer) Format() audio.Format
+func (e *Equalizer) ReadFloat32(dst []float32) (int, error)
+func (e *Equalizer) Reset()
+func (e *Equalizer) Response(freq float64) float64
+func (e *Equalizer) SetBands(bands []Band) error
+type EqualizerOptions struct
+field EqualizerOptions.Bands []Band
+type Gain struct
+func (g *Gain) Format() audio.Format
+func (g *Gain) Gain() float64
+func (g *Gain) ReadFloat32(dst []float32) (int, error)
+func (g *Gain) Reset()
+func (g *Gain) SetGain(db float64)
+type GainOptions struct
+field GainOptions.Gain float64
+field GainOptions.NoLimit bool
+type Input struct
+func (p *Input) Done() <-chan struct{}
+func (p *Input) Err() error
+func (p *Input) Gain() float64
+func (p *Input) Remove()
+func (p *Input) SetGain(db float64)
+type InputOptions struct
+field InputOptions.Gain float64
+type Mixer struct
+func (m *Mixer) Add(src audio.Source, opt *InputOptions) (*Input, error)
+func (m *Mixer) Close() error
+func (m *Mixer) Finish()
+func (m *Mixer) Format() audio.Format
+func (m *Mixer) ReadFloat32(dst []float32) (int, error)
+func (m *Mixer) Reset()
+type Quality int
+type Remix struct
+func (r *Remix) Format() audio.Format
+func (r *Remix) ReadFloat32(dst []float32) (int, error)
+func (r *Remix) Reset()
+type RemixOptions struct
+field RemixOptions.KeepLevel bool
+field RemixOptions.Matrix [][]float64
+type Resampler struct
+func (r *Resampler) Format() audio.Format
+func (r *Resampler) ReadFloat32(dst []float32) (int, error)
+func (r *Resampler) Reset()
+type ResamplerOptions struct
+field ResamplerOptions.Quality Quality
+type Spectrum struct
+func (s *Spectrum) Band(i, count int) (low, high float64)
+func (s *Spectrum) Bands(dst, samples []float32)
+func (s *Spectrum) Bins(dst, samples []float32)
+func (s *Spectrum) Size() int
+type SpectrumOptions struct
+field SpectrumOptions.High float64
+field SpectrumOptions.Low float64
+field SpectrumOptions.Size int
+type Tap struct
+func (t *Tap) Format() audio.Format
+func (t *Tap) Frames() int64
+func (t *Tap) ReadFloat32(dst []float32) (int, error)
+func (t *Tap) Reset()
+func (t *Tap) Window(dst []float32, end int64) int
+type TapOptions struct
+field TapOptions.History time.Duration
+type Tempo struct
+func (t *Tempo) Format() audio.Format
+func (t *Tempo) ReadFloat32(dst []float32) (int, error)
+func (t *Tempo) Reset()
+func (t *Tempo) SetSpeed(speed float64)
+func (t *Tempo) SourceFrames() int64
+func (t *Tempo) Speed() float64
+type TempoOptions struct
+field TempoOptions.Speed float64
+
+== radlib/media/avi (experimental)
+const DefaultMaxChunks = 1 << 22
+const DefaultMaxHeader = 16 << 20
+const DefaultMaxPacket = 64 << 20
+var ErrFormat = errors.New("avi: malformed file")
+var ErrTooLarge = errs.Kind("avi: too large", media.ErrTooLarge)
+func NewReader(r io.Reader) (*Reader, error)
+func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
+type Reader struct
+func (rd *Reader) Duration() time.Duration
+func (rd *Reader) ReadPacket() (media.Packet, error)
+func (rd *Reader) Seek(track int, t time.Duration) error
+field Reader.Title string
+func (rd *Reader) Tracks() []media.Track
+type ReaderOptions struct
+field ReaderOptions.MaxChunks int
+field ReaderOptions.MaxHeader int64
+field ReaderOptions.MaxPacket int64
+
+== radlib/media/caf (experimental)
+const DefaultMaxHeader = 64 << 20
+const DefaultMaxPacket = 16 << 20
+const MaxChannels = 1024
+var ErrFormat = errors.New("caf: not a valid CAF file")
+var ErrTooLarge = errs.Kind("caf: too large", media.ErrTooLarge)
+func NewReader(r io.Reader) (*Reader, error)
+func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
+type Reader struct
+func (rd *Reader) Layout() audio.Layout
+func (rd *Reader) ReadPacket() (media.Packet, error)
+func (rd *Reader) Seek(track int, t time.Duration) error
+func (rd *Reader) Tracks() []media.Track
+type ReaderOptions struct
+field ReaderOptions.MaxHeader int64
+field ReaderOptions.MaxPacket int64
+
+== radlib/media/demux (experimental)
+const AVI = "avi"
+const FLV = "flv"
+const MP4 = "mp4"
+const MPEGPS = "mpegps"
+const MPEGTS = "mpegts"
+const Matroska = "matroska"
+const Ogg = "ogg"
+var ErrUnknown
+func Open(r io.Reader) (*File, error)
+type File struct
+func (f *File) Chapters() []media.Chapter
+func (f *File) Duration() time.Duration
+func (f *File) Format() string
+func (f *File) ReadPacket() (media.Packet, error)
+func (f *File) Reader() media.Demuxer
+func (f *File) Seek(track int, t time.Duration) error
+func (f *File) Title() string
+func (f *File) Tracks() []media.Track
+
+== radlib/media/flac
+var ErrFormat = errors.New("flac: not a valid FLAC stream")
+var ErrTooLarge = errs.Kind("flac: too large", media.ErrTooLarge)
+var ErrUnsupported = errs.Kind("flac: unsupported feature", media.ErrUnsupported)
+func NewReader(r io.Reader, opt *Options) (*Reader, error)
+func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)
+type Options struct
+field Options.VerifyMD5 bool
+type Reader struct
+func (d *Reader) Format() audio.Format
+func (d *Reader) Length() int64
+func (d *Reader) ReadFloat32(dst []float32) (int, error)
+func (d *Reader) ReadInt32(dst []int32) (int, error)
+func (d *Reader) SeekFrame(frame int64) error
+
+== radlib/media/flv (experimental)
+const DefaultMaxPacket = 16 << 20
+const DefaultProbe = 8 << 20
+var ErrEncrypted = errs.Kind("flv: an encrypted file", media.ErrUnsupported)
+var ErrFormat = errors.New("flv: malformed file")
+var ErrTooLarge = errs.Kind("flv: too large", media.ErrTooLarge)
+func NewReader(r io.Reader) (*Reader, error)
+func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
+type Reader struct
+func (rd *Reader) Duration() time.Duration
+func (rd *Reader) ReadPacket() (media.Packet, error)
+func (rd *Reader) Seek(track int, t time.Duration) error
+field Reader.Title string
+func (rd *Reader) Tracks() []media.Track
+type ReaderOptions struct
+field ReaderOptions.MaxPacket int64
+field ReaderOptions.Probe int64
+
+== radlib/media/hls (experimental)
+const DefaultIdleTimeout = time.Minute
+const DefaultMaxSegment = 256 << 20
+var ErrFormat = errors.New("hls: malformed stream")
+var ErrProtected = errs.Kind("hls: the stream is protected", ErrUnsupported)
+var ErrTooLarge = errs.Kind("hls: too large", media.ErrTooLarge)
+var ErrUnsupported = errs.Kind("hls: unsupported stream", media.ErrUnsupported)
+func Open(ctx context.Context, rawURL string, opt *Options) (*Reader, error)
+type Options struct
+field Options.Choose func([]Variant) int
+field Options.Client *http.Client
+field Options.Header http.Header
+field Options.IdleTimeout time.Duration
+field Options.Language string
+field Options.MaxBandwidth int64
+field Options.MaxHeight int
+field Options.MaxSegment int64
+field Options.Retry *retry.Options
+type Reader struct
+func (r *Reader) Chosen() int
+func (r *Reader) Close() error
+func (r *Reader) Duration() time.Duration
+func (r *Reader) Live() bool
+func (r *Reader) ReadPacket() (media.Packet, error)
+func (r *Reader) Renditions() []Rendition
+func (r *Reader) Seek(track int, t time.Duration) error
+func (r *Reader) Subtitles(ctx context.Context, i int) (*subtitle.Script, error)
+func (r *Reader) Tracks() []media.Track
+func (r *Reader) Variants() []Variant
+type Rendition struct
+field Rendition.Autoselect bool
+field Rendition.Default bool
+field Rendition.Forced bool
+field Rendition.Group string
+field Rendition.Language string
+field Rendition.Name string
+field Rendition.Type string
+field Rendition.URL string
+type StatusError struct
+func (e *StatusError) Error() string
+field StatusError.Status string
+field StatusError.StatusCode int
+type Variant struct
+field Variant.Audio string
+field Variant.AverageBandwidth int64
+field Variant.Bandwidth int64
+field Variant.Codecs string
+field Variant.FrameRate float64
+field Variant.Height int
+field Variant.Subtitles string
+field Variant.URL string
+field Variant.Width int
+
+== radlib/media/matroska
+const DefaultMaxCues = 1 << 21
+const DefaultMaxDecoded = 64 << 20
+const DefaultMaxHeader = 64 << 20
+const DefaultMaxPacket = 256 << 20
+const DefaultMaxTracks = 1024
+const UnknownSize = -1
+var ErrFormat = errors.New("matroska: malformed file")
+var ErrTooLarge = errs.Kind("matroska: element too large", media.ErrTooLarge)
+func NewElementReader(r io.Reader) *ElementReader
+func NewReader(r io.Reader) (*Reader, error)
+func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
+func NewWriter(w io.Writer) *Writer
+type Element struct
+field Element.Data int64
+func (e Element) End() int64
+field Element.ID uint32
+field Element.Offset int64
+field Element.Size int64
+type ElementReader struct
+func (er *ElementReader) Next() (Element, error)
+func (er *ElementReader) Payload(e Element, limit int64) ([]byte, error)
+func (er *ElementReader) Pos() int64
+func (er *ElementReader) ReadFull(p []byte) error
+func (er *ElementReader) SeekTo(off int64) error
+func (er *ElementReader) Seekable() bool
+func (er *ElementReader) Skip(n int64) error
+type ElementWriter struct
+field ElementWriter.Buf []byte
+func (w *ElementWriter) Bytes(id uint32, p []byte)
+func (w *ElementWriter) Float(id uint32, v float64)
+func (w *ElementWriter) Int(id uint32, v int64)
+func (w *ElementWriter) Master(id uint32, body func(w *ElementWriter))
+func (w *ElementWriter) String(id uint32, s string)
+func (w *ElementWriter) Uint(id uint32, v uint64)
+func (w *ElementWriter) Void(n int)
+type Reader struct
+func (rd *Reader) Chapters() []media.Chapter  (experimental)
+field Reader.DocType string
+field Reader.Duration time.Duration
+field Reader.MuxingApp string
+func (rd *Reader) ReadPacket() (media.Packet, error)
+func (rd *Reader) Seek(track int, t time.Duration) error
+field Reader.Title string
+func (rd *Reader) TrackErr(id int) error
+func (rd *Reader) Tracks() []media.Track
+field Reader.WritingApp string
+type ReaderOptions struct
+field ReaderOptions.MaxCues int
+field ReaderOptions.MaxDecoded int64
+field ReaderOptions.MaxHeader int64
+field ReaderOptions.MaxPacket int64
+field ReaderOptions.MaxTracks int
+type TrackError struct
+field TrackError.Err error
+func (e *TrackError) Error() string
+field TrackError.Track int
+func (e *TrackError) Unwrap() error
+type Writer struct
+func (w *Writer) AddTrack(t media.Track) (int, error)
+func (w *Writer) Close() error
+field Writer.ClusterDuration int64
+func (w *Writer) Flush() error
+field Writer.Title string
+func (w *Writer) WritePacket(p media.Packet) error
+field Writer.WritingApp string
+
+== radlib/media/mp3
+const DefaultMaxJunk = 256 << 10
+var ErrFormat = errors.New("mp3: not an MP3 stream")
+var ErrUnsupported = errs.Kind("mp3: unsupported feature", media.ErrUnsupported)
+func NewReader(r io.Reader, opt *Options) (*Reader, error)
+func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)
+type Options struct
+field Options.MaxJunk int
+type Reader struct
+func (d *Reader) Format() audio.Format
+func (d *Reader) Length() int64
+func (d *Reader) ReadFloat32(dst []float32) (int, error)
+func (d *Reader) SeekFrame(frame int64) error
+
+== radlib/media/mp4
+const DefaultMaxFragment = 64 << 20
+const DefaultMaxHeader = 256 << 20
+const DefaultMaxPacket = 256 << 20
+const DefaultMaxSamples = 1 << 26
+var ErrFormat = errors.New("mp4: malformed file")
+var ErrTooLarge = errs.Kind("mp4: box too large", media.ErrTooLarge)
+func NewReader(r io.Reader) (*Reader, error)
+func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
+func NewWriter(w io.Writer) *Writer
+type Reader struct
+field Reader.Brand string
+field Reader.Brands []string
+func (rd *Reader) Chapters() []media.Chapter  (experimental)
+func (rd *Reader) ReadPacket() (media.Packet, error)
+func (rd *Reader) Seek(track int, t time.Duration) error
+field Reader.Title string  (experimental)
+func (rd *Reader) Tracks() []media.Track
+type ReaderOptions struct
+field ReaderOptions.MaxFragment int64
+field ReaderOptions.MaxHeader int64
+field ReaderOptions.MaxPacket int64
+field ReaderOptions.MaxSamples int
+type Writer struct
+func (w *Writer) AddTrack(t media.Track) (int, error)
+func (w *Writer) Close() error
+func (w *Writer) Flush() error
+field Writer.FragmentDuration time.Duration
+field Writer.Fragmented bool
+func (w *Writer) WritePacket(p media.Packet) error
+
+== radlib/media/mpegps (experimental)
+const DefaultMaxPacket = 16 << 20
+const DefaultProbe = 8 << 20
+var ErrEncrypted
+var ErrFormat = errors.New("mpegps: malformed stream")
+var ErrTooLarge = errs.Kind("mpegps: too large", media.ErrTooLarge)
+func NewReader(r io.Reader) (*Reader, error)
+func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
+type Reader struct
+func (rd *Reader) Duration() time.Duration
+func (rd *Reader) ReadPacket() (media.Packet, error)
+func (rd *Reader) Seek(track int, t time.Duration) error
+func (rd *Reader) Tracks() []media.Track
+type ReaderOptions struct
+field ReaderOptions.MaxPacket int64
+field ReaderOptions.Probe int64
+
+== radlib/media/mpegts (experimental)
+const DefaultMaxPacket = 32 << 20
+const DefaultProbe = 8 << 20
+var ErrFormat = errors.New("mpegts: malformed stream")
+var ErrTooLarge = errs.Kind("mpegts: too large", media.ErrTooLarge)
+func NewReader(r io.Reader) (*Reader, error)
+func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
+type Reader struct
+func (rd *Reader) Duration() time.Duration
+func (rd *Reader) ReadPacket() (media.Packet, error)
+func (rd *Reader) Seek(track int, t time.Duration) error
+func (rd *Reader) Start() int64
+func (rd *Reader) Tracks() []media.Track
+type ReaderOptions struct
+field ReaderOptions.MaxPacket int64
+field ReaderOptions.Probe int64
+field ReaderOptions.Program int
+
+== radlib/media/ogg
+const DefaultMaxPacket = 16 << 20
+const DefaultPageDuration = 1.0
+const DefaultPageSize = 4096
+const FlagBOS = 2
+const FlagContinued = 1
+const FlagEOS = 4
+const MaxPageSize = 27 + 255 + 255*255
+var ErrCRC = errors.New("ogg: page CRC mismatch")
+var ErrFormat = errors.New("ogg: malformed page")
+var ErrTooLarge = errs.Kind("ogg: packet too large", media.ErrTooLarge)
+var ErrVersion = errors.New("ogg: unsupported stream structure version")
+func Comments(t media.Track, commentHeader []byte) []string
+func NewPageReader(r io.Reader) *PageReader
+func NewPageWriter(w io.Writer) *PageWriter
+func NewReader(r io.Reader) (*Reader, error)
+func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
+func NewWriter(w io.Writer) *Writer
+func OpusPacketSamples(p []byte) int64
+func XiphLace(pkts [][]byte) []byte
+func XiphUnlace(b []byte) ([][]byte, error)
+type Page struct
+field Page.Data []byte
+field Page.Flags uint8
+field Page.Granule int64
+func (p *Page) Packets() (parts [][]byte, lastComplete bool)
+field Page.Pos int64
+field Page.Segments []uint8
+field Page.Sequence uint32
+field Page.Serial uint32
+type PageReader struct
+func (pr *PageReader) Pos() int64
+func (pr *PageReader) ReadPage() (*Page, error)
+func (pr *PageReader) Reset(r io.Reader, pos int64)
+field PageReader.Skipped int64
+field PageReader.Strict bool
+type PageWriter struct
+field PageWriter.N int64
+func (pw *PageWriter) WritePage(p *Page) error
+type Reader struct
+field Reader.Duration time.Duration
+func (rd *Reader) Headless() int
+field Reader.MaxPacket int
+func (rd *Reader) ReadPacket() (media.Packet, error)
+func (rd *Reader) Seek(track int, t time.Duration) error
+func (rd *Reader) Serial(track int) uint32
+func (rd *Reader) Tracks() []media.Track
+type ReaderOptions struct
+field ReaderOptions.MaxPacket int
+type Writer struct
+func (w *Writer) AddTrack(t media.Track) (int, error)
+func (w *Writer) Close() error
+field Writer.PageDuration float64
+field Writer.PageSize int
+field Writer.Vendor string
+func (w *Writer) WritePacket(p media.Packet) error
+
+== radlib/media/opus
+const MaxPacketSamples = maxPacket
+const SampleRate = 48000
+var ErrFormat = errors.New("opus: not an Opus stream")
+var ErrTooLarge = errs.Kind("opus: too large", media.ErrTooLarge)
+var ErrUnsupported = errs.Kind("opus: unsupported feature", media.ErrUnsupported)
+func NewDecoder(channels int, opt *DecoderOptions) (*Decoder, error)  (experimental)
+func NewReader(r io.Reader, opt *Options) (*Reader, error)
+func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)
+type Decoder struct  (experimental)
+func (d *Decoder) Conceal(dst []float32)  (experimental)
+func (d *Decoder) Decode(dst []float32, packet []byte) (n int, err error)  (experimental)
+func (d *Decoder) Reset()  (experimental)
+type DecoderOptions struct  (experimental)
+type Options struct
+field Options.Chained bool
+field Options.IgnoreGain bool
+type Reader struct
+func (r *Reader) Format() audio.Format
+func (r *Reader) Length() int64
+func (r *Reader) ReadFloat32(dst []float32) (n int, err error)
+func (r *Reader) SeekFrame(frame int64) error
+
+== radlib/media/player (experimental)
+const Ended State
+const Failed State
+const MaxSpeed = dsp.MaxSpeed
+const MinSpeed = dsp.MinSpeed
+const Off = -1
+const Paused State
+const Playing State
+var ErrClosed = errors.New("player: closed")
+var ErrNotSeekable = audio.ErrNotSeekable
+var ErrUnsupported = errs.Unsupported("player: not supported")
+func New(d media.Demuxer, o *Options) (*Player, error)
+func Open(r io.Reader, o *Options) (*Player, error)
+func OpenFile(name string, o *Options) (*Player, error)
+type Options struct
+field Options.Audio int
+field Options.Closer io.Closer
+field Options.Decode *decode.Options
+field Options.Device string
+field Options.Filter func(src audio.Source) audio.Source
+field Options.HalfRate bool
+field Options.Latency time.Duration
+field Options.Name string
+field Options.ReadAhead time.Duration
+field Options.Subtitle int
+field Options.Video int
+type Player struct
+func (p *Player) AddLoaded(l subtitle.Loaded) (id int)
+func (p *Player) AddSubtitles(s *subtitle.Script, name, language string) (id int)
+func (p *Player) Buffered() time.Duration
+func (p *Player) CanSeek() bool
+func (p *Player) Chapters() []media.Chapter
+func (p *Player) Close() error
+func (p *Player) Cues() (cues []subtitle.Cue, stays time.Duration)
+func (p *Player) Duration() time.Duration
+func (p *Player) Err() error
+func (p *Player) Frame() *video.Frame
+func (p *Player) Loop() bool
+func (p *Player) Muted() bool
+func (p *Player) NextFrame() (d time.Duration, ok bool)
+func (p *Player) Pause()
+func (p *Player) Pictures() (s *subtitle.Screen, stays time.Duration)
+func (p *Player) Play()
+func (p *Player) Position() time.Duration
+func (p *Player) Rotation() int
+func (p *Player) Seek(t time.Duration) error
+func (p *Player) SeekKey(t time.Duration) error
+func (p *Player) SetDevice(ctx context.Context, id string) error
+func (p *Player) SetLoop(on bool)
+func (p *Player) SetMuted(on bool)
+func (p *Player) SetNext(next *Player) error
+func (p *Player) SetSpeed(v float64)
+func (p *Player) SetTrack(k media.Kind, id int) error
+func (p *Player) SetVolume(v float64)
+func (p *Player) SoundFrame() int64
+func (p *Player) Speed() float64
+func (p *Player) State() State
+func (p *Player) Stats() Stats
+func (p *Player) Step()
+func (p *Player) Title() string
+func (p *Player) Toggle()
+func (p *Player) Track(k media.Kind) int
+func (p *Player) Tracks() []media.Track
+func (p *Player) Volume() float64
+func (p *Player) Wait(ctx context.Context) error
+func (p *Player) Waiting() bool
+func (p *Player) Watch(fn func()) (stop func())
+type State uint8
+func (s State) String() string
+type Stats struct
+field Stats.AudioErr error
+field Stats.Decoder decode.Info
+field Stats.Dropped int64
+field Stats.Gaps int64
+field Stats.Shown int64
+field Stats.Skipped int64
+field Stats.VideoErr error
+
+== radlib/media/player/remote (experimental)
+var ErrScheme = errors.New("remote: not a web address")
+func Open(ctx context.Context, rawURL string, o *Options) (*player.Player, error)
+type Options struct
+field Options.Client *http.Client
+field Options.HLS *hls.Options
+field Options.Header http.Header
+field Options.Player *player.Options
+
+== radlib/media/subtitle (experimental)
+const ASS Format
+const Bottom Align
+const BottomLeft Align
+const BottomRight Align
+const Center Align
+const DefaultMaxBytes = 32 << 20
+const DefaultMaxCues = 1 << 19
+const FormatUnknown Format
+const IDX Format
+const Left Align
+const Right Align
+const SRT Format
+const SUP Format
+const Top Align
+const TopLeft Align
+const TopRight Align
+const WebVTT Format
+var ErrFormat = errors.New("subtitle: malformed subtitles")
+var ErrTooLarge = errs.Kind("subtitle: too large", media.ErrTooLarge)
+func Find(fsys fs.FS, video string) ([]Sidecar, error)
+func NewDecoder(t media.Track) (*Decoder, error)
+func NewPictureDecoder(t media.Track) (*PictureDecoder, error)
+func NewSUPReader(r io.Reader) *SUPReader
+func OpenVobSub(idx io.Reader, sub io.ReaderAt) (*VobSub, error)
+func Parse(r io.Reader) (*Script, error)
+func ParseOptions(r io.Reader, opt *ReadOptions) (*Script, error)
+type Align uint8
+type Cue struct
+field Cue.Align Align
+field Cue.End time.Duration
+field Cue.Layer int
+field Cue.MarginLeft float64
+field Cue.MarginRight float64
+field Cue.MarginVertical float64
+field Cue.Position *Point
+field Cue.Runs []Run
+field Cue.Start time.Duration
+field Cue.Text string
+type Decoder struct
+func (d *Decoder) Decode(p media.Packet) ([]Cue, error)
+type Format uint8
+func (f Format) String() string
+type Loaded struct
+field Loaded.Forced bool
+field Loaded.HearingImpaired bool
+field Loaded.Label string
+field Loaded.Language string
+field Loaded.Pictures PictureList
+field Loaded.Script *Script
+type Picture struct
+field Picture.Forced bool
+field Picture.Image *image.NRGBA
+field Picture.X int
+field Picture.Y int
+type PictureDecoder struct
+func (d *PictureDecoder) Decode(p media.Packet) ([]Screen, error)
+func (d *PictureDecoder) Reset()
+type PictureList interface
+method PictureList.Len() int
+method PictureList.Screen(i int) (Screen, error)
+method PictureList.Start(i int) time.Duration
+type Point struct
+field Point.X float64
+field Point.Y float64
+type ReadOptions struct
+field ReadOptions.Encoding *textenc.Encoding
+field ReadOptions.MaxBytes int64
+field ReadOptions.MaxCues int
+type Run struct
+embedded Run.Style Style
+field Run.Text string
+type SUPReader struct
+func (s *SUPReader) Next() (Screen, error)
+type Screen struct
+field Screen.End time.Duration
+field Screen.Height int
+field Screen.Pictures []Picture
+field Screen.Start time.Duration
+field Screen.Width int
+type Script struct
+func (s *Script) At(t time.Duration) []Cue
+field Script.Cues []Cue
+field Script.Format Format
+field Script.Title string
+type Sidecar struct
+field Sidecar.Forced bool
+field Sidecar.Format Format
+field Sidecar.HearingImpaired bool
+field Sidecar.Label string
+field Sidecar.Language string
+func (s Sidecar) Load(fsys fs.FS, opt *ReadOptions) ([]Loaded, error)
+field Sidecar.Path string
+type Style struct
+field Style.Back color.NRGBA
+field Style.Bold bool
+field Style.Color color.NRGBA
+field Style.Font string
+field Style.Italic bool
+field Style.Outline color.NRGBA
+field Style.Size float64
+field Style.Strike bool
+field Style.Underline bool
+type VobSub struct
+func (v *VobSub) Screen(stream, i int) (Screen, error)
+field VobSub.Streams []VobSubStream
+type VobSubStream struct
+field VobSubStream.Language string
+field VobSubStream.Times []time.Duration
+
+== radlib/media/tags (experimental)
+const DefaultMaxBytes = 64 << 20
+const DefaultMaxFields = 4096
+const DefaultMaxPictures = 32
+const DefaultPadding = 4096
+const FormatFLAC = "flac"
+const FormatMP3 = "mp3"
+const FormatMP4 = "mp4"
+const FormatMatroska = "matroska"
+const FormatOgg = "ogg"
+const PictureArtist PictureType
+const PictureBackCover PictureType
+const PictureBand PictureType
+const PictureBandLogo PictureType
+const PictureBrightFish PictureType
+const PictureComposer PictureType
+const PictureConductor PictureType
+const PictureDuringPerformance PictureType
+const PictureDuringRecording PictureType
+const PictureFileIcon PictureType
+const PictureFrontCover PictureType
+const PictureIllustration PictureType
+const PictureLeadArtist PictureType
+const PictureLeaflet PictureType
+const PictureLyricist PictureType
+const PictureMedia PictureType
+const PictureOther PictureType
+const PictureOtherFileIcon PictureType
+const PicturePublisherLogo PictureType
+const PictureRecordingLocation PictureType
+const PictureScreenCapture PictureType
+const SourceAPEv2 = "apev2"
+const SourceID3v1 = "id3v1"
+const SourceID3v22 = "id3v2.2"
+const SourceID3v23 = "id3v2.3"
+const SourceID3v24 = "id3v2.4"
+const SourceMP4 = "mp4"
+const SourceMatroska = "matroska"
+const SourceVorbis = "vorbis"
+var ErrFormat = errors.New("tags: malformed file")
+var ErrInvalid = errors.New("tags: invalid tag value")
+var ErrTooLarge = errs.Kind("tags: too large", media.ErrTooLarge)
+var ErrUnknownFormat
+var ErrWriteUnsupported
+func Read(r io.ReaderAt, size int64, opt *Options) (*Tags, error)
+func ReadFile(name string, opt *Options) (*Tags, error)
+func Write(w io.Writer, r io.ReaderAt, size int64, t *Tags, opt *WriteOptions) error
+func WriteFile(name string, t *Tags, opt *WriteOptions) error
+type Field struct
+field Field.Key string
+field Field.Source string
+field Field.Value string
+type Options struct
+field Options.MaxBytes int64
+field Options.MaxFields int
+field Options.MaxPictures int
+field Options.SkipPictures bool
+type Picture struct
+field Picture.Data []byte
+field Picture.Description string
+field Picture.Height int
+field Picture.MIME string
+field Picture.Type PictureType
+field Picture.Width int
+type PictureType uint8
+func (p PictureType) String() string
+type ReplayGain struct
+field ReplayGain.AlbumGain float64
+field ReplayGain.AlbumPeak float64
+field ReplayGain.HasAlbum bool
+field ReplayGain.HasTrack bool
+field ReplayGain.TrackGain float64
+field ReplayGain.TrackPeak float64
+type Tags struct
+field Tags.Album string
+field Tags.AlbumArtist string
+field Tags.Artist string
+field Tags.Comment string
+field Tags.Composer string
+func (t *Tags) Cover() *Picture
+field Tags.Date string
+field Tags.Disc int
+field Tags.DiscTotal int
+field Tags.Duration time.Duration
+field Tags.Fields []Field
+field Tags.Format string
+field Tags.Genre string
+func (t *Tags) Get(key string) (string, bool)
+field Tags.Pictures []Picture
+field Tags.ReplayGain ReplayGain
+field Tags.Sources []string
+field Tags.Title string
+field Tags.Track int
+field Tags.TrackTotal int
+field Tags.Year int
+type WriteOptions struct
+field WriteOptions.Atomic bool
+field WriteOptions.KeepPictures bool
+field WriteOptions.Limits *Options
+field WriteOptions.Padding int
+
+== radlib/media/vorbis
+var ErrFormat = errors.New("vorbis: not a valid Vorbis stream")
+var ErrTooLarge = errs.Kind("vorbis: too large", media.ErrTooLarge)
+var ErrUnsupported
+func NewReader(r io.Reader, opt *Options) (*Reader, error)
+func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)
+type Options struct
+field Options.Chained bool
+type Reader struct
+func (d *Reader) Format() audio.Format
+func (d *Reader) Length() int64
+func (d *Reader) ReadFloat32(dst []float32) (int, error)
+func (d *Reader) SeekFrame(frame int64) error
+
+== radlib/media/wav
+const MaxChannels = 1024
+var ErrFormat = errors.New("wav: not a valid WAVE file")
+var ErrTooLarge = errs.Kind("wav: too large", media.ErrTooLarge)
+var ErrUnsupported = errs.Kind("wav: unsupported format", media.ErrUnsupported)
+func NewReader(r io.Reader, opt *Options) (*Reader, error)
+func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)  (experimental)
+func NewWriter(w io.Writer, f audio.Format, opt *WriterOptions) (*Writer, error)
+type Options struct
+field Options.IgnoreSize bool
+type Reader struct
+func (d *Reader) Format() audio.Format
+func (d *Reader) Length() int64
+func (d *Reader) ReadFloat32(dst []float32) (int, error)
+func (d *Reader) ReadInt32(dst []int32) (int, error)
+func (d *Reader) SeekFrame(frame int64) error
+type Writer struct
+func (e *Writer) Close() error
+func (e *Writer) WriteFloat32(src []float32) error
+func (e *Writer) WriteInt32(src []int32) error
+type WriterOptions struct
+field WriterOptions.Frames int64
+field WriterOptions.Large bool

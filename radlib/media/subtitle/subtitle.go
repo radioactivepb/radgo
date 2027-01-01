@@ -25,8 +25,8 @@
 // size, alignment and position. Animations, karaoke timing, vector drawings
 // and fonts attached to a script are left out.
 //
-// Subtitles of Blu-ray discs (PGS) and DVDs (VobSub) are pictures, not text.
-// A PictureDecoder turns their tracks' packets into Screens, SUPReader reads
+// Subtitles of Blu-ray discs (PGS), DVDs (VobSub) and DVB television are
+// pictures, not text. A PictureDecoder turns their tracks' packets into Screens, SUPReader reads
 // .sup files and OpenVobSub a pair of .idx and .sub files:
 //
 //	d, err := subtitle.NewPictureDecoder(track)
@@ -48,7 +48,8 @@
 //		// each has a Script, or Pictures to read at any place
 //	}
 //
-// The picture subtitles of digital television (DVB) are not read.
+// Of DVB subtitles (ETSI EN 300 743), those made of character codes and the
+// alternative color tables of ultra high definition are left out.
 //
 // Files are hostile input: ReadOptions bounds what one may take.
 //

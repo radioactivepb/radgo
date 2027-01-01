@@ -892,6 +892,7 @@ func (c *CodeEditor) goTo(line, col int) {
 		off = c.buf.Snapshot().OffsetUnits(buffer.Pos{Line: line, Col: col}, buffer.Runes)
 	}
 	c.buf.Seal()
+	c.collapse()
 	c.caret.Set(off)
 	c.anchor.Set(off)
 	c.hasPrefer = false

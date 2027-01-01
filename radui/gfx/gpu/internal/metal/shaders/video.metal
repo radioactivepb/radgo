@@ -26,17 +26,33 @@ inline uint2 position(const device uint *words, uint i, int2 at) {
 	return add(add(times(wordPair(words, i), n.x), times(wordPair(words, i + 2), n.y)), wordPair(words, i + 4));
 }
 
-inline float2 texel(texture2d<float, access::read> plane, int x, int y) { return plane.read(uint2(uint(x), uint(y))).rg; }
+// beside returns the sample d rows from p, or as many on the other side if there
+// is none.
+inline float2 beside(texture2d<float, access::read> plane, int2 p, int d, int2 origin, int rows) {
+	int y = p.y + d;
+	return plane.read(uint2(origin + int2(p.x, y < 0 || y >= rows ? p.y - d : y))).rg;
+}
+
+// texel returns a sample. Of interlaced video only each other row is shown, and
+// those between are made up: radlib/video/interlace.go says how and why.
+inline float2 texel(texture2d<float, access::read> plane, uint shown, int2 p, int2 origin, int rows) {
+	float2 own = plane.read(uint2(origin + p)).rg;
+	if (shown == 0 || (uint(p.y) & 1u) == shown - 1) return own;
+	float2 close = beside(plane, p, -1, origin, rows) + beside(plane, p, 1, origin, rows);
+	float2 away = beside(plane, p, -3, origin, rows) + beside(plane, p, 3, origin, rows);
+	float2 other = beside(plane, p, -2, origin, rows) + beside(plane, p, 2, origin, rows);
+	return clamp((9 * close - away + 4 * own - 2 * other) / 16, 0.0f, 1.0f);
+}
 
 // mixed returns the four samples around a place, mixed by their weights.
-inline float2 mixed(const device uint *words, texture2d<float, access::read> plane, uint line, uint box, int2 at) {
+inline float2 mixed(const device uint *words, texture2d<float, access::read> plane, uint line, uint box, uint shown, int2 at) {
 	uint2 u = position(words, line, at), v = position(words, line + 6, at);
 	int2 size = halves(words[box]), origin = halves(words[box + 1]);
 	uint2 w1 = ((uint2(u.y, v.y) >> 23) + 1) >> 1, w0 = 256 - w1;
-	int2 a = int2(int(u.x), int(v.x)), b = origin + clamp(a + 1, int2(0), size - 1);
-	a = origin + clamp(a, int2(0), size - 1);
-	float2 top = texel(plane, a.x, a.y) * float(w0.x) + texel(plane, b.x, a.y) * float(w1.x);
-	float2 bottom = texel(plane, a.x, b.y) * float(w0.x) + texel(plane, b.x, b.y) * float(w1.x);
+	int2 a = int2(int(u.x), int(v.x)), b = clamp(a + 1, int2(0), size - 1);
+	a = clamp(a, int2(0), size - 1);
+	float2 top = texel(plane, shown, a, origin, size.y) * float(w0.x) + texel(plane, shown, int2(b.x, a.y), origin, size.y) * float(w1.x);
+	float2 bottom = texel(plane, shown, int2(a.x, b.y), origin, size.y) * float(w0.x) + texel(plane, shown, b, origin, size.y) * float(w1.x);
 	return (top * float(w0.y) + bottom * float(w1.y)) / 65536;
 }
 
@@ -60,11 +76,12 @@ fragment float4 video(Corner in [[stage_in]], const device uint *words [[buffer(
 	uint p = px.data.z, v = words[p];
 	int2 at = px.position + int2(int(v << 16) >> 16, int(v) >> 16);
 	int taps = int(words[p + 1]);
+	uint shown = words[p + 43];
 	float3 yuv = 0;
 	for (int j = 0; j < taps; j++) {
 		for (int i = 0; i < taps; i++) {
 			int2 q = taps * at + int2(i, j);
-			yuv += float3(mixed(words, image, p + 7, p + 3, q).r, mixed(words, below, p + 19, p + 5, q));
+			yuv += float3(mixed(words, image, p + 7, p + 3, shown, q).r, mixed(words, below, p + 19, p + 5, shown, q));
 		}
 	}
 	float4 s = float4(yuv / float(taps * taps), 1);

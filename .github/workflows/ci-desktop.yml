@@ -338,6 +338,47 @@ jobs:
         if: failure()
         run: tail -n 100 "$RUNNER_TEMP/sway.log"
 
+  # The tests without cgo, as programs are built. The `test` jobs run with
+  # cgo where they use -race, and sys/ffi takes another path there. Linux
+  # 386 and Windows 386 and arm64 run without cgo there already. Release
+  # lines, pull requests, the nightly run and dispatches only.
+  nocgo:
+    name: ${{ matrix.name }}-nocgo
+    needs: plan
+    if: needs.plan.outputs.run == 'true' && (github.event_name != 'push' || github.ref_name == 'main' || startsWith(github.ref_name, 'ci/') || (startsWith(github.ref_name, 'v') && !contains(github.ref_name, '-')))
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: linux-amd64, os: ubuntu-24.04}
+          - {name: linux-arm64, os: ubuntu-24.04-arm}
+          - {name: mac-arm64, os: macos-15}
+          - {name: win-amd64, os: windows-2025}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      PKGS: ${{ needs.plan.outputs.pkgs }}
+      CGO_ENABLED: "0"
+    steps:
+      - name: keep LF line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Go version from go.mod's toolchain line
+        id: gover
+        run: echo "go=$(awk '$1=="toolchain"{sub(/^go/,"",$2); print $2}' go.mod)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: ${{ steps.gover.outputs.go }}
+          cache-dependency-path: go.mod
+      - name: go test -short (CGO_ENABLED=0)
+        run: |
+          rc=0
+          go test -json -short -timeout 20m $PKGS > "$RUNNER_TEMP/test.json" || rc=$?
+          scripts/gotest-summary.sh "$RUNNER_TEMP/test.json" "${{ matrix.name }}-nocgo" | tee -a "$GITHUB_STEP_SUMMARY"
+          { grep '^{' "$RUNNER_TEMP/test.json" || true; } |
+            jq -r 'select(.Action=="fail") | "FAILED-TEST \(.Package) \(.Test // "(package)")"' | tr -d '\r' | sort -u
+          exit $rc
+
   test:
     name: ${{ matrix.name }}${{ matrix.shards > 1 && format(' ({0} of {1})', matrix.shard, matrix.shards) || '' }}
     needs: plan

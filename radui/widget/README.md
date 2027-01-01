@@ -10,6 +10,8 @@ Package widget is radui\-go's retained widget toolkit: a tree of widgets laid ou
 
 Use it for desktop application windows: forms, lists, editors, documents, dialogs and menus. It is not a web view and does not lay out HTML. An app that draws everything itself (a game, a canvas) needs only package window and gfx; to render without a window, give a Root an offscreen Host (see Host) or print with package widget/pdfexport. To test an app's widgets without a display, use package widget/widgettest.
 
+Before writing file dialogs, a "Save changes?" question, a search or a settings file by hand, see docs/desktop\-tasks.md in radgo: it lists, by task, what a desktop app gets ready\-made, here and in radlib.
+
 ### Quick start
 
 A Root binds a widget tree to a window. Feed it the window's events and call Frame once per loop iteration; it lays out, paints and presents only when something changed:
@@ -44,7 +46,7 @@ The App that RunApp runs (Root.App) opens more windows in the same loop, with th
 
 For an app's navigation shell, NavView is a sidebar of destinations (icons, labels, badges, sections) that shows each one's page and collapses to icons or a drawer when narrow; PageStack pushes and pops drill\-down pages under a back button and title; Wizard leads through steps with Back, Next and Finish, full\-window or in a dialog (Root.ShowWizard).
 
-A document\-based app (an editor, notes, an image editor) hands its file side to a DocumentController: the file path and modified state in the window title, "Save changes?" before the document is replaced or the window closes (Root.OnClose = doc.MayClose), Open and Save As through the desktop's file dialogs, recent\-files lists, and files opened from a second launch.
+A document\-based app (an editor, notes, an image editor) hands its file side to a DocumentController: the file path and modified state in the window title, "Save changes?" before the document is replaced or the window closes (Root.OnClose = doc.MayClose), Open and Save As through the desktop's file dialogs, recent\-files lists, and files opened from a second launch. Tied to a CodeEditor or TextArea (DocumentController.SetEditor), it follows their edits, and undo back to the saved text.
 
 A CommandPalette (Root.ShowCommandPalette) is a searchable list of commands for "run any command"; MenuBar.Commands builds its commands from the app's menus.
 
@@ -112,6 +114,8 @@ A StateKeeper restores a SavedState (window size, maximized and fullscreen, Spli
 
 A Table draws plain text cells unless Table.PaintCell draws them: TableCell's PaintIcon, PaintCheck, PaintProgress and PaintBadge cover a file's icon and name, a check box, a progress bar and a status badge. Table.OnCellClick reports clicks on Clickable columns (and Space), and columns can be hidden by the app (TableColumn.Hidden, Table.ShowColumn) or by the user from a header menu (Table.ColumnMenu). Status: tested in this package only, not yet in a real app or on a real desktop.
 
+Columns wider than the table are cut off, unless Table.ScrollSideways lets it scroll sideways. A plain Table shows rows by their number and leaves their order to the app; a TableOf holds the items, sorts them at a click on a header, filters them, and keeps the selection on them. Status of both: tested offscreen only.
+
 ### Rich text editing
 
 RichEditor edits styled text for a mail or chat composer: bold, italic, strikethrough and code, links and pictures, in paragraphs, headings, lists, task lists, quotes and code blocks. It reads and writes Markdown (SetMarkdown, Markdown), DocView blocks (SetBlocks, Blocks) and HTML for mail (HTML). FormatActions gives its commands as Actions with shortcuts, for a toolbar or a menu. A click or Primary\+Enter ticks a checklist item (Primary\+Shift\+Enter where Primary\+Enter submits), and screen readers get a check box for each. Copy puts Markdown, HTML and plain text on the clipboard; Paste takes them back in that order, then a picture (OnPasteImage), then plain text. Markdown typed in it is formatted as it is typed (Autoformat), and package spellcheck marks its misspelled words. Markdown it cannot show as formats, such as a table or raw HTML, is kept as source and written back unchanged. Code and kept source are laid out left to right, as in CodeEditor. It was tried by hand on macOS and Windows 11, with pasting from a browser; pasting from Word and Google Docs was tested with copies of what they put on the clipboard.
@@ -130,7 +134,7 @@ Widgets, Roots and Themes are not safe for concurrent use. Create, read and chan
 
 Every callback the package makes runs on that goroutine, from Handle or Frame: the On... fields, hooks such as List.Text or DocView.Custom, Layer.Dismiss, and the functions given to Root.After, Root.Animate and Root.Post. A callback may change any widget directly.
 
-From any other goroutine (a file watcher, a network reply, a tray callback), hand work back with Root.Post, which runs a function on the UI goroutine at the Root's next Frame and wakes the loop, or post an event of your own with window.App.Post, which reaches Root.OnEvent. These two, Value.PostSet, Task.Cancel, Task.Done and Access.Err are the only calls that are safe from other goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine. Slow work (loading a file, highlighting a large document) belongs on another goroutine, with the result posted back: while a callback runs, the window does not repaint. Root.Go does that for you: it runs a function on its own goroutine with a context that closing the window cancels, delivers its progress reports and its end on the UI goroutine, and a TaskView shows one or more such tasks with a progress bar and a Cancel button. For pictures, AsyncImage loads in the background with Root.Go, from an ImageCache (whose methods are also safe from any goroutine) that downsamples and keeps them.
+From any other goroutine (a file watcher, a network reply, a tray callback), hand work back with Root.Post, which runs a function on the UI goroutine at the Root's next Frame and wakes the loop, or post an event of your own with window.App.Post, which reaches Root.OnEvent. These two, Value.PostSet, Task.Cancel, Task.Done and Access.Err are the only calls that are safe from other goroutines. Run (or an Access) itself forwards assistive technologies' requests to the UI goroutine. Slow work (loading a file, highlighting a large document) belongs on another goroutine, with the result posted back: while a callback runs, the window does not repaint. Root.Go does that for you: it runs a function on its own goroutine with a context that closing the window cancels, delivers its progress reports and its end on the UI goroutine, and a TaskView shows one or more such tasks with a progress bar and a Cancel button. Where a new request replaces the one before (a search as the user types), a LatestTask cancels the old one and drops its results. For pictures, AsyncImage loads in the background with Root.Go, from an ImageCache (whose methods are also safe from any goroutine) that downsamples and keeps them; it loads the newest first, and ImageCacheOptions has it try again after failures that may pass and keep downloads on disk.
 
 ### Data binding
 
@@ -171,6 +175,213 @@ Few calls return errors. NewTheme fails when no UI font is installed (MustTheme 
 ### Status
 
 Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what this documentation or a symbol's documentation marks experimental.
+
+<details><summary>Example (Clipboard)</summary>
+<p>
+
+Copy text to the clipboard and read it back.
+
+```go
+package main
+
+import (
+	"fmt"
+	"testing"
+
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/widgettest"
+)
+
+// cookbookT stands in for the *testing.T a test passes to
+// widgettest.New; examples have none.
+type cookbookT struct{ testing.TB }
+
+func (cookbookT) Helper()                   {}
+func (cookbookT) Fatalf(f string, a ...any) { panic(fmt.Sprintf(f, a...)) }
+
+func main() {
+	h := widgettest.New(cookbookT{}, widget.NewLabel("x"), nil)
+	root := h.Root()
+	root.SetClipboard("hello")
+	fmt.Println(root.Clipboard())
+}
+```
+
+#### Output
+
+```
+hello
+```
+
+</p>
+</details>
+
+<details><summary>Example (Drop Files)</summary>
+<p>
+
+Files dropped from a file manager onto a list arrive in Drag.Files.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+func main() {
+	var files []string
+	list := widget.NewList(0, func(i int) string { return files[i] })
+	list.OnDragOver = func(d *widget.Drag, _ widget.DropAt) window.DragAction {
+		return window.DragCopy
+	}
+	list.OnDrop = func(d *widget.Drag, _ widget.DropAt, _ window.DragAction) {
+		files = append(files, d.Files...)
+		list.SetCount(len(files))
+	}
+
+	// What the toolkit calls when two files are let go over the list:
+	list.OnDrop(&widget.Drag{Files: []string{"/tmp/a.png", "/tmp/b.png"}}, widget.DropAt{}, window.DragCopy)
+	fmt.Println(files)
+}
+```
+
+#### Output
+
+```
+[/tmp/a.png /tmp/b.png]
+```
+
+</p>
+</details>
+
+<details><summary>Example (Open And Save File)</summary>
+<p>
+
+Ask for a file with the desktop's own dialog, then read it or write it. The callback runs on the UI goroutine. A cancelled dialog and a desktop without dialogs both arrive as e.Err.
+
+```go
+package main
+
+import (
+	"fmt"
+	"os"
+	"testing"
+
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/widgettest"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+// cookbookT stands in for the *testing.T a test passes to
+// widgettest.New; examples have none.
+type cookbookT struct{ testing.TB }
+
+func (cookbookT) Helper()                   {}
+func (cookbookT) Fatalf(f string, a ...any) { panic(fmt.Sprintf(f, a...)) }
+
+func main() {
+	text := widget.NewTextArea()
+	status := widget.NewLabel("")
+	filters := []window.FileFilter{{Name: "Text", Patterns: []string{"*.txt"}}}
+
+	open := func(root *widget.Root) {
+		root.ShowFileDialog(window.FileDialog{Mode: window.OpenFile, Filters: filters},
+			func(e window.FileDialogEvent) {
+				if e.Err != nil {
+					status.SetText(e.Err.Error())
+					return
+				}
+				b, err := os.ReadFile(e.Paths[0])
+				if err != nil {
+					status.SetText(err.Error())
+					return
+				}
+				text.SetText(string(b))
+			})
+	}
+	save := func(root *widget.Root) {
+		root.ShowFileDialog(window.FileDialog{Mode: window.SaveFile, Name: "note.txt", Filters: filters},
+			func(e window.FileDialogEvent) {
+				if e.Err != nil {
+					status.SetText(e.Err.Error())
+					return
+				}
+				// radlib/sys/atomicfile.WriteFile keeps the old file if this fails.
+				if err := os.WriteFile(e.Paths[0], []byte(text.Text()), 0o644); err != nil {
+					status.SetText(err.Error())
+				}
+			})
+	}
+
+	h := widgettest.New(cookbookT{}, widget.Column(text, status), nil)
+	open(h.Root()) // widgettest has no desktop, so the answer is an error
+	fmt.Println(status.Text())
+	_ = save
+}
+```
+
+#### Output
+
+```
+window: the desktop has no file dialog service
+```
+
+</p>
+</details>
+
+<details><summary>Example (Window With List)</summary>
+<p>
+
+A window holding a list and a line that names the chosen row. Pass the same content to RunApp to show it; here widgettest drives it without a window.
+
+```go
+package main
+
+import (
+	"fmt"
+	"testing"
+
+	"git.radon.win/radon/radgo/radui/widget"
+	"git.radon.win/radon/radgo/radui/widget/widgettest"
+	"git.radon.win/radon/radgo/radui/window"
+)
+
+// cookbookT stands in for the *testing.T a test passes to
+// widgettest.New; examples have none.
+type cookbookT struct{ testing.TB }
+
+func (cookbookT) Helper()                   {}
+func (cookbookT) Fatalf(f string, a ...any) { panic(fmt.Sprintf(f, a...)) }
+
+func main() {
+	names := []string{"Ada", "Grace", "Linus"}
+	chosen := widget.NewLabel("Nothing chosen")
+	list := widget.NewList(len(names), func(i int) string { return names[i] })
+	list.OnSelect = func() { chosen.SetText("Chosen: " + names[list.SelectedIndex()]) }
+	content := widget.Column(widget.Grow(list, 1), chosen)
+
+	// In the app:
+	//	widget.RunApp(ctx, &widget.AppOptions{Window: window.Options{Title: "People"}},
+	//		func(*widget.Root) widget.Widget { return content })
+	h := widgettest.New(cookbookT{}, content, &widgettest.Options{Width: 320, Height: 240})
+	h.Root().SetFocus(list)
+	h.Press(window.KeyDown, 0)
+	h.Press(window.KeyDown, 0)
+	fmt.Println(chosen.Text())
+}
+```
+
+#### Output
+
+```
+Chosen: Grace
+```
+
+</p>
+</details>
 
 ## Index
 
@@ -439,6 +650,8 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) AcceptDrop(mimes []string, \_ gfx.Point) string](<#CodeEditor.AcceptDrop>)
   - [func (c \*CodeEditor) Access(ac \*AccessContext)](<#CodeEditor.Access>)
   - [func (c \*CodeEditor) AccessRequest(key int, r a11y.Request) bool](<#CodeEditor.AccessRequest>)
+  - [func (c \*CodeEditor) AddCursorAbove()](<#CodeEditor.AddCursorAbove>)
+  - [func (c \*CodeEditor) AddCursorBelow()](<#CodeEditor.AddCursorBelow>)
   - [func (c \*CodeEditor) Arrange()](<#CodeEditor.Arrange>)
   - [func (c \*CodeEditor) Buffer() \*buffer.Buffer](<#CodeEditor.Buffer>)
   - [func (c \*CodeEditor) CanRedo() bool](<#CodeEditor.CanRedo>)
@@ -472,8 +685,10 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) InsertSnippet(start, end int, s Snippet)](<#CodeEditor.InsertSnippet>)
   - [func (c \*CodeEditor) InsertText(s string)](<#CodeEditor.InsertText>)
   - [func (c \*CodeEditor) LineHeight() float64](<#CodeEditor.LineHeight>)
+  - [func (c \*CodeEditor) MarkSaved()](<#CodeEditor.MarkSaved>)
   - [func (c \*CodeEditor) MatchingBracket() (open, close int, ok bool)](<#CodeEditor.MatchingBracket>)
   - [func (c \*CodeEditor) Measure(cs Constraints) Size](<#CodeEditor.Measure>)
+  - [func (c \*CodeEditor) Modified() bool](<#CodeEditor.Modified>)
   - [func (c \*CodeEditor) Offset() gfx.Point](<#CodeEditor.Offset>)
   - [func (c \*CodeEditor) OffsetAt(p gfx.Point) int](<#CodeEditor.OffsetAt>)
   - [func (c \*CodeEditor) OffsetRect(off int) gfx.Rect](<#CodeEditor.OffsetRect>)
@@ -489,8 +704,12 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) ScrollTo(p gfx.Point)](<#CodeEditor.ScrollTo>)
   - [func (c \*CodeEditor) Select(anchor, caret int)](<#CodeEditor.Select>)
   - [func (c \*CodeEditor) SelectAll()](<#CodeEditor.SelectAll>)
+  - [func (c \*CodeEditor) SelectAllMatches() int](<#CodeEditor.SelectAllMatches>)
+  - [func (c \*CodeEditor) SelectColumns(line, col, toLine, toCol int)](<#CodeEditor.SelectColumns>)
+  - [func (c \*CodeEditor) SelectNextMatch() bool](<#CodeEditor.SelectNextMatch>)
   - [func (c \*CodeEditor) SelectedText() string](<#CodeEditor.SelectedText>)
   - [func (c \*CodeEditor) Selection() (start, end int)](<#CodeEditor.Selection>)
+  - [func (c \*CodeEditor) Selections() []CodeSelection](<#CodeEditor.Selections>)
   - [func (c \*CodeEditor) SetCodeLenses(lenses []CodeLens)](<#CodeEditor.SetCodeLenses>)
   - [func (c \*CodeEditor) SetDecorations(set string, decos []CodeDecoration)](<#CodeEditor.SetDecorations>)
   - [func (c \*CodeEditor) SetFoldRanges(ranges []FoldRange)](<#CodeEditor.SetFoldRanges>)
@@ -498,6 +717,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) SetGutterMarks(set string, marks []GutterMark)](<#CodeEditor.SetGutterMarks>)
   - [func (c \*CodeEditor) SetInlayHints(hints []InlayHint)](<#CodeEditor.SetInlayHints>)
   - [func (c \*CodeEditor) SetReadOnly(ro bool)](<#CodeEditor.SetReadOnly>)
+  - [func (c \*CodeEditor) SetSelections(sels []CodeSelection)](<#CodeEditor.SetSelections>)
   - [func (c \*CodeEditor) SetStyler(s TextStyler)](<#CodeEditor.SetStyler>)
   - [func (c \*CodeEditor) SetText(s string)](<#CodeEditor.SetText>)
   - [func (c \*CodeEditor) SetTokens(tokens []CodeToken, style func(kind int) TextStyle)](<#CodeEditor.SetTokens>)
@@ -515,8 +735,10 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*CodeEditor) Undo()](<#CodeEditor.Undo>)
   - [func (c \*CodeEditor) Unfold(line int) bool](<#CodeEditor.Unfold>)
   - [func (c \*CodeEditor) UnfoldAll()](<#CodeEditor.UnfoldAll>)
+  - [func (c \*CodeEditor) WatchModified(f func(modified bool)) (cancel func())](<#CodeEditor.WatchModified>)
   - [func (c \*CodeEditor) WrapSelection(before, after, placeholder string)](<#CodeEditor.WrapSelection>)
 - [type CodeLens](<#CodeLens>)
+- [type CodeSelection](<#CodeSelection>)
 - [type CodeToken](<#CodeToken>)
 - [type ColorButton](<#ColorButton>)
   - [func NewColorButton(c gfx.Color, onChange func(c gfx.Color)) \*ColorButton](<#NewColorButton>)
@@ -673,8 +895,10 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c \*DocumentController) Path() string](<#DocumentController.Path>)
   - [func (c \*DocumentController) Save(done func(ok bool))](<#DocumentController.Save>)
   - [func (c \*DocumentController) SaveAs(done func(ok bool))](<#DocumentController.SaveAs>)
+  - [func (c \*DocumentController) SetEditor(ed DocumentEditor)](<#DocumentController.SetEditor>)
   - [func (c \*DocumentController) SetModified(modified bool)](<#DocumentController.SetModified>)
   - [func (c \*DocumentController) SetUndoStack(s \*undo.Stack)](<#DocumentController.SetUndoStack>)
+- [type DocumentEditor](<#DocumentEditor>)
 - [type DocumentOptions](<#DocumentOptions>)
 - [type Drag](<#Drag>)
   - [func (d \*Drag) CopyKey() bool](<#Drag.CopyKey>)
@@ -894,6 +1118,9 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (l \*Label) Text() string](<#Label.Text>)
   - [func (l \*Label) ThemeChanged()](<#Label.ThemeChanged>)
 - [type LastWindowPolicy](<#LastWindowPolicy>)
+- [type LatestTask](<#LatestTask>)
+  - [func (l \*LatestTask) Cancel()](<#LatestTask.Cancel>)
+  - [func (l \*LatestTask) Go(ctx context.Context, r \*Root, fn TaskFunc, opt \*TaskOptions) \*Task](<#LatestTask.Go>)
 - [type Layer](<#Layer>)
 - [type LazyStyler](<#LazyStyler>)
 - [type List](<#List>)
@@ -1472,6 +1699,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (t \*Table) MoveColumn(col, pos int)](<#Table.MoveColumn>)
   - [func (t \*Table) Paint(p \*Painter)](<#Table.Paint>)
   - [func (t \*Table) Refresh()](<#Table.Refresh>)
+  - [func (t \*Table) ScrollToColumn(col int)](<#Table.ScrollToColumn>)
   - [func (t \*Table) SetColumnOrder(order []int)](<#Table.SetColumnOrder>)
   - [func (t \*Table) SetCount(n int)](<#Table.SetCount>)
   - [func (t \*Table) SetPlaceholder(w Widget)](<#Table.SetPlaceholder>)
@@ -1484,6 +1712,17 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (c TableCell) PaintIcon(p \*Painter, icon Icon)](<#TableCell.PaintIcon>)
   - [func (c TableCell) PaintProgress(p \*Painter, v float64)](<#TableCell.PaintProgress>)
 - [type TableColumn](<#TableColumn>)
+- [type TableOf](<#TableOf>)
+  - [func NewTableOf[T any, K comparable](cols []TableColumn, key func(item T) K, cell func(item T, col int) string) \*TableOf[T, K]](<#NewTableOf>)
+  - [func (t \*TableOf[T, K]) Item(row int) T](<#TableOf[T, K].Item>)
+  - [func (t \*TableOf[T, K]) Items() []T](<#TableOf[T, K].Items>)
+  - [func (t \*TableOf[T, K]) Refresh()](<#TableOf[T, K].Refresh>)
+  - [func (t \*TableOf[T, K]) RowOf(key K) int](<#TableOf[T, K].RowOf>)
+  - [func (t \*TableOf[T, K]) SelectedItem() (T, bool)](<#TableOf[T, K].SelectedItem>)
+  - [func (t \*TableOf[T, K]) SelectedItems() []T](<#TableOf[T, K].SelectedItems>)
+  - [func (t \*TableOf[T, K]) SetItems(items []T)](<#TableOf[T, K].SetItems>)
+  - [func (t \*TableOf[T, K]) SetSortColumn(col int, ascending bool)](<#TableOf[T, K].SetSortColumn>)
+  - [func (t \*TableOf[T, K]) TextFilter(query string) func(item T) bool](<#TableOf[T, K].TextFilter>)
 - [type Tabs](<#Tabs>)
   - [func NewTabs() \*Tabs](<#NewTabs>)
   - [func (t \*Tabs) Access(c \*AccessContext)](<#Tabs.Access>)
@@ -1542,8 +1781,10 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (a \*TextArea) IndentLines()](<#TextArea.IndentLines>)
   - [func (a \*TextArea) InsertLink(label, url string)](<#TextArea.InsertLink>)
   - [func (a \*TextArea) InsertText(s string)](<#TextArea.InsertText>)
+  - [func (a \*TextArea) MarkSaved()](<#TextArea.MarkSaved>)
   - [func (a \*TextArea) MaxLength() int](<#TextArea.MaxLength>)
   - [func (a \*TextArea) Measure(c Constraints) Size](<#TextArea.Measure>)
+  - [func (a \*TextArea) Modified() bool](<#TextArea.Modified>)
   - [func (a \*TextArea) Offset() gfx.Point](<#TextArea.Offset>)
   - [func (a \*TextArea) OutdentLines()](<#TextArea.OutdentLines>)
   - [func (a \*TextArea) Overflows() bool](<#TextArea.Overflows>)
@@ -1573,6 +1814,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func (a \*TextArea) ThemeChanged()](<#TextArea.ThemeChanged>)
   - [func (a \*TextArea) ToggleLinePrefix(prefix string)](<#TextArea.ToggleLinePrefix>)
   - [func (a \*TextArea) Undo()](<#TextArea.Undo>)
+  - [func (a \*TextArea) WatchModified(f func(modified bool)) (cancel func())](<#TextArea.WatchModified>)
   - [func (a \*TextArea) Wrap() bool](<#TextArea.Wrap>)
   - [func (a \*TextArea) WrapSelection(before, after, placeholder string)](<#TextArea.WrapSelection>)
 - [type TextEvent](<#TextEvent>)
@@ -1814,6 +2056,21 @@ const (
     // DefaultImageCacheBytes is how many bytes of decoded pictures an
     // ImageCache keeps (4 bytes a pixel).
     DefaultImageCacheBytes = 128 << 20
+    // DefaultImageDiskBytes is how many bytes of encoded pictures an
+    // ImageCache keeps in ImageCacheOptions.DiskDir.
+    //
+    // Experimental: may change before it is stable.
+    DefaultImageDiskBytes = 256 << 20
+    // DefaultImageRetries is how many times an ImageCache tries again
+    // after a temporary failure (ImageCacheOptions.Temporary).
+    //
+    // Experimental: may change before it is stable.
+    DefaultImageRetries = 3
+    // DefaultImageRetryWait is how long an ImageCache waits before the
+    // first of those tries.
+    //
+    // Experimental: may change before it is stable.
+    DefaultImageRetryWait = 2 * time.Second
 )
 ```
 
@@ -1866,6 +2123,14 @@ const (
     MinUIScale = 0.5
     MaxUIScale = 3.0
 )
+```
+
+<a name="CodeCursorLimit"></a>CodeCursorLimit is the most cursors a CodeEditor has at once.
+
+Experimental: new in 1.4.
+
+```go
+const CodeCursorLimit = 10000
 ```
 
 <a name="DefaultAvatarSize"></a>DefaultAvatarSize is an Avatar's diameter, in logical pixels, when its Size is 0.
@@ -2453,6 +2718,8 @@ Root.App returns the running App, which opens more windows (App.OpenWindow) that
 RunApp returns nil once the last window has closed (unless opt.LastWindow keeps the app running) or App.Quit was called, ctx.Err() when ctx is done first, and otherwise the first error of: connecting to the window system (window.App.Err), loading the theme (NewTheme's error, when opt.Theme is nil), opening the window (window.App.NewWindow) and running (RunWith). build is not called when an error comes before it.
 
 With opt.SingleInstance, RunApp first takes the app's instance lock, or hands its arguments to the copy that holds it and returns instance.ErrRunning; see AppOptions.SingleInstance. An empty Window.AppID is an error then, and so is a lock that fails for any reason but the platform's lack of support.
+
+An app that opens and saves files gives build's Root to a [DocumentController](<#DocumentController>): it has the File commands, the window title and the "Save changes?" question. docs/desktop\-tasks.md in radgo lists, by task, what else a desktop app gets ready\-made.
 
 Call RunApp from main, as window.NewApp requires on macOS. Apps that need an Access of their own or their own loop use those steps directly: window.NewApp, NewTheme, App.NewWindow, NewRoot and Run or RunWith.
 
@@ -3669,7 +3936,7 @@ func main() {
 
 AsyncImage shows a picture loaded in the background from a source (a file path, or whatever its cache's Open understands): thumbnails in a file manager or gallery, chat avatars, cover art. It shows a placeholder until the picture comes, and the picture downsampled to the size it is shown at (in device pixels), from an ImageCache shared with other AsyncImages.
 
-The load starts when the image is first painted, so an image that is never on screen loads nothing, and runs as a Root.Go task (listed by Root.Tasks while it runs). It is cancelled when the image leaves the Root's tree (a List row scrolled out of view and recycled, a closed page), when SetSource changes the source, and when the window closes; the cache then stops the work if no other widget waits for the same picture. A picture already in the cache is shown at once, without a task. When the image is resized past the cache's size grid it loads the picture again at the new size, showing the old one meanwhile.
+The load starts when the image is first painted, so an image that is never on screen loads nothing, and runs as a Root.Go task (listed by Root.Tasks while it runs). It is cancelled when the image leaves the Root's tree (a List row scrolled out of view and recycled, a closed page), when SetSource changes the source, and when the window closes; the cache then stops the work if no other widget waits for the same picture. A picture already in the cache is shown at once, without a task. A load that failed is not tried again until SetSource or Reload, unless the cache's FailedRest says when; see ImageCacheOptions for the order loads run in and for retries. When the image is resized past the cache's size grid it loads the picture again at the new size, showing the old one meanwhile.
 
 An AsyncImage does not size itself from its picture, which is not known until it is loaded (and a size that changes as pictures arrive would move the layout): it measures as small as its constraints allow, so give it a size with MinW and MinH (and MaxW, MaxH), or put it where its container stretches it.
 
@@ -6178,13 +6445,19 @@ Inlay hints (SetInlayHints) show types and parameter names inside lines; they ar
 
 When a font change makes the lines taller or shorter, the line at the top of the view stays there, and the caret stays in view if it was.
 
-Not supported: a minimap, multiple cursors, soft wrapping, and right\-to\-left lines beyond what the text layout does on its own (each line is laid out left to right). In a right\-to\-left layout the gutter stays at the left; the vertical scroll bar is at the left edge too, and the gutter starts clear of it.
+It can have several cursors at once, which type, delete, move and select together; an undo step takes back what all of them did and puts them back. Ctrl\+D (Command\+D on macOS) selects the word at the caret and then adds the next place with the same text, Ctrl\+Shift\+L adds all of them, Ctrl\+Alt\+Up and Ctrl\+Alt\+Down add a caret on the next line, Alt\+click adds one or takes it away, and dragging with Shift\+Alt selects a box, from the caret to the pointer. Escape or a plain click goes back to one. A shortcut of the program on one of these keys wins, and NoMultiCursor turns them off. Text copied from several cursors is pasted back one part for each when there are as many, as is text with as many lines. One cursor is the main one, the last added: Selection, OnSelect, completion, assistive technology and an input method's text while it is composed go by it, and there is no completion list while there are others. See SetSelections, SelectNextMatch, SelectAllMatches and SelectColumns.
+
+Not supported: a minimap, soft wrapping, and right\-to\-left lines beyond what the text layout does on its own (each line is laid out left to right). In a right\-to\-left layout the gutter stays at the left; the vertical scroll bar is at the left edge too, and the gutter starts clear of it.
 
 A line longer than a few kilobytes (minified code, a data URL) is laid out in chunks of one to four kilobytes, cut where the content says so that an edit lays out only the chunks around it, and only the chunks in view are drawn and keep their layouts. Typing, deleting, or moving the caret by character or word anywhere in a 5 MB line costs about what it costs in a short line (radui\-go issues \#114 and \#115): an edit reads only the text from the chunk before it to the next unchanged chunk boundary. Opening such a line shapes it once (about half a second for 5 MB). A styler's StyleLine still gets the whole line after each edit in it, but only the chunks whose styles changed are laid out again. An edit in a line holding tabs reads the whole line again (a few milliseconds per megabyte; unchanged chunks still come from the cache), and one before a long run of text that is not ASCII, whose chunks are all cut at four kilobytes, lays out again every chunk of that run after the edit, as the cuts move. Chunks are shaped on their own: kerning and right\-to\-left reordering do not cross a chunk boundary, which only falls between two ASCII characters that are not both punctuation (or, in a stretch of more than four kilobytes of other text, at any grapheme cluster boundary).
 
 Find and ReplaceAll search with a regexp where the buffer keeps the text, a line at a time, so a find bar can search a large file on every keystroke without copying it; MatchStyler marks the same matches. For assistive technology the text is copied once per change and a long line in view is described only where it shows.
 
-Offsets in the API are byte offsets into the UTF\-8 text. Use a CodeEditor from the UI goroutine. Make one with NewCodeEditor; the zero CodeEditor is not usable.
+For the files it edits, see [DocumentController](<#DocumentController>), which opens and saves them, titles the window and asks about unsaved changes, and follows the editor's MarkSaved and Modified (DocumentController.SetEditor). Put a [FindBar](<#FindBar>) around it to find and replace.
+
+Offsets in the API are byte offsets into the UTF\-8 text, not counts of characters: "é" takes two bytes or three, an emoji often more than ten. For a line and column to show people, Buffer().Snapshot().PosUnits(offset, buffer.Graphemes) counts what a reader sees as characters, both from zero, and OffsetUnits goes back. Column of the same Snapshot counts the cells of a monospace grid instead, with tabs and wide characters.
+
+Use a CodeEditor from the UI goroutine. Make one with NewCodeEditor; the zero CodeEditor is not usable.
 
 ```go
 type CodeEditor struct {
@@ -6212,6 +6485,11 @@ type CodeEditor struct {
     ContinueLists bool
     // Lines is the preferred height in lines; zero means 20.
     Lines int
+    // NoMultiCursor turns off the keys and mouse presses that add cursors.
+    // The methods that do still work.
+    //
+    // Experimental: new in 1.4.
+    NoMultiCursor bool
     // OnChange, if set, is called after every change to the text made
     // through the editor: typing, editing keys, the methods of
     // CodeEditor, undo and redo. Edits made directly on Buffer are not
@@ -6221,7 +6499,11 @@ type CodeEditor struct {
     OnChange func()
     // OnSelect, if set, is called when the caret or selection moves,
     // with the selection's byte range (start equals end for a bare
-    // caret). Use Buffer().Pos(start) for a line and column.
+    // caret). Buffer().Pos(start) gives the line and the column in bytes;
+    // for a "Ln, Col" to show, count the column in characters with
+    // Buffer().Snapshot().PosUnits(start, buffer.Graphemes). With several
+    // cursors it is the main one's range, and it is called too when the
+    // others move (Selections).
     OnSelect func(start, end int)
     // OnScroll, if set, is called with the new offset whenever the text
     // scrolls.
@@ -6349,6 +6631,28 @@ func (c *CodeEditor) AccessRequest(key int, r a11y.Request) bool
 
 AccessRequest carries out an assistive technology request on part key of the CodeEditor (AccessActor).
 
+<a name="CodeEditor.AddCursorAbove"></a>
+### func (\*CodeEditor) AddCursorAbove
+
+```go
+func (c *CodeEditor) AddCursorAbove()
+```
+
+AddCursorAbove adds a caret on the line above each cursor, in its column, as Ctrl\+Alt\+Up (Command\+Option\+Up on macOS) does.
+
+Experimental: new in 1.4.
+
+<a name="CodeEditor.AddCursorBelow"></a>
+### func (\*CodeEditor) AddCursorBelow
+
+```go
+func (c *CodeEditor) AddCursorBelow()
+```
+
+AddCursorBelow adds a caret on the line below each cursor, in its column, as Ctrl\+Alt\+Down (Command\+Option\+Down on macOS) does.
+
+Experimental: new in 1.4.
+
 <a name="CodeEditor.Arrange"></a>
 ### func (\*CodeEditor) Arrange
 
@@ -6428,7 +6732,7 @@ CodeLenses returns the lenses with their Line where it is now, moved by the edit
 func (c *CodeEditor) Complete()
 ```
 
-Complete asks OnComplete for the completions at the caret and shows them, as Ctrl\+Space does. It does nothing without OnComplete, in a read\-only editor or with text selected.
+Complete asks OnComplete for the completions at the caret and shows them, as Ctrl\+Space does. It does nothing without OnComplete, in a read\-only editor, with text selected or with several cursors.
 
 <a name="CodeEditor.CompletionsShown"></a>
 ### func (\*CodeEditor) CompletionsShown
@@ -6446,7 +6750,7 @@ CompletionsShown reports whether the completion list shows.
 func (c *CodeEditor) Copy()
 ```
 
-Copy puts the selection on the clipboard, as Ctrl\+C does.
+Copy puts the selection on the clipboard, as Ctrl\+C does. The selections of several cursors go there each on a line of its own.
 
 <a name="CodeEditor.Cursor"></a>
 ### func (\*CodeEditor) Cursor
@@ -6670,7 +6974,7 @@ InlayHints returns the hints where they are now, moved by the edits since SetInl
 func (c *CodeEditor) InsertLink(label, url string)
 ```
 
-InsertLink is TextArea.InsertLink for a code editor.
+InsertLink is TextArea.InsertLink for a code editor, at every cursor.
 
 <a name="CodeEditor.InsertSnippet"></a>
 ### func (\*CodeEditor) InsertSnippet
@@ -6705,6 +7009,17 @@ func (c *CodeEditor) LineHeight() float64
 
 LineHeight returns the height of a line in logical pixels, or 0 before the editor has a theme.
 
+<a name="CodeEditor.MarkSaved"></a>
+### func (\*CodeEditor) MarkSaved
+
+```go
+func (c *CodeEditor) MarkSaved()
+```
+
+MarkSaved marks the text as saved: call it after saving or loading the document, or let a DocumentController do so (DocumentController.SetEditor). Modified then reports false until the text changes, and again when undo or redo brings this state back. Typing that follows is an undo step of its own. OnChange is not called. The mark is the buffer's (buffer.Buffer.SetClean) and keeps no copy of the text.
+
+Experimental: new in 1.4.
+
 <a name="CodeEditor.MatchingBracket"></a>
 ### func (\*CodeEditor) MatchingBracket
 
@@ -6722,6 +7037,17 @@ func (c *CodeEditor) Measure(cs Constraints) Size
 ```
 
 Measure returns the size the CodeEditor wants within c (Widget).
+
+<a name="CodeEditor.Modified"></a>
+### func (\*CodeEditor) Modified
+
+```go
+func (c *CodeEditor) Modified() bool
+```
+
+Modified reports whether the text is in another state than MarkSaved marked last; a new, empty editor is not modified. It follows the undo history, and the edits made directly on Buffer, rather than comparing the text, so it is as quick for a large file as for a small one, and text that is typed again by hand counts as modified.
+
+Experimental: new in 1.4.
 
 <a name="CodeEditor.Offset"></a>
 ### func (\*CodeEditor) Offset
@@ -6849,7 +7175,7 @@ ScrollTo scrolls the text to p, in logical pixels, immediately (clamped to the t
 func (c *CodeEditor) Select(anchor, caret int)
 ```
 
-Select sets the selection: anchor is the fixed end, caret the end that moves. Both are byte offsets, moved back to a character boundary. It scrolls the caret into view.
+Select sets the selection: anchor is the fixed end, caret the end that moves. Both are byte offsets, moved back to a character boundary. It scrolls the caret into view. Other cursors go away.
 
 <a name="CodeEditor.SelectAll"></a>
 ### func (\*CodeEditor) SelectAll
@@ -6860,6 +7186,74 @@ func (c *CodeEditor) SelectAll()
 
 SelectAll selects the whole text.
 
+<a name="CodeEditor.SelectAllMatches"></a>
+### func (\*CodeEditor) SelectAllMatches
+
+```go
+func (c *CodeEditor) SelectAllMatches() int
+```
+
+SelectAllMatches selects every place with the selected text, or with the word at the caret, as Ctrl\+Shift\+L (Command\+Shift\+L on macOS) does, and returns how many there are, at most CodeCursorLimit. It finds what SelectNextMatch finds. The view stays where it is. With no word at the caret it does nothing and returns 0.
+
+Experimental: new in 1.4.
+
+<details><summary>Example</summary>
+<p>
+
+Every place with the word at the caret gets a cursor, and then a caret is put at the start of each of three lines.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	ed := widget.NewCodeEditor()
+	ed.SetText("x := 1\ny := x\nprint(x)")
+	ed.Select(0, 0)
+	fmt.Println(ed.SelectAllMatches(), ed.Selections())
+
+	ed.SelectColumns(0, 0, 2, 0)
+	fmt.Println(ed.Selections())
+}
+```
+
+#### Output
+
+```
+3 [{12 13} {20 21} {0 1}]
+[{0 0} {7 7} {14 14}]
+```
+
+</p>
+</details>
+
+<a name="CodeEditor.SelectColumns"></a>
+### func (\*CodeEditor) SelectColumns
+
+```go
+func (c *CodeEditor) SelectColumns(line, col, toLine, toCol int)
+```
+
+SelectColumns selects a box of text: on each line from line to toLine, what is shown from column col to toCol, with a cursor each. Lines and columns count from 0, a tab takes the columns up to the next tab stop, and toLine and toCol are where the carets are. A line that ends before the box is left out, unless all do. Lines in closed folds are left out too. Dragging with Shift\+Alt does this.
+
+Experimental: new in 1.4.
+
+<a name="CodeEditor.SelectNextMatch"></a>
+### func (\*CodeEditor) SelectNextMatch
+
+```go
+func (c *CodeEditor) SelectNextMatch() bool
+```
+
+SelectNextMatch selects the word at the caret, or, with text selected, adds a cursor that selects the next place with the same text, as Ctrl\+D (Command\+D on macOS) does. After the end of the text it goes on from the start. The new cursor is the main one. Upper and lower case are different, and after a word was selected by it, only whole words are found. It reports false when there was nothing to select or add.
+
+Experimental: new in 1.4.
+
 <a name="CodeEditor.SelectedText"></a>
 ### func (\*CodeEditor) SelectedText
 
@@ -6867,7 +7261,7 @@ SelectAll selects the whole text.
 func (c *CodeEditor) SelectedText() string
 ```
 
-SelectedText returns the selected text.
+SelectedText returns the selected text, the main cursor's when there are several.
 
 <a name="CodeEditor.Selection"></a>
 ### func (\*CodeEditor) Selection
@@ -6876,7 +7270,18 @@ SelectedText returns the selected text.
 func (c *CodeEditor) Selection() (start, end int)
 ```
 
-Selection returns the selected byte range; start equals end for a bare caret.
+Selection returns the selected byte range; start equals end for a bare caret. With several cursors it is the main one's; see Selections.
+
+<a name="CodeEditor.Selections"></a>
+### func (\*CodeEditor) Selections
+
+```go
+func (c *CodeEditor) Selections() []CodeSelection
+```
+
+Selections returns the cursors: the other ones in the order of the text, then the main one, whose range Selection returns. There is always one.
+
+Experimental: new in 1.4.
 
 <a name="CodeEditor.SetCodeLenses"></a>
 ### func (\*CodeEditor) SetCodeLenses
@@ -7037,6 +7442,17 @@ func (c *CodeEditor) SetReadOnly(ro bool)
 ```
 
 SetReadOnly stops edits but allows selecting and copying.
+
+<a name="CodeEditor.SetSelections"></a>
+### func (\*CodeEditor) SetSelections
+
+```go
+func (c *CodeEditor) SetSelections(sels []CodeSelection)
+```
+
+SetSelections puts a cursor at each of sels; the last is the main one, which is scrolled into view. Offsets are clamped to the text and moved back to a character boundary, and cursors that overlap become one. Past CodeCursorLimit cursors, the first ones of sels are dropped. With none it does nothing. It ends a snippet being filled in and closes the completion list when there is more than one cursor.
+
+Experimental: new in 1.4.
 
 <a name="CodeEditor.SetStyler"></a>
 ### func (\*CodeEditor) SetStyler
@@ -7211,7 +7627,7 @@ ToggleFold opens the closed fold that starts on line, or else closes the innermo
 func (c *CodeEditor) ToggleLinePrefix(prefix string)
 ```
 
-ToggleLinePrefix is TextArea.ToggleLinePrefix for a code editor.
+ToggleLinePrefix is TextArea.ToggleLinePrefix for a code editor, for the lines of each cursor by themselves.
 
 <a name="CodeEditor.Tokens"></a>
 ### func (\*CodeEditor) Tokens
@@ -7229,7 +7645,7 @@ Tokens returns the tokens of SetTokens where they are now, moved by the edits si
 func (c *CodeEditor) Undo()
 ```
 
-Undo undoes the last edit, as Ctrl\+Z does, and puts the caret where it was made. OnChange is called.
+Undo undoes the last edit, as Ctrl\+Z does, and puts the caret where it was made, or every cursor back when several made it. OnChange is called.
 
 <a name="CodeEditor.Unfold"></a>
 ### func (\*CodeEditor) Unfold
@@ -7249,6 +7665,17 @@ func (c *CodeEditor) UnfoldAll()
 
 UnfoldAll opens every range.
 
+<a name="CodeEditor.WatchModified"></a>
+### func (\*CodeEditor) WatchModified
+
+```go
+func (c *CodeEditor) WatchModified(f func(modified bool)) (cancel func())
+```
+
+WatchModified calls f with Modified's new value whenever it changes, by an edit (one made directly on Buffer too), undo or redo, SetText or MarkSaved, until cancel is called. f runs before OnChange and must not change the text.
+
+Experimental: new in 1.4.
+
 <a name="CodeEditor.WrapSelection"></a>
 ### func (\*CodeEditor) WrapSelection
 
@@ -7256,7 +7683,7 @@ UnfoldAll opens every range.
 func (c *CodeEditor) WrapSelection(before, after, placeholder string)
 ```
 
-WrapSelection is TextArea.WrapSelection for a code editor.
+WrapSelection is TextArea.WrapSelection for a code editor, at every cursor.
 
 <a name="CodeLens"></a>
 ## type CodeLens
@@ -7273,6 +7700,20 @@ type CodeLens struct {
     // OnClick, if set, is called when the lens is clicked, on the UI
     // goroutine; nil makes it text that cannot be clicked.
     OnClick func()
+}
+```
+
+<a name="CodeSelection"></a>
+## type CodeSelection
+
+CodeSelection is one cursor of a CodeEditor: the selection from Anchor, its fixed end, to Caret, the end that moves, as byte offsets. The two are equal for a bare caret.
+
+Experimental: new in 1.4.
+
+```go
+type CodeSelection struct {
+    Anchor int // the fixed end
+    Caret  int // the end that moves
 }
 ```
 
@@ -9091,14 +9532,14 @@ DocumentController runs the file side of a document\-based app (an editor, a not
 
 ```
 doc := widget.NewDocumentController(root, &widget.DocumentOptions{
-	Load: editor.Load, Save: editor.Save, AppName: "Notes",
+	Load: loadFile, Save: saveFile, AppName: "Notes", // the app's functions
 })
-doc.SetUndoStack(editor.Undo) // modified = not at the clean mark
+doc.SetEditor(editor) // a CodeEditor or TextArea
 root.OnClose = doc.MayClose
 root.AddActions(doc.Actions()...)
 ```
 
-The app tells it about edits with SetModified, or by SetUndoStack. Files reach it from AppOptions.OnOpen (a second launch, SingleInstance) and, on macOS, from an assoc.Receiver polled in AppOptions.OnTick: pass them to HandleArgs or OpenPath.
+It learns of edits from the editor given to SetEditor, from an undo.Stack that the app keeps its own commands in (SetUndoStack), or from the app, with SetModified. Files reach it from AppOptions.OnOpen (a second launch, SingleInstance) and, on macOS, from an assoc.Receiver polled in AppOptions.OnTick: pass them to HandleArgs or OpenPath.
 
 The window shows the modified state only in its title; the macOS close button's edited dot is not set.
 
@@ -9165,7 +9606,7 @@ func main() {
 			},
 			New: func() { area.SetText("") },
 		})
-		area.OnChange = func(string) { doc.SetModified(true) }
+		doc.SetEditor(area) // follows its edits, and undo back to the saved text
 		root.OnClose = doc.MayClose
 		root.AddActions(doc.Actions()...)
 		doc.HandleArgs(os.Args[1:], ".")
@@ -9194,7 +9635,7 @@ Actions returns the File commands, made once and then the same: New (Primary\+N,
 func (c *DocumentController) Close()
 ```
 
-Close detaches the controller from its Root: the Root stops calling it when Strings change, so a controller made for a document that is gone (a closed tab) can be freed. It also unties the undo stack. It may be called more than once; the controller is not used afterwards. Close does not ask to save changes and does not close the window: call ConfirmClose first when the document may be modified.
+Close detaches the controller from its Root: the Root stops calling it when Strings change, so a controller made for a document that is gone (a closed tab) can be freed. It also unties the editor or undo stack. It may be called more than once; the controller is not used afterwards. Close does not ask to save changes and does not close the window: call ConfirmClose first when the document may be modified.
 
 <a name="DocumentController.ConfirmClose"></a>
 ### func (\*DocumentController) ConfirmClose
@@ -9299,6 +9740,17 @@ func (c *DocumentController) SaveAs(done func(ok bool))
 
 SaveAs asks for a file with the desktop's file dialog, writes the document to it and makes it the document's file, then calls done, if set, with whether it was saved (false also when the user cancelled).
 
+<a name="DocumentController.SetEditor"></a>
+### func (\*DocumentController) SetEditor
+
+```go
+func (c *DocumentController) SetEditor(ed DocumentEditor)
+```
+
+SetEditor ties the modified state to ed: the document is modified when ed is (DocumentEditor.Modified), so undoing back to the saved text makes it unmodified again. Opening a file, saving and New call ed.MarkSaved, so the app's Load and New only set the text. SetEditor itself does not: text put in before it counts as a change unless the app called MarkSaved. A Load that fails after it changed the text leaves the document modified. An editor takes the place of an undo stack set before. Nil unties it.
+
+Experimental: new in 1.4.
+
 <a name="DocumentController.SetModified"></a>
 ### func (\*DocumentController) SetModified
 
@@ -9306,7 +9758,7 @@ SaveAs asks for a file with the desktop's file dialog, writes the document to it
 func (c *DocumentController) SetModified(modified bool)
 ```
 
-SetModified records whether the document has unsaved changes. With an undo stack (SetUndoStack) the stack's clean mark decides instead, and SetModified(true) only marks a change the stack does not hold.
+SetModified records whether the document has unsaved changes. With an editor (SetEditor) or an undo stack (SetUndoStack) its saved mark decides instead, and SetModified(true) only marks a change it does not hold.
 
 <a name="DocumentController.SetUndoStack"></a>
 ### func (\*DocumentController) SetUndoStack
@@ -9315,7 +9767,27 @@ SetModified records whether the document has unsaved changes. With an undo stack
 func (c *DocumentController) SetUndoStack(s *undo.Stack)
 ```
 
-SetUndoStack ties the modified state to s: the document is modified whenever s is not at its clean mark (undo.Stack.IsClean), saving sets the mark, and opening a file or New clears s. Nil unties it. s must be used on the UI goroutine. A document saved while s runs a command stays modified, also after undoing, until it is saved again, as s cannot mark that state. Opening a file or New from a running command panics before the document is touched.
+SetUndoStack is for an app that keeps its edits as commands in an undo.Stack; for a CodeEditor or TextArea, which have an undo history of their own, use SetEditor. It ties the modified state to s: the document is modified whenever s is not at its clean mark (undo.Stack.IsClean), saving sets the mark, and opening a file or New clears s. Nil unties it, and a stack takes the place of an editor set before. s must be used on the UI goroutine. A document saved while s runs a command stays modified, also after undoing, until it is saved again, as s cannot mark that state. Opening a file or New from a running command panics before the document is touched.
+
+<a name="DocumentEditor"></a>
+## type DocumentEditor
+
+DocumentEditor is an editor that knows whether its text is as last saved, for DocumentController.SetEditor. CodeEditor and TextArea are such editors; a widget of the app's own can be one too.
+
+Experimental: new in 1.4.
+
+```go
+type DocumentEditor interface {
+    // Modified reports whether the document differs from the state
+    // MarkSaved marked last.
+    Modified() bool
+    // MarkSaved marks the current state as the saved one.
+    MarkSaved()
+    // WatchModified calls f with Modified's new value whenever it changes,
+    // until cancel is called.
+    WatchModified(f func(modified bool)) (cancel func())
+}
+```
 
 <a name="DocumentOptions"></a>
 ## type DocumentOptions
@@ -12105,7 +12577,7 @@ Zoom returns the picture's zoom: 1 when it is not zoomed.
 
 ImageCache loads pictures, decodes them, turns them upright by their EXIF orientation, downsamples them to the size they are shown at and keeps a bounded number in memory, for AsyncImage and DocView.LoadImageAsync. Several widgets, views and windows may share one cache; DefaultImageCache is the one AsyncImage uses unless told otherwise.
 
-It decodes PNG, JPEG and GIF, and any other format registered with image.RegisterFormat: import radlib's image/webp, image/bmp or image/tiff for those. Pictures come from untrusted files, so the encoded size and the pixel count are bounded (MaxBytes, MaxPixels) before anything is decoded, and at most min(GOMAXPROCS, 4) pictures are read and decoded at once (a slow Open, such as a download, holds one of those slots while it runs).
+It decodes PNG, JPEG and GIF, and any other format registered with image.RegisterFormat: import radlib's image/webp, image/bmp or image/tiff for those. Pictures come from untrusted files, so the encoded size and the pixel count are bounded (MaxBytes, MaxPixels) before anything is decoded, and at most min(GOMAXPROCS, 4) pictures are read and decoded at once (ImageCacheOptions.MaxLoads; a slow Open, such as a download, holds one of those slots while it runs). Those waiting for a slot go newest first: the picture asked for last is loaded next, so the rows in view come before those scrolled past.
 
 Its methods may be called from any goroutine. Make one with NewImageCache; the zero ImageCache is not usable.
 
@@ -12162,6 +12634,118 @@ func main() {
 
 ```
 128x64, 32768 bytes cached
+```
+
+</p>
+</details>
+
+<details><summary>Example (Disk)</summary>
+<p>
+
+Cover art from a server: Open sends the app's own User\-Agent and says which failures may pass, and the downloads are kept on disk under the address without its signature, so that the next start fetches nothing.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/png"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/net/retry"
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	var requests int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		fmt.Printf("server: %s from %s\n", r.URL.Path, r.UserAgent())
+		png.Encode(w, image.NewGray(image.Rect(0, 0, 300, 300)))
+	}))
+	defer server.Close()
+
+	// An app would use a folder under os.UserCacheDir.
+	dir, err := os.MkdirTemp("", "covers")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+
+	options := &widget.ImageCacheOptions{
+		Open: func(ctx context.Context, src any) (io.ReadCloser, error) {
+			address, ok := src.(string)
+			if !ok {
+				return nil, widget.ErrImageSource
+			}
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+			if err != nil {
+				return nil, err
+			}
+			req.Header.Set("User-Agent", "ExamplePlayer/1.0")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				return nil, err
+			}
+			if resp.StatusCode == http.StatusOK {
+				return resp.Body, nil
+			}
+			resp.Body.Close()
+			if err := retry.ResponseError(resp); err != nil {
+				return nil, err // 429, 503 and the like
+			}
+			return nil, fmt.Errorf("cover: %s", resp.Status)
+		},
+		Temporary: func(err error) bool {
+			var status *retry.StatusError
+			var network *net.OpError
+			return errors.As(err, &status) || errors.As(err, &network) ||
+				errors.Is(err, io.ErrUnexpectedEOF)
+		},
+		MaxLoads:   6,
+		MaxQueued:  120,
+		FailedRest: time.Minute,
+		DiskDir:    dir,
+		DiskKey: func(src any) string {
+			u, err := url.Parse(src.(string))
+			if err != nil {
+				return ""
+			}
+			u.RawQuery = "" // the signature changes each time
+			return u.String()
+		},
+	}
+
+	// Two caches stand for two runs of the app.
+	for _, signature := range []string{"?sig=monday", "?sig=tuesday"} {
+		cache := widget.NewImageCache(options)
+		cover, err := cache.Load(context.Background(), server.URL+"/cover.png"+signature, 64, 64)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("%dx%d\n", cover.W, cover.H)
+	}
+	fmt.Println("requests:", requests)
+}
+```
+
+#### Output
+
+```
+server: /cover.png from ExamplePlayer/1.0
+64x64
+64x64
+requests: 1
 ```
 
 </p>
@@ -12263,7 +12847,7 @@ func (c *ImageCache) Load(ctx context.Context, src any, w, h int) (*gfx.Surface,
 
 Load returns the picture of src, upright, downsampled so that it covers w×h device pixels (keeping its aspect; it is never enlarged), from the cache or else by opening and decoding it. A w or h of 0 or less means full size. The size asked for is rounded up to a grid of a few pixels, so the picture may be a little larger than w×h.
 
-Calls for the same source and size share one load: each caller stops waiting when its own ctx is done, and the load is cancelled when no caller waits any more. Errors are not cached: the next Load tries again.
+Calls for the same source and size share one load: each caller stops waiting when its own ctx is done, and the load is cancelled when no caller waits any more. Errors are not cached, so the next Load tries again, unless ImageCacheOptions.FailedRest says to remember them.
 
 src must be usable as a map key (a string, a struct of strings, a pointer). The surface returned is shared with the cache and with other callers: do not change it.
 
@@ -12287,7 +12871,7 @@ view.LoadImageAsync = cache.LoadAsync
 func (c *ImageCache) Purge()
 ```
 
-Purge empties the cache. Loads running finish as after a Remove.
+Purge empties the cache in memory and forgets failures; DiskDir keeps its files. Loads running finish as after a Remove.
 
 <a name="ImageCache.Remove"></a>
 ### func (\*ImageCache) Remove
@@ -12296,7 +12880,7 @@ Purge empties the cache. Loads running finish as after a Remove.
 func (c *ImageCache) Remove(src any)
 ```
 
-Remove drops every size of src from the cache, for a file that changed. A load running for it still finishes for those waiting on it, but its picture is not kept, and a later Load starts anew.
+Remove drops every size of src from the cache, and what DiskDir keeps of it, for a file that changed. A load running for it still finishes for those waiting on it, but its picture is not kept, and a later Load starts anew.
 
 <a name="ImageCacheOptions"></a>
 ## type ImageCacheOptions
@@ -12312,7 +12896,8 @@ type ImageCacheOptions struct {
     // device, which could keep it waiting) and refuses others with
     // ErrImageSource. ImageCache has no HTTP client of its own, to keep
     // net/http out of apps that show only local pictures; an Open that
-    // fetches with http.NewRequestWithContext is a few lines.
+    // fetches with http.NewRequestWithContext is a few lines, and sets
+    // what the request says about the app, such as its User-Agent.
     Open func(ctx context.Context, src any) (io.ReadCloser, error)
     // MaxBytes bounds the encoded bytes read from one source; 0 or negative
     // means DefaultImageMaxBytes. A longer source fails with an error
@@ -12327,6 +12912,75 @@ type ImageCacheOptions struct {
     // used go first. A picture larger than the whole bound is returned but
     // not kept.
     MaxCacheBytes int64
+    // MaxLoads is how many pictures are read and decoded at once; 0 or
+    // negative means min(GOMAXPROCS, 4). Each holds up to MaxBytes of
+    // encoded data and MaxPixels of decoded pixels.
+    //
+    // Experimental: may change before it is stable.
+    MaxLoads int
+    // MaxQueued, if positive, bounds how many AsyncImages' loads wait
+    // for one of the MaxLoads slots. The load asked for longest ago is
+    // dropped, and its AsyncImage asks again when it is next painted,
+    // so a fast scroll through a long list does not leave a long queue
+    // behind. 0 or negative means no bound. Load and LoadAsync are never
+    // dropped and do not count.
+    //
+    // Experimental: may change before it is stable.
+    MaxQueued int
+    // Temporary, if set, says whether a failure of Open, or of reading
+    // what it returned, may pass: a network error, an HTTP 429 or 503.
+    // Such a load is tried again, Retries times, after waits that start
+    // at RetryWait and double each time, up to a minute. The load holds
+    // no slot while it waits, and its callers go on waiting. Nil means
+    // no failure is tried again. It is called on a background
+    // goroutine.
+    //
+    // Experimental: may change before it is stable.
+    Temporary func(err error) bool
+    // Retries is how many times a temporary failure is tried again; 0
+    // means DefaultImageRetries, negative none.
+    //
+    // Experimental: may change before it is stable.
+    Retries int
+    // RetryWait is the wait before the first of those tries; 0 or
+    // negative means DefaultImageRetryWait.
+    //
+    // Experimental: may change before it is stable.
+    RetryWait time.Duration
+    // FailedRest, if positive, is how long a source that failed (and
+    // was not, or no longer, tried again) rests: Load returns the same
+    // error without calling Open, and an AsyncImage showing it asks
+    // again once the time has passed. Remove and Purge end the rest. 0
+    // or negative means failures are not remembered.
+    //
+    // Experimental: may change before it is stable.
+    FailedRest time.Duration
+    // DiskDir, if not empty, is a directory where the encoded pictures
+    // that Open returned are kept, so that they are not fetched again
+    // after a restart. Only pictures that decoded are kept. A kept
+    // picture is used without asking Open, however old it is: Remove
+    // drops one, and a DiskKey that includes a version tells new from
+    // old. Give it a directory of its own, such as one under
+    // os.UserCacheDir; one process should use it at a time. It is
+    // ignored when Open is nil, as files are on disk already.
+    //
+    // Experimental: may change before it is stable.
+    DiskDir string
+    // MaxDiskBytes bounds the files in DiskDir; 0 or negative means
+    // DefaultImageDiskBytes. The least recently used go first, and a
+    // picture over an eighth of it is not kept.
+    //
+    // Experimental: may change before it is stable.
+    MaxDiskBytes int64
+    // DiskKey, if set, names a source in DiskDir; "" means the source
+    // is not kept. Use it to leave out the parts of a signed address
+    // that change each time, or to keep sources that are not strings.
+    // Nil keeps string sources under the string itself and no others.
+    // The directory holds only a hash of the name. DiskKey may be
+    // called from any goroutine.
+    //
+    // Experimental: may change before it is stable.
+    DiskKey func(src any) string
 }
 ```
 
@@ -12874,6 +13528,106 @@ const (
     KeepRunning
 )
 ```
+
+<a name="LatestTask"></a>
+## type LatestTask
+
+LatestTask runs requests of which only the newest matters, such as a search as the user types, a preview of the selected file or the listing of a folder. Each Go cancels the request before it, whose callbacks are then never called, even when its TaskFunc had already returned: an old result cannot replace a newer one.
+
+```
+var search widget.LatestTask // one for each kind of request
+field.OnSearch = func(query string) {
+	var found []string // this request's own
+	search.Go(ctx, root, func(ctx context.Context, _ func(widget.TaskProgress)) (err error) {
+		found, err = find(ctx, query)
+		return err
+	}, &widget.TaskOptions{OnDone: func(err error) {
+		show(found, err)
+	}})
+}
+```
+
+A widget that owns a LatestTask calls Cancel in its Detached method (Detacher), so that nothing arrives for a widget that is gone. When the window closes, its Root cancels the request as it does every Task.
+
+The zero LatestTask is ready to use. Use it on the UI goroutine, and do not copy it after its first Go.
+
+Experimental: new in 1.4.
+
+```go
+type LatestTask struct {
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A search that runs in the background as the user types. An earlier, slower search is cancelled by the next one and cannot put its results over the newer ones.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	names := []string{"Ada", "Grace", "Linus", "Margaret"}
+	build := func(root *widget.Root) widget.Widget {
+		status := widget.NewLabel("")
+		var search widget.LatestTask
+		field := widget.NewSearchField("Filter", func(query string) {
+			var found []string // this search's own
+			search.Go(context.Background(), root, func(ctx context.Context, _ func(widget.TaskProgress)) error {
+				for _, name := range names {
+					if err := ctx.Err(); err != nil {
+						return err // a newer search started
+					}
+					if strings.Contains(strings.ToLower(name), strings.ToLower(query)) {
+						found = append(found, name)
+					}
+				}
+				return nil
+			}, &widget.TaskOptions{OnDone: func(err error) {
+				if err != nil {
+					status.SetText("Search failed: " + err.Error())
+					return
+				}
+				status.SetText(fmt.Sprintf("%d found", len(found)))
+			}})
+		})
+		return widget.Column(field, status)
+	}
+	_ = build // widget.RunApp(ctx, opt, build) in main
+}
+```
+
+</p>
+</details>
+
+<a name="LatestTask.Cancel"></a>
+### func (\*LatestTask) Cancel
+
+```go
+func (l *LatestTask) Cancel()
+```
+
+Cancel cancels the running request, if there is one, without starting another. None of its callbacks is called any more, so a "Searching…" the app shows is the app's to take away.
+
+<a name="LatestTask.Go"></a>
+### func (\*LatestTask) Go
+
+```go
+func (l *LatestTask) Go(ctx context.Context, r *Root, fn TaskFunc, opt *TaskOptions) *Task
+```
+
+Go cancels the request before, if it is still running, and starts fn with r.Go, which says what ctx, fn and opt are. It does not wait for the old TaskFunc to return, so the two may run side by side for a moment: give each request variables of its own for its results, and read them in OnDone.
+
+The returned Task is for a TaskView or to wait on. Its own Cancel, as a TaskView's Cancel button calls it, stops the work but still calls OnDone, with the error, unless a newer request has taken its place.
 
 <a name="Layer"></a>
 ## type Layer
@@ -16863,6 +17617,8 @@ Callbacks run only while the Root's loop runs: once the window has closed and th
 
 On the Root of a dialog window (ShowDialogWindow) or a tool window (OpenToolWindow), Go runs the task on the Root that opened it, as for a dialog shown in the window: it outlives the window and is among that Root's Tasks.
 
+For work that each new request makes out of date (a search as the user types, a preview of the selected file), start it with a LatestTask: it cancels the request before and never delivers its results. Cancelling the old Task by hand is not enough, as it may have returned already, with its OnDone on the way.
+
 Call Go on the UI goroutine. A nil ctx means context.Background().
 
 <details><summary>Example</summary>
@@ -20347,6 +21103,12 @@ type Strings struct {
     FindPosition string // "{current, number} of {total, number}{more}"
     FindMatches  string // "{count, plural, one {#{more} match} other {#{more} matches}}"
     FindReplaced string // "{count, plural, other {# replaced}}"
+    // CursorCount is what a screen reader says when a CodeEditor has more
+    // or fewer cursors than before, a MessageFormat pattern with the
+    // argument count.
+    //
+    // Experimental: new in 1.4.
+    CursorCount string // "{count, plural, one {# cursor} other {# cursors}}"
 
     // The text-editing context menu of TextField, TextArea and
     // CodeEditor.
@@ -21031,6 +21793,8 @@ Table is a List with columns: a header row of titles that can be resized by drag
 
 In a right\-to\-left layout (Base.Direction) the columns run from the right, cells and titles take AlignStart as the right edge, the sort arrow sits at a header's left and a column is resized by its left edge.
 
+With ScrollSideways set the columns may be wider than the table, which then scrolls sideways, its header with its rows.
+
 Cells can be drawn by the app (PaintCell: an icon with text, a check box, a progress bar, a badge) and clicked (OnCellClick), and columns hidden (TableColumn.Hidden); with ColumnMenu set a right click on the header offers to show or hide columns. With OnEdit set the cells are edited in place.
 
 With ReorderColumns set the user moves a column by dragging its header sideways. Moving a column changes where it is shown, not its index: Columns, Cell, OnSort and the rest keep counting columns as the app made them, and ColumnOrder gives the order they are shown in.
@@ -21055,7 +21819,7 @@ type Table struct {
     // stays on the same numbers, which now show other rows: OnSort must
     // put it where its rows went (List().SetSelected), or a following
     // Delete acts on the wrong ones. A TreeTable's selection follows its
-    // nodes by itself.
+    // nodes by itself, and a TableOf sorts its rows too.
     OnSort func(col int, ascending bool)
     // PaintCell, if set, is called to draw each cell of a shown column
     // and reports whether it did; for false the table draws the cell's
@@ -21120,6 +21884,26 @@ type Table struct {
     //
     // Experimental: new in 1.2.
     EditOnF2 bool
+    // ScrollSideways lets the columns be wider than the table, which then
+    // scrolls sideways, the header with the rows: with the wheel and
+    // Shift, a touchpad, a finger or the scroll bar at the bottom.
+    // Without it, what does not fit is cut off. The column a cell editor
+    // opens on, or that Space clicks, comes into view by itself, and
+    // ScrollToColumn shows any other.
+    //
+    // From the keyboard, Right and Left show the next column past the
+    // edge, and with Ctrl (Command on macOS) they go a whole view on. In
+    // a TreeTable, where plain Right and Left open and close nodes, only
+    // the latter do.
+    //
+    // Dragging a column's edge past the table's makes the column wider
+    // and scrolls along. Columns of Width 0 still share the room the
+    // others leave, each at least its MinWidth wide, so give wide data a
+    // Width, or a MinWidth it can be read at. Call Relayout after
+    // changing ScrollSideways on a table that is showing.
+    //
+    // Experimental: new in 1.4.
+    ScrollSideways bool
     // contains filtered or unexported fields
 }
 ```
@@ -21483,6 +22267,47 @@ func (t *Table) Refresh()
 
 Refresh redraws the cells after the data changed. The selection and an open cell editor stay on their row numbers: if rows changed places, see OnSort about the selection, and end an edit first (EndEdit), or it commits into whatever its row shows now.
 
+<a name="Table.ScrollToColumn"></a>
+### func (\*Table) ScrollToColumn
+
+```go
+func (t *Table) ScrollToColumn(col int)
+```
+
+ScrollToColumn scrolls sideways the least distance that shows column col completely, at once: its start if it is wider than the table. It does nothing for a hidden column, or unless ScrollSideways is set.
+
+Experimental: new in 1.4.
+
+<details><summary>Example</summary>
+<p>
+
+The columns of a CSV file, each wide enough to read, in a table that scrolls sideways where they do not fit.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	var cols []widget.TableColumn
+	for i := range 40 {
+		cols = append(cols, widget.TableColumn{Title: fmt.Sprint("Field ", i+1), Width: 120})
+	}
+	table := widget.NewTable(cols, 1000, func(row, col int) string { return fmt.Sprint(row * col) })
+	table.ScrollSideways = true
+
+	table.ScrollToColumn(25) // such as the column of a search result
+	table.List().Select(100)
+}
+```
+
+</p>
+</details>
+
 <a name="Table.SetColumnOrder"></a>
 ### func (\*Table) SetColumnOrder
 
@@ -21674,6 +22499,217 @@ type TableColumn struct {
     // alone and Tab skips them. New in 0.3.
     ReadOnly bool
 }
+```
+
+<a name="TableOf"></a>
+## type TableOf
+
+TableOf is a Table whose rows are items of type T, which it sorts and filters: a click on a header sorts the items by that column, Filter leaves items out, and the selection, the keyboard cursor and an open cell editor stay on their items. The view stays where it is; call List().ScrollToRow to go along with an item. It is a Table in every other way: put it in the layout, and use its List for the selection and OnActivate. Both count rows as they are shown; Item tells which item a row shows.
+
+```
+files := widget.NewTableOf(cols, func(f File) string { return f.Path }, cell)
+files.Compare = func(col int, a, b File) int {
+	switch col {
+	case 0:
+		return strings.Compare(a.Name, b.Name)
+	default:
+		return cmp.Compare(a.Size, b.Size)
+	}
+}
+files.SetItems(all)
+```
+
+K is the type of the items' keys. A key says which item is which when SetItems brings new ones, so an item reloaded with other values keeps its selection. Give every item its own (a path, an ID, a row number of the file). Items that share a key are told apart by their order.
+
+Change the rows with SetItems, or with Refresh after changing items in place. SetCount, Cell, OnSort and the List's InsertRows and RemoveRows belong to TableOf. An app that must hear of a click on a header can set OnSort if it then calls Refresh.
+
+The items are kept in memory and sorted on the UI goroutine: sort and filter millions of them, or those of a database, where they are, with Table and OnSort. Make one with NewTableOf.
+
+Experimental: new in 1.4.
+
+```go
+type TableOf[T any, K comparable] struct {
+    *Table
+    // Compare orders two items by a column: negative if a comes first,
+    // positive if b does, 0 if neither, as cmp.Compare does. It is not
+    // called for the other direction; TableOf turns it round. Items that
+    // compare equal keep the order SetItems gave them, in both directions.
+    //
+    // Nil compares the texts of the cells: numbers ("-3", "2.5", "1e6")
+    // by value and before other text, which goes by its letters, upper and
+    // lower case alike, and empty cells last in both directions. Set
+    // Compare where a cell shows a value in another form, such as "3 KB",
+    // "1,200" or a date, or to sort text by the rules of a language
+    // (radlib's intl/collate).
+    Compare func(col int, a, b T) int
+    // Filter reports whether an item is shown; nil shows all of them. Call
+    // Refresh after setting it, or when its answers change. An item it
+    // leaves out is no longer selected, so that a command for the
+    // selection never acts on rows the user does not see. See TextFilter.
+    Filter func(item T) bool
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+A table of files that sorts by name or size and filters as the user types in a search field. The selection stays on its files.
+
+```go
+package main
+
+import (
+	"cmp"
+	"fmt"
+	"strings"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	type file struct {
+		path string
+		size int64
+	}
+	files := widget.NewTableOf([]widget.TableColumn{{Title: "Name"}, {Title: "Size", Width: 90}},
+		func(f file) string { return f.path },
+		func(f file, col int) string {
+			if col == 0 {
+				return f.path
+			}
+			return fmt.Sprintf("%.1f MB", float64(f.size)/1e6)
+		})
+	files.Compare = func(col int, a, b file) int {
+		if col == 0 {
+			return strings.Compare(a.path, b.path)
+		}
+		return cmp.Compare(a.size, b.size) // not by the text, where 9.1 MB comes after 12.0 MB
+	}
+	files.SetItems([]file{{"notes.txt", 100_000}, {"film.mp4", 12_000_000}, {"song.opus", 9_100_000}})
+
+	search := widget.NewSearchField("Search", func(query string) {
+		files.Filter = files.TextFilter(query)
+		files.Refresh()
+	})
+	_ = widget.Column(search, widget.Grow(files, 1)) // the window's content
+
+	files.List().Select(files.RowOf("song.opus"))
+	files.SetSortColumn(1, false) // as two clicks on the Size header do
+	for _, f := range files.Items() {
+		fmt.Println(f.path)
+	}
+	selected, _ := files.SelectedItem()
+	fmt.Println("selected:", selected.path, "on row", files.List().SelectedIndex())
+}
+```
+
+#### Output
+
+```
+film.mp4
+song.opus
+notes.txt
+selected: song.opus on row 1
+```
+
+</p>
+</details>
+
+<a name="NewTableOf"></a>
+### func NewTableOf
+
+```go
+func NewTableOf[T any, K comparable](cols []TableColumn, key func(item T) K, cell func(item T, col int) string) *TableOf[T, K]
+```
+
+NewTableOf returns an empty table of items; SetItems fills it. key returns an item's key (see TableOf) and cell the text of its cell in column col; both must be set.
+
+Experimental: new in 1.4.
+
+<a name="TableOf[T, K].Item"></a>
+### func (\*TableOf[T, K]) Item
+
+```go
+func (t *TableOf[T, K]) Item(row int) T
+```
+
+Item returns the item on row, or the zero T for a row out of range.
+
+<a name="TableOf[T, K].Items"></a>
+### func (\*TableOf[T, K]) Items
+
+```go
+func (t *TableOf[T, K]) Items() []T
+```
+
+Items returns a copy of the items shown, in the order of the rows.
+
+<a name="TableOf[T, K].Refresh"></a>
+### func (\*TableOf[T, K]) Refresh
+
+```go
+func (t *TableOf[T, K]) Refresh()
+```
+
+Refresh filters and sorts the items again, and redraws the cells: call it after changing Filter, Compare or, if T is a pointer, items in place.
+
+<a name="TableOf[T, K].RowOf"></a>
+### func (\*TableOf[T, K]) RowOf
+
+```go
+func (t *TableOf[T, K]) RowOf(key K) int
+```
+
+RowOf returns the row that shows the item with the key, or \-1 if there is none or Filter leaves it out. List().Select(RowOf(key)) selects it.
+
+<a name="TableOf[T, K].SelectedItem"></a>
+### func (\*TableOf[T, K]) SelectedItem
+
+```go
+func (t *TableOf[T, K]) SelectedItem() (T, bool)
+```
+
+SelectedItem returns the first selected item and true, or the zero T and false when no row is selected.
+
+<a name="TableOf[T, K].SelectedItems"></a>
+### func (\*TableOf[T, K]) SelectedItems
+
+```go
+func (t *TableOf[T, K]) SelectedItems() []T
+```
+
+SelectedItems returns the selected items in the order of the rows.
+
+<a name="TableOf[T, K].SetItems"></a>
+### func (\*TableOf[T, K]) SetItems
+
+```go
+func (t *TableOf[T, K]) SetItems(items []T)
+```
+
+SetItems replaces the items (items is copied), in the order they have when no column sorts them, and sorts and filters them. What is selected stays selected by its key, without calling OnSelect, and the view stays where it is. An open cell editor goes with its item, and closes without OnEdit if that is gone.
+
+<a name="TableOf[T, K].SetSortColumn"></a>
+### func (\*TableOf[T, K]) SetSortColumn
+
+```go
+func (t *TableOf[T, K]) SetSortColumn(col int, ascending bool)
+```
+
+SetSortColumn sorts the items by a column and shows its arrow, as a click on its header does; col \-1 puts them back in the order of SetItems. Unlike Table.SetSortColumn it does sort.
+
+<a name="TableOf[T, K].TextFilter"></a>
+### func (\*TableOf[T, K]) TextFilter
+
+```go
+func (t *TableOf[T, K]) TextFilter(query string) func(item T) bool
+```
+
+TextFilter returns a Filter for a search field: it keeps the items whose cells in the shown columns hold every word of query, in any order and column, upper and lower case alike. An empty query keeps all of them.
+
+```
+search.OnChange = func(q string) { files.Filter = files.TextFilter(q); files.Refresh() }
 ```
 
 <a name="Tabs"></a>
@@ -22106,6 +23142,8 @@ In a right\-to\-left layout (Base.Direction) the scroll bar is at the left, each
 
 When a resize, the UI scale or a font change wraps the text anew, the area keeps the reader's place: the line at the top of the view, and the caret if it was in view. A RichEditor does the same.
 
+For the files it edits, see [DocumentController](<#DocumentController>), which opens and saves them, titles the window and asks about unsaved changes, and follows the editor's MarkSaved and Modified (DocumentController.SetEditor). Put a [FindBar](<#FindBar>) around it to find and replace.
+
 ```go
 type TextArea struct {
     Base
@@ -22353,6 +23391,17 @@ func (a *TextArea) InsertText(s string)
 
 InsertText puts s at the caret, replacing the selection, as one edit with its own undo step, and moves the caret after it, as a paste does. OnChange is called. CR LF and CR in s become LF. Nothing changes when the area is read\-only, when s would make the text longer than SetMaxLength allows, or when Filter rejects any rune of s (a line break is '\\n'): s goes in whole or not at all (the InsertText function reports which). The area does not need the keyboard focus. Call it from the UI goroutine.
 
+<a name="TextArea.MarkSaved"></a>
+### func (\*TextArea) MarkSaved
+
+```go
+func (a *TextArea) MarkSaved()
+```
+
+MarkSaved marks the text as saved: call it after saving or loading the document, or let a DocumentController do so (DocumentController.SetEditor). Modified then reports false until the text changes, and again when undo or redo brings this state back. Typing that follows is an undo step of its own. OnChange is not called.
+
+Experimental: new in 1.4.
+
 <a name="TextArea.MaxLength"></a>
 ### func (\*TextArea) MaxLength
 
@@ -22370,6 +23419,17 @@ func (a *TextArea) Measure(c Constraints) Size
 ```
 
 Measure returns the size the TextArea wants within c (Widget).
+
+<a name="TextArea.Modified"></a>
+### func (\*TextArea) Modified
+
+```go
+func (a *TextArea) Modified() bool
+```
+
+Modified reports whether the text is in another state than MarkSaved marked last; a new, empty area is not modified. It follows the undo history rather than comparing the text, so it is quick for a long text, and text that is typed again by hand counts as modified.
+
+Experimental: new in 1.4.
 
 <a name="TextArea.Offset"></a>
 ### func (\*TextArea) Offset
@@ -22702,6 +23762,17 @@ func (a *TextArea) Undo()
 ```
 
 Undo undoes the last edit, as Ctrl\+Z does. OnChange is called.
+
+<a name="TextArea.WatchModified"></a>
+### func (\*TextArea) WatchModified
+
+```go
+func (a *TextArea) WatchModified(f func(modified bool)) (cancel func())
+```
+
+WatchModified calls f with Modified's new value whenever it changes, by an edit, undo or redo, SetText or MarkSaved, until cancel is called. f runs before OnChange and must not change the text.
+
+Experimental: new in 1.4.
 
 <a name="TextArea.Wrap"></a>
 ### func (\*TextArea) Wrap

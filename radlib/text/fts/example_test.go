@@ -3,6 +3,7 @@ package fts_test
 import (
 	"bytes"
 	"fmt"
+	"strings"
 
 	"git.radon.win/radon/radgo/radlib/text/fts"
 )
@@ -90,4 +91,50 @@ func ExampleIndex_WriteTo() {
 	fmt.Println(loaded.Count(fts.ParseQuery("loaded")))
 	// Output:
 	// 1
+}
+
+// A search over an API, where someone who types a whole name wants that
+// name first. The ranking alone does not promise it: a short entry such as
+// "CodeEditor.Undo" can score higher than the long one of CodeEditor, and
+// a field weight raises both. So the exact match is moved to the front, and
+// the other hits stay in the order of their scores. Taking a page comes
+// last, as the exact match may rank below the first page: ask Search for
+// all hits, without Limit and Offset.
+func ExampleIndex_Search_exactName() {
+	ix := fts.New(nil)
+	for _, e := range []struct{ name, doc string }{
+		{"CodeEditor.Undo", "Undo undoes the last edit."},
+		{"CodeEditor.Redo", "Redo redoes the last undone edit."},
+		{"CodeEditor", "CodeEditor is a text editor for source code, with line numbers, syntax colours, undo, a gutter and folding."},
+		{"TextArea", "TextArea edits plain text. For source code, see CodeEditor."},
+	} {
+		ix.Add(e.name, fts.Field{Name: "name", Text: e.name}, fts.Field{Name: "doc", Text: e.doc})
+	}
+	search := func(typed string, offset, limit int) []fts.Hit {
+		hits := ix.Search(fts.ParseQuery(typed).PrefixLast(typed), &fts.SearchOptions{
+			Weights: map[string]float64{"name": 5},
+		})
+		name := strings.TrimSpace(typed)
+		for i, h := range hits {
+			if strings.EqualFold(h.ID, name) {
+				copy(hits[1:i+1], hits[:i])
+				hits[0] = h
+				break
+			}
+		}
+		offset = min(offset, len(hits))
+		return hits[offset:min(offset+limit, len(hits))]
+	}
+	fmt.Println("ranked first:", ix.Search(fts.ParseQuery("codeeditor"), nil)[0].ID)
+	for page := range 2 {
+		for _, h := range search("codeeditor", page*2, 2) {
+			fmt.Println(page+1, h.ID)
+		}
+	}
+	// Output:
+	// ranked first: CodeEditor.Undo
+	// 1 CodeEditor
+	// 1 CodeEditor.Undo
+	// 2 CodeEditor.Redo
+	// 2 TextArea
 }

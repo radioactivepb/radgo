@@ -1,0 +1,5 @@
+# Large-file editing. The fixtures take minutes to set up, so these run on
+# the weekly and manual runs only (.forgejo/workflows/bench.yml).
+# BenchmarkCodeEditorBigHighlight (radui/widget/syntax) is not in any set:
+# one round of it takes over three minutes. Run it by hand.
+./radui/widget ^BenchmarkCodeEditorBig$

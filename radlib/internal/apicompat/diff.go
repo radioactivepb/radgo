@@ -305,10 +305,22 @@ func (d *differ) constant(path, k string, o, n *types.Const, q types.Qualifier) 
 	}
 }
 
+func aliasParams(t *types.TypeName) *types.TypeParamList {
+	if a, ok := t.Type().(*types.Alias); ok {
+		return a.TypeParams()
+	}
+	return nil // go/types can represent a non-generic alias by its target
+}
+
 func (d *differ) typeDecl(path, k string, oo, no *apiObj, q types.Qualifier, quiet map[string]bool) {
 	ot, nt := oo.Obj.(*types.TypeName), no.Obj.(*types.TypeName)
 	switch {
 	case ot.IsAlias() && nt.IsAlias():
+		// Unalias drops the alias's own parameters, including constraints
+		// and any parameters unused by the target.
+		if !d.typeParams(path, k, aliasParams(ot), aliasParams(nt), q) {
+			return
+		}
 		ou, nu := types.Unalias(ot.Type()), types.Unalias(nt.Type())
 		if typeKey(ou) != typeKey(nu) {
 			d.emit(path, k, KindAlias, false, "alias target changed: %s -> %s", types.TypeString(ou, q), types.TypeString(nu, q))

@@ -3,21 +3,16 @@ package httpcache
 import (
 	"bytes"
 	"container/list"
-	"crypto/rand"
-	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"math"
 	"net/http"
-	"os"
-	"path/filepath"
-	"sort"
-	"strings"
 	"sync"
 	"time"
+
+	"git.radon.win/radon/radgo/internal/filecache"
 )
 
 // ErrNotFound is returned by Store.Get for a missing entry.
@@ -248,9 +243,9 @@ type DiskStore struct {
 	// most 90% of MaxBytes.
 	MaxBytes int64
 
-	mu   sync.Mutex
-	size int64 // -1 until scanned
-	init bool
+	mu    sync.Mutex
+	files filecache.Files // set at first use
+	init  bool
 }
 
 const diskMagic = "RLHC1\n"
@@ -258,11 +253,7 @@ const diskMagic = "RLHC1\n"
 // ErrNoDir is returned by every DiskStore method when Dir is empty.
 var ErrNoDir = errors.New("httpcache: DiskStore.Dir is empty")
 
-func (s *DiskStore) path(key string) string {
-	h := sha256.Sum256([]byte(key))
-	name := hex.EncodeToString(h[:])
-	return filepath.Join(s.Dir, name[:2], name)
-}
+func (s *DiskStore) path(key string) string { return filecache.Path(s.Dir, key) }
 
 func (s *DiskStore) scanLocked() {
 	if s.init {
@@ -275,57 +266,8 @@ func (s *DiskStore) scanLocked() {
 	case s.MaxBytes < 0:
 		s.MaxBytes = math.MaxInt64 // no limit
 	}
-	s.size = 0
-	s.walkLocked(func(p string, fi os.FileInfo) { s.size += fi.Size() })
-}
-
-// walkLocked calls fn for each of the store's own files: entry files
-// (<hh>/<64 lower-case hex digits> whose name starts with hh) and leftover
-// temporary files (<hh>/.tmp-*), where hh is a directory named by two hex
-// digits. hh may be in either case, because on a case-insensitive file
-// system Put writes into an existing directory that differs only in case.
-// Symbolic links are not followed. Nothing else under the directory is
-// visited past its first level.
-func (s *DiskStore) walkLocked(fn func(p string, fi os.FileInfo)) {
-	root := s.Dir
-	subs, err := os.ReadDir(root)
-	if err != nil {
-		return
-	}
-	for _, sub := range subs {
-		if !sub.IsDir() || len(sub.Name()) != 2 || !isHex(sub.Name()) {
-			continue
-		}
-		dir := filepath.Join(root, sub.Name())
-		files, err := os.ReadDir(dir)
-		if err != nil {
-			continue
-		}
-		for _, f := range files {
-			n := f.Name()
-			own := len(n) == 64 && isLowerHex(n) && strings.EqualFold(n[:2], sub.Name()) ||
-				len(n) > len(".tmp-") && n[:len(".tmp-")] == ".tmp-"
-			if !own || !f.Type().IsRegular() {
-				continue
-			}
-			if fi, err := f.Info(); err == nil {
-				fn(filepath.Join(dir, n), fi)
-			}
-		}
-	}
-}
-
-func isHex(s string) bool {
-	return isLowerHex(strings.ToLower(s))
-}
-
-func isLowerHex(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if c := s[i]; !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
-			return false
-		}
-	}
-	return true
+	s.files = filecache.Files{Dir: s.Dir, MaxBytes: s.MaxBytes}
+	s.files.Scan()
 }
 
 // Get implements Store.
@@ -334,7 +276,7 @@ func (s *DiskStore) Get(key string) (*Meta, io.ReadCloser, error) {
 		return nil, nil, ErrNoDir
 	}
 	p := s.path(key)
-	f, err := openEntry(p)
+	f, err := filecache.Open(p)
 	if err != nil {
 		return nil, nil, ErrNotFound
 	}
@@ -353,7 +295,7 @@ func (s *DiskStore) Get(key string) (*Meta, io.ReadCloser, error) {
 		s.Delete(key)
 		return nil, nil, ErrNotFound
 	}
-	touch(f, p, time.Now()) // LRU by mtime
+	filecache.Touch(f, p, time.Now()) // LRU by mtime
 	return m, f, nil
 }
 
@@ -377,78 +319,16 @@ func readMeta(f io.Reader) (*Meta, error) {
 	return &m, nil
 }
 
-func (s *DiskStore) write(p string, m *Meta, body io.Reader) (int64, error) {
+// encodeHead is what an entry file holds before its body.
+func encodeHead(m *Meta) ([]byte, error) {
 	mj, err := json.Marshal(m)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return 0, err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(p), ".tmp-*")
-	if err != nil {
-		return 0, err
-	}
-	defer os.Remove(tmp.Name())
 	var hdr []byte
 	hdr = append(hdr, diskMagic...)
 	hdr = binary.BigEndian.AppendUint32(hdr, uint32(len(mj)))
-	hdr = append(hdr, mj...)
-	_, err = tmp.Write(hdr)
-	var n int64
-	if err == nil {
-		n, err = io.Copy(tmp, body)
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return 0, err
-	}
-	if err := replaceFile(tmp.Name(), p); err != nil {
-		return 0, err
-	}
-	return int64(len(hdr)) + n, nil
-}
-
-// renameFile is os.Rename; tests replace it to act as Windows does.
-var renameFile = os.Rename
-
-// replaceFile renames tmp to p, replacing p. On Windows a rename cannot
-// replace a file that is open, and p is open whenever a body from Get is
-// being read (a revalidation calls UpdateMeta while it holds one). An open
-// file can still be renamed itself there, because openEntry shares delete
-// access, so then p is first moved aside to a .tmp- name and removed after
-// tmp takes its place. A file removed while still open on Windows may keep
-// its .tmp- name until closed; the size scan and eviction treat it as a
-// leftover temporary file.
-func replaceFile(tmp, p string) error {
-	err := renameFile(tmp, p)
-	if err == nil {
-		return nil
-	}
-	if _, serr := os.Lstat(p); serr != nil {
-		return err // nothing to move aside: the error is about something else
-	}
-	var r [8]byte
-	rand.Read(r[:])
-	aside := filepath.Join(filepath.Dir(p), ".tmp-old-"+hex.EncodeToString(r[:]))
-	if renameFile(p, aside) != nil {
-		return err
-	}
-	if err := renameFile(tmp, p); err != nil {
-		renameFile(aside, p)
-		return err
-	}
-	os.Remove(aside)
-	return nil
-}
-
-func fileSize(p string) int64 {
-	if fi, err := os.Stat(p); err == nil {
-		return fi.Size()
-	}
-	return 0
+	return append(hdr, mj...), nil
 }
 
 // Put implements Store.
@@ -463,17 +343,11 @@ func (s *DiskStore) Put(key string, m *Meta, body []byte) error {
 		s.deleteLocked(key)
 		return errors.New("httpcache: entry too large")
 	}
-	p := s.path(key)
-	old := fileSize(p)
-	n, err := s.write(p, m, bytes.NewReader(body))
+	hdr, err := encodeHead(m)
 	if err != nil {
 		return err
 	}
-	s.size += n - old
-	if s.size > s.MaxBytes {
-		s.evictLocked()
-	}
-	return nil
+	return s.files.Put(s.path(key), hdr, bytes.NewReader(body))
 }
 
 // UpdateMeta implements Store.
@@ -485,7 +359,7 @@ func (s *DiskStore) UpdateMeta(key string, m *Meta) error {
 	defer s.mu.Unlock()
 	s.scanLocked()
 	p := s.path(key)
-	f, err := openEntry(p)
+	f, err := filecache.Open(p)
 	if err != nil {
 		return ErrNotFound
 	}
@@ -493,13 +367,11 @@ func (s *DiskStore) UpdateMeta(key string, m *Meta) error {
 	if _, err := readMeta(f); err != nil {
 		return err
 	}
-	old := fileSize(p)
-	n, err := s.write(p, m, f)
+	hdr, err := encodeHead(m)
 	if err != nil {
 		return err
 	}
-	s.size += n - old
-	return nil
+	return s.files.Rewrite(p, hdr, f)
 }
 
 // Delete implements Store.
@@ -514,38 +386,4 @@ func (s *DiskStore) Delete(key string) error {
 	return nil
 }
 
-func (s *DiskStore) deleteLocked(key string) {
-	p := s.path(key)
-	n := fileSize(p)
-	if os.Remove(p) == nil {
-		s.size -= n
-	}
-}
-
-// evictLocked removes the store's least recently used files until it is
-// at 90% of MaxBytes. Other files are left alone.
-func (s *DiskStore) evictLocked() {
-	type file struct {
-		p    string
-		size int64
-		mod  time.Time
-	}
-	var files []file
-	s.walkLocked(func(p string, fi os.FileInfo) {
-		files = append(files, file{p, fi.Size(), fi.ModTime()})
-	})
-	sort.Slice(files, func(i, j int) bool { return files[i].mod.Before(files[j].mod) })
-	var total int64
-	for _, f := range files {
-		total += f.size
-	}
-	for _, f := range files {
-		if total <= s.MaxBytes*9/10 {
-			break
-		}
-		if os.Remove(f.p) == nil {
-			total -= f.size
-		}
-	}
-	s.size = total
-}
+func (s *DiskStore) deleteLocked(key string) { s.files.Remove(s.path(key)) }

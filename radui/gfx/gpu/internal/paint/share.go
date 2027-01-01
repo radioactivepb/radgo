@@ -30,7 +30,7 @@ func (p *Painter) shares(f *video.Frame) bool {
 	p.mu.Lock()
 	un := p.unshared
 	p.mu.Unlock()
-	s, ok := vidframe.SharedOf(f)
+	s, ok := vidframe.SharedOf(vidframe.Whole(f))
 	return ok && !un && s.Card == p.dev.Info().Card
 }
 
@@ -41,7 +41,7 @@ func (p *Painter) share(c *Canvas, f *video.Frame) (*film, image.Point, bool) {
 	if !ok || vidframe.SharedOf == nil {
 		return nil, image.Point{}, false
 	}
-	s, ok := vidframe.SharedOf(f)
+	s, ok := vidframe.SharedOf(vidframe.Whole(f))
 	// A decoder on another GPU needs an upload. Trying to import
 	// its memory would disable sharing for later local frames too.
 	if !ok || s.Card != p.dev.Info().Card {

@@ -10,7 +10,8 @@
 #
 # Check against the latest v0.x.y tag from the module root (CI does the same):
 #   go run ./radlib/internal/apicompat -only-breaks
-# It must report 0 failing before a release is tagged.
+# It must report 0 failing before a release is tagged. Adding a line needs
+# the owner's explicit approval (API.md, "Compatibility and deprecation").
 #
 # API lines whose break has been released are deleted at the next release:
 # they would allow the same break again, and lines for changes of behaviour,

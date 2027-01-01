@@ -46,6 +46,10 @@
 //		Executable: "build/notes-linux-amd64",
 //	})
 //
+// AppImageFromDir packs an AppDir that another tool filled, such as one
+// with the shared libraries of a C++ program. InstallTree writes the
+// same layout below a prefix, for installing without a package.
+//
 // Flatpak writes a flatpak-builder manifest and the files it installs,
 // for a prebuilt binary; flatpak-builder then builds, installs or exports
 // it. AppImages update themselves with app/update (or AppImageUpdate,

@@ -11,6 +11,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/video"
+	"git.radon.win/radon/radgo/radlib/video/internal/h264"
 	"git.radon.win/radon/radgo/radlib/video/internal/h265"
 )
 
@@ -389,6 +390,7 @@ func mfAnnexB(dst, sample []byte, nal int, params []byte, hevc bool) ([]byte, er
 type mfPacket struct {
 	time, duration time.Duration
 	key, discard   bool
+	scan           h264.Scan
 }
 
 // mfTimes is a table from the times that samples go in with to their packets.

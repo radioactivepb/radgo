@@ -49,6 +49,7 @@ type mfSession struct {
 	track  media.Track
 	opts   Options
 	stream mfStream
+	scans  *scanner
 
 	started  bool // MFStartup was called
 	card     *mfCard
@@ -77,10 +78,10 @@ type mfSession struct {
 	pool      *mfPool
 
 	// For Options.KeepOnCard.
-	kept   []*mfOnCard // free
-	loader mfRing      // for frames whose samples are asked for
-	plain  int         // so many of the next pictures go to ordinary memory
-	refuse bool        // the card can't share textures
+	kept    []*mfOnCard // free
+	loader  mfRing      // for frames whose samples are asked for
+	plain   int         // so many of the next pictures go to ordinary memory
+	refused error       // why the card can't share textures
 
 	// What calls point to, in one place in memory.
 	arg struct {
@@ -186,7 +187,7 @@ func openSystem(t media.Track, o Options) (backend, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnsupported, err)
 	}
-	s := &mfSession{thread: thread, track: t, opts: o, stream: stream, restart: true, pool: &mfPool{}}
+	s := &mfSession{thread: thread, track: t, opts: o, stream: stream, scans: newScanner(t), restart: true, pool: &mfPool{}}
 	s.track.CodecPrivate = nil // what is needed of it is in stream
 	if err := s.run(s.open); err != nil {
 		s.close()
@@ -587,7 +588,7 @@ func (s *mfSession) decode(p media.Packet, frames *[]*video.Frame) error {
 	}
 	packet := mfPacket{
 		time: timeOf(p.PTS, s.track.Timescale), duration: timeOf(p.Duration, s.track.Timescale),
-		key: p.Key, discard: p.Discard,
+		key: p.Key, discard: p.Discard, scan: s.scans.scan(p),
 	}
 	sample, err := s.input(data, s.times.add(packet), packet)
 	if err != nil {
@@ -1009,6 +1010,7 @@ func (s *mfSession) frame(l *mfLayout, p mfPacket) *video.Frame {
 		Color: mfColor(s.track.Color, s.stream.color, l.color),
 		Time:  p.time, Duration: p.duration, Key: p.key,
 	}
+	setScan(f, p.scan)
 	if f.Chroma == video.ChromaUnknown {
 		f.Chroma = l.chroma
 	}
@@ -1139,6 +1141,7 @@ func (s *mfSession) reset() error {
 func (s *mfSession) flush() error {
 	s.keepFree(s.ring.drop())
 	s.times.clear()
+	s.scans.reset()
 	s.fed, s.restart, s.damaged, s.needInput = false, true, false, 0
 	err := s.message(mftCommandFlush)
 	if s.events != 0 { // what it asked for before no longer counts

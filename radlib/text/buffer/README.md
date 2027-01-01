@@ -12,11 +12,11 @@ The text is a piece table kept in a balanced tree. Inserted text goes into an ap
 
 ### Edits and undo
 
-Every call to Insert, Delete, Replace or SetText is one undo step. BeginGroup and EndGroup (or Group) join several edits into one step, and Apply makes a list of non\-overlapping edits, such as one per cursor, as one step. With MergeTyping set, runs of typing or Backspace fold into one step until Seal is called. Undo and Redo return the changes they made, so an editor can put the cursor at the last one.
+Every call to Insert, Delete, Replace or SetText is one undo step. BeginGroup and EndGroup (or Group) join several edits into one step, and Apply makes a list of non\-overlapping edits, such as one per cursor, as one step. With MergeTyping set, runs of typing or Backspace fold into one step until Seal is called. Undo and Redo return the changes they made, so an editor can put the cursor at the last one. SetClean marks the text as saved, and IsClean tells whether it is as it was then, also after undoing back to it.
 
 ### Positions
 
-Offsets are byte offsets into UTF\-8 text. Lines are separated by '\\n'; LineEnd stops before "\\r\\n" as well, so Windows line endings need no special care. Pos gives a line and byte column, and PosUnits and OffsetUnits convert columns counted in runes or UTF\-16 code units, as the Language Server Protocol uses. Column and OffsetAtColumn map to display cells for monospace layout, with tabs and wide characters.
+Offsets are byte offsets into UTF\-8 text. Lines are separated by '\\n'; LineEnd stops before "\\r\\n" as well, so Windows line endings need no special care. Pos gives a line and byte column, and PosUnits and OffsetUnits convert columns counted in runes, in UTF\-16 code units, as the Language Server Protocol uses, or in grapheme clusters, the characters a reader sees. Column and OffsetAtColumn map to display cells for monospace layout, with tabs and wide characters.
 
 NextGrapheme, PrevGrapheme, NextWord, PrevWord and WordAt implement cursor movement and double\-click selection by UAX \#29 boundaries.
 
@@ -91,6 +91,7 @@ func main() {
   - [func (b \*Buffer) Index(sep []byte, from int) int](<#Buffer.Index>)
   - [func (b \*Buffer) Insert(off int, text []byte)](<#Buffer.Insert>)
   - [func (b \*Buffer) InsertString(off int, s string)](<#Buffer.InsertString>)
+  - [func (b \*Buffer) IsClean() bool](<#Buffer.IsClean>)
   - [func (b \*Buffer) Len() int](<#Buffer.Len>)
   - [func (b \*Buffer) Line(line int) []byte](<#Buffer.Line>)
   - [func (b \*Buffer) LineCount() int](<#Buffer.LineCount>)
@@ -111,6 +112,7 @@ func main() {
   - [func (b \*Buffer) ReplaceString(off, n int, s string)](<#Buffer.ReplaceString>)
   - [func (b \*Buffer) RuneAt(off int) (rune, int)](<#Buffer.RuneAt>)
   - [func (b \*Buffer) Seal()](<#Buffer.Seal>)
+  - [func (b \*Buffer) SetClean()](<#Buffer.SetClean>)
   - [func (b \*Buffer) SetText(text []byte)](<#Buffer.SetText>)
   - [func (b \*Buffer) Slice(start, end int) []byte](<#Buffer.Slice>)
   - [func (b \*Buffer) Snapshot() Snapshot](<#Buffer.Snapshot>)
@@ -454,6 +456,17 @@ func (b *Buffer) InsertString(off int, s string)
 
 InsertString inserts s at off.
 
+<a name="Buffer.IsClean"></a>
+### func (\*Buffer) IsClean
+
+```go
+func (b *Buffer) IsClean() bool
+```
+
+IsClean reports whether the text is in the state last marked with SetClean; a new Buffer is clean. It takes the same short time for any text, as it does not compare it: text that is typed again by hand counts as a change, unless it is empty.
+
+Experimental: new in 1.4.
+
 <a name="Buffer.Len"></a>
 ### func (\*Buffer) Len
 
@@ -665,6 +678,17 @@ func (b *Buffer) Seal()
 ```
 
 Seal ends the current run of merged typing (see MergeTyping): the next edit starts a new undo step.
+
+<a name="Buffer.SetClean"></a>
+### func (\*Buffer) SetClean
+
+```go
+func (b *Buffer) SetClean()
+```
+
+SetClean marks the current text as the saved one: call it after saving or loading the document. IsClean then reports true until the text changes, and again whenever undo or redo brings this state back. It ends a run of merged typing, as Seal does, so that undo stops here. The mark costs nothing to keep: it holds no copy of the text, nor the text itself once the undo steps that lead to it are gone. Watchers are not told.
+
+Experimental: new in 1.4.
 
 <a name="Buffer.SetText"></a>
 ### func (\*Buffer) SetText
@@ -1243,7 +1267,7 @@ OffsetAtColumn returns the offset in line closest to display column col (as Colu
 func (s Snapshot) OffsetUnits(p Pos, u Unit) int
 ```
 
-OffsetUnits is Offset with p.Col counted in u. A column that falls inside a UTF\-16 surrogate pair rounds down to the start of the rune.
+OffsetUnits is Offset with p.Col counted in u. A column that falls inside a UTF\-16 surrogate pair rounds down to the start of the rune. The offset of a Graphemes column is always the start of a cluster or the end of the line.
 
 <a name="Snapshot.Pos"></a>
 ### func (Snapshot) Pos
@@ -1261,7 +1285,7 @@ Pos returns the line and byte column of off.
 func (s Snapshot) PosUnits(off int, u Unit) Pos
 ```
 
-PosUnits is Pos with the column counted in u. A column in the middle of an invalid UTF\-8 sequence counts each byte as one rune (U\+FFFD).
+PosUnits is Pos with the column counted in u. A column in the middle of an invalid UTF\-8 sequence counts each byte as one rune (U\+FFFD). With Graphemes, an offset inside a cluster gives the cluster's own column, and one between "\\r" and "\\n" gives the column of the line's end.
 
 <details><summary>Example</summary>
 <p>
@@ -1289,6 +1313,40 @@ func main() {
 
 ```
 {0 9} {0 7}
+```
+
+</p>
+</details>
+
+<details><summary>Example (Graphemes)</summary>
+<p>
+
+
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/text/buffer"
+)
+
+func main() {
+	// A status bar counts what the reader sees as characters, from one.
+	s := buffer.NewString("first\ncafe\u0301 👩‍🚀 ok").Snapshot()
+	off := s.Index([]byte("ok"), 0)
+	p := s.PosUnits(off, buffer.Graphemes)
+	fmt.Printf("Ln %d, Col %d\n", p.Line+1, p.Col+1)
+	fmt.Println(s.Pos(off).Col, "bytes;", s.OffsetUnits(p, buffer.Graphemes) == off)
+}
+```
+
+#### Output
+
+```
+Ln 2, Col 8
+19 bytes; true
 ```
 
 </p>
@@ -1418,6 +1476,12 @@ const (
     Bytes Unit = iota // UTF-8 bytes
     Runes             // Unicode code points
     UTF16             // UTF-16 code units, as the Language Server Protocol counts by default
+    // Graphemes counts grapheme clusters, what a reader sees as one
+    // character (UAX #29): a letter with its accents, an emoji sequence, a
+    // tab. It is the column to show people.
+    //
+    // Experimental: new in 1.4.
+    Graphemes
 )
 ```
 

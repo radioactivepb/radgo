@@ -3,13 +3,20 @@
 package player
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"image"
+	"io"
+	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/demux"
 	"git.radon.win/radon/radgo/radlib/media/subtitle"
 )
 
@@ -183,4 +190,84 @@ func TestPicturesHeld(t *testing.T) {
 	}
 	x.jump()
 	check(599)
+}
+
+// DVB subtitles show like other pictures, and go when their page times out.
+func TestDVBPictures(t *testing.T) {
+	data, err := os.ReadFile("../subtitle/testdata/dvb.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := demux.Open(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := newTexts(f.Tracks())
+	id := f.Tracks()[0].ID
+	for {
+		p, err := f.ReadPacket()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !x.put(p) {
+			t.Fatalf("packet at %d is not taken", p.Pos)
+		}
+	}
+	for ms, want := range map[int]string{500: "40,180 100x40", 1500: "", 2500: "40,180 100x40", 3500: ""} {
+		s, _, ok := x.screen(id, time.Duration(ms)*time.Millisecond)
+		if got := where(s); !ok || !strings.HasPrefix(got, want) || want == "" && got != "" {
+			t.Errorf("at %d ms %q, want %q", ms, got, want)
+		}
+	}
+}
+
+// shelf is a list of screens of the program. Those at 3 seconds are damaged.
+type shelf []subtitle.Screen
+
+func (s shelf) Len() int                  { return len(s) }
+func (s shelf) Start(i int) time.Duration { return s[i].Start }
+func (s shelf) Screen(i int) (subtitle.Screen, error) {
+	if s[i].Start == 3*time.Second {
+		return subtitle.Screen{}, errors.New("damaged")
+	}
+	return s[i], nil
+}
+
+// Pictures that lie beside the video show as those in it do.
+func TestAddLoadedPictures(t *testing.T) {
+	at := func(from, to, x int) subtitle.Screen {
+		return subtitle.Screen{Start: time.Duration(from) * time.Millisecond, End: time.Duration(to) * time.Millisecond,
+			Pictures: []subtitle.Picture{{X: x, Image: image.NewNRGBA(image.Rect(0, 0, 2, 2))}}}
+	}
+	m := film{fps: 25, gop: 25, frames: 250}
+	play(t, m, nil, func(r *rig) {
+		id := r.AddLoaded(subtitle.Loaded{Language: "en", Label: "Signs", Forced: true,
+			Pictures: shelf{at(500, 1000, 1), at(1500, 0, 2), at(2000, 0, 3), at(3000, 0, 4)}})
+		tr := r.Tracks()[len(r.Tracks())-1]
+		if tr.ID != id || tr.Name != "Signs" || tr.Language != "en" || !tr.Forced {
+			t.Errorf("the track is %+v", tr)
+		}
+		if err := r.SetTrack(media.KindSubtitle, id); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []struct {
+			ms   int
+			want string
+		}{{2500, "3,0 2x2"}, {0, ""}, {700, "1,0 2x2"}, {1200, ""}, {1700, "2,0 2x2"}, {3500, ""}} {
+			r.Seek(time.Duration(c.ms) * time.Millisecond)
+			time.Sleep(time.Second)
+			if s, stays := r.Pictures(); where(s) != c.want || stays != 0 {
+				t.Errorf("at %d ms: %q for %v, want %q", c.ms, where(s), stays, c.want)
+			}
+		}
+		r.Seek(0)
+		r.Play()
+		time.Sleep(700 * time.Millisecond)
+		if s, stays := r.Pictures(); where(s) != "1,0 2x2" || stays <= 0 || stays > 310*time.Millisecond {
+			t.Errorf("playing: %q for %v", where(s), stays)
+		}
+	})
 }

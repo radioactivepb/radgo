@@ -499,6 +499,11 @@ type FlatpakOptions struct {
 	// Programs are further Exe steps whose programs ship beside the main
 	// one, in app/bin. Each must be built for the same platforms.
 	Programs []*Step
+	// Base and BaseVersion name a base app, as in pack.FlatpakOptions.
+	// Base needs a BaseVersion.
+	//
+	// Experimental: new in 1.4.
+	Base, BaseVersion string
 }
 
 // DefaultFlatpakRuntimeVersion is the org.freedesktop.Platform version
@@ -513,7 +518,10 @@ func DefaultFlatpakRuntimeVersion() string { return flatpakrt.Version }
 // flatpak-builder. app is copied and completed as for [Builder.AppImage]
 // when the step is made; the step depends
 // on exe and is cacheable like [Builder.AppImage]. It panics if exe is
-// not built for the target, and like [Builder.Step].
+// not built for the target, if only one of Base and BaseVersion is
+// given, and like [Builder.Step]. For a program that has to be built
+// inside the SDK, write the manifest yourself and use
+// [Builder.FlatpakManifest].
 func (b *Builder) Flatpak(name string, exe *Step, app *pack.App, opt *FlatpakOptions) *Step {
 	o := FlatpakOptions{}
 	if opt != nil {
@@ -531,6 +539,9 @@ func (b *Builder) Flatpak(name string, exe *Step, app *pack.App, opt *FlatpakOpt
 		}
 		o.RuntimeVersion = DefaultFlatpakRuntimeVersion()
 	}
+	if (o.Base == "") != (o.BaseVersion == "") {
+		panic("build: Flatpak: a base app needs both Base and BaseVersion")
+	}
 	o.Programs = programSteps(o.Programs)
 	checkPrograms("Flatpak", exe, o.Programs)
 	a := b.appCopy(app, o.Icons)
@@ -540,6 +551,7 @@ func (b *Builder) Flatpak(name string, exe *Step, app *pack.App, opt *FlatpakOpt
 	s := b.newStep(name, func(ctx context.Context, r *Run) error {
 		_, err := a.Flatpak(dir, &pack.FlatpakOptions{
 			Executable: a.Executable, Runtime: o.Runtime, RuntimeVersion: o.RuntimeVersion, Permissions: o.Permissions,
+			Base: o.Base, BaseVersion: o.BaseVersion,
 		})
 		return err
 	})
@@ -936,4 +948,81 @@ func archiveMode(f *os.File, fi os.FileInfo, exe bool) (os.FileMode, error) {
 		return 0o755, nil
 	}
 	return 0o644, nil
+}
+
+// AppImageFromDirOptions configure [Builder.AppImageFromDir]. The zero
+// value makes an image for this machine's architecture with the pinned
+// runtime.
+//
+// Experimental: new in 1.4.
+type AppImageFromDirOptions struct {
+	// Arch is the GOARCH of the programs in the folder: "amd64",
+	// "arm64", "386" or "arm". Empty means this machine's. It picks the
+	// runtime and names the file.
+	Arch string
+	// UpdateInfo, RuntimeDir, RuntimeURL and RuntimeSHA256 are as in
+	// AppImageOptions.
+	UpdateInfo    string
+	RuntimeDir    string
+	RuntimeURL    string
+	RuntimeSHA256 map[string]string
+}
+
+// AppImageFromDir adds a step that makes an AppImage of the AppDir dir
+// (relative to the project root) that another step filled, for example
+// with linuxdeploy, as OutDir/Name-VERSION-ARCH.AppImage, with its
+// .zsync file when UpdateInfo names zsync. Of app only Name and Version
+// are used, completed as for [Builder.AppImage]; everything else is what
+// the folder holds. Nothing in it is added or changed, and the modes on
+// disk count, so the step does not run on Windows; see
+// pack.AppImageFromDir for what the folder is checked for.
+//
+// Make the step that fills the folder a dependency. This one always
+// runs.
+//
+//	img := b.AppImageFromDir("appimage", "dist/Pad.AppDir", &app, nil).DependOn(deploy)
+//
+// It panics like [Builder.Step].
+//
+// Experimental: new in 1.4.
+func (b *Builder) AppImageFromDir(name, dir string, app *pack.App, opt *AppImageFromDirOptions) *Step {
+	o := AppImageFromDirOptions{}
+	if opt != nil {
+		o = *opt
+		o.RuntimeSHA256 = maps.Clone(o.RuntimeSHA256)
+	}
+	if o.Arch == "" {
+		o.Arch = Host().Arch
+	}
+	appName, version := app.Name, app.Version
+	if version == "" {
+		version = b.Version()
+	}
+	arch := appImageArch[o.Arch]
+	out := filepath.Join(b.outDir, versioned(appName, version)+"-"+arch+".AppImage")
+	zsync := strings.Contains(o.UpdateInfo, "zsync")
+	src := b.abs(dir, ".")
+	s := b.newStep(name, func(ctx context.Context, r *Run) error {
+		rt, err := b.appImageRuntime(ctx, r, &AppImageOptions{RuntimeDir: o.RuntimeDir, RuntimeURL: o.RuntimeURL, RuntimeSHA256: o.RuntimeSHA256}, arch)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(b.outDir, 0o755); err != nil {
+			return err
+		}
+		if err := pack.AppImageFromDir(out, src, &pack.AppImageOptions{Runtime: rt, UpdateInfo: o.UpdateInfo, ModTime: b.SourceDate()}); err != nil || !zsync {
+			return err
+		}
+		return writeZsync(out+".zsync", out, b.SourceDate())
+	})
+	s.invalid = cmp.Or(checkVersion(version), checkFileName(appName))
+	if arch == "" {
+		s.invalid = fmt.Errorf("there is no AppImage runtime for GOARCH %s", o.Arch)
+	}
+	s.claim(out, "give one of the apps another name or version")
+	s.Outputs(out)
+	if zsync {
+		s.Outputs(out + ".zsync")
+	}
+	return s
 }

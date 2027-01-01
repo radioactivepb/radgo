@@ -43,9 +43,11 @@ func (x *film) free() {
 //	5, 6   the same of the chroma
 //	7-30   the lines X, Y, CX and CY: A, B and C each, high word first
 //	31-42  the rows of the conversion, for samples from 0 to 1
+//	43     0 if all rows are shown; 1 if only the even ones are, 2 if only the
+//	       odd ones, and the others are made up (radlib/video/interlace.go)
 //
 // The tables are those of yuv.Tables in their order there.
-const videoWords = 43
+const videoWords = 44
 
 // DrawVideo implements video.Canvas.
 func (c *Canvas) DrawVideo(f *video.Frame, dst gfx.Rect) {
@@ -119,6 +121,7 @@ func (c *Canvas) videoBrush(f *video.Frame, m gfx.Affine, t *target) (brush, boo
 	for _, r := range conv.M {
 		w = append(w, bits(r[0]*unit), bits(r[1]*unit), bits(r[2]*unit), bits(r[3]))
 	}
+	w = append(w, uint32(vidframe.Rows(f)))
 	c.words = w
 	b.word = uint32(device.Add(&c.f.Paints, w...))
 	return b, true

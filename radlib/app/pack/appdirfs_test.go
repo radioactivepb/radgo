@@ -36,7 +36,7 @@ func TestAppDirFSModes(t *testing.T) {
 		t.Fatal("symlink failed")
 	}
 
-	fsys := appDirFS{os.DirFS(root), root}
+	fsys := appDirFS{os.DirFS(root), root, packMode}
 	want := map[string]fs.FileMode{
 		".":                                fs.ModeDir | 0o755,
 		"usr":                              fs.ModeDir | 0o755,

@@ -1,6 +1,7 @@
 package player
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -38,6 +39,7 @@ type texts struct {
 type textTrack struct {
 	dec     *subtitle.Decoder // nil for a script of the program
 	screens *screens          // instead, if they are pictures
+	list    *listed           // or this, if they are pictures of the program
 	err     error             // why there is no decoder
 	seen    map[place]struct{}
 	cues    []subtitle.Cue // by Start
@@ -237,29 +239,55 @@ func (p *Player) reread(d media.Demuxer, t time.Duration) {
 // track with a name and a language, which may be empty. It returns the track's
 // ID for SetTrack. The script must not be changed any more.
 func (p *Player) AddSubtitles(s *subtitle.Script, name, language string) (id int) {
+	return p.AddLoaded(subtitle.Loaded{Script: s, Label: name, Language: language})
+}
+
+// AddLoaded adds what Load of a subtitle.Sidecar has read from a file beside
+// the video, which can be a script or pictures, as a track. The track has the
+// Label as its name. AddLoaded returns the track's ID for SetTrack. What l
+// holds must not be changed or used elsewhere any more.
+//
+//	dir, name := filepath.Split(path)
+//	files := os.DirFS(filepath.Clean(dir))
+//	beside, _ := subtitle.Find(files, name)
+//	for _, b := range beside {
+//		loaded, _ := b.Load(files, nil)
+//		for _, l := range loaded {
+//			p.AddLoaded(l)
+//		}
+//	}
+func (p *Player) AddLoaded(l subtitle.Loaded) (id int) {
 	t := &textTrack{}
-	t.cues = slices.Clone(s.Cues)
-	slices.SortStableFunc(t.cues, func(a, b subtitle.Cue) int { return int(min(max(a.Start-b.Start, -1), 1)) })
-	for _, c := range t.cues {
-		t.length = max(t.length, c.End-c.Start)
+	codec := "" // that of pictures isn't known
+	switch {
+	case l.Script != nil:
+		t.cues = slices.Clone(l.Script.Cues)
+		slices.SortStableFunc(t.cues, func(a, b subtitle.Cue) int { return cmp.Compare(a.Start, b.Start) })
+		for _, c := range t.cues {
+			t.length = max(t.length, c.End-c.Start)
+		}
+		switch l.Script.Format {
+		case subtitle.WebVTT:
+			codec = media.CodecWebVTT
+		case subtitle.ASS:
+			codec = media.CodecASS
+		default:
+			codec = media.CodecText
+		}
+	case l.Pictures != nil:
+		t.list = &listed{list: l.Pictures, last: -1}
 	}
 	p.mu.Lock()
 	for _, t := range p.all {
 		id = max(id, t.ID)
 	}
 	id++
-	codec := media.CodecText
-	switch s.Format {
-	case subtitle.WebVTT:
-		codec = media.CodecWebVTT
-	case subtitle.ASS:
-		codec = media.CodecASS
-	}
 	p.texts.mu.Lock()
 	p.texts.tracks[id] = t
 	p.texts.mu.Unlock()
 	// Tracks may have given the old slice away.
-	p.all = append(slices.Clone(p.all), media.Track{ID: id, Kind: media.KindSubtitle, Codec: codec, Name: name, Language: language})
+	p.all = append(slices.Clone(p.all), media.Track{ID: id, Kind: media.KindSubtitle, Codec: codec,
+		Name: l.Label, Language: l.Language, Forced: l.Forced})
 	p.mu.Unlock()
 	p.changed()
 	return id

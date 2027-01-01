@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -15,13 +16,85 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"git.radon.win/radon/radgo/radlib/app/pack"
 )
 
 // macInfo and flatpakInfo are what a MacApp and a Flatpak step wrote,
 // for the steps that package it.
 type macInfo struct{ bundle, name, version, arch string }
 
-type flatpakInfo struct{ manifest, id, name, version, arch string }
+type flatpakInfo struct {
+	manifest, id, name, version, arch string
+	// handWritten: the manifest is the project's own (FlatpakManifest),
+	// so its sources are unknown.
+	handWritten bool
+}
+
+// FlatpakManifestOptions configure [Builder.FlatpakManifest]. The zero
+// value is for this machine's architecture.
+//
+// Experimental: new in 1.4.
+type FlatpakManifestOptions struct {
+	// Arch is the GOARCH the bundle is built for. Empty means this
+	// machine's.
+	Arch string
+}
+
+// FlatpakManifest adds a step that stands for a flatpak-builder manifest
+// you wrote, such as one that builds a C++ helper inside the SDK, so
+// that [Builder.FlatpakBundle] makes the .flatpak of it. manifest is its
+// path (JSON or YAML), relative to the project root; the paths in it
+// count from its folder, as flatpak-builder has it. Of app only ID, Name
+// and Version are used, completed as for [Builder.AppImage]: ID must be
+// the manifest's app-id, and the others name the bundle. The step only
+// checks that the manifest is there, and that the app-id of a JSON one
+// is ID. Make the steps that write what the manifest takes its
+// dependencies. It panics like [Builder.Step].
+//
+// A bundle of such a manifest is made on every run, as app/build cannot
+// know what it reads, and needs flatpak-builder:
+// FlatpakBundleOptions.NoSandbox works only for the manifests of
+// [Builder.Flatpak].
+//
+// Experimental: new in 1.4.
+func (b *Builder) FlatpakManifest(name, manifest string, app *pack.App, opt *FlatpakManifestOptions) *Step {
+	o := FlatpakManifestOptions{}
+	if opt != nil {
+		o = *opt
+	}
+	if o.Arch == "" {
+		o.Arch = Host().Arch
+	}
+	id, appName, version := app.ID, app.Name, app.Version
+	if version == "" {
+		version = b.Version()
+	}
+	path := b.abs(manifest, ".")
+	s := b.newStep(name, func(ctx context.Context, r *Run) error {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		// A YAML manifest, or JSON with comments, is left to
+		// flatpak-builder.
+		var man struct {
+			AppID string `json:"app-id"`
+			ID    string `json:"id"`
+		}
+		if json.Unmarshal(data, &man) == nil {
+			if got := cmp.Or(man.AppID, man.ID); got != id {
+				return fmt.Errorf("%s is the manifest of %q, not of %q", path, got, id)
+			}
+		}
+		return nil
+	})
+	if id == "" {
+		s.invalid = errors.New("FlatpakManifest needs App.ID")
+	}
+	s.flatpak = &flatpakInfo{manifest: path, id: id, name: appName, version: version, arch: flatpakArch(o.Arch), handWritten: true}
+	return s
+}
 
 // MacZipOptions configure [Builder.MacZip]. The zero value names the zip
 // with the bundle's version and stamps it with [Builder.SourceDate].
@@ -168,12 +241,13 @@ type FlatpakBundleOptions struct {
 }
 
 // FlatpakBundle adds a step that runs flatpak-builder on the manifest of
-// a [Builder.Flatpak] step and writes the result as one file,
+// a [Builder.Flatpak] or [Builder.FlatpakManifest] step and writes the result as one file,
 // OutDir/Name-VERSION-ARCH.flatpak, which "flatpak install" takes. It
 // needs flatpak and flatpak-builder, and the manifest's runtime and SDK
 // installed (or Args that install them), so it runs on Linux. The step
-// depends on manifest and is cacheable. It panics if manifest is not a
-// Flatpak step, and like [Builder.Step].
+// depends on manifest and is cacheable, except for a FlatpakManifest
+// step. It panics if manifest is neither kind of step, and like
+// [Builder.Step].
 func (b *Builder) FlatpakBundle(name string, manifest *Step, opt *FlatpakBundleOptions) *Step {
 	o := FlatpakBundleOptions{}
 	if opt != nil {
@@ -181,7 +255,7 @@ func (b *Builder) FlatpakBundle(name string, manifest *Step, opt *FlatpakBundleO
 		o.Args = append([]string(nil), o.Args...)
 	}
 	if manifest == nil || manifest.flatpak == nil {
-		panic("build: FlatpakBundle needs a step made by Flatpak")
+		panic("build: FlatpakBundle needs a step made by Flatpak or FlatpakManifest")
 	}
 	if o.Branch == "" {
 		o.Branch = "stable"
@@ -222,9 +296,14 @@ func (b *Builder) FlatpakBundle(name string, manifest *Step, opt *FlatpakBundleO
 		return r.Exec(ctx, "flatpak", "build-bundle", "--arch="+m.arch,
 			"--runtime-repo="+o.RuntimeRepo, repo, out, m.id, o.Branch)
 	})
-	_, noCompose := exec.LookPath("appstreamcli")
-	s.DependOn(manifest).Key(appKey(o), strconv.FormatBool(noCompose == nil))
+	s.DependOn(manifest)
 	s.invalid = cmp.Or(checkVersion(m.version), checkFileName(m.name))
+	if !m.handWritten {
+		_, noCompose := exec.LookPath("appstreamcli")
+		s.Key(appKey(o), strconv.FormatBool(noCompose == nil))
+	} else if o.NoSandbox {
+		s.invalid = errors.New("NoSandbox cannot run the build commands of a manifest of your own; it needs flatpak-builder")
+	}
 	s.claim(out, "make one bundle of the app")
 	s.Outputs(out)
 	return s
@@ -244,6 +323,8 @@ func flatpakByHand(ctx context.Context, r *Run, m flatpakInfo, branch, build, re
 		SDK        string   `json:"sdk"`
 		Command    string   `json:"command"`
 		FinishArgs []string `json:"finish-args"`
+		Base       string   `json:"base"`
+		BaseVer    string   `json:"base-version"`
 	}
 	if err := json.Unmarshal(data, &man); err != nil {
 		return fmt.Errorf("%s: %w", m.manifest, err)
@@ -251,13 +332,24 @@ func flatpakByHand(ctx context.Context, r *Run, m flatpakInfo, branch, build, re
 	if err := os.RemoveAll(build); err != nil {
 		return err
 	}
-	if err := r.Exec(ctx, "flatpak", "build-init", "--arch="+m.arch, build, m.id, man.SDK, man.Runtime, man.Version); err != nil {
+	init := []string{"build-init", "--arch=" + m.arch}
+	if man.Base != "" {
+		init = append(init, "--base="+man.Base, "--base-version="+man.BaseVer)
+	}
+	if err := r.Exec(ctx, "flatpak", append(init, build, m.id, man.SDK, man.Runtime, man.Version)...); err != nil {
 		return err
 	}
-	if err := os.CopyFS(filepath.Join(build, "files"), os.DirFS(filepath.Join(filepath.Dir(m.manifest), "app"))); err != nil {
+	files := filepath.Join(build, "files")
+	if man.Base != "" {
+		// The base app's software catalogue describes the base app.
+		if err := os.RemoveAll(filepath.Join(files, "share", "app-info")); err != nil {
+			return err
+		}
+	}
+	if err := copyOver(files, filepath.Join(filepath.Dir(m.manifest), "app")); err != nil {
 		return err
 	}
-	if err := flatpakCatalog(ctx, r, filepath.Join(build, "files"), m.id); err != nil {
+	if err := flatpakCatalog(ctx, r, files, m.id); err != nil {
 		return err
 	}
 	args := append([]string{"build-finish", "--command=" + man.Command}, man.FinishArgs...)
@@ -265,6 +357,30 @@ func flatpakByHand(ctx context.Context, r *Run, m flatpakInfo, branch, build, re
 		return err
 	}
 	return r.Exec(ctx, "flatpak", "build-export", "--arch="+m.arch, "--disable-sandbox", repo, build, branch)
+}
+
+// copyOver copies the files of the folder src into dst, which may have
+// some of them from a base app: those are replaced, as copying with cp
+// in flatpak-builder does.
+func copyOver(dst, src string) error {
+	return fs.WalkDir(os.DirFS(src), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		to := filepath.Join(dst, filepath.FromSlash(p))
+		if d.IsDir() {
+			return os.MkdirAll(to, 0o755)
+		}
+		// Never write through a link of the base app.
+		if err := os.Remove(to); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		fi, err := d.Info()
+		if err != nil {
+			return err
+		}
+		return copyFile(to, filepath.Join(src, filepath.FromSlash(p)), fi.Mode().Perm())
+	})
 }
 
 // flatpakCatalog writes the software catalogue, share/app-info, into

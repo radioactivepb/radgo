@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 	"math"
+	"time"
 
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -24,7 +25,10 @@ import (
 // page), when SetSource changes the source, and when the window closes;
 // the cache then stops the work if no other widget waits for the same
 // picture. A picture already in the cache is shown at once, without a
-// task. When the image is resized past the cache's size grid it loads
+// task. A load that failed is not tried again until SetSource or
+// Reload, unless the cache's FailedRest says when; see
+// ImageCacheOptions for the order loads run in and for retries. When
+// the image is resized past the cache's size grid it loads
 // the picture again at the new size, showing the old one meanwhile.
 //
 // An AsyncImage does not size itself from its picture, which is not
@@ -62,8 +66,11 @@ type AsyncImage struct {
 	err   error
 	failW int // the device size that failed: not retried until SetSource or Reload
 	failH int
-	ph    *gfx.Surface // Placeholder converted
-	phOf  image.Image
+	// retryAt, if set, is when the cache's rest of the failed source
+	// ends.
+	retryAt time.Time
+	ph      *gfx.Surface // Placeholder converted
+	phOf    image.Image
 }
 
 // NewAsyncImage returns an AsyncImage showing src once loaded.
@@ -110,7 +117,7 @@ func (a *AsyncImage) Reload() {
 func (a *AsyncImage) reset() {
 	a.cancel()
 	a.pic, a.picW, a.picH = nil, 0, 0
-	a.err, a.failW, a.failH = nil, 0, 0
+	a.err, a.failW, a.failH, a.retryAt = nil, 0, 0, time.Time{}
 	a.Invalidate()
 }
 
@@ -171,7 +178,8 @@ func (a *AsyncImage) want() {
 	}
 	if a.pic != nil && a.picW == w && a.picH == h ||
 		a.task != nil && a.taskW == w && a.taskH == h ||
-		a.err != nil && a.failW == w && a.failH == h {
+		a.err != nil && a.failW == w && a.failH == h &&
+			(a.retryAt.IsZero() || a.cache().now().Before(a.retryAt)) {
 		return
 	}
 	c := a.cache()
@@ -182,10 +190,11 @@ func (a *AsyncImage) want() {
 	}
 	a.cancel()
 	src := a.src
+	seq := c.seq.Add(1) // here, not on the task's goroutine: the order of the paints
 	var got *gfx.Surface
 	var t *Task
 	t = a.Root().Go(context.Background(), func(ctx context.Context, _ func(TaskProgress)) error {
-		s, err := c.Load(ctx, src, w, h)
+		s, err := c.ask(ctx, src, w, h, seq, true)
 		got = s
 		return err
 	}, &TaskOptions{Name: stringsOf(a).LoadingImage, OnDone: func(err error) {
@@ -197,10 +206,25 @@ func (a *AsyncImage) want() {
 			if errors.Is(err, context.Canceled) {
 				return // the window closed
 			}
-			a.err, a.failW, a.failH = err, w, h
+			if errors.Is(err, errImageDropped) {
+				// Newer loads pushed it out of the queue. Ask again when
+				// painted, which is soon if it is still in view.
+				if r := a.Root(); r != nil {
+					r.After(imageAskAgain, a.Invalidate)
+				}
+				a.accessChanged()
+				return
+			}
+			a.err, a.failW, a.failH, a.retryAt = err, w, h, time.Time{}
+			if f, ok := c.resting(src); ok {
+				a.retryAt = f.until
+				if r := a.Root(); r != nil {
+					r.After(f.until.Sub(c.now()), a.Invalidate)
+				}
+			}
 		} else {
 			a.pic, a.picW, a.picH = got, w, h
-			a.err = nil
+			a.err, a.retryAt = nil, time.Time{}
 		}
 		a.Invalidate()
 		a.accessChanged()

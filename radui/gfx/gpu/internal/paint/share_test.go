@@ -111,6 +111,21 @@ func TestShare(t *testing.T) {
 				t.Errorf("%v: %d pixels, %s", f, n, worst)
 			}
 		}
+		// Its two pictures, if it is interlaced, come from the same memory.
+		v.Interlaced, v.TopFirst = true, true
+		later := v.Split()
+		for _, x := range []*video.Frame{v, later} {
+			copied := &video.Frame{Width: v.Width, Height: v.Height, Format: f, Planes: v.Planes, Stride: v.Stride, Interlaced: true, TopFirst: x == v}
+			fromMemory := draw(x)
+			if d.uploads != 0 {
+				t.Errorf("%v: %d bytes uploaded of a part of a frame", f, d.uploads)
+			}
+			if n, worst := difference(fromMemory, draw(copied), 0); n > 0 {
+				t.Errorf("%v, top %v: %d pixels, %s", f, x == v, n, worst)
+			}
+		}
+		draw(v)
+		later.Release()
 		if d.uploads != 0 || d.planes != i+1 {
 			t.Errorf("%v: %d bytes uploaded, %d pairs of planes", f, d.uploads, d.planes)
 		}

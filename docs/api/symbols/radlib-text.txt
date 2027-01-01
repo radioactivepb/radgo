@@ -1,0 +1,1519 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radlib/text/ansi
+const Clusters Model
+const MaxSequence = 4096
+const Runes Model
+func Cut(s string, cells int, m Model) []string  (experimental)
+func Isolate(pieces iter.Seq[string]) iter.Seq[string]
+func Strip(s string) string
+func Truncate(s string, cells int, tail string, m Model) string
+func Width(s string, m Model) int
+func Wrap(s string, cells int, m Model) []string
+func WrapSeq(s string, cells int, m Model) iter.Seq[string]
+type Model int
+
+== radlib/text/buffer
+const After Bias
+const Before Bias
+const Bytes Unit
+const Graphemes Unit  (experimental)
+const Runes Unit
+const UTF16 Unit
+var ErrOverlap = errors.New("buffer: overlapping edits")
+func New(text []byte) *Buffer
+func NewFromReader(r io.Reader) (*Buffer, error)
+func NewString(s string) *Buffer
+type Bias int8
+type Buffer struct
+func (b *Buffer) Apply(edits []Edit) error
+func (b *Buffer) BeginGroup()
+func (b *Buffer) ByteAt(off int) byte
+func (b *Buffer) Bytes() []byte
+func (b *Buffer) CanRedo() bool
+func (b *Buffer) CanUndo() bool
+func (b *Buffer) ClearHistory()
+func (b *Buffer) Delete(off, n int)
+func (b *Buffer) EndGroup()
+func (b *Buffer) Group(f func())
+func (b *Buffer) Index(sep []byte, from int) int
+func (b *Buffer) Insert(off int, text []byte)
+func (b *Buffer) InsertString(off int, s string)
+func (b *Buffer) IsClean() bool  (experimental)
+func (b *Buffer) Len() int
+func (b *Buffer) Line(line int) []byte
+func (b *Buffer) LineCount() int
+func (b *Buffer) LineEnd(line int) int
+func (b *Buffer) LineOf(off int) int
+func (b *Buffer) LineStart(line int) int
+field Buffer.MergeTyping bool
+func (b *Buffer) NewMark(off int, bias Bias) *Mark
+func (b *Buffer) NewReader(off int) *Reader
+func (b *Buffer) NextGrapheme(off int) int
+func (b *Buffer) NextWord(off int) int
+func (b *Buffer) Offset(p Pos) int
+func (b *Buffer) Pos(off int) Pos
+func (b *Buffer) PrevGrapheme(off int) int
+func (b *Buffer) PrevWord(off int) int
+func (b *Buffer) ReadAt(p []byte, off int64) (int, error)
+func (b *Buffer) Redo() []Change
+func (b *Buffer) Replace(off, n int, text []byte)
+func (b *Buffer) ReplaceString(off, n int, s string)
+func (b *Buffer) RuneAt(off int) (rune, int)
+func (b *Buffer) Seal()
+func (b *Buffer) SetClean()  (experimental)
+func (b *Buffer) SetText(text []byte)
+func (b *Buffer) Slice(start, end int) []byte
+func (b *Buffer) Snapshot() Snapshot
+func (b *Buffer) String() string
+func (b *Buffer) Undo() []Change
+field Buffer.UndoLimit int
+func (b *Buffer) Version() uint64
+func (b *Buffer) Watch(f func(Change)) (cancel func())
+func (b *Buffer) WatchEdits(f func(cs []Change)) (cancel func())
+func (b *Buffer) WriteTo(w io.Writer) (int64, error)
+type Change struct
+field Change.Inserted int
+field Change.InsertedLines int
+field Change.Line int
+field Change.Off int
+field Change.Removed int
+field Change.RemovedLines int
+type Edit struct
+field Edit.Len int
+field Edit.Off int
+field Edit.Text []byte
+type Mark struct
+func (m *Mark) Bias() Bias
+func (m *Mark) Offset() int
+func (m *Mark) Pos() Pos
+func (m *Mark) Remove()
+func (m *Mark) Set(off int)
+type Pos struct
+field Pos.Col int
+field Pos.Line int
+type Reader struct
+func (r *Reader) Offset() int
+func (r *Reader) Read(p []byte) (int, error)
+func (r *Reader) ReadByte() (byte, error)
+func (r *Reader) ReadRune() (rune, int, error)
+func (r *Reader) Seek(offset int64, whence int) (int64, error)
+type Snapshot struct
+func (s Snapshot) ByteAt(off int) byte
+func (s Snapshot) Bytes() []byte
+func (s Snapshot) Chunks(start, end int) iter.Seq[[]byte]
+func (s Snapshot) ChunksBackward(start, end int) iter.Seq[[]byte]
+func (s Snapshot) Column(off, tabWidth int) int
+func (s Snapshot) Index(sep []byte, from int) int
+func (s Snapshot) LastIndex(sep []byte, before int) int
+func (s Snapshot) Len() int
+func (s Snapshot) Line(line int) []byte
+func (s Snapshot) LineCount() int
+func (s Snapshot) LineEnd(line int) int
+func (s Snapshot) LineEndFull(line int) int
+func (s Snapshot) LineOf(off int) int
+func (s Snapshot) LineStart(line int) int
+func (s Snapshot) LinesIn(first, last int) iter.Seq2[int, []byte]
+func (s Snapshot) NewReader(off int) *Reader
+func (s Snapshot) NextGrapheme(off int) int
+func (s Snapshot) NextWord(off int) int
+func (s Snapshot) NextWordOptions(off int, o *segment.Options) int
+func (s Snapshot) Offset(p Pos) int
+func (s Snapshot) OffsetAtColumn(line, col, tabWidth int) int
+func (s Snapshot) OffsetUnits(p Pos, u Unit) int
+func (s Snapshot) Pos(off int) Pos
+func (s Snapshot) PosUnits(off int, u Unit) Pos
+func (s Snapshot) PrevGrapheme(off int) int
+func (s Snapshot) PrevWord(off int) int
+func (s Snapshot) PrevWordOptions(off int, o *segment.Options) int
+func (s Snapshot) ReadAt(p []byte, off int64) (int, error)
+func (s Snapshot) RuneAt(off int) (rune, int)
+func (s Snapshot) RuneBefore(off int) (rune, int)
+func (s Snapshot) Slice(start, end int) []byte
+func (s Snapshot) String() string
+func (s Snapshot) Version() uint64
+func (s Snapshot) WordAt(off int) (start, end int)
+func (s Snapshot) WordAtOptions(off int, o *segment.Options) (start, end int)
+func (s Snapshot) WriteTo(w io.Writer) (int64, error)
+type Unit int
+
+== radlib/text/columns
+const DefaultMaxRows = 100000
+const DefaultMaxSize = 16 << 20
+const DefaultPadding = 2
+const MaxColumns = 1024
+var ErrTooLarge = errors.New("columns: table too large")
+func NewWriter(w io.Writer, opt *Options) *Writer
+type Options struct
+field Options.AlignRight []bool
+field Options.MaxRows int
+field Options.MaxSize int
+field Options.MaxWidth int
+field Options.MinWidth int
+field Options.Model ansi.Model
+field Options.Padding int
+field Options.Plain bool
+field Options.Truncate bool
+type Writer struct
+func (t *Writer) Flush() error
+func (t *Writer) Write(p []byte) (int, error)
+
+== radlib/text/diff
+const Bytes Unit
+const DefaultContext = 3
+const DefaultFuzz = 2
+const DefaultMaxApplyWork = 1 << 28
+const DefaultMaxCost = 4096
+const DefaultMaxElements = 1 << 21
+const DefaultMaxPatchSize = 64 << 20
+const DefaultMaxWork = 1 << 28
+const Delete Op
+const Equal Op
+const Graphemes Unit
+const Insert Op
+const Lines Unit
+const Myers Algorithm
+const Runes Unit
+const SpaceAll Space
+const SpaceAtEOL Space
+const SpaceChange Space
+const SpaceExact Space
+const Words Unit
+var ErrInvalid = errors.New("diff: invalid argument")
+var ErrRejected = errors.New("diff: hunks rejected")
+var ErrTooLarge = errors.New("diff: input too large")
+var ErrUnsupported = errs.Unsupported("diff: unsupported operation")
+func Apply(text []byte, f *FilePatch, opt *ApplyOptions) (res *ApplyResult, err error)
+func FormatTimestamp(t time.Time) string
+func FuncLine(line string) bool
+func Parse(data []byte, opt *ParseOptions) (*Patch, error)
+func ParseTimestamp(s string) (time.Time, error)
+func Slices[T comparable](a, b []T, opt *Options) (Script, error)
+func SplitGraphemes(s string) []string
+func SplitLines(s string) []string
+func SplitWords(s string) []string
+func Text(a, b []byte, unit Unit, opt *Options) (Script, error)
+func Unified(oldName, newName string, a, b []byte, opt *UnifiedOptions) (*FilePatch, error)
+type Algorithm uint8
+func (a Algorithm) String() string
+type ApplyOptions struct
+field ApplyOptions.Fuzz int
+field ApplyOptions.IgnoreBlanks bool
+field ApplyOptions.MaxElements int
+field ApplyOptions.MaxWork int64
+field ApplyOptions.NoFuzz bool
+field ApplyOptions.NoOffset bool
+field ApplyOptions.Reverse bool
+type ApplyResult struct
+field ApplyResult.Hunks []HunkResult
+func (r *ApplyResult) Rejects(f *FilePatch) *FilePatch
+field ApplyResult.Text []byte
+type Edit struct
+field Edit.AEnd int
+field Edit.AStart int
+field Edit.BEnd int
+field Edit.BStart int
+field Edit.Op Op
+type FilePatch struct
+field FilePatch.Before string
+field FilePatch.Binary bool
+field FilePatch.Copied bool
+field FilePatch.Created bool
+field FilePatch.Deleted bool
+field FilePatch.Dissimilarity int
+field FilePatch.Extra []string
+field FilePatch.Git bool
+field FilePatch.Hunks []*Hunk
+field FilePatch.NewHash string
+field FilePatch.NewMode uint32
+field FilePatch.NewName string
+field FilePatch.NewStamp string
+field FilePatch.OldHash string
+field FilePatch.OldMode uint32
+field FilePatch.OldName string
+field FilePatch.OldStamp string
+func (f *FilePatch) Path(strip int) string
+field FilePatch.Renamed bool
+func (f *FilePatch) Reverse() *FilePatch
+field FilePatch.Similarity int
+func (f *FilePatch) String() string
+func (f *FilePatch) WriteTo(w io.Writer) (int64, error)
+type Hunk struct
+field Hunk.Lines []Line
+field Hunk.NewLines int
+field Hunk.NewStart int
+func (h *Hunk) Numbered() []NumberedLine
+field Hunk.OldLines int
+field Hunk.OldStart int
+field Hunk.Section string
+func (h *Hunk) SideBySide() []Row
+type HunkResult struct
+field HunkResult.Applied bool
+field HunkResult.Fuzz int
+field HunkResult.Line int
+field HunkResult.Offset int
+field HunkResult.Reversed bool
+type LimitError struct
+func (e *LimitError) Error() string
+func (e *LimitError) Is(target error) bool
+field LimitError.Limit string
+field LimitError.Max int64
+type Line struct
+field Line.Op Op
+field Line.Text string
+type NumberedLine struct
+embedded NumberedLine.Line Line
+field NumberedLine.NewLine int
+field NumberedLine.OldLine int
+type Op uint8
+func (o Op) String() string
+type Options struct
+field Options.Algorithm Algorithm
+field Options.IgnoreCase bool
+field Options.MaxCost int
+field Options.MaxElements int
+field Options.MaxWork int64
+field Options.Space Space
+field Options.StripCR bool
+type ParseOptions struct
+field ParseOptions.KeepCR bool
+field ParseOptions.MaxSize int64
+type Patch struct
+field Patch.Files []*FilePatch
+field Patch.Preamble string
+func (p *Patch) String() string
+field Patch.Trailer string
+func (p *Patch) WriteTo(w io.Writer) (int64, error)
+type RejectError struct
+func (e *RejectError) Error() string
+field RejectError.Hunks []int
+func (e *RejectError) Is(target error) bool
+field RejectError.Name string
+field RejectError.Reason string
+field RejectError.Total int
+type Row struct
+field Row.Changed bool
+field Row.New string
+field Row.NewLine int
+field Row.Old string
+field Row.OldLine int
+type Script struct
+func (s Script) Dist() int
+field Script.Edits []Edit
+func (s Script) Group(context int) [][]Edit
+field Script.Minimal bool
+func (s Script) Unchanged() bool
+type Space uint8
+type SyntaxError struct
+func (e *SyntaxError) Error() string
+field SyntaxError.Line int
+field SyntaxError.Msg string
+type UnifiedOptions struct
+field UnifiedOptions.Abbrev int
+field UnifiedOptions.Context int
+field UnifiedOptions.Git bool
+field UnifiedOptions.NewHash string
+field UnifiedOptions.NewMode uint32
+field UnifiedOptions.NewStamp string
+field UnifiedOptions.NoContext bool
+field UnifiedOptions.NoSection bool
+field UnifiedOptions.OldHash string
+field UnifiedOptions.OldMode uint32
+field UnifiedOptions.OldStamp string
+embedded UnifiedOptions.Options Options
+field UnifiedOptions.Section func(line string) bool
+type Unit uint8
+func (u Unit) String() string
+
+== radlib/text/editorconfig
+const DefaultMaxFileSize = 256 << 10
+const False Bool
+const FileName = ".editorconfig"
+const True Bool
+const Unset Bool
+var ErrTooLarge = errors.New("editorconfig: file too large")
+func Find(path string, opt *Options) (Properties, error)
+func FindFS(fsys fs.FS, name string, opt *Options) (Properties, error)
+func Match(glob, name string) bool
+type Bool int8
+func (b Bool) String() string
+type Options struct
+field Options.FileName string
+field Options.MaxFileSize int64
+type Properties map[string]string
+func (p Properties) Settings() Settings
+type Settings struct
+field Settings.Charset string
+field Settings.EndOfLine string
+field Settings.IndentSize int
+field Settings.IndentStyle string
+field Settings.InsertFinalNewline Bool
+field Settings.MaxLineLength int
+field Settings.TabWidth int
+field Settings.TrimTrailingWhitespace Bool
+
+== radlib/text/fts
+const MaxFields = 255
+var ErrFormat = errors.New("fts: not a saved index or corrupt")
+func AccentTokenizer(text string, emit func(Token))
+func DefaultTokenizer(text string, emit func(Token))
+func New(opt *Options) *Index
+func ParseQuery(s string) *Query
+func Snippet(text string, spans []Span, maxLen int) (string, []Span)
+type Field struct
+field Field.Name string
+field Field.Text string
+type Hit struct
+field Hit.ID string
+field Hit.Score float64
+type Index struct
+func (ix *Index) Add(id string, fields ...Field)
+func (ix *Index) Count(q *Query) int
+func (ix *Index) Fields() []string
+func (ix *Index) Has(id string) bool
+func (ix *Index) Highlight(q *Query, field, text string) []Span
+func (ix *Index) Len() int
+func (ix *Index) ReadFrom(r io.Reader) (int64, error)
+func (ix *Index) Remove(id string) bool
+func (ix *Index) Search(q *Query, opt *SearchOptions) []Hit
+func (ix *Index) WriteTo(w io.Writer) (int64, error)
+type Options struct
+field Options.Tokenizer Tokenizer
+type Query struct
+func (q *Query) PrefixLast(query string) *Query
+func (q *Query) String() string
+type SearchOptions struct
+field SearchOptions.Limit int
+field SearchOptions.Offset int
+field SearchOptions.Weights map[string]float64
+type Span struct
+field Span.End int
+field Span.Start int
+type Token struct
+field Token.End int
+field Token.Start int
+field Token.Term string
+type Tokenizer func(text string, emit func(Token))
+
+== radlib/text/fuzzy
+const ByBegin Tiebreak
+const ByChunk Tiebreak
+const ByEnd Tiebreak
+const ByIndex Tiebreak
+const ByLength Tiebreak
+const ByPathname Tiebreak
+const CaseIgnore Case
+const CaseRespect Case
+const CaseSmart Case
+const DefaultMaxCandidateBytes = 64 << 10
+const DefaultMaxCells = 100 * 1024
+const DefaultMaxPatternRunes = 512
+const DefaultMaxTerms = 64
+const DiacriticsFold Diacritics
+const DiacriticsRespect Diacritics
+const DiacriticsSmart Diacritics
+const SchemeDefault Scheme
+const SchemeHistory Scheme
+const SchemePath Scheme
+var ErrInvalidOption = errors.New("fuzzy: invalid option")
+var ErrTooLarge = errors.New("fuzzy: input too large")
+func AppendSpans(dst []Span, s string, pos []int) []Span
+func Compile(pattern string, opt *Options) (*Pattern, error)
+type Case int
+type Diacritics int
+type Hit struct
+field Hit.Index int
+embedded Hit.Result Result
+type LimitError struct
+func (e *LimitError) Error() string
+field LimitError.Got int
+field LimitError.Limit string
+field LimitError.Max int
+func (e *LimitError) Unwrap() error
+type Matcher struct
+func (m *Matcher) Match(candidate string) (Result, bool)
+func (m *Matcher) MatchPositions(candidate string, pos []int) (r Result, out []int, ok bool)
+func (m *Matcher) Pattern() *Pattern
+func (m *Matcher) Rank(candidates []string, opt *RankOptions) ([]Hit, error)
+func (m *Matcher) RankContext(ctx context.Context, candidates []string, opt *RankOptions) ([]Hit, error)
+func (m *Matcher) RankFunc(n int, candidate func(i int) string, opt *RankOptions) ([]Hit, error)
+func (m *Matcher) RankFuncContext(ctx context.Context, n int, candidate func(i int) string, opt *RankOptions) ([]Hit, error)
+func (m *Matcher) Reset(p *Pattern)
+type Options struct
+field Options.Case Case
+field Options.Diacritics Diacritics
+field Options.Exact bool
+field Options.Extended bool
+field Options.MaxCandidateBytes int
+field Options.MaxCells int
+field Options.MaxPatternRunes int
+field Options.MaxTerms int
+field Options.Scheme Scheme
+field Options.Tiebreak []Tiebreak
+type Pattern struct
+func (p *Pattern) Empty() bool
+func (p *Pattern) Match(candidate string) (Result, bool)
+func (p *Pattern) NewMatcher() *Matcher
+func (p *Pattern) Refines(prev *Pattern) bool
+func (p *Pattern) String() string
+type RankOptions struct
+field RankOptions.Limit int
+field RankOptions.Tiebreak []Tiebreak
+type Result struct
+field Result.Greedy bool
+field Result.Score int
+field Result.Truncated bool
+type Scheme int
+type Span struct
+field Span.End int
+field Span.Start int
+type Tiebreak int
+
+== radlib/text/glob
+const DefaultMaxBraceDepth = 16
+const DefaultMaxBraceExpansions = 1024
+const DefaultMaxIgnoreFileSize = 1 << 20
+const DefaultMaxIgnoreFiles = 4096
+const DefaultMaxPatternLength = 4096
+const DefaultMaxRules = 65536
+const DefaultMaxTotalRuleBytes = 1 << 20
+var ErrBadPattern = path.ErrBadPattern
+var ErrTooLarge = errors.New("glob: limit exceeded")
+func Compile(pattern string, opt *Options) (*Pattern, error)
+func Expand(pattern string, opt *Options) ([]string, error)
+func Glob(fsys fs.FS, pattern string) ([]string, error)
+func LoadIgnore(fsys fs.FS, opt *IgnoreOptions) (*Ignore, error)
+func Match(pattern, name string) (bool, error)
+func MustCompile(pattern string, opt *Options) *Pattern
+func NewIgnore(opt *IgnoreOptions) *Ignore
+func QuoteIgnore(p string, isDir bool) string
+func QuoteMeta(s string) string
+type Ignore struct
+func (ig *Ignore) AddFS(fsys fs.FS) error
+func (ig *Ignore) AddFile(dir, source string, data []byte) error
+func (ig *Ignore) AddLines(dir string, lines ...string) error
+func (ig *Ignore) Check(path string, isDir bool) Result
+func (ig *Ignore) Match(path string, isDir bool) bool
+func (ig *Ignore) Rules() []Rule
+func (ig *Ignore) WalkDir(fsys fs.FS, root string, fn fs.WalkDirFunc) error
+type IgnoreOptions struct
+field IgnoreOptions.FileName string
+field IgnoreOptions.IgnoreCase bool
+field IgnoreOptions.MaxFileSize int64
+field IgnoreOptions.MaxFiles int
+field IgnoreOptions.MaxPatternLength int
+field IgnoreOptions.MaxRules int
+field IgnoreOptions.MaxTotalRuleBytes int
+field IgnoreOptions.WalkGitDir bool
+type Options struct
+field Options.ExplicitDot bool
+field Options.IgnoreCase bool
+field Options.MaxBraceDepth int
+field Options.MaxBraceExpansions int
+field Options.MaxPatternLength int
+field Options.NoBraces bool
+type Pattern struct
+func (p *Pattern) CouldMatchUnder(dir string) bool
+func (p *Pattern) Glob(fsys fs.FS) ([]string, error)
+func (p *Pattern) LiteralPrefix() (prefix string, complete bool)
+func (p *Pattern) Match(name string) bool
+func (p *Pattern) String() string
+func (p *Pattern) WalkDir(fsys fs.FS, root string, fn fs.WalkDirFunc) error
+type Result struct
+field Result.ExcludedDir string
+field Result.Ignored bool
+field Result.Matched bool
+field Result.Rule Rule
+type Rule struct
+field Rule.Anchored bool
+field Rule.Dir string
+field Rule.DirOnly bool
+field Rule.Line int
+field Rule.Negate bool
+field Rule.Pattern string
+field Rule.Source string
+type SyntaxError struct
+func (e *SyntaxError) Error() string
+field SyntaxError.Msg string
+field SyntaxError.Offset int
+field SyntaxError.Pattern string
+func (e *SyntaxError) Unwrap() []error
+
+== radlib/text/highlight
+const Bold FontStyle
+const DefaultMaxLineLength = 20000
+const DefaultMaxLineSteps = 1 << 25
+const Italic FontStyle
+const Strikethrough FontStyle
+const Underline FontStyle
+var ErrNoGrammar = errors.New("highlight: no grammar for scope")
+func Hex(c color.NRGBA) string
+func NewHighlighter(g *Grammar, buf *buffer.Buffer) *Highlighter
+func NewRegistry() *Registry
+func ParseTheme(data []byte) (*Theme, error)
+func WriteHTML(w io.Writer, g *Grammar, th *Theme, text string) error
+type FontStyle uint8
+type Grammar struct
+func (g *Grammar) Name() string
+func (g *Grammar) ScopeName() string
+func (g *Grammar) Tokenize(text string) [][]Token
+func (g *Grammar) TokenizeLine(line string, prev *State) ([]Token, *State)
+type Highlighter struct
+func (h *Highlighter) Advance(n int) bool
+func (h *Highlighter) Close()
+func (h *Highlighter) Line(i int) []Token
+field Highlighter.MaxLineLength int
+func (h *Highlighter) State(i int) *State
+func (h *Highlighter) ValidLines() int
+type Registry struct
+func (r *Registry) Add(data []byte) (scopeName string, err error)
+func (r *Registry) AddFileTypes(scopeName string, types ...string)
+func (r *Registry) AddInjection(target, injector string)
+func (r *Registry) Errors() []string
+func (r *Registry) ForFile(name, firstLine string) *Grammar
+func (r *Registry) Grammar(scopeName string) (*Grammar, error)
+func (r *Registry) Scopes() []string
+type Span struct
+field Span.End int
+field Span.Start int
+field Span.Style Style
+type State struct
+func (s *State) Equal(o *State) bool
+func (s *State) Scopes() []string
+type Style struct
+field Style.Background color.NRGBA
+field Style.FontStyle FontStyle
+field Style.Foreground color.NRGBA
+type Theme struct
+field Theme.Colors map[string]color.NRGBA
+field Theme.Dark bool
+func (th *Theme) Default() Style
+field Theme.Name string
+func (th *Theme) Spans(toks []Token) []Span
+func (th *Theme) Style(scopes []string) Style
+type Token struct
+field Token.End int
+field Token.Scopes []string
+field Token.Start int
+
+== radlib/text/highlight/grammars
+func Default() *highlight.Registry
+func FenceLanguage(info string) string
+func ForFile(name, firstLine string) *highlight.Grammar
+func Grammar(name string) *highlight.Grammar
+func LanguageForFile(name string) (Language, bool)
+func LanguageForFirstLine(line string) (Language, bool)
+func Languages() []Language
+func Lookup(name string) (Language, bool)
+func New() *highlight.Registry
+func Register(r *highlight.Registry) error
+func Source(l Language) ([]byte, error)
+type Language struct
+field Language.Aliases []string
+field Language.Extensions []string
+field Language.Filenames []string
+field Language.Name string
+field Language.Scope string
+field Language.Title string
+
+== radlib/text/highlight/themes
+var ErrUnknown = errors.New("themes: unknown theme")
+func DarkPlus() *highlight.Theme
+func ForMode(dark bool) *highlight.Theme
+func Get(name string) (*highlight.Theme, error)
+func LightPlus() *highlight.Theme
+func List() []Info
+func Source(name string) ([]byte, error)
+type Info struct
+field Info.Dark bool
+field Info.Name string
+field Info.Title string
+
+== radlib/text/hyphen
+var ErrBadDictionary = errors.New("hyphen: no hyphenation patterns")
+var ErrNotFound = errors.New("hyphen: dictionary not found")
+func Find(lang string) (string, error)
+func FindIn(lang string, dirs ...string) (string, error)
+func Languages() []string
+func Open(path string) (*Dict, error)
+func OpenLang(lang string) (*Dict, error)
+func Parse(data []byte) (*Dict, error)
+func ParsePatterns(patterns, exceptions string, left, right int) (*Dict, error)
+func ParseTeX(data []byte) (*Dict, error)
+func SearchPath() []string
+type Break struct
+field Break.After string
+field Break.Before string
+field Break.End int
+field Break.Offset int
+func (b Break) Standard() bool
+field Break.Start int
+type Dict struct
+func (d *Dict) Encoding() string
+func (d *Dict) Hyphenate(word string) []Break
+func (d *Dict) Hyphenated(word, hyphen string) string
+func (d *Dict) Min() (left, right int)
+func (d *Dict) Points(word string) []int
+func (d *Dict) Warnings() []string
+func (d *Dict) WithMin(left, right int) *Dict
+
+== radlib/text/hyphen/patterns
+func Has(tag string) bool
+func Languages() []string
+func Open(tag string) (*hyphen.Dict, error)
+
+== radlib/text/intern
+func NewTable(names ...string) *Table
+type Atom uint32
+type Table struct
+func (t *Table) Intern(s string) Atom
+func (t *Table) InternBytes(b []byte) Atom
+func (t *Table) IsFixed(a Atom) bool
+func (t *Table) Len() int
+func (t *Table) Lookup(s string) Atom
+func (t *Table) LookupBytes(b []byte) Atom
+func (t *Table) String(a Atom) string
+
+== radlib/text/linkify
+const Domain Kind
+const Email Kind
+const URL Kind
+func DefaultSchemes() []string
+func Find(s string, o *Options) []Link
+type Kind uint8
+func (k Kind) String() string
+type Link struct
+field Link.End int
+field Link.Kind Kind
+field Link.Start int
+field Link.URL string
+type Options struct
+field Options.BareDomains bool
+field Options.GFM bool
+field Options.Schemes []string
+
+== radlib/text/ocr (experimental)
+const DefaultMaxPixels = 1 << 27
+const DefaultMaxWork = 1 << 26
+const Horizontal Direction
+const Vertical Direction
+var ErrTooLarge = errors.New("ocr: image too large")
+var ErrUnsupported = errs.Unsupported("ocr: engine not available on this system")
+var ErrWorkBudget = errors.New("ocr: layout work budget exceeded")
+func FindText(ctx context.Context, img image.Image, opt *Options) ([]Block, error)
+func NewWindows(opt *Options) (*Windows, error)
+type Block struct
+field Block.Bounds image.Rectangle
+field Block.Dir Direction
+field Block.Lines []LineBox
+type Direction uint8
+func (d Direction) String() string
+type Engine interface
+method Engine.Recognize(ctx context.Context, img image.Image) ([]Line, error)
+type Line struct
+field Line.Baseline float64
+field Line.Bounds image.Rectangle
+field Line.CapHeight float64
+func (l Line) Text() string
+field Line.Words []Word
+type LineBox struct
+field LineBox.Bounds image.Rectangle
+field LineBox.Height float64
+type Options struct
+field Options.Language string
+field Options.MaxHeight float64
+field Options.MaxPixels int
+field Options.MaxWork int
+field Options.MinHeight float64
+type Windows struct
+func (e *Windows) Recognize(ctx context.Context, img image.Image) ([]Line, error)
+type Word struct
+field Word.Bounds image.Rectangle
+field Word.Chars []image.Rectangle
+field Word.Confidence float64
+field Word.Text string
+
+== radlib/text/regex
+const DefaultBacktrackLimit = 1 << 22
+const DefaultMaxBackreferences = 1 << 16
+const DefaultMaxCaptureGroups = 1 << 16
+const DefaultMaxResultPerUnit = 256
+const DefaultResultLimit = 1 << 22
+const DefaultSearchLimit = 1 << 24
+const UnicodeVersion = "18.0.0"
+var ErrBacktrackLimit = errors.New("regex: backtracking limit exceeded")
+var ErrOnigUnsupported = errors.New("regex: unsupported Oniguruma syntax")
+var ErrStackLimit = errors.New("regex: match nests too deeply")
+var ErrTooLarge = errors.New("regex: pattern too large")
+func Compile(pattern, flags string) (*Regexp, error)
+func CompileOniguruma(pattern string, opts OnigOptions) (*Regexp, error)
+func CompileUTF16(pattern []uint16, flags string) (*Regexp, error)
+func MustCompile(pattern, flags string) *Regexp
+func MustCompileOniguruma(pattern string) *Regexp
+func ParseFlags(s string) (Flags, error)
+type Flags struct
+field Flags.DotAll bool
+field Flags.Global bool
+field Flags.HasIndices bool
+field Flags.IgnoreCase bool
+field Flags.Multiline bool
+field Flags.Sticky bool
+func (f Flags) String() string
+field Flags.Unicode bool
+field Flags.UnicodeSets bool
+type Match struct
+func (m *Match) End() int
+func (m *Match) Group(k int) (int, int)
+field Match.Groups []int
+func (m *Match) Index() int
+func (m *Match) Named(name string) (int, int)
+type OnigOptions struct
+field OnigOptions.DotAll bool
+field OnigOptions.Extended bool
+field OnigOptions.IgnoreCase bool
+type Regexp struct
+func (re *Regexp) AppendExecUTF16(dst []int, input []uint16, lastIndex int) ([]int, error)
+func (re *Regexp) AppendExecUTF16Steps(dst []int, input []uint16, lastIndex, maxSteps int) ([]int, int, error)
+field Regexp.BacktrackLimit int
+func (re *Regexp) ExecUTF16(input []uint16, lastIndex int) (*Match, error)
+func (re *Regexp) FindAllStringSubmatchIndex(s string, n int) [][]int
+func (re *Regexp) FindStringIndex(s string) []int
+func (re *Regexp) FindStringSubmatch(s string) []string
+func (re *Regexp) FindStringSubmatchIndex(s string) []int
+func (re *Regexp) Flags() Flags
+func (re *Regexp) GroupNames() []string
+func (re *Regexp) MatchString(s string) bool
+func (re *Regexp) NumGroups() int
+field Regexp.ResultLimit int
+field Regexp.SearchLimit int
+func (re *Regexp) Source() string
+type SyntaxError struct
+func (e *SyntaxError) Error() string
+field SyntaxError.Msg string
+field SyntaxError.Pos int
+func (e *SyntaxError) Unwrap() error
+
+== radlib/text/semver
+const DefaultMaxComparators = 256
+const DefaultMaxLength = 256
+const DefaultMaxRangeLength = 4096
+const GoModule Dialect
+const Major Part
+const Minor Part
+const NPM Dialect
+const NPMLoose Dialect
+const OpEQ Op
+const OpGE Op
+const OpGT Op
+const OpLE Op
+const OpLT Op
+const Patch Part
+const PreMajor Part
+const PreMinor Part
+const PrePatch Part
+const Prerelease Part
+const Release Part
+const Strict Dialect
+var ErrInvalid = errors.New("semver: invalid syntax")
+var ErrOverflow = errors.New("semver: number overflows uint64")
+var ErrTooLarge = errors.New("semver: input too large")
+var ErrUnsupported = errs.Unsupported("semver: unsupported operation")
+func Compare(a, b Version) int
+func CompareBuild(a, b Version) int
+func IsValid(s string) bool
+func MustParse(s string) Version
+func MustParseRange(s string) Range
+func New(major, minor, patch uint64) Version
+func Parse(s string) (Version, error)
+func ParseRange(s string, opt *Options) (Range, error)
+func ParseWith(s string, opt *Options) (Version, error)
+func Sort(vs []Version)
+type Comparator struct
+func (c Comparator) Matches(v Version) bool
+field Comparator.Op Op
+func (c Comparator) String() string
+field Comparator.Version Version
+type Dialect uint8
+func (d Dialect) String() string
+type Op uint8
+func (o Op) String() string
+type Options struct
+field Options.Dialect Dialect
+field Options.IncludePrerelease bool
+field Options.MaxComparators int
+field Options.MaxLength int
+field Options.MaxRangeLength int
+type Part uint8
+func (p Part) String() string
+type Range struct
+func (r Range) Contains(v Version) bool
+func (r Range) IncludePrerelease() bool
+func (r Range) MaxSatisfying(vs []Version) (Version, bool)
+func (r Range) MinSatisfying(vs []Version) (Version, bool)
+func (r Range) Sets() [][]Comparator
+func (r Range) String() string
+type SyntaxError struct
+field SyntaxError.Err error
+func (e *SyntaxError) Error() string
+field SyntaxError.Input string
+field SyntaxError.Msg string
+field SyntaxError.Offset int
+func (e *SyntaxError) Unwrap() error
+type Version struct
+func (v Version) Build() string
+func (v Version) BuildIdentifiers() []string
+func (v Version) Compare(w Version) int
+func (v Version) Core() Version
+func (v Version) Equal(w Version) bool
+func (v Version) Inc(p Part, preid string) (Version, error)
+func (v Version) IncMajor() (Version, error)
+func (v Version) IncMinor() (Version, error)
+func (v Version) IncPatch() (Version, error)
+func (v Version) IsPrerelease() bool
+func (v Version) Less(w Version) bool
+func (v Version) Major() uint64
+func (v Version) MarshalText() ([]byte, error)
+func (v Version) Minor() uint64
+func (v Version) Patch() uint64
+func (v Version) Prerelease() string
+func (v Version) PrereleaseIdentifiers() []string
+func (v Version) String() string
+func (v Version) Tag() string
+func (v *Version) UnmarshalText(text []byte) error
+func (v Version) WithBuild(ids ...string) (Version, error)
+func (v Version) WithPrerelease(ids ...string) (Version, error)
+
+== radlib/text/spell
+var ErrBadDictionary
+var ErrNotFound = errors.New("spell: dictionary not found")
+func Find(lang string) (affPath, dicPath string, err error)
+func FindIn(lang string, dirs ...string) (affPath, dicPath string, err error)
+func Languages() []string
+func Load(aff, dic []byte) (*Dictionary, error)
+func Open(affPath, dicPath string) (*Dictionary, error)
+func OpenLang(lang string) (*Dictionary, error)
+func SearchPath() []string
+type Dictionary struct
+func (d *Dictionary) Add(word string) bool
+func (d *Dictionary) AddWithAffix(word, example string) bool
+func (d *Dictionary) Check(word string) bool
+func (d *Dictionary) Encoding() string
+func (d *Dictionary) Language() string
+func (d *Dictionary) Misspellings(text string) []Misspelling
+func (d *Dictionary) Remove(word string) bool
+func (d *Dictionary) Suggest(word string) []string
+func (d *Dictionary) Warnings() []string
+func (d *Dictionary) WordChars() string
+func (d *Dictionary) Words(text string, yield func(word string, start int) bool)
+type Misspelling struct
+field Misspelling.End int
+field Misspelling.Start int
+field Misspelling.Word string
+
+== radlib/text/textenc
+const CR LineEnding
+const CRLF LineEnding
+const DefaultMaxDetectBytes = 64 << 10
+const Fatal ErrorMode
+const HTML ErrorMode
+const LF LineEnding
+const MixedLineEndings LineEnding
+const NoLineEnding LineEnding
+var ErrDecode = errors.New("textenc: malformed input")
+var ErrNoEncoder = errors.New("textenc: encoding has no encoder")
+var ErrUnknownLabel = errors.New("textenc: unknown encoding label")
+var Replacement *Encoding
+var UTF16BE *Encoding
+var UTF16LE *Encoding
+var UTF8 *Encoding
+var Windows1252 *Encoding
+func All() []*Encoding
+func BOMSniff(b []byte) (*Encoding, int)
+func CharsetReader(label string, r io.Reader) (io.Reader, error)
+func CountLineEndings(b []byte, e *Encoding) LineEndingCounts
+func Decode(b []byte, fallback *Encoding) (string, *Encoding)
+func Detect(b []byte, opt *DetectOptions) Detection
+func Lookup(label string) *Encoding
+func UTF8Decode(b []byte) string
+func UTF8DecodeWithoutBOM(b []byte) string
+type Decoder struct
+func (d *Decoder) Decode(dst, src []byte, final bool) []byte
+func (d *Decoder) Err() error
+field Decoder.Fatal bool
+type DetectOptions struct
+field DetectOptions.MaxBytes int
+field DetectOptions.Prefer *Encoding
+type Detection struct
+field Detection.BOM int
+field Detection.Binary bool
+field Detection.Confidence float64
+field Detection.Encoding *Encoding
+field Detection.LineEndings LineEndingCounts
+type Encoding struct
+func (e *Encoding) DecodeFatal(src []byte) (string, error)
+func (e *Encoding) DecodeString(b []byte) string
+func (e *Encoding) Encode(dst []byte, s string, mode ErrorMode) ([]byte, error)
+func (e *Encoding) EncodeFile(dst []byte, s string, mode ErrorMode) ([]byte, error)
+func (e *Encoding) EncodeString(s string, mode ErrorMode) ([]byte, error)
+func (e *Encoding) Name() string
+func (e *Encoding) NewDecoder() *Decoder
+func (e *Encoding) NewReader(r io.Reader) io.Reader
+func (e *Encoding) OutputEncoding() *Encoding
+func (e *Encoding) String() string
+type ErrorMode int
+type LineEnding int
+func (l LineEnding) String() string
+type LineEndingCounts struct
+field LineEndingCounts.CR int
+field LineEndingCounts.CRLF int
+func (c LineEndingCounts) Kind() LineEnding
+field LineEndingCounts.LF int
+func (c LineEndingCounts) Most() LineEnding
+type UnencodableError struct
+func (e *UnencodableError) Error() string
+field UnencodableError.Rune rune
+
+== radlib/text/vt
+const AttrBlink Attr
+const AttrBold Attr
+const AttrFaint Attr
+const AttrInvisible Attr
+const AttrItalic Attr
+const AttrOverline Attr
+const AttrProtected Attr
+const AttrReverse Attr
+const AttrStrike Attr
+const AttrUnderline Attr
+const CursorBar CursorShape
+const CursorBlock CursorShape
+const CursorUnderline CursorShape
+const DefaultColor Color = 0
+const DefaultMaxImageBytes = 64 << 20
+const DefaultWordSeparators = "\t\"'`()[]{}<>|;,"
+const MouseClick MouseMode
+const MouseDrag MouseMode
+const MouseMotion MouseMode
+const MouseOff MouseMode
+const MousePress MouseMode
+const PlaceholderRune = 0x10EEEE
+const ProgressError ProgressState
+const ProgressIndeterminate ProgressState
+const ProgressNone ProgressState
+const ProgressNormal ProgressState
+const ProgressPaused ProgressState
+const ShellBash ShellKind
+const ShellOther ShellKind
+const ShellZsh ShellKind
+const SizeCenter SizeAlign
+const SizeEnd SizeAlign
+const SizeStart SizeAlign
+const TraceAPC TraceKind
+const TraceCSI TraceKind
+const TraceControl TraceKind
+const TraceDCS TraceKind
+const TraceESC TraceKind
+const TraceOSC TraceKind
+const TraceString TraceKind
+const TraceText TraceKind
+const UnderlineCurly UnderlineStyle
+const UnderlineDashed UnderlineStyle
+const UnderlineDotted UnderlineStyle
+const UnderlineDouble UnderlineStyle
+const UnderlineNone UnderlineStyle
+const UnderlineSingle UnderlineStyle
+func FitPlaceholder(p *Placement, cw, ch int) (w, h, x, y int)
+func Indexed(i uint8) Color
+func IsCluster(r rune) bool
+func NewMatcher(q Query) (*Matcher, error)
+func NewScreen(cols, rows int, opt *Options) *Screen
+func ParseColorSpec(spec string) (uint32, bool)
+func RGB(r, g, b uint8) Color
+type Attr uint16
+func (a Attr) Underline() UnderlineStyle
+func (a Attr) WithUnderline(u UnderlineStyle) Attr
+type Cell struct
+field Cell.Link uint16
+field Cell.Rune rune
+func (c Cell) Spacer() bool
+field Cell.Style Style
+field Cell.Width uint8
+field Cell.Wrapped bool
+type ClipboardRequest struct
+field ClipboardRequest.Data []byte
+field ClipboardRequest.Primary bool
+field ClipboardRequest.Query bool
+type Color uint32
+func (c Color) Index() (uint8, bool)
+func (c Color) IsDefault() bool
+func (c Color) RGB() (r, g, b uint8, ok bool)
+type ColorOverrides struct
+field ColorOverrides.Background uint32
+field ColorOverrides.Cursor uint32
+field ColorOverrides.Foreground uint32
+field ColorOverrides.HasBackground bool
+field ColorOverrides.HasCursor bool
+field ColorOverrides.HasForeground bool
+field ColorOverrides.HasPalette [256]bool
+field ColorOverrides.HasSelection bool
+field ColorOverrides.HasSelectionFG bool
+field ColorOverrides.Palette [256]uint32
+field ColorOverrides.Selection uint32
+field ColorOverrides.SelectionFG uint32
+type Colors struct
+field Colors.Background uint32
+field Colors.Cursor uint32
+func (c *Colors) Dark() bool
+field Colors.Foreground uint32
+field Colors.Palette [256]uint32
+field Colors.Selection uint32
+field Colors.SelectionFG uint32
+type CommandEvent struct
+field CommandEvent.Done bool
+field CommandEvent.Exit int
+field CommandEvent.HasExit bool
+type CursorShape uint8
+type Image struct
+func (img *Image) Animated() bool
+field Image.ID uint32
+field Image.Number uint32
+field Image.Pix *image.RGBA
+type ImageView struct
+field ImageView.Col int
+embedded ImageView.Placement *Placement
+field ImageView.Row int
+type Match struct
+field Match.End Pos
+field Match.Start Pos
+type Matcher struct
+type Modes struct
+field Modes.AltScreen bool
+field Modes.AltScroll bool
+field Modes.AppCursor bool
+field Modes.AppKeypad bool
+field Modes.BracketedPaste bool
+field Modes.ColorSchemeReport bool
+field Modes.CursorBlink bool
+field Modes.CursorShape CursorShape
+field Modes.CursorVisible bool
+field Modes.FocusReport bool
+field Modes.GraphemeCluster bool
+field Modes.InBandResize bool
+func (m Modes) Keys() keys.Modes
+field Modes.KittyFlags keys.KittyFlags
+field Modes.ModifyOtherKeys uint8
+field Modes.Mouse MouseMode
+field Modes.MouseEncoding keys.MouseFormat
+field Modes.Newline bool
+field Modes.ReverseVideo bool
+field Modes.SyncOutput bool
+type MouseMode uint8
+type Notification struct
+field Notification.Body string
+field Notification.Title string
+field Notification.Unfocused bool
+type Options struct
+field Options.FileMedia bool
+field Options.MaxImageBytes int
+field Options.NoPictures bool  (experimental)
+field Options.OnReply func(reply []byte)
+field Options.OnResume func()  (experimental)
+field Options.PointerShapeKnown func(name string) bool
+field Options.Scrollback int
+field Options.TermName string
+field Options.TextSizing bool  (experimental)
+field Options.Version string
+type PlaceholderView struct
+field PlaceholderView.Col int
+field PlaceholderView.P *Placement
+field PlaceholderView.PC int
+field PlaceholderView.PR int
+type Placement struct
+field Placement.Col int
+field Placement.Cols int
+func (p *Placement) Compare(q *Placement) int  (experimental)
+field Placement.H int
+field Placement.ID uint32
+field Placement.Image *Image
+field Placement.Rows int
+field Placement.Src image.Rectangle
+field Placement.W int
+field Placement.X int
+field Placement.Y int
+field Placement.Z int32
+type Pos struct
+field Pos.Col int
+func (p Pos) Less(q Pos) bool
+field Pos.Line int64
+type Progress struct
+field Progress.Percent int
+field Progress.State ProgressState
+type ProgressState uint8
+type PromptMark struct
+field PromptMark.Done bool
+field PromptMark.Exit int
+field PromptMark.HasExit bool
+field PromptMark.Line int64
+field PromptMark.Out Pos  (experimental)
+field PromptMark.Ran bool
+type Query struct
+field Query.CaseSensitive bool
+field Query.Regex bool
+field Query.Text string
+type Screen struct
+func (s *Screen) AbsLine(n int64) []Cell
+func (s *Screen) Animate(now time.Time) (next time.Time, changed bool)
+func (s *Screen) Base(r rune) rune
+func (s *Screen) CachedHistory() int  (experimental)
+func (s *Screen) CancelResize()  (experimental)
+func (s *Screen) CancelWait()  (experimental)
+func (s *Screen) Cell(x, y int) Cell
+func (s *Screen) CellText(c Cell) string
+func (s *Screen) ClearDirty()
+func (s *Screen) ClipboardReply(req ClipboardRequest, data []byte)
+func (s *Screen) ClusterText(r rune) string
+func (s *Screen) ColorOverrides() (*ColorOverrides, uint64)
+func (s *Screen) Cursor() (x, y int)
+func (s *Screen) Dirty(y int) bool
+func (s *Screen) DroppedImageBytes() int64  (experimental)
+func (s *Screen) Find(m *Matcher, from Pos, dir int) (Match, bool)
+func (s *Screen) FindIn(m *Matcher, a, b int64, buf []Match) []Match
+func (s *Screen) FinishResize() bool  (experimental)
+func (s *Screen) FirstLine() int64
+func (s *Screen) HistoryEdits() int
+func (s *Screen) HistoryLen() int
+func (s *Screen) Images(offset int) []ImageView
+func (s *Screen) InputStart() (Pos, bool)
+func (s *Screen) IsWordAt(p Pos) bool
+func (s *Screen) LastLine() int64
+func (s *Screen) LastOutput() (a, b Pos, ok bool)
+func (s *Screen) Line(y int) []Cell
+func (s *Screen) LinkURI(id uint16) string
+func (s *Screen) MainText(rows int) string  (experimental)
+func (s *Screen) Modes() Modes
+func (s *Screen) OutputAt(n int64) (a, b Pos, ok bool)
+func (s *Screen) Placeholders(line []Cell) []PlaceholderView
+func (s *Screen) PointerShape() string
+func (s *Screen) PosToView(p Pos, offset int) int
+func (s *Screen) Progress() Progress
+func (s *Screen) Prompt(n int64, dir int) (int64, bool)
+func (s *Screen) PromptMarks(a, b int64) []PromptMark
+func (s *Screen) PtySized(cols int, track ...*Pos)  (experimental)
+func (s *Screen) RectText(a, b Pos) string
+func (s *Screen) RepaintDone()  (experimental)
+func (s *Screen) ReportSize()
+func (s *Screen) Resize(cols, rows int, track ...*Pos)
+func (s *Screen) ResizeAtRedraw(cols, rows int, track ...*Pos)  (experimental)
+func (s *Screen) ResizePending() bool  (experimental)
+func (s *Screen) Resume()  (experimental)
+func (s *Screen) SetCellPixels(w, h int)
+func (s *Screen) SetClearKeeps(on bool)
+func (s *Screen) SetClipboardHandler(f func(ClipboardRequest))
+func (s *Screen) SetColors(c *Colors)
+func (s *Screen) SetCursorDefault(shape CursorShape, blink bool)
+func (s *Screen) SetFileMedia(allow bool)
+func (s *Screen) SetGraphemeDefault(on bool)
+func (s *Screen) SetLineEditorWidth(width func(r rune) int)  (experimental)
+func (s *Screen) SetRepaintsOnResize(on bool)  (experimental)
+func (s *Screen) SetScrollback(lines int)
+func (s *Screen) SetShell(k ShellKind)  (experimental)
+func (s *Screen) SetShellEditing(on bool)  (experimental)
+func (s *Screen) SetTracer(f func(Trace))  (experimental)
+func (s *Screen) SetWordSeparators(sep string)
+func (s *Screen) SettleRedraw()  (experimental)
+func (s *Screen) ShellChanged()  (experimental)
+func (s *Screen) Shifted() int
+func (s *Screen) Size() (int, int)
+func (s *Screen) SizedText(c Cell) (SizedText, bool)  (experimental)
+func (s *Screen) SyncHold(now time.Time) time.Duration
+func (s *Screen) TakeBell() bool
+func (s *Screen) TakeCommandEvents() []CommandEvent
+func (s *Screen) TakeNotifications() []Notification
+func (s *Screen) TakeProgressChanged() bool
+func (s *Screen) TakeResized() bool  (experimental)
+func (s *Screen) TakeScrolled() int
+func (s *Screen) Text(a, b Pos) string
+func (s *Screen) Title() string
+func (s *Screen) Trim()
+func (s *Screen) UnderlineColor(st Style) (Color, bool)
+func (s *Screen) UserVars() map[string]string
+func (s *Screen) ViewLine(y, offset int) []Cell
+func (s *Screen) ViewToPos(x, y, offset int) Pos
+func (s *Screen) Waiting() bool  (experimental)
+func (s *Screen) WordAt(p Pos) (Pos, Pos)
+func (s *Screen) WorkingDir() (host, path string, ok bool)
+func (s *Screen) Write(p []byte) (int, error)
+type ShellKind uint8  (experimental)
+type SizeAlign uint8  (experimental)
+type SizedText struct  (experimental)
+field SizedText.Col int  (experimental)
+field SizedText.Den int  (experimental)
+field SizedText.HAlign SizeAlign  (experimental)
+field SizedText.Num int  (experimental)
+field SizedText.Row int  (experimental)
+field SizedText.Scale int  (experimental)
+field SizedText.Text string  (experimental)
+field SizedText.VAlign SizeAlign  (experimental)
+field SizedText.Width int  (experimental)
+type Style struct
+field Style.Attr Attr
+field Style.BG Color
+field Style.FG Color
+field Style.UL uint16
+type Trace struct  (experimental)
+field Trace.Handled bool  (experimental)
+field Trace.Kind TraceKind  (experimental)
+field Trace.Raw []byte  (experimental)
+field Trace.Size int  (experimental)
+type TraceKind uint8  (experimental)
+func (k TraceKind) String() string  (experimental)
+type UnderlineStyle uint8
+
+== radlib/text/vt/keys
+const DefaultMaxPaste = 1 << 20
+const FormatSGR MouseFormat
+const FormatSGRPixels MouseFormat
+const FormatURXVT MouseFormat
+const FormatUTF8 MouseFormat
+const FormatX10 MouseFormat
+const Key0 Code = 11
+const Key1 Code = 2
+const Key2 Code = 3
+const Key3 Code = 4
+const Key4 Code = 5
+const Key5 Code = 6
+const Key6 Code = 7
+const Key7 Code = 8
+const Key8 Code = 9
+const Key9 Code = 10
+const KeyA Code = 30
+const KeyApostrophe Code = 40
+const KeyB Code = 48
+const KeyBackslash Code = 43
+const KeyBackspace Code = 14
+const KeyC Code = 46
+const KeyCapsLock Code = 58
+const KeyComma Code = 51
+const KeyD Code = 32
+const KeyDelete Code = 111
+const KeyDown Code = 108
+const KeyE Code = 18
+const KeyEnd Code = 107
+const KeyEnter Code = 28
+const KeyEqual Code = 13
+const KeyEscape Code = 1
+const KeyF Code = 33
+const KeyF1 Code = 59
+const KeyF10 Code = 68
+const KeyF11 Code = 87
+const KeyF12 Code = 88
+const KeyF13 Code = 183
+const KeyF14 Code = 184
+const KeyF15 Code = 185
+const KeyF16 Code = 186
+const KeyF17 Code = 187
+const KeyF18 Code = 188
+const KeyF19 Code = 189
+const KeyF2 Code = 60
+const KeyF20 Code = 190
+const KeyF21 Code = 191
+const KeyF22 Code = 192
+const KeyF23 Code = 193
+const KeyF24 Code = 194
+const KeyF25 Code
+const KeyF26 Code
+const KeyF27 Code
+const KeyF28 Code
+const KeyF29 Code
+const KeyF3 Code = 61
+const KeyF30 Code
+const KeyF31 Code
+const KeyF32 Code
+const KeyF33 Code
+const KeyF34 Code
+const KeyF35 Code
+const KeyF4 Code = 62
+const KeyF5 Code = 63
+const KeyF6 Code = 64
+const KeyF7 Code = 65
+const KeyF8 Code = 66
+const KeyF9 Code = 67
+const KeyG Code = 34
+const KeyGrave Code = 41
+const KeyH Code = 35
+const KeyHome Code = 102
+const KeyI Code = 23
+const KeyISOLevel3Shift Code
+const KeyISOLevel5Shift Code
+const KeyInsert Code = 110
+const KeyJ Code = 36
+const KeyK Code = 37
+const KeyKP0 Code = 82
+const KeyKP1 Code = 79
+const KeyKP2 Code = 80
+const KeyKP3 Code = 81
+const KeyKP4 Code = 75
+const KeyKP5 Code = 76
+const KeyKP6 Code = 77
+const KeyKP7 Code = 71
+const KeyKP8 Code = 72
+const KeyKP9 Code = 73
+const KeyKPAdd Code = 78
+const KeyKPBegin Code
+const KeyKPDecimal Code = 83
+const KeyKPDelete Code
+const KeyKPDivide Code = 98
+const KeyKPDown Code
+const KeyKPEnd Code
+const KeyKPEnter Code = 96
+const KeyKPEqual Code = 117
+const KeyKPHome Code
+const KeyKPInsert Code
+const KeyKPLeft Code
+const KeyKPMultiply Code = 55
+const KeyKPPageDown Code
+const KeyKPPageUp Code
+const KeyKPRight Code
+const KeyKPSeparator Code = 121
+const KeyKPSubtract Code = 74
+const KeyKPUp Code
+const KeyL Code = 38
+const KeyLeft Code = 105
+const KeyLeftAlt Code = 56
+const KeyLeftBracket Code = 26
+const KeyLeftCtrl Code = 29
+const KeyLeftHyper Code
+const KeyLeftMeta Code
+const KeyLeftShift Code = 42
+const KeyLeftSuper Code = 125
+const KeyLowerVolume Code = 114
+const KeyM Code = 50
+const KeyMediaFastForward Code = 208
+const KeyMediaPause Code = 201
+const KeyMediaPlay Code = 207
+const KeyMediaPlayPause Code = 164
+const KeyMediaRecord Code = 167
+const KeyMediaReverse Code
+const KeyMediaRewind Code = 168
+const KeyMediaStop Code = 166
+const KeyMediaTrackNext Code = 163
+const KeyMediaTrackPrevious Code = 165
+const KeyMenu Code = 127
+const KeyMinus Code = 12
+const KeyMuteVolume Code = 113
+const KeyN Code = 49
+const KeyNumLock Code = 69
+const KeyO Code = 24
+const KeyP Code = 25
+const KeyPageDown Code = 109
+const KeyPageUp Code = 104
+const KeyPause Code = 119
+const KeyPeriod Code = 52
+const KeyPrintScreen Code = 99
+const KeyQ Code = 16
+const KeyR Code = 19
+const KeyRaiseVolume Code = 115
+const KeyRight Code = 106
+const KeyRightAlt Code = 100
+const KeyRightBracket Code = 27
+const KeyRightCtrl Code = 97
+const KeyRightHyper Code
+const KeyRightMeta Code
+const KeyRightShift Code = 54
+const KeyRightSuper Code = 126
+const KeyS Code = 31
+const KeyScrollLock Code = 70
+const KeySemicolon Code = 39
+const KeySlash Code = 53
+const KeySpace Code = 57
+const KeyT Code = 20
+const KeyTab Code = 15
+const KeyU Code = 22
+const KeyUp Code = 103
+const KeyV Code = 47
+const KeyW Code = 17
+const KeyX Code = 45
+const KeyY Code = 21
+const KeyZ Code = 44
+const KittyAllKeys KittyFlags
+const KittyAlternates KittyFlags
+const KittyDisambiguate KittyFlags
+const KittyEventTypes KittyFlags
+const KittyText KittyFlags
+const MaxInputSequence = 256
+const MouseBack MouseButton = 128
+const MouseForward MouseButton = 129
+const MouseLeft MouseButton = 0
+const MouseMiddle MouseButton = 1
+const MouseNone MouseButton = 3
+const MouseRight MouseButton = 2
+const MouseWheelDown MouseButton = 65
+const MouseWheelLeft MouseButton = 66
+const MouseWheelRight MouseButton = 67
+const MouseWheelUp MouseButton = 64
+const Press Event
+const Release Event
+const Repeat Event
+func Encode(k Key, m Modes) []byte
+func EncodeMouse(m Mouse, f MouseFormat) []byte
+func IsModifier(key Code) bool
+func KeyForRune(r rune) Code
+func KeyForRuneShifted(r rune) (Code, bool)
+func USKey(code Code, m Mods) Key
+func USRune(key Code) rune
+type Code uint32
+func (c Code) Main() Code  (experimental)
+func (c Code) Nav() Code
+type Decoder struct
+func (d *Decoder) EndPaste(emit func(Input))
+func (d *Decoder) Feed(p []byte, emit func(Input))
+func (d *Decoder) Flush(emit func(Input))
+func (d *Decoder) FlushPaste(emit func(Input))
+func (d *Decoder) InPaste() bool
+field Decoder.MaxPaste int
+func (d *Decoder) Pending() bool
+type Event uint8
+type Input struct
+field Input.Key Code
+field Input.Mods Mods
+field Input.Paste string
+field Input.Pasted bool
+field Input.Reply []byte
+field Input.Rune rune
+field Input.Truncated bool
+type Key struct
+field Key.Code Code
+field Key.Dead bool
+field Key.Event Event
+field Key.Mods Mods
+field Key.Plain rune
+field Key.Position Code
+field Key.Shifted rune
+field Key.Text string
+field Key.Typed rune
+field Key.Used Mods
+type KittyFlags uint32
+type Modes struct
+field Modes.AppCursor bool
+field Modes.AppKeypad bool
+field Modes.KittyFlags KittyFlags
+field Modes.ModifyOtherKeys uint8
+field Modes.Newline bool
+type Mods struct
+field Mods.Alt bool
+field Mods.Caps bool
+field Mods.Ctrl bool
+field Mods.Num bool
+field Mods.Shift bool
+field Mods.Super bool
+type Mouse struct
+field Mouse.Button MouseButton
+field Mouse.Mods Mods
+field Mouse.Motion bool
+field Mouse.PixelX int
+field Mouse.PixelY int
+field Mouse.Release bool
+field Mouse.X int
+field Mouse.Y int
+type MouseButton uint8
+type MouseFormat uint8

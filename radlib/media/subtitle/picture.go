@@ -8,8 +8,8 @@ import (
 	"git.radon.win/radon/radgo/radlib/media"
 )
 
-// Screen is what picture subtitles (PGS of Blu-ray discs, VobSub of DVDs)
-// show from a time on. It takes the place of the Screen before it.
+// Screen is what picture subtitles (PGS of Blu-ray discs, VobSub of DVDs,
+// those of DVB television) show from a time on. It takes the place of the Screen before it.
 //
 // Experimental: new in 1.3.
 type Screen struct {
@@ -47,12 +47,13 @@ const (
 // Experimental: new in 1.3.
 type PictureDecoder struct {
 	timescale int64
-	pgs       *pgs    // one of the two
+	pgs       *pgs    // one of the three
 	vob       *vobsub // is set
+	dvb       *dvb
 }
 
 // NewPictureDecoder returns a PictureDecoder for a subtitle track of codec
-// "pgs" or "vobsub". For other codecs the error matches
+// "pgs", "vobsub" or "dvb_subtitle". For other codecs the error matches
 // media.ErrUnsupported: text subtitles go to NewDecoder.
 //
 // Experimental: new in 1.3.
@@ -69,6 +70,8 @@ func NewPictureDecoder(t media.Track) (*PictureDecoder, error) {
 		d.pgs = &pgs{}
 	case media.CodecVobSub, "S_VOBSUB":
 		d.vob = newVobSub(t)
+	case media.CodecDVBSub, "S_DVBSUB":
+		d.dvb = newDVB(t.CodecPrivate)
 	default:
 		return nil, fmt.Errorf("subtitle: codec %q: %w", t.Codec, media.ErrUnsupported)
 	}
@@ -85,6 +88,9 @@ func (d *PictureDecoder) Decode(p media.Packet) ([]Screen, error) {
 	if d.pgs != nil {
 		return d.pgs.decode(p.Data, start)
 	}
+	if d.dvb != nil {
+		return d.dvb.decode(p.Data, start)
+	}
 	s, ok, err := d.vob.decode(p.Data, start)
 	if !ok || err != nil {
 		return nil, err
@@ -99,6 +105,9 @@ func (d *PictureDecoder) Decode(p media.Packet) ([]Screen, error) {
 func (d *PictureDecoder) Reset() {
 	if d.pgs != nil {
 		*d.pgs = pgs{}
+	}
+	if d.dvb != nil {
+		d.dvb.reset()
 	}
 }
 

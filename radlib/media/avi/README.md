@@ -10,7 +10,7 @@ Package avi reads AVI files (RIFF, with the OpenDML extension that lets them pas
 
 Reader implements media.Demuxer and media.Seeker. It gives H.264 and H.265 as MP4 and Matroska readers do, with lengths before the NAL units and an avcC or hvcC record, and splits MPEG audio and AC\-3 into their frames. Seeking uses the file's index, or without one reads through the file once to make it.
 
-An AVI file holds its pictures in the order of decoding and no times, so a packet's PTS is its DTS: with H.264 or MPEG\-4 pictures that are shown out of order, the decoder has to put them in order.
+An AVI file holds its pictures in the order of decoding and no times, so a packet's PTS is its DTS: with H.264 or MPEG\-4 pictures that are shown out of order, the decoder has to put them in order. A packet of MPEG\-4 may hold two pictures, and the one after it none ("packed bitstream").
 
 Files are hostile input: ReaderOptions bounds what one may take.
 

@@ -1,0 +1,1570 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radlib/image/anim
+const BlendOver Blend
+const BlendSource Blend
+const DisposeBackground Dispose
+const DisposeNone Dispose
+const DisposePrevious Dispose
+const MinDuration = 10 * time.Millisecond
+func EffectiveDuration(d time.Duration) time.Duration
+func NewCompositor(a *Animation) *Compositor
+func Over(dst, src *image.NRGBA, r image.Rectangle)
+type Animation struct
+field Animation.Background color.NRGBA
+field Animation.Frames []Frame
+field Animation.Height int
+field Animation.LoopCount int
+field Animation.Width int
+type Blend uint8
+type Compositor struct
+func (c *Compositor) Next() (canvas *image.NRGBA, d time.Duration, ok bool)
+func (c *Compositor) Reset()
+type Dispose uint8
+type Frame struct
+field Frame.Blend Blend
+field Frame.Dispose Dispose
+field Frame.Duration time.Duration
+field Frame.Image *image.NRGBA
+
+== radlib/image/apng
+const DefaultMaxPixels = 1 << 26
+const DefaultMaxTotalBytes = 1 << 29
+var ErrFormat = errors.New("apng: not a PNG file")
+var ErrTooLarge = errors.New("apng: image too large")
+func Decode(r io.Reader) (image.Image, error)
+type Decoder struct
+func (d *Decoder) DecodeAll(data []byte) (*anim.Animation, *Info, error)
+field Decoder.MaxPixels int
+field Decoder.MaxTotalBytes int64
+func (d *Decoder) Parse(data []byte) (*Info, error)
+type Info struct
+field Info.Animated bool
+field Info.Chromaticities [8]uint32
+field Info.DefaultHidden bool
+field Info.EXIF []byte
+field Info.Frames int
+field Info.Gamma uint32
+field Info.HasChromaticities bool
+field Info.Height int
+field Info.ICC []byte
+field Info.NumPlays int
+field Info.SRGB int
+field Info.Width int
+
+== radlib/image/avif
+const DefaultMaxPixels = 1 << 25
+const DefaultMaxTotalPixels = 1 << 27
+var ErrFormat = errors.New("avif: not an AVIF file")
+var ErrTooLarge = errors.New("avif: image too large")
+func Decode(r io.Reader) (image.Image, error)
+func DecodeConfig(r io.Reader) (image.Config, error)
+type Decoder struct
+func (d *Decoder) DecodeAll(data []byte) (*anim.Animation, *Info, error)
+func (d *Decoder) DecodeImage(data []byte) (image.Image, *Info, error)
+field Decoder.IgnoreTransforms bool
+field Decoder.MaxPixels int
+field Decoder.MaxTotalPixels int
+func (d *Decoder) Parse(data []byte) (*Info, error)
+type Info struct
+field Info.Animated bool
+field Info.BitDepth int
+field Info.ColorPrimaries int
+field Info.Crop image.Rectangle
+field Info.EXIF []byte
+field Info.Frames int
+field Info.FullRange bool
+field Info.HasAlpha bool
+field Info.Height int
+field Info.ICC []byte
+field Info.LoopCount int
+field Info.MatrixCoefficients int
+field Info.Mirror int
+field Info.Monochrome bool
+field Info.Premultiplied bool
+field Info.Rotation int
+field Info.TransferCharacteristics int
+field Info.Width int
+field Info.XMP []byte
+
+== radlib/image/bmp
+const ColorSpaceCalibratedRGB ColorSpace
+const ColorSpaceEmbedded ColorSpace
+const ColorSpaceLinked ColorSpace
+const ColorSpaceNone ColorSpace
+const ColorSpaceSRGB ColorSpace
+const ColorSpaceUnknown ColorSpace
+const ColorSpaceWindows ColorSpace
+const CompressionAlphaBitfields Compression
+const CompressionBitfields Compression
+const CompressionHuffman1D Compression
+const CompressionJPEG Compression
+const CompressionPNG Compression
+const CompressionRGB Compression
+const CompressionRLE24 Compression
+const CompressionRLE4 Compression
+const CompressionRLE8 Compression
+const DIBClipboard DIBKind
+const DIBIcon DIBKind
+const DefaultMaxPixels = 1 << 26
+const HeaderInfo HeaderKind
+const HeaderInvalid HeaderKind
+const HeaderOS2V1 HeaderKind
+const HeaderOS2V2 HeaderKind
+const HeaderV2 HeaderKind
+const HeaderV3 HeaderKind
+const HeaderV4 HeaderKind
+const HeaderV5 HeaderKind
+const MaxDimension = 65535
+const MaxProfileBytes = 4 << 20
+var ErrFormat = errors.New("bmp: invalid BMP")
+var ErrTooLarge = errors.New("bmp: image too large")
+var ErrUnsupported = errs.Unsupported("bmp: unsupported BMP variant")
+func Decode(r io.Reader) (image.Image, error)
+func DecodeConfig(r io.Reader) (image.Config, error)
+func DecodeMax(r io.Reader, maxPixels int) (image.Image, *Info, error)
+func Encode(w io.Writer, m image.Image) error
+func EncodeDIB(w io.Writer, m image.Image) error
+type Calibrated struct
+field Calibrated.Blue [2]float64
+field Calibrated.Gamma [3]float64
+field Calibrated.Green [2]float64
+field Calibrated.Red [2]float64
+type ColorSpace uint8
+type Compression uint8
+type DIBKind uint8
+type Decoder struct
+field Decoder.AllowEmbedded bool
+func (d *Decoder) DecodeDIB(data []byte, kind DIBKind) (*image.NRGBA, *Info, error)
+func (d *Decoder) DecodeImage(data []byte) (*image.NRGBA, *Info, error)
+func (d *Decoder) DecodePrefix(data []byte) (img *image.NRGBA, valid image.Rectangle, info *Info, err error)
+field Decoder.MaxPixels int
+func (d *Decoder) Parse(data []byte) (*Info, error)
+type HeaderKind uint8
+type Info struct
+field Info.BitCount int
+field Info.Calibrated Calibrated
+field Info.ColorSpace ColorSpace
+field Info.Compression Compression
+field Info.DataOffset int64
+field Info.HasAlpha bool
+field Info.Header HeaderKind
+field Info.HeaderSize int
+field Info.Height int
+field Info.ICC []byte
+field Info.Intent icc.Intent
+field Info.Masks [4]uint32
+field Info.PaletteSize int
+func (in *Info) Profile() (*icc.Profile, error)
+field Info.TopDown bool
+field Info.Width int
+field Info.XPelsPerMeter int
+field Info.YPelsPerMeter int
+
+== radlib/image/colorspace
+var ErrCurrentColor
+var ErrSyntax = errors.New("colorspace: invalid CSS colour")
+func Contrast(a, b RGB) float64
+func FromColor(c color.Color) RGB
+func FromLinear(r, g, b, alpha float64) RGB
+func MustParse(s string) RGB
+func Named(name string) (RGB, bool)
+func Parse(s string) (RGB, error)
+type HSL struct
+field HSL.Alpha float64
+field HSL.H float64
+field HSL.L float64
+func (h HSL) RGB() RGB
+field HSL.S float64
+type HSV struct
+field HSV.Alpha float64
+field HSV.H float64
+func (h HSV) RGB() RGB
+field HSV.S float64
+field HSV.V float64
+type HWB struct
+field HWB.Alpha float64
+field HWB.B float64
+field HWB.H float64
+func (h HWB) RGB() RGB
+field HWB.W float64
+type LCH struct
+field LCH.Alpha float64
+field LCH.C float64
+field LCH.H float64
+field LCH.L float64
+func (l LCH) Lab() Lab
+func (l LCH) RGB() RGB
+type Lab struct
+field Lab.A float64
+field Lab.Alpha float64
+field Lab.B float64
+field Lab.L float64
+func (l Lab) LCH() LCH
+func (l Lab) RGB() RGB
+type OKLCH struct
+field OKLCH.Alpha float64
+field OKLCH.C float64
+field OKLCH.H float64
+field OKLCH.L float64
+func (o OKLCH) OKLab() OKLab
+func (o OKLCH) RGB() RGB
+type OKLab struct
+field OKLab.A float64
+field OKLab.Alpha float64
+field OKLab.B float64
+field OKLab.L float64
+func (o OKLab) OKLCH() OKLCH
+func (o OKLab) RGB() RGB
+type RGB struct
+field RGB.Alpha float64
+field RGB.B float64
+func (c RGB) Clip() RGB
+field RGB.G float64
+func (c RGB) HSL() HSL
+func (c RGB) HSV() HSV
+func (c RGB) HWB() HWB
+func (c RGB) Hex() string
+func (c RGB) InGamut() bool
+func (c RGB) LCH() LCH
+func (c RGB) Lab() Lab
+func (c RGB) Linear() (r, g, b float64)
+func (c RGB) Luminance() float64
+func (c RGB) MapToGamut() RGB
+func (c RGB) NRGBA() color.NRGBA
+func (c RGB) OKLCH() OKLCH
+func (c RGB) OKLab() OKLab
+field RGB.R float64
+func (c RGB) RGBA() (r, g, b, a uint32)
+func (c RGB) String() string
+
+== radlib/image/docscan (experimental)
+const DefaultFocalLength35mm = 26
+const DefaultMaxPixels = 1 << 27
+var ErrEmpty = errors.New("docscan: empty image")
+var ErrTooLarge = errors.New("docscan: image too large")
+func FindBrightPage(g *image.Gray) ([4]Point, bool)
+func FindPage(g *image.Gray) ([4]Point, bool)
+func FindSheet(g *image.Gray) (Sheet, bool)
+func Process(img image.Image, opt *Options) (*Result, error)
+func ToGray(img image.Image) (*image.Gray, error)
+type Options struct
+field Options.Aspect float64
+field Options.Corners *[4]Point
+field Options.Despeckle int
+field Options.FocalLength35mm float64
+field Options.MaxPixels int
+field Options.MaxSkew float64
+field Options.NoDeskew bool
+field Options.NoDespeckle bool
+field Options.NoPage bool
+field Options.Threshold float64
+field Options.Unbend bool
+type Point struct
+field Point.X float64
+field Point.Y float64
+type Result struct
+field Result.Aspect float64
+field Result.Corners [4]Point
+field Result.Gray *image.Gray
+field Result.Homography [9]float64
+field Result.Ink *image.Gray
+field Result.LooksBent bool
+field Result.MeasuredAspect float64
+field Result.PageFound bool
+field Result.Skew float64
+field Result.StrokeWidth float64
+func (r *Result) ToInput(p Point) Point
+field Result.Unbent bool
+type Sheet struct
+field Sheet.Corners [4]Point
+field Sheet.Cut [4]bool
+
+== radlib/image/exif
+const ExifIFD IFD
+const GPSIFD IFD
+const IFD0 IFD
+const IFD1 IFD
+const InteropIFD IFD
+const TagDateTime = 0x0132
+const TagDateTimeOriginal = 0x9003
+const TagExifIFD = 0x8769
+const TagGPSIFD = 0x8825
+const TagMake = 0x010F
+const TagModel = 0x0110
+const TagOrientation = 0x0112
+const TagPixelXDimension = 0xA002
+const TagPixelYDimension = 0xA003
+var ErrFormat = errors.New("exif: invalid data")
+func Orient(img image.Image, o int) image.Image
+func Parse(b []byte) (*Data, error)
+type Data struct
+func (d *Data) Find(ifd IFD, id uint16) *Tag
+func (d *Data) Orientation() int
+field Data.Tags []Tag
+type IFD uint8
+type Tag struct
+field Tag.Count uint32
+func (t *Tag) Float() (float64, bool)
+field Tag.ID uint16
+field Tag.IFD IFD
+field Tag.Ints []int64
+field Tag.Rats [][2]int64
+field Tag.Raw []byte
+field Tag.Str string
+field Tag.Type uint16
+
+== radlib/image/gfx
+const BevelJoin Join
+const ButtCap Cap
+const ColorBurn BlendMode
+const ColorDodge BlendMode
+const ColorMode BlendMode
+const Darken BlendMode
+const DefaultTolerance = 0.1
+const Difference BlendMode
+const DstAtop BlendMode
+const DstIn BlendMode
+const DstOut BlendMode
+const DstOver BlendMode
+const EvenOdd FillRule
+const Exclusion BlendMode
+const HardLight BlendMode
+const Hue BlendMode
+const Lighten BlendMode
+const Luminosity BlendMode
+const MaxBlurSigma = 256
+const MaxFilterReach = 512
+const MiterJoin Join
+const Multiply BlendMode
+const NonZero FillRule
+const Overlay BlendMode
+const Pad Spread
+const PathClose PathOp
+const PathCubicTo PathOp
+const PathLineTo PathOp
+const PathMoveTo PathOp
+const PathQuadTo PathOp
+const Plus BlendMode
+const Reflect Spread
+const Repeat Spread
+const ResampleArea Resample
+const ResampleBilinear Resample
+const ResampleCatmullRom Resample
+const RoundCap Cap
+const RoundJoin Join
+const Saturation BlendMode
+const Screen BlendMode
+const SoftLight BlendMode
+const SquareCap Cap
+const Src BlendMode
+const SrcAtop BlendMode
+const SrcIn BlendMode
+const SrcOut BlendMode
+const SrcOver BlendMode
+const Xor BlendMode
+var ErrColorSyntax = errors.New("gfx: invalid colour")
+var Identity = Affine{A: 1, D: 1}
+var Transparent = Color{}
+func Blur(sigma float64) FilterFunc
+func BlurMask(m *Mask, sigma float64) *Mask
+func Brightness(a float64) FilterFunc
+func ColorMatrix(m [20]float64) FilterFunc
+func Contrast(a float64) FilterFunc
+func DropShadow(offset Point, blur float64, c Color) FilterFunc
+func FromImage(img image.Image) *Surface
+func Grayscale(a float64) FilterFunc
+func HueRotate(rad float64) FilterFunc
+func Invert(a float64) FilterFunc
+func NewGradientTable(stops []Stop, opt *GradientTableOptions) *GradientTable  (experimental)
+func NewPath() *Path
+func NewSurface(w, h int) *Surface
+func NewSurfaceFrom(pix []byte, w, h, stride int) *Surface
+func Opacity(a float64) FilterFunc
+func ParseColor(s string) (Color, error)
+func Pt(x, y float64) Point
+func RGB(r, g, b uint8) Color
+func RGBA(r, g, b, a uint8) Color
+func Radial(c Point, r float64, stops ...Stop) RadialGradient
+func RasterizeMask(p *Path, m Affine, tol float64) *Mask
+func RasterizeMaskClip(p *Path, m Affine, tol float64, clip image.Rectangle) *Mask
+func RectFrom(r image.Rectangle) Rect
+func Resize(src *Surface, w, h int, r Resample) *Surface
+func Rotate(rad float64) Affine
+func Saturate(s float64) FilterFunc
+func Scale(sx, sy float64) Affine
+func Sepia(a float64) FilterFunc
+func Translate(x, y float64) Affine
+type Affine struct
+field Affine.A float64
+func (m Affine) Apply(p Point) Point
+field Affine.B float64
+field Affine.C float64
+field Affine.D float64
+func (m Affine) Det() float64
+field Affine.E float64
+field Affine.F float64
+func (m Affine) Invert() (inv Affine, ok bool)
+func (m Affine) Then(n Affine) Affine
+type BlendMode uint8
+type Canvas interface
+method Canvas.BackdropFilter(p *Path, f Filter)
+method Canvas.Clear(Color)
+method Canvas.ClipPath(*Path)
+method Canvas.ClipRect(Rect)
+method Canvas.Concat(Affine)
+method Canvas.DrawImage(src *Surface, dst Rect)
+method Canvas.DrawMask(m *Mask, x, y int, paint Paint)
+method Canvas.DrawShadow(p *Path, offset Point, blur float64, c Color)
+method Canvas.Fill(*Path, Paint)
+method Canvas.FillRect(Rect, Paint)
+method Canvas.ResetClip()
+method Canvas.Restore()
+method Canvas.Rotate(rad float64)
+method Canvas.Save()
+method Canvas.SaveFilterLayer(alpha float64, mode BlendMode, f Filter)
+method Canvas.SaveLayer(alpha float64, mode BlendMode)
+method Canvas.Scale(sx, sy float64)
+method Canvas.SetAlpha(float64)
+method Canvas.SetBlendMode(BlendMode)
+method Canvas.SetTransform(Affine)
+method Canvas.Size() (w, h int)
+method Canvas.Stroke(*Path, StrokeStyle, Paint)
+method Canvas.Transform() Affine
+method Canvas.Translate(x, y float64)
+type Cap uint8
+type Color struct
+field Color.A uint8
+func (c Color) AppendText(b []byte) []byte
+field Color.B uint8
+field Color.G uint8
+func (c Color) MarshalText() ([]byte, error)
+field Color.R uint8
+func (c Color) RGBA() (r, g, b, a uint32)
+func (c Color) String() string
+func (c *Color) UnmarshalText(text []byte) error
+func (c Color) WithAlpha(a uint8) Color
+type ConicGradient struct
+field ConicGradient.Angle float64
+field ConicGradient.Center Point
+field ConicGradient.Dither bool
+field ConicGradient.Stops []Stop
+field ConicGradient.Unpremultiplied bool
+type FillRule uint8
+type Filter []FilterFunc
+func (f Filter) Steps() ([]FilterStep, int)  (experimental)
+type FilterFunc struct
+type FilterStep struct  (experimental)
+field FilterStep.Color Color  (experimental)
+field FilterStep.Matrix *[20]float64  (experimental)
+field FilterStep.Offset image.Point  (experimental)
+field FilterStep.Pad int  (experimental)
+field FilterStep.Shadow bool  (experimental)
+field FilterStep.Sigma float64  (experimental)
+type GradientTable struct  (experimental)
+field GradientTable.Colors [1024]uint32  (experimental)
+field GradientTable.Fine *[1024][4]uint16  (experimental)
+type GradientTableOptions struct  (experimental)
+field GradientTableOptions.Dither bool  (experimental)
+field GradientTableOptions.Unpremultiplied bool  (experimental)
+type Join uint8
+type LinearGradient struct
+field LinearGradient.Dither bool
+field LinearGradient.End Point
+field LinearGradient.Spread Spread
+field LinearGradient.Start Point
+field LinearGradient.Stops []Stop
+field LinearGradient.Unpremultiplied bool
+type Mask struct
+field Mask.H int
+field Mask.LCD bool
+field Mask.Pix []uint8
+field Mask.Stride int
+field Mask.W int
+field Mask.X int
+field Mask.Y int
+type Paint interface
+type Path struct
+func (p *Path) Arc(cx, cy, r, start, end float64) *Path
+func (p *Path) Bounds() Rect
+func (p *Path) Circle(cx, cy, r float64) *Path
+func (p *Path) Clone() *Path
+func (p *Path) Close() *Path
+func (p *Path) CubicTo(c1x, c1y, c2x, c2y, x, y float64) *Path
+func (p *Path) CurrentPoint() Point
+func (p *Path) Ellipse(cx, cy, rx, ry float64) *Path
+func (p *Path) Empty() bool
+func (p *Path) LineTo(x, y float64) *Path
+func (p *Path) MoveTo(x, y float64) *Path
+func (p *Path) QuadTo(cx, cy, x, y float64) *Path
+func (p *Path) Rect(r Rect) *Path
+func (p *Path) Reset()
+func (p *Path) RoundRect(r Rect, rad float64) *Path
+field Path.Rule FillRule
+func (p *Path) Transform(m Affine) *Path
+func (p *Path) Walk(fn func(op PathOp, pts []Point))
+type PathOp uint8
+type Pattern struct
+field Pattern.Image *Surface
+field Pattern.Nearest bool
+field Pattern.RepeatX bool
+field Pattern.RepeatY bool
+field Pattern.Transform Affine
+type Point struct
+func (p Point) Add(q Point) Point
+func (p Point) Cross(q Point) float64
+func (p Point) Dot(q Point) float64
+func (p Point) Len() float64
+func (p Point) Lerp(q Point, t float64) Point
+func (p Point) Mul(k float64) Point
+func (p Point) Sub(q Point) Point
+field Point.X float64
+field Point.Y float64
+type RadialGradient struct
+field RadialGradient.C0 Point
+field RadialGradient.C1 Point
+field RadialGradient.Dither bool
+field RadialGradient.R0 float64
+field RadialGradient.R1 float64
+field RadialGradient.Spread Spread
+field RadialGradient.Stops []Stop
+field RadialGradient.Unpremultiplied bool
+type Rasterizer struct
+func (z *Rasterizer) PathBounds(p *Path, m Affine, tol float64) (image.Rectangle, bool)  (experimental)
+func (z *Rasterizer) Rasterize(dst *Mask, p *Path, m Affine, tol float64) *Mask
+func (z *Rasterizer) RasterizeClip(dst *Mask, p *Path, m Affine, tol float64, clip image.Rectangle) *Mask
+func (z *Rasterizer) Runs(p *Path, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool  (experimental)
+func (z *Rasterizer) StrokeRuns(p *Path, st StrokeStyle, m Affine, tol float64, bounds, clip image.Rectangle, f func(y, x0, x1 int, cov []uint8)) bool  (experimental)
+type Rect struct
+func (r Rect) Contains(p Point) bool
+func (r Rect) Empty() bool
+field Rect.H float64
+func (r Rect) Inset(d float64) Rect
+func (r Rect) Intersect(s Rect) Rect
+func (r Rect) Max() Point
+field Rect.W float64
+field Rect.X float64
+field Rect.Y float64
+type Resample uint8
+type Spread uint8
+type Stop struct
+field Stop.Color Color
+field Stop.Offset float64
+type StrokeStyle struct
+field StrokeStyle.Cap Cap
+field StrokeStyle.Dash []float64
+field StrokeStyle.DashOffset float64
+field StrokeStyle.Join Join
+field StrokeStyle.MiterLimit float64
+field StrokeStyle.Width float64
+type Surface struct
+func (s *Surface) Alpha() float64
+func (s *Surface) At(x, y int) color.Color
+func (s *Surface) BackdropFilter(p *Path, f Filter)
+func (s *Surface) BlendMode() BlendMode
+func (s *Surface) Blur(r image.Rectangle, sigma float64)
+func (s *Surface) Bounds() image.Rectangle
+func (s *Surface) Clear(c Color)
+func (s *Surface) Clip() image.Rectangle
+func (s *Surface) ClipPath(p *Path)
+func (s *Surface) ClipRect(r Rect)
+func (s *Surface) ColorModel() color.Model
+func (s *Surface) Concat(m Affine)
+func (s *Surface) CopyFrom(src *Surface, sx, sy, w, h, dx, dy int)
+func (s *Surface) DrawImage(src *Surface, dst Rect)
+func (s *Surface) DrawImageResampled(src *Surface, dst Rect, r Resample)
+func (s *Surface) DrawMask(m *Mask, x, y int, paint Paint)
+func (s *Surface) DrawShadow(p *Path, offset Point, blur float64, c Color)
+func (s *Surface) Fill(p *Path, paint Paint)
+func (s *Surface) FillRect(r Rect, paint Paint)
+func (s *Surface) Freeze()
+field Surface.H int
+field Surface.Pix []byte
+func (s *Surface) Pixel(x, y int) Color
+func (s *Surface) ResetClip()
+func (s *Surface) ResetState()
+func (s *Surface) Restore()
+func (s *Surface) Rotate(rad float64)
+func (s *Surface) Save()
+func (s *Surface) SaveFilterLayer(alpha float64, mode BlendMode, f Filter)
+func (s *Surface) SaveLayer(alpha float64, mode BlendMode)
+func (s *Surface) Scale(sx, sy float64)
+func (s *Surface) Set(x, y int, c color.Color)
+func (s *Surface) SetAlpha(a float64)
+func (s *Surface) SetAntialias(on bool)
+func (s *Surface) SetBlendMode(m BlendMode)
+func (s *Surface) SetTransform(m Affine)
+func (s *Surface) Size() (w, h int)
+field Surface.Stride int
+func (s *Surface) Stroke(p *Path, st StrokeStyle, paint Paint)
+field Surface.Tolerance float64
+func (s *Surface) Transform() Affine
+func (s *Surface) Translate(x, y float64)
+field Surface.W int
+
+== radlib/image/gfx/colorglyph (experimental)
+var ErrNotColor = errors.New("colorglyph: not a colour glyph")
+var ErrTooComplex = errors.New("colorglyph: glyph too complex")
+var ErrTooLarge = errors.New("colorglyph: glyph too large")
+func New(sf *sfnt.Font) *Font
+type Font struct
+func (f *Font) Bounds(id sfnt.GlyphID, size float64) (gfx.Rect, bool)
+func (f *Font) Color() *fontcolor.Font
+func (f *Font) Draw(c gfx.Canvas, id sfnt.GlyphID, size, x, y float64, fg gfx.Color, opts *Options) bool
+func (f *Font) HasColor() bool
+func (f *Font) IsColorGlyph(id sfnt.GlyphID) bool
+func (f *Font) Rasterize(id sfnt.GlyphID, size, sub float64, fg gfx.Color, maxSide int, opts *Options) (Image, error)
+func (f *Font) Sfnt() *sfnt.Font
+type Image struct
+field Image.Surface *gfx.Surface
+field Image.X int
+field Image.Y int
+type Options struct
+field Options.MaxWork int64
+field Options.Work *int64
+
+== radlib/image/gfx/filtergraph (experimental)
+const ChannelA Channel
+const ChannelB Channel
+const ChannelG Channel
+const ChannelR Channel
+const CompositeArithmetic CompositeOp
+const CompositeAtop CompositeOp
+const CompositeIn CompositeOp
+const CompositeLighter CompositeOp
+const CompositeOut CompositeOp
+const CompositeOver CompositeOp
+const CompositeXor CompositeOp
+const DefaultMaxLive = 1 << 26
+const DefaultMaxNodes = 256
+const DefaultMaxPixels = 1 << 24
+const DefaultMaxWork = 1 << 32
+const Discrete TransferType
+const EdgeDuplicate EdgeMode
+const EdgeNone EdgeMode
+const EdgeWrap EdgeMode
+const Gamma TransferType
+const Identity TransferType
+const Linear TransferType
+const MaxConvolveOrder = 32
+const MaxTurbulenceOctaves = 24
+const Named InputKind
+const Previous InputKind
+const SourceAlpha InputKind
+const SourceGraphic InputKind
+const Table TransferType
+const Transparent InputKind
+var ErrInvalid = errors.New("filtergraph: invalid filter")
+var ErrTooLarge = errors.New("filtergraph: filter too large")
+func HueRotate(deg float64) ColorMatrix
+func LuminanceToAlpha() ColorMatrix
+func Saturate(s float64) ColorMatrix
+type Blend struct
+field Blend.Mode gfx.BlendMode
+type Channel uint8
+type ColorMatrix struct
+field ColorMatrix.Matrix [20]float64
+type ComponentTransfer struct
+field ComponentTransfer.A Transfer
+field ComponentTransfer.B Transfer
+field ComponentTransfer.G Transfer
+field ComponentTransfer.R Transfer
+type Composite struct
+field Composite.K1 float64
+field Composite.K2 float64
+field Composite.K3 float64
+field Composite.K4 float64
+field Composite.Operator CompositeOp
+type CompositeOp uint8
+type ConvolveMatrix struct
+field ConvolveMatrix.Bias float64
+field ConvolveMatrix.Divisor float64
+field ConvolveMatrix.Edge EdgeMode
+field ConvolveMatrix.Kernel []float64
+field ConvolveMatrix.OrderX int
+field ConvolveMatrix.OrderY int
+field ConvolveMatrix.PreserveAlpha bool
+field ConvolveMatrix.TargetX int
+field ConvolveMatrix.TargetY int
+type DiffuseLighting struct
+field DiffuseLighting.Color gfx.Color
+field DiffuseLighting.Diffuse float64
+field DiffuseLighting.Light Light
+field DiffuseLighting.SurfaceScale float64
+type DisplacementMap struct
+field DisplacementMap.Scale float64
+field DisplacementMap.XChannel Channel
+field DisplacementMap.YChannel Channel
+type DistantLight struct
+field DistantLight.Azimuth float64
+field DistantLight.Elevation float64
+type DropShadow struct
+field DropShadow.Color gfx.Color
+field DropShadow.DX float64
+field DropShadow.DY float64
+field DropShadow.StdDevX float64
+field DropShadow.StdDevY float64
+type EdgeMode uint8
+type Flood struct
+field Flood.Color gfx.Color
+type GaussianBlur struct
+field GaussianBlur.Edge EdgeMode
+field GaussianBlur.StdDevX float64
+field GaussianBlur.StdDevY float64
+type Graph struct
+func (g *Graph) Apply(src *gfx.Surface, opts *Options) (dst *gfx.Surface, at image.Point, err error)
+field Graph.Nodes []Node
+func (g *Graph) Reach(t gfx.Affine) (x, y float64)
+field Graph.Region gfx.Rect
+type Image struct
+field Image.Content any
+field Image.Draw func(cv gfx.Canvas)
+type Input struct
+field Input.Kind InputKind
+field Input.Name string
+type InputKind uint8
+type Light interface
+type Merge struct
+field Merge.Inputs []Input
+type Morphology struct
+field Morphology.Dilate bool
+field Morphology.RadiusX float64
+field Morphology.RadiusY float64
+type Node struct
+field Node.In Input
+field Node.In2 Input
+field Node.LinearRGB bool
+field Node.Op Op
+field Node.Result string
+field Node.Subregion gfx.Rect
+type Offset struct
+field Offset.DX float64
+field Offset.DY float64
+type Op interface
+type Options struct
+field Options.Live *int64
+field Options.MaxLive int64
+field Options.MaxNodes int
+field Options.MaxPixels int
+field Options.MaxWork int64
+field Options.Transform gfx.Affine
+field Options.Work *int64
+type PointLight struct
+field PointLight.X float64
+field PointLight.Y float64
+field PointLight.Z float64
+type SpecularLighting struct
+field SpecularLighting.Color gfx.Color
+field SpecularLighting.Exponent float64
+field SpecularLighting.Light Light
+field SpecularLighting.Specular float64
+field SpecularLighting.SurfaceScale float64
+type SpotLight struct
+field SpotLight.AtX float64
+field SpotLight.AtY float64
+field SpotLight.AtZ float64
+field SpotLight.Cone float64
+field SpotLight.Exponent float64
+field SpotLight.X float64
+field SpotLight.Y float64
+field SpotLight.Z float64
+type Tile struct
+type Transfer struct
+field Transfer.Amplitude float64
+field Transfer.Exponent float64
+field Transfer.Intercept float64
+field Transfer.Offset float64
+field Transfer.Slope float64
+field Transfer.Table []float64
+field Transfer.Type TransferType
+type TransferType uint8
+type Turbulence struct
+field Turbulence.BaseFreqX float64
+field Turbulence.BaseFreqY float64
+field Turbulence.Fractal bool
+field Turbulence.Octaves int
+field Turbulence.Seed float64
+field Turbulence.Stitch bool
+
+== radlib/image/gifanim
+const DefaultMaxPixels = 1 << 26
+const DefaultMaxTotalBytes = 1 << 29
+var ErrFormat = errors.New("gifanim: invalid GIF")
+var ErrTooLarge = errors.New("gifanim: image too large")
+func Decode(b []byte) (*image.NRGBA, *Info, error)
+func DecodeAll(b []byte) (*anim.Animation, *Info, error)
+func Parse(b []byte) (*Info, error)
+type Decoder struct
+func (d *Decoder) Decode(b []byte) (*image.NRGBA, *Info, error)
+func (d *Decoder) DecodeAll(b []byte) (*anim.Animation, *Info, error)
+field Decoder.MaxPixels int64
+field Decoder.MaxTotalBytes int64
+type Info struct
+field Info.Background color.NRGBA
+field Info.Comments []string
+field Info.Frames int
+field Info.Height int
+field Info.LoopCount int
+field Info.Truncated bool
+field Info.Width int
+
+== radlib/image/icc
+const AbsoluteColorimetric Intent = 3
+const BlackPointCompensation Flags
+const Perceptual Intent = 0
+const RelativeColorimetric Intent = 1
+const Saturation Intent = 2
+var ClassAbstract = sig("abst")
+var ClassColorSpace = sig("spac")
+var ClassDisplay = sig("mntr")
+var ClassInput = sig("scnr")
+var ClassLink = sig("link")
+var ClassNamedColor = sig("nmcl")
+var ClassOutput = sig("prtr")
+var ErrNotICC = errors.New("icc: not an ICC profile")
+var ErrUnsupported = errs.Unsupported("icc: unsupported profile")
+var SpaceCMY = sig("CMY ")
+var SpaceCMYK = sig("CMYK")
+var SpaceGray = sig("GRAY")
+var SpaceLab = sig("Lab ")
+var SpaceRGB = sig("RGB ")
+var SpaceXYZ = sig("XYZ ")
+func Channels(s Signature) int
+func NewRGB(white, red, green, blue [2]float64, gamma [3]float64) (*Profile, error)
+func NewTransform(src, dst *Profile, intent Intent, flags Flags) (*Transform, error)
+func Parse(b []byte) (*Profile, error)
+func SRGB() *Profile
+func ToSRGB(img image.Image, profile []byte) (image.Image, error)
+type Flags uint32
+type Intent uint32
+func (i Intent) String() string
+type Profile struct
+field Profile.Class Signature
+field Profile.ColorSpace Signature
+field Profile.Description string
+field Profile.Intent Intent
+func (p *Profile) IsMatrixShaper() bool
+field Profile.PCS Signature
+field Profile.Version uint32
+type Signature uint32
+func (s Signature) String() string
+type Transform struct
+func (t *Transform) Bytes(dst, src []byte) int
+func (t *Transform) DstChannels() int
+func (t *Transform) DstSpace() Signature
+func (t *Transform) Float(dst, src []float64) int
+func (t *Transform) Image(img image.Image) (image.Image, error)
+func (t *Transform) SrcChannels() int
+func (t *Transform) SrcSpace() Signature
+func (t *Transform) Words(dst, src []uint16) int
+
+== radlib/image/ico
+const DefaultMaxEntries = 4096
+const DefaultMaxPixels = 1 << 24
+const EncodingBMP Encoding
+const EncodingPNG Encoding
+const EncodingUnknown Encoding
+const KindCursor Kind = 2
+const KindIcon Kind = 1
+const MaxEncodeSize = 256
+var ErrFormat = errors.New("ico: invalid ICO or CUR")
+var ErrRange = errors.New("ico: entry index out of range")
+var ErrTooLarge = errors.New("ico: image too large")
+func Decode(r io.Reader) (image.Image, error)
+func DecodeConfig(r io.Reader) (image.Config, error)
+func DecodeMax(r io.Reader, maxPixels int) (image.Image, *Info, error)
+func Encode(w io.Writer, images []image.Image) error
+func EncodeCursor(w io.Writer, images []image.Image, hotSpots []image.Point) error
+func Largest(entries []Entry) int
+func PixelSize(cssPx int, scale float64) int
+func Select(entries []Entry, px int) (index int, score float64)
+type Decoder struct
+func (d *Decoder) DecodeEntry(data []byte, i int) (*image.NRGBA, error)
+field Decoder.MaxEntries int
+field Decoder.MaxPixels int
+func (d *Decoder) Parse(data []byte) (*Info, error)
+type Encoding uint8
+type Entry struct
+field Entry.BitCount int
+field Entry.Colors int
+field Entry.Encoding Encoding
+field Entry.Height int
+field Entry.HotSpot image.Point
+field Entry.Offset int64
+field Entry.Size int64
+field Entry.Width int
+type Info struct
+field Info.Entries []Entry
+field Info.Kind Kind
+type Kind uint8
+
+== radlib/image/imghash (experimental)
+const DefaultMaxBlurHashPixels = 1 << 22
+const DefaultPaletteSize = 6
+const MaxPaletteSize = 256
+var ErrBlurHash = errors.New("imghash: invalid BlurHash")
+var ErrComponents = errors.New("imghash: BlurHash components must be 1 to 9")
+var ErrEmpty = errors.New("imghash: empty image")
+var ErrTooLarge = errors.New("imghash: image too large")
+func AHash(img image.Image) Hash
+func Accent(palette []Swatch, background color.Color, minContrast float64) color.NRGBA
+func BlurHashAverage(hash string) (color.NRGBA, error)
+func DHash(img image.Image) Hash
+func DecodeBlurHash(hash string, width, height int, punch float64) (*image.NRGBA, error)
+func Dominant(img image.Image) (c color.NRGBA, ok bool)
+func EncodeBlurHash(img image.Image, xComponents, yComponents int) (string, error)
+func PHash(img image.Image) Hash
+func Palette(img image.Image, n int) []Swatch
+type Hash uint64
+func (h Hash) Distance(o Hash) int
+func (h Hash) String() string
+type Swatch struct
+field Swatch.Color color.NRGBA
+field Swatch.Weight float64
+
+== radlib/image/iptc
+const ResourceIPTC = 0x0404
+const ResourceMD5 = 0x0425
+var Byline = Tag{2, 80}
+var BylineTitle = Tag{2, 85}
+var Caption = Tag{2, 120}
+var Category = Tag{2, 15}
+var City = Tag{2, 90}
+var CodedCharacterSet = Tag{1, 90}
+var Contact = Tag{2, 118}
+var CopyrightNotice = Tag{2, 116}
+var CountryCode = Tag{2, 100}
+var CountryName = Tag{2, 101}
+var Credit = Tag{2, 110}
+var DateCreated = Tag{2, 55}
+var ErrFormat = errors.New("iptc: invalid data")
+var Headline = Tag{2, 105}
+var Keywords = Tag{2, 25}
+var ObjectName = Tag{2, 5}
+var ProvinceState = Tag{2, 95}
+var RecordVersion = Tag{2, 0}
+var Source = Tag{2, 115}
+var SpecialInstructions = Tag{2, 40}
+var SubLocation = Tag{2, 92}
+var SupplementalCats = Tag{2, 20}
+var TimeCreated = Tag{2, 60}
+var TransmissionRef = Tag{2, 103}
+var Urgency = Tag{2, 10}
+var Writer = Tag{2, 122}
+func EncodeResources(rs []Resource) []byte
+func FromPhotoshop(b []byte) ([]byte, error)
+func Parse(b []byte) (*Data, error)
+func ParseResources(b []byte) ([]Resource, error)
+func ToPhotoshop(old, iim []byte) ([]byte, error)
+type Data struct
+field Data.DataSets []DataSet
+func (d *Data) Encode() []byte
+func (d *Data) Set(t Tag, values ...string)
+func (d *Data) Text(t Tag) string
+func (d *Data) Texts(t Tag) []string
+func (d *Data) UTF8() bool
+type DataSet struct
+field DataSet.Data []byte
+embedded DataSet.Tag Tag
+type Resource struct
+field Resource.Data []byte
+field Resource.ID uint16
+field Resource.Name string
+type Tag struct
+field Tag.Number uint8
+field Tag.Record uint8
+func (t Tag) String() string
+
+== radlib/image/jbig2 (experimental)
+const DefaultMaxPixels = 1 << 26
+var ErrFormat = errors.New("jbig2: invalid data")
+var ErrTooLarge = errors.New("jbig2: too large")
+var ErrUnsupported = errs.Unsupported("jbig2: unsupported feature")
+func Decode(data []byte, opt *Options) (*image.Paletted, error)
+type Options struct
+field Options.Globals []byte
+field Options.Height int
+field Options.MaxPixels int
+field Options.Width int
+
+== radlib/image/jpegmeta
+const DefaultMaxPixels = 1 << 26
+var ErrFormat = errors.New("jpegmeta: invalid JPEG")
+var ErrTooLarge = errors.New("jpegmeta: image too large")
+func Decode(r io.Reader) (image.Image, *Info, error)
+func Parse(r io.Reader) (*Info, error)
+type Decoder struct
+func (d *Decoder) Decode(r io.Reader) (image.Image, *Info, error)
+field Decoder.MaxPixels int
+type Info struct
+field Info.Adobe bool
+field Info.AdobeTransform int
+field Info.Arithmetic bool
+field Info.Components int
+field Info.DensityUnit int
+field Info.EXIF []byte
+field Info.Height int
+field Info.ICC []byte
+field Info.JFIF bool
+field Info.Lossless bool
+field Info.MaxSegmentBytes int
+field Info.Orientation int
+field Info.Precision int
+field Info.Progressive bool
+field Info.SOF int
+field Info.Width int
+field Info.XDensity int
+field Info.XMP []byte
+field Info.YDensity int
+
+== radlib/image/jpx (experimental)
+const DefaultMaxMemory int64 = 2 << 30
+const DefaultMaxPixels = 1 << 26
+const DefaultMaxWorkPerSample = 128
+const SpaceCMYK Space
+const SpaceGray Space
+const SpaceOther Space
+const SpaceRGB Space
+const SpaceUnknown Space
+var ErrFormat = errors.New("jpx: invalid data")
+var ErrTooLarge = errors.New("jpx: too large")
+var ErrUnsupported = errs.Unsupported("jpx: unsupported feature")
+func Decode(ctx context.Context, data []byte, opt *Options) (*Picture, error)
+func DecodeConfig(data []byte, opt *Options) (Config, error)
+type Config struct
+field Config.Alpha bool
+func (c *Config) Channels() int
+field Config.Colors int
+field Config.Depth int
+field Config.Height int
+field Config.ICC []byte
+field Config.Premultiplied bool
+func (c *Config) SampleBytes() int
+field Config.Space Space
+field Config.Width int
+type Options struct
+field Options.AlphaLast bool
+field Options.Components bool
+field Options.MaxMemory int64
+field Options.MaxPixels int
+field Options.MaxShrink int
+field Options.MaxWork int64
+type Picture struct
+embedded Picture.Config Config
+func (p *Picture) Image() (image.Image, error)
+field Picture.Pix []byte
+field Picture.Shrunk int
+field Picture.Work int64
+type Space uint8
+func (s Space) String() string
+
+== radlib/image/meta
+const CommentBlock Blocks
+const EXIFBlock Blocks
+const ICCBlock Blocks
+const IPTCBlock Blocks
+const XMPBlock Blocks
+var ErrFormat = errors.New("meta: unknown or invalid image format")
+var ErrTooLarge = errors.New("meta: block too large for the format")
+var ErrUnsupported
+func OrientationEXIF(o int) []byte
+func Read(r io.Reader) (*Metadata, error)
+func ReadBytes(b []byte) (*Metadata, error)
+func Rewrite(w io.Writer, r io.Reader, e Edit) error
+func Strip(w io.Writer, r io.Reader) error
+type Blocks uint8
+type Edit struct
+field Edit.EXIF []byte
+field Edit.ICC []byte
+field Edit.IPTC []byte
+field Edit.Remove Blocks
+field Edit.XMP []byte
+type Metadata struct
+field Metadata.EXIF []byte
+field Metadata.Format string
+field Metadata.ICC []byte
+field Metadata.IPTC []byte
+func (m *Metadata) ParseEXIF() (*exif.Data, error)
+func (m *Metadata) ParseIPTC() (*iptc.Data, error)
+func (m *Metadata) ParseXMP() (*xmp.Packet, error)
+func (m *Metadata) Summary() Summary
+field Metadata.XMP []byte
+field Metadata.XMPExtension []byte
+type Summary struct
+field Summary.Altitude float64
+field Summary.Copyright string
+field Summary.Creators []string
+field Summary.Description string
+field Summary.ExposureTime float64
+field Summary.FNumber float64
+field Summary.FocalLength float64
+field Summary.HasAltitude bool
+field Summary.HasGPS bool
+field Summary.ISO int
+field Summary.Keywords []string
+field Summary.Latitude float64
+field Summary.Lens string
+field Summary.Longitude float64
+field Summary.Make string
+field Summary.Model string
+field Summary.Orientation int
+field Summary.Rating int
+field Summary.Taken time.Time
+field Summary.TakenZone bool
+field Summary.Title string
+
+== radlib/image/qr
+const H Level
+const L Level
+const M Level
+const Q Level
+const QuietZone = 4
+var ErrFormat = errors.New("qr: unreadable code")
+var ErrNotFound = errors.New("qr: no code found")
+var ErrTooLong = errors.New("qr: data too long")
+func Decode(img image.Image) (*Result, error)
+func DecodeGrid(size int, black func(x, y int) bool) (*Result, error)
+func Encode(text string, level Level) (*Code, error)
+type Code struct
+func (c *Code) Black(x, y int) bool
+func (c *Code) Image(scale int) *image.Paletted
+field Code.Level Level
+field Code.Mask int
+func (c *Code) SVG() string
+field Code.Size int
+func (c *Code) String() string
+field Code.Version int
+type Encoder struct
+field Encoder.ECI bool
+func (e *Encoder) Encode(data []byte) (*Code, error)
+field Encoder.KeepLevel bool
+field Encoder.Level Level
+field Encoder.Mask int
+field Encoder.MaxVersion int
+field Encoder.MinVersion int
+type Level int
+func (l Level) String() string
+type Result struct
+field Result.Bytes []byte
+field Result.Corners [4]image.Point
+field Result.Corrected int
+field Result.Level Level
+field Result.Mask int
+field Result.Mirrored bool
+field Result.Text string
+field Result.Version int
+
+== radlib/image/sixel
+const DefaultMaxPixels = 16 << 20
+const DefaultMaxSide = 10000
+func Decode(data []byte, maxSide int) *image.RGBA
+func DecodeOptions(data []byte, o *Options) *image.RGBA
+type Options struct
+field Options.MaxPixels int
+field Options.MaxSide int
+
+== radlib/image/svg (experimental)
+const FillMarkersStroke PaintOrder
+const FillStrokeMarkers PaintOrder
+const MarkersFillStroke PaintOrder
+const MarkersStrokeFill PaintOrder
+const NS = "http://www.w3.org/2000/svg"
+const PartFill PaintPart
+const PartMarkers PaintPart
+const PartStroke PaintPart
+const StrokeFillMarkers PaintOrder
+const StrokeMarkersFill PaintOrder
+const XLinkNS = "http://www.w3.org/1999/xlink"
+const XMLNS = "http://www.w3.org/XML/1998/namespace"
+var ErrEntityExpansion = errors.New("svg: entity expansion too large")
+var ErrNotSVG = errors.New("svg: root element is not <svg>")
+var ErrTooLarge = errors.New("svg: document too large")
+func Build(root *Element, opts *Options) (*Document, error)
+func FromHTML(n *html.Node, opts *Options) (*Document, error)
+func NewFontSet(fonts []sysfont.Font, opts *FontSetOptions) *FontSet
+func Parse(r io.Reader, opts *Options) (*Document, error)
+func ParseElement(r io.Reader) (*Element, error)
+func ParsePathData(d string) (p *gfx.Path, ok bool)
+func ParseString(s string, opts *Options) (*Document, error)
+func ParseTransform(v string) (gfx.Affine, bool)
+func RenderNode(cv gfx.Canvas, n Node)
+func SystemFonts() *FontSet
+type ClipPath struct
+field ClipPath.ClipPath *ClipPath
+field ClipPath.ID string
+field ClipPath.Root *Group
+field ClipPath.Transform gfx.Affine
+type Color struct
+embedded Color.Color gfx.Color
+type Content struct
+field Content.Child *Element
+field Content.Text string
+type Document struct
+field Document.Height float64
+func (d *Document) Rasterize(w, h int) *gfx.Surface
+func (d *Document) Render(cv gfx.Canvas)
+field Document.Root *Group
+field Document.Source *Element
+field Document.Width float64
+type Element struct
+func (e *Element) All() iter.Seq[*Element]
+func (e *Element) AppendChild(c *Element)
+func (e *Element) AppendText(text string)
+func (e *Element) Attrib(space, name string) (string, bool)
+func (e *Element) Children() iter.Seq[*Element]
+func (e *Element) Clone() *Element
+func (e *Element) Content() iter.Seq[Content]
+func (e *Element) EachAttr(fn func(namespace, name, value string) bool)
+func (e *Element) FirstChild() selector.Element
+func (e *Element) ID() string
+func (e *Element) InsertBefore(c, ref *Element)
+func (e *Element) IsEmpty() bool
+func (e *Element) LocalName() string
+field Element.Name string
+func (e *Element) Namespace() string
+func (e *Element) NextSibling() selector.Element
+func (e *Element) Parent() selector.Element
+func (e *Element) ParentElement() *Element
+func (e *Element) PrevSibling() selector.Element
+func (e *Element) Remove()
+func (e *Element) RemoveAttrib(space, name string)
+func (e *Element) RemoveChild(c *Element)
+func (e *Element) SetAttrib(space, name, value string)
+func (e *Element) SetText(text string)
+field Element.Space string
+func (e *Element) TextContent() string
+type Fill struct
+field Fill.Opacity float64
+field Fill.Paint Paint
+field Fill.Rule gfx.FillRule
+type Filter struct
+field Filter.Graph *filtergraph.Graph
+field Filter.ID string
+field Filter.Rect gfx.Rect
+type FontRequest struct
+field FontRequest.Families []string
+field FontRequest.Italic bool
+field FontRequest.Lang string
+field FontRequest.Stretch float64
+field FontRequest.Weight int
+type FontSet struct
+func (s *FontSet) Face(req FontRequest, r rune) *sfnt.Font
+type FontSetOptions struct
+field FontSetOptions.Generic map[string][]string
+field FontSetOptions.MaxOpen int
+type FontSource interface
+method FontSource.Face(req FontRequest, r rune) *sfnt.Font
+type Glyph struct
+field Glyph.Font *colorglyph.Font
+field Glyph.Foreground gfx.Color
+field Glyph.ID sfnt.GlyphID
+field Glyph.Opacity float64
+field Glyph.Size float64
+field Glyph.Transform gfx.Affine
+type Group struct
+field Group.BlendMode gfx.BlendMode
+field Group.Children []Node
+field Group.ClipPath *ClipPath
+field Group.Filters []*Filter
+field Group.ID string
+field Group.Isolate bool
+field Group.Mask *Mask
+field Group.Opacity float64
+field Group.Text string
+field Group.Transform gfx.Affine
+type Image struct
+field Image.Box gfx.Rect
+field Image.Clip gfx.Rect
+field Image.ID string
+field Image.Pixelated bool
+field Image.Raster image.Image
+field Image.SVG *Document
+field Image.View gfx.Rect
+type LinearGradient struct
+field LinearGradient.ID string
+field LinearGradient.LinearRGB bool
+field LinearGradient.Spread gfx.Spread
+field LinearGradient.Stops []Stop
+field LinearGradient.Transform gfx.Affine
+field LinearGradient.X1 float64
+field LinearGradient.X2 float64
+field LinearGradient.Y1 float64
+field LinearGradient.Y2 float64
+type Mask struct
+field Mask.Alpha bool
+field Mask.ID string
+field Mask.LinearRGB bool
+field Mask.Mask *Mask
+field Mask.Rect gfx.Rect
+field Mask.Root *Group
+type Node interface
+type Options struct
+field Options.BaseURL string
+field Options.ClassColors map[string]gfx.Color
+field Options.Env *media.Env
+field Options.Fonts FontSource
+field Options.Languages []string
+field Options.Load func(url string) ([]byte, error)
+field Options.MaxNodes int
+field Options.MaxTextChars int
+field Options.Parent *cascade.Style
+field Options.Sheets []*cascade.Sheet
+type Paint interface
+type PaintOrder uint8
+func (o PaintOrder) Parts() [3]PaintPart
+type PaintPart uint8
+type Path struct
+field Path.Aliased bool
+field Path.Data *gfx.Path
+field Path.Fill *Fill
+field Path.ID string
+field Path.Markers *Group
+field Path.Order PaintOrder
+field Path.Stroke *Stroke
+type Pattern struct
+field Pattern.ID string
+field Pattern.Rect gfx.Rect
+field Pattern.Root *Group
+field Pattern.Transform gfx.Affine
+type RadialGradient struct
+field RadialGradient.CX float64
+field RadialGradient.CY float64
+field RadialGradient.FR float64
+field RadialGradient.FX float64
+field RadialGradient.FY float64
+field RadialGradient.ID string
+field RadialGradient.LinearRGB bool
+field RadialGradient.R float64
+field RadialGradient.Spread gfx.Spread
+field RadialGradient.Stops []Stop
+field RadialGradient.Transform gfx.Affine
+type Stop struct
+field Stop.Color gfx.Color
+field Stop.Offset float64
+type Stroke struct
+field Stroke.Opacity float64
+field Stroke.Paint Paint
+embedded Stroke.StrokeStyle gfx.StrokeStyle
+
+== radlib/image/tiff
+const AlphaAssociated Alpha
+const AlphaNone Alpha
+const AlphaUnassociated Alpha
+const CompressionCCITTGroup3 Compression = 3
+const CompressionCCITTGroup4 Compression = 4
+const CompressionCCITTRLE Compression = 2
+const CompressionDeflate Compression = 8
+const CompressionJPEG Compression = 7
+const CompressionLZW Compression = 5
+const CompressionNone Compression = 1
+const CompressionPackBits Compression = 32773
+const DefaultMaxPages = 1024
+const DefaultMaxPixels = 1 << 26
+const PhotometricBlackIsZero Photometric = 1
+const PhotometricPalette Photometric = 3
+const PhotometricRGB Photometric = 2
+const PhotometricSeparated Photometric = 5
+const PhotometricWhiteIsZero Photometric = 0
+const PhotometricYCbCr Photometric = 6
+var ErrFormat = errors.New("tiff: invalid TIFF")
+var ErrTooLarge = errors.New("tiff: image too large")
+var ErrUnsupported = errs.Unsupported("tiff: unsupported TIFF feature")
+func Decode(r io.Reader) (image.Image, error)
+func DecodeConfig(r io.Reader) (image.Config, error)
+func Encode(w io.Writer, m image.Image, o *Options) error
+type Alpha uint8
+type Compression uint16
+type Decoder struct
+field Decoder.MaxPages int
+field Decoder.MaxPixels int
+func (d *Decoder) Open(r io.ReaderAt, size int64) (*File, error)
+type File struct
+func (f *File) Decode(i int) (image.Image, error)
+func (f *File) ICC(i int) ([]byte, error)
+field File.Pages []Page
+func (f *File) XMP(i int) ([]byte, error)
+type Options struct
+field Options.Compression Compression
+field Options.Predictor bool
+type Page struct
+field Page.Alpha Alpha
+field Page.BitsPerSample int
+field Page.Camera bool  (experimental)
+field Page.Compression Compression
+field Page.DNG bool
+field Page.HasSubIFDs bool
+field Page.Height int
+field Page.Mask bool
+field Page.Orientation int
+field Page.Palette color.Palette
+field Page.Photometric Photometric
+field Page.Planar bool
+field Page.Predictor int
+field Page.Reduced bool
+field Page.ResolutionUnit int
+field Page.SamplesPerPixel int
+field Page.TileHeight int
+field Page.TileWidth int
+field Page.Tiled bool
+field Page.Width int
+field Page.XResolution float64
+field Page.YResolution float64
+type Photometric uint16
+
+== radlib/image/vectorize (experimental)
+const Arc Kind
+const Circle Kind
+const DefaultMaxPixels = 1 << 27
+const DefaultMaxShapes = 10000
+const Dot Kind
+const Line Kind
+var ErrTooLarge = errors.New("vectorize: image too large")
+func StrokeWidth(ink *image.Gray) float64
+func Trace(ink *image.Gray, opt *Options) (*Result, error)
+type Kind int
+func (k Kind) String() string
+type Options struct
+field Options.MaxPixels int
+field Options.MaxShapes int
+field Options.MinLength float64
+field Options.NoSnap bool
+field Options.SnapAngle float64
+field Options.StrokeWidth float64
+field Options.Tolerance float64
+type Point struct
+field Point.X float64
+field Point.Y float64
+type Result struct
+field Result.Shapes []Shape
+field Result.StrokeWidth float64
+type Shape struct
+field Shape.Center Point
+field Shape.End float64
+field Shape.Kind Kind
+func (s Shape) Length() float64
+field Shape.P0 Point
+field Shape.P1 Point
+field Shape.Radius float64
+field Shape.Start float64
+field Shape.Width float64
+
+== radlib/image/webp
+const DefaultMaxPixels = 1 << 26
+const DefaultMaxTotalBytes = 1 << 29
+var ErrFormat = errors.New("webp: not a WebP file")
+var ErrTooLarge = errors.New("webp: image too large")
+func Decode(r io.Reader) (image.Image, error)
+func DecodeConfig(r io.Reader) (image.Config, error)
+type Decoder struct
+func (d *Decoder) DecodeAll(data []byte) (*anim.Animation, *Info, error)
+func (d *Decoder) DecodeImage(data []byte) (*image.NRGBA, *Info, error)
+field Decoder.MaxPixels int
+field Decoder.MaxTotalBytes int64
+func (d *Decoder) Parse(data []byte) (*Info, error)
+type Info struct
+field Info.Animated bool
+field Info.Background color.NRGBA
+field Info.EXIF []byte
+field Info.Frames int
+field Info.HasAlpha bool
+field Info.Height int
+field Info.ICC []byte
+field Info.LoopCount int
+field Info.Lossless bool
+field Info.Width int
+field Info.XMP []byte
+
+== radlib/image/xcursor
+const DefaultMaxFileSize = 64 << 20
+const DefaultMaxImages = 4096
+const DefaultMaxPixels = 1 << 24
+const DefaultMaxSide = 1024
+const DefaultSize = 24
+const MaxInheritDepth = 16
+var ErrFormat = errors.New("xcursor: invalid file")
+var ErrNotFound = errors.New("xcursor: cursor not found")
+var ErrTooLarge = errors.New("xcursor: file too large")
+func Decode(r io.Reader, opts *Options) (*File, error)
+func DefaultTheme() (name string, size int)
+func SearchPath() []string
+type File struct
+func (f *File) Best(size int) []Image
+field File.Images []Image
+func (f *File) Sizes() []int
+type Image struct
+field Image.Delay time.Duration
+field Image.Hotspot image.Point
+field Image.RGBA *image.RGBA
+field Image.Size int
+type Options struct
+field Options.MaxFileSize int
+field Options.MaxImages int
+field Options.MaxPixels int
+field Options.MaxSide int
+type Theme struct
+func (t *Theme) Find(name string) (string, error)
+func (t *Theme) FindAny(names ...string) (string, error)
+func (t *Theme) Load(name string) (*File, error)
+func (t *Theme) LoadAny(names ...string) (*File, error)
+field Theme.Name string
+field Theme.Options *Options
+field Theme.Path []string
+
+== radlib/image/xmp
+const Alt Kind
+const Bag Kind
+const NsAux = "http://ns.adobe.com/exif/1.0/aux/"
+const NsCameraRaw = "http://ns.adobe.com/camera-raw-settings/1.0/"
+const NsDC = "http://purl.org/dc/elements/1.1/"
+const NsExif = "http://ns.adobe.com/exif/1.0/"
+const NsExifEX = "http://cipa.jp/exif/1.0/"
+const NsGPano = "http://ns.google.com/photos/1.0/panorama/"
+const NsIPTCCore = "http://iptc.org/std/Iptc4xmpCore/1.0/xmlns/"
+const NsIPTCExt = "http://iptc.org/std/Iptc4xmpExt/2008-02-29/"
+const NsLightroom = "http://ns.adobe.com/lightroom/1.0/"
+const NsMWGRegions = "http://www.metadataworkinggroup.com/schemas/regions/"
+const NsPDF = "http://ns.adobe.com/pdf/1.3/"
+const NsPhotoshop = "http://ns.adobe.com/photoshop/1.0/"
+const NsRDF = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+const NsTIFF = "http://ns.adobe.com/tiff/1.0/"
+const NsX = "adobe:ns:meta/"
+const NsXML = "http://www.w3.org/XML/1998/namespace"
+const NsXMP = "http://ns.adobe.com/xap/1.0/"
+const NsXMPMM = "http://ns.adobe.com/xap/1.0/mm/"
+const NsXMPNote = "http://ns.adobe.com/xmp/note/"
+const NsXMPRights = "http://ns.adobe.com/xap/1.0/rights/"
+const Seq Kind
+const Simple Kind
+const Struct Kind
+var ErrFormat = errors.New("xmp: not an XMP packet")
+func ArrayValue(kind Kind, items ...string) Value
+func LangAltValue(text string) Value
+func Parse(data []byte) (*Packet, error)
+func SimpleValue(s string) Value
+type Kind uint8
+func (k Kind) String() string
+type Packet struct
+field Packet.About string
+func (p *Packet) Delete(ns, name string) bool
+func (p *Packet) Get(ns, name string) *Value
+func (p *Packet) LangAlt(ns, name string) map[string]string
+func (p *Packet) Marshal() []byte
+field Packet.Prefixes map[string]string
+field Packet.Properties []Property
+func (p *Packet) Set(ns, name string, v Value)
+func (p *Packet) Strings(ns, name string) []string
+func (p *Packet) Text(ns, name string) string
+type Property struct
+field Property.NS string
+field Property.Name string
+field Property.Value Value
+type Value struct
+func (v *Value) Field(ns, name string) *Value
+field Value.Fields []Property
+field Value.IsURI bool
+field Value.Items []Value
+field Value.Kind Kind
+field Value.Lang string
+field Value.Qualifiers []Property
+field Value.Text string

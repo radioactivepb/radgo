@@ -28,7 +28,7 @@ type Input struct {
 	// rest was dropped.
 	Truncated bool
 	// Reply is a terminal's answer to a query (DA1, DECRPM, cursor
-	// position, OSC), as received. It aliases no input buffer.
+	// position, window size, OSC), as received. It aliases no input buffer.
 	Reply []byte
 }
 
@@ -441,6 +441,8 @@ func (d *Decoder) csi(p []byte, emit func(Input), final bool) int {
 				emit(Input{Key: k, Mods: mods(arg(1))})
 			}
 		}
+	case 't': // a window report, such as the size (CSI 8 ; rows ; columns t)
+		emit(Input{Reply: append([]byte(nil), seq...)})
 	case 'u':
 		code, _, _ := strings.Cut(arg(0), ":")
 		c, err := strconv.Atoi(code)

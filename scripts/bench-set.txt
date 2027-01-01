@@ -1,13 +1,17 @@
-# package benchmark-regexp (see bench.sh). Paths are from the radgo root.
-# RadLib
-./radlib/compress/zstd .
-./radlib/compress/lz4 .
+# package benchmark-regexp (see bench.sh and docs/benchmarks.md). Paths are
+# from the radgo root. The regexp picks top-level benchmarks.
+# Terminal (RadTerm).
+./radlib/text/vt ^Benchmark(WriteASCII|WriteColour|WriteUnicode|RepaintSame|PromptDrag)$
+# Editing and painting (widget apps: RadEdit, RadAgent, RadMusic, RadLink).
+./radui/widget ^Benchmark(CodeEditorType|CodeEditorView|RootPaint|TextAreaType|VarListPaint100k)$
+./radui/text ^Benchmark(LayoutParagraph|DrawString)$
+./radlib/text/buffer ^Benchmark(Insert|LineStart)$
+# Storage and search.
+./radlib/storage/kv ^BenchmarkPut$
+./radlib/text/fts ^Benchmark(Search|FirstPage)$
+# Codecs and hashing: they run only when a change reaches them.
 ./radlib/compress/snappy .
 ./radlib/compress/lzma .
 ./radlib/compress/bzip2 .
-./radlib/encoding/sqlite .
+./radlib/compress/lz4 .
 ./radlib/hash/xxhash .
-# RadUI
-./radui/widget BenchmarkCodeEditor
-./radui/widget BenchmarkRootPaint
-./radui/widget/syntax BenchmarkCodeEditorBigHighlight

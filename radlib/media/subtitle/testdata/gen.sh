@@ -11,3 +11,7 @@ $f -c:s copy -f mpegts -mpegts_m2ts_mode 1 pgs.m2ts
 $f -c:s dvdsub -s 320x240 vob.mkv
 # MP4 needs to know how long each lasts.
 ffmpeg -v error -y -fix_sub_duration -i test.sup -map 0 -c:s dvdsub -s 320x240 vob.mp4
+# Digital television's, from ffmpeg's encoder. The Matroska file is copied from
+# the transport stream, which gives it the track's setup.
+ffmpeg -v error -y -fix_sub_duration -i test.sup -map 0 -c:s dvbsub -f mpegts dvb.ts
+ffmpeg -v error -y -i dvb.ts -map 0 -c copy dvb.mkv

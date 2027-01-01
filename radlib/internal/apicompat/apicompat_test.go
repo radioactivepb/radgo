@@ -102,7 +102,7 @@ func TestBreaks(t *testing.T) {
 	want := []string{
 		// Removed package, identifier, method, field; field unexported.
 		"removedpkg - package-removed break",
-		"winonly - package-removed break [linux/amd64,linux/386,darwin/arm64]",
+		"winonly - package-removed break [linux/amd64,linux/arm64,linux/386,darwin/arm64]",
 		"removedident F removed break",
 		"removedmethod T.N removed break",
 		"removedfield T.B removed break",
@@ -112,6 +112,9 @@ func TestBreaks(t *testing.T) {
 		"signature F signature break",
 		"signature T.M signature break",
 		"signature V signature break",
+		// The embedded field changes name even though both aliases
+		// denote T. Named retains the explicit field name X.
+		"signature Embed signature break",
 		"receiver T.M receiver break",
 		"vartype V type break",
 		"fieldtype T.A field-type break",
@@ -132,6 +135,11 @@ func TestBreaks(t *testing.T) {
 		"typeparams Add type-params break",
 		"typeparams Drop type-params break",
 		"typeparams Box type-params break",
+		// Alias targets alone cannot reveal arity or constraint changes.
+		"typeparams AddParam type-params break",
+		"typeparams DropParam type-params break",
+		"typeparams Tight constraint break",
+		"typeparams Loose constraint-loosened compatible",
 		// Constraints: tightened is a break, loosened compatible. Named
 		// is reported at Num only; Hidden through its unexported num.
 		"constraint Num constraint break",

@@ -2,11 +2,16 @@ package build
 
 import (
 	"bytes"
+	"context"
 	"debug/elf"
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
+
+	"git.radon.win/radon/radgo/radlib/app/pack"
 )
 
 // fakeRuntime (copied from app/pack/linux_test.go) writes a minimal ELF64 file shaped like the AppImage
@@ -46,4 +51,47 @@ func fakeRuntime(t *testing.T, dir, name string) string {
 	p := filepath.Join(dir, name)
 	os.WriteFile(p, f.Bytes(), 0o644)
 	return p
+}
+
+// AppImageFromDir makes an image of a folder that a step filled, with
+// the checksums and .zsync of any other (#730).
+func TestAppImageFromDirStep(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("an AppDir from elsewhere cannot be packed on Windows")
+	}
+	dir := t.TempDir()
+	fakeRuntime(t, dir, "runtime-aarch64")
+	b, out := newTest(t, dir, "-Dversion=2.0", "sums")
+	fill := b.Step("deploy", func(ctx context.Context, r *Run) error {
+		root := r.Path("Pad.AppDir")
+		if err := os.MkdirAll(root, 0o755); err != nil {
+			return err
+		}
+		for name, data := range map[string]string{
+			"AppRun":      "#!/bin/sh\n",
+			"pad.desktop": "[Desktop Entry]\nType=Application\nName=Pad\nExec=pad\nIcon=pad\n",
+			"pad.svg":     "<svg/>",
+		} {
+			if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0o755); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	img := b.AppImageFromDir("appimage", "Pad.AppDir", &pack.App{Name: "Pad Web"}, &AppImageFromDirOptions{
+		Arch: "arm64", RuntimeDir: ".", UpdateInfo: "zsync|https://example.org/pad.zsync",
+	}).DependOn(fill)
+	b.Checksums("sums", nil, img)
+	if err := b.Run(context.Background()); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, f := range []string{"dist/Pad-Web-2.0-aarch64.AppImage", "dist/Pad-Web-2.0-aarch64.AppImage.zsync"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
+			t.Error(err)
+		}
+	}
+	sums, err := os.ReadFile(filepath.Join(dir, "dist/SHA256SUMS"))
+	if err != nil || !strings.Contains(string(sums), "Pad-Web-2.0-aarch64.AppImage\n") {
+		t.Errorf("SHA256SUMS: %s %v", sums, err)
+	}
 }

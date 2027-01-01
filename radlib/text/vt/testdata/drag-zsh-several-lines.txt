@@ -1,0 +1,87 @@
+write "\r\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  \x1b[K\x1b[?2004hf\x08for i in 1 2 3 4 5 6; do echo out$i; done\x1b[?2004l\r\r\nout1\r\nout2\r\nout3\r\nout4\r\nout5\r\nout6\r\n\r\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  \x1b[K\x1b[?2004h\x1b[7mecho first line\x1b[27m\r\r\n\x1b[7mecho the second line of this\x1b[27m\x1b[K\r\r\n\x1b[7mecho third\x1b[27m\x1b[K"
+edit
+resize 76 19
+resize 55 13
+resize 34 8
+resize 13 2
+pty 13 2
+write "\x1b[A\x1b[A\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J<\x1b[7mt\x1b[7mh\x1b[7mi\x1b[7mr\x1b[7md\x1b[27m\x1b[K"
+resize 34 8
+resize 55 13
+resize 76 19
+resize 96 24
+pty 96 24
+write "\r\r\x1b[3A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  \x1b[7mecho first line\x1b[27m\r\r\n\x1b[7mecho the second line of this\x1b[27m\x1b[K\r\r\n\x1b[7mecho third\x1b[27m\x1b[K"
+check
+resize 79 21
+resize 62 17
+resize 45 13
+resize 27 9
+pty 27 9
+resize 45 13
+write "\x1b[A\x1b[A\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  \x1b[7mecho first line\x1b[27m \x1b[K\r\r\n\x1b[7mecho the second line of thi\x1b[7ms\x1b[27m\x1b[K\r\r\n\x1b[7mecho third\x1b[27m\x1b[K"
+resize 62 17
+resize 79 21
+resize 96 24
+pty 96 24
+write "\x1b[4A\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  \x1b[7mecho first line\x1b[27m\r\r\n\x1b[7mecho the second line of this\x1b[27m\r\r\n\x1b[7mecho third\x1b[27m\r\r\n\x1b[K\r\r\n\x1b[K\x1b[A\x1b[A\x1b[10C"
+check
+resize 68 19
+resize 39 14
+resize 10 9
+pty 10 9
+resize 39 14
+resize 68 19
+resize 96 24
+pty 96 24
+check
+resize 74 17
+resize 52 10
+resize 29 3
+pty 29 3
+resize 52 10
+write "\x1b[A\x1b[A\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  \x1b[7mecho first line\x1b[27m\r\r\n\x1b[7mecho the second line of this\x1b[27m\r\r\n\x1b[7mecho third\x1b[27m"
+resize 74 17
+resize 96 24
+pty 96 24
+write "\x1b[A\x1b[A\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  \x1b[7mecho first line\x1b[27m\r\r\n\x1b[7mecho the second line of this\x1b[27m\r\r\n\x1b[7mecho third\x1b[27m"
+check
+resize 86 22
+resize 75 20
+resize 65 17
+resize 54 15
+resize 44 13
+resize 33 10
+resize 23 8
+resize 12 5
+pty 12 5
+resize 23 8
+write "\x1b[A\x1b[A\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  \r\n>....       \r\n\x1b[7mecho the sec\x1b[7mo\x1b[7mnd line of \x1b[7mt\x1b[7mhis\x1b[27m\x1b[K\r\r\n\x1b[7mecho third\x1b[27m\x1b[K"
+resize 33 10
+resize 44 13
+resize 54 15
+resize 65 17
+resize 75 20
+resize 86 22
+resize 96 24
+pty 96 24
+write "\x1b[4A\r\r\x1b[4A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  \x1b[7mecho first line\x1b[27m\r\r\n\x1b[7mecho the second line of this\x1b[27m\r\r\n\x1b[7mecho third\x1b[27m\r\r\n\x1b[K\r\r\n\x1b[K\x1b[A\x1b[A\x1b[10C"
+check
+resize 87 21
+resize 77 18
+resize 67 14
+resize 58 11
+resize 48 8
+resize 38 4
+pty 38 4
+write "\x1b[A\x1b[A\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  \x1b[7mecho first line\x1b[27m\r\r\n\x1b[7mecho the second line of this\x1b[27m\r\r\n\x1b[7mecho third\x1b[27m"
+resize 48 8
+resize 58 11
+resize 67 14
+resize 77 18
+resize 87 21
+resize 96 24
+pty 96 24
+write "\x1b[A\x1b[A\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  \x1b[7mecho first line\x1b[27m\r\r\n\x1b[7mecho the second line of this\x1b[27m\r\r\n\x1b[7mecho third\x1b[27m"
+check
+check

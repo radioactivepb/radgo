@@ -41,6 +41,26 @@
 // top is out of reach, and a Patient caller's draws all wait (see
 // Draw): the next draw that reaches the top replaces every row.
 //
+// # Drawing while the size changes
+//
+// A caller that can read the terminal's answers may draw during a drag
+// too (Live). Once the cursor is parked no count is needed, so all it
+// takes is to get it from its text to the region's first cell with a count
+// that is known to be right. After the first Resize the region hides the
+// cursor and asks the terminal for its size, without moving (Probe). The
+// answer tells how the rows are wrapped, and the next write holds the move
+// up and the question again: a terminal handles one short write at one
+// size, so the second answer says whether the count was right when the
+// move was made (Answer). If the window had become wider or narrower
+// between the two, the cursor is on a cell of the region that is known, and
+// it goes on from there. To stay inside the region, where that holds, the
+// count is the one for a somewhat wider window, and the right one only for
+// the last row or so, when two answers in a row give the same width. If the
+// window became wider even so, the cursor is above the region, where the rows
+// are not known, and goes down as far as the region can be (short): that may
+// leave the region's top as a copy, but erases no output. Draws while the size changes then do not scroll
+// (draw), and when it has settled the cursor is put back on its text.
+//
 // What stays: a draw that must be made while the top is out of reach
 // (a key, output above) leaves the rows that scrolled away as a copy.
 // tmux scrolls the top away sooner: it keeps the cursor on its screen
@@ -85,6 +105,12 @@ type Region struct {
 	// seconds at a time. A line editor does not, as typed text must
 	// show.
 	Patient bool
+	// Live says that the caller draws while the size changes, once the
+	// cursor is parked: it calls Probe after a Resize, hands the
+	// terminal's answers to Answer, and draws when Parked reports true.
+	// Asked is called for every question written ("CSI 18 t").
+	Live  bool
+	Asked func()
 
 	w      io.Writer
 	cols   int
@@ -98,6 +124,7 @@ type Region struct {
 	crow   int      // where the caller wants the cursor, in rows
 	ccol   int
 	at     int // the row of rows the cursor is on
+	cx     int // and the cell of that row
 	up     int // screen rows from the cursor up to the region's top
 
 	asked request  // the caller's rows that are on the terminal, as given to Draw
@@ -111,6 +138,18 @@ type Region struct {
 	late     bool // the terminal tells its size late (tmux)
 	last     bool // SettleNow was called: no draw parks the cursor
 	fresh    bool // late, but the size just told is the terminal's: Park may
+	hid      bool // Probe hid the cursor
+
+	// Live: a question is on its way. The cursor was on cell fromX of row
+	// from when it was written, and went up steps rows with it if moving is set,
+	// or down to the region's top from above it if over is.
+	asking       bool
+	from, fromX  int
+	steps        int // how many rows up
+	moving, over bool
+	lo, hi       int // the least and the greatest width in this resize
+	width        int // the last answer, 0 for none since the cursor was put on its text
+	room         int // screen rows from the region's top that it has now, for a draw that does not scroll
 }
 
 // request is what a caller gave to Draw.
@@ -209,6 +248,8 @@ func (r *Region) locate() (lost int) {
 					r.up++
 				}
 			}
+		case r.asking && r.moving:
+			r.up = r.unanswered()
 		default:
 			_, r.up = r.wrapped(r.cols)
 		}
@@ -235,6 +276,7 @@ func (r *Region) erase(b *strings.Builder) {
 	r.look()
 	b.WriteByte('\r')
 	csi(b, r.up, 'A')
+	b.WriteString(strings.Repeat("\n", max(-r.up, 0)))
 	b.WriteString("\x1b[C\x1b[J\x1b[1K\r")
 	r.up = 0
 }
@@ -252,6 +294,15 @@ func (r *Region) erase(b *strings.Builder) {
 // itself there would not be counted.
 func (r *Region) draw(b *strings.Builder) {
 	awm := true
+	// Live, while the size changes: no line feed, as one on the last row
+	// of a window that is shorter than the region knows would scroll the
+	// region's top away. Rows that do not fit then write over one another
+	// until the next draw.
+	still := r.resizing && len(r.rows) <= r.room
+	r.room = 0
+	if still {
+		b.WriteString("\x1b7")
+	}
 	wrap := func(on bool) {
 		if on != awm {
 			awm = on
@@ -273,9 +324,16 @@ func (r *Region) draw(b *strings.Builder) {
 		wrap(join || i > 0 && r.joined[i-1])
 		b.WriteString(row)
 		if !join && i+1 < len(r.rows) {
-			b.WriteString("\r\n")
+			if still {
+				b.WriteString("\r\x1b[B")
+			} else {
+				b.WriteString("\r\n")
+			}
 		}
 		r.joined = append(r.joined, join)
+	}
+	if still {
+		b.WriteString("\x1b8") // some terminals restore autowrap too
 	}
 	wrap(true)
 	last := max(len(r.rows)-1, 0)
@@ -291,10 +349,13 @@ func (r *Region) draw(b *strings.Builder) {
 		// it is, and there is nothing to hide it for.
 		r.unpark(b)
 	}
-	csi(b, last-crow, 'A')
+	if !still {
+		csi(b, last-crow, 'A')
+	}
 	b.WriteByte('\r')
 	csi(b, ccol, 'C')
-	r.at, r.up = crow, crow
+	r.at, r.cx, r.up = crow, ccol, crow
+	r.asking, r.over, r.width = false, false, 0
 }
 
 // sureWidth reports whether every terminal gives the text of row the
@@ -319,10 +380,10 @@ func sureWidth(row string) bool {
 }
 
 func (r *Region) unpark(b *strings.Builder) {
-	if r.parked && !r.Hidden {
+	if (r.parked || r.hid) && !r.Hidden {
 		b.WriteString("\x1b[?25h")
 	}
-	r.parked = false
+	r.parked, r.hid = false, false
 }
 
 // fit keeps of rows what the window has room for, with the cursor's row
@@ -370,9 +431,15 @@ func (r *Region) Draw(rows []string, cont []bool, crow, ccol int) error {
 		// WriteAbove, which cannot wait, draws these rows and not the
 		// ones cut for the old width.
 		r.moved, r.want = true, &req
-		return nil
+		return r.back()
 	}
 	r.asked, r.want = req, nil
+	if r.Live && r.resizing && r.parked {
+		r.room, _ = r.wrapped(r.cols)
+		if r.height > 0 {
+			r.room = min(r.room, r.height)
+		}
+	}
 	r.erase(&b)
 	r.crow, r.ccol = r.fit(rows, cont, crow), max(ccol, 0)
 	r.draw(&b)
@@ -467,7 +534,8 @@ func (r *Region) WriteAbove(p []byte) error {
 func (r *Region) Clear() error {
 	var b strings.Builder
 	r.clear(&b)
-	r.rows, r.first, r.crow, r.ccol, r.at = nil, 0, 0, 0, 0
+	r.rows, r.first, r.crow, r.ccol, r.at, r.cx = nil, 0, 0, 0, 0, 0
+	r.asking, r.over, r.width = false, false, 0
 	r.asked, r.want = request{}, nil
 	r.unpark(&b)
 	_, err := io.WriteString(r.w, b.String())
@@ -492,13 +560,17 @@ func (r *Region) Done() error {
 			if r.parked {
 				up = 0
 			}
+			if r.asking && r.moving {
+				up = r.unanswered()
+			}
 			down = total - 1 - up
 		}
 		csi(&b, down, 'B')
 		b.WriteString("\r\n")
 	}
 	r.unpark(&b)
-	r.rows, r.first, r.crow, r.ccol, r.at, r.up = nil, 0, 0, 0, 0, 0
+	r.rows, r.first, r.crow, r.ccol, r.at, r.cx, r.up = nil, 0, 0, 0, 0, 0, 0
+	r.asking, r.over, r.width = false, false, 0
 	r.asked, r.want = request{}, nil
 	r.resizing, r.moved, r.last = false, false, false
 	_, err := io.WriteString(r.w, b.String())
@@ -522,7 +594,7 @@ func (r *Region) Resize(cols, height int) bool {
 	if cols == r.cols && height == r.height {
 		return false
 	}
-	r.cols, r.height, r.sized = cols, height, true
+	r.size(cols, height)
 	// The first size after a quiet time is one that tmux tells at once.
 	r.fresh = r.late && !r.resizing
 	r.resizing = true
@@ -566,7 +638,7 @@ func (r *Region) Park() error {
 	if !r.Hidden {
 		b.WriteString("\x1b[?25l")
 	}
-	r.parked, r.moved, r.at, r.up = true, false, 0, 0
+	r.parked, r.moved, r.at, r.cx, r.up = true, false, 0, 0, 0
 	_, err := io.WriteString(r.w, b.String())
 	return err
 }
@@ -585,8 +657,17 @@ func (r *Region) sync() bool {
 	if cols == r.cols && height == r.height {
 		return false
 	}
-	r.cols, r.height, r.sized = cols, height, true
+	r.size(cols, height)
 	return true
+}
+
+// size takes the terminal's new size.
+func (r *Region) size(cols, height int) {
+	if !r.resizing {
+		r.lo, r.hi = r.cols, r.cols
+	}
+	r.lo, r.hi = min(r.lo, cols), max(r.hi, cols)
+	r.cols, r.height, r.sized = cols, height, true
 }
 
 // Check asks the terminal for its size (Size) and takes a new one as Resize
@@ -646,6 +727,13 @@ func (r *Region) SettleNow() {
 // cols wide has wrapped the rows as drawn, and how many of them are
 // above the cursor's.
 func (r *Region) wrapped(cols int) (total, up int) {
+	total, up, _, _ = r.wrappedAt(cols, r.at, r.cx, 0)
+	return total, up
+}
+
+// wrappedAt is wrapped for a cursor on cell cx of row at. It also gives the
+// row and cell that screen row down of the region starts with.
+func (r *Region) wrappedAt(cols, at, cx, down int) (total, up, row, cell int) {
 	for i := 0; i < len(r.rows); {
 		// One line as the terminal sees it: rows i to j-1.
 		j := i + 1
@@ -661,15 +749,25 @@ func (r *Region) wrapped(cols int) (total, up int) {
 		}
 		parts := ansi.Cut(line, cols, r.model)
 		n := max(1, len(parts))
-		if r.at >= i && r.at < j {
+		if down >= total && down < total+n {
+			row = i
+			for _, p := range parts[:down-total] {
+				cell += ansi.Width(p, r.model)
+			}
+			for row+1 < j && cell >= ansi.Width(r.rows[row], r.model) {
+				cell -= ansi.Width(r.rows[row], r.model)
+				row++
+			}
+		}
+		if at >= i && at < j {
 			// The cursor's line: the part that holds the cursor's
 			// cell. A cursor after the text stays on the text's last
 			// row, also when that row is full: so tmux, kitty, foot
 			// and radlib's text/vt have it. A terminal that moves it
 			// to the start of the next row keeps a copy of the
 			// region's first row for it.
-			cur := r.ccol
-			for _, row := range r.rows[i:r.at] {
+			cur := cx
+			for _, row := range r.rows[i:at] {
 				cur += ansi.Width(row, r.model)
 			}
 			k, cells := 0, 0
@@ -684,5 +782,200 @@ func (r *Region) wrapped(cols int) (total, up int) {
 		total += n
 		i = j
 	}
-	return total, up
+	return total, up, row, cell
+}
+
+// growth is how many cells wider than its last answer the terminal may be
+// by the next write, before two answers have given the same width.
+const growth = 16
+
+// Parked reports whether the cursor is on the region's first cell, hidden:
+// a Live caller may then draw while the size changes.
+func (r *Region) Parked() bool { return r.parked }
+
+// Asking reports whether an answer to Probe is due.
+func (r *Region) Asking() bool { return r.asking }
+
+// Probe starts to park the cursor, for a Live caller after a Resize: it
+// hides the cursor and asks the terminal for its size. It does nothing when
+// the cursor is parked or on its way, and parks it at once on a terminal
+// that leaves the rows where they are.
+func (r *Region) Probe() error {
+	if !r.Live || !r.resizing || r.parked || r.asking || len(r.rows) == 0 {
+		return nil
+	}
+	if r.noReflow {
+		if r.height > 0 && r.at > r.height-1 {
+			return nil
+		}
+		var b strings.Builder
+		r.hide(&b)
+		b.WriteByte('\r')
+		csi(&b, r.at, 'A')
+		r.park()
+		r.look()
+		_, err := io.WriteString(r.w, b.String())
+		return err
+	}
+	r.look()
+	r.width = 0
+	return r.ask(false, 0)
+}
+
+func (r *Region) hide(b *strings.Builder) {
+	if !r.hid && !r.Hidden {
+		b.WriteString("\x1b[?25l")
+	}
+	r.hid = true
+}
+
+func (r *Region) park() {
+	r.parked, r.moved, r.asking, r.over = true, false, false, false
+	r.at, r.cx, r.up = 0, 0, 0
+}
+
+// ask writes the question for the size and, with moving, a move to the start
+// of the screen row rows above (below if negative).
+func (r *Region) ask(moving bool, rows int) error {
+	var b strings.Builder
+	r.hide(&b)
+	b.WriteString("\x1b[18t")
+	if moving {
+		b.WriteByte('\r')
+		csi(&b, rows, 'A')
+		// Line feeds, as a window that became lower may have cut off the
+		// rows below a cursor that was above the region.
+		b.WriteString(strings.Repeat("\n", max(-rows, 0)))
+	}
+	r.asking, r.moving, r.steps = true, moving, rows
+	r.moved = true // the next draw works out where the top is
+	r.from, r.fromX = r.at, r.cx
+	if r.Asked != nil {
+		r.Asked()
+	}
+	_, err := io.WriteString(r.w, b.String())
+	return err
+}
+
+// Answer takes the terminal's answer to the last question: the size it had
+// when it read it. The cursor is then parked, or on its way with another
+// question, or stays where it is, as the region's top is above the window,
+// until the next Resize.
+func (r *Region) Answer(cols, height int) error {
+	if !r.asking || cols < 1 {
+		return nil
+	}
+	r.asking = false
+	r.lo, r.hi = min(r.lo, cols), max(r.hi, cols)
+	if r.over {
+		// Down again as many rows as it was above the region, unless the
+		// output there has been wrapped to other rows since.
+		if down := short(-r.steps, r.width, cols); down > 0 {
+			r.width = cols
+			return r.ask(true, -down)
+		}
+		r.park()
+		return nil
+	}
+	_, up, _, _ := r.wrappedAt(cols, r.from, r.fromX, 0)
+	if r.moving {
+		switch left := up - r.steps; {
+		case left == 0:
+			r.park()
+			return nil
+		case left < 0:
+			// The window got much wider just then, and the cursor is
+			// above the region.
+			r.at, r.cx, r.over, r.width = 0, 0, true, cols
+			return r.ask(true, left)
+		default:
+			_, _, r.at, r.cx = r.wrappedAt(cols, 0, 0, left)
+			up = left
+		}
+	}
+	if height > 0 && up > height-1 {
+		return nil
+	}
+	_, wide, _, _ := r.wrappedAt(cols+growth, r.at, r.cx, 0)
+	exact := wide == 0 && cols == r.width
+	if exact && r.Size != nil {
+		// The terminal may have told its next size already.
+		now, _, ok := r.Size()
+		exact = !ok || now == cols
+	}
+	if !exact {
+		up = min(up, wide)
+	}
+	r.width = cols
+	return r.ask(true, up)
+}
+
+// short returns how many rows more than k the cursor can be above the
+// region's top in a window that is cols wide, if it was k rows above it at a
+// width of was. What the output there holds is not known, so it is as many as
+// can be: better a copy of the region's top than output that is erased. In a
+// narrower window each row can have become a few. In a wider one the start
+// of a row can have moved to the end of the row above.
+func short(k, was, cols int) int {
+	switch {
+	case k == 0 || cols == was:
+		return 0
+	case cols > was:
+		return 1
+	}
+	return k * ((was+cols-1)/cols - 1)
+}
+
+// unanswered returns how far to go up to the region's top, or down if it is
+// less than 0, for a draw that does not wait for the answer about the last
+// move. The terminal made that move at one of the widths it has had in this
+// resize. It goes to the lowest of the places where the top can be, as
+// output above it must not be erased.
+func (r *Region) unanswered() (up int) {
+	up = len(r.rows) * max(r.hi, 1)
+	for w := max(r.lo, 1); w <= r.hi; w++ {
+		left := 0
+		if r.over {
+			left = -short(-r.steps, r.width, w)
+		} else {
+			_, left, _, _ = r.wrappedAt(w, r.from, r.fromX, 0)
+			left -= r.steps
+		}
+		if left < 0 {
+			left -= short(-left, w, r.cols)
+		} else {
+			_, _, at, cx := r.wrappedAt(w, 0, 0, left)
+			_, left, _, _ = r.wrappedAt(r.cols, at, cx, 0)
+		}
+		up = min(up, left)
+	}
+	return up
+}
+
+// StopLive ends Live for a terminal that does not answer: the next draw is
+// the one after Settle.
+func (r *Region) StopLive() { r.Live = false }
+
+// back puts a cursor that Probe has hidden back on its text, where the rows
+// stay as they are.
+func (r *Region) back() error {
+	if !r.hid || r.resizing || r.asking && r.moving {
+		return nil
+	}
+	var b strings.Builder
+	_, from := r.wrapped(r.cols)
+	_, to, _, _ := r.wrappedAt(r.cols, r.crow, r.ccol, 0)
+	_, _, row, cell := r.wrappedAt(r.cols, 0, 0, to)
+	x := r.ccol - cell
+	for _, s := range r.rows[row:r.crow] {
+		x += ansi.Width(s, r.model)
+	}
+	b.WriteByte('\r')
+	csi(&b, to-from, 'B')
+	csi(&b, from-to, 'A')
+	csi(&b, min(x, r.cols-1), 'C')
+	r.unpark(&b)
+	r.at, r.cx, r.asking = r.crow, r.ccol, false
+	_, err := io.WriteString(r.w, b.String())
+	return err
 }

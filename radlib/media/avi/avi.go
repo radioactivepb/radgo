@@ -9,7 +9,8 @@
 //
 // An AVI file holds its pictures in the order of decoding and no times, so a
 // packet's PTS is its DTS: with H.264 or MPEG-4 pictures that are shown out
-// of order, the decoder has to put them in order.
+// of order, the decoder has to put them in order. A packet of MPEG-4 may hold
+// two pictures, and the one after it none ("packed bitstream").
 //
 // Files are hostile input: ReaderOptions bounds what one may take.
 //
@@ -32,6 +33,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media/internal/annexb"
 	"git.radon.win/radon/radgo/radlib/media/internal/frames"
 	"git.radon.win/radon/radgo/radlib/media/internal/seekat"
+	"git.radon.win/radon/radgo/radlib/media/internal/vfw"
 )
 
 // Errors the reader returns, possibly wrapped.
@@ -423,17 +425,8 @@ func abs(v int32) int {
 	return int(v)
 }
 
-var videoCodecs = map[string]string{
-	"H264": media.CodecH264, "X264": media.CodecH264, "AVC1": media.CodecH264,
-	"H265": media.CodecH265, "HEVC": media.CodecH265, "HEV1": media.CodecH265, "HVC1": media.CodecH265,
-	"VP80": media.CodecVP8, "VP90": media.CodecVP9, "AV01": media.CodecAV1,
-	"XVID": "mpeg4", "DIVX": "mpeg4", "DX50": "mpeg4", "FMP4": "mpeg4", "MP4V": "mpeg4",
-	"MJPG": "mjpeg", "DIV3": "msmpeg4v3", "MP43": "msmpeg4v3", "MPG2": media.CodecMPEG2, "MPEG": media.CodecMPEG1,
-}
-
 func videoCodec(s *stream, t *media.Track, fourcc string, extra []byte) {
-	code := strings.ToUpper(fourcc)
-	if c, ok := videoCodecs[code]; ok {
+	if c := vfw.Codec(fourcc); c != "" {
 		t.Codec = c
 	} else if fourcc == "\x00\x00\x00\x00" {
 		t.Codec = "rawvideo"
@@ -697,14 +690,8 @@ func keyPicture(codec string, d []byte) bool {
 		return true
 	case media.CodecVP8:
 		return len(d) > 0 && d[0]&1 == 0
-	case "mpeg4":
-		key := false
-		annexb.Units(d, func(n []byte) {
-			if n[0] == 0xb6 && len(n) > 1 {
-				key = n[1]>>6 == 0
-			}
-		})
-		return key
+	case media.CodecMPEG4:
+		return vfw.KeyMPEG4(d)
 	}
 	return false
 }

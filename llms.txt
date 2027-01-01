@@ -1,0 +1,59 @@
+# radgo
+
+> Pure Go libraries for desktop programs: radlib (formats, networking, system
+> integration, media) and radui (windows, drawing, widgets). Module
+> git.radon.win/radon/radgo, no cgo, no dependencies outside the standard
+> library. Linux, macOS and Windows.
+
+Generated from the source by `go run ./internal/apiindex`. Do not edit.
+
+To find an API, search instead of reading the indexes:
+
+    go run ./internal/apiindex -q "play sound"
+
+Then read the whole documentation of what it finds:
+
+    go doc ./radlib/sys/sound
+    go doc ./radlib/sys/sound Player
+
+## Docs
+
+- [Packages](docs/api/packages.md): one line for each of the 317 public packages
+- [API rules](API.md): conventions and the compatibility promise
+- [Platforms](SUPPORT.md): what is supported and tested
+- [RadLib](radlib/README.md): the guide to radlib
+- [RadUI](radui/README.md): the guide to radui
+
+## Symbols
+
+Names and signatures, one file for each folder. They are large; search them
+or read one.
+
+- docs/api/symbols/radlib-app.txt
+- docs/api/symbols/radlib-archive.txt
+- docs/api/symbols/radlib-auth.txt
+- docs/api/symbols/radlib-cad.txt
+- docs/api/symbols/radlib-compress.txt
+- docs/api/symbols/radlib-crypto.txt
+- docs/api/symbols/radlib-doc.txt
+- docs/api/symbols/radlib-encoding.txt
+- docs/api/symbols/radlib-font.txt
+- docs/api/symbols/radlib-hash.txt
+- docs/api/symbols/radlib-image.txt
+- docs/api/symbols/radlib-intl.txt
+- docs/api/symbols/radlib-math.txt
+- docs/api/symbols/radlib-media.txt
+- docs/api/symbols/radlib-net.txt
+- docs/api/symbols/radlib-storage.txt
+- docs/api/symbols/radlib-sys.txt
+- docs/api/symbols/radlib-text.txt
+- docs/api/symbols/radlib-unicode.txt
+- docs/api/symbols/radlib-video.txt
+- docs/api/symbols/radlib-web.txt
+- docs/api/symbols/radui-a11y.txt
+- docs/api/symbols/radui-apps.txt
+- docs/api/symbols/radui-gfx.txt
+- docs/api/symbols/radui-platform.txt
+- docs/api/symbols/radui-text.txt
+- docs/api/symbols/radui-widget.txt
+- docs/api/symbols/radui-window.txt

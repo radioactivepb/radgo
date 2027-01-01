@@ -8,6 +8,7 @@ package decode
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"image"
 	"runtime"
 	"sync"
@@ -40,6 +41,12 @@ const (
 	sharedRead               = 0x80000000
 
 	mfKeepLimit = 5 * time.Second // for the copy of one picture
+
+	// mfMostKept is how many frames may be on the card at once; more are in
+	// ordinary memory. A decoder holds back up to 16 pictures, some of them
+	// without need, and gives them out together when it is drained, beside
+	// those that it is at work on and those that are on the screen.
+	mfMostKept = 32
 )
 
 // mfPlainFrames is how many frames go to ordinary memory at once after one was
@@ -184,14 +191,20 @@ func (k *mfOnCard) done(c *mfCard, wait bool) (bool, error) {
 // keep returns a texture for the next picture, or nil if that goes to ordinary
 // memory.
 func (s *mfSession) keep(desc *textureDesc) *mfOnCard {
-	if !s.opts.KeepOnCard || s.refuse {
+	if !s.opts.KeepOnCard {
+		return nil
+	}
+	if s.refused != nil {
+		notKept("the card refused an earlier one: %v", s.refused)
 		return nil
 	}
 	if s.plain > 0 {
 		s.plain--
+		notKept("the samples of an earlier one were asked for")
 		return nil
 	}
-	if s.lent() >= mfMostLoans {
+	if n := s.lent(); n >= mfMostKept {
+		notKept("%d frames are in use", n)
 		return nil
 	}
 	for len(s.kept) > 0 {
@@ -204,10 +217,18 @@ func (s *mfSession) keep(desc *textureDesc) *mfOnCard {
 	}
 	k, err := newKept(s.card, desc)
 	if err != nil { // it won't do the next time either
-		s.refuse = true
+		s.refused = err
+		notKept("the card refused it: %v", err)
 		return nil
 	}
 	return k
+}
+
+// notKept tells a test why a picture goes to ordinary memory.
+func notKept(format string, a ...any) {
+	if f := vidframe.NotKept.Load(); f != nil {
+		(*f)(fmt.Sprintf(format, a...))
+	}
 }
 
 // keepFree takes textures back that no frame has.

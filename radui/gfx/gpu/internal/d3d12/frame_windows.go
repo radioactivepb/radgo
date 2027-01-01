@@ -5,6 +5,7 @@ package d3d12
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 	"unsafe"
 
@@ -28,6 +29,7 @@ type frame struct {
 	tables  tables
 	words   uintptr       // the view of the paints
 	small   int           // uses in a row that needed little of the memory
+	back    time.Time     // when it was last put back
 	waited  time.Duration // since it was submitted, see count
 }
 
@@ -186,8 +188,54 @@ func (d *Device) Drop(df *device.Frame) {
 	}
 }
 
-// often is for how many frames memory is kept that they don't need.
-const often = 100
+// A frame that held more than large and needed little of it so often gives
+// it back, and so does one that isn't used again for restAfter.
+const (
+	large     = 4 << 20
+	often     = 100
+	restAfter = 10 * time.Second
+)
+
+// restLater sees to it that memory that nobody uses again is given back: after a
+// frame with many pictures an app can come to rest, and then no other frames
+// follow that would do it. d.mu is held.
+func (d *Device) restLater() {
+	big := func(f *frame) bool { return f.held() > large }
+	inner := func(t *texture) bool { return t != nil }
+	if d.resting == nil && !d.released && (slices.ContainsFunc(d.flying, big) || slices.ContainsFunc(d.free, big) || slices.ContainsFunc(d.scratch[:], inner)) {
+		d.resting = time.AfterFunc(d.restIn, d.rest)
+	}
+}
+
+// rest gives back what wasn't used for a while.
+func (d *Device) rest() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.released {
+		return
+	}
+	err := d.collect()
+	d.resting = nil // not before: collect puts frames back, which looks at it
+	if err != nil {
+		return // whoever draws finds out about it
+	}
+	for _, f := range d.free {
+		if f.held() > large && time.Since(f.back) >= d.restIn {
+			f.empty()
+		}
+	}
+	if len(d.flying) == 0 && time.Since(d.sent) >= d.restIn {
+		for i, t := range d.scratch {
+			if t != nil {
+				d.bury(t)
+				d.scratch[i] = nil
+			}
+		}
+	}
+	if d.collect() == nil { // it frees the textures
+		d.restLater()
+	}
+}
 
 // recycle puts the frame back for the next use. The card is done with it.
 func (f *frame) recycle() {
@@ -200,7 +248,6 @@ func (f *frame) recycle() {
 		f.release()
 		return
 	}
-	const large = 4 << 20
 	need := f.f.Instances.Len() + f.f.Paints.Len() + f.f.Texels.Len()
 	have := f.held()
 	if need > have/16 {
@@ -225,7 +272,9 @@ func (f *frame) recycle() {
 			r.empty()
 		}
 	}
+	f.back = time.Now()
 	f.d.free = append(f.d.free, f)
+	f.d.restLater()
 }
 
 // held returns the bytes of memory that the frame keeps for its next use.
@@ -289,6 +338,8 @@ func (d *Device) Submit(df *device.Frame) (device.Ticket, error) {
 		d.looked = time.Now()
 	}
 	d.flying = append(d.flying, f) // also after an error: the card may have it
+	d.sent = time.Now()
+	d.restLater()
 	if err := d.execute(f.list, read); err != nil {
 		return nil, err
 	}

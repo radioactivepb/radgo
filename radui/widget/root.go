@@ -1970,6 +1970,12 @@ func (r *Root) Animate(fn func(now time.Time) bool) (stop func()) {
 	return func() { a.dead = true }
 }
 
+// Now returns the time that After counts from and that Animate's callbacks
+// get: the clock's, or in a test the one that the test moves on.
+//
+// Experimental: new in 1.4.
+func (r *Root) Now() time.Time { return r.now() }
+
 // Deadline returns how long the loop may sleep before the Root needs
 // Frame again: 0 when there is work now, -1 when only input can create
 // work. It is -1 once the Root's window has closed: no Frame runs for

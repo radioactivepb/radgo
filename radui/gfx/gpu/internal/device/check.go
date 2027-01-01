@@ -9,9 +9,10 @@ import (
 // Check finds the mistakes in a frame, for devices whose graphics API runs
 // inside the app and would end it or touch memory that isn't the frame's.
 // The function look says whether a texture can be drawn on, or returns an
-// error if it can't be used at all. maxStream is the most bytes that the
+// error if it can't be used at all, and known whether a program can be used
+// for a format. maxStream is the most bytes that the
 // instances and the paints may have.
-func (f *Frame) Check(look func(Texture) (target bool, err error), maxStream int) error {
+func (f *Frame) Check(look func(Texture) (target bool, err error), known func(Program, Format) bool, maxStream int) error {
 	c := checker{f, look}
 	for _, s := range []*Stream{&f.Instances, &f.Paints} {
 		if s.Len() > maxStream {
@@ -28,6 +29,8 @@ func (f *Frame) Check(look func(Texture) (target bool, err error), maxStream int
 		switch {
 		case o.Pass != nil:
 			err = c.pass(o.Pass)
+		case o.Run != nil:
+			err = o.Run.Check(look, known, f.Paints.Len())
 		case o.Copy.Dst != nil:
 			err = c.copy(o.Copy)
 		default:
@@ -53,7 +56,7 @@ func (c checker) upload(u Upload) error {
 	if _, err := c.look(u.Texture); err != nil {
 		return err
 	}
-	if !inside(u.Texture, u.Rect) || u.Offset < 0 || u.Offset%4 != 0 ||
+	if !inside(u.Texture, u.Rect) || u.Offset < 0 || u.Offset%max(4, u.Texture.Format().Size()) != 0 ||
 		u.Offset > c.f.Texels.Len()-u.Rect.Dx()*u.Rect.Dy()*u.Texture.Format().Size() {
 		return fmt.Errorf("device: an upload to %v of a texture of %v", u.Rect, u.Texture.Size())
 	}

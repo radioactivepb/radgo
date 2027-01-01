@@ -41,8 +41,10 @@ type Device struct {
 	call      caller
 	pipelines map[pipelineKey]objc.ID
 	imports   map[*byte]imported // by the address
-	dummy     *texture           // where a draw has no texture
-	nothing   objc.ID            // a buffer where a frame has no paints
+	parts     programParts
+	programs  []*program // that can be used
+	dummy     *texture   // where a draw has no texture
+	nothing   objc.ID    // a buffer where a frame has no paints
 	free      []*frame
 	flying    []*frame // submitted, oldest first
 	serial    uint64   // of the last submitted frame
@@ -95,6 +97,7 @@ func (d *Device) open(o Options) error {
 		Name: d.card.Send("name").GoString(),
 		// As all cards of Apple silicon have it.
 		MaxTexture: 16384, DualSource: true,
+		Programs: device.MetalText,
 		NoHelper: o.NoHelper,
 	}
 	if !strings.Contains(d.info.Name, o.Name) {
@@ -195,6 +198,11 @@ func (d *Device) Close() {
 			p.Release()
 		}
 		clear(d.pipelines)
+		for _, p := range d.programs {
+			p.release()
+		}
+		d.programs = nil
+		d.parts.release()
 		for _, m := range d.imports {
 			m.buffer.Release()
 		}

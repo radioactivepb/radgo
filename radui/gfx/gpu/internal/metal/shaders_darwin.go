@@ -29,6 +29,24 @@ func (f *functions) release() {
 	*f = functions{}
 }
 
+// library compiles a text. The caller releases what it returns.
+func library(dev objc.ID, text string) (objc.ID, error) {
+	o := objc.New("MTLCompileOptions")
+	defer o.Release()
+	const version24 = 2<<16 | 4 // of macOS 12
+	o.Send("setLanguageVersion:", version24)
+	// Everything rounds as written: gradients test for numbers that are
+	// none, and look right only if equal steps come out equal.
+	if o.RespondsTo("setMathMode:") { // from macOS 15 on
+		const safe, precise = 0, 1
+		o.Send("setMathMode:", safe)
+		o.Send("setMathFloatingPointFunctions:", precise)
+	} else {
+		o.Send("setFastMathEnabled:", false)
+	}
+	return fallible(dev, "newLibraryWithSource:options:error:", objc.String(text), o)
+}
+
 // compile compiles a shader: common.metal followed by its own file.
 func compile(dev objc.ID, name string) (functions, error) {
 	common, err := sources.ReadFile("shaders/common.metal")
@@ -41,21 +59,8 @@ func compile(dev objc.ID, name string) (functions, error) {
 	}
 	var fs functions
 	pooled(func() {
-		o := objc.New("MTLCompileOptions")
-		defer o.Release()
-		const version24 = 2<<16 | 4 // of macOS 12
-		o.Send("setLanguageVersion:", version24)
-		// Everything rounds as written: gradients test for numbers that are
-		// none, and look right only if equal steps come out equal.
-		if o.RespondsTo("setMathMode:") { // from macOS 15 on
-			const safe, precise = 0, 1
-			o.Send("setMathMode:", safe)
-			o.Send("setMathFloatingPointFunctions:", precise)
-		} else {
-			o.Send("setFastMathEnabled:", false)
-		}
 		var lib objc.ID
-		if lib, err = fallible(dev, "newLibraryWithSource:options:error:", objc.String(string(common)+string(own)), o); err != nil {
+		if lib, err = library(dev, string(common)+string(own)); err != nil {
 			return
 		}
 		defer lib.Release()
@@ -80,6 +85,7 @@ type pipelineKey struct {
 
 var formats = [device.NumFormats]int{
 	device.R8: pixelR8Unorm, device.BGRA8: pixelBGRA8Unorm, device.RG8: pixelRG8Unorm, device.R16: pixelR16Unorm, device.RG16: pixelRG16Unorm,
+	device.RGBA16F: pixelRGBA16F,
 }
 
 // factors are Metal's numbers of the blend factors, for the colours and for

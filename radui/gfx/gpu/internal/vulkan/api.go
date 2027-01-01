@@ -33,6 +33,9 @@ type deviceAPI struct {
 	CmdPipelineBarrier, CmdCopyBufferToImage, CmdCopyImageToBuffer, CmdCopyImage,
 	CmdBeginRendering, CmdEndRendering, CmdBindPipeline, CmdSetViewport,
 	CmdSetScissor, CmdPushConstants, CmdDraw, QueueSubmit,
+	CreateSampler, DestroyShaderModule, DestroyPipeline,
+	CreatePipelineCache, GetPipelineCacheData, DestroyPipelineCache,
+	CreateQueryPool, DestroyQueryPool, GetQueryPoolResults, CmdResetQueryPool, CmdWriteTimestamp,
 
 	CmdPushDescriptorSetKHR, GetSemaphoreFdKHR, GetImageSubresourceLayout,
 	GetMemoryFdKHR, GetImageDrmFormatModifierPropertiesEXT fn
@@ -67,11 +70,11 @@ const (
 
 	typeDiscrete, typeIntegrated, typeCPU = 2, 1, 4
 
-	formatR8, formatRG8, formatBGRA8, formatR16, formatRG16 = 9, 16, 44, 70, 77
+	formatR8, formatRG8, formatBGRA8, formatR16, formatRG16, formatRGBA16F = 9, 16, 44, 70, 77, 97
 
 	usageTransferSrc, usageTransferDst, usageSampled, usageColor = 1, 2, 4, 16
 
-	bufferTransferSrc, bufferTransferDst, bufferStorage = 1, 2, 0x20
+	bufferTransferSrc, bufferTransferDst, bufferUniform, bufferStorage = 1, 2, 0x10, 0x20
 
 	memoryDeviceLocal, memoryHostVisible, memoryHostCoherent, memoryHostCached = 1, 2, 4, 8
 
@@ -82,7 +85,7 @@ const (
 
 	layoutUndefined, layoutGeneral, layoutColor, layoutShaderRead, layoutTransferSrc, layoutTransferDst = 0, 1, 2, 5, 6, 7
 
-	descriptorSampledImage, descriptorStorageBuffer = 2, 7
+	descriptorSamplerImage, descriptorSampledImage, descriptorUniformBuffer, descriptorStorageBuffer = 1, 2, 6, 7
 
 	shaderVertex, shaderFragment = 1, 16
 

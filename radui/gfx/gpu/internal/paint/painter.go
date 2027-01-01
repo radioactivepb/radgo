@@ -55,6 +55,9 @@ type Painter struct {
 	// Masks and small pictures that were seen once, see again.
 	seen, seenBefore map[maskKey]struct{}
 	turned           uint64 // clock when seen was last begun
+
+	programs programs
+	accused  bool // see accuse
 }
 
 // Surface.Pix is open to everyone, so only the contents tell whether the
@@ -359,6 +362,7 @@ func (p *Painter) settle(c *Canvas, ok bool) {
 	}
 	c.pictured = c.pictured[:0]
 	p.settleFilms(c, ok)
+	p.settlePrograms(c, ok)
 }
 
 // forget drops a picture and returns the texture that is to be freed, or
@@ -408,6 +412,11 @@ func (p *Painter) Close() {
 	}
 	clear(p.films)
 	clear(p.shared)
+	p.freePrograms()
+	for _, s := range p.dead {
+		s.texture.Free()
+	}
+	p.dead = nil
 }
 
 // picture returns a texture that has the pixels of the part of s, which

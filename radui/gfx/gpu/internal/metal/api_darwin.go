@@ -18,6 +18,7 @@ const (
 	pixelRG8Unorm   = 30
 	pixelRG16Unorm  = 60
 	pixelBGRA8Unorm = 80
+	pixelRGBA16F    = 115
 
 	usageShaderRead   = 1
 	usageRenderTarget = 4
@@ -29,6 +30,7 @@ const (
 	loadClear    = 2
 	storeStore   = 1
 
+	triangle      = 3
 	triangleStrip = 4
 
 	statusCompleted = 4 // of a command buffer
@@ -57,6 +59,7 @@ type selectors struct {
 	SetVertexBytes     objc.SEL `sel:"setVertexBytes:length:atIndex:"`
 	SetFragmentBuffer  objc.SEL `sel:"setFragmentBuffer:offset:atIndex:"`
 	SetFragmentTexture objc.SEL `sel:"setFragmentTexture:atIndex:"`
+	SetFragmentSampler objc.SEL `sel:"setFragmentSamplerState:atIndex:"`
 	SetScissor         objc.SEL `sel:"setScissorRect:"`
 	Draw               objc.SEL `sel:"drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:"`
 	CopyToTexture      objc.SEL `sel:"copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:"`

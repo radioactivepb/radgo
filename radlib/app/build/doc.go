@@ -139,6 +139,13 @@
 // Ctrl+C reaches the program, which has [DefaultForegroundGrace] to end,
 // and the program's exit code becomes that of build.go.
 //
+// # AppImages of a ready folder
+//
+// [Builder.AppImage] packs programs that need no shared libraries. A
+// program that does, such as one on Qt, can have another tool collect
+// them in an AppDir; [Builder.AppImageFromDir] then makes the image of
+// that folder, with the pinned runtime, update information and .zsync.
+//
 // # Installing
 //
 // [Builder.Install] adds the step that "make install" would be: the

@@ -461,6 +461,11 @@ func (a *App) AppImage(out string, opt *AppImageOptions) error {
 	if err != nil {
 		return err
 	}
+	return writeAppImage(out, rt, appDirFS{os.DirFS(root), root, packMode}, opt)
+}
+
+// writeAppImage writes the runtime rt and a SquashFS image of fsys to out.
+func writeAppImage(out string, rt []byte, fsys fs.FS, opt *AppImageOptions) error {
 	tmp := out + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o755)
 	if err != nil {
@@ -475,7 +480,7 @@ func (a *App) AppImage(out string, opt *AppImageOptions) error {
 			// tools use (#537).
 			o.Level = 19
 		}
-		err = squashfs.Write(f, appDirFS{os.DirFS(root), root}, o)
+		err = squashfs.Write(f, fsys, o)
 	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
@@ -668,6 +673,9 @@ func hasMetainfo(prefix string) bool {
 type appDirFS struct {
 	fs.FS
 	dir string
+	// mode gives the mode in the image of the entry name, which has
+	// mode m on disk.
+	mode func(name string, m fs.FileMode) fs.FileMode
 }
 
 func (d appDirFS) Stat(name string) (fs.FileInfo, error) {
@@ -675,7 +683,7 @@ func (d appDirFS) Stat(name string) (fs.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	return packInfo{fi, packMode(name, fi.Mode())}, nil
+	return packInfo{fi, d.mode(name, fi.Mode())}, nil
 }
 
 func (d appDirFS) Lstat(name string) (fs.FileInfo, error) {
@@ -686,7 +694,7 @@ func (d appDirFS) Lstat(name string) (fs.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	return packInfo{fi, packMode(name, fi.Mode())}, nil
+	return packInfo{fi, d.mode(name, fi.Mode())}, nil
 }
 
 func (d appDirFS) ReadLink(name string) (string, error) {

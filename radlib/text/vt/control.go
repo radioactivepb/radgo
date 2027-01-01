@@ -263,7 +263,7 @@ func (s *Screen) scrollDown(top, bot, n int) {
 
 func (s *Screen) esc(inter []byte, final byte) {
 	if len(inter) == 0 { // not a choice of character set, which is style
-		s.edit.step, s.edit.start = 0, false
+		s.edit.step, s.edit.start, s.edit.back, s.edit.erased = 0, false, false, false
 	}
 	if len(inter) > 0 {
 		switch {
@@ -465,8 +465,11 @@ func (s *Screen) moveTo(x, y int) {
 }
 
 func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
+	afterCRLF := s.edit.step == 2
 	if final != 'm' {
 		s.edit.step, s.edit.start = 0, false
+		s.edit.back = s.edit.back && (final == 'A' || final == 'J' || final == 'K')
+		s.edit.erased = s.edit.erased && s.edit.back
 	}
 	if s.rep.in {
 		s.repaintAtBottom()
@@ -622,6 +625,9 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		s.cur.y = clamp(s.cur.y+p.get(0, 1), 0, s.lowerBound())
 		s.cur.wrapNext = false
 	case 'C': // CUF
+		if s.cur.x == 0 {
+			s.drawnWider(p.get(0, 1))
+		}
 		s.cur.x = min(s.cur.x+p.get(0, 1), s.edge())
 		s.cur.wrapNext = false
 	case 'a': // HPR
@@ -671,8 +677,14 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 			s.editErases(false)
 		}
 	case 'K':
+		if s.edit.back && p.get(0, 0) == 0 {
+			s.bashErases()
+		}
 		s.eraseLine(p.get(0, 0))
 		if p.get(0, 0) == 0 {
+			if afterCRLF && s.shell == ShellZsh {
+				s.zshClearRow()
+			}
 			s.editErases(true)
 		}
 	case 'L': // IL
@@ -1072,6 +1084,7 @@ func (s *Screen) eraseDisplay(mode int) {
 			s.dropUnreached()
 			s.backToEndMark()
 			s.backToPrompt()
+			s.zshAgain()
 			s.redrawStarts(redrawErasesScreen)
 			s.redrawStarts(redrawErases)
 		}

@@ -1,0 +1,148 @@
+write "\r\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  \x1b[K\x1b[?2004hf\x08for i in 1 2 3 4 5 6; do echo out$i; done\x1b[?2004l\r\r\nout1\r\nout2\r\nout3\r\nout4\r\nout5\r\nout6\r\n\r\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  \x1b[K\x1b[?2004ht\x08this is another long piece of text"
+edit
+resize 86 22
+pty 86 22
+resize 76 20
+write "\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  this is another long piece of text"
+resize 66 18
+resize 56 15
+resize 46 13
+pty 46 13
+resize 36 11
+resize 26 9
+write "\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  this is another long piece of text \r\x1b[K"
+resize 16 6
+pty 16 6
+resize 26 9
+resize 36 11
+pty 36 11
+resize 46 13
+resize 56 15
+pty 56 15
+write "\x1b[A\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  this is another long piece of text\x1b[K"
+write "\x1b[A\x1b[A\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  this is another long piece of text\r\r\n\x1b[K\x1b[A\x1b[10C"
+resize 66 18
+pty 66 18
+write "\x1b[A\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  "
+write "this is another long piece of text\r\r\n\x1b[K\x1b[A\x1b[46C"
+resize 76 20
+pty 76 20
+resize 86 22
+resize 96 24
+pty 96 24
+resize 86 22
+resize 76 19
+resize 66 17
+pty 66 17
+write "\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  this is another long piece of text"
+write "\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  this is another long piece of text"
+resize 56 14
+pty 56 14
+resize 46 12
+resize 36 9
+pty 36 9
+resize 46 12
+pty 46 12
+write "\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  this is another long piece of text"
+write "\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  this is another long piece of text \r\x1b[K"
+resize 56 14
+resize 66 17
+resize 76 19
+pty 76 19
+resize 86 22
+pty 86 22
+resize 96 24
+pty 96 24
+resize 89 22
+resize 82 19
+pty 82 19
+resize 74 16
+pty 74 16
+resize 67 13
+resize 59 10
+resize 52 7
+resize 44 4
+pty 44 4
+resize 52 7
+resize 59 10
+write "\x1b[A\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  this is another long piece of text\r\r\n\x1b[K\x1b[A\x1b[46C"
+write "\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  this is another long piece of text"
+write "\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  this is another long piece of text\x1b[K"
+resize 67 13
+resize 74 16
+pty 74 16
+resize 82 19
+resize 89 22
+pty 89 22
+resize 96 24
+pty 96 24
+resize 87 22
+resize 78 19
+resize 69 17
+resize 60 14
+resize 51 12
+resize 41 9
+pty 41 9
+write "\x1b[A\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  this is another long piece of text\r\r\n\x1b[K\x1b[A\x1b[46C"
+write "\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  this is another long piece of text"
+write "\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  this is another long piece of text\x1b[K"
+resize 51 12
+pty 51 12
+resize 60 14
+resize 69 17
+pty 69 17
+resize 78 19
+pty 78 19
+resize 87 22
+pty 87 22
+write "\x1b[A\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  this is another long piece of text\r\r\n\x1b[K\x1b[A\x1b[46C"
+resize 96 24
+pty 96 24
+write "\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  "
+write "this is another long piece of text"
+check
+resize 84 21
+pty 84 21
+resize 71 18
+resize 58 15
+pty 58 15
+resize 46 12
+resize 33 9
+pty 33 9
+resize 20 5
+pty 20 5
+resize 33 9
+pty 33 9
+write "\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  this is another long piece of text"
+write "\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  this is another long piece of text\x1b[K"
+resize 46 12
+resize 58 15
+pty 58 15
+resize 71 18
+pty 71 18
+resize 84 21
+resize 96 24
+pty 96 24
+resize 85 22
+resize 73 19
+write "\x1b[A\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  this is another long piece of text\r\r\n\x1b[K\x1b[A\x1b[46C"
+write "\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[J\r\n╭─ alice@linux ~\r\n╰─ ✘ 127 ☢  this is another long piece of text"
+resize 61 17
+pty 61 17
+resize 49 14
+pty 49 14
+resize 37 12
+pty 37 12
+resize 25 9
+pty 25 9
+resize 37 12
+pty 37 12
+resize 49 14
+resize 61 17
+pty 61 17
+resize 73 19
+pty 73 19
+resize 85 22
+resize 96 24
+pty 96 24
+check

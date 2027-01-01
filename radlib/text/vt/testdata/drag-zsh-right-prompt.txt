@@ -1,0 +1,130 @@
+write "\r\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ \x1b[K\x1b[86C[right]\x1b[93D\x1b[?2004hf\x08for i in 1 2 3 4 5 6; do echo out$i; done\x1b[?2004l\r\r\nout1\r\nout2\r\nout3\r\nout4\r\nout5\r\nout6\r\n\r\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ \x1b[K\x1b[86C[right]\x1b[93D\x1b[?2004he\x08echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen\x1b[K\x1b[1Cfifteen  \r\x1b[Ks\rsixteen seventeen eighteen"
+edit
+resize 79 19
+pty 79 19
+resize 62 14
+pty 62 14
+resize 45 9
+resize 27 3
+pty 27 3
+write "\x1b[A\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+write "\x1b[A\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ >....                    \r\nurteen fifteen sixteen seventeen eighteen\x1b[K"
+resize 45 9
+resize 62 14
+pty 62 14
+resize 79 19
+pty 79 19
+resize 96 24
+pty 96 24
+resize 87 22
+resize 78 19
+write "\x1b[A\x1b[A\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ "
+write "echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen\r\r\n\x1b[K\x1b[A\x1b[60C"
+write "\x1b[A\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+write "\x1b[A\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+resize 68 17
+resize 59 14
+resize 50 11
+pty 50 11
+resize 40 9
+pty 40 9
+resize 31 6
+resize 21 3
+pty 21 3
+resize 31 6
+resize 40 9
+pty 40 9
+resize 50 11
+write "\x1b[A\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen\x1b[K"
+write "\x1b[A\x1b[A\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen\x1b[K"
+resize 59 14
+pty 59 14
+resize 68 17
+pty 68 17
+resize 78 19
+pty 78 19
+resize 87 22
+pty 87 22
+resize 96 24
+pty 96 24
+write "\x1b[3A\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen\r\r\n\x1b[K\x1b[A\x1b[4C"
+write "\x1b[A\x1b[A\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ "
+write "echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen\r\r\n\x1b[K\x1b[A\x1b[54C"
+write "\x1b[A\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ "
+write "echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+write "\x1b[A\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ "
+write "echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+check
+resize 68 17
+pty 68 17
+resize 39 10
+pty 39 10
+resize 10 3
+pty 10 3
+write "\x1b[A\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+write "\x1b[A\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen\x1b[K"
+write "\x1b[3A\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ "
+write ">....   \r\neen eighteen"
+resize 39 10
+resize 68 17
+resize 96 24
+pty 96 24
+write "\x1b[A\x1b[A\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen\r\r\n\x1b[K\x1b[A\x1b[26C"
+check
+resize 78 21
+resize 59 17
+resize 40 13
+resize 21 9
+pty 21 9
+resize 40 13
+pty 40 13
+resize 59 17
+resize 78 21
+resize 96 24
+pty 96 24
+resize 82 20
+pty 82 20
+resize 67 15
+resize 53 11
+write "\x1b[A\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ "
+write "echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+resize 38 6
+pty 38 6
+write "\x1b[A\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen\x1b[K"
+resize 53 11
+pty 53 11
+resize 67 15
+pty 67 15
+write "\x1b[3A\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen\r\r\n\x1b[K\r\r\n\x1b[K\x1b[A\x1b[A\x1b[55C"
+resize 82 20
+resize 96 24
+pty 96 24
+resize 86 22
+resize 75 19
+resize 64 16
+write "\x1b[A\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+resize 53 13
+pty 53 13
+resize 42 11
+resize 31 8
+pty 31 8
+resize 20 5
+pty 20 5
+resize 9 2
+pty 9 2
+resize 20 5
+resize 31 8
+resize 42 11
+resize 53 13
+pty 53 13
+resize 64 16
+pty 64 16
+write "\x1b[A\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+resize 75 19
+pty 75 19
+resize 86 22
+resize 96 24
+pty 96 24
+write "\x1b[A\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux ~/x\r\n$ echo one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen"
+check
+check

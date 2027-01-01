@@ -274,6 +274,16 @@ func cdefCase(r *rand.Rand, w, h, ds, ss, dir int) *kernelCase {
 	}
 }
 
+func warpCase(r *rand.Rand, filters *[WarpFilterCount][8]int16, ds, ss int) *kernelCase {
+	p, hi := warpParams(r, filters)
+	return &kernelCase{
+		name: fmt.Sprintf("Warp ds %d ss %d %+v", ds, ss, p),
+		bufs: [][]uint16{noise(r, 7*ds+8, 0, 4095), noise(r, 14*ss+15, 0, hi)},
+		asm:  func(b [][]uint16) { Warp(b[0], ds, b[1], ss, &p) },
+		gen:  func(b [][]uint16) { warpGo(b[0], ds, b[1], ss, &p) },
+	}
+}
+
 func deblockCase(r *rand.Rand, vertical bool, size, stride int) *kernelCase {
 	bd := 8 + 2*r.Intn(3)
 	if size == 6 {
@@ -476,6 +486,20 @@ func TestGuardWeighVP9(t *testing.T) {
 	}
 }
 
+// TestGuardWarp has no margin: Warp reads only the samples it needs.
+func TestGuardWarp(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	filters := warpFilterTable(r)
+	for range 3000 {
+		c := warpCase(r, filters, 8+r.Intn(20), 15+r.Intn(20))
+		for _, end := range []bool{false, true} {
+			if err := c.run(end, 0, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 func TestGuardCdef(t *testing.T) {
 	r := rand.New(rand.NewSource(1))
 	m := worst{}
@@ -515,7 +539,7 @@ func TestGuardPack(t *testing.T) {
 }
 
 func FuzzGuard(f *testing.F) {
-	for k := range byte(8) {
+	for k := range byte(9) {
 		f.Add(k, uint16(17), uint16(9), uint8(3), uint8(5), uint8(1), int64(k))
 	}
 	f.Fuzz(guardOnce)
@@ -530,7 +554,7 @@ func guardOnce(t *testing.T, kernel byte, w16, h16 uint16, e0, e1, e2 uint8, see
 	var k *kernelCase
 	power := 1 << (w % 8)
 	margin := ReadMargin
-	switch kernel % 8 {
+	switch kernel % 9 {
 	case 0:
 		k = filterCase(r, false, w, h, w+a, w+7+b)
 	case 1:
@@ -543,8 +567,11 @@ func guardOnce(t *testing.T, kernel byte, w16, h16 uint16, e0, e1, e2 uint8, see
 		k = cdefCase(r, 4+w&1*4, 4+h&1*4, 8+a, 12+b, c&7)
 	case 5:
 		k = packCase(r, 1+int(w16)%5000)
+	case 8:
+		k = warpCase(r, warpFilterTable(r), 8+a, 15+b)
+		margin = 0
 	default:
-		k = deblockCase(r, kernel%8 == 6, []int{4, 5, 6, 7, 8, 14, 16}[h%7], 16+a)
+		k = deblockCase(r, kernel%9 == 6, []int{4, 5, 6, 7, 8, 14, 16}[h%7], 16+a)
 	}
 	for _, end := range []bool{false, true} {
 		if err := k.run(end, 0, margin); err != nil {
@@ -609,7 +636,7 @@ func TestGuardRandom(t *testing.T) {
 	r := rand.New(rand.NewSource(time.Now().UnixNano()))
 	n := 0
 	for end := time.Now().Add(d); time.Now().Before(end); n++ {
-		guardOnce(t, byte(r.Intn(8)), uint16(r.Intn(1<<16)), uint16(r.Intn(1<<16)), uint8(r.Intn(256)), uint8(r.Intn(256)), uint8(r.Intn(256)), r.Int63())
+		guardOnce(t, byte(r.Intn(9)), uint16(r.Intn(1<<16)), uint16(r.Intn(1<<16)), uint8(r.Intn(256)), uint8(r.Intn(256)), uint8(r.Intn(256)), r.Int63())
 	}
 	t.Logf("%s: %d calls", runtime.GOARCH, 2*n)
 }

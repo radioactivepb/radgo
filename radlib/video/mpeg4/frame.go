@@ -276,7 +276,7 @@ func (d *Decoder) setRef(at **decoded, f *decoded) {
 
 // launch decodes a picture, on a goroutine if there may be several.
 func (d *Decoder) launch(c *coded) {
-	threads := d.threads()
+	threads := d.threads(c.width, c.height)
 	if threads == 1 {
 		d.run(c)
 		return

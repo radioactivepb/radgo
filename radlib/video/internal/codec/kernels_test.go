@@ -185,6 +185,105 @@ func TestPackBytes(t *testing.T) {
 	}
 }
 
+// warpParams returns parameters like those of AV1: the positions stay within
+// the table, right up to its ends. It returns the largest sample too.
+func warpParams(r *rand.Rand, filters *[WarpFilterCount][8]int16) (WarpParams, int) {
+	depth := 8 + 2*r.Intn(3)
+	// AV1 warps where 4*|a|+7*|b| and 4*|c|+4*|d| are below 1<<16.
+	steps := func(na, nb int) (int32, int32) {
+		a := (r.Intn(1<<16/na*2-1) - 1<<16/na + 1) &^ 63
+		left := (1<<16-1-na*max(a, -a))/nb + 1
+		b := (r.Intn(2*left-1) - left + 1) / 64 * 64
+		return int32(a), int32(b)
+	}
+	alpha, beta := steps(4, 7)
+	gamma, delta := steps(4, 4)
+	at := func() int {
+		switch r.Intn(4) {
+		case 0:
+			return 0
+		case 1:
+			return 1<<16 - 1
+		}
+		return r.Intn(1 << 16)
+	}
+	const bias = 1<<9 + 64<<10
+	p := WarpParams{
+		Filters: filters,
+		X:       int32(at()) - 4*alpha - 7*beta + bias, Alpha: alpha, Beta: beta,
+		Y: int32(at()) - 4*gamma - 4*delta + bias, Gamma: gamma, Delta: delta,
+	}
+	r0, r1 := int32(3), int32(11)
+	if depth == 12 {
+		r0, r1 = 5, 9
+	}
+	hi := int32(1)<<depth - 1
+	p.Round0, p.Shift0, p.Hi = 1<<(r0-1), r0, hi
+	if r.Intn(2) == 0 { // one part of a compound block
+		r1 = 7
+		p.Lo, p.Hi = -1<<15, 1<<15-1
+		p.Round1 = -prepBias << r1
+	}
+	p.Round1 += 1 << (r1 - 1)
+	p.Shift1 = r1
+	return p, int(hi)
+}
+
+func warpFilterTable(r *rand.Rand) *[WarpFilterCount][8]int16 {
+	f := new([WarpFilterCount][8]int16)
+	for i := range f {
+		f[i] = *randomTaps(r)
+	}
+	return f
+}
+
+func TestWarpKernel(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	filters := warpFilterTable(r)
+	const ss, ds = 23, 19
+	for i := range 20000 {
+		p, hi := warpParams(r, filters)
+		if !p.inTable() {
+			t.Fatalf("%+v: positions outside the table", p)
+		}
+		src := randomSamples(r, 15*ss, 0, hi)
+		a := randomSamples(r, 8*ds, 0, 4095)
+		b := slices.Clone(a)
+		Warp(a, ds, src, ss, &p)
+		warpGo(b, ds, src, ss, &p)
+		if !slices.Equal(a, b) {
+			t.Fatalf("%d: %+v: another result than the Go version", i, p)
+		}
+	}
+}
+
+func TestWarpInTable(t *testing.T) {
+	const end = WarpFilterCount<<10 - 1
+	for _, c := range []struct {
+		pos, col, row int32
+		want          bool
+	}{
+		{0, 0, 0, true}, {end, 0, 0, true}, {-1, 0, 0, false}, {end + 1, 0, 0, false},
+		{end - 7*64 - 14*128, 64, 128, true}, {end - 7*64 - 14*128 + 1, 64, 128, false},
+		{7*64 + 14*128, -64, -128, true}, {7*64 + 14*128 - 1, -64, -128, false},
+		{0, 1 << 30, 0, false},
+	} {
+		if got := warpInTable(c.pos, c.col, c.row, 15); got != c.want {
+			t.Errorf("warpInTable(%d, %d, %d, 15) = %v", c.pos, c.col, c.row, got)
+		}
+	}
+}
+
+func BenchmarkWarp(b *testing.B) {
+	r := rand.New(rand.NewSource(1))
+	p, hi := warpParams(r, warpFilterTable(r))
+	src := randomSamples(r, 15*16, 0, hi)
+	dst := make([]uint16, 64)
+	for range b.N {
+		Warp(dst, 8, src, 16, &p)
+	}
+}
+
 // TestDeblockKernels filters steps between regions of every roughness.
 func TestDeblockKernels(t *testing.T) {
 	r := rand.New(rand.NewSource(1))

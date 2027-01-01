@@ -636,7 +636,7 @@ func (c *CodeEditor) SelectNextMatch() bool {
 			from = cs[k].hi()
 			continue
 		}
-		if word && !c.isWord(i, i+len(sep)) {
+		if !c.isMatch(i, i+len(sep), word) {
 			from = i + len(sep)
 			continue
 		}
@@ -690,7 +690,7 @@ func (c *CodeEditor) SelectAllMatches() int {
 			continue
 		}
 		from = i + len(sep)
-		if word && !c.isWord(i, from) {
+		if !c.isMatch(i, from, word) {
 			continue
 		}
 		k := codeCursor{anchor: i, caret: from}
@@ -747,6 +747,17 @@ func (c *CodeEditor) wordSelected() {
 func (c *CodeEditor) wholeWord() bool {
 	a, b := c.Selection()
 	return c.wordSel == codeWordSel{a: a, b: b, version: c.buf.Version(), ok: true}
+}
+
+// isMatch reports whether a cursor may select [a, b), a place with the text
+// looked for: not half of a "\r\n", and with word only a whole word.
+func (c *CodeEditor) isMatch(a, b int, word bool) bool {
+	for _, p := range [...]int{a, b} {
+		if p > c.buf.LineEnd(c.buf.LineOf(p)) {
+			return false
+		}
+	}
+	return !word || c.isWord(a, b)
 }
 
 // isWord reports whether no letter, digit or underscore is next to [a, b).

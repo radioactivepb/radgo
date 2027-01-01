@@ -542,6 +542,293 @@ pack:
 	BNE pack
 	RET
 
+// func warpNEON(dst *uint16, ds int, src *uint16, ss int, p *WarpParams, tmp *[8][16]int16)
+TEXT ·warpNEON(SB), NOSPLIT, $0-48
+	MOVD p+32(FP), R7
+	MOVD 0(R7), R6
+	MOVW 32(R7), R15
+	WORD $0x4e040dee // dup v14.4s, w15
+	MOVW 36(R7), R15
+	NEG R15, R15
+	WORD $0x4e040ded // dup v13.4s, w15
+	MOVD ss+24(FP), R11
+	MOVD tmp+40(FP), R0
+	MOVD src+16(FP), R2
+	MOVW 8(R7), R3
+	MOVW 12(R7), R4
+	MOVW 16(R7), R13
+	MOVD $8, R5
+across:
+	MOVD R2, R10
+	MOVW R3, R12
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c010 // smull v16.4s, v0.4h, v1.4h
+	WORD $0x4e618010 // smlal2 v16.4s, v0.8h, v1.8h
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c011 // smull v17.4s, v0.4h, v1.4h
+	WORD $0x4e618011 // smlal2 v17.4s, v0.8h, v1.8h
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c012 // smull v18.4s, v0.4h, v1.4h
+	WORD $0x4e618012 // smlal2 v18.4s, v0.8h, v1.8h
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c013 // smull v19.4s, v0.4h, v1.4h
+	WORD $0x4e618013 // smlal2 v19.4s, v0.8h, v1.8h
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c014 // smull v20.4s, v0.4h, v1.4h
+	WORD $0x4e618014 // smlal2 v20.4s, v0.8h, v1.8h
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c015 // smull v21.4s, v0.4h, v1.4h
+	WORD $0x4e618015 // smlal2 v21.4s, v0.8h, v1.8h
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c016 // smull v22.4s, v0.4h, v1.4h
+	WORD $0x4e618016 // smlal2 v22.4s, v0.8h, v1.8h
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c017 // smull v23.4s, v0.4h, v1.4h
+	WORD $0x4e618017 // smlal2 v23.4s, v0.8h, v1.8h
+	WORD $0x4eb1be10 // addp v16.4s, v16.4s, v17.4s
+	WORD $0x4eb3be52 // addp v18.4s, v18.4s, v19.4s
+	WORD $0x4eb2be10 // addp v16.4s, v16.4s, v18.4s
+	WORD $0x4eb5be94 // addp v20.4s, v20.4s, v21.4s
+	WORD $0x4eb7bed6 // addp v22.4s, v22.4s, v23.4s
+	WORD $0x4eb6be94 // addp v20.4s, v20.4s, v22.4s
+	WORD $0x4eae8610 // add v16.4s, v16.4s, v14.4s
+	WORD $0x4eae8694 // add v20.4s, v20.4s, v14.4s
+	WORD $0x4ead4610 // sshl v16.4s, v16.4s, v13.4s
+	WORD $0x4ead4694 // sshl v20.4s, v20.4s, v13.4s
+	WORD $0x0e614a10 // sqxtn v16.4h, v16.4s
+	WORD $0x4e614a90 // sqxtn2 v16.8h, v20.4s
+	WORD $0x3d800010 // str q16, [x0]
+	SUB R11, R10
+	SUBW R13, R12
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c010 // smull v16.4s, v0.4h, v1.4h
+	WORD $0x4e618010 // smlal2 v16.4s, v0.8h, v1.8h
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c011 // smull v17.4s, v0.4h, v1.4h
+	WORD $0x4e618011 // smlal2 v17.4s, v0.8h, v1.8h
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c012 // smull v18.4s, v0.4h, v1.4h
+	WORD $0x4e618012 // smlal2 v18.4s, v0.8h, v1.8h
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c013 // smull v19.4s, v0.4h, v1.4h
+	WORD $0x4e618013 // smlal2 v19.4s, v0.8h, v1.8h
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c014 // smull v20.4s, v0.4h, v1.4h
+	WORD $0x4e618014 // smlal2 v20.4s, v0.8h, v1.8h
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c015 // smull v21.4s, v0.4h, v1.4h
+	WORD $0x4e618015 // smlal2 v21.4s, v0.8h, v1.8h
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c016 // smull v22.4s, v0.4h, v1.4h
+	WORD $0x4e618016 // smlal2 v22.4s, v0.8h, v1.8h
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c017 // smull v23.4s, v0.4h, v1.4h
+	WORD $0x4e618017 // smlal2 v23.4s, v0.8h, v1.8h
+	WORD $0x4eb1be10 // addp v16.4s, v16.4s, v17.4s
+	WORD $0x4eb3be52 // addp v18.4s, v18.4s, v19.4s
+	WORD $0x4eb2be10 // addp v16.4s, v16.4s, v18.4s
+	WORD $0x4eb5be94 // addp v20.4s, v20.4s, v21.4s
+	WORD $0x4eb7bed6 // addp v22.4s, v22.4s, v23.4s
+	WORD $0x4eb6be94 // addp v20.4s, v20.4s, v22.4s
+	WORD $0x4eae8610 // add v16.4s, v16.4s, v14.4s
+	WORD $0x4eae8694 // add v20.4s, v20.4s, v14.4s
+	WORD $0x4ead4610 // sshl v16.4s, v16.4s, v13.4s
+	WORD $0x4ead4694 // sshl v20.4s, v20.4s, v13.4s
+	WORD $0x0e614a10 // sqxtn v16.4h, v16.4s
+	WORD $0x4e614a90 // sqxtn2 v16.8h, v20.4s
+	ADD $14, R0, R1
+	WORD $0x3d800030 // str q16, [x1]
+	ADD $32, R0
+	ADD $2, R2
+	ADDW R4, R3
+	SUBS $1, R5
+	BNE across
+	MOVW 40(R7), R15
+	WORD $0x4e040dee // dup v14.4s, w15
+	MOVW 44(R7), R15
+	NEG R15, R15
+	WORD $0x4e040ded // dup v13.4s, w15
+	MOVW 48(R7), R15
+	WORD $0x4e020dec // dup v12.8h, w15
+	MOVW 52(R7), R15
+	WORD $0x4e020deb // dup v11.8h, w15
+	MOVD $32, R11
+	MOVD tmp+40(FP), R2
+	MOVD dst+0(FP), R0
+	MOVD ds+8(FP), R1
+	MOVW 20(R7), R3
+	MOVW 24(R7), R13
+	MOVW 28(R7), R4
+	MOVD $8, R5
+down:
+	MOVD R2, R10
+	MOVW R3, R12
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c010 // smull v16.4s, v0.4h, v1.4h
+	WORD $0x4e618010 // smlal2 v16.4s, v0.8h, v1.8h
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c011 // smull v17.4s, v0.4h, v1.4h
+	WORD $0x4e618011 // smlal2 v17.4s, v0.8h, v1.8h
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c012 // smull v18.4s, v0.4h, v1.4h
+	WORD $0x4e618012 // smlal2 v18.4s, v0.8h, v1.8h
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c013 // smull v19.4s, v0.4h, v1.4h
+	WORD $0x4e618013 // smlal2 v19.4s, v0.8h, v1.8h
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c014 // smull v20.4s, v0.4h, v1.4h
+	WORD $0x4e618014 // smlal2 v20.4s, v0.8h, v1.8h
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c015 // smull v21.4s, v0.4h, v1.4h
+	WORD $0x4e618015 // smlal2 v21.4s, v0.8h, v1.8h
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c016 // smull v22.4s, v0.4h, v1.4h
+	WORD $0x4e618016 // smlal2 v22.4s, v0.8h, v1.8h
+	LSRW $10, R12, R14
+	LSL $4, R14
+	WORD $0x3dc00140 // ldr q0, [x10]
+	ADD R11, R10
+	WORD $0x3cee68c1 // ldr q1, [x6, x14]
+	ADDW R13, R12
+	WORD $0x0e61c017 // smull v23.4s, v0.4h, v1.4h
+	WORD $0x4e618017 // smlal2 v23.4s, v0.8h, v1.8h
+	WORD $0x4eb1be10 // addp v16.4s, v16.4s, v17.4s
+	WORD $0x4eb3be52 // addp v18.4s, v18.4s, v19.4s
+	WORD $0x4eb2be10 // addp v16.4s, v16.4s, v18.4s
+	WORD $0x4eb5be94 // addp v20.4s, v20.4s, v21.4s
+	WORD $0x4eb7bed6 // addp v22.4s, v22.4s, v23.4s
+	WORD $0x4eb6be94 // addp v20.4s, v20.4s, v22.4s
+	WORD $0x4eae8610 // add v16.4s, v16.4s, v14.4s
+	WORD $0x4eae8694 // add v20.4s, v20.4s, v14.4s
+	WORD $0x4ead4610 // sshl v16.4s, v16.4s, v13.4s
+	WORD $0x4ead4694 // sshl v20.4s, v20.4s, v13.4s
+	WORD $0x0e614a10 // sqxtn v16.4h, v16.4s
+	WORD $0x4e614a90 // sqxtn2 v16.8h, v20.4s
+	WORD $0x4e6c6610 // smax v16.8h, v16.8h, v12.8h
+	WORD $0x4e6b6e10 // smin v16.8h, v16.8h, v11.8h
+	WORD $0x3d800010 // str q16, [x0]
+	ADD R1, R0
+	ADD $2, R2
+	ADDW R4, R3
+	SUBS $1, R5
+	BNE down
+	RET
+
 // func deblockNEON(q0 *uint16, stride, size int, l *DeblockLimits) bool
 TEXT ·deblockNEON(SB), NOSPLIT, $0-33
 	MOVD q0+0(FP), R0

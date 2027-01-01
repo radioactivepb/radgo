@@ -49,6 +49,29 @@ func startServer(t *testing.T) (kill, launch func()) {
 		os.Unsetenv(k)
 	}
 	os.MkdirAll(dir+"/pulse", 0o700)
+	if kind == "pipewire" {
+		// Only the files that come with PipeWire, and none of what the
+		// machine adds in pipewire.conf.d. That can be the network's AirPlay
+		// speakers, on which a test must never play.
+		conf := filepath.Join(dir, "pipewire")
+		if err := os.Mkdir(conf, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		files, _ := filepath.Glob("/usr/share/pipewire/*.conf")
+		if len(files) == 0 {
+			t.Skip("PipeWire's own configuration is not in /usr/share/pipewire")
+		}
+		for _, f := range files {
+			b, err := os.ReadFile(f)
+			if err == nil {
+				err = os.WriteFile(filepath.Join(conf, filepath.Base(f)), b, 0o600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("PIPEWIRE_CONFIG_DIR", conf)
+	}
 	log, _ := os.Create(filepath.Join(dir, "log"))
 	t.Cleanup(func() { log.Close() })
 	t.Cleanup(func() {
@@ -68,7 +91,15 @@ func startServer(t *testing.T) (kill, launch func()) {
 	t.Cleanup(func() { kill() })
 	launch = func() {
 		if kind == "pipewire" {
-			cmd = exec.Command("dbus-run-session", "sh", "-c", "pipewire & sleep 0.5; wireplumber -c main.conf & wireplumber -c policy.conf & exec pipewire-pulse")
+			// WirePlumber 0.4 has a configuration file for each part, 0.5 a
+			// profile. The one for policy leaves real sound cards alone.
+			cmd = exec.Command("dbus-run-session", "sh", "-c", `pipewire & sleep 0.5
+if wireplumber --version | grep -q 'libwireplumber 0\.4'; then
+	wireplumber -c main.conf & wireplumber -c policy.conf &
+else
+	wireplumber -p policy &
+fi
+exec pipewire-pulse`)
 		} else {
 			cmd = exec.Command("pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1", "--use-pid-file=no", "--disable-shm=yes",
 				"-L", "module-null-sink sink_name=t1 rate=48000 format=float32le sink_properties=device.description=First",
@@ -96,6 +127,17 @@ func startServer(t *testing.T) (kill, launch func()) {
 			pactl(t, "load-module", "module-null-sink", "sink_name=t2", "rate=48000", "sink_properties=device.description=Second")
 		}
 		pactl(t, "set-default-sink", "t1")
+		// PipeWire answers before its session manager has done it.
+		for i := 0; ; i++ {
+			out, _ := exec.Command("pactl", "get-default-sink").Output()
+			if strings.TrimSpace(string(out)) == "t1" {
+				break
+			}
+			if i == 50 {
+				t.Fatalf("t1 did not become the default output: it is %q", out)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
 	}
 	launch()
 	return kill, launch

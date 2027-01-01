@@ -257,3 +257,69 @@ func TestDocumentSetEditor(t *testing.T) {
 		})
 	}
 }
+
+// RichEditor's mark follows formats as well as text, and a
+// DocumentController can follow it.
+func TestRichEditorSaved(t *testing.T) {
+	e := NewRichEditor(nil)
+	r, _ := newTestRoot(t, 300, 200, e)
+	var told []bool
+	e.WatchModified(func(m bool) { told = append(told, m) })
+	check := func(want bool) {
+		t.Helper()
+		if e.Modified() != want {
+			t.Fatalf("with %q: modified %v", e.Markdown(), !want)
+		}
+	}
+	check(false)
+	e.SetMarkdown("one two")
+	check(true)
+	e.MarkSaved()
+	check(false)
+	e.Select(0, 3)
+	e.ToggleFormat(FormatBold)
+	check(true)
+	e.Undo()
+	check(false)
+	e.Redo()
+	check(true)
+	e.Undo()
+	e.SetParagraphFormat(ParagraphFormat{Kind: BlockHeading, Level: 1})
+	check(true)
+	e.MarkSaved()
+	r.SetFocus(e.area)
+	e.Select(7, 7)
+	typeText(r, "x")
+	check(true)
+	e.Undo()
+	check(false)
+	e.SetMarkdown("**one** two") // the same text in other formats
+	check(true)
+	if want := []bool{true, false, true, false, true, false, true, false, true, false, true}; !reflect.DeepEqual(told, want) {
+		t.Errorf("told %v, want %v", told, want)
+	}
+
+	// Typed Markdown that becomes a format and goes back to text again.
+	e.SetMarkdown("")
+	e.MarkSaved()
+	typeText(r, "_a_")
+	typeText(r, "b")
+	check(true)
+	for e.CanUndo() {
+		e.Undo()
+	}
+	check(false)
+
+	c := NewDocumentController(r, &DocumentOptions{
+		Load: func(string) error { return e.SetMarkdown("# new") }, Save: func(string) error { return nil }, NoSystemRecent: true,
+	})
+	c.SetEditor(e)
+	c.OpenPath("x.md")
+	if c.Modified() {
+		t.Error("modified after loading")
+	}
+	e.Replace(0, 0, "a")
+	if !c.Modified() {
+		t.Error("an edit does not count")
+	}
+}

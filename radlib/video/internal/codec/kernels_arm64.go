@@ -104,6 +104,21 @@ func Cdef(dst []uint16, ds int, src []uint16, pos, ss, w, h int, p *CdefParams) 
 }
 
 //go:noescape
+func warpNEON(dst *uint16, ds int, src *uint16, ss int, p *WarpParams, tmp *[8][16]int16)
+
+// Warp filters the 8x8 block at dst as p says, from 15 rows of 15 samples of
+// src. Neither more is read nor written.
+func Warp(dst []uint16, ds int, src []uint16, ss int, p *WarpParams) {
+	if !p.inTable() {
+		warpGo(dst, ds, src, ss, p)
+		return
+	}
+	_, _ = dst[7*ds+7], src[14*ss+14]
+	var tmp [8][16]int16
+	warpNEON(&dst[0], 2*ds, &src[0], 2*ss, p, &tmp)
+}
+
+//go:noescape
 func packBytesNEON(dst *byte, src *uint16, n int)
 
 func PackBytes(dst []byte, src []uint16) {

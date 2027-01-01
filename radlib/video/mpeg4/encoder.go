@@ -34,6 +34,7 @@ func (e *encoder) read(s []byte) {
 		e.xvid, _ = number(s)
 	} else if s, ok := bytes.CutPrefix(s, []byte("Lavc")); ok {
 		// A number, or those of a version with dots between them.
+		e.lavc = 0 // each key frame may say it again
 		for range 3 {
 			var n int
 			n, s = number(s)

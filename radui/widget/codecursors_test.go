@@ -395,6 +395,23 @@ func TestCodeCursorsMatches(t *testing.T) {
 	}
 }
 
+// Neither search selects half of a "\r\n".
+func TestCodeCursorsMatchesCRLF(t *testing.T) {
+	for _, text := range []string{"a\rb\r\nc\rd", "a\nb\r\nc\nd"} {
+		want := []CodeSelection{{6, 7}, {1, 2}}
+		c, _, _ := newTestCode(t, text)
+		c.Select(1, 2)
+		if n := c.SelectAllMatches(); n != 2 || !slices.Equal(c.Selections(), want) {
+			t.Errorf("%q: all: %d %v", text, n, c.Selections())
+		}
+		c.Select(1, 2)
+		want = []CodeSelection{{1, 2}, {6, 7}}
+		if !c.SelectNextMatch() || c.SelectNextMatch() || !slices.Equal(c.Selections(), want) {
+			t.Errorf("%q: next: %v", text, c.Selections())
+		}
+	}
+}
+
 func TestCodeCursorsLines(t *testing.T) {
 	c, r, _ := newTestCode(t, "abcd\nx\nabcd\nabcd")
 	c.Select(3, 3)

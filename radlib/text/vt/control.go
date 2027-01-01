@@ -263,7 +263,7 @@ func (s *Screen) scrollDown(top, bot, n int) {
 
 func (s *Screen) esc(inter []byte, final byte) {
 	if len(inter) == 0 { // not a choice of character set, which is style
-		s.edit.step, s.edit.start, s.edit.back, s.edit.erased = 0, false, false, false
+		s.edit.step, s.edit.start, s.edit.back, s.edit.erased, s.edit.home = 0, false, false, false, false
 	}
 	if len(inter) > 0 {
 		switch {
@@ -469,6 +469,7 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 	if final != 'm' {
 		s.edit.step, s.edit.start = 0, false
 		s.edit.back = s.edit.back && (final == 'A' || final == 'J' || final == 'K')
+		s.bashHomes(final == 'H' && private == 0 && p.get(0, 1) == 1 && p.get(1, 1) == 1, final == 'J')
 		s.edit.erased = s.edit.erased && s.edit.back
 	}
 	if s.rep.in {

@@ -85,18 +85,18 @@ func (s *own) decode(p media.Packet) ([]*video.Frame, error) {
 }
 
 func (s *own) drain() ([]*video.Frame, error) {
-	fs, err := s.d.drain()
-	out := s.finish(fs)
-	for err != nil {
-		// What follows the damaged packet is still there.
-		more, next := s.d.drain()
-		out = append(out, s.finish(more)...)
-		if next == nil {
+	var out []*video.Frame
+	var errs error
+	for {
+		// An error comes alone, after the frames before it and before those
+		// that follow the damaged packet.
+		fs, err := s.d.drain()
+		if out = append(out, s.finish(fs)...); err == nil && len(fs) == 0 {
 			break
 		}
-		err = errors.Join(err, next)
+		errs = errors.Join(errs, err)
 	}
-	return out, errors.Join(ownError(err), s.reset())
+	return out, errors.Join(ownError(errs), s.reset())
 }
 
 func (s *own) reset() error {

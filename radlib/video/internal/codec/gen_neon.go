@@ -17,7 +17,7 @@ import (
 // to Rd, Rn and Rm in their order.
 var encodings = map[string]uint32{
 	"sub 4s": 0x6ea08400, "mul 4s": 0x4ea09c00,
-	"add 4s": 0x4ea08400, "add 8h": 0x4e608400, "sub 8h": 0x6e608400,
+	"add 4s": 0x4ea08400, "addp 4s": 0x4ea0bc00, "add 8h": 0x4e608400, "sub 8h": 0x6e608400,
 	"mul 8h": 0x4e609c00, "smull 4s": 0x0e60c000, "smull2 4s": 0x4e60c000,
 	"smlal 4s": 0x0e608000, "smlal2 4s": 0x4e608000,
 	"sshl 4s": 0x4ea04400, "ushl 8h": 0x6e604400,
@@ -292,8 +292,68 @@ func source() string {
 	p("pack:\n\t@ ldr q0, [x1]\n\t@ ldr q1, [x1, #16]\n\t@ xtn v0.8b, v0.8h\n\t@ xtn2 v0.16b, v1.8h\n\t@ str q0, [x0]\n")
 	p("\tADD $32, R1\n\tADD $16, R0\n\tSUBS $16, R2\n\tBNE pack\n\tRET\n")
 	p("\n")
+	warp(p)
+	p("\n")
 	deblock(p)
 	return b.String()
+}
+
+// warp writes the two passes of AV1's warp filter.
+func warp(p func(string, ...any)) {
+	// dot8 leaves in v16 and v20 the sums of 8 outputs, each with its own
+	// filter. The samples of output k are at x10+k*x11, its position is
+	// w12+k*w13, and x6 is the filters.
+	dot8 := func() {
+		for k := range 8 {
+			p("\tLSRW $10, R12, R14\n\tLSL $4, R14\n")
+			p("\t@ ldr q0, [x10]\n\tADD R11, R10\n")
+			p("\t@ ldr q1, [x6, x14]\n\tADDW R13, R12\n")
+			p("\t@ smull v%d.4s, v0.4h, v1.4h\n\t@ smlal2 v%d.4s, v0.8h, v1.8h\n", 16+k, 16+k)
+		}
+		for _, v := range []int{16, 20} {
+			p("\t@ addp v%d.4s, v%d.4s, v%d.4s\n", v, v, v+1)
+			p("\t@ addp v%d.4s, v%d.4s, v%d.4s\n", v+2, v+2, v+3)
+			p("\t@ addp v%d.4s, v%d.4s, v%d.4s\n", v, v, v+2)
+		}
+	}
+	// words adds v14 to the sums, shifts them by v13 and makes them the words
+	// of v16.
+	words := func() {
+		p("\t@ add v16.4s, v16.4s, v14.4s\n\t@ add v20.4s, v20.4s, v14.4s\n")
+		p("\t@ sshl v16.4s, v16.4s, v13.4s\n\t@ sshl v20.4s, v20.4s, v13.4s\n")
+		p("\t@ sqxtn v16.4h, v16.4s\n\t@ sqxtn2 v16.8h, v20.4s\n")
+	}
+	constants := func(rnd, shift int) {
+		p("\tMOVW %d(R7), R15\n\t@ dup v14.4s, w15\n", rnd)
+		p("\tMOVW %d(R7), R15\n\tNEG R15, R15\n\t@ dup v13.4s, w15\n", shift)
+	}
+	p("// func warpNEON(dst *uint16, ds int, src *uint16, ss int, p *WarpParams, tmp *[8][16]int16)\n")
+	p("TEXT ·warpNEON(SB), NOSPLIT, $0-48\n")
+	p("\tMOVD p+32(FP), R7\n\tMOVD 0(R7), R6\n")
+	constants(32, 36)
+	p("\tMOVD ss+24(FP), R11\n\tMOVD tmp+40(FP), R0\n\tMOVD src+16(FP), R2\n")
+	p("\tMOVW 8(R7), R3\n\tMOVW 12(R7), R4\n\tMOVW 16(R7), R13\n") // X, Alpha, Beta
+	p("\tMOVD $8, R5\nacross:\n")
+	// Rows 0 to 7 of a column, then rows 7 to 14.
+	p("\tMOVD R2, R10\n\tMOVW R3, R12\n")
+	dot8()
+	words()
+	p("\t@ str q16, [x0]\n")
+	p("\tSUB R11, R10\n\tSUBW R13, R12\n")
+	dot8()
+	words()
+	p("\tADD $14, R0, R1\n\t@ str q16, [x1]\n")
+	p("\tADD $32, R0\n\tADD $2, R2\n\tADDW R4, R3\n\tSUBS $1, R5\n\tBNE across\n")
+
+	constants(40, 44)
+	p("\tMOVW 48(R7), R15\n\t@ dup v12.8h, w15\n\tMOVW 52(R7), R15\n\t@ dup v11.8h, w15\n")
+	p("\tMOVD $32, R11\n\tMOVD tmp+40(FP), R2\n\tMOVD dst+0(FP), R0\n\tMOVD ds+8(FP), R1\n")
+	p("\tMOVW 20(R7), R3\n\tMOVW 24(R7), R13\n\tMOVW 28(R7), R4\n") // Y, Gamma, Delta
+	p("\tMOVD $8, R5\ndown:\n\tMOVD R2, R10\n\tMOVW R3, R12\n")
+	dot8()
+	words()
+	p("\t@ smax v16.8h, v16.8h, v12.8h\n\t@ smin v16.8h, v16.8h, v11.8h\n\t@ str q16, [x0]\n")
+	p("\tADD R1, R0\n\tADD $2, R2\n\tADDW R4, R3\n\tSUBS $1, R5\n\tBNE down\n\tRET\n")
 }
 
 // deblock writes the deblocking filter and the transposition for its vertical

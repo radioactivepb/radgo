@@ -486,6 +486,117 @@ next:
 	VZEROUPPER
 	RET
 
+// WARP_LOAD loads into the halves of Y the 8 samples and the filter of one
+// output and of the one 4 further on. SI and R10 are at their samples, R11 and
+// R12 are their positions, which go on by R13 to the next output.
+#define WARP_LOAD(SRC, SRC4, X, Y) \
+	MOVL R11, AX \
+	SHRL $10, AX \
+	SHLL $4, AX \
+	MOVL R12, BX \
+	SHRL $10, BX \
+	SHLL $4, BX \
+	VMOVDQU SRC, X \
+	VINSERTI128 $1, SRC4, Y, Y \
+	VMOVDQU (DX)(AX*1), X4 \
+	VINSERTI128 $1, (DX)(BX*1), Y4, Y4 \
+	VPMADDWD Y4, Y, Y \
+	ADDL R13, R11 \
+	ADDL R13, R12
+
+// WARP_DOT8 puts into Y0 the sums of 8 outputs, each with its own filter.
+// The samples of output k are at SI+k*R8; R9 is 3*R8 and R10 is SI+4*R8. The
+// position of output k is R11+k*R13, and R12 is that of output 4.
+#define WARP_DOT8 \
+	WARP_LOAD((SI), (R10), X0, Y0) \
+	WARP_LOAD((SI)(R8*1), (R10)(R8*1), X1, Y1) \
+	WARP_LOAD((SI)(R8*2), (R10)(R8*2), X2, Y2) \
+	WARP_LOAD((SI)(R9*1), (R10)(R9*1), X3, Y3) \
+	VPHADDD Y1, Y0, Y0 \
+	VPHADDD Y3, Y2, Y2 \
+	VPHADDD Y2, Y0, Y0
+
+// WARP_WORDS adds Y8 to the sums in Y0, shifts them by X9 and makes them the
+// words of X0.
+#define WARP_WORDS \
+	VPADDD Y8, Y0, Y0 \
+	VPSRAD X9, Y0, Y0 \
+	VEXTRACTI128 $1, Y0, X1 \
+	VPACKSSDW X1, X0, X0
+
+// func warpAVX2(dst *uint16, ds int, src *uint16, ss int, p *WarpParams, tmp *[8][16]int16)
+//
+// tmp takes what the first pass gives, a column of 15 numbers after another,
+// so that both passes are sums over numbers that follow each other.
+TEXT ·warpAVX2(SB), NOSPLIT, $0-48
+	MOVQ p+32(FP), R15
+	MOVQ 0(R15), DX // Filters
+	VPBROADCASTD 32(R15), Y8 // Round0
+	VMOVD 36(R15), X9 // Shift0
+	MOVQ ss+24(FP), R8
+	LEAQ (R8)(R8*2), R9
+	MOVQ tmp+40(FP), DI
+	XORQ CX, CX
+across:
+	// Rows 0 to 7 of column CX, then rows 7 to 14.
+	MOVQ src+16(FP), SI
+	LEAQ (SI)(CX*2), SI
+	LEAQ (SI)(R8*4), R10
+	MOVL 12(R15), R11 // Alpha
+	IMULL CX, R11
+	ADDL 8(R15), R11 // X
+	MOVL 16(R15), R13 // Beta
+	LEAL (R11)(R13*4), R12
+	WARP_DOT8
+	WARP_WORDS
+	VMOVDQU X0, (DI)
+	LEAQ (R9)(R8*4), AX
+	ADDQ AX, SI
+	ADDQ AX, R10
+	// R11 is 4 rows on, and 7 are wanted.
+	LEAL (R11)(R13*2), R11
+	ADDL R13, R11
+	LEAL (R11)(R13*4), R12
+	WARP_DOT8
+	WARP_WORDS
+	VMOVDQU X0, 14(DI)
+	ADDQ $32, DI
+	INCQ CX
+	CMPQ CX, $8
+	JNE  across
+
+	VPBROADCASTD 40(R15), Y8 // Round1
+	VMOVD 44(R15), X9 // Shift1
+	MOVL 48(R15), AX // Lo
+	SPREADW(X10, X10)
+	MOVL 52(R15), AX // Hi
+	SPREADW(X11, X11)
+	MOVQ $32, R8
+	MOVQ $96, R9
+	MOVQ dst+0(FP), DI
+	XORQ CX, CX
+down:
+	// Row CX, its 8 columns.
+	MOVQ tmp+40(FP), SI
+	LEAQ (SI)(CX*2), SI
+	LEAQ 128(SI), R10
+	MOVL 28(R15), R11 // Delta
+	IMULL CX, R11
+	ADDL 20(R15), R11 // Y
+	MOVL 24(R15), R13 // Gamma
+	LEAL (R11)(R13*4), R12
+	WARP_DOT8
+	WARP_WORDS
+	VPMAXSW X10, X0, X0
+	VPMINSW X11, X0, X0
+	VMOVDQU X0, (DI)
+	ADDQ ds+8(FP), DI
+	INCQ CX
+	CMPQ CX, $8
+	JNE  down
+	VZEROUPPER
+	RET
+
 // func packBytesAVX2(dst *byte, src *uint16, n int)
 TEXT ·packBytesAVX2(SB), NOSPLIT, $0-24
 	MOVQ dst+0(FP), DI

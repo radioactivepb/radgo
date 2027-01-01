@@ -15,6 +15,10 @@ Checked on 2027-01-01 (CT):
 - The GitHub copy failed from 2026-12-28 to 2026-12-31: a new author address
   was missing in the private mailmap. It works again. On "still in a
   commit's author" look for a new address first.
+- Go bug [golang/go#81238](https://github.com/golang/go/issues/81238): on
+  machines with AMX a nil pointer fault that is recovered can still crash the
+  program. go1.26.12 has it. Move the toolchain in go.mod once a release
+  fixes it; until then tests must not provoke such a fault.
 
 ## Older notes, not checked since
 

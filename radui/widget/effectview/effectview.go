@@ -209,6 +209,8 @@ func (v *View) Event(e widget.Event) bool {
 		v.down, took = true, true
 	case p.Kind == widget.PointerUp && p.Button == window.ButtonLeft:
 		took, v.down = v.down, false
+	case p.Kind == widget.PointerCancel:
+		v.down = false
 	}
 	v.effect.SetMouse(p.Pos.X/b.W, p.Pos.Y/b.H, v.down)
 	return took

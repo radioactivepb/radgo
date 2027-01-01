@@ -4,6 +4,7 @@ import (
 	"errors"
 	"image"
 	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -221,9 +222,13 @@ void mainImage(out vec4 c, in vec2 p) {
 	w.onCard(t, c)
 	value := func() int { return int(read(t, c).Pix[100*4*300+4*100]) }
 	before := value()
-	for range 2 {
+	// The card fails before the effect is drawn, or after.
+	for _, after := range []bool{false, false, false, true, true} {
 		w.step()
 		begin(t, c)
+		if !after {
+			c.fail(errors.New("on purpose"))
+		}
 		w.card.Draw(c, gfx.Rect{X: 10, Y: 20, W: ew, H: eh})
 		c.fail(errors.New("on purpose"))
 		if _, err := c.End(nil); err == nil {
@@ -233,6 +238,117 @@ void mainImage(out vec4 c, in vec2 p) {
 	w.draw(t, c)
 	if n := value(); n != before+1 {
 		t.Errorf("%d comes after %d", n, before)
+	}
+}
+
+// A picture that was set while the card couldn't take it comes with the next
+// frame, and one that was taken away gives its memory back.
+func TestEffectImage(t *testing.T) {
+	p := New(openPrograms(t), 1<<20)
+	defer p.Close()
+	c := newCanvas(t, p, 300, 200)
+	defer c.Close()
+	w := newTwin(t, []effect.Layer{{Source: `
+uniform sampler2D cover;
+void mainImage(out vec4 c, in vec2 p) { c = vec4(texture(cover, vec2(0.5)).rgb, 1.0); }`}})
+	show := func(level byte) {
+		t.Helper()
+		s := gfx.NewSurface(2, 2)
+		for i := range s.Pix {
+			s.Pix[i] = level
+		}
+		if err := w.card.SetImage("cover", s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	value := func() byte { return read(t, c).Pix[100*4*300+4*100] }
+	w.onCard(t, c)
+	show(100)
+	w.card.Step(time.Second / 50)
+	if w.draw(t, c); value() != 100 {
+		t.Errorf("%d, and 100 was set", value())
+	}
+	show(200)
+	w.card.Step(time.Second / 50)
+	begin(t, c)
+	c.fail(errors.New("on purpose"))
+	w.card.Draw(c, gfx.Rect{X: 10, Y: 20, W: ew, H: eh})
+	if _, err := c.End(nil); err == nil {
+		t.Fatal("no error")
+	}
+	if w.draw(t, c); value() != 200 {
+		t.Errorf("%d, and 200 was set", value())
+	}
+	n := plates(p)
+	if err := w.card.SetImage("cover", nil); err != nil {
+		t.Fatal(err)
+	}
+	w.card.Step(time.Second / 50)
+	if w.draw(t, c); value() != 0 || plates(p) != n { // one for black came
+		t.Errorf("%d without a picture, and %d pictures after %d", value(), plates(p), n)
+	}
+}
+
+// few is a card that has no more room for a while.
+type few struct {
+	device.Device
+	full atomic.Bool
+}
+
+func (d *few) NewTexture(f device.Format, w, h int, target bool) (device.Texture, error) {
+	if d.full.Load() && f == device.RGBA16F {
+		return nil, errors.New("no memory")
+	}
+	return d.Device.NewTexture(f, w, h, target)
+}
+
+// If the card has no room when it is to take over, the processor goes on with
+// its own pictures.
+func TestEffectNoRoom(t *testing.T) {
+	d := openPrograms(t).(*noRead)
+	scarce := &few{Device: d.Device}
+	scarce.full.Store(true)
+	d.Device = scarce
+	p := New(d, 1<<20)
+	defer p.Close()
+	c := newCanvas(t, p, 300, 200)
+	defer c.Close()
+	w := newTwin(t, feedback)
+	// Until well after the card could have begun.
+	ready := func() bool {
+		if !p.Ready() {
+			return false
+		}
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		for m := range p.programs.all {
+			if !m.done {
+				return false
+			}
+		}
+		return true
+	}
+	for left := 20; left > 0; {
+		w.step()
+		w.draw(t, c)
+		w.compare(t, c, 1)
+		if ready() {
+			left--
+		}
+	}
+	if n := plates(p); n != 0 {
+		t.Errorf("%d pictures are left on the card", n)
+	}
+}
+
+// A picture that is larger than the card takes is refused without giving up
+// everything else for it.
+func TestEffectTooLarge(t *testing.T) {
+	d := openPrograms(t)
+	p := New(d, 1<<20)
+	defer p.Close()
+	if _, err := p.NewPicture(d.Info().MaxTexture+1, 1, shade.Bytes); err == nil {
+		t.Error("the card takes it")
 	}
 }
 

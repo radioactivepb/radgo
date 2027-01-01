@@ -236,3 +236,22 @@ func BenchmarkDeinterlace(b *testing.B) {
 		})
 	}
 }
+
+// A made-up row can come out far above white. It stays white then.
+func TestDeinterlaceAboveWhite(t *testing.T) {
+	for _, format := range []Format{Gray, P010, GrayP10, GrayP12} {
+		f := flat(t, format, 8, 16, 0, 0, 0)
+		if format == P010 {
+			f = flat(t, format, 8, 16, 0, 128, 128)
+		}
+		f.Interlaced, f.TopFirst = true, true
+		for _, y := range []int{6, 7, 8} {
+			for x := range 8 {
+				set(f, 0, x, y, 1<<format.Bits()-1)
+			}
+		}
+		if got := drawn(f).Pix[7*4*8]; got != 255 {
+			t.Errorf("%v: %d", format, got)
+		}
+	}
+}

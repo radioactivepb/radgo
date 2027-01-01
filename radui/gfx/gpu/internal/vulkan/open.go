@@ -565,6 +565,9 @@ func (d *Device) end() {
 
 var errClosed = errors.New("the device is closed")
 
+// Lose makes the device lost, as when the driver crashes. It is for tests.
+func (d *Device) Lose(err error) { d.fail(err) }
+
 // Close ends the helper process, and with it all that the driver holds. It
 // cuts off a call that is running.
 func (d *Device) Close() {

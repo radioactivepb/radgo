@@ -30,11 +30,6 @@ before acting.
 
 - Never confirmed on real machines, open in the old trackers: radlib #563,
   #564; radui #322, #324, #326.
-- Noted, not filed: the debouncer reports a temp-file save to a new path as
-  Write (documented); radlib #569 turns a swap via a temp name into two
-  Creates; Unity backend with two Entries and one DesktopID; media/tags does
-  not update saio/iloc and Ogg Skeleton offsets when data moves. Also DocView
-  pinch and X11 touch.
-- The bench job no longer pushes to `bench-data` (#791).
+- Noted, not filed: touch under X11 is not handled.
 - Some review reports may exist only in the old project folder, not under
   `archive/reviews/`.

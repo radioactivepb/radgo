@@ -126,6 +126,9 @@ var errBlock = errors.New("broken block")
 // when check is set.
 func parts(block []byte, check bool, f func(id byte, data []byte) error) error {
 	checked := false
+	// A block may hold any number of checksums, each over all that is in
+	// front of it, so the sum is kept from one to the next.
+	sum, summed := uint32(math.MaxUint32), 0
 	for at := headerSize; at < len(block); {
 		if len(block)-at < 2 {
 			return errBlock
@@ -154,13 +157,11 @@ func parts(block []byte, check bool, f func(id byte, data []byte) error) error {
 			if id&idOddSize != 0 || size != 2 && size != 4 {
 				return errBlock
 			}
-			sum := uint32(math.MaxUint32)
-			for b := block[:start&^1]; len(b) > 0; b = b[2:] {
-				sum = sum*3 + uint32(b[0]) + uint32(b[1])<<8
+			for ; summed < start&^1; summed += 2 {
+				sum = sum*3 + uint32(block[summed]) + uint32(block[summed+1])<<8
 			}
 			if size == 2 {
-				sum = (sum ^ sum>>16) & 0xffff
-				if sum != uint32(binary.LittleEndian.Uint16(data)) {
+				if (sum^sum>>16)&0xffff != uint32(binary.LittleEndian.Uint16(data)) {
 					return errBlock
 				}
 			} else if sum != binary.LittleEndian.Uint32(data) {

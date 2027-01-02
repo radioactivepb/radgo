@@ -247,6 +247,63 @@ func TestCaptionEditing(t *testing.T) {
 	check(t, "CC2", of(screens, subtitle.CC2), []string{"two"})
 }
 
+// userData makes an MPEG picture whose byte pairs, of the first field, all
+// have its time.
+func userData(pairs ...string) []byte {
+	var cc []byte
+	for _, p := range pairs {
+		for i := 0; i < len(p); i += 2 {
+			b := []byte{p[i], 0}
+			if i+1 < len(p) {
+				b[1] = p[i+1]
+			}
+			cc = append(cc, 0xfc, odd(b[0]), odd(b[1]))
+		}
+	}
+	return append([]byte{0, 0, 1, 0xb2, 'G', 'A', '9', '4', 3, 0x40 | byte(len(cc)/3), 0xff}, cc...)
+}
+
+// A preamble for a row that a roll-up's window does not fit under moves the
+// window down; the carriage return after it once ended the program.
+func TestCaptionRollUpAtTheTop(t *testing.T) {
+	const ru4, first, cr = "\x14\x27", "\x11\x40", "\x14\x2d"
+	screens := shown(t, media.CodecCEA608, cdat(ru4, first, cr), cdat("AB", cr, "CD "))
+	check(t, "CC1", of(screens, subtitle.CC1), []string{"AB", "AB\nCD"})
+}
+
+// A channel gives one screen for a time, however often the pairs of that time
+// change it: a packet of CEA-708 could otherwise ask for thousands of screens.
+func TestCaptionsOfOneTime(t *testing.T) {
+	// In 608, words that are shown and erased in the same picture are not
+	// seen.
+	screens := shown(t, media.CodecMPEG2,
+		userData(rcl, "no", eoc, edm),
+		userData(rcl, "gone", eoc, edm, rcl, "one", eoc),
+	)
+	check(t, "CC1", of(screens, subtitle.CC1), []string{"one"})
+
+	// In 708, a window that is shown, hidden and shown again.
+	block := []byte{0x98, 0x38, 0x46, 0x69, 0x71, 0x1f, 0x09, 'H', 'i', 0x8b, 0x01, 0x8b, 0x01}
+	packet := append([]byte{0, 1<<5 | byte(len(block))}, block...)
+	if len(packet)%2 != 0 {
+		packet = append(packet, 0)
+	}
+	packet[0] = byte(len(packet) / 2)
+	data := []byte{0, 0, 1, 0xb2, 'G', 'A', '9', '4', 3, 0x40 | byte(len(packet)/2), 0xff}
+	for i := 0; i < len(packet); i += 2 {
+		kind := byte(0xfe)
+		if i == 0 {
+			kind = 0xff
+		}
+		data = append(data, kind, packet[i], packet[i+1])
+	}
+	screens = shown(t, media.CodecMPEG2, data)
+	check(t, "service 1", of(screens, subtitle.CaptionService(1)), []string{"Hi"})
+	if len(screens) != 1 {
+		t.Errorf("%d screens for one time", len(screens))
+	}
+}
+
 func TestCaptionDistributionPacket(t *testing.T) {
 	// A DTVCC packet of service 1: a window, text, and show it.
 	block := []byte{0x98, 0x38, 0x46, 0x69, 0x71, 0x1f, 0x09, 'H', 'i', ' ', 0x10, 0x3f, 0x89, 0x01}
@@ -330,6 +387,7 @@ func FuzzCaptions(f *testing.F) {
 	f.Add(uint8(2), []byte("\x00\x00\x01\xb2GA94\x03\x42\xff\xfc\x94\x2c\xff\x03\x22\xfe\x98\x38"), []byte("\x00\x00\x01\xb2CC\x01\xf8\x82\xff\x94\x2c"))
 	f.Add(uint8(3), []byte("\x00\x00\x00\x16\x06\x04\x11\xb5\x00\x31GA94\x03\x41\xff\xfc\x94\x2c\xff\x80"), []byte{0, 0, 1, 6, 4, 0xff, 0xff})
 	f.Add(uint8(4), []byte("\x00\x00\x00\x17\x4e\x01\x04\x11\xb5\x00\x31GA94\x03\x41\xff\xfd\x15\x29\xff\x80"), []byte{})
+	f.Add(uint8(0), cdat("\x14\x27", "\x11\x40", "\x14\x2d"), cdat("ab ", "\x14\x2d"))
 	f.Fuzz(func(t *testing.T, codec uint8, a, b []byte) {
 		d, err := subtitle.NewCaptionDecoder(media.Track{Codec: fuzzCodecs[int(codec)%len(fuzzCodecs)], Timescale: 1000, Width: 640, Height: 480})
 		if err != nil {

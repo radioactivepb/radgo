@@ -677,7 +677,7 @@ func writeTransforms() {
 	}
 	fmt.Fprintf(&data, "GLOBL const<>(SB), RODATA|NOPTR, $%d\n\n", 4*len(constants))
 	text := strings.TrimSuffix(head+data.String()+amd.String(), "\n")
-	if err := os.WriteFile("transforms_amd64.s", []byte(text), 0o666); err != nil {
+	if err := os.WriteFile(out("transforms_amd64.s"), []byte(text), 0o666); err != nil {
 		panic(err)
 	}
 	writeNEON("transforms_arm64.s", strings.TrimSuffix(head+arm.String(), "\n"))

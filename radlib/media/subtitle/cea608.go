@@ -187,6 +187,8 @@ func (c *channel608) control(b1, b2 byte, at time.Duration) {
 	case b2 >= 0x40: // preamble address code: row, and indent or style
 		row := pacRows[b1&7][b2>>5&1]
 		if c.mode == rollUp {
+			// The window does not go past the top of the screen.
+			row = max(row, c.roll-1)
 			c.move(row)
 		}
 		c.row, c.col = row, 0
@@ -261,9 +263,9 @@ func (c *channel608) command(b byte, at time.Duration) {
 	}
 }
 
-// move brings the lines of a roll-up to a new base row.
+// move brings the lines of a roll-up to a new base row, which has room for
+// the window above it.
 func (c *channel608) move(row int) {
-	row = max(row, c.roll-1)
 	if row == c.row {
 		return
 	}

@@ -1174,7 +1174,7 @@ func (s *Screen) rowBreak() {
 	if s.cur.x != 0 || s.top > 0 || s.bot < s.rows-1 || s.margined() || !s.atReadline() || !s.inEdit(e.at) {
 		return
 	}
-	if e.full && s.cur.y > 0 && e.at == here-1 {
+	if e.full && s.cur.y > 0 && e.at == here-1 && s.rowCols(s.cur.y-1) == s.cols && s.rowCols(s.cur.y) == s.cols {
 		s.buf.lines[s.cur.y-1][s.cols-1].Wrapped = true
 	}
 	e.to.Line = max(e.to.Line, here)

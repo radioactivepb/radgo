@@ -90,8 +90,12 @@ func (s *Screen) clearForRect(y, left, right int) {
 
 func (s *Screen) fillRect(r rect, c Cell) {
 	for y := r.top; y <= r.bot; y++ {
-		s.clearForRect(y, r.left, r.right)
-		fillCells(s.buf.lines[y][r.left:r.right+1], c)
+		right := min(r.right, s.rowCols(y)-1)
+		if r.left > right {
+			continue
+		}
+		s.clearForRect(y, r.left, right)
+		fillCells(s.buf.lines[y][r.left:right+1], c)
 	}
 }
 
@@ -99,7 +103,7 @@ func (s *Screen) fillRect(r rect, c Cell) {
 // blanks, which keep their colours and attributes.
 func (s *Screen) wipeRect(r rect) {
 	for y := r.top; y <= r.bot; y++ {
-		for x := r.left; x <= r.right; x++ {
+		for x := r.left; x <= min(r.right, s.rowCols(y)-1); x++ {
 			if st := s.buf.lines[y][x].Style; st.Attr&AttrProtected == 0 {
 				s.setCell(x, y, Cell{Rune: ' ', Width: 1, Style: st})
 			}
@@ -126,9 +130,14 @@ func (s *Screen) copyRect(from rect, p *params) {
 			cells = append(cells, c)
 		}
 	}
+	full := w
 	for i := range h {
-		s.clearForRect(top+i, left, left+w-1)
-		copy(s.buf.lines[top+i][left:left+w], cells[i*w:])
+		if w := min(w, s.rowCols(top+i)-left); w > 0 {
+			s.clearForRect(top+i, left, left+w-1)
+			line := s.buf.lines[top+i]
+			copy(line[left:left+w], cells[i*full:])
+			s.fixWideEdge(line[:left+w])
+		}
 	}
 }
 
@@ -172,11 +181,14 @@ func (s *Screen) changeRect(r rect, p *params, reverse bool) {
 			}
 		}
 		line := s.buf.lines[y]
+		if right = min(right, s.rowCols(y)-1); left > right {
+			continue
+		}
 		// A wide character goes by its first half.
 		if line[left].Width == 0 && left > 0 {
 			left++
 		}
-		if line[right].Width == 2 && right+1 < s.cols {
+		if line[right].Width == 2 && right+1 < s.rowCols(y) {
 			right++
 		}
 		for x := left; x <= right; x++ {

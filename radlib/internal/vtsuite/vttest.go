@@ -110,7 +110,7 @@ func vttestAt(program string, path []int) (pages []vtPage, choices int) {
 		return nil, 0
 	}
 	defer func() { cmd.Process.Kill(); p.Close(); cmd.Wait() }()
-	s := vt.NewScreen(80, 24, &vt.Options{OnReply: func(b []byte) { p.Write(b) }})
+	s := vt.NewScreen(80, 24, &vt.Options{LineSizes: true, OnReply: func(b []byte) { p.Write(b) }})
 	read := make(chan []byte, 100)
 	go func() {
 		buf := make([]byte, 65536)

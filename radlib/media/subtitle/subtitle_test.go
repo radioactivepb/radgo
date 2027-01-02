@@ -293,6 +293,7 @@ func FuzzParse(f *testing.F) {
 	f.Add([]byte("1\n00:00:01,000 --> 00:00:02,000\n<i>a</i> {\\an8}<font color=red>b\n"))
 	f.Add([]byte("WEBVTT\n\nx\n00:01.000 --> 00:02.000 line:-2 position:3%\n<c.red>a&amp;</c><ruby>b<rt>c</ruby>\n"))
 	f.Add([]byte(script))
+	f.Add([]byte("[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\pos(1,2)\\p1}m 0 0 l 9 0 9 9"))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		s, err := ParseOptions(strings.NewReader(string(data)), &ReadOptions{MaxBytes: 1 << 20, MaxCues: 1000})
 		if err != nil {
@@ -309,7 +310,7 @@ func FuzzParse(f *testing.F) {
 
 func checkCue(t *testing.T, c Cue) {
 	t.Helper()
-	if c.Text == "" || c.End <= c.Start || c.Align < 1 || c.Align > 9 {
+	if c.Text == "" && !c.drawn() || c.End <= c.Start || c.Align < 1 || c.Align > 9 {
 		t.Fatalf("bad cue %+v", c)
 	}
 	if c.Runs == nil {

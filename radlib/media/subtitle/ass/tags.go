@@ -341,9 +341,10 @@ func (s *state) tag(name string, a *args, k float64) {
 		above(&s.blur, 0)
 		s.blur = min(s.blur, blurMax)
 	case "be":
-		s.be = 0
 		if has {
 			s.be = min(max(toInt(mix(float(arg), float64(s.be), k)+0.5), 0), beMax)
+		} else {
+			s.be = 0
 		}
 	case "fscx", "fscy":
 		v, std := &s.scaleX, st.scaleX

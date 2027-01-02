@@ -729,7 +729,7 @@ func TestDamageHistoryEdits(t *testing.T) {
 	s.SetShell(vt.ShellZsh)
 	prompt := "\r\ntop of the prompt\r\nmiddle\r\nlower\r\n> "
 	c.write([]byte("one\r\ntwo\r\nthree\r\n\r\x1b[J" + prompt + "\x1b[?2004h"))
-	c.write([]byte("\r\x1b[Kjob says hello\r\nand more\r\n" + prompt))
+	c.write([]byte("\r\x1b[Kjob says hello\r\nand more\r\n\r\x1b[J" + prompt)) // zsh erases before it draws anew
 	redraw := "\r\nanother prompt\r\nin rows\r\nof its own\r\n> "
 	edits := 0
 	for _, p := range []string{"", "\r\r\x1b[A\x1b[A\x1b[J", redraw, "\r\nafter\r\n", "1\r\n2\r\n3\r\n"} {

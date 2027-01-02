@@ -272,6 +272,7 @@ type promptDraw struct {
 	// The width of the grid then, and the width the pty had, which is the
 	// one the shell drew it for.
 	cols, forCols int
+	told          int // the latter as it was then: a Resize changes forCols
 	turn          rowTurn
 	// moved: more line breaks have come since (lfs) than the drawing
 	// has itself (own). bash draws its line without one. zsh ends each
@@ -455,7 +456,7 @@ func (s *Screen) promptStarts(partial bool) {
 // promptDrawn notes the width that the shell starts to draw for.
 func (s *Screen) promptDrawn() {
 	p := &s.prompt
-	p.cols, p.forCols, p.turn.set = s.cols, s.cols, false
+	p.cols, p.forCols, p.told, p.turn.set = s.cols, s.cols, s.ptyCols, false
 	if s.ptyCols > 0 {
 		p.forCols = s.ptyCols
 	}
@@ -598,6 +599,12 @@ func (s *Screen) promptBound() int {
 			top = int(r)
 		}
 	}
+	if e, p := &s.edit, &s.prompt; (e.answers || e.erased || s.pend.armed) && p.moved && s.shell == ShellBash && s.atReadline() {
+		// The lines that a job has printed below bash's drawing are not its own.
+		if r := p.after.Line - s.hist.total; r > int64(top) && r <= int64(s.cur.y) {
+			top = int(r)
+		}
+	}
 	return top
 }
 
@@ -678,6 +685,11 @@ type editRows struct {
 	step uint8
 	at   int64
 	full bool
+	// chain is how many such breaks promptDraw.breaks has counted since the last
+	// text, and text whether a single CR from behind that, on a row that was not
+	// full, began them: see notBreak.
+	chain int
+	text  bool
 	// start: the shell has erased a row from column 0, above or below the
 	// rows known, and will start its drawing there if it prints now.
 	start bool
@@ -701,6 +713,9 @@ type editRows struct {
 	// was a single row, as readline does. zsh erases the rest of the screen,
 	// and counts the rows above the one it draws on.
 	due, answers, byRow bool
+	// below: with answers, zsh has been sent down below a job's lines to draw. It
+	// counts no row above that then. See belowJob.
+	below bool
 	// line is where the line bash draws starts, and rows how many bash counts
 	// from there, 0 when that isn't known or something has been printed since:
 	// see countLine. That was when Screen.writes was counted.
@@ -741,17 +756,34 @@ func (s *Screen) breakStep(b byte) {
 	switch {
 	case b == '\r' && k == 0:
 		e.step, e.full, e.at = 1, s.cur.wrapNext, s.hist.total+int64(s.cur.y)
+		e.chain, e.text = 0, s.cur.x > 0 && !e.full
 	case b == '\r' && k == 2:
-		if e.step = 3; s.atReadline() && s.inEdit(e.at) {
+		if e.step = 3; s.shell != ShellZsh && s.atReadline() && s.inEdit(e.at) {
 			s.prompt.breaks++
 			s.prompt.after = s.prompt.before // it was readline's own
+			e.chain++
 		}
 	case b == '\r':
+		e.text = e.text && k != 1
 	case b == '\n' && (k == 1 || k == 3):
 		e.step, e.start = 2, false
 	case b == 0 || b == 0x07 || b == 0x0e || b == 0x0f: // no move
 	default:
 		e.step, e.start = 0, false
+	}
+}
+
+// notBreak is called at an erase to the end of the row right after what breakStep
+// took for readline's line breaks. bash draws its line again with a CR and such an
+// erase, and after the line break of a job that looks the same. Then the rows
+// above are not all bash's. (bash goes on from a full row with a line break of its
+// own. And when its cursor is in the line, it first goes down with some, but it
+// sends a CR before those.)
+func (s *Screen) notBreak() {
+	e, p := &s.edit, &s.prompt
+	if e.text && e.chain > 0 && p.moved && s.shell == ShellBash && (e.due || s.pend.set) {
+		p.breaks -= e.chain
+		p.after.Line = s.hist.total + int64(s.cur.y)
 	}
 }
 
@@ -791,7 +823,7 @@ func (s *Screen) editDraws() {
 			s.settleCleared(0) // as at any other one: see execute
 		}
 	}
-	e.step, e.start, e.due, e.answers, e.byRow, e.back, e.erased, e.home = 0, false, false, false, false, false, false, false
+	e.step, e.start, e.due, e.answers, e.byRow, e.below, e.back, e.erased, e.home = 0, false, false, false, false, false, false, false, false
 }
 
 // lineMost is more rows than a typed line has.
@@ -1115,23 +1147,24 @@ func (s *Screen) restoreCut() {
 	if st == nil || st.at < s.FirstLine() || s.hist.limit < len(st.rows)+s.rows { // see reflow
 		return
 	}
+	lines := s.edit.byRow || s.edit.below
 	n, end := 0, 0
 	for ; n < len(st.rows) && st.at+int64(n) < total+int64(s.cur.y); n++ {
 		row, l := s.AbsLine(st.at+int64(n)), st.rows[n]
 		if !cutOf(row, l) {
 			break // written over since
 		}
-		if cutLoses(l, len(row)) || s.edit.byRow && wrappedLine(l) && len(l) < len(row) {
+		if cutLoses(l, len(row)) || lines && wrappedLine(l) && len(l) < len(row) {
 			end = n + 1
 		}
 	}
 	if end == 0 {
 		return
 	}
-	for s.edit.byRow && end < n && wrappedLine(st.rows[end-1]) {
+	for lines && end < n && wrappedLine(st.rows[end-1]) {
 		end++ // the rest of that line
 	}
-	s.replaceRows(st.at, st.at+int64(end), st.rows[:end], !s.edit.byRow)
+	s.replaceRows(st.at, st.at+int64(end), st.rows[:end], !lines)
 }
 
 // atReadline reports whether what comes now can be a line editor's: with

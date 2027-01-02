@@ -1,0 +1,69 @@
+write "\x1b[1m\x1b[7m#\x1b[27m\x1b[1m\x1b[0m                                                           \r \r\r\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux:~/some/long/directory/name/for/wrapping % \x1b[K\x1b[?2004hs\bseq 10 \r\x1b[K \r 29 | sed 's/.*/line & of the output/'\x1b[?2004l\r\r\nline 10 of the output\r\nline 11 of the output\r\nline 12 of the output\r\nline 13 of the output\r\nline 14 of the output\r\nline 15 of the output\r\nline 16 of the output\r\nline 17 of the output\r\nline 18 of the output\r\nline 19 of the output\r\nline 20 of the output\r\nline 21 of the output\r\nline 22 of the output\r\nline 23 of the output\r\nline 24 of the output\r\nline 25 of the output\r\nline 26 of the output\r\nline 27 of the output\r\nline 28 of the output\r\nline 29 of the output\r\n\x1b[1m\x1b[7m#\x1b[27m\x1b[1m\x1b[0m                                                           \r \r\r\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux:~/some/long/directory/name/for/wrapping % \x1b[K\x1b[?2004h"
+resize 56 14
+write "(\b(for i \r\x1b[K "
+write "\r i"
+write "n $(s"
+write "eq 101 1"
+write "20); "
+write "d"
+write "o "
+write "sle"
+write "e"
+write "p"
+write " 0.1; "
+write "ech"
+write "o JOB$i"
+write "; done) &\x1b[?2004l\r\r\n"
+write "[1] 19527\r\n"
+write "\x1b[1m\x1b[7m#\x1b[27m\x1b[1m\x1b[0m                                                           \r \r"
+write "\r\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux:~/some/long/directory/name/for/wrapping % \x1b[K"
+write "\x1b[?2004h"
+resize 52 13
+write "JOB101\r\n"
+resize 47 12
+pty 47 12
+write "\r\r\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux:~/some/long/directory/name/for/wrapping % "
+pty 47 12
+resize 43 11
+write "JOB102\r\n"
+pty 43 11
+write "\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux:~/some/long/directory/name/for/wrapping % "
+resize 38 10
+resize 34 9
+write "JOB103\r\n"
+pty 34 9
+write "\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux:~/some/long/directory/name/for/wrapping % "
+resize 29 8
+resize 25 7
+write "JOB104\r\n"
+pty 25 7
+write "\r\r\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux:~/some/long/directory/name/for/wrapping % "
+resize 20 6
+write "JOB105\r\n"
+resize 22 6
+resize 24 6
+resize 26 5
+resize 28 5
+resize 30 5
+resize 33 4
+resize 35 4
+resize 37 4
+resize 39 3
+resize 41 3
+write "JOB106\r\n"
+resize 43 3
+resize 46 2
+resize 100 14
+pty 100 14
+write "\r\r\x1b[A\x1b[A\x1b[0m\x1b[27m\x1b[24m\x1b[Jalice@linux:~/some/long/directory/name/for/wrapping % "
+write "JOB107\r\n"
+write "JOB108\r\n"
+write "JOB109\r\n"
+write "JOB110\r\n"
+write "JOB111\r\n"
+write "JOB112\r\n"
+write "JOB113\r\n"
+write "JOB114\r\n"
+write "JOB115\r\n"
+write "JOB116\r\n"
+write "JOB117\r\n"

@@ -479,7 +479,7 @@ func (s *Screen) moveTo(x, y int) {
 
 func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 	s.settle()
-	afterCRLF := s.edit.step == 2
+	afterCRLF, afterBreak := s.edit.step == 2, s.edit.step == 3
 	if final != 'm' {
 		s.edit.step, s.edit.start = 0, false
 		s.edit.back = s.edit.back && (final == 'A' || final == 'J' || final == 'K')
@@ -709,6 +709,9 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		}
 	case 'K':
 		if s.edit.back && p.get(0, 0) == 0 {
+			if afterBreak {
+				s.notBreak()
+			}
 			s.bashErases()
 		}
 		s.eraseLine(p.get(0, 0))
@@ -1135,6 +1138,7 @@ func (s *Screen) eraseDisplay(mode int) {
 			s.dropUnreached()
 			s.backToEndMark()
 			s.backToPrompt()
+			s.belowJob()
 			s.zshAgain()
 			s.redrawStarts(redrawErasesScreen)
 			s.redrawStarts(redrawErases)

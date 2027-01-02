@@ -25,6 +25,10 @@ See the [release notes](release/v1.6.0-notes.md).
 - text/vt: lines that a background job prints while the window is dragged stay when bash or zsh is at its prompt. Most were lost (#839).
 - text/vt (Experimental): RowOrder.FromRight says that a row's paragraph goes from right to left.
 - font/shape (Experimental): Joins says whether two letters are joined side by side, as Arabic ones are.
+- media/hls (Experimental, breaking): live streams seek within what the server still lists (Reader.Window, Begin), and Interrupt ends a wait. The times of a live stream count from the oldest segment listed when it was opened.
+- media/audio/dsp (Experimental): NewPCM16 gives a source as 16 bit samples, as net/airplay takes them.
+- media (Experimental): CodecSpeex and CodecWavPack. media/matroska calls WavPack tracks "wavpack"; 1.5.0 said "A_WAVPACK4".
+- media/matroska: MPEG-4 video from AVI files is written with the times of showing. The Writer holds a picture until it knows its time.
 
 ### RadUI
 

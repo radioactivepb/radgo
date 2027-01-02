@@ -304,6 +304,10 @@ func measuredUnder(w Widget) float64 {
 		}
 	case *SpinBox:
 		m = &w.vmsg
+	case *DateField: // the field inside shows it
+		m = &w.field.vmsg
+	case *ComboBox:
+		m = &w.field.vmsg
 	case fieldMessager:
 		m = w.fieldMessage()
 	}

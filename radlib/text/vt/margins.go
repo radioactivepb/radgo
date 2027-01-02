@@ -15,21 +15,19 @@ func (s *Screen) inColumns() bool { return s.cur.x >= s.left && s.cur.x <= s.rig
 // margin, or the last one when the cursor is past it already. In a wide line
 // (there are no margins then) it is the middle.
 func (s *Screen) edge() int {
-	if s.sized.any {
-		return s.sizedEdge()
+	if s.sized.any || s.cur.x > s.right {
+		return s.otherEdge()
 	}
-	if s.cur.x <= s.right {
-		return s.right
-	}
-	return s.cols - 1
+	return s.right
 }
 
-// sizedEdge is edge when there can be wide lines.
-func (s *Screen) sizedEdge() int {
-	if lineSize(s.buf.lines[s.cur.y]) != LineNormal {
+// otherEdge is edge where that is not simply the right margin. (Apart from it
+// so that edge is inlined.)
+func (s *Screen) otherEdge() int {
+	switch {
+	case s.rowCols(s.cur.y) < s.cols:
 		return s.cols/2 - 1
-	}
-	if s.cur.x <= s.right {
+	case s.cur.x <= s.right:
 		return s.right
 	}
 	return s.cols - 1

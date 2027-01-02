@@ -12,8 +12,10 @@ func (s *Screen) collectRefs() {
 	usedC := make([]bool, len(ct.text))
 	usedL := make([]bool, len(lt.keys))
 	usedS := make([]bool, len(s.sized.keys))
+	sized := false // also by lines of double width, which the table doesn't have
 	markRune := func(r rune) {
 		if isSized(r) {
+			sized = true
 			if id, _, _ := sizedAt(r); id < len(usedS) {
 				usedS[id] = true
 			}
@@ -67,6 +69,7 @@ func (s *Screen) collectRefs() {
 	}
 
 	s.sized.collect(usedS)
+	s.sized.any = s.sized.any || sized
 
 	ct.free = ct.free[:0]
 	for i, u := range usedC {

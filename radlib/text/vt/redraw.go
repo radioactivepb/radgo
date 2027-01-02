@@ -707,7 +707,7 @@ func (s *Screen) redrawResize() {
 func squeezed(b []rune, rows ...[]Cell) []rune {
 	for _, l := range rows {
 		for _, c := range l {
-			if c.Width != 0 && c.Rune != 0 && c.Rune != ' ' {
+			if textCell(c) {
 				b = append(b, c.Rune)
 			}
 		}

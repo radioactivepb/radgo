@@ -14,13 +14,7 @@ import (
 // scrolling, erasing and SGR.
 
 func (s *Screen) execute(b byte) {
-	s.control(b)
-	if s.sized.any {
-		s.settleX()
-	}
-}
-
-func (s *Screen) control(b byte) {
+	s.settle()
 	s.gb = segment.GraphemePlain // a control ends the cluster before it
 	if b == '\r' {
 		s.rowTurns()
@@ -277,13 +271,7 @@ func (s *Screen) scrollDown(top, bot, n int) {
 }
 
 func (s *Screen) esc(inter []byte, final byte) {
-	s.escape(inter, final)
-	if s.sized.any {
-		s.settleX()
-	}
-}
-
-func (s *Screen) escape(inter []byte, final byte) {
+	s.settle()
 	if len(inter) == 0 { // not a choice of character set, which is style
 		s.edit.step, s.edit.start, s.edit.back, s.edit.erased, s.edit.home = 0, false, false, false, false
 	}
@@ -406,6 +394,7 @@ func cleanTitle(b []byte) string {
 }
 
 func (s *Screen) osc(data []byte) {
+	s.settle()
 	// OSC Ps ; Pt
 	i := 0
 	for i < len(data) && data[i] != ';' {
@@ -489,13 +478,7 @@ func (s *Screen) moveTo(x, y int) {
 }
 
 func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
-	s.sequence(p, inter, private, final)
-	if s.sized.any {
-		s.settleX()
-	}
-}
-
-func (s *Screen) sequence(p *params, inter []byte, private byte, final byte) {
+	s.settle()
 	afterCRLF := s.edit.step == 2
 	if final != 'm' {
 		s.edit.step, s.edit.start = 0, false

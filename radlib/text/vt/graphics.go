@@ -815,6 +815,7 @@ func (s *Screen) apcDropped(head []byte) {
 
 // apc handles an APC string; only kitty graphics (starting with G) is known.
 func (s *Screen) apc(data []byte) {
+	s.settle()
 	c, payload := cutKitty(data)
 	if c == nil || s.noPictures {
 		s.unknown()

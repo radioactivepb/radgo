@@ -1515,22 +1515,13 @@ func (s *Screen) OutputAt(n int64) (a, b Pos, ok bool) {
 		return Pos{}, Pos{}, false
 	}
 	// Trailing blank lines (before the next prompt) aren't output.
-	for b.Line > a.Line && emptyLine(s.AbsLine(b.Line)) {
+	for b.Line > a.Line && blankText(s.AbsLine(b.Line)) {
 		b = Pos{Line: b.Line - 1, Col: s.cols - 1}
 	}
-	if b.Less(a) || emptyLine(s.AbsLine(a.Line)) && a.Line == b.Line {
+	if b.Less(a) || blankText(s.AbsLine(a.Line)) && a.Line == b.Line {
 		return Pos{}, Pos{}, false
 	}
 	return a, b, true
-}
-
-func emptyLine(l []Cell) bool {
-	for _, c := range l {
-		if c.Rune != 0 && c.Rune != ' ' {
-			return false
-		}
-	}
-	return true
 }
 
 // InputStart is where typing starts at the prompt the shell shows now

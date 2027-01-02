@@ -18,6 +18,8 @@ import (
 const (
 	maxCues     = 1 << 17
 	maxCueBytes = 64 << 20
+	cueBytes    = 200 // what one takes besides its text
+	runBytes    = 100 // and each of its styled pieces
 	// What is shown at a moment is laid out and drawn, so a file must not have
 	// thousands there. Subtitles have two or three, karaoke and signs some
 	// dozens.
@@ -43,6 +45,7 @@ type textTrack struct {
 	err     error             // why there is no decoder
 	seen    map[place]struct{}
 	cues    []subtitle.Cue // by Start
+	late    []subtitle.Cue // not in cues yet: they came after later ones
 	length  time.Duration  // of the longest
 }
 
@@ -91,18 +94,54 @@ func (x *texts) put(p media.Packet) bool {
 	for _, c := range cues {
 		t.add(c)
 		x.cues++
-		x.bytes += len(c.Text)
+		x.bytes += size(c)
 	}
 	return len(cues) > 0
 }
 
-func (t *textTrack) add(c subtitle.Cue) {
-	i := len(t.cues)
-	if i > 0 && t.cues[i-1].Start > c.Start {
-		i = sort.Search(i, func(i int) bool { return t.cues[i].Start > c.Start })
+// size is about what a cue takes.
+func size(c subtitle.Cue) int {
+	n := cueBytes + len(c.Text) // the runs are parts of it
+	font := ""
+	for _, r := range c.Runs {
+		n += runBytes
+		if r.Font != font {
+			font = r.Font
+			n += len(font)
+		}
 	}
-	t.cues = slices.Insert(t.cues, i, c)
+	return n
+}
+
+func (t *textTrack) add(c subtitle.Cue) {
+	if n := len(t.cues); n > 0 && t.cues[n-1].Start > c.Start {
+		t.late = append(t.late, c)
+	} else {
+		t.cues = append(t.cues, c)
+	}
 	t.length = max(t.length, c.End-c.Start)
+}
+
+// settle puts the late cues among the others, all at once: a file can have
+// its cues backwards.
+func (t *textTrack) settle() {
+	if len(t.late) == 0 {
+		return
+	}
+	byStart := func(a, b subtitle.Cue) int { return cmp.Compare(a.Start, b.Start) }
+	slices.SortStableFunc(t.late, byStart)
+	i, j := len(t.cues)-1, len(t.late)-1
+	t.cues = append(t.cues, t.late...)
+	for k := len(t.cues) - 1; j >= 0; k-- {
+		if i >= 0 && byStart(t.cues[i], t.late[j]) > 0 {
+			t.cues[k] = t.cues[i]
+			i--
+		} else {
+			t.cues[k] = t.late[j]
+			j--
+		}
+	}
+	t.late = nil
 }
 
 // at returns the cues of a track at a moment, lower layers first, and when
@@ -114,14 +153,15 @@ func (x *texts) at(id int, now time.Duration) (cues []subtitle.Cue, next time.Du
 	if t == nil {
 		return nil, 0
 	}
+	t.settle()
 	n := sort.Search(len(t.cues), func(i int) bool { return t.cues[i].Start > now })
 	if n < len(t.cues) {
 		next = t.cues[n].Start
 	}
-	size := 0
+	shown := 0
 	for i := n - 1; i >= 0 && t.cues[i].Start > now-t.length && len(cues) < maxShown; i-- {
-		if c := t.cues[i]; c.End > now && size+len(c.Text) <= maxShownText {
-			size += len(c.Text)
+		if c := t.cues[i]; c.End > now && shown+len(c.Text) <= maxShownText {
+			shown += len(c.Text)
 			cues = append(cues, c)
 			if next == 0 || c.End < next {
 				next = c.End

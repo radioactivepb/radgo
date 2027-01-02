@@ -1,28 +1,29 @@
 # Checkpoint
 
-2027-01-01 8:30 PM CT · lead of the sprint · branches `v1.4`, `v1.5`
+2027-01-02 12:35 AM CT · lead · branches `main`, `v1.5`
 
-**Where.** The lead alone pushes `main`, `v1.4`, `v1.5`, tags and the
-changelog. Everything named here is pushed.
+**Where.** The lead alone pushes `main`, `v1.5`, tags and the changelog.
+Everything named here is pushed. `v1.4` is merged and deleted.
 
-**What changed.** `v1.4` holds all of 1.4.0, every area reviewed, and the
-release review found nothing that blocks. `v1.5` collects what is ready for
-1.5.0; `v1.4` is merged into it. All pull requests are closed.
+**What changed.** 1.4.1 is released: files and network answers made to fill
+the memory, old sound after quick seeks, a ghost of a pinned list title, a
+retry in the Windows installer. `v1.5` collects 1.5.0; see "Unreleased" in
+its changelog.
 
-**What was checked.** On real Macs: AirPlay by ear, the graphics helper in
-Apple's sandbox, capture of one program's sound, several cursors, effects,
-the player. On a real Linux PC: 1.3.4's resize tests, the player's processor
-use, the PipeWire tests. Both full CI runs on the last commit are pending.
+**What was checked.** 1.4.1: GitHub run 53252550284 with race tests on
+ad5b83c11, all 20 jobs, the Mac job without cgo on a second attempt (its
+virtual card hung). The player's fix came after it: GitHub run 53255642504
+on all four platforms with race tests, and Forgejo run 6829 on 76744490e.
 
 **What comes next.**
 
-1. Forgejo `ci.yml` (dispatched, so that the race jobs run) and GitHub
-   `ci-desktop` green on one commit of `v1.4`; then merge into main, tag
-   v1.4.0, release page, delete `bench-data` together with its entry in
-   `mirror.yml`'s MIRROR_SKIP.
-2. 1.5.0: the threads of the sprint hand over branches `v1.5-*`. Each
-   decoder that reads strangers' files gets a security review first.
-3. Issues that need real machines: #76, #77, #508, #709, #721, #735, #737.
+1. 1.5.0: take the last `v1.5-*` fixes, run GitHub's `ci-desktop` and
+   Forgejo's `ci.yml` on `v1.5`, then merge into main, tag, release page,
+   delete `v1.5`. The `v1.5-hdr-*` branches wait until Josh has seen HDR
+   films on a real screen.
+2. 1.6.0 starts with HDR, RadTerm's #832 and #834 (API agreed there), and
+   `net/mdns` becoming Stable.
+3. Issues that need real machines: #76, #77, #508, #721, #735, #737.
 
 Not to be done without Josh: deleting the protected `v0.*` branches and
 closing issues that aren't finished (#463, #510, #689, #719, #727).

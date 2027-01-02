@@ -150,7 +150,7 @@ Corrupt or hostile data gives an error, never a panic.
 func (d *Decoder) Drain() ([]*Frame, error)
 ```
 
-Drain waits for the frames that are still in work and returns them. After an error the next call returns those that follow.
+Drain waits for the frames that are still in work and returns them, with the first error if some failed.
 
 <a name="Decoder.Push"></a>
 ### func (\*Decoder) Push
@@ -163,7 +163,7 @@ Push decodes a packet as Decode does, but for playback: it doesn't wait for its 
 
 The Tag of the frames is the tag of the call they came with, such as a time stamp. Release them when they were shown.
 
-An error may be about data of an earlier call. The decoder can go on after it with the next key frame.
+An error may be about data of an earlier call, and frames may come with it. The decoder can go on after it with the next key frame.
 
 <a name="Frame"></a>
 ## type Frame

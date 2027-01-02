@@ -229,7 +229,8 @@ func NewList(n int, label func(i int) string) *List {
 	l.rename.slowRow = -1
 	l.dnd.spring = -1
 	l.s.owner = &l.Base
-	l.s.area = func() gfx.Rect { return fieldScrollArea(&l.Base) }
+	l.s.area = l.scrollArea
+	l.s.pinned = func() gfx.Rect { _, r := l.stickyRow(); return r }
 	l.s.v = true
 	l.s.onScroll = l.scrolled
 	l.SetFocusable(true)
@@ -834,6 +835,15 @@ func (l *List) PaintOver(p *Painter) {
 	}
 	l.s.paintBars(p)
 	p.StrokeRound(l.Bounds(), p.Theme.Radius, 1, p.Theme.Border)
+}
+
+// scrollArea is the part that moves rigidly when the rows scroll: none
+// while PaintOver shows where a drop would go, which is kept in view.
+func (l *List) scrollArea() gfx.Rect {
+	if _, drop := l.dnd.held.shown(l.root, l.dnd.at, l.dnd.show); drop || l.dragging {
+		return gfx.Rect{}
+	}
+	return fieldScrollArea(&l.Base)
 }
 
 // Overflows reports that the List draws outside its rectangle (Overflower).

@@ -42,6 +42,14 @@ func (b *builder) finish(c *Cue, budget *int) {
 	for to > from && isSpace(all[to-1]) {
 		to--
 	}
+	if len(all) > 2*(to-from)+256 {
+		// Don't hold on to megabytes of blanks for a word.
+		all = strings.Clone(all[from:to])
+		for i := range b.runs {
+			b.runs[i].end = min(max(b.runs[i].end-from, 0), to-from)
+		}
+		from, to = 0, len(all)
+	}
 	c.Text = all[from:to]
 	styled := false
 	for _, r := range b.runs {
@@ -53,7 +61,14 @@ func (b *builder) finish(c *Cue, budget *int) {
 		return
 	}
 	start := 0
+	var font, own string
 	for _, r := range b.runs {
+		// A font's name is a part of the file or packet, which must not stay
+		// for it.
+		if r.style.Font != font {
+			font, own = r.style.Font, strings.Clone(r.style.Font)
+		}
+		r.style.Font = own
 		a, z := max(start, from), min(r.end, to)
 		start = r.end
 		if a < z {

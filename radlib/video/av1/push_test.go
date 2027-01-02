@@ -86,3 +86,28 @@ func TestPush(t *testing.T) {
 		})
 	}
 }
+
+// TestPushFailing: the frames that a damaged packet shows don't stay in memory
+// when every call fails.
+func TestPushFailing(t *testing.T) {
+	data, err := os.ReadFile("testdata/still-aom.obu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d Decoder
+	shown := 0
+	for range 50 {
+		frames, err := d.Push(append(bytes.Clone(data), 0x80), 0) // with a forbidden bit at the end
+		if err == nil {
+			t.Fatal("no error")
+		}
+		shown += len(frames)
+		if len(d.outputs) > maxWork {
+			t.Fatalf("%d frames are kept", len(d.outputs))
+		}
+	}
+	frames, err := d.Drain()
+	if shown += len(frames); err != nil || shown != 50 {
+		t.Fatalf("%d frames, want 50: %v", shown, err)
+	}
+}

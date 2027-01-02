@@ -327,8 +327,10 @@ func (d *Decoder) putState(s *state) {
 }
 
 // ready returns the frames to output that are ready, up to the first that
-// isn't, or all that were pushed.
-func (d *Decoder) ready(all bool) ([]*Frame, error) {
+// isn't, or all that were pushed. It adds the first failure of them to err,
+// unless that is one already. None that is done stays: each may be a picture of
+// many megabytes, for a few bytes of a stream.
+func (d *Decoder) ready(all bool, err error) ([]*Frame, error) {
 	var frames []*Frame
 	for len(d.outputs) > 0 {
 		o := d.outputs[0]
@@ -336,17 +338,17 @@ func (d *Decoder) ready(all bool) ([]*Frame, error) {
 			select {
 			case <-o.done:
 			default:
-				return frames, nil
+				return frames, err
 			}
 		}
 		<-o.done
-		if o.err != nil && len(frames) > 0 {
-			break // the error comes with the next call
-		}
 		d.outputs = slices.Delete(d.outputs, 0, 1)
 		if o.err != nil {
 			d.release(o)
-			return nil, asError(o.err)
+			if err == nil {
+				err = asError(o.err)
+			}
+			continue
 		}
 		f := new(Frame)
 		*f = o.frame
@@ -363,7 +365,7 @@ func (d *Decoder) ready(all bool) ([]*Frame, error) {
 		f.decoder, f.source = d, o
 		frames = append(frames, f)
 	}
-	return frames, nil
+	return frames, err
 }
 
 // Release gives the memory of the frame back to the decoder, for a later

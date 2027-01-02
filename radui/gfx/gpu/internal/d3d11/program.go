@@ -246,6 +246,8 @@ func (d *Device) run(o *device.Run, words []byte) error {
 	}
 	d.ctx.call(ctxIASetInputLayout, uintptr(d.layout))
 	d.ctx.call(ctxVSSetShader, uintptr(d.vertex), 0, 0)
+	a.buffer = d.sizes
+	d.ctx.call(ctxPSSetConstantBuffers, 0, 1, uintptr(unsafe.Pointer(&a.buffer)))
 	return nil
 }
 

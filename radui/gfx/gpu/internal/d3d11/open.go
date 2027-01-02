@@ -91,13 +91,19 @@ type arguments struct {
 	mapped   mapped
 }
 
+// push is the constant buffer of our own shaders.
+type push struct {
+	target [2]float32
+	args   [6]uint32
+}
+
 // resources is how many of the pixel shader's slots are used: by our own shaders
 // the first for the textures and the words, by programs of apps up to all.
 const resources = max(device.Slots+1, device.MaxTextures)
 
 var pixelShaders = [device.NumShaders]string{
 	device.Paint: "paint.frag", device.Composite: "composite.frag", device.PaintLCD: "paint_lcd.frag", device.Effects: "effects.frag",
-	device.Video: "video.frag",
+	device.Video: "video.frag", device.Encode: "encode.frag",
 }
 
 // Open opens the graphics card that Windows puts first, or the first whose
@@ -263,9 +269,6 @@ func (d *Device) setup() error {
 		return err
 	}
 	for i, name := range pixelShaders {
-		if name == "" {
-			continue // device.Encode: there is no HDR yet
-		}
 		ps, err := shaders.Compiled(name)
 		if err != nil {
 			return err
@@ -290,7 +293,7 @@ func (d *Device) setup() error {
 	if err := d.dev.try("CreateRasterizerState", devCreateRasterizerState, uintptr(unsafe.Pointer(&raster)), uintptr(unsafe.Pointer(&d.raster))); err != nil {
 		return err
 	}
-	if d.sizes, err = d.newBuffer(bufferDesc{Size: 16, Usage: usageDynamic, Bind: bindConstant, CPU: cpuWrite}); err != nil {
+	if d.sizes, err = d.newBuffer(bufferDesc{Size: uint32(unsafe.Sizeof(push{})), Usage: usageDynamic, Bind: bindConstant, CPU: cpuWrite}); err != nil {
 		return err
 	}
 	return nil

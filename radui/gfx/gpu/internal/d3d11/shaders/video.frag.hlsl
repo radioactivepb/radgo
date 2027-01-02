@@ -99,6 +99,13 @@ float4 main(Varyings varyings) : SV_Target {
 		float3 light = float3(look(t, rgb.r), look(t, rgb.g), look(t, rgb.b)) * gain;
 		uint m = t + 3072;
 		rgb = float3(dot(row(m).xyz, light), dot(row(m + 3).xyz, light), dot(row(m + 6).xyz, light));
+		uint curve = words[p + 44];
+		if (curve != 0) { // brighter than white, for a target of floats
+			float3 w = abs(rgb);
+			if (curve == 1) w = w <= 0.0031308 ? 12.92 * w : 1.055 * pow(w, 1 / 2.4) - 0.055;
+			else w = pow(w, 1 / 2.2);
+			return float4(sign(rgb) * w, 1) * (float(scale(uint4(coverage(), 0, 0, 0), opacity()).x) / 255);
+		}
 		rgb = sqrt(clamp(rgb, 0, 1)) * 1023;
 		rgb = float3(look(t + 2048, rgb.r), look(t + 2048, rgb.g), look(t + 2048, rgb.b));
 	}

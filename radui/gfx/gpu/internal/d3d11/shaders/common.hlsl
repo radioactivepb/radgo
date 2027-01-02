@@ -42,7 +42,8 @@ void inputs(Varyings v) {
 }
 
 int2 halves(uint v) { return int2(v & 0xffffu, v >> 16); }
-uint4 fetch(Texture2D<float4> t, int2 p) { return uint4(t.Load(int3(p, 0)) * 255 + 0.5); }
+// Only a texture of floats has more than 1 or less than 0: an HDR window's.
+uint4 fetch(Texture2D<float4> t, int2 p) { return uint4(clamp(t.Load(int3(p, 0)), 0, 1) * 255 + 0.5); }
 
 // scale returns v*k/255, rounded.
 uint4 scale(uint4 v, uint k) {

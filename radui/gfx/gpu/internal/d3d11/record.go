@@ -32,17 +32,18 @@ func (d *Device) draw(f *device.Frame) error {
 	d.ctx.call(ctxVSSetShader, uintptr(d.vertex), 0, 0)
 	a.buffer = d.sizes
 	d.ctx.call(ctxVSSetConstantBuffers, 0, 1, uintptr(unsafe.Pointer(&a.buffer)))
+	d.ctx.call(ctxPSSetConstantBuffers, 0, 1, uintptr(unsafe.Pointer(&a.buffer)))
 	d.ctx.call(ctxRSSetState, uintptr(d.raster))
 
 	texels := f.Texels.Bytes()
 	for _, u := range f.Early {
 		d.upload(u, texels)
 	}
-	var size image.Point // that the constant buffer has
+	var has push // what the constant buffer has
 	for _, o := range f.Ops {
 		switch {
 		case o.Pass != nil:
-			if err := d.pass(o.Pass, &size); err != nil {
+			if err := d.pass(o.Pass, &has); err != nil {
 				return err
 			}
 		case o.Run != nil:
@@ -66,7 +67,7 @@ func (d *Device) upload(u device.Upload, texels []byte) {
 	d.ctx.call(ctxUpdateSubresource, uintptr(t.image), 0, uintptr(unsafe.Pointer(b)), uintptr(unsafe.Pointer(&texels[u.Offset])), uintptr(u.Rect.Dx()*t.format.Size()), 0)
 }
 
-func (d *Device) pass(p *device.Pass, size *image.Point) error {
+func (d *Device) pass(p *device.Pass, has *push) error {
 	a := &d.args
 	target := p.Target.(*texture)
 	// A texture can't be bound to be drawn on and to be read at once.
@@ -86,19 +87,18 @@ func (d *Device) pass(p *device.Pass, size *image.Point) error {
 	}
 	a.view = viewport{W: float32(target.size.X), H: float32(target.size.Y), MaxDepth: 1}
 	d.ctx.call(ctxRSSetViewports, 1, uintptr(unsafe.Pointer(&a.view)))
-	if *size != target.size {
-		c := [4]float32{float32(target.size.X), float32(target.size.Y)}
-		if err := d.write(d.sizes, unsafe.Slice((*byte)(unsafe.Pointer(&c)), unsafe.Sizeof(c))); err != nil {
-			return err
-		}
-		*size = target.size
-	}
 	var last device.Draw
 	first := true
 	for _, w := range p.Draws {
 		clip := w.Clip.Intersect(image.Rectangle{Max: target.size})
 		if clip.Empty() || w.Count == 0 {
 			continue
+		}
+		if c := (push{[2]float32{float32(target.size.X), float32(target.size.Y)}, w.Args}); c != *has {
+			if err := d.write(d.sizes, unsafe.Slice((*byte)(unsafe.Pointer(&c)), unsafe.Sizeof(c))); err != nil {
+				return err
+			}
+			*has = c
 		}
 		if first || w.Shader != last.Shader {
 			d.ctx.call(ctxPSSetShader, uintptr(d.pixel[w.Shader]), 0, 0)

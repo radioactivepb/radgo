@@ -79,12 +79,25 @@ uint4 blend(uint4 src, uint4 dst, uint mode) {
 	return r;
 }
 
+// kept says how much of what is below stays, for what is brighter than white:
+// blend knows nothing of it.
+float kept(uint mode, float a) {
+	switch (mode) {
+	case 1: case 2: case 3: return 0;
+	case 5: case 10: return 1;
+	case 6: case 8: return a;
+	}
+	return 1 - a;
+}
+
 float4 main(Varyings v) : SV_Target0 {
 	inputs(v);
-	uint k = coverage();
+	uint k = coverage(), mode = (flags >> 16) & 31u;
 	if (k == 0) discard; // another rectangle may have it
-	uint4 dst = fetch(below, halves(data.w) + at);
-	uint4 c = blend(scale(fetch(image, halves(data.z) + at), opacity()), dst, (flags >> 16) & 31u);
+	float4 light = below.Load(int3(halves(data.w) + at, 0));
+	uint4 src = scale(fetch(image, halves(data.z) + at), opacity()), dst = fetch(below, halves(data.w) + at);
+	uint4 c = blend(src, dst, mode);
 	if (k != 255) c = scale(c, k) + scale(dst, 255u - k);
-	return float4(c) / 255;
+	// The second part is 0 but on a texture of floats.
+	return float4(c) / 255 + (light - clamp(light, 0, 1)) * lerp(1, kept(mode, float(src.a) / 255), float(k) / 255);
 }

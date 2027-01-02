@@ -318,6 +318,7 @@ type Screen struct {
 	// 69 (DECLRMM) lets DECSLRM set them.
 	left, right int
 	leftRight   bool
+	rectExtent  uint8 // DECSACE: see changeRect
 	autowrap    bool
 	insert      bool
 	modes       Modes
@@ -420,7 +421,7 @@ func (s *Screen) reset() {
 	s.repaintStop()
 	s.cur = cursor{}
 	s.top, s.bot = 0, s.rows-1
-	s.leftRight = false
+	s.leftRight, s.rectExtent = false, 0
 	s.resetColumns()
 	s.autowrap = true
 	s.insert = false
@@ -469,7 +470,7 @@ func (s *Screen) softReset() {
 	s.modes.AppCursor = false
 	s.modes.AppKeypad = false
 	s.top, s.bot = 0, s.rows-1
-	s.leftRight = false
+	s.leftRight, s.rectExtent = false, 0
 	s.resetColumns()
 	s.cur.style = Style{}
 	s.cur.charset = [4]charset{}

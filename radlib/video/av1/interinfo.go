@@ -702,11 +702,8 @@ func (t *tileState) readInterintraMode(isCompound bool) {
 
 // isScaled is is_scaled.
 func (t *tileState) isScaled(refFrame int) bool {
-	h := t.fh
 	ref := &t.refs[refFrame]
-	xScale := ((ref.upscaledWidth << refScaleShift) + h.frameWidth/2) / h.frameWidth
-	yScale := ((ref.frameHeight << refScaleShift) + h.frameHeight/2) / h.frameHeight
-	return xScale != 1<<refScaleShift || yScale != 1<<refScaleShift
+	return ref.xScale != 1<<refScaleShift || ref.yScale != 1<<refScaleShift
 }
 
 // readMotionMode is read_motion_mode.

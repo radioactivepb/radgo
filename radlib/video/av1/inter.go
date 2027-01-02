@@ -74,14 +74,16 @@ func (t *tileState) computePrediction() {
 		}
 		predW := blockWidth(t.miSize) >> subX
 		predH := blockHeight(t.miSize) >> subY
+		// Chroma of blocks with less than 8 luma samples is predicted for
+		// several of them at once, each part with the vector of its own,
+		// unless one of them is an intra block.
 		someUseIntra := false
-		// Positions outside the frame belong to the current block (the
-		// specification's arrays are written for the whole block), so
-		// they cannot change the answer.
-		for r := 0; r < min(num4x4H<<subY, t.miRows-candRow); r++ {
-			for c := 0; c < min(num4x4W<<subX, t.miCols-candCol); c++ {
-				if t.refFrames[t.mi(candRow+r, candCol+c)][0] == intraFrame {
-					someUseIntra = true
+		if predW < num4x4W*4 || predH < num4x4H*4 {
+			for r := candRow; r <= t.miRow; r++ {
+				for c := candCol; c <= t.miCol; c++ {
+					if t.refFrames[t.mi(r, c)][0] == intraFrame {
+						someUseIntra = true
+					}
 				}
 			}
 		}
@@ -122,33 +124,39 @@ func (t *tileState) roundingVariables(isCompound bool) {
 // reference (intraFrame is the current frame, for intrabc).
 type refDims struct {
 	upscaledWidth, frameWidth, frameHeight int
+	xScale, yScale                         int // of its size to that of the frame, with refScaleShift bits
 	pic                                    *picture
 }
 
 func (t *tileState) refDims(refFrame int) refDims {
 	if refFrame < lastFrame {
-		return refDims{t.fh.upscaledWidth, t.fh.frameWidth, t.fh.frameHeight, t.frame}
+		h := t.fh
+		return refDims{h.upscaledWidth, h.frameWidth, h.frameHeight, refScale(h.upscaledWidth, h.frameWidth), 1 << refScaleShift, t.frame}
 	}
 	r := &t.refs[refFrame]
-	return refDims{r.upscaledWidth, r.frameWidth, r.frameHeight, r.pic}
+	return refDims{r.upscaledWidth, r.frameWidth, r.frameHeight, r.xScale, r.yScale, r.pic}
 }
+
+// refScale is how large a reference is to the frame.
+func refScale(ref, frame int) int { return (ref<<refScaleShift + frame/2) / frame }
 
 // mvScaling is the motion vector scaling process (7.11.3.3).
 func (t *tileState) mvScaling(plane int, rd refDims, x, y int, m mv) (startX, startY, stepX, stepY int) {
-	fh := t.fh
-	xScale := ((rd.upscaledWidth << refScaleShift) + fh.frameWidth/2) / fh.frameWidth
-	yScale := ((rd.frameHeight << refScaleShift) + fh.frameHeight/2) / fh.frameHeight
 	subX, subY := t.planeSub(plane)
 	const halfSample = 1 << (subpelBits - 1)
-	origX := (x << subpelBits) + ((2 * m[1]) >> subX) + halfSample
-	origY := (y << subpelBits) + ((2 * m[0]) >> subY) + halfSample
-	baseX := int64(origX)*int64(xScale) - (halfSample << refScaleShift)
-	baseY := int64(origY)*int64(yScale) - (halfSample << refScaleShift)
 	const off = (1 << (scaleSubpelBits - subpelBits)) / 2
+	origX := (x << subpelBits) + ((2 * m[1]) >> subX)
+	origY := (y << subpelBits) + ((2 * m[0]) >> subY)
+	if rd.xScale == 1<<refScaleShift && rd.yScale == 1<<refScaleShift {
+		const up = scaleSubpelBits - subpelBits
+		return origX<<up + off, origY<<up + off, 1 << scaleSubpelBits, 1 << scaleSubpelBits
+	}
+	baseX := int64(origX+halfSample)*int64(rd.xScale) - (halfSample << refScaleShift)
+	baseY := int64(origY+halfSample)*int64(rd.yScale) - (halfSample << refScaleShift)
 	startX = int(round2Signedw(baseX, refScaleShift+subpelBits-scaleSubpelBits)) + off
 	startY = int(round2Signedw(baseY, refScaleShift+subpelBits-scaleSubpelBits)) + off
-	stepX = round2Signed(xScale, refScaleShift-scaleSubpelBits)
-	stepY = round2Signed(yScale, refScaleShift-scaleSubpelBits)
+	stepX = round2Signed(rd.xScale, refScaleShift-scaleSubpelBits)
+	stepY = round2Signed(rd.yScale, refScaleShift-scaleSubpelBits)
 	return
 }
 
@@ -274,7 +282,7 @@ func (t *tileState) overlappedMotionCompensation(plane, w, h int) {
 				nCount++
 				predW := min(w, (step4*4)>>subX)
 				predH := min(h>>1, 32>>subY)
-				t.predictOverlap(plane, candRow, candCol, x4, y4, predW, predH, 0, obmcMask(predH))
+				t.predictOverlap(plane, candRow, candCol, x4, y4, predW, predH, 0)
 			}
 			x4 += step4
 		}
@@ -291,26 +299,30 @@ func (t *tileState) overlappedMotionCompensation(plane, w, h int) {
 				nCount++
 				predW := min(w>>1, 32>>subX)
 				predH := min(h, (step4*4)>>subY)
-				t.predictOverlap(plane, candRow, candCol, x4, y4, predW, predH, 1, obmcMask(predW))
+				t.predictOverlap(plane, candRow, candCol, x4, y4, predW, predH, 1)
 			}
 			y4 += step4
 		}
 	}
 }
 
-func obmcMask(n int) []int32 {
-	switch n {
-	case 2:
-		return obmcMask2[:]
-	case 4:
-		return obmcMask4[:]
-	case 8:
-		return obmcMask8[:]
-	case 16:
-		return obmcMask16[:]
+// The masks of blocks that overlap with n of theirs start at n-2, for n of 2, 4,
+// 8, 16 and 32: in rows of obmcWidth for the block above, and as one row for the
+// block to the left.
+const obmcWidth = 64
+
+var obmcAbove, obmcLeft = func() (above [62 * obmcWidth]uint16, left [62]uint16) {
+	for _, mask := range [][]int32{obmcMask2[:], obmcMask4[:], obmcMask8[:], obmcMask16[:], obmcMask32[:]} {
+		for i, m := range mask {
+			y := len(mask) - 2 + i
+			left[y] = uint16(m)
+			for x := range obmcWidth {
+				above[y*obmcWidth+x] = uint16(m)
+			}
+		}
 	}
-	return obmcMask32[:]
-}
+	return
+}()
 
 // wedgeMasks is WedgeMasks[bsize][flipSign][wedge], each a w*h array.
 var (
@@ -458,11 +470,7 @@ func (t *tileState) predictInter(plane, x, y, w, h, candRow, candCol int) {
 			pd, ps = p.preds[refList][:], w
 		}
 		if warp != nil {
-			for i8 := 0; i8 <= (h-1)>>3; i8++ {
-				for j8 := 0; j8 <= (w-1)>>3; j8++ {
-					t.blockWarp(warp, rd, plane, x, y, i8, j8, pd, ps, isCompound)
-				}
-			}
+			t.blockWarp(warp, rd, plane, x, y, w, h, pd, ps, isCompound)
 		} else {
 			t.blockInterPrediction(plane, rd, startX, startY, stepX, stepY, w, h, candRow, candCol, pd, ps, isCompound)
 		}
@@ -487,7 +495,7 @@ func (t *tileState) predictInter(plane, x, y, w, h, candRow, candCol int) {
 		codec.Blend(dst, ds, dst, ds, a, w, m, ms, w, h, 32, 6, hi)
 	case !isCompound:
 	case t.compoundType == compoundAverage:
-		codec.Weigh(dst, ds, a, w, b, w, w, h, 1, 1, 1<<post+2*prepBias, 1+post, hi)
+		codec.Average(dst, ds, a, w, b, w, w, h, 2*prepBias, 1+post, hi)
 	case t.compoundType == compoundDistance:
 		t.distanceWeights(candRow, candCol)
 		codec.Weigh(dst, ds, a, w, b, w, w, h, int32(p.fwdWeight), int32(p.bckWeight), 1<<(3+post)+16*prepBias, 4+post, hi)
@@ -508,7 +516,7 @@ func (t *tileState) predictInter(plane, x, y, w, h, candRow, candCol int) {
 
 // predictOverlap is predict_overlap followed by the overlap blending
 // process (7.11.3.10).
-func (t *tileState) predictOverlap(plane, candRow, candCol, x4, y4, predW, predH, pass int, mask []int32) {
+func (t *tileState) predictOverlap(plane, candRow, candCol, x4, y4, predW, predH, pass int) {
 	p := t.pred
 	ci := t.mi(candRow, candCol)
 	m := t.mvs[ci][0].mv()
@@ -519,21 +527,11 @@ func (t *tileState) predictOverlap(plane, candRow, candCol, x4, y4, predW, predH
 	startX, startY, stepX, stepY := t.mvScaling(plane, rd, predX, predY, m)
 	t.blockInterPrediction(plane, rd, startX, startY, stepX, stepY, predW, predH, candRow, candCol, p.obmcPred[:], predW, false)
 	cur := &t.frame.planes[plane]
-	for i := 0; i < predH; i++ {
-		row := cur.pix[(predY+i)*cur.stride+predX:][:predW]
-		o := p.obmcPred[i*predW:][:len(row)]
-		if pass == 0 {
-			mm := uint32(mask[i])
-			for j := range row {
-				row[j] = uint16((mm*uint32(row[j]) + (64-mm)*uint32(o[j]) + 32) >> 6)
-			}
-			continue
-		}
-		mk := mask[:len(row)]
-		for j := range row {
-			mm := uint32(mk[j])
-			row[j] = uint16((mm*uint32(row[j]) + (64-mm)*uint32(o[j]) + 32) >> 6)
-		}
+	row := cur.pix[predY*cur.stride+predX:]
+	if pass == 0 {
+		codec.Blend(row, cur.stride, row, cur.stride, p.obmcPred[:], predW, obmcAbove[(predH-2)*obmcWidth:], obmcWidth, predW, predH, 32, 6, 1<<t.bitDepth-1)
+	} else {
+		codec.Blend(row, cur.stride, row, cur.stride, p.obmcPred[:], predW, obmcLeft[predW-2:], 0, predW, predH, 32, 6, 1<<t.bitDepth-1)
 	}
 }
 
@@ -558,24 +556,8 @@ func (t *tileState) differenceWeightMask(w, h int) {
 	p := t.pred
 	// Rounding and the division by 16 at once: floor(floor(x/a)/b) is
 	// floor(x/(a*b)).
-	sh := uint(t.bitDepth-8+p.interPostRound) & 31
-	rnd := int32(1) << (sh - 1)
-	for i := 0; i < h; i++ {
-		m := p.mask[i*maxSbSize:][:w]
-		a := p.preds[0][i*w:][:len(m)]
-		b := p.preds[1][i*w:][:len(m)]
-		for j := range m {
-			d := int32(int16(a[j])) - int32(int16(b[j]))
-			if d < 0 {
-				d = -d
-			}
-			v := min(64, 38+(d+rnd)>>(sh+4))
-			if t.maskType != 0 {
-				v = 64 - v
-			}
-			m[j] = uint16(v)
-		}
-	}
+	sh := uint(t.bitDepth - 8 + p.interPostRound)
+	codec.DifferenceMask(p.mask[:], maxSbSize, p.preds[0][:], w, p.preds[1][:], w, w, h, 1<<(sh-1), sh+4, t.maskType != 0)
 }
 
 // intraModeVariantMask is the intra mode variant mask process (7.11.3.13).

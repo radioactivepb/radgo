@@ -136,6 +136,41 @@ func filterV8(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shi
 }
 
 //go:noescape
+func weighAVX2(dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h, weights, rnd, shift, hi int)
+
+func weigh(dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h, weights, rnd, shift, hi int) {
+	weighAVX2(dst, ds, a, as, b, bs, w, h, weights, rnd, shift, hi)
+}
+
+//go:noescape
+func averageAVX2(dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h, times, offset, hi int)
+
+func average(dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h, times, offset, hi int) {
+	averageAVX2(dst, ds, a, as, b, bs, w, h, times, offset, hi)
+}
+
+//go:noescape
+func blendAVX2(dst *uint16, ds int, a *uint16, as int, b *uint16, bs int, m *uint16, ms, w, h, rnd, shift, hi int)
+
+func blend(dst *uint16, ds int, a *uint16, as int, b *uint16, bs int, m *uint16, ms, w, h, rnd, shift, hi int) {
+	blendAVX2(dst, ds, a, as, b, bs, m, ms, w, h, rnd, shift, hi)
+}
+
+//go:noescape
+func differenceMaskAVX2(dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h, rnd, shift, flip int)
+
+func differenceMask(dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h, rnd, shift, flip int) {
+	differenceMaskAVX2(dst, ds, a, as, b, bs, w, h, rnd, shift, flip)
+}
+
+//go:noescape
+func prepareAVX2(dst *uint16, ds int, a *uint16, as, w, h, times, offset int)
+
+func prepare(dst *uint16, ds int, a *uint16, as, w, h, times, offset int) {
+	prepareAVX2(dst, ds, a, as, w, h, times, offset)
+}
+
+//go:noescape
 func addFlatAVX2(dst *uint16, ds, w, h, v, hi int)
 
 func addFlat(dst *uint16, ds, w, h, v, hi int) { addFlatAVX2(dst, ds, w, h, v, hi) }

@@ -453,24 +453,50 @@ func (c *vec) loadRow(p g, offset int, two bool, stride g) v {
 	return d
 }
 
-// storeRow is store for loadRow.
-func (c *vec) storeRow(x v, p g, n int, two bool, stride g) {
-	if !two || c.arm {
-		c.store(x, p, 0, n)
+// rows loads n bytes of a row of samples, and no more. With two it has the next
+// row after them.
+func (c *vec) rows(s samples, n int, two bool) v {
+	if n == c.bytes() {
+		return c.load(s.p, 0)
+	}
+	d := c.new()
+	if c.arm {
+		c.emit(fmt.Sprintf("@ ldr %s{d#}, [%s]", map[int]string{8: "d", 4: "s"}[n], lower(s.p)), d)
+		return d
+	}
+	next := fmt.Sprintf("(%s)(%s*1)", s.p, s.stride)
+	switch n {
+	case 16:
+		c.emit(fmt.Sprintf("VMOVDQU (%s), {d:x}", s.p), d)
+		next = fmt.Sprintf("VINSERTI128 $1, %s, {d}, {d}", next)
+	case 8:
+		c.emit(fmt.Sprintf("VMOVQ (%s), {d:x}", s.p), d)
+		next = fmt.Sprintf("VMOVHPS %s, {d:x}, {d:x}", next)
+	case 4:
+		c.emit(fmt.Sprintf("VMOVD (%s), {d:x}", s.p), d)
+		next = fmt.Sprintf("VPINSRD $1, %s, {d:x}, {d:x}", next)
+	}
+	if two {
+		c.ops = append(c.ops, vecOp{text: next, d: d, keep: true})
+	}
+	return d
+}
+
+// storeRows is the reverse of rows.
+func (c *vec) storeRows(x v, s samples, n int, two bool) {
+	c.store(x, s.p, 0, n)
+	if !two {
 		return
 	}
-	if n == 16 {
-		c.store(x, p, 0, n)
-		c.emit(fmt.Sprintf("VEXTRACTI128 $1, {a}, (%s)(%s*1)", p, stride), none, x)
-		return
+	next := fmt.Sprintf("(%s)(%s*1)", s.p, s.stride)
+	switch n {
+	case 16:
+		c.emit("VEXTRACTI128 $1, {a}, "+next, none, x)
+	case 8:
+		c.emit("VMOVHPS {a:x}, "+next, none, x)
+	case 4:
+		c.emit("VPEXTRD $1, {a:x}, "+next, none, x)
 	}
-	c.store(x, p, 0, n)
-	y := c.op("VEXTRACTI128 $1, {a}, {d:x}", "", x)
-	move := "VMOVQ"
-	if n == 4 {
-		move = "VMOVD"
-	}
-	c.emit(fmt.Sprintf("%s {a:x}, (%s)(%s*1)", move, p, stride), none, y)
 }
 
 // all16 has the word at an address in every word.

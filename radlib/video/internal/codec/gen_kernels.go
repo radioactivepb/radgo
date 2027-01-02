@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"go/format"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -40,53 +41,153 @@ func residualKernels(amd, arm *strings.Builder) {
 	})
 }
 
-// blocks writes a kernel for blocks of w x h samples: f computes the samples
-// at the registers in at, which have their strides, and stores n bytes of
-// them at the first. w is 2, 4, 8 or a multiple of a vector. On amd64 narrow
-// blocks are done two rows at once.
-func (c *vec) blocks(w, h g, at, strides []g, f func(at []g, strides []g, n int, two bool)) {
-	across := make([]g, len(at))
-	for i := range at {
-		across[i] = c.gp(fmt.Sprintf("across%d", i))
+// samples are those of a block: where a row of them is, and what to add for
+// the next one, a register or an argument in memory.
+type samples struct {
+	p      g
+	stride g
+}
+
+// block loads the address of the samples of an argument and, on arm64, their
+// stride, which is the next one.
+func (c *vec) block(name, stride string, offset int) samples {
+	s := samples{p: c.arg(name, offset), stride: g(fmt.Sprintf("%s+%d(FP)", stride, offset+8))}
+	if c.arm {
+		s.stride = c.arg(stride, offset+8)
+	}
+	return s
+}
+
+// blocks writes a kernel for w x h samples of several blocks: f computes the
+// samples at where they are and stores n bytes of them at the first, with the
+// methods for rows. w is 2, 4, 8 or a multiple of a vector. On amd64 two rows of
+// narrow blocks are done at once.
+func (c *vec) blocks(w, h g, all []samples, f func(at []samples, n int, two bool)) {
+	across := make([]samples, len(all))
+	for i := range all {
+		across[i].p = c.gp(fmt.Sprintf("across%d", i))
 	}
 	left := c.gp("left")
 	c.widths(w, 4, func(n int) {
+		two := !c.arm && n < c.bytes()
+		at := slices.Clone(all)
 		step := 1
-		if !c.arm && n < c.bytes() {
+		if two {
 			step = 2
+			for i := range at {
+				at[i].stride = across[i].p
+				c.raw("MOVQ %s, %s", all[i].stride, at[i].stride)
+			}
 		}
 		c.loop(h, step, func() {
-			if step == 2 {
+			if two {
 				// An odd row at the end is done twice.
 				even := c.label()
 				c.raw("CMPQ %s, $1", h)
 				c.raw("JNE %s", even)
-				for _, s := range strides {
-					c.raw("XORQ %s, %s", s, s)
+				for _, s := range at {
+					c.raw("XORQ %s, %s", s.stride, s.stride)
 				}
 				c.raw("inner %s:", even)
 			}
 			if n == c.bytes() {
-				for i := range at {
-					c.setg(across[i], at[i])
+				for i := range all {
+					c.setg(across[i].p, all[i].p)
 				}
 				c.setg(left, w)
 				c.loop(left, c.words(), func() {
-					f(across, strides, n, false)
-					for _, p := range across {
-						c.addg(p, c.bytes())
+					f(across, n, false)
+					for _, s := range across {
+						c.addg(s.p, c.bytes())
 					}
 				})
 			} else {
-				f(at, strides, n, step == 2)
+				f(at, n, two)
 			}
-			for i := range at {
+			for _, s := range at {
 				for range step {
-					c.addg(at[i], strides[i])
+					c.addg(s.p, s.stride)
 				}
 			}
 		})
 		c.ret()
+	})
+}
+
+// mixKernels put two blocks together.
+func mixKernels(amd, arm *strings.Builder) {
+	// Weigh's kernel: (w0*a + w1*b + rnd) >> shift.
+	define(amd, arm, "weigh", "dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h, weights, rnd, shift, hi int", func(c *vec) {
+		all := []samples{c.block("dst", "ds", 0), c.block("a", "as", 16), c.block("b", "bs", 32)}
+		w, h := c.arg("w", 48), c.arg("h", 56)
+		k := c.spread32("weights", 64)
+		rnd, shift := c.spread32("rnd", 72), c.count("shift", 80, true, true)
+		hi := c.spread16("hi", 88)
+		c.blocks(w, h, all, func(at []samples, n int, two bool) {
+			a, b := c.rows(at[1], n, two), c.rows(at[2], n, two)
+			var sum pair
+			if c.arm {
+				sum = pair{
+					c.op("", "smull {d}.4s, {a}.4h, {b}.h[0]", a, k),
+					c.op("", "smull2 {d}.4s, {a}.8h, {b}.h[0]", a, k),
+				}
+				c.ops = append(c.ops,
+					vecOp{text: "@ smlal {d}.4s, {a}.4h, {b}.h[1]", d: sum[0], src: []v{b, k}, keep: true},
+					vecOp{text: "@ smlal2 {d}.4s, {a}.8h, {b}.h[1]", d: sum[1], src: []v{b, k}, keep: true})
+			} else {
+				sum = c.each(c.zip(a, b), func(x v) v { return c.op("VPMADDWD {b}, {a}, {d}", "", x, k) })
+			}
+			x := c.narrow(c.each(sum, func(x v) v { return c.sraBy32(c.add32(x, rnd), shift) }))
+			c.storeRows(c.min16(c.max16(x, c.zero()), hi), at[0], n, two)
+		})
+	})
+	// Average's: a mean is a sum times a power of two.
+	define(amd, arm, "average", "dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h, times, offset, hi int", func(c *vec) {
+		all := []samples{c.block("dst", "ds", 0), c.block("a", "as", 16), c.block("b", "bs", 32)}
+		w, h := c.arg("w", 48), c.arg("h", 56)
+		times, offset := c.spread16("times", 64), c.spread16("offset", 72)
+		hi := c.spread16("hi", 80)
+		c.blocks(w, h, all, func(at []samples, n int, two bool) {
+			x := c.adds16(c.rows(at[1], n, two), c.rows(at[2], n, two))
+			x = c.add16(c.mulr16(x, times), offset)
+			c.storeRows(c.min16(c.max16(x, c.zero()), hi), at[0], n, two)
+		})
+	})
+	// Blend's: (m*a + (64-m)*b + rnd) >> shift.
+	define(amd, arm, "blend", "dst *uint16, ds int, a *uint16, as int, b *uint16, bs int, m *uint16, ms, w, h, rnd, shift, hi int", func(c *vec) {
+		all := []samples{c.block("dst", "ds", 0), c.block("a", "as", 16), c.block("b", "bs", 32), c.block("m", "ms", 48)}
+		w, h := c.arg("w", 64), c.arg("h", 72)
+		rnd, shift := c.spread32("rnd", 80), c.count("shift", 88, true, true)
+		hi := c.spread16("hi", 96)
+		c.blocks(w, h, all, func(at []samples, n int, two bool) {
+			a, b, m := c.rows(at[1], n, two), c.rows(at[2], n, two), c.rows(at[3], n, two)
+			sum := c.dot(a, m, b, c.sub16(c.k16(64), m))
+			x := c.narrow(c.each(sum, func(x v) v { return c.sraBy32(c.add32(x, rnd), shift) }))
+			c.storeRows(c.min16(c.max16(x, c.zero()), hi), at[0], n, two)
+		})
+	})
+	// Where two predictions differ: DifferenceMask's.
+	define(amd, arm, "differenceMask", "dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h, rnd, shift, flip int", func(c *vec) {
+		all := []samples{c.block("dst", "ds", 0), c.block("a", "as", 16), c.block("b", "bs", 32)}
+		w, h := c.arg("w", 48), c.arg("h", 56)
+		rnd, shift, flip := c.spread16("rnd", 64), c.count("shift", 72, true, false), c.spread16("flip", 80)
+		c.blocks(w, h, all, func(at []samples, n int, two bool) {
+			a, b := c.rows(at[1], n, two), c.rows(at[2], n, two)
+			x := c.sub16(c.max16(a, b), c.min16(a, b))
+			x = c.min16(c.add16(c.srlBy16(c.addu16(x, rnd), shift), c.k16(38)), c.k16(64))
+			// 64 - x where flip is 64, as x is not above it, else x.
+			x = c.abs16(c.sub16(flip, x))
+			c.storeRows(x, at[0], n, two)
+		})
+	})
+	// The samples of a reference as intermediate values.
+	define(amd, arm, "prepare", "dst *uint16, ds int, a *uint16, as, w, h, times, offset int", func(c *vec) {
+		all := []samples{c.block("dst", "ds", 0), c.block("a", "as", 16)}
+		w, h := c.arg("w", 32), c.arg("h", 40)
+		times, offset := c.spread16("times", 48), c.spread16("offset", 56)
+		c.blocks(w, h, all, func(at []samples, n int, two bool) {
+			c.storeRows(c.add16(c.mul16(c.rows(at[1], n, two), times), offset), at[0], n, two)
+		})
 	})
 }
 
@@ -100,7 +201,7 @@ func filterKernels(amd, arm *strings.Builder) {
 				name = fmt.Sprintf("filterV%d", taps)
 			}
 			define(amd, arm, name, "dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shift, lo, hi int", func(c *vec) {
-				dst, ds, src, ss := c.arg("dst", 0), c.arg("ds", 8), c.arg("src", 16), c.arg("ss", 24)
+				all := []samples{c.block("dst", "ds", 0), c.block("src", "ss", 16)}
 				w, h := c.arg("w", 32), c.arg("h", 40)
 				f := c.arg("f", 48)
 				var k []v
@@ -116,11 +217,10 @@ func filterKernels(amd, arm *strings.Builder) {
 				lo, hi := c.spread16("lo", 72), c.spread16("hi", 80)
 				row, tap := c.gp("row"), c.gp("tap")
 				if down {
-					c.setg(tap, ss)
+					c.raw("%s ss+24(FP), %s", c.mov(), tap)
 				}
-				c.blocks(w, h, []g{dst, src}, []g{ds, ss}, func(at, strides []g, n int, two bool) {
-					dst, src := at[0], at[1]
-					ds, ss := strides[0], strides[1]
+				c.blocks(w, h, all, func(at []samples, n int, two bool) {
+					src, ss := at[1].p, at[1].stride
 					var sum pair
 					if c.arm {
 						if down {
@@ -190,7 +290,13 @@ func filterKernels(amd, arm *strings.Builder) {
 						// Those with even numbers came first.
 						x = c.op("VPSHUFB {b}, {a}, {d}", "", x, c.k8s([16]int{0, 1, 8, 9, 2, 3, 10, 11, 4, 5, 12, 13, 6, 7, 14, 15}))
 					}
-					c.storeRow(c.min16(c.max16(x, lo), hi), dst, n, two, ds)
+					x = c.min16(c.max16(x, lo), hi)
+					if two && n < 16 {
+						// The rows are in the lanes.
+						high := c.op("VEXTRACTI128 $1, {a}, {d:x}", "", x)
+						x = c.op(map[int]string{8: "VPUNPCKLQDQ", 4: "VPUNPCKLDQ"}[n]+" {b:x}, {a:x}, {d:x}", "", x, high)
+					}
+					c.storeRows(x, at[0], n, two)
 				})
 			})
 		}
@@ -369,7 +475,9 @@ func (c *vec) widths(w g, least int, f func(n int)) {
 	for n := c.bytes(); n > least; n /= 2 {
 		next := c.label()
 		c.jumpLess(w, n/2, next)
+		c.raw("fork")
 		f(n)
+		c.raw("join")
 		c.place(next)
 		c.known = map[string]v{}
 	}
@@ -383,6 +491,7 @@ func writeVec() {
 	transforms := len(declared)
 	residualKernels(&amd, &arm)
 	filterKernels(&amd, &arm)
+	mixKernels(&amd, &arm)
 	flatKernel(&amd, &arm)
 	selfGuidedKernels(&amd, &arm)
 	edgeKernels(&amd, &arm)

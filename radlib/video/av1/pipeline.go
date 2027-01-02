@@ -24,6 +24,7 @@ func (d *Decoder) working(done <-chan struct{}) {
 // reference is a reference frame of a frame in work.
 type reference struct {
 	upscaledWidth, frameWidth, frameHeight int
+	xScale, yScale                         int  // see refDims
 	usable                                 bool // by blocks
 	frame                                  *decoded
 	pic                                    *picture // of frame, once it is decoded
@@ -46,7 +47,8 @@ func (d *Decoder) findReferences(t *frameState) {
 			upscaledWidth: s.upscaledWidth, frameWidth: s.frameWidth, frameHeight: s.frameHeight,
 			usable: 2*h.frameWidth >= s.upscaledWidth && 2*h.frameHeight >= s.frameHeight &&
 				h.frameWidth <= 16*s.upscaledWidth && h.frameHeight <= 16*s.frameHeight,
-			frame: s.frame,
+			frame:  s.frame,
+			xScale: refScale(s.upscaledWidth, h.frameWidth), yScale: refScale(s.frameHeight, h.frameHeight),
 		}
 	}
 }

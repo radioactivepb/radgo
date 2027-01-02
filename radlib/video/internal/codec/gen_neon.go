@@ -144,6 +144,9 @@ func encode(line string) uint32 {
 		return enc | 0x4f009c00 | (32-imm)<<16
 	case index >= 0 && name != "ins":
 		i := uint32(index)
+		if regs[2] > 15 {
+			panic(line)
+		}
 		enc |= 0x0f400000 | i>>2<<11 | i>>1&1<<21 | i&1<<20
 		switch strings.TrimSuffix(name, "2") {
 		case "smull":
@@ -165,75 +168,9 @@ func encode(line string) uint32 {
 	return base | enc
 }
 
-// finish turns the sums in v16 and v17 into samples in v16.
-const finish = `	@ add v16.4s, v16.4s, v14.4s
-	@ add v17.4s, v17.4s, v14.4s
-	@ sshl v16.4s, v16.4s, v13.4s
-	@ sshl v17.4s, v17.4s, v13.4s
-	@ sqxtn v16.4h, v16.4s
-	@ sqxtn2 v16.8h, v17.4s
-	@ smax v16.8h, v16.8h, v12.8h
-	@ smin v16.8h, v16.8h, v11.8h
-`
-
-// store writes v16 to the row at x8, 8 samples or the last 4, and goes on
-// at label while there are more in the row.
-func store(label string) string {
-	return `	CMP $4, R9
-	BEQ ` + label + `half
-	@ str q16, [x8]
-	ADD $16, R8
-	SUBS $8, R9
-	BNE ` + label + `
-	B ` + label + `end
-` + label + `half:
-	@ str d16, [x8]
-` + label + `end:
-`
-}
-
 func source() string {
 	var b strings.Builder
 	p := func(format string, args ...any) { fmt.Fprintf(&b, format, args...) }
-
-	const inputs = `	MOVD dst+0(FP), R0
-	MOVD ds+8(FP), R1
-	MOVD a+16(FP), R2
-	MOVD as+24(FP), R3
-	MOVD b+32(FP), R6
-	MOVD bs+40(FP), R12
-`
-	const constants = `	MOVW rnd+%d(FP), R7
-	@ dup v14.4s, w7
-	MOVW shift+%d(FP), R7
-	NEG R7, R7
-	@ dup v13.4s, w7
-	@ eor v12.16b, v12.16b, v12.16b
-	MOVW hi+%d(FP), R7
-	@ dup v11.8h, w7
-`
-	p("// func weighNEON(dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h int, w01 uint32, rnd, shift, hi int32)\n")
-	p("TEXT ·weighNEON(SB), NOSPLIT, $0-80\n%s\tMOVD w+48(FP), R4\n\tMOVD h+56(FP), R5\n", inputs)
-	p("\tMOVWU w01+64(FP), R7\n\t@ dup v15.4s, w7\n"+constants, 68, 72, 76)
-	p("wrow:\n\tMOVD R0, R8\n\tMOVD R4, R9\n\tMOVD R2, R10\n\tMOVD R6, R11\nwcol:\n")
-	p("\tCMP $4, R9\n\tBEQ wload\n\t@ ldr q0, [x10]\n\t@ ldr q1, [x11]\n\tB wdo\nwload:\n\t@ ldr d0, [x10]\n\t@ ldr d1, [x11]\nwdo:\n")
-	p("\tADD $16, R10\n\tADD $16, R11\n")
-	p("\t@ smull v16.4s, v0.4h, v15.h[0]\n\t@ smull2 v17.4s, v0.8h, v15.h[0]\n")
-	p("\t@ smlal v16.4s, v1.4h, v15.h[1]\n\t@ smlal2 v17.4s, v1.8h, v15.h[1]\n")
-	p("%s%s", finish, store("wcol"))
-	p("\tADD R1, R0\n\tADD R3, R2\n\tADD R12, R6\n\tSUBS $1, R5\n\tBNE wrow\n\tRET\n\n")
-
-	p("// func blendNEON(dst *uint16, ds int, a *uint16, as int, b *uint16, bs int, m *uint16, ms, w, h int, rnd, shift, hi int32)\n")
-	p("TEXT ·blendNEON(SB), NOSPLIT, $0-92\n%s\tMOVD m+48(FP), R13\n\tMOVD ms+56(FP), R14\n\tMOVD w+64(FP), R4\n\tMOVD h+72(FP), R5\n", inputs)
-	p("\tMOVD $64, R7\n\t@ dup v15.8h, w7\n"+constants, 80, 84, 88)
-	p("brow:\n\tMOVD R0, R8\n\tMOVD R4, R9\n\tMOVD R2, R10\n\tMOVD R6, R11\n\tMOVD R13, R15\nbcol:\n")
-	p("\tCMP $4, R9\n\tBEQ bload\n\t@ ldr q0, [x10]\n\t@ ldr q1, [x11]\n\t@ ldr q2, [x15]\n\tB bdo\nbload:\n\t@ ldr d0, [x10]\n\t@ ldr d1, [x11]\n\t@ ldr d2, [x15]\nbdo:\n")
-	p("\tADD $16, R10\n\tADD $16, R11\n\tADD $16, R15\n")
-	p("\t@ sub v3.8h, v15.8h, v2.8h\n")
-	p("\t@ smull v16.4s, v0.4h, v2.4h\n\t@ smull2 v17.4s, v0.8h, v2.8h\n")
-	p("\t@ smlal v16.4s, v1.4h, v3.4h\n\t@ smlal2 v17.4s, v1.8h, v3.8h\n")
-	p("%s%s", finish, store("bcol"))
-	p("\tADD R1, R0\n\tADD R3, R2\n\tADD R12, R6\n\tADD R14, R13\n\tSUBS $1, R5\n\tBNE brow\n\tRET\n\n")
 
 	// v0 samples, v1 largest, v2 smallest, v3 sum, v7 sum for a tap.
 	offsets := []int{8, 9, 10, 11, 12, 13} // registers; the negative ones in 14 to 21 without 18

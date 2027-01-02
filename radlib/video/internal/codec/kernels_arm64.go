@@ -23,40 +23,10 @@ func vectorWidth(w int) int {
 }
 
 //go:noescape
-func weighNEON(dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h int, w01 uint32, rnd, shift, hi int32)
-
-//go:noescape
-func blendNEON(dst *uint16, ds int, a *uint16, as int, b *uint16, bs int, m *uint16, ms, w, h int, rnd, shift, hi int32)
-
-//go:noescape
 func cdefNEON(dst *uint16, ds int, src *uint16, ss, w, h int, p *CdefParams)
 
 // Where the samples of src end too soon after the last one that is needed for
 // vectors to read, Cdef is done in Go.
-
-// wholeVectors reports whether Weigh and Blend can do blocks of this size
-// without writing past their rows.
-func wholeVectors(w, h int) bool {
-	return h > 0 && w >= 4 && w&3 == 0
-}
-
-func Weigh(dst []uint16, ds int, a []uint16, as int, b []uint16, bs, w, h int, w0, w1, rnd int32, shift uint, hi int32) {
-	if !wholeVectors(w, h) {
-		weighGo(dst, ds, a, as, b, bs, w, h, w0, w1, rnd, shift, hi)
-		return
-	}
-	_, _, _ = dst[(h-1)*ds+w-1], a[(h-1)*as+w-1], b[(h-1)*bs+w-1]
-	weighNEON(&dst[0], 2*ds, &a[0], 2*as, &b[0], 2*bs, w, h, uint32(w1)<<16|uint32(w0), rnd, int32(shift), hi)
-}
-
-func Blend(dst []uint16, ds int, a []uint16, as int, b []uint16, bs int, m []uint16, ms, w, h int, rnd int32, shift uint, hi int32) {
-	if !wholeVectors(w, h) {
-		blendGo(dst, ds, a, as, b, bs, m, ms, w, h, rnd, shift, hi)
-		return
-	}
-	_, _, _, _ = dst[(h-1)*ds+w-1], a[(h-1)*as+w-1], b[(h-1)*bs+w-1], m[(h-1)*ms+w-1]
-	blendNEON(&dst[0], 2*ds, &a[0], 2*as, &b[0], 2*bs, &m[0], 2*ms, w, h, rnd, int32(shift), hi)
-}
 
 func Cdef(dst []uint16, ds int, src []uint16, pos, ss, w, h int, p *CdefParams) {
 	if w != 4 && w != 8 || h <= 0 || h&1 != 0 || cap(src) < pos+(h-1+CdefPad)*ss+CdefPad+8 {

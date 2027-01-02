@@ -136,6 +136,41 @@ func filterV8(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shi
 }
 
 //go:noescape
+func weighNEON(dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h, weights, rnd, shift, hi int)
+
+func weigh(dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h, weights, rnd, shift, hi int) {
+	weighNEON(dst, ds, a, as, b, bs, w, h, weights, rnd, shift, hi)
+}
+
+//go:noescape
+func averageNEON(dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h, times, offset, hi int)
+
+func average(dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h, times, offset, hi int) {
+	averageNEON(dst, ds, a, as, b, bs, w, h, times, offset, hi)
+}
+
+//go:noescape
+func blendNEON(dst *uint16, ds int, a *uint16, as int, b *uint16, bs int, m *uint16, ms, w, h, rnd, shift, hi int)
+
+func blend(dst *uint16, ds int, a *uint16, as int, b *uint16, bs int, m *uint16, ms, w, h, rnd, shift, hi int) {
+	blendNEON(dst, ds, a, as, b, bs, m, ms, w, h, rnd, shift, hi)
+}
+
+//go:noescape
+func differenceMaskNEON(dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h, rnd, shift, flip int)
+
+func differenceMask(dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h, rnd, shift, flip int) {
+	differenceMaskNEON(dst, ds, a, as, b, bs, w, h, rnd, shift, flip)
+}
+
+//go:noescape
+func prepareNEON(dst *uint16, ds int, a *uint16, as, w, h, times, offset int)
+
+func prepare(dst *uint16, ds int, a *uint16, as, w, h, times, offset int) {
+	prepareNEON(dst, ds, a, as, w, h, times, offset)
+}
+
+//go:noescape
 func addFlatNEON(dst *uint16, ds, w, h, v, hi int)
 
 func addFlat(dst *uint16, ds, w, h, v, hi int) { addFlatNEON(dst, ds, w, h, v, hi) }

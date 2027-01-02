@@ -2,14 +2,6 @@
 
 package codec
 
-func Weigh(dst []uint16, ds int, a []uint16, as int, b []uint16, bs, w, h int, w0, w1, rnd int32, shift uint, hi int32) {
-	weighGo(dst, ds, a, as, b, bs, w, h, w0, w1, rnd, shift, hi)
-}
-
-func Blend(dst []uint16, ds int, a []uint16, as int, b []uint16, bs int, m []uint16, ms, w, h int, rnd int32, shift uint, hi int32) {
-	blendGo(dst, ds, a, as, b, bs, m, ms, w, h, rnd, shift, hi)
-}
-
 func Cdef(dst []uint16, ds int, src []uint16, pos, ss, w, h int, p *CdefParams) {
 	cdefGo(dst, ds, src, pos, ss, w, h, p)
 }

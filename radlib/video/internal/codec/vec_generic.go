@@ -32,6 +32,24 @@ func filterV8(dst *uint16, ds int, src *uint16, ss, w, h int, f *int16, rnd, shi
 	panic("no vectors")
 }
 
+func weigh(dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h, weights, rnd, shift, hi int) {
+	panic("no vectors")
+}
+
+func average(dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h, times, offset, hi int) {
+	panic("no vectors")
+}
+
+func blend(dst *uint16, ds int, a *uint16, as int, b *uint16, bs int, m *uint16, ms, w, h, rnd, shift, hi int) {
+	panic("no vectors")
+}
+
+func differenceMask(dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h, rnd, shift, flip int) {
+	panic("no vectors")
+}
+
+func prepare(dst *uint16, ds int, a *uint16, as, w, h, times, offset int) { panic("no vectors") }
+
 func addFlat(dst *uint16, ds, w, h, v, hi int) { panic("no vectors") }
 
 func boxRow3(sum, squares *int32, src *uint16, n int) { panic("no vectors") }

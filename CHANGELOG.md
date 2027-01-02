@@ -73,6 +73,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/tags: a short file that ends in an APEv2 tag is no longer also read as ID3v1.
 - video/decode: on Linux, AV1 films with odd sizes, as SVT-AV1 writes them, and with film grain from libaom are decoded on the graphics card too.
 - gfx/effect: an effect gets its full size back if the graphics card was busy with something else when its speed was measured.
+- sys/fswatch: on Linux, two files exchanged in one step (mv --exchange) are both reported, and exchanged folders stay watched. A file renamed twice keeps its first name in From.
 
 ### RadUI
 

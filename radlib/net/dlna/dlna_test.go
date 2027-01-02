@@ -12,12 +12,14 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 	"git.radon.win/radon/radgo/radlib/net/download"
 )
 
@@ -203,6 +205,7 @@ func TestFindByMulticast(t *testing.T) {
 	if os.Getenv("RADLIB_DLNA_MULTICAST") == "" {
 		t.Skip("RADLIB_DLNA_MULTICAST is not set")
 	}
+	testutil.SkipIfNoLocalNetwork(t)
 	group, _ := net.ResolveUDPAddr("udp4", ssdpGroup)
 	c, err := net.ListenMulticastUDP("udp4", nil, group)
 	if err != nil {
@@ -477,6 +480,43 @@ func TestRangePastTheEnd(t *testing.T) {
 	got, err := io.ReadAll(io.NewSectionReader(r, 0, r.Size()))
 	if err != nil || string(got) != data {
 		t.Fatal(len(got), err)
+	}
+}
+
+// A device's name leads only where it did when the device was opened.
+func TestNameIsPinned(t *testing.T) {
+	f := newFake(t)
+	at, err := url.Parse(f.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ips := []net.IPAddr{{IP: net.ParseIP(at.Hostname())}}
+	// No look-up knows this name: only the pinned address can answer.
+	address := "http://nas.invalid:" + at.Port() + "/desc.xml"
+	for _, anyHost := range []bool{false, true} {
+		c := &http.Client{Transport: pinned("nas.invalid", ips, anyHost)}
+		if _, err := get(context.Background(), c, address, maxDescription); err != nil {
+			t.Error(err)
+		}
+	}
+	c := &http.Client{Transport: pinned("nas.invalid", nil, false)}
+	if _, err := get(context.Background(), c, address, maxDescription); !errors.Is(err, ErrForeign) {
+		t.Error(err)
+	}
+	s, err := OpenServer(context.Background(), "http://localhost:"+at.Port()+"/desc.xml", nil)
+	if err != nil || s.Name == "" {
+		t.Fatal(err)
+	}
+}
+
+// A search that can't be sent says so.
+func TestFindCantSend(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("needs a send that fails: Linux refuses port 0")
+	}
+	o := &Options{Wait: 50 * time.Millisecond, group: "127.0.0.1:0", local: []net.IP{net.IPv4(127, 0, 0, 1)}}
+	if _, err := Find(context.Background(), o); err == nil {
+		t.Error("no error")
 	}
 }
 

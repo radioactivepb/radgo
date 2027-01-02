@@ -38,8 +38,16 @@
 // commands. Answers have size, depth and count limits. Titles and names have no
 // control characters, but they are still a stranger's text.
 //
+// A sender on the network can forge the address that an answer to Find comes
+// from. Find can so be made to ask any machine on the network for a
+// description (one GET, at most 4 of them per machine and 64 in all), and can
+// be given so many that real devices are left out.
+//
 // UPnP has no passwords and no encryption: whoever is on the network can read
 // what is listed and played, and can command a renderer.
+//
+// On macOS 15 and later the user has to allow the program to use the local
+// network, or nothing is found.
 //
 // Only IPv4 is searched. OpenServer and OpenRenderer take the address of a
 // device that Find can't see, as across routers.

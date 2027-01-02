@@ -33,14 +33,14 @@ func (c *av1Codec) stream() (stream, bool) {
 	if s == nil {
 		return stream{}, false
 	}
-	return av1Stream(s), true
+	return av1Stream(s, image.Pt(int(s.MaxFrameWidthMinus1)+1, int(s.MaxFrameHeightMinus1)+1)), true
 }
 
-func av1Stream(s *av1hdr.SequenceHeader) stream {
+func av1Stream(s *av1hdr.SequenceHeader, size image.Point) stream {
 	return stream{
 		op: opAV1, profile: uint32(s.Profile), grain: s.FilmGrainParamsPresent, bits: uint32(s.Color.BitDepth),
 		chroma: chromaFlag(s.Color.Monochrome, s.Color.SubsamplingX, s.Color.SubsamplingY),
-		size:   image.Pt(int(s.MaxFrameWidthMinus1)+1, int(s.MaxFrameHeightMinus1)+1), slots: av1hdr.NumSlots, refs: 7, grows: true,
+		size:   size, slots: av1hdr.NumSlots, refs: 7, grows: true,
 	}
 }
 
@@ -60,7 +60,7 @@ func (c *av1Codec) picture(p *av1hdr.Picture, frame uint64, data []byte) *pictur
 	h := &p.Header
 	v := &picture{
 		// The size is that after superres: the card works out the other.
-		stream: av1Stream(p.Sequence), coded: image.Pt(p.Width, p.Height), look: hwpic.AV1(p, c.color), params: p.Sequence, makeParams: func(b *chelper.Batch) ptr { return av1Params(b, p.Sequence) },
+		stream: av1Stream(p.Sequence, c.Size(p)), coded: image.Pt(p.Width, p.Height), look: hwpic.AV1(p, c.color), params: p.Sequence, makeParams: func(b *chelper.Batch) ptr { return av1Params(b, p.Sequence) },
 		frame: frame, slot: p.Slot, ref: h.RefreshFrameFlags != 0, grain: h.FilmGrain.ApplyGrain,
 		data: [][]byte{data[p.Offset:][:p.Size]},
 	}

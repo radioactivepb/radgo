@@ -344,7 +344,7 @@ var Paths = []string{
 	"../av1hdr/testdata/10bit.ivf", "../av1hdr/testdata/altref.ivf", "../av1hdr/testdata/fwdkf.ivf", "../av1hdr/testdata/grain.ivf",
 	"../av1hdr/testdata/qm.ivf", "../av1hdr/testdata/resize.ivf", "../av1hdr/testdata/screen.ivf", "../av1hdr/testdata/sframe.ivf",
 	"../av1hdr/testdata/still.ivf", "../av1hdr/testdata/superres.ivf", "../av1hdr/testdata/svc.ivf", "../av1hdr/testdata/svt.ivf",
-	"../av1hdr/testdata/tiles.ivf", "../av1hdr/testdata/timing.ivf", shared + "av1.mp4",
+	"../av1hdr/testdata/tiles.ivf", "../av1hdr/testdata/timing.ivf", "../av1hdr/testdata/svtodd.ivf", "../av1hdr/testdata/grainref.ivf", shared + "av1.mp4",
 }
 
 // Write writes the pictures of clips and data to a file, for a fake driver.

@@ -373,7 +373,9 @@ func frameValue(h *FrameHeader, name string) (v int64, ok, checked bool) {
 	case "is_translation":
 		return yes(b(h.GlobalMotion.Type[i] == Translation))
 	case "apply_grain":
-		return yes(b(fg.ApplyGrain))
+		// The coded flag, also where the reference has no grain: then there is a
+		// seed without grain.
+		return yes(b(fg.ApplyGrain || fg.GrainSeed != 0))
 	case "grain_seed":
 		return yes(int64(fg.GrainSeed))
 	case "update_grain":

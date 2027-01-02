@@ -2433,17 +2433,16 @@ func (r *Root) Frame() error {
 	default:
 		blits = nil // the copies would land in a buffer about to be repainted
 	}
-	if len(paint) == 1 && r.blurModal() < 0 {
+	over := paint
+	if len(paint) != 1 || r.blurModal() >= 0 {
 		// What is painted again begins with the window's background, so the
 		// last frame isn't needed there. For a video that is the whole
-		// picture, 60 times a second. With more rectangles, a blur in one can
-		// still read from the next.
-		copies = copies.without(paint)
+		// picture, 60 times a second. But with more rectangles, a blur in
+		// one can still read from the next.
+		over = nil
 	}
-	for _, c := range copies {
-		c = alignOut(c, scale)
-		x, y := int(math.Round(c.X*scale)), int(math.Round(c.Y*scale))
-		fb.CopyFrom(prev, x, y, int(math.Round(c.W*scale)), int(math.Round(c.H*scale)), x, y)
+	for _, b := range catchUp(copies, over, blits, scale) {
+		fb.CopyFrom(prev, b.Min.X, b.Min.Y, b.Dx(), b.Dy(), b.Min.X, b.Min.Y)
 	}
 	for _, b := range blits {
 		if canvas != nil {

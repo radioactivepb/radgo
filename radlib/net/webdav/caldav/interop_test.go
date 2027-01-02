@@ -59,7 +59,7 @@ func TestInterop(t *testing.T) {
 		if i == 0 {
 			rr = "FREQ=DAILY;COUNT=10"
 		}
-		if _, err := c.Put(ctx, fmt.Sprintf("%se%d.ics", p, i), event(fmt.Sprint("radgo-e", i), fmt.Sprint("Event ", i), day.AddDate(0, 0, i), rr), &webdav.Conditions{IfNoneMatch: true}); err != nil {
+		if _, err := c.Put(ctx, fmt.Sprintf("%se%d.ics", p, i), event(fmt.Sprint("radgo-e", i), fmt.Sprint("Event ", i), day.AddDate(0, 0, i), rr), &webdav.Conditions{MustNotExist: true}); err != nil {
 			t.Fatal(err)
 		}
 	}

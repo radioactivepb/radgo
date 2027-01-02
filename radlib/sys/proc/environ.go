@@ -34,8 +34,6 @@ import (
 // can keep the image mounted after this one has ended.
 //
 // Do not use it for a program that is part of the image and needs APPDIR.
-//
-// Experimental: new in 0.7.
 func CleanEnviron(env []string) []string {
 	if env == nil {
 		env = os.Environ()

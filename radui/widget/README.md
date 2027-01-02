@@ -2218,14 +2218,6 @@ const (
 )
 ```
 
-<a name="CodeCursorLimit"></a>CodeCursorLimit is the most cursors a CodeEditor has at once.
-
-Experimental: new in 1.4.
-
-```go
-const CodeCursorLimit = 10000
-```
-
 <a name="DefaultAvatarSize"></a>DefaultAvatarSize is an Avatar's diameter, in logical pixels, when its Size is 0.
 
 ```go
@@ -2296,6 +2288,14 @@ const DiffMaxLineBytes = 4096
 
 ```go
 const FindCountLimit = 10000
+```
+
+<a name="MaxCodeCursors"></a>MaxCodeCursors is the most cursors a CodeEditor has at once.
+
+Experimental: new in 1.4.
+
+```go
+const MaxCodeCursors = 10000
 ```
 
 <a name="MaxInlineImageSide"></a>MaxInlineImageSide is the largest width or height, in logical pixels, an InlineImage is shown at; a larger one is scaled down to fit, keeping its aspect ratio, so an absurd size or a decoded picture of extreme shape cannot make a paragraph (or an exported PDF) millions of pixels tall.
@@ -7527,7 +7527,7 @@ SelectAll selects the whole text.
 func (c *CodeEditor) SelectAllMatches() int
 ```
 
-SelectAllMatches selects every place with the selected text, or with the word at the caret, as Ctrl\+Shift\+L (Command\+Shift\+L on macOS) does, and returns how many there are, at most CodeCursorLimit. It finds what SelectNextMatch finds. The view stays where it is. With no word at the caret it does nothing and returns 0.
+SelectAllMatches selects every place with the selected text, or with the word at the caret, as Ctrl\+Shift\+L (Command\+Shift\+L on macOS) does, and returns how many there are, at most MaxCodeCursors. It finds what SelectNextMatch finds. The view stays where it is. With no word at the caret it does nothing and returns 0.
 
 Experimental: new in 1.4.
 
@@ -7784,7 +7784,7 @@ SetReadOnly stops edits but allows selecting and copying.
 func (c *CodeEditor) SetSelections(sels []CodeSelection)
 ```
 
-SetSelections puts a cursor at each of sels; the last is the main one, which is scrolled into view. Offsets are clamped to the text and moved back to a character boundary, and cursors that overlap become one. Past CodeCursorLimit cursors, the first ones of sels are dropped. With none it does nothing. It ends a snippet being filled in and closes the completion list when there is more than one cursor.
+SetSelections puts a cursor at each of sels; the last is the main one, which is scrolled into view. Offsets are clamped to the text and moved back to a character boundary, and cursors that overlap become one. Past MaxCodeCursors cursors, the first ones of sels are dropped. With none it does nothing. It ends a snippet being filled in and closes the completion list when there is more than one cursor.
 
 Experimental: new in 1.4.
 
@@ -11287,7 +11287,7 @@ Radon
 </details>
 
 <a name="DropdownOf[T].BindSelectedItem"></a>
-### func (\*DropdownOf[T]) [BindSelectedItem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L110>)
+### func (\*DropdownOf[T]) BindSelectedItem
 
 ```go
 func (d *DropdownOf[T]) BindSelectedItem(v *Value[T]) (unbind func())
@@ -11296,7 +11296,7 @@ func (d *DropdownOf[T]) BindSelectedItem(v *Value[T]) (unbind func())
 BindSelectedItem keeps the chosen option's value and v in step until unbind: the dropdown chooses v's value now and whenever it changes (as SelectItem: a value no option has shows no text; v keeps it), and the user's picks set v before OnChange is called. The embedded Dropdown's BindSelected binds the index instead. Binding again (or BindSelectedItem(nil)) ends the previous binding. See Bind.
 
 <a name="DropdownOf[T].Options"></a>
-### func (\*DropdownOf[T]) [Options](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L82>)
+### func (\*DropdownOf[T]) Options
 
 ```go
 func (d *DropdownOf[T]) Options() []Choice[T]
@@ -11305,7 +11305,7 @@ func (d *DropdownOf[T]) Options() []Choice[T]
 Options returns a copy of the dropdown's options.
 
 <a name="DropdownOf[T].SelectItem"></a>
-### func (\*DropdownOf[T]) [SelectItem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L98>)
+### func (\*DropdownOf[T]) SelectItem
 
 ```go
 func (d *DropdownOf[T]) SelectItem(v T) bool
@@ -11314,7 +11314,7 @@ func (d *DropdownOf[T]) SelectItem(v T) bool
 SelectItem chooses the first option whose Value is v, without calling OnChange, and reports whether there was one. When there is none the dropdown shows no text and has no selection.
 
 <a name="DropdownOf[T].SelectedItem"></a>
-### func (\*DropdownOf[T]) [SelectedItem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L87>)
+### func (\*DropdownOf[T]) SelectedItem
 
 ```go
 func (d *DropdownOf[T]) SelectedItem() (T, bool)
@@ -13043,8 +13043,6 @@ func (g *GridView) SetSelected(tiles []int)
 ```
 
 SetSelected selects the given tiles (only the first of them without Multi), without calling OnSelect, as List.SetSelected does for rows: numbers outside the tiles are passed over, and the cursor and the anchor of a Shift range move to the first of the tiles, which is scrolled into view. An empty list clears the selection. It is for keeping a selection of several tiles when the application sorts or reloads them.
-
-Experimental: new in 1.2.
 
 <a name="GridView.TileAt"></a>
 ### func (\*GridView) TileAt
@@ -15542,8 +15540,6 @@ func (l *List) SetSelected(rows []int)
 
 SetSelected selects the rows in rows and no others, without calling OnSelect: Select for several rows, to put a selection back after the app sorted or reloaded them, say. The cursor and the anchor of a Shift range go to the first one selected, which is scrolled into view, so give the row the cursor belongs on first. Rows outside the list and section headers are passed over, and a list without Multi takes only the first. No rows clears the selection.
 
-Experimental: new in 0.7.
-
 <a name="List.SetVariableHeight"></a>
 ### func (\*List) SetVariableHeight
 
@@ -15646,7 +15642,7 @@ func NewListOf[T comparable](items []T, label func(T) string) *ListOf[T]
 NewListOf returns a list of items, each row labeled label(item); a nil label uses fmt.Sprint. items is copied.
 
 <a name="ListOf[T].BindItems"></a>
-### func (\*ListOf[T]) [BindItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L333>)
+### func (\*ListOf[T]) BindItems
 
 ```go
 func (l *ListOf[T]) BindItems(v *Value[[]T]) (unbind func())
@@ -15655,7 +15651,7 @@ func (l *ListOf[T]) BindItems(v *Value[[]T]) (unbind func())
 BindItems keeps the list's items and v in step until unbind: the list shows v's items now and whenever they change (as SetItems, so the selection stays on its items), and when the user moves rows of a Reorderable list, v is set to a copy of the items in their new order before OnMove is called. Make v with NewValueFunc(items, slices.Equal[[]T]), and replace its slice rather than change it in place: SetItems copies what v holds, so a change in place is not seen. Binding again (or BindItems(nil)) ends the previous binding. See Bind.
 
 <a name="ListOf[T].InsertItems"></a>
-### func (\*ListOf[T]) [InsertItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L345>)
+### func (\*ListOf[T]) InsertItems
 
 ```go
 func (l *ListOf[T]) InsertItems(at int, items ...T)
@@ -15664,7 +15660,7 @@ func (l *ListOf[T]) InsertItems(at int, items ...T)
 InsertItems inserts items before row at (0 for the top, the item count for the end; at is clamped) and adds their rows with List.InsertRows: the selection, the cursor and the view stay on their items, as when a chat loads older messages or a log grows.
 
 <a name="ListOf[T].Item"></a>
-### func (\*ListOf[T]) [Item](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L222>)
+### func (\*ListOf[T]) Item
 
 ```go
 func (l *ListOf[T]) Item(i int) T
@@ -15673,7 +15669,7 @@ func (l *ListOf[T]) Item(i int) T
 Item returns the item on row i, or the zero T when i is not one of the items' rows (out of range, or the rows were changed with SetCount instead of SetItems).
 
 <a name="ListOf[T].Items"></a>
-### func (\*ListOf[T]) [Items](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L217>)
+### func (\*ListOf[T]) Items
 
 ```go
 func (l *ListOf[T]) Items() []T
@@ -15682,7 +15678,7 @@ func (l *ListOf[T]) Items() []T
 Items returns a copy of the list's items in row order.
 
 <a name="ListOf[T].RemoveItems"></a>
-### func (\*ListOf[T]) [RemoveItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L358>)
+### func (\*ListOf[T]) RemoveItems
 
 ```go
 func (l *ListOf[T]) RemoveItems(at, n int)
@@ -15691,7 +15687,7 @@ func (l *ListOf[T]) RemoveItems(at, n int)
 RemoveItems removes the n items from row at and their rows, with List.RemoveRows: the selection, the cursor and the view stay on the items left. Items outside the list are ignored.
 
 <a name="ListOf[T].SelectItem"></a>
-### func (\*ListOf[T]) [SelectItem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L398>)
+### func (\*ListOf[T]) SelectItem
 
 ```go
 func (l *ListOf[T]) SelectItem(v T) bool
@@ -15700,7 +15696,7 @@ func (l *ListOf[T]) SelectItem(v T) bool
 SelectItem selects only the first row whose item is v, moving the cursor there and scrolling it into view, without calling OnSelect, and reports whether there was one. When there is none the selection is cleared.
 
 <a name="ListOf[T].SelectedItem"></a>
-### func (\*ListOf[T]) [SelectedItem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L374>)
+### func (\*ListOf[T]) SelectedItem
 
 ```go
 func (l *ListOf[T]) SelectedItem() (T, bool)
@@ -15709,7 +15705,7 @@ func (l *ListOf[T]) SelectedItem() (T, bool)
 SelectedItem returns the first selected item and true, or the zero T and false when no row is selected.
 
 <a name="ListOf[T].SelectedItems"></a>
-### func (\*ListOf[T]) [SelectedItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L383>)
+### func (\*ListOf[T]) SelectedItems
 
 ```go
 func (l *ListOf[T]) SelectedItems() []T
@@ -15718,7 +15714,7 @@ func (l *ListOf[T]) SelectedItems() []T
 SelectedItems returns the selected items in row order.
 
 <a name="ListOf[T].SetItems"></a>
-### func (\*ListOf[T]) [SetItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/valuelist.go#L249>)
+### func (\*ListOf[T]) SetItems
 
 ```go
 func (l *ListOf[T]) SetItems(items []T)
@@ -19294,8 +19290,6 @@ A loop of your own must call Step(nil) of the Root of w before that of r, as Run
 
 Closing w closes its dialogs, and then each one's OnCancel is posted, so Alert's onOK runs and Confirm's and Prompt's callbacks get false. A Root with a window ignores SetDialogOwner: its dialogs are its window's already.
 
-Experimental: new in 1.2.
-
 <a name="Root.SetDirection"></a>
 ### func (\*Root) SetDirection
 
@@ -22738,12 +22732,11 @@ type Strings struct {
     RichNotCode          string // "Not code"
     // RichEditor: the levels of heading its actions do not set, and a
     // checklist item ticked or unticked from the keyboard.
-    // Experimental.
-    RichHeading4       string // "Heading 4". Experimental.
-    RichHeading5       string // "Heading 5". Experimental.
-    RichHeading6       string // "Heading 6". Experimental.
-    RichTaskChecked    string // "Checked". Experimental.
-    RichTaskNotChecked string // "Not checked". Experimental.
+    RichHeading4       string // "Heading 4"
+    RichHeading5       string // "Heading 5"
+    RichHeading6       string // "Heading 6"
+    RichTaskChecked    string // "Checked"
+    RichTaskNotChecked string // "Not checked"
 }
 ```
 
@@ -23352,8 +23345,6 @@ type Table struct {
     // OnEdit is set, as in a file manager's details view: they call
     // List.OnActivate, and only F2 and EditCell open the editor. Mark
     // every column but the name ReadOnly to make F2 a rename.
-    //
-    // Experimental: new in 1.2.
     EditOnF2 bool
     // ScrollSideways lets the columns be wider than the table, which then
     // scrolls sideways, the header with the rows: with the wheel and
@@ -24099,7 +24090,7 @@ NewTableOf returns an empty table of items; SetItems fills it. key returns an it
 Experimental: new in 1.4.
 
 <a name="TableOf[T, K].Item"></a>
-### func (\*TableOf[T, K]) [Item](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tableof.go#L147>)
+### func (\*TableOf[T, K]) Item
 
 ```go
 func (t *TableOf[T, K]) Item(row int) T
@@ -24108,7 +24099,7 @@ func (t *TableOf[T, K]) Item(row int) T
 Item returns the item on row, or the zero T for a row out of range.
 
 <a name="TableOf[T, K].Items"></a>
-### func (\*TableOf[T, K]) [Items](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tableof.go#L136>)
+### func (\*TableOf[T, K]) Items
 
 ```go
 func (t *TableOf[T, K]) Items() []T
@@ -24117,7 +24108,7 @@ func (t *TableOf[T, K]) Items() []T
 Items returns a copy of the items shown, in the order of the rows.
 
 <a name="TableOf[T, K].Refresh"></a>
-### func (\*TableOf[T, K]) [Refresh](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tableof.go#L133>)
+### func (\*TableOf[T, K]) Refresh
 
 ```go
 func (t *TableOf[T, K]) Refresh()
@@ -24126,7 +24117,7 @@ func (t *TableOf[T, K]) Refresh()
 Refresh filters and sorts the items again, and redraws the cells: call it after changing Filter, Compare or, if T is a pointer, items in place.
 
 <a name="TableOf[T, K].RowOf"></a>
-### func (\*TableOf[T, K]) [RowOf](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tableof.go#L157>)
+### func (\*TableOf[T, K]) RowOf
 
 ```go
 func (t *TableOf[T, K]) RowOf(key K) int
@@ -24135,7 +24126,7 @@ func (t *TableOf[T, K]) RowOf(key K) int
 RowOf returns the row that shows the item with the key, or \-1 if there is none or Filter leaves it out. List().Select(RowOf(key)) selects it.
 
 <a name="TableOf[T, K].SelectedItem"></a>
-### func (\*TableOf[T, K]) [SelectedItem](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tableof.go#L168>)
+### func (\*TableOf[T, K]) SelectedItem
 
 ```go
 func (t *TableOf[T, K]) SelectedItem() (T, bool)
@@ -24144,7 +24135,7 @@ func (t *TableOf[T, K]) SelectedItem() (T, bool)
 SelectedItem returns the first selected item and true, or the zero T and false when no row is selected.
 
 <a name="TableOf[T, K].SelectedItems"></a>
-### func (\*TableOf[T, K]) [SelectedItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tableof.go#L174>)
+### func (\*TableOf[T, K]) SelectedItems
 
 ```go
 func (t *TableOf[T, K]) SelectedItems() []T
@@ -24153,7 +24144,7 @@ func (t *TableOf[T, K]) SelectedItems() []T
 SelectedItems returns the selected items in the order of the rows.
 
 <a name="TableOf[T, K].SetItems"></a>
-### func (\*TableOf[T, K]) [SetItems](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tableof.go#L98>)
+### func (\*TableOf[T, K]) SetItems
 
 ```go
 func (t *TableOf[T, K]) SetItems(items []T)
@@ -24162,7 +24153,7 @@ func (t *TableOf[T, K]) SetItems(items []T)
 SetItems replaces the items (items is copied), in the order they have when no column sorts them, and sorts and filters them. What is selected stays selected by its key, without calling OnSelect, and the view stays where it is. An open cell editor goes with its item, and closes without OnEdit if that is gone.
 
 <a name="TableOf[T, K].SetSortColumn"></a>
-### func (\*TableOf[T, K]) [SetSortColumn](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tableof.go#L187>)
+### func (\*TableOf[T, K]) SetSortColumn
 
 ```go
 func (t *TableOf[T, K]) SetSortColumn(col int, ascending bool)
@@ -24171,7 +24162,7 @@ func (t *TableOf[T, K]) SetSortColumn(col int, ascending bool)
 SetSortColumn sorts the items by a column and shows its arrow, as a click on its header does; col \-1 puts them back in the order of SetItems. Unlike Table.SetSortColumn it does sort.
 
 <a name="TableOf[T, K].TextFilter"></a>
-### func (\*TableOf[T, K]) [TextFilter](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tableof.go#L197>)
+### func (\*TableOf[T, K]) TextFilter
 
 ```go
 func (t *TableOf[T, K]) TextFilter(query string) func(item T) bool
@@ -26603,8 +26594,6 @@ type TitleBar struct {
     // stand as is usual at their end of the bar, side by side. Nil has those
     // of ButtonSide, and an empty slice none. SetWindowButtons overrides it.
     // Set it before the bar is shown, or call Relayout after.
-    //
-    // Experimental: new in 1.3.
     Buttons []window.TitleButton
     // contains filtered or unexported fields
 }
@@ -27405,7 +27394,7 @@ func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string
 NewTree returns a tree with the given top\-level nodes.
 
 <a name="Tree[N].Access"></a>
-### func (\*Tree[N]) [Access](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L1219>)
+### func (\*Tree[N]) Access
 
 ```go
 func (t *Tree[N]) Access(c *AccessContext)
@@ -27414,7 +27403,7 @@ func (t *Tree[N]) Access(c *AccessContext)
 Access describes the Tree to assistive technology (Accessible).
 
 <a name="Tree[N].AccessRequest"></a>
-### func (\*Tree[N]) [AccessRequest](<https://git.radon.win/radon/radgo/blob/main/radui/widget/access.go#L1265>)
+### func (\*Tree[N]) AccessRequest
 
 ```go
 func (t *Tree[N]) AccessRequest(key int, r a11y.Request) bool
@@ -27423,7 +27412,7 @@ func (t *Tree[N]) AccessRequest(key int, r a11y.Request) bool
 AccessRequest carries out an assistive technology request on part key of the Tree (AccessActor).
 
 <a name="Tree[N].Attached"></a>
-### func (\*Tree[N]) [Attached](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L609>)
+### func (\*Tree[N]) Attached
 
 ```go
 func (t *Tree[N]) Attached()
@@ -27432,7 +27421,7 @@ func (t *Tree[N]) Attached()
 Attached builds the rows once a theme is known.
 
 <a name="Tree[N].CheckState"></a>
-### func (\*Tree[N]) [CheckState](<https://git.radon.win/radon/radgo/blob/main/radui/widget/treecheck.go#L143>)
+### func (\*Tree[N]) CheckState
 
 ```go
 func (t *Tree[N]) CheckState(n N) (CheckState, bool)
@@ -27441,7 +27430,7 @@ func (t *Tree[N]) CheckState(n N) (CheckState, bool)
 CheckState returns the state of n's check box, and whether n is on a shown row (see Node); for a node that is not, it returns CheckOff and false.
 
 <a name="Tree[N].CheckedNodes"></a>
-### func (\*Tree[N]) [CheckedNodes](<https://git.radon.win/radon/radgo/blob/main/radui/widget/treecheck.go#L179>)
+### func (\*Tree[N]) CheckedNodes
 
 ```go
 func (t *Tree[N]) CheckedNodes() []N
@@ -27495,7 +27484,7 @@ func main() {
 </details>
 
 <a name="Tree[N].ClearChecks"></a>
-### func (\*Tree[N]) [ClearChecks](<https://git.radon.win/radon/radgo/blob/main/radui/widget/treecheck.go#L168>)
+### func (\*Tree[N]) ClearChecks
 
 ```go
 func (t *Tree[N]) ClearChecks()
@@ -27504,7 +27493,7 @@ func (t *Tree[N]) ClearChecks()
 ClearChecks unchecks every node.
 
 <a name="Tree[N].DropPlace"></a>
-### func (\*Tree[N]) [DropPlace](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L536>)
+### func (\*Tree[N]) DropPlace
 
 ```go
 func (t *Tree[N]) DropPlace(at DropAt) (parent N, top bool, index int)
@@ -27558,7 +27547,7 @@ func main() {
 </details>
 
 <a name="Tree[N].Event"></a>
-### func (\*Tree[N]) [Event](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L700>)
+### func (\*Tree[N]) Event
 
 ```go
 func (t *Tree[N]) Event(e Event) bool
@@ -27567,7 +27556,7 @@ func (t *Tree[N]) Event(e Event) bool
 Event handles an input event for the Tree and reports whether it used it (Widget).
 
 <a name="Tree[N].Expanded"></a>
-### func (\*Tree[N]) [Expanded](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L560>)
+### func (\*Tree[N]) Expanded
 
 ```go
 func (t *Tree[N]) Expanded(n N) bool
@@ -27576,7 +27565,7 @@ func (t *Tree[N]) Expanded(n N) bool
 Expanded reports whether n is expanded.
 
 <a name="Tree[N].Node"></a>
-### func (\*Tree[N]) [Node](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L507>)
+### func (\*Tree[N]) Node
 
 ```go
 func (t *Tree[N]) Node(i int) N
@@ -27585,7 +27574,7 @@ func (t *Tree[N]) Node(i int) N
 Node returns the node shown on row i.
 
 <a name="Tree[N].Refresh"></a>
-### func (\*Tree[N]) [Refresh](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L215>)
+### func (\*Tree[N]) Refresh
 
 ```go
 func (t *Tree[N]) Refresh()
@@ -27594,7 +27583,7 @@ func (t *Tree[N]) Refresh()
 Refresh rebuilds the visible rows after the hierarchy changed, keeping expansion and, where the nodes still exist, the selection, the keyboard cursor and the anchor of a Shift range. A cursor whose node is gone goes to the first selected row, else to row 0. The view does not scroll.
 
 <a name="Tree[N].SelectNode"></a>
-### func (\*Tree[N]) [SelectNode](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L150>)
+### func (\*Tree[N]) SelectNode
 
 ```go
 func (t *Tree[N]) SelectNode(n N) bool
@@ -27603,7 +27592,7 @@ func (t *Tree[N]) SelectNode(n N) bool
 SelectNode selects n alone and scrolls it into view, reporting whether it was found among the visible rows (expand its ancestors first with SetExpanded). OnSelect is not called.
 
 <a name="Tree[N].SelectedNodes"></a>
-### func (\*Tree[N]) [SelectedNodes](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L510>)
+### func (\*Tree[N]) SelectedNodes
 
 ```go
 func (t *Tree[N]) SelectedNodes() []N
@@ -27612,7 +27601,7 @@ func (t *Tree[N]) SelectedNodes() []N
 SelectedNodes returns the selected nodes.
 
 <a name="Tree[N].SetChecked"></a>
-### func (\*Tree[N]) [SetChecked](<https://git.radon.win/radon/radgo/blob/main/radui/widget/treecheck.go#L157>)
+### func (\*Tree[N]) SetChecked
 
 ```go
 func (t *Tree[N]) SetChecked(n N, on bool) bool
@@ -27621,7 +27610,7 @@ func (t *Tree[N]) SetChecked(n N, on bool) bool
 SetChecked checks or unchecks n and everything inside it, as a click on its check box does but without calling OnCheck, and reports whether n was found among the shown rows (expand its ancestors first with SetExpanded). The rows above n become checked or unchecked when all their children now agree, and mixed otherwise.
 
 <a name="Tree[N].SetExpanded"></a>
-### func (\*Tree[N]) [SetExpanded](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L565>)
+### func (\*Tree[N]) SetExpanded
 
 ```go
 func (t *Tree[N]) SetExpanded(n N, open bool)
@@ -27630,7 +27619,7 @@ func (t *Tree[N]) SetExpanded(n N, open bool)
 SetExpanded expands or collapses n, keeping the keyboard cursor on the same node. Unlike most setters it calls OnExpand, when the state changes. For many nodes at once use SetExpandedNodes.
 
 <a name="Tree[N].SetExpandedNodes"></a>
-### func (\*Tree[N]) [SetExpandedNodes](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L575>)
+### func (\*Tree[N]) SetExpandedNodes
 
 ```go
 func (t *Tree[N]) SetExpandedNodes(nodes []N, open bool)
@@ -27641,7 +27630,7 @@ SetExpandedNodes is SetExpanded for many nodes, as an "Expand All" or "Collapse 
 Experimental: new in 0.7.
 
 <a name="Tree[N].SetRoots"></a>
-### func (\*Tree[N]) [SetRoots](<https://git.radon.win/radon/radgo/blob/main/radui/widget/tree.go#L162>)
+### func (\*Tree[N]) SetRoots
 
 ```go
 func (t *Tree[N]) SetRoots(roots []N)
@@ -27762,7 +27751,7 @@ func NewTreeTable[N comparable](cols []TableColumn, roots []N, children func(N) 
 NewTreeTable returns a tree table with the given columns and top\-level nodes. children returns a node's children (Tree.Children) and cell the text of a node's cell in column col; both must be set.
 
 <a name="TreeTable[N].Refresh"></a>
-### func (\*TreeTable[N]) [Refresh](<https://git.radon.win/radon/radgo/blob/main/radui/widget/treetable.go#L89>)
+### func (\*TreeTable[N]) Refresh
 
 ```go
 func (tt *TreeTable[N]) Refresh()
@@ -27771,7 +27760,7 @@ func (tt *TreeTable[N]) Refresh()
 Refresh rebuilds the rows after the hierarchy or its data changed, keeping what Tree.Refresh keeps: expansion and, where the nodes still exist, the selection and the keyboard cursor.
 
 <a name="TreeTable[N].Tree"></a>
-### func (\*TreeTable[N]) [Tree](<https://git.radon.win/radon/radgo/blob/main/radui/widget/treetable.go#L84>)
+### func (\*TreeTable[N]) Tree
 
 ```go
 func (tt *TreeTable[N]) Tree() *Tree[N]
@@ -27972,7 +27961,7 @@ func NewValueFunc[T any](x T, equal func(a, b T) bool) *Value[T]
 NewValueFunc returns a Value holding x, whose Set does nothing when equal(old, new) reports true. A nil equal makes every Set notify, which suits slices and structs that are replaced, not changed in place (slices.Equal is a good equal for a []T of comparable T).
 
 <a name="Value[T].Get"></a>
-### func (\*Value[T]) [Get](<https://git.radon.win/radon/radgo/blob/main/radui/widget/binding.go#L82>)
+### func (\*Value[T]) Get
 
 ```go
 func (v *Value[T]) Get() T
@@ -27981,7 +27970,7 @@ func (v *Value[T]) Get() T
 Get returns the value.
 
 <a name="Value[T].PostSet"></a>
-### func (\*Value[T]) [PostSet](<https://git.radon.win/radon/radgo/blob/main/radui/widget/binding.go#L182>)
+### func (\*Value[T]) PostSet
 
 ```go
 func (v *Value[T]) PostSet(p Poster, x T)
@@ -28046,7 +28035,7 @@ func main() {
 </details>
 
 <a name="Value[T].Set"></a>
-### func (\*Value[T]) [Set](<https://git.radon.win/radon/radgo/blob/main/radui/widget/binding.go#L98>)
+### func (\*Value[T]) Set
 
 ```go
 func (v *Value[T]) Set(x T)
@@ -28057,7 +28046,7 @@ Set stores x and, unless it equals the current value, calls every subscriber wit
 Subscribers that keep changing the value back and forth would never end: after 1000 rounds for one Set, Set panics.
 
 <a name="Value[T].Subscribe"></a>
-### func (\*Value[T]) [Subscribe](<https://git.radon.win/radon/radgo/blob/main/radui/widget/binding.go#L147>)
+### func (\*Value[T]) Subscribe
 
 ```go
 func (v *Value[T]) Subscribe(fn func(T)) (cancel func())

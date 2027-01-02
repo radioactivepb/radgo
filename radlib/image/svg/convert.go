@@ -48,6 +48,8 @@ type Options struct {
 	//
 	// A Style isn't safe for concurrent use: neither are two builds with
 	// styles of the same page.
+	//
+	// Experimental: what an inline SVG takes from its page may still change.
 	Parent *cascade.Style
 	// Env is the media environment for @media rules. Nil means that of
 	// Parent's cascade, and without one a screen the size of the image.
@@ -63,6 +65,8 @@ type Options struct {
 	// every address, without a limit. For a document you don't trust, Load
 	// must check each address and bound the size and number of what it
 	// fetches.
+	//
+	// Experimental: it may be given a context and say what the file is for.
 	Load func(url string) ([]byte, error)
 	// BaseURL is the document's address.
 	BaseURL string
@@ -118,6 +122,8 @@ func ParseString(s string, opts *Options) (*Document, error) {
 // SVG) into a render tree. The page's style sheets apply when they are in
 // opts.Sheets, and what the element inherits from the page when the style of
 // the element around it is in opts.Parent.
+//
+// Experimental: like Options.Parent, it may still change.
 func FromHTML(n *html.Node, opts *Options) (*Document, error) {
 	if n == nil || n.Type != html.ElementNode || n.Namespace != html.SVGNS || n.Data != "svg" {
 		return nil, ErrNotSVG
@@ -140,6 +146,8 @@ func FromHTML(n *html.Node, opts *Options) (*Document, error) {
 }
 
 // Build resolves a parsed element tree whose root is an <svg> element.
+//
+// Experimental: how elements are edited may still change.
 func Build(root *Element, opts *Options) (*Document, error) {
 	if !root.is("svg") {
 		return nil, ErrNotSVG

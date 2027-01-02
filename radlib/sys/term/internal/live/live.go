@@ -6,7 +6,7 @@
 // Rows are written with explicit line breaks and with the terminal's
 // autowrap off, so a row takes one screen row even when the window has
 // become narrower than the region was told. Callers cut long lines into
-// rows of at most the terminal width (ansi.Cut).
+// rows of at most the terminal width (ansi.Rows).
 //
 // # Resizing
 //
@@ -411,7 +411,7 @@ func (r *Region) fit(rows []string, cont []bool, crow int) int {
 // Draw replaces the region's rows and puts the cursor at row crow,
 // column ccol (cells) within them. Each row must fit the width. cont[i]
 // says that rows[i] and the next are one line of text cut in two (by
-// ansi.Cut); cont may be nil or short. When there are more rows than
+// ansi.Rows); cont may be nil or short. When there are more rows than
 // the window has, only as many are drawn, the cursor's row among them.
 //
 // One draw is left out. When the window has become so short that the
@@ -748,7 +748,7 @@ func (r *Region) wrappedAt(cols, at, cx, down int) (total, up, row, cell int) {
 			// that fitted.
 			line = ansi.Truncate(line, r.drawn, "", r.model)
 		}
-		parts := ansi.Cut(line, cols, r.model)
+		parts := ansi.Rows(line, cols, r.model)
 		n := max(1, len(parts))
 		if down >= total && down < total+n {
 			row = i

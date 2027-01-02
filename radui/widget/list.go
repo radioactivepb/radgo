@@ -513,8 +513,6 @@ func (l *List) Select(i int) {
 // give the row the cursor belongs on first. Rows outside the list and
 // section headers are passed over, and a list without Multi takes only
 // the first. No rows clears the selection.
-//
-// Experimental: new in 0.7.
 func (l *List) SetSelected(rows []int) {
 	clear(l.selected)
 	first := -1

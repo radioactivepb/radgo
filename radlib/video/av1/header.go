@@ -612,12 +612,9 @@ func (d *Decoder) uncompressedHeader(r *bitReader) error {
 		h.disableFrameEndCdf = r.flag()
 	}
 	if h.primaryRefFrame == primaryRefNone {
-		d.cdf.initNonCoeff()
 		d.setupPastIndependence()
 	} else {
 		prev := &d.ref[h.refFrameIdx[h.primaryRefFrame]]
-		d.cdf = *prev.cdfs
-		d.cdf.resetCounts()
 		// load_previous
 		d.prevGmParams = prev.gmParams
 		h.loopFilterRefDeltas = prev.lfRefDeltas
@@ -651,20 +648,9 @@ func (d *Decoder) uncompressedHeader(r *bitReader) error {
 			h.deltaLfMulti = r.flag()
 		}
 	}
-	if h.primaryRefFrame == primaryRefNone {
-		d.cdf.initCoeff(coeffCdfIdx(h.baseQIdx))
-		d.prevSegmentIDsValid = false
-	} else {
-		// load_previous_segment_ids
-		prev := &d.ref[h.refFrameIdx[h.primaryRefFrame]]
-		d.prevSegmentIDsValid = h.segmentationEnabled && prev.miCols == h.miCols && prev.miRows == h.miRows && prev.segmentIDs != nil
-		if d.prevSegmentIDsValid {
-			d.prevSegmentIDs = prev.segmentIDs
-		}
-	}
 	h.codedLossless = true
 	for seg := 0; seg < maxSegments; seg++ {
-		q := d.getQIndex(true, seg, 0)
+		q := h.getQIndex(true, seg, 0)
 		h.losslessArray[seg] = q == 0 && h.deltaQYDc == 0 && h.deltaQUAc == 0 && h.deltaQUDc == 0 && h.deltaQVAc == 0 && h.deltaQVDc == 0
 		if !h.losslessArray[seg] {
 			h.codedLossless = false
@@ -721,7 +707,6 @@ func (d *Decoder) setupPastIndependence() {
 	h := &d.fh
 	h.featureData = [maxSegments][segLvlMax]int{}
 	h.featureEnabled = [maxSegments][segLvlMax]bool{}
-	d.prevSegmentIDsValid = false
 	for ref := lastFrame; ref <= altrefFrame; ref++ {
 		for i := 0; i < 6; i++ {
 			d.prevGmParams[ref][i] = 0

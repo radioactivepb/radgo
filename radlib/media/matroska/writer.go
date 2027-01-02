@@ -241,6 +241,10 @@ func (w *Writer) trackEntry(e *ElementWriter, wt wtrack) {
 		e.String(idLanguage, "und")
 	}
 	e.String(idCodecID, codecID(t))
+	if codecID(t) == "A_WAVPACK4" {
+		// Its packets may carry the correction of hybrid sound.
+		e.Uint(idMaxBlockAddID, 1)
+	}
 	if len(t.CodecPrivate) > 0 && t.Codec != media.CodecMJPEG {
 		e.Bytes(idCodecPrivate, t.CodecPrivate)
 	}
@@ -381,7 +385,7 @@ func (w *Writer) WritePacket(p media.Packet) error {
 	// Subtitle and data blocks have no frame size or default duration to
 	// derive a duration from, so theirs is stored as BlockDuration.
 	keepDur := dur > 0 && wt.t.Kind != media.KindVideo && wt.t.Kind != media.KindAudio
-	if trim > 0 || keepDur {
+	if trim > 0 || keepDur || len(p.Additional) > 0 {
 		flags := byte(0)
 		if p.Discard {
 			flags |= 0x08
@@ -395,6 +399,16 @@ func (w *Writer) WritePacket(p media.Packet) error {
 		}
 		if trim > 0 {
 			g.Int(idDiscardPadding, trim)
+		}
+		if len(p.Additional) > 0 {
+			var more, all ElementWriter
+			more.Bytes(idBlockAdditional, p.Additional)
+			all.Bytes(idBlockMore, more.Buf)
+			g.Bytes(idBlockAdditions, all.Buf)
+			// A BlockGroup without a reference is a key frame.
+			if !p.Key && isVideo {
+				g.Int(idReferenceBlock, -max(dur, 1))
+			}
 		}
 		var e ElementWriter
 		e.Bytes(idBlockGroup, g.Buf)

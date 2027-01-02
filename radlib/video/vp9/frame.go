@@ -35,7 +35,8 @@ type frame struct {
 	threads int
 	job     *codec.Job
 	queue   chan *sbRow // from the first step to the second
-	started bool        // the second step, on other goroutines
+	filter  rowFilter
+	started bool // the second step, on other goroutines
 }
 
 // modes are the mode infos of a frame. The next frame needs them too.
@@ -49,7 +50,7 @@ type reference struct {
 	width, height int
 	usable        bool // by blocks
 	frame         *decoded
-	pic           *picture // of frame, once it is decoded
+	pic           *picture // of frame, see waitRow
 	// The scale of its size to that of the frame, and the steps in
 	// sixteenths of a sample.
 	xScale, yScale int
@@ -76,8 +77,9 @@ func (d *Decoder) startFrame(h *hdr.Header) *frame {
 	f.miCols, f.miRows = (h.Width+7)>>3, (h.Height+7)>>3
 	f.threads = d.threads(h.Width, h.Height)
 	f.job, f.queue, f.started = codec.NewJob(), nil, false
-	f.result = &decoded{done: make(chan struct{}), users: 2, width: h.Width, height: h.Height, color: h.Color}
+	f.result = &decoded{done: make(chan struct{}), users: 2, width: h.Width, height: h.Height, color: h.Color, job: f.job}
 	f.pic = d.newPicture(h)
+	f.result.pic = f.pic
 
 	n := f.miCols * f.miRows
 	f.modes = d.newModes(n)

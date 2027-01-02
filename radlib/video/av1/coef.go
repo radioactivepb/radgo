@@ -6,20 +6,56 @@ package av1
 // rows of zeros after the last, which the contexts may read.
 const levelPad = 4
 
-// The offsets of the neighbours that make up the contexts of a level, in
-// rows and columns, are in the tables of the specification.
+// The levels are stored with what both contexts of a level need of its
+// neighbours: the level, at most 15, and from levelSmall on the level up to 3. The
+// sums of 5 neighbours can't be taken apart exactly, but with the rounding that
+// the first context needs: where the sum of the small ones is even, that of the
+// levels is below levelSmall, or the context is the largest anyway.
+const levelSmall = 64
 
-// coeffCtxOffset is Coeff_Base_Ctx_Offset by position, for the transform
-// sizes that txSz is read as.
-var coeffCtxOffset = func() (t [txSizesAll][]uint8) {
+var packedLevels = func() (t [16]uint8) {
+	for i := range t {
+		t[i] = uint8(i + min(i, 3)*levelSmall)
+	}
+	return
+}()
+
+// levelContext is what the position of a level adds to its contexts.
+type levelContext struct{ base, br uint8 }
+
+// positionContexts are the contexts by transform class and position, for the
+// transform sizes that txSz is read as: Coeff_Base_Ctx_Offset and
+// Coeff_Base_Pos_Ctx_Offset, and the part of the context of coeff_br.
+var positionContexts = func() (t [txSizesAll][3][]levelContext) {
 	for txSz := range t {
 		adj := adjustedTxSize[txSz]
 		bwl := int(txWidthLog2[adj])
 		n := int(txWidth[adj]) * int(txHeight[adj])
-		t[txSz] = make([]uint8, n)
-		for pos := range t[txSz] {
-			row, col := pos>>bwl, pos&(1<<bwl-1)
-			t[txSz][pos] = uint8(coeffBaseCtxOffset[txSz][min(row, 4)][min(col, 4)])
+		for class := range t[txSz] {
+			c := make([]levelContext, n)
+			for pos := range c {
+				row, col := pos>>bwl, pos&(1<<bwl-1)
+				near := false
+				switch class {
+				case txClass2d:
+					c[pos].base = uint8(coeffBaseCtxOffset[txSz][min(row, 4)][min(col, 4)])
+					near = row < 2 && col < 2
+				case txClassHoriz:
+					c[pos].base = uint8(coeffBasePosCtxOffset[min(col, 2)])
+					near = col == 0
+				default:
+					c[pos].base = uint8(coeffBasePosCtxOffset[min(row, 2)])
+					near = row == 0
+				}
+				switch {
+				case pos == 0:
+				case near:
+					c[pos].br = 7
+				default:
+					c[pos].br = 14
+				}
+			}
+			t[txSz][class] = c
 		}
 	}
 	return
@@ -37,7 +73,7 @@ func (t *tileState) transformType(x4, y4, txSz int) {
 	set := t.getTxSet(txSz)
 	q := t.fh.baseQIdx
 	if t.fh.segmentationEnabled {
-		q = t.d.getQIndex(true, t.segmentID, t.currentQIndex)
+		q = t.fh.getQIndex(true, t.segmentID, t.currentQIndex)
 	}
 	txType := dctDct
 	if set > 0 && q > 0 {
@@ -70,7 +106,7 @@ func (t *tileState) transformType(x4, y4, txSz int) {
 // block.
 func (t *tileState) quantizers(plane int) (dcq, acq int) {
 	h := t.fh
-	qidx := t.d.getQIndex(false, t.segmentID, t.currentQIndex)
+	qidx := t.fh.getQIndex(false, t.segmentID, t.currentQIndex)
 	switch plane {
 	case 0:
 		return dcQ(t.bitDepth, qidx+h.deltaQYDc), acQ(t.bitDepth, qidx)
@@ -161,27 +197,24 @@ func (t *tileState) coeffs(plane, startX, startY, txSz int) {
 	height := int(txHeight[adjTxSz])
 	stride := 1<<bwl + levelPad
 
-	// The levels, last to first.
-	levels := t.levels[:]
-	area := levels[:stride*(height+levelPad)]
-	so := &sigRefDiffOffset[txClass]
-	s0 := int(so[0][0])*stride + int(so[0][1])
-	s1 := int(so[1][0])*stride + int(so[1][1])
-	s2 := int(so[2][0])*stride + int(so[2][1])
-	s3 := int(so[3][0])*stride + int(so[3][1])
-	s4 := int(so[4][0])*stride + int(so[4][1])
-	// The neighbours for coeff_br are the first two of these and one more.
-	mo := &magRefOffsetWithTxClass[txClass]
-	m2 := int(mo[2][0])*stride + int(mo[2][1])
+	// The levels, last to first. The neighbours for the context of coeff_br are
+	// the first three of those for coeff_base.
+	levels := &t.levels
+	var s [5]int
+	for i, o := range &sigRefDiffOffset[txClass] {
+		s[i] = int(o[0])*stride + int(o[1])
+	}
 	baseCdf := &c.coeffBase[txSzCtx][ptype]
 	brCdf := &c.coeffBr[min(txSzCtx, tx32x32)][ptype]
-	ctxOffset := coeffCtxOffset[txSz]
+	contexts := positionContexts[txSz][txClass]
 	for ci := eob - 1; ci >= 0; ci-- {
 		pos := int(scan[ci])
-		row, col := pos>>bwl, pos&(1<<bwl-1)
-		at := area[pos+row*levelPad:]
+		at := pos + pos>>bwl*levelPad
+		near := uint(levels[at+s[0]]) + uint(levels[at+s[1]]) + uint(levels[at+s[2]])
+		k := contexts[pos]
 		var level int
-		if ci == eob-1 {
+		switch {
+		case ci == eob-1:
 			ctx := 0
 			if n := height << bwl; ci == 0 {
 			} else if ci <= n/8 {
@@ -192,43 +225,15 @@ func (t *tileState) coeffs(plane, startX, startY, txSz int) {
 				ctx = 3
 			}
 			level = t.sym(c.coeffBaseEob[txSzCtx][ptype][ctx][:]) + 1
-		} else {
-			mag := min(at[s0], 3) + min(at[s1], 3) + min(at[s2], 3) + min(at[s3], 3) + min(at[s4], 3)
-			ctx := min(int(mag+1)>>1, 4)
-			switch {
-			case txClass != txClass2d:
-				idx := col
-				if txClass == txClassVert {
-					idx = row
-				}
-				ctx += int(coeffBasePosCtxOffset[min(idx, 2)])
-			case pos == 0:
-				ctx = 0
-			default:
-				ctx += int(ctxOffset[pos])
-			}
-			level = t.sd.symbol4(&baseCdf[ctx])
+		case ci == 0 && txClass == txClass2d:
+			level = t.sd.symbol4(&baseCdf[0])
+		default:
+			all := near + uint(levels[at+s[3]]) + uint(levels[at+s[4]])
+			level = t.sd.symbol4(&baseCdf[min((all+levelSmall)/(2*levelSmall), 4)+uint(k.base)])
 		}
 		if level > numBaseLevels {
-			ctx := min(int(at[s0]+at[s1]+at[m2]+1)>>1, 6)
-			if pos != 0 {
-				near := false
-				switch txClass {
-				case txClass2d:
-					near = row < 2 && col < 2
-				case txClassHoriz:
-					near = col == 0
-				default:
-					near = row == 0
-				}
-				if near {
-					ctx += 7
-				} else {
-					ctx += 14
-				}
-			}
-			cdf := &brCdf[ctx]
-			for idx := 0; idx < coeffBaseRange/(brCdfSize-1); idx++ {
+			cdf := &brCdf[min((near%levelSmall+1)/2, 6)+uint(k.br)]
+			for range coeffBaseRange / (brCdfSize - 1) {
 				br := t.sd.symbol4(cdf)
 				level += br
 				if br < brCdfSize-1 {
@@ -236,7 +241,7 @@ func (t *tileState) coeffs(plane, startX, startY, txSz int) {
 				}
 			}
 		}
-		at[0] = uint8(level)
+		levels[at] = packedLevels[level&15]
 	}
 
 	// The signs and the rest of large levels, first to last.
@@ -260,7 +265,7 @@ func (t *tileState) coeffs(plane, startX, startY, txSz int) {
 	first := len(coefs)
 	for ci := 0; ci < eob; ci++ {
 		pos := int(scan[ci])
-		v := int(area[pos+(pos>>bwl)*levelPad])
+		v := int(levels[pos+pos>>bwl*levelPad] % levelSmall)
 		if v == 0 {
 			continue
 		}
@@ -286,18 +291,14 @@ func (t *tileState) coeffs(plane, startX, startY, txSz int) {
 			q = round2(q*int(qm[pos]), 5)
 		}
 		v = int((int64(v)*int64(q))&0xFFFFFF) >> dqShift
-		if sign != 0 {
-			v = max(-lim, -v)
-		} else {
-			v = min(lim-1, v)
-		}
+		v = (min(v, lim-1+sign) ^ -sign) + sign
 		if v != 0 {
 			coefs = append(coefs, packCoef(pos, v))
 		}
 	}
 	t.out.coefs = coefs
 	t.out.txs = append(t.out.txs, txRec{n: uint16(len(coefs) - first), typ: uint8(txType)})
-	clear(area)
+	clear(levels[:stride*(height+levelPad)])
 	cul := uint8(min(63, culLevel))
 	for i := range aboveLevel {
 		aboveLevel[i] = cul

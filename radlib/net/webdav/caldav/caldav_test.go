@@ -118,11 +118,11 @@ func TestPutGetCheck(t *testing.T) {
 	s.Mkcol("/calendars/me/c/", xmlCal)
 	c := newClient(t, s, nil, nil)
 	ev := event("u1", "Lunch", time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC), "")
-	etag, err := c.Put(ctx, "/calendars/me/c/u1.ics", ev, &webdav.Conditions{IfNoneMatch: true})
+	etag, err := c.Put(ctx, "/calendars/me/c/u1.ics", ev, &webdav.Conditions{MustNotExist: true})
 	if err != nil || etag == "" {
 		t.Fatal(etag, err)
 	}
-	if _, err := c.Put(ctx, "/calendars/me/c/u1.ics", ev, &webdav.Conditions{IfNoneMatch: true}); !errors.Is(err, webdav.ErrPreconditionFailed) {
+	if _, err := c.Put(ctx, "/calendars/me/c/u1.ics", ev, &webdav.Conditions{MustNotExist: true}); !errors.Is(err, webdav.ErrPreconditionFailed) {
 		t.Errorf("create over existing: %v", err)
 	}
 	o, err := c.Get(ctx, "/calendars/me/c/u1.ics")

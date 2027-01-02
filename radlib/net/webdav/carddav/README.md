@@ -98,7 +98,7 @@ func main() {
 	card.AddText("FN", "Ann Example")
 	card.AddText("EMAIL", "ann@example.com")
 	_, err = c.Put(ctx, books[0].Path+"0c3e2a4e-7f43-4c0e-9d77-2d0c3a1f9b55.vcf", card,
-		&webdav.Conditions{IfNoneMatch: true})
+		&webdav.Conditions{MustNotExist: true})
 	fmt.Println(err)
 }
 ```
@@ -274,7 +274,7 @@ Multiget reads the cards at paths in address book book with addressbook\-multige
 func (c *Client) Put(ctx context.Context, p string, card *vcard.Card, cond *webdav.Conditions) (string, error)
 ```
 
-Put stores card at p (usually "\<address book\>/\<UID\>.vcf") and returns the new ETag, or "" when the server sent none (it changed the data; Get it again). cond may be nil; use IfNoneMatch to create and IfMatch to update. A card without UID returns ErrInvalidObject. The card is sent in the version it has; check AddressBook.Versions first.
+Put stores card at p (usually "\<address book\>/\<UID\>.vcf") and returns the new ETag, or "" when the server sent none (it changed the data; Get it again). cond may be nil; use MustNotExist to create and IfMatch to update. A card without UID returns ErrInvalidObject. The card is sent in the version it has; check AddressBook.Versions first.
 
 <a name="Client.Query"></a>
 ### func (\*Client) Query

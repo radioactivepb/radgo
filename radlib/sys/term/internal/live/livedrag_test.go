@@ -53,7 +53,7 @@ func liveDrag(seed uint64, opt simOpt) (res dragResult, draws int) {
 	due, seen := 0, 0
 	p.r.Asked = func() { due++ }
 	room := func() {
-		n := strings.Count(p.prompt, "\n") + len(ansi.Cut("»» "+p.text, w, ansi.Runes)) + 1
+		n := strings.Count(p.prompt, "\n") + len(ansi.Rows("»» "+p.text, w, ansi.Runes)) + 1
 		if h < n+1 || h < len(p.r.rows) {
 			res.tight = true
 		}

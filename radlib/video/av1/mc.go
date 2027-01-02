@@ -40,7 +40,7 @@ func filterIndex(filt, n int) int {
 // compound block, intermediate values minus prepBias.
 func (t *tileState) blockInterPrediction(plane int, rd refDims, x, y, xStep, yStep, w, h, candRow, candCol int, dst []uint16, ds int, compound bool) {
 	p := t.pred
-	ref := &rd.pic.planes[plane]
+	ref := t.refPlane(&rd, plane, y>>scaleSubpelBits+((h-1)*yStep+1<<scaleSubpelBits-1)>>scaleSubpelBits+5)
 	subX, subY := t.planeSub(plane)
 	lastX := ((rd.upscaledWidth + subX) >> subX) - 1
 	lastY := ((rd.frameHeight + subY) >> subY) - 1
@@ -79,14 +79,7 @@ func (t *tileState) blockInterPrediction(plane int, rd refDims, x, y, xStep, ySt
 			}
 			return
 		}
-		sh := 7 - r0
-		for i := 0; i < h; i++ {
-			d := dst[i*ds:][:w]
-			s := src[i*ss:][:len(d)]
-			for j := range d {
-				d[j] = s[j]<<(sh&15) - prepBias
-			}
-		}
+		codec.Prepare(dst, ds, src, ss, w, h, 7-r0, -prepBias)
 	case fy == 0:
 		if compound {
 			codec.FilterH(dst, ds, src[3*ss:], ss, w, h, &fh[fx], 1<<(r0-1)-prepBias<<r0, r0, lo16, hi16)
@@ -182,49 +175,52 @@ var warpFilters = func() (t [codec.WarpFilterCount][8]int16) {
 	return
 }()
 
-// blockWarp is the block warp process (7.11.3.5) for one 8x8 block. Its
-// output is that of blockInterPrediction. Blocks of less than 8x8 samples are
-// never warped, so the whole of it is written.
-func (t *tileState) blockWarp(params *[6]int, rd refDims, plane, x, y, i8, j8 int, dst []uint16, ds int, compound bool) {
+// blockWarp is the block warp process (7.11.3.5) for a block of w x h samples.
+// Its output is that of blockInterPrediction. Blocks of less than 8x8 samples are
+// never warped.
+func (t *tileState) blockWarp(params *[6]int, rd refDims, plane, x, y, w, h int, dst []uint16, ds int, compound bool) {
 	p := t.pred
-	ref := &rd.pic.planes[plane]
+	ref := t.refPlane(&rd, plane, 0)
 	subX, subY := t.planeSub(plane)
 	lastX := min(((rd.upscaledWidth+subX)>>subX)-1, ref.stride-1)
 	lastY := min(((rd.frameHeight+subY)>>subY)-1, len(ref.pix)/ref.stride-1)
-	srcX := (x + j8*8 + 4) << subX
-	srcY := (y + i8*8 + 4) << subY
-	sx64, sy64 := int64(srcX), int64(srcY)
-	dstX := int64(params[2])*sx64 + int64(params[3])*sy64 + int64(params[0])
-	dstY := int64(params[4])*sx64 + int64(params[5])*sy64 + int64(params[1])
 	_, alpha, beta, gamma, delta := setupShear(params)
-	x4 := dstX >> subX
-	y4 := dstY >> subY
-	ix4 := int(x4 >> warpedmodelPrecBits)
-	sx4 := int(x4 & (1<<warpedmodelPrecBits - 1))
-	iy4 := int(y4 >> warpedmodelPrecBits)
-	sy4 := int(y4 & (1<<warpedmodelPrecBits - 1))
 	r0, r1 := int32(p.interRound0), int32(p.interRound1)
-	src, ss := ref.pix, ref.stride
-	if ix4 >= 7 && iy4 >= 7 && ix4+8 <= lastX && iy4+7 <= lastY {
-		src = src[(iy4-7)*ss+ix4-7:]
-	} else {
-		padBlock(p.edge[:], 16, src, ss, ix4-7, iy4-7, 16, 15, lastX, lastY)
-		src, ss = p.edge[:], 16
-	}
-	// A position picks the filter round2(position, warpeddiffPrecBits) +
-	// warpedpixelPrecShifts of warpFilters: the bias does both.
-	const bias = 1<<(warpeddiffPrecBits-1) + warpedpixelPrecShifts<<warpeddiffPrecBits
-	w := codec.WarpParams{
+	warp := codec.WarpParams{
 		Filters: &warpFilters,
-		X:       int32(sx4 - 4*alpha - 7*beta + bias), Alpha: int32(alpha), Beta: int32(beta),
-		Y: int32(sy4 - 4*gamma - 4*delta + bias), Gamma: int32(gamma), Delta: int32(delta),
+		Alpha:   int32(alpha), Beta: int32(beta), Gamma: int32(gamma), Delta: int32(delta),
 		Round0: 1 << (r0 - 1), Shift0: r0,
 		Round1: 1 << (r1 - 1), Shift1: r1,
 		Hi: int32(1)<<t.bitDepth - 1,
 	}
 	if compound {
-		w.Round1 -= prepBias << r1
-		w.Lo, w.Hi = -1<<15, 1<<15-1
+		warp.Round1 -= prepBias << r1
+		warp.Lo, warp.Hi = -1<<15, 1<<15-1
 	}
-	codec.Warp(dst[i8*8*ds+j8*8:], ds, src, ss, &w)
+	// A position picks the filter round2(position, warpeddiffPrecBits) +
+	// warpedpixelPrecShifts of warpFilters: the bias does both.
+	const bias = 1<<(warpeddiffPrecBits-1) + warpedpixelPrecShifts<<warpeddiffPrecBits
+	for i := 0; i < h; i += 8 {
+		for j := 0; j < w; j += 8 {
+			srcX := int64(x+j+4) << subX
+			srcY := int64(y+i+4) << subY
+			x4 := (int64(params[2])*srcX + int64(params[3])*srcY + int64(params[0])) >> subX
+			y4 := (int64(params[4])*srcX + int64(params[5])*srcY + int64(params[1])) >> subY
+			ix4 := int(x4 >> warpedmodelPrecBits)
+			sx4 := int(x4 & (1<<warpedmodelPrecBits - 1))
+			iy4 := int(y4 >> warpedmodelPrecBits)
+			sy4 := int(y4 & (1<<warpedmodelPrecBits - 1))
+			t.refPlane(&rd, plane, iy4+7)
+			src, ss := ref.pix, ref.stride
+			if ix4 >= 7 && iy4 >= 7 && ix4+8 <= lastX && iy4+7 <= lastY {
+				src = src[(iy4-7)*ss+ix4-7:]
+			} else {
+				padBlock(p.edge[:], 16, src, ss, ix4-7, iy4-7, 16, 15, lastX, lastY)
+				src, ss = p.edge[:], 16
+			}
+			warp.X = int32(sx4 - 4*alpha - 7*beta + bias)
+			warp.Y = int32(sy4 - 4*gamma - 4*delta + bias)
+			codec.Warp(dst[i*ds+j:], ds, src, ss, &warp)
+		}
+	}
 }

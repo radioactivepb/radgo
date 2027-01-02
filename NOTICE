@@ -1314,6 +1314,46 @@ It is licensed under the three-clause BSD licence; the full text is in
 LICENSES/BSD-3-Clause-Speex.txt.
 
 
+33. G.722 and G.726 decoders (radlib/media/internal/g72x)
+---------------------------------------------------------
+
+The G.726 decoder is a translation into Go of Sun Microsystems' code for
+G.721 and G.723 (g72x.c, g721.c, g723_24.c and g723_40.c, as the flite
+package ships them), with the tables of 16 kbit/s added. Sun's notice:
+
+    This source code is a product of Sun Microsystems, Inc. and is provided
+    for unrestricted use.  Users may copy or modify this source code without
+    charge.
+
+    SUN SOURCE CODE IS PROVIDED AS IS WITH NO WARRANTIES OF ANY KIND
+    INCLUDING THE WARRANTIES OF DESIGN, MERCHANTIBILITY AND FITNESS FOR A
+    PARTICULAR PURPOSE, OR ARISING FROM A COURSE OF DEALING, USAGE OR TRADE
+    PRACTICE.
+
+    Sun source code is provided with no support and without any obligation
+    on the part of Sun Microsystems, Inc. to assist in its use, correction,
+    modification or enhancement.
+
+    SUN MICROSYSTEMS, INC. SHALL HAVE NO LIABILITY WITH RESPECT TO THE
+    INFRINGEMENT OF COPYRIGHTS, TRADE SECRETS OR ANY PATENTS BY THIS
+    SOFTWARE OR ANY PART THEREOF.
+
+    In no event will Sun Microsystems, Inc. be liable for any lost revenue
+    or profits or other special, indirect and consequential damages, even if
+    Sun has been advised of the possibility of such damages.
+
+    Sun Microsystems, Inc.
+    2550 Garcia Avenue
+    Mountain View, California  94043
+
+The G.722 decoder is a translation of g722_decode.c of Steve Underwood
+(https://pypi.org/project/G722/), who placed the code in the public domain.
+It is based in part on the Carnegie Mellon ADPCM program, Copyright (c) 1993
+by Carnegie Mellon University, by Chengxiang Lu and Alex Hauptmann, whose
+use "for any research or commercial purpose, is completely unrestricted";
+the authors ask for acknowledgement of its origin, which this is.
+
+
 Part 2: radui
 =============
 

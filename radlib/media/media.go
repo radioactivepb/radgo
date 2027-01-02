@@ -219,6 +219,13 @@ type Packet struct {
 	//
 	// Experimental: new in 1.3.
 	Padding time.Duration
+	// Additional is what the container keeps beside Data for the same
+	// time: Matroska's BlockAdditional with the ID 1, which holds the
+	// correction of hybrid WavPack sound and the transparency of VP8 and
+	// VP9 video. It is nil when there is none.
+	//
+	// Experimental: new in 1.5.
+	Additional []byte
 }
 
 // Chapter is a titled part of a recording.

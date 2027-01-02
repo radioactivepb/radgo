@@ -184,8 +184,8 @@
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
 // experimental packages"),
-// but for the names marked Experimental: those new in 0.7 that no app has
-// used for long yet, text of other sizes, and the calls that take a new size
+// but for the names marked Experimental: those that no app uses or that are
+// new, and the calls that take a new size
 // when the shell draws its prompt again ([Screen.ResizeAtRedraw],
 // [Screen.SetShellEditing], [Screen.PtySized] and what belongs to them) or say
 // which shell that is ([Screen.SetShell]), which still change with the shells

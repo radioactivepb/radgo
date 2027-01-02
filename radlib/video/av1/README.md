@@ -27,7 +27,7 @@ A player uses Push, Drain and Frame.Release instead: they work on several frames
 
 ### Speed
 
-The decoder uses all processors, and AVX2 or NEON where there is one. On four cores of a 2.1 GHz server Push gives 45 to 110 frames a second of 1920x1080, depending on the bit rate. The build tag purego leaves out the vector code.
+The decoder uses all processors, and AVX2 or NEON where there is one. On four cores of a 2.3 GHz server Push gives 115 to 220 frames a second of 1920x1080, depending on the bit rate. The build tag purego leaves out the vector code.
 
 ### Status
 
@@ -216,7 +216,7 @@ true
 func (d *Decoder) Drain() ([]*Frame, error)
 ```
 
-Drain waits for the frames that are still in work and returns them. After an error the next call returns those that follow.
+Drain waits for the frames that are still in work and returns them, with the first error if some failed.
 
 Experimental: new in 1.3.
 
@@ -231,7 +231,7 @@ Push decodes a temporal unit as Decode does, but for playback: it doesn't wait f
 
 The frames have Planes instead of Y, U and V. Release them when they were shown. Their Tag is the tag of the call they came with, such as a time stamp.
 
-An error may be about data of an earlier call. The decoder can go on after it with the next key frame.
+An error may be about data of an earlier call, and frames may come with it. The decoder can go on after it with the next key frame.
 
 Experimental: new in 1.3.
 

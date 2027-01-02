@@ -100,7 +100,7 @@ func TestPutGetQuery(t *testing.T) {
 	for i, p := range people {
 		path := fmt.Sprintf("/addressbooks/me/c/%d.vcf", i)
 		paths = append(paths, path)
-		if _, err := c.Put(ctx, path, card(fmt.Sprint("u", i), p[0], p[1]), &webdav.Conditions{IfNoneMatch: true}); err != nil {
+		if _, err := c.Put(ctx, path, card(fmt.Sprint("u", i), p[0], p[1]), &webdav.Conditions{MustNotExist: true}); err != nil {
 			t.Fatal(err)
 		}
 	}

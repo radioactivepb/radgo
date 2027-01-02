@@ -1015,14 +1015,14 @@ func (rd *Reader) step() error {
 			return eofOK(err)
 		}
 		rd.blockSize = e.Size
-		return rd.block(p, e.Offset, true, -1, 0, false)
+		return rd.block(p, e.Offset, true, -1, 0, false, nil)
 	case idBlockGroup:
 		p, err := er.Payload(e, rd.maxBlock)
 		if err != nil {
 			return eofOK(err)
 		}
 		rd.blockSize = e.Size
-		var blk []byte
+		var blk, extra []byte
 		dur := int64(-1)
 		var pad int64
 		ref := false
@@ -1036,13 +1036,15 @@ func (rd *Reader) step() error {
 				ref = true
 			case idDiscardPadding:
 				pad = min(readInt(d), int64(time.Hour)) // no packet is longer
+			case idBlockAdditions:
+				extra = additional(d)
 			}
 			return nil
 		})
 		if blk == nil {
 			return nil
 		}
-		return rd.block(blk, e.Offset, !ref, dur, pad, true)
+		return rd.block(blk, e.Offset, !ref, dur, pad, true, extra)
 	case idEBML, idSegment:
 		// A chained segment in a live stream: skip its header.
 		if e.ID == idEBML && e.Size >= 0 {
@@ -1085,8 +1087,35 @@ func eofOK(err error) error {
 	return err
 }
 
-// block splits a Block or SimpleBlock into frames.
-func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group bool) error {
+// additional returns the BlockAdditional with the ID 1 of the BlockAdditions
+// of a BlockGroup, or nil.
+func additional(p []byte) (extra []byte) {
+	children(p, func(id uint32, more []byte) error {
+		if id != idBlockMore {
+			return nil
+		}
+		var data []byte
+		addID := uint64(1) // the default
+		children(more, func(id uint32, d []byte) error {
+			switch id {
+			case idBlockAddID:
+				addID = readUint(d)
+			case idBlockAdditional:
+				data = d
+			}
+			return nil
+		})
+		if addID == 1 && len(data) > 0 {
+			extra = data
+		}
+		return nil
+	})
+	return extra
+}
+
+// block splits a Block or SimpleBlock into frames. extra is the
+// BlockAdditional of a BlockGroup.
+func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group bool, extra []byte) error {
 	num, n, ok := vint(p)
 	if !ok || num < 0 || len(p) < n+3 {
 		return nil // damaged block: skip
@@ -1131,6 +1160,18 @@ func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group boo
 			frames[i] = d
 		}
 	}
+	// A packet must not keep a large element alive of which it is a small part:
+	// who counts what packets take sees only their data.
+	kept := int64(len(extra))
+	for _, f := range frames {
+		kept += int64(len(f))
+	}
+	if rd.blockSize > 2*kept+4096 {
+		for i, f := range frames {
+			frames[i] = bytes.Clone(f)
+		}
+		extra = bytes.Clone(extra)
+	}
 	ts := (rd.clusterTS + rel) * rd.mult
 	defDur := int64(0)
 	if ti.defaultDur > 0 {
@@ -1156,6 +1197,9 @@ func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group boo
 	}
 	for i, f := range frames {
 		pk := media.Packet{Track: t.ID, PTS: ts, DTS: ts, Key: key, Data: f, Discard: invisible, Pos: pos}
+		if len(frames) == 1 {
+			pk.Additional = extra // of a laced block it cannot say whose it is
+		}
 		fs := int64(-1)
 		if ti.samples != nil && ti.rate > 0 {
 			fs = ti.samples(f)

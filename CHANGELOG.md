@@ -18,6 +18,10 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ### RadLib
 
+- Stable now: image/svg (reading and drawing), image/jbig2 and sys/fileop, and about 30 single names that apps rely on, such as proc.CleanEnviron, atomicfile.RenameNoReplace and vt's sized text. Still marked in image/svg: the render tree, the element tree, FromHTML, Options.Load, Parent and ClassColors.
+- net/mdns (Experimental, breaking): NewResponder takes *Options, and NewResponderWith is gone. Resolve takes *Options, nil for the defaults.
+- net/ftp (Experimental, breaking): Conn.List is ListLines. net/webdav: Conditions.IfNoneMatch is MustNotExist. text/ansi: Cut is Rows.
+- net/netrc (breaking, was Experimental): Find also returns an error for a broken file, and Options.Path naming a missing file is an error.
 - video/theora (new, Experimental): decodes Theora, with the same samples as libtheora.
 - video/mjpeg (new, Experimental): decodes Motion JPEG, interlaced and QuickTime's A and B kinds too, with the same samples as FFmpeg.
 - video/decode, media/player: play Theora and Motion JPEG. The player opens Ogg files with Theora.
@@ -25,14 +29,21 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/mp4: tracks that an edit list starts late are no longer played early: Reader gives their packets, chapters and Seek the later times. Reader.Duration (Experimental) counts the delay.
 - media/ogg: Seek in Theora lands on a key frame, no longer between two.
 - media/wavpack (new, Experimental): decodes WavPack, lossless and hybrid, with its correction file, also from Matroska tracks.
+- media (Experimental): Packet.Additional holds what Matroska stores beside a packet (BlockAdditional), such as WavPack's correction. The writer keeps it.
 - media/speex (new, Experimental): decodes Speex, from .spx and FLV files.
+- media/wav, media/aiff: decode G.722 and G.726 telephone recordings.
 - media/wav: reads IMA, Microsoft and QuickTime ADPCM, also for the tracks of AIFF, CAF, MOV, AVI and Matroska files. media/mp4 reads Microsoft ADPCM in packets of one byte right.
 - media/ogg reads and times Speex streams. media/player plays WavPack, Speex, ADPCM and G.711.
 - media/dash (new, Experimental): plays MPEG-DASH streams, static and live, in MP4 and WebM, and changes the picture's size by the measured speed.
+- media/player: what it reads ahead stays under 48 MB also for hostile files with millions of empty packets.
 - media/player/remote (Experimental): plays .mpd addresses, with WebVTT subtitles for films, see Options.DASH.
 - media/subtitle (Experimental): reads CEA-608 and CEA-708 closed captions and teletext subtitles, Arabic too. media/mpegts lists teletext subtitle pages as tracks, and media/player shows both.
+- video/av1, video/vp9: pictures that a damaged packet shows before its fault come out with the error. They piled up in memory, which a hostile film could use.
+- video/av1: decodes 1.5 to 2.1 times as fast on four cores. Push reads the symbols of several frames at once, so it may report damage some calls later than before.
+- video/vp9: decodes 1.2 to 1.7 times as fast on four cores.
 - video: without a graphics card, drawing a frame takes about a fifth of the processor time (AVX2, NEON), HDR a quarter or less, and as few cores as it needs (#736).
 - net/mdns: on Windows Browse and ResolveService work, through Windows' own mDNS service, which needs no firewall rule. The Responder and Resolve work there too, through sockets. On every system it sends on all network interfaces, not only on the one the system picks.
+- net/mdns: Browse asks at most once a second, whatever lifetimes the answers have. ResolveService drops the addresses of a host that another one replaced.
 - net/airplay: Browse finds speakers on Windows.
 - media/tags: writing tags keeps MP4's saio and iloc offsets and Ogg Skeleton's offsets right when data moves.
 - sys/fswatch: Debounce reports a new file saved through a temporary name as Create, and keeps a swap of two files as Renames and Creates.
@@ -42,11 +53,14 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ### RadUI
 
+- Stable now: widget/tray and widget/terminal/keymap, and in window and widget: layer surfaces, SetOptionAsAlt, TitleButtons, GridView.SetSelected, List.SetSelected, Root.SetDialogOwner, Table.EditOnF2 and TitleBar.Buttons. Still marked in widget/tray: the badge, NotifyEvents, Status, the attention icon and OnScroll.
+- widget (Experimental, breaking): CodeCursorLimit, new in 1.4, is MaxCodeCursors.
 - widget (Experimental): Checkbox.SetState and State show a partly checked box. Dropdown.Placeholder shows while nothing is chosen. Drawing shows what a function paints.
 - widget (Experimental): Tabs.Side puts tabs at a side or at the bottom. DocTabs are document tabs with their pages, and TabBar.OnNew gives a + button. DateField takes a typed date. Card, upright sliders (Slider.Axis), ProgressBar.ShowPercent, Help under a form's field, and Desk with InnerWindow for windows inside a window.
 - widget (Experimental): Centered. Root.TweenRepeat, Repeat and RepeatForever repeat and reverse an animation.
 - widget/icon (Experimental): 31 new icons, such as Cut, Paste, Save and Print.
 - widget/videoview: without a graphics card a picture is drawn straight into the window.
+- widget/videoview: a film of 60 pictures a second no longer loses one in eight on X11.
 - widget/playerview: a screen reader hears the player's name and the film's title, what a key changed (position, volume, mute, subtitles) and why a film can't play, and no longer the seek bar's time again and again. Keyboard focus that moves into faded controls brings them back.
 - a11y: Narrator reads a slider's own text, such as a seek bar's time, not a percentage. Value.Quiet (Experimental) is for a value that changes by itself.
 - widget/effectview, widget/videoview: a view with a Label is a picture to screen readers.
@@ -54,6 +68,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - gfx/effect (Experimental): an effect that suddenly asks far too much no longer loses the graphics card; it stands still until it asks for less (#709). After a lost card only the effect that caused it goes to the processor.
 - widget (Experimental): DocView and MarkdownView zoom their text with a pinch when Zoomable is set.
 - widget/print: on Windows a printer name over 31 characters is cut into DEVMODE instead of left out.
+- docs/tour (new): a tour of RadUI, from a first window to a packaged app, with a tested program for each chapter in examples/tour.
+- examples/gallery (new): a program that shows every widget with the code that makes it, with switches for theme, size and direction.
 
 ## 1.4.0 (2027-01-01)
 

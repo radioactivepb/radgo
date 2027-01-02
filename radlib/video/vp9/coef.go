@@ -1,6 +1,10 @@
 package vp9
 
-import "git.radon.win/radon/radgo/radlib/video/internal/codec"
+import (
+	"math/bits"
+
+	"git.radon.win/radon/radgo/radlib/video/internal/codec"
+)
 
 // Reading the coefficients of the transform blocks (6.4.21 to 6.4.26).
 
@@ -201,7 +205,7 @@ func (t *tileReader) tokens(plane, ref, tx, typ, ctx int) int {
 	// The first reads are written out, on copies that needn't be in memory:
 	// this loop is what decoding high bit rates takes most time for.
 	b := t.b
-	value, rng := b.Value, b.Range
+	value, rng, ahead := b.Value, b.Range, b.Count
 	order := &scans[tx][typ]
 	pos := order.pos
 	neighbors := order.neighbors[:len(pos)]
@@ -221,11 +225,11 @@ func (t *tileReader) tokens(plane, ref, tx, typ, ctx int) int {
 		}
 		k := band[c] & 7 % 6
 		p := &probs[k][ctx]
-		if b.Count < 4*7 {
+		if ahead < 4*7 {
 			// Enough for the four reads up to the sign.
-			b.Value = value
+			b.Value, b.Count = value, ahead
 			b.Fill()
-			value = b.Value
+			value, ahead = b.Value, b.Count
 		}
 
 		if !afterZero { // more_coefs doesn't follow ZERO_TOKEN
@@ -235,7 +239,7 @@ func (t *tileReader) tokens(plane, ref, tx, typ, ctx int) int {
 				s := codec.Norm[uint8(split)] & 7
 				rng = split << s
 				value <<= s
-				b.Count -= int(s)
+				ahead -= int(s)
 				if t.counting {
 					more[k][ctx][0]++
 				}
@@ -246,7 +250,7 @@ func (t *tileReader) tokens(plane, ref, tx, typ, ctx int) int {
 			s := codec.Norm[uint8(rng)] & 7
 			rng <<= s
 			value <<= s
-			b.Count -= int(s)
+			ahead -= int(s)
 			if t.counting {
 				more[k][ctx][1]++
 			}
@@ -259,7 +263,7 @@ func (t *tileReader) tokens(plane, ref, tx, typ, ctx int) int {
 			s := codec.Norm[uint8(split)] & 7
 			rng = split << s
 			value <<= s
-			b.Count -= int(s)
+			ahead -= int(s)
 			if t.counting {
 				tokens[k][ctx][0]++
 			}
@@ -273,7 +277,7 @@ func (t *tileReader) tokens(plane, ref, tx, typ, ctx int) int {
 		s := codec.Norm[uint8(rng)] & 7
 		rng <<= s
 		value <<= s
-		b.Count -= int(s)
+		ahead -= int(s)
 		afterZero = false
 
 		v := 1
@@ -283,7 +287,7 @@ func (t *tileReader) tokens(plane, ref, tx, typ, ctx int) int {
 			s := codec.Norm[uint8(split)] & 7
 			rng = split << s
 			value <<= s
-			b.Count -= int(s)
+			ahead -= int(s)
 			cache[at] = 1
 			if t.counting {
 				tokens[k][ctx][1]++
@@ -294,31 +298,32 @@ func (t *tileReader) tokens(plane, ref, tx, typ, ctx int) int {
 			s := codec.Norm[uint8(rng)] & 7
 			b.Range = rng << s
 			b.Value = value << s
-			b.Count -= int(s)
+			b.Count = ahead - int(s)
 			if t.counting {
 				tokens[k][ctx][2]++
 			}
 			v, cache[at] = largeToken(&b, &pareto[p[2]], t.bitDepth)
-			value, rng = b.Value, b.Range
+			value, rng, ahead = b.Value, b.Range, b.Count
 		}
 		v = v * dq >> half
 		dq = int(t.dequant[plane][1])
 
-		// The sign, with a probability of a half.
+		// The sign, with a probability of a half and so without a branch: all
+		// bits of minus are set if it is negative.
 		split = (rng + 1) >> 1
 		big = uint64(split) << 56
-		if value >= big {
-			v = -v
-			value -= big
-			split = rng - split
-		}
+		_, less := bits.Sub64(value, big, 0)
+		minus := less - 1
+		v = (v ^ int(minus)) - int(minus)
+		value -= big & minus
+		split ^= (split ^ (rng - split)) & uint32(minus)
 		s = codec.Norm[uint8(split)] & 7
 		rng = split << s
 		value <<= s
-		b.Count -= int(s)
+		ahead -= int(s)
 		coefs = append(coefs, packCoef(int(at), v))
 	}
-	b.Value, b.Range = value, rng
+	b.Value, b.Range, b.Count = value, rng, ahead
 	if b.Count < 0 {
 		b.Fill()
 	}

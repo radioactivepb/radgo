@@ -98,14 +98,19 @@ const (
 	idMuxingApp      = 0x4D80
 	idWritingApp     = 0x5741
 
-	idCluster        = 0x1F43B675
-	idTimestamp      = 0xE7
-	idSimpleBlock    = 0xA3
-	idBlockGroup     = 0xA0
-	idBlock          = 0xA1
-	idBlockDuration  = 0x9B
-	idReferenceBlock = 0xFB
-	idDiscardPadding = 0x75A2
+	idCluster         = 0x1F43B675
+	idTimestamp       = 0xE7
+	idSimpleBlock     = 0xA3
+	idBlockGroup      = 0xA0
+	idBlock           = 0xA1
+	idBlockDuration   = 0x9B
+	idReferenceBlock  = 0xFB
+	idDiscardPadding  = 0x75A2
+	idBlockAdditions  = 0x75A1
+	idBlockMore       = 0xA6
+	idBlockAddID      = 0xEE
+	idBlockAdditional = 0xA5
+	idMaxBlockAddID   = 0x55EE
 
 	idTracks          = 0x1654AE6B
 	idTrackEntry      = 0xAE

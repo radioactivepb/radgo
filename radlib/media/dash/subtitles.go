@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"hash/maphash"
 	"io"
 	"strings"
 	"time"
@@ -33,7 +34,7 @@ func (r *Reader) Subtitles(ctx context.Context, i int) (*subtitle.Script, error)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(r.life, cancel)()
-	t := &texts{r: r, out: &subtitle.Script{Format: want.format()}, seen: map[string]bool{}, left: subtitle.DefaultMaxBytes}
+	t := &texts{r: r, out: &subtitle.Script{Format: want.format()}, seen: map[seenCue]bool{}, seed: maphash.MakeSeed(), left: subtitle.DefaultMaxBytes}
 	for _, p := range r.current().periods {
 		if v := p.subtitles(want); v != nil {
 			if err := t.period(ctx, p, v); err != nil {
@@ -78,11 +79,24 @@ func (p *period) subtitles(want Representation) *rep {
 // maxTexts is how many segments subtitles can have: a day's, of two seconds.
 const maxTexts = 50000
 
+// maxKept is how many bytes the cues of all segments can have, as far as they
+// can be counted. A document can have more than it is long itself, for a text
+// that stays is in each cue of its time.
+const maxKept = 64 << 20
+
+// seenCue is a cue that was there, with a hash of its text.
+type seenCue struct {
+	start, end time.Duration
+	text       uint64
+}
+
 // texts gathers cues.
 type texts struct {
 	r     *Reader
 	out   *subtitle.Script
-	seen  map[string]bool
+	seen  map[seenCue]bool
+	seed  maphash.Seed
+	size  int   // bytes of the cues so far
 	left  int64 // bytes that may still be read
 	asked int   // segments
 }
@@ -198,10 +212,26 @@ func (t *texts) packets(c *chunk, shift time.Duration, p *period) error {
 	return errUnsupported("subtitles in an unknown form")
 }
 
+// later returns t moved by d. A cue without an end has the largest time.
+func later(t, d time.Duration) time.Duration {
+	if d > 0 && t > endless-d {
+		return endless
+	}
+	return t + d
+}
+
 // add keeps the cues that are within the period.
 func (t *texts) add(cues []subtitle.Cue, shift time.Duration, p *period) error {
 	for _, c := range cues {
-		c.Start, c.End = max(c.Start+shift, p.start), min(c.End+shift, p.end())
+		// Those that are left out count too: they have been work.
+		t.size += 100 + len(c.Text)
+		for _, r := range c.Runs {
+			t.size += 100 + len(r.Text)
+		}
+		if t.size > maxKept {
+			return fmt.Errorf("%w: the text of subtitles", ErrTooLarge)
+		}
+		c.Start, c.End = max(later(c.Start, shift), p.start), min(later(c.End, shift), p.end())
 		if c.Start >= c.End {
 			continue
 		}
@@ -214,7 +244,7 @@ func (t *texts) add(cues []subtitle.Cue, shift time.Duration, p *period) error {
 				continue
 			}
 		}
-		key := fmt.Sprint(c.Start, c.End, c.Text)
+		key := seenCue{c.Start, c.End, maphash.String(t.seed, c.Text)}
 		if t.seen[key] {
 			continue
 		}

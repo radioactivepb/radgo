@@ -91,6 +91,9 @@ func (c *withSubtitles) load(p *player.Player) {
 		cues += len(s.Cues)
 		for _, c := range s.Cues {
 			size += len(c.Text)
+			for _, r := range c.Runs {
+				size += 100 + len(r.Text)
+			}
 		}
 		p.AddLoaded(subtitle.Loaded{
 			Script: s, Label: v.Label, Language: v.Language,

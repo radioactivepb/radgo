@@ -5,6 +5,7 @@ package dash
 import (
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"io"
 	"net/http"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/subtitle"
 )
 
 // Small manifests that would cost a lot are refused, or cost little.
@@ -117,5 +119,35 @@ func TestHostileSubtitles(t *testing.T) {
 	}), "/m.mpd", Options{})
 	if _, err := r.Subtitles(t.Context(), 3); !errors.Is(err, ErrTooLarge) || asked > maxTexts {
 		t.Errorf("%v after %d", err, asked)
+	}
+}
+
+// A text that stays is in every cue of its time, in each of many documents.
+func TestHostileTexts(t *testing.T) {
+	gather := func() *texts {
+		return &texts{r: &Reader{}, out: &subtitle.Script{}, seen: map[seenCue]bool{}, seed: maphash.MakeSeed(), left: subtitle.DefaultMaxBytes}
+	}
+	var changes strings.Builder
+	for i := range 900 {
+		fmt.Fprintf(&changes, `<p begin="%dms" dur="1ms">a%d</p>`, i, i)
+	}
+	doc := `<tt><body end="2s"><div><p>` + strings.Repeat("x", 64000) + `</p>` + changes.String() + `</div></body></tt>`
+	x, n := gather(), 0
+	for ; n < 10; n++ {
+		if err := x.parse([]byte(doc), time.Duration(n)*10*time.Second, &period{dur: -1}); err != nil {
+			if !errors.Is(err, ErrTooLarge) {
+				t.Error(err)
+			}
+			break
+		}
+	}
+	if n > 2 {
+		t.Errorf("%d documents of 57 MB each were kept", n)
+	}
+	// A text without an end, in a period that begins later.
+	y := gather()
+	err := y.parse([]byte(`<tt><body><div><p>a</p></div></body></tt>`), 10*time.Second, &period{start: 10 * time.Second, dur: 10 * time.Second})
+	if c := y.out.Cues; err != nil || len(c) != 1 || c[0].Start != 10*time.Second || c[0].End != 20*time.Second {
+		t.Errorf("%+v, %v", c, err)
 	}
 }

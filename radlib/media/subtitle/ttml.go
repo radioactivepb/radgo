@@ -78,6 +78,12 @@ type ttmlRegion struct {
 	begin, end time.Duration
 }
 
+// ttmlLook is what a Style is made of. Many pieces have the same.
+type ttmlLook struct {
+	back, color, outline, family, decoration, weight, slant string
+	size                                                    float64
+}
+
 // ttmlReader reads a document.
 type ttmlReader struct {
 	p       *parser
@@ -89,7 +95,8 @@ type ttmlReader struct {
 	paras   int
 	count   int // styles and regions
 
-	out int // bytes of the cues
+	out  int // bytes of the cues
+	made map[ttmlLook]Style
 
 	frames, tick  float64 // per second, or 0 if the document doesn't say
 	factor        float64 // of frames
@@ -105,7 +112,7 @@ func (p *parser) ttml(text string) (string, error) {
 	// The text has been decoded, whatever its first line says.
 	d.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil }
 	r := &ttmlReader{p: p, styles: map[string]*ttmlNamed{}, regions: map[string]*ttmlRegion{},
-		factor: 1, columns: 32, rows: 15}
+		made: map[ttmlLook]Style{}, factor: 1, columns: 32, rows: 15}
 	for {
 		t, err := d.RawToken()
 		if err == io.EOF {
@@ -286,7 +293,7 @@ func (r *ttmlReader) parameter(k, v string) bool {
 			r.tick = n
 		}
 	case "cellResolution":
-		if a, b, ok := two(); ok {
+		if a, b, ok := two(); ok && a >= 1 && b >= 1 {
 			r.columns, r.rows = a, b
 		}
 	case "extent":
@@ -505,14 +512,24 @@ func (r *ttmlReader) text(s string) error {
 	return nil
 }
 
-// style makes a Style of what is said of an element.
+// style returns the Style for what is said of an element.
 func (r *ttmlReader) style(back string, size float64, l ttmlStyle) Style {
-	s := Style{
-		Bold:   l["fontWeight"] == "bold",
-		Italic: l["fontStyle"] == "italic" || l["fontStyle"] == "oblique",
-		Size:   size,
+	k := ttmlLook{back, l["color"], l["textOutline"], l["fontFamily"], l["textDecoration"], l["fontWeight"], l["fontStyle"], size}
+	s, ok := r.made[k]
+	if !ok {
+		s = k.style()
+		r.made[k] = s
 	}
-	for _, d := range strings.Fields(l["textDecoration"]) {
+	return s
+}
+
+func (l ttmlLook) style() Style {
+	s := Style{
+		Bold:   l.weight == "bold",
+		Italic: l.slant == "italic" || l.slant == "oblique",
+		Size:   l.size,
+	}
+	for _, d := range strings.Fields(l.decoration) {
 		switch d {
 		case "underline":
 			s.Underline = true
@@ -520,12 +537,12 @@ func (r *ttmlReader) style(back string, size float64, l ttmlStyle) Style {
 			s.Strike = true
 		}
 	}
-	s.Color, _ = ttmlColor(l["color"])
-	if back != "transparent" { // which is what it is without
-		s.Back, _ = ttmlColor(back)
+	s.Color, _ = ttmlColor(l.color)
+	if l.back != "transparent" { // which is what it is without
+		s.Back, _ = ttmlColor(l.back)
 	}
 	// "none", or a colour and how thick.
-	if o := l["textOutline"]; o != "" && o != "none" {
+	if o := l.outline; o != "" && o != "none" {
 		for _, f := range strings.Fields(o) {
 			if c, ok := ttmlColor(f); ok {
 				s.Outline = c
@@ -534,7 +551,7 @@ func (r *ttmlReader) style(back string, size float64, l ttmlStyle) Style {
 	}
 	// A list of names, of which the generic ones leave the font to the
 	// program.
-	for _, f := range strings.Split(l["fontFamily"], ",") {
+	for _, f := range strings.SplitN(l.family, ",", 2) {
 		f = strings.Trim(strings.TrimSpace(f), `"'`)
 		switch f {
 		case "default", "monospace", "sansSerif", "serif", "monospaceSansSerif", "monospaceSerif", "proportionalSansSerif", "proportionalSerif", "":
@@ -610,7 +627,10 @@ func (r *ttmlReader) length(s string, wide bool) (float64, bool) {
 	default:
 		return 0, false
 	}
-	return v, v >= -1 && v <= 2
+	if !(v >= -1 && v <= 2) {
+		return 0, false
+	}
+	return v, true
 }
 
 func ttmlColor(s string) (color.NRGBA, bool) {
@@ -761,36 +781,40 @@ func trimLines(c *Cue) {
 	if !strings.Contains(c.Text, " \n") {
 		return
 	}
+	before := false // only blanks lie between here and the end of a line
 	if c.Runs == nil {
-		for strings.Contains(c.Text, " \n") {
-			c.Text = strings.ReplaceAll(c.Text, " \n", "\n")
-		}
+		c.Text, _ = trimEnds(c.Text, before)
 		return
 	}
-	var all strings.Builder
-	next := c.Text
-	runs := c.Runs[:0]
-	for _, run := range c.Runs {
-		next = next[len(run.Text):]
-		var b strings.Builder
-		for i := range len(run.Text) {
-			if run.Text[i] == ' ' {
-				rest := strings.TrimLeft(run.Text[i:], " ")
-				if rest == "" {
-					rest = strings.TrimLeft(next, " ")
-				}
-				if strings.HasPrefix(rest, "\n") {
-					continue
-				}
-			}
-			b.WriteByte(run.Text[i])
-		}
-		if run.Text = b.String(); run.Text != "" {
-			runs = append(runs, run)
-			all.WriteString(run.Text)
-		}
+	for i := len(c.Runs) - 1; i >= 0; i-- {
+		c.Runs[i].Text, before = trimEnds(c.Runs[i].Text, before)
 	}
-	c.Runs, c.Text = runs, all.String()
+	c.Runs = slices.DeleteFunc(c.Runs, func(r Run) bool { return r.Text == "" })
+	var all strings.Builder
+	for _, r := range c.Runs {
+		all.WriteString(r.Text)
+	}
+	c.Text = all.String()
+}
+
+// trimEnds is trimLines for a part of a text, from its back. before says whether
+// an end of a line follows, but for blanks, and is returned for the part before.
+func trimEnds(s string, before bool) (string, bool) {
+	b := make([]byte, len(s))
+	k := len(b)
+	for i := len(s) - 1; i >= 0; i-- {
+		switch {
+		case s[i] == '\n':
+			before = true
+		case s[i] != ' ':
+			before = false
+		case before:
+			continue
+		}
+		k--
+		b[k] = s[i]
+	}
+	return string(b[k:]), before
 }
 
 // place puts a cue where its region is. Without a region, or where that says

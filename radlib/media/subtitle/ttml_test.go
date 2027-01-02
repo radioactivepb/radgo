@@ -197,3 +197,47 @@ func FuzzTTML(f *testing.F) {
 		}
 	})
 }
+
+// What a stranger can write costs about as much as it is long.
+func TestTTMLHostile(t *testing.T) {
+	doc := func(head, body string) string {
+		return `<tt xml:space="preserve"><head>` + head + `</head><body><div>` + body + `</div></body></tt>`
+	}
+	blanks := strings.Repeat(" ", 1<<20)
+	many := strings.Repeat("a ", 499)
+	for name, d := range map[string]string{
+		"blanks":        doc("", `<p>a`+blanks+"\nb</p>"),
+		"styled blanks": doc("", `<p color="red">a`+blanks+"\nb</p>"),
+		"styles": doc(`<style id="s" fontFamily="`+strings.Repeat(",", 1000)+`" textOutline="`+many+`" textDecoration="`+many+`"/>`,
+			`<p style="s">`+strings.Repeat("a<br/>", 200000)+`</p>`),
+	} {
+		began := time.Now()
+		s, err := Parse(strings.NewReader(d))
+		if err != nil || len(s.Cues) != 1 || !strings.HasPrefix(s.Cues[0].Text, "a\n") {
+			t.Errorf("%s: %v", name, err)
+		}
+		if d := time.Since(began); d > 5*time.Second { // it is a part of one, without the race detector
+			t.Errorf("%s: %v", name, d)
+		}
+	}
+	s, err := Parse(strings.NewReader(`<tt cellResolution="1e-320 1e-320"><head><layout><region xml:id="r" origin="1c 1c" position="50% 50%"/>
+		<region xml:id="q" position="1e300% 50%" extent="1e300% 1%"/></layout></head><body><div><p region="r">a</p><p region="q">b</p></div></body></tt>`))
+	if err != nil || len(s.Cues) != 2 {
+		t.Fatal(s, err)
+	}
+	for _, c := range s.Cues {
+		if p := c.Position; p != nil && !(p.X >= 0 && p.X <= 1 && p.Y >= 0 && p.Y <= 1) {
+			t.Errorf("a cue at %v", *p)
+		}
+	}
+}
+
+func TestTrimLines(t *testing.T) {
+	c := Cue{Text: " a  \n  \nb ", Runs: []Run{{Text: " a "}, {Text: " "}, {Text: "\n "}, {Text: " \nb "}}}
+	plain := Cue{Text: c.Text}
+	trimLines(&c)
+	trimLines(&plain)
+	if want := " a\n\nb "; c.Text != want || plain.Text != want || len(c.Runs) != 3 || c.Runs[1].Text != "\n" {
+		t.Errorf("%q, %q, %+v", c.Text, plain.Text, c.Runs)
+	}
+}

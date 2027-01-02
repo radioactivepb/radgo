@@ -139,7 +139,7 @@ func main() {
 - [type Options](<#Options>)
 - [type Reader](<#Reader>)
   - [func NewReader(r io.Reader, opt \*Options) (\*Reader, error)](<#NewReader>)
-  - [func NewTrackReader(d media.Demuxer, id int) (\*Reader, error)](<#NewTrackReader>)
+  - [func NewTrackReader(d media.Demuxer, id int, opt \*Options) (\*Reader, error)](<#NewTrackReader>)
   - [func (d \*Reader) Format() audio.Format](<#Reader.Format>)
   - [func (d \*Reader) Length() int64](<#Reader.Length>)
   - [func (d \*Reader) Lossy() bool](<#Reader.Lossy>)
@@ -182,7 +182,7 @@ var (
 <a name="Options"></a>
 ## type Options
 
-Options are the options of NewReader. A nil \*Options means the zero value.
+Options are the options of NewReader and NewTrackReader. A nil \*Options means the zero value.
 
 ```go
 type Options struct {
@@ -269,12 +269,14 @@ lossy: false
 ### func NewTrackReader
 
 ```go
-func NewTrackReader(d media.Demuxer, id int) (*Reader, error)
+func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)
 ```
 
 NewTrackReader decodes a WavPack track of a Matroska file: the one with the ID, or the first one for 0. d is a reader of media/matroska or your own that gives the same packets. The Reader takes packets from d until it ends and passes over those of other tracks, so nothing else may read from d. It can seek if d is a media.Seeker.
 
 A hybrid track is decoded with its correction, and so exactly, when the packets carry it in their Additional, as those of media/matroska do for a file that mkvmerge made from a .wv and its .wvc file. Without it Lossy reports true. A packet that lacks it later gives its lossy sound, after an error that matches audio.ErrDamaged.
+
+opt may be nil. Both of its options are for files and do nothing here.
 
 <details><summary>Example</summary>
 <p>
@@ -307,7 +309,7 @@ func main() {
 		fmt.Println(err)
 		return
 	}
-	r, err := wavpack.NewTrackReader(d, 0)
+	r, err := wavpack.NewTrackReader(d, 0, nil)
 	if err != nil {
 		fmt.Println(err)
 		return

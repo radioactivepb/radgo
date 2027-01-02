@@ -186,7 +186,7 @@ func TestReference(t *testing.T) {
 					if err != nil {
 						t.Fatal(name, err)
 					}
-					track, err := wavpack.NewTrackReader(d, 0)
+					track, err := wavpack.NewTrackReader(d, 0, nil)
 					if err != nil {
 						t.Fatal(name, err)
 					}
@@ -286,7 +286,7 @@ func TestTracks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r, err := wavpack.NewTrackReader(d, 0)
+		r, err := wavpack.NewTrackReader(d, 0, nil)
 		if err != nil {
 			t.Error(filepath.Base(name), err)
 			continue

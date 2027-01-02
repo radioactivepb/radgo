@@ -119,8 +119,8 @@ const (
 	maxBefore     = 64      // blocks without samples in front of the first
 )
 
-// Options are the options of NewReader. A nil *Options means the zero
-// value.
+// Options are the options of NewReader and NewTrackReader. A nil *Options
+// means the zero value.
 type Options struct {
 	// Correction is the .wvc file that belongs to a hybrid file. It is read
 	// along with it; SeekFrame needs it to be an io.ReadSeeker too.

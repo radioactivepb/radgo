@@ -175,7 +175,7 @@ func (p *shortPackets) ReadPacket() (media.Packet, error) {
 
 func TestShortPackets(t *testing.T) {
 	d := &shortPackets{of: 1000, duration: 1}
-	r, err := NewTrackReader(d, 0)
+	r, err := NewTrackReader(d, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestDamagedStretch(t *testing.T) {
 	// Two stretches. The second is reported only if a packet between them
 	// was decoded.
 	bad := func(n int) bool { return n > 1 && n <= 20 || n == 23 }
-	r, err := NewTrackReader(&shortPackets{of: of, duration: maxFrames, bad: bad}, 0)
+	r, err := NewTrackReader(&shortPackets{of: of, duration: maxFrames, bad: bad}, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

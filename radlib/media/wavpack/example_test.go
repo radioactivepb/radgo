@@ -93,7 +93,7 @@ func ExampleNewTrackReader() {
 		fmt.Println(err)
 		return
 	}
-	r, err := wavpack.NewTrackReader(d, 0)
+	r, err := wavpack.NewTrackReader(d, 0, nil)
 	if err != nil {
 		fmt.Println(err)
 		return

@@ -413,7 +413,7 @@ func TestTrack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := wavpack.NewTrackReader(d, 0)
+	r, err := wavpack.NewTrackReader(d, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +433,7 @@ func TestTrack(t *testing.T) {
 			t.Error("seek to", at, "gave", len(part)/4, damage)
 		}
 	}
-	if _, err := wavpack.NewTrackReader(d, 99); !errors.Is(err, wavpack.ErrFormat) {
+	if _, err := wavpack.NewTrackReader(d, 99, nil); !errors.Is(err, wavpack.ErrFormat) {
 		t.Error("no such track:", err)
 	}
 }
@@ -486,7 +486,7 @@ func TestTrackCorrection(t *testing.T) {
 	}
 	track := func(p *mkvPackets) *wavpack.Reader {
 		t.Helper()
-		r, err := wavpack.NewTrackReader(p, 0)
+		r, err := wavpack.NewTrackReader(p, 0, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -497,7 +497,7 @@ func TestTrackCorrection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := wavpack.NewTrackReader(d, 0)
+	r, err := wavpack.NewTrackReader(d, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

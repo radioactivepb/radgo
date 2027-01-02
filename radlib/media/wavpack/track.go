@@ -33,7 +33,9 @@ var errShortPacket = errors.New("packets hold far more sound than their times sa
 // file that mkvmerge made from a .wv and its .wvc file. Without it Lossy
 // reports true. A packet that lacks it later gives its lossy sound, after an
 // error that matches audio.ErrDamaged.
-func NewTrackReader(d media.Demuxer, id int) (*Reader, error) {
+//
+// opt may be nil. Both of its options are for files and do nothing here.
+func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error) {
 	t := pktdec.Track(d, id, codecID)
 	if t == nil {
 		return nil, fmt.Errorf("%w: no WavPack track", ErrFormat)

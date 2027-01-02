@@ -595,20 +595,19 @@ The last packet may be incomplete, and is heard only with more sound or a Drain,
 <details><summary>Example</summary>
 <p>
 
-Play the sound of another program, here the process given on the command line, on a speaker. The capture is asked for the Sender's rate and channels, so only the samples have to be turned into 16 bit.
+Play the sound of another program, here the process given on the command line, on a speaker. The capture is 48 kHz floating point; dsp.PCM16 turns it into what a Sender takes.
 
 ```go
 package main
 
 import (
 	"context"
-	"encoding/binary"
+	"io"
 	"log"
-	"math"
 	"os"
 	"strconv"
 
-	"git.radon.win/radon/radgo/radlib/media/audio"
+	"git.radon.win/radon/radgo/radlib/media/audio/dsp"
 	"git.radon.win/radon/radgo/radlib/net/airplay"
 	"git.radon.win/radon/radgo/radlib/sys/sound"
 )
@@ -626,28 +625,17 @@ func main() {
 	if _, err := s.Connect(ctx, device, &airplay.ConnectOptions{Volume: 0.2}); err != nil {
 		log.Fatal(err)
 	}
-	c, err := sound.CaptureProgram(ctx, pid, &sound.CaptureOptions{
-		Format: audio.Format{SampleRate: airplay.SampleRate, Channels: airplay.Channels},
-	})
+	c, err := sound.CaptureProgram(ctx, pid, nil)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer c.Close()
-
-	in := make([]float32, airplay.Channels*airplay.SampleRate/100) // 10 ms
-	out := make([]byte, 2*len(in))
-	for {
-		n, err := c.ReadFloat32(in)
-		for i, v := range in[:n] {
-			x := max(-32768, min(32767, math.Round(float64(v)*32768)))
-			binary.LittleEndian.PutUint16(out[2*i:], uint16(int16(x)))
-		}
-		if _, err := s.Write(out[:2*n]); err != nil {
-			log.Fatal(err)
-		}
-		if err != nil {
-			log.Fatal(err)
-		}
+	pcm, err := dsp.NewPCM16(c, airplay.SampleRate, airplay.Channels)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := io.Copy(s, pcm); err != nil {
+		log.Fatal(err)
 	}
 }
 ```

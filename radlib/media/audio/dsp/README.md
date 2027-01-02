@@ -16,6 +16,7 @@ Each filter is an audio.Source that reads from another audio.Source, so they cha
 - Gain changes the volume and keeps the result within full scale.
 - Tempo plays faster or slower without a change of pitch.
 - Mixer adds several sources into one.
+- PCM16 gives a source as bytes of 16 bit samples, for what takes those.
 - Tap changes nothing and keeps the latest samples to look at.
 
 What a Tap keeps, or any other slice of samples, can be measured: Levels gives peak and RMS of each channel, and a Spectrum the level at each frequency or in bands.
@@ -272,6 +273,10 @@ func main() {
   - [func (m \*Mixer) Format() audio.Format](<#Mixer.Format>)
   - [func (m \*Mixer) ReadFloat32(dst []float32) (int, error)](<#Mixer.ReadFloat32>)
   - [func (m \*Mixer) Reset()](<#Mixer.Reset>)
+- [type PCM16](<#PCM16>)
+  - [func NewPCM16(src audio.Source, rate, channels int) (\*PCM16, error)](<#NewPCM16>)
+  - [func (p \*PCM16) Read(b []byte) (int, error)](<#PCM16.Read>)
+  - [func (p \*PCM16) Reset()](<#PCM16.Reset>)
 - [type Quality](<#Quality>)
 - [type Remix](<#Remix>)
   - [func NewRemix(src audio.Source, to audio.Layout, opt \*RemixOptions) (\*Remix, error)](<#NewRemix>)
@@ -1141,6 +1146,83 @@ func (m *Mixer) Reset()
 Reset drops the few samples that the mixer may hold of its inputs. Call it after sources of inputs were moved. Unlike the Reset of a filter with one source it does not call Reset of the inputs, because it cannot know which of them were moved: call that of their last filters yourself.
 
 Inputs that ended stay out, those that are fading out after Remove leave, and a finished mixer stays finished. Like a read, Reset belongs to the goroutine that reads.
+
+<a name="PCM16"></a>
+## type PCM16
+
+PCM16 reads a Source as bytes: 16 bit little\-endian samples, the channels of a frame in turn, as network speakers such as net/airplay's Sender take them.
+
+Experimental: new in 1.6.
+
+```go
+type PCM16 struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewPCM16"></a>
+### func NewPCM16
+
+```go
+func NewPCM16(src audio.Source, rate, channels int) (*PCM16, error)
+```
+
+NewPCM16 returns a PCM16 that gives src with rate frames per second and channels channels; 0 keeps what src has. Where they differ from src's, it puts a Resampler and a Remix in between, whose rules for formats apply. To send the sound of another program, which sound.CaptureProgram gives, to an AirPlay speaker:
+
+```
+pcm, err := dsp.NewPCM16(capture, airplay.SampleRate, airplay.Channels)
+...
+_, err = io.Copy(sender, pcm)
+```
+
+Samples beyond full scale are cut off. Nothing is read from src ahead of what is asked for, so a live source is not waited for longer than it takes.
+
+Experimental: new in 1.6.
+
+<details><summary>Example</summary>
+<p>
+
+Send sound as 16 bit samples at 44.1 kHz, as net/airplay's Sender takes it.
+
+```go
+// A decoder or a sys/sound Capture, here a second of silence at 48 kHz.
+src := &samples{f: audio.Format{SampleRate: 48000, Channels: 2, Layout: audio.Stereo}, all: make([]float32, 96000), most: 960}
+pcm, err := dsp.NewPCM16(src, 44100, 2)
+if err != nil {
+	fmt.Println(err)
+	return
+}
+n, err := io.Copy(io.Discard, pcm)
+fmt.Println(n, err)
+// Output: 176400 <nil>
+```
+
+#### Output
+
+```
+176400 <nil>
+```
+
+</p>
+</details>
+
+<a name="PCM16.Read"></a>
+### func (\*PCM16) Read
+
+```go
+func (p *PCM16) Read(b []byte) (int, error)
+```
+
+Read implements io.Reader. Its errors are those of the Source, io.EOF at its end; after one that matches audio.ErrDamaged the next call goes on.
+
+<a name="PCM16.Reset"></a>
+### func (\*PCM16) Reset
+
+```go
+func (p *PCM16) Reset()
+```
+
+Reset forgets what was read ahead and any error, after the source was moved. It calls Reset of what it reads from, as the filters do.
 
 <a name="Quality"></a>
 ## type Quality

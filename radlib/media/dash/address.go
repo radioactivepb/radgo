@@ -608,8 +608,9 @@ func (a *address) sidx(data []byte, off int64) (segs []segment, more []part, err
 		p := *a.file.bytes(off, size&(1<<31-1))
 		if size>>31 != 0 {
 			more = append(more, p)
-		} else if p.length > 0 && next > t {
-			segs = append(segs, segment{p, when(t), when(next)})
+		} else if start, end := when(t), when(next); p.length > 0 && end > start {
+			// A scale above a billion can put both at the same nanosecond.
+			segs = append(segs, segment{p, start, end})
 		}
 		t, off, data = next, off+p.length, data[12:]
 	}

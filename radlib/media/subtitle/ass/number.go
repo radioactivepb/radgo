@@ -126,7 +126,7 @@ func toInt(v float64) int32 {
 // picture, where sums still fit.
 func d6(v float64) int32 {
 	const far = 1 << 29
-	return int32(min(max(v*64, -far), far))
+	return int32(math.RoundToEven(min(max(v*64, -far), far)))
 }
 
 func fromD6(v int32) float64 { return float64(v) / 64 }

@@ -224,8 +224,23 @@ type Cue struct {
 	ASS *ASSEvent
 }
 
-// drawn is whether the cue has shapes, which are drawn in place of text.
-func (c *Cue) drawn() bool { return c.ASS != nil && strings.Contains(c.ASS.Text, `\p`) }
+// drawn is whether the cue has shapes, which are drawn in place of text: a tag
+// \p with a number other than 0.
+func (c *Cue) drawn() bool {
+	if c.ASS == nil {
+		return false
+	}
+	for s := c.ASS.Text; ; {
+		_, after, ok := strings.Cut(s, `\p`)
+		if !ok {
+			return false
+		}
+		if d := strings.TrimLeft(after, " \t(+0"); d != "" && d[0] >= '1' && d[0] <= '9' {
+			return true
+		}
+		s = after
+	}
+}
 
 // Script is a subtitle file.
 type Script struct {

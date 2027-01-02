@@ -60,15 +60,28 @@ func (d *decoder) next() (*picture, *frameHeader) {
 	}
 }
 
+// A picture can have 5 numbers for each allowed pixel, such as colors and two
+// more channels, and the frames that are kept for later ones 12.
+const (
+	maxNumbers = 5
+	maxKept    = 12
+)
+
 // charge checks the size of a frame before anything is made for it.
 func (d *decoder) charge(f *frameHeader) {
 	n := int64(f.fullWidth) * int64(f.fullHeight)
 	if n > int64(d.pixels) {
 		tooLarge("frame of %d x %d", f.fullWidth, f.fullHeight)
 	}
-	// Each channel costs about as much as a color.
-	if channels := int64(len(d.h.extra)); channels > 4 && n*(3+channels) > 7*int64(d.pixels) {
-		tooLarge("frame of %d x %d with %d more channels", f.fullWidth, f.fullHeight, channels)
+	if f.shown() && !f.replaces() {
+		n = max(n, int64(d.h.width)*int64(d.h.height)) // blend makes a whole picture
+	}
+	// Each channel costs about as much as a color, and something even if it is
+	// small.
+	if channels := 3 + int64(len(d.h.extra)); channels > maxNumbers {
+		if n = max(n, 256) * channels / maxNumbers; n > int64(d.pixels) {
+			tooLarge("frame of %d x %d with %d channels", f.fullWidth, f.fullHeight, channels)
+		}
 	}
 	if n > int64(d.left) {
 		tooLarge("frames together")
@@ -79,7 +92,17 @@ func (d *decoder) charge(f *frameHeader) {
 func (d *decoder) decode(f *frameHeader) *picture {
 	fr := d.begin(f)
 	fr.read()
-	return fr.finish()
+	pic := fr.finish()
+	kept := int64(0)
+	for _, p := range append(d.refs[:], d.dcs[:]...) {
+		if p != nil {
+			kept += int64(p.w) * int64(p.h) * int64(3+len(p.extra))
+		}
+	}
+	if kept > maxKept*int64(d.pixels) {
+		tooLarge("frames that are kept")
+	}
+	return pic
 }
 
 // begin reads the sizes of the parts of a frame.
@@ -207,7 +230,8 @@ func (fr *frame) global(r *bitReader) {
 			all = 3
 		}
 		all += len(h.extra)
-		fr.tree = readTree(r, int(min(maxGlobalTree, 1024+int64(f.width)*int64(f.height)*int64(all)/16)))
+		fr.tree = readTree(r, int(min(maxGlobalTree, 1024+int64(f.width)*int64(f.height)*int64(all)/16)),
+			int64(f.width)*int64(f.height)*int64(all))
 	}
 	p.decode(r, 0, f.groupSize, fr.tree)
 	r.check()
@@ -453,10 +477,18 @@ func (d bitDepth) float(v uint32) float32 {
 	return math.Float32frombits(sign | uint32(exp-bias+127)<<23 | mantissa<<(23-mantissaBits))
 }
 
+// replaces reports whether a frame is all of a picture by itself.
+func (f *frameHeader) replaces() bool {
+	all := f.blend.mode == blendReplace && !f.customSize
+	for i := range f.extraBlend {
+		all = all && f.extraBlend[i].mode == blendReplace
+	}
+	return all
+}
+
 // blend puts a frame on what was there before.
 func (fr *frame) blend(pic *picture) *picture {
 	f, h := fr.f, fr.h
-	all := f.blend.mode == blendReplace && !f.customSize
 	modes := make([]mix, 1+len(h.extra))
 	sources := make([]*picture, 1+len(h.extra))
 	for i := range modes {
@@ -464,11 +496,10 @@ func (fr *frame) blend(pic *picture) *picture {
 		if i > 0 {
 			b = &f.extraBlend[i-1]
 		}
-		all = all && b.mode == blendReplace
 		modes[i] = mix{mode: [...]int{mixReplace, mixAdd, mixBlendAbove, mixAddAbove, mixMul}[b.mode], alpha: b.alpha, clamp: b.clamp}
 		sources[i] = fr.refs[b.source]
 	}
-	if all {
+	if f.replaces() {
 		return pic
 	}
 	out := &picture{w: h.width, h: h.height, extra: make([]plane, len(h.extra))}

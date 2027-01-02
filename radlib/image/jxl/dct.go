@@ -386,6 +386,9 @@ func (d *dctFrame) global(r *bitReader) {
 		}
 	}
 	d.histograms = 1 + int(r.bits(uint(log2Ceil(f.groups()))))
+	if n := int64(d.histograms) * int64(d.contexts) * (nonzeroBuckets + densityContexts); n > 1<<20+4*int64(f.width)*int64(f.height) {
+		tooLarge("%d contexts", n)
+	}
 
 	var used [blockKinds]bool
 	var usedOrders [coefficientOrders]bool
@@ -716,6 +719,9 @@ func (w *groupDecoder) block(s *symbols, contexts, counts []uint8, stride, x, y 
 		v := s.readCode(int(densities[ctx]))
 		previous = 0
 		if v == 0 {
+			if left >= n-i {
+				fail("number of coefficients") // no room for those that are left
+			}
 			continue
 		}
 		at := order[i]

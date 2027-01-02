@@ -71,11 +71,11 @@ func readContainer(data []byte) *container {
 			r := brotli.NewReader(bytes.NewReader(body))
 			plain, err := io.ReadAll(io.LimitReader(r, int64(budget)+1))
 			r.Close()
-			if err != nil {
-				continue // metadata alone doesn't make a picture unusable
-			}
 			if budget -= len(plain); budget < 0 {
 				tooLarge("metadata")
+			}
+			if err != nil {
+				continue // metadata alone doesn't make a picture unusable
 			}
 			body = plain
 		}

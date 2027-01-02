@@ -1,6 +1,10 @@
 package jxl
 
-import "math/bits"
+import (
+	"math/bits"
+	"sync"
+	"sync/atomic"
+)
 
 const (
 	maxTree       = 1 << 20
@@ -30,10 +34,26 @@ type node struct {
 type tree struct {
 	nodes []node
 	code  *code
+
+	// Most trees are another one for each channel and stream. One that isn't
+	// is made ready once.
+	varies bool
+	same   func() pruned
+	// left is how many nodes may still be copied for channels: a large tree
+	// takes a few bytes, and a picture has many channels in many groups.
+	left atomic.Int64
 }
 
-// readTree reads a tree of up to about limit nodes and its code.
-func readTree(r *bitReader, limit int) *tree {
+// pruned is the part of a tree that a channel uses.
+type pruned struct {
+	nodes      []node
+	properties int // the last property it looks at, plus 1
+	weighted   bool
+}
+
+// readTree reads a tree of up to about limit nodes and its code, for so many
+// samples.
+func readTree(r *bitReader, limit int, samples int64) *tree {
 	const (
 		contextValue = iota
 		contextProperty
@@ -63,6 +83,7 @@ func readTree(r *bitReader, limit int) *tree {
 		if property > 0 {
 			value := unpackSigned(s.read(contextValue))
 			next := int32(len(t.nodes) + left + 1)
+			t.varies = t.varies || property <= 2
 			t.nodes = append(t.nodes, node{value: value, left: next, right: next + 1, property: uint8(property - 1)})
 			left += 2
 			continue
@@ -87,6 +108,8 @@ func readTree(r *bitReader, limit int) *tree {
 	}
 	s.end()
 	t.validate()
+	t.left.Store(1<<16 + 4*int64(len(t.nodes)) + 2*samples)
+	t.same = sync.OnceValue(func() pruned { return t.prune(nil, 0, 0) })
 	t.code = readCode(r, int(leaves), false)
 	for i := range t.nodes {
 		if n := &t.nodes[i]; n.leaf {
@@ -138,9 +161,9 @@ func (t *tree) validate() {
 	}
 }
 
-// prune returns the part of the tree for a channel of a stream, and what it
-// looks at.
-func (t *tree) prune(nodes []node, channel, stream int32) (out []node, properties int, weighted bool) {
+// prune returns the part of the tree for a channel of a stream. It may use the
+// memory of nodes.
+func (t *tree) prune(nodes []node, channel, stream int32) (p pruned) {
 	skip := func(at int32) int32 {
 		for n := &t.nodes[at]; !n.leaf && n.property < 2; n = &t.nodes[at] {
 			v := channel
@@ -153,21 +176,30 @@ func (t *tree) prune(nodes []node, channel, stream int32) (out []node, propertie
 		}
 		return at
 	}
-	out = append(nodes[:0], t.nodes[skip(0)])
+	out := append(nodes[:0], t.nodes[skip(0)])
 	for i := 0; i < len(out); i++ {
 		n := &out[i]
 		if n.leaf {
-			weighted = weighted || n.predictor == predictWeighted
+			p.weighted = p.weighted || n.predictor == predictWeighted
 			continue
 		}
-		properties = max(properties, int(n.property)+1)
-		weighted = weighted || n.property == propWeighted
+		p.properties = max(p.properties, int(n.property)+1)
+		p.weighted = p.weighted || n.property == propWeighted
 		left, right := t.nodes[skip(n.left)], t.nodes[skip(n.right)]
 		n.left, n.right = int32(len(out)), int32(len(out)+1)
 		out = append(out, left, right)
 	}
-	return out, properties, weighted
+	p.nodes = out
+	return p
 }
+
+// maxSteps is how far down a tree the pixels of a channel may go on average.
+const maxSteps = 64
+
+// maxSplit is how many channels squeezes may make of one, and of a stream in
+// all cases. Those of every usual encoder make up to 2 for each halving of the
+// width and the height.
+const maxSplit = 64
 
 // channel is a plane of whole numbers.
 type channel struct {
@@ -220,7 +252,7 @@ func (p *planes) decode(r *bitReader, stream, limit int, global *tree) {
 	if len(p.channels) == 0 {
 		return
 	}
-	samples := 0
+	samples, given := 0, len(p.channels)
 	for i := range p.channels {
 		samples += p.channels[i].w * p.channels[i].h
 	}
@@ -251,13 +283,21 @@ func (p *planes) decode(r *bitReader, stream, limit int, global *tree) {
 	if used == 0 {
 		return
 	}
-	// Palettes can be far larger than what they are for.
-	if all > 4*samples+1<<18 {
+	if used > maxSplit*(given+1) {
+		tooLarge("%d channels made of %d", used, given)
+	}
+	// Palettes can be larger than what they are for. Most are those of the
+	// whole frame.
+	slack := 1 << 14
+	if stream == 0 {
+		slack = 1 << 18
+	}
+	if all > 4*samples+slack {
 		tooLarge("%d numbers for %d pixels", all, samples)
 	}
 	t := global
 	if own {
-		t = readTree(r, min(maxTree, 1024+all))
+		t = readTree(r, min(maxTree, 1024+all), int64(all))
 	} else if t == nil {
 		fail("no tree")
 	}
@@ -319,8 +359,17 @@ type planeReader struct {
 
 func (d *planeReader) channel(index int) {
 	c := &d.channels[index]
-	nodes, properties, weighted := d.tree.prune(d.nodes, int32(index), d.stream)
-	d.nodes = nodes
+	var t pruned
+	if d.tree.varies {
+		t = d.tree.prune(d.nodes, int32(index), d.stream)
+		d.nodes = t.nodes
+		if d.tree.left.Add(-int64(len(t.nodes))) < 0 {
+			tooLarge("trees of the channels")
+		}
+	} else {
+		t = d.tree.same()
+	}
+	nodes, properties, weighted := t.nodes, t.properties, t.weighted
 	var w *weightedState
 	if weighted {
 		w = newWeightedState(&d.weights, c.w)
@@ -338,7 +387,11 @@ func (d *planeReader) channel(index int) {
 	clear(d.props[:])
 	zero := make([]int32, c.w)
 	props := &d.props
+	steps := 0
 	for y := range c.h {
+		if steps > maxSteps*y*c.w+1<<16 {
+			tooLarge("a tree that is too deep")
+		}
 		row := c.row(y)
 		up, upup := zero, zero
 		if y > 0 {
@@ -401,6 +454,7 @@ func (d *planeReader) channel(index int) {
 					at = n.left
 				}
 				n = &nodes[at]
+				steps++
 			}
 			if n.predictor != predictWeighted {
 				toprightright := topright

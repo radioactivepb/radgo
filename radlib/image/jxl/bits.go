@@ -66,6 +66,15 @@ func (r *bitReader) check() {
 // consumed is how many bits were taken.
 func (r *bitReader) consumed() int { return 8*r.at + r.over - int(r.n) }
 
+// earned ends the work if n things were read, which can take no bits at all,
+// that are more than the bits before them can pay for. Without a limit of that
+// kind a few bytes make a gigabyte. Up to free of them cost nothing.
+func (r *bitReader) earned(n, free int, what string) {
+	if n-free > r.consumed() {
+		tooLarge("%d %s in %d bits", n, what, r.consumed())
+	}
+}
+
 // align goes to the next byte. The bits before it have to be 0.
 func (r *bitReader) align() {
 	if k := uint(-r.consumed() & 7); k > 0 && r.bits(k) != 0 {
@@ -75,6 +84,7 @@ func (r *bitReader) align() {
 
 // skip goes n bits on.
 func (r *bitReader) skip(n uint64) {
+	r.check()
 	if n > uint64(8*len(r.data)-r.consumed()) {
 		fail("unexpected end")
 	}

@@ -253,14 +253,25 @@ func TestDamaged(t *testing.T) {
 	for _, name := range []string{"lossless/rgba-usual.jxl", "lossy/blocks.jxl", "lossy/passes.jxl", "lossy/alpha.jxl", "jpeg/turned.jxl", "frames.jxl"} {
 		data := load(t, name)
 		for i := 0; i < len(data); i += 1 + len(data)/40 {
-			if _, _, err := d.DecodeAll(data[:i]); err == nil {
+			_, _, err := d.DecodeAll(data[:i])
+			if internal(t, err); err == nil {
 				t.Errorf("%s: no error with %d of %d bytes", name, i, len(data))
 			}
 			bad := bytes.Clone(data)
 			bad[i] ^= 0x15
-			d.DecodeAll(bad)
-			d.JPEG(bad)
+			_, _, err = d.DecodeAll(bad)
+			internal(t, err)
+			_, err = d.JPEG(bad)
+			internal(t, err)
 		}
+	}
+}
+
+// internal fails for an error that stands for an index out of range or such.
+func internal(t *testing.T, err error) {
+	t.Helper()
+	if err != nil && strings.Contains(err.Error(), "internal error") {
+		t.Error(err)
 	}
 }
 
@@ -274,14 +285,17 @@ func FuzzDecode(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) {
 		info, err := d.Parse(data)
 		if err != nil {
+			internal(t, err)
 			return
 		}
 		a, _, err := d.DecodeAll(data)
+		internal(t, err)
 		if err == nil && (a.Frames[0].Image.Rect.Dx() != info.Width || a.Frames[0].Image.Rect.Dy() != info.Height) {
 			t.Errorf("image %v, info says %d x %d", a.Frames[0].Image.Rect, info.Width, info.Height)
 		}
 		if info.HasJPEG {
-			d.JPEG(data)
+			_, err := d.JPEG(data)
+			internal(t, err)
 		}
 	})
 }

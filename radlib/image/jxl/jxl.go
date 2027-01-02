@@ -38,7 +38,7 @@
 // Sizes are checked against Decoder.MaxPixels and MaxTotalPixels before memory
 // is taken, and all that a picture can ask for besides its pixels (channels,
 // patches, splines, tables, metadata, the parts of a JPEG) has a bound that
-// grows with them. Damaged data gives an error and no picture.
+// grows with them or with the length of the data. Damaged data gives an error and no picture.
 //
 // # Patents
 //
@@ -67,7 +67,8 @@ import (
 
 // DefaultMaxPixels bounds the area of a picture and of each of its frames when
 // Decoder.MaxPixels is zero: 2^25 pixels (8K UHD fits). One of this size with
-// alpha needs about 1 GB while decoding.
+// alpha needs about 1 GB while decoding. With more channels, or frames that are
+// kept to make others of, it can be up to 3.5 GB.
 const DefaultMaxPixels = 1 << 25
 
 // DefaultMaxTotalPixels bounds the pixels of all frames together when
@@ -115,7 +116,9 @@ type Decoder struct {
 	// to exhaust memory.
 	MaxPixels int
 	// MaxTotalPixels bounds the sum of the areas of all frames that are
-	// decoded, also of those that others are made of. Zero means
+	// decoded, also of those that others are made of. One that is drawn onto an
+	// earlier one counts as the whole picture, and many channels count as
+	// several. Zero means
 	// DefaultMaxTotalPixels, or no limit when MaxPixels is negative. A
 	// negative value means no limit, for trusted input only.
 	MaxTotalPixels int

@@ -12,12 +12,14 @@ import (
 )
 
 // The video unit of a virtual Mac, as GitHub's runners with Apple's chips are,
-// now and then fails a picture with kIOReturnError: about one session in 600,
-// also with one picture at a time, and never with OnlySoftware.
+// now and then fails a picture with kIOReturnError, about one session in 600,
+// also with one picture at a time, and never with OnlySoftware. Or a session
+// stops answering (-19092).
 func init() {
 	runnerFault = func(err error) string {
 		virtual, _ := syscall.SysctlUint32("kern.hv_vmm_present")
-		if err == nil || virtual != 1 || !strings.Contains(err.Error(), "OSStatus -536870212") {
+		if err == nil || virtual != 1 || !strings.Contains(err.Error(), "OSStatus -536870212") &&
+			!strings.Contains(err.Error(), "OSStatus -19092") {
 			return ""
 		}
 		return "the virtual machine's video unit failed: " + err.Error()
@@ -48,11 +50,12 @@ func TestMacCodecs(t *testing.T) {
 		} else {
 			t.Logf("%s: hardware %v", c.name, i.Hardware)
 		}
-		frames := 0
+		frames, fault := 0, false
 		for _, p := range f.packets {
 			out, err := d.Decode(p)
 			if why := runnerFault(err); why != "" {
 				t.Log(why)
+				fault = true
 				break
 			}
 			if err != nil {
@@ -66,10 +69,66 @@ func TestMacCodecs(t *testing.T) {
 				frames++
 			}
 		}
-		if frames == 0 {
+		if frames == 0 && !fault {
 			t.Errorf("%s: nothing came out before Drain", c.name)
 		}
 		d.Close()
+	}
+}
+
+// A session that stops answering fails every picture from then on, so it is
+// given up at the first and the next key frame begins another.
+func TestMacStalledSession(t *testing.T) {
+	var f *file
+	for _, c := range clips {
+		if c.name == "h264.mp4" {
+			f = load(t, c)
+		}
+	}
+	d, err := decode.Open(f.track, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	failed, again, frames := false, false, 0
+	for i, p := range f.packets {
+		if i == 2 {
+			decode.FailNext(d, -19092)
+		}
+		again = again || failed && p.Key
+		out, err := d.Decode(p)
+		first := !failed && i >= 2 && err != nil && strings.Contains(err.Error(), "OSStatus -19092")
+		switch {
+		case first:
+			failed = true
+		case err != nil:
+			if why := runnerFault(err); why != "" {
+				t.Skip(why)
+			}
+			t.Fatalf("packet %d: %v", i, err)
+		case failed && !again && len(out) > 0:
+			t.Fatalf("packet %d: a frame from the session that stalled", i)
+		}
+		if again {
+			frames += len(out)
+		}
+		for _, v := range out {
+			v.Release()
+		}
+	}
+	out, err := d.Drain()
+	if why := runnerFault(err); why != "" {
+		t.Skip(why)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	frames += len(out)
+	for _, v := range out {
+		v.Release()
+	}
+	if !failed || !again || frames == 0 {
+		t.Errorf("failed: %v, a key frame after: %v, frames from it on: %d", failed, again, frames)
 	}
 }
 

@@ -525,7 +525,7 @@ func (d *videoToolbox) fail(err error) {
 // failStatus is fail for what the session says.
 func (d *videoToolbox) failStatus(status int32) {
 	// IOKit's errors are the video unit's, not the stream's.
-	if status == errInvalidSession || status == errMalfunction || uint32(status)>>24 == 0xe0 {
+	if status == errInvalidSession || status == errMalfunction || status == errStalled || uint32(status)>>24 == 0xe0 {
 		d.dead = true
 	}
 	d.fail(fmt.Errorf("%w: %w", ErrData, osStatus(status)))

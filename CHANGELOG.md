@@ -30,6 +30,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/player: AddLoaded adds subtitle files while a film plays, those with pictures too (#721).
 - video/av1: warped motion is filtered in AVX2 and NEON, about 5 to 7 times as fast. A clip that uses it much decodes about a quarter faster (#734).
 - video/decode: the last frames of a stream show also when a damaged frame is among them. They were lost without an error.
+- video/decode: on macOS a VideoToolbox session that stalls (OSStatus -19092) no longer fails the rest of the video. The next key frame begins a new one.
 - app/build (Experimental): Dir builds, vets, tests and generates a module below the project (#729). Run.Foreground and Builder.Foreground run a program with the terminal (#732). Builder.Install installs under a prefix with DestDir (#731). Builder.FlatpakManifest bundles a hand-written manifest (#733).
 - app/build, app/pack (Experimental): AppImageFromDir makes an AppImage of a ready AppDir (#730), App.InstallTree writes the Linux install layout (#731), Flatpak has Base and BaseVersion (#733).
 - app/build (Experimental): Program.OS ships a program for one system only. CodeSignOptions.Inherit signs programs that a sandboxed app starts (#587).

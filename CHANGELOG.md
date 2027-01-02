@@ -14,6 +14,29 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## Unreleased (1.5.0)
+
+### RadLib
+
+- video/theora (new, Experimental): decodes Theora, with the same samples as libtheora.
+- video/mjpeg (new, Experimental): decodes Motion JPEG, interlaced and QuickTime's A and B kinds too, with the same samples as FFmpeg.
+- video/decode, media/player: play Theora and Motion JPEG. The player opens Ogg files with Theora.
+- media (Experimental): CodecMJPEG, CodecTeletext, CodecCEA608 and CodecCEA708. media/avi, media/mp4 and media/matroska name Motion JPEG in all its usual forms. media/mp4 names caption tracks "eia_608" and "eia_708", where it gave "c608" and "c708".
+- media/ogg: Seek in Theora lands on a key frame, no longer between two.
+- media/dash (new, Experimental): plays MPEG-DASH streams, static and live, in MP4 and WebM, and changes the picture's size by the measured speed.
+- media/player/remote (Experimental): plays .mpd addresses, with WebVTT subtitles for films, see Options.DASH.
+- media/subtitle (Experimental): reads CEA-608 and CEA-708 closed captions and teletext subtitles. media/mpegts lists teletext subtitle pages as tracks, and media/player shows both.
+- video: without a graphics card, drawing a frame takes about a fifth of the processor time (AVX2, NEON), and as few cores as it needs (#736).
+- sys/launcher: on Windows the count and progress bar come back when a hidden window is shown again or Explorer restarts.
+- sys/proc: on Windows an open Group keeps the head's process ID, so CTRL_BREAK can't reach another process.
+
+### RadUI
+
+- widget (Experimental): Checkbox.SetState and State show a partly checked box. Dropdown.Placeholder shows while nothing is chosen. Drawing shows what a function paints.
+- widget/icon (Experimental): 31 new icons, such as Cut, Paste, Save and Print.
+- widget/videoview: without a graphics card a picture is drawn straight into the window.
+- widget/print: on Windows a printer name over 31 characters is cut into DEVMODE instead of left out.
+
 ## Unreleased (1.4.0)
 
 ### RadLib

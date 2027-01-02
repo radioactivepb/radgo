@@ -205,6 +205,126 @@ loop:
 	VZEROUPPER
 	RET
 
+// FLOATS makes the sums at P, which use all 32 bits, floats in Y: the halves
+// are exact, so the result is rounded once.
+#define FLOATS(P, Y, T) \
+	VMOVDQU (P)(CX*1), T \
+	VPSRLD $16, T, Y \
+	VPAND 800(BX), T, T \
+	VCVTDQ2PS Y, Y \
+	VCVTDQ2PS T, T \
+	VMULPS 768(BX), Y, Y \
+	VADDPS T, Y, Y
+
+// CODED leaves a coded value in Y, with the row of c.m at OFF, of Y0 to Y2.
+#define CODED(OFF, Y) \
+	VMULPS OFF+0(BX), Y0, Y \
+	VMULPS OFF+32(BX), Y1, Y7 \
+	VMULPS OFF+64(BX), Y2, Y8 \
+	VADDPS Y7, Y, Y \
+	VADDPS Y8, Y, Y \
+	VADDPS OFF+96(BX), Y, Y
+
+// LOOK reads the table at T for each element of Y. An entry and its step are
+// loaded at once; gathering them is slower on many processors. Y is held from 0
+// to 1023 first, so that nothing outside of the table is read.
+#define LOOK(Y, T) \
+	VMAXPS Y15, Y, Y \
+	VMINPS Y14, Y, Y \
+	VCVTTPS2DQ Y, Y10 \
+	VCVTDQ2PS Y10, Y9 \
+	VSUBPS Y9, Y, Y \
+	VEXTRACTI128 $1, Y10, X9 \
+	VMOVQ X10, AX \
+	VPEXTRQ $1, X10, DX \
+	MOVL AX, R12 \
+	SHRQ $32, AX \
+	VMOVSD (T)(R12*8), X7 \
+	VMOVHPS (T)(AX*8), X7, X7 \
+	MOVL DX, R12 \
+	SHRQ $32, DX \
+	VMOVSD (T)(R12*8), X8 \
+	VMOVHPS (T)(DX*8), X8, X8 \
+	VMOVQ X9, AX \
+	VPEXTRQ $1, X9, DX \
+	MOVL AX, R12 \
+	SHRQ $32, AX \
+	VMOVSD (T)(R12*8), X9 \
+	VMOVHPS (T)(AX*8), X9, X9 \
+	MOVL DX, R12 \
+	SHRQ $32, DX \
+	VMOVSD (T)(R12*8), X10 \
+	VMOVHPS (T)(DX*8), X10, X10 \
+	VINSERTF128 $1, X9, Y7, Y7 \
+	VINSERTF128 $1, X10, Y8, Y8 \
+	VSHUFPS $0x88, Y8, Y7, Y9 \
+	VSHUFPS $0xdd, Y8, Y7, Y10 \
+	VMULPS Y, Y10, Y10 \
+	VADDPS Y10, Y9, Y
+
+// SCREEN leaves the screen's value in Y, with the row of c.gamut at OFF, of the
+// light in Y3 to Y5.
+#define SCREEN(OFF, Y) \
+	VMULPS OFF+0(BX), Y3, Y \
+	VMULPS OFF+32(BX), Y4, Y7 \
+	VMULPS OFF+64(BX), Y5, Y8 \
+	VADDPS Y7, Y, Y \
+	VADDPS Y8, Y, Y \
+	VMAXPS Y15, Y, Y \
+	VMINPS 704(BX), Y, Y \
+	VSQRTPS Y, Y \
+	VMULPS Y14, Y, Y \
+	LOOK(Y, R11) \
+	VADDPS 736(BX), Y, Y \
+	VCVTTPS2DQ Y, Y
+
+// func toneRow(dst *byte, y, cb, cr *uint32, blocks int, c *Tones)
+TEXT ·toneRow(SB), NOSPLIT, $0-48
+	MOVQ dst+0(FP), DI
+	MOVQ y+8(FP), SI
+	MOVQ cb+16(FP), R8
+	MOVQ cr+24(FP), R9
+	MOVQ blocks+32(FP), R13
+	MOVQ c+40(FP), BX
+	MOVQ 832(BX), R10 // light
+	VXORPS Y15, Y15, Y15
+	VMOVUPS 672(BX), Y14 // 1023
+	VMOVDQU pixels<>(SB), Y13
+	VPCMPEQD Y12, Y12, Y12
+	VPSRLD $24, Y12, Y12 // 255
+	XORQ CX, CX
+loop:
+	FLOATS(SI, Y0, Y7)
+	FLOATS(R8, Y1, Y7)
+	FLOATS(R9, Y2, Y7)
+	CODED(0, Y3)
+	CODED(128, Y4)
+	CODED(256, Y5)
+	VMAXPS Y3, Y4, Y6
+	VMAXPS Y5, Y6, Y6
+	MOVQ 840(BX), R11 // gain
+	LOOK(Y6, R11)
+	MOVQ 848(BX), R11 // shown
+	LOOK(Y3, R10)
+	LOOK(Y4, R10)
+	LOOK(Y5, R10)
+	VMULPS Y6, Y3, Y3
+	VMULPS Y6, Y4, Y4
+	VMULPS Y6, Y5, Y5
+	SCREEN(384, Y0)
+	SCREEN(480, Y1)
+	SCREEN(576, Y2)
+	VPACKSSDW Y0, Y2, Y2  // blue, red
+	VPACKSSDW Y12, Y1, Y1 // green, 255
+	VPACKUSWB Y1, Y2, Y2
+	VPSHUFB Y13, Y2, Y2
+	VMOVDQU Y2, (DI)(CX*1)
+	ADDQ $32, CX
+	DECQ R13
+	JNZ  loop
+	VZEROUPPER
+	RET
+
 // ROWS takes the pointers to the seven rows at AX.
 #define ROWS \
 	MOVQ 0(AX), R8 \

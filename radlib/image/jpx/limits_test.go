@@ -11,6 +11,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 var background = context.Background()
@@ -261,9 +263,15 @@ func TestDamaged(t *testing.T) {
 	for _, name := range []string{"ppm", "ppt", "tiles 420", "layers"} {
 		files[name] = testCodings()[name].encode()
 	}
+	// A third as many places under the race detector, which is several times
+	// slower; all of them are tried without it.
+	grow := 9
+	if testutil.RaceEnabled {
+		grow = 3
+	}
 	for name, b := range files {
 		start := time.Now()
-		for i := 0; i < len(b); i += 1 + i/9 {
+		for i := 0; i < len(b); i += 1 + i/grow {
 			for _, v := range []byte{255, b[i] ^ 1, b[i] ^ 0x80} {
 				c := bytes.Clone(b)
 				c[i] = v

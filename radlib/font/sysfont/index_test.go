@@ -3,9 +3,11 @@ package sysfont
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
@@ -254,5 +256,31 @@ func TestIndexMaxCmapGroups(t *testing.T) {
 	}
 	if n := len(NewIndex(fonts, &IndexOptions{MaxCmapGroups: -1}).Fonts('A')); n != 6 {
 		t.Errorf("no limit: Fonts('A') gives %d fonts, want 6", n)
+	}
+}
+
+// TestIndexShares: an Index takes what the last Scan's has read, unless the
+// file has changed since.
+func TestIndexShares(t *testing.T) {
+	_, fonts := coverageFonts(t)
+	old := installed.Load()
+	defer installed.Store(old)
+	in := NewIndex(fonts, nil)
+	installed.Store(in)
+	in.Fonts('A') // reads all
+	fake := sfnt.RangeSet{{Lo: 0xE000, Hi: 0xE000}}
+	for i := range in.sets {
+		in.sets[i].set = fake
+	}
+	changed := fonts[1].Path
+	if err := os.Chtimes(changed, time.Unix(1, 0), time.Unix(1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	x := NewIndex(fonts, nil)
+	for i, f := range fonts {
+		shared := slices.Equal(x.set(i), fake)
+		if shared != (f.Path != changed) {
+			t.Errorf("%s: shared %v", f.Path, shared)
+		}
 	}
 }

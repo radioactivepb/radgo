@@ -17,9 +17,9 @@ import (
 // layout, also after it was the compositor's in between.
 func TestShared(t *testing.T) {
 	d := open(t)
-	mods, err := d.Modifiers()
+	mods, err := d.Modifiers(device.BGRA8)
 	if errors.Is(err, ErrNoShare) {
-		if _, err := d.NewShared(10, 10, []uint64{0}); !errors.Is(err, ErrNoShare) {
+		if _, err := d.NewShared(device.BGRA8, 10, 10, []uint64{0}); !errors.Is(err, ErrNoShare) {
 			t.Errorf("NewShared = %v", err)
 		}
 		t.Skip(err)
@@ -39,7 +39,7 @@ func TestShared(t *testing.T) {
 	copy(want.Pix, up)
 	submit(t, d, f)
 	for _, m := range mods {
-		s, err := d.NewShared(w, h, []uint64{m})
+		s, err := d.NewShared(device.BGRA8, w, h, []uint64{m})
 		if err != nil {
 			t.Errorf("layout %#x: %v", m, err)
 			continue
@@ -76,7 +76,7 @@ func TestShared(t *testing.T) {
 		s.Free()
 		s.Free()
 	}
-	all, err := d.NewShared(w, h, append(mods, 12345))
+	all, err := d.NewShared(device.BGRA8, w, h, append(mods, 12345))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,10 +86,10 @@ func TestShared(t *testing.T) {
 	if _, err := d.Submit(f); err == nil {
 		t.Error("drew on a shared picture")
 	}
-	if _, err := d.NewShared(w, h, []uint64{12345}); err == nil {
+	if _, err := d.NewShared(device.BGRA8, w, h, []uint64{12345}); err == nil {
 		t.Error("a picture in no known layout")
 	}
-	if _, err := d.NewShared(1<<20, 1, mods); err == nil {
+	if _, err := d.NewShared(device.BGRA8, 1<<20, 1, mods); err == nil {
 		t.Error("a picture that is too large")
 	}
 	if err := d.Err(); err != nil {

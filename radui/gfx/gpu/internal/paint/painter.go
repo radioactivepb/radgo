@@ -544,7 +544,7 @@ func uploadPicture(f *device.Frame, t device.Texture, at image.Point, s *gfx.Sur
 }
 
 // borrow returns a target of at least w x h pixels, with anything in it.
-func (p *Painter) borrow(c *Canvas, w, h int) (device.Texture, error) {
+func (p *Painter) borrow(c *Canvas, f device.Format, w, h int) (device.Texture, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	// Whole steps, so that a layer that grows a little finds the old one.
@@ -554,7 +554,7 @@ func (p *Painter) borrow(c *Canvas, w, h int) (device.Texture, error) {
 	best := -1
 	for i, s := range p.spare {
 		z := s.texture.Size()
-		if z.X < w || z.Y < h || z.X*z.Y > 4*w*h {
+		if z.X < w || z.Y < h || z.X*z.Y > 4*w*h || s.texture.Format() != f {
 			continue
 		}
 		// The frame of another canvas that used it and isn't at its end can
@@ -571,7 +571,7 @@ func (p *Painter) borrow(c *Canvas, w, h int) (device.Texture, error) {
 		p.spare = slices.Delete(p.spare, best, best+1)
 		return t, nil
 	}
-	return p.newTexture(device.BGRA8, w, h, true)
+	return p.newTexture(f, w, h, true)
 }
 
 func area(t device.Texture) int { return t.Size().X * t.Size().Y }

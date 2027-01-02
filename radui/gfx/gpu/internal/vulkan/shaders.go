@@ -20,6 +20,7 @@ var shaders = [device.NumShaders][2]string{
 	device.PaintLCD:  {"paint.vert", "paint_lcd.frag"},
 	device.Effects:   {"paint.vert", "effects.frag"},
 	device.Video:     {"paint.vert", "video.frag"},
+	device.Encode:    {"paint.vert", "encode.frag"},
 }
 
 type pipelineKey struct {
@@ -49,24 +50,54 @@ const pushSize = 32
 // usualPipelines are the pipelines of all that package paint draws. Open
 // makes them: it runs in the background, while a frame that waits for a
 // pipeline holds up the app, and some drivers take long to make one.
-func usualPipelines(dualSource bool) []pipelineKey {
+func usualPipelines(dualSource bool, f device.Format) []pipelineKey {
 	const none, src, dst = device.Zero, device.SrcAlpha, device.DstAlpha
 	const one, noSrc, noDst = device.One, device.OneMinusSrcAlpha, device.OneMinusDstAlpha
-	// The blend modes that the card can blend. Targets are all BGRA8.
+	// The blend modes that the card can blend.
 	var ks []pipelineKey
 	for _, b := range []device.Blend{
 		device.Over, device.Replace, {Src: dst, Dst: none}, {Src: noDst, Dst: none}, {Src: dst, Dst: noSrc},
 		{Src: noDst, Dst: one}, {Src: none, Dst: src}, {Src: none, Dst: noSrc}, {Src: noDst, Dst: src},
 		{Src: noDst, Dst: noSrc}, {Src: one, Dst: one},
 	} {
-		ks = append(ks, pipelineKey{device.Paint, b, device.BGRA8})
+		ks = append(ks, pipelineKey{device.Paint, b, f})
 	}
-	ks = append(ks, pipelineKey{device.Composite, device.Replace, device.BGRA8}, pipelineKey{device.Effects, device.Replace, device.BGRA8},
-		pipelineKey{device.Video, device.Over, device.BGRA8})
+	ks = append(ks, pipelineKey{device.Composite, device.Replace, f}, pipelineKey{device.Video, device.Over, f})
+	if f == device.RGBA16F {
+		ks = append(ks, pipelineKey{device.Encode, device.Replace, f})
+	} else { // the results of effects are never floats
+		ks = append(ks, pipelineKey{device.Effects, device.Replace, f})
+	}
 	if dualSource {
-		ks = append(ks, pipelineKey{device.PaintLCD, device.Blend{Src: one, Dst: device.OneMinusSrc1Color}, device.BGRA8})
+		ks = append(ks, pipelineKey{device.PaintLCD, device.Blend{Src: one, Dst: device.OneMinusSrc1Color}, f})
 	}
 	return ks
+}
+
+// Prepare makes the pipelines that frames need to draw on targets of another
+// format than BGRA8. It takes as long as the driver does, but frames can be
+// drawn meanwhile.
+func (d *Device) Prepare(f device.Format) error {
+	for _, k := range usualPipelines(d.info.DualSource, f) {
+		if err := d.prepareOne(k); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (d *Device) prepareOne(k pipelineKey) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.Err(); err != nil {
+		return err
+	}
+	b := d.p.NewBatch()
+	defer b.Free()
+	if _, err := d.pipeline(b, k); err != nil {
+		return d.problem(err)
+	}
+	return nil
 }
 
 // pipeline returns the pipeline for k. Making one can take the driver

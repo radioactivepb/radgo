@@ -45,9 +45,11 @@ func (x *film) free() {
 //	31-42  the rows of the conversion, for samples from 0 to 1
 //	43     0 if all rows are shown; 1 if only the even ones are, 2 if only the
 //	       odd ones, and the others are made up (radlib/video/interlace.go)
+//	44     0 for what a screen without HDR shows; else 1 more than the
+//	       device.Curve that light goes on a wide canvas with
 //
 // The tables are those of yuv.Tables in their order there.
-const videoWords = 44
+const videoWords = 45
 
 // DrawVideo implements video.Canvas.
 func (c *Canvas) DrawVideo(f *video.Frame, dst gfx.Rect) {
@@ -100,7 +102,15 @@ func (c *Canvas) videoBrush(f *video.Frame, m gfx.Affine, t *target) (brush, boo
 			return brush{}, true
 		}
 	}
-	conv := vidframe.Conversion(f)
+	conv, curve := vidframe.Conversion(f), uint32(0)
+	if _, hdr := vidframe.Bright(f, 1); hdr && t == &c.base {
+		c.film = true
+		if l := c.light; l != nil {
+			if v, ok := vidframe.Bright(f, l.Headroom); ok && l.Headroom > 1 {
+				conv, curve = v, 1+uint32(l.Curve)
+			}
+		}
+	}
 	tables := uint32(0)
 	if conv.Tables != nil {
 		tables = c.videoTables(conv.Tables)
@@ -121,7 +131,7 @@ func (c *Canvas) videoBrush(f *video.Frame, m gfx.Affine, t *target) (brush, boo
 	for _, r := range conv.M {
 		w = append(w, bits(r[0]*unit), bits(r[1]*unit), bits(r[2]*unit), bits(r[3]))
 	}
-	w = append(w, uint32(vidframe.Rows(f)))
+	w = append(w, uint32(vidframe.Rows(f)), curve)
 	c.words = w
 	b.word = uint32(device.Add(&c.f.Paints, w...))
 	return b, true

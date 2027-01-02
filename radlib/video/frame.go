@@ -215,6 +215,13 @@ var (
 func init() {
 	vidframe.Of = func(f any) uint64 { return f.(*Frame).id() }
 	vidframe.Conversion = func(f any) yuv.Conversion { return f.(*Frame).conversion() }
+	vidframe.Bright = func(f any, headroom float64) (yuv.Conversion, bool) {
+		x := f.(*Frame)
+		if !yuv.IsHDR(x.Color) || headroom <= 1 {
+			return yuv.Conversion{}, yuv.IsHDR(x.Color)
+		}
+		return x.conversion().Bright(x.Color, headroom), true
+	}
 	vidframe.Chroma = func(f any) yuv.Chroma { return f.(*Frame).chroma() }
 	vidframe.Rows = func(f any) int { return f.(*Frame).rows() }
 	vidframe.Whole = func(f any) any {

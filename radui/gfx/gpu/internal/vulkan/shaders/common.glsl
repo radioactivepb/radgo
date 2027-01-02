@@ -20,7 +20,8 @@ uint flags = data.y;
 ivec2 at = ivec2(gl_FragCoord.xy) - corner; // in the rectangle
 
 ivec2 halves(uint v) { return ivec2(v & 0xffffu, v >> 16); }
-uvec4 fetch(texture2D t, ivec2 p) { return uvec4(texelFetch(t, p, 0) * 255 + 0.5); }
+// Only a texture of floats has more than 1 or less than 0: an HDR window's.
+uvec4 fetch(texture2D t, ivec2 p) { return uvec4(clamp(texelFetch(t, p, 0), 0, 1) * 255 + 0.5); }
 
 // scale returns v*k/255, rounded.
 uvec4 scale(uvec4 v, uint k) {

@@ -37,6 +37,9 @@ type Canvas struct {
 
 	opaque opaqueArea // of the canvas, unless it is Opaque
 
+	light *Light // of a wide canvas, or nil
+	film  bool   // this frame has drawn HDR video on the canvas itself
+
 	backdrop       device.Texture // see SaveBackdrop
 	backdropUsed   bool           // by this frame
 	backdropOpaque opaqueArea
@@ -115,7 +118,7 @@ func (c *Canvas) Resize(w, h int) error {
 	if c.f != nil {
 		return errors.New("gpu: a canvas can't change its size while it is drawn on")
 	}
-	if old := c.base.texture; old == nil || w > old.Size().X || h > old.Size().Y || area(old) > 2*max(w*h, 1<<18) {
+	if old := c.base.texture; old == nil || old.Format() != c.Format() || w > old.Size().X || h > old.Size().Y || area(old) > 2*max(w*h, 1<<18) {
 		// While a window's edge is dragged each frame has another size, and
 		// new textures take their time: one that grows gets some room.
 		tw, th := w, h
@@ -124,7 +127,7 @@ func (c *Canvas) Resize(w, h int) error {
 			tw, th = max(w, min(w+w/8, most)), max(h, min(h+h/8, most))
 		}
 		c.p.mu.Lock()
-		t, err := c.p.newTexture(device.BGRA8, tw, th, true)
+		t, err := c.p.newTexture(c.Format(), tw, th, true)
 		c.p.mu.Unlock()
 		if err != nil {
 			return err
@@ -174,6 +177,7 @@ func (c *Canvas) Begin() error {
 	c.p.begin(c)
 	c.forget()
 	c.resetState()
+	c.film = false
 	return nil
 }
 
@@ -264,9 +268,15 @@ func (c *Canvas) sendOff() bool {
 
 // borrow is Painter.borrow for a texture that the frame needs.
 func (c *Canvas) borrow(w, h int) (device.Texture, error) {
-	t, err := c.p.borrow(c, w, h)
+	return c.borrowAs(device.BGRA8, w, h)
+}
+
+// borrowAs is borrow for a texture of a format, such as one for a copy from
+// another.
+func (c *Canvas) borrowAs(f device.Format, w, h int) (device.Texture, error) {
+	t, err := c.p.borrow(c, f, w, h)
 	if err != nil && c.sendOff() {
-		t, err = c.p.borrow(c, w, h)
+		t, err = c.p.borrow(c, f, w, h)
 	}
 	return t, err
 }
@@ -797,7 +807,7 @@ func (c *Canvas) composite(l *target, box image.Rectangle, fade uint8, mode gfx.
 		return
 	}
 	c.open(t) // so that there is something to copy
-	below, err := c.borrow(box.Dx(), box.Dy())
+	below, err := c.borrowAs(t.texture.Format(), box.Dx(), box.Dy())
 	if err != nil {
 		c.fail(err)
 		return

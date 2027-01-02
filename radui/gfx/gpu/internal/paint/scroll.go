@@ -20,7 +20,7 @@ func (c *Canvas) CopyArea(r image.Rectangle, at image.Point) {
 	from, to := c.base.texture, r.Min.Add(by)
 	c.pass = nil
 	if r.Overlaps(r.Add(by)) {
-		t, err := c.borrow(r.Dx(), r.Dy())
+		t, err := c.borrowAs(from.Format(), r.Dx(), r.Dy())
 		if err != nil {
 			c.fail(err)
 			return

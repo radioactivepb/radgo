@@ -89,6 +89,14 @@ void main() {
 		vec3 light = vec3(look(t, rgb.r), look(t, rgb.g), look(t, rgb.b)) * gain;
 		uint m = t + 3072;
 		rgb = vec3(dot(row(m).xyz, light), dot(row(m + 3).xyz, light), dot(row(m + 6).xyz, light));
+		uint curve = words[p + 44];
+		if (curve != 0) { // brighter than white, for a target of floats
+			vec3 v = abs(rgb);
+			if (curve == 1) v = mix(1.055 * pow(v, vec3(1 / 2.4)) - 0.055, 12.92 * v, lessThanEqual(v, vec3(0.0031308)));
+			else v = pow(v, vec3(1 / 2.2));
+			frag = vec4(sign(rgb) * v, 1) * (float(scale(uvec4(coverage()), opacity()).x) / 255);
+			return;
+		}
 		rgb = sqrt(clamp(rgb, 0, 1)) * 1023;
 		rgb = vec3(look(t + 2048, rgb.r), look(t + 2048, rgb.g), look(t + 2048, rgb.b));
 	}

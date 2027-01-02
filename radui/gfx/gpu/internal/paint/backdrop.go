@@ -2,8 +2,6 @@ package paint
 
 import (
 	"image"
-
-	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 )
 
 // SaveBackdrop keeps a copy of the canvas's pixels for DrawBackdrop, in
@@ -19,7 +17,7 @@ func (c *Canvas) SaveBackdrop() bool {
 	c.pass = nil
 	if c.backdrop == nil {
 		c.p.mu.Lock()
-		t, err := c.p.newTexture(device.BGRA8, c.size.X, c.size.Y, false)
+		t, err := c.p.newTexture(c.Format(), c.size.X, c.size.Y, false)
 		c.p.mu.Unlock()
 		if err != nil {
 			return false

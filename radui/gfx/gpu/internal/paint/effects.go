@@ -452,7 +452,7 @@ func (c *Canvas) BackdropFilter(p *gfx.Path, f gfx.Filter) {
 		return
 	}
 	c.pass = nil
-	x, err := c.borrow(below.box.Dx(), below.box.Dy())
+	x, err := c.borrowAs(t.texture.Format(), below.box.Dx(), below.box.Dy())
 	if err != nil {
 		c.fail(err)
 		return

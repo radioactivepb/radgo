@@ -23,6 +23,11 @@ var (
 	Chroma     func(frame any) yuv.Chroma
 )
 
+// Bright returns how the samples of a frame of HDR video become light for a
+// screen that can be headroom times as bright as white (yuv.Conversion.Bright).
+// It reports false for other frames. A headroom of 1 only asks.
+var Bright func(frame any, headroom float64) (yuv.Conversion, bool)
+
 // Rows returns which rows of each plane a frame shows, where the others have to
 // be made up of them: 1 for the even ones, 2 for the odd ones, 0 for all.
 var Rows func(frame any) int

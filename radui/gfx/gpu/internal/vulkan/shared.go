@@ -80,29 +80,30 @@ func (d *Device) ImplicitSync() bool {
 }
 
 // Modifiers returns the layouts, as DRM format modifiers, that shared
-// textures can have.
-func (d *Device) Modifiers() ([]uint64, error) {
+// textures of the format can have.
+func (d *Device) Modifiers(f device.Format) ([]uint64, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if err := d.findLayouts(); err != nil {
+	layouts, err := d.findLayouts(f)
+	if err != nil {
 		return nil, err
 	}
 	var ms []uint64
-	for _, l := range d.layouts {
+	for _, l := range layouts {
 		ms = append(ms, l.modifier)
 	}
 	return ms, nil
 }
 
-func (d *Device) findLayouts() error {
+func (d *Device) findLayouts(f device.Format) ([]layout, error) {
 	if err := d.Err(); err != nil {
-		return err
+		return nil, err
 	}
-	if !d.share {
-		return ErrNoShare
+	if !d.share || !d.info.Has(f) {
+		return nil, ErrNoShare
 	}
-	if d.layouts != nil {
-		return nil
+	if d.layouts[f] != nil {
+		return d.layouts[f], nil
 	}
 	b := d.p.NewBatch()
 	defer b.Free()
@@ -111,13 +112,13 @@ func (d *Device) findLayouts() error {
 	*list = drmFormatModifierPropertiesListEXT{SType: 1000158000, DrmFormatModifierCount: maxModifiers, PDrmFormatModifierProperties: ap}
 	pp, props := chelper.New[formatProperties2](b)
 	*props = formatProperties2{SType: 1000059002, PNext: lp}
-	b.Call(d.vk.GetPhysicalDeviceFormatProperties2, d.phys, formatBGRA8, uint64(pp))
+	b.Call(d.vk.GetPhysicalDeviceFormatProperties2, d.phys, uint64(formats[f]), uint64(pp))
 	if err := d.run(b, 0); err != nil {
-		return d.problem(err)
+		return nil, d.problem(err)
 	}
 	n, err := chelper.Count(&list.DrmFormatModifierCount, maxModifiers)
 	if err != nil {
-		return d.fail(err)
+		return nil, d.fail(err)
 	}
 	mods := slices.Clone(all[:n])
 	results := make([]chelper.Result, n)
@@ -130,7 +131,7 @@ func (d *Device) findLayouts() error {
 		ep, ext := chelper.New[physicalDeviceExternalImageFormatInfo](b)
 		*ext = physicalDeviceExternalImageFormatInfo{SType: 1000071000, PNext: mp, HandleType: dmaBuf}
 		ip, info := chelper.New[physicalDeviceImageFormatInfo2](b)
-		*info = physicalDeviceImageFormatInfo2{SType: 1000059004, PNext: ep, Format: formatBGRA8, Type: 1, Tiling: tilingModifier, Usage: sharedUsage}
+		*info = physicalDeviceImageFormatInfo2{SType: 1000059004, PNext: ep, Format: formats[f], Type: 1, Tiling: tilingModifier, Usage: sharedUsage}
 		var op, rp ptr
 		op, external[i] = chelper.New[externalImageFormatProperties](b)
 		external[i].SType = 1000071001
@@ -139,35 +140,37 @@ func (d *Device) findLayouts() error {
 		results[i] = b.Call(d.vk.GetPhysicalDeviceImageFormatProperties2, d.phys, uint64(ip), uint64(rp))
 	}
 	if err := d.run(b, 0); err != nil {
-		return d.problem(err)
+		return nil, d.problem(err)
 	}
-	d.layouts = []layout{}
+	layouts := []layout{}
 	for i, m := range mods {
 		const copyTo, export = 0x8000, 2 // VK_FORMAT_FEATURE_TRANSFER_DST_BIT, VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT
 		planes, max := m.DrmFormatModifierPlaneCount, limits[i].ImageFormatProperties.MaxExtent
 		if results[i].Int32() == 0 && m.DrmFormatModifierTilingFeatures&copyTo != 0 && planes >= 1 && planes <= maxPlanes &&
 			external[i].ExternalMemoryProperties.ExternalMemoryFeatures&export != 0 {
-			d.layouts = append(d.layouts, layout{
+			layouts = append(layouts, layout{
 				m.DrmFormatModifier, int(planes),
 				int(min(max[0], math.MaxInt16)), int(min(max[1], math.MaxInt16)),
 			})
 		}
 	}
-	return nil
+	d.layouts[f] = layouts
+	return layouts, nil
 }
 
 const sharedUsage = usageTransferDst | usageTransferSrc
 
-// NewShared makes a shared texture of format BGRA8 in one of the layouts.
+// NewShared makes a shared texture of the format in one of the layouts.
 // The driver takes the best of them.
-func (d *Device) NewShared(w, h int, modifiers []uint64) (*Shared, error) {
+func (d *Device) NewShared(f device.Format, w, h int, modifiers []uint64) (*Shared, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if err := d.findLayouts(); err != nil {
+	layouts, err := d.findLayouts(f)
+	if err != nil {
 		return nil, err
 	}
 	var can []layout
-	for _, l := range d.layouts {
+	for _, l := range layouts {
 		if w > 0 && h > 0 && w <= l.maxW && h <= l.maxH && slices.Contains(modifiers, l.modifier) {
 			can = append(can, l)
 		}
@@ -176,8 +179,8 @@ func (d *Device) NewShared(w, h int, modifiers []uint64) (*Shared, error) {
 		return nil, fmt.Errorf("vulkan: no common layout for a picture of %d x %d", w, h)
 	}
 	var s *Shared
-	err := d.retry(func() (err error) {
-		s, err = d.newShared(w, h, can)
+	err = d.retry(func() (err error) {
+		s, err = d.newShared(f, w, h, can)
 		return err
 	})
 	if err != nil {
@@ -186,7 +189,7 @@ func (d *Device) NewShared(w, h int, modifiers []uint64) (*Shared, error) {
 	return s, nil
 }
 
-func (d *Device) newShared(w, h int, can []layout) (*Shared, error) {
+func (d *Device) newShared(f device.Format, w, h int, can []layout) (*Shared, error) {
 	b := d.p.NewBatch()
 	defer b.Free()
 	mp, mods := chelper.Slice[uint64](b, len(can))
@@ -199,7 +202,7 @@ func (d *Device) newShared(w, h int, can []layout) (*Shared, error) {
 	*ext = externalMemoryImageCreateInfo{SType: 1000072001, PNext: lp, HandleTypes: dmaBuf}
 	ip, info := chelper.New[imageCreateInfo](b)
 	*info = imageCreateInfo{
-		SType: 14, PNext: ep, ImageType: 1, Format: formatBGRA8, Extent: [3]uint32{uint32(w), uint32(h), 1},
+		SType: 14, PNext: ep, ImageType: 1, Format: formats[f], Extent: [3]uint32{uint32(w), uint32(h), 1},
 		MipLevels: 1, ArrayLayers: 1, Samples: 1, Tiling: tilingModifier, Usage: sharedUsage,
 	}
 	hp, handle := chelper.New[uint64](b)
@@ -217,7 +220,7 @@ func (d *Device) newShared(w, h int, can []layout) (*Shared, error) {
 		}
 		return nil, d.problem(err)
 	}
-	t := &texture{d: d, size: image.Pt(w, h), format: device.BGRA8, shared: true, image: *handle}
+	t := &texture{d: d, size: image.Pt(w, h), format: f, shared: true, image: *handle}
 	s := &Shared{Texture: t, FD: -1, Modifier: props.DrmFormatModifier}
 	err := d.export(b, t, s, *req, can)
 	if err != nil {

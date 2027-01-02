@@ -48,7 +48,7 @@ type Device struct {
 	memory                     physicalDeviceMemoryProperties
 	maxStream                  int
 	driver                     uint32
-	layouts                    []layout
+	layouts                    [device.NumFormats][]layout
 	lim                        limits
 	share                      bool // NewShared works
 	borrow                     bool // Planes works
@@ -482,7 +482,7 @@ func (d *Device) createLayouts(b *chelper.Batch) error {
 		return err
 	}
 	d.dummy = t
-	for _, k := range usualPipelines(d.info.DualSource) {
+	for _, k := range usualPipelines(d.info.DualSource, device.BGRA8) {
 		if _, err := d.pipeline(b, k); err != nil {
 			return err
 		}

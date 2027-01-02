@@ -6,6 +6,7 @@ package device
 import (
 	"errors"
 	"image"
+	"math"
 	"time"
 	"unsafe"
 
@@ -182,7 +183,7 @@ type WindowChain interface {
 
 // Shader names a program that draws instances. All of them use the type
 // [Instance], so that they can share a stream, and round to 8 bits as
-// gfx.Surface does.
+// gfx.Surface does, but for Encode and a Video on a target of RGBA16F.
 type Shader uint8
 
 const (
@@ -205,6 +206,10 @@ const (
 	// Video draws a frame of a video, whose luma is in the texture [Image]
 	// and whose chroma is in [Below], as the paint's words say.
 	Video
+	// Encode copies pixels of the texture [Image], with the numbers that the
+	// screen needs for their light. It is for targets of RGBA16F. The draw's
+	// Args are those of an [Encoding].
+	Encode
 	NumShaders
 )
 
@@ -266,6 +271,40 @@ const (
 	// ThreeCoverages is for PaintLCD, see there.
 	ThreeCoverages uint32 = 1 << 21
 )
+
+// Curve is how the numbers of colours stand for light, in which 1 is white. In
+// a texture of RGBA16F they go on beyond 1, and below 0 for colours outside of
+// sRGB, where the curve is the same the other way round.
+type Curve uint32
+
+const (
+	SRGB    Curve = iota // that of IEC 61966-2-1, with its straight part
+	Gamma22              // light is the 2.2nd power
+)
+
+// Encoding is what numbers a screen wants for light.
+type Encoding struct {
+	Output Output
+	Curve  Curve // of what is encoded
+	// White is what the light of white is multiplied by: for PQ its cd/m²
+	// divided by 10000, for LinearSRGB what the screen takes for white.
+	White float32
+}
+
+// Output is a kind of numbers.
+type Output uint32
+
+const (
+	AsIs       Output = iota // the same numbers
+	PQ2020                   // the curve of SMPTE ST 2084, with the primaries of BT.2020
+	LinearSRGB               // light itself, with the primaries of sRGB
+	NumOutputs
+)
+
+// Args returns the encoding as the shader wants it.
+func (e Encoding) Args() [6]uint32 {
+	return [6]uint32{uint32(e.Output), uint32(e.Curve), math.Float32bits(e.White)}
+}
 
 // Factor is what a colour is multiplied by when it is blended.
 type Factor uint8

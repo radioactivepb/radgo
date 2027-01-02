@@ -152,20 +152,79 @@ var tables [numTables]func() *Tables
 
 func init() {
 	for k := tablesPQ; k < numTables; k++ {
-		tables[k] = sync.OnceValue(func() *Tables { return newTables(k) })
+		tables[k] = sync.OnceValue(func() *Tables { return newTables(k, white) })
 	}
 }
 
-func tablesFor(c media.ColorInfo) *Tables {
+func kindOf(c media.ColorInfo) int {
 	switch {
 	case c.Transfer == transferPQ:
-		return tables[tablesPQ]()
+		return tablesPQ
 	case c.Transfer == transferHLG:
-		return tables[tablesHLG]()
+		return tablesHLG
 	case c.Primaries == primaries2020:
-		return tables[tables2020]()
+		return tables2020
+	}
+	return noTables
+}
+
+func tablesFor(c media.ColorInfo) *Tables {
+	if k := kindOf(c); k != noTables {
+		return tables[k]()
 	}
 	return nil
+}
+
+// IsHDR reports whether video with these colours has light that is brighter
+// than white.
+func IsHDR(c media.ColorInfo) bool {
+	k := kindOf(c)
+	return k == tablesPQ || k == tablesHLG
+}
+
+// bright are the tables for screens that show more than white. A screen's
+// brightness can change in many small steps, and each needs its own.
+var bright struct {
+	sync.Mutex
+	tables map[brightKey]*Tables
+}
+
+type brightKey struct {
+	kind  int
+	steps int // of the headroom, as Headroom rounds it
+}
+
+const headroomSteps = 32 // in each doubling
+
+// Headroom rounds how much brighter than white a screen can be, down to steps
+// that are too small to see. It is 1 for a screen that can't.
+func Headroom(h float64) float64 {
+	const most = 64 // 13,000 cd/m², more than PQ has
+	if !(h > 1) {
+		return 1
+	}
+	return math.Exp2(math.Floor(math.Log2(min(h, most))*headroomSteps+1e-6) / headroomSteps)
+}
+
+// Bright changes the conversion of HDR video to one for a screen that can be
+// headroom times as bright as white. Its tables' Shown isn't to be used: the
+// light after Gamut can be more than 1, or less than 0 for colours that sRGB
+// doesn't have.
+func (v Conversion) Bright(c media.ColorInfo, headroom float64) Conversion {
+	headroom = Headroom(headroom)
+	k := brightKey{kindOf(c), int(math.Round(math.Log2(headroom) * headroomSteps))}
+	bright.Lock()
+	defer bright.Unlock()
+	t := bright.tables[k]
+	if t == nil {
+		if len(bright.tables) >= 2*headroomSteps || bright.tables == nil {
+			bright.tables = map[brightKey]*Tables{}
+		}
+		t = newTables(k.kind, white*headroom)
+		bright.tables[k] = t
+	}
+	v.Tables = t
+	return v
 }
 
 const (
@@ -173,7 +232,8 @@ const (
 	peak  = 1000 // of the brightest highlight that is told apart
 )
 
-func newTables(kind int) *Tables {
+// newTables makes the tables for a screen whose brightest light is most cd/m².
+func newTables(kind int, most float64) *Tables {
 	t := &Tables{Gamut: [3][3]float32{
 		{1.6604910, -0.5876411, -0.0728499},
 		{-0.1245505, 1.1328999, -0.0083494},
@@ -185,7 +245,7 @@ func newTables(kind int) *Tables {
 		switch kind {
 		case tablesPQ:
 			light = fromPQ(v)
-			gain = toneGain(light)
+			gain = toneGain(light, most)
 		case tablesHLG:
 			// The scene's light, and the 1.2 of a screen of 1000 cd/m².
 			// For white and greys this is exact.
@@ -195,7 +255,7 @@ func newTables(kind int) *Tables {
 				scene = (math.Exp((v-c)/a) + b) / 12
 			}
 			light = peak * math.Pow(scene, 1.2)
-			gain = toneGain(light)
+			gain = toneGain(light, most)
 		default:
 			light = white * math.Pow(v, 2.4)
 		}
@@ -234,12 +294,13 @@ func toPQ(light float64) float64 {
 }
 
 // toneGain fits light of up to peak into that of a screen as bright as
-// white, with the curve of ITU-R BT.2390: dark parts stay as they are.
-func toneGain(light float64) float64 {
+// screen, with the curve of ITU-R BT.2390: dark parts stay as they are. A
+// screen that is brighter than peak shows all that it can.
+func toneGain(light, screen float64) float64 {
 	if light <= 0 {
 		return 1
 	}
-	from, to := toPQ(peak), toPQ(white)
+	from, to := toPQ(max(peak, screen)), toPQ(screen)
 	e, most := min(toPQ(light)/from, 1), to/from
 	knee := 1.5*most - 0.5
 	if e > knee {

@@ -30,7 +30,7 @@ func openCard(tb testing.TB) *vulkan.Device {
 func BenchmarkResize(b *testing.B) {
 	d := openCard(b)
 	defer d.Close()
-	mods, err := d.Modifiers()
+	mods, err := d.Modifiers(device.BGRA8)
 	if err != nil {
 		b.Skip(err)
 	}
@@ -38,7 +38,7 @@ func BenchmarkResize(b *testing.B) {
 	for b.Loop() {
 		n++
 		size := image.Pt(speedW-n%64, speedH-n%32)
-		s, err := d.NewShared(size.X, size.Y, mods)
+		s, err := d.NewShared(device.BGRA8, size.X, size.Y, mods)
 		if err != nil {
 			b.Skip(err)
 		}

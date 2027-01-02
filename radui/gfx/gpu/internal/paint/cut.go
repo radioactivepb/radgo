@@ -4,7 +4,6 @@ import (
 	"image"
 
 	"git.radon.win/radon/radgo/radui/gfx"
-	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 	"git.radon.win/radon/radgo/radui/internal/render"
 )
 
@@ -35,9 +34,9 @@ func (c *Canvas) Cut(corners []render.Corner) {
 	if len(parts) == 0 || !c.ready() {
 		return
 	}
-	if t := c.kept; t == nil || t.Size().X < size.X || t.Size().Y < size.Y {
+	if t := c.kept; t == nil || t.Format() != c.Format() || t.Size().X < size.X || t.Size().Y < size.Y {
 		c.p.mu.Lock()
-		t, err := c.p.newTexture(device.BGRA8, size.X, size.Y, false)
+		t, err := c.p.newTexture(c.Format(), size.X, size.Y, false)
 		c.p.mu.Unlock()
 		if err != nil {
 			return

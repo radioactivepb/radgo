@@ -77,11 +77,24 @@ uvec4 blend(uvec4 src, uvec4 dst, uint mode) {
 	return r;
 }
 
+// kept says how much of what is below stays, for what is brighter than white:
+// blend knows nothing of it.
+float kept(uint mode, float a) {
+	switch (mode) {
+	case 1: case 2: case 3: return 0;
+	case 5: case 10: return 1;
+	case 6: case 8: return a;
+	}
+	return 1 - a;
+}
+
 void main() {
-	uint k = coverage();
+	uint k = coverage(), mode = flags >> 16 & 31u;
 	if (k == 0) discard; // another rectangle may have it
-	uvec4 dst = fetch(below, halves(data.w) + at);
-	uvec4 c = blend(scale(fetch(image, halves(data.z) + at), opacity()), dst, flags >> 16 & 31u);
+	vec4 light = texelFetch(below, halves(data.w) + at, 0);
+	uvec4 src = scale(fetch(image, halves(data.z) + at), opacity()), dst = fetch(below, halves(data.w) + at);
+	uvec4 c = blend(src, dst, mode);
 	if (k != 255) c = scale(c, k) + scale(dst, 255 - k);
-	frag = vec4(c) / 255;
+	// The second part is 0 but on a texture of floats.
+	frag = vec4(c) / 255 + (light - clamp(light, 0, 1)) * mix(1, kept(mode, float(src.a) / 255), float(k) / 255);
 }

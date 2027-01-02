@@ -16,6 +16,10 @@ func (c *Canvas) MoveTo(p *Painter) (*Canvas, error) {
 		return nil, err
 	}
 	n.Opaque = c.Opaque
+	if err := n.SetLight(c.light); err != nil {
+		n.Close()
+		return nil, err
+	}
 	if c.saved {
 		if err := CopyTexture(p.dev, n.base.texture, c.p.dev, c.base.texture, c.size); err != nil {
 			n.Close()

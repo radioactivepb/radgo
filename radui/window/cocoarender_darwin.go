@@ -213,10 +213,13 @@ func (cw *cocoaWindow) applyBright() {
 		l.Send(setter, v)
 		return true
 	}
-	// From macOS 26 on; before that only the other one is there.
-	if !swap("preferredDynamicRange", "setPreferredDynamicRange:", "CADynamicRangeHigh", &g.rangeWas) && can("setWantsExtendedDynamicRangeContent:") {
+	// macOS 26 has preferredDynamicRange in place of this one, but for a layer
+	// with an IOSurface the screen gets no brighter for that alone (a MacBook
+	// Air M5 with macOS 27.3). First this one, which may change the other.
+	if can("setWantsExtendedDynamicRangeContent:") {
 		l.Send("setWantsExtendedDynamicRangeContent:", g.bright)
 	}
+	swap("preferredDynamicRange", "setPreferredDynamicRange:", "CADynamicRangeHigh", &g.rangeWas)
 	// The Renderer has made the picture fit for the screen. From macOS 15 on.
 	swap("toneMapMode", "setToneMapMode:", "CAToneMapModeNever", &g.toneMapWas)
 }

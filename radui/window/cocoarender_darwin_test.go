@@ -1185,10 +1185,11 @@ func TestCocoaRenderBright(t *testing.T) {
 		}
 		wants := func() string {
 			s := ""
-			if can("preferredDynamicRange") {
-				s = f.cw.layer.Send("preferredDynamicRange").GoString()
-			} else if f.cw.layer.SendBool("wantsExtendedDynamicRangeContent") {
+			if f.cw.layer.SendBool("wantsExtendedDynamicRangeContent") {
 				s = "bright"
+			}
+			if can("preferredDynamicRange") {
+				s += " " + f.cw.layer.Send("preferredDynamicRange").GoString()
 			}
 			if can("toneMapMode") {
 				s += " " + f.cw.layer.Send("toneMapMode").GoString()
@@ -1209,8 +1210,18 @@ func TestCocoaRenderBright(t *testing.T) {
 		l.SetBright(true)
 		on := wants()
 		t.Logf("layer: %q, then %q", before, on)
-		if on == before || can("toneMapMode") && !strings.HasSuffix(on, "never") {
+		if !strings.HasPrefix(on, "bright") || on == before || can("toneMapMode") && !strings.HasSuffix(on, "never") {
 			t.Errorf("the layer has %q, before %q", on, before)
+		}
+		// The screen gets brighter step by step, if it can at all.
+		start := time.Now()
+		for most > 1.2 && now <= 1.2 && time.Since(start) < 10*time.Second {
+			f.a.PollTimeout(20 * time.Millisecond)
+			now, most = l.Headroom()
+		}
+		t.Logf("after %v: %v times the light of white, %v at most", time.Since(start).Round(time.Millisecond), now, most)
+		if most > 1.2 && now <= 1.2 {
+			t.Error("the screen gets no brighter, though the layer wants it")
 		}
 		f.w.SetTranslucent(true)
 		f.w.SetBlur(true)

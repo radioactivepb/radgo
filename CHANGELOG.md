@@ -38,6 +38,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/player: what it reads ahead stays under 48 MB also for hostile files with millions of empty packets.
 - media/player/remote (Experimental): plays .mpd addresses, with WebVTT subtitles for films, see Options.DASH.
 - media/subtitle (Experimental): reads CEA-608 and CEA-708 closed captions and teletext subtitles, Arabic too. media/mpegts lists teletext subtitle pages as tracks, and media/player shows both.
+- video/av1, video/vp9: pictures that a damaged packet shows before its fault come out with the error. They piled up in memory, which a hostile film could use.
 - video/av1: decodes 1.5 to 2.1 times as fast on four cores. Push reads the symbols of several frames at once, so it may report damage some calls later than before.
 - video/vp9: decodes 1.2 to 1.7 times as fast on four cores.
 - video: without a graphics card, drawing a frame takes about a fifth of the processor time (AVX2, NEON), HDR a quarter or less, and as few cores as it needs (#736).

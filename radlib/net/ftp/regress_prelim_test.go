@@ -49,7 +49,7 @@ func TestPrelimEPSVPreliminaryDesync(t *testing.T) {
 		"150 wait\r\n229 Entering Extended Passive Mode (|||1|)\r\n",
 		"257 \"/real\"\r\n")
 	c := dial(t, addr, nil)
-	_, err := c.List(ctx, "")
+	_, err := c.ListLines(ctx, "")
 	t.Logf("List: %v", err)
 	dir, err := c.CurrentDir(ctx)
 	t.Logf("CurrentDir: %q %v", dir, err)
@@ -66,7 +66,7 @@ func TestPrelimEPRTPreliminaryDesync(t *testing.T) {
 		"550 no such file\r\n",        // LIST, reads "200 PORT ok"
 		"257 \"/real\"\r\n")
 	c := dial(t, addr, &Options{Active: true})
-	_, err := c.List(ctx, "")
+	_, err := c.ListLines(ctx, "")
 	t.Logf("List: %v", err)
 	dir, err := c.CurrentDir(ctx)
 	t.Logf("CurrentDir: %q %v", dir, err)
@@ -83,7 +83,7 @@ func TestPrelimFinishTransferSkips(t *testing.T) {
 		"150 opening\r\n110 MARK 1 = 1\r\n226 done\r\n",
 		"257 \"/real\"\r\n")
 	c := dial(t, addr, nil)
-	lines, err := c.List(ctx, "")
+	lines, err := c.ListLines(ctx, "")
 	if err != nil || len(lines) != 2 {
 		t.Fatalf("List: %q %v", lines, err)
 	}

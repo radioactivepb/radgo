@@ -123,7 +123,7 @@ The compositor chooses the monitor, usually the one in use, each time the surfac
 
 The compositor may take a layer surface away, as when its monitor is unplugged, and sway does so at once where no monitor is on. The window is then hidden (Visible is false), as with Hide, and a CloseEvent comes: close it, or Show it later.
 
-Layer surfaces are new in 1.1 and experimental (the names are marked): they are checked with a fake compositor, headless sway 1.9 and 1.12, headless KWin 5.27 and 6.7, and KDE Plasma 6.8 with two monitors at 100%.
+RadLux is made with layer surfaces. They are checked with a fake compositor, headless sway 1.9 and 1.12, headless KWin 5.27 and 6.7, and KDE Plasma 6.8 with two monitors at 100%.
 
 ### Clipboard
 
@@ -159,13 +159,13 @@ On macOS, call NewApp from main: AppKit only works on the main thread. Input met
 
 Command\-\` and Command\-Shift\-\` go to the app's next and previous window there, as in every Mac app, and the app does not get those presses. It gets them while it has one window only, while a shortcut is being recorded, and when an item of its menu bar (SetMenu) has that shortcut. The keys are the ones macOS has by default, not ones the user put in their place in System Settings.
 
-On Windows some of it has no test on a real PC, as said above and below. Each App's windows live on an OS thread of their own, which runs only while the app's goroutine waits for it, so the app keeps drawing while the user resizes or moves a window. Windows, keyboard and text input, the mouse and wheel, per\-monitor DPI, cursors, the clipboard, maximize, minimize and fullscreen, the desktop's dark mode and accent colour, and file dialogs work. Popups are layered windows owned by their parent that never take the keyboard; a grabbing popup is dismissed when its window loses activation, and every popup when its top\-level window moves or resizes. Input methods (IMM32) compose inline at the caret, as on Wayland and macOS, only in windows that called EnableTextInput and never in password fields; this is untested on real Windows. Not yet: a primary selection (it is kept inside the app). Drag and drop uses OLE (dnd\_windows.go; tested on GitHub's Windows machines and tried by hand on Windows 11 with 0.3, and with 0.4.1 with Edge, Chrome and the new Outlook). A drop lists every type the source offers that maps to a MIME type, through the same table as the clipboard: files and web links as text/uri\-list, text as text/plain;charset=utf\-8, text/html, image/png, text/rtf ("Rich Text Format") and formats registered under a MIME type's name. Only the accepted type is read. StartDrag drags text, files and links out, and every other type in the formats SetClipboardData writes it as. An image/ type in a drag without a text/uri\-list is offered as a temporary file too, for copying only, so Explorer and web pages take the drop. Explorer's drag image shows over the window. A drop is always offered as a copy (files as a link where the source allows no copy): Ctrl and Shift do not change the effect or the cursor. Drop data is refused when it decodes to more than 64 MiB. A picture dragged from Edge or Chrome comes as a virtual file, a name and its bytes without a file on disk. A single virtual file with the name of a picture, from any source, is offered under the type that name stands for (image/png, image/jpeg, image/gif, image/webp, image/avif, image/bmp, image/svg\+xml or image/tiff), whatever its bytes are, and a JPEG, GIF or WebP as image/png too, converted when the app takes that.
+On Windows some of it has no test on a real PC, as said above and below. Each App's windows live on an OS thread of their own, which runs only while the app's goroutine waits for it, so the app keeps drawing while the user resizes or moves a window. Windows, keyboard and text input, the mouse and wheel, per\-monitor DPI, cursors, the clipboard, maximize, minimize and fullscreen, the desktop's dark mode and accent colour, and file dialogs work. Popups are layered windows owned by their parent that never take the keyboard; a grabbing popup is dismissed when its window loses activation, and every popup when its top\-level window moves or resizes. Input methods (IMM32) compose inline at the caret, as on Wayland and macOS, only in windows that called EnableTextInput and never in password fields; this is untested on real Windows. Not yet: a primary selection (it is kept inside the app). Drag and drop uses OLE (dnd\_windows.go; tested on GitHub's Windows machines and tried by hand on Windows 11 with 0.3, and with 0.4.1 with Edge, Chrome and the new Outlook). A drop lists every type the source offers that maps to a MIME type, through the same table as the clipboard: files and web links as text/uri\-list, text as text/plain;charset=utf\-8, text/html, image/png, text/rtf ("Rich Text Format") and formats registered under a MIME type's name. Only the accepted type is read. StartDrag drags text, files and links out, and every other type in the formats SetClipboardData writes it as. An image/ type in a drag without a text/uri\-list is offered as a temporary file too, for copying only, so Explorer and web pages take the drop. Explorer's drag image shows over the window. A drop is always offered as a copy (files as a link where the source allows no copy): Ctrl and Shift do not change the effect or the cursor. Drop data is refused when it decodes to more than 64 MiB. A picture dragged from Edge or Chrome comes as a virtual file, a name and its bytes without a file on disk. A single virtual file with the name of a picture, from any source, is offered under the type that name stands for (image/png, image/jpeg, image/gif, image/webp, image/avif, image/jxl, image/bmp, image/svg\+xml or image/tiff), whatever its bytes are, and a JPEG, GIF or WebP as image/png too, converted when the app takes that.
 
 Other virtual files (attachments and messages from a mail app, files in a zip folder) are offered as text/uri\-list. A drop writes them to a temporary folder, at most 1,000 files and folders and 1 GiB, marked as from the Internet, and gives their file URIs; names that Windows cannot keep are changed, and a drop that fails in part fails whole. They are temporary: copy what you keep before the App closes, which removes them. Files that the source downloads only when they are dropped (a mail from the new Outlook, a download link in a page in Edge or Chrome) are waited for in the background, and DropDrop follows when they are there. Not yet: a drag image for drags out. PLAN.md "Windows backend" has the details.
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what this documentation or a symbol's documentation marks experimental: window sessions (App.OpenSession, Options.SessionName and SessionOwnSize), Options.Sheet, drops taken as a move (AcceptDropMove, DropEvent.Action and MoveFailed), the modifier keys of a drop (DropEvent.Mods and ModsKnown), pointer lock and custom cursors, Option as Alt (Window.SetOptionAsAlt and OptionAsAlt), NewAppWithOptions with AppOptions, and RendererInfo.NoHelper.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except for what this documentation or a symbol's documentation marks experimental: window sessions (App.OpenSession, Options.SessionName and SessionOwnSize), Options.Sheet, drops taken as a move (AcceptDropMove, DropEvent.Action and MoveFailed), the modifier keys of a drop (DropEvent.Mods and ModsKnown), pointer lock and custom cursors, NewAppWithOptions with AppOptions, and RendererInfo.NoHelper.
 
 <details><summary>Example</summary>
 <p>
@@ -527,8 +527,6 @@ var ErrNoBeginFrame = errors.New("window: the app doesn't call BeginFrame, so th
 ```
 
 <a name="ErrNoLayerShell"></a>ErrNoLayerShell is returned by NewWindow for Options.Layer where the desktop has no layer surfaces: GNOME and other Wayland compositors without zwlr\_layer\_shell\_v1, X11, Windows and macOS. It matches errors.ErrUnsupported under errors.Is.
-
-Experimental: new in 1.1.
 
 ```go
 var ErrNoLayerShell error = unsupportedError("window: the desktop has no layer surfaces")
@@ -1016,8 +1014,6 @@ TitleButtons returns the buttons of the desktop's own title bars, for an app tha
 - Windows and other desktops: minimize, maximize and close at the right.
 
 Other buttons a desktop can have, such as the window menu, are left out. The lists may be empty; they are the caller's to keep.
-
-Experimental: new in 1.3.
 
 <a name="App.TouchInput"></a>
 ### func (\*App) TouchInput
@@ -2058,8 +2054,6 @@ type KeyLayout struct {
 
 Layer is where a layer surface is in the stack of the desktop (LayerOptions.Layer).
 
-Experimental: new in 1.1.
-
 ```go
 type Layer uint8
 ```
@@ -2070,22 +2064,14 @@ type Layer uint8
 const (
     // LayerTop is over the windows, usually under a fullscreen one: panels
     // and docks.
-    //
-    // Experimental: new in 1.1.
     LayerTop Layer = iota
     // LayerOverlay is over everything, fullscreen windows too: launchers,
     // notifications, on-screen displays.
-    //
-    // Experimental: new in 1.1.
     LayerOverlay
     // LayerBottom is under the windows and over the background: desktop
     // widgets.
-    //
-    // Experimental: new in 1.1.
     LayerBottom
     // LayerBackground is the lowest layer: wallpapers.
-    //
-    // Experimental: new in 1.1.
     LayerBackground
 )
 ```
@@ -2094,8 +2080,6 @@ const (
 ## type LayerEdges
 
 LayerEdges is a set of screen edges (LayerOptions.Anchor), such as LayerEdgeTop | LayerEdgeLeft | LayerEdgeRight.
-
-Experimental: new in 1.1.
 
 ```go
 type LayerEdges uint8
@@ -2106,20 +2090,12 @@ type LayerEdges uint8
 ```go
 const (
     // LayerEdgeTop is the top edge.
-    //
-    // Experimental: new in 1.1.
     LayerEdgeTop LayerEdges = 1 << iota
     // LayerEdgeBottom is the bottom edge.
-    //
-    // Experimental: new in 1.1.
     LayerEdgeBottom
     // LayerEdgeLeft is the left edge.
-    //
-    // Experimental: new in 1.1.
     LayerEdgeLeft
     // LayerEdgeRight is the right edge.
-    //
-    // Experimental: new in 1.1.
     LayerEdgeRight
 )
 ```
@@ -2128,8 +2104,6 @@ const (
 ## type LayerKeyboard
 
 LayerKeyboard says how a layer surface gets the keyboard focus (LayerOptions.Keyboard).
-
-Experimental: new in 1.1.
 
 ```go
 type LayerKeyboard uint8
@@ -2140,21 +2114,15 @@ type LayerKeyboard uint8
 ```go
 const (
     // LayerKeyboardNone never gets the focus.
-    //
-    // Experimental: new in 1.1.
     LayerKeyboardNone LayerKeyboard = iota
     // LayerKeyboardExclusive has the focus for as long as the surface is
     // shown, on LayerTop and LayerOverlay. Give the user a way out, such as
     // Escape.
-    //
-    // Experimental: new in 1.1.
     LayerKeyboardExclusive
     // LayerKeyboardOnDemand gets it as an ordinary window does, such as
     // with a click. A compositor with a layer-shell older than version 4
     // doesn't know it, and the surface never gets the focus there, as with
     // LayerKeyboardNone.
-    //
-    // Experimental: new in 1.1.
     LayerKeyboardOnDemand
 )
 ```
@@ -2164,36 +2132,24 @@ const (
 
 LayerOptions make a window a layer surface (Options.Layer): a part of the desktop itself, such as a launcher, a panel or a wallpaper, that the app places on the screen, instead of a window that the window manager does. See "Layer surfaces" in the package doc. The zero value is a surface in the middle of the screen, on LayerTop, without the keyboard focus.
 
-Experimental: new in 1.1.
-
 ```go
 type LayerOptions struct {
     // Layer is what the surface is above and below.
-    //
-    // Experimental: new in 1.1.
     Layer Layer
     // Anchor are the edges of the screen that the surface sticks to. Along
     // a side with neither or both of its edges it is centered. With both
     // edges and an Options.Width or Height of 0 it fills that side.
-    //
-    // Experimental: new in 1.1.
     Anchor LayerEdges
     // ExclusiveZone is how many logical units from the anchored edge other
     // windows keep clear, for a panel. With 0 the surface keeps clear of
     // what panels have reserved; with -1 it ignores them and goes up to the
     // edge of the screen.
-    //
-    // Experimental: new in 1.1.
     ExclusiveZone int
     // Keyboard is how the surface gets the keyboard focus.
-    //
-    // Experimental: new in 1.1.
     Keyboard LayerKeyboard
     // Namespace tells the compositor what the surface is for, such as
     // "launcher"; users write rules for it. It is Options.AppID when empty,
     // and at most 1024 bytes.
-    //
-    // Experimental: new in 1.1.
     Namespace string
 }
 ```
@@ -2436,13 +2392,11 @@ Target returns the window the event is for (Event).
 
 OptionAsAlt says which Option keys of a Mac act as Alt instead of choosing characters (Window.SetOptionAsAlt).
 
-Experimental: new in 0.7.
-
 ```go
 type OptionAsAlt uint8
 ```
 
-<a name="OptionAsAltNone"></a>OptionAsAlt values. Experimental, as OptionAsAlt is.
+<a name="OptionAsAltNone"></a>OptionAsAlt values.
 
 ```go
 const (
@@ -2648,8 +2602,6 @@ type Options struct {
     // positions are ignored. NewWindow returns ErrNoLayerShell where the
     // desktop has none, and an error when the desktop closes the surface at
     // once, as it may without a monitor.
-    //
-    // Experimental: new in 1.1.
     Layer *LayerOptions
 }
 ```
@@ -3372,15 +3324,11 @@ const (
 
 TitleButton is one of the buttons in a window's title bar.
 
-Experimental: new in 1.3.
-
 ```go
 type TitleButton uint8
 ```
 
 <a name="TitleButtonMinimize"></a>TitleButton values.
-
-Experimental: new in 1.3.
 
 ```go
 const (
@@ -3395,8 +3343,6 @@ const (
 
 TitleButtonLayout says which buttons the desktop's title bars have at each end, each list from left to right.
 
-Experimental: new in 1.3.
-
 ```go
 type TitleButtonLayout struct {
     Left, Right []TitleButton
@@ -3407,8 +3353,6 @@ type TitleButtonLayout struct {
 ## type TitleButtonsEvent
 
 TitleButtonsEvent reports that App.TitleButtons has changed: on GNOME soon after the app starts, if the setting isn't what TitleButtons says until then, and when the user changes it. It concerns every window; Target is nil.
-
-Experimental: new in 1.3.
 
 ```go
 type TitleButtonsEvent struct{ Layout TitleButtonLayout }
@@ -4384,8 +4328,6 @@ func (w *Window) SetOptionAsAlt(o OptionAsAlt) bool
 SetOptionAsAlt makes Option keys act as Alt while the window has the keyboard, for programs such as terminals that send Alt combinations on. A press with such an Option held arrives as a KeyEvent with ModAlt and no TextEvent: the input method does not see it, so Option\+E starts no dead key, and KeyLayout.Typed is the character without Option. Releases and the Option key's own events are as ever.
 
 It reports whether the system has Option keys: macOS only. Elsewhere, and on a closed window, it does nothing and returns false. On a popup it applies to the window the popup belongs to.
-
-Experimental: new in 0.7.
 
 <a name="Window.SetPrimarySelection"></a>
 ### func (\*Window) SetPrimarySelection

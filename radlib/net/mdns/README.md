@@ -13,7 +13,7 @@ Addresses: a Responder answers A and AAAA queries for the names registered with 
 Services: Responder.RegisterService probes for a service instance name, renames it on a conflict ("Name (2)"), announces it and says goodbye on UnregisterService or Close. Browse streams the instances of a service type as they appear and leave, and ResolveService returns one instance's host, port, TXT strings and addresses:
 
 ```
-r, _ := mdns.NewResponder()
+r, _ := mdns.NewResponder(nil)
 defer r.Close()
 svc, _ := r.RegisterService(ctx, mdns.Service{Instance: "My Notes", Service: "_notes._tcp", Port: 8080})
 
@@ -36,7 +36,9 @@ Not supported yet: service subtypes, and conflict detection after a service or h
 
 ### Status
 
-Experimental: one of the WebRTC building blocks, parked before the stack was finished (there is no SCTP or peer connection yet), so the API may change when it is. Multicast sockets work on Linux, the BSDs, macOS (on a real Mac; GitHub's Macs block multicast) and Windows. On Windows, Browse and ResolveService have been tested with a service on another (virtual) computer, with the firewall on.
+Experimental: NewResponder and Resolve have new signatures in 1.5, and finding services on Windows is new, so neither has been used for long.
+
+RadMusic finds AirPlay speakers with Browse. net/ice uses Resolve and the Responder, which fewer programs have tried. Multicast sockets work on Linux, the BSDs, macOS (on a real Mac; GitHub's Macs block multicast) and Windows. On Windows, Browse and ResolveService have been tested with a service on another (virtual) computer, with the firewall on.
 
 <details><summary>Example</summary>
 <p>
@@ -56,7 +58,7 @@ import (
 )
 
 func main() {
-	r, err := mdns.NewResponder()
+	r, err := mdns.NewResponder(nil)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -66,7 +68,7 @@ func main() {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	addr, err := mdns.Resolve(ctx, "0b6e8c1d-4f2a-4c3b-9d5e-6f7a8b9c0d1e.local")
+	addr, err := mdns.Resolve(ctx, "0b6e8c1d-4f2a-4c3b-9d5e-6f7a8b9c0d1e.local", nil)
 	fmt.Println(addr, err)
 }
 ```
@@ -79,12 +81,11 @@ func main() {
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [func Browse(ctx context.Context, service string, opt \*Options) (\<\-chan BrowseEvent, error)](<#Browse>)
-- [func Resolve(ctx context.Context, name string) (netip.Addr, error)](<#Resolve>)
+- [func Resolve(ctx context.Context, name string, opt \*Options) (netip.Addr, error)](<#Resolve>)
 - [type BrowseEvent](<#BrowseEvent>)
 - [type Options](<#Options>)
 - [type Responder](<#Responder>)
-  - [func NewResponder() (\*Responder, error)](<#NewResponder>)
-  - [func NewResponderWith(opt \*Options) (\*Responder, error)](<#NewResponderWith>)
+  - [func NewResponder(opt \*Options) (\*Responder, error)](<#NewResponder>)
   - [func (r \*Responder) Close() error](<#Responder.Close>)
   - [func (r \*Responder) Register(name string, addrs ...netip.Addr)](<#Responder.Register>)
   - [func (r \*Responder) RegisterService(ctx context.Context, svc Service) (Service, error)](<#Responder.RegisterService>)
@@ -188,10 +189,12 @@ func main() {
 ## func Resolve
 
 ```go
-func Resolve(ctx context.Context, name string) (netip.Addr, error)
+func Resolve(ctx context.Context, name string, opt *Options) (netip.Addr, error)
 ```
 
 Resolve looks up a ".local" name with a multicast ANY query sent on IPv4 and IPv6, and returns the first A or AAAA address that answers. It resends the query every second until an answer arrives or ctx is done, so give ctx a deadline: without one Resolve waits forever. If the deadline passes, it returns ErrNotFound; if ctx is cancelled, it returns ctx.Err(). The name is compared case\-insensitively and a trailing dot is ignored. The package does not check that the name ends in ".local".
+
+opt limits the query to some interfaces or to one address family, or sends it over its PacketConn, which Resolve closes when it returns; nil means all defaults.
 
 <details><summary>Example</summary>
 <p>
@@ -213,7 +216,7 @@ import (
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	addr, err := mdns.Resolve(ctx, "printer.local")
+	addr, err := mdns.Resolve(ctx, "printer.local", nil)
 	switch {
 	case errors.Is(err, mdns.ErrNotFound):
 		fmt.Println("nobody answered")
@@ -245,7 +248,7 @@ type BrowseEvent struct {
 <a name="Options"></a>
 ## type Options
 
-Options configures a Responder made by NewResponderWith, Browse and ResolveService. The zero value (or nil) uses IPv4 and IPv6 on every interface that is up and multicast\-capable.
+Options configures NewResponder, Resolve, Browse and ResolveService. The zero value (or nil) uses IPv4 and IPv6 on every interface that is up and multicast\-capable.
 
 ```go
 type Options struct {
@@ -264,7 +267,7 @@ type Options struct {
     // written to it with WriteTo(GroupIPv4) (or GroupIPv6 when Network is
     // "udp6"), and replies come from ReadFrom, whose addresses must be
     // *net.UDPAddr. The package closes it when the Responder is closed or
-    // the Browse or ResolveService call ends. Use it for tests or a custom
+    // the Resolve, Browse or ResolveService call ends. Use it for tests or a custom
     // transport. A Responder on it sends unicast replies only to
     // loopback and link-local sources, and to the subnet of the conn's
     // local address when that is one of the host's addresses; other QU
@@ -288,19 +291,10 @@ type Responder struct {
 ### func NewResponder
 
 ```go
-func NewResponder() (*Responder, error)
+func NewResponder(opt *Options) (*Responder, error)
 ```
 
-NewResponder starts a responder on the IPv4 and (when available) IPv6 groups. It fails only when neither family works. It is NewResponderWith(nil).
-
-<a name="NewResponderWith"></a>
-### func NewResponderWith
-
-```go
-func NewResponderWith(opt *Options) (*Responder, error)
-```
-
-NewResponderWith starts a responder with the interfaces, address families or transport that opt names; nil opt means every interface, IPv4 and IPv6. It fails only when no socket works.
+NewResponder starts a responder with the interfaces, address families or transport that opt names; nil opt means every interface, IPv4 and IPv6. It fails only when no socket works.
 
 <a name="Responder.Close"></a>
 ### func (\*Responder) Close
@@ -336,7 +330,7 @@ import (
 )
 
 func main() {
-	r, err := mdns.NewResponder()
+	r, err := mdns.NewResponder(nil)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -380,7 +374,7 @@ import (
 )
 
 func main() {
-	r, err := mdns.NewResponder()
+	r, err := mdns.NewResponder(nil)
 	if err != nil {
 		fmt.Println(err)
 		return

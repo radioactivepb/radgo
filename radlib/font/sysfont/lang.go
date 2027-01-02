@@ -143,8 +143,6 @@ func (x *Index) inFolders(family string) bool {
 // lacks reports whether family is installed and none of its fonts has
 // all of letters.
 func (x *Index) lacks(family, letters string) bool {
-	x.mu.Lock()
-	defer x.mu.Unlock()
 	fonts := x.named(family)
 	for _, i := range fonts {
 		if x.containsAll(i, letters) {

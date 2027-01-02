@@ -11,11 +11,13 @@
 package locale
 
 import (
-	"bufio"
 	"bytes"
 	"compress/gzip"
 	_ "embed"
+	"encoding/binary"
 	"errors"
+	"io"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -43,7 +45,7 @@ var data struct {
 
 func load() {
 	data.once.Do(func() {
-		data.likely = map[string]string{}
+		data.likely = make(map[string]string, 8192)
 		data.langAlias = map[string]string{}
 		data.pairFirst = map[string]bool{}
 		data.script = map[string]string{}
@@ -57,9 +59,18 @@ func load() {
 		if err != nil {
 			panic(err)
 		}
-		sc := bufio.NewScanner(zr)
-		for sc.Scan() {
-			f := strings.Fields(sc.Text())
+		// One string for all: the maps hold parts of it.
+		var b strings.Builder
+		b.Grow(int(binary.LittleEndian.Uint32(dataGz[len(dataGz)-4:]))) // gzip's ISIZE
+		if _, err := io.Copy(&b, zr); err != nil {
+			panic(err)
+		}
+		f := make([]string, 0, 16)
+		for line := range strings.Lines(b.String()) {
+			f = f[:0]
+			for s := range strings.FieldsSeq(line) {
+				f = append(f, s)
+			}
 			if len(f) < 2 || f[0] == "#" {
 				continue
 			}
@@ -74,7 +85,7 @@ func load() {
 			case "S":
 				data.script[f[1]] = f[2]
 			case "R":
-				data.region[f[1]] = f[2:]
+				data.region[f[1]] = slices.Clone(f[2:])
 			case "V":
 				data.variant[f[1]] = f[2]
 			case "P":

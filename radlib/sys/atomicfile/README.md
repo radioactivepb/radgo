@@ -105,8 +105,6 @@ On Windows a file or folder that another program has open often cannot be rename
 
 When RenameNoReplace returns nil, dst has what was at src and, as for Rename, the folders are synced so that the move is on disk (the contents of a file are not: sync a file you wrote yourself first). When it returns an error nothing was moved, except for an error from that final folder sync.
 
-Experimental: new in 0.7.
-
 <details><summary>Example</summary>
 <p>
 

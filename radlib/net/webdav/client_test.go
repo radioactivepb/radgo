@@ -675,7 +675,7 @@ func TestPutGetHeaders(t *testing.T) {
 	if r.Header.Get("If-Match") != `"v1"` || r.Header.Get("If") != "(<urn:uuid:1>)" || r.Header.Get("Content-Type") != "text/plain" || r.ContentLength != 5 || b != "hello" {
 		t.Errorf("put headers %v len %d", r.Header, r.ContentLength)
 	}
-	c.Put(ctx, "f.txt", io.MultiReader(strings.NewReader("abc")), &PutOptions{Size: 3, Cond: Conditions{IfNoneMatch: true}})
+	c.Put(ctx, "f.txt", io.MultiReader(strings.NewReader("abc")), &PutOptions{Size: 3, Cond: Conditions{MustNotExist: true}})
 	r, _ = s.last()
 	if r.Header.Get("If-None-Match") != "*" || r.ContentLength != 3 {
 		t.Errorf("create headers %v %d", r.Header, r.ContentLength)

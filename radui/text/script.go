@@ -2,8 +2,11 @@ package text
 
 import (
 	"cmp"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
@@ -96,10 +99,9 @@ var hanScripts = []script{
 // Han characters count as one: their fonts stay in the table's order.
 func (c *Catalog) scriptFonts(fonts []*Font, weight int) []*Font {
 	var out []*Font
-	for _, sc := range fallbackScripts {
-		if hasScript(fonts, sc.letters) {
-			continue
-		}
+	missing := slices.DeleteFunc(slices.Clone(fallbackScripts), func(sc script) bool { return hasScript(fonts, sc.letters) })
+	c.preferScripts(missing)
+	for _, sc := range missing {
 		if f, ok := c.scriptFont(sc, weight); ok && !slices.Contains(out, f) {
 			out = append(out, f)
 		}
@@ -122,6 +124,36 @@ func (c *Catalog) scriptFonts(fonts []*Font, weight int) []*Font {
 	return out
 }
 
+// preferScripts asks for the families that the system's configuration names
+// for the languages of scripts, for scriptFont, several at a time: each
+// looks into some fonts, and a program's first picture waits for all.
+func (c *Catalog) preferScripts(scripts []script) {
+	scripts = slices.DeleteFunc(slices.Clone(scripts), func(sc script) bool {
+		_, known := c.scripts[sc.lang]
+		_, asked := c.preferred[sc.lang]
+		return known || asked
+	})
+	fams := make([][]string, len(scripts))
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range min(len(scripts), runtime.GOMAXPROCS(0), 8) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := int(next.Add(1)) - 1; i < len(scripts); i = int(next.Add(1)) - 1 {
+				fams[i] = sysfont.Preferred("sans-serif", scripts[i].lang)
+			}
+		}()
+	}
+	wg.Wait()
+	if c.preferred == nil {
+		c.preferred = map[string][]string{}
+	}
+	for i, sc := range scripts {
+		c.preferred[sc.lang] = fams[i]
+	}
+}
+
 // scriptFont returns the installed font closest to weight to draw sc
 // with. On Linux the fonts the system's configuration names for the
 // language come first, as `fc-match sans-serif:lang=...` picks them, then
@@ -133,7 +165,8 @@ func (c *Catalog) scriptFont(sc script, weight int) (*Font, bool) {
 	}
 	fams := []string{fam}
 	if !known {
-		fams = append(sysfont.Preferred("sans-serif", sc.lang), sc.families...)
+		c.preferScripts([]script{sc})
+		fams = slices.Concat(c.preferred[sc.lang], sc.families)
 	}
 	if c.scripts == nil {
 		c.scripts = map[string]string{}

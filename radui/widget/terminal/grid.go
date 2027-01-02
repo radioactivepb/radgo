@@ -85,7 +85,7 @@ func (c *core) viewPx(x, y float64) (origin image.Point, view image.Rectangle) {
 // what a partial repaint draws must match the rest of the window, so
 // everything that changes the picture calls refresh.
 func (c *core) paint(p *widget.Painter) {
-	if c.opt.Pictures.shows() {
+	if !c.opt.NoPictures {
 		start := time.Now()
 		defer func() {
 			if c.ps.device { // not for a printer or a file
@@ -323,7 +323,7 @@ func (c *core) drawCell(p *widget.Painter, ps *paintState, cell vt.Cell, col, y 
 	}
 	// (A cell can have no text: one left at the end of a row where a block
 	// of sized text did not fit.)
-	if s := c.scr.CellText(cell); s != "" && !(c.opt.Pictures.shows() && strings.HasPrefix(s, string(rune(vt.PlaceholderRune)))) {
+	if s := c.scr.CellText(cell); s != "" && !(!c.opt.NoPictures && strings.HasPrefix(s, string(rune(vt.PlaceholderRune)))) {
 		c.drawText(p, ps, s, bold, x, y, w, fg)
 	}
 }

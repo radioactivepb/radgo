@@ -107,8 +107,10 @@ type Base struct {
 	// when Label does not.
 	formLabel string
 	// formDesc is the text a SettingsRow put under the widget's label,
-	// which describes it when nothing else does.
+	// which describes it when nothing else does, or a Form's Help under
+	// it (formHelp), which describes it whatever else does.
 	formDesc string
+	formHelp bool
 	// acc is what the last accessibility build made for the widget;
 	// accDirty says the widget or a descendant changed since.
 	acc      *accCache

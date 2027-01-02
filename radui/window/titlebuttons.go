@@ -6,13 +6,9 @@ import (
 )
 
 // TitleButton is one of the buttons in a window's title bar.
-//
-// Experimental: new in 1.3.
 type TitleButton uint8
 
 // TitleButton values.
-//
-// Experimental: new in 1.3.
 const (
 	TitleButtonMinimize TitleButton = iota
 	TitleButtonMaximize
@@ -21,8 +17,6 @@ const (
 
 // TitleButtonLayout says which buttons the desktop's title bars have at each
 // end, each list from left to right.
-//
-// Experimental: new in 1.3.
 type TitleButtonLayout struct {
 	Left, Right []TitleButton
 }
@@ -30,8 +24,6 @@ type TitleButtonLayout struct {
 // TitleButtonsEvent reports that App.TitleButtons has changed: on GNOME soon
 // after the app starts, if the setting isn't what TitleButtons says until
 // then, and when the user changes it. It concerns every window; Target is nil.
-//
-// Experimental: new in 1.3.
 type TitleButtonsEvent struct{ Layout TitleButtonLayout }
 
 // Target returns the window the event is for (Event).
@@ -51,8 +43,6 @@ func (TitleButtonsEvent) Target() *Window { return nil }
 //
 // Other buttons a desktop can have, such as the window menu, are left out.
 // The lists may be empty; they are the caller's to keep.
-//
-// Experimental: new in 1.3.
 func (a *App) TitleButtons() TitleButtonLayout {
 	l := defaultTitleButtons()
 	if d, ok := a.desk.(titleButtonser); ok {

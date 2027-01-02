@@ -32,6 +32,7 @@ type window708 struct {
 	row, col    int
 	pen         Style
 	cells       [][]cell
+	def         [6]byte // the definition it was last given
 }
 
 // service708 is one of the caption services.
@@ -330,12 +331,19 @@ func color708(b byte, fallback color.NRGBA) color.NRGBA {
 func (s *service708) define(id int, p []byte) {
 	w := s.win[id]
 	s.cur = id
+	// A definition is sent again and again, for receivers that begin in
+	// between. One that says nothing new is ignored: the window may have
+	// been shown, hidden or justified since.
+	if w != nil && w.def == [6]byte(p) {
+		return
+	}
 	rows := min(int(p[3]&0x0f)+1, maxRows708)
 	cols := min(int(p[4]&0x3f)+1, maxCols708)
 	if w == nil {
 		w = &window708{pen: Style{Back: boxColor}}
 		s.win[id] = w
 	}
+	w.def = [6]byte(p)
 	visible := p[0]&0x20 != 0
 	if w.visible != visible {
 		s.now = true
@@ -355,9 +363,14 @@ func (s *service708) define(id int, p []byte) {
 		}
 		w.row, w.col = min(w.row, rows-1), min(w.col, cols-1)
 	}
-	// The predefined window styles 3 and 6 centre their text.
-	if style := p[5] >> 3 & 7; style == 3 || style == 6 {
+	// Of the predefined window styles 3 and 6 centre their text; 0 is for
+	// one that stays as it is.
+	switch p[5] >> 3 & 7 {
+	case 0:
+	case 3, 6:
 		w.centred = 2
+	default:
+		w.centred = 0
 	}
 }
 

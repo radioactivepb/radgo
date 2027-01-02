@@ -109,7 +109,7 @@ func main() {
 	ev.AddText("SUMMARY", "Lunch")
 	cal.AddComponent(ev)
 	_, err = c.Put(ctx, cals[0].Path+"4f6c1c9e-1d1b-4a8e-9a49-0d2b8f6a7c11.ics", cal,
-		&webdav.Conditions{IfNoneMatch: true})
+		&webdav.Conditions{MustNotExist: true})
 	if errors.Is(err, webdav.ErrPreconditionFailed) {
 		fmt.Println("an event with this UID exists already")
 	}
@@ -303,7 +303,7 @@ Multiget reads the objects at paths in calendar cal with calendar\-multiget, in 
 func (c *Client) Put(ctx context.Context, p string, cal *ics.Component, cond *webdav.Conditions) (string, error)
 ```
 
-Put stores cal at p (usually "\<calendar\>/\<UID\>.ics") and returns the new ETag, or "" when the server sent none (it changed the data; Get it again). cond may be nil; use IfNoneMatch to create and IfMatch to update. cal must pass Check.
+Put stores cal at p (usually "\<calendar\>/\<UID\>.ics") and returns the new ETag, or "" when the server sent none (it changed the data; Get it again). cond may be nil; use MustNotExist to create and IfMatch to update. cal must pass Check.
 
 A UID that another object of the calendar has is refused with a \*webdav.StatusError whose Condition names it (usually \{urn:ietf:params:xml:ns:caldav, no\-uid\-conflict\}; the status differs between servers). Old Xandikos (0.2) says it in a \*webdav.MultiStatusError instead. Not every server checks.
 

@@ -262,6 +262,9 @@ type rawGrammar struct {
 	patterns          []*rawRule
 	repository        map[string]*rawRule
 	injections        []rawInjection
+	// source is set while the grammar is not parsed yet; then only
+	// scopeName, fileTypes and firstLineMatch are.
+	source func() ([]byte, error)
 }
 
 type rawInjection struct {

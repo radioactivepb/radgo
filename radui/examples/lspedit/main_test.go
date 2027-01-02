@@ -3,6 +3,7 @@ package main
 import (
 	"testing"
 
+	"git.radon.win/radon/radgo/radlib/net/lsp"
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/syntax"
@@ -51,14 +52,14 @@ func TestAskFirst(t *testing.T) {
 	opened := 0
 	allow := askFirst(h.Root(), "/x/a.go", func() { opened++ })
 	for _, answer := range []string{"Don't start", "Start"} {
-		if allow("server", "/x") || opened != 0 {
+		if allow(&lsp.ServerConfig{Command: "server"}, "/x") || opened != 0 {
 			t.Fatalf("allowed before the answer %q", answer)
 		}
 		h.Frame()
 		h.Find(a11y.RoleButton, answer).Click()
 		h.Frame()
 	}
-	if opened != 1 || !allow("server", "/x") {
+	if opened != 1 || !allow(&lsp.ServerConfig{Command: "server"}, "/x") {
 		t.Errorf("after Start: opened %d times", opened)
 	}
 }

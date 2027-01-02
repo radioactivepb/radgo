@@ -342,7 +342,13 @@ func (s *screen) add(frames []*video.Frame) {
 			continue
 		}
 		if s.spare != nil {
-			s.spare.Release()
+			// Where a file leaves frames out the one before stays on the
+			// screen longer than it says.
+			if f.Time > s.target {
+				s.queue = append(s.queue, s.spare)
+			} else {
+				s.spare.Release()
+			}
 			s.spare = nil
 		}
 		s.queue = append(s.queue, f)

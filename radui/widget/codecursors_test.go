@@ -389,8 +389,8 @@ func TestCodeCursorsMatches(t *testing.T) {
 	if c.SelectNextMatch() || c.SelectAllMatches() != 0 {
 		t.Error("selected something with no word at the caret")
 	}
-	c.SetText(strings.Repeat("a\n", CodeCursorLimit+5))
-	if n := c.SelectAllMatches(); n != CodeCursorLimit || c.SelectNextMatch() {
+	c.SetText(strings.Repeat("a\n", MaxCodeCursors+5))
+	if n := c.SelectAllMatches(); n != MaxCodeCursors || c.SelectNextMatch() {
 		t.Errorf("%d cursors, want the limit", n)
 	}
 }
@@ -425,6 +425,13 @@ func TestCodeCursorsLines(t *testing.T) {
 	wantMarked(t, c, "abc|d\nx|\nabc|d\nabc|d")
 	c.Select(7+3, 7+3)
 	press(r, window.KeyUp, window.ModPrimary|window.ModAlt)
+	wantMarked(t, c, "abcd\nx|\nabc|d\nabcd")
+	// Shift+Alt does the same, for where Ctrl+Alt is taken.
+	c.Select(7+3, 7+3)
+	press(r, window.KeyDown, window.ModShift|window.ModAlt)
+	wantMarked(t, c, "abcd\nx\nabc|d\nabc|d")
+	c.Select(7+3, 7+3)
+	press(r, window.KeyUp, window.ModShift|window.ModAlt)
 	wantMarked(t, c, "abcd\nx|\nabc|d\nabcd")
 }
 

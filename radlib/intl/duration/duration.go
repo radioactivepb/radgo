@@ -42,7 +42,7 @@ import (
 //go:embed data/sep.txt.gz
 var sepGz []byte
 
-var sepData = cldrdata.NewService(sepGz, cldrdata.NumberElements)
+var sepData = cldrdata.NewService(&sepGz, cldrdata.NumberElements)
 
 // Errors. ErrOption and ErrDuration correspond to JavaScript RangeErrors.
 var (

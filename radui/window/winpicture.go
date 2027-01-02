@@ -92,6 +92,7 @@ var pictureTypes = []struct {
 	{"image/gif", []string{"gif"}},
 	{"image/webp", []string{"webp"}},
 	{"image/avif", []string{"avif"}},
+	{"image/jxl", []string{"jxl"}},
 	{"image/bmp", []string{"bmp"}},
 	{"image/svg+xml", []string{"svg"}},
 	{"image/tiff", []string{"tif", "tiff"}},

@@ -35,7 +35,7 @@ The few words charts make up themselves (the spoken summary, the "Other" slice, 
 
 ### Status
 
-Experimental: new in 0.3. Visual output is checked by golden tests only; on macOS a line chart's values were heard with VoiceOver (0.3); screen\-reader output has not been heard on Windows. The API may change.
+Experimental: its API was read for the compatibility promise in 1.5, which found nothing to change. What is missing is a check of what screen readers say on Windows; on macOS a line chart's values were heard with VoiceOver (0.3). Visual output is checked by golden tests only.
 
 ## Index
 
@@ -975,7 +975,8 @@ Use NewLineChart. Use it from the UI goroutine.
 type LineChart struct {
     widget.Base
     // OnHover, if set, is called when the hovered x changes, and with
-    // nil when hovering ends.
+    // nil when hovering ends. Each call has a Hover of its own: keep it if
+    // you like, but do not change it.
     OnHover func(h *Hover)
     // PointLabel, if set, gives the tooltip line and spoken text for one
     // point. Nil means "name: value" with the y axis's number format.

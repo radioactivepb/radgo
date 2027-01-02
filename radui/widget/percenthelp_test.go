@@ -2,6 +2,7 @@ package widget_test
 
 import (
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/widget"
@@ -83,5 +84,35 @@ func TestFormHelp(t *testing.T) {
 	}
 	if e.Node().Description != "We never share it." || n.Node().Description != "" {
 		t.Errorf("descriptions %q and %q", e.Node().Description, n.Node().Description)
+	}
+}
+
+// A Help is read with every kind of field: one that has a placeholder
+// too, and one whose node is that of a text field inside it.
+func TestFormHelpFields(t *testing.T) {
+	name := widget.NewTextField("Jane Doe")
+	country := widget.NewDropdown([]string{"Chile"}, -1, nil)
+	country.Placeholder = "Choose one"
+	form := widget.Form(
+		"Name", name, widget.Help("As in your passport"),
+		"Country", country, widget.Help("Where you live."),
+		"Nights", widget.NewSpinBox(0, 10, 1, 1, nil), widget.Help("Ten at most."),
+		"City", widget.NewComboBox([]string{"Lima"}, nil), widget.Help("Or type one."),
+		"Arrival", widget.NewDateField(time.Time{}, nil), widget.Help("After noon."),
+	)
+	h := widgettest.New(t, form, &widgettest.Options{Width: 500, Height: 500})
+	for _, c := range []struct {
+		role       a11y.Role
+		name, want string
+	}{
+		{a11y.RoleTextField, "Name", "As in your passport. Jane Doe"},
+		{a11y.RoleComboBox, "Country", "Where you live. Choose one"},
+		{a11y.RoleSpinButton, "Nights", "Ten at most."},
+		{a11y.RoleComboBox, "City", "Or type one."},
+		{a11y.RoleTextField, "Arrival", "After noon."},
+	} {
+		if got := h.Find(c.role, c.name).Description(); got != c.want {
+			t.Errorf("%s is described as %q, want %q", c.name, got, c.want)
+		}
 	}
 }

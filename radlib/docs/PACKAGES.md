@@ -103,6 +103,7 @@ One line per package, from its package comment. Use `go doc <import path>` for t
 | [`image/jbig2`](../image/jbig2) | decodes JBIG2 (ITU-T T.88), the coding of black and white pictures that scanners and archives use for the pages of a PDF. |
 | [`image/jpegmeta`](../image/jpegmeta) | reads the metadata of a JPEG file that the standard library's image/jpeg does not expose: the frame type (baseline, progressive, arithmetic), the embedded ICC profile (reassembled from its APP2 chunks), EXIF and XMP (APP1), the EXIF orientation, JFIF density and the Adobe APP14 color transform. |
 | [`image/jpx`](../image/jpx) | decodes JPEG 2000 pictures (ITU-T T.800, ISO/IEC 15444-1): JP2 files and bare codestreams, as archives, maps, medical pictures and the JPXDecode images of PDF files have them. |
+| [`image/jxl`](../image/jxl) | decodes JPEG XL images (ISO/IEC 18181): still pictures and animations, lossy and lossless, with up to 16 bits for each color, and the original JPEG file of a picture that was packed from one. |
 | [`image/meta`](../image/meta) | finds the metadata in image files and reads it as one summary: title, description, keywords, creators, copyright, rating, capture time, GPS position, camera and exposure, merged from EXIF, XMP and IPTC the way the Metadata Working Group recommends. |
 | [`image/qr`](../image/qr) | encodes and decodes QR codes (ISO/IEC 18004, Model 2, versions 1 to 40). |
 | [`image/sixel`](../image/sixel) | decodes DEC sixel graphics, the bitmap format terminals such as xterm, foot, WezTerm and the VT340 accept inside a DCS string. |

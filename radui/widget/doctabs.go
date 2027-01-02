@@ -101,11 +101,23 @@ func (d *DocTabs) Remove(i int) {
 	d.showSelected()
 	d.Base.Remove(p)
 	p.WidgetBase().SetHidden(false) // the app may show it elsewhere
-	if sel := d.bar.Selected(); held && sel >= 0 {
-		if f := firstFocusable(d.pages[sel]); f != nil {
-			d.Root().SetFocus(f)
-		}
+	if held {
+		d.focusPage()
 	}
+}
+
+// focusPage puts the keyboard focus into the page shown, or on the bar
+// when nothing in the page takes it, so that the keys go on working.
+func (d *DocTabs) focusPage() {
+	r, sel := d.Root(), d.bar.Selected()
+	if r == nil || sel < 0 {
+		return
+	}
+	if f := firstFocusable(d.pages[sel]); f != nil {
+		r.SetFocus(f)
+		return
+	}
+	r.SetFocus(d.bar)
 }
 
 // Len returns the number of tabs.
@@ -136,10 +148,8 @@ func (d *DocTabs) showSelected() {
 	for i, p := range d.pages {
 		p.WidgetBase().SetHidden(i != sel)
 	}
-	if move && sel >= 0 {
-		if f := firstFocusable(d.pages[sel]); f != nil {
-			d.Root().SetFocus(f)
-		}
+	if move {
+		d.focusPage()
 	}
 }
 
@@ -165,11 +175,16 @@ func (d *DocTabs) userNew() {
 	if page == nil {
 		return
 	}
-	d.bar.pick(d.Add(title, page))
-	if r := d.Root(); r != nil {
-		if f := firstFocusable(page); f != nil {
-			r.SetFocus(f)
+	if i := d.Add(title, page); i == d.bar.Selected() {
+		// The first tab is shown as it is added.
+		if d.OnSelect != nil {
+			d.OnSelect(i)
 		}
+	} else {
+		d.bar.pick(i)
+	}
+	if i := slices.Index(d.pages, page); i >= 0 && i == d.bar.Selected() {
+		d.focusPage() // unless OnSelect has gone elsewhere
 	}
 }
 

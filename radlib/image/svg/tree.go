@@ -34,20 +34,28 @@ type Document struct {
 	Width, Height float64
 	// Root holds the content, in a coordinate system of Width by Height
 	// px (the viewBox transform is part of Root's Transform).
+	//
+	// Experimental: the render tree may still change.
 	Root *Group
 	// Source is the parsed document the tree was built from. The tree
 	// doesn't follow edits of it; Build makes a new one.
+	//
+	// Experimental: how elements are edited may still change.
 	Source *Element
 }
 
 // A Node is a *Group, *Path, *Image or *Glyph. Later versions may add
 // kinds, so a type switch needs a default.
+//
+// Experimental: the render tree may still change.
 type Node interface {
 	isNode()
 }
 
 // A Group is a container whose children are drawn in order and then
 // composited together, possibly through an offscreen layer.
+//
+// Experimental: the render tree may still change.
 type Group struct {
 	ID string
 	// Transform maps the group's coordinates to its parent's.
@@ -88,6 +96,8 @@ func (g *Group) needsLayer() bool {
 }
 
 // A Path is a filled and stroked shape.
+//
+// Experimental: the render tree may still change.
 type Path struct {
 	ID string
 	// Data is the outline in the parent group's coordinates.
@@ -116,6 +126,8 @@ func (*Path) isNode() {}
 // A PaintOrder is an order in which a shape's fill, stroke and markers
 // are painted, from the paint-order property. The zero value is the
 // default: fill, then stroke, then markers.
+//
+// Experimental: the render tree may still change.
 type PaintOrder uint8
 
 // The paint orders.
@@ -129,6 +141,8 @@ const (
 )
 
 // A PaintPart is the fill, stroke or markers of a shape.
+//
+// Experimental: the render tree may still change.
 type PaintPart uint8
 
 // The parts of a shape, as PaintOrder.Parts lists them.
@@ -156,6 +170,8 @@ func (o PaintOrder) Parts() [3]PaintPart {
 }
 
 // A Fill paints the inside of a path.
+//
+// Experimental: the render tree may still change.
 type Fill struct {
 	Paint   Paint
 	Opacity float64
@@ -163,6 +179,8 @@ type Fill struct {
 }
 
 // A Stroke paints the outline of a path.
+//
+// Experimental: the render tree may still change.
 type Stroke struct {
 	Paint   Paint
 	Opacity float64
@@ -171,17 +189,23 @@ type Stroke struct {
 
 // A Paint is a Color, *LinearGradient, *RadialGradient or *Pattern. Later
 // versions may add kinds, so a type switch needs a default.
+//
+// Experimental: the render tree may still change.
 type Paint interface {
 	isPaint()
 }
 
 // Color is a solid color paint.
+//
+// Experimental: the render tree may still change.
 type Color struct{ gfx.Color }
 
 func (Color) isPaint() {}
 
 // A Stop is a gradient stop: an offset from 0 to 1 and a color, with
 // stop-opacity already applied.
+//
+// Experimental: the render tree may still change.
 type Stop struct {
 	Offset float64
 	Color  gfx.Color
@@ -191,6 +215,8 @@ type Stop struct {
 // in the coordinates given by Transform applied to the user space of
 // the painted element (objectBoundingBox units are resolved into
 // Transform).
+//
+// Experimental: the render tree may still change.
 type LinearGradient struct {
 	ID             string
 	X1, Y1, X2, Y2 float64
@@ -206,6 +232,8 @@ func (*LinearGradient) isPaint() {}
 
 // A RadialGradient paints between the focal circle (FX, FY, FR) and
 // the end circle (CX, CY, R).
+//
+// Experimental: the render tree may still change.
 type RadialGradient struct {
 	ID         string
 	CX, CY, R  float64
@@ -221,6 +249,8 @@ func (*RadialGradient) isPaint() {}
 // A Pattern paints a tile repeated across the plane. The tile covers
 // Rect in pattern coordinates, which Transform maps to the painted
 // element's user space; Root is drawn in pattern coordinates.
+//
+// Experimental: the render tree may still change.
 type Pattern struct {
 	ID        string
 	Rect      gfx.Rect
@@ -231,6 +261,8 @@ type Pattern struct {
 func (*Pattern) isPaint() {}
 
 // An Image draws a raster image or a nested SVG document into View.
+//
+// Experimental: the render tree may still change.
 type Image struct {
 	ID string
 	// View is the area the image is fitted into, in the parent group's
@@ -256,6 +288,8 @@ func (*Image) isNode() {}
 // drawn at.
 //
 // Experimental: new in 0.4.
+//
+// Experimental: the render tree may still change.
 type Glyph struct {
 	// Font and ID name the glyph. Font.Draw paints it; Font.Color and
 	// Font.Sfnt give a renderer of its own what it needs.
@@ -276,6 +310,8 @@ type Glyph struct {
 func (*Glyph) isNode() {}
 
 // A ClipPath clips a group to the union of its shapes.
+//
+// Experimental: the render tree may still change.
 type ClipPath struct {
 	ID string
 	// Transform maps the clip path's coordinates to the clipped group's.
@@ -288,6 +324,8 @@ type ClipPath struct {
 }
 
 // A Mask modulates a group by the luminance or alpha of its content.
+//
+// Experimental: the render tree may still change.
 type Mask struct {
 	ID string
 	// Rect bounds the mask in the masked group's coordinates.
@@ -306,6 +344,8 @@ type Mask struct {
 // group's rendering.
 //
 // Experimental: as package filtergraph is.
+//
+// Experimental: the render tree may still change.
 type Filter struct {
 	// ID is the <filter> element's id; "" for a filter function.
 	ID string

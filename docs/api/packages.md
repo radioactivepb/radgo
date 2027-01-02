@@ -189,7 +189,7 @@ One line for each public package: what it does, and where it exists when that is
 - `radlib/media/player` (experimental): Package player plays video and sound files: it reads the container, decodes picture and sound, plays the sound and says which picture belongs to it.
 - `radlib/media/player/remote` (experimental): Package remote opens a video or sound on a web server for media/player: a file, or a stream of the HTTP Live Streaming (.m3u8) or MPEG-DASH (.mpd) kind.
 - `radlib/media/speex` (experimental): Package speex decodes Speex speech: .spx files (Speex in Ogg) and Speex tracks of containers such as FLV, narrowband (8 kHz), wideband (16 kHz) and ultra-wideband (32 kHz), with constant or variable bit rate, mono or intensity stereo.
-- `radlib/media/subtitle` (experimental): Package subtitle reads subtitles and gives them as timed cues: SubRip (.srt), WebVTT (.vtt) and Advanced SubStation (.ass, .ssa), as files and as tracks of video files, and the captions and teletext of television.
+- `radlib/media/subtitle` (experimental): Package subtitle reads subtitles and gives them as timed cues: SubRip (.srt), WebVTT (.vtt), Advanced SubStation (.ass, .ssa) and TTML (.ttml, .dfxp), as files and as tracks of video files, and the captions and teletext of television.
 - `radlib/media/tags` (experimental): Package tags reads and writes the metadata of audio files: title, artist, album, track and disc numbers, date, genre, ReplayGain, duration and cover art.
 - `radlib/media/vorbis`: Package vorbis decodes Vorbis audio (the Vorbis I specification of Xiph.Org): .ogg and .oga files, and Vorbis tracks of Matroska and WebM files.
 - `radlib/media/wav`: Package wav reads and writes WAVE audio files (.wav).

@@ -283,6 +283,8 @@ func (p *Player) AddLoaded(l subtitle.Loaded) (id int) {
 			codec = media.CodecWebVTT
 		case subtitle.ASS:
 			codec = media.CodecASS
+		case subtitle.TTML:
+			codec = media.CodecTTML
 		default:
 			codec = media.CodecText
 		}

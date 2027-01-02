@@ -3,11 +3,14 @@ package playerview
 import (
 	"image"
 	"math"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/matroska"
 	"git.radon.win/radon/radgo/radlib/media/player"
 	"git.radon.win/radon/radgo/radlib/media/subtitle"
 	"git.radon.win/radon/radgo/radui/a11y"
@@ -31,6 +34,10 @@ func newShow(t *testing.T) *show {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return showOf(t, p)
+}
+
+func showOf(t *testing.T, p *player.Player) *show {
 	t.Cleanup(func() { p.Close() })
 	w := New(p)
 	w.View().AllowSleep = true
@@ -164,6 +171,67 @@ func TestDrag(t *testing.T) {
 	if at := s.p.Position(); at < 2*time.Second || at > 2900*time.Millisecond {
 		t.Errorf("it goes on at %v", at)
 	}
+}
+
+// broadcast is the clip as a live stream that has the seconds 10 to 13 of it.
+type broadcast struct {
+	*matroska.Reader
+}
+
+func (b broadcast) Window() (from, to time.Duration) { return 10 * time.Second, 12 * time.Second }
+func (b broadcast) Begin() time.Duration             { return 12 * time.Second }
+func (b broadcast) Duration() time.Duration          { return 0 }
+
+func (b broadcast) Tracks() []media.Track {
+	t := slices.Clone(b.Reader.Tracks())
+	for i := range t {
+		t[i].Duration = 0
+	}
+	return t
+}
+
+func (b broadcast) ReadPacket() (media.Packet, error) {
+	p, err := b.Reader.ReadPacket()
+	t := media.FromDuration(10*time.Second, b.Reader.Tracks()[max(p.Track, 1)-1].Timescale)
+	p.PTS, p.DTS = p.PTS+t, p.DTS+t
+	return p, err
+}
+
+func (b broadcast) Seek(track int, t time.Duration) error {
+	return b.Reader.Seek(track, t-10*time.Second)
+}
+
+// The seek bar of a live stream is what its server has.
+func TestLive(t *testing.T) {
+	f, err := os.Open(clip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	d, err := matroska.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := player.New(broadcast{d}, &player.Options{Audio: player.Off})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := showOf(t, p)
+	bar := s.w.seek
+	if bar.Duration() != 2*time.Second || bar.Position() != 2*time.Second || bar.Disabled() {
+		t.Errorf("the seek bar is at %v of %v", bar.Position(), bar.Duration())
+	}
+	at := func(want time.Duration) {
+		t.Helper()
+		s.until(want.String(), func() bool { return s.p.Position() == want && bar.Position() == want-10*time.Second })
+	}
+	s.Press(window.KeyHome, 0)
+	at(10 * time.Second)
+	s.Press(window.KeyEnd, 0)
+	at(12 * time.Second)
+	b := bar.WindowRect()
+	s.Click(b.X+b.W/2, b.Y+b.H/2)
+	s.until("the middle", func() bool { return s.p.Position() > 10800*time.Millisecond && s.p.Position() < 11200*time.Millisecond })
 }
 
 func TestSubtitles(t *testing.T) {

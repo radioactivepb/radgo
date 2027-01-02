@@ -263,6 +263,79 @@ func TestDASHCodec(t *testing.T) {
 	}
 }
 
+// An advertisement in another codec plays in between, and a seek goes over it.
+func TestDASHChange(t *testing.T) {
+	if d, err := decode.Open(h264Track(t), nil); err != nil {
+		t.Skip(err)
+	} else {
+		d.Close()
+	}
+	set := func(codecs, init, media string) string {
+		return `<Period duration="PT6S"><AdaptationSet mimeType="video/mp4" codecs="` + codecs + `"><SegmentTemplate duration="2" initialization="` + init + `" media="` + media + `"/><Representation id="v" bandwidth="1" width="192" height="128"/></AdaptationSet></Period>`
+	}
+	vp9, h264 := set("vp09.00.10.08", "vp9/i1.mp4", "vp9/1-$Number$.m4s"), set("avc1.64000c", "number/i1.mp4", "number/1-00$Number$.m4s")
+	files := http.FileServer(http.Dir("../../dash/testdata"))
+	url := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/m.mpd" {
+			io.WriteString(w, `<MPD type="static">`+vp9+h264+vp9+`</MPD>`)
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
+	p, err := remote.Open(context.Background(), url+"/m.mpd", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	for _, at := range []time.Duration{5800 * time.Millisecond, 11800 * time.Millisecond, 8 * time.Second, time.Second} {
+		p.Seek(at)
+		frame(t, p, at)
+		for i := 1; i <= 10; i++ { // over the change, for the first two
+			now := at + time.Duration(i)*40*time.Millisecond
+			for end := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+				p.Step()
+				f := p.Frame()
+				got := f.Time
+				f.Release()
+				if got == now {
+					break
+				}
+				if got > now || time.Now().After(end) {
+					t.Fatalf("a picture of %v, want %v: %v %+v", got, now, p.Err(), p.Stats())
+				}
+			}
+		}
+	}
+}
+
+// A live stream plays near its newest moment and goes back.
+func TestDASHLive(t *testing.T) {
+	files := http.FileServer(http.Dir("../../dash/testdata/vp9"))
+	start := time.Now().Add(-6 * time.Second)
+	url := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/m.mpd" {
+			io.WriteString(w, `<MPD type="dynamic" availabilityStartTime="`+start.UTC().Format(time.RFC3339Nano)+`"><Period start="PT0S">
+				<AdaptationSet mimeType="video/mp4" codecs="vp09.00.10.08"><SegmentTemplate duration="2" initialization="i1.mp4" media="1-$Number$.m4s"/><Representation id="v" bandwidth="1" width="192" height="128"/></AdaptationSet></Period></MPD>`)
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
+	p, err := remote.Open(context.Background(), url+"/m.mpd", &remote.Options{DASH: &dash.Options{LiveDelay: 1500 * time.Millisecond}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	from, to := p.Window()
+	if from != 0 || to < 4*time.Second || to > 6*time.Second || p.Duration() != 0 || !p.CanSeek() || p.Position() != 4*time.Second {
+		t.Errorf("from %v to %v, at %v", from, to, p.Position())
+	}
+	frame(t, p, 4*time.Second)
+	p.Seek(3 * time.Second)
+	frame(t, p, 3*time.Second)
+	p.Seek(time.Second)
+	frame(t, p, time.Second)
+}
+
 // A manifest can list any number of subtitles.
 func TestDASHManySubtitles(t *testing.T) {
 	var sets strings.Builder

@@ -13,10 +13,10 @@ import (
 )
 
 // Subtitles reads all of the subtitles of Representations()[i], which are
-// WebVTT, as files or in MP4, with their times as the Reader's packets have
-// them. A live stream gives what its manifest lists now. TTML subtitles (the
-// codec "stpp") are not read: the error matches ErrUnsupported. It may be
-// called while another goroutine reads packets.
+// WebVTT or TTML, as files or in MP4, with their times as the Reader's packets
+// have them. A live stream gives what its manifest lists now. For others, such
+// as TTML whose subtitles are pictures, the error matches ErrUnsupported. It may
+// be called while another goroutine reads packets.
 func (r *Reader) Subtitles(ctx context.Context, i int) (*subtitle.Script, error) {
 	if i < 0 || i >= len(r.offered) || r.offered[i].Kind != media.KindSubtitle {
 		return nil, errUnsupported("no such subtitles")
@@ -25,13 +25,15 @@ func (r *Reader) Subtitles(ctx context.Context, i int) (*subtitle.Script, error)
 	switch {
 	case want.Protected:
 		return nil, ErrProtected
-	case want.MimeType != "text/vtt" && !strings.HasPrefix(want.Codecs, "wvtt"):
+	case strings.Contains(want.Codecs, "im1i") && !strings.Contains(want.Codecs, "im1t"):
+		return nil, errUnsupported("subtitles that are pictures")
+	case !want.plain() && !strings.HasPrefix(want.Codecs, "wvtt") && !strings.HasPrefix(want.Codecs, "stpp"):
 		return nil, errUnsupported("subtitles of the kind " + first(want.Codecs, want.MimeType))
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	defer context.AfterFunc(r.life, cancel)()
-	t := &texts{r: r, out: &subtitle.Script{Format: subtitle.WebVTT}, seen: map[string]bool{}, left: subtitle.DefaultMaxBytes}
+	t := &texts{r: r, out: &subtitle.Script{Format: want.format()}, seen: map[string]bool{}, left: subtitle.DefaultMaxBytes}
 	for _, p := range r.current().periods {
 		if v := p.subtitles(want); v != nil {
 			if err := t.period(ctx, p, v); err != nil {
@@ -40,6 +42,18 @@ func (r *Reader) Subtitles(ctx context.Context, i int) (*subtitle.Script, error)
 		}
 	}
 	return t.out, nil
+}
+
+// plain reports whether the segments are text files, not in a container.
+func (v *Representation) plain() bool {
+	return v.MimeType == "text/vtt" || v.MimeType == "application/ttml+xml"
+}
+
+func (v *Representation) format() subtitle.Format {
+	if strings.HasPrefix(v.Codecs, "stpp") || v.MimeType == "application/ttml+xml" {
+		return subtitle.TTML
+	}
+	return subtitle.WebVTT
 }
 
 // subtitles returns what goes on with want in p, or nil.
@@ -80,7 +94,7 @@ func (t *texts) get(ctx context.Context, p part) ([]byte, error) {
 }
 
 func (t *texts) period(ctx context.Context, p *period, v *rep) error {
-	if v.MimeType == "text/vtt" && v.file != nil {
+	if v.plain() && v.file != nil {
 		// Its times count from the period's start.
 		data, err := t.get(ctx, *v.file)
 		if err != nil {
@@ -128,7 +142,7 @@ func (t *texts) period(ctx context.Context, p *period, v *rep) error {
 		if err != nil {
 			return err
 		}
-		if v.MimeType == "text/vtt" {
+		if v.plain() {
 			err = t.parse(data, shift, p)
 		} else {
 			err = t.packets(&chunk{init: start, data: data}, shift, p)

@@ -39,6 +39,7 @@ func TestHostileManifest(t *testing.T) {
 		{"base", set(`<BaseURL>` + long(200<<10) + `</BaseURL>` + reps.String()), ErrTooLarge},
 		{"bases", set(`<BaseURL>` + long(8000) + `</BaseURL>` + reps.String()), ErrTooLarge},
 		{"list", set(`<BaseURL>` + long(8000) + `/</BaseURL><Representation><SegmentList duration="1">` + strings.Repeat(`<SegmentURL media="a"/>`, 50_000) + `</SegmentList></Representation>`), ErrTooLarge},
+		{"sets", set(`</AdaptationSet><BaseURL>` + long(8000) + `</BaseURL>` + strings.Repeat(`<AdaptationSet><BaseURL>a</BaseURL></AdaptationSet>`, 100_000) + `<AdaptationSet>` + `<SegmentTemplate duration="1" media="a"/><Representation/>`), nil},
 		{"codecs", strings.Replace(set(`<SegmentTemplate duration="1" media="a"/>`+reps.String()), "avc1", "avc1."+long(200<<10), 1), ErrTooLarge},
 		{"ids", set(`<SegmentTemplate duration="1" media="` + strings.Repeat("$RepresentationID$", 400) + `"/><Representation id="` + long(1000) + `"/>`), ErrTooLarge},
 		{"short", set(`<SegmentTemplate timescale="1000000000" duration="1" media="a"/><Representation/>`), ErrFormat},
@@ -80,7 +81,7 @@ func TestHostileClock(t *testing.T) {
 }
 
 func TestFindFar(t *testing.T) {
-	a := address{scale: 1, runs: []run{{0, 2, endless, 0}}, name: func(n, _ int64) (string, error) { return fmt.Sprint(n), nil }}
+	a := address{scale: 1, runs: []run{{0, 2, endless, 0}}, name: func(n, _ int64) (part, error) { return part{url: fmt.Sprint(n)}, nil }}
 	for _, at := range []time.Duration{3 * maxTime, maxTime, 1<<63 - 1, -maxTime} {
 		for _, exact := range []bool{false, true} {
 			if _, ok, err := a.find(at, exact); !ok || err != nil {

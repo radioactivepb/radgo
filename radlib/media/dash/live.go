@@ -16,7 +16,7 @@ func (r *Reader) load(ctx context.Context) error {
 	from := r.url
 	r.mu.Unlock()
 	sent := time.Now()
-	a, err := r.get(ctx, part{from, 0, -1}, maxManifest, nil)
+	a, err := r.get(ctx, part{url: from, length: -1}, maxManifest, nil)
 	if err != nil {
 		return err
 	}
@@ -121,7 +121,7 @@ func (r *Reader) syncClock(ctx context.Context, m *manifest) {
 				// things up.
 				ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 				sent := time.Now()
-				a, err := r.get(ctx, part{ref, 0, -1}, 64<<10, nil)
+				a, err := r.get(ctx, part{url: ref, length: -1}, 64<<10, nil)
 				cancel()
 				if err != nil {
 					continue
@@ -163,10 +163,18 @@ func (r *Reader) window(m *manifest) (oldest, newest time.Duration) {
 
 // liveStart returns where to begin in a live stream.
 func (r *Reader) liveStart(m *manifest) (time.Duration, error) {
-	oldest, newest := r.window(m)
+	_, newest := r.window(m)
 	if early := m.periods[0].start - newest; early > time.Minute {
 		return 0, errUnsupported(fmt.Sprintf("the stream begins in %v", early.Round(time.Second)))
 	}
+	_, to := r.reach(m)
+	return to, nil
+}
+
+// reach returns from where to where a live stream can be played: its newest
+// moment is not the last one, or playing would have to wait for the next.
+func (r *Reader) reach(m *manifest) (from, to time.Duration) {
+	oldest, newest := r.window(m)
 	length := time.Duration(0) // of a segment
 	for i := min(m.period(newest), len(m.periods)-1); i >= 0; i-- {
 		p := m.periods[i]
@@ -179,9 +187,20 @@ func (r *Reader) liveStart(m *manifest) (time.Duration, error) {
 			if n <= 0 {
 				continue // the period has only been announced
 			}
-			edge = min(p.start+n, p.end(), newest+v.early+v.length())
+			edge = min(p.start+n+r.stale(m), p.end(), newest+v.early+v.length())
 		}
 		newest, length = edge, v.length()
+		break
+	}
+	// A manifest may list less than it says that the server keeps.
+	for _, p := range m.periods {
+		v := r.any(p)
+		if v == nil || p.end() <= oldest {
+			continue
+		}
+		if t, ok := v.begins(); ok {
+			oldest = max(oldest, p.start+t)
+		}
 		break
 	}
 	delay := r.opt.LiveDelay
@@ -191,8 +210,23 @@ func (r *Reader) liveStart(m *manifest) (time.Duration, error) {
 	if delay <= 0 {
 		delay = max(3*length, m.buffer)
 	}
-	// The oldest segment may be gone before it is asked for.
-	return max(newest-delay, min(oldest+length, newest-length), m.periods[0].start), nil
+	first := m.periods[0].start
+	if m.depth >= 0 {
+		oldest += length // it may be gone before it is asked for
+	}
+	from = max(min(oldest, newest-length), first)
+	return from, max(newest-delay, from)
+}
+
+// stale returns for how long the manifest hasn't been asked for although it was
+// time to, as while nobody reads packets: the server has gone on since.
+func (r *Reader) stale(m *manifest) time.Duration {
+	if !m.dynamic || m.update < 0 {
+		return 0
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return max(time.Since(r.asked.Add(max(m.update, leastUpdate))), 0)
 }
 
 // any returns a representation that tells where the segments of p are.

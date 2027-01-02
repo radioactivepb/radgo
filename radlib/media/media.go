@@ -20,6 +20,7 @@ package media
 
 import (
 	"errors"
+	"fmt"
 	"math/bits"
 	"time"
 
@@ -75,6 +76,10 @@ const (
 	CodecWebVTT = "webvtt"
 	CodecText   = "text" // plain UTF-8 subtitles (S_TEXT/UTF8, tx3g)
 	CodecASS    = "ass"  // ASS and SSA subtitles
+	// CodecTTML is TTML subtitles in MP4: each packet is a document.
+	//
+	// Experimental: new in 1.5.
+	CodecTTML = "stpp"
 	// CodecPGS and CodecVobSub are subtitles of pictures, those of Blu-ray
 	// discs and of DVDs; media/subtitle's PictureDecoder reads them.
 	CodecPGS    = "pgs"
@@ -237,6 +242,33 @@ type Demuxer interface {
 	// ReadPacket returns the next packet in file order, or io.EOF.
 	ReadPacket() (Packet, error)
 }
+
+// FormatChange is the error with which the ReadPacket of some demuxers, such as
+// media/dash's Reader, says that a track goes on in another format: with another
+// codec, setup, size or sample rate. It is no fault. The next ReadPacket returns
+// the packet that comes then, and Tracks has the new format; the track's ID and
+// its Timescale stay. A program that knows FormatChange opens a new decoder; for
+// others the error matches ErrUnsupported.
+//
+// Experimental: new in 1.5.
+type FormatChange struct {
+	Track Track
+}
+
+// Error says what the track goes on with.
+func (e *FormatChange) Error() string {
+	return fmt.Sprintf("media: track %d goes on in another format, %s", e.Track.ID, e.Track.Codec)
+}
+
+// Unwrap returns ErrUnsupported.
+func (e *FormatChange) Unwrap() error { return ErrUnsupported }
+
+// ErrInterrupted is the error of a ReadPacket that was waiting for more of a
+// stream when a program called its demuxer's Interrupt, as media/dash's Reader
+// has. Nothing is lost: the next ReadPacket waits again.
+//
+// Experimental: new in 1.5.
+var ErrInterrupted = errors.New("media: interrupted")
 
 // Seeker is implemented by demuxers that can seek. Seek moves to the last
 // key frame at or before t on the given track (or the first video track,

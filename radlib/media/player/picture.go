@@ -41,10 +41,10 @@ func systemDecoder(t media.Track, o *decode.Options) (frameDecoder, error) {
 
 // screen decodes the picture ahead and picks the frame for a moment.
 type screen struct {
-	track   media.Track
+	track   media.Track // written with work and mu held
 	lane    *lane
 	clock   *clock
-	reopen  func() (frameDecoder, error)
+	reopen  func(media.Track) (frameDecoder, error)
 	changed func()
 	restart func() // seeks to where the clock is, after the decoder was lost
 	half    bool   // only one picture of each interlaced frame is shown
@@ -134,7 +134,7 @@ func (s *screen) reset(target time.Duration) {
 // replace opens the decoder again. work is held.
 func (s *screen) replace() {
 	s.dec.Close()
-	dec, err := s.reopen()
+	dec, err := s.reopen(s.track)
 	if err != nil {
 		dec = noDecoder{err}
 	}
@@ -150,7 +150,7 @@ type noDecoder struct{ err error }
 func (noDecoder) Info() decode.Info                             { return decode.Info{} }
 func (d noDecoder) Decode(media.Packet) ([]*video.Frame, error) { return nil, d.err }
 func (d noDecoder) Drain() ([]*video.Frame, error)              { return nil, d.err }
-func (noDecoder) Reset() error                                  { return nil }
+func (d noDecoder) Reset() error                                { return d.err }
 func (noDecoder) Close() error                                  { return nil }
 
 func (s *screen) run() {
@@ -238,8 +238,17 @@ func (s *screen) step() error {
 	}
 	p, err := s.lane.ReadPacket()
 	var te *matroska.TrackError
+	var change *media.FormatChange
 	var frames []*video.Frame
 	switch {
+	case errors.As(err, &change):
+		frames, _ = s.dec.Drain()
+		s.add(frames)
+		s.mu.Lock()
+		s.track = change.Track
+		s.mu.Unlock()
+		s.replace()
+		return nil
 	case err == errHalted:
 		return err
 	case errors.As(err, &te):

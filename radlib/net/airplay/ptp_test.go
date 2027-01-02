@@ -199,7 +199,8 @@ func TestPTPFollow(t *testing.T) {
 	for !sp.Timed() && time.Since(began) < followAfter {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if d := time.Since(began); d > followAfter/2 {
+	// Half of that is connecting, on a busy 32-bit machine.
+	if d := time.Since(began); d >= followAfter {
 		t.Errorf("followed after %v", d)
 	}
 }

@@ -139,6 +139,30 @@ func TestIntraEdges(t *testing.T) {
 	}
 }
 
+// Widths of several vectors and a part of one too.
+func TestAddFlat(t *testing.T) {
+	r := rand.New(rand.NewPCG(11, 12))
+	for w := 4; w <= 64; w += 4 {
+		for _, v := range []int{-300, -9, 0, 7, 300} {
+			const h, stride = 4, 70
+			got := make([]uint16, h*stride)
+			for i := range got {
+				got[i] = uint16(r.IntN(256))
+			}
+			want := slices.Clone(got)
+			for i := range want {
+				if i%stride < w {
+					want[i] = uint16(max(0, min(255, int(want[i])+v)))
+				}
+			}
+			AddFlat(got, stride, w, h, v, 255)
+			if !slices.Equal(got, want) {
+				t.Fatalf("width %d, %d added: differs", w, v)
+			}
+		}
+	}
+}
+
 func TestRecursive(t *testing.T) {
 	r := rand.New(rand.NewPCG(9, 10))
 	for range 500 {

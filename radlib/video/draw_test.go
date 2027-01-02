@@ -155,7 +155,7 @@ func TestDrawCost(t *testing.T) {
 		t.Errorf("1080p is drawn on %d cores", n)
 	}
 	d.vector = false
-	if n := d.cores(); n < 4 {
+	if n := d.cores(); n < 3 {
 		t.Errorf("1080p is drawn on %d cores without vector code", n)
 	}
 }

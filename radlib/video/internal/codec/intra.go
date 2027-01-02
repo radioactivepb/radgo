@@ -83,7 +83,8 @@ func Paeth(dst []uint16, stride int, above, left []uint16, corner uint16, w, h i
 }
 
 // Smooth goes over from the edge above to below and from that on the left to
-// right, with a weight out of 256 for each column and row, and takes the mean.
+// right, with a weight out of 256, and below it, for each column and row, and
+// takes the mean.
 func Smooth(dst []uint16, stride int, above, left, across, down []uint16, below, right uint16, w, h int) {
 	both := 256*(int(below)+int(right)) + 256
 	if h > 0 && whole(w) {
@@ -101,7 +102,7 @@ func Smooth(dst []uint16, stride int, above, left, across, down []uint16, below,
 	}
 }
 
-// SmoothDown goes over from the edge above to below.
+// SmoothDown goes over from the edge above to below. Weights are below 256.
 func SmoothDown(dst []uint16, stride int, above, down []uint16, below uint16, w, h int) {
 	if h > 0 && whole(w) {
 		_, _, _ = dst[(h-1)*stride+w-1], above[w-1], down[h-1]
@@ -116,7 +117,8 @@ func SmoothDown(dst []uint16, stride int, above, down []uint16, below uint16, w,
 	}
 }
 
-// SmoothAcross goes over from the edge on the left to right.
+// SmoothAcross goes over from the edge on the left to right. Weights are below
+// 256.
 func SmoothAcross(dst []uint16, stride int, left, across []uint16, right uint16, w, h int) {
 	if h > 0 && whole(w) {
 		_, _, _ = dst[(h-1)*stride+w-1], left[h-1], across[w-1]

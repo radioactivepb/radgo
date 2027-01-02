@@ -33,7 +33,7 @@ var AV1Identity = []Pass{
 func passes(t [][3]wordTransform) []Pass {
 	p := make([]Pass, len(t))
 	for i := range t {
-		// The generator prints the gains of the transforms.
+		// The generator stops if numbers inside a transform can grow by more.
 		p[i] = Pass{transform: &t[i], gain: 1.01, inside: 1.415}
 	}
 	return p
@@ -147,7 +147,7 @@ func which(n int) int {
 // AddFlat adds v to w x h samples from 0 to hi. w and h are multiples of 4.
 func AddFlat(dst []uint16, stride, w, h, v, hi int) {
 	_ = dst[(h-1)*stride+w-1]
-	if hasVectors && (w < wordLanes || w&(wordLanes-1) == 0) {
+	if whole(w) {
 		addFlat(&dst[0], 2*stride, w, h, max(-hi, min(hi, v)), hi)
 		return
 	}

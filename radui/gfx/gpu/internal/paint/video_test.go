@@ -15,6 +15,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/video"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/hangtest"
 )
 
 // newFrame returns a frame with waves of all colours, and noise.
@@ -160,6 +161,7 @@ func (d noWide) NewTexture(f device.Format, w, h int, target bool) (device.Textu
 
 // Each format in each kind of place has the colours that it should have.
 func TestVideo(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestVideo(t) })()
 	const w, h = 128, 96
 	d := open(t)
 	for _, narrow := range []bool{false, true} {
@@ -215,6 +217,7 @@ func TestVideo(t *testing.T) {
 
 // Turned, cut, faded and in layers a video looks as on a Surface.
 func TestVideoPlaces(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestVideoPlaces(t) })()
 	const w, h = 160, 120
 	d := open(t)
 	p := New(d, 1<<20)
@@ -293,6 +296,7 @@ func (u *uploads) Submit(f *device.Frame) (device.Ticket, error) {
 // A frame is uploaded once, and the textures of old frames are used again and
 // given back in the end.
 func TestVideoFilms(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestVideoFilms(t) })()
 	const w, h = 64, 48
 	d := &uploads{Device: open(t)}
 	p := New(d, 1<<20)
@@ -382,6 +386,7 @@ func TestVideoFilms(t *testing.T) {
 // The largest frames, those of the largest numbers, and planes with room
 // between the rows.
 func TestVideoStrides(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestVideoStrides(t) })()
 	const w, h = 100, 60
 	d := open(t)
 	p := New(d, 1<<20)

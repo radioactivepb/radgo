@@ -10,8 +10,8 @@
 #   -r     repository name on both sides (default radgo): radon/<repo> on
 #          Forgejo, $RADON_GH_OWNER/<repo> on GitHub
 #   commit any revision this checkout knows (default: HEAD)
-# Needs: RADON_GIT_TOKEN (Forgejo, read) and curl, jq, awk. GitHub is read
-# with RADON_GH_TOKEN (fine-grained, Actions+Contents read on the mirror)
+# Needs: FJ_TOKEN (Forgejo, read) and curl, jq, awk. GitHub is read
+# with GH_TOKEN (fine-grained, Actions+Contents read on the mirror)
 # when set, else with the gh CLI when it is signed in; with neither, the
 # table shows Forgejo only and says so. RADON_GH_OWNER is the mirror's
 # GitHub owner (default radioactivepb). Tokens are passed to curl on stdin,
@@ -40,15 +40,15 @@ if [ "${1:-}" = -r ]; then repo=$2; shift 2; fi
 rev=${1:-HEAD}
 sha=$(git rev-parse --verify -q "$rev^{commit}" || echo "$rev")
 RADON_GH_OWNER=${RADON_GH_OWNER:-radioactivepb}
-: "${RADON_GIT_TOKEN:?set RADON_GIT_TOKEN}"
-RADON_GH_TOKEN=${RADON_GH_TOKEN:-}
+: "${FJ_TOKEN:?set FJ_TOKEN}"
+GH_TOKEN=${GH_TOKEN:-}
 
 # -H @- reads the header from stdin, so the token is not in the process list.
-fj() { curl -fsS -H @- "https://git.radon.win/api/v1/repos/radon/$repo/$1" <<<"Authorization: token $RADON_GIT_TOKEN"; }
+fj() { curl -fsS -H @- "https://git.radon.win/api/v1/repos/radon/$repo/$1" <<<"Authorization: token $FJ_TOKEN"; }
 gh_via=
-if [ -n "$RADON_GH_TOKEN" ]; then
+if [ -n "$GH_TOKEN" ]; then
 	gh_via=token
-	gh_() { curl -fsSL -H @- -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$RADON_GH_OWNER/$repo/$1" <<<"Authorization: Bearer $RADON_GH_TOKEN"; }
+	gh_() { curl -fsSL -H @- -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$RADON_GH_OWNER/$repo/$1" <<<"Authorization: Bearer $GH_TOKEN"; }
 elif command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
 	gh_via=gh
 	gh_() { gh api "repos/$RADON_GH_OWNER/$repo/$1"; }
@@ -90,8 +90,8 @@ done < "$tmp/fj-runs"
 # schedule and dispatch runs of the mirror itself count.
 gh_read=
 if [ -z "$gh_via" ]; then
-	echo "GitHub not read: set RADON_GH_TOKEN or sign in with gh" >&2
-	rows+=("github	(not read: no RADON_GH_TOKEN and gh not signed in)	missing	-")
+	echo "GitHub not read: set GH_TOKEN or sign in with gh" >&2
+	rows+=("github	(not read: no GH_TOKEN and gh not signed in)	missing	-")
 	: > "$tmp/gh-runs"
 elif gh_ "actions/runs?head_sha=$sha&per_page=100" > "$tmp/gh-exact" &&
 	gh_ "actions/runs?per_page=100" > "$tmp/gh-recent"; then

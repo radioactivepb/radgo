@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/hangtest"
 	"git.radon.win/radon/radgo/radui/internal/termscene"
 )
 
@@ -16,13 +17,21 @@ func TestTerminal(t *testing.T) {
 		limit, few = 3, 10 // some cards round differently when they blend
 	}
 	p := New(d, 64<<20)
-	defer p.Close()
+	defer func() { p.Close() }()
+	parent := t
 	scenes, err := termscene.All()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, sc := range scenes {
-		t.Run(sc.Name, func(t *testing.T) {
+		var scene func(t *testing.T)
+		scene = func(t *testing.T) {
+			defer hangtest.Scene(t, func() {
+				// A new device for this scene and those after it.
+				p.Close()
+				p = New(open(parent), 64<<20)
+				scene(t)
+			})()
 			want := gfx.NewSurface(sc.W, sc.H)
 			sc.Draw(want)
 			c := newCanvas(t, p, sc.W, sc.H)
@@ -52,6 +61,7 @@ func TestTerminal(t *testing.T) {
 			}
 			end(t, c)
 			check("in parts")
-		})
+		}
+		t.Run(sc.Name, scene)
 	}
 }

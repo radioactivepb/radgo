@@ -44,8 +44,9 @@ func TestShownStyled(t *testing.T) {
 	if cues, _ := x.at(1, 0); len(cues) != maxShownASS {
 		t.Errorf("%d events, want %d", len(cues), maxShownASS)
 	}
+	long := strings.Repeat("x", maxShownASSText/10) // one for all: a 32-bit process can't have thousands
 	for i := range tr.cues {
-		tr.cues[i].ASS.Text = strings.Repeat("x", maxShownASSText/10)
+		tr.cues[i].ASS.Text = long
 	}
 	if cues, _ := x.at(1, 0); len(cues) != 9 {
 		t.Errorf("%d long events, want 9", len(cues))

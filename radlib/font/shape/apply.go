@@ -184,6 +184,7 @@ const (
 	matchKindGlyph
 	matchKindClass
 	matchKindCoverage
+	matchKindAny // every glyph
 )
 
 func (m *matcher) match(gi *glyphInfo, k int) bool {
@@ -194,6 +195,8 @@ func (m *matcher) match(gi *glyphInfo, k int) bool {
 		return classOf(m.cd, gi.cp) == uint32(m.d.u16(m.off+2*k))
 	case matchKindCoverage:
 		return coverageIndex(m.d.off16(m.off+2*k), gi.cp) != notCovered
+	case matchKindAny:
+		return true
 	}
 	return false
 }

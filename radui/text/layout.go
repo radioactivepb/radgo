@@ -69,8 +69,20 @@ type Layout struct {
 
 // Layout shapes s and breaks it into lines.
 func (f *Face) Layout(s string, o Options) *Layout {
+	var lines []shapedLine
 	if o.Truncate && o.MaxWidth > 0 {
-		s = f.truncate(s, o)
+		// Most text that may be cut short fits, so it is shaped as it is
+		// drawn first: lists and tables do this for each cell that
+		// scrolls into view.
+		if ln, ok := f.oneLine(s, o.Dir); ok {
+			if run := ln.Runs; len(run) == 0 || run[0].Advance <= o.MaxWidth {
+				lines = []shapedLine{ln}
+			} else {
+				s = f.shorten(s, o.MaxWidth, &run[0])
+			}
+		} else {
+			s = f.truncate(s, o)
+		}
 	}
 	l := &Layout{Text: s, face: f}
 	// Text with nothing at or above U+0590 has no right-to-left
@@ -85,7 +97,13 @@ func (f *Face) Layout(s string, o Options) *Layout {
 	if o.Truncate {
 		maxW = 0
 	}
-	lines := f.wrapLines(s, res, maxW)
+	if lines == nil {
+		if ln, ok := f.oneLine(s, o.Dir); ok && maxW <= 0 {
+			lines = []shapedLine{ln}
+		} else {
+			lines = f.wrapLines(s, res, maxW)
+		}
+	}
 	m := f.Metrics()
 	spacing := o.LineSpacing
 	if spacing <= 0 {
@@ -151,8 +169,10 @@ func (f *Face) Layout(s string, o Options) *Layout {
 
 // belowHebrew reports whether every character of s is below U+0590, the
 // start of the first right-to-left block. UTF-8 encodes those in at most
-// two bytes with a lead byte below 0xD6.
+// two bytes with a lead byte below 0xD6. An ellipsis at the end, as
+// Options.Truncate puts there, has no direction and doesn't count.
 func belowHebrew(s string) bool {
+	s = strings.TrimSuffix(s, "…")
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0xD6 {
 			return false
@@ -179,6 +199,18 @@ func resolve(s string, dir bidi.Direction) *bidi.Result {
 		return bidi.Resolve(s, dir)
 	}
 	return nil
+}
+
+// lineEnds are the characters that wrap always breaks a line at.
+const lineEnds = "\r\n\v\f\u2028\u2029\u0085"
+
+// oneLine returns s shaped as its only line, if it is short and can be
+// nothing but one left-to-right run without a line break.
+func (f *Face) oneLine(s string, dir bidi.Direction) (ln shapedLine, ok bool) {
+	if len(s) > 256 || dir == bidi.RightToLeft || !belowHebrew(s) || strings.ContainsAny(s, lineEnds) {
+		return ln, false
+	}
+	return f.shapeLine(s, nil, 0, len(s)), true
 }
 
 // shapedLine is a line as it is drawn: shaped in its bidi runs, with
@@ -399,26 +431,33 @@ func breakLines(f *Face, s string, maxWidth float64) [][2]int {
 	return out
 }
 
-// fitGraphemes returns the byte length of the longest run of whole
-// grapheme clusters at the start of s that fits in w, at least one.
-func fitGraphemes(f *Face, s string, w float64) int {
+// fitEnds returns where the grapheme clusters at the start of s end that
+// fit in w, in order, and always the first. It is an estimate: the running
+// total leaves out kerning across the edges of the blocks it shapes and
+// counts the kern after the last cluster, so it can be a cluster off either
+// way. whole is all of s shaped left to right, or nil.
+func fitEnds(f *Face, s string, w float64, whole *Run) []int {
 	// Shape a block of clusters at a time and stop at the first block
 	// that overflows, so the cost depends on what fits, not on len(s).
 	const block = 64
-	var fit []int // ends of the clusters that fit, in order
+	var fit []int
 	pos, x := 0, 0.0
-measure:
 	for pos < len(s) {
 		var ends []int
 		end := pos
 		for g := range graphemes(s[pos:]) {
 			end += len(g)
 			ends = append(ends, end)
-			if len(ends) == block {
+			if len(ends) == block && whole == nil {
 				break
 			}
 		}
-		run := f.shape(s, pos, end, false, nil)
+		var run Run
+		if whole != nil {
+			run = *whole
+		} else {
+			run = f.shape(s, pos, end, false, nil)
+		}
 		k := 0
 		for _, e := range ends {
 			for k < len(run.Glyphs) && run.Glyphs[k].Cluster < e {
@@ -429,32 +468,39 @@ measure:
 				adv = run.Glyphs[k].X - run.Glyphs[k].lean
 			}
 			if len(fit) > 0 && x+adv > w {
-				break measure
+				return fit
 			}
 			fit = append(fit, e)
 		}
 		x += run.Advance
 		pos = end
 	}
-	if len(fit) == 0 {
-		return len(s)
+	return fit
+}
+
+// settle corrects an estimate of fitEnds: it returns the end of the last
+// cluster of s for which fits holds, or least if that is further.
+func settle(s string, fit []int, least int, fits func(end int) bool) int {
+	n := 0
+	if len(fit) > 0 {
+		n = fit[len(fit)-1]
 	}
-	// The running total leaves out kerning across block edges and counts
-	// the kern after the last cluster, so it can be a cluster off either
-	// way. Settle it with exact measurements of the prefix.
-	n := fit[len(fit)-1]
-	if f.Advance(s[:n]) > w {
-		for len(fit) > 1 {
+	if n > least && !fits(n) {
+		for len(fit) > 0 {
 			fit = fit[:len(fit)-1]
-			if n = fit[len(fit)-1]; f.Advance(s[:n]) <= w {
+			n = 0
+			if len(fit) > 0 {
+				n = fit[len(fit)-1]
+			}
+			if n <= least || fits(n) {
 				break
 			}
 		}
-		return n
+		return max(n, least)
 	}
-	for n < len(s) {
+	for n = max(n, least); n < len(s); {
 		next := n + firstGrapheme(s[n:])
-		if f.Advance(s[:next]) > w {
+		if !fits(next) {
 			break
 		}
 		n = next
@@ -462,9 +508,15 @@ measure:
 	return n
 }
 
+// fitGraphemes returns the byte length of the longest run of whole
+// grapheme clusters at the start of s that fits in w, at least one.
+func fitGraphemes(f *Face, s string, w float64) int {
+	return settle(s, fitEnds(f, s, w, nil), firstGrapheme(s), func(end int) bool { return f.Advance(s[:end]) <= w })
+}
+
 // truncate shortens s to fit on one line of o.MaxWidth with an ellipsis.
 func (f *Face) truncate(s string, o Options) string {
-	if i := strings.IndexAny(s, "\r\n\v\f\u2028\u2029\u0085"); i >= 0 { // all that wrap breaks at
+	if i := strings.IndexAny(s, lineEnds); i >= 0 {
 		s = s[:i] + "…"
 	}
 	// Measure only as much as could fit: a window title or a label may
@@ -472,15 +524,19 @@ func (f *Face) truncate(s string, o Options) string {
 	if n := fitGraphemes(f, s, o.MaxWidth); n >= len(s) && f.Advance(s) <= o.MaxWidth {
 		return s
 	}
-	s = strings.TrimSuffix(s, "…")
-	ell := f.Advance("…")
-	n := 0
-	for g := range graphemes(s) {
-		if f.Advance(s[:trimSpace(s, 0, n+len(g))])+ell > o.MaxWidth {
-			break
-		}
-		n += len(g)
+	return f.shorten(s, o.MaxWidth, nil)
+}
+
+// shorten returns as much of s, which is wider than w, as fits in w with
+// an ellipsis after it. whole is s shaped left to right, or nil.
+func (f *Face) shorten(s string, w float64, whole *Run) string {
+	if t, ok := strings.CutSuffix(s, "…"); ok {
+		s, whole = t, nil
 	}
+	w -= f.Advance("…")
+	n := settle(s, fitEnds(f, s, w, whole), 0, func(end int) bool {
+		return f.Advance(s[:trimSpace(s, 0, end)]) <= w
+	})
 	return s[:trimSpace(s, 0, n)] + "…"
 }
 

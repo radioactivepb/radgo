@@ -14945,6 +14945,8 @@ type List struct {
     // the rows blank.
     Text func(i int) string
     // PaintRow, if set, draws row i inside r (list content coordinates).
+    // It is called for the rows in the part of the list that is painted
+    // again, which while it scrolls is mostly what came into view.
     PaintRow func(p *Painter, i int, r gfx.Rect, st RowState)
     // Row, if set, returns the widget for row i. reuse is a widget made
     // earlier for another row (or nil): update and return it to recycle.

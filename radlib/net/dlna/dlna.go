@@ -38,8 +38,10 @@ type Options struct {
 	// all that are up and can multicast.
 	Interfaces []net.Interface
 	// Client makes the requests; nil means a client of the package, which
-	// uses no proxy. Its Transport and Timeout are used; its redirects are
-	// limited as Device.Client says.
+	// uses no proxy and looks a device's name up once, when it is opened.
+	// Of a Client, the Transport, Timeout and Jar are used, and its
+	// redirects are limited as Device.Client says; how often a name is
+	// looked up is then the Transport's affair.
 	Client *http.Client
 	// AnyHost also accepts films, pictures and subtitles on other machines
 	// than the one that lists them.
@@ -140,6 +142,30 @@ var transport = func() *http.Transport {
 	return t
 }()
 
+// pinned returns a transport that connects to the device's name only at the
+// addresses that the name had when the device was opened. Without anyHost,
+// every name that gets here is that one, however it is spelled.
+func pinned(name string, ips []net.IPAddr, anyHost bool) *http.Transport {
+	t := transport.Clone()
+	dial := transport.DialContext
+	t.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		number, _, _ := strings.Cut(host, "%")
+		if err != nil || net.ParseIP(number) != nil || anyHost && hostKey(host) != name {
+			return dial(ctx, network, address)
+		}
+		err = fmt.Errorf("%w: no address for %s", ErrForeign, host)
+		for _, ip := range ips {
+			var c net.Conn
+			if c, err = dial(ctx, network, net.JoinHostPort(ip.String(), port)); err == nil {
+				return c, nil
+			}
+		}
+		return nil, err
+	}
+	return t
+}
+
 func hostKey(h string) string {
 	if a := net.ParseIP(h); a != nil {
 		return a.String()
@@ -186,12 +212,14 @@ func newDevice(ctx context.Context, loc *url.URL, o *Options) Device {
 	g := &guard{hosts: map[string]bool{}, any: o.AnyHost, next: transport}
 	host := loc.Hostname()
 	g.hosts[hostKey(host)] = true
-	if net.ParseIP(host) == nil {
-		// A device asked for by name gives its addresses by number.
+	if net.ParseIP(host) == nil && !strings.Contains(host, "%") {
+		// A device asked for by name gives its addresses by number. And
+		// who controls the name must not move it elsewhere later.
 		ips, _ := net.DefaultResolver.LookupIPAddr(ctx, host)
 		for _, ip := range ips {
 			g.hosts[hostKey(ip.IP.String())] = true
 		}
+		g.next = pinned(hostKey(host), ips, o.AnyHost)
 	}
 	c := &http.Client{}
 	if o.Client != nil {

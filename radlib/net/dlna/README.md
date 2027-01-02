@@ -33,7 +33,11 @@ A Renderer plays it there instead: Load, then Play, Pause, Seek, Stop and SetVol
 
 Any machine on a network can claim to be a media server. Find only takes a description from the machine that answered, and only one on the local network. Every address that a device gives \(a film, a picture, subtitles, where to send commands\) must be on that same machine, or it is left out, and the client that Client returns goes nowhere else, also not by a redirect. Options.AnyHost lifts this for films, pictures and subtitles, never for commands. Answers have size, depth and count limits. Titles and names have no control characters, but they are still a stranger's text.
 
+A sender on the network can forge the address that an answer to Find comes from. Find can so be made to ask any machine on the network for a description \(one GET, at most 4 of them per machine and 64 in all\), and can be given so many that real devices are left out.
+
 UPnP has no passwords and no encryption: whoever is on the network can read what is listed and played, and can command a renderer.
+
+On macOS 15 and later the user has to allow the program to use the local network, or nothing is found.
 
 Only IPv4 is searched. OpenServer and OpenRenderer take the address of a device that Find can't see, as across routers.
 
@@ -336,8 +340,10 @@ type Options struct {
     // all that are up and can multicast.
     Interfaces []net.Interface
     // Client makes the requests; nil means a client of the package, which
-    // uses no proxy. Its Transport and Timeout are used; its redirects are
-    // limited as Device.Client says.
+    // uses no proxy and looks a device's name up once, when it is opened.
+    // Of a Client, the Transport, Timeout and Jar are used, and its
+    // redirects are limited as Device.Client says; how often a name is
+    // looked up is then the Transport's affair.
     Client *http.Client
     // AnyHost also accepts films, pictures and subtitles on other machines
     // than the one that lists them.

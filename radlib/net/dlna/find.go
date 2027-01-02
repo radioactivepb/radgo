@@ -141,10 +141,17 @@ func Find(ctx context.Context, o *Options) (Found, error) {
 	}
 
 	// Asked twice, as a datagram can be lost.
+	var sent bool
+	var failed error
 	ask := func() {
 		for _, c := range conns {
 			for _, st := range []string{deviceServer, deviceRenderer} {
-				fmt.Fprintf(datagram{c.c, to}, "M-SEARCH * HTTP/1.1\r\nHOST: %s\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: %s1\r\n\r\n", ssdpGroup, st)
+				_, err := fmt.Fprintf(datagram{c.c, to}, "M-SEARCH * HTTP/1.1\r\nHOST: %s\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: %s1\r\n\r\n", ssdpGroup, st)
+				if err == nil {
+					sent = true
+				} else {
+					failed = err
+				}
 			}
 		}
 	}
@@ -161,7 +168,13 @@ func Find(ctx context.Context, o *Options) (Found, error) {
 
 	slices.SortFunc(found.Servers, func(a, b *Server) int { return byName(&a.Device, &b.Device) })
 	slices.SortFunc(found.Renderers, func(a, b *Renderer) int { return byName(&a.Device, &b.Device) })
-	return found, ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return found, err
+	}
+	if !sent && failed != nil {
+		return found, fmt.Errorf("dlna: can't search: %w", failed)
+	}
+	return found, nil
 }
 
 func byName(a, b *Device) int {

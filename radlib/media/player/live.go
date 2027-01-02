@@ -205,7 +205,7 @@ func (s *source) take(id int, r *reading, screens []subtitle.TextScreen, sources
 		}
 		// A picture's captions may have maxCaptionTracks tracks, and every
 		// other source one.
-		t.show(sc, r, maxCueBytes/(maxCaptionTracks+sources))
+		t.show(sc, r, maxLiveBytes/(maxCaptionTracks+sources))
 		if s.inside == nil {
 			grown = append(grown, id)
 		} else if t.live.id != 0 {

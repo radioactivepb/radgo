@@ -116,6 +116,10 @@ type Reader struct {
 	chaptersRead bool
 	chapterList  []media.Chapter
 
+	attachedPos  int64 // -1 if unknown
+	attachedRead bool
+	attached     []attachment
+
 	// Cluster state.
 	inCluster  bool
 	clusterEnd int64 // -1 for unknown size
@@ -169,7 +173,7 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 	if opt != nil {
 		o = *opt
 	}
-	rd := &Reader{er: NewElementReader(r), tinfo: map[uint64]*trackInfo{}, tsScale: 1000000, cuesPos: -1, segEnd: -1, firstClu: -1, chaptersPos: -1,
+	rd := &Reader{er: NewElementReader(r), tinfo: map[uint64]*trackInfo{}, tsScale: 1000000, cuesPos: -1, segEnd: -1, firstClu: -1, chaptersPos: -1, attachedPos: -1,
 		maxHeader:  limit(o.MaxHeader, DefaultMaxHeader),
 		maxPrivate: limit(o.MaxHeader, maxPrivateTotal),
 		maxBlock:   limit(o.MaxPacket, DefaultMaxPacket),
@@ -272,6 +276,8 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 						seekCues = rd.segStart + pos
 					case sid == idChapters && pos >= 0:
 						rd.chaptersPos = rd.segStart + pos
+					case sid == idAttachments && pos >= 0:
+						rd.attachedPos = rd.segStart + pos
 					}
 					return nil
 				})
@@ -296,6 +302,9 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 			}
 			rd.parseChapters(p)
 		default:
+			if e.ID == idAttachments {
+				rd.attachedPos = e.Offset
+			}
 			if err := er.Skip(e.Size); err != nil {
 				return nil, pkgError(err)
 			}

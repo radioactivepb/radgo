@@ -86,8 +86,8 @@ type state struct {
 	// shadows, and for blurs and depth.
 	screen, edge, soft dvec
 
-	base   *style // the event's own
-	next   int64  // the time from which it may look different, now if it moves
+	base *style // the event's own
+	next int64  // the time from which it may look different, now if it moves
 }
 
 type scrollKind uint8

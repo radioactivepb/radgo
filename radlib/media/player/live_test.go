@@ -224,7 +224,7 @@ func TestLiveScreens(t *testing.T) {
 		if words != "" {
 			s.Cues = []subtitle.Cue{{Start: s.Start, End: s.Start + 16*time.Second, Text: words}}
 		}
-		track.show(s, r, maxCueBytes)
+		track.show(s, r, maxLiveBytes)
 	}
 	all := func() (s []string) {
 		for _, c := range track.cues {

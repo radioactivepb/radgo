@@ -223,7 +223,7 @@ type drawn struct {
 
 	from, until time.Duration // as long as it looks like this
 	short       bool
-	frame         uint64 // when it was last shown
+	frame       uint64 // when it was last shown
 
 	// Where it went, so as not to jump when other events end.
 	placed         bool

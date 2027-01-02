@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,13 +18,20 @@ import (
 
 // What is kept of a file's subtitles.
 const (
-	maxCues     = 1 << 17
-	maxCueBytes = 64 << 20
+	maxCues     = 1 << 18
+	maxCueBytes = 128 << 20
+	cueBytes    = 400 // what one takes besides its text
+	// What is kept of captions and teletext.
+	maxLiveBytes = 64 << 20
 	// What is shown at a moment is laid out and drawn, so a file must not have
 	// thousands there. Subtitles have two or three, karaoke and signs some
 	// dozens.
 	maxShown     = 100
 	maxShownText = 16 << 10
+	// A styled sign can be made of a thousand events, each with more tags than
+	// text. What draws them has limits of its own.
+	maxShownASS     = 4096
+	maxShownASSText = 4 << 20
 )
 
 // texts has the subtitles of a file. Those of all its tracks are kept as the
@@ -97,10 +106,13 @@ func (x *texts) put(p media.Packet) bool {
 	if err != nil {
 		return false // a damaged one is left out
 	}
+	x.cues += max(len(cues)-1, 0)
 	for _, c := range cues {
 		t.add(c)
-		x.cues++
-		x.bytes += len(c.Text)
+		x.bytes += cueBytes + len(c.Text)
+		if c.ASS != nil {
+			x.bytes += len(c.ASS.Text)
+		}
 	}
 	return len(cues) > 0
 }
@@ -127,10 +139,21 @@ func (x *texts) at(id int, now time.Duration) (cues []subtitle.Cue, next time.Du
 	if n < len(t.cues) {
 		next = t.cues[n].Start
 	}
-	size := 0
-	for i := n - 1; i >= 0 && t.cues[i].Start > now-t.length && len(cues) < maxShown; i-- {
-		if c := t.cues[i]; c.End > now && size+len(c.Text) <= maxShownText {
-			size += len(c.Text)
+	size, count := maxShownText, maxShown
+	for i := n - 1; i >= 0 && t.cues[i].Start > now-t.length && len(cues) < count; i-- {
+		c := t.cues[i]
+		if c.End <= now {
+			continue
+		}
+		long := len(c.Text)
+		if c.ASS != nil {
+			if count == maxShown {
+				size, count = maxShownASSText, maxShownASS
+			}
+			long += len(c.ASS.Text)
+		}
+		if long <= size {
+			size -= long
 			cues = append(cues, c)
 			if next == 0 || c.End < next {
 				next = c.End
@@ -315,6 +338,84 @@ func (p *Player) Cues() (cues []subtitle.Cue, stays time.Duration) {
 		return cues, 0
 	}
 	return cues, p.stays(now, next)
+}
+
+// What is read of the fonts in a file.
+const (
+	maxFonts     = 256
+	maxFontBytes = 256 << 20
+)
+
+// SubtitleFonts returns the fonts that the file brings along for its ASS
+// subtitles, as Matroska files can. The first call reads them, which can take a
+// while: call it from a goroutine that may wait. Do not change what it returns.
+//
+// A file that isn't an io.ReaderAt has its fonts read by Open.
+//
+// Experimental: new in 1.5.
+func (p *Player) SubtitleFonts() []subtitle.Font {
+	if p.fonts == nil {
+		return nil
+	}
+	return p.fonts()
+}
+
+// attacher is a container with files in it, such as a demux.File.
+type attacher interface {
+	Attachments() []media.Attachment
+	ReadAttachment(i int) ([]byte, error)
+}
+
+// attachedFonts sees to it that fonts has those of d, if there are any.
+func (p *Player) attachedFonts(d media.Demuxer) {
+	a, ok := d.(attacher)
+	if !ok || !slices.ContainsFunc(p.tracks, func(t media.Track) bool { return t.Kind == media.KindSubtitle && t.Codec == media.CodecASS }) ||
+		!slices.ContainsFunc(a.Attachments(), isFont) {
+		return
+	}
+	if p.again == nil {
+		fonts := readFonts(a)
+		p.fonts = func() []subtitle.Font { return fonts }
+		return
+	}
+	// With a reader of its own, so that neither waits for the other.
+	p.fonts = sync.OnceValue(func() []subtitle.Font {
+		d, err := p.again()
+		if a, ok := d.(attacher); err == nil && ok {
+			return readFonts(a)
+		}
+		return nil
+	})
+}
+
+// isFont tells by the name too, as many files have no right media type.
+func isFont(a media.Attachment) bool {
+	t := strings.ToLower(a.MediaType)
+	switch ext := strings.ToLower(path.Ext(a.Name)); {
+	case ext == ".ttf", ext == ".otf", ext == ".ttc", ext == ".otc":
+		return true
+	case strings.HasPrefix(t, "font/"), strings.HasPrefix(t, "application/x-truetype"), strings.HasPrefix(t, "application/x-font"),
+		t == "application/vnd.ms-opentype", t == "application/font-sfnt":
+		return true
+	}
+	return false
+}
+
+func readFonts(a attacher) []subtitle.Font {
+	var fonts []subtitle.Font
+	left := int64(maxFontBytes)
+	for i, f := range a.Attachments() {
+		if !isFont(f) || f.Size > left || len(fonts) >= maxFonts {
+			continue
+		}
+		data, err := a.ReadAttachment(i)
+		if err != nil {
+			continue // the others may do
+		}
+		left -= f.Size
+		fonts = append(fonts, subtitle.Font{Name: f.Name, Data: data})
+	}
+	return fonts
 }
 
 // Title returns the title that the file gives itself, or "".

@@ -14,6 +14,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/subtitle"
 	"git.radon.win/radon/radgo/radlib/media/audio"
 	"git.radon.win/radon/radgo/radlib/media/audio/dsp"
 	"git.radon.win/radon/radgo/radlib/sys/sound"
@@ -125,6 +126,7 @@ type Player struct {
 	chapters []media.Chapter
 	title    string
 	again    func() (media.Demuxer, error)
+	fonts    func() []subtitle.Font // once; nil without any
 	output   openOutput
 	decoder  openDecoder
 	devices  watchDevices
@@ -310,6 +312,7 @@ func (p *Player) start(d media.Demuxer) (*Player, error) {
 	if c, ok := d.(interface{ Duration() time.Duration }); ok {
 		p.duration = max(c.Duration(), 0)
 	}
+	p.attachedFonts(d)
 	p.subtitle = p.opt.Subtitle
 	if t := p.find(p.subtitle); p.subtitle != Off && (t == nil || t.Kind != media.KindSubtitle || p.texts.check(t.ID) != nil) {
 		p.subtitle = Off

@@ -153,7 +153,8 @@ func (r *Reader) now() time.Time {
 
 // window returns from when to when a live stream has segments, about.
 func (r *Reader) window(m *manifest) (oldest, newest time.Duration) {
-	newest = r.now().Sub(m.start)
+	// Within what times can be reckoned with, whatever the clocks say.
+	newest = max(min(r.now().Sub(m.start), maxTime), -maxTime)
 	if m.depth < 0 {
 		return m.periods[0].start, newest
 	}

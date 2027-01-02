@@ -12,6 +12,10 @@ import (
 // another one's setup says has to come in its packets then, where decoders
 // look for it at every key frame.
 
+// maxSetup is the largest setup that is put into key frames: real ones have a
+// few hundred bytes.
+const maxSetup = 64 << 10
+
 // bring returns the packet of a key frame with the setup of its
 // representation in front, in the form that the packets of a track with the
 // setup of first have.
@@ -21,7 +25,7 @@ func bring(codec string, data, setup, first []byte, key bool) []byte {
 		hevc := codec == media.CodecH265
 		size, sets := parameterSets(setup, hevc)
 		want, _ := parameterSets(first, hevc)
-		if size == 0 || want == 0 {
+		if size == 0 || want == 0 || len(setup) > maxSetup {
 			return data
 		}
 		if !key {
@@ -33,7 +37,7 @@ func bring(codec string, data, setup, first []byte, key bool) []byte {
 		return units(data, sets, size, want, hevc)
 	case media.CodecAV1:
 		// av1C is four bytes and then units.
-		if !key || len(setup) <= 4 {
+		if !key || len(setup) <= 4 || len(setup) > maxSetup {
 			return data
 		}
 		at := 0

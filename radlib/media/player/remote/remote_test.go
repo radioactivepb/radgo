@@ -3,6 +3,7 @@ package remote_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -259,6 +260,39 @@ func TestDASHCodec(t *testing.T) {
 	}
 	if c, _ := p.Cues(); len(c) != 1 || c[0].Text != "Hallo" {
 		t.Errorf("cues %+v", c)
+	}
+}
+
+// A manifest can list any number of subtitles.
+func TestDASHManySubtitles(t *testing.T) {
+	var sets strings.Builder
+	for i := range 100 {
+		fmt.Fprintf(&sets, `<AdaptationSet mimeType="text/vtt" lang="de"><Representation id="t%d"><BaseURL>t%d.vtt</BaseURL></Representation></AdaptationSet>`, i, i)
+	}
+	files := http.FileServer(http.Dir("../../dash/testdata/vp9"))
+	var asked atomic.Int32
+	url := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/m.mpd":
+			b, _ := os.ReadFile("../../dash/testdata/vp9/m.mpd")
+			io.WriteString(w, strings.Replace(string(b), "</Period>", sets.String()+"</Period>", 1))
+		case strings.HasSuffix(r.URL.Path, ".vtt"):
+			asked.Add(1)
+			io.WriteString(w, "WEBVTT\n\n00:00.000 --> 00:05.000\nHallo\n")
+		default:
+			files.ServeHTTP(w, r)
+		}
+	})
+	p, err := remote.Open(context.Background(), url+"/m.mpd", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	for end := time.Now().Add(10 * time.Second); len(p.Tracks()) < 2+64 && time.Now().Before(end); time.Sleep(time.Millisecond) {
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := asked.Load(); n != 64 {
+		t.Errorf("%d subtitle files were asked for, want 64", n)
 	}
 }
 

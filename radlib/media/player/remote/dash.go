@@ -62,6 +62,9 @@ func openDASH(ctx context.Context, rawURL string, o *Options, po *player.Options
 	return p, err
 }
 
+// maxSubtitles is how many subtitle tracks are loaded.
+const maxSubtitles = 64
+
 // withSubtitles adds a stream's subtitles to its player once they have come.
 type withSubtitles struct {
 	*dash.Reader
@@ -77,13 +80,21 @@ func (c *withSubtitles) Close() error {
 
 func (c *withSubtitles) load(p *player.Player) {
 	defer c.loading.Done()
+	tracks, cues, size := 0, 0, 0 // of all together, as a manifest can list any number
 	for i, v := range c.Representations() {
 		if v.Kind != media.KindSubtitle {
 			continue
 		}
+		if tracks++; tracks > maxSubtitles || cues > subtitle.DefaultMaxCues || size > subtitle.DefaultMaxBytes {
+			return
+		}
 		s, err := c.Subtitles(context.Background(), i) // Close ends it
 		if err != nil {
 			continue // of a kind that isn't read, or not there: play without
+		}
+		cues += len(s.Cues)
+		for _, c := range s.Cues {
+			size += len(c.Text)
 		}
 		p.AddLoaded(subtitle.Loaded{
 			Script: s, Label: v.Label, Language: v.Language,

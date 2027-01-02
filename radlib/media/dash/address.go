@@ -155,11 +155,14 @@ func (b *builder) address(at place, p *period, r *rep, levels ...xmlSegments) (a
 			if err != nil {
 				return a, err
 			}
+			if err := b.keep(u); err != nil {
+				return a, err
+			}
 			a.init = &part{u, 0, -1}
 		}
 	case list != nil:
 		for _, s := range x.URLs {
-			u, err := partOf(at, s.URL, s.Range)
+			u, err := b.partOf(at, s.URL, s.Range)
 			if err != nil {
 				return a, err
 			}
@@ -173,11 +176,11 @@ func (b *builder) address(at place, p *period, r *rep, levels ...xmlSegments) (a
 		}
 	default:
 		var err error
-		if a.file, err = partOf(at, "", ""); err != nil {
+		if a.file, err = b.partOf(at, "", ""); err != nil {
 			return a, err
 		}
 		if x.IndexRange != "" {
-			if a.index, err = partOf(at, "", x.IndexRange); err != nil {
+			if a.index, err = b.partOf(at, "", x.IndexRange); err != nil {
 				return a, err
 			}
 			if a.index.off > 0 {
@@ -187,7 +190,7 @@ func (b *builder) address(at place, p *period, r *rep, levels ...xmlSegments) (a
 	}
 	if x.Init != nil && a.init == nil || x.Init != nil && template == nil {
 		var err error
-		if a.init, err = partOf(at, x.Init.URL, x.Init.Range); err != nil {
+		if a.init, err = b.partOf(at, x.Init.URL, x.Init.Range); err != nil {
 			return a, err
 		}
 	}
@@ -207,6 +210,33 @@ func (b *builder) address(at place, p *period, r *rep, levels ...xmlSegments) (a
 	return a, nil
 }
 
+// keep counts an address that is kept: one of a manifest's can be joined to
+// each of a great many others.
+func (b *builder) keep(u string) error {
+	if len(u) > maxAddress {
+		return fmt.Errorf("%w: an address", ErrTooLarge)
+	}
+	if b.bytes += len(u); b.bytes > maxAddresses {
+		return fmt.Errorf("%w: addresses", ErrTooLarge)
+	}
+	return nil
+}
+
+// brief counts segments that are too short to be real, of which a stream would
+// have endlessly many: each one is a request to a server. The last one of a
+// track can be as short as it likes.
+type brief int
+
+func (b *brief) add(d time.Duration, n int64) error {
+	if d >= minSegment {
+		return nil
+	}
+	if *b += brief(min(n, maxBrief+1)); *b > maxBrief {
+		return fmt.Errorf("%w: segments of %v", ErrFormat, d)
+	}
+	return nil
+}
+
 // times sets the runs, of at most limit segments together.
 func (a *address) times(b *builder, x *xmlAddress, p *period, limit int64) error {
 	stop := int64(endless) // the period's end, in the timescale
@@ -214,12 +244,17 @@ func (a *address) times(b *builder, x *xmlAddress, p *period, limit int64) error
 		stop = a.zero + media.FromDuration(p.dur, a.scale)
 	}
 	const far = int64(maxTime / time.Second)
+	var short brief
+	var bad error
 	add := func(t, d, n int64) {
 		var first int64
 		if k := len(a.runs); k > 0 {
 			first = a.runs[k-1].first + a.runs[k-1].n
 		}
 		if n = min(n, limit-first); n > 0 {
+			if err := short.add(media.ToDuration(d, a.scale), n); bad == nil {
+				bad = err
+			}
 			a.runs = append(a.runs, run{t, d, n, first})
 		}
 	}
@@ -246,7 +281,7 @@ func (a *address) times(b *builder, x *xmlAddress, p *period, limit int64) error
 			n = (stop - a.zero + d - 1) / d
 		}
 		add(a.zero, d, n)
-		return nil
+		return bad
 	}
 	s := x.Timeline.S
 	if b.runs += len(s); b.runs > maxRuns {
@@ -286,29 +321,32 @@ func (a *address) times(b *builder, x *xmlAddress, p *period, limit int64) error
 	if len(a.runs) > 0 && a.runs[len(a.runs)-1].n == endless && a.list != nil {
 		return fmt.Errorf("%w: a timeline longer than its list", ErrFormat)
 	}
-	return nil
+	return bad
 }
 
 // partOf resolves a file and a range of its bytes, "first-last".
-func partOf(at place, ref, span string) (*part, error) {
+func (b *builder) partOf(at place, ref, span string) (*part, error) {
 	u, err := resolve(at.base, ref)
 	if err != nil {
+		return nil, err
+	}
+	if err := b.keep(u); err != nil {
 		return nil, err
 	}
 	p := &part{u, 0, -1}
 	if span == "" {
 		return p, nil
 	}
-	a, b, ok := strings.Cut(strings.TrimSpace(span), "-")
-	first, err1 := strconv.ParseInt(a, 10, 64)
+	from, to, ok := strings.Cut(strings.TrimSpace(span), "-")
+	first, err1 := strconv.ParseInt(from, 10, 64)
 	last, err2 := first, error(nil)
-	if b != "" {
-		last, err2 = strconv.ParseInt(b, 10, 64)
+	if to != "" {
+		last, err2 = strconv.ParseInt(to, 10, 64)
 	}
 	if !ok || err1 != nil || err2 != nil || first < 0 || last < first || last > 1<<50 {
 		return nil, fmt.Errorf("%w: byte range %.40q", ErrFormat, span)
 	}
-	if p.off = first; b != "" {
+	if p.off = first; to != "" {
 		p.length = last - first + 1
 	}
 	return p, nil
@@ -321,6 +359,9 @@ func fill(s string, r *rep, number, time int64) (string, error) {
 	for {
 		before, rest, ok := strings.Cut(s, "$")
 		b.WriteString(before)
+		if b.Len() > maxAddress {
+			return "", fmt.Errorf("%w: an address", ErrTooLarge)
+		}
 		if !ok {
 			return b.String(), nil
 		}
@@ -399,7 +440,7 @@ func (a *address) find(t time.Duration, exact bool) (segment, bool, error) {
 	// About there; what was rounded can make it one less or more.
 	ticks := media.FromDuration(max(t, 0), a.scale) + a.zero - r.t
 	k := min(max(ticks/r.d-1, 0), r.n-1)
-	for k < r.n-1 && over(a.when(r.t+k*r.d), a.when(r.t+(k+1)*r.d)) {
+	for n := 0; n < 4 && k < r.n-1 && over(a.when(r.t+k*r.d), a.when(r.t+(k+1)*r.d)); n++ {
 		k++
 	}
 	s := segment{start: a.when(r.t + k*r.d), end: a.when(r.t + (k+1)*r.d)}
@@ -456,7 +497,9 @@ func (x *table) find(t time.Duration, exact bool) (segment, bool, error) {
 
 const (
 	maxSegments = 1 << 20 // of one file
-	maxIndexes  = 1000    // sidx boxes of one file
+	minSegment  = 10 * time.Millisecond
+	maxBrief    = 1000 // segments shorter than that
+	maxIndexes  = 1000 // sidx boxes of one file
 )
 
 // sidx reads the segment index box at the start of data (ISO/IEC 14496-12,

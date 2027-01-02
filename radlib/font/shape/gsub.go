@@ -92,8 +92,18 @@ func (c *applyCtx) applyGSUB(typ uint16, st data) bool {
 			return false
 		}
 		set := st.off16(6 + 2*idx)
-		for i := 0; i < int(set.u16(0)); i++ {
+		n := int(set.u16(0))
+		// Most text has few ligatures: find the next glyph once and try
+		// only those it can belong to, as HarfBuzz does.
+		second, known := uint32(0), false
+		if n > ligatureScan {
+			second, known = c.nextInput()
+		}
+		for i := 0; i < n; i++ {
 			lig := set.off16(2 + 2*i)
+			if known && lig.u16(2) > 1 && uint32(lig.u16(4)) != second {
+				continue
+			}
 			if c.applyLigature(lig) {
 				return true
 			}
@@ -125,6 +135,24 @@ func (c *applyCtx) applyGSUB(typ uint16, st data) bool {
 		}
 	}
 	return false
+}
+
+// ligatureScan is how many ligatures of a set are tried one after the other
+// without looking at the next glyph first. A variable for tests.
+var ligatureScan = 4
+
+// nextInput returns the glyph that matchInput would try next to the current
+// one. ok is false when there is none, or when matching may skip it or not
+// depending on what it is matched with.
+func (c *applyCtx) nextInput() (g uint32, ok bool) {
+	s := c.newSkippy(false)
+	s.match = matcher{kind: matchKindAny} // don't pass over a joiner, which can be part of a ligature
+	s.reset(c.b.idx)
+	if !s.next(0) {
+		return 0, false
+	}
+	gi := &c.b.info[s.idx]
+	return gi.cp, s.mayskip(gi) == skipNo
 }
 
 func (c *applyCtx) applyLigature(lig data) bool {

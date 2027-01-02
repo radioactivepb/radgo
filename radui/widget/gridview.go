@@ -719,8 +719,12 @@ func (g *GridView) Paint(p *Painter) {
 	p.Clip(g.Bounds().Inset(1))
 	p.Translate(0, -g.s.off.Y)
 	defer p.Restore()
+	view := p.view()
 	for _, i := range g.shownTiles() {
 		r := g.tileRect(i)
+		if !touches(view, r, overflowMargin) {
+			continue
+		}
 		st := TileState{Selected: g.selected[i], Hovered: i == g.hover, Cursor: focused && i == g.cursor}
 		switch {
 		case st.Selected && focused:

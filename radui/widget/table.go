@@ -716,6 +716,10 @@ func (t *Table) Paint(p *Painter) {
 	th := p.Theme
 	h := t.headerH()
 	hdr := gfx.Rect{W: t.rect.W, H: h}
+	view := p.view()
+	if !touches(view, hdr, 1) {
+		return // the rows are the list's
+	}
 	p.FillRound(hdr, th.Radius, th.Surface)
 	p.Fill(gfx.Rect{Y: h / 2, W: t.rect.W, H: h / 2}, th.Surface)
 	p.Save()
@@ -735,6 +739,9 @@ func (t *Table) Paint(p *Painter) {
 		c := t.Columns[i]
 		// Laid out left to right, then mirrored right to left.
 		x, w := t.colX(i), t.widths[i]
+		if !touches(view, t.mirror(gfx.Rect{X: x, W: w, H: h}), overflowMargin) {
+			continue
+		}
 		if t.moving && i == t.press {
 			p.Fill(t.mirror(gfx.Rect{X: x, W: w, H: h}), th.ControlPress)
 		} else if i == t.hover && (t.OnSort != nil || t.ReorderColumns) && t.drag < 0 && !t.moving {
@@ -779,12 +786,16 @@ func (t *Table) paintRow(p *Painter, i int, r gfx.Rect, st RowState) {
 	if st.Selected {
 		col = th.SelectionText
 	}
+	view := p.view()
 	for _, c := range t.ord() {
 		if !t.shown(c) || t.outOfView(c) {
 			continue
 		}
 		column := t.Columns[c]
 		x, w := t.colX(c), t.widths[c]
+		if !touches(view, t.mirror(gfx.Rect{X: x, Y: r.Y, W: w, H: r.H}), 1) {
+			continue // a cell is clipped to its box
+		}
 		if t.tree != nil && c == t.tree.column() {
 			cr := t.mirror(gfx.Rect{X: x, Y: r.Y, W: w, H: r.H})
 			p.Save()

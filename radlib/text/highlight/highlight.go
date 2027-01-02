@@ -152,10 +152,19 @@ type Highlighter struct {
 
 	g       *Grammar
 	buf     *buffer.Buffer
-	lines   []hlLine
-	validTo int // lines before this are tokenized from current states
-	cancel  func()
+	count   int      // the buffer's lines
+	lines   []hlLine // the first lines: as far as it has got once
+	validTo int      // lines before this are tokenized from current states
+	// toks are the tokens of some lines before validTo. Those of others are
+	// made again when they are asked for, from the state before the line.
+	toks   map[int][]Token
+	cancel func()
+	work   int // lines tokenized to get further, for tests
 }
+
+// keptTokens is how many lines a Highlighter keeps the tokens of. They take
+// some hundred bytes a line, and a log can have millions of lines.
+const keptTokens = 4096
 
 // An hlLine is one line of the table. The table keeps this true: a line
 // that is ok was tokenized from its current text and from a state equal
@@ -165,14 +174,13 @@ type Highlighter struct {
 // tokenized again, the new end can be compared with the one the next
 // line was tokenized from.
 type hlLine struct {
-	toks []Token
-	end  *State
-	ok   bool
+	end *State
+	ok  bool
 }
 
 // NewHighlighter returns a highlighter for buf using grammar g.
 func NewHighlighter(g *Grammar, buf *buffer.Buffer) *Highlighter {
-	h := &Highlighter{g: g, buf: buf, lines: make([]hlLine, buf.LineCount())}
+	h := &Highlighter{g: g, buf: buf, count: buf.LineCount(), toks: map[int][]Token{}}
 	h.cancel = buf.Watch(h.changed)
 	return h
 }
@@ -187,10 +195,18 @@ func (h *Highlighter) Close() {
 
 func (h *Highlighter) changed(c buffer.Change) {
 	l := c.Line
+	h.count += c.InsertedLines - c.RemovedLines
+	h.moveTokens(l, c)
+	h.validTo = min(h.validTo, l)
 	// Drop the removed lines after l, add the inserted ones, and mark l
 	// and the new lines for re-tokenizing.
-	end := min(l+1+c.RemovedLines, len(h.lines))
-	if end <= l {
+	end := l + 1 + c.RemovedLines
+	if end >= len(h.lines) {
+		// Nothing is known of the lines after the edit.
+		if l < len(h.lines) {
+			clear(h.lines[l:])
+			h.lines = h.lines[:l]
+		}
 		return
 	}
 	// The line after the edit was tokenized from the end state of the
@@ -206,21 +222,48 @@ func (h *Highlighter) changed(c buffer.Change) {
 		h.lines = slices.Replace(h.lines, l, end, make([]hlLine, fresh)...)
 	}
 	h.lines[l+fresh-1].end = carry
-	h.validTo = min(h.validTo, l)
+}
+
+// moveTokens drops the kept tokens of the lines that c changed, from line l
+// on, and moves those of the lines after it.
+func (h *Highlighter) moveTokens(l int, c buffer.Change) {
+	if c.InsertedLines == c.RemovedLines {
+		if c.RemovedLines < len(h.toks) {
+			for i := l; i <= l+c.RemovedLines; i++ {
+				delete(h.toks, i)
+			}
+			return
+		}
+	}
+	toks := make(map[int][]Token, len(h.toks))
+	for i, t := range h.toks {
+		switch {
+		case i < l:
+			toks[i] = t
+		case i > l+c.RemovedLines:
+			toks[i+c.InsertedLines-c.RemovedLines] = t
+		}
+	}
+	h.toks = toks
 }
 
 // Line returns the tokens of line i, tokenizing up to it if needed.
 func (h *Highlighter) Line(i int) []Token {
-	if i < 0 || i >= len(h.lines) {
+	if i < 0 || i >= h.count {
 		return nil
 	}
 	h.advanceTo(i + 1)
-	return h.lines[i].toks
+	toks, ok := h.toks[i]
+	if !ok {
+		toks, _ = h.tokenize(i)
+		h.keep(i, toks)
+	}
+	return toks
 }
 
 // State returns the tokenizer state at the end of line i.
 func (h *Highlighter) State(i int) *State {
-	if i < 0 || i >= len(h.lines) {
+	if i < 0 || i >= h.count {
 		return nil
 	}
 	h.advanceTo(i + 1)
@@ -230,14 +273,23 @@ func (h *Highlighter) State(i int) *State {
 // Advance tokenizes up to n more lines ahead of what has been asked for,
 // for idle-time work, and reports whether every line is now up to date.
 func (h *Highlighter) Advance(n int) bool {
-	h.advanceTo(min(h.validTo+n, len(h.lines)))
-	return h.validTo >= len(h.lines)
+	h.advanceTo(min(h.validTo+n, h.count))
+	return h.validTo >= h.count
 }
 
 // ValidLines returns how many leading lines are up to date.
 func (h *Highlighter) ValidLines() int { return h.validTo }
 
-func (h *Highlighter) advanceTo(n int) {
+// keep keeps the tokens of line i.
+func (h *Highlighter) keep(i int, toks []Token) {
+	if len(h.toks) >= keptTokens {
+		clear(h.toks)
+	}
+	h.toks[i] = toks
+}
+
+// tokenize tokenizes line i from the end stored for the line before it.
+func (h *Highlighter) tokenize(i int) ([]Token, *State) {
 	maxLen, maxSteps := h.MaxLineLength, DefaultMaxLineSteps
 	switch {
 	case maxLen == 0:
@@ -245,25 +297,35 @@ func (h *Highlighter) advanceTo(n int) {
 	case maxLen < 0:
 		maxLen, maxSteps = math.MaxInt, 0 // no limits
 	}
+	var prev *State
+	if i > 0 {
+		prev = h.lines[i-1].end
+	}
+	line := string(h.buf.Line(i))
+	if len(line) > maxLen {
+		return h.g.plainLine(line, prev), prev
+	}
+	toks, end := h.g.tokenizeLine(line, prev, maxSteps)
+	if end.Equal(prev) {
+		end = prev // one state for a run of lines takes less memory
+	}
+	return toks, end
+}
+
+func (h *Highlighter) advanceTo(n int) {
 	for h.validTo < n {
 		i := h.validTo
-		var prev *State
-		if i > 0 {
-			prev = h.lines[i-1].end
-		}
-		line := string(h.buf.Line(i))
-		var toks []Token
-		var end *State
-		if len(line) > maxLen {
-			toks, end = h.g.plainLine(line, prev), prev
-		} else {
-			toks, end = h.g.tokenizeLine(line, prev, maxSteps)
+		toks, end := h.tokenize(i)
+		h.keep(i, toks)
+		h.work++
+		if i == len(h.lines) {
+			h.lines = append(h.lines, hlLine{})
 		}
 		old := h.lines[i]
-		h.lines[i] = hlLine{toks: toks, end: end, ok: true}
+		h.lines[i] = hlLine{end: end, ok: true}
 		h.validTo = i + 1
 		if h.validTo == len(h.lines) {
-			break
+			continue
 		}
 		if old.end.Equal(end) {
 			// The following cached lines were computed from this same

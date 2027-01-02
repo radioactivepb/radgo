@@ -19,6 +19,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### RadLib
 
 - text/vt (Experimental): lines of double width and height (DECDWL, DECDHL), with Options.LineSizes and Screen.LineSize (#832).
+- text/vt (Experimental): Screen.SetBidi and Screen.Order give the order in which right-to-left text is drawn, and programs can set it (BDSM, SCP, mode 2501) (#834).
 
 ### RadUI
 

@@ -208,6 +208,7 @@ func TestFindByMulticast(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	hearOwn(c)
 	h, err := net.Listen("tcp4", "0.0.0.0:0")
 	if err != nil {
 		t.Fatal(err)

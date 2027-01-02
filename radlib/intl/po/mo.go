@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -289,6 +290,9 @@ func moErr(format string, a ...any) error {
 func (f *File) WriteMO(w io.Writer) error {
 	type pair struct{ orig, trans string }
 	var pairs []pair
+	if slices.ContainsFunc(f.Header.Str, hasNUL) {
+		return errors.New("po: the header has a NUL")
+	}
 	if len(f.Header.Str) > 0 {
 		header := withoutField(f.Header.Str[0], "POT-Creation-Date")
 		pairs = append(pairs, pair{"", strings.Join(append([]string{header}, f.Header.Str[1:]...), "\x00")})
@@ -303,6 +307,10 @@ func (f *File) WriteMO(w io.Writer) error {
 		}
 		if e.cFormat() && (needsSysdep(e.ID) || needsSysdep(e.IDPlural) || slices.ContainsFunc(e.Str, needsSysdep)) {
 			return fmt.Errorf("%w: WriteMO does not write the system-dependent string %q needs", ErrUnsupported, e.ID)
+		}
+		// NUL separates the plural forms in a .mo file.
+		if slices.ContainsFunc(e.Str, hasNUL) {
+			return fmt.Errorf("po: translation of %q has a NUL", e.ID)
 		}
 		orig := Key(e.Context, e.ID)
 		if e.IDPlural != "" {
@@ -358,3 +366,5 @@ func (f *File) WriteMO(w io.Writer) error {
 	}
 	return bw.Flush()
 }
+
+func hasNUL(s string) bool { return strings.IndexByte(s, 0) >= 0 }

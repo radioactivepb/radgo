@@ -290,7 +290,7 @@ func TestDeblockKernels(t *testing.T) {
 	const stride = 40
 	for i := range 40000 {
 		bitDepth := 8 + 2*r.Intn(3)
-		size := []int{4, 5, 6, 7, 8, 14, 16}[r.Intn(7)]
+		size := 4 + 2*r.Intn(2)
 		if size == 6 {
 			bitDepth = 8
 		}
@@ -298,7 +298,7 @@ func TestDeblockKernels(t *testing.T) {
 		limit := max(1, level>>(sharpness/4))
 		l := NewDeblockLimits(limit, 2*(level+2)+limit, level>>4, bitDepth)
 		if i%5 == 0 {
-			l.Off(i & 1)
+			l.Set(i&1, 0, -1, 0) // not filtered
 		} else if i%5 == 1 {
 			up := bitDepth - 8
 			l.Set(i&1, int16(r.Intn(64)<<up), int16(r.Intn(256)<<up), int16(r.Intn(4)<<up))

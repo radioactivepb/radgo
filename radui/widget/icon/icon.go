@@ -18,8 +18,8 @@
 // by its name, for toolbars configured from a settings file.
 //
 // In a right-to-left layout (widget.Base.SetDirection) the icons that
-// point along the reading direction are mirrored: Back, Forward, Undo
-// and Redo (see widget.DirectionalIcon). All others, ChevronLeft and
+// point along the reading direction are mirrored: Back, Forward, Undo,
+// Redo, Send, Reply, LogIn and LogOut (see widget.DirectionalIcon). All others, ChevronLeft and
 // ChevronRight included, are drawn the same in both directions; the
 // media icons (Play, SkipPrevious, SkipNext) are never mirrored, as
 // media controls are not on any platform.
@@ -117,6 +117,44 @@ var (
 	Redo    = widget.DirectionalIcon(wrap(icons.Redo), wrap(icons.Undo)) // arrow turning back toward the end
 )
 
+// Experimental: the icons new in 1.5; their names and drawings may
+// change in a minor release. Send, Reply, LogIn and LogOut are mirrored
+// in a right-to-left layout.
+var (
+	Cut         = wrap(icons.Cut)         // scissors
+	Paste       = wrap(icons.Paste)       // clipboard
+	Save        = wrap(icons.Save)        // floppy disk: save to a file
+	Print       = wrap(icons.Print)       // printer
+	FolderOpen  = wrap(icons.FolderOpen)  // folder standing open
+	NewFolder   = wrap(icons.NewFolder)   // folder with a plus
+	Home        = wrap(icons.Home)        // house
+	Help        = wrap(icons.Help)        // question mark in a circle
+	Mail        = wrap(icons.Mail)        // envelope
+	Attachment  = wrap(icons.Attachment)  // paper clip
+	Lock        = wrap(icons.Lock)        // closed padlock
+	Unlock      = wrap(icons.Unlock)      // open padlock
+	User        = wrap(icons.User)        // head and shoulders: an account
+	EyeOff      = wrap(icons.EyeOff)      // eye struck through: hide
+	ZoomIn      = wrap(icons.ZoomIn)      // magnifying glass with a plus
+	ZoomOut     = wrap(icons.ZoomOut)     // magnifying glass with a minus
+	Share       = wrap(icons.Share)       // one dot joined to two
+	Filter      = wrap(icons.Filter)      // funnel
+	Grid        = wrap(icons.Grid)        // four squares: a grid view
+	Palette     = wrap(icons.Palette)     // painter's palette: colours
+	Computer    = wrap(icons.Computer)    // screen on a stand
+	Drive       = wrap(icons.Drive)       // disk drive
+	Music       = wrap(icons.Music)       // two joined notes
+	Video       = wrap(icons.Video)       // camera
+	Record      = wrap(icons.Record)      // filled disc
+	Rewind      = wrap(icons.Rewind)      // two triangles pointing left
+	FastForward = wrap(icons.FastForward) // two triangles pointing right
+
+	Send   = widget.DirectionalIcon(wrap(icons.Send), wrap(icons.SendLeft))     // paper plane
+	Reply  = widget.DirectionalIcon(wrap(icons.Reply), wrap(icons.ReplyRight))  // arrow turning back to a sender
+	LogIn  = widget.DirectionalIcon(wrap(icons.LogIn), wrap(icons.LogInLeft))   // arrow into a door
+	LogOut = widget.DirectionalIcon(wrap(icons.LogOut), wrap(icons.LogOutLeft)) // arrow out of a door
+)
+
 // all lists every icon by name, in the order the gallery shows them:
 // the internal set, with the directional ones in place of the drawings
 // they choose between and Back and Forward after the chevrons.
@@ -140,6 +178,14 @@ var all = func() []struct {
 			add(e.Name, Undo)
 		case "redo":
 			add(e.Name, Redo)
+		case "send":
+			add(e.Name, Send)
+		case "reply":
+			add(e.Name, Reply)
+		case "log-in":
+			add(e.Name, LogIn)
+		case "log-out":
+			add(e.Name, LogOut)
 		default:
 			add(e.Name, wrap(e.Draw))
 		}

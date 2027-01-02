@@ -1,13 +1,15 @@
 package codec
 
-// The deblocking filters of VP9 (section 8.8.5 of its specification) for 8
-// samples along an edge. Their narrow filter is that of VP8 inside macroblocks;
+// The deblocking filters of VP9 (section 8.8.5 of its specification). Their narrow filter is that of VP8 inside macroblocks;
 // size 6 is the one of VP8 between them (section 15.3 of RFC 6386), for 8 bits
 // only. AV1 (section 7.14.6) shares size 8 for luma and has three of its own:
 //
 //   - 5 is the narrow filter, for which only two samples on each side matter.
 //   - 7 is for chroma: three samples matter, and a flat region gets 6 taps.
 //   - 14 is size 8 with 13 taps where 7 samples on each side are flat.
+//
+// Here they are in Go. DeblockH and DeblockV are vector code for VP8, edges.go
+// has that for VP9 and AV1.
 
 // DeblockLimits are how strong an edge is filtered, and the constants of a
 // bit depth, each 8 times for the vectors.
@@ -15,7 +17,7 @@ type DeblockLimits struct {
 	limit, blimit, thresh [8]int16
 	one                   [8]int16 // the largest difference in a flat region
 	lo, hi, top           [8]int16 // of signed samples, and the largest sample
-	three, four, eight    [8]int16 // numbers
+	three, four           [8]int16 // numbers
 }
 
 // NewDeblockLimits returns the limits limit, blimit and thresh, which are for
@@ -36,7 +38,6 @@ func NewDeblockLimits(limit, blimit, thresh, bitDepth int) (l DeblockLimits) {
 	set(&l.top, 1<<bitDepth-1)
 	set(&l.three, 3)
 	set(&l.four, 4)
-	set(&l.eight, 8)
 	return
 }
 
@@ -49,9 +50,6 @@ func (l *DeblockLimits) Set(half int, limit, blimit, thresh int16) {
 	*(*[4]int16)(l.thresh[half:]) = [4]int16{thresh, thresh, thresh, thresh}
 }
 
-// Off leaves one half of the samples as they are.
-func (l *DeblockLimits) Off(half int) { l.Set(half, 0, -1, 0) }
-
 func abs32(x int32) int32 {
 	m := x >> 31
 	return (x ^ m) - m
@@ -60,8 +58,7 @@ func abs32(x int32) int32 {
 // deblockGo filters n samples along an edge, up to 8; pix[pos] is the first after it,
 // pix[pos-step] the one across, pix[pos+along] the next. size is 4, 8 or 16,
 // the largest filter that may be used, or one of those above. It reads 4 samples
-// to each side of the edge, 8 with size 16. With size 14 that is 7, or 8 across a
-// vertical edge in vector code.
+// to each side of the edge, 8 with size 16 and 7 with size 14.
 func deblockGo(pix []uint16, pos, step, along, size, n int, l *DeblockLimits) {
 	one := int32(l.one[0])
 	for i := 0; i < n; i, pos = i+1, pos+along {

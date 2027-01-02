@@ -15,7 +15,7 @@ func Warp(dst []uint16, ds int, src []uint16, ss int, p *WarpParams) {
 func PackBytes(dst []byte, src []uint16) { packBytesGo(dst, src) }
 
 // DeblockH filters the 8 samples from pix[pos] and those above them, across a
-// horizontal edge. size is one that deblockGo knows.
+// horizontal edge. size is 4 or 6, see deblock.go.
 func DeblockH(pix []uint16, pos, stride, size int, l *DeblockLimits) {
 	deblockGo(pix, pos, stride, 1, size, 8, l)
 }

@@ -165,3 +165,21 @@ func ExampleParseTarget() {
 	fmt.Println(t.OS, t.Arch, t.ExeName("app"), err)
 	// Output: windows arm64 app.exe <nil>
 }
+
+// A Mac app for the App Sandbox ships the helper that radui/gfx/gpu runs the
+// graphics driver in, signed to inherit the app's sandbox.
+func ExampleCodeSign_sandbox() {
+	b := build.New(nil)
+	b.App(&build.AppSpec{
+		App: pack.App{ID: "org.example.Pad", Name: "Pad"},
+		Programs: []build.Program{
+			{Name: "gpuhelper", Main: "git.radon.win/radon/radgo/radui/gfx/gpu/gpuhelper", OS: "darwin"},
+		},
+		MacApp: build.MacAppOptions{Sign: build.CodeSign(&build.CodeSignOptions{
+			Identity:     "-",                // ad hoc; a real app names its certificate
+			Entitlements: "app.entitlements", // with com.apple.security.app-sandbox
+			Inherit:      "gpuhelper",
+		})},
+	})
+	b.Main()
+}

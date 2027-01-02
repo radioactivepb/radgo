@@ -4,7 +4,7 @@ package codec
 
 import "unsafe"
 
-//go:generate go run gen_neon.go gen_transforms.go gen_vec.go gen_itx16.go gen_kernels.go gen_deblock.go gen_intra.go
+//go:generate go run gen_neon.go gen_draw.go gen_transforms.go gen_vec.go gen_itx16.go gen_kernels.go gen_deblock.go gen_intra.go
 
 // The kernels in NEON, which every arm64 processor has. They work on blocks 4
 // samples wide or a multiple of 8. They may read a few samples more than they
@@ -76,31 +76,20 @@ func deblockNEON(q0 *uint16, stride, size int, l *DeblockLimits) bool
 func transposeNEON(dst *uint16, ds int, src *uint16, ss int)
 
 // DeblockH filters the 8 samples from pix[pos] and those above them, across a
-// horizontal edge. size is one that deblockGo knows.
+// horizontal edge. size is 4 or 6, see deblock.go.
 func DeblockH(pix []uint16, pos, stride, size int, l *DeblockLimits) {
-	reach := max(4, size/2)
-	_, _ = pix[pos-reach*stride], pix[pos+(reach-1)*stride+7]
+	_, _ = pix[pos-4*stride], pix[pos+3*stride+7]
 	deblockNEON(&pix[pos], 2*stride, size, l)
 }
 
 // DeblockV filters the 8 samples down from pix[pos] and those left of them,
 // across a vertical edge.
 func DeblockV(pix []uint16, pos, stride, size int, l *DeblockLimits) {
-	var turned [16 * 8]uint16
-	if size < 14 {
-		_, _ = pix[pos-4], pix[pos+7*stride+3]
-		transposeNEON(&turned[0], 16, &pix[pos-4], 2*stride)
-		if deblockNEON(&turned[4*8], 16, size, l) {
-			transposeNEON(&pix[pos-4], 2*stride, &turned[0], 16)
-		}
-		return
-	}
-	_, _ = pix[pos-8], pix[pos+7*stride+7]
-	transposeNEON(&turned[0], 16, &pix[pos-8], 2*stride)
-	transposeNEON(&turned[8*8], 16, &pix[pos], 2*stride)
-	if deblockNEON(&turned[8*8], 16, size, l) {
-		transposeNEON(&pix[pos-8], 2*stride, &turned[0], 16)
-		transposeNEON(&pix[pos], 2*stride, &turned[8*8], 16)
+	var turned [8 * 8]uint16
+	_, _ = pix[pos-4], pix[pos+7*stride+3]
+	transposeNEON(&turned[0], 16, &pix[pos-4], 2*stride)
+	if deblockNEON(&turned[4*8], 16, size, l) {
+		transposeNEON(&pix[pos-4], 2*stride, &turned[0], 16)
 	}
 }
 

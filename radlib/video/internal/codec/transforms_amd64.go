@@ -12,6 +12,12 @@ func mpeg2RowsAVX2(dst, src *int32)
 func mpeg2ColumnsAVX2(dst, src *int32)
 
 //go:noescape
+func theoraRowsAVX2(dst, src *int32)
+
+//go:noescape
+func theoraColumnsAVX2(dst, src *int32)
+
+//go:noescape
 func transpose8AVX2(dst, src *int32, stride int)
 
 //go:noescape
@@ -26,10 +32,12 @@ func addBytesAVX2(dst *byte, ds int, src *int32)
 //go:noescape
 func putBytesAVX2(dst *byte, ds int, src *int32)
 
-// The transforms of MPEG-2.
+// The transforms of MPEG-2 and of Theora.
 var (
-	MPEG2Rows    = Transform(mpeg2RowsAVX2)
-	MPEG2Columns = Transform(mpeg2ColumnsAVX2)
+	MPEG2Rows     = Transform(mpeg2RowsAVX2)
+	MPEG2Columns  = Transform(mpeg2ColumnsAVX2)
+	TheoraRows    = Transform(theoraRowsAVX2)
+	TheoraColumns = Transform(theoraColumnsAVX2)
 )
 
 func addSamples(dst *uint16, ds int, src *int32, n, rnd, shift, hi int) {

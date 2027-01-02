@@ -95,14 +95,13 @@ func deblockAVX2(q0 *uint16, stride, size int, l *DeblockLimits) bool
 func transposeAVX2(dst *uint16, ds int, src *uint16, ss int)
 
 // DeblockH filters the 8 samples from pix[pos] and those above them, across a
-// horizontal edge. size is one that deblockGo knows.
+// horizontal edge. size is 4 or 6, see deblock.go.
 func DeblockH(pix []uint16, pos, stride, size int, l *DeblockLimits) {
 	if !hasAVX2 {
 		deblockGo(pix, pos, stride, 1, size, 8, l)
 		return
 	}
-	reach := max(4, size/2)
-	_, _ = pix[pos-reach*stride], pix[pos+(reach-1)*stride+7]
+	_, _ = pix[pos-4*stride], pix[pos+3*stride+7]
 	deblockAVX2(&pix[pos], 2*stride, size, l)
 }
 
@@ -113,21 +112,11 @@ func DeblockV(pix []uint16, pos, stride, size int, l *DeblockLimits) {
 		deblockGo(pix, pos, 1, stride, size, 8, l)
 		return
 	}
-	var turned [16 * 8]uint16
-	if size < 14 {
-		_, _ = pix[pos-4], pix[pos+7*stride+3]
-		transposeAVX2(&turned[0], 16, &pix[pos-4], 2*stride)
-		if deblockAVX2(&turned[4*8], 16, size, l) {
-			transposeAVX2(&pix[pos-4], 2*stride, &turned[0], 16)
-		}
-		return
-	}
-	_, _ = pix[pos-8], pix[pos+7*stride+7]
-	transposeAVX2(&turned[0], 16, &pix[pos-8], 2*stride)
-	transposeAVX2(&turned[8*8], 16, &pix[pos], 2*stride)
-	if deblockAVX2(&turned[8*8], 16, size, l) {
-		transposeAVX2(&pix[pos-8], 2*stride, &turned[0], 16)
-		transposeAVX2(&pix[pos], 2*stride, &turned[8*8], 16)
+	var turned [8 * 8]uint16
+	_, _ = pix[pos-4], pix[pos+7*stride+3]
+	transposeAVX2(&turned[0], 16, &pix[pos-4], 2*stride)
+	if deblockAVX2(&turned[4*8], 16, size, l) {
+		transposeAVX2(&pix[pos-4], 2*stride, &turned[0], 16)
 	}
 }
 

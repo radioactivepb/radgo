@@ -652,6 +652,11 @@ func (p *buf) streamsInfo() *streams {
 		case idPackInfo:
 			p.packInfo(s)
 		case idUnpackInfo:
+			// The substreams info counts the folders, so it comes after.
+			if seen[idSubStreamsInfo] {
+				p.fail()
+				return s
+			}
 			p.unpackInfo(s)
 		case idSubStreamsInfo:
 			p.subStreamsInfo(s)

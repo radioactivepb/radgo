@@ -722,7 +722,9 @@ func (c *CodeEditor) accSetText(s string) bool {
 	c.accBuild()
 	old := c.accText
 	if len(c.accCut) == 0 {
+		c.buf.Seal()
 		c.replace(0, c.buf.Len(), s)
+		c.buf.Seal()
 		return true
 	}
 	// A value with bare "\n" for a CRLF file, or with "\r\n" for an LF

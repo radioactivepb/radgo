@@ -121,7 +121,10 @@ func FuzzInc(f *testing.F) {
 			}
 			return
 		}
-		if w.Build() != "" || !IsValid(w.String()) {
+		// A long preid can make a version that is over the default
+		// length for parsing.
+		_, err = ParseWith(w.String(), &Options{MaxLength: len(w.String())})
+		if w.Build() != "" || err != nil {
 			t.Fatalf("%v.Inc(%v, %q) = %v", v, p, preid, w)
 		}
 		if p == Prerelease && preid != "" {

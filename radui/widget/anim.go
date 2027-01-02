@@ -154,6 +154,75 @@ func (r *Root) Tween(d time.Duration, ease Easing, fn func(t float64)) (stop fun
 	})
 }
 
+// Repeat says how TweenRepeat plays an animation more than once. The
+// zero Repeat plays it once, as Tween does.
+//
+// Experimental: new in 1.5, may change in a minor release.
+type Repeat struct {
+	// Times is how many passes to play, each lasting the duration given:
+	// 0 and 1 play once, a negative number (RepeatForever) repeats until
+	// stop is called.
+	Times int
+	// Reverse plays every second pass backwards, so that the value goes
+	// to the end and comes back the way it went, without a jump.
+	Reverse bool
+}
+
+// RepeatForever as Repeat.Times repeats an animation until it is
+// stopped.
+//
+// Experimental: new in 1.5, may change in a minor release.
+const RepeatForever = -1
+
+// TweenRepeat is Tween for an animation that is played several times:
+// each pass lasts d, with its own easing (Linear keeps an endless
+// movement even). After the last pass fn is called a last time with
+// exactly 1, or exactly 0 when that pass ran backwards (Reverse with an
+// even number of passes).
+//
+// When d is 0 or less, or motion is reduced (ReducedMotion), fn is
+// called once before TweenRepeat returns, with the value it would end
+// on, or 0 for an endless animation; motion becoming reduced while it
+// runs does the same and ends it. Call stop when what is animated
+// goes away: an endless animation keeps the window drawing until then.
+//
+// Experimental: new in 1.5, may change in a minor release.
+func (r *Root) TweenRepeat(d time.Duration, ease Easing, rep Repeat, fn func(t float64)) (stop func()) {
+	if ease == nil {
+		ease = EaseInOut
+	}
+	times := int64(rep.Times)
+	if times == 0 {
+		times = 1
+	}
+	last := 1.0
+	switch {
+	case times < 0:
+		last = 0
+	case rep.Reverse && times%2 == 0:
+		last = 0
+	}
+	if d <= 0 || r.ReducedMotion() {
+		fn(last)
+		return func() {}
+	}
+	start := r.now()
+	return r.Animate(func(now time.Time) bool {
+		gone := max(now.Sub(start), 0)
+		pass := int64(gone / d)
+		if times > 0 && pass >= times || r.ReducedMotion() {
+			fn(last)
+			return false
+		}
+		u := float64(gone%d) / float64(d)
+		if rep.Reverse && pass%2 == 1 {
+			u = 1 - u
+		}
+		fn(ease(u))
+		return true
+	})
+}
+
 // ReducedMotion reports whether the Root keeps animation to a minimum:
 // when ReduceMotion is set or the desktop asks for it
 // (window.AppearanceEvent.ReduceMotion: the latest the Root was

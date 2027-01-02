@@ -102,6 +102,8 @@ type Capture struct {
 // a program in a terminal the terminal is asked about.
 //
 // The capture is of two channels; other Formats are made from those.
+// Stereo keeps its level on an output with more channels; a program that
+// plays on many of them at once can come louder than each was.
 //
 // Elsewhere, and on an older macOS, the error matches
 // errors.ErrUnsupported. ctx is used while setting up only.

@@ -25,11 +25,15 @@
 //	w, _ := app.NewWindow(window.Options{Title: "hello"})
 //	th, _ := widget.NewTheme(widget.Light)
 //	root := widget.NewRoot(w, th)
-//	root.SetContent(widget.Column(
+//	root.SetContent(widget.Padded(widget.Pad(16), widget.Column(
 //		widget.NewLabel("Hello"),
 //		widget.NewButton("Quit", func() { w.Close() }),
-//	))
+//	)))
 //	widget.Run(app, root)
+//
+// A window's content reaches its edges, so that toolbars, lists and
+// editors sit flush; wrap the rest in Padded, or give a Row or Column
+// padding (Flex.WithPadding).
 //
 // RunApp does those steps in one call for the common one-window app,
 // and returns their first error:
@@ -37,10 +41,10 @@
 //	err := widget.RunApp(ctx, &widget.AppOptions{
 //		Window: window.Options{Title: "hello"},
 //	}, func(root *widget.Root) widget.Widget {
-//		return widget.Column(
+//		return widget.Padded(widget.Pad(16), widget.Column(
 //			widget.NewLabel("Hello"),
 //			widget.NewButton("Quit", root.Close),
-//		)
+//		))
 //	})
 //
 // The App that RunApp runs (Root.App) opens more windows in the same
@@ -153,6 +157,16 @@
 //
 // Nothing in the package is global: two Roots, or two apps, never share
 // state.
+//
+// # More containers and fields
+//
+// Card is a titled box in the theme's colours. DocTabs is a TabBar that
+// holds its pages, with a "+" button (TabBar.OnNew), and Tabs.Side puts
+// tabs under or beside their pages. A Desk holds InnerWindows: windows
+// inside a window, to move, resize, maximize and close. DateField is a
+// date typed or picked, Slider.Axis stands a slider upright,
+// ProgressBar.ShowPercent writes the share done, Help puts a line under
+// a Form's field and Centered puts a widget in the middle.
 //
 // # Right-to-left layout
 //
@@ -350,6 +364,19 @@
 // click on a header, filters them, and keeps the selection on them. Status
 // of both: tested offscreen only.
 //
+// # Code editing
+//
+// CodeEditor can have several cursors, and typing, deleting and pasting work
+// at all of them: Primary+D adds the next match of the selection,
+// Primary+Shift+L all of them, Alt+click places one and Shift+Alt+drag
+// selects a column (see ExampleCodeEditor_SelectAllMatches).
+//
+// CodeEditor, TextArea and RichEditor know whether their text is saved:
+// MarkSaved marks it, Modified tells, also after undo and redo, and
+// WatchModified reports each change of the answer (see
+// ExampleCodeEditor_MarkSaved). DocumentController.SetEditor does the saving
+// questions and the window title from this. Status of both: Experimental.
+//
 // # Rich text editing
 //
 // RichEditor edits styled text for a mail or chat composer: bold, italic,
@@ -493,7 +520,9 @@
 // progress, from 0 to exactly 1, over a duration. Easing curves are
 // Linear, EaseIn, EaseOut, EaseInOut and CubicBezier (CSS's
 // cubic-bezier); Lerp, LerpRect and Mix move a number, a rectangle
-// and a colour part of the way. Setting Root.Transitions (off by
+// and a colour part of the way. Root.TweenRepeat plays a timed
+// animation several times or until it is stopped, and back and forth
+// with Repeat.Reverse. Setting Root.Transitions (off by
 // default) plays the built-in transitions: Tabs fade the new page in,
 // an Expander slides open and closed, and toasts slide in. They change
 // only what is drawn: Tabs.Selected, Expander.Expanded and what is
@@ -512,9 +541,9 @@
 // most keep internal state that the constructor sets up, such as
 // focusability, scroll state and selection, and their zero value is not
 // usable. The exceptions are said in their docs: Base, Flex, Stack,
-// Spacer, Padding, Grid, Label, Separator, IconView, Image, AsyncImage,
-// ProgressBar, Spinner, Badge and Avatar work as zero values (or struct
-// literals), with the zero fields meaning what their docs say.
+// Spacer, Padding, Grid, Label, Separator, IconView, Drawing, Image,
+// AsyncImage, ProgressBar, Spinner, Badge and Avatar work as zero values
+// (or struct literals), with the zero fields meaning what their docs say.
 //
 // The zero Root and the zero Theme are not usable: use NewRoot, and
 // NewTheme or NewThemeFonts.

@@ -103,8 +103,14 @@ type stream struct {
 	pending   []media.Packet
 	rate      int64 // granule units per second
 	preSkip   int64
-	theora    uint // Theora granule shift; 0 for other codecs
+	theora    uint  // Theora granule shift; 0 for other codecs
+	skipTo    int64 // after a seek: drop Theora's frames before this one until a key frame, or noGran
 	vorbis    *pktdur.Vorbis
+	// Of Speex: the samples of a packet; how far the times of the packets are
+	// ahead of the granule positions, which is the encoder's lookahead; and
+	// the delay of the decoder.
+	speexPacket, speexAhead, speexTail int64
+
 	flacBlock int64 // fixed block size from STREAMINFO (if min == max)
 	ended     bool
 	resume    bool   // after a seek: drop complete packets on the first page
@@ -648,8 +654,22 @@ func (rd *Reader) identify(s *stream, p []byte) error {
 		s.flacBlock = den
 		s.oldTheora = p[7] < 3 || p[7] == 3 && (p[8] < 2 || p[8] == 2 && p[9] < 1)
 		s.nheaders = 3
+	case isSpeex(p):
+		t.Kind, t.Codec = media.KindAudio, codecSpeex
+		field := func(at int) int { return int(int32(binary.LittleEndian.Uint32(p[at:]))) }
+		mode := field(40)
+		t.SampleRate, t.Channels = field(36), min(max(field(48), 1), 2)
+		s.speexPacket = int64(160<<mode) * int64(max(field(64), 1))
+		// The header does not say how far the encoder and the decoder look
+		// ahead; these are libspeex's.
+		s.speexAhead = [3]int64{40, 143, 349}[mode]
+		s.speexTail = 40 << mode
+		t.CodecDelay = s.speexAhead + s.speexTail
+		t.ExactEnd = true
+		t.Timescale, s.rate = int64(t.SampleRate), int64(t.SampleRate)
+		s.nheaders = 2 + field(68)
 	default:
-		// Unknown or metadata stream (Skeleton, Speex, ...): ignore it.
+		// Unknown or metadata stream (Skeleton, ...): ignore it.
 		s.codec = "skip"
 		s.ready = true
 		rd.unready--
@@ -661,11 +681,29 @@ func (rd *Reader) identify(s *stream, p []byte) error {
 	return nil
 }
 
+// codecSpeex is the Codec of a Speex track. Its CodecPrivate is the header
+// packet.
+const codecSpeex = "speex"
+
+// isSpeex reports whether p is the header packet of a Speex stream that can
+// be timed.
+func isSpeex(p []byte) bool {
+	if len(p) < 80 || string(p[:8]) != "Speex   " {
+		return false
+	}
+	field := func(at int) int32 { return int32(binary.LittleEndian.Uint32(p[at:])) }
+	rate, mode, frames, extra := field(36), field(40), field(64), field(68)
+	return rate > 0 && rate <= 192000 && mode >= 0 && mode <= 2 && frames <= 64 && extra >= 0 && extra <= 16
+}
+
 func (rd *Reader) finishHeaders(s *stream) {
 	s.ready = true
 	rd.unready--
 	t := rd.track(s)
 	switch s.codec {
+	case codecSpeex:
+		t.CodecPrivate = s.headers[0]
+		parseTags(t, vorbisComments(s.headers[1], ""))
 	case media.CodecOpus:
 		t.CodecPrivate = s.headers[0]
 		parseOpusTags(t, s.headers[1])
@@ -696,7 +734,11 @@ func (rd *Reader) track(s *stream) *media.Track {
 
 // parseOpusTags reads the language and title from the comment header.
 func parseOpusTags(t *media.Track, p []byte) {
-	for _, kv := range vorbisComments(p, "OpusTags") {
+	parseTags(t, vorbisComments(p, "OpusTags"))
+}
+
+func parseTags(t *media.Track, comments []string) {
+	for _, kv := range comments {
 		k, v, _ := bytes.Cut([]byte(kv), []byte("="))
 		switch string(bytes.ToUpper(k)) {
 		case "LANGUAGE":
@@ -732,9 +774,9 @@ func vorbisComments(p []byte, magic string) []string {
 	return out
 }
 
-// Comments returns the Vorbis comments (KEY=value) of an Opus or Vorbis
-// track, parsed from commentHeader, the track's comment header packet
-// (for Opus "OpusTags", for Vorbis the second header). It returns nil for
+// Comments returns the Vorbis comments (KEY=value) of an Opus, Vorbis or
+// Speex track, parsed from commentHeader, the track's comment header packet
+// (for Opus "OpusTags", for Vorbis and Speex the second header). It returns nil for
 // other codecs or a header of the wrong kind.
 func Comments(t media.Track, commentHeader []byte) []string {
 	switch t.Codec {
@@ -742,6 +784,8 @@ func Comments(t media.Track, commentHeader []byte) []string {
 		return vorbisComments(commentHeader, "OpusTags")
 	case media.CodecVorbis:
 		return vorbisComments(commentHeader, "\x03vorbis")
+	case codecSpeex:
+		return vorbisComments(commentHeader, "")
 	}
 	return nil
 }
@@ -760,11 +804,13 @@ func (s *stream) packetSamples(p []byte) int64 {
 		return pktdur.FLAC(p, s.flacBlock)
 	case media.CodecTheora:
 		return 1
+	case codecSpeex:
+		return s.speexPacket
 	}
 	return -1
 }
 
-// noGran stands for a granule position that is not known. The others can be
+// noGran stands for a granule position that is not known, or none. The others can be
 // less than 0 in a file that was cut.
 const noGran = math.MinInt64
 
@@ -801,6 +847,11 @@ func (rd *Reader) timePage(s *stream, pg *Page) {
 		start = max(start, s.gran)
 	case s.gran != noGran:
 		start = s.gran // the previous page's granule is authoritative
+	case s.codec == codecSpeex && start < -s.speexAhead && (s.begin || s.onlyPage) && pg.Flags&FlagEOS != 0:
+		// The only page: the granule position cuts the last packet, and the
+		// first begins where it always does.
+		start = -s.speexAhead
+		s.onlyPage = true
 	case s.oldTheora && start == -1:
 		start = 0
 	case start < 0 && (s.begin || s.onlyPage) && pg.Flags&FlagEOS != 0 && end > sum-durs[len(durs)-1]:
@@ -811,23 +862,33 @@ func (rd *Reader) timePage(s *stream, pg *Page) {
 		s.onlyPage = true // also after a Seek of another track
 	}
 	s.begin, s.lost = false, false
-	t := start
+	t, from := start, 0
 	for i := range s.pending {
 		p := &s.pending[i]
 		p.PTS, p.DTS = rd.scale(s, t), rd.scale(s, t)
 		d := durs[i]
-		if pg.Flags&FlagEOS != 0 && i == len(s.pending)-1 && t+d > end && known {
-			d = end - t // trimmed final packet
-			if d < 0 {
-				d = 0
-			}
+		last := pg.Flags&FlagEOS != 0 && i == len(s.pending)-1 && known
+		switch {
+		case last && s.codec == codecSpeex:
+			// The sound goes on past the granule position by as much as the
+			// decoder is late. An encoder that did not send that much leaves
+			// the packet longer than what it decodes to.
+			d = max(min(end+s.speexTail-t, d+s.speexTail), 0)
+		case last && t+d > end:
+			d = max(end-t, 0) // trimmed final packet
 		}
-		p.Duration = rd.scale(s, d)
+		p.Duration = rd.length(s, d)
 		p.Key = s.isKey(p.Data)
+		if s.skipTo != noGran && (p.Key || t >= s.skipTo) {
+			s.skipTo, from = noGran, i
+		}
 		t += durs[i]
 	}
 	s.gran = end
-	rd.queue = append(rd.queue, s.pending...)
+	if s.skipTo != noGran {
+		from = len(s.pending)
+	}
+	rd.queue = append(rd.queue, s.pending[from:]...)
 	s.dropPending()
 }
 
@@ -836,12 +897,17 @@ func (s *stream) isKey(p []byte) bool {
 	return s.codec != media.CodecTheora || len(p) > 0 && p[0]&0x40 == 0
 }
 
-// scale converts granule units to the track's timescale.
+// length is scale for a number of samples or frames and not a position.
+func (rd *Reader) length(s *stream, v int64) int64 {
+	return rd.scale(s, v) - s.speexAhead
+}
+
+// scale converts a granule position to the track's timescale.
 func (rd *Reader) scale(s *stream, v int64) int64 {
 	if s.codec == media.CodecTheora {
 		return v * s.flacBlock // flacBlock holds the frame-rate denominator
 	}
-	return v
+	return v + s.speexAhead // 0 for other codecs
 }
 
 func (rd *Reader) flushStream(s *stream) {
@@ -850,7 +916,7 @@ func (rd *Reader) flushStream(s *stream) {
 	}
 	t := s.gran
 	if t == noGran {
-		t = 0
+		t = -s.speexAhead
 	}
 	for i := range s.pending {
 		p := &s.pending[i]
@@ -859,7 +925,7 @@ func (rd *Reader) flushStream(s *stream) {
 		if d < 0 {
 			d = 0
 		}
-		p.Duration = rd.scale(s, d)
+		p.Duration = rd.length(s, d)
 		p.Key = s.isKey(p.Data)
 		t += d
 	}

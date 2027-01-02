@@ -29,6 +29,9 @@ func (rd *Reader) add(s *stream, off int64, size uint32, key bool) error {
 		return fmt.Errorf("%w: over %d chunks", ErrTooLarge, rd.maxChunks)
 	}
 	rd.chunks++
+	if s.track >= 0 && rd.tracks[s.track].Codec == media.CodecMJPEG {
+		key = true // whatever the file says
+	}
 	s.index = append(s.index, entry{off: off, size: size, key: key})
 	return nil
 }

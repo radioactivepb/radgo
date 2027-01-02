@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"sync"
 )
 
 // Options configures a Responder made by NewResponderWith, Browse and
@@ -12,15 +13,13 @@ import (
 // interface that is up and multicast-capable.
 type Options struct {
 	// Interfaces limits multicast to these interfaces: the sockets join
-	// the mDNS group only on them, and when there is exactly one, the
-	// package also sends its multicast through it. With several, sent
-	// multicast leaves through the interface the operating system picks
-	// for the group. Nil means every interface that is up and
-	// multicast-capable.
+	// the mDNS group only on them, and multicast is sent through each of
+	// them. Nil means every interface that is up and multicast-capable.
 	Interfaces []net.Interface
 
 	// Network is "udp4" for IPv4 only, "udp6" for IPv6 only, or "" for
-	// both.
+	// both. On Windows, one of the first two also makes Browse and
+	// ResolveService use sockets instead of the system's mDNS service.
 	Network string
 
 	// PacketConn, when set, is used for all sending and receiving instead
@@ -40,19 +39,57 @@ type Options struct {
 type conn struct {
 	pc net.PacketConn
 	v6 bool
+	// out sends multicast through each interface; nil for an
+	// Options.PacketConn, which decides that itself.
+	out *fanout
 }
 
 func (c conn) sendGroup(b []byte) {
+	if c.out != nil {
+		c.out.send(b, c.v6)
+		return
+	}
 	c.pc.WriteTo(b, net.UDPAddrFromAddrPort(group(c.v6)))
+}
+
+// fanout sends multicast through each of several interfaces: left to
+// itself, the system picks one, which may be the one of a virtual machine.
+type fanout struct {
+	mu  sync.Mutex // the interface is an option of the socket
+	c   *net.UDPConn
+	ifs []*net.Interface
+}
+
+func (f *fanout) send(b []byte, v6 bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	to := group(v6)
+	sent := false
+	for _, ifi := range f.ifs {
+		if setMulticastInterface(f.c, ifi, v6) != nil {
+			continue // gone since
+		}
+		if _, err := f.c.WriteToUDPAddrPort(b, to); err == nil {
+			sent = true
+		}
+	}
+	if !sent {
+		// Let the system choose, as for a new socket.
+		setMulticastInterface(f.c, &net.Interface{}, v6)
+		f.c.WriteToUDPAddrPort(b, to)
+	}
 }
 
 func (c conn) sendTo(b []byte, to netip.AddrPort) {
 	c.pc.WriteTo(b, net.UDPAddrFromAddrPort(to))
 }
 
-// read reads one datagram.
+// read reads one datagram. One that is longer than buf is no mDNS message.
 func (c conn) read(buf []byte) (int, netip.AddrPort, error) {
 	n, from, err := c.pc.ReadFrom(buf)
+	for err != nil && tooLong(err) {
+		n, from, err = c.pc.ReadFrom(buf)
+	}
 	if err != nil {
 		return 0, netip.AddrPort{}, err
 	}
@@ -95,14 +132,14 @@ func openConns(opt *Options) ([]conn, error) {
 	var conns []conn
 	var firstErr error
 	for _, v6 := range families {
-		c, err := listenMulticast(v6, opt.Interfaces)
+		out, err := listenMulticast(v6, opt.Interfaces)
 		if err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
 			continue
 		}
-		conns = append(conns, conn{pc: c, v6: v6})
+		conns = append(conns, conn{pc: out.c, v6: v6, out: out})
 	}
 	if len(conns) == 0 {
 		return nil, firstErr
@@ -117,8 +154,8 @@ func closeConns(conns []conn) {
 }
 
 // listenMulticast joins the mDNS group on ifs (nil: every multicast-capable
-// interface) and returns the socket.
-func listenMulticast(v6 bool, ifs []net.Interface) (*net.UDPConn, error) {
+// interface) and returns the socket with the interfaces that joined.
+func listenMulticast(v6 bool, ifs []net.Interface) (*fanout, error) {
 	network, grp := "udp4", GroupIPv4
 	if v6 {
 		network, grp = "udp6", GroupIPv6
@@ -129,30 +166,33 @@ func listenMulticast(v6 bool, ifs []net.Interface) (*net.UDPConn, error) {
 		return nil, err
 	}
 	c := pc.(*net.UDPConn)
-	if ifs == nil {
-		ifs, _ = net.Interfaces()
-	}
-	joined := 0
-	var last *net.Interface
-	for i := range ifs {
-		ifi := &ifs[i]
-		if ifi.Flags&net.FlagUp == 0 || ifi.Flags&net.FlagMulticast == 0 {
-			continue
-		}
+	out := &fanout{c: c}
+	for _, ifi := range multicastInterfaces(ifs) {
 		if joinGroup(c, ifi, grp.Addr(), v6) == nil {
-			joined++
-			last = ifi
+			out.ifs = append(out.ifs, ifi)
 		}
 	}
-	if joined == 0 {
+	if len(out.ifs) == 0 {
 		c.Close()
 		return nil, errors.New("mdns: could not join the multicast group on any interface")
 	}
-	if len(ifs) == 1 {
-		setMulticastInterface(c, last, v6)
-	}
 	setHopLimits(c, v6)
-	return c, nil
+	return out, nil
+}
+
+// multicastInterfaces returns those of ifs (nil: every interface) that are
+// up and multicast-capable.
+func multicastInterfaces(ifs []net.Interface) []*net.Interface {
+	if ifs == nil {
+		ifs, _ = net.Interfaces()
+	}
+	var out []*net.Interface
+	for i := range ifs {
+		if ifs[i].Flags&net.FlagUp != 0 && ifs[i].Flags&net.FlagMulticast != 0 {
+			out = append(out, &ifs[i])
+		}
+	}
+	return out
 }
 
 func anyAddr(v6 bool) string {

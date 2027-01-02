@@ -95,3 +95,30 @@ func pcmFrame(t *media.Track) int {
 	}
 	return width * t.Channels
 }
+
+// qtBlocks returns the layout of the ADPCM that a QuickTime sample entry
+// (the body of stsd) describes: how many frames a block holds and how many
+// bytes it is. Both are 0 for other sound. Such a file may count every frame
+// as a sample of 1 byte in its tables, and its chunks hold whole blocks.
+func qtBlocks(t *media.Track, stsd []byte) (frames, size int) {
+	if t.Kind != media.KindAudio || t.Channels < 1 || t.Channels > 32 {
+		return 0, 0
+	}
+	switch t.Codec {
+	case "ima4":
+		return 64, 34 * t.Channels
+	case "ms\x00\x02", "ms\x00\x11":
+	default:
+		return 0, 0
+	}
+	es, _ := children(stsd[min(8, len(stsd)):])
+	if len(es) == 0 || len(es[0].data) < 44 || binary.BigEndian.Uint16(es[0].data[8:]) != 1 {
+		return 0, 0 // only version 1 of the entry says
+	}
+	f := binary.BigEndian.Uint32(es[0].data[28:])
+	n := binary.BigEndian.Uint32(es[0].data[36:])
+	if f < 2 || f > 1<<17 || n == 0 || n > 1<<16 {
+		return 0, 0
+	}
+	return int(f), int(n)
+}

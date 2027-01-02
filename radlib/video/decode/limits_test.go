@@ -10,7 +10,7 @@ import (
 // A picture over Options.MaxPixels is refused with ErrTooLarge, whatever
 // decodes it, and also if only the stream tells its size.
 func TestMaxPixels(t *testing.T) {
-	for _, name := range []string{"h264.mp4", "h265.mp4", "vp9.webm", "av1.mp4", "mpeg2.mkv", "vp8.webm", "mpeg4.mp4", "xvid.avi"} {
+	for _, name := range []string{"h264.mp4", "h265.mp4", "vp9.webm", "av1.mp4", "mpeg2.mkv", "vp8.webm", "mpeg4.mp4", "xvid.avi", "theora.ogv", "mjpeg.avi"} {
 		t.Run(name, func(t *testing.T) {
 			f := load(t, clip{name: name})
 			track, packets := f.track, f.packets

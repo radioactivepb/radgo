@@ -6,6 +6,7 @@
 package resizetest
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os/exec"
@@ -94,6 +95,9 @@ type Term struct {
 	mute  bool
 }
 
+// KindEnv is the environment variable that names another terminal: see Start.
+const KindEnv = "RESIZETEST_TERMINAL_KIND"
+
 // Mute has the terminal answer no more questions.
 func (p *Term) Mute() {
 	p.mu.Lock()
@@ -103,11 +107,18 @@ func (p *Term) Mute() {
 
 // Start prints Markers numbered lines to a StartW by StartH terminal
 // and starts c in it, with c.Env as its environment. The program is
-// killed when the test ends.
+// killed when the test ends. With KindEnv in c.Env the terminal answers
+// "CSI > c" with that.
 func Start(t *testing.T, c *exec.Cmd) *Term {
 	t.Helper()
 	p := &Term{t: t}
 	var replies []byte
+	kind := ""
+	for _, kv := range c.Env {
+		if v, ok := strings.CutPrefix(kv, KindEnv+"="); ok {
+			kind = v
+		}
+	}
 	p.s = vt.NewScreen(StartW, StartH, &vt.Options{Scrollback: 5000,
 		OnReply: func(b []byte) { replies = append(replies, b...) }})
 	for i := range Markers {
@@ -141,6 +152,9 @@ func Start(t *testing.T, c *exec.Cmd) *Term {
 			r := replies
 			if p.mute {
 				r = nil
+			}
+			if kind != "" {
+				r = bytes.Replace(r, []byte("\x1b[>0;10;1c"), []byte(kind), 1)
 			}
 			replies, p.wrote = nil, time.Now()
 			p.mu.Unlock()

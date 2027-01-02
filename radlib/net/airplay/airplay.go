@@ -33,7 +33,7 @@
 // before it exists. With Options.Live, Write never waits, and all of the
 // sound is heard Options.Delay after it was written. A source whose clock is
 // a little off is stretched or squeezed by less than 0.04 percent to keep
-// that so.
+// that so. ExampleSender_Write sends the sound of another program this way.
 //
 // # The delay
 //
@@ -90,9 +90,11 @@
 // checked on one HomePod mini only, with software 27.3: both kinds of stream,
 // Pause, Resume and Flush, with a delay of 300 ms. The realtime kind is that of
 // RadMusic, which has also played on a Mac and an Apple TV with a delay of
-// 1.5 s. Shairport Sync 4.3.7 played the realtime kind into a file. Delays
-// under 300 ms, several speakers at once and hours of playing are tested only
-// against the speaker in this package's tests.
+// 1.5 s. Shairport Sync 4.3.7 and 5.9 played the realtime kind into a file:
+// three of them stayed within a few ms of each other at delays of 100 and
+// 200 ms. With Apple's speakers, delays under 300 ms, several at once and
+// hours of playing are tested only against the speaker in this package's
+// tests.
 //
 // A HomePod can get into a state in which it takes a stream and plays nothing,
 // or sounds wrong with other senders too. Stats can't show that. A restart of
@@ -200,8 +202,11 @@ func (d Device) Kind() Kind {
 
 // shairport reports whether d is the receiver Shairport Sync. It plays
 // buffered streams only as AAC, which this package doesn't send, and it takes
-// a PTP clock without asking for the time.
-func (d Device) shairport() bool { return d.Model == "Shairport Sync" }
+// a PTP clock without asking for the time. Its version 5 calls itself by
+// one word.
+func (d Device) shairport() bool {
+	return d.Model == "Shairport Sync" || d.Model == "ShairportSync"
+}
 
 // playable reports whether this package can play on d at all.
 func (d Device) playable() bool {

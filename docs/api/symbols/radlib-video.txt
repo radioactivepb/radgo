@@ -158,6 +158,37 @@ field Options.MaxPixels int
 field Options.OnlyHardware bool
 field Options.OnlySoftware bool
 
+== radlib/video/mjpeg (experimental)
+const DefaultMaxPixels = 1 << 26
+var ErrInvalid = errors.New("mjpeg: invalid data")
+var ErrTooLarge = errors.New("mjpeg: frame exceeds the pixel limit")
+var ErrUnsupported = errs.Unsupported("mjpeg: unsupported feature")
+type Decoder struct
+func (d *Decoder) Decode(data []byte) ([]*Frame, error)
+func (d *Decoder) Drain() ([]*Frame, error)
+field Decoder.FieldOrder int
+field Decoder.Height int
+field Decoder.MaxPixels int
+func (d *Decoder) Push(data []byte, tag int64) ([]*Frame, error)
+field Decoder.Threads int
+type Frame struct
+field Frame.Color media.ColorInfo
+field Frame.Damaged bool
+field Frame.Gray bool
+field Frame.Height int
+field Frame.Interlaced bool
+field Frame.Planes [3][]byte
+field Frame.RGB bool
+func (f *Frame) Release()
+field Frame.RenderHeight int
+field Frame.RenderWidth int
+field Frame.Strides [3]int
+field Frame.SubsamplingX int
+field Frame.SubsamplingY int
+field Frame.Tag int64
+field Frame.TopFirst bool
+field Frame.Width int
+
 == radlib/video/mpeg2 (experimental)
 const DefaultMaxPixels = 1 << 26
 var ErrInvalid = errors.New("mpeg2: invalid data")
@@ -211,6 +242,33 @@ field Frame.RenderWidth int
 field Frame.Strides [3]int
 field Frame.Tag int64
 field Frame.TopFirst bool
+field Frame.Width int
+
+== radlib/video/theora (experimental)
+const DefaultMaxPixels = 1 << 26
+var ErrInvalid = errors.New("theora: invalid data")
+var ErrTooLarge = errors.New("theora: frame exceeds the pixel limit")
+var ErrUnsupported = errs.Unsupported("theora: unsupported feature")
+type Decoder struct
+func (d *Decoder) Decode(data []byte) ([]*Frame, error)
+func (d *Decoder) Drain() ([]*Frame, error)
+field Decoder.MaxPixels int
+func (d *Decoder) Push(data []byte, tag int64) ([]*Frame, error)
+func (d *Decoder) SetHeaders(private []byte) error
+field Decoder.Threads int
+type Frame struct
+field Frame.Color media.ColorInfo
+field Frame.Damaged bool
+field Frame.Height int
+field Frame.Key bool
+field Frame.Planes [3][]byte
+func (f *Frame) Release()
+field Frame.RenderHeight int
+field Frame.RenderWidth int
+field Frame.Strides [3]int
+field Frame.SubsamplingX int
+field Frame.SubsamplingY int
+field Frame.Tag int64
 field Frame.Width int
 
 == radlib/video/vp8 (experimental)

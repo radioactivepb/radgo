@@ -15,3 +15,7 @@ ffmpeg -v error -y -fix_sub_duration -i test.sup -map 0 -c:s dvdsub -s 320x240 v
 # the transport stream, which gives it the track's setup.
 ffmpeg -v error -y -fix_sub_duration -i test.sup -map 0 -c:s dvbsub -f mpegts dvb.ts
 ffmpeg -v error -y -i dvb.ts -map 0 -c copy dvb.mkv
+# The files with captions (c608.mov, h264.mkv, mpeg2.mkv, h265.mp4, dvd.vob)
+# are not made here. They hold a test picture and words written for the tests,
+# and were made once with ffmpeg 6.1.1 and a script that put the caption bytes
+# into the pictures.

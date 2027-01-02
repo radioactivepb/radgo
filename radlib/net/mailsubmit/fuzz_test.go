@@ -31,7 +31,8 @@ func FuzzReply(f *testing.F) {
 				if r.Code < 200 || r.Code > 559 {
 					t.Fatalf("code %d", r.Code)
 				}
-				if len(r.Text) > 256 {
+				// An invalid byte reads as U+FFFD, which takes three.
+				if len(r.Text) > 3*256 {
 					t.Fatalf("text of %d bytes over the bound", len(r.Text))
 				}
 				if r.Enhanced != "" && (!enhanced || int(r.Enhanced[0]-'0') != r.Code/100) {

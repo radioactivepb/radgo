@@ -9,7 +9,8 @@ const Lanes = 4
 const HaveTransforms = false
 
 var (
-	MPEG2Rows, MPEG2Columns Transform
+	MPEG2Rows, MPEG2Columns   Transform
+	TheoraRows, TheoraColumns Transform
 )
 
 func transpose(_, _ *int32, _, _ int)                       {}

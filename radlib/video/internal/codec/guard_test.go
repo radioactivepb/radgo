@@ -295,12 +295,9 @@ func deblockCase(r *rand.Rand, vertical bool, size, stride int) *kernelCase {
 	hi, up := 1<<bd-1, 1<<(bd-8)
 	base, step := r.Intn(hi+1), (r.Intn(2*level+4)-level-2)*up
 	rough := []int{1, up, 2*up + 1, 3 * up, 8 * up, 40 * up}[r.Intn(6)]
-	reach := max(4, size/2)
+	const reach = 4
 	pos, n := reach*stride, (2*reach-1)*stride+8
 	if vertical {
-		if size == 14 { // turned in two halves of 8
-			reach = 8
-		}
 		pos, n = reach, 7*stride+2*reach
 	}
 	pix := make([]uint16, n)
@@ -519,7 +516,7 @@ func TestGuardCdef(t *testing.T) {
 func TestGuardDeblock(t *testing.T) {
 	r := rand.New(rand.NewSource(1))
 	for range 20000 {
-		size := []int{4, 5, 6, 7, 8, 14, 16}[r.Intn(7)]
+		size := 4 + 2*r.Intn(2)
 		c := deblockCase(r, r.Intn(2) == 0, size, 16+r.Intn(40))
 		for _, end := range []bool{false, true} {
 			if err := c.run(end, 0, 0); err != nil {
@@ -571,7 +568,7 @@ func guardOnce(t *testing.T, kernel byte, w16, h16 uint16, e0, e1, e2 uint8, see
 		k = warpCase(r, warpFilterTable(r), 8+a, 15+b)
 		margin = 0
 	default:
-		k = deblockCase(r, kernel%9 == 6, []int{4, 5, 6, 7, 8, 14, 16}[h%7], 16+a)
+		k = deblockCase(r, kernel%9 == 6, 4+2*(h&1), 16+a)
 	}
 	for _, end := range []bool{false, true} {
 		if err := k.run(end, 0, margin); err != nil {

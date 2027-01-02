@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/media/subtitle"
 ```
 
-Package subtitle reads subtitles and gives them as timed cues: SubRip (.srt), WebVTT (.vtt) and Advanced SubStation (.ass, .ssa), as files and as tracks of video files. It draws nothing: a program shows the cues that are due over its picture.
+Package subtitle reads subtitles and gives them as timed cues: SubRip (.srt), WebVTT (.vtt) and Advanced SubStation (.ass, .ssa), as files and as tracks of video files, and the captions and teletext of television. It draws nothing: a program shows the cues that are due over its picture.
 
 Parse reads a subtitle file:
 
@@ -56,6 +56,21 @@ for _, s := range list {
 
 Of DVB subtitles (ETSI EN 300 743), those made of character codes and the alternative color tables of ultra high definition are left out.
 
+Television has two more kinds of text. Closed captions, CEA\-608 and CEA\-708, are inside the pictures of North American broadcasts and DVDs (MPEG\-2, H.264, H.265) or in caption tracks of MP4 files; a CaptionDecoder reads them. Teletext subtitles (ETSI EN 300 706), as European broadcasts have them, are tracks of transport streams; a TeletextDecoder reads them. Both give a TextScreen each time the words on the screen change:
+
+```
+d, err := subtitle.NewTeletextDecoder(track)
+...
+screens, err := d.Decode(packet)
+for _, s := range screens {
+	show(s.Start, s.Cues) // until the next one
+}
+```
+
+Arabic teletext sends shaped letters; they are given as plain letters, in the order of reading, for the renderer to shape. The block graphics of teletext are not shown, captions carried the older SCTE 20 way are not read, and AVI files do not say when a picture is shown, so their captions can come out of order.
+
+Teletext is from the 1970s, CEA\-608 from the 1980s and CEA\-708 from the 1990s, all longer ago than a patent lasts, and a search in January 2027 found no licence that is asked for reading them.
+
 Files are hostile input: ReadOptions bounds what one may take.
 
 ### Status
@@ -67,6 +82,15 @@ Experimental: new in 1.3.
 - [Constants](<#constants>)
 - [Variables](<#variables>)
 - [type Align](<#Align>)
+- [type CaptionChannel](<#CaptionChannel>)
+  - [func CaptionService(n int) CaptionChannel](<#CaptionService>)
+  - [func (c CaptionChannel) String() string](<#CaptionChannel.String>)
+- [type CaptionDecoder](<#CaptionDecoder>)
+  - [func NewCaptionDecoder(t media.Track) (\*CaptionDecoder, error)](<#NewCaptionDecoder>)
+  - [func (d \*CaptionDecoder) Channels() []CaptionChannel](<#CaptionDecoder.Channels>)
+  - [func (d \*CaptionDecoder) Decode(p media.Packet) ([]TextScreen, error)](<#CaptionDecoder.Decode>)
+  - [func (d \*CaptionDecoder) Flush() []TextScreen](<#CaptionDecoder.Flush>)
+  - [func (d \*CaptionDecoder) Reset()](<#CaptionDecoder.Reset>)
 - [type Cue](<#Cue>)
 - [type Decoder](<#Decoder>)
   - [func NewDecoder(t media.Track) (\*Decoder, error)](<#NewDecoder>)
@@ -95,6 +119,12 @@ Experimental: new in 1.3.
   - [func Find(fsys fs.FS, video string) ([]Sidecar, error)](<#Find>)
   - [func (s Sidecar) Load(fsys fs.FS, opt \*ReadOptions) ([]Loaded, error)](<#Sidecar.Load>)
 - [type Style](<#Style>)
+- [type TeletextDecoder](<#TeletextDecoder>)
+  - [func NewTeletextDecoder(t media.Track) (\*TeletextDecoder, error)](<#NewTeletextDecoder>)
+  - [func (d \*TeletextDecoder) Decode(p media.Packet) ([]TextScreen, error)](<#TeletextDecoder.Decode>)
+  - [func (d \*TeletextDecoder) Page() int](<#TeletextDecoder.Page>)
+  - [func (d \*TeletextDecoder) Reset()](<#TeletextDecoder.Reset>)
+- [type TextScreen](<#TextScreen>)
 - [type VobSub](<#VobSub>)
   - [func OpenVobSub(idx io.Reader, sub io.ReaderAt) (\*VobSub, error)](<#OpenVobSub>)
   - [func (v \*VobSub) Screen(stream, i int) (Screen, error)](<#VobSub.Screen>)
@@ -151,6 +181,177 @@ const (
     TopRight
 )
 ```
+
+<a name="CaptionChannel"></a>
+## type CaptionChannel
+
+CaptionChannel names one of the captions that a picture track carries: CC1 to CC4 of CEA\-608, or a service of CEA\-708, which CaptionService makes. Most broadcasts in North America have CC1 and service 1 with the same words.
+
+Experimental: new in 1.5.
+
+```go
+type CaptionChannel uint8
+```
+
+<a name="CC1"></a>The channels of CEA\-608.
+
+Experimental: new in 1.5.
+
+```go
+const (
+    CC1 CaptionChannel = iota + 1
+    CC2
+    CC3
+    CC4
+)
+```
+
+<a name="CaptionService"></a>
+### func CaptionService
+
+```go
+func CaptionService(n int) CaptionChannel
+```
+
+CaptionService returns the channel of a CEA\-708 service, 1 to 63.
+
+Experimental: new in 1.5.
+
+<a name="CaptionChannel.String"></a>
+### func (CaptionChannel) String
+
+```go
+func (c CaptionChannel) String() string
+```
+
+String returns "CC1" to "CC4" or "Service 1" and so on.
+
+<a name="CaptionDecoder"></a>
+## type CaptionDecoder
+
+CaptionDecoder reads closed captions, CEA\-608 and CEA\-708, from the packets of a picture track or of a caption track.
+
+```
+d, err := subtitle.NewCaptionDecoder(video)
+...
+for _, p := range packets { // of the video, in the file's order
+	screens, err := d.Decode(p)
+	for _, s := range screens {
+		if s.Channel == subtitle.CC1 {
+			show(s.Start, s.Cues)
+		}
+	}
+}
+screens := d.Flush()
+```
+
+Captions that are typed on the screen word by word (roll\-up and paint\-on) give a TextScreen for every word.
+
+Experimental: new in 1.5.
+
+```go
+type CaptionDecoder struct {
+    // contains filtered or unexported fields
+}
+```
+
+<details><summary>Example</summary>
+<p>
+
+Read closed captions. The track is usually the file's video track, and the packets come from a container reader; here it is a caption track of an MP4 file with one sample.
+
+```go
+package main
+
+import (
+	"fmt"
+	"time"
+
+	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/subtitle"
+)
+
+func main() {
+	track := media.Track{ID: 2, Kind: media.KindSubtitle, Codec: media.CodecCEA608, Timescale: 1000}
+	d, err := subtitle.NewCaptionDecoder(track)
+	if err != nil {
+		panic(err)
+	}
+	// Resume loading, the bottom row, "Hi", show it.
+	sample := []byte("\x00\x00\x00\x10cdat\x14\x20\x14\x70Hi\x14\x2f")
+	screens, err := d.Decode(media.Packet{Track: 2, PTS: 5000, Data: sample})
+	if err != nil {
+		panic(err)
+	}
+	for _, s := range append(screens, d.Flush()...) {
+		for _, c := range s.Cues {
+			fmt.Println(s.Channel, s.Start.Round(time.Millisecond), c.Text)
+		}
+	}
+}
+```
+
+#### Output
+
+```
+CC1 5.1s Hi
+```
+
+</p>
+</details>
+
+<a name="NewCaptionDecoder"></a>
+### func NewCaptionDecoder
+
+```go
+func NewCaptionDecoder(t media.Track) (*CaptionDecoder, error)
+```
+
+NewCaptionDecoder returns a CaptionDecoder for a track of video in codec "mpeg1", "mpeg2", "h264" or "h265", or for a caption track of codec "eia\_608" or "eia\_708". For other codecs the error matches media.ErrUnsupported.
+
+A video track may have no captions; then Decode never gives a TextScreen.
+
+Experimental: new in 1.5.
+
+<a name="CaptionDecoder.Channels"></a>
+### func (\*CaptionDecoder) Channels
+
+```go
+func (d *CaptionDecoder) Channels() []CaptionChannel
+```
+
+Channels returns the channels that have shown something, in the order in which they first did.
+
+<a name="CaptionDecoder.Decode"></a>
+### func (\*CaptionDecoder) Decode
+
+```go
+func (d *CaptionDecoder) Decode(p media.Packet) ([]TextScreen, error)
+```
+
+Decode takes the next packet of the track, in the order of the file, and returns the screens that are now complete. Pictures come in the order in which they are decoded and their captions belong to the order in which they are shown, so a screen comes with a packet that is shown most of a second after the one that made it; Flush gives those that still wait. A packet far from the one before is taken for a seek.
+
+Experimental: new in 1.5.
+
+<a name="CaptionDecoder.Flush"></a>
+### func (\*CaptionDecoder) Flush
+
+```go
+func (d *CaptionDecoder) Flush() []TextScreen
+```
+
+Flush returns the screens of what still waits, at the end of the track.
+
+Experimental: new in 1.5.
+
+<a name="CaptionDecoder.Reset"></a>
+### func (\*CaptionDecoder) Reset
+
+```go
+func (d *CaptionDecoder) Reset()
+```
+
+Reset forgets what was taken from earlier packets. Call it after a seek.
 
 <a name="Cue"></a>
 ## type Cue
@@ -624,6 +825,80 @@ type Style struct {
 
     Font string  // family name
     Size float64 // height of a line of the font, as a fraction of the picture's height
+}
+```
+
+<a name="TeletextDecoder"></a>
+## type TeletextDecoder
+
+TeletextDecoder reads the subtitles of one teletext page from the packets of a teletext track, as media/mpegts gives them: one track for each page that the stream says carries subtitles.
+
+Experimental: new in 1.5.
+
+```go
+type TeletextDecoder struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewTeletextDecoder"></a>
+### func NewTeletextDecoder
+
+```go
+func NewTeletextDecoder(t media.Track) (*TeletextDecoder, error)
+```
+
+NewTeletextDecoder returns a TeletextDecoder for a track of codec "dvb\_teletext". CodecPrivate names the page as media/mpegts sets it; without it, the decoder takes the first page that says that it has subtitles. For other codecs the error matches media.ErrUnsupported.
+
+Experimental: new in 1.5.
+
+<a name="TeletextDecoder.Decode"></a>
+### func (\*TeletextDecoder) Decode
+
+```go
+func (d *TeletextDecoder) Decode(p media.Packet) ([]TextScreen, error)
+```
+
+Decode takes the next packet of the track and returns the screens that it completes: none, or one.
+
+Experimental: new in 1.5.
+
+<a name="TeletextDecoder.Page"></a>
+### func (\*TeletextDecoder) Page
+
+```go
+func (d *TeletextDecoder) Page() int
+```
+
+Page returns the number of the page that is read, as viewers know it, such as 888, or 0 when none is known yet.
+
+Experimental: new in 1.5.
+
+<a name="TeletextDecoder.Reset"></a>
+### func (\*TeletextDecoder) Reset
+
+```go
+func (d *TeletextDecoder) Reset()
+```
+
+Reset forgets what was taken from earlier packets. Call it after a seek.
+
+<a name="TextScreen"></a>
+## type TextScreen
+
+TextScreen is what closed captions or teletext subtitles show from a time on. It takes the place of the TextScreen before it of the same Channel.
+
+Experimental: new in 1.5.
+
+```go
+type TextScreen struct {
+    // Channel says which captions these are; 0 for teletext.
+    Channel CaptionChannel
+    Start   time.Duration
+    // Cues is what to show; none clears the screen. They begin at Start and
+    // end 16 seconds later, when a receiver gives up on captions that
+    // nothing has taken away; end them at the Start of the next TextScreen.
+    Cues []Cue
 }
 ```
 

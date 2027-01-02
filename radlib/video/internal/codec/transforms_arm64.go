@@ -12,6 +12,12 @@ func mpeg2RowsNEON(dst, src *int32)
 func mpeg2ColumnsNEON(dst, src *int32)
 
 //go:noescape
+func theoraRowsNEON(dst, src *int32)
+
+//go:noescape
+func theoraColumnsNEON(dst, src *int32)
+
+//go:noescape
 func transpose4NEON(dst, src *int32, stride int)
 
 //go:noescape
@@ -23,10 +29,12 @@ func addBytesNEON(dst *byte, ds int, src *int32)
 //go:noescape
 func putBytesNEON(dst *byte, ds int, src *int32)
 
-// The transforms of MPEG-2.
+// The transforms of MPEG-2 and of Theora.
 var (
-	MPEG2Rows    = Transform(mpeg2RowsNEON)
-	MPEG2Columns = Transform(mpeg2ColumnsNEON)
+	MPEG2Rows     = Transform(mpeg2RowsNEON)
+	MPEG2Columns  = Transform(mpeg2ColumnsNEON)
+	TheoraRows    = Transform(theoraRowsNEON)
+	TheoraColumns = Transform(theoraColumnsNEON)
 )
 
 func addSamples(dst *uint16, ds int, src *int32, n, rnd, shift, hi int) {

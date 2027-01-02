@@ -390,6 +390,39 @@ MacApp: build.MacAppOptions{Sign: build.CodeSign(&build.CodeSignOptions{
 })},
 ```
 
+<details><summary>Example (Sandbox)</summary>
+<p>
+
+A Mac app for the App Sandbox ships the helper that radui/gfx/gpu runs the graphics driver in, signed to inherit the app's sandbox.
+
+```go
+package main
+
+import (
+	"git.radon.win/radon/radgo/radlib/app/build"
+	"git.radon.win/radon/radgo/radlib/app/pack"
+)
+
+func main() {
+	b := build.New(nil)
+	b.App(&build.AppSpec{
+		App: pack.App{ID: "org.example.Pad", Name: "Pad"},
+		Programs: []build.Program{
+			{Name: "gpuhelper", Main: "git.radon.win/radon/radgo/radui/gfx/gpu/gpuhelper", OS: "darwin"},
+		},
+		MacApp: build.MacAppOptions{Sign: build.CodeSign(&build.CodeSignOptions{
+			Identity:     "-",                // ad hoc; a real app names its certificate
+			Entitlements: "app.entitlements", // with com.apple.security.app-sandbox
+			Inherit:      "gpuhelper",
+		})},
+	})
+	b.Main()
+}
+```
+
+</p>
+</details>
+
 <a name="DefaultAppImageRuntimeURL"></a>
 ## func [DefaultAppImageRuntimeURL](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L37>)
 
@@ -409,7 +442,7 @@ func DefaultFlatpakRuntimeRepo() string
 DefaultFlatpakRuntimeRepo is the repository a .flatpak file names for getting its runtime: Flathub's. A later version of this package may name another.
 
 <a name="DefaultFlatpakRuntimeVersion"></a>
-## func [DefaultFlatpakRuntimeVersion](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L513>)
+## func [DefaultFlatpakRuntimeVersion](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L516>)
 
 ```go
 func DefaultFlatpakRuntimeVersion() string
@@ -418,7 +451,7 @@ func DefaultFlatpakRuntimeVersion() string
 DefaultFlatpakRuntimeVersion is the org.freedesktop.Platform version [Builder.Flatpak](<#Builder.Flatpak>) uses when FlatpakOptions names no runtime. A later version of this package may name a newer one; set RuntimeVersion to stay on one.
 
 <a name="AppImageFromDirOptions"></a>
-## type [AppImageFromDirOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L958-L969>)
+## type [AppImageFromDirOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L961-L972>)
 
 AppImageFromDirOptions configure [Builder.AppImageFromDir](<#Builder.AppImageFromDir>). The zero value makes an image for this machine's architecture with the pinned runtime.
 
@@ -440,7 +473,7 @@ type AppImageFromDirOptions struct {
 ```
 
 <a name="AppImageOptions"></a>
-## type [AppImageOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L212-L242>)
+## type [AppImageOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L215-L245>)
 
 AppImageOptions configure [Builder.AppImage](<#Builder.AppImage>). The zero value uses the app's icons and downloads the pinned runtime once into the cache.
 
@@ -611,7 +644,7 @@ type AppSteps struct {
 ```
 
 <a name="ArchiveOptions"></a>
-## type [ArchiveOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L680-L702>)
+## type [ArchiveOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L683-L705>)
 
 ArchiveOptions configure [Builder.Archive](<#Builder.Archive>). The zero value archives the bare binaries, named with [Builder.Version](<#Builder.Version>) and stamped with [Builder.SourceDate](<#Builder.SourceDate>).
 
@@ -727,7 +760,7 @@ func main() {
 </details>
 
 <a name="Builder.AppImage"></a>
-### func (\*Builder) [AppImage](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L260>)
+### func (\*Builder) [AppImage](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L263>)
 
 ```go
 func (b *Builder) AppImage(name string, exe *Step, app *pack.App, opt *AppImageOptions) *Step
@@ -738,7 +771,7 @@ AppImage adds a step that writes an AppImage of exe for each Linux target it is 
 An AppImage installs no desktop entry, so on Wayland the program should set its own window icon (radui's Window.SetIcon), or the compositor shows a generic one.
 
 <a name="Builder.AppImageFromDir"></a>
-### func (\*Builder) [AppImageFromDir](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L988>)
+### func (\*Builder) [AppImageFromDir](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L991>)
 
 ```go
 func (b *Builder) AppImageFromDir(name, dir string, app *pack.App, opt *AppImageFromDirOptions) *Step
@@ -757,7 +790,7 @@ It panics like [Builder.Step](<#Builder.Step>).
 Experimental: new in 1.4.
 
 <a name="Builder.Archive"></a>
-### func (\*Builder) [Archive](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L710>)
+### func (\*Builder) [Archive](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L713>)
 
 ```go
 func (b *Builder) Archive(name string, exe *Step, opt *ArchiveOptions) *Step
@@ -838,7 +871,7 @@ func (b *Builder) Exe(name, pkg string, opt *ExeOptions) *Step
 Exe adds a step named name that builds the main package pkg (an import path or a "./" path relative to the project root) with go build, once per target, all at once, with CGO\_ENABLED=0. Each binary is written to OutDir/bin/OS\-ARCH/BASE, where BASE is the last element of name (with ".exe" for Windows); [Step.Binary](<#Step.Binary>) returns the path. Packaging steps use that base name for the program inside the package. The go command caches compiling, so the step always runs and is quick when nothing changed. It panics like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.Flatpak"></a>
-### func (\*Builder) [Flatpak](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L525>)
+### func (\*Builder) [Flatpak](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L528>)
 
 ```go
 func (b *Builder) Flatpak(name string, exe *Step, app *pack.App, opt *FlatpakOptions) *Step
@@ -959,7 +992,7 @@ The program's own module, the one its main package is in, is treated the same, e
 The step fails if a module outside the program's module and its go.work has no license file at its root (LICENSE, LICENCE, COPYING, UNLICENSE, OFL or a file in LICENSES; a NOTICE alone is not one) and none in LicensesOptions.ModuleFiles. It always runs, and replaces the whole folder; it refuses to replace a folder that has files but no LICENSE\-Go, because it did not write it. It depends on the exe steps. It panics if there is no exe step, if one was not made by Exe, if name or a name in Extra leaves its folder, and like [Builder.Step](<#Builder.Step>).
 
 <a name="Builder.MacApp"></a>
-### func (\*Builder) [MacApp](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L594>)
+### func (\*Builder) [MacApp](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L597>)
 
 ```go
 func (b *Builder) MacApp(name string, exe *Step, app *pack.App, opt *MacAppOptions) *Step
@@ -1358,7 +1391,7 @@ type FlatpakManifestOptions struct {
 ```
 
 <a name="FlatpakOptions"></a>
-## type [FlatpakOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L484-L507>)
+## type [FlatpakOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L487-L510>)
 
 FlatpakOptions configure [Builder.Flatpak](<#Builder.Flatpak>). The zero value packages the linux/amd64 build with DefaultFlatpakRuntimeVersion and pack's default permissions.
 
@@ -1503,7 +1536,7 @@ type LicensesOptions struct {
 ```
 
 <a name="MacAppOptions"></a>
-## type [MacAppOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L567-L583>)
+## type [MacAppOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/app/build/pack.go#L570-L586>)
 
 MacAppOptions configure [Builder.MacApp](<#Builder.MacApp>). The zero value uses the app's icons.
 

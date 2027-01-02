@@ -109,7 +109,7 @@ short quick start; `go doc` on it is the reference.
 
 ## Packages
 
-**Stable and experimental.** The Experimental packages are `platform/darwin`, `platform/wayland/staging`, `gfx/effect`, `widget/videoview` and `widget/playerview` (new in 1.3), `widget/effectview` (new in 1.4) and, all new in 0.3, `widget/chart`, `widget/dock`, `widget/emojipicker`, `widget/inspect`, `widget/lspedit`, `widget/print`, `widget/terminal`, `widget/terminal/keymap` (new in 0.7), `widget/tray` and `widget/updateprompt`: they are outside the compatibility promise. Experimental packages may change in any release and graduate one at a time in a minor release (see [API.md](../API.md), "Stability and experimental packages"). Every other package is **Stable**: from 1.0.0 it changes only in compatible ways until the next breaking release. "Experimental" for a platform in the table below means its behaviour there is unverified, not that the API may change.
+**Stable and experimental.** The Experimental packages are `platform/darwin`, `platform/wayland/staging`, `gfx/effect`, `widget/videoview` and `widget/playerview` (new in 1.3), `widget/effectview` and `gfx/gpu/gpuhelper` (new in 1.4) and, all new in 0.3, `widget/chart`, `widget/dock`, `widget/emojipicker`, `widget/inspect`, `widget/lspedit`, `widget/print`, `widget/terminal`, `widget/terminal/keymap` (new in 0.7), `widget/tray` and `widget/updateprompt`: they are outside the compatibility promise. Experimental packages may change in any release and graduate one at a time in a minor release (see [API.md](../API.md), "Stability and experimental packages"). Every other package is **Stable**: from 1.0.0 it changes only in compatible ways until the next breaking release. "Experimental" for a platform in the table below means its behaviour there is unverified, not that the API may change.
 
 | Package | Status | What it is |
 |---|---|---|
@@ -350,6 +350,10 @@ err := widget.RunApp(ctx, &widget.AppOptions{
 })
 ```
 
+A window's content reaches its edges, so that toolbars, lists and
+editors sit flush; give the rest room with `WithPadding`, as above, or
+wrap a widget in `widget.Padded(widget.Pad(16), w)`.
+
 `widget.MustTheme(widget.Dark)` is `NewTheme` for apps that cannot run
 without the system UI font: it panics with the error instead.
 
@@ -413,6 +417,12 @@ cal.PaintDay = func(p *widget.Painter, cell gfx.Rect, day time.Time, s widget.Da
 	}
 }
 ```
+
+`DateField` is a date that is typed as well, in the locale's order of
+numbers, with the same calendar behind a button. `Card` is a titled box,
+`DocTabs` a tab bar that holds its pages and opens more with "+",
+`Tabs.Side` puts tabs under or beside their pages, and a `Desk` holds
+windows inside a window, to move, resize and maximize.
 
 `ColorPicker` edits a colour with a saturation and brightness square,
 hue and opacity sliders, a field that takes any CSS colour, and optional

@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/media/aiff"
 
 Package aiff reads AIFF and AIFF\-C audio files (.aif, .aiff, .aifc), the format of Apple's computers that is like WAVE with the bytes the other way round.
 
-Reader decodes PCM of 8, 16, 24 and 32 bits, big\-endian as in AIFF or little\-endian ("sowt"), floating point of 32 and 64 bits ("fl32", "fl64"), A\-law and mu\-law. It is an audio.Decoder and an audio.IntSource of package media/audio, so everything that takes an audio.Source can play or convert it. Of the other chunks it uses the channel layout; names, markers, loops and ID3 tags are skipped. There is no writer.
+Reader decodes PCM of 8, 16, 24 and 32 bits, big\-endian as in AIFF or little\-endian ("sowt"), floating point of 32 and 64 bits ("fl32", "fl64"), A\-law, mu\-law and Apple's IMA ADPCM ("ima4"). It is an audio.Decoder and an audio.IntSource of package media/audio, so everything that takes an audio.Source can play or convert it. Of the other chunks it uses the channel layout; names, markers, loops and ID3 tags are skipped. There is no writer.
 
 ### Quick start
 

@@ -4,6 +4,8 @@ import (
 	"math"
 	"time"
 
+	"git.radon.win/radon/radgo/radlib/intl/number"
+
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -17,8 +19,18 @@ import (
 // raises the value; Up and Page Up always raise it. Pin a slider that
 // stands for time going by, such as a media position, to DirLTR with
 // SetDirection: those are not mirrored on any platform.
+//
+// With Axis set to Vertical the slider stands upright, Min at the bottom
+// in either direction, as the sliders of an equalizer or a volume mixer.
+// The keys are the same. Give it room along its length: a Row stretches
+// it to the row's height.
 type Slider struct {
 	Base
+	// Axis is the way the track runs: Horizontal, the zero value, or
+	// Vertical.
+	//
+	// Experimental: new in 1.5, may change in a minor release.
+	Axis Axis
 	// Min and Max are the ends of the range (Max may be below Min).
 	// SetValue clamps to them; changing them does not move the value
 	// until it is next set.
@@ -37,7 +49,7 @@ type Slider struct {
 	bound    bindSlot[float64] // BindValue
 }
 
-// NewSlider returns a horizontal slider.
+// NewSlider returns a horizontal slider; set Axis for an upright one.
 func NewSlider(lo, hi, v float64, onChange func(float64)) *Slider {
 	s := &Slider{Min: lo, Max: hi, OnChange: onChange}
 	s.value = s.clampValue(v)
@@ -95,7 +107,11 @@ const knobR = 8
 
 // Measure returns the size the Slider wants within c (Widget).
 func (s *Slider) Measure(c Constraints) Size {
-	return c.Clamp(Size{max(c.MinW, 120), s.Theme().ControlHeight - 6})
+	across := s.Theme().ControlHeight - 6
+	if s.Axis == Vertical {
+		return c.Clamp(Size{across, max(c.MinH, 120)})
+	}
+	return c.Clamp(Size{max(c.MinW, 120), across})
 }
 
 func (s *Slider) frac() float64 {
@@ -113,22 +129,45 @@ func (s *Slider) knobX() float64 {
 	return x
 }
 
+// knobPos is the knob's place along the track, in widget coordinates: x,
+// or, upright, y.
+func (s *Slider) knobPos() float64 {
+	if s.Axis == Vertical {
+		return s.rect.H - knobR - s.frac()*(s.rect.H-2*knobR)
+	}
+	return s.knobX()
+}
+
+// along is p's coordinate along the track.
+func (s *Slider) along(p gfx.Point) float64 {
+	if s.Axis == Vertical {
+		return p.Y
+	}
+	return p.X
+}
+
 // Overflows reports that the Slider draws outside its rectangle (Overflower).
 func (s *Slider) Overflows() bool { return true }
 
 // Paint draws the Slider (Widget).
 func (s *Slider) Paint(p *Painter) {
 	t := p.Theme
-	cy := s.rect.H / 2
+	kx, cy := s.knobX(), s.rect.H/2
 	track := gfx.Rect{X: knobR, Y: cy - 2, W: s.rect.W - 2*knobR, H: 4}
+	if s.Axis == Vertical {
+		kx, cy = s.rect.W/2, s.knobPos()
+		track = gfx.Rect{X: kx - 2, Y: knobR, W: 4, H: s.rect.H - 2*knobR}
+	}
 	p.FillRound(track, 2, t.BorderStrong)
 	accent := t.Accent
 	if s.Disabled() {
 		accent = Mix(t.Accent, t.Window, 0.55)
 	}
-	kx := s.knobX()
 	fill := gfx.Rect{X: track.X, Y: track.Y, W: kx - track.X, H: 4} // from Min to the knob
-	if s.rtl() {
+	switch {
+	case s.Axis == Vertical:
+		fill = gfx.Rect{X: track.X, Y: cy, W: 4, H: track.Y + track.H - cy}
+	case s.rtl():
 		fill = gfx.Rect{X: kx, Y: track.Y, W: track.X + track.W - kx, H: 4}
 	}
 	p.FillRound(fill, 2, accent)
@@ -143,13 +182,17 @@ func (s *Slider) Paint(p *Painter) {
 	}
 }
 
+// valueAt is the value at x along the track (see along).
 func (s *Slider) valueAt(x float64) float64 {
 	w := s.rect.W - 2*knobR
+	if s.Axis == Vertical {
+		w = s.rect.H - 2*knobR
+	}
 	if w <= 0 {
 		return s.Min
 	}
 	f := clamp((x-knobR)/w, 0, 1)
-	if s.rtl() {
+	if s.Axis == Vertical || s.rtl() {
 		f = 1 - f
 	}
 	return s.Min + f*(s.Max-s.Min)
@@ -164,17 +207,17 @@ func (s *Slider) Event(e Event) bool {
 			if e.Button != window.ButtonLeft {
 				return false
 			}
-			kx := s.knobX()
-			if math.Abs(e.Pos.X-kx) <= knobR {
-				s.dragOff = e.Pos.X - kx // grab the knob where it was hit
+			x, kx := s.along(e.Pos), s.knobPos()
+			if math.Abs(x-kx) <= knobR {
+				s.dragOff = x - kx // grab the knob where it was hit
 			} else {
 				s.dragOff = 0
-				s.change(s.valueAt(e.Pos.X))
+				s.change(s.valueAt(x))
 			}
 			return true
 		case PointerMove:
 			if s.pressed {
-				s.change(s.valueAt(e.Pos.X - s.dragOff))
+				s.change(s.valueAt(s.along(e.Pos) - s.dragOff))
 				return true
 			}
 		case PointerUp:
@@ -243,11 +286,22 @@ func (s *Slider) keyStep() float64 {
 	return (s.Max - s.Min) / 100
 }
 
-// ProgressBar shows how much of a task is done. The zero ProgressBar
-// is usable and shows 0. In a right-to-left layout (Base.Direction) it
-// fills from the right.
+// ProgressBar shows how much of a task is done. Where that is not
+// known, a negative value (NewProgressBar(0), then SetValue(-1)) makes
+// it indeterminate: a moving mark. The zero ProgressBar is usable and
+// shows 0. In a right-to-left layout (Base.Direction) it fills from the
+// right. ShowPercent writes the share done after it.
 type ProgressBar struct {
 	Base
+	// ShowPercent writes the share done, as "40%" in the locale's way,
+	// after the bar; an indeterminate bar shows none. Set it before the
+	// bar is shown, or call Relayout after.
+	//
+	// Experimental: new in 1.5, may change in a minor release.
+	ShowPercent bool
+	pct         *number.Formatter
+	pctTag      string
+
 	value    float64 // 0..1, or negative for indeterminate
 	phase    float64
 	stop     func() // the running animation
@@ -309,14 +363,52 @@ func (b *ProgressBar) animate() {
 
 // Measure returns the size the ProgressBar wants within c (Widget).
 func (b *ProgressBar) Measure(c Constraints) Size {
-	return c.Clamp(Size{max(c.MinW, 120), 6})
+	h := 6.0
+	if t := b.Theme(); b.ShowPercent && t != nil {
+		h = t.Body().Metrics().LineHeight()
+	}
+	return c.Clamp(Size{max(c.MinW, 120), h})
+}
+
+// percent writes v, a share of 1, in whole percent, never rounded up:
+// "100%" means done.
+func (b *ProgressBar) percent(v float64) string {
+	tag := resolveLocale("", b.Root(), "LC_NUMERIC").String()
+	if b.pct == nil || b.pctTag != tag {
+		f, err := number.New(tag, number.Options{Style: "percent"})
+		if err != nil {
+			f, _ = number.New("en", number.Options{Style: "percent"})
+		}
+		b.pct, b.pctTag = f, tag
+	}
+	return b.pct.Format(math.Floor(v*100+1e-7) / 100)
 }
 
 // Paint draws the ProgressBar (Widget).
 func (b *ProgressBar) Paint(p *Painter) {
 	t := p.Theme
 	r := b.Bounds()
+	whole := r
 	r.Y, r.H = (r.H-6)/2, 6
+	if b.ShowPercent {
+		// The room of "100%" at the end, kept while indeterminate too,
+		// so the bar does not change length.
+		face := t.Body()
+		tw := min(face.Advance(b.percent(1)), whole.W)
+		r.W = max(0, r.W-tw-8)
+		box := gfx.Rect{X: whole.W - tw, W: tw}
+		if b.rtl() {
+			r, box = mirrorX(r, whole.W), mirrorX(box, whole.W)
+		}
+		if b.value >= 0 {
+			s := b.percent(b.value)
+			x := box.X + box.W - face.Advance(s) // numbers end in line
+			if b.rtl() {
+				x = box.X
+			}
+			p.DrawText(face, s, x, (whole.H-face.Metrics().LineHeight())/2, t.TextMuted)
+		}
+	}
 	p.FillRound(r, 3, t.Border)
 	// Right to left the bar fills from the right.
 	mx := func(g gfx.Rect) gfx.Rect {

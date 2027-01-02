@@ -222,11 +222,10 @@ func setupRanges(rs []pageRange) []PageRange {
 func (p devPrefs) devmode() []byte {
 	b := make([]byte, devmodeSize)
 	le := binary.LittleEndian
-	name := utf16.Encode([]rune(p.printer))
-	if len(name) < devmodeDeviceNameChars {
-		for i, c := range name {
-			le.PutUint16(b[2*i:], c)
-		}
+	// dmDeviceName holds 31 characters and a NUL. A longer name is cut
+	// there, as printer drivers cut it; DEVNAMES carries the whole name.
+	for i, c := range cutUTF16(p.printer, devmodeDeviceNameChars-1) {
+		le.PutUint16(b[2*i:], c)
 	}
 	le.PutUint16(b[offDevmodeSpecVersion:], dmSpecVersion)
 	le.PutUint16(b[offDevmodeSize:], devmodeSize)
@@ -255,6 +254,19 @@ func (p devPrefs) devmode() []byte {
 	put(offDevmodePaperLength, p.paperL, dmPaperLengthField)
 	le.PutUint32(b[offDevmodeFields:], fields)
 	return b
+}
+
+// cutUTF16 is s in UTF-16, cut to at most n units and never through a
+// surrogate pair.
+func cutUTF16(s string, n int) []uint16 {
+	u := utf16.Encode([]rune(s))
+	if len(u) <= n {
+		return u
+	}
+	if n > 0 && u[n-1] >= 0xD800 && u[n-1] < 0xDC00 {
+		n--
+	}
+	return u[:n]
 }
 
 // parseDevmode reads the fields devmode writes from a DEVMODEW the

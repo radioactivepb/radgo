@@ -39,6 +39,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/internal/errs"
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/internal/webget"
 	"git.radon.win/radon/radgo/radlib/net/retry"
 )
 
@@ -137,7 +138,7 @@ func Open(ctx context.Context, rawURL string, opt *Options) (*Reader, error) {
 		o.IdleTimeout = DefaultIdleTimeout
 	}
 	r := &Reader{
-		c:          client{http: o.Client, header: o.Header, retry: o.Retry, idle: o.IdleTimeout},
+		c:          client{webget.Client{HTTP: o.Client, Header: o.Header, Retry: o.Retry, Idle: o.IdleTimeout}},
 		maxSegment: o.MaxSegment,
 		chosen:     -1,
 		keys:       map[string][]byte{},

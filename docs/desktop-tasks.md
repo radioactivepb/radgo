@@ -54,6 +54,7 @@ Start with [widget.RunApp](../radui/widget/README.md#RunApp): it opens a window,
 | Have a command in a menu, a toolbar and on a shortcut | [Action](../radui/widget/README.md#Action), with `Root.AddActions`. Write shortcuts with `Primary`: Command on macOS, Control elsewhere. |
 | Find any command by typing | [CommandPalette](../radui/widget/README.md#CommandPalette) |
 | Ask, tell, or show a dialog | `Alert`, `Confirm`, `Prompt` and `ShowDialog` of [Root](../radui/widget/README.md#Root) |
+| Open a web link, or a file in the user's program | `Open` of [sys/assoc](../radlib/sys/assoc/README.md), for instance from `RichText.OnLink` |
 | Keep to one running copy | `SingleInstance` of [AppOptions](../radui/widget/README.md#AppOptions) |
 | Show an icon in the tray, or a notification | [widget/tray](../radui/widget/tray/README.md), [sys/notify](../radlib/sys/notify/README.md) |
 | Print | [widget/print](../radui/widget/print/README.md) |

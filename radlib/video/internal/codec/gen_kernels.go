@@ -574,7 +574,7 @@ func write(name, text string) {
 		}
 		text = string(b)
 	}
-	if err := os.WriteFile(name, []byte(text), 0o666); err != nil {
+	if err := os.WriteFile(out(name), []byte(text), 0o666); err != nil {
 		panic(err)
 	}
 }

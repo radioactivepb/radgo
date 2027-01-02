@@ -329,7 +329,6 @@ func writeItx16(amd, arm *strings.Builder) (bound float64) {
 				i.compile(list)
 				c.ret()
 				bound = max(bound, i.bound)
-				fmt.Printf("%s from %d: %.3f\n", t.name, used, i.bound)
 			})
 		}
 	}

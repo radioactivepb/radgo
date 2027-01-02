@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // fdSelectBytes builds an FDSelect in format 3 or 4, without its format
@@ -203,7 +205,8 @@ func oldFDSelectLookup(format int, fdsel data, g int) int {
 func TestFDSelectRawBytesMatchOld(t *testing.T) {
 	rng := rand.New(rand.NewSource(198))
 	iters := 10000
-	if testing.Short() {
+	// One goroutine: the race detector has nothing to find in more of them.
+	if testing.Short() || testutil.RaceEnabled {
 		iters = 2000
 	}
 	gs := []int{-1, 0, 1, 2, 3, 5, 8, 13, 100, 255, 256, 65535, 1 << 20, 1<<31 - 1}

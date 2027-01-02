@@ -132,6 +132,11 @@ const PointerScrollEnd PointerKind
 const PointerUp PointerKind
 const QuitAfterLastWindow LastWindowPolicy
 const Regular FontStyle
+const RepeatForever = -1  (experimental)
+const TabsBottom TabSide  (experimental)
+const TabsEnd TabSide  (experimental)
+const TabsStart TabSide  (experimental)
+const TabsTop TabSide  (experimental)
 const TypeBody TypeRole
 const TypeCaption TypeRole
 const TypeCode TypeRole
@@ -157,6 +162,7 @@ func ActionCommands(actions ...*Action) []Command
 func B(s string) Span
 func Bind[T any](v *Value[T], apply func(T)) (edited func(T), unbind func())
 func CalendarIcon(p *Painter, r gfx.Rect, c gfx.Color)
+func Centered(w Widget) *Stack  (experimental)
 func Code(s string) Span
 func Column(children ...Widget) *Flex
 func CombineStylers(stylers ...TextStyler) TextStyler
@@ -196,6 +202,7 @@ func NewBanner(k BannerKind, text string) *Banner
 func NewBreadcrumb(segments ...string) *Breadcrumb
 func NewButton(label string, onClick func()) *Button
 func NewCalendar(sel time.Time, onChange func(day time.Time)) *Calendar
+func NewCard(title, subtitle string, body Widget) *Card  (experimental)
 func NewCheckbox(label string, onChange func(bool)) *Checkbox
 func NewChip(s string) *Chip
 func NewCodeEditor() *CodeEditor
@@ -204,12 +211,16 @@ func NewColorPicker(c gfx.Color, onChange func(c gfx.Color)) *ColorPicker
 func NewComboBox(items []string, onChange func(text string)) *ComboBox
 func NewCommandPalette(cmds []Command) *CommandPalette
 func NewCountBadge(n int) *Badge
+func NewDateField(sel time.Time, onChange func(day time.Time)) *DateField  (experimental)
 func NewDatePicker(sel time.Time, onChange func(day time.Time)) *DatePicker
+func NewDesk() *Desk  (experimental)
 func NewDialog(title string, body Widget) *Dialog
 func NewDialogRoot(app *window.App, theme *Theme) *Root
 func NewDiffView() *DiffView
+func NewDocTabs() *DocTabs  (experimental)
 func NewDocView(blocks ...Block) *DocView
 func NewDocumentController(r *Root, opt *DocumentOptions) *DocumentController
+func NewDrawing(width, height float64, draw func(p *Painter, r gfx.Rect)) *Drawing  (experimental)
 func NewDropdown(options []string, sel int, onChange func(int)) *Dropdown
 func NewDropdownOf[T comparable](options []Choice[T], sel T, onChange func(T)) *DropdownOf[T]
 func NewEmptyState(icon Icon, title, body string) *EmptyState
@@ -577,12 +588,23 @@ field Calendar.Today time.Time
 field Calendar.WeekNumbers bool
 type CanvasHost interface
 method CanvasHost.BeginFrame() window.FrameCanvas
+type Card struct  (experimental)
+func (c *Card) Access(ac *AccessContext)  (experimental)
+embedded Card.Flex Flex  (experimental)
+func (c *Card) Paint(p *Painter)  (experimental)
+func (c *Card) PaintOver(p *Painter)  (experimental)
+func (c *Card) SetSubtitle(s string)  (experimental)
+func (c *Card) SetTitle(s string)  (experimental)
+func (c *Card) Subtitle() string  (experimental)
+func (c *Card) Title() string  (experimental)
 type CheckState uint8
 type Checkbox struct
 func (c *Checkbox) BindChecked(v *Value[bool]) (unbind func())
 func (c *Checkbox) Checked() bool
 field Checkbox.OnChange func(checked bool)
 func (c *Checkbox) SetChecked(v bool)
+func (c *Checkbox) SetState(s CheckState)  (experimental)
+func (c *Checkbox) State() CheckState  (experimental)
 type Checker interface
 embedded Checker Widget
 method Checker.Check() error
@@ -841,6 +863,22 @@ type DataClipboarder interface
 method DataClipboarder.ClipboardData(mime string) ([]byte, bool)
 method DataClipboarder.ClipboardTypes() []string
 method DataClipboarder.SetClipboardData(data map[string][]byte) error
+type DateField struct  (experimental)
+func (d *DateField) Access(c *AccessContext)  (experimental)
+func (d *DateField) Arrange()  (experimental)
+func (d *DateField) Attached()  (experimental)
+embedded DateField.Base Base  (experimental)
+func (d *DateField) BindSelected(v *Value[time.Time]) (unbind func())  (experimental)
+func (d *DateField) Calendar() *Calendar  (experimental)
+func (d *DateField) Field() *TextField  (experimental)
+func (d *DateField) IsOpen() bool  (experimental)
+func (d *DateField) Measure(c Constraints) Size  (experimental)
+field DateField.OnChange func(day time.Time)  (experimental)
+func (d *DateField) Open()  (experimental)
+func (d *DateField) Selected() time.Time  (experimental)
+func (d *DateField) SetSelected(day time.Time)  (experimental)
+func (d *DateField) ThemeChanged()  (experimental)
+field DateField.Validate func(day time.Time) error  (experimental)
 type DatePicker struct
 func (d *DatePicker) Access(c *AccessContext)
 func (d *DatePicker) AccessRequest(key int, r a11y.Request) bool
@@ -867,6 +905,13 @@ field DayState.Outside bool
 field DayState.Selected bool
 field DayState.Today bool
 field DayState.Weekend bool
+type Desk struct  (experimental)
+func (d *Desk) Arrange()  (experimental)
+embedded Desk.Base Base  (experimental)
+func (d *Desk) Event(e Event) bool  (experimental)
+func (d *Desk) Measure(c Constraints) Size  (experimental)
+func (d *Desk) Open(title string, content Widget) *InnerWindow  (experimental)
+func (d *Desk) Windows() []*InnerWindow  (experimental)
 type Detacher interface
 method Detacher.Detached()
 type Dialog struct
@@ -930,6 +975,22 @@ field DiffView.TabWidth int
 func (d *DiffView) ThemeChanged()
 type Direction uint8
 func (d Direction) String() string
+type DocTabs struct  (experimental)
+func (d *DocTabs) Add(title string, page Widget) int  (experimental)
+func (d *DocTabs) Arrange()  (experimental)
+func (d *DocTabs) Bar() *TabBar  (experimental)
+embedded DocTabs.Base Base  (experimental)
+func (d *DocTabs) Event(e Event) bool  (experimental)
+func (d *DocTabs) Len() int  (experimental)
+func (d *DocTabs) Measure(c Constraints) Size  (experimental)
+field DocTabs.OnClose func(i int) bool  (experimental)
+field DocTabs.OnNew func() (title string, page Widget)  (experimental)
+field DocTabs.OnReorder func(from, to int)  (experimental)
+field DocTabs.OnSelect func(i int)  (experimental)
+func (d *DocTabs) Page(i int) Widget  (experimental)
+func (d *DocTabs) Remove(i int)  (experimental)
+func (d *DocTabs) Select(i int)  (experimental)
+func (d *DocTabs) Selected() int  (experimental)
 type DocView struct
 func (d *DocView) BlockAt(p gfx.Point) (b *Block, r gfx.Rect, ok bool)
 func (d *DocView) Blocks() []Block
@@ -1002,6 +1063,14 @@ method DragTarget.DragOver(d *Drag, pos gfx.Point) window.DragAction
 type Dragger interface
 method Dragger.AcceptDrop(mime string)
 method Dragger.StartDrag(data map[string][]byte) bool
+type Drawing struct  (experimental)
+func (d *Drawing) Access(c *AccessContext)  (experimental)
+embedded Drawing.Base Base  (experimental)
+field Drawing.Draw func(p *Painter, r gfx.Rect)  (experimental)
+field Drawing.Height float64  (experimental)
+func (d *Drawing) Measure(c Constraints) Size  (experimental)
+func (d *Drawing) Paint(p *Painter)  (experimental)
+field Drawing.Width float64  (experimental)
 type DropAt struct
 field DropAt.Index int
 field DropAt.On bool
@@ -1019,6 +1088,7 @@ func (d *Dropdown) Event(e Event) bool
 func (d *Dropdown) Measure(c Constraints) Size
 field Dropdown.OnChange func(index int)
 func (d *Dropdown) Paint(p *Painter)
+field Dropdown.Placeholder string  (experimental)
 func (d *Dropdown) Select(i int)
 func (d *Dropdown) Selected() int
 func (d *Dropdown) SetError(err error)
@@ -1214,6 +1284,7 @@ field HTMLOptions.MaxBlocks int
 field HTMLOptions.MaxDepth int
 field HTMLOptions.MaxSpans int
 field HTMLOptions.MaxText int
+type Help string  (experimental)
 type HitTester interface
 method HitTester.HitTest(p gfx.Point) bool
 type Host interface
@@ -1289,6 +1360,30 @@ field InlineImage.Height float64
 field InlineImage.Image image.Image
 field InlineImage.Src any
 field InlineImage.Width float64
+type InnerWindow struct  (experimental)
+func (w *InnerWindow) Access(c *AccessContext)  (experimental)
+func (w *InnerWindow) Arrange()  (experimental)
+func (w *InnerWindow) Attached()  (experimental)
+embedded InnerWindow.Base Base  (experimental)
+func (w *InnerWindow) Close()  (experimental)
+func (w *InnerWindow) Cursor() window.Cursor  (experimental)
+func (w *InnerWindow) Event(e Event) bool  (experimental)
+func (w *InnerWindow) FocusWithinChanged(within bool)  (experimental)
+func (w *InnerWindow) Intercepts(p gfx.Point) bool  (experimental)
+func (w *InnerWindow) Maximized() bool  (experimental)
+field InnerWindow.OnClose func() bool  (experimental)
+field InnerWindow.OnClosed func()  (experimental)
+func (w *InnerWindow) Overflows() bool  (experimental)
+func (w *InnerWindow) Paint(p *Painter)  (experimental)
+func (w *InnerWindow) PaintOver(p *Painter)  (experimental)
+func (w *InnerWindow) Place() gfx.Rect  (experimental)
+func (w *InnerWindow) Raise()  (experimental)
+func (w *InnerWindow) SetMaximized(on bool)  (experimental)
+func (w *InnerWindow) SetNoClose(no bool)  (experimental)
+func (w *InnerWindow) SetPlace(r gfx.Rect)  (experimental)
+func (w *InnerWindow) SetTitle(s string)  (experimental)
+func (w *InnerWindow) ThemeChanged()  (experimental)
+func (w *InnerWindow) Title() string  (experimental)
 type Insets struct
 field Insets.Bottom float64
 func (in Insets) H() float64
@@ -1635,6 +1730,7 @@ embedded ProgressBar.Base Base
 func (b *ProgressBar) Measure(c Constraints) Size
 func (b *ProgressBar) Paint(p *Painter)
 func (b *ProgressBar) SetValue(v float64)
+field ProgressBar.ShowPercent bool  (experimental)
 func (b *ProgressBar) Value() float64
 type Radio struct
 func (r *Radio) Checked() bool
@@ -1645,6 +1741,9 @@ func (g *RadioGroup) NewRadio(label string) *Radio
 field RadioGroup.OnChange func(index int)
 func (g *RadioGroup) Select(i int)
 func (g *RadioGroup) Selected() int
+type Repeat struct  (experimental)
+field Repeat.Reverse bool  (experimental)
+field Repeat.Times int  (experimental)
 type RichEditor struct
 func (e *RichEditor) Arrange()
 field RichEditor.Autoformat bool
@@ -1827,6 +1926,7 @@ func (r *Root) Tasks() []*Task
 func (r *Root) Theme() *Theme
 field Root.Transitions bool
 func (r *Root) Tween(d time.Duration, ease Easing, fn func(t float64)) (stop func())
+func (r *Root) TweenRepeat(d time.Duration, ease Easing, rep Repeat, fn func(t float64)) (stop func())  (experimental)
 func (r *Root) UIScale() float64
 func (r *Root) Window() *window.Window
 func (r *Root) WindowFocused() bool
@@ -1991,6 +2091,7 @@ field Size.W float64
 type Slider struct
 func (s *Slider) Access(c *AccessContext)
 func (s *Slider) AccessRequest(key int, r a11y.Request) bool
+field Slider.Axis Axis  (experimental)
 embedded Slider.Base Base
 func (s *Slider) BindValue(v *Value[float64]) (unbind func())
 func (s *Slider) Event(e Event) bool
@@ -2121,6 +2222,7 @@ field Strings.CouldNotOpen string
 field Strings.CouldNotSave string
 field Strings.CursorCount string  (experimental)
 field Strings.Cut string
+field Strings.DateNotAllowed string
 field Strings.DayPeriod string
 field Strings.Differences string
 field Strings.Done string
@@ -2158,6 +2260,7 @@ field Strings.More string
 field Strings.Mute string
 field Strings.Navigation string
 field Strings.NewDocument string
+field Strings.NewTab string  (experimental)
 field Strings.Next string
 field Strings.NextMatch string
 field Strings.NextMonth string
@@ -2165,6 +2268,7 @@ field Strings.NextTrack string
 field Strings.NoMatchingCommands string
 field Strings.NoResults string
 field Strings.NormalSpeed string
+field Strings.NotADate string  (experimental)
 field Strings.OK string
 field Strings.Off string
 field Strings.Opacity string
@@ -2278,6 +2382,7 @@ field TabBar.OnClose func(i int)
 field TabBar.OnDragOut func(i int) *Drag
 field TabBar.OnDragOver func(d *Drag, i int) window.DragAction
 field TabBar.OnDrop func(d *Drag, i int, action window.DragAction)
+field TabBar.OnNew func()  (experimental)
 field TabBar.OnReorder func(from, to int)
 field TabBar.OnSelect func(i int)
 func (t *TabBar) Paint(p *Painter)
@@ -2292,6 +2397,7 @@ func (t *TabBar) SetTitle(i int, s string)
 func (t *TabBar) TabRect(i int) gfx.Rect
 func (t *TabBar) ThemeChanged()
 func (t *TabBar) Title(i int) string
+type TabSide uint8  (experimental)
 type Table struct
 func (t *Table) Access(c *AccessContext)
 func (t *Table) AccessRequest(key int, r a11y.Request) bool
@@ -2376,6 +2482,7 @@ func (t *Tabs) Overflows() bool
 func (t *Tabs) Paint(p *Painter)
 func (t *Tabs) Select(i int)
 func (t *Tabs) Selected() int
+field Tabs.Side TabSide  (experimental)
 func (t *Tabs) ThemeChanged()
 func (t *Tabs) Title(i int) string
 type Task struct
@@ -3149,6 +3256,7 @@ field Strings.Variants string
 
 == radui/widget/icon
 var Add = wrap(icons.Add)
+var Attachment = wrap(icons.Attachment)  (experimental)
 var Back = widget.DirectionalIcon(ChevronLeft, ChevronRight)
 var Bold = wrap(icons.Bold)
 var Calendar = wrap(icons.Calendar)
@@ -3161,38 +3269,63 @@ var ChevronUp = wrap(icons.ChevronUp)
 var Clock = wrap(icons.Clock)
 var Close = wrap(icons.Close)
 var Code = wrap(icons.Code)
+var Computer = wrap(icons.Computer)  (experimental)
 var Copy = wrap(icons.Copy)
+var Cut = wrap(icons.Cut)  (experimental)
 var Delete = wrap(icons.Delete)
 var Download = wrap(icons.Download)
+var Drive = wrap(icons.Drive)  (experimental)
 var Edit = wrap(icons.Edit)
 var Error = wrap(icons.Error)
 var Eye = wrap(icons.Eye)
+var EyeOff = wrap(icons.EyeOff)  (experimental)
+var FastForward = wrap(icons.FastForward)  (experimental)
 var File = wrap(icons.File)
 var FileText = wrap(icons.FileText)
+var Filter = wrap(icons.Filter)  (experimental)
 var Folder = wrap(icons.Folder)
+var FolderOpen = wrap(icons.FolderOpen)  (experimental)
 var Forward = widget.DirectionalIcon(ChevronRight, ChevronLeft)
 var FullScreen = wrap(icons.FullScreen)
+var Grid = wrap(icons.Grid)  (experimental)
 var Heading = wrap(icons.Heading)
+var Help = wrap(icons.Help)  (experimental)
+var Home = wrap(icons.Home)  (experimental)
 var Image = wrap(icons.Image)
 var Info = wrap(icons.Info)
 var Italic = wrap(icons.Italic)
 var LeaveFullScreen = wrap(icons.LeaveFullScreen)
 var Link = wrap(icons.Link)
 var List = wrap(icons.List)
+var Lock = wrap(icons.Lock)  (experimental)
+var LogIn  (experimental)
+var LogOut  (experimental)
+var Mail = wrap(icons.Mail)  (experimental)
 var Menu = wrap(icons.Menu)
 var Moon = wrap(icons.Moon)
 var More = wrap(icons.More)
 var MoreVertical = wrap(icons.MoreVertical)
+var Music = wrap(icons.Music)  (experimental)
 var NewFile = wrap(icons.NewFile)
+var NewFolder = wrap(icons.NewFolder)  (experimental)
 var NumberedList = wrap(icons.NumberedList)
+var Palette = wrap(icons.Palette)  (experimental)
+var Paste = wrap(icons.Paste)  (experimental)
 var Pause = wrap(icons.Pause)
 var Play = wrap(icons.Play)
+var Print = wrap(icons.Print)  (experimental)
 var Quote = wrap(icons.Quote)
+var Record = wrap(icons.Record)  (experimental)
 var Redo = widget.DirectionalIcon(wrap(icons.Redo), wrap(icons.Undo))
 var Refresh = wrap(icons.Refresh)
 var Remove = wrap(icons.Remove)
+var Reply  (experimental)
+var Rewind = wrap(icons.Rewind)  (experimental)
+var Save = wrap(icons.Save)  (experimental)
 var Search = wrap(icons.Search)
+var Send  (experimental)
 var Settings = wrap(icons.Settings)
+var Share = wrap(icons.Share)  (experimental)
 var Sidebar = wrap(icons.Sidebar)
 var SkipNext = wrap(icons.SkipNext)
 var SkipPrevious = wrap(icons.SkipPrevious)
@@ -3203,11 +3336,16 @@ var Subtitles = wrap(icons.Subtitles)
 var Sun = wrap(icons.Sun)
 var Tag = wrap(icons.Tag)
 var Undo = widget.DirectionalIcon(wrap(icons.Undo), wrap(icons.Redo))
+var Unlock = wrap(icons.Unlock)  (experimental)
 var Upload = wrap(icons.Upload)
+var User = wrap(icons.User)  (experimental)
+var Video = wrap(icons.Video)  (experimental)
 var Volume = wrap(icons.Volume)
 var VolumeLow = wrap(icons.VolumeLow)
 var VolumeMute = wrap(icons.VolumeMute)
 var Warning = wrap(icons.Warning)
+var ZoomIn = wrap(icons.ZoomIn)  (experimental)
+var ZoomOut = wrap(icons.ZoomOut)  (experimental)
 func Lookup(name string) (widget.Icon, bool)
 func Names() []string
 

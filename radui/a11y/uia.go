@@ -299,8 +299,8 @@ var rolePatterns = [...]ifaceSet{
 	RoleRadioButton:   setOf(uiSelectionItem),
 	RoleTextField:     setOf(uiValue, uiText),
 	RoleTextArea:      setOf(uiValue, uiText, uiScroll),
-	RolePassword:      setOf(uiValue), // never Text (section 4.2)
-	RoleSlider:        setOf(uiRangeValue),
+	RolePassword:      setOf(uiValue),               // never Text (section 4.2)
+	RoleSlider:        setOf(uiRangeValue, uiValue), // Value: how it reads
 	RoleProgressBar:   setOf(uiRangeValue),
 	RoleList:          setOf(uiSelection, uiScroll),
 	RoleListItem:      setOf(uiSelectionItem, uiInvoke, uiText), // Text: a document's items

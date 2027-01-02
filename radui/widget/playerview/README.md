@@ -104,6 +104,8 @@ F, F11, Escape         full screen, back
 Comma, Period          a picture back, forward, paused
 ```
 
+A screen reader is told where a key has gone to, the volume and the subtitles, and why nothing plays. The PlayerView is named "Video player", described by the file's title; Base.Label gives it another name.
+
 Make one with New.
 
 ```go

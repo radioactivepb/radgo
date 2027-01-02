@@ -238,6 +238,9 @@ func (ad *uiaAdapter) events(w *uiaWin, old, s *uiaSnap, first bool) []uiaEv {
 				propChange{pos != was, uiaPositionInSetPropertyID, pI4(count32(pos))},
 				propChange{size != wasSize, uiaSizeOfSetPropertyID, pI4(count32(size))})
 		}
+		if n.Role == RoleSlider && n.Value != nil && o.Value != nil && !n.Value.Quiet && patternsOf(n).has(uiValue) {
+			props = append(props, propChange{n.Value.Text != o.Value.Text, uiaValueValuePropertyID, pStr(n.Value.Text)})
+		}
 		h, v := axes(n.Scroll)
 		oh, ov := axes(o.Scroll)
 		if n.Scroll != nil && o.Scroll != nil {

@@ -338,7 +338,9 @@ func patternsOf(n *Node) ifaceSet {
 	if hasAction(n, Click) && !toggle && !selItem {
 		s |= setOf(uiInvoke)
 	}
-	if n.Text != nil || n.Role == RolePassword {
+	// A slider's Value.Text is how its value reads, "1:05 / 9:00" rather
+	// than a percentage: Narrator reads it from the Value pattern.
+	if n.Text != nil || n.Role == RolePassword || n.Role == RoleSlider && n.Value != nil && n.Value.Text != "" {
 		s |= setOf(uiValue)
 	}
 	if n.Text != nil && n.Role != RolePassword {

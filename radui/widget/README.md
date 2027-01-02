@@ -21299,6 +21299,11 @@ type Strings struct {
     Chapters         string // "Chapters"
     Off              string // "Off"
 
+    // VideoPlayer is the accessible name of a playerview.PlayerView.
+    //
+    // Experimental: new in 1.5.
+    VideoPlayer string // "Video player"
+
     // DiffView: its accessible name (when its Label is empty) and the
     // accessible descriptions of its added and removed lines.
     Differences string // "Differences"

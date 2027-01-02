@@ -2246,6 +2246,7 @@ field Strings.Undo string
 field Strings.Unmute string
 field Strings.UnsavedChangesLost string
 field Strings.Untitled string
+field Strings.VideoPlayer string  (experimental)
 field Strings.Volume string
 field Strings.WholeWord string
 type Suggestion struct
@@ -3073,6 +3074,7 @@ const Still Motion
 func New(e *effect.Effect) *View
 type Motion uint8
 type View struct
+func (v *View) Access(c *widget.AccessContext)
 embedded View.Base widget.Base
 func (v *View) Detached()
 func (v *View) Effect() *effect.Effect
@@ -3634,6 +3636,7 @@ method Source.Watch(fn func()) (stop func())
 type Subtitler interface
 method Subtitler.Cues() (cues []subtitle.Cue, stays time.Duration)
 type View struct
+func (v *View) Access(c *widget.AccessContext)
 field View.AllowSleep bool
 func (v *View) Attached()
 field View.Background gfx.Color

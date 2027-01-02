@@ -947,6 +947,7 @@ func TestUIAPatternsOf(t *testing.T) {
 		// Busy hides the value only of a progress bar (indeterminate), as
 		// on AT-SPI and macOS (#335).
 		{Node{Role: RoleSlider, Value: &Value{Min: 0, Max: 10, Step: 1, Now: 3}, States: Busy}, setOf(uiRangeValue)},
+		{Node{Role: RoleSlider, Value: &Value{Max: 10, Now: 3, Text: "0:03 / 0:10"}}, setOf(uiRangeValue, uiValue)},
 		{Node{Role: RoleSpinButton, Value: &Value{}, States: Busy}, setOf(uiRangeValue)},
 		{Node{Role: RoleSplitPane, Value: &Value{}, States: Busy}, setOf(uiRangeValue)},
 		{Node{Role: RoleTextField, Text: &Text{}}, setOf(uiValue, uiText)},

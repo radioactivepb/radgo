@@ -154,6 +154,7 @@ func (b *builder) plain(c *Cue) {
 		return
 	}
 	from := 0
+	c.Runs = make([]Run, 0, len(b.runs)) // screens are kept by the thousand
 	for _, r := range b.runs {
 		c.Runs = append(c.Runs, Run{c.Text[from:r.end], r.style})
 		from = r.end

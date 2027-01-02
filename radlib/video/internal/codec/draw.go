@@ -113,3 +113,33 @@ func (c *Colours) Set(k *[3][4]int64) bool {
 	}
 	return true
 }
+
+// Steps is a table of 1024 entries, each with what the next one is more. It is
+// that of internal/yuv.
+type Steps [1024][2]float32
+
+// Tones has the numbers of ToneRow.
+type Tones struct {
+	m                    [3][4][8]float32
+	gamut                [3][3][8]float32
+	top, one, half, high [8]float32
+	low                  [8]uint32
+	light, gain, shown   *Steps
+}
+
+// Set takes what the sums are multiplied by and what is added to have coded
+// values from 0 to 1023, and the tables of yuv.Tables.
+func (c *Tones) Set(m *[3][4]float32, gamut *[3][3]float32, light, gain, shown *Steps) {
+	for i := range 8 {
+		for j := range 3 {
+			for k := range 4 {
+				c.m[j][k][i] = m[j][k]
+			}
+			for k := range 3 {
+				c.gamut[j][k][i] = gamut[j][k]
+			}
+		}
+		c.top[i], c.one[i], c.half[i], c.high[i], c.low[i] = 1023, 1, 0.5, 1<<16, 1<<16-1
+	}
+	c.light, c.gain, c.shown = light, gain, shown
+}

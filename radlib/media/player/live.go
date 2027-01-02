@@ -19,6 +19,13 @@ const (
 	// A stream that runs for days must not fill the memory with captions,
 	// so a track keeps this many screens around the place that is read.
 	maxLiveScreens = 1 << 12
+	// A screen of CEA-708 can have a style for every character, so their
+	// size counts too: the screens of all tracks together take about as
+	// much as the cues of a file may. This is what one takes that has
+	// no text: a Cue, its Position and what a list of them adds.
+	liveCueBytes = 256
+	// And this is a Run, without the letters it shares with the Text.
+	liveRunBytes = 64
 	// A broadcast has two or three caption channels. A damaged one could
 	// claim 67.
 	maxCaptionTracks = 12
@@ -76,6 +83,7 @@ type live struct {
 	name  string
 	codec string
 	shown []shownScreen // by at
+	bytes int           // of the cues
 }
 
 // newSource returns the source for a teletext or caption track of the file, or
@@ -171,7 +179,7 @@ func (x *texts) decode(p media.Packet, reader int) (made []*textTrack, grown []i
 	}
 	r := &s.readers[reader]
 	screens, _ := r.dec.Decode(p) // a damaged one is left out
-	return s.take(p.Track, r, screens)
+	return s.take(p.Track, r, screens, len(x.sources))
 }
 
 // flush has the decoders of a reader give what they still hold, at the end of
@@ -185,15 +193,15 @@ func (x *texts) flush(reader int) (made []*textTrack, grown []int) {
 		}
 		r := &s.readers[reader]
 		if f, ok := r.dec.(interface{ Flush() []subtitle.TextScreen }); ok {
-			m, g := s.take(id, r, f.Flush())
+			m, g := s.take(id, r, f.Flush(), len(x.sources))
 			made, grown = append(made, m...), append(grown, g...)
 		}
 	}
 	return made, grown
 }
 
-// take sorts screens into the tracks of a source.
-func (s *source) take(id int, r *reading, screens []subtitle.TextScreen) (made []*textTrack, grown []int) {
+// take sorts screens into the tracks of a source, one of that many sources.
+func (s *source) take(id int, r *reading, screens []subtitle.TextScreen, sources int) (made []*textTrack, grown []int) {
 	for _, sc := range screens {
 		t := s.own
 		switch {
@@ -218,7 +226,9 @@ func (s *source) take(id int, r *reading, screens []subtitle.TextScreen) (made [
 		case sc.Channel != s.channel:
 			continue
 		}
-		t.show(sc, r)
+		// A picture's captions may have maxCaptionTracks tracks, and every
+		// other source one.
+		t.show(sc, r, maxCueBytes/(maxCaptionTracks+sources))
 		if s.inside == nil {
 			grown = append(grown, id)
 		} else if t.live.id != 0 {
@@ -228,8 +238,9 @@ func (s *source) take(id int, r *reading, screens []subtitle.TextScreen) (made [
 	return made, grown
 }
 
-// show puts a screen among those of a live track.
-func (t *textTrack) show(sc subtitle.TextScreen, r *reading) {
+// show puts a screen among those of a live track, which keeps no more than
+// budget bytes of them.
+func (t *textTrack) show(sc subtitle.TextScreen, r *reading, budget int) {
 	l := t.live
 	find := func(at time.Duration) (int, bool) {
 		return slices.BinarySearchFunc(l.shown, at, func(s shownScreen, at time.Duration) int { return cmp.Compare(s.at, at) })
@@ -242,7 +253,7 @@ func (t *textTrack) show(sc subtitle.TextScreen, r *reading) {
 		// moment. Another one, which began elsewhere, may know less of it.
 		from, to := t.span(sc.Start)
 		if going && before == sc.Start || letters(sc.Cues) > letters(t.cues[from:to]) {
-			t.cues = slices.Delete(t.cues, from, to)
+			t.drop(from, to)
 			t.insert(sc, i)
 		}
 	case i > 0 && l.shown[i-1].joined:
@@ -263,19 +274,31 @@ func (t *textTrack) show(sc subtitle.TextScreen, r *reading) {
 		}
 	}
 	r.before[t] = sc.Start
-	if len(l.shown) > maxLiveScreens {
+	for len(l.shown) > maxLiveScreens || l.bytes > budget && len(l.shown) > 1 {
 		// Drop the half that is farther from what is read now.
 		half := len(l.shown) / 2
+		from, _ := t.span(l.shown[half].at)
 		if now, _ := find(sc.Start); now >= half {
-			from, _ := t.span(l.shown[half].at)
-			t.cues = slices.Delete(t.cues, 0, from)
+			t.drop(0, from)
 			l.shown = slices.Delete(l.shown, 0, half)
 		} else {
-			from, _ := t.span(l.shown[half].at)
-			t.cues = slices.Delete(t.cues, from, len(t.cues))
+			t.drop(from, len(t.cues))
 			l.shown = slices.Delete(l.shown, half, len(l.shown))
 		}
 	}
+}
+
+// drop takes cues out of a live track.
+func (t *textTrack) drop(from, to int) {
+	for _, c := range t.cues[from:to] {
+		t.live.bytes -= cueSize(c)
+	}
+	t.cues = slices.Delete(t.cues, from, to)
+}
+
+// cueSize is about what a cue of captions takes of memory.
+func cueSize(c subtitle.Cue) int {
+	return liveCueBytes + len(c.Text) + len(c.Runs)*liveRunBytes
 }
 
 // span returns where the cues of the screen that began at a moment are.
@@ -296,6 +319,7 @@ func (t *textTrack) insert(sc subtitle.TextScreen, i int) {
 		}
 		_, to := t.span(c.Start)
 		t.cues = slices.Insert(t.cues, to, c)
+		t.live.bytes += cueSize(c)
 		t.length = max(t.length, c.End-c.Start)
 	}
 }

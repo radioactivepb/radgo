@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/intl/locale"
 	"git.radon.win/radon/radgo/radlib/intl/message"
@@ -192,6 +194,75 @@ func ExampleNewTabBar() {
 	tabs.OnClose(0)
 	fmt.Println(tabs.Len(), tabs.Title(tabs.Selected()), tabs.Modified(tabs.Selected()))
 	// Output: 1 Plan true
+}
+
+// The bands of an equalizer: upright sliders, as tall as the row.
+func ExampleSlider_vertical() {
+	var bands []widget.Widget
+	for _, hz := range []string{"60 Hz", "1 kHz", "12 kHz"} {
+		s := widget.NewSlider(-12, 12, 0, func(db float64) { fmt.Println(hz, db) })
+		s.Axis = widget.Vertical
+		s.Step = 1
+		s.Label = hz
+		bands = append(bands, widget.Column(s, widget.NewLabel(hz)))
+		s.Grow = 1
+	}
+	row := widget.Row(bands...)
+	fmt.Println(len(row.Children()), "bands")
+	// Output: 3 bands
+}
+
+// A sign-in button in the middle of the window.
+func ExampleCentered() {
+	signIn := widget.NewButton("Sign in", nil)
+	page := widget.Column(widget.NewHeading("Welcome"), widget.Centered(signIn))
+	fmt.Println(len(page.Children()), signIn.AlignSelf == widget.AlignCenter)
+	// Output: 2 true
+}
+
+// A saved mark that pulses twice: TweenRepeat plays the fade there and
+// back. With RepeatForever it goes on until stop is called.
+func ExampleRoot_TweenRepeat() {
+	var root *widget.Root // the window's, as widget.NewRoot returns it
+	pulse := func(mark *widget.Label) (stop func()) {
+		return root.TweenRepeat(300*time.Millisecond, widget.EaseInOut,
+			widget.Repeat{Times: 4, Reverse: true},
+			func(t float64) {
+				mark.Color = widget.Mix(gfx.RGB(128, 128, 128), gfx.RGB(0, 150, 0), t)
+				mark.Invalidate()
+			})
+	}
+	_ = pulse // called once the window is up
+}
+
+// A number shown on a progress bar and in a label, and typed into a
+// text field. Bind takes any widget with a setter, and hands back the
+// function to call when the user edits; no formatting is built in, so
+// strconv or fmt say how the number reads.
+func ExampleBind_number() {
+	progress := widget.NewValue(0.25)
+
+	bar := widget.NewProgressBar(0)
+	widget.Bind(progress, bar.SetValue)
+
+	percent := widget.NewLabel("")
+	widget.Bind(progress, func(v float64) { percent.SetText(fmt.Sprintf("%.0f%%", v*100)) })
+
+	field := widget.NewTextField("0 to 1")
+	edited, _ := widget.Bind(progress, func(v float64) { field.SetText(strconv.FormatFloat(v, 'f', -1, 64)) })
+	field.OnChange = func(s string) {
+		if v, err := strconv.ParseFloat(s, 64); err == nil && v >= 0 && v <= 1 {
+			edited(v) // the others follow; the field keeps what was typed
+		}
+	}
+
+	progress.Set(0.5)
+	fmt.Println(percent.Text(), field.Text())
+	field.OnChange("0.80") // as if typed
+	fmt.Println(percent.Text(), progress.Get())
+	// Output:
+	// 50% 0.5
+	// 80% 0.8
 }
 
 // Design tokens restyle every widget, in light and dark: a few seed

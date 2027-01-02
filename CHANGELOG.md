@@ -31,7 +31,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/dash (new, Experimental): plays MPEG-DASH streams, static and live, in MP4 and WebM, and changes the picture's size by the measured speed.
 - media/player/remote (Experimental): plays .mpd addresses, with WebVTT subtitles for films, see Options.DASH.
 - media/subtitle (Experimental): reads CEA-608 and CEA-708 closed captions and teletext subtitles, Arabic too. media/mpegts lists teletext subtitle pages as tracks, and media/player shows both.
-- video: without a graphics card, drawing a frame takes about a fifth of the processor time (AVX2, NEON), and as few cores as it needs (#736).
+- video: without a graphics card, drawing a frame takes about a fifth of the processor time (AVX2, NEON), HDR a quarter or less, and as few cores as it needs (#736).
 - net/mdns: on Windows Browse and ResolveService work, through Windows' own mDNS service, which needs no firewall rule. The Responder and Resolve work there too, through sockets. On every system it sends on all network interfaces, not only on the one the system picks.
 - net/airplay: Browse finds speakers on Windows.
 - sys/launcher: on Windows the count and progress bar come back when a hidden window is shown again or Explorer restarts.
@@ -40,6 +40,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### RadUI
 
 - widget (Experimental): Checkbox.SetState and State show a partly checked box. Dropdown.Placeholder shows while nothing is chosen. Drawing shows what a function paints.
+- widget (Experimental): Tabs.Side puts tabs at a side or at the bottom. DocTabs are document tabs with their pages, and TabBar.OnNew gives a + button. DateField takes a typed date. Card, upright sliders (Slider.Axis), ProgressBar.ShowPercent, Help under a form's field, and Desk with InnerWindow for windows inside a window.
+- widget (Experimental): Centered. Root.TweenRepeat, Repeat and RepeatForever repeat and reverse an animation.
 - widget/icon (Experimental): 31 new icons, such as Cut, Paste, Save and Print.
 - widget/videoview: without a graphics card a picture is drawn straight into the window.
 - widget/print: on Windows a printer name over 31 characters is cut into DEVMODE instead of left out.

@@ -3,6 +3,7 @@ package wav_test
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/binary"
 	"errors"
 	"io"
 	"os"
@@ -64,5 +65,33 @@ func TestTrackLongLength(t *testing.T) {
 		if n := r.Length(); n != p.track.Duration {
 			t.Errorf("%d hours: %d frames", hours, n)
 		}
+	}
+}
+
+// The 64-bit size of an RF64 file can be as large as it likes, and ADPCM
+// holds more frames than a quarter of its bytes.
+func TestLongLengthADPCM(t *testing.T) {
+	le := binary.LittleEndian
+	b := []byte("RF64\xff\xff\xff\xffWAVEds64\x1c\x00\x00\x00")
+	b = le.AppendUint64(b, 1<<62)   // of the file
+	b = le.AppendUint64(b, 1<<63-1) // of the data
+	b = append(b, make([]byte, 12)...)
+	b = append(b, "fmt \x14\x00\x00\x00"...)
+	b = le.AppendUint16(b, 0x11) // IMA ADPCM
+	b = le.AppendUint16(b, 1)
+	b = le.AppendUint32(b, 8000)
+	b = le.AppendUint32(b, 4000)
+	b = le.AppendUint16(b, 65532) // bytes of a block
+	b = le.AppendUint16(b, 4)
+	b = le.AppendUint16(b, 2)
+	b = le.AppendUint16(b, 0)
+	b = append(b, "data\xff\xff\xff\xff"...)
+	b = append(b, make([]byte, 100)...)
+	r, err := wav.NewReader(struct{ io.Reader }{bytes.NewReader(b)}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := r.Length(); n != -1 {
+		t.Error("Length() =", n, "want -1")
 	}
 }

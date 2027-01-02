@@ -23,6 +23,9 @@ func addMixedRow(dst, a, b *uint32, blocks int, v uint32)
 func showRow(dst *byte, y, cb, cr *uint32, blocks int, c *Colours)
 
 //go:noescape
+func toneRow(dst *byte, y, cb, cr *uint32, blocks int, c *Tones)
+
+//go:noescape
 func fillBytes(dst *uint16, rows *[7]*byte, blocks int)
 
 //go:noescape
@@ -78,6 +81,16 @@ func ShowRow(dst []byte, y, cb, cr []uint32, c *Colours) int {
 	if n > 0 {
 		_, _, _ = y[8*n-1], cb[8*n-1], cr[8*n-1]
 		showRow(&dst[0], &y[0], &cb[0], &cr[0], n, c)
+	}
+	return 8 * n
+}
+
+// ToneRow is ShowRow for colours that go through tables, as yuv.Tables.Show says.
+func ToneRow(dst []byte, y, cb, cr []uint32, c *Tones) int {
+	n := len(dst) / 32
+	if n > 0 {
+		_, _, _ = y[8*n-1], cb[8*n-1], cr[8*n-1]
+		toneRow(&dst[0], &y[0], &cb[0], &cr[0], n, c)
 	}
 	return 8 * n
 }

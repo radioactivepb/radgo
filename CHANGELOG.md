@@ -38,6 +38,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - app/update: Forge and NewForgeChecker are no longer Experimental.
 - text/buffer (Experimental): PosUnits and OffsetUnits count columns in grapheme clusters with the unit Graphemes (#739). Buffer.SetClean and IsClean mark the saved text and follow undo and redo (#744).
 - sys/term/lineedit (Experimental): Options.LiveResize draws the prompt while the window is dragged, off by default (#118).
+- Damaged and hostile input, found by fuzzing: archive/sevenzip no longer panics on a damaged header, and font/shape bounds the text that several lookups of a font make longer one after the other. text/diff writes no carriage return into a hunk line, intl/po's WriteMO returns an error for a NUL in a translation, where it wrote a file that could not be read, sys/term/lineedit's history keeps a carriage return at the end of an entry, and net/download's SafeName gives the same name for a name it has already cut.
 - text/vt/keys: a terminal's window size report is an Input.Reply (#118).
 - text/fts: an example that puts an exact symbol name first, then pages (#758).
 

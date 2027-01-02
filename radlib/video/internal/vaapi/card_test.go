@@ -234,6 +234,9 @@ func TestKeepDraw(t *testing.T) {
 	if strings.Contains(text, "doesn't take dma-bufs") {
 		hwtest.Missing(t, "the software renderer takes no dma-bufs: there is no file /dev/udmabuf")
 	}
+	if err == nil && strings.Contains(text, "--- SKIP: TestShareSystem (") {
+		hwtest.Missing(t, "the renderer has no card and no software driver:\n"+text)
+	}
 	if err != nil || strings.Contains(text, "fake:") {
 		t.Fatalf("%v\n%s", err, text)
 	}

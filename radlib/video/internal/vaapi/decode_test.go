@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"image"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -437,5 +438,19 @@ func TestCardName(t *testing.T) {
 		if got := cardName(in); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A picture that is too large for the 16 bits of a VP9 picture's size is refused,
+// whatever the driver says.
+func TestLimit(t *testing.T) {
+	for v, want := range map[uint32]int{0: 65535, attribNotSupported: 65535, 1 << 16: 65535, 1 << 20: 65535, 65535: 65535, 4096: 4096} {
+		if got := limit(v); got != want {
+			t.Errorf("limit(%#x) = %d, want %d", v, got, want)
+		}
+	}
+	c := config{max: image.Pt(limit(0), limit(0))}
+	if c.fits(image.Pt(16, 65536)) || c.fits(image.Pt(65536, 16)) || !c.fits(image.Pt(65535, 16)) {
+		t.Error("a picture of 65536 pixels in one direction fits")
 	}
 }

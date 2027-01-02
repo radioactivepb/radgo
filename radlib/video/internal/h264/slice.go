@@ -180,12 +180,14 @@ func parseSlice(nal, buf []byte, params func(pps uint8) (*SPS, *PPS, error)) (*S
 	if pps.EntropyCodingMode && inter {
 		h.CabacInitIdc = uint8(r.ueMax(2))
 	}
-	h.QpDelta = int8(r.seIn(-87, 87))
+	qp := 26 + int32(pps.PicInitQpMinus26)
+	h.QpDelta = int8(r.seIn(-6*int32(sps.BitDepthLuma-8)-qp, 51-qp))
 	if h.SliceType == SliceSP || h.SliceType == SliceSI {
 		if h.SliceType == SliceSP {
 			h.SwitchingP = r.flag()
 		}
-		h.QsDelta = int8(r.seIn(-51, 51))
+		qs := 26 + int32(pps.PicInitQsMinus26)
+		h.QsDelta = int8(r.seIn(-qs, 51-qs))
 	}
 	if pps.DeblockingFilterControlPresent {
 		if h.DisableDeblocking = uint8(r.ueMax(2)); h.DisableDeblocking != 1 {
@@ -195,6 +197,12 @@ func parseSlice(nal, buf []byte, params func(pps uint8) (*SPS, *PPS, error)) (*S
 	h.Bits = 8 + r.pos
 	if r.bad {
 		return nil, nil, nil, buf, bad
+	}
+	if pps.EntropyCodingMode {
+		r.pos = (r.pos + 7) &^ 7 // where the data begins
+	}
+	if len(buf) < headerBytes && !r.more() { // else there is more than buf
+		return nil, nil, nil, buf, fmt.Errorf("%w: a slice without data", ErrData)
 	}
 	return h, sps, pps, buf, nil
 }

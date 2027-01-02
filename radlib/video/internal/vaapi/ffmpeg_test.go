@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -69,6 +70,24 @@ func TestFFmpeg(t *testing.T) {
 	}
 }
 
+// longTerm reports whether two words are the same long-term reference of an
+// H.264 field, with its LongTermFrameIdx in ours and its LongTermPicNum, which
+// is twice that and one more for a field of the same parity, in ffmpeg's. The
+// libavcodec of some systems has the latter after a slice has put its lists in
+// another order. GStreamer and ffmpeg itself otherwise give the former.
+func longTerm(ours, theirs string) bool {
+	// name/index/flags/order/order, as h264Picture writes them
+	x, y := strings.Split(ours, "/"), strings.Split(theirs, "/")
+	if len(x) != 5 || len(y) != 5 {
+		return false
+	}
+	flags, err := strconv.ParseUint(x[2], 0, 32)
+	a, err1 := strconv.Atoi(x[1])
+	b, err2 := strconv.Atoi(y[1])
+	x[1], y[1] = "", ""
+	return err == nil && err1 == nil && err2 == nil && flags&0x10 != 0 && b/2 == a && slices.Equal(x, y)
+}
+
 // compare shows the first few words that differ.
 func compare(t *testing.T, ours, theirs string) {
 	t.Helper()
@@ -90,7 +109,7 @@ func compare(t *testing.T, ours, theirs string) {
 			n++
 		} else {
 			for k := range x {
-				if x[k] != y[k] && n < 8 {
+				if x[k] != y[k] && !longTerm(x[k], y[k]) && n < 8 {
 					t.Errorf("%s: %s, ffmpeg %s", picture, x[k], y[k])
 					n++
 				}

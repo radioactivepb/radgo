@@ -59,7 +59,7 @@ func FuzzCodec(f *testing.F) {
 							t.Fatalf("reference slot %d", r.slot)
 						}
 					}
-					if v.stream.profiles[0] == 0 {
+					if v.stream.profiles[0] == 0 || max(size.X, size.Y) > limit(0) {
 						continue // no session is made for it
 					}
 					// Every other slot is empty, so all kinds of missing
@@ -111,6 +111,10 @@ func look(t *testing.T, w *writer, size image.Point) {
 			if s.SliceType > 4 || s.NumRefIdxL0ActiveMinus1 > 31 || s.NumRefIdxL1ActiveMinus1 > 31 {
 				t.Fatalf("%+v", s)
 			}
+			if 8*data.size <= int(s.SliceDataBitOffset) || int(s.FirstMbInSlice) >= (int(h264.PictureWidthInMbsMinus1)+1)*(int(h264.PictureHeightInMbsMinus1)+1) ||
+				16*(int(h264.PictureWidthInMbsMinus1)+1) > size.X || 16*(int(h264.PictureHeightInMbsMinus1)+1) > size.Y || s.DisableDeblockingFilterIdc > 2 || s.CabacInitIdc > 2 {
+				t.Fatalf("%+v of %+v, %d bytes, %v", s, h264, data.size, size)
+			}
 			for l, list := range [][32]pictureH264{s.RefPicList0, s.RefPicList1} {
 				n := 0
 				if s.SliceType%5 == 1 || l == 0 && s.SliceType%5 != 2 && s.SliceType != 4 {
@@ -126,6 +130,11 @@ func look(t *testing.T, w *writer, size image.Point) {
 			h265 := memory[pictureParameterBufferHEVC](w.params[0].data)
 			s := memory[sliceParameterBufferHEVC](p.data)
 			kind := s.LongSliceFlags >> 2 & 3
+			ctb := 8 << h265.Log2MinLumaCodingBlockSizeMinus3 << h265.Log2DiffMaxMinLumaCodingBlockSize
+			if int(s.SliceDataByteOffset) >= data.size || int(s.SliceSegmentAddress) >= (size.X+ctb-1)/ctb*((size.Y+ctb-1)/ctb) || ctb > 64 ||
+				kind != 2 && s.CollocatedRefIdx != 255 && s.CollocatedRefIdx > 14 || int(h265.PicWidthInLumaSamples) != size.X {
+				t.Fatalf("%+v of %+v, %d bytes, %v", s, h265, data.size, size)
+			}
 			for l, n := range []uint8{s.NumRefIdxL0ActiveMinus1, s.NumRefIdxL1ActiveMinus1} {
 				if kind == 2 || l == 1 && kind == 1 {
 					continue
@@ -141,6 +150,11 @@ func look(t *testing.T, w *writer, size image.Point) {
 			}
 			if h265.NumTileColumnsMinus1 > 19 || h265.NumTileRowsMinus1 > 21 {
 				t.Fatalf("%d x %d tiles", h265.NumTileColumnsMinus1+1, h265.NumTileRowsMinus1+1)
+			}
+		case int(unsafe.Sizeof(sliceParameterBufferVP9{})):
+			v := memory[decPictureParameterBufferVP9](w.params[0].data)
+			if int(v.FrameHeaderLengthInBytes)+int(v.FirstPartitionSize) > data.size || v.FrameHeaderLengthInBytes == 0 || int(v.FrameWidth) > size.X || int(v.FrameHeight) > size.Y || v.FrameWidth == 0 || v.FrameHeight == 0 {
+				t.Fatalf("%+v, %d bytes, %v", v, data.size, size)
 			}
 		case sizes.av1:
 			v := memory[decPictureParameterBufferAV1](w.params[0].data)

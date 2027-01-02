@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"math"
 
 	"git.radon.win/radon/radgo/internal/chelper"
 )
@@ -99,12 +100,13 @@ func (d *Decoder) newConfig(v *stream) (config, error) {
 	return c, why
 }
 
-// limit reads the most pixels that a driver has in one direction.
+// limit is a driver's largest width or height. What is larger than 65535 doesn't
+// fit into the fields for it: a VP9 picture of 65536 would be one of 0.
 func limit(v uint32) int {
 	if v == 0 || v&attribNotSupported != 0 {
-		return 1 << 16 // it doesn't say
+		return math.MaxUint16 // it doesn't say
 	}
-	return int(min(v, 1<<16))
+	return int(min(v, math.MaxUint16))
 }
 
 func (c *config) fits(size image.Point) bool {

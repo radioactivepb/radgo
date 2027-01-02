@@ -85,7 +85,7 @@ func NewTrackReader(d media.Demuxer, id int) (*Reader, error) {
 		corr := &packetCorrection{main: c}
 		r.lossy, r.set.corr, config.Side = false, corr, corr.reset
 	}
-	p.Start(r, config)
+	p.Start(packets{r}, config)
 	return r, nil
 }
 
@@ -231,8 +231,11 @@ func (c *packetCorrection) next() (header, []byte, error) {
 	return h, c.block, nil
 }
 
+// packets is the Reader as pktdec sees it.
+type packets struct{ *Reader }
+
 // Decode is pktdec.Codec's.
-func (d *Reader) Decode(p []byte) (int, error) {
+func (d packets) Decode(p []byte) (int, error) {
 	if d.owed > maxOwed {
 		return 0, errShortPacket
 	}
@@ -264,7 +267,7 @@ func (d *Reader) Decode(p []byte) (int, error) {
 }
 
 // Reset is pktdec.Codec's. Every packet stands on its own.
-func (d *Reader) Reset(bool) {}
+func (packets) Reset(bool) {}
 
 // trackFrames is frames for a track of a container.
 func (d *Reader) trackFrames(max int) ([]int32, error) {

@@ -27,6 +27,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/player/remote (Experimental): plays .mpd addresses, with WebVTT subtitles for films, see Options.DASH.
 - media/subtitle (Experimental): reads CEA-608 and CEA-708 closed captions and teletext subtitles. media/mpegts lists teletext subtitle pages as tracks, and media/player shows both.
 - video: without a graphics card, drawing a frame takes about a fifth of the processor time (AVX2, NEON), and as few cores as it needs (#736).
+- net/mdns: on Windows Browse and ResolveService work, through Windows' own mDNS service, which needs no firewall rule. The Responder and Resolve work there too, through sockets. On every system it sends on all network interfaces, not only on the one the system picks.
+- net/airplay: Browse finds speakers on Windows.
 - sys/launcher: on Windows the count and progress bar come back when a hidden window is shown again or Explorer restarts.
 - sys/proc: on Windows an open Group keeps the head's process ID, so CTRL_BREAK can't reach another process.
 

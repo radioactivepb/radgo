@@ -76,6 +76,7 @@ type Tree[N comparable] struct {
 	checks   treeChecks[N]
 	expanded map[N]bool
 	flat     []treeRow[N]
+	labels   map[int]treeLabel // laid out, by row (labelLayout)
 	accIDs   treeAccKeys[N]
 	indent   float64
 	// In a TreeTable: colSpan returns where the tree column starts,
@@ -98,7 +99,7 @@ func NewTree[N comparable](roots []N, children func(N) []N, label func(N) string
 	l := NewList(0, nil)
 	t.List = *l
 	t.List.s.owner = &t.Base
-	t.List.s.area = func() gfx.Rect { return fieldScrollArea(&t.Base) }
+	t.List.s.area, t.List.s.pinned = t.List.scrollArea, nil
 	t.List.s.onScroll = t.List.scrolled // as NewList sets it (#309)
 	t.PaintRow = t.paintRow
 	t.accKeys = func() func(int) int { return t.accIDs.walk(t.flat) }
@@ -669,8 +670,30 @@ func (t *Tree[N]) paintRow(p *Painter, i int, r gfx.Rect, st RowState) {
 		}
 	}
 	box := m(gfx.Rect{X: r.X + x, W: max(1, r.W-x-4)})
-	lay := th.Body().Layout(t.rowLabel(row.node), text.Options{MaxWidth: box.W, Truncate: true, Align: t.visualAlign(text.AlignStart)})
+	lay := t.labelLayout(th.Body(), i, t.rowLabel(row.node), text.Options{MaxWidth: box.W, Truncate: true, Align: t.visualAlign(text.AlignStart)})
 	p.DrawLayout(lay, box.X, r.Y+(r.H-lay.Height)/2, col)
+}
+
+// treeLabel is a row's label as laid out for what it holds.
+type treeLabel struct {
+	s    string
+	face *text.Face
+	opt  text.Options
+	lay  *text.Layout
+}
+
+// labelLayout lays out row i's label, or returns the layout of the last time
+// if nothing changed: most rows are painted many times while the tree scrolls.
+func (t *Tree[N]) labelLayout(face *text.Face, i int, s string, opt text.Options) *text.Layout {
+	if l, ok := t.labels[i]; ok && l.s == s && l.face == face && l.opt == opt {
+		return l.lay
+	}
+	if t.labels == nil || len(t.labels) > 512 {
+		t.labels = map[int]treeLabel{}
+	}
+	lay := face.Layout(s, opt)
+	t.labels[i] = treeLabel{s, face, opt, lay}
+	return lay
 }
 
 // editBox returns where row i's rename field goes within the row r:

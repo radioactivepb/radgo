@@ -390,14 +390,13 @@ func (p solidPainter) span(s *Surface, x, y int, cov []uint8) {
 	src := uint32(c.b) | uint32(c.g)<<8 | uint32(c.r)<<16 | uint32(c.a)<<24
 	for j := 0; j < len(cov); j++ {
 		if c.a == 255 && j+8 <= len(cov) && binary.LittleEndian.Uint64(cov[j:]) == math.MaxUint64 {
-			// Eight pixels inside an opaque shape: just store them.
-			d := px[j*4 : j*4+32 : j*4+32]
-			two := uint64(src)<<32 | uint64(src)
-			binary.LittleEndian.PutUint64(d, two)
-			binary.LittleEndian.PutUint64(d[8:], two)
-			binary.LittleEndian.PutUint64(d[16:], two)
-			binary.LittleEndian.PutUint64(d[24:], two)
-			j += 7
+			// Eight pixels and more inside an opaque shape: just store them.
+			e := j + 8
+			for e+8 <= len(cov) && binary.LittleEndian.Uint64(cov[e:]) == math.MaxUint64 {
+				e += 8
+			}
+			fillWords(px[j*4:e*4], src)
+			j = e - 1
 			continue
 		}
 		k := cov[j]
@@ -413,6 +412,23 @@ func (p solidPainter) span(s *Surface, x, y int, cov []uint8) {
 			continue
 		}
 		binary.LittleEndian.PutUint32(d, over32(binary.LittleEndian.Uint32(d), sv))
+	}
+}
+
+// fillWords sets the pixels of d, a multiple of eight of them, to v.
+func fillWords(d []byte, v uint32) {
+	two := uint64(v)<<32 | uint64(v)
+	n := min(len(d), 256)
+	for i := 0; i+32 <= n; i += 32 {
+		e := d[i : i+32 : i+32]
+		binary.LittleEndian.PutUint64(e, two)
+		binary.LittleEndian.PutUint64(e[8:], two)
+		binary.LittleEndian.PutUint64(e[16:], two)
+		binary.LittleEndian.PutUint64(e[24:], two)
+	}
+	// The rest of a long run by copying what is there, which is faster.
+	for ; n < len(d); n *= 2 {
+		copy(d[n:], d[:n])
 	}
 }
 

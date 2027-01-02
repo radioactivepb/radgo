@@ -61,6 +61,7 @@ func main() {
 - [Variables](<#variables>)
 - [func FromDuration(d time.Duration, timescale int64) int64](<#FromDuration>)
 - [func ToDuration(ticks, timescale int64) time.Duration](<#ToDuration>)
+- [type Attachment](<#Attachment>)
 - [type Chapter](<#Chapter>)
 - [type ColorInfo](<#ColorInfo>)
 - [type Demuxer](<#Demuxer>)
@@ -193,6 +194,22 @@ func ToDuration(ticks, timescale int64) time.Duration
 ```
 
 ToDuration converts ticks in the given time base to a time.Duration, without overflow for any timestamp that fits a Duration.
+
+<a name="Attachment"></a>
+## type Attachment
+
+Attachment is a file inside a video file, such as a font for its subtitles or a cover.
+
+Experimental: new in 1.5.
+
+```go
+type Attachment struct {
+    Name        string
+    MediaType   string // such as "font/ttf"; files often have older names
+    Description string
+    Size        int64
+}
+```
 
 <a name="Chapter"></a>
 ## type Chapter

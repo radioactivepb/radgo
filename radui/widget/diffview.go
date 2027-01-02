@@ -1343,7 +1343,7 @@ func (d *DiffView) styleLater() {
 			if !ok || ls.StyledLines()+lazyLookahead > need[k] {
 				continue
 			}
-			if !ls.Advance(lazyIdleStep) {
+			if !advanceIdle(ls) {
 				more = more || ls.StyledLines()+lazyLookahead <= need[k]
 			}
 		}

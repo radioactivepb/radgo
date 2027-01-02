@@ -119,11 +119,11 @@ func TestDesk(t *testing.T) {
 		t.Errorf("Raise: top %s, focus still in Alpha %v", top(), nameA.Focused())
 	}
 
-	// The frame's keys. A press on the title focuses the frame.
-	h.Click(rb.X+60, rb.Y+16)
+	// The frame's keys. Shift+Tab goes from the first widget to it.
+	h.Press(window.KeyTab, window.ModShift)
 	h.Frame()
 	if !b.Focused() {
-		t.Fatal("a press on the title did not focus the window")
+		t.Fatal("Shift+Tab did not focus the window")
 	}
 	h.Press(window.KeyRight, 0)
 	h.Press(window.KeyDown, window.ModShift)
@@ -186,4 +186,64 @@ func TestDeskTabOrder(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A window of a desk keeps which field had the focus: neither a press on
+// its title or its buttons nor the way to another window and back loses
+// it.
+func TestDeskKeepsField(t *testing.T) {
+	desk := widget.NewDesk()
+	h := widgettest.New(t, desk, &widgettest.Options{Width: 800, Height: 600})
+	a1, a2 := widget.NewTextField("a1"), widget.NewTextField("a2")
+	text := widget.NewLabel("text")
+	a := desk.Open("A", widget.Column(a1, a2, text))
+	h.Frame()
+	b1 := widget.NewTextField("b1")
+	b := desk.Open("B", b1)
+	a.SetPlace(gfx.Rect{X: 10, Y: 10, W: 300, H: 200})
+	b.SetPlace(gfx.Rect{X: 400, Y: 10, W: 300, H: 200})
+	empty := desk.Open("C", widget.NewLabel("nothing to type"))
+	empty.SetPlace(gfx.Rect{X: 10, Y: 300, W: 300, H: 200})
+	h.Frame()
+	want := func(w widget.Widget, after string) {
+		t.Helper()
+		h.Frame()
+		if !w.WidgetBase().Focused() {
+			t.Errorf("after %s the focus is on %v", after, h.Focused())
+		}
+	}
+	want(empty, "opening a window without fields")
+	a2.Focus()
+	want(a2, "Focus")
+	h.Drag(60, 26, 70, 36, 3)
+	want(a2, "moving the window by its title")
+	a.SetPlace(gfx.Rect{X: 10, Y: 10, W: 300, H: 200})
+	h.Frame()
+	h.Click(20, 200)
+	want(a2, "a press on nothing in the window")
+	h.DoubleClick(60, 26)
+	want(a2, "maximizing by the title")
+	h.DoubleClick(60, 26)
+	h.Frame()
+	r := a.Rect()
+	h.Click(r.X+r.W-2*26, r.Y+16)
+	want(a2, "maximizing by the button")
+	if !a.Maximized() {
+		t.Error("the button did nothing")
+	}
+	a.SetMaximized(false)
+	h.Frame()
+	h.Press(window.KeyF6, window.ModCtrl)
+	want(b1, "Ctrl+F6")
+	h.Press(window.KeyF6, window.ModCtrl|window.ModShift)
+	want(a2, "Ctrl+Shift+F6 back")
+	h.Click(460, 26)
+	want(b1, "a press on the other title")
+	h.Click(60, 26)
+	want(a2, "a press on the first title")
+	h.Click(60, 316)
+	want(empty, "a press on the title of a window without fields")
+	a2.SetDisabled(true)
+	h.Click(60, 26)
+	want(a1, "the field was disabled")
 }

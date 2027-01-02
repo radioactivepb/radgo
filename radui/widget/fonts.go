@@ -61,6 +61,7 @@ func (d *DiffView) releaseFonts() {
 }
 func (t *RichText) releaseFonts()  { t.lay, t.acc = nil, richTextAccess{} }
 func (l *List) releaseFonts()      { l.textCache, l.cacheFace = nil, nil }
+func (t *Tree[N]) releaseFonts()   { t.List.releaseFonts(); t.labels = nil }
 func (g *GridView) releaseFonts()  { g.textCache, g.cacheFace = nil, nil }
 func (t *Table) releaseFonts()     { t.cells, t.cellFace = nil, nil }
 func (f *TextField) releaseFonts() { f.ed.releaseFonts() }

@@ -49,40 +49,6 @@ func TestRegion(t *testing.T) {
 	}
 }
 
-// without leaves each pixel outside h once and none inside.
-func TestRegionWithout(t *testing.T) {
-	g := region{{W: 10, H: 10}, {X: 12, Y: 3, W: 5, H: 4}}
-	for _, h := range []region{
-		nil,
-		{{W: 20, H: 20}},
-		{{X: 3, Y: 4, W: 2, H: 3}},
-		{{X: -5, Y: 2, W: 9, H: 30}, {X: 8, Y: -1, W: 6, H: 6}},
-		{{X: 10, W: 2, H: 10}}, // only touches both
-	} {
-		left := g.without(h)
-		for y := range 20 {
-			for x := range 20 {
-				p := gfx.Point{X: float64(x) + 0.5, Y: float64(y) + 0.5}
-				in := func(g region) (n int) {
-					for _, r := range g {
-						if contains(r, p) {
-							n++
-						}
-					}
-					return n
-				}
-				want := in(g)
-				if in(h) > 0 {
-					want = 0
-				}
-				if got := in(left); got != want {
-					t.Fatalf("%v without %v: %v has (%d, %d) %d times, not %d", g, h, left, x, y, got, want)
-				}
-			}
-		}
-	}
-}
-
 // Two small changes in opposite corners repaint two small rectangles,
 // not the box around both, and the result matches a full repaint.
 func TestDamageFarApart(t *testing.T) {

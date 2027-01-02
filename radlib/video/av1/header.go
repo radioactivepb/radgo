@@ -32,8 +32,11 @@ type SequenceHeader struct {
 	Profile             int
 	StillPicture        bool
 	ReducedStillPicture bool
-	MaxWidth            int
-	MaxHeight           int
+
+	// MaxWidth and MaxHeight are the largest size of a frame, though some
+	// encoders write frames that are a few pixels larger.
+	MaxWidth  int
+	MaxHeight int
 
 	BitDepth                int
 	Monochrome              bool
@@ -866,9 +869,9 @@ const noLimitPixels = math.MaxInt / 4
 
 func (d *Decoder) computeImageSize() error {
 	h := &d.fh
-	if h.frameWidth > d.seq.MaxWidth || h.frameHeight > d.seq.MaxHeight || h.upscaledWidth > d.seq.MaxWidth {
-		return invalid("frame size %dx%d exceeds the sequence maximum", h.upscaledWidth, h.frameHeight)
-	}
+	// A frame may not be larger than the sequence header says, but SVT-AV1
+	// writes such frames: with another scale each size is rounded up to a
+	// multiple of 8. Nothing here counts on it.
 	maxPix := d.MaxPixels
 	switch {
 	case maxPix == 0:

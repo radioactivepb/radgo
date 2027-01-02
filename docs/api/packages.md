@@ -191,6 +191,7 @@ One line for each public package: what it does, and where it exists when that is
 - `radlib/media/player/remote` (experimental): Package remote opens a video or sound on a web server for media/player: a file, or a stream of the HTTP Live Streaming (.m3u8) or MPEG-DASH (.mpd) kind.
 - `radlib/media/speex` (experimental): Package speex decodes Speex speech: .spx files (Speex in Ogg) and Speex tracks of containers such as FLV, narrowband (8 kHz), wideband (16 kHz) and ultra-wideband (32 kHz), with constant or variable bit rate, mono or intensity stereo.
 - `radlib/media/subtitle` (experimental): Package subtitle reads subtitles and gives them as timed cues: SubRip (.srt), WebVTT (.vtt), Advanced SubStation (.ass, .ssa) and TTML (.ttml, .dfxp), as files and as tracks of video files, and the captions and teletext of television.
+- `radlib/media/subtitle/ass` (experimental): Package ass draws the subtitles of ASS and SSA scripts the way their authors styled them: placed, turned in space, outlined, blurred, moving, fading, sung along, clipped, and drawn from shapes, in the fonts that the file brings along.
 - `radlib/media/tags` (experimental): Package tags reads and writes the metadata of audio files: title, artist, album, track and disc numbers, date, genre, ReplayGain, duration and cover art.
 - `radlib/media/vorbis`: Package vorbis decodes Vorbis audio (the Vorbis I specification of Xiph.Org): .ogg and .oga files, and Vorbis tracks of Matroska and WebM files.
 - `radlib/media/wav`: Package wav reads and writes WAVE audio files (.wav).
@@ -203,6 +204,7 @@ One line for each public package: what it does, and where it exists when that is
 - `radlib/net/bloburl`: Package bloburl is a blob URL store (W3C File API 8): it mints "blob:\<origin>/\<uuid>" URLs for in-memory or file-backed data, resolves them, and revokes them.
 - `radlib/net/cookiejar`: Package cookiejar is a cookie store following RFC 6265bis (the current revision of HTTP State Management): Set-Cookie parsing, the storage model with Secure/\_\_Secure-/\_\_Host- rules, SameSite enforcement, partitioned cookies (CHIPS), eviction limits, and saving to disk.
 - `radlib/net/dataurl`: Package dataurl decodes data: URLs with the Fetch Standard's data: URL processor, and implements forgiving-base64 (the Infra Standard's base64 used by data: URLs and atob).
+- `radlib/net/dlna` (experimental): Package dlna finds the media servers and the players of a home network, by UPnP with its DLNA additions: a NAS or a program such as MiniDLNA that holds films and music, and a TV or speaker that plays what it is told to.
 - `radlib/net/dnsmsg`: Package dnsmsg builds DNS queries and parses answers in the RFC 1035 wire format, enough for a stub resolver such as DNS-over-HTTPS (RFC 8484).
 - `radlib/net/doh`: Package doh is a DNS-over-HTTPS stub resolver (RFC 8484).
 - `radlib/net/download`: Package download fetches a URL into a local file over net/http, so that an interrupted download resumes where it stopped, a damaged one is never published, and the user sees how far it got.

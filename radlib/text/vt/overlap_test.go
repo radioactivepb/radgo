@@ -279,7 +279,7 @@ func TestOverlappingRedrawsSeeded(t *testing.T) {
 	}
 	for seed := range seeds {
 		r := rand.New(rand.NewPCG(seed, 784))
-		m := &modelShell{zsh: seed%2 == 0, clears: seed%4 == 1, prompt: []string{"", "user@host ~/dir\n", "\n+ user@host\n"}[r.IntN(3)], input: "# " + strings.Repeat("abcdef ", r.IntN(12)) + "end"}
+		m := &modelShell{zsh: seed%2 == 0, clears: seed%4 == 1, prompt: []string{"", "user@host ~/dir\n", "\n+ user@host\n", "#\n", "\n# abcdef\n"}[r.IntN(5)], input: "# " + strings.Repeat("abcdef ", r.IntN(12)) + "end"}
 		const wide, high = 80, 24
 		s, _ := newTest(wide, high)
 		s.SetScrollback(2000)
@@ -452,6 +452,42 @@ func TestBashClearsForOlderSize(t *testing.T) {
 		checkGrid(t, s)
 		if got := allText(s); got != want {
 			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
+// The first row of the prompt can have the text that its last row starts with. bash
+// draws only the last one again, so the first is no copy of it and stays.
+func TestPromptRowIsNoCopy(t *testing.T) {
+	const last = "\x1b[32muser@host\x1b[0m ~/some/long/directory/name/for/wrapping (git-branch-name) $ "
+	for _, first := range []string{"user@host ~", "user@host", "<user@host>\r\r\nuser@host ~/some"} {
+		for _, marked := range []bool{false, true} {
+			s, _ := newTest(60, 14)
+			s.PtySized(60)
+			s.SetShell(ShellBash)
+			a, b := "", ""
+			if marked {
+				a, b = "\x1b]133;A;redraw=0\x07", "\x1b]133;B\x07"
+			}
+			feed(s, "one\r\n"+a+"\x1b[?2004h"+first+"\r\r\n"+last+b+"ls -d /")
+			s.SetShellEditing(true)
+			want := allText(s)
+			for range 2 {
+				s.Resize(127, 30)
+				s.PtySized(127)
+				feed(s, "\r\x1b[K\r\x1b[A\x1b[K\r"+last+b+"ls -d /")
+				checkGrid(t, s)
+				if got := allText(s); got != want {
+					t.Errorf("%q, marked %v, wider: got\n%s\nwant\n%s", first, marked, got, want)
+				}
+				s.Resize(60, 14)
+				s.PtySized(60)
+				feed(s, "\r\x1b[K\r"+last+b+"ls -d /")
+				checkGrid(t, s)
+				if got := allText(s); got != want {
+					t.Errorf("%q, marked %v, narrower: got\n%s\nwant\n%s", first, marked, got, want)
+				}
+			}
 		}
 	}
 }

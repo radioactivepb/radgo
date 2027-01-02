@@ -891,16 +891,18 @@ func (s *Screen) lineCleared() bool {
 	return false
 }
 
-// clearedLine is called after the erase that lineCleared is about.
-func (s *Screen) clearedLine() {
+// clearedLine is called after the erase that lineCleared is about. cut is whether
+// the last row above the screen went on in the first before.
+func (s *Screen) clearedLine(cut bool) {
 	top := Pos{Line: s.hist.total}
 	for i := range s.copies {
 		if c := &s.copies[i]; top.Less(c.to) {
-			c.to = top // the rest is erased
+			c.to, c.cut = top, cut // the rest is erased
 		}
 	}
 	if a := s.edit.line.Line; a < top.Line {
 		s.copyAbove(a)
+		s.copies[len(s.copies)-1].cut = cut
 	}
 	s.edit.start = true
 }
@@ -919,6 +921,9 @@ func (s *Screen) overLine(by int) bool {
 type lineCopy struct {
 	from, to Pos
 	below    bool
+	// cut: the last of the rows went on in the next, which the shell has erased or
+	// draws over. What is left of an older drawing ends there, or with a line.
+	cut bool
 }
 
 // lineCopies is how many drawings can wait for dropLineCopies. A fast drag leaves
@@ -929,8 +934,9 @@ const lineCopies = 64
 // rows: bash is about to draw its line.
 func (s *Screen) copyAbove(a int64) {
 	here := s.hist.total + int64(s.cur.y)
+	cut := s.editGoesOn(here - 1)
 	s.endLineAbove()
-	s.noteCopy(lineCopy{from: Pos{Line: a}, to: Pos{Line: here}})
+	s.noteCopy(lineCopy{from: Pos{Line: a}, to: Pos{Line: here}, cut: cut})
 }
 
 func (s *Screen) noteCopy(c lineCopy) {
@@ -968,7 +974,13 @@ func (s *Screen) dropLineCopies(size int) {
 	if s.hist.total+int64(s.cur.y) < start {
 		return // replaceRows takes rows above the cursor only
 	}
-	now, _ := s.drawingText(start, end, math.MaxInt)
+	now, nowLines := s.drawingText(start, end, math.MaxInt)
+	// ends reports whether the rows of c can end n characters into the drawing. The
+	// first rows of a prompt can have the same text as the start of its last one,
+	// and bash does not draw them again: they end with a line, and this does not.
+	ends := func(c lineCopy, n int) bool {
+		return c.cut || n == len(now) || slices.ContainsFunc(nowLines, func(l textLine) bool { return l.at == n })
+	}
 	if strings.Trim(string(now), "\n") == "" {
 		s.copiesDue = zsh // the drawing is still to come
 		return
@@ -1003,13 +1015,13 @@ func (s *Screen) dropLineCopies(size int) {
 		old, lines := s.drawingText(from, c.to.Line, math.MaxInt)
 		if from > c.from.Line && zsh {
 			lines = nil
-		} else if !zsh && from == c.from.Line && len(old) > 1 && old[0] == '<' && strings.Contains(string(now[1:]), string(old[1:])) {
+		} else if !zsh && from == c.from.Line && len(old) > 1 && old[0] == '<' && shownAfter(now[1:], old[1:], func(n int) bool { return ends(c, n+1) }) {
 			lines = lines[:1]
 		} else {
 			if zsh {
 				lines = lines[:1] // bash does not draw the first rows of its prompt again
 			}
-			for len(lines) > 0 && !startsWith(now, old[lines[0].at:]) {
+			for len(lines) > 0 && (!startsWith(now, old[lines[0].at:]) || !ends(c, len(old)-lines[0].at)) {
 				lines = lines[1:]
 			}
 		}
@@ -1049,6 +1061,16 @@ func (s *Screen) copyTail(c lineCopy, most int, rows int64) int64 {
 		}
 	}
 	return tail
+}
+
+// shownAfter reports whether text has part somewhere with its end where ends says.
+func shownAfter(text, part []rune, ends func(int) bool) bool {
+	for i := 0; i+len(part) <= len(text); i++ {
+		if ends(i+len(part)) && slices.Equal(text[i:i+len(part)], part) {
+			return true
+		}
+	}
+	return false
 }
 
 func startsWith(text, with []rune) bool {
@@ -1136,6 +1158,13 @@ func (s *Screen) inEdit(n int64) bool {
 		n--
 	}
 	return n <= e.to.Line
+}
+
+// editGoesOn reports whether the text of row n goes on in the next, because the
+// terminal wrapped it or readline broke it there, for a narrower window.
+func (s *Screen) editGoesOn(n int64) bool {
+	e := &s.edit
+	return s.lineWrapped(n) || e.set && n >= e.from.Line && n < e.to.Line
 }
 
 // rowBreak follows readline's line break to the cursor's row. The next row

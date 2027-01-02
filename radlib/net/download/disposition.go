@@ -262,7 +262,8 @@ func shorten(s string, n int) string {
 	if len(ext) > 16 || len(ext) >= n {
 		stem, ext = s, ""
 	}
-	return strings.TrimRight(cut(stem, n-len(ext)), ". ") + ext
+	// As SafeName trims, so that a second pass changes nothing.
+	return strings.TrimRight(cut(stem, n-len(ext)), ". \t\u00a0") + ext
 }
 
 // splitExt splits name before its extension, keeping ".tar" with a

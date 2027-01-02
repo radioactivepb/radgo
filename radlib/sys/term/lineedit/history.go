@@ -152,6 +152,11 @@ func readHistoryLine(br *bufio.Reader, maxLine int) (string, bool, error) {
 		}
 		raw = bytes.TrimSuffix(bytes.TrimSuffix(raw, []byte("\n")), []byte("\r"))
 		s := decodeHistory(string(raw))
+		// A carriage return at the end of an entry is written as \r, so
+		// that it isn't taken for a line end.
+		if t, ok := bytes.CutSuffix(raw, []byte(`\r`)); ok && backslashes(t)%2 == 0 {
+			s = decodeHistory(string(t)) + "\r"
+		}
 		if len(s) > maxLine {
 			return "", true, err
 		}
@@ -160,7 +165,16 @@ func readHistoryLine(br *bufio.Reader, maxLine int) (string, bool, error) {
 }
 
 func encodeHistory(s string) string {
-	return strings.NewReplacer(`\`, `\\`, "\n", `\n`).Replace(s)
+	s = strings.NewReplacer(`\`, `\\`, "\n", `\n`).Replace(s)
+	if t, ok := strings.CutSuffix(s, "\r"); ok {
+		s = t + `\r`
+	}
+	return s
+}
+
+// backslashes counts the backslashes at the end of b.
+func backslashes(b []byte) int {
+	return len(b) - len(bytes.TrimRight(b, `\`))
 }
 
 func decodeHistory(s string) string {

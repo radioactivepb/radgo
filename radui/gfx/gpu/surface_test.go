@@ -400,9 +400,15 @@ func (f *fixture) wait() {
 // last is the chain of the latest window.
 func (f *fixture) last() *testChain { return f.sc.chains[len(f.sc.chains)-1] }
 
+// begin starts a frame once the window is ready for one, as an app does: a
+// slow card is still busy with the frames so far.
 func begin(t *testing.T, s *surface, size image.Point, content image.Rectangle) render.Canvas {
 	t.Helper()
 	ok, err := s.Ready(size)
+	for end := time.Now().Add(10 * time.Second); !ok && err == nil && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+		ok, err = s.Ready(size)
+	}
 	if !ok || err != nil {
 		t.Fatalf("Ready = %v, %v", ok, err)
 	}

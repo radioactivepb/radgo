@@ -154,6 +154,10 @@ func FuzzValue(f *testing.F) {
 			}
 			t.Fatalf("%s: re-encoding %#v: %v", sig, v, err)
 		}
+		// Str replaces invalid UTF-8, so two keys of a map may become one.
+		if bytes.Contains(m.b, []byte("\uFFFD")) {
+			return
+		}
 		v2, err := (&Decoder{b: m.b, bo: binary.LittleEndian}).Value(sig)
 		var m2 Msg
 		if err == nil {

@@ -59,7 +59,7 @@ Apple does not document the protocol. This follows what is publicly known of it,
 
 ### Status
 
-Experimental: the protocol is not public and can change. By ear it has been checked on one HomePod mini only, with software 27.3: both kinds of stream, Pause, Resume and Flush, with a delay of 300 ms. The realtime kind is that of RadMusic, which has also played on a Mac and an Apple TV with a delay of 1.5 s. Shairport Sync 4.3.7 played the realtime kind into a file. Delays under 300 ms, several speakers at once and hours of playing are tested only against the speaker in this package's tests.
+Experimental: the protocol is not public and can change. By ear it has been checked on one HomePod mini only, with software 27.3: both kinds of stream, Pause, Resume and Flush, with a delay of 300 ms. The realtime kind is that of RadMusic, which has also played on a Mac and an Apple TV with a delay of 1.5 s. Shairport Sync 4.3.7 and 5.9 played the realtime kind into a file: three of them stayed within a few ms of each other at delays of 100 and 200 ms. With Apple's speakers, delays under 300 ms, several at once and hours of playing are tested only against the speaker in this package's tests.
 
 A HomePod can get into a state in which it takes a stream and plays nothing, or sounds wrong with other senders too. Stats can't show that. A restart of the HomePod helped.
 

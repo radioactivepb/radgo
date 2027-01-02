@@ -760,10 +760,8 @@ func (r *Responder) UnregisterService(svc Service) error {
 }
 
 // startReaders reads every conn until done is closed, parsing each
-// datagram into its own buffer.
-func startReaders(conns []conn, done <-chan struct{}) (<-chan *message, *sync.WaitGroup) {
-	out := make(chan *message, 32)
-	wg := new(sync.WaitGroup)
+// datagram into its own buffer, and sends the answers to out.
+func startReaders(conns []conn, out chan<- *message, done <-chan struct{}, wg *sync.WaitGroup) {
 	for _, c := range conns {
 		wg.Add(1)
 		go func(c conn) {
@@ -786,7 +784,6 @@ func startReaders(conns []conn, done <-chan struct{}) (<-chan *message, *sync.Wa
 			}
 		}(c)
 	}
-	return out, wg
 }
 
 // browseEntry is one instance Browse has seen.
@@ -829,18 +826,16 @@ func Browse(ctx context.Context, service string, opt *Options) (<-chan BrowseEve
 	if err != nil {
 		return nil, err
 	}
-	conns, err := openConns(opt)
+	b := browser{svcType: st, domain: dom, typeName: st + "." + dom, entries: map[string]*browseEntry{}}
+	l, err := openLink(opt, b.typeName, b.question())
 	if err != nil {
 		return nil, err
 	}
 	out := make(chan BrowseEvent, 16)
-	pkts, wg := startReaders(conns, ctx.Done())
 	go func() {
 		defer close(out)
-		defer wg.Wait()
-		defer closeConns(conns)
-		b := browser{svcType: st, domain: dom, typeName: st + "." + dom, entries: map[string]*browseEntry{}}
-		b.run(ctx, conns, pkts, out)
+		defer l.close()
+		b.run(ctx, l, out)
 	}()
 	return out, nil
 }
@@ -850,7 +845,9 @@ type browser struct {
 	entries                   map[string]*browseEntry
 }
 
-func (b *browser) run(ctx context.Context, conns []conn, pkts <-chan *message, out chan<- BrowseEvent) {
+func (b *browser) question() question { return question{name: b.typeName, qtype: typePTR} }
+
+func (b *browser) run(ctx context.Context, l *link, out chan<- BrowseEvent) {
 	emit := func(ev BrowseEvent) bool {
 		select {
 		case out <- ev:
@@ -885,23 +882,29 @@ func (b *browser) run(ctx context.Context, conns []conn, pkts <-chan *message, o
 			next = now.Add(interval)
 			interval = min(interval*2, time.Hour)
 		}
+		refresh := false
 		for _, e := range b.entries {
 			if e.refreshDue(now) {
-				send = true
+				refresh = true
 			}
 		}
-		if send {
+		switch {
+		case l.sys != nil:
+			// The system keeps a schedule of its own, but not for
+			// records near their end.
+			if refresh {
+				l.sys.renew(b.question())
+			}
+		case send || refresh:
 			for _, q := range b.query(now) {
-				for _, c := range conns {
-					c.sendGroup(q)
-				}
+				l.send(q)
 			}
 		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-		case m := <-pkts:
+		case m := <-l.pkts:
 			for _, rec := range m.answers {
 				if rec.rtype != typePTR || rec.name != typeKey {
 					continue
@@ -951,7 +954,7 @@ func (b *browser) query(now time.Time) [][]byte {
 		}
 		known = append(known, rr{name: b.typeName, rtype: typePTR, ttl: uint32(left / time.Second), rdata: appendName(nil, e.target)})
 	}
-	return buildPackets(0, false, []question{{name: b.typeName, qtype: typePTR}}, known)
+	return buildPackets(0, false, []question{b.question()}, known)
 }
 
 // ResolveService looks up the host, port, TXT strings and addresses of
@@ -972,30 +975,40 @@ func ResolveService(ctx context.Context, instance, service string, opt *Options)
 	if err != nil {
 		return Service{}, err
 	}
-	conns, err := openConns(opt)
+	l, err := openLink(opt, st+"."+dom, question{name: escapeLabel(instance) + "." + st + "." + dom, qtype: typeSRV})
 	if err != nil {
 		return Service{}, err
 	}
-	done := make(chan struct{})
-	pkts, wg := startReaders(conns, done)
-	defer wg.Wait()
-	defer closeConns(conns)
-	defer close(done)
+	defer l.close()
+	return l.resolve(ctx, instance, st, dom, opt)
+}
 
+// resolve is ResolveService on l.
+func (l *link) resolve(ctx context.Context, instance, st, dom string, opt *Options) (Service, error) {
 	full := escapeLabel(instance) + "." + st + "." + dom
 	fullKey := asciiLower(full)
 	res := Service{Instance: instance, Service: st, Domain: dom}
 	var haveSRV, haveTXT bool
 	var grace <-chan time.Time
+	asked := 0
 	send := func() {
+		asked++
 		qs := []question{{name: full, qtype: typeSRV}, {name: full, qtype: typeTXT}}
 		if haveSRV && len(res.Addrs) == 0 {
 			qs = append(qs, question{name: res.Host, qtype: typeA}, question{name: res.Host, qtype: typeAAAA})
 		}
-		b := buildMessage(0, false, qs)
-		for _, c := range conns {
-			c.sendGroup(b)
+		if l.sys != nil {
+			for _, q := range qs {
+				l.sys.ask(q)
+			}
+			if haveSRV || asked < 3 || l.sys.can(qs[0]) {
+				return
+			}
+			// The system can't ask for this instance, only for all of
+			// the service, and no answer to that says where it is.
+			l.addSockets(opt)
 		}
+		l.send(buildMessage(0, false, qs))
 	}
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -1011,7 +1024,7 @@ func ResolveService(ctx context.Context, instance, service string, opt *Options)
 			send()
 		case <-grace:
 			return res, nil
-		case m := <-pkts:
+		case m := <-l.pkts:
 			hadSRV := haveSRV
 			for _, rec := range m.answers {
 				if rec.ttl == 0 || rec.name != fullKey {

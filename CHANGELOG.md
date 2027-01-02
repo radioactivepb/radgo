@@ -48,6 +48,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - a11y: Narrator reads a slider's own text, such as a seek bar's time, not a percentage. Value.Quiet (Experimental) is for a value that changes by itself.
 - widget/effectview, widget/videoview: a view with a Label is a picture to screen readers.
 - gfx/gpu: on macOS a graphics driver that stops answering no longer freezes a window when the driver runs in the app, and a card that gives up an effect in the middle of a frame is always noticed (#508).
+- gfx/effect (Experimental): an effect that suddenly asks far too much no longer loses the graphics card; it stands still until it asks for less (#709). After a lost card only the effect that caused it goes to the processor.
 - widget/print: on Windows a printer name over 31 characters is cut into DEVMODE instead of left out.
 
 ## 1.4.0 (2027-01-01)

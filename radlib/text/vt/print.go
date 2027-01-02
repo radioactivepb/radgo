@@ -98,9 +98,7 @@ func (s *Screen) print(r rune) {
 	if fastPath && s.printAlone(r) {
 		return
 	}
-	if s.sized.any {
-		s.settleX()
-	}
+	s.settle()
 	cs := s.cur.charset[s.cur.gl]
 	if s.cur.ss != 0 {
 		cs, s.cur.ss = s.cur.charset[s.cur.ss], 0
@@ -236,9 +234,7 @@ func (s *Screen) printASCII(run []byte) {
 	if s.prompt.first && len(run) > 0 {
 		s.drawingBegins(rune(run[0]))
 	}
-	if s.sized.any {
-		s.settleX()
-	}
+	s.settle()
 	graphics := s.cur.charset[s.cur.gl] == charsetDECGraphics || s.cur.ss != 0
 	for len(run) > 0 {
 		edge := s.edge()

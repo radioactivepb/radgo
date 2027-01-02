@@ -767,7 +767,11 @@ func (k *clipper) path(s *state, full image.Rectangle) {
 func (d *drawn) back(s *state, full image.Rectangle) {
 	sx := trunc0(math.Round(max(s.shadowX, 0) * s.edge.x))
 	sy := trunc0(math.Round(max(s.shadowY, 0) * s.edge.y))
-	r := image.Rect(d.left-sx, d.top-sy, d.left+d.width+sx, d.top+d.height+sy).Intersect(full)
+	// Not image.Rect, which would turn around what has less than no width.
+	r := image.Rectangle{
+		Min: image.Pt(d.left-sx, d.top-sy),
+		Max: image.Pt(d.left+d.width+sx, d.top+d.height+sy),
+	}.Intersect(full)
 	if r.Empty() || s.c[3]&0xff == 0xff || !s.r.spend(r.Dx(), r.Dy(), 1) {
 		return
 	}

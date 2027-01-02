@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 
+	"git.radon.win/radon/radgo/radlib/text/highlight"
 	"git.radon.win/radon/radgo/radlib/text/highlight/grammars"
 	"git.radon.win/radon/radgo/radlib/text/highlight/themes"
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -69,8 +70,13 @@ func demoRichEditor(g *gallery) widget.Widget {
 func demoCodeEditor(g *gallery) widget.Widget {
 	editor := widget.NewCodeEditor()
 	editor.SetText("package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfor i := range 3 {\n\t\tfmt.Println(\"line\", i)\n\t}\n}\n")
-	colours := themes.ForMode(g.root.Theme().Scheme == widget.Dark)
-	editor.SetStyler(syntax.New(grammars.ForFile("main.go", ""), colours))
+	colours := func() *highlight.Theme { return themes.ForMode(g.root.Theme().Scheme == widget.Dark) }
+	code := syntax.New(grammars.ForFile("main.go", ""), colours())
+	editor.SetStyler(code)
+	g.recolor = append(g.recolor, func() { // from Root.OnThemeChange
+		code.SetTheme(colours())
+		editor.Restyle()
+	})
 	editor.SetDirection(widget.DirLTR)
 	editor.Label = "main.go"
 	editor.MinH, editor.MaxH = 200, 200

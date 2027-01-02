@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"iter"
 	"math"
 	"os"
+	"runtime"
 	"slices"
 	"sync"
 	"testing"
@@ -14,6 +16,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/hangtest"
 )
 
 // need is what RADUI_GPU_TEST says. With "need" a test fails instead of being
@@ -65,6 +68,8 @@ type noRead struct {
 	t testing.TB
 }
 
+func (d *noRead) under() device.Device { return d.Device }
+
 func (d *noRead) Read(device.Texture, image.Rectangle, []byte, int) error {
 	d.t.Error("Device.Read is called")
 	return errors.New("no reading")
@@ -74,6 +79,7 @@ func newCanvas(t testing.TB, p *Painter, w, h int) *Canvas {
 	t.Helper()
 	c, err := p.NewCanvas(w, h)
 	if err != nil {
+		hangtest.Check(t, err)
 		t.Fatal(err)
 	}
 	return c
@@ -82,6 +88,7 @@ func newCanvas(t testing.TB, p *Painter, w, h int) *Canvas {
 func begin(t testing.TB, c *Canvas) {
 	t.Helper()
 	if err := c.Begin(); err != nil {
+		hangtest.Check(t, err)
 		t.Fatal(err)
 	}
 }
@@ -93,10 +100,24 @@ func end(t testing.TB, c *Canvas) {
 	t.Helper()
 	f, err := c.End(nil)
 	if err != nil {
+		hangtest.Check(t, err)
 		t.Fatal(err)
 	}
 	if !f.Wait(time.Minute) {
 		t.Fatal("the card doesn't get done")
+	}
+	collect(t, c.p.dev)
+}
+
+// collect has the scene drawn again if the card hung. Metal tells of that
+// only when the frames are collected, as Idle does.
+func collect(t testing.TB, d device.Device) {
+	if u, ok := d.(interface{ under() device.Device }); ok {
+		d = u.under()
+	}
+	if i, ok := d.(interface{ Idle() (bool, error) }); ok {
+		_, err := i.Idle()
+		hangtest.Check(t, err)
 	}
 }
 
@@ -104,6 +125,7 @@ func read(t testing.TB, c *Canvas) *gfx.Surface {
 	t.Helper()
 	s := gfx.NewSurface(c.size.X, c.size.Y)
 	if err := c.p.dev.(*noRead).Device.Read(c.Texture(), image.Rectangle{Max: c.size}, s.Pix, s.Stride); err != nil {
+		hangtest.Check(t, err)
 		t.Fatal(err)
 	}
 	return s
@@ -132,14 +154,50 @@ func difference(got, want *gfx.Surface, limit int) (n int, worst string) {
 	return n, worst
 }
 
-// draw draws the scenes of a seed on both, up to the given call of each
-// frame, and returns the pictures.
-func draw(t testing.TB, c *Canvas, seed uint64, most int, effects bool) (got, want *gfx.Surface, scenes [][]call) {
-	w, h := c.Size()
-	if err := c.Resize(w, h); err != nil {
-		t.Fatal(err)
+// ahead makes n things, several at a time, and hands them out in order. What the
+// processor draws to compare with takes far longer than what the card does.
+func ahead[T any](n int, one func(i int) T) iter.Seq2[int, T] {
+	return func(yield func(int, T) bool) {
+		made := make(chan chan T, runtime.GOMAXPROCS(0))
+		stop := make(chan struct{})
+		var wg sync.WaitGroup
+		defer wg.Wait()
+		defer close(stop)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range n {
+				x := make(chan T, 1)
+				select {
+				case made <- x:
+				case <-stop:
+					return
+				}
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					defer close(x) // also if it fails the test
+					x <- one(i)
+				}()
+			}
+		}()
+		for i := range n {
+			if !yield(i, <-<-made) {
+				return
+			}
+		}
 	}
-	want = gfx.NewSurface(w, h)
+}
+
+// drawing is what the scenes of a seed are, and look like on a Surface.
+type drawing struct {
+	scenes [][]call
+	want   *gfx.Surface
+}
+
+// newDrawing draws the scenes of a seed up to the given call of each frame.
+func newDrawing(w, h int, seed uint64, most int, effects bool) drawing {
+	d := drawing{want: gfx.NewSurface(w, h)}
 	g := newGen(seed, w, h)
 	g.effects = effects
 	for range 2 {
@@ -147,26 +205,40 @@ func draw(t testing.TB, c *Canvas, seed uint64, most int, effects bool) (got, wa
 		n := min(most, len(list))
 		most -= n
 		list = list[:n]
-		scenes = append(scenes, list)
-		begin(t, c)
+		d.scenes = append(d.scenes, list)
 		for _, q := range list {
-			q.do(want)
-			q.do(c)
+			q.do(d.want)
 		}
 		for range list {
-			want.Restore()
+			d.want.Restore()
 		}
-		want.ResetState()
+		d.want.ResetState()
+	}
+	return d
+}
+
+// on draws the scenes on a card, and returns the picture.
+func (d drawing) on(t testing.TB, c *Canvas) *gfx.Surface {
+	t.Helper()
+	if err := c.Resize(c.Size()); err != nil {
+		t.Fatal(err)
+	}
+	for _, list := range d.scenes {
+		begin(t, c)
+		for _, q := range list {
+			q.do(c)
+		}
 		for range list {
 			c.Restore()
 		}
 		end(t, c)
 	}
-	return read(t, c), want, scenes
+	return read(t, c)
 }
 
 // Random scenes look as on a Surface.
 func TestRandom(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestRandom(t) })()
 	const w, h = 200, 150
 	d := open(t)
 	limit := 2 // the software driver rounds twice in modes such as Xor
@@ -177,14 +249,13 @@ func TestRandom(t *testing.T) {
 	defer p.Close()
 	c := newCanvas(t, p, w, h)
 	defer c.Close()
-	seeds := uint64(400)
+	seeds := 400
 	if testing.Short() {
 		seeds = 80
 	}
 	total, bad := 0, 0
-	for seed := range seeds {
-		got, want, scenes := draw(t, c, seed, 1000, false)
-		n, _ := difference(got, want, limit)
+	for seed, d := range ahead(seeds, func(i int) drawing { return newDrawing(w, h, uint64(i), 1000, false) }) {
+		n, _ := difference(d.on(t, c), d.want, limit)
 		total += w * h
 		bad += n
 		if n <= 10 {
@@ -192,10 +263,10 @@ func TestRandom(t *testing.T) {
 		}
 		// Find the call that does it.
 		for i := range 1000 {
-			got, want, scenes = draw(t, c, seed, i, false)
-			if n, worst := difference(got, want, limit); n > 0 {
+			d := newDrawing(w, h, uint64(seed), i, false)
+			if n, worst := difference(d.on(t, c), d.want, limit); n > 0 {
 				t.Errorf("seed %d: %d pixels, %s, after", seed, n, worst)
-				for _, s := range scenes {
+				for _, s := range d.scenes {
 					for _, q := range s {
 						t.Logf("\t%v", q)
 					}
@@ -214,21 +285,25 @@ func TestRandom(t *testing.T) {
 // about as on a Surface: large blurs are approximations of their own, and
 // colour matrices can make much of a small difference.
 func TestRandomEffects(t *testing.T) {
+	t.Parallel()
+	drawRandomEffects(t)
+}
+
+func drawRandomEffects(t *testing.T) {
+	defer hangtest.Scene(t, func() { drawRandomEffects(t) })()
 	const w, h, limit = 200, 150, 4
 	d := open(t)
-	t.Parallel()
 	p := New(d, 1<<20)
 	defer p.Close()
 	c := newCanvas(t, p, w, h)
 	defer c.Close()
-	seeds := uint64(300)
+	seeds := 300
 	if testing.Short() {
 		seeds = 60
 	}
 	total, bad := 0, 0
-	for seed := range seeds {
-		got, want, _ := draw(t, c, seed, 1000, true)
-		n, worst := difference(got, want, limit)
+	for seed, d := range ahead(seeds, func(i int) drawing { return newDrawing(w, h, uint64(i), 1000, true) }) {
+		n, worst := difference(d.on(t, c), d.want, limit)
 		total += w * h
 		bad += n
 		if n > w*h/50 {
@@ -244,6 +319,7 @@ func TestRandomEffects(t *testing.T) {
 // A canvas that was larger before keeps its texture, and what is in that
 // outside of the canvas doesn't show anywhere.
 func TestSmallerCanvas(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestSmallerCanvas(t) })()
 	p := New(open(t), 1<<26)
 	defer p.Close()
 	c := newCanvas(t, p, 100, 100)
@@ -261,10 +337,9 @@ func TestSmallerCanvas(t *testing.T) {
 	if err := c.Resize(200, 150); err != nil {
 		t.Fatal(err)
 	}
-	for seed := range uint64(60) {
-		got, want, _ := draw(t, c, seed, 1000, seed%2 > 0)
+	for seed, d := range ahead(60, func(i int) drawing { return newDrawing(200, 150, uint64(i), 1000, i%2 > 0) }) {
 		// As in the tests of the same scenes on a canvas of the right size.
-		if n, worst := difference(got, want, 8); n > 30 {
+		if n, worst := difference(d.on(t, c), d.want, 8); n > 30 {
 			t.Errorf("seed %d: %d pixels, %s", seed, n, worst)
 		}
 	}
@@ -286,6 +361,7 @@ func TestSmallerCanvas(t *testing.T) {
 // all that a Surface's does. A path's may be a pixel larger.
 // Not compared: layers with filters, which take in other amounts around it.
 func TestClip(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestClip(t) })()
 	const w, h = 200, 150
 	p := New(open(t), 1<<20)
 	defer p.Close()
@@ -307,6 +383,7 @@ func TestClip(t *testing.T) {
 
 // Drawing in clipped parts gives the pixels of drawing it whole.
 func TestDamage(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestDamage(t) })()
 	const w, h = 160, 120
 	d := open(t)
 	p := New(d, 1<<20)
@@ -390,6 +467,7 @@ func at(t *testing.T, s *gfx.Surface, x, y int, want gfx.Color) {
 // A picture, mask or path is as it was when it was drawn, though it
 // changes before the frame is sent off.
 func TestChanges(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestChanges(t) })()
 	d := open(t)
 	p := New(d, 1<<20)
 	defer p.Close()
@@ -428,6 +506,7 @@ func TestChanges(t *testing.T) {
 // Pictures that no frame has used for longest go first, and none that the
 // current frame needs.
 func TestCache(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestCache(t) })()
 	d := open(t)
 	const size = 64 << 10 // which small pictures count as
 	p := New(d, 4*size)
@@ -478,6 +557,7 @@ func TestCache(t *testing.T) {
 // Two canvases that are drawn at once share pictures, whichever of the
 // frames is sent off first, or never.
 func TestTwoCanvases(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestTwoCanvases(t) })()
 	d := open(t)
 	p := New(d, 1<<20)
 	defer p.Close()
@@ -636,6 +716,7 @@ func TestScarce(t *testing.T) {
 // After a frame that failed the canvas has the pixels it had, and none that
 // were never drawn.
 func TestFailedFrame(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestFailedFrame(t) })()
 	d := open(t)
 	p := New(d, 1<<20)
 	defer p.Close()
@@ -679,6 +760,7 @@ func TestFailedFrame(t *testing.T) {
 // Where the middles of pixels are on the edges of texels, a picture that is
 // turned by a quarter has the pixels of the upright one.
 func TestTurned(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestTurned(t) })()
 	d := open(t)
 	p := New(d, 1<<20)
 	defer p.Close()
@@ -726,6 +808,7 @@ func TestTurned(t *testing.T) {
 
 // An LCD mask is painted in grey in a layer.
 func TestGreyMask(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestGreyMask(t) })()
 	d := open(t)
 	p := New(d, 1<<20)
 	defer p.Close()
@@ -750,6 +833,7 @@ func TestGreyMask(t *testing.T) {
 // A frame with too much for the card is sent off in parts, also inside of
 // a layer.
 func TestLargeFrame(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestLargeFrame(t) })()
 	d := open(t)
 	p := New(d, 1<<20)
 	defer p.Close()
@@ -783,6 +867,7 @@ func TestLargeFrame(t *testing.T) {
 
 // What the shaders have no numbers for is painted by the CPU.
 func TestExtremes(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestExtremes(t) })()
 	d := open(t)
 	p := New(d, 1<<20)
 	defer p.Close()
@@ -900,6 +985,7 @@ func TestExtremes(t *testing.T) {
 
 // Layer textures are used again.
 func TestLayers(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestLayers(t) })()
 	d := open(t)
 	p := New(d, 1<<20)
 	defer p.Close()
@@ -1013,6 +1099,7 @@ func BenchmarkFrame(b *testing.B) {
 // Two canvases with a frame open at the same time don't draw on each
 // other's layers, whichever part of a frame is sent off first.
 func TestSpareLayers(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestSpareLayers(t) })()
 	p := New(open(t), 1<<20)
 	defer p.Close()
 	a, b := newCanvas(t, p, 70, 70), newCanvas(t, p, 70, 70)

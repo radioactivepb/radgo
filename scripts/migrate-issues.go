@@ -9,7 +9,7 @@
 //	go run scripts/migrate-issues.go -dry-run=false -yes
 //
 // The old repos are read only: this program sends only GET requests to them.
-// Writes go only to radon/radgo. The token comes from RADON_GIT_TOKEN.
+// Writes go only to radon/radgo. The token comes from FJ_TOKEN.
 package main
 
 import (
@@ -263,9 +263,9 @@ func main() {
 	if !*dry && !*yes {
 		fatalf("a real run needs -dry-run=false -yes")
 	}
-	token = os.Getenv("RADON_GIT_TOKEN")
+	token = os.Getenv("FJ_TOKEN")
 	if token == "" {
-		fatalf("RADON_GIT_TOKEN is not set")
+		fatalf("FJ_TOKEN is not set")
 	}
 	var err error
 	if ct, err = time.LoadLocation("America/Chicago"); err != nil {

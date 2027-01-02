@@ -1,6 +1,7 @@
 package paint
 
 import (
+	"fmt"
 	"image"
 	"math"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	blurcore "git.radon.win/radon/radgo/internal/blur"
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/hangtest"
 )
 
 // picture returns shapes in many colours, some of them see-through, to
@@ -27,14 +29,19 @@ func (g *gen) picture(w, h, n int) *gfx.Surface {
 
 // Effects on the same pixels look as on a Surface.
 func TestEffects(t *testing.T) {
+	t.Parallel()
+	drawEffects(t)
+}
+
+func drawEffects(t *testing.T) {
+	defer hangtest.Scene(t, func() { drawEffects(t) })()
 	const w, h = 160, 120
 	d := open(t)
-	t.Parallel()
 	p := New(d, 1<<20)
 	defer p.Close()
 	c := newCanvas(t, p, w, h)
 	defer c.Close()
-	seeds := uint64(1500)
+	seeds := 1500
 	if testing.Short() {
 		seeds = 80
 	}
@@ -45,8 +52,14 @@ func TestEffects(t *testing.T) {
 	names := [...]string{"blurs of full size", "large blurs", "colour filters", "mixed chains", "shadows"}
 	limits := [...]int{3, 4, 1, 4, 3}
 	var most, bad, total [len(names)]int
-	for seed := range seeds {
-		g := newGen(seed, w, h)
+	type picture struct {
+		draw  func(x gfx.Canvas)
+		want  *gfx.Surface
+		class int
+		about string
+	}
+	for seed, x := range ahead(seeds, func(seed int) picture {
+		g := newGen(uint64(seed), w, h)
 		below, content := g.picture(w, h, 6), g.picture(w, h, 3)
 		f := g.filter()
 		sigma := g.sigma()
@@ -91,12 +104,6 @@ func TestEffects(t *testing.T) {
 				x.Restore()
 			}
 		}
-		want := gfx.NewSurface(w, h)
-		draw(want)
-		begin(t, c)
-		draw(c)
-		end(t, c)
-		got := read(t, c)
 		var steps []gfx.FilterStep
 		switch kind {
 		case 0:
@@ -128,16 +135,24 @@ func TestEffects(t *testing.T) {
 		case large:
 			class = 1
 		}
-		n, worst := difference(got, want, limits[class])
-		total[class] += w * h
-		bad[class] += n
+		want := gfx.NewSurface(w, h)
+		draw(want)
+		return picture{draw, want, class, fmt.Sprintf("kind %d sigma %v f %v inner %v clips %d mode %d alpha %v", kind, sigma, f, inner, clips, mode, alpha)}
+	}) {
+		begin(t, c)
+		x.draw(c)
+		end(t, c)
+		got := read(t, c)
+		n, worst := difference(got, x.want, limits[x.class])
+		total[x.class] += w * h
+		bad[x.class] += n
 		off := 0
-		for i := range want.Pix {
-			off = max(off, int(got.Pix[i])-int(want.Pix[i]), int(want.Pix[i])-int(got.Pix[i]))
+		for i := range x.want.Pix {
+			off = max(off, int(got.Pix[i])-int(x.want.Pix[i]), int(x.want.Pix[i])-int(got.Pix[i]))
 		}
-		most[class] = max(most[class], off)
+		most[x.class] = max(most[x.class], off)
 		if n > w*h/50 {
-			t.Logf("seed %d, kind %d, %s: %d pixels, %s\n\tsigma %v f %v inner %v clips %d mode %d alpha %v", seed, kind, names[class], n, worst, sigma, f, inner, clips, mode, alpha)
+			t.Logf("seed %d, %s: %d pixels, %s\n\t%s", seed, names[x.class], n, worst, x.about)
 		}
 	}
 	for i, name := range names {
@@ -159,9 +174,14 @@ func TestEffects(t *testing.T) {
 // clip, and a filter layer holds all that its blurs read: a part that is
 // repainted gets the pixels of the whole.
 func TestEffectDamage(t *testing.T) {
+	t.Parallel()
+	drawEffectDamage(t)
+}
+
+func drawEffectDamage(t *testing.T) {
+	defer hangtest.Scene(t, func() { drawEffectDamage(t) })()
 	const w, h = 260, 200
 	d := open(t)
-	t.Parallel()
 	p := New(d, 1<<20)
 	defer p.Close()
 	a, b := newCanvas(t, p, w, h), newCanvas(t, p, w, h)
@@ -219,9 +239,14 @@ func TestEffectDamage(t *testing.T) {
 // Shadows and filters that show nothing, or almost: the unbounded modes
 // still clear, and matrices can make something of nothing.
 func TestEffectEdges(t *testing.T) {
+	t.Parallel()
+	drawEffectEdges(t)
+}
+
+func drawEffectEdges(t *testing.T) {
+	defer hangtest.Scene(t, func() { drawEffectEdges(t) })()
 	const w, h = 90, 70
 	d := open(t)
-	t.Parallel()
 	p := New(d, 1<<20)
 	defer p.Close()
 	c := newCanvas(t, p, w, h)
@@ -291,16 +316,16 @@ func TestEffectEdges(t *testing.T) {
 		}
 	}
 	bad, total, most := 0, 0, 0
-	for i, f := range cases {
-		want := gfx.NewSurface(w, h)
+	draw := func(x gfx.Canvas, i int) {
+		x.Clear(gfx.Color{})
+		x.DrawImage(img, all)
+		x.Save()
+		cases[i](x)
+		x.Restore()
+	}
+	for i, want := range ahead(len(cases), func(i int) *gfx.Surface { s := gfx.NewSurface(w, h); draw(s, i); return s }) {
 		begin(t, c)
-		for _, x := range []gfx.Canvas{want, c} {
-			x.Clear(gfx.Color{})
-			x.DrawImage(img, all)
-			x.Save()
-			f(x)
-			x.Restore()
-		}
+		draw(c, i)
 		end(t, c)
 		got := read(t, c)
 		if n, worst := difference(got, want, 8); n > 0 {
@@ -318,6 +343,7 @@ func TestEffectEdges(t *testing.T) {
 // A layer with a blur on a canvas as wide as textures can be has no room
 // for what the blur reaches, and is drawn with what there is.
 func TestWideCanvas(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestWideCanvas(t) })()
 	d := open(t)
 	p := New(d, 1<<20)
 	defer p.Close()
@@ -378,6 +404,7 @@ func part(s *gfx.Surface, r image.Rectangle) *gfx.Surface {
 // Two canvases that are drawn at once borrow textures for their effects
 // from the same painter.
 func TestEffectsTwoCanvases(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestEffectsTwoCanvases(t) })()
 	const w, h = 120, 90
 	d := open(t)
 	p := New(d, 1<<20)
@@ -480,6 +507,7 @@ func BenchmarkEffects(b *testing.B) {
 // Content farther than gfx.MaxFilterReach from the canvas doesn't show on a
 // Surface; nor may it on the card.
 func TestFarContent(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestFarContent(t) })()
 	const w, h = 200, 60
 	d := open(t)
 	p := New(d, 1<<20)
@@ -513,6 +541,7 @@ func TestFarContent(t *testing.T) {
 
 // A colour matrix after a blur multiplies what the blur is off by.
 func TestBlurThenContrast(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestBlurThenContrast(t) })()
 	const w, h = 320, 240
 	p := New(open(t), 1<<20)
 	defer p.Close()
@@ -543,6 +572,7 @@ func TestBlurThenContrast(t *testing.T) {
 // However many large blurs a filter has, its layer is no larger than what a
 // Surface looks at.
 func TestFilterMemory(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestFilterMemory(t) })()
 	d := &largest{Device: open(t)}
 	p := New(d, 1<<20)
 	defer p.Close()

@@ -8,6 +8,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/hangtest"
 )
 
 // budget is a device with so many bytes for textures.
@@ -90,6 +91,7 @@ func (b *budget) pixels(t testing.TB, c *Canvas) *gfx.Surface {
 // A kept shadow is the first thing in a layer, and the frame has to be sent
 // off to get memory for the layer. The shadow must not go with the rest.
 func TestShadowScarce(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestShadowScarce(t) })()
 	const kB = 1 << 10
 	b := newBudget(t, 600*kB)
 	p := New(b, 1<<30)
@@ -127,6 +129,7 @@ func TestShadowScarce(t *testing.T) {
 
 // The frame can do without keeping a shadow, so that takes no picture away.
 func TestKeepEvicts(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestKeepEvicts(t) })()
 	const kB = 1 << 10
 	b := newBudget(t, (160+160+3*64+32)*kB) // canvas, picture, the blur's three textures
 	p := New(b, 1<<30)
@@ -157,6 +160,7 @@ func TestKeepEvicts(t *testing.T) {
 
 // Memory comes back also when the frames of two canvases always overlap.
 func TestOverlap(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestOverlap(t) })()
 	b := newBudget(t, 1<<30)
 	p := New(b, 1<<20)
 	defer p.Close()
@@ -182,6 +186,7 @@ func TestOverlap(t *testing.T) {
 // Shadows that are no longer drawn go, also when every frame is sent off in
 // between.
 func TestShadowAge(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestShadowAge(t) })()
 	p := New(open(t), 1<<20)
 	defer p.Close()
 	c := newCanvas(t, p, 90, 90)
@@ -201,6 +206,7 @@ func TestShadowAge(t *testing.T) {
 
 // The passes of filters count towards the limit of draws in a frame.
 func TestFilterDraws(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestFilterDraws(t) })()
 	p := New(open(t), 1<<20)
 	defer p.Close()
 	c := newCanvas(t, p, 64, 64)
@@ -242,6 +248,7 @@ func leaf(t *testing.T, b *budget, c *Canvas, n int) (last *gfx.Surface) {
 // Pictures of one size that follow each other use the same textures again
 // when the limit is reached.
 func TestPicturesReuse(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestPicturesReuse(t) })()
 	b := newBudget(t, 1<<30)
 	p := New(b, 1<<20)
 	defer p.Close()
@@ -260,6 +267,7 @@ func TestPicturesReuse(t *testing.T) {
 // What wasn't drawn for a while goes without another frame, but for the last
 // pictures.
 func TestPicturesRest(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestPicturesRest(t) })()
 	b := newBudget(t, 1<<30)
 	p := New(b, 1<<20)
 	p.restIn = 50 * time.Millisecond
@@ -293,6 +301,7 @@ func TestPicturesRest(t *testing.T) {
 // A picture that is larger than what is kept at rest stays if it was drawn
 // last: a window may show only that.
 func TestLargePictureRests(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestLargePictureRests(t) })()
 	b := newBudget(t, 1<<30)
 	p := New(b, 1<<20)
 	p.restIn = 20 * time.Millisecond
@@ -335,6 +344,7 @@ func TestLargePictureRests(t *testing.T) {
 // A texture is taken for another picture while the card may not have drawn the
 // frame that still needs the old one.
 func TestReuseInFlight(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestReuseInFlight(t) })()
 	b := newBudget(t, 1<<30)
 	p := New(b, 1<<20)
 	defer p.Close()

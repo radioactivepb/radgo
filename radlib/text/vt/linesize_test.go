@@ -238,3 +238,35 @@ func TestLineSizesShell(t *testing.T) {
 		}
 	}
 }
+
+// The tables that are cleared of what no cell has any more don't forget that
+// there are wide lines, which are in none of them.
+func TestLineSizesKept(t *testing.T) {
+	defer func(a, b int) { maxClusters, maxSized = a, b }(maxClusters, maxSized)
+	maxClusters, maxSized = 4, 2
+	s := sizedScreen(10, 4)
+	s.Write([]byte("abc\x1b#6\r\n"))
+	for i := range 20 {
+		s.Write([]byte("\x1b[3Hx" + string(rune(0x300+i)) + "\u0323\u0332"))
+	}
+	if s.Write([]byte("\x1b[3;1H\x1b[K\x1b[1;9HXY\x1b[H\x1b[2@")); lineSizeText(s) != "=  abc|Y||" {
+		t.Errorf("%s", lineSizeText(s))
+	}
+	checkLineSizes(t, s, "after many clusters")
+	for i := range 20 {
+		s.Write([]byte("\x1b[3H" + sizedSeq("s=2", fmt.Sprint(i)) + "\x1b[3H\x1b[J"))
+	}
+	if s.Write([]byte("\x1b[1;9HZ")); lineSizeText(s) != "=  abZ|Y||" {
+		t.Errorf("%s", lineSizeText(s))
+	}
+	checkLineSizes(t, s, "after many blocks")
+}
+
+// An empty wide line at the end is not output.
+func TestLineSizeOutput(t *testing.T) {
+	s := sizedScreen(20, 8)
+	s.Write([]byte("\x1b]133;A\a$ \x1b]133;B\als\r\n\x1b]133;C\aone\r\n\x1b#6\r\n\x1b]133;D\a\x1b]133;A\a$ "))
+	if a, b, ok := s.OutputAt(0); !ok || a.Line != 1 || b.Line != 1 {
+		t.Errorf("output from %v to %v, %v", a, b, ok)
+	}
+}

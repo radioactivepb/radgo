@@ -28,14 +28,14 @@ func newAV1(t media.Track) (codec, error) {
 
 func (c *av1Codec) stream() (stream, bool) {
 	if s := c.D.Sequence(); s != nil {
-		return av1Stream(s), true
+		return av1Stream(s, image.Pt(int(s.MaxFrameWidthMinus1)+1, int(s.MaxFrameHeightMinus1)+1)), true
 	}
 	return stream{profiles: [3]uint32{profileAV1Profile0}, bits: 8}, false
 }
 
-func av1Stream(s *av1hdr.SequenceHeader) stream {
+func av1Stream(s *av1hdr.SequenceHeader, size image.Point) stream {
 	v := stream{
-		bits: int(s.Color.BitDepth), size: image.Pt(int(s.MaxFrameWidthMinus1)+1, int(s.MaxFrameHeightMinus1)+1), slots: av1hdr.NumSlots, grows: true,
+		bits: int(s.Color.BitDepth), size: size, slots: av1hdr.NumSlots, grows: true,
 	}
 	if s.Profile == 0 && v.bits <= 10 {
 		v.profiles = [3]uint32{profileAV1Profile0}
@@ -57,7 +57,7 @@ func (c *av1Codec) next(p media.Packet) ([]step, error) {
 
 func (c *av1Codec) picture(p *av1hdr.Picture, frame uint64, data []byte) *picture {
 	v := &picture{
-		stream: av1Stream(p.Sequence), look: hwpic.AV1(p, c.color), frame: frame, slot: p.Slot, grain: p.Header.FilmGrain.ApplyGrain,
+		stream: av1Stream(p.Sequence, c.Size(p)), look: hwpic.AV1(p, c.color), frame: frame, slot: p.Slot, grain: p.Header.FilmGrain.ApplyGrain,
 		write: func(w *writer) { av1Write(w, p, data) },
 	}
 	for _, slot := range p.RefSlots {

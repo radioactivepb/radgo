@@ -160,7 +160,10 @@ measuring the last one is no help. So each pixel has a **ration** of work
   the card is (`Shop.Speed`). The picture grows until it takes 2 ms: a shorter
   time says more about how long a card takes to get started. Until the speed is
   known the processor draws the effects that have a ration, or they might get
-  too little.
+  too little. If the card says no time, that ends after 60 tries, some seconds.
+  Something else can keep the card busy just then, and it looks slower than it
+  is. So while an effect has pixels that are short, the card is timed again every
+  ten seconds, and the fastest run counts.
 - The ration is such that a frame in which each pixel uses all of it takes 0.3 s
   at the most, and 0.1 s once the effect has been too much. An effect may take
   8 ms, so a pixel can have about thirty times as much as the average before it

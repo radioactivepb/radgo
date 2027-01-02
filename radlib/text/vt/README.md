@@ -82,8 +82,8 @@ CSI ... * y, CSI ... # |    nor what others have written (DECRQCRA, XTREPORTSGR)
 CSI c, CSI > c              DA1 and DA2 say VT220, with what a Screen has
 CSI n b                     REP repeats the last character also after a control
 OSC 4;n;rgbi:...            is taken as it is, without X11's gamma
-ESC # 3 to ESC # 6          cells right of the middle are erased; ED from the first
-                            column on makes the cursor's line normal too
+ESC # 3 to ESC # 6          cells right of the middle are erased, and the cursor never goes
+                            there; ED from the first column on makes its line normal too
 F3 with Shift, Alt, Ctrl    CSI 1;n R as in xterm; kitty sends CSI 13;n ~
 a full row                  CUB, BS and IND after it work as in xterm, not as in kitty
 letters and their accents   are composed (NFC); a cell keeps 16 combining characters

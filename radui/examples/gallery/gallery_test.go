@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"image"
 	"image/png"
 	"io/fs"
 	"os"
@@ -254,4 +255,28 @@ func TestEveryButton(t *testing.T) {
 		t.Errorf("only %d presses: is the search broken?", pressed)
 	}
 	t.Logf("%d presses", pressed)
+}
+
+// TestDarkLater: code has the colours of the dark theme whether that was
+// chosen before its page was first shown or after.
+func TestDarkLater(t *testing.T) {
+	for _, title := range []string{"Code and differences", "Markdown and rich text"} {
+		var shots [2]image.Image
+		for i := range shots {
+			g, h := start(t)
+			h.Resize(980, 1600)
+			if i == 1 {
+				g.open(title)
+				h.Frame()
+			}
+			g.root.FollowSystem = false
+			g.root.SetTheme(g.light.WithScheme(widget.Dark))
+			g.open(title)
+			h.Settle(50)
+			shots[i] = h.Image()
+		}
+		if err := widgettest.Compare(shots[0], shots[1], widgettest.Tolerance{}); err != nil {
+			t.Errorf("%s: %v", title, err)
+		}
+	}
 }

@@ -539,6 +539,7 @@ func (s *Screen) write(k keptOutput, first func()) {
 		s.keepRest(p[n:])
 		p = p[:n]
 	}
+	s.settle()
 	if s.rep.in {
 		s.repaintWrite()
 	}

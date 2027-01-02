@@ -21,6 +21,7 @@ import (
 
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/hangtest"
 	"git.radon.win/radon/radgo/radui/internal/render"
 	"git.radon.win/radon/radgo/radui/internal/testfont/testtheme"
 	"git.radon.win/radon/radgo/radui/text"
@@ -258,6 +259,7 @@ func (p *pair) frame(name string) {
 		p.t.Fatal(err)
 	}
 	if err := p.card.Frame(); err != nil {
+		hangtest.Check(p.t, err)
 		p.t.Fatalf("%s: %v", name, err)
 	}
 	if p.gh.presents == p.seen {
@@ -350,6 +352,7 @@ func (p *pair) whole(name string) {
 	before := p.gh.chain.read()
 	p.card.Invalidate()
 	if err := p.card.Frame(); err != nil {
+		hangtest.Check(p.t, err)
 		p.t.Fatal(err)
 	}
 	p.seen = p.gh.presents
@@ -553,13 +556,16 @@ func (r run) String() string { return fmt.Sprintf("scale=%g,lcd=%v", r.scale, r.
 func compareRuns(t *testing.T, runs []run, w, h int, do func(p *pair)) {
 	t.Helper()
 	for _, r := range runs {
-		t.Run(r.String(), func(t *testing.T) {
+		var scene func(t *testing.T)
+		scene = func(t *testing.T) {
+			defer hangtest.Scene(t, func() { scene(t) })()
 			p := newPair(t, w, h, r.scale, r.lcd, gallery)
 			p.allow = r.allow
 			do(p)
 			p.whole("at the end")
 			p.report()
-		})
+		}
+		t.Run(r.String(), scene)
 	}
 }
 
@@ -644,6 +650,7 @@ func TestWidgetsDialog(t *testing.T) {
 // The blurred window behind a dialog is drawn once, and again when it
 // changes.
 func TestWidgetsBackdrop(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestWidgetsBackdrop(t) })()
 	var labels []*widget.Label
 	p := newPair(t, 420, 320, 1.25, false, func(*widget.Root) widget.Widget {
 		l := widget.NewLabel("Behind the dialog")
@@ -739,7 +746,9 @@ func TestWidgetsViews(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range []run{{1, false, 0}, {1.25, true, 0}, {2, false, 0}} {
-		t.Run(r.String(), func(t *testing.T) {
+		var scene func(t *testing.T)
+		scene = func(t *testing.T) {
+			defer hangtest.Scene(t, func() { scene(t) })()
 			// Loaded before, so that both Roots show it in the same frame.
 			cache := widget.NewImageCache(nil)
 			if _, err := cache.Load(context.Background(), file, int(90*r.scale+0.5), int(60*r.scale+0.5)); err != nil {
@@ -792,6 +801,7 @@ func TestWidgetsViews(t *testing.T) {
 			p.theme("dark", widget.Dark, 0)
 			p.whole("at the end")
 			p.report()
-		})
+		}
+		t.Run(r.String(), scene)
 	}
 }

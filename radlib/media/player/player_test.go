@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -1045,4 +1046,43 @@ func TestClipUnrest(t *testing.T) {
 	if err := (&rig{Player: p}).wait(); err != nil || p.State() != Ended {
 		t.Errorf("%v, %v, %+v", err, p.State(), p.Stats())
 	}
+}
+
+// A sound track that is turned on while the file is being read begins where the
+// file does. The packet that is being read then is from the middle of it, and
+// must not be taken for the track's first one.
+func TestSoundOnDuringRead(t *testing.T) {
+	m := film{fps: 25, gop: 25, frames: 1000, sound: 40000}
+	d := m.demuxer().(*filmReader)
+	var gate atomic.Pointer[chan struct{}]
+	d.stall = func() {
+		if c := gate.Load(); c != nil {
+			<-*c
+		}
+	}
+	playWith(t, d, &numbers{}, nil, func(r *rig) {
+		r.Play()
+		time.Sleep(time.Second)
+		r.SetTrack(media.KindAudio, Off)
+		time.Sleep(time.Second)
+		read := make(chan struct{})
+		gate.Store(&read)
+		time.Sleep(5 * time.Second) // all that was read ahead has been shown
+		synctest.Wait()             // so the next read is under way
+		r.SetTrack(media.KindAudio, 2)
+		// The read ends only when the new lane is there.
+		for lanes := 0; lanes < 2; runtime.Gosched() {
+			r.feed.mu.Lock()
+			lanes = len(r.feed.lanes)
+			r.feed.mu.Unlock()
+		}
+		gate.Store(nil)
+		close(read)
+		time.Sleep(time.Second)
+		synctest.Wait() // for the new output
+		h, ok := r.hear(m)
+		if off := (r.Position() - h).Abs(); !ok || off > 40*time.Millisecond {
+			t.Errorf("the sound is of %v (%v) at %v", h, ok, r.Position())
+		}
+	})
 }

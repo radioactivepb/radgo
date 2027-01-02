@@ -148,8 +148,16 @@ func (s *Screen) normalLines() {
 	}
 }
 
-// settleX brings the cursor back to where text can be, when it has come to a
-// wide line from further right.
+// settle brings the cursor back to where text can be, when the sequence before
+// has taken it to a wide line from further right. All that the parser calls
+// starts with it, and Write ends with it. That way it is inlined, and costs next
+// to nothing while there is no such line.
+func (s *Screen) settle() {
+	if s.sized.any {
+		s.settleX()
+	}
+}
+
 func (s *Screen) settleX() {
 	if edge := s.edge(); s.cur.x > edge {
 		s.cur.x = edge

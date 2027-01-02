@@ -277,3 +277,13 @@ func TestRichReviewS3b(t *testing.T) {
 		t.Errorf("list start after deleting the first item: %q", md)
 	}
 }
+
+// A quote with nothing to write between two lists left two lists that read
+// back as one (found by FuzzRichMarkdown).
+func TestRichMarkdownBlankQuoteBetweenLists(t *testing.T) {
+	for _, in := range []string{"-\n>\v\n*", "- a\n\n>\v\n- *", "1. a\n\n>\v\n2) b\n"} {
+		if md, md2 := richRT(t, in); md != md2 {
+			t.Errorf("%q: first %q, second %q", in, md, md2)
+		}
+	}
+}

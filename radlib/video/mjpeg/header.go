@@ -392,7 +392,11 @@ func (d *Decoder) scan(j *job, m *jpegImage, b, data []byte, plain bool) error {
 	if len(b) < 1 || int(b[0]) < 1 || int(b[0]) > len(m.comps) || len(b) < 4+2*int(b[0]) {
 		return invalid("bad scan header")
 	}
-	m.scans = m.scans[:len(m.scans)+1] // no component is in two
+	// No component is in two scans, so there are never more scans than those.
+	if len(m.scans) == len(m.comps) {
+		return invalid("component of a scan")
+	}
+	m.scans = m.scans[:len(m.scans)+1]
 	s := &m.scans[len(m.scans)-1]
 	*s = scan{interval: d.tables.interval, data: data, plain: plain}
 	s.comps = s.store[:b[0]]

@@ -61,7 +61,7 @@ var decoders = []struct {
 		if err != nil {
 			return nil, err
 		}
-		return wavpack.NewTrackReader(d, 0)
+		return wavpack.NewTrackReader(d, 0, nil)
 	}},
 	{"matroska track", matroskaFile, func(r io.Reader) (audio.Decoder, error) {
 		d, err := matroska.NewReader(r)

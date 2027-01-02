@@ -1200,7 +1200,7 @@ var ErrMD5
 var ErrTooLarge = errs.Kind("wavpack: too large", media.ErrTooLarge)
 var ErrUnsupported
 func NewReader(r io.Reader, opt *Options) (*Reader, error)
-func NewTrackReader(d media.Demuxer, id int) (*Reader, error)
+func NewTrackReader(d media.Demuxer, id int, opt *Options) (*Reader, error)
 type Options struct
 field Options.CheckMD5 bool
 field Options.Correction io.Reader

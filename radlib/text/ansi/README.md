@@ -26,7 +26,7 @@ Widths are terminal cells. Input is UTF\-8; invalid bytes count 1 cell each. All
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), except [Cut](<#Cut>), whose doc says why it is not.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 <details><summary>Example</summary>
 <p>
@@ -64,8 +64,8 @@ func main() {
 ## Index
 
 - [Constants](<#constants>)
-- [func Cut(s string, cells int, m Model) []string](<#Cut>)
 - [func Isolate(pieces iter.Seq[string]) iter.Seq[string]](<#Isolate>)
+- [func Rows(s string, cells int, m Model) []string](<#Rows>)
 - [func Strip(s string) string](<#Strip>)
 - [func Truncate(s string, cells int, tail string, m Model) string](<#Truncate>)
 - [func Width(s string, m Model) int](<#Width>)
@@ -82,17 +82,6 @@ func main() {
 const MaxSequence = 4096
 ```
 
-<a name="Cut"></a>
-## func Cut
-
-```go
-func Cut(s string, cells int, m Model) []string
-```
-
-Cut splits s into pieces of at most cells cells in model m, between grapheme clusters, the way a terminal wraps a long line (not at word boundaries). Escape sequences stay in the piece where they appear and styling is not closed or repeated: the pieces are meant to be written one after another, as rows. Newlines are not treated specially. A cluster wider than cells takes a piece of its own; cells \< 1 means no limit. Empty s gives one empty piece.
-
-Experimental: the name may change. [strings.Cut](<https://pkg.go.dev/strings/#Cut>), and Cut in other packages for terminal text, take one part out of a string; this splits s into rows.
-
 <a name="Isolate"></a>
 ## func Isolate
 
@@ -107,6 +96,15 @@ for line := range ansi.Isolate(strings.SplitSeq(s, "\n")) { ... }
 ```
 
 The result yields one string for each piece, before it asks for the next piece. Escape sequences are read within one piece, so a sequence that a split cut in two is dropped as an incomplete one is (see the package comment). Many pieces inside one long sequence of styling repeat it in each: a caller with a limit on its output counts the bytes it receives and stops, as with [WrapSeq](<#WrapSeq>).
+
+<a name="Rows"></a>
+## func Rows
+
+```go
+func Rows(s string, cells int, m Model) []string
+```
+
+Rows splits s into pieces of at most cells cells in model m, between grapheme clusters, the way a terminal wraps a long line (not at word boundaries). Escape sequences stay in the piece where they appear and styling is not closed or repeated: the pieces are meant to be written one after another, as rows. Newlines are not treated specially. A cluster wider than cells takes a piece of its own; cells \< 1 means no limit. Empty s gives one empty piece.
 
 <a name="Strip"></a>
 ## func Strip

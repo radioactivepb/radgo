@@ -59,6 +59,22 @@ func TestFull(t *testing.T) {
 			t.Errorf("%s: IPTC %v %v", name, d, err)
 		}
 	}
+	// JPEG XL made by cjxl of the JPEG, with packed metadata, and of the PNG
+	// with --compress_boxes=0. Neither has IPTC or a profile outside of the
+	// picture.
+	for _, name := range []string{"full.jxl", "plain.jxl"} {
+		m, b := read(t, name)
+		if m.Format != "jxl" {
+			t.Errorf("%s: format %q", name, m.Format)
+		}
+		checkSummary(t, name, m.Summary(), want)
+		for i := range b {
+			ReadBytes(b[:i])
+		}
+	}
+	if m, err := ReadBytes([]byte("\xff\x0a\x00")); err != nil || m.Format != "jxl" || m.EXIF != nil {
+		t.Errorf("JPEG XL without boxes: %+v, %v", m, err)
+	}
 }
 
 func checkSummary(t *testing.T, name string, got, want Summary) {
@@ -202,7 +218,7 @@ func TestRewrite(t *testing.T) {
 }
 
 func FuzzRead(f *testing.F) {
-	for _, n := range []string{"full.jpg", "full.png", "full.webp", "full.tif", "full.gif", "heif.avif"} {
+	for _, n := range []string{"full.jpg", "full.png", "full.webp", "full.tif", "full.gif", "heif.avif", "full.jxl"} {
 		b, _ := os.ReadFile("testdata/" + n)
 		f.Add(b)
 	}

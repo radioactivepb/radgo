@@ -90,11 +90,6 @@ func (d *Decoder) newPicture(s *SequenceHeader, w, h, padW, padH int) *picture {
 	return d.withSamples(pic, padH)
 }
 
-func (d *Decoder) newPictureLike(p *picture) *picture {
-	c := *p
-	return d.withSamples(&c, len(p.planes[0].pix)/p.planes[0].stride)
-}
-
 // withSamples gives the planes of p memory, from a picture that is not used
 // any more if there is one that fits.
 func (d *Decoder) withSamples(p *picture, padH int) *picture {
@@ -149,15 +144,21 @@ const maxPictures = 8
 // decoded is a frame that may still be in work: a reference frame of later
 // ones, or one to output.
 type decoded struct {
-	done  chan struct{} // closed when pic or err is set
-	pic   *picture
-	err   any // what decoding failed with
-	users int // see retain
+	done     chan struct{} // closed when no one works on it any more
+	pic      *picture      // with superres only when it is final
+	job      *codec.Job
+	bands    codec.Progress // that are final, see waitRow
+	lastBand int            // what bands is at the end
+	err      any            // what decoding failed with
+	users    int            // see retain
 }
 
-// wait waits until the frame is decoded.
+// wait waits until the frame is decoded. It returns nil if that failed.
 func (f *decoded) wait() *picture {
 	<-f.done
+	if f.err != nil {
+		return nil
+	}
 	return f.pic
 }
 

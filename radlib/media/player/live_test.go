@@ -263,6 +263,24 @@ func TestLiveScreens(t *testing.T) {
 	}
 }
 
+// After a seek back in a long film, which drops what was read far behind it,
+// captions go on past the place where the kept ones end.
+func TestLiveScreensAfterSeekBack(t *testing.T) {
+	track := &textTrack{live: &live{}}
+	play := func(from, to int) {
+		r := &reading{before: map[*textTrack]time.Duration{}}
+		for i := from; i < to; i++ {
+			at := time.Duration(i) * time.Second
+			track.show(subtitle.TextScreen{Start: at, Cues: []subtitle.Cue{{End: at + time.Second, Text: fmt.Sprint(i)}}}, r, maxCueBytes)
+		}
+	}
+	play(100, 100+maxLiveScreens)
+	play(0, 2*maxLiveScreens)
+	if got, want := track.cues[len(track.cues)-1].Text, fmt.Sprint(2*maxLiveScreens-1); got != want {
+		t.Errorf("the last caption is %s, want %s", got, want)
+	}
+}
+
 // Screens with much in them are bounded by their size, not only their number.
 func TestLiveScreensSize(t *testing.T) {
 	track := &textTrack{live: &live{}}

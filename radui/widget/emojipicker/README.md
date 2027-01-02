@@ -12,7 +12,7 @@ Experimental: new in 0.3. Checked with headless tests; font coverage is checked 
 
 It is a separate package, opt\-in, because the emoji data it needs adds about 100 KB to a program.
 
-The picker hides emoji that the fonts it draws with cannot show as one colour glyph (see CanDraw), as the system pickers do: emoji data is often newer than the installed emoji font, and Windows has no flags. Options.Show changes that.
+The picker hides emoji that the fonts it draws with cannot show as one colour glyph (see CanDraw), as the system pickers do: emoji data is often newer than the installed emoji font, and Windows has no flags. Options.Show changes that. With no colour emoji font at all, the picker says so (Strings.NoFont) instead of showing an empty grid.
 
 ### Quick start
 
@@ -413,9 +413,12 @@ Strings holds the picker's texts. An empty field means its English text; an empt
 
 ```go
 type Strings struct {
-    Search      string // the search field's placeholder: "Search emoji"
-    Recent      string // the recent section: "Recently used"
-    NoResults   string // shown when a search finds nothing: "No emoji found"
+    Search    string // the search field's placeholder: "Search emoji"
+    Recent    string // the recent section: "Recently used"
+    NoResults string // shown when a search finds nothing: "No emoji found"
+    // NoFont is shown in place of the grid when the fonts can draw no
+    // emoji at all: "No colour emoji font found".
+    NoFont      string
     SkinTone    string // the tone button's name: "Skin tone"
     DefaultTone string // the tone swatch with no skin tone: "Default"
     Grid        string // the emoji grid's name for screen readers: "Emoji"

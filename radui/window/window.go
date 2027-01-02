@@ -218,8 +218,6 @@ type Options struct {
 	// positions are ignored. NewWindow returns ErrNoLayerShell where the
 	// desktop has none, and an error when the desktop closes the surface at
 	// once, as it may without a monitor.
-	//
-	// Experimental: new in 1.1.
 	Layer *LayerOptions
 }
 

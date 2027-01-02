@@ -166,8 +166,6 @@ type Table struct {
 	// OnEdit is set, as in a file manager's details view: they call
 	// List.OnActivate, and only F2 and EditCell open the editor. Mark
 	// every column but the name ReadOnly to make F2 a rename.
-	//
-	// Experimental: new in 1.2.
 	EditOnF2 bool
 	// ScrollSideways lets the columns be wider than the table, which then
 	// scrolls sideways, the header with the rows: with the wheel and

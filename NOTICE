@@ -64,6 +64,8 @@ Package map
                format; see its PROVENANCE.md)  BSD-3-Clause (section 31)
   radlib/media/speex  libspeex (codebooks and the arithmetic of the decoder;
                see its PROVENANCE.md)  BSD-3-Clause (section 32)
+  radlib/image/jxl  libjxl (the decoder, translated in large parts)
+               BSD-3-Clause (section 33)
   radlib/media/subtitle/ass  libass 0.17.1 (see its PROVENANCE.md)  ISC;
                FreeType 2.13.2 (how letters are made bold)  FreeType License
                (section 34)
@@ -1315,6 +1317,19 @@ https://gitlab.xiph.org/xiph/speex
 
 It is licensed under the three-clause BSD licence; the full text is in
 LICENSES/BSD-3-Clause-Speex.txt.
+
+33. libjxl (radlib/image/jxl)
+-----------------------------
+
+radlib/image/jxl is for large parts a translation of the decoder of libjxl, the
+reference implementation of JPEG XL, into Go: its tables and arithmetic, and
+the order in which it reads things. radlib/image/jxl/PROVENANCE.md lists what
+comes from where. https://github.com/libjxl/libjxl
+
+    Copyright (c) the JPEG XL Project Authors. All rights reserved.
+
+It is licensed under the three-clause BSD licence; the full text is in
+LICENSES/BSD-3-Clause-libjxl.txt.
 
 
 33. G.722 and G.726 decoders (radlib/media/internal/g72x)

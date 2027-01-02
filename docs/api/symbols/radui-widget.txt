@@ -42,7 +42,6 @@ const ButtonsAtStart ButtonSide  (experimental)
 const CheckMixed CheckState
 const CheckOff CheckState
 const CheckOn CheckState
-const CodeCursorLimit = 10000  (experimental)
 const Dark Scheme
 const DefaultAvatarSize = 32
 const DefaultBadgeMax = 99
@@ -102,6 +101,7 @@ const JustifyStart Justify
 const KeepRunning LastWindowPolicy
 const KeepRunningOnMacOS LastWindowPolicy
 const Light Scheme
+const MaxCodeCursors = 10000  (experimental)
 const MaxInlineImageSide = 8192
 const MaxRichIndent = 8
 const MaxSavedColumn = 1 << 15
@@ -1268,7 +1268,7 @@ func (g *GridView) SetCount(n int)
 func (g *GridView) SetPlaceholder(w Widget)
 func (g *GridView) SetSectionCollapsed(s int, collapsed bool)
 func (g *GridView) SetSections(starts []int)
-func (g *GridView) SetSelected(tiles []int)  (experimental)
+func (g *GridView) SetSelected(tiles []int)
 field GridView.Spacing float64
 field GridView.Text func(i int) string
 field GridView.Tile func(i int, reuse Widget) Widget
@@ -1507,7 +1507,7 @@ func (l *List) SelectedIndex() int
 func (l *List) SetCount(n int)
 func (l *List) SetPlaceholder(w Widget)
 func (l *List) SetSectionHeaders(rows []int)
-func (l *List) SetSelected(rows []int)  (experimental)
+func (l *List) SetSelected(rows []int)
 func (l *List) SetVariableHeight(on bool)
 field List.StickToBottom bool
 field List.Text func(i int) string
@@ -1906,7 +1906,7 @@ func (r *Root) ResetZoom()
 func (r *Root) SetClipboard(s string)
 func (r *Root) SetClipboardData(data map[string][]byte) error
 func (r *Root) SetContent(w Widget)
-func (r *Root) SetDialogOwner(w *window.Window)  (experimental)
+func (r *Root) SetDialogOwner(w *window.Window)
 func (r *Root) SetDirection(d Direction)
 func (r *Root) SetFocus(w Widget)
 func (r *Root) SetFollowSystem(on bool)
@@ -2308,7 +2308,7 @@ field Strings.RichCodeBlock string
 field Strings.RichHeading1 string
 field Strings.RichHeading2 string
 field Strings.RichHeading3 string
-field Strings.RichHeading4 string  (experimental)
+field Strings.RichHeading4 string
 field Strings.RichHeading5 string
 field Strings.RichHeading6 string
 field Strings.RichItalic string
@@ -2415,7 +2415,7 @@ func (t *Table) ColumnOrder() []int
 field Table.Columns []TableColumn
 func (t *Table) Cursor() window.Cursor
 func (t *Table) EditCell(row, col int) bool
-field Table.EditOnF2 bool  (experimental)
+field Table.EditOnF2 bool
 func (t *Table) EditingCell() (row, col int)
 func (t *Table) EndEdit(commit bool)
 func (t *Table) Event(e Event) bool
@@ -2718,7 +2718,7 @@ func (t *TitleBar) Access(c *AccessContext)
 func (t *TitleBar) Add(items ...Widget)
 func (t *TitleBar) Arrange()
 field TitleBar.ButtonSide ButtonSide  (experimental)
-field TitleBar.Buttons []window.TitleButton  (experimental)
+field TitleBar.Buttons []window.TitleButton
 field TitleBar.Divider bool
 embedded TitleBar.Flex Flex
 func (t *TitleBar) Items() []Widget
@@ -3248,6 +3248,7 @@ field Strings.DefaultTone string
 field Strings.Flags string
 field Strings.Food string
 field Strings.Grid string
+field Strings.NoFont string
 field Strings.NoResults string
 field Strings.Objects string
 field Strings.People string
@@ -3658,31 +3659,31 @@ func (v *View) Start(cmd *exec.Cmd) error
 func (v *View) TextInputSpec() window.TextInputSpec
 func (v *View) ThemeChanged()
 
-== radui/widget/terminal/keymap (experimental)
+== radui/widget/terminal/keymap
 func Code(k window.Key) keys.Code
 func Key(e window.KeyEvent, text string) keys.Key
 func Mods(m window.Mods) keys.Mods
 func Nav(e window.KeyEvent) keys.Key
 func WindowKey(c keys.Code) window.Key
 
-== radui/widget/tray (experimental)
-const Active = systray.Active
+== radui/widget/tray
+const Active = systray.Active  (experimental)
 const DefaultPollEvery = 200 * time.Millisecond
-const NeedsAttention = systray.NeedsAttention
-const Passive = systray.Passive
+const NeedsAttention = systray.NeedsAttention  (experimental)
+const Passive = systray.Passive  (experimental)
 var ErrUnavailable = systray.ErrUnavailable
 func New(ctx context.Context, r *widget.Root, o *Options) (*Tray, error)
-func NewBadge(ctx context.Context, r *widget.Root, o *BadgeOptions) (*Badge, error)
-func NotifyEvents(r *widget.Root, n *notify.Notifier, fn func(notify.Event))
-type Badge struct
-func (b *Badge) Close() error
-func (b *Badge) SetCount(n int) error
-func (b *Badge) SetProgress(p float64) error
-func (b *Badge) SetUrgent(on bool) error
-type BadgeOptions struct
-field BadgeOptions.DesktopID string
+func NewBadge(ctx context.Context, r *widget.Root, o *BadgeOptions) (*Badge, error)  (experimental)
+func NotifyEvents(r *widget.Root, n *notify.Notifier, fn func(notify.Event))  (experimental)
+type Badge struct  (experimental)
+func (b *Badge) Close() error  (experimental)
+func (b *Badge) SetCount(n int) error  (experimental)
+func (b *Badge) SetProgress(p float64) error  (experimental)
+func (b *Badge) SetUrgent(on bool) error  (experimental)
+type BadgeOptions struct  (experimental)
+field BadgeOptions.DesktopID string  (experimental)
 type Options struct
-field Options.AttentionIcon string
+field Options.AttentionIcon string  (experimental)
 field Options.AttentionImage image.Image
 field Options.ID string
 field Options.Icon string
@@ -3690,23 +3691,23 @@ field Options.Image image.Image
 field Options.Menu []*widget.MenuItem
 field Options.OnActivate func()
 field Options.OnReady func(err error)
-field Options.OnScroll func(delta int, horizontal bool)
+field Options.OnScroll func(delta int, horizontal bool)  (experimental)
 field Options.OnSecondaryActivate func()
 field Options.PollEvery time.Duration
-field Options.Status Status
+field Options.Status Status  (experimental)
 field Options.Template bool
 field Options.Title string
 field Options.Tooltip string
 field Options.WaitForHost bool
-type Status = systray.Status
+type Status = systray.Status  (experimental)
 type Tray struct
 func (t *Tray) Close() error
 func (t *Tray) Menu() []*widget.MenuItem
-func (t *Tray) SetAttention(name string, img image.Image)
+func (t *Tray) SetAttention(name string, img image.Image)  (experimental)
 func (t *Tray) SetIcon(name string)
 func (t *Tray) SetImage(img image.Image, template bool)
 func (t *Tray) SetMenu(items []*widget.MenuItem)
-func (t *Tray) SetStatus(s Status)
+func (t *Tray) SetStatus(s Status)  (experimental)
 func (t *Tray) SetTitle(title string)
 func (t *Tray) SetTooltip(text string)
 func (t *Tray) Update()

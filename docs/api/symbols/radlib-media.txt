@@ -1194,11 +1194,9 @@ type Options struct
 field Options.CheckMD5 bool
 field Options.Correction io.Reader
 type Reader struct
-func (d *Reader) Decode(p []byte) (int, error)
 func (d *Reader) Format() audio.Format
 func (d *Reader) Length() int64
 func (d *Reader) Lossy() bool
 func (d *Reader) ReadFloat32(dst []float32) (int, error)
 func (d *Reader) ReadInt32(dst []int32) (int, error)
-func (d *Reader) Reset(bool)
 func (d *Reader) SeekFrame(frame int64) error

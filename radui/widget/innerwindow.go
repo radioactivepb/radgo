@@ -74,6 +74,22 @@ func (d *Desk) Windows() []*InnerWindow {
 	return out
 }
 
+// focusOrder is the windows as they were opened (focusOrderer). The
+// order of the children changes as the focus comes into a window, which
+// raises it: Shift+Tab would go to and fro between two windows.
+func (d *Desk) focusOrder() []Widget {
+	out := make([]Widget, 0, len(d.children))
+	for _, c := range d.children {
+		if w, ok := c.(*InnerWindow); !ok || w.desk != d {
+			out = append(out, c)
+		}
+	}
+	for _, w := range d.order {
+		out = append(out, w)
+	}
+	return out
+}
+
 // Measure returns the size the Desk wants within c (Widget).
 func (d *Desk) Measure(c Constraints) Size {
 	return c.Clamp(Size{max(c.MinW, 400), max(c.MinH, 300)})

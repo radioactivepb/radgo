@@ -215,8 +215,6 @@ func (p *Placement) scale(cellW, cellH int) {
 // The Go runtime collects when more memory is asked for, so a program with
 // nothing to do keeps such pixels. One that sees this number grow by a lot
 // can call [runtime/debug.FreeOSMemory] when it is idle.
-//
-// Experimental: new in 1.0.
 func (s *Screen) DroppedImageBytes() int64 { return s.gfx.dropped }
 
 // Images returns the placements visible in a view scrolled back by offset,
@@ -252,8 +250,6 @@ func (s *Screen) Images(offset int) []ImageView {
 
 // Compare says whether p is drawn below q (negative) or above it
 // (positive), as Screen.Images orders them.
-//
-// Experimental: new in 1.0.
 func (p *Placement) Compare(q *Placement) int {
 	return cmp.Or(cmp.Compare(p.Z, q.Z), cmp.Compare(p.Image.order, q.Image.order), cmp.Compare(p.order, q.order))
 }

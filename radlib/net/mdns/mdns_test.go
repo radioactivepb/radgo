@@ -14,7 +14,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Skip("uses real multicast")
 	}
 	testutil.SkipIfNoLocalNetwork(t)
-	r, err := NewResponder()
+	r, err := NewResponder(nil)
 	if err != nil {
 		t.Skip("no multicast:", err)
 	}
@@ -23,7 +23,7 @@ func TestRoundTrip(t *testing.T) {
 	r.Register("3f1c8d2a-1111-4222-8333-944445555666.local", want)
 	ctx, cancel := context.WithTimeout(context.Background(), testutil.ScaleMax(4*time.Second, 16*time.Second))
 	defer cancel()
-	got, err := Resolve(ctx, "3F1C8D2A-1111-4222-8333-944445555666.local.")
+	got, err := Resolve(ctx, "3F1C8D2A-1111-4222-8333-944445555666.local.", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestRoundTrip(t *testing.T) {
 	r.Unregister("3f1c8d2a-1111-4222-8333-944445555666.local")
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel2()
-	if _, err := Resolve(ctx2, "3f1c8d2a-1111-4222-8333-944445555666.local"); err != ErrNotFound {
+	if _, err := Resolve(ctx2, "3f1c8d2a-1111-4222-8333-944445555666.local", nil); err != ErrNotFound {
 		t.Fatalf("unregistered name: %v", err)
 	}
 }

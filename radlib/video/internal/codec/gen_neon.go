@@ -34,6 +34,12 @@ var encodings = map[string]uint32{
 	"and 16b": 0x4e201c00, "bic 16b": 0x4e601c00, "orr 16b": 0x4ea01c00, "bit 16b": 0x6ea01c00,
 	"trn1 8h": 0x4e402800, "trn2 8h": 0x4e406800, "trn1 4s": 0x4e802800, "trn2 4s": 0x4e806800,
 	"trn1 2d": 0x4ec02800, "trn2 2d": 0x4ec06800,
+	"uqadd 8h": 0x6e600c00, "smax 4s": 0x4ea06400, "smin 4s": 0x4ea06c00, "umin 4s": 0x6ea06c00,
+	"cmeq 4s": 0x6ea08c00, "cmge 8h": 0x4e603c00, "sqrdmulh 8h": 0x6e60b400,
+	"zip1 8h": 0x4e403800, "zip2 8h": 0x4e407800, "addp 8h": 0x4e60bc00,
+	"bsl 16b": 0x6e601c00, "rev64 8h": 0x4e600800,
+	"fdiv 4s": 0x6e20fc00, "fcvtzu 4s": 0x6ea1b800,
+	"ins d": 0x4e181c00, "fmov ": 0x9e670000,
 	"umull 4s": 0x2e60c000, "umull2 4s": 0x6e60c000, "umlal 4s": 0x2e608000, "umlal2 4s": 0x6e608000,
 	"umlsl 4s": 0x2e60a000, "umlsl2 4s": 0x6e60a000,
 	"umull 8h": 0x2e20c000, "umull2 8h": 0x6e20c000, "umlal 8h": 0x2e208000, "umlal2 8h": 0x6e208000,
@@ -50,7 +56,8 @@ var encodings = map[string]uint32{
 
 var (
 	operand = regexp.MustCompile(`^[vqdwx](\d+)(?:\.(\w+))?(?:\[(\d)\])?$`)
-	memory  = regexp.MustCompile(`^(ldr|str) ([qd])(\d+), \[x(\d+)(?:, (?:#(\d+)|x(\d+)))?\]$`)
+	near    = regexp.MustCompile(`^(ld|st)ur ([qd])(\d+), \[x(\d+), #(-?\d+)\]$`)
+	memory  = regexp.MustCompile(`^(ldr|str) ([qds])(\d+), \[x(\d+)(?:, (?:#(\d+)|x(\d+)))?\]$`)
 )
 
 func number(s string) uint32 {
@@ -67,12 +74,18 @@ func encode(line string) uint32 {
 		if m[2] == "d" {
 			enc, size = 0xfd000000, 8
 		}
+		if m[2] == "s" {
+			enc, size = 0xbd000000, 4
+		}
 		if m[1] == "ldr" {
 			enc |= 0x00400000
 		}
 		enc |= number(m[4])<<5 | number(m[3])
 		switch {
 		case m[5] != "":
+			if number(m[5])%size != 0 || number(m[5])/size > 4095 {
+				panic(line)
+			}
 			enc |= number(m[5]) / size << 10
 		case m[6] != "":
 			if m[1] != "ldr" || m[2] != "q" {
@@ -81,6 +94,23 @@ func encode(line string) uint32 {
 			enc = 0x3ce06800 | number(m[6])<<16 | number(m[4])<<5 | number(m[3])
 		}
 		return enc
+	}
+	if m := near.FindStringSubmatch(line); m != nil {
+		enc := uint32(0x3cc00000)
+		if m[2] == "d" {
+			enc = 0xfc400000
+		}
+		if m[1] == "st" {
+			enc -= 0x00400000
+		}
+		offset, err := strconv.Atoi(m[5])
+		if err != nil || offset < -256 || offset > 255 {
+			panic(line)
+		}
+		return enc | uint32(offset&511)<<12 | number(m[4])<<5 | number(m[3])
+	}
+	if d, ok := strings.CutPrefix(line, "fmov x20, d"); ok {
+		return 0x9e660000 | number(d)<<5 | 20
 	}
 	name, rest, _ := strings.Cut(line, " ")
 	ops := strings.Split(rest, ", ")
@@ -124,8 +154,17 @@ func encode(line string) uint32 {
 		return enc | 0x4f005400 | (32+imm)<<16
 	case name == "shl" && arrangement == "8h":
 		return enc | 0x4f005400 | (16+imm)<<16
-	case index >= 0:
+	case name == "ushr" && arrangement == "4s":
+		return enc | 0x6f000400 | (64-imm)<<16
+	case name == "sqrshrn":
+		return enc | 0x0f009c00 | (32-imm)<<16
+	case name == "sqrshrn2":
+		return enc | 0x4f009c00 | (32-imm)<<16
+	case index >= 0 && name != "ins":
 		i := uint32(index)
+		if regs[2] > 15 {
+			panic(line)
+		}
 		enc |= 0x0f400000 | i>>2<<11 | i>>1&1<<21 | i&1<<20
 		switch strings.TrimSuffix(name, "2") {
 		case "smull":
@@ -147,120 +186,9 @@ func encode(line string) uint32 {
 	return base | enc
 }
 
-const filterArgs = `	MOVD dst+0(FP), R0
-	MOVD ds+8(FP), R1
-	MOVD src+16(FP), R2
-	MOVD ss+24(FP), R3
-	MOVD w+32(FP), R4
-	MOVD h+40(FP), R5
-	MOVD f+48(FP), R6
-	@ ldr q15, [x6]
-	MOVW rnd+56(FP), R7
-	@ dup v14.4s, w7
-	MOVW shift+60(FP), R7
-	NEG R7, R7
-	@ dup v13.4s, w7
-	MOVW lo+64(FP), R7
-	@ dup v12.8h, w7
-	MOVW hi+68(FP), R7
-	@ dup v11.8h, w7
-`
-
-// finish turns the sums in v16 and v17 into samples in v16.
-const finish = `	@ add v16.4s, v16.4s, v14.4s
-	@ add v17.4s, v17.4s, v14.4s
-	@ sshl v16.4s, v16.4s, v13.4s
-	@ sshl v17.4s, v17.4s, v13.4s
-	@ sqxtn v16.4h, v16.4s
-	@ sqxtn2 v16.8h, v17.4s
-	@ smax v16.8h, v16.8h, v12.8h
-	@ smin v16.8h, v16.8h, v11.8h
-`
-
-// store writes v16 to the row at x8, 8 samples or the last 4, and goes on
-// at label while there are more in the row.
-func store(label string) string {
-	return `	CMP $4, R9
-	BEQ ` + label + `half
-	@ str q16, [x8]
-	ADD $16, R8
-	SUBS $8, R9
-	BNE ` + label + `
-	B ` + label + `end
-` + label + `half:
-	@ str d16, [x8]
-` + label + `end:
-`
-}
-
 func source() string {
 	var b strings.Builder
 	p := func(format string, args ...any) { fmt.Fprintf(&b, format, args...) }
-
-	p("// func filterHNEON(dst *uint16, ds int, src *uint16, ss, w, h int, f *[8]int16, rnd, shift, lo, hi int32)\n")
-	p("TEXT ·filterHNEON(SB), NOSPLIT, $0-72\n%s", filterArgs)
-	p("hrow:\n\tMOVD R0, R8\n\tMOVD R4, R9\n\tMOVD R2, R10\nhcol:\n")
-	p("\t@ ldr q0, [x10]\n\t@ ldr q1, [x10, #16]\n\tADD $16, R10\n")
-	p("\t@ smull v16.4s, v0.4h, v15.h[0]\n\t@ smull2 v17.4s, v0.8h, v15.h[0]\n")
-	for k := 1; k < 8; k++ {
-		p("\t@ ext v2.16b, v0.16b, v1.16b, #%d\n", 2*k)
-		p("\t@ smlal v16.4s, v2.4h, v15.h[%d]\n\t@ smlal2 v17.4s, v2.8h, v15.h[%d]\n", k, k)
-	}
-	p("%s%s", finish, store("hcol"))
-	p("\tADD R1, R0\n\tADD R3, R2\n\tSUBS $1, R5\n\tBNE hrow\n\tRET\n\n")
-
-	p("// func filterVNEON(dst *uint16, ds int, src *uint16, ss, w, h int, f *[8]int16, rnd, shift, lo, hi int32)\n")
-	p("TEXT ·filterVNEON(SB), NOSPLIT, $0-72\n%s", filterArgs)
-	p("vrow:\n\tMOVD R0, R8\n\tMOVD R4, R9\n\tMOVD R2, R10\nvcol:\n\tMOVD R10, R11\n\tADD $16, R10\n")
-	for k := 0; k < 8; k++ {
-		op := "smlal"
-		if k == 0 {
-			op = "smull"
-		}
-		p("\t@ ldr q0, [x11]\n\tADD R3, R11\n")
-		p("\t@ %s v16.4s, v0.4h, v15.h[%d]\n\t@ %s2 v17.4s, v0.8h, v15.h[%d]\n", op, k, op, k)
-	}
-	p("%s%s", finish, store("vcol"))
-	p("\tADD R1, R0\n\tADD R3, R2\n\tSUBS $1, R5\n\tBNE vrow\n\tRET\n\n")
-
-	const inputs = `	MOVD dst+0(FP), R0
-	MOVD ds+8(FP), R1
-	MOVD a+16(FP), R2
-	MOVD as+24(FP), R3
-	MOVD b+32(FP), R6
-	MOVD bs+40(FP), R12
-`
-	const constants = `	MOVW rnd+%d(FP), R7
-	@ dup v14.4s, w7
-	MOVW shift+%d(FP), R7
-	NEG R7, R7
-	@ dup v13.4s, w7
-	@ eor v12.16b, v12.16b, v12.16b
-	MOVW hi+%d(FP), R7
-	@ dup v11.8h, w7
-`
-	p("// func weighNEON(dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h int, w01 uint32, rnd, shift, hi int32)\n")
-	p("TEXT ·weighNEON(SB), NOSPLIT, $0-80\n%s\tMOVD w+48(FP), R4\n\tMOVD h+56(FP), R5\n", inputs)
-	p("\tMOVWU w01+64(FP), R7\n\t@ dup v15.4s, w7\n"+constants, 68, 72, 76)
-	p("wrow:\n\tMOVD R0, R8\n\tMOVD R4, R9\n\tMOVD R2, R10\n\tMOVD R6, R11\nwcol:\n")
-	p("\tCMP $4, R9\n\tBEQ wload\n\t@ ldr q0, [x10]\n\t@ ldr q1, [x11]\n\tB wdo\nwload:\n\t@ ldr d0, [x10]\n\t@ ldr d1, [x11]\nwdo:\n")
-	p("\tADD $16, R10\n\tADD $16, R11\n")
-	p("\t@ smull v16.4s, v0.4h, v15.h[0]\n\t@ smull2 v17.4s, v0.8h, v15.h[0]\n")
-	p("\t@ smlal v16.4s, v1.4h, v15.h[1]\n\t@ smlal2 v17.4s, v1.8h, v15.h[1]\n")
-	p("%s%s", finish, store("wcol"))
-	p("\tADD R1, R0\n\tADD R3, R2\n\tADD R12, R6\n\tSUBS $1, R5\n\tBNE wrow\n\tRET\n\n")
-
-	p("// func blendNEON(dst *uint16, ds int, a *uint16, as int, b *uint16, bs int, m *uint16, ms, w, h int, rnd, shift, hi int32)\n")
-	p("TEXT ·blendNEON(SB), NOSPLIT, $0-92\n%s\tMOVD m+48(FP), R13\n\tMOVD ms+56(FP), R14\n\tMOVD w+64(FP), R4\n\tMOVD h+72(FP), R5\n", inputs)
-	p("\tMOVD $64, R7\n\t@ dup v15.8h, w7\n"+constants, 80, 84, 88)
-	p("brow:\n\tMOVD R0, R8\n\tMOVD R4, R9\n\tMOVD R2, R10\n\tMOVD R6, R11\n\tMOVD R13, R15\nbcol:\n")
-	p("\tCMP $4, R9\n\tBEQ bload\n\t@ ldr q0, [x10]\n\t@ ldr q1, [x11]\n\t@ ldr q2, [x15]\n\tB bdo\nbload:\n\t@ ldr d0, [x10]\n\t@ ldr d1, [x11]\n\t@ ldr d2, [x15]\nbdo:\n")
-	p("\tADD $16, R10\n\tADD $16, R11\n\tADD $16, R15\n")
-	p("\t@ sub v3.8h, v15.8h, v2.8h\n")
-	p("\t@ smull v16.4s, v0.4h, v2.4h\n\t@ smull2 v17.4s, v0.8h, v2.8h\n")
-	p("\t@ smlal v16.4s, v1.4h, v3.4h\n\t@ smlal2 v17.4s, v1.8h, v3.8h\n")
-	p("%s%s", finish, store("bcol"))
-	p("\tADD R1, R0\n\tADD R3, R2\n\tADD R12, R6\n\tADD R14, R13\n\tSUBS $1, R5\n\tBNE brow\n\tRET\n\n")
 
 	// v0 samples, v1 largest, v2 smallest, v3 sum, v7 sum for a tap.
 	offsets := []int{8, 9, 10, 11, 12, 13} // registers; the negative ones in 14 to 21 without 18
@@ -377,12 +305,11 @@ func warp(p func(string, ...any)) {
 // deblock writes the deblocking filter and the transposition for its vertical
 // edges.
 func deblock(p func(string, ...any)) {
-	// v0 to v15 are the samples p7 to p0 and q0 to q7 as they were, v16 to
-	// v25 the numbers of DeblockLimits. v26 is what is filtered, v27 where
-	// the variance is high, v28 and v29 where the region is flat for the
-	// two wide filters.
-	const p7, p6, p5, p4, p3, p2, p1, p0, q0, q1, q2, q3, q4, q5, q6, q7 = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
-	const limit, blimit, thresh, one, lo, hi, top, three, four, eight = 16, 17, 18, 19, 20, 21, 22, 23, 24, 25
+	// v4 to v11 are the samples p3 to p0 and q0 to q3 as they were, v16 to
+	// v24 the numbers of DeblockLimits. v26 is what is filtered, v27 where
+	// the variance is high.
+	const p3, p2, p1, p0, q0, q1, q2, q3 = 4, 5, 6, 7, 8, 9, 10, 11
+	const limit, blimit, thresh, _, lo, hi, top, three, four = 16, 17, 18, 19, 20, 21, 22, 23, 24
 	h := func(name string, d, n, m int) { p("\t@ %s v%d.8h, v%d.8h, v%d.8h\n", name, d, n, m) }
 	bits := func(name string, d, n, m int) { p("\t@ %s v%d.16b, v%d.16b, v%d.16b\n", name, d, n, m) }
 	// most puts the largest of v[d] and the differences into v[d].
@@ -397,7 +324,7 @@ func deblock(p func(string, ...any)) {
 	p("// func deblockNEON(q0 *uint16, stride, size int, l *DeblockLimits) bool\n")
 	p("TEXT ·deblockNEON(SB), NOSPLIT, $0-33\n")
 	p("\tMOVD q0+0(FP), R0\n\tMOVD stride+8(FP), R1\n\tMOVD size+16(FP), R2\n\tMOVD l+24(FP), R3\n")
-	for i := range 10 {
+	for i := range 9 {
 		p("\t@ ldr q%d, [x3, #%d]\n", limit+i, 16*i)
 	}
 	p("\tSUB R1<<2, R0, R4\n\tMOVD R4, R6\n")
@@ -407,12 +334,8 @@ func deblock(p func(string, ...any)) {
 	h("uabd", 30, p1, p0)
 	most(30, [2]int{q1, q0})
 	h("cmgt", 27, 30, thresh)
-	bits("orr", 28, 30, 30)
-	p("\tCMP $5, R2\n\tBEQ dnear\n")
 	most(30, [2]int{p2, p1}, [2]int{q2, q1})
-	p("\tCMP $7, R2\n\tBEQ dnear\n")
 	most(30, [2]int{p3, p2}, [2]int{q3, q2})
-	p("dnear:\n")
 	h("cmgt", 26, 30, limit)
 	h("uabd", 30, p0, q0)
 	h("add", 30, 30, 30)
@@ -425,17 +348,7 @@ func deblock(p func(string, ...any)) {
 	p("\tCMN $1, R7\n\tBEQ dnone\n")
 	p("\tMOVD $-1, R7\n\t@ dup v26.8h, w7\n")
 	bits("eor", 26, 26, 30)
-	bits("eor", 29, 29, 29)
-	p("\tCMP $6, R2\n\tBEQ douter\n\tCMP $5, R2\n\tBGT dflat\n")
-	bits("eor", 28, 28, 28)
-	p("\tB dnarrow\ndflat:\n")
-	most(28, [2]int{p2, p0}, [2]int{q2, q0})
-	p("\tCMP $7, R2\n\tBEQ dflat7\n")
-	most(28, [2]int{p3, p0}, [2]int{q3, q0})
-	p("dflat7:\n")
-	h("cmgt", 28, 28, one)
-	bits("bic", 28, 26, 28)
-	p("dnarrow:\n")
+	p("\tCMP $6, R2\n\tBEQ douter\n")
 
 	// The narrow filter, into v0 to v3, where the filter mask is zero without
 	// effect.
@@ -476,161 +389,12 @@ func deblock(p func(string, ...any)) {
 	// The samples to write: v26, v0 to v3, v27 are p2 to q2.
 	bits("orr", 26, p2, p2)
 	bits("orr", 27, q2, q2)
-	test(28, "R8")
-	p("\tCBZ R8, dwrite\n")
-	sum := func(plus, minus []int) {
-		for _, v := range plus {
-			h("add", 30, 30, v)
-		}
-		for _, v := range minus {
-			h("sub", 30, 30, v)
-		}
-	}
-	result := func(v, mask, shift int) {
-		p("\t@ ushr v31.8h, v30.8h, #%d\n", shift)
-		bits("bit", v, 31, mask)
-	}
-	p("\tCMP $7, R2\n\tBEQ dsix\n")
-	h("add", 30, p3, p2)
-	h("add", 30, 30, 30)
-	sum([]int{p3, p1, p0, q0, four}, nil)
-	result(26, 28, 3)
-	sum([]int{p1, q1}, []int{p3, p2})
-	result(0, 28, 3)
-	sum([]int{p0, q2}, []int{p3, p1})
-	result(1, 28, 3)
-	sum([]int{q0, q3}, []int{p3, p0})
-	result(2, 28, 3)
-	sum([]int{q1, q3}, []int{p2, q0})
-	result(3, 28, 3)
-	sum([]int{q2, q3}, []int{p1, q1})
-	result(27, 28, 3)
-	p("\tCMP $14, R2\n\tBEQ d13\n\tCMP $16, R2\n\tBNE dwrite\n")
-
-	// The numbers of the limits are not needed any more but one, four and
-	// eight: v16 to v18 and v20 to v23 take p7 to p4 and q4 to q7 with v24.
-	const w7, w6, w5, w4, x4, x5, x6, x7 = 16, 17, 18, 20, 21, 22, 23, 24
-	p("\tSUB R1<<2, R4, R5\n\tMOVD R5, R6\n")
-	for _, v := range []int{w7, w6, w5, w4} {
-		p("\t@ ldr q%d, [x6]\n\tADD R1, R6\n", v)
-	}
-	p("\tADD R1<<2, R0, R9\n\tMOVD R9, R6\n")
-	for _, v := range []int{x4, x5, x6, x7} {
-		p("\t@ ldr q%d, [x6]\n\tADD R1, R6\n", v)
-	}
-	h("uabd", 29, w7, p0)
-	most(29, [2]int{w6, p0}, [2]int{w5, p0}, [2]int{w4, p0}, [2]int{x4, q0}, [2]int{x5, q0}, [2]int{x6, q0}, [2]int{x7, q0})
-	h("cmgt", 29, 29, one)
-	bits("bic", 29, 28, 29)
-	test(29, "R8")
-	p("\tCBZ R8, dwrite\n")
-	p("\t@ shl v30.8h, v%d.8h, #3\n", w7)
-	sum([]int{w6, w6, w5, w4, p3, p2, p1, p0, q0, eight}, []int{w7})
-	// far writes one of the outer samples at once. The rest of the sums needs
-	// it as it was.
-	far := func(v, reg, row int) {
-		p("\t@ ushr v31.8h, v30.8h, #4\n")
-		bits("orr", 28, v, v)
-		bits("bit", 28, 31, 29)
-		p("\t@ str q28, [x%d]\n", reg)
-		if row != 0 {
-			p("\tADD R1, R%d\n", reg)
-		}
-	}
-	p("\tADD R1, R5\n")
-	far(w6, 5, 1)
-	sum([]int{w5, q1}, []int{w7, w6})
-	far(w5, 5, 1)
-	sum([]int{w4, q2}, []int{w7, w5})
-	far(w4, 5, 1)
-	sum([]int{p3, q3}, []int{w7, w4})
-	far(p3, 5, 1)
-	sum([]int{p2, x4}, []int{w7, p3})
-	result(26, 29, 4)
-	sum([]int{p1, x5}, []int{w7, p2})
-	result(0, 29, 4)
-	sum([]int{p0, x6}, []int{w7, p1})
-	result(1, 29, 4)
-	sum([]int{q0, x7}, []int{w7, p0})
-	result(2, 29, 4)
-	sum([]int{q1, x7}, []int{w6, q0})
-	result(3, 29, 4)
-	sum([]int{q2, x7}, []int{w5, q1})
-	result(27, 29, 4)
-	sum([]int{q3, x7}, []int{w4, q2})
-	p("\tSUB R1, R9\n")
-	far(q3, 9, 1)
-	sum([]int{x4, x7}, []int{p3, q3})
-	far(x4, 9, 1)
-	sum([]int{x5, x7}, []int{p2, x4})
-	far(x5, 9, 1)
-	sum([]int{x6, x7}, []int{p1, x5})
-	far(x6, 9, 0)
 
 	p("dwrite:\n")
 	for _, v := range []int{26, 0, 1, 2, 3, 27} {
 		p("\tADD R1, R4\n\t@ str q%d, [x4]\n", v)
 	}
 	p("\tMOVD $1, R7\n\tMOVB R7, ret+32(FP)\n\tRET\n")
-
-	// The filter for flat regions of size 7.
-	p("dsix:\n")
-	h("add", 30, p2, p1)
-	sum([]int{p0}, nil)
-	h("add", 30, 30, 30)
-	sum([]int{p2, q0, four}, nil)
-	result(0, 28, 3)
-	sum([]int{q0, q1}, []int{p2, p2})
-	result(1, 28, 3)
-	sum([]int{q1, q2}, []int{p2, p1})
-	result(2, 28, 3)
-	sum([]int{q2, q2}, []int{p1, p0})
-	result(3, 28, 3)
-	p("\tB dwrite\n")
-
-	// The widest filter of size 14.
-	p("d13:\n\tSUB R1<<1, R4, R5\n\tSUB R1, R5\n\tMOVD R5, R6\n")
-	for _, v := range []int{w6, w5, w4} {
-		p("\t@ ldr q%d, [x6]\n\tADD R1, R6\n", v)
-	}
-	p("\tADD R1<<2, R0, R9\n\tMOVD R9, R6\n")
-	for _, v := range []int{x4, x5, x6} {
-		p("\t@ ldr q%d, [x6]\n\tADD R1, R6\n", v)
-	}
-	h("uabd", 29, w6, p0)
-	most(29, [2]int{w5, p0}, [2]int{w4, p0}, [2]int{x4, q0}, [2]int{x5, q0}, [2]int{x6, q0})
-	h("cmgt", 29, 29, one)
-	bits("bic", 29, 28, 29)
-	test(29, "R8")
-	p("\tCBZ R8, dwrite\n")
-	p("\t@ shl v30.8h, v%d.8h, #3\n", w6)
-	sum([]int{w5, w5, w4, w4, p3, p2, p1, p0, q0, eight}, []int{w6})
-	p("\tADD R1, R5\n")
-	far(w5, 5, 1)
-	sum([]int{p3, q1}, []int{w6, w6})
-	far(w4, 5, 1)
-	sum([]int{p2, q2}, []int{w6, w5})
-	far(p3, 5, 1)
-	sum([]int{p1, q3}, []int{w6, w4})
-	result(26, 29, 4)
-	sum([]int{p0, x4}, []int{w6, p3})
-	result(0, 29, 4)
-	sum([]int{q0, x5}, []int{w6, p2})
-	result(1, 29, 4)
-	sum([]int{q1, x6}, []int{w6, p1})
-	result(2, 29, 4)
-	sum([]int{q2, x6}, []int{w5, p0})
-	result(3, 29, 4)
-	sum([]int{q3, x6}, []int{w4, q0})
-	result(27, 29, 4)
-	sum([]int{x4, x6}, []int{p3, q1})
-	p("\tSUB R1, R9\n")
-	far(q3, 9, 1)
-	sum([]int{x5, x6}, []int{p2, q2})
-	far(x4, 9, 1)
-	sum([]int{x6, x6}, []int{p1, q3})
-	far(x5, 9, 0)
-	p("\tB dwrite\n")
 
 	// The filter of size 6: v0 is what of the difference the narrow filter
 	// gets, v3 the rest.
@@ -730,4 +494,5 @@ func main() {
 	writeNEON("kernels_arm64.s", "// Code generated by gen_neon.go. DO NOT EDIT.\n\n//go:build !purego\n\n#include \"textflag.h\"\n\n"+source())
 	writeNEON("draw_arm64.s", "// Code generated by gen_draw.go. DO NOT EDIT.\n\n//go:build !purego\n\n#include \"textflag.h\"\n\n"+draw())
 	writeTransforms()
+	writeVec()
 }

@@ -156,27 +156,28 @@ func (f *Frame) Release() {
 }
 
 // ready returns the frames to output that are ready, up to the first that
-// isn't, or all.
-func (d *Decoder) ready(all bool) ([]*Frame, error) {
-	var frames []*Frame
+// isn't, or all, and what the first that failed did so with. None that is done
+// stays: each may be a picture of many megabytes, for a few bytes of a stream.
+func (d *Decoder) ready(all bool) (frames []*Frame, err error) {
 	for len(d.outputs) > 0 {
 		o := d.outputs[0]
 		if !all {
 			select {
 			case <-o.done:
 			default:
-				return frames, nil
+				return frames, err
 			}
 		}
 		<-o.done
-		if o.err != nil && len(frames) > 0 {
-			return frames, nil // the error comes with the next call
+		copy(d.outputs, d.outputs[1:])
+		d.outputs[len(d.outputs)-1] = nil
+		d.outputs = d.outputs[:len(d.outputs)-1]
+		if o.err != nil && err == nil {
+			err = asError(o.err)
 		}
-		d.outputs = append(d.outputs[:0], d.outputs[1:]...)
-		if o.err != nil {
-			return nil, asError(o.err)
+		if o.frame != nil {
+			frames = append(frames, o.frame)
 		}
-		frames = append(frames, o.frame)
 	}
-	return frames, nil
+	return frames, err
 }

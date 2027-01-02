@@ -519,7 +519,7 @@ func (e *Editor) render() {
 		rows = append(rows, cut...)
 	}
 	for _, p := range before {
-		add(ansi.Cut(p, cols, m))
+		add(ansi.Rows(p, cols, m))
 	}
 	text := e.buf.text
 	li := strings.Count(text[:e.buf.pos], "\n")
@@ -530,9 +530,9 @@ func (e *Editor) render() {
 		if i > 0 {
 			pre = cont
 		}
-		r := ansi.Cut(pre+l, cols, m)
+		r := ansi.Rows(pre+l, cols, m)
 		if i == li {
-			c := ansi.Cut(pre+l[:off], cols, m)
+			c := ansi.Rows(pre+l[:off], cols, m)
 			crow, ccol = len(rows)+len(c)-1, ansi.Width(c[len(c)-1], m)
 			if ccol >= cols {
 				crow, ccol = crow+1, 0

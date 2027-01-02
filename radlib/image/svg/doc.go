@@ -24,9 +24,16 @@
 //
 // # Status
 //
-// Experimental: the API may still change: how elements are edited, what
-// Options.Load is given, and the fields of the render tree. The nodes that
-// a document becomes, and how it is drawn, can change in any version.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages"), for reading a document and drawing it: [Parse],
+// [ParseString], [Document.Render], [Document.Rasterize], the fonts, and
+// [ParsePathData] and [ParseTransform]. The names marked Experimental are
+// outside it: the render tree ([Document].Root and its nodes), how elements
+// are read and edited ([Element], [Build]), SVG inside a web page
+// ([FromHTML], Options.Parent), what Options.Load is given, and
+// Options.ClassColors. How a document is drawn gets closer to the browsers
+// in any version.
+//
 // Structure, shapes, paths, gradients, patterns, clipping, masks, markers,
 // images, filters and text are in; what is missing is listed under "Not
 // supported".

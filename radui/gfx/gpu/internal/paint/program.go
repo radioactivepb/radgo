@@ -378,9 +378,6 @@ func (c *Canvas) RunProgram(m shade.Making, to shade.Picture, textures []shade.P
 		return
 	}
 	x := m.(*making).made
-	if x.counts {
-		c.measure(x)
-	}
 	r := device.Run{Repeat: repeat, Size: 4 * len(block), Load: device.Discard}
 	if n := shade.Ration(block); x.counts && n <= x.work {
 		// The pixels that it isn't enough for stay as they were. In a new
@@ -434,13 +431,20 @@ type speed struct {
 	by    *making
 	on    shade.Picture
 	runs  int
-	count int
-	unit  float64 // seconds for a unit of work
+	began time.Time // the last run
+	waits bool      // for the time of that one
+	known int       // the runs that the card has said the time of
+	count int       // of the last of them
+	unit  float64   // seconds for a unit of work
 }
 
-// speedRuns is how often it is measured. The first times a card may still be
-// waking up.
-const speedRuns = 4
+const (
+	// speedRuns is how many times are wanted. The first ones a card may still be
+	// waking up.
+	speedRuns = 4
+	// speedMost is how often it is tried, if the card doesn't say a time.
+	speedMost = 60
+)
 
 const working = `void mainImage(out vec4 c, in vec2 p) {
 	float v = p.x * 0.01 + p.y;
@@ -448,35 +452,48 @@ const working = `void mainImage(out vec4 c, in vec2 p) {
 	c = vec4(v);
 }`
 
-// measure adds to the frame what the card's speed is found out with, where
-// that is still to be done and something else is to have a ration.
-func (c *Canvas) measure(x *made) {
+// Measure implements shade.Stage.
+func (c *Canvas) Measure() bool {
 	p := c.p
+	p.Speed() // takes in what is new
 	s := &p.programs.speed
 	p.mu.Lock()
-	by, on, runs := s.by, s.on, s.runs
+	by, on, runs, known, wait := s.by, s.on, s.runs, s.known, s.waits && time.Since(s.began) < time.Second/10
 	p.mu.Unlock()
-	if runs >= speedRuns || by == nil || by.made == x || !by.Ready() {
-		return
+	if by == nil {
+		return false
 	}
+	if known >= speedRuns || runs >= speedMost || by.Err() != nil {
+		p.mu.Lock()
+		on, s.on = s.on, nil
+		p.mu.Unlock()
+		if on != nil {
+			on.Free()
+		}
+		return true
+	}
+	// One after the other, or the card would only say the time of some.
+	if !by.Ready() || !c.ready() || wait {
+		return false
+	}
+	p.mu.Lock()
+	s.began, s.waits = time.Now(), true
+	s.runs++
+	p.mu.Unlock()
 	if on == nil {
 		var err error
 		if on, err = p.NewPicture(128, 128, shade.Bytes); err != nil {
-			return // there is no room now
+			return false // there is no room now
 		}
+		p.mu.Lock()
+		s.on = on
+		p.mu.Unlock()
 	}
-	p.mu.Lock()
-	if s.on, s.runs = on, runs+1; s.runs == speedRuns {
-		s.on = nil
-	}
-	p.mu.Unlock()
 	w, h := on.Size()
 	// As many numbers as by has: its text uses none. With a ration it is
-	// timed each time.
+	// timed each time, and this one is just enough.
 	c.RunProgram(by, on, nil, 0, []uint32{bits(float64(w)), bits(float64(h)), uint32(by.work), 0})
-	if runs+1 == speedRuns {
-		on.Free()
-	}
+	return false
 }
 
 // Speed implements shade.Shop.
@@ -492,7 +509,8 @@ func (p *Painter) Speed() float64 {
 	defer p.mu.Unlock()
 	s := &p.programs.speed
 	if t.Count != s.count && t.Pixels > 0 {
-		s.count = t.Count
+		s.count, s.waits = t.Count, false
+		s.known++
 		unit := t.Time.Seconds() / (float64(t.Pixels) * float64(by.work))
 		if s.unit == 0 || unit < s.unit {
 			s.unit = unit

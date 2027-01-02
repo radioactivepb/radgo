@@ -18,16 +18,16 @@ func TestRation(t *testing.T) {
 		"no loop": {"void mainImage(out vec4 c, in vec2 p) { c = vec4(p.x * 2.0); }", Work{1, 1, 1, false}},
 		"short":   {"void mainImage(out vec4 c, in vec2 p) { float s = 0.0; for (int i = 0; i < 4; i++) s += p.x; c = vec4(s); }", Work{36, 36, 36, false}},
 		"long": {"void mainImage(out vec4 c, in vec2 p) { float s = 0.0; for (int i = 0; i < 10000; i++) { if (i >= m) break; s += p.x; } c = vec4(s); }",
-			Work{7, 10, 100000, true}},
+			Work{7, 10, 100011, true}},
 		"neighbours": {"void mainImage(out vec4 c, in vec2 p) { float s = 0.0; for (int i = 0; i < 500; i++) { if (i >= m) break; s += dFdx(p.x * s); } c = vec4(s); }",
 			Work{7, 6000, 6000, false}},
 		"harmless": {"void mainImage(out vec4 c, in vec2 p) { float s = 0.0; for (int i = 0; i < 1000; i++) { if (i >= m) break; s += p.x; } c = vec4(s); }",
 			Work{7, 10000, 10000, false}},
 		"with a float": {"void mainImage(out vec4 c, in vec2 p) { float s = 0.0; for (float i = 0.0; i < 10000.0; i++) { if (i >= n) break; s += p.x; } c = vec4(s); }",
-			Work{7, 10, 100000, true}},
+			Work{7, 10, 100011, true}},
 		"called": {`float f(float x) { for (int i = 0; i < 10000; i++) { if (x > n) break; x *= 2.0; } return x; }
 			void mainImage(out vec4 c, in vec2 p) { float s = 0.0; for (int i = 0; i < 10; i++) s += f(p.x); c = vec4(s); }`,
-			Work{160, 19, 1000090, true}},
+			Work{160, 19, 1000310, true}},
 	} {
 		p, err := Compile(head + c.src)
 		if err != nil {

@@ -123,7 +123,11 @@ func (w *twin) onCard(t testing.TB, c *Canvas) {
 func plates(p *Painter) int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return len(p.programs.plates)
+	n := len(p.programs.plates)
+	if p.programs.speed.on != nil { // isn't an effect's
+		n--
+	}
+	return n
 }
 
 // openPrograms opens a card that has programs. Effects have all the time they
@@ -488,6 +492,39 @@ void mainImage(out vec4 c, in vec2 p) {
 	}
 	runtime.KeepAlive(heavy)
 	runtime.KeepAlive(light)
+}
+
+// The card only gets an effect with long loops once its speed is known. Until
+// then the ration would be for the slowest of cards, and a good one would leave
+// out pixels that it has the time for.
+func TestEffectWaitsForSpeed(t *testing.T) {
+	p := New(openPrograms(t), 1<<20)
+	defer p.Close()
+	c := newCanvas(t, p, 300, 200)
+	defer c.Close()
+	w := newTwin(t, []effect.Layer{{Source: `
+void mainImage(out vec4 c, in vec2 p) {
+	float x = 0.0;
+	for (int i = 0; i < 3000; i++) x += 1.0;
+	c = vec4(x / 3000.0, fract(iTime), 0.0, 1.0);
+}`}})
+	w.onCard(t, c)
+	p.mu.Lock()
+	known, unit := p.programs.speed.known, p.programs.speed.unit
+	p.mu.Unlock()
+	if known < speedRuns || unit <= 0 {
+		t.Fatalf("the card has the effect after %d of %d measurements, with a speed of %v", known, speedRuns, unit)
+	}
+	for range 5 {
+		w.step()
+		w.draw(t, c)
+		w.compare(t, c, 2)
+	}
+	for x := range p.programs.all {
+		if n := x.Took().Short; n > 0 {
+			t.Errorf("%d pixels were left out", n)
+		}
+	}
 }
 
 // A few pixels may need a lot. They get it, though it takes some frames until

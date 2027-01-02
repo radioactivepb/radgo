@@ -2,10 +2,12 @@ package mdns
 
 import (
 	"context"
+	"math/rand/v2"
 	"net"
 	"net/netip"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -39,15 +41,17 @@ func TestSystemName(t *testing.T) {
 type fakeSystem struct {
 	cannot         bool
 	asked, renewed chan question
+	dropped        chan question
 	closed         chan struct{}
 }
 
 func newFakeSystem() *fakeSystem {
-	return &fakeSystem{false, make(chan question, 64), make(chan question, 64), make(chan struct{})}
+	return &fakeSystem{false, make(chan question, 4096), make(chan question, 4096), make(chan question, 4096), make(chan struct{})}
 }
 func (f *fakeSystem) ask(q question) error { f.asked <- q; return nil }
 func (f *fakeSystem) can(q question) bool  { return !f.cannot }
 func (f *fakeSystem) renew(q question)     { f.renewed <- q }
+func (f *fakeSystem) drop(q question)      { f.dropped <- q }
 func (f *fakeSystem) close()               { close(f.closed) }
 
 // Through the system's service, Browse lists what the answers say, takes a
@@ -120,6 +124,82 @@ func TestResolveSystemCannotAsk(t *testing.T) {
 	}
 }
 
+// Answers that live for a second don't make Browse ask more than once a
+// second, through the system or through sockets.
+func TestBrowseShortTTL(t *testing.T) {
+	for _, way := range []string{"system", "sockets"} {
+		t.Run(way, func(t *testing.T) {
+			t.Parallel()
+			b := browser{svcType: "_a._tcp", domain: "local", typeName: "_a._tcp.local", entries: map[string]*browseEntry{}}
+			l := &link{pkts: make(chan *message, 256), done: make(chan struct{})}
+			sys, n := newFakeSystem(), &dnssdNet{}
+			queries := make(chan question, 4096)
+			if way == "system" {
+				l.sys, queries = sys, sys.renewed
+			} else {
+				n.drop = func(p []byte) bool {
+					if m, err := parse(p); err == nil && len(m.questions) > 0 { // one of a split query
+						queries <- m.questions[0]
+					}
+					return true
+				}
+				l.conns = []conn{{pc: n.join("10.0.0.1")}}
+			}
+			const secs = 4
+			ctx, cancel := context.WithTimeout(context.Background(), secs*time.Second)
+			defer cancel()
+			out := make(chan BrowseEvent, 16)
+			go func() {
+				for range out {
+				}
+			}()
+			go func() {
+				for i := 0; ctx.Err() == nil; i++ {
+					l.pkts <- &message{response: true, answers: []record{{name: "_a._tcp.local", rtype: typePTR, class: classIN, ttl: 1, target: "a" + strconv.Itoa(i%200) + "._a._tcp.local"}}}
+					time.Sleep(5 * time.Millisecond)
+				}
+			}()
+			start := time.Now()
+			b.run(ctx, l, out)
+			// One at the start and one for each full second.
+			if got, most := len(queries), int(time.Since(start)/time.Second)+1; got < 2 || got > most {
+				t.Errorf("asked %d times in %v, want 2 to %d", got, time.Since(start), most)
+			}
+			l.close()
+		})
+	}
+}
+
+// When an answer names another host, the questions about the old one end
+// and its addresses go.
+func TestResolveHostChanges(t *testing.T) {
+	sys := newFakeSystem()
+	l := &link{sys: sys, pkts: make(chan *message, 8), done: make(chan struct{})}
+	defer l.close()
+	srv := func(host string) record {
+		return record{name: "x._a._tcp.local", rtype: typeSRV, class: classIN, ttl: 120, target: host, port: 7000}
+	}
+	addr := func(host string, last byte) record {
+		return record{name: host, rtype: typeA, class: classIN, ttl: 120, data: []byte{10, 0, 0, last}}
+	}
+	l.pkts <- &message{response: true, answers: []record{srv("old.local")}}
+	l.pkts <- &message{response: true, answers: []record{srv("OLD.local"), addr("old.local", 1)}}
+	l.pkts <- &message{response: true, answers: []record{srv("new.local")}}
+	l.pkts <- &message{response: true, answers: []record{addr("old.local", 1), addr("new.local", 2), {name: "x._a._tcp.local", rtype: typeTXT, class: classIN, ttl: 120, txt: []string{"a=b"}}}}
+	got, err := l.resolve(dnssdCtx(t, 5*time.Second), "x", "_a._tcp", "local", nil)
+	if err != nil || got.Host != "new.local" || !slices.Equal(got.Addrs, []netip.Addr{netip.MustParseAddr("10.0.0.2")}) {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if len(sys.dropped) != 2 {
+		t.Fatalf("%d questions stopped, want 2", len(sys.dropped))
+	}
+	for _, typ := range []uint16{typeA, typeAAAA} {
+		if q := <-sys.dropped; q.name != "old.local" || q.qtype != typ {
+			t.Errorf("stopped %+v", q)
+		}
+	}
+}
+
 // Options that the system's service can't follow use sockets.
 func TestUsesSystem(t *testing.T) {
 	n := &dnssdNet{}
@@ -147,7 +227,7 @@ func TestBrowseNetwork(t *testing.T) {
 }
 
 func testBrowseNetwork(t *testing.T, instance string) {
-	r, err := NewResponder()
+	r, err := NewResponder(nil)
 	if err != nil {
 		if runtime.GOOS == "windows" {
 			t.Fatal(err)
@@ -155,9 +235,11 @@ func testBrowseNetwork(t *testing.T, instance string) {
 		t.Skip("no multicast:", err)
 	}
 	defer r.Close()
-	const typ = "_radgotest._tcp"
+	// Names of its own: another run of this test may be on the network.
+	id := strconv.FormatUint(uint64(rand.Uint32()), 36)
+	typ := "_radgo" + id + "._tcp"
 	svc, err := r.RegisterService(dnssdCtx(t, 10*time.Second), Service{
-		Instance: instance, Service: typ, Host: "radgo-test-host.local", Port: 7000,
+		Instance: instance, Service: typ, Host: "radgo-" + id + ".local", Port: 7000,
 		Text: []string{"deviceid=AA:BB", "model=Küche 2.0"}, Addrs: []netip.Addr{netip.MustParseAddr("192.0.2.7"), netip.MustParseAddr("2001:db8::7")}})
 	if err != nil {
 		t.Fatal(err)

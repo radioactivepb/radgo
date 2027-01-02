@@ -62,9 +62,9 @@ A program started at login may run before the panel or task bar is up. With Opti
 
 ### Status
 
-Experimental: a thin layer over sys/tray that no app uses yet and that has not been tried with a real system tray.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). Names marked Experimental are outside it: the badge, NotifyEvents, and what shows the names of sys/tray that are not Stable yet (Status, the attention icon and the scroll wheel).
 
-Tested on Linux against a fake StatusNotifierWatcher and menu host on a private D\-Bus bus and with a stand\-in tray, and on macOS with the stand\-in. It is a thin layer over radlib's sys/tray, which was tried on real desktops; this package itself has run on a Windows 11 PC by test only, and was not tried against a real tray on macOS. Badge is tested on Linux against a listener on a private bus; on Windows it ran by test, unwatched; on macOS it has not run.
+It is a thin layer over radlib's sys/tray, which was tried on real desktops, and iCloud Mount and RadMusic show their icons with it. Tested on Linux against a fake StatusNotifierWatcher and menu host on a private D\-Bus bus and with a stand\-in tray, on macOS with the stand\-in, and on a Windows 11 PC by test. Badge is tested on Linux against a listener on a private bus; on Windows it ran by test, unwatched; on macOS it has not run.
 
 ## Index
 
@@ -101,11 +101,17 @@ Tested on Linux against a fake StatusNotifierWatcher and menu host on a private 
 ```go
 const (
     // Active is the normal state.
+    //
+    // Experimental: as sys/tray, not seen on a real desktop.
     Active = systray.Active
     // Passive icons may be hidden in an overflow area.
+    //
+    // Experimental: as sys/tray, not seen on a real desktop.
     Passive = systray.Passive
     // NeedsAttention shows the attention icon (Options.AttentionIcon or
     // AttentionImage), or makes the icon blink, where the tray can.
+    //
+    // Experimental: as sys/tray, not seen on a real desktop.
     NeedsAttention = systray.NeedsAttention
 )
 ```
@@ -180,7 +186,7 @@ func main() {
 
 Badge shows a count, a progress bar and an urgent flag on the app's own icon in the dock, task bar or launcher, through radlib's sys/launcher: an unread count, the progress of a download. Use it on the UI goroutine only, which on macOS is the main thread AppKit needs.
 
-Experimental: sys/launcher is not Stable, and on macOS nobody has looked at what it shows.
+Experimental: no app uses it yet.
 
 ```go
 type Badge struct {
@@ -197,7 +203,7 @@ func NewBadge(ctx context.Context, r *widget.Root, o *BadgeOptions) (*Badge, err
 
 NewBadge starts showing state on the icon of the app whose window r shows; on Windows that window's task bar button carries it, so r must be shown in a window by then. ctx bounds the connection to the session bus on Linux and the BSDs. It returns an error matching launcher.ErrUnavailable when there is nothing to show the state on, and another error for a nil r, an empty DesktopID on Linux and the BSDs, or a Root with no window on Windows.
 
-Experimental: sys/launcher is not Stable, and on macOS nobody has looked at what it shows.
+Experimental: no app uses it yet.
 
 <details><summary>Example</summary>
 <p>
@@ -285,7 +291,7 @@ SetUrgent asks for the user's attention on the app's icon (on true) or withdraws
 
 BadgeOptions say which app a Badge is for.
 
-Experimental: sys/launcher is not Stable, and on macOS nobody has looked at what it shows.
+Experimental: no app uses it yet.
 
 ```go
 type BadgeOptions struct {
@@ -317,22 +323,29 @@ type Options struct {
     Icon     string
     Image    image.Image
     Template bool
+    Tooltip  string
     // AttentionIcon and AttentionImage show while the Status is
     // NeedsAttention (Linux, Windows).
+    //
+    // Experimental: as sys/tray, not seen on a real desktop.
     AttentionIcon  string
     AttentionImage image.Image
-    Tooltip        string
-    Status         Status // empty is Active
+    // Status is how prominently the icon shows; empty is Active.
+    //
+    // Experimental: as sys/tray, not seen on a real desktop.
+    Status Status
     // Menu is the tray's menu; see "The menu" in the package doc.
     Menu []*widget.MenuItem
 
     // OnActivate runs on a primary click (Linux and Windows; on macOS
     // only when there is no menu), OnSecondaryActivate on a middle
-    // click (Linux, Windows), OnScroll on wheel movement over the icon
-    // (Linux).
+    // click (Linux, Windows).
     OnActivate          func()
     OnSecondaryActivate func()
-    OnScroll            func(delta int, horizontal bool)
+    // OnScroll runs on wheel movement over the icon (Linux).
+    //
+    // Experimental: as sys/tray, panels disagree on the unit and the direction of delta.
+    OnScroll func(delta int, horizontal bool)
 
     // PollEvery is how often the Tray polls the tray and looks at its
     // menu. Zero means DefaultPollEvery; negative means never, and the
@@ -365,6 +378,8 @@ type Options struct {
 ## type Status
 
 Status is how prominently the tray icon shows. It is sys/tray's Status, so a value from either package goes into both. It is a string, and the empty string shows as Active.
+
+Experimental: as sys/tray, not seen on a real desktop.
 
 ```go
 type Status = systray.Status
@@ -484,6 +499,8 @@ func (t *Tray) SetAttention(name string, img image.Image)
 
 SetAttention changes the icon shown while the Status is NeedsAttention: a theme name, or img if it is not nil.
 
+Experimental: as sys/tray, not seen on a real desktop.
+
 <a name="Tray.SetIcon"></a>
 ### func (\*Tray) SetIcon
 
@@ -519,6 +536,8 @@ func (t *Tray) SetStatus(s Status)
 ```
 
 SetStatus changes how prominently the icon shows; NeedsAttention is how a chat app marks unread messages in the tray.
+
+Experimental: as sys/tray, not seen on a real desktop.
 
 <a name="Tray.SetTitle"></a>
 ### func (\*Tray) SetTitle

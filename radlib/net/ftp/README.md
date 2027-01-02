@@ -32,7 +32,7 @@ Transfers are binary (TYPE I); listings are sent as ASCII (TYPE A) and returned 
 
 A server reply that a command did not expect is returned as a \*[ReplyError](<#ReplyError>) with the reply code; network, TLS and context errors are returned wrapped.
 
-List and NameList return the server's lines as they are. A download closed before its end is given up with ABOR, and the Conn goes on to the next command whatever the server answers; ProFTPD over TLS 1.2 now and then ends the session even so, and the Conn then reports it.
+ListLines and NameList return the server's lines as they are. A download closed before its end is given up with ABOR, and the Conn goes on to the next command whatever the server answers; ProFTPD over TLS 1.2 now and then ends the session even so, and the Conn then reports it.
 
 Not supported: ASCII\-mode file transfers (line end conversion), MLSD machine listings (they need a data connection, which Cmd does not open; MLST, the facts of one file, works with Cmd), REST with STOR, and the Telnet IAC escaping of RFC 959 (a path containing byte 0xFF is sent as it is).
 
@@ -117,7 +117,7 @@ func main() {
   - [func (c \*Conn) Cmd(ctx context.Context, line string) (r Reply, err error)](<#Conn.Cmd>)
   - [func (c \*Conn) CurrentDir(ctx context.Context) (dir string, err error)](<#Conn.CurrentDir>)
   - [func (c \*Conn) Delete(ctx context.Context, path string) error](<#Conn.Delete>)
-  - [func (c \*Conn) List(ctx context.Context, path string) ([]string, error)](<#Conn.List>)
+  - [func (c \*Conn) ListLines(ctx context.Context, path string) ([]string, error)](<#Conn.ListLines>)
   - [func (c \*Conn) MakeDir(ctx context.Context, dir string) error](<#Conn.MakeDir>)
   - [func (c \*Conn) ModTime(ctx context.Context, path string) (t time.Time, err error)](<#Conn.ModTime>)
   - [func (c \*Conn) NameList(ctx context.Context, path string) ([]string, error)](<#Conn.NameList>)
@@ -149,7 +149,7 @@ const (
     // DefaultMaxReplySize is the default bound on one server reply, all
     // its lines together, in bytes (1 MiB).
     DefaultMaxReplySize = 1 << 20
-    // DefaultMaxListSize is the default bound on the data of one List or
+    // DefaultMaxListSize is the default bound on the data of one ListLines or
     // NameList, in bytes (16 MiB).
     DefaultMaxListSize = 16 << 20
 )
@@ -262,18 +262,16 @@ func (c *Conn) Delete(ctx context.Context, path string) error
 
 Delete deletes a file (DELE).
 
-<a name="Conn.List"></a>
-### func (\*Conn) List
+<a name="Conn.ListLines"></a>
+### func (\*Conn) ListLines
 
 ```go
-func (c *Conn) List(ctx context.Context, path string) ([]string, error)
+func (c *Conn) ListLines(ctx context.Context, path string) ([]string, error)
 ```
 
-List returns the lines of a directory listing (LIST) of path, or of the current directory when path is empty. The format of the lines is the server's (usually like "ls \-l"), month names and time zone included. A 450 reply in place of the listing, which some servers give for an empty directory and ProFTPD to NameList for a missing one, returns no lines and no error; vsftpd gives an empty listing for a missing path.
+ListLines returns the lines of a directory listing (LIST) of path, or of the current directory when path is empty. The format of the lines is the server's (usually like "ls \-l"), month names and time zone included. A 450 reply in place of the listing, which some servers give for an empty directory and ProFTPD to NameList for a missing one, returns no lines and no error; vsftpd gives an empty listing for a missing path.
 
 A path that starts with "\-" is sent as "./\-...", so that the server does not read it as options of ls (see Options.ListHidden for the one that is useful). Many servers expand wildcards in path, and Pure\-FTPd also splits it at spaces: for a directory with such a name, ChangeDir to it and list "".
-
-Experimental: it may be renamed ListLines, which leaves List for a parsed listing.
 
 <a name="Conn.MakeDir"></a>
 ### func (\*Conn) MakeDir
@@ -300,9 +298,7 @@ ModTime returns the modification time of a file (MDTM), in UTC.
 func (c *Conn) NameList(ctx context.Context, path string) ([]string, error)
 ```
 
-NameList returns the names in a directory (NLST) of path, or of the current directory when path is empty, with the same rules as List. With a path, servers usually give each name with the path in front of it, as in "path/name"; Pure\-FTPd adds "path/." and "path/.." too. Some leave out directories or broken links.
-
-Experimental: it may be renamed or changed together with List.
+NameList returns the names in a directory (NLST) of path, or of the current directory when path is empty, with the same rules as ListLines. With a path, servers usually give each name with the path in front of it, as in "path/name"; Pure\-FTPd adds "path/." and "path/.." too. Some leave out directories or broken links.
 
 <a name="Conn.Quit"></a>
 ### func (\*Conn) Quit
@@ -453,11 +449,9 @@ type Options struct {
     // "host:port" or "host". Empty means the control connection's local
     // address with any free port.
     ActiveAddr string
-    // ListHidden makes List and NameList ask for hidden files too, with
+    // ListHidden makes ListLines and NameList ask for hidden files too, with
     // the ls option -a, which vsftpd, ProFTPD and Pure-FTPd understand and
     // leave out otherwise. The listing may then have "." and ".." entries.
-    //
-    // Experimental: it may move into options of List.
     ListHidden bool
     // DisableEPSV makes passive mode use only PASV.
     DisableEPSV bool
@@ -470,7 +464,7 @@ type Options struct {
     // MaxReplySize bounds one server reply, in bytes. Zero means
     // DefaultMaxReplySize; negative means no limit.
     MaxReplySize int
-    // MaxListSize bounds the data of one List or NameList, in bytes. Zero
+    // MaxListSize bounds the data of one ListLines or NameList, in bytes. Zero
     // means DefaultMaxListSize; negative means no limit.
     MaxListSize int64
 

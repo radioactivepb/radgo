@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"git.radon.win/radon/radgo/radlib/internal/testutil"
 )
 
 // A large image budget is for commands that ask for a large image: another
@@ -56,6 +58,9 @@ func TestUnfinishedImageCommandMemory(t *testing.T) {
 
 // A command that is too long is answered, and ends an image sent in chunks.
 func TestTooLongImageCommandAnswered(t *testing.T) {
+	if testutil.RaceEnabled {
+		t.Skip("3 GB under -race and one goroutine: runs without it")
+	}
 	big := strings.Repeat("A", 90<<20)
 	const pixel = "\x1b_Ga=q,i=9,f=32,s=1,v=1;/////w==\x1b\\"
 	for _, tc := range []struct{ name, in, want string }{
@@ -108,8 +113,8 @@ func TestSmallImageInflatesLittle(t *testing.T) {
 // Pixels over 64 MiB still come through when the budget has room for them:
 // plain, compressed, in one command and in chunks.
 func TestLargeRawImageInCommand(t *testing.T) {
-	if testing.Short() {
-		t.Skip("large")
+	if testing.Short() || testutil.RaceEnabled {
+		t.Skip("large: 3 GB under -race, and one goroutine")
 	}
 	const w, h = 4500, 4000 // 72 MB
 	pix := make([]byte, w*h*4)

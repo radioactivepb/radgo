@@ -616,7 +616,7 @@ func (a *Agent) mdnsName(ip netip.Addr) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.mdnsResp == nil {
-		r, err := mdns.NewResponder()
+		r, err := mdns.NewResponder(nil)
 		if err != nil {
 			a.log.Debug("mdns responder", "err", err)
 			return ""
@@ -784,7 +784,7 @@ func (a *Agent) AddRemoteCandidate(c Candidate) error {
 				case <-ctx.Done():
 				}
 			}()
-			ip, err := mdns.Resolve(ctx, c.Address)
+			ip, err := mdns.Resolve(ctx, c.Address, nil)
 			if err != nil {
 				a.log.Debug("mdns resolve", "name", c.Address, "err", err)
 				return

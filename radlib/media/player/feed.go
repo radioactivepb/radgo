@@ -17,7 +17,14 @@ const (
 	readAhead = 2 * time.Second // that a feed keeps of each track, if not told otherwise
 	softBytes = 48 << 20        // at which it stops reading ahead
 	hardBytes = 128 << 20       // at which it gives up finding a track's next packet
+
+	// itemBytes is about what a packet takes beside its data. A file can have
+	// millions of empty ones at the same time.
+	itemBytes = 256
 )
+
+// weight is what p counts toward softBytes and hardBytes.
+func weight(p media.Packet) int { return itemBytes + len(p.Data) + len(p.Additional) }
 
 var (
 	// errHalted ends a wait for a packet, for a seek.
@@ -47,7 +54,7 @@ type feed struct {
 	need   sync.Cond // the feed's goroutine waits for a reason to read
 	have   sync.Cond // the lanes' readers wait for a packet
 	lanes  []*lane
-	bytes  int
+	bytes  int   // that the packets of the lanes weigh
 	err    error // of d, for good: io.EOF at the end
 	halted bool
 	closed bool
@@ -117,7 +124,7 @@ func (f *feed) remove(l *lane) {
 // clear drops the packets. f.mu is held.
 func (l *lane) clear() {
 	for _, it := range l.items {
-		l.f.bytes -= len(it.p.Data)
+		l.f.bytes -= weight(it.p)
 	}
 	clear(l.items)
 	l.items = l.items[:0]
@@ -220,7 +227,7 @@ func (f *feed) put(p media.Packet, err error) {
 			p.PTS, p.DTS = last.PTS, last.DTS
 		}
 		l.items = append(l.items, item{p, err})
-		f.bytes += len(p.Data)
+		f.bytes += weight(p)
 		if l.waiting {
 			f.have.Broadcast()
 		}
@@ -310,7 +317,7 @@ func (f *feed) probe(g *goal) ([]media.Packet, error) {
 			g.start = p.Pos
 		}
 		read = append(read, p)
-		size += len(p.Data)
+		size += weight(p)
 		if p.Track == g.l.track.ID {
 			g.key, g.pts = p.Pos, p.PTS
 			break
@@ -447,7 +454,7 @@ func (l *lane) ReadPacket() (media.Packet, error) {
 	it := l.items[0]
 	l.items[0] = item{}
 	l.items = l.items[1:]
-	f.bytes -= len(it.p.Data)
+	f.bytes -= weight(it.p)
 	f.need.Signal()
 	if it.err == nil {
 		l.count, l.time = l.count+1, it.p.PTS
@@ -509,7 +516,7 @@ func (l *lane) skip(t time.Duration) int {
 // drop drops the first n packets. f.mu is held.
 func (l *lane) drop(n int) {
 	for i := range n {
-		l.f.bytes -= len(l.items[i].p.Data)
+		l.f.bytes -= weight(l.items[i].p)
 		l.items[i] = item{}
 	}
 	l.items = l.items[n:]

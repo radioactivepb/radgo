@@ -19,8 +19,6 @@ import (
 // programs show in place of letters, such as *. Keep one for each terminal, tell it of each key as
 // that goes to the program, and copy it to the Text of every tree. The zero
 // value is ready to use.
-//
-// Experimental: new in v0.7.
 type TypedKeys struct {
 	chars uint64 // letters so far
 	line  uint64 // those of them before the last Enter

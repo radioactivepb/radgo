@@ -76,8 +76,8 @@ func TestCurlCases(t *testing.T) {
 		{"1304 empty 8", `machine example.com login "" password ""`, "example.com", "", "", true},
 	}
 	for _, c := range cases {
-		e, ok := Find([]byte(c.data), c.host)
-		if ok != c.ok || e.Login != c.login || e.Password != c.password {
+		e, ok, err := Find([]byte(c.data), c.host)
+		if err != nil && (c.ok || !errors.Is(err, ErrSyntax)) || ok != c.ok || e.Login != c.login || e.Password != c.password {
 			t.Errorf("curl %s: Find(%q, %q) = %q %q %v, want %q %q %v",
 				c.test, c.data, c.host, e.Login, e.Password, ok, c.login, c.password, c.ok)
 		}
@@ -115,8 +115,8 @@ func TestCurlRules(t *testing.T) {
 		if c.name == "ASCII case only" {
 			host = "s.example"
 		}
-		e, ok := Find([]byte(c.data), host)
-		if ok != c.ok || e.Login != c.login || e.Password != c.password {
+		e, ok, err := Find([]byte(c.data), host)
+		if err != nil && (c.ok || !errors.Is(err, ErrSyntax)) || ok != c.ok || e.Login != c.login || e.Password != c.password {
 			t.Errorf("%s: Find(%q) = %q %q %v, want %q %q %v", c.name, c.data, e.Login, e.Password, ok, c.login, c.password, c.ok)
 		}
 	}

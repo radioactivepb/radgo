@@ -90,8 +90,7 @@ func (t *tileState) computeTxType(plane, txSz, blockX, blockY int) int {
 }
 
 // getQIndex is get_qindex.
-func (d *Decoder) getQIndex(ignoreDeltaQ bool, segmentID, currentQIndex int) int {
-	h := &d.fh
+func (h *frameHeader) getQIndex(ignoreDeltaQ bool, segmentID, currentQIndex int) int {
 	if h.segmentationEnabled && h.featureEnabled[segmentID][segLvlAltQ] {
 		data := h.featureData[segmentID][segLvlAltQ]
 		q := h.baseQIdx + data

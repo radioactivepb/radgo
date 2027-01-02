@@ -14,7 +14,7 @@ import (
 func ExampleResolve() {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	addr, err := mdns.Resolve(ctx, "printer.local")
+	addr, err := mdns.Resolve(ctx, "printer.local", nil)
 	switch {
 	case errors.Is(err, mdns.ErrNotFound):
 		fmt.Println("nobody answered")
@@ -27,7 +27,7 @@ func ExampleResolve() {
 
 // Publish several addresses for one name, and withdraw it later.
 func ExampleResponder_Register() {
-	r, err := mdns.NewResponder()
+	r, err := mdns.NewResponder(nil)
 	if err != nil {
 		fmt.Println(err)
 		return

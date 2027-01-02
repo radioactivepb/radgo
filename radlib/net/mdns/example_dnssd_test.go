@@ -10,7 +10,7 @@ import (
 
 // Publish a service on the local link; Close says goodbye.
 func ExampleResponder_RegisterService() {
-	r, err := mdns.NewResponder()
+	r, err := mdns.NewResponder(nil)
 	if err != nil {
 		fmt.Println(err)
 		return

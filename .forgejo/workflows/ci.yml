@@ -7,8 +7,9 @@
 # govulncheck also runs weekly, alone, so new advisories show up between
 # pushes.
 #
-# go test -race (the race jobs) runs here only on a manual
-# dispatch (Josh, Dec 20). The per-push -race runs are on GitHub
+# go test -race (the race job) runs here only on a manual dispatch that
+# asks for it (Josh, Dec 20; off by default since Jan 1 2027, as the
+# runners' machine runs out of memory). The per-push -race runs are on GitHub
 # (.github/workflows/ci-desktop.yml, linux-amd64 and linux-arm64, plus
 # macOS and Windows) through the push mirror, where runners are free and
 # do not queue behind each other; the shared Forgejo runners keep the
@@ -143,9 +144,9 @@ on:
   workflow_dispatch:
     inputs:
       race:
-        description: "Also run the three -race jobs"
+        description: "Also run the -race job (about two hours; GitHub runs the same tests)"
         type: boolean
-        default: true
+        default: false
 
 env:
   # Keep in step with the toolchain line in go.mod (radlib-go #27).
@@ -282,31 +283,23 @@ jobs:
 
   # ---------------------------------------------------------------- -race
 
-  # Both trees in three shards of about equal time (scripts/ci-shard.sh, with
-  # the times of GitHub's Linux runners). The two radlib halves and the radui
-  # job that this replaces took 64, 38 and 30 minutes.
+  # Both trees in one job, off unless a dispatch sets race.
   race:
-    name: race (${{ matrix.shard }} of 3)
     needs: changes
-    # Dispatch only: per-push -race runs on GitHub (see the header).
-    if: github.event_name == 'workflow_dispatch' && inputs.race != false && inputs.race != 'false' && (needs.changes.outputs.radlib == 'true' || needs.changes.outputs.radui == 'true')
+    # Only when a dispatch asks: GitHub runs -race on every push (see the header).
+    if: github.event_name == 'workflow_dispatch' && (inputs.race == true || inputs.race == 'true') && (needs.changes.outputs.radlib == 'true' || needs.changes.outputs.radui == 'true')
     runs-on: ubuntu-latest
-    # With four -race jobs running at once on the runners, one run took 57
-    # minutes and compress/lzma alone hit the 45-minute limit (radlib-go
-    # #143). The heaviest tests now use smaller inputs under -race
-    # (testutil.RaceEnabled). Since Dec 2026 eight runners share the host and
-    # a run took over 45 minutes, so the job may take 75. go test's
-    # -timeout is per package binary: when one package hangs or is far slower
-    # than the rest, it fires first, fails that package and prints every
-    # goroutine's stack. When the whole run is uniformly slow (an overloaded
-    # runner host), the 75-minute job kill can fire first instead, with no
-    # stacks. These limits assume at most one or two -race jobs on a runner
-    # host at a time.
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
+    # One job for both trees: this Forgejo ignores a matrix's max-parallel
+    # (tried Jan 1 2027), and side by side the -race shards had test binaries
+    # killed. 180 minutes is the runner's own limit. go test's -timeout is per
+    # package binary: a package that hangs or is far slower than the rest
+    # fails with every goroutine's stack.
+    timeout-minutes: 180
+    # -p=2: two test binaries at once. -parallel=4: -p does not count the
+    # tests inside one, and go would run 14 of a package's parallel tests at
+    # once on the runners' machine.
+    env:
+      GOFLAGS: -buildvcs=false -p=2 -parallel=4
     container:
       image: golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 # has gcc, which -race needs
     steps:
@@ -333,9 +326,7 @@ jobs:
           if [ "$RADLIB" = true ]; then pkgs="./radlib/... ./internal/..."; fi
           if [ "$RADUI" = true ]; then pkgs="$pkgs ./radui/..."; fi
           all=$(go list $pkgs)
-          list=$(echo "$all" | scripts/ci-shard.sh ${{ matrix.shard }} 3)
-          echo "$list"
-          CGO_ENABLED=1 go test -race -timeout 35m $list
+          CGO_ENABLED=1 go test -race -timeout 35m $all
 
   # Live sys/ffi tests on linux/amd64 with Mesa's software drivers
   # (radlib-go #119): libc, libm, lavapipe Vulkan and llvmpipe EGL/GLES 2,

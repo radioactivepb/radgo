@@ -58,7 +58,7 @@ Programs: []build.Program{{Name: "gpuhelper", Main: "git.radon.win/radon/radgo/r
 MacApp: build.MacAppOptions{Sign: build.CodeSign(&build.CodeSignOptions{
 	Identity:     identity,
 	Entitlements: "app.entitlements", // with com.apple.security.app-sandbox
-	Inherit:      "gpuhelper",
+	Inherit:      []string{"gpuhelper"},
 })},
 ```
 

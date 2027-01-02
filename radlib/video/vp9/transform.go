@@ -53,43 +53,68 @@ func transform1d[T int32 | int64](t []T, step, tx int, adst bool) {
 // of samples with more than 8 bits need 64.
 type itxState struct {
 	narrow [32 * 32]int32
-	result [32 * 32]int32 // of the vector code
 	wide   [32 * 32]int64
+	words  codec.Residual
 }
+
+// transforms are the inverse transforms by size and type, and how large the
+// sum of the coefficients may be for the vector code.
+var transforms = func() (t [4][4]struct {
+	codec.Transform2D
+	limit int
+}) {
+	for tx := range t {
+		for typ := range t[tx] {
+			k := &t[tx][typ]
+			k.W, k.H, k.Shift = 4<<tx, 4<<tx, uint(min(6, 4+tx))
+			k.Row, k.Column = codec.VP9DCT[tx], codec.VP9DCT[tx]
+			if typ&dctAdst != 0 && tx < tx32x32 {
+				k.Row = codec.VP9ADST[tx]
+			}
+			if typ&adstDct != 0 && tx < tx32x32 {
+				k.Column = codec.VP9ADST[tx]
+			}
+			k.limit = k.Limit()
+		}
+	}
+	return
+}()
 
 // reconstruct adds the inverse transform of coefs to the samples of dst.
 func (b *builder) reconstruct(dst []uint16, stride, tx, typ int, coefs []uint32) {
+	lossless := b.hdr.Lossless
+	if codec.HaveTransforms && !lossless && (len(coefs) > 1 || coefs[0]>>20 != 0 || typ != dctDct) &&
+		b.transform(dst, stride, tx, typ, coefs) {
+		return
+	}
 	if b.bitDepth == 8 {
-		if codec.HaveTransforms && !b.hdr.Lossless && (len(coefs) > 1 || coefs[0]>>20 != 0 || typ != dctDct) {
-			b.transform(dst, stride, tx, typ, coefs)
-			return
-		}
-		reconstruct(b.itx.narrow[:], dst, stride, tx, typ, coefs, b.hdr.Lossless, 255)
+		reconstruct(b.itx.narrow[:], dst, stride, tx, typ, coefs, lossless, 255)
 	} else {
-		reconstruct(b.itx.wide[:], dst, stride, tx, typ, coefs, b.hdr.Lossless, 1<<b.bitDepth-1)
+		reconstruct(b.itx.wide[:], dst, stride, tx, typ, coefs, lossless, 1<<b.bitDepth-1)
 	}
 }
 
-// transform is reconstruct in vector code, for samples of 8 bits.
-func (b *builder) transform(dst []uint16, stride, tx, typ int, coefs []uint32) {
-	n := 4 << tx
-	t := b.itx.narrow[:n*n]
-	used := 0
+// transform is reconstruct in vector code. It reports false if the
+// coefficients are too large for that.
+func (b *builder) transform(dst []uint16, stride, tx, typ int, coefs []uint32) bool {
+	t := &transforms[tx][typ]
+	sum := 0
+	for _, c := range coefs {
+		_, v := unpackCoef(c)
+		sum += int(max(v, -v))
+	}
+	if sum > t.limit {
+		return false
+	}
+	rows, columns := 0, 0
 	for _, c := range coefs {
 		pos, v := unpackCoef(c)
-		row := pos >> (2 + tx)
-		t[pos&(n-1)<<(2+tx)|row] = v
-		used = max(used, row)
+		row, column := pos>>(2+tx), pos&(t.W-1)
+		b.itx.words.Put(row, column, int16(v))
+		rows, columns = max(rows, row), max(columns, column)
 	}
-	rows, columns := codec.VP9DCT[tx], codec.VP9DCT[tx]
-	if typ&dctAdst != 0 {
-		rows = codec.VP9ADST[tx]
-	}
-	if typ&adstDct != 0 {
-		columns = codec.VP9ADST[tx]
-	}
-	codec.Inverse(t, b.itx.result[:], n, used+1, rows, columns)
-	codec.AddSamples(dst, stride, b.itx.result[:], n, uint(min(6, 4+tx)), 255)
+	b.itx.words.Add(&t.Transform2D, rows+1, columns+1, dst, stride, 1<<b.bitDepth-1)
+	return true
 }
 
 // reconstruct does so in Go, with t for the coefficients, which is zero before
@@ -104,16 +129,7 @@ func reconstruct[T int32 | int64](t []T, dst []uint16, stride, tx, typ int, coef
 		_, c := unpackCoef(coefs[0])
 		v := (T(c)*11585 + 8192) >> 14
 		v = ((v*11585+8192)>>14 + rnd) >> shift
-		if hi == 255 {
-			codec.AddDC(dst, stride, n, int32(v))
-			return
-		}
-		for y := range n {
-			d := dst[y*stride:][:n]
-			for x, p := range d {
-				d[x] = uint16(max(0, min(hi, T(p)+v)))
-			}
-		}
+		codec.AddFlat(dst, stride, n, n, int(v), int(hi))
 		return
 	}
 	rows := 0

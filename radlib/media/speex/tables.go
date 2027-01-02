@@ -1,6 +1,7 @@
 // Code generated from the tables of libspeex 1.2.1; see PROVENANCE.md. DO NOT EDIT.
 
-// The codebooks are Copyright (c) 2002-2008 Jean-Marc Valin and Xiph.Org, under
+// The codebooks are Copyright (c) 2002-2008 Jean-Marc Valin. They, and what the
+// Xiph.Org Foundation holds of them, are under
 // the licence in LICENSES/BSD-3-Clause-Speex.txt.
 
 package speex

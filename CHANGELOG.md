@@ -101,6 +101,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget/print: on Windows a printer name over 31 characters is cut into DEVMODE instead of left out.
 - docs/tour (new): a tour of RadUI, from a first window to a packaged app, with a tested program for each chapter in examples/tour.
 - examples/gallery (new): a program that shows every widget with the code that makes it, with switches for theme, size and direction.
+- widget: RichEditor writes lists with a blank quote between them as one list, as they read back.
 
 ## 1.4.0 (2027-01-01)
 

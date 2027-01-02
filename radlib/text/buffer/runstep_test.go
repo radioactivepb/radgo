@@ -119,3 +119,37 @@ func TestRunStepEnds(t *testing.T) {
 		t.Errorf("with one step kept: tag %v, %d steps", got, len(b.undo))
 	}
 }
+
+// TestTypeOver types over text at several places: one undo step with one
+// change for each place, which gives the text when made on the one before.
+func TestTypeOver(t *testing.T) {
+	b := NewString("red 1\nred 2\n")
+	b.MergeTyping = true
+	undojoin.Run(b, undojoin.Typing, nil, func() {
+		b.Apply([]Edit{{Off: 0, Len: 3, Text: []byte("b")}, {Off: 6, Len: 3, Text: []byte("b")}})
+	})
+	undojoin.Run(b, undojoin.Typing, nil, func() {
+		b.Apply([]Edit{{Off: 1, Text: []byte("lue")}, {Off: 5, Text: []byte("lue")}})
+	})
+	if got := b.String(); got != "blue 1\nblue 2\n" {
+		t.Fatalf("typed: %q", got)
+	}
+	b.Undo()
+	if got := b.String(); got != "red 1\nred 2\n" || b.CanUndo() {
+		t.Fatalf("undo: %q", got)
+	}
+	cs := b.Redo()
+	if len(cs) != 2 || cs[0].Removed != 3 || cs[0].Inserted != 4 || cs[1].Off != 7 || cs[1].Inserted != 4 {
+		t.Errorf("changes: %+v", cs)
+	}
+
+	// A line break ends the run, as in other typing.
+	b = NewString("red")
+	b.MergeTyping = true
+	undojoin.Type(b, 0, 3, "a\n")
+	b.InsertString(2, "b")
+	b.Undo()
+	if got := b.String(); got != "a\n" {
+		t.Errorf("undo after a line break: %q", got)
+	}
+}

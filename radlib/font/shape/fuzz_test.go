@@ -50,8 +50,14 @@ var fuzzTexts = []string{
 // must hold for any font: clusters point into the text, the output is
 // bounded by the buffer limits, and shaping ends in reasonable time.
 func checkShape(t *testing.T, f *Font) {
+	begin := time.Now()
 	for _, s := range fuzzTexts {
 		for _, opt := range []*Options{nil, {Direction: RTL}, {Direction: TTB}, {Features: []Feature{{Tag: "smcp", Value: 1}, {Tag: "liga", Value: 0, Start: 1, End: 3}}}} {
+			// A font that spends the whole budget every time is
+			// slow enough for the fuzzer to call all of them a hang.
+			if time.Since(begin) > time.Second {
+				return
+			}
 			start := time.Now()
 			out := ShapeString(f, s, opt)
 			if d := time.Since(start); d > testutil.Scale(5*time.Second) {

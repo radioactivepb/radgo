@@ -100,7 +100,8 @@ func FuzzWriterRoundTrip(f *testing.F) {
 				return
 			}
 		}
-		if target == "" || strings.HasSuffix(target, "/") || strings.EqualFold(target, "[Content_Types].xml") ||
+		if len(source) > maxPartName || len(target) > maxPartName || // longer names are left out of Rels
+			target == "" || strings.HasSuffix(target, "/") || strings.EqualFold(target, "[Content_Types].xml") ||
 			strings.Contains(strings.ToLower(target), "_rels/") || strings.EqualFold(source, target) {
 			return
 		}

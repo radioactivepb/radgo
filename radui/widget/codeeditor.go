@@ -1095,8 +1095,9 @@ func (c *CodeEditor) replace(a, b int, s string) {
 	}
 	done := c.snippetEdit(a, b)
 	// Insert and Delete let the buffer merge a run of typing or
-	// deleting into one undo step (MergeTyping); a replacement is a step
-	// of its own.
+	// deleting into one undo step (MergeTyping). Text over other text
+	// begins a step that typing goes on in, as in the other editors; what
+	// is not typed, such as a paste, seals the buffer after it.
 	c.ownEdit = true
 	switch {
 	case a == b:
@@ -1111,7 +1112,7 @@ func (c *CodeEditor) replace(a, b int, s string) {
 			c.buf.Seal() // a Backspace after it is a step of its own
 		}
 	default:
-		c.buf.ReplaceString(a, b-a, s)
+		undojoin.Type(c.buf, a, b-a, s)
 	}
 	c.ownEdit = false
 	c.caret.Set(a + len(s))

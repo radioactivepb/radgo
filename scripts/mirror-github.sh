@@ -36,6 +36,24 @@ for pat in $held ${MIRROR_SKIP:-}; do
 	git for-each-ref --format='delete %(refname)' "refs/heads/$pat" | git update-ref --stdin
 done
 set +f
+# A run that finds all branches and tags on GitHub as they are here ends at
+# once: many pushes in a row leave a queue of runs, and the first one that
+# starts takes all of them along. It tells by the "Mirrored-from" lines. New
+# rules change every commit without changing a branch, so a run started by
+# hand (workflow_dispatch) always does everything.
+if [ -n "$dst" ] && [ "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ]; then
+	git init -q --bare "$tmp/there"
+	if git -C "$tmp/there" fetch -q --depth 1 --filter=tree:0 "$dst" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'; then
+		git for-each-ref --format='%(refname) %(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)' refs/heads refs/tags >"$tmp/want"
+		git -C "$tmp/there" for-each-ref --format='%(refname)' refs/heads refs/tags | while read -r ref; do
+			echo "$ref $(git -C "$tmp/there" log -1 --format=%B "$ref" | sed -n 's/^Mirrored-from: //p' | tail -n 1)"
+		done >"$tmp/have"
+		if cmp -s "$tmp/want" "$tmp/have"; then
+			echo "GitHub has all $(wc -l <"$tmp/want") branches and tags already: nothing to do"
+			exit 0
+		fi
+	fi
+fi
 git filter-repo --force --quiet --preserve-commit-hashes --mailmap "$tmp/mailmap" \
 	--replace-text "$tmp/rules" --replace-message "$tmp/rules" \
 	--commit-callback 'commit.message = commit.message.rstrip() + b"\n\nMirrored-from: " + commit.original_id + b"\n"'

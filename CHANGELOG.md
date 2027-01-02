@@ -38,6 +38,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - app/update: Forge and NewForgeChecker are no longer Experimental.
 - text/buffer (Experimental): PosUnits and OffsetUnits count columns in grapheme clusters with the unit Graphemes (#739). Buffer.SetClean and IsClean mark the saved text and follow undo and redo (#744).
 - sys/term/lineedit (Experimental): Options.LiveResize draws the prompt while the window is dragged, off by default (#118).
+- Damaged and hostile input, found by fuzzing: archive/sevenzip no longer panics on a damaged header, and font/shape bounds the text that several lookups of a font make longer one after the other. text/diff writes no carriage return into a hunk line, intl/po's WriteMO returns an error for a NUL in a translation, where it wrote a file that could not be read, sys/term/lineedit's history keeps a carriage return at the end of an entry, and net/download's SafeName gives the same name for a name it has already cut.
 - text/vt/keys: a terminal's window size report is an Input.Reply (#118).
 - text/fts: an example that puts an exact symbol name first, then pages (#758).
 
@@ -50,6 +51,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget (Experimental): CodeEditor, TextArea and RichEditor have MarkSaved, Modified and WatchModified, and DocumentController.SetEditor follows them (#744).
 - widget: ImageCache loads the newest request first. New options (Experimental) bound the queue, set how many load at once, try again after temporary failures, rest failed sources and keep downloads on disk (#711).
 - examples/player: the graphics card draws the video, where the processor converted and scaled each picture (#736). widget/playerview, widget/videoview: the docs say what a window without a gpu renderer costs.
+- widget: typing over a selection in a CodeEditor is one undo step. The first undo left the first letter.
 - widget: a finger drags the scroll bar thumb of a Tree, TreeTable or ListOf.
 - a11y: on macOS VoiceOver says the prompt's row of a terminal that the focus comes to and then stops, also between two terminals of one window and after a palette closes (#700).
 - gfx/gpu: in Apple's App Sandbox the graphics driver runs in a helper too, if the app ships the program radui/gfx/gpu/gpuhelper (new, Experimental). On macOS the helper is reached without a registered name (#587).

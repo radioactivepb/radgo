@@ -130,3 +130,21 @@ func TestWrapHeader(t *testing.T) {
 		}
 	}
 }
+
+// A header that puts the sizes of the files before the folders that hold
+// them made the reader index an empty list (found by FuzzHeader).
+func TestSubStreamsBeforeFolders(t *testing.T) {
+	hdr := []byte{
+		idHeader, idMainStreamsInfo,
+		idPackInfo, 0, 1, idSize, 0, idEnd,
+		idSubStreamsInfo, idEnd,
+		idUnpackInfo, idFolder, 1, 0, 1, 1, 0, idCodersUnpackSize, 0, idEnd,
+		idEnd,
+		idFilesInfo, 1, idEnd,
+		idEnd,
+	}
+	data := wrapHeader(nil, hdr)
+	if _, err := NewReader(bytes.NewReader(data), int64(len(data)), ""); err != ErrFormat {
+		t.Fatalf("NewReader = %v, want ErrFormat", err)
+	}
+}

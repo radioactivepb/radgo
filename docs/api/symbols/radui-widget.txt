@@ -3775,6 +3775,10 @@ type Source interface
 method Source.Frame() *video.Frame
 method Source.NextFrame() (time.Duration, bool)
 method Source.Watch(fn func()) (stop func())
+type StyledSubtitler interface
+embedded StyledSubtitler Subtitler
+method StyledSubtitler.CuesAt(t time.Duration) []subtitle.Cue
+method StyledSubtitler.SubtitleFonts() []subtitle.Font
 type Subtitler interface
 method Subtitler.Cues() (cues []subtitle.Cue, stays time.Duration)
 type View struct

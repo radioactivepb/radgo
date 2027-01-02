@@ -116,6 +116,7 @@ ended <nil>
   - [func (p \*Player) Chapters() []media.Chapter](<#Player.Chapters>)
   - [func (p \*Player) Close() error](<#Player.Close>)
   - [func (p \*Player) Cues() (cues []subtitle.Cue, stays time.Duration)](<#Player.Cues>)
+  - [func (p \*Player) CuesAt(t time.Duration) []subtitle.Cue](<#Player.CuesAt>)
   - [func (p \*Player) Duration() time.Duration](<#Player.Duration>)
   - [func (p \*Player) Err() error](<#Player.Err>)
   - [func (p \*Player) Frame() \*video.Frame](<#Player.Frame>)
@@ -141,6 +142,7 @@ ended <nil>
   - [func (p \*Player) State() State](<#Player.State>)
   - [func (p \*Player) Stats() Stats](<#Player.Stats>)
   - [func (p \*Player) Step()](<#Player.Step>)
+  - [func (p \*Player) SubtitleFonts() []subtitle.Font](<#Player.SubtitleFonts>)
   - [func (p \*Player) Title() string](<#Player.Title>)
   - [func (p \*Player) Toggle()](<#Player.Toggle>)
   - [func (p \*Player) Track(k media.Kind) int](<#Player.Track>)
@@ -353,6 +355,19 @@ func (p *Player) Cues() (cues []subtitle.Cue, stays time.Duration)
 Cues returns the subtitles to show now, lower layers first, and how long they stay, by the wall clock: then, and when Watch's fn is called, is the time to ask again. stays is 0 while nothing moves. Those that are pictures come from Pictures.
 
 A file has its subtitles between picture and sound. One that began well before the place of a seek comes a moment after the picture, and not at all if the file isn't an io.ReaderAt, or if it began more than 10 seconds before.
+
+An ASS script can have thousands of lines on screen, most of them for package subtitle/ass to draw and not for reading.
+
+<a name="Player.CuesAt"></a>
+### func (\*Player) CuesAt
+
+```go
+func (p *Player) CuesAt(t time.Duration) []subtitle.Cue
+```
+
+CuesAt returns the subtitles of another moment, such as the Time of a frame. Those of a later one may not have been read yet.
+
+Experimental: new in 1.5.
 
 <a name="Player.Duration"></a>
 ### func (\*Player) Duration
@@ -638,6 +653,19 @@ func (p *Player) Step()
 ```
 
 Step shows the next picture and pauses there. Of interlaced video that is the next half of a frame. It does nothing while the next one isn't decoded yet, or without a picture.
+
+<a name="Player.SubtitleFonts"></a>
+### func (\*Player) SubtitleFonts
+
+```go
+func (p *Player) SubtitleFonts() []subtitle.Font
+```
+
+SubtitleFonts returns the fonts that the file brings along for its ASS subtitles, as Matroska files can. The first call reads them, which can take a while: call it from a goroutine that may wait. Do not change what it returns.
+
+A file that isn't an io.ReaderAt has its fonts read by Open.
+
+Experimental: new in 1.5.
 
 <a name="Player.Title"></a>
 ### func (\*Player) Title

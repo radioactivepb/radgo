@@ -50,6 +50,7 @@ func (s *slides) Frame() *video.Frame {
 		}
 		s.n = n
 		s.cur, _ = video.NewFrame(video.Gray, s.w, s.hh)
+		s.cur.Time = time.Duration(n) * s.step
 		p := s.cur.Planes[0]
 		for i := range p {
 			p[i] = byte(50 + n%150)

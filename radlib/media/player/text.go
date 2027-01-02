@@ -325,6 +325,9 @@ func (p *Player) AddLoaded(l subtitle.Loaded) (id int) {
 // A file has its subtitles between picture and sound. One that began well
 // before the place of a seek comes a moment after the picture, and not at all
 // if the file isn't an io.ReaderAt, or if it began more than 10 seconds before.
+//
+// An ASS script can have thousands of lines on screen, most of them for package
+// subtitle/ass to draw and not for reading.
 func (p *Player) Cues() (cues []subtitle.Cue, stays time.Duration) {
 	p.mu.Lock()
 	id, playing := p.subtitle, p.play && p.state == Playing && !p.waiting
@@ -338,6 +341,21 @@ func (p *Player) Cues() (cues []subtitle.Cue, stays time.Duration) {
 		return cues, 0
 	}
 	return cues, p.stays(now, next)
+}
+
+// CuesAt returns the subtitles of another moment, such as the Time of a frame.
+// Those of a later one may not have been read yet.
+//
+// Experimental: new in 1.5.
+func (p *Player) CuesAt(t time.Duration) []subtitle.Cue {
+	p.mu.Lock()
+	id := p.subtitle
+	p.mu.Unlock()
+	if id == Off {
+		return nil
+	}
+	cues, _ := p.texts.at(id, t)
+	return cues
 }
 
 // What is read of the fonts in a file.
@@ -366,26 +384,27 @@ type attacher interface {
 	ReadAttachment(i int) ([]byte, error)
 }
 
-// attachedFonts sees to it that fonts has those of d, if there are any.
+// attachedFonts sees to it that fonts has those of d.
 func (p *Player) attachedFonts(d media.Demuxer) {
 	a, ok := d.(attacher)
-	if !ok || !slices.ContainsFunc(p.tracks, func(t media.Track) bool { return t.Kind == media.KindSubtitle && t.Codec == media.CodecASS }) ||
-		!slices.ContainsFunc(a.Attachments(), isFont) {
+	if !ok {
 		return
 	}
-	if p.again == nil {
+	if p.again != nil {
+		// With a reader of its own, so that neither waits for the other.
+		p.fonts = sync.OnceValue(func() []subtitle.Font {
+			d, err := p.again()
+			if a, ok := d.(attacher); err == nil && ok {
+				return readFonts(a)
+			}
+			return nil
+		})
+		return
+	}
+	if slices.ContainsFunc(p.tracks, func(t media.Track) bool { return t.Kind == media.KindSubtitle && t.Codec == media.CodecASS }) {
 		fonts := readFonts(a)
 		p.fonts = func() []subtitle.Font { return fonts }
-		return
 	}
-	// With a reader of its own, so that neither waits for the other.
-	p.fonts = sync.OnceValue(func() []subtitle.Font {
-		d, err := p.again()
-		if a, ok := d.(attacher); err == nil && ok {
-			return readFonts(a)
-		}
-		return nil
-	})
 }
 
 // isFont tells by the name too, as many files have no right media type.

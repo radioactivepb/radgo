@@ -14,7 +14,8 @@
 // Nothing runs while the player is paused or the View can't be seen. While it
 // plays the screen stays on.
 //
-// Subtitles of the player show over the picture, in the theme's font.
+// Subtitles of the player show over the picture, in the theme's font. Those of
+// ASS scripts look as the script says: package media/subtitle/ass draws them.
 //
 // The View has no controls. Put them over it or below it, and have OnPointer
 // tell when to show them.
@@ -73,7 +74,7 @@ type View struct {
 	AllowSleep bool
 
 	// TextScale makes subtitles larger or smaller; 0 is the same as 1. Those
-	// that are pictures keep their size.
+	// that are pictures keep their size, and so do the signs of an ASS script.
 	TextScale float64
 	// TextBottom is how much of the View's lower edge subtitles keep free,
 	// for controls that lie there.
@@ -104,6 +105,7 @@ type View struct {
 	again    bool // it drew the last one more than once
 	inFlight latest
 	texts    texts
+	styled   *styled
 	screen   screen
 }
 
@@ -125,6 +127,7 @@ func (v *View) SetSource(src Source) {
 	v.src = src
 	v.show(nil, nil)
 	v.setCues(nil)
+	v.styled = newStyled(src)
 	v.setScreen(nil)
 	if v.Root() != nil {
 		v.Attached()
@@ -269,7 +272,11 @@ func (v *View) look() {
 	d, ok := v.src.NextFrame()
 	if t, has := v.src.(Subtitler); has {
 		cues, stays := t.Cues()
-		v.setCues(cues)
+		plain, styled := splitStyled(cues)
+		v.setCues(plain)
+		if change := v.setStyled(styled); change > 0 && stays > 0 {
+			stays = min(stays, change)
+		}
 		if stays > 0 && (!ok || stays < d) {
 			d, ok = stays, true
 		}
@@ -419,6 +426,7 @@ func (v *View) Paint(p *widget.Painter) {
 	}
 	v.paintScreen(p, to)
 	v.paintTexts(p, to)
+	v.paintStyled(p, to)
 	p.Restore()
 	hidden := !v.painted
 	v.painted = true

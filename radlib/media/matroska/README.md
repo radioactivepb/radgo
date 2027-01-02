@@ -57,7 +57,9 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 - [type Reader](<#Reader>)
   - [func NewReader(r io.Reader) (\*Reader, error)](<#NewReader>)
   - [func NewReaderOptions(r io.Reader, opt \*ReaderOptions) (\*Reader, error)](<#NewReaderOptions>)
+  - [func (rd \*Reader) Attachments() []media.Attachment](<#Reader.Attachments>)
   - [func (rd \*Reader) Chapters() []media.Chapter](<#Reader.Chapters>)
+  - [func (rd \*Reader) ReadAttachment(i int) ([]byte, error)](<#Reader.ReadAttachment>)
   - [func (rd \*Reader) ReadPacket() (media.Packet, error)](<#Reader.ReadPacket>)
   - [func (rd \*Reader) Seek(track int, t time.Duration) error](<#Reader.Seek>)
   - [func (rd \*Reader) TrackErr(id int) error](<#Reader.TrackErr>)
@@ -75,6 +77,23 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
 
 
 ## Constants
+
+<a name="DefaultMaxAttachments"></a>
+
+```go
+const (
+    // DefaultMaxAttachments is the most attachments that are listed. Those
+    // of a file with more are left out.
+    //
+    // Experimental: new in 1.5.
+    DefaultMaxAttachments = 1024
+    // DefaultMaxAttachment is the largest attachment, in bytes, that
+    // ReadAttachment reads.
+    //
+    // Experimental: new in 1.5.
+    DefaultMaxAttachment = 256 << 20
+)
+```
 
 <a name="DefaultMaxHeader"></a>Default limits on what a Reader loads into memory, used when the matching ReaderOptions field is zero. DefaultMaxTracks and DefaultMaxCues are the other two.
 
@@ -394,6 +413,17 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
 
 NewReaderOptions is NewReader with limits on what the Reader loads into memory; nil means the defaults, as for NewReader. The limits apply from the first element.
 
+<a name="Reader.Attachments"></a>
+### func (\*Reader) Attachments
+
+```go
+func (rd *Reader) Attachments() []media.Attachment
+```
+
+Attachments lists the files inside the file, such as the fonts of its subtitles. It needs an input that can seek, and returns nil for others. What is read is their names; ReadAttachment reads the data. A damaged list gives what could be read.
+
+Experimental: new in 1.5.
+
 <a name="Reader.Chapters"></a>
 ### func (\*Reader) Chapters
 
@@ -404,6 +434,17 @@ func (rd *Reader) Chapters() []media.Chapter
 Chapters returns the file's chapters, ordered by their start. When they are at the end of the file, only a seekable input has them before ReadPacket gets there.
 
 Experimental: new in 1.3.
+
+<a name="Reader.ReadAttachment"></a>
+### func (\*Reader) ReadAttachment
+
+```go
+func (rd *Reader) ReadAttachment(i int) ([]byte, error)
+```
+
+ReadAttachment reads a file that Attachments lists, by its place there. The next packet stays the same. For a file larger than DefaultMaxAttachment the error is ErrTooLarge.
+
+Experimental: new in 1.5.
 
 <a name="Reader.ReadPacket"></a>
 ### func (\*Reader) ReadPacket

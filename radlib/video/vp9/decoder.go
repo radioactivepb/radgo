@@ -329,7 +329,6 @@ func (d *Decoder) decodeFrame(packet []byte, p *hdr.Picture) (result *decoded, e
 	if f.started {
 		close(f.queue)
 	} else {
-		f.finish()
 		f.end()
 	}
 	d.working(result.done)

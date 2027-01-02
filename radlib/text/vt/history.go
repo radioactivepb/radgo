@@ -810,7 +810,7 @@ func (s *Screen) MainText(rows int) string {
 // blankText reports whether l has no text but spaces.
 func blankText(l []Cell) bool {
 	for i := range l {
-		if r := l[i].Rune; r != 0 && r != ' ' {
+		if r := l[i].Rune; r != 0 && r != ' ' && !isPad(r) {
 			return false
 		}
 	}

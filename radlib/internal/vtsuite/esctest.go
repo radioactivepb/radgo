@@ -110,7 +110,7 @@ func playTo(cmd *exec.Cmd, cols, rows int, seen func(*vt.Screen, *pty.Pty)) erro
 // not know them on purpose: with them any program can read what others have
 // written.
 func newScreen(cols, rows int, reply func([]byte)) *vt.Screen {
-	s := vt.NewScreen(cols, rows, &vt.Options{Scrollback: 1000, OnReply: reply})
+	s := vt.NewScreen(cols, rows, &vt.Options{LineSizes: true, Scrollback: 1000, OnReply: reply})
 	s.SetColors(&vt.Colors{Background: 0xffffff})
 	s.SetTracer(func(t vt.Trace) {
 		if t.Handled || t.Kind != vt.TraceCSI {

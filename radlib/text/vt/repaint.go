@@ -472,7 +472,7 @@ func (s *Screen) restorePositions() {
 // Text without its blanks: a pseudo console adds and drops blanks and row
 // ends where it rewraps, but not characters.
 
-func textCell(c Cell) bool { return c.Width != 0 && c.Rune != 0 && c.Rune != ' ' && c.Rune != sizedPad }
+func textCell(c Cell) bool { return c.Width != 0 && c.Rune != 0 && c.Rune != ' ' && !isPad(c.Rune) }
 
 func textless(l []Cell) bool {
 	for _, c := range l {

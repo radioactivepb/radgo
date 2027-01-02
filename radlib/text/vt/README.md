@@ -45,6 +45,10 @@ Writing over or erasing a cell of a block removes the block. What of it is in th
 
 One text has at most 4096 bytes, as the protocol says; a longer one is shown at the normal size. A Screen keeps 16 MiB of different texts and sizes, with 128 bytes counted for each besides its text, which is about 130,000 short ones. Those that no cell refers to are reclaimed, and if that does not make room, new text is shown at the normal size.
 
+### Lines of double width and height
+
+With Options.LineSizes a program can give lines twice the width, or twice the width and height (DECDWL, DECDHL), and Screen.LineSize tells the front end which are so. Their text wraps in the middle of the screen. Resize keeps such a line while its text has room in half of the new width; if it has not, the line becomes normal text.
+
 ### Differences from xterm and kitty
 
 What the public test suites esctest and vttest (for xterm) and kitty's own tests show to be different. radlib/internal/vtsuite runs them, and its testdata names each test.
@@ -56,7 +60,6 @@ CSI ? 3 h, CSI ... $ |      132 columns: DECCOLM (modes 40 and 95 too), DECSCPP
 CSI ? 45 h, CSI ? 41 h      reverse wraparound, the more fix
 CSI ? 2 l, ESC Z            VT52 mode, DECID
 CSI ... " p                 operating levels (DECSCL); ESC SP G and 8-bit controls
-ESC # 3 to ESC # 6          lines of double width and height
 ESC ( ) * + and a letter    character sets but ASCII (B) and line drawing (0)
 ESC V, ESC W                guarded areas (SPA, EPA); DECSCA is supported
 OSC 5, 105, 4 from 256 on   special colours; also colours given as CIE or TekHVC
@@ -75,6 +78,8 @@ CSI ... * y, CSI ... # |    nor what others have written (DECRQCRA, XTREPORTSGR)
 CSI c, CSI > c              DA1 and DA2 say VT220, with what a Screen has
 CSI n b                     REP repeats the last character also after a control
 OSC 4;n;rgbi:...            is taken as it is, without X11's gamma
+ESC # 3 to ESC # 6          cells right of the middle are erased, and the cursor never goes
+                            there; ED from the first column on makes its line normal too
 F3 with Shift, Alt, Ctrl    CSI 1;n R as in xterm; kitty sends CSI 13;n ~
 a full row                  CUB, BS and IND after it work as in xterm, not as in kitty
 letters and their accents   are composed (NFC); a cell keeps 16 combining characters
@@ -171,6 +176,7 @@ func main() {
 - [type Image](<#Image>)
   - [func (img \*Image) Animated() bool](<#Image.Animated>)
 - [type ImageView](<#ImageView>)
+- [type LineSize](<#LineSize>)
 - [type Match](<#Match>)
 - [type Matcher](<#Matcher>)
   - [func NewMatcher(q Query) (\*Matcher, error)](<#NewMatcher>)
@@ -217,6 +223,7 @@ func main() {
   - [func (s \*Screen) LastLine() int64](<#Screen.LastLine>)
   - [func (s \*Screen) LastOutput() (a, b Pos, ok bool)](<#Screen.LastOutput>)
   - [func (s \*Screen) Line(y int) []Cell](<#Screen.Line>)
+  - [func (s \*Screen) LineSize(line []Cell) LineSize](<#Screen.LineSize>)
   - [func (s \*Screen) LinkURI(id uint16) string](<#Screen.LinkURI>)
   - [func (s \*Screen) MainText(rows int) string](<#Screen.MainText>)
   - [func (s \*Screen) Modes() Modes](<#Screen.Modes>)
@@ -406,7 +413,7 @@ type Cell struct {
 func (c Cell) Spacer() bool
 ```
 
-Spacer reports whether c is the blank left at the end of a row when a wide character didn't fit there and wrapped to the next, or one of those left by a block of sized text (see Options.TextSizing): it is not part of the text.
+Spacer reports whether c is the blank left at the end of a row when a wide character didn't fit there and wrapped to the next, or one of those left by a block of sized text (see Options.TextSizing), or the last cell of a line of double width (see Screen.LineSize): it is not part of the text.
 
 <a name="ClipboardRequest"></a>
 ## type ClipboardRequest
@@ -596,6 +603,30 @@ type ImageView struct {
 }
 ```
 
+<a name="LineSize"></a>
+## type LineSize
+
+LineSize is the size of a line's text. See Screen.LineSize.
+
+Experimental: new in 1.6.
+
+```go
+type LineSize uint8
+```
+
+<a name="LineNormal"></a>The sizes of lines.
+
+Experimental: new in 1.6.
+
+```go
+const (
+    LineNormal     LineSize = iota
+    LineWide                // twice as wide (DECDWL)
+    LineTallTop             // the upper half of text twice as wide and high (DECDHL)
+    LineTallBottom          // the lower half of it
+)
+```
+
 <a name="Match"></a>
 ## type Match
 
@@ -783,6 +814,14 @@ type Options struct {
     // like any other, and programs that ask are told that sizes are not
     // supported.
     TextSizing bool
+
+    // LineSizes says that the front end draws lines of double width and height
+    // (DECDWL and DECDHL, ESC # 3 to ESC # 6): ask Screen.LineSize of each
+    // line. False, the default, ignores the sequences, so all lines are
+    // normal ones.
+    //
+    // Experimental: new in 1.6.
+    LineSizes bool
 
     // NoPictures says that the front end draws no pictures. Programs that
     // ask are then told so: DA1 does not name sixel, XTSMGRAPHICS is
@@ -1249,6 +1288,19 @@ func (s *Screen) Line(y int) []Cell
 ```
 
 Line returns row y. The slice belongs to the Screen: don't modify it, and use it only until the next call that changes the Screen. Line panics if there is no row y.
+
+<a name="Screen.LineSize"></a>
+### func (\*Screen) LineSize
+
+```go
+func (s *Screen) LineSize(line []Cell) LineSize
+```
+
+LineSize returns the size of line, a whole row as Line, ViewLine and AbsLine return it. Unless it is LineNormal, the first half of the row's cells hold the text, each to be drawn over two columns, and the others are blank. The size is kept in the row's last cell, so a slice without it gives LineNormal.
+
+Lines have other sizes only with Options.LineSizes.
+
+Experimental: new in 1.6.
 
 <a name="Screen.LinkURI"></a>
 ### func (\*Screen) LinkURI

@@ -67,6 +67,14 @@ type Options struct {
 	// supported.
 	TextSizing bool
 
+	// LineSizes says that the front end draws lines of double width and height
+	// (DECDWL and DECDHL, ESC # 3 to ESC # 6): ask Screen.LineSize of each
+	// line. False, the default, ignores the sequences, so all lines are
+	// normal ones.
+	//
+	// Experimental: new in 1.6.
+	LineSizes bool
+
 	// NoPictures says that the front end draws no pictures. Programs that
 	// ask are then told so: DA1 does not name sixel, XTSMGRAPHICS is
 	// refused, and commands of kitty's graphics protocol are not answered.

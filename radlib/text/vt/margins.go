@@ -12,9 +12,22 @@ func (s *Screen) margined() bool { return s.left > 0 || s.right < s.cols-1 }
 func (s *Screen) inColumns() bool { return s.cur.x >= s.left && s.cur.x <= s.right }
 
 // edge is the column at which text printed at the cursor wraps: the right
-// margin, or the last one when the cursor is past it already.
+// margin, or the last one when the cursor is past it already. In a wide line
+// (there are no margins then) it is the middle.
 func (s *Screen) edge() int {
-	if s.cur.x <= s.right {
+	if s.sized.any || s.cur.x > s.right {
+		return s.otherEdge()
+	}
+	return s.right
+}
+
+// otherEdge is edge where that is not simply the right margin. (Apart from it
+// so that edge is inlined.)
+func (s *Screen) otherEdge() int {
+	switch {
+	case s.rowCols(s.cur.y) < s.cols:
+		return s.cols/2 - 1
+	case s.cur.x <= s.right:
 		return s.right
 	}
 	return s.cols - 1
@@ -67,6 +80,9 @@ func (s *Screen) nextLine() {
 	s.wraps++
 	s.index()
 	s.cur.x, s.cur.wrapNext = s.left, false
+	if s.sized.any {
+		s.unjoinWide(s.cur.y)
+	}
 }
 
 // scrollUpColumns and scrollDownColumns scroll rows top to bot between the
@@ -182,6 +198,9 @@ func (s *Screen) scrollSideways(x, n int) {
 func (s *Screen) insertCells(y, x, n int) {
 	line := s.columnsTo(y, x)
 	n = min(n, len(line)-x)
+	if n <= 0 {
+		return // x is right of a wide line's text
+	}
 	if s.sized.any {
 		s.moveSized(y, x, n, len(line))
 	}
@@ -198,6 +217,9 @@ func (s *Screen) insertCells(y, x, n int) {
 func (s *Screen) deleteCells(y, x, n int) {
 	line := s.columnsTo(y, x)
 	n = min(n, len(line)-x)
+	if n <= 0 {
+		return // x is right of a wide line's text
+	}
 	if s.sized.any {
 		s.moveSized(y, x, -n, len(line))
 	}
@@ -215,8 +237,8 @@ func (s *Screen) deleteCells(y, x, n int) {
 // columnsTo returns row y as far as cells moved at column x go. Wide
 // characters that x or the end goes through are blanked.
 func (s *Screen) columnsTo(y, x int) []Cell {
-	line, end := s.buf.lines[y], s.cols
-	if x <= s.right {
+	line, end := s.buf.lines[y], s.rowCols(y)
+	if x <= s.right && end == s.cols {
 		end = s.right + 1
 	}
 	s.splitWide(line, x)

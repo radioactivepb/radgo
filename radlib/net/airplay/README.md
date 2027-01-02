@@ -29,7 +29,7 @@ The Identity is what the computer is to the speakers. Make it once with NewIdent
 
 Music is there before it is heard. Write takes up to Options.Buffer of it ahead and then waits, and the speakers get it as early as they take it, which rides over gaps in the Wi\-Fi. A pause, a jump and a change of the volume are still heard at once: Pause, Resume and Flush don't wait for what is buffered, and Pause keeps it.
 
-Live sound, such as that of a game or of another program, can't be sent before it exists. With Options.Live, Write never waits, and all of the sound is heard Options.Delay after it was written. A source whose clock is a little off is stretched or squeezed by less than 0.04 percent to keep that so.
+Live sound, such as that of a game or of another program, can't be sent before it exists. With Options.Live, Write never waits, and all of the sound is heard Options.Delay after it was written. A source whose clock is a little off is stretched or squeezed by less than 0.04 percent to keep that so. ExampleSender\_Write sends the sound of another program this way.
 
 ### The delay
 
@@ -591,6 +591,69 @@ func (s *Sender) Write(p []byte) (n int, err error)
 Write adds sound: 16 bit little\-endian, left and right in turn. When Options.Buffer of it is ahead, or while the Sender is paused and has that much, it waits for room. With Options.Live it never waits: what comes while the Sender is paused, or much faster than it is heard, is dropped. It keeps nothing of p. The error is ErrClosed after Close.
 
 The last packet may be incomplete, and is heard only with more sound or a Drain, or when the speakers run out of sound.
+
+<details><summary>Example</summary>
+<p>
+
+Play the sound of another program, here the process given on the command line, on a speaker. The capture is asked for the Sender's rate and channels, so only the samples have to be turned into 16 bit.
+
+```go
+package main
+
+import (
+	"context"
+	"encoding/binary"
+	"log"
+	"math"
+	"os"
+	"strconv"
+
+	"git.radon.win/radon/radgo/radlib/media/audio"
+	"git.radon.win/radon/radgo/radlib/net/airplay"
+	"git.radon.win/radon/radgo/radlib/sys/sound"
+)
+
+func main() {
+	pid, err := strconv.Atoi(os.Args[1])
+	if err != nil {
+		log.Fatal(err)
+	}
+	ctx := context.Background()
+	var device airplay.Device // from Browse
+
+	s := airplay.NewSender(airplay.NewIdentity(), &airplay.Options{Live: true})
+	defer s.Close()
+	if _, err := s.Connect(ctx, device, &airplay.ConnectOptions{Volume: 0.2}); err != nil {
+		log.Fatal(err)
+	}
+	c, err := sound.CaptureProgram(ctx, pid, &sound.CaptureOptions{
+		Format: audio.Format{SampleRate: airplay.SampleRate, Channels: airplay.Channels},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer c.Close()
+
+	in := make([]float32, airplay.Channels*airplay.SampleRate/100) // 10 ms
+	out := make([]byte, 2*len(in))
+	for {
+		n, err := c.ReadFloat32(in)
+		for i, v := range in[:n] {
+			x := max(-32768, min(32767, math.Round(float64(v)*32768)))
+			binary.LittleEndian.PutUint16(out[2*i:], uint16(int16(x)))
+		}
+		if _, err := s.Write(out[:2*n]); err != nil {
+			log.Fatal(err)
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
+}
+```
+
+</p>
+</details>
 
 <a name="Speaker"></a>
 ## type Speaker

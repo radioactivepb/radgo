@@ -364,3 +364,40 @@ func TestSeekBarRefusesValue(t *testing.T) {
 		}
 	}
 }
+
+// The position that a player moves on is not told to screen readers, which
+// would speak it all the time the bar has the focus; the user's steps are.
+func TestSeekBarQuiet(t *testing.T) {
+	bar := NewSeekBar(time.Minute, nil)
+	r, _ := newTestRoot(t, 300, 40, bar)
+	check := func(what string, now float64, quiet bool) {
+		t.Helper()
+		for _, n := range r.AccessTree("Demo").Nodes {
+			if n.Value != nil {
+				if n.Value.Now != now || n.Value.Quiet != quiet {
+					t.Errorf("%s: at %v, quiet %v; want %v, %v", what, n.Value.Now, n.Value.Quiet, now, quiet)
+				}
+				return
+			}
+		}
+		t.Fatal("no value")
+	}
+	bar.SetPosition(10 * time.Second)
+	check("the player", 10, true)
+	step := func() {
+		for id, n := range r.AccessTree("Demo").Nodes {
+			if n.Value != nil {
+				r.HandleAccess(a11y.Request{Node: id, Kind: a11y.DoAction, Action: a11y.Increment})
+			}
+		}
+	}
+	step()
+	at := bar.Position()
+	check("a step", at.Seconds(), false)
+	bar.SetPosition(20 * time.Second)
+	check("the player after it", 20, true)
+	step()
+	// The player moves on before the tree is built: still a step of the user.
+	bar.SetPosition(30 * time.Second)
+	check("a step that the player overtook", 30, false)
+}

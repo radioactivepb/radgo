@@ -2,8 +2,10 @@ package tags
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/binary"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -12,6 +14,7 @@ import (
 type mp4Layout struct {
 	moov       box
 	free       *box    // a free or skip box right after moov
+	metas      []box   // the meta boxes outside moov
 	fragmented bool    // moof boxes or moov/mvex
 	bad        bool    // an ilst item only partly read
 	keep       []int64 // ilst items (header offsets) Read made no Field of
@@ -276,20 +279,22 @@ func mp4Free(n int64) []byte {
 	return b
 }
 
-// mp4 builds the new moov box, or the new ilst when it fits in the
-// space of the old one and the free boxes after it.
-func (w *writer) mp4() (edit, error) {
+// mp4 builds the edits of an MP4 file: the new moov box (or the new
+// ilst when it fits in the space of the old one and the free boxes after
+// it) and, when data moves, the top-level meta boxes that say where it
+// is, in the order they are in the file.
+func (w *writer) mp4() ([]edit, error) {
 	ml := w.lay.mp4
 	switch {
 	case ml.fragmented:
-		return edit{}, fmt.Errorf("%w: fragmented MP4 (moof boxes)", ErrWriteUnsupported)
+		return nil, fmt.Errorf("%w: fragmented MP4 (moof boxes)", ErrWriteUnsupported)
 	case ml.bad:
-		return edit{}, fmt.Errorf("%w: MP4 item with values that cannot be read", ErrFormat)
+		return nil, fmt.Errorf("%w: MP4 item with values that cannot be read", ErrFormat)
 	}
 	base := ml.moov.hdr
 	mv, err := w.load(base, ml.moov.end-base)
 	if err != nil {
-		return edit{}, err
+		return nil, err
 	}
 	// Parse the moov copy; offsets are in it, but the ilst items are
 	// matched with the file's by base.
@@ -298,7 +303,7 @@ func (w *writer) mp4() (edit, error) {
 	moov := box{typ: "moov", hdr: 0, start: ml.moov.start - base, end: int64(len(mv))}
 	kids, err := sub(moov, 1<<16)
 	if err != nil {
-		return edit{}, err
+		return nil, err
 	}
 	anc := []box{moov} // boxes whose size changes with the tags
 	var items []box
@@ -324,7 +329,7 @@ func (w *writer) mp4() (edit, error) {
 	udta, ok := findBox(kids, "udta")
 	if !ok {
 		if err := tiled(kids, moov.start, moov.end); err != nil {
-			return edit{}, err
+			return nil, err
 		}
 		rs, re = moov.end, moov.end
 		wrap = func(ilst []byte) []byte { return mp4Box("udta", mp4Box("meta", make([]byte, 4), hdlr, ilst)) }
@@ -332,7 +337,7 @@ func (w *writer) mp4() (edit, error) {
 		anc = append(anc, udta)
 		uk, err := sub(udta, 1<<12)
 		if err != nil {
-			return edit{}, err
+			return nil, err
 		}
 		meta, ok := findBox(uk, "meta")
 		if !ok {
@@ -344,7 +349,7 @@ func (w *writer) mp4() (edit, error) {
 				end -= 4
 			}
 			if err := tiled(uk, udta.start, end); err != nil {
-				return edit{}, err
+				return nil, err
 			}
 			rs, re = end, end
 			wrap = func(ilst []byte) []byte { return mp4Box("meta", make([]byte, 4), hdlr, ilst) }
@@ -356,7 +361,7 @@ func (w *writer) mp4() (edit, error) {
 			}
 			mk, err := ms.boxes(start, meta.end, 1<<12)
 			if err != nil {
-				return edit{}, err
+				return nil, err
 			}
 			rs, re = meta.end, meta.end
 			wrap = func(ilst []byte) []byte { return ilst }
@@ -365,7 +370,7 @@ func (w *writer) mp4() (edit, error) {
 					continue
 				}
 				if items, err = sub(b, 1<<16); err != nil {
-					return edit{}, err
+					return nil, err
 				}
 				rs, re = b.hdr, b.end
 				for _, f := range mk[i+1:] {
@@ -378,14 +383,14 @@ func (w *writer) mp4() (edit, error) {
 			}
 			if rs == meta.end {
 				if err := tiled(mk, start, meta.end); err != nil {
-					return edit{}, err
+					return nil, err
 				}
 			}
 		}
 	}
 	ilst, err := w.ilst(mv, base, items)
 	if err != nil {
-		return edit{}, err
+		return nil, err
 	}
 	repl := wrap(ilst)
 	old := re - rs
@@ -395,7 +400,7 @@ func (w *writer) mp4() (edit, error) {
 		if spare > 0 {
 			repl = append(repl, mp4Free(spare)...)
 		}
-		return edit{off: base + rs, n: old, data: repl}, nil
+		return []edit{{off: base + rs, n: old, data: repl}}, nil
 	}
 	if p := w.padding(); p >= 8 {
 		repl = wrap(append(ilst, mp4Free(p)...)) // inside meta, to be reused
@@ -403,7 +408,7 @@ func (w *writer) mp4() (edit, error) {
 	delta := int64(len(repl)) - old
 	for _, a := range anc {
 		if err := mp4Grow(mv, a.hdr, delta); err != nil {
-			return edit{}, err
+			return nil, err
 		}
 	}
 	// A free box right after moov takes up the change if it can; else
@@ -434,23 +439,79 @@ func (w *writer) mp4() (edit, error) {
 			shift = 0
 		}
 	}
-	if shift != 0 {
-		if err := mp4Shift(ms, kids, mv, base+int64(len(mv)), shift); err != nil {
-			return edit{}, err
+	var around []edit // of boxes outside moov
+	if delta != 0 || shift != 0 {
+		mm := mp4Moves{tagsEnd: base + re, moovEnd: base + int64(len(mv)), delta: delta, shift: shift}
+		if around, err = w.mp4Move(ms, kids, mv, mm); err != nil {
+			return nil, err
 		}
 	}
 	out := make([]byte, 0, int64(len(mv))+delta+int64(len(hdr)))
 	out = append(out, mv[:rs]...)
 	out = append(out, repl...)
 	out = append(out, mv[re:]...)
-	if hdr == nil {
-		return edit{off: base, n: int64(len(mv)), data: out}, nil
+	e := edit{off: base, n: int64(len(mv)), data: out}
+	if hdr != nil {
+		out = append(out, hdr...)
+		if stale := ml.free.start - base; int64(len(out)) < stale {
+			out = append(out, make([]byte, stale-int64(len(out)))...)
+		}
+		e = edit{off: base, n: int64(len(out)), data: out}
 	}
-	out = append(out, hdr...)
-	if stale := ml.free.start - base; int64(len(out)) < stale {
-		out = append(out, make([]byte, stale-int64(len(out)))...)
+	edits := append(around, e)
+	slices.SortFunc(edits, func(a, b edit) int { return cmp.Compare(a.off, b.off) })
+	return edits, nil
+}
+
+// mp4Move corrects every file offset that mm changes: those of the
+// tracks and of the items of meta boxes in the moov copy mv, whose
+// children are kids, and those of the meta boxes outside moov, for which
+// it returns edits.
+func (w *writer) mp4Move(ms *state, kids []box, mv []byte, mm mp4Moves) ([]edit, error) {
+	if err := mp4Tracks(ms, kids, mv, mm); err != nil {
+		return nil, err
 	}
-	return edit{off: base, n: int64(len(out)), data: out}, nil
+	// Meta boxes in moov: its own, a track's and those in their udta.
+	var metas []box
+	var find func(bs []box, deeper bool) error
+	find = func(bs []box, deeper bool) error {
+		for _, b := range bs {
+			switch {
+			case b.typ == "meta":
+				metas = append(metas, b)
+			case b.typ == "udta" || b.typ == "trak" && deeper:
+				sub, err := ms.boxes(b.start, b.end, 1<<12)
+				if err != nil {
+					continue // nothing in it can be found
+				}
+				if err := find(sub, false); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if err := find(kids, true); err != nil {
+		return nil, err
+	}
+	for _, m := range metas {
+		// The payload is a part of mv: changed in place.
+		if _, _, err := mp4Items(ms, m, func(b box) ([]byte, error) { return mv[b.start:b.end], nil }, mm); err != nil {
+			return nil, err
+		}
+	}
+	var edits []edit
+	file := newState(w.r, w.size, nil)
+	for _, m := range w.lay.mp4.metas {
+		iloc, data, err := mp4Items(file, m, func(b box) ([]byte, error) { return w.load(b.start, b.end-b.start) }, mm)
+		if err != nil {
+			return nil, err
+		}
+		if data != nil {
+			edits = append(edits, edit{off: iloc.start, n: int64(len(data)), data: data})
+		}
+	}
+	return edits, nil
 }
 
 // mp4Grow adds delta to the size of the box whose header is at hdr.
@@ -475,79 +536,5 @@ func mp4Grow(mv []byte, hdr, delta int64) error {
 		return fmt.Errorf("%w: MP4 box over 4 GiB", ErrWriteUnsupported)
 	}
 	binary.BigEndian.PutUint32(mv[hdr:], uint32(size))
-	return nil
-}
-
-// mp4Shift adds shift to every chunk offset (stco and co64 of every
-// track) at or past from, where the media data moves.
-func mp4Shift(ms *state, kids []box, mv []byte, from, shift int64) error {
-	path := []string{"mdia", "minf", "stbl"}
-	for _, trak := range kids {
-		if trak.typ != "trak" {
-			continue
-		}
-		level := []box{trak}
-		for _, name := range path {
-			var next []box
-			for _, b := range level {
-				bs, err := ms.boxes(b.start, b.end, 1<<12)
-				if err != nil {
-					return err
-				}
-				for _, c := range bs {
-					if c.typ == name {
-						next = append(next, c)
-					}
-				}
-			}
-			level = next
-		}
-		for _, stbl := range level {
-			bs, err := ms.boxes(stbl.start, stbl.end, 1<<12)
-			if err != nil {
-				return err
-			}
-			for _, b := range bs {
-				width := int64(0)
-				switch b.typ {
-				case "stco":
-					width = 4
-				case "co64":
-					width = 8
-				default:
-					continue
-				}
-				if b.end-b.start < 8 {
-					return fmt.Errorf("%w: %s box", ErrFormat, b.typ)
-				}
-				n := int64(binary.BigEndian.Uint32(mv[b.start+4:]))
-				if n > (b.end-b.start-8)/width {
-					return fmt.Errorf("%w: %s entry count", ErrFormat, b.typ)
-				}
-				for i := range n {
-					at := b.start + 8 + i*width
-					if width == 4 {
-						v := int64(binary.BigEndian.Uint32(mv[at:]))
-						if v < from {
-							continue
-						}
-						if v += shift; v < 0 || v > 1<<32-1 {
-							return fmt.Errorf("%w: chunk offset past 4 GiB (stco)", ErrWriteUnsupported)
-						}
-						binary.BigEndian.PutUint32(mv[at:], uint32(v))
-						continue
-					}
-					v := int64(binary.BigEndian.Uint64(mv[at:]))
-					if v < from {
-						continue
-					}
-					if v += shift; v < 0 {
-						return fmt.Errorf("%w: co64 chunk offset", ErrFormat)
-					}
-					binary.BigEndian.PutUint64(mv[at:], uint64(v))
-				}
-			}
-		}
-	}
 	return nil
 }

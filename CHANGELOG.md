@@ -34,6 +34,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - video: without a graphics card, drawing a frame takes about a fifth of the processor time (AVX2, NEON), HDR a quarter or less, and as few cores as it needs (#736).
 - net/mdns: on Windows Browse and ResolveService work, through Windows' own mDNS service, which needs no firewall rule. The Responder and Resolve work there too, through sockets. On every system it sends on all network interfaces, not only on the one the system picks.
 - net/airplay: Browse finds speakers on Windows.
+- media/tags: writing tags keeps MP4's saio and iloc offsets and Ogg Skeleton's offsets right when data moves.
+- sys/fswatch: Debounce reports a new file saved through a temporary name as Create, and keeps a swap of two files as Renames and Creates.
+- sys/launcher: several Entries with one DesktopID share the Unity launcher's icon; closing one keeps what the others set.
 - sys/launcher: on Windows the count and progress bar come back when a hidden window is shown again or Explorer restarts.
 - sys/proc: on Windows an open Group keeps the head's process ID, so CTRL_BREAK can't reach another process.
 
@@ -44,6 +47,12 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget (Experimental): Centered. Root.TweenRepeat, Repeat and RepeatForever repeat and reverse an animation.
 - widget/icon (Experimental): 31 new icons, such as Cut, Paste, Save and Print.
 - widget/videoview: without a graphics card a picture is drawn straight into the window.
+- widget/playerview: a screen reader hears the player's name and the film's title, what a key changed (position, volume, mute, subtitles) and why a film can't play, and no longer the seek bar's time again and again. Keyboard focus that moves into faded controls brings them back.
+- a11y: Narrator reads a slider's own text, such as a seek bar's time, not a percentage. Value.Quiet (Experimental) is for a value that changes by itself.
+- widget/effectview, widget/videoview: a view with a Label is a picture to screen readers.
+- gfx/gpu: on macOS a graphics driver that stops answering no longer freezes a window when the driver runs in the app, and a card that gives up an effect in the middle of a frame is always noticed (#508).
+- gfx/effect (Experimental): an effect that suddenly asks far too much no longer loses the graphics card; it stands still until it asks for less (#709). After a lost card only the effect that caused it goes to the processor.
+- widget (Experimental): DocView and MarkdownView zoom their text with a pinch when Zoomable is set.
 - widget/print: on Windows a printer name over 31 characters is cut into DEVMODE instead of left out.
 
 ## 1.4.0 (2027-01-01)

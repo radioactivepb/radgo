@@ -219,8 +219,8 @@ func (d *fake) Submit(f *device.Frame) (device.Ticket, error) {
 			for i := range t.pix {
 				t.pix[i] = p.code[0]
 			}
-			if p.Begin(t.size) {
-				p.Timed(3 * time.Millisecond)
+			if p.Begin(t.size, o.Run.Ration) {
+				p.Timed(3*time.Millisecond, 10)
 			}
 		case o.Copy.Dst != nil:
 			c := o.Copy
@@ -413,7 +413,7 @@ func TestFrameWire(t *testing.T) {
 		for range r.IntN(9) {
 			switch r.IntN(4) {
 			case 3:
-				x := device.Run{Program: client, Target: some(), Repeat: r.Uint32(), Block: r.IntN(1 << 20), Size: r.IntN(1 << 14)}
+				x := device.Run{Program: client, Target: some(), Repeat: r.Uint32(), Load: device.Load(r.IntN(3)), Ration: int(r.Int32()), Block: r.IntN(1 << 20), Size: r.IntN(1 << 14)}
 				for range r.IntN(5) {
 					x.Textures = append(x.Textures, some())
 				}

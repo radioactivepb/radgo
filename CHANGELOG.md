@@ -27,6 +27,10 @@ See the [release notes](release/v1.4.1-notes.md).
 - media/subtitle, media/hls: subtitles and HLS playlists made to fill the memory no longer do. Cues whose times run backwards are put in order at once.
 - net/mdns: Browse asks at most once a second, whatever lifetimes the answers have.
 
+### RadUI
+
+- widget: the title that List and GridView keep at the top, GridView's selection frame and the mark of a drop no longer leave a copy among the rows while scrolling.
+
 ## 1.4.0 (2027-01-01)
 
 See the [release notes](release/v1.4.0-notes.md).

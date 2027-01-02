@@ -166,7 +166,7 @@ Root.Animate calls a function every displayed frame; Root.Tween is the timed for
 
 ### Zero values
 
-Make widgets with their New function (NewButton, NewList, Row, ...): most keep internal state that the constructor sets up, such as focusability, scroll state and selection, and their zero value is not usable. The exceptions are said in their docs: Base, Flex, Stack, Spacer, Padding, Grid, Label, Separator, IconView, Image, AsyncImage, ProgressBar, Spinner, Badge and Avatar work as zero values (or struct literals), with the zero fields meaning what their docs say.
+Make widgets with their New function (NewButton, NewList, Row, ...): most keep internal state that the constructor sets up, such as focusability, scroll state and selection, and their zero value is not usable. The exceptions are said in their docs: Base, Flex, Stack, Spacer, Padding, Grid, Label, Separator, IconView, Drawing, Image, AsyncImage, ProgressBar, Spinner, Badge and Avatar work as zero values (or struct literals), with the zero fields meaning what their docs say.
 
 The zero Root and the zero Theme are not usable: use NewRoot, and NewTheme or NewThemeFonts.
 
@@ -629,6 +629,8 @@ Chosen: Grace
   - [func (c \*Checkbox) BindChecked(v \*Value[bool]) (unbind func())](<#Checkbox.BindChecked>)
   - [func (c \*Checkbox) Checked() bool](<#Checkbox.Checked>)
   - [func (c \*Checkbox) SetChecked(v bool)](<#Checkbox.SetChecked>)
+  - [func (c \*Checkbox) SetState(s CheckState)](<#Checkbox.SetState>)
+  - [func (c \*Checkbox) State() CheckState](<#Checkbox.State>)
 - [type Checker](<#Checker>)
 - [type ChildOffsetter](<#ChildOffsetter>)
 - [type Chip](<#Chip>)
@@ -913,6 +915,11 @@ Chosen: Grace
   - [func (d \*Drag) Mimes() []string](<#Drag.Mimes>)
 - [type DragTarget](<#DragTarget>)
 - [type Dragger](<#Dragger>)
+- [type Drawing](<#Drawing>)
+  - [func NewDrawing(width, height float64, draw func(p \*Painter, r gfx.Rect)) \*Drawing](<#NewDrawing>)
+  - [func (d \*Drawing) Access(c \*AccessContext)](<#Drawing.Access>)
+  - [func (d \*Drawing) Measure(c Constraints) Size](<#Drawing.Measure>)
+  - [func (d \*Drawing) Paint(p \*Painter)](<#Drawing.Paint>)
 - [type DropAt](<#DropAt>)
 - [type DropTarget](<#DropTarget>)
 - [type Dropdown](<#Dropdown>)
@@ -6016,7 +6023,7 @@ type CanvasHost interface {
 <a name="CheckState"></a>
 ## type CheckState
 
-CheckState is the state of a check box that can be partly on: that of a parent row in a checkable Tree (Tree.Checkable).
+CheckState is the state of a check box that can be partly on: that of a parent row in a checkable Tree (Tree.Checkable), or of a Checkbox (Checkbox.State).
 
 ```go
 type CheckState uint8
@@ -6035,7 +6042,7 @@ const (
 <a name="Checkbox"></a>
 ## type Checkbox
 
-Checkbox is a box that toggles between checked and unchecked. Make one with NewCheckbox; the zero Checkbox is not usable.
+Checkbox is a box that toggles between checked and unchecked. The app can also show it partly checked (SetState), as the box over a list of which only some are chosen. Make one with NewCheckbox; the zero Checkbox is not usable.
 
 ```go
 type Checkbox struct {
@@ -6105,7 +6112,7 @@ BindChecked keeps the box's state and v in step until unbind: the box shows v's 
 func (c *Checkbox) Checked() bool
 ```
 
-Checked reports the state.
+Checked reports whether the box is checked. A partly checked box is not (see State).
 
 <a name="Checkbox.SetChecked"></a>
 ### func (\*Checkbox) SetChecked
@@ -6114,7 +6121,29 @@ Checked reports the state.
 func (c *Checkbox) SetChecked(v bool)
 ```
 
-SetChecked sets the state without calling OnChange.
+SetChecked checks or unchecks the box without calling OnChange.
+
+<a name="Checkbox.SetState"></a>
+### func (\*Checkbox) SetState
+
+```go
+func (c *Checkbox) SetState(s CheckState)
+```
+
+SetState sets the box to CheckOff, CheckOn or CheckMixed without calling OnChange; another value is ignored. Only the app makes a box partly checked: the user's click on one checks it, as in a checkable Tree, and OnChange hears true. A Value bound with BindChecked holds only checked or not, so SetState leaves it as it is, and its next change replaces the state.
+
+Experimental: new in 1.5, may change in a minor release.
+
+<a name="Checkbox.State"></a>
+### func (\*Checkbox) State
+
+```go
+func (c *Checkbox) State() CheckState
+```
+
+State returns CheckOff, CheckOn or, for a partly checked box, CheckMixed.
+
+Experimental: new in 1.5, may change in a minor release.
 
 <a name="Checker"></a>
 ## type Checker
@@ -10085,6 +10114,118 @@ type Dragger interface {
 }
 ```
 
+<a name="Drawing"></a>
+## type Drawing
+
+Drawing shows what its Draw function paints: a few shapes, a gauge, a picture made by the program, without a widget type of its own. A widget that takes input, or that changes size with what it shows, is still written as a type that embeds Base (see Widget).
+
+Draw runs when the Drawing is painted, so it should only draw. After a change to what it reads, call Invalidate to have it painted again.
+
+Screen readers pass over a Drawing with no Label. One that says something needs a Label or Tooltip saying it in words, and is then read as an image.
+
+Make one with NewDrawing; the zero Drawing is usable and draws nothing until Draw is set.
+
+Experimental: new in 1.5, may change in a minor release.
+
+```go
+type Drawing struct {
+    Base
+    // Draw paints the widget. r is the whole of it in its own
+    // coordinates: (0, 0) at the top left, in logical pixels. What is
+    // drawn outside r is cut off. Nil draws nothing.
+    Draw func(p *Painter, r gfx.Rect)
+    // Width and Height are the natural size in logical pixels. The
+    // layout may give more or less (Grow, stretching), and r says how
+    // much it gave.
+    Width, Height float64
+}
+```
+
+<a name="NewDrawing"></a>
+### func NewDrawing
+
+```go
+func NewDrawing(width, height float64, draw func(p *Painter, r gfx.Rect)) *Drawing
+```
+
+NewDrawing returns a Drawing of the given natural size painted by draw:
+
+```
+dot := widget.NewDrawing(24, 24, func(p *widget.Painter, r gfx.Rect) {
+	p.FillCircle(r.W/2, r.H/2, min(r.W, r.H)/2, p.Theme.Accent)
+})
+```
+
+Experimental: new in 1.5, may change in a minor release.
+
+<details><summary>Example</summary>
+<p>
+
+A battery gauge, drawn by a function. To change what it shows, change what the function reads and call Invalidate.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/gfx"
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	level := 0.75
+	battery := widget.NewDrawing(64, 24, func(p *widget.Painter, r gfx.Rect) {
+		p.StrokeRound(r, 4, 1, p.Theme.BorderStrong)
+		fill := r.Inset(3)
+		fill.W *= level
+		p.FillRound(fill, 2, p.Theme.Accent)
+	})
+	battery.Label = "Battery at 75%" // what a screen reader says
+
+	level = 0.5
+	battery.Label = "Battery at 50%"
+	battery.Invalidate()
+	fmt.Println(battery.Width, battery.Height)
+}
+```
+
+#### Output
+
+```
+64 24
+```
+
+</p>
+</details>
+
+<a name="Drawing.Access"></a>
+### func (\*Drawing) Access
+
+```go
+func (d *Drawing) Access(c *AccessContext)
+```
+
+Access describes the Drawing to assistive technology (Accessible).
+
+<a name="Drawing.Measure"></a>
+### func (\*Drawing) Measure
+
+```go
+func (d *Drawing) Measure(c Constraints) Size
+```
+
+Measure returns Width and Height, within c (Widget).
+
+<a name="Drawing.Paint"></a>
+### func (\*Drawing) Paint
+
+```go
+func (d *Drawing) Paint(p *Painter)
+```
+
+Paint calls Draw (Widget).
+
 <a name="DropAt"></a>
 ## type DropAt
 
@@ -10135,6 +10276,11 @@ type Dropdown struct {
     // OnChange), when Select changes the choice while a message shows,
     // and on Check and ValidateAll.
     Validate func(index int) error
+    // Placeholder is shown, muted, while no option is chosen, such as
+    // "Choose a country"; screen readers get it as the description.
+    //
+    // Experimental: new in 1.5, may change in a minor release.
+    Placeholder string
     // contains filtered or unexported fields
 }
 ```
@@ -10146,7 +10292,7 @@ type Dropdown struct {
 func NewDropdown(options []string, sel int, onChange func(int)) *Dropdown
 ```
 
-NewDropdown returns a dropdown with option sel chosen; a sel outside options shows no text until the user picks one.
+NewDropdown returns a dropdown with option sel chosen; a sel outside options shows no text, or the Placeholder, until the user picks one.
 
 <a name="Dropdown.Access"></a>
 ### func (\*Dropdown) Access
@@ -16197,7 +16343,7 @@ type PrimarySelector interface {
 <a name="ProgressBar"></a>
 ## type ProgressBar
 
-ProgressBar shows how much of a task is done. The zero ProgressBar is usable and shows 0. In a right\-to\-left layout (Base.Direction) it fills from the right.
+ProgressBar shows how much of a task is done. Where that is not known, a negative value (NewProgressBar(0), then SetValue(\-1)) makes it indeterminate: a moving mark. The zero ProgressBar is usable and shows 0. In a right\-to\-left layout (Base.Direction) it fills from the right.
 
 ```go
 type ProgressBar struct {
@@ -20371,7 +20517,7 @@ I returns an italic span.
 func Link(s string, target any) Span
 ```
 
-Link returns a link span; target is passed to RichText.OnLink.
+Link returns a link span; target is passed to RichText.OnLink, which decides what a click does (radlib's sys/assoc.Open shows a URL in the user's browser).
 
 <a name="Plain"></a>
 ### func Plain

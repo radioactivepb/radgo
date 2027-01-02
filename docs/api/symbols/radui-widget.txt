@@ -210,6 +210,7 @@ func NewDialogRoot(app *window.App, theme *Theme) *Root
 func NewDiffView() *DiffView
 func NewDocView(blocks ...Block) *DocView
 func NewDocumentController(r *Root, opt *DocumentOptions) *DocumentController
+func NewDrawing(width, height float64, draw func(p *Painter, r gfx.Rect)) *Drawing  (experimental)
 func NewDropdown(options []string, sel int, onChange func(int)) *Dropdown
 func NewDropdownOf[T comparable](options []Choice[T], sel T, onChange func(T)) *DropdownOf[T]
 func NewEmptyState(icon Icon, title, body string) *EmptyState
@@ -583,6 +584,8 @@ func (c *Checkbox) BindChecked(v *Value[bool]) (unbind func())
 func (c *Checkbox) Checked() bool
 field Checkbox.OnChange func(checked bool)
 func (c *Checkbox) SetChecked(v bool)
+func (c *Checkbox) SetState(s CheckState)  (experimental)
+func (c *Checkbox) State() CheckState  (experimental)
 type Checker interface
 embedded Checker Widget
 method Checker.Check() error
@@ -1002,6 +1005,14 @@ method DragTarget.DragOver(d *Drag, pos gfx.Point) window.DragAction
 type Dragger interface
 method Dragger.AcceptDrop(mime string)
 method Dragger.StartDrag(data map[string][]byte) bool
+type Drawing struct  (experimental)
+func (d *Drawing) Access(c *AccessContext)  (experimental)
+embedded Drawing.Base Base  (experimental)
+field Drawing.Draw func(p *Painter, r gfx.Rect)  (experimental)
+field Drawing.Height float64  (experimental)
+func (d *Drawing) Measure(c Constraints) Size  (experimental)
+func (d *Drawing) Paint(p *Painter)  (experimental)
+field Drawing.Width float64  (experimental)
 type DropAt struct
 field DropAt.Index int
 field DropAt.On bool
@@ -1019,6 +1030,7 @@ func (d *Dropdown) Event(e Event) bool
 func (d *Dropdown) Measure(c Constraints) Size
 field Dropdown.OnChange func(index int)
 func (d *Dropdown) Paint(p *Painter)
+field Dropdown.Placeholder string  (experimental)
 func (d *Dropdown) Select(i int)
 func (d *Dropdown) Selected() int
 func (d *Dropdown) SetError(err error)
@@ -3149,6 +3161,7 @@ field Strings.Variants string
 
 == radui/widget/icon
 var Add = wrap(icons.Add)
+var Attachment = wrap(icons.Attachment)  (experimental)
 var Back = widget.DirectionalIcon(ChevronLeft, ChevronRight)
 var Bold = wrap(icons.Bold)
 var Calendar = wrap(icons.Calendar)
@@ -3161,38 +3174,63 @@ var ChevronUp = wrap(icons.ChevronUp)
 var Clock = wrap(icons.Clock)
 var Close = wrap(icons.Close)
 var Code = wrap(icons.Code)
+var Computer = wrap(icons.Computer)  (experimental)
 var Copy = wrap(icons.Copy)
+var Cut = wrap(icons.Cut)  (experimental)
 var Delete = wrap(icons.Delete)
 var Download = wrap(icons.Download)
+var Drive = wrap(icons.Drive)  (experimental)
 var Edit = wrap(icons.Edit)
 var Error = wrap(icons.Error)
 var Eye = wrap(icons.Eye)
+var EyeOff = wrap(icons.EyeOff)  (experimental)
+var FastForward = wrap(icons.FastForward)  (experimental)
 var File = wrap(icons.File)
 var FileText = wrap(icons.FileText)
+var Filter = wrap(icons.Filter)  (experimental)
 var Folder = wrap(icons.Folder)
+var FolderOpen = wrap(icons.FolderOpen)  (experimental)
 var Forward = widget.DirectionalIcon(ChevronRight, ChevronLeft)
 var FullScreen = wrap(icons.FullScreen)
+var Grid = wrap(icons.Grid)  (experimental)
 var Heading = wrap(icons.Heading)
+var Help = wrap(icons.Help)  (experimental)
+var Home = wrap(icons.Home)  (experimental)
 var Image = wrap(icons.Image)
 var Info = wrap(icons.Info)
 var Italic = wrap(icons.Italic)
 var LeaveFullScreen = wrap(icons.LeaveFullScreen)
 var Link = wrap(icons.Link)
 var List = wrap(icons.List)
+var Lock = wrap(icons.Lock)  (experimental)
+var LogIn  (experimental)
+var LogOut  (experimental)
+var Mail = wrap(icons.Mail)  (experimental)
 var Menu = wrap(icons.Menu)
 var Moon = wrap(icons.Moon)
 var More = wrap(icons.More)
 var MoreVertical = wrap(icons.MoreVertical)
+var Music = wrap(icons.Music)  (experimental)
 var NewFile = wrap(icons.NewFile)
+var NewFolder = wrap(icons.NewFolder)  (experimental)
 var NumberedList = wrap(icons.NumberedList)
+var Palette = wrap(icons.Palette)  (experimental)
+var Paste = wrap(icons.Paste)  (experimental)
 var Pause = wrap(icons.Pause)
 var Play = wrap(icons.Play)
+var Print = wrap(icons.Print)  (experimental)
 var Quote = wrap(icons.Quote)
+var Record = wrap(icons.Record)  (experimental)
 var Redo = widget.DirectionalIcon(wrap(icons.Redo), wrap(icons.Undo))
 var Refresh = wrap(icons.Refresh)
 var Remove = wrap(icons.Remove)
+var Reply  (experimental)
+var Rewind = wrap(icons.Rewind)  (experimental)
+var Save = wrap(icons.Save)  (experimental)
 var Search = wrap(icons.Search)
+var Send  (experimental)
 var Settings = wrap(icons.Settings)
+var Share = wrap(icons.Share)  (experimental)
 var Sidebar = wrap(icons.Sidebar)
 var SkipNext = wrap(icons.SkipNext)
 var SkipPrevious = wrap(icons.SkipPrevious)
@@ -3203,11 +3241,16 @@ var Subtitles = wrap(icons.Subtitles)
 var Sun = wrap(icons.Sun)
 var Tag = wrap(icons.Tag)
 var Undo = widget.DirectionalIcon(wrap(icons.Undo), wrap(icons.Redo))
+var Unlock = wrap(icons.Unlock)  (experimental)
 var Upload = wrap(icons.Upload)
+var User = wrap(icons.User)  (experimental)
+var Video = wrap(icons.Video)  (experimental)
 var Volume = wrap(icons.Volume)
 var VolumeLow = wrap(icons.VolumeLow)
 var VolumeMute = wrap(icons.VolumeMute)
 var Warning = wrap(icons.Warning)
+var ZoomIn = wrap(icons.ZoomIn)  (experimental)
+var ZoomOut = wrap(icons.ZoomOut)  (experimental)
 func Lookup(name string) (widget.Icon, bool)
 func Names() []string
 

@@ -525,9 +525,9 @@
 // most keep internal state that the constructor sets up, such as
 // focusability, scroll state and selection, and their zero value is not
 // usable. The exceptions are said in their docs: Base, Flex, Stack,
-// Spacer, Padding, Grid, Label, Separator, IconView, Image, AsyncImage,
-// ProgressBar, Spinner, Badge and Avatar work as zero values (or struct
-// literals), with the zero fields meaning what their docs say.
+// Spacer, Padding, Grid, Label, Separator, IconView, Drawing, Image,
+// AsyncImage, ProgressBar, Spinner, Badge and Avatar work as zero values
+// (or struct literals), with the zero fields meaning what their docs say.
 //
 // The zero Root and the zero Theme are not usable: use NewRoot, and
 // NewTheme or NewThemeFonts.

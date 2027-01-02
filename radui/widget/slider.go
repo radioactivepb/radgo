@@ -243,9 +243,11 @@ func (s *Slider) keyStep() float64 {
 	return (s.Max - s.Min) / 100
 }
 
-// ProgressBar shows how much of a task is done. The zero ProgressBar
-// is usable and shows 0. In a right-to-left layout (Base.Direction) it
-// fills from the right.
+// ProgressBar shows how much of a task is done. Where that is not
+// known, a negative value (NewProgressBar(0), then SetValue(-1)) makes
+// it indeterminate: a moving mark. The zero ProgressBar is usable and
+// shows 0. In a right-to-left layout (Base.Direction) it fills from the
+// right.
 type ProgressBar struct {
 	Base
 	value    float64 // 0..1, or negative for indeterminate

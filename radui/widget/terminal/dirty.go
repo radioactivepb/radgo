@@ -36,7 +36,7 @@ type rowKey struct {
 	selA, selB int
 	marks      uint64 // a hash of the find marks on the row, 0 for none
 	link       uint16 // the hovered link, if the row has a part of it
-	blocks     uint64 // see blocksKey
+	blocks     uint64 // see blocksKey, and orderKey; the line's size is in its cells
 	pictures   uint64 // see picturesKey
 	// The cursor and the text an input method composes, on its row. On
 	// sized text the cursor is on all rows of the block.
@@ -208,6 +208,9 @@ func (c *core) rowKeys(rows []rowKey, frac int) []rowKey {
 			k.blocks = c.blocksKey(ln)
 		}
 		k.pictures = c.picturesKey(ln)
+		if o := c.scr.Order(ln); o != nil {
+			k.blocks = mix64(k.blocks, orderKey(o))
+		}
 		if ln == cursor && c.showCursor {
 			x, _ := c.scr.Cursor()
 			k.cursorX, k.cursor, k.preedit = x+1, c.cursorLook(), c.preedit

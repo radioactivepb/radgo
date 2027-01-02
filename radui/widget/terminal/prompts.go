@@ -53,7 +53,7 @@ func (v *View) LineAt(y float64) int64 {
 	if v.c.ch <= 0 {
 		return v.c.scr.LastLine()
 	}
-	at, _ := v.c.cellAt(gfx.Point{X: pad, Y: y})
+	at, _, _ := v.c.cellAt(gfx.Point{X: pad, Y: y})
 	return at.Line
 }
 

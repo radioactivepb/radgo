@@ -48,6 +48,21 @@ type Options struct {
 	//
 	// Experimental: new in 0.6.
 	TextSizing bool
+	// NoLineSizes gives all lines the normal size. Otherwise programs can draw
+	// lines twice as wide, or twice as wide and high (DECDWL, DECDHL): see
+	// vt.Options.LineSizes.
+	//
+	// Experimental: new in 1.6.
+	NoLineSizes bool
+	// Bidi draws Hebrew, Arabic and other right-to-left text in the order it
+	// is read in, and joins Arabic letters: see vt.Screen.SetBidi, which also
+	// turns it on or off later, followed by Invalidate. Without it each
+	// character is drawn on the right of the one before. Leave it to the user:
+	// a program that puts such text in order itself and doesn't tell the
+	// terminal is drawn wrong with it.
+	//
+	// Experimental: new in 1.6.
+	Bidi bool
 	// NoPictures leaves out the pictures that programs show with kitty's
 	// graphics protocol, sixel or iTerm2's inline images. Programs that ask
 	// are told then that there are none, and pictures that come all the same

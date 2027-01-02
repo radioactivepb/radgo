@@ -33,6 +33,19 @@
 // like any other, a block of it always whole, and the cursor covers the
 // block it is on. Text too wide for its block is made smaller.
 //
+// Lines of double width and height (DECDWL, DECDHL) are drawn so, from the
+// font's outlines and as sharp as other text. Options.NoLineSizes gives them the
+// normal size. Mouse reports count the screen's columns there, of which
+// each character has two, as in xterm. Pictures keep their size.
+//
+// With Options.Bidi right-to-left text, such as Hebrew and Arabic, is drawn in
+// the order it is read in, and Arabic letters are joined. Where a letter is
+// narrower than its cell the line to the next one is made longer, and a letter
+// that is wider is made narrower. Letters at the ends of two rows are not
+// joined. The pointer, the selection, links, find marks and the cursor go with
+// the text. What is copied, found and read by a screen reader is in the
+// order of the text as before; a selection by block takes what is drawn in it.
+//
 // The widgets draw the pictures that programs show with kitty's graphics
 // protocol, sixel or iTerm2's inline images, with kitty's layers (z),
 // animations, Unicode placeholders and pictures placed relative to others,

@@ -625,7 +625,7 @@ func (c *Canvas) drawGlyphs(run text.Run, texts []string, x, y float64, paint gf
 		return true
 	}
 	m := c.emit()
-	if m.B != 0 || m.C != 0 || m.A != m.D || m.A <= 0 {
+	if m.B != 0 || m.C != 0 || m.A <= 0 || m.D <= 0 {
 		return false
 	}
 	col, ok := solid(paint)
@@ -662,11 +662,19 @@ func (c *Canvas) drawGlyphs(run text.Run, texts []string, x, y float64, paint gf
 	}
 	tf := run.Glyphs[0].Font
 	pf := c.doc.font(tf)
-	if pf == nil {
-		if c.doc.paths[tf.Sfnt()] {
-			return c.drawGlyphPaths(run, texts, x, y, col)
-		}
+	if pf == nil && !c.doc.paths[tf.Sfnt()] {
 		return false
+	}
+	if m.A != m.D {
+		// Stretched: the page is, and the rest is as for other text.
+		c.page.Save()
+		defer c.page.Restore()
+		k := m.A / m.D
+		c.page.Transform(pdf.Matrix{k, 0, 0, 1, 0, 0})
+		m.A, m.E = m.D, m.E/k
+	}
+	if pf == nil {
+		return c.drawGlyphPaths(run, texts, x, y, col, m)
 	}
 	upem := float64(tf.Sfnt().UnitsPerEm())
 	k := upem / run.Size // pixels to font units
@@ -699,13 +707,12 @@ func (c *Canvas) drawGlyphs(run text.Run, texts []string, x, y float64, paint gf
 // the font embedded, and copy, search and screen readers get the text,
 // at the glyphs' places (#320). The file holds each glyph's outline once
 // (#301). It returns false, so that the run is drawn the usual way, only
-// if the blank font cannot be embedded.
-func (c *Canvas) drawGlyphPaths(run text.Run, texts []string, x, y float64, col gfx.Color) bool {
+// if the blank font cannot be embedded. m is the transform to the page.
+func (c *Canvas) drawGlyphPaths(run text.Run, texts []string, x, y float64, col gfx.Color, m gfx.Affine) bool {
 	bf := c.doc.textFont()
 	if bf == nil {
 		return false
 	}
-	m := c.emit()
 	sf := run.Glyphs[0].Font.Sfnt()
 	if col.A != 0 {
 		at := make([]pdfglyph.Glyph, len(run.Glyphs))

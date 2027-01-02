@@ -20,17 +20,17 @@ func drawsBox(r rune) bool {
 	return r >= 0x2500 && r <= 0x259f || r >= 0x2800 && r <= 0x28ff || r >= 0xe0b0 && r <= 0xe0b3
 }
 
-// boxKey keys the cache of masks: a character in a cell w pixels wide.
+// boxKey keys the cache of masks: a character in a cell of w by h pixels.
 type boxKey struct {
-	r rune
-	w int
+	r    rune
+	w, h int
 }
 
 // boxMask returns the mask of box character r for a cell w by h device
-// pixels. Masks are made once for a cell size; there are at most a few
-// hundred characters.
+// pixels. Masks are made once for a cell size, of which a row has one of a few;
+// there are at most a few hundred characters.
 func (c *core) boxMask(r rune, w, h int) *gfx.Mask {
-	k := boxKey{r, w}
+	k := boxKey{r, w, h}
 	m, ok := c.boxes[k]
 	if !ok {
 		m = drawBox(r, w, h, lineThick(h))

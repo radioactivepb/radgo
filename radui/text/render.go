@@ -68,12 +68,18 @@ type Renderer struct {
 	pts   []sfnt.Point // embolden scratch
 	idx   [][2]int
 	hint  hinter
+	level struct { // the levels of the last text colour, for adjustment
+		fg         gfx.Color
+		ok         bool
+		gamma, mac uint8
+	}
 }
 
 type glyphKey struct {
 	font uint64 // Font.serial: the Font itself would stay in memory, file and all (#329)
 	id   sfnt.GlyphID
 	size uint32 // device em size in 1/64 px
+	wide uint32 // the same across, for stretched text; else 0
 	sub  uint8  // horizontal subpixel offset in quarter pixels
 	fg   uint32 // text colour, for colour glyphs that use it
 	// Coverage adjustments: bits 0-3 the gamma level (gammaLevel, 0 for
@@ -161,12 +167,11 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 		r.cache = make(map[glyphKey]*list.Element)
 	}
 	m := c.Transform()
-	scale := m.A
 	fg, solid := paint.(gfx.Color)
 	if fg == (gfx.Color{}) {
 		fg = gfx.RGB(0, 0, 0)
 	}
-	if m.B != 0 || m.C != 0 || m.A != m.D || m.A <= 0 || run.Size*scale > 1024 {
+	if m.B != 0 || m.C != 0 || m.A <= 0 || m.D <= 0 || run.Size*max(m.A, m.D) > 1024 {
 		// Rotated, skewed, mirrored or huge text: fill outlines directly.
 		for _, g := range run.Glyphs {
 			if g.Font.isColorGlyph(g.ID) && g.Font.DrawColorGlyph(c, g.ID, run.Size, x+g.X, y+g.Y, fg) {
@@ -176,10 +181,13 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 		}
 		return
 	}
-	size := uint32(math.Round(run.Size * scale * 64))
-	if size == 0 {
+	size, wide := uint32(math.Round(run.Size*m.D*64)), uint32(math.Round(run.Size*m.A*64))
+	if size == 0 || wide == 0 {
 		return
 	}
+	if wide == size {
+		wide = 0
+	} // else stretched one way: as high, and hinted as, other text of this size
 	var mode uint8
 	if r.Hinting == HintingSlight {
 		mode = modeHinted
@@ -215,7 +223,13 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 			px = math.Floor(qx + 0.5)
 		}
 		if g.Font.isColorGlyph(g.ID) {
-			k := glyphKey{g.Font.serial, g.ID, size, sub, uint32(fg.R) | uint32(fg.G)<<8 | uint32(fg.B)<<16 | uint32(fg.A)<<24, adj, 0}
+			if wide != 0 {
+				if !g.Font.DrawColorGlyph(c, g.ID, run.Size, x+g.X, y+g.Y, fg) {
+					r.fillGlyph(c, g, run.Size, x+g.X, y+g.Y, paint)
+				}
+				continue
+			}
+			k := glyphKey{g.Font.serial, g.ID, size, 0, sub, uint32(fg.R) | uint32(fg.G)<<8 | uint32(fg.B)<<16 | uint32(fg.A)<<24, adj, 0}
 			e := r.entry(g.Font, k, fg)
 			switch {
 			case e.col == nil:
@@ -237,7 +251,7 @@ func (r *Renderer) drawRunPixels(c gfx.Canvas, run Run, x, y float64, paint gfx.
 			}
 			continue
 		}
-		mask := r.entry(g.Font, glyphKey{g.Font.serial, g.ID, size, sub, 0, adj, mode}, fg).mask
+		mask := r.entry(g.Font, glyphKey{g.Font.serial, g.ID, size, wide, sub, 0, adj, mode}, fg).mask
 		if mask != nil {
 			c.DrawMask(mask, int(px), int(py), paint)
 		}
@@ -324,7 +338,12 @@ func (r *Renderer) glyphMask(f *Font, k glyphKey) *gfx.Mask {
 		size = k.size
 		r.hint.fullStems = k.mode&modeFullStems != 0
 	}
-	r.buildPathBold(f, k.id, scale, float64(k.sub)/4, 0, bold, size)
+	if k.wide == 0 {
+		r.buildPathBold(f, k.id, scale, float64(k.sub)/4, 0, bold, size)
+	} else {
+		r.buildPathBold(f, k.id, scale, 0, 0, bold, size)
+		r.path.Transform(gfx.Affine{A: float64(k.wide) / float64(k.size), D: 1, E: float64(k.sub) / 4})
+	}
 	var m *gfx.Mask
 	if k.mode&(modeRGB|modeBGR) != 0 {
 		m = subpixelMask(&r.path, k.mode&modeBGR != 0, k.mode&modeLight != 0)

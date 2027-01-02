@@ -749,7 +749,11 @@ func (t *toggle) AccessRequest(key int, r a11y.Request) bool {
 // Access describes the Slider to assistive technology (Accessible).
 func (s *Slider) Access(c *AccessContext) {
 	c.Node.Role = a11y.RoleSlider
-	c.Node.States |= a11y.Horizontal
+	if s.Axis == Vertical {
+		c.Node.States |= a11y.Vertical
+	} else {
+		c.Node.States |= a11y.Horizontal
+	}
 	c.Node.Value = &a11y.Value{Min: s.Min, Max: s.Max, Step: s.keyStep(), Now: s.value}
 	c.Node.Actions = []a11y.Action{a11y.Increment, a11y.Decrement}
 }

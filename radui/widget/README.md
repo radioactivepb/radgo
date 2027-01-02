@@ -22451,7 +22451,7 @@ Strings holds the text radui itself shows or gives to assistive technology: butt
 
 radui ships translations for a core set of languages (see StringsFor), and a Root shows the one for its Locale. Root.SetStrings overrides any part of it; a field left empty keeps the locale's text, or English where radui has no translation, so an app overrides only the entries it translates.
 
-The fields that show a number (FindPosition, FindMatches, FindReplaced, TasksRunning, SaturationBrightnessValue) are ICU MessageFormat patterns, formatted by intl/message in the Root's locale, so they can choose plural forms and show numbers in the locale's digits; each names its arguments. A pattern that does not parse or format falls back to English.
+The fields that show a number (FindPosition, FindMatches, FindReplaced, TasksRunning, SaturationBrightnessValue) are ICU MessageFormat patterns, formatted by intl/message in the Root's locale, so they can choose plural forms and show numbers in the locale's digits; each names its arguments. They hold no dates, amounts of money or units, so a pattern can't either. A pattern that does not parse or format falls back to English.
 
 Labels an app passes in (a Dialog button, a Toast action, a DatePicker Placeholder it sets) are the app's own and are shown as given. A default label (a Dialog button given "", a DatePicker's first Placeholder) follows the table until the app changes it; one the app set to the very text of the default counts as unchanged and is still relabelled.
 

@@ -22,9 +22,9 @@ var zonesGz []byte
 var supplementalGz []byte
 
 var (
-	calData  = cldrdata.NewService(gregorianGz, cldrdata.AnyService)
-	zoneData = cldrdata.NewService(zonesGz, cldrdata.AnyService)
-	suppData = cldrdata.New(supplementalGz)
+	calData  = cldrdata.NewService(&gregorianGz, cldrdata.AnyService)
+	zoneData = cldrdata.NewService(&zonesGz, cldrdata.AnyService)
+	suppData = cldrdata.New(&supplementalGz)
 )
 
 func supp(key string) (string, bool) { return suppData.Get("und", key) }

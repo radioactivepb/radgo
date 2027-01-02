@@ -140,7 +140,7 @@ func offsetString(off int) string {
 	return string([]byte{sign, byte('0' + h/10), byte('0' + h%10), ':', byte('0' + m/10), byte('0' + m%10)})
 }
 
-func (f *Formatter) zget(key string) (string, bool) { return zoneData.Get(f.zloc, key) }
+func (f *Formatter) zget(key string) (string, bool) { return f.zones.Get(f.zloc, key) }
 
 // zoneField formats z, v, O, Z, X, x and V fields (ICU's
 // TimeZoneFormat::format with the style each count selects).

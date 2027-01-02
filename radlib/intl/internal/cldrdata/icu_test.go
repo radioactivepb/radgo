@@ -75,7 +75,8 @@ func TestNewServiceIssue107(t *testing.T) {
 	zw := gzip.NewWriter(&b)
 	zw.Write([]byte("und\tk\troot\nen\tk\ten\nagq\t\t\nlag\tk\tlag\njbo\tk\tjbo\naz\tk\taz\naz-Arab\t\t\nfr\tk\tfr\n"))
 	zw.Close()
-	s := NewService(b.Bytes(), NumberElements)
+	gz := b.Bytes()
+	s := NewService(&gz, NumberElements)
 	for tag, want := range map[string]string{
 		"agq": "agq", "lag": "und", "lag-TZ": "und", "jbo": "und", "art-lojban": "und",
 		"az-Arab": "az", "fr-QQ": "fr", "und": "und", "und-FR": "und", "en-GB": "en",

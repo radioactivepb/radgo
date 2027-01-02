@@ -38,7 +38,7 @@ func stripBidi(s string) string {
 }
 
 func newSpinFmt(tag string, decimals int) *spinFmt {
-	f, err := number.New(tag, number.Options{
+	f, err := plainNumber(tag, number.Options{
 		MinimumFractionDigits: number.Int(decimals),
 		MaximumFractionDigits: number.Int(decimals),
 	})
@@ -46,7 +46,7 @@ func newSpinFmt(tag string, decimals int) *spinFmt {
 		return nil
 	}
 	sf := &spinFmt{tag: tag, decimals: decimals, f: f, digits: map[rune]rune{}, minus: "-"}
-	one, _ := number.New(tag, number.Options{UseGrouping: "always"})
+	one, _ := plainNumber(tag, number.Options{UseGrouping: "always"})
 	for d := 0; d <= 9; d++ {
 		for _, r := range stripBidi(one.FormatInt(int64(d))) {
 			sf.digits[r] = rune('0' + d)

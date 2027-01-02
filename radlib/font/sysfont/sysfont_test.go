@@ -161,3 +161,28 @@ func TestScanEntryLimit(t *testing.T) {
 		t.Errorf("found %d in the big directory and %d in the small one, want 4 and 2", inBig, inSmall)
 	}
 }
+
+// TestParallel: many files are read from several goroutines, each once and
+// the fonts in the order of the files.
+func TestParallel(t *testing.T) {
+	dir := t.TempDir()
+	var files []fontFile
+	for i := range 60 {
+		n := []string{"dejavu-subset.ttf", "pair.ttc", "missing.ttf"}[i%3]
+		p := filepath.Join(dir, fmt.Sprintf("%02d-%s", i, n))
+		if b, err := os.ReadFile(filepath.Join("../sfnt/testdata", n)); err == nil {
+			os.WriteFile(p, b, 0o644)
+		}
+		files = append(files, fontFile{path: p, registered: i%2 == 0})
+	}
+	var want []Font
+	for _, f := range files {
+		for _, font := range readFile(f.path) {
+			font.registered = f.registered
+			want = append(want, font)
+		}
+	}
+	if got := readFiles(files); len(want) != 60 || !slices.Equal(got, want) {
+		t.Errorf("%d fonts, want %d in the files' order", len(got), len(want))
+	}
+}

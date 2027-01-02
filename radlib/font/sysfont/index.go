@@ -1,9 +1,11 @@
 package sysfont
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 
@@ -47,7 +49,7 @@ type IndexOptions struct {
 // warm disk cache; more on a cold disk or a network home directory).
 // Later queries for a character not yet cached cost well under a
 // millisecond, cached ones a map lookup. An Index holds its lock while it
-// reads, so other callers wait: an application that queries on its
+// reads for these, so other callers wait: an application that queries on its
 // render path should make the first call off that path, for example
 // `go idx.Fonts(' ')` at startup.
 //
@@ -58,9 +60,9 @@ type Index struct {
 	byOther   map[string][]int // the same for the fonts' other family names
 	maxGroups int
 
+	sets []coverage // per font
+
 	mu     sync.Mutex
-	sets   []sfnt.RangeSet // per font; nil until read (or empty)
-	read   []bool
 	byRune map[rune][]int32 // indices of the fonts containing a rune
 }
 
@@ -72,8 +74,7 @@ func NewIndex(fonts []Font, opts *IndexOptions) *Index {
 		fonts:    fonts,
 		byFamily: map[string][]int{},
 		byOther:  map[string][]int{},
-		sets:     make([]sfnt.RangeSet, len(fonts)),
-		read:     make([]bool, len(fonts)),
+		sets:     make([]coverage, len(fonts)),
 		byRune:   map[rune][]int32{},
 	}
 	if opts != nil {
@@ -123,29 +124,66 @@ func foldKey(s string) string {
 	return string(b)
 }
 
-// set returns font i's coverage, reading it the first time. x.mu is held.
-func (x *Index) set(i int) sfnt.RangeSet {
-	if !x.read[i] {
-		x.sets[i] = readCoverage(x.fonts[i], x.maxGroups)
-		x.read[i] = true
-	}
-	return x.sets[i]
+// coverage is what a font contains, once it is read.
+type coverage struct {
+	once sync.Once
+	read atomic.Bool
+	set  sfnt.RangeSet
+	file stamp
 }
 
-func readCoverage(f Font, maxGroups int) sfnt.RangeSet {
+// set returns font i's coverage, reading it the first time.
+func (x *Index) set(i int) sfnt.RangeSet {
+	c := &x.sets[i]
+	c.once.Do(func() {
+		defer c.read.Store(true)
+		if in := installed.Load(); in != nil && in != x && x.maxGroups == 0 {
+			var ok bool
+			if c.set, ok = in.share(x.fonts[i]); ok {
+				return
+			}
+		}
+		c.set, c.file = readCoverage(x.fonts[i], x.maxGroups)
+	})
+	return c.set
+}
+
+// share returns the coverage of f for another Index, which then need not
+// read it again: Preferred has asked x, the Index of the last Scan, for many
+// of them. ok is false where x does not have f or has not read it, and
+// where f's file is not what it was then.
+func (x *Index) share(f Font) (set sfnt.RangeSet, ok bool) {
+	for _, i := range x.byFamily[foldKey(f.Family)] {
+		if c := &x.sets[i]; x.fonts[i] == f && c.read.Load() {
+			fi, err := os.Stat(f.Path)
+			return c.set, err == nil && stampOf(fi) == c.file
+		}
+	}
+	return nil, false
+}
+
+// stamp tells whether a file is the one that was read.
+type stamp struct {
+	size, time int64
+}
+
+func stampOf(fi os.FileInfo) stamp { return stamp{fi.Size(), fi.ModTime().UnixNano()} }
+
+func readCoverage(f Font, maxGroups int) (sfnt.RangeSet, stamp) {
 	fh, err := openFont(f.Path)
 	if err != nil {
-		return nil
+		return nil, stamp{}
 	}
 	defer fh.Close()
-	if fi, err := fh.Stat(); err != nil || fi.IsDir() || !readable(fi.Mode()) {
-		return nil
+	fi, err := fh.Stat()
+	if err != nil || fi.IsDir() || !readable(fi.Mode()) {
+		return nil, stamp{}
 	}
 	rs, err := sfnt.ReadCoverage(fh, f.Index, maxGroups)
 	if err != nil {
-		return nil
+		return nil, stamp{}
 	}
-	return rs
+	return rs, stampOf(fi)
 }
 
 // covering returns the indices of the fonts that contain r. x.mu is held.
@@ -153,6 +191,7 @@ func (x *Index) covering(r rune) []int32 {
 	if idx, ok := x.byRune[r]; ok {
 		return idx
 	}
+	parallel(len(x.fonts), func(i int) { x.set(i) })
 	idx := []int32{}
 	for i := range x.fonts {
 		if x.set(i).Contains(r) {
@@ -273,7 +312,6 @@ func (x *Index) match(s string, families []string, weight int, italic bool) (Fon
 }
 
 // containsAll reports whether font i contains every character of s.
-// x.mu is held.
 func (x *Index) containsAll(i int, s string) bool {
 	set := x.set(i)
 	for _, r := range s {

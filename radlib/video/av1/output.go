@@ -223,8 +223,8 @@ func (f *Frame) Release() {
 // shown. Their Tag is the tag of the call they came with, such as a time
 // stamp.
 //
-// An error may be about data of an earlier call. The decoder can go on after
-// it with the next key frame.
+// An error may be about data of an earlier call, and frames may come with it.
+// The decoder can go on after it with the next key frame.
 //
 // Experimental: new in 1.3.
 func (d *Decoder) Push(data []byte, tag int64) ([]*Frame, error) {
@@ -233,45 +233,45 @@ func (d *Decoder) Push(data []byte, tag int64) ([]*Frame, error) {
 	err := d.decode(data)
 	clear(d.frames)
 	d.frames = d.frames[:0]
-	if err != nil {
-		return nil, err
+	frames, earlier := d.ready(false)
+	if err == nil {
+		err = earlier
 	}
-	return d.ready(false)
+	return frames, err
 }
 
-// Drain waits for the frames that are still in work and returns them. After
-// an error the next call returns those that follow.
+// Drain waits for the frames that are still in work and returns them, with the
+// first error if some failed.
 //
 // Experimental: new in 1.3.
 func (d *Decoder) Drain() ([]*Frame, error) { return d.ready(true) }
 
 // ready returns the frames to output that are ready, up to the first that
-// isn't, or all.
-func (d *Decoder) ready(all bool) ([]*Frame, error) {
-	var frames []*Frame
+// isn't, or all, and what the first that failed did so with. None that is done
+// stays: each may be a picture of many megabytes, for a few bytes of a stream.
+func (d *Decoder) ready(all bool) (frames []*Frame, err error) {
 	for len(d.outputs) > 0 {
 		o := d.outputs[0]
 		if !all {
 			select {
 			case <-o.done:
 			default:
-				return frames, nil
+				return frames, err
 			}
 		}
 		<-o.done
 		if o.hidden != nil {
 			o.err = o.hidden.err
 		}
-		if o.err != nil && len(frames) > 0 {
-			return frames, nil // the error comes with the next call
-		}
-		d.outputs = append(d.outputs[:0], d.outputs[1:]...)
-		if o.err != nil {
-			return nil, asError(o.err)
+		copy(d.outputs, d.outputs[1:])
+		d.outputs[len(d.outputs)-1] = nil
+		d.outputs = d.outputs[:len(d.outputs)-1]
+		if o.err != nil && err == nil {
+			err = asError(o.err)
 		}
 		if o.frame != nil {
 			frames = append(frames, o.frame)
 		}
 	}
-	return frames, nil
+	return frames, err
 }

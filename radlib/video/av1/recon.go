@@ -70,6 +70,8 @@ func (t *frameState) rebuildFrame() {
 				}
 				d.putTile(ts)
 			})
+			for range t.queue { // t is being read until this is closed
+			}
 		}()
 	}
 	workers.Wait()

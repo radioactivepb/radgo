@@ -105,7 +105,7 @@ func TestPushDamaged(t *testing.T) {
 			t.Fatal(err)
 		}
 		units := temporalUnits(data)
-		d := Decoder{Threads: 4}
+		d := Decoder{}
 		play := func(units [][]byte) (planes []byte, errs []error) {
 			take := func(fs []*Frame, err error) {
 				if err != nil {
@@ -130,7 +130,8 @@ func TestPushDamaged(t *testing.T) {
 		if errs != nil {
 			t.Fatal(name, errs)
 		}
-		for range 3 {
+		for i := range 3 {
+			d.Threads = 2 + i
 			damaged := make([][]byte, len(units))
 			for i, u := range units {
 				damaged[i] = bytes.Clone(u)
@@ -154,4 +155,29 @@ func TestPushDamaged(t *testing.T) {
 		t.Error("no damage was noticed")
 	}
 	t.Log(failed, "errors")
+}
+
+// TestPushFailing: the frames that a damaged packet shows don't stay in memory
+// when every call fails.
+func TestPushFailing(t *testing.T) {
+	data, err := os.ReadFile("testdata/still-aom.obu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d Decoder
+	shown := 0
+	for range 50 {
+		frames, err := d.Push(append(bytes.Clone(data), 0x80), 0) // with a forbidden bit at the end
+		if err == nil {
+			t.Fatal("no error")
+		}
+		shown += len(frames)
+		if len(d.outputs) > maxWork {
+			t.Fatalf("%d frames are kept", len(d.outputs))
+		}
+	}
+	frames, err := d.Drain()
+	if shown += len(frames); err != nil || shown != 50 {
+		t.Fatalf("%d frames, want 50: %v", shown, err)
+	}
 }

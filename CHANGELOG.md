@@ -31,6 +31,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/wav: reads IMA, Microsoft and QuickTime ADPCM, also for the tracks of AIFF, CAF, MOV, AVI and Matroska files. media/mp4 reads Microsoft ADPCM in packets of one byte right.
 - media/ogg reads and times Speex streams. media/player plays WavPack, Speex, ADPCM and G.711.
 - media/dash (new, Experimental): plays MPEG-DASH streams, static and live, in MP4 and WebM, and changes the picture's size by the measured speed.
+- media/player: what it reads ahead stays under 48 MB also for hostile files with millions of empty packets.
 - media/player/remote (Experimental): plays .mpd addresses, with WebVTT subtitles for films, see Options.DASH.
 - media/subtitle (Experimental): reads CEA-608 and CEA-708 closed captions and teletext subtitles, Arabic too. media/mpegts lists teletext subtitle pages as tracks, and media/player shows both.
 - video: without a graphics card, drawing a frame takes about a fifth of the processor time (AVX2, NEON), HDR a quarter or less, and as few cores as it needs (#736).

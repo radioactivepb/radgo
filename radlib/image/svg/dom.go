@@ -30,6 +30,8 @@ const (
 // tree, and a Document doesn't change with it: build it again after an edit.
 // Several goroutines may read a tree or build it at a time, as long as none
 // edits it.
+//
+// Experimental: how elements are edited may still change.
 type Element struct {
 	// Space is the namespace URI and Name the local name.
 	Space, Name string
@@ -54,6 +56,8 @@ type item struct {
 
 // Content is one piece of an element's content in document order:
 // text, or a child element.
+//
+// Experimental: how elements are edited may still change.
 type Content struct {
 	Text  string
 	Child *Element
@@ -435,4 +439,6 @@ func fromHTML(n *html.Node, nodes map[*Element]*html.Node) *Element {
 // passing it to Build. Comments, processing instructions and namespace
 // declarations are left out. The root can be any element; Build checks that
 // it is an <svg>. As in Parse, what comes before an error is kept.
+//
+// Experimental: how elements are edited may still change.
 func ParseElement(r io.Reader) (*Element, error) { return parseXML(r) }

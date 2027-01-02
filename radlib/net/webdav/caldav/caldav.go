@@ -427,7 +427,7 @@ func Check(cal *ics.Component) error {
 
 // Put stores cal at p (usually "<calendar>/<UID>.ics") and returns the
 // new ETag, or "" when the server sent none (it changed the data; Get it
-// again). cond may be nil; use IfNoneMatch to create and IfMatch to
+// again). cond may be nil; use MustNotExist to create and IfMatch to
 // update. cal must pass Check.
 //
 // A UID that another object of the calendar has is refused with a

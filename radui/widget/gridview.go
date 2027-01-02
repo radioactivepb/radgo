@@ -375,8 +375,6 @@ func (g *GridView) Select(i int) {
 // scrolled into view. An empty list clears the selection. It is for
 // keeping a selection of several tiles when the application sorts or
 // reloads them.
-//
-// Experimental: new in 1.2.
 func (g *GridView) SetSelected(tiles []int) {
 	clear(g.selected)
 	first := -1

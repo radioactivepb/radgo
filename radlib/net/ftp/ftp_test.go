@@ -490,7 +490,7 @@ func TestAccount(t *testing.T) {
 func TestList(t *testing.T) {
 	fs := newFakeServer(t, map[string][]byte{"/a": []byte("1"), "/b": []byte("22")}, nil)
 	c := dial(t, fs.addr(), nil)
-	lines, err := c.List(context.Background(), "")
+	lines, err := c.ListLines(context.Background(), "")
 	if err != nil || len(lines) != 2 || !strings.HasSuffix(lines[1], " 2 Jan 01 00:00 b") {
 		t.Fatalf("List = %q, %v", lines, err)
 	}
@@ -504,7 +504,7 @@ func TestList(t *testing.T) {
 	}
 	// a big listing over the limit, then the connection still works
 	c2 := dial(t, fs.addr(), &Options{MaxListSize: 10})
-	if _, err := c2.List(context.Background(), ""); !errors.Is(err, ErrTooLarge) {
+	if _, err := c2.ListLines(context.Background(), ""); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("over the limit: %v", err)
 	}
 	if names, err := c2.NameList(context.Background(), ""); err != nil || len(names) != 2 {
@@ -521,7 +521,7 @@ func TestListEmpty450(t *testing.T) {
 	fs2 := newFakeServer(t, nil, func(fs *fakeServer) { fs.listCode = 550 })
 	c = dial(t, fs2.addr(), nil)
 	var re *ReplyError
-	if _, err := c.List(context.Background(), "x"); !errors.As(err, &re) || re.Code != 550 || re.Command != "LIST" {
+	if _, err := c.ListLines(context.Background(), "x"); !errors.As(err, &re) || re.Code != 550 || re.Command != "LIST" {
 		t.Fatalf("550: %v", err)
 	}
 }

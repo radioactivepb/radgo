@@ -4,9 +4,12 @@ package emojipicker
 // text; an empty group label means CLDR's name for the group in the locale
 // of the picker's annotations, or the English text if CLDR has none.
 type Strings struct {
-	Search      string // the search field's placeholder: "Search emoji"
-	Recent      string // the recent section: "Recently used"
-	NoResults   string // shown when a search finds nothing: "No emoji found"
+	Search    string // the search field's placeholder: "Search emoji"
+	Recent    string // the recent section: "Recently used"
+	NoResults string // shown when a search finds nothing: "No emoji found"
+	// NoFont is shown in place of the grid when the fonts can draw no
+	// emoji at all: "No colour emoji font found".
+	NoFont      string
 	SkinTone    string // the tone button's name: "Skin tone"
 	DefaultTone string // the tone swatch with no skin tone: "Default"
 	Grid        string // the emoji grid's name for screen readers: "Emoji"
@@ -31,6 +34,7 @@ var english = Strings{
 	Search:      "Search emoji",
 	Recent:      "Recently used",
 	NoResults:   "No emoji found",
+	NoFont:      "No colour emoji font found",
 	SkinTone:    "Skin tone",
 	DefaultTone: "Default",
 	Grid:        "Emoji",
@@ -65,7 +69,8 @@ func (s Strings) filled(locale string) Strings {
 		en string
 	}{
 		{&s.Search, english.Search}, {&s.Recent, english.Recent},
-		{&s.NoResults, english.NoResults}, {&s.SkinTone, english.SkinTone},
+		{&s.NoResults, english.NoResults}, {&s.NoFont, english.NoFont},
+		{&s.SkinTone, english.SkinTone},
 		{&s.DefaultTone, english.DefaultTone}, {&s.Grid, english.Grid},
 		{&s.Variants, english.Variants}, {&s.Results, english.Results},
 		{&s.Smileys, english.Smileys},

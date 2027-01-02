@@ -44,12 +44,12 @@ func (p *dragProg) render() {
 	}
 	lines := strings.Split(p.prompt, "\n")
 	for _, l := range lines[:len(lines)-1] {
-		add(ansi.Cut(l, cols, ansi.Runes))
+		add(ansi.Rows(l, cols, ansi.Runes))
 	}
 	last := lines[len(lines)-1]
 	tr := []rune(p.text)
-	all := ansi.Cut(last+p.text, cols, ansi.Runes)
-	c := ansi.Cut(last+string(tr[:p.pos]), cols, ansi.Runes)
+	all := ansi.Rows(last+p.text, cols, ansi.Runes)
+	c := ansi.Rows(last+string(tr[:p.pos]), cols, ansi.Runes)
 	crow, ccol := len(rows)+len(c)-1, ansi.Width(c[len(c)-1], ansi.Runes)
 	if ccol >= cols {
 		crow, ccol = crow+1, 0
@@ -157,7 +157,7 @@ func drag(seed uint64, opt simOpt, busy bool) dragResult {
 	}
 	res := dragResult{}
 	room := func() {
-		n := strings.Count(p.prompt, "\n") + len(ansi.Cut("»» "+p.text, w, ansi.Runes)) + 1
+		n := strings.Count(p.prompt, "\n") + len(ansi.Rows("»» "+p.text, w, ansi.Runes)) + 1
 		// A terminal that does not reflow keeps the rows as drawn
 		// for another width.
 		if h < n || !opt.reflow && h < len(p.r.rows) {

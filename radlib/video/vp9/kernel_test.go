@@ -14,13 +14,14 @@ func TestTransformKernels(t *testing.T) {
 		t.Skip("no vector code on this processor")
 	}
 	const stride = 40
-	b := new(builder)
+	b := &builder{frame: &frame{bitDepth: 8}}
 	for tx := range 4 {
 		n := 4 << tx
 		for typ := range 4 {
 			if tx == 3 && typ != dctDct {
 				continue
 			}
+			done := 0
 			for i := range 1000 {
 				size := 2 << (i % 18)
 				var coefs []uint32
@@ -36,13 +37,19 @@ func TestTransformKernels(t *testing.T) {
 				}
 				want := slices.Clone(got)
 				reconstruct(b.itx.narrow[:], want, stride, tx, typ, coefs, false, 255)
-				b.transform(got, stride, tx, typ, coefs)
+				if !b.transform(got, stride, tx, typ, coefs) {
+					continue // too large, and left to Go
+				}
+				done++
 				if !slices.Equal(got, want) {
 					t.Fatalf("size %d, type %d, run %d: wrong samples", n, typ, i)
 				}
 				if b.itx.narrow != [32 * 32]int32{} {
 					t.Fatalf("size %d, type %d: coefficients left behind", n, typ)
 				}
+			}
+			if done < 300 {
+				t.Errorf("size %d, type %d: only %d of 1000 in vector code", n, typ, done)
 			}
 		}
 	}

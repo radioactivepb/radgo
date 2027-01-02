@@ -227,7 +227,7 @@ func TestBrowseNetwork(t *testing.T) {
 }
 
 func testBrowseNetwork(t *testing.T, instance string) {
-	r, err := NewResponder()
+	r, err := NewResponder(nil)
 	if err != nil {
 		if runtime.GOOS == "windows" {
 			t.Fatal(err)

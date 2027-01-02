@@ -10,7 +10,7 @@ func (t *tileState) startTile(data []byte, tileRow, tileCol int) {
 	t.miColStart = h.miColStarts[tileCol]
 	t.miColEnd = h.miColStarts[tileCol+1]
 	t.currentQIndex = h.baseQIdx
-	t.cdf = t.d.cdf
+	t.cdf = t.frameState.cdf
 	t.sd.init(data, h.disableCdfUpdate)
 	// clear_above_context
 	for p := 0; p < t.numPlanes; p++ {

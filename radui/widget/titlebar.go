@@ -74,8 +74,6 @@ type TitleBar struct {
 	// stand as is usual at their end of the bar, side by side. Nil has those
 	// of ButtonSide, and an empty slice none. SetWindowButtons overrides it.
 	// Set it before the bar is shown, or call Relayout after.
-	//
-	// Experimental: new in 1.3.
 	Buttons []window.TitleButton
 
 	lead, trail          *Spacer // room for macOS's buttons at the start or end

@@ -533,8 +533,6 @@ type Text struct {
 	// much of its text the user may have typed. With it, readers also say
 	// what a program adds to a row that has text, such as a completed
 	// name: see "Terminals" in the package documentation.
-	//
-	// Experimental: new in v0.7.
 	Typed TypedKeys
 }
 

@@ -133,7 +133,10 @@ func (f *Frame) drawPixels(to stored.Pixels) bool {
 
 // cores returns how many cores to draw on. Waking one for each frame of a video
 // costs more than a small part of the picture, and so does looking for work
-// that isn't there: each gets about 2 ms of it.
+// that isn't there. A processor that has more to do for a short while also runs
+// faster than several that nap, or has fast cores besides slow ones: on an M5,
+// HDR video took 116 % of a core on all ten and 69 % on three. So each gets
+// about 6 ms of work, which still leaves time in the 16 of a frame.
 func (d *drawing) cores() int {
 	n := int64(d.vis.Dx()) * int64(d.vis.Dy())
 	taps := int64(d.p.Taps)
@@ -147,7 +150,8 @@ func (d *drawing) cores() int {
 	default:
 		n *= taps * taps
 	}
-	return int((n + 1<<21 - 1) >> 21)
+	const share = 3 << 21
+	return int((n + share - 1) / share)
 }
 
 var (

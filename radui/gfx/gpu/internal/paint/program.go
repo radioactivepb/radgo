@@ -236,7 +236,10 @@ func (p *Painter) Ready() bool {
 			if err != nil {
 				panic(err) // a mistake in this file
 			}
-			s.scale[k] = p.newProgram(&party{}, x, shade.PictureKind(k))
+			m := p.newProgram(&party{}, x, shade.PictureKind(k))
+			p.mu.Lock() // another window's frame may look for suspects
+			s.scale[k] = m
+			p.mu.Unlock()
 		}
 		x, err := shade.Compile(working)
 		if err != nil {

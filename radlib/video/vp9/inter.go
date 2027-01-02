@@ -66,7 +66,7 @@ func (b *builder) predictPart(r *blockRec, plane, x, y, w, h int, m *[2]mv) {
 	b.predictFrom(dst, p.stride, r, 0, plane, x, y, w, h, m[0])
 	if r.ref[1] > intraFrame {
 		b.predictFrom(b.second[:], 64, r, 1, plane, x, y, w, h, m[1])
-		codec.Weigh(dst, p.stride, dst, p.stride, b.second[:], 64, w, h, 1, 1, 1, 1, int32(1)<<b.bitDepth-1)
+		codec.Average(dst, p.stride, dst, p.stride, b.second[:], 64, w, h, 0, 1, int32(1)<<b.bitDepth-1)
 	}
 }
 
@@ -89,10 +89,11 @@ func (b *builder) predictFrom(dst []uint16, ds int, r *blockRec, list, plane, x,
 	filter := &subpelFilters[r.filter&3]
 	hi := int32(1)<<b.bitDepth - 1
 	if ref.xStep != 16 || ref.yStep != 16 {
-		b.predictScaled(dst, ds, p, ref, filter, x, y, w, h, x<<sx, y<<sy, mx, my)
+		b.predictScaled(dst, ds, p, ref, filter, x, y, w, h, x<<sx, y<<sy, mx, my, sy)
 		return
 	}
 	x, y = x+mx>>4, y+my>>4
+	ref.waitRow(y+h+3, sy)
 	fx, fy := mx&15, my&15
 	src, ss := p.pix, p.stride
 	at := (y-3)*ss + x - 3
@@ -136,7 +137,7 @@ func (b *builder) copyClamped(p *plane, x, y, w, h int) {
 
 // predictScaled predicts from a reference frame of another size (8.5.2.3 and
 // 8.5.2.4).
-func (b *builder) predictScaled(dst []uint16, ds int, p *plane, ref *reference, filter *[16][8]int16, x, y, w, h, lumaX, lumaY, mx, my int) {
+func (b *builder) predictScaled(dst []uint16, ds int, p *plane, ref *reference, filter *[16][8]int16, x, y, w, h, lumaX, lumaY, mx, my, subY int) {
 	scale := func(v, by int) int { return int(int64(v) * int64(by) >> refScaleShift) }
 	x0 := scale(x, ref.xScale)<<4 + scale(mx, ref.xScale) + scale(16*lumaX, ref.xScale)&15
 	y0 := scale(y, ref.yScale)<<4 + scale(my, ref.yScale) + scale(16*lumaY, ref.yScale)&15
@@ -146,6 +147,7 @@ func (b *builder) predictScaled(dst []uint16, ds int, p *plane, ref *reference, 
 		b.tall = make([]uint16, (5*64+16)*64)
 	}
 	tall := b.tall[:rows*64]
+	ref.waitRow(y0>>4+rows-4, subY)
 	for i := range rows {
 		row := p.pix[max(0, min(p.h-1, y0>>4+i-3))*p.stride:][:p.w]
 		d := tall[i*64:][:w]

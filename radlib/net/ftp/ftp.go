@@ -24,7 +24,7 @@ const (
 	// DefaultMaxReplySize is the default bound on one server reply, all
 	// its lines together, in bytes (1 MiB).
 	DefaultMaxReplySize = 1 << 20
-	// DefaultMaxListSize is the default bound on the data of one List or
+	// DefaultMaxListSize is the default bound on the data of one ListLines or
 	// NameList, in bytes (16 MiB).
 	DefaultMaxListSize = 16 << 20
 )
@@ -151,11 +151,9 @@ type Options struct {
 	// "host:port" or "host". Empty means the control connection's local
 	// address with any free port.
 	ActiveAddr string
-	// ListHidden makes List and NameList ask for hidden files too, with
+	// ListHidden makes ListLines and NameList ask for hidden files too, with
 	// the ls option -a, which vsftpd, ProFTPD and Pure-FTPd understand and
 	// leave out otherwise. The listing may then have "." and ".." entries.
-	//
-	// Experimental: it may move into options of List.
 	ListHidden bool
 	// DisableEPSV makes passive mode use only PASV.
 	DisableEPSV bool
@@ -168,7 +166,7 @@ type Options struct {
 	// MaxReplySize bounds one server reply, in bytes. Zero means
 	// DefaultMaxReplySize; negative means no limit.
 	MaxReplySize int
-	// MaxListSize bounds the data of one List or NameList, in bytes. Zero
+	// MaxListSize bounds the data of one ListLines or NameList, in bytes. Zero
 	// means DefaultMaxListSize; negative means no limit.
 	MaxListSize int64
 

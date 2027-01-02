@@ -48,6 +48,8 @@ func (d *Document) render(cv gfx.Canvas) *renderer {
 // RenderNode draws one node of a tree, in the canvas's current
 // transform (which stands for the node's parent coordinates), as
 // [Document.Render] does.
+//
+// Experimental: the render tree may still change.
 func RenderNode(cv gfx.Canvas, n Node) {
 	w, h := cv.Size()
 	newRenderer(w, h).start(cv, n)

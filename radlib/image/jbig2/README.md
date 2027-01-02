@@ -34,7 +34,7 @@ Decode may be called from many goroutines. The returned image belongs to the cal
 
 ### Status
 
-Experimental: new in 0.7; may change in any release (API.md, "Stability and experimental packages").
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages").
 
 Written from the text of ITU\-T T.88 alone. Pictures of every segment type above, made by the encoder in the tests, were given to PDFium, which decodes them to the same pixels, but for the refinement of a part of the page: PDFium looks at some pixels around that part, this package at none.
 

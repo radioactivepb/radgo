@@ -248,6 +248,9 @@ func TestEffectImage(t *testing.T) {
 	w := newTwin(t, []effect.Layer{{Source: `
 uniform sampler2D cover;
 void mainImage(out vec4 c, in vec2 p) { c = vec4(texture(cover, vec2(0.5)).rgb, 1.0); }`}})
+	// The effect's pictures go when it is garbage, and they are counted
+	// below.
+	defer runtime.KeepAlive(w)
 	show := func(level byte) {
 		t.Helper()
 		s := gfx.NewSurface(2, 2)

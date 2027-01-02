@@ -1,0 +1,17 @@
+# Generated from the source by `go run ./internal/apiindex`. Do not edit.
+# A line in brackets exists only there. Package paths are below the module root.
+
+== radui/examples/tour/packing
+func Read(r io.Reader) (List, error)
+type Item struct
+field Item.Name string
+field Item.Packed bool
+type List struct
+func (l *List) Add(name string) bool
+field List.Items []Item
+func (l *List) Packed() int
+func (l *List) Remove(i int)
+func (l *List) RemovePacked()
+func (l *List) Rename(i int, name string) bool
+func (l *List) Summary() string
+func (l *List) Write(w io.Writer) error

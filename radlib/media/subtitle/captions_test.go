@@ -488,3 +488,44 @@ func TestCaptionsOfAnotherEncoder(t *testing.T) {
 	check(t, "service 9", of(screens, subtitle.CaptionService(9)), []string{"service nine"})
 	check(t, "service 3", of(screens, subtitle.CaptionService(3)), []string{"red on blue", "Red on blue", "-"})
 }
+
+// service1 puts service blocks of CEA-708's service 1 into the user data of a
+// picture, a DTVCC packet for each.
+func service1(blocks ...[]byte) []byte {
+	var pairs []byte
+	for _, block := range blocks {
+		packet := append([]byte{0, 1<<5 | byte(len(block))}, block...)
+		if len(packet)%2 != 0 {
+			packet = append(packet, 0)
+		}
+		packet[0] = byte(len(packet) / 2)
+		for i := 0; i < len(packet); i += 2 {
+			kind := byte(0xfe)
+			if i == 0 {
+				kind = 0xff
+			}
+			pairs = append(pairs, kind, packet[i], packet[i+1])
+		}
+	}
+	return append([]byte{0, 0, 1, 0xb2, 'G', 'A', '9', '4', 3, 0x40 | byte(len(pairs)/3), 0xff}, pairs...)
+}
+
+// Encoders send a window's definition again and again. That neither hides a
+// window that was shown after it was defined nor takes its justification, but
+// another definition does.
+func TestCaptionWindowDefinedAgain(t *testing.T) {
+	define := []byte{0x98, 0x18, 0x46, 0x69, 0x71, 0x1f, 0x09} // not visible, style 1
+	again := slices.Concat(define, []byte(" more "))
+	moved := slices.Concat([]byte{0x98, 0x18, 0x40, 0x69, 0x71, 0x1f, 0x09}, []byte("x"))
+	screens := shown(t, media.CodecMPEG2,
+		service1(slices.Concat(define, []byte{0x97, 0, 0, 2, 0}, []byte("  Hi"), []byte{0x89, 0x01})),
+		service1(again),
+		service1(moved),
+	)
+	// Left justified text would keep its indent. The last definition is
+	// another one, and hides the window.
+	check(t, "service 1", of(screens, subtitle.CaptionService(1)), []string{"Hi", "Hi more", "-"})
+	if strings.HasPrefix(screens[1].Cues[0].Text, "\u00a0") {
+		t.Errorf("the text is no longer centred: %q", screens[1].Cues[0].Text)
+	}
+}

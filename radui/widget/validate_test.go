@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"strings"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
@@ -363,6 +364,28 @@ func TestValidateFormLabelOnBox(t *testing.T) {
 	n := find(r.AccessTree("w"), a11y.RoleTextField, "Name")
 	if n == nil || n.Description != "Enter a name" {
 		t.Fatalf("field node %+v", n)
+	}
+}
+
+// A date field and a combo box keep their message in the text field
+// inside them: the Form's label stays beside the box all the same.
+func TestValidateFormLabelOnBoxOfComposites(t *testing.T) {
+	d, c := NewDateField(time.Time{}, nil), NewComboBox([]string{"a"}, nil)
+	g := Form("Date", d, "Name", c)
+	r, _ := newTestRoot(t, 400, 300, Column(g).WithAlign(AlignStart))
+	d.Field().SetError(errors.New("Enter a date"))
+	c.Field().SetError(errors.New("Enter a name"))
+	r.Layout()
+	centre := func(w Widget) float64 { b := w.WidgetBase().Rect(); return b.Y + b.H/2 }
+	for i, row := range []struct {
+		w     Widget
+		field *TextField
+	}{{d, d.Field()}, {c, c.Field()}} {
+		lbl := g.Children()[2*i]
+		box := row.w.WidgetBase().Rect().Y + row.field.boxH()/2
+		if off := centre(lbl) - box; off < -0.5 || off > 0.5 {
+			t.Errorf("%T: label centre %v, box centre %v", row.w, centre(lbl), box)
+		}
 	}
 }
 

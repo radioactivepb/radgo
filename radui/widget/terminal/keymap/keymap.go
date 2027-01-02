@@ -6,8 +6,10 @@
 //
 // # Status
 //
-// Experimental: new in 0.7, as widget/terminal does it. On macOS and Windows
-// it is only tested by itself.
+// Stable: inside the compatibility promise (API.md, "Stability and
+// experimental packages").
+//
+// It is what RadTerm takes its keys with, on Linux, macOS and Windows.
 package keymap
 
 import (
@@ -68,8 +70,6 @@ func Mods(m window.Mods) keys.Mods {
 // WindowKey returns the key of a window that Code has c for, or KeyUnknown if
 // there is none. A key of the keypad that navigates is the one with the digit:
 // KeyKP7 for KeyKPHome. For the Home key of the main block ask for c.Main().
-//
-// Experimental: new in 1.0.
 func WindowKey(c keys.Code) window.Key { return windowKeys[c] }
 
 var windowKeys = func() map[keys.Code]window.Key {

@@ -121,8 +121,6 @@ func (r *Root) windowApp() *window.App {
 // so Alert's onOK runs and Confirm's and Prompt's callbacks get false.
 // A Root with a window ignores SetDialogOwner: its dialogs are its
 // window's already.
-//
-// Experimental: new in 1.2.
 func (r *Root) SetDialogOwner(w *window.Window) {
 	if h, ok := r.host.(*noWindowHost); ok {
 		h.owner = w

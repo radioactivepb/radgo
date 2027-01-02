@@ -161,3 +161,30 @@ func TestDocTabs(t *testing.T) {
 		t.Errorf("empty: %d, %d", docs.Len(), docs.Selected())
 	}
 }
+
+// The keys go on working after a page with nothing to focus, and "+"
+// tells the app of the first tab too.
+func TestDocTabsPlainPages(t *testing.T) {
+	docs := widget.NewDocTabs()
+	n := 0
+	docs.OnNew = func() (string, widget.Widget) {
+		n++
+		return fmt.Sprint("new", n), widget.NewTextField("")
+	}
+	var shown []int
+	docs.OnSelect = func(i int) { shown = append(shown, i) }
+	h := widgettest.New(t, docs, &widgettest.Options{Width: 500, Height: 200})
+	h.Find(a11y.RoleButton, "New tab").Click()
+	h.Frame()
+	if len(shown) != 1 || shown[0] != 0 {
+		t.Errorf("the first tab by +: told %v", shown)
+	}
+	docs.Add("plain", widget.NewLabel("nothing here"))
+	for _, want := range []int{1, 0, 1} {
+		h.Press(window.KeyTab, window.ModCtrl)
+		h.Frame()
+		if docs.Selected() != want {
+			t.Fatalf("Ctrl+Tab: tab %d, want %d", docs.Selected(), want)
+		}
+	}
+}

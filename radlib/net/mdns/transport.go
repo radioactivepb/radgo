@@ -8,8 +8,7 @@ import (
 	"sync"
 )
 
-// Options configures a Responder made by NewResponderWith, Browse and
-// ResolveService. The zero value (or nil) uses IPv4 and IPv6 on every
+// Options configures NewResponder, Resolve, Browse and ResolveService. The zero value (or nil) uses IPv4 and IPv6 on every
 // interface that is up and multicast-capable.
 type Options struct {
 	// Interfaces limits multicast to these interfaces: the sockets join
@@ -27,7 +26,7 @@ type Options struct {
 	// written to it with WriteTo(GroupIPv4) (or GroupIPv6 when Network is
 	// "udp6"), and replies come from ReadFrom, whose addresses must be
 	// *net.UDPAddr. The package closes it when the Responder is closed or
-	// the Browse or ResolveService call ends. Use it for tests or a custom
+	// the Resolve, Browse or ResolveService call ends. Use it for tests or a custom
 	// transport. A Responder on it sends unicast replies only to
 	// loopback and link-local sources, and to the subnet of the conn's
 	// local address when that is one of the host's addresses; other QU
@@ -109,22 +108,60 @@ func group(v6 bool) netip.AddrPort {
 
 var errNetwork = errors.New(`mdns: Options.Network must be "", "udp4" or "udp6"`)
 
+// families returns the address families that o.Network names, true for IPv6.
+func (o *Options) families() ([]bool, error) {
+	switch o.Network {
+	case "":
+		return []bool{false, true}, nil
+	case "udp4":
+		return []bool{false}, nil
+	case "udp6":
+		return []bool{true}, nil
+	}
+	return nil, errNetwork
+}
+
+// askConns opens the sockets that Resolve asks from: any free port, so that
+// the answers come back to it alone. It fails only when none works.
+func askConns(opt *Options) ([]conn, error) {
+	if opt == nil {
+		opt = &Options{}
+	}
+	families, err := opt.families()
+	if err != nil {
+		return nil, err
+	}
+	if opt.PacketConn != nil {
+		return []conn{{pc: opt.PacketConn, v6: opt.Network == "udp6"}}, nil
+	}
+	ifs := multicastInterfaces(opt.Interfaces)
+	var conns []conn
+	for _, v6 := range families {
+		network := "udp4"
+		if v6 {
+			network = "udp6"
+		}
+		c, err := net.ListenUDP(network, nil)
+		if err != nil {
+			continue
+		}
+		conns = append(conns, conn{pc: c, v6: v6, out: &fanout{c: c, ifs: ifs}})
+	}
+	if len(conns) == 0 {
+		return nil, errors.New("mdns: no usable socket")
+	}
+	return conns, nil
+}
+
 // openConns opens the multicast sockets that opt asks for. It fails only
 // when none works.
 func openConns(opt *Options) ([]conn, error) {
 	if opt == nil {
 		opt = &Options{}
 	}
-	var families []bool
-	switch opt.Network {
-	case "":
-		families = []bool{false, true}
-	case "udp4":
-		families = []bool{false}
-	case "udp6":
-		families = []bool{true}
-	default:
-		return nil, errNetwork
+	families, err := opt.families()
+	if err != nil {
+		return nil, err
 	}
 	if opt.PacketConn != nil {
 		return []conn{{pc: opt.PacketConn, v6: opt.Network == "udp6"}}, nil

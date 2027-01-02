@@ -1,6 +1,6 @@
 # vttest 2.7 (20251205) as xterm 390 shows it, without its menu 5 (the keyboard), 11.8.6
 # (Tektronix), 11.8.8 (window operations) and 12 (its own settings).
-# 732 of 1176 pages are the same. These, by menu and page, are not:
+# 758 of 1176 pages are the same. These, by menu and page, are not:
 
 not supported: 132 columns (DECCOLM, DECSCPP)
 	11.2.3.1/4 11.3.1.3.1/4
@@ -63,12 +63,6 @@ not supported: double-size lines (DECDWL, DECDHL)
 
 not supported: guarded areas (SPA, EPA)
 	11.6.7.1.2/1 11.7.1.2/1
-
-not supported: rectangles (DECCRA, DECFRA, DECERA, DECSERA, DECCARA, DECRARA)
-	11.3.6.7/1 11.3.6.7/2 11.3.6.8/2 11.3.6.8/3 11.3.6.8/4 11.3.6.9/1 11.3.6.10/1 11.3.6.11/1 11.3.6.11/2
-	11.3.6.12/1 11.3.6.12/2 11.3.6.12/3 11.3.6.12/4 11.4.1.6.7/1 11.4.1.6.7/2 11.4.1.6.8/2 11.4.1.6.8/3
-	11.4.1.6.8/4 11.4.1.6.9/1 11.4.1.6.10/1 11.4.1.6.11/1 11.4.1.6.11/2 11.4.1.6.12/1 11.4.1.6.12/2 11.4.1.6.12/3
-	11.4.1.6.12/4
 
 on purpose: REP repeats the last character also after a control
 	11.6.7.2/1 11.7.2/1

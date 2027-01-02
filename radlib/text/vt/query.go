@@ -225,6 +225,8 @@ func (s *Screen) decrqss(pt string) {
 		if s.cur.style.Attr&AttrProtected != 0 {
 			v = "1\"q"
 		}
+	case "*x": // DECSACE
+		v = strconv.Itoa(int(s.rectExtent)) + "*x"
 	case "\"p": // DECSCL: a VT220 with 7-bit controls, as DA1 says
 		v = "62;1\"p"
 	default:

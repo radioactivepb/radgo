@@ -111,8 +111,13 @@ func (x *texts) put(p media.Packet) bool {
 	for _, c := range cues {
 		t.add(c)
 		x.bytes += cueBytes + len(c.Text) + assBytes(c.ASS)
+		font := ""
 		for _, r := range c.Runs {
 			x.bytes += 100 + len(r.Text)
+			if r.Font != font {
+				font = r.Font
+				x.bytes += len(font)
+			}
 		}
 	}
 	return len(cues) > 0

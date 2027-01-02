@@ -39,7 +39,7 @@ When the sound device goes away, a video plays on in silence and has its sound b
 
 ### Streams
 
-A demuxer that has the methods Window, Begin and Interrupt of media/dash's Reader can be a live stream: it begins in the middle, its Duration is 0, and Window says from when to when Seek can go. After a pause so long that the server doesn't have the place any more, the Player goes on with the oldest moment that there is. Where a stream changes its formats, and says so with a \*media.FormatChange, the Player takes other decoders.
+A demuxer that has the methods Window, Begin and Interrupt of media/dash's Reader, as media/hls's has too, can be a live stream: it begins in the middle, its Duration is 0, and Window says from when to when Seek can go. After a pause so long that the server doesn't have the place any more, the Player goes on with the oldest moment that there is. Where a stream changes its formats, and says so with a \*media.FormatChange, the Player takes other decoders.
 
 ### One file after another
 

@@ -33,6 +33,9 @@
 // entry whose bus connection closes, but Plasma 5.27 keeps showing the
 // last state. After a crash, a setter sends the whole state again, so
 // SetCount(0) at start clears a badge left behind.
+// Several Entries with one DesktopID in a program show as one: each
+// setter changes only its own part, and Close takes away what that
+// Entry set last and leaves the rest.
 //
 // On Windows, the Entry uses the task bar button of Options.Window
 // (ITaskbarList3): SetProgress sets the button's progress bar,

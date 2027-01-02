@@ -20,7 +20,7 @@
 # #28, radui-go #15) with the same steps and limits; each now runs on
 # ./radlib/... or ./radui/... of one checkout. RadLib is in the same
 # checkout, so RadUI no longer clones radlib-go and needs no
-# RADON_GIT_TOKEN secret: every job uses only the workflow's own token,
+# FJ_TOKEN secret: every job uses only the workflow's own token,
 # which reads this repository.
 #
 # Self-contained like radterm's test.yml: a pinned Go image and shell steps,

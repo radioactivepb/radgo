@@ -25,7 +25,9 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/mp4: tracks that an edit list starts late are no longer played early: Reader gives their packets, chapters and Seek the later times. Reader.Duration (Experimental) counts the delay.
 - media/ogg: Seek in Theora lands on a key frame, no longer between two.
 - media/wavpack (new, Experimental): decodes WavPack, lossless and hybrid, with its correction file, also from Matroska tracks.
+- media (Experimental): Packet.Additional holds what Matroska stores beside a packet (BlockAdditional), such as WavPack's correction. The writer keeps it.
 - media/speex (new, Experimental): decodes Speex, from .spx and FLV files.
+- media/wav, media/aiff: decode G.722 and G.726 telephone recordings.
 - media/wav: reads IMA, Microsoft and QuickTime ADPCM, also for the tracks of AIFF, CAF, MOV, AVI and Matroska files. media/mp4 reads Microsoft ADPCM in packets of one byte right.
 - media/ogg reads and times Speex streams. media/player plays WavPack, Speex, ADPCM and G.711.
 - media/dash (new, Experimental): plays MPEG-DASH streams, static and live, in MP4 and WebM, and changes the picture's size by the measured speed.

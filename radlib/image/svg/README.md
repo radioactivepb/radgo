@@ -21,7 +21,9 @@ The render tree is plain data, so a caller can inspect or change it (recolour pa
 
 ### Status
 
-Experimental: the API may still change: how elements are edited, what Options.Load is given, and the fields of the render tree. The nodes that a document becomes, and how it is drawn, can change in any version. Structure, shapes, paths, gradients, patterns, clipping, masks, markers, images, filters and text are in; what is missing is listed under "Not supported".
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"), for reading a document and drawing it: [Parse](<#Parse>), [ParseString](<#ParseString>), [Document.Render](<#Document.Render>), [Document.Rasterize](<#Document.Rasterize>), the fonts, and [ParsePathData](<#ParsePathData>) and [ParseTransform](<#ParseTransform>). The names marked Experimental are outside it: the render tree ([Document](<#Document>).Root and its nodes), how elements are read and edited ([Element](<#Element>), [Build](<#Build>)), SVG inside a web page ([FromHTML](<#FromHTML>), Options.Parent), what Options.Load is given, and Options.ClassColors. How a document is drawn gets closer to the browsers in any version.
+
+Structure, shapes, paths, gradients, patterns, clipping, masks, markers, images, filters and text are in; what is missing is listed under "Not supported".
 
 ### Conformance
 
@@ -364,10 +366,14 @@ func RenderNode(cv gfx.Canvas, n Node)
 
 RenderNode draws one node of a tree, in the canvas's current transform (which stands for the node's parent coordinates), as [Document.Render](<#Document.Render>) does.
 
+Experimental: the render tree may still change.
+
 <a name="ClipPath"></a>
 ## type ClipPath
 
 A ClipPath clips a group to the union of its shapes.
+
+Experimental: the render tree may still change.
 
 ```go
 type ClipPath struct {
@@ -387,6 +393,8 @@ type ClipPath struct {
 
 Color is a solid color paint.
 
+Experimental: the render tree may still change.
+
 ```go
 type Color struct{ gfx.Color }
 ```
@@ -395,6 +403,8 @@ type Color struct{ gfx.Color }
 ## type Content
 
 Content is one piece of an element's content in document order: text, or a child element.
+
+Experimental: how elements are edited may still change.
 
 ```go
 type Content struct {
@@ -424,9 +434,13 @@ type Document struct {
     Width, Height float64
     // Root holds the content, in a coordinate system of Width by Height
     // px (the viewBox transform is part of Root's Transform).
+    //
+    // Experimental: the render tree may still change.
     Root *Group
     // Source is the parsed document the tree was built from. The tree
     // doesn't follow edits of it; Build makes a new one.
+    //
+    // Experimental: how elements are edited may still change.
     Source *Element
 }
 ```
@@ -440,6 +454,8 @@ func Build(root *Element, opts *Options) (*Document, error)
 
 Build resolves a parsed element tree whose root is an \<svg\> element.
 
+Experimental: how elements are edited may still change.
+
 <a name="FromHTML"></a>
 ### func FromHTML
 
@@ -448,6 +464,8 @@ func FromHTML(n *html.Node, opts *Options) (*Document, error)
 ```
 
 FromHTML resolves an \<svg\> element of a parsed HTML document (inline SVG) into a render tree. The page's style sheets apply when they are in opts.Sheets, and what the element inherits from the page when the style of the element around it is in opts.Parent.
+
+Experimental: like Options.Parent, it may still change.
 
 <details><summary>Example</summary>
 <p>
@@ -549,6 +567,8 @@ An Element is an element of an SVG document as parsed, before styling and render
 
 Its methods edit it: attributes with SetAttrib and RemoveAttrib, what it holds with AppendChild, InsertBefore, RemoveChild, AppendText and SetText. A new element is &Element\{Space: NS, Name: "rect"\}. Build only reads the tree, and a Document doesn't change with it: build it again after an edit. Several goroutines may read a tree or build it at a time, as long as none edits it.
 
+Experimental: how elements are edited may still change.
+
 ```go
 type Element struct {
     // Space is the namespace URI and Name the local name.
@@ -615,6 +635,8 @@ func ParseElement(r io.Reader) (*Element, error)
 ```
 
 ParseElement reads an SVG document into its element tree without resolving it, for callers that inspect or edit the source before passing it to Build. Comments, processing instructions and namespace declarations are left out. The root can be any element; Build checks that it is an \<svg\>. As in Parse, what comes before an error is kept.
+
+Experimental: how elements are edited may still change.
 
 <a name="Element.All"></a>
 ### func (\*Element) All
@@ -837,6 +859,8 @@ TextContent returns the concatenated text of the element and its descendants.
 
 A Fill paints the inside of a path.
 
+Experimental: the render tree may still change.
+
 ```go
 type Fill struct {
     Paint   Paint
@@ -851,6 +875,8 @@ type Fill struct {
 A Filter is an SVG filter or a CSS filter function, applied to the group's rendering.
 
 Experimental: as package filtergraph is.
+
+Experimental: the render tree may still change.
 
 ```go
 type Filter struct {
@@ -979,6 +1005,8 @@ A Glyph is one colour glyph of a text element, such as an emoji: a COLR paint or
 
 Experimental: new in 0.4.
 
+Experimental: the render tree may still change.
+
 ```go
 type Glyph struct {
     // Font and ID name the glyph. Font.Draw paints it; Font.Color and
@@ -1002,6 +1030,8 @@ type Glyph struct {
 ## type Group
 
 A Group is a container whose children are drawn in order and then composited together, possibly through an offscreen layer.
+
+Experimental: the render tree may still change.
 
 ```go
 type Group struct {
@@ -1039,6 +1069,8 @@ type Group struct {
 
 An Image draws a raster image or a nested SVG document into View.
 
+Experimental: the render tree may still change.
+
 ```go
 type Image struct {
     ID  string
@@ -1063,6 +1095,8 @@ type Image struct {
 
 A LinearGradient paints along the line from (X1, Y1) to (X2, Y2), in the coordinates given by Transform applied to the user space of the painted element (objectBoundingBox units are resolved into Transform).
 
+Experimental: the render tree may still change.
+
 ```go
 type LinearGradient struct {
     ID             string
@@ -1080,6 +1114,8 @@ type LinearGradient struct {
 ## type Mask
 
 A Mask modulates a group by the luminance or alpha of its content.
+
+Experimental: the render tree may still change.
 
 ```go
 type Mask struct {
@@ -1101,6 +1137,8 @@ type Mask struct {
 ## type Node
 
 A Node is a \*Group, \*Path, \*Image or \*Glyph. Later versions may add kinds, so a type switch needs a default.
+
+Experimental: the render tree may still change.
 
 ```go
 type Node interface {
@@ -1146,6 +1184,8 @@ type Options struct {
     //
     // A Style isn't safe for concurrent use: neither are two builds with
     // styles of the same page.
+    //
+    // Experimental: what an inline SVG takes from its page may still change.
     Parent *cascade.Style
     // Env is the media environment for @media rules. Nil means that of
     // Parent's cascade, and without one a screen the size of the image.
@@ -1161,6 +1201,8 @@ type Options struct {
     // every address, without a limit. For a document you don't trust, Load
     // must check each address and bound the size and number of what it
     // fetches.
+    //
+    // Experimental: it may be given a context and say what the file is for.
     Load func(url string) ([]byte, error)
     // BaseURL is the document's address.
     BaseURL string
@@ -1200,6 +1242,8 @@ type Options struct {
 
 A Paint is a Color, \*LinearGradient, \*RadialGradient or \*Pattern. Later versions may add kinds, so a type switch needs a default.
 
+Experimental: the render tree may still change.
+
 ```go
 type Paint interface {
     // contains filtered or unexported methods
@@ -1210,6 +1254,8 @@ type Paint interface {
 ## type PaintOrder
 
 A PaintOrder is an order in which a shape's fill, stroke and markers are painted, from the paint\-order property. The zero value is the default: fill, then stroke, then markers.
+
+Experimental: the render tree may still change.
 
 ```go
 type PaintOrder uint8
@@ -1242,6 +1288,8 @@ Parts returns the parts in painting order.
 
 A PaintPart is the fill, stroke or markers of a shape.
 
+Experimental: the render tree may still change.
+
 ```go
 type PaintPart uint8
 ```
@@ -1260,6 +1308,8 @@ const (
 ## type Path
 
 A Path is a filled and stroked shape.
+
+Experimental: the render tree may still change.
 
 ```go
 type Path struct {
@@ -1287,6 +1337,8 @@ type Path struct {
 
 A Pattern paints a tile repeated across the plane. The tile covers Rect in pattern coordinates, which Transform maps to the painted element's user space; Root is drawn in pattern coordinates.
 
+Experimental: the render tree may still change.
+
 ```go
 type Pattern struct {
     ID        string
@@ -1300,6 +1352,8 @@ type Pattern struct {
 ## type RadialGradient
 
 A RadialGradient paints between the focal circle (FX, FY, FR) and the end circle (CX, CY, R).
+
+Experimental: the render tree may still change.
 
 ```go
 type RadialGradient struct {
@@ -1318,6 +1372,8 @@ type RadialGradient struct {
 
 A Stop is a gradient stop: an offset from 0 to 1 and a color, with stop\-opacity already applied.
 
+Experimental: the render tree may still change.
+
 ```go
 type Stop struct {
     Offset float64
@@ -1329,6 +1385,8 @@ type Stop struct {
 ## type Stroke
 
 A Stroke paints the outline of a path.
+
+Experimental: the render tree may still change.
 
 ```go
 type Stroke struct {

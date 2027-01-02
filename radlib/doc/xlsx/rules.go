@@ -262,8 +262,6 @@ type Validation struct {
 	// NoErrorMessage turns the refusal off: any value can be typed, and
 	// no error is shown. NoInputMessage keeps PromptTitle and Prompt
 	// from being shown. The texts are kept either way.
-	//
-	// Experimental: new in 0.7.
 	NoErrorMessage, NoInputMessage bool
 }
 

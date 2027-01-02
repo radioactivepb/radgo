@@ -723,8 +723,6 @@ type Options struct {
     // states, and each part once, however often the document refers to it;
     // parts that are not read, such as images with NoImages, don't
     // count. A document past it fails with an error wrapping ErrFormat.
-    //
-    // Experimental: new in 1.2.
     MaxTotalSize int64
     // NoImages skips loading image data (Image.Data stays nil).
     NoImages bool

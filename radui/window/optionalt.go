@@ -4,11 +4,9 @@ import "runtime"
 
 // OptionAsAlt says which Option keys of a Mac act as Alt instead of
 // choosing characters (Window.SetOptionAsAlt).
-//
-// Experimental: new in 0.7.
 type OptionAsAlt uint8
 
-// OptionAsAlt values. Experimental, as OptionAsAlt is.
+// OptionAsAlt values.
 const (
 	// OptionAsAltNone is the default: Option chooses characters, as the
 	// keyboard layout says, and starts its dead keys.
@@ -33,8 +31,6 @@ const (
 // It reports whether the system has Option keys: macOS only. Elsewhere,
 // and on a closed window, it does nothing and returns false. On a popup
 // it applies to the window the popup belongs to.
-//
-// Experimental: new in 0.7.
 func (w *Window) SetOptionAsAlt(o OptionAsAlt) bool {
 	t := w.Toplevel()
 	if w.closed || t.closed || runtime.GOOS != "darwin" {

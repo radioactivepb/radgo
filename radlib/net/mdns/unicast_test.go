@@ -16,7 +16,7 @@ func unicastResponder(t *testing.T, n *dnssdNet, prefixes ...netip.Prefix) *Resp
 	t.Helper()
 	pc := n.join("192.168.1.10")
 	pc.prefixes = prefixes
-	r, err := NewResponderWith(&Options{PacketConn: pc})
+	r, err := NewResponder(&Options{PacketConn: pc})
 	if err != nil {
 		t.Fatal(err)
 	}

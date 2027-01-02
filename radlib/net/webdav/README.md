@@ -751,7 +751,7 @@ Unlock releases l.
 
 Conditions are the preconditions of a write. The zero value means none.
 
-The server enforces them, and not every server does: nginx's dav module (1.24) ignores IfMatch and IfNoneMatch.
+The server enforces them, and not every server does: nginx's dav module (1.24) ignores IfMatch and MustNotExist.
 
 ```go
 type Conditions struct {
@@ -761,12 +761,9 @@ type Conditions struct {
     // comparison). Apache gives one for about a second after a write; Stat
     // again later for the strong one.
     IfMatch string
-    // IfNoneMatch makes the write happen only if nothing exists at the
+    // MustNotExist makes the write happen only if nothing exists at the
     // path yet (If-None-Match: *), so a create never overwrites.
-    //
-    // Experimental: it may be renamed MustNotExist, as a conditional GET
-    // wants IfNoneMatch to be an ETag.
-    IfNoneMatch bool
+    MustNotExist bool
     // LockToken is a token from Lock, sent in an If header so a locked
     // resource can be written.
     LockToken string
@@ -1136,7 +1133,7 @@ type PutOptions struct {
     // servers refuse.
     Size int64
     // Cond are the preconditions, such as IfMatch for a safe update or
-    // IfNoneMatch for a create.
+    // MustNotExist for a create.
     Cond Conditions
 }
 ```

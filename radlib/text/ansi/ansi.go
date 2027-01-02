@@ -364,18 +364,14 @@ func plan(plain string, cells int, m Model) []span {
 	return spans
 }
 
-// Cut splits s into pieces of at most cells cells in model m, between
+// Rows splits s into pieces of at most cells cells in model m, between
 // grapheme clusters, the way a terminal wraps a long line (not at word
 // boundaries). Escape sequences stay in the piece where they appear and
 // styling is not closed or repeated: the pieces are meant to be written
 // one after another, as rows. Newlines are not treated specially. A
 // cluster wider than cells takes a piece of its own; cells < 1 means no
 // limit. Empty s gives one empty piece.
-//
-// Experimental: the name may change. [strings.Cut], and Cut in other
-// packages for terminal text, take one part out of a string; this splits s
-// into rows.
-func Cut(s string, cells int, m Model) []string {
+func Rows(s string, cells int, m Model) []string {
 	if cells < 1 {
 		return []string{s}
 	}

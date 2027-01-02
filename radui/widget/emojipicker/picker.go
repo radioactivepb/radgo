@@ -329,11 +329,24 @@ func (p *Picker) layoutItems() {
 	none := len(p.items) == 0
 	p.empty.SetHidden(!none)
 	p.grid.SetHidden(none)
+	if none {
+		p.empty.SetTitle(p.emptyTitle())
+	}
 	if p.preview != nil && !p.has(p.preview) {
 		p.preview = nil
 	}
 	p.grid.Invalidate()
 	p.Relayout()
+}
+
+// emptyTitle says why the grid has nothing to show: a search without a
+// hit, or fonts that draw no emoji at all, where no search would help.
+func (p *Picker) emptyTitle() string {
+	checked := p.opt.Show == nil && !p.stale && p.face != weak.Pointer[text.Face]{}
+	if checked && len(p.secs) == 0 {
+		return p.str.NoFont
+	}
+	return p.str.NoResults
 }
 
 // has reports whether the grid shows e.

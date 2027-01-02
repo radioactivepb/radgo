@@ -4,6 +4,8 @@
 
 These packages are inside the compatibility promise: from 1.0.0 they change only in compatible ways until the next breaking release ([API.md](../API.md#compatibility-and-deprecation)). A name whose doc comment says Experimental is outside the promise, also in a listed package. A library package that is not listed is Experimental and may change in any minor release. A package's "Status" section says what it was checked against and where it has run.
 
+Stable since 1.5, and not before: `image/jbig2`, `image/svg`, `sys/fileop`, `widget/terminal/keymap` and `widget/tray`.
+
 ## RadLib
 
 - [`app/build`](../radlib/app/build)
@@ -85,10 +87,12 @@ These packages are inside the compatibility promise: from 1.0.0 they change only
 - [`image/icc`](../radlib/image/icc)
 - [`image/ico`](../radlib/image/ico)
 - [`image/iptc`](../radlib/image/iptc)
+- [`image/jbig2`](../radlib/image/jbig2)
 - [`image/jpegmeta`](../radlib/image/jpegmeta)
 - [`image/meta`](../radlib/image/meta)
 - [`image/qr`](../radlib/image/qr)
 - [`image/sixel`](../radlib/image/sixel)
+- [`image/svg`](../radlib/image/svg)
 - [`image/tiff`](../radlib/image/tiff)
 - [`image/webp`](../radlib/image/webp)
 - [`image/xcursor`](../radlib/image/xcursor)
@@ -150,6 +154,7 @@ These packages are inside the compatibility promise: from 1.0.0 they change only
 - [`sys/autostart`](../radlib/sys/autostart)
 - [`sys/dbus`](../radlib/sys/dbus)
 - [`sys/dirs`](../radlib/sys/dirs)
+- [`sys/fileop`](../radlib/sys/fileop)
 - [`sys/flock`](../radlib/sys/flock)
 - [`sys/fswatch`](../radlib/sys/fswatch)
 - [`sys/icontheme`](../radlib/sys/icontheme)
@@ -226,5 +231,7 @@ These packages are inside the compatibility promise: from 1.0.0 they change only
 - [`widget/pdfexport`](../radui/widget/pdfexport)
 - [`widget/spellcheck`](../radui/widget/spellcheck)
 - [`widget/syntax`](../radui/widget/syntax)
+- [`widget/terminal/keymap`](../radui/widget/terminal/keymap)
+- [`widget/tray`](../radui/widget/tray)
 - [`widget/widgettest`](../radui/widget/widgettest)
 - [`window`](../radui/window)

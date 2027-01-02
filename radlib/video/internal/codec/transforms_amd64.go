@@ -3,27 +3,6 @@
 package codec
 
 //go:noescape
-func vp9DCT4AVX2(dst, src *int32)
-
-//go:noescape
-func vp9DCT8AVX2(dst, src *int32)
-
-//go:noescape
-func vp9DCT16AVX2(dst, src *int32)
-
-//go:noescape
-func vp9DCT32AVX2(dst, src *int32)
-
-//go:noescape
-func vp9ADST4AVX2(dst, src *int32)
-
-//go:noescape
-func vp9ADST8AVX2(dst, src *int32)
-
-//go:noescape
-func vp9ADST16AVX2(dst, src *int32)
-
-//go:noescape
 func vp8ResidualAVX2(dst *uint16, ds int, coefs *int16)
 
 //go:noescape
@@ -53,10 +32,8 @@ func addBytesAVX2(dst *byte, ds int, src *int32)
 //go:noescape
 func putBytesAVX2(dst *byte, ds int, src *int32)
 
-// The transforms of VP9 by their size, 4<<i numbers, of MPEG-2 and of Theora.
+// The transforms of MPEG-2 and of Theora.
 var (
-	VP9DCT        = [4]Transform{vp9DCT4AVX2, vp9DCT8AVX2, vp9DCT16AVX2, vp9DCT32AVX2}
-	VP9ADST       = [3]Transform{vp9ADST4AVX2, vp9ADST8AVX2, vp9ADST16AVX2}
 	MPEG2Rows     = Transform(mpeg2RowsAVX2)
 	MPEG2Columns  = Transform(mpeg2ColumnsAVX2)
 	TheoraRows    = Transform(theoraRowsAVX2)

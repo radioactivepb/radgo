@@ -55,7 +55,7 @@ func TestInterop(t *testing.T) {
 	}
 	people := [][2]string{{"Ann Example", "ann@example.com"}, {"Bob Other", "bob@other.org"}, {"Cyrus Daboo", "cyrus@example.com"}}
 	for i, x := range people {
-		if _, err := c.Put(ctx, fmt.Sprintf("%s%d.vcf", p, i), card(fmt.Sprint("radgo-c", i), x[0], x[1]), &webdav.Conditions{IfNoneMatch: true}); err != nil {
+		if _, err := c.Put(ctx, fmt.Sprintf("%s%d.vcf", p, i), card(fmt.Sprint("radgo-c", i), x[0], x[1]), &webdav.Conditions{MustNotExist: true}); err != nil {
 			t.Fatal(err)
 		}
 	}

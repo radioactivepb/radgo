@@ -420,8 +420,6 @@ func (c Code) Main() Code
 
 Main returns the key of the main block that does the same as a key of the keypad that navigates: KeyHome for KeyKPHome, KeyLeft for KeyKPLeft. Any other key is returned as it is, also KeyKPBegin, which has none, and keys that type. It is for shortcuts, which are to work with either.
 
-Experimental: new in 1.0.
-
 <a name="Code.Nav"></a>
 ### func (Code) Nav
 

@@ -310,8 +310,7 @@
 // then hidden (Visible is false), as with Hide, and a CloseEvent comes: close
 // it, or Show it later.
 //
-// Layer surfaces are new in 1.1 and experimental (the names are marked): they
-// are checked with a fake compositor, headless sway 1.9 and 1.12, headless KWin
+// RadLux is made with layer surfaces. They are checked with a fake compositor, headless sway 1.9 and 1.12, headless KWin
 // 5.27 and 6.7, and KDE Plasma 6.8 with two monitors at 100%.
 //
 // # Clipboard
@@ -460,6 +459,5 @@
 // (App.OpenSession, Options.SessionName and SessionOwnSize), Options.Sheet,
 // drops taken as a move (AcceptDropMove, DropEvent.Action and MoveFailed),
 // the modifier keys of a drop (DropEvent.Mods and ModsKnown), pointer lock
-// and custom cursors, Option as Alt (Window.SetOptionAsAlt and OptionAsAlt),
-// NewAppWithOptions with AppOptions, and RendererInfo.NoHelper.
+// and custom cursors, NewAppWithOptions with AppOptions, and RendererInfo.NoHelper.
 package window

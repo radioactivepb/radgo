@@ -14,16 +14,16 @@ func ExampleFind_quoted() {
 	data := []byte(`# work machines
 machine ftp.example.org login bob password "two words" account dept
 `)
-	e, ok := netrc.Find(data, "FTP.example.org") // host names match case-insensitively
-	fmt.Printf("%q %q %q %v\n", e.Login, e.Password, e.Account, ok)
-	// Output: "bob" "two words" "dept" true
+	e, ok, err := netrc.Find(data, "FTP.example.org") // host names match case-insensitively
+	fmt.Printf("%q %q %q %v %v\n", e.Login, e.Password, e.Account, ok, err)
+	// Output: "bob" "two words" "dept" true <nil>
 }
 
 // Without a matching machine or default entry, ok is false.
 func ExampleFind_missing() {
-	e, ok := netrc.Find([]byte("machine a.example login x password y\n"), "b.example")
-	fmt.Println(e == netrc.Entry{}, ok)
-	// Output: true false
+	e, ok, err := netrc.Find([]byte("machine a.example login x password y\n"), "b.example")
+	fmt.Println(e == netrc.Entry{}, ok, err)
+	// Output: true false <nil>
 }
 
 // Lookup reads a file; here a private temporary one, not the real ~/.netrc.

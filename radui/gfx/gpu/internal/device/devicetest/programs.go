@@ -106,13 +106,97 @@ func Rations(t *testing.T, open func(testing.TB) device.Device) {
 	for name, source := range turning {
 		t.Run(name, func(t *testing.T) { rations(t, d, source, name == "inside") })
 	}
+	t.Run("all", func(t *testing.T) { allTurns(t, d) })
+	t.Run("ends", func(t *testing.T) { ends(t, d) })
+}
+
+// ends compares loops that an if at their beginning ends with the processor's: the
+// card's version has that in the loop's own condition where it can.
+func ends(t *testing.T, d device.Device) {
+	for _, source := range []string{
+		"for (int i = 0; i < 20000; i++) { if (i >= n) break; s++; }",
+		"for (int i = 3; i < 20000; i += 4) { if (i > n) break; s++; }",
+		"for (int i = -5; i <= 20000; i += 2) { if (n * 2 - 9 <= i) break; s += 2; }",
+		"for (int i = 0; i < 20000; i++) { if (n < i) break; s++; if (s > 7) break; }",
+		"for (int i = 0; i < 20000; i++) { if (i >= n) break; s++; if (i == 2) n = 6; }",
+		"int i; for (i = 2; i < 20000; i++) { if (i >= n) break; s++; } s += i * 20;",
+		"for (int i = 0; i < 20000; i++) { if (i > n + 0x7ffffff0 && n > 4) break; s++; if (s > 30) break; }",
+		"for (int i = 0; i < 20000; i++) { if (i > (n > 15 ? n : 0x7fffffff)) break; s++; if (s > 40) break; }",
+		"n += 0x7fffffff - 30; for (int i = 0; i < 20000; i++) { if (i > n) break; s++; if (s > 9) break; }",
+	} {
+		source = "void mainImage(out vec4 c, in vec2 p) {\nint n = int(p.x) - 4, s = 0;\n" + source + "\nc = vec4(float(s & 255) / 255.0, float(s >> 8) / 255.0, 0.0, 1.0);\n}"
+		p, code := Program(t, d, device.BGRA8, source)
+		if !code.Work().Counted {
+			t.Fatalf("loops aren't counted in %s", source)
+		}
+		const w, h = 40, 2
+		target := Texture(t, d, device.BGRA8, w, h, true)
+		set := &shade.Set{}
+		block := code.Block(nil, set, w, h)
+		ration := code.Work().Most
+		shade.Limit(block, ration)
+		f := Frame(t, d)
+		f.Run(device.Run{Program: p, Target: target, Load: device.Clear, Ration: ration, Block: f.Block(block), Size: 4 * len(block)})
+		Submit(t, d, f)
+		got := make([]byte, 4*w*h)
+		if err := d.Read(target, image.Rect(0, 0, w, h), got, 4*w); err != nil {
+			t.Fatal(err)
+		}
+		want := onCPU(t, code, set, w, h, false).Bytes
+		for i := 0; i < len(got); i += 4 {
+			if got[i+2] != want[i] || got[i+1] != want[i+1] || got[i+3] != want[i+3] {
+				t.Errorf("the pixel at %d is %v (BGRA), not %v (RGBA): %s", i/4%w, got[i:i+4], want[i:i+4], source)
+				break
+			}
+		}
+	}
+}
+
+// allTurns draws with a program whose loops run to their ends, for which a ration
+// of the most that it can take is just enough.
+func allTurns(t *testing.T, d device.Device) {
+	for _, source := range []string{`
+void mainImage(out vec4 c, in vec2 p) {
+	float x = p.x * 0.01;
+	for (int i = 0; i < 3000; i++) x = fract(x * 1.37 + 0.11);
+	c = vec4(x < 0.0 ? 0.0 : 1.0);
+}`, `
+void mainImage(out vec4 c, in vec2 p) {
+	float x = p.x * 0.01;
+	for (float i = 0.0; i < 3000.0; i++) x = fract(x * 1.37 + 0.11);
+	c = vec4(x < 0.0 ? 0.0 : 1.0);
+}`, `
+void mainImage(out vec4 c, in vec2 p) {
+	float x = p.x * 0.01;
+	for (int k = 0; k < 9; k++) for (int i = 0; i < 300; i++) x = fract(x * 1.37 + 0.11);
+	c = vec4(x < 0.0 ? 0.0 : 1.0);
+}`} {
+		p, code := Program(t, d, device.BGRA8, source)
+		const w, h = 16, 4
+		target := Texture(t, d, device.BGRA8, w, h, true)
+		block := code.Block(nil, &shade.Set{}, w, h)
+		ration := code.Work().Most
+		shade.Limit(block, ration)
+		f := Frame(t, d)
+		f.Run(device.Run{Program: p, Target: target, Load: device.Clear, Ration: ration, Block: f.Block(block), Size: 4 * len(block)})
+		Submit(t, d, f)
+		got := make([]byte, 4*w*h)
+		if err := d.Read(target, image.Rect(0, 0, w, h), got, 4*w); err != nil {
+			t.Fatal(err)
+		}
+		for i, b := range got {
+			if b != 255 {
+				t.Fatalf("byte %d is %d with all that the program can take, %d:%s", i, b, ration, source)
+			}
+		}
+	}
 }
 
 func rations(t *testing.T, d device.Device, source string, inside bool) {
 	p, code := Program(t, d, device.BGRA8, source)
 	const w, h = 40, 6
 	target := Texture(t, d, device.BGRA8, w, h, true)
-	turn := (code.Work().Most + 9999) / 10000
+	turn := code.Work().Most / 10000
 	if inside {
 		turn = code.Work().Most / 100
 	}

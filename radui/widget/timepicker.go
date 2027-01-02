@@ -109,9 +109,9 @@ func newTimeFormat(tag string, seconds bool) *timeFormat {
 	if seconds {
 		o.TimeStyle = "medium"
 	}
-	df, err := datetime.New(tag, o)
+	df, err := plainDate(tag, o)
 	if err != nil {
-		df, _ = datetime.New("en", o)
+		df, _ = plainDate("en", o)
 	}
 	f := &timeFormat{key: tag, hc: df.Resolved().HourCycle, digits: map[rune]rune{}}
 	at := func(h, m int) []datetime.Part {

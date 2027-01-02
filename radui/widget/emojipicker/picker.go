@@ -50,7 +50,7 @@ type Picker struct {
 
 	opt    Options
 	str    Strings
-	ann    *emoji.Annotations
+	ann    *emoji.Annotations // nil for English: see names
 	filter *filter
 	tone   emoji.Tone
 	recent recentList
@@ -95,8 +95,8 @@ func New(opt *Options) *Picker {
 	if opt != nil {
 		p.opt = *opt
 	}
-	p.ann = p.opt.annotations()
-	p.str = p.opt.Strings.filled(p.ann.Locale())
+	p.ann = p.opt.Annotations
+	p.str = p.opt.Strings.filled(p.annLocale())
 	p.filter = newFilter(p.opt.Show)
 	p.tone = validTone(p.opt.Tone)
 	p.recent.max = p.opt.maxRecent()
@@ -186,11 +186,8 @@ func (p *Picker) AddRecent(e *emoji.Emoji) { p.addRecent(e) }
 // SetAnnotations sets the locale of names, keywords and search, and of the
 // group labels that Options.Strings leaves empty; nil means English.
 func (p *Picker) SetAnnotations(a *emoji.Annotations) {
-	if a == nil {
-		a = emoji.English()
-	}
 	p.ann = a
-	p.str = p.opt.Strings.filled(a.Locale())
+	p.str = p.opt.Strings.filled(p.annLocale())
 	for i := range p.secs {
 		if g := p.secs[i].group; g != nil {
 			p.secs[i].title = p.str.group(g.Name())
@@ -303,7 +300,7 @@ func (p *Picker) ensure() {
 func (p *Picker) layoutItems() {
 	p.items = p.items[:0]
 	if p.query != "" {
-		for _, e := range search(p.ann, p.query, p.filter) {
+		for _, e := range search(p.names(), p.query, p.filter) {
 			p.items = append(p.items, toned(e, p.tone, p.filter))
 		}
 		p.grid.SetCount(len(p.items))
@@ -361,7 +358,7 @@ func (p *Picker) has(e *emoji.Emoji) bool {
 
 // name returns e's name in the picker's locale.
 func (p *Picker) name(e *emoji.Emoji) string {
-	if n := p.ann.Name(e); n != "" {
+	if n := p.names().Name(e); n != "" {
 		return n
 	}
 	return e.Name()

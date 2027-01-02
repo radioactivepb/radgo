@@ -1,7 +1,7 @@
 // Package subtitle reads subtitles and gives them as timed cues: SubRip
-// (.srt), WebVTT (.vtt) and Advanced SubStation (.ass, .ssa), as files and as
-// tracks of video files, and the captions and teletext of television. It draws
-// nothing: a program shows the cues that are
+// (.srt), WebVTT (.vtt), Advanced SubStation (.ass, .ssa) and TTML (.ttml,
+// .dfxp), as files and as tracks of video files, and the captions and teletext
+// of television. It draws nothing: a program shows the cues that are
 // due over its picture.
 //
 // Parse reads a subtitle file:
@@ -51,6 +51,13 @@
 //
 // Of DVB subtitles (ETSI EN 300 743), those made of character codes and the
 // alternative color tables of ultra high definition are left out.
+//
+// Of TTML the text profile of IMSC 1 and EBU-TT-D are read, which streaming
+// services and European broadcasters use. Pictures, animations, vertical text,
+// padding and line heights are left out, and ruby leaves only its base. Text
+// without a region goes to the bottom, as players do and the standard doesn't.
+// TTML is a Recommendation of the W3C, whose members license what their patents
+// have on it free of charge.
 //
 // Television has two more kinds of text. Closed captions, CEA-608 and
 // CEA-708, are inside the pictures of North American broadcasts and DVDs
@@ -115,6 +122,10 @@ const (
 	// them; Sidecar.Load does.
 	SUP
 	IDX
+	// TTML is the W3C's Timed Text Markup Language, in XML.
+	//
+	// Experimental: new in 1.5.
+	TTML
 )
 
 // String returns the format's name.
@@ -130,6 +141,8 @@ func (f Format) String() string {
 		return "SUP"
 	case IDX:
 		return "IDX"
+	case TTML:
+		return "TTML"
 	}
 	return "unknown"
 }
@@ -309,8 +322,12 @@ func ParseOptions(r io.Reader, opt *ReadOptions) (*Script, error) {
 	case ASS:
 		h := p.ass(text)
 		s.Title = h.title
+	case TTML:
+		if s.Title, err = p.ttml(text); err != nil {
+			return nil, err
+		}
 	default:
-		return nil, fmt.Errorf("%w: not an SRT, WebVTT or ASS file", ErrFormat)
+		return nil, fmt.Errorf("%w: not an SRT, WebVTT, ASS or TTML file", ErrFormat)
 	}
 	if p.err != nil {
 		return nil, p.err
@@ -357,6 +374,9 @@ func sniff(text string) Format {
 			return WebVTT
 		}
 	}
+	if strings.HasPrefix(t, "<") && ttmlRoot(t) {
+		return TTML
+	}
 	// A script starts with a section, after comments at most; SRT has its
 	// first timing line near the start.
 	for n := 0; t != "" && n < 100; n++ {
@@ -373,6 +393,32 @@ func sniff(text string) Format {
 		}
 	}
 	return FormatUnknown
+}
+
+// ttmlRoot reports whether the first element of an XML file is TTML's.
+func ttmlRoot(t string) bool {
+	for range 100 {
+		end := ">"
+		switch {
+		case strings.HasPrefix(t, "<!--"):
+			end = "-->"
+		case strings.HasPrefix(t, "<?"), strings.HasPrefix(t, "<!"):
+		case strings.HasPrefix(t, "<"):
+			name := t[1:]
+			if n := strings.IndexAny(name, " \t\n>/"); n >= 0 {
+				name = name[:n]
+			}
+			return name == "tt" || strings.HasSuffix(name, ":tt")
+		default:
+			return false
+		}
+		_, rest, ok := strings.Cut(t, end)
+		if !ok {
+			return false
+		}
+		t = strings.TrimLeft(rest, " \t\n")
+	}
+	return false
 }
 
 // parser collects the cues of a file.

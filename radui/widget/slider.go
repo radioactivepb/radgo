@@ -375,9 +375,9 @@ func (b *ProgressBar) Measure(c Constraints) Size {
 func (b *ProgressBar) percent(v float64) string {
 	tag := resolveLocale("", b.Root(), "LC_NUMERIC").String()
 	if b.pct == nil || b.pctTag != tag {
-		f, err := number.New(tag, number.Options{Style: "percent"})
+		f, err := plainNumber(tag, number.Options{Style: "percent"})
 		if err != nil {
-			f, _ = number.New("en", number.Options{Style: "percent"})
+			f, _ = plainNumber("en", number.Options{Style: "percent"})
 		}
 		b.pct, b.pctTag = f, tag
 	}

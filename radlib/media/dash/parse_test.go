@@ -95,7 +95,7 @@ func TestAddresses(t *testing.T) {
 		}
 	}
 	_, a := segments(t, ten, `<SegmentList duration="5"><Initialization range="0-4"/><SegmentURL mediaRange="5-9"/><SegmentURL mediaRange="10-"/></SegmentList>`)
-	if want := (part{"https://example.org/a/b.mpd", 0, 5}); *a.init != want {
+	if want := (part{url: "https://example.org/a/b.mpd", off: 0, length: 5}); *a.init != want {
 		t.Errorf("init %+v", *a.init)
 	}
 	if s, _, _ := a.find(6*time.Second, true); s.off != 10 || s.length != -1 {
@@ -133,7 +133,7 @@ func TestInheritance(t *testing.T) {
 			t.Errorf("%+v, %v", s, err)
 		}
 	}
-	if r[1].Codecs != "avc1.2" || r[2].init.length != 100 || *r[2].index != (part{"https://other.example/x/p/c.mp4", 100, 100}) {
+	if r[1].Codecs != "avc1.2" || r[2].init.length != 100 || *r[2].index != (part{url: "https://other.example/x/p/c.mp4", off: 100, length: 100}) {
 		t.Errorf("%+v %+v", r[1], r[2])
 	}
 }
@@ -143,7 +143,7 @@ func box(name string, b []byte) []byte {
 }
 
 func TestSidx(t *testing.T) {
-	a := &address{scale: 1000, zero: 2000, file: &part{"f", 0, -1}}
+	a := &address{scale: 1000, zero: 2000, file: &part{url: "f", off: 0, length: -1}}
 	entry := func(b []byte, index bool, size, dur uint32) []byte {
 		if index {
 			size |= 1 << 31
@@ -165,10 +165,10 @@ func TestSidx(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := int64(100 + len(data) + 10)
-	if want := []segment{{part{"f", first, 1000}, 0, 3 * time.Second}, {part{"f", first + 1050, 500}, 4 * time.Second, 6 * time.Second}}; !reflect.DeepEqual(segs, want) {
+	if want := []segment{{part{url: "f", off: first, length: 1000}, 0, 3 * time.Second}, {part{url: "f", off: first + 1050, length: 500}, 4 * time.Second, 6 * time.Second}}; !reflect.DeepEqual(segs, want) {
 		t.Errorf("%+v, want %+v", segs, want)
 	}
-	if want := []part{{"f", first + 1000, 50}}; !reflect.DeepEqual(more, want) {
+	if want := []part{{url: "f", off: first + 1000, length: 50}}; !reflect.DeepEqual(more, want) {
 		t.Errorf("%+v", more)
 	}
 	for i := range data {
@@ -340,7 +340,7 @@ func FuzzIndex(f *testing.F) {
 		}
 	}
 	f.Fuzz(func(t *testing.T, head, data []byte) {
-		a := &address{scale: 1000, file: &part{"f", 0, -1}}
+		a := &address{scale: 1000, file: &part{url: "f", off: 0, length: -1}}
 		segs, more, _ := a.sidx(data, 500)
 		for _, p := range more {
 			if p.off < 0 || p.length < 0 {

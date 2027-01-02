@@ -17,7 +17,7 @@ p.Play()
 
 It is a package of its own so that programs that play only files don't carry an HTTP client.
 
-A file is read in parts, as it is played, and can seek if the server gives parts (most do); otherwise it is read once from its start to its end. A live stream can't seek.
+A file is read in parts, as it is played, and can seek if the server gives parts (most do); otherwise it is read once from its start to its end. A live MPEG\-DASH stream can go back as far as its server lets it, see the Player's Window; one of HTTP Live Streaming can't seek.
 
 The picture of an MPEG\-DASH stream changes its quality with the speed of the connection, and where a manifest offers several codecs, one is taken that this computer can decode. Its subtitles, if it isn't live, come into the player's Tracks a moment after it has opened. See media/dash for what is read of both, and for the patents that companies claim on it.
 

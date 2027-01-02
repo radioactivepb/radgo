@@ -30,7 +30,15 @@ The pictures' size changes in the middle of a track then. The track's setup stay
 
 Static and live manifests, several periods, segments by template, timeline or list and files with an index of their own (sidx or WebM's Cues), in fragmented MP4 and WebM. Of live streams the manifest is asked for again as it says, and the server's clock is used.
 
-Not read are streams with DRM (ErrProtected), segments as transport streams, periods in files of their own (XLink) and events. Low\-latency streams play, a few segments behind like others. Where there are several addresses for the same segments, the first is used.
+Not read are streams with DRM (ErrProtected), segments as transport streams, periods in files of their own (XLink) and events. Low\-latency streams play, a few segments behind like others.
+
+Where a manifest names several servers for the same segments (BaseURL), the next one is tried when one fails, and the one that failed is left alone for a while. Where a period has no picture or sound in the codec of the one before, another one is taken, and ReadPacket says so with a \*media.FormatChange.
+
+Subtitles are read apart from the tracks, by Subtitles: WebVTT and TTML (text, not pictures), as files and in MP4.
+
+### Live streams
+
+A live stream begins some segments behind its newest moment, at Begin. Seek can go anywhere in the Window, which is what the server still has.
 
 ### Patents
 
@@ -47,8 +55,10 @@ Experimental: new in 1.5.
 - [type Options](<#Options>)
 - [type Reader](<#Reader>)
   - [func Open(ctx context.Context, rawURL string, opt \*Options) (\*Reader, error)](<#Open>)
+  - [func (r \*Reader) Begin() time.Duration](<#Reader.Begin>)
   - [func (r \*Reader) Close() error](<#Reader.Close>)
   - [func (r \*Reader) Duration() time.Duration](<#Reader.Duration>)
+  - [func (r \*Reader) Interrupt()](<#Reader.Interrupt>)
   - [func (r \*Reader) Live() bool](<#Reader.Live>)
   - [func (r \*Reader) Playing() []Representation](<#Reader.Playing>)
   - [func (r \*Reader) ReadPacket() (media.Packet, error)](<#Reader.ReadPacket>)
@@ -57,6 +67,7 @@ Experimental: new in 1.5.
   - [func (r \*Reader) Speed() int64](<#Reader.Speed>)
   - [func (r \*Reader) Subtitles(ctx context.Context, i int) (\*subtitle.Script, error)](<#Reader.Subtitles>)
   - [func (r \*Reader) Tracks() []media.Track](<#Reader.Tracks>)
+  - [func (r \*Reader) Window() (from, to time.Duration)](<#Reader.Window>)
 - [type Representation](<#Representation>)
 - [type StatusError](<#StatusError>)
   - [func (e \*StatusError) Error() string](<#StatusError.Error>)
@@ -148,7 +159,7 @@ type Options struct {
 <a name="Reader"></a>
 ## type Reader
 
-Reader plays one stream. Tracks, ReadPacket and Seek are for one goroutine at a time; the other methods can be called at any time.
+Reader plays one stream. Tracks, ReadPacket and Seek are for one goroutine at a time; the other methods, such as Interrupt, can be called at any time.
 
 ```go
 type Reader struct {
@@ -222,6 +233,15 @@ func main() {
 </p>
 </details>
 
+<a name="Reader.Begin"></a>
+### func (\*Reader) Begin
+
+```go
+func (r *Reader) Begin() time.Duration
+```
+
+Begin returns the time at which the stream began to play: 0, but for a live one. Its time counts from the oldest moment that the server had when it was opened, or from a day before if it had more.
+
 <a name="Reader.Close"></a>
 ### func (\*Reader) Close
 
@@ -240,6 +260,15 @@ func (r *Reader) Duration() time.Duration
 
 Duration returns how long the stream plays by its manifest, or 0 for a live one.
 
+<a name="Reader.Interrupt"></a>
+### func (\*Reader) Interrupt
+
+```go
+func (r *Reader) Interrupt()
+```
+
+Interrupt makes a ReadPacket that waits for the server return an error that matches media.ErrInterrupted, or else the next one that has to wait, if no Seek comes before it. Nothing is lost: the one after it goes on waiting. So a program can Seek at once in a live stream, whose ReadPacket waits most of the time.
+
 <a name="Reader.Live"></a>
 ### func (\*Reader) Live
 
@@ -247,7 +276,7 @@ Duration returns how long the stream plays by its manifest, or 0 for a live one.
 func (r *Reader) Live() bool
 ```
 
-Live reports whether the stream was a live one when it was opened: it has no Duration and cannot Seek.
+Live reports whether the stream was a live one when it was opened: it has no Duration.
 
 <a name="Reader.Playing"></a>
 ### func (\*Reader) Playing
@@ -266,6 +295,8 @@ func (r *Reader) ReadPacket() (media.Packet, error)
 ```
 
 ReadPacket returns the packet with the earliest time among what comes next of the picture and of the sound, or io.EOF. In a live stream it waits for the server to have more. Its Data stays good.
+
+Where a period has no picture or sound in the format of the one before, as with advertisements, the error is a \*media.FormatChange, which isn't final.
 
 <a name="Reader.Representations"></a>
 ### func (\*Reader) Representations
@@ -327,7 +358,7 @@ audio opus 0x0, 16 kbit/s
 func (r *Reader) Seek(track int, t time.Duration) error
 ```
 
-Seek moves to the last key frame at or before t, and the sound to the same moment. track is not looked at. Live streams cannot seek.
+Seek moves to the last key frame at or before t, and the sound to the same moment. track is not looked at. A t outside of the Window goes to its nearer end. In a live stream the server may have dropped an old moment meanwhile: then it goes on with the oldest that there is.
 
 <a name="Reader.Speed"></a>
 ### func (\*Reader) Speed
@@ -345,7 +376,7 @@ Speed returns how fast the stream arrives, in bits per second, as it was measure
 func (r *Reader) Subtitles(ctx context.Context, i int) (*subtitle.Script, error)
 ```
 
-Subtitles reads all of the subtitles of Representations()[i], which are WebVTT, as files or in MP4, with their times as the Reader's packets have them. A live stream gives what its manifest lists now. TTML subtitles (the codec "stpp") are not read: the error matches ErrUnsupported. It may be called while another goroutine reads packets.
+Subtitles reads all of the subtitles of Representations()[i], which are WebVTT or TTML, as files or in MP4, with their times as the Reader's packets have them. A live stream gives what its manifest lists now. For others, such as TTML whose subtitles are pictures, the error matches ErrUnsupported. It may be called while another goroutine reads packets.
 
 <a name="Reader.Tracks"></a>
 ### func (\*Reader) Tracks
@@ -354,7 +385,16 @@ Subtitles reads all of the subtitles of Representations()[i], which are WebVTT, 
 func (r *Reader) Tracks() []media.Track
 ```
 
-Tracks returns the stream's tracks: the picture and the sound. Do not change the slice.
+Tracks returns the stream's tracks: the picture and the sound, in the formats that they have now; see ReadPacket. Do not change the slice.
+
+<a name="Reader.Window"></a>
+### func (\*Reader) Window
+
+```go
+func (r *Reader) Window() (from, to time.Duration)
+```
+
+Window returns from when to when Seek can go, by the time that packets have. That of a live stream moves on, and ends Options.LiveDelay before its newest moment, where it was opened too; that of another one is its Duration.
 
 <a name="Representation"></a>
 ## type Representation

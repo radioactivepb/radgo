@@ -24,25 +24,28 @@ var (
 )
 
 // ServersOptions configures Servers. The zero value (or nil) is valid.
+//
+// The callbacks are told which server it is about: cfg is its entry in the
+// table that NewServers was given (a copy: do not change it), and root the
+// project's folder, or "" for files outside a project.
 type ServersOptions struct {
 	// OnStatus, if set, is told on the UI goroutine when a server's state
-	// changes, as WorkspaceOptions.OnStatus is. command and root say which
-	// server; root is "" for files outside a project. It is also called
-	// from inside Open, before Open returns.
-	OnStatus func(command, root string, s Status, detail string)
+	// changes, as WorkspaceOptions.OnStatus is. It is also called from
+	// inside Open, before Open returns.
+	OnStatus func(cfg *lsp.ServerConfig, root string, s Status, detail string)
 	// Allow, if set, is asked on the UI goroutine before a server is
 	// started for a project. A server runs code that the project chooses
 	// (build scripts, plugins), so a program that opens files from
 	// strangers should not allow every one. It cannot wait for a dialog:
 	// to ask the user, return false, and when they agree (Root.Confirm)
 	// call Open again with Allow saying true. Nil allows every project.
-	Allow func(command, root string) bool
+	Allow func(cfg *lsp.ServerConfig, root string) bool
 	// Configure, if set, changes a server's options before each start:
 	// InitializationOptions, Settings, ClientName, OnMessage and so on.
 	// Snippets and PullDiagnostics are set already, as the bindings handle
 	// both; clear them to turn them off. Leave OnApplyEdit alone. It runs
 	// off the UI goroutine, and for several servers at once.
-	Configure func(command, root string, opt *lsp.Options)
+	Configure func(cfg *lsp.ServerConfig, root string, opt *lsp.Options)
 }
 
 // Servers runs the language servers of a program from a table: one
@@ -141,7 +144,7 @@ func (s *Servers) Open(ed *widget.CodeEditor, path string, opt *Options) (*Bindi
 	w := s.spaces[key]
 	switch {
 	case w == nil || w.closed: // closed by the program: start anew
-		if s.opt.Allow != nil && !s.opt.Allow(cfg.Command, root) {
+		if s.opt.Allow != nil && !s.opt.Allow(cfg, root) {
 			return nil, ErrNotAllowed
 		}
 		if s.closed { // by Allow
@@ -179,10 +182,10 @@ func (s *Servers) detach(ed *widget.CodeEditor) {
 
 // newSpace makes the workspace of cfg in root; the caller launches it.
 func (s *Servers) newSpace(cfg *lsp.ServerConfig, root string) *Workspace {
-	command, configure := cfg.Command, s.opt.Configure
+	configure := s.opt.Configure
 	wo := &WorkspaceOptions{EditFolders: editFolders(root)}
 	if on := s.opt.OnStatus; on != nil {
-		wo.OnStatus = func(st Status, detail string) { on(command, root, st, detail) }
+		wo.OnStatus = func(st Status, detail string) { on(cfg, root, st, detail) }
 	}
 	var w *Workspace
 	w = newWorkspace(s.r, func(ctx context.Context, o *lsp.Options) (*lsp.Client, error) {
@@ -190,7 +193,7 @@ func (s *Servers) newSpace(cfg *lsp.ServerConfig, root string) *Workspace {
 			shellenv.Reset() // here, as it waits for a shell that is running
 		}
 		if configure != nil {
-			configure(command, root, o)
+			configure(cfg, root, o)
 		}
 		return cfg.Start(ctx, root, o)
 	}, wo)

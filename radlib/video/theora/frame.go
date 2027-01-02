@@ -105,7 +105,7 @@ func (d *Decoder) launch(w *work) {
 	}
 	// Most of the goroutines wait for others, so there can be one frame for
 	// each processor.
-	if most := min(threads, 8); len(d.work) >= most {
+	if most := min(threads, d.atOnce()); len(d.work) >= most {
 		<-d.work[0]
 		d.work = append(d.work[:0], d.work[1:]...)
 	}
@@ -139,15 +139,27 @@ func (w *work) finish() {
 type pools struct {
 	mu       sync.Mutex
 	pictures []*picture
+	keep     int // at most so many
 	packets  []*packet
 }
 
-// maxPictures bounds the pictures that are kept for later frames.
+// maxAtOnce bounds the samples of luma of the frames that are in work at once.
+// A frame can take a few bytes of the stream and 100 MB of memory.
+const maxAtOnce = 1 << 27
+
+// atOnce is how many frames may be in work at once.
+func (d *Decoder) atOnce() int {
+	return max(1, min(8, maxAtOnce/(d.info.codedWidth*d.info.codedHeight)))
+}
+
+// maxPictures bounds the pictures that are kept for later frames: those in
+// work, two that they refer to, and two that are shown.
 const maxPictures = 12
 
 func (d *Decoder) newPicture() *picture {
 	in := &d.info
 	d.pools.mu.Lock()
+	d.pools.keep = min(maxPictures, d.atOnce()+4)
 	free := d.pools.pictures
 	if n := len(free); n > 0 {
 		p := free[n-1]
@@ -208,7 +220,7 @@ func (d *Decoder) retain(f *decoded) {
 func (d *Decoder) release(f *decoded) {
 	d.pools.mu.Lock()
 	defer d.pools.mu.Unlock()
-	if f.users--; f.users == 0 && len(d.pools.pictures) < maxPictures {
+	if f.users--; f.users == 0 && len(d.pools.pictures) < d.pools.keep {
 		d.pools.pictures = append(d.pools.pictures, f.pic)
 	}
 }

@@ -319,3 +319,13 @@ func TestAddConstant(t *testing.T) {
 		}
 	}
 }
+
+// A file of a few bytes can't make many large frames be in work at once.
+func TestAtOnce(t *testing.T) {
+	for _, c := range []struct{ w, h, want int }{{1920, 1088, 8}, {3840, 2160, 8}, {8192, 8192, 2}, {1 << 15, 1 << 15, 1}} {
+		d := Decoder{info: info{codedWidth: c.w, codedHeight: c.h}}
+		if got := d.atOnce(); got != c.want {
+			t.Errorf("%dx%d: %d frames at once, want %d", c.w, c.h, got, c.want)
+		}
+	}
+}

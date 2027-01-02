@@ -86,7 +86,8 @@ type Decoder struct {
 	// limit, for trusted input only.
 	MaxPixels int
 	// Threads is how many goroutines decode. Zero means as many as there are
-	// processors, up to 16; one starts none. The frames are the same with any
+	// processors, up to 16, with fewer frames in work at once beyond 4K; one
+	// starts none. The frames are the same with any
 	// number.
 	Threads int
 

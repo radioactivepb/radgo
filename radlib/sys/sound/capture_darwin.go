@@ -39,6 +39,7 @@ const (
 	propProcesses  = 'p'<<24 | 'r'<<16 | 's'<<8 | '#' // kAudioHardwarePropertyProcessObjectList
 	propProcessPID = 'p'<<24 | 'p'<<16 | 'i'<<8 | 'd' // kAudioProcessPropertyPID
 	propTapFormat  = 't'<<24 | 'f'<<16 | 'm'<<8 | 't' // kAudioTapPropertyFormat
+	propPlaysOn    = 'p'<<24 | 'd'<<16 | 'v'<<8 | '#' // kAudioProcessPropertyDevices
 	propTapSetup   = 't'<<24 | 'd'<<16 | 's'<<8 | 'c' // kAudioTapPropertyDescription
 
 	mutedWhenTapped = 2 // CATapMutedWhenTapped
@@ -104,6 +105,7 @@ func loadTaps() error {
 type captureTargets struct {
 	root   int
 	parent func(pid int) int
+	reused func() bool  // root is the ID of another process by now
 	known  map[int]bool // by process ID: whether it is captured
 }
 
@@ -117,7 +119,7 @@ func (c *captureTargets) update(pids map[uint32]int) []uint32 {
 	for id, pid := range pids {
 		mine, ok := c.known[pid]
 		if !ok {
-			mine = descends(pid, c.root, c.parent)
+			mine = descends(pid, c.root, c.parent) && !c.reused()
 		}
 		known[pid] = mine
 		if mine {
@@ -169,6 +171,29 @@ func captureParent(root int) func(pid int) int {
 	}
 }
 
+// reusedPID returns a function that reports whether pid is another process
+// than the one that runs now. A capture can outlive its program by days,
+// and must not take, and silence, the next one that gets the number.
+func reusedPID(pid int) func() bool {
+	return startedOtherThan(pid, startOf(pid))
+}
+
+func startedOtherThan(pid int, start time.Time) func() bool {
+	return func() bool {
+		now := startOf(pid)
+		return !now.IsZero() && !now.Equal(start)
+	}
+}
+
+// startOf returns when a process was started, or 0 if there is none.
+func startOf(pid int) time.Time {
+	p, err := proc.Find(pid)
+	if err != nil {
+		return time.Time{}
+	}
+	return p.Start
+}
+
 // coalition returns the resource coalition of a process, or 0. The number
 // and the structure are those of XNU's bsd/sys/proc_info_private.h
 // (PROC_PIDCOALITIONINFO, proc_pidcoalitioninfo).
@@ -211,6 +236,41 @@ func audioProcesses(known map[uint32]int) (map[uint32]int, error) {
 	return out, nil
 }
 
+// tapGain returns what the samples of a tap have to be multiplied with,
+// given the channels of the devices the program plays on. The mixdown to
+// stereo is a mean over the pairs of channels: a program that plays stereo
+// on an interface with eight outputs comes at a quarter of its level
+// (measured with 2, 16 and 64 channels on macOS 15 and 26). When it plays
+// on several devices, the least is taken, so that nothing gets louder than
+// it was. 0 means that it plays nowhere now.
+func tapGain(channels []int) float32 {
+	gain := float32(0)
+	for _, n := range channels {
+		if n > 0 && (gain == 0 || float32(n)/2 < gain) {
+			gain = float32(n) / 2
+		}
+	}
+	if gain == 0 {
+		return 0
+	}
+	return max(1, gain)
+}
+
+// playsOn returns the channels of the devices that the processes play on.
+func playsOn(objects []uint32) []int {
+	var out []int
+	for _, o := range objects {
+		devices, err := getArray(o, propPlaysOn, scopeOutput, maxDevices)
+		if err != nil {
+			continue // gone just now
+		}
+		for _, d := range devices {
+			out = append(out, outputChannels(d))
+		}
+	}
+	return out
+}
+
 // tapCapture is the capture of one program.
 type tapCapture struct {
 	cfg     config
@@ -233,7 +293,7 @@ func openCapture(ctx context.Context, pid int, c config, out *captureBuffer) (fu
 		return nil, err
 	}
 	b := &tapCapture{cfg: c, out: out, quit: make(chan struct{}), done: make(chan struct{}),
-		targets: captureTargets{root: pid, parent: captureParent(pid)}}
+		targets: captureTargets{root: pid, parent: captureParent(pid), reused: reusedPID(pid)}}
 	_, err := within(ctx, "capturing a program", func() (struct{}, error) { return struct{}{}, b.open() },
 		func(struct{}) { b.run.close() })
 	if err != nil {
@@ -260,7 +320,7 @@ func (b *tapCapture) loop() {
 	defer close(b.done)
 	tick := time.NewTicker(captureLook)
 	defer tick.Stop()
-	var failing time.Time // since when nothing could be opened
+	var bad outage
 	for {
 		var heard chan struct{}
 		if b.run != nil && !b.muted {
@@ -275,31 +335,47 @@ func (b *tapCapture) loop() {
 		case <-heard:
 		case <-tick.C:
 		}
+		var err error
 		if b.run != nil {
-			err := b.look()
-			if err == nil {
+			if err = b.look(); err == nil {
+				bad = outage{}
 				continue
 			}
+			b.run.close()
+			b.run = nil
 			if errors.Is(err, os.ErrPermission) {
-				b.run.close()
 				b.out.fail(err)
 				<-b.quit
 				return
 			}
 			// The sound service was started again, or the format is
 			// another one.
-			b.run.close()
-			b.run = nil
-			failing = time.Now()
 		}
-		if err := b.open(); err == nil {
-			continue
-		} else if time.Since(failing) > captureClose {
+		// A new tap is not yet an end of the outage: it has to last until
+		// it was looked at.
+		if err == nil || !bad.tooLong(time.Now()) {
+			if err = b.open(); err == nil {
+				continue
+			}
+		}
+		if bad.tooLong(time.Now()) {
 			b.out.fail(fmt.Errorf("%w: %w", ErrDeviceLost, err))
 			<-b.quit
 			return
 		}
 	}
+}
+
+// outage is a time in which no tap works. The zero value is none.
+type outage struct{ since time.Time }
+
+// tooLong notes that no tap works now, and reports whether that has gone
+// on for so long that the capture ends.
+func (o *outage) tooLong(now time.Time) bool {
+	if o.since.IsZero() {
+		o.since = now
+	}
+	return now.Sub(o.since) > captureClose
 }
 
 // look brings the tap up to date. An error says that a new one is needed.
@@ -317,6 +393,7 @@ func (b *tapCapture) look() error {
 	}
 	b.pids = pids
 	objects := b.targets.update(pids)
+	b.run.setGain(tapGain(playsOn(objects)))
 	mute := b.muted
 	select {
 	case <-b.run.heard:
@@ -354,6 +431,8 @@ type tapRun struct {
 	raw    *captureBuffer // as the tap gives it
 	heard  chan struct{}  // closed at the first sample that is not silence
 	sound  atomic.Bool    // heard is closed
+	gain   atomic.Uint32  // the bits of a float32, see tapGain
+	scaled []float32      // of record, which is not called twice at once
 	pumped sync.WaitGroup
 }
 
@@ -362,6 +441,8 @@ func openTap(c config, objects []uint32, out *captureBuffer) (_ *tapRun, err err
 	pool := objc.PoolPush()
 	defer objc.PoolPop(pool)
 	r := &tapRun{heard: make(chan struct{})}
+	r.setGain(1)
+	r.setGain(tapGain(playsOn(objects)))
 	defer func() {
 		if err != nil {
 			r.close()
@@ -530,7 +611,23 @@ func (r *tapRun) take(in *audioBufferList) {
 		r.sound.Store(true)
 		close(r.heard)
 	}
+	if gain := math.Float32frombits(r.gain.Load()); gain != 1 {
+		r.scaled = append(r.scaled[:0], s...)
+		for i := range r.scaled {
+			// The program can have gone to a device with fewer channels
+			// since the last look. That must not become a blast.
+			r.scaled[i] = max(-1, min(1, r.scaled[i]*gain))
+		}
+		s = r.scaled
+	}
 	r.raw.writeFloats(s)
+}
+
+// setGain sets a result of tapGain. In a pause the last one stays.
+func (r *tapRun) setGain(v float32) {
+	if v > 0 {
+		r.gain.Store(math.Float32bits(v))
+	}
 }
 
 // close ends the recording and removes the tap. It works on what openTap

@@ -47,6 +47,11 @@ type Shared struct {
 	// with optimal tiling, for transfers in both directions and sampling. It
 	// is in the general layout and belongs to VK_QUEUE_FAMILY_EXTERNAL.
 	Memory [2]VulkanMemory
+	// Buffers, if it isn't nil, takes the place of Memory: each plane is then in
+	// a dma-buf that another driver than Vulkan's has made, also on Linux. It is
+	// an image of the same formats and sizes, which belongs to
+	// VK_QUEUE_FAMILY_FOREIGN_EXT and can only be read.
+	Buffers *[2]DMABuf
 
 	// ID is a number for the memory. Later frames in the same have it too,
 	// but nothing else as long as somebody has the memory.
@@ -62,6 +67,27 @@ type VulkanMemory struct {
 	Type uint32 // memoryTypeIndex
 }
 
+// DMABuf is a plane in memory of a card that the Linux kernel knows.
+type DMABuf struct {
+	FD     int // both planes may have the same
+	Size   uint64
+	Offset uint64
+	Pitch  uint64
+	// Modifier is DRM_FORMAT_MOD_...: how the card has the samples in order.
+	Modifier uint64
+}
+
+// DrawsOn has both names of the card that draws the app's windows on Linux, for
+// decoders that don't use Vulkan: Shared.Card, and the number of its render node
+// (st_rdev). Nil if the driver doesn't say the latter.
+var DrawsOn atomic.Pointer[DrawingCard]
+
+// DrawingCard is a card as Vulkan and as the kernel know it.
+type DrawingCard struct {
+	Card [32]byte
+	Node uint64
+}
+
 // DrawsWith is the Shared.Card of the card that draws the app's windows, if
 // they are drawn on one: a decoder on the same card needs no copies.
 var DrawsWith atomic.Pointer[[32]byte]
@@ -70,6 +96,10 @@ var DrawsWith atomic.Pointer[[32]byte]
 // says that it doesn't decode the video. Some then decode on the processor into
 // its textures, so that these can be tested without a video unit.
 var AnyCard bool
+
+// VideoNodes, if a test has set it, are the devices that VA-API tries on Linux in
+// place of the computer's.
+var VideoNodes []string
 
 // NotKept, if a test has set it, is told why a picture that was to stay on the
 // card goes to ordinary memory. Only the decoders of Windows do so.

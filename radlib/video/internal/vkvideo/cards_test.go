@@ -17,6 +17,7 @@ import (
 	"git.radon.win/radon/radgo/internal/chelper"
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/video"
+	"git.radon.win/radon/radgo/radlib/video/internal/hwpic/hwtest"
 )
 
 // These tests are for computers whose cards decode video. testdata/kit.sh
@@ -24,7 +25,7 @@ import (
 // and no compiler. They open no window.
 
 // cardPaths are the clips that are large enough for every card. The smaller
-// ones of fakePaths are tried too.
+// ones of hwtest.Paths are tried too.
 var cardPaths = []string{
 	"testdata/cards/big-h264.mp4", "testdata/cards/big-mbaff.mp4", "testdata/cards/big-h265.mp4", "testdata/cards/big-h265-10.mp4",
 	"testdata/cards/big-vp9.mp4", "testdata/cards/big-vp9-10.mp4", "testdata/cards/big-av1.mp4", "testdata/cards/big-av1-10.mp4",
@@ -42,9 +43,9 @@ const wrongSum = "99545184"
 // ffmpeg makes of the clips.
 func TestSums(t *testing.T) {
 	var out bytes.Buffer
-	for _, p := range slices.Concat(cardPaths, fakePaths) {
-		c := loadClip(t, p, new(bytes.Buffer))
-		if p == "../h265/testdata/opengop.mp4" && c.sums[13][:8] == wrongSum {
+	for _, p := range slices.Concat(cardPaths, hwtest.Paths) {
+		c := hwtest.Load(t, p, new(bytes.Buffer), follow)
+		if p == "../h265/testdata/opengop.mp4" && c.Sums[13][:8] == wrongSum {
 			b, err := os.ReadFile(sumsPath)
 			if err != nil {
 				t.Fatal(err)
@@ -55,7 +56,7 @@ func TestSums(t *testing.T) {
 			continue
 		}
 		fmt.Fprint(&out, p)
-		for _, s := range c.sums {
+		for _, s := range c.Sums {
 			fmt.Fprint(&out, " ", s[:8])
 		}
 		fmt.Fprintln(&out)
@@ -80,10 +81,10 @@ func cardClips(t *testing.T) []*clip {
 	var clips []*clip
 	for l := range strings.Lines(string(b)) {
 		f := strings.Fields(l)
-		c := loadClip(t, f[0], nil)
-		c.sums = f[1:]
-		if len(c.sums) != len(c.shown) {
-			t.Fatalf("%s: %d sums, %d frames", f[0], len(c.sums), len(c.shown))
+		c := hwtest.Load(t, f[0], nil, follow)
+		c.Sums = f[1:]
+		if len(c.Sums) != len(c.Shown) {
+			t.Fatalf("%s: %d sums, %d frames", f[0], len(c.Sums), len(c.Shown))
 		}
 		clips = append(clips, c)
 	}
@@ -97,10 +98,10 @@ func cards(t *testing.T) []string {
 	d := &Decoder{o: Options{Log: func(s string) { t.Log("driver:", s) }}}
 	defer d.Close()
 	if err := d.start(); err != nil {
-		missing(t, err.Error())
+		hwtest.Missing(t, err.Error())
 	}
 	if !d.vk.GetPhysicalDeviceVideoCapabilitiesKHR.Found() {
-		missing(t, "no driver has VK_KHR_video_queue")
+		hwtest.Missing(t, "no driver has VK_KHR_video_queue")
 	}
 	b := d.b
 	b.Reset()
@@ -144,7 +145,7 @@ func cards(t *testing.T) []string {
 		}
 	}
 	if len(names) == 0 {
-		missing(t, "no card decodes video")
+		hwtest.Missing(t, "no card decodes video")
 	}
 	return names
 }
@@ -183,7 +184,7 @@ func TestCardsFake(t *testing.T) {
 	f := newFake(t)
 	f.use(t, false, "VK_FAKE_CAPS=3")
 	clips := slices.DeleteFunc(cardClips(t), func(c *clip) bool {
-		return c.track.Codec == media.CodecH265 || c.track.Codec == media.CodecAV1 || !slices.ContainsFunc(f.clips, func(o *clip) bool { return o.name == c.name && o.track.Codec == c.track.Codec })
+		return c.Track.Codec == media.CodecH265 || c.Track.Codec == media.CodecAV1 || !slices.ContainsFunc(f.clips, func(o *clip) bool { return o.Name == c.Name && o.Track.Codec == c.Track.Codec })
 	})
 	tryCards(t, cards(t), clips)
 }
@@ -197,11 +198,11 @@ func tryCards(t *testing.T, names []string, clips []*clip) {
 			t.Run(name+"/"+w.name, func(t *testing.T) {
 				good := 0
 				for _, c := range clips {
-					t.Run(string(c.track.Codec)+"/"+c.name, func(t *testing.T) {
+					t.Run(string(c.Track.Codec)+"/"+c.Name, func(t *testing.T) {
 						o := w.o
 						o.Name = name
 						o.Log = func(s string) { fmt.Println("driver:", s) } // it may come after the test
-						d, err := Open(c.track, o)
+						d, err := Open(c.Track, o)
 						if err == nil {
 							defer d.Close()
 							err = compare(t, d, c)
@@ -232,18 +233,18 @@ func compare(t *testing.T, d *Decoder, c *clip) error {
 	var wrong []int
 	take := func(frames []*video.Frame, err error) error {
 		for _, f := range frames {
-			if n < len(c.sums) {
-				if got := frameSum(t, f)[:8]; got != c.sums[n] {
+			if n < len(c.Sums) {
+				if got := hwtest.Sum(t, f)[:8]; got != c.Sums[n] {
 					if len(wrong) == 0 {
-						t.Logf("first mismatch at output %d: got %s, want %s", n, got, c.sums[n])
-						if other := slices.Index(c.sums, got); other >= 0 {
+						t.Logf("first mismatch at output %d: got %s, want %s", n, got, c.Sums[n])
+						if other := slices.Index(c.Sums, got); other >= 0 {
 							t.Logf("matches the checksum of output %d", other)
 						}
 						reportPlanes(t, c, n, f)
 					}
 					wrong = append(wrong, n)
 				}
-				if at := media.ToDuration(c.shown[n].PTS, c.track.Timescale); f.Time != at {
+				if at := media.ToDuration(c.Shown[n].PTS, c.Track.Timescale); f.Time != at {
 					t.Errorf("frame %d has the time %v, not %v", n, f.Time, at)
 				}
 			}
@@ -252,7 +253,7 @@ func compare(t *testing.T, d *Decoder, c *clip) error {
 		}
 		return err
 	}
-	for i, p := range c.packets {
+	for i, p := range c.Packets {
 		if err := take(d.Decode(p)); err != nil {
 			return fmt.Errorf("packet %d: %w", i, err)
 		}
@@ -260,8 +261,8 @@ func compare(t *testing.T, d *Decoder, c *clip) error {
 	if err := take(d.Drain()); err != nil {
 		return err
 	}
-	if n != len(c.sums) {
-		t.Errorf("%d frames, not %d", n, len(c.sums))
+	if n != len(c.Sums) {
+		t.Errorf("%d frames, not %d", n, len(c.Sums))
 	}
 	switch {
 	case len(wrong) == 0:
@@ -279,9 +280,9 @@ func compare(t *testing.T, d *Decoder, c *clip) error {
 func TestCardSpeed(t *testing.T) {
 	for _, name := range cards(t) {
 		for _, path := range cardPaths {
-			c := loadClip(t, path, nil)
+			c := hwtest.Load(t, path, nil, follow)
 			start := time.Now()
-			d, err := Open(c.track, Options{Name: name})
+			d, err := Open(c.Track, Options{Name: name})
 			if err != nil {
 				t.Logf("%s, %s: %v", name, filepath.Base(path), err)
 				continue
@@ -300,7 +301,7 @@ func TestCardSpeed(t *testing.T) {
 			}
 			start = time.Now()
 			for time.Since(start) < 2*time.Second {
-				for _, p := range c.packets {
+				for _, p := range c.Packets {
 					at := time.Now()
 					take(d.Decode(p))
 					calls = append(calls, time.Since(at))

@@ -193,6 +193,7 @@ type Text = utf8g.Text
 const EmojiSelector = 0xFE0F
 const TextSelector = 0xFE0E
 const UnicodeVersion = "18.0.0"
+func Ambiguous(r rune) bool  (experimental)
 func Cluster[T Text](c T) int
 func EmojiModifier(r rune) bool
 func EmojiPresentation(r rune) bool

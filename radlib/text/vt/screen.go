@@ -318,6 +318,7 @@ type Screen struct {
 	// 69 (DECLRMM) lets DECSLRM set them.
 	left, right int
 	leftRight   bool
+	rectExtent  uint8 // DECSACE: see changeRect
 	autowrap    bool
 	insert      bool
 	modes       Modes
@@ -326,6 +327,10 @@ type Screen struct {
 	tabs        []bool // for the widest the grid has been, or more
 	noTabs      bool   // TBC 3 cleared them all: a wider grid gets none
 	lastRune    rune
+	lastDrawn   bool // it came from the line drawing character set
+	repeating   bool // repeat prints lastRune
+	// ambiguousWide: see SetAmbiguousWide.
+	ambiguousWide bool
 	// Grapheme cluster segmentation of the text being printed: the state
 	// after the last character, and what the cell it went to then held.
 	// When the cell before the cursor holds something else (the cursor
@@ -416,7 +421,7 @@ func (s *Screen) reset() {
 	s.repaintStop()
 	s.cur = cursor{}
 	s.top, s.bot = 0, s.rows-1
-	s.leftRight = false
+	s.leftRight, s.rectExtent = false, 0
 	s.resetColumns()
 	s.autowrap = true
 	s.insert = false
@@ -465,7 +470,7 @@ func (s *Screen) softReset() {
 	s.modes.AppCursor = false
 	s.modes.AppKeypad = false
 	s.top, s.bot = 0, s.rows-1
-	s.leftRight = false
+	s.leftRight, s.rectExtent = false, 0
 	s.resetColumns()
 	s.cur.style = Style{}
 	s.cur.charset = [4]charset{}

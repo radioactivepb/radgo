@@ -257,6 +257,9 @@ type decoder struct {
 	fault         error    // the first one that did not end the decoding
 	order         []packet
 	parts         []part
+	tileComps     scratch[tileComp]
+	resolutions   scratch[resolution]
+	precincts     scratch[precinct]
 }
 
 // component is what the header says about one, A.5.1.
@@ -382,6 +385,7 @@ func (d *decoder) decode(data []byte) {
 		d.note(d.tail)
 		d.note(&failure{ErrFormat, fmt.Sprintf("%d of %d tiles are missing", n, d.cols*d.rows)})
 	}
+	d.foresee()
 	d.allocate()
 	order := make([]int, 0, len(d.tiles))
 	for i := range d.tiles {

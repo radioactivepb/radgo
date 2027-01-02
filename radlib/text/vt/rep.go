@@ -5,6 +5,7 @@ import (
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
+	uw "git.radon.win/radon/radgo/radlib/unicode/width"
 )
 
 // REP (CSI Ps b) prints the last character again, up to 65,535 times for
@@ -30,6 +31,8 @@ func (s *Screen) repState() repState {
 
 // repeat is n calls of print(s.lastRune).
 func (s *Screen) repeat(n int) {
+	s.repeating = true
+	defer func() { s.repeating = false }()
 	if !fastPath { // the tests compare the two
 		for ; n > 0; n-- {
 			s.print(s.lastRune)
@@ -263,6 +266,9 @@ func (s *Screen) printRow(n int) int {
 	if r >= 0x7f || gb != segment.GraphemePlain {
 		if r >= 0x7f {
 			w = s.width(r)
+			if s.ambiguousWide && s.lastDrawn {
+				w = min(w, uw.Rune(r)) // as print has it
+			}
 		}
 		// After a move of the cursor, print starts the state afresh.
 		if x := s.prevCell(); x < 0 || s.buf.lines[s.cur.y][x].Rune != s.lastCell {

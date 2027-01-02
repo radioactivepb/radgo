@@ -26,15 +26,17 @@ for ev := range events {
 }
 ```
 
-Options picks the interfaces and address families, or a custom net.PacketConn (for tests). The Responder, Browse and ResolveService share UDP port 5353 with other mDNS software on the host (SO\_REUSEADDR/SO\_REUSEPORT). Network input is treated as hostile: messages, records, TXT strings, addresses and browsed instances are counted and bounded.
+Options picks the interfaces and address families, or a custom net.PacketConn (for tests). The Responder, Browse and ResolveService share UDP port 5353 with other mDNS software on the host (SO\_REUSEADDR/SO\_REUSEPORT) and send on every interface. Network input is treated as hostile: messages, records, TXT strings, addresses and browsed instances are counted and bounded.
+
+Windows: Browse and ResolveService ask through the system's own mDNS service (Windows 10 1809 and later), which the firewall lets through without a rule or a question to the user. They use sockets when that service doesn't work, when Options.Network or Options.PacketConn is set, and for an instance with a dot in its name that the service finds no address for. The Responder and Resolve always use sockets. Until there is a firewall rule for the program, other computers can't ask a Responder; Windows offers to make one when a program first listens.
 
 Unicast replies (RFC 6762 11): a query that asks for one (the QU bit) or comes from a port other than 5353 (a legacy one\-shot querier) gets a unicast reply only when its source is on a local link: loopback, link\-local, or inside an address prefix of the responder's interfaces (any of them: the receiving interface of a datagram is not known). Otherwise a QU query is answered by multicast and a legacy query is dropped. With Options.PacketConn the only prefix is that of the conn's local address, when it is one of the host's addresses. Replies to legacy queries repeat the ID and question, have TTLs of at most 10 seconds and fit 512 bytes (TC set when records were left out). Messages are split to fit a 1500\-byte MTU, a Browse query's known answers over several messages with the TC bit (RFC 6762 7.2), and the sockets send with TTL (hop limit) 255. Answers received are not checked for an on\-link source.
 
-Not supported yet: service subtypes, conflict detection after a service or host name is announced, and sending multicast on each of several selected interfaces (with more than one, it leaves through the interface the operating system picks).
+Not supported yet: service subtypes, and conflict detection after a service or host name is announced.
 
 ### Status
 
-Experimental: one of the WebRTC building blocks, parked before the stack was finished (there is no SCTP or peer connection yet), so the API may change when it is. DNS\-SD is new in 0.3 and tested only against itself on an in\-memory link, not yet against another mDNS implementation (Avahi, Bonjour) or on a real network. Multicast sockets work on Linux, the BSDs and macOS (on macOS a round trip has passed on a real Mac; GitHub's Macs block multicast); on Windows, joining the group is not implemented, so only Options.PacketConn works there.
+Experimental: one of the WebRTC building blocks, parked before the stack was finished (there is no SCTP or peer connection yet), so the API may change when it is. Multicast sockets work on Linux, the BSDs, macOS (on a real Mac; GitHub's Macs block multicast) and Windows. On Windows, Browse and ResolveService have been tested with a service on another (virtual) computer, with the firewall on.
 
 <details><summary>Example</summary>
 <p>
@@ -248,15 +250,13 @@ Options configures a Responder made by NewResponderWith, Browse and ResolveServi
 ```go
 type Options struct {
     // Interfaces limits multicast to these interfaces: the sockets join
-    // the mDNS group only on them, and when there is exactly one, the
-    // package also sends its multicast through it. With several, sent
-    // multicast leaves through the interface the operating system picks
-    // for the group. Nil means every interface that is up and
-    // multicast-capable.
+    // the mDNS group only on them, and multicast is sent through each of
+    // them. Nil means every interface that is up and multicast-capable.
     Interfaces []net.Interface
 
     // Network is "udp4" for IPv4 only, "udp6" for IPv6 only, or "" for
-    // both.
+    // both. On Windows, one of the first two also makes Browse and
+    // ResolveService use sockets instead of the system's mDNS service.
     Network string
 
     // PacketConn, when set, is used for all sending and receiving instead

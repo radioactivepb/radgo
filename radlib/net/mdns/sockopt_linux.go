@@ -80,3 +80,7 @@ func setHopLimits(c *net.UDPConn, v6 bool) {
 		syscall.SetsockoptInt(int(fd), syscall.IPPROTO_IP, syscall.IP_MULTICAST_TTL, 255)
 	})
 }
+
+// tooLong reports whether a read failed because of a datagram longer than
+// the buffer: here such reads succeed.
+func tooLong(err error) bool { return false }

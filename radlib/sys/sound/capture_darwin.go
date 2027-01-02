@@ -46,6 +46,8 @@ const (
 
 	errPermission osStatus = '!'<<24 | 'h'<<16 | 'o'<<8 | 'g' // kAudioDevicePermissionsError
 
+	errObject osStatus = '!'<<24 | 'o'<<16 | 'b'<<8 | 'j' // kAudioHardwareBadObjectError
+
 	flagNonInterleaved = 1 << 5 // kAudioFormatFlagIsNonInterleaved
 
 	maxProcesses = 4096
@@ -54,6 +56,8 @@ const (
 	// process is there from its first use of Core Audio, which most
 	// programs make well before they play.
 	captureLook = 100 * time.Millisecond
+	// captureAppear bounds the wait for a new tap to be known.
+	captureAppear = 2 * time.Second
 	// captureClose bounds the wait for Core Audio to end a Capture.
 	captureClose = 5 * time.Second
 )
@@ -457,7 +461,11 @@ func openTap(c config, objects []uint32, out *captureBuffer) (_ *tapRun, err err
 	if err := call("tapping the program", taps.createTap, frame().Int(uintptr(r.desc)).Ptr(unsafe.Pointer(&r.tap))); err != nil {
 		return nil, err
 	}
-	if r.rate, err = r.format(); err != nil {
+	err = appeared(captureAppear, func() (err error) {
+		r.rate, err = r.format()
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 	uid := r.desc.Send("UUID").Send("UUIDString")
@@ -514,6 +522,17 @@ func openTap(c config, objects []uint32, out *captureBuffer) (_ *tapRun, err err
 		return nil, err
 	}
 	return r, nil
+}
+
+// appeared calls read until it knows the object it reads. Core Audio can
+// return the ID of a new tap a moment before the tap is there, as seen once in
+// about a thousand captures on macOS 15.
+func appeared(most time.Duration, read func() error) error {
+	for end := time.Now().Add(most); ; time.Sleep(5 * time.Millisecond) {
+		if err := read(); !errors.Is(err, errObject) || time.Now().After(end) {
+			return err
+		}
+	}
 }
 
 // convertTap gives the sound of raw in the format of c.

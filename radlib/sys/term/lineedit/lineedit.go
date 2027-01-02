@@ -90,8 +90,9 @@ type Options struct {
 	// waits until the size has not changed for 0.3 seconds. The cursor is
 	// hidden in the meantime. It needs a terminal that answers a question
 	// for its size ("CSI 18 t"), as most do; on others the editor waits as
-	// without it. Where the window grows very fast a copy of the prompt's
-	// first rows may stay behind above it, in rare cases.
+	// without it, and also in Apple's Terminal, which would keep copies of
+	// the prompt in its scrollback. Where the window grows very fast a copy
+	// of the prompt's first rows may stay behind above it, in rare cases.
 	//
 	// Experimental: new in 1.4.
 	LiveResize bool

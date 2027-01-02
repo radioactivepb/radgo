@@ -529,3 +529,15 @@ func TestCaptionWindowDefinedAgain(t *testing.T) {
 		t.Errorf("the text is no longer centred: %q", screens[1].Cues[0].Text)
 	}
 }
+
+// A hidden window shows again when it is defined as a visible one, though the
+// definition is the one it had.
+func TestCaptionWindowDefinedVisible(t *testing.T) {
+	define := []byte{0x98, 0x38, 0x46, 0x69, 0x71, 0x1f, 0x09}
+	screens := shown(t, media.CodecMPEG2,
+		service1(slices.Concat(define, []byte("Hi\x03"))),
+		service1([]byte{0x8a, 0x01}),
+		service1(define),
+	)
+	check(t, "service 1", of(screens, subtitle.CaptionService(1)), []string{"Hi", "-", "Hi"})
+}

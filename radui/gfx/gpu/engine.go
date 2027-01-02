@@ -274,6 +274,11 @@ func (s *surface) Ready(size image.Point) (bool, error) {
 	}
 	s.hdrChange(size)
 	p, err := s.chain.Next(size)
+	if p == nil && err == nil && s.hdr.wide && s.hdr.chain.Headroom() == 0 {
+		// There can be no wide pictures after all.
+		s.hdrChange(size)
+		p, err = s.chain.Next(size)
+	}
 	return p != nil, s.problem(err)
 }
 
@@ -443,6 +448,7 @@ func (s *surface) Close() {
 	}
 	s.freeBorder()
 	s.freeEncoded()
+	s.hdr.stopTimer()
 	d := s.display
 	delete(d.surfaces, s)
 	if len(d.surfaces) == 0 {

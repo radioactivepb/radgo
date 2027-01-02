@@ -3,12 +3,14 @@
 package present
 
 import (
+	"errors"
 	"image"
 	"math"
 	"slices"
 	"testing"
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/vulkan"
 )
 
 // colored gives the fixture's compositor color-management-v1, but for the
@@ -253,5 +255,51 @@ func TestWideRefused(t *testing.T) {
 	f.chain.SetWide(false)
 	if p := f.get(size); p.Texture.Texture.Format() != device.BGRA8 {
 		t.Error("a wide picture")
+	}
+}
+
+// fullCard has no memory for wide pictures.
+type fullCard struct{ *fakeCard }
+
+func (c fullCard) NewShared(f device.Format, w, h int, mods []uint64) (*vulkan.Shared, error) {
+	if f == device.RGBA16F {
+		return nil, errors.New("no memory")
+	}
+	return c.fakeCard.NewShared(f, w, h, mods)
+}
+
+func TestWideNoMemory(t *testing.T) {
+	f := newFixture(t, true, false, colored())
+	f.feedback(f.chain, wideTable, wantTranche{11, []uint16{0, 1, 2, 3}})
+	size := image.Pt(30, 20)
+	f.commit(f.get(size))
+	f.chain.card = fullCard{f.card}
+	f.chain.SetWide(true)
+	if p, err := f.chain.Next(size); p != nil || err != nil {
+		t.Fatalf("Next = %v, %v", p, err)
+	}
+	f.headroom(0)
+	f.chain.SetWide(false)
+	f.commit(f.get(size))
+}
+
+// The screen goes to another light and back before there is a description for
+// that.
+func TestWideAndBack(t *testing.T) {
+	f := newFixture(t, true, false, colored())
+	f.feedback(f.chain, wideTable, wantTranche{11, []uint16{0, 1, 2, 3}})
+	f.headroom(1)
+	f.screen(200, 800, 0)
+	f.event(f.chain.color.making.ID(), 1, numbers(2))
+	f.headroom(4)
+	f.event(f.chain.color.feedback.ID(), 0, numbers(3))
+	f.screen(100, 1000, 0)
+	other := f.chain.color.making.ID()
+	f.event(f.chain.color.feedback.ID(), 0, numbers(4))
+	f.screen(200, 800, 0)
+	f.event(other, 1, numbers(3))
+	f.headroom(4)
+	if f.chain.color.making != nil || f.count(other, 0) != 1 {
+		t.Error("the other description stays")
 	}
 }

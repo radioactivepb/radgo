@@ -75,8 +75,8 @@ func TestX11MonitorE2E(t *testing.T) {
 			}
 		}
 	}
-	// pacing presents a frame and checks that the window is paced at
-	// hz.
+	// pacing presents a frame after a rest and checks that the window is
+	// paced at hz.
 	pacing := func(hz float64) {
 		t.Helper()
 		want := time.Duration(math.Round(float64(time.Second) / hz))
@@ -85,6 +85,7 @@ func TestX11MonitorE2E(t *testing.T) {
 		}
 		waitUntil("frame ready", func() bool { return !w.FramePending() })
 		w.Framebuffer().Clear(gfx.RGB(0, 128, 0))
+		ww.beat = time.Time{}
 		before := time.Now()
 		if err := w.Present(); err != nil {
 			t.Fatal(err)

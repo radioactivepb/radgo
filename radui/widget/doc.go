@@ -350,6 +350,19 @@
 // click on a header, filters them, and keeps the selection on them. Status
 // of both: tested offscreen only.
 //
+// # Code editing
+//
+// CodeEditor can have several cursors, and typing, deleting and pasting work
+// at all of them: Primary+D adds the next match of the selection,
+// Primary+Shift+L all of them, Alt+click places one and Shift+Alt+drag
+// selects a column (see ExampleCodeEditor_SelectAllMatches).
+//
+// CodeEditor, TextArea and RichEditor know whether their text is saved:
+// MarkSaved marks it, Modified tells, also after undo and redo, and
+// WatchModified reports each change of the answer (see
+// ExampleCodeEditor_MarkSaved). DocumentController.SetEditor does the saving
+// questions and the window title from this. Status of both: Experimental.
+//
 // # Rich text editing
 //
 // RichEditor edits styled text for a mail or chat composer: bold, italic,

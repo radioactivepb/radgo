@@ -1105,6 +1105,17 @@ func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group boo
 			frames[i] = d
 		}
 	}
+	// A packet must not keep a large element alive of which it is a small part:
+	// who counts what packets take sees only their data.
+	kept := int64(0)
+	for _, f := range frames {
+		kept += int64(len(f))
+	}
+	if rd.blockSize > 2*kept+4096 {
+		for i, f := range frames {
+			frames[i] = bytes.Clone(f)
+		}
+	}
 	ts := (rd.clusterTS + rel) * rd.mult
 	defDur := int64(0)
 	if ti.defaultDur > 0 {

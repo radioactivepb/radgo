@@ -1,7 +1,8 @@
 package theora
 
-// What a packet says of a frame is read by the call that brings it, as nothing
-// of that needs the frames before. The samples are made later, see frame.go.
+// What a packet says of a frame needs nothing of the frames before. Its first
+// bytes are read by the call that brings it, and the rest on another goroutine,
+// as the samples are made, see frame.go.
 
 // The reference of a block, which also says how it is predicted. DC
 // coefficients are predicted from blocks of the same reference.
@@ -47,8 +48,10 @@ type packet struct {
 	factors [3][2][3]*[64]uint16
 	planes  [3]planePacket
 
-	modes  []uint8  // of macroblocks, in the order of the stream
-	tokens []uint32 // see readTokens
+	data   []byte    // a copy of it
+	rest   bitReader // what comes after its first bytes
+	modes  []uint8   // of macroblocks, in the order of the stream
+	tokens []uint32  // see readTokens
 }
 
 // planePacket has an entry for each block, by its number.
@@ -77,9 +80,11 @@ func newPacket(l *layout) *packet {
 	return p
 }
 
-// read reads the packet of a frame.
-func (p *packet) read(data []byte, haveKey bool) error {
-	r := newBitReader(data)
+// begin reads the first bytes of the packet of a frame, which alone can be
+// wrong in a way that gives no frame.
+func (p *packet) begin(data []byte, haveKey bool) error {
+	p.data = append(p.data[:0], data...)
+	r := newBitReader(p.data)
 	r.bit() // a header would have a one
 	p.key = r.bit() == 0
 	p.damaged = false
@@ -103,6 +108,13 @@ func (p *packet) read(data []byte, haveKey bool) error {
 			}
 		}
 	}
+	p.rest = r
+	return nil
+}
+
+// read reads the rest of the packet.
+func (p *packet) read() {
+	r := p.rest
 	if p.key {
 		for i := range p.planes {
 			pl := &p.planes[i]
@@ -121,7 +133,6 @@ func (p *packet) read(data []byte, haveKey bool) error {
 	if r.ended() {
 		p.damaged = true
 	}
-	return nil
 }
 
 // runs reads a list of bits that says how often each is repeated (7.2).

@@ -329,3 +329,30 @@ func TestAtOnce(t *testing.T) {
 		}
 	}
 }
+
+// The packet's memory may be used again after Push.
+func TestPacketMemory(t *testing.T) {
+	s := clip(t, "420.ogv")
+	want, _ := decodeAll(t, s.decoder(t, 1), s.packets)
+	d := s.decoder(t, 4)
+	var got []string
+	use := func(frames []*Frame, err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range frames {
+			got = append(got, sum(f))
+			f.Release()
+		}
+	}
+	var buf []byte
+	for _, p := range s.packets {
+		buf = append(buf[:0], p...)
+		use(d.Push(buf, 0))
+		clear(buf)
+	}
+	use(d.Drain())
+	if !slices.Equal(got, want) {
+		t.Error("wrong frames after the packets were changed")
+	}
+}

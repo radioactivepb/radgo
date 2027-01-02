@@ -6,8 +6,8 @@ import (
 	"git.radon.win/radon/radgo/radlib/video/internal/codec"
 )
 
-// The call that brings a packet reads it. With more than one thread the samples
-// are made on other goroutines, one for each plane. They need rows of the
+// With more than one thread a packet is read on a goroutine of its own, and then
+// the samples are made on others, one for each plane. They need rows of the
 // frames before, which may still be in work themselves, and wait for those.
 
 // picture is the memory of a frame: Y, U and V in whole macroblocks.
@@ -64,13 +64,13 @@ func (d *Decoder) decode(data []byte, tag int64) error {
 		d.layout = newLayout(&d.info)
 	}
 	p := d.newPacket()
-	if err := p.read(data, d.golden != nil); err != nil {
+	if err := p.begin(data, d.golden != nil); err != nil {
 		d.putPacket(p)
 		return err
 	}
 	out := &decoded{done: make(chan struct{}), job: codec.NewJob(), users: 1, pic: d.newPicture()}
 	in := &d.info
-	out.frame = Frame{Width: in.width, Height: in.height, Color: in.color(), Key: p.key, Damaged: p.damaged}
+	out.frame = Frame{Width: in.width, Height: in.height, Color: in.color(), Key: p.key}
 	out.frame.RenderWidth, out.frame.RenderHeight = in.renderSize()
 	out.frame.SubsamplingX, out.frame.SubsamplingY = in.subsampling()
 	w := &work{d: d, out: out, packet: p}
@@ -97,6 +97,7 @@ func (d *Decoder) output(f *decoded, tag int64, repeat bool) {
 func (d *Decoder) launch(w *work) {
 	threads := d.threads()
 	if threads == 1 {
+		w.read()
 		for i := range 3 {
 			w.out.job.Run(func() { w.plane(i) })
 		}
@@ -110,18 +111,27 @@ func (d *Decoder) launch(w *work) {
 		d.work = append(d.work[:0], d.work[1:]...)
 	}
 	d.work = append(d.work, w.out.done)
-	var planes sync.WaitGroup
-	planes.Add(3)
-	for i := range 3 {
-		go func() {
-			defer planes.Done()
-			w.out.job.Run(func() { w.plane(i) })
-		}()
-	}
 	go func() {
+		w.read()
+		var planes sync.WaitGroup
+		for i := range 3 {
+			planes.Add(1)
+			go func() {
+				defer planes.Done()
+				w.out.job.Run(func() { w.plane(i) })
+			}()
+		}
 		planes.Wait()
 		w.finish()
 	}()
+}
+
+// read reads the packet, which says whether the frame is damaged.
+func (w *work) read() {
+	w.out.job.Run(func() {
+		w.packet.read()
+		w.out.frame.Damaged = w.packet.damaged
+	})
 }
 
 func (w *work) finish() {

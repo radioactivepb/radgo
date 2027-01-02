@@ -33,7 +33,7 @@ A packet that ends too early, or whose lists of blocks don't fit the frame, is d
 
 ### Speed
 
-The decoder works on several frames at once, and on the three planes of each. It uses AVX2 or NEON where there is one; the build tag purego leaves that out. One core of a 2.1 GHz Xeon decodes 170 frames of 1920x1080 in a second, four of them 390, at 12 Mbit/s.
+The decoder works on several frames at once, and on the three planes of each. It uses AVX2 or NEON where there is one; the build tag purego leaves that out. One core of a 2.1 GHz Xeon decodes 170 frames of 1920x1080 in a second, four of them 620, at 12 Mbit/s.
 
 ### Exactness
 
@@ -188,7 +188,7 @@ Drain waits for the frames that are left and returns them.
 func (d *Decoder) Push(data []byte, tag int64) ([]*Frame, error)
 ```
 
-Push decodes a packet. Each gives one frame, but header packets give none. An empty packet repeats the frame before it.
+Push decodes a packet. Each gives one frame, but header packets give none. An empty packet repeats the frame before it. data may be changed after the call.
 
 Push doesn't wait for the frame. While that is still in work, on other goroutines, it returns those of earlier calls that are ready, in their order. Call Drain at the end.
 

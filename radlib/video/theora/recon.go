@@ -25,6 +25,9 @@ func (r *reader) next(zz int) uint32 {
 
 // plane makes the samples of a plane.
 func (w *work) plane(i int) {
+	if w.out.job.Failed() {
+		return // the packet wasn't read
+	}
 	p := w.packet
 	c := &planeWork{work: w, index: i, layout: &p.layout.planes[i], packet: &p.planes[i], out: &w.out.pic.planes[i]}
 	for ref, f := range w.refs {

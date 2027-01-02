@@ -133,8 +133,9 @@ func (s *surface) hdrChange(size image.Point) {
 	if h.due.Swap(false) {
 		h.stopTimer()
 	}
-	h.asked = false                          // this is the frame, even if nothing is to change any more
-	if h.wide && s.newEncoded(size) != nil { // the window has become larger
+	h.asked = false // this is the frame, even if nothing is to change any more
+	encoded := h.chain != nil && h.chain.Encoding().Output != device.AsIs
+	if h.wide && encoded && s.newEncoded(size) != nil { // the window has become larger
 		h.refused, h.full = true, true
 	}
 	wide, headroom, change := s.hdrNext()
@@ -143,7 +144,7 @@ func (s *surface) hdrChange(size image.Point) {
 	}
 	now := time.Now()
 	switch {
-	case wide && !h.wide && h.chain.Encoding().Output != device.AsIs:
+	case wide && !h.wide && encoded:
 		if err := s.newEncoded(size); err != nil {
 			h.refused = true // the film looks as on any screen
 			return

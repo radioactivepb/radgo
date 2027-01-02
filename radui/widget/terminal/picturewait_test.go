@@ -25,7 +25,7 @@ func TestPictureWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	pic := "\x1b_Ga=T,C=1,f=100,q=2;" + base64.StdEncoding.EncodeToString(b.Bytes()) + "\x1b\\"
-	o, h := newOutputH(t, &Options{Pictures: PicturesShown}, 600, 300)
+	o, h := newOutputH(t, nil, 600, 300)
 	var want []string
 	for i := range 3 {
 		fmt.Fprintf(o, "%sline %d", pic, i)
@@ -66,7 +66,7 @@ func TestClearWhilePictureWaits(t *testing.T) {
 		t.Fatal(err)
 	}
 	pic := "\x1b_Ga=T,C=1,f=100,q=2;" + base64.StdEncoding.EncodeToString(b.Bytes()) + "\x1b\\"
-	o, h := newOutputH(t, &Options{Pictures: PicturesShown}, 600, 300)
+	o, h := newOutputH(t, nil, 600, 300)
 	o.WriteString("before\n")
 	o.c.write([]byte(pic + "meanwhile"))
 	if !o.c.scr.Waiting() {

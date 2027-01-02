@@ -162,3 +162,28 @@ func TestDesk(t *testing.T) {
 		}
 	}
 }
+
+// Shift+Tab goes through every window of a desk and out of it again,
+// though each one comes to the front as the focus enters it.
+func TestDeskTabOrder(t *testing.T) {
+	desk := widget.NewDesk()
+	h := widgettest.New(t, widget.Column(widget.NewButton("outside", nil), desk), &widgettest.Options{Width: 800, Height: 600})
+	for _, n := range []string{"A", "B", "C"} {
+		desk.Open(n, widget.Column(widget.NewButton("in"+n, nil)))
+		h.Frame()
+	}
+	for _, mods := range []window.Mods{0, window.ModShift} {
+		stops := len(h.Root().FocusOrder())
+		seen := map[string]bool{}
+		for range stops {
+			h.Press(window.KeyTab, mods)
+			h.Frame()
+			seen[h.Focused().Name()] = true
+		}
+		for _, n := range []string{"outside", "A", "inA", "B", "inB", "C", "inC"} {
+			if !seen[n] {
+				t.Errorf("Tab with modifiers %v does not reach %s in %d steps", mods, n, stops)
+			}
+		}
+	}
+}

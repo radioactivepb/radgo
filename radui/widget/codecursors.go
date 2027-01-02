@@ -781,13 +781,14 @@ func (c *CodeEditor) isWord(a, b int) bool {
 }
 
 // AddCursorAbove adds a caret on the line above each cursor, in its
-// column, as Ctrl+Alt+Up (Command+Option+Up on macOS) does.
+// column, as Ctrl+Alt+Up (Command+Option+Up on macOS) and Shift+Alt+Up do.
 //
 // Experimental: new in 1.4.
 func (c *CodeEditor) AddCursorAbove() { c.addCursorLine(-1) }
 
 // AddCursorBelow adds a caret on the line below each cursor, in its
-// column, as Ctrl+Alt+Down (Command+Option+Down on macOS) does.
+// column, as Ctrl+Alt+Down (Command+Option+Down on macOS) and
+// Shift+Alt+Down do.
 //
 // Experimental: new in 1.4.
 func (c *CodeEditor) AddCursorBelow() { c.addCursorLine(1) }
@@ -895,9 +896,11 @@ func (c *CodeEditor) lateKey(e *KeyEvent) bool {
 		f = func() { c.SelectNextMatch() }
 	case e.Shortcut(window.ModPrimary|window.ModShift, window.KeyL):
 		f = func() { c.SelectAllMatches() }
-	case e.Shortcut(window.ModPrimary|window.ModAlt, window.KeyUp):
+	case e.Shortcut(window.ModPrimary|window.ModAlt, window.KeyUp),
+		e.Shortcut(window.ModShift|window.ModAlt, window.KeyUp):
 		f = c.AddCursorAbove
-	case e.Shortcut(window.ModPrimary|window.ModAlt, window.KeyDown):
+	case e.Shortcut(window.ModPrimary|window.ModAlt, window.KeyDown),
+		e.Shortcut(window.ModShift|window.ModAlt, window.KeyDown):
 		f = c.AddCursorBelow
 	default:
 		return false

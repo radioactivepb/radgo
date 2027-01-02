@@ -94,8 +94,8 @@ func (s *own) drain() ([]*video.Frame, error) {
 	var out []*video.Frame
 	var errs error
 	for {
-		// An error comes alone, after the frames before it and before those
-		// that follow the damaged packet.
+		// After an error there may be more: some decoders give it alone, before
+		// the frames that follow the damaged packet.
 		fs, err := s.d.drain()
 		if out = append(out, s.finish(fs)...); err == nil && len(fs) == 0 {
 			break

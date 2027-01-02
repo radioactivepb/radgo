@@ -38,6 +38,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"git.radon.win/radon/radgo/internal/intlplain"
 	"git.radon.win/radon/radgo/radlib/intl/internal/cldrdata"
 	"git.radon.win/radon/radgo/radlib/intl/internal/icuhook"
 	"git.radon.win/radon/radgo/radlib/intl/locale"
@@ -131,6 +132,7 @@ type item struct {
 
 // Formatter formats instants with fixed options.
 type Formatter struct {
+	zones     *cldrdata.Store // nil without names of time zones
 	loc, zloc string
 	region    string // target region for zone names
 	pattern   string
@@ -189,6 +191,19 @@ func hcFromChar(c byte) hourCycle {
 
 // New returns a Formatter for a BCP 47 locale tag.
 func New(tag string, o Options) (*Formatter, error) {
+	return newFormatter(tag, o, zoneData)
+}
+
+func init() {
+	intlplain.Date = func(tag string, opts any) (any, error) {
+		return newFormatter(tag, opts.(Options), nil)
+	}
+}
+
+// newFormatter is New with the names of time zones. Only New refers to
+// zoneData, so that the linker can leave that out (see internal/intlplain);
+// without it, a format that has the name of a zone is an error.
+func newFormatter(tag string, o Options, zones *cldrdata.Store) (*Formatter, error) {
 	t, err := locale.Parse(tag)
 	if err != nil {
 		return nil, err
@@ -196,13 +211,18 @@ func New(tag string, o Options) (*Formatter, error) {
 	if err := checkOptions(&o); err != nil {
 		return nil, err
 	}
-	f := &Formatter{}
+	if zones == nil && (o.TimeZoneName != "" || o.TimeStyle == "full" || o.TimeStyle == "long") {
+		return nil, errors.New("datetime: no names of time zones here")
+	}
+	f := &Formatter{zones: zones}
 	t, ok := calData.Fallback(t)
 	if !ok {
 		tag = cldrdata.DefaultLocale
 	}
 	f.loc = calData.Resolve(t)
-	f.zloc = zoneData.Resolve(t)
+	if zones != nil {
+		f.zloc = zones.Resolve(t)
+	}
 	f.region = t.Region
 	if f.region == "" {
 		if m, err := t.Maximize(); err == nil {

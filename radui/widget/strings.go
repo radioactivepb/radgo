@@ -24,7 +24,8 @@ import (
 // FindReplaced, TasksRunning, SaturationBrightnessValue) are ICU
 // MessageFormat patterns, formatted by intl/message in the Root's
 // locale, so they can choose plural forms and show numbers in the
-// locale's digits; each names its arguments. A pattern that does not
+// locale's digits; each names its arguments. They hold no dates, amounts
+// of money or units, so a pattern can't either. A pattern that does not
 // parse or format falls back to English.
 //
 // Labels an app passes in (a Dialog button, a Toast action, a
@@ -50,6 +51,14 @@ type Strings struct {
 	Minimize string // "Minimize"
 	Maximize string // "Maximize"
 	Restore  string // "Restore"
+
+	// What a screen reader is told when a key maximizes an InnerWindow or
+	// puts it back.
+	//
+	// Experimental: new in 1.5, may change in a minor release.
+	Maximized string // "Maximized"
+	// Experimental: new in 1.5, may change in a minor release.
+	Restored string // "Restored"
 
 	// More is the accessible name of a Toolbar's overflow button and of
 	// a Breadcrumb's more button (when its MoreLabel is empty).
@@ -328,6 +337,8 @@ var englishStrings = Strings{
 	Minimize:                  "Minimize",
 	Maximize:                  "Maximize",
 	Restore:                   "Restore",
+	Maximized:                 "Maximized",
+	Restored:                  "Restored",
 	Remove:                    "Remove",
 	BannerInformation:         "Information",
 	BannerWarning:             "Warning",
@@ -617,9 +628,9 @@ func messageFormatter(tag string) *message.Formatter {
 	if f := msgFmts[tag]; f != nil {
 		return f
 	}
-	f, err := message.New(tag, message.Options{})
+	f, err := plainMessage(tag, message.Options{})
 	if err != nil {
-		if f, err = message.New("en", message.Options{}); err != nil {
+		if f, err = plainMessage("en", message.Options{}); err != nil {
 			panic("widget: no en message formatter: " + err.Error())
 		}
 	}

@@ -33,7 +33,7 @@ import (
 //go:embed data/lists.txt.gz
 var listsGz []byte
 
-var data = cldrdata.NewService(listsGz, cldrdata.ListPatterns)
+var data = cldrdata.NewService(&listsGz, cldrdata.ListPatterns)
 
 // Options mirror Intl.ListFormat's.
 type Options struct {

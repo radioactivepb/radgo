@@ -224,17 +224,15 @@ func RunApp(ctx context.Context, opt *AppOptions, build func(r *Root) Widget) er
 			defer inst.Close()
 		}
 	}
+	theme := startTheme(opt)
 	app := newWindowApp(&opt.App)
 	defer app.Close()
 	if err := app.Err(); err != nil {
 		return err
 	}
-	th := opt.Theme
-	if th == nil {
-		var err error
-		if th, err = NewTheme(opt.Scheme); err != nil {
-			return err
-		}
+	th, err := theme()
+	if err != nil {
+		return err
 	}
 	a := newApp(app, th, opt.NoFollowSystem)
 	a.wireLastWindow(app, opt, runtime.GOOS, build)
@@ -248,6 +246,26 @@ func RunApp(ctx context.Context, opt *AppOptions, build func(r *Root) Widget) er
 	acc := StartAccess(ctx, app, opt.AccessOptions)
 	defer acc.Close()
 	return a.run(ctx, app, &RunOptions{Access: acc, OnTick: opt.OnTick}, inst)
+}
+
+// startTheme starts loading the fonts of an app that has no Theme of its
+// own, and returns a function that waits for the theme. That takes about as
+// long as reaching the window system does, and the first picture needs both.
+func startTheme(opt *AppOptions) func() (*Theme, error) {
+	if opt.Theme != nil {
+		return func() (*Theme, error) { return opt.Theme, nil }
+	}
+	var th *Theme
+	var err error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		th, err = NewTheme(opt.Scheme)
+	}()
+	return func() (*Theme, error) {
+		<-done
+		return th, err
+	}
 }
 
 // run is RunApp's loop. When it has ended, inst (nil without

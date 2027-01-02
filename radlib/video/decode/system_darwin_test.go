@@ -30,11 +30,15 @@ func init() {
 // they aren't skipped.
 func TestMacCodecs(t *testing.T) {
 	for _, c := range clips {
-		if c.name == "av1.mp4" || c.name == "vp8.webm" || strings.HasPrefix(c.name, "mpeg") {
-			continue // only Macs with an M3 or later, and none of them
+		if c.name == "av1.mp4" {
+			continue // only Macs with an M3 or later
 		}
-		if strings.HasPrefix(c.name, "vp8") || strings.HasPrefix(c.name, "mpeg") {
-			continue // radgo's own decoders do these
+		own := false // radgo's own decoders do these on every Mac
+		for _, name := range []string{"vp8", "mpeg", "theora", "mjpeg", "xvid"} {
+			own = own || strings.HasPrefix(c.name, name)
+		}
+		if own {
+			continue
 		}
 		if strings.HasPrefix(c.name, "vp9") && runtime.GOARCH != "arm64" {
 			continue

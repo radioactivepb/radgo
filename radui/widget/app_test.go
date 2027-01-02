@@ -321,3 +321,17 @@ func TestAlertConfirmButtons(t *testing.T) {
 		t.Errorf("%d layers left", len(r.Layers()))
 	}
 }
+
+// TestStartTheme: an app's own Theme is used as it is, and the fonts of an
+// app without one load while it does something else.
+func TestStartTheme(t *testing.T) {
+	own := &Theme{}
+	if th, err := startTheme(&AppOptions{Theme: own})(); th != own || err != nil {
+		t.Errorf("own theme: %p, %v", th, err)
+	}
+	th, err := startTheme(&AppOptions{Scheme: Dark})()
+	want, wantErr := NewTheme(Dark)
+	if (err == nil) != (wantErr == nil) || err == nil && (th.Scheme != Dark || len(th.regular) != len(want.regular)) {
+		t.Errorf("theme %v, %v; NewTheme: %v, %v", th, err, want, wantErr)
+	}
+}

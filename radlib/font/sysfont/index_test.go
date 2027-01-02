@@ -3,9 +3,11 @@ package sysfont
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"git.radon.win/radon/radgo/radlib/font/sfnt"
 )
@@ -80,8 +82,8 @@ func TestIndexMatch(t *testing.T) {
 	}
 	// Only the named families' cmaps are read when one has it.
 	for i, f := range fonts {
-		if c.read[i] != (f.Family == "Inter" || f.Family == "DejaVu Sans") {
-			t.Errorf("font %d (%s) read = %v", i, f.Family, c.read[i])
+		if read := c.sets[i].read.Load(); read != (f.Family == "Inter" || f.Family == "DejaVu Sans") {
+			t.Errorf("font %d (%s) read = %v", i, f.Family, read)
 		}
 	}
 	// Otherwise any font that has it.
@@ -183,9 +185,9 @@ func TestIndexMatchTextNoGlyph(t *testing.T) {
 	x = NewIndex(fonts, nil)
 	last := len(fonts) - 1
 	for i := range fonts {
-		x.read[i] = true
+		x.sets[i].once.Do(func() {})
 	}
-	x.sets[last] = sfnt.RangeSet{{Lo: '\n', Hi: '\n'}, {Lo: 0x200D, Hi: 0x200D}, {Lo: 0xFE0F, Hi: 0xFE0F}, {Lo: 0xFFFD, Hi: 0xFFFD}}
+	x.sets[last].set = sfnt.RangeSet{{Lo: '\n', Hi: '\n'}, {Lo: 0x200D, Hi: 0x200D}, {Lo: 0xFE0F, Hi: 0xFE0F}, {Lo: 0xFFFD, Hi: 0xFFFD}}
 	for _, r := range only {
 		if f, ok := x.Match(r, []string{"Inter"}, 400, false); !ok || f != fonts[last] {
 			t.Errorf("Match(%U) = %q %v, want the font that has it", r, f.Family, ok)
@@ -254,5 +256,31 @@ func TestIndexMaxCmapGroups(t *testing.T) {
 	}
 	if n := len(NewIndex(fonts, &IndexOptions{MaxCmapGroups: -1}).Fonts('A')); n != 6 {
 		t.Errorf("no limit: Fonts('A') gives %d fonts, want 6", n)
+	}
+}
+
+// TestIndexShares: an Index takes what the last Scan's has read, unless the
+// file has changed since.
+func TestIndexShares(t *testing.T) {
+	_, fonts := coverageFonts(t)
+	old := installed.Load()
+	defer installed.Store(old)
+	in := NewIndex(fonts, nil)
+	installed.Store(in)
+	in.Fonts('A') // reads all
+	fake := sfnt.RangeSet{{Lo: 0xE000, Hi: 0xE000}}
+	for i := range in.sets {
+		in.sets[i].set = fake
+	}
+	changed := fonts[1].Path
+	if err := os.Chtimes(changed, time.Unix(1, 0), time.Unix(1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	x := NewIndex(fonts, nil)
+	for i, f := range fonts {
+		shared := slices.Equal(x.set(i), fake)
+		if shared != (f.Path != changed) {
+			t.Errorf("%s: shared %v", f.Path, shared)
+		}
 	}
 }

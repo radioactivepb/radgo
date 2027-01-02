@@ -107,6 +107,9 @@
 //
 // # Status
 //
-// Experimental: checked against an in-process fake server only; gopls
-// and clangd interop tests run where they are installed.
+// Experimental: its API was read for the compatibility promise in 1.5, and
+// what had to change has changed. It stays Experimental until programs have
+// used that form for a release. Tested against a fake server in the
+// process, and on Linux with gopls 0.25 and clangd 18, which the tests use
+// where they are installed.
 package lsp

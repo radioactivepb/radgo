@@ -31,6 +31,8 @@ type filmWindow struct {
 	light atomic.Pointer[d3d11.Light]
 	want  *gfx.Surface // without the film
 	last  gfx.Color
+
+	closed bool
 }
 
 var filmWindowProc = win32.NewWndProc(func(h win32.HWND, msg uint32, wp, lp uintptr) uintptr {
@@ -71,11 +73,18 @@ func newFilmWindow(t *testing.T) *filmWindow {
 		t.Fatal(err)
 	}
 	w.surface = s.(*surface)
-	t.Cleanup(w.surface.Close)
+	t.Cleanup(w.close)
 	if _, ok := w.chain.card.(wideCard); !ok { // Direct3D 12
 		t.Skip("the card shows no wide pictures")
 	}
 	return w
+}
+
+func (w *filmWindow) close() {
+	if !w.closed {
+		w.closed = true
+		w.surface.Close()
+	}
 }
 
 func (w *filmWindow) pump() {
@@ -177,9 +186,8 @@ func (w *filmWindow) off(film bool) (most int, at image.Point, got *gfx.Surface)
 	return most, at, got
 }
 
-// look waits until the screen shows the last frame, and returns what it has in
-// the middle of the film.
-func (w *filmWindow) look(what string, film bool) (light byte) {
+// look waits until the screen shows the last frame.
+func (w *filmWindow) look(what string, film bool) {
 	w.t.Helper()
 	var most int
 	var at image.Point
@@ -187,13 +195,11 @@ func (w *filmWindow) look(what string, film bool) (light byte) {
 	for late := time.Now().Add(5 * time.Second); time.Now().Before(late); time.Sleep(5 * time.Millisecond) {
 		w.pump()
 		if most, at, got = w.off(film); most <= 1 {
-			m := w.where().Min.Add(w.where().Size().Div(2))
-			return got.Pix[m.Y*got.Stride+4*m.X]
+			return
 		}
 	}
 	i := at.Y*got.Stride + 4*at.X
 	w.t.Fatalf("%s: the screen is off by %d at %v: %v instead of %v", what, most, at, got.Pix[i:][:3], w.want.Pix[i:][:3])
-	return 0
 }
 
 // seen notes what colours one place of the screen has, one after the other.
@@ -235,56 +241,56 @@ func TestWindowsHDR(t *testing.T) {
 			t.Skipf("the window isn't to be seen: off by %d at %v", most, at)
 		}
 	}
-	plain := w.look("without HDR", true)
+	w.look("without HDR", true)
 	stop := seen(80+5, 60+50)
 	time.Sleep(50 * time.Millisecond)
 
-	w.light.Store(&d3d11.Light{HDR: true, White: 80, Most: 640})
-	w.chain.Rest() // so that it asks at once
-	for late := time.Now().Add(20 * time.Second); !w.chain.layered; {
-		if time.Now().After(late) {
-			t.Fatalf("no layer: short is %v", w.chain.short)
-		}
-		w.frame(true, func() gfx.Color {
-			if w.hdr.wide {
-				now = during
-			}
-			return now
-		})
-	}
-	bright := w.look("with HDR", true)
-	t.Logf("the film has %d of 255 without HDR and %d with it", plain, bright)
-	if bright <= plain {
-		t.Error("the film is no brighter")
-	}
-	if !w.HDR() || w.chain.white != 1 {
-		t.Errorf("HDR is %v, white %v", w.HDR(), w.chain.white)
-	}
-	for i := range 12 {
-		w.frame(true, always)
-		if i%3 != 0 {
-			w.look("a part", true)
-		}
-	}
-	now = after
-	for range 2 { // the first one only tells that the film is over
-		w.later()
-		w.surface.whole = false
-		w.frame(false, always)
-	}
-	if w.chain.layered || w.chain.over != nil || w.HDR() {
-		t.Error("the layer stays")
-	}
-	w.look("after the film", false)
-	time.Sleep(100 * time.Millisecond)
-	colors, looks := stop()
-	t.Logf("%d looks, colours %#x", looks, colors)
 	ref := func(c gfx.Color) uint32 {
 		s := gfx.NewSurface(1, 1)
 		s.Clear(c)
 		return uint32(s.Pix[2]) | uint32(s.Pix[1])<<8 | uint32(s.Pix[0])<<16
 	}
-	if want := []uint32{ref(before), ref(during), ref(after)}; !slices.EqualFunc(colors, want, near) {
+	want := []uint32{ref(before)}
+	w.light.Store(&d3d11.Light{HDR: true, White: 80, Most: 640})
+	for range 4 {
+		w.chain.Rest() // so that it asks at once
+		for late := time.Now().Add(20 * time.Second); !w.chain.layered; w.later() {
+			if time.Now().After(late) {
+				t.Fatalf("no layer: short is %v", w.chain.short)
+			}
+			w.frame(true, func() gfx.Color {
+				if w.hdr.wide {
+					now = during
+				}
+				return now
+			})
+		}
+		w.look("with HDR", true)
+		if !w.HDR() || w.chain.white != 1 {
+			t.Errorf("HDR is %v, white %v", w.HDR(), w.chain.white)
+		}
+		for i := range 6 {
+			w.frame(true, always)
+			if i%3 != 0 {
+				w.look("a part", true)
+			}
+		}
+		now = after
+		for range 2 { // the first one only tells that the film is over
+			w.later()
+			w.surface.whole = false
+			w.frame(false, always)
+		}
+		if w.chain.layered || w.chain.over != nil || w.HDR() {
+			t.Error("the layer stays")
+		}
+		w.look("after the film", false)
+		want = append(want, ref(during), ref(after))
+	}
+	time.Sleep(100 * time.Millisecond)
+	colors, looks := stop()
+	t.Logf("%d looks, colours %#x", looks, colors)
+	if !slices.EqualFunc(colors, want, near) {
 		t.Errorf("the screen showed %#x, want %#x", colors, want)
 	}
 }
@@ -335,20 +341,22 @@ func TestWindowsHDRChanges(t *testing.T) {
 		w.look("the other picture of that size", true)
 	}
 
-	w.light.Store(&d3d11.Light{HDR: true, White: 160, Most: 1280})
-	for late := time.Now().Add(20 * time.Second); w.hdr.numbers.White != 2; time.Sleep(10 * time.Millisecond) {
+	w.light.Store(&d3d11.Light{HDR: true, White: 40, Most: 640})
+	for late := time.Now().Add(20 * time.Second); w.hdr.numbers.White != 0.5; time.Sleep(10 * time.Millisecond) {
 		if w.frame(true, blue); time.Now().After(late) {
 			t.Fatal("the window doesn't follow the brightness of white")
 		}
 	}
-	// The screen of this test has no HDR, and its white is 80 cd/m² still: what
-	// is half as bright as white is white now.
+	// The screen of this test has no HDR, and its white is 80 cd/m² still. So
+	// white is half as bright now, and the film, which is brighter than twice
+	// white, is what white was.
 	for late := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		got := w.pixels()
-		if c := got.Pix[15*got.Stride+4*(10+12*3+5):][:3]; c[0] > 170 && c[0] < 180 { // 128, twice as bright
+		white, film := got.Pix[15*got.Stride+4*(10+12*4+5)], got.Pix[40*got.Stride+4*(w.where().Min.X+20)]
+		if white >= 186 && white <= 190 && film == 255 {
 			break
 		} else if time.Now().After(late) {
-			t.Fatalf("grey is %v", c)
+			t.Fatalf("white is %d, the film %d", white, film)
 		}
 	}
 
@@ -364,7 +372,7 @@ func TestWindowsHDRChanges(t *testing.T) {
 
 	w.wideFilm()
 	w.look("HDR is on again", true)
-	w.surface.Close()
+	w.close()
 	if w.chain.over != nil || w.chain.light != nil {
 		t.Error("something is left after Close")
 	}

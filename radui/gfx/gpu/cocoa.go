@@ -152,8 +152,6 @@ const (
 	idleFrames = 120
 	// Nothing tells when the screen gives a picture back.
 	askAgain = time.Millisecond
-	// A screen that is hardly brighter than white isn't worth it.
-	leastHeadroom = 1.2
 	// A picture that the screen doesn't give back for so long is left to
 	// it, and the window gets a new one in its place.
 	tooLong = 100 * time.Millisecond

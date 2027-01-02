@@ -27,7 +27,8 @@ type wideChain interface {
 	// SetWide says whether Next returns wide pictures from now on. The window
 	// goes on to show the last one.
 	SetWide(wide bool)
-	// Encoding says which numbers a wide picture has.
+	// Encoding says which numbers a wide picture has. It changes only during a
+	// call of Headroom.
 	Encoding() device.Encoding
 	// Rest says that the window has no HDR video any more, until Headroom is
 	// called again.
@@ -35,6 +36,8 @@ type wideChain interface {
 }
 
 const (
+	// A screen that is hardly brighter than white isn't worth it.
+	leastHeadroom = 1.2
 	// A window that has changed to wide pictures or back keeps them for so
 	// long, whatever happens: a film that is hardly begun, or a window on its
 	// way between two screens.
@@ -58,8 +61,9 @@ type hdr struct {
 
 	wide    bool
 	light   paint.Light
-	changed time.Time // wide
-	lit     time.Time // light
+	numbers device.Encoding // of the wide pictures
+	changed time.Time       // wide
+	lit     time.Time       // light
 
 	asked bool        // the app is asked for a frame that changes something
 	timer *time.Timer // sets due, nil without one
@@ -99,7 +103,7 @@ func (s *surface) hdrNext() (wide bool, headroom float64, change bool) {
 		at = h.changed.Add(hdrStay)
 	case !wide:
 		return wide, headroom, false
-	case headroom != h.light.Headroom:
+	case headroom != h.light.Headroom || h.chain.Encoding() != h.numbers:
 		at = h.lit.Add(hdrFollow)
 	case h.blind:
 		at = h.known.Add(h.look)
@@ -152,7 +156,7 @@ func (s *surface) hdrChange(size image.Point) {
 	case !wide:
 		s.freeEncoded()
 		h.full = false
-	case headroom == h.light.Headroom:
+	case headroom == h.light.Headroom && h.chain.Encoding() == h.numbers:
 		h.look = min(2*h.look, hdrLookLongest)
 	}
 	if wide != h.wide {
@@ -162,7 +166,8 @@ func (s *surface) hdrChange(size image.Point) {
 			h.chain.Rest()
 		}
 	}
-	h.light, h.lit = paint.Light{Headroom: headroom, Curve: h.chain.Encoding().Curve}, now
+	h.numbers = h.chain.Encoding()
+	h.light, h.lit = paint.Light{Headroom: headroom, Curve: h.numbers.Curve}, now
 	s.whole = false
 }
 
@@ -259,7 +264,7 @@ func (s *surface) encode(f *device.Frame, damage []image.Rectangle, parts []devi
 	if h.fresh {
 		damage, h.fresh = []image.Rectangle{all}, false
 	}
-	paint.Encode(f, h.encoded, damage, len(damage) == 1 && damage[0] == all, h.chain.Encoding(), parts...)
+	paint.Encode(f, h.encoded, damage, len(damage) == 1 && damage[0] == all, h.numbers, parts...)
 	return []device.Part{{Texture: h.encoded, From: all}}
 }
 

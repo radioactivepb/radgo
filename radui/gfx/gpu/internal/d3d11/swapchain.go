@@ -23,9 +23,13 @@ import (
 // the newer kind (flip model) has no way back: "Flip presentation model swap
 // chains cannot be mixed with GDI", and that for as long as the window
 // lives. The price is that copy.
+//
+// A chain of wide pictures is of the newer kind, since the old one has none:
+// see [Device.NewWideChain].
 type Chain struct {
 	d      *Device
 	chain  object
+	format device.Format
 	back   *texture // the buffer
 	size   image.Point
 	missed bool // the window doesn't have what the buffer has
@@ -44,7 +48,53 @@ func (d *Device) NewChain(hwnd uintptr, size image.Point, _ func()) (device.Wind
 	return c, nil
 }
 
+// WideBuffers is how many buffers a chain of wide pictures has. Its texture
+// has them in turn: after Show that is the one that was shown before the last.
+const WideBuffers = 2
+
+// NewWideChain makes what shows pictures of RGBA16F, in which the numbers are
+// light and 1 is 80 cd/m² on a screen with HDR: scRGB. It can't be on a
+// window that GDI ever draws on, so it is on the surface of a [Layer]. The
+// handle stays the caller's. The alpha of the pictures is not looked at.
+func (d *Device) NewWideChain(surface uintptr, size image.Point, _ func()) (device.WindowChain, error) {
+	desc := swapChainDesc{
+		Width: uint32(size.X), Height: uint32(size.Y), Format: formatRGBA16F, Samples: 1,
+		Usage: usageBackBuffer, Buffers: WideBuffers, Effect: swapEffectFlipSequential, Alpha: alphaIgnore,
+	}
+	c, err := d.makeChain(device.RGBA16F, size, func(factory object, c *Chain) error {
+		media, err := factory.query(&idFactoryMedia)
+		if err != nil {
+			return err
+		}
+		defer media.release()
+		return media.try("CreateSwapChainForCompositionSurfaceHandle", mediaCreateSwapChain, uintptr(d.dev), surface,
+			uintptr(unsafe.Pointer(&desc)), 0, uintptr(unsafe.Pointer(&c.chain)))
+	})
+	if err != nil {
+		return nil, err // not a nil *Chain
+	}
+	return c, nil
+}
+
 func (d *Device) newChain(hwnd win32.HWND, size image.Point) (*Chain, error) {
+	desc := swapChainDesc{
+		Width: uint32(size.X), Height: uint32(size.Y), Format: formatBGRA8, Samples: 1,
+		Usage: usageBackBuffer, Buffers: 1, Effect: swapEffectSequential,
+	}
+	return d.makeChain(device.BGRA8, size, func(factory object, c *Chain) error {
+		err := factory.try("CreateSwapChainForHwnd", factoryCreateSwapChainForHwnd, uintptr(d.dev), uintptr(hwnd),
+			uintptr(unsafe.Pointer(&desc)), 0, 0, uintptr(unsafe.Pointer(&c.chain)))
+		if err == nil {
+			// Alt+Enter is the app's key, and full screen windows are the
+			// window's own matter. DXGI doesn't touch the messages of another
+			// process, and this fails there.
+			_ = factory.try("MakeWindowAssociation", factoryMakeWindowAssociation, uintptr(hwnd), noWindowChanges|noAltEnter)
+		}
+		return err
+	})
+}
+
+func (d *Device) makeChain(f device.Format, size image.Point, create func(factory object, c *Chain) error) (*Chain, error) {
 	d.life.RLock()
 	defer d.life.RUnlock()
 	// Other windows' frames use the immediate context meanwhile, and most of
@@ -63,20 +113,11 @@ func (d *Device) newChain(hwnd win32.HWND, size image.Point) (*Chain, error) {
 		return nil, d.lost(err)
 	}
 	defer factory.release()
-	desc := swapChainDesc{
-		Width: uint32(size.X), Height: uint32(size.Y), Format: formatBGRA8, Samples: 1,
-		Usage: usageBackBuffer, Buffers: 1, Effect: swapEffectSequential,
-	}
-	c := &Chain{d: d, size: size, gone: make(chan struct{})}
-	err := factory.try("CreateSwapChainForHwnd", factoryCreateSwapChainForHwnd, uintptr(d.dev), uintptr(hwnd),
-		uintptr(unsafe.Pointer(&desc)), 0, 0, uintptr(unsafe.Pointer(&c.chain)))
+	c := &Chain{d: d, format: f, size: size, gone: make(chan struct{})}
+	err := create(factory, c)
 	if err != nil {
 		return nil, d.lost(err)
 	}
-	// Alt+Enter is the app's key, and full screen windows are the window's
-	// own matter. DXGI doesn't touch the messages of another process, and
-	// this fails there.
-	_ = factory.try("MakeWindowAssociation", factoryMakeWindowAssociation, uintptr(hwnd), noWindowChanges|noAltEnter)
 	if err = c.buffer(); err != nil {
 		c.chain.release() // Close would take d.mu again
 		return nil, d.lost(err)
@@ -98,7 +139,7 @@ func (d *Device) lost(err error) error {
 
 // buffer gets the chain's buffer.
 func (c *Chain) buffer() error {
-	t := &texture{d: c.d, size: c.size, format: device.BGRA8}
+	t := &texture{d: c.d, size: c.size, format: c.format}
 	if err := c.chain.try("GetBuffer", swapGetBuffer, 0, uintptr(unsafe.Pointer(&idTexture2D)), uintptr(unsafe.Pointer(&t.image))); err != nil {
 		return err
 	}

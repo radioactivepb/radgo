@@ -22,6 +22,8 @@ const (
 // already, and the end of a chain.
 const inStep = 100 * time.Millisecond
 
+const opWide = opPlanes + 1 // as opChain, but with a token for a surface in place of the window
+
 // chain is a [device.WindowChain] in the helper.
 type chain struct {
 	d       *Device
@@ -41,19 +43,35 @@ type chain struct {
 // is called from any goroutine when Missed has changed. The chain that comes
 // with [device.ErrBusy] may be made later, and has to be closed.
 func (d *Device) NewChain(hwnd uintptr, size image.Point, wake func()) (device.WindowChain, error) {
+	return d.newChain(opChain, device.BGRA8, uint64(hwnd), size, wake)
+}
+
+// NewWideChain is NewChain for pictures of RGBA16F on a surface of
+// DirectComposition. Its handle stays the caller's.
+func (d *Device) NewWideChain(surface uintptr, size image.Point, wake func()) (device.WindowChain, error) {
+	return d.newChain(opWide, device.RGBA16F, uint64(surface), size, wake)
+}
+
+func (d *Device) newChain(op Op, f device.Format, on uint64, size image.Point, wake func()) (device.WindowChain, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.stuck && d.err == nil {
 		return nil, device.ErrBusy
 	}
+	if op == opWide {
+		var err error
+		if on, err = d.pass(handle(on)); err != nil {
+			return nil, err
+		}
+	}
 	d.numbers++
-	c := &chain{d: d, id: d.numbers, size: size, wake: wake, texture: d.newTexture(device.BGRA8, size, false), resized: true, gone: make(chan struct{})}
+	c := &chain{d: d, id: d.numbers, size: size, wake: wake, texture: d.newTexture(f, size, false), resized: true, gone: make(chan struct{})}
 	var b Body
 	b.U32(c.id)
-	b.U64(uint64(hwnd))
+	b.U64(on)
 	b.Int(size.X, size.Y)
 	b.U32(c.texture.id)
-	_, err := d.callLocked(opChain, b, d.lim.texture)
+	_, err := d.callLocked(op, b, d.lim.texture)
 	if err != nil && !errors.Is(err, device.ErrBusy) {
 		return nil, err // not a nil *chain
 	}
@@ -70,7 +88,7 @@ func (c *chain) Resize(size image.Point) error {
 	}
 	old := c.texture
 	old.freed = true
-	c.texture, c.size, c.resized = c.d.newTexture(device.BGRA8, size, false), size, true
+	c.texture, c.size, c.resized = c.d.newTexture(old.format, size, false), size, true
 	var b Body
 	b.U32(c.id)
 	b.Int(size.X, size.Y)
@@ -220,6 +238,25 @@ type WindowsCard interface {
 	NewChain(hwnd uintptr, size image.Point, wake func()) (device.WindowChain, error)
 }
 
+// wideCard is a card that can show wide ones too.
+type wideCard interface {
+	NewWideChain(surface uintptr, size image.Point, wake func()) (device.WindowChain, error)
+}
+
+// newWide makes a chain on the surface that a token stands for.
+func (s *Server) newWide(token uint64, size image.Point) (device.WindowChain, error) {
+	h, done, err := s.lent(token)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	card, ok := s.Device().(wideCard)
+	if !ok {
+		return nil, errors.New("remote: the card has no wide pictures")
+	}
+	return card.NewWideChain(h, size, func() {})
+}
+
 // Chains are the helper's side. Order is System.Order, and does opPlanes too.
 type Chains map[uint32]device.WindowChain
 
@@ -229,9 +266,14 @@ func (m Chains) Order(s *Server, op Op, r *Reader, answer *Body) error {
 	}
 	id := r.U32()
 	c := m[id]
-	if op == opChain {
-		hwnd, size, t := uintptr(r.U64()), r.Point(), r.U32()
-		c, err := s.Device().(WindowsCard).NewChain(hwnd, size, func() {})
+	if op == opChain || op == opWide {
+		on, size, t := r.U64(), r.Point(), r.U32()
+		var err error
+		if op == opChain {
+			c, err = s.Device().(WindowsCard).NewChain(uintptr(on), size, func() {})
+		} else {
+			c, err = s.newWide(on, size)
+		}
 		if err != nil {
 			return err
 		}

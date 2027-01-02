@@ -65,7 +65,7 @@ type windowsDisplay struct{ display }
 func (d *windowsDisplay) NewWindow(hwnd uintptr, o render.WindowOptions) (render.WindowsWindow, error) {
 	var c *windowsChain
 	w, err := d.newWindow(o, func(card device.Device) (chain, error) {
-		c = &windowsChain{card: card.(windowsCard), hwnd: hwnd, wake: d.wake, gone: make(chan struct{})}
+		c = &windowsChain{card: card.(windowsCard), hwnd: hwnd, wake: d.wake, gone: make(chan struct{}), windowsHDR: windowsHDR{clear: o.Translucent}}
 		return c, nil
 	})
 	if w == nil || err != nil {
@@ -93,6 +93,9 @@ type windowsWindow struct {
 
 func (w windowsWindow) Repaint() (bool, error) {
 	c := w.chain
+	if c.layered {
+		return !c.over.chain.Missed(), nil // Windows keeps the layer
+	}
 	if c.chain == nil || !c.whole {
 		return false, nil
 	}
@@ -100,21 +103,37 @@ func (w windowsWindow) Repaint() (bool, error) {
 	return err == nil, err
 }
 
-func (w windowsWindow) Missed() bool { return w.chain.chain != nil && w.chain.chain.Missed() }
-
-func (w windowsWindow) Finish(timeout time.Duration) error {
-	if w.chain.chain == nil {
-		return nil
-	}
-	return w.chain.chain.Finish(timeout)
+func (w windowsWindow) Missed() bool {
+	c := w.chain.current()
+	return c != nil && c.Missed()
 }
 
-func (w windowsWindow) Late() bool { return w.chain.chain != nil && w.chain.chain.Late() }
+func (w windowsWindow) Finish(timeout time.Duration) error {
+	c := w.chain.current()
+	if c == nil {
+		return nil
+	}
+	return c.Finish(timeout)
+}
+
+func (w windowsWindow) Late() bool {
+	c := w.chain.current()
+	return c != nil && c.Late()
+}
 
 func (w windowsWindow) Gone() <-chan struct{} { return w.chain.gone }
 
+// Again is for render.ChangingWindow.
+func (w windowsWindow) Again() bool { return w.Window.(render.ChangingWindow).Again() }
+
+// HDR is for render.ChangingWindow.
+func (w windowsWindow) HDR() bool { return w.Window.(render.ChangingWindow).HDR() }
+
+var _ render.ChangingWindow = windowsWindow{}
+
 // windowsChain is the picture that a window is shown from. There is only
-// one, since Windows copies it.
+// one, since Windows copies it. Wide pictures are on a layer over it: see
+// windowshdr.go.
 type windowsChain struct {
 	card   windowsCard
 	hwnd   uintptr
@@ -125,6 +144,7 @@ type windowsChain struct {
 	damage []image.Rectangle       // in which the next one differs
 	frames [maxAhead]device.Ticket // the last ones shown, oldest first
 	gone   chan struct{}           // closed when chain is gone after Close
+	windowsHDR
 }
 
 // maxAhead is how many frames of a window the card may be behind. With more
@@ -138,6 +158,9 @@ func (c *windowsChain) Next(size image.Point) (picture, error) {
 			return nil, err
 		}
 		c.frames[0] = nil
+	}
+	if c.wide {
+		return c.nextWide(size)
 	}
 	if c.chain == nil {
 		x, err := c.card.NewChain(c.hwnd, size, c.wake)
@@ -158,7 +181,11 @@ func (c *windowsChain) Next(size image.Point) (picture, error) {
 }
 
 // Copy copies what differs from the last frame to the picture.
-func (c *windowsChain) Copy(f *device.Frame, _ picture, damage []image.Rectangle, parts ...device.Part) {
+func (c *windowsChain) Copy(f *device.Frame, p picture, damage []image.Rectangle, parts ...device.Part) {
+	if p == c.over {
+		c.copyWide(f, damage, parts)
+		return
+	}
 	all := image.Rectangle{Max: c.size}
 	c.damage = c.damage[:0]
 	for _, r := range damage {
@@ -181,9 +208,12 @@ func (c *windowsChain) Copy(f *device.Frame, _ picture, damage []image.Rectangle
 	}
 }
 
-func (c *windowsChain) Show(_ picture, t device.Ticket) error {
+func (c *windowsChain) Show(p picture, t device.Ticket) error {
 	copy(c.frames[:], c.frames[1:])
 	c.frames[maxAhead-1] = t
+	if p == c.over {
+		return c.showWide(t)
+	}
 	if len(c.damage) > 0 || c.chain.Missed() { // else nothing has changed
 		if err := c.chain.Show(t, c.damage); err != nil {
 			return err
@@ -192,10 +222,16 @@ func (c *windowsChain) Show(_ picture, t device.Ticket) error {
 		return err
 	}
 	c.whole = true
+	if c.over != nil { // the layer still hides the frame
+		_ = c.chain.Finish(inStep) // the next frame finds out what is wrong
+		c.endWide()
+	}
 	return nil
 }
 
 func (c *windowsChain) Close() {
+	c.Rest()
+	c.endWide()
 	if c.chain == nil {
 		close(c.gone)
 		return

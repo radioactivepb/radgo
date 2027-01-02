@@ -33,7 +33,7 @@
 // before it exists. With Options.Live, Write never waits, and all of the
 // sound is heard Options.Delay after it was written. A source whose clock is
 // a little off is stretched or squeezed by less than 0.04 percent to keep
-// that so.
+// that so. ExampleSender_Write sends the sound of another program this way.
 //
 // # The delay
 //

@@ -80,6 +80,7 @@ Building an app: [apps.md](apps.md). Missing a piece: [library-first.md](library
 | Video picture with your own controls | [widget/videoview](../radui/widget/videoview) | `New` | [Example](../radui/widget/videoview/example_test.go) |
 | Play a sound, audio output, beep | [sys/sound](../radlib/sys/sound) | `Play`, `Open` | [ExamplePlay](../radlib/sys/sound/example_test.go) |
 | Play sound on a HomePod, AirPlay speaker | [net/airplay](../radlib/net/airplay) | `Browse`, `NewSender`, `Sender.Connect` | [Example](../radlib/net/airplay/example_test.go) |
+| Send another program's sound to an AirPlay speaker | [net/airplay](../radlib/net/airplay) | `Options.Live`, `Sender.Write`, `SampleRate` | [ExampleSender_Write](../radlib/net/airplay/example_test.go) |
 | Record the sound of one program, capture | [sys/sound](../radlib/sys/sound) | `CaptureProgram`, `CaptureOptions` | [ExampleCaptureProgram](../radlib/sys/sound/example_test.go) |
 | Interlaced video, TV and DVD recordings, deinterlace | [video](../radlib/video) | `Frame.Split`, `Frame.Interlaced` | [ExampleFrame_Split](../radlib/video/example_test.go) |
 

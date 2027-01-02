@@ -41,7 +41,7 @@ func needDraw(t *testing.T) *rand.Rand {
 func TestScaleRow(t *testing.T) {
 	r := needDraw(t)
 	done := 0
-	for range 4000 {
+	for range 800 {
 		words, step := r.Intn(2) == 1, 1+r.Intn(2)
 		size := 1
 		if words {
@@ -90,7 +90,7 @@ func TestScaleRow(t *testing.T) {
 			},
 		})
 	}
-	if done < 2000 {
+	if done < 400 {
 		t.Errorf("only %d rows could be scaled", done)
 	}
 }

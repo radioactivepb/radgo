@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"slices"
 	"testing"
@@ -208,4 +209,29 @@ func FuzzOpen(f *testing.F) {
 		d.Seek(0, time.Second)
 		d.ReadPacket()
 	})
+}
+
+func TestAttachments(t *testing.T) {
+	open := func(name string) *demux.File {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := demux.Open(bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	f := open("../matroska/testdata/styled.mkv")
+	if a := f.Attachments(); len(a) != 1 || a[0].Name != "sans-bold.ttf" {
+		t.Fatalf("attachments %v", a)
+	}
+	if b, err := f.ReadAttachment(0); err != nil || int64(len(b)) != f.Attachments()[0].Size {
+		t.Errorf("%d bytes, %v", len(b), err)
+	}
+	f = open("../subtitle/testdata/h265.mp4")
+	if _, err := f.ReadAttachment(0); f.Attachments() != nil || !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("an MP4 file has %v, %v", f.Attachments(), err)
+	}
 }

@@ -335,6 +335,7 @@ type Outline struct
 func (o *Outline) Area() float64
 func (o *Outline) Bounds() (xMin, yMin, xMax, yMax float32)
 field Outline.Segments []Segment
+func (o *Outline) Work() int  (experimental)
 type Point struct
 field Point.X float32
 field Point.Y float32

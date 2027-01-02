@@ -108,6 +108,7 @@ true 1401 true
 - [type Outline](<#Outline>)
   - [func (o \*Outline) Area() float64](<#Outline.Area>)
   - [func (o \*Outline) Bounds() (xMin, yMin, xMax, yMax float32)](<#Outline.Bounds>)
+  - [func (o \*Outline) Work() int](<#Outline.Work>)
 - [type Point](<#Point>)
 - [type RangeSet](<#RangeSet>)
   - [func ReadCoverage(r io.ReaderAt, i int, maxGroups int) (RangeSet, error)](<#ReadCoverage>)
@@ -738,6 +739,17 @@ func (o *Outline) Bounds() (xMin, yMin, xMax, yMax float32)
 ```
 
 Bounds returns the bounding box of every point of the outline, control points included.
+
+<a name="Outline.Work"></a>
+### func (\*Outline) Work
+
+```go
+func (o *Outline) Work() int
+```
+
+Work returns about how many points and steps the last LoadGlyph into o went through, also if it failed. A glyph of a font from a stranger can be put together from thousands of parts and take a thousand times as long as a real one, with nothing to show for it. A program that loads many can add this up and stop.
+
+Experimental: new in 1.5.
 
 <a name="Point"></a>
 ## type Point

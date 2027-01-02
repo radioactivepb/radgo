@@ -9179,7 +9179,7 @@ type DayState struct {
 
 Desk is an area with windows of its own inside it, for tools that keep several views open side by side within one window: instruments, palettes, a document's parts. Each InnerWindow can be moved by its title, resized by its edges, maximized and closed, and the one last used is on top. Use App.OpenWindow for windows of the desktop, and package widget/dock for panels that dock and float.
 
-Ctrl\+F6 and Ctrl\+Shift\+F6 go to the next and previous window. With a window's frame focused (Tab reaches it), the arrows move it, Shift and the arrows resize it, Enter maximizes or restores it and Ctrl\+W closes it.
+Ctrl\+F6 and Ctrl\+Shift\+F6 go to the next and previous window. With a window's frame focused (Tab reaches it), the arrows move it, Shift and the arrows resize it, Enter maximizes or restores it and Ctrl\+W closes it. Each window keeps which of its widgets had the focus last, and gets it back there, also by a press on its title.
 
 Make one with NewDesk; the zero Desk is not usable. It takes the free space of a Row or Column (Grow is 1).
 
@@ -14945,6 +14945,8 @@ type List struct {
     // the rows blank.
     Text func(i int) string
     // PaintRow, if set, draws row i inside r (list content coordinates).
+    // It is called for the rows in the part of the list that is painted
+    // again, which while it scrolls is mostly what came into view.
     PaintRow func(p *Painter, i int, r gfx.Rect, st RowState)
     // Row, if set, returns the widget for row i. reuse is a widget made
     // earlier for another row (or nil): update and return it to recycle.
@@ -18879,7 +18881,7 @@ Focus returns the focused widget, or nil.
 func (r *Root) FocusOrder() []Widget
 ```
 
-FocusOrder returns the widgets Tab moves the keyboard focus through, in order: the focusable widgets of the top layer that takes the keyboard (or of the content) in tree order, skipping hidden, disabled and empty ones, with each radio group one stop (its checked radio, or the focused one, or its first). Debugging tools such as widget/inspect show it.
+FocusOrder returns the widgets Tab moves the keyboard focus through, in order: the focusable widgets of the top layer that takes the keyboard (or of the content) in tree order (the windows of a Desk in the order they were opened), skipping hidden, disabled and empty ones, with each radio group one stop (its checked radio, or the focused one, or its first). Debugging tools such as widget/inspect show it.
 
 <a name="Root.Frame"></a>
 ### func (\*Root) Frame

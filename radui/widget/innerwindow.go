@@ -19,7 +19,8 @@ import (
 // Ctrl+F6 and Ctrl+Shift+F6 go to the next and previous window. With a
 // window's frame focused (Tab reaches it), the arrows move it, Shift
 // and the arrows resize it, Enter maximizes or restores it and Ctrl+W
-// closes it.
+// closes it. Each window keeps which of its widgets had the focus last,
+// and gets it back there, also by a press on its title.
 //
 // Make one with NewDesk; the zero Desk is not usable. It takes the free
 // space of a Row or Column (Grow is 1).
@@ -160,6 +161,7 @@ type InnerWindow struct {
 	desk      *Desk
 	title     string
 	content   Widget
+	last      Widget // in content, which had the focus last, or nil
 	max, cls  *Button
 	noClose   bool
 	maximized bool
@@ -252,18 +254,47 @@ func (w *InnerWindow) Raise() {
 	}
 }
 
-// takeFocus puts the keyboard focus into the window: on the first
-// widget of its content that takes it, else on the window itself.
+// takeFocus puts the keyboard focus into the window.
 func (w *InnerWindow) takeFocus() {
-	r := w.Root()
-	if r == nil {
-		return
+	if r := w.Root(); r != nil {
+		r.SetFocus(w.inside())
+	}
+}
+
+// inside returns what in the window the focus goes to: the widget of its
+// content that had it last, or the first that takes it, else the window
+// itself.
+func (w *InnerWindow) inside() Widget {
+	if w.last != nil && canFocus(w.last, w.root) {
+		for o := w.last; o != nil; o = o.WidgetBase().parent {
+			if o == w.content {
+				return w.last
+			}
+		}
 	}
 	if f := firstFocusable(w.content); f != nil && !f.WidgetBase().Disabled() {
-		r.SetFocus(f)
-		return
+		return f
 	}
-	r.SetFocus(w)
+	return w
+}
+
+// pressedFrame returns what gets the focus by a press on f. The frame of
+// an InnerWindow and its buttons leave it in the window's content, where
+// the user goes on typing once the window is moved.
+func pressedFrame(f Widget) Widget {
+	if f == nil {
+		return nil
+	}
+	w, ok := f.(*InnerWindow)
+	if !ok {
+		if w, ok = f.WidgetBase().parent.(*InnerWindow); !ok || f == w.content {
+			return f
+		}
+	}
+	if r := w.root; r.focus != nil && r.focusWithin(w) {
+		return r.focus
+	}
+	return w.inside()
 }
 
 // Close removes the window, without asking OnClose.

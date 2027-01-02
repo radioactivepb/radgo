@@ -38,6 +38,26 @@ const lazyLookahead = 300
 // a few milliseconds, so typing during catch-up does not stall.
 const lazyIdleStep = 100
 
+// lazyIdleTime is how long an idle step may take: one may run before each
+// frame while the user drags the bar, and a frame has 6.9 ms at 144 Hz.
+const lazyIdleTime = 2 * time.Millisecond
+
+// advanceIdle has ls style lines for one idle step, and reports whether all
+// are styled.
+func advanceIdle(ls LazyStyler) bool {
+	const few = 10
+	start := time.Now()
+	for n := 0; n < lazyIdleStep; n += few {
+		if ls.Advance(few) {
+			return true
+		}
+		if time.Since(start) >= lazyIdleTime {
+			break
+		}
+	}
+	return false
+}
+
 // LazyStyler is a TextStyler that styles lines in order and remembers
 // what it has done, such as widget/syntax's Highlighter. A CodeEditor
 // asks it how far it has got: lines far past that show plain at first
@@ -272,6 +292,7 @@ type CodeEditor struct {
 	buf           *buffer.Buffer
 	caret, anchor *buffer.Mark
 	pending       []buffer.Change
+	whole         string // the text while SetText sets it
 	styler        TextStyler
 	findMarks     TextStyler // a FindBar's matches, layered over styler
 	readOnly      bool
@@ -487,12 +508,14 @@ func (c *CodeEditor) SetText(s string) {
 	c.maxCols = 0 // flush measures the new text
 	c.CloseCompletions()
 	c.compAsk.reset = true // an answer to an earlier ask is for other text
-	c.buf.SetText([]byte(s))
+	c.whole = s
+	c.buf.ReplaceString(0, c.buf.Len(), s)
 	c.clearMarks()
 	c.buf.ClearHistory()
 	c.caret.Set(0)
 	c.anchor.Set(0)
 	c.flush()
+	c.whole = ""
 	c.ScrollTo(gfx.Point{})
 	c.edited()
 }
@@ -968,6 +991,7 @@ func (c *CodeEditor) flush() bool {
 	// relative to the text after the ones before it.
 	lo, hi, delta := -1, 0, 0
 	breaks := false // a line break came or went
+	only := len(c.pending) == 1
 	for _, ch := range c.pending {
 		if lo < 0 {
 			lo, hi = ch.Off, ch.Off+ch.Inserted
@@ -984,7 +1008,11 @@ func (c *CodeEditor) flush() bool {
 	c.tidyCursors()
 	lo, hi = c.clampOff(lo), c.clampOff(hi)
 	if c.styler != nil {
-		c.styler.TextChanged(lo, hi-delta, c.slice(lo, hi))
+		s := c.whole
+		if !only || lo != 0 || hi != len(s) || hi != c.buf.Len() {
+			s = c.slice(lo, hi)
+		}
+		c.styler.TextChanged(lo, hi-delta, s)
 	}
 	first := c.buf.LineOf(lo)
 	if !breaks && c.buf.LineOf(hi) == first {
@@ -2112,6 +2140,7 @@ func (c *CodeEditor) Paint(p *Painter) {
 		}
 	}
 	bands := c.lineBands(first, last)
+	view := p.view()
 	bo, bc, bok := 0, 0, false
 	if !c.NoBracketMatch {
 		bo, bc, bok = c.MatchingBracket()
@@ -2120,6 +2149,9 @@ func (c *CodeEditor) Paint(p *Painter) {
 		y := oy + c.lineTop(ln)
 		row := c.row(ln)
 		lazyShown = lazyShown || row.lazy
+		if y-c.lensAbove(ln)-overflowMargin >= view.Y+view.H || y+lh+overflowMargin <= view.Y {
+			continue
+		}
 		if bands != nil && bands[k].A != 0 {
 			p.Fill(gfx.Rect{X: gw, Y: y, W: r.W - gw, H: lh}, bands[k])
 		}
@@ -2203,6 +2235,7 @@ func (c *CodeEditor) Paint(p *Painter) {
 
 	// Gutter marks, then line numbers, right-aligned, drawn digit by
 	// digit from cached layouts.
+	view = p.view() // without the clip of the text
 	marks := c.gutterMarks(t, first, last)
 	if marks != nil {
 		c.paintGutterMarks(p, marks, first, oy)
@@ -2221,6 +2254,9 @@ func (c *CodeEditor) Paint(p *Painter) {
 			s := strconv.Itoa(ln + 1)
 			x := right - float64(len(s))*cw
 			y := oy + c.lineTop(ln)
+			if !touches(view, gfx.Rect{X: x, Y: y, W: right - x, H: lh}, lh) {
+				continue
+			}
 			for k := 0; k < len(s); k++ {
 				d := c.digit(s[k] - '0')
 				p.DrawLayout(d, x+float64(k)*cw, y+(lh-d.Height)/2, nc)
@@ -2293,7 +2329,7 @@ func (c *CodeEditor) styleLater() {
 			return
 		}
 		c.flush()
-		done := ls.Advance(lazyIdleStep)
+		done := advanceIdle(ls)
 		last := c.lineAtY(c.rect.H)
 		if ls.StyledLines()+lazyLookahead > last || done {
 			c.Invalidate() // the plain rows in view get their styles

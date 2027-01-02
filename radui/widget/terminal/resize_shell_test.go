@@ -21,6 +21,8 @@ type shellRig struct {
 	t *testing.T
 	v *View
 	h *widgettest.Harness
+
+	home string // the shell's home folder, where it starts
 }
 
 // The window sizes a drag goes between: wide and tall, and so small
@@ -101,7 +103,7 @@ func newShellRig(t *testing.T, kind, typed string) *shellRig {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { v.Close() })
-	r := &shellRig{t: t, v: v, h: h}
+	r := &shellRig{t: t, v: v, h: h, home: home}
 	r.waitFor("rad@go")
 	v.Send([]byte("seq 10 49 | sed 's/.*/line & of the output/'\r"))
 	r.waitFor("line 49 of the output\n")
@@ -827,19 +829,27 @@ func TestViewResizeKeepsOutputDrawnTwice(t *testing.T) {
 // of the prompt, and looks like something typed. The rows of it that are in
 // the history when the window gets larger are not the shell's: it counts
 // fewer in its own drawing (radgo #151).
+//
+// The job waits until the window stands still. What comes during the drag is
+// erased by the redraws that are still to come, and how many those are depends
+// on the machine.
 func TestViewResizeKeepsJobOutputWithoutLineBreak(t *testing.T) {
 	for _, kind := range []string{"bash", "bash2", "bash3", "zsh", "zsh2"} {
 		for tn, line := range map[string]string{"empty": "", "wraps": longLine(30)} {
 			t.Run(kind+"/"+tn, func(t *testing.T) {
 				t.Parallel()
 				r := newShellRig(t, kind, "")
-				r.v.Send([]byte("(sleep 1; for i in $(seq 100 399); do printf 'q%s,' $i; done; sleep 5) &\r"))
+				r.v.Send([]byte("(while [ -d ~ ] && [ ! -e ~/go ]; do sleep 0.05; done; for i in $(seq 100 399); do printf 'q%s,' $i; done; sleep 5) &\r"))
 				r.frames(200 * time.Millisecond)
 				if line != "" {
 					r.v.Send([]byte(line))
 					r.waitFor(line)
 				}
 				r.drag(300, 60, 6, 4*time.Millisecond)
+				r.settle()
+				if err := os.WriteFile(filepath.Join(r.home, "go"), nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
 				r.waitFor("q399,")
 				r.frames(300 * time.Millisecond)
 				r.drag(rigW, rigH, 6, 4*time.Millisecond)

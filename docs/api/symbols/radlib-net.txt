@@ -206,6 +206,118 @@ type Data struct
 field Data.Body []byte
 field Data.MIMEType *mimesniff.MIMEType
 
+== radlib/net/dlna (experimental)
+const Audio Kind
+const DefaultMaxFetch = 16 << 20
+const Empty State
+const Folder Kind
+const Image Kind
+const Loading State
+const Other Kind
+const Paused State
+const Playing State
+const Stopped State
+const Unknown State
+const Video Kind
+var ErrForeign
+var ErrNotDevice = errors.New("dlna: not such a device")
+var ErrTooLarge = errors.New("dlna: too large")
+var ErrUnsupported = errors.New("dlna: the device can't do this")
+func Find(ctx context.Context, o *Options) (Found, error)
+func OpenRenderer(ctx context.Context, location string, o *Options) (*Renderer, error)
+func OpenServer(ctx context.Context, location string, o *Options) (*Server, error)
+func TitleContains(text string) string
+type Device struct
+func (d *Device) Client() *http.Client
+func (d *Device) Fetch(ctx context.Context, address string, max int64) ([]byte, error)
+field Device.ID string
+field Device.Icons []Icon
+field Device.Location string
+field Device.Manufacturer string
+field Device.Model string
+field Device.Name string
+type Entry struct
+field Entry.Album string
+field Entry.Artist string
+field Entry.Children int
+field Entry.Class string
+field Entry.Cover string
+field Entry.Creator string
+field Entry.Date string
+field Entry.Description string
+func (e Entry) Duration() time.Duration
+field Entry.Genre string
+field Entry.ID string
+field Entry.Kind Kind
+field Entry.Media []Resource
+field Entry.ParentID string
+field Entry.Subtitles []Subtitle
+field Entry.Title string
+field Entry.Track int
+type Error struct
+field Error.Action string
+field Error.Code int
+field Error.Description string
+func (e *Error) Error() string
+func (e *Error) Is(target error) bool
+type Found struct
+field Found.Renderers []*Renderer
+field Found.Servers []*Server
+type Icon struct
+field Icon.Height int
+field Icon.MIME string
+field Icon.URL string
+field Icon.Width int
+type Kind uint8
+type Options struct
+field Options.AnyHost bool
+field Options.Client *http.Client
+field Options.Interfaces []net.Interface
+field Options.Wait time.Duration
+type Page struct
+field Page.Entries []Entry
+field Page.Total int
+type Renderer struct
+func (r *Renderer) Accepts(ctx context.Context) ([]string, error)
+embedded Renderer.Device Device
+func (r *Renderer) Load(ctx context.Context, e Entry) error
+func (r *Renderer) Muted(ctx context.Context) (bool, error)
+func (r *Renderer) Pause(ctx context.Context) error
+func (r *Renderer) Play(ctx context.Context) error
+func (r *Renderer) Seek(ctx context.Context, t time.Duration) error
+func (r *Renderer) SetMuted(ctx context.Context, on bool) error
+func (r *Renderer) SetVolume(ctx context.Context, v float64) error
+func (r *Renderer) Status(ctx context.Context) (Status, error)
+func (r *Renderer) Stop(ctx context.Context) error
+func (r *Renderer) Volume(ctx context.Context) (float64, error)
+type Resource struct
+field Resource.Channels int
+field Resource.Converted bool
+field Resource.Duration time.Duration
+field Resource.Height int
+field Resource.MIME string
+field Resource.ProtocolInfo string
+field Resource.SampleRate int
+field Resource.Size int64
+field Resource.URL string
+field Resource.Width int
+type Server struct
+func (s *Server) All(ctx context.Context, id string) iter.Seq2[Entry, error]
+func (s *Server) Browse(ctx context.Context, id string, start, count int) (Page, error)
+embedded Server.Device Device
+func (s *Server) Entry(ctx context.Context, id string) (Entry, error)
+func (s *Server) Search(ctx context.Context, id, criteria string, start, count int) (Page, error)
+func (s *Server) Subtitles(ctx context.Context, sub Subtitle) (*subtitle.Script, error)
+type State uint8
+type Status struct
+field Status.Duration time.Duration
+field Status.Position time.Duration
+field Status.State State
+field Status.URL string
+type Subtitle struct
+field Subtitle.MIME string
+field Subtitle.URL string
+
 == radlib/net/dnsmsg
 const RCodeFormErr = 1
 const RCodeNXDomain = 3

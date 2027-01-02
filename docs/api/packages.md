@@ -202,6 +202,7 @@ One line for each public package: what it does, and where it exists when that is
 - `radlib/net/bloburl`: Package bloburl is a blob URL store (W3C File API 8): it mints "blob:\<origin>/\<uuid>" URLs for in-memory or file-backed data, resolves them, and revokes them.
 - `radlib/net/cookiejar`: Package cookiejar is a cookie store following RFC 6265bis (the current revision of HTTP State Management): Set-Cookie parsing, the storage model with Secure/\_\_Secure-/\_\_Host- rules, SameSite enforcement, partitioned cookies (CHIPS), eviction limits, and saving to disk.
 - `radlib/net/dataurl`: Package dataurl decodes data: URLs with the Fetch Standard's data: URL processor, and implements forgiving-base64 (the Infra Standard's base64 used by data: URLs and atob).
+- `radlib/net/dlna` (experimental): Package dlna finds the media servers and the players of a home network, by UPnP with its DLNA additions: a NAS or a program such as MiniDLNA that holds films and music, and a TV or speaker that plays what it is told to.
 - `radlib/net/dnsmsg`: Package dnsmsg builds DNS queries and parses answers in the RFC 1035 wire format, enough for a stub resolver such as DNS-over-HTTPS (RFC 8484).
 - `radlib/net/doh`: Package doh is a DNS-over-HTTPS stub resolver (RFC 8484).
 - `radlib/net/download`: Package download fetches a URL into a local file over net/http, so that an interrupted download resumes where it stopped, a damaged one is never published, and the user sees how far it got.

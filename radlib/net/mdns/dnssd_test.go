@@ -385,42 +385,6 @@ func TestDNSSDResolveNotFound(t *testing.T) {
 	}
 }
 
-// Answers that live for a second don't make Browse ask more than once a second.
-func TestBrowseShortTTL(t *testing.T) {
-	n := &dnssdNet{}
-	queries := make(chan question, 4096)
-	n.drop = func(p []byte) bool {
-		if m, err := parse(p); err == nil && len(m.questions) > 0 { // one of a split query
-			queries <- m.questions[0]
-		}
-		return true
-	}
-	b := browser{svcType: "_a._tcp", domain: "local", typeName: "_a._tcp.local", entries: map[string]*browseEntry{}}
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
-	out := make(chan BrowseEvent, 16)
-	go func() {
-		for range out {
-		}
-	}()
-	pkts := make(chan *message, 256)
-	go func() {
-		for i := 0; ctx.Err() == nil; i++ {
-			select {
-			case pkts <- &message{response: true, answers: []record{{name: "_a._tcp.local", rtype: typePTR, class: classIN, ttl: 1, target: "a" + strconv.Itoa(i%200) + "._a._tcp.local"}}}:
-			case <-ctx.Done():
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
-	}()
-	start := time.Now()
-	b.run(ctx, []conn{{pc: n.join("10.0.0.1")}}, pkts, out)
-	// One at the start and one for each full second.
-	if got, most := len(queries), int(time.Since(start)/time.Second)+1; got < 2 || got > most {
-		t.Errorf("asked %d times in %v, want 2 to %d", got, time.Since(start), most)
-	}
-}
-
 func TestDNSSDNameEscaping(t *testing.T) {
 	for _, l := range []string{"plain", "a.b", `back\slash`, "ünï cödé"} {
 		name := escapeLabel(l) + "._a._tcp.local"

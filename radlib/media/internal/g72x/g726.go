@@ -74,7 +74,8 @@ func exponent(n int) int {
 // floating-point form. It runs eight times a sample and the signs are as
 // good as random, so it does not branch.
 func fmult(an, srn int) int {
-	neg := an >> 63
+	const sign = bits.UintSize - 1
+	neg := an >> sign
 	mag := ((an ^ neg) - neg) & 0x1fff
 	n := bits.Len(uint(mag))
 	// The 6 bits from the top one of mag, and 32 for 0.
@@ -82,7 +83,7 @@ func fmult(an, srn int) int {
 	wmant := (mant*(srn&0o77) + 0x30) >> 4
 	// Shifted by the sum of the exponents, which is -19 to 9.
 	v := int(uint64(wmant)<<((n+(srn>>6)&0xf)&63)>>19) & 0x7fff
-	neg = (an ^ srn) >> 63
+	neg = (an ^ srn) >> sign
 	return (v ^ neg) - neg
 }
 

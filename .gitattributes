@@ -10,6 +10,7 @@
 *.gif binary
 *.webp binary
 *.avif binary
+*.jxl binary
 *.tif binary
 *.tiff binary
 *.ico binary

@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/media/flv"
 
 Package flv reads FLV files (Flash Video), as recorders of live streams still write them, with the codecs of the first FLV and those that enhanced RTMP added.
 
-Reader implements media.Demuxer and media.Seeker. It reads one video and one sound track: H.264 and H.265 as MP4 has them (with an avcC or hvcC record), AV1, VP9 and VP8, AAC with its AudioSpecificConfig, MP3, AC\-3, E\-AC\-3, Opus, FLAC and PCM. The older codecs of Flash (Sorenson H.263, VP6, its screen codecs, its ADPCM, Nellymoser, Speex and G.711) are listed and their packets given as the file has them. Package media/speex decodes the Speex; nothing here decodes the others. Messages with several tracks in them are left out, and a change of a codec's setup later in the file is not passed on.
+Reader implements media.Demuxer and media.Seeker. It reads one video and one sound track: H.264 and H.265 as MP4 has them (with an avcC or hvcC record), AV1, VP9 and VP8, AAC with its AudioSpecificConfig, MP3, AC\-3, E\-AC\-3, Opus, FLAC and PCM. The older codecs of Flash (Sorenson H.263, VP6, its screen codecs, its ADPCM, Nellymoser, Speex and G.711) are listed and their packets given as the file has them. Package media/speex decodes the Speex and media/wav the G.711 ("alaw" and "ulaw"); nothing here decodes the others. Messages with several tracks in them are left out, and a change of a codec's setup later in the file is not passed on.
 
 Seek uses the list of key frames that many programs put in the file's metadata, and reads the file's tags in order where there is none.
 

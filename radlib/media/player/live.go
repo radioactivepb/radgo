@@ -261,6 +261,8 @@ func (t *textTrack) show(sc subtitle.TextScreen, r *reading, budget int) {
 		} else {
 			t.drop(from, len(t.cues))
 			l.shown = slices.Delete(l.shown, half, len(l.shown))
+			// What came after the last one has to be read again.
+			l.shown[half-1].joined = false
 		}
 	}
 }

@@ -417,7 +417,7 @@ func (rd *Reader) addStream(b []byte) {
 		s.kind = kindChunk
 		t.Codec = strings.TrimRight(string(strh[:4]), " \x00")
 	}
-	t.Duration = media.FromDuration(s.time(int64(s.start)+int64(s.length)), t.Timescale)
+	t.Duration = s.ticks(int64(s.start)+int64(s.length), t.Timescale)
 	t.Default = !slices.ContainsFunc(rd.tracks, func(o media.Track) bool { return o.Kind == t.Kind })
 	s.track = len(rd.tracks)
 	rd.tracks = append(rd.tracks, t)
@@ -540,6 +540,13 @@ func (rd *Reader) Duration() time.Duration {
 
 func (s *stream) time(units int64) time.Duration {
 	return media.ToDuration(units*int64(s.scale), int64(s.rate))
+}
+
+// ticks is time in a track's time base, to the nearest tick. By way of a
+// time.Duration a sample would be lost to the rounding.
+func (s *stream) ticks(units, timescale int64) int64 {
+	v, rate := max(units*int64(s.scale), 0), int64(s.rate)
+	return v/rate*timescale + int64((uint64(v%rate)*uint64(timescale)+uint64(rate)/2)/uint64(rate))
 }
 
 // unitsOf returns how far a chunk of n bytes moves its stream on.
@@ -731,7 +738,7 @@ func (rd *Reader) sounds(s *stream, parse frames.Parser, chunk media.Packet) {
 	t := &rd.tracks[s.track]
 	if !s.synced {
 		// The chunk's place in time starts the count of samples.
-		s.since, s.samples, s.synced = media.FromDuration(media.ToDuration(chunk.PTS, int64(s.rate)), t.Timescale), 0, true
+		s.since, s.samples, s.synced = s.ticks(chunk.PTS/int64(s.scale), t.Timescale), 0, true
 		s.rest = nil
 	}
 	buf := chunk.Data

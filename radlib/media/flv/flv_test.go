@@ -19,6 +19,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media/aac"
 	"git.radon.win/radon/radgo/radlib/media/audio"
 	"git.radon.win/radon/radgo/radlib/media/mp3"
+	"git.radon.win/radon/radgo/radlib/media/wav"
 )
 
 func load(t testing.TB, name string) []byte {
@@ -270,6 +271,25 @@ func TestMessages(t *testing.T) {
 		}
 		if !slices.Equal(data, c.data) {
 			t.Errorf("%s: packets %q, want %q", name, data, c.data)
+		}
+	}
+}
+
+// The two kinds of G.711 have the names that media/wav knows.
+func TestG711(t *testing.T) {
+	for _, c := range []struct {
+		flags, loud byte
+		want        float32
+	}{{0x72, 0xaa, 32256. / 32768}, {0x82, 0x80, 32124. / 32768}} {
+		d := open(t, newFile(4).tag(tagAudio, 0, c.flags, c.loud, c.loud).b)
+		r, err := wav.NewTrackReader(d, 0, nil)
+		if err != nil {
+			t.Errorf("%#x: %v", c.flags, err)
+			continue
+		}
+		b := make([]float32, 8)
+		if n, err := r.ReadFloat32(b); n != 2 || b[0] != c.want || r.Format().SampleRate != 8000 {
+			t.Errorf("%#x: %v at %d Hz (%v), want %v twice at 8000", c.flags, b[:n], r.Format().SampleRate, err, c.want)
 		}
 	}
 }

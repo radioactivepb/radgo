@@ -72,6 +72,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/player: turning on or changing the sound track while a file was being read could leave the sound playing from the wrong place from then on.
 - media/tags: a short file that ends in an APEv2 tag is no longer also read as ID3v1.
 - video/decode: on Linux, AV1 films with odd sizes, as SVT-AV1 writes them, and with film grain from libaom are decoded on the graphics card too.
+- gfx/effect: an effect gets its full size back if the graphics card was busy with something else when its speed was measured.
 
 ### RadUI
 

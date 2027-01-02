@@ -22,12 +22,14 @@ defer app.Close()
 w, _ := app.NewWindow(window.Options{Title: "hello"})
 th, _ := widget.NewTheme(widget.Light)
 root := widget.NewRoot(w, th)
-root.SetContent(widget.Column(
+root.SetContent(widget.Padded(widget.Pad(16), widget.Column(
 	widget.NewLabel("Hello"),
 	widget.NewButton("Quit", func() { w.Close() }),
-))
+)))
 widget.Run(app, root)
 ```
+
+A window's content reaches its edges, so that toolbars, lists and editors sit flush; wrap the rest in Padded, or give a Row or Column padding (Flex.WithPadding).
 
 RunApp does those steps in one call for the common one\-window app, and returns their first error:
 
@@ -35,10 +37,10 @@ RunApp does those steps in one call for the common one\-window app, and returns 
 err := widget.RunApp(ctx, &widget.AppOptions{
 	Window: window.Options{Title: "hello"},
 }, func(root *widget.Root) widget.Widget {
-	return widget.Column(
+	return widget.Padded(widget.Pad(16), widget.Column(
 		widget.NewLabel("Hello"),
 		widget.NewButton("Quit", root.Close),
-	)
+	))
 })
 ```
 
@@ -73,6 +75,10 @@ Keyboard focus: one widget at a time has the keyboard (Root.Focus). Tab and Shif
 Input methods: a TextField or TextArea that is composing (an underlined preedit from an input method) when it or the window loses the focus, or it leaves the tree, keeps the composed text, as a native control does: it is committed into that field and the input method is reset. The same goes for a click in the field, Undo, and a key the input method leaves to it that moves the caret or edits. Inside an event handler (an OnClick, OnChange or OnEvent called from Root.Handle) the commit and its OnChange arrive when the handler returns, not inside it, so right after b.Focus() the old field's Text does not include the composed text yet. Outside an event (a timer, a Post) they arrive before the call that moved the focus or changed the tree returns. A List row that scrolls out of view while its field holds the focus is never rebound to another row in the same pass: it loses the focus and its composition goes to the row it showed. An app that runs a nested event loop inside a handler gets no commit until the handler returns.
 
 Nothing in the package is global: two Roots, or two apps, never share state.
+
+### More containers and fields
+
+Card is a titled box in the theme's colours. DocTabs is a TabBar that holds its pages, with a "\+" button (TabBar.OnNew), and Tabs.Side puts tabs under or beside their pages. A Desk holds InnerWindows: windows inside a window, to move, resize, maximize and close. DateField is a date typed or picked, Slider.Axis stands a slider upright, ProgressBar.ShowPercent writes the share done, Help puts a line under a Form's field and Centered puts a widget in the middle.
 
 ### Right\\\-to\\\-left layout
 
@@ -623,6 +629,15 @@ Chosen: Grace
   - [func (c \*Calendar) ShowMonth(year int, month time.Month)](<#Calendar.ShowMonth>)
   - [func (c \*Calendar) ThemeChanged()](<#Calendar.ThemeChanged>)
 - [type CanvasHost](<#CanvasHost>)
+- [type Card](<#Card>)
+  - [func NewCard(title, subtitle string, body Widget) \*Card](<#NewCard>)
+  - [func (c \*Card) Access(ac \*AccessContext)](<#Card.Access>)
+  - [func (c \*Card) Paint(p \*Painter)](<#Card.Paint>)
+  - [func (c \*Card) PaintOver(p \*Painter)](<#Card.PaintOver>)
+  - [func (c \*Card) SetSubtitle(s string)](<#Card.SetSubtitle>)
+  - [func (c \*Card) SetTitle(s string)](<#Card.SetTitle>)
+  - [func (c \*Card) Subtitle() string](<#Card.Subtitle>)
+  - [func (c \*Card) Title() string](<#Card.Title>)
 - [type CheckState](<#CheckState>)
 - [type Checkbox](<#Checkbox>)
   - [func NewCheckbox(label string, onChange func(bool)) \*Checkbox](<#NewCheckbox>)
@@ -814,6 +829,20 @@ Chosen: Grace
 - [type Cursorer](<#Cursorer>)
 - [type DamagePresenter](<#DamagePresenter>)
 - [type DataClipboarder](<#DataClipboarder>)
+- [type DateField](<#DateField>)
+  - [func NewDateField(sel time.Time, onChange func(day time.Time)) \*DateField](<#NewDateField>)
+  - [func (d \*DateField) Access(c \*AccessContext)](<#DateField.Access>)
+  - [func (d \*DateField) Arrange()](<#DateField.Arrange>)
+  - [func (d \*DateField) Attached()](<#DateField.Attached>)
+  - [func (d \*DateField) BindSelected(v \*Value[time.Time]) (unbind func())](<#DateField.BindSelected>)
+  - [func (d \*DateField) Calendar() \*Calendar](<#DateField.Calendar>)
+  - [func (d \*DateField) Field() \*TextField](<#DateField.Field>)
+  - [func (d \*DateField) IsOpen() bool](<#DateField.IsOpen>)
+  - [func (d \*DateField) Measure(c Constraints) Size](<#DateField.Measure>)
+  - [func (d \*DateField) Open()](<#DateField.Open>)
+  - [func (d \*DateField) Selected() time.Time](<#DateField.Selected>)
+  - [func (d \*DateField) SetSelected(day time.Time)](<#DateField.SetSelected>)
+  - [func (d \*DateField) ThemeChanged()](<#DateField.ThemeChanged>)
 - [type DatePicker](<#DatePicker>)
   - [func NewDatePicker(sel time.Time, onChange func(day time.Time)) \*DatePicker](<#NewDatePicker>)
   - [func (d \*DatePicker) Access(c \*AccessContext)](<#DatePicker.Access>)
@@ -830,6 +859,13 @@ Chosen: Grace
   - [func (d \*DatePicker) Text() string](<#DatePicker.Text>)
   - [func (d \*DatePicker) ThemeChanged()](<#DatePicker.ThemeChanged>)
 - [type DayState](<#DayState>)
+- [type Desk](<#Desk>)
+  - [func NewDesk() \*Desk](<#NewDesk>)
+  - [func (d \*Desk) Arrange()](<#Desk.Arrange>)
+  - [func (d \*Desk) Event(e Event) bool](<#Desk.Event>)
+  - [func (d \*Desk) Measure(c Constraints) Size](<#Desk.Measure>)
+  - [func (d \*Desk) Open(title string, content Widget) \*InnerWindow](<#Desk.Open>)
+  - [func (d \*Desk) Windows() []\*InnerWindow](<#Desk.Windows>)
 - [type Detacher](<#Detacher>)
 - [type Dialog](<#Dialog>)
   - [func NewDialog(title string, body Widget) \*Dialog](<#NewDialog>)
@@ -877,6 +913,18 @@ Chosen: Grace
 - [type Direction](<#Direction>)
   - [func LocaleDirection(t locale.Tag) Direction](<#LocaleDirection>)
   - [func (d Direction) String() string](<#Direction.String>)
+- [type DocTabs](<#DocTabs>)
+  - [func NewDocTabs() \*DocTabs](<#NewDocTabs>)
+  - [func (d \*DocTabs) Add(title string, page Widget) int](<#DocTabs.Add>)
+  - [func (d \*DocTabs) Arrange()](<#DocTabs.Arrange>)
+  - [func (d \*DocTabs) Bar() \*TabBar](<#DocTabs.Bar>)
+  - [func (d \*DocTabs) Event(e Event) bool](<#DocTabs.Event>)
+  - [func (d \*DocTabs) Len() int](<#DocTabs.Len>)
+  - [func (d \*DocTabs) Measure(c Constraints) Size](<#DocTabs.Measure>)
+  - [func (d \*DocTabs) Page(i int) Widget](<#DocTabs.Page>)
+  - [func (d \*DocTabs) Remove(i int)](<#DocTabs.Remove>)
+  - [func (d \*DocTabs) Select(i int)](<#DocTabs.Select>)
+  - [func (d \*DocTabs) Selected() int](<#DocTabs.Selected>)
 - [type DocView](<#DocView>)
   - [func NewDocView(blocks ...Block) \*DocView](<#NewDocView>)
   - [func (d \*DocView) BlockAt(p gfx.Point) (b \*Block, r gfx.Rect, ok bool)](<#DocView.BlockAt>)
@@ -1057,6 +1105,7 @@ Chosen: Grace
 - [type GutterMark](<#GutterMark>)
 - [type GutterMarkKind](<#GutterMarkKind>)
 - [type HTMLOptions](<#HTMLOptions>)
+- [type Help](<#Help>)
 - [type HitTester](<#HitTester>)
 - [type Host](<#Host>)
 - [type HoverPainter](<#HoverPainter>)
@@ -1096,6 +1145,27 @@ Chosen: Grace
 - [type InfoOptions](<#InfoOptions>)
 - [type InlayHint](<#InlayHint>)
 - [type InlineImage](<#InlineImage>)
+- [type InnerWindow](<#InnerWindow>)
+  - [func (w \*InnerWindow) Access(c \*AccessContext)](<#InnerWindow.Access>)
+  - [func (w \*InnerWindow) Arrange()](<#InnerWindow.Arrange>)
+  - [func (w \*InnerWindow) Attached()](<#InnerWindow.Attached>)
+  - [func (w \*InnerWindow) Close()](<#InnerWindow.Close>)
+  - [func (w \*InnerWindow) Cursor() window.Cursor](<#InnerWindow.Cursor>)
+  - [func (w \*InnerWindow) Event(e Event) bool](<#InnerWindow.Event>)
+  - [func (w \*InnerWindow) FocusWithinChanged(within bool)](<#InnerWindow.FocusWithinChanged>)
+  - [func (w \*InnerWindow) Intercepts(p gfx.Point) bool](<#InnerWindow.Intercepts>)
+  - [func (w \*InnerWindow) Maximized() bool](<#InnerWindow.Maximized>)
+  - [func (w \*InnerWindow) Overflows() bool](<#InnerWindow.Overflows>)
+  - [func (w \*InnerWindow) Paint(p \*Painter)](<#InnerWindow.Paint>)
+  - [func (w \*InnerWindow) PaintOver(p \*Painter)](<#InnerWindow.PaintOver>)
+  - [func (w \*InnerWindow) Place() gfx.Rect](<#InnerWindow.Place>)
+  - [func (w \*InnerWindow) Raise()](<#InnerWindow.Raise>)
+  - [func (w \*InnerWindow) SetMaximized(on bool)](<#InnerWindow.SetMaximized>)
+  - [func (w \*InnerWindow) SetNoClose(no bool)](<#InnerWindow.SetNoClose>)
+  - [func (w \*InnerWindow) SetPlace(r gfx.Rect)](<#InnerWindow.SetPlace>)
+  - [func (w \*InnerWindow) SetTitle(s string)](<#InnerWindow.SetTitle>)
+  - [func (w \*InnerWindow) ThemeChanged()](<#InnerWindow.ThemeChanged>)
+  - [func (w \*InnerWindow) Title() string](<#InnerWindow.Title>)
 - [type Insets](<#Insets>)
   - [func Pad(v float64) Insets](<#Pad>)
   - [func PadXY(x, y float64) Insets](<#PadXY>)
@@ -1701,6 +1771,7 @@ Chosen: Grace
   - [func (t \*TabBar) TabRect(i int) gfx.Rect](<#TabBar.TabRect>)
   - [func (t \*TabBar) ThemeChanged()](<#TabBar.ThemeChanged>)
   - [func (t \*TabBar) Title(i int) string](<#TabBar.Title>)
+- [type TabSide](<#TabSide>)
 - [type Table](<#Table>)
   - [func NewTable(cols []TableColumn, rows int, cell func(row, col int) string) \*Table](<#NewTable>)
   - [func (t \*Table) Access(c \*AccessContext)](<#Table.Access>)
@@ -6080,6 +6151,126 @@ type CanvasHost interface {
 }
 ```
 
+<a name="Card"></a>
+## type Card
+
+Card is a box that sets a group of things apart from the page, with a title and a line under it: a product, an account, one step of several. It takes the theme's colours when it is drawn, so it follows light and dark, which a Flex with a Background does not.
+
+A Card is a Column: its body gets the room left under the titles (give it Grow), and Padding and Gap can be changed. Make one with NewCard; the zero Card is not usable.
+
+Experimental: new in 1.5, may change in a minor release.
+
+```go
+type Card struct {
+    Flex
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewCard"></a>
+### func NewCard
+
+```go
+func NewCard(title, subtitle string, body Widget) *Card
+```
+
+NewCard returns a card holding body. An empty title or subtitle is left out, and body may be nil for a card of text alone.
+
+Experimental: new in 1.5, may change in a minor release.
+
+<details><summary>Example</summary>
+<p>
+
+A product in a card.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	card := widget.NewCard("Apples", "Sweet and crisp",
+		widget.NewPrimaryButton("Add to basket", nil))
+	fmt.Println(card.Title(), "/", card.Subtitle())
+}
+```
+
+#### Output
+
+```
+Apples / Sweet and crisp
+```
+
+</p>
+</details>
+
+<a name="Card.Access"></a>
+### func (\*Card) Access
+
+```go
+func (c *Card) Access(ac *AccessContext)
+```
+
+Access describes the card as a group named by its title.
+
+<a name="Card.Paint"></a>
+### func (\*Card) Paint
+
+```go
+func (c *Card) Paint(p *Painter)
+```
+
+Paint draws the box behind what the card holds.
+
+<a name="Card.PaintOver"></a>
+### func (\*Card) PaintOver
+
+```go
+func (c *Card) PaintOver(p *Painter)
+```
+
+PaintOver draws the border over it.
+
+<a name="Card.SetSubtitle"></a>
+### func (\*Card) SetSubtitle
+
+```go
+func (c *Card) SetSubtitle(s string)
+```
+
+SetSubtitle changes the line under the title; "" leaves it out.
+
+<a name="Card.SetTitle"></a>
+### func (\*Card) SetTitle
+
+```go
+func (c *Card) SetTitle(s string)
+```
+
+SetTitle changes the title; "" leaves the line out.
+
+<a name="Card.Subtitle"></a>
+### func (\*Card) Subtitle
+
+```go
+func (c *Card) Subtitle() string
+```
+
+Subtitle returns the line under the title.
+
+<a name="Card.Title"></a>
+### func (\*Card) Title
+
+```go
+func (c *Card) Title() string
+```
+
+Title returns the card's title.
+
 <a name="CheckState"></a>
 ## type CheckState
 
@@ -8621,6 +8812,192 @@ type DataClipboarder interface {
 }
 ```
 
+<a name="DateField"></a>
+## type DateField
+
+DateField is a field a date is typed into, with a button that opens a calendar: for a birthday or an expiry date, which is quicker to type than to find in a month grid. A DatePicker only picks.
+
+The date is written in numbers, in the order of the locale (the Root's, or the calendar's Locale): 12/31/2027 in the United States, 31.12.2027 in Germany. The year first, as in 2027\-12\-31, is read everywhere, a two\-digit year is the one within 80 years back and 19 ahead, and a date without a year is in this year. The placeholder shows the order.
+
+The typed date counts when the user presses Enter or leaves the field. Text that is not a date, or a day the calendar does not allow (Calendar: Min, Max, DayDisabled), shows a message under the field, and Selected is then the zero time. ValidateAll checks it as it does a TextField.
+
+Down or Alt\+Down opens the calendar. Make one with NewDateField; the zero DateField is not usable.
+
+Experimental: new in 1.5, may change in a minor release.
+
+```go
+type DateField struct {
+    Base
+    // OnChange is called when the user changes the date: by typing one
+    // (the zero time for none, or for text that is not one) or by
+    // picking it in the calendar. SetSelected does not call it.
+    OnChange func(day time.Time)
+    // Validate, if set, checks the day on top of the calendar's limits,
+    // as TextField.Validate checks text: the zero time is an empty
+    // field, so a required date is checked here.
+    Validate func(day time.Time) error
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewDateField"></a>
+### func NewDateField
+
+```go
+func NewDateField(sel time.Time, onChange func(day time.Time)) *DateField
+```
+
+NewDateField returns a field showing sel; a zero sel leaves it empty.
+
+Experimental: new in 1.5, may change in a minor release.
+
+<details><summary>Example</summary>
+<p>
+
+An expiry date, typed or picked, no earlier than a day given.
+
+```go
+package main
+
+import (
+	"fmt"
+	"time"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	expires := widget.NewDateField(time.Time{}, func(day time.Time) {
+		fmt.Println("expires", day.Format("2006-01-02"))
+	})
+	expires.Calendar().Min = time.Date(2027, 1, 1, 0, 0, 0, 0, time.Local)
+	expires.Validate = func(day time.Time) error {
+		if day.IsZero() {
+			return fmt.Errorf("a date is needed")
+		}
+		return nil
+	}
+	fmt.Println(widget.ValidateAll(expires))
+}
+```
+
+#### Output
+
+```
+a date is needed
+```
+
+</p>
+</details>
+
+<a name="DateField.Access"></a>
+### func (\*DateField) Access
+
+```go
+func (d *DateField) Access(c *AccessContext)
+```
+
+Access lets the field's node carry the DateField's Label, form label and Tooltip (see TextField.Access).
+
+<a name="DateField.Arrange"></a>
+### func (\*DateField) Arrange
+
+```go
+func (d *DateField) Arrange()
+```
+
+Arrange places the field over the whole DateField (Widget).
+
+<a name="DateField.Attached"></a>
+### func (\*DateField) Attached
+
+```go
+func (d *DateField) Attached()
+```
+
+Attached writes the date as the Root's locale does.
+
+<a name="DateField.BindSelected"></a>
+### func (\*DateField) BindSelected
+
+```go
+func (d *DateField) BindSelected(v *Value[time.Time]) (unbind func())
+```
+
+BindSelected keeps the date and v in step until unbind, as DatePicker.BindSelected does.
+
+<a name="DateField.Calendar"></a>
+### func (\*DateField) Calendar
+
+```go
+func (d *DateField) Calendar() *Calendar
+```
+
+Calendar returns the calendar the button opens, to configure: Min, Max, DayDisabled, Locale, WeekNumbers. Its OnChange belongs to the DateField.
+
+<a name="DateField.Field"></a>
+### func (\*DateField) Field
+
+```go
+func (d *DateField) Field() *TextField
+```
+
+Field returns the text field inside, for its placeholder or OnSubmit. Leave its Validate and OnChange alone: use the DateField's. Set the date with SetSelected, not Field().SetText.
+
+<a name="DateField.IsOpen"></a>
+### func (\*DateField) IsOpen
+
+```go
+func (d *DateField) IsOpen() bool
+```
+
+IsOpen reports whether the calendar is showing.
+
+<a name="DateField.Measure"></a>
+### func (\*DateField) Measure
+
+```go
+func (d *DateField) Measure(c Constraints) Size
+```
+
+Measure returns the size the DateField wants within c (Widget).
+
+<a name="DateField.Open"></a>
+### func (\*DateField) Open
+
+```go
+func (d *DateField) Open()
+```
+
+Open shows the calendar, at the date's month.
+
+<a name="DateField.Selected"></a>
+### func (\*DateField) Selected
+
+```go
+func (d *DateField) Selected() time.Time
+```
+
+Selected returns the date, or the zero time if the field has none.
+
+<a name="DateField.SetSelected"></a>
+### func (\*DateField) SetSelected
+
+```go
+func (d *DateField) SetSelected(day time.Time)
+```
+
+SetSelected shows a date without calling OnChange; zero empties the field.
+
+<a name="DateField.ThemeChanged"></a>
+### func (\*DateField) ThemeChanged
+
+```go
+func (d *DateField) ThemeChanged()
+```
+
+ThemeChanged writes the date again, as the locale may change.
+
 <a name="DatePicker"></a>
 ## type DatePicker
 
@@ -8791,6 +9168,115 @@ type DayState struct {
     Weekend  bool // a weekend day in the calendar's locale
 }
 ```
+
+<a name="Desk"></a>
+## type Desk
+
+Desk is an area with windows of its own inside it, for tools that keep several views open side by side within one window: instruments, palettes, a document's parts. Each InnerWindow can be moved by its title, resized by its edges, maximized and closed, and the one last used is on top. Use App.OpenWindow for windows of the desktop, and package widget/dock for panels that dock and float.
+
+Ctrl\+F6 and Ctrl\+Shift\+F6 go to the next and previous window. With a window's frame focused (Tab reaches it), the arrows move it, Shift and the arrows resize it, Enter maximizes or restores it and Ctrl\+W closes it.
+
+Make one with NewDesk; the zero Desk is not usable. It takes the free space of a Row or Column (Grow is 1).
+
+Experimental: new in 1.5, may change in a minor release.
+
+```go
+type Desk struct {
+    Base
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewDesk"></a>
+### func NewDesk
+
+```go
+func NewDesk() *Desk
+```
+
+NewDesk returns an empty desk.
+
+Experimental: new in 1.5, may change in a minor release.
+
+<details><summary>Example</summary>
+<p>
+
+Two windows inside the app's window.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	desk := widget.NewDesk()
+	desk.Open("Levels", widget.NewProgressBar(0.6))
+	notes := desk.Open("Notes", widget.NewTextArea())
+	notes.OnClose = func() bool { return true }
+	for _, w := range desk.Windows() { // from the back to the front
+		fmt.Println(w.Title())
+	}
+}
+```
+
+#### Output
+
+```
+Levels
+Notes
+```
+
+</p>
+</details>
+
+<a name="Desk.Arrange"></a>
+### func (\*Desk) Arrange
+
+```go
+func (d *Desk) Arrange()
+```
+
+Arrange places the windows (Widget).
+
+<a name="Desk.Event"></a>
+### func (\*Desk) Event
+
+```go
+func (d *Desk) Event(e Event) bool
+```
+
+Event goes from window to window with Ctrl\+F6 (Widget).
+
+<a name="Desk.Measure"></a>
+### func (\*Desk) Measure
+
+```go
+func (d *Desk) Measure(c Constraints) Size
+```
+
+Measure returns the size the Desk wants within c (Widget).
+
+<a name="Desk.Open"></a>
+### func (\*Desk) Open
+
+```go
+func (d *Desk) Open(title string, content Widget) *InnerWindow
+```
+
+Open puts a new window titled title, holding content, on top of the others, and gives it the keyboard focus. It is placed a step from the last one, as large as its content asks (at least 240 by 160); SetPlace puts it elsewhere.
+
+<a name="Desk.Windows"></a>
+### func (\*Desk) Windows
+
+```go
+func (d *Desk) Windows() []*InnerWindow
+```
+
+Windows returns the open windows, from the back to the one on top.
 
 <a name="Detacher"></a>
 ## type Detacher
@@ -9476,6 +9962,181 @@ func (d Direction) String() string
 ```
 
 String returns "inherit", "ltr" or "rtl".
+
+<a name="DocTabs"></a>
+## type DocTabs
+
+DocTabs is a TabBar that holds the pages too: each tab has its own widget, shown while the tab is selected. A tab closes with its button and, with OnNew set, "\+" opens another. Use a TabBar when many tabs share one view, and Tabs for the fixed pages of a dialog.
+
+Ctrl\+Tab and Ctrl\+Shift\+Tab, or Ctrl\+Page Down and Ctrl\+Page Up, switch tabs from inside a page.
+
+Make one with NewDocTabs; the zero DocTabs is not usable.
+
+Experimental: new in 1.5, may change in a minor release.
+
+```go
+type DocTabs struct {
+    Base
+    // OnNew, if set, shows the "+" button and is called when it is
+    // clicked: it returns the title and page of a new tab, which is
+    // added, selected and given the keyboard focus. A nil page adds
+    // nothing. Set it before the DocTabs is shown, or call Relayout
+    // after.
+    OnNew func() (title string, page Widget)
+    // OnClose, if set, is asked before the user closes tab i: return
+    // false to keep it open (to ask about unsaved changes first, then
+    // call Remove).
+    OnClose func(i int) bool
+    // OnSelect is called when another tab is shown because of the user:
+    // picked, added with "+", or left after closing the one shown.
+    // Select, Add and Remove do not call it.
+    OnSelect func(i int)
+    // OnReorder is called after the user moved a tab, with
+    // Bar().Reorderable set (see TabBar.OnReorder). The pages have
+    // moved with their tabs.
+    OnReorder func(from, to int)
+    // contains filtered or unexported fields
+}
+```
+
+<a name="NewDocTabs"></a>
+### func NewDocTabs
+
+```go
+func NewDocTabs() *DocTabs
+```
+
+NewDocTabs returns a DocTabs with no tabs.
+
+Experimental: new in 1.5, may change in a minor release.
+
+<details><summary>Example</summary>
+<p>
+
+An editor with a tab for each file, and "\+" for a new one.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	docs := widget.NewDocTabs()
+	docs.OnNew = func() (string, widget.Widget) {
+		return "Untitled", widget.NewTextArea()
+	}
+	docs.OnClose = func(i int) bool {
+		return !docs.Bar().Modified(i) // or ask, then call docs.Remove
+	}
+	docs.Add("notes.md", widget.NewTextArea())
+	docs.Add("todo.txt", widget.NewTextArea())
+	docs.Select(1)
+	fmt.Println(docs.Len(), docs.Selected())
+}
+```
+
+#### Output
+
+```
+2 1
+```
+
+</p>
+</details>
+
+<a name="DocTabs.Add"></a>
+### func (\*DocTabs) Add
+
+```go
+func (d *DocTabs) Add(title string, page Widget) int
+```
+
+Add appends a tab titled title showing page, and returns its index. The first tab added is selected; Select shows a later one.
+
+<a name="DocTabs.Arrange"></a>
+### func (\*DocTabs) Arrange
+
+```go
+func (d *DocTabs) Arrange()
+```
+
+Arrange places the bar above the pages (Widget).
+
+<a name="DocTabs.Bar"></a>
+### func (\*DocTabs) Bar
+
+```go
+func (d *DocTabs) Bar() *TabBar
+```
+
+Bar returns the tab bar, to set SetModified, SetIcon, SetTitle, NoClose or Reorderable. Its On... fields belong to the DocTabs, and tabs are added and removed through the DocTabs.
+
+<a name="DocTabs.Event"></a>
+### func (\*DocTabs) Event
+
+```go
+func (d *DocTabs) Event(e Event) bool
+```
+
+Event switches tabs for the keys a page did not use (Widget).
+
+<a name="DocTabs.Len"></a>
+### func (\*DocTabs) Len
+
+```go
+func (d *DocTabs) Len() int
+```
+
+Len returns the number of tabs.
+
+<a name="DocTabs.Measure"></a>
+### func (\*DocTabs) Measure
+
+```go
+func (d *DocTabs) Measure(c Constraints) Size
+```
+
+Measure returns the size the DocTabs wants within c (Widget).
+
+<a name="DocTabs.Page"></a>
+### func (\*DocTabs) Page
+
+```go
+func (d *DocTabs) Page(i int) Widget
+```
+
+Page returns tab i's page. It panics if i is not in [0, Len).
+
+<a name="DocTabs.Remove"></a>
+### func (\*DocTabs) Remove
+
+```go
+func (d *DocTabs) Remove(i int)
+```
+
+Remove closes tab i without asking OnClose. The selection moves as TabBar.Remove moves it. An i outside [0, Len) does nothing.
+
+<a name="DocTabs.Select"></a>
+### func (\*DocTabs) Select
+
+```go
+func (d *DocTabs) Select(i int)
+```
+
+Select shows tab i without calling OnSelect.
+
+<a name="DocTabs.Selected"></a>
+### func (\*DocTabs) Selected
+
+```go
+func (d *DocTabs) Selected() int
+```
+
+Selected returns the shown tab, or \-1 when there are none.
 
 <a name="DocView"></a>
 ## type DocView
@@ -11687,7 +12348,7 @@ type Grid struct {
 func Form(pairs ...any) *Grid
 ```
 
-Form returns a two\-column grid of labels and fields: pass a label and its widget, then the next pair. Strings become labels, which also name the widget after them for screen readers unless its Label does (a field's placeholder then becomes its description; a widget with text of its own, such as a checkbox, keeps it). An empty string names nothing. Arguments of other types are ignored. The field column takes the spare width.
+Form returns a two\-column grid of labels and fields: pass a label and its widget, then the next pair. Strings become labels, which also name the widget after them for screen readers unless its Label does (a field's placeholder then becomes its description; a widget with text of its own, such as a checkbox, keeps it). An empty string names nothing. A Help goes under the field before it. Arguments of other types are ignored. The field column takes the spare width.
 
 <a name="NewGrid"></a>
 ### func NewGrid
@@ -12439,6 +13100,51 @@ type HTMLOptions struct {
     MaxDepth, MaxText, MaxBlocks, MaxSpans int
 }
 ```
+
+<a name="Help"></a>
+## type Help
+
+Help is a line of help in a Form, under the field before it: what the field is for, or what it takes. It is smaller and muted, and screen readers read it as the field's description.
+
+```
+widget.Form("Email", email, widget.Help("We never share it."))
+```
+
+Experimental: new in 1.5, may change in a minor release.
+
+```go
+type Help string
+```
+
+<details><summary>Example</summary>
+<p>
+
+A form with a line of help under a field.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	email := widget.NewTextField("you@example.com")
+	form := widget.Form("Email", email, widget.Help("Only used to send your receipt."))
+	fmt.Println(len(form.Children()))
+}
+```
+
+#### Output
+
+```
+4
+```
+
+</p>
+</details>
 
 <a name="HitTester"></a>
 ## type HitTester
@@ -13321,6 +14027,205 @@ type InlineImage struct {
     Descent float64
 }
 ```
+
+<a name="InnerWindow"></a>
+## type InnerWindow
+
+InnerWindow is a window inside a Desk: a title bar with maximize and close buttons over its content. Desk.Open makes one.
+
+Experimental: new in 1.5, may change in a minor release.
+
+```go
+type InnerWindow struct {
+    Base
+    // OnClose, if set, is asked before the user closes the window: return
+    // false to keep it open. Close does not ask.
+    OnClose func() bool
+    // OnClosed, if set, is called after the window is gone.
+    OnClosed func()
+    // contains filtered or unexported fields
+}
+```
+
+<a name="InnerWindow.Access"></a>
+### func (\*InnerWindow) Access
+
+```go
+func (w *InnerWindow) Access(c *AccessContext)
+```
+
+Access describes the window as a group named by its title.
+
+<a name="InnerWindow.Arrange"></a>
+### func (\*InnerWindow) Arrange
+
+```go
+func (w *InnerWindow) Arrange()
+```
+
+Arrange places the title buttons and the content (Widget).
+
+<a name="InnerWindow.Attached"></a>
+### func (\*InnerWindow) Attached
+
+```go
+func (w *InnerWindow) Attached()
+```
+
+Attached names the buttons.
+
+<a name="InnerWindow.Close"></a>
+### func (\*InnerWindow) Close
+
+```go
+func (w *InnerWindow) Close()
+```
+
+Close removes the window, without asking OnClose.
+
+<a name="InnerWindow.Cursor"></a>
+### func (\*InnerWindow) Cursor
+
+```go
+func (w *InnerWindow) Cursor() window.Cursor
+```
+
+Cursor is the resize arrow over an edge (Cursorer).
+
+<a name="InnerWindow.Event"></a>
+### func (\*InnerWindow) Event
+
+```go
+func (w *InnerWindow) Event(e Event) bool
+```
+
+Event moves and resizes the window (Widget).
+
+<a name="InnerWindow.FocusWithinChanged"></a>
+### func (\*InnerWindow) FocusWithinChanged
+
+```go
+func (w *InnerWindow) FocusWithinChanged(within bool)
+```
+
+FocusWithinChanged raises the window the focus came into.
+
+<a name="InnerWindow.Intercepts"></a>
+### func (\*InnerWindow) Intercepts
+
+```go
+func (w *InnerWindow) Intercepts(p gfx.Point) bool
+```
+
+Intercepts takes the presses at the window's edges from its content.
+
+<a name="InnerWindow.Maximized"></a>
+### func (\*InnerWindow) Maximized
+
+```go
+func (w *InnerWindow) Maximized() bool
+```
+
+Maximized reports whether the window fills its Desk.
+
+<a name="InnerWindow.Overflows"></a>
+### func (\*InnerWindow) Overflows
+
+```go
+func (w *InnerWindow) Overflows() bool
+```
+
+Overflows reports that the window casts a shadow outside itself.
+
+<a name="InnerWindow.Paint"></a>
+### func (\*InnerWindow) Paint
+
+```go
+func (w *InnerWindow) Paint(p *Painter)
+```
+
+Paint draws the window's frame and title (Widget).
+
+<a name="InnerWindow.PaintOver"></a>
+### func (\*InnerWindow) PaintOver
+
+```go
+func (w *InnerWindow) PaintOver(p *Painter)
+```
+
+PaintOver draws the border over the content.
+
+<a name="InnerWindow.Place"></a>
+### func (\*InnerWindow) Place
+
+```go
+func (w *InnerWindow) Place() gfx.Rect
+```
+
+Place is where the window is in its Desk, as it was last placed (by SetPlace or the user). A maximized window keeps it, to return to.
+
+<a name="InnerWindow.Raise"></a>
+### func (\*InnerWindow) Raise
+
+```go
+func (w *InnerWindow) Raise()
+```
+
+Raise puts the window on top. The keyboard focus, if it was in another window of the desk, comes along.
+
+<a name="InnerWindow.SetMaximized"></a>
+### func (\*InnerWindow) SetMaximized
+
+```go
+func (w *InnerWindow) SetMaximized(on bool)
+```
+
+SetMaximized makes the window fill its Desk, or puts it back.
+
+<a name="InnerWindow.SetNoClose"></a>
+### func (\*InnerWindow) SetNoClose
+
+```go
+func (w *InnerWindow) SetNoClose(no bool)
+```
+
+SetNoClose hides the close button, for a window that stays.
+
+<a name="InnerWindow.SetPlace"></a>
+### func (\*InnerWindow) SetPlace
+
+```go
+func (w *InnerWindow) SetPlace(r gfx.Rect)
+```
+
+SetPlace moves and sizes the window. The size is at least 160 by 80, and a window is kept where its title can still be reached.
+
+<a name="InnerWindow.SetTitle"></a>
+### func (\*InnerWindow) SetTitle
+
+```go
+func (w *InnerWindow) SetTitle(s string)
+```
+
+SetTitle changes the title.
+
+<a name="InnerWindow.ThemeChanged"></a>
+### func (\*InnerWindow) ThemeChanged
+
+```go
+func (w *InnerWindow) ThemeChanged()
+```
+
+ThemeChanged drops the cached title layout.
+
+<a name="InnerWindow.Title"></a>
+### func (\*InnerWindow) Title
+
+```go
+func (w *InnerWindow) Title() string
+```
+
+Title returns the window's title.
 
 <a name="Insets"></a>
 ## type Insets
@@ -16403,14 +17308,50 @@ type PrimarySelector interface {
 <a name="ProgressBar"></a>
 ## type ProgressBar
 
-ProgressBar shows how much of a task is done. Where that is not known, a negative value (NewProgressBar(0), then SetValue(\-1)) makes it indeterminate: a moving mark. The zero ProgressBar is usable and shows 0. In a right\-to\-left layout (Base.Direction) it fills from the right.
+ProgressBar shows how much of a task is done. Where that is not known, a negative value (NewProgressBar(0), then SetValue(\-1)) makes it indeterminate: a moving mark. The zero ProgressBar is usable and shows 0. In a right\-to\-left layout (Base.Direction) it fills from the right. ShowPercent writes the share done after it.
 
 ```go
 type ProgressBar struct {
     Base
+    // ShowPercent writes the share done, as "40%" in the locale's way,
+    // after the bar; an indeterminate bar shows none. Set it before the
+    // bar is shown, or call Relayout after.
+    //
+    // Experimental: new in 1.5, may change in a minor release.
+    ShowPercent bool
     // contains filtered or unexported fields
 }
 ```
+
+<details><summary>Example (Percent)</summary>
+<p>
+
+A download that says how far it is.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	bar := widget.NewProgressBar(0.4)
+	bar.ShowPercent = true
+	fmt.Println(bar.Value())
+}
+```
+
+#### Output
+
+```
+0.4
+```
+
+</p>
+</details>
 
 <a name="NewProgressBar"></a>
 ### func NewProgressBar
@@ -21574,6 +22515,10 @@ type Strings struct {
     SortedAscending  string // "sorted ascending"
     SortedDescending string // "sorted descending"
     Modified         string // "modified"
+    // NewTab is the name of a TabBar's "+" button.
+    //
+    // Experimental: new in 1.5.
+    NewTab string // "New tab"
 
     // CommandPalette: its accessible name (when its Label is empty),
     // the search field's placeholder and name, the result list's name,
@@ -21609,6 +22554,13 @@ type Strings struct {
 
     // PickADate is a DatePicker's Placeholder as NewDatePicker sets it.
     PickADate string // "Pick a date"
+
+    // The messages under a DateField: for text that is not a date, and
+    // for a day its calendar does not allow.
+    //
+    // Experimental: new in 1.5.
+    NotADate       string // "Not a date"
+    DateNotAllowed string // "This date cannot be chosen". Experimental.
 
     // LoadingImage names the task an AsyncImage runs to load its
     // picture (TaskOptions.Name), which a TaskView may show.
@@ -21918,6 +22870,8 @@ With Reorderable set, tabs can be dragged to another place (a press that moves l
 
 A Drag (see List.OnDragStart) that rests on a tab selects it, and OnDragOver and OnDrop let items be dropped onto a tab.
 
+With OnNew set, a "\+" button follows the last tab, and stays at the end of a full bar. DocTabs is a TabBar that holds the pages too.
+
 In a right\-to\-left layout (Base.Direction) the bar is the mirror image: the first tab is at the right, each tab's icon and title at its right and close button at its left, and Left and Right follow that order. Icons are drawn as given, not flipped.
 
 Make one with NewTabBar; the zero TabBar is not usable.
@@ -21932,6 +22886,14 @@ type TabBar struct {
     OnClose func(i int)
     // NoClose hides the close buttons.
     NoClose bool
+    // OnNew, if set, shows a "+" button after the last tab and is called
+    // when it is clicked; the application adds the tab. Give the command
+    // a keyboard shortcut too (Ctrl+T in browsers): the button takes no
+    // focus of its own. Set it before the bar is shown, or call Relayout
+    // after.
+    //
+    // Experimental: new in 1.5, may change in a minor release.
+    OnNew func()
     // Reorderable lets the user move tabs; see OnReorder. The zero
     // value keeps tabs fixed.
     Reorderable bool
@@ -22225,6 +23187,30 @@ func (t *TabBar) Title(i int) string
 ```
 
 Title returns tab i's title. It panics if i is not in [0, Len).
+
+<a name="TabSide"></a>
+## type TabSide
+
+TabSide is where Tabs puts its tabs.
+
+Experimental: new in 1.5, may change in a minor release.
+
+```go
+type TabSide uint8
+```
+
+<a name="TabsTop"></a>The sides: above the pages, below them, or beside them, at the side where lines start (left, or right in a right\-to\-left layout) or end.
+
+Experimental: new in 1.5, may change in a minor release.
+
+```go
+const (
+    TabsTop TabSide = iota
+    TabsBottom
+    TabsStart
+    TabsEnd
+)
+```
 
 <a name="Table"></a>
 ## type Table
@@ -23157,9 +24143,17 @@ search.OnChange = func(q string) { files.Filter = files.TextFilter(q); files.Ref
 
 Tabs shows one of several pages, chosen by a row of tabs. Ctrl\+Tab and Ctrl\+Shift\+Tab, or Ctrl\+Page Down and Ctrl\+Page Up, switch to the next and previous page from anywhere inside (Control on every platform); Left and Right do while the tab row has focus. In a right\-to\-left subtree (Base.SetDirection) the first tab is at the right and Left moves to the next one. Make one with NewTabs.
 
+Side moves the tabs from above the pages to below them or to a side. At a side they are a column of titles, and Up and Down switch instead of Left and Right.
+
 ```go
 type Tabs struct {
     Base
+    // Side is where the tabs are: TabsTop, the zero value, TabsBottom,
+    // TabsStart or TabsEnd. Set it before the Tabs is shown, or call
+    // Relayout after.
+    //
+    // Experimental: new in 1.5, may change in a minor release.
+    Side TabSide
 
     // OnChange, if set, is called with the page the user switches to
     // (a click on its tab, keys, assistive technology). Select does not
@@ -23168,6 +24162,38 @@ type Tabs struct {
     // contains filtered or unexported fields
 }
 ```
+
+<details><summary>Example (Side)</summary>
+<p>
+
+A settings window with its sections at the side.
+
+```go
+package main
+
+import (
+	"fmt"
+
+	"git.radon.win/radon/radgo/radui/widget"
+)
+
+func main() {
+	tabs := widget.NewTabs().
+		AddTab("General", widget.NewLabel("…")).
+		AddTab("Keyboard", widget.NewLabel("…"))
+	tabs.Side = widget.TabsStart // at the left, or the right in Arabic
+	fmt.Println(tabs.Len())
+}
+```
+
+#### Output
+
+```
+2
+```
+
+</p>
+</details>
 
 <a name="NewTabs"></a>
 ### func NewTabs
@@ -24469,7 +25495,7 @@ The field of a SpinBox is the spin button itself: it is what takes the focus, so
 func (f *TextField) AccessRequest(key int, r a11y.Request) bool
 ```
 
-AccessRequest carries out an assistive technology request on part key of the TextField (AccessActor): the field itself (key \-1), or the clear or reveal button inside it.
+AccessRequest carries out an assistive technology request on part key of the TextField (AccessActor): the field itself (key \-1), or the clear, reveal or calendar button inside it.
 
 <a name="TextField.Arrange"></a>
 ### func (\*TextField) Arrange

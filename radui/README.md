@@ -350,6 +350,10 @@ err := widget.RunApp(ctx, &widget.AppOptions{
 })
 ```
 
+A window's content reaches its edges, so that toolbars, lists and
+editors sit flush; give the rest room with `WithPadding`, as above, or
+wrap a widget in `widget.Padded(widget.Pad(16), w)`.
+
 `widget.MustTheme(widget.Dark)` is `NewTheme` for apps that cannot run
 without the system UI font: it panics with the error instead.
 
@@ -413,6 +417,12 @@ cal.PaintDay = func(p *widget.Painter, cell gfx.Rect, day time.Time, s widget.Da
 	}
 }
 ```
+
+`DateField` is a date that is typed as well, in the locale's order of
+numbers, with the same calendar behind a button. `Card` is a titled box,
+`DocTabs` a tab bar that holds its pages and opens more with "+",
+`Tabs.Side` puts tabs under or beside their pages, and a `Desk` holds
+windows inside a window, to move, resize and maximize.
 
 `ColorPicker` edits a colour with a saturation and brightness square,
 hue and opacity sliders, a field that takes any CSS colour, and optional

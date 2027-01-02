@@ -101,6 +101,9 @@ func (d *Desk) Event(e Event) bool {
 		step = len(d.order) - 1
 	}
 	top := d.Windows()
+	if len(top) == 0 {
+		return false
+	}
 	i := slices.Index(d.order, top[len(top)-1])
 	w := d.order[(i+step)%len(d.order)]
 	w.Raise()
@@ -453,6 +456,9 @@ func (w *InnerWindow) FocusWithinChanged(within bool) {
 
 // Event moves and resizes the window (Widget).
 func (w *InnerWindow) Event(e Event) bool {
+	if w.desk == nil {
+		return false // closed, with a press still on its way
+	}
 	switch e := e.(type) {
 	case *PointerEvent:
 		// The pointer in the desk's coordinates, which stay put while

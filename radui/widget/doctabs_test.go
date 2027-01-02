@@ -148,9 +148,14 @@ func TestDocTabs(t *testing.T) {
 	}
 	visible("moved", "b")
 
+	pages["b"].Focus()
+	gone := pages["b"]
 	docs.Remove(0)
 	delete(pages, "b")
 	visible("removed", "a")
+	if !pages["a"].Focused() || gone.Hidden() {
+		t.Errorf("removed: focus moved on %v, removed page hidden %v", pages["a"].Focused(), gone.Hidden())
+	}
 	docs.Remove(0)
 	if docs.Len() != 0 || docs.Selected() != -1 {
 		t.Errorf("empty: %d, %d", docs.Len(), docs.Selected())

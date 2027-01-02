@@ -174,7 +174,7 @@ type Strings struct {
 	//
 	// Experimental: new in 1.5.
 	NotADate       string // "Not a date"
-	DateNotAllowed string // "This date cannot be chosen"
+	DateNotAllowed string // "This date cannot be chosen". Experimental.
 
 	// LoadingImage names the task an AsyncImage runs to load its
 	// picture (TaskOptions.Name), which a TaskView may show.

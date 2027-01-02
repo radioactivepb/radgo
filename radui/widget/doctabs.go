@@ -90,10 +90,22 @@ func (d *DocTabs) Remove(i int) {
 		return
 	}
 	p := d.pages[i]
+	held := false // the keyboard focus is in the page that goes
+	if r := d.Root(); r != nil {
+		for w := r.Focus(); w != nil; w = w.WidgetBase().Parent() {
+			held = held || w == p
+		}
+	}
 	d.pages = slices.Delete(d.pages, i, i+1)
 	d.bar.Remove(i)
 	d.showSelected()
 	d.Base.Remove(p)
+	p.WidgetBase().SetHidden(false) // the app may show it elsewhere
+	if sel := d.bar.Selected(); held && sel >= 0 {
+		if f := firstFocusable(d.pages[sel]); f != nil {
+			d.Root().SetFocus(f)
+		}
+	}
 }
 
 // Len returns the number of tabs.

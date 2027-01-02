@@ -9,7 +9,7 @@
 // Give the window a renderer of gfx/gpu (window.Options.Renderer). Without one
 // the processor turns each picture into colours and scales it. For 60 pictures
 // of 1080p a second that takes about a quarter of a core, and for HDR video
-// several cores.
+// up to a whole core.
 //
 // The picture alone, for controls of the program's own, is widget/videoview,
 // and the engine without a window is radlib/media/player. The program

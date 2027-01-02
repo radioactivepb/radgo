@@ -389,8 +389,8 @@ func TestCodeCursorsMatches(t *testing.T) {
 	if c.SelectNextMatch() || c.SelectAllMatches() != 0 {
 		t.Error("selected something with no word at the caret")
 	}
-	c.SetText(strings.Repeat("a\n", CodeCursorLimit+5))
-	if n := c.SelectAllMatches(); n != CodeCursorLimit || c.SelectNextMatch() {
+	c.SetText(strings.Repeat("a\n", MaxCodeCursors+5))
+	if n := c.SelectAllMatches(); n != MaxCodeCursors || c.SelectNextMatch() {
 		t.Errorf("%d cursors, want the limit", n)
 	}
 }

@@ -18,10 +18,10 @@ import (
 // Multiple cursors: carets and selections of a CodeEditor beside the main
 // one (c.caret and c.anchor), which type and move with it.
 
-// CodeCursorLimit is the most cursors a CodeEditor has at once.
+// MaxCodeCursors is the most cursors a CodeEditor has at once.
 //
 // Experimental: new in 1.4.
-const CodeCursorLimit = 10000
+const MaxCodeCursors = 10000
 
 // CodeSelection is one cursor of a CodeEditor: the selection from Anchor,
 // its fixed end, to Caret, the end that moves, as byte offsets. The two
@@ -86,7 +86,7 @@ func (c *CodeEditor) Selections() []CodeSelection {
 // SetSelections puts a cursor at each of sels; the last is the main one,
 // which is scrolled into view. Offsets are clamped to the text and moved
 // back to a character boundary, and cursors that overlap become one. Past
-// CodeCursorLimit cursors, the first ones of sels are dropped. With none
+// MaxCodeCursors cursors, the first ones of sels are dropped. With none
 // it does nothing. It ends a snippet being filled in and closes the
 // completion list when there is more than one cursor.
 //
@@ -96,7 +96,7 @@ func (c *CodeEditor) SetSelections(sels []CodeSelection) {
 		return
 	}
 	c.flush()
-	sels = sels[max(0, len(sels)-CodeCursorLimit):]
+	sels = sels[max(0, len(sels)-MaxCodeCursors):]
 	cs := make([]codeCursor, len(sels))
 	for i, s := range sels {
 		cs[i] = codeCursor{anchor: c.snapOff(s.Anchor), caret: c.snapOff(s.Caret)}
@@ -619,7 +619,7 @@ func (c *CodeEditor) SelectNextMatch() bool {
 		return ok
 	}
 	cs := c.cursors()
-	if len(cs) >= CodeCursorLimit {
+	if len(cs) >= MaxCodeCursors {
 		return false
 	}
 	a, b := c.Selection()
@@ -665,7 +665,7 @@ func (c *CodeEditor) SelectNextMatch() bool {
 
 // SelectAllMatches selects every place with the selected text, or with the
 // word at the caret, as Ctrl+Shift+L (Command+Shift+L on macOS) does, and
-// returns how many there are, at most CodeCursorLimit. It finds what
+// returns how many there are, at most MaxCodeCursors. It finds what
 // SelectNextMatch finds. The view stays where it is. With no word at the
 // caret it does nothing and returns 0.
 //
@@ -684,7 +684,7 @@ func (c *CodeEditor) SelectAllMatches() int {
 	sep := []byte(c.slice(a, b))
 	m.hasPrefer = false
 	cs := []codeCursor{m}
-	for from := 0; len(cs) < CodeCursorLimit; {
+	for from := 0; len(cs) < MaxCodeCursors; {
 		i := c.buf.Index(sep, from)
 		if i < 0 {
 			break
@@ -796,7 +796,7 @@ func (c *CodeEditor) addCursorLine(n int) {
 	c.flush()
 	cs := c.cursors()
 	c.sweeping = true
-	for i, count := 0, len(cs); i < count && len(cs) < CodeCursorLimit; i++ {
+	for i, count := 0, len(cs); i < count && len(cs) < MaxCodeCursors; i++ {
 		c.putCursor(cs[i])
 		ln := c.buf.LineOf(cs[i].caret)
 		c.vertical(n, false)
@@ -829,7 +829,7 @@ func (c *CodeEditor) SelectColumns(line, col, toLine, toCol int) {
 	tw := c.tabWidth()
 	var cs []codeCursor
 	// From the far end, so that the main one is kept at the limit.
-	for ln, n := toLine, 0; n < CodeCursorLimit; n++ {
+	for ln, n := toLine, 0; n < MaxCodeCursors; n++ {
 		k := codeCursor{anchor: c.offsetShownAt(ln, col, tw), caret: c.offsetShownAt(ln, toCol, tw)}
 		if c.shownColumn(c.buf.LineEnd(ln), tw) >= min(col, toCol) {
 			cs = append(cs, k)
@@ -945,7 +945,7 @@ func (c *CodeEditor) cursorPress(e *PointerEvent, i int) bool {
 		c.dragUnit = 0
 		return true
 	}
-	if len(cs) >= CodeCursorLimit {
+	if len(cs) >= MaxCodeCursors {
 		return true
 	}
 	for k := range cs {

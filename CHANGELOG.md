@@ -47,6 +47,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget/playerview: a screen reader hears the player's name and the film's title, what a key changed (position, volume, mute, subtitles) and why a film can't play, and no longer the seek bar's time again and again. Keyboard focus that moves into faded controls brings them back.
 - a11y: Narrator reads a slider's own text, such as a seek bar's time, not a percentage. Value.Quiet (Experimental) is for a value that changes by itself.
 - widget/effectview, widget/videoview: a view with a Label is a picture to screen readers.
+- gfx/gpu: on macOS a graphics driver that stops answering no longer freezes a window when the driver runs in the app, and a card that gives up an effect in the middle of a frame is always noticed (#508).
 - widget/print: on Windows a printer name over 31 characters is cut into DEVMODE instead of left out.
 
 ## 1.4.0 (2027-01-01)

@@ -1,6 +1,7 @@
 package wavpack
 
 import (
+	"encoding/binary"
 	"math"
 	"math/bits"
 )
@@ -17,7 +18,15 @@ type bitReader struct {
 
 func (r *bitReader) reset(b []byte) { *r = bitReader{b: b, open: true} }
 
+// fill brings the bits in acc to more than 56. Above those acc may already
+// hold the bits that follow.
 func (r *bitReader) fill() {
+	if r.pos+8 <= len(r.b) {
+		r.acc |= binary.LittleEndian.Uint64(r.b[r.pos:]) << (r.n & 63)
+		r.pos += int((63 - r.n) >> 3)
+		r.n |= 56
+		return
+	}
 	for r.n <= 56 {
 		if r.pos < len(r.b) {
 			r.acc |= uint64(r.b[r.pos]) << r.n
@@ -94,12 +103,42 @@ func (r *bitReader) code(max uint32) uint32 {
 		return 0
 	}
 	n := uint(bits.Len32(max))
-	extras := uint32(1<<n) - max - 1
-	code := r.get(n - 1)
-	if code >= extras {
-		code = code<<1 - extras + r.bit()
+	if r.n < n {
+		r.fill()
 	}
+	extras := uint32(1<<n) - max - 1
+	code, used := uint32(r.acc)&(1<<(n-1)-1), n-1
+	if code >= extras {
+		code = code<<1 - extras + uint32(r.acc>>(used&63))&1
+		used = n
+	}
+	r.acc >>= used & 63
+	r.n -= used
 	return code
+}
+
+// codeSign is code and then the sign bit, in one step: what every sample of
+// a lossless file ends with. Which of the two lengths a number has is as
+// good as random, so no branch waits on it.
+func (r *bitReader) codeSign(max uint32) (code, sign uint32) {
+	if max == 0 {
+		return 0, r.bit()
+	}
+	n := uint(bits.Len32(max))
+	if r.n <= n {
+		r.fill()
+	}
+	acc, short := r.acc, n-1
+	extras := uint32(1<<n) - max - 1
+	code = uint32(acc) & (1<<(short&63) - 1)
+	long := uint32((int64(extras) - 1 - int64(code)) >> 63) // all ones for a long one
+	code ^= (code ^ (code<<1 - extras + uint32(acc>>(short&63))&1)) & long
+	used := short + uint(long&1)
+	sign = uint32(acc>>(used&63)) & 1
+	used++
+	r.acc = acc >> (used & 63)
+	r.n -= used
+	return code, sign
 }
 
 // The logarithms that the format stores values as, in 8.8 fixed point, and
@@ -293,8 +332,10 @@ func (w *words) next(r, corr *bitReader, ch int, flags uint32) (value, correctio
 	high = max(high, low)
 
 	mid := uint32((uint64(high) + uint64(low) + 1) >> 1)
+	var sign uint32
 	if c.errorLimit == 0 {
-		mid = r.code(high-low) + low
+		mid, sign = r.codeSign(high - low)
+		mid += low
 	} else {
 		for high-low > c.errorLimit {
 			if r.bit() != 0 {
@@ -305,8 +346,8 @@ func (w *words) next(r, corr *bitReader, ch int, flags uint32) (value, correctio
 				mid = uint32((uint64(high) + uint64(low) + 1) >> 1)
 			}
 		}
+		sign = r.bit()
 	}
-	sign := r.bit()
 	if corr != nil && c.errorLimit != 0 {
 		v := corr.code(high-low) + low
 		if sign != 0 {

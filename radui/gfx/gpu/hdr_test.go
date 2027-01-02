@@ -457,6 +457,27 @@ func TestHDRNoPicture(t *testing.T) {
 	}
 }
 
+// A window that becomes larger during a film, for which there is too little
+// memory, goes back to usual pictures too.
+func TestHDRLarger(t *testing.T) {
+	f := newFixture(t, 2)
+	card := fill(t)
+	card.full = false
+	x := newCinema(f)
+	defer x.s.Close()
+	x.c.headroom = 4
+	x.ready()
+	x.s.freeEncoded() // it has the size of the window
+	card.full, card.size = true, x.size
+	if x.frame(true); x.wide() || x.s.HDR() || x.c.turns != 2 {
+		t.Errorf("the window stays a wide one: %v, %d changes", x.wide(), x.c.turns)
+	}
+	x.s.whole = false
+	x.frame(false)
+	card.full = false
+	x.ready() // the next film has HDR again
+}
+
 // A step of the brightness soon after another doesn't wait for the next look
 // for the film, which can be a minute away.
 func TestHDRSoon(t *testing.T) {

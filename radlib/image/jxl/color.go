@@ -2,6 +2,7 @@ package jxl
 
 import (
 	"math"
+	"sync"
 )
 
 type vec3 [3]float64
@@ -164,15 +165,7 @@ func (h *imageHeader) colorOut() *colorOut {
 
 // encoder returns the transfer function for rows of linear light.
 func (c *colorEncoding) encoder(intensity float64, luminance vec3) func(*[3][]float32) {
-	each := func(f func(float32) float32) func(*[3][]float32) {
-		return func(rgb *[3][]float32) {
-			for _, row := range rgb {
-				for x, v := range row {
-					row[x] = f(v)
-				}
-			}
-		}
-	}
+	each := func(f func(float32) float32) func(*[3][]float32) { return newCurve(f).rows }
 	power := func(p float64) func(*[3][]float32) {
 		return each(func(v float32) float32 {
 			if v <= 1e-5 {
@@ -216,7 +209,49 @@ func (c *colorEncoding) encoder(intensity float64, luminance vec3) func(*[3][]fl
 			encode(rgb)
 		}
 	}
-	return each(encodeSRGB)
+	return curveSRGB().rows
+}
+
+// A curve is a transfer function as a table, because powers and logarithms
+// take many times longer than all the rest of a pixel. Every power of two from
+// 1/2^curveLow to 2^curveHigh has 256 steps with straight lines between them,
+// which keeps the error of a power below a millionth of the value.
+type curve struct {
+	f     func(float32) float32
+	zero  float32
+	table [(curveLow+curveHigh)<<8 + 1]float32
+}
+
+const (
+	curveLow   = 20
+	curveHigh  = 3
+	curveFirst = (127 - curveLow) << 8
+)
+
+var curveSRGB = sync.OnceValue(func() *curve { return newCurve(encodeSRGB) })
+
+func newCurve(f func(float32) float32) *curve {
+	c := &curve{f: f, zero: f(0)}
+	for i := range c.table {
+		c.table[i] = f(math.Float32frombits(uint32(curveFirst+i) << 15))
+	}
+	return c
+}
+
+func (c *curve) rows(rgb *[3][]float32) {
+	for _, row := range rgb {
+		for x, v := range row {
+			bits := math.Float32bits(v)
+			if i := bits>>15 - curveFirst; i < uint32(len(c.table)-1) {
+				a := c.table[i]
+				row[x] = a + (c.table[i+1]-a)*(float32(bits&(1<<15-1))*(1./(1<<15)))
+			} else if v == 0 {
+				row[x] = c.zero
+			} else {
+				row[x] = c.f(v)
+			}
+		}
+	}
 }
 
 func encodePQ(v float64) float64 {

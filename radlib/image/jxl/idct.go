@@ -58,6 +58,8 @@ func idct(x, t []float32) {
 		idct4((*[4]float32)(x))
 	case 8:
 		idct8((*[8]float32)(x))
+	case 16:
+		idct16((*[16]float32)(x))
 	default:
 		n := len(x) / 2
 		even, odd := t[:n], t[n:][:n]
@@ -110,10 +112,34 @@ func idct8(x *[8]float32) {
 	x[4], x[5], x[6], x[7] = e3-o3, e2-o2, e1-o1, e0-o0
 }
 
+func idct16(x *[16]float32) {
+	even := [8]float32{x[0], x[2], x[4], x[6], x[8], x[10], x[12], x[14]}
+	odd := [8]float32{
+		x[1] * math.Sqrt2, x[3] + x[1], x[5] + x[3], x[7] + x[5],
+		x[9] + x[7], x[11] + x[9], x[13] + x[11], x[15] + x[13],
+	}
+	idct8(&even)
+	idct8(&odd)
+	mul := (*[8]float32)(halves[4])
+	for i, m := range mul {
+		a, b := even[i], m*odd[i]
+		x[i], x[15-i] = a+b, a-b
+	}
+}
+
 // workspace is what the transforms of a goroutine need.
 type workspace struct {
 	a    [maxBlock * maxBlock]float32
 	x, t [maxBlock]float32
+}
+
+func empty(x []float32) bool {
+	for _, v := range x {
+		if v != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 // inverse turns coefficients into rows x cols pixels. They are stored with the
@@ -127,7 +153,9 @@ func (w *workspace) inverse(coef []float32, rows, cols int, out []float32, strid
 	a := w.a[:long*short]
 	for i := range short {
 		row := a[i*long:][:long]
-		copy(row, coef[i*long:])
+		if copy(row, coef[i*long:]); empty(row) {
+			continue // as most rows of large blocks are
+		}
 		idct(row, w.t[:long])
 	}
 	if rows < cols {

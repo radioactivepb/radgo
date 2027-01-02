@@ -20,6 +20,7 @@ const (
 type container struct {
 	stream   []byte
 	exif     []byte
+	exifBox  []byte
 	xmp      []byte
 	jpeg     []byte // what a JPEG needs next to the picture
 	hasBoxes bool
@@ -102,7 +103,7 @@ func readContainer(data []byte) *container {
 			// The first four bytes say where the TIFF header is after them.
 			if len(body) >= 4 && c.exif == nil {
 				if skip := uint64(binary.BigEndian.Uint32(body)); skip <= uint64(len(body)-4) {
-					c.exif = body[4+skip:]
+					c.exif, c.exifBox = body[4+skip:], body
 				}
 			}
 		case "xml ":

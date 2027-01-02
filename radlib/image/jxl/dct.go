@@ -65,7 +65,9 @@ func (fr *frame) newDCT(r *bitReader) *dctFrame {
 	d.scale = float32(global) / 65536
 	d.inverseScale = 65536 / float32(global)
 	for c := range d.step {
-		d.step[c] = d.inverseScale / float32(quantDC) * fr.dcQuant[c]
+		if d.step[c] = d.inverseScale / float32(quantDC) * fr.dcQuant[c]; fr.jpeg != nil {
+			d.step[c] = 1
+		}
 	}
 
 	d.dcContexts, d.contexts, d.blockContexts = 1, 15, defaultBlockContexts
@@ -293,7 +295,7 @@ func (d *dctFrame) metadata(g int, r *bitReader) {
 // finishDC smooths the averages, where that stays within what was rounded.
 func (d *dctFrame) finishDC() {
 	f := d.fr.f
-	if f.flags&(flagNoDCSmoothing|flagUseDC) != 0 {
+	if f.flags&(flagNoDCSmoothing|flagUseDC) != 0 || d.fr.jpeg != nil {
 		return
 	}
 	if f.full() {
@@ -406,6 +408,12 @@ func (d *dctFrame) global(r *bitReader) {
 		}
 	}
 
+	if fr.jpeg != nil {
+		if usedOrders != [coefficientOrders]bool{true} {
+			fail("blocks are not of a JPEG")
+		}
+		fr.jpeg.tables(d)
+	}
 	d.orders = make([][3 * coefficientOrders][]uint32, f.passes)
 	d.codes = make([]*code, f.passes)
 	for pass := range d.codes {
@@ -554,6 +562,32 @@ func (d *dctFrame) group(g int, readers []*bitReader) {
 					w.block(s, contexts[pass], counts, size, sx, sy, k, context, d.contexts,
 						d.orders[pass][3*int(k.order)+c], c, f.shift[pass])
 				}
+			}
+
+			if j := d.fr.jpeg; j != nil {
+				luma := (*[64]int32)(w.quantized[1])
+				for _, c := range [3]int{0, 2, 1} {
+					sx, sy := bx>>f.shiftH[c], by>>f.shiftV[c]
+					if sx<<f.shiftH[c] != bx || sy<<f.shiftV[c] != by {
+						continue
+					}
+					part, from := int8(0), luma
+					if tile := y>>3*d.tilesX + x>>3; c == 0 {
+						part = d.partX[tile]
+					} else if c == 2 {
+						part = d.partB[tile]
+					}
+					if c == 1 || !f.full() {
+						from = nil
+					}
+					sx, sy = x0>>f.shiftH[c]+sx, y0>>f.shiftV[c]+sy
+					j.block(c, sx, sy, (*[64]int32)(w.quantized[c]), from, part, d.dc[c].row(sy)[sx])
+				}
+				for c := range w.quantized {
+					clear(w.quantized[c][:64])
+					w.places[c] = w.places[c][:0]
+				}
+				continue
 			}
 
 			scale := d.inverseScale / (float32(d.quant[at]) + 1)

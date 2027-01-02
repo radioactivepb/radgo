@@ -427,6 +427,8 @@ type frameHeader struct {
 	shiftH     [3]uint // how much smaller the planes are: Cb, Y, Cr
 	shiftV     [3]uint
 	maxH, maxV uint
+	samplingH  [3]uint // what those are made of
+	samplingV  [3]uint
 	upsampling int
 	extraUp    []int
 	groupShift uint
@@ -597,6 +599,7 @@ func readFrameHeader(r *bitReader, h *imageHeader, preview bool) *frameHeader {
 		for i := range 3 {
 			f.shiftH[i], f.shiftV[i] = f.maxH-ch[i], f.maxV-cv[i]
 		}
+		f.samplingH, f.samplingV = ch, cv
 	}
 	if f.flags&flagUseDC == 0 {
 		f.upsampling = 1 << r.bits(2)

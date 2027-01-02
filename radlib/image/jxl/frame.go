@@ -28,6 +28,7 @@ type frame struct {
 	splines  *splines
 	noise    *noise
 	dct      *dctFrame // or nil
+	jpeg     *jpegFile // to fill in instead of making a picture, or nil
 	baseX    float32   // how much of the luma is in X and B
 	baseB    float32
 	sigma    []float32 // for the edge-preserving filter, or nil: for each block, 1 over the strength
@@ -76,6 +77,13 @@ func (d *decoder) charge(f *frameHeader) {
 }
 
 func (d *decoder) decode(f *frameHeader) *picture {
+	fr := d.begin(f)
+	fr.read()
+	return fr.finish()
+}
+
+// begin reads the sizes of the parts of a frame.
+func (d *decoder) begin(f *frameHeader) *frame {
 	d.charge(f)
 	fr := &frame{decoder: d, f: f, baseB: 1, dcQuant: [3]float32{1. / 4096, 1. / 512, 1. / 256}}
 	fr.sections = readSections(d.r, f)
@@ -85,8 +93,7 @@ func (d *decoder) decode(f *frameHeader) *picture {
 	} else {
 		d.hidden++
 	}
-	fr.read()
-	return fr.finish()
+	return fr
 }
 
 // read decodes the sections.

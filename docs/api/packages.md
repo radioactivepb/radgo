@@ -191,6 +191,7 @@ One line for each public package: what it does, and where it exists when that is
 - `radlib/media/tags` (experimental): Package tags reads and writes the metadata of audio files: title, artist, album, track and disc numbers, date, genre, ReplayGain, duration and cover art.
 - `radlib/media/vorbis`: Package vorbis decodes Vorbis audio (the Vorbis I specification of Xiph.Org): .ogg and .oga files, and Vorbis tracks of Matroska and WebM files.
 - `radlib/media/wav`: Package wav reads and writes WAVE audio files (.wav).
+- `radlib/media/wavpack` (experimental): Package wavpack decodes WavPack files (.wv), of versions 4 and 5: lossless ones, hybrid ones, which are lossy, and hybrid ones together with their correction file (.wvc), which are lossless again.
 
 ## [radlib/net](symbols/radlib-net.txt)
 

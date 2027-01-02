@@ -19,6 +19,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media/opus"
 	"git.radon.win/radon/radgo/radlib/media/vorbis"
 	"git.radon.win/radon/radgo/radlib/media/wav"
+	"git.radon.win/radon/radgo/radlib/media/wavpack"
 )
 
 // This file has all that depends on the formats: a new container or codec is
@@ -61,6 +62,8 @@ func openSoundFile(head []byte, r io.Reader) (audio.Decoder, error) {
 		return decoder(wav.NewReader(r, nil))
 	case has(0, "FORM"):
 		return decoder(aiff.NewReader(r, nil))
+	case has(0, "wvpk"):
+		return decoder(wavpack.NewReader(r, nil))
 	case has(0, "OggS"):
 		// The first page names the codec.
 		for _, c := range []struct {
@@ -126,6 +129,9 @@ var soundTracks = map[string]func(d media.Demuxer, id int) (audio.Decoder, error
 	"wave:0x0002": waveTrack,
 	"wave:0x0011": waveTrack,
 	"A_MS/ACM":    waveTrack,
+	"A_WAVPACK4": func(d media.Demuxer, id int) (audio.Decoder, error) {
+		return decoder(wavpack.NewTrackReader(d, id))
+	},
 }
 
 // waveTrack opens a track of sound that media/wav reads.

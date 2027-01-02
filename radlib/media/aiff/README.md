@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/media/aiff"
 
 Package aiff reads AIFF and AIFF\-C audio files (.aif, .aiff, .aifc), the format of Apple's computers that is like WAVE with the bytes the other way round.
 
-Reader decodes PCM of 8, 16, 24 and 32 bits, big\-endian as in AIFF or little\-endian ("sowt"), floating point of 32 and 64 bits ("fl32", "fl64"), A\-law and mu\-law. It is an audio.Decoder and an audio.IntSource of package media/audio, so everything that takes an audio.Source can play or convert it. Of the other chunks it uses the channel layout; names, markers, loops and ID3 tags are skipped. There is no writer.
+Reader decodes PCM of 8, 16, 24 and 32 bits, big\-endian as in AIFF or little\-endian ("sowt"), floating point of 32 and 64 bits ("fl32", "fl64"), A\-law, mu\-law and Apple's IMA ADPCM ("ima4"). It is an audio.Decoder and an audio.IntSource of package media/audio, so everything that takes an audio.Source can play or convert it. Of the other chunks it uses the channel layout; names, markers, loops and ID3 tags are skipped. There is no writer.
 
 ### Quick start
 
@@ -148,7 +148,7 @@ var (
 ```
 
 <a name="Options"></a>
-## type Options
+## type [Options](<https://git.radon.win/radon/radgo/blob/main/radlib/media/aiff/aiff.go#L130-L135>)
 
 Options are the options of NewReader. A nil \*Options means the zero value.
 
@@ -162,7 +162,7 @@ type Options struct {
 ```
 
 <a name="Reader"></a>
-## type Reader
+## type [Reader](<https://git.radon.win/radon/radgo/blob/main/radlib/media/aiff/aiff.go#L140-L158>)
 
 Reader decodes an AIFF or AIFF\-C file. It implements audio.Decoder and audio.IntSource. Make one with NewReader. Use it from one goroutine at a time.
 
@@ -173,7 +173,7 @@ type Reader struct {
 ```
 
 <a name="NewReader"></a>
-### func NewReader
+### func [NewReader](<https://git.radon.win/radon/radgo/blob/main/radlib/media/aiff/aiff.go#L179>)
 
 ```go
 func NewReader(r io.Reader, opt *Options) (*Reader, error)
@@ -184,7 +184,7 @@ NewReader reads the header of an AIFF file and returns a Reader at its first fra
 NewReader reads no more than the header, and the Reader does not close r. It returns an error that matches ErrFormat, ErrUnsupported or ErrTooLarge, or the error of r.
 
 <a name="Reader.Format"></a>
-### func (\*Reader) Format
+### func (\*Reader) [Format](<https://git.radon.win/radon/radgo/blob/main/radlib/media/aiff/aiff.go#L465>)
 
 ```go
 func (d *Reader) Format() audio.Format
@@ -193,7 +193,7 @@ func (d *Reader) Format() audio.Format
 Format describes the samples. BitsPerSample is the size a sample is stored in: 24 for a file that says it has 20 bits, in 3 bytes. A\-law and mu\-law count as 16 bits, which holds them exactly. A sample rate that is not a whole number is rounded.
 
 <a name="Reader.Length"></a>
-### func (\*Reader) Length
+### func (\*Reader) [Length](<https://git.radon.win/radon/radgo/blob/main/radlib/media/aiff/aiff.go#L469>)
 
 ```go
 func (d *Reader) Length() int64
@@ -202,7 +202,7 @@ func (d *Reader) Length() int64
 Length returns the number of frames, or \-1 when the header does not say and the input cannot seek.
 
 <a name="Reader.ReadFloat32"></a>
-### func (\*Reader) ReadFloat32
+### func (\*Reader) [ReadFloat32](<https://git.radon.win/radon/radgo/blob/main/radlib/media/aiff/aiff.go#L558>)
 
 ```go
 func (d *Reader) ReadFloat32(dst []float32) (int, error)
@@ -211,7 +211,7 @@ func (d *Reader) ReadFloat32(dst []float32) (int, error)
 ReadFloat32 implements audio.Source. 64\-bit floating\-point samples are rounded to 32 bits. A file that ends early gives io.EOF after its last whole frame.
 
 <a name="Reader.ReadInt32"></a>
-### func (\*Reader) ReadInt32
+### func (\*Reader) [ReadInt32](<https://git.radon.win/radon/radgo/blob/main/radlib/media/aiff/aiff.go#L623>)
 
 ```go
 func (d *Reader) ReadInt32(dst []int32) (int, error)
@@ -220,7 +220,7 @@ func (d *Reader) ReadInt32(dst []int32) (int, error)
 ReadInt32 implements audio.IntSource. For a floating\-point file it returns an error that matches ErrUnsupported.
 
 <a name="Reader.SeekFrame"></a>
-### func (\*Reader) SeekFrame
+### func (\*Reader) [SeekFrame](<https://git.radon.win/radon/radgo/blob/main/radlib/media/aiff/aiff.go#L475>)
 
 ```go
 func (d *Reader) SeekFrame(frame int64) error

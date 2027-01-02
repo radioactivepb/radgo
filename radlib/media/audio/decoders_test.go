@@ -2,6 +2,7 @@ package audio_test
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"io"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media/opus"
 	"git.radon.win/radon/radgo/radlib/media/vorbis"
 	"git.radon.win/radon/radgo/radlib/media/wav"
+	"git.radon.win/radon/radgo/radlib/media/wavpack"
 )
 
 // decoders are the packages that have a Decoder, each with a file.
@@ -50,6 +52,14 @@ var decoders = []struct {
 			return nil, err
 		}
 		return wav.NewTrackReader(d, 0, nil)
+	}},
+	{"wavpack", testdata("../wavpack/testdata/s16.wv"), func(r io.Reader) (audio.Decoder, error) { return wavpack.NewReader(r, nil) }},
+	{"wavpack track", wavpackMatroska, func(r io.Reader) (audio.Decoder, error) {
+		d, err := matroska.NewReader(r)
+		if err != nil {
+			return nil, err
+		}
+		return wavpack.NewTrackReader(d, 0)
 	}},
 	{"matroska track", matroskaFile, func(r io.Reader) (audio.Decoder, error) {
 		d, err := matroska.NewReader(r)
@@ -149,6 +159,51 @@ func matroskaFile(t *testing.T) []byte {
 			data[j] = byte((i*len(data) + j) * 7919 >> 3)
 		}
 		if err := w.WritePacket(media.Packet{Track: track, PTS: int64(i * packet), DTS: int64(i * packet), Duration: packet, Key: true, Data: data}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(f.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// wavpackMatroska puts the blocks of a WavPack file into a Matroska file, as
+// that holds them, several times over: long enough that it is not all in the
+// buffer of its reader.
+func wavpackMatroska(t *testing.T) []byte {
+	t.Helper()
+	wv := testdata("../wavpack/testdata/s16.wv")(t)
+	var packets [][]byte
+	for len(wv) >= 32 {
+		size := int(binary.LittleEndian.Uint32(wv[4:])) + 8
+		if binary.LittleEndian.Uint32(wv[20:]) != 0 { // it has sound
+			// The frames, the flags, the checksum and the parts.
+			packets = append(packets, slices.Concat(wv[20:24], wv[24:32], wv[32:size]))
+		}
+		wv = wv[size:]
+	}
+	packets = packets[:len(packets)-1] // the last one is shorter
+
+	f, err := os.CreateTemp(t.TempDir(), "*.mka")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	w := matroska.NewWriter(f)
+	track, err := w.AddTrack(media.Track{Kind: media.KindAudio, Codec: "A_WAVPACK4", CodecPrivate: []byte{0x10, 4},
+		SampleRate: 8000, Channels: 2, Timescale: 8000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const frames = 512
+	for i := range 10 * len(packets) {
+		p := media.Packet{Track: track, PTS: int64(i * frames), DTS: int64(i * frames), Duration: frames, Key: true, Data: packets[i%len(packets)]}
+		if err := w.WritePacket(p); err != nil {
 			t.Fatal(err)
 		}
 	}

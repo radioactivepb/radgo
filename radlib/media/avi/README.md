@@ -8,7 +8,7 @@ import "git.radon.win/radon/radgo/radlib/media/avi"
 
 Package avi reads AVI files (RIFF, with the OpenDML extension that lets them pass 2 GB).
 
-Reader implements media.Demuxer and media.Seeker. It gives H.264 and H.265 as MP4 and Matroska readers do, with lengths before the NAL units and an avcC or hvcC record, and splits MPEG audio and AC\-3 into their frames. Seeking uses the file's index, or without one reads through the file once to make it.
+Reader implements media.Demuxer and media.Seeker. It gives H.264 and H.265 as MP4 and Matroska readers do, with lengths before the NAL units and an avcC or hvcC record, and splits MPEG audio and AC\-3 into their frames, and ADPCM into its blocks. Seeking uses the file's index, or without one reads through the file once to make it.
 
 An AVI file holds its pictures in the order of decoding and no times, so a packet's PTS is its DTS: with H.264 or MPEG\-4 pictures that are shown out of order, the decoder has to put them in order. A packet of MPEG\-4 may hold two pictures, and the one after it none ("packed bitstream").
 
@@ -115,7 +115,7 @@ var (
 ```
 
 <a name="Reader"></a>
-## type Reader
+## type [Reader](<https://git.radon.win/radon/radgo/blob/main/radlib/media/avi/avi.go#L114-L139>)
 
 Reader reads an AVI file.
 
@@ -128,7 +128,7 @@ type Reader struct {
 ```
 
 <a name="NewReader"></a>
-### func NewReader
+### func [NewReader](<https://git.radon.win/radon/radgo/blob/main/radlib/media/avi/avi.go#L143>)
 
 ```go
 func NewReader(r io.Reader) (*Reader, error)
@@ -137,7 +137,7 @@ func NewReader(r io.Reader) (*Reader, error)
 NewReader reads the headers of an AVI file. With an io.ReadSeeker the index at the end is read and Seek works.
 
 <a name="NewReaderOptions"></a>
-### func NewReaderOptions
+### func [NewReaderOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/media/avi/avi.go#L146>)
 
 ```go
 func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
@@ -146,7 +146,7 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error)
 NewReaderOptions is NewReader with limits.
 
 <a name="Reader.Duration"></a>
-### func (\*Reader) Duration
+### func (\*Reader) [Duration](<https://git.radon.win/radon/radgo/blob/main/radlib/media/avi/avi.go#L524>)
 
 ```go
 func (rd *Reader) Duration() time.Duration
@@ -155,7 +155,7 @@ func (rd *Reader) Duration() time.Duration
 Duration returns the length of the longest stream.
 
 <a name="Reader.ReadPacket"></a>
-### func (\*Reader) ReadPacket
+### func (\*Reader) [ReadPacket](<https://git.radon.win/radon/radgo/blob/main/radlib/media/avi/avi.go#L618>)
 
 ```go
 func (rd *Reader) ReadPacket() (media.Packet, error)
@@ -164,7 +164,7 @@ func (rd *Reader) ReadPacket() (media.Packet, error)
 ReadPacket returns the next packet in file order.
 
 <a name="Reader.Seek"></a>
-### func (\*Reader) Seek
+### func (\*Reader) [Seek](<https://git.radon.win/radon/radgo/blob/main/radlib/media/avi/avi.go#L837>)
 
 ```go
 func (rd *Reader) Seek(track int, t time.Duration) error
@@ -173,7 +173,7 @@ func (rd *Reader) Seek(track int, t time.Duration) error
 Seek moves to the last picture at or before t on the given track that decoding can begin with (0: the first video track, else the first track). The next ReadPacket returns it; packets of other tracks that come after it in the file follow. It needs an io.ReadSeeker.
 
 <a name="Reader.Tracks"></a>
-### func (\*Reader) Tracks
+### func (\*Reader) [Tracks](<https://git.radon.win/radon/radgo/blob/main/radlib/media/avi/avi.go#L521>)
 
 ```go
 func (rd *Reader) Tracks() []media.Track
@@ -182,7 +182,7 @@ func (rd *Reader) Tracks() []media.Track
 Tracks returns the file's streams; their IDs count from 1. Do not change the slice.
 
 <a name="ReaderOptions"></a>
-## type ReaderOptions
+## type [ReaderOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/media/avi/avi.go#L58-L62>)
 
 ReaderOptions bounds what a Reader loads into memory. A nil \*ReaderOptions, or a zero or negative field, means the default.
 

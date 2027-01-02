@@ -818,7 +818,8 @@ func (e *browseEntry) refreshDue(now time.Time) bool {
 // channel when one appears and when it leaves (a goodbye, or its record
 // expires). It queries at once, then at doubling intervals up to an hour
 // (RFC 6762 5.2), sending the instances it knows as known answers, and
-// again at 80, 85, 90 and 95% of an instance's TTL. The
+// again at 80, 85, 90 and 95% of an instance's TTL, but at most once a
+// second. The
 // channel is closed after ctx ends; read it until then. Browse tracks at
 // most MaxBrowseInstances instances.
 func Browse(ctx context.Context, service string, opt *Options) (<-chan BrowseEvent, error) {
@@ -860,6 +861,11 @@ func (b *browser) run(ctx context.Context, l *link, out chan<- BrowseEvent) {
 	typeLabels := len(splitName(b.typeName))
 	interval := time.Second
 	next := time.Now()
+	var last time.Time // when it asked
+	due := false
+	if l.sys != nil {
+		last = next // openLink asked
+	}
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
 	for {
@@ -877,27 +883,28 @@ func (b *browser) run(ctx context.Context, l *link, out chan<- BrowseEvent) {
 		}
 		// Query on schedule or to refresh a record near the end of its
 		// TTL.
-		send := !now.Before(next)
-		if send {
+		if !now.Before(next) {
 			next = now.Add(interval)
 			interval = min(interval*2, time.Hour)
-		}
-		refresh := false
-		for _, e := range b.entries {
-			if e.refreshDue(now) {
-				refresh = true
-			}
-		}
-		switch {
-		case l.sys != nil:
 			// The system keeps a schedule of its own, but not for
 			// records near their end.
-			if refresh {
-				l.sys.renew(b.question())
+			due = due || l.sys == nil
+		}
+		for _, e := range b.entries {
+			if e.refreshDue(now) {
+				due = true
 			}
-		case send || refresh:
-			for _, q := range b.query(now) {
-				l.send(q)
+		}
+		// At most once a second (RFC 6762 5.2), whatever the answers'
+		// TTLs: what is due sooner waits for a later round.
+		if due && now.Sub(last) >= time.Second {
+			due, last = false, now
+			if l.sys != nil {
+				l.sys.renew(b.question())
+			} else {
+				for _, q := range b.query(now) {
+					l.send(q)
+				}
 			}
 		}
 		select {
@@ -991,11 +998,14 @@ func (l *link) resolve(ctx context.Context, instance, st, dom string, opt *Optio
 	var haveSRV, haveTXT bool
 	var grace <-chan time.Time
 	asked := 0
+	hostQuestions := func() []question {
+		return []question{{name: res.Host, qtype: typeA}, {name: res.Host, qtype: typeAAAA}}
+	}
 	send := func() {
 		asked++
 		qs := []question{{name: full, qtype: typeSRV}, {name: full, qtype: typeTXT}}
 		if haveSRV && len(res.Addrs) == 0 {
-			qs = append(qs, question{name: res.Host, qtype: typeA}, question{name: res.Host, qtype: typeAAAA})
+			qs = append(qs, hostQuestions()...)
 		}
 		if l.sys != nil {
 			for _, q := range qs {
@@ -1033,7 +1043,20 @@ func (l *link) resolve(ctx context.Context, instance, st, dom string, opt *Optio
 				switch rec.rtype {
 				case typeSRV:
 					if rec.target != "" {
-						res.Host, res.Port, haveSRV = rec.target, rec.port, true
+						host := rec.target
+						if haveSRV && asciiLower(host) == asciiLower(res.Host) {
+							host = res.Host // as it was asked for
+						} else if haveSRV {
+							// Another host: what belongs to the
+							// old one goes.
+							if l.sys != nil {
+								for _, q := range hostQuestions() {
+									l.sys.drop(q)
+								}
+							}
+							res.Addrs, grace = nil, nil
+						}
+						res.Host, res.Port, haveSRV = host, rec.port, true
 					}
 				case typeTXT:
 					res.Text, haveTXT = rec.txt, true

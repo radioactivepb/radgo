@@ -32,7 +32,7 @@ const (
 )
 
 // Find asks the local network for media servers and renderers, and reads the
-// descriptions of those that answer. It takes Options.Wait, and up to a few
+// descriptions of those that answer. It takes Options.Wait, and up to 5
 // seconds more if one is slow to describe itself. A device that fails to is
 // left out. If ctx ends, Find returns what it has and ctx's error.
 func Find(ctx context.Context, o *Options) (Found, error) {
@@ -65,15 +65,19 @@ func Find(ctx context.Context, o *Options) (Found, error) {
 		wg      sync.WaitGroup
 		slots   = make(chan struct{}, maxAtOnce)
 	)
+	// Descriptions are read as the answers come, and all have to be read
+	// soon after the listening ends.
+	reading, done := context.WithTimeout(ctx, wait+describeWithin)
+	defer done()
 	read := func(location string) {
 		defer wg.Done()
 		select {
 		case slots <- struct{}{}:
 			defer func() { <-slots }()
-		case <-ctx.Done():
+		case <-reading.Done():
 			return
 		}
-		within, cancel := context.WithTimeout(ctx, describeWithin)
+		within, cancel := context.WithTimeout(reading, describeWithin)
 		defer cancel()
 		d, err := describe(within, location, o)
 		if err != nil {

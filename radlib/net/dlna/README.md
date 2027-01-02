@@ -288,7 +288,7 @@ type Found struct {
 func Find(ctx context.Context, o *Options) (Found, error)
 ```
 
-Find asks the local network for media servers and renderers, and reads the descriptions of those that answer. It takes Options.Wait, and up to a few seconds more if one is slow to describe itself. A device that fails to is left out. If ctx ends, Find returns what it has and ctx's error.
+Find asks the local network for media servers and renderers, and reads the descriptions of those that answer. It takes Options.Wait, and up to 5 seconds more if one is slow to describe itself. A device that fails to is left out. If ctx ends, Find returns what it has and ctx's error.
 
 <a name="Icon"></a>
 ## type Icon

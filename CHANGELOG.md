@@ -16,6 +16,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 ## Unreleased (1.6.0)
 
+See the [release notes](release/v1.6.0-notes.md).
+
 ### RadLib
 
 - text/vt (Experimental): lines of double width and height (DECDWL, DECDHL), with Options.LineSizes and Screen.LineSize (#832).

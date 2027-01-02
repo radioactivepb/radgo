@@ -127,6 +127,8 @@ const (
 
 	idVideo             = 0xE0
 	idPixelWidth        = 0xB0
+	idFlagInterlaced    = 0x9A
+	idFieldOrder        = 0x9D
 	idPixelHeight       = 0xBA
 	idDisplayWidth      = 0x54B0
 	idDisplayHeight     = 0x54BA

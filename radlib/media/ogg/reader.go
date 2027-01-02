@@ -103,7 +103,8 @@ type stream struct {
 	pending   []media.Packet
 	rate      int64 // granule units per second
 	preSkip   int64
-	theora    uint // Theora granule shift; 0 for other codecs
+	theora    uint  // Theora granule shift; 0 for other codecs
+	skipTo    int64 // after a seek: drop Theora's frames before this one until a key frame, or noGran
 	vorbis    *pktdur.Vorbis
 	flacBlock int64 // fixed block size from STREAMINFO (if min == max)
 	ended     bool
@@ -764,7 +765,7 @@ func (s *stream) packetSamples(p []byte) int64 {
 	return -1
 }
 
-// noGran stands for a granule position that is not known. The others can be
+// noGran stands for a granule position that is not known, or none. The others can be
 // less than 0 in a file that was cut.
 const noGran = math.MinInt64
 
@@ -811,7 +812,7 @@ func (rd *Reader) timePage(s *stream, pg *Page) {
 		s.onlyPage = true // also after a Seek of another track
 	}
 	s.begin, s.lost = false, false
-	t := start
+	t, from := start, 0
 	for i := range s.pending {
 		p := &s.pending[i]
 		p.PTS, p.DTS = rd.scale(s, t), rd.scale(s, t)
@@ -824,10 +825,16 @@ func (rd *Reader) timePage(s *stream, pg *Page) {
 		}
 		p.Duration = rd.scale(s, d)
 		p.Key = s.isKey(p.Data)
+		if s.skipTo != noGran && (p.Key || t >= s.skipTo) {
+			s.skipTo, from = noGran, i
+		}
 		t += durs[i]
 	}
 	s.gran = end
-	rd.queue = append(rd.queue, s.pending...)
+	if s.skipTo != noGran {
+		from = len(s.pending)
+	}
+	rd.queue = append(rd.queue, s.pending[from:]...)
 	s.dropPending()
 }
 

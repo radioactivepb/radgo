@@ -131,6 +131,13 @@ func parseStsd(t *media.Track, p []byte) error {
 			t.Codec, t.CodecPrivate = media.CodecMPEG2, dsi
 		case oti == 0x6a:
 			t.Codec, t.CodecPrivate = media.CodecMPEG1, dsi
+		case oti == 0x6c:
+			t.Codec = media.CodecMJPEG
+		}
+	case "jpeg", "mjpa", "mjpb", "dmb1", "AVDJ", "AVRn":
+		t.Codec = media.CodecMJPEG
+		if f := find(cs, "fiel"); len(f) == 2 {
+			t.CodecPrivate = f
 		}
 	case ".mp3":
 		t.Codec = media.CodecMP3

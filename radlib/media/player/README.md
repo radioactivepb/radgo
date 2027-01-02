@@ -43,7 +43,7 @@ SetNext joins the sound of two files without a gap, as an album needs it. What a
 
 ### What it plays
 
-Containers: MP4 and MOV, Matroska and WebM, MPEG transport and program streams (.ts, .mpg, .vob), AVI and FLV. Sound in them, or in files of its own (also Ogg, WAVE, AIFF and CAF): AAC, AC\-3 and E\-AC\-3, MP3, MP2, Opus, Vorbis, FLAC, Apple Lossless and uncompressed samples, but not DTS and Dolby TrueHD. Video is what video/decode takes on this computer. A file with a track that can't be played plays without it, and Stats says why.
+Containers: MP4 and MOV, Matroska and WebM, MPEG transport and program streams (.ts, .mpg, .vob), AVI, FLV and Ogg with Theora. Sound in them, or in files of its own (also Ogg, WAVE, AIFF and CAF): AAC, AC\-3 and E\-AC\-3, MP3, MP2, Opus, Vorbis, FLAC, Apple Lossless and uncompressed samples, but not DTS and Dolby TrueHD. Video is what video/decode takes on this computer. A file with a track that can't be played plays without it, and Stats says why.
 
 Subtitles that are text are what Cues gives. Those that are pictures, from Blu\-ray discs (PGS) and DVDs (VobSub), are what Pictures gives. A View draws both. They can be in the file or in one beside it, which AddLoaded adds.
 

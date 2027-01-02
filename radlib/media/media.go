@@ -99,6 +99,13 @@ const (
 	//
 	// Experimental: new in 1.4.
 	CodecMPEG4 = "mpeg4"
+	// CodecMJPEG is Motion JPEG. A packet is a JPEG image, or the two of an
+	// interlaced frame's fields; those of QuickTime's format B have no
+	// markers. CodecPrivate is the two bytes of QuickTime's fiel box where the
+	// container has them: the fields of a frame, and their order.
+	//
+	// Experimental: new in 1.5.
+	CodecMJPEG = "mjpeg"
 )
 
 // PCMFormat describes uncompressed samples.

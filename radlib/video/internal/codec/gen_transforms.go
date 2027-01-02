@@ -489,6 +489,8 @@ var transforms = []transform{
 	{"vp9ADST16", "../../vp9/itx_gen.go", "iadst16", 16},
 	{"mpeg2Rows", "../mpegdct/mpegdct.go", "idctRow", 8},
 	{"mpeg2Columns", "../mpegdct/mpegdct.go", "idctColumn", 8},
+	{"theoraRows", "../../theora/transform.go", "idctRow", 8},
+	{"theoraColumns", "../../theora/transform.go", "idctColumn", 8},
 }
 
 func newCompiler(arm bool, n int) *compiler {

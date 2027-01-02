@@ -29,6 +29,10 @@ var files = []struct{ name, format string }{
 	{"../flv/testdata/old.flv", demux.FLV},
 	{"../avi/testdata/mpeg4.avi", demux.AVI},
 	{"../avi/testdata/h264.avi", demux.AVI},
+	{"../../video/decode/testdata/mjpeg.avi", demux.AVI},
+	{"../../video/decode/testdata/mjpeg.mov", demux.MP4},
+	{"../../video/decode/testdata/theora.ogv", demux.Ogg},
+	{"../../video/decode/testdata/theora.mkv", demux.Matroska},
 }
 
 // pipe hides everything but Read.

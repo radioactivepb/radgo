@@ -2,7 +2,11 @@
 // MPEG-4 Part 2.
 package mpegdct
 
-import "git.radon.win/radon/radgo/radlib/video/internal/codec"
+import (
+	"encoding/binary"
+
+	"git.radon.win/radon/radgo/radlib/video/internal/codec"
+)
 
 // The inverse transform. The standard leaves its rounding open, within
 // limits; this one rounds as FFmpeg's does by default, so that its frames are
@@ -83,12 +87,16 @@ func (b *Block) Residual(dst []byte, stride int, rows uint8, add bool) {
 	if rows == 1 && t[8]|t[16]|t[24]|t[32]|t[40]|t[48]|t[56] == 0 {
 		v := w4 * (t[0]<<3 + 1<<(colShift-1)/w4) >> colShift
 		t[0] = 0
+		if !add {
+			all := uint64(max(0, min(255, v))) * 0x0101010101010101
+			for y := range 8 {
+				binary.LittleEndian.PutUint64(dst[y*stride:], all)
+			}
+			return
+		}
 		for y := range 8 {
 			d := dst[y*stride:][:8]
 			for x, p := range d {
-				if !add {
-					p = 0
-				}
 				d[x] = uint8(max(0, min(255, int32(p)+v)))
 			}
 		}

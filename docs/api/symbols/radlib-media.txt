@@ -13,6 +13,7 @@ const CodecEAC3 = "eac3"
 const CodecFLAC = "flac"
 const CodecH264 = "h264"
 const CodecH265 = "h265"
+const CodecMJPEG = "mjpeg"  (experimental)
 const CodecMP3 = "mp3"
 const CodecMPEG1 = "mpeg1"
 const CodecMPEG2 = "mpeg2"

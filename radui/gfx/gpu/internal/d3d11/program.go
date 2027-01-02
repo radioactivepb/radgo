@@ -27,7 +27,7 @@ type program struct {
 
 	// Guarded by d.mu.
 	pixel  object
-	times  [3]object // queries: whether the clock was steady, the beginning, the end
+	times  [4]object // queries: whether the clock was steady, the beginning, the end, the pixels drawn
 	timing bool      // the queries wait for their answers
 	freed  bool
 }
@@ -49,7 +49,7 @@ func (p *program) release() {
 	for _, q := range p.times {
 		q.release()
 	}
-	p.pixel, p.times = 0, [3]object{}
+	p.pixel, p.times = 0, [4]object{}
 }
 
 // NewProgram implements [device.Device].
@@ -92,8 +92,8 @@ func (p *program) make(source []byte) error {
 		p.release()
 		return d.problem(err)
 	}
-	const timestamp, timestampDisjoint = 2, 3
-	for i, kind := range [...]uint32{timestampDisjoint, timestamp, timestamp} {
+	const occlusion, timestamp, timestampDisjoint = 1, 2, 3
+	for i, kind := range [...]uint32{timestampDisjoint, timestamp, timestamp, occlusion} {
 		desc := [2]uint32{kind}
 		if err := d.dev.try("CreateQuery", devCreateQuery, uintptr(unsafe.Pointer(&desc)), uintptr(unsafe.Pointer(&p.times[i]))); err != nil {
 			p.release()
@@ -198,7 +198,7 @@ func (d *Device) run(o *device.Run, words []byte) error {
 	if err := d.write(d.parts.block, words[o.Block:][:o.Size]); err != nil {
 		return err
 	}
-	timed := !p.timing && p.Begin(target.size)
+	timed := !p.timing && p.Begin(target.size, o.Ration)
 	if timed {
 		p.timing = true
 		d.ctx.call(ctxBegin, uintptr(p.times[0]))
@@ -209,7 +209,13 @@ func (d *Device) run(o *device.Run, words []byte) error {
 	d.ctx.call(ctxPSSetShaderResources, 0, resources, uintptr(unsafe.Pointer(&a.resource)))
 	a.target = target.target
 	d.ctx.call(ctxOMSetRenderTargets, 1, uintptr(unsafe.Pointer(&a.target)), 0)
-	d.ctx.call(ctxDiscardView, uintptr(target.target))
+	switch o.Load {
+	case device.Clear:
+		a.color = [4]float32{}
+		d.ctx.call(ctxClearRenderTargetView, uintptr(target.target), uintptr(unsafe.Pointer(&a.color)))
+	case device.Discard:
+		d.ctx.call(ctxDiscardView, uintptr(target.target))
+	}
 	d.ctx.call(ctxOMSetBlendState, 0, 0, 0xffffffff)
 	a.view = viewport{W: float32(target.size.X), H: float32(target.size.Y), MaxDepth: 1}
 	d.ctx.call(ctxRSSetViewports, 1, uintptr(unsafe.Pointer(&a.view)))
@@ -229,8 +235,12 @@ func (d *Device) run(o *device.Run, words []byte) error {
 		d.ctx.call(ctxPSSetShaderResources, 0, n, uintptr(unsafe.Pointer(&a.resource)))
 		d.ctx.call(ctxPSSetSamplers, 0, n, uintptr(unsafe.Pointer(&a.sampler)))
 	}
+	if timed {
+		d.ctx.call(ctxBegin, uintptr(p.times[3]))
+	}
 	d.ctx.call(ctxDrawInstanced, 3, 1, 0, 0)
 	if timed {
+		d.ctx.call(ctxEnd, uintptr(p.times[3]))
 		d.ctx.call(ctxEnd, uintptr(p.times[2]))
 		d.ctx.call(ctxEnd, uintptr(p.times[0]))
 	}
@@ -257,11 +267,13 @@ func (d *Device) readTimes() {
 			ok = ok && get(p.times[1+i], 8)
 			at[i] = a.answer[0]
 		}
+		ok = ok && get(p.times[3], 8)
+		drawn := a.answer[0]
 		took := time.Duration(0)
 		if ok && at[1] >= at[0] {
 			took = device.Ticks(at[1]-at[0], float64(time.Second)/float64(perSecond))
 		}
-		p.Timed(took)
+		p.Timed(took, drawn)
 		p.timing = false
 	}
 }

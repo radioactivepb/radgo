@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"time"
+	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/sys/objc"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
@@ -21,6 +22,7 @@ type program struct {
 	pipeline objc.ID
 	timed    objc.ID // the MTLCommandBuffer of the run that is being timed, or 0
 	serial   uint64  // of the frame that it belongs to
+	drawn    objc.ID // an MTLBuffer with the number of pixels that the run has drawn
 	freed    bool
 }
 
@@ -40,8 +42,9 @@ func (p *program) release() {
 	pooled(func() {
 		p.pipeline.Release()
 		p.timed.Release()
+		p.drawn.Release()
 	})
-	p.pipeline, p.timed = 0, 0
+	p.pipeline, p.timed, p.drawn = 0, 0, 0
 }
 
 // NewProgram implements [device.Device].
@@ -64,7 +67,7 @@ func (p *program) make(text string) (err error) {
 	if err := d.layPrograms(); err != nil {
 		return err
 	}
-	var pipeline objc.ID
+	var pipeline, drawn objc.ID
 	pooled(func() {
 		var lib objc.ID
 		if lib, err = library(d.card, text); err != nil {
@@ -82,13 +85,21 @@ func (p *program) make(text string) (err error) {
 		d.mu.Unlock()
 		defer fs.vertex.Release()
 		pipeline, err = newPipeline(d.card, fs, pipelineKey{blend: device.Replace, format: p.format})
+		if err != nil {
+			return
+		}
+		if drawn = d.card.Send("newBufferWithLength:options:", 8, 0); drawn == 0 || drawn.Send("contents") == 0 {
+			drawn.Release()
+			pipeline.Release()
+			err = ErrMemory
+		}
 	})
 	if err != nil {
 		return err
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	p.pipeline = pipeline
+	p.pipeline, p.drawn = pipeline, drawn
 	if p.freed || d.released {
 		p.release()
 		return errors.New("metal: the program was freed, or the device closed")
@@ -176,7 +187,7 @@ func (r *recorder) run(o *device.Run) error {
 	r.endBlit()
 	d, c, s := r.d, &r.d.call, &r.d.sel
 	p, target := o.Program.(*program), o.Target.(*texture)
-	timed := p.timed == 0 && p.Begin(target.size)
+	timed := p.timed == 0 && p.Begin(target.size, o.Ration)
 	if timed {
 		if err := r.split(); err != nil {
 			return err
@@ -185,7 +196,14 @@ func (r *recorder) run(o *device.Run) error {
 	desc := c.msg(objc.Class("MTLRenderPassDescriptor"), s.PassDescriptor)
 	a := c.msg(c.msg(desc, s.ColorAttachments), s.At, 0)
 	c.msg(a, s.SetTexture, uintptr(target.image))
-	c.msg(a, s.SetLoadAction, loadDontCare)
+	c.msg(a, s.SetLoadAction, loads[o.Load])
+	if o.Load == device.Clear {
+		c.to(a, s.SetClearColor).Float(0).Float(0).Float(0).Float(0)
+		c.send()
+	}
+	if timed {
+		c.msg(desc, s.SetVisible, uintptr(p.drawn))
+	}
 	c.msg(a, s.SetStoreAction, storeStore)
 	e := c.msg(r.buffer, s.RenderEncoder, uintptr(desc))
 	if e == 0 {
@@ -196,6 +214,9 @@ func (r *recorder) run(o *device.Run) error {
 	for i, t := range o.Textures {
 		c.msg(e, s.SetFragmentTexture, uintptr(t.(*texture).image), uintptr(i))
 		c.msg(e, s.SetFragmentSampler, uintptr(d.parts.samplers[o.Repeat>>i&1]), uintptr(i))
+	}
+	if timed {
+		c.msg(e, s.VisibleMode, countVisible, 0)
 	}
 	c.msg(e, s.Draw, triangle, 0, 3, 1, 0)
 	c.msg(e, s.EndEncoding)
@@ -225,7 +246,7 @@ func (d *Device) readTimes(done uint64) (err error) {
 			if took < 0 || took > time.Minute { // nonsense
 				took = 0
 			}
-			p.Timed(took)
+			p.Timed(took, *(*uint64)(unsafe.Add(unsafe.Pointer(nil), uintptr(p.drawn.Send("contents")))))
 			p.timed.Release()
 			p.timed = 0
 		})

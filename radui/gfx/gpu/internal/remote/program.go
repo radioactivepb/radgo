@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/internal/shade"
 )
 
 // clientProgram is a [device.Program] in the helper.
@@ -93,14 +94,15 @@ func (d *Device) usable(p device.Program, f device.Format) bool {
 
 func encodeRun(b *Body, r *device.Run) {
 	b.U32(r.Program.(*clientProgram).id, number(r.Target), r.Repeat)
-	b.Int(r.Block, r.Size, len(r.Textures))
+	b.U32(uint32(r.Load))
+	b.Int(r.Ration, r.Block, r.Size, len(r.Textures))
 	for _, t := range r.Textures {
 		b.U32(number(t))
 	}
 }
 
 func decodeRun(r *Reader, texture func(uint32) device.Texture, program func(uint32) device.Program) device.Run {
-	x := device.Run{Program: program(r.U32()), Target: texture(r.U32()), Repeat: r.U32(), Block: r.Int(), Size: r.Int()}
+	x := device.Run{Program: program(r.U32()), Target: texture(r.U32()), Repeat: r.U32(), Load: device.Load(r.U32()), Ration: r.Int(), Block: r.Int(), Size: r.Int()}
 	for range r.count(4) {
 		x.Textures = append(x.Textures, texture(r.U32()))
 	}
@@ -110,7 +112,7 @@ func decodeRun(r *Reader, texture func(uint32) device.Texture, program func(uint
 // serverProgram is a program that the helper has.
 type serverProgram struct {
 	device.Program
-	took time.Duration // as the app knows it
+	count int // of the last run that was timed, as the app knows it
 }
 
 // program carries out opProgram.
@@ -143,14 +145,14 @@ func (s *Server) times(b *Body) {
 	at, n := len(*b), uint32(0)
 	b.U32(0)
 	for id, p := range s.programs {
-		took, pixels := p.Took()
-		if took == p.took {
+		t := p.Took()
+		if t.Count == p.count {
 			continue
 		}
-		p.took = took
+		p.count = t.Count
 		n++
-		b.U32(id, uint32(pixels))
-		b.U64(uint64(took))
+		b.U32(id, uint32(t.Pixels), uint32(t.Ration), uint32(t.Short), uint32(t.Count))
+		b.U64(uint64(t.Time))
 	}
 	var count Body
 	count.U32(n)
@@ -159,10 +161,11 @@ func (s *Server) times(b *Body) {
 
 // gotTimes is the app's side of times. d.mu is held.
 func (d *Device) gotTimes(r *Reader) {
-	for range r.count(16) {
-		p, pixels, took := d.programs[r.U32()], int(r.U32()), time.Duration(r.U64())
-		if p != nil && pixels > 0 && took > 0 {
-			p.SetTook(took, pixels)
+	for range r.count(28) {
+		p := d.programs[r.U32()]
+		t := shade.Took{Pixels: int(r.U32()), Ration: int(r.U32()), Short: int(r.U32()), Count: int(r.U32()), Time: time.Duration(r.U64())}
+		if p != nil && t.Pixels > 0 && t.Time > 0 {
+			p.SetTook(t)
 		}
 	}
 }

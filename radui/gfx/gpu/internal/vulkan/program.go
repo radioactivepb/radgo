@@ -31,6 +31,7 @@ type program struct {
 	// Guarded by d.mu.
 	pipeline uint64
 	queries  uint64 // a pool of two times
+	counts   uint64 // a pool of one number: the pixels drawn
 	timed    uint64 // the serial of the frame that has written them, or 0
 	last     uint64 // serial of the last frame that uses it
 	freed    bool
@@ -48,8 +49,8 @@ func (p *program) Free() {
 // release has what the program holds destroyed. d.mu is held.
 func (p *program) release() {
 	d := p.d
-	d.dying = append(d.dying, dead{serial: p.last, pipeline: p.pipeline, queries: p.queries})
-	p.pipeline, p.queries = 0, 0
+	d.dying = append(d.dying, dead{serial: p.last, pipeline: p.pipeline, queries: [2]uint64{p.queries, p.counts}})
+	p.pipeline, p.queries, p.counts = 0, 0, 0
 	d.programs = slices.DeleteFunc(d.programs, func(o *program) bool { return o == p })
 }
 
@@ -99,15 +100,22 @@ func (p *program) take(code, cache []byte) error {
 	p.pipeline = pipeline
 	b := d.p.NewBatch()
 	defer b.Free()
-	ip, info := chelper.New[queryPoolCreateInfo](b)
-	*info = queryPoolCreateInfo{SType: 11, QueryType: 2, QueryCount: 2} // times
-	hp, h := chelper.New[uint64](b)
-	b.Call(d.dv.CreateQueryPool, d.dev, uint64(ip), 0, uint64(hp)).Check()
+	var pools [2]*uint64
+	for i, info := range [2]queryPoolCreateInfo{
+		{SType: 11, QueryType: 2, QueryCount: 2}, // times
+		{SType: 11, QueryType: 0, QueryCount: 1}, // pixels
+	} {
+		ip, to := chelper.New[queryPoolCreateInfo](b)
+		*to = info
+		var hp ptr
+		hp, pools[i] = chelper.New[uint64](b)
+		b.Call(d.dv.CreateQueryPool, d.dev, uint64(ip), 0, uint64(hp)).Check()
+	}
 	if err := d.run(b, 0); err != nil {
 		p.release()
 		return d.problem(err)
 	}
-	p.queries = *h
+	p.queries, p.counts = *pools[0], *pools[1]
 	d.programs = append(d.programs, p)
 	return nil
 }
@@ -341,20 +349,23 @@ func (r *recorder) run(o *device.Run) {
 		t := t.(*texture)
 		r.want(t, t.sampled())
 	}
-	target.use.layout = layoutUndefined // what it holds isn't needed
+	if o.Load != device.Keep {
+		target.use.layout = layoutUndefined // what it holds isn't needed
+	}
 	r.want(target, useTarget)
 	r.flush()
 	if p.last < d.serial+1 {
 		p.last = d.serial + 1
 	}
-	timed := p.timed == 0 && p.Begin(target.size)
+	timed := p.timed == 0 && p.Begin(target.size, o.Ration)
 	if timed {
 		p.timed = d.serial + 1
 		r.f.timed = append(r.f.timed, p)
 		b.Call(d.dv.CmdResetQueryPool, cb, p.queries, 0, 2)
+		b.Call(d.dv.CmdResetQueryPool, cb, p.counts, 0, 1)
 		b.Call(d.dv.CmdWriteTimestamp, cb, stageBottom, p.queries, 0)
 	}
-	r.begin(target, device.Discard, [4]float32{})
+	r.begin(target, o.Load, [4]float32{})
 	b.Call(d.dv.CmdBindPipeline, cb, 0, p.pipeline)
 	sp, s := chelper.New[rect2D](b)
 	*s = rect2D{Width: uint32(target.size.X), Height: uint32(target.size.Y)}
@@ -371,7 +382,14 @@ func (r *recorder) run(o *device.Run) {
 		writes[1+i] = writeDescriptorSet{SType: 35, DstBinding: uint32(1 + i), DescriptorCount: 1, DescriptorType: descriptorSamplerImage, PImageInfo: ip}
 	}
 	b.Call(d.dv.CmdPushDescriptorSetKHR, cb, 0, d.effects.layout, 0, uint64(len(writes)), uint64(wp))
+	const precise = 1
+	if timed {
+		b.Call(d.dv.CmdBeginQuery, cb, p.counts, 0, precise)
+	}
 	b.Call(d.dv.CmdDraw, cb, 3, 1, 0, 0)
+	if timed {
+		b.Call(d.dv.CmdEndQuery, cb, p.counts, 0)
+	}
 	b.Call(d.dv.CmdEndRendering, cb)
 	if timed {
 		b.Call(d.dv.CmdWriteTimestamp, cb, stageBottom, p.queries, 1)
@@ -385,7 +403,8 @@ func (d *Device) readTimes(done uint64) error {
 	type asked struct {
 		p     *program
 		times []uint64
-		said  chelper.Result
+		drawn *uint64
+		said  [2]chelper.Result
 	}
 	var list []asked
 	for _, p := range d.programs {
@@ -394,18 +413,22 @@ func (d *Device) readTimes(done uint64) error {
 		}
 		tp, times := chelper.Slice[uint64](b, 2)
 		const wide = 1 // VK_QUERY_RESULT_64_BIT
-		said := b.Call(d.dv.GetQueryPoolResults, d.dev, p.queries, 0, 2, 16, uint64(tp), 8, wide).Check()
-		list = append(list, asked{p, times, said})
+		dp, drawn := chelper.New[uint64](b)
+		said := [2]chelper.Result{
+			b.Call(d.dv.GetQueryPoolResults, d.dev, p.queries, 0, 2, 16, uint64(tp), 8, wide).Check(),
+			b.Call(d.dv.GetQueryPoolResults, d.dev, p.counts, 0, 1, 8, uint64(dp), 8, wide).Check(),
+		}
+		list = append(list, asked{p, times, drawn, said})
 	}
 	if err := d.run(b, 0); err != nil {
 		return err
 	}
 	for _, a := range list {
 		took := device.Ticks((a.times[1]-a.times[0])&d.timeMask, float64(d.tick))
-		if a.said.Int32() != 0 { // not ready
+		if a.said[0].Int32() != 0 || a.said[1].Int32() != 0 { // not ready
 			took = 0
 		}
-		a.p.Timed(took)
+		a.p.Timed(took, *a.drawn)
 		a.p.timed = 0
 	}
 	return nil

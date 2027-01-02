@@ -54,6 +54,128 @@ void mainImage(out vec4 c, in vec2 p) {
 }`
 )
 
+// Each pixel takes a turn more than the one to its left. Loops with a whole
+// number are counted in another way than those with a float, and a function can
+// end in the middle of one.
+var turning = map[string]string{
+	"int": `
+void mainImage(out vec4 c, in vec2 p) {
+	float s = 0.0;
+	for (int i = 5; i < 30000; i += 3) {
+		if (i >= 5 + 3 * int(p.x)) break;
+		s += 1.0 / 255.0;
+	}
+	c = vec4(s, 1.0, 1.0, 1.0);
+}`,
+	"float": `
+void mainImage(out vec4 c, in vec2 p) {
+	float s = 0.0;
+	for (float i = 0.0; i < 10000.0; i++) {
+		if (i >= floor(p.x)) break;
+		s += 1.0 / 255.0;
+	}
+	c = vec4(s, 1.0, 1.0, 1.0);
+}`,
+	"function": `
+float f(float x) {
+	float s = 0.0;
+	for (int i = 0; i < 10000; i++) {
+		if (i >= int(x)) return s;
+		s += 1.0 / 255.0;
+	}
+	return 1.0;
+}
+void mainImage(out vec4 c, in vec2 p) { c = vec4(f(p.x), 1.0, 1.0, 1.0); }`,
+	"inside": `
+void mainImage(out vec4 c, in vec2 p) {
+	float s = 0.0;
+	for (int i = 0; i < 100; i++) {
+		if (i >= int(p.x)) break;
+		float x = p.y;
+		for (int k = 0; k < 1000; k++) x = fract(x * 1.37 + 0.11);
+		s += x < 0.0 ? 1.0 : 1.0 / 255.0;
+	}
+	c = vec4(s, 1.0, 1.0, 1.0);
+}`,
+}
+
+// Rations draws with a program that has a ration which is enough for some
+// pixels only.
+func Rations(t *testing.T, open func(testing.TB) device.Device) {
+	d := open(t)
+	for name, source := range turning {
+		t.Run(name, func(t *testing.T) { rations(t, d, source, name == "inside") })
+	}
+}
+
+func rations(t *testing.T, d device.Device, source string, inside bool) {
+	p, code := Program(t, d, device.BGRA8, source)
+	const w, h = 40, 6
+	target := Texture(t, d, device.BGRA8, w, h, true)
+	turn := (code.Work().Most + 9999) / 10000
+	if inside {
+		turn = code.Work().Most / 100
+	}
+	count := 0
+	for _, c := range []struct {
+		name string
+		load device.Load
+		left [4]byte
+		half bool
+	}{
+		{"clear", device.Clear, [4]byte{}, true}, {"enough", device.Clear, [4]byte{}, false},
+		{"keep", device.Keep, [4]byte{1, 2, 3, 4}, true},
+	} {
+		f := Frame(t, d)
+		f.Pass(target, device.Clear, [4]float32{3. / 255, 2. / 255, 1. / 255, 4. / 255})
+		block := code.Block(nil, &shade.Set{}, w, h)
+		ration := code.Work().Most + 1
+		if c.half {
+			ration = turn*20 + turn/2
+		}
+		shade.Limit(block, ration)
+		f.Run(device.Run{Program: p, Target: target, Load: c.load, Ration: ration, Block: f.Block(block), Size: 4 * len(block)})
+		Submit(t, d, f)
+		got := make([]byte, 4*w*h)
+		if err := d.Read(target, image.Rect(0, 0, w, h), got, 4*w); err != nil {
+			t.Fatal(err)
+		}
+		short := 0
+		for i := range w * h {
+			want := [4]byte{255, 255, byte(i % w), 255}
+			if [4]byte(got[4*i:]) != want {
+				if want = c.left; c.half && i%w >= 20 {
+					short++
+				}
+			}
+			if [4]byte(got[4*i:]) != want {
+				t.Fatalf("%s: the pixel at %d, %d is %v, not %v", c.name, i%w, i/w, got[4*i:][:4], want)
+			}
+		}
+		if c.half && short < w*h/3 || !c.half && short != 0 {
+			t.Errorf("%s: %d pixels are as before", c.name, short)
+		}
+		for until := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			if took := p.Took(); took.Count > count {
+				if count = took.Count; took.Short != short || took.Ration != ration || took.Pixels != w*h {
+					t.Errorf("%s: %+v, and %d pixels are as before", c.name, took, short)
+				}
+				break
+			}
+			if time.Now().After(until) {
+				t.Fatal("nobody says how long it took")
+			}
+			Submit(t, d, Frame(t, d)).Wait(time.Minute)
+		}
+	}
+	f := Frame(t, d)
+	block := code.Block(nil, &shade.Set{}, w, h)
+	f.Run(device.Run{Program: p, Target: target, Load: device.Discard, Ration: 5, Block: f.Block(block), Size: 4 * len(block)})
+	if _, err := d.Submit(f); err == nil {
+		t.Error("pixels may stay as they were, and nobody says how that is")
+	}
+}
+
 func numbers(v ...float32) (b []uint32) {
 	for _, v := range v {
 		b = append(b, math.Float32bits(v))
@@ -124,10 +246,9 @@ func Programs(t *testing.T, open func(testing.TB) device.Device) {
 	}
 	// The times come with a later frame.
 	for until := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		took, pixels := one.Took()
-		if took > 0 && pixels == w*h {
-			if took > 10*time.Second {
-				t.Errorf("a small picture took %v", took)
+		if took := one.Took(); took.Time > 0 && took.Pixels == w*h {
+			if took.Time > 10*time.Second || took.Short != 0 {
+				t.Errorf("a small picture: %+v", took)
 			}
 			break
 		}

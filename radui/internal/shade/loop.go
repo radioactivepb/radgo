@@ -96,9 +96,38 @@ func (p *parser) limit(l *Loop, start []Stmt, at token) {
 			l.Even = true
 		}
 		l.Max = n
+		if r, ok := b.X.(*Ref); ok && !turned && v.Type == intType && (b.Op == oLess || b.Op == oLessEq) && step.Op == oAdd {
+			end := p.newVar("", intType, pLocal)
+			l.Until = &until{
+				of: v, end: end, first: int32(first.V[0]), by: int32(by.V[0]),
+				cond: instead(l.Cond, c, &Binary{boolType, oLess, r, &Ref{end}}),
+			}
+		}
 		return
 	}
 	at.fail("nothing says how often this loop runs at most: %s", why)
+}
+
+// until is for a loop that counts up with an int, as most do. What is left of a
+// pixel's ration is then looked at once, when the loop begins: that says at which
+// number it has to end, and the turns cost nothing extra.
+type until struct {
+	of        *Var
+	end       *Var // the number, which who writes the loop has to work out
+	first, by int32
+	cond      Expr // Loop.Cond with end
+}
+
+// instead puts y in the place of x, one of the conditions that are joined
+// in e.
+func instead(e, x, y Expr) Expr {
+	if e == x {
+		return y
+	}
+	if b, ok := e.(*Binary); ok && b.Op == oAnd && b.T == boolType {
+		return &Binary{boolType, oAnd, instead(b.X, x, y), instead(b.Y, x, y)}
+	}
+	return e
 }
 
 // counter returns the variable that e is, also as another kind of number.

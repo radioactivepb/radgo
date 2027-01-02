@@ -14,7 +14,7 @@ It is a Go version of libass, and its pictures are checked against those of liba
 
 ### Scripts from strangers
 
-A script can ask for any amount of work. The limits in Options bound the events, the text and the drawing of one picture. What goes past them is left out of that picture, and no script makes Render fail.
+A script can ask for any amount of work. The limits in Options bound the events, the text and the drawing of one picture. What goes past them is left out of that picture, and no script makes Render fail. The Layers of a Frame are bounded too, in number, area and memory, since they are to be painted in every picture.
 
 ### Speed
 
@@ -115,7 +115,9 @@ Frame is what the subtitles look like at one time.
 
 ```go
 type Frame struct {
-    // Layers are painted in order. They lie inside the View.
+    // Layers are painted in order. They lie inside the View. There are at
+    // most 8192, with an area of 32 Views together. What doesn't fit is
+    // left out.
     Layers []Layer
     // Until is how long the same cues look like this: the time that was asked
     // for itself while something moves, and a very long time if nothing ever
@@ -170,7 +172,8 @@ type Options struct {
     MaxWork int
 
     // MaxCache is how many bytes of pictures are kept for later. 0 means
-    // DefaultMaxCache. It can be exceeded by what a single picture needs.
+    // DefaultMaxCache. What is shown is kept besides, up to the area that a
+    // Frame may have.
     MaxCache int
 }
 ```

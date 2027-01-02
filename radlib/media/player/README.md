@@ -37,6 +37,10 @@ The times in the file count, not the number of sound samples: the clocks of a ca
 
 When the sound device goes away, a video plays on in silence and has its sound back as soon as there is a device. Without a picture the state is Failed, and Play goes on from there.
 
+### Streams
+
+A demuxer that has the methods Window, Begin and Interrupt of media/dash's Reader can be a live stream: it begins in the middle, its Duration is 0, and Window says from when to when Seek can go. After a pause so long that the server doesn't have the place any more, the Player goes on with the oldest moment that there is. Where a stream changes its formats, and says so with a \*media.FormatChange, the Player takes other decoders.
+
 ### One file after another
 
 SetNext joins the sound of two files without a gap, as an album needs it. What an encoder has added at the start and the end is left out where the file says how much that is; AAC in .aac files and transport streams doesn't.
@@ -151,6 +155,7 @@ ended <nil>
   - [func (p \*Player) Wait(ctx context.Context) error](<#Player.Wait>)
   - [func (p \*Player) Waiting() bool](<#Player.Waiting>)
   - [func (p \*Player) Watch(fn func()) (stop func())](<#Player.Watch>)
+  - [func (p \*Player) Window() (from, to time.Duration)](<#Player.Window>)
 - [type State](<#State>)
   - [func (s State) String() string](<#State.String>)
 - [type Stats](<#Stats>)
@@ -738,6 +743,17 @@ func (p *Player) Watch(fn func()) (stop func())
 ```
 
 Watch has fn called after each change: of the state, of the tracks, and when a seek has brought its first picture. Several changes can come as one. fn runs on a goroutine of the Player and may call its methods, except Close; it should be quick. stop ends it; a call may still be under way then.
+
+<a name="Player.Window"></a>
+### func (\*Player) Window
+
+```go
+func (p *Player) Window() (from, to time.Duration)
+```
+
+Window returns from when to when Seek can go: the whole file, or what the server of a live stream has, which moves on with time. Both are 0 while that isn't known, and for a live stream that can't seek.
+
+Experimental: new in 1.5.
 
 <a name="State"></a>
 ## type State

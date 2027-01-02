@@ -50,7 +50,8 @@ type stream struct {
 // output is one of the Reader's tracks.
 type output struct {
 	id    int // in Reader.tracks, from 1
-	track *media.Track
+	track media.Track
+	news  bool   // track isn't what the program knows of it
 	setup []byte // the chunk's CodecPrivate
 	mixed bool   // there was more than one setup
 	scale int64  // of the chunk's packets
@@ -106,7 +107,11 @@ func (s *stream) fetch() {
 func (s *stream) take() (*chunk, error) {
 	s.fetch()
 	f := s.ahead
-	<-f.done
+	select {
+	case <-f.done:
+	case <-s.r.nudge:
+		return nil, fmt.Errorf("dash: %w", media.ErrInterrupted)
+	}
 	f.cancel()
 	s.ahead = nil
 	if f.err != nil {
@@ -178,20 +183,32 @@ func (s *stream) begin(c *chunk) error {
 			continue
 		case o == nil:
 			o = &output{id: len(r.tracks) + 1, last: math.MinInt64}
+			o.track = c.describe(t, o.id, r)
 			s.outs = append(s.outs, o)
-			r.tracks = append(r.tracks, c.describe(t, o.id, r))
-			for _, x := range r.streams { // the slice has moved
-				for _, x := range x.outs {
-					x.track = &r.tracks[x.id-1]
-				}
-			}
-		case t.Codec != o.track.Codec || t.Kind == media.KindAudio && !alike(&t, o.track):
-			return errUnsupported(fmt.Sprintf("the %v goes on in another format, %s", t.Kind, c.rep.Codecs))
+			r.tracks = append(r.tracks, o.track)
+		case t.Codec != o.track.Codec || t.Kind == media.KindAudio && !alike(&t, &o.track):
+			scale := o.track.Timescale
+			o.track = c.describe(t, o.id, r)
+			o.track.Timescale = scale
+			o.news, o.mixed = true, false
 		}
 		o.setup, o.scale = t.CodecPrivate, t.Timescale
 		o.mixed = o.mixed || t.Kind == media.KindVideo && !bytes.Equal(o.setup, o.track.CodecPrivate)
 		o.shift = c.from - media.ToDuration(c.rep.zero, c.rep.scale) - r.base
 		o.from = max(o.ends, c.from-r.base, 0)
+		if t.Kind == media.KindAudio && t.CodecDelay > 0 {
+			rate := int64(t.SampleRate)
+			if t.Codec == media.CodecOpus || rate <= 0 {
+				rate = 48000
+			}
+			// A file's times count from what its encoder put before the
+			// sound. A decoder needs that to begin with.
+			early := min(media.ToDuration(t.CodecDelay, rate), time.Second)
+			o.shift -= early
+			if o.news || o.last == math.MinInt64 {
+				o.from -= early
+			}
+		}
 		s.ids[t.ID] = o
 	}
 	if first && len(s.outs) == 0 {
@@ -286,7 +303,12 @@ func (s *stream) fill() error {
 		if len(s.ready) > 0 {
 			p := s.ready[0]
 			s.ready = s.ready[1:]
-			scale := s.r.tracks[p.Track-1].Timescale
+			scale := int64(1)
+			for _, o := range s.outs {
+				if o.id == p.Track {
+					scale = o.track.Timescale
+				}
+			}
 			s.head, s.headAt, s.headPTS = &p, media.ToDuration(p.DTS, scale), media.ToDuration(p.PTS, scale)
 			break
 		}
@@ -504,6 +526,10 @@ func (p *producer) choose(per *period) (*rep, []*rep, error) {
 		codec = family(p.now.Codecs)
 	}
 	all, err := r.pictures(per, codec)
+	if len(all) == 0 && codec != "" {
+		// Not in the one before's, then.
+		all, err = r.pictures(per, "")
+	}
 	if len(all) == 0 {
 		return nil, nil, err
 	}
@@ -601,13 +627,16 @@ func (r *Reader) keep(key fileKey, f *file) {
 }
 
 type fileKey struct {
-	part
+	url         string
+	off, length int64
 	zero, scale int64 // for an index, whose times count from there
 }
 
+func (p part) key() fileKey { return fileKey{url: p.url, off: p.off, length: p.length} }
+
 // file returns what comes before the segments of a representation.
 func (r *Reader) file(ctx context.Context, p part) (*file, error) {
-	key := fileKey{part: p}
+	key := p.key()
 	r.mu.Lock()
 	f := r.files[key]
 	r.mu.Unlock()
@@ -629,7 +658,8 @@ func (r *Reader) indexed(ctx context.Context, v *rep, per *period) (*rep, error)
 	if v.file == nil {
 		return v, nil
 	}
-	key := fileKey{*v.file, v.zero, v.scale}
+	key := v.file.key()
+	key.zero, key.scale = v.zero, v.scale
 	r.mu.Lock()
 	f := r.files[key]
 	r.mu.Unlock()
@@ -643,8 +673,8 @@ func (r *Reader) indexed(ctx context.Context, v *rep, per *period) (*rep, error)
 	}
 	if c.already = f.segs; f.data != nil {
 		// It was looked for, and begins where the file's start ends.
-		c.init = &part{v.file.url, 0, int64(len(f.data))}
-		r.keep(fileKey{part: *c.init}, &file{data: f.data})
+		c.init = v.file.bytes(0, int64(len(f.data)))
+		r.keep(c.init.key(), &file{data: f.data})
 	}
 	return &c, nil
 }
@@ -661,7 +691,7 @@ func (r *Reader) index(ctx context.Context, v *rep, per *period) (*file, error) 
 		}
 		data, off = a.Data, v.index.off
 	} else {
-		a, err := r.start(ctx, part{v.file.url, 0, guess})
+		a, err := r.start(ctx, *v.file.bytes(0, guess))
 		if err != nil {
 			return nil, err
 		}
@@ -728,11 +758,8 @@ func (r *Reader) index(ctx context.Context, v *rep, per *period) (*file, error) 
 
 // start fetches the bytes of p, or fewer if the file ends before.
 func (r *Reader) start(ctx context.Context, p part) ([]byte, error) {
-	a, err := r.web.Get(ctx, webget.Request{URL: p.url, Off: p.off, Length: p.length, Max: p.length, Short: true})
-	if err != nil {
-		return nil, wrap(err)
-	}
-	return a.Data, nil
+	a, err := r.ask(ctx, p, webget.Request{Max: p.length, Short: true})
+	return a.Data, err
 }
 
 // findIndex returns where the sidx box of an MP4 file is, or -1 if it isn't in

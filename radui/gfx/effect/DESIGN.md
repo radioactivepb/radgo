@@ -151,15 +151,26 @@ measuring the last one is no help. So each pixel has a **ration** of work
   When it is used up all loops end, and the pixel is discarded: it stays as
   it was. A loop that counts up with an int looks at the ration once, at its
   start, and gets an end that it can't pass. Any other looks in each turn.
+  If such a loop begins with `if (i >= n) break`, that goes into its end too.
+  On an Apple M5 a loop of next to nothing took 23 % longer with two comparisons
+  in each turn. With one it is 18 % faster than without a ration.
 - A loop with `dFdx` inside isn't counted, since neighbours have to stay
   together. It has 512 turns at most.
-- The renderer draws a small picture of known work a few times to find out how
-  fast the card is (`Shop.Speed`). The ration is such that a frame in which
-  each pixel uses all of it takes 0.1 s at the most.
+- The renderer draws a picture of known work a few times to find out how fast
+  the card is (`Shop.Speed`). The picture grows until it takes 2 ms: a shorter
+  time says more about how long a card takes to get started. Until the speed is
+  known the processor draws the effects that have a ration, or they might get
+  too little.
+- The ration is such that a frame in which each pixel uses all of it takes 0.3 s
+  at the most, and 0.1 s once the effect has been too much. An effect may take
+  8 ms, so a pixel can have about thirty times as much as the average before it
+  is short. A ray that grazes a shape needs that.
 - The card counts the pixels that got done, so we know how many were short. If
   they are few, the ration grows: an effect may need much for some pixels and
   little for the rest. It grows only while a frame in which all of them need
-  that much would take less than a second. Else the picture gets smaller.
+  that much would take less than a second. Else the picture gets smaller. The
+  larger ration stays until it is too much. So this costs one frame, in which
+  those pixels are as they were in the one before.
 - If pixels are short even at the smallest size, the effect stands still and
   tries again after a second, then two, up to eight. It stays on the card. The
   processor would be slower still, and the effect would have to begin anew.

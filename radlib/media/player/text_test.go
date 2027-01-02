@@ -3,6 +3,7 @@ package player
 import (
 	"bytes"
 	"cmp"
+	"fmt"
 	"io"
 	"os"
 	"runtime"
@@ -187,5 +188,30 @@ func TestLateCues(t *testing.T) {
 	x.at(1, 0)
 	if !slices.IsSortedFunc(tr.cues, func(a, b subtitle.Cue) int { return cmp.Compare(a.Start, b.Start) }) || len(tr.cues) != n {
 		t.Errorf("%d cues of %d are not in order", len(tr.cues), n)
+	}
+}
+
+// The styles of a text count, and not only its letters.
+func TestManyRuns(t *testing.T) {
+	dec, err := subtitle.NewDecoder(media.Track{ID: 1, Kind: media.KindSubtitle, Codec: media.CodecTTML, Timescale: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := &texts{tracks: map[int]*textTrack{1: {dec: dec, seen: map[place]struct{}{}}}}
+	var doc strings.Builder
+	doc.WriteString(`<tt><body><div><p>`)
+	for i := range 350 {
+		fmt.Fprintf(&doc, `<span color="#%06x">x</span>`, i+1)
+	}
+	doc.WriteString(`</p>`)
+	for i := range 4000 {
+		fmt.Fprintf(&doc, `<p begin="%dms" dur="1ms">%d</p>`, i, i)
+	}
+	doc.WriteString(`</div></body></tt>`)
+	n := 0
+	for ; n < 5 && x.put(media.Packet{Track: 1, Pos: int64(n), Duration: 100, Data: []byte(doc.String())}); n++ {
+	}
+	if n != 1 {
+		t.Errorf("%d packets of a million runs were kept", n)
 	}
 }

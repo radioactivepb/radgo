@@ -111,6 +111,9 @@ func (x *texts) put(p media.Packet) bool {
 	for _, c := range cues {
 		t.add(c)
 		x.bytes += cueBytes + len(c.Text) + assBytes(c.ASS)
+		for _, r := range c.Runs {
+			x.bytes += 100 + len(r.Text)
+		}
 	}
 	return len(cues) > 0
 }
@@ -335,6 +338,8 @@ func (p *Player) AddLoaded(l subtitle.Loaded) (id int) {
 			codec = media.CodecWebVTT
 		case subtitle.ASS:
 			codec = media.CodecASS
+		case subtitle.TTML:
+			codec = media.CodecTTML
 		default:
 			codec = media.CodecText
 		}

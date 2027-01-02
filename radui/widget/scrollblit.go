@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"image"
 	"math"
 	"slices"
 
@@ -279,6 +280,52 @@ func (r *Root) planShifts(canCopy bool, scale float64, dmg region) (blits []blit
 	}
 	r.shifts = r.shifts[:0]
 	return blits, out, moved
+}
+
+// catchUp returns the device pixels of copies, the parts of an older
+// framebuffer that are brought up to date from the last frame, without
+// those that this frame draws over anyway: where it paints, and where its
+// blits put moved pixels. While a view scrolls that is most of them, as the
+// whole view changed in the frame before too.
+func catchUp(copies, paint region, blits []blit, scale float64) []image.Rectangle {
+	var todo []image.Rectangle
+	for _, c := range copies {
+		x0, y0 := int(math.Floor(c.X*scale+1e-6)), int(math.Floor(c.Y*scale+1e-6))
+		x1, y1 := int(math.Ceil((c.X+c.W)*scale-1e-6)), int(math.Ceil((c.Y+c.H)*scale-1e-6))
+		todo = append(todo, image.Rect(x0, y0, x1, y1))
+	}
+	cut := func(hole image.Rectangle) {
+		if hole.Empty() || len(todo) > 4*maxRects {
+			return // enough pieces: copying a little twice costs less
+		}
+		var rest []image.Rectangle
+		for _, t := range todo {
+			i := t.Intersect(hole)
+			if i.Empty() {
+				rest = append(rest, t)
+				continue
+			}
+			for _, r := range [4]image.Rectangle{
+				{Min: t.Min, Max: image.Pt(t.Max.X, i.Min.Y)},                      // above
+				{Min: image.Pt(t.Min.X, i.Max.Y), Max: t.Max},                      // below
+				{Min: image.Pt(t.Min.X, i.Min.Y), Max: image.Pt(i.Min.X, i.Max.Y)}, // left
+				{Min: image.Pt(i.Max.X, i.Min.Y), Max: image.Pt(t.Max.X, i.Max.Y)}, // right
+			} {
+				if !r.Empty() {
+					rest = append(rest, r)
+				}
+			}
+		}
+		todo = rest
+	}
+	for _, b := range blits {
+		cut(image.Rect(b.dx, b.dy, b.dx+b.w, b.dy+b.h))
+	}
+	for _, p := range paint {
+		cut(image.Rect(int(math.Ceil(p.X*scale-1e-6)), int(math.Ceil(p.Y*scale-1e-6)),
+			int(math.Floor((p.X+p.W)*scale+1e-6)), int(math.Floor((p.Y+p.H)*scale+1e-6))))
+	}
+	return todo
 }
 
 // subtract returns a minus b as up to four rectangles.

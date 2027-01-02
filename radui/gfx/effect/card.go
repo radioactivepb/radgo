@@ -19,13 +19,14 @@ type card struct {
 	after   time.Time     // when to try again after the card had no room
 	wait    time.Duration // the last time that it had none, or 0
 
-	shown  shade.Picture // of the last layer, or nil
-	images map[string]*cardImage
-	black  shade.Picture // for a sampler2D that isn't set, or nil
-	pace   pace
-	part   float64       // of the time of a frame, that each program with a ration has
-	again  time.Time     // not before this is another frame drawn
-	pause  time.Duration // the last one of an effect that was too much, or 0
+	shown   shade.Picture // of the last layer, or nil
+	images  map[string]*cardImage
+	black   shade.Picture // for a sampler2D that isn't set, or nil
+	pace    pace
+	counted bool          // a program has a ration
+	part    float64       // of the time of a frame, that each program with a ration has
+	again   time.Time     // not before this is another frame drawn
+	pause   time.Duration // the last one of an effect that was too much, or 0
 
 	// For use again.
 	block    []uint32
@@ -73,6 +74,7 @@ func (e *Effect) newCard(shop shade.Shop) *card {
 		}
 		c.layers = append(c.layers, cardLayer{kind: k, work: w})
 	}
+	c.counted = counted > 0
 	c.part = 1 / float64(max(counted, 1))
 	for i, m := range shop.NewPrograms(programs, kinds) {
 		c.layers[i].program = m
@@ -164,6 +166,9 @@ func (e *Effect) drawByCard(s shade.Stage, size image.Point, dst gfx.Rect) bool 
 	}
 	if !e.due && !c.on && e.shown != nil {
 		return false // it rests, with the processor's picture
+	}
+	if !c.on && c.counted && !s.Measure() {
+		return false
 	}
 	if good := c.shown != nil && s.Good(c.shown); !good || e.due && !c.busy() {
 		if err := e.renderByCard(s, size); err != nil {

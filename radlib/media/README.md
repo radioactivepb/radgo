@@ -65,6 +65,9 @@ func main() {
 - [type Chapter](<#Chapter>)
 - [type ColorInfo](<#ColorInfo>)
 - [type Demuxer](<#Demuxer>)
+- [type FormatChange](<#FormatChange>)
+  - [func (e \*FormatChange) Error() string](<#FormatChange.Error>)
+  - [func (e \*FormatChange) Unwrap() error](<#FormatChange.Unwrap>)
 - [type Kind](<#Kind>)
   - [func (k Kind) String() string](<#Kind.String>)
 - [type Muxer](<#Muxer>)
@@ -99,6 +102,10 @@ const (
     CodecWebVTT = "webvtt"
     CodecText   = "text" // plain UTF-8 subtitles (S_TEXT/UTF8, tx3g)
     CodecASS    = "ass"  // ASS and SSA subtitles
+    // CodecTTML is TTML subtitles in MP4: each packet is a document.
+    //
+    // Experimental: new in 1.5.
+    CodecTTML = "stpp"
     // CodecPGS and CodecVobSub are subtitles of pictures, those of Blu-ray
     // discs and of DVDs; media/subtitle's PictureDecoder reads them.
     CodecPGS    = "pgs"
@@ -149,6 +156,14 @@ const (
 ```
 
 ## Variables
+
+<a name="ErrInterrupted"></a>ErrInterrupted is the error of a ReadPacket that was waiting for more of a stream when a program called its demuxer's Interrupt, as media/dash's Reader has. Nothing is lost: the next ReadPacket waits again.
+
+Experimental: new in 1.5.
+
+```go
+var ErrInterrupted = errors.New("media: interrupted")
+```
 
 <a name="ErrTooLarge"></a>ErrTooLarge is matched (through errors.Is) by every container reader's limit error: matroska.ErrTooLarge, mp4.ErrTooLarge and ogg.ErrTooLarge wrap it, so one check covers any Demuxer. The containers' NewReaderOptions set the limits.
 
@@ -237,6 +252,37 @@ type Demuxer interface {
     ReadPacket() (Packet, error)
 }
 ```
+
+<a name="FormatChange"></a>
+## type FormatChange
+
+FormatChange is the error with which the ReadPacket of some demuxers, such as media/dash's Reader, says that a track goes on in another format: with another codec, setup, size or sample rate. It is no fault. The next ReadPacket returns the packet that comes then, and Tracks has the new format; the track's ID and its Timescale stay. A program that knows FormatChange opens a new decoder; for others the error matches ErrUnsupported.
+
+Experimental: new in 1.5.
+
+```go
+type FormatChange struct {
+    Track Track
+}
+```
+
+<a name="FormatChange.Error"></a>
+### func (\*FormatChange) Error
+
+```go
+func (e *FormatChange) Error() string
+```
+
+Error says what the track goes on with.
+
+<a name="FormatChange.Unwrap"></a>
+### func (\*FormatChange) Unwrap
+
+```go
+func (e *FormatChange) Unwrap() error
+```
+
+Unwrap returns ErrUnsupported.
 
 <a name="Kind"></a>
 ## type Kind

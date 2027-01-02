@@ -627,6 +627,7 @@ func (s *spirv) loop(x *Loop) {
 		n = s.op(spSelect, intType, s.op(spSLessThan, boolType, s.int(0), left), n, s.int(0))
 		s.where[until.end] = s.local(intType)
 		put(&s.b, spStore, s.where[until.end], s.op(spIAdd, intType, s.int(until.first), s.op(spIMul, intType, s.int(until.by), n)))
+		s.stmts(until.lower)
 	}
 	head, first, body := s.id(), s.id(), s.id()
 	l := spLoop{merge: s.id(), next: s.id()}
@@ -649,13 +650,15 @@ func (s *spirv) loop(x *Loop) {
 	}
 	s.stop(spBranchConditional, c, body, l.merge)
 	s.label(body)
+	turn := x.Body
 	if until != nil {
 		s.counted = append(s.counted, x)
+		turn = until.body
 	}
 	if each {
 		put(&s.b, spStore, s.left, s.op(spISub, intType, s.op(spLoad, intType, s.left), s.int(int32(x.Ration))))
 	}
-	s.stmts(x.Body)
+	s.stmts(turn)
 	s.stop(spBranch, l.next)
 	s.loops = s.loops[:len(s.loops)-1]
 	s.label(l.next)

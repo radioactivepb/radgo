@@ -397,6 +397,16 @@ func (w *text) stmt(s Stmt) {
 func (w *text) loop(s *Loop) {
 	turns := w.turns
 	defer func() { w.turns = turns }()
+	cond := s.Cond
+	until := s.Until
+	if s.Ration == 0 {
+		until = nil
+	}
+	if until != nil {
+		cond = until.cond
+		w.line("int %s = %d + %d * (left > 0 ? min(left / %d + 1, %d) : 0);", w.name(until.end), until.first, until.by, s.Ration, s.Max)
+		w.block(until.lower)
+	}
 	if !w.metal {
 		if w.derives.block(s.Head) || w.derives.expr(s.Cond) || w.derives.block(s.Body) || w.derives.block(s.Next) {
 			// Where neighbours are compared, all have to be in the same turn.
@@ -408,15 +418,6 @@ func (w *text) loop(s *Loop) {
 		} else {
 			w.line("[loop]") // or it would write this out as well, and take long
 		}
-	}
-	cond := s.Cond
-	until := s.Until
-	if s.Ration == 0 {
-		until = nil
-	}
-	if until != nil {
-		cond = until.cond
-		w.line("int %s = %d + %d * (left > 0 ? min(left / %d + 1, %d) : 0);", w.name(until.end), until.first, until.by, s.Ration, s.Max)
 	}
 	if floatCounter(s) {
 		w.temps++
@@ -433,7 +434,11 @@ func (w *text) loop(s *Loop) {
 		w.line("if (left <= 0) break;\nleft -= %d;", s.Ration)
 	}
 	w.next = append(w.next, s.Next)
-	w.block(s.Body)
+	body := s.Body
+	if until != nil {
+		body = until.body
+	}
+	w.block(body)
 	w.next = w.next[:len(w.next)-1]
 	w.block(s.Next)
 	w.line("}")

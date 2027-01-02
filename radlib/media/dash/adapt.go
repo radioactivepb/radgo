@@ -153,18 +153,16 @@ func (o *Options) prefers(v, w *rep) bool {
 
 // pictures returns the representations that the picture can change between in
 // a period: those of the set with the largest picture within the limits, and
-// of sets of the same size the one that needs fewer bits for it. After the
-// first period the codec has to stay.
+// of sets of the same size the one that needs fewer bits for it. If codec is
+// set, only those with it count.
 func (r *Reader) pictures(p *period, codec string) ([]*rep, error) {
 	sets, protected := r.offers(p, media.KindVideo)
 	var best *set
 	var top *rep // of best
-	other := ""
 	for _, s := range sets {
 		var t *rep
 		for _, v := range s.reps {
 			if codec != "" && family(v.Codecs) != codec {
-				other = v.Codecs
 				continue
 			}
 			if t == nil || r.opt.prefers(v, t) {
@@ -194,8 +192,6 @@ func (r *Reader) pictures(p *period, codec string) ([]*rep, error) {
 	}
 	if best == nil {
 		switch {
-		case other != "":
-			return nil, errUnsupported("the picture goes on with another codec: " + other)
 		case protected:
 			return nil, ErrProtected
 		}
@@ -236,7 +232,7 @@ func contains(ids []string, id string) bool {
 }
 
 // sound returns the sound to take in a period, or nil. What it was before is
-// taken again where there is such, as its decoder can't change.
+// taken again where there is such, so that its decoder can go on.
 func (r *Reader) sound(p *period, before *rep, budget int64) (*rep, error) {
 	sets, protected := r.offers(p, media.KindAudio)
 	var best *set

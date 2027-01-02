@@ -85,6 +85,8 @@ type List struct {
 	// the rows blank.
 	Text func(i int) string
 	// PaintRow, if set, draws row i inside r (list content coordinates).
+	// It is called for the rows in the part of the list that is painted
+	// again, which while it scrolls is mostly what came into view.
 	PaintRow func(p *Painter, i int, r gfx.Rect, st RowState)
 	// Row, if set, returns the widget for row i. reuse is a widget made
 	// earlier for another row (or nil): update and return it to recycle.
@@ -759,9 +761,13 @@ func (l *List) Paint(p *Painter) {
 	defer p.Restore()
 	first, last := l.visible()
 	face := t.Body()
+	view := p.view()
 	for i := first; i < last; i++ {
 		y, h := l.rowSpan(i)
 		r := gfx.Rect{X: 0, Y: y - l.s.off.Y, W: l.rect.W, H: h}
+		if !touches(view, r, overflowMargin) {
+			continue
+		}
 		st := RowState{Selected: l.selected[i], Hovered: i == l.hoverRow && !l.IsSectionHeader(i), Cursor: focused && i == l.cursor}
 		row := r.Inset(1)
 		switch {

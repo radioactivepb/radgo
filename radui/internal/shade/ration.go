@@ -48,6 +48,7 @@ const rationAt = 2 // in row 0
 // amount is the work of a part of an effect.
 type amount struct {
 	least, base, most int
+	taken             int  // off the ration at most
 	ends              bool // what comes after it may not be reached
 }
 
@@ -57,6 +58,7 @@ func (a *amount) add(b amount) {
 	}
 	a.base = min(a.base+b.base, muchWork)
 	a.most = min(a.most+b.most, muchWork)
+	a.taken = min(a.taken+b.taken, muchWork)
 	a.ends = a.ends || b.ends
 }
 
@@ -93,6 +95,8 @@ func (p *Program) ration() {
 	}
 	if p.work.Counted = len(r.counted) > 0; !p.work.Counted {
 		p.work.Base = p.work.Most
+	} else {
+		p.work.Most = max(a.most, a.taken+1) // with that much no pixel is short
 	}
 }
 
@@ -152,7 +156,7 @@ func (r *rationing) stmt(s Stmt, turns int) (a amount) {
 	case *If:
 		a = r.expr(s.Cond)
 		x, y := r.block(s.Then, turns), r.block(s.Else, turns)
-		a.add(amount{min(x.least, y.least), max(x.base, y.base), max(x.most, y.most), x.ends || y.ends})
+		a.add(amount{min(x.least, y.least), max(x.base, y.base), max(x.most, y.most), max(x.taken, y.taken), x.ends || y.ends})
 	case *Loop:
 		a = r.loop(s, turns)
 	case *Break, *Continue:
@@ -179,7 +183,7 @@ func (r *rationing) loop(l *Loop, turns int) amount {
 	returns := returnsAnywhere(l.Body)
 	turn.add(r.block(l.Next, turns))
 	all := func(n int) int { return int(min(int64(n)*int64(max(l.Max, 1)), muchWork)) }
-	a := amount{least: first, base: all(turn.base), most: all(turn.most), ends: returns}
+	a := amount{least: first, base: all(turn.base), most: all(turn.most), taken: all(turn.taken), ends: returns}
 	if l.Even {
 		a.least = l.Max * turn.least
 	}
@@ -192,5 +196,7 @@ func (r *rationing) loop(l *Loop, turns int) amount {
 	l.Ration = turn.base
 	r.counted = append(r.counted, l)
 	a.base = turn.base // of the turn in which it is used up
+	// The one that finds out that the loop is over counts as a whole one.
+	a.taken = min(all(turn.taken+turn.base)+turn.base, muchWork)
 	return a
 }

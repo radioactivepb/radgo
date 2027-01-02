@@ -56,14 +56,14 @@ type Loaded struct {
 	Language                string
 	Forced, HearingImpaired bool
 	Label                   string
-	Script                  *Script     // of .srt, .vtt and .ass files
+	Script                  *Script     // of files of text
 	Pictures                PictureList // of .sup files and .idx pairs
 }
 
 // The extensions of the files that Find looks for, and of videos, which it
 // needs to tell whose a file is.
 var (
-	sidecarExt = map[string]Format{".srt": SRT, ".vtt": WebVTT, ".ass": ASS, ".ssa": ASS, ".sup": SUP, ".idx": IDX}
+	sidecarExt = map[string]Format{".srt": SRT, ".vtt": WebVTT, ".ass": ASS, ".ssa": ASS, ".sup": SUP, ".idx": IDX, ".ttml": TTML, ".dfxp": TTML}
 	videoExt   = []string{
 		".mkv", ".mp4", ".m4v", ".mov", ".webm", ".avi", ".ts", ".m2ts", ".mts", ".mpg", ".mpeg", ".vob", ".flv", ".ogv", ".wmv",
 	}

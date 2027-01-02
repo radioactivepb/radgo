@@ -68,7 +68,10 @@ Package map
                BSD-3-Clause (section 33)
   radlib/media/subtitle/ass  libass 0.17.1 (see its PROVENANCE.md)  ISC;
                FreeType 2.13.2 (how letters are made bold)  FreeType License
-               (section 34)
+               (section 35)
+  radlib/media/internal/g72x  Sun Microsystems' G.72x code and Steve
+               Underwood's G.722 decoder (G.722 and G.726, for media/wav and
+               media/aiff; see its PROVENANCE.md)  free use (section 34)
   radlib/media/vorbis  floor1_inverse_dB_table of the Vorbis I specification
                (Xiph.Org), numbers only, no code, no notice required
   radlib/image/svg  resvg test files and subsets of Noto Sans, M PLUS 1p

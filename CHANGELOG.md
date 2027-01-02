@@ -35,13 +35,13 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/speex (new, Experimental): decodes Speex, from .spx and FLV files.
 - media/wav, media/aiff: decode G.722 and G.726 telephone recordings.
 - media/wav: reads IMA, Microsoft and QuickTime ADPCM, also for the tracks of AIFF, CAF, MOV, AVI and Matroska files. media/mp4 reads Microsoft ADPCM in packets of one byte right.
-- media/ogg reads and times Speex streams. media/player plays WavPack, Speex, ADPCM and G.711.
-- media/dash (new, Experimental): plays MPEG-DASH streams, static and live, in MP4 and WebM, and changes the picture's size by the measured speed. It falls back to other servers, goes back in live streams, and plays on through a change of codec.
+- media/ogg reads and times Speex streams. Tracks lists them, where it left them out. media/player plays WavPack, Speex, ADPCM and G.711.
+- media/dash (new, Experimental): plays MPEG-DASH streams, static and live, in MP4 and WebM, and changes the picture's size by the measured speed. It falls back to other servers, goes back in live streams, and plays on through a change of codec. Where the codec or its setup changes, ReadPacket returns a *media.FormatChange: a program with its own read loop opens a new decoder then. Reader.Interrupt ends a wait with media.ErrInterrupted.
 - media/player (Experimental): captions stay after a seek back in a long film. A seek to where a file leaves pictures out shows the one before. media/avi: sound keeps its place to the sample after a seek. media/flv: mu-law is named "ulaw", as elsewhere, and plays.
 - media/player: what it reads ahead stays under 48 MB also for hostile files with millions of empty packets.
-- media/player/remote (Experimental): plays .mpd addresses, with WebVTT subtitles for films, see Options.DASH.
+- media/player/remote (Experimental): plays .mpd addresses, with WebVTT subtitles for films, see Options.DASH. Player.Window (Experimental) says how far back and forward Seek can go in a live stream.
 - media/subtitle/ass (new, Experimental): draws ASS and SSA subtitles as their authors styled them, as libass does, with limits for hostile files. media/subtitle gives their events (Cue.ASS), and an event that only draws a shape is now a Cue with an empty Text. media/matroska and media/demux give the files inside a film, such as fonts (Attachments). media/player: SubtitleFonts and CuesAt. font/sfnt: Outline.Work.
-- media/subtitle (Experimental): reads TTML.
+- media/subtitle (Experimental): reads TTML. media.CodecTTML is its track in MP4.
 - media/subtitle (Experimental): reads CEA-608 and CEA-708 closed captions and teletext subtitles, Arabic too. media/mpegts lists teletext subtitle pages as tracks, and media/player shows both.
 - video/av1, video/vp9, video/mpeg2, video/mpeg4: pictures that a damaged packet shows before its fault come out with the error. They piled up in memory, which a hostile film could use.
 - video/av1: plays files whose pictures are larger than the stream announces, as SVT-AV1 1.7 writes them.
@@ -78,7 +78,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 
 - Stable now: widget/tray and widget/terminal/keymap, and in window and widget: layer surfaces, SetOptionAsAlt, TitleButtons, GridView.SetSelected, List.SetSelected, Root.SetDialogOwner, Table.EditOnF2 and TitleBar.Buttons. Still marked in widget/tray: the badge, NotifyEvents, Status, the attention icon and OnScroll.
 - widget (Experimental, breaking): CodeCursorLimit, new in 1.4, is MaxCodeCursors.
-- widget/lspedit (Experimental, breaking): the callbacks of ServersOptions get the server's *lsp.ServerConfig in place of its command.
+- widget/lspedit (Experimental, breaking): the callbacks of ServersOptions get the server's *lsp.ServerConfig in place of its command. These are Allow, Configure and OnStatus.
 - widget/terminal (Experimental, breaking): Options.NoPictures replaces Options.Pictures and PictureMode. View.Send and View.Paste report whether the program will get the text.
 - Apps start faster: the first picture comes 24 to 69 percent sooner than with 1.3.4, since fonts load while the window opens. Apps that show no currencies, units or zone names are about 2.3 MB smaller. A translated text of widget.Strings that holds a date, currency or unit pattern falls back to English.
 - widget (Experimental): Checkbox.SetState and State show a partly checked box. Dropdown.Placeholder shows while nothing is chosen. Drawing shows what a function paints.
@@ -87,7 +87,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget: a Form's label stays beside the box of a ComboBox that shows a message. widget/emojipicker: with no colour emoji font the picker says so (Strings.NoFont).
 - widget/icon (Experimental): 31 new icons, such as Cut, Paste, Save and Print.
 - widget/videoview: without a graphics card a picture is drawn straight into the window.
-- widget/videoview, widget/playerview: ASS subtitles are drawn with all their styling, in the fonts of the file.
+- widget/videoview, widget/playerview: ASS subtitles are drawn with all their styling, in the fonts of the file. StyledSubtitler (Experimental) gives them to a View from a source of your own.
 - widget/videoview: a film of 60 pictures a second no longer loses one in eight on X11.
 - widget/playerview: a screen reader hears the player's name and the film's title, what a key changed (position, volume, mute, subtitles) and why a film can't play, and no longer the seek bar's time again and again. Keyboard focus that moves into faded controls brings them back.
 - widget: lists, tables, trees, grids and CodeEditor draw only the rows and cells that scrolled into view. List.PaintRow is called only for rows in the part that is painted.
@@ -102,7 +102,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - gfx/gpu: on macOS a graphics driver that stops answering no longer freezes a window when the driver runs in the app, and a card that gives up an effect in the middle of a frame is always noticed (#508).
 - gfx/effect (Experimental): an effect that suddenly asks far too much no longer loses the graphics card; it stands still until it asks for less (#709). An effect with long loops is drawn by the processor until the card's speed is known. Loops that begin with "if (i >= n) break" are faster on the card, 18 percent on an Apple M5. After a lost card only the effect that caused it goes to the processor.
 - gfx/effect: an effect gets its full size back if the graphics card was busy with something else when its speed was measured. After a lost card an effect that stands still no longer keeps the others on the processor.
-- widget (Experimental): DocView and MarkdownView zoom their text with a pinch when Zoomable is set.
+- widget (Experimental): DocView and MarkdownView zoom their text with a pinch when Zoomable is set. Zoom and SetZoom read and set it.
 - widget/print: on Windows a printer name over 31 characters is cut into DEVMODE instead of left out.
 - docs/tour (new): a tour of RadUI, from a first window to a packaged app, with a tested program for each chapter in examples/tour.
 - examples/gallery (new): a program that shows every widget with the code that makes it, with switches for theme, size and direction.

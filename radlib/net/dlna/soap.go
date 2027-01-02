@@ -2,6 +2,7 @@ package dlna
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -30,7 +31,7 @@ func (e *Error) Is(target error) bool {
 	switch target {
 	case fs.ErrNotExist:
 		return e.Action == "Browse" && e.Code == 701 || e.Action == "Search" && e.Code == 710
-	case ErrUnsupported:
+	case ErrUnsupported, errors.ErrUnsupported:
 		// 714: a MIME type that the renderer doesn't play.
 		return e.Code == 401 || e.Code == 602 || e.Action == "SetAVTransportURI" && e.Code == 714
 	}

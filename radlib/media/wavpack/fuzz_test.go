@@ -171,7 +171,7 @@ func FuzzTrack(f *testing.F) {
 	}
 	f.Add(track, extra, int64(1500))
 	f.Fuzz(func(t *testing.T, b, extra []byte, seek int64) {
-		r, err := wavpack.NewTrackReader(&packets{rest: b, extra: extra}, 0)
+		r, err := wavpack.NewTrackReader(&packets{rest: b, extra: extra}, 0, nil)
 		if err != nil {
 			return
 		}
@@ -191,7 +191,7 @@ func TestPackets(t *testing.T) {
 		track = binary.LittleEndian.AppendUint16(track, uint16(len(one)))
 		track = append(track, one...)
 	}
-	r, err := wavpack.NewTrackReader(&packets{rest: track}, 0)
+	r, err := wavpack.NewTrackReader(&packets{rest: track}, 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

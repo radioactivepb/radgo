@@ -129,6 +129,10 @@ type Strings struct {
 	SortedAscending  string // "sorted ascending"
 	SortedDescending string // "sorted descending"
 	Modified         string // "modified"
+	// NewTab is the name of a TabBar's "+" button.
+	//
+	// Experimental: new in 1.5.
+	NewTab string // "New tab"
 
 	// CommandPalette: its accessible name (when its Label is empty),
 	// the search field's placeholder and name, the result list's name,
@@ -356,6 +360,7 @@ var englishStrings = Strings{
 	SortedAscending:           "sorted ascending",
 	SortedDescending:          "sorted descending",
 	Modified:                  "modified",
+	NewTab:                    "New tab",
 	CommandPalette:            "Command palette",
 	CommandPlaceholder:        "Type a command",
 	Command:                   "Command",

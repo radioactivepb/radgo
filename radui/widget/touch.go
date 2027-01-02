@@ -756,7 +756,7 @@ func (t *TabBar) panEnds(d gfx.Point) bool {
 	if t.rtl() {
 		d.X = -d.X
 	}
-	return pastEnd(t.scroll, t.tabX[len(t.tabX)-1]-t.rect.W, -d.X)
+	return pastEnd(t.scroll, t.tabX[len(t.tabX)-1]-t.viewW(), -d.X)
 }
 
 // pastEnd reports whether an offset at in [0, last] cannot move by d.

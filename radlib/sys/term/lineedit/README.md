@@ -60,6 +60,40 @@ Experimental: the Windows console has not been checked. The code that draws the 
 
 On Linux it is tested through a pseudo\-terminal and the [git.radon.win/radon/radgo/radlib/text/vt](<https://pkg.go.dev/git.radon.win/radon/radgo/radlib/text/vt/>) screen, as on macOS, and its keys were compared with GNU readline (bash 5.2, "read \-e") in tmux 3.4.
 
+<details><summary>Example (Live Resize)</summary>
+<p>
+
+With LiveResize the prompt is drawn at each new size while the window is dragged, not only when the drag has ended.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+
+	"git.radon.win/radon/radgo/radlib/sys/term/lineedit"
+)
+
+func main() {
+	ed, err := lineedit.New(&lineedit.Options{Prompt: "demo> ", LiveResize: true})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer ed.Close()
+	line, err := ed.ReadLine(context.Background())
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println("you typed", line)
+}
+```
+
+</p>
+</details>
+
 <details><summary>Example (Repl)</summary>
 <p>
 

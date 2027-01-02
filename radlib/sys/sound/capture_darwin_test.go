@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 	"unsafe"
 
 	"git.radon.win/radon/radgo/radlib/media/audio"
@@ -18,7 +19,8 @@ import (
 // the one in between has ended.
 func TestCaptureTargets(t *testing.T) {
 	parents := map[int]int{10: 1, 11: 10, 12: 11, 20: 1}
-	c := captureTargets{root: 10, parent: func(pid int) int { return parents[pid] }}
+	reused := false
+	c := captureTargets{root: 10, parent: func(pid int) int { return parents[pid] }, reused: func() bool { return reused }}
 	if got := c.update(map[uint32]int{5: 20}); len(got) != 0 {
 		t.Errorf("another program: %v", got)
 	}
@@ -35,6 +37,41 @@ func TestCaptureTargets(t *testing.T) {
 	// started again, is another process.
 	if got := c.update(map[uint32]int{7: 20}); len(got) != 0 {
 		t.Errorf("a used object ID: %v", got)
+	}
+	// Another program got the number of the one that was captured.
+	reused = true
+	if got := c.update(map[uint32]int{8: 10, 9: 11}); len(got) != 0 {
+		t.Errorf("a used process ID: %v", got)
+	}
+}
+
+// A process ID is that of the captured program as long as the process that
+// has it was started when the program was.
+func TestReusedPID(t *testing.T) {
+	pid := os.Getpid()
+	if reusedPID(pid)() {
+		t.Error("this process is another one")
+	}
+	if !startedOtherThan(pid, startOf(pid).Add(-time.Hour))() {
+		t.Error("a process that was started later is the same")
+	}
+	if reusedPID(0x7FFFFFF0)() {
+		t.Error("nobody has the number")
+	}
+}
+
+// Taps that never last are an outage, however often one can be made.
+func TestCaptureOutage(t *testing.T) {
+	var o outage
+	now := time.Now()
+	if o.tooLong(now) || o.tooLong(now.Add(captureClose)) {
+		t.Error("too short")
+	}
+	if !o.tooLong(now.Add(captureClose + 1)) {
+		t.Error("it goes on for ever")
+	}
+	if o = (outage{}); o.tooLong(now.Add(time.Hour)) {
+		t.Error("another one starts with the time of the first")
 	}
 }
 
@@ -86,16 +123,30 @@ func TestConvertTap(t *testing.T) {
 	}
 }
 
+// The mixdown of a tap is a mean over the pairs of channels.
+func TestTapGain(t *testing.T) {
+	for _, c := range []struct {
+		channels []int
+		want     float32
+	}{{nil, 0}, {[]int{0}, 0}, {[]int{1}, 1}, {[]int{2}, 1}, {[]int{8}, 4}, {[]int{16, 6}, 3}, {[]int{2, 16}, 1}} {
+		if got := tapGain(c.channels); got != c.want {
+			t.Errorf("%v: %v, not %v", c.channels, got, c.want)
+		}
+	}
+}
+
 // What Core Audio hands over is read where it is.
 func TestTapRecord(t *testing.T) {
 	r := &tapRun{raw: newCaptureBuffer(2, 100), heard: make(chan struct{})}
+	r.setGain(1)
 	give := func(s []float32) {
 		// The layout of AudioBufferList on 64-bit systems.
-		var l [24]byte
+		var words [3]uint64 // aligned for the pointer
+		l := unsafe.Slice((*byte)(unsafe.Pointer(&words)), 24)
 		binary.LittleEndian.PutUint32(l[0:], 1)
 		binary.LittleEndian.PutUint32(l[8:], 2)
 		binary.LittleEndian.PutUint32(l[12:], uint32(4*len(s)))
-		in := (*audioBufferList)(unsafe.Pointer(&l))
+		in := (*audioBufferList)(unsafe.Pointer(&words))
 		in.data = unsafe.Pointer(&s[0])
 		if binary.LittleEndian.Uint64(l[16:]) != uint64(uintptr(unsafe.Pointer(&s[0]))) {
 			t.Fatal("the pointer is elsewhere")
@@ -115,6 +166,16 @@ func TestTapRecord(t *testing.T) {
 	n, err := r.raw.read(buf)
 	if want := []float32{0, 0, 0, 0, 0, 0, 0, 0, 0, 0.5, 0.25, 0, 1, 1}; err != nil || !slices.Equal(buf[:n], want) {
 		t.Errorf("got %v, %v", buf[:n], err)
+	}
+	in := []float32{0.125, -0.125, 0.5, -0.5}
+	r.setGain(4)
+	r.setGain(0) // a pause
+	give(in)
+	if n, err := r.raw.read(buf); err != nil || !slices.Equal(buf[:n], []float32{0.5, -0.5, 1, -1}) {
+		t.Errorf("four times as loud: %v, %v", buf[:n], err)
+	}
+	if in[0] != 0.125 {
+		t.Error("the memory of Core Audio was written to")
 	}
 	r.take(nil)
 	r.take(&audioBufferList{})

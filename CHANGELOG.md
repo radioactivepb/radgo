@@ -19,7 +19,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### RadLib
 
 - video/mpeg4 (new, Experimental): decodes MPEG-4 Part 2, the video of DivX and Xvid files. video/decode plays it on every system (#734).
-- media (Experimental): CodecMPEG4 and CodecDVBSub. media/avi, media/matroska, media/mp4 and media/mpegts name MPEG-4 Part 2 tracks and give their headers; media/mpegts marks only real key pictures of it as Key (#734).
+- media (Experimental): CodecMPEG4 and CodecDVBSub. media/avi, media/matroska, media/mp4 and media/mpegts name MPEG-4 Part 2 tracks and give their headers, where media/matroska and media/mp4 gave the file's own names, such as "V_MPEG4/ISO/ASP" and "mp4v"; media/mpegts marks only real key pictures of it as Key (#734).
 - media/subtitle: PictureDecoder reads DVB subtitles (ETSI EN 300 743). media/matroska maps S_DVBSUB. media/mpegts has one track per subtitle service, with its page IDs in CodecPrivate, and gives the packets without the PES header bytes and end marker (#728).
 - net/airplay (new, Experimental): plays sound on AirPlay 2 speakers, one or several in step, with pause, jump, volume and reconnecting. The delay is 300 ms by default and can be set from 100 ms to 2 s. Checked by ear on one HomePod mini only (#708).
 - sys/sound (Experimental): CaptureProgram takes the sound that one program plays, on Linux (PulseAudio, PipeWire) and macOS 14.2 or later away from the speakers, and as a copy on Windows (#723).
@@ -64,6 +64,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### Project
 
 - A cookbook from tasks to packages and examples, checked by tests, and pages on app conventions, on what belongs in radgo and on API consistency (#738, #780, #781, #786, #790, #793).
+- Cookbook rows and examples for AirPlay, capture, effects, interlaced video, several cursors, sortable tables, the saved mark, LiveResize and the sandbox helper.
 - A generated API index (llms.txt, docs/api) with a search: `go run ./internal/apiindex -q "play sound"` (#785, #788).
 - apicompat checks type parameters of generic aliases, embedded field names through aliases, and linux/arm64 (#789). Every Go file is checked for outside imports and production cgo, and tests also run without cgo (#783). CI builds and vets one list of targets, now with linux/arm; SUPPORT.md has each platform's limits (#792).
 - Consumer apps in testdata and scripts/downstream.sh check apps and real consumer repositories against the candidate (#787). Benchmarks compare base and head in the same job, with allocations as the strict gate (#791).

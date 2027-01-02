@@ -94,57 +94,6 @@ func (d *Decoder) startFrame(h *hdr.Header) *frame {
 	for i := range f.aboveNonzero {
 		f.aboveNonzero[i] = sized(f.aboveNonzero[i], 2*cols)
 	}
-	f.setQuantizers()
-	f.setLevels()
+	f.dequants, f.levels = h.Quantizers(), h.Levels()
 	return f
-}
-
-// setQuantizers makes the table of quantizers (8.6.1).
-func (f *frame) setQuantizers() {
-	q, s := &f.hdr.Quantization, &f.hdr.Segmentation
-	depth := (f.bitDepth - 8) >> 1
-	clip := func(i int) int { return max(0, min(255, i)) }
-	for id := range f.dequants {
-		idx := int(q.BaseQIdx)
-		if s.Enabled && s.FeatureEnabled[id]>>segLvlAltQ&1 != 0 {
-			v := int(s.FeatureData[id][segLvlAltQ])
-			if !s.AbsOrDeltaUpdate {
-				v += idx
-			}
-			idx = clip(v)
-		}
-		f.dequants[id] = [2][2]int32{
-			{int32(dcQlookup[depth][clip(idx+int(q.DeltaQYDc))]), int32(acQlookup[depth][idx])},
-			{int32(dcQlookup[depth][clip(idx+int(q.DeltaQUVDc))]), int32(acQlookup[depth][clip(idx+int(q.DeltaQUVAc))])},
-		}
-	}
-}
-
-// setLevels is the loop filter frame init process (8.8.1).
-func (f *frame) setLevels() {
-	l, s := &f.hdr.LoopFilter, &f.hdr.Segmentation
-	clip := func(i int) uint8 { return uint8(max(0, min(63, i))) }
-	for id := range f.levels {
-		level := int(l.Level)
-		if s.Enabled && s.FeatureEnabled[id]>>segLvlAltL&1 != 0 {
-			v := int(s.FeatureData[id][segLvlAltL])
-			if !s.AbsOrDeltaUpdate {
-				v += level
-			}
-			level = int(clip(v))
-		}
-		shift := level >> 5
-		for ref := range f.levels[id] {
-			for mode := range f.levels[id][ref] {
-				v := level
-				if l.DeltaEnabled {
-					v += int(l.RefDeltas[ref]) << shift
-					if ref != intraFrame {
-						v += int(l.ModeDeltas[mode]) << shift
-					}
-				}
-				f.levels[id][ref][mode] = clip(v)
-			}
-		}
-	}
 }

@@ -37,6 +37,9 @@ func openDevice(name string, checked bool, log func(string)) (device.Device, err
 		validate()
 	}
 	filter := func(s string) {
+		if strings.Contains(s, "VkImageViewCreateInfo-None-02273") && strings.Contains(s, "VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT") {
+			return // see open in the tests of the package vulkan
+		}
 		if strings.Contains(s, "VUID") || strings.Contains(s, "Validation") {
 			log(s)
 		}

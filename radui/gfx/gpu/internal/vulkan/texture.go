@@ -19,6 +19,7 @@ type texture struct {
 	target              bool
 	shared              bool // see NewShared
 	lent                bool // see Planes
+	dmaBuf              bool // it is lent by another driver
 	image, view, memory uint64
 
 	// Guarded by d.mu.

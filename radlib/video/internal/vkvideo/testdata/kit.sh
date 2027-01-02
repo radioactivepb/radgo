@@ -7,11 +7,12 @@ video=$(realpath "$(dirname "$0")/../../..")
 dir=$(mktemp -d)
 trap 'rm -r "${dir:?}"' EXIT
 kit=$dir/radgo-video-kit
-mkdir -p "$kit"
+mkdir -p "$kit/internal/vaapi"
 (cd "$video" && tar --exclude=fuzz -cf - internal/vkvideo/testdata internal/h264/testdata internal/h265/testdata \
 	internal/vp9/testdata internal/av1hdr/testdata decode/testdata) | tar -C "$kit" -xf -
 export CGO_ENABLED=0 GOOS=linux GOARCH="${2:-amd64}"
 (cd "$video/internal/vkvideo" && go test -c -trimpath -o "$kit/internal/vkvideo/vkvideo.test" .)
+(cd "$video/internal/vaapi" && go test -c -trimpath -o "$kit/internal/vaapi/vaapi.test" .)
 (cd "$video/decode" && go test -c -trimpath -o "$kit/decode/decode.test" .)
 cat >"$kit/run.sh" <<'RUN'
 #!/bin/sh
@@ -31,6 +32,8 @@ else
 	{
 		uname -srm
 		(cd internal/vkvideo && nice ./vkvideo.test -test.v -test.timeout=20m -test.run='^(TestCards|TestCardSpeed)$'; echo "cards: exit code $?")
+		# Cards without VA-API are no fault.
+		(cd internal/vaapi && RADLIB_VIDEO_TEST= nice ./vaapi.test -test.v -test.timeout=20m -test.run='^TestCards$'; echo "va-api: exit code $?")
 		(cd decode && nice ./decode.test -test.v -test.timeout=20m -test.skip=Damaged; echo "decode: exit code $?")
 	} >"$out" 2>&1
 fi

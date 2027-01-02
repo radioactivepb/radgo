@@ -14,15 +14,14 @@ import (
 
 // av1Codec tells Vulkan what package av1hdr finds in a stream.
 type av1Codec struct {
-	d      av1hdr.Decoder
-	color  media.ColorInfo // of the track, for streams that don't say
-	frames hwpic.SlotFrames
+	hwpic.AV1Steps[picture]
+	color media.ColorInfo // of the track, for streams that don't say
 }
 
 func newAV1(t media.Track) (codec, error) {
 	c := &av1Codec{color: t.Color}
 	if len(t.CodecPrivate) > 0 {
-		if err := c.d.Configure(t.CodecPrivate); err != nil {
+		if err := c.D.Configure(t.CodecPrivate); err != nil {
 			return nil, wrong(err, av1hdr.ErrUnsupported)
 		}
 	}
@@ -30,7 +29,7 @@ func newAV1(t media.Track) (codec, error) {
 }
 
 func (c *av1Codec) stream() (stream, bool) {
-	s := c.d.Sequence()
+	s := c.D.Sequence()
 	if s == nil {
 		return stream{}, false
 	}
@@ -50,30 +49,10 @@ func (c *av1Codec) drain() []step {
 	return nil
 }
 
-func (c *av1Codec) reset() {
-	c.d.Reset()
-	c.frames.Clear()
-}
+func (c *av1Codec) reset() { c.Reset() }
 
 func (c *av1Codec) next(p media.Packet) ([]step, error) {
-	pics, err := c.d.Decode(p.Data)
-	last := -1
-	for i := range pics {
-		if pics[i].Show {
-			last = i // of several layers, the best
-		}
-	}
-	var steps []step
-	for i := range pics {
-		v := &pics[i]
-		var pic *picture
-		if v.Slot >= 0 {
-			frame, gone := c.frames.Put(v.Slot)
-			steps = append(steps, step{events: gone})
-			pic = c.picture(v, frame, p.Data)
-		}
-		steps = append(steps, step{pic: pic, events: c.frames.After(v.ShownSlot, i == last, v.Free, p)})
-	}
+	steps, err := c.Next(p, c.picture)
 	return steps, wrong(err, av1hdr.ErrUnsupported)
 }
 

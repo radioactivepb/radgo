@@ -13,11 +13,9 @@ import (
 
 // vp9Codec tells Vulkan what package vp9 finds in a stream.
 type vp9Codec struct {
-	d      vp9.Decoder
-	color  media.ColorInfo // of the track, for streams that don't say
-	track  image.Point     // the size that the file promises
-	most   image.Point     // the largest size so far
-	frames hwpic.SlotFrames
+	hwpic.VP9Steps[picture]
+	color media.ColorInfo // of the track, for streams that don't say
+	most  hwpic.Largest
 }
 
 // vp9Probe recognizes the 4:2:0 profiles in an MP4 vpcC FullBox.
@@ -35,7 +33,7 @@ func vp9Probe(t media.Track) *stream {
 }
 
 func newVP9(t media.Track) codec {
-	return &vp9Codec{color: t.Color, track: image.Pt(t.Width, t.Height)}
+	return &vp9Codec{color: t.Color, most: hwpic.Largest{Track: image.Pt(t.Width, t.Height)}}
 }
 
 func (c *vp9Codec) stream() (stream, bool) { return stream{}, false }
@@ -45,53 +43,19 @@ func (c *vp9Codec) drain() []step {
 	return nil
 }
 
-func (c *vp9Codec) reset() {
-	c.d.Reset()
-	c.frames.Clear()
-}
+func (c *vp9Codec) reset() { c.Reset() }
 
 func (c *vp9Codec) next(p media.Packet) ([]step, error) {
-	pics, err := c.d.Decode(p.Data)
-	last := -1
-	for i := range pics {
-		v := &pics[i]
-		if v.Show {
-			last = i
-		}
-		// Pictures may grow without a key frame, and all is lost if the
-		// session has to be made anew then. So it is made at once for the
-		// size that the file promises and for that to show the picture at,
-		// if these make sense.
-		size := image.Pt(v.Width, v.Height)
-		c.grow(size)
-		for _, p := range []image.Point{c.track, {v.RenderWidth, v.RenderHeight}} {
-			if p.X > 0 && p.Y > 0 && p.X <= min(4*size.X, 8192) && p.Y <= min(4*size.Y, 8192) {
-				c.grow(p)
-			}
-		}
-	}
-	var steps []step
-	for i := range pics {
-		v := &pics[i]
-		var pic *picture
-		if v.Slot >= 0 {
-			frame, gone := c.frames.Put(v.Slot)
-			steps = append(steps, step{events: gone})
-			pic = c.picture(v, frame, p.Data)
-		}
-		steps = append(steps, step{pic: pic, events: c.frames.After(v.ShownSlot, i == last, v.Free, p)})
-	}
+	steps, err := c.Next(p, c.most.See, c.picture)
 	return steps, wrong(err, vp9.ErrUnsupported)
 }
-
-func (c *vp9Codec) grow(p image.Point) { c.most = image.Pt(max(c.most.X, p.X), max(c.most.Y, p.Y)) }
 
 func (c *vp9Codec) picture(p *vp9.Picture, frame uint64, data []byte) *picture {
 	h := &p.Header
 	v := &picture{
 		stream: stream{
 			op: opVP9, profile: uint32(h.Profile), chroma: chromaFlag(false, h.Color.SubsamplingX, h.Color.SubsamplingY), bits: uint32(h.Color.BitDepth),
-			size: c.most, slots: vp9.NumSlots, refs: len(p.RefSlots), grows: true,
+			size: c.most.Size, slots: vp9.NumSlots, refs: len(p.RefSlots), grows: true,
 		},
 		coded: image.Pt(p.Width, p.Height), look: hwpic.VP9(p, c.color), frame: frame, slot: p.Slot, ref: h.RefreshFrameFlags != 0,
 		data: [][]byte{data[p.Offset:][:p.Size]},

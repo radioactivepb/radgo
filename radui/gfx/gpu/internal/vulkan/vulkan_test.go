@@ -72,6 +72,9 @@ func open(t testing.TB) *Device {
 		mu.Lock()
 		defer mu.Unlock()
 		for _, s := range log {
+			if strings.Contains(s, "VkImageViewCreateInfo-None-02273") && strings.Contains(s, "VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT") {
+				continue // the features are in the driver's list, where canBorrow looks for them
+			}
 			if strings.Contains(s, "VUID") || strings.Contains(s, "Validation") {
 				t.Error(s)
 			}

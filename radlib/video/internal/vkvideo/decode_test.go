@@ -18,12 +18,13 @@ import (
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/video"
 	"git.radon.win/radon/radgo/radlib/video/internal/h264"
+	"git.radon.win/radon/radgo/radlib/video/internal/hwpic/hwtest"
 )
 
 func (f *fake) clip(t *testing.T, name string) *clip {
 	t.Helper()
 	for _, c := range f.clips {
-		if c.name == name {
+		if c.Name == name {
 			return c
 		}
 	}
@@ -35,7 +36,7 @@ func (f *fake) clip(t *testing.T, name string) *clip {
 func TestShared(t *testing.T) {
 	gotool, err := exec.LookPath("go")
 	if err != nil {
-		missing(t, "no go command")
+		hwtest.Missing(t, "no go command")
 	}
 	f := newFake(t)
 	exe := filepath.Join(t.TempDir(), "decode.test")
@@ -66,7 +67,7 @@ func TestShared(t *testing.T) {
 
 // Without the fake, Mesa's software driver has no video.
 func TestNoVideo(t *testing.T) {
-	track, _ := readFile(t, sharedClips+"h264.mp4")
+	track, _ := hwtest.ReadFile(t, sharedClips+"h264.mp4")
 	d, err := Open(track, Options{Name: "llvmpipe"})
 	if err == nil {
 		d.Close()
@@ -74,7 +75,7 @@ func TestNoVideo(t *testing.T) {
 	}
 	if !errors.Is(err, ErrUnsupported) || !errors.Is(err, errors.ErrUnsupported) {
 		if strings.Contains(err.Error(), "loader") {
-			missing(t, err.Error())
+			hwtest.Missing(t, err.Error())
 		}
 		t.Error(err)
 	}
@@ -109,9 +110,9 @@ func TestStatus(t *testing.T) {
 	f := newFake(t)
 	f.use(t, true, "VK_FAKE_FAIL=7", "VK_FAKE_TRANSFER=1")
 	c := f.clip(t, "h264.mp4")
-	n, errs := gather(t, openFake(t, c, Options{}), c.packets)
-	if n != len(c.shown) {
-		t.Errorf("%d frames of %d", n, len(c.shown))
+	n, errs := gather(t, openFake(t, c, Options{}), c.Packets)
+	if n != len(c.Shown) {
+		t.Errorf("%d frames of %d", n, len(c.Shown))
 	}
 	if len(errs) < 3 {
 		t.Errorf("%d errors", len(errs))
@@ -127,7 +128,7 @@ func TestStatus(t *testing.T) {
 func lost(t *testing.T, d *Decoder, c *clip) {
 	t.Helper()
 	start := time.Now()
-	_, errs := gather(t, d, c.packets)
+	_, errs := gather(t, d, c.Packets)
 	if len(errs) == 0 || !errors.Is(errs[0], ErrLost) {
 		t.Fatalf("errors %v", errs)
 	}
@@ -187,7 +188,7 @@ func TestFields(t *testing.T) {
 	f := newFake(t)
 	c := f.clip(t, "fields-0.mp4")
 	var apart, lone []media.Packet
-	for _, p := range c.packets {
+	for _, p := range c.Packets {
 		var parts [2][]byte
 		k := -1
 		for _, u := range units(p) {
@@ -213,14 +214,14 @@ func TestFields(t *testing.T) {
 		t.Run(w.name, func(t *testing.T) {
 			f.use(t, true, w.env...)
 			d := openFake(t, c, w.o)
-			play(t, d, c, apart)
+			hwtest.Play(t, d, c, apart)
 		})
 	}
 	// A field whose other half is missing is shown with each line twice.
 	for _, o := range []Options{{}, {KeepOnCard: true}} {
 		f.use(t, true, "VK_FAKE_TRANSFER=1")
 		d := openFake(t, c, o)
-		last := media.ToDuration(lone[len(lone)-1].PTS, c.track.Timescale)
+		last := media.ToDuration(lone[len(lone)-1].PTS, c.Track.Timescale)
 		found := false
 		look := func(frames []*video.Frame, err error) {
 			if err != nil {
@@ -262,7 +263,7 @@ func TestMemory(t *testing.T) {
 	for _, o := range []Options{{}, {NoImport: true}} {
 		d := openFake(t, c, o)
 		for range 3 {
-			play(t, d, c, c.packets)
+			hwtest.Play(t, d, c, c.Packets)
 		}
 		if d.imports == o.NoImport {
 			t.Errorf("%+v: the card writes into the app's memory: %v", o, d.imports)
@@ -281,7 +282,7 @@ func TestMemory(t *testing.T) {
 		}
 		// Frames that nobody releases don't keep the pool.
 		pool := d.pool
-		for _, p := range c.packets {
+		for _, p := range c.Packets {
 			if _, err := d.Decode(p); err != nil {
 				t.Fatal(err)
 			}
@@ -311,7 +312,7 @@ func TestNoWait(t *testing.T) {
 	d := openFake(t, c, Options{})
 	d.lim.picture = time.Second
 	start := time.Now()
-	for i, p := range c.packets[:maxFlying] {
+	for i, p := range c.Packets[:maxFlying] {
 		if n, err := d.Decode(p); err != nil || len(n) != 0 {
 			t.Fatalf("packet %d: %d frames, %v", i, len(n), err)
 		}
@@ -328,10 +329,10 @@ func TestHostile(t *testing.T) {
 	f.use(t, false, "VK_FAKE_TRANSFER=1")
 	for _, name := range []string{"pyramid.mp4", "tff.mp4", "opengop.mp4", "h265.mp4", "altref.ivf", "grain.ivf", "tiles.ivf"} {
 		for _, c := range f.clips {
-			if c.name != name {
+			if c.Name != name {
 				continue
 			}
-			t.Run(string(c.track.Codec)+"/"+name, func(t *testing.T) {
+			t.Run(string(c.Track.Codec)+"/"+name, func(t *testing.T) {
 				d := openFake(t, c, Options{})
 				seed := uint32(1)
 				random := func(n int) int {
@@ -339,7 +340,7 @@ func TestHostile(t *testing.T) {
 					return int(seed>>8) % n
 				}
 				for range 30 {
-					packets := slices.Clone(c.packets)
+					packets := slices.Clone(c.Packets)
 					for i := range packets {
 						if random(4) != 0 {
 							continue
@@ -362,7 +363,7 @@ func TestHostile(t *testing.T) {
 						}
 					}
 				}
-				play(t, d, c, c.packets)
+				hwtest.Play(t, d, c, c.Packets)
 			})
 		}
 	}
@@ -396,11 +397,11 @@ func TestSizes(t *testing.T) {
 		if first == nil {
 			first = c
 		}
-		h, err := h264.New(c.track.CodecPrivate)
+		h, err := h264.New(c.Track.CodecPrivate)
 		if err != nil {
 			t.Fatal(err)
 		}
-		p := c.packets[0]
+		p := c.Packets[0]
 		var sets []byte
 		for _, u := range h.Params().Units {
 			sets = append(binary.BigEndian.AppendUint32(sets, uint32(len(u))), u...)
@@ -433,7 +434,7 @@ func TestSizes(t *testing.T) {
 	}
 
 	// Pictures over the limit never get to the driver, and the others go on.
-	if _, err := Open(first.track, Options{MaxPixels: 256}); !errors.Is(err, ErrTooLarge) {
+	if _, err := Open(first.Track, Options{MaxPixels: 256}); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("Open: %v, want ErrTooLarge", err)
 	}
 	d.o.MaxPixels = 256

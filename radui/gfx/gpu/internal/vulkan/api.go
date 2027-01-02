@@ -39,7 +39,7 @@ type deviceAPI struct {
 	CmdBeginQuery, CmdEndQuery,
 
 	CmdPushDescriptorSetKHR, GetSemaphoreFdKHR, GetImageSubresourceLayout,
-	GetMemoryFdKHR, GetImageDrmFormatModifierPropertiesEXT fn
+	GetMemoryFdKHR, GetMemoryFdPropertiesKHR, GetImageDrmFormatModifierPropertiesEXT fn
 }
 
 // functions sets every field of the struct at api with get, whose

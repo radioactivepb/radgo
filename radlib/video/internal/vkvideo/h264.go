@@ -13,7 +13,7 @@ import (
 
 // h264Codec tells Vulkan what package h264 finds in a stream.
 type h264Codec struct {
-	d     *h264.Decoder
+	hwpic.H264Steps[picture]
 	color media.ColorInfo // of the track, for streams that don't say
 
 	params *h264Params
@@ -32,13 +32,13 @@ func newH264(t media.Track) (codec, error) {
 	if err != nil {
 		return nil, wrong(err, h264.ErrUnsupported)
 	}
-	return &h264Codec{d: d, color: t.Color}, nil
+	return &h264Codec{H264Steps: hwpic.H264Steps[picture]{D: d}, color: t.Color}, nil
 }
 
-func (c *h264Codec) reset() { c.d.Reset() }
+func (c *h264Codec) reset() { c.Reset() }
 
 func (c *h264Codec) stream() (stream, bool) {
-	p := c.d.Params()
+	p := c.D.Params()
 	if len(p.SPS) == 0 {
 		return stream{}, false
 	}
@@ -99,26 +99,11 @@ func h264Level(s *h264.SPS) uint32 {
 }
 
 func (c *h264Codec) next(p media.Packet) ([]step, error) {
-	pics, show, err := c.d.Decode(p.Data)
-	var steps []step
-	for i := range pics {
-		steps = append(steps, step{pic: c.picture(&pics[i])})
-	}
-	return append(steps, h264Events(show)...), wrong(err, h264.ErrUnsupported)
+	steps, err := c.Next(p, c.picture)
+	return steps, wrong(err, h264.ErrUnsupported)
 }
 
-func (c *h264Codec) drain() []step { return h264Events(c.d.Drain()) }
-
-func h264Events(show []h264.Output) []step {
-	if len(show) == 0 {
-		return nil
-	}
-	var s step
-	for _, o := range show {
-		s.events = append(s.events, hwpic.Event{Frame: o.Frame + 1, Show: !o.Hidden, Last: true})
-	}
-	return []step{s}
-}
+func (c *h264Codec) drain() []step { return c.Drain() }
 
 func (c *h264Codec) picture(p *h264.Picture) *picture {
 	if c.params == nil || c.params.of != p.Params || c.params.sps != p.SPS {
@@ -128,7 +113,7 @@ func (c *h264Codec) picture(p *h264.Picture) *picture {
 	v := &picture{
 		stream: h264Stream(p.SPS), coded: image.Pt(w, h), look: c.looks.Of(p.SPS, func() *hwpic.Look { return hwpic.H264(p.SPS, c.color) }),
 		params: c.params, makeParams: c.params.write,
-		frame: p.Frame + 1, more: !p.Complete, slot: p.Slot, ref: p.Header.NalRefIdc != 0,
+		frame: hwpic.H264Frame(p), more: !p.Complete, slot: p.Slot, ref: p.Header.NalRefIdc != 0,
 		data: p.Slices, startCodes: true, scan: scan{p.Scan.Interlaced, p.Scan.TopFirst},
 	}
 	if p.Header.FieldPic {

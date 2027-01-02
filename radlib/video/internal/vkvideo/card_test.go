@@ -12,6 +12,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/video"
+	"git.radon.win/radon/radgo/radlib/video/internal/hwpic/hwtest"
 )
 
 // Frames that stay on the card have the same samples once they are loaded.
@@ -22,13 +23,13 @@ func TestKeep(t *testing.T) {
 		t.Run(w.name, func(t *testing.T) {
 			f := newFake(t)
 			for _, c := range f.clips {
-				t.Run(string(c.track.Codec)+"/"+c.name, func(t *testing.T) {
-					f.use(t, c.track.Codec == media.CodecH264 || c.track.Codec == media.CodecH265, w.env...)
+				t.Run(string(c.Track.Codec)+"/"+c.Name, func(t *testing.T) {
+					f.use(t, c.Track.Codec == media.CodecH264 || c.Track.Codec == media.CodecH265, w.env...)
 					o := w.o
 					o.KeepOnCard = true
 					plainFrames = 0
 					d := openFake(t, c, o)
-					play(t, d, c, c.packets)
+					hwtest.Play(t, d, c, c.Packets)
 					if s := d.s; s == nil || !s.keep {
 						t.Error("nothing was kept on the card")
 					}
@@ -80,16 +81,16 @@ func TestKeepMemory(t *testing.T) {
 			}
 		}
 	}
-	for _, p := range c.packets {
+	for _, p := range c.Packets {
 		take(d.Decode(p))
 	}
 	take(d.Drain())
-	if len(ids) >= seen/2 || seen != len(c.shown) {
-		t.Errorf("%d pieces of memory for %d of %d frames", len(ids), seen, len(c.shown))
+	if len(ids) >= seen/2 || seen != len(c.Shown) {
+		t.Errorf("%d pieces of memory for %d of %d frames", len(ids), seen, len(c.Shown))
 	}
 	d.Close()
 	for i, f := range kept {
-		if s := frameSum(t, f); s != c.sums[10*i+9] {
+		if s := hwtest.Sum(t, f); s != c.Sums[10*i+9] {
 			t.Errorf("frame %d is wrong", 10*i+9)
 		}
 		f.Release()
@@ -120,14 +121,14 @@ func TestKeepPlain(t *testing.T) {
 			if _, ok := SharedOf(f); ok {
 				card++
 			}
-			if s := frameSum(t, f); s != c.sums[n] {
+			if s := hwtest.Sum(t, f); s != c.Sums[n] {
 				t.Errorf("frame %d is wrong", n)
 			}
 			n++
 			f.Release()
 		}
 	}
-	for _, p := range c.packets {
+	for _, p := range c.Packets {
 		take(d.Decode(p))
 	}
 	take(d.Drain())
@@ -141,7 +142,7 @@ func TestKeepPlain(t *testing.T) {
 func TestKeepDraw(t *testing.T) {
 	gotool, err := exec.LookPath("go")
 	if err != nil {
-		missing(t, "no go command")
+		hwtest.Missing(t, "no go command")
 	}
 	f := newFake(t)
 	const dir = "../../../../radui/gfx/gpu/internal/paint"

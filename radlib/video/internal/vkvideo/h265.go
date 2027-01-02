@@ -13,9 +13,8 @@ import (
 
 // h265Codec tells Vulkan what package h265 finds in a stream.
 type h265Codec struct {
-	d      *h265.Decoder
-	color  media.ColorInfo // of the track, for streams that don't say
-	frames hwpic.SlotFrames
+	hwpic.H265Steps[picture]
+	color media.ColorInfo // of the track, for streams that don't say
 
 	params *h265Params
 	looks  hwpic.Looks[*h265.SPS]
@@ -34,16 +33,13 @@ func newH265(t media.Track) (codec, error) {
 	if err != nil {
 		return nil, wrong(err, h265.ErrUnsupported)
 	}
-	return &h265Codec{d: d, color: t.Color}, nil
+	return &h265Codec{H265Steps: hwpic.H265Steps[picture]{D: d}, color: t.Color}, nil
 }
 
-func (c *h265Codec) reset() {
-	c.d.Reset()
-	c.frames.Clear()
-}
+func (c *h265Codec) reset() { c.Reset() }
 
 func (c *h265Codec) stream() (stream, bool) {
-	for _, s := range c.d.Sets().SPS {
+	for _, s := range c.D.Sets().SPS {
 		if s != nil {
 			return h265Stream(s), true
 		}
@@ -76,33 +72,15 @@ func h265Stream(s *h265.SPS) stream {
 }
 
 func (c *h265Codec) next(p media.Packet) ([]step, error) {
-	pics, err := c.d.Decode(p)
-	var steps []step
-	for i := range pics {
-		v := &pics[i]
-		before := c.show(v.Before)
-		frame, gone := c.frames.Put(v.Slot)
-		steps = append(steps, step{events: append(before, gone...)}, step{pic: c.picture(v, frame, p.Data), events: c.show(v.After)})
-	}
+	steps, err := c.Next(p, c.picture)
 	return steps, wrong(err, h265.ErrUnsupported)
 }
 
-func (c *h265Codec) drain() []step {
-	s := step{events: c.show(c.d.Drain())}
-	c.frames.Clear()
-	return []step{s}
-}
-
-func (c *h265Codec) show(out []h265.Output) (e []hwpic.Event) {
-	for _, o := range out {
-		e = append(e, hwpic.Event{Frame: c.frames.In[o.Slot], Show: true})
-	}
-	return e
-}
+func (c *h265Codec) drain() []step { return c.Drain() }
 
 func (c *h265Codec) picture(p *h265.Picture, frame uint64, data []byte) *picture {
 	now := h265Params{vps: p.VPS, sps: p.SPS}
-	for i, s := range c.d.Sets().PPS {
+	for i, s := range c.D.Sets().PPS {
 		if s != nil && s.PPSSeqParameterSetID == p.SPS.SPSSeqParameterSetID {
 			now.pps[i] = s
 		}

@@ -28,12 +28,8 @@ type codec interface {
 	reset()
 }
 
-// step is a picture to decode, or an event, in this order: the events are for
-// after the picture.
-type step struct {
-	pic    *picture // or nil
-	events []hwpic.Event
-}
+// step is a picture to decode with the events after it.
+type step = hwpic.Step[picture]
 
 // stream is what a video session and its images are made for.
 type stream struct {

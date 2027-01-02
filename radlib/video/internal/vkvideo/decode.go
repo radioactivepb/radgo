@@ -248,12 +248,12 @@ func (d *Decoder) carryOut(steps []step, p media.Packet) (first error) {
 	for i := 0; i < len(steps); i++ {
 		var pics [2]*picture
 		n := 0
-		if pics[0] = steps[i].pic; pics[0] != nil {
+		if pics[0] = steps[i].Pic; pics[0] != nil {
 			n = 1
 			// Both fields of a frame go in one job, and one copy.
-			if pics[0].more && i+1 < len(steps) && len(steps[i].events) == 0 && steps[i+1].pic != nil && steps[i+1].pic.frame == pics[0].frame {
+			if pics[0].more && i+1 < len(steps) && len(steps[i].Events) == 0 && steps[i+1].Pic != nil && steps[i+1].Pic.frame == pics[0].frame {
 				i++
-				pics[1], n = steps[i].pic, 2
+				pics[1], n = steps[i].Pic, 2
 			}
 		}
 		if n > 0 {
@@ -266,7 +266,7 @@ func (d *Decoder) carryOut(steps []step, p media.Packet) (first error) {
 				}
 			}
 		}
-		for _, e := range steps[i].events {
+		for _, e := range steps[i].Events {
 			f := d.frames[e.Frame] // nil if it couldn't be decoded
 			if f == nil {
 				continue

@@ -57,6 +57,7 @@ func TestLayout(t *testing.T) {
 		formatProperties2{}, physicalDeviceImageFormatInfo2{}, physicalDeviceExternalImageFormatInfo{},
 		physicalDeviceImageDrmFormatModifierInfoEXT{}, imageFormatProperties{}, imageFormatProperties2{},
 		externalMemoryProperties{}, externalImageFormatProperties{}, imageDrmFormatModifierPropertiesEXT{},
+		imageDrmFormatModifierExplicitCreateInfoEXT{}, memoryFdPropertiesKHR{},
 		imageSubresource{}, subresourceLayout{}, physicalDeviceDriverProperties{},
 	} {
 		typ := reflect.TypeOf(v)

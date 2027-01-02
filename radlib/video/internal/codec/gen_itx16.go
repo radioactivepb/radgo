@@ -314,9 +314,9 @@ var transforms16 = []transform16{
 	{"vp9ADST16", "../../vp9/itx_gen.go", "iadst16", 16, []int{8, 16}},
 }
 
-// writeItx16 writes the transforms of 16-bit numbers and returns the largest
-// bound of any.
-func writeItx16(amd, arm *strings.Builder) (bound float64) {
+// writeItx16 writes the transforms of 16-bit numbers. It stops if one has a bound
+// above that of passes in residual.go.
+func writeItx16(amd, arm *strings.Builder) {
 	for _, t := range transforms16 {
 		for _, used := range t.used {
 			define(amd, arm, fmt.Sprintf("%sFrom%dWords", t.name, used), "dst, src *int16", func(c *vec) {
@@ -328,9 +328,10 @@ func writeItx16(amd, arm *strings.Builder) (bound float64) {
 				i.src = c.arg("src", 8)
 				i.compile(list)
 				c.ret()
-				bound = max(bound, i.bound)
+				if i.bound > 1.415 {
+					panic(fmt.Sprintf("%s from %d: numbers grow by %.3f, which passes in residual.go doesn't allow for", t.name, used, i.bound))
+				}
 			})
 		}
 	}
-	return bound
 }

@@ -26,6 +26,7 @@ See the [release notes](release/v1.4.1-notes.md).
 - media/player, media/matroska: what is read ahead stays under 48 MB also for files with millions of empty packets.
 - media/subtitle, media/hls: subtitles and HLS playlists made to fill the memory no longer do. Cues whose times run backwards are put in order at once.
 - net/mdns: Browse asks at most once a second, whatever lifetimes the answers have.
+- app/install: on Windows an install or uninstall no longer fails when a file or the install record is open for a moment.
 
 ### RadUI
 

@@ -8,15 +8,22 @@ import (
 	"git.radon.win/radon/radgo/radui/platform/wayland"
 )
 
-// A wide picture has the numbers of HDR10: light as SMPTE ST 2084 writes it,
-// with the primaries of BT.2020. The compositor is told so with the same
+// The compositor is told what the numbers of a wide picture mean with the same
 // commit that has the picture, and for every other one that the surface has no
-// colours of its own.
+// colours of its own. There are two kinds of numbers.
+//
+// Light itself, with the primaries of sRGB, is the better one. KWin has a
+// setting that makes colours without a description, or with these primaries,
+// more intense. It doesn't tell anybody, so only with them a window looks the
+// same with HDR as without.
+//
+// The other one is HDR10, light as SMPTE ST 2084 writes it, with the primaries
+// of BT.2020. Compositors that know no light beyond white in the first have that.
 
 const (
-	// white is the light that the compositor shows as it does the white of
-	// other windows, in cd/m²: what the protocol says of ST 2084.
-	white = 203
+	// The light that the compositor shows as it does the white of other
+	// windows, in cd/m²: what the protocol says of the two.
+	whiteLinear, whitePQ = 80, 203
 	// A screen that is hardly brighter than white isn't worth it.
 	leastHeadroom = 1.2
 )
@@ -24,12 +31,20 @@ const (
 // Encoding says what wide pictures have for what is on a canvas. Its curve is
 // the one that KWin takes for a surface without colours of its own, and
 // Mutter and wlroots too: not that of sRGB, but the 2.2nd power.
-var Encoding = device.Encoding{Output: device.PQ2020, Curve: device.Gamma22, White: white / 10000.}
+func (c *Chain) Encoding() device.Encoding {
+	if c.d.colors.linear() {
+		return device.Encoding{Output: device.LinearSRGB, Curve: device.Gamma22, White: 1}
+	}
+	return device.Encoding{Output: device.PQ2020, Curve: device.Gamma22, White: whitePQ / 10000.}
+}
+
+// primaries2020 are those of BT.2020, for SetMasteringPrimaries.
+var primaries2020 = [8]int32{708000, 292000, 170000, 797000, 131000, 46000, 312700, 329000}
 
 // colorManager is what a compositor can do with colours.
 type colorManager struct {
 	proxy    *wayland.ColorManager // nil without color-management-v1
-	features struct{ parametric, mastering, perceptual, pq, bt2020, done bool }
+	features struct{ parametric, mastering, beyond, perceptual, pq, bt2020, light, srgb, done bool }
 }
 
 func (m *colorManager) bind(reg *wayland.Registry) error {
@@ -48,16 +63,29 @@ func (m *colorManager) listen() {
 	m.proxy.OnFeature = func(v uint32) {
 		h.parametric = h.parametric || v == wayland.ColorFeatureParametric
 		h.mastering = h.mastering || v == wayland.ColorFeatureMastering
+		h.beyond = h.beyond || v == wayland.ColorFeatureBeyond
 	}
-	m.proxy.OnTransfer = func(v uint32) { h.pq = h.pq || v == wayland.ColorTransferPQ }
-	m.proxy.OnPrimaries = func(v uint32) { h.bt2020 = h.bt2020 || v == wayland.ColorPrimaries2020 }
+	m.proxy.OnTransfer = func(v uint32) {
+		h.pq = h.pq || v == wayland.ColorTransferPQ
+		h.light = h.light || v == wayland.ColorTransferLinear
+	}
+	m.proxy.OnPrimaries = func(v uint32) {
+		h.bt2020 = h.bt2020 || v == wayland.ColorPrimaries2020
+		h.srgb = h.srgb || v == wayland.ColorPrimariesSRGB
+	}
 	m.proxy.OnDone = func() { h.done = true }
 }
 
 // can reports whether the compositor can show wide pictures.
 func (m *colorManager) can() bool {
 	h := m.features
-	return m.proxy != nil && h.done && h.perceptual && h.parametric && h.pq && h.bt2020
+	return m.proxy != nil && h.done && h.perceptual && h.parametric && (h.pq && h.bt2020 || m.linear())
+}
+
+// linear reports whether wide pictures have light itself.
+func (m *colorManager) linear() bool {
+	h := m.features
+	return h.light && h.srgb && h.mastering && h.beyond
 }
 
 func (m *colorManager) close() {
@@ -178,11 +206,19 @@ func (c *colors) found(m *colorManager, headroom float64) {
 	if err != nil {
 		return
 	}
-	p.SetTransfer(wayland.ColorTransferPQ)
-	p.SetPrimaries(wayland.ColorPrimaries2020)
-	most := uint32(headroom * white) // cut, so that it is no more than the screen has
+	// The most is cut, so that it is no more than the screen has.
+	most, least := uint32(headroom*whitePQ), uint32(50)
+	if m.linear() {
+		p.SetTransfer(wayland.ColorTransferLinear)
+		p.SetPrimaries(wayland.ColorPrimariesSRGB)
+		most, least = uint32(headroom*whiteLinear), 2000 // what 0 stands for, as in other windows
+	} else {
+		p.SetTransfer(wayland.ColorTransferPQ)
+		p.SetPrimaries(wayland.ColorPrimaries2020)
+	}
 	if m.features.mastering {
-		p.SetMasteringLuminance(50, most)
+		p.SetMasteringPrimaries(primaries2020)
+		p.SetMasteringLuminance(least, most)
 	}
 	p.SetMaxCLL(most)
 	d, err := p.Create()

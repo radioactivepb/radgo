@@ -115,10 +115,13 @@ const BtnStylus2 = 0x14c  [linux darwin]
 const BtnStylus3 = 0x149  [linux darwin]
 const ButtonPressed = 1  [linux darwin]
 const ButtonReleased = 0  [linux darwin]
+const ColorFeatureBeyond uint32 = 6  [linux darwin]  (experimental)
 const ColorFeatureMastering uint32 = 5  [linux darwin]  (experimental)
 const ColorFeatureParametric uint32 = 1  [linux darwin]  (experimental)
 const ColorPerceptual uint32 = 0  [linux darwin]  (experimental)
 const ColorPrimaries2020 uint32 = 6  [linux darwin]  (experimental)
+const ColorPrimariesSRGB uint32 = 1  [linux darwin]  (experimental)
+const ColorTransferLinear uint32 = 5  [linux darwin]  (experimental)
 const ColorTransferPQ uint32 = 11  [linux darwin]  (experimental)
 const ContentHintHidden = 0x40  [linux darwin]
 const ContentHintMultiline = 0x200  [linux darwin]
@@ -303,6 +306,7 @@ func (c *ColorParams) Create() (*ColorDescription, error)  [linux darwin]  (expe
 func (*ColorParams) Dispatch(uint16, *Decoder) error  [linux darwin]  (experimental)
 embedded ColorParams.Proxy Proxy  [linux darwin]  (experimental)
 func (c *ColorParams) SetMasteringLuminance(low, high uint32) error  [linux darwin]  (experimental)
+func (c *ColorParams) SetMasteringPrimaries(xy [8]int32) error  [linux darwin]  (experimental)
 func (c *ColorParams) SetMaxCLL(light uint32) error  [linux darwin]  (experimental)
 func (c *ColorParams) SetPrimaries(primaries uint32) error  [linux darwin]  (experimental)
 func (c *ColorParams) SetTransfer(transfer uint32) error  [linux darwin]  (experimental)

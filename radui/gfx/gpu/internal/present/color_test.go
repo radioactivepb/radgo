@@ -12,23 +12,21 @@ import (
 )
 
 // colored gives the fixture's compositor color-management-v1, but for the
-// event of lacking that says a value: 0 an intent, 1 a feature, 2 a transfer
-// function, 3 primaries.
-func colored(lacking uint16, value uint32) func(*fixture, *Display) {
+// events that lacking has, with a value each: 0 is an intent, 1 a feature, 2 a
+// transfer function, 3 primaries.
+func colored(lacking ...[2]uint32) func(*fixture, *Display) {
 	return func(f *fixture, d *Display) {
 		d.colors.listen()
 		m := d.colors.proxy
 		d.conn.Register(&m.Proxy, m)
-		for _, e := range [][2]uint32{{0, 0}, {0, 1}, {1, 1}, {1, 5}, {2, 2}, {2, 11}, {3, 1}, {3, 6}} {
-			if e != [2]uint32{uint32(lacking), value} {
+		for _, e := range [][2]uint32{{0, 0}, {0, 1}, {1, 1}, {1, 5}, {1, 6}, {2, 2}, {2, 5}, {2, 11}, {3, 1}, {3, 6}} {
+			if !slices.Contains(lacking, e) {
 				f.event(m.ID(), uint16(e[0]), le.AppendUint32(nil, e[1]))
 			}
 		}
 		f.event(m.ID(), 4, nil)
 	}
 }
-
-const all = 9 // lacking nothing
 
 var wideTable = []format{{fourccXR24, 100}, {fourccXB4H, 101}, {fourccXB4H, 102}, {fourccAB4H, 103}}
 
@@ -77,8 +75,11 @@ func (f *fixture) commit(p *Picture) (set, unset int) {
 }
 
 func TestWide(t *testing.T) {
-	f := newFixture(t, true, false, colored(all, 0))
+	f := newFixture(t, true, false, colored())
 	size := image.Pt(100, 50)
+	if e := f.chain.Encoding(); e != (device.Encoding{Output: device.LinearSRGB, Curve: device.Gamma22, White: 1}) {
+		t.Errorf("wide pictures have %+v", e)
+	}
 	f.headroom(0) // nothing is known of the layouts yet
 	f.feedback(f.chain, wideTable, wantTranche{11, []uint16{0, 1, 2, 3}})
 	if !slices.Equal(f.chain.usual.mods, []uint64{100}) || !slices.Equal(f.chain.wide.mods, []uint64{101, 102}) {
@@ -102,22 +103,9 @@ func TestWide(t *testing.T) {
 	if f.chain.color.made != p {
 		t.Error("another description is used")
 	}
-	// What it says: PQ, BT.2020, and what the picture has at most.
-	params := uint32(0)
-	f.count(d, 0) // all has arrived
-	f.mu.Lock()
-	for _, r := range f.sent {
-		if r.op == 0 && len(r.args) == 1 && r.args[0] == d {
-			params = r.id
-		}
-	}
-	f.mu.Unlock()
-	if tf, pr := f.wait(params, 1), f.wait(params, 3); tf.args[0] != 11 || pr.args[0] != 6 {
-		t.Errorf("transfer %v, primaries %v", tf.args, pr.args)
-	}
-	if m, l := f.wait(params, 7), f.wait(params, 8); m.args[0] != 50 || m.args[1] < 795 || m.args[1] > 812 || l.args[0] != m.args[1] {
-		t.Errorf("luminance %v, %v", m.args, l.args)
-	}
+	// Light with the primaries of sRGB, as KWin has for other windows, or its
+	// setting for the intensity of colours changes the window.
+	f.described(d, 5, 1, 2000, 4*80)
 
 	// Wide pictures, which the compositor is told of with the first one.
 	f.chain.SetWide(true)
@@ -181,12 +169,54 @@ func TestWide(t *testing.T) {
 	}
 }
 
+// described looks at what the description with the number says: a transfer
+// function, primaries, and the light of what the picture has.
+func (f *fixture) described(d, transfer, primaries, least, most uint32) {
+	f.t.Helper()
+	params := uint32(0)
+	f.count(d, 0) // all has arrived
+	f.mu.Lock()
+	for _, r := range f.sent {
+		if r.op == 0 && len(r.args) == 1 && r.args[0] == d {
+			params = r.id
+		}
+	}
+	f.mu.Unlock()
+	if tf, pr := f.wait(params, 1), f.wait(params, 3); tf.args[0] != transfer || pr.args[0] != primaries {
+		f.t.Errorf("transfer %v, primaries %v", tf.args, pr.args)
+	}
+	if c := f.wait(params, 6); c.args[0] != 708000 || c.args[7] != 329000 {
+		f.t.Errorf("colours %v", c.args)
+	}
+	if m, l := f.wait(params, 7), f.wait(params, 8); m.args[0] != least || m.args[1] > most || m.args[1] < most*97/100 || l.args[0] != m.args[1] {
+		f.t.Errorf("luminance %v, %v; want %d, %d", m.args, l.args, least, most)
+	}
+}
+
+// A compositor that knows no light beyond white but in PQ gets that.
+func TestWidePQ(t *testing.T) {
+	for _, lacking := range [][2]uint32{{1, 6}, {2, 5}, {3, 1}} {
+		f := newFixture(t, true, false, colored(lacking))
+		f.feedback(f.chain, wideTable, wantTranche{11, []uint16{0, 1, 2, 3}})
+		if e := f.chain.Encoding(); e.Output != device.PQ2020 || e.Curve != device.Gamma22 || e.White != 0.0203 {
+			t.Errorf("wide pictures have %+v", e)
+		}
+		f.headroom(1)
+		f.screen(200, 1000, 800)
+		f.described(f.chain.color.making.ID(), 11, 6, 50, 4*203)
+	}
+	// And one that has only the first kind gets that.
+	f := newFixture(t, true, false, colored([2]uint32{2, 11}, [2]uint32{3, 6}))
+	f.feedback(f.chain, wideTable, wantTranche{11, []uint16{0, 1, 2, 3}})
+	f.headroom(1)
+}
+
 // Systems that can't show wide pictures, or refuse them in the end, keep the
 // usual ones.
 func TestWideRefused(t *testing.T) {
 	size := image.Pt(30, 20)
-	for _, e := range [][2]uint32{{0, 0}, {1, 1}, {2, 11}, {3, 6}} {
-		f := newFixture(t, true, false, colored(uint16(e[0]), e[1]))
+	for _, e := range [][][2]uint32{{{0, 0}}, {{1, 1}}, {{2, 11}, {2, 5}}, {{3, 6}, {3, 1}}, {{3, 6}, {1, 5}}} {
+		f := newFixture(t, true, false, colored(e...))
 		f.feedback(f.chain, wideTable, wantTranche{11, []uint16{0, 1, 2, 3}})
 		f.headroom(0)
 		f.commit(f.get(size))
@@ -195,13 +225,13 @@ func TestWideRefused(t *testing.T) {
 	f.feedback(f.chain, wideTable, wantTranche{11, []uint16{0, 1}})
 	f.headroom(0)
 
-	f = newFixture(t, true, true, colored(all, 0)) // translucent: no usual layout
+	f = newFixture(t, true, true, colored()) // translucent: no usual layout
 	f.feedback(f.chain, wideTable, wantTranche{11, []uint16{3}})
 	if _, err := f.chain.Next(size); err == nil {
 		t.Error("a chain with nothing but wide pictures")
 	}
 
-	f = newFixture(t, true, false, colored(1, 5)) // it can do without the luminance
+	f = newFixture(t, true, false, colored([2]uint32{1, 5})) // it can do without the luminance
 	f.feedback(f.chain, wideTable, wantTranche{11, []uint16{0, 1, 2}})
 	f.commit(f.get(size))
 	f.headroom(1)

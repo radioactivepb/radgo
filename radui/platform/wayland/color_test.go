@@ -58,6 +58,8 @@ func TestColorWire(t *testing.T) {
 	p.expect("set_tf_named", c.ID(), 1, uint32(11))
 	noErr(t, c.SetPrimaries(wayland.ColorPrimaries2020))
 	p.expect("set_primaries_named", c.ID(), 3, uint32(6))
+	noErr(t, c.SetMasteringPrimaries([8]int32{1, 2, 3, 4, 5, 6, 7, -8}))
+	p.expect("set_mastering_display_primaries", c.ID(), 6, int32(1), int32(2), int32(3), int32(4), int32(5), int32(6), int32(7), int32(-8))
 	noErr(t, c.SetMasteringLuminance(50, 600))
 	p.expect("set_mastering_luminance", c.ID(), 7, uint32(50), uint32(600))
 	noErr(t, c.SetMaxCLL(600))

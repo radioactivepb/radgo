@@ -136,6 +136,7 @@ func TestEncodeKeepsColours(t *testing.T) {
 	defer p.Close()
 	for _, e := range []device.Encoding{
 		{Output: device.PQ2020, Curve: device.Gamma22, White: 203. / 10000},
+		{Output: device.LinearSRGB, Curve: device.Gamma22, White: 1},
 		{Output: device.LinearSRGB, Curve: device.SRGB, White: 2.5},
 		{},
 	} {

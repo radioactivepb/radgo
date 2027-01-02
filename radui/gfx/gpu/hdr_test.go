@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"image"
-	"math"
 	"math/rand/v2"
 	"testing"
 	"time"
@@ -79,14 +78,7 @@ func (x *cinema) frame(film bool) (kept bool) {
 				continue
 			}
 			for k := range 4 {
-				g, w := got.Pix[y*got.Stride+4*i+k], want.Pix[y*want.Stride+4*i+k]
-				d := int(g) - int(w)
-				// The primaries of BT.2020 mix the three colours, each of which is
-				// exact to a 400th: half a step of what goes to a screen with 10
-				// bits.
-				if p := want.Pix[y*want.Stride+4*i:]; x.wide() && math.Abs(shine(g)-shine(w)) < 0.006*shine(max(p[0], p[1], p[2])) {
-					continue
-				}
+				d := int(got.Pix[y*got.Stride+4*i+k]) - int(want.Pix[y*want.Stride+4*i+k])
 				if d = max(d, -d); d > most {
 					most, at = d, image.Pt(i, y)
 				}
@@ -102,9 +94,6 @@ func (x *cinema) frame(film bool) (kept bool) {
 	}
 	return kept
 }
-
-// shine is the light of a byte of a colour, in which 1 is white.
-func shine(b byte) float64 { return math.Pow(float64(b)/255, 2.2) }
 
 func (x *cinema) wide() bool { return x.c.shown.tex.Format() == device.RGBA16F }
 

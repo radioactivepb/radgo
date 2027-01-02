@@ -136,6 +136,7 @@ func main() {
   - [func (c \*ColorParams) Create() (\*ColorDescription, error)](<#ColorParams.Create>)
   - [func (\*ColorParams) Dispatch(uint16, \*Decoder) error](<#ColorParams.Dispatch>)
   - [func (c \*ColorParams) SetMasteringLuminance(low, high uint32) error](<#ColorParams.SetMasteringLuminance>)
+  - [func (c \*ColorParams) SetMasteringPrimaries(xy [8]int32) error](<#ColorParams.SetMasteringPrimaries>)
   - [func (c \*ColorParams) SetMaxCLL(light uint32) error](<#ColorParams.SetMaxCLL>)
   - [func (c \*ColorParams) SetPrimaries(primaries uint32) error](<#ColorParams.SetPrimaries>)
   - [func (c \*ColorParams) SetTransfer(transfer uint32) error](<#ColorParams.SetTransfer>)
@@ -504,12 +505,18 @@ Experimental: made for package gfx/gpu, and may change with it.
 const (
     // An intent, for ColorSurface.SetImageDescription.
     ColorPerceptual uint32 = 0
-    // Features: ColorManager.CreateParams, ColorParams.SetMasteringLuminance.
+    // Features: ColorManager.CreateParams, the two SetMastering methods of
+    // ColorParams, and that these can go beyond the primaries and the light
+    // that the numbers 0 to 1 have.
     ColorFeatureParametric uint32 = 1
     ColorFeatureMastering  uint32 = 5
-    // A transfer function: SMPTE ST 2084.
-    ColorTransferPQ uint32 = 11
-    // Primaries: ITU-R BT.2020.
+    ColorFeatureBeyond     uint32 = 6
+    // Transfer functions: numbers that are light itself, below 0 and above 1
+    // too, and SMPTE ST 2084.
+    ColorTransferLinear uint32 = 5
+    ColorTransferPQ     uint32 = 11
+    // Primaries: those of sRGB, and of ITU-R BT.2020.
+    ColorPrimariesSRGB uint32 = 1
     ColorPrimaries2020 uint32 = 6
 )
 ```
@@ -1265,6 +1272,15 @@ func (c *ColorParams) SetMasteringLuminance(low, high uint32) error
 ```
 
 SetMasteringLuminance sets how dark the picture can be, in 1/10000 cd/m², and how bright, in cd/m² (ColorFeatureMastering).
+
+<a name="ColorParams.SetMasteringPrimaries"></a>
+### func (\*ColorParams) SetMasteringPrimaries
+
+```go
+func (c *ColorParams) SetMasteringPrimaries(xy [8]int32) error
+```
+
+SetMasteringPrimaries says which colours the picture has at most: the x and y of red, green, blue and white, times a million (ColorFeatureMastering).
 
 <a name="ColorParams.SetMaxCLL"></a>
 ### func (\*ColorParams) SetMaxCLL

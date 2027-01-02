@@ -41,14 +41,14 @@
 // does on other screens.
 //
 // This works on Linux with Wayland so far, where the compositor has version 1 of
-// color-management-v1 with PQ and BT.2020, as KWin 6.7 has, and where HDR is
+// color-management-v1 with what HDR needs, as KWin 6.7 has, and where HDR is
 // turned on for the screen. The window changes to HDR shortly
 // after such a video begins, back after it ends, and not more often than once a
 // second; it takes about three times the card's memory for its pictures
 // meanwhile. window.RendererInfo.HDR says whether it is so now. Setting the
 // environment variable RADUI_HDR to off, no, false or 0 turns it off. KWin's
-// setting for the intensity of sRGB colours makes only windows without HDR
-// more colourful: the window loses that while it shows such a video.
+// setting for the intensity of sRGB colours goes for the whole window, such a
+// video included.
 //
 // # What it needs
 //

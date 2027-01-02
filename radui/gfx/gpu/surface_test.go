@@ -186,7 +186,7 @@ func (c *testChain) Headroom() float64 { return c.headroom }
 func (c *testChain) SetWide(wide bool) { c.wide = wide; c.turns++ }
 
 func (c *testChain) Encoding() device.Encoding {
-	return device.Encoding{Output: device.PQ2020, Curve: device.Gamma22, White: 203. / 10000}
+	return device.Encoding{Output: device.LinearSRGB, Curve: device.Gamma22, White: 1}
 }
 
 func (c *testChain) Next(size image.Point) (picture, error) {

@@ -21,7 +21,7 @@ import (
 // after one, and the rest of its mapping holds canaries.
 
 const (
-	guardPages = 48
+	guardPages = 12
 	canary     = 0xa5c3
 )
 

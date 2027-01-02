@@ -72,6 +72,7 @@ type follower struct {
 	n    int           // Syncs since the last reset
 	last time.Duration // when the last one was complete, raw
 	low  int           // Syncs in a row that were far too late
+	old  bool          // it is from before the speaker left, see ptpPeer
 
 	best  clockPoint
 	inSec int
@@ -124,7 +125,9 @@ func (f *follower) add(p clockPoint) {
 		case d > followJump: // that can't be a delay: the clock was set
 			f.restart()
 		case d < -followJump:
-			if f.low++; f.low < followLow {
+			// A few Syncs that far off can be held up. Not so the first
+			// one of a speaker that was away: it may have been restarted.
+			if f.low++; f.low < followLow && !f.old {
 				return
 			}
 			f.restart()
@@ -132,6 +135,7 @@ func (f *follower) add(p clockPoint) {
 			f.low = 0
 		}
 	}
+	f.old = false
 	f.n++
 	if f.inSec == 0 || p.off > f.best.off {
 		f.best = p

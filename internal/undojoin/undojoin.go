@@ -2,8 +2,8 @@
 // text/buffer without exported API in radlib/text/buffer. Package
 // widget/lspedit adds an edit that comes late, such as the import a
 // language server gives for a completion after it was inserted, to the
-// step it belongs to (Last), and widget.CodeEditor types at several
-// cursors (Run, Tag). Package buffer fills the variables in when it is
+// step it belongs to (Last), and widget.CodeEditor types over a selection
+// (Type) and at several cursors (Run, Tag). Package buffer fills the variables in when it is
 // initialised; nothing else may set them.
 package undojoin
 
@@ -12,6 +12,11 @@ package undojoin
 // undo takes both. The caller makes sure the step on top is the one f
 // belongs to. f must not call Undo or Redo.
 var Last func(buf any, f func())
+
+// Type replaces n bytes at off in buf (a *buffer.Buffer) with text, as typing
+// over a selection does: it begins an undo step, which a run of typing
+// after it goes on in (MergeTyping) unless text has a line break.
+var Type func(buf any, off, n int, text string)
 
 // Kind says what the edits of Run are.
 type Kind uint8

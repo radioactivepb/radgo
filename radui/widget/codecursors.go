@@ -332,7 +332,7 @@ func (c *CodeEditor) editCursors(own bool, plan func(i int, k codeCursor) codeCu
 		return
 	}
 	cs := c.cursors()
-	typing, deleting := true, true
+	typing, deleting, over := true, true, false
 	step := &codeCursorStep{before: slices.Clone(cs), lenBefore: c.buf.Len()}
 	edits := make([]buffer.Edit, 0, len(cs))
 	lines := make([]int, 0, 2*len(cs)) // those the edits start and end on
@@ -347,7 +347,8 @@ func (c *CodeEditor) editCursors(own bool, plan func(i int, k codeCursor) codeCu
 			e.a, e.b = end, max(end, e.b)
 		}
 		deleting = deleting && e.s == "" && k.bare()
-		typing = typing && e.a == e.b && e.s != "" && !strings.Contains(e.s, "\n")
+		over = over || e.a < e.b
+		typing = typing && e.s != "" && !strings.Contains(e.s, "\n")
 		at := e.a + delta
 		k.anchor, k.caret, k.after, k.hasPrefer = at+e.anchor, at+e.caret, at+e.caret, false
 		if e.a == e.b && e.s == "" {
@@ -365,6 +366,9 @@ func (c *CodeEditor) editCursors(own bool, plan func(i int, k codeCursor) codeCu
 	switch {
 	case own:
 	case typing:
+		if over {
+			c.buf.Seal() // typing over a selection begins a step
+		}
 		kind = undojoin.Typing
 	case deleting:
 		kind = undojoin.Delete

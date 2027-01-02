@@ -66,10 +66,8 @@ func (b *Builder) FlatpakManifest(name, manifest string, app *pack.App, opt *Fla
 	if o.Arch == "" {
 		o.Arch = Host().Arch
 	}
-	id, appName, version := app.ID, app.Name, app.Version
-	if version == "" {
-		version = b.Version()
-	}
+	a := b.appCopy(app, nil)
+	id, appName, version := a.ID, a.Name, a.Version
 	path := b.abs(manifest, ".")
 	s := b.newStep(name, func(ctx context.Context, r *Run) error {
 		data, err := os.ReadFile(path)

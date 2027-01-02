@@ -607,6 +607,7 @@ func TestWhichStream(t *testing.T) {
 		{"One of another maker", AutoStream, false},
 		{"One of another maker", BufferedStream, true},
 		{"Shairport Sync", BufferedStream, false},
+		{"ShairportSync", BufferedStream, false},
 	} {
 		r := newReceiver(t)
 		r.model, r.ptp, r.buf = c.model, newPTPListener(t), true
@@ -622,8 +623,14 @@ func TestWhichStream(t *testing.T) {
 // TestSilentClock: Shairport Sync takes the clock and never asks for the time,
 // so Connect must not wait for that, and Timed must not complain.
 func TestSilentClock(t *testing.T) {
+	for _, model := range []string{"Shairport Sync", "ShairportSync"} { // 4 and 5
+		silentClock(t, model)
+	}
+}
+
+func silentClock(t *testing.T, model string) {
 	r := newReceiver(t)
-	r.model, r.ptp = "Shairport Sync", newPTPListener(t)
+	r.model, r.ptp = model, newPTPListener(t)
 	s, _ := ptpSender(t, r.ptp, Options{})
 	began := time.Now()
 	sp := connectTo(t, s, r, 0)

@@ -997,10 +997,8 @@ func (b *Builder) AppImageFromDir(name, dir string, app *pack.App, opt *AppImage
 	if o.Arch == "" {
 		o.Arch = Host().Arch
 	}
-	appName, version := app.Name, app.Version
-	if version == "" {
-		version = b.Version()
-	}
+	a := b.appCopy(app, nil)
+	appName, version := a.Name, a.Version
 	arch := appImageArch[o.Arch]
 	out := filepath.Join(b.outDir, versioned(appName, version)+"-"+arch+".AppImage")
 	zsync := strings.Contains(o.UpdateInfo, "zsync")

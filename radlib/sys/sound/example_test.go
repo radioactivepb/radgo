@@ -8,6 +8,7 @@ import (
 	"log"
 	"math"
 	"os"
+	"strconv"
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
@@ -165,4 +166,36 @@ func ExamplePlay() {
 	}
 	defer p.Close()
 	p.Wait(context.Background())
+}
+
+// Take the sound of one program, here the process given on the command line,
+// and show how loud it is.
+func ExampleCaptureProgram() {
+	pid, err := strconv.Atoi(os.Args[1])
+	if err != nil {
+		log.Fatal(err)
+	}
+	ctx := context.Background()
+	c, err := sound.CaptureProgram(ctx, pid, &sound.CaptureOptions{Name: "Example"})
+	if errors.Is(err, errors.ErrUnsupported) {
+		fmt.Println("not on this system")
+		return
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer c.Close() // the program gets its speakers back
+
+	buf := make([]float32, c.Format().SampleRate/10*c.Format().Channels)
+	for {
+		n, err := c.ReadFloat32(buf)
+		var peak float32
+		for _, v := range buf[:n] {
+			peak = max(peak, v, -v)
+		}
+		fmt.Printf("\r%.2f", peak)
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
 }

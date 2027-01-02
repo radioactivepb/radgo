@@ -474,8 +474,9 @@ jobs:
       - name: let tests capture a program's sound
         # macOS asks the user for that, and nobody is there to answer. The
         # image has the answer for the microphone; this one is made from it
-        # (radgo #723).
-        if: runner.os == 'macOS'
+        # (radgo #723). Only on GitHub's machines, which are thrown away:
+        # never change what a person's own Mac allows.
+        if: runner.os == 'macOS' && runner.environment == 'github-hosted'
         run: |
           for lib in "$HOME/Library" /Library; do
             sudo sqlite3 "$lib/Application Support/com.apple.TCC/TCC.db" \

@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -95,9 +96,19 @@ img{position:absolute;left:20px;top:20px;width:160px;height:160px}
 document.getElementById("file").addEventListener("dragstart", e =>
   e.dataTransfer.setData("DownloadURL", "image/png:radui-test.png:" + location.origin + "/slow.png"));
 const post = (path, v) => fetch(path, {method: "POST", body: JSON.stringify(v)});
-addEventListener("dragover", e => e.preventDefault());
+let last = "", overs = 0;
+const saw = what => { if (what !== last) post("/saw", last = what); };
+addEventListener("dragenter", () => saw("dragenter"));
+addEventListener("dragleave", () => saw("dragleave"));
+addEventListener("dragover", e => {
+  e.preventDefault();
+  saw("dragover");
+  // The second one: the browser has the page's answer to the first.
+  if (++overs == 2) post("/over", overs);
+});
 addEventListener("drop", async e => {
   e.preventDefault();
+  saw("drop");
   const types = [...e.dataTransfer.types];
   const files = [...e.dataTransfer.files];
   const out = [];
@@ -201,6 +212,9 @@ func TestWinDragImageToBrowserE2E(t *testing.T) {
 
 	ready := make(chan browserWindow, 1)
 	drops := make(chan browserDrop, 1)
+	over := make(chan struct{}, 1) // the page has the drag
+	var sawMu sync.Mutex
+	var saw []string // the drag events of the page, in the order they came in
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, browserPage) })
 	mux.HandleFunc("/img.png", func(w http.ResponseWriter, _ *http.Request) {
@@ -219,6 +233,20 @@ func TestWinDragImageToBrowserE2E(t *testing.T) {
 			case ready <- v:
 			default:
 			}
+		}
+	})
+	mux.HandleFunc("/over", func(http.ResponseWriter, *http.Request) {
+		select {
+		case over <- struct{}{}:
+		default:
+		}
+	})
+	mux.HandleFunc("/saw", func(_ http.ResponseWriter, r *http.Request) {
+		var v string
+		if json.NewDecoder(r.Body).Decode(&v) == nil {
+			sawMu.Lock()
+			saw = append(saw, v)
+			sawMu.Unlock()
 		}
 	})
 	mux.HandleFunc("/drop", func(_ http.ResponseWriter, r *http.Request) {
@@ -332,19 +360,26 @@ func TestWinDragImageToBrowserE2E(t *testing.T) {
 	run(500 * time.Millisecond)
 	click(inW(150, 150))
 
-	// The browser asks the page what it does with the drag and answers
-	// with "none" until the page has said so. OLE makes no drop of a
-	// release before that, so wait for the copy cursor, as a person would.
+	// The browser asks the page what it does with the drag, and answers
+	// OLE from what it heard last. A release before the page's answer is
+	// there makes no drop: the copy cursor alone doesn't tell, as a
+	// browser shows it for files over any page. So wait for both, as a
+	// person holds still over the target.
 	var effect atomic.Uint32
 	watchFeedback(t, w, &effect)
 	to, under := page.at(page.InnerW/2, page.InnerH*3/4), ""
 	release := func() {
-		start := time.Now()
-		for k := 0; effect.Load()&dropEffectCopy == 0 && time.Since(start) < 10*time.Second; k++ {
+		start, asked := time.Now(), false
+		for k := 0; (effect.Load()&dropEffectCopy == 0 || !asked) && time.Since(start) < 10*time.Second; k++ {
+			select {
+			case <-over:
+				asked = true
+			default:
+			}
 			testutil.PostMouse(testutil.MouseDrag, to[0]+float64(k%2), to[1])
 			time.Sleep(20 * time.Millisecond)
 		}
-		under = fmt.Sprintf("%s, effect %d after %v", windowNameAt(to), effect.Load(), time.Since(start).Round(time.Millisecond))
+		under = fmt.Sprintf("%s, effect %d after %v, the page asked: %v", windowNameAt(to), effect.Load(), time.Since(start).Round(time.Millisecond), asked)
 	}
 	out = true
 	testutil.DragMouseWatched(run, release, inW(150, 150), inW(150, 190), to)
@@ -365,7 +400,9 @@ func TestWinDragImageToBrowserE2E(t *testing.T) {
 			t.Errorf("the page got %q, type %q, %d bytes; want image.png, %s, the %d bytes dragged", f.Name, f.Type, f.Size, MimePNG, len(pngData))
 		}
 	case <-time.After(20 * time.Second):
-		t.Errorf("the page got no drop (started %v, ended %+v, over %s)", started, ended, under)
+		sawMu.Lock()
+		t.Errorf("the page got no drop (started %v, ended %+v, over %s), it saw %q", started, ended, under, saw)
+		sawMu.Unlock()
 	}
 	run(time.Second)
 	if ended == nil || ended.Action != DragCopy {

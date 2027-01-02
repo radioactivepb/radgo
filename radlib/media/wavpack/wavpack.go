@@ -135,6 +135,8 @@ type Reader struct {
 	main  *source
 	set   set
 	lossy bool
+	// Of a track whose correction a packet lacked, and whether that was said.
+	uncorrected, told bool
 
 	first int64 // index of the file's first frame
 	total int64 // frames, or -1

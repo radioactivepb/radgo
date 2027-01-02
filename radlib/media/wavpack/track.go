@@ -19,9 +19,11 @@ const codecID = "A_WAVPACK4"
 // and passes over those of other tracks, so nothing else may read from d. It
 // can seek if d is a media.Seeker.
 //
-// A hybrid track is decoded without its correction, which Matroska keeps
-// apart from the packets and media/matroska does not give; Lossy then reports
-// true.
+// A hybrid track is decoded with its correction, and so exactly, when the
+// packets carry it in their Additional, as those of media/matroska do for a
+// file that mkvmerge made from a .wv and its .wvc file. Without it Lossy
+// reports true. A packet that lacks it later gives its lossy sound, after an
+// error that matches audio.ErrDamaged.
 func NewTrackReader(d media.Demuxer, id int) (*Reader, error) {
 	t := pktdec.Track(d, id, codecID)
 	if t == nil {
@@ -68,8 +70,13 @@ func NewTrackReader(d media.Demuxer, id int) (*Reader, error) {
 	r.lossy = h.flags&hybrid != 0
 	r.set.main, r.set.rebuilt = c, true
 	r.track = p
-	p.Start(r, pktdec.Config{Name: "wavpack", Rate: r.f.SampleRate, Channels: r.f.Channels, Size: h.frames,
-		Damaged: errDamaged, NotSeekable: errNotSeekable})
+	config := pktdec.Config{Name: "wavpack", Rate: r.f.SampleRate, Channels: r.f.Channels, Size: h.frames,
+		Damaged: errDamaged, NotSeekable: errNotSeekable}
+	if r.lossy && len(p.FirstAdditional()) > 0 {
+		corr := &packetCorrection{main: c}
+		r.lossy, r.set.corr, config.Side = false, corr, corr.reset
+	}
+	p.Start(r, config)
 	return r, nil
 }
 
@@ -81,6 +88,7 @@ type packetBlocks struct {
 	frames  int
 	rest    []byte
 	first   bool
+	single  bool // the packet has one block
 
 	h     header
 	block []byte // 32 bytes in the place of a header, then the parts
@@ -120,7 +128,10 @@ func (c *packetBlocks) next() (header, []byte, error) {
 	size := len(b)
 	// The first block says whether it is the only one; the others then have
 	// their sizes too.
-	if !c.first || h.flags&(initialBlock|finalBlock) != initialBlock|finalBlock {
+	if c.first {
+		c.single = h.flags&(initialBlock|finalBlock) == initialBlock|finalBlock
+	}
+	if !c.single {
 		if len(b) < 4 {
 			return header{}, nil, errBlock
 		}
@@ -136,6 +147,74 @@ func (c *packetBlocks) next() (header, []byte, error) {
 	}
 	c.first = false
 	h.size = headerSize + size
+	c.block = append(c.block[:0], make([]byte, headerSize)...)
+	c.block = append(c.block, b[:size]...)
+	c.rest = b[size:]
+	c.h = h
+	return h, c.block, nil
+}
+
+// packetCorrection gives the correction blocks of a Matroska packet: of each
+// the checksum, the size when there are several, and the parts. They are in
+// the order of the blocks of the packet.
+type packetCorrection struct {
+	main *packetBlocks // of the same packet, set before each decode
+	rest []byte
+	n    int // blocks given
+
+	h     header
+	block []byte
+	held  bool
+}
+
+func (c *packetCorrection) reset(additional []byte) {
+	c.rest, c.n, c.held = additional, 0, false
+}
+
+func (c *packetCorrection) unread() { c.held = true }
+
+func (c *packetCorrection) next() (header, []byte, error) {
+	if c.held {
+		c.held = false
+		return c.h, c.block, nil
+	}
+	b := c.rest
+	if len(b) == 0 {
+		return header{}, nil, io.EOF
+	}
+	// Whether there are several is what the first block of the packet says.
+	// The decoder has read at least that one.
+	single := c.main.single
+	if len(b) < 4 {
+		return header{}, nil, errBlock
+	}
+	le := binary.LittleEndian
+	h := header{frames: c.main.frames, crc: le.Uint32(b)}
+	b = b[4:]
+	size := len(b)
+	if !single {
+		if len(b) < 4 {
+			return header{}, nil, errBlock
+		}
+		n := le.Uint32(b)
+		b = b[4:]
+		if int64(n) > int64(len(b)) {
+			return header{}, nil, errBlock
+		}
+		size = int(n)
+	}
+	if size > maxBlockBytes {
+		return header{}, nil, errBlock
+	}
+	h.size = headerSize + size
+	// The flags say which block of the set this belongs to.
+	if c.n == 0 {
+		h.flags |= initialBlock
+	}
+	if size == len(b) {
+		h.flags |= finalBlock
+	}
+	c.n++
 	c.block = append(c.block[:0], make([]byte, headerSize)...)
 	c.block = append(c.block, b[:size]...)
 	c.rest = b[size:]
@@ -161,8 +240,12 @@ func (d *Reader) Decode(p []byte) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if damage != nil {
+	if damage == errNoCorrection {
+		d.uncorrected = true
+	} else if damage != nil {
 		return 0, damage
+	} else {
+		d.uncorrected, d.told = false, false
 	}
 	return h.frames, nil
 }
@@ -182,6 +265,11 @@ func (d *Reader) trackFrames(max int) ([]int32, error) {
 			d.room(hi)
 		}
 		d.off, d.n = lo, hi
+		// Said once for a row of packets, before their lossy sound.
+		if d.uncorrected && !d.told && !silent {
+			d.told = true
+			return nil, fmt.Errorf("%w: %w", errDamaged, errNoCorrection)
+		}
 	}
 	n := min(d.n-d.off, max)
 	from := d.off * d.f.Channels

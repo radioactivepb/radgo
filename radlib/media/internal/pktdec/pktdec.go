@@ -50,6 +50,8 @@ type Config struct {
 	// Fill says that a packet whose time makes it longer than what it
 	// decodes to, by Size at most, has silence behind it.
 	Fill bool
+	// Side, when set, gets the Additional of a packet before it is decoded.
+	Side func(additional []byte)
 	// Damaged and NotSeekable are the errors of the package that match those
 	// of media/audio.
 	Damaged, NotSeekable error
@@ -90,6 +92,7 @@ func Open(d media.Demuxer, t media.Track) (*Reader, error) {
 		err := r.fetch()
 		if err == nil && len(r.held.Data) > 0 {
 			r.held.Data = bytes.Clone(r.held.Data) // good until the next read only
+			r.held.Additional = bytes.Clone(r.held.Additional)
 			r.zero0 = r.held.PTS
 			return r, nil
 		}
@@ -102,6 +105,9 @@ func Open(d media.Demuxer, t media.Track) (*Reader, error) {
 
 // First is the first packet.
 func (r *Reader) First() []byte { return r.held.Data }
+
+// FirstAdditional is the Additional of the first packet.
+func (r *Reader) FirstAdditional() []byte { return r.held.Additional }
 
 // Start sets the Reader to the start of the track.
 func (r *Reader) Start(c Codec, cfg Config) {
@@ -237,6 +243,9 @@ func (r *Reader) Next() (lo, hi int, silent bool, err error) {
 		if r.jumped {
 			r.codec.Reset(r.pos == 0)
 			r.jumped = false
+		}
+		if r.Side != nil {
+			r.Side(p.Additional)
 		}
 		n, err := r.codec.Decode(p.Data)
 		if err != nil {

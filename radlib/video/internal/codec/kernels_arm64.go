@@ -2,7 +2,9 @@
 
 package codec
 
-//go:generate go run gen_neon.go gen_transforms.go
+import "unsafe"
+
+//go:generate go run gen_neon.go gen_transforms.go gen_vec.go gen_itx16.go gen_kernels.go
 
 // The kernels in NEON, which every arm64 processor has. They work on blocks 4
 // samples wide or a multiple of 8. They may read a few samples more than they
@@ -168,4 +170,12 @@ func DeblockV(pix []uint16, pos, stride, size int, l *DeblockLimits) {
 		transposeNEON(&pix[pos-8], 2*stride, &turned[0], 16)
 		transposeNEON(&pix[pos], 2*stride, &turned[8*8], 16)
 	}
+}
+
+const wordLanes = 8
+
+const hasVectors = HaveTransforms
+
+func transposeWords(dst *int16, ds int, src *int16, ss int) {
+	transposeNEON((*uint16)(unsafe.Pointer(dst)), ds, (*uint16)(unsafe.Pointer(src)), ss)
 }

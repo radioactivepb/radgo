@@ -2,6 +2,8 @@
 
 package codec
 
+import "unsafe"
+
 // The kernels in AVX2. They work on blocks 4 or 8 samples wide, or a multiple
 // of 16. Those of 4 samples may read as many samples as those of 8, which is
 // what ReadMargin is for.
@@ -202,4 +204,12 @@ func DeblockV(pix []uint16, pos, stride, size int, l *DeblockLimits) {
 		transposeAVX2(&pix[pos-8], 2*stride, &turned[0], 16)
 		transposeAVX2(&pix[pos], 2*stride, &turned[8*8], 16)
 	}
+}
+
+const wordLanes = 16
+
+var hasVectors = hasAVX2
+
+func transposeWords(dst *int16, ds int, src *int16, ss int) {
+	transposeAVX2((*uint16)(unsafe.Pointer(dst)), ds, (*uint16)(unsafe.Pointer(src)), ss)
 }

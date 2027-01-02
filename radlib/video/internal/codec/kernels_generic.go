@@ -41,3 +41,9 @@ func DeblockH(pix []uint16, pos, stride, size int, l *DeblockLimits) {
 func DeblockV(pix []uint16, pos, stride, size int, l *DeblockLimits) {
 	deblockGo(pix, pos, 1, stride, size, l)
 }
+
+const wordLanes = 8
+
+const hasVectors = HaveTransforms
+
+func transposeWords(dst *int16, ds int, src *int16, ss int) { panic("no vectors") }

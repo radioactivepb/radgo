@@ -9,8 +9,6 @@ const Lanes = 4
 const HaveTransforms = false
 
 var (
-	VP9DCT                  [4]Transform
-	VP9ADST                 [3]Transform
 	MPEG2Rows, MPEG2Columns Transform
 )
 

@@ -230,6 +230,9 @@ func (w *bw) sections(s ...[]byte) {
 		if len(b) < 1024 {
 			w.bits(0, 2)
 			w.bits(uint64(len(b)), 10)
+		} else if len(b) < 17408 {
+			w.bits(1, 2)
+			w.bits(uint64(len(b)-1024), 14)
 		} else {
 			w.bits(2, 2)
 			w.bits(uint64(len(b)-17408), 22)
@@ -368,6 +371,54 @@ func (w *bw) chain(depth int) {
 	w.code1(16*depth + 1)
 }
 
+func (w *bw) number(v int) { w.sym(tok(v)); w.extra(v) }
+
+// chains writes a tree that ends in 2^top chains of nodes that look at the
+// channel.
+func (w *bw) chains(top, long int) {
+	w.bool(true)
+	w.bool(true)
+	f := &bw{}
+	f.flat(6)
+	// numbers from 16 on have bits of their own
+	for i := range f.n {
+		w.bits(uint64(f.b[i>>3]>>(i&7)&1), 1)
+	}
+	const at = 2 + 1 + 2 + 2 + 4 + 3 + 3 + 1 + 2 + 1 // config of the numbers
+	for i, v := range []byte{0, 0, 1, 0} {
+		k := at + i
+		w.b[k>>3] = w.b[k>>3]&^(1<<(k&7)) | v<<(k&7)
+	}
+	for k := range top {
+		n := 1 << k
+		first := min(n, 16)
+		for range first {
+			w.number(k + 3)
+			w.number(0)
+		}
+		if n > first {
+			w.copies(2, 2*(n-first))
+		}
+	}
+	for k := long; k > 0; k-- {
+		if k == long {
+			w.number(1)
+			w.number(2*k - 1)
+			w.copies(2, 2*(1<<top-1))
+			continue
+		}
+		w.number(1)
+		w.number(2*k - 1)
+		for range 5 {
+			w.number(0)
+		}
+		w.copies(7, 7*(1<<top-1))
+	}
+	w.number(0)
+	w.copies(1, 5*2<<top-1)
+	w.code1(1<<top + long<<top)
+}
+
 func TestHostile(t *testing.T) {
 	zeros := func() []byte {
 		w := &bw{}
@@ -490,6 +541,36 @@ func TestHostile(t *testing.T) {
 			s.bool(true)
 			s.chain(8)
 			s.stream()
+			w.sections(s.b)
+			return w.b
+		}},
+		// The nodes of a chain are looked at for each channel, and not copied.
+		{name: "long chains in a tree", max: 200, want: ErrTooLarge, file: func() []byte {
+			w := header(2048, 2048, 0)
+			w.frame(fh{last: true})
+			s := &bw{}
+			s.chains(8, 1000)
+			s.stream()
+			all := append([][]byte{s.b}, empty(4+1)...)
+			for range 256 {
+				g := &bw{}
+				g.stream()
+				all = append(all, g.b)
+			}
+			w.sections(all...)
+			return w.b
+		}},
+		{name: "patches with many channels", max: 200, want: ErrTooLarge, file: func() []byte {
+			const extra, count = 1000, 10000
+			w := header(100, 100, extra)
+			w.frame(fh{kind: frameReference, w: 8, h: 8, before: true, extra: extra})
+			w.sections(zeros())
+			w.frame(fh{flags: flagPatches, last: true, shift: 1, extra: extra})
+			s := &bw{}
+			s.code(1, 0, 0, 0, 0, 0, 0, count-1, 0, 0)
+			s.state()
+			s.extra(count - 1)
+			s.plain()
 			w.sections(s.b)
 			return w.b
 		}},

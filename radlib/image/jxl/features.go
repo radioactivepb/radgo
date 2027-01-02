@@ -58,7 +58,7 @@ func (fr *frame) readPatches(r *bitReader) {
 		if count > 4*(1024+pixels/4)-len(fr.patches) {
 			fail("number of patches")
 		}
-		r.earned(len(fr.patches)+count, 1<<16, "patches")
+		r.earned((len(fr.patches)+count)*(1+len(h.extra)), 1<<16, "modes of patches")
 		// Glyphs of a text may touch, but not cover a page many times.
 		if area += count * p.w * p.h; area > 16*pixels+1<<20 {
 			tooLarge("patches of %d pixels", area)

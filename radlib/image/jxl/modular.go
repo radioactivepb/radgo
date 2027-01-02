@@ -39,7 +39,7 @@ type tree struct {
 	// is made ready once.
 	varies bool
 	same   func() pruned
-	// left is how many nodes may still be copied for channels: a large tree
+	// left is how many nodes may still be looked at for channels: a large tree
 	// takes a few bytes, and a picture has many channels in many groups.
 	left atomic.Int64
 }
@@ -164,8 +164,16 @@ func (t *tree) validate() {
 // prune returns the part of the tree for a channel of a stream. It may use the
 // memory of nodes.
 func (t *tree) prune(nodes []node, channel, stream int32) (p pruned) {
+	left, seen := t.left.Load(), int64(0)
+	see := func() {
+		if seen++; seen > left {
+			tooLarge("trees of the channels")
+		}
+	}
 	skip := func(at int32) int32 {
+		see()
 		for n := &t.nodes[at]; !n.leaf && n.property < 2; n = &t.nodes[at] {
+			see()
 			v := channel
 			if n.property == 1 {
 				v = stream
@@ -189,6 +197,7 @@ func (t *tree) prune(nodes []node, channel, stream int32) (p pruned) {
 		n.left, n.right = int32(len(out)), int32(len(out)+1)
 		out = append(out, left, right)
 	}
+	t.left.Add(-seen)
 	p.nodes = out
 	return p
 }
@@ -363,9 +372,6 @@ func (d *planeReader) channel(index int) {
 	if d.tree.varies {
 		t = d.tree.prune(d.nodes, int32(index), d.stream)
 		d.nodes = t.nodes
-		if d.tree.left.Add(-int64(len(t.nodes))) < 0 {
-			tooLarge("trees of the channels")
-		}
 	} else {
 		t = d.tree.same()
 	}

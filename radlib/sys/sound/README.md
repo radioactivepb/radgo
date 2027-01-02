@@ -266,6 +266,59 @@ Elsewhere, and on an older macOS, the error matches errors.ErrUnsupported. ctx i
 
 Experimental: new in 1.4, and not yet used by a program.
 
+<details><summary>Example</summary>
+<p>
+
+Take the sound of one program, here the process given on the command line, and show how loud it is.
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"strconv"
+
+	"git.radon.win/radon/radgo/radlib/sys/sound"
+)
+
+func main() {
+	pid, err := strconv.Atoi(os.Args[1])
+	if err != nil {
+		log.Fatal(err)
+	}
+	ctx := context.Background()
+	c, err := sound.CaptureProgram(ctx, pid, &sound.CaptureOptions{Name: "Example"})
+	if errors.Is(err, errors.ErrUnsupported) {
+		fmt.Println("not on this system")
+		return
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer c.Close() // the program gets its speakers back
+
+	buf := make([]float32, c.Format().SampleRate/10*c.Format().Channels)
+	for {
+		n, err := c.ReadFloat32(buf)
+		var peak float32
+		for _, v := range buf[:n] {
+			peak = max(peak, v, -v)
+		}
+		fmt.Printf("\r%.2f", peak)
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
+}
+```
+
+</p>
+</details>
+
 <a name="Capture.Close"></a>
 ### func (\*Capture) [Close](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L175>)
 

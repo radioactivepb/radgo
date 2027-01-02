@@ -52,7 +52,6 @@ What the public test suites esctest and vttest (for xterm) and kitty's own tests
 Not supported:
 
 ```
-CSI ... $ r t v x z {       rectangles: DECCARA, DECRARA, DECCRA, DECFRA, DECERA, DECSERA
 CSI ? 3 h, CSI ... $ |      132 columns: DECCOLM (modes 40 and 95 too), DECSCPP
 CSI ? 45 h, CSI ? 41 h      reverse wraparound, the more fix
 CSI ? 2 l, ESC Z            VT52 mode, DECID
@@ -61,7 +60,7 @@ ESC # 3 to ESC # 6          lines of double width and height
 ESC ( ) * + and a letter    character sets but ASCII (B) and line drawing (0)
 ESC V, ESC W                guarded areas (SPA, EPA); DECSCA is supported
 OSC 5, 105, 4 from 256 on   special colours; also colours given as CIE or TekHVC
-DCS $ q                     DECRQSS for DECSACE, DECSASD, DECSSDT, DECSLPP, DECSNLS
+DCS $ q                     DECRQSS for DECSASD, DECSSDT, DECSLPP, DECSNLS
 CSI ? 53 n, 62, 63, 75, 85  reports of a locator, macros, checksums, sessions
 CSI n + T                   scrolling back rows from the history (kitty)
 CSI > ... SP q              more than one cursor (kitty)
@@ -236,6 +235,7 @@ func main() {
   - [func (s \*Screen) ResizeAtRedraw(cols, rows int, track ...\*Pos)](<#Screen.ResizeAtRedraw>)
   - [func (s \*Screen) ResizePending() bool](<#Screen.ResizePending>)
   - [func (s \*Screen) Resume()](<#Screen.Resume>)
+  - [func (s \*Screen) SetAmbiguousWide(on bool)](<#Screen.SetAmbiguousWide>)
   - [func (s \*Screen) SetCellPixels(w, h int)](<#Screen.SetCellPixels>)
   - [func (s \*Screen) SetClearKeeps(on bool)](<#Screen.SetClearKeeps>)
   - [func (s \*Screen) SetClipboardHandler(f func(ClipboardRequest))](<#Screen.SetClipboardHandler>)
@@ -1425,6 +1425,19 @@ func (s *Screen) Resume()
 Resume shows the picture the screen has waited for and goes on with the output that came after it. Call it after OnResume, on the goroutine that owns the Screen, and then look at all that is looked at after a Write: notifications, events, the bell and so on. The output can hold another picture that takes long: then the screen waits again (Waiting) and OnResume comes once more. Resume does nothing while the picture is not ready, and when the screen does not wait.
 
 Experimental: new in 0.7.
+
+<a name="Screen.SetAmbiguousWide"></a>
+### func (\*Screen) SetAmbiguousWide
+
+```go
+func (s *Screen) SetAmbiguousWide(on bool)
+```
+
+SetAmbiguousWide sets whether characters of ambiguous width (see width.Ambiguous) take two cells, as some programs have it in Chinese, Japanese and Korean setups: Vim with ambiwidth=double, for one. They take one cell unless set. It changes what is printed from now on; what is on the screen and in the history stays as it is.
+
+The line drawing characters of ESC ( 0 always take one cell, as the program sends an ASCII character for each. SetLineEditorWidth goes first where it has an answer. It is a setting of the front end: no program can change it, and a reset leaves it alone.
+
+Experimental: new in 1.5.
 
 <a name="Screen.SetCellPixels"></a>
 ### func (\*Screen) SetCellPixels

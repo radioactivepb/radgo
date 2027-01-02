@@ -92,7 +92,7 @@ func TestTraceHandled(t *testing.T) {
 	}
 	unknown := []string{
 		"\x1b[?9999h", "\x1b[?9998;9999l", "\x1b[99h", "\x1b[77m", "\x1b[77;78m", "\x1b[9J", "\x1b[9K", "\x1b[?9J", "\x1b[?9K", "\x1b[99n", "\x1b[?99n", "\x1b[9c", "\x1b[>9c",
-		"\x1b[99t", "\x1b[z", "\x1b[?z", "\x1b[>z", "\x1b[<z", "\x1b[ z", "\x1b[#z", "\x1b['z", "\x1b[$z", "\x1b[%%%m", "\x1b[!!!!!!p", "\x1b[1?m", "\x1b[?1p", "\x1b[?1$h", "\x1b[9 q",
+		"\x1b[99t", "\x1b[z", "\x1b[?z", "\x1b[>z", "\x1b[<z", "\x1b[ z", "\x1b[#z", "\x1b['z", "\x1b[$w", "\x1b[%%%m", "\x1b[!!!!!!p", "\x1b[1?m", "\x1b[?1p", "\x1b[?1$h", "\x1b[9 q",
 		"\x1b[" + strings.Repeat("1;", 40) + "m", "\x1b[>9m", "\x1b[7g",
 		"\x1b]\a", "\x1b]foo\a", "\x1b]1234;a\a", "\x1b]7;nonsense\a", "\x1b]133;Z\a", "\x1b]133;\a", "\x1b]8;;a b\a", "\x1b]4;1;nonsense\a", "\x1b]10;nonsense\a",
 		"\x1b]5;1;red\a", "\x1b]13;red\a", "\x1b]21;nonsense=1\a", "\x1b]9;9;/tmp\a", "\x1b]9;4;7\a", "\x1b]777;x;y\a", "\x1b]1337;Foo=bar\a", "\x1b]1337;foo\a",

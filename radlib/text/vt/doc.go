@@ -79,7 +79,6 @@
 //
 // Not supported:
 //
-//	CSI ... $ r t v x z {       rectangles: DECCARA, DECRARA, DECCRA, DECFRA, DECERA, DECSERA
 //	CSI ? 3 h, CSI ... $ |      132 columns: DECCOLM (modes 40 and 95 too), DECSCPP
 //	CSI ? 45 h, CSI ? 41 h      reverse wraparound, the more fix
 //	CSI ? 2 l, ESC Z            VT52 mode, DECID
@@ -88,7 +87,7 @@
 //	ESC ( ) * + and a letter    character sets but ASCII (B) and line drawing (0)
 //	ESC V, ESC W                guarded areas (SPA, EPA); DECSCA is supported
 //	OSC 5, 105, 4 from 256 on   special colours; also colours given as CIE or TekHVC
-//	DCS $ q                     DECRQSS for DECSACE, DECSASD, DECSSDT, DECSLPP, DECSNLS
+//	DCS $ q                     DECRQSS for DECSASD, DECSSDT, DECSLPP, DECSNLS
 //	CSI ? 53 n, 62, 63, 75, 85  reports of a locator, macros, checksums, sessions
 //	CSI n + T                   scrolling back rows from the history (kitty)
 //	CSI > ... SP q              more than one cursor (kitty)

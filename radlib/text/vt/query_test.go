@@ -186,7 +186,7 @@ func TestDECRQSS(t *testing.T) {
 		{"\x1bP$q\"p\x1b\\", "\x1bP1$r62;1\"p\x1b\\"},
 		{"\x1bP$q\"q\x1b\\", "\x1bP1$r0\"q\x1b\\"},
 		{"\x1b[1\"q\x1bP$q\"q\x1b\\", "\x1bP1$r1\"q\x1b\\"},
-		{"\x1bP$q*x\x1b\\", "\x1bP0$r\x1b\\"},
+		{"\x1bP$q*x\x1b\\", "\x1bP1$r0*x\x1b\\"},
 		{"\x1bP$q q\x1b\\", "\x1bP1$r2 q\x1b\\"}, // steady block
 	} {
 		var out []byte

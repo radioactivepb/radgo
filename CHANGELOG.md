@@ -70,6 +70,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - text/vt, unicode/width (#830, Experimental): `Screen.SetAmbiguousWide` gives characters of East Asian Ambiguous width two cells, and `width.Ambiguous` says which they are.
 - text/vt (#831): the VT420's rectangle operations (DECCRA, DECFRA, DECERA, DECSERA, DECCARA, DECRARA, DECSACE), and DA1 says 28 for them.
 - media/player: turning on or changing the sound track while a file was being read could leave the sound playing from the wrong place from then on.
+- media/tags: a short file that ends in an APEv2 tag is no longer also read as ID3v1.
 
 ### RadUI
 

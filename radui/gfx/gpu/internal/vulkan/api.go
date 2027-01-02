@@ -36,6 +36,7 @@ type deviceAPI struct {
 	CreateSampler, DestroyShaderModule, DestroyPipeline,
 	CreatePipelineCache, GetPipelineCacheData, DestroyPipelineCache,
 	CreateQueryPool, DestroyQueryPool, GetQueryPoolResults, CmdResetQueryPool, CmdWriteTimestamp,
+	CmdBeginQuery, CmdEndQuery,
 
 	CmdPushDescriptorSetKHR, GetSemaphoreFdKHR, GetImageSubresourceLayout,
 	GetMemoryFdKHR, GetImageDrmFormatModifierPropertiesEXT fn

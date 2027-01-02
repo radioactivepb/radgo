@@ -1,6 +1,8 @@
 package playerview
 
 import (
+	"bytes"
+	"errors"
 	"image"
 	"math"
 	"os"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/demux"
 	"git.radon.win/radon/radgo/radlib/media/matroska"
 	"git.radon.win/radon/radgo/radlib/media/player"
 	"git.radon.win/radon/radgo/radlib/media/subtitle"
@@ -254,6 +257,124 @@ func TestSubtitles(t *testing.T) {
 	s.button("Subtitles").Click()
 	s.Advance(20 * time.Millisecond)
 	s.Find(a11y.RoleCheckMenuItem, "Off")
+}
+
+// A screen reader finds the player by a name, and hears what a key has done,
+// which shows only in the controls.
+func TestSpoken(t *testing.T) {
+	s := newShow(t)
+	var said []string
+	s.w.speak = func(text string) { said = append(said, text) }
+	hear := func(want string) {
+		t.Helper()
+		if len(said) == 0 || said[len(said)-1] != want {
+			t.Errorf("said %q, want %q", said, want)
+		}
+		said = nil
+	}
+	n := s.Find(a11y.RoleGroup, "Video player")
+	if d := n.Description(); d != s.p.Title() {
+		t.Errorf("described as %q", d)
+	}
+	s.Press(window.KeyEnd, 0)
+	hear("0:03 / 0:03")
+	s.Press(window.KeyHome, 0)
+	hear("0:00 / 0:03")
+	s.Press(window.KeyDown, 0)
+	hear("Volume 95%")
+	s.Press(window.KeyM, 0)
+	hear("Mute")
+	s.Press(window.KeyM, 0)
+	hear("Unmute")
+	s.Press(window.KeyC, 0) // there are no subtitles to speak of
+	if len(said) != 0 {
+		t.Errorf("said %q", said)
+	}
+	script, err := subtitle.Parse(strings.NewReader("1\n00:00:00,000 --> 00:00:02,000\nHello\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.p.AddSubtitles(script, "", "en")
+	s.until("the button", func() bool { return !s.w.subtitles.Hidden() })
+	s.Press(window.KeyC, 0)
+	hear("Subtitles: English")
+	s.Press(window.KeyC, 0)
+	hear("Subtitles: Off")
+}
+
+// Controls that have faded away come back with the focus, and the position
+// is kept up to date behind them, for a screen reader that asks.
+func TestFocusShows(t *testing.T) {
+	s := newShow(t)
+	s.p.SetLoop(true)
+	s.Move(300, 100)
+	s.button("Play").Click()
+	s.state(player.Playing)
+	s.Root().SetFocus(s.w)
+	s.Move(310, 100)
+	s.Advance(4 * time.Second)
+	if s.w.ControlsShown() {
+		t.Fatal("the controls stay")
+	}
+	s.p.Seek(2 * time.Second)
+	s.until("the position", func() bool {
+		s.Advance(100 * time.Millisecond)
+		return s.w.seek.Position() >= 2*time.Second
+	})
+	if s.w.ControlsShown() {
+		t.Fatal("a seek of the program brings the controls")
+	}
+	s.Press(window.KeyTab, 0)
+	s.Advance(6 * time.Second)
+	if !s.w.ControlsShown() || !s.w.seek.Focused() {
+		t.Errorf("controls shown %v, seek bar focused %v", s.w.ControlsShown(), s.w.seek.Focused())
+	}
+}
+
+// failing is a file that can no longer be read after its first packets.
+type failing struct {
+	media.Demuxer
+	left int
+}
+
+func (f *failing) ReadPacket() (media.Packet, error) {
+	if f.left--; f.left < 0 {
+		return media.Packet{}, errors.New("the disk is gone")
+	}
+	return f.Demuxer.ReadPacket()
+}
+
+func TestSpokenFailure(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile(clip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := demux.Open(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := player.New(&failing{file, 20}, &player.Options{Audio: player.Off})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { p.Close() })
+	w := New(p)
+	w.View().AllowSleep = true
+	var said []string
+	w.speak = func(text string) { said = append(said, text) }
+	h := widgettest.New(t, w, &widgettest.Options{Width: 640, Height: 360})
+	s := &show{h, t, w, p}
+	p.Play()
+	s.state(player.Failed)
+	s.until("the reason", func() bool { return len(said) > 0 })
+	s.Advance(time.Second)
+	if len(said) != 1 || said[0] != p.Err().Error() {
+		t.Errorf("said %q, want %q once", said, p.Err())
+	}
+	if d := s.Find(a11y.RoleGroup, "Video player").Description(); d != p.Err().Error() {
+		t.Errorf("described as %q", d)
+	}
 }
 
 func differ(a, b *image.RGBA) (n int) {

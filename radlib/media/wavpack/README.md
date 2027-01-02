@@ -37,7 +37,7 @@ for {
 
 ### Correction files
 
-A hybrid .wv file sounds like the original but is not. With the .wvc file that was made with it, in Options.Correction, the samples are the original ones. Lossy says which of the two a Reader gives.
+A hybrid .wv file sounds like the original but is not. With the .wvc file that was made with it, in Options.Correction, the samples are the original ones. A Matroska track holds the correction beside its packets, and NewTrackReader uses it. Lossy says which of the two a Reader gives.
 
 ### Damage
 
@@ -45,7 +45,7 @@ Every block carries a checksum of its samples and, from version 5, one of its by
 
 ### Untrusted input
 
-A Reader keeps one block and its samples: at most 16 MB for the block and 16 MB for the samples, and no memory on the word of a size that the file does not fill. Silence in place of missing blocks is bounded by what has been read. A block of silence is a few bytes that stand for up to 262,144 frames, as the format wants it, so a small file can take long to decode; a caller that reads strangers' files should watch the position.
+A Reader keeps one block and its samples: at most 16 MB for the block and 16 MB for the samples, and no memory on the word of a size that the file does not fill. Silence in place of missing blocks is bounded by what has been read. A block of silence is a few bytes that stand for up to 262,144 frames, as the format wants it, so a small file can take long to decode; a caller that reads strangers' files should watch the position. Blocks that reach back over sound already given, and packets of a track that say they hold far less than they decode to, are damage: both would cost much for nothing.
 
 ### Not supported
 
@@ -276,7 +276,7 @@ func NewTrackReader(d media.Demuxer, id int) (*Reader, error)
 
 NewTrackReader decodes a WavPack track of a Matroska file: the one with the ID, or the first one for 0. d is a reader of media/matroska or your own that gives the same packets. The Reader takes packets from d until it ends and passes over those of other tracks, so nothing else may read from d. It can seek if d is a media.Seeker.
 
-A hybrid track is decoded without its correction, which Matroska keeps apart from the packets and media/matroska does not give; Lossy then reports true.
+A hybrid track is decoded with its correction, and so exactly, when the packets carry it in their Additional, as those of media/matroska do for a file that mkvmerge made from a .wv and its .wvc file. Without it Lossy reports true. A packet that lacks it later gives its lossy sound, after an error that matches audio.ErrDamaged.
 
 <details><summary>Example</summary>
 <p>

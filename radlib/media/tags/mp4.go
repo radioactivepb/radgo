@@ -85,6 +85,18 @@ func (s *state) readMP4() error {
 		ml = &mp4Layout{moov: moov}
 		s.lay.mp4 = ml
 		for i, b := range top {
+			switch b.typ {
+			case "meta":
+				ml.metas = append(ml.metas, b)
+			case "meco": // more meta boxes
+				if bs, err := s.boxes(b.start, b.end, 1<<10); err == nil {
+					for _, m := range bs {
+						if m.typ == "meta" {
+							ml.metas = append(ml.metas, m)
+						}
+					}
+				}
+			}
 			ml.fragmented = ml.fragmented || b.typ == "moof"
 			if b == moov && i+1 < len(top) && (top[i+1].typ == "free" || top[i+1].typ == "skip") {
 				ml.free = &top[i+1]

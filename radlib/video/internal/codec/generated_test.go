@@ -19,14 +19,15 @@ func TestGenerated(t *testing.T) {
 		t.Skip("no go command")
 	}
 	dir := t.TempDir()
-	cmd := exec.Command(tool, "run", "gen_neon.go", "gen_draw.go", "gen_transforms.go", dir)
+	cmd := exec.Command(tool, "run", "gen_neon.go", "gen_draw.go", "gen_transforms.go", "gen_vec.go",
+		"gen_itx16.go", "gen_kernels.go", "gen_deblock.go", "gen_intra.go", dir)
 	// They run here, whatever this test was built for.
 	cmd.Env = append(os.Environ(), "GOOS=", "GOARCH=", "GOFLAGS=")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
 	files, err := os.ReadDir(dir)
-	if err != nil || len(files) != 4 {
+	if err != nil || len(files) != 9 {
 		t.Fatalf("%d files, %v", len(files), err)
 	}
 	for _, f := range files {
@@ -40,7 +41,7 @@ func TestGenerated(t *testing.T) {
 		}
 		// Git may have checked them out with other line ends on Windows.
 		if !bytes.Equal(bytes.ReplaceAll(got, []byte("\r\n"), []byte("\n")), want) {
-			t.Errorf("%s isn't what its generator writes: in this directory, go run gen_neon.go gen_draw.go gen_transforms.go", f.Name())
+			t.Errorf("%s isn't what its generator writes: run go generate in this directory on arm64, or the go:generate line in kernels_arm64.go", f.Name())
 		}
 	}
 }

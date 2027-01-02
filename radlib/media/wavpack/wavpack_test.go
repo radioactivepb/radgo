@@ -437,3 +437,109 @@ func TestTrack(t *testing.T) {
 		t.Error("no such track:", err)
 	}
 }
+
+// mkvPackets gives the packets of a Matroska file from memory.
+type mkvPackets struct {
+	tracks []media.Track
+	list   []media.Packet
+}
+
+func (p *mkvPackets) Tracks() []media.Track { return p.tracks }
+
+func (p *mkvPackets) ReadPacket() (media.Packet, error) {
+	if len(p.list) == 0 {
+		return media.Packet{}, io.EOF
+	}
+	next := p.list[0]
+	p.list = p.list[1:]
+	return next, nil
+}
+
+// hybridPackets are those of hybrid.mka, which mkvmerge made of hybrid.wv
+// and hybrid.wvc.
+func hybridPackets(t *testing.T) *mkvPackets {
+	t.Helper()
+	d, err := matroska.NewReader(bytes.NewReader(read(t, "hybrid.mka")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &mkvPackets{tracks: d.Tracks()}
+	for {
+		next, err := d.ReadPacket()
+		if err == io.EOF {
+			return p
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.list = append(p.list, next)
+	}
+}
+
+// TestTrackCorrection decodes a hybrid Matroska track, whose correction is
+// beside its packets.
+func TestTrackCorrection(t *testing.T) {
+	exact, _ := raw(t, open(t, "testdata/hybrid.wv", "testdata/hybrid.wvc", false))
+	lossy, _ := raw(t, open(t, "testdata/hybrid.wv", "", false))
+	if bytes.Equal(exact, lossy) {
+		t.Fatal("the correction changes nothing")
+	}
+	track := func(p *mkvPackets) *wavpack.Reader {
+		t.Helper()
+		r, err := wavpack.NewTrackReader(p, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+
+	d, err := matroska.NewReader(bytes.NewReader(read(t, "hybrid.mka")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := wavpack.NewTrackReader(d, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, damage := raw(t, r)
+	if r.Lossy() || !bytes.Equal(got, exact) || len(damage) != 0 {
+		t.Fatal("with the correction: lossy", r.Lossy(), len(got), len(exact), damage)
+	}
+	for _, at := range []int{2500, 0, 3999} {
+		if err := r.SeekFrame(int64(at)); err != nil {
+			t.Fatal(err)
+		}
+		if part, damage := raw(t, r); !bytes.Equal(part, exact[at*4:]) || len(damage) != 0 {
+			t.Error("seek to", at, "gave", len(part)/4, damage)
+		}
+	}
+
+	p := hybridPackets(t)
+	for i := range p.list {
+		p.list[i].Additional = nil
+	}
+	r = track(p)
+	if got, damage := raw(t, r); !r.Lossy() || !bytes.Equal(got, lossy) || len(damage) != 0 {
+		t.Error("without the correction: lossy", r.Lossy(), len(got), damage)
+	}
+
+	// Two packets in the middle without it keep their lossy sound. Each holds
+	// 1000 frames of 4 bytes.
+	p = hybridPackets(t)
+	p.list[1].Additional, p.list[2].Additional = nil, nil
+	got, damage = raw(t, track(p))
+	want := slices.Concat(exact[:4000], lossy[4000:12000], exact[12000:])
+	if !bytes.Equal(got, want) || len(damage) != 1 || !errors.Is(damage[0], audio.ErrDamaged) {
+		t.Error("two packets without:", len(got), damage)
+	}
+
+	// Damaged correction data costs its packet only.
+	for _, bad := range [][]byte{{1}, {1, 2, 3, 4}, bytes.Repeat([]byte{0xff}, 100)} {
+		p = hybridPackets(t)
+		p.list[1].Additional = bad
+		got, damage = raw(t, track(p))
+		if len(got) != len(exact) || len(damage) != 1 || !bytes.Equal(got[8000:], exact[8000:]) {
+			t.Error("bad correction", bad[0], len(got), damage)
+		}
+	}
+}

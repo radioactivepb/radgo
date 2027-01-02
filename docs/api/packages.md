@@ -366,6 +366,10 @@ One line for each public package: what it does, and where it exists when that is
 
 - `radui/apps/notes/brand`: Package brand draws the Notes app icon, so the program (tray, window) and the packaging tool share one picture without a binary asset.
 
+## [radui/examples](symbols/radui-examples.txt)
+
+- `radui/examples/tour/packing`: Package packing is the model of the packing list app that the RadUI tour (docs/tour in radgo) builds.
+
 ## [radui/gfx](symbols/radui-gfx.txt)
 
 - `radui/gfx`: Package gfx is radui's 2D drawing API: the CPU rasterizer from radlib-go's git.radon.win/radon/radgo/radlib/image/gfx, under the name radui has always used.

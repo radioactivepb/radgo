@@ -1,10 +1,39 @@
 package av1
 
-// Edge arrays (AboveRow, LeftCol) are stored with an offset so that the
-// specification's negative indices (down to -2) are valid.
-const eo = 16
+import "git.radon.win/radon/radgo/radlib/video/internal/codec"
 
-type edgeBuf [eo + 288]int
+// edgeAt is the index of the first sample of an edge, since those before it are
+// used too: the corner, and what vectors read before the first that counts.
+const edgeAt = 32
+
+// intraEdge is the samples above or left of a block. Where they have to be twice
+// as close, half has those in the middle between the one of the same index and
+// the one before it.
+type intraEdge struct {
+	samples, half [edgeAt + 3*64 + codec.EdgeSlack]uint16
+	log2Closer    int // 1 with half
+}
+
+// intraState is what the prediction of a block needs, and the buffers for it.
+type intraState struct {
+	above, left intraEdge
+	columns     [64 * (64 + codec.EdgeSlack)]uint16
+	pred        [64*64 + codec.EdgeSlack]uint16
+}
+
+// extend sets the samples from the one at have to the one before n to the last
+// before them.
+func (e *intraEdge) extend(have, n int) {
+	if have < n {
+		fillSamples(e.samples[edgeAt+have:edgeAt+n], e.samples[edgeAt+have-1])
+	}
+}
+
+func fillSamples(s []uint16, v uint16) {
+	for i := range s {
+		s[i] = v
+	}
+}
 
 // predictIntra is the intra prediction process (7.11.2).
 func (t *tileState) predictIntra(plane, x, y int, haveLeft, haveAbove, haveAboveRight, haveBelowLeft bool, mode, log2W, log2H int) {
@@ -17,257 +46,256 @@ func (t *tileState) predictIntra(plane, x, y int, haveLeft, haveAbove, haveAbove
 		maxY = ((t.miRows * miSize) >> t.subY) - 1
 	}
 	pb := &t.frame.planes[plane]
-	pix := pb.pix
 	stride := pb.stride
-	bd := t.bitDepth
-	var above, left edgeBuf
-	n := w + h
-	switch {
-	case !haveAbove && haveLeft:
-		v := int(pix[y*stride+x-1])
-		for i := 0; i < n; i++ {
-			above[eo+i] = v
+	at := y*stride + x
+	dst := pb.pix[at:]
+	angle := 0
+	nAbove, nLeft := w, h
+	if isDirectionalMode(mode) {
+		angleDelta := t.angleDeltaY
+		if plane > 0 {
+			angleDelta = t.angleDeltaUV
 		}
-	case !haveAbove && !haveLeft:
-		v := 1<<(bd-1) - 1
-		for i := 0; i < n; i++ {
-			above[eo+i] = v
-		}
-	default:
-		aw := w
-		if haveAboveRight {
-			aw = 2 * w
-		}
-		limit := min(maxX, x+aw-1)
-		row := (y - 1) * stride
-		for i := 0; i < n; i++ {
-			above[eo+i] = int(pix[row+min(limit, x+i)])
+		angle = int(modeToAngle[mode]) + angleDelta*angleStep
+		if angle < 90 {
+			nAbove += h
+		} else if angle > 180 {
+			nLeft += w
 		}
 	}
-	switch {
-	case !haveLeft && haveAbove:
-		v := int(pix[(y-1)*stride+x])
-		for i := 0; i < n; i++ {
-			left[eo+i] = v
-		}
-	case !haveLeft && !haveAbove:
-		v := 1<<(bd-1) + 1
-		for i := 0; i < n; i++ {
-			left[eo+i] = v
-		}
-	default:
-		lh := h
-		if haveBelowLeft {
-			lh = 2 * h
-		}
-		limit := min(maxY, y+lh-1)
-		for i := 0; i < n; i++ {
-			left[eo+i] = int(pix[min(limit, y+i)*stride+x-1])
-		}
-	}
-	var corner int
-	switch {
-	case haveAbove && haveLeft:
-		corner = int(pix[(y-1)*stride+x-1])
-	case haveAbove:
-		corner = int(pix[(y-1)*stride+x])
-	case haveLeft:
-		corner = int(pix[y*stride+x-1])
-	default:
-		corner = 1 << (bd - 1)
-	}
-	above[eo-1] = corner
-	left[eo-1] = corner
 
-	pred := t.predBuf[0][:w*h]
+	in := &t.intra
+	above, left := &in.above, &in.left
+	above.log2Closer, left.log2Closer = 0, 0
+	a, l := above.samples[edgeAt:], left.samples[edgeAt:]
+	half := uint16(1) << (t.bitDepth - 1)
+	corner := half
+	switch {
+	case haveAbove:
+		n := w
+		if haveAboveRight {
+			n = 2 * w
+		}
+		n = min(n, maxX-x+1, nAbove)
+		copy(a[:n], pb.pix[at-stride:])
+		above.extend(n, nAbove)
+		corner = a[0]
+	case haveLeft:
+		fillSamples(a[:nAbove], pb.pix[at-1])
+	default:
+		fillSamples(a[:nAbove], half-1)
+	}
+	switch {
+	case haveLeft:
+		n := h
+		if haveBelowLeft {
+			n = 2 * h
+		}
+		n = min(n, maxY-y+1, nLeft)
+		column := pb.pix[at-1:]
+		for i := range l[:n] {
+			l[i] = column[i*stride]
+		}
+		left.extend(n, nLeft)
+		corner = l[0]
+		if haveAbove {
+			corner = pb.pix[at-stride-1]
+		}
+	case haveAbove:
+		fillSamples(l[:nLeft], a[0])
+	default:
+		fillSamples(l[:nLeft], half+1)
+	}
+
 	switch {
 	case plane == 0 && t.useFilterIntra:
-		t.recursiveIntra(pred, &above, &left, w, h)
-	case isDirectionalMode(mode):
-		t.directionalIntra(pred, &above, &left, plane, x, y, haveLeft, haveAbove, mode, w, h, maxX, maxY)
-	case mode == smoothPred || mode == smoothVPred || mode == smoothHPred:
-		smoothIntra(pred, &above, &left, mode, log2W, log2H, w, h)
+		in.recursive(dst, stride, corner, w, h, recursiveTaps[t.filterIntraMode], t.bitDepth)
+	case angle == 90:
+		for i := range h {
+			copy(dst[i*stride:][:w], a)
+		}
+	case angle == 180:
+		codec.SpreadLeft(dst, stride, l, w, h)
+	case angle != 0:
+		above.samples[edgeAt-1], left.samples[edgeAt-1] = corner, corner
+		if t.seq.enableIntraEdgeFilter {
+			t.prepareEdges(plane, angle, w, h, haveLeft, haveAbove, min(w, maxX-x+1), min(h, maxY-y+1))
+		}
+		in.directional(dst, stride, angle, w, h)
+	case mode == smoothPred:
+		codec.Smooth(dst, stride, a, l, smWeights(log2W), smWeights(log2H), l[h-1], a[w-1], w, h)
+	case mode == smoothVPred:
+		codec.SmoothDown(dst, stride, a, smWeights(log2H), l[h-1], w, h)
+	case mode == smoothHPred:
+		codec.SmoothAcross(dst, stride, l, smWeights(log2W), a[w-1], w, h)
 	case mode == dcPred:
-		t.dcIntra(pred, &above, &left, haveLeft, haveAbove, log2W, log2H, w, h)
-	default: // PAETH_PRED
-		tl := above[eo-1]
-		for i := 0; i < h; i++ {
-			l := left[eo+i]
-			for j := 0; j < w; j++ {
-				a := above[eo+j]
-				base := a + l - tl
-				pLeft := abs(base - l)
-				pTop := abs(base - a)
-				pTopLeft := abs(base - tl)
-				v := tl
-				if pLeft <= pTop && pLeft <= pTopLeft {
-					v = l
-				} else if pTop <= pTopLeft {
-					v = a
-				}
-				pred[i*w+j] = int32(v)
+		sum, n := 0, 0
+		if haveAbove {
+			for _, v := range a[:w] {
+				sum += int(v)
 			}
+			n = w
 		}
-	}
-	for i := 0; i < h; i++ {
-		row := pix[(y+i)*stride+x : (y+i)*stride+x+w]
-		pr := pred[i*w : i*w+w]
-		for j := range row {
-			row[j] = uint16(pr[j])
+		if haveLeft {
+			for _, v := range l[:h] {
+				sum += int(v)
+			}
+			n += h
 		}
+		v := half
+		if n > 0 {
+			v = uint16((sum + n>>1) / n)
+		}
+		codec.Fill(dst, stride, w, h, v)
+	default:
+		codec.Paeth(dst, stride, a, l, corner, w, h)
 	}
 }
 
-func (t *tileState) recursiveIntra(pred []int32, above, left *edgeBuf, w, h int) {
-	w4 := w >> 2
-	h2 := h >> 1
-	mx := 1<<t.bitDepth - 1
-	taps := &intraFilterTaps[t.filterIntraMode]
-	var p [7]int
-	for i2 := 0; i2 < h2; i2++ {
-		for j4 := 0; j4 < w4; j4++ {
-			for i := 0; i < 7; i++ {
-				if i < 5 {
-					switch {
-					case i2 == 0:
-						p[i] = above[eo+(j4<<2)+i-1]
-					case j4 == 0 && i == 0:
-						p[i] = left[eo+(i2<<1)-1]
-					default:
-						p[i] = int(pred[((i2<<1)-1)*w+(j4<<2)+i-1])
-					}
-				} else if j4 == 0 {
-					p[i] = left[eo+(i2<<1)+i-5]
-				} else {
-					p[i] = int(pred[((i2<<1)+i-5)*w+(j4<<2)-1])
-				}
-			}
-			for i1 := 0; i1 < 2; i1++ {
-				for j1 := 0; j1 < 4; j1++ {
-					pr := 0
-					for i := 0; i < 7; i++ {
-						pr += int(taps[(i1<<2)+j1][i]) * p[i]
-					}
-					pred[((i2<<1)+i1)*w+(j4<<2)+j1] = int32(clip3(0, mx, round2Signed(pr, intraFilterScaleBits)))
-				}
-			}
-		}
+// recursiveTaps are intraFilterTaps for the kernels.
+var recursiveTaps = func() (taps [5]*codec.RecursiveTaps) {
+	for i := range taps {
+		taps[i] = codec.NewRecursiveTaps(&intraFilterTaps[i])
+	}
+	return taps
+}()
+
+// recursive is the recursive intra prediction process (7.11.2.3).
+func (in *intraState) recursive(dst []uint16, stride int, corner uint16, w, h int, taps *codec.RecursiveTaps, bitDepth int) {
+	pred, n := in.pred[:], w+1
+	pred[0] = corner
+	copy(pred[1:n], in.above.samples[edgeAt:])
+	for i, v := range in.left.samples[edgeAt:][:h] {
+		pred[(i+1)*n] = v
+	}
+	codec.Recursive(pred, n, w, h, taps, 1<<bitDepth-1)
+	for i := range h {
+		copy(dst[i*stride:][:w], pred[(i+1)*n+1:])
 	}
 }
 
-func (t *tileState) directionalIntra(pred []int32, above, left *edgeBuf, plane, x, y int, haveLeft, haveAbove bool, mode, w, h, maxX, maxY int) {
-	angleDelta := t.angleDeltaY
-	if plane > 0 {
-		angleDelta = t.angleDeltaUV
+// prepareEdges smooths the edges for a direction, or puts samples between
+// theirs. Of the block, aboveW x leftH samples are in the frame.
+func (t *tileState) prepareEdges(plane, angle, w, h int, haveLeft, haveAbove bool, aboveW, leftH int) {
+	in := &t.intra
+	above, left := &in.above, &in.left
+	filterType := t.intraFilterType(plane)
+	if angle > 90 && angle < 180 && w+h >= 24 {
+		v := (int(left.samples[edgeAt])*5 + int(above.samples[edgeAt-1])*6 + int(above.samples[edgeAt])*5 + 8) >> 4
+		left.samples[edgeAt-1] = uint16(v)
+		above.samples[edgeAt-1] = uint16(v)
 	}
-	pAngle := int(modeToAngle[mode]) + angleDelta*angleStep
-	upsampleAbove, upsampleLeft := 0, 0
-	if t.seq.enableIntraEdgeFilter {
-		if pAngle != 90 && pAngle != 180 {
-			if pAngle > 90 && pAngle < 180 && w+h >= 24 {
-				s := left[eo]*5 + above[eo-1]*6 + above[eo]*5
-				v := round2(s, 4)
-				left[eo-1] = v
-				above[eo-1] = v
-			}
-			filterType := t.intraFilterType(plane)
-			if haveAbove {
-				strength := intraEdgeFilterStrength(w, h, filterType, pAngle-90)
-				numPx := min(w, maxX-x+1) + 1
-				if pAngle < 90 {
-					numPx += h
-				}
-				intraEdgeFilter(above, numPx, strength)
-			}
-			if haveLeft {
-				strength := intraEdgeFilterStrength(w, h, filterType, pAngle-180)
-				numPx := min(h, maxY-y+1) + 1
-				if pAngle > 180 {
-					numPx += w
-				}
-				intraEdgeFilter(left, numPx, strength)
-			}
-		}
-		filterType := t.intraFilterType(plane)
-		if intraEdgeUpsample(w, h, filterType, pAngle-90) {
-			upsampleAbove = 1
-			numPx := w
-			if pAngle < 90 {
-				numPx += h
-			}
-			t.intraEdgeUpsampleProc(above, numPx)
-		}
-		if intraEdgeUpsample(w, h, filterType, pAngle-180) {
-			upsampleLeft = 1
-			numPx := h
-			if pAngle > 180 {
-				numPx += w
-			}
-			t.intraEdgeUpsampleProc(left, numPx)
-		}
+	nAbove, nLeft := w, h
+	if angle < 90 {
+		aboveW += h
+		nAbove += h
+	} else if angle > 180 {
+		leftH += w
+		nLeft += w
 	}
-	var dx, dy int
-	if pAngle < 90 {
-		dx = int(drIntraDerivative[pAngle])
-	} else if pAngle > 90 && pAngle < 180 {
-		dx = int(drIntraDerivative[180-pAngle])
+	if haveAbove {
+		in.soften(above, aboveW, intraEdgeFilterStrength(w, h, filterType, angle-90))
 	}
-	if pAngle > 90 && pAngle < 180 {
-		dy = int(drIntraDerivative[pAngle-90])
-	} else if pAngle > 180 {
-		dy = int(drIntraDerivative[270-pAngle])
+	if haveLeft {
+		in.soften(left, leftH, intraEdgeFilterStrength(w, h, filterType, angle-180))
 	}
+	if intraEdgeUpsample(w, h, filterType, angle-90) {
+		above.closer(nAbove, 1<<t.bitDepth-1)
+	}
+	if intraEdgeUpsample(w, h, filterType, angle-180) {
+		left.closer(nLeft, 1<<t.bitDepth-1)
+	}
+}
+
+// soften is the intra edge filter process (7.11.2.12) for n samples. The corner
+// stays as it is.
+func (in *intraState) soften(e *intraEdge, n, strength int) {
+	if strength == 0 {
+		return
+	}
+	from, to := in.columns[:], in.pred[:]
+	s := e.samples[edgeAt-1:]
+	from[0] = s[0]
+	copy(from[1:n+2], s)
+	from[n+2], from[n+3] = s[n], s[n]
+	k := &intraEdgeKernel[strength-1]
+	codec.Soften(to, from, n, k[0], k[1], k[2])
+	copy(s[1:n+1], to)
+}
+
+// closer is the intra edge upsample process (7.11.2.11) for n samples.
+func (e *intraEdge) closer(n int, hi int32) {
+	s := e.samples[edgeAt-2:][:n+3]
+	s[0], s[n+2] = s[1], s[n+1]
+	for i := range n {
+		v := 9*(int32(s[i+1])+int32(s[i+2])) - int32(s[i]) - int32(s[i+3])
+		e.half[edgeAt+i] = uint16(max(0, min(hi, (v+8)>>4)))
+	}
+	e.log2Closer = 1
+}
+
+// run writes n samples that are at one after the other: position counts 64ths
+// of the distance between samples, and is rounded down to a 32nd of that
+// between the closer ones. It may write up to RunLength samples.
+func (e *intraEdge) run(dst []uint16, position, n int) {
+	n = codec.RunLength(n)
+	if e.log2Closer == 0 {
+		a := e.samples[edgeAt+position>>6:]
+		codec.Between(dst, a, a[1:], n, position>>1&31)
+		return
+	}
+	i, weight := position>>6, position&31
+	if position&32 == 0 {
+		codec.Between(dst, e.samples[edgeAt+i:], e.half[edgeAt+i+1:], n, weight)
+	} else {
+		codec.Between(dst, e.half[edgeAt+i+1:], e.samples[edgeAt+i+1:], n, weight)
+	}
+}
+
+// directional is the directional intra prediction process (7.11.2.4) for the
+// angles between the axes.
+func (in *intraState) directional(dst []uint16, stride, angle, w, h int) {
+	above, left := &in.above, &in.left
 	switch {
-	case pAngle < 90:
-		maxBaseX := (w + h - 1) << upsampleAbove
-		for i := 0; i < h; i++ {
-			idx := (i + 1) * dx
-			shift := ((idx << upsampleAbove) >> 1) & 0x1f
-			for j := 0; j < w; j++ {
-				base := (idx >> (6 - upsampleAbove)) + (j << upsampleAbove)
-				if base < maxBaseX {
-					pred[i*w+j] = int32(round2(above[eo+base]*(32-shift)+above[eo+base+1]*shift, 5))
-				} else {
-					pred[i*w+j] = int32(above[eo+maxBaseX])
-				}
+	case angle < 90:
+		dx := int(drIntraDerivative[angle])
+		n := w + h
+		last := above.samples[edgeAt+n-1]
+		fillSamples(above.samples[edgeAt+n:][:w+1], last)
+		if above.log2Closer == 1 {
+			fillSamples(above.half[edgeAt+n:][:w+1], last)
+		}
+		for i := range h {
+			above.run(dst[i*stride:], min((i+1)*dx, (n-1)<<6), w)
+		}
+	case angle > 180:
+		dy := int(drIntraDerivative[270-angle])
+		for j := range w {
+			left.run(in.columns[j*h:], (j+1)*dy, h)
+		}
+		codec.Transpose(dst, stride, in.columns[:], h, h, w)
+	default:
+		dx, dy := int(drIntraDerivative[180-angle]), int(drIntraDerivative[angle-90])
+		// The first samples of a row are beyond the corner and come from the
+		// left, where a column begins as far down.
+		beyond := func(i, d int) int { return max(0, ((i+1)*d+63)>>6-1) }
+		const height = 64 + codec.EdgeSlack
+		n := min(w, beyond(h-1, dx))
+		for j := range n {
+			if first := beyond(j, dy); first < h {
+				left.run(in.columns[j*height+first:], first<<6-(j+1)*dy, h-first)
 			}
 		}
-	case pAngle > 90 && pAngle < 180:
-		for i := 0; i < h; i++ {
-			for j := 0; j < w; j++ {
-				idx := (j << 6) - (i+1)*dx
-				base := idx >> (6 - upsampleAbove)
-				if base >= -(1 << upsampleAbove) {
-					shift := ((idx << upsampleAbove) >> 1) & 0x1f
-					pred[i*w+j] = int32(round2(above[eo+base]*(32-shift)+above[eo+base+1]*shift, 5))
-				} else {
-					idx = (i << 6) - (j+1)*dy
-					base = idx >> (6 - upsampleLeft)
-					shift := ((idx << upsampleLeft) >> 1) & 0x1f
-					pred[i*w+j] = int32(round2(left[eo+base]*(32-shift)+left[eo+base+1]*shift, 5))
-				}
+		n = min(w, (n+7)&^7)
+		codec.Transpose(in.pred[:], w, in.columns[:], height, h, n)
+		for i := range h {
+			row := dst[i*stride:][:w]
+			n := min(w, beyond(i, dx))
+			if n < w {
+				from := w - codec.RunLength(w-n)
+				above.run(row[from:], from<<6-(i+1)*dx, w-from)
 			}
-		}
-	case pAngle > 180:
-		for j := 0; j < w; j++ {
-			idx := (j + 1) * dy
-			shift := ((idx << upsampleLeft) >> 1) & 0x1f
-			for i := 0; i < h; i++ {
-				base := (idx >> (6 - upsampleLeft)) + (i << upsampleLeft)
-				pred[i*w+j] = int32(round2(left[eo+base]*(32-shift)+left[eo+base+1]*shift, 5))
-			}
-		}
-	case pAngle == 90:
-		for i := 0; i < h; i++ {
-			for j := 0; j < w; j++ {
-				pred[i*w+j] = int32(above[eo+j])
-			}
-		}
-	default: // 180
-		for i := 0; i < h; i++ {
-			for j := 0; j < w; j++ {
-				pred[i*w+j] = int32(left[eo+i])
-			}
+			copy(row[:n], in.pred[i*w:])
 		}
 	}
 }
@@ -400,43 +428,7 @@ func intraEdgeUpsample(w, h, filterType, delta int) bool {
 	return blkWh <= 8
 }
 
-// intraEdgeFilter is the intra edge filter process over buf[-1..sz-2].
-func intraEdgeFilter(buf *edgeBuf, sz, strength int) {
-	if strength == 0 {
-		return
-	}
-	var edge [300]int
-	for i := 0; i < sz; i++ {
-		edge[i] = buf[eo+i-1]
-	}
-	k := &intraEdgeKernel[strength-1]
-	for i := 1; i < sz; i++ {
-		s := 0
-		for j := 0; j < intraEdgeTaps; j++ {
-			kk := clip3(0, sz-1, i-2+j)
-			s += int(k[j]) * edge[kk]
-		}
-		buf[eo+i-1] = (s + 8) >> 4
-	}
-}
-
-func (t *tileState) intraEdgeUpsampleProc(buf *edgeBuf, numPx int) {
-	var dup [80]int
-	dup[0] = buf[eo-1]
-	for i := -1; i < numPx; i++ {
-		dup[i+2] = buf[eo+i]
-	}
-	dup[numPx+2] = buf[eo+numPx-1]
-	mx := 1<<t.bitDepth - 1
-	buf[eo-2] = dup[0]
-	for i := 0; i < numPx; i++ {
-		s := -dup[i] + 9*dup[i+1] + 9*dup[i+2] - dup[i+3]
-		buf[eo+2*i-1] = clip3(0, mx, round2Signed(s, 4))
-		buf[eo+2*i] = dup[i+2]
-	}
-}
-
-func smWeights(log2 int) []int32 {
+func smWeights(log2 int) []uint16 {
 	switch log2 {
 	case 2:
 		return smWeightsTx4x4[:]
@@ -448,71 +440,6 @@ func smWeights(log2 int) []int32 {
 		return smWeightsTx32x32[:]
 	}
 	return smWeightsTx64x64[:]
-}
-
-func smoothIntra(pred []int32, above, left *edgeBuf, mode, log2W, log2H, w, h int) {
-	switch mode {
-	case smoothPred:
-		wx := smWeights(log2W)
-		wy := smWeights(log2H)
-		for i := 0; i < h; i++ {
-			for j := 0; j < w; j++ {
-				s := int(wy[i])*above[eo+j] + (256-int(wy[i]))*left[eo+h-1] +
-					int(wx[j])*left[eo+i] + (256-int(wx[j]))*above[eo+w-1]
-				pred[i*w+j] = int32(round2(s, 9))
-			}
-		}
-	case smoothVPred:
-		wy := smWeights(log2H)
-		for i := 0; i < h; i++ {
-			for j := 0; j < w; j++ {
-				s := int(wy[i])*above[eo+j] + (256-int(wy[i]))*left[eo+h-1]
-				pred[i*w+j] = int32(round2(s, 8))
-			}
-		}
-	default:
-		wx := smWeights(log2W)
-		for i := 0; i < h; i++ {
-			for j := 0; j < w; j++ {
-				s := int(wx[j])*left[eo+i] + (256-int(wx[j]))*above[eo+w-1]
-				pred[i*w+j] = int32(round2(s, 8))
-			}
-		}
-	}
-}
-
-func (t *tileState) dcIntra(pred []int32, above, left *edgeBuf, haveLeft, haveAbove bool, log2W, log2H, w, h int) {
-	mx := 1<<t.bitDepth - 1
-	var v int
-	switch {
-	case haveLeft && haveAbove:
-		sum := 0
-		for k := 0; k < h; k++ {
-			sum += left[eo+k]
-		}
-		for k := 0; k < w; k++ {
-			sum += above[eo+k]
-		}
-		sum += (w + h) >> 1
-		v = sum / (w + h)
-	case haveLeft:
-		sum := 0
-		for k := 0; k < h; k++ {
-			sum += left[eo+k]
-		}
-		v = clip3(0, mx, (sum+(h>>1))>>log2H)
-	case haveAbove:
-		sum := 0
-		for k := 0; k < w; k++ {
-			sum += above[eo+k]
-		}
-		v = clip3(0, mx, (sum+(w>>1))>>log2W)
-	default:
-		v = 1 << (t.bitDepth - 1)
-	}
-	for i := range pred {
-		pred[i] = int32(v)
-	}
 }
 
 // predictPalette is the palette prediction process.
@@ -542,7 +469,7 @@ func (t *tileState) predictPalette(plane, startX, startY, x, y, txSz int) {
 	}
 }
 
-// predictChromaFromLuma is the CfL process.
+// predictChromaFromLuma is the CfL process (7.11.5).
 func (t *tileState) predictChromaFromLuma(plane, startX, startY, txSz int) {
 	w := int(txWidth[txSz])
 	h := int(txHeight[txSz])
@@ -551,33 +478,25 @@ func (t *tileState) predictChromaFromLuma(plane, startX, startY, txSz int) {
 	if plane == 2 {
 		alpha = t.cflAlphaV
 	}
-	luma := &t.frame.planes[0]
-	L := t.predBuf[1][:w*h]
-	lumaAvg := 0
-	for i := 0; i < h; i++ {
-		lumaY := min((startY+i)<<subY, t.maxLumaH-(1<<subY))
-		for j := 0; j < w; j++ {
-			lumaX := min((startX+j)<<subX, t.maxLumaW-(1<<subX))
-			s := 0
-			for dy := 0; dy <= subY; dy++ {
-				for dx := 0; dx <= subX; dx++ {
-					s += int(luma.pix[(lumaY+dy)*luma.stride+lumaX+dx])
-				}
-			}
-			v := s << (3 - subX - subY)
-			L[i*w+j] = int32(v)
-			lumaAvg += v
+	const stride = codec.LumaStride
+	luma := t.intra.pred[:stride*stride]
+	from := &t.frame.planes[0]
+	// Where no luma was predicted, that before it counts.
+	haveW, haveH := min(w, t.maxLumaW>>subX-startX), min(h, t.maxLumaH>>subY-startY)
+	codec.ChromaLuma(luma, from.pix[startY<<subY*from.stride+startX<<subX:], from.stride, haveW, haveH, subX, subY)
+	sum := 0
+	for i := range h {
+		row := luma[i*stride:][:w]
+		if i >= haveH {
+			copy(row, luma[(haveH-1)*stride:])
+		} else if haveW < w {
+			fillSamples(row[haveW:], row[haveW-1])
+		}
+		for _, v := range row {
+			sum += int(v)
 		}
 	}
-	lumaAvg = round2(lumaAvg, uint(txWidthLog2[txSz]+txHeightLog2[txSz]))
-	mx := 1<<t.bitDepth - 1
+	mean := round2(sum, uint(txWidthLog2[txSz]+txHeightLog2[txSz]))
 	pb := &t.frame.planes[plane]
-	for i := 0; i < h; i++ {
-		row := pb.pix[(startY+i)*pb.stride+startX:]
-		for j := 0; j < w; j++ {
-			dc := int(row[j])
-			scaled := round2Signed(alpha*(int(L[i*w+j])-lumaAvg), 6)
-			row[j] = uint16(clip3(0, mx, dc+scaled))
-		}
-	}
+	codec.AddLuma(pb.pix[startY*pb.stride+startX:], pb.stride, luma, w, h, mean, alpha, 1<<t.bitDepth-1)
 }

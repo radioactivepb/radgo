@@ -12,6 +12,7 @@ type builder struct {
 	rows        [64*(64+7) + codec.ReadMargin]uint16           // between two filters
 	around      [aroundStride*(64+7) + codec.ReadMargin]uint16 // of a reference frame's edge
 	tall        []uint16
+	edges       superblockEdges
 }
 
 func (f *frame) getBuilder() *builder {
@@ -25,7 +26,8 @@ func (f *frame) putBuilder(b *builder) {
 	give(&f.d.pools, &f.d.pools.builders, b)
 }
 
-// rebuildRow predicts and reconstructs a row of superblocks.
+// rebuildRow predicts and reconstructs a row of superblocks, and filters those
+// that this makes ready for it.
 func (b *builder) rebuildRow(r *sbRow) {
 	block, mvs, txs, coefs := 0, r.mvs, r.txs, r.coefs
 	for i, end := range r.sbEnd {
@@ -49,6 +51,7 @@ func (b *builder) rebuildRow(r *sbRow) {
 		}
 		b.job.Done(r.progress, i+1)
 	}
+	b.rebuilt(int(r.miRow)>>3, &b.edges)
 }
 
 // residual predicts an intra block and adds the transform blocks of either

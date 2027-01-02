@@ -38,6 +38,7 @@ func Compile(src string, samplers ...string) (prog *Program, err error) {
 		p.external()
 	}
 	p.finish()
+	p.prog.ration()
 	return p.prog, nil
 }
 

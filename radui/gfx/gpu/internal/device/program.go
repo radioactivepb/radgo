@@ -5,6 +5,8 @@ import (
 	"image"
 	"sync"
 	"time"
+
+	"git.radon.win/radon/radgo/radui/internal/shade"
 )
 
 // Language is what a [Device] takes the programs of apps in. They come from
@@ -26,15 +28,16 @@ type Program interface {
 	Done() <-chan struct{}
 	// Err returns why the program can't be used, once Done is closed.
 	Err() error
-	// Took returns how long the card took for a [Run], the last that was
-	// timed, and how many pixels that one had. It is 0 and 0 at first.
-	Took() (d time.Duration, pixels int)
+	// Took returns what is known of the last [Run] that was timed. It is
+	// empty at first.
+	Took() shade.Took
 	// Free gives the memory back once the frames that use the program are
 	// done. It can't be used in new ones.
 	Free()
 }
 
-// Run draws a target with a [Program]. What the target held is gone.
+// Run draws a target with a [Program]. Where that leaves out pixels since their
+// ration of work was used up (see shade.Limit), Load says what is there.
 type Run struct {
 	Program  Program
 	Target   Texture // in the format that the program was made for
@@ -42,6 +45,8 @@ type Run struct {
 	Repeat   uint32 // bit i: textures[i] goes on from the other side beyond its edges
 	Block    int    // where the program's numbers begin in the paints, in bytes: see [Frame.Block]
 	Size     int    // in bytes
+	Load     Load   // the colour of Clear is 0
+	Ration   int    // that the program's numbers say, or 0: then no pixel is left out
 }
 
 // The most that a Run can have. All cards allow so much.
@@ -80,6 +85,9 @@ func (r *Run) Check(look func(Texture) (target bool, err error), known func(Prog
 	if len(r.Textures) > MaxTextures || r.Size <= 0 || r.Size > MaxBlock || r.Size%16 != 0 || r.Block < 0 || r.Block%blockAlign != 0 || r.Block > paints-r.Size {
 		return fmt.Errorf("device: a program with %d textures and %d bytes at %d", len(r.Textures), r.Size, r.Block)
 	}
+	if r.Load > Discard || r.Ration < 0 || r.Ration > 0 && r.Load == Discard {
+		return fmt.Errorf("device: a program with a ration of %d and %d as its Load", r.Ration, r.Load)
+	}
 	for _, t := range r.Textures {
 		if _, err := look(t); err != nil {
 			return err
@@ -97,9 +105,8 @@ type Making struct {
 	err  error
 
 	mu     sync.Mutex
-	took   time.Duration
-	pixels int
-	timing int // the pixels of the run that is being timed, or 0
+	took   shade.Took
+	timing shade.Took // of the run that is being timed, if that has pixels
 	began  time.Time
 }
 
@@ -130,36 +137,41 @@ func (m *Making) Finish(err error) {
 	close(m.done)
 }
 
-func (m *Making) Took() (time.Duration, int) {
+func (m *Making) Took() shade.Took {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.took, m.pixels
+	return m.took
 }
 
 // often enough to follow what an effect does, and seldom enough to cost
 // nothing.
 const timingPause = 100 * time.Millisecond
 
-// Begin reports whether a run of the size is to be timed. If so, Timed is
-// called later.
-func (m *Making) Begin(size image.Point) bool {
+// Begin reports whether a run on a target of the size is to be timed. If so,
+// Timed is called later. One with a ration always is, unless the one before it
+// isn't done: its work can change from one frame to the next.
+func (m *Making) Begin(size image.Point, ration int) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.timing != 0 || m.took != 0 && time.Since(m.began) < timingPause {
+	if m.timing.Pixels != 0 || ration == 0 && m.took.Time != 0 && time.Since(m.began) < timingPause {
 		return false
 	}
-	m.timing, m.began = size.X*size.Y, time.Now()
+	m.timing, m.began = shade.Took{Pixels: size.X * size.Y, Ration: ration}, time.Now()
 	return true
 }
 
-// Timed notes how long the run took. Zero says that this isn't known.
-func (m *Making) Timed(d time.Duration) {
+// Timed notes how long the run took, and how many pixels it has drawn, which
+// only counts if it had a ration. A time of zero says that this isn't known.
+func (m *Making) Timed(d time.Duration, drawn uint64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if d > 0 {
-		m.took, m.pixels = d, m.timing
+	if t := m.timing; d > 0 {
+		if t.Time, t.Count = d, m.took.Count+1; t.Ration > 0 && drawn < uint64(t.Pixels) {
+			t.Short = t.Pixels - int(drawn)
+		}
+		m.took = t
 	}
-	m.timing = 0
+	m.timing = shade.Took{}
 }
 
 // Ticks returns how long a run took by a clock of the card's, a tick of which
@@ -174,8 +186,8 @@ func Ticks(n uint64, tick float64) time.Duration {
 }
 
 // SetTook is for a program that another process has timed.
-func (m *Making) SetTook(d time.Duration, pixels int) {
+func (m *Making) SetTook(t shade.Took) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.took, m.pixels = d, pixels
+	m.took = t
 }

@@ -52,9 +52,17 @@ err = w.Close()
 
 Programs that record into a pipe, or that stop before they finish the file, leave a size of 0 or 0xFFFFFFFF in the header. Reader then reads to the end of the input. A size larger than the input ends at the end of the input. In both cases bytes after the samples that are not audio cannot be told apart from it. Options.IgnoreSize does the same for a header whose size looks right but is not.
 
+### Telephone recordings
+
+G.722 (16 kHz in 64 kbit/s) and G.726 of 2 to 5 bits a sample (with G.721, its 32 kbit/s) are decoded into 16\-bit samples, one channel only. Each sample depends on all before it: a Reader keeps the decoder's state at places it has passed, so that a seek is exact, and a first seek far ahead decodes its way there.
+
+WAVE files pack the codes of G.726 in two ways, and only the format tag tells them apart: 0x45 and 0x64 fill a byte from the top, as FFmpeg writes them, and 0x40 (G.721, as libsndfile writes it) from the bottom.
+
+G.726 follows the Recommendation, as Sun's reference code does. FFmpeg's decoder gives slightly different samples at 24 and 32 kbit/s, and very different ones at 40 kbit/s: a 40 kbit/s file that FFmpeg encoded sounds distorted here.
+
 ### Not supported
 
-Other compressed codecs (MP3 in WAVE, and the ADPCM of telephones, G.721 to G.727), big\-endian RIFX files and Sony Wave64 files give an error that matches ErrUnsupported or ErrFormat.
+Other compressed codecs (MP3 in WAVE, and the other ADPCM of telephones, G.723.1, G.727 and Antex's G.723), big\-endian RIFX files and Sony Wave64 files give an error that matches ErrUnsupported or ErrFormat.
 
 ### ADPCM
 
@@ -62,7 +70,7 @@ ADPCM stores 4 bits a sample in blocks that each decode alone; samples come as 1
 
 ### Patents
 
-G.711 (A\-law and mu\-law) dates from 1972, and IMA and Microsoft ADPCM from the early 1990s: patents on them have run out. This is no legal advice.
+G.711 (A\-law and mu\-law) dates from 1972, G.722 from 1988, G.726 from 1990, and IMA and Microsoft ADPCM from the early 1990s: patents on them have run out. This is no legal advice.
 
 ### Status
 
@@ -256,7 +264,7 @@ Experimental: new in 1.3, ADPCM new in 1.5.
 func (d *Reader) Format() audio.Format
 ```
 
-Format describes the samples. BitsPerSample is the size a sample is stored in: 24 for a file that says it has 20 valid bits in 3 bytes. A\-law, mu\-law and ADPCM count as 16 bits, which holds them exactly.
+Format describes the samples. BitsPerSample is the size a sample is stored in: 24 for a file that says it has 20 valid bits in 3 bytes. A\-law, mu\-law, ADPCM, G.722 and G.726 count as 16 bits, which holds them exactly.
 
 <a name="Reader.Length"></a>
 ### func (\*Reader) Length

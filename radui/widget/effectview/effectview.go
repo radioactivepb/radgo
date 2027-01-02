@@ -25,6 +25,7 @@ import (
 	"math"
 	"time"
 
+	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/effect"
 	"git.radon.win/radon/radgo/radui/widget"
@@ -35,7 +36,8 @@ import (
 // is zero.
 //
 // Its accessible name is Base.Label. Set it to say what the effect shows, and
-// leave it empty for a mere decoration.
+// screen readers find a picture with that name; leave it empty for a mere
+// decoration, which they pass over.
 type View struct {
 	widget.Base
 
@@ -184,6 +186,13 @@ func (v *View) ask(now time.Time, since time.Duration) {
 	}
 	if v.effect != nil { // OnFrame can change it
 		v.effect.Step(since)
+	}
+}
+
+// Access implements widget.Accessible.
+func (v *View) Access(c *widget.AccessContext) {
+	if v.Label != "" {
+		c.Node.Role = a11y.RoleImage
 	}
 }
 

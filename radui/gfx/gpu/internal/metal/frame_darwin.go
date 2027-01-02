@@ -243,9 +243,7 @@ func (d *Device) collect() error {
 		n++
 	}
 	if n > 0 {
-		if err := d.readTimes(d.flying[n-1].ticket.value); err != nil {
-			return d.fail(err)
-		}
+		d.readTimes(d.flying[n-1].ticket.value)
 	}
 	for _, f := range d.flying[:n] {
 		f.recycle()
@@ -253,8 +251,14 @@ func (d *Device) collect() error {
 	left := copy(d.flying, d.flying[n:])
 	clear(d.flying[left:])
 	d.flying = d.flying[:left]
-	if left > 0 && time.Since(d.flying[0].sent) > d.lim.frame {
+	if left == 0 {
+		return nil
+	}
+	switch first := d.flying[0]; {
+	case time.Since(first.sent) > d.lim.frame:
 		return d.fail(d.slow())
+	case time.Since(first.sent) > d.lim.taken && !first.ticket.has():
+		return d.fail(fmt.Errorf("the driver didn't take a frame over in %v", d.lim.taken))
 	}
 	return nil
 }

@@ -72,6 +72,7 @@ field PCMFormat.BitsPerSample int
 field PCMFormat.Float bool
 field PCMFormat.Signed bool  (experimental)
 type Packet struct
+field Packet.Additional []byte  (experimental)
 field Packet.DTS int64
 field Packet.Data []byte
 field Packet.Discard bool

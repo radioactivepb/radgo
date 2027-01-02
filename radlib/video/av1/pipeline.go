@@ -2,10 +2,10 @@ package av1
 
 import "git.radon.win/radon/radgo/radlib/video/internal/codec"
 
-// With more than one thread, several frames are in work at once: while one
-// is rebuilt and filtered, the next is read. Reading needs only what the
-// first step gives of the frames before; the second step waits for the
-// pictures it refers to.
+// With more than one thread, several frames are in work at once, in both steps.
+// Reading needs only what the first step gives of the frames before, see
+// readState. The second step waits for the rows of the pictures
+// that it refers to, see waitRow.
 
 // maxWork is the number of frames and outputs in work at once.
 const maxWork = 6
@@ -24,9 +24,9 @@ func (d *Decoder) working(done <-chan struct{}) {
 // reference is a reference frame of a frame in work.
 type reference struct {
 	upscaledWidth, frameWidth, frameHeight int
+	xScale, yScale                         int  // see refDims
 	usable                                 bool // by blocks
 	frame                                  *decoded
-	pic                                    *picture // of frame, once it is decoded
 }
 
 // findReferences sets the reference frames of the new frame t.
@@ -46,72 +46,63 @@ func (d *Decoder) findReferences(t *frameState) {
 			upscaledWidth: s.upscaledWidth, frameWidth: s.frameWidth, frameHeight: s.frameHeight,
 			usable: 2*h.frameWidth >= s.upscaledWidth && 2*h.frameHeight >= s.frameHeight &&
 				h.frameWidth <= 16*s.upscaledWidth && h.frameHeight <= 16*s.frameHeight,
-			frame: s.frame,
+			frame:  s.frame,
+			xScale: refScale(s.upscaledWidth, h.frameWidth), yScale: refScale(s.frameHeight, h.frameHeight),
 		}
 	}
 }
 
-// waitReferences waits until the reference frames are decoded.
-func (t *frameState) waitReferences() {
-	for i := range t.refs {
-		r := &t.refs[i]
-		if r.frame == nil || r.pic != nil {
-			continue
-		}
-		if r.pic = r.frame.wait(); r.pic == nil {
-			t.d.failf("a reference frame could not be decoded")
-		}
+// waitRow waits until a plane of the frame is final down to row y, or to its
+// end, and returns the picture.
+func (f *decoded) waitRow(y, subY int) *picture {
+	// A band ends 8 luma rows before a multiple of 64.
+	bands := min(((y+1)<<subY+7)>>6+1, f.lastBand)
+	if !f.job.Reached(&f.bands, bands) {
+		panic(decodeError{errReference})
 	}
+	return f.pic
 }
 
-// finish runs the filters over the rebuilt frame.
+var errReference = invalid("a reference frame could not be decoded")
+
+// finish does what is left when all bands are filtered.
 func (t *frameState) finish() {
-	if t.fh.loopFilterLevel[0] != 0 || t.fh.loopFilterLevel[1] != 0 {
-		t.loopFilterFrame()
+	if t.fh.useSuperres {
+		t.superres()
+		t.result.pic = t.frame
+		t.job.Raise(&t.result.bands, t.filters.bands)
 	}
-	t.result.pic = t.postFilter()
-	t.frame = nil
 }
 
 // end gives the memory of t back. Its result is decoded, or has failed.
 func (t *frameState) end() {
 	d, result := t.d, t.result
-	if t.frame != nil {
+	if result.pic != t.frame {
 		d.recycle(t.frame)
-		t.frame = nil
 	}
-	if result.pic == nil {
-		if result.err = t.job.Failure(); result.err == nil {
-			result.err = codec.ErrStopped
-		}
-	}
+	t.frame = nil
+	result.err = t.job.Failure()
 	for i := range t.refs {
 		if f := t.refs[i].frame; f != nil {
 			d.release(f)
 		}
 	}
 	t.refs = [totalRefsPerFrame]reference{}
-	t.result, t.queue, t.job = nil, nil, nil
+	t.result, t.queue, t.job, t.read, t.primary = nil, nil, nil, nil, nil
 	give(&d.pools, &d.pools.frames, t)
 	close(result.done)
 	d.release(result)
 }
 
-// dropFrame gives up the current frame, if there is one.
+// dropFrame gives up the current frame, if there is one that isn't complete.
 func (d *Decoder) dropFrame() {
 	t := d.cur
 	if t == nil {
 		return
 	}
-	d.cur = nil
-	if !t.started {
-		t.end()
-		return
-	}
-	done := t.result.done
+	d.cur, d.tiles = nil, nil
 	t.job.Stop(codec.ErrStopped)
-	close(t.queue)
-	<-done
+	t.end()
 }
 
 // settle waits for everything that is in work and returns what the first

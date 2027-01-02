@@ -947,6 +947,7 @@ func TestUIAPatternsOf(t *testing.T) {
 		// Busy hides the value only of a progress bar (indeterminate), as
 		// on AT-SPI and macOS (#335).
 		{Node{Role: RoleSlider, Value: &Value{Min: 0, Max: 10, Step: 1, Now: 3}, States: Busy}, setOf(uiRangeValue)},
+		{Node{Role: RoleSlider, Value: &Value{Max: 10, Now: 3, Text: "0:03 / 0:10"}}, setOf(uiRangeValue, uiValue)},
 		{Node{Role: RoleSpinButton, Value: &Value{}, States: Busy}, setOf(uiRangeValue)},
 		{Node{Role: RoleSplitPane, Value: &Value{}, States: Busy}, setOf(uiRangeValue)},
 		{Node{Role: RoleTextField, Text: &Text{}}, setOf(uiValue, uiText)},
@@ -1395,5 +1396,27 @@ func TestUIATerminalOutput(t *testing.T) {
 	time.Sleep(3 * terminalHold)
 	if got := r.notesOf(0); len(got) > 0 {
 		t.Errorf("after Close: %q", got)
+	}
+}
+
+func TestUIAQuietValue(t *testing.T) {
+	r := newRig(t)
+	slider := &Node{ID: 2, Role: RoleSlider, Name: "Position", Value: &Value{Max: 10, Now: 1}}
+	tree := &Tree{Root: 1, Nodes: map[uint64]*Node{1: {ID: 1, Role: RoleWindow, Name: "App", Children: []uint64{2}}, 2: slider}}
+	r.ad.Update(1, tree)
+	r.flush()
+	r.element(r.root(rigHWND), 2) // a client has seen it
+	for _, c := range []struct {
+		now    float64
+		quiet  bool
+		events int
+	}{{2, true, 0}, {3, false, 1}} {
+		r.u.props = nil
+		tree = change(tree, func(n Node) Node { n.Value = &Value{Max: 10, Now: c.now, Quiet: c.quiet}; return n }, 2)
+		r.ad.Update(1, tree)
+		r.flush()
+		if len(r.u.props) != c.events {
+			t.Errorf("quiet %v: property events %q, want %d", c.quiet, r.u.props, c.events)
+		}
 	}
 }

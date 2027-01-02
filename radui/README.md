@@ -37,7 +37,8 @@ under Known gaps. Intel Macs are compiled and vetted only.
 Windows is **supported**: it is tested on GitHub's Windows
 machines and on Windows 11 PCs; [Windows](#windows) lists the parts
 that are not.
-Looking for how to do something? The [cookbook](../docs/cookbook.md) maps
+New to RadUI? [The tour](../docs/tour/README.md) builds a small app in nine
+short steps. Looking for how to do something? The [cookbook](../docs/cookbook.md) maps
 tasks to packages and examples; [docs/apps.md](../docs/apps.md) says how to
 lay out an app.
 
@@ -71,7 +72,7 @@ the rest.
 
 | Area | Packages | Start here when |
 |---|---|---|
-| Widgets | `widget`, `widget/icon`, `widget/syntax`, `widget/spellcheck`, `widget/lspedit`, `widget/pdfexport`, `widget/print`, `widget/tray`, `widget/terminal`, `widget/terminal/keymap`, `widget/chart`, `widget/updateprompt`, `widget/emojipicker`, `widget/inspect`, `widget/dock`, `widget/videoview`, `widget/playerview`, `widget/effectview`, `widget/widgettest` | you are writing an application window: forms, lists, editors, dialogs. Read the `widget` package doc (its Threading and Zero values sections first), then run `go run ./examples/widgets`. [docs/mvvm.md](docs/mvvm.md) shows how to structure a screen as model, view-model and view. |
+| Widgets | `widget`, `widget/icon`, `widget/syntax`, `widget/spellcheck`, `widget/lspedit`, `widget/pdfexport`, `widget/print`, `widget/tray`, `widget/terminal`, `widget/terminal/keymap`, `widget/chart`, `widget/updateprompt`, `widget/emojipicker`, `widget/inspect`, `widget/dock`, `widget/videoview`, `widget/playerview`, `widget/effectview`, `widget/widgettest` | you are writing an application window: forms, lists, editors, dialogs. Read the `widget` package doc (its Threading and Zero values sections first), then run `go run ./examples/gallery`, which shows every widget with its code. [docs/mvvm.md](docs/mvvm.md) shows how to structure a screen as model, view-model and view. |
 | Windows and input | `window` | you draw everything yourself (a canvas, a game, a terminal) and want a native window, input events and a framebuffer. |
 | Drawing | `gfx`, `gfx/pdfcanvas` | you need 2D graphics without a screen: images, PDFs, tests. |
 | Moving pictures | `gfx/effect` | small programs give each pixel its colour: music visualizers, animated backgrounds. `widget/effectview` shows them in a window; try `go run ./examples/visualizer`. |
@@ -391,7 +392,8 @@ list of commands (fuzzy matching, highlighted letters, shortcut labels;
 Up, Down, Page Up and Down, Home, End, Enter and Escape); `MenuBar.Commands`
 builds the commands from an app's menus.
 `Root.ShowFileDialog` shows the desktop's file dialog and calls back with
-the answer. `go run ./examples/widgets` is a gallery of every widget.
+the answer. `go run ./examples/gallery` shows every widget with the code that
+makes it, with switches for theme, size and direction.
 Widgets are not safe for concurrent use: change them on the goroutine
 that runs the loop (every callback runs there), and hand results from
 other goroutines back with `Root.Post`. Make widgets with their `New`
@@ -627,8 +629,8 @@ the size (a multiple of the body size) and style of each kind of text
 (`TypeBody`, `TypeCaption`, `TypeSmall`, `TypeLabel`, `TypeTitle`,
 `TypeCode`, `TypeH1` to `TypeH6`), `Theme.Font(role)` the face, and
 `Label.Role` picks one. Markdown headings, table headers, tooltips and
-status bars use it, so editing the scale restyles them. The gallery's
-Theme tab (`go run ./examples/widgets`) edits the tokens live and copies
+status bars use it, so editing the scale restyles them. The Theme tab of
+`go run ./examples/widgets` edits the tokens live and copies
 them as Go or TOML.
 
 Tokens also load from theme files: `gfx.Color` reads and writes CSS hex
@@ -851,7 +853,8 @@ watching, settings, a tray icon and a macOS bundle. See its README.
 
 
 ```
-go run ./examples/widgets              # widget gallery
+go run ./examples/gallery              # every widget, with its code
+go run ./examples/widgets              # the same widgets packed into tabs, for trying by hand
 go run ./examples/composer             # rich text chat composer
 go run ./examples/player film.mkv      # video player
 go run ./examples/visualizer song.flac # moving pictures for music

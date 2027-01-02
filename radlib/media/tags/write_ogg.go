@@ -2,11 +2,13 @@ package tags
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/ogg"
@@ -151,9 +153,10 @@ func oggPaginate(packets [][]byte, serial, seq uint32, last byte) ([]byte, error
 }
 
 // ogg builds the header pages of an Ogg Vorbis, Opus or FLAC stream:
-// the comment header and the header packets after it, re-paged. It
-// returns the edits and, when the number of header pages changes, how
-// to renumber the stream's later pages.
+// the comment header and the header packets after it, re-paged, and what
+// an Ogg Skeleton stream says about them. It returns the edits and, when
+// the number of header pages changes, how to renumber the stream's later
+// pages.
 func (w *writer) ogg() ([]edit, *oggRenum, error) {
 	ol := w.lay.ogg
 	if ol == nil || len(ol.packets) < 2 || len(ol.packets) < ol.need || ol.need < 2 ||
@@ -339,6 +342,13 @@ func (w *writer) ogg() ([]edit, *oggRenum, error) {
 		}
 	}
 	edits = append(edits, edit{off: start, n: old, data: pages})
+	skel, err := w.skeleton(skeletonChange{start: start, end: end, shift: int64(len(pages)) - old,
+		serial: ol.serial, old: len(pk), count: len(packets)})
+	if err != nil {
+		return nil, nil, err
+	}
+	edits = append(edits, skel...)
+	slices.SortFunc(edits, func(a, b edit) int { return cmp.Compare(a.off, b.off) })
 	_, n := oggPaged(lens(packets))
 	var renum *oggRenum
 	if n != len(region) && lastFlags == 0 {

@@ -84,7 +84,7 @@ For the card to draw, Draw has to get the canvas of the window itself: in a widg
 
 ### Programs from others
 
-A program that a user has loaded from somewhere can't read memory or files, can't run on without an end, and nothing of its text gets to the driver, only what radgo has understood and written anew. Three things are left to the app. Such a program can still be heavy, and take power. A fault in a driver can have it stop the graphics card for a moment: after two times radgo draws that program with the processor until the app ends. And it can flash, which is dangerous for some people: let the user stop it easily.
+A program that a user has loaded from somewhere can't read memory or files, can't run on without an end, and nothing of its text gets to the driver, only what radgo has understood and written anew. Nor can it hold up the graphics card for long, whatever it asks for. Three things are left to the app. Such a program can still be heavy, and take power. A fault in a driver can have it stop the graphics card for a moment: after two or three times radgo draws that program with the processor until the app ends. And it can flash, which is dangerous for some people: let the user stop it easily.
 
 ### Status
 
@@ -217,7 +217,7 @@ effect: glow:2:15: there is no brightness
 func (e *Effect) Draw(c gfx.Canvas, dst gfx.Rect)
 ```
 
-Draw shows the effect in a rectangle. After a [Effect.Step](<#Effect.Step>) it draws the next frame first. On the canvas of a window with a gpu renderer the graphics card does that, elsewhere the processor: in fewer pixels than the rectangle has, if they would take too long, and scaled up. A program can be too much for the processor even then. The effect then stands still, and tries again every few seconds.
+Draw shows the effect in a rectangle. After a [Effect.Step](<#Effect.Step>) it draws the next frame first. On the canvas of a window with a gpu renderer the graphics card does that, elsewhere the processor: in fewer pixels than the rectangle has, if they would take too long, and scaled up. A program can be too much even then. The effect then stands still, and tries again every few seconds.
 
 An effect that is drawn in another window begins anew there.
 

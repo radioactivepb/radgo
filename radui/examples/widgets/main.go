@@ -1,4 +1,5 @@
-// Command widgets is a gallery of radui-go's widget toolkit.
+// Command widgets packs radui's widgets into tabs, for trying them by
+// hand. examples/gallery shows each one with its code.
 //
 // Flags:
 //

@@ -51,18 +51,6 @@ func one(term, delta, m int, weight *int32, s *[8]int32, v int32) int32 {
 	return out
 }
 
-// mono runs all passes over the samples of one channel.
-func (d *decoder) mono(buf []int32) {
-	for i := range d.terms {
-		p := &d.passes[i]
-		term, delta, weight := p.term, p.delta, p.weightA
-		for m, v := range buf {
-			buf[m] = one(term, delta, m, &weight, &p.samplesA, v)
-		}
-		p.weightA = weight
-	}
-}
-
 // pair runs one pass over frame m of two channels.
 func (p *decorr) pair(m int, l, r int32) (int32, int32) {
 	switch p.term {
@@ -163,18 +151,14 @@ func (d *decoder) decode(dst []int32, corrected bool) bool {
 			}
 			data[i] = v
 		}
+		for i := range d.terms {
+			d.passes[i].unpass(data, mono)
+		}
 		if mono {
-			d.mono(data)
 			for _, v := range data {
 				crc = crc*3 + uint32(v)
 			}
 		} else {
-			for i := range d.terms {
-				p := &d.passes[i]
-				for m := range frames {
-					data[2*m], data[2*m+1] = p.pair(m, data[2*m], data[2*m+1])
-				}
-			}
 			for i := 0; i < len(data); i += 2 {
 				l, r := data[i], data[i+1]
 				if flags&jointStereo != 0 {

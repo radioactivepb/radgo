@@ -108,24 +108,14 @@ func (s *symbolDecoder) symbol4(cdf *[5]uint16) int {
 	e := uint(s.extra) & 63
 	v := uint32(s.dif >> e)
 	c0, c1, c2 := uint32(cdf[0]), uint32(cdf[1]), uint32(cdf[2])
-	prev := s.rng
-	cur := (r*((1<<15-c0)>>ecProbShift))>>(7-ecProbShift) + 3*ecMinProb
-	sym := 0
-	if v < cur {
-		prev = cur
-		cur = (r*((1<<15-c1)>>ecProbShift))>>(7-ecProbShift) + 2*ecMinProb
-		sym = 1
-		if v < cur {
-			prev = cur
-			cur = (r*((1<<15-c2)>>ecProbShift))>>(7-ecProbShift) + ecMinProb
-			sym = 2
-			if v < cur {
-				prev = cur
-				cur = 0
-				sym = 3
-			}
-		}
-	}
+	// A level is hard to guess, so this has no branches: the lower bounds of the
+	// symbols are all computed, and v counts those above it.
+	k0 := (r*((1<<15-c0)>>ecProbShift))>>(7-ecProbShift) + 3*ecMinProb
+	k1 := (r*((1<<15-c1)>>ecProbShift))>>(7-ecProbShift) + 2*ecMinProb
+	k2 := (r*((1<<15-c2)>>ecProbShift))>>(7-ecProbShift) + ecMinProb
+	bounds := [8]uint32{s.rng, k0, k1, k2}
+	sym := int((v-k0)>>31 + (v-k1)>>31 + (v-k2)>>31)
+	prev, cur := bounds[sym&3], bounds[sym&3+1]
 	s.take(s.dif-uint64(cur)<<e, prev-cur)
 	if s.disableUpdate {
 		return sym
@@ -156,16 +146,14 @@ func (s *symbolDecoder) symbol4(cdf *[5]uint16) int {
 
 // bool is read_bool: a symbol with a fixed, never-updated 50% cdf.
 func (s *symbolDecoder) bool() int {
-	// cdf = {1<<14, 1<<15, 0}; only the first comparison matters.
+	// cdf = {1<<14, 1<<15, 0}; only the first comparison matters. Symbol 1,
+	// whose lower bound is 0, is as likely as 0, so this has no branches.
 	cur := ((s.rng>>8)*((1<<14)>>ecProbShift))>>(7-ecProbShift) + ecMinProb
 	e := uint(s.extra) & 63
-	if uint32(s.dif>>e) < cur {
-		// Symbol 1, whose lower bound is 0.
-		s.take(s.dif, cur)
-		return 1
-	}
-	s.take(s.dif-uint64(cur)<<e, s.rng-cur)
-	return 0
+	sym := (uint32(s.dif>>e) - cur) >> 31
+	zero := sym - 1 // all bits set for symbol 0
+	s.take(s.dif-uint64(cur&zero)<<e, cur^(cur^(s.rng-cur))&zero)
+	return int(sym)
 }
 
 // literal is read_literal(n).

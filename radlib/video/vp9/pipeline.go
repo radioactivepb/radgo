@@ -13,7 +13,7 @@ import (
 // frame can't be read before that is done, as its probabilities depend on
 // them. The second predicts and rebuilds the samples and filters them. With
 // more than one thread it is done on other goroutines, while the next frame
-// is read, and waits for the pictures that it refers to.
+// is read, and waits for the rows of the pictures that it refers to.
 
 // maxWork is the number of frames and outputs in work at once.
 const maxWork = 6
@@ -46,6 +46,7 @@ func (f *frame) findReferences() {
 		r := &f.refs[i]
 		*r = reference{
 			width: w, height: ht, frame: ref,
+			pic: ref.pic,
 			usable: 2*h.Width >= w && 2*h.Height >= ht && h.Width <= 16*w && h.Height <= 16*ht &&
 				ref.color.BitDepth == h.Color.BitDepth && ref.color.SubsamplingX == h.Color.SubsamplingX &&
 				ref.color.SubsamplingY == h.Color.SubsamplingY,
@@ -56,19 +57,6 @@ func (f *frame) findReferences() {
 }
 
 const refScaleShift = 14
-
-// waitReferences waits until the reference frames are decoded.
-func (f *frame) waitReferences() {
-	for i := range f.refs {
-		r := &f.refs[i]
-		if r.frame == nil || r.pic != nil {
-			continue
-		}
-		if r.pic = r.frame.wait(); r.pic == nil {
-			f.failf("a reference frame could not be decoded")
-		}
-	}
-}
 
 // tileColumn is a column of tiles: the data of each of them, from the top.
 type tileColumn struct {
@@ -95,6 +83,7 @@ func (f *frame) decodeTiles(packet []byte, p *hdr.Picture, probs *probTables, co
 	for _, t := range p.Tiles {
 		columns[t.Col].data = append(columns[t.Col].data, packet[t.Offset:t.Offset+t.Size])
 	}
+	f.prepareFilter(len(columns))
 	var mu sync.Mutex
 	read := func(c *tileColumn, each func(*sbRow)) {
 		t := take(&f.d.pools, &f.d.pools.readers)
@@ -112,7 +101,6 @@ func (f *frame) decodeTiles(packet []byte, p *hdr.Picture, probs *probTables, co
 		give(&f.d.pools, &f.d.pools.readers, t)
 	}
 	if f.threads == 1 {
-		f.waitReferences()
 		b := f.getBuilder()
 		for i := range columns {
 			read(&columns[i], func(r *sbRow) {
@@ -184,7 +172,6 @@ func (t *tileReader) readColumn(c *tileColumn, each func(*sbRow)) {
 // while the next frame is read.
 func (f *frame) rebuild() {
 	job := f.job
-	job.Run(f.waitReferences)
 	var workers sync.WaitGroup
 	for range f.threads {
 		workers.Add(1)
@@ -204,30 +191,14 @@ func (f *frame) rebuild() {
 		}()
 	}
 	workers.Wait()
-	if !job.Failed() {
-		job.Run(f.finish)
-	}
 	f.end()
-}
-
-// finish runs the loop filter over the rebuilt frame.
-func (f *frame) finish() {
-	if f.hdr.LoopFilter.Level != 0 {
-		f.loopFilter()
-	}
-	f.result.pic, f.pic = f.pic, nil
 }
 
 // end gives the memory of f back. Its result is decoded, or has failed.
 func (f *frame) end() {
 	d, result := f.d, f.result
-	if f.pic != nil {
-		d.recycle(f.pic)
-		f.pic = nil
-		if result.err = f.job.Failure(); result.err == nil {
-			result.err = codec.ErrStopped
-		}
-	}
+	f.pic = nil
+	result.err = f.job.Failure()
 	for i := range f.refs {
 		if r := f.refs[i].frame; r != nil {
 			d.release(r)

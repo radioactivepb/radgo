@@ -88,7 +88,10 @@ type (
 		TessellationShader  uint32
 		SampleRateShading   uint32
 		DualSrcBlend        uint32
-		_                   [47]uint32
+		_                   [15]uint32
+
+		OcclusionQueryPrecise uint32
+		_                     [31]uint32
 	}
 	physicalDeviceFeatures2 struct {
 		SType    uint32

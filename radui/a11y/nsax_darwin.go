@@ -1194,6 +1194,7 @@ type axProps struct {
 	hasRange                   bool
 	min, max                   float64
 	valueDesc                  string
+	quiet                      bool // the value moved by itself: don't say so
 	enabled, selected          bool
 	expandable, expanded       bool
 	level                      int // disclosure level of a tree item, -1 for none
@@ -1266,7 +1267,7 @@ func propsOf(n *Node, pb gfx.Rect) axProps {
 	if v := n.Value; v != nil {
 		p.valueKind, p.num = valNumber, v.Now
 		p.hasRange, p.min, p.max = true, v.Min, v.Max
-		p.valueDesc = v.Text
+		p.valueDesc, p.quiet = v.Text, v.Quiet
 	}
 	if t := n.Text; hasAXText(n) {
 		p.text = true
@@ -1486,7 +1487,7 @@ func applyProps(obj darwin.ID, old, p *axProps, hush bool) {
 	if selChanged && !hush {
 		post(obj, "AXSelectedTextChanged")
 	}
-	if valueChanged && !isNew && !hush {
+	if valueChanged && !isNew && !hush && !p.quiet {
 		post(obj, "AXValueChanged")
 	}
 	if !isNew && toggled(old, p) {

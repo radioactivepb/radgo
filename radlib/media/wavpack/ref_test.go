@@ -2,7 +2,9 @@ package wavpack_test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"math"
 	"math/rand/v2"
 	"os"
@@ -79,7 +81,8 @@ func signal(t *testing.T, path string, f audio.Format, frames int) {
 
 // TestReference compares with wvunpack on files that wavpack makes of every
 // mode, and on those of FFmpeg's encoder. RADLIB_WAVPACK_REF=1 enables it;
-// it needs the programs wavpack, wvunpack and ffmpeg.
+// it needs the programs wavpack, wvunpack and ffmpeg, and mkvmerge for the
+// same in Matroska.
 func TestReference(t *testing.T) {
 	if os.Getenv("RADLIB_WAVPACK_REF") == "" {
 		t.Skip("RADLIB_WAVPACK_REF not set")
@@ -166,6 +169,31 @@ func TestReference(t *testing.T) {
 				count++
 				if corr == "" {
 					break
+				}
+				// The same through a Matroska track, which holds the
+				// correction beside the packets. mkvmerge takes it from
+				// the .wvc file, and warns about the metadata blocks.
+				if c != "" {
+					mka := wv + ".mka"
+					out, _ := exec.Command("mkvmerge", "-q", "-o", mka, wv).CombinedOutput()
+					in, err := os.Open(mka)
+					if errors.Is(err, fs.ErrNotExist) {
+						t.Log(name, "no Matroska file:", strings.TrimSpace(string(out)))
+						continue
+					}
+					defer in.Close()
+					d, err := matroska.NewReader(in)
+					if err != nil {
+						t.Fatal(name, err)
+					}
+					track, err := wavpack.NewTrackReader(d, 0)
+					if err != nil {
+						t.Fatal(name, err)
+					}
+					if got, damage := raw(t, track); !bytes.Equal(got, want) || len(damage) != 0 || track.Lossy() {
+						t.Error(name, "in Matroska:", len(got), len(want), damage, track.Lossy())
+					}
+					count++
 				}
 			}
 		}

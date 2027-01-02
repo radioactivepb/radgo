@@ -149,7 +149,8 @@
 //
 // # Status
 //
-// Experimental: new in 0.3, checked against gopls and clangd only. The
-// API may change in a minor release. Folding, inlay hints, code lenses,
-// snippets, pulled diagnostics and symbols are new in 0.6.
+// Experimental: its API was read for the compatibility promise in 1.5, and
+// what had to change has changed. It stays Experimental until programs have
+// used that form for a release, as package lsp does. Tested with gopls 0.25
+// and clangd 18 on Linux, and with no other server.
 package lspedit

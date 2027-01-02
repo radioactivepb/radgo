@@ -24,6 +24,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media/avi"
 	"git.radon.win/radon/radgo/radlib/media/matroska"
 	"git.radon.win/radon/radgo/radlib/media/mp4"
+	"git.radon.win/radon/radgo/radlib/media/ogg"
 	"git.radon.win/radon/radgo/radlib/video"
 	"git.radon.win/radon/radgo/radlib/video/decode"
 )
@@ -65,6 +66,10 @@ var clips = []clip{
 	{name: "mpeg1.mkv", bits: 8, size: fixed(150, 98)},
 	{name: "mpeg4.mp4", bits: 8, size: fixed(150, 98)},
 	{name: "mpeg4.mkv", bits: 8, size: fixed(160, 96), lower: true},
+	{name: "theora.ogv", bits: 8, size: fixed(150, 98)},
+	{name: "theora.mkv", bits: 8, size: fixed(150, 98)},
+	{name: "mjpeg.mov", bits: 8, size: fixed(150, 98), color: media.ColorInfo{Matrix: 5, FullRange: true}},
+	{name: "mjpeg.avi", bits: 8, size: fixed(160, 96), color: media.ColorInfo{Matrix: 5, FullRange: true}},
 }
 
 // file is a clip read into memory.
@@ -83,10 +88,12 @@ func load(t testing.TB, c clip) *file {
 		t.Fatal(err)
 	}
 	var r media.Demuxer
-	if strings.HasSuffix(c.name, ".mp4") {
+	if strings.HasSuffix(c.name, ".mp4") || strings.HasSuffix(c.name, ".mov") {
 		r, err = mp4.NewReader(bytes.NewReader(data))
 	} else if strings.HasSuffix(c.name, ".avi") {
 		r, err = avi.NewReader(bytes.NewReader(data))
+	} else if strings.HasSuffix(c.name, ".ogv") {
+		r, err = ogg.NewReader(bytes.NewReader(data))
 	} else {
 		r, err = matroska.NewReader(bytes.NewReader(data))
 	}
@@ -221,8 +228,8 @@ func drain(t testing.TB, d *decode.Decoder, got func(*video.Frame)) {
 	}
 }
 
-// sum returns the MD5 of the samples of a 4:2:0 frame as ffmpeg's yuv420p and
-// yuv420p10le have them.
+// sum returns the MD5 of the samples of a frame as ffmpeg's yuv420p,
+// yuv420p10le, yuv422p and yuv444p have them.
 func sum(t testing.TB, f *video.Frame) string {
 	t.Helper()
 	if err := f.Load(); err != nil {
@@ -265,6 +272,12 @@ func sum(t testing.TB, f *video.Frame) string {
 	case video.I420, video.I420P10:
 		plane(1, 0, 1, cw, crows)
 		plane(2, 0, 1, cw, crows)
+	case video.I422:
+		plane(1, 0, 1, cw, rows)
+		plane(2, 0, 1, cw, rows)
+	case video.I444:
+		plane(1, 0, 1, w, rows)
+		plane(2, 0, 1, w, rows)
 	default:
 		t.Fatalf("a frame of %v", f.Format)
 	}

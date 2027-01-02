@@ -121,6 +121,9 @@ func TestRepeatMatchesPrinting(t *testing.T) {
 						p.write([]string{"ab漢cd\r\n", strings.Repeat(ch, r.Intn(2*cols)) + "\r\n", "\x1b[44m0123456789\x1b[m"}[r.Intn(3)])
 					}
 					p.write(setup)
+					if r.Intn(4) == 0 {
+						p.both("SetAmbiguousWide", func(s *Screen) { s.SetAmbiguousWide(true) })
+					}
 					p.write(fmt.Sprintf("\x1b[%d;%dH", 1+r.Intn(rows), 1+r.Intn(cols)))
 					p.write(ch)
 					p.write("\x1b[" + strconv.Itoa(repCount(r, cols, rows)) + "b")
@@ -165,6 +168,9 @@ func TestRepeatRandom(t *testing.T) {
 		}
 		if shell := ShellKind(r.Intn(3)); shell != ShellOther {
 			p.both(fmt.Sprintf("SetShell(%d)", shell), func(s *Screen) { s.SetShell(shell) })
+		}
+		if r.Intn(4) == 0 {
+			p.both("SetAmbiguousWide", func(s *Screen) { s.SetAmbiguousWide(true) })
 		}
 		for range 5 + r.Intn(40) {
 			switch r.Intn(12) {

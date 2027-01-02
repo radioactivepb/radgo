@@ -578,8 +578,16 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		}
 		return
 	}
-	if private == 0 && len(inter) == 1 && inter[0] == '$' && final == 'p' {
-		s.reportMode(p.get(0, 0), false) // DECRQM for ANSI modes
+	if private == 0 && len(inter) == 1 && inter[0] == '$' {
+		if final == 'p' {
+			s.reportMode(p.get(0, 0), false) // DECRQM for ANSI modes
+		} else if !s.rectangle(p, final) {
+			s.unknown()
+		}
+		return
+	}
+	if private == 0 && len(inter) == 1 && inter[0] == '*' && final == 'x' {
+		s.selectExtent(p.get(0, 0))
 		return
 	}
 	if private == 0 && len(inter) == 1 && inter[0] == ' ' {
@@ -720,16 +728,16 @@ func (s *Screen) csi(p *params, inter []byte, private byte, final byte) {
 		if s.lastRune != 0 {
 			s.repeat(min(p.get(0, 1), 65535))
 		}
-	case 'c': // DA: VT220 with ANSI colour and, if there are pictures, sixel graphics
+	case 'c': // DA: VT220 with ANSI colour, rectangles and, if there are pictures, sixel graphics
 		if p.get(0, 0) != 0 {
 			s.unknown()
 			return
 		}
 		if s.noPictures {
-			s.send("\x1b[?62;21;22c")
+			s.send("\x1b[?62;21;22;28c")
 			return
 		}
-		s.send("\x1b[?62;4;21;22c")
+		s.send("\x1b[?62;4;21;22;28c")
 	case 't': // window operations: size reports and the title stack
 		switch p.get(0, 0) {
 		case 22: // push the title (0 both, 2 the window title; 1 the icon name is ignored)
@@ -1287,9 +1295,17 @@ func (s *Screen) sgr(p *params) {
 		s.cur.style = Style{Attr: s.cur.style.Attr & AttrProtected}
 		return
 	}
-	st := &s.cur.style
+	if !s.changeStyle(&s.cur.style, p, 0) {
+		s.unknown()
+	}
+}
+
+// changeStyle changes st by the SGR codes in p from parameter from on, and
+// reports whether it knows any of them. from is 0 for SGR itself; in a
+// rectangle 0 leaves the colours alone.
+func (s *Screen) changeStyle(st *Style, p *params, from int) bool {
 	codes, other := 0, 0
-	for i := 0; i < p.n; i++ {
+	for i := from; i < p.n; i++ {
 		v := p.vals[i]
 		codes++
 		// Colon-separated sub-parameters belong to the code before them
@@ -1302,7 +1318,9 @@ func (s *Screen) sgr(p *params) {
 		sub := p.vals[i+1 : end]
 		switch v {
 		case 0:
-			*st = Style{Attr: st.Attr & AttrProtected} // DECSCA isn't SGR
+			if st.Attr &= AttrProtected; from == 0 { // DECSCA isn't SGR
+				*st = Style{Attr: st.Attr}
+			}
 		case 1:
 			st.Attr |= AttrBold
 		case 2:
@@ -1381,9 +1399,7 @@ func (s *Screen) sgr(p *params) {
 		}
 		i = end - 1
 	}
-	if other == codes {
-		s.unknown()
-	}
+	return other < codes
 }
 
 // extColor parses the arguments of SGR 38, 48 and 58 at index i. end is

@@ -16,6 +16,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/media/audio"
 	"git.radon.win/radon/radgo/radlib/media/audio/dsp"
+	"git.radon.win/radon/radgo/radlib/media/subtitle"
 	"git.radon.win/radon/radgo/radlib/sys/sound"
 	"git.radon.win/radon/radgo/radlib/video"
 	"git.radon.win/radon/radgo/radlib/video/decode"
@@ -121,10 +122,13 @@ type Player struct {
 	closer   io.Closer
 	tracks   []media.Track // of the file
 	texts    *texts
-	can      bool // seek
+	can      bool   // seek
+	stream   stream // the file, if it is one
+	live     bool   // and has no end that is known
 	chapters []media.Chapter
 	title    string
 	again    func() (media.Demuxer, error)
+	fonts    func() []subtitle.Font // once; nil without any
 	output   openOutput
 	decoder  openDecoder
 	devices  watchDevices
@@ -310,6 +314,7 @@ func (p *Player) start(d media.Demuxer) (*Player, error) {
 	if c, ok := d.(interface{ Duration() time.Duration }); ok {
 		p.duration = max(c.Duration(), 0)
 	}
+	p.attachedFonts(d)
 	p.subtitle = p.opt.Subtitle
 	if t := p.find(p.subtitle); p.subtitle != Off && (t == nil || t.Kind != media.KindSubtitle || p.texts.check(t.ID) != nil) {
 		p.subtitle = Off
@@ -322,8 +327,19 @@ func (p *Player) start(d media.Demuxer) (*Player, error) {
 	}
 	p.video = p.choose(media.KindVideo, p.opt.Video)
 	p.audio = p.choose(media.KindAudio, p.opt.Audio)
+	begin := time.Duration(0)
+	if s, ok := d.(stream); ok {
+		p.stream, p.live, begin = s, p.duration == 0, s.Begin()
+		p.clock.set(begin)
+	}
 	p.feed = p.newFeed(d)
-	p.build(true)
+	p.feed.captions = &capturing{
+		decode: func(pkt media.Packet) { p.captioned(p.texts.decode(pkt, byFeed)) },
+		moved:  func() { p.texts.restart(byFeed) },
+		turned: p.texts.turn,
+		ended:  func() { p.captioned(p.texts.flush(byFeed)) },
+	}
+	p.build(true, begin)
 	if p.screen == nil && p.voice == nil {
 		p.feed.close()
 		err := errors.Join(p.videoErr, p.audioErr)
@@ -338,7 +354,7 @@ func (p *Player) start(d media.Demuxer) (*Player, error) {
 	if l := p.lane(media.KindAudio); l != nil && l.moved {
 		p.seek = &seekTo{}
 	}
-	p.seeking = &seekTo{}
+	p.seeking = &seekTo{t: begin}
 	go p.control()
 	go p.tell()
 	return p, nil
@@ -372,7 +388,7 @@ func (p *Player) newFeed(d media.Demuxer) *feed {
 		f.ahead = p.opt.ReadAhead
 	}
 	for _, t := range p.tracks {
-		if t.Kind == media.KindSubtitle {
+		if t.Kind == media.KindSubtitle && !p.texts.isSource(t.ID) {
 			f.texts = append(f.texts, t.ID)
 		}
 	}
@@ -443,8 +459,8 @@ func (p *Player) lane(k media.Kind) *lane {
 }
 
 // build opens the tracks that are wanted. first says that the file is at its
-// start; otherwise a seek has to follow.
-func (p *Player) build(first bool) {
+// start; otherwise a seek has to follow. at is where it is going to play.
+func (p *Player) build(first bool, at time.Duration) {
 	p.mu.Lock()
 	video, sound, speed := p.find(p.video), p.find(p.audio), p.speed
 	split := p.split && p.second == nil
@@ -466,8 +482,12 @@ func (p *Player) build(first bool) {
 		decoding = &decode.Options{KeepOnCard: true}
 	}
 	var goals [2]*goal
-	const start = -time.Hour // before all packets
+	start := -time.Hour // before all packets
+	if p.stream != nil {
+		start = at // where a sound begins doesn't matter there
+	}
 	var vl, al *lane
+	p.texts.watch(video)
 	if video != nil {
 		dec, err := p.decoder(*video, decoding)
 		if err != nil {
@@ -476,9 +496,9 @@ func (p *Player) build(first bool) {
 			vl = p.feed.add(*video)
 			goals[0] = &goal{l: vl, t: start}
 			s = newScreen(*video, vl, p.clock, dec)
-			s.reopen = func() (frameDecoder, error) { return p.decoder(*video, decoding) }
+			s.reopen = func(t media.Track) (frameDecoder, error) { return p.decoder(t, decoding) }
 			s.changed, s.restart = p.poke, p.reseek
-			s.half = p.opt.HalfRate
+			s.half, s.target = p.opt.HalfRate, at
 		}
 	}
 	af := p.feed
@@ -513,7 +533,15 @@ func (p *Player) build(first bool) {
 	}
 	if sound != nil {
 		al.seek = func(t time.Duration) error { return af.seek(&goal{l: al, t: t}) }
-		dec, err := openSoundTrack(al, *sound)
+		var dec audio.Decoder
+		var tu *turn
+		var err error
+		if p.stream != nil {
+			tu, err = newTurn(al, at)
+			dec = tu
+		} else {
+			dec, err = openSoundTrack(al, *sound)
+		}
 		if err == nil {
 			end := noPicture
 			if s != nil {
@@ -525,6 +553,14 @@ func (p *Player) build(first bool) {
 			}
 			if s != nil && err == nil {
 				v.line.drift = drift{lane: al, rate: v.rate}
+			}
+			if tu != nil && err == nil {
+				v.line.start, v.line.pos = 0, tu.pos
+				v.stamps.reset(tu.pos)
+				tu.turned = func() { // it has gone by the file's time
+					v.line.drift.reset()
+					v.line.drift.based = false
+				}
 			}
 		}
 		if err != nil {
@@ -640,8 +676,9 @@ func (p *Player) control() {
 			if p.seek == nil {
 				p.seek = &seekTo{t: at}
 			}
+			at = p.seek.t
 			p.mu.Unlock()
-			p.build(false)
+			p.build(false, p.within(at))
 			continue
 		}
 		if to != nil {
@@ -666,7 +703,7 @@ func (p *Player) control() {
 func (p *Player) place(to *seekTo) {
 	p.pause()
 	s, v := p.screen, p.voice
-	t := max(to.t, 0)
+	t := p.within(to.t)
 	p.halt()
 	if s != nil {
 		s.work.Lock()
@@ -749,6 +786,13 @@ func (p *Player) settle() time.Duration {
 	s, v := p.screen, p.voice
 	ready := s == nil || s.isReady()
 	here := p.clock.now() // before mu is taken: the clock's lock comes first
+	behind := time.Duration(0)
+	if p.live {
+		// After a long pause the server doesn't have what comes next.
+		if from, _ := p.stream.Window(); here+p.feed.ahead+lag < from {
+			behind = from
+		}
+	}
 	p.mu.Lock()
 	play := p.play
 	if p.seek != nil {
@@ -758,6 +802,11 @@ func (p *Player) settle() time.Duration {
 	arrived := ready && p.seeking != nil
 	if ready {
 		p.seeking = nil
+	}
+	if play && behind > 0 && ready {
+		p.seek = &seekTo{t: behind}
+		p.mu.Unlock()
+		return 0
 	}
 	if play && p.resync && ready {
 		p.seek = &seekTo{t: here}
@@ -864,8 +913,15 @@ func (p *Player) settle() time.Duration {
 		}
 	}
 	p.status(Playing, false, nil)
+	if p.live && (wait < 0 || wait > lag) {
+		wait = lag // to see whether it falls behind
+	}
 	return wait
 }
+
+// lag is how far what was read of a live stream may be behind what the server
+// still has, for what is under way.
+const lag = 5 * time.Second
 
 // trim drops what the output has read of the next Player, which isn't to be
 // heard any more.
@@ -1111,13 +1167,35 @@ func (p *Player) jump(to seekTo) error {
 	if !p.can {
 		return ErrNotSeekable
 	}
-	to.t = max(to.t, 0)
+	to.t = p.within(to.t)
 	if p.duration > 0 {
 		to.t = min(to.t, p.duration)
 	}
 	p.seek = &to
 	p.poke()
 	return nil
+}
+
+// within returns the moment nearest to t that can be played. It may be called
+// with mu held.
+func (p *Player) within(t time.Duration) time.Duration {
+	if p.live {
+		from, to := p.stream.Window()
+		t = max(min(t, to), from)
+	}
+	return max(t, 0)
+}
+
+// Window returns from when to when Seek can go: the whole file, or what the
+// server of a live stream has, which moves on with time. Both are 0 while that
+// isn't known, and for a live stream that can't seek.
+//
+// Experimental: new in 1.5.
+func (p *Player) Window() (from, to time.Duration) {
+	if p.live {
+		return p.stream.Window()
+	}
+	return 0, p.Duration()
 }
 
 // Buffered returns up to which moment the file has been read ahead, or 0 if
@@ -1451,6 +1529,8 @@ func (p *Player) Rotation() int {
 	if p.screen == nil {
 		return 0
 	}
+	p.screen.mu.Lock()
+	defer p.screen.mu.Unlock()
 	return ((p.screen.track.Rotation+45)/90%4 + 4) % 4 * 90
 }
 

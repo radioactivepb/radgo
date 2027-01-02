@@ -3,8 +3,9 @@ package shade
 // What the graphics card's versions of an effect have in common.
 //
 // All numbers that come from outside are in one block of rows of four 32 bit
-// numbers. Row 0 has the width and the height of the picture as floats. Each
-// uniform begins a row, and each column of a matrix. A bool is 0 or not 0.
+// numbers. Row 0 has the width and the height of the picture as floats, and a
+// pixel's ration of work as an int (see ration.go). Each uniform begins a row,
+// and each column of a matrix. A bool is 0 or not 0.
 //
 // The textures and their samplers are numbered in the order of [Program]
 // Uniforms, from 0 on.
@@ -29,9 +30,10 @@ func (p *Program) rows() (at map[*Var]int, n int) {
 }
 
 // Block returns the numbers for the graphics card's versions, for a picture of
-// w by h pixels. It appends them to b.
+// w by h pixels. It appends them to b. [Limit] changes the ration, which is
+// [Enough].
 func (p *Program) Block(b []uint32, s *Set, w, h int) []uint32 {
-	b = append(b, bits(float32(w)), bits(float32(h)), 0, 0)
+	b = append(b, bits(float32(w)), bits(float32(h)), Enough, 0)
 	for _, in := range p.Inputs {
 		if in.Type.Kind == kSampler || in.Name == "gl_FragCoord" {
 			continue

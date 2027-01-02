@@ -15,9 +15,9 @@ view := videoview.New(p)
 p.Play()
 ```
 
-A View asks the player (radlib/media/player) for the picture that belongs to the moment, at the pace of the display, and draws it where the graphics card can turn it into colours and scale it, if the window has a renderer of gfx/gpu (window.Options.Renderer). Without one the processor does that, which at 60 large pictures a second can keep a whole core busy. Nothing runs while the player is paused or the View can't be seen. While it plays the screen stays on.
+A View asks the player (radlib/media/player) for the picture that belongs to the moment, at the pace of the display, and draws it where the graphics card can turn it into colours and scale it, if the window has a renderer of gfx/gpu (window.Options.Renderer). Without one the processor does that: for 60 pictures of 1080p a second it takes about a quarter of a core, and for HDR video up to a whole core. Nothing runs while the player is paused or the View can't be seen. While it plays the screen stays on.
 
-Subtitles of the player show over the picture, in the theme's font.
+Subtitles of the player show over the picture, in the theme's font. Those of ASS scripts look as the script says: package media/subtitle/ass draws them.
 
 The View has no controls. Put them over it or below it, and have OnPointer tell when to show them.
 
@@ -80,9 +80,11 @@ func main() {
 
 - [type PictureSubtitler](<#PictureSubtitler>)
 - [type Source](<#Source>)
+- [type StyledSubtitler](<#StyledSubtitler>)
 - [type Subtitler](<#Subtitler>)
 - [type View](<#View>)
   - [func New(src Source) \*View](<#New>)
+  - [func (v \*View) Access(c \*widget.AccessContext)](<#View.Access>)
   - [func (v \*View) Attached()](<#View.Attached>)
   - [func (v \*View) Detached()](<#View.Detached>)
   - [func (v \*View) Event(e widget.Event) bool](<#View.Event>)
@@ -126,6 +128,24 @@ type Source interface {
 }
 ```
 
+<a name="StyledSubtitler"></a>
+## type StyledSubtitler
+
+StyledSubtitler is implemented by a Source whose subtitles can come from an ASS script, as those of a \*player.Player can. The View draws them with all of their styling. Without these methods it does that too, from Cues, but may be a picture late and lacks the fonts.
+
+Experimental: new in 1.5.
+
+```go
+type StyledSubtitler interface {
+    Subtitler
+    // CuesAt returns the subtitles of a moment near to now.
+    CuesAt(t time.Duration) []subtitle.Cue
+    // SubtitleFonts returns the fonts that come with the subtitles. It is
+    // called once, on a goroutine of its own, and may wait.
+    SubtitleFonts() []subtitle.Font
+}
+```
+
 <a name="Subtitler"></a>
 ## type Subtitler
 
@@ -144,7 +164,7 @@ type Subtitler interface {
 
 View shows the pictures of a Source. Its natural size is that of the picture in logical pixels, shrunk to the space it is given.
 
-Its accessible name is Base.Label. Set it to say what the video is.
+Its accessible name is Base.Label. Set it to say what the video is, and screen readers find a picture with that name.
 
 ```go
 type View struct {
@@ -162,7 +182,7 @@ type View struct {
     AllowSleep bool
 
     // TextScale makes subtitles larger or smaller; 0 is the same as 1. Those
-    // that are pictures keep their size.
+    // that are pictures keep their size, and so do the signs of an ASS script.
     TextScale float64
     // TextBottom is how much of the View's lower edge subtitles keep free,
     // for controls that lie there.
@@ -186,6 +206,15 @@ func New(src Source) *View
 ```
 
 New returns a View of src, which may be nil.
+
+<a name="View.Access"></a>
+### func (\*View) Access
+
+```go
+func (v *View) Access(c *widget.AccessContext)
+```
+
+Access implements widget.Accessible.
 
 <a name="View.Attached"></a>
 ### func (\*View) Attached

@@ -24,6 +24,7 @@ Stable: inside the compatibility promise (API.md, "Stability and experimental pa
   - [func NewReader(r io.Reader) (\*Reader, error)](<#NewReader>)
   - [func NewReaderOptions(r io.Reader, opt \*ReaderOptions) (\*Reader, error)](<#NewReaderOptions>)
   - [func (rd \*Reader) Chapters() []media.Chapter](<#Reader.Chapters>)
+  - [func (rd \*Reader) Duration() time.Duration](<#Reader.Duration>)
   - [func (rd \*Reader) ReadPacket() (media.Packet, error)](<#Reader.ReadPacket>)
   - [func (rd \*Reader) Seek(track int, t time.Duration) error](<#Reader.Seek>)
   - [func (rd \*Reader) Tracks() []media.Track](<#Reader.Tracks>)
@@ -199,6 +200,17 @@ Chapters returns the file's chapters, ordered by their start: those of a chapter
 
 Experimental: new in 1.3.
 
+<a name="Reader.Duration"></a>
+### func (\*Reader) Duration
+
+```go
+func (rd *Reader) Duration() time.Duration
+```
+
+Duration returns how long the movie plays: to where the last of its tracks ends, with the time that an edit list delays a track by. 0 means that the file does not say.
+
+Experimental: new in 1.5.
+
 <a name="Reader.ReadPacket"></a>
 ### func (\*Reader) ReadPacket
 
@@ -224,7 +236,7 @@ Seek moves to the last sync sample at or before t on the given track (0: the fir
 func (rd *Reader) Tracks() []media.Track
 ```
 
-Tracks returns the tracks, in moov order. Timestamps are in each track's media timescale. For audio, CodecDelay holds the edit list's start offset (encoder priming) in samples and timestamps are not shifted; for video the edit list's offset is subtracted, so the first shown frame is at time 0.
+Tracks returns the tracks, in moov order. Timestamps are in each track's media timescale. For audio, CodecDelay holds the edit list's start offset (encoder priming) in samples and timestamps are not shifted by it; for video the edit list's offset is subtracted, so the first shown frame is at time 0. A track that the edit list starts late, with empty edits, has that time added to its timestamps. Track.Duration is the length of what the track holds, without that time.
 
 <a name="ReaderOptions"></a>
 ## type ReaderOptions

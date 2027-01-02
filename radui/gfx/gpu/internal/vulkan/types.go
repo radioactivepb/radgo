@@ -88,7 +88,10 @@ type (
 		TessellationShader  uint32
 		SampleRateShading   uint32
 		DualSrcBlend        uint32
-		_                   [47]uint32
+		_                   [15]uint32
+
+		OcclusionQueryPrecise uint32
+		_                     [31]uint32
 	}
 	physicalDeviceFeatures2 struct {
 		SType    uint32
@@ -595,6 +598,18 @@ type (
 		PNext                  ptr
 		DrmFormatModifierCount uint32
 		PDrmFormatModifiers    ptr
+	}
+	imageDrmFormatModifierExplicitCreateInfoEXT struct {
+		SType                       uint32
+		PNext                       ptr
+		DrmFormatModifier           uint64
+		DrmFormatModifierPlaneCount uint32
+		PPlaneLayouts               ptr
+	}
+	memoryFdPropertiesKHR struct {
+		SType          uint32
+		PNext          ptr
+		MemoryTypeBits uint32
 	}
 	drmFormatModifierPropertiesListEXT struct {
 		SType                        uint32

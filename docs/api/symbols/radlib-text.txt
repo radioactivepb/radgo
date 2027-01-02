@@ -5,8 +5,8 @@
 const Clusters Model
 const MaxSequence = 4096
 const Runes Model
-func Cut(s string, cells int, m Model) []string  (experimental)
 func Isolate(pieces iter.Seq[string]) iter.Seq[string]
+func Rows(s string, cells int, m Model) []string
 func Strip(s string) string
 func Truncate(s string, cells int, tail string, m Model) string
 func Width(s string, m Model) int
@@ -1121,7 +1121,7 @@ field Options.OnResume func()  (experimental)
 field Options.PointerShapeKnown func(name string) bool
 field Options.Scrollback int
 field Options.TermName string
-field Options.TextSizing bool  (experimental)
+field Options.TextSizing bool
 field Options.Version string
 type PlaceholderView struct
 field PlaceholderView.Col int
@@ -1131,7 +1131,7 @@ field PlaceholderView.PR int
 type Placement struct
 field Placement.Col int
 field Placement.Cols int
-func (p *Placement) Compare(q *Placement) int  (experimental)
+func (p *Placement) Compare(q *Placement) int
 field Placement.H int
 field Placement.ID uint32
 field Placement.Image *Image
@@ -1175,7 +1175,7 @@ func (s *Screen) ClusterText(r rune) string
 func (s *Screen) ColorOverrides() (*ColorOverrides, uint64)
 func (s *Screen) Cursor() (x, y int)
 func (s *Screen) Dirty(y int) bool
-func (s *Screen) DroppedImageBytes() int64  (experimental)
+func (s *Screen) DroppedImageBytes() int64
 func (s *Screen) Find(m *Matcher, from Pos, dir int) (Match, bool)
 func (s *Screen) FindIn(m *Matcher, a, b int64, buf []Match) []Match
 func (s *Screen) FinishResize() bool  (experimental)
@@ -1206,6 +1206,7 @@ func (s *Screen) Resize(cols, rows int, track ...*Pos)
 func (s *Screen) ResizeAtRedraw(cols, rows int, track ...*Pos)  (experimental)
 func (s *Screen) ResizePending() bool  (experimental)
 func (s *Screen) Resume()  (experimental)
+func (s *Screen) SetAmbiguousWide(on bool)  (experimental)
 func (s *Screen) SetCellPixels(w, h int)
 func (s *Screen) SetClearKeeps(on bool)
 func (s *Screen) SetClipboardHandler(f func(ClipboardRequest))
@@ -1224,7 +1225,7 @@ func (s *Screen) SettleRedraw()  (experimental)
 func (s *Screen) ShellChanged()  (experimental)
 func (s *Screen) Shifted() int
 func (s *Screen) Size() (int, int)
-func (s *Screen) SizedText(c Cell) (SizedText, bool)  (experimental)
+func (s *Screen) SizedText(c Cell) (SizedText, bool)
 func (s *Screen) SyncHold(now time.Time) time.Duration
 func (s *Screen) TakeBell() bool
 func (s *Screen) TakeCommandEvents() []CommandEvent
@@ -1244,17 +1245,17 @@ func (s *Screen) WordAt(p Pos) (Pos, Pos)
 func (s *Screen) WorkingDir() (host, path string, ok bool)
 func (s *Screen) Write(p []byte) (int, error)
 type ShellKind uint8  (experimental)
-type SizeAlign uint8  (experimental)
-type SizedText struct  (experimental)
-field SizedText.Col int  (experimental)
-field SizedText.Den int  (experimental)
-field SizedText.HAlign SizeAlign  (experimental)
-field SizedText.Num int  (experimental)
-field SizedText.Row int  (experimental)
-field SizedText.Scale int  (experimental)
-field SizedText.Text string  (experimental)
-field SizedText.VAlign SizeAlign  (experimental)
-field SizedText.Width int  (experimental)
+type SizeAlign uint8
+type SizedText struct
+field SizedText.Col int
+field SizedText.Den int
+field SizedText.HAlign SizeAlign
+field SizedText.Num int
+field SizedText.Row int
+field SizedText.Scale int
+field SizedText.Text string
+field SizedText.VAlign SizeAlign
+field SizedText.Width int
 type Style struct
 field Style.Attr Attr
 field Style.BG Color
@@ -1462,7 +1463,7 @@ func KeyForRuneShifted(r rune) (Code, bool)
 func USKey(code Code, m Mods) Key
 func USRune(key Code) rune
 type Code uint32
-func (c Code) Main() Code  (experimental)
+func (c Code) Main() Code
 func (c Code) Nav() Code
 type Decoder struct
 func (d *Decoder) EndPaste(emit func(Input))

@@ -19,6 +19,7 @@ type texture struct {
 	target              bool
 	shared              bool // see NewShared
 	lent                bool // see Planes
+	dmaBuf              bool // it is lent by another driver
 	image, view, memory uint64
 
 	// Guarded by d.mu.
@@ -64,7 +65,8 @@ func (t *texture) Free() {
 type dead struct {
 	serial                      uint64
 	image, view, buffer, memory uint64
-	pipeline, queries           uint64
+	pipeline                    uint64
+	queries                     [2]uint64
 }
 
 // NewTexture makes a texture.
@@ -174,8 +176,10 @@ func (d *Device) destroy(b *chelper.Batch, x dead) {
 	if x.pipeline != 0 {
 		b.Call(d.dv.DestroyPipeline, d.dev, x.pipeline, 0)
 	}
-	if x.queries != 0 {
-		b.Call(d.dv.DestroyQueryPool, d.dev, x.queries, 0)
+	for _, q := range x.queries {
+		if q != 0 {
+			b.Call(d.dv.DestroyQueryPool, d.dev, q, 0)
+		}
 	}
 	if x.memory != 0 {
 		b.Call(d.dv.FreeMemory, d.dev, x.memory, 0)

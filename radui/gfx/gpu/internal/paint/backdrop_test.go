@@ -5,11 +5,13 @@ import (
 	"testing"
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/hangtest"
 )
 
 // What SaveBackdrop kept is there in the next frames, until one doesn't use
 // it.
 func TestBackdrop(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestBackdrop(t) })()
 	d := open(t)
 	p := New(d, 1<<20)
 	defer p.Close()

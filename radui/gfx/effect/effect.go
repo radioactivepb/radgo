@@ -344,9 +344,10 @@ func (e *Effect) Release() {
 // Draw shows the effect in a rectangle. After a [Effect.Step] it draws the next
 // frame first. On the canvas of a window with a gpu renderer the graphics card
 // does that, elsewhere the processor: in fewer pixels than the rectangle has,
-// if they would take too long, and scaled up. A program can be too much for the
-// processor even then. The effect then stands still, and tries again every few
-// seconds.
+// if they would take too long, and scaled up. A program can be too much even
+// then. The effect then stands still, and tries again every few seconds.
+// If only some pixels are too much for the graphics card, those stay as they
+// were.
 //
 // An effect that is drawn in another window begins anew there.
 func (e *Effect) Draw(c gfx.Canvas, dst gfx.Rect) {

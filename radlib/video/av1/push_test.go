@@ -2,9 +2,14 @@ package av1
 
 import (
 	"bytes"
+	"errors"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"git.radon.win/radon/radgo/radlib/video/internal/codec"
 )
 
 // temporalUnits cuts a stream at its temporal delimiters.
@@ -85,6 +90,71 @@ func TestPush(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestPushDamaged: after damaged data, which several frames that are read at the
+// same time may need, Push and Drain end with errors of the stream, and the
+// decoder goes on with the next key frame.
+func TestPushDamaged(t *testing.T) {
+	files, _ := filepath.Glob("testdata/*.obu")
+	r := rand.New(rand.NewPCG(1, 2))
+	failed := 0
+	for _, name := range files {
+		data, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		units := temporalUnits(data)
+		d := Decoder{}
+		play := func(units [][]byte) (planes []byte, errs []error) {
+			take := func(fs []*Frame, err error) {
+				if err != nil {
+					errs = append(errs, err)
+				}
+				for _, f := range fs {
+					for _, p := range f.Planes {
+						planes = append(planes, p...)
+					}
+					f.Release()
+				}
+			}
+			for _, u := range units {
+				take(d.Push(u, 0))
+			}
+			for len(d.outputs) > 0 {
+				take(d.Drain())
+			}
+			return planes, errs
+		}
+		want, errs := play(units)
+		if errs != nil {
+			t.Fatal(name, errs)
+		}
+		for i := range 3 {
+			d.Threads = 2 + i
+			damaged := make([][]byte, len(units))
+			for i, u := range units {
+				damaged[i] = bytes.Clone(u)
+				if at := len(u)/2 + r.IntN(len(u)/2+1); r.IntN(3) == 0 && at < len(u) {
+					damaged[i][at] ^= byte(1 + r.IntN(255))
+				}
+			}
+			_, errs := play(damaged)
+			for _, err := range errs {
+				if strings.Contains(err.Error(), "internal error") || errors.Is(err, codec.ErrStopped) {
+					t.Fatalf("%s: %v", name, err)
+				}
+			}
+			failed += len(errs)
+			if got, errs := play(units); errs != nil || !bytes.Equal(got, want) {
+				t.Fatalf("%s: the frames after damaged ones differ, or fail: %v", name, errs)
+			}
+		}
+	}
+	if failed == 0 {
+		t.Error("no damage was noticed")
+	}
+	t.Log(failed, "errors")
 }
 
 // TestPushFailing: the frames that a damaged packet shows don't stay in memory

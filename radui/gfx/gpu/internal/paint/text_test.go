@@ -9,6 +9,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/hangtest"
 	"git.radon.win/radon/radgo/radui/internal/testfont"
 	"git.radon.win/radon/radgo/radui/text"
 )
@@ -157,6 +158,7 @@ func glyphsOf(seed int) []*gfx.Mask {
 // Masks look as on a Surface, from the atlas and past it, LCD ones in
 // colour.
 func TestText(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestText(t) })()
 	const w, h = 160, 120
 	d := open(t)
 	if !d.Info().DualSource {
@@ -186,6 +188,7 @@ func TestText(t *testing.T) {
 
 // LCD text is in colour only where it can be, and LCDText says where.
 func TestLCDText(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestLCDText(t) })()
 	d := open(t)
 	p := New(d, 1<<26)
 	defer p.Close()
@@ -244,6 +247,7 @@ func (d oneSource) Info() device.Info {
 }
 
 func TestLCDWithoutDualSource(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestLCDWithoutDualSource(t) })()
 	p := New(&noRead{oneSource{open(t).(*noRead).Device}, t}, 1<<26)
 	defer p.Close()
 	c := newCanvas(t, p, 4, 1)
@@ -303,6 +307,7 @@ func TestOneDraw(t *testing.T) {
 // A mask that is drawn once stays off the atlas, and one that changes is
 // drawn as it is.
 func TestMaskChanges(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestMaskChanges(t) })()
 	d := open(t)
 	p := New(d, 1<<26)
 	defer p.Close()
@@ -346,6 +351,7 @@ func TestMaskChanges(t *testing.T) {
 // When the pages are full, those that no open frame uses are emptied, and
 // what doesn't fit is drawn without them.
 func TestAtlasFull(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestAtlasFull(t) })()
 	const w, h = 160, 120
 	d := open(t)
 	p := New(d, 1<<26)
@@ -390,6 +396,7 @@ func TestAtlasFull(t *testing.T) {
 // Canvases that are drawn at once share the atlases, whichever of the
 // frames is sent off first, or never.
 func TestAtlasShared(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestAtlasShared(t) })()
 	d := open(t)
 	p := New(d, 1<<26)
 	p.side = 32 // little room, so that pages are emptied
@@ -448,6 +455,7 @@ func TestAtlasShared(t *testing.T) {
 
 // A frame that failed leaves nothing in the atlas that isn't there.
 func TestAtlasFailed(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestAtlasFailed(t) })()
 	d := open(t)
 	p := New(d, 1<<26)
 	defer p.Close()
@@ -478,6 +486,7 @@ func TestAtlasFailed(t *testing.T) {
 // Small pictures share pages, and are copied, scaled and tiled from them as
 // a Surface does it.
 func TestColourAtlas(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestColourAtlas(t) })()
 	const w, h = 200, 150
 	d := open(t)
 	p := New(d, 1<<20)
@@ -547,6 +556,7 @@ func (s *scarce) Read(t device.Texture, r image.Rectangle, pix []byte, stride in
 // Without memory for pages text is drawn as before, and Close frees what
 // there is.
 func TestAtlasScarce(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestAtlasScarce(t) })()
 	d := &scarce{Device: open(t).(*noRead).Device, most: 1} // the canvas
 	p := New(&noRead{d, t}, 1<<30)
 	c := newCanvas(t, p, 40, 20)
@@ -582,6 +592,7 @@ func TestAtlasScarce(t *testing.T) {
 
 // A page of the atlas never takes the place of a texture that a frame needs.
 func TestAtlasStarve(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestAtlasStarve(t) })()
 	m := font(1, false)[0]
 	big := gfx.NewSurface(150, 150) // too large for a page
 	cover(big, gfx.RGB(1, 2, 3))
@@ -641,6 +652,7 @@ func (x greyText) DrawMask(m *gfx.Mask, px, py int, paint gfx.Paint) {
 // Text of a text.Renderer looks as on a Surface: in colour straight on what
 // is opaque, else in grey.
 func TestRenderer(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestRenderer(t) })()
 	fonts, err := testfont.Fonts()
 	if err != nil {
 		t.Fatal(err)
@@ -706,6 +718,7 @@ func TestRenderer(t *testing.T) {
 // Glyphs on several pages, and a row of text with the backgrounds of its
 // cells, are one draw. Only LCD text brings in its shader.
 func TestRows(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestRows(t) })()
 	d := open(t)
 	p := New(d, 1<<26)
 	p.side = 64 // several pages
@@ -746,6 +759,7 @@ func TestRows(t *testing.T) {
 
 // Solid colours look the same to the byte with LCD text's shader.
 func TestSolidWithLCD(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestSolidWithLCD(t) })()
 	d := open(t)
 	p := New(d, 1<<26)
 	defer p.Close()
@@ -791,6 +805,7 @@ func TestSolidWithLCD(t *testing.T) {
 
 // A frame can have more draws than the software driver takes at once.
 func TestManyDraws(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestManyDraws(t) })()
 	d := open(t)
 	p := New(d, 1<<26)
 	defer p.Close()
@@ -815,6 +830,7 @@ func TestManyDraws(t *testing.T) {
 
 // Masks that are drawn in every frame don't keep every page for ever.
 func TestAtlasStuck(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestAtlasStuck(t) })()
 	d := open(t)
 	p := New(d, 1<<26)
 	p.side = 256
@@ -879,6 +895,7 @@ func TestAtlasStuck(t *testing.T) {
 
 // Many masks that are new in one frame are remembered to the next.
 func TestAtlasSeen(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestAtlasSeen(t) })()
 	d := open(t)
 	p := New(d, 1<<26)
 	defer p.Close()
@@ -907,6 +924,7 @@ func TestAtlasSeen(t *testing.T) {
 // A small picture goes on a page when it is seen again. One that changes in
 // every frame leaves nothing behind.
 func TestPictureSeenAgain(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestPictureSeenAgain(t) })()
 	d := &scarce{Device: open(t).(*noRead).Device, most: 100}
 	p := New(&noRead{d, t}, 1<<26)
 	defer p.Close()

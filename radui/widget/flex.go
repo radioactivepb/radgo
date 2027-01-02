@@ -529,6 +529,19 @@ func (p *Padding) Arrange() {
 	}
 }
 
+// Centered returns a widget that shows w at its own size in the middle
+// of the room it is given: a sign-in form in a window, a button on an
+// empty page. It takes the free space of a Row or Column (Grow is 1),
+// and it sets w's AlignSelf to AlignCenter.
+//
+// Experimental: new in 1.5, may change in a minor release.
+func Centered(w Widget) *Stack {
+	w.WidgetBase().AlignSelf = AlignCenter
+	s := NewStack(w)
+	s.Grow = 1
+	return s
+}
+
 // Stack shows its children on top of each other, each filling it (or
 // aligned, for children with AlignSelf set). The zero Stack is usable.
 type Stack struct{ Base }

@@ -20,6 +20,7 @@ package media
 
 import (
 	"errors"
+	"fmt"
 	"math/bits"
 	"time"
 
@@ -75,6 +76,10 @@ const (
 	CodecWebVTT = "webvtt"
 	CodecText   = "text" // plain UTF-8 subtitles (S_TEXT/UTF8, tx3g)
 	CodecASS    = "ass"  // ASS and SSA subtitles
+	// CodecTTML is TTML subtitles in MP4: each packet is a document.
+	//
+	// Experimental: new in 1.5.
+	CodecTTML = "stpp"
 	// CodecPGS and CodecVobSub are subtitles of pictures, those of Blu-ray
 	// discs and of DVDs; media/subtitle's PictureDecoder reads them.
 	CodecPGS    = "pgs"
@@ -86,6 +91,21 @@ const (
 	//
 	// Experimental: new in 1.4.
 	CodecDVBSub = "dvb_subtitle"
+	// CodecTeletext is the teletext of European television, whose subtitle
+	// pages media/subtitle's TeletextDecoder reads. A packet is the data of
+	// one PES packet; CodecPrivate is the page, as the teletext descriptor
+	// has it: the type times 8 plus the magazine, then the page number.
+	//
+	// Experimental: new in 1.5.
+	CodecTeletext = "dvb_teletext"
+	// CodecCEA608 and CodecCEA708 are closed captions in a track of their
+	// own, as MP4 and QuickTime files have them; media/subtitle's
+	// CaptionDecoder reads them, and the captions inside MPEG-2, H.264 and
+	// H.265 video.
+	//
+	// Experimental: new in 1.5.
+	CodecCEA608 = "eia_608"
+	CodecCEA708 = "eia_708"
 	// CodecMPEG1 and CodecMPEG2 are MPEG-1 and MPEG-2 video. A packet is a
 	// picture with its start codes and the headers that come before it;
 	// Key marks an I picture. CodecPrivate is the sequence header where the
@@ -99,6 +119,13 @@ const (
 	//
 	// Experimental: new in 1.4.
 	CodecMPEG4 = "mpeg4"
+	// CodecMJPEG is Motion JPEG. A packet is a JPEG image, or the two of an
+	// interlaced frame's fields; those of QuickTime's format B have no
+	// markers. CodecPrivate is the two bytes of QuickTime's fiel box where the
+	// container has them: the fields of a frame, and their order.
+	//
+	// Experimental: new in 1.5.
+	CodecMJPEG = "mjpeg"
 )
 
 // PCMFormat describes uncompressed samples.
@@ -197,6 +224,13 @@ type Packet struct {
 	//
 	// Experimental: new in 1.3.
 	Padding time.Duration
+	// Additional is what the container keeps beside Data for the same
+	// time: Matroska's BlockAdditional with the ID 1, which holds the
+	// correction of hybrid WavPack sound and the transparency of VP8 and
+	// VP9 video. It is nil when there is none.
+	//
+	// Experimental: new in 1.5.
+	Additional []byte
 }
 
 // Chapter is a titled part of a recording.
@@ -208,6 +242,17 @@ type Chapter struct {
 	Language   string // of the title, as Track.Language
 }
 
+// Attachment is a file inside a video file, such as a font for its subtitles
+// or a cover.
+//
+// Experimental: new in 1.5.
+type Attachment struct {
+	Name        string
+	MediaType   string // such as "font/ttf"; files often have older names
+	Description string
+	Size        int64
+}
+
 // Demuxer is implemented by the container readers.
 type Demuxer interface {
 	// Tracks returns the file's tracks. Do not change the slice.
@@ -215,6 +260,33 @@ type Demuxer interface {
 	// ReadPacket returns the next packet in file order, or io.EOF.
 	ReadPacket() (Packet, error)
 }
+
+// FormatChange is the error with which the ReadPacket of some demuxers, such as
+// media/dash's Reader, says that a track goes on in another format: with another
+// codec, setup, size or sample rate. It is no fault. The next ReadPacket returns
+// the packet that comes then, and Tracks has the new format; the track's ID and
+// its Timescale stay. A program that knows FormatChange opens a new decoder; for
+// others the error matches ErrUnsupported.
+//
+// Experimental: new in 1.5.
+type FormatChange struct {
+	Track Track
+}
+
+// Error says what the track goes on with.
+func (e *FormatChange) Error() string {
+	return fmt.Sprintf("media: track %d goes on in another format, %s", e.Track.ID, e.Track.Codec)
+}
+
+// Unwrap returns ErrUnsupported.
+func (e *FormatChange) Unwrap() error { return ErrUnsupported }
+
+// ErrInterrupted is the error of a ReadPacket that was waiting for more of a
+// stream when a program called its demuxer's Interrupt, as media/dash's Reader
+// has. Nothing is lost: the next ReadPacket waits again.
+//
+// Experimental: new in 1.5.
+var ErrInterrupted = errors.New("media: interrupted")
 
 // Seeker is implemented by demuxers that can seek. Seek moves to the last
 // key frame at or before t on the given track (or the first video track,

@@ -5,7 +5,7 @@ this page is checked by `go test ./internal/docscheck`. Examples that open a
 window are compiled by tests but need a display to run.
 
 One line per package: [RadLib](../radlib/docs/PACKAGES.md), [RadUI](../radui/docs/PACKAGES.md).
-Building an app: [apps.md](apps.md). Missing a piece: [library-first.md](library-first.md).
+New to RadUI: take [the tour](tour/README.md). Building an app: [apps.md](apps.md). Missing a piece: [library-first.md](library-first.md).
 
 ## Windows and screens
 
@@ -22,7 +22,19 @@ Building an app: [apps.md](apps.md). Missing a piece: [library-first.md](library
 | Toast, snackbar, in-app message | [widget](../radui/widget) | `Root.ShowToast`, `Toast` | [ExampleRoot_ShowToast](../radui/widget/example_test.go) |
 | Dialog, message box, confirm, alert, prompt | [widget](../radui/widget) | `NewDialog`, `Root.Confirm`, `Root.Alert`, `Root.Prompt` | [ExampleRoot_ShowDialogWindow](../radui/widget/dialogwindow_example_test.go) |
 | Background work, async, goroutine, progress, cancel, spinner | [widget](../radui/widget) | `Root.Go`, `Root.Post`, `NewTaskView` | [ExampleRoot_Go](../radui/widget/task_example_test.go) |
-| Markdown view, rich documents | [widget](../radui/widget) | `NewMarkdownView` | [ExampleNewMarkdownView](../radui/widget/example_test.go) |
+| Markdown view, rich documents, pinch to zoom the text (`Zoomable`) | [widget](../radui/widget) | `NewMarkdownView` | [ExampleNewMarkdownView](../radui/widget/example_test.go) |
+| Draw your own shapes, canvas, custom drawing | [widget](../radui/widget) | `NewDrawing`, `Painter` | [ExampleNewDrawing](../radui/widget/drawing_example_test.go) |
+| Tabs at the bottom or at a side, side tabs | [widget](../radui/widget) | `NewTabs`, `Tabs.Side` | [ExampleTabs_side](../radui/widget/containers_example_test.go) |
+| Type a date, date entry, birthday, expiry | [widget](../radui/widget) | `NewDateField`, `DateField.Calendar` | [ExampleNewDateField](../radui/widget/containers_example_test.go) |
+| Card, titled box, panel that follows dark mode | [widget](../radui/widget) | `NewCard` | [ExampleNewCard](../radui/widget/containers_example_test.go) |
+| Document tabs with pages and a + button | [widget](../radui/widget) | `NewDocTabs`, `TabBar.OnNew` | [ExampleNewDocTabs](../radui/widget/containers_example_test.go) |
+| Windows inside a window, MDI, palettes | [widget](../radui/widget) | `NewDesk`, `Desk.Open`, `InnerWindow` | [ExampleNewDesk](../radui/widget/containers_example_test.go) |
+| Percent on a progress bar, download progress | [widget](../radui/widget) | `NewProgressBar`, `ProgressBar.ShowPercent` | [ExampleProgressBar_percent](../radui/widget/containers_example_test.go) |
+| Vertical slider, volume fader, equalizer bands | [widget](../radui/widget) | `NewSlider`, `Slider` | [ExampleSlider_vertical](../radui/widget/example_test.go) |
+| Centre a widget in the window | [widget](../radui/widget) | `Centered` | [ExampleCentered](../radui/widget/example_test.go) |
+| Animation that repeats, loops, pulses or goes back | [widget](../radui/widget) | `Root.TweenRepeat`, `Repeat` | [ExampleRoot_TweenRepeat](../radui/widget/example_test.go) |
+| Data binding, show a number as text, two-way field | [widget](../radui/widget) | `Bind`, `NewValue` | [ExampleBind_number](../radui/widget/example_test.go) |
+| Toolbar and menu icons | [widget/icon](../radui/widget/icon) | `Lookup`, `Names`, `Save` | [ExampleLookup](../radui/widget/icon/example_test.go) |
 | Charts, graphs, plot, sparkline, gauge | [widget/chart](../radui/widget/chart) | `NewLineChart`, `NewBarChart`, `NewSeries` | [ExampleLineChart](../radui/widget/chart/example_test.go) |
 | Code editor with several cursors, column selection | [widget](../radui/widget) | `NewCodeEditor`, `CodeEditor.SelectAllMatches`, `CodeEditor.SelectColumns` | [ExampleCodeEditor_SelectAllMatches](../radui/widget/codecursors_example_test.go) |
 | Unsaved changes, saved mark, dirty flag | [widget](../radui/widget) | `CodeEditor.MarkSaved`, `CodeEditor.Modified`, `CodeEditor.WatchModified` | [ExampleCodeEditor_MarkSaved](../radui/widget/codemarks_example_test.go) |
@@ -77,10 +89,16 @@ Building an app: [apps.md](apps.md). Missing a piece: [library-first.md](library
 | Task | Package | Names | Example |
 | --- | --- | --- | --- |
 | Play a video, movie player | [widget/playerview](../radui/widget/playerview) | `New` | [Example](../radui/widget/playerview/example_test.go) |
+| Play a video from a web address, HLS or MPEG-DASH | [media/player/remote](../radlib/media/player/remote) | `Open` | [Example](../radlib/media/player/remote/example_test.go) |
 | Video picture with your own controls | [widget/videoview](../radui/widget/videoview) | `New` | [Example](../radui/widget/videoview/example_test.go) |
+| ASS subtitles with their styling: karaoke, signs, fansubs | [media/subtitle/ass](../radlib/media/subtitle/ass) | `New`, `Renderer.Render`, `View` | [Example](../radlib/media/subtitle/ass/example_test.go) |
+| Closed captions (CEA-608, CEA-708) and teletext subtitles of TV | [media/subtitle](../radlib/media/subtitle) | `NewCaptionDecoder`, `NewTeletextDecoder` | [ExampleCaptionDecoder](../radlib/media/subtitle/example_test.go) |
 | Play a sound, audio output, beep | [sys/sound](../radlib/sys/sound) | `Play`, `Open` | [ExamplePlay](../radlib/sys/sound/example_test.go) |
+| Decode Speex speech, play a .spx file | [media/speex](../radlib/media/speex) | `NewReader`, `NewTrackReader` | [Example](../radlib/media/speex/example_test.go) |
+| Decode WavPack, play a .wv file | [media/wavpack](../radlib/media/wavpack) | `NewReader`, `Options.Correction` | [Example](../radlib/media/wavpack/example_test.go) |
 | Play sound on a HomePod, AirPlay speaker | [net/airplay](../radlib/net/airplay) | `Browse`, `NewSender`, `Sender.Connect` | [Example](../radlib/net/airplay/example_test.go) |
 | Send another program's sound to an AirPlay speaker | [net/airplay](../radlib/net/airplay) | `Options.Live`, `Sender.Write`, `SampleRate` | [ExampleSender_Write](../radlib/net/airplay/example_test.go) |
+| Play films from a media server (NAS, MiniDLNA), or on a TV | [net/dlna](../radlib/net/dlna) | `Find`, `Server.Browse`, `Renderer.Load` | [Example](../radlib/net/dlna/example_test.go) |
 | Record the sound of one program, capture | [sys/sound](../radlib/sys/sound) | `CaptureProgram`, `CaptureOptions` | [ExampleCaptureProgram](../radlib/sys/sound/example_test.go) |
 | Interlaced video, TV and DVD recordings, deinterlace | [video](../radlib/video) | `Frame.Split`, `Frame.Interlaced` | [ExampleFrame_Split](../radlib/video/example_test.go) |
 

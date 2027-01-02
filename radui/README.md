@@ -37,7 +37,8 @@ under Known gaps. Intel Macs are compiled and vetted only.
 Windows is **supported**: it is tested on GitHub's Windows
 machines and on Windows 11 PCs; [Windows](#windows) lists the parts
 that are not.
-Looking for how to do something? The [cookbook](../docs/cookbook.md) maps
+New to RadUI? [The tour](../docs/tour/README.md) builds a small app in nine
+short steps. Looking for how to do something? The [cookbook](../docs/cookbook.md) maps
 tasks to packages and examples; [docs/apps.md](../docs/apps.md) says how to
 lay out an app.
 
@@ -71,7 +72,7 @@ the rest.
 
 | Area | Packages | Start here when |
 |---|---|---|
-| Widgets | `widget`, `widget/icon`, `widget/syntax`, `widget/spellcheck`, `widget/lspedit`, `widget/pdfexport`, `widget/print`, `widget/tray`, `widget/terminal`, `widget/terminal/keymap`, `widget/chart`, `widget/updateprompt`, `widget/emojipicker`, `widget/inspect`, `widget/dock`, `widget/videoview`, `widget/playerview`, `widget/effectview`, `widget/widgettest` | you are writing an application window: forms, lists, editors, dialogs. Read the `widget` package doc (its Threading and Zero values sections first), then run `go run ./examples/widgets`. [docs/mvvm.md](docs/mvvm.md) shows how to structure a screen as model, view-model and view. |
+| Widgets | `widget`, `widget/icon`, `widget/syntax`, `widget/spellcheck`, `widget/lspedit`, `widget/pdfexport`, `widget/print`, `widget/tray`, `widget/terminal`, `widget/terminal/keymap`, `widget/chart`, `widget/updateprompt`, `widget/emojipicker`, `widget/inspect`, `widget/dock`, `widget/videoview`, `widget/playerview`, `widget/effectview`, `widget/widgettest` | you are writing an application window: forms, lists, editors, dialogs. Read the `widget` package doc (its Threading and Zero values sections first), then run `go run ./examples/gallery`, which shows every widget with its code. [docs/mvvm.md](docs/mvvm.md) shows how to structure a screen as model, view-model and view. |
 | Windows and input | `window` | you draw everything yourself (a canvas, a game, a terminal) and want a native window, input events and a framebuffer. |
 | Drawing | `gfx`, `gfx/pdfcanvas` | you need 2D graphics without a screen: images, PDFs, tests. |
 | Moving pictures | `gfx/effect` | small programs give each pixel its colour: music visualizers, animated backgrounds. `widget/effectview` shows them in a window; try `go run ./examples/visualizer`. |
@@ -109,7 +110,7 @@ short quick start; `go doc` on it is the reference.
 
 ## Packages
 
-**Stable and experimental.** The Experimental packages are `platform/darwin`, `platform/wayland/staging`, `gfx/effect`, `widget/videoview` and `widget/playerview` (new in 1.3), `widget/effectview` and `gfx/gpu/gpuhelper` (new in 1.4) and, all new in 0.3, `widget/chart`, `widget/dock`, `widget/emojipicker`, `widget/inspect`, `widget/lspedit`, `widget/print`, `widget/terminal`, `widget/terminal/keymap` (new in 0.7), `widget/tray` and `widget/updateprompt`: they are outside the compatibility promise. Experimental packages may change in any release and graduate one at a time in a minor release (see [API.md](../API.md), "Stability and experimental packages"). Every other package is **Stable**: from 1.0.0 it changes only in compatible ways until the next breaking release. "Experimental" for a platform in the table below means its behaviour there is unverified, not that the API may change.
+**Stable and experimental.** The Experimental packages are `platform/darwin`, `platform/wayland/staging`, `gfx/effect`, `widget/videoview` and `widget/playerview` (new in 1.3), `widget/effectview` and `gfx/gpu/gpuhelper` (new in 1.4) and, all new in 0.3, `widget/chart`, `widget/dock`, `widget/emojipicker`, `widget/inspect`, `widget/lspedit`, `widget/print`, `widget/terminal` and `widget/updateprompt`: they are outside the compatibility promise. Experimental packages may change in any release and graduate one at a time in a minor release (see [API.md](../API.md), "Stability and experimental packages"). Every other package is **Stable**: from 1.0.0 (`widget/terminal/keymap` and `widget/tray` from 1.5.0) it changes only in compatible ways until the next breaking release. "Experimental" for a platform in the table below means its behaviour there is unverified, not that the API may change.
 
 | Package | Status | What it is |
 |---|---|---|
@@ -124,10 +125,10 @@ short quick start; `go doc` on it is the reference.
 | `widget/spellcheck` | Working | Spell checking for `TextArea` and `RichEditor` (a `TextStyler`): wavy underlines from Hunspell dictionaries via `radlib/text/spell`, a context menu with fixes and "Add to Dictionary", URLs skipped, an `Ignore` hook for code. |
 | `widget/syntax` | Working | Syntax highlighting for `TextArea` and `CodeEditor` (a `TextStyler`) and for `MarkdownView` code blocks, from TextMate grammars and VS Code themes via `radlib/text/highlight` (16 bundled languages). |
 | `widget/lspedit` | **Experimental.** New in 0.3 | Language-server features for `CodeEditor` over `radlib/net/lsp`: diagnostics as gutter marks and wavy underlines, colours from semantic tokens, completion with imports and snippets, hover text, signature help, go to definition, find references, rename, formatting and quick fixes; from 0.6 also pulled diagnostics, folding, symbols of the file, and inlay hints and code lenses for an app that turns them on. A `Workspace` runs one server for many editors and restarts it after a crash. Checked against gopls. |
-| `widget/tray` | Experimental | Opt-in tray glue over `radlib/sys/tray` and `sys/notify`: a tray icon whose menu shows `MenuItem`s and `Action`s and follows their state, callbacks and notification clicks on the UI goroutine, the macOS tray polling done for you, and `NewBadge`: a count, progress bar and urgent flag on the app's dock, task bar or launcher icon over `sys/launcher` (Unity LauncherEntry on Linux, tested on a private bus; on Windows and macOS run by test and not looked at). |
+| `widget/tray` | Working | Opt-in tray glue over `radlib/sys/tray` and `sys/notify`: a tray icon whose menu shows `MenuItem`s and `Action`s and follows their state, callbacks and notification clicks on the UI goroutine, the macOS tray polling done for you, and `NewBadge`: a count, progress bar and urgent flag on the app's dock, task bar or launcher icon over `sys/launcher` (Unity LauncherEntry on Linux, tested on a private bus; on Windows and macOS run by test and not looked at). |
 | `widget/terminal` | Experimental | Terminal widgets over `radlib/text/vt`: `View`, an interactive terminal on a `sys/pty` program or any stream (keys through `vt/keys`, mouse reports, IME, bracketed paste, OSC 52 set only through a callback), and `Output`, a read-only view of ANSI-coloured output (build logs, commands run without a pty) that follows new output with a scroll lock, takes writes from any goroutine with a bounded queue, and has selection, copy, OSC 8 links and FindBar search. Checked with headless tests and a real pty on Linux, on GitHub's Windows and macOS machines, and by hand on Windows 11 and macOS (0.3). |
-| `widget/terminal/keymap` | Experimental | New in 0.7: `window`'s key events as the keys and modifiers of `radlib/text/vt/keys`, for terminals that take their keys from a window themselves |
-| `widget/videoview` | Experimental | New in 1.3: `View` shows the picture of a `radlib/media/player` Player, or pictures that the app makes, at the pace of the display, with the player's subtitles over it. |
+| `widget/terminal/keymap` | Working | New in 0.7: `window`'s key events as the keys and modifiers of `radlib/text/vt/keys`, for terminals that take their keys from a window themselves |
+| `widget/videoview` | Experimental | New in 1.3: `View` shows the picture of a `radlib/media/player` Player, or pictures that the app makes, at the pace of the display, with the player's subtitles over it, those of ASS scripts with all of their styling. |
 | `widget/playerview` | Experimental | New in 1.3: `PlayerView` is a whole video player, `widget/videoview` with controls over the picture: seek bar with chapters, play, volume, subtitles, speed, sound track, full screen, and keys for all of it. They fade away while a video plays. Checked with headless tests and an X11 window; no real machine yet. |
 | `widget/effectview` | Experimental | New in 1.4: `View` shows an effect of `gfx/effect` at the pace of the display. It rests while it can't be seen, and stands still when the user wants less motion. |
 | `widget/chart` | Experimental | Charts for dashboards and monitors, drawn with the Painter: `LineChart` (lines or areas over a numeric or time axis, crosshair tooltip, keyboard stepping, live scrolling with `Axis.Span`, "Copy data"), `BarChart` (grouped or stacked, vertical or horizontal, thinned category labels), `Sparkline`, `Gauge` (dial or ring with threshold levels and words, read as a progress bar) and `Donut` (up to 8 slices, the rest folded into "Other"), over `Series`, a bounded buffer of points that several charts can show at once. Ticks fall on round numbers or calendar steps, labelled in the Root's locale (`intl/number`, `intl/datetime`); light and dark `Palette`. Checked with headless and golden tests only. |
@@ -350,6 +351,10 @@ err := widget.RunApp(ctx, &widget.AppOptions{
 })
 ```
 
+A window's content reaches its edges, so that toolbars, lists and
+editors sit flush; give the rest room with `WithPadding`, as above, or
+wrap a widget in `widget.Padded(widget.Pad(16), w)`.
+
 `widget.MustTheme(widget.Dark)` is `NewTheme` for apps that cannot run
 without the system UI font: it panics with the error instead.
 
@@ -387,7 +392,8 @@ list of commands (fuzzy matching, highlighted letters, shortcut labels;
 Up, Down, Page Up and Down, Home, End, Enter and Escape); `MenuBar.Commands`
 builds the commands from an app's menus.
 `Root.ShowFileDialog` shows the desktop's file dialog and calls back with
-the answer. `go run ./examples/widgets` is a gallery of every widget.
+the answer. `go run ./examples/gallery` shows every widget with the code that
+makes it, with switches for theme, size and direction.
 Widgets are not safe for concurrent use: change them on the goroutine
 that runs the loop (every callback runs there), and hand results from
 other goroutines back with `Root.Post`. Make widgets with their `New`
@@ -413,6 +419,12 @@ cal.PaintDay = func(p *widget.Painter, cell gfx.Rect, day time.Time, s widget.Da
 	}
 }
 ```
+
+`DateField` is a date that is typed as well, in the locale's order of
+numbers, with the same calendar behind a button. `Card` is a titled box,
+`DocTabs` a tab bar that holds its pages and opens more with "+",
+`Tabs.Side` puts tabs under or beside their pages, and a `Desk` holds
+windows inside a window, to move, resize and maximize.
 
 `ColorPicker` edits a colour with a saturation and brightness square,
 hue and opacity sliders, a field that takes any CSS colour, and optional
@@ -617,8 +629,8 @@ the size (a multiple of the body size) and style of each kind of text
 (`TypeBody`, `TypeCaption`, `TypeSmall`, `TypeLabel`, `TypeTitle`,
 `TypeCode`, `TypeH1` to `TypeH6`), `Theme.Font(role)` the face, and
 `Label.Role` picks one. Markdown headings, table headers, tooltips and
-status bars use it, so editing the scale restyles them. The gallery's
-Theme tab (`go run ./examples/widgets`) edits the tokens live and copies
+status bars use it, so editing the scale restyles them. The Theme tab of
+`go run ./examples/widgets` edits the tokens live and copies
 them as Go or TOML.
 
 Tokens also load from theme files: `gfx.Color` reads and writes CSS hex
@@ -841,7 +853,8 @@ watching, settings, a tray icon and a macOS bundle. See its README.
 
 
 ```
-go run ./examples/widgets              # widget gallery
+go run ./examples/gallery              # every widget, with its code
+go run ./examples/widgets              # the same widgets packed into tabs, for trying by hand
 go run ./examples/composer             # rich text chat composer
 go run ./examples/player film.mkv      # video player
 go run ./examples/visualizer song.flac # moving pictures for music

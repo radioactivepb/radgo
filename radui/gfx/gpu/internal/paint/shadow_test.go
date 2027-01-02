@@ -8,6 +8,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/hangtest"
 )
 
 // forgetShadows makes the next shadows be blurred again.
@@ -38,6 +39,7 @@ func both(t testing.TB, c *Canvas, draw func(x gfx.Canvas)) (got, want *gfx.Surf
 // that they are blurred in, also where two edges cross a block. Those of
 // small shapes are off by a level more.
 func TestShadowWidth(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestShadowWidth(t) })()
 	const w, h = 320, 260
 	d := open(t)
 	p := New(d, 1<<20)
@@ -78,6 +80,7 @@ func TestShadowWidth(t *testing.T) {
 // A shadow that moves by whole pixels has the same pixels, whether it is
 // kept or blurred again, and whether the path or the transform moves.
 func TestShadowMoves(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestShadowMoves(t) })()
 	const w, h = 1300, 120
 	d := open(t)
 	p := New(d, 1<<20)
@@ -145,6 +148,7 @@ func work(c *Canvas) (passes, draws int) {
 // A shadow that was blurred once is a draw and no pass, wherever it is
 // and whatever part of it is repainted.
 func TestShadowKept(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestShadowKept(t) })()
 	const w, h = 400, 300
 	d := open(t)
 	p := New(d, 1<<20)
@@ -210,6 +214,7 @@ func TestShadowKept(t *testing.T) {
 // A shadow that a frame has not sent off is blurred again by another
 // canvas, and one of a frame that fails is forgotten.
 func TestShadowFrames(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestShadowFrames(t) })()
 	const w, h = 200, 150
 	d := open(t)
 	p := New(d, 1<<20)
@@ -255,6 +260,7 @@ func TestShadowFrames(t *testing.T) {
 
 // Shadows in any mode, through a clip path and with alpha.
 func TestShadowModes(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestShadowModes(t) })()
 	const w, h = 200, 160
 	d := open(t)
 	p := New(d, 1<<20)
@@ -285,6 +291,7 @@ func TestShadowModes(t *testing.T) {
 // A Surface cuts a shadow's shape near the canvas's edge, which shows in
 // a blurred layer that goes on there.
 func TestShadowEdge(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestShadowEdge(t) })()
 	const w, h = 200, 150
 	d := open(t)
 	p := New(d, 1<<20)
@@ -308,6 +315,7 @@ func TestShadowEdge(t *testing.T) {
 
 // Shapes and offsets far beyond the canvas.
 func TestShadowFar(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestShadowFar(t) })()
 	const w, h = 120, 90
 	d := open(t)
 	p := New(d, 1<<20)
@@ -347,6 +355,7 @@ func TestShadowFar(t *testing.T) {
 // is the same as in the whole, also where a blur reaches farther than
 // gfx.MaxFilterReach.
 func TestLayerSeam(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestLayerSeam(t) })()
 	const w, h = 1000, 16
 	d := open(t)
 	p := New(d, 1<<20)
@@ -375,6 +384,7 @@ func TestLayerSeam(t *testing.T) {
 // A filter layer costs by what is in it, not by the clip, and nothing if
 // it is empty.
 func TestLayerArea(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestLayerArea(t) })()
 	const w, h = 1200, 900
 	d := open(t)
 	p := New(d, 1<<20)
@@ -416,6 +426,7 @@ func TestLayerArea(t *testing.T) {
 
 // The color modes over all greys, whose mean can round to the grey itself.
 func TestGreyModes(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestGreyModes(t) })()
 	d := open(t)
 	p := New(d, 1<<20)
 	defer p.Close()

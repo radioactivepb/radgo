@@ -3,27 +3,6 @@
 package codec
 
 //go:noescape
-func vp9DCT4NEON(dst, src *int32)
-
-//go:noescape
-func vp9DCT8NEON(dst, src *int32)
-
-//go:noescape
-func vp9DCT16NEON(dst, src *int32)
-
-//go:noescape
-func vp9DCT32NEON(dst, src *int32)
-
-//go:noescape
-func vp9ADST4NEON(dst, src *int32)
-
-//go:noescape
-func vp9ADST8NEON(dst, src *int32)
-
-//go:noescape
-func vp9ADST16NEON(dst, src *int32)
-
-//go:noescape
 func vp8ResidualNEON(dst *uint16, ds int, coefs *int16)
 
 //go:noescape
@@ -31,6 +10,12 @@ func mpeg2RowsNEON(dst, src *int32)
 
 //go:noescape
 func mpeg2ColumnsNEON(dst, src *int32)
+
+//go:noescape
+func theoraRowsNEON(dst, src *int32)
+
+//go:noescape
+func theoraColumnsNEON(dst, src *int32)
 
 //go:noescape
 func transpose4NEON(dst, src *int32, stride int)
@@ -44,12 +29,12 @@ func addBytesNEON(dst *byte, ds int, src *int32)
 //go:noescape
 func putBytesNEON(dst *byte, ds int, src *int32)
 
-// The transforms of VP9 by their size, 4<<i numbers, and of MPEG-2.
+// The transforms of MPEG-2 and of Theora.
 var (
-	VP9DCT       = [4]Transform{vp9DCT4NEON, vp9DCT8NEON, vp9DCT16NEON, vp9DCT32NEON}
-	VP9ADST      = [3]Transform{vp9ADST4NEON, vp9ADST8NEON, vp9ADST16NEON}
-	MPEG2Rows    = Transform(mpeg2RowsNEON)
-	MPEG2Columns = Transform(mpeg2ColumnsNEON)
+	MPEG2Rows     = Transform(mpeg2RowsNEON)
+	MPEG2Columns  = Transform(mpeg2ColumnsNEON)
+	TheoraRows    = Transform(theoraRowsNEON)
+	TheoraColumns = Transform(theoraColumnsNEON)
 )
 
 func addSamples(dst *uint16, ds int, src *int32, n, rnd, shift, hi int) {

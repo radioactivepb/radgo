@@ -1,5 +1,5 @@
 // Package remote opens a video or sound on a web server for media/player: a
-// file, or a stream of the HTTP Live Streaming kind (.m3u8).
+// file, or a stream of the HTTP Live Streaming (.m3u8) or MPEG-DASH (.mpd) kind.
 //
 //	p, err := remote.Open(ctx, "https://example.org/film.mp4", nil)
 //	if err != nil { ... }
@@ -11,7 +11,14 @@
 //
 // A file is read in parts, as it is played, and can seek if the server gives
 // parts (most do); otherwise it is read once from its start to its end. A live
-// stream can't seek.
+// MPEG-DASH stream can go back as far as its server lets it, see the Player's
+// Window; one of HTTP Live Streaming can't seek.
+//
+// The picture of an MPEG-DASH stream changes its quality with the speed of the
+// connection, and where a manifest offers several codecs, one is taken that this
+// computer can decode. Its subtitles, if it isn't live, come into the player's
+// Tracks a moment after it has opened. See media/dash for what is read of both, and for the
+// patents that companies claim on it.
 //
 // # Status
 //
@@ -31,6 +38,7 @@ import (
 
 	"git.radon.win/radon/radgo/radlib/internal/redact"
 	"git.radon.win/radon/radgo/radlib/media"
+	"git.radon.win/radon/radgo/radlib/media/dash"
 	"git.radon.win/radon/radgo/radlib/media/hls"
 	"git.radon.win/radon/radgo/radlib/media/player"
 	"git.radon.win/radon/radgo/radlib/net/download"
@@ -54,6 +62,11 @@ type Options struct {
 	// HLS is for streams: which quality and language to take. Its Client
 	// and Header, if not set, are those above.
 	HLS *hls.Options
+	// DASH is the same for MPEG-DASH streams. Its Playable, if not set, is
+	// whether the player has a decoder.
+	//
+	// Experimental: new in 1.5.
+	DASH *dash.Options
 }
 
 // How a file is read: 6 MiB ahead, and as much for a second place.
@@ -82,8 +95,11 @@ func Open(ctx context.Context, rawURL string, o *Options) (*player.Player, error
 	if po.ReadAhead == 0 {
 		po.ReadAhead = 20 * time.Second
 	}
-	if ext := strings.ToLower(path.Ext(u.Path)); ext == ".m3u8" || ext == ".m3u" {
+	switch strings.ToLower(path.Ext(u.Path)) {
+	case ".m3u8", ".m3u":
 		return openStream(ctx, rawURL, o, &po)
+	case ".mpd":
+		return openDASH(ctx, rawURL, o, &po)
 	}
 	r, err := download.NewReader(ctx, rawURL, &download.ReaderOptions{
 		Client: o.Client, Header: o.Header, BlockSize: block, CacheBlocks: blocks, ReadAhead: ahead,
@@ -94,8 +110,8 @@ func Open(ctx context.Context, rawURL string, o *Options) (*player.Player, error
 	if err != nil {
 		return nil, err
 	}
-	// Some addresses don't say that they are a playlist.
-	head := make([]byte, 16)
+	// Some addresses don't say that they are a playlist or a manifest.
+	head := make([]byte, 2048)
 	n, err := r.ReadAtContext(ctx, head, 0)
 	if err != nil && err != io.EOF {
 		r.Close()
@@ -105,7 +121,18 @@ func Open(ctx context.Context, rawURL string, o *Options) (*player.Player, error
 		r.Close()
 		return openStream(ctx, rawURL, o, &po)
 	}
+	if manifest(head[:n]) {
+		r.Close()
+		return openDASH(ctx, rawURL, o, &po)
+	}
 	return finish(ctx, r, &po, func() (*player.Player, error) { return player.Open(r, &po) })
+}
+
+// manifest reports whether head is the start of an MPEG-DASH manifest: XML,
+// whose first element may come after comments.
+func manifest(head []byte) bool {
+	head = bytes.TrimLeft(bytes.TrimPrefix(head, []byte("\xef\xbb\xbf")), " \t\r\n")
+	return bytes.HasPrefix(head, []byte("<")) && bytes.Contains(head, []byte("<MPD"))
 }
 
 func playlist(head []byte) bool {

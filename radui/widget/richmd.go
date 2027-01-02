@@ -505,11 +505,41 @@ func (d *richDoc) tree(text string) *markdown.Node {
 	for c := doc.FirstChild; c != nil; {
 		next := c.Next
 		if c.Kind == markdown.BlockQuote && c.FirstChild == nil {
+			prev := c.Prev
 			c.Unlink()
+			// Without it, the lists on both sides may read as one, and
+			// must be written as one.
+			if joinLists(prev, next) {
+				next = prev.Next
+			}
 		}
 		c = next
 	}
 	return doc
+}
+
+// joinLists moves the items of list b to the end of list a, if they are the
+// same kind of list and b goes on where a stops, and removes b.
+func joinLists(a, b *markdown.Node) bool {
+	if a == nil || b == nil || a.Kind != markdown.List || b.Kind != markdown.List || a.List.Ordered != b.List.Ordered {
+		return false
+	}
+	if a.List.Ordered {
+		n := a.List.Start
+		for c := a.FirstChild; c != nil; c = c.Next {
+			n++
+		}
+		if b.List.Start != n {
+			return false
+		}
+	}
+	a.List.Tight = a.List.Tight && b.List.Tight
+	for c := b.FirstChild; c != nil; c = b.FirstChild {
+		c.Unlink()
+		a.AppendChild(c)
+	}
+	b.Unlink()
+	return true
 }
 
 type mdOut struct {

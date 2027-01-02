@@ -383,16 +383,21 @@ type Dropdown struct {
 	// OnChange), when Select changes the choice while a message shows,
 	// and on Check and ValidateAll.
 	Validate func(index int) error
-	menuOpen bool       // its menu is showing
-	typed    typeSearch // type-ahead while the menu is closed
-	vmsg     fieldMsg   // the validation message (SetError)
+	// Placeholder is shown, muted, while no option is chosen, such as
+	// "Choose a country"; screen readers get it as the description.
+	//
+	// Experimental: new in 1.5, may change in a minor release.
+	Placeholder string
+	menuOpen    bool       // its menu is showing
+	typed       typeSearch // type-ahead while the menu is closed
+	vmsg        fieldMsg   // the validation message (SetError)
 	// changeHook is told of a pick before OnChange (DropdownOf).
 	changeHook func(index int)
 	bound      bindSlot[int] // BindSelected
 }
 
 // NewDropdown returns a dropdown with option sel chosen; a sel outside
-// options shows no text until the user picks one.
+// options shows no text, or the Placeholder, until the user picks one.
 func NewDropdown(options []string, sel int, onChange func(int)) *Dropdown {
 	d := &Dropdown{options: options, sel: sel, OnChange: onChange}
 	d.text = d.label()
@@ -435,6 +440,9 @@ func (d *Dropdown) BindSelected(v *Value[int]) (unbind func()) {
 		}
 	})
 }
+
+// unchosen reports whether no option is chosen.
+func (d *Dropdown) unchosen() bool { return d.sel < 0 || d.sel >= len(d.options) }
 
 // choose is Select without validating.
 func (d *Dropdown) choose(i int) {
@@ -504,6 +512,9 @@ func (d *Dropdown) Measure(c Constraints) Size {
 	for _, o := range d.options {
 		w = max(w, f.Advance(o))
 	}
+	if d.Placeholder != "" {
+		w = max(w, f.Advance(d.Placeholder))
+	}
 	return c.Clamp(Size{w + 2*th.Padding + 22, th.ControlHeight + d.vmsg.height(th)})
 }
 
@@ -527,8 +538,15 @@ func (d *Dropdown) Paint(p *Painter) {
 	}
 	d.vmsg.paint(p, &d.Base, box.H, th.Padding)
 	y := (box.H - th.Body().Metrics().LineHeight()) / 2
+	shown := d.text
+	if d.unchosen() {
+		shown = d.Placeholder
+		if !d.Disabled() {
+			col = th.TextMuted
+		}
+	}
 	// A choice too wide for the box ends in an ellipsis before the arrow.
-	lay := th.Body().Layout(d.text, text.Options{Align: text.AlignLeft, MaxWidth: max(1, d.rect.W-2*th.Padding-9), Truncate: true})
+	lay := th.Body().Layout(shown, text.Options{Align: text.AlignLeft, MaxWidth: max(1, d.rect.W-2*th.Padding-9), Truncate: true})
 	tx, cx := th.Padding, d.rect.W-th.Padding-3
 	if d.rtl() {
 		// The choice at the right (the start), the arrow at the left.

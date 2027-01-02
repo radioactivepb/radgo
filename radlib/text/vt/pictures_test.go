@@ -157,7 +157,7 @@ func TestClearFreesImages(t *testing.T) {
 func TestNoPictures(t *testing.T) {
 	png := pngB64(t, 25, 30, color.RGBA{255, 0, 0, 255})
 	for _, tc := range []struct{ name, out, reply, without string }{
-		{"DA1", "\x1b[c", "\x1b[?62;4;21;22c", "\x1b[?62;21;22c"},
+		{"DA1", "\x1b[c", "\x1b[?62;4;21;22;28c", "\x1b[?62;21;22;28c"},
 		{"XTSMGRAPHICS registers", "\x1b[?1;1S", "\x1b[?1;0;256S", "\x1b[?1;3;0S"},
 		{"XTSMGRAPHICS size", "\x1b[?2;4;0S", "\x1b[?2;0;200;200S", "\x1b[?2;3;0S"},
 		{"kitty query", "\x1b_Ga=q,i=31,s=1,v=1,f=24;AAAA\x1b\\", "\x1b_Gi=31;OK\x1b\\", ""},

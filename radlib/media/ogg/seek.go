@@ -75,7 +75,8 @@ func (rd *Reader) findDurations() {
 // Seek positions the reader so that the next packet of the given track
 // (0 means the first audio or video track) is the first one that ends
 // after t minus the track's seek pre-roll. Times are presentation times:
-// for Opus, pre-skip is added. A t less than 0 reaches packets from before
+// for Opus, pre-skip is added. For Theora it is the last key frame at or
+// before t, or one a page further back. A t less than 0 reaches packets from before
 // the start, which a cut file can have. Other tracks resume at their next
 // page.
 //
@@ -103,6 +104,7 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 	if s.codec == media.CodecOpus {
 		target += s.preSkip
 	}
+	target -= s.speexAhead
 	if s.codec == media.CodecTheora && s.flacBlock > 0 {
 		if target < 0 {
 			target -= s.flacBlock - 1 // to round down
@@ -121,54 +123,14 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 	if pos, ok := rd.nextGroup(s.group); ok {
 		end = min(end, rd.base+pos)
 	}
-	hi := end
-	for hi-lo > 256<<10 {
-		mid := lo + (hi-lo)/2
-		pr := NewPageReader(io.NewSectionReader(readerAt{rd.rs}, mid, end-mid))
-		g, found := int64(0), false
-		var h headWatch
-		for pr.Pos() < 1<<20 {
-			pg, err := pr.ReadPage()
-			if err != nil || rd.otherGroup(s, pg, mid+pg.Pos) {
-				break
-			}
-			if pg.Serial == s.serial && h.page(pg) && pg.Granule != -1 {
-				g, found = s.frames(pg.Granule), true
-				break
-			}
-		}
-		if found && g <= target {
-			lo = mid
-		} else {
-			hi = mid
-		}
-	}
-	best := int64(-1) // position of the last page with granule <= target
-	var h headWatch
-	pr := NewPageReader(io.NewSectionReader(readerAt{rd.rs}, lo, end-lo))
-	for {
-		pg, err := pr.ReadPage()
-		if err != nil {
-			break
-		}
-		if rd.otherGroup(s, pg, lo+pg.Pos) {
-			break
-		}
-		if pg.Serial != s.serial || lo+pg.Pos-rd.base <= s.hdrEnd {
-			continue
-		}
-		known := h.page(pg)
-		if pg.Granule != -1 {
-			if s.frames(pg.Granule) > target {
-				break
-			}
-			if known {
-				best, s.lead = lo+pg.Pos, h.ended
-			}
-		}
-		if pg.Flags&FlagEOS != 0 {
-			break
-		}
+	skipTo := int64(noGran)
+	best, granule := rd.lastPage(s, lo, end, target)
+	if s.codec == media.CodecTheora && best >= 0 {
+		// Decoding has to begin with the key frame that granule names, or with
+		// a later one on the same page as the frame asked for, which nothing
+		// tells. The page of the key frame can begin with other frames.
+		best, _ = rd.lastPage(s, lo, end, granule>>s.theora-1)
+		skipTo = target
 	}
 	if best < 0 {
 		// Target is before the end of the first data page: start from the
@@ -211,8 +173,66 @@ func (rd *Reader) Seek(track int, t time.Duration) error {
 		x.lost, x.seq = false, -1
 		x.begin = false
 		x.resume = x == s
+		x.skipTo = noGran
 	}
+	s.skipTo = skipTo
 	return nil
+}
+
+// lastPage returns the position of the last page of s between lo and end with a
+// granule position of target at most, and that granule position; -1 if there is
+// none.
+func (rd *Reader) lastPage(s *stream, lo, end, target int64) (best, granule int64) {
+	hi := end
+	for hi-lo > 256<<10 {
+		mid := lo + (hi-lo)/2
+		pr := NewPageReader(io.NewSectionReader(readerAt{rd.rs}, mid, end-mid))
+		g, found := int64(0), false
+		var h headWatch
+		for pr.Pos() < 1<<20 {
+			pg, err := pr.ReadPage()
+			if err != nil || rd.otherGroup(s, pg, mid+pg.Pos) {
+				break
+			}
+			if pg.Serial == s.serial && h.page(pg) && pg.Granule != -1 {
+				g, found = s.frames(pg.Granule), true
+				break
+			}
+		}
+		if found && g <= target {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	best = -1
+	var h headWatch
+	pr := NewPageReader(io.NewSectionReader(readerAt{rd.rs}, lo, end-lo))
+	for {
+		pg, err := pr.ReadPage()
+		if err != nil {
+			break
+		}
+		if rd.otherGroup(s, pg, lo+pg.Pos) {
+			break
+		}
+		if pg.Serial != s.serial || lo+pg.Pos-rd.base <= s.hdrEnd {
+			continue
+		}
+		known := h.page(pg)
+		if pg.Granule != -1 {
+			if s.frames(pg.Granule) > target {
+				break
+			}
+			if known {
+				best, granule, s.lead = lo+pg.Pos, pg.Granule, h.ended
+			}
+		}
+		if pg.Flags&FlagEOS != 0 {
+			break
+		}
+	}
+	return best, granule
 }
 
 // headWatch follows the pages of one stream, from any one on, for the first
@@ -279,6 +299,7 @@ func (rd *Reader) restart(group int) error {
 		x.dropPending()
 		x.pending = nil
 		x.partial = nil
+		x.skipTo = noGran
 		rd.account(x)
 	}
 	return nil

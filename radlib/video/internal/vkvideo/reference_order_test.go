@@ -5,6 +5,8 @@ package vkvideo
 import (
 	"path/filepath"
 	"testing"
+
+	"git.radon.win/radon/radgo/radlib/video/internal/hwpic/hwtest"
 )
 
 // TestReferenceOrder follows decode and display events without a GPU.
@@ -21,7 +23,7 @@ func TestReferenceOrder(t *testing.T) {
 		{sharedClips + "vp9.webm", 40},
 	} {
 		t.Run(filepath.Base(tc.path), func(t *testing.T) {
-			track, packets := readFile(t, tc.path)
+			track, packets := hwtest.ReadFile(t, tc.path)
 			c, _, err := newCodec(track)
 			if err != nil {
 				t.Fatal(err)
@@ -35,7 +37,7 @@ func TestReferenceOrder(t *testing.T) {
 					t.Fatalf("packet %d: %v", i, err)
 				}
 				for _, s := range steps {
-					if pic := s.pic; pic != nil {
+					if pic := s.Pic; pic != nil {
 						var inputs []uint64
 						for _, r := range pic.refs {
 							id, ok := live[r.slot]
@@ -51,17 +53,17 @@ func TestReferenceOrder(t *testing.T) {
 						slots[pic.frame] = pic.slot
 						t.Logf("packet %d: decode %d into slot %d from frames %v", i, pic.frame, pic.slot, inputs)
 					}
-					for _, e := range s.events {
-						slot, ok := slots[e.frame]
+					for _, e := range s.Events {
+						slot, ok := slots[e.Frame]
 						if !ok {
-							t.Fatalf("packet %d: event for missing frame %d", i, e.frame)
+							t.Fatalf("packet %d: event for missing frame %d", i, e.Frame)
 						}
-						if e.show {
-							t.Logf("output %d: frame %d from slot %d", shown, e.frame, slot)
+						if e.Show {
+							t.Logf("output %d: frame %d from slot %d", shown, e.Frame, slot)
 							shown++
 						}
-						if e.last {
-							delete(slots, e.frame)
+						if e.Last {
+							delete(slots, e.Frame)
 							delete(live, slot)
 						}
 					}

@@ -27,7 +27,7 @@ A player uses Push, Drain and Frame.Release instead: they work on several frames
 
 ### Speed
 
-The decoder uses all processors, and AVX2 or NEON where there is one. On four cores of a 2.1 GHz server Push gives 45 to 110 frames a second of 1920x1080, depending on the bit rate. The build tag purego leaves out the vector code.
+The decoder uses all processors, and AVX2 or NEON where there is one. On four cores of a 2.3 GHz server Push gives 115 to 220 frames a second of 1920x1080, depending on the bit rate. The build tag purego leaves out the vector code.
 
 ### Status
 
@@ -304,8 +304,11 @@ type SequenceHeader struct {
     Profile             int
     StillPicture        bool
     ReducedStillPicture bool
-    MaxWidth            int
-    MaxHeight           int
+
+    // MaxWidth and MaxHeight are the largest size of a frame, though some
+    // encoders write frames that are a few pixels larger.
+    MaxWidth  int
+    MaxHeight int
 
     BitDepth                int
     Monochrome              bool

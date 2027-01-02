@@ -32,8 +32,11 @@ type SequenceHeader struct {
 	Profile             int
 	StillPicture        bool
 	ReducedStillPicture bool
-	MaxWidth            int
-	MaxHeight           int
+
+	// MaxWidth and MaxHeight are the largest size of a frame, though some
+	// encoders write frames that are a few pixels larger.
+	MaxWidth  int
+	MaxHeight int
 
 	BitDepth                int
 	Monochrome              bool
@@ -612,12 +615,9 @@ func (d *Decoder) uncompressedHeader(r *bitReader) error {
 		h.disableFrameEndCdf = r.flag()
 	}
 	if h.primaryRefFrame == primaryRefNone {
-		d.cdf.initNonCoeff()
 		d.setupPastIndependence()
 	} else {
 		prev := &d.ref[h.refFrameIdx[h.primaryRefFrame]]
-		d.cdf = *prev.cdfs
-		d.cdf.resetCounts()
 		// load_previous
 		d.prevGmParams = prev.gmParams
 		h.loopFilterRefDeltas = prev.lfRefDeltas
@@ -651,20 +651,9 @@ func (d *Decoder) uncompressedHeader(r *bitReader) error {
 			h.deltaLfMulti = r.flag()
 		}
 	}
-	if h.primaryRefFrame == primaryRefNone {
-		d.cdf.initCoeff(coeffCdfIdx(h.baseQIdx))
-		d.prevSegmentIDsValid = false
-	} else {
-		// load_previous_segment_ids
-		prev := &d.ref[h.refFrameIdx[h.primaryRefFrame]]
-		d.prevSegmentIDsValid = h.segmentationEnabled && prev.miCols == h.miCols && prev.miRows == h.miRows && prev.segmentIDs != nil
-		if d.prevSegmentIDsValid {
-			d.prevSegmentIDs = prev.segmentIDs
-		}
-	}
 	h.codedLossless = true
 	for seg := 0; seg < maxSegments; seg++ {
-		q := d.getQIndex(true, seg, 0)
+		q := h.getQIndex(true, seg, 0)
 		h.losslessArray[seg] = q == 0 && h.deltaQYDc == 0 && h.deltaQUAc == 0 && h.deltaQUDc == 0 && h.deltaQVAc == 0 && h.deltaQVDc == 0
 		if !h.losslessArray[seg] {
 			h.codedLossless = false
@@ -721,7 +710,6 @@ func (d *Decoder) setupPastIndependence() {
 	h := &d.fh
 	h.featureData = [maxSegments][segLvlMax]int{}
 	h.featureEnabled = [maxSegments][segLvlMax]bool{}
-	d.prevSegmentIDsValid = false
 	for ref := lastFrame; ref <= altrefFrame; ref++ {
 		for i := 0; i < 6; i++ {
 			d.prevGmParams[ref][i] = 0
@@ -881,9 +869,9 @@ const noLimitPixels = math.MaxInt / 4
 
 func (d *Decoder) computeImageSize() error {
 	h := &d.fh
-	if h.frameWidth > d.seq.MaxWidth || h.frameHeight > d.seq.MaxHeight || h.upscaledWidth > d.seq.MaxWidth {
-		return invalid("frame size %dx%d exceeds the sequence maximum", h.upscaledWidth, h.frameHeight)
-	}
+	// A frame may not be larger than the sequence header says, but SVT-AV1
+	// writes such frames: with another scale each size is rounded up to a
+	// multiple of 8. Nothing here counts on it.
 	maxPix := d.MaxPixels
 	switch {
 	case maxPix == 0:

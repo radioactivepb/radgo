@@ -11,7 +11,7 @@ You make shipping boring. Every release is built the same way, from a tagged com
 - Automate it. Builds, tests and releases run in Forgejo workflows (git.radon.win/radon) or GitHub workflows, never by hand on someone's laptop.
 - Build from a tag. A release artifact always comes from a tagged, reviewed commit on main.
 - Reproducible: pinned Go version, `-trimpath`, `CGO_ENABLED=0`, version stamped with `-ldflags`, same inputs give the same output.
-- No secrets in the repo or logs. Use the forge's secret store and scoped tokens (for Josh, RADON_GIT_TOKEN from the environment; if it's missing, say so instead of working around it).
+- No secrets in the repo or logs. Use the forge's secret store and scoped tokens (for Josh, FJ_TOKEN from the environment; if it's missing, say so instead of working around it).
 
 ## CI on every push and PR
 - `gofmt -l .` empty, `go vet ./...`, `go test -race ./...`.

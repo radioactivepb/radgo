@@ -34,6 +34,19 @@ type inotify struct {
 	path map[string]int
 	dir  map[int]bool
 	id   map[int]fileID // what each descriptor watches, to tell a name that no longer leads to it
+	// names is what each watched directory holds, and whether an entry
+	// is a directory: a rename over an entry is reported only as its
+	// arrival, and Options.Debounce has to tell that from a new name.
+	// Kept only with Debounce; nil for a directory that cannot be listed.
+	names map[int]map[string]bool
+
+	last move // the latest complete rename; only loop uses it
+}
+
+// move is a rename, from and to a name in a watched directory.
+type move struct {
+	fromWd, toWd     int
+	fromName, toName string
 }
 
 // moveFrom is the source of a rename, kept to pair IN_MOVED_FROM with
@@ -57,7 +70,8 @@ func newNative(w *Watcher) (backend, error) {
 		return nil, os.NewSyscallError("inotify_init1", err)
 	}
 	in := &inotify{w: w, f: os.NewFile(uintptr(fd), "inotify"),
-		wd: map[int][]string{}, path: map[string]int{}, dir: map[int]bool{}, id: map[int]fileID{}}
+		wd: map[int][]string{}, path: map[string]int{}, dir: map[int]bool{}, id: map[int]fileID{},
+		names: map[int]map[string]bool{}}
 	w.wg.Add(1)
 	go in.loop()
 	return in, nil
@@ -72,6 +86,11 @@ func (in *inotify) add(path string) error {
 	if err != nil {
 		return &fs.PathError{Op: "inotify_add_watch", Path: path, Err: err}
 	}
+	// Listed after the watch is on, so that no entry is missed.
+	var names map[string]bool
+	if in.w.merges && info.IsDir() {
+		names = listNames(path)
+	}
 	in.mu.Lock()
 	var stale int // a former watch of path (its inode was replaced), now unused
 	if old, ok := in.path[path]; ok && old != wd {
@@ -83,11 +102,78 @@ func (in *inotify) add(path string) error {
 		in.wd[wd] = append(in.wd[wd], path)
 	}
 	in.path[path], in.dir[wd], in.id[wd] = wd, info.IsDir(), idOf(path, info)
+	if in.names[wd] == nil && names != nil {
+		in.names[wd] = names
+	}
 	in.mu.Unlock()
 	if stale != 0 {
 		syscall.InotifyRmWatch(int(in.f.Fd()), uint32(stale))
 	}
 	return nil
+}
+
+// listNames is the entries of a directory, each true when it is a
+// directory itself; nil when it cannot be listed.
+func listNames(dir string) map[string]bool {
+	entries, err := readDir(dir)
+	if err != nil {
+		return nil
+	}
+	names := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		names[e.Name()] = e.IsDir()
+	}
+	return names
+}
+
+// relist lists the watched directories again, after events were lost.
+func (in *inotify) relist() {
+	in.mu.Lock()
+	dirs := make(map[int]string, len(in.names))
+	for wd := range in.names {
+		dirs[wd] = in.wd[wd][0]
+	}
+	in.mu.Unlock()
+	for wd, dir := range dirs {
+		names := listNames(dir)
+		in.mu.Lock()
+		if _, ok := in.wd[wd]; ok {
+			in.names[wd] = names
+		}
+		in.mu.Unlock()
+	}
+}
+
+// note keeps the names of wd's directory after an event for name, and
+// returns what a rename to name replaced. in.mu is held.
+func (in *inotify) note(wd int, mask uint32, name string) over {
+	if !in.w.merges || !in.dir[wd] || name == "" {
+		return overNothing
+	}
+	names := in.names[wd]
+	if names == nil {
+		// Not known: as if something was there, which at worst reports
+		// a new file as written.
+		if mask&syscall.IN_MOVED_TO != 0 {
+			return overFile
+		}
+		return overNothing
+	}
+	o := overNothing
+	switch {
+	case mask&syscall.IN_MOVED_TO != 0:
+		if dir, ok := names[name]; ok && dir {
+			o = overDir
+		} else if ok {
+			o = overFile
+		}
+		names[name] = mask&syscall.IN_ISDIR != 0
+	case mask&syscall.IN_CREATE != 0:
+		names[name] = mask&syscall.IN_ISDIR != 0
+	case mask&(syscall.IN_DELETE|syscall.IN_MOVED_FROM) != 0:
+		delete(names, name)
+	}
+	return o
 }
 
 // dropPath removes path from wd's list and reports whether wd has no
@@ -107,6 +193,7 @@ func (in *inotify) forget(wd int) {
 	delete(in.wd, wd)
 	delete(in.dir, wd)
 	delete(in.id, wd)
+	delete(in.names, wd)
 }
 
 // cutTree reports whether p is dir or lies below it, and returns p
@@ -319,12 +406,17 @@ func (in *inotify) loop() {
 
 func (in *inotify) handle(wd int, mask, cookie uint32, name string, moves map[uint32]moveFrom) {
 	if mask&syscall.IN_Q_OVERFLOW != 0 {
+		in.relist()
 		in.w.fail(ErrOverflow)
 		return
 	}
 	in.mu.Lock()
 	bases := slices.Clone(in.wd[wd])
 	selfDir := in.dir[wd]
+	var o over
+	if len(bases) > 0 {
+		o = in.note(wd, mask, name)
+	}
 	in.mu.Unlock()
 	if len(bases) == 0 {
 		return // a watch we already removed
@@ -352,16 +444,57 @@ func (in *inotify) handle(wd int, mask, cookie uint32, name string, moves map[ui
 	case mask&syscall.IN_MOVE_SELF != 0:
 		bases = in.movedSelf(wd, bases)
 	}
+	if mf, ok := moves[cookie]; ok && mask&syscall.IN_MOVED_TO != 0 {
+		m := move{mf.wd, wd, mf.name, name}
+		if in.last == (move{m.toWd, m.fromWd, m.toName, m.fromName}) {
+			in.exchanged(m)
+			m = move{}
+		}
+		in.last = m
+	}
 	for _, base := range bases {
-		in.emit(base, wd, mask, cookie, name, selfDir, moves)
+		in.emit(base, wd, o, mask, cookie, name, selfDir, moves)
 	}
 	if mask&syscall.IN_MOVED_TO != 0 {
 		delete(moves, cookie) // paired; the cookie is not used again
 	}
 }
 
+// exchanged is called for m, which is the way back of the rename before
+// it. The two can be one exchange of two names (renameat2), which the
+// kernel reports as if the second file had been renamed over and then
+// away. If there still is a file with that name, exchanged reports it.
+func (in *inotify) exchanged(m move) {
+	in.mu.Lock()
+	bases, tos := slices.Clone(in.wd[m.fromWd]), slices.Clone(in.wd[m.toWd])
+	in.mu.Unlock()
+	if len(bases) == 0 || len(tos) == 0 {
+		return
+	}
+	fi, err := os.Lstat(filepath.Join(bases[0], m.fromName))
+	if err != nil {
+		return
+	}
+	in.mu.Lock()
+	if names := in.names[m.fromWd]; names != nil {
+		names[m.fromName] = fi.IsDir()
+	}
+	in.mu.Unlock()
+	for _, base := range bases {
+		ev := Event{Name: filepath.Join(base, m.fromName), Op: Create, IsDir: fi.IsDir()}
+		if in.w.merges {
+			// The debouncer makes a trade of it. Event by event it would
+			// say that the file came back from where it has just gone.
+			if ev.From = filepath.Join(tos[0], m.toName); m.fromWd == m.toWd {
+				ev.From = filepath.Join(base, m.toName)
+			}
+		}
+		in.w.emit(ev)
+	}
+}
+
 // emit reports one inotify event under base, one of the paths of wd.
-func (in *inotify) emit(base string, wd int, mask, cookie uint32, name string, selfDir bool, moves map[uint32]moveFrom) {
+func (in *inotify) emit(base string, wd int, o over, mask, cookie uint32, name string, selfDir bool, moves map[uint32]moveFrom) {
 	full := base
 	if name != "" {
 		full = filepath.Join(base, name)
@@ -381,7 +514,8 @@ func (in *inotify) emit(base string, wd int, mask, cookie uint32, name string, s
 				from = filepath.Join(base, mf.name)
 			}
 		}
-		ev = Event{Name: full, Op: Create, IsDir: isDir, From: from}
+		in.w.emitOver(Event{Name: full, Op: Create, IsDir: isDir, From: from}, o)
+		return
 	case mask&syscall.IN_MOVED_FROM != 0:
 		ev = Event{Name: full, Op: Rename, IsDir: isDir}
 	case mask&syscall.IN_DELETE != 0:

@@ -115,7 +115,7 @@ effect stands still for a few seconds before the next try.
 `Draw` asks whether its canvas is a `shade.Stage`, as package video asks for
 `video.Canvas`. That of a window with a gpu renderer is one; a method on
 `gfx.Canvas` is out of the question, since apps implement that. The Stage gives
-programs (`NewProgram`), pictures that stay from frame to frame, and draws a
+programs (`NewPrograms`), pictures that stay from frame to frame, and draws a
 program into a picture. `card.go` decides what is drawn when; how the renderer
 does it is in `gfx/gpu/DESIGN.md`.
 
@@ -128,12 +128,62 @@ does it is in `gfx/gpu/DESIGN.md`.
   If the size changed in the same frame, the effect begins anew.
 - A `Float` layer has 16 bits for each number on the card and 32 on the
   processor. Programs can't tell but by looking for it.
-- The card says later how long a program took (`Making.Cost`), and the same
-  seven sizes as above follow from that.
+- The card says later how long a program took (`Making.Took`), and the same
+  sizes as above follow from that.
 - An effect is at home in one window. In another one it begins anew there, and
   `Render` always works on the processor: don't mix it with `Draw`.
 - A card without room for the pictures is left alone for ten seconds.
 - `Release`, or the garbage collector, gives the pictures and programs back.
+
+### A program that suddenly asks for too much
+
+Nobody can stop a card halfway through a frame. If that takes some seconds, the
+driver gives up all that the app has on the card, and the windows with it. And
+what a program costs can change from nothing to a minute within one frame, so
+measuring the last one is no help. So each pixel has a **ration** of work
+(`shade/ration.go`, and `ration.go` here):
+
+- `Program.Work` is worked out when a program is compiled: what a pixel takes at
+  least, at most, and outside of its long loops. Units are roughly those of
+  `MaxCost`. A program that can't take much isn't rationed, and costs nothing
+  extra.
+- Long loops take their turns off the ration, which is a number in the block.
+  When it is used up all loops end, and the pixel is discarded: it stays as
+  it was. A loop that counts up with an int looks at the ration once, at its
+  start, and gets an end that it can't pass. Any other looks in each turn.
+  If such a loop begins with `if (i >= n) break`, that goes into its end too.
+  On an Apple M5 a loop of next to nothing took 23 % longer with two comparisons
+  in each turn. With one it is 18 % faster than without a ration.
+- A loop with `dFdx` inside isn't counted, since neighbours have to stay
+  together. It has 512 turns at most.
+- The renderer draws a picture of known work a few times to find out how fast
+  the card is (`Shop.Speed`). The picture grows until it takes 2 ms: a shorter
+  time says more about how long a card takes to get started. Until the speed is
+  known the processor draws the effects that have a ration, or they might get
+  too little. If the card says no time, that ends after 60 tries, some seconds.
+  Something else can keep the card busy just then, and it looks slower than it
+  is. So while an effect has pixels that are short, the card is timed again every
+  ten seconds, and the fastest run counts.
+- The ration is such that a frame in which each pixel uses all of it takes 0.3 s
+  at the most, and 0.1 s once the effect has been too much. An effect may take
+  8 ms, so a pixel can have about thirty times as much as the average before it
+  is short. A ray that grazes a shape needs that.
+- The card counts the pixels that got done, so we know how many were short. If
+  they are few, the ration grows: an effect may need much for some pixels and
+  little for the rest. It grows only while a frame in which all of them need
+  that much would take less than a second. Else the picture gets smaller. The
+  larger ration stays until it is too much. So this costs one frame, in which
+  those pixels are as they were in the one before.
+- If pixels are short even at the smallest size, the effect stands still and
+  tries again after a second, then two, up to eight. It stays on the card. The
+  processor would be slower still, and the effect would have to begin anew.
+- A program of which two frames wait in the card, one for 50 ms or more, isn't
+  drawn until they are done (`Making.Behind`). Else many slow frames line up
+  before the first one says how slow it was.
+
+What is left: if other work slows the card down a lot, all these times grow
+with it. And `Base`, the work outside of counted loops, isn't limited but by
+`MaxCost`.
 
 ## Tests
 

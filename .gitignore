@@ -7,4 +7,7 @@
 /radui/dist/
 /radui/.build-cache/
 /radui/apps/notes/notes
+# The tour's build.go (radui/examples/tour/09-packaging) writes these.
+/radui/examples/tour/*/dist/
+/radui/examples/tour/*/.build-cache/
 zz_appbuild_windows_*.syso

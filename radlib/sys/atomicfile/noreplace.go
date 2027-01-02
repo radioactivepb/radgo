@@ -44,8 +44,6 @@ import (
 // contents of a file are not: sync a file you wrote yourself first). When
 // it returns an error nothing was moved, except for an error from that
 // final folder sync.
-//
-// Experimental: new in 0.7.
 func RenameNoReplace(ctx context.Context, src, dst string) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("atomicfile: %w", err)

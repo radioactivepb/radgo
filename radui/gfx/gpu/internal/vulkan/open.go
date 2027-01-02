@@ -52,12 +52,14 @@ type Device struct {
 	lim                        limits
 	share                      bool // NewShared works
 	borrow                     bool // Planes works
+	borrowBufs                 bool // and with dma-bufs
 	syncFiles                  bool // frames end with a sync_file; else the helper waits
 	pool                       uint64
 	setLayout, layout          uint64
 	modules                    [device.NumShaders][2]uint64
 	tick                       float32 // nanoseconds of the card's clock
 	timeMask                   uint64  // the bits that it has
+	counts                     bool    // the pixels that are drawn
 	options                    Options
 	maker                      maker
 
@@ -171,6 +173,7 @@ type card struct {
 	maxTexture      int
 	maxStream       int // bytes that a shader can reach
 	dualSource      bool
+	counts          bool
 	driver          uint32
 	tick            float32
 	timeBits        uint32
@@ -222,9 +225,9 @@ func (d *Device) chooseCard(b *chelper.Batch, o Options) error {
 	}
 	d.phys, d.family, d.primary, d.render = best.phys, uint32(best.family), best.primary, best.render
 	d.extensions = best.extensions
-	d.info = device.Info{Name: best.name, Software: best.kind == typeCPU, MaxTexture: best.maxTexture, DualSource: best.dualSource, Card: best.id}
+	d.info = device.Info{Name: best.name, Software: best.kind == typeCPU, MaxTexture: best.maxTexture, DualSource: best.dualSource, Card: best.id, Node: best.render}
 	d.maxStream, d.driver = best.maxStream, best.driver
-	d.tick, d.timeMask = best.tick, 1<<best.timeBits-1
+	d.tick, d.timeMask, d.counts = best.tick, 1<<best.timeBits-1, best.counts
 	return d.findFormats(b)
 }
 
@@ -250,7 +253,7 @@ func (d *Device) findFormats(b *chelper.Batch) error {
 			d.info.Missing |= 1 << f
 		}
 	}
-	if d.info.Has(device.RGBA16F) && d.timeMask != 0 && d.tick > 0 {
+	if d.info.Has(device.RGBA16F) && d.timeMask != 0 && d.tick > 0 && d.counts {
 		d.info.Programs = device.SPIRV
 	}
 	return nil
@@ -307,6 +310,7 @@ func (d *Device) look(b *chelper.Batch, phys uint64) (*card, error) {
 		maxTexture: int(min(p.Limits.MaxImageDimension2D, math.MaxInt16)), // instances have 16 bits
 		maxStream:  int(p.Limits.MaxStorageBufferRange),
 		dualSource: features.Features.DualSrcBlend != 0,
+		counts:     features.Features.OcclusionQueryPrecise != 0,
 		driver:     driver.DriverID,
 	}
 	copy(c.id[:16], id.DeviceUUID[:])
@@ -383,6 +387,9 @@ func (d *Device) createDevice(b *chelper.Batch) error {
 	if d.info.DualSource {
 		features.DualSrcBlend = 1
 	}
+	if d.info.Programs != device.NoPrograms {
+		features.OcclusionQueryPrecise = 1
+	}
 	prio, one := chelper.New[float32](b)
 	*one = 1
 	qp, queue := chelper.New[deviceQueueCreateInfo](b)
@@ -403,6 +410,7 @@ func (d *Device) createDevice(b *chelper.Batch) error {
 	}
 	d.syncFiles = sem.ExternalSemaphoreFeatures&exportable != 0
 	d.share = share && d.syncFiles
+	d.borrowBufs = share
 
 	return functions(&d.dv, func(name string) (fn, error) {
 		f, err := d.p.NewFunc(name)

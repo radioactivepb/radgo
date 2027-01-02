@@ -15,6 +15,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/video"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/hangtest"
 )
 
 // newFrame returns a frame with waves of all colours, and noise.
@@ -92,8 +93,39 @@ func shownSample(f *video.Frame, i, x, y int) float64 {
 	return min(max((9*(at(-1)+at(1))-at(-3)-at(3)+4*at(0)-2*(at(-2)+at(2)))/16, 0), most)
 }
 
-// slowly draws f on s in the plainest way: what a card should come to.
-func slowly(s *gfx.Surface, f *video.Frame, m gfx.Affine, box image.Rectangle) {
+// samples are those of shownSample for a whole frame.
+type samples [3]struct {
+	w, h int
+	v    []float64
+}
+
+func allSamples(f *video.Frame) *samples {
+	s := &samples{}
+	for i := range s {
+		p := &s[i]
+		k := min(i, f.Format.Planes()-1)
+		n, rows := f.Format.PlaneSize(k, f.Width, f.Height)
+		p.w, p.h = n/f.Format.SampleBytes(), rows
+		if f.Format.Planes() == 2 && i > 0 {
+			p.w /= 2
+		}
+		for y := range p.h {
+			for x := range p.w {
+				p.v = append(p.v, shownSample(f, i, x, y))
+			}
+		}
+	}
+	return s
+}
+
+func (s *samples) at(i, x, y int) float64 {
+	p := &s[i]
+	return p.v[min(max(y, 0), p.h-1)*p.w+min(max(x, 0), p.w-1)]
+}
+
+// slowly draws f, with its samples, on s in the plainest way: what a card should
+// come to.
+func slowly(s *gfx.Surface, f *video.Frame, all *samples, m gfx.Affine, box image.Rectangle) {
 	p, ok := yuv.NewPlace(m, vidframe.Chroma(f), image.Rect(0, 0, s.W, s.H))
 	if !ok {
 		panic("no place")
@@ -112,7 +144,7 @@ func slowly(s *gfx.Surface, f *video.Frame, m gfx.Affine, box image.Rectangle) {
 					a, wa := yuv.Split(u.At(qx, qy))
 					b, wb := yuv.Split(w.At(qx, qy))
 					fa, fb := float64(wa)/256, float64(wb)/256
-					v[i] += (1-fb)*((1-fa)*shownSample(f, i, a, b)+fa*shownSample(f, i, a+1, b)) + fb*((1-fa)*shownSample(f, i, a, b+1)+fa*shownSample(f, i, a+1, b+1))
+					v[i] += (1-fb)*((1-fa)*all.at(i, a, b)+fa*all.at(i, a+1, b)) + fb*((1-fa)*all.at(i, a, b+1)+fa*all.at(i, a+1, b+1))
 				}
 				v[i] /= float64(p.Taps * p.Taps)
 			}
@@ -160,53 +192,66 @@ func (d noWide) NewTexture(f device.Format, w, h int, target bool) (device.Textu
 
 // Each format in each kind of place has the colours that it should have.
 func TestVideo(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestVideo(t) })()
 	const w, h = 128, 96
 	d := open(t)
-	for _, narrow := range []bool{false, true} {
-		var dev device.Device = d
-		if narrow {
-			dev = noWide{d.(*noRead)}
-		}
-		p := New(dev, 1<<20)
-		defer p.Close()
-		c, err := p.NewCanvas(w, h)
-		if err != nil {
-			t.Fatal(err)
-		}
+	wide := newCanvas(t, New(d, 1<<20), w, h)
+	narrow := newCanvas(t, New(noWide{d.(*noRead)}, 1<<20), w, h)
+	for _, c := range []*Canvas{wide, narrow} {
+		defer c.p.Close()
 		defer c.Close()
-		for _, f := range allFormats() {
-			if narrow && f.SampleBytes() == 1 {
+	}
+	formats := allFormats()
+	sizes := []image.Point{{w, h}, {51, 37}, {200, 150}, {701, 33}, {1, 1}}
+	colors := []media.ColorInfo{{}, {FullRange: true, Matrix: 1}, hdr, {}, {}}
+	look := func(v *video.Frame, size, j int) {
+		v.Color = colors[j]
+		v.Interlaced, v.TopFirst = j > 2, j == 3
+		v.Chroma = video.ChromaSite(size % 4)
+	}
+	type picture struct {
+		v     *video.Frame
+		wants []*gfx.Surface // one for each of colors
+	}
+	for at, x := range ahead(len(formats)*len(sizes), func(at int) picture {
+		i := at % len(sizes)
+		size := sizes[i]
+		x := picture{v: newFrame(t, formats[at/len(sizes)], size.X, size.Y, uint64(i))}
+		m := gfx.Translate(-9, -5).Then(gfx.Scale(float64(size.X)/100, float64(size.Y)/80))
+		var all *samples
+		for j := range colors {
+			if look(x.v, i, j); j == 0 || x.v.Interlaced {
+				all = allSamples(x.v)
+			}
+			want := gfx.NewSurface(w, h)
+			slowly(want, x.v, all, m, image.Rect(9, 5, 9+100, 5+80))
+			x.wants = append(x.wants, want)
+		}
+		return x
+	}) {
+		for _, c := range []*Canvas{wide, narrow} {
+			if c == narrow && x.v.Format.SampleBytes() == 1 {
 				continue
 			}
-			for i, size := range []image.Point{{w, h}, {51, 37}, {200, 150}, {701, 33}, {1, 1}} {
-				v := newFrame(t, f, size.X, size.Y, uint64(i))
-				for j, color := range []media.ColorInfo{{}, {FullRange: true, Matrix: 1}, hdr, {}, {}} {
-					v.Color = color
-					v.Interlaced, v.TopFirst = j > 2, j == 3
-					v.Chroma = video.ChromaSite(i % 4)
-					box := image.Rect(9, 5, 9+100, 5+80)
-					m := gfx.Translate(-9, -5).Then(gfx.Scale(float64(size.X)/100, float64(size.Y)/80))
-					want := gfx.NewSurface(w, h)
-					slowly(want, v, m, box)
-					begin(t, c)
-					c.Clear(gfx.Color{})
-					v.Draw(c, gfx.Rect{X: 9, Y: 5, W: 100, H: 80})
-					end(t, c)
-					got := gfx.NewSurface(w, h)
-					if err := d.(*noRead).Device.Read(c.Texture(), image.Rect(0, 0, w, h), got.Pix, got.Stride); err != nil {
-						t.Fatal(err)
-					}
-					limit := 1
-					if narrow {
-						limit = 2
-					}
-					some := 0
-					if narrow && color == hdr {
-						limit, some = 12, 100 // the curve is steep in the dark, and 8 bits are few
-					}
-					if n, worst := difference(got, want, limit); n > some {
-						t.Errorf("%v of %v, %+v, narrow %v: %d pixels, %s", f, size, color, narrow, n, worst)
-					}
+			for j, want := range x.wants {
+				look(x.v, at%len(sizes), j)
+				begin(t, c)
+				c.Clear(gfx.Color{})
+				x.v.Draw(c, gfx.Rect{X: 9, Y: 5, W: 100, H: 80})
+				end(t, c)
+				got := gfx.NewSurface(w, h)
+				if err := d.(*noRead).Device.Read(c.Texture(), image.Rect(0, 0, w, h), got.Pix, got.Stride); err != nil {
+					t.Fatal(err)
+				}
+				limit, some := 1, 0
+				if c == narrow {
+					limit = 2
+				}
+				if c == narrow && x.v.Color == hdr {
+					limit, some = 12, 100 // the curve is steep in the dark, and 8 bits are few
+				}
+				if n, worst := difference(got, want, limit); n > some {
+					t.Errorf("%v of %v, %+v, narrow %v: %d pixels, %s", x.v.Format, sizes[at%len(sizes)], x.v.Color, c == narrow, n, worst)
 				}
 			}
 		}
@@ -215,6 +260,7 @@ func TestVideo(t *testing.T) {
 
 // Turned, cut, faded and in layers a video looks as on a Surface.
 func TestVideoPlaces(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestVideoPlaces(t) })()
 	const w, h = 160, 120
 	d := open(t)
 	p := New(d, 1<<20)
@@ -293,6 +339,7 @@ func (u *uploads) Submit(f *device.Frame) (device.Ticket, error) {
 // A frame is uploaded once, and the textures of old frames are used again and
 // given back in the end.
 func TestVideoFilms(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestVideoFilms(t) })()
 	const w, h = 64, 48
 	d := &uploads{Device: open(t)}
 	p := New(d, 1<<20)
@@ -382,6 +429,7 @@ func TestVideoFilms(t *testing.T) {
 // The largest frames, those of the largest numbers, and planes with room
 // between the rows.
 func TestVideoStrides(t *testing.T) {
+	defer hangtest.Scene(t, func() { TestVideoStrides(t) })()
 	const w, h = 100, 60
 	d := open(t)
 	p := New(d, 1<<20)

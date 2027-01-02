@@ -35,6 +35,9 @@ import (
 // A Drag (see List.OnDragStart) that rests on a tab selects it, and
 // OnDragOver and OnDrop let items be dropped onto a tab.
 //
+// With OnNew set, a "+" button follows the last tab, and stays at the
+// end of a full bar. DocTabs is a TabBar that holds the pages too.
+//
 // In a right-to-left layout (Base.Direction) the bar is the mirror
 // image: the first tab is at the right, each tab's icon and title at
 // its right and close button at its left, and Left and Right follow
@@ -50,6 +53,14 @@ type TabBar struct {
 	OnClose func(i int)
 	// NoClose hides the close buttons.
 	NoClose bool
+	// OnNew, if set, shows a "+" button after the last tab and is called
+	// when it is clicked; the application adds the tab. Give the command
+	// a keyboard shortcut too (Ctrl+T in browsers): the button takes no
+	// focus of its own. Set it before the bar is shown, or call Relayout
+	// after.
+	//
+	// Experimental: new in 1.5, may change in a minor release.
+	OnNew func()
 	// Reorderable lets the user move tabs; see OnReorder. The zero
 	// value keeps tabs fixed.
 	Reorderable bool
@@ -90,6 +101,8 @@ type TabBar struct {
 	hover      int
 	hoverClose bool
 	pressClose int
+	hoverNew   bool // the pointer is over the "+" button
+	pressNew   bool // and was pressed there
 	scroll     float64
 	tabX       []float64 // left edges in content coordinates, plus the end
 
@@ -108,6 +121,8 @@ type TabBar struct {
 	stopAuto func()
 
 	dnd tabDnd // drag and drop onto tabs (tabbar_dnd.go)
+
+	onSelected func() // DocTabs: the selection may have moved
 }
 
 type tabItem struct {
@@ -222,6 +237,9 @@ func (t *TabBar) Select(i int) {
 	t.show()
 	t.Invalidate()
 	t.accessChanged()
+	if t.onSelected != nil {
+		t.onSelected()
+	}
 }
 
 // show scrolls the selected tab into view, again at the next Arrange if
@@ -287,13 +305,37 @@ func (t *TabBar) natural(i int) float64 {
 	return clamp(w, 90, 240)
 }
 
+// plusW is the width of the "+" button, 0 without one.
+func (t *TabBar) plusW() float64 {
+	if t.OnNew == nil {
+		return 0
+	}
+	return t.Theme().ControlHeight + 4
+}
+
+// viewW is the room for the tabs: the bar less the "+" button.
+func (t *TabBar) viewW() float64 { return max(0, t.rect.W-t.plusW()) }
+
+// plusRect is the "+" button's rectangle in local coordinates: after
+// the last tab, or at the end of a full bar. Empty without OnNew.
+func (t *TabBar) plusRect() gfx.Rect {
+	if t.OnNew == nil {
+		return gfx.Rect{}
+	}
+	x := 0.0
+	if n := len(t.tabX); n > 0 {
+		x = min(max(0, t.tabX[n-1]-t.scroll), t.viewW())
+	}
+	return t.mirror(gfx.Rect{X: x, W: t.plusW(), H: t.rect.H})
+}
+
 // Measure is one control height tall, as wide as the tabs want.
 func (t *TabBar) Measure(c Constraints) Size {
 	w := 0.0
 	for i := range t.tabs {
 		w += t.natural(i)
 	}
-	return c.Clamp(Size{w, t.Theme().ControlHeight + 6})
+	return c.Clamp(Size{w + t.plusW(), t.Theme().ControlHeight + 6})
 }
 
 // Arrange shrinks the tabs to fit, down to a minimum, then scrolls.
@@ -302,7 +344,8 @@ func (t *TabBar) Arrange() {
 	// Not a tab the user has scrolled away from: a layout for anything
 	// else in the window arranges the bar too.
 	const slack = 0.5 // rounding
-	follow := t.revealSel || t.rect.W != t.arrangedW ||
+	view := t.viewW()
+	follow := t.revealSel || view != t.arrangedW ||
 		t.selR > t.selL && t.selL >= scroll-slack && t.selR <= scroll+t.arrangedW+slack
 	t.tabX = t.tabX[:0]
 	total := 0.0
@@ -311,8 +354,8 @@ func (t *TabBar) Arrange() {
 		ws[i] = t.natural(i)
 		total += ws[i]
 	}
-	if total > t.rect.W && total > 0 {
-		k := max(t.rect.W/total, 0)
+	if total > view && total > 0 {
+		k := max(view/total, 0)
 		total = 0
 		for i := range ws {
 			ws[i] = max(ws[i]*k, 72)
@@ -325,11 +368,11 @@ func (t *TabBar) Arrange() {
 		x += w
 	}
 	t.tabX = append(t.tabX, x)
-	t.scroll = clamp(t.scroll, 0, max(0, x-t.rect.W))
+	t.scroll = clamp(t.scroll, 0, max(0, x-view))
 	if follow && t.sel >= 0 {
 		t.reveal(t.sel)
 	}
-	t.arrangedW, t.stale, t.revealSel = t.rect.W, false, false
+	t.arrangedW, t.stale, t.revealSel = view, false, false
 	t.noteSel()
 	if t.scroll != scroll || !slices.Equal(t.tabX, was) {
 		t.accessChanged() // the tabs moved in a bar that did not
@@ -344,8 +387,8 @@ func (t *TabBar) reveal(i int) {
 	switch {
 	case l < t.scroll:
 		t.scroll = l
-	case r > t.scroll+t.rect.W:
-		t.scroll = min(r-t.rect.W, l) // of one wider than the bar, the start
+	case r > t.scroll+t.viewW():
+		t.scroll = min(r-t.viewW(), l) // of one wider than the bar, the start
 	}
 }
 
@@ -383,6 +426,9 @@ func (t *TabBar) closeRect(i int) gfx.Rect {
 }
 
 func (t *TabBar) tabAt(p gfx.Point) (i int, onClose bool) {
+	if contains(t.plusRect(), p) {
+		return -1, false // a tab scrolled under the button
+	}
 	for i := 0; i+1 < len(t.tabX); i++ {
 		if contains(t.tabRect(i), p) {
 			return i, !t.NoClose && contains(t.closeRect(i), p)
@@ -402,6 +448,10 @@ func (t *TabBar) Paint(p *Painter) {
 	p.Save()
 	p.Clip(r)
 	p.Fill(gfx.Rect{Y: r.H - 1, W: r.W, H: 1}, th.Border)
+	if t.OnNew != nil {
+		p.Save()
+		p.Clip(t.mirror(gfx.Rect{W: t.viewW(), H: r.H})) // tabs end at the button
+	}
 	for i := range t.tabs {
 		if i+1 >= len(t.tabX) {
 			break
@@ -462,6 +512,21 @@ func (t *TabBar) Paint(p *Painter) {
 		p.Fill(gfx.Rect{X: x - 1, Y: 3, W: 2, H: r.H - 6}, th.Accent)
 	}
 	t.paintDrop(p)
+	if t.OnNew != nil {
+		p.Restore()
+		pr := t.plusRect()
+		cx, cy := pr.X+pr.W/2, pr.Y+pr.H/2
+		col := th.TextMuted
+		switch {
+		case t.Disabled():
+			col = th.TextDisabled
+		case t.hoverNew:
+			p.FillRound(gfx.Rect{X: cx - 11, Y: cy - 11, W: 22, H: 22}, 11, th.Hover)
+			col = th.Text
+		}
+		p.Line(cx-5, cy, cx+5, cy, 1.5, col)
+		p.Line(cx, cy-5, cx, cy+5, 1.5, col)
+	}
 	p.Restore()
 }
 
@@ -469,7 +534,7 @@ func (t *TabBar) Paint(p *Painter) {
 // scrolls.
 func (t *TabBar) overflows() bool {
 	n := len(t.tabX)
-	return n > 0 && t.tabX[n-1] > t.rect.W
+	return n > 0 && t.tabX[n-1] > t.viewW()
 }
 
 // Event handles an input event for the TabBar and reports whether it used it (Widget).
@@ -486,11 +551,16 @@ func (t *TabBar) Event(e Event) bool {
 			if e.Kind != PointerLeave {
 				i, onClose = t.tabAt(e.Pos)
 			}
-			if i != t.hover || onClose != t.hoverClose {
-				t.hover, t.hoverClose = i, onClose
+			onNew := e.Kind != PointerLeave && contains(t.plusRect(), e.Pos)
+			if i != t.hover || onClose != t.hoverClose || onNew != t.hoverNew {
+				t.hover, t.hoverClose, t.hoverNew = i, onClose, onNew
 				t.Invalidate()
 			}
 		case PointerDown:
+			if e.Button == window.ButtonLeft && contains(t.plusRect(), e.Pos) {
+				t.pressNew = true
+				return true
+			}
 			i, onClose := t.tabAt(e.Pos)
 			switch {
 			case i < 0:
@@ -511,12 +581,22 @@ func (t *TabBar) Event(e Event) bool {
 			// a drag.
 			return i >= 0 && (e.Button == window.ButtonLeft || e.Button == window.ButtonMiddle) || t.pressTab >= 0
 		case PointerCancel:
+			t.pressNew = false
 			t.finishDrag(false)
 			t.pressTab = -1
 		case PointerUp:
 			if t.pressTab >= 0 && e.Button != window.ButtonLeft {
 				// Only the button that started the drag ends it: a
 				// right or middle release mid-drag is not a drop.
+				return true
+			}
+			if t.pressNew {
+				if e.Button == window.ButtonLeft {
+					t.pressNew = false
+					if contains(t.plusRect(), e.Pos) && t.OnNew != nil {
+						t.OnNew()
+					}
+				}
 				return true
 			}
 			if t.pressTab >= 0 {
@@ -545,7 +625,7 @@ func (t *TabBar) Event(e Event) bool {
 				if e.Precise {
 					step = 10 // the window reports touchpad pixels / 10
 				}
-				t.scroll = clamp(t.scroll+d*step, 0, t.tabX[len(t.tabX)-1]-t.rect.W)
+				t.scroll = clamp(t.scroll+d*step, 0, t.tabX[len(t.tabX)-1]-t.viewW())
 				t.Invalidate()
 				return true
 			}
@@ -640,8 +720,8 @@ func (t *TabBar) dragTo(pos gfx.Point) {
 		switch {
 		case x < edge:
 			return -(edge - x)
-		case x > t.rect.W-edge:
-			return x - (t.rect.W - edge)
+		case x > t.viewW()-edge:
+			return x - (t.viewW() - edge)
 		}
 		return 0
 	}
@@ -659,7 +739,7 @@ func (t *TabBar) dragTo(pos gfx.Point) {
 			}
 			last = now
 			if n := len(t.tabX); n > 0 {
-				t.scroll = clamp(t.scroll+v*12*dt, 0, max(0, t.tabX[n-1]-t.rect.W))
+				t.scroll = clamp(t.scroll+v*12*dt, 0, max(0, t.tabX[n-1]-t.viewW()))
 			}
 			t.dragGap = t.gapAt(t.logicalX(t.dragPos.X))
 			t.Invalidate()
@@ -783,13 +863,26 @@ func (t *TabBar) Access(c *AccessContext) {
 		}
 		n.Actions = []a11y.Action{a11y.Click}
 	}
+	if t.OnNew != nil {
+		n := c.Virtual(newTabKey, t.plusRect())
+		n.Role = a11y.RoleButton
+		n.Name = stringsOf(t).NewTab
+		n.Actions = []a11y.Action{a11y.Click}
+	}
 	if t.sel >= 0 {
 		c.FocusVirtual(t.sel)
 	}
 }
 
+// newTabKey is the accessibility key of the "+" button, past any tab's.
+const newTabKey = 1 << 30
+
 // AccessRequest carries out an assistive technology request on part key of the TabBar (AccessActor).
 func (t *TabBar) AccessRequest(key int, r a11y.Request) bool {
+	if key == newTabKey && t.OnNew != nil && r.Kind == a11y.DoAction && r.Action == a11y.Click && !t.Disabled() {
+		t.OnNew()
+		return true
+	}
 	if key >= 0 && key < len(t.tabs) && r.Kind == a11y.DoAction && (r.Action == a11y.Click || r.Action == a11y.Focus) {
 		t.pick(key)
 		return true

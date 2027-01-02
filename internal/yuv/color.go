@@ -6,6 +6,7 @@ package yuv
 
 import (
 	"math"
+	"runtime"
 	"sync"
 
 	"git.radon.win/radon/radgo/radlib/media"
@@ -60,6 +61,18 @@ type Tables struct {
 	Shown [TableSize]float32
 	// Gamut turns the light's BT.2020 primaries into those of sRGB.
 	Gamut [3][3]float32
+
+	// The three tables again, in the form that the processor reads.
+	LightSteps, GainSteps, ShownSteps Steps
+}
+
+// Steps is a table with each entry followed by what the next one is more.
+type Steps [TableSize][2]float32
+
+func (t *Steps) set(from *[TableSize]float32) {
+	for i, v := range from {
+		t[i] = [2]float32{v, from[min(i+1, TableSize-1)] - v}
+	}
 }
 
 // For returns the conversion for a frame of the size w x h.
@@ -195,6 +208,9 @@ func newTables(kind int) *Tables {
 			t.Shown[i] = float32(255 * (1.055*math.Pow(shown, 1/2.4) - 0.055))
 		}
 	}
+	t.LightSteps.set(&t.Light)
+	t.GainSteps.set(&t.Gain)
+	t.ShownSteps.set(&t.Shown)
 	return t
 }
 
@@ -234,22 +250,54 @@ func toneGain(light float64) float64 {
 	return fromPQ(e*from) / light
 }
 
+// clamp keeps v from 0 to most. Nothing here is NaN, which min and max care for:
+// that is one instruction each on arm64, but many on other processors.
+func clamp(v, most float32) float32 {
+	if runtime.GOARCH == "arm64" {
+		return min(max(v, 0), most)
+	}
+	if !(v > 0) {
+		return 0
+	}
+	if v > most {
+		return most
+	}
+	return v
+}
+
 // Look reads a table at i, from 0 to TableSize-1.
-func Look(t *[TableSize]float32, i float32) float32 {
-	i = min(max(i, 0), TableSize-1)
-	k := int(i)
-	a := t[k]
-	return a + (t[min(k+1, TableSize-1)]-a)*(i-float32(k))
+func (t *Steps) Look(i float32) float32 {
+	i = clamp(i, TableSize-1)
+	k := int32(i)
+	p := &t[k&(TableSize-1)]
+	return p[0] + float32(p[1]*(i-float32(k)))
 }
 
 // Show returns what the screen gets for the coded values r, g and b, which
-// are from 0 to TableSize-1.
+// are from 0 to TableSize-1. ToneRow in radlib/video/internal/codec does the
+// same with vectors. Products are made float32 before they are added to
+// something, which keeps the compiler from fusing the two into one operation
+// that rounds differently: the results are the same on all processors.
 func (t *Tables) Show(r, g, b float32) (uint8, uint8, uint8) {
-	gain := Look(&t.Gain, max(r, g, b))
-	r, g, b = Look(&t.Light, r)*gain, Look(&t.Light, g)*gain, Look(&t.Light, b)*gain
-	out := func(m *[3]float32) uint8 {
-		v := min(max(m[0]*r+m[1]*g+m[2]*b, 0), 1)
-		return uint8(Look(&t.Shown, float32(math.Sqrt(float64(v)))*(TableSize-1)) + 0.5)
+	var most float32
+	if runtime.GOARCH == "arm64" { // see clamp
+		most = max(r, g, b)
+	} else {
+		most = r
+		if g > most {
+			most = g
+		}
+		if b > most {
+			most = b
+		}
 	}
-	return out(&t.Gamut[0]), out(&t.Gamut[1]), out(&t.Gamut[2])
+	gain := t.GainSteps.Look(most)
+	r, g, b = t.LightSteps.Look(r)*gain, t.LightSteps.Look(g)*gain, t.LightSteps.Look(b)*gain
+	return t.out(0, r, g, b), t.out(1, r, g, b), t.out(2, r, g, b)
+}
+
+func (t *Tables) out(i int, r, g, b float32) uint8 {
+	m := &t.Gamut[i]
+	v := clamp(float32(m[0]*r)+float32(m[1]*g)+float32(m[2]*b), 1)
+	return uint8(int32(t.ShownSteps.Look(float32(math.Sqrt(float64(v)))*(TableSize-1)) + 0.5))
 }

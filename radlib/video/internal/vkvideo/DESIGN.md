@@ -7,7 +7,7 @@ the card with `Options.KeepOnCard`.
 ## Why Vulkan Video
 
 - It works with NVIDIA's own driver and with Mesa's for AMD and Intel. VA-API
-  has no driver from NVIDIA.
+  has no driver from NVIDIA. `../vaapi` is for cards that have only that.
 - RadUI draws with Vulkan, so a frame can go to the renderer without leaving
   the card.
 - The driver only decodes. Everything about the stream is ours, in plain Go,

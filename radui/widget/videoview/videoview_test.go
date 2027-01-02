@@ -10,6 +10,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media/player"
 	"git.radon.win/radon/radgo/radlib/media/subtitle"
 	"git.radon.win/radon/radgo/radlib/video"
+	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/widgettest"
@@ -49,6 +50,7 @@ func (s *slides) Frame() *video.Frame {
 		}
 		s.n = n
 		s.cur, _ = video.NewFrame(video.Gray, s.w, s.hh)
+		s.cur.Time = time.Duration(n) * s.step
 		p := s.cur.Planes[0]
 		for i := range p {
 			p[i] = byte(50 + n%150)
@@ -213,12 +215,23 @@ func TestShow(t *testing.T) {
 	}
 }
 
-// What lies over a paused picture is painted without converting it again.
+// What lies over a paused picture is painted without converting it each time.
 func TestCache(t *testing.T) {
 	h, v, _ := open(t, 40*time.Millisecond)
+	if v.cache != nil {
+		t.Error("a picture that was painted once was kept")
+	}
+	again := func() {
+		v.Invalidate()
+		h.Advance(20 * time.Millisecond)
+	}
+	before := grey(h, 5, 25)
+	again()
+	if g := grey(h, 5, 25); g != before {
+		t.Errorf("the second time it is %d, not %d", g, before)
+	}
 	v.cache.Clear(gfx.RGB(0, 0, 0))
-	v.Invalidate()
-	h.Advance(20 * time.Millisecond)
+	again()
 	if grey(h, 5, 25) != 0 {
 		t.Error("it was converted again")
 	}
@@ -396,4 +409,11 @@ func TestPictureSubtitles(t *testing.T) {
 	if r := v.layScreen(gfx.Rect{Y: 50, W: 400, H: 200}); r[1].Y+r[1].H != 200 || r[1].Y-r[0].Y != 20 {
 		t.Errorf("two lines are at %v", r)
 	}
+}
+
+func TestAccess(t *testing.T) {
+	v := New(nil)
+	v.Label = "Holiday film"
+	h := widgettest.New(t, v, &widgettest.Options{Width: 100, Height: 80})
+	h.Find(a11y.RoleImage, "Holiday film")
 }

@@ -2,6 +2,7 @@ package audio_test
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"io"
 	"os"
@@ -20,8 +21,10 @@ import (
 	"git.radon.win/radon/radgo/radlib/media/mp3"
 	"git.radon.win/radon/radgo/radlib/media/ogg"
 	"git.radon.win/radon/radgo/radlib/media/opus"
+	"git.radon.win/radon/radgo/radlib/media/speex"
 	"git.radon.win/radon/radgo/radlib/media/vorbis"
 	"git.radon.win/radon/radgo/radlib/media/wav"
+	"git.radon.win/radon/radgo/radlib/media/wavpack"
 )
 
 // decoders are the packages that have a Decoder, each with a file.
@@ -43,6 +46,7 @@ var decoders = []struct {
 	{"mp2", testdata("../mp3/testdata/layer2.mp2"), func(r io.Reader) (audio.Decoder, error) { return mp3.NewReader(r, nil) }},
 	{"vorbis", smallPages("../vorbis/testdata/stereo.ogg"), func(r io.Reader) (audio.Decoder, error) { return vorbis.NewReader(r, nil) }},
 	{"opus", smallPages("../opus/testdata/a.opus"), func(r io.Reader) (audio.Decoder, error) { return opus.NewReader(r, nil) }},
+	{"speex", longSpeex, func(r io.Reader) (audio.Decoder, error) { return speex.NewReader(r, nil) }},
 	{"caf track", testdata("../caf/testdata/s16.caf"), func(r io.Reader) (audio.Decoder, error) {
 		// Small packets, so that half of this short file holds some.
 		d, err := caf.NewReaderOptions(r, &caf.ReaderOptions{MaxPacket: 2048})
@@ -50,6 +54,14 @@ var decoders = []struct {
 			return nil, err
 		}
 		return wav.NewTrackReader(d, 0, nil)
+	}},
+	{"wavpack", testdata("../wavpack/testdata/s16.wv"), func(r io.Reader) (audio.Decoder, error) { return wavpack.NewReader(r, nil) }},
+	{"wavpack track", wavpackMatroska, func(r io.Reader) (audio.Decoder, error) {
+		d, err := matroska.NewReader(r)
+		if err != nil {
+			return nil, err
+		}
+		return wavpack.NewTrackReader(d, 0, nil)
 	}},
 	{"matroska track", matroskaFile, func(r io.Reader) (audio.Decoder, error) {
 		d, err := matroska.NewReader(r)
@@ -149,6 +161,100 @@ func matroskaFile(t *testing.T) []byte {
 			data[j] = byte((i*len(data) + j) * 7919 >> 3)
 		}
 		if err := w.WritePacket(media.Packet{Track: track, PTS: int64(i * packet), DTS: int64(i * packet), Duration: packet, Key: true, Data: data}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(f.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// longSpeex makes an Ogg Speex file of several times the sound of a short
+// one, since the readers of Ogg buffer more than half of that.
+func longSpeex(t *testing.T) []byte {
+	const times, packet, lookahead = 8, 320, 143
+	file := testdata("../speex/testdata/ffmpeg.spx")(t)
+	var headers, sound []*ogg.Page
+	r := ogg.NewPageReader(bytes.NewReader(file))
+	for {
+		p, err := r.ReadPage()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := *p
+		c.Segments, c.Data = slices.Clone(p.Segments), slices.Clone(p.Data)
+		if c.Sequence < 2 {
+			headers = append(headers, &c)
+		} else {
+			sound = append(sound, &c)
+		}
+	}
+	var b bytes.Buffer
+	w := ogg.NewPageWriter(&b)
+	write := func(p *ogg.Page) {
+		if err := w.WritePage(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range headers {
+		write(p)
+	}
+	packets, sequence := 0, uint32(len(headers))
+	for i := range times * len(sound) {
+		p := *sound[i%len(sound)]
+		parts, _ := p.Packets()
+		packets += len(parts)
+		p.Flags &^= ogg.FlagEOS
+		if i == times*len(sound)-1 {
+			p.Flags |= ogg.FlagEOS
+		}
+		p.Granule, p.Sequence = int64(packets*packet-lookahead), sequence
+		sequence++
+		write(&p)
+	}
+	return b.Bytes()
+}
+
+// wavpackMatroska puts the blocks of a WavPack file into a Matroska file, as
+// that holds them, several times over: long enough that it is not all in the
+// buffer of its reader.
+func wavpackMatroska(t *testing.T) []byte {
+	t.Helper()
+	wv := testdata("../wavpack/testdata/s16.wv")(t)
+	var packets [][]byte
+	for len(wv) >= 32 {
+		size := int(binary.LittleEndian.Uint32(wv[4:])) + 8
+		if binary.LittleEndian.Uint32(wv[20:]) != 0 { // it has sound
+			// The frames, the flags, the checksum and the parts.
+			packets = append(packets, slices.Concat(wv[20:24], wv[24:32], wv[32:size]))
+		}
+		wv = wv[size:]
+	}
+	packets = packets[:len(packets)-1] // the last one is shorter
+
+	f, err := os.CreateTemp(t.TempDir(), "*.mka")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	w := matroska.NewWriter(f)
+	track, err := w.AddTrack(media.Track{Kind: media.KindAudio, Codec: "A_WAVPACK4", CodecPrivate: []byte{0x10, 4},
+		SampleRate: 8000, Channels: 2, Timescale: 8000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const frames = 512
+	for i := range 10 * len(packets) {
+		p := media.Packet{Track: track, PTS: int64(i * frames), DTS: int64(i * frames), Duration: frames, Key: true, Data: packets[i%len(packets)]}
+		if err := w.WritePacket(p); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -319,7 +425,7 @@ func TestErrorsAlike(t *testing.T) {
 			t.Errorf("%v does not match media.ErrTooLarge", err)
 		}
 	}
-	formats := map[string]error{"aac": aac.ErrFormat, "he-aac": aac.ErrFormat, "adts": aac.ErrFormat, "ac3": ac3.ErrFormat, "eac3": ac3.ErrFormat, "aiff": aiff.ErrFormat, "alac": alac.ErrFormat, "wav": wav.ErrFormat, "flac": flac.ErrFormat, "mp3": mp3.ErrFormat, "mp2": mp3.ErrFormat, "vorbis": vorbis.ErrFormat, "opus": opus.ErrFormat}
+	formats := map[string]error{"aac": aac.ErrFormat, "he-aac": aac.ErrFormat, "adts": aac.ErrFormat, "ac3": ac3.ErrFormat, "eac3": ac3.ErrFormat, "aiff": aiff.ErrFormat, "alac": alac.ErrFormat, "wav": wav.ErrFormat, "flac": flac.ErrFormat, "mp3": mp3.ErrFormat, "mp2": mp3.ErrFormat, "vorbis": vorbis.ErrFormat, "opus": opus.ErrFormat, "speex": speex.ErrFormat}
 	for _, dc := range decoders {
 		if formats[dc.name] == nil {
 			continue // a container, whose package refuses the input

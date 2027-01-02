@@ -1,0 +1,278 @@
+sequence {Profile:0 StillPicture:false ReducedStillPictureHeader:false TimingInfoPresent:false Timing:{NumUnitsInDisplayTick:0 TimeScale:0 EqualPictureInterval:false NumTicksPerPictureMinus1:0} DecoderModelInfoPresent:false DecoderModel:{BufferDelayLengthMinus1:0 NumUnitsInDecodingTick:0 BufferRemovalTimeLengthMinus1:0 FramePresentationTimeLengthMinus1:0} InitialDisplayDelayPresent:false OperatingPoints:[{Idc:0 LevelIdx:0 Tier:0 DecoderModelPresent:false DecoderBufferDelay:0 EncoderBufferDelay:0 LowDelayMode:false InitialDisplayDelayPresent:false InitialDisplayDelayMinus1:0}] FrameWidthBitsMinus1:6 FrameHeightBitsMinus1:5 MaxFrameWidthMinus1:95 MaxFrameHeightMinus1:63 FrameIDNumbersPresent:false DeltaFrameIDLengthMinus2:0 AdditionalFrameIDLengthMinus1:0 Use128x128Superblock:false EnableFilterIntra:true EnableIntraEdgeFilter:true EnableInterintraCompound:false EnableMaskedCompound:true EnableWarpedMotion:true EnableDualFilter:false EnableOrderHint:true EnableJntComp:false EnableRefFrameMVs:true SeqChooseScreenContentTools:true SeqForceScreenContentTools:2 SeqChooseIntegerMV:true SeqForceIntegerMV:2 OrderHintBitsMinus1:6 EnableSuperres:false EnableCdef:true EnableRestoration:true Color:{HighBitdepth:false TwelveBit:false Monochrome:false ColorDescriptionPresent:false ColorPrimaries:2 TransferCharacteristics:2 MatrixCoefficients:2 ColorRange:false ChromaSamplePosition:0 SeparateUVDeltaQ:false BitDepth:8 SubsamplingX:1 SubsamplingY:1} FilmGrainParamsPresent:true}
+packet 0: 96x64@14+915 slot 0 show 0 type 0 refs [-1 -1 -1 -1 -1 -1 -1] refresh ff free [1 2 3 4 5 6 7 8]
+  layer 0/0 showable false resilient true screen true intmv true intrabc false order 0 hints [0 0 0 0 0 0 0 0] bias 00 primary 7
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 0 motion false refmvs false endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:255 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[0 0 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[0 0 0 0 0 0 0 0] YSecStrength:[0 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 2 select false skip false [0 0] warped false reduced false
+  grain {ApplyGrain:true GrainSeed:1063 UpdateGrain:true ParamsRefIdx:0 NumYPoints:2 PointYValue:[0 255 0 0 0 0 0 0 0 0 0 0 0 0] PointYScaling:[64 64 0 0 0 0 0 0 0 0 0 0 0 0] ChromaScalingFromLuma:false NumCbPoints:9 PointCbValue:[0 32 64 96 128 159 191 223 255 0] PointCbScaling:[96 90 83 76 68 59 48 34 0 0] NumCrPoints:9 PointCrValue:[0 32 64 96 128 159 191 223 255 0] PointCrScaling:[0 34 48 59 68 76 83 90 96 0] GrainScalingMinus8:3 ArCoeffLag:3 ArCoeffsYPlus128:[132 129 131 128 129 125 136 125 135 105 129 103 128 118 134 111 124 181 164 133 123 111 136 194] ArCoeffsCbPlus128:[126 130 123 135 122 132 126 127 129 126 128 126 130 125 123 141 115 134 114 136 127 146 92 186 128] ArCoeffsCrPlus128:[126 127 125 142 124 127 125 128 127 135 97 135 130 128 129 128 121 178 120 126 130 130 130 124 128] ArCoeffShiftMinus6:1 GrainScaleShift:0 CbMult:128 CbLumaMult:192 CbOffset:256 CrMult:128 CrLumaMult:192 CrOffset:256 OverlapFlag:true ClipToRestrictedRange:true}
+  info {FrameType:0 OrderHint:0 SavedOrderHints:[0 0 0 0 0 0 0 0] RefFrameSignBias:0 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 17+135 tiles 0,0:152+777
+packet 1: 96x64@2+366 slot 1 type 1 refs [0 0 0 0 0 0 0] refresh 02 free [2 3 4 5 6 7 8]
+  layer 0/0 showable false resilient false screen true intmv false intrabc false order 4 hints [0 0 0 0 0 0 0 0] bias 00 primary 7
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 4 motion true refmvs true endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:254 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[0 0 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[0 0 0 0 0 0 0 0] YSecStrength:[0 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 2 select false skip false [0 0] warped true reduced false
+  info {FrameType:1 OrderHint:4 SavedOrderHints:[0 0 0 0 0 0 0 0] RefFrameSignBias:0 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 5+16 tiles 0,0:21+347
+packet 1: 96x64@368+320 slot 2 type 1 refs [0 0 0 0 0 0 1] refresh 04 free [3 4 5 6 7 8]
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 2 hints [0 0 0 0 0 0 0 4] bias 80 primary 7
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:254 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[0 0 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[0 0 0 0 0 0 0 0] YSecStrength:[0 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 2 select false skip false [0 0] warped true reduced false
+  grain {ApplyGrain:true GrainSeed:4444 UpdateGrain:false ParamsRefIdx:0 NumYPoints:2 PointYValue:[0 255 0 0 0 0 0 0 0 0 0 0 0 0] PointYScaling:[64 64 0 0 0 0 0 0 0 0 0 0 0 0] ChromaScalingFromLuma:false NumCbPoints:9 PointCbValue:[0 32 64 96 128 159 191 223 255 0] PointCbScaling:[96 90 83 76 68 59 48 34 0 0] NumCrPoints:9 PointCrValue:[0 32 64 96 128 159 191 223 255 0] PointCrScaling:[0 34 48 59 68 76 83 90 96 0] GrainScalingMinus8:3 ArCoeffLag:3 ArCoeffsYPlus128:[132 129 131 128 129 125 136 125 135 105 129 103 128 118 134 111 124 181 164 133 123 111 136 194] ArCoeffsCbPlus128:[126 130 123 135 122 132 126 127 129 126 128 126 130 125 123 141 115 134 114 136 127 146 92 186 128] ArCoeffsCrPlus128:[126 127 125 142 124 127 125 128 127 135 97 135 130 128 129 128 121 178 120 126 130 130 130 124 128] ArCoeffShiftMinus6:1 GrainScaleShift:0 CbMult:128 CbLumaMult:192 CbOffset:256 CrMult:128 CrLumaMult:192 CrOffset:256 OverlapFlag:true ClipToRestrictedRange:true}
+  info {FrameType:1 OrderHint:2 SavedOrderHints:[0 0 0 0 0 0 0 4] RefFrameSignBias:128 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 371+19 tiles 0,0:390+298
+packet 1: 96x64@688+24 slot 3 show 3 type 1 refs [0 0 0 0 2 0 1] refresh 08 free [4 5 6 7 8]
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 1 hints [0 0 0 0 0 2 0 4] bias a0 primary 7
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:255 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[0 0 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[0 0 0 0 0 0 0 0] YSecStrength:[0 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 1 select false skip false [0 0] warped true reduced false
+  grain {ApplyGrain:true GrainSeed:7825 UpdateGrain:false ParamsRefIdx:0 NumYPoints:2 PointYValue:[0 255 0 0 0 0 0 0 0 0 0 0 0 0] PointYScaling:[64 64 0 0 0 0 0 0 0 0 0 0 0 0] ChromaScalingFromLuma:false NumCbPoints:9 PointCbValue:[0 32 64 96 128 159 191 223 255 0] PointCbScaling:[96 90 83 76 68 59 48 34 0 0] NumCrPoints:9 PointCrValue:[0 32 64 96 128 159 191 223 255 0] PointCrScaling:[0 34 48 59 68 76 83 90 96 0] GrainScalingMinus8:3 ArCoeffLag:3 ArCoeffsYPlus128:[132 129 131 128 129 125 136 125 135 105 129 103 128 118 134 111 124 181 164 133 123 111 136 194] ArCoeffsCbPlus128:[126 130 123 135 122 132 126 127 129 126 128 126 130 125 123 141 115 134 114 136 127 146 92 186 128] ArCoeffsCrPlus128:[126 127 125 142 124 127 125 128 127 135 97 135 130 128 129 128 121 178 120 126 130 130 130 124 128] ArCoeffShiftMinus6:1 GrainScaleShift:0 CbMult:128 CbLumaMult:192 CbOffset:256 CrMult:128 CrLumaMult:192 CrOffset:256 OverlapFlag:true ClipToRestrictedRange:true}
+  info {FrameType:1 OrderHint:1 SavedOrderHints:[0 0 0 0 0 2 0 4] RefFrameSignBias:160 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 690+18 tiles 0,0:708+4
+packet 2: 96x64@2+3 slot -1 show 2 existing 2 type 1 refresh 00 free [4 5 6 7 8]
+  grain {ApplyGrain:true GrainSeed:4444 UpdateGrain:false ParamsRefIdx:0 NumYPoints:2 PointYValue:[0 255 0 0 0 0 0 0 0 0 0 0 0 0] PointYScaling:[64 64 0 0 0 0 0 0 0 0 0 0 0 0] ChromaScalingFromLuma:false NumCbPoints:9 PointCbValue:[0 32 64 96 128 159 191 223 255 0] PointCbScaling:[96 90 83 76 68 59 48 34 0 0] NumCrPoints:9 PointCrValue:[0 32 64 96 128 159 191 223 255 0] PointCrScaling:[0 34 48 59 68 76 83 90 96 0] GrainScalingMinus8:3 ArCoeffLag:3 ArCoeffsYPlus128:[132 129 131 128 129 125 136 125 135 105 129 103 128 118 134 111 124 181 164 133 123 111 136 194] ArCoeffsCbPlus128:[126 130 123 135 122 132 126 127 129 126 128 126 130 125 123 141 115 134 114 136 127 146 92 186 128] ArCoeffsCrPlus128:[126 127 125 142 124 127 125 128 127 135 97 135 130 128 129 128 121 178 120 126 130 130 130 124 128] ArCoeffShiftMinus6:1 GrainScaleShift:0 CbMult:128 CbLumaMult:192 CbOffset:256 CrMult:128 CrLumaMult:192 CrOffset:256 OverlapFlag:true ClipToRestrictedRange:true}
+packet 3: 96x64@2+25 slot 4 show 4 type 1 refs [2 3 0 0 0 0 1] refresh 10 free [5 6 7 8]
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 3 hints [0 2 1 0 0 0 0 4] bias 80 primary 1
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:255 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[0 0 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[0 0 0 0 0 0 0 0] YSecStrength:[0 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 1 select true skip false [1 7] warped true reduced false
+  grain {ApplyGrain:true GrainSeed:11206 UpdateGrain:false ParamsRefIdx:2 NumYPoints:2 PointYValue:[0 255 0 0 0 0 0 0 0 0 0 0 0 0] PointYScaling:[64 64 0 0 0 0 0 0 0 0 0 0 0 0] ChromaScalingFromLuma:false NumCbPoints:9 PointCbValue:[0 32 64 96 128 159 191 223 255 0] PointCbScaling:[96 90 83 76 68 59 48 34 0 0] NumCrPoints:9 PointCrValue:[0 32 64 96 128 159 191 223 255 0] PointCrScaling:[0 34 48 59 68 76 83 90 96 0] GrainScalingMinus8:3 ArCoeffLag:3 ArCoeffsYPlus128:[132 129 131 128 129 125 136 125 135 105 129 103 128 118 134 111 124 181 164 133 123 111 136 194] ArCoeffsCbPlus128:[126 130 123 135 122 132 126 127 129 126 128 126 130 125 123 141 115 134 114 136 127 146 92 186 128] ArCoeffsCrPlus128:[126 127 125 142 124 127 125 128 127 135 97 135 130 128 129 128 121 178 120 126 130 130 130 124 128] ArCoeffShiftMinus6:1 GrainScaleShift:0 CbMult:128 CbLumaMult:192 CbOffset:256 CrMult:128 CrLumaMult:192 CrOffset:256 OverlapFlag:true ClipToRestrictedRange:true}
+  info {FrameType:1 OrderHint:3 SavedOrderHints:[0 2 1 0 0 0 0 4] RefFrameSignBias:128 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 4+19 tiles 0,0:23+4
+packet 4: 96x64@2+23 slot 5 show 5 type 1 refs [4 2 3 0 0 0 1] refresh 00 free [5 6 7 8]
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 4 hints [0 3 2 1 0 0 0 4] bias 00 primary 0
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:255 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[0 0 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[0 0 0 0 0 0 0 0] YSecStrength:[0 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 1 select false skip false [0 0] warped true reduced false
+  grain {ApplyGrain:true GrainSeed:14587 UpdateGrain:false ParamsRefIdx:4 NumYPoints:2 PointYValue:[0 255 0 0 0 0 0 0 0 0 0 0 0 0] PointYScaling:[64 64 0 0 0 0 0 0 0 0 0 0 0 0] ChromaScalingFromLuma:false NumCbPoints:9 PointCbValue:[0 32 64 96 128 159 191 223 255 0] PointCbScaling:[96 90 83 76 68 59 48 34 0 0] NumCrPoints:9 PointCrValue:[0 32 64 96 128 159 191 223 255 0] PointCrScaling:[0 34 48 59 68 76 83 90 96 0] GrainScalingMinus8:3 ArCoeffLag:3 ArCoeffsYPlus128:[132 129 131 128 129 125 136 125 135 105 129 103 128 118 134 111 124 181 164 133 123 111 136 194] ArCoeffsCbPlus128:[126 130 123 135 122 132 126 127 129 126 128 126 130 125 123 141 115 134 114 136 127 146 92 186 128] ArCoeffsCrPlus128:[126 127 125 142 124 127 125 128 127 135 97 135 130 128 129 128 121 178 120 126 130 130 130 124 128] ArCoeffShiftMinus6:1 GrainScaleShift:0 CbMult:128 CbLumaMult:192 CbOffset:256 CrMult:128 CrLumaMult:192 CrOffset:256 OverlapFlag:true ClipToRestrictedRange:true}
+  info {FrameType:1 OrderHint:4 SavedOrderHints:[0 3 2 1 0 0 0 4] RefFrameSignBias:0 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 4+18 tiles 0,0:22+3
+packet 5: 96x64@2+330 slot 6 type 1 refs [4 2 3 1 0 0 0] refresh 20 free [5 7 8]
+  layer 0/0 showable false resilient false screen true intmv false intrabc false order 9 hints [0 3 2 1 4 0 0 0] bias 00 primary 3
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:252 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[4 4 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[11 0 0 0 0 0 0 0] YSecStrength:[2 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 2 select false skip false [0 0] warped true reduced false
+  info {FrameType:1 OrderHint:9 SavedOrderHints:[0 3 2 1 4 0 0 0] RefFrameSignBias:0 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 5+17 tiles 0,0:22+310
+packet 5: 96x64@332+149 slot 7 type 1 refs [4 2 3 1 0 0 6] refresh 40 free [5 8]
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 6 hints [0 3 2 1 4 0 0 9] bias 80 primary 1
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:253 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[0 0 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[11 0 0 0 0 0 0 0] YSecStrength:[2 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 2 select true skip true [4 7] warped true reduced false
+  grain {ApplyGrain:true GrainSeed:17968 UpdateGrain:false ParamsRefIdx:4 NumYPoints:2 PointYValue:[0 255 0 0 0 0 0 0 0 0 0 0 0 0] PointYScaling:[64 64 0 0 0 0 0 0 0 0 0 0 0 0] ChromaScalingFromLuma:false NumCbPoints:9 PointCbValue:[0 32 64 96 128 159 191 223 255 0] PointCbScaling:[96 90 83 76 68 59 48 34 0 0] NumCrPoints:9 PointCrValue:[0 32 64 96 128 159 191 223 255 0] PointCrScaling:[0 34 48 59 68 76 83 90 96 0] GrainScalingMinus8:3 ArCoeffLag:3 ArCoeffsYPlus128:[132 129 131 128 129 125 136 125 135 105 129 103 128 118 134 111 124 181 164 133 123 111 136 194] ArCoeffsCbPlus128:[126 130 123 135 122 132 126 127 129 126 128 126 130 125 123 141 115 134 114 136 127 146 92 186 128] ArCoeffsCrPlus128:[126 127 125 142 124 127 125 128 127 135 97 135 130 128 129 128 121 178 120 126 130 130 130 124 128] ArCoeffShiftMinus6:1 GrainScaleShift:0 CbMult:128 CbLumaMult:192 CbOffset:256 CrMult:128 CrLumaMult:192 CrOffset:256 OverlapFlag:true ClipToRestrictedRange:true}
+  info {FrameType:1 OrderHint:6 SavedOrderHints:[0 3 2 1 4 0 0 9] RefFrameSignBias:128 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 335+19 tiles 0,0:354+127
+packet 5: 96x64@481+24 slot 8 show 8 type 1 refs [4 2 3 1 7 0 6] refresh 80 free [5]
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 5 hints [0 3 2 1 4 6 0 9] bias a0 primary 0
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:255 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[0 0 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[0 0 0 0 0 0 0 0] YSecStrength:[0 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 1 select true skip true [4 5] warped true reduced false
+  grain {ApplyGrain:true GrainSeed:21349 UpdateGrain:false ParamsRefIdx:4 NumYPoints:2 PointYValue:[0 255 0 0 0 0 0 0 0 0 0 0 0 0] PointYScaling:[64 64 0 0 0 0 0 0 0 0 0 0 0 0] ChromaScalingFromLuma:false NumCbPoints:9 PointCbValue:[0 32 64 96 128 159 191 223 255 0] PointCbScaling:[96 90 83 76 68 59 48 34 0 0] NumCrPoints:9 PointCrValue:[0 32 64 96 128 159 191 223 255 0] PointCrScaling:[0 34 48 59 68 76 83 90 96 0] GrainScalingMinus8:3 ArCoeffLag:3 ArCoeffsYPlus128:[132 129 131 128 129 125 136 125 135 105 129 103 128 118 134 111 124 181 164 133 123 111 136 194] ArCoeffsCbPlus128:[126 130 123 135 122 132 126 127 129 126 128 126 130 125 123 141 115 134 114 136 127 146 92 186 128] ArCoeffsCrPlus128:[126 127 125 142 124 127 125 128 127 135 97 135 130 128 129 128 121 178 120 126 130 130 130 124 128] ArCoeffShiftMinus6:1 GrainScaleShift:0 CbMult:128 CbLumaMult:192 CbOffset:256 CrMult:128 CrLumaMult:192 CrOffset:256 OverlapFlag:true ClipToRestrictedRange:true}
+  info {FrameType:1 OrderHint:5 SavedOrderHints:[0 3 2 1 4 6 0 9] RefFrameSignBias:160 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 483+19 tiles 0,0:502+3
+packet 6: 96x64@2+3 slot -1 show 7 existing 6 type 1 refresh 00 free [5]
+  grain {ApplyGrain:true GrainSeed:17968 UpdateGrain:false ParamsRefIdx:4 NumYPoints:2 PointYValue:[0 255 0 0 0 0 0 0 0 0 0 0 0 0] PointYScaling:[64 64 0 0 0 0 0 0 0 0 0 0 0 0] ChromaScalingFromLuma:false NumCbPoints:9 PointCbValue:[0 32 64 96 128 159 191 223 255 0] PointCbScaling:[96 90 83 76 68 59 48 34 0 0] NumCrPoints:9 PointCrValue:[0 32 64 96 128 159 191 223 255 0] PointCrScaling:[0 34 48 59 68 76 83 90 96 0] GrainScalingMinus8:3 ArCoeffLag:3 ArCoeffsYPlus128:[132 129 131 128 129 125 136 125 135 105 129 103 128 118 134 111 124 181 164 133 123 111 136 194] ArCoeffsCbPlus128:[126 130 123 135 122 132 126 127 129 126 128 126 130 125 123 141 115 134 114 136 127 146 92 186 128] ArCoeffsCrPlus128:[126 127 125 142 124 127 125 128 127 135 97 135 130 128 129 128 121 178 120 126 130 130 130 124 128] ArCoeffShiftMinus6:1 GrainScaleShift:0 CbMult:128 CbLumaMult:192 CbOffset:256 CrMult:128 CrLumaMult:192 CrOffset:256 OverlapFlag:true ClipToRestrictedRange:true}
+packet 7: 96x64@2+28 slot 5 show 5 type 1 refs [7 8 4 1 0 2 6] refresh 08 free [3]
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 7 hints [0 6 5 3 4 0 2 9] bias 80 primary 1
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:254 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[0 0 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[0 0 0 0 0 0 0 0] YSecStrength:[0 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 1 select true skip false [1 7] warped true reduced false
+  grain {ApplyGrain:true GrainSeed:24730 UpdateGrain:false ParamsRefIdx:6 NumYPoints:2 PointYValue:[0 255 0 0 0 0 0 0 0 0 0 0 0 0] PointYScaling:[64 64 0 0 0 0 0 0 0 0 0 0 0 0] ChromaScalingFromLuma:false NumCbPoints:9 PointCbValue:[0 32 64 96 128 159 191 223 255 0] PointCbScaling:[96 90 83 76 68 59 48 34 0 0] NumCrPoints:9 PointCrValue:[0 32 64 96 128 159 191 223 255 0] PointCrScaling:[0 34 48 59 68 76 83 90 96 0] GrainScalingMinus8:3 ArCoeffLag:3 ArCoeffsYPlus128:[132 129 131 128 129 125 136 125 135 105 129 103 128 118 134 111 124 181 164 133 123 111 136 194] ArCoeffsCbPlus128:[126 130 123 135 122 132 126 127 129 126 128 126 130 125 123 141 115 134 114 136 127 146 92 186 128] ArCoeffsCrPlus128:[126 127 125 142 124 127 125 128 127 135 97 135 130 128 129 128 121 178 120 126 130 130 130 124 128] ArCoeffShiftMinus6:1 GrainScaleShift:0 CbMult:128 CbLumaMult:192 CbOffset:256 CrMult:128 CrLumaMult:192 CrOffset:256 OverlapFlag:true ClipToRestrictedRange:true}
+  info {FrameType:1 OrderHint:7 SavedOrderHints:[0 6 5 3 4 0 2 9] RefFrameSignBias:128 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 4+19 tiles 0,0:23+7
+packet 8: 96x64@2+24 slot 3 show 3 type 1 refs [5 7 8 1 0 4 6] refresh 04 free [2]
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 8 hints [0 7 6 5 4 0 3 9] bias 80 primary 0
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:255 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[0 0 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[0 0 0 0 0 0 0 0] YSecStrength:[0 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 1 select true skip false [1 7] warped true reduced false
+  grain {ApplyGrain:true GrainSeed:28111 UpdateGrain:false ParamsRefIdx:3 NumYPoints:2 PointYValue:[0 255 0 0 0 0 0 0 0 0 0 0 0 0] PointYScaling:[64 64 0 0 0 0 0 0 0 0 0 0 0 0] ChromaScalingFromLuma:false NumCbPoints:9 PointCbValue:[0 32 64 96 128 159 191 223 255 0] PointCbScaling:[96 90 83 76 68 59 48 34 0 0] NumCrPoints:9 PointCrValue:[0 32 64 96 128 159 191 223 255 0] PointCrScaling:[0 34 48 59 68 76 83 90 96 0] GrainScalingMinus8:3 ArCoeffLag:3 ArCoeffsYPlus128:[132 129 131 128 129 125 136 125 135 105 129 103 128 118 134 111 124 181 164 133 123 111 136 194] ArCoeffsCbPlus128:[126 130 123 135 122 132 126 127 129 126 128 126 130 125 123 141 115 134 114 136 127 146 92 186 128] ArCoeffsCrPlus128:[126 127 125 142 124 127 125 128 127 135 97 135 130 128 129 128 121 178 120 126 130 130 130 124 128] ArCoeffShiftMinus6:1 GrainScaleShift:0 CbMult:128 CbLumaMult:192 CbOffset:256 CrMult:128 CrLumaMult:192 CrOffset:256 OverlapFlag:true ClipToRestrictedRange:true}
+  info {FrameType:1 OrderHint:8 SavedOrderHints:[0 7 6 5 4 0 3 9] RefFrameSignBias:128 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 4+19 tiles 0,0:23+3
+packet 9: 96x64@2+22 slot 2 show 2 type 1 refs [3 5 7 1 0 8 6] refresh 00 free [2]
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 9 hints [0 8 7 6 4 0 5 9] bias 00 primary 0
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:255 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[0 0 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[0 0 0 0 0 0 0 0] YSecStrength:[0 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 1 select false skip false [0 0] warped true reduced false
+  grain {ApplyGrain:true GrainSeed:31492 UpdateGrain:false ParamsRefIdx:2 NumYPoints:2 PointYValue:[0 255 0 0 0 0 0 0 0 0 0 0 0 0] PointYScaling:[64 64 0 0 0 0 0 0 0 0 0 0 0 0] ChromaScalingFromLuma:false NumCbPoints:9 PointCbValue:[0 32 64 96 128 159 191 223 255 0] PointCbScaling:[96 90 83 76 68 59 48 34 0 0] NumCrPoints:9 PointCrValue:[0 32 64 96 128 159 191 223 255 0] PointCrScaling:[0 34 48 59 68 76 83 90 96 0] GrainScalingMinus8:3 ArCoeffLag:3 ArCoeffsYPlus128:[132 129 131 128 129 125 136 125 135 105 129 103 128 118 134 111 124 181 164 133 123 111 136 194] ArCoeffsCbPlus128:[126 130 123 135 122 132 126 127 129 126 128 126 130 125 123 141 115 134 114 136 127 146 92 186 128] ArCoeffsCrPlus128:[126 127 125 142 124 127 125 128 127 135 97 135 130 128 129 128 121 178 120 126 130 130 130 124 128] ArCoeffShiftMinus6:1 GrainScaleShift:0 CbMult:128 CbLumaMult:192 CbOffset:256 CrMult:128 CrLumaMult:192 CrOffset:256 OverlapFlag:true ClipToRestrictedRange:true}
+  info {FrameType:1 OrderHint:9 SavedOrderHints:[0 8 7 6 4 0 5 9] RefFrameSignBias:0 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 4+18 tiles 0,0:22+2
+packet 10: 96x64@14+444 slot 2 show 2 type 0 refs [-1 -1 -1 -1 -1 -1 -1] refresh ff free [0 1 3 4 5 6 7 8]
+  layer 0/0 showable false resilient true screen true intmv true intrabc false order 0 hints [0 0 0 0 0 0 0 0] bias 00 primary 7
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 0 motion false refmvs false endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:252 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[0 0 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[0 0 0 0 0 0 0 0] YSecStrength:[0 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 2 select false skip false [0 0] warped false reduced false
+  grain {ApplyGrain:true GrainSeed:34873 UpdateGrain:true ParamsRefIdx:0 NumYPoints:2 PointYValue:[0 255 0 0 0 0 0 0 0 0 0 0 0 0] PointYScaling:[64 64 0 0 0 0 0 0 0 0 0 0 0 0] ChromaScalingFromLuma:false NumCbPoints:9 PointCbValue:[0 32 64 96 128 159 191 223 255 0] PointCbScaling:[96 90 83 76 68 59 48 34 0 0] NumCrPoints:9 PointCrValue:[0 32 64 96 128 159 191 223 255 0] PointCrScaling:[0 34 48 59 68 76 83 90 96 0] GrainScalingMinus8:3 ArCoeffLag:3 ArCoeffsYPlus128:[132 129 131 128 129 125 136 125 135 105 129 103 128 118 134 111 124 181 164 133 123 111 136 194] ArCoeffsCbPlus128:[126 130 123 135 122 132 126 127 129 126 128 126 130 125 123 141 115 134 114 136 127 146 92 186 128] ArCoeffsCrPlus128:[126 127 125 142 124 127 125 128 127 135 97 135 130 128 129 128 121 178 120 126 130 130 130 124 128] ArCoeffShiftMinus6:1 GrainScaleShift:0 CbMult:128 CbLumaMult:192 CbOffset:256 CrMult:128 CrLumaMult:192 CrOffset:256 OverlapFlag:true ClipToRestrictedRange:true}
+  info {FrameType:0 OrderHint:0 SavedOrderHints:[0 0 0 0 0 0 0 0] RefFrameSignBias:0 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 17+135 tiles 0,0:152+306
+packet 11: 96x64@2+340 slot 0 type 1 refs [2 2 2 2 2 2 2] refresh 02 free [1 3 4 5 6 7 8]
+  layer 0/0 showable false resilient false screen true intmv false intrabc false order 6 hints [0 0 0 0 0 0 0 0] bias 00 primary 7
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:253 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[0 0 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[11 0 0 0 0 0 0 0] YSecStrength:[2 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 2 select false skip false [0 0] warped true reduced false
+  info {FrameType:1 OrderHint:6 SavedOrderHints:[0 0 0 0 0 0 0 0] RefFrameSignBias:0 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 5+16 tiles 0,0:21+321
+packet 11: 96x64@342+249 slot 1 type 1 refs [2 2 2 2 2 2 0] refresh 04 free [3 4 5 6 7 8]
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 3 hints [0 0 0 0 0 0 0 6] bias 80 primary 7
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:252 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[0 0 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[11 0 0 0 0 0 0 0] YSecStrength:[2 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 2 select true skip true [1 7] warped true reduced false
+  grain {ApplyGrain:true GrainSeed:38254 UpdateGrain:false ParamsRefIdx:0 NumYPoints:2 PointYValue:[0 255 0 0 0 0 0 0 0 0 0 0 0 0] PointYScaling:[64 64 0 0 0 0 0 0 0 0 0 0 0 0] ChromaScalingFromLuma:false NumCbPoints:9 PointCbValue:[0 32 64 96 128 159 191 223 255 0] PointCbScaling:[96 90 83 76 68 59 48 34 0 0] NumCrPoints:9 PointCrValue:[0 32 64 96 128 159 191 223 255 0] PointCrScaling:[0 34 48 59 68 76 83 90 96 0] GrainScalingMinus8:3 ArCoeffLag:3 ArCoeffsYPlus128:[132 129 131 128 129 125 136 125 135 105 129 103 128 118 134 111 124 181 164 133 123 111 136 194] ArCoeffsCbPlus128:[126 130 123 135 122 132 126 127 129 126 128 126 130 125 123 141 115 134 114 136 127 146 92 186 128] ArCoeffsCrPlus128:[126 127 125 142 124 127 125 128 127 135 97 135 130 128 129 128 121 178 120 126 130 130 130 124 128] ArCoeffShiftMinus6:1 GrainScaleShift:0 CbMult:128 CbLumaMult:192 CbOffset:256 CrMult:128 CrLumaMult:192 CrOffset:256 OverlapFlag:true ClipToRestrictedRange:true}
+  info {FrameType:1 OrderHint:3 SavedOrderHints:[0 0 0 0 0 0 0 6] RefFrameSignBias:128 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 345+19 tiles 0,0:364+227
+packet 11: 96x64@591+25 slot 4 show 4 type 1 refs [2 2 2 2 1 2 0] refresh 08 free [3 5 6 7 8]
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 1 hints [0 0 0 0 0 3 0 6] bias a0 primary 7
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:254 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[0 0 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[0 0 0 0 0 0 0 0] YSecStrength:[0 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 1 select true skip false [1 5] warped true reduced false
+  grain {ApplyGrain:true GrainSeed:41635 UpdateGrain:false ParamsRefIdx:0 NumYPoints:2 PointYValue:[0 255 0 0 0 0 0 0 0 0 0 0 0 0] PointYScaling:[64 64 0 0 0 0 0 0 0 0 0 0 0 0] ChromaScalingFromLuma:false NumCbPoints:9 PointCbValue:[0 32 64 96 128 159 191 223 255 0] PointCbScaling:[96 90 83 76 68 59 48 34 0 0] NumCrPoints:9 PointCrValue:[0 32 64 96 128 159 191 223 255 0] PointCrScaling:[0 34 48 59 68 76 83 90 96 0] GrainScalingMinus8:3 ArCoeffLag:3 ArCoeffsYPlus128:[132 129 131 128 129 125 136 125 135 105 129 103 128 118 134 111 124 181 164 133 123 111 136 194] ArCoeffsCbPlus128:[126 130 123 135 122 132 126 127 129 126 128 126 130 125 123 141 115 134 114 136 127 146 92 186 128] ArCoeffsCrPlus128:[126 127 125 142 124 127 125 128 127 135 97 135 130 128 129 128 121 178 120 126 130 130 130 124 128] ArCoeffShiftMinus6:1 GrainScaleShift:0 CbMult:128 CbLumaMult:192 CbOffset:256 CrMult:128 CrLumaMult:192 CrOffset:256 OverlapFlag:true ClipToRestrictedRange:true}
+  info {FrameType:1 OrderHint:1 SavedOrderHints:[0 0 0 0 0 3 0 6] RefFrameSignBias:160 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 593+19 tiles 0,0:612+4
+packet 12: 96x64@2+24 slot 6 show 6 type 1 refs [4 2 2 2 1 2 0] refresh 10 free [3 5 7 8]
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 2 hints [0 1 0 0 0 3 0 6] bias a0 primary 0
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:254 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[0 0 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[0 0 0 0 0 0 0 0] YSecStrength:[0 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 1 select true skip false [1 5] warped true reduced false
+  grain {ApplyGrain:true GrainSeed:45016 UpdateGrain:false ParamsRefIdx:3 NumYPoints:2 PointYValue:[0 255 0 0 0 0 0 0 0 0 0 0 0 0] PointYScaling:[64 64 0 0 0 0 0 0 0 0 0 0 0 0] ChromaScalingFromLuma:false NumCbPoints:9 PointCbValue:[0 32 64 96 128 159 191 223 255 0] PointCbScaling:[96 90 83 76 68 59 48 34 0 0] NumCrPoints:9 PointCrValue:[0 32 64 96 128 159 191 223 255 0] PointCrScaling:[0 34 48 59 68 76 83 90 96 0] GrainScalingMinus8:3 ArCoeffLag:3 ArCoeffsYPlus128:[132 129 131 128 129 125 136 125 135 105 129 103 128 118 134 111 124 181 164 133 123 111 136 194] ArCoeffsCbPlus128:[126 130 123 135 122 132 126 127 129 126 128 126 130 125 123 141 115 134 114 136 127 146 92 186 128] ArCoeffsCrPlus128:[126 127 125 142 124 127 125 128 127 135 97 135 130 128 129 128 121 178 120 126 130 130 130 124 128] ArCoeffShiftMinus6:1 GrainScaleShift:0 CbMult:128 CbLumaMult:192 CbOffset:256 CrMult:128 CrLumaMult:192 CrOffset:256 OverlapFlag:true ClipToRestrictedRange:true}
+  info {FrameType:1 OrderHint:2 SavedOrderHints:[0 1 0 0 0 3 0 6] RefFrameSignBias:160 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 4+19 tiles 0,0:23+3
+packet 13: 96x64@2+3 slot -1 show 1 existing 2 type 1 refresh 00 free [3 5 7 8]
+  grain {ApplyGrain:true GrainSeed:38254 UpdateGrain:false ParamsRefIdx:0 NumYPoints:2 PointYValue:[0 255 0 0 0 0 0 0 0 0 0 0 0 0] PointYScaling:[64 64 0 0 0 0 0 0 0 0 0 0 0 0] ChromaScalingFromLuma:false NumCbPoints:9 PointCbValue:[0 32 64 96 128 159 191 223 255 0] PointCbScaling:[96 90 83 76 68 59 48 34 0 0] NumCrPoints:9 PointCrValue:[0 32 64 96 128 159 191 223 255 0] PointCrScaling:[0 34 48 59 68 76 83 90 96 0] GrainScalingMinus8:3 ArCoeffLag:3 ArCoeffsYPlus128:[132 129 131 128 129 125 136 125 135 105 129 103 128 118 134 111 124 181 164 133 123 111 136 194] ArCoeffsCbPlus128:[126 130 123 135 122 132 126 127 129 126 128 126 130 125 123 141 115 134 114 136 127 146 92 186 128] ArCoeffsCrPlus128:[126 127 125 142 124 127 125 128 127 135 97 135 130 128 129 128 121 178 120 126 130 130 130 124 128] ArCoeffShiftMinus6:1 GrainScaleShift:0 CbMult:128 CbLumaMult:192 CbOffset:256 CrMult:128 CrLumaMult:192 CrOffset:256 OverlapFlag:true ClipToRestrictedRange:true}
+packet 14: 96x64@2+41 slot 8 show 8 type 1 refs [1 6 4 2 2 2 0] refresh 20 free [3 5 7]
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 4 hints [0 3 2 1 0 0 0 6] bias 80 primary 1
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:254 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[0 0 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[0 0 0 0 0 0 0 0] YSecStrength:[0 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 1 select true skip true [1 7] warped true reduced false
+  grain {ApplyGrain:true GrainSeed:48397 UpdateGrain:false ParamsRefIdx:2 NumYPoints:2 PointYValue:[0 255 0 0 0 0 0 0 0 0 0 0 0 0] PointYScaling:[64 64 0 0 0 0 0 0 0 0 0 0 0 0] ChromaScalingFromLuma:false NumCbPoints:9 PointCbValue:[0 32 64 96 128 159 191 223 255 0] PointCbScaling:[96 90 83 76 68 59 48 34 0 0] NumCrPoints:9 PointCrValue:[0 32 64 96 128 159 191 223 255 0] PointCrScaling:[0 34 48 59 68 76 83 90 96 0] GrainScalingMinus8:3 ArCoeffLag:3 ArCoeffsYPlus128:[132 129 131 128 129 125 136 125 135 105 129 103 128 118 134 111 124 181 164 133 123 111 136 194] ArCoeffsCbPlus128:[126 130 123 135 122 132 126 127 129 126 128 126 130 125 123 141 115 134 114 136 127 146 92 186 128] ArCoeffsCrPlus128:[126 127 125 142 124 127 125 128 127 135 97 135 130 128 129 128 121 178 120 126 130 130 130 124 128] ArCoeffShiftMinus6:1 GrainScaleShift:0 CbMult:128 CbLumaMult:192 CbOffset:256 CrMult:128 CrLumaMult:192 CrOffset:256 OverlapFlag:true ClipToRestrictedRange:true}
+  info {FrameType:1 OrderHint:4 SavedOrderHints:[0 3 2 1 0 0 0 6] RefFrameSignBias:128 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 4+19 tiles 0,0:23+20
+packet 15: 96x64@2+26 slot 7 show 7 type 1 refs [8 1 6 2 4 2 0] refresh 40 free [3 5]
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 5 hints [0 4 3 2 0 1 0 6] bias 80 primary 0
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:255 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[0 0 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[0 0 0 0 0 0 0 0] YSecStrength:[0 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 1 select true skip false [1 7] warped true reduced false
+  grain {ApplyGrain:true GrainSeed:51778 UpdateGrain:false ParamsRefIdx:5 NumYPoints:2 PointYValue:[0 255 0 0 0 0 0 0 0 0 0 0 0 0] PointYScaling:[64 64 0 0 0 0 0 0 0 0 0 0 0 0] ChromaScalingFromLuma:false NumCbPoints:9 PointCbValue:[0 32 64 96 128 159 191 223 255 0] PointCbScaling:[96 90 83 76 68 59 48 34 0 0] NumCrPoints:9 PointCrValue:[0 32 64 96 128 159 191 223 255 0] PointCrScaling:[0 34 48 59 68 76 83 90 96 0] GrainScalingMinus8:3 ArCoeffLag:3 ArCoeffsYPlus128:[132 129 131 128 129 125 136 125 135 105 129 103 128 118 134 111 124 181 164 133 123 111 136 194] ArCoeffsCbPlus128:[126 130 123 135 122 132 126 127 129 126 128 126 130 125 123 141 115 134 114 136 127 146 92 186 128] ArCoeffsCrPlus128:[126 127 125 142 124 127 125 128 127 135 97 135 130 128 129 128 121 178 120 126 130 130 130 124 128] ArCoeffShiftMinus6:1 GrainScaleShift:0 CbMult:128 CbLumaMult:192 CbOffset:256 CrMult:128 CrLumaMult:192 CrOffset:256 OverlapFlag:true ClipToRestrictedRange:true}
+  info {FrameType:1 OrderHint:5 SavedOrderHints:[0 4 3 2 0 1 0 6] RefFrameSignBias:128 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 4+19 tiles 0,0:23+5
+packet 16: 96x64@2+22 slot 5 show 5 type 1 refs [7 8 1 2 6 4 0] refresh 00 free [3 5]
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 6 hints [0 5 4 3 0 2 1 6] bias 00 primary 0
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:255 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[0 0 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[0 0 0 0 0 0 0 0] YSecStrength:[0 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 1 select false skip false [0 0] warped true reduced false
+  grain {ApplyGrain:true GrainSeed:55159 UpdateGrain:false ParamsRefIdx:6 NumYPoints:2 PointYValue:[0 255 0 0 0 0 0 0 0 0 0 0 0 0] PointYScaling:[64 64 0 0 0 0 0 0 0 0 0 0 0 0] ChromaScalingFromLuma:false NumCbPoints:9 PointCbValue:[0 32 64 96 128 159 191 223 255 0] PointCbScaling:[96 90 83 76 68 59 48 34 0 0] NumCrPoints:9 PointCrValue:[0 32 64 96 128 159 191 223 255 0] PointCrScaling:[0 34 48 59 68 76 83 90 96 0] GrainScalingMinus8:3 ArCoeffLag:3 ArCoeffsYPlus128:[132 129 131 128 129 125 136 125 135 105 129 103 128 118 134 111 124 181 164 133 123 111 136 194] ArCoeffsCbPlus128:[126 130 123 135 122 132 126 127 129 126 128 126 130 125 123 141 115 134 114 136 127 146 92 186 128] ArCoeffsCrPlus128:[126 127 125 142 124 127 125 128 127 135 97 135 130 128 129 128 121 178 120 126 130 130 130 124 128] ArCoeffShiftMinus6:1 GrainScaleShift:0 CbMult:128 CbLumaMult:192 CbOffset:256 CrMult:128 CrLumaMult:192 CrOffset:256 OverlapFlag:true ClipToRestrictedRange:true}
+  info {FrameType:1 OrderHint:6 SavedOrderHints:[0 5 4 3 0 2 1 6] RefFrameSignBias:0 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 4+18 tiles 0,0:22+2
+packet 17: 96x64@2+78 slot 3 show 3 type 1 refs [7 8 1 0 2 6 4] refresh 80 free [5]
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 7 hints [0 5 4 3 6 0 2 1] bias 00 primary 4
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:255 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[0 0 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[11 0 0 0 0 0 0 0] YSecStrength:[0 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 1 select false skip false [0 0] warped true reduced false
+  grain {ApplyGrain:true GrainSeed:58540 UpdateGrain:false ParamsRefIdx:6 NumYPoints:2 PointYValue:[0 255 0 0 0 0 0 0 0 0 0 0 0 0] PointYScaling:[64 64 0 0 0 0 0 0 0 0 0 0 0 0] ChromaScalingFromLuma:false NumCbPoints:9 PointCbValue:[0 32 64 96 128 159 191 223 255 0] PointCbScaling:[96 90 83 76 68 59 48 34 0 0] NumCrPoints:9 PointCrValue:[0 32 64 96 128 159 191 223 255 0] PointCrScaling:[0 34 48 59 68 76 83 90 96 0] GrainScalingMinus8:3 ArCoeffLag:3 ArCoeffsYPlus128:[132 129 131 128 129 125 136 125 135 105 129 103 128 118 134 111 124 181 164 133 123 111 136 194] ArCoeffsCbPlus128:[126 130 123 135 122 132 126 127 129 126 128 126 130 125 123 141 115 134 114 136 127 146 92 186 128] ArCoeffsCrPlus128:[126 127 125 142 124 127 125 128 127 135 97 135 130 128 129 128 121 178 120 126 130 130 130 124 128] ArCoeffShiftMinus6:1 GrainScaleShift:0 CbMult:128 CbLumaMult:192 CbOffset:256 CrMult:128 CrLumaMult:192 CrOffset:256 OverlapFlag:true ClipToRestrictedRange:true}
+  info {FrameType:1 OrderHint:7 SavedOrderHints:[0 5 4 3 6 0 2 1] RefFrameSignBias:0 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 4+18 tiles 0,0:22+58
+packet 18: 96x64@2+84 slot 5 show 5 type 1 refs [0 7 8 3 2 1 6] refresh 08 free [4]
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 8 hints [0 6 5 4 7 0 3 2] bias 00 primary 5
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:255 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[0 0 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[0 0 0 0 0 0 0 0] YSecStrength:[0 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 1 select false skip false [0 0] warped true reduced false
+  info {FrameType:1 OrderHint:8 SavedOrderHints:[0 6 5 4 7 0 3 2] RefFrameSignBias:0 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 4+18 tiles 0,0:22+64
+packet 19: 96x64@2+92 slot 4 show 4 type 1 refs [5 0 7 3 2 8 1] refresh 10 free [6]
+  layer 0/0 showable true resilient false screen true intmv false intrabc false order 9 hints [0 8 6 5 7 0 4 3] bias 00 primary 1
+  size 96/96 render 96x64 superres false 8 mi 24x16 sizeref -1 hp false filter 0 motion true refmvs true endcdf true
+  tiles {UniformTileSpacing:true TileCols:1 TileRows:1 TileColsLog2:0 TileRowsLog2:0 MiColStarts:[0 24] MiRowStarts:[0 16] WidthInSbsMinus1:[1] HeightInSbsMinus1:[0] ContextUpdateTileID:0 TileSizeBytes:0}
+  q {BaseQIdx:255 DeltaQYDc:0 DiffUVDelta:false DeltaQUDc:0 DeltaQUAc:0 DeltaQVDc:0 DeltaQVAc:0 UsingQMatrix:false QMY:0 QMU:0 QMV:0} dq false 0 dlf false 0 false lossless false false
+  lf {Level:[0 0 0 0] Sharpness:0 DeltaEnabled:true DeltaUpdate:false UpdateRefDelta:0 RefDeltas:[1 0 0 0 -1 0 -1 -1] UpdateModeDelta:0 ModeDeltas:[0 0]}
+  cdef {DampingMinus3:3 Bits:0 YPriStrength:[11 0 0 0 0 0 0 0] YSecStrength:[0 0 0 0 0 0 0 0] UVPriStrength:[0 0 0 0 0 0 0 0] UVSecStrength:[0 0 0 0 0 0 0 0]}
+  lr {Type:[0 0 0] Size:[0 0 0] UnitShift:0 UVShift:0 UsesLr:false UsesChromaLr:false}
+  tx 1 select false skip false [0 0] warped true reduced false
+  info {FrameType:1 OrderHint:9 SavedOrderHints:[0 8 6 5 7 0 4 3] RefFrameSignBias:0 DisableFrameEndUpdateCdf:false SegmentationEnabled:false}
+  header 4+18 tiles 0,0:22+72

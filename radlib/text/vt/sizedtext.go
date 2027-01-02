@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
-	uw "git.radon.win/radon/radgo/radlib/unicode/width"
 )
 
 // Text of other sizes (kitty's text sizing protocol, OSC 66). A piece of
@@ -48,8 +47,6 @@ var maxSized = maxSizedBytes / sizedOverhead
 
 // SizeAlign says where in its block text goes that is smaller than it (see
 // SizedText).
-//
-// Experimental: new in 0.6.
 type SizeAlign uint8
 
 const (
@@ -64,8 +61,6 @@ const (
 // With Num and Den above 0 the text is drawn at Scale*Num/Den times the
 // normal size, in the part of the block that VAlign and HAlign say. If it is
 // still too wide for its block, how to make it fit is up to the front end.
-//
-// Experimental: new in 0.6.
 type SizedText struct {
 	Text           string
 	Scale, Width   int // 1 to 7; Width is in cells of the size Scale
@@ -116,8 +111,6 @@ func (s *Screen) sizedKey(r rune) *sizedKey {
 // SizedText returns the block of sized text that c, a cell of s, belongs to.
 // It is false for a cell of normal text, and always so when
 // Options.TextSizing is not set.
-//
-// Experimental: new in 0.6.
 func (s *Screen) SizedText(c Cell) (SizedText, bool) {
 	if !isSized(c.Rune) || c.Rune == sizedPad {
 		return SizedText{}, false
@@ -193,7 +186,7 @@ func (t *sizedTable) collect(used []bool) {
 func (s *Screen) printSized(text string, size sizedKey, part sizedPart) {
 	if size.width == 0 {
 		for g := range segment.Graphemes(text) {
-			size.width = uint8(min(uw.Cluster(g), 7))
+			size.width = uint8(min(s.clusterWidth(g), 7))
 			if size.width == 0 { // a mark on its own
 				s.printPlain(g)
 				continue
@@ -217,11 +210,11 @@ func (s *Screen) printPlain(text string) {
 // printCell prints a character that takes w cells by itself, however many
 // runes it has, and reports false if text is anything else.
 func (s *Screen) printCell(text string, w int) bool {
-	if w > 2 || uw.Cluster(text) != w || segment.FirstGrapheme(text) != len(text) || utf8.RuneCountInString(text) > maxRunes {
+	if w > 2 || s.clusterWidth(text) != w || segment.FirstGrapheme(text) != len(text) || utf8.RuneCountInString(text) > maxRunes {
 		return false
 	}
 	r, n := utf8.DecodeRuneInString(text)
-	if fw := uw.Rune(r); fw == 0 || fw > w {
+	if fw := s.clusterWidth(text[:n]); fw == 0 || fw > w {
 		return false
 	}
 	s.print(r)
@@ -487,7 +480,7 @@ func (s *Screen) plainCells(text string, c Cell) (out []Cell) {
 	defer func(old bool) { s.keepRefs = old }(s.keepRefs)
 	s.keepRefs = true
 	for g := range segment.Graphemes(text) {
-		w := uw.Cluster(g)
+		w := s.clusterWidth(g)
 		r, n := decodeText(g)
 		for n < len(g) {
 			m, k := decodeText(g[n:])

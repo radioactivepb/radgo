@@ -63,7 +63,7 @@ type x11Backend struct {
 
 	// Keyboard.
 	keys       x11Keymap
-	compose    *compose.State
+	compose    composer
 	detectable bool // XKB sends repeats without fake releases
 	kbFocus    *x11Window
 	keysDown   []uint8 // keycodes pressed while focused
@@ -170,6 +170,7 @@ type x11Window struct {
 	exposed  []x11Rect // lost areas not yet put back
 
 	frameWait bool      // a frame is presented and not yet paced out
+	beat      time.Time // when the frame after the last one is due
 	fence     x11.Fence // the server has handled the frame once this is done
 	fenceDone bool
 	readyAt   time.Time
@@ -285,9 +286,7 @@ func (b *x11Backend) init() error {
 	if err := b.loadKeymap(); err != nil {
 		return err
 	}
-	if t, err := compose.Load(); err == nil {
-		b.compose = t.NewState()
-	}
+	b.compose.load()
 	// Xft.dpi lives on the root window; watch it for changes, and the
 	// root's size and RRSetMonitor (a root ConfigureNotify) for the
 	// monitors.
@@ -932,8 +931,21 @@ func (ww *x11Window) present(damage []gfx.Rect) error {
 		ww.b.c.Forget(ww.fence)
 	}
 	ww.fence, ww.fenceDone, ww.frameWait = f, false, true
-	ww.readyAt = time.Now().Add(ww.frameInterval())
+	ww.beat = nextBeat(ww.beat, time.Now(), ww.frameInterval())
+	ww.readyAt = ww.beat
 	return ww.b.c.Flush()
+}
+
+// nextBeat returns when to draw the frame after one presented at now. last is
+// what it returned for the frame before. While frames follow each other they
+// keep an even beat, however long each takes to draw: with the drawing added to
+// the interval, a film as fast as the monitor would lose pictures.
+func nextBeat(last, now time.Time, interval time.Duration) time.Time {
+	late := now.Sub(last)
+	if late < 0 || late >= 2*interval {
+		return now.Add(interval) // the first one, or the first after a rest
+	}
+	return last.Add((late/interval + 1) * interval)
 }
 
 type x11Rect struct{ x, y, w, h int }

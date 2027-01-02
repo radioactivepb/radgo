@@ -33,7 +33,7 @@ Live sound, such as that of a game or of another program, can't be sent before i
 
 ### The delay
 
-Options.Delay is the time from the first Write, or from Resume, until it is heard, and with Options.Live for all of the sound. Within it a lost packet has to be missed, asked for and sent again. So a short one suits wired networks and good Wi\-Fi, and a long one poor Wi\-Fi. A HomePod mini says that it needs 68 ms of it for itself.
+Options.Delay is the time from the first Write, or from Resume, until it is heard, and with Options.Live for all of the sound. Within it a lost packet has to be missed, asked for and sent again. So a short one suits wired networks and good Wi\-Fi, and a long one poor Wi\-Fi. A HomePod mini says that it needs 68 ms of it for itself. In fact some 20 ms more go by, as a Sender starts a few packets later than the delay alone asks for.
 
 ### Clocks and ports
 
@@ -59,7 +59,7 @@ Apple does not document the protocol. This follows what is publicly known of it,
 
 ### Status
 
-Experimental: the protocol is not public and can change. By ear it has been checked on one HomePod mini only, with software 27.3: both kinds of stream, Pause, Resume and Flush, with a delay of 300 ms. The realtime kind is that of RadMusic, which has also played on a Mac and an Apple TV with a delay of 1.5 s. Shairport Sync 4.3.7 and 5.9 played the realtime kind into a file: three of them stayed within a few ms of each other at delays of 100 and 200 ms. With Apple's speakers, delays under 300 ms, several at once and hours of playing are tested only against the speaker in this package's tests.
+Experimental: the protocol is not public and can change. By ear it has been checked on one HomePod mini only, with software 27.3: both kinds of stream, Pause, Resume and Flush, with a delay of 300 ms. The realtime kind is that of RadMusic, which has also played on a Mac and an Apple TV with a delay of 1.5 s. Shairport Sync 4.3.7 and 5.9 played the realtime kind into a file. Three of them on one computer, and so mostly by one clock, stayed within a few ms of each other for three hours at delays of 100 and 200 ms. One whose clock was made to run 80 millionths fast ended 24 ms early. With Apple's speakers, delays under 300 ms, several at once and hours of playing are tested only against the speaker in this package's tests.
 
 A HomePod can get into a state in which it takes a stream and plays nothing, or sounds wrong with other senders too. Stats can't show that. A restart of the HomePod helped.
 
@@ -235,7 +235,7 @@ func Browse(ctx context.Context) (<-chan []Device, error)
 
 Browse looks for speakers until ctx ends. The channel gets all that are there, sorted by name, whenever that changes; a list that was not received is replaced by the next one. It is closed when ctx ends or the network fails.
 
-The halves of a stereo pair are one Device, and what can't play sound is left out. Names and addresses are what the network says: anyone on it can claim any. Browse needs multicast, which net/mdns does not have on Windows yet.
+The halves of a stereo pair are one Device, and what can't play sound is left out. Names and addresses are what the network says: anyone on it can claim any.
 
 <a name="NewIdentity"></a>
 ## func NewIdentity

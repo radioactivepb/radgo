@@ -48,14 +48,11 @@ type Options struct {
 	//
 	// Experimental: new in 0.6.
 	TextSizing bool
-	// Pictures says whether to draw the pictures that programs show with
-	// kitty's graphics protocol, sixel or iTerm2's inline images. They are
-	// drawn unless it is PicturesHidden. Programs that ask are told then
-	// that there are none, and pictures that come all the same are ignored:
-	// see vt.Options.NoPictures.
-	//
-	// Experimental: new in 0.7.
-	Pictures PictureMode
+	// NoPictures leaves out the pictures that programs show with kitty's
+	// graphics protocol, sixel or iTerm2's inline images. Programs that ask
+	// are told then that there are none, and pictures that come all the same
+	// are ignored: see vt.Options.NoPictures.
+	NoPictures bool
 	// PromptMarks puts a mark in the scroll bar for each prompt in the
 	// history, a red one if its command failed, when the shell has
 	// integration (OSC 133).

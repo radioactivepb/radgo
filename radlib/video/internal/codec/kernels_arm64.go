@@ -2,7 +2,9 @@
 
 package codec
 
-//go:generate go run gen_neon.go gen_transforms.go
+import "unsafe"
+
+//go:generate go run gen_neon.go gen_draw.go gen_transforms.go gen_vec.go gen_itx16.go gen_kernels.go gen_deblock.go gen_intra.go
 
 // The kernels in NEON, which every arm64 processor has. They work on blocks 4
 // samples wide or a multiple of 8. They may read a few samples more than they
@@ -21,78 +23,10 @@ func vectorWidth(w int) int {
 }
 
 //go:noescape
-func filterHNEON(dst *uint16, ds int, src *uint16, ss, w, h int, f *[8]int16, rnd, shift, lo, hi int32)
-
-//go:noescape
-func filterVNEON(dst *uint16, ds int, src *uint16, ss, w, h int, f *[8]int16, rnd, shift, lo, hi int32)
-
-//go:noescape
-func weighNEON(dst *uint16, ds int, a *uint16, as int, b *uint16, bs, w, h int, w01 uint32, rnd, shift, hi int32)
-
-//go:noescape
-func blendNEON(dst *uint16, ds int, a *uint16, as int, b *uint16, bs int, m *uint16, ms, w, h int, rnd, shift, hi int32)
-
-//go:noescape
 func cdefNEON(dst *uint16, ds int, src *uint16, ss, w, h int, p *CdefParams)
 
 // Where the samples of src end too soon after the last one that is needed for
-// vectors to read, the filters and Cdef are done in Go.
-
-func FilterH(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd int32, shift uint, lo, hi int32) {
-	for {
-		n := vectorWidth(w)
-		if n == 0 || h <= 0 || cap(src) < (h-1)*ss+max(n, 8)+8 {
-			filterHGo(dst, ds, src, ss, w, h, f, rnd, shift, lo, hi)
-			return
-		}
-		_, _ = dst[(h-1)*ds+n-1], src[(h-1)*ss+n+6]
-		filterHNEON(&dst[0], 2*ds, &src[0], 2*ss, n, h, f, rnd, int32(shift), lo, hi)
-		if w -= n; w == 0 {
-			return
-		}
-		dst, src = dst[n:], src[n:]
-	}
-}
-
-func FilterV(dst []uint16, ds int, src []uint16, ss, w, h int, f *[8]int16, rnd int32, shift uint, lo, hi int32) {
-	for {
-		n := vectorWidth(w)
-		if n == 0 || h <= 0 || cap(src) < (h+6)*ss+max(n, 8) {
-			filterVGo(dst, ds, src, ss, w, h, f, rnd, shift, lo, hi)
-			return
-		}
-		_, _ = dst[(h-1)*ds+n-1], src[(h+6)*ss+n-1]
-		filterVNEON(&dst[0], 2*ds, &src[0], 2*ss, n, h, f, rnd, int32(shift), lo, hi)
-		if w -= n; w == 0 {
-			return
-		}
-		dst, src = dst[n:], src[n:]
-	}
-}
-
-// wholeVectors reports whether Weigh and Blend can do blocks of this size
-// without writing past their rows.
-func wholeVectors(w, h int) bool {
-	return h > 0 && w >= 4 && w&3 == 0
-}
-
-func Weigh(dst []uint16, ds int, a []uint16, as int, b []uint16, bs, w, h int, w0, w1, rnd int32, shift uint, hi int32) {
-	if !wholeVectors(w, h) {
-		weighGo(dst, ds, a, as, b, bs, w, h, w0, w1, rnd, shift, hi)
-		return
-	}
-	_, _, _ = dst[(h-1)*ds+w-1], a[(h-1)*as+w-1], b[(h-1)*bs+w-1]
-	weighNEON(&dst[0], 2*ds, &a[0], 2*as, &b[0], 2*bs, w, h, uint32(w1)<<16|uint32(w0), rnd, int32(shift), hi)
-}
-
-func Blend(dst []uint16, ds int, a []uint16, as int, b []uint16, bs int, m []uint16, ms, w, h int, rnd int32, shift uint, hi int32) {
-	if !wholeVectors(w, h) {
-		blendGo(dst, ds, a, as, b, bs, m, ms, w, h, rnd, shift, hi)
-		return
-	}
-	_, _, _, _ = dst[(h-1)*ds+w-1], a[(h-1)*as+w-1], b[(h-1)*bs+w-1], m[(h-1)*ms+w-1]
-	blendNEON(&dst[0], 2*ds, &a[0], 2*as, &b[0], 2*bs, &m[0], 2*ms, w, h, rnd, int32(shift), hi)
-}
+// vectors to read, Cdef is done in Go.
 
 func Cdef(dst []uint16, ds int, src []uint16, pos, ss, w, h int, p *CdefParams) {
 	if w != 4 && w != 8 || h <= 0 || h&1 != 0 || cap(src) < pos+(h-1+CdefPad)*ss+CdefPad+8 {
@@ -142,30 +76,27 @@ func deblockNEON(q0 *uint16, stride, size int, l *DeblockLimits) bool
 func transposeNEON(dst *uint16, ds int, src *uint16, ss int)
 
 // DeblockH filters the 8 samples from pix[pos] and those above them, across a
-// horizontal edge. size is one that deblockGo knows.
+// horizontal edge. size is 4 or 6, see deblock.go.
 func DeblockH(pix []uint16, pos, stride, size int, l *DeblockLimits) {
-	reach := max(4, size/2)
-	_, _ = pix[pos-reach*stride], pix[pos+(reach-1)*stride+7]
+	_, _ = pix[pos-4*stride], pix[pos+3*stride+7]
 	deblockNEON(&pix[pos], 2*stride, size, l)
 }
 
 // DeblockV filters the 8 samples down from pix[pos] and those left of them,
 // across a vertical edge.
 func DeblockV(pix []uint16, pos, stride, size int, l *DeblockLimits) {
-	var turned [16 * 8]uint16
-	if size < 14 {
-		_, _ = pix[pos-4], pix[pos+7*stride+3]
-		transposeNEON(&turned[0], 16, &pix[pos-4], 2*stride)
-		if deblockNEON(&turned[4*8], 16, size, l) {
-			transposeNEON(&pix[pos-4], 2*stride, &turned[0], 16)
-		}
-		return
+	var turned [8 * 8]uint16
+	_, _ = pix[pos-4], pix[pos+7*stride+3]
+	transposeNEON(&turned[0], 16, &pix[pos-4], 2*stride)
+	if deblockNEON(&turned[4*8], 16, size, l) {
+		transposeNEON(&pix[pos-4], 2*stride, &turned[0], 16)
 	}
-	_, _ = pix[pos-8], pix[pos+7*stride+7]
-	transposeNEON(&turned[0], 16, &pix[pos-8], 2*stride)
-	transposeNEON(&turned[8*8], 16, &pix[pos], 2*stride)
-	if deblockNEON(&turned[8*8], 16, size, l) {
-		transposeNEON(&pix[pos-8], 2*stride, &turned[0], 16)
-		transposeNEON(&pix[pos], 2*stride, &turned[8*8], 16)
-	}
+}
+
+const wordLanes = 8
+
+const hasVectors = HaveTransforms
+
+func transposeWords(dst *int16, ds int, src *int16, ss int) {
+	transposeNEON((*uint16)(unsafe.Pointer(dst)), ds, (*uint16)(unsafe.Pointer(src)), ss)
 }

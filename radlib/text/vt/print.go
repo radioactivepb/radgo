@@ -2,6 +2,7 @@ package vt
 
 import (
 	"slices"
+	"unicode/utf8"
 
 	"git.radon.win/radon/radgo/radlib/unicode/segment"
 	uw "git.radon.win/radon/radgo/radlib/unicode/width"
@@ -55,6 +56,12 @@ func (s *Screen) printAlone(r rune) bool {
 		return false
 	}
 	w := aloneWidth(r)
+	if s.ambiguousWide && w == 1 && uw.Ambiguous(r) {
+		if s.repeating && s.lastDrawn {
+			return false
+		}
+		w, s.lastDrawn = 2, false
+	}
 	x, edge := s.cur.x, s.edge()
 	if w == 0 || x+w-1 > edge {
 		return false
@@ -95,15 +102,20 @@ func (s *Screen) print(r rune) {
 	if s.cur.ss != 0 {
 		cs, s.cur.ss = s.cur.charset[s.cur.ss], 0
 	}
+	drawn := s.repeating && s.lastDrawn
 	if r >= 0x5f && r <= 0x7e && cs == charsetDECGraphics {
-		r = decGraphics[r-0x5f]
+		r, drawn = decGraphics[r-0x5f], true
 	}
+	s.lastDrawn = drawn
 	w := 1
 	// Printable ASCII after an ordinary character is a cell of its own
 	// without asking; everything else may belong to the cell before it.
 	if r >= 0x7f || s.gb != segment.GraphemePlain {
 		if r >= 0x7f {
 			w = s.width(r)
+			if drawn && s.ambiguousWide {
+				w = min(w, uw.Rune(r)) // the program has sent an ASCII character
+			}
 		}
 		if s.cluster(r, w) {
 			return
@@ -165,8 +177,37 @@ func (s *Screen) width(r rune) int {
 			return w
 		}
 	}
-	return uw.Rune(r)
+	w := uw.Rune(r)
+	if s.ambiguousWide && w == 1 && uw.Ambiguous(r) {
+		w = 2
+	}
+	return w
 }
+
+// clusterWidth is uw.Cluster with the setting for ambiguous characters.
+func (s *Screen) clusterWidth(text string) int {
+	w := uw.Cluster(text)
+	if s.ambiguousWide && w == 1 {
+		if r, _ := utf8.DecodeRuneInString(text); uw.Ambiguous(r) {
+			w = 2
+		}
+	}
+	return w
+}
+
+// SetAmbiguousWide sets whether characters of ambiguous width (see
+// width.Ambiguous) take two cells, as some programs have it in Chinese,
+// Japanese and Korean setups: Vim with ambiwidth=double, for one. They take
+// one cell unless set. It changes what is printed from now on; what is on the
+// screen and in the history stays as it is.
+//
+// The line drawing characters of ESC ( 0 always take one cell, as the program
+// sends an ASCII character for each. SetLineEditorWidth goes first where it
+// has an answer. It is a setting of the front end: no program can change it,
+// and a reset leaves it alone.
+//
+// Experimental: new in 1.5.
+func (s *Screen) SetAmbiguousWide(on bool) { s.ambiguousWide = on }
 
 // printASCII prints a run of printable ASCII. Cells are written a row at a
 // time, without print's per-character work: an ASCII character after an
@@ -311,7 +352,7 @@ func (s *Screen) cluster(r rune, w int) bool {
 			s.widen(x)
 		}
 	case r == uw.TextSelector && uw.EmojiVariation(old):
-		if line[x].Width == 2 {
+		if line[x].Width == 2 && !(s.ambiguousWide && uw.Ambiguous(s.Base(old))) {
 			s.narrow(x)
 		}
 	}

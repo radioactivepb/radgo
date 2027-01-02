@@ -100,6 +100,18 @@ m4 mpeg4.mkv
 f $(src 160x96 24) $m -c:v libxvid -flags +qpel+mv4 -g 12 xvid.avi
 m4 xvid.avi
 
+# Theora in Ogg and Matroska; and Motion JPEG as cameras have it: 4:2:0 in
+# QuickTime, and 4:2:2 in AVI.
+f $(src 150x98 40) -pix_fmt yuv420p -c:v libtheora -q:v 3 -g 16 -bitexact theora.ogv
+sums theora.ogv yuv420p >theora.ogv.md5
+f $(src 150x98 24) -pix_fmt yuv444p -c:v libtheora -q:v 1 -g 12 -bitexact theora.mkv
+sums theora.mkv yuv444p >theora.mkv.md5
+mj() { sums "$1" "$2" -threads 1 -idct simple -flags bitexact >"$1.md5"; }
+f $(src 150x98 18) -pix_fmt yuvj420p -c:v mjpeg -q:v 12 -bitexact mjpeg.mov
+mj mjpeg.mov yuvj420p
+f $(src 160x96 18) -pix_fmt yuvj422p -c:v mjpeg -q:v 12 -huffman default -bitexact mjpeg.avi
+mj mjpeg.avi yuvj422p
+
 # H.265 of interlaced video, each picture one field, the upper field first and
 # the lower one first. ffmpeg's decoder gives out the fields, so its sums are of
 # fields put together two by two.

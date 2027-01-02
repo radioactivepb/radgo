@@ -15,7 +15,7 @@ w := playerview.New(p)
 p.Play()
 ```
 
-Give the window a renderer of gfx/gpu (window.Options.Renderer). Without one the processor turns each picture into colours and scales it, which at 60 large pictures a second can keep a whole core busy.
+Give the window a renderer of gfx/gpu (window.Options.Renderer). Without one the processor turns each picture into colours and scales it. For 60 pictures of 1080p a second that takes about a quarter of a core, and for HDR video up to a whole core.
 
 The picture alone, for controls of the program's own, is widget/videoview, and the engine without a window is radlib/media/player. The program radui/examples/player is a whole player made of this widget.
 
@@ -103,6 +103,8 @@ C                      subtitles on, off
 F, F11, Escape         full screen, back
 Comma, Period          a picture back, forward, paused
 ```
+
+A screen reader is told where a key has gone to, the volume and the subtitles, and why nothing plays. The PlayerView is named "Video player", described by the file's title; Base.Label gives it another name.
 
 Make one with New.
 

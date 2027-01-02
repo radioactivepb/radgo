@@ -44,5 +44,5 @@
 // # Status
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages"), except [Cut], whose doc says why it is not.
+// experimental packages").
 package ansi

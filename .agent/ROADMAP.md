@@ -2,7 +2,7 @@
 
 [Forgejo milestones](https://git.radon.win/radon/radgo/milestones) are the
 scope and take precedence over any file. On 2027-01-01 the open ones were
-v1.3.2, v1.4.0 and backlog. An open milestone can outlast its
+v1.3.2 and backlog. An open milestone can outlast its
 release. No new release date is recorded.
 
 ## Backlog outside the milestones

@@ -39,6 +39,17 @@ func (f *fixture) poll(ok func() bool, long time.Duration, ss ...*surface) bool 
 	return true
 }
 
+// oneCard waits until only one card is open: a driver closes the others in
+// the background.
+func oneCard(t *testing.T) {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); testCards.Load() != 1; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d cards are open", testCards.Load())
+		}
+	}
+}
+
 // inFrame is the pixels of a window's content as the app drew them.
 type inFrame struct {
 	s        *surface
@@ -98,11 +109,7 @@ func TestRenewAtRest(t *testing.T) {
 	if x.c.renewed != 1 || y.c.renewed != 1 || x.c.closed+y.c.closed > 0 {
 		t.Error("the windows' chains")
 	}
-	for end := time.Now().Add(10 * time.Second); testCards.Load() != 1; time.Sleep(time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatalf("%d cards are open", testCards.Load())
-		}
-	}
+	oneCard(t)
 	for range 3 {
 		x.more(t, "after")
 		y.more(t, "after")
@@ -215,9 +222,10 @@ func TestRenewTooLate(t *testing.T) {
 			close(on)
 			y := newInFrame(f, x.size, x.at, 3) // which waits
 			y.more(t, "after")
-			if f.d.renewal.running() || testCards.Load() != 1 {
-				t.Errorf("%d cards", testCards.Load())
+			if f.d.renewal.running() {
+				t.Error("the renewal goes on")
 			}
+			oneCard(t) // the lost one is closed in the background
 			y.s.Close()
 		})
 	}
@@ -362,11 +370,7 @@ func TestRenewShared(t *testing.T) {
 	if x.s.card != y.s.card {
 		t.Error("two new cards")
 	}
-	for end := time.Now().Add(10 * time.Second); testCards.Load() != 1; time.Sleep(time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatalf("%d cards are open", testCards.Load())
-		}
-	}
+	oneCard(t)
 	x.more(t, "after")
 	y.more(t, "after")
 	x.s.Close()

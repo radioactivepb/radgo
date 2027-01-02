@@ -116,6 +116,10 @@ type Reader struct {
 	chaptersRead bool
 	chapterList  []media.Chapter
 
+	attachedPos  int64 // -1 if unknown
+	attachedRead bool
+	attached     []attachment
+
 	// Cluster state.
 	inCluster  bool
 	clusterEnd int64 // -1 for unknown size
@@ -169,7 +173,7 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 	if opt != nil {
 		o = *opt
 	}
-	rd := &Reader{er: NewElementReader(r), tinfo: map[uint64]*trackInfo{}, tsScale: 1000000, cuesPos: -1, segEnd: -1, firstClu: -1, chaptersPos: -1,
+	rd := &Reader{er: NewElementReader(r), tinfo: map[uint64]*trackInfo{}, tsScale: 1000000, cuesPos: -1, segEnd: -1, firstClu: -1, chaptersPos: -1, attachedPos: -1,
 		maxHeader:  limit(o.MaxHeader, DefaultMaxHeader),
 		maxPrivate: limit(o.MaxHeader, maxPrivateTotal),
 		maxBlock:   limit(o.MaxPacket, DefaultMaxPacket),
@@ -272,6 +276,8 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 						seekCues = rd.segStart + pos
 					case sid == idChapters && pos >= 0:
 						rd.chaptersPos = rd.segStart + pos
+					case sid == idAttachments && pos >= 0:
+						rd.attachedPos = rd.segStart + pos
 					}
 					return nil
 				})
@@ -296,6 +302,9 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 			}
 			rd.parseChapters(p)
 		default:
+			if e.ID == idAttachments {
+				rd.attachedPos = e.Offset
+			}
 			if err := er.Skip(e.Size); err != nil {
 				return nil, pkgError(err)
 			}
@@ -371,7 +380,8 @@ func (rd *Reader) parseTracks(p []byte) error {
 		t := media.Track{Default: true, Language: "eng"}
 		ti := &trackInfo{lacing: true}
 		var num uint64
-		var sbr bool // see frameSamples
+		var sbr bool      // see frameSamples
+		var fields uint64 // see parseVideo
 		var codecID string
 		var bcp47 string
 		seenEnc := false
@@ -417,7 +427,7 @@ func (rd *Reader) parseTracks(p []byte) error {
 			case idSeekPreRoll:
 				t.SeekPreroll = int64(readUint(d))
 			case idVideo:
-				parseVideo(&t, d)
+				fields = parseVideo(&t, d)
 			case idAudio:
 				sbr = parseAudio(&t, d)
 			case idContentEncodings:
@@ -480,11 +490,27 @@ func (rd *Reader) parseTracks(p []byte) error {
 			// A BITMAPINFOHEADER, which has the name of the codec, and what the
 			// codec has of its own. Packets of other codecs than this one may
 			// need changes.
-			if vfw.Codec(string(t.CodecPrivate[16:20])) == media.CodecMPEG4 {
-				t.Codec = media.CodecMPEG4
+			switch codec := vfw.Codec(string(t.CodecPrivate[16:20])); codec {
+			case media.CodecMJPEG:
+				t.Codec = codec
+			case media.CodecMPEG4:
+				t.Codec = codec
 				if t.CodecPrivate = t.CodecPrivate[40:]; len(t.CodecPrivate) == 0 {
 					t.CodecPrivate = nil
 				}
+			}
+		}
+		if codecID == "V_QUICKTIME" && len(t.CodecPrivate) >= 8 {
+			// A sample description, as in a MOV file.
+			switch string(t.CodecPrivate[4:8]) {
+			case "jpeg", "mjpa", "mjpb":
+				t.Codec = media.CodecMJPEG
+			}
+		}
+		if t.Codec == media.CodecMJPEG {
+			// Matroska's other numbers aren't QuickTime's.
+			if t.CodecPrivate = nil; fields == 1 || fields == 6 {
+				t.CodecPrivate = []byte{2, byte(fields)}
 			}
 		}
 		if t.Codec == media.CodecPCM {
@@ -528,12 +554,16 @@ func (rd *Reader) parseTracks(p []byte) error {
 	})
 }
 
-func parseVideo(t *media.Track, d []byte) {
+// parseVideo reads the format of pictures. order is how the fields of a frame
+// are stored.
+func parseVideo(t *media.Track, d []byte) (order uint64) {
 	unit := uint64(0)
 	children(d, func(id uint32, d []byte) error {
 		switch id {
 		case idPixelWidth:
 			t.Width = int(min(readUint(d), 1<<20))
+		case idFieldOrder:
+			order = readUint(d)
 		case idPixelHeight:
 			t.Height = int(min(readUint(d), 1<<20))
 		case idDisplayWidth:
@@ -572,6 +602,7 @@ func parseVideo(t *media.Track, d []byte) {
 	if t.DisplayWidth == t.Width && t.DisplayHeight == t.Height {
 		t.DisplayWidth, t.DisplayHeight = 0, 0
 	}
+	return order
 }
 
 // parseAudio reads the format of sound. sbr is frameSamples's.
@@ -722,6 +753,8 @@ func codecName(id string) string {
 		return media.CodecMPEG2
 	case id == "V_MPEG4/ISO/SP", id == "V_MPEG4/ISO/ASP", id == "V_MPEG4/ISO/AP":
 		return media.CodecMPEG4
+	case id == "V_MJPEG":
+		return media.CodecMJPEG
 	case id == "S_TEXT/UTF8":
 		return media.CodecText
 	case id == "S_TEXT/WEBVTT", id == "D_WEBVTT/SUBTITLES", id == "D_WEBVTT/CAPTIONS", id == "D_WEBVTT/DESCRIPTIONS":
@@ -787,6 +820,8 @@ func codecID(t media.Track) string {
 		return "V_MPEG2"
 	case media.CodecMPEG4:
 		return "V_MPEG4/ISO/ASP"
+	case media.CodecMJPEG:
+		return "V_MJPEG"
 	case media.CodecText:
 		return "S_TEXT/UTF8"
 	case media.CodecWebVTT:
@@ -989,14 +1024,14 @@ func (rd *Reader) step() error {
 			return eofOK(err)
 		}
 		rd.blockSize = e.Size
-		return rd.block(p, e.Offset, true, -1, 0, false)
+		return rd.block(p, e.Offset, true, -1, 0, false, nil)
 	case idBlockGroup:
 		p, err := er.Payload(e, rd.maxBlock)
 		if err != nil {
 			return eofOK(err)
 		}
 		rd.blockSize = e.Size
-		var blk []byte
+		var blk, extra []byte
 		dur := int64(-1)
 		var pad int64
 		ref := false
@@ -1010,13 +1045,15 @@ func (rd *Reader) step() error {
 				ref = true
 			case idDiscardPadding:
 				pad = min(readInt(d), int64(time.Hour)) // no packet is longer
+			case idBlockAdditions:
+				extra = additional(d)
 			}
 			return nil
 		})
 		if blk == nil {
 			return nil
 		}
-		return rd.block(blk, e.Offset, !ref, dur, pad, true)
+		return rd.block(blk, e.Offset, !ref, dur, pad, true, extra)
 	case idEBML, idSegment:
 		// A chained segment in a live stream: skip its header.
 		if e.ID == idEBML && e.Size >= 0 {
@@ -1059,8 +1096,35 @@ func eofOK(err error) error {
 	return err
 }
 
-// block splits a Block or SimpleBlock into frames.
-func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group bool) error {
+// additional returns the BlockAdditional with the ID 1 of the BlockAdditions
+// of a BlockGroup, or nil.
+func additional(p []byte) (extra []byte) {
+	children(p, func(id uint32, more []byte) error {
+		if id != idBlockMore {
+			return nil
+		}
+		var data []byte
+		addID := uint64(1) // the default
+		children(more, func(id uint32, d []byte) error {
+			switch id {
+			case idBlockAddID:
+				addID = readUint(d)
+			case idBlockAdditional:
+				data = d
+			}
+			return nil
+		})
+		if addID == 1 && len(data) > 0 {
+			extra = data
+		}
+		return nil
+	})
+	return extra
+}
+
+// block splits a Block or SimpleBlock into frames. extra is the
+// BlockAdditional of a BlockGroup.
+func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group bool, extra []byte) error {
 	num, n, ok := vint(p)
 	if !ok || num < 0 || len(p) < n+3 {
 		return nil // damaged block: skip
@@ -1107,7 +1171,7 @@ func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group boo
 	}
 	// A packet must not keep a large element alive of which it is a small part:
 	// who counts what packets take sees only their data.
-	kept := int64(0)
+	kept := int64(len(extra))
 	for _, f := range frames {
 		kept += int64(len(f))
 	}
@@ -1115,6 +1179,7 @@ func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group boo
 		for i, f := range frames {
 			frames[i] = bytes.Clone(f)
 		}
+		extra = bytes.Clone(extra)
 	}
 	ts := (rd.clusterTS + rel) * rd.mult
 	defDur := int64(0)
@@ -1141,6 +1206,9 @@ func (rd *Reader) block(p []byte, pos int64, key bool, dur, pad int64, group boo
 	}
 	for i, f := range frames {
 		pk := media.Packet{Track: t.ID, PTS: ts, DTS: ts, Key: key, Data: f, Discard: invisible, Pos: pos}
+		if len(frames) == 1 {
+			pk.Additional = extra // of a laced block it cannot say whose it is
+		}
 		fs := int64(-1)
 		if ti.samples != nil && ti.rate > 0 {
 			fs = ti.samples(f)

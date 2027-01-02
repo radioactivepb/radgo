@@ -103,6 +103,12 @@ type Block struct {
 // Make one with NewDocView; the zero DocView is not usable.
 type DocView struct {
 	Flex
+	// Zoomable lets the user make the text larger or smaller with a
+	// pinch (two fingers on a touchscreen or a touchpad); see SetZoom.
+	// In a ScrollView the point under the pinch stays where it is.
+	//
+	// Experimental: may change.
+	Zoomable bool
 	// OnLink is called with a link span's target when it is clicked. When
 	// the document comes from elsewhere, treat the target as untrusted:
 	// check its scheme (http, https, mailto) before opening it.
@@ -162,6 +168,8 @@ type DocView struct {
 	listLevel int            // lists being built around the current one, for bullets
 	block     a11y.TextBlock // the quote being built, for its paragraphs
 
+	pinchZoom float64 // the zoom a pinch began at, 0 outside one
+
 	blocks []Block
 	top    []docTop    // one per top-level block
 	heads  TypeScale   // the type scale headings were built with
@@ -186,6 +194,92 @@ type docTop struct {
 	w     Widget
 	built []*docBuilt
 	slots []*docLoad // the async images in w, cancelled when w is dropped
+}
+
+// The limits of DocView.SetZoom.
+const (
+	minDocZoom = 0.5
+	maxDocZoom = 4
+)
+
+// Zoom returns how many times as large the view's text is as the
+// theme's: 1 unless SetZoom or a pinch changed it.
+//
+// Experimental: may change.
+func (d *DocView) Zoom() float64 {
+	if d.textZoom == 0 {
+		return 1
+	}
+	return d.textZoom
+}
+
+// SetZoom makes the text z times as large as the theme's, from 0.5 to 4,
+// and lays the document out again at that size, with the spacing that
+// follows the text. Pictures, and spans with a Size of their own, keep
+// theirs. In a ScrollView the reader keeps their place.
+//
+// Experimental: may change.
+func (d *DocView) SetZoom(z float64) { d.zoomTo(z, 0) }
+
+// zoomTo is SetZoom keeping the point of the view that is at below the
+// top of the ScrollView around it, if one is (0: the top of the view).
+func (d *DocView) zoomTo(z, at float64) {
+	if math.IsNaN(z) {
+		z = 1
+	}
+	z = max(minDocZoom, min(maxDocZoom, z))
+	if z == d.Zoom() {
+		return
+	}
+	if sv := d.scroller(); sv != nil {
+		sv.holdPlaceAt(at)
+	}
+	if z == 1 {
+		z = 0
+	}
+	d.textZoom = z
+	d.retheme()
+}
+
+// scroller is the nearest ScrollView around the view, or nil.
+func (d *DocView) scroller() *ScrollView {
+	for p := d.parent; p != nil; p = p.WidgetBase().parent {
+		if sv, ok := p.(*ScrollView); ok {
+			return sv
+		}
+	}
+	return nil
+}
+
+// Event zooms a Zoomable view with a pinch (Widget).
+func (d *DocView) Event(e Event) bool {
+	g, ok := e.(*GestureEvent)
+	if !ok || !d.Zoomable {
+		return false
+	}
+	switch g.Kind {
+	case window.GesturePinchBegin:
+		d.pinchZoom = d.Zoom()
+	case window.GesturePinchUpdate:
+		if d.pinchZoom == 0 {
+			return false
+		}
+		if !(g.Scale > 0) || math.IsInf(g.Scale, 0) {
+			return true
+		}
+		// Steps of a twentieth: a pinch reports many sizes, and each
+		// one is a new layout of the text.
+		at := 0.0
+		if sv := d.scroller(); sv != nil {
+			at = d.WindowRect().Y + g.Pos.Y - sv.WindowRect().Y
+		}
+		d.zoomTo(math.Round(d.pinchZoom*g.Scale*20)/20, at)
+	case window.GesturePinchEnd:
+		d.pinchZoom = 0
+	default:
+		return false
+	}
+	return true
 }
 
 // NewDocView returns a view of blocks.

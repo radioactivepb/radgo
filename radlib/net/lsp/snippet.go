@@ -50,7 +50,7 @@ const (
 )
 
 // ParseSnippet parses the snippet syntax of LSP, as completion items with
-// InsertTextFormat 2 have it: tab stops ($1, ${1}), placeholders
+// format InsertSnippet have it: tab stops ($1, ${1}), placeholders
 // (${1:name}, which may hold more), choices (${1|a,b|}), variables
 // ($TM_FILENAME, ${name:default}) and the escapes \$, \} and \\ (in
 // choices also \, and \|).
@@ -102,7 +102,7 @@ func ParseSnippet(s string, vars func(name string) (value string, ok bool)) (Sni
 //
 // Experimental: new in 0.6.
 func (it *CompletionItem) Snippet(vars func(name string) (value string, ok bool)) (Snippet, error) {
-	if it.InsertTextFormat != 2 {
+	if it.InsertTextFormat != InsertSnippet {
 		s := it.Text()
 		return Snippet{Text: s, Stops: []TabStop{{Ranges: []Span{{len(s), len(s)}}}}}, nil
 	}

@@ -77,7 +77,7 @@ It is built on radgo, in pure Go.`,
 			// Not "v" + version: those tags are radgo's own releases.
 			Tag:        "notes-v" + b.Version(),
 			Prerelease: true,
-			Token:      os.Getenv("RADON_GIT_TOKEN"),
+			Token:      os.Getenv("FJ_TOKEN"),
 		},
 	})
 	// Notes ships for the default targets only, but radui itself is

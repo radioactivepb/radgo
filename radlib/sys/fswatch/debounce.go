@@ -6,6 +6,21 @@ import (
 	"time"
 )
 
+// over is what a Create by rename put its new name over, which the
+// backend says when no Remove of the name comes with it: only inotify.
+// The comparing backends report that Remove, and say overNothing.
+type over uint8
+
+const (
+	overNothing over = iota
+	overFile
+	overDir
+)
+
+// maxRing is the most files that traded names among themselves that are
+// still reported as renames; see ring.
+const maxRing = 64
+
 // maxPending is the most paths the debouncer holds at once. Past it the
 // longest-held path is delivered early, and a backend that keeps adding
 // waits for room, as it waits for a full Events channel.
@@ -41,7 +56,6 @@ type pend struct {
 	isDir    bool   // latest IsDir
 	from     string // From of the Create that made the current (or, once renamed away, the last) file
 	fromIgn  bool   // from is ignored
-	viaTemp  bool   // the current file was renamed from a path born in this burst
 	ignored  bool   // Ignore drops its events
 }
 
@@ -66,7 +80,7 @@ func (d *debouncer) wake() {
 }
 
 // add records one event from a backend.
-func (d *debouncer) add(ev Event, ignored, fromIgn bool) {
+func (d *debouncer) add(ev Event, o over, ignored, fromIgn bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	p := d.byName[ev.Name]
@@ -88,16 +102,24 @@ func (d *debouncer) add(ev Event, ignored, fromIgn bool) {
 	p.ignored = ignored
 	switch {
 	case ev.Op&Create != 0:
-		if first {
+		switch {
+		case first && o == overNothing:
 			p.born = true
-		} else if !p.exists && !p.born {
+		case o != overNothing && !p.born && (first || p.exists):
+			// Renamed over what was there, which nothing else
+			// reports.
+			if first {
+				p.wasDir = o == overDir
+			}
+			p.replaced, p.endOp = true, Remove
+		case !p.exists && !p.born:
 			p.replaced = true
 		}
-		if !p.exists || first {
+		if !p.exists || first || o != overNothing {
 			p.op = 0
 		}
 		p.exists, p.isDir = true, ev.IsDir
-		p.from, p.fromIgn, p.viaTemp = ev.From, fromIgn, false
+		p.from, p.fromIgn = ev.From, fromIgn
 		if src := d.byName[ev.From]; ev.From != "" && src != nil && src.born && !src.exists {
 			if src.from != "" && src.from != ev.Name {
 				// src was itself renamed here from a path that existed
@@ -108,7 +130,13 @@ func (d *debouncer) add(ev Event, ignored, fromIgn bool) {
 				// The "write a temporary file, rename it over the
 				// target" save: src was created in this burst and
 				// renamed here. (Or a->b->a: a was changed.)
-				p.from, p.fromIgn, p.viaTemp = "", false, true
+				p.from, p.fromIgn = "", false
+			}
+		} else if src != nil && src.replaced && !src.exists && src.from != "" {
+			// The file was first renamed over another one, and from there
+			// to here.
+			if p.from, p.fromIgn = src.from, src.fromIgn; src.from == ev.Name {
+				p.from, p.fromIgn = "", false
 			}
 		}
 	case ev.Op&(Remove|Rename) != 0:
@@ -120,7 +148,7 @@ func (d *debouncer) add(ev Event, ignored, fromIgn bool) {
 		if ev.Op&Remove != 0 {
 			p.endOp = Remove
 		}
-		p.op, p.viaTemp = 0, false
+		p.op = 0
 		if ev.Op&Remove != 0 {
 			p.from, p.fromIgn = "", false
 		} // renamed away: keep from, for a Create renamed from here
@@ -174,10 +202,40 @@ func (p *pend) events() []Event {
 	if p.isDir {
 		return []Event{create}
 	}
-	if p.viaTemp || (p.replaced && from == "") {
+	if p.replaced && from == "" {
 		return []Event{{Name: p.name, Op: Write}}
 	}
 	return []Event{create}
+}
+
+// ring returns p and the other paths whose files traded names with it,
+// as in a swap through a temporary name: each now holds the file the
+// next one held, and the last that of p. It returns nil when p is in no
+// such ring. d.mu is held.
+func (d *debouncer) ring(p *pend) []*pend {
+	var ring []*pend
+	for q := p; q != nil && len(ring) < maxRing; q = d.byName[q.from] {
+		if q.born || !q.replaced || !q.exists || q.ignored || q.fromIgn || q.from == "" || q.from == q.name {
+			return nil
+		}
+		ring = append(ring, q)
+		if q.from == p.name {
+			return ring
+		}
+	}
+	return nil
+}
+
+// traded turns a ring into events: every old name is renamed away before
+// any file arrives under its new one, so that a program that keeps
+// something for each path can follow them one by one.
+func traded(ring []*pend) []Event {
+	var renames, creates []Event
+	for _, p := range ring {
+		renames = append(renames, Event{Name: p.name, Op: Rename, IsDir: p.wasDir})
+		creates = append(creates, Event{Name: p.name, Op: Create, IsDir: p.isDir, From: p.from})
+	}
+	return append(renames, creates...)
 }
 
 // run delivers each path once it has been quiet long enough.
@@ -195,6 +253,16 @@ func (d *debouncer) run() {
 			if age := now.Sub(p.last); age < d.quiet && d.order.Len() <= maxPending {
 				wait = d.quiet - age
 				break
+			}
+			if ring := d.ring(p); ring != nil {
+				// Together, also those touched again since: what
+				// comes for them now starts a new burst.
+				for _, q := range ring {
+					d.order.Remove(q.el)
+					delete(d.byName, q.name)
+				}
+				out = append(out, traded(ring)...)
+				continue
 			}
 			d.order.Remove(e)
 			delete(d.byName, p.name)

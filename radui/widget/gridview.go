@@ -376,8 +376,6 @@ func (g *GridView) Select(i int) {
 // scrolled into view. An empty list clears the selection. It is for
 // keeping a selection of several tiles when the application sorts or
 // reloads them.
-//
-// Experimental: new in 1.2.
 func (g *GridView) SetSelected(tiles []int) {
 	clear(g.selected)
 	first := -1
@@ -722,8 +720,12 @@ func (g *GridView) Paint(p *Painter) {
 	p.Clip(g.Bounds().Inset(1))
 	p.Translate(0, -g.s.off.Y)
 	defer p.Restore()
+	view := p.view()
 	for _, i := range g.shownTiles() {
 		r := g.tileRect(i)
+		if !touches(view, r, overflowMargin) {
+			continue
+		}
 		st := TileState{Selected: g.selected[i], Hovered: i == g.hover, Cursor: focused && i == g.cursor}
 		switch {
 		case st.Selected && focused:

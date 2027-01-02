@@ -53,7 +53,7 @@ func TestGroupLabelsByLocale(t *testing.T) {
 
 func TestOptionsDefaults(t *testing.T) {
 	var o *Options
-	if o.maxRecent() != DefaultMaxRecent || o.annotations() != emoji.English() {
+	if o.maxRecent() != DefaultMaxRecent || New(o).names() != emoji.English() {
 		t.Fatal("nil Options")
 	}
 	for _, c := range []struct{ in, want int }{{0, DefaultMaxRecent}, {-1, 0}, {5, 5}} {

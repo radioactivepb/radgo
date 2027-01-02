@@ -152,9 +152,9 @@ func newEditor(r *widget.Root, path, text string) *widget.CodeEditor {
 
 // askFirst returns a ServersOptions.Allow for the file at path. It lets no
 // server start until the user agrees, and then calls open to try again.
-func askFirst(r *widget.Root, path string, open func()) func(command, root string) bool {
+func askFirst(r *widget.Root, path string, open func()) func(cfg *lsp.ServerConfig, root string) bool {
 	agreed := false
-	return func(command, root string) bool {
+	return func(cfg *lsp.ServerConfig, root string) bool {
 		if agreed {
 			return true
 		}
@@ -162,7 +162,7 @@ func askFirst(r *widget.Root, path string, open func()) func(command, root strin
 		if folder == "" {
 			folder = filepath.Dir(path) // outside a project
 		}
-		r.Confirm("Start "+command+"?",
+		r.Confirm("Start "+cfg.Command+"?",
 			"A language server can run code of the project it is for, such as build scripts. Start it only if you trust the files in "+folder+".",
 			"Start", "Don't start", func(ok bool) {
 				if ok {
@@ -211,15 +211,15 @@ func main() {
 		}
 		ls = lspedit.NewServers(r, servers, &lspedit.ServersOptions{
 			Allow: allow,
-			OnStatus: func(command, _ string, s lspedit.Status, detail string) {
-				msg := command + ": " + s.String()
+			OnStatus: func(cfg *lsp.ServerConfig, _ string, s lspedit.Status, detail string) {
+				msg := cfg.Command + ": " + s.String()
 				if detail != "" && s != lspedit.StatusNotInstalled {
 					msg += ": " + strings.SplitN(detail, "\n", 2)[0]
 				}
 				status.SetText(msg)
 			},
-			Configure: func(command, _ string, o *lsp.Options) {
-				configure(command, o, func(msg string) {
+			Configure: func(cfg *lsp.ServerConfig, _ string, o *lsp.Options) {
+				configure(cfg.Command, o, func(msg string) {
 					r.Post(func() { status.SetText(strings.SplitN(msg, "\n", 2)[0]) })
 				})
 			},

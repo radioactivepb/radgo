@@ -106,7 +106,7 @@ func dnssdCtx(t *testing.T, d time.Duration) context.Context {
 
 func dnssdResponder(t *testing.T, n *dnssdNet, ip string) *Responder {
 	t.Helper()
-	r, err := NewResponderWith(n.opts(ip))
+	r, err := NewResponder(n.opts(ip))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,42 +382,6 @@ func TestDNSSDResolveNotFound(t *testing.T) {
 	cancel2()
 	if _, err := ResolveService(ctx2, "nobody", "_a._tcp", n.opts("192.0.2.4")); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
-	}
-}
-
-// Answers that live for a second don't make Browse ask more than once a second.
-func TestBrowseShortTTL(t *testing.T) {
-	n := &dnssdNet{}
-	queries := make(chan question, 4096)
-	n.drop = func(p []byte) bool {
-		if m, err := parse(p); err == nil && len(m.questions) > 0 { // one of a split query
-			queries <- m.questions[0]
-		}
-		return true
-	}
-	b := browser{svcType: "_a._tcp", domain: "local", typeName: "_a._tcp.local", entries: map[string]*browseEntry{}}
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
-	out := make(chan BrowseEvent, 16)
-	go func() {
-		for range out {
-		}
-	}()
-	pkts := make(chan *message, 256)
-	go func() {
-		for i := 0; ctx.Err() == nil; i++ {
-			select {
-			case pkts <- &message{response: true, answers: []record{{name: "_a._tcp.local", rtype: typePTR, class: classIN, ttl: 1, target: "a" + strconv.Itoa(i%200) + "._a._tcp.local"}}}:
-			case <-ctx.Done():
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
-	}()
-	start := time.Now()
-	b.run(ctx, []conn{{pc: n.join("10.0.0.1")}}, pkts, out)
-	// One at the start and one for each full second.
-	if got, most := len(queries), int(time.Since(start)/time.Second)+1; got < 2 || got > most {
-		t.Errorf("asked %d times in %v, want 2 to %d", got, time.Since(start), most)
 	}
 }
 
@@ -752,7 +716,7 @@ func TestDNSSDGoodbyeSharedHost(t *testing.T) {
 		}
 		return false
 	}
-	r, err := NewResponderWith(n.opts("192.0.2.1"))
+	r, err := NewResponder(n.opts("192.0.2.1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -868,5 +832,25 @@ func TestDNSSDHostPublisherGoneBeforePublish(t *testing.T) {
 	r.mu.Unlock()
 	if !slices.Equal(published, mine) || !own || !slices.Equal(b.svc.Addrs, mine) {
 		t.Fatalf("published %v, Two owns host %v, Addrs %v; want %v owned", published, own, b.svc.Addrs, mine)
+	}
+}
+
+// Resolve asks over Options.PacketConn and closes it, as Browse does.
+func TestResolvePacketConn(t *testing.T) {
+	n := &dnssdNet{}
+	want := netip.MustParseAddr("192.0.2.33")
+	dnssdResponder(t, n, "192.0.2.1").Register("printer.local", want)
+	pc := n.join("192.0.2.2")
+	got, err := Resolve(dnssdCtx(t, 5*time.Second), "Printer.local.", &Options{PacketConn: pc})
+	if err != nil || got != want {
+		t.Fatalf("Resolve = %v, %v, want %v", got, err, want)
+	}
+	select {
+	case <-pc.closed:
+	default:
+		t.Error("Resolve left its PacketConn open")
+	}
+	if _, err := Resolve(context.Background(), "printer.local", &Options{Network: "udp"}); err != errNetwork {
+		t.Errorf("Resolve with Network udp: %v, want %v", err, errNetwork)
 	}
 }

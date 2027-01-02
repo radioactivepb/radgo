@@ -11,9 +11,10 @@
 // their packets are as the file has them, except that those of DVB subtitles
 // are the segments alone, as Matroska has them.
 //
-// A DVB subtitle stream can carry several services, such as two languages.
-// Each is a track with its own setup; the first has the PID as its ID, the
-// others IDs above 65535, and all of them get the stream's packets.
+// A DVB subtitle stream can carry several services, such as two languages,
+// and a teletext stream several pages of subtitles. Each is a track with its
+// own setup; the first has the PID as its ID, the others IDs above 65535, and
+// all of them get the stream's packets.
 //
 // A transport stream has no index. Seek searches the file for the time,
 // which takes a few reads, and goes back to a picture that decoding can
@@ -93,6 +94,7 @@ const (
 	kindMPEGAudio
 	kindAC3
 	kindDVBSub
+	kindTeletext
 )
 
 // stream puts one elementary stream together.
@@ -209,7 +211,8 @@ func NewReaderOptions(r io.Reader, opt *ReaderOptions) (*Reader, error) {
 }
 
 // Tracks returns the program's streams; their IDs are the PIDs, but for the
-// further services of a DVB subtitle stream. Do not change the slice.
+// further services of a DVB subtitle stream and further subtitle pages of a
+// teletext stream. Do not change the slice.
 func (rd *Reader) Tracks() []media.Track { return rd.tracks }
 
 // Start returns the stream's own time, in ticks of 90 kHz, that the

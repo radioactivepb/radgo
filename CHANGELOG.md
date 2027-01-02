@@ -14,6 +14,93 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## 1.5.0 (2027-01-02)
+
+### RadLib
+
+- Stable now: image/svg (reading and drawing), image/jbig2 and sys/fileop, and about 30 single names that apps rely on, such as proc.CleanEnviron, atomicfile.RenameNoReplace and vt's sized text. Still marked in image/svg: the render tree, the element tree, FromHTML, Options.Load, Parent and ClassColors.
+- net/mdns (Experimental, breaking): NewResponder takes *Options, and NewResponderWith is gone. Resolve takes *Options, nil for the defaults.
+- net/ftp (Experimental, breaking): Conn.List is ListLines. net/webdav: Conditions.IfNoneMatch is MustNotExist. text/ansi: Cut is Rows.
+- net/lsp (Experimental, breaking): CompletionItem.Kind and InsertTextFormat have types with constants, Diagnostic.CodeDesc is CodeDescription, and Document.CodeActions takes a CodeActionContext.
+- net/netrc (breaking, was Experimental): Find also returns an error for a broken file, and Options.Path naming a missing file is an error.
+- image/jxl (new, Experimental): reads JPEG XL: stills, animations, lossy, lossless, HDR, and packed JPEGs byte for byte. It passes all 40 official conformance files. image/meta reads its EXIF and XMP.
+- video/theora (new, Experimental): decodes Theora, with the same samples as libtheora.
+- video/mjpeg (new, Experimental): decodes Motion JPEG, interlaced and QuickTime's A and B kinds too, with the same samples as FFmpeg.
+- video/decode, media/player: play Theora and Motion JPEG. The player opens Ogg files with Theora.
+- media (Experimental): CodecMJPEG, CodecTeletext, CodecCEA608 and CodecCEA708. media/avi, media/mp4 and media/matroska name Motion JPEG in all its usual forms. media/mp4 names caption tracks "eia_608" and "eia_708", where it gave "c608" and "c708".
+- media/mp4: tracks that an edit list starts late are no longer played early: Reader gives their packets, chapters and Seek the later times. Reader.Duration (Experimental) counts the delay.
+- media/ogg: Seek in Theora lands on a key frame, no longer between two.
+- media/wavpack (new, Experimental): decodes WavPack, lossless and hybrid, with its correction file, also from Matroska tracks.
+- media (Experimental): Packet.Additional holds what Matroska stores beside a packet (BlockAdditional), such as WavPack's correction. The writer keeps it.
+- media/speex (new, Experimental): decodes Speex, from .spx and FLV files.
+- media/wav, media/aiff: decode G.722 and G.726 telephone recordings.
+- media/wav: reads IMA, Microsoft and QuickTime ADPCM, also for the tracks of AIFF, CAF, MOV, AVI and Matroska files. media/mp4 reads Microsoft ADPCM in packets of one byte right.
+- media/ogg reads and times Speex streams. Tracks lists them, where it left them out. media/player plays WavPack, Speex, ADPCM and G.711.
+- media/dash (new, Experimental): plays MPEG-DASH streams, static and live, in MP4 and WebM, and changes the picture's size by the measured speed. It falls back to other servers, goes back in live streams, and plays on through a change of codec. Where the codec or its setup changes, ReadPacket returns a *media.FormatChange: a program with its own read loop opens a new decoder then. Reader.Interrupt ends a wait with media.ErrInterrupted.
+- media/player (Experimental): captions stay after a seek back in a long film. A seek to where a file leaves pictures out shows the one before. media/avi: sound keeps its place to the sample after a seek. media/flv: mu-law is named "ulaw", as elsewhere, and plays.
+- media/player/remote (Experimental): plays .mpd addresses, with WebVTT subtitles for films, see Options.DASH. Player.Window (Experimental) says how far back and forward Seek can go in a live stream.
+- media/subtitle/ass (new, Experimental): draws ASS and SSA subtitles as their authors styled them, as libass does, with limits for hostile files. media/subtitle gives their events (Cue.ASS), and an event that only draws a shape is now a Cue with an empty Text. media/matroska and media/demux give the files inside a film, such as fonts (Attachments). media/player: SubtitleFonts and CuesAt. font/sfnt: Outline.Work.
+- media/subtitle (Experimental): reads TTML. media.CodecTTML is its track in MP4.
+- media/subtitle (Experimental): reads CEA-608 and CEA-708 closed captions and teletext subtitles, Arabic too. media/mpegts lists teletext subtitle pages as tracks, and media/player shows both.
+- video/av1: plays files whose pictures are larger than the stream announces, as SVT-AV1 1.7 writes them.
+- video/mpeg2: a packet with more than 4 pictures that together exceed 64 million pixels is refused.
+- video/decode: on Linux, H.264, H.265, VP9 and AV1 are decoded through VA-API where Vulkan Video isn't there, as on Intel and older AMD graphics. With KeepOnCard the pictures stay on the card.
+- media/hls: subtitles in more than 50,000 segments are refused before any is asked for.
+- image/jpx: a JPEG 2000 file with too many tiles is refused before memory is taken for them.
+- video/av1: decodes 1.5 to 2.1 times as fast on four cores. Push reads the symbols of several frames at once, so it may report damage some calls later than before.
+- video/vp9: decodes 1.2 to 1.7 times as fast on four cores.
+- video: without a graphics card, drawing a frame takes about a fifth of the processor time (AVX2, NEON), HDR a quarter or less, and as few cores as it needs (#736).
+- net/dlna (new, Experimental): finds media servers and TVs in the home network, browses and searches a server, and plays on a TV.
+- net/mdns: on Windows Browse and ResolveService work, through Windows' own mDNS service, which needs no firewall rule. The Responder and Resolve work there too, through sockets. On every system it sends on all network interfaces, not only on the one the system picks.
+- net/mdns: ResolveService drops the addresses of a host that another one replaced.
+- net/airplay: Browse finds speakers on Windows.
+- media/tags: writing tags keeps MP4's saio and iloc offsets and Ogg Skeleton's offsets right when data moves.
+- text/buffer: a string of 1 MB or more is used where it is, not copied. text/highlight: a Highlighter keeps the tokens of 4096 lines and makes the others again.
+- intl: only the languages that a program uses are read. text/highlight: grammars are parsed when first used.
+- sys/fswatch: Debounce reports a new file saved through a temporary name as Create, and keeps a swap of two files as Renames and Creates.
+- sys/launcher: several Entries with one DesktopID share the Unity launcher's icon; closing one keeps what the others set.
+- sys/launcher: on Windows the count and progress bar come back when a hidden window is shown again or Explorer restarts.
+- sys/proc: on Windows an open Group keeps the head's process ID, so CTRL_BREAK can't reach another process.
+- net/dlna: All goes on correctly behind an entry without a usable ID, and Page.Next says where the next page starts.
+- text/vt, unicode/width (#830, Experimental): `Screen.SetAmbiguousWide` gives characters of East Asian Ambiguous width two cells, and `width.Ambiguous` says which they are.
+- text/vt (#831): the VT420's rectangle operations (DECCRA, DECFRA, DECERA, DECSERA, DECCARA, DECRARA, DECSACE), and DA1 says 28 for them.
+- media/tags: a short file that ends in an APEv2 tag is no longer also read as ID3v1.
+- video/decode: on Linux, AV1 films with odd sizes, as SVT-AV1 writes them, and with film grain from libaom are decoded on the graphics card too.
+- sys/fswatch: on Linux, two files exchanged in one step (mv --exchange) are both reported, and exchanged folders stay watched. A file renamed twice keeps its first name in From.
+
+### RadUI
+
+- Stable now: widget/tray and widget/terminal/keymap, and in window and widget: layer surfaces, SetOptionAsAlt, TitleButtons, GridView.SetSelected, List.SetSelected, Root.SetDialogOwner, Table.EditOnF2 and TitleBar.Buttons. Still marked in widget/tray: the badge, NotifyEvents, Status, the attention icon and OnScroll.
+- widget (Experimental, breaking): CodeCursorLimit, new in 1.4, is MaxCodeCursors.
+- widget/lspedit (Experimental, breaking): the callbacks of ServersOptions get the server's *lsp.ServerConfig in place of its command. These are Allow, Configure and OnStatus.
+- widget/terminal (Experimental, breaking): Options.NoPictures replaces Options.Pictures and PictureMode. View.Send and View.Paste report whether the program will get the text.
+- Apps start faster: the first picture comes 24 to 69 percent sooner than with 1.3.4, since fonts load while the window opens. Apps that show no currencies, units or zone names are about 2.3 MB smaller. A translated text of widget.Strings that holds a date, currency or unit pattern falls back to English.
+- widget (Experimental): Checkbox.SetState and State show a partly checked box. Dropdown.Placeholder shows while nothing is chosen. Drawing shows what a function paints.
+- widget (Experimental): Tabs.Side puts tabs at a side or at the bottom. DocTabs are document tabs with their pages, and TabBar.OnNew gives a + button. DateField takes a typed date. Card, upright sliders (Slider.Axis), ProgressBar.ShowPercent, Help under a form's field, and Desk with InnerWindow for windows inside a window.
+- widget (Experimental): Centered. Root.TweenRepeat, Repeat and RepeatForever repeat and reverse an animation.
+- widget: a Form's label stays beside the box of a ComboBox that shows a message. widget/emojipicker: with no colour emoji font the picker says so (Strings.NoFont).
+- widget/icon (Experimental): 31 new icons, such as Cut, Paste, Save and Print.
+- widget/videoview: without a graphics card a picture is drawn straight into the window.
+- widget/videoview, widget/playerview: ASS subtitles are drawn with all their styling, in the fonts of the file. StyledSubtitler (Experimental) gives them to a View from a source of your own.
+- widget/videoview: a film of 60 pictures a second no longer loses one in eight on X11.
+- widget/playerview: a screen reader hears the player's name and the film's title, what a key changed (position, volume, mute, subtitles) and why a film can't play, and no longer the seek bar's time again and again. Keyboard focus that moves into faded controls brings them back.
+- widget: lists, tables, trees, grids and CodeEditor draw only the rows and cells that scrolled into view. List.PaintRow is called only for rows in the part that is painted.
+- widget: CodeEditor opens a file of 200 MB in 0.25 s, where it took 2.5 s, with half the memory. Dragging its scroll bar no longer waits for syntax colours.
+- text: a label that is cut is laid out about three times as fast.
+- a11y: Orca says a table's name and size and can get its cells and column names, says "expanded" when a tree row opens, and a slider's parts of one (3.1).
+- widget: a screen reader hears "Maximized" or "Restored" when Enter is pressed on an inner window's frame (Strings.Maximized, Restored, Experimental). Shift+Alt+Up and Down add a cursor in CodeEditor too, since Narrator takes Ctrl+Alt with arrows.
+- a11y: Narrator reads a slider's own text, such as a seek bar's time, not a percentage. Value.Quiet (Experimental) is for a value that changes by itself.
+- widget/effectview, widget/videoview: a view with a Label is a picture to screen readers.
+- gfx/gpu: draws the pictures of VA-API without a copy. No crash when the Vulkan driver refuses memory for a decoded picture.
+- gfx/gpu: on macOS a graphics driver that stops answering no longer freezes a window when the driver runs in the app, and a card that gives up an effect in the middle of a frame is always noticed (#508).
+- gfx/effect (Experimental): an effect that suddenly asks far too much no longer loses the graphics card; it stands still until it asks for less (#709). An effect with long loops is drawn by the processor until the card's speed is known. Loops that begin with "if (i >= n) break" are faster on the card, 18 percent on an Apple M5. After a lost card only the effect that caused it goes to the processor.
+- gfx/effect: an effect gets its full size back if the graphics card was busy with something else when its speed was measured. After a lost card an effect that stands still no longer keeps the others on the processor.
+- widget (Experimental): DocView and MarkdownView zoom their text with a pinch when Zoomable is set. Zoom and SetZoom read and set it.
+- widget/print: on Windows a printer name over 31 characters is cut into DEVMODE instead of left out.
+- docs/tour (new): a tour of RadUI, from a first window to a packaged app, with a tested program for each chapter in examples/tour.
+- examples/gallery (new): a program that shows every widget with the code that makes it, with switches for theme, size and direction.
+- widget: RichEditor writes lists with a blank quote between them as one list, as they read back.
+
 ## 1.4.1 (2027-01-02)
 
 See the [release notes](release/v1.4.1-notes.md).

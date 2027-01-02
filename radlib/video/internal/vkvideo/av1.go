@@ -8,21 +8,20 @@ import (
 
 	"git.radon.win/radon/radgo/internal/chelper"
 	"git.radon.win/radon/radgo/radlib/media"
-	"git.radon.win/radon/radgo/radlib/video"
 	"git.radon.win/radon/radgo/radlib/video/internal/av1hdr"
+	"git.radon.win/radon/radgo/radlib/video/internal/hwpic"
 )
 
 // av1Codec tells Vulkan what package av1hdr finds in a stream.
 type av1Codec struct {
-	d      av1hdr.Decoder
-	color  media.ColorInfo // of the track, for streams that don't say
-	frames slotFrames
+	hwpic.AV1Steps[picture]
+	color media.ColorInfo // of the track, for streams that don't say
 }
 
 func newAV1(t media.Track) (codec, error) {
 	c := &av1Codec{color: t.Color}
 	if len(t.CodecPrivate) > 0 {
-		if err := c.d.Configure(t.CodecPrivate); err != nil {
+		if err := c.D.Configure(t.CodecPrivate); err != nil {
 			return nil, wrong(err, av1hdr.ErrUnsupported)
 		}
 	}
@@ -30,18 +29,18 @@ func newAV1(t media.Track) (codec, error) {
 }
 
 func (c *av1Codec) stream() (stream, bool) {
-	s := c.d.Sequence()
+	s := c.D.Sequence()
 	if s == nil {
 		return stream{}, false
 	}
-	return av1Stream(s), true
+	return av1Stream(s, image.Pt(int(s.MaxFrameWidthMinus1)+1, int(s.MaxFrameHeightMinus1)+1)), true
 }
 
-func av1Stream(s *av1hdr.SequenceHeader) stream {
+func av1Stream(s *av1hdr.SequenceHeader, size image.Point) stream {
 	return stream{
 		op: opAV1, profile: uint32(s.Profile), grain: s.FilmGrainParamsPresent, bits: uint32(s.Color.BitDepth),
 		chroma: chromaFlag(s.Color.Monochrome, s.Color.SubsamplingX, s.Color.SubsamplingY),
-		size:   image.Pt(int(s.MaxFrameWidthMinus1)+1, int(s.MaxFrameHeightMinus1)+1), slots: av1hdr.NumSlots, refs: 7, grows: true,
+		size:   size, slots: av1hdr.NumSlots, refs: 7, grows: true,
 	}
 }
 
@@ -50,30 +49,10 @@ func (c *av1Codec) drain() []step {
 	return nil
 }
 
-func (c *av1Codec) reset() {
-	c.d.Reset()
-	c.frames.clear()
-}
+func (c *av1Codec) reset() { c.Reset() }
 
 func (c *av1Codec) next(p media.Packet) ([]step, error) {
-	pics, err := c.d.Decode(p.Data)
-	last := -1
-	for i := range pics {
-		if pics[i].Show {
-			last = i // of several layers, the best
-		}
-	}
-	var steps []step
-	for i := range pics {
-		v := &pics[i]
-		var pic *picture
-		if v.Slot >= 0 {
-			frame, gone := c.frames.put(v.Slot)
-			steps = append(steps, step{events: gone})
-			pic = c.picture(v, frame, p.Data)
-		}
-		steps = append(steps, step{pic: pic, events: c.frames.after(v.ShownSlot, i == last, v.Free, p)})
-	}
+	steps, err := c.Next(p, c.picture)
 	return steps, wrong(err, av1hdr.ErrUnsupported)
 }
 
@@ -81,7 +60,7 @@ func (c *av1Codec) picture(p *av1hdr.Picture, frame uint64, data []byte) *pictur
 	h := &p.Header
 	v := &picture{
 		// The size is that after superres: the card works out the other.
-		stream: av1Stream(p.Sequence), coded: image.Pt(p.Width, p.Height), look: c.look(p), params: p.Sequence, makeParams: func(b *chelper.Batch) ptr { return av1Params(b, p.Sequence) },
+		stream: av1Stream(p.Sequence, c.Size(p)), coded: image.Pt(p.Width, p.Height), look: hwpic.AV1(p, c.color), params: p.Sequence, makeParams: func(b *chelper.Batch) ptr { return av1Params(b, p.Sequence) },
 		frame: frame, slot: p.Slot, ref: h.RefreshFrameFlags != 0, grain: h.FilmGrain.ApplyGrain,
 		data: [][]byte{data[p.Offset:][:p.Size]},
 	}
@@ -107,20 +86,6 @@ func (c *av1Codec) picture(p *av1hdr.Picture, frame uint64, data []byte) *pictur
 		return func(b *chelper.Batch) ptr { return av1Slot(b, &p.Refs[h.RefFrameIdx[name]].Info) }
 	})
 	return v
-}
-
-func (c *av1Codec) look(p *av1hdr.Picture) *look {
-	k := &p.Sequence.Color
-	l := &look{crop: image.Rect(0, 0, p.Width, p.Height), gray: k.Monochrome, color: c.color}
-	if p.RenderWidth != p.Width || p.RenderHeight != p.Height {
-		l.render = image.Pt(p.RenderWidth, p.RenderHeight)
-	}
-	l.color.FullRange = k.ColorRange
-	if k.ColorDescriptionPresent {
-		l.color.Primaries, l.color.Transfer, l.color.Matrix = int(k.ColorPrimaries), int(k.TransferCharacteristics), int(k.MatrixCoefficients)
-	}
-	l.chroma = [4]video.ChromaSite{video.ChromaUnknown, video.ChromaLeft, video.ChromaTopLeft, video.ChromaUnknown}[k.ChromaSamplePosition&3]
-	return l
 }
 
 func av1Slot(b *chelper.Batch, r *av1hdr.ReferenceInfo) ptr {

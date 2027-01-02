@@ -14,7 +14,7 @@ func TestRebuildFailsFirst(t *testing.T) {
 	done := make(chan struct{})
 	f := &frameState{d: d, seq: new(SequenceHeader), threads: 2, job: codec.NewJob(), queue: make(chan *sbRow, 4)}
 	f.fh = &f.hdr
-	f.result = &decoded{done: done, users: 1}
+	f.result = &decoded{done: done, users: 1, job: f.job}
 	queue := f.queue
 	go f.rebuildFrame()
 	for range f.threads { // rows that wait for one above

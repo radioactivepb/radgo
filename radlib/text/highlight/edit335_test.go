@@ -113,22 +113,13 @@ func TestHighlighterEditCost(t *testing.T) {
 	buf := buffer.NewString(strings.Repeat("{\"a\": 1}\n", 5000))
 	h := NewHighlighter(g, buf)
 	h.Line(buf.LineCount() - 1)
-	// count runs edit, repaints lines 0 to upTo and returns how many of
-	// them were tokenized again.
+	// count runs edit, asks for line upTo and returns how many lines were
+	// tokenized for it.
 	count := func(upTo int, edit func()) int {
-		before := make([]*Token, upTo+1)
-		for i := range before {
-			before[i] = &h.lines[i].toks[0]
-		}
+		before := h.work
 		edit()
 		h.Line(upTo)
-		n := 0
-		for i := range before {
-			if &h.lines[i].toks[0] != before[i] {
-				n++
-			}
-		}
-		return n
+		return h.work - before
 	}
 	last := buf.LineCount() - 1
 	if n := count(last, func() { buf.InsertString(buf.LineStart(100)+1, "x") }); n != 1 {

@@ -79,7 +79,6 @@
 //
 // Not supported:
 //
-//	CSI ... $ r t v x z {       rectangles: DECCARA, DECRARA, DECCRA, DECFRA, DECERA, DECSERA
 //	CSI ? 3 h, CSI ... $ |      132 columns: DECCOLM (modes 40 and 95 too), DECSCPP
 //	CSI ? 45 h, CSI ? 41 h      reverse wraparound, the more fix
 //	CSI ? 2 l, ESC Z            VT52 mode, DECID
@@ -88,7 +87,7 @@
 //	ESC ( ) * + and a letter    character sets but ASCII (B) and line drawing (0)
 //	ESC V, ESC W                guarded areas (SPA, EPA); DECSCA is supported
 //	OSC 5, 105, 4 from 256 on   special colours; also colours given as CIE or TekHVC
-//	DCS $ q                     DECRQSS for DECSACE, DECSASD, DECSSDT, DECSLPP, DECSNLS
+//	DCS $ q                     DECRQSS for DECSASD, DECSSDT, DECSLPP, DECSNLS
 //	CSI ? 53 n, 62, 63, 75, 85  reports of a locator, macros, checksums, sessions
 //	CSI n + T                   scrolling back rows from the history (kitty)
 //	CSI > ... SP q              more than one cursor (kitty)
@@ -184,8 +183,8 @@
 //
 // Stable: inside the compatibility promise (API.md, "Stability and
 // experimental packages"),
-// but for the names marked Experimental: those new in 0.7 that no app has
-// used for long yet, text of other sizes, and the calls that take a new size
+// but for the names marked Experimental: those that no app uses or that are
+// new, and the calls that take a new size
 // when the shell draws its prompt again ([Screen.ResizeAtRedraw],
 // [Screen.SetShellEditing], [Screen.PtySized] and what belongs to them) or say
 // which shell that is ([Screen.SetShell]), which still change with the shells

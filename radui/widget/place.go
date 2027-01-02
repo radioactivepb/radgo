@@ -214,6 +214,7 @@ type viewPlace struct {
 	ok           bool
 	path         []int // child indexes from the ScrollView's content
 	y, h         float64
+	at           float64 // the held point, below the top of the view
 	atTop, atEnd bool
 	off, content float64 // the offset and content height it belongs to
 	clamped      float64 // the offset Arrange left, for arranged to move
@@ -224,18 +225,22 @@ func (d *DocView) document() {}
 
 // holdPlace takes the place of the reader of a document from the
 // widgets as they are laid out, before they are laid out anew.
-func (sv *ScrollView) holdPlace() {
+func (sv *ScrollView) holdPlace() { sv.holdPlaceAt(0) }
+
+// holdPlaceAt is holdPlace for the point of the document at below the
+// top of the view, which the new layout keeps there.
+func (sv *ScrollView) holdPlaceAt(at float64) {
 	p := &sv.place
 	off := sv.s.off.Y
 	if p.pending && p.off == off || !sv.s.v || sv.plain || len(sv.children) == 0 || sv.s.view.H <= 0 {
 		return
 	}
-	if p.ok && p.off == off && p.content == sv.s.content.H {
+	if p.ok && p.off == off && p.at == at && p.content == sv.s.content.H {
 		p.pending = true // nothing moved since it was taken
 		return
 	}
 	w := sv.children[0]
-	y := off - w.WidgetBase().rect.Y
+	y := off + at - w.WidgetBase().rect.Y
 	var path []int
 	doc := false
 	for {
@@ -268,8 +273,10 @@ func (sv *ScrollView) holdPlace() {
 		return
 	}
 	*p = viewPlace{
-		pending: true, ok: true, path: path, y: y, h: w.WidgetBase().rect.H,
-		atTop: off <= 0, atEnd: off > 0 && off >= sv.s.max().Y-1,
+		pending: true, ok: true, path: path, y: y, h: w.WidgetBase().rect.H, at: at,
+		// At an end of the document the reader stays there, unless a
+		// point was asked for.
+		atTop: at == 0 && off <= 0, atEnd: at == 0 && off > 0 && off >= sv.s.max().Y-1,
 		off: off, content: sv.s.content.H,
 	}
 }
@@ -307,7 +314,7 @@ func (sv *ScrollView) arranged() {
 	case p.atEnd:
 		y = sv.s.max().Y
 	default:
-		y += top
+		y += top - p.at
 	}
 	if y != sv.s.off.Y {
 		sv.s.jump(gfx.Point{X: sv.s.off.X, Y: y})

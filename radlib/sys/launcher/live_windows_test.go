@@ -130,6 +130,28 @@ func TestLiveLauncherWindows(t *testing.T) {
 	set("SetUrgent(true)", time.Second, e.SetUrgent(true))
 	focus("while flashing")
 	set("SetUrgent(false)", 200*time.Millisecond, e.SetUrgent(false))
+
+	// A window hidden and shown again gets a new button from Explorer,
+	// and the Entry sends the count and the progress to it.
+	redrawn := make(chan error, 10)
+	tb := e.be.(*taskbar)
+	tb.do(func() error {
+		tb.redrawn = func(err error) { redrawn <- err }
+		return nil
+	})
+	for _, show := range []int32{0, win32.SW_SHOWMINNOACTIVE} { // 0: SW_HIDE
+		if err := w.Call(ctx, func() error { win32.ShowWindow(hwnd, show); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+	}
+	select {
+	case err := <-redrawn:
+		set("sent to the new button", time.Second, err)
+	case <-time.After(10 * time.Second):
+		t.Error("shown again: nothing was sent to the new button")
+	}
+	liveButton(t, title)
 	set("SetProgress(-1)", 200*time.Millisecond, e.SetProgress(-1))
 	set("SetCount(0)", 200*time.Millisecond, e.SetCount(0))
 	set("SetCount(5) before Close", 500*time.Millisecond, e.SetCount(5))

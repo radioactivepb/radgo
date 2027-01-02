@@ -216,7 +216,7 @@ One line for each public package: what it does, and where it exists when that is
 - `radlib/net/lsp` (experimental): Package lsp is a Language Server Protocol 3.17 client: it starts a language server such as gopls or clangd, keeps it told about the open documents, and asks it for diagnostics, completion, hover text and the other features of a code editor.
 - `radlib/net/mailmsg`: Package mailmsg builds Internet mail messages (RFC 5322) with MIME bodies (RFC 2045 to 2049): a text body, an HTML body or both, inline images and attachments.
 - `radlib/net/mailsubmit` (experimental): Package mailsubmit is an SMTP client for message submission (RFC 6409): it connects to a mail provider on port 587 (STARTTLS, RFC 3207) or 465 (implicit TLS, RFC 8314), authenticates with SASL (RFC 4954) through auth/sasl, and sends messages.
-- `radlib/net/mdns`: Package mdns implements Multicast DNS (RFC 6762) and DNS-based service discovery (DNS-SD, RFC 6763) on top of it.
+- `radlib/net/mdns` (experimental): Package mdns implements Multicast DNS (RFC 6762) and DNS-based service discovery (DNS-SD, RFC 6763) on top of it.
 - `radlib/net/mimesniff`: Package mimesniff implements the WHATWG MIME Sniffing Standard: parsing and serializing MIME types, and determining the computed MIME type of a resource from its supplied Content-Type and its first bytes.
 - `radlib/net/netrc`: Package netrc finds login credentials in .netrc files, the format of ftp(1), curl, wget and Git's credential helpers.
 - `radlib/net/ntlm`: Package ntlm builds NTLM authentication messages (MS-NLMP): the NEGOTIATE message, and the AUTHENTICATE message in reply to a server CHALLENGE, using NTLMv2 when the server negotiates extended session security (as curl does) and NTLMv1 otherwise.

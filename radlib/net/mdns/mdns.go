@@ -61,8 +61,8 @@
 //
 // # Status
 //
-// Stable: inside the compatibility promise (API.md, "Stability and
-// experimental packages").
+// Experimental: NewResponder and Resolve have new signatures in 1.5, and
+// finding services on Windows is new, so neither has been used for long.
 //
 // RadMusic finds AirPlay speakers with Browse. net/ice uses Resolve and the
 // Responder, which fewer programs have tried. Multicast sockets work on

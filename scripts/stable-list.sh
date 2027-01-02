@@ -120,7 +120,7 @@ render() {
 
 These packages are inside the compatibility promise: from 1.0.0 they change only in compatible ways until the next breaking release ([API.md](../API.md#compatibility-and-deprecation)). A name whose doc comment says Experimental is outside the promise, also in a listed package. A library package that is not listed is Experimental and may change in any minor release. A package's "Status" section says what it was checked against and where it has run.
 
-Stable since 1.5, and not before: `image/jbig2`, `image/svg`, `net/mdns`, `sys/fileop`, `widget/terminal/keymap` and `widget/tray`.
+Stable since 1.5, and not before: `image/jbig2`, `image/svg`, `sys/fileop`, `widget/terminal/keymap` and `widget/tray`.
 EOF
 	section radlib RadLib
 	section radui RadUI

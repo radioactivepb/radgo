@@ -198,8 +198,7 @@ HTTP/1.1, HTTP/2 and TLS come from the standard library (`net/http`,
 
 These were parked before the stack was finished: there is no SCTP or
 peer connection yet, so they are **experimental** and their APIs may
-change. `net/mdns`, which programs also use by itself, is Stable from
-1.5.0.
+change.
 
 | Package | What it does | Checked against |
 |---|---|---|

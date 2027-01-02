@@ -303,6 +303,11 @@ jobs:
     # stacks. These limits assume at most one or two -race jobs on a runner
     # host at a time.
     timeout-minutes: 75
+    # -parallel=4: -p counts test binaries, not the tests inside one, and go
+    # would run 14 of a package's parallel tests at once on the runners'
+    # machine, each with the race detector's memory.
+    env:
+      GOFLAGS: -buildvcs=false -p=4 -parallel=4
     strategy:
       fail-fast: false
       matrix:

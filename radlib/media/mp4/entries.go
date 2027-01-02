@@ -73,6 +73,10 @@ func parseStsd(t *media.Track, p []byte) error {
 		return nil
 	}
 	switch format {
+	case "c608":
+		t.Codec = media.CodecCEA608
+	case "c708":
+		t.Codec = media.CodecCEA708
 	case "avc1", "avc3":
 		t.Codec = media.CodecH264
 		t.CodecPrivate = find(cs, "avcC")

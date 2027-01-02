@@ -86,6 +86,21 @@ const (
 	//
 	// Experimental: new in 1.4.
 	CodecDVBSub = "dvb_subtitle"
+	// CodecTeletext is the teletext of European television, whose subtitle
+	// pages media/subtitle's TeletextDecoder reads. A packet is the data of
+	// one PES packet; CodecPrivate is the page, as the teletext descriptor
+	// has it: the type times 8 plus the magazine, then the page number.
+	//
+	// Experimental: new in 1.5.
+	CodecTeletext = "dvb_teletext"
+	// CodecCEA608 and CodecCEA708 are closed captions in a track of their
+	// own, as MP4 and QuickTime files have them; media/subtitle's
+	// CaptionDecoder reads them, and the captions inside MPEG-2, H.264 and
+	// H.265 video.
+	//
+	// Experimental: new in 1.5.
+	CodecCEA608 = "eia_608"
+	CodecCEA708 = "eia_708"
 	// CodecMPEG1 and CodecMPEG2 are MPEG-1 and MPEG-2 video. A packet is a
 	// picture with its start codes and the headers that come before it;
 	// Key marks an I picture. CodecPrivate is the sequence header where the

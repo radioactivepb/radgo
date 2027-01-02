@@ -187,7 +187,7 @@ One line for each public package: what it does, and where it exists when that is
 - `radlib/media/opus`: Package opus decodes Opus audio (RFC 6716 with the changes of RFC 8251) from .opus files, from tracks of WebM, Matroska and MP4 files, and from single packets of a network.
 - `radlib/media/player` (experimental): Package player plays video and sound files: it reads the container, decodes picture and sound, plays the sound and says which picture belongs to it.
 - `radlib/media/player/remote` (experimental): Package remote opens a video or sound on a web server for media/player: a file, or a stream of the HTTP Live Streaming kind (.m3u8).
-- `radlib/media/subtitle` (experimental): Package subtitle reads subtitles and gives them as timed cues: SubRip (.srt), WebVTT (.vtt) and Advanced SubStation (.ass, .ssa), as files and as tracks of video files.
+- `radlib/media/subtitle` (experimental): Package subtitle reads subtitles and gives them as timed cues: SubRip (.srt), WebVTT (.vtt) and Advanced SubStation (.ass, .ssa), as files and as tracks of video files, and the captions and teletext of television.
 - `radlib/media/tags` (experimental): Package tags reads and writes the metadata of audio files: title, artist, album, track and disc numbers, date, genre, ReplayGain, duration and cover art.
 - `radlib/media/vorbis`: Package vorbis decodes Vorbis audio (the Vorbis I specification of Xiph.Org): .ogg and .oga files, and Vorbis tracks of Matroska and WebM files.
 - `radlib/media/wav`: Package wav reads and writes WAVE audio files (.wav).

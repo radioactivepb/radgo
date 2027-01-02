@@ -34,12 +34,17 @@ type texts struct {
 	cues   int
 	bytes  int
 	held   int // bytes of the packets in screens
+	// Those whose packets make captions or teletext, and the picture track
+	// that is shown.
+	sources map[int]*source
+	video   int
 }
 
 type textTrack struct {
 	dec     *subtitle.Decoder // nil for a script of the program
 	screens *screens          // instead, if they are pictures
 	list    *listed           // or this, if they are pictures of the program
+	live    *live             // for captions and teletext
 	err     error             // why there is no decoder
 	seen    map[place]struct{}
 	cues    []subtitle.Cue // by Start
@@ -50,7 +55,7 @@ type textTrack struct {
 type place struct{ pos, pts int64 }
 
 func newTexts(tracks []media.Track) *texts {
-	x := &texts{tracks: map[int]*textTrack{}}
+	x := &texts{tracks: map[int]*textTrack{}, sources: map[int]*source{}}
 	for _, t := range tracks {
 		if t.Kind == media.KindSubtitle {
 			dec, err := subtitle.NewDecoder(t)
@@ -58,6 +63,10 @@ func newTexts(tracks []media.Track) *texts {
 			if errors.Is(err, media.ErrUnsupported) {
 				if s, err := newScreens(t); err == nil {
 					k.screens, k.err = s, nil
+				} else if s := newSource(t); s != nil {
+					k.live, k.err = &live{}, nil
+					s.own = k
+					x.sources[t.ID] = s
 				}
 			}
 			x.tracks[t.ID] = k
@@ -166,7 +175,7 @@ const lookBack = 10 * time.Second
 // still show there: they lie before the key frame at which the seek starts to
 // read. A second reader gets them, so that the seek needn't wait. p.mu is held.
 func (p *Player) recall(t time.Duration) {
-	if p.again == nil || !p.can || p.feed == nil || p.closed || p.find(p.subtitle) == nil {
+	if p.again == nil || !p.can || p.feed == nil || p.closed || p.find(p.subtitle) == nil && !p.texts.isLive(p.subtitle) {
 		return
 	}
 	select {
@@ -211,6 +220,8 @@ func (p *Player) reread(d media.Demuxer, t time.Duration) {
 	if by == nil || !ok || sk.Seek(by.ID, max(t-lookBack, 0)) != nil {
 		return
 	}
+	p.texts.restart(byReread)
+	defer func() { p.captioned(p.texts.flush(byReread)) }()
 	for size := 0; size < hardBytes && len(p.recalls) == 0; {
 		select {
 		case <-p.stopped:
@@ -229,6 +240,7 @@ func (p *Player) reread(d media.Demuxer, t time.Duration) {
 		if k := p.find(pkt.Track); k != nil && k.Kind == media.KindSubtitle {
 			p.text(pkt)
 		}
+		p.captioned(p.texts.decode(pkt, byReread))
 		if pkt.Track == by.ID && media.ToDuration(pkt.DTS, max(by.Timescale, 1)) > t {
 			return
 		}
@@ -277,18 +289,7 @@ func (p *Player) AddLoaded(l subtitle.Loaded) (id int) {
 	case l.Pictures != nil:
 		t.list = &listed{list: l.Pictures, last: -1}
 	}
-	p.mu.Lock()
-	for _, t := range p.all {
-		id = max(id, t.ID)
-	}
-	id++
-	p.texts.mu.Lock()
-	p.texts.tracks[id] = t
-	p.texts.mu.Unlock()
-	// Tracks may have given the old slice away.
-	p.all = append(slices.Clone(p.all), media.Track{ID: id, Kind: media.KindSubtitle, Codec: codec,
-		Name: l.Label, Language: l.Language, Forced: l.Forced})
-	p.mu.Unlock()
+	id = p.addTrack(t, media.Track{Codec: codec, Name: l.Label, Language: l.Language, Forced: l.Forced})
 	p.changed()
 	return id
 }

@@ -23,8 +23,9 @@
 //
 // The text of a cue is plain: the markup of the file is in Cue.Runs. What is
 // read of the styling is bold, italic, underline, strike-out, colours, font,
-// size, alignment and position. Animations, karaoke timing, vector drawings
-// and fonts attached to a script are left out.
+// size, alignment and position. An ASS script can say much more: it can move,
+// turn and blur text, time it to a song and draw shapes. Package subtitle/ass
+// draws all of that, from Cue.ASS.
 //
 // Subtitles of Blu-ray discs (PGS), DVDs (VobSub) and DVB television are
 // pictures, not text. A PictureDecoder turns their tracks' packets into Screens, SUPReader reads
@@ -183,7 +184,8 @@ type Cue struct {
 	// screen from Start up to, not including, End.
 	Start, End time.Duration
 
-	// Text is the text without markup, its lines separated by "\n".
+	// Text is the text without markup, its lines separated by "\n". It is
+	// empty where an ASS script only draws shapes.
 	Text string
 	// Runs is Text cut into pieces of one style each. It is nil when none
 	// of the text has a style.
@@ -200,7 +202,17 @@ type Cue struct {
 	// Layer orders cues that are on screen together: higher ones are
 	// drawn over lower ones.
 	Layer int
+
+	// ASS is the line of the script that the cue comes from, for package
+	// subtitle/ass, which draws what the fields above can't say. It is nil
+	// for other formats.
+	//
+	// Experimental: new in 1.5.
+	ASS *ASSEvent
 }
+
+// drawn is whether the cue has shapes, which are drawn in place of text.
+func (c *Cue) drawn() bool { return c.ASS != nil && strings.Contains(c.ASS.Text, `\p`) }
 
 // Script is a subtitle file.
 type Script struct {
@@ -383,10 +395,10 @@ type parser struct {
 	err      error
 }
 
-// add appends a cue that has text and a time on screen. It reports false
+// add appends a cue that has something to show and a time on screen. It reports false
 // when the file has more cues than it may.
 func (p *parser) add(c Cue) bool {
-	if c.Text == "" || c.End <= c.Start {
+	if c.Text == "" && !c.drawn() || c.End <= c.Start {
 		return true
 	}
 	if p.maxCues >= 0 && len(p.cues) >= p.maxCues {

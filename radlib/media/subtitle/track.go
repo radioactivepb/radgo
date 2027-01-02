@@ -115,7 +115,7 @@ func (d *Decoder) Decode(p media.Packet) ([]Cue, error) {
 	case trackWebVTT:
 		return d.webvtt(c, p.Data)
 	}
-	if c.Text == "" || c.End <= c.Start {
+	if c.Text == "" && !c.drawn() || c.End <= c.Start {
 		return nil, nil
 	}
 	return []Cue{c}, nil
@@ -141,6 +141,7 @@ func (d *Decoder) assBlock(c *Cue, data []byte) bool {
 	}
 	f.text = strings.TrimRight(f.text, "\n")
 	d.script.cue(c, f, &d.runsLeft)
+	c.ASS.ReadOrder = number(parts[0])
 	return true
 }
 

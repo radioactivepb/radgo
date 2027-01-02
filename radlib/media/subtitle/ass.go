@@ -19,6 +19,9 @@ type assScript struct {
 	first        assStyle
 	haveDefault  bool
 	defaultStyle assStyle
+
+	shared *ASSScript
+	events int
 }
 
 type assStyle struct {
@@ -38,8 +41,14 @@ var (
 
 // ass reads a script and its events.
 func (p *parser) ass(text string) *assScript {
-	h := &assScript{styles: map[string]assStyle{}}
+	h := &assScript{styles: map[string]assStyle{}, shared: &ASSScript{}}
 	section := ""
+	var header strings.Builder
+	var font fontText
+	defer func() {
+		font.end(h.shared)
+		h.shared.Header = header.String()
+	}()
 	for text != "" {
 		var line string
 		line, text, _ = strings.Cut(text, "\n")
@@ -50,12 +59,27 @@ func (p *parser) ass(text string) *assScript {
 				if section == "v4 styles" {
 					h.ssa = true
 				}
+				if section != "fonts" && section != "graphics" {
+					header.WriteString(line)
+					header.WriteByte('\n')
+				}
 				continue
 			}
+		}
+		switch section {
+		case "fonts":
+			font.line(h.shared, line)
+			continue
+		case "graphics":
+			continue
 		}
 		key, value, ok := strings.Cut(line, ":")
 		if !ok || strings.HasPrefix(line, ";") {
 			continue
+		}
+		if section != "events" || key == "Format" {
+			header.WriteString(line)
+			header.WriteByte('\n')
 		}
 		value = strings.TrimLeft(value, " \t")
 		switch {
@@ -280,6 +304,8 @@ func (h *assScript) event(value string, budget *int) (Cue, bool) {
 		return Cue{}, false
 	}
 	h.cue(&c, f, budget)
+	c.ASS.ReadOrder = h.events
+	h.events++
 	return c, true
 }
 
@@ -288,6 +314,7 @@ type assEvent struct {
 	style, text         string
 	layer               int
 	left, right, bottom int
+	raw                 ASSEvent
 }
 
 func (f *assEvent) set(name, v string) {
@@ -296,12 +323,20 @@ func (f *assEvent) set(name, v string) {
 		f.layer, _ = strconv.Atoi(strings.TrimSpace(v))
 	case "style":
 		f.style = strings.TrimLeft(strings.TrimSpace(v), "*")
+		f.raw.Style = strings.TrimSpace(v)
+	case "name", "actor":
+		f.raw.Name = strings.TrimSpace(v)
+	case "effect":
+		f.raw.Effect = strings.TrimSpace(v)
 	case "marginl":
 		f.left = margin(strings.TrimSpace(v))
+		f.raw.MarginL = number(v)
 	case "marginr":
 		f.right = margin(strings.TrimSpace(v))
+		f.raw.MarginR = number(v)
 	case "marginv":
 		f.bottom = margin(strings.TrimSpace(v))
+		f.raw.MarginV = number(v)
 	case "text":
 		f.text = v
 	}
@@ -325,6 +360,9 @@ func (h *assScript) cue(c *Cue, f assEvent, budget *int) {
 	base := h.lookup(f.style)
 	resX, resY := h.size()
 	c.Layer = f.layer
+	raw := f.raw
+	raw.Script, raw.Layer, raw.Text = h.shared, f.layer, strings.TrimRight(f.text, " \t\r\n")
+	c.ASS = &raw
 	c.Align = base.align
 	pick := func(event, style int, of float64) float64 {
 		if event != 0 {

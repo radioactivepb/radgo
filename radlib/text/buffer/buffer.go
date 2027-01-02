@@ -232,7 +232,7 @@ func New(text []byte) *Buffer {
 	return b
 }
 
-// NewString returns a buffer holding s.
+// NewString returns a buffer holding s, which it keeps as InsertString does.
 func NewString(s string) *Buffer {
 	if len(s) < sharedText {
 		return New([]byte(s))
@@ -262,7 +262,9 @@ func (b *Buffer) Insert(off int, text []byte) {
 }
 
 // InsertString inserts s at off. A long string, of a megabyte and more, isn't
-// copied, so it costs no memory beside the string itself.
+// copied, so it costs no memory beside the string itself. One that was made of
+// bytes with package unsafe must keep them as they are for as long as the
+// Buffer, or a Snapshot of it, is in use.
 func (b *Buffer) InsertString(off int, s string) {
 	b.editString(off, 0, s, kindType)
 }

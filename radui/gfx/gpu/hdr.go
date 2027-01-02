@@ -63,6 +63,7 @@ type hdr struct {
 	until time.Time   // when it does
 	due   atomic.Bool
 
+	full    bool           // there is no memory for the next
 	encoded device.Texture // the whole picture as the screen wants it, when wide
 	fresh   bool           // with nothing in it yet
 }
@@ -89,7 +90,7 @@ func (s *surface) hdrNext() (wide bool, headroom float64, change bool) {
 	wide = h.film && !h.refused && headroom > 1 && (h.wide || s.prepared())
 	var at time.Time
 	switch {
-	case h.wide && headroom == 0:
+	case h.wide && (headroom == 0 || h.full):
 		return false, headroom, true
 	case wide != h.wide:
 		at = h.changed.Add(hdrStay)
@@ -129,7 +130,10 @@ func (s *surface) hdrChange(size image.Point) {
 	if h.due.Swap(false) {
 		h.stopTimer()
 	}
-	h.asked = false // this is the frame, even if nothing is to change any more
+	h.asked = false                          // this is the frame, even if nothing is to change any more
+	if h.wide && s.newEncoded(size) != nil { // the window has become larger
+		h.refused, h.full = true, true
+	}
 	wide, headroom, change := s.hdrNext()
 	if !change {
 		return
@@ -143,6 +147,7 @@ func (s *surface) hdrChange(size image.Point) {
 		}
 	case !wide:
 		s.freeEncoded()
+		h.full = false
 	case headroom == h.light.Headroom:
 		h.look = min(2*h.look, hdrLookLongest)
 	}
@@ -174,8 +179,8 @@ func (s *surface) HDR() bool {
 
 var _ render.ChangingWindow = (*surface)(nil)
 
-// setLight has the canvas be one for the next frame, which has the size.
-func (s *surface) setLight(size image.Point) error {
+// setLight has the canvas be one for the next frame.
+func (s *surface) setLight() error {
 	h, was := &s.hdr, s.canvas.Format()
 	defer func() {
 		if s.canvas.Format() != was {
@@ -189,7 +194,7 @@ func (s *surface) setLight(size image.Point) error {
 	if err := s.canvas.SetLight(&l); err != nil {
 		h.refused = true // but the picture is a wide one, and can be all the same
 	}
-	return s.newEncoded(size)
+	return nil
 }
 
 // drawn notes what a frame that was shown has told. Film says that it drew

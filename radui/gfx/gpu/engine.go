@@ -304,7 +304,7 @@ func (s *surface) Begin(size image.Point, content image.Rectangle) (render.Canva
 	if content != s.content {
 		s.whole = false
 	}
-	if err := s.setLight(size); err != nil {
+	if err := s.setLight(); err != nil {
 		return nil, s.problem(err)
 	}
 	if err := s.canvas.Begin(); err != nil {

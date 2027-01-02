@@ -116,7 +116,21 @@ var soundTracks = map[string]func(d media.Demuxer, id int) (audio.Decoder, error
 	media.CodecAAC:  func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(aac.NewTrackReader(d, id, nil)) },
 	media.CodecAC3:  func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(ac3.NewTrackReader(d, id, nil)) },
 	media.CodecEAC3: func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(ac3.NewTrackReader(d, id, nil)) },
-	media.CodecPCM:  func(d media.Demuxer, id int) (audio.Decoder, error) { return decoder(wav.NewTrackReader(d, id, nil)) },
+	media.CodecPCM:  waveTrack,
+	// G.711 and ADPCM, by the names the containers give them.
+	"alaw":        waveTrack,
+	"ulaw":        waveTrack,
+	"ima4":        waveTrack,
+	"ms\x00\x02":  waveTrack,
+	"ms\x00\x11":  waveTrack,
+	"wave:0x0002": waveTrack,
+	"wave:0x0011": waveTrack,
+	"A_MS/ACM":    waveTrack,
+}
+
+// waveTrack opens a track of sound that media/wav reads.
+func waveTrack(d media.Demuxer, id int) (audio.Decoder, error) {
+	return decoder(wav.NewTrackReader(d, id, nil))
 }
 
 // mpegTrack opens a track of any layer of MPEG audio.

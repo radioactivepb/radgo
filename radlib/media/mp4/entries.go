@@ -196,6 +196,13 @@ func parseStsd(t *media.Track, p []byte) error {
 		t.CodecPrivate = find(cs, "dec3")
 	case "dtsc", "dtsh", "dtsl", "dtse", "dtsx":
 		t.Codec = media.CodecDTS
+	case "ms\x00\x02", "ms\x00\x11":
+		// ADPCM as WAVE files have it, with their fmt chunk in the wave box.
+		t.Codec = format
+		ws, _ := children(find(cs, "wave"))
+		if f := find(ws, format); len(f) >= 18 && len(f) <= 2048 {
+			t.CodecPrivate = append([]byte(nil), f...)
+		}
 	default:
 		t.Codec = format
 	}

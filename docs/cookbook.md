@@ -22,7 +22,7 @@ Building an app: [apps.md](apps.md). Missing a piece: [library-first.md](library
 | Toast, snackbar, in-app message | [widget](../radui/widget) | `Root.ShowToast`, `Toast` | [ExampleRoot_ShowToast](../radui/widget/example_test.go) |
 | Dialog, message box, confirm, alert, prompt | [widget](../radui/widget) | `NewDialog`, `Root.Confirm`, `Root.Alert`, `Root.Prompt` | [ExampleRoot_ShowDialogWindow](../radui/widget/dialogwindow_example_test.go) |
 | Background work, async, goroutine, progress, cancel, spinner | [widget](../radui/widget) | `Root.Go`, `Root.Post`, `NewTaskView` | [ExampleRoot_Go](../radui/widget/task_example_test.go) |
-| Markdown view, rich documents | [widget](../radui/widget) | `NewMarkdownView` | [ExampleNewMarkdownView](../radui/widget/example_test.go) |
+| Markdown view, rich documents, pinch to zoom the text (`Zoomable`) | [widget](../radui/widget) | `NewMarkdownView` | [ExampleNewMarkdownView](../radui/widget/example_test.go) |
 | Charts, graphs, plot, sparkline, gauge | [widget/chart](../radui/widget/chart) | `NewLineChart`, `NewBarChart`, `NewSeries` | [ExampleLineChart](../radui/widget/chart/example_test.go) |
 | Code editor with several cursors, column selection | [widget](../radui/widget) | `NewCodeEditor`, `CodeEditor.SelectAllMatches`, `CodeEditor.SelectColumns` | [ExampleCodeEditor_SelectAllMatches](../radui/widget/codecursors_example_test.go) |
 | Unsaved changes, saved mark, dirty flag | [widget](../radui/widget) | `CodeEditor.MarkSaved`, `CodeEditor.Modified`, `CodeEditor.WatchModified` | [ExampleCodeEditor_MarkSaved](../radui/widget/codemarks_example_test.go) |

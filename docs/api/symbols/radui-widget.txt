@@ -934,6 +934,7 @@ type DocView struct
 func (d *DocView) BlockAt(p gfx.Point) (b *Block, r gfx.Rect, ok bool)
 func (d *DocView) Blocks() []Block
 field DocView.Custom func(b *Block) Widget
+func (d *DocView) Event(e Event) bool
 embedded DocView.Flex Flex
 field DocView.Highlight func(code, lang string) []Span
 field DocView.LoadImage func(src any) image.Image
@@ -942,11 +943,14 @@ field DocView.OnLink func(target any)
 field DocView.OnTask func(item *Block, checked bool)
 func (d *DocView) Rebuild()
 func (d *DocView) SetBlocks(blocks []Block)
+func (d *DocView) SetZoom(z float64)  (experimental)
 func (d *DocView) SourceAt(p gfx.Point) (offset int, ok bool)
 func (d *DocView) SourceBlock(offset int) (*Block, gfx.Rect, bool)
 func (d *DocView) SourceRect(offset int) (gfx.Rect, bool)
 func (d *DocView) ThemeChanged()
 func (d *DocView) WidgetFor(b *Block) Widget
+func (d *DocView) Zoom() float64  (experimental)
+field DocView.Zoomable bool  (experimental)
 type DocumentController struct
 func (c *DocumentController) Actions() []*Action
 func (c *DocumentController) Close()

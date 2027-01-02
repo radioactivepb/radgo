@@ -879,13 +879,16 @@ Chosen: Grace
   - [func NewDocView(blocks ...Block) \*DocView](<#NewDocView>)
   - [func (d \*DocView) BlockAt(p gfx.Point) (b \*Block, r gfx.Rect, ok bool)](<#DocView.BlockAt>)
   - [func (d \*DocView) Blocks() []Block](<#DocView.Blocks>)
+  - [func (d \*DocView) Event(e Event) bool](<#DocView.Event>)
   - [func (d \*DocView) Rebuild()](<#DocView.Rebuild>)
   - [func (d \*DocView) SetBlocks(blocks []Block)](<#DocView.SetBlocks>)
+  - [func (d \*DocView) SetZoom(z float64)](<#DocView.SetZoom>)
   - [func (d \*DocView) SourceAt(p gfx.Point) (offset int, ok bool)](<#DocView.SourceAt>)
   - [func (d \*DocView) SourceBlock(offset int) (\*Block, gfx.Rect, bool)](<#DocView.SourceBlock>)
   - [func (d \*DocView) SourceRect(offset int) (gfx.Rect, bool)](<#DocView.SourceRect>)
   - [func (d \*DocView) ThemeChanged()](<#DocView.ThemeChanged>)
   - [func (d \*DocView) WidgetFor(b \*Block) Widget](<#DocView.WidgetFor>)
+  - [func (d \*DocView) Zoom() float64](<#DocView.Zoom>)
 - [type DocumentController](<#DocumentController>)
   - [func NewDocumentController(r \*Root, opt \*DocumentOptions) \*DocumentController](<#NewDocumentController>)
   - [func (c \*DocumentController) Actions() []\*Action](<#DocumentController.Actions>)
@@ -9404,6 +9407,12 @@ Make one with NewDocView; the zero DocView is not usable.
 ```go
 type DocView struct {
     Flex
+    // Zoomable lets the user make the text larger or smaller with a
+    // pinch (two fingers on a touchscreen or a touchpad); see SetZoom.
+    // In a ScrollView the point under the pinch stays where it is.
+    //
+    // Experimental: may change.
+    Zoomable bool
     // OnLink is called with a link span's target when it is clicked. When
     // the document comes from elsewhere, treat the target as untrusted:
     // check its scheme (http, https, mailto) before opening it.
@@ -9513,6 +9522,15 @@ func (d *DocView) Blocks() []Block
 
 Blocks returns the document.
 
+<a name="DocView.Event"></a>
+### func (\*DocView) Event
+
+```go
+func (d *DocView) Event(e Event) bool
+```
+
+Event zooms a Zoomable view with a pinch (Widget).
+
 <a name="DocView.Rebuild"></a>
 ### func (\*DocView) Rebuild
 
@@ -9530,6 +9548,17 @@ func (d *DocView) SetBlocks(blocks []Block)
 ```
 
 SetBlocks replaces the document. Top\-level blocks equal to ones shown before, apart from their Source range and Data, keep their widgets, so a live preview that is fed the whole document after every keystroke only lays out what changed (and keeps text selections and scroll position in unchanged parts). Blocks are compared at the start and end of the document; everything between the first and last change is built anew. Because of this reuse, a Custom hook must not keep the \*Block it is given: read it while building, or look blocks up again from Blocks. Passing the slice Blocks returned, changed in place, rebuilds everything.
+
+<a name="DocView.SetZoom"></a>
+### func (\*DocView) SetZoom
+
+```go
+func (d *DocView) SetZoom(z float64)
+```
+
+SetZoom makes the text z times as large as the theme's, from 0.5 to 4, and lays the document out again at that size, with the spacing that follows the text. Pictures, and spans with a Size of their own, keep theirs. In a ScrollView the reader keeps their place.
+
+Experimental: may change.
 
 <a name="DocView.SourceAt"></a>
 ### func (\*DocView) SourceAt
@@ -9575,6 +9604,17 @@ func (d *DocView) WidgetFor(b *Block) Widget
 ```
 
 WidgetFor returns the widget built for b (a pointer into Blocks), or nil.
+
+<a name="DocView.Zoom"></a>
+### func (\*DocView) Zoom
+
+```go
+func (d *DocView) Zoom() float64
+```
+
+Zoom returns how many times as large the view's text is as the theme's: 1 unless SetZoom or a pinch changed it.
+
+Experimental: may change.
 
 <a name="DocumentController"></a>
 ## type DocumentController

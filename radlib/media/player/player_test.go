@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -206,6 +207,28 @@ func TestSeek(t *testing.T) {
 }
 
 // A seek bar that is dragged asks for many places; only the last one counts.
+// Where a file leaves frames out, the one before is what a moment shows.
+func TestSeekBetweenFrames(t *testing.T) {
+	d := film{fps: 25, gop: 50, frames: 250, sound: 10000}.demuxer().(*filmReader)
+	d.packets = slices.DeleteFunc(d.packets, func(p media.Packet) bool { return p.Track == 1 && p.PTS >= 4800 && p.PTS < 5600 })
+	playWith(t, d, &numbers{depth: 2}, nil, func(r *rig) {
+		for _, c := range []struct{ at, want int }{{4760, 119}, {4800, 119}, {5040, 119}, {5599, 119}, {5600, 140}, {5610, 140}} {
+			r.Seek(time.Duration(c.at) * time.Millisecond)
+			time.Sleep(200 * time.Millisecond)
+			if f := r.watch(60, 100*time.Millisecond); len(f) != 1 || f[0].n != c.want {
+				t.Errorf("at %d ms it shows %v, want %d", c.at, f, c.want)
+			}
+		}
+		r.Seek(5040 * time.Millisecond)
+		time.Sleep(200 * time.Millisecond)
+		r.watch(60, 100*time.Millisecond)
+		r.Step()
+		if f := r.watch(60, 100*time.Millisecond); len(f) != 1 || f[0].n != 140 {
+			t.Errorf("a step on it shows %v, want 140", f)
+		}
+	})
+}
+
 func TestScrub(t *testing.T) {
 	play(t, film{fps: 25, gop: 50, frames: 1000, sound: 30000}, nil, func(r *rig) {
 		r.Play()

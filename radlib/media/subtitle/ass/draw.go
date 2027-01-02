@@ -413,6 +413,7 @@ type run struct {
 	effect effect
 	sweep  int32
 	left   int32 // the leftmost point
+	begun  bool  // a letter with a picture was added
 	f      filter
 	refs   []bitmapRef
 	x, y   int
@@ -504,6 +505,8 @@ func (l *layout) add(rn *run, g *glyph, off *sharedOffset, view image.Rectangle)
 	if g.effect == karaokeFill && l.r.walk(g.shape) {
 		rn.left = g.shape.o.minX(&m2, rn.left)
 	}
+	// A blank, such as a space, moves nothing.
+	off.set = rn.begun
 	m := m2
 	k := bitmapKey{of: g.shape}
 	pos, ok := k.quantize(&m, off)
@@ -518,6 +521,19 @@ func (l *layout) add(rn *run, g *glyph, off *sharedOffset, view image.Rectangle)
 			ref.pos2 = p
 			ref.edge = l.r.bitmap(k, p, view)
 		}
+	}
+	if ref.b == nil && ref.edge == nil {
+		return
+	}
+	rn.begun = true
+	// Letters that come near the eye can be thousands of pixels away. With
+	// those, the run's picture would be too large to make.
+	near := image.Rectangle{Min: view.Min.Sub(view.Size()), Max: view.Max.Add(view.Size())}
+	if ref.b != nil && !ref.b.bounds().Add(ref.pos).Overlaps(near) {
+		ref.b = nil
+	}
+	if ref.edge != nil && !ref.edge.bounds().Add(ref.pos2).Overlaps(near) {
+		ref.edge = nil
 	}
 	if ref.b == nil && ref.edge == nil {
 		return

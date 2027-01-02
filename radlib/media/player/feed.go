@@ -37,6 +37,10 @@ type feed struct {
 	texts []int
 	text  func(media.Packet)
 
+	// captions, if not nil, reads captions and teletext, which need every
+	// packet in order: only the feed that reads for the picture has it.
+	captions *capturing
+
 	io sync.Mutex // held while d is used; taken before mu
 
 	mu     sync.Mutex
@@ -52,6 +56,13 @@ type feed struct {
 	// apart is called, without a lock, when a lane is empty although the
 	// others hold hardBytes.
 	apart func(*lane)
+}
+
+// capturing is what a feed tells the reader of captions and teletext.
+type capturing struct {
+	decode func(media.Packet)
+	moved  func() // the feed goes on at another place
+	ended  func() // it has reached the end
 }
 
 // lane is the media.Demuxer and media.Seeker of one track.
@@ -148,6 +159,14 @@ func (f *feed) read() (media.Packet, error) {
 	p, err := f.d.ReadPacket()
 	if err == nil && slices.Contains(f.texts, p.Track) {
 		f.text(p)
+	}
+	if f.captions != nil {
+		switch err {
+		case nil:
+			f.captions.decode(p)
+		case io.EOF:
+			f.captions.ended()
+		}
 	}
 	return p, err
 }
@@ -263,6 +282,9 @@ func (f *feed) probe(g *goal) ([]media.Packet, error) {
 	}
 	if err := sk.Seek(g.l.track.ID, g.t); err != nil {
 		return nil, err
+	}
+	if f.captions != nil {
+		f.captions.moved()
 	}
 	g.known, g.start, g.key, g.pts = true, -1, -1, 0
 	var read []media.Packet

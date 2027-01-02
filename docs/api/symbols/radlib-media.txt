@@ -7,6 +7,8 @@ const CodecAC3 = "ac3"
 const CodecALAC = "alac"
 const CodecASS = "ass"
 const CodecAV1 = "av1"
+const CodecCEA608 = "eia_608"  (experimental)
+const CodecCEA708 = "eia_708"
 const CodecDTS = "dts"
 const CodecDVBSub = "dvb_subtitle"  (experimental)
 const CodecEAC3 = "eac3"
@@ -21,6 +23,7 @@ const CodecMPEG4 = "mpeg4"  (experimental)
 const CodecOpus = "opus"
 const CodecPCM = "pcm"
 const CodecPGS = "pgs"
+const CodecTeletext = "dvb_teletext"  (experimental)
 const CodecText = "text"
 const CodecTheora = "theora"
 const CodecVP8 = "vp8"
@@ -835,6 +838,10 @@ const ASS Format
 const Bottom Align
 const BottomLeft Align
 const BottomRight Align
+const CC1 CaptionChannel
+const CC2 CaptionChannel
+const CC3 CaptionChannel
+const CC4 CaptionChannel
 const Center Align
 const DefaultMaxBytes = 32 << 20
 const DefaultMaxCues = 1 << 19
@@ -850,14 +857,24 @@ const TopRight Align
 const WebVTT Format
 var ErrFormat = errors.New("subtitle: malformed subtitles")
 var ErrTooLarge = errs.Kind("subtitle: too large", media.ErrTooLarge)
+func CaptionService(n int) CaptionChannel
 func Find(fsys fs.FS, video string) ([]Sidecar, error)
+func NewCaptionDecoder(t media.Track) (*CaptionDecoder, error)
 func NewDecoder(t media.Track) (*Decoder, error)
 func NewPictureDecoder(t media.Track) (*PictureDecoder, error)
 func NewSUPReader(r io.Reader) *SUPReader
+func NewTeletextDecoder(t media.Track) (*TeletextDecoder, error)
 func OpenVobSub(idx io.Reader, sub io.ReaderAt) (*VobSub, error)
 func Parse(r io.Reader) (*Script, error)
 func ParseOptions(r io.Reader, opt *ReadOptions) (*Script, error)
 type Align uint8
+type CaptionChannel uint8
+func (c CaptionChannel) String() string
+type CaptionDecoder struct
+func (d *CaptionDecoder) Channels() []CaptionChannel
+func (d *CaptionDecoder) Decode(p media.Packet) ([]TextScreen, error)
+func (d *CaptionDecoder) Flush() []TextScreen
+func (d *CaptionDecoder) Reset()
 type Cue struct
 field Cue.Align Align
 field Cue.End time.Duration
@@ -933,6 +950,14 @@ field Style.Outline color.NRGBA
 field Style.Size float64
 field Style.Strike bool
 field Style.Underline bool
+type TeletextDecoder struct
+func (d *TeletextDecoder) Decode(p media.Packet) ([]TextScreen, error)
+func (d *TeletextDecoder) Page() int
+func (d *TeletextDecoder) Reset()
+type TextScreen struct
+field TextScreen.Channel CaptionChannel
+field TextScreen.Cues []Cue
+field TextScreen.Start time.Duration
 type VobSub struct
 func (v *VobSub) Screen(stream, i int) (Screen, error)
 field VobSub.Streams []VobSubStream

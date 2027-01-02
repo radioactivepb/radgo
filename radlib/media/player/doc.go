@@ -58,6 +58,11 @@
 // Blu-ray discs (PGS) and DVDs (VobSub), are what Pictures gives. A View draws
 // both. They can be in the file or in one beside it, which AddLoaded adds.
 //
+// Closed captions and teletext subtitles of television are text too. The
+// teletext and caption tracks of a file are among Tracks from the start.
+// Captions inside the pictures get a track, named CC1 or Service 1 and so on,
+// when they first say something, and Watch tells of it.
+//
 // A file or stream on a web server is opened by package media/player/remote.
 // What is read from anywhere else goes to Open, or to New as a demuxer.
 //

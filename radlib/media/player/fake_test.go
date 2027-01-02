@@ -192,7 +192,7 @@ type numbers struct {
 }
 
 func (d *numbers) open(t media.Track, _ *decode.Options) (frameDecoder, error) {
-	if t.Codec != "numbers" {
+	if t.Codec != "numbers" && t.Codec != media.CodecMPEG2 { // the latter with captions
 		return nil, decode.ErrUnsupported
 	}
 	d.mu.Lock()

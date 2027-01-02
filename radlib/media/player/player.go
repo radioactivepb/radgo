@@ -323,6 +323,11 @@ func (p *Player) start(d media.Demuxer) (*Player, error) {
 	p.video = p.choose(media.KindVideo, p.opt.Video)
 	p.audio = p.choose(media.KindAudio, p.opt.Audio)
 	p.feed = p.newFeed(d)
+	p.feed.captions = &capturing{
+		decode: func(pkt media.Packet) { p.captioned(p.texts.decode(pkt, byFeed)) },
+		moved:  func() { p.texts.restart(byFeed) },
+		ended:  func() { p.captioned(p.texts.flush(byFeed)) },
+	}
 	p.build(true)
 	if p.screen == nil && p.voice == nil {
 		p.feed.close()
@@ -372,7 +377,7 @@ func (p *Player) newFeed(d media.Demuxer) *feed {
 		f.ahead = p.opt.ReadAhead
 	}
 	for _, t := range p.tracks {
-		if t.Kind == media.KindSubtitle {
+		if t.Kind == media.KindSubtitle && !p.texts.isSource(t.ID) {
 			f.texts = append(f.texts, t.ID)
 		}
 	}
@@ -468,6 +473,7 @@ func (p *Player) build(first bool) {
 	var goals [2]*goal
 	const start = -time.Hour // before all packets
 	var vl, al *lane
+	p.texts.watch(video)
 	if video != nil {
 		dec, err := p.decoder(*video, decoding)
 		if err != nil {

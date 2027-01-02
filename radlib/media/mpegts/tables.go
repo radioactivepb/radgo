@@ -248,19 +248,23 @@ func describe(e entry) (streamKind, media.Track) {
 	case registration == "Opus":
 		return audio(kindOther, media.CodecOpus)
 	case has[0x59]:
-		if s := services(e.descriptors); len(s) > 0 {
+		if s := services(kindDVBSub, e.descriptors); len(s) > 0 {
 			t.Language, t.CodecPrivate = s[0].language, s[0].setup
 		}
 		t.Kind, t.Codec = media.KindSubtitle, media.CodecDVBSub
 		return kindDVBSub, t
 	case has[0x56]:
-		return other(media.KindSubtitle, "dvb_teletext")
+		if s := services(kindTeletext, e.descriptors); len(s) > 0 {
+			t.Language, t.CodecPrivate = s[0].language, s[0].setup
+		}
+		t.Kind, t.Codec = media.KindSubtitle, media.CodecTeletext
+		return kindTeletext, t
 	}
 	return other(media.KindData, fmt.Sprintf("mpegts:0x%02x", e.streamType))
 }
 
-// service is one subtitle service of a DVB subtitle stream, as its
-// descriptor has it.
+// service is one subtitle service of a DVB subtitle stream, or one subtitle
+// page of a teletext stream, as its descriptor has it.
 type service struct {
 	language string
 	setup    []byte // media.Track's CodecPrivate
@@ -269,15 +273,30 @@ type service struct {
 // maxServices bounds the services that one stream makes tracks of.
 const maxServices = 16
 
-// services reads the subtitling descriptors of a stream: for each service
-// its language, type, composition page and ancillary page.
-func services(descriptors []byte) (out []service) {
+// services reads the subtitling or teletext descriptors of a stream: for each
+// DVB service its language, type, composition page and ancillary page; for
+// each teletext page with subtitles its language, type and number.
+func services(kind streamKind, descriptors []byte) (out []service) {
+	tag, size := byte(0x59), 8
+	if kind == kindTeletext {
+		tag, size = 0x56, 5
+	}
 	for d := descriptors; len(d) >= 2 && 2+int(d[1]) <= len(d); d = d[2+int(d[1]):] {
-		if d[0] != 0x59 {
+		if d[0] != tag {
 			continue
 		}
-		for b := d[2 : 2+int(d[1])]; len(b) >= 8 && len(out) < maxServices; b = b[8:] {
-			s := service{setup: []byte{b[4], b[5], b[6], b[7], b[3]}}
+		for b := d[2 : 2+int(d[1])]; len(b) >= size && len(out) < maxServices; b = b[size:] {
+			var s service
+			if kind == kindDVBSub {
+				s.setup = []byte{b[4], b[5], b[6], b[7], b[3]}
+			} else {
+				// Types 2 and 5 are subtitles, the latter for the
+				// hard of hearing.
+				if t := b[3] >> 3; t != 2 && t != 5 {
+					continue
+				}
+				s.setup = []byte{b[3], b[4]}
+			}
 			if isLanguage(b[:3]) {
 				s.language = string(b[:3])
 			}
@@ -311,7 +330,7 @@ func (rd *Reader) addStreams(pr *program) {
 		}
 		s := &stream{pid: e.pid, idx: len(rd.tracks), kind: kind, cc: -1}
 		switch kind {
-		case kindDVBSub:
+		case kindDVBSub, kindTeletext:
 			s.ready = true
 		case kindAVC, kindHEVC:
 			s.annex = &annexb.Stream{HEVC: kind == kindHEVC}
@@ -325,8 +344,8 @@ func (rd *Reader) addStreams(pr *program) {
 		rd.tracks = append(rd.tracks, t)
 		// One stream can carry several services: each further one is a
 		// track of its own, and gets the stream's packets too.
-		if kind == kindDVBSub {
-			for i, other := range services(e.descriptors) {
+		if kind == kindDVBSub || kind == kindTeletext {
+			for i, other := range services(kind, e.descriptors) {
 				if i == 0 {
 					continue
 				}

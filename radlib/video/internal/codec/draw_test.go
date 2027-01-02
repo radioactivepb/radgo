@@ -73,16 +73,17 @@ func TestScaleRow(t *testing.T) {
 		round := uint(r.Intn(5))
 		need := (n - step + 1) * size
 		src := noise(r, (need+1)/2, 0, 1<<16-1)
+		odd := need & 1 // so that the last byte is the last one before the guard page
 		checkDraw(t, &kernelCase{
 			name: "ScaleRow",
 			bufs: [][]uint16{rows(16 * ((len(cols) + 7) / 8)), src},
-			asm:  func(b [][]uint16) { ScaleRow(asSums(b[0]), asBytes(b[1]), &p, round) },
+			asm:  func(b [][]uint16) { ScaleRow(asSums(b[0]), asBytes(b[1])[odd:], &p, round) },
 			gen: func(b [][]uint16) {
 				at := func(i int32) uint32 {
 					if words {
 						return uint32(b[1][int(i)*step])
 					}
-					return uint32(asBytes(b[1])[int(i)*step])
+					return uint32(asBytes(b[1])[odd+int(i)*step])
 				}
 				for x := range asSums(b[0]) {
 					c := cols[min(x, len(cols)-1)]

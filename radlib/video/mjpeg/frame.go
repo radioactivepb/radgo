@@ -80,7 +80,7 @@ func (d *Decoder) push(data []byte, tag int64) error {
 	j.frame = j.describe()
 	j.frame.Tag = tag
 	d.outputs = append(d.outputs, j)
-	threads := d.threads(j.frame.Width, j.frame.Height)
+	threads := d.threads(j.frame.Width, j.frame.Height*j.images[0].cost())
 	d.mu.Lock()
 	d.keep = threads + min(threads, 4) // those in work, and a few that are shown
 	d.mu.Unlock()
@@ -167,6 +167,15 @@ func (j *job) shape() (s shape) {
 		s.rows[i] = 8 * m.down * int(c.v) * j.fields
 	}
 	return s
+}
+
+// cost is how many times the memory of a picture decoding it takes: image/jpeg
+// keeps four bytes for each coefficient of a progressive one.
+func (m *jpegImage) cost() int {
+	if m.progressive {
+		return 5
+	}
+	return 1
 }
 
 // widen returns 2 if the samples of a plane are to be doubled.
@@ -295,6 +304,9 @@ func (j *job) decodeProgressive() error {
 		put(1, img.Cb, img.CStride)
 		put(2, img.Cr, img.CStride)
 	case *image.RGBA:
+		if !m.rgb() {
+			return unsupported("RGB with subsampling")
+		}
 		for y := range m.height {
 			for x := range m.width {
 				c := img.At(x, y).(color.RGBA)

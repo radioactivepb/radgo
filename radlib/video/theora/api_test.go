@@ -356,3 +356,76 @@ func TestPacketMemory(t *testing.T) {
 		t.Error("wrong frames after the packets were changed")
 	}
 }
+
+// A table with one code gives tokens without a bit of the packet, and past its
+// end the zeros can be codes too. Neither fills the lists of a large frame.
+func TestTokensForNothing(t *testing.T) {
+	const size = 64 // macroblocks each way
+	for _, c := range []struct {
+		name  string
+		codes int // tokens 9, which are coefficients of 1, or a table of this one alone
+	}{{"one code of no bits", 1}, {"codes of zeros", 2}} {
+		w := &bitWriter{data: []byte("\x80theora\x03\x02\x01"), n: 80}
+		w.bits(size, 16)
+		w.bits(size, 16)
+		w.bits(16*size, 24)
+		w.bits(16*size, 24)
+		for _, n := range []int{8, 8, 32, 32, 24, 24, 8, 24, 6, 5} {
+			w.bits(0, n)
+		}
+		w.bits(3, 2)
+		w.bits(0, 3)
+		d := Decoder{Threads: 1} // so that the packet is in the pool after Decode
+		if _, err := d.Push(w.data, 0); err != nil {
+			t.Fatal(err)
+		}
+		w = &bitWriter{data: []byte("\x82theora"), n: 56}
+		w.bits(0, 3) // no loop filter limits
+		for range 2 {
+			w.bits(0, 4)
+			for range 64 {
+				w.bits(1, 1)
+			}
+		}
+		w.bits(0, 9) // one matrix, of ones
+		for range 64 {
+			w.bits(1, 8)
+		}
+		w.bits(62, 6)
+		for i := 1; i < 6; i++ {
+			w.bits(0, 1)
+			if i > 2 {
+				w.bits(0, 1)
+			}
+		}
+		for range 80 {
+			if c.codes == 2 {
+				w.bits(0, 1)
+				w.bits(1, 1)
+				w.bits(9, 5)
+			}
+			w.bits(1, 1)
+			w.bits(9, 5)
+		}
+		if _, err := d.Push(w.data, 0); err != nil {
+			t.Fatal(err)
+		}
+		f := one(t, &d, make([]byte, 16))
+		if !f.Damaged {
+			t.Errorf("%s: not damaged", c.name)
+		}
+		blocks := 3 * 4 * size * size
+		if n := len(d.pools.packets[0].tokens); n == 0 || n > (maxFree+1)*blocks {
+			t.Errorf("%s: %d tokens for %d blocks", c.name, n, blocks)
+		}
+	}
+}
+
+func TestLargePacketIsNotKept(t *testing.T) {
+	var d Decoder
+	d.putPacket(&packet{tokens: make([]uint32, maxKept/4)})
+	d.putPacket(&packet{tokens: make([]uint32, maxKept/4+1)})
+	if a, b := d.pools.packets[0], d.pools.packets[1]; a.tokens == nil || b.tokens != nil {
+		t.Errorf("kept %d and %d tokens", len(a.tokens), len(b.tokens))
+	}
+}

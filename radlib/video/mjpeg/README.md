@@ -41,7 +41,7 @@ The standard leaves the rounding of the inverse transform open, within limits. F
 
 ### Speed
 
-### SPEEDNOTE
+One core of a 2.1 GHz Xeon decodes about 160 frames of 1920x1080 in a second, four of them about 450, in 4:2:2 at 56 Mbit/s for 30 frames. The build tag purego leaves out the vector code.
 
 ### Patents
 

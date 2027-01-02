@@ -50,6 +50,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget (Experimental): CodeEditor, TextArea and RichEditor have MarkSaved, Modified and WatchModified, and DocumentController.SetEditor follows them (#744).
 - widget: ImageCache loads the newest request first. New options (Experimental) bound the queue, set how many load at once, try again after temporary failures, rest failed sources and keep downloads on disk (#711).
 - examples/player: the graphics card draws the video, where the processor converted and scaled each picture (#736). widget/playerview, widget/videoview: the docs say what a window without a gpu renderer costs.
+- widget: typing over a selection in a CodeEditor is one undo step. The first undo left the first letter.
 - widget: a finger drags the scroll bar thumb of a Tree, TreeTable or ListOf.
 - a11y: on macOS VoiceOver says the prompt's row of a terminal that the focus comes to and then stops, also between two terminals of one window and after a palette closes (#700).
 - gfx/gpu: in Apple's App Sandbox the graphics driver runs in a helper too, if the app ships the program radui/gfx/gpu/gpuhelper (new, Experimental). On macOS the helper is reached without a registered name (#587).

@@ -129,6 +129,10 @@ type Strings struct {
 	SortedAscending  string // "sorted ascending"
 	SortedDescending string // "sorted descending"
 	Modified         string // "modified"
+	// NewTab is the name of a TabBar's "+" button.
+	//
+	// Experimental: new in 1.5.
+	NewTab string // "New tab"
 
 	// CommandPalette: its accessible name (when its Label is empty),
 	// the search field's placeholder and name, the result list's name,
@@ -164,6 +168,13 @@ type Strings struct {
 
 	// PickADate is a DatePicker's Placeholder as NewDatePicker sets it.
 	PickADate string // "Pick a date"
+
+	// The messages under a DateField: for text that is not a date, and
+	// for a day its calendar does not allow.
+	//
+	// Experimental: new in 1.5.
+	NotADate       string // "Not a date"
+	DateNotAllowed string // "This date cannot be chosen". Experimental.
 
 	// LoadingImage names the task an AsyncImage runs to load its
 	// picture (TaskOptions.Name), which a TaskView may show.
@@ -349,6 +360,7 @@ var englishStrings = Strings{
 	SortedAscending:           "sorted ascending",
 	SortedDescending:          "sorted descending",
 	Modified:                  "modified",
+	NewTab:                    "New tab",
 	CommandPalette:            "Command palette",
 	CommandPlaceholder:        "Type a command",
 	Command:                   "Command",
@@ -366,6 +378,8 @@ var englishStrings = Strings{
 	LoadingImage:              "Loading image",
 	Done:                      "Done",
 	PickADate:                 "Pick a date",
+	NotADate:                  "Not a date",
+	DateNotAllowed:            "This date cannot be chosen",
 	StatusOnline:              "Online",
 	StatusAway:                "Away",
 	StatusBusy:                "Busy",

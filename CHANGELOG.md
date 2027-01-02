@@ -40,6 +40,8 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 ### RadUI
 
 - widget (Experimental): Checkbox.SetState and State show a partly checked box. Dropdown.Placeholder shows while nothing is chosen. Drawing shows what a function paints.
+- widget (Experimental): Tabs.Side puts tabs at a side or at the bottom. DocTabs are document tabs with their pages, and TabBar.OnNew gives a + button. DateField takes a typed date. Card, upright sliders (Slider.Axis), ProgressBar.ShowPercent, Help under a form's field, and Desk with InnerWindow for windows inside a window.
+- widget (Experimental): Centered. Root.TweenRepeat, Repeat and RepeatForever repeat and reverse an animation.
 - widget/icon (Experimental): 31 new icons, such as Cut, Paste, Save and Print.
 - widget/videoview: without a graphics card a picture is drawn straight into the window.
 - widget/print: on Windows a printer name over 31 characters is cut into DEVMODE instead of left out.

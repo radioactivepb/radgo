@@ -72,7 +72,7 @@ import (
 // (1 MiB).
 const DefaultMaxSize = 1 << 20
 
-// Errors returned by [Lookup].
+// Errors returned by [Lookup] and [Find].
 var (
 	// ErrTooLarge is matched by the error for a file larger than the size
 	// limit.
@@ -99,10 +99,7 @@ type Options struct {
 	// Path is the file to read. Empty means the file named by the NETRC
 	// environment variable when it is set, otherwise .netrc in the user's
 	// home directory; on Windows only, _netrc there when .netrc does not
-	// exist.
-	//
-	// Experimental: a file named here that does not exist may become an error;
-	// now it reads as one without an entry.
+	// exist. A file named here has to exist; the default one need not.
 	Path string
 	// MaxSize is the largest file read, in bytes. Zero means
 	// DefaultMaxSize; negative means no limit.
@@ -111,8 +108,9 @@ type Options struct {
 
 // Lookup reads a .netrc file (see [Options.Path]) and returns the entry
 // for host, as [Find] does. ok is false when no entry applies. A file
-// that does not exist, or a missing home directory, is not an error; any
-// other read failure is. A file over the size limit returns an error
+// that does not exist is an error matching fs.ErrNotExist if
+// [Options.Path] names it, but not if it is the default one, and neither is a
+// missing home directory; any other read failure is. A file over the size limit returns an error
 // matching [ErrTooLarge].
 func Lookup(host string, opt *Options) (e Entry, ok bool, err error) {
 	var o Options
@@ -140,7 +138,7 @@ func Lookup(host string, opt *Options) (e Entry, ok bool, err error) {
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+		if o.Path == "" && errors.Is(err, os.ErrNotExist) {
 			return Entry{}, false, nil
 		}
 		return Entry{}, false, fmt.Errorf("netrc: %w", err)
@@ -157,7 +155,7 @@ func Lookup(host string, opt *Options) (e Entry, ok bool, err error) {
 	if max > 0 && int64(len(data)) > max {
 		return Entry{}, false, fmt.Errorf("%w: %s is over %d bytes", ErrTooLarge, path, max)
 	}
-	e, ok, err = find(data, host)
+	e, ok, err = Find(data, host)
 	if err != nil {
 		return Entry{}, false, fmt.Errorf("%w in %s", err, path)
 	}
@@ -168,20 +166,11 @@ func Lookup(host string, opt *Options) (e Entry, ok bool, err error) {
 // first "machine" entry whose name equals host, ASCII letters in either
 // case, or "default" entry, that gives a login or a password. An empty
 // host matches no machine entry. ok is false when no entry applies, and
-// when a quoted token that does not end comes first ([Lookup] reports
-// that as [ErrSyntax]). Text Find does not understand is skipped.
-//
-// Experimental: it may return an error, as a broken file now reads as one
-// with no entry.
-func Find(data []byte, host string) (e Entry, ok bool) {
-	e, ok, _ = find(data, host)
-	return e, ok
-}
-
-func find(data []byte, host string) (Entry, bool, error) {
+// when a quoted token that does not end comes first, which is an error
+// matching [ErrSyntax]. Text Find does not understand is skipped.
+func Find(data []byte, host string) (e Entry, ok bool, err error) {
 	s := scanner{src: data}
 	var (
-		e        Entry
 		applies  bool // the current entry is for host
 		complete bool // and it gives a login or a password
 	)

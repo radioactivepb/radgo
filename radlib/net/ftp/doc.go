@@ -32,7 +32,7 @@
 // *[ReplyError] with the reply code; network, TLS and context errors are
 // returned wrapped.
 //
-// List and NameList return the server's lines as they are. A download
+// ListLines and NameList return the server's lines as they are. A download
 // closed before its end is given up with ABOR, and the Conn goes on to the
 // next command whatever the server answers; ProFTPD over TLS 1.2 now and
 // then ends the session even so, and the Conn then reports it.

@@ -56,7 +56,7 @@ func Example() {
 	ev.AddText("SUMMARY", "Lunch")
 	cal.AddComponent(ev)
 	_, err = c.Put(ctx, cals[0].Path+"4f6c1c9e-1d1b-4a8e-9a49-0d2b8f6a7c11.ics", cal,
-		&webdav.Conditions{IfNoneMatch: true})
+		&webdav.Conditions{MustNotExist: true})
 	if errors.Is(err, webdav.ErrPreconditionFailed) {
 		fmt.Println("an event with this UID exists already")
 	}

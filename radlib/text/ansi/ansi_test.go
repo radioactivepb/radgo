@@ -295,8 +295,8 @@ func TestCut(t *testing.T) {
 		{"hello world", 0, []string{"hello world"}},
 	}
 	for _, tt := range tests {
-		if got := Cut(tt.s, tt.cells, Runes); !reflect.DeepEqual(got, tt.want) {
-			t.Errorf("Cut(%q, %d) = %q, want %q", tt.s, tt.cells, got, tt.want)
+		if got := Rows(tt.s, tt.cells, Runes); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("Rows(%q, %d) = %q, want %q", tt.s, tt.cells, got, tt.want)
 		}
 	}
 }

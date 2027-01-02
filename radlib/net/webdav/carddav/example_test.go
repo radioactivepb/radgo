@@ -47,6 +47,6 @@ func Example() {
 	card.AddText("FN", "Ann Example")
 	card.AddText("EMAIL", "ann@example.com")
 	_, err = c.Put(ctx, books[0].Path+"0c3e2a4e-7f43-4c0e-9d77-2d0c3a1f9b55.vcf", card,
-		&webdav.Conditions{IfNoneMatch: true})
+		&webdav.Conditions{MustNotExist: true})
 	fmt.Println(err)
 }

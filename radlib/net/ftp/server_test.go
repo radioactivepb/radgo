@@ -395,7 +395,7 @@ func TestListDashPath(t *testing.T) {
 	})
 	c := dial(t, addr, nil)
 	ctx := context.Background()
-	if l, err := c.List(ctx, "-d"); err != nil || len(l) != 1 {
+	if l, err := c.ListLines(ctx, "-d"); err != nil || len(l) != 1 {
 		t.Fatalf("List = %q %v", l, err)
 	}
 	if l, err := c.NameList(ctx, "-d"); err != nil || !slices.Equal(l, []string{"-d/f"}) {
@@ -413,10 +413,10 @@ func TestListHidden(t *testing.T) {
 	})
 	c := dial(t, addr, &Options{ListHidden: true})
 	ctx := context.Background()
-	if l, err := c.List(ctx, ""); err != nil || len(l) != 1 {
+	if l, err := c.ListLines(ctx, ""); err != nil || len(l) != 1 {
 		t.Fatalf("List = %q %v", l, err)
 	}
-	if l, err := c.List(ctx, "d"); err != nil || len(l) != 0 {
+	if l, err := c.ListLines(ctx, "d"); err != nil || len(l) != 0 {
 		t.Fatalf("List d = %q %v", l, err)
 	}
 	// refused with -a, so asked without

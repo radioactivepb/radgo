@@ -164,7 +164,7 @@ func checkWebDAV(ctx context.Context, url string, opt *webdav.Options) {
 	}()
 	file := dir + "radgo-davcheck.txt"
 	data := "radgo davcheck " + time.Now().Format(time.RFC3339) + "\n"
-	etag, err := c.Put(ctx, file, strings.NewReader(data), &webdav.PutOptions{ContentType: "text/plain", Cond: webdav.Conditions{IfNoneMatch: true}})
+	etag, err := c.Put(ctx, file, strings.NewReader(data), &webdav.PutOptions{ContentType: "text/plain", Cond: webdav.Conditions{MustNotExist: true}})
 	check("put "+file, err)
 	rc, res, err := c.Get(ctx, file)
 	if check("get", err) {
@@ -299,7 +299,7 @@ func checkCalDAV(ctx context.Context, target string, opt *webdav.Options) {
 	ev.AddText("SUMMARY", title)
 	vc.AddComponent(ev)
 	path := cal.Path + uid + ".ics"
-	_, err = c.Put(ctx, path, vc, &webdav.Conditions{IfNoneMatch: true})
+	_, err = c.Put(ctx, path, vc, &webdav.Conditions{MustNotExist: true})
 	if !check("add event "+strconv.Quote(title)+" in an hour", err) {
 		return
 	}
@@ -372,7 +372,7 @@ func checkCardDAV(ctx context.Context, target string, opt *webdav.Options) {
 	card.Add(&vcard.Property{Name: "N", Value: "davcheck;radgo;;;"})
 	card.AddText("NOTE", "Test contact made by radgo davcheck "+time.Now().Format(time.RFC3339)+"; it deletes it.")
 	path := book.Path + uid + ".vcf"
-	_, err = c.Put(ctx, path, card, &webdav.Conditions{IfNoneMatch: true})
+	_, err = c.Put(ctx, path, card, &webdav.Conditions{MustNotExist: true})
 	if !check(`add contact "radgo davcheck"`, err) {
 		return
 	}

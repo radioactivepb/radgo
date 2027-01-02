@@ -148,3 +148,16 @@ func FuzzApply(f *testing.F) {
 		}
 	})
 }
+
+// A lone carriage return in a section line made a patch that could not be
+// written (found by FuzzDiffApply).
+func TestSectionWithCarriageReturn(t *testing.T) {
+	fp, err := Unified("a/x", "b/x", []byte("q\rx\n"), []byte("q\rx\n\r"), &UnifiedOptions{Git: true, NoContext: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := Parse([]byte(fp.String()), nil)
+	if err != nil || len(p.Files) != 1 || p.Files[0].Hunks[0].Section != "q" {
+		t.Fatalf("%q: %v", fp.String(), err)
+	}
+}

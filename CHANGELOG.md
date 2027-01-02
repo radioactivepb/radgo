@@ -35,6 +35,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - media/wav: reads IMA, Microsoft and QuickTime ADPCM, also for the tracks of AIFF, CAF, MOV, AVI and Matroska files. media/mp4 reads Microsoft ADPCM in packets of one byte right.
 - media/ogg reads and times Speex streams. media/player plays WavPack, Speex, ADPCM and G.711.
 - media/dash (new, Experimental): plays MPEG-DASH streams, static and live, in MP4 and WebM, and changes the picture's size by the measured speed.
+- media/player (Experimental): captions stay after a seek back in a long film. A seek to where a file leaves pictures out shows the one before. media/avi: sound keeps its place to the sample after a seek. media/flv: mu-law is named "ulaw", as elsewhere, and plays.
 - media/player: what it reads ahead stays under 48 MB also for hostile files with millions of empty packets.
 - media/player/remote (Experimental): plays .mpd addresses, with WebVTT subtitles for films, see Options.DASH.
 - media/subtitle (Experimental): reads CEA-608 and CEA-708 closed captions and teletext subtitles, Arabic too. media/mpegts lists teletext subtitle pages as tracks, and media/player shows both.

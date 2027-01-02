@@ -87,6 +87,16 @@ func (j *Job) Done(p *Progress, n int) {
 	j.mu.Unlock()
 }
 
+// Raise is Done unless p is further than n already.
+func (j *Job) Raise(p *Progress, n int) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if int(p.n.Load()) < n {
+		p.n.Store(int32(n))
+		j.cond.Broadcast()
+	}
+}
+
 // Count says that p is one further. Unlike Done, several goroutines may do so
 // for the same p.
 func (j *Job) Count(p *Progress) {

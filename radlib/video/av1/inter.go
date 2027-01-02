@@ -124,17 +124,27 @@ func (t *tileState) roundingVariables(isCompound bool) {
 // reference (intraFrame is the current frame, for intrabc).
 type refDims struct {
 	upscaledWidth, frameWidth, frameHeight int
-	xScale, yScale                         int // of its size to that of the frame, with refScaleShift bits
-	pic                                    *picture
+	xScale, yScale                         int      // of its size to that of the frame, with refScaleShift bits
+	frame                                  *decoded // nil for this one
+}
+
+// refPlane returns a plane of the reference frame, when it is final down to row y
+// or its end.
+func (t *tileState) refPlane(rd *refDims, plane, y int) *planeBuf {
+	if rd.frame == nil {
+		return &t.frame.planes[plane]
+	}
+	_, subY := t.planeSub(plane)
+	return &rd.frame.waitRow(y, subY).planes[plane]
 }
 
 func (t *tileState) refDims(refFrame int) refDims {
 	if refFrame < lastFrame {
 		h := t.fh
-		return refDims{h.upscaledWidth, h.frameWidth, h.frameHeight, refScale(h.upscaledWidth, h.frameWidth), 1 << refScaleShift, t.frame}
+		return refDims{h.upscaledWidth, h.frameWidth, h.frameHeight, refScale(h.upscaledWidth, h.frameWidth), 1 << refScaleShift, nil}
 	}
 	r := &t.refs[refFrame]
-	return refDims{r.upscaledWidth, r.frameWidth, r.frameHeight, r.xScale, r.yScale, r.pic}
+	return refDims{r.upscaledWidth, r.frameWidth, r.frameHeight, r.xScale, r.yScale, r.frame}
 }
 
 // refScale is how large a reference is to the frame.

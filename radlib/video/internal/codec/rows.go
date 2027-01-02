@@ -24,14 +24,16 @@ func (r *RowSteps) Reset(rows, parts int) {
 	r.done, r.next = 0, 0
 }
 
-// Finish says that a part of a row is finished in the first step.
-func (r *RowSteps) Finish(row int) {
+// Finish says that a part of a row is finished in the first step, and returns
+// how many rows are, from the first one on.
+func (r *RowSteps) Finish(row int) int {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.parts[row]--
 	for r.done < len(r.parts) && r.parts[r.done] == 0 {
 		r.done++
 	}
-	r.mu.Unlock()
+	return r.done
 }
 
 // Next returns the next row for the second step, if the first is finished for

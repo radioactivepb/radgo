@@ -26,12 +26,9 @@ type readState struct {
 	segmentIDs []uint8
 }
 
-// errNotRead stops reading a frame because of one that it needs.
-var errNotRead = invalid("a reference frame could not be decoded")
-
 func (r *readState) wait(p *codec.Progress, n int) {
 	if r == nil || !r.job.Reached(p, n) {
-		panic(decodeError{errNotRead})
+		panic(decodeError{errReference})
 	}
 }
 
@@ -173,7 +170,6 @@ func (t *frameState) decodeTiles(tiles []tileData, wait bool) {
 // decodeAlone decodes the frame on the goroutine it is called from.
 func (t *frameState) decodeAlone(tiles []tileData) {
 	d := t.d
-	t.waitReferences()
 	t.startReading()
 	first, second := d.getTile(t), d.getTile(t)
 	for i := range tiles {

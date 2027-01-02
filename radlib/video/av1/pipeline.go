@@ -4,7 +4,8 @@ import "git.radon.win/radon/radgo/radlib/video/internal/codec"
 
 // With more than one thread, several frames are in work at once, in both steps.
 // Reading needs only what the first step gives of the frames before, see
-// readState. The second step waits for the pictures it refers to.
+// readState. The second step waits for the rows of the pictures
+// that it refers to, see waitRow.
 
 // maxWork is the number of frames and outputs in work at once.
 const maxWork = 6
@@ -26,7 +27,6 @@ type reference struct {
 	xScale, yScale                         int  // see refDims
 	usable                                 bool // by blocks
 	frame                                  *decoded
-	pic                                    *picture // of frame, once it is decoded
 }
 
 // findReferences sets the reference frames of the new frame t.
@@ -52,38 +52,36 @@ func (d *Decoder) findReferences(t *frameState) {
 	}
 }
 
-// waitReferences waits until the reference frames are decoded.
-func (t *frameState) waitReferences() {
-	for i := range t.refs {
-		r := &t.refs[i]
-		if r.frame == nil || r.pic != nil {
-			continue
-		}
-		if r.pic = r.frame.wait(); r.pic == nil {
-			t.d.failf("a reference frame could not be decoded")
-		}
+// waitRow waits until a plane of the frame is final down to row y, or to its
+// end, and returns the picture.
+func (f *decoded) waitRow(y, subY int) *picture {
+	// A band ends 8 luma rows before a multiple of 64.
+	bands := min(((y+1)<<subY+7)>>6+1, f.lastBand)
+	if !f.job.Reached(&f.bands, bands) {
+		panic(decodeError{errReference})
 	}
+	return f.pic
 }
 
-// finish runs the filters over the rebuilt frame.
+var errReference = invalid("a reference frame could not be decoded")
+
+// finish does what is left when all bands are filtered.
 func (t *frameState) finish() {
-	t.filterFrame()
-	t.result.pic = t.frame
-	t.frame = nil
+	if t.fh.useSuperres {
+		t.superres()
+		t.result.pic = t.frame
+		t.job.Raise(&t.result.bands, t.filters.bands)
+	}
 }
 
 // end gives the memory of t back. Its result is decoded, or has failed.
 func (t *frameState) end() {
 	d, result := t.d, t.result
-	if t.frame != nil {
+	if result.pic != t.frame {
 		d.recycle(t.frame)
-		t.frame = nil
 	}
-	if result.pic == nil {
-		if result.err = t.job.Failure(); result.err == nil {
-			result.err = codec.ErrStopped
-		}
-	}
+	t.frame = nil
+	result.err = t.job.Failure()
 	for i := range t.refs {
 		if f := t.refs[i].frame; f != nil {
 			d.release(f)
@@ -103,6 +101,7 @@ func (d *Decoder) dropFrame() {
 		return
 	}
 	d.cur, d.tiles = nil, nil
+	t.job.Stop(codec.ErrStopped)
 	t.end()
 }
 

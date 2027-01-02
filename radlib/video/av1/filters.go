@@ -22,69 +22,112 @@ func (l *savedLines) init(p, width, bands int) {
 // row is row i of the four at the end of band n.
 func (l *savedLines) row(p, n, i int) []uint16 { return l.pix[p][(4*n+i)*l.width[p]:][:l.width[p]] }
 
-// filterFrame runs the in-loop filters over the rebuilt frame (steps 2-5 of the
-// decode frame wrapup process).
-func (t *frameState) filterFrame() {
-	d, h := t.d, t.fh
+// frameFilters is what the in-loop filters of a frame need. A band is filtered
+// soon after it is rebuilt, as long as it is in the caches, but not before intra
+// prediction has used the samples at its end for what comes after it.
+type frameFilters struct {
+	bands       int
+	steps       codec.RowSteps
+	final       codec.RowSteps // for the bands that are through all filters
+	used        bool           // any of the filters
+	cdef        bool
+	passes      [3][2]*edgePass
+	lines       savedLines
+	progress    []codec.Progress // of the horizontal edges by band, in filterCols
+	progressEnd int              // what it reaches when the lines are saved too
+}
+
+// filterCols is how many columns of 4x4 luma blocks are filtered from the top
+// down at once.
+const filterCols = 32
+
+// prepareFilters sets t.filters for the new frame.
+func (t *frameState) prepareFilters() {
+	h, f := t.fh, &t.filters
+	// The last band begins 8 rows before the end of the last 64.
+	f.bands = (t.miRows*4 + 8 + 63) / 64
+	f.steps.Reset(f.bands, h.tileCols)
+	f.final.Reset(f.bands, 1)
+	if units := (t.miRows + 15) / 16; units < f.bands {
+		for range h.tileCols {
+			f.steps.Finish(units) // there is nothing of it to rebuild
+		}
+	}
 	deblock := h.loopFilterLevel[0] != 0 || h.loopFilterLevel[1] != 0
-	cdef := t.seq.enableCdef && !h.codedLossless && !h.allowIntrabc && t.cdefUsed()
-	if !deblock && !cdef && !h.usesLr && !h.useSuperres {
+	f.cdef = t.seq.enableCdef && !h.codedLossless && !h.allowIntrabc && t.cdefUsed()
+	f.used = deblock || f.cdef || h.usesLr || h.useSuperres
+	f.passes = [3][2]*edgePass{}
+	if !f.used {
 		return
 	}
-	bands := (t.miRows*4 + 8 + 63) / 64
-	lines := &t.lines
 	for p := range t.numPlanes {
 		subX, _ := t.planeSub(p)
-		lines.init(p, t.miCols*miSize>>subX, bands)
+		f.lines.init(p, t.miCols*miSize>>subX, f.bands)
 	}
-	var passes [3][2]*edgePass
 	if deblock {
-		f := t.newEdgeFilter()
+		e := t.newEdgeFilter()
 		for p := range t.numPlanes {
 			if p == 0 || h.loopFilterLevel[1+p] != 0 {
-				passes[p] = [2]*edgePass{f.pass(p, 0), f.pass(p, 1)}
+				f.passes[p] = [2]*edgePass{e.pass(p, 0), e.pass(p, 1)}
 			}
 		}
 	}
-	const cols = 32 // luma 4x4 blocks that are filtered from the top down at once
-	parts := (t.miCols + cols - 1) / cols
-	progress := make([]codec.Progress, bands)
-	job := codec.NewJob()
-	d.parallel(t.threads, bands, func(n int, s *filterScratch) {
-		job.Run(func() {
-			for p := range passes {
-				if e := passes[p][0]; e != nil {
-					e.left(16*n>>e.subY, 16*(n+1)>>e.subY, s)
-				}
-			}
-			for i := range parts {
-				if n > 0 {
-					job.Wait(&progress[n-1], i+1)
-				}
-				for p := range passes {
-					if e := passes[p][1]; e != nil {
-						e.above(16*n>>e.subY, 16*(n+1)>>e.subY, i*cols>>e.subX, (i+1)*cols>>e.subX, s)
-					}
-				}
-				if i < parts-1 {
-					job.Done(&progress[n], i+1)
-				}
-			}
-			t.saveLines(n)
-			job.Done(&progress[n], parts)
-			if cdef {
-				t.cdefBand(t.frame, lines, n, s)
-			}
-			if h.usesLr && !h.useSuperres {
-				t.restoreBands(lines, n, s)
-			}
-		})
-	})
-	if failure := job.Failure(); failure != nil {
-		panic(failure)
+	f.progressEnd = (t.miCols + filterCols - 1) / filterCols
+	f.progress = make([]codec.Progress, f.bands)
+}
+
+// rebuilt is called when a tile's part of a row of superblocks is rebuilt. It
+// filters the bands that can be filtered now.
+func (t *frameState) rebuilt(miRow int) {
+	f := &t.filters
+	for r := miRow; r < min(miRow+t.sbSize4(), t.miRows); r += 16 {
+		f.steps.Finish(r / 16)
 	}
-	if h.useSuperres {
-		t.superres(bands)
+	for {
+		n, ok := f.steps.Next(1)
+		if !ok {
+			return
+		}
+		if f.used {
+			s := t.d.getScratch()
+			t.filterBand(n, s)
+			t.d.putScratch(s)
+		}
+		if final := f.final.Finish(n); !t.fh.useSuperres {
+			t.job.Raise(&t.result.bands, final)
+		}
+	}
+}
+
+// filterBand runs the in-loop filters over a band (steps 2 to 5 of the decode
+// frame wrapup process), but for superres and what comes after that.
+func (t *frameState) filterBand(n int, s *filterScratch) {
+	f, job := &t.filters, t.job
+	for p := range f.passes {
+		if e := f.passes[p][0]; e != nil {
+			e.left(16*n>>e.subY, 16*(n+1)>>e.subY, s)
+		}
+	}
+	for i := range f.progressEnd {
+		if n > 0 {
+			job.Wait(&f.progress[n-1], i+1)
+		}
+		for p := range f.passes {
+			if e := f.passes[p][1]; e != nil {
+				e.above(16*n>>e.subY, 16*(n+1)>>e.subY, i*filterCols>>e.subX, (i+1)*filterCols>>e.subX, s)
+			}
+		}
+		if i < f.progressEnd-1 {
+			job.Done(&f.progress[n], i+1)
+		}
+	}
+	t.saveLines(n)
+	job.Done(&f.progress[n], f.progressEnd)
+	if f.cdef {
+		t.cdefBand(t.frame, &f.lines, n, s)
+	}
+	if t.fh.usesLr && !t.fh.useSuperres {
+		t.restoreBands(&f.lines, n, s)
 	}
 }
 
@@ -104,7 +147,7 @@ func (t *frameState) saveLines(n int) {
 		first := (64*n+56)>>subY - 2
 		for i := range 4 {
 			if y := first + i; y < t.miRows*miSize>>subY {
-				copy(t.lines.row(p, n, i), pb.pix[y*pb.stride:])
+				copy(t.filters.lines.row(p, n, i), pb.pix[y*pb.stride:])
 			}
 		}
 	}
@@ -112,8 +155,8 @@ func (t *frameState) saveLines(n int) {
 
 // superres makes the frame as wide as it is shown, and runs the filter that
 // comes after that.
-func (t *frameState) superres(bands int) {
-	d, h := t.d, t.fh
+func (t *frameState) superres() {
+	d, h, bands := t.d, t.fh, t.filters.bands
 	narrow := t.frame
 	t.frame = d.newPicture(t.seq, h.upscaledWidth, h.frameHeight, (h.upscaledWidth+127)&^127, (t.miRows*4+127)&^127)
 	var lines savedLines
@@ -126,7 +169,7 @@ func (t *frameState) superres(bands int) {
 		if h.usesLr {
 			lines.init(p, u.out, bands)
 			for i := range 4 * bands {
-				u.row(lines.row(p, 0, i), t.lines.row(p, 0, i))
+				u.row(lines.row(p, 0, i), t.filters.lines.row(p, 0, i))
 			}
 		}
 	}

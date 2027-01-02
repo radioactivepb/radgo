@@ -31,8 +31,8 @@ type frameState struct {
 	numPlanes      int
 	bitDepth       int
 
-	frame *picture // CurrFrame
-	lines savedLines
+	frame   *picture // CurrFrame
+	filters frameFilters
 
 	// Per mode-info (4x4) arrays, indexed row*miCols+col.
 	miSizes        []uint8
@@ -173,7 +173,7 @@ func (d *Decoder) startFrame() {
 	t.d, t.seq, t.hdr, t.fh = d, s, *h, &t.hdr
 	t.threads = d.threads()
 	t.job, t.queue = codec.NewJob(), nil
-	t.result = &decoded{done: make(chan struct{}), users: 1}
+	t.result = &decoded{done: make(chan struct{}), users: 1, job: t.job}
 	d.findReferences(t)
 	t.miRows, t.miCols = h.miRows, h.miCols
 	t.subX, t.subY = s.SubsamplingX, s.SubsamplingY
@@ -235,6 +235,11 @@ func (d *Decoder) startFrame() {
 	padW := (t.miCols*4 + 127) &^ 127
 	padH := (t.miRows*4 + 127) &^ 127
 	t.frame = d.newPicture(s, h.frameWidth, h.frameHeight, padW, padH)
+	if !h.useSuperres {
+		t.result.pic = t.frame
+	}
+	t.prepareFilters()
+	t.result.lastBand = t.filters.bands
 }
 
 func countUnitsInFrame(unitSize, frameSize int) int {

@@ -40,7 +40,7 @@ func filterIndex(filt, n int) int {
 // compound block, intermediate values minus prepBias.
 func (t *tileState) blockInterPrediction(plane int, rd refDims, x, y, xStep, yStep, w, h, candRow, candCol int, dst []uint16, ds int, compound bool) {
 	p := t.pred
-	ref := &rd.pic.planes[plane]
+	ref := t.refPlane(&rd, plane, y>>scaleSubpelBits+((h-1)*yStep+1<<scaleSubpelBits-1)>>scaleSubpelBits+5)
 	subX, subY := t.planeSub(plane)
 	lastX := ((rd.upscaledWidth + subX) >> subX) - 1
 	lastY := ((rd.frameHeight + subY) >> subY) - 1
@@ -180,7 +180,7 @@ var warpFilters = func() (t [codec.WarpFilterCount][8]int16) {
 // never warped.
 func (t *tileState) blockWarp(params *[6]int, rd refDims, plane, x, y, w, h int, dst []uint16, ds int, compound bool) {
 	p := t.pred
-	ref := &rd.pic.planes[plane]
+	ref := t.refPlane(&rd, plane, 0)
 	subX, subY := t.planeSub(plane)
 	lastX := min(((rd.upscaledWidth+subX)>>subX)-1, ref.stride-1)
 	lastY := min(((rd.frameHeight+subY)>>subY)-1, len(ref.pix)/ref.stride-1)
@@ -210,6 +210,7 @@ func (t *tileState) blockWarp(params *[6]int, rd refDims, plane, x, y, w, h int,
 			sx4 := int(x4 & (1<<warpedmodelPrecBits - 1))
 			iy4 := int(y4 >> warpedmodelPrecBits)
 			sy4 := int(y4 & (1<<warpedmodelPrecBits - 1))
+			t.refPlane(&rd, plane, iy4+7)
 			src, ss := ref.pix, ref.stride
 			if ix4 >= 7 && iy4 >= 7 && ix4+8 <= lastX && iy4+7 <= lastY {
 				src = src[(iy4-7)*ss+ix4-7:]

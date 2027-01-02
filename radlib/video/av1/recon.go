@@ -34,6 +34,7 @@ func (t *tileState) rebuildRow(r *sbRow) {
 		}
 		job.Done(r.progress, i+1)
 	}
+	t.rebuilt(r.miRow)
 }
 
 // threads is the number of goroutines to decode the current frame with.
@@ -53,7 +54,6 @@ func (d *Decoder) threads() int {
 // after it. It has its own goroutine, while this frame and the next are read.
 func (t *frameState) rebuildFrame() {
 	d, job := t.d, t.job
-	job.Run(t.waitReferences)
 	var workers sync.WaitGroup
 	for i := 0; i < t.threads; i++ {
 		workers.Add(1)

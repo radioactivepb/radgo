@@ -376,7 +376,7 @@ ReadPacket returns the next data packet. Header packets are not returned; they a
 func (rd *Reader) Seek(track int, t time.Duration) error
 ```
 
-Seek positions the reader so that the next packet of the given track (0 means the first audio or video track) is the first one that ends after t minus the track's seek pre\-roll. Times are presentation times: for Opus, pre\-skip is added. A t less than 0 reaches packets from before the start, which a cut file can have. Other tracks resume at their next page.
+Seek positions the reader so that the next packet of the given track (0 means the first audio or video track) is the first one that ends after t minus the track's seek pre\-roll. Times are presentation times: for Opus, pre\-skip is added. For Theora it is the last key frame at or before t, or one a page further back. A t less than 0 reaches packets from before the start, which a cut file can have. Other tracks resume at their next page.
 
 In a chained file whose groups use the same serial number, Seek and the durations stay in the track's group. A group that was not read yet is looked for with a few short reads, which can miss it when its page sizes differ much from those before it.
 

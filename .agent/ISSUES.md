@@ -29,11 +29,9 @@ before acting.
   #564; radui #322, #324, #326.
 - Noted, not filed: the debouncer reports a temp-file save to a new path as
   Write (documented); radlib #569 turns a swap via a temp name into two
-  Creates; Unity backend with two Entries and one DesktopID; the Windows
-  launcher does not re-send on TaskbarButtonCreated; Windows printer names of
-  32 or more characters leave DEVMODE empty; media/tags does not update
-  saio/iloc and Ogg Skeleton offsets when data moves; on Windows sys/proc may
-  send CTRL_BREAK to a reused PID. Also DocView pinch and X11 touch.
+  Creates; Unity backend with two Entries and one DesktopID; media/tags does
+  not update saio/iloc and Ogg Skeleton offsets when data moves. Also DocView
+  pinch and X11 touch.
 - The bench job no longer pushes to `bench-data` (#791).
 - Some review reports may exist only in the old project folder, not under
   `archive/reviews/`.

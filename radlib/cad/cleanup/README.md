@@ -12,7 +12,7 @@ Use it between a reader of untidy vector data (a PDF or plotter file importer) a
 
 ### Pieces, units and tolerances
 
-The unit of work is a [Piece](<#Piece>): a line, circular arc or cubic Bézier with a [drawing.Style]. Points are [drawing.Point] values in drawing units, in a y\-up coordinate system (as in PDF and DXF), so a positive [Piece.Sweep] is counter\-clockwise. Angles are in radians. Every tolerance (tol, eps, absTol, [ArcOptions.Tolerance]) is a distance in drawing units; deviations given in percent are percent of a radius.
+The unit of work is a [Piece](<#Piece>): a line, circular arc or cubic Bézier with a [drawing.Style]. Points are [drawing.Point] values in drawing units, in a y\-up coordinate system (as in PDF and DXF), so a positive [Piece.Sweep](<#Piece>) is counter\-clockwise. Angles are in radians. Every tolerance (tol, eps, absTol, [ArcOptions.Tolerance](<#ArcOptions>)) is a distance in drawing units; deviations given in percent are percent of a radius.
 
 ### Quick start
 
@@ -43,7 +43,7 @@ No function modifies its input slices, and results are new slices that the calle
 
 The same input gives the same output within one build of the program; amd64 and arm64 builds may differ in the last bits of a float result (fused multiply\-add).
 
-Work is linear in the input apart from documented bounds: [ArcOptions.MaxArcSegments] for arc growth (quadratic when it is negative, which means no limit), [DefaultMaxUnionEdges](<#DefaultMaxUnionEdges>) for [UnionRings](<#UnionRings>), at most 64 ends looked at per point (within about 4·tol) in [Join](<#Join>), and the grid and run limits of [MergeNearCollinear](<#MergeNearCollinear>).
+Work is linear in the input apart from documented bounds: [ArcOptions.MaxArcSegments](<#ArcOptions>) for arc growth (quadratic when it is negative, which means no limit), [DefaultMaxUnionEdges](<#DefaultMaxUnionEdges>) for [UnionRings](<#UnionRings>), at most 64 ends looked at per point (within about 4·tol) in [Join](<#Join>), and the grid and run limits of [MergeNearCollinear](<#MergeNearCollinear>).
 
 ### Status
 
@@ -124,7 +124,7 @@ closed: false
 
 ## Constants
 
-<a name="DefaultMaxArcSegments"></a>DefaultMaxArcSegments is the default for [ArcOptions.MaxArcSegments]. Growing an arc re\-checks every vertex it spans, so this bounds the work per vertex.
+<a name="DefaultMaxArcSegments"></a>DefaultMaxArcSegments is the default for [ArcOptions.MaxArcSegments](<#ArcOptions>). Growing an arc re\-checks every vertex it spans, so this bounds the work per vertex.
 
 ```go
 const DefaultMaxArcSegments = 128
@@ -136,7 +136,7 @@ const DefaultMaxArcSegments = 128
 const DefaultMaxUnionEdges = 4000
 ```
 
-<a name="DefaultNearAngle"></a>DefaultNearAngle is the largest difference in direction, in radians (2°), between two pieces that [MergeNearCollinear](<#MergeNearCollinear>) merges when [NearCollinearOptions.Angle] is zero.
+<a name="DefaultNearAngle"></a>DefaultNearAngle is the largest difference in direction, in radians (2°), between two pieces that [MergeNearCollinear](<#MergeNearCollinear>) merges when [NearCollinearOptions.Angle](<#NearCollinearOptions>) is zero.
 
 ```go
 const DefaultNearAngle = 2 * math.Pi / 180

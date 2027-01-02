@@ -208,7 +208,7 @@ var (
 ```
 
 <a name="WatchDevices"></a>
-## func [WatchDevices](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/sound.go#L113>)
+## func WatchDevices
 
 ```go
 func WatchDevices(ctx context.Context, onChange func([]Device)) error
@@ -217,7 +217,7 @@ func WatchDevices(ctx context.Context, onChange func([]Device)) error
 WatchDevices calls onChange with the list of devices at once and again after every change of the list or of the default device. It returns when ctx ends, with an error that wraps ctx.Err(), or at once when the devices cannot be listed, with the error of Devices. If the sound system goes away later, the list is empty until it is back. onChange runs on the calling goroutine and may keep the slice.
 
 <a name="Capture"></a>
-## type [Capture](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L46-L52>)
+## type Capture
 
 Capture is the sound of one program. It is an audio.Source: ReadFloat32 gives what the program plays, as it plays it. Use one goroutine for ReadFloat32; Close and Dropped are safe to call from any goroutine at any time.
 
@@ -232,7 +232,7 @@ type Capture struct {
 ```
 
 <a name="CaptureProgram"></a>
-### func [CaptureProgram](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L112>)
+### func CaptureProgram
 
 ```go
 func CaptureProgram(ctx context.Context, pid int, opt *CaptureOptions) (*Capture, error)
@@ -320,7 +320,7 @@ func main() {
 </details>
 
 <a name="Capture.Close"></a>
-### func (\*Capture) [Close](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L177>)
+### func (\*Capture) Close
 
 ```go
 func (c *Capture) Close() error
@@ -329,7 +329,7 @@ func (c *Capture) Close() error
 Close gives the program its speakers back and ends the Capture. It may be called more than once.
 
 <a name="Capture.Dropped"></a>
-### func (\*Capture) [Dropped](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L173>)
+### func (\*Capture) Dropped
 
 ```go
 func (c *Capture) Dropped() int64
@@ -338,7 +338,7 @@ func (c *Capture) Dropped() int64
 Dropped returns how many frames were lost because they were not read in time.
 
 <a name="Capture.Format"></a>
-### func (\*Capture) [Format](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L152>)
+### func (\*Capture) Format
 
 ```go
 func (c *Capture) Format() audio.Format
@@ -347,7 +347,7 @@ func (c *Capture) Format() audio.Format
 Format describes the samples of ReadFloat32.
 
 <a name="Capture.Heard"></a>
-### func (\*Capture) [Heard](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L169>)
+### func (\*Capture) Heard
 
 ```go
 func (c *Capture) Heard() bool
@@ -356,7 +356,7 @@ func (c *Capture) Heard() bool
 Heard reports whether the program is still heard on this computer while it is captured. It is on Windows, which gives a copy of the sound and leaves the program's own playing. On Linux and macOS it is not.
 
 <a name="Capture.ReadFloat32"></a>
-### func (\*Capture) [ReadFloat32](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L162>)
+### func (\*Capture) ReadFloat32
 
 ```go
 func (c *Capture) ReadFloat32(dst []float32) (int, error)
@@ -367,7 +367,7 @@ ReadFloat32 fills dst with interleaved samples and returns how many it wrote, al
 After Close the error matches ErrClosed, and a Close ends a wait. When the sound server goes away it matches ErrDeviceLost, after the sound that had arrived.
 
 <a name="CaptureOptions"></a>
-## type [CaptureOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/capture.go#L20-L31>)
+## type CaptureOptions
 
 CaptureOptions configures CaptureProgram. The zero value is the defaults.
 
@@ -389,7 +389,7 @@ type CaptureOptions struct {
 ```
 
 <a name="Device"></a>
-## type [Device](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/sound.go#L66-L78>)
+## type Device
 
 Device is an output device.
 
@@ -410,7 +410,7 @@ type Device struct {
 ```
 
 <a name="Devices"></a>
-### func [Devices](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/sound.go#L83>)
+### func Devices
 
 ```go
 func Devices(ctx context.Context) ([]Device, error)
@@ -454,7 +454,7 @@ func main() {
 </details>
 
 <a name="Options"></a>
-## type [Options](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/sound.go#L45-L63>)
+## type Options
 
 Options configures Open and Play. The zero value is the defaults.
 
@@ -481,7 +481,7 @@ type Options struct {
 ```
 
 <a name="PlayOptions"></a>
-## type [PlayOptions](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/player.go#L14-L28>)
+## type PlayOptions
 
 PlayOptions configures Play. The zero value is the defaults.
 
@@ -504,7 +504,7 @@ type PlayOptions struct {
 ```
 
 <a name="Player"></a>
-## type [Player](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/player.go#L36-L51>)
+## type Player
 
 Player plays a Source. It reads the source from its own goroutine, a little ahead of what is heard. All methods are safe to call from any goroutine.
 
@@ -517,7 +517,7 @@ type Player struct {
 ```
 
 <a name="Play"></a>
-### func [Play](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/player.go#L59>)
+### func Play
 
 ```go
 func Play(ctx context.Context, src audio.Source, opt *PlayOptions) (*Player, error)
@@ -580,7 +580,7 @@ func main() {
 </details>
 
 <a name="Player.Close"></a>
-### func (\*Player) [Close](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/player.go#L312>)
+### func (\*Player) Close
 
 ```go
 func (p *Player) Close() error
@@ -589,7 +589,7 @@ func (p *Player) Close() error
 Close stops the sound at once and frees the output. When it returns the source is not used any more, so it first waits for a read of the source that is under way. It does not close the source's file. Further calls return nil.
 
 <a name="Player.Do"></a>
-### func (\*Player) [Do](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/player.go#L201>)
+### func (\*Player) Do
 
 ```go
 func (p *Player) Do(f func() error) error
@@ -669,7 +669,7 @@ func main() {
 </details>
 
 <a name="Player.Pause"></a>
-### func (\*Player) [Pause](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/player.go#L265>)
+### func (\*Player) Pause
 
 ```go
 func (p *Player) Pause() error
@@ -678,7 +678,7 @@ func (p *Player) Pause() error
 Pause stops the sound at once.
 
 <a name="Player.Paused"></a>
-### func (\*Player) [Paused](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/player.go#L271>)
+### func (\*Player) Paused
 
 ```go
 func (p *Player) Paused() bool
@@ -687,7 +687,7 @@ func (p *Player) Paused() bool
 Paused reports whether the Player is paused.
 
 <a name="Player.Position"></a>
-### func (\*Player) [Position](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/player.go#L255>)
+### func (\*Player) Position
 
 ```go
 func (p *Player) Position() int64
@@ -725,7 +725,7 @@ func main() {
 </details>
 
 <a name="Player.Resume"></a>
-### func (\*Player) [Resume](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/player.go#L268>)
+### func (\*Player) Resume
 
 ```go
 func (p *Player) Resume() error
@@ -734,7 +734,7 @@ func (p *Player) Resume() error
 Resume goes on after Pause.
 
 <a name="Player.SeekFrame"></a>
-### func (\*Player) [SeekFrame](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/player.go#L243>)
+### func (\*Player) SeekFrame
 
 ```go
 func (p *Player) SeekFrame(frame int64) error
@@ -743,7 +743,7 @@ func (p *Player) SeekFrame(frame int64) error
 SeekFrame moves to a frame of the source, which must be an audio.Decoder; otherwise, and when its input cannot seek, the error matches audio.ErrNotSeekable and the sound goes on. A Player that is paused stays so.
 
 <a name="Player.SetDevice"></a>
-### func (\*Player) [SetDevice](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/player.go#L262>)
+### func (\*Player) SetDevice
 
 ```go
 func (p *Player) SetDevice(ctx context.Context, id string) error
@@ -752,7 +752,7 @@ func (p *Player) SetDevice(ctx context.Context, id string) error
 SetDevice moves the sound to another device, as Stream.SetDevice does.
 
 <a name="Player.SetVolume"></a>
-### func (\*Player) [SetVolume](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/player.go#L278>)
+### func (\*Player) SetVolume
 
 ```go
 func (p *Player) SetVolume(v float64)
@@ -761,7 +761,7 @@ func (p *Player) SetVolume(v float64)
 SetVolume sets the volume from 0 to 1, as Stream.SetVolume does.
 
 <a name="Player.Underruns"></a>
-### func (\*Player) [Underruns](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/player.go#L282>)
+### func (\*Player) Underruns
 
 ```go
 func (p *Player) Underruns() int64
@@ -770,7 +770,7 @@ func (p *Player) Underruns() int64
 Underruns returns how often the sound had a gap because the source did not give samples in time.
 
 <a name="Player.Wait"></a>
-### func (\*Player) [Wait](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/player.go#L289>)
+### func (\*Player) Wait
 
 ```go
 func (p *Player) Wait(ctx context.Context) error
@@ -779,7 +779,7 @@ func (p *Player) Wait(ctx context.Context) error
 Wait waits until the source has ended and was heard to its last sample, and returns nil, or the error that ended the playing. It returns at once if that has happened and no SeekFrame or Do came after it. If the Player is closed the error is ErrClosed; if ctx ends first it wraps ctx.Err() and the sound plays on.
 
 <a name="Stream"></a>
-## type [Stream](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/stream.go#L21-L54>)
+## type Stream
 
 Stream is an open output that the program writes samples to. Use one goroutine for Write and Drain; the other methods are safe to call from any goroutine at any time, also while Write or Drain waits.
 
@@ -792,7 +792,7 @@ type Stream struct {
 ```
 
 <a name="Open"></a>
-### func [Open](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/stream.go#L63>)
+### func Open
 
 ```go
 func Open(ctx context.Context, f audio.Format, opt *Options) (*Stream, error)
@@ -846,7 +846,7 @@ func main() {
 </details>
 
 <a name="Stream.Close"></a>
-### func (\*Stream) [Close](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/stream.go#L722>)
+### func (\*Stream) Close
 
 ```go
 func (s *Stream) Close() error
@@ -855,7 +855,7 @@ func (s *Stream) Close() error
 Close stops the sound at once and frees the output. Call Drain first to hear the end. Further calls return nil.
 
 <a name="Stream.Drain"></a>
-### func (\*Stream) [Drain](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/stream.go#L512>)
+### func (\*Stream) Drain
 
 ```go
 func (s *Stream) Drain(ctx context.Context) error
@@ -864,7 +864,7 @@ func (s *Stream) Drain(ctx context.Context) error
 Drain waits until everything written has been heard. While the Stream is paused it goes on waiting; Flush ends it, and so does a loss of the device, which the next Write deals with. A Write afterwards starts the sound anew. If ctx ends first the sound plays on and the error wraps ctx.Err().
 
 <a name="Stream.Flush"></a>
-### func (\*Stream) [Flush](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/stream.go#L604>)
+### func (\*Stream) Flush
 
 ```go
 func (s *Stream) Flush() error
@@ -873,7 +873,7 @@ func (s *Stream) Flush() error
 Flush drops the sound that is queued and not heard yet, for a seek or a stop. The dropped frames count as played for Position. Sound starts again when enough new samples are written.
 
 <a name="Stream.Format"></a>
-### func (\*Stream) [Format](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/stream.go#L96>)
+### func (\*Stream) Format
 
 ```go
 func (s *Stream) Format() audio.Format
@@ -882,7 +882,7 @@ func (s *Stream) Format() audio.Format
 Format returns the format given to Open.
 
 <a name="Stream.Pause"></a>
-### func (\*Stream) [Pause](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/stream.go#L638>)
+### func (\*Stream) Pause
 
 ```go
 func (s *Stream) Pause() error
@@ -891,7 +891,7 @@ func (s *Stream) Pause() error
 Pause stops the sound at once and keeps what is queued. Pausing a paused Stream does nothing.
 
 <a name="Stream.Position"></a>
-### func (\*Stream) [Position](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/stream.go#L695>)
+### func (\*Stream) Position
 
 ```go
 func (s *Stream) Position() int64
@@ -900,7 +900,7 @@ func (s *Stream) Position() int64
 Position returns how many frames have been heard since Open: those written less those queued. It is an estimate, as a rule right to a few hundredths of a second, and never goes back. Turn it into a time with media.ToDuration.
 
 <a name="Stream.Queued"></a>
-### func (\*Stream) [Queued](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/stream.go#L678>)
+### func (\*Stream) Queued
 
 ```go
 func (s *Stream) Queued() int
@@ -909,7 +909,7 @@ func (s *Stream) Queued() int
 Queued returns how many frames are written and not heard yet, an estimate that includes the delay of the device where the system knows it.
 
 <a name="Stream.Resume"></a>
-### func (\*Stream) [Resume](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/stream.go#L641>)
+### func (\*Stream) Resume
 
 ```go
 func (s *Stream) Resume() error
@@ -918,7 +918,7 @@ func (s *Stream) Resume() error
 Resume goes on after Pause.
 
 <a name="Stream.SetDevice"></a>
-### func (\*Stream) [SetDevice](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/stream.go#L441>)
+### func (\*Stream) SetDevice
 
 ```go
 func (s *Stream) SetDevice(ctx context.Context, id string) error
@@ -927,7 +927,7 @@ func (s *Stream) SetDevice(ctx context.Context, id string) error
 SetDevice moves the sound to another device: a Device.ID, or "" for the default one, as in Options.Device. At most a latency of the sound is lost. If the device cannot be opened the error is one of those of Open and the sound goes on where it is. Of several calls at a time the one that began last counts, unless it fails.
 
 <a name="Stream.SetVolume"></a>
-### func (\*Stream) [SetVolume](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/stream.go#L666>)
+### func (\*Stream) SetVolume
 
 ```go
 func (s *Stream) SetVolume(v float64)
@@ -936,7 +936,7 @@ func (s *Stream) SetVolume(v float64)
 SetVolume sets the volume of this Stream: 0 is silence, 1 leaves the samples as they are, and the loudness follows the amplitude. Values outside are moved to the nearer end. The change is made to the samples written from now on, so it is heard after the latency. The volume that the system's mixer shows for the program is a different one and stays the user's.
 
 <a name="Stream.Underruns"></a>
-### func (\*Stream) [Underruns](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/stream.go#L711>)
+### func (\*Stream) Underruns
 
 ```go
 func (s *Stream) Underruns() int64
@@ -945,7 +945,7 @@ func (s *Stream) Underruns() int64
 Underruns returns how often the sound had a gap because Write did not come in time. When it grows, use more Latency.
 
 <a name="Stream.Write"></a>
-### func (\*Stream) [Write](<https://git.radon.win/radon/radgo/blob/main/radlib/sys/sound/stream.go#L111>)
+### func (\*Stream) Write
 
 ```go
 func (s *Stream) Write(p []float32) (n int, err error)

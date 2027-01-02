@@ -14,7 +14,7 @@ Use it to build a drawing in memory and hand it to a writer, such as [git.radon.
 
 The model follows DXF and DWG, so cad/dxf stores it without conversion:
 
-- Coordinates and lengths are in drawing units, which [Drawing.Units] names (millimetres by default). The y axis points up and angles grow counter\-clockwise, as in CAD and unlike screen coordinates.
+- Coordinates and lengths are in drawing units, which [Drawing.Units](<#Drawing>) names (millimetres by default). The y axis points up and angles grow counter\-clockwise, as in CAD and unlike screen coordinates.
 - Arc, text rotation and oblique angles are in degrees, counter\-clockwise from \+X. Ellipse parameters are in radians.
 - A polyline bulge is tan(sweep/4) of the arc to the next vertex: positive counter\-clockwise, zero straight, 1 a half circle. [BulgeArc](<#BulgeArc>) converts one segment to centre, radius and angles.
 - Text alignment uses the DXF TEXT group 72/73 values ([HAlign](<#HAlign>), [VAlign](<#VAlign>)).

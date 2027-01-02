@@ -37,6 +37,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - app/build: a step that is given no App panics with a message that says so.
 - app/update: Forge and NewForgeChecker are no longer Experimental.
 - text/buffer (Experimental): PosUnits and OffsetUnits count columns in grapheme clusters with the unit Graphemes (#739). Buffer.SetClean and IsClean mark the saved text and follow undo and redo (#744).
+- text/vt (#784): the first row of a two-line bash prompt no longer disappears after a resize when the next row starts with the same text. Broken in 1.3.4.
 - sys/term/lineedit (Experimental): Options.LiveResize draws the prompt while the window is dragged, off by default (#118).
 - Damaged and hostile input, found by fuzzing: archive/sevenzip no longer panics on a damaged header, and font/shape bounds the text that several lookups of a font make longer one after the other. text/diff writes no carriage return into a hunk line, intl/po's WriteMO returns an error for a NUL in a translation, where it wrote a file that could not be read, sys/term/lineedit's history keeps a carriage return at the end of an entry, and net/download's SafeName gives the same name for a name it has already cut.
 - text/vt/keys: a terminal's window size report is an Input.Reply (#118).

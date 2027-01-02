@@ -298,7 +298,7 @@ func (c *Canvas) paintShadow(t device.Texture, held image.Rectangle, f int, anch
 	// The middle is one rectangle apart, unless compose would make a layer
 	// of each part.
 	full = full.Intersect(out)
-	_, blended := blends(c.st.mode)
+	_, blended := c.blends(c.st.mode)
 	apart := c.st.mode == gfx.SrcOver || blended && !unbounded(c.st.mode) && c.st.path == nil
 	if !apart || full.Dx()*full.Dy() < 4096 {
 		put(out, scaled)

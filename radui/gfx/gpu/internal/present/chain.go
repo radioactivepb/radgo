@@ -397,6 +397,10 @@ func (c *Chain) make(size image.Point) (*Picture, error) {
 	k := c.kind
 	t, err := c.card.NewShared(k.format, size.X, size.Y, k.mods)
 	if err != nil {
+		if k == &c.wide { // such as for lack of memory: twice as much as for a usual one
+			k.layouts, k.mods = nil, nil
+			return nil, nil // Headroom says so
+		}
 		return nil, err
 	}
 	p := &Picture{Texture: t, Size: size, chain: c, kind: k, since: c.told, stale: stale.Whole(size)}

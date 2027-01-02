@@ -690,7 +690,7 @@ func (c *Canvas) compose(s *shape, brush func(t *target, box image.Rectangle) (b
 	flags := uint32(c.st.fade) << 8
 	blend, blended := device.Over, mode == gfx.SrcOver
 	if !blended && path == nil && !unbounded(mode) {
-		blend, blended = blends(mode)
+		blend, blended = c.blends(mode)
 		flags |= device.Layered
 	}
 	if blended {
@@ -785,6 +785,15 @@ func blends(m gfx.BlendMode) (device.Blend, bool) {
 	return device.Blend{}, false
 }
 
+// blends is the function blends for the current target. Numbers on a wide
+// canvas don't end at 1, so that a sum there would be brighter than white.
+func (c *Canvas) blends(m gfx.BlendMode) (device.Blend, bool) {
+	if m == gfx.Plus && c.light != nil && len(c.layers) == 0 {
+		return device.Blend{}, false
+	}
+	return blends(m)
+}
+
 // composite puts box, a part of l, on the current target through path.
 func (c *Canvas) composite(l *target, box image.Rectangle, fade uint8, mode gfx.BlendMode, path *clip) {
 	t, s := c.target(), &c.rest
@@ -801,7 +810,7 @@ func (c *Canvas) composite(l *target, box image.Rectangle, fade uint8, mode gfx.
 		c.draw(t, s, b, device.Paint, device.Over)
 		return
 	}
-	if blend, ok := blends(mode); ok && path == nil {
+	if blend, ok := c.blends(mode); ok && path == nil {
 		b.flags |= device.Layered
 		c.draw(t, s, b, device.Paint, blend)
 		return

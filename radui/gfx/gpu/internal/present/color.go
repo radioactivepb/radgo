@@ -198,10 +198,13 @@ func drop(d **wayland.ColorDescription) {
 func (c *colors) found(m *colorManager, headroom float64) {
 	drop(&c.coming)
 	c.screen = headroom
-	if headroom == 1 || headroom == c.headroom || c.making != nil && headroom == c.makingOf {
+	if headroom == 1 || c.making != nil && headroom == c.makingOf {
 		return
 	}
-	drop(&c.making)
+	drop(&c.making) // also if the screen has gone back to what we have one for
+	if headroom == c.headroom {
+		return
+	}
 	p, err := m.proxy.CreateParams()
 	if err != nil {
 		return

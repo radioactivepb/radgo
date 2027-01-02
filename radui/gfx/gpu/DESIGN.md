@@ -292,7 +292,9 @@ pictures are *wide*: floats of 16 bits. `hdr.go` decides when.
   edges of text come out the same. What is brighter than white has more than 1,
   colours outside of sRGB something below 0. Only the program `Video` writes
   such numbers, and only on the canvas itself: layers, filters and their results
-  stay bytes. A program that reads what is below it clamps that first.
+  stay bytes. A program that reads what is below it clamps that first. The card
+  would add up the blend mode `Plus` to more than white, so that one goes
+  through the program `Composite`.
 - **Tone mapping** is ours, with the curve of BT.2390 (`internal/yuv`), for the
   *headroom*: how many times as bright as white the screen can be. It works as
   for a screen without HDR, which is one with a headroom of 1. Light of 203
@@ -323,7 +325,8 @@ pictures are *wide*: floats of 16 bits. `hdr.go` decides when.
 - **Changing** happens between two frames. The window shows the last picture
   until the first one of the other kind is there, and that one is drawn whole.
   The programs for targets of floats are made in the background before. Between
-  two changes there is at least a second.
+  two changes there is at least a second. Without the memory for it the window goes
+  back to usual pictures.
 - **The end of a film** shows in a frame that the app draws whole without one.
   Frames that draw a part don't say, so the app is asked for a whole one after a
   second of those, and then ever less often, down to one a minute, for a film

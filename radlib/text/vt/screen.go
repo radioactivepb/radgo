@@ -326,6 +326,10 @@ type Screen struct {
 	tabs        []bool // for the widest the grid has been, or more
 	noTabs      bool   // TBC 3 cleared them all: a wider grid gets none
 	lastRune    rune
+	lastDrawn   bool // it came from the line drawing character set
+	repeating   bool // repeat prints lastRune
+	// ambiguousWide: see SetAmbiguousWide.
+	ambiguousWide bool
 	// Grapheme cluster segmentation of the text being printed: the state
 	// after the last character, and what the cell it went to then held.
 	// When the cell before the cursor holds something else (the cursor

@@ -37,6 +37,12 @@
 // U+FFFD. All functions are pure and safe for concurrent use; nothing is
 // retained.
 //
+// # Ambiguous width
+//
+// Some programs and terminals in Chinese, Japanese and Korean setups give
+// the characters of ambiguous width 2 cells (ambiwidth=double in Vim). For
+// those add 1 for each character that [Ambiguous] reports.
+//
 // # Conformance
 //
 // The tables are built from Unicode [UnicodeVersion] (gen.go). There is no
@@ -62,9 +68,10 @@ import (
 type Text = utf8g.Text
 
 const (
-	propWidth = 3
-	propPres  = 1 << 2
-	propVar   = 1 << 3
+	propWidth     = 3
+	propPres      = 1 << 2
+	propVar       = 1 << 3
+	propAmbiguous = 1 << 4
 )
 
 // The variation selectors that choose between text and emoji presentation
@@ -134,6 +141,16 @@ const (
 // A variation selector does not change the width of the character before
 // it here; Cluster does that. Runes outside Unicode are 0.
 func Rune(r rune) int { return int(propTable.Lookup(r) & propWidth) }
+
+// Ambiguous reports whether r is one of the characters of East Asian
+// Ambiguous width that take a cell: Greek and Cyrillic letters, box
+// drawing, circled digits, arrows, private use characters and others.
+// [Rune] says 1 for them all; fonts and programs made for Chinese, Japanese
+// and Korean can give them 2. It is false for characters of that class that
+// take no cell, such as combining accents.
+//
+// Experimental: new in 1.5.
+func Ambiguous(r rune) bool { return propTable.Lookup(r)&propAmbiguous != 0 }
 
 // EmojiPresentation reports whether r is drawn as a colour emoji when no
 // variation selector says otherwise (the Emoji_Presentation property).

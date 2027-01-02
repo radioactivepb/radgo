@@ -27,6 +27,10 @@ width.Rune('\t')         // 0: controls are not drawn
 
 Results are counts of terminal cells, never negative. Input is UTF\-8 (a string or []byte); invalid bytes are not an error and count 1 each, like U\+FFFD. All functions are pure and safe for concurrent use; nothing is retained.
 
+### Ambiguous width
+
+Some programs and terminals in Chinese, Japanese and Korean setups give the characters of ambiguous width 2 cells (ambiwidth=double in Vim). For those add 1 for each character that [Ambiguous](<#Ambiguous>) reports.
+
 ### Conformance
 
 The tables are built from Unicode [UnicodeVersion](<#UnicodeVersion>) (gen.go). There is no official width test file; the tests check [Rune](<#Rune>) against every code point of that version's EastAsianWidth.txt (Wide and Fullwidth are 2 except seven nonspacing marks, the rest at most 1). Grapheme clusters come from unicode/segment at the same version.
@@ -69,6 +73,7 @@ func main() {
 ## Index
 
 - [Constants](<#constants>)
+- [func Ambiguous(r rune) bool](<#Ambiguous>)
 - [func Cluster[T Text](c T) int](<#Cluster>)
 - [func EmojiModifier(r rune) bool](<#EmojiModifier>)
 - [func EmojiPresentation(r rune) bool](<#EmojiPresentation>)
@@ -95,6 +100,17 @@ const (
 ```go
 const UnicodeVersion = "18.0.0"
 ```
+
+<a name="Ambiguous"></a>
+## func Ambiguous
+
+```go
+func Ambiguous(r rune) bool
+```
+
+Ambiguous reports whether r is one of the characters of East Asian Ambiguous width that take a cell: Greek and Cyrillic letters, box drawing, circled digits, arrows, private use characters and others. [Rune](<#Rune>) says 1 for them all; fonts and programs made for Chinese, Japanese and Korean can give them 2. It is false for characters of that class that take no cell, such as combining accents.
+
+Experimental: new in 1.5.
 
 <a name="Cluster"></a>
 ## func Cluster

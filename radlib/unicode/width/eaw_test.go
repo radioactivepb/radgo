@@ -13,7 +13,7 @@ import (
 // (testdata, same Unicode version as the tables): every Wide and Fullwidth
 // code point is 2 cells wide (except the seven combining marks below, which
 // Rune makes zero-width like wcwidth), and no other listed code point is
-// wider than 1.
+// wider than 1. Ambiguous is true for class A but for what takes no cell.
 // wideMarks are Wide in EastAsianWidth.txt and General_Category Mn, so Rune
 // gives them no cell of their own.
 var wideMarks = map[rune]bool{0x302A: true, 0x302B: true, 0x302C: true, 0x302D: true,
@@ -52,6 +52,9 @@ func TestEastAsianWidth(t *testing.T) {
 		for r := rune(lo); r <= rune(hi); r++ {
 			n++
 			got := Rune(r)
+			if want := class == "A" && got == 1; Ambiguous(r) != want {
+				t.Errorf("U+%04X (EAW=%s): Ambiguous = %v", r, class, !want)
+			}
 			wide := class == "W" || class == "F"
 			if wide && got != 2 && !(got == 0 && wideMarks[r]) || !wide && got > 1 {
 				bad++

@@ -10,7 +10,8 @@
 // can turn it into colours and scale it, if the window has a renderer of
 // gfx/gpu (window.Options.Renderer). Without one the processor does that:
 // for 60 pictures of 1080p a second it takes about a quarter of a core, and for
-// HDR video up to a whole core.
+// HDR video up to a whole core. With one, HDR video has its full light on
+// screens that can show it: gfx/gpu says where.
 // Nothing runs while the player is paused or the View can't be seen. While it
 // plays the screen stays on.
 //

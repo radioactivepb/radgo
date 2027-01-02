@@ -90,9 +90,10 @@ type engine struct {
 	card    *openedCard
 	display *display
 	painter *paint.Painter
-	users   int       // windows, and the display
-	worked  bool      // the screen took a frame of some window
-	last    time.Time // when a window of the display had its last frame
+	users   int          // windows, and the display
+	worked  bool         // the screen took a frame of some window
+	wide    *atomic.Bool // the card is ready for wide canvases; nil if it wasn't asked to
+	last    time.Time    // when a window of the display had its last frame
 }
 
 func (e *engine) drop() {
@@ -189,6 +190,7 @@ func (d *display) newWindow(o render.WindowOptions, newChain func(card device.De
 	}
 	d.engine.users++
 	s := &surface{engine: d.engine, chain: chain, options: o}
+	s.startHDR()
 	if d.surfaces == nil {
 		d.surfaces = map[*surface]struct{}{}
 	}
@@ -209,6 +211,7 @@ type surface struct {
 	border  []device.Texture // the strips around the content, nil without a border
 	whole   bool             // the canvas has the last frame shown
 	kept    bool             // whole when the frame began
+	hdr     hdr
 
 	// The look for what became of the last frame. If the card failed on it,
 	// and the app draws no other one, nobody else would find out.
@@ -269,6 +272,7 @@ func (s *surface) Ready(size image.Point) (bool, error) {
 	if ok, err := s.card.Ready(s.display, s.display.wake); !ok {
 		return false, err
 	}
+	s.hdrChange(size)
 	p, err := s.chain.Next(size)
 	return p != nil, s.problem(err)
 }
@@ -294,6 +298,9 @@ func (s *surface) Begin(size image.Point, content image.Rectangle) (render.Canva
 	}
 	if content != s.content {
 		s.whole = false
+	}
+	if err := s.setLight(size); err != nil {
+		return nil, s.problem(err)
 	}
 	if err := s.canvas.Begin(); err != nil {
 		return nil, s.problem(err)
@@ -346,6 +353,9 @@ func (s *surface) End(damage []image.Rectangle, border *gfx.Surface) error {
 			}
 			parts = append(parts, device.Part{Texture: x, From: from, At: r.Min})
 		}
+		if s.hdr.wide {
+			parts = s.encode(f, damage, parts)
+		}
 		s.chain.Copy(f, p, damage, parts...)
 	})
 	if err != nil {
@@ -354,6 +364,7 @@ func (s *surface) End(damage []image.Rectangle, border *gfx.Surface) error {
 	if err := s.chain.Show(p, t); err != nil {
 		return err
 	}
+	s.hdr.drawn(s.canvas.HasHDR(), s.kept)
 	s.whole, s.worked = true, true
 	s.frames++
 	s.last = time.Now()
@@ -431,6 +442,7 @@ func (s *surface) Close() {
 		s.canvas.Close()
 	}
 	s.freeBorder()
+	s.freeEncoded()
 	d := s.display
 	delete(d.surfaces, s)
 	if len(d.surfaces) == 0 {

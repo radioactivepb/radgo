@@ -30,6 +30,26 @@
 // radius that feed further filters can be off by more than a level or two in
 // a few pixels.
 //
+// # HDR video
+//
+// On a screen that can be brighter than white, video with HDR (PQ and HLG)
+// that is drawn on the window, by widget/videoview for example, shows its
+// light, as far as the screen has it. White in the video is the white of the
+// window, and everything else in the window keeps its colours. Only highlights
+// that are still too bright for the screen are toned down. Video that is drawn
+// in a layer ([gfx.Canvas].SaveLayer, a blur or another filter) looks as it
+// does on other screens.
+//
+// This works on Linux with Wayland so far, where the compositor has version 1 of
+// color-management-v1 with PQ and BT.2020, as KWin 6.7 has, and where HDR is
+// turned on for the screen. The window changes to HDR shortly
+// after such a video begins, back after it ends, and not more often than once a
+// second; it takes about three times the card's memory for its pictures
+// meanwhile. window.RendererInfo.HDR says whether it is so now. Setting the
+// environment variable RADUI_HDR to off, no, false or 0 turns it off. KWin's
+// setting for the intensity of sRGB colours makes only windows without HDR
+// more colourful: the window loses that while it shows such a video.
+//
 // # What it needs
 //
 // Nothing is linked in or shipped with the app, which remains one file, except
@@ -118,7 +138,7 @@
 // so can the picture, within the level or two said above. RADUI_GPU=off and
 // RADUI_GPU_HELPER=off stay. RADUI_GPU=d3d12 is outside the promise: a release
 // can take it away, or make Direct3D 12 what is used without it. The program
-// gpuhelper is Experimental: new in 1.4.
+// gpuhelper is Experimental: new in 1.4. So is HDR: new in 1.5.
 package gpu
 
 import (

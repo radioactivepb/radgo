@@ -71,6 +71,13 @@ type openedCard struct {
 	engines map[*engine]struct{} // of the users who are told when the card is lost
 }
 
+// hold makes one more user of the card, by somebody who is one already.
+func (o *openedCard) hold() {
+	o.cards.mu.Lock()
+	o.users++
+	o.cards.mu.Unlock()
+}
+
 // Idle reports whether the card has drawn all frames, as far as it can say,
 // and has it give back the memory of what was freed.
 func (o *openedCard) Idle() (bool, error) {

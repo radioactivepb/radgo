@@ -98,7 +98,7 @@ func (d *Device) checkPass(f *device.Frame, p *device.Pass) error {
 		if w.First < 0 || w.Count < 0 || w.First > n || w.Count > n-w.First {
 			return fmt.Errorf("d3d11: a draw of the %d instances from %d on, of %d", w.Count, w.First, n)
 		}
-		if w.Shader >= device.NumShaders || w.Blend.Src >= device.NumFactors || w.Blend.Dst >= device.NumFactors {
+		if w.Shader >= device.NumShaders || pixelShaders[w.Shader] == "" || w.Blend.Src >= device.NumFactors || w.Blend.Dst >= device.NumFactors {
 			return errors.New("d3d11: a draw with an unknown shader or blend")
 		}
 		for _, t := range w.Textures {

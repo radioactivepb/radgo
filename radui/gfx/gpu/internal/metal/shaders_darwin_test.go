@@ -23,6 +23,9 @@ func TestShaders(t *testing.T) {
 	})
 	fs := make([]functions, len(shaderNames))
 	for i, name := range shaderNames {
+		if name == "" {
+			continue
+		}
 		start := time.Now()
 		if fs[i], err = compile(dev, name); err != nil {
 			t.Error(err)

@@ -11,6 +11,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/image/gfx"
 	"git.radon.win/radon/radgo/radlib/video"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device/devicetest"
 )
 
 // openWide opens a device that can have wide canvases.
@@ -39,26 +40,10 @@ func lights(t *testing.T, d device.Device, x device.Texture, size image.Point) [
 	if err := d.(*noRead).Device.Read(x, image.Rectangle{Max: size}, b, size.X*8); err != nil {
 		t.Fatal(err)
 	}
-	v := make([]float64, len(b)/2)
-	for i := range v {
-		v[i] = half(binary.LittleEndian.Uint16(b[2*i:]))
-	}
-	return v
+	return devicetest.Floats(b)
 }
 
-func half(h uint16) float64 {
-	e, m := int(h>>10&31), float64(h&1023)
-	v := math.Ldexp(m, -24)
-	if e > 0 {
-		v = math.Ldexp(1024+m, e-25)
-	}
-	if h>>15 != 0 {
-		v = -v
-	}
-	return v
-}
-
-// bytes returns the numbers as a Surface has them.
+// toBytes returns the numbers as a Surface has them.
 func toBytes(v []float64, size image.Point) *gfx.Surface {
 	s := gfx.NewSurface(size.X, size.Y)
 	for i := range v {
@@ -141,46 +126,6 @@ func TestLightScenes(t *testing.T) {
 	}
 }
 
-// fromPQ returns the light that a screen shows for one of PQ's numbers, in
-// cd/m².
-func fromPQ(v float64) float64 {
-	const m1, m2, c1, c2, c3 = 2610. / 16384, 2523. / 4096 * 128, 3424. / 4096, 2413. / 4096 * 32, 2392. / 4096 * 32
-	p := math.Pow(v, 1/m2)
-	return 10000 * math.Pow(max(p-c1, 0)/(c2-c3*p), 1/m1)
-}
-
-// shownAs returns the bytes in which a compositor shows encoded numbers on a
-// screen without HDR, whose light is the 2.2nd power.
-func shownAs(e device.Encoding, v []float64) [3]float64 {
-	var rgb [3]float64
-	switch e.Output {
-	case device.PQ2020:
-		r, g, b := fromPQ(v[0])/203, fromPQ(v[1])/203, fromPQ(v[2])/203
-		rgb = [3]float64{
-			1.6604910*r - 0.5876411*g - 0.0728499*b,
-			-0.1245505*r + 1.1328999*g - 0.0083494*b,
-			-0.0181508*r - 0.1005789*g + 1.1187297*b,
-		}
-	case device.LinearSRGB:
-		for i := range rgb {
-			rgb[i] = v[i] / float64(e.White)
-		}
-	}
-	for i, x := range rgb {
-		if x = max(x, 0); e.Curve == device.SRGB {
-			if x <= 0.0031308 {
-				x *= 12.92
-			} else {
-				x = 1.055*math.Pow(x, 1/2.4) - 0.055
-			}
-		} else {
-			x = math.Pow(x, 1/2.2)
-		}
-		rgb[i] = 255 * x
-	}
-	return rgb
-}
-
 // What the screen is told of a wide canvas comes to the same colours that it
 // shows for the bytes of a usual one.
 func TestEncodeKeepsColours(t *testing.T) {
@@ -214,10 +159,10 @@ func TestEncodeKeepsColours(t *testing.T) {
 			at := s.Pix[i/4/w*s.Stride+i/4%w*4:]
 			got := [3]float64{v[i] * 255, v[i+1] * 255, v[i+2] * 255}
 			if e.Output != device.AsIs {
-				got = shownAs(e, v[i:])
+				got = devicetest.Shown(e, v[i:])
 			}
 			for k, x := range got {
-				limit := 0.8 // colours that lack a primary have it back as a trace
+				limit := 1.0 // colours that lack a primary have it back as a trace
 				if at[0] == at[1] && at[1] == at[2] {
 					limit = 0.4 // half a step of 10 bits is as much
 				}

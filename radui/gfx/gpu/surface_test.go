@@ -19,6 +19,7 @@ import (
 
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device/devicetest"
 	"git.radon.win/radon/radgo/radui/internal/render"
 	"git.radon.win/radon/radgo/radui/window"
 )
@@ -173,6 +174,19 @@ type testChain struct {
 	nextErr, attachErr error
 	busy               bool // Next has no picture
 	closed, renewed    int
+
+	headroom float64
+	wide     bool
+	turns    int // how often wide changed
+}
+
+// A testChain is a wideChain. Without a headroom it can't have wide pictures.
+func (c *testChain) Headroom() float64 { return c.headroom }
+
+func (c *testChain) SetWide(wide bool) { c.wide = wide; c.turns++ }
+
+func (c *testChain) Encoding() device.Encoding {
+	return device.Encoding{Output: device.PQ2020, Curve: device.Gamma22, White: 203. / 10000}
 }
 
 func (c *testChain) Next(size image.Point) (picture, error) {
@@ -182,11 +196,15 @@ func (c *testChain) Next(size image.Point) (picture, error) {
 	if c.nextErr != nil || c.busy {
 		return nil, c.nextErr
 	}
-	if len(c.pictures) > 0 && c.pictures[0].size != size {
+	format := device.BGRA8
+	if c.wide {
+		format = device.RGBA16F
+	}
+	if len(c.pictures) > 0 && (c.pictures[0].size != size || c.pictures[0].tex.Format() != format) {
 		c.free()
 	}
 	for len(c.pictures) <= c.turn {
-		tex, err := c.card.NewTexture(device.BGRA8, size.X, size.Y, true)
+		tex, err := c.card.NewTexture(format, size.X, size.Y, true)
 		if err != nil {
 			return nil, err
 		}
@@ -294,10 +312,37 @@ func (c *testChain) read() *gfx.Surface {
 	}
 	z := c.shown.size
 	s := gfx.NewSurface(z.X, z.Y)
+	if c.shown.tex.Format() == device.RGBA16F {
+		for i, v := range c.floats() {
+			s.Pix[i] = byte(min(max(v, 0), 255) + 0.5)
+		}
+		return s
+	}
 	if err := c.card.Read(c.shown.tex, image.Rectangle{Max: z}, s.Pix, s.Stride); err != nil {
 		c.t.Fatal(err)
 	}
 	return s
+}
+
+// floats returns what a screen shows for a wide picture, in the order and the
+// units of a Surface. White has 255, and what is brighter more.
+func (c *testChain) floats() []float64 {
+	c.t.Helper()
+	z := c.shown.size
+	b := make([]byte, z.X*z.Y*8)
+	if err := c.card.Read(c.shown.tex, image.Rectangle{Max: z}, b, z.X*8); err != nil {
+		c.t.Fatal(err)
+	}
+	v := devicetest.Floats(b)
+	for i := 0; i < len(v); i += 4 {
+		a := v[i+3]
+		if a == 0 {
+			continue
+		}
+		rgb := devicetest.Shown(c.Encoding(), []float64{v[i] / a, v[i+1] / a, v[i+2] / a})
+		v[i], v[i+1], v[i+2], v[i+3] = rgb[2]*a, rgb[1]*a, rgb[0]*a, 255*a
+	}
+	return v
 }
 
 type testScreen struct {

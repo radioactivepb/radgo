@@ -115,6 +115,11 @@ const BtnStylus2 = 0x14c  [linux darwin]
 const BtnStylus3 = 0x149  [linux darwin]
 const ButtonPressed = 1  [linux darwin]
 const ButtonReleased = 0  [linux darwin]
+const ColorFeatureMastering uint32 = 5  [linux darwin]  (experimental)
+const ColorFeatureParametric uint32 = 1  [linux darwin]  (experimental)
+const ColorPerceptual uint32 = 0  [linux darwin]  (experimental)
+const ColorPrimaries2020 uint32 = 6  [linux darwin]  (experimental)
+const ColorTransferPQ uint32 = 11  [linux darwin]  (experimental)
 const ContentHintHidden = 0x40  [linux darwin]
 const ContentHintMultiline = 0x200  [linux darwin]
 const ContentHintNone = 0  [linux darwin]
@@ -260,6 +265,53 @@ type Callback struct  [linux darwin]
 func (c *Callback) Dispatch(op uint16, m *Decoder) error  [linux darwin]
 field Callback.OnDone func(data uint32)  [linux darwin]
 embedded Callback.Proxy Proxy  [linux darwin]
+type ColorDescription struct  [linux darwin]  (experimental)
+func (c *ColorDescription) Destroy() error  [linux darwin]  (experimental)
+func (c *ColorDescription) Dispatch(op uint16, m *Decoder) error  [linux darwin]  (experimental)
+func (c *ColorDescription) GetInformation() (*ColorInformation, error)  [linux darwin]  (experimental)
+field ColorDescription.OnFailed func(cause uint32, message string)  [linux darwin]  (experimental)
+field ColorDescription.OnReady func()  [linux darwin]  (experimental)
+embedded ColorDescription.Proxy Proxy  [linux darwin]  (experimental)
+type ColorFeedback struct  [linux darwin]  (experimental)
+func (c *ColorFeedback) Destroy() error  [linux darwin]  (experimental)
+func (c *ColorFeedback) Dispatch(op uint16, _ *Decoder) error  [linux darwin]  (experimental)
+func (c *ColorFeedback) GetPreferred() (*ColorDescription, error)  [linux darwin]  (experimental)
+field ColorFeedback.OnChanged func()  [linux darwin]  (experimental)
+embedded ColorFeedback.Proxy Proxy  [linux darwin]  (experimental)
+type ColorInformation struct  [linux darwin]  (experimental)
+func (c *ColorInformation) Dispatch(op uint16, m *Decoder) error  [linux darwin]  (experimental)
+field ColorInformation.OnDone func()  [linux darwin]  (experimental)
+field ColorInformation.OnLuminances func(low, high, white uint32)  [linux darwin]  (experimental)
+field ColorInformation.OnPrimaries func(primaries uint32)  [linux darwin]  (experimental)
+field ColorInformation.OnTargetLuminance func(low, high uint32)  [linux darwin]  (experimental)
+field ColorInformation.OnTransfer func(transfer uint32)  [linux darwin]  (experimental)
+embedded ColorInformation.Proxy Proxy  [linux darwin]  (experimental)
+type ColorManager struct  [linux darwin]  (experimental)
+func (c *ColorManager) CreateParams() (*ColorParams, error)  [linux darwin]  (experimental)
+func (c *ColorManager) Destroy() error  [linux darwin]  (experimental)
+func (c *ColorManager) Dispatch(op uint16, m *Decoder) error  [linux darwin]  (experimental)
+func (c *ColorManager) GetFeedback(s *Surface) (*ColorFeedback, error)  [linux darwin]  (experimental)
+func (c *ColorManager) GetSurface(s *Surface) (*ColorSurface, error)  [linux darwin]  (experimental)
+field ColorManager.OnDone func()  [linux darwin]  (experimental)
+field ColorManager.OnFeature func(feature uint32)  [linux darwin]  (experimental)
+field ColorManager.OnIntent func(intent uint32)  [linux darwin]  (experimental)
+field ColorManager.OnPrimaries func(primaries uint32)  [linux darwin]  (experimental)
+field ColorManager.OnTransfer func(transfer uint32)  [linux darwin]  (experimental)
+embedded ColorManager.Proxy Proxy  [linux darwin]  (experimental)
+type ColorParams struct  [linux darwin]  (experimental)
+func (c *ColorParams) Create() (*ColorDescription, error)  [linux darwin]  (experimental)
+func (*ColorParams) Dispatch(uint16, *Decoder) error  [linux darwin]  (experimental)
+embedded ColorParams.Proxy Proxy  [linux darwin]  (experimental)
+func (c *ColorParams) SetMasteringLuminance(low, high uint32) error  [linux darwin]  (experimental)
+func (c *ColorParams) SetMaxCLL(light uint32) error  [linux darwin]  (experimental)
+func (c *ColorParams) SetPrimaries(primaries uint32) error  [linux darwin]  (experimental)
+func (c *ColorParams) SetTransfer(transfer uint32) error  [linux darwin]  (experimental)
+type ColorSurface struct  [linux darwin]  (experimental)
+func (c *ColorSurface) Destroy() error  [linux darwin]  (experimental)
+func (*ColorSurface) Dispatch(uint16, *Decoder) error  [linux darwin]  (experimental)
+embedded ColorSurface.Proxy Proxy  [linux darwin]  (experimental)
+func (c *ColorSurface) SetImageDescription(d *ColorDescription, intent uint32) error  [linux darwin]  (experimental)
+func (c *ColorSurface) UnsetImageDescription() error  [linux darwin]  (experimental)
 type Compositor struct  [linux darwin]
 func (c *Compositor) CreateRegion() (*Region, error)  [linux darwin]
 func (c *Compositor) CreateSurface() (*Surface, error)  [linux darwin]

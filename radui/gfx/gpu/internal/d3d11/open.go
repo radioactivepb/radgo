@@ -263,6 +263,9 @@ func (d *Device) setup() error {
 		return err
 	}
 	for i, name := range pixelShaders {
+		if name == "" {
+			continue // device.Encode: there is no HDR yet
+		}
 		ps, err := shaders.Compiled(name)
 		if err != nil {
 			return err

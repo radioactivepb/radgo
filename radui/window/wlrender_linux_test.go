@@ -155,6 +155,7 @@ type fakeRenderer struct {
 	readyErr, beginErr, endErr error
 	lost                       error // Err
 	notReady                   atomic.Bool
+	again, hdr                 bool // Again, once, and HDR
 
 	displays []*fakeDisplay
 }
@@ -295,6 +296,15 @@ func (w *fakeRWindow) Err() error {
 	w.failed = w.d.r.lost != nil
 	return w.d.r.lost
 }
+
+func (w *fakeRWindow) Again() bool {
+	w.use("Again")
+	again := w.d.r.again
+	w.d.r.again = false
+	return again
+}
+
+func (w *fakeRWindow) HDR() bool { return w.d.r.hdr }
 
 func (w *fakeRWindow) Ready(size image.Point) (bool, error) {
 	w.use("Ready")
@@ -1309,6 +1319,40 @@ func TestRenderLostAtRest(t *testing.T) {
 		t.Errorf("the Renderer's window was closed %d times", n)
 	}
 	f.cpu()
+}
+
+// A window at rest is drawn again when its Renderer wants to change something,
+// such as to HDR, and stays with it.
+func TestRenderAgain(t *testing.T) {
+	f := newRenderFixture(t, renderWlOptions{}, Options{})
+	f.frame()
+	f.events()
+	if f.w.RendererInfo().HDR {
+		t.Error("HDR from the start")
+	}
+	f.r.again, f.r.hdr = true, true
+	f.r.displays[0].wake()
+	var evs []Event
+	for e := range f.a.PollTimeout(10 * time.Second) {
+		if evs = append(evs, e); resized(evs, f.w) {
+			break
+		}
+	}
+	if !resized(evs, f.w) {
+		t.Errorf("no ResizeEvent; %#v", evs)
+	}
+	f.frame()
+	f.info(true, "")
+	if !f.w.RendererInfo().HDR || f.r.made() != 1 {
+		t.Errorf("RendererInfo = %+v, %d render windows", f.w.RendererInfo(), f.r.made())
+	}
+	f.events()
+	f.r.displays[0].wake()
+	for e := range f.a.PollTimeout(50 * time.Millisecond) {
+		if _, ok := e.(ResizeEvent); ok {
+			t.Error("drawn again without an end")
+		}
+	}
 }
 
 // Framebuffer gives the surface back to the CPU renderer, which starts

@@ -554,6 +554,7 @@ type RendererInfo struct
 field RendererInfo.Card string
 field RendererInfo.Err error
 field RendererInfo.GPU bool
+field RendererInfo.HDR bool  (experimental)
 field RendererInfo.NoHelper error  (experimental)
 type ReopenEvent struct
 func (ReopenEvent) Target() *Window

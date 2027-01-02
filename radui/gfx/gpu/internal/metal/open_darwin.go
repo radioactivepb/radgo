@@ -122,6 +122,9 @@ func (d *Device) open(o Options) error {
 		return errors.New("macOS is too old")
 	}
 	for i, name := range shaderNames {
+		if name == "" {
+			continue // device.Encode: there is no HDR yet
+		}
 		var err error
 		if d.functions[i], err = compile(d.card, name); err != nil {
 			return err

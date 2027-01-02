@@ -91,6 +91,7 @@ Building an app: [apps.md](apps.md). Missing a piece: [library-first.md](library
 | Play a video, movie player | [widget/playerview](../radui/widget/playerview) | `New` | [Example](../radui/widget/playerview/example_test.go) |
 | Play a video from a web address, HLS or MPEG-DASH | [media/player/remote](../radlib/media/player/remote) | `Open` | [Example](../radlib/media/player/remote/example_test.go) |
 | Video picture with your own controls | [widget/videoview](../radui/widget/videoview) | `New` | [Example](../radui/widget/videoview/example_test.go) |
+| HDR video (HDR10, HLG) with its light on an HDR screen | [gfx/gpu](../radui/gfx/gpu) | `New` | [Example](../radui/widget/playerview/example_test.go) |
 | Closed captions (CEA-608, CEA-708) and teletext subtitles of TV | [media/subtitle](../radlib/media/subtitle) | `NewCaptionDecoder`, `NewTeletextDecoder` | [ExampleCaptionDecoder](../radlib/media/subtitle/example_test.go) |
 | Play a sound, audio output, beep | [sys/sound](../radlib/sys/sound) | `Play`, `Open` | [ExamplePlay](../radlib/sys/sound/example_test.go) |
 | Decode Speex speech, play a .spx file | [media/speex](../radlib/media/speex) | `NewReader`, `NewTrackReader` | [Example](../radlib/media/speex/example_test.go) |

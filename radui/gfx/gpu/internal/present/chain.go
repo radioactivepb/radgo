@@ -22,8 +22,8 @@ import (
 // Card is the part of [vulkan.Device] that a [Chain] needs.
 type Card interface {
 	Card() (primary, render uint64)
-	Modifiers() ([]uint64, error)
-	NewShared(w, h int, modifiers []uint64) (*vulkan.Shared, error)
+	Modifiers(f device.Format) ([]uint64, error)
+	NewShared(f device.Format, w, h int, modifiers []uint64) (*vulkan.Shared, error)
 	SyncFile(t device.Ticket) (int, error)
 	// ImplicitSync reports whether the driver puts its fences into
 	// dma-bufs and waits for those of others.
@@ -39,6 +39,7 @@ type Display struct {
 	conn   *wayland.Conn
 	dmabuf *wayland.DmabufManager
 	sync   *wayland.SyncobjManager // nil without explicit synchronization
+	colors colorManager
 }
 
 // NewDisplay binds what it needs from the registry. Its methods and those
@@ -58,6 +59,9 @@ func NewDisplay(reg *wayland.Registry) (*Display, error) {
 			return nil, err
 		}
 	}
+	if err := d.colors.bind(reg); err != nil {
+		return nil, err
+	}
 	return d, nil
 }
 
@@ -67,6 +71,7 @@ func (d *Display) Close() {
 	if d.sync != nil {
 		d.sync.Destroy()
 	}
+	d.colors.close()
 }
 
 // Card returns the device number of the card that the compositor draws
@@ -95,6 +100,9 @@ const (
 	fourccXR24 = 'X' | 'R'<<8 | '2'<<16 | '4'<<24 // blue, green, red, nothing
 	fourccAR24 = 'A' | 'R'<<8 | '2'<<16 | '4'<<24 // blue, green, red, alpha; premultiplied
 
+	fourccXB4H = 'X' | 'B'<<8 | '4'<<16 | 'H'<<24 // floats of 16 bits: red, green, blue, nothing
+	fourccAB4H = 'A' | 'B'<<8 | '4'<<16 | 'H'<<24 // and with alpha; premultiplied
+
 	maxPictures = 4
 	// A picture that isn't used for so many frames is given back.
 	idleFrames = 100
@@ -107,7 +115,6 @@ type Chain struct {
 	d        *Display
 	card     Card
 	surface  *wayland.Surface
-	format   uint32
 	node     int // of the card, -1 without explicit synchronization
 	sync     *wayland.SyncobjSurface
 	feedback *wayland.DmabufFeedback
@@ -116,14 +123,13 @@ type Chain struct {
 	canAttach   func(dmaBuf int) error
 	waitAny     func(ls []timeline, points []uint64, timeout time.Duration) (bool, error)
 
-	table   []byte // the compositor's formats
-	next    tranche
-	coming  [][]uint64 // modifiers of the tranches so far
-	layouts [][]uint64 // those of the last whole feedback, best first
-	mods    []uint64   // in use
-	refused []uint64
-	taken   []uint64 // the compositor has made buffers of these
-	told    int      // how many whole feedbacks there were; each ends taken
+	table []byte // the compositor's formats
+	ours  bool   // the tranche that is coming is for our card
+	told  int    // how many whole feedbacks there were; each ends what was taken
+	usual kind   // of pictures
+	wide  kind   // those for HDR: see SetWide
+	kind  *kind  // what Next returns
+	color colors
 
 	pictures []*Picture
 	making   *Picture // the compositor hasn't answered yet
@@ -140,9 +146,31 @@ type Chain struct {
 	enough  atomic.Bool
 }
 
-type tranche struct {
-	ours bool
-	mods []uint64
+// kind is one of the two kinds of pictures that a chain can have.
+type kind struct {
+	format  device.Format
+	fourcc  uint32
+	can     []uint64   // modifiers that the card has for it
+	next    []uint64   // those of the tranche that is coming
+	coming  [][]uint64 // and of the ones before it
+	layouts [][]uint64 // those of the last whole feedback, best first
+	mods    []uint64   // in use
+	refused []uint64
+	taken   []uint64 // the compositor has made buffers of these
+}
+
+func usual(translucent bool) kind {
+	if translucent {
+		return kind{format: device.BGRA8, fourcc: fourccAR24}
+	}
+	return kind{format: device.BGRA8, fourcc: fourccXR24}
+}
+
+func wide(translucent bool) kind {
+	if translucent {
+		return kind{format: device.RGBA16F, fourcc: fourccAB4H}
+	}
+	return kind{format: device.RGBA16F, fourcc: fourccXB4H}
 }
 
 // Picture is one of a surface's buffers.
@@ -151,6 +179,7 @@ type Picture struct {
 	Size    image.Point
 
 	chain    *Chain
+	kind     *kind
 	buffer   *wayland.Buffer
 	params   *wayland.DmabufParams
 	asked    bool       // the compositor will answer to params
@@ -168,10 +197,7 @@ type Picture struct {
 // NewChain makes the chain of a surface, which can't have buffers of
 // another kind until Close.
 func (d *Display) NewChain(card Card, s *wayland.Surface, translucent bool) (*Chain, error) {
-	c := &Chain{d: d, card: card, surface: s, format: fourccXR24, node: -1, stopFD: -1, canAttach: canAttach}
-	if translucent {
-		c.format = fourccAR24
-	}
+	c := &Chain{d: d, card: card, surface: s, usual: usual(translucent), wide: wide(translucent), node: -1, stopFD: -1, canAttach: canAttach}
 	if d.sync == nil && !card.ImplicitSync() {
 		// Nobody would say when a picture is free again.
 		return nil, fmt.Errorf("%w: it has no wp_linux_drm_syncobj_manager_v1, which this driver needs", ErrUnsupported)
@@ -199,9 +225,14 @@ func (d *Display) NewChain(card Card, s *wayland.Surface, translucent bool) (*Ch
 }
 
 func (c *Chain) start() error {
-	can, err := c.card.Modifiers()
-	if err != nil {
+	c.kind = &c.usual
+	var err error
+	if c.usual.can, err = c.card.Modifiers(c.usual.format); err != nil {
 		return fmt.Errorf("%w: %w", ErrUnsupported, err)
+	}
+	if c.d.colors.can() {
+		// Without them HDR video looks as it does elsewhere.
+		c.wide.can, _ = c.card.Modifiers(c.wide.format)
 	}
 	if c.d.sync != nil {
 		if c.stop, err = c.newTimeline(); err != nil {
@@ -221,47 +252,58 @@ func (c *Chain) start() error {
 	f.OnFormatTable = func(fd int, size uint32) { c.table = readTable(fd, size) }
 	f.OnTrancheTargetDevice = func(dev []byte) {
 		n := deviceNumber(dev)
-		c.next.ours = n != 0 && (n == primary || n == render)
+		c.ours = n != 0 && (n == primary || n == render)
 	}
 	f.OnTrancheFormats = func(indices []byte) {
 		le := binary.LittleEndian
 		for ; len(indices) >= 2; indices = indices[2:] {
 			i := 16 * int(le.Uint16(indices))
-			if i+16 > len(c.table) || le.Uint32(c.table[i:]) != c.format {
+			if i+16 > len(c.table) {
 				continue
 			}
-			if m := le.Uint64(c.table[i+8:]); slices.Contains(can, m) {
-				c.next.mods = append(c.next.mods, m)
+			for _, k := range []*kind{&c.usual, &c.wide} {
+				if m := le.Uint64(c.table[i+8:]); le.Uint32(c.table[i:]) == k.fourcc && slices.Contains(k.can, m) {
+					k.next = append(k.next, m)
+				}
 			}
 		}
 	}
 	f.OnTrancheDone = func() {
-		if t := c.next; t.ours && len(t.mods) > 0 {
-			c.coming = append(c.coming, t.mods)
+		for _, k := range []*kind{&c.usual, &c.wide} {
+			if c.ours && len(k.next) > 0 {
+				k.coming = append(k.coming, k.next)
+			}
+			k.next = nil
 		}
-		c.next = tranche{}
+		c.ours = false
 	}
 	f.OnDone = func() {
-		c.layouts, c.coming, c.next, c.taken = c.coming, nil, tranche{}, nil
 		c.told++
-		c.choose()
+		for _, k := range []*kind{&c.usual, &c.wide} {
+			k.layouts, k.coming, k.next, k.taken = k.coming, nil, nil, nil
+			c.choose(k)
+		}
 	}
 	return nil
 }
 
 // choose takes the best layouts that weren't refused. Next then frees the
 // pictures that have none of these.
-func (c *Chain) choose() {
-	for _, l := range c.layouts {
-		c.mods = slices.DeleteFunc(slices.Clone(l), func(m uint64) bool { return slices.Contains(c.refused, m) })
-		if len(c.mods) > 0 {
+func (c *Chain) choose(k *kind) {
+	k.mods = nil
+	for _, l := range k.layouts {
+		k.mods = slices.DeleteFunc(slices.Clone(l), func(m uint64) bool { return slices.Contains(k.refused, m) })
+		if len(k.mods) > 0 {
 			return
 		}
+	}
+	if k == &c.wide {
+		return // Headroom says so
 	}
 	// Also after the compositor changed to another card: its old answers
 	// don't hold any more.
 	why := "no layout in common"
-	if len(c.layouts) > 0 {
+	if len(k.layouts) > 0 {
 		why = "it refused every layout"
 	}
 	c.fail(fmt.Errorf("%w: %s", ErrUnsupported, why))
@@ -304,7 +346,7 @@ func (c *Chain) Next(size image.Point) (*Picture, error) {
 	}
 	var free *Picture
 	c.pictures = slices.DeleteFunc(c.pictures, func(p *Picture) bool {
-		if p.Size != size {
+		if p.Size != size || p.kind != c.kind {
 			p.free() // the compositor keeps the memory for as long as it reads it
 			return true
 		}
@@ -315,7 +357,7 @@ func (c *Chain) Next(size image.Point) (*Picture, error) {
 		if !done {
 			return false
 		}
-		if c.frames-max(p.shown, p.made) > idleFrames || !slices.Contains(c.mods, p.Texture.Modifier) {
+		if c.frames-max(p.shown, p.made) > idleFrames || !slices.Contains(c.kind.mods, p.Texture.Modifier) {
 			p.free()
 			return true
 		}
@@ -330,12 +372,12 @@ func (c *Chain) Next(size image.Point) (*Picture, error) {
 	if free != nil {
 		return free, nil
 	}
-	if m := c.making; m != nil && m.Size != size {
+	if m := c.making; m != nil && (m.Size != size || m.kind != c.kind) {
 		m.free()
 		c.making = nil
 	}
 	switch {
-	case c.making != nil || c.mods == nil:
+	case c.making != nil || len(c.kind.mods) == 0:
 	case len(c.pictures) < maxPictures:
 		p, err := c.make(size)
 		if err != nil {
@@ -352,11 +394,12 @@ func (c *Chain) Next(size image.Point) (*Picture, error) {
 // make asks the compositor for a buffer. The picture is nil if its answer
 // must be waited for.
 func (c *Chain) make(size image.Point) (*Picture, error) {
-	t, err := c.card.NewShared(size.X, size.Y, c.mods)
+	k := c.kind
+	t, err := c.card.NewShared(k.format, size.X, size.Y, k.mods)
 	if err != nil {
 		return nil, err
 	}
-	p := &Picture{Texture: t, Size: size, chain: c, since: c.told, stale: stale.Whole(size)}
+	p := &Picture{Texture: t, Size: size, chain: c, kind: k, since: c.told, stale: stale.Whole(size)}
 	c.making = p
 	if c.sync == nil {
 		if err := c.canAttach(t.FD); err != nil {
@@ -399,8 +442,8 @@ func (c *Chain) make(size image.Point) (*Picture, error) {
 	// for as long as it is being resized. A compositor that can't take this
 	// one after all ends the connection, so windows that have a picture to
 	// show wait for its answer.
-	if len(c.pictures) == 0 && slices.Contains(c.taken, t.Modifier) {
-		b, err := p.params.CreateImmed(int32(size.X), int32(size.Y), c.format)
+	if len(c.pictures) == 0 && slices.Contains(k.taken, t.Modifier) {
+		b, err := p.params.CreateImmed(int32(size.X), int32(size.Y), k.fourcc)
 		if err != nil {
 			return nil, err
 		}
@@ -415,17 +458,17 @@ func (c *Chain) make(size image.Point) (*Picture, error) {
 		p.asked = false
 		c.making = nil
 		p.free()
-		c.refused = append(c.refused, t.Modifier)
-		c.choose()
+		k.refused = append(k.refused, t.Modifier)
+		c.choose(k)
 	}
 	p.asked = true
-	return nil, p.params.Create(int32(size.X), int32(size.Y), c.format)
+	return nil, p.params.Create(int32(size.X), int32(size.Y), k.fourcc)
 }
 
 // taken notes that the compositor has made a buffer of p.
 func (p *Picture) taken() {
 	if c := p.chain; p.since == c.told {
-		c.taken = append(c.taken, p.Texture.Modifier)
+		p.kind.taken = append(p.kind.taken, p.Texture.Modifier)
 	}
 }
 
@@ -540,6 +583,9 @@ func (c *Chain) Attach(p *Picture, t device.Ticket) error {
 		}
 		p.point = release
 	}
+	if err := c.color.attach(&c.d.colors, c.surface, p.kind == &c.wide); err != nil {
+		return err
+	}
 	c.frames++
 	p.shown, p.attached, p.told, p.stale = c.frames, true, false, p.stale[:0]
 	return c.surface.Attach(p.buffer, 0, 0)
@@ -589,6 +635,7 @@ func (c *Chain) Close() {
 		c.sync.Destroy()
 		c.sync = nil
 	}
+	c.color.close()
 	if c.stop != nil {
 		c.stop.Close()
 		c.stop = nil

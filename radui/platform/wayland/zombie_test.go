@@ -14,6 +14,8 @@ var (
 	_ fdEventer = (*DataSource)(nil)
 	_ fdEventer = (*PrimarySource)(nil)
 	_ fdEventer = (*Keyboard)(nil)
+	_ fdEventer = (*DmabufFeedback)(nil)
+	_ fdEventer = (*ColorInformation)(nil)
 )
 
 // TestDestroyedSourceTakesItsFd checks that a send event on its way to a

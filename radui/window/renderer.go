@@ -59,6 +59,12 @@ type RendererInfo struct {
 	//
 	// Experimental: new in 0.7.
 	NoHelper error
+	// HDR reports whether the window shows HDR video with more light than the
+	// screen's white, which needs a Renderer and a screen that can. Package
+	// gfx/gpu says when that is.
+	//
+	// Experimental: new in 1.5.
+	HDR bool
 	// Err says why the window's Renderer doesn't draw it. It is nil when it
 	// does, while it is being readied, and for a window without a Renderer.
 	// It is ErrNoBeginFrame if the app doesn't ask for canvases.

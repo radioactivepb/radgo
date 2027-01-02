@@ -21,6 +21,12 @@ On Windows, with a card for Direct3D 11 (feature level 11.0, which cards have ha
 
 Two things that an app draws itself can differ. Text on a canvas that the app declared opaque (window.Options without Translucent, and never made translucent since) is antialiased in colour, if the desktop wants that, whether or not something opaque was painted under it; in a translucent window, menus included, it is so where an opaque solid colour is under it, but not on opaque pictures and gradients. And blurs with a very large radius that feed further filters can be off by more than a level or two in a few pixels.
 
+### HDR video
+
+On a screen that can be brighter than white, video with HDR (PQ and HLG) that is drawn on the window, by widget/videoview for example, shows its light, as far as the screen has it. White in the video is the white of the window, and everything else in the window keeps its colours. Only highlights that are still too bright for the screen are toned down. Video that is drawn in a layer ([gfx.Canvas].SaveLayer, a blur or another filter) looks as it does on other screens.
+
+This works on Linux with Wayland so far, where the compositor has version 1 of color\-management\-v1 with PQ and BT.2020, as KWin 6.7 has, and where HDR is turned on for the screen. The window changes to HDR shortly after such a video begins, back after it ends, and not more often than once a second; it takes about three times the card's memory for its pictures meanwhile. window.RendererInfo.HDR says whether it is so now. Setting the environment variable RADUI\_HDR to off, no, false or 0 turns it off. KWin's setting for the intensity of sRGB colours makes only windows without HDR more colourful: the window loses that while it shows such a video.
+
 ### What it needs
 
 Nothing is linked in or shipped with the app, which remains one file, except in Apple's App Sandbox (see below).
@@ -60,7 +66,7 @@ and the documentation of gpuhelper has the commands for doing it by hand. Withou
 
 ### Status
 
-Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). The package is new in 0.5, on Windows and macOS in 0.6, with a helper there in 0.7. Which cards and drivers it uses, and how, can change in any release; so can the picture, within the level or two said above. RADUI\_GPU=off and RADUI\_GPU\_HELPER=off stay. RADUI\_GPU=d3d12 is outside the promise: a release can take it away, or make Direct3D 12 what is used without it. The program gpuhelper is Experimental: new in 1.4.
+Stable: inside the compatibility promise (API.md, "Stability and experimental packages"). The package is new in 0.5, on Windows and macOS in 0.6, with a helper there in 0.7. Which cards and drivers it uses, and how, can change in any release; so can the picture, within the level or two said above. RADUI\_GPU=off and RADUI\_GPU\_HELPER=off stay. RADUI\_GPU=d3d12 is outside the promise: a release can take it away, or make Direct3D 12 what is used without it. The program gpuhelper is Experimental: new in 1.4. So is HDR: new in 1.5.
 
 <details><summary>Example</summary>
 <p>
@@ -116,7 +122,7 @@ func main() {
 
 
 <a name="Options"></a>
-## type [Options](<https://git.radon.win/radon/radgo/blob/main/radui/gfx/gpu/gpu.go#L130-L139>)
+## type Options
 
 Options configure a Renderer. The zero Options are good for most apps.
 
@@ -134,7 +140,7 @@ type Options struct {
 ```
 
 <a name="Renderer"></a>
-## type [Renderer](<https://git.radon.win/radon/radgo/blob/main/radui/gfx/gpu/gpu.go#L145-L148>)
+## type Renderer
 
 Renderer draws windows with the graphics card. All windows that are to use it should share one, since each Renderer opens the card for itself. They can belong to several window.Apps on different goroutines. It is a [window.Renderer]. A nil Renderer stands for the CPU renderer.
 
@@ -145,7 +151,7 @@ type Renderer struct {
 ```
 
 <a name="New"></a>
-### func [New](<https://git.radon.win/radon/radgo/blob/main/radui/gfx/gpu/gpu.go#L154>)
+### func New
 
 ```go
 func New(opt *Options) *Renderer
@@ -197,7 +203,7 @@ func main() {
 </details>
 
 <a name="Renderer.WindowRenderer"></a>
-### func (\*Renderer) [WindowRenderer](<https://git.radon.win/radon/radgo/blob/main/radui/gfx/gpu/gpu.go#L167>)
+### func (\*Renderer) WindowRenderer
 
 ```go
 func (r *Renderer) WindowRenderer() *render.Renderer

@@ -282,6 +282,49 @@ which one that is, and the decoder prefers the one that drew last
 (`vidframe.DrawsWith`). A decoder gives a frame out when its card has written
 it, so there is no fence between the two.
 
+## HDR
+
+While a window shows HDR video on a screen that is brighter than white, its
+pictures are *wide*: floats of 16 bits. `hdr.go` decides when.
+
+- **The canvas** (`paint/light.go`) then is a texture of RGBA16F that holds the
+  same numbers as before, encoded as they always are, so blending and the
+  edges of text come out the same. What is brighter than white has more than 1,
+  colours outside of sRGB something below 0. Only the program `Video` writes
+  such numbers, and only on the canvas itself: layers, filters and their results
+  stay bytes. A program that reads what is below it clamps that first.
+- **Tone mapping** is ours, with the curve of BT.2390 (`internal/yuv`), for the
+  *headroom*: how many times as bright as white the screen can be. It works as
+  for a screen without HDR, which is one with a headroom of 1. Light of 203
+  cd/m² is white. So the compositor has nothing left to do, and all systems
+  look alike.
+- **The program `Encode`** turns the canvas and the border into the numbers that
+  the screen gets, in one more texture of the size of the window, from which the
+  chain's pictures are copied as ever. It is redrawn only where there is damage.
+  On Wayland that is PQ with the primaries of BT.2020.
+- **The curve.** PQ says how much light is meant, so `Encode` has to know how
+  much the usual numbers mean. KWin takes a surface without a description for
+  one with a gamma of 2.2 and not for the curve of sRGB, which differs in the
+  dark (`ColorDescription::sRGB` in its `core/colorspace.cpp`, seen in 6.7.5).
+  The tests `TestEncodeKeepsColours` and `TestHDR` turn the numbers back in the
+  same way and compare them to those of a usual window: greys are exact to half
+  a step of 8 bits, and every channel to a 170th of the brightest one.
+- **On Wayland** (`present/color.go`) `color-management-v1` says what the screen
+  can do, when a film first asks, and takes the description of our numbers. It
+  is set or unset in the same commit as the first picture of the other kind, so
+  no picture ever shows with the wrong one. Its luminance is no more than the
+  screen's, so that the compositor leaves it alone.
+- **Changing** happens between two frames. The window shows the last picture
+  until the first one of the other kind is there, and that one is drawn whole.
+  The programs for targets of floats are made in the background before. Between
+  two changes there is at least a second.
+- **The end of a film** shows in a frame that the app draws whole without one.
+  Frames that draw a part don't say, so the app is asked for a whole one after a
+  second of those, and then ever less often, down to one a minute, for a film
+  that is paused.
+
+`RADUI_HDR=off` turns it off.
+
 ## Programs of apps
 
 Package `gfx/effect` has the card draw with programs that come from an app

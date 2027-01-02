@@ -116,6 +116,34 @@ func main() {
   - [func (b \*Buffer) Dispatch(op uint16, m \*Decoder) error](<#Buffer.Dispatch>)
 - [type Callback](<#Callback>)
   - [func (c \*Callback) Dispatch(op uint16, m \*Decoder) error](<#Callback.Dispatch>)
+- [type ColorDescription](<#ColorDescription>)
+  - [func (c \*ColorDescription) Destroy() error](<#ColorDescription.Destroy>)
+  - [func (c \*ColorDescription) Dispatch(op uint16, m \*Decoder) error](<#ColorDescription.Dispatch>)
+  - [func (c \*ColorDescription) GetInformation() (\*ColorInformation, error)](<#ColorDescription.GetInformation>)
+- [type ColorFeedback](<#ColorFeedback>)
+  - [func (c \*ColorFeedback) Destroy() error](<#ColorFeedback.Destroy>)
+  - [func (c \*ColorFeedback) Dispatch(op uint16, \_ \*Decoder) error](<#ColorFeedback.Dispatch>)
+  - [func (c \*ColorFeedback) GetPreferred() (\*ColorDescription, error)](<#ColorFeedback.GetPreferred>)
+- [type ColorInformation](<#ColorInformation>)
+  - [func (c \*ColorInformation) Dispatch(op uint16, m \*Decoder) error](<#ColorInformation.Dispatch>)
+- [type ColorManager](<#ColorManager>)
+  - [func (c \*ColorManager) CreateParams() (\*ColorParams, error)](<#ColorManager.CreateParams>)
+  - [func (c \*ColorManager) Destroy() error](<#ColorManager.Destroy>)
+  - [func (c \*ColorManager) Dispatch(op uint16, m \*Decoder) error](<#ColorManager.Dispatch>)
+  - [func (c \*ColorManager) GetFeedback(s \*Surface) (\*ColorFeedback, error)](<#ColorManager.GetFeedback>)
+  - [func (c \*ColorManager) GetSurface(s \*Surface) (\*ColorSurface, error)](<#ColorManager.GetSurface>)
+- [type ColorParams](<#ColorParams>)
+  - [func (c \*ColorParams) Create() (\*ColorDescription, error)](<#ColorParams.Create>)
+  - [func (\*ColorParams) Dispatch(uint16, \*Decoder) error](<#ColorParams.Dispatch>)
+  - [func (c \*ColorParams) SetMasteringLuminance(low, high uint32) error](<#ColorParams.SetMasteringLuminance>)
+  - [func (c \*ColorParams) SetMaxCLL(light uint32) error](<#ColorParams.SetMaxCLL>)
+  - [func (c \*ColorParams) SetPrimaries(primaries uint32) error](<#ColorParams.SetPrimaries>)
+  - [func (c \*ColorParams) SetTransfer(transfer uint32) error](<#ColorParams.SetTransfer>)
+- [type ColorSurface](<#ColorSurface>)
+  - [func (c \*ColorSurface) Destroy() error](<#ColorSurface.Destroy>)
+  - [func (\*ColorSurface) Dispatch(uint16, \*Decoder) error](<#ColorSurface.Dispatch>)
+  - [func (c \*ColorSurface) SetImageDescription(d \*ColorDescription, intent uint32) error](<#ColorSurface.SetImageDescription>)
+  - [func (c \*ColorSurface) UnsetImageDescription() error](<#ColorSurface.UnsetImageDescription>)
 - [type Compositor](<#Compositor>)
   - [func (c \*Compositor) CreateRegion() (\*Region, error)](<#Compositor.CreateRegion>)
   - [func (c \*Compositor) CreateSurface() (\*Surface, error)](<#Compositor.CreateSurface>)
@@ -467,6 +495,24 @@ func main() {
 
 
 ## Constants
+
+<a name="ColorPerceptual"></a>Numbers that [ColorManager](<#ColorManager>) has for what a compositor can do.
+
+Experimental: made for package gfx/gpu, and may change with it.
+
+```go
+const (
+    // An intent, for ColorSurface.SetImageDescription.
+    ColorPerceptual uint32 = 0
+    // Features: ColorManager.CreateParams, ColorParams.SetMasteringLuminance.
+    ColorFeatureParametric uint32 = 1
+    ColorFeatureMastering  uint32 = 5
+    // A transfer function: SMPTE ST 2084.
+    ColorTransferPQ uint32 = 11
+    // Primaries: ITU-R BT.2020.
+    ColorPrimaries2020 uint32 = 6
+)
+```
 
 <a name="LifetimeOneshot"></a>Constraint lifetimes for PointerConstraints.LockPointer.
 
@@ -1005,6 +1051,294 @@ func (c *Callback) Dispatch(op uint16, m *Decoder) error
 ```
 
 Dispatch decodes event op for the Callback (Object). done is a destructor event: the callback is destroyed once it arrives.
+
+<a name="ColorDescription"></a>
+## type ColorDescription
+
+ColorDescription is wp\_image\_description\_v1. OnReady or OnFailed is called once. It is of no use before, nor after OnFailed.
+
+Experimental: made for package gfx/gpu, and may change with it.
+
+```go
+type ColorDescription struct {
+    Proxy
+    OnFailed func(cause uint32, message string)
+    OnReady  func()
+}
+```
+
+<a name="ColorDescription.Destroy"></a>
+### func (\*ColorDescription) Destroy
+
+```go
+func (c *ColorDescription) Destroy() error
+```
+
+Destroy destroys the object. A surface that has the description keeps it.
+
+<a name="ColorDescription.Dispatch"></a>
+### func (\*ColorDescription) Dispatch
+
+```go
+func (c *ColorDescription) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the ColorDescription (Object).
+
+<a name="ColorDescription.GetInformation"></a>
+### func (\*ColorDescription) GetInformation
+
+```go
+func (c *ColorDescription) GetInformation() (*ColorInformation, error)
+```
+
+GetInformation asks what a description from GetPreferred says.
+
+<a name="ColorFeedback"></a>
+## type ColorFeedback
+
+ColorFeedback is wp\_color\_management\_surface\_feedback\_v1. OnChanged is called when the answer to GetPreferred is another one.
+
+Experimental: made for package gfx/gpu, and may change with it.
+
+```go
+type ColorFeedback struct {
+    Proxy
+    OnChanged func()
+}
+```
+
+<a name="ColorFeedback.Destroy"></a>
+### func (\*ColorFeedback) Destroy
+
+```go
+func (c *ColorFeedback) Destroy() error
+```
+
+Destroy destroys the object.
+
+<a name="ColorFeedback.Dispatch"></a>
+### func (\*ColorFeedback) Dispatch
+
+```go
+func (c *ColorFeedback) Dispatch(op uint16, _ *Decoder) error
+```
+
+Dispatch decodes event op for the ColorFeedback (Object).
+
+<a name="ColorFeedback.GetPreferred"></a>
+### func (\*ColorFeedback) GetPreferred
+
+```go
+func (c *ColorFeedback) GetPreferred() (*ColorDescription, error)
+```
+
+GetPreferred returns the description that suits the surface best where it is now, such as that of its screen. It is one with parameters, which needs ColorFeatureParametric.
+
+<a name="ColorInformation"></a>
+## type ColorInformation
+
+ColorInformation is wp\_image\_description\_info\_v1. It ends with OnDone.
+
+Experimental: made for package gfx/gpu, and may change with it.
+
+```go
+type ColorInformation struct {
+    Proxy
+    OnDone func()
+    // OnTransfer and OnPrimaries give numbers as of ColorManager.
+    OnTransfer  func(transfer uint32)
+    OnPrimaries func(primaries uint32)
+    // OnLuminances is what the numbers can say, and OnTargetLuminance what the
+    // screen can show. The units are those of ColorParams.SetMasteringLuminance.
+    OnLuminances      func(low, high, white uint32)
+    OnTargetLuminance func(low, high uint32)
+}
+```
+
+<a name="ColorInformation.Dispatch"></a>
+### func (\*ColorInformation) Dispatch
+
+```go
+func (c *ColorInformation) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the ColorInformation (Object).
+
+<a name="ColorManager"></a>
+## type ColorManager
+
+ColorManager is wp\_color\_manager\_v1. After the bind the compositor says what it can do, and then calls OnDone. Asking for anything else is a protocol error.
+
+Experimental: made for package gfx/gpu, and may change with it.
+
+```go
+type ColorManager struct {
+    Proxy
+    OnIntent    func(intent uint32)
+    OnFeature   func(feature uint32)
+    OnTransfer  func(transfer uint32)
+    OnPrimaries func(primaries uint32)
+    OnDone      func()
+}
+```
+
+<a name="ColorManager.CreateParams"></a>
+### func (\*ColorManager) CreateParams
+
+```go
+func (c *ColorManager) CreateParams() (*ColorParams, error)
+```
+
+CreateParams starts a description (ColorFeatureParametric).
+
+<a name="ColorManager.Destroy"></a>
+### func (\*ColorManager) Destroy
+
+```go
+func (c *ColorManager) Destroy() error
+```
+
+Destroy destroys the manager. What was made from it stays valid.
+
+<a name="ColorManager.Dispatch"></a>
+### func (\*ColorManager) Dispatch
+
+```go
+func (c *ColorManager) Dispatch(op uint16, m *Decoder) error
+```
+
+Dispatch decodes event op for the ColorManager (Object).
+
+<a name="ColorManager.GetFeedback"></a>
+### func (\*ColorManager) GetFeedback
+
+```go
+func (c *ColorManager) GetFeedback(s *Surface) (*ColorFeedback, error)
+```
+
+GetFeedback returns what tells which colours suit a surface best.
+
+<a name="ColorManager.GetSurface"></a>
+### func (\*ColorManager) GetSurface
+
+```go
+func (c *ColorManager) GetSurface(s *Surface) (*ColorSurface, error)
+```
+
+GetSurface returns what sets the colours of a surface. A surface can have only one such object: a second one is a protocol error (surface\_exists).
+
+<a name="ColorParams"></a>
+## type ColorParams
+
+ColorParams is wp\_image\_description\_creator\_params\_v1: a description in the making. The transfer function and the primaries must be set, and nothing twice.
+
+Experimental: made for package gfx/gpu, and may change with it.
+
+```go
+type ColorParams struct{ Proxy }
+```
+
+<a name="ColorParams.Create"></a>
+### func (\*ColorParams) Create
+
+```go
+func (c *ColorParams) Create() (*ColorDescription, error)
+```
+
+Create makes the description and ends the ColorParams.
+
+<a name="ColorParams.Dispatch"></a>
+### func (\*ColorParams) Dispatch
+
+```go
+func (*ColorParams) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the ColorParams (Object). It has no events.
+
+<a name="ColorParams.SetMasteringLuminance"></a>
+### func (\*ColorParams) SetMasteringLuminance
+
+```go
+func (c *ColorParams) SetMasteringLuminance(low, high uint32) error
+```
+
+SetMasteringLuminance sets how dark the picture can be, in 1/10000 cd/m², and how bright, in cd/m² (ColorFeatureMastering).
+
+<a name="ColorParams.SetMaxCLL"></a>
+### func (\*ColorParams) SetMaxCLL
+
+```go
+func (c *ColorParams) SetMaxCLL(light uint32) error
+```
+
+SetMaxCLL sets the brightest light of any pixel, in cd/m².
+
+<a name="ColorParams.SetPrimaries"></a>
+### func (\*ColorParams) SetPrimaries
+
+```go
+func (c *ColorParams) SetPrimaries(primaries uint32) error
+```
+
+SetPrimaries sets one of the primaries that the manager named.
+
+<a name="ColorParams.SetTransfer"></a>
+### func (\*ColorParams) SetTransfer
+
+```go
+func (c *ColorParams) SetTransfer(transfer uint32) error
+```
+
+SetTransfer sets one of the transfer functions that the manager named.
+
+<a name="ColorSurface"></a>
+## type ColorSurface
+
+ColorSurface is wp\_color\_management\_surface\_v1.
+
+Experimental: made for package gfx/gpu, and may change with it.
+
+```go
+type ColorSurface struct{ Proxy }
+```
+
+<a name="ColorSurface.Destroy"></a>
+### func (\*ColorSurface) Destroy
+
+```go
+func (c *ColorSurface) Destroy() error
+```
+
+Destroy destroys the object. From the next commit on the surface has the colours of one that never had any set.
+
+<a name="ColorSurface.Dispatch"></a>
+### func (\*ColorSurface) Dispatch
+
+```go
+func (*ColorSurface) Dispatch(uint16, *Decoder) error
+```
+
+Dispatch decodes event op for the ColorSurface (Object). It has no events.
+
+<a name="ColorSurface.SetImageDescription"></a>
+### func (\*ColorSurface) SetImageDescription
+
+```go
+func (c *ColorSurface) SetImageDescription(d *ColorDescription, intent uint32) error
+```
+
+SetImageDescription sets what the numbers of the buffers mean from the next commit on. The description must be ready, and can be destroyed after this.
+
+<a name="ColorSurface.UnsetImageDescription"></a>
+### func (\*ColorSurface) UnsetImageDescription
+
+```go
+func (c *ColorSurface) UnsetImageDescription() error
+```
+
+UnsetImageDescription has the surface look from the next commit on as one that never had a description.
 
 <a name="Compositor"></a>
 ## type Compositor

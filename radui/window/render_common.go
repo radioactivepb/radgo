@@ -165,6 +165,8 @@ func renderPoll(h renderHost) bool {
 	if g.r != nil && g.canvas == nil {
 		if err := g.r.Err(); err != nil {
 			renderFailed(h, err)
+		} else if c, ok := g.r.(render.ChangingWindow); ok && c.Again() {
+			h.redraw()
 		}
 	}
 	return false
@@ -247,6 +249,9 @@ func renderInfo(h renderHost, card render.Card, presents bool) RendererInfo {
 	g := h.rendering()
 	i := RendererInfo{GPU: g.r != nil, Err: h.troubles().err, Card: card.Name, NoHelper: card.NoHelper}
 	if g.r != nil {
+		if c, ok := g.r.(render.ChangingWindow); ok {
+			i.HDR = c.HDR()
+		}
 		i.Err = nil
 	} else if i.Err == nil && !g.wanted && !g.asked && presents {
 		i.Err = ErrNoBeginFrame

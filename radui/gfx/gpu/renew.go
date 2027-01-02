@@ -200,6 +200,7 @@ func (d *display) change(card *openedCard) error {
 			s.canvas.Close()
 		}
 		s.freeBorder()
+		s.freeEncoded() // it is made again
 		s.canvas, s.border, s.engine = m.canvas, m.border, e
 		e.users++
 		old.drop()

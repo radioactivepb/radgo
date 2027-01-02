@@ -68,6 +68,16 @@ type CornerWindow interface {
 	SetCorners([]Corner)
 }
 
+// ChangingWindow is a Window that can change how it draws between frames.
+type ChangingWindow interface {
+	// Again reports, once each time, that it is worth drawing the whole window
+	// again though nothing in it has changed. The display's wake function is
+	// called when it is time to ask.
+	Again() bool
+	// HDR reports whether the last frame has shown HDR video with its light.
+	HDR() bool
+}
+
 // Window draws one surface. After an error it is of no more use.
 type Window interface {
 	// Ready reports whether a frame can begin whose buffer has that size.

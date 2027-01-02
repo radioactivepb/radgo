@@ -22,12 +22,13 @@ import (
 
 // fakeTexture remembers whether it was freed.
 type fakeTexture struct {
-	size  image.Point
-	freed bool
+	size   image.Point
+	format device.Format
+	freed  bool
 }
 
 func (t *fakeTexture) Size() image.Point     { return t.size }
-func (t *fakeTexture) Format() device.Format { return device.BGRA8 }
+func (t *fakeTexture) Format() device.Format { return t.format }
 func (t *fakeTexture) Free()                 { t.freed = true }
 
 type fakeCard struct {
@@ -38,12 +39,12 @@ type fakeCard struct {
 	files    int // sync_files given out
 }
 
-func (*fakeCard) Card() (uint64, uint64)                { return 11, 12 }
-func (c *fakeCard) Modifiers() ([]uint64, error)        { return c.mods, c.err }
-func (c *fakeCard) ImplicitSync() bool                  { return c.implicit }
-func (c *fakeCard) SyncFile(device.Ticket) (int, error) { c.files++; return -1, nil }
+func (*fakeCard) Card() (uint64, uint64)                      { return 11, 12 }
+func (c *fakeCard) Modifiers(device.Format) ([]uint64, error) { return c.mods, c.err }
+func (c *fakeCard) ImplicitSync() bool                        { return c.implicit }
+func (c *fakeCard) SyncFile(device.Ticket) (int, error)       { c.files++; return -1, nil }
 
-func (c *fakeCard) NewShared(w, h int, mods []uint64) (*vulkan.Shared, error) {
+func (c *fakeCard) NewShared(f device.Format, w, h int, mods []uint64) (*vulkan.Shared, error) {
 	r, wr, err := os.Pipe() // one end of a pipe is always ready to write to
 	if err != nil {
 		return nil, err
@@ -55,7 +56,7 @@ func (c *fakeCard) NewShared(w, h int, mods []uint64) (*vulkan.Shared, error) {
 		return nil, err
 	}
 	s := &vulkan.Shared{
-		Texture: &fakeTexture{size: image.Pt(w, h)}, FD: fd, Modifier: mods[0],
+		Texture: &fakeTexture{size: image.Pt(w, h), format: f}, FD: fd, Modifier: mods[0],
 		Planes: []vulkan.Plane{{Offset: 0, Stride: uint32(4 * w)}, {Offset: 4096, Stride: 64}},
 	}
 	c.made = append(c.made, s)
@@ -284,7 +285,8 @@ type fixture struct {
 
 var testTable = []format{{fourccXR24, 100}, {fourccAR24, 101}, {fourccXR24, 102}, {fourccXR24, 103}, {fourccXR24, 999}}
 
-func newFixture(t *testing.T, explicit, translucent bool) *fixture {
+// before changes the fixture before the chain starts.
+func newFixture(t *testing.T, explicit, translucent bool, before ...func(*fixture, *Display)) *fixture {
 	t.Helper()
 	c := newCompositor(t)
 	f := &fixture{compositor: c, card: &fakeCard{mods: []uint64{100, 101, 102, 103}, implicit: true}, surface: &wayland.Surface{}, nextID: 0xff000000}
@@ -292,10 +294,7 @@ func newFixture(t *testing.T, explicit, translucent bool) *fixture {
 	conn.Register(&f.surface.Proxy, f.surface)
 	d := &Display{conn: conn, dmabuf: &wayland.DmabufManager{}}
 	conn.Register(&d.dmabuf.Proxy, d.dmabuf)
-	ch := &Chain{d: d, card: f.card, surface: f.surface, format: fourccXR24, node: -1, stopFD: -1, canAttach: func(int) error { return nil }}
-	if translucent {
-		ch.format = fourccAR24
-	}
+	ch := &Chain{d: d, card: f.card, surface: f.surface, usual: usual(translucent), wide: wide(translucent), node: -1, stopFD: -1, canAttach: func(int) error { return nil }}
 	if explicit {
 		d.sync = &wayland.SyncobjManager{}
 		conn.Register(&d.sync.Proxy, d.sync)
@@ -310,6 +309,9 @@ func newFixture(t *testing.T, explicit, translucent bool) *fixture {
 			}
 			return false, nil
 		}
+	}
+	for _, b := range before {
+		b(f, d)
 	}
 	if err := ch.start(); err != nil {
 		t.Fatal(err)
@@ -387,8 +389,8 @@ func TestChain(t *testing.T) {
 	}
 	// Tranches: another card's, one with nothing in common, then ours.
 	f.feedback(f.chain, testTable, wantTranche{5, []uint16{0}}, wantTranche{11, []uint16{1, 4, 77}}, wantTranche{12, []uint16{3, 2}}, wantTranche{11, []uint16{0}})
-	if want := []uint64{103, 102}; !slices.Equal(f.chain.mods, want) {
-		t.Fatalf("layouts %v, want %v", f.chain.mods, want)
+	if want := []uint64{103, 102}; !slices.Equal(f.chain.usual.mods, want) {
+		t.Fatalf("layouts %v, want %v", f.chain.usual.mods, want)
 	}
 	if p := f.next(size); p != nil || f.chain.making == nil {
 		t.Fatal("no buffer was asked for")
@@ -621,7 +623,7 @@ func TestGivenUp(t *testing.T) {
 		if n := f.count(id, 0); n != 1 {
 			t.Errorf("the parameters were destroyed %d times", n)
 		}
-		if len(f.chain.refused) != 0 {
+		if len(f.chain.usual.refused) != 0 {
 			t.Error("the answer changed the chain")
 		}
 	}
@@ -801,17 +803,17 @@ func TestRefused(t *testing.T) {
 		t.Errorf("layout %d", p.Texture.Modifier)
 	}
 	f.feedback(f.chain, testTable, wantTranche{11, []uint16{0, 2}})
-	if !slices.Equal(f.chain.mods, []uint64{102}) {
-		t.Errorf("layouts %v", f.chain.mods)
+	if !slices.Equal(f.chain.usual.mods, []uint64{102}) {
+		t.Errorf("layouts %v", f.chain.usual.mods)
 	}
 	f.feedback(f.chain, testTable, wantTranche{11, []uint16{0}}, wantTranche{11, []uint16{0, 3}}, wantTranche{11, []uint16{2}})
-	if !slices.Equal(f.chain.mods, []uint64{103}) {
-		t.Errorf("layouts %v, want those of the second tranche", f.chain.mods)
+	if !slices.Equal(f.chain.usual.mods, []uint64{103}) {
+		t.Errorf("layouts %v, want those of the second tranche", f.chain.usual.mods)
 	}
 	f.next(size.Add(size))
 	f.event(f.chain.making.params.ID(), 1, nil)
-	if !slices.Equal(f.chain.mods, []uint64{102}) {
-		t.Errorf("layouts %v, want those of the last tranche", f.chain.mods)
+	if !slices.Equal(f.chain.usual.mods, []uint64{102}) {
+		t.Errorf("layouts %v, want those of the last tranche", f.chain.usual.mods)
 	}
 	f.next(size.Add(size))
 	f.event(f.chain.making.params.ID(), 1, nil)

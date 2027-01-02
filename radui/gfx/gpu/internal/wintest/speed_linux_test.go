@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/device"
 	"git.radon.win/radon/radgo/radui/gfx/gpu/internal/vulkan"
 )
 

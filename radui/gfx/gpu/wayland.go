@@ -84,6 +84,8 @@ func (c waylandChain) Next(size image.Point) (picture, error) {
 	return p, err
 }
 
+func (waylandChain) Encoding() device.Encoding { return present.Encoding }
+
 func (c waylandChain) Copy(f *device.Frame, p picture, damage []image.Rectangle, parts ...device.Part) {
 	c.Chain.Copy(f, p.(*present.Picture), damage, parts...)
 }

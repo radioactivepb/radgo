@@ -3,6 +3,7 @@
 package codec
 
 import (
+	"math"
 	"math/rand"
 	"testing"
 	"unsafe"
@@ -72,16 +73,17 @@ func TestScaleRow(t *testing.T) {
 		round := uint(r.Intn(5))
 		need := (n - step + 1) * size
 		src := noise(r, (need+1)/2, 0, 1<<16-1)
+		odd := need & 1 // so that the last byte is the last one before the guard page
 		checkDraw(t, &kernelCase{
 			name: "ScaleRow",
 			bufs: [][]uint16{rows(16 * ((len(cols) + 7) / 8)), src},
-			asm:  func(b [][]uint16) { ScaleRow(asSums(b[0]), asBytes(b[1]), &p, round) },
+			asm:  func(b [][]uint16) { ScaleRow(asSums(b[0]), asBytes(b[1])[odd:], &p, round) },
 			gen: func(b [][]uint16) {
 				at := func(i int32) uint32 {
 					if words {
 						return uint32(b[1][int(i)*step])
 					}
-					return uint32(asBytes(b[1])[int(i)*step])
+					return uint32(asBytes(b[1])[odd+int(i)*step])
 				}
 				for x := range asSums(b[0]) {
 					c := cols[min(x, len(cols)-1)]
@@ -198,6 +200,86 @@ func TestShowRow(t *testing.T) {
 		if c.Set(&k) {
 			t.Errorf("%v was taken", k)
 		}
+	}
+}
+
+func TestToneRow(t *testing.T) {
+	r := needDraw(t)
+	if at := unsafe.Offsetof(Tones{}.light); at != 832 || unsafe.Offsetof(Tones{}.top) != 672 || unsafe.Offsetof(Tones{}.low) != 800 {
+		t.Fatalf("the vector code expects other offsets: %d", at)
+	}
+	// Each table between guard pages too: nothing else may be read.
+	table := func(from, most float32) *Steps {
+		m := newMapping()
+		words := m.place(rows(4*1024), true, 0)
+		s := (*Steps)(unsafe.Pointer(&words[0]))
+		for i := range s {
+			s[i][0] = from + r.Float32()*(most-from)
+		}
+		for i := range 1023 {
+			s[i][1] = s[i+1][0] - s[i][0]
+		}
+		return s
+	}
+	for n := 8; n <= 400; n += 8 {
+		var m [3][4]float32
+		var gamut [3][3]float32
+		for i := range m {
+			for k := range 3 {
+				m[i][k] = (r.Float32()*4 - 2) / (1 << 16)
+				gamut[i][k] = r.Float32()*2 - 0.7
+			}
+			m[i][3] = r.Float32()*400 - 200
+		}
+		light, gain, shown := table(0, 3), table(0.1, 1), table(0, 255)
+		var c Tones
+		c.Set(&m, &gamut, light, gain, shown)
+		look := func(t *Steps, v float32) float32 {
+			v = min(max(v, 0), 1023)
+			k := int(v)
+			return t[k][0] + float32(t[k][1]*(v-float32(k)))
+		}
+		most := 1023 << 16
+		if n&8 == 0 {
+			most = 1<<32 - 1
+		}
+		sum := func() []uint16 {
+			s := rows(2 * n)
+			for i := range asSums(s) {
+				asSums(s)[i] = uint32(r.Int63n(int64(most) + 1))
+				if r.Intn(4) == 0 {
+					asSums(s)[i] = uint32(most * r.Intn(2))
+				}
+			}
+			return s
+		}
+		checkDraw(t, &kernelCase{
+			name: "ToneRow",
+			bufs: [][]uint16{rows(2 * n), sum(), sum(), sum()},
+			asm: func(b [][]uint16) {
+				ToneRow(asBytes(b[0]), asSums(b[1]), asSums(b[2]), asSums(b[3]), &c)
+			},
+			gen: func(b [][]uint16) {
+				for x := range n {
+					var v [3]float32
+					for i := range v {
+						v[i] = float32(m[i][0]*float32(asSums(b[1])[x])) + float32(m[i][1]*float32(asSums(b[2])[x])) +
+							float32(m[i][2]*float32(asSums(b[3])[x])) + m[i][3]
+					}
+					g := look(gain, max(v[0], v[1], v[2]))
+					for i := range v {
+						v[i] = look(light, v[i]) * g
+					}
+					p := asBytes(b[0])[4*x:]
+					for i := range 3 {
+						k := float32(gamut[i][0]*v[0]) + float32(gamut[i][1]*v[1]) + float32(gamut[i][2]*v[2])
+						k = float32(math.Sqrt(float64(min(max(k, 0), 1)))) * 1023
+						p[2-i] = uint8(look(shown, k) + 0.5)
+					}
+					p[3] = 255
+				}
+			},
+		})
 	}
 }
 

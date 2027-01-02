@@ -14,9 +14,10 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 | 0.4 | 2.2 |
 | 0.5 and later | none |
 
+## 1.4.0 (2027-01-01)
 ## Unreleased (1.5.0)
 
-### RadLib
+See the [release notes](release/v1.4.0-notes.md).
 
 - video/theora (new, Experimental): decodes Theora, with the same samples as libtheora.
 - video/mjpeg (new, Experimental): decodes Motion JPEG, interlaced and QuickTime's A and B kinds too, with the same samples as FFmpeg.
@@ -33,14 +34,12 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - sys/launcher: on Windows the count and progress bar come back when a hidden window is shown again or Explorer restarts.
 - sys/proc: on Windows an open Group keeps the head's process ID, so CTRL_BREAK can't reach another process.
 
-### RadUI
 
 - widget (Experimental): Checkbox.SetState and State show a partly checked box. Dropdown.Placeholder shows while nothing is chosen. Drawing shows what a function paints.
 - widget/icon (Experimental): 31 new icons, such as Cut, Paste, Save and Print.
 - widget/videoview: without a graphics card a picture is drawn straight into the window.
 - widget/print: on Windows a printer name over 31 characters is cut into DEVMODE instead of left out.
 
-## Unreleased (1.4.0)
 
 ### RadLib
 
@@ -64,7 +63,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - app/update: Forge and NewForgeChecker are no longer Experimental.
 - text/buffer (Experimental): PosUnits and OffsetUnits count columns in grapheme clusters with the unit Graphemes (#739). Buffer.SetClean and IsClean mark the saved text and follow undo and redo (#744).
 - text/vt (#784): the first row of a two-line bash prompt no longer disappears after a resize when the next row starts with the same text. Broken in 1.3.4.
-- sys/term/lineedit (Experimental): Options.LiveResize draws the prompt while the window is dragged, off by default (#118).
+- sys/term/lineedit (Experimental): Options.LiveResize draws the prompt while the window is dragged, off by default. In Apple Terminal the prompt still waits for the end of the drag (#118).
 - Damaged and hostile input, found by fuzzing: archive/sevenzip no longer panics on a damaged header, and font/shape bounds the text that several lookups of a font make longer one after the other. text/diff writes no carriage return into a hunk line, intl/po's WriteMO returns an error for a NUL in a translation, where it wrote a file that could not be read, sys/term/lineedit's history keeps a carriage return at the end of an entry, and net/download's SafeName gives the same name for a name it has already cut.
 - text/vt/keys: a terminal's window size report is an Input.Reply (#118).
 - text/fts: an example that puts an exact symbol name first, then pages (#758).

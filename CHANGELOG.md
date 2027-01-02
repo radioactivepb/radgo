@@ -24,6 +24,7 @@ See the [release notes](release/v1.4.1-notes.md).
 - video/mpeg2: a packet with more than 4 pictures that together exceed 64 million pixels is refused.
 - video/decode: H.264 and H.265 slices without data or with a quantizer out of range are refused before they reach the graphics driver.
 - media/player, media/matroska: what is read ahead stays under 48 MB also for files with millions of empty packets.
+- media/player: turning on or changing the sound track while a file was being read could leave the sound playing from the wrong place from then on.
 - media/subtitle, media/hls: subtitles and HLS playlists made to fill the memory no longer do. Cues whose times run backwards are put in order at once.
 - net/mdns: Browse asks at most once a second, whatever lifetimes the answers have.
 - app/install: on Windows an install or uninstall no longer fails when a file or the install record is open for a moment.

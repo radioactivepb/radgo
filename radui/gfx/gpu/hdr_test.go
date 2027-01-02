@@ -7,6 +7,7 @@ import (
 	"errors"
 	"image"
 	"math/rand/v2"
+	"strings"
 	"testing"
 	"time"
 
@@ -47,8 +48,12 @@ func newCinema(f *fixture) *cinema { return newCinemaAt(f, image.Rect(6, 11, 130
 func newCinemaAt(f *fixture, at image.Rectangle) *cinema {
 	t := f.t
 	x := &cinema{inFrame: newInFrame(f, image.Pt(140, 100), at, 3), t: t, film: highlight(t), where: image.Rect(70, 30, 110, 60)}
-	if !x.s.card.Info().Has(device.RGBA16F) {
+	i := x.s.card.Info()
+	if !i.Has(device.RGBA16F) {
 		t.Skip("the card can't draw on floats")
+	}
+	if strings.Contains(i.Name, "Direct3D 12") {
+		t.Skip("no window has HDR with Direct3D 12, which has no shader for device.Encode")
 	}
 	return x
 }

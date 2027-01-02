@@ -556,6 +556,7 @@ type Reader struct
 field Reader.Brand string
 field Reader.Brands []string
 func (rd *Reader) Chapters() []media.Chapter  (experimental)
+func (rd *Reader) Duration() time.Duration  (experimental)
 func (rd *Reader) ReadPacket() (media.Packet, error)
 func (rd *Reader) Seek(track int, t time.Duration) error
 field Reader.Title string  (experimental)

@@ -12,14 +12,15 @@ import (
 
 // ticket is a [device.Ticket]. The card raises the device's event to the
 // frame's number when it is done, which ends a wait. The next frame does so
-// too if the card gave this one up, so only the command buffer's status says
-// how the frame went.
+// too if the card gave this one up, so only the status of the command buffers
+// says how the frame went.
 type ticket struct {
 	d     *Device
 	value uint64 // of the event
 
 	mu            sync.Mutex
-	event, buffer objc.ID // held, 0 when they aren't needed any more
+	event, buffer objc.ID   // held, 0 when they aren't needed any more
+	before        []objc.ID // the frame's command buffers before the last one, held too
 	done          bool
 	err           error // why the card gave the frame up
 	waiting       int   // goroutines that use event and buffer
@@ -76,14 +77,22 @@ func (t *ticket) look() (done bool, err error) {
 	if t.d.Err() != nil {
 		return true, nil
 	}
-	switch t.d.drawStatus(t.buffer) {
-	case statusCompleted:
-		return true, nil
-	case statusError:
-		pooled(func() { err = nsError(t.buffer.Send("error"), "the card gave a frame up") })
-		return true, err
+	done = true
+	for i := range len(t.before) + 1 {
+		b := t.buffer // whose status says nothing about the others
+		if i < len(t.before) {
+			b = t.before[i]
+		}
+		switch t.d.drawStatus(b) {
+		case statusCompleted:
+		case statusError:
+			pooled(func() { err = nsError(b.Send("error"), "the card gave a frame up") })
+			return true, err
+		default:
+			done = false
+		}
 	}
-	return false, nil
+	return done, nil
 }
 
 // failed returns why the card gave the frame up, or nil.
@@ -95,13 +104,74 @@ func (t *ticket) failed() error {
 
 // Scheduled waits until the driver has taken over the frame that t stands
 // for. From then on the screen waits for it before it shows an IOSurface
-// that the frame draws on. An error means that the device is lost.
-func (d *Device) Scheduled(t device.Ticket) error {
-	t.(*ticket).scheduled()
+// that the frame draws on. It returns [device.ErrBusy] if that takes too
+// long; any other error means that the device is lost.
+func (d *Device) Scheduled(t device.Ticket) error { return d.Taken(t, d.lim.scheduled) }
+
+// Taken is Scheduled with a limit of the caller's. With 0 it has none: that is
+// for a process that somebody else ends when the driver hangs.
+func (d *Device) Taken(t device.Ticket, timeout time.Duration) error {
+	if !t.(*ticket).scheduled(timeout) && d.Err() == nil {
+		return device.ErrBusy
+	}
 	return d.Err()
 }
 
-func (t *ticket) scheduled() {
+// has reports whether the driver has the frame.
+func (t *ticket) has() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.done || t.d.drawStatus(t.buffer) >= statusScheduled
+}
+
+// scheduled waits until the driver has the frame, and reports whether it does.
+func (t *ticket) scheduled(timeout time.Duration) bool {
+	if t.has() {
+		return true
+	}
+	if timeout <= 0 {
+		t.schedule()
+		return true
+	}
+	if t.d.stuck.Load() > 0 {
+		return false
+	}
+	// Metal's own wait has no limit, so a driver that hangs keeps the
+	// goroutine that does it.
+	taken := make(chan struct{})
+	late := false // guarded by t.mu
+	go func() {
+		t.schedule()
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		close(taken)
+		if late {
+			t.d.stuck.Add(-1)
+		}
+	}()
+	over := time.NewTimer(timeout)
+	defer over.Stop()
+	select {
+	case <-taken:
+		return true
+	case <-t.d.lost:
+		return false
+	case <-over.C:
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	select {
+	case <-taken:
+		return true
+	default:
+	}
+	late = true
+	t.d.stuck.Add(1)
+	return false
+}
+
+// schedule waits for as long as the driver takes.
+func (t *ticket) schedule() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.done {
@@ -109,7 +179,7 @@ func (t *ticket) scheduled() {
 	}
 	t.waiting++
 	t.mu.Unlock()
-	pooled(func() { t.buffer.Send("waitUntilScheduled") })
+	pooled(func() { t.d.schedule(t.buffer) })
 	t.mu.Lock()
 	t.waiting--
 	t.tidy()
@@ -121,7 +191,10 @@ func (t *ticket) tidy() {
 		pooled(func() {
 			t.event.Release()
 			t.buffer.Release()
+			for _, b := range t.before {
+				b.Release()
+			}
 		})
-		t.event, t.buffer = 0, 0
+		t.event, t.buffer, t.before = 0, 0, nil
 	}
 }

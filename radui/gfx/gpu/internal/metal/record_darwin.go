@@ -16,8 +16,9 @@ import (
 type recorder struct {
 	d      *Device
 	f      *frame
-	buffer objc.ID // the MTLCommandBuffer
-	blit   objc.ID // the MTLBlitCommandEncoder in use, or 0
+	buffer objc.ID   // the MTLCommandBuffer
+	before []objc.ID // those of the frame that are committed, held for its ticket
+	blit   objc.ID   // the MTLBlitCommandEncoder in use, or 0
 
 	// Arguments that go by their address.
 	at, to size // an MTLOrigin
@@ -28,12 +29,19 @@ type recorder struct {
 
 // record writes and commits the command buffer, and makes the frame's
 // ticket. d.mu is held, and there is an autorelease pool.
-func (d *Device) record(f *frame, end func(*recorder)) error {
+func (d *Device) record(f *frame, end func(*recorder)) (err error) {
 	c, s := &d.call, &d.sel
 	r := &recorder{d: d, f: f, buffer: c.msg(d.queue, s.CommandBuffer)}
 	if r.buffer == 0 {
 		return d.fail(errors.New("no command buffer"))
 	}
+	defer func() {
+		if err != nil {
+			for _, b := range r.before {
+				b.Release()
+			}
+		}
+	}()
 	for _, u := range f.f.Early {
 		r.upload(u)
 	}
@@ -59,7 +67,7 @@ func (d *Device) record(f *frame, end func(*recorder)) error {
 	r.endBlit()
 	d.serial++
 	c.msg(r.buffer, s.EncodeSignal, uintptr(d.event), uintptr(d.serial))
-	f.ticket = &ticket{d: d, value: d.serial, event: c.msg(d.event, s.Retain), buffer: c.msg(r.buffer, s.Retain)}
+	f.ticket = &ticket{d: d, value: d.serial, event: c.msg(d.event, s.Retain), buffer: c.msg(r.buffer, s.Retain), before: r.before}
 	c.msg(r.buffer, s.Commit)
 	return nil
 }
@@ -114,6 +122,8 @@ func (r *recorder) read(t *texture, from image.Rectangle, buffer objc.ID, row in
 	c.send()
 }
 
+var loads = [...]uintptr{device.Keep: loadLoad, device.Clear: loadClear, device.Discard: loadDontCare}
+
 func (r *recorder) pass(p *device.Pass) error {
 	r.endBlit()
 	d, c, s := r.d, &r.d.call, &r.d.sel
@@ -121,7 +131,7 @@ func (r *recorder) pass(p *device.Pass) error {
 	desc := c.msg(objc.Class("MTLRenderPassDescriptor"), s.PassDescriptor)
 	a := c.msg(c.msg(desc, s.ColorAttachments), s.At, 0)
 	c.msg(a, s.SetTexture, uintptr(target.image))
-	c.msg(a, s.SetLoadAction, [...]uintptr{device.Keep: loadLoad, device.Clear: loadClear, device.Discard: loadDontCare}[p.Load])
+	c.msg(a, s.SetLoadAction, loads[p.Load])
 	c.msg(a, s.SetStoreAction, storeStore)
 	if p.Load == device.Clear {
 		c.to(a, s.SetClearColor).Float(float64(p.Color[0])).Float(float64(p.Color[1])).Float(float64(p.Color[2])).Float(float64(p.Color[3]))

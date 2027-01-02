@@ -17,7 +17,7 @@ import (
 // protocol changes with everything below that the app and the helper have to
 // agree on. They are two runs of one program, unless that was updated while
 // the app was running.
-const protocol = 4
+const protocol = 5
 
 // Op says what a message is.
 type Op uint32

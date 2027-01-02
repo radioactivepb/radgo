@@ -83,6 +83,7 @@ func main() {
 - [type Subtitler](<#Subtitler>)
 - [type View](<#View>)
   - [func New(src Source) \*View](<#New>)
+  - [func (v \*View) Access(c \*widget.AccessContext)](<#View.Access>)
   - [func (v \*View) Attached()](<#View.Attached>)
   - [func (v \*View) Detached()](<#View.Detached>)
   - [func (v \*View) Event(e widget.Event) bool](<#View.Event>)
@@ -144,7 +145,7 @@ type Subtitler interface {
 
 View shows the pictures of a Source. Its natural size is that of the picture in logical pixels, shrunk to the space it is given.
 
-Its accessible name is Base.Label. Set it to say what the video is.
+Its accessible name is Base.Label. Set it to say what the video is, and screen readers find a picture with that name.
 
 ```go
 type View struct {
@@ -186,6 +187,15 @@ func New(src Source) *View
 ```
 
 New returns a View of src, which may be nil.
+
+<a name="View.Access"></a>
+### func (\*View) Access
+
+```go
+func (v *View) Access(c *widget.AccessContext)
+```
+
+Access implements widget.Accessible.
 
 <a name="View.Attached"></a>
 ### func (\*View) Attached

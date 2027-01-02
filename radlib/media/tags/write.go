@@ -158,7 +158,11 @@ func WriteFile(name string, t *Tags, opt *WriteOptions) error {
 //     the stream's later pages are renumbered and their CRCs
 //     rewritten; other streams' pages are not touched. Padding is the
 //     zero bytes after the Opus comments or a FLAC PADDING packet;
-//     Vorbis has none. A stream whose comment header shares a page
+//     Vorbis has none. An Ogg Skeleton stream is kept true: its header
+//     count for the stream and, in version 4.0, the segment length, the
+//     offset of the first data page and the offsets of its seek index
+//     (an index with no room for a longer offset loses its last key
+//     point). A stream whose comment header shares a page
 //     with other data gives ErrWriteUnsupported.
 //   - MP4 and M4A: the moov/udta/meta/ilst items, added if missing,
 //     with a free box after ilst as padding. When moov changes size, a
@@ -166,8 +170,11 @@ func WriteFile(name string, t *Tags, opt *WriteOptions) error {
 //     shrinks, only while that free box stays within 1 MiB or Padding,
 //     or was larger already; the old moov bytes it then covers are
 //     zeroed, so removed data does not stay in the file); otherwise
-//     the chunk offsets (stco, co64) of every track are moved with the
-//     media data. Items Read made no Field of are kept as they are; a
+//     the file offsets that point at what moves are corrected: every
+//     track's chunk offsets (stco, co64) and offsets of auxiliary
+//     information (saio, which encrypted files have) and the item
+//     locations (iloc) of meta boxes. Items Read made no Field of are
+//     kept as they are; a
 //     "covr" item holds the pictures, which lose their Type and
 //     Description. The whole moov box is loaded, counted against
 //     WriteOptions.Limits. Fragmented files (moof, mvex) give
@@ -356,8 +363,20 @@ func (p *plan) unchanged(r io.ReaderAt) (bool, error) {
 }
 
 func (p *plan) writeTo(w io.Writer, r io.ReaderAt) error {
+	edits := p.edits
+	if p.renum != nil {
+		// Edits behind where the renumbering starts (pages of other
+		// streams, at their old size) are read through it.
+		i := 0
+		for i < len(edits) && edits[i].off < p.renum.from {
+			i++
+		}
+		if i < len(edits) {
+			r, edits = &patched{r, edits[i:]}, edits[:i]
+		}
+	}
 	var pos int64
-	for _, e := range p.edits {
+	for _, e := range edits {
 		if err := copyRange(w, r, pos, e.off); err != nil {
 			return err
 		}
@@ -373,6 +392,23 @@ func (p *plan) writeTo(w io.Writer, r io.ReaderAt) error {
 		return p.renum.copy(w, r, p.size)
 	}
 	return copyRange(w, r, pos, p.size)
+}
+
+// patched reads r with edits that keep their size applied.
+type patched struct {
+	r     io.ReaderAt
+	edits []edit
+}
+
+func (p *patched) ReadAt(b []byte, off int64) (int, error) {
+	n, err := p.r.ReadAt(b, off)
+	for _, e := range p.edits {
+		from, to := max(off, e.off), min(off+int64(n), e.off+e.n)
+		if from < to {
+			copy(b[from-off:to-off], e.data[from-e.off:])
+		}
+	}
+	return n, err
 }
 
 // copyRange copies r[from:to) to w.
@@ -478,8 +514,14 @@ func makePlan(r io.ReaderAt, size int64, t *Tags, opt *WriteOptions) (*plan, err
 		}
 		pl.renum = renum
 	case FormatMP4:
-		if err := add(w.mp4()); err != nil {
+		edits, err := w.mp4()
+		if err != nil {
 			return nil, err
+		}
+		for _, e := range edits {
+			if err := add(e, nil); err != nil {
+				return nil, err
+			}
 		}
 	case "":
 		if !id3Read && lay.ape == nil {

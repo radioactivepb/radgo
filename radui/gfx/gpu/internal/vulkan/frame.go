@@ -262,7 +262,7 @@ func (f *frame) shrink() {
 // untimed is for a frame that wasn't drawn.
 func (f *frame) untimed() {
 	for _, p := range f.timed {
-		p.Timed(0)
+		p.Timed(0, 0)
 		p.timed = 0
 	}
 }

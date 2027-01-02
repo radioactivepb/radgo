@@ -430,7 +430,11 @@ func valueGet(o *comObject, a *callArgs) uintptr {
 	if c.n.Role == RolePassword {
 		return uintptr(uiaENotSupported) // section 4.2: never read a password
 	}
-	b := newBSTR(textOf(c.n))
+	text := textOf(c.n)
+	if c.n.Text == nil && c.n.Value != nil {
+		text = c.n.Value.Text
+	}
+	b := newBSTR(text)
 	if b == 0 {
 		return uintptr(eOutOfMemory)
 	}

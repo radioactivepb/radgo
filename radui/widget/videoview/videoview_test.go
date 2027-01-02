@@ -10,6 +10,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media/player"
 	"git.radon.win/radon/radgo/radlib/media/subtitle"
 	"git.radon.win/radon/radgo/radlib/video"
+	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/widgettest"
@@ -407,4 +408,11 @@ func TestPictureSubtitles(t *testing.T) {
 	if r := v.layScreen(gfx.Rect{Y: 50, W: 400, H: 200}); r[1].Y+r[1].H != 200 || r[1].Y-r[0].Y != 20 {
 		t.Errorf("two lines are at %v", r)
 	}
+}
+
+func TestAccess(t *testing.T) {
+	v := New(nil)
+	v.Label = "Holiday film"
+	h := widgettest.New(t, v, &widgettest.Options{Width: 100, Height: 80})
+	h.Find(a11y.RoleImage, "Holiday film")
 }

@@ -83,6 +83,7 @@ func main() {
 - [type Motion](<#Motion>)
 - [type View](<#View>)
   - [func New(e \*effect.Effect) \*View](<#New>)
+  - [func (v \*View) Access(c \*widget.AccessContext)](<#View.Access>)
   - [func (v \*View) Detached()](<#View.Detached>)
   - [func (v \*View) Effect() \*effect.Effect](<#View.Effect>)
   - [func (v \*View) Event(e widget.Event) bool](<#View.Event>)
@@ -119,7 +120,7 @@ const (
 
 View shows an effect. It fills the space that it is given; its natural size is zero.
 
-Its accessible name is Base.Label. Set it to say what the effect shows, and leave it empty for a mere decoration.
+Its accessible name is Base.Label. Set it to say what the effect shows, and screen readers find a picture with that name; leave it empty for a mere decoration, which they pass over.
 
 ```go
 type View struct {
@@ -153,6 +154,15 @@ func New(e *effect.Effect) *View
 ```
 
 New returns a View of e, which may be nil. An effect is for one View at a time.
+
+<a name="View.Access"></a>
+### func (\*View) Access
+
+```go
+func (v *View) Access(c *widget.AccessContext)
+```
+
+Access implements widget.Accessible.
 
 <a name="View.Detached"></a>
 ### func (\*View) Detached

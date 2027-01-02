@@ -229,7 +229,7 @@ func (ad *uiaAdapter) events(w *uiaWin, old, s *uiaSnap, first bool) []uiaEv {
 			{n.States&Busy != o.States&Busy, uiaAriaPropertiesPropertyID, pStr(ariaProperties(n))},
 			{patternsOf(n).has(uiToggle) && toggleState(n) != toggleState(o), uiaToggleToggleStatePropertyID, pI4(toggleState(n))},
 			{patternsOf(n).has(uiExpandCollapse) && expandState(n) != expandState(o), uiaExpandCollapseExpandCollapseStatePropertyID, pI4(expandState(n))},
-			{n.Value != nil && o.Value != nil && !sameFloat(n.Value.Now, o.Value.Now), uiaRangeValueValuePropertyID, propNow(n.Value)},
+			{n.Value != nil && o.Value != nil && !n.Value.Quiet && !sameFloat(n.Value.Now, o.Value.Now), uiaRangeValueValuePropertyID, propNow(n.Value)},
 			{n.Text != nil && o.Text != nil && n.Text.Value != o.Text.Value && n.Role != RolePassword && patternsOf(n).has(uiValue), uiaValueValuePropertyID, pStr(eventText(textOf(n)))},
 		}
 		if pos, size, ok := placeInList(n); ok {
@@ -237,6 +237,9 @@ func (ad *uiaAdapter) events(w *uiaWin, old, s *uiaSnap, first bool) []uiaEv {
 			props = append(props,
 				propChange{pos != was, uiaPositionInSetPropertyID, pI4(count32(pos))},
 				propChange{size != wasSize, uiaSizeOfSetPropertyID, pI4(count32(size))})
+		}
+		if n.Role == RoleSlider && n.Value != nil && o.Value != nil && !n.Value.Quiet && patternsOf(n).has(uiValue) {
+			props = append(props, propChange{n.Value.Text != o.Value.Text, uiaValueValuePropertyID, pStr(n.Value.Text)})
 		}
 		h, v := axes(n.Scroll)
 		oh, ov := axes(o.Scroll)

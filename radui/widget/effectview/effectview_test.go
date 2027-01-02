@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"git.radon.win/radon/radgo/radui/a11y"
 	"git.radon.win/radon/radgo/radui/gfx/effect"
 	"git.radon.win/radon/radgo/radui/widget"
 	"git.radon.win/radon/radgo/radui/widget/widgettest"
@@ -175,5 +176,17 @@ func TestSetEffect(t *testing.T) {
 	h.Advance(time.Second)
 	if *asked != n {
 		t.Error("it moves outside of a window")
+	}
+}
+
+func TestAccess(t *testing.T) {
+	for _, label := range []string{"Spectrum", ""} {
+		v := New(nil)
+		v.Label = label
+		h := widgettest.New(t, v, &widgettest.Options{Width: 100, Height: 80})
+		got := h.FindAll(a11y.RoleImage, label)
+		if want := min(len(label), 1); len(got) != want {
+			t.Errorf("label %q: %d pictures, want %d", label, len(got), want)
+		}
 	}
 }

@@ -27,13 +27,8 @@ func outputs(t testing.TB, p *Program, src string) (spv []byte, hlsl, metal stri
 	return
 }
 
-// The outputs for programs made at random. Khronos' checker looks at the
-// SPIR-V where it is installed.
+// The outputs for programs made at random.
 func TestCards(t *testing.T) {
-	val, err := exec.LookPath("spirv-val")
-	if err != nil {
-		t.Log("without spirv-val")
-	}
 	dir := t.TempDir()
 	n := 200
 	if testing.Short() {
@@ -57,7 +52,15 @@ func TestCards(t *testing.T) {
 		}
 		files = append(files, name)
 	}
-	if val == "" {
+	validate(t, files...)
+}
+
+// validate has Khronos' checker look at SPIR-V, where it is installed.
+func validate(t *testing.T, files ...string) {
+	t.Helper()
+	val, err := exec.LookPath("spirv-val")
+	if err != nil {
+		t.Log("without spirv-val")
 		return
 	}
 	for _, f := range files {
@@ -74,7 +77,7 @@ func TestBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := p.Block(nil, &Set{Values: map[string][]uint32{"m": {1, 2, 3, 4, 5, 6, 7, 8, 9}, "f": {10}, "b": {0, yes}}}, 7, 5)
-	want := []uint32{bits(7), bits(5), 0, 0, 1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0, 10, 0, 0, 0, 0, yes, 0, 0}
+	want := []uint32{bits(7), bits(5), Enough, 0, 1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0, 10, 0, 0, 0, 0, yes, 0, 0}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("got %v, want %v", got, want)
 	}

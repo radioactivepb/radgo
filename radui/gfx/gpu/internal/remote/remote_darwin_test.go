@@ -66,6 +66,13 @@ func (d *failing) Submit(f *device.Frame) (device.Ticket, error) {
 	return d.Device.Submit(f)
 }
 
+func (d *failing) Taken(k device.Ticket, timeout time.Duration) error {
+	if d.frames == 3 && d.how == "hang later" {
+		ffi.Call(objc.Func("sleep"), 1000)
+	}
+	return d.Device.Taken(k, timeout)
+}
+
 func open(t *testing.T, how string) *remote.Device {
 	t.Helper()
 	if err := darwin.Load(); err != nil {
@@ -208,7 +215,7 @@ func reports(t *testing.T) int {
 // and another helper can draw. macOS doesn't tell the user about a crash.
 func TestDriverFails(t *testing.T) {
 	before := reports(t)
-	for _, how := range []string{"bad memory access", "abort", "exit", "hang"} {
+	for _, how := range []string{"bad memory access", "abort", "exit", "hang", "hang later"} {
 		t.Run(how, func(t *testing.T) {
 			d := open(t, how)
 			shown, err := newPicture(d, 200, 100)
@@ -231,7 +238,7 @@ func TestDriverFails(t *testing.T) {
 			begin := time.Now()
 			_, err = next.fill(d, 30)
 			took, limit := time.Since(begin), 1500*time.Millisecond
-			if how == "hang" {
+			if strings.HasPrefix(how, "hang") {
 				if !errors.Is(err, device.ErrBusy) || took < 900*time.Millisecond {
 					t.Errorf("a frame for a driver that hangs: %v after %v", err, took)
 				}
@@ -247,7 +254,7 @@ func TestDriverFails(t *testing.T) {
 				t.Errorf("after %v: %v", took, err)
 			}
 			t.Logf("known after %v: %v", took, err)
-			want := map[string]string{"bad memory access": "SIG", "abort": "SIG", "exit": "exit status 3", "hang": "answered"}[how]
+			want := map[string]string{"bad memory access": "SIG", "abort": "SIG", "exit": "exit status 3", "hang": "answered", "hang later": "answered"}[how]
 			if err != nil && !strings.Contains(err.Error(), want) {
 				t.Errorf("the error doesn't say %q", want)
 			}

@@ -23,6 +23,7 @@ import (
 	"git.radon.win/radon/radgo/radlib/media/matroska"
 	"git.radon.win/radon/radgo/radlib/media/mp4"
 	"git.radon.win/radon/radgo/radlib/video"
+	"git.radon.win/radon/radgo/radlib/video/internal/hwpic"
 	"git.radon.win/radon/radgo/radlib/video/internal/streamtest"
 )
 
@@ -115,11 +116,11 @@ func loadClip(t testing.TB, path string, data *bytes.Buffer) *clip {
 	}
 	type shot struct {
 		frame uint64
-		look  *look
+		look  *hwpic.Look
 		size  int
 	}
 	at := map[uint64][]int{} // frame to its pictures
-	looks := map[uint64]*look{}
+	looks := map[uint64]*hwpic.Look{}
 	bits := map[uint64]uint32{}
 	packet := map[uint64]media.Packet{}
 	var order []shot
@@ -137,7 +138,7 @@ func loadClip(t testing.TB, path string, data *bytes.Buffer) *clip {
 				for _, x := range bytes.TrimRight(b, "\x00") {
 					h = (h ^ uint64(x)) * 1099511628211
 				}
-				r := v.look.crop
+				r := v.look.Crop
 				at[v.frame] = append(at[v.frame], len(c.pics))
 				looks[v.frame], bits[v.frame], packet[v.frame] = v.look, v.stream.bits, p
 				c.pics = append(c.pics, fakePicture{
@@ -146,14 +147,14 @@ func loadClip(t testing.TB, path string, data *bytes.Buffer) *clip {
 				})
 			}
 			for _, e := range s.events {
-				if e.show {
-					q := packet[e.frame]
-					if e.at != nil {
-						q = *e.at
+				if e.Show {
+					q := packet[e.Frame]
+					if e.At != nil {
+						q = *e.At
 					}
 					q.Data = nil
 					c.shown = append(c.shown, q)
-					order = append(order, shot{frame: e.frame, look: looks[e.frame]})
+					order = append(order, shot{frame: e.Frame, look: looks[e.Frame]})
 				}
 			}
 		}
@@ -179,10 +180,10 @@ func loadClip(t testing.TB, path string, data *bytes.Buffer) *clip {
 		wide = 2
 	}
 	for _, s := range order {
-		w, h := s.look.crop.Dx(), s.look.crop.Dy()
+		w, h := s.look.Crop.Dx(), s.look.Crop.Dy()
 		size, cw, ch := w*h*wide, (w+1)/2, (h+1)/2
 		half := cw * ch * wide
-		if !s.look.gray || c.track.Codec == media.CodecH264 { // ffmpeg adds gray chroma there
+		if !s.look.Gray || c.track.Codec == media.CodecH264 { // ffmpeg adds gray chroma there
 			size += 2 * half
 		}
 		if len(raw) < size {
@@ -194,7 +195,7 @@ func loadClip(t testing.TB, path string, data *bytes.Buffer) *clip {
 		// NV12 or P010, as the card has it.
 		pic := bytes.Clone(raw[:w*h*wide])
 		for i := 0; i < half; i += wide {
-			if s.look.gray {
+			if s.look.Gray {
 				pic = append(pic, make([]byte, 2*wide)...) // what drivers leave there is nobody's business
 				continue
 			}
@@ -207,7 +208,7 @@ func loadClip(t testing.TB, path string, data *bytes.Buffer) *clip {
 			}
 		}
 		data.Write(pic)
-		if s.look.gray {
+		if s.look.Gray {
 			pic = pic[:w*h*wide]
 			if wide == 2 { // there is no gray format for it
 				for range cw * ch * 2 {

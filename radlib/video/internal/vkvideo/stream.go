@@ -7,7 +7,7 @@ import (
 
 	"git.radon.win/radon/radgo/internal/chelper"
 	"git.radon.win/radon/radgo/radlib/media"
-	"git.radon.win/radon/radgo/radlib/video"
+	"git.radon.win/radon/radgo/radlib/video/internal/hwpic"
 )
 
 // This file is the seam between the codecs and Vulkan: a codec turns packets
@@ -32,18 +32,7 @@ type codec interface {
 // after the picture.
 type step struct {
 	pic    *picture // or nil
-	events []event
-}
-
-// event says that a frame is to be shown now, that nothing will ask for it any
-// more, or both.
-type event struct {
-	frame uint64
-	show  bool
-	last  bool
-	// at is the packet with the time to show it at; nil means the one it
-	// was decoded from.
-	at *media.Packet
+	events []hwpic.Event
 }
 
 // stream is what a video session and its images are made for.
@@ -66,7 +55,7 @@ type stream struct {
 type picture struct {
 	stream stream
 	coded  image.Point // the size to decode
-	look   *look
+	look   *hwpic.Look
 	// params is a comparable value that stands for the parameter sets, and
 	// makeParams writes them for vkCreateVideoSessionParametersKHR.
 	params     any
@@ -110,13 +99,4 @@ type reference struct {
 	// optional says that the stream doesn't promise the picture, so it is
 	// no error if it isn't there.
 	optional bool
-}
-
-// look is what a frame looks like once it is decoded.
-type look struct {
-	crop   image.Rectangle // of the coded picture
-	render image.Point     // zero: the size of crop
-	gray   bool
-	color  media.ColorInfo
-	chroma video.ChromaSite
 }

@@ -52,16 +52,16 @@ func TestReferenceOrder(t *testing.T) {
 						t.Logf("packet %d: decode %d into slot %d from frames %v", i, pic.frame, pic.slot, inputs)
 					}
 					for _, e := range s.events {
-						slot, ok := slots[e.frame]
+						slot, ok := slots[e.Frame]
 						if !ok {
-							t.Fatalf("packet %d: event for missing frame %d", i, e.frame)
+							t.Fatalf("packet %d: event for missing frame %d", i, e.Frame)
 						}
-						if e.show {
-							t.Logf("output %d: frame %d from slot %d", shown, e.frame, slot)
+						if e.Show {
+							t.Logf("output %d: frame %d from slot %d", shown, e.Frame, slot)
 							shown++
 						}
-						if e.last {
-							delete(slots, e.frame)
+						if e.Last {
+							delete(slots, e.Frame)
 							delete(live, slot)
 						}
 					}

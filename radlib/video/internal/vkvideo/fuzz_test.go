@@ -50,7 +50,7 @@ func FuzzCodec(f *testing.F) {
 					if v.coded.X > v.stream.size.X || v.coded.Y > v.stream.size.Y {
 						t.Fatalf("%v is larger than the stream's %v", v.coded, v.stream.size)
 					}
-					if c := v.look.crop; c.Empty() || c.Min.X < 0 || c.Min.Y < 0 || c.Max.X > v.coded.X || c.Max.Y > v.coded.Y {
+					if c := v.look.Crop; c.Empty() || c.Min.X < 0 || c.Min.Y < 0 || c.Max.X > v.coded.X || c.Max.Y > v.coded.Y {
 						t.Fatalf("crop %v of %v", c, v.coded)
 					}
 					seen := map[int]bool{}
@@ -68,8 +68,8 @@ func FuzzCodec(f *testing.F) {
 					v.setup(b)
 				}
 				for _, e := range s.events {
-					if e.show {
-						if shown[e.frame]++; shown[e.frame] > 64 {
+					if e.Show {
+						if shown[e.Frame]++; shown[e.Frame] > 64 {
 							t.Fatal("a frame is shown again and again")
 						}
 					}

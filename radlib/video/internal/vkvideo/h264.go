@@ -8,6 +8,7 @@ import (
 	"git.radon.win/radon/radgo/internal/chelper"
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/video/internal/h264"
+	"git.radon.win/radon/radgo/radlib/video/internal/hwpic"
 )
 
 // h264Codec tells Vulkan what package h264 finds in a stream.
@@ -16,7 +17,7 @@ type h264Codec struct {
 	color media.ColorInfo // of the track, for streams that don't say
 
 	params *h264Params
-	looks  map[*h264.SPS]*look
+	looks  hwpic.Looks[*h264.SPS]
 }
 
 // h264Params are the parameter sets that a picture may use: its SPS and all
@@ -97,32 +98,6 @@ func h264Level(s *h264.SPS) uint32 {
 	return 18
 }
 
-func (c *h264Codec) look(s *h264.SPS) *look {
-	if l := c.looks[s]; l != nil {
-		return l
-	}
-	x, y, w, h := s.Crop()
-	sw, sh := s.SampleAspect()
-	l := &look{
-		crop: image.Rect(x, y, x+w, y+h), render: aspect(w, h, sw, sh), gray: s.ChromaFormatIdc == 0, color: c.color,
-	}
-	if v := s.VUI; v != nil {
-		if v.VideoSignalTypePresent {
-			l.color.FullRange = v.VideoFullRange
-		}
-		if v.ColourDescriptionPresent {
-			l.color.Primaries, l.color.Transfer, l.color.Matrix = int(v.ColourPrimaries), int(v.TransferCharacteristics), int(v.MatrixCoefficients)
-		}
-		l.chroma = chromaSite(v.ChromaLocInfoPresent, v.ChromaSampleLocTypeTop)
-	}
-	// Streams have one or two of them at a time.
-	if len(c.looks) > 32 || c.looks == nil {
-		c.looks = map[*h264.SPS]*look{}
-	}
-	c.looks[s] = l
-	return l
-}
-
 func (c *h264Codec) next(p media.Packet) ([]step, error) {
 	pics, show, err := c.d.Decode(p.Data)
 	var steps []step
@@ -140,7 +115,7 @@ func h264Events(show []h264.Output) []step {
 	}
 	var s step
 	for _, o := range show {
-		s.events = append(s.events, event{frame: o.Frame + 1, show: !o.Hidden, last: true})
+		s.events = append(s.events, hwpic.Event{Frame: o.Frame + 1, Show: !o.Hidden, Last: true})
 	}
 	return []step{s}
 }
@@ -151,7 +126,7 @@ func (c *h264Codec) picture(p *h264.Picture) *picture {
 	}
 	w, h := p.SPS.CodedSize()
 	v := &picture{
-		stream: h264Stream(p.SPS), coded: image.Pt(w, h), look: c.look(p.SPS),
+		stream: h264Stream(p.SPS), coded: image.Pt(w, h), look: c.looks.Of(p.SPS, func() *hwpic.Look { return hwpic.H264(p.SPS, c.color) }),
 		params: c.params, makeParams: c.params.write,
 		frame: p.Frame + 1, more: !p.Complete, slot: p.Slot, ref: p.Header.NalRefIdc != 0,
 		data: p.Slices, startCodes: true, scan: scan{p.Scan.Interlaced, p.Scan.TopFirst},

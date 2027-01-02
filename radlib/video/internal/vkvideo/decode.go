@@ -12,6 +12,7 @@ import (
 	"git.radon.win/radon/radgo/internal/chelper"
 	"git.radon.win/radon/radgo/radlib/media"
 	"git.radon.win/radon/radgo/radlib/video"
+	"git.radon.win/radon/radgo/radlib/video/internal/hwpic"
 )
 
 // Decoder decodes one track. Its methods are for one goroutine at a time; the
@@ -73,7 +74,7 @@ type job struct {
 // frame is a frame that was sent off and may be shown.
 type frame struct {
 	px     *pixels
-	look   *look
+	look   *hwpic.Look
 	packet media.Packet // without its data
 	job    uint64       // the last one that writes to it
 	fields uint8        // that it has, if it came in fields
@@ -266,20 +267,20 @@ func (d *Decoder) carryOut(steps []step, p media.Packet) (first error) {
 			}
 		}
 		for _, e := range steps[i].events {
-			f := d.frames[e.frame] // nil if it couldn't be decoded
+			f := d.frames[e.Frame] // nil if it couldn't be decoded
 			if f == nil {
 				continue
 			}
-			at := e.at
+			at := e.At
 			if at == nil {
 				at = &f.packet
 			}
-			if e.show && !at.Discard {
+			if e.Show && !at.Discard {
 				f.px.retain()
 				d.queue = append(d.queue, shown{f, at})
 			}
-			if e.last {
-				d.drop(e.frame)
+			if e.Last {
+				d.drop(e.Frame)
 			}
 		}
 	}
@@ -333,8 +334,8 @@ func (d *Decoder) collect(err error) ([]*video.Frame, error) {
 func (d *Decoder) newFrame(q shown) *video.Frame {
 	l, s := q.look, q.s
 	f := &video.Frame{
-		Width: l.crop.Dx(), Height: l.crop.Dy(), RenderWidth: l.render.X, RenderHeight: l.render.Y,
-		Color: l.color, Chroma: l.chroma, Key: q.at.Key,
+		Width: l.Crop.Dx(), Height: l.Crop.Dy(), RenderWidth: l.Render.X, RenderHeight: l.Render.Y,
+		Color: l.Color, Chroma: l.Chroma, Key: q.at.Key,
 	}
 	if q.scan.interlaced && !q.lone() {
 		f.Interlaced, f.TopFirst = true, q.scan.topFirst
@@ -344,14 +345,14 @@ func (d *Decoder) newFrame(q shown) *video.Frame {
 	}
 	sample := 1
 	switch {
-	case s.bits == 8 && l.gray:
+	case s.bits == 8 && l.Gray:
 		f.Format = video.Gray
 	case s.bits == 8:
 		f.Format = video.NV12
 	default: // there is no gray format with the bits at the top
 		f.Format, sample = video.P010, 2
 	}
-	stride, chromaAt, size, crop := s.stride, s.chromaAt, s.size, l.crop
+	stride, chromaAt, size, crop := s.stride, s.chromaAt, s.size, l.Crop
 	fill := func(f *video.Frame, data []byte) {
 		top := crop.Min.Y*stride + crop.Min.X*sample
 		f.Planes[0], f.Stride[0] = data[top:chromaAt:chromaAt], stride
@@ -367,7 +368,7 @@ func (d *Decoder) newFrame(q shown) *video.Frame {
 		return f
 	}
 	data := x.block.Data
-	if s.bits > 8 && l.gray {
+	if s.bits > 8 && l.Gray {
 		// Drivers leave the chroma of monochrome video as it was.
 		fillGray(data[s.chromaAt:s.size])
 	}
@@ -516,7 +517,7 @@ func (d *Decoder) send(pics []*picture, packet media.Packet) error {
 	if err := r.placeData(); err != nil {
 		return d.problem(err)
 	}
-	px, err := d.take(s, s.keep && d.plain == 0 && !p.look.gray)
+	px, err := d.take(s, s.keep && d.plain == 0 && !p.look.Gray)
 	if err != nil {
 		return d.problem(err)
 	}

@@ -43,6 +43,9 @@ func TestRation(t *testing.T) {
 		}
 		validate(t, file)
 		for _, s := range []string{hlsl, metal} {
+			if name == "long" && strings.Count(s, "break;") != 1 {
+				t.Errorf("the if at the beginning isn't in the loop's end:\n%s", s)
+			}
 			if strings.Contains(s, "discard") != c.work.Counted {
 				t.Errorf("%s: the card's version doesn't fit:\n%s", name, s)
 			}

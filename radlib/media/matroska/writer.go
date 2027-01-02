@@ -50,6 +50,12 @@ type Writer struct {
 	cOpen   bool
 	cKey    bool // cluster starts with a video key frame
 	cues    []wcue
+
+	// For MPEG-4, see hold.
+	reorders  bool // there is such a track
+	held      []media.Packet
+	first     int // how many packets were held before held[0]
+	heldBytes int
 }
 
 type wtrack struct {
@@ -57,6 +63,8 @@ type wtrack struct {
 	num       uint64
 	scale     int64 // ticks per second of packet timestamps
 	timedText bool  // the packets are MP4's timed text
+	times     int   // of an MPEG-4 track: timesUnknown and so on
+	waits     int   // 1 + the number of the picture that is held for its B pictures, or 0
 }
 
 type wcue struct {
@@ -135,6 +143,7 @@ func (w *Writer) AddTrack(t media.Track) (int, error) {
 	if timed {
 		t.CodecPrivate = nil
 	}
+	w.reorders = w.reorders || t.Codec == media.CodecMPEG4
 	w.tracks = append(w.tracks, wtrack{t: t, num: uint64(len(w.tracks) + 1), scale: scale, timedText: timed})
 	return len(w.tracks), nil
 }
@@ -327,6 +336,12 @@ func (w *Writer) trackEntry(e *ElementWriter, wt wtrack) {
 // The packets of an MP4 timed text track (a tx3g or QuickTime text track from
 // mp4.Reader) are written as plain UTF-8 text; those without text, which MP4
 // has in the pauses, are left out.
+//
+// MPEG-4 video from AVI and V_MS/VFW/FOURCC tracks has the times of decoding.
+// Where a B picture shows that, the Writer puts the times in the order of
+// showing. To see it, it holds a picture of such a track, and what comes after
+// it, until the next I or P picture or Close: an error of writing can come from
+// a later call.
 func (w *Writer) WritePacket(p media.Packet) error {
 	if w.closed {
 		return errors.New("matroska: write after Close")
@@ -339,6 +354,14 @@ func (w *Writer) WritePacket(p media.Packet) error {
 			return err
 		}
 	}
+	if w.reorders {
+		return w.hold(p)
+	}
+	return w.writePacket(p)
+}
+
+// writePacket puts a packet of a known track into the cluster.
+func (w *Writer) writePacket(p media.Packet) error {
 	wt := &w.tracks[p.Track-1]
 	if wt.timedText {
 		if p.Data = timedText(p.Data); len(p.Data) == 0 {
@@ -488,12 +511,17 @@ func (w *Writer) flushCluster() error {
 }
 
 // Flush writes the current cluster, so a live stream's reader sees every
-// packet written so far. It ends the cluster early.
+// packet written so far. It ends the cluster early. Only the last I or P
+// picture of an MPEG-4 track, and what came after it, stays back while the
+// Writer can't tell its time, as WritePacket says.
 func (w *Writer) Flush() error {
 	if !w.started {
 		if err := w.start(); err != nil {
 			return err
 		}
+	}
+	if err := w.release(false); err != nil {
+		return err
 	}
 	return w.flushCluster()
 }
@@ -510,6 +538,9 @@ func (w *Writer) Close() error {
 		}
 	}
 	w.closed = true
+	if err := w.release(true); err != nil {
+		return err
+	}
 	if err := w.flushCluster(); err != nil {
 		return err
 	}

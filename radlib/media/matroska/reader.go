@@ -723,6 +723,8 @@ func codecName(id string) string {
 		return media.CodecAC3
 	case id == "A_EAC3":
 		return media.CodecEAC3
+	case id == "A_WAVPACK4":
+		return media.CodecWavPack
 	case id == "A_DTS", strings.HasPrefix(id, "A_DTS/"):
 		return media.CodecDTS
 	case id == "S_TEXT/ASS", id == "S_TEXT/SSA", id == "S_ASS", id == "S_SSA":
@@ -778,6 +780,8 @@ func codecID(t media.Track) string {
 		return "A_ALAC"
 	case media.CodecMP3:
 		return "A_MPEG/L3"
+	case media.CodecWavPack:
+		return "A_WAVPACK4"
 	case media.CodecAC3:
 		return "A_AC3"
 	case media.CodecEAC3:

@@ -87,7 +87,7 @@ var (
 )
 
 // codec is what media/ogg and media/flv call a Speex track.
-const codec = "speex"
+const codec = media.CodecSpeex
 
 const (
 	maxFrames = 64 // of Speex in one packet

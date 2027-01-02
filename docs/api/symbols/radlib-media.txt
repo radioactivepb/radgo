@@ -356,6 +356,59 @@ type ReaderOptions struct
 field ReaderOptions.MaxHeader int64
 field ReaderOptions.MaxPacket int64
 
+== radlib/media/dash (experimental)
+const DefaultIdleTimeout = time.Minute
+const DefaultMaxSegment = 256 << 20
+const DefaultStartSpeed = 2_000_000
+var ErrFormat = errors.New("dash: malformed stream")
+var ErrProtected = errs.Kind("dash: the stream is protected", ErrUnsupported)
+var ErrTooLarge = errs.Kind("dash: too large", media.ErrTooLarge)
+var ErrUnsupported = errs.Kind("dash: unsupported stream", media.ErrUnsupported)
+func Open(ctx context.Context, rawURL string, opt *Options) (*Reader, error)
+type Options struct
+field Options.Client *http.Client
+field Options.Fixed bool
+field Options.Header http.Header
+field Options.IdleTimeout time.Duration
+field Options.Language string
+field Options.LiveDelay time.Duration
+field Options.MaxBandwidth int64
+field Options.MaxHeight int
+field Options.MaxSegment int64
+field Options.Playable func(Representation) bool
+field Options.Retry *retry.Options
+field Options.StartSpeed int64
+type Reader struct
+func (r *Reader) Close() error
+func (r *Reader) Duration() time.Duration
+func (r *Reader) Live() bool
+func (r *Reader) Playing() []Representation
+func (r *Reader) ReadPacket() (media.Packet, error)
+func (r *Reader) Representations() []Representation
+func (r *Reader) Seek(track int, t time.Duration) error
+func (r *Reader) Speed() int64
+func (r *Reader) Subtitles(ctx context.Context, i int) (*subtitle.Script, error)
+func (r *Reader) Tracks() []media.Track
+type Representation struct
+field Representation.Bandwidth int64
+field Representation.Channels int
+field Representation.Codecs string
+field Representation.FrameRate float64
+field Representation.Height int
+field Representation.ID string
+field Representation.Kind media.Kind
+field Representation.Label string
+field Representation.Language string
+field Representation.MimeType string
+field Representation.Protected bool
+field Representation.Roles []string
+field Representation.SampleRate int
+field Representation.Width int
+type StatusError struct
+func (e *StatusError) Error() string
+field StatusError.Status string
+field StatusError.StatusCode int
+
 == radlib/media/demux (experimental)
 const AVI = "avi"
 const FLV = "flv"
@@ -772,6 +825,7 @@ var ErrScheme = errors.New("remote: not a web address")
 func Open(ctx context.Context, rawURL string, o *Options) (*player.Player, error)
 type Options struct
 field Options.Client *http.Client
+field Options.DASH *dash.Options
 field Options.HLS *hls.Options
 field Options.Header http.Header
 field Options.Player *player.Options

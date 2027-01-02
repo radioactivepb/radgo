@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/media/player/remote"
 ```
 
-Package remote opens a video or sound on a web server for media/player: a file, or a stream of the HTTP Live Streaming kind (.m3u8).
+Package remote opens a video or sound on a web server for media/player: a file, or a stream of the HTTP Live Streaming (.m3u8) or MPEG\-DASH (.mpd) kind.
 
 ```
 p, err := remote.Open(ctx, "https://example.org/film.mp4", nil)
@@ -18,6 +18,8 @@ p.Play()
 It is a package of its own so that programs that play only files don't carry an HTTP client.
 
 A file is read in parts, as it is played, and can seek if the server gives parts (most do); otherwise it is read once from its start to its end. A live stream can't seek.
+
+The picture of an MPEG\-DASH stream changes its quality with the speed of the connection, and where a manifest offers several codecs, one is taken that this computer can decode. Its subtitles, if it isn't live, come into the player's Tracks a moment after it has opened. See media/dash for what is read of both, and for the patents that companies claim on it.
 
 ### Status
 
@@ -71,7 +73,7 @@ var ErrScheme = errors.New("remote: not a web address")
 ```
 
 <a name="Open"></a>
-## func [Open](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/remote/remote.go#L67>)
+## func Open
 
 ```go
 func Open(ctx context.Context, rawURL string, o *Options) (*player.Player, error)
@@ -80,7 +82,7 @@ func Open(ctx context.Context, rawURL string, o *Options) (*player.Player, error
 Open opens what is at a web address. ctx bounds the opening only.
 
 <a name="Options"></a>
-## type [Options](<https://git.radon.win/radon/radgo/blob/main/radlib/media/player/remote/remote.go#L44-L57>)
+## type Options
 
 Options are for Open. A nil \*Options means all defaults.
 
@@ -98,6 +100,11 @@ type Options struct {
     // HLS is for streams: which quality and language to take. Its Client
     // and Header, if not set, are those above.
     HLS *hls.Options
+    // DASH is the same for MPEG-DASH streams. Its Playable, if not set, is
+    // whether the player has a decoder.
+    //
+    // Experimental: new in 1.5.
+    DASH *dash.Options
 }
 ```
 

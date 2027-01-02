@@ -1166,6 +1166,10 @@ type Query struct
 field Query.CaseSensitive bool
 field Query.Regex bool
 field Query.Text string
+type RowOrder struct  (experimental)
+field RowOrder.Cell []int  (experimental)
+field RowOrder.Col []int  (experimental)
+field RowOrder.RTL []bool  (experimental)
 type Screen struct
 func (s *Screen) AbsLine(n int64) []Cell
 func (s *Screen) Animate(now time.Time) (next time.Time, changed bool)
@@ -1198,6 +1202,7 @@ func (s *Screen) LineSize(line []Cell) LineSize  (experimental)
 func (s *Screen) LinkURI(id uint16) string
 func (s *Screen) MainText(rows int) string  (experimental)
 func (s *Screen) Modes() Modes
+func (s *Screen) Order(n int64) *RowOrder  (experimental)
 func (s *Screen) OutputAt(n int64) (a, b Pos, ok bool)
 func (s *Screen) Placeholders(line []Cell) []PlaceholderView
 func (s *Screen) PointerShape() string
@@ -1214,6 +1219,7 @@ func (s *Screen) ResizeAtRedraw(cols, rows int, track ...*Pos)  (experimental)
 func (s *Screen) ResizePending() bool  (experimental)
 func (s *Screen) Resume()  (experimental)
 func (s *Screen) SetAmbiguousWide(on bool)  (experimental)
+func (s *Screen) SetBidi(on bool)  (experimental)
 func (s *Screen) SetCellPixels(w, h int)
 func (s *Screen) SetClearKeeps(on bool)
 func (s *Screen) SetClipboardHandler(f func(ClipboardRequest))

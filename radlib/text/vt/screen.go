@@ -289,6 +289,7 @@ type Screen struct {
 	noPictures       bool           // Options.NoPictures
 	editorWidth      func(rune) int // SetLineEditorWidth
 	atEditor         bool           // OSC 133 A has come, and no C since
+	bidi             bidiState      // see bidi.go
 	sized            sizedTable     // text of other sizes in cells (sizedtext.go)
 	keepRefs         bool           // ids are not to be reclaimed now
 	clusters         clusterTable   // grapheme clusters in cells (cluster.go)
@@ -457,6 +458,8 @@ func (s *Screen) reset() {
 			b.lines[y] = reuseLine(b.lines[y], s.cols, Style{})
 		}
 	}
+	s.bidi.set = [2]bidiMode{}
+	s.bidi.any = s.bidi.any && s.hist.n > 0 // Order is for lines of the history too
 	s.markAllDirty()
 }
 
@@ -479,6 +482,7 @@ func (s *Screen) softReset() {
 	s.cur.link = 0
 	s.cur.wrapNext = false
 	s.buf.saved = cursor{}
+	s.setBidiMode(bidiMode{})
 	s.resetKeyboard()
 }
 
@@ -516,6 +520,9 @@ func (s *Screen) Write(p []byte) (int, error) {
 // picture that is waited for is kept.
 func (s *Screen) write(k keptOutput, first func()) {
 	defer s.settleRelative()
+	if s.bidi.on {
+		defer s.staleOrders()
+	}
 	p := k.b
 	s.writes++
 	s.savedExtra = 0
@@ -584,10 +591,19 @@ func (s *Screen) Title() string { return s.title }
 
 // Dirty reports whether row y changed since the last ClearDirty. It panics if
 // there is no row y.
-func (s *Screen) Dirty(y int) bool { return s.dirty[y] }
+func (s *Screen) Dirty(y int) bool {
+	if s.bidi.due {
+		s.dirtyOrders()
+	}
+	return s.dirty[y]
+}
 
 // ClearDirty marks every row as drawn.
 func (s *Screen) ClearDirty() {
+	if s.bidi.on {
+		s.drawnOrders()
+		s.bidi.due = false
+	}
 	for i := range s.dirty {
 		s.dirty[i] = false
 	}
@@ -612,6 +628,9 @@ func (s *Screen) markAllDirty() {
 		s.dirty[i] = true
 	}
 	s.shift = 0
+	if s.bidi.on {
+		s.staleOrders()
+	}
 }
 
 // Resize changes the grid size. When the width changes, the primary screen

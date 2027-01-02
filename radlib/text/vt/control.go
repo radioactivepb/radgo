@@ -626,6 +626,14 @@ func (s *Screen) sequence(p *params, inter []byte, private byte, final byte) {
 			s.scrollSideways(s.left, -p.get(0, 1))
 		case 'A': // SR
 			s.scrollSideways(s.left, p.get(0, 1))
+		case 'k': // SCP
+			if v := p.get(0, 0); s.bidi.on && v <= 2 {
+				m := *s.bidiMode()
+				m.rtl = v == 2
+				s.setBidiMode(m)
+				return
+			}
+			s.unknown()
 		default:
 			s.unknown()
 		}
@@ -813,6 +821,14 @@ func (s *Screen) sequence(p *params, inter []byte, private byte, final byte) {
 			switch p.vals[i] {
 			case 4:
 				s.insert = final == 'h'
+			case 8: // BDSM
+				if !s.bidi.on {
+					other++
+					continue
+				}
+				m := *s.bidiMode()
+				m.explicit = final == 'l'
+				s.setBidiMode(m)
 			case 20: // LNM
 				s.modes.Newline = final == 'h'
 			default:
@@ -933,6 +949,14 @@ func (s *Screen) setPrivateModes(p *params, on bool) {
 			if !on {
 				s.resetColumns()
 			}
+		case 2501:
+			if !s.bidi.on {
+				other++
+				continue
+			}
+			m := *s.bidiMode()
+			m.auto = on
+			s.setBidiMode(m)
 		case 7:
 			s.autowrap = on
 			if !on {
@@ -1071,6 +1095,7 @@ func (s *Screen) switchScreen(alt, saveCursor, clear bool) {
 		for y := range s.alt.lines {
 			s.alt.lines[y] = reuseLine(s.alt.lines[y], s.cols, Style{})
 		}
+		s.bidi.set[1] = bidiMode{}
 		s.deletePlacements(func(p *Placement) bool { return p.alt })
 		s.freeUnplaced(true)
 	}

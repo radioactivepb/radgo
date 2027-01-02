@@ -79,6 +79,19 @@
 // a line while its text has room in half of the new width; if it has not, the
 // line becomes normal text.
 //
+// # Right-to-left text
+//
+// The cells lie in the order of the text, in which programs send it. With
+// Screen.SetBidi the front end draws Hebrew and Arabic in the order that
+// Screen.Order gives, which follows the Unicode bidirectional algorithm and
+// the freedesktop specification for terminals
+// (https://terminal-wg.pages.freedesktop.org/bidi/). Programs can turn that off
+// (CSI 8 l), make paragraphs go from right to left (CSI 2 SP k) or let their
+// first letters decide (CSI ? 2501 h). These hold for all lines of the screen,
+// the main or the alternate one, and not for each paragraph as in the
+// specification: a program can't mix them. The modes to mirror line drawing
+// (2500) and to swap the arrow keys (1243) are not supported, nor is SPD.
+//
 // # Differences from xterm and kitty
 //
 // What the public test suites esctest and vttest (for xterm) and kitty's own

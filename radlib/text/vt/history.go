@@ -655,6 +655,7 @@ func (h *history) memory() int {
 func (s *Screen) SetScrollback(lines int) {
 	s.repaintDrop()
 	s.hist.setCap(max(lines, 0))
+	s.staleOrders() // a paragraph can have lost its start
 }
 
 // HistoryLen returns how many lines of history the main screen has, also while

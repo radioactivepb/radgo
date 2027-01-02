@@ -246,6 +246,9 @@ func (s *Screen) printBlock(text string, size sizedKey, part sizedPart) {
 		part = sizedPart{cols: size.cols(), rows: int(size.scale)}
 	}
 	r, _ := utf8.DecodeRuneInString(text)
+	if mayBeRTL(r) {
+		s.bidi.any = true
+	}
 	s.textBegins(r) // this can change the screen's size
 	if part.cols > s.cols || part.rows > s.rows {
 		return

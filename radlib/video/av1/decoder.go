@@ -39,6 +39,7 @@
 package av1
 
 import (
+	"bytes"
 	"fmt"
 	"runtime"
 
@@ -129,14 +130,10 @@ type Decoder struct {
 	seenFrameHeader bool
 	tileNum         int
 
-	cdf      cdfContext // the frame CDFs
-	savedCdf cdfContext // CDFs saved at the end of context_update_tile_id
+	prevGmParams [totalRefsPerFrame][6]int
 
-	prevGmParams        [totalRefsPerFrame][6]int
-	prevSegmentIDs      []uint8
-	prevSegmentIDsValid bool
-
-	cur *frameState // the frame being decoded
+	cur   *frameState // the frame whose tiles are not complete
+	tiles []tileData  // those there are
 
 	pools   pools
 	work    []<-chan struct{} // frames and outputs that may still be in work
@@ -161,11 +158,8 @@ type refSlot struct {
 	orderHint                 int
 	savedOrderHints           [totalRefsPerFrame]int
 	frame                     *decoded
-	savedRefFrames            []int8
-	savedMvs                  []smv
+	read                      *readState
 	gmParams                  [totalRefsPerFrame][6]int
-	segmentIDs                []uint8
-	cdfs                      *cdfContext
 	grain                     filmGrainParams
 	lfRefDeltas               [totalRefsPerFrame]int
 	lfModeDeltas              [2]int
@@ -401,7 +395,9 @@ func (d *Decoder) tileGroup(data []byte) error {
 		return invalid("tile group %d..%d out of order", tgStart, tgEnd)
 	}
 	pos := r.pos / 8
-	var tiles []tileData
+	if d.bytes && d.cur.threads > 1 {
+		data = bytes.Clone(data) // it is read later
+	}
 	for d.tileNum = tgStart; d.tileNum <= tgEnd; d.tileNum++ {
 		tileRow := d.tileNum / h.tileCols
 		tileCol := d.tileNum % h.tileCols
@@ -424,21 +420,15 @@ func (d *Decoder) tileGroup(data []byte) error {
 			}
 			size = int(sz)
 		}
-		tiles = append(tiles, tileData{
+		d.tiles = append(d.tiles, tileData{
 			row: tileRow, col: tileCol, data: data[pos : pos+size],
 			saveCdf: d.tileNum == h.contextUpdateTileID,
 		})
 		pos += size
 	}
-	last := tgEnd == numTiles-1
-	d.decodeTiles(tiles, last)
 	d.tileNum = tgEnd + 1
-	if last {
-		if !h.disableFrameEndCdf {
-			d.savedCdf.resetCounts()
-			d.cdf = d.savedCdf
-		}
-		d.decodeFrameWrapup()
+	if tgEnd == numTiles-1 {
+		d.decodeFrame()
 		d.seenFrameHeader = false
 	}
 	return nil
@@ -467,40 +457,27 @@ func (d *Decoder) showExisting() error {
 	return nil
 }
 
-// decodeFrameWrapup is the part of the decode frame wrapup process (7.4) for
-// a decoded (not show-existing) frame that later frames are read with. The
-// filters are in frameState.finish.
-func (d *Decoder) decodeFrameWrapup() {
+// decodeFrame decodes the frame whose tiles are complete, or starts to, and
+// updates the reference frames. For Push it returns before the tiles are read.
+func (d *Decoder) decodeFrame() {
 	h := &d.fh
-	t := d.cur
-	d.motionFieldStorage()
-	segmentIDs := t.segmentIDs
-	if h.segmentationEnabled && !h.segmentationUpdateMap {
-		// The loop filter still reads those of the blocks.
-		if segmentIDs = d.prevSegmentIDs; !d.prevSegmentIDsValid {
-			segmentIDs = make([]uint8, len(t.segmentIDs))
-		}
-	}
-	result := t.result
+	t, tiles := d.cur, d.tiles
+	result, read := t.result, t.read
 	d.retain(result)
 	if t.threads == 1 {
-		t.finish()
+		t.decodeTiles(tiles, true)
 		t.end()
 	} else {
-		close(t.queue)
+		d.cur = nil // it ends by itself
+		t.decodeTiles(tiles, !d.bytes)
 	}
-	d.cur = nil
+	d.cur, d.tiles = nil, nil
 	d.working(result.done)
 	d.frames = append(d.frames, result)
 	// Reference frame update process (7.20).
-	var cdfs *cdfContext
 	for i := 0; i < numRefFrames; i++ {
 		if (h.refreshFrameFlags>>i)&1 == 0 {
 			continue
-		}
-		if cdfs == nil {
-			c := d.cdf
-			cdfs = &c
 		}
 		d.setRef(i, refSlot{
 			valid:           true,
@@ -519,11 +496,8 @@ func (d *Decoder) decodeFrameWrapup() {
 			orderHint:       h.orderHint,
 			savedOrderHints: h.orderHints,
 			frame:           result,
-			savedRefFrames:  t.mfRefFrames,
-			savedMvs:        t.mfMvs,
+			read:            read,
 			gmParams:        h.gmParams,
-			segmentIDs:      segmentIDs,
-			cdfs:            cdfs,
 			grain:           h.grain,
 			lfRefDeltas:     h.loopFilterRefDeltas,
 			lfModeDeltas:    h.loopFilterModeDeltas,
@@ -534,6 +508,10 @@ func (d *Decoder) decodeFrameWrapup() {
 	}
 	if h.showFrame {
 		d.output(result, h.upscaledWidth, h.frameHeight, h.renderWidth, h.renderHeight, h.frameType, false, h.grain)
+	}
+	if !h.showFrame && d.bytes {
+		// Nobody may ever ask for it, but its failure has to be told.
+		d.outputs = append(d.outputs, &output{done: result.done, hidden: result})
 	}
 	d.release(result)
 }

@@ -62,9 +62,35 @@ func (j *Job) Wait(p *Progress, n int) {
 	}
 }
 
+// Reached waits until p has reached n. It returns false if the job fails before.
+func (j *Job) Reached(p *Progress, n int) bool {
+	if int(p.n.Load()) >= n {
+		return true
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.waiting++
+	for int(p.n.Load()) < n && !j.failed.Load() {
+		j.cond.Wait()
+	}
+	j.waiting--
+	return int(p.n.Load()) >= n
+}
+
 // Done says that p has reached n.
 func (j *Job) Done(p *Progress, n int) {
 	p.n.Store(int32(n))
+	j.mu.Lock()
+	if j.waiting > 0 {
+		j.cond.Broadcast()
+	}
+	j.mu.Unlock()
+}
+
+// Count says that p is one further. Unlike Done, several goroutines may do so
+// for the same p.
+func (j *Job) Count(p *Progress) {
+	p.n.Add(1)
 	j.mu.Lock()
 	if j.waiting > 0 {
 		j.cond.Broadcast()

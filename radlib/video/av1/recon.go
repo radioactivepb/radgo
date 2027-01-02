@@ -3,7 +3,6 @@ package av1
 import (
 	"runtime"
 	"sync"
-	"sync/atomic"
 
 	"git.radon.win/radon/radgo/radlib/video/internal/codec"
 )
@@ -37,13 +36,6 @@ func (t *tileState) rebuildRow(r *sbRow) {
 	}
 }
 
-// tileData is a tile of the frame and its symbols.
-type tileData struct {
-	row, col int
-	data     []byte
-	saveCdf  bool // context_update_tile_id
-}
-
 // threads is the number of goroutines to decode the current frame with.
 func (d *Decoder) threads() int {
 	n := d.Threads
@@ -57,95 +49,8 @@ func (d *Decoder) threads() int {
 	return n
 }
 
-// readTile is the first step of decoding a tile. It passes every row on.
-func (t *tileState) readTile(tile *tileData, each func(*sbRow)) {
-	d := t.d
-	sbSize4 := int(num4x4BlocksWide[t.sbSize()])
-	t.startTile(tile.data, tile.row, tile.col)
-	progress := make([]codec.Progress, (t.miRowEnd-t.miRowStart+sbSize4-1)/sbSize4)
-	for i := range progress {
-		if t.job.Failed() {
-			return
-		}
-		r := d.getRow()
-		t.readRow(t.miRowStart+i*sbSize4, r)
-		r.progress = &progress[i]
-		r.above = nil
-		if i > 0 {
-			r.above = &progress[i-1]
-		}
-		each(r)
-	}
-	if tile.saveCdf {
-		d.savedCdf = t.cdf
-	}
-}
-
-// decodeTiles decodes the tiles of a tile group. With more than one thread
-// it returns when they are read; the last group starts the goroutines that
-// rebuild the frame, see rebuildFrame.
-func (d *Decoder) decodeTiles(tiles []tileData, last bool) {
-	t := d.cur
-	if t.threads == 1 {
-		t.waitReferences()
-		first, second := d.getTile(t), d.getTile(t)
-		for i := range tiles {
-			first.readTile(&tiles[i], func(r *sbRow) {
-				second.rebuildRow(r)
-				d.putRow(r)
-			})
-		}
-		d.putTile(first)
-		d.putTile(second)
-		return
-	}
-	if t.queue == nil {
-		// Room for every row, so that readers never wait. The rows of a
-		// tile enter it in order, so a row that another one waits for is
-		// always being worked on already.
-		rows := 0
-		h, sbSize4 := t.fh, int(num4x4BlocksWide[t.sbSize()])
-		for i := 0; i < h.tileRows; i++ {
-			rows += (h.miRowStarts[i+1] - h.miRowStarts[i] + sbSize4 - 1) / sbSize4
-		}
-		t.queue = make(chan *sbRow, rows*h.tileCols)
-	}
-	if last {
-		t.started = true
-		go t.rebuildFrame()
-	}
-	var readers sync.WaitGroup
-	var next atomic.Int32
-	for i := 0; i < min(t.threads, len(tiles)); i++ {
-		readers.Add(1)
-		read := func() {
-			defer readers.Done()
-			t.job.Run(func() {
-				ts := d.getTile(t)
-				for {
-					i := int(next.Add(1)) - 1
-					if i >= len(tiles) {
-						break
-					}
-					ts.readTile(&tiles[i], func(r *sbRow) { t.queue <- r })
-				}
-				d.putTile(ts)
-			})
-		}
-		if len(tiles) == 1 {
-			read()
-		} else {
-			go read()
-		}
-	}
-	readers.Wait()
-	if t.job.Failed() {
-		panic(t.job.Failure())
-	}
-}
-
 // rebuildFrame is the second step of decoding a frame, and all that comes
-// after it. It has its own goroutine, while the next frame is read.
+// after it. It has its own goroutine, while this frame and the next are read.
 func (t *frameState) rebuildFrame() {
 	d, job := t.d, t.job
 	job.Run(t.waitReferences)

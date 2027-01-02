@@ -2,10 +2,9 @@ package av1
 
 import "git.radon.win/radon/radgo/radlib/video/internal/codec"
 
-// With more than one thread, several frames are in work at once: while one
-// is rebuilt and filtered, the next is read. Reading needs only what the
-// first step gives of the frames before; the second step waits for the
-// pictures it refers to.
+// With more than one thread, several frames are in work at once, in both steps.
+// Reading needs only what the first step gives of the frames before, see
+// readState. The second step waits for the pictures it refers to.
 
 // maxWork is the number of frames and outputs in work at once.
 const maxWork = 6
@@ -91,27 +90,20 @@ func (t *frameState) end() {
 		}
 	}
 	t.refs = [totalRefsPerFrame]reference{}
-	t.result, t.queue, t.job = nil, nil, nil
+	t.result, t.queue, t.job, t.read, t.primary = nil, nil, nil, nil, nil
 	give(&d.pools, &d.pools.frames, t)
 	close(result.done)
 	d.release(result)
 }
 
-// dropFrame gives up the current frame, if there is one.
+// dropFrame gives up the current frame, if there is one that isn't complete.
 func (d *Decoder) dropFrame() {
 	t := d.cur
 	if t == nil {
 		return
 	}
-	d.cur = nil
-	if !t.started {
-		t.end()
-		return
-	}
-	done := t.result.done
-	t.job.Stop(codec.ErrStopped)
-	close(t.queue)
-	<-done
+	d.cur, d.tiles = nil, nil
+	t.end()
 }
 
 // settle waits for everything that is in work and returns what the first

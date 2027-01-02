@@ -12,6 +12,8 @@ type output struct {
 	done  chan struct{}
 	frame *Frame
 	err   any
+
+	hidden *decoded // instead of frame, a frame that isn't shown
 }
 
 // output is the output process (7.18).
@@ -257,6 +259,9 @@ func (d *Decoder) ready(all bool) ([]*Frame, error) {
 			}
 		}
 		<-o.done
+		if o.hidden != nil {
+			o.err = o.hidden.err
+		}
 		if o.err != nil && len(frames) > 0 {
 			return frames, nil // the error comes with the next call
 		}
@@ -264,7 +269,9 @@ func (d *Decoder) ready(all bool) ([]*Frame, error) {
 		if o.err != nil {
 			return nil, asError(o.err)
 		}
-		frames = append(frames, o.frame)
+		if o.frame != nil {
+			frames = append(frames, o.frame)
+		}
 	}
 	return frames, nil
 }

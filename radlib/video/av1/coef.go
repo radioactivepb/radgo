@@ -37,7 +37,7 @@ func (t *tileState) transformType(x4, y4, txSz int) {
 	set := t.getTxSet(txSz)
 	q := t.fh.baseQIdx
 	if t.fh.segmentationEnabled {
-		q = t.d.getQIndex(true, t.segmentID, t.currentQIndex)
+		q = t.fh.getQIndex(true, t.segmentID, t.currentQIndex)
 	}
 	txType := dctDct
 	if set > 0 && q > 0 {
@@ -70,7 +70,7 @@ func (t *tileState) transformType(x4, y4, txSz int) {
 // block.
 func (t *tileState) quantizers(plane int) (dcq, acq int) {
 	h := t.fh
-	qidx := t.d.getQIndex(false, t.segmentID, t.currentQIndex)
+	qidx := t.fh.getQIndex(false, t.segmentID, t.currentQIndex)
 	switch plane {
 	case 0:
 		return dcQ(t.bitDepth, qidx+h.deltaQYDc), acQ(t.bitDepth, qidx)

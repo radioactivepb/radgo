@@ -94,7 +94,7 @@ func (t *tileState) setSegPred(v uint8) {
 
 // getSegmentID is get_segment_id.
 func (t *tileState) getSegmentID() int {
-	if !t.d.prevSegmentIDsValid {
+	if t.prevSegmentIDs == nil {
 		return 0
 	}
 	xMis := min(t.miCols-t.miCol, t.bw4)
@@ -102,7 +102,7 @@ func (t *tileState) getSegmentID() int {
 	seg := 7
 	for y := 0; y < yMis; y++ {
 		for x := 0; x < xMis; x++ {
-			seg = min(seg, int(t.d.prevSegmentIDs[t.mi(t.miRow+y, t.miCol+x)]))
+			seg = min(seg, int(t.prevSegmentIDs[t.mi(t.miRow+y, t.miCol+x)]))
 		}
 	}
 	return seg

@@ -450,6 +450,21 @@ func TestProgressive(t *testing.T) {
 		}
 	}
 	p := clip(t, "progressive")[0]
+	// Its memory counts.
+	var j job
+	if err := new(Decoder).parse(&j); !errors.Is(err, ErrInvalid) {
+		t.Error(err)
+	}
+	j.data = p
+	if err := new(Decoder).parse(&j); err != nil || j.images[0].cost() != 5 {
+		t.Errorf("cost %d, %v", j.images[0].cost(), err)
+	}
+	// The standard library shows this as RGB.
+	red := with(p, segment(markAdob, append([]byte("Adobe\x00\x64\x00\x00\x00\x00"), 0)))
+	red, _ = without(red, markAPP0)
+	if _, err := new(Decoder).Decode(red); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("RGB with subsampling: %v", err)
+	}
 	at := bytes.Index(p, []byte{0xff, markSOS})
 	n := scanLength(p[at+10:]) + 10
 	many := slices.Concat(p[:at], bytes.Repeat(p[at:at+n], 100), p[at+n:])

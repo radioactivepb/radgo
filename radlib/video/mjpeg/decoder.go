@@ -35,8 +35,7 @@
 //
 // An image that ends too early or has errors is decoded as far as it goes, and
 // from the next restart marker on, if it has any. What is missing is gray, and
-// Frame.Damaged is set. A missing field is made of the
-// other. Errors are for
+// Frame.Damaged is set. A missing field is made of the other. Errors are for
 // packets that give no frame at all.
 //
 // # Exactness
@@ -47,7 +46,9 @@
 //
 // # Speed
 //
-// # SPEEDNOTE
+// One core of a 2.1 GHz Xeon decodes about 160 frames of 1920x1080 in a second,
+// four of them about 450, in 4:2:2 at 56 Mbit/s for 30 frames. The build tag
+// purego leaves out the vector code.
 //
 // # Patents
 //

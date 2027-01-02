@@ -115,8 +115,10 @@ func (s *source) remember(index, off int64) {
 	if n := len(s.places); n > 0 && index < s.places[n-1].index+max(s.stride, 1) {
 		return
 	}
-	if len(s.places) == maxIndex {
-		s.stride = (s.places[maxIndex-1].index - s.places[0].index) / (maxIndex / 2)
+	if len(s.places) >= maxIndex {
+		// A stride of 1 would keep every place of a file with blocks of
+		// one frame.
+		s.stride = max((s.places[len(s.places)-1].index-s.places[0].index)/(maxIndex/2), 2)
 		kept := s.places[:1]
 		for _, p := range s.places[1:] {
 			if p.index >= kept[len(kept)-1].index+s.stride {

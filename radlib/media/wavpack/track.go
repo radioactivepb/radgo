@@ -2,6 +2,7 @@ package wavpack
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 
@@ -12,6 +13,14 @@ import (
 
 // codecID is what media/matroska calls a WavPack track.
 const codecID = "A_WAVPACK4"
+
+// maxOwed is how many frames a track may have decoded beyond twice those
+// that were given out, silence for lost sound included. A few bytes decode
+// to a whole packet, so packets whose time says that they hold next to
+// nothing could keep the decoder busy for hours.
+const maxOwed = 4 * maxFrames
+
+var errShortPacket = errors.New("packets hold far more sound than their times say")
 
 // NewTrackReader decodes a WavPack track of a Matroska file: the one with the
 // ID, or the first one for 0. d is a reader of media/matroska or your own
@@ -145,6 +154,9 @@ func (c *packetBlocks) next() (header, []byte, error) {
 
 // Decode is pktdec.Codec's.
 func (d *Reader) Decode(p []byte) (int, error) {
+	if d.owed > maxOwed {
+		return 0, errShortPacket
+	}
 	c := &d.blocks
 	if !c.reset(p) || c.frames > maxSetSamples/d.f.Channels {
 		return 0, errDamagedBlock
@@ -157,6 +169,7 @@ func (d *Reader) Decode(p []byte) (int, error) {
 		return 0, errDamagedBlock
 	}
 	d.room(h.frames)
+	d.owed += int64(h.frames)
 	damage, err := d.set.decode(d.buf, d.f.Channels, h, block)
 	if err != nil {
 		return 0, err
@@ -180,6 +193,9 @@ func (d *Reader) trackFrames(max int) ([]int32, error) {
 		if silent {
 			lo, hi = 0, hi-lo
 			d.room(hi)
+		}
+		if d.owed -= 2 * int64(hi-lo); d.owed < 0 {
+			d.owed = 0
 		}
 		d.off, d.n = lo, hi
 	}

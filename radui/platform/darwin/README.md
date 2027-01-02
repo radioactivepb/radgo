@@ -118,6 +118,7 @@ func main() {
 - [type Size](<#Size>)
 - [type Surface](<#Surface>)
   - [func NewSurface(w, h int) (\*Surface, error)](<#NewSurface>)
+  - [func NewWideSurface(w, h int) (\*Surface, error)](<#NewWideSurface>)
   - [func (s \*Surface) InUse() bool](<#Surface.InUse>)
   - [func (s \*Surface) Lock() ([]byte, error)](<#Surface.Lock>)
   - [func (s \*Surface) Release()](<#Surface.Release>)
@@ -257,7 +258,7 @@ Symbol returns the address of an exported C symbol (a function or a global's sto
 func TriggerRecorded(sel string, target ID, msg string, arg ID)
 ```
 
-TriggerRecorded makes the next recorded call of the stub\-implemented method sel also send \[target msg:arg\], once, before the message of NotifyRecorded: for an answer that cannot wait until the app's loop runs again. The message is sent on the thread that called the method. A zero target takes it away.
+TriggerRecorded makes the next recorded call of the stub\-implemented method sel also send [target msg:arg], once, before the message of NotifyRecorded: for an answer that cannot wait until the app's loop runs again. The message is sent on the thread that called the method. A zero target takes it away.
 
 Experimental: this function may change in a later release.
 
@@ -674,6 +675,17 @@ func main() {
 
 </p>
 </details>
+
+<a name="NewWideSurface"></a>
+### func NewWideSurface
+
+```go
+func NewWideSurface(w, h int) (*Surface, error)
+```
+
+NewWideSurface creates a surface like NewSurface, but with numbers of 16 bits that have a fraction: red, green, blue and alpha, premultiplied, 8 bytes for each pixel. They stand for the same colours as the bytes of NewSurface divided by 255, and go on above 1 for what is brighter than white, and below 0 for colours outside of sRGB.
+
+Experimental: new in 1.5.
 
 <a name="Surface.InUse"></a>
 ### func (\*Surface) InUse

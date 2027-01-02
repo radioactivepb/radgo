@@ -40,15 +40,17 @@
 // in a layer ([gfx.Canvas].SaveLayer, a blur or another filter) looks as it
 // does on other screens.
 //
-// This works on Linux with Wayland so far, where the compositor has version 1 of
+// This works on Linux with Wayland, where the compositor has version 1 of
 // color-management-v1 with what HDR needs, as KWin 6.7 has, and where HDR is
-// turned on for the screen. The window changes to HDR shortly
-// after such a video begins, back after it ends, and not more often than once a
-// second; it takes about three times the card's memory for its pictures
-// meanwhile. window.RendererInfo.HDR says whether it is so now. Setting the
-// environment variable RADUI_HDR to off, no, false or 0 turns it off. KWin's
-// setting for the intensity of sRGB colours goes for the whole window, such a
-// video included.
+// turned on for the screen; and on macOS 14 and later, on the screens of Macs
+// that get brighter than white, mostly in a room that isn't too bright. The
+// window changes to HDR shortly after such a video begins, back after it ends,
+// and not more often than once a second; it takes two to three times the card's
+// memory for its pictures meanwhile, and a Mac's screen more power.
+// window.RendererInfo.HDR says whether it is so now. Setting the environment
+// variable RADUI_HDR to off, no, false or 0 turns it off. KWin's setting for
+// the intensity of sRGB colours goes for the whole window, such a video
+// included.
 //
 // # What it needs
 //

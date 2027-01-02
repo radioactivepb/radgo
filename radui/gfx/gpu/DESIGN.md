@@ -320,6 +320,15 @@ pictures are *wide*: floats of 16 bits. `hdr.go` decides when.
   is set or unset in the same commit as the first picture of the other kind, so
   no picture ever shows with the wrong one. Its luminance is no more than the
   screen's, so that the compositor leaves it alone.
+- **On macOS** the pictures are IOSurfaces of floats, marked as having the
+  numbers of sRGB that go on beyond white (`kCGColorSpaceExtendedSRGB`). Those
+  are the canvas's own numbers, so nothing is encoded: the canvas is copied, as
+  it is for usual windows. A Mac's screen has no light beyond white until some
+  layer wants it (`render.Layer.SetBright`), and then gets there step by step,
+  so the layer says so when a film asks for the headroom first, still with a
+  usual picture, and no longer once the film is over (`wideChain.Rest`). The
+  headroom is what the window's `NSScreen` says; it changes with the brightness
+  that the user sets. The system maps no tones (`CAToneMapModeNever`).
 - **Changing** happens between two frames. The window shows the last picture
   until the first one of the other kind is there, and that one is drawn whole.
   The programs for targets of floats are made in the background before. Between

@@ -53,8 +53,10 @@ type feed struct {
 	bytes  int   // that the packets of the lanes weigh
 	err    error // of d, for good: io.EOF at the end
 	halted bool
-	closed bool
-	done   chan struct{}
+	// reading is set while run reads a packet.
+	reading bool
+	closed  bool
+	done    chan struct{}
 
 	// apart is called, without a lock, when a lane is empty although the
 	// others hold hardBytes.
@@ -72,6 +74,7 @@ type lane struct {
 	begun   bool  // first is set
 	moved   bool  // seek was called
 	told    bool  // apart was called
+	late    bool  // added while a packet was being read, which isn't its
 	count   int   // packets that ReadPacket returned
 	time    int64 // PTS of the last one
 	err     error // for good, unlike that of the feed
@@ -98,6 +101,9 @@ func (f *feed) add(t media.Track) *lane {
 	l := &lane{f: f, track: t, from: -1}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	// A packet that is being read now comes from wherever the file was, not
+	// from where this lane will begin.
+	l.late = f.reading
 	f.lanes = append(f.lanes, l)
 	return l
 }
@@ -174,11 +180,16 @@ func (f *feed) run() {
 		f.io.Lock()
 		f.mu.Lock()
 		ok := !f.closed && f.wants() // a seek may have come first
+		f.reading = ok
 		f.mu.Unlock()
 		if ok {
 			p, err := f.read()
 			f.mu.Lock()
 			f.put(p, err)
+			f.reading = false
+			for _, l := range f.lanes {
+				l.late = false
+			}
 			f.mu.Unlock()
 		}
 		f.io.Unlock()
@@ -197,7 +208,7 @@ func (f *feed) put(p media.Packet, err error) {
 		p = media.Packet{Track: te.Track, Pos: -1}
 	}
 	for _, l := range f.lanes {
-		if l.track.ID != p.Track || p.Pos >= 0 && p.Pos < l.from {
+		if l.track.ID != p.Track || l.late || p.Pos >= 0 && p.Pos < l.from {
 			continue
 		}
 		if !l.begun && err == nil {

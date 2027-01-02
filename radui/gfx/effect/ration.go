@@ -10,13 +10,16 @@ import (
 // A card can't be stopped once it has a frame, and what a program costs can
 // change from nothing to a minute within one. So each pixel gets a ration of
 // work (see shade.Work), and those that it isn't enough for stay as they were.
-// The ration is such that a frame can't take longer than sure, whatever the
-// program does.
+// The ration is such that a frame can't take longer than calm, whatever the
+// program does, and no longer than sure once it has been too much.
 //
 // A program can also need a lot for a few pixels and little for all others.
 // For those the ration grows, as long as the few don't take too long either:
 // then a frame in which all pixels are like them takes up to rare.
 const (
+	// Pixels at the edge of a shape easily need thirty times as much as the
+	// others. In an effect that has a whole frame's time they still get done.
+	calm = 300 * time.Millisecond
 	sure = 100 * time.Millisecond
 	rare = time.Second
 
@@ -29,8 +32,10 @@ const (
 	// since it reads textures. That shows in the first frame that is too much.
 	slower = 3
 
-	// After forget without a pixel that was short, a larger ration isn't
-	// needed any more. It is twice as long each time, up to forgetMost.
+	// After forget without a pixel that was short, what was needed is no reason
+	// any more to have fewer of them. It is twice as long each time, up to
+	// forgetMost. The larger ration itself stays until it is too much:
+	// without it some pixels would be short again now and then.
 	forget     = 5 * time.Second
 	forgetMost = 5 * time.Minute
 )
@@ -45,6 +50,7 @@ type cardCost struct {
 	unit   float64       // seconds for a unit of work at most, or 0 at first
 	grant  float64       // the ration that isn't too much, though not sure
 	need   float64       // the ration that isn't too little, as far as is known
+	wild   bool          // it has been too much
 	short  time.Time     // when the last pixel was
 	forget time.Duration // 0 is the same as forget
 }
@@ -82,7 +88,7 @@ func (c *cardCost) learn(t shade.Took, w shade.Work, part float64, now time.Time
 	}
 	if short == 0 {
 		if c.need > 0 && now.Sub(c.short) > max(c.forget, forget) {
-			c.need, c.grant = 0, 0
+			c.need, c.wild = 0, false
 			c.forget = min(2*max(c.forget, forget), forgetMost)
 		}
 		return 1
@@ -94,7 +100,7 @@ func (c *cardCost) learn(t shade.Took, w shade.Work, part float64, now time.Time
 		c.grant = max(c.grant, more)
 		return 1
 	}
-	c.grant = 0
+	c.grant, c.wild = 0, true
 	return min(float64(w.Most)/ration, 16) // nobody knows, so it is the worst
 }
 
@@ -118,7 +124,11 @@ func (c *cardCost) ration(w shade.Work, pixels int, part float64) int {
 	}
 	each := part / (float64(pixels) * u)
 	base := float64(w.Base)
-	r := min(max(each*sure.Seconds(), c.grant+base), each*rare.Seconds()) - base
+	most := calm
+	if c.wild {
+		most = sure
+	}
+	r := min(max(each*most.Seconds(), c.grant+base), each*rare.Seconds()) - base
 	if r >= float64(w.Most) {
 		return shade.Enough
 	}

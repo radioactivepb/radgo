@@ -14,8 +14,9 @@ type tileComp struct {
 type resolution struct {
 	x0, y0, x1, y1 int
 	bands          []subBand
-	px, py         int // the sides of a precinct are 1<<px and 1<<py
-	i0, j0, cols   int // the first precinct, and how many are in a row
+	own            [3]subBand // what bands is made of
+	px, py         int        // the sides of a precinct are 1<<px and 1<<py
+	i0, j0, cols   int        // the first precinct, and how many are in a row
 	precincts      []precinct
 }
 
@@ -87,9 +88,69 @@ func b2i(b bool) int {
 	return 0
 }
 
+// scratch is memory for the parts of a tile, which the next one takes over: a
+// short file can have tens of thousands of tiles.
+type scratch[T any] struct{ buf []T }
+
+// take returns n zero values.
+func (s *scratch[T]) take(n int) []T {
+	if cap(s.buf)-len(s.buf) < n {
+		s.buf = make([]T, 0, max(n, min(2*cap(s.buf), keep)))
+	}
+	k := len(s.buf)
+	s.buf = s.buf[:k+n]
+	return s.buf[k : k+n : k+n]
+}
+
+// release ends the use of what was taken.
+func (s *scratch[T]) release() { s.buf = reuse(s.buf) }
+
+// reuse empties s for the next tile, or gives nil if it is large.
+func reuse[T any](s []T) []T {
+	if cap(s) > keep {
+		return nil
+	}
+	clear(s[:cap(s)]) // what it points to can go
+	return s[:0]
+}
+
+// keep is how many values stay for the next tile at most.
+const keep = 1 << 13
+
+// foresee refuses a picture whose tiles take more steps only to lay them out
+// than there may be, before any is.
+func (d *decoder) foresee() {
+	steps := d.work
+	for _, t := range d.tiles {
+		for i := range t.codings {
+			c := &t.codings[i]
+			if len(c.steps) == 0 || c.ppx == nil {
+				break // layOut ends there
+			}
+			steps += resolutionSteps * int64(c.levels+1)
+			if !c.fits() {
+				break
+			}
+		}
+	}
+	if steps > d.workMax {
+		tooLarge("it takes too long to decode")
+	}
+}
+
+// fits reports whether layOut comes to the end of a component with c.
+func (c *coding) fits() bool {
+	for r := 1; r <= c.levels; r++ {
+		if c.ppx[r] == 0 || c.ppy[r] == 0 {
+			return false
+		}
+	}
+	return c.quant == 1 || len(c.steps) > 3*c.levels
+}
+
 // layOut works out the resolutions, sub-bands and precincts of a tile.
 func (d *decoder) layOut(t *tile) {
-	t.comps = make([]tileComp, len(d.comps))
+	t.comps = d.tileComps.take(len(d.comps))
 	for i := range t.comps {
 		c := &t.comps[i]
 		c.coding = &t.codings[i]
@@ -100,18 +161,20 @@ func (d *decoder) layOut(t *tile) {
 		c.x0, c.y0, c.x1, c.y1 = ceilDiv(t.x0, co.dx), ceilDiv(t.y0, co.dy), ceilDiv(t.x1, co.dx), ceilDiv(t.y1, co.dy)
 		d.spend(resolutionSteps * int64(c.levels+1))
 		d.hold(resolutionBytes * int64(c.levels+1))
-		c.res = make([]resolution, c.levels+1)
+		c.res = d.resolutions.take(c.levels + 1)
 		for r := range c.res {
 			n := c.levels - r
 			res := &c.res[r]
 			*res = resolution{x0: ceilShift(c.x0, n), y0: ceilShift(c.y0, n), x1: ceilShift(c.x1, n), y1: ceilShift(c.y1, n), px: c.ppx[r], py: c.ppy[r]}
 			if r == 0 {
-				res.bands = []subBand{band(c, co, 0, n, r)}
+				res.own[0] = band(c, co, 0, n, r)
+				res.bands = res.own[:1]
 			} else {
 				if res.px == 0 || res.py == 0 {
 					fail("a precinct is too small")
 				}
-				res.bands = []subBand{band(c, co, 1, n+1, r), band(c, co, 2, n+1, r), band(c, co, 3, n+1, r)}
+				res.own = [3]subBand{band(c, co, 1, n+1, r), band(c, co, 2, n+1, r), band(c, co, 3, n+1, r)}
+				res.bands = res.own[:]
 			}
 			if res.x1 == res.x0 || res.y1 == res.y0 {
 				continue // it has no precincts
@@ -122,7 +185,7 @@ func (d *decoder) layOut(t *tile) {
 			all := int64(i1-i0) * int64(j1-j0)
 			d.spend(precinctSteps * all)
 			d.hold(precinctBytes * all)
-			res.precincts = make([]precinct, 0, all)
+			res.precincts = d.precincts.take(int(all))[:0]
 			for j := j0; j < j1; j++ {
 				y := max(int64(t.y0), int64(j)<<(res.py+n)*int64(co.dy))
 				for i := i0; i < i1; i++ {

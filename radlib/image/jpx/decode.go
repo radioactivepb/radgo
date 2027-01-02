@@ -91,7 +91,13 @@ func (d *decoder) corner(x, y, reduce int) (int, int) {
 }
 
 func (d *decoder) decodeTile(t *tile) {
-	defer func() { t.comps, t.data, d.order, d.parts = nil, nil, nil, nil }()
+	defer func() {
+		t.comps, t.data = nil, nil
+		d.tileComps.release()
+		d.resolutions.release()
+		d.precincts.release()
+		d.order, d.parts = reuse(d.order), reuse(d.parts)
+	}()
 	d.layOut(t)
 	d.note(damage(func() { d.readPackets(t) })) // what was read is shown
 	if t.mixes() && d.decodes(t, 0) {

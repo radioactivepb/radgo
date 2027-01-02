@@ -54,6 +54,7 @@ func TestShareSystem(t *testing.T) {
 	d := &sharing{Device: inner, Sharer: sharer}
 	id := inner.Info().Card
 	defer vidframe.DrawsWith.Store(vidframe.DrawsWith.Swap(&id))
+	drawsOn(id)
 	p, plain := New(d, 1<<20), New(inner, 1<<20)
 	defer p.Close()
 	defer plain.Close()
@@ -160,13 +161,20 @@ func readVideo(t *testing.T, path string) (track media.Track, packets []media.Pa
 // tests, "" if it isn't. A system's test file sets it.
 var runnerFault = func(error) string { return "" }
 
+// drawsOn tells decoders that know cards by another name which one draws.
+var drawsOn = func(card [32]byte) {}
+
 // decodeAll gives all frames to show. It skips the test without a decoder of
 // the system's.
 func decodeAll(t *testing.T, track media.Track, packets []media.Packet, o *decode.Options, show func(*video.Frame)) decode.Info {
 	t.Helper()
-	if l := os.Getenv("SHARE_TEST_LAYERS"); l != "" { // the decoder that TestKeepDraw in radlib/video/internal/vkvideo brings
-		defer os.Setenv("VK_INSTANCE_LAYERS", os.Getenv("VK_INSTANCE_LAYERS"))
-		os.Setenv("VK_INSTANCE_LAYERS", l)
+	// The decoders that the tests TestKeepDraw of radlib/video/internal/vkvideo
+	// and vaapi bring.
+	for from, to := range map[string]string{"SHARE_TEST_LAYERS": "VK_INSTANCE_LAYERS", "SHARE_TEST_LIBRARIES": "LD_LIBRARY_PATH"} {
+		if v := os.Getenv(from); v != "" {
+			defer os.Setenv(to, os.Getenv(to))
+			os.Setenv(to, v)
+		}
 	}
 	d, err := decode.Open(track, o)
 	if errors.Is(err, decode.ErrUnsupported) {

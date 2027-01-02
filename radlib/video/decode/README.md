@@ -6,7 +6,7 @@
 import "git.radon.win/radon/radgo/radlib/video/decode"
 ```
 
-Package decode decodes video with the decoder that comes with the system: VideoToolbox on macOS, Media Foundation on Windows, Vulkan Video on Linux. They use the graphics card's video unit where there is one, so a film costs next to no processor time. Where the system has none, AV1, VP9, VP8, MPEG\-2, MPEG\-1, MPEG\-4 Part 2 (DivX, Xvid), Theora and Motion JPEG fall back to this module's own decoders (radlib/video/av1, vp9, vp8, mpeg2, mpeg4, theora and mjpeg), which need nothing from it.
+Package decode decodes video with the decoder that comes with the system: VideoToolbox on macOS, Media Foundation on Windows, Vulkan Video on Linux, or VA\-API for graphics cards from before it. They use the graphics card's video unit where there is one, so a film costs next to no processor time. Where the system has none, AV1, VP9, VP8, MPEG\-2, MPEG\-1, MPEG\-4 Part 2 (DivX, Xvid), Theora and Motion JPEG fall back to this module's own decoders (radlib/video/av1, vp9, vp8, mpeg2, mpeg4, theora and mjpeg), which need nothing from it.
 
 ### Quick start
 

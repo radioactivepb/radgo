@@ -46,6 +46,12 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - video/av1, video/vp9, video/mpeg2, video/mpeg4: pictures that a damaged packet shows before its fault come out with the error. They piled up in memory, which a hostile film could use.
 - video/av1: plays files whose pictures are larger than the stream announces, as SVT-AV1 1.7 writes them.
 - video/mpeg2: a packet with more than 4 pictures that together exceed 64 million pixels is refused.
+- video/decode: on Linux, H.264, H.265, VP9 and AV1 are decoded through VA-API where Vulkan Video isn't there, as on Intel and older AMD graphics. With KeepOnCard the pictures stay on the card.
+- video/decode: H.264 and H.265 slices without data or with a quantizer out of range are refused before they reach the graphics driver.
+- media/subtitle, media/hls: subtitles and HLS playlists made to fill the memory no longer do.
+- media/hls: subtitles in more than 50,000 segments are refused before any is asked for.
+- image/jpx: a JPEG 2000 file with too many tiles is refused before memory is taken for them.
+- app/install: on Windows an install or uninstall no longer fails when a file or the install record is open for a moment.
 - video/av1: decodes 1.5 to 2.1 times as fast on four cores. Push reads the symbols of several frames at once, so it may report damage some calls later than before.
 - video/vp9: decodes 1.2 to 1.7 times as fast on four cores.
 - video: without a graphics card, drawing a frame takes about a fifth of the processor time (AVX2, NEON), HDR a quarter or less, and as few cores as it needs (#736).
@@ -60,6 +66,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - sys/launcher: several Entries with one DesktopID share the Unity launcher's icon; closing one keeps what the others set.
 - sys/launcher: on Windows the count and progress bar come back when a hidden window is shown again or Explorer restarts.
 - sys/proc: on Windows an open Group keeps the head's process ID, so CTRL_BREAK can't reach another process.
+- net/dlna: All goes on correctly behind an entry without a usable ID, and Page.Next says where the next page starts.
 
 ### RadUI
 
@@ -85,6 +92,7 @@ radgo restarted at v0 when RadLib and RadUI were combined (Josh's decision). The
 - widget: a screen reader hears "Maximized" or "Restored" when Enter is pressed on an inner window's frame (Strings.Maximized, Restored, Experimental). Shift+Alt+Up and Down add a cursor in CodeEditor too, since Narrator takes Ctrl+Alt with arrows.
 - a11y: Narrator reads a slider's own text, such as a seek bar's time, not a percentage. Value.Quiet (Experimental) is for a value that changes by itself.
 - widget/effectview, widget/videoview: a view with a Label is a picture to screen readers.
+- gfx/gpu: draws the pictures of VA-API without a copy. No crash when the Vulkan driver refuses memory for a decoded picture.
 - gfx/gpu: on macOS a graphics driver that stops answering no longer freezes a window when the driver runs in the app, and a card that gives up an effect in the middle of a frame is always noticed (#508).
 - gfx/effect (Experimental): an effect that suddenly asks far too much no longer loses the graphics card; it stands still until it asks for less (#709). An effect with long loops is drawn by the processor until the card's speed is known. Loops that begin with "if (i >= n) break" are faster on the card, 18 percent on an Apple M5. After a lost card only the effect that caused it goes to the processor.
 - widget (Experimental): DocView and MarkdownView zoom their text with a pinch when Zoomable is set.

@@ -39,7 +39,8 @@ func frame(t *testing.T, p *player.Player, at time.Duration) {
 	t.Helper()
 	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
 		if f := p.Frame(); f != nil {
-			ok := f.Time >= at-40*time.Millisecond
+			// Not one from before a seek back, which is there until the new one is.
+			ok := f.Time >= at-40*time.Millisecond && f.Time <= at+500*time.Millisecond
 			f.Release()
 			if ok {
 				return

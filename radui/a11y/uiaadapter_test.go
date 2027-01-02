@@ -1397,3 +1397,25 @@ func TestUIATerminalOutput(t *testing.T) {
 		t.Errorf("after Close: %q", got)
 	}
 }
+
+func TestUIAQuietValue(t *testing.T) {
+	r := newRig(t)
+	slider := &Node{ID: 2, Role: RoleSlider, Name: "Position", Value: &Value{Max: 10, Now: 1}}
+	tree := &Tree{Root: 1, Nodes: map[uint64]*Node{1: {ID: 1, Role: RoleWindow, Name: "App", Children: []uint64{2}}, 2: slider}}
+	r.ad.Update(1, tree)
+	r.flush()
+	r.element(r.root(rigHWND), 2) // a client has seen it
+	for _, c := range []struct {
+		now    float64
+		quiet  bool
+		events int
+	}{{2, true, 0}, {3, false, 1}} {
+		r.u.props = nil
+		tree = change(tree, func(n Node) Node { n.Value = &Value{Max: 10, Now: c.now, Quiet: c.quiet}; return n }, 2)
+		r.ad.Update(1, tree)
+		r.flush()
+		if len(r.u.props) != c.events {
+			t.Errorf("quiet %v: property events %q, want %d", c.quiet, r.u.props, c.events)
+		}
+	}
+}

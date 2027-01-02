@@ -499,6 +499,13 @@ type Value struct {
 	// Now the current value.
 	Min, Max, Step, Now float64
 	Text                string // how the value reads, if not just the number
+	// Quiet says that Now changed by itself, as the position of a film
+	// that plays does. The screen reader is not told, which would have
+	// it speak all the time the node has the focus. It reads the value
+	// as it is when it asks.
+	//
+	// Experimental: new in 1.5.
+	Quiet bool
 }
 
 // Text is the content of a text field or area, a terminal, or a label or
